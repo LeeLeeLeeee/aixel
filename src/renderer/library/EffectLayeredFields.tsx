@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import type { EffectTemplate } from '../../shared/effectLayerTemplates'
+import type { EffectTemplate, EffectTemplateReply } from '../../shared/effectLayerTemplates'
 import type { EffectLayeredRequest, LoopLayer } from '../../shared/layered/types'
 import { lastsLabel } from '../layers/effectLayerModel'
 
@@ -34,11 +34,15 @@ export function EffectLayeredFields({ root, choice, width, height, onChange, onT
   width: string
   height: string
   onChange: (choice: EffectLayeredChoice) => void
-  onTemplate: (template: EffectTemplate | null) => void
+  /** `refresh`: the picked template was renamed or removed in 템플릿 관리; keep the form as it is. */
+  onTemplate: (template: EffectTemplate | null, options?: { refresh: boolean }) => void
   onSize: (size: { width: string; height: string }) => void
 }): React.JSX.Element {
   const [list, setList] = useState<EffectTemplate[] | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [manage, setManage] = useState(false)
+  const [name, setName] = useState('')
+  const [busy, setBusy] = useState(false)
   useEffect(() => {
     let active = true
     void window.aixelEffectTemplates.list(root).then((reply) => {
@@ -50,10 +54,28 @@ export function EffectLayeredFields({ root, choice, width, height, onChange, onT
     return () => { active = false }
   }, [root])
   const picked = list?.find((t) => t.id === choice.templateId) ?? null
+  useEffect(() => setName(picked?.name ?? ''), [picked?.id, picked?.name])
   const pick = (template: EffectTemplate): void => {
     onChange({ ...choice, templateId: template.id })
     onTemplate(template)
   }
+  // M45 템플릿 관리 (소품 템플릿과 같은 모양): 내가 만든 템플릿만 이름, 순서, 지우기. 기본 템플릿은 맨 위에 그대로.
+  const act = async (work: Promise<EffectTemplateReply<EffectTemplate[]>>): Promise<void> => {
+    setBusy(true)
+    const reply = await work
+    setBusy(false)
+    if (!reply.ok) return setError(reply.error)
+    setError(null)
+    setList(reply.value)
+    if (!choice.templateId) return
+    const still = reply.value.find((t) => t.id === choice.templateId) ?? null
+    if (!still) onChange({ ...choice, templateId: null })
+    // Only the held template changes (a new name goes into the request); the canvas and request text stay as typed.
+    onTemplate(still, { refresh: true })
+  }
+  const own = list?.filter((t) => !t.builtin) ?? []
+  const ownIndex = picked && !picked.builtin ? own.indexOf(picked) : -1
+  const mine = ownIndex >= 0
   return (
     <div className="prop-layered">
       <div className="field-label">어디서 시작할까요</div>
@@ -65,7 +87,10 @@ export function EffectLayeredFields({ root, choice, width, height, onChange, onT
         ? '레이어 없이 시작합니다. 레이어 편집에서 하나씩 더하고 그림을 채웁니다.'
         : '레이어 이름, 종류, 앞뒤, 얼마나 트나가 채워진 채로 시작합니다. 그림 칸은 비어 있습니다.'}</p>
       {choice.start === 'template' ? <>
-        <div className="field-label">템플릿</div>
+        <div className="prop-template-head">
+          <div className="field-label">템플릿</div>
+          <button type="button" className="btn btn-sm" aria-expanded={manage} onClick={() => setManage(!manage)}>{manage ? '템플릿 관리 접기' : '템플릿 관리'}</button>
+        </div>
         <div className="prop-templates" aria-label="이펙트 템플릿">
           {list === null ? <p className="hint">{error ?? '읽는 중입니다…'}</p> : list.map((template) => (
             <button key={template.id} type="button" className="pill" aria-pressed={template.id === choice.templateId} onClick={() => pick(template)}>
@@ -78,6 +103,24 @@ export function EffectLayeredFields({ root, choice, width, height, onChange, onT
           <span className="hint">{picked.name} · 레이어 {picked.layers.length}개 · 위가 앞</span>
           <ol>{picked.layers.map((layer) => <li key={layer.id}><span className="chip chip-wait">{layerWords(layer)}</span> {layer.name}</li>)}</ol>
         </div> : <p className="hint">템플릿을 누르면 레이어 구성이 여기 나옵니다.</p>}
+        {manage ? <div className="prop-template-manage" aria-label="템플릿 관리">
+          <label className="hint">고른 템플릿 이름
+            <input className="input input-sm" aria-label="템플릿 이름" maxLength={40} disabled={!mine} value={name} onChange={(e) => setName(e.target.value)} />
+          </label>
+          <div className="pill-row">
+            <button type="button" className="btn btn-sm" disabled={busy || !mine || !name.trim() || name.trim() === picked?.name}
+              onClick={() => picked && void act(window.aixelEffectTemplates.rename(root, picked.id, name))}>이름 바꾸기</button>
+            <button type="button" className="btn btn-sm" disabled={busy || !mine}
+              onClick={() => picked && void act(window.aixelEffectTemplates.remove(root, picked.id))}>지우기</button>
+            <button type="button" className="btn btn-sm" disabled={busy || !mine || ownIndex <= 0}
+              onClick={() => picked && void act(window.aixelEffectTemplates.move(root, picked.id, -1))}>위로</button>
+            <button type="button" className="btn btn-sm" disabled={busy || !mine || ownIndex >= own.length - 1}
+              onClick={() => picked && void act(window.aixelEffectTemplates.move(root, picked.id, 1))}>아래로</button>
+          </div>
+          <p className="hint" role="status">{error ?? (picked?.builtin
+            ? '기본 템플릿은 이름과 순서를 바꾸지 않습니다. 내가 만든 템플릿을 고르면 바꿀 수 있습니다.'
+            : '내 이펙트를 템플릿으로: 레이어 편집의 [템플릿으로 저장]. 그림은 빼고 레이어 구성과 요청 글만 저장합니다.')}</p>
+        </div> : null}
       </> : null}
       <div className="field-label">캔버스</div>
       <div className="size-row">

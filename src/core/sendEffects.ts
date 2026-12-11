@@ -90,6 +90,9 @@ export async function inspectLayeredEffect(stage: StageStore<PixelDocument>, ver
         pictures: baked.adjusted.flatMap(({ name, picture }) => picture ? [{ name, picture }] : [])
       })
     }
+    if (baked.resolved.length) {
+      checks.push({ level: 'changed', text: `검사 기준 게임에 팔레트가 없어 게임 팔레트 색을 실제 색으로 바꿔 보냄 (${baked.resolved.join(', ')})` })
+    }
     if (baked.recolored.length) {
       checks.push({ level: 'changed', text: `값 레이어 입력 색을 팔레트의 가장 가까운 색으로 바꿈 (${baked.recolored.join(' · ')})` })
     }

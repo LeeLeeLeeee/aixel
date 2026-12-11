@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { drawLayerAt, type Rgba, type SampleSources } from '../../shared/layered/sample'
 import type { LayeredDoc, PropLayeredStageView } from '../../shared/layered/types'
 import { stageBox } from './layerModel'
+import type { LayerMove } from './useLayerMove'
 
 export type LayerFloor = 'tile' | 'black'
 
@@ -83,7 +84,7 @@ function drawSide(ctx: CanvasRenderingContext2D, side: StageSide, t: number, sol
  * M37 합친 미리 보기: the layered prop on a map floor at play time t. The stage keeps one size for a document (the canvas
  * plus room around it), so playing, picking, solo or comparing never move anything. Layers outside the canvas show too.
  */
-export function LayerStage({ side, view, t, solo = null, floor, maxHeight, compare = null, label }: {
+export function LayerStage({ side, view, t, solo = null, floor, maxHeight, compare = null, label, move = null }: {
   side: StageSide
   view: Pick<PropLayeredStageView, 'tileSize' | 'view' | 'footprint'>
   t: number
@@ -92,6 +93,8 @@ export function LayerStage({ side, view, t, solo = null, floor, maxHeight, compa
   maxHeight: number
   compare?: StageCompareView | null
   label: string
+  /** M49: drag the picked layer and ←→↑↓ while the stage has focus. */
+  move?: LayerMove | null
 }): React.JSX.Element {
   const ref = useRef<HTMLCanvasElement>(null)
   const holder = useRef<HTMLDivElement>(null)
@@ -138,7 +141,16 @@ export function LayerStage({ side, view, t, solo = null, floor, maxHeight, compa
     ctx.restore()
   })
   return (
-    <div className="layer-stage" ref={holder} style={{ height: maxHeight }}>
+    <div className={`layer-stage${move?.movable ? ' layer-movable' : ''}${move?.dragging ? ' layer-dragging' : ''}`} ref={holder} style={{ height: maxHeight }}
+      {...(move ? {
+        tabIndex: 0, 'aria-label': '끌어서 위치 바꾸기',
+        onPointerDown: (event: React.PointerEvent<HTMLDivElement>) => {
+          const canvas = ref.current
+          if (canvas) move.pointerDown(event, (canvas.getBoundingClientRect().width / canvas.width) * scale, false)
+        },
+        onPointerMove: move.pointerMove, onPointerUp: move.pointerUp, onLostPointerCapture: move.pointerUp,
+        onKeyDown: move.keyDown, onKeyUp: move.keyUp, onBlur: move.flush
+      } : {})}>
       <canvas ref={ref} width={width} height={height} role="img" aria-label={label} data-testid="layer-stage" data-scale={scale} />
     </div>
   )

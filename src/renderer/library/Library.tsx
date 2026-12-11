@@ -564,9 +564,9 @@ function NewAsset({ root, bodies, characters, onMade, initialDesign, initialBody
   const other = tile ?? (kind === 'character' ? null
     : kindSettings(kind as M6aKind, layersEffect ? { ...kindForm, frameCount: '1', durationMs: '1000', loop: true } : kindForm, chosen))
   const effectPick = layersEffect ? effectLayeredRequestFor(effectChoice, effectTemplate) : { why: null }
-  const pickEffectTemplate = useCallback((template: EffectTemplate | null): void => {
+  const pickEffectTemplate = useCallback((template: EffectTemplate | null, options?: { refresh: boolean }): void => {
     setEffectTemplate(template)
-    if (!template) return
+    if (!template || options?.refresh) return
     setKindForm((form) => ({ ...form, frameWidth: String(template.canvas.width), frameHeight: String(template.canvas.height) }))
     setRequest(template.request)
   }, [])

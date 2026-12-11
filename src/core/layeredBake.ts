@@ -413,9 +413,34 @@ export interface LayeredEffectSheetRow {
  * one-row sheet `layers/<id>.png`; `once` value layers go as value layers for game-workbench to bake. No merged
  * first cut (4-5). `effect` has no sheet layer when only value layers were sent (5-1 갈래 `values`).
  */
-export function bakeLayeredEffect(made: LayeredDoc, sources: SampleSources, colors: string[], meta: { id: string; name: string }, preview = false) {
+/**
+ * M45: the value layers' 게임 팔레트 slots as real colours from `colors`, for a check game without a palette (game-workbench
+ * would drop a layer whose slot it cannot fill). Slots `colors` lacks stay, and the colour check blocks them.
+ */
+function resolveGameSlots(doc: LayeredDoc, colors: readonly string[]): { doc: LayeredDoc; resolved: string[] } {
+  const resolved = new Map<number, string>()
+  const layers = doc.layers.map((layer) => {
+    if (layer.body.kind !== 'values') return layer
+    const values = layer.body.layers.map((value) => value.hidden || !value.colorRamp ? value : {
+      ...value, colorRamp: value.colorRamp.map((stop) => {
+        if (typeof stop.color === 'string' || stop.color.palette !== 'game') return stop
+        const hex = resolveEffectColor(stop.color, { game: colors })?.toLowerCase()
+        if (!hex) return stop
+        resolved.set(stop.color.index, hex)
+        return { ...stop, color: hex }
+      })
+    })
+    return { ...layer, body: { ...layer.body, layers: values } }
+  })
+  if (!resolved.size) return { doc, resolved: [] }
+  return { doc: { ...doc, layers }, resolved: [...resolved].sort(([a], [b]) => a - b).map(([index, hex]) => `${index + 1}번 → ${hex}`) }
+}
+
+export function bakeLayeredEffect(made: LayeredDoc, sources: SampleSources, colors: string[], meta: { id: string; name: string }, preview = false,
+  options: { resolveGame?: boolean } = {}) {
   const { allowed, adjusted, quantize } = paletteSnapper(colors, preview)
-  const { doc, recolored } = snapValueColors(made, colors)
+  const { doc: own, resolved } = options.resolveGame ? resolveGameSlots(made, colors) : { doc: made, resolved: [] }
+  const { doc, recolored } = snapValueColors(own, colors)
   const issues = layeredProblems(doc, { kind: 'effect' })
   // Without a palette every colour would read as outside it; the one line below says what to do instead.
   const paletteless = !colors.length
@@ -515,7 +540,7 @@ export function bakeLayeredEffect(made: LayeredDoc, sources: SampleSources, colo
     const shown = lastsLife(lasts, loopMs, 0)
     return shown === lasts.ms ? [] : [`${name}: 정한 시간 ${lastsText(lasts)} → 실제 ${shown}ms 보임 (한 바퀴 ${loopMs}ms)`]
   })
-  return { effect, files, sheets, valueLayers, adjusted, recolored, emptyLayers, issues, notes, colors }
+  return { effect, files, sheets, valueLayers, adjusted, recolored, resolved, emptyLayers, issues, notes, colors }
 }
 
 export type LayeredEffectBake = ReturnType<typeof bakeLayeredEffect>
@@ -528,5 +553,5 @@ export async function bakeLayeredEffectAsset(asset: AssetHandle, doc: PixelDocum
   const images = await layerPictures(asset, doc.layered)
   return bakeLayeredEffect(doc.layered, {
     picture: (blob) => images.get(blob.hash) ?? null, base: null, palettes: { game: colors }
-  }, colors, { id: `effect-${asset.meta.assetId}`, name: asset.meta.name }, preview)
+  }, colors, { id: `effect-${asset.meta.assetId}`, name: asset.meta.name }, preview, { resolveGame: profile !== null && !profile.colors })
 }

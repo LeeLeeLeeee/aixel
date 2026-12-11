@@ -32,6 +32,10 @@ export interface AixelEffectTemplatesApi {
   list(root: string): Promise<EffectTemplateReply<EffectTemplate[]>>
   /** 레이어 편집 「템플릿으로 저장」: 그 이펙트의 레이어(그림 뺌), 캔버스, 기준점을 목록 맨 아래에. */
   saveFrom(root: string, input: { assetId: string; name: string }): Promise<EffectTemplateReply<EffectTemplate>>
+  /** M45: 내가 만든 템플릿만 이름을 바꿉니다. 기본 템플릿은 그대로 둡니다. */
+  rename(root: string, id: string, name: string): Promise<EffectTemplateReply<EffectTemplate[]>>
+  /** M45: 내가 만든 템플릿끼리 한 칸 옮깁니다. 기본 템플릿은 늘 맨 위입니다. */
+  move(root: string, id: string, by: -1 | 1): Promise<EffectTemplateReply<EffectTemplate[]>>
   /** 내가 만든 템플릿만 지웁니다. */
   remove(root: string, id: string): Promise<EffectTemplateReply<EffectTemplate[]>>
 }
@@ -39,5 +43,7 @@ export interface AixelEffectTemplatesApi {
 export const EFFECT_TEMPLATES_IPC = {
   list: 'effect-templates:list',
   saveFrom: 'effect-templates:save-from',
+  rename: 'effect-templates:rename',
+  move: 'effect-templates:move',
   remove: 'effect-templates:remove'
 } as const

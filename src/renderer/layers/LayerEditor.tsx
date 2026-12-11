@@ -11,6 +11,7 @@ import { RepeatBar } from './RepeatBar'
 import { SeamCompare } from './SeamCompare'
 import { barSpan, farOutside, type Edit } from './layerModel'
 import { useLayerPictures } from './useLayerPictures'
+import { useLayerMove } from './useLayerMove'
 import './layers.css'
 
 const SPEEDS = [0.25, 0.5, 1] as const
@@ -88,9 +89,14 @@ export function LayerEditor({ view, host, busy, why = null, onChange, renderRequ
     return () => cancelAnimationFrame(frame)
   }, [playing, speed])
 
-  const layer = doc.layers.find((item) => item.id === picked) ?? doc.layers[0]
+  const saved = doc.layers.find((item) => item.id === picked) ?? doc.layers[0]
   const span = barSpan(doc)
   const edit = (change: Edit) => { if (!busy && change.reason) onChange(change.doc, change.reason) }
+  // M49: while a drag or held arrow key moves the picked layer, the stage and the side draw the moved place.
+  const move = useLayerMove({ doc, layer: saved, solo, busy, edit })
+  const shownDoc = move.shown
+  const layer = shownDoc.layers.find((item) => item.id === saved?.id) ?? saved
+  const moveKeys = { onKeyDown: move.keyDown, onKeyUp: move.keyUp, onBlur: move.flush }
   const shown = doc.layers.filter((item) => !item.hidden).length
   const outside = useMemo(() => doc.layers.map((item) => farOutside(item, drawLayerAt(item, 0, sources), doc.canvas)).find(Boolean) ?? null, [doc, sources])
   // 컷 ▶: one cut of the picked layer (its baked cut time), or 100 ms.
@@ -114,16 +120,17 @@ export function LayerEditor({ view, host, busy, why = null, onChange, renderRequ
         </>}
       </div>
       <div className={effect ? 'layer-main layer-main-effect' : mode === 'compose' ? 'layer-main' : 'layer-main layer-main-seam'}>
-        <LayerList doc={doc} palette={view.palette} picked={pickedId} solo={solo} busy={busy} onPick={setPicked} onSolo={setSolo} onEdit={edit}
-          effect={effect ? { castMs } : null} />
+        <LayerList doc={doc} palette={view.palette} picked={pickedId} solo={solo} busy={busy} onPick={(id) => { move.flush(); setPicked(id) }} onSolo={setSolo} onEdit={edit}
+          effect={effect ? { castMs } : null} keys={moveKeys} />
         {mode === 'compose' || effect ? <>
-          {view.kind === 'effect' && host ? <EffectLayerStage root={host.root} assetId={host.assetId} view={view} sources={sources} solo={solo} busy={busy}
-            onEdit={edit} onCast={setCastMs} /> : view.kind === 'prop' ? <section className="layer-center card" aria-label="합친 미리 보기">
+          {view.kind === 'effect' && host ? <EffectLayerStage root={host.root} assetId={host.assetId} view={{ ...view, doc: shownDoc }} sources={sources} solo={solo} busy={busy}
+            onEdit={edit} onCast={setCastMs} move={move} /> : view.kind === 'prop' ? <section className="layer-center card" aria-label="합친 미리 보기">
             <div className="layer-head">
               <h3>합친 미리 보기</h3>
               <span className="hint" data-testid="layer-solo-state">{solo ? `혼자 보기: ${doc.layers.find((item) => item.id === solo)?.name ?? ''}` : `보이는 레이어 ${shown}개`}</span>
             </div>
-            <LayerStage side={{ doc, sources }} view={view} t={t} solo={solo} floor={floor} maxHeight={300} label="합친 미리 보기 무대" />
+            <LayerStage side={{ doc: shownDoc, sources }} view={view} t={t} solo={solo} floor={floor} maxHeight={300} label="합친 미리 보기 무대" move={move} />
+            <p className="hint layer-move" data-testid="layer-move-state">{move.state}</p>
             <div className="side-row">
               <button className="btn btn-sm" type="button" onClick={() => setPlaying(!playing)}>{playing ? '멈춤' : '재생'}</button>
               <button className="btn btn-sm" type="button" onClick={() => { setPlaying(false); setT((value) => Math.max(0, value - stepMs)) }}>◀ 컷</button>
@@ -141,7 +148,7 @@ export function LayerEditor({ view, host, busy, why = null, onChange, renderRequ
             </div>
             <p className="layer-alert" data-testid="layer-alert">{outside ? <><span className="chip chip-wait">알림</span> {outside}</> : ' '}</p>
           </section> : <p className="hint">무대를 열 수 없습니다.</p>}
-          {layer ? <LayerSide doc={doc} layer={layer} sources={sources} t={t} busy={busy} palette={view.palette} onEdit={edit}
+          {layer ? <LayerSide doc={shownDoc} layer={layer} sources={sources} t={t} busy={busy} palette={view.palette} onEdit={edit}
             onRequest={renderRequest ? () => setRequesting(layer.id) : null} onEditBase={onEditBase ?? null}
             onResize={onResize ? (change) => onResize(layer.id, change) : null}
             onPaint={onPaint ? (part) => onPaint(layer.id, part) : null} onSeam={effect ? null : () => setMode('seam')}

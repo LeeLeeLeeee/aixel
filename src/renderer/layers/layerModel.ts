@@ -6,6 +6,7 @@
 import { newEffectLayer, TEMPLATES } from '../../shared/effects/params'
 import { baseLoopMs, bakeCuts, frameIndexAt, isEmptyLayer, localTime, loopMs } from '../../shared/layered/sample'
 import { snapLayeredColors } from '../../shared/layered/templates'
+import { LAYERED_LIMITS } from '../../shared/layered/validate'
 import type { LayeredDoc, LoopLayer, LoopLayerKind, ScrollBody } from '../../shared/layered/types'
 import type { Rgba } from '../../shared/layered/sample'
 
@@ -165,6 +166,42 @@ export function setLayerFields(doc: LayeredDoc, id: string, fields: Partial<Pick
 /** Replaces one layer's body (kind stays). */
 export function setLayerBody(doc: LayeredDoc, id: string, body: LoopLayer['body'], reason: string): Edit {
   return { doc: replace(doc, id, (layer) => ({ ...layer, body })), reason: `${named(doc, id)} ${reason}` }
+}
+
+// ── 위치 옮기기 (M49) ──────────────────────────────────────
+
+/** Shift + 화살표: 8칸. 화살표만: 1칸. */
+export const NUDGE_BIG = 8
+
+/** One arrow key press as a move in cells, or null for any other key. */
+export function arrowStep(key: string, shift: boolean): { dx: number; dy: number } | null {
+  const n = shift ? NUDGE_BIG : 1
+  if (key === 'ArrowLeft') return { dx: -n, dy: 0 }
+  if (key === 'ArrowRight') return { dx: n, dy: 0 }
+  if (key === 'ArrowUp') return { dx: 0, dy: -n }
+  if (key === 'ArrowDown') return { dx: 0, dy: n }
+  return null
+}
+
+/** Why the picked layer cannot be moved on the stage (바탕, 숨김), or null. */
+export function unmovableWhy(layer: LoopLayer, solo: string | null): string | null {
+  if (layer.base) return '바탕은 옮기지 않습니다'
+  if (solo ? solo !== layer.id : layer.hidden) return '무대에 안 보이는 레이어라 옮기지 않습니다'
+  return null
+}
+
+const clampPosition = (n: number): number => Math.max(LAYERED_LIMITS.position.min, Math.min(LAYERED_LIMITS.position.max, Math.round(n)))
+
+/** A layer's position plus a move, kept inside the position limits. */
+export function movedTo(from: { x: number; y: number }, dx: number, dy: number): { x: number; y: number } {
+  return { x: clampPosition(from.x + dx), y: clampPosition(from.y + dy) }
+}
+
+/** One drag or one held arrow key as one edit: 「물보라 위치 28,19 → 36,19」. No reason when nothing moved. */
+export function placeLayer(doc: LayeredDoc, id: string, to: { x: number; y: number }): Edit {
+  const layer = doc.layers.find((item) => item.id === id)
+  if (!layer || (layer.x === to.x && layer.y === to.y)) return { doc, reason: '' }
+  return setLayerFields(doc, id, { x: to.x, y: to.y }, `위치 ${layer.x},${layer.y} → ${to.x},${to.y}`)
 }
 
 // ── 흐르는 그림 ─────────────────────────────────────────────

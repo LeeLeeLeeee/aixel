@@ -92,12 +92,24 @@
 .layer-template form { display: inline-flex; gap: 4px; }
 .layer-template-note { max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-/* M38 이펙트 레이어 편집: 무대는 가운데 칸 안에서 스크롤하고, 캐릭터 줄과 시전 끝 선은 자리를 차지하지 않습니다. */
-.layer-main-effect { height: 452px; }
+/* M38 이펙트 레이어 편집: 캐릭터 줄과 시전 끝 선은 자리를 차지하지 않습니다.
+   M45: 칸이 창 높이를 채우고 무대는 칸 안에 맞춰 줄어듭니다(안에서 스크롤하지 않음). 창이 아주 낮으면 화면 전체가 스크롤합니다. */
+.stage-main:has(.layer-main-effect) { overflow-y: auto; }
+.layer-editor:has(.layer-main-effect) { flex: 1; min-height: 0; }
+.layer-main-effect { height: auto; flex: 1; min-height: 452px; grid-template-columns: 230px minmax(0, 1fr) 290px; }
 .layer-actions .btn { white-space: nowrap; }
 .layer-list .layer-actions { flex-wrap: wrap; }
 .effect-layer-stage { display: flex; flex-direction: column; gap: 6px; }
-.effect-layer-scroll { flex: 1; min-height: 0; overflow: auto; }
+.effect-layer-scroll { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.effect-layer-scroll > .fxs-compact { flex: 1; min-height: 0; display: flex; align-items: stretch; }
+.effect-layer-scroll .fxs-compact .fxs-middle { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 6px; }
+.effect-layer-scroll .fxs-compact .fxs-canvas-box { flex: 1; min-height: 120px; max-width: none; aspect-ratio: auto; }
+.effect-layer-scroll .fxs-compact .fxs-canvas-fit { position: absolute; inset: 0; margin: auto; width: auto; height: auto;
+  max-width: 100%; max-height: 100%; aspect-ratio: 2 / 1; }
+.effect-layer-stage .layer-head { gap: 10px; }
+.effect-layer-stage .layer-head h3 { white-space: nowrap; }
+.effect-layer-stage .layer-head > .hint { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.effect-anchor { flex: 1; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 6px; max-width: 280px; }
 .effect-layer-stage > p { margin: 0; }
 .effect-anchor { flex: none; }
 .layer-row-character { grid-template-columns: minmax(0, 1fr); background: #1d2a3a; height: 40px; }
@@ -105,3 +117,39 @@
 .side-game { display: flex; flex-direction: column; gap: 6px; padding-bottom: 8px; margin-bottom: 8px; border-bottom: 1px solid #2a2a2a; }
 .side-game .side-note { min-height: 2lh; margin: 0; }
 .repeat-cast { position: absolute; top: -2px; bottom: -2px; width: 2px; background: #5d9cf0; }
+
+/* M49 위치 옮기기와 오른쪽 칸 묶음. 끄는 동안 위치는 무대 아래 한 줄 글로(자리 고정). */
+.layer-move { margin: 0; min-height: 18px; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+.layer-movable canvas { cursor: grab; }
+.layer-dragging canvas { cursor: grabbing; }
+.layer-stage:focus-visible, .effect-layer-scroll:focus-visible { outline: 2px solid #f5f5f5; outline-offset: 2px; }
+.side-tabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; flex: none; }
+.side-tabs .btn { padding-left: 4px; padding-right: 4px; white-space: nowrap; }
+.side-flow { display: flex; align-items: flex-start; gap: 10px; }
+.side-flow-fields { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.side-cross { display: grid; grid-template-columns: repeat(3, 28px); grid-template-rows: repeat(3, 28px); gap: 2px; flex: none; }
+.side-cross .btn { padding: 0; min-width: 0; height: 28px; }
+.side-cross-up { grid-area: 1 / 2; }
+.side-cross-left { grid-area: 2 / 1; }
+.side-cross-right { grid-area: 2 / 3; }
+.side-cross-down { grid-area: 3 / 2; }
+/* M49 값 레이어의 「움직임」: 다섯 갈래로 나누고 숫자는 막대 없이 두 칸씩. */
+.side-values { display: flex; flex-direction: column; gap: 6px; }
+.side-subtabs { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 3px; }
+.side-subtabs .btn { padding-left: 2px; padding-right: 2px; font-size: 11px; }
+.side-values section[aria-label='층 값'] { display: flex; flex-direction: column; gap: 6px; }
+.side-values .value-numbers { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 8px; margin: 0; }
+.side-values .value-number { display: grid; grid-template-columns: minmax(0, 1fr) 58px; gap: 4px; }
+.side-values .value-number label { min-width: 0; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.side-values .value-number input[type=number] { width: 100%; }
+.side-values .value-row { gap: 6px; font-size: 12px; }
+.side-values .pill-row { display: flex; flex-wrap: wrap; gap: 4px; }
+.side-values .pill-row .pill { font-size: 11px; padding: 2px 6px; }
+.value-curve-grid { display: grid; grid-template-columns: auto repeat(4, minmax(0, 1fr)); gap: 4px 6px; align-items: center; font-size: 11px; }
+.value-curve-grid > span:not(.value-curve-off) { color: #a3a3a3; text-align: center; }
+.value-curve-grid .value-number { display: block; }
+.value-curve-grid .value-number label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.value-curve-grid .value-curve-off { grid-column: span 4; }
+.value-curve-grid > label { white-space: nowrap; font-size: 12px; }
+.value-curve-grid input[type=number] { width: 100%; padding-left: 4px; padding-right: 4px; appearance: textfield; }
+.value-curve-grid input[type=number]::-webkit-inner-spin-button, .value-curve-grid input[type=number]::-webkit-outer-spin-button { appearance: none; margin: 0; }

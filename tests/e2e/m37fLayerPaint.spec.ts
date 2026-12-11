@@ -55,6 +55,7 @@ test('레이어 편집: [직접 그리기]로 물보라 한 컷을 칠해 넣고
       const editor = page.getByTestId('layer-editor')
       await expect(editor).toBeVisible()
       await page.getByTestId('layer-row-spray').locator('.layer-pick').click()
+      await page.getByRole('tab', { name: '움직임' }).click()
       await expect(editor.getByText('비어 있습니다. [그림 요청]으로 컷을 받거나 [직접 그리기]로 그립니다.')).toBeVisible()
 
       // 2D 편집기: 물보라 상자 크기의 빈 그림, 밑에 바탕이 깔림. 한 칸을 칠하고 레이어에 넣습니다.

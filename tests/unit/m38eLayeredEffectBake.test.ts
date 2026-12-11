@@ -114,7 +114,7 @@ describe('M38 E3 레이어 이펙트 굽기', () => {
 
 // ── 에셋, 보내기, 묶음 ─────────────────────────────────────────
 
-async function gameProfile(lib: Library, palette: string[]): Promise<string> {
+async function gameProfile(lib: Library, palette: string[] | null): Promise<string> {
   const gameId = 'other-game'
   await writeJsonAtomic(join(libraryPaths.profiles(lib.root), gameId + '.json'), {
     schemaVersion: 1, gameId, version: 1, view: 'side', camera: 'side', tileSize: null, palette,
@@ -147,6 +147,26 @@ describe('M38 E3 레이어 이펙트 보내기', () => {
     expect(Object.keys(manifest.files).sort()).toEqual(['asset.json', 'effect.json', 'layers/band.png', 'layers/rise.png', 'layers/rune.png'])
     const effect = JSON.parse((await exported(lib, assetId, 'effect.json')).toString()) as LayeredEffectJson
     expect(effect).toMatchObject({ version: 2, id: `effect-${assetId}`, name: '불기둥 마법진', description: '' })
+  })
+
+  // M45 리뷰: game-workbench는 받는 게임 팔레트로 풀 수 없는 게임 팔레트 번호의 층을 굽다가 뺍니다.
+  it('팔레트 없는 게임에 보내면 값 레이어의 게임 팔레트 번호를 판 팔레트의 실제 색으로 바꿔 보내고 그렇다고 알립니다', async () => {
+    const lib = await tempLibrary()
+    const slot = { palette: 'game' as const, index: 1 }
+    const assetId = await layeredEffect(lib, '폭발', (put) => {
+      const doc = explosion(put)
+      return { ...doc, layers: doc.layers.map((layer) => layer.body.kind !== 'values' ? layer : { ...layer, body: { ...layer.body,
+        layers: layer.body.layers.map((value) => ({ ...value, colorRamp: [{ t: 0, color: slot }, { t: 1, color: slot }] })) } }) }
+    })
+    const gameId = await gameProfile(lib, null)
+    const [row] = await inspectEffects(lib, [{ assetId, version: 1 }], gameId)
+    expect(row.issues).toEqual([])
+    expect(row.layered?.checks.map(({ text }) => text)).toContain('검사 기준 게임에 팔레트가 없어 게임 팔레트 색을 실제 색으로 바꿔 보냄 (2번 → #ff8a3d)')
+    await expect(sendToGame(lib, assetId, 1, { exportGameId: gameId })).resolves.toMatchObject({ exportVersion: 1 })
+    const effect = JSON.parse((await exported(lib, assetId, 'effect.json')).toString()) as LayeredEffectJson
+    const ramps = effect.layers.flatMap((layer) => layer.style === 'sheet' ? [] : [(layer as { colorRamp?: unknown }).colorRamp])
+    expect(ramps).toHaveLength(3)
+    expect(ramps.every((ramp) => JSON.stringify(ramp) === JSON.stringify([{ t: 0, color: '#ff8a3d' }, { t: 1, color: '#ff8a3d' }]))).toBe(true)
   })
 
   it('묶음 화면 자료는 레이어 문서와 그림이고, 시전 칸 마법진과 맞음 칸 폭발을 layers/까지 넣어 보냅니다', async () => {

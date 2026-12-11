@@ -6,7 +6,7 @@ import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import type { KindSettings } from '../../src/shared/kinds'
 import type { StageTarget } from '../../src/shared/stages'
 import { tempLibrary } from './helpers'
-import { listEffectTemplates, removeEffectTemplate, saveEffectTemplateFrom } from '../../src/core/effectLayerTemplates'
+import { listEffectTemplates, moveEffectTemplate, removeEffectTemplate, renameEffectTemplate, saveEffectTemplateFrom } from '../../src/core/effectLayerTemplates'
 import { openLibrary } from '../../src/core/library'
 
 const effect = (width = 80, height = 40): Extract<KindSettings, { kind: 'effect' }> => ({
@@ -96,5 +96,20 @@ describe('M38 레이어 이펙트 단계', () => {
     expect(view?.doc.layers.map((layer) => layer.id)).toEqual(saved.layers.map((layer) => layer.id))
     expect((await removeEffectTemplate(library, saved.id)).map((t) => t.id)).toEqual(['builtin-magic-circle', 'builtin-explosion'])
     await expect(removeEffectTemplate(library, 'builtin-explosion')).rejects.toThrow('기본 템플릿은 지우지 못합니다.')
+  })
+
+  it('M45 내가 만든 이펙트 템플릿만 이름과 순서를 바꾸고, 기본 템플릿은 맨 위에 그대로 둡니다', async () => {
+    const { lib, asset } = await make('explosion', 96, 80)
+    const library = await openLibrary(lib.root)
+    const first = await saveEffectTemplateFrom(library, { assetId: asset.meta.assetId, name: '큰 폭발' })
+    const second = await saveEffectTemplateFrom(library, { assetId: asset.meta.assetId, name: '작은 폭발' })
+    expect((await renameEffectTemplate(library, first.id, '  불꽃 폭발 ')).map((t) => t.name)).toEqual(['마법진', '폭발', '불꽃 폭발', '작은 폭발'])
+    expect((await moveEffectTemplate(library, second.id, -1)).map((t) => t.name)).toEqual(['마법진', '폭발', '작은 폭발', '불꽃 폭발'])
+    // 내 템플릿의 맨 위에서 더 올려도 기본 템플릿 위로 가지 않습니다.
+    expect((await moveEffectTemplate(library, second.id, -1)).map((t) => t.name)).toEqual(['마법진', '폭발', '작은 폭발', '불꽃 폭발'])
+    expect((await listEffectTemplates(library)).map((t) => t.name)).toEqual(['마법진', '폭발', '작은 폭발', '불꽃 폭발'])
+    await expect(renameEffectTemplate(library, 'builtin-explosion', '펑')).rejects.toThrow('기본 템플릿은 이름을 바꾸지 못합니다.')
+    await expect(moveEffectTemplate(library, 'builtin-explosion', 1)).rejects.toThrow('기본 템플릿은 순서를 바꾸지 못합니다.')
+    await expect(renameEffectTemplate(library, first.id, ' ')).rejects.toThrow('템플릿 이름을 적어 주세요.')
   })
 })
