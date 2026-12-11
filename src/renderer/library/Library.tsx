@@ -356,6 +356,7 @@ function ExportCard({ library, views, exportStages, onSent }: { library: Library
 
 // ── 새 에셋 만들기 ─────────────────────────────────────────
 
+const LAST_PROFILE_KEY = 'aixel.newAsset.gameId'
 const METHODS = ['픽셀', '가져온 그림 세트', '2D 그림', '3D'] as const
 /**
  * M11b 몸 구조 (design v4 6-4): no part rig, a body plan (사람형 and 네발 as the 두발 and 네발 rigs, the other plans and
@@ -492,8 +493,15 @@ function NewAsset({ root, bodies, characters, onMade, initialDesign, initialBody
     if (!active()) return
     if (!r.ok) return setError(`게임 프로필을 읽지 못했습니다: ${r.error}`)
     setProfiles(r.profiles)
-    setGameId((id) => (r.profiles.some((p) => p.gameId === id) ? id : r.profiles[0]?.gameId ?? ''))
+    // 1-2: the profile picked last time, so an asset made without opening 「더 정하기」 goes to the same game.
+    const last = localStorage.getItem(LAST_PROFILE_KEY)
+    setGameId((id) => r.profiles.some((p) => p.gameId === id) ? id
+      : last !== null && (last === '' || r.profiles.some((p) => p.gameId === last)) ? last : r.profiles[0]?.gameId ?? '')
   }, [root])
+  const chooseGame = (id: string): void => {
+    localStorage.setItem(LAST_PROFILE_KEY, id)
+    setGameId(id)
+  }
 
   const focus = useFocusCount()
   // M19: the library's default check settings a new asset starts from (none: every check on, and no line).
@@ -609,7 +617,6 @@ function NewAsset({ root, bodies, characters, onMade, initialDesign, initialBody
   const defaultsOff = offForNewAsset(checkDefaults ?? [], kind, modeling)
   const moreWords = [
     name.trim() || renderCut ? `이름 ${madeName}` : '이름은 요청 글에서',
-    chosen ? `${gameLabel(chosen)} 프로필` : '프로필 없음',
     ...(painting ? [] : [paletteWhy ? '팔레트 확인 필요' : palette.short]),
     ...(kind === 'character' ? [directions ? DIRECTION_SET_LABELS[directions] : '방향 그림 없음',
       typed && typed !== 'partial' ? `${typed.width}×${typed.height}칸` : '크기는 기본'] : []),
@@ -791,7 +798,7 @@ function NewAsset({ root, bodies, characters, onMade, initialDesign, initialBody
           onChange={setEffectChoice} onTemplate={pickEffectTemplate} onSize={({ width, height }) => setKindForm((form) => ({ ...form, frameWidth: width, frameHeight: height }))} /> : null}
         <div className="kind-fields">
           <label>이름 <input className="input" maxLength={40} value={name} placeholder={valueEffect || layersEffect ? defaultName : '템플릿 이름'} onChange={(event) => setName(event.target.value)} /></label>
-          <label>검사 기준 게임 <select className="input" value={gameId} onChange={(event) => setGameId(event.target.value)}>
+          <label>게임 프로필 <select className="input" value={gameId} onChange={(event) => chooseGame(event.target.value)}>
             {profiles.map((profile) => <option key={profile.gameId} value={profile.gameId ?? ''}>{profileText(profile)}</option>)}
             <option value="">고르지 않음</option>
           </select></label>
@@ -822,7 +829,7 @@ function NewAsset({ root, bodies, characters, onMade, initialDesign, initialBody
           <summary>더 정하기 <span className="hint">{chosen ? `${gameLabel(chosen)} 프로필` : '프로필 없음'} · {VIEW_WORDS[openedView]} · {openedSet.length}방향 · 기준 {DIRECTION_WORDS[openedBase]}</span></summary>
           <div className="kind-fields">
             <label className="field-label" htmlFor="new-3d-profile">게임 프로필</label>
-            <select id="new-3d-profile" className="input" value={gameId} onChange={(e) => setGameId(e.target.value)}>
+            <select id="new-3d-profile" className="input" value={gameId} onChange={(e) => chooseGame(e.target.value)}>
               {profiles.map((p) => <option key={p.gameId} value={p.gameId ?? ''}>{profileText(p)}</option>)}
               <option value="">고르지 않음</option>
             </select>
@@ -894,6 +901,17 @@ function NewAsset({ root, bodies, characters, onMade, initialDesign, initialBody
         {layeredProp ? <PropLayeredFields root={root} choice={propChoice} onChange={choosePropLayered} onTemplate={pickPropTemplate} /> : null}
         <KindFields kind={kind as M6aKind} form={kindForm} onChange={setKindForm} profile={chosen} characters={characters} layered={layeredProp && propChoice.layered} />
       </>) : null}
+      <label className="field-label" htmlFor="new-profile">
+        게임 프로필
+      </label>
+      <select id="new-profile" className="input" value={gameId} onChange={(e) => chooseGame(e.target.value)}>
+        {profiles.map((p) => (
+          <option key={p.gameId} value={p.gameId ?? ''}>
+            {profileText(p)}
+          </option>
+        ))}
+        <option value="">고르지 않음</option>
+      </select>
       <details className="new-more">
         <summary>더 정하기 <span className="hint">{moreWords}</span></summary>
       <label className="field-label" htmlFor="new-name">
@@ -906,17 +924,6 @@ function NewAsset({ root, bodies, characters, onMade, initialDesign, initialBody
         value={name}
         onChange={(e) => setName(e.target.value)}
       />
-      <label className="field-label" htmlFor="new-profile">
-        게임 프로필
-      </label>
-      <select id="new-profile" className="input" value={gameId} onChange={(e) => setGameId(e.target.value)}>
-        {profiles.map((p) => (
-          <option key={p.gameId} value={p.gameId ?? ''}>
-            {profileText(p)}
-          </option>
-        ))}
-        <option value="">고르지 않음</option>
-      </select>
       <p className="hint profile-hint">
         {painting ? '2D 그림은 팔레트 제한 없이 만듭니다. 게임에 맞출 출력 크기는 위 칸에서 정합니다.' : kind !== 'character'
           ? chosen ? `${gameLabel(chosen)} 프로필의 시점을 따릅니다. 색은 아래 팔레트 칸, 크기는 위 칸에서 정합니다.` : '프로필 없이 만듭니다. 색은 아래 팔레트 칸, 크기는 위 칸에서 정합니다.'

@@ -144,8 +144,8 @@ export function LayeredSendDialog({ root, assetId, version, title, defaultGameId
     <h3>보낸 뒤 할 일</h3>
     <ol className="effect-send-next">
       <li>game-workbench에서 「aixel에서 가져오기」로 묶음을 설치합니다.</li>
-      <li>방 화면에서 소품을 놓습니다.</li>
-      <li>「Godot에서 방 실행」을 눌러 움직임을 확인합니다.</li>
+      <li>방 편집에서 소품을 놓습니다.</li>
+      <li>「Godot에서 해 보기」를 눌러 움직임을 확인합니다.</li>
     </ol>
     {sent ? <button type="button" className="btn btn-sm" onClick={() => {
       void window.aixelExport.openFolder({ root, assetId }).then((result) => {
