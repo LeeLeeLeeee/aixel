@@ -173,6 +173,7 @@ export function Editor({
   const [onionOpacity, setOnionOpacity] = useState(50)
   const [hiddenView, setHiddenView] = useState(false)
   const [onion, setOnion] = useState(false)
+  const [onionNext, setOnionNext] = useState(false)
   /** True from a press that stopped the play until its pointer comes up, so the whole press only stops it. */
   const stopPress = useRef(false)
   /** The key that stopped the play; its held-down repeats do nothing until it comes up or another key is pressed. */
@@ -783,6 +784,9 @@ export function Editor({
 
   const at = cutIndexOf(view)
   const onionCells = at > 0 ? view.frames[at - 1].cells : null
+  // M47: the cut after too (Aseprite's onion skin both ways), each with its own switch.
+  const nextCells = at < view.frames.length - 1 ? view.frames[at + 1].cells : null
+  const onionShown = [onion ? onionCells : null, onionNext ? nextCells : null].filter((cells): cells is (string | null)[] => cells !== null)
   const rigTools = rig ? RIG_TOOLS.filter((t) => t.stages.includes(rig.stage)) : []
   const hint = compare
     ? '전후 비교 중에는 그리지 않습니다'
@@ -1003,6 +1007,16 @@ export function Editor({
                 offWord="없음"
               />
             ) : null}
+            {view.timeline ? (
+              <ToggleButton
+                label="뒤 컷 겹쳐 보기"
+                shortLabel="뒤 컷 겹치기"
+                on={onionNext && nextCells !== null}
+                set={() => setOnionNext(!onionNext)}
+                disabledWhy={nextCells === null ? '마지막 컷이라 뒤 컷이 없습니다' : undefined}
+                offWord="없음"
+              />
+            ) : null}
             <details className="ed-view-more">
               <summary className="ed-toggle">더 보기</summary>
               <div className="ed-view-more-panel">
@@ -1043,11 +1057,11 @@ export function Editor({
                 spot={spot}
                 ground={ground}
                 paintSource={useUnderlay ? underlaySource : null}
-                onion={onion && !showUnderlay && !compare ? onionCells : null}
-                onionOpacity={onion && !showUnderlay && !compare ? onionOpacity : undefined}
+                onion={onionShown.length && !showUnderlay && !compare ? onionShown : null}
+                onionOpacity={onionShown.length && !showUnderlay && !compare ? onionOpacity : undefined}
                 compareControls={compare ? <CompareView pair={!!view.compare} mode={compareMode} setMode={setCompareMode}
                   opacity={compareOpacity} setOpacity={setCompareOpacity} />
-                  : !played && (showUnderlay || (onion && onionCells)) ? <OpacityControl value={showUnderlay ? underlayOpacity : onionOpacity}
+                  : !played && (showUnderlay || onionShown.length) ? <OpacityControl value={showUnderlay ? underlayOpacity : onionOpacity}
                     onChange={showUnderlay ? setUnderlayOpacity : setOnionOpacity} /> : null}
                 preview={(preview?.mode === 'lit' ? preview.overlay : null) ?? swapPreview}
                 inset={drawer ? drawerH : 0}

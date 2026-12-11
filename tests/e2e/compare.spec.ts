@@ -113,6 +113,9 @@ test('02 keeps 01 at the script’s place after the body moves, and compares a r
     await button('실행').click()
     await expect(button('받아들이기')).toBeEnabled({ timeout: 60_000 })
     await button('받아들이기').click()
+    await expect(button('받아들이기')).toHaveCount(0)
+    // M47: once accepted, the stage shows the picture alone; the wipe is asked for.
+    await button('밀어 보기').click()
     // The draft is the script's result: 01 is laid on its body.
     await expect(left).toHaveText('01 디자인 v1')
     await expect(crop).toBeVisible()
@@ -136,6 +139,8 @@ test('02 keeps 01 at the script’s place after the body moves, and compares a r
     await pixel.saveEdit({ author: 'human', reason: '몸을 오른쪽으로', baseHash: documentHash(doc), changes: [moved] })
     await page.locator('.strip-box[title="01 디자인"]').click()
     await page.locator('.strip-box[title="02 픽셀"]').click()
+    // M47: the stage opens on the picture alone; the wipe is asked for.
+    await button('밀어 보기').click()
     await expect.poll(() => upperImage.getAttribute('src')).not.toBe(firstSrc)
     await expect(left).toHaveText('01 디자인 v1')
     await expect(crop).toBeVisible()

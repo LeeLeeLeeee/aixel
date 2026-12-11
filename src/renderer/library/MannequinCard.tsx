@@ -3,6 +3,7 @@ import type { BodyPlanItem, BodyPlanList, BodyPlanSource, MannequinDocKind, Mann
 import { bodyPlanName } from '../../shared/bodyPlan'
 import { bodyMotionDefaults } from '../../shared/bodyMotionDefaults'
 import { useFocusCount } from '../useFocus'
+import { BodyPlanThumb } from './BodyPlanThumb'
 import { BodySketchPanel } from './BodySketchPanel'
 
 function itemWords(item: MannequinLibraryItem): string {
@@ -77,11 +78,14 @@ export function MannequinCard({ root, onOpen, bodies, onOpenBody, onBodiesChange
       <div className="mannequin-group">
         {bodies === null ? <p className="hint">읽는 중입니다…</p> : null}
         {plans.map((item) => (
-          <div key={item.id} className="mannequin-row">
+          <div key={item.id} className="mannequin-row mannequin-plan-row">
+            <BodyPlanThumb id={item.id} version={item.version} label={item.label} />
+            <span className="mannequin-plan-words">
             {item.builtIn
               ? <span className="name">{item.label}</span>
               : <button type="button" className="name name-link" disabled={item.problem !== null} onClick={() => onOpenBody(item.id)}>{item.label}</button>}
             <span className="hint">{planWords(item)}</span>
+            </span>
           </div>
         ))}
       </div>

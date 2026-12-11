@@ -19,8 +19,8 @@ import type { SketchCharacterFields } from './Library'
 type Raw = Record<string, unknown>
 
 /** The guide canvas: 96 cells, shown at 1× and 4×. */
-const SIZE = 96
-const VIEWS = {
+export const SIZE = 96
+export const VIEWS = {
   side: { label: '옆', view: defaultView('side', 'e') },
   quarter: { label: '쿼터뷰', view: defaultView('quarter', 'se') },
   top: { label: '위', view: { ...defaultView('side', 'e'), elevation: 90 } }
@@ -32,7 +32,7 @@ function draftPlan(view: BodyPlanView): MannequinTemplate {
 }
 
 /** The guide's fit: the plan at its default body, posed and fitted inside the 96-cell canvas. */
-function guideFit(plan: MannequinTemplate, pose: MannequinPose, view: MannequinFit['view']): MannequinFit {
+export function guideFit(plan: MannequinTemplate, pose: MannequinPose, view: MannequinFit['view']): MannequinFit {
   // Registered again before each use: reading the library's plans again replaces the window's list.
   registerBodyPlans([plan])
   const fit: MannequinFit = { template: plan.id, templateVersion: 1, body: {}, joints: {}, extras: [], rest: pose, view, scale: 40, ground: { x: 48, y: 90 } }

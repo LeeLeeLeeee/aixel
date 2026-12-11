@@ -141,8 +141,8 @@ FAKE_PLAN='${pose}' exec node "${fake}" "$@"
         await picker.getByRole('listbox', { name: '고를 동작' }).getByRole('option', { name: /사람형 뛰기/ }).click()
         expect(await where()).toEqual(before)
         await picker.getByRole('listbox', { name: '고를 동작' }).getByRole('option', { name: /사람형 걷기/ }).click()
-        // 재생.
-        await button('재생').click()
+        // 재생: M47, picking a card plays it at once.
+        await expect(button('정지')).toBeVisible()
         await page.waitForTimeout(400)
         expect(await where()).toEqual(before)
         await button('정지').click()

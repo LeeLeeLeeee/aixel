@@ -663,8 +663,10 @@ export function StoppedCard({ run, scope }: { run: RunView; scope: string }): Re
 
 // ── 확정 ───────────────────────────────────────────────────
 
-export function ConfirmCard({ stage, text, label, why, busy, onConfirm, onEdit, editWhy = null, error = null, primary = true, after = null }: {
+export function ConfirmCard({ stage, text, label, why, busy, onConfirm, onEdit, editWhy = null, error = null, primary = true, after = null, extra = null }: {
   stage: StageView
+  /** M47: a button on the same row after the press (게임에 보낸 뒤 「폴더 열기」 beside 「보냄」). */
+  extra?: React.ReactNode
   /** 사용성 16: what follows a press that is done (게임에 보내기: the next step in game-workbench). */
   after?: React.ReactNode
   /** U2: plain when 「할 일」 holds the screen's orange button (the next action). */
@@ -683,7 +685,7 @@ export function ConfirmCard({ stage, text, label, why, busy, onConfirm, onEdit, 
   return (
     <section className="card confirm-card">
       <p className="confirm-text">{why ?? text}</p>
-      <div className={onEdit ? 'two-btn' : 'one-btn'}>
+      <div className={`${onEdit ? 'two-btn' : 'one-btn'}${extra ? ' with-extra' : ''}`}>
         {onEdit ? (
           <button type="button" className="btn" disabled={editWhy !== null} aria-describedby="confirm-edit-why" onClick={onEdit}>
             {stage.def.id === MANNEQUIN_STAGE ? '모형 맞추기' : '직접 고치기'}
@@ -692,6 +694,7 @@ export function ConfirmCard({ stage, text, label, why, busy, onConfirm, onEdit, 
         <button type="button" className={primary ? 'btn-primary' : 'btn'} disabled={why !== null || busy} onClick={onConfirm}>
           {label}
         </button>
+        {extra}
       </div>
       {onEdit ? <p id="confirm-edit-why" className="hint why-slot">{editWhy ?? ''}</p> : null}
       {error ? <p className="hint hint-warn" role="alert">{error}</p> : null}

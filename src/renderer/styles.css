@@ -67,6 +67,7 @@ h1 {
   font: inherit;
   font-weight: 600;
   cursor: pointer;
+  white-space: nowrap;
 }
 .btn:hover:not(:disabled) {
   background: #171717;
@@ -634,11 +635,11 @@ input.step-chips-type {
 .body-sketch .pill-row .btn-primary { width: auto; padding: 0 12px; }
 .body-sketch-status:empty { display: none; }
 .body-sketch-recent { display: flex; flex-direction: column; gap: 4px; padding: 0; margin: 8px 0 0; list-style: none; }
-.body-sketch-recent .btn { width: 100%; text-align: left; overflow-wrap: anywhere; }
+.body-sketch-recent .btn { width: 100%; text-align: left; white-space: normal; overflow-wrap: anywhere; }
 .body-sketch-run { border-top: 1px solid #404040; padding-top: 8px; }
 .body-sketch-candidates { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 8px; }
 .body-sketch-candidate { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
-.body-sketch-candidate .btn { text-align: left; padding: 5px 7px; font-size: 12px; }
+.body-sketch-candidate .btn { text-align: left; white-space: normal; padding: 5px 7px; font-size: 12px; }
 .body-sketch-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; width: 100%; }
 .body-sketch-sheet { display: inline-flex; gap: 2px; }
 .body-sketch-sheet .btn { padding: 2px 6px; }
