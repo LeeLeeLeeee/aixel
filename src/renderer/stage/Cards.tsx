@@ -396,7 +396,7 @@ export function UpstreamCard({ stage, change, inputLabel, busy, onChoose }: {
       <button type="button" className="choice" disabled={busy || !!stage.heldWhy} onClick={() => onChoose('keep')}>
         <span className="strong">{mine} 그대로 쓰기</span>
         <span className="hint">
-          {inputLabel} v{change.used.version} 기준을 그대로 둡니다. {model ? `${inputLabel} v${change.latest.version}에서 바뀐 체형, 자세, 보는 방향은 들어오지 않습니다.` : `${inputLabel} v${change.latest.version}에서 바뀐 ${change.changedCells.length}칸은 들어오지 않습니다.`}{times ? ` ${times}도 들어오지 않습니다.` : ''}
+          {inputLabel} v{change.used.version} 기준을 그대로 둡니다. {model ? `${inputLabel} v${change.latest.version}에서 바뀐 체형, 자세, 보는 방향은 들어오지 않습니다.` : change.resized ? `${inputLabel} v${change.latest.version}의 새 그림은 들어오지 않습니다.` : `${inputLabel} v${change.latest.version}에서 바뀐 ${change.changedCells.length}칸은 들어오지 않습니다.`}{times ? ` ${times}도 들어오지 않습니다.` : ''}
         </span>
       </button>
       <button type="button" className="choice" disabled={busy || !!stage.heldWhy} onClick={() => onChoose('restart')}>

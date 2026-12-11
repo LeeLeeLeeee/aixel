@@ -802,7 +802,8 @@ function StageBody(p: BodyProps): React.JSX.Element {
       return pair({
         before: used, after: fresh, beforeLabel: `이 판이 쓴 앞 판 · ${name} v${c.used.version}`,
         afterLabel: `새 앞 판 · ${name} v${c.latest.version}`, marks,
-        caption: traits.paint || scene ? '왼쪽은 이 단계가 쓴 판이고 오른쪽은 새로 확정한 판입니다.' : `왼쪽은 이 단계가 쓴 ${name} v${c.used.version}, 오른쪽은 새로 확정한 v${c.latest.version}입니다. 바뀐 칸을 네모로 표시했습니다.`
+        caption: traits.paint || scene ? '왼쪽은 이 단계가 쓴 판이고 오른쪽은 새로 확정한 판입니다.' : `왼쪽은 이 단계가 쓴 ${name} v${c.used.version}, 오른쪽은 새로 확정한 v${c.latest.version}입니다. ${
+          c.resized ? '크기가 달라 칸은 비교하지 않고 나란히 보입니다.' : '바뀐 칸을 네모로 표시했습니다.'}`
       })
     }
     if (picking && stage.draft) {
@@ -884,7 +885,8 @@ function StageBody(p: BodyProps): React.JSX.Element {
       const times = frameTimeChange(c)
       return traits.paint || scene
         ? `${name} v${c.used.version}${josa(c.used.version, '과', '와')} 새 판 v${c.latest.version} 비교`
-        : c.note ?? `${name} v${c.used.version}${josa(c.used.version, '과', '와')} v${c.latest.version}${josa(c.latest.version, '이', '가')} 다른 칸 ${c.changedCells.length.toLocaleString()}개${times ? ` · ${times}` : ''}`
+        : c.note ?? (c.resized ? `${name} v${c.used.version}${josa(c.used.version, '과', '와')} v${c.latest.version}${josa(c.latest.version, '은', '는')} 크기가 다름(${c.resized.from.width}×${c.resized.from.height} → ${c.resized.to.width}×${c.resized.to.height})`
+          : `${name} v${c.used.version}${josa(c.used.version, '과', '와')} v${c.latest.version}${josa(c.latest.version, '이', '가')} 다른 칸 ${c.changedCells.length.toLocaleString()}개`) + (times ? ` · ${times}` : '')
     }
     if (stage.def.candidates) {
       const list = stage.design?.candidates ?? []

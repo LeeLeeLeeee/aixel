@@ -9,6 +9,7 @@
 
 import type { AssetInputChoice } from './assetInputs'
 import type { PaletteRef } from './palettes'
+import { wordJosa } from './korean'
 
 // ── 종류 ───────────────────────────────────────────────────
 
@@ -403,6 +404,15 @@ function sameMaterial(a: TilesetMaterialChoice, b: TilesetMaterialChoice): boole
 /** M54: both sides are confirmed material assets, so the app joins them into the first 시안 instead of an AI drawing. */
 export function tilesetJoinsMaterials(tileset: Pick<TilesetSettings, 'upper' | 'lower'>): boolean {
   return tileset.upper.source === 'asset' && tileset.lower.source === 'asset'
+}
+
+/**
+ * M54: the words a joined tileset starts with when the request is left empty. The name carries the tile count, so
+ * the 16- and 47-tile tilesets of the same two materials are told apart in the library.
+ */
+export function joinedTilesetWords(upper: string, lower: string, layout: number): { request: string; name: string } {
+  const pair = `${upper}${wordJosa(upper, '과', '와')} ${lower}`
+  return { request: `${pair} 경계`, name: `${pair} ${layout}장` }
 }
 
 /** Settings only; whether a chosen material is usable (same tile size, confirmed 05, colour limit) is checked by core. */

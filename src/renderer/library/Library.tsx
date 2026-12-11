@@ -16,7 +16,7 @@ import type { EffectTemplate } from '../../shared/effectLayerTemplates'
 import { EFFECT_LAYERED_START, EffectLayeredFields, effectLayeredRequestFor, type EffectLayeredChoice } from './EffectLayeredFields'
 import type { CharacterSize, RigBody } from '../../shared/stageSetup'
 import { wordJosa, wordRo } from '../../shared/korean'
-import { tilesetJoinsMaterials } from '../../shared/tileKinds'
+import { joinedTilesetWords, tilesetJoinsMaterials } from '../../shared/tileKinds'
 import { offForNewAsset, offSummary } from '../../shared/checkSettings'
 import { RunChoiceFields, saveTool, useRunChoice } from '../common/RunChoice'
 import { EMPTY_KIND_FORM, KindFields, kindSettings, type KindForm } from './KindFields'
@@ -605,9 +605,9 @@ function NewAsset({ root, bodies, characters, onMade, initialDesign, initialBody
   // M54: two material sides join into the first 시안 in the app; no AI run, and the request may stay empty.
   const joined = tile?.settings.kind === 'tileset' && tilesetJoinsMaterials(tile.settings.tileset) && tile.inputs.length === 2
     && tileForm.upperAsset && tileForm.lowerAsset ? { upper: tileForm.upperAsset.name, lower: tileForm.lowerAsset.name } : null
-  const joinedRequest = joined ? `${joined.upper}${wordJosa(joined.upper, '과', '와')} ${joined.lower} 경계` : ''
-  const madeRequest = request.trim() || joinedRequest
-  const madeName = name.trim() || defaultName || nameFromRequest(joinedRequest)
+  const joinedWords = joined && tile?.settings.kind === 'tileset' ? joinedTilesetWords(joined.upper, joined.lower, tile.settings.tileset.layout) : null
+  const madeRequest = request.trim() || joinedWords?.request || ''
+  const madeName = name.trim() || defaultName || joinedWords?.name || ''
   // A layered effect keeps only the canvas; its frame fields are fixed (m38 3-1).
   const other = tile ?? (kind === 'character' ? null
     : kindSettings(kind as M6aKind, layersEffect ? { ...kindForm, frameCount: '1', durationMs: '1000', loop: true } : kindForm, chosen))

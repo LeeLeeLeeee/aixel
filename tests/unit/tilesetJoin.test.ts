@@ -4,13 +4,13 @@ import { describe, expect, it } from 'vitest'
 import type { AssetInputChoice } from '../../src/shared/assetInputs'
 import type { RunStartRequest, RunTask } from '../../src/shared/runs'
 import type { StageTarget } from '../../src/shared/stages'
-import { tilesetCanvas, tileKindSettingsProblem, type TilesetSettings } from '../../src/shared/tileKinds'
+import { joinedTilesetWords, tilesetCanvas, tileKindSettingsProblem, type TilesetSettings } from '../../src/shared/tileKinds'
 import type { AssetHandle } from '../../src/core/asset'
 import { tilesetBandWidth, tilesetComposed, tilesetScale } from '../../src/core/kinds/tileReferences'
 import { blankImage, decodePng, encodePng, pixelAt, setPixel } from '../../src/core/png'
 import { StageStore } from '../../src/core/stage'
 import {
-  acceptPixelStage, appendDesignCandidates, chooseUpstream, confirmStage, openStage, prepareDesignRun, prepareStageRun, runPixelStage
+  acceptPixelStage, appendDesignCandidates, chooseUpstream, confirmStage, openStage, pickCandidate, prepareDesignRun, prepareStageRun, runPixelStage
 } from '../../src/core/stages'
 import { createKindAsset } from '../../src/core/stages/kinds'
 import { pixelDocument } from '../../src/core/stages/pictures'
@@ -174,6 +174,34 @@ describe('M54 두 재질로 타일셋', () => {
     let white = 0
     for (let i = 0; i < mask.width * mask.height; i++) if (mask.data[i * 4] === 255) white++
     expect(white).toBe(band.reduce((sum, on) => sum + on, 0) * scale * scale)
+  })
+
+  it('같은 두 재질로 만든 16장과 47장은 기본 이름이 다르다', () => {
+    expect(joinedTilesetWords('풀밭', '호수', 16)).toEqual({ request: '풀밭과 호수 경계', name: '풀밭과 호수 16장' })
+    expect(joinedTilesetWords('돌바닥', '풀밭', 47)).toEqual({ request: '돌바닥과 풀밭 경계', name: '돌바닥과 풀밭 47장' })
+    expect(joinedTilesetWords('호수', '흙', 16).name).toBe('호수와 흙 16장')
+  })
+
+  it('디자인 새 판의 크기가 다르면 픽셀 단계는 칸을 비교하지 않고 두 크기를 알린다', async () => {
+    const { asset } = await tileset()
+    await openStage(target(asset))
+    await confirmDesign(asset)
+    const design = (await new StageStore(asset, '01-design').latestVersion())!
+    // A confirmed 02 made from the joined design v1.
+    const pixel = new StageStore(asset, '02-pixel')
+    const flat = blankImage(208, 208)
+    for (let y = 0; y < 208; y++) for (let x = 0; x < 208; x++) setPixel(flat, x, y, GRASS[0])
+    await pixel.replaceDraft(pixelDocument(208, 208, GRASS, await asset.blobs.put(encodePng(flat), 'png')), 'human',
+      { inputs: [{ assetId: asset.meta.assetId, stageId: '01-design', version: design.version, hash: design.documentHash }], startedFrom: null }, null)
+    await pixel.commitVersion('human')
+    // 경계 다듬기 brings back the AI's own size: v2 is 1248×1248, not the 208×208 canvas.
+    const big = blankImage(1248, 1248)
+    for (let y = 0; y < 1248; y++) for (let x = 0; x < 1248; x++) setPixel(big, x, y, LAKE[(x + y) % 2])
+    const [candidate] = await appendDesignCandidates(target(asset), [{ bytes: encodePng(big), tool: 'codex' }])
+    await pickCandidate(target(asset), candidate.id)
+    await confirmDesign(asset)
+    const [change] = (await openStage(target(asset, '02-pixel'))).upstream
+    expect(change).toMatchObject({ stageId: '01-design', changedCells: [], resized: { from: { width: 208, height: 208 }, to: { width: 1248, height: 1248 } } })
   })
 
   it('말로 설명한 쪽이 있으면 경계 다듬기를 받지 않는다', async () => {

@@ -169,6 +169,11 @@ export interface UpstreamChange {
   /** M10f: said instead of the cell count, e.g. an 08's direction the new 07 no longer draws. */
   note?: string
   /**
+   * M54: the two versions' sizes when they differ (a 경계 다듬기 시안 is the AI's own size, the joined one the canvas's).
+   * Cells are not compared then: `changedCells` is empty and the two pictures are shown side by side.
+   */
+  resized?: { from: { width: number; height: number }; to: { width: number; height: number } }
+  /**
    * M52: the two pictures compared (PNG data URLs), when the input stage's version previews are not them: a layered
    * prop's 레이어 편집 versions preview their base only, while 마무리 compares the layers laid on it.
    */
