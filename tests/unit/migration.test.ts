@@ -267,7 +267,7 @@ it('06의 부위 순서만 바뀌었어도 다시 비교할 때 same을 쓰지 �
   expect(value(await compare({ ...req, prepared })).results).toContainEqual(expect.objectContaining({ check: 'rig-parts', result: 'unavailable' }))
 })
 
-it('밑바탕을 더해도 이전에 확인한 06 부위를 다시 확인할 필요가 없습니다', async () => {
+it('밑바탕을 더해도 이전에 확인한 부위를 다시 확인할 필요가 없습니다', async () => {
   const lib = await tempLibrary('g')
   const game = await gameCopy()
   const req = request(lib, game, await surveyed(lib, game), 'bat', ID)

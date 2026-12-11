@@ -46,6 +46,7 @@ test('스킬 그림 묶음: 불덩이 이어 보기가 시전 → 날아감 → 
     try {
       const page = await app.firstWindow()
       await page.setViewportSize({ width: 1440, height: 900 })
+      await page.getByRole('tab', { name: '스킬 그림 묶음', exact: true }).click()
       const card = page.getByRole('region', { name: '스킬 그림 묶음' })
       await expect(card.getByText('판 1 · 칸 3/4 · 새 판 있음 1')).toBeVisible()
       await card.getByRole('button', { name: '불덩이', exact: true }).click()
@@ -151,6 +152,7 @@ test('스킬 그림 묶음: 불덩이 이어 보기가 시전 → 날아감 → 
 
       // 시작 모양 관리: 기본은 지우지 못하고, 복제한 것은 바로 아래에서 이름을 바꾸고 올린다.
       await page.getByRole('button', { name: '라이브러리', exact: true }).first().click()
+      await page.getByRole('tab', { name: '스킬 그림 묶음', exact: true }).click()
       await page.getByRole('region', { name: '스킬 그림 묶음' }).getByRole('button', { name: '시작 모양 관리', exact: true }).click()
       const list = page.getByRole('region', { name: '시작 모양 목록' })
       const picked = page.getByRole('region', { name: '고른 시작 모양' })

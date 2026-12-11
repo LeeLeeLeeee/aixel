@@ -42,7 +42,7 @@ type PythonOptions = { resourceRoot: string; pythonPath?: string }
 
 const rigOf = (doc: PixelDocument): RigPartLayer => {
   const layer = findRigLayer(doc)
-  if (!layer?.skeleton || !layer.parts.length) throw new Error('06 부위에 확정한 뼈대와 부위 그림이 없습니다')
+  if (!layer?.skeleton || !layer.parts.length) throw new Error('부위에 확정한 뼈대와 부위 그림이 없습니다')
   return layer
 }
 
@@ -217,7 +217,7 @@ export async function modelMotionNameProblem(asset: AssetHandle, rawName: string
   const name = rawName.trim().normalize('NFC')
   if (!name || name === BASE_PICTURE || name.length > 80 || /[/\\\u0000-\u001f]|^\.|\.\./.test(name) || ['__proto__', 'constructor', 'prototype'].includes(name)) return motionNameError
   const source = await latestReference(asset, 'rig')
-  if (!source) return '06 부위에서 기준 그림을 먼저 확정해 주세요'
+  if (!source) return '부위에서 기준 그림을 먼저 확정해 주세요'
   const base = await latestReference(asset)
   const taken = [...Object.keys(asset.meta.motions), ...motionFrames(base?.document ?? source.document).map((motion) => motion.name)].map((n) => n.toLowerCase())
   if (taken.includes(name.toLowerCase())) return '같은 이름의 동작이 있습니다'
@@ -524,7 +524,7 @@ export async function rebaseAnyMotion(target: { root: string; assetId: string; s
     const { keptThrough: _kept, ...settings } = await readMotion(stage)
     const model = settings.model!
     const latest = await latestReference(asset, 'rig', settings.dir)
-    if (!latest) throw new Error(`${settings.dir ? directionPartsLabel(settings.dir) : '06 부위'}에서 기준 그림을 먼저 확정해 주세요`)
+    if (!latest) throw new Error(`${settings.dir ? directionPartsLabel(settings.dir) : '부위'}에서 기준 그림을 먼저 확정해 주세요`)
     const { ref, fit } = await characterModel(asset, latest)
     const { doc } = await libraryMotion(asset, model.motionId, model.version)
     const made = await planFromModel(asset, latest.document, fit, doc, options)

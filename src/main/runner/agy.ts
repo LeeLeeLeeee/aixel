@@ -14,7 +14,7 @@ const PRINT_TIMEOUT = '900s'
 const CONVERSATION = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/
 const PICTURES = new Set(['.png', '.jpg', '.jpeg', '.webp'])
 
-const AGY_DESIGN_PROMPT = 'aixel 앱이 비대화형으로 띄운 01 디자인 실행입니다. 질문할 사람이 없으니 막히면 이유를 남기고 끝냅니다. 그림은 image-generator 하위 에이전트로 그리고, 셸 명령은 쓰지 않습니다. 시안 선택과 확정은 사람이 앱에서 합니다.'
+const AGY_DESIGN_PROMPT = 'aixel 앱이 비대화형으로 띄운 디자인 실행입니다. 질문할 사람이 없으니 막히면 이유를 남기고 끝냅니다. 그림은 image-generator 하위 에이전트로 그리고, 셸 명령은 쓰지 않습니다. 시안 선택과 확정은 사람이 앱에서 합니다.'
 
 /** `agy -p`: edits only inside the run folder (accept-edits), no shell; the stream is read by `createLineReader('agy')`. */
 export function agyArgs(spec: LaunchSpec): string[] {

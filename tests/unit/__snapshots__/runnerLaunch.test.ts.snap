@@ -4,7 +4,7 @@ exports[`runner CLI launch contract > passes the agy command, arguments, environ
 {
   "args": [
     "-p",
-    "aixel 앱이 비대화형으로 띄운 01 디자인 실행입니다. 질문할 사람이 없으니 막히면 이유를 남기고 끝냅니다. 그림은 image-generator 하위 에이전트로 그리고, 셸 명령은 쓰지 않습니다. 시안 선택과 확정은 사람이 앱에서 합니다.
+    "aixel 앱이 비대화형으로 띄운 디자인 실행입니다. 질문할 사람이 없으니 막히면 이유를 남기고 끝냅니다. 그림은 image-generator 하위 에이전트로 그리고, 셸 명령은 쓰지 않습니다. 시안 선택과 확정은 사람이 앱에서 합니다.
 
 시안 요청",
     "--output-format",
@@ -106,7 +106,7 @@ exports[`runner CLI launch contract > passes the codex command, arguments, envir
     "-C",
     "/work",
     "--",
-    "aixel 앱이 비대화형으로 띄운 실행입니다. 질문할 사람이 없으니 막히면 이유를 남기고 끝냅니다. 01 디자인 실행입니다. 내장 이미지 생성 도구 image_gen으로 시안을 그립니다. 파일 보기 도구로 PNG를 열고, 셸로 생성한 그림을 실행 폴더에 복사할 수 있습니다. 판 확정은 사람이 앱에서 합니다.
+    "aixel 앱이 비대화형으로 띄운 실행입니다. 질문할 사람이 없으니 막히면 이유를 남기고 끝냅니다. 디자인 실행입니다. 내장 이미지 생성 도구 image_gen으로 시안을 그립니다. 파일 보기 도구로 PNG를 열고, 셸로 생성한 그림을 실행 폴더에 복사할 수 있습니다. 판 확정은 사람이 앱에서 합니다.
 
 시안 요청",
   ],

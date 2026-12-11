@@ -66,6 +66,7 @@ test('M33e 동작 위에서 무기 끝 길을 그리고 베기 궤적과 밑그�
     const page = await app.firstWindow()
     await page.setViewportSize({ width: 1440, height: 900 })
 
+    await page.getByRole('tab', { name: '경로', exact: true }).click()
     const card = page.getByRole('region', { name: '경로', exact: true })
     await expect(card).toContainText('아직 경로가 없습니다')
     await card.getByRole('button', { name: '새 경로 그리기' }).click()

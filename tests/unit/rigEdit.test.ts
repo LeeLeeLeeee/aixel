@@ -107,7 +107,7 @@ describe('rig AI tools', () => {
   it('keeps tools to their stage and the key to its parts', async () => {
     const { stage, ctx } = await toolSetup('06-parts', 'edit', { parts: ['torso'] })
     const base = await hashOf(stage)
-    await expect(callTool(ctx, 'rig_set_joints', { baseHash: base, reason: '관절', pivots: { neck: { before: { x: 2, y: 1 }, after: { x: 2, y: 2 } } } })).rejects.toThrow(/05 관절에서만/)
+    await expect(callTool(ctx, 'rig_set_joints', { baseHash: base, reason: '관절', pivots: { neck: { before: { x: 2, y: 1 }, after: { x: 2, y: 2 } } } })).rejects.toThrow(/관절에서만/)
     await expect(callTool(ctx, 'rig_set_part', { baseHash: base, reason: '팔 앵커', partId: 'arm_near_up', anchor: { before: { x: 2, y: 2 }, after: { x: 3, y: 2 } } })).rejects.toThrow()
     expect(await hashOf(stage)).toBe(base)
   })

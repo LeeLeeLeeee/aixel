@@ -24,7 +24,7 @@ export function registerSceneRendering(): void {
     try {
       const { model, materials, camera } = SCENE_STAGES
       if (![model, materials, camera].some((stage) => stage === target.stageId) || !/^[a-f0-9]{64}$/.test(hash)) {
-        throw new Error('01–03에서 볼 장면과 설정을 다시 골라 주세요.')
+        throw new Error('모델, 재질, 조명과 카메라에서 볼 장면과 설정을 다시 골라 주세요.')
       }
       const asset = await openAsset(await openLibrary(target.root), target.assetId)
       if (asset.meta.method !== SCENE_METHOD) throw new Error('3D 장면을 골라 주세요.')

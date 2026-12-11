@@ -27,7 +27,7 @@ export async function prepareRigLook(prepared: PreparedStageRun, dir: string) {
   if (checkIsOff(PARTS, { id: 'look', level: 'notice' }, off, trial)) throw new Error('다른 모델의 검토 꺼 둠')
   const skip = skipPatterns(PARTS, off, trial)
   const layer = baseDocument && rigLayer(baseDocument)
-  if (!baseDocument || !layer?.parts.length) throw new Error('검토할 06 부위 작업본을 먼저 만들어 주세요')
+  if (!baseDocument || !layer?.parts.length) throw new Error('검토할 부위 작업본을 먼저 만들어 주세요')
   const { setup } = await setupInputs(prepared)
   const files = await writeRigFolder(baseDocument, layer, { blobs: asset.blobs }, {
     char: asset.meta.name, frameId: baseDocument.frames[0].id, moves: layer.moves ?? []

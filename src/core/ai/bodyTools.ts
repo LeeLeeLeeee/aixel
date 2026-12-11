@@ -75,7 +75,7 @@ function partsPicture(source: PartsSource): ToolImage[] {
     }
   })
   const s = autoScale(width, height, 384)
-  return [{ label: '06 부위 ×1', png: png(image) }, { label: `06 부위 ×${s}`, png: png(enlarge(image, s)) }]
+  return [{ label: '부위 ×1', png: png(image) }, { label: `부위 ×${s}`, png: png(enlarge(image, s)) }]
 }
 
 const partChoice = z.object({
@@ -120,7 +120,7 @@ function checkBase(view: BodyPlanView, baseHash: string): void {
 
 const readPartsTool = defineTool({
   name: 'body_read_parts',
-  title: '06 부위 재기',
+  title: '부위 재기',
   description: '확정한 06을 잽니다: 부위마다 몸 틀 id, 부모, 관절과 끝 칸, 길이, 굵기, 맨 아랫줄, 규칙 기본값. 부위마다 한 색으로 칠한 그림(1배, 크게)도 줍니다.',
   readOnly: true,
   input: {},
@@ -199,6 +199,6 @@ export const BODY_TOOLS: readonly AiTool[] = [readPartsTool, proposeTool, editTo
 
 /** The words the 몸 틀 run's MCP server starts with. */
 export const BODY_INSTRUCTIONS =
-  '이 실행은 캐릭터의 06 부위로 몸 틀 초안을 짓습니다. body_read_parts로 부위를 읽고, 그림에서 알 수 없는 값(굽는 쪽, 깊이, 한쪽만 그려짐, 사슬, 닿는 곳)을 골라 ' +
+  '이 실행은 캐릭터의 부위로 몸 틀 초안을 짓습니다. body_read_parts로 부위를 읽고, 그림에서 알 수 없는 값(굽는 쪽, 깊이, 한쪽만 그려짐, 사슬, 닿는 곳)을 골라 ' +
   'body_propose로 초안을 지은 뒤, body_preview의 검사가 모두 맞음이 되도록 body_edit로 고칩니다. 틀 부위가 그림과 다른 쪽으로 뻗거나 다른 자리에 붙으면 body_edit place로 돌리고 옮깁니다. 몸 틀 확정은 사람이 앱에서 합니다.'
 

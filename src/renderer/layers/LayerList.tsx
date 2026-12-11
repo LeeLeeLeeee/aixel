@@ -53,8 +53,9 @@ export function LayerList({ doc, palette, picked, solo, busy, onPick, onSolo, on
         <h3>레이어</h3>
         <button className="btn btn-sm" type="button" disabled={busy} aria-expanded={adding} onClick={() => setAdding(!adding)}>+ 레이어</button>
       </div>
-      <p className="hint">{effect ? '위가 앞 · 끌거나 ↑↓로 순서 바꾸기 · 캐릭터 줄을 넘기면 앞뒤가 바뀝니다. 숨김은 미리 보기에만 씁니다.'
-        : '위가 앞 · 끌어서 순서 바꾸기. 숨김은 미리 보기에만 쓰고, 보낼 때는 모든 레이어가 들어갑니다.'}</p>
+      {/* 4-13: the arrow keys move the picked layer on the stage (M49); the order changes by dragging or the 「↑」「↓」 buttons. */}
+      <p className="hint">{effect ? '위가 앞 · 끌거나 아래 「↑」「↓」 단추로 순서 바꾸기 · 캐릭터 줄을 넘기면 앞뒤가 바뀝니다. 화살표 키는 고른 레이어의 자리를 옮깁니다. 숨김은 미리 보기에만 씁니다.'
+        : '위가 앞 · 끌어서 순서 바꾸기. 화살표 키는 고른 레이어의 자리를 옮깁니다. 숨김은 미리 보기에만 쓰고, 보낼 때는 모든 레이어가 들어갑니다.'}</p>
       <div className="layer-add" style={adding ? undefined : { display: 'none' }}>
         {(['frames', 'scroll', 'values', 'still'] as const).map((kind) => (
           <button key={kind} className="btn btn-sm" type="button" disabled={busy}

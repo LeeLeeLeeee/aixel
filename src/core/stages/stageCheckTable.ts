@@ -77,7 +77,7 @@ const PARTS_RULE: StageCheckRule = {
     const picture = touch ? await body(ctx.asset, (await readPinned(ctx.asset, touch)).document) : null
     return [
       ...await rigLookChecks(store(ctx).dir, doc),
-      ...await putBackChecks(ctx, doc, saved, picture, '05 관절 판에서 사용한 04 기준 그림이 없습니다.', '04 기준 그림')
+      ...await putBackChecks(ctx, doc, saved, picture, '관절 판에서 사용한 손질 기준 그림이 없습니다.', '손질 기준 그림')
     ]
   }
 }
@@ -89,7 +89,7 @@ function directionPartsRule(direction: Direction): StageCheckRule {
     async before(ctx, doc, inputs, saved) {
       const pictureRef = inputs.find(({ stageId }) => stageId === DIRECTIONS_STAGE)
       const picture = pictureRef && await drawnPicture(ctx.asset, (await readPinned(ctx.asset, pictureRef)).document, direction).catch(() => null)
-      return putBackChecks(ctx, doc, saved, picture ?? null, `07 판에서 ${direction} 방향 그림을 찾을 수 없습니다.`, `07 ${direction} 그림`)
+      return putBackChecks(ctx, doc, saved, picture ?? null, `방향 판에서 ${direction} 방향 그림을 찾을 수 없습니다.`, `방향 ${direction} 그림`)
     }
   }
 }
@@ -135,7 +135,7 @@ const TOUCH_RULE: StageCheckRule = {
 const TILE_MOTION_RULE: StageCheckRule = {
   async after(_ctx, doc) {
     if (doc.finish?.kind === 'tileset' && doc.finish.motion) return []
-    return [rigCheck('tileFinish', false, '06 움직임을 실행하고 결과를 받아들여 주세요.', 'block')]
+    return [rigCheck('tileFinish', false, '움직임을 실행하고 결과를 받아들여 주세요.', 'block')]
   }
 }
 
@@ -144,7 +144,7 @@ const TILE_KIND_RULE: StageCheckRule = {
     const panel = ctx.def.kindPanel
     const sourceHash = doc.finish?.kind === 'wall' ? documentHash({ ...doc, finish: undefined }) : null
     if (doc.finish?.kind !== panel || (sourceHash && sourceHash !== saved.kind?.tileSourceHash)) {
-      return [rigCheck('tileFinish', false, '05 마무리를 실행하고 결과를 받아들여 주세요.', 'block')]
+      return [rigCheck('tileFinish', false, '마무리를 실행하고 결과를 받아들여 주세요.', 'block')]
     }
     return []
   }

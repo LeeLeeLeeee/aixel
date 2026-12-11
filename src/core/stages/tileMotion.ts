@@ -126,7 +126,7 @@ function motionOf(output: { result: unknown }): TileMotionRun {
 }
 
 const withMotion = (document: PixelDocument, motion: TileMotion): PixelDocument & { finish: TilesetFinish } => {
-  if (document.finish?.kind !== 'tileset') throw new Error('05 마무리의 타일 묶음이 없습니다. 05를 다시 실행해 주세요.')
+  if (document.finish?.kind !== 'tileset') throw new Error('마무리의 타일 묶음이 없습니다. 마무리를 다시 실행해 주세요.')
   return { ...document, finish: { ...document.finish, motion } }
 }
 
@@ -147,7 +147,7 @@ function patternCheck(motion: TileMotion, frameId: string): StageCheck {
 export async function runTileMotion(prepared: PreparedStageRun, dir: string, options: PixelStageOptions): Promise<PixelStageResult> {
   const { asset, ctx } = prepared
   const settings = await tilesetRequest(asset)
-  if (!prepared.baseDocument) throw new Error('먼저 05 마무리를 확정해 주세요.')
+  if (!prepared.baseDocument) throw new Error('먼저 마무리를 확정해 주세요.')
   const check = prepared.task.kind === 'check'
   let document = prepared.baseDocument
   if (!check) {
@@ -159,7 +159,7 @@ export async function runTileMotion(prepared: PreparedStageRun, dir: string, opt
   const skip = skipPatterns(ctx.id, await readCheckSettings(asset), checkTrial())
   const toolOptions = { ...options, resourceRoot: prepared.resourceRoot, pythonPath: options.pythonPath ?? prepared.pythonPath, skip }
   const bake = async (source: PixelDocument): Promise<PixelStageResult> => {
-    if (source.finish?.kind !== 'tileset' || !source.finish.motion) throw new Error('움직임 값이 없습니다. 06 움직임을 처음부터 실행해 주세요.')
+    if (source.finish?.kind !== 'tileset' || !source.finish.motion) throw new Error('움직임 값이 없습니다. 움직임을 처음부터 실행해 주세요.')
     const motion = source.finish.motion
     const problem = tileMotionProblem(motion, settings.tileset)
     if (problem) throw new Error(problem)
@@ -208,10 +208,10 @@ export async function runTileMotion(prepared: PreparedStageRun, dir: string, opt
 
 async function motionDraft(target: StageTarget, draftHash: string) {
   const ctx = await stageContext(target)
-  if (ctx.id !== TILESET_MOTION_STAGE) throw new Error('06 움직임에서만 움직임 값을 고칠 수 있습니다.')
+  if (ctx.id !== TILESET_MOTION_STAGE) throw new Error('움직임에서만 움직임 값을 고칠 수 있습니다.')
   const settings = await tilesetRequest(ctx.asset)
   const draft = await readDraft(ctx)
-  if (!draft || draft.document.finish?.kind !== 'tileset' || !draft.document.finish.motion) throw new Error('움직임 작업본이 없습니다. 06 움직임을 먼저 실행해 주세요.')
+  if (!draft || draft.document.finish?.kind !== 'tileset' || !draft.document.finish.motion) throw new Error('움직임 작업본이 없습니다. 움직임을 먼저 실행해 주세요.')
   if (documentHash(draft.document) !== draftHash) throw new Error('화면을 연 뒤 작업본이 바뀌었습니다. 다시 열어 주세요.')
   return { ctx, settings, document: draft.document, motion: draft.document.finish.motion }
 }

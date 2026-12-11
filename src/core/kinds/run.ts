@@ -113,9 +113,9 @@ export async function prepareKindPython(prepared: PreparedStageRun, document: Pi
       if (madeFor) args.madeFor = true
     } else {
       const input = prepared.inputs.find(({ stageId }) => stageId === '05-item')
-      if (!input) throw new Error('05 마무리를 먼저 확정해 주세요.')
+      if (!input) throw new Error('마무리를 먼저 확정해 주세요.')
       const icon: PixelDocument = (await readPinned(asset, input)).document
-      if (icon.finish?.kind !== 'item' || !icon.finish.grip) throw new Error('05의 잡는 점을 먼저 확정해 주세요.')
+      if (icon.finish?.kind !== 'item' || !icon.finish.grip) throw new Error('마무리의 잡는 점을 먼저 확정해 주세요.')
       args.iconGrip = xy(icon.finish.grip)
       pictures['icon.png'] = await framePng(asset, icon)
       if (mode !== 'poses-prepare') {

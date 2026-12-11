@@ -98,7 +98,7 @@ test('M19b: 검사 설정을 읽는 동안 꺼 둔 AI 검토 버튼도 꺼 둠',
         .filter((r) => r.worker.type === 'cli').length)
       await page.getByRole('button',{name:'대상',exact:true}).click()
       const summary = page.locator('.asset-checks > summary')
-      for (const [title, button] of [['06 부위', /^부위 검토 요청/], ['07 방향', /^방향 검토 요청/]] as const) {
+      for (const [title, button] of [['부위', /^부위 검토 요청/], ['방향', /^방향 검토 요청/]] as const) {
         await page.locator(`.strip-box[title="${title}"]`).click()
         await expect(page.locator('.stage-title h1')).toHaveText(title)
         await expect(summary).toHaveText('검사: 읽는 중')
@@ -107,7 +107,7 @@ test('M19b: 검사 설정을 읽는 동안 꺼 둔 AI 검토 버튼도 꺼 둠',
         if (shots) await page.screenshot({ path: join(shots, `m19b-review-reading-${title.slice(0, 2)}.png`) })
         await page.getByRole('button',{name:button}).click({ force: true })
         await expect(summary).toHaveText('검사: 부위 검토, 방향 그림 꺼 둠',{timeout:10_000})
-        if (title === '06 부위') {
+        if (title === '부위') {
           await expect(page.getByRole('button',{name:button})).toBeDisabled()
           await expect(page.locator('.stage-review-status')).toContainText('부위 검토 검사를 꺼 두어')
         } else {
@@ -143,8 +143,8 @@ test('M19c: 방향 AI 검토를 끄면 「방향 다시 검사」가 앱 검사�
       page.setDefaultTimeout(10_000)
       await page.setViewportSize({width:1440,height:900})
       await page.getByRole('button',{name:'대상',exact:true}).click()
-      await page.locator('.strip-box[title="07 방향"]').click()
-      await expect(page.locator('.stage-title h1')).toHaveText('07 방향')
+      await page.locator('.strip-box[title="방향"]').click()
+      await expect(page.locator('.stage-title h1')).toHaveText('방향')
       await expect(page.locator('.asset-checks > summary')).toHaveText('검사: 부위 검토, 방향 그림 꺼 둠')
       const recheck = page.getByRole('button',{name:'방향 다시 검사 · AI 없이'})
       await expect(page.locator('.stage-review-status')).toHaveText('방향 그림 AI 검토를 꺼 두어, 모델 없이 앱의 방향 그림 검사만 돌립니다')

@@ -467,7 +467,8 @@
   position: sticky;
   bottom: 0;
   margin-top: auto;
-  box-shadow: 0 -8px 0 #000, 0 8px 0 #000;
+  /* 4-9: what scrolls under it fades out above it, so a half-covered row of buttons does not look cut by a card. */
+  box-shadow: 0 -24px 16px -4px #000, 0 8px 0 #000;
 }
 .card-head {
   display: flex;
@@ -737,6 +738,11 @@
 .tile-cut { display: inline-flex; align-items: center; gap: 4px; }
 .tile-cut[aria-pressed="true"] { outline: 1px solid currentColor; }
 .tile-cut img { width: 24px; height: 24px; object-fit: contain; image-rendering: pixelated; }
+/* 4-6: the whole sheet at once, eight tiles a row; a picked tile says so in the orientation line below. */
+.tile-grid { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 2px; margin: 0 0 8px; }
+.tile-grid-cut { padding: 2px; border: 1px solid #262626; border-radius: 4px; background: #0a0a0a; cursor: pointer; }
+.tile-grid-cut[aria-pressed="true"] { border-color: #fff; }
+.tile-grid-cut img { display: block; width: 100%; aspect-ratio: 1; object-fit: contain; image-rendering: pixelated; }
 .tile-island { display: block; max-width: 100%; max-height: 210px; object-fit: contain; image-rendering: pixelated; }
 .tile-orient-box { margin: 6px 0; }
 .tile-orientation { display: grid; grid-template-columns: 72px 1fr; gap: 8px; align-items: start; min-height: 72px; }

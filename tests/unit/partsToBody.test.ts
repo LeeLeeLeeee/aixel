@@ -36,7 +36,7 @@ function draft(input: PartsInput, choices: BodyChoices, start: BodyStart, id: st
 }
 
 describe('부위로 몸 틀 초안 규칙 (M12d D1)', () => {
-  it('06 부위를 재고, near/far는 몸 틀의 좌우 짝 id 하나로 모인다', async () => {
+  it('부위를 재고, near/far는 몸 틀의 좌우 짝 id 하나로 모인다', async () => {
     const { input } = await mouse()
     const measured = measureParts(input)
     expect(planPartId('hl_far_thigh')).toBe('hl_l_thigh')
@@ -61,7 +61,7 @@ describe('부위로 몸 틀 초안 규칙 (M12d D1)', () => {
     expect(report.summary).toMatch(/^초안: 부위 \d+개/)
   })
 
-  it('빈 몸에서 시작: 06 부위마다 몸 틀 부위 하나, 다리 사슬은 05 IK에서, 검사를 통과한다', async () => {
+  it('빈 몸에서 시작: 부위마다 몸 틀 부위 하나, 다리 사슬은 05 IK에서, 검사를 통과한다', async () => {
     const source = await mouse()
     const { plan, fit } = draft(source.input, { label: '생쥐 빈 몸' }, null, '~draft-mouse-empty')
     expect(plan.parts.filter((p) => p.side !== 'r').map((p) => p.id).sort()).toEqual(measureParts(source.input).order.slice().sort())

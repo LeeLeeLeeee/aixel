@@ -61,7 +61,7 @@ async function openEditor(kind: 'scene' | 'paint') {
     const page = await app.firstWindow()
     await page.setViewportSize({ width: 1280, height: 800 })
     await button(page, name).click()
-    if (!scene) await page.getByRole('button', { name: /02 다듬기/ }).click()
+    if (!scene) await page.getByRole('button', { name: /다듬기/ }).click()
     await button(page, scene ? '직접 고치기' : '2D 편집기 열기').click()
     await expect(state(page)).toHaveText('확정한 판 없음 · 지금 작업본을 확정할 수 있습니다')
 

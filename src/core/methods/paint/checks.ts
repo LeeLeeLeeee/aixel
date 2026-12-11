@@ -59,7 +59,7 @@ export async function checkPaintDocument(doc: PaintDocument, blobs: BlobStore, o
   if (checks.length) return checks
 
   const { stageId, settings, clipped = doc.clipped, skipEdge, onEdgeSkipped } = options ?? {}
-  if (stageId && stageId !== '04-fit' && doc.layout !== null) block('paint-layout-stage', '종류별 배치는 04 크기 맞춤에서 정해 주세요.')
+  if (stageId && stageId !== '04-fit' && doc.layout !== null) block('paint-layout-stage', '종류별 배치는 크기 맞춤에서 정해 주세요.')
   if (stageId !== '04-fit' && stageId !== '03-remove-background') return checks
   if (skipEdge) onEdgeSkipped?.()
   if (stageId === '03-remove-background' && skipEdge) return checks

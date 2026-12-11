@@ -59,10 +59,10 @@ async function exportMaterial(asset: AssetHandle, version: VersionFile<PixelDocu
   const doc = version.document
   const finish: Finish<'material'> = value?.kind === 'material' ? value : { kind: 'material', route: 'drafts', swatch: null }
   const size = settings.material.tileSize
-  if (doc.width !== size || doc.height !== size) throw new Error('05 마무리의 타일 크기가 설정과 다릅니다.')
+  if (doc.width !== size || doc.height !== size) throw new Error('마무리의 타일 크기가 설정과 다릅니다.')
   const output = await runTileMode(asset, { mode: 'material-check', settings, document: doc, finish }, options.workRoot, options)
   const failed = output.checks.find((check) => check.level === 'block' && !check.ok && check.id !== 'seams')
-  if (failed || !output.result.material) throw new Error(`05 마무리 검사를 통과하지 못했습니다. ${failed?.text ?? ''}`.trim())
+  if (failed || !output.result.material) throw new Error(`마무리 검사를 통과하지 못했습니다. ${failed?.text ?? ''}`.trim())
   const tiles = await Promise.all(doc.frames.map(({ id }) => cut(asset, doc, id)))
   const names = TILE_KIND_BUNDLE_FILES.material
   const material: MaterialJson = output.result.material
@@ -77,16 +77,16 @@ async function materialChoice(asset: AssetHandle, choice: TilesetMaterialChoice)
 
 async function exportTileset(asset: AssetHandle, version: VersionFile<PixelDocument>, settings: Extract<TileKindSettings, { kind: 'tileset' }>, finish: TileKindFinish | null, options: RunOptions): Promise<TileExport> {
   const doc = version.document
-  if (finish?.kind !== 'tileset') throw new Error('05 마무리의 타일 묶음이 없습니다. 05를 다시 실행해 주세요.')
+  if (finish?.kind !== 'tileset') throw new Error('마무리의 타일 묶음이 없습니다. 마무리를 다시 실행해 주세요.')
   const { layout } = settings.tileset
   const { width: w, height: h } = tilesetTileSize(settings.tileset)
-  if (doc.width !== w || doc.height !== h) throw new Error('05 마무리의 타일 크기가 설정과 다릅니다.')
+  if (doc.width !== w || doc.height !== h) throw new Error('마무리의 타일 크기가 설정과 다릅니다.')
   const tiles = await Promise.all(finish.tiles.map((id) => cut(asset, doc, id)))
   const lower = finish.lower ? await cut(asset, doc, finish.lower) : tiles[0]
   // Only the numbers are needed here: the mask check (confirmed at 05) is not repeated without the island and materials.
   const output = await runTileMode(asset, { mode: 'tileset-check', settings, document: doc, finish, island: null, materials: {} }, options.workRoot, options)
   const failed = output.checks.find((check) => check.level === 'block' && !check.ok && !['neighbours', 'masks'].includes(check.id))
-  if (failed || !output.result.tileset) throw new Error(`05 마무리 검사를 통과하지 못했습니다. ${failed?.text ?? ''}`.trim())
+  if (failed || !output.result.tileset) throw new Error(`마무리 검사를 통과하지 못했습니다. ${failed?.text ?? ''}`.trim())
   if (finish.motion) return exportMovingTileset(asset, doc, settings, finish, finish.motion, output.result.tileset as unknown as TilesetJson, options) // checked by tileset-check
   const names = TILE_KIND_BUNDLE_FILES.tileset
   const sheet = blankImage(8 * w, Math.ceil(layout / 8) * h)
@@ -132,11 +132,11 @@ async function exportMovingTileset(
   asset: AssetHandle, doc: PixelDocument, settings: Extract<TileKindSettings, { kind: 'tileset' }>, finish: Finish<'tileset'>,
   motion: TileMotion, base: TilesetJson, options: RunOptions
 ): Promise<TileExport> {
-  if (!motion.pattern || !motion.mask) throw new Error('06 움직임의 무늬나 모양이 없습니다. 06 움직임을 다시 확정해 주세요.')
+  if (!motion.pattern || !motion.mask) throw new Error('움직임의 무늬나 모양이 없습니다. 움직임을 다시 확정해 주세요.')
   const output = await runTileMode(asset, { mode: 'tileset-motion', settings, document: doc, finish, motion }, options.workRoot, options)
   const failed = output.checks.find((check) => check.level === 'block' && !check.ok && !['maskNeighbours', 'stillNeighbours'].includes(check.id))
   const run = output.result.motion
-  if (failed || !run) throw new Error(`06 움직임 검사를 통과하지 못했습니다. ${failed?.text ?? ''}`.trim())
+  if (failed || !run) throw new Error(`움직임 검사를 통과하지 못했습니다. ${failed?.text ?? ''}`.trim())
   const { layout } = settings.tileset
   const { width: w, height: h } = tilesetTileSize(settings.tileset)
   const rows = Math.ceil(layout / 8)
@@ -174,13 +174,13 @@ async function exportMovingTileset(
 
 async function exportWall(asset: AssetHandle, version: VersionFile<PixelDocument>, settings: Extract<TileKindSettings, { kind: 'wall' }>, finish: TileKindFinish | null): Promise<TileExport> {
   const doc = version.document
-  if (finish?.kind !== 'wall' || !finish.pieces) throw new Error('05 마무리의 벽 조각이 없습니다. 05를 다시 실행해 주세요.')
+  if (finish?.kind !== 'wall' || !finish.pieces) throw new Error('마무리의 벽 조각이 없습니다. 마무리를 다시 실행해 주세요.')
   const value = wallJson(settings.wall)
   const width = value.columns * value.tileSize
   const strips = { high: await asset.blobs.get(finish.pieces.high), low: await asset.blobs.get(finish.pieces.low) }
   for (const [key, bytes] of Object.entries(strips) as ['high' | 'low', Buffer][]) {
     const image = decodePng(bytes)
-    if (image.width !== width || image.height !== value.tileHeight + value[key].height) throw new Error('05 마무리의 벽 조각 그림 크기가 설정과 다릅니다.')
+    if (image.width !== width || image.height !== value.tileHeight + value[key].height) throw new Error('마무리의 벽 조각 그림 크기가 설정과 다릅니다.')
   }
   const names = TILE_KIND_BUNDLE_FILES.wall
   return bundle(doc, 'wall', [{ path: names.high, bytes: strips.high }, { path: names.low, bytes: strips.low }, json(names.json, value)])

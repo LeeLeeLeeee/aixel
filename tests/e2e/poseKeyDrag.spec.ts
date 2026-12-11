@@ -69,6 +69,7 @@ test('동작 손잡이 끌기는 끈 값만 저장한다', async () => {
         return new Vector3().setFromMatrixPosition(parentFrame({ ...base, rest: pose }, posedModel(base, pose, doc.ground ?? 'floor'), pose, null))
       }
       const openRootMove = async (name: string) => {
+        await page.getByRole('tab', { name: '몸 틀', exact: true }).click()
         await page.locator('.mannequin-card').getByRole('button', { name, exact: true }).click()
         await expect(page.locator('.ed-crumb-dim')).toHaveText(name)
         await page.locator('.mq-part', { hasText: '몸 전체' }).click()

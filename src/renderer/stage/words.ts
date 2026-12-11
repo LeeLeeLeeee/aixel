@@ -248,7 +248,7 @@ export function redoBlock(stage: StageView, form: RedoForm, run: RunView | null)
     return stage.kindPanel?.panel === 'poses' ? '다시 그릴 자세를 하나 이상 골라 주세요.' : '편집기 타임라인에서 다시 그릴 컷을 고른 뒤 「고른 컷만 다시」를 눌러 주세요.'
   }
   const firstCut = stage.kindPanel?.firstCut
-  if (form.kind === 'cuts' && firstCut && form.cuts.includes(firstCut)) return '첫 컷은 02 확정 그림이라 다시 그리지 않습니다. 두 번째 이후 컷만 골라 주세요.'
+  if (form.kind === 'cuts' && firstCut && form.cuts.includes(firstCut)) return '첫 컷은 픽셀 단계에서 확정한 그림이라 다시 그리지 않습니다. 두 번째 이후 컷만 골라 주세요.'
   return null
 }
 
@@ -301,7 +301,7 @@ export function scopeText(stage: StageView, task: RunTask, inputText: string | n
   const where = (() => {
     if (task.kind === 'check') return '읽기만 · 고치지 않음'
     if (task.kind === 'method') return inputText ? `${stage.def.label} · ${inputText}에서` : stage.def.label
-    if (task.kind === 'body') return '몸 틀 작업본 · 06 확정 판에서'
+    if (task.kind === 'body') return '몸 틀 작업본 · 부위 확정 판에서'
     if (task.kind === 'bodySketch') return `몸 그림 ${task.count}장 · 몸 설명에서`
     if (task.kind === 'valueCandidates') return `값 후보 ${task.count}개 · 요청 글에서`
     if (task.directions?.length) return `선택한 방향 ${task.directions.map((name) => DIRECTION_WORDS[name]).join(', ')}`

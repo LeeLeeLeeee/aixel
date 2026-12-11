@@ -18,10 +18,10 @@ export const PAINT_METHOD = 'paint'
 export const PAINT_STAGES = ['01-design', '02-refine', '03-remove-background', '04-fit'] as const satisfies readonly PaintStageId[]
 const [DESIGN, REFINE, REMOVE_BACKGROUND, FIT] = PAINT_STAGES
 const stages: StageDef[] = [
-  { id: DESIGN, label: '01 디자인', runner: 'ai', inputs: [], candidates: true, editable: false, branch: 'base', autoNext: null },
-  { id: REFINE, label: '02 다듬기', runner: 'human', redoRunner: 'ai', inputs: [DESIGN], copyInput: true, candidates: false, editable: true, branch: 'base', autoNext: null },
-  { id: REMOVE_BACKGROUND, label: '03 배경 지우기', runner: 'script', inputs: [REFINE], candidates: false, editable: false, branch: 'base', autoNext: null },
-  { id: FIT, label: '04 크기 맞춤', runner: 'script', inputs: [REMOVE_BACKGROUND], candidates: false, editable: false, branch: 'base', autoNext: null }
+  { id: DESIGN, label: '디자인', runner: 'ai', inputs: [], candidates: true, editable: false, branch: 'base', autoNext: null },
+  { id: REFINE, label: '다듬기', runner: 'human', redoRunner: 'ai', inputs: [DESIGN], copyInput: true, candidates: false, editable: true, branch: 'base', autoNext: null },
+  { id: REMOVE_BACKGROUND, label: '배경 지우기', runner: 'script', inputs: [REFINE], candidates: false, editable: false, branch: 'base', autoNext: null },
+  { id: FIT, label: '크기 맞춤', runner: 'script', inputs: [REMOVE_BACKGROUND], candidates: false, editable: false, branch: 'base', autoNext: null }
 ]
 
 export const paintMethod: DrawingMethod<PaintDocument> = {

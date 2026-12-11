@@ -1,0 +1,251 @@
+// 4판 (2026-12-11): 라이브러리, 새 에셋, 이펙트, 타일셋.
+// 4-2 그림 방식, 만드는 법, 타일 구성에 한 줄 설명. 꺼진 선택지는 까닭을 글자로.
+// 4-3 값 이펙트 템플릿 카드는 그림과 이름이 한 카드 안.
+// 4-4 시작 모양 썸네일이 비지 않음.
+// 4-7 스킬 그림 묶음에 저장 안 한 고친 것이 있으면 주황 단추는 「판으로 저장」.
+// 4-10 레이어 소품 「이음새 보기」, 4-11 레이어 이펙트 가운데 선과 투명도 막대는 패널 안.
+// 4-13 레이어 목록에서 화살표 키는 자리를 옮기고, 안내 글도 그렇게 말함.
+// 4-6 타일셋 조립 카드는 이어 붙인 섬과 타일 시트 전체를 함께 보여 줌.
+// 4-5 라이브러리 오른쪽에는 새 에셋 양식만, 나머지는 위쪽 탭.
+// 4-8 값 이펙트의 「팔레트 고르지 않음」은 층에 정한 색을 씀.
+// 라이브러리와 앱 사용자 폴더는 임시 폴더.
+import { _electron as electron, expect, test, type Page } from '@playwright/test'
+import { mkdir, mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { createEffectSet } from '../../src/core/effectSets'
+import type { PixelDocument } from '../../src/core/methods/pixel/document'
+import { blankImage, encodePng, setPixel } from '../../src/core/png'
+import { StageStore } from '../../src/core/stage'
+import { createKindAsset } from '../../src/core/stages/kinds'
+import { pixelDocument } from '../../src/core/stages/pictures'
+import { layeredEffect, magicCircle } from '../fixtures/layeredEffects'
+import { createLibrary, type Library } from '../../src/core/library'
+import { registerBuiltinMethods } from '../../src/core/methods'
+
+type App = Awaited<ReturnType<typeof electron.launch>>
+
+async function withApp(name: string, setup: (lib: Library, temp: string) => Promise<void>, run: (page: Page) => Promise<void>): Promise<void> {
+  registerBuiltinMethods()
+  const temp = await mkdtemp(join(tmpdir(), `aixel-e2e-p4-${name}-`))
+  let app: App | undefined
+  try {
+    const lib = await createLibrary(join(temp, 'lib'), '시험')
+    await setup(lib, temp)
+    const userData = join(temp, 'user')
+    await mkdir(userData)
+    app = await electron.launch({ args: ['.', `--user-data-dir=${userData}`], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
+    const page = await app.firstWindow()
+    page.setDefaultTimeout(10_000)
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await run(page)
+  } finally {
+    await app?.close()
+    await rm(temp, { recursive: true, force: true })
+  }
+}
+
+const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
+const tab = (page: Page, name: string | RegExp) => page.getByRole('tab', { name, exact: typeof name === 'string' })
+
+/** Cells a canvas has painted (alpha above 0). */
+const painted = (canvas: ReturnType<Page['locator']>) => canvas.evaluate((el: HTMLCanvasElement) => {
+  const data = el.getContext('2d')!.getImageData(0, 0, el.width, el.height).data
+  let n = 0
+  for (let i = 3; i < data.length; i += 4) if (data[i] > 0) n++
+  return n
+})
+
+test('4-5: 오른쪽은 새 에셋 양식만, 내보내기·팔레트·경로·묶음·몸 틀·정리는 위쪽 탭', async () => {
+  await withApp('tabs', async () => {}, async (page) => {
+    const side = page.locator('.lib-side')
+    await expect(side.getByRole('heading', { name: '새 에셋 만들기' })).toBeVisible()
+    for (const selector of ['.export-card', '.pal-card', '.mannequin-card', '.cleanup-card']) await expect(side.locator(selector)).toHaveCount(0)
+    await expect(tab(page, /^에셋 0/)).toHaveAttribute('aria-selected', 'true')
+    const cards: [string, string][] = [['내보내기', '.export-card'], ['팔레트', '[aria-label="팔레트"]'], ['경로', '[aria-label="경로"]'],
+      ['스킬 그림 묶음', '[aria-label="스킬 그림 묶음"]'], ['몸 틀', '.mannequin-card'], ['정리', '.cleanup-card']]
+    for (const [name, selector] of cards) {
+      await tab(page, name).click()
+      await expect(tab(page, name)).toHaveAttribute('aria-selected', 'true')
+      await expect(page.locator('.lib-main').locator(selector)).toBeVisible()
+    }
+    // The new-asset form points at the 몸 틀 tab and opens it.
+    await tab(page, /^에셋/).click()
+    await side.getByRole('button', { name: '몸 틀 탭 열기' }).click()
+    await expect(page.locator('.lib-main .mannequin-card')).toBeVisible()
+  })
+})
+
+test('4-2, 4-8: 선택지마다 한 줄 설명, 꺼진 것은 까닭, 값 이펙트 팔레트는 층 색', async () => {
+  await withApp('words', async () => {}, async (page) => {
+    const side = page.locator('.lib-side')
+    await expect(side).toContainText('픽셀은 정한 칸 수와 팔레트 색으로 그리는 도트 그림입니다.')
+    await expect(side).toContainText('2D 그림 · 꺼짐: 2D 캐릭터 그림을 게임에 등록하는 방법이 아직 없습니다.')
+    await button(page, '가져온 그림 세트').click()
+    await expect(side).toContainText('이미 있는 PNG 한 장이나 컷 폴더를 그대로 에셋으로 들여옵니다.')
+    await button(page, '3D').click()
+    await expect(side).toContainText('3D는 GLB 모델을 방향마다 렌더해, 픽셀 에셋이 시작할 그림으로 씁니다.')
+    await expect(side).not.toContainText('2D 에셋')
+
+    await button(page, '소품').click()
+    await expect(side).toContainText('3D · 꺼짐: 3D는 지금 캐릭터만 만들 수 있습니다.')
+
+    await button(page, '이펙트').click()
+    for (const [mode, words] of [['값으로 만들기', '크기와 시간 값으로 만듭니다'], ['그림으로 만들기', '컷마다 그림으로 그립니다'],
+      ['레이어로 만들기', '층으로 겹치고'], ['스킬 그림 묶음', '한 스킬로 묶어 이어 봅니다']] as const) {
+      await button(page, mode).click()
+      await expect(side).toContainText(words)
+    }
+    await button(page, '값으로 만들기').click()
+    await expect(side.getByRole('combobox', { name: /^팔레트/ }).locator('option').last()).toHaveText('고르지 않음 (층에 정한 색 그대로)')
+    await expect(side).not.toContainText('시안에서 제안')
+
+    await button(page, '타일셋').click()
+    await expect(side).toContainText('47장 · 여덟 이웃: 둘레 여덟 칸을 보고 이어 붙입니다.')
+    await side.getByLabel('타일 구성').selectOption('16')
+    await expect(side).toContainText('16장 · 꼭짓점: 칸의 네 꼭짓점이 땅인지 빈 곳인지만 보고 이어 붙입니다.')
+    await expect(side).toContainText('위 재질은 캐릭터가 서는 땅')
+  })
+})
+
+test('4-3, 4-4: 템플릿 카드는 그림과 이름이 한 카드 안, 시작 모양 썸네일은 비지 않음', async () => {
+  await withApp('shapes', async () => {}, async (page) => {
+    await button(page, '이펙트').click()
+    await button(page, '값으로 만들기').click()
+    await button(page, '템플릿에서 시작').click()
+    const cards = page.locator('[aria-label="시작 모양"]').getByRole('button')
+    await expect(cards).toHaveCount(7)
+    const boxes = await cards.evaluateAll((buttons) => buttons.map((b) => {
+      const card = b.getBoundingClientRect()
+      const parts = [b.querySelector('canvas')!, b.querySelector('span')!].map((el) => el.getBoundingClientRect())
+      return { card: { top: card.top, bottom: card.bottom, left: card.left, right: card.right }, inside: parts.every((r) => r.top >= card.top - 0.5 && r.bottom <= card.bottom + 0.5 && r.left >= card.left - 0.5 && r.right <= card.right + 0.5) }
+    }))
+    for (const [i, box] of boxes.entries()) {
+      expect(box.inside, `카드 ${i + 1}`).toBe(true)
+      for (const other of boxes.slice(i + 1)) {
+        const overlap = box.card.left < other.card.right && other.card.left < box.card.right && box.card.top < other.card.bottom && other.card.top < box.card.bottom
+        expect(overlap, `카드 ${i + 1}이 다른 카드와 겹침`).toBe(false)
+      }
+    }
+    for (const i of [0, 3, 4]) expect(await painted(cards.nth(i).locator('canvas')), `카드 ${i + 1}`).toBeGreaterThan(8)
+
+    await tab(page, '스킬 그림 묶음').click()
+    await button(page, '시작 모양 관리').click()
+    const list = page.getByRole('region', { name: '시작 모양 목록' })
+    for (const name of ['충격파 고리', '휘두르기 궤적', '충격선']) {
+      const thumb = list.getByRole('img', { name, exact: true })
+      await expect(thumb).toBeVisible()
+      await expect.poll(() => painted(thumb), name).toBeGreaterThan(8)
+    }
+  })
+})
+
+test('4-7: 묶음에 저장 안 한 고친 것이 있으면 주황 단추는 「판으로 저장」, 단추 자리는 그대로', async () => {
+  await withApp('set-save', async (lib) => { await createEffectSet(lib, { template: 'fireball', name: '불덩이' }) }, async (page) => {
+    await tab(page, '스킬 그림 묶음').click()
+    await page.getByRole('region', { name: '스킬 그림 묶음' }).getByRole('button', { name: '불덩이', exact: true }).click()
+    const head = page.locator('.effect-set-head')
+    const save = head.getByRole('button', { name: '판으로 저장', exact: true })
+    const send = head.getByRole('button', { name: '게임에 보내기', exact: true })
+    await expect(send).toHaveClass(/btn-primary/)
+    await expect(save).not.toHaveClass(/btn-primary/)
+    const before = [await save.boundingBox(), await send.boundingBox()]
+    await page.getByRole('region', { name: '시전' }).getByRole('button', { name: '비우기', exact: true }).click()
+    await expect(page.getByTestId('set-head')).toContainText('저장 안 한 고친 것 있음')
+    await expect(save).toHaveClass(/btn-primary/)
+    await expect(send).not.toHaveClass(/btn-primary/)
+    await expect(head.locator('.btn-primary')).toHaveCount(1)
+    expect([await save.boundingBox(), await send.boundingBox()]).toEqual(before)
+    await save.click()
+    await expect(send).toHaveClass(/btn-primary/)
+  })
+})
+
+/** Elements matching `selector` whose right or bottom edge runs past the nearest `section`. */
+const outside = (page: Page, selector: string) => page.locator(selector).evaluateAll((els) => els.flatMap((el) => {
+  const panel = el.closest('section')!.getBoundingClientRect()
+  const box = el.getBoundingClientRect()
+  return box.width && (box.right > panel.right + 0.5 || box.left < panel.left - 0.5) ? [el.textContent?.trim() || el.getAttribute('aria-label') || el.tagName] : []
+}))
+
+test('4-10, 4-11, 4-13: 레이어 화면 단추와 막대는 패널 안, 목록의 화살표 키는 자리 옮기기', async () => {
+  test.setTimeout(120_000)
+  await withApp('layers', async (lib) => {
+    const { asset } = await createKindAsset({
+      root: lib.root, name: '바위 폭포', request: '바위 틈 폭포', gameId: null, layered: { template: 'waterfall' },
+      settings: { kind: 'prop', prop: { footprint: { cols: 2, rows: 3 }, tileSize: 32, heightAllowance: 2, shadow: false, view: 'quarter', light: null, exitFrame: false } }
+    })
+    const rock = blankImage(80, 104)
+    for (let y = 20; y < 96; y++) for (let x = 14; x < 66; x++) setPixel(rock, x, y, '#6b625a')
+    const touch = new StageStore<PixelDocument>(asset, '04-touch')
+    await touch.createDraft(pixelDocument(80, 104, ['#6b625a', '#4a8fd8'], await asset.blobs.put(encodePng(rock), 'png')), 'human', { inputs: [], startedFrom: null })
+    await touch.commitVersion('human')
+    await layeredEffect(lib, '불기둥 마법진', magicCircle)
+  }, async (page) => {
+    // 4-10: the flowing layer's four buttons, 이음새 보기 last, stay inside the right panel.
+    await button(page, '바위 폭포').click()
+    await page.locator('.strip-box[title="레이어 편집"]').click()
+    await page.getByTestId('layer-row-stream').locator('.layer-pick').click()
+    await expect(page.locator('.side-buttons').getByRole('button', { name: '이음새 보기' })).toBeVisible()
+    expect(await outside(page, '.side-buttons .btn')).toEqual([])
+
+    // 4-11: the compare row's two sliders stay inside the stage panel.
+    await button(page, '라이브러리').click()
+    await button(page, '불기둥 마법진').click()
+    await expect(page.getByTestId('layer-editor')).toBeVisible()
+    await expect(page.getByRole('slider', { name: '투명도' })).toBeVisible()
+    expect(await outside(page, '.fxs-compare-row input[type=range], .fxs-compare-row .fxs-field')).toEqual([])
+
+    // 4-13: the list says the arrow keys move the picked layer, and they do; the order stays.
+    const list = page.locator('.layer-list')
+    await expect(list).toContainText('화살표 키는 고른 레이어의 자리를 옮깁니다.')
+    await expect(list).not.toContainText('↑↓로 순서 바꾸기')
+    const rows = () => list.locator('[data-testid^="layer-row-"]').evaluateAll((els) => els.map((el) => el.getAttribute('data-testid')))
+    const order = await rows()
+    const first = list.locator('.layer-row:not(.layer-row-character) .layer-pick').first()
+    await first.click()
+    const x = Number(await page.getByLabel('위치 x').inputValue())
+    await first.focus()
+    await page.keyboard.press('ArrowRight')
+    await expect(page.getByLabel('위치 x')).toHaveValue(String(x + 1))
+    expect(await rows()).toEqual(order)
+  })
+})
+
+test('4-6: 타일셋 카드에 타일 시트 전체가 한 판으로, 견본과 함께', async () => {
+  await withApp('tileset', async (lib) => {
+    const { asset } = await createKindAsset({
+      root: lib.root, name: '돌섬', request: '돌바닥이 물을 둘러싼 섬', gameId: null,
+      settings: { kind: 'tileset', tileset: { tileSize: 16, view: 'top-down', layout: 16, upper: { source: 'words', description: '돌바닥' }, lower: { source: 'words', description: '물' } } }
+    })
+    const colors = ['#5b6b7a', '#9aa5b8', '#2f5f8f']
+    const tile = (i: number) => {
+      const image = blankImage(16, 16)
+      for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) setPixel(image, x, y, colors[(x + y + i) % 3])
+      return asset.blobs.put(encodePng(image), 'png')
+    }
+    const touch = new StageStore(asset, '04-touch')
+    await touch.replaceDraft(pixelDocument(16, 16, colors, await tile(0)), 'human', { inputs: [], startedFrom: null }, null)
+    await touch.commitVersion('human')
+    const ids = Array.from({ length: 16 }, (_, i) => `t${i}`)
+    const cels = Object.fromEntries(await Promise.all(ids.map(async (id, i) => [id, { image: await tile(i), x: 0, y: 0, z: 0 }] as const)))
+    const doc = {
+      ...pixelDocument(16, 16, colors), frames: ids.map((id) => ({ id, durationMs: 100 })),
+      layers: [{ id: 'body', name: '기준 그림', visible: true, kind: 'pixel' as const, cels }],
+      finish: { kind: 'tileset' as const, tiles: ids, lower: null, variants: { upper: [], lower: [] }, weights: null, harmonized: null }
+    }
+    await new StageStore(asset, '05-tileset').replaceDraft(doc, 'human', { inputs: [], startedFrom: null }, null)
+  }, async (page) => {
+    await button(page, '돌섬').click()
+    const card = page.locator('section.kind-card', { hasText: '타일셋 조립' })
+    await expect(card).toContainText('타일 시트 · 16장')
+    await expect(card).toContainText('이어 붙인 섬 · 타일을 깔아 본 견본')
+    await expect(card.locator('.tile-grid button')).toHaveCount(16)
+    await expect(card.getByRole('button', { name: '타일 시트', exact: true })).toHaveCount(0)
+    // All 16 on screen together, two rows of eight.
+    const tops = new Set(await card.locator('.tile-grid button').evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().top))))
+    expect(tops.size).toBe(2)
+    await card.getByRole('button', { name: '타일 5', exact: true }).click()
+    await expect(card).toContainText('타일 5 고름')
+  })
+})

@@ -33,7 +33,7 @@ export async function runTileFinishing(prepared: PreparedStageRun, dir: string, 
   const { asset, ctx } = prepared
   const settings = (await readTileRequest(asset))?.settings
   const input = prepared.inputs.find(({ stageId }) => stageId === TOUCH)
-  if (!settings || !input || !prepared.baseDocument) throw new Error('먼저 04 손질을 확정해 주세요.')
+  if (!settings || !input || !prepared.baseDocument) throw new Error('먼저 손질을 확정해 주세요.')
   const version = await readPinned(asset, input)
   const source = version.document
   const check = prepared.task.kind === 'check'
@@ -45,12 +45,12 @@ export async function runTileFinishing(prepared: PreparedStageRun, dir: string, 
     if (check && document.finish?.kind === 'material') {
       output = await runTileMode(asset, { mode: 'material-check', settings, document, finish: document.finish }, dir, toolOptions)
     } else {
-      if (check) throw new Error('먼저 05 마무리를 실행해 변형을 만들어 주세요.')
+      if (check) throw new Error('먼저 마무리를 실행해 변형을 만들어 주세요.')
       const clean = version.inputs.find(({ stageId }) => stageId === CLEAN)
       const pixel = clean && (await readPinned(asset, clean)).inputs.find(({ stageId }) => stageId === PIXEL)
       const original = pixel && (await readPinned(asset, pixel)).document
       if (swatchLayerBlob(source)?.hash !== (original && swatchLayerBlob(original)?.hash)) {
-        throw new Error('견본이 02 판과 다릅니다. 02부터 다시 해 주세요.')
+        throw new Error('견본이 픽셀 판과 다릅니다. 픽셀 단계부터 다시 해 주세요.')
       }
       const variants = prepared.task.kind === 'stage' ? prepared.task.material?.variants : undefined
       if (variants !== undefined && (!Number.isSafeInteger(variants) || variants < 1 || variants >= settings.material.variants)) {
@@ -71,7 +71,7 @@ export async function runTileFinishing(prepared: PreparedStageRun, dir: string, 
     if (check && document.finish?.kind === 'tileset') {
       output = await runTileMode(asset, { mode: 'tileset-check', settings, document, finish: document.finish, island, materials }, dir, toolOptions)
     } else {
-      if (check) throw new Error('먼저 05 마무리를 실행해 타일을 만들어 주세요.')
+      if (check) throw new Error('먼저 마무리를 실행해 타일을 만들어 주세요.')
       output = await runTileMode(asset, { mode: 'tileset-start', settings, document, materials }, dir, toolOptions)
       const sheet = output.result.sheet
       if (sheet) {

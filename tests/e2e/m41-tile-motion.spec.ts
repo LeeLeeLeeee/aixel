@@ -44,7 +44,7 @@ echo "그렸습니다"
   return bin
 }
 
-test('06 움직임: 켜기 → 실행 → Codex 무늬 → 재생 → 확정 → 보내기', async () => {
+test('움직임: 켜기 → 실행 → Codex 무늬 → 재생 → 확정 → 보내기', async () => {
   test.setTimeout(240_000)
   registerBuiltinMethods()
   const folder = await mkdtemp(join(tmpdir(), 'aixel-e2e-m41-'))
@@ -92,7 +92,7 @@ test('06 움직임: 켜기 → 실행 → Codex 무늬 → 재생 → 확정 →
     await button('강가 풀밭').click()
     const setting = page.locator('.tile-motion-setting')
     await setting.getByRole('button', { name: '흐르는 물', exact: true }).click()
-    await expect(page.locator('.strip-box[title="06 움직임"]')).toBeVisible()
+    await expect(page.locator('.strip-box[title="움직임"]')).toBeVisible()
     await setting.getByRole('button', { name: '움직임 단계 열기 →' }).click()
     await button('실행').click()
     await expect(button('받아들이기')).toBeEnabled({ timeout: 60_000 })
@@ -131,7 +131,7 @@ test('06 움직임: 켜기 → 실행 → Codex 무늬 → 재생 → 확정 →
 
     // 모양 고치기: the mask opens in the 2D editor and 「움직임에 넣기」 brings it back to 06, which bakes again.
     await card.getByRole('button', { name: '모양 고치기' }).click()
-    await expect(page.getByText('06 움직임 · 움직이는 곳')).toBeVisible()
+    await expect(page.getByText('움직임 · 움직이는 곳')).toBeVisible()
     await shot('m41-06-mask-editor')
     await button('움직임에 넣기').click()
     await expect(card).toBeVisible()
@@ -158,8 +158,8 @@ test('06 움직임: 켜기 → 실행 → Codex 무늬 → 재생 → 확정 →
 
     await setting.getByRole('button', { name: '없음', exact: true }).click()
     await setting.getByRole('button', { name: '끄기', exact: true }).click()
-    await expect(page.getByRole('heading', { name: '05 마무리', exact: true })).toBeVisible()
-    await expect(page.locator('.strip-box[title="06 움직임"]')).toHaveCount(0)
+    await expect(page.getByRole('heading', { name: '마무리', exact: true })).toBeVisible()
+    await expect(page.locator('.strip-box[title="움직임"]')).toHaveCount(0)
   } finally {
     await app?.close()
     await rm(folder, { recursive: true, force: true })

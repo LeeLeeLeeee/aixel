@@ -157,7 +157,7 @@ describe('모형에서 05·06 (M10c)', () => {
     await openStage(target(MANNEQUIN_STAGE))
     const draft = await model.readDraft()
     const found = mannequinLayer(draft.document)!
-    await model.saveEdit({ author: 'human', reason: '04 자세', baseHash: documentHash(draft.document), changes: [{ type: 'value', path: ['layers', found.index, 'mannequin'], before: found.layer.mannequin as never, after: fit as never }] })
+    await model.saveEdit({ author: 'human', reason: '자세', baseHash: documentHash(draft.document), changes: [{ type: 'value', path: ['layers', found.index, 'mannequin'], before: found.layer.mannequin as never, after: fit as never }] })
     const modelView = await openStage(target(MANNEQUIN_STAGE))
     expect(modelView.checks?.checks.filter(({ ok, level }) => !ok && level === 'block')).toEqual([])
     await confirmStage(target(MANNEQUIN_STAGE), hash(modelView))

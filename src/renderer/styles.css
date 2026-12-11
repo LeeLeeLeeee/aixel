@@ -472,8 +472,50 @@ input.step-chips-type {
 .lib-state .chip {
   margin-bottom: 4px;
 }
-.lib-side .hint {
+.lib-side .hint, .lib-tab-panel .hint {
   margin-top: 6px;
+}
+/* 4-5: 에셋, 내보내기, 팔레트 … as tabs above the list; the right column keeps only the new-asset form. */
+.lib-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 20px;
+  margin: 0 0 20px;
+  border-bottom: 1px solid #262626;
+}
+.lib-tab {
+  height: 36px;
+  padding: 0;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+  background: transparent;
+  color: #a3a3a3;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.lib-tab:hover { color: #fff; }
+.lib-tab[aria-selected='true'] {
+  color: #fff;
+  border-bottom-color: #fff;
+}
+.lib-tab-panel {
+  max-width: 720px;
+}
+.lib-tab-panel .run-choice { margin-top: 12px; }
+.link-btn {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: #fff;
+  font: inherit;
+  text-decoration: underline;
+  text-decoration-color: #737373;
+  text-underline-offset: 3px;
+  cursor: pointer;
 }
 .run-pick {
   display: flex;
@@ -558,6 +600,9 @@ input.step-chips-type {
 .palette-strip:not(:empty) { outline: 1px solid rgba(255, 255, 255, 0.14); }
 .palette-strip span { flex: 1 1 0; min-width: 0; }
 .kind-fields { display: flex; flex-direction: column; gap: 8px; }
+/* 4-9: 「움직임」 of a new tileset is a field like the others, not a box with the system's light border. */
+.tile-motion-pick { margin: 0; padding: 0; border: 0; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.tile-motion-pick legend { padding: 0; margin-bottom: 6px; color: #a3a3a3; font-size: 12px; }
 .kind-fields .check-line { margin-top: 0; }
 /* M37b 새 소품: 한 장 그림 / 레이어로 만들기, 템플릿 */
 .prop-layered { display: flex; flex-direction: column; gap: 8px; margin-bottom: 8px; }

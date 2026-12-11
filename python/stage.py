@@ -368,7 +368,7 @@ def tile_pixelize(image, spec, run_dir):
         for row in result["checks"]:
             if row["id"] in ("wallWidth", "wallOutline") and not row["ok"]:
                 notes.append(check(row["id"], "조각 윤곽" if row["id"] == "wallOutline" else "조각 폭", False,
-                                   row["detail"] + " 04 손질에서 표시된 칸을 고쳐 주세요.", "손질 필요", mask=marks))
+                                   row["detail"] + " 손질에서 표시된 칸을 고쳐 주세요.", "손질 필요", mask=marks))
     snapped = result.get("snapped")
     if snapped is not None and snapped.any():
         notes.append(snap_note(snapped, spec["kindSpec"][kind]))

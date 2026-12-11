@@ -67,7 +67,7 @@ export function rigStageKind(stageId: string): RigStageKind {
   return 'other'
 }
 
-const STAGE_WORDS: Record<RigStageKind, string> = { joints: '05 관절', parts: '06 부위', directions: '07 방향', motion: '리그 동작', other: '이 단계' }
+const STAGE_WORDS: Record<RigStageKind, string> = { joints: '관절', parts: '부위', directions: '방향', motion: '리그 동작', other: '이 단계' }
 
 function requireStage(ctx: ToolContext, allowed: RigStageKind[], tool: string): RigStageKind {
   const kind = rigStageKind(ctx.key.stageId)
@@ -269,7 +269,7 @@ const checksTool = defineTool({
 const setJointsTool = defineTool({
   name: 'rig_set_joints',
   title: '관절 옮기기',
-  description: '05 관절에서 뼈 관절(pivots), IK 끝(ends), 끝 칸(tips)을 이름으로 옮깁니다. 이름마다 지금 칸(before)과 옮길 칸(after)을 줍니다.',
+  description: '관절에서 뼈 관절(pivots), IK 끝(ends), 끝 칸(tips)을 이름으로 옮깁니다. 이름마다 지금 칸(before)과 옮길 칸(after)을 줍니다.',
   readOnly: false,
   input: { ...editArgs, pivots: z.record(z.string(), pointEdit).optional(), ends: z.record(z.string(), pointEdit).optional(), tips: z.record(z.string(), pointEdit).optional() },
   async run(ctx, args) {

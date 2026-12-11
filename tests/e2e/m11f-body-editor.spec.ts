@@ -65,6 +65,7 @@ test('M11f 몸 틀 직접 편집: 네발에서 용, 05 → 06, 새 판 받기, �
       const still = async (): Promise<void> => expect(await preview.boundingBox()).toEqual(box)
 
       // 새 몸 틀 from the app's 네발.
+      await page.getByRole('tab', { name: '몸 틀', exact: true }).click()
       const card = page.locator('.mannequin-card')
       await card.getByLabel('새 몸 틀의 시작').selectOption({ label: '네발짐승 v1' })
       await card.getByRole('button', { name: '새 몸 틀', exact: true }).click()
@@ -272,7 +273,7 @@ test('M11f 몸 틀 직접 편집: 네발에서 용, 05 → 06, 새 판 받기, �
       const model = new StageStore<PixelDocument>(asset, MANNEQUIN_STAGE)
       const draft = await model.readDraft()
       const found = mannequinLayer(draft.document)!
-      await model.saveEdit({ author: 'human', reason: '04 자세', baseHash: documentHash(draft.document), changes: [{ type: 'value', path: ['layers', found.index, 'mannequin'], before: found.layer.mannequin as never, after: fit as never }] })
+      await model.saveEdit({ author: 'human', reason: '자세', baseHash: documentHash(draft.document), changes: [{ type: 'value', path: ['layers', found.index, 'mannequin'], before: found.layer.mannequin as never, after: fit as never }] })
       void lib
 
       await page.reload()
@@ -286,13 +287,13 @@ test('M11f 몸 틀 직접 편집: 네발에서 용, 05 → 06, 새 판 받기, �
       await button('판 확정').click()
       await expect(page.locator('.ed-state')).toHaveText('이미 확정한 판입니다.')
       await button('단계 화면으로').click()
-      for (const title of ['05 관절', '06 부위']) {
+      for (const title of ['관절', '부위']) {
         await page.locator(`.strip-box[title="${title}"]`).click()
         await expect(page.locator('.stage-title h1')).toHaveText(title)
         await button('실행').click()
         await expect(button('받아들이기')).toBeEnabled({ timeout: 180_000 })
         await button('받아들이기').click()
-        if (title === '06 부위') {
+        if (title === '부위') {
           const parts = new StageStore<PixelDocument>(asset, '06-parts')
           await button('직접 고치기').click()
           const handle = page.locator('.ed-rig-handle-anchor')
@@ -412,6 +413,7 @@ test('M11f 몸 틀 직접 편집: 네발에서 용, 05 → 06, 새 판 받기, �
       }
 
       // 몸 틀 v2: 꼬리 5 미끄러짐, confirmed; the character keeps v1 until 「새 판 받기」.
+      await page.getByRole('tab', { name: '몸 틀', exact: true }).click()
       await card.locator('.mannequin-row', { hasText: '용' }).first().getByRole('button').click()
       await expect(page.locator('h1')).toHaveText('몸 틀 · 손질 화면')
       await expect(page.locator('.bp-previews')).toContainText('이 틀을 쓰는 캐릭터 1개는 확정해도 지금 읽는 판 그대로입니다: 용 시험 v1')

@@ -54,7 +54,8 @@
 .side-note { margin: 0; font-size: 12px; }
 .side-values fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
 .side-values .value-numbers, .side-values .value-row, .side-values .value-size-strip { max-width: 100%; flex-wrap: wrap; }
-.side-buttons { display: flex; gap: 6px; min-height: 30px; }
+/* 4-10: four buttons (그림 요청 … 이음새 보기) wrap inside the panel instead of running past it. */
+.side-buttons { display: flex; flex-wrap: wrap; gap: 6px; min-height: 30px; }
 
 .repeat-bar { background: #171717; border-radius: 10px; padding: 8px 12px; }
 .repeat-head { display: flex; justify-content: space-between; gap: 8px; align-items: center; }

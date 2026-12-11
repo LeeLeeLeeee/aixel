@@ -30,7 +30,7 @@ export async function planView(asset: AssetHandle, fit: MannequinFit): Promise<M
   const builtInRig = asset.meta.partRig === 'biped' || asset.meta.partRig === 'quadruped'
   const fromParts = builtInRig ? (await partsSourceProblem(asset)) === null : !asset.meta.bodyPlan
   const copyWhy = fromParts
-    ? '두발, 네발 캐릭터는 06 카드의 「부위로 몸 틀 초안 만들기」로 이 캐릭터 그림에 맞춘 몸 틀을 만듭니다(꼬리, 무기 같은 부위 포함)'
+    ? '두발, 네발 캐릭터는 부위 단계 카드의 「부위로 몸 틀 초안 만들기」로 이 캐릭터 그림에 맞춘 몸 틀을 만듭니다(꼬리, 무기 같은 부위 포함)'
     : null
   const document = isBuiltInBodyPlan(fit.template) ? null : await readVersion(asset.lib, fit.template, fit.templateVersion).catch(() => null)
   const newerDocument = newer && !isBuiltInBodyPlan(fit.template) ? await readVersion(asset.lib, fit.template, newer).catch(() => null) : null
@@ -107,7 +107,7 @@ export async function copyPlanForCharacter(stage: StageStore<PixelDocument>, has
  */
 export async function usePlanForCharacter(lib: Library, id: string): Promise<string> {
   let view = await openBodyPlan(lib, id)
-  if (!view.forAsset) throw new Error('이 몸 틀은 캐릭터의 06에서 시작하지 않았습니다. 라이브러리에서 확정해 주세요')
+  if (!view.forAsset) throw new Error('이 몸 틀은 캐릭터의 부위 단계에서 시작하지 않았습니다. 라이브러리에서 확정해 주세요')
   const asset = await openAsset(lib, view.forAsset.assetId)
   const problem = await partsSourceProblem(asset)
   if (problem) throw new Error(problem)

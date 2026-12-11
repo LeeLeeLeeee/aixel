@@ -104,8 +104,8 @@ test('M37b: 폭포 템플릿으로 레이어 소품을 만들고 바탕 뒤 레�
     await page.locator('#new-tool').selectOption('codex')
     const before = new Set(await listAssetIds(lib))
     await page.getByRole('button', { name: '에셋 만들기' }).click()
-    await expect(page.locator('.stage-title h1')).toHaveText('01 디자인')
-    await expect(page.locator('.strip-box')).toHaveText([/01 디자인/, /02 픽셀/, /03 정리/, /04 손질/, /레이어 편집/, /05 마무리/])
+    await expect(page.locator('.stage-title h1')).toHaveText('디자인')
+    await expect(page.locator('.strip-box')).toHaveText([/디자인/, /픽셀/, /정리/, /손질/, /레이어 편집/, /마무리/])
     const made = (await listAssetIds(lib)).filter((id) => !before.has(id))
     expect(made).toHaveLength(1)
     const asset = await openAsset(lib, made[0])
@@ -114,7 +114,7 @@ test('M37b: 폭포 템플릿으로 레이어 소품을 만들고 바탕 뒤 레�
     expect(request.settings.prop).toMatchObject({ footprint: { cols: 2, rows: 3 }, heightAllowance: 2, exitFrame: false })
     expect(asset.meta.method).toBe('pixel')
 
-    // 바탕(04 손질)을 확정하면 레이어 편집이 템플릿 레이어로 열립니다.
+    // 바탕(손질)을 확정하면 레이어 편집이 템플릿 레이어로 열립니다.
     const { width, height } = request.defaults.canvas as { width: number; height: number }
     const image = blankImage(width, height)
     for (let x = 0; x < width; x++) setPixel(image, x, height - 1, DARK)

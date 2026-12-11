@@ -59,11 +59,11 @@ export const EFFECT_FINISH_STAGE = '05-effect'
 export const PROP_LAYERS_STAGE = '04-layers'
 
 export const KIND_STAGE_LABELS: Readonly<Record<string, string>> = {
-  [ITEM_FINISH_STAGE]: '05 마무리',
-  [ITEM_POSES_STAGE]: '06 자세',
-  [PROP_FINISH_STAGE]: '05 마무리',
-  [EFFECT_FRAMES_STAGE]: '04 프레임',
-  [EFFECT_FINISH_STAGE]: '05 마무리',
+  [ITEM_FINISH_STAGE]: '마무리',
+  [ITEM_POSES_STAGE]: '자세',
+  [PROP_FINISH_STAGE]: '마무리',
+  [EFFECT_FRAMES_STAGE]: '프레임',
+  [EFFECT_FINISH_STAGE]: '마무리',
   [PROP_LAYERS_STAGE]: '레이어 편집'
 }
 

@@ -11,7 +11,7 @@ import { openStage, setLayered } from '../../src/core/stages'
 import { createKindAsset } from '../../src/core/stages/kinds'
 import { pixelDocument } from '../../src/core/stages/pictures'
 
-// M37 리뷰 고침: 레이어 편집 단계에서 ① 바탕(04 손질)이 새 판이 되면 앞 판 고르기 카드가 보이고 확정까지 감,
+// M37 리뷰 고침: 레이어 편집 단계에서 ① 바탕(손질)이 새 판이 되면 앞 판 고르기 카드가 보이고 확정까지 감,
 // ② 위쪽 줄 [되돌리기]가 잘못 지운 레이어를 살림.
 const ROCK = '#6b625a'
 const DARK = '#14121a'
@@ -32,7 +32,7 @@ test('레이어 편집: 바탕 새 판 뒤 앞 판을 골라 확정, [되돌리�
     await touch.createDraft(pixelDocument(80, 104, [ROCK, DARK], await asset.blobs.put(encodePng(rock), 'png')), 'human', { inputs: [], startedFrom: null })
     await touch.commitVersion('human')
 
-    // 레이어 편집 작업본(04 손질 v1 기준)에서 물보라를 지웁니다.
+    // 레이어 편집 작업본(손질 v1 기준)에서 물보라를 지웁니다.
     const target = { root: lib.root, assetId: asset.meta.assetId, stageId: '04-layers' }
     const view = await openStage(target)
     const doc = view.kindPanel!.layered!.doc

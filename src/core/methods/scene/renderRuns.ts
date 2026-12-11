@@ -106,7 +106,7 @@ function prepare(stageId: string, value: unknown, context: MethodStageScriptInpu
   const raw = taskSchema.parse(value)
   const input = parseSceneRenderInput(raw.input)
   if (input.version !== context.inputVersion || !equal(input, context.input)) {
-    throw new Error('렌더에 쓸 03 판 번호와 해시를 다시 확인해 주세요.')
+    throw new Error('렌더에 쓸 조명과 카메라 판 번호와 해시를 다시 확인해 주세요.')
   }
   if (raw.scope === 'cuts' && (!context.stageDraft || documentHash(context.stageDraft.document) !== raw.draftHash)) {
     throw new Error('렌더 작업본이 바뀌었습니다. 그릴 컷을 다시 골라 주세요.')
@@ -122,7 +122,7 @@ async function priorSet(doc: SceneDocument, take: SceneTake, task: Extract<Scene
   const full = sceneRenderRequest(doc, take)
   const why = (reason: string): never => { throw new Error(`${reason} 전체 렌더를 다시 실행해 주세요.`) }
   if (!prior || !draft) return why('작업본에 완전한 렌더 세트가 없습니다.')
-  if (!equal(prior.input, task.input)) return why('작업본의 03 입력 판이 다릅니다.')
+  if (!equal(prior.input, task.input)) return why('작업본의 조명과 카메라 입력 판이 다릅니다.')
   if (prior.settingsHash !== sceneSettingsHash(doc) || prior.settingsHash !== sceneSettingsHash(draft) || prior.takeId !== take.id) {
     return why('장면 설정이나 계획이 이전 렌더와 다릅니다.')
   }
@@ -168,10 +168,10 @@ export const sceneRenderScript: MethodStageScript<SceneDocument> = {
     const input = parseSceneRenderInput(ctx.input)
     const task: SceneRenderTask = parsed ? { ...parsed, input: parseSceneRenderInput(parsed.input) }
       : { scope: 'all', takeId: defaultTake?.id ?? '', input }
-    if (!task.takeId) throw new Error('03에서 이 단계에 쓸 렌더 계획을 먼저 확정해 주세요.')
-    if (!equal(task.input, input)) throw new Error('렌더에 쓸 03 입력 판이 다릅니다.')
+    if (!task.takeId) throw new Error('조명과 카메라에서 이 단계에 쓸 렌더 계획을 먼저 확정해 주세요.')
+    if (!equal(task.input, input)) throw new Error('렌더에 쓸 조명과 카메라 입력 판이 다릅니다.')
     const take = sceneTake(doc, task.takeId)
-    if (take.kind !== kind) throw new Error(kind === 'still' ? '04에서는 정지 계획을 렌더합니다.' : '05에서는 동작 계획을 렌더합니다.')
+    if (take.kind !== kind) throw new Error(kind === 'still' ? '렌더 단계에서는 정지 계획을 렌더합니다.' : '동작 단계에서는 동작 계획을 렌더합니다.')
     const previous = task.scope === 'cuts' ? await priorSet(doc, take, task, ctx) : null
     const selected = task.scope === 'cuts' ? task.cuts : undefined
     const rendered = await renderSceneJob(doc, take, selected, ctx.blobs, ctx)

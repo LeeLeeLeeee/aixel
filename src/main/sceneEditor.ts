@@ -14,7 +14,7 @@ import { pngUrl } from '../core/stages/pictures'
 import { notifyStageChanged } from './stages'
 
 async function store(target: EditorTarget): Promise<StageStore<SceneDocument>> {
-  if (!target.stageId || !SCENE_EDITOR_STAGES.includes(target.stageId)) throw new Error('3D 편집기는 01 모델, 02 재질, 03 조명과 카메라에서 엽니다.')
+  if (!target.stageId || !SCENE_EDITOR_STAGES.includes(target.stageId)) throw new Error('3D 편집기는 모델, 재질, 조명과 카메라에서 엽니다.')
   const asset = await openAsset(await openLibrary(target.root), target.assetId)
   if (asset.meta.method !== SCENE_METHOD) throw new Error('3D 에셋의 작업본을 열어 주세요.')
   const stage = new StageStore<SceneDocument>(asset, target.stageId)
@@ -69,7 +69,7 @@ async function act(target: EditorTarget, action: SceneEditorAction): Promise<Sce
 
 /** 04 and 05 hold the render script's sets; the stage screen only reads them. */
 async function renderStage(target: EditorTarget): Promise<StageStore<SceneDocument>> {
-  if (target.stageId !== SCENE_STAGES.render && target.stageId !== SCENE_STAGES.motion) throw new Error('렌더 세트는 04 렌더와 05 동작에 있습니다.')
+  if (target.stageId !== SCENE_STAGES.render && target.stageId !== SCENE_STAGES.motion) throw new Error('렌더 세트는 렌더와 동작에 있습니다.')
   const asset = await openAsset(await openLibrary(target.root), target.assetId)
   if (asset.meta.method !== SCENE_METHOD) throw new Error('3D 에셋이 아닙니다.')
   return new StageStore<SceneDocument>(asset, target.stageId)
@@ -126,7 +126,7 @@ export function registerSceneEditorIpc(): void {
     return selected.filePaths[0] ?? null
   })
   ipcMain.handle(SCENE_IPC.replaceModel, (_event, target: EditorTarget, file: string, hash: string) => reply(async () => {
-    if (target.stageId !== SCENE_STAGES.model) throw new Error('GLB는 01 모델에서 바꿉니다.')
+    if (target.stageId !== SCENE_STAGES.model) throw new Error('GLB는 모델에서 바꿉니다.')
     const stage = await store(target)
     const { removedMaterials, removedTakes } = await replaceSceneModel(stage.asset, { file, baseHash: hash })
     notifyStageChanged(target)

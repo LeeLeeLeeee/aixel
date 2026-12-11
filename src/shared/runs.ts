@@ -92,7 +92,7 @@ export interface PixelLogicalSize { width: number; height: number }
 export const PIXEL_LOGICAL_SIZE_MAX = 2048
 
 /** agy's pictures carry no direction, so 07 asks it for one direction a run. */
-export const AGY_ONE_DIRECTION = 'agy는 07 방향을 한 번에 하나씩 그립니다. 방향을 하나만 골라 주세요.'
+export const AGY_ONE_DIRECTION = 'agy는 방향을 한 번에 하나씩 그립니다. 방향을 하나만 골라 주세요.'
 
 export type RunTask =
   | { kind: 'stage'; design?: { count: number }; rig?: RigRunJob; directions?: Direction[]; material?: { variants: number }; logicalSize?: PixelLogicalSize; skipCutCleanup?: boolean }

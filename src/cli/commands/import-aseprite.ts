@@ -10,5 +10,5 @@ export async function runImportAseprite(positional: string[], options: Record<st
   if (!isAssetKind(kind)) throw new Error(`모르는 종류: ${kind}`)
   const name = options.name ?? basename(path, extname(path))
   const result = await importAseprite(await openLibrary(root), path, { name, kind })
-  console.log(`들여왔습니다: ${name}\nassetId ${result.assetId}\n프레임 ${result.frames}개 · 레이어 ${result.layers}개 · 04 손질 작업본 · 확정 전`)
+  console.log(`들여왔습니다: ${name}\nassetId ${result.assetId}\n프레임 ${result.frames}개 · 레이어 ${result.layers}개 · 손질 작업본 · 확정 전`)
 }

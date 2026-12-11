@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { CleanupCard } from './CleanupCard'
 import { MannequinCard } from './MannequinCard'
 import { PaletteCard } from './PaletteCard'
@@ -96,6 +96,12 @@ export interface SketchCharacterFields {
   request: string
 }
 
+/** 4-5: the library's tabs above the list; the right column keeps only the new-asset form. */
+type LibTab = 'assets' | 'export' | 'palettes' | 'paths' | 'sets' | 'bodies' | 'cleanup'
+const LIB_TABS: readonly (readonly [LibTab, string])[] = [
+  ['assets', '에셋'], ['export', '내보내기'], ['palettes', '팔레트'], ['paths', '경로'], ['sets', '스킬 그림 묶음'], ['bodies', '몸 틀'], ['cleanup', '정리']
+]
+
 export function Library({ result, onResult, onOpen, onOpenDoc, bodies, onOpenBody, onBodiesChanged, onOpenPalette, initialDesign, initialBody, sketchId, onSketch }: {
   result: LibraryResult | null; onResult: (r: LibraryResult) => void; onOpen: (t: OpenTarget) => void; onOpenDoc: (kind: MannequinDocKind, id: string) => void
   /** M11b 몸 틀: the library's plans (new characters pick one), opening a user plan, and reading them again. */
@@ -108,6 +114,8 @@ export function Library({ result, onResult, onOpen, onOpenDoc, bodies, onOpenBod
   onSketch: (id?: string) => void
 }): React.JSX.Element {
   const [opening, setOpening] = useState(false)
+  // The library opens on its assets; a body sketch in progress opens on 몸 틀, where its panel is.
+  const [tab, setTab] = useState<LibTab>(sketchId ? 'bodies' : 'assets')
   const [filter, setFilter] = useState<FilterKey>('all')
   const [search, setSearch] = useState('')
   const library = result?.ok ? result.library : null
@@ -167,8 +175,20 @@ export function Library({ result, onResult, onOpen, onOpenDoc, bodies, onOpenBod
           </div>
           {result === null ? <p className="note">라이브러리를 읽는 중입니다…</p> : null}
           {result && !result.ok ? <p className="note">{result.error ? `라이브러리를 열지 못했습니다: ${result.error}` : '아직 연 라이브러리가 없습니다. 에셋을 모아 둘 폴더를 열어 주세요.'}</p> : null}
-          {library ? (
-            <>
+          {library ? <div className="lib-tabs" role="tablist" aria-label="라이브러리">
+            {LIB_TABS.map(([id, label]) => <button key={id} type="button" role="tab" id={`lib-tab-${id}`} aria-selected={tab === id}
+              aria-controls="lib-tab-panel" className="lib-tab" onClick={() => setTab(id)}>{id === 'assets' ? `${label} ${library.assets.length}` : label}</button>)}
+          </div> : null}
+          {library && tab !== 'assets' ? <div id="lib-tab-panel" role="tabpanel" aria-labelledby={`lib-tab-${tab}`} className="lib-tab-panel">
+            {tab === 'export' ? <ExportCard library={library} views={views} exportStages={exportStages} onSent={() => void window.aixel.currentLibrary().then(onResult)} /> : null}
+            {tab === 'palettes' ? <PaletteCard root={library.root} assets={library.assets.filter((a) => !a.problem)} onOpen={onOpenPalette} /> : null}
+            {tab === 'paths' ? <PathCard root={library.root} /> : null}
+            {tab === 'sets' ? <EffectSetCard root={library.root} /> : null}
+            {tab === 'bodies' ? <MannequinCard root={library.root} onOpen={onOpenDoc} bodies={bodies} onOpenBody={onOpenBody} onBodiesChanged={onBodiesChanged} sketchId={sketchId} onSketch={onSketch} /> : null}
+            {tab === 'cleanup' ? <CleanupCard key={JSON.stringify([library.root, library.libraryId])} library={library} /> : null}
+          </div> : null}
+          {library && tab === 'assets' ? (
+            <div id="lib-tab-panel" role="tabpanel" aria-labelledby="lib-tab-assets">
               <div className="lib-filters">
                 <div className="lib-chips" role="group" aria-label="거르기">
                   {FILTERS.map((key) => (
@@ -183,7 +203,7 @@ export function Library({ result, onResult, onOpen, onOpenDoc, bodies, onOpenBod
               {library.assets.length === 0 ? <p className="note">에셋이 없습니다. 오른쪽 「새 에셋 만들기」에서 요청 글을 적어 캐릭터, 아이템, 소품, 이펙트를 만들 수 있습니다.</p> : null}
               {library.assets.length > 0 && shown.length === 0 ? <p className="note">이 거르기에 맞는 에셋이 없습니다.</p> : null}
               {shown.length > 0 ? <AssetTable rows={shown} onOpen={onOpen} /> : null}
-            </>
+            </div>
           ) : null}
         </main>
         {library ? (
@@ -191,14 +211,7 @@ export function Library({ result, onResult, onOpen, onOpenDoc, bodies, onOpenBod
             <NewAsset key={library.root} root={library.root} bodies={bodies} initialDesign={initialDesign} initialBody={initialBody} characters={library.assets.filter((a) => a.kind === 'character' && !a.problem)} onMade={(t) => {
               onOpen(t)
               void window.aixel.currentLibrary().then(onResult)
-            }}>
-              <ExportCard library={library} views={views} exportStages={exportStages} onSent={() => void window.aixel.currentLibrary().then(onResult)} />
-              <PaletteCard root={library.root} assets={library.assets.filter((a) => !a.problem)} onOpen={onOpenPalette} />
-              <PathCard root={library.root} />
-              <EffectSetCard root={library.root} />
-              <MannequinCard root={library.root} onOpen={onOpenDoc} bodies={bodies} onOpenBody={onOpenBody} onBodiesChanged={onBodiesChanged} sketchId={sketchId} onSketch={onSketch} />
-              <CleanupCard key={JSON.stringify([library.root, library.libraryId])} library={library} />
-            </NewAsset>
+            }} onBodiesTab={() => setTab('bodies')} />
           </aside>
         ) : null}
       </div>
@@ -358,6 +371,21 @@ function ExportCard({ library, views, exportStages, onSent }: { library: Library
 
 const LAST_PROFILE_KEY = 'aixel.newAsset.gameId'
 const METHODS = ['픽셀', '가져온 그림 세트', '2D 그림', '3D'] as const
+/** 4-2: what each method makes, shown under the picks for the picked one. */
+const METHOD_HINTS: Record<(typeof METHODS)[number], string> = {
+  픽셀: '픽셀은 정한 칸 수와 팔레트 색으로 그리는 도트 그림입니다. AI 시안을 칸에 맞춰 줄인 뒤 손질합니다.',
+  '가져온 그림 세트': '가져온 그림 세트는 이미 있는 PNG 한 장이나 컷 폴더를 그대로 에셋으로 들여옵니다. AI 시안은 받지 않습니다.',
+  '2D 그림': '2D 그림은 색과 투명도를 자유롭게 씁니다.',
+  '3D': '3D는 GLB 모델을 방향마다 렌더해, 픽셀 에셋이 시작할 그림으로 씁니다.'
+}
+type EffectMode = 'values' | 'frames' | 'layers' | 'set'
+/** 4-2: the effect ways, each with what it makes. */
+const EFFECT_MODES: readonly (readonly [EffectMode, string, string])[] = [
+  ['values', '값으로 만들기', '고리, 먼지, 반짝임 같은 모양을 크기와 시간 값으로 만듭니다. 그림 AI 없이 편집기에서 바로 고칩니다.'],
+  ['frames', '그림으로 만들기', 'AI 시안에서 시작해 컷마다 그림으로 그립니다. 불꽃이나 연기처럼 모양이 자유로운 이펙트에 맞습니다.'],
+  ['layers', '레이어로 만들기', '마법진과 빛 가루처럼 여러 그림을 층으로 겹치고, 층마다 움직임을 줍니다.'],
+  ['set', '스킬 그림 묶음', '시전, 날아감, 맞음, 사라짐 이펙트를 한 스킬로 묶어 이어 봅니다.']
+]
 /**
  * M11b 몸 구조 (design v4 6-4): no part rig, a body plan (사람형 and 네발 as the 두발 and 네발 rigs, the other plans and
  * the library's confirmed ones as a `custom` rig with `meta.bodyPlan`), or 직접 구성 without a 모형.
@@ -427,12 +455,12 @@ function sizeFrom(size: Record<'width' | 'height' | 'characterHeight', string>):
   return { width: Number(size.width), height: Number(size.height), characterHeight: Number(size.characterHeight) }
 }
 
-function NewAsset({ root, bodies, characters, onMade, initialDesign, initialBody, children }: {
+function NewAsset({ root, bodies, characters, onMade, initialDesign, initialBody, onBodiesTab }: {
   root: string; bodies: BodyPlanList | null; characters: AssetRow[]; onMade: (t: OpenTarget) => void
-  initialDesign?: DesignSelection; initialBody?: SketchCharacterFields; children: ReactNode
+  initialDesign?: DesignSelection; initialBody?: SketchCharacterFields; onBodiesTab: () => void
 }): React.JSX.Element {
   const [kind, setKind] = useState<KindId>('character')
-  const [effectMode, setEffectMode] = useState<'values' | 'frames' | 'layers' | 'set'>('frames')
+  const [effectMode, setEffectMode] = useState<EffectMode>('frames')
   const [effectStart, setEffectStart] = useState<'direct' | 'template'>('direct')
   const [shapeId, setShapeId] = useState<string | null>(null)
   const [shapes, setShapes] = useState<StartShape[]>([])
@@ -544,7 +572,7 @@ function NewAsset({ root, bodies, characters, onMade, initialDesign, initialBody
   } else if (pickedId && paletteList.unreadable?.includes(pickedId)) {
     paletteWhy = `고른 팔레트 ${pickedId}${wordJosa(pickedId, '을', '를')} 읽지 못했습니다.`
   }
-  const paletteChoices = paletteOptions(chosen, palettes)
+  const paletteChoices = paletteOptions(chosen, palettes, valueEffect || layersEffect)
   const palette = pickedPalette(paletteChoices, pickedValue)
   const choices = bodyChoices(bodies, initialBody)
   const pickBody = (value: string): void => {
@@ -745,10 +773,11 @@ function NewAsset({ root, bodies, characters, onMade, initialDesign, initialBody
       {kind === 'effect' ? <>
         <div className="field-label">만드는 법</div>
         <div className="pill-row">
-          {([['values', '값으로 만들기'], ['frames', '그림으로 만들기'], ['layers', '레이어로 만들기'], ['set', '스킬 그림 묶음']] as const).map(([id, label]) =>
+          {EFFECT_MODES.map(([id, label]) =>
             <button key={id} type="button" className="pill" aria-pressed={effectMode === id}
               onClick={() => { setEffectMode(id); setError(null) }}>{label}</button>)}
         </div>
+        <p className="hint">{EFFECT_MODES.find(([id]) => id === effectMode)?.[2]}</p>
       </> : null}
       {!specialEffect ? <>
       <div className="field-label">그림 방식</div>
@@ -756,19 +785,20 @@ function NewAsset({ root, bodies, characters, onMade, initialDesign, initialBody
         {METHODS.map((m) => {
           const blocked = (m === '3D' && sceneWhy !== null) || (m === '2D 그림' && paintWhy !== null)
           const off = m === '2D 그림' ? paintWhy : m === '3D' ? sceneWhy : null
-          // The reason sits beside the button, not in it, so the button's name stays the method's name.
-          return <Fragment key={m}>
-            <button type="button" className="pill" aria-pressed={m === method} disabled={blocked}
-              title={off ?? undefined} aria-describedby={off ? `new-method-off-${METHODS.indexOf(m)}` : undefined}
-              onClick={() => { if (!blocked) { setMethod(m); setError(null) } }}>
-              {m}
-            </button>
-            {off ? <span id={`new-method-off-${METHODS.indexOf(m)}`} className="sr-only">{off}</span> : null}
-          </Fragment>
+          // The reason sits under the buttons, not in them, so the button's name stays the method's name.
+          return <button key={m} type="button" className="pill" aria-pressed={m === method} disabled={blocked}
+            title={off ?? undefined} aria-describedby={off ? `new-method-off-${METHODS.indexOf(m)}` : undefined}
+            onClick={() => { if (!blocked) { setMethod(m); setError(null) } }}>
+            {m}
+          </button>
         })}
       </div>
-      {/* 사용성 14: only the picked method's words; 2D and 3D say what they do once picked. */}
-      {painting || modeling ? <p className="hint">{painting ? '2D 그림은 색과 투명도를 자유롭게 씁니다.' : '3D는 GLB 모델을 방향마다 렌더해 픽셀이나 2D 에셋의 시작할 그림으로 넘깁니다.'}</p> : null}
+      {/* 4-2: the picked method's words, then why each closed one is closed. */}
+      <p className="hint">{METHOD_HINTS[method]}</p>
+      {METHODS.map((m) => {
+        const off = m === '2D 그림' ? paintWhy : m === '3D' ? sceneWhy : null
+        return off ? <p key={m} className="hint">{m} · 꺼짐: <span id={`new-method-off-${METHODS.indexOf(m)}`}>{off}</span></p> : null
+      })}
       </> : null}
       {specialEffect ? <>
         {valueEffect ? <>
@@ -888,7 +918,7 @@ function NewAsset({ root, bodies, characters, onMade, initialDesign, initialBody
             })}
           </div>
           <p className="hint body-hint" id="new-part-rig-hint">{body.hint}</p>
-          <p className="hint" id="new-sketch-hint">원하는 몸이 없으면 라이브러리 몸 틀 카드의 「그림으로 새 몸 틀」로 만듭니다.</p>
+          <p className="hint" id="new-sketch-hint">원하는 몸이 없으면 라이브러리 「몸 틀」 탭의 「그림으로 새 몸 틀」로 만듭니다. <button type="button" className="link-btn" onClick={onBodiesTab}>몸 틀 탭 열기</button></p>
           <label className="check-line body-check">
             <input type="checkbox" checked={withModel} disabled={!modelable} onChange={(e) => setMannequin(e.target.checked)} />
             {modelable ? '모형 단계 넣기' : '모형 단계 넣기 (몸 틀을 먼저 고르세요)'}
@@ -986,7 +1016,6 @@ function NewAsset({ root, bodies, characters, onMade, initialDesign, initialBody
     <>
       <div className="lib-side-scroll">
         {fields}
-        {children}
       </div>
       {!effectSet && (!valueEffect || effectStart !== 'direct') ? <div className="new-asset-actions">
         <div className="card">

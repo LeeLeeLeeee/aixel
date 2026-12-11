@@ -185,7 +185,7 @@ export async function prepareMotionRun(request: RunStartRequest, options: Prepar
     }))
     if (plan.kind === 'rig') {
       const layer = findRigLayer(source)
-      if (!layer?.skeleton || !layer.parts.length) throw new Error('06 부위에서 리그 그림을 확정해 주세요.')
+      if (!layer?.skeleton || !layer.parts.length) throw new Error('부위에서 리그 그림을 확정해 주세요.')
       document.layers = [{ ...structuredClone(layer), frames: {}, poses: {} }]
       document.ramps = source.ramps
     }

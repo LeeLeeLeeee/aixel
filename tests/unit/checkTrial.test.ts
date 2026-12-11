@@ -206,7 +206,7 @@ describe('「시험 뒤」 검사를 끈 채 확정하고 게임에 넣기', () 
     await expectNotOffable(a, 'tile-variants')
     const confirmed = await confirmedAsIfOff(a, '05-material')
     // 보내기에서 막힌다: 묶음을 만들 때 05 검사를 다시 돌려, 이음새 말고 막는 줄이 있으면 보내지 않는다(tileExport.ts).
-    await expect(sendAndInstall(a.lib, a.asset.meta.assetId, confirmed.versions[0].version)).rejects.toThrow('05 마무리 검사를 통과하지 못했습니다. 변형이 거의 같습니다')
+    await expect(sendAndInstall(a.lib, a.asset.meta.assetId, confirmed.versions[0].version)).rejects.toThrow('마무리 검사를 통과하지 못했습니다. 변형이 거의 같습니다')
   }, 120_000)
 
   it.skipIf(!ready)('seams(견본 재질): 반복 이음새가 끊긴 변형을 끈 채 확정해도 보낼 때 막힌다', async () => {
@@ -218,7 +218,7 @@ describe('「시험 뒤」 검사를 끈 채 확정하고 게임에 넣기', () 
     const broken = await a.recheck('05-material')
     expect(blocking(broken)).toContain('selfSeams')
     const confirmed = await confirmedAsIfOff(a, '05-material')
-    await expect(sendAndInstall(a.lib, a.asset.meta.assetId, confirmed.versions[0].version)).rejects.toThrow('05 마무리 검사를 통과하지 못했습니다')
+    await expect(sendAndInstall(a.lib, a.asset.meta.assetId, confirmed.versions[0].version)).rejects.toThrow('마무리 검사를 통과하지 못했습니다')
   }, 120_000)
 
   it.skipIf(!ready)('pose-length: 무기 길이·각도가 어긋난 자세를 끈 채 확정해 보내고, game-workbench가 자세 묶음을 읽는다', async () => {

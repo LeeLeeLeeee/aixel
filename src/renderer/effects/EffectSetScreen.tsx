@@ -72,8 +72,9 @@ export function EffectSetScreen(props: EffectSetScreenProps): React.JSX.Element 
         <button type="button" className="btn" disabled={busy || !view.canUndo} onClick={() => void act(window.aixelEffectSets.undo(root, setId))}>되돌리기</button>
         <button type="button" className="btn" disabled={busy || !view.canRedo} onClick={() => void act(window.aixelEffectSets.redo(root, setId))}>다시 하기</button>
         <span className="hint effect-set-head-text" data-testid="set-head">스킬 그림 묶음 · 판 {file.version}{view.changed ? ' · 저장 안 한 고친 것 있음' : ''}{origin}</span>
-        <button type="button" className="btn" disabled={busy || !view.changed} onClick={() => void act(window.aixelEffectSets.saveVersion(root, setId))}>판으로 저장</button>
-        <button type="button" className="btn btn-primary" disabled={busy || entries.length === 0} onClick={() => setSending(true)}>게임에 보내기</button>
+        {/* 4-7: with changes not saved, saving is the next step, so it takes the one orange button. */}
+        <button type="button" className={view.changed ? 'btn btn-primary' : 'btn'} disabled={busy || !view.changed} onClick={() => void act(window.aixelEffectSets.saveVersion(root, setId))}>판으로 저장</button>
+        <button type="button" className={view.changed ? 'btn' : 'btn btn-primary'} disabled={busy || entries.length === 0} onClick={() => setSending(true)}>게임에 보내기</button>
       </div>
       <nav className="effect-flow" aria-label="흐름">
         <span className="hint">흐름</span>

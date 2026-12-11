@@ -49,9 +49,9 @@ it('05 잡는 점, 06 그리기와 점 찍기에 서로 다른 범위를 적용�
     prepareStageRun({ worker, target: { root, assetId: asset.meta.assetId, stageId }, task, seenDraftHash })
   const painted: RunStartRequest['task'] = { kind: 'redo', redo: { kind: 'painted', reason: '칼날을 늘려 주세요', cells: [{ x: 1, y: 1 }] } }
   await expect(prepare('05-item', null, painted))
-    .rejects.toThrow('그림은 04 손질에서 고쳐 주세요')
+    .rejects.toThrow('그림은 손질에서 고쳐 주세요')
   await expect(prepare('06-poses', null, painted))
-    .rejects.toThrow('06 자세는 칠한 곳만 다시 그리지 않습니다')
+    .rejects.toThrow('자세는 칠한 곳만 다시 그리지 않습니다')
   await expect(prepare('06-poses', null, { kind: 'redo', redo: { kind: 'reason', reason: '칼날을 늘려 주세요' } }))
     .rejects.toThrow('다시 요청할 작업본이 없습니다')
 

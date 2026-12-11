@@ -247,10 +247,24 @@ export function effectLife(effect: EffectFile): number {
     layer.hidden ? life : Math.max(life, layer.delayMs + materialLife(layer)), 0)
 }
 
+/**
+ * The time a still picture of the effect shows (start shapes, template cards, the library's preview): of a few times
+ * across its life, the one that paints the most (cells × opacity), so a ring that starts as a dot or a slash that fades in
+ * is not drawn at an empty moment (4-4). Ties keep the earlier time; an effect that paints nothing gives its old pick.
+ */
 export function representativeEffectTime(effect: EffectFile): number {
   const first = effect.layers.reduce<EffectLayer | null>((picked, layer) =>
     !layer.hidden && (!picked || layer.delayMs < picked.delayMs) ? layer : picked, null)
-  return first ? first.delayMs + Math.floor(materialLife(first) * 0.35) : 0
+  const fallback = first ? first.delayMs + Math.floor(materialLife(first) * 0.35) : 0
+  const life = effectLife(effect)
+  let best = { time: fallback, cover: 0 }
+  for (let i = 0; i < 16 && life > 0; i++) {
+    const time = Math.floor(((i + 0.5) / 16) * life)
+    let cover = 0
+    paintEffect(effect, time, { x: 0, y: 0 }, { maxLayerScale: 16 }, (_x, _y, w, h, _color, alpha) => { cover += w * h * Math.max(0, Math.min(1, alpha)) })
+    if (cover > best.cover) best = { time, cover }
+  }
+  return best.time
 }
 
 export interface EffectDrawOptions {

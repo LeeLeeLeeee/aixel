@@ -119,8 +119,8 @@ export function useRigActions({
   }
   // M12d 이어서: a 직접 구성 05 is jointed by AI (`rig_set_skeleton`); 05 runs the app's script, so the card picks the AI.
   const jointsRun = traits.aiJoints ? runs.filter((item) => item.target.stageId === stage.def.id && item.worker.type === 'cli').sort((a, b) => b.number - a.number)[0] ?? null : null
-  const jointsWhy = !traits.aiJoints ? null : !stage.draft ? '먼저 「실행」으로 05 작업본을 만든 뒤 AI로 관절을 놓습니다'
-    : jointsRun && !isEnded(jointsRun) ? 'AI가 04를 보고 관절을 놓는 중입니다' : busy ? '처리하는 중입니다…' : pickedWorker.why
+  const jointsWhy = !traits.aiJoints ? null : !stage.draft ? '먼저 「실행」으로 관절 작업본을 만든 뒤 AI로 관절을 놓습니다'
+    : jointsRun && !isEnded(jointsRun) ? 'AI가 손질 그림을 보고 관절을 놓는 중입니다' : busy ? '처리하는 중입니다…' : pickedWorker.why
   const runJoints = async (): Promise<void> => {
     if (!stage.draft || jointsWhy) return
     const seenDraftHash = stage.draft.documentHash

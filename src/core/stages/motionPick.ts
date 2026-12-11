@@ -128,7 +128,7 @@ export async function pickInfo(asset: AssetHandle): Promise<PickInfo | undefined
     const job = await readJob(asset, name)
     if (job && job.name === name) jobs.push(await pickStatus(asset, job))
   }
-  return { ...model, directions, ready, options, why: ready[2].version === null ? '06 부위를 확정하면 이 캐릭터에 지을 수 있습니다' : null, jobs }
+  return { ...model, directions, ready, options, why: ready[2].version === null ? '부위를 확정하면 이 캐릭터에 지을 수 있습니다' : null, jobs }
 }
 
 /**
@@ -223,7 +223,7 @@ export async function tryCut(target: AssetTarget, request: { doc: MotionDoc; cut
   const cut = doc.cuts[request.cut]
   if (!cut) throw new Error('지어 볼 컷이 없습니다')
   const source = await latestReference(asset, 'rig', request.dir ?? undefined)
-  if (!source) throw new Error(`${request.dir ? directionPartsLabel(request.dir) : '06 부위'}를 먼저 확정해 주세요`)
+  if (!source) throw new Error(`${request.dir ? directionPartsLabel(request.dir) : '부위'}를 먼저 확정해 주세요`)
   const { fit } = await characterModel(asset, source)
   const adapted = motionForBody(doc, fit)
   const pose = motionPose(fit, adapted, request.cut, undefined, false)
@@ -238,7 +238,7 @@ export async function tryCut(target: AssetTarget, request: { doc: MotionDoc; cut
   const document = pixelDocument(setup.width, setup.height, setup.palette)
   document.frames = [{ id: cut.id, durationMs: cut.ms }]
   const layer = setup.layers.find((item) => item.kind === 'rig-part' && 'skeleton' in item && item.skeleton)
-  if (!layer || layer.kind !== 'rig-part') throw new Error('06 부위에 확정한 뼈대와 부위 그림이 없습니다')
+  if (!layer || layer.kind !== 'rig-part') throw new Error('부위에 확정한 뼈대와 부위 그림이 없습니다')
   document.layers = [{ ...structuredClone(layer), frames: {}, poses: {} }]
   document.ramps = setup.ramps
   document.tags = [{ name: doc.name, from: cut.id, to: cut.id, direction: 'forward', repeat: 1 }]

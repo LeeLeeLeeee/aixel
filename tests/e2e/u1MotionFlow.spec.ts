@@ -90,7 +90,7 @@ test('U1: 고른 컷 3이 편집기에 열리고, 경로 「라이브러리」�
       page.setDefaultTimeout(8000)
       await page.setViewportSize({ width: 1440, height: 900 })
       await page.getByRole('button', { name: '생쥐', exact: true }).click()
-      await page.getByRole('button', { name: /06 부위/ }).first().click()
+      await page.getByRole('button', { name: /부위/ }).first().click()
       await page.getByRole('button', { name: '동작', exact: true }).click()
       await page.getByRole('navigation', { name: '동작 목록' }).getByRole('button', { name: /걷기/ }).first().click()
 
@@ -115,7 +115,7 @@ test('U1: 고른 컷 3이 편집기에 열리고, 경로 「라이브러리」�
 
       // 3: no 모형 yet: the warning's button opens the 손질 stage, whose top row has 「모형 단계 더하기」.
       await page.getByRole('button', { name: '생쥐', exact: true }).click()
-      await page.getByRole('button', { name: /06 부위/ }).first().click()
+      await page.getByRole('button', { name: /부위/ }).first().click()
       await page.getByRole('button', { name: '동작', exact: true }).click()
       await page.getByRole('navigation', { name: '동작 목록' }).getByRole('button', { name: '새 동작', exact: true }).click()
       const offer = page.getByRole('form', { name: '내 동작에서' })
@@ -161,7 +161,7 @@ test('U1: 몸 틀이 없는 직접 구성 리그는 「내 동작에서」가 �
       page.setDefaultTimeout(8000)
       await page.setViewportSize({ width: 1440, height: 900 })
       await page.getByRole('button', { name: '게', exact: true }).click()
-      await page.getByRole('button', { name: /06 부위/ }).first().click()
+      await page.getByRole('button', { name: /부위/ }).first().click()
       await page.getByRole('button', { name: '동작', exact: true }).click()
       const offer = page.getByRole('form', { name: '내 동작에서' })
       await expect(offer).toContainText('이 캐릭터는 몸 틀이 없어 모형을 아직 만들 수 없습니다')

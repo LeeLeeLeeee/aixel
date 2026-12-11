@@ -12,10 +12,10 @@ import {
 const def = (id: string, label: string, extra: Partial<StageDef> = {}): StageDef => ({
   id, label, branch: 'base', runner: 'ai', inputs: [], candidates: false, editable: false, autoNext: null, ...extra
 })
-const DESIGN = def('01-design', '01 디자인', { candidates: true })
-const PIXEL = def('02-pixel', '02 픽셀', { runner: 'script', inputs: ['01-design'], autoNext: '03-clean' })
-const CLEAN = def('03-clean', '03 정리', { runner: 'script', inputs: ['02-pixel'] })
-const TOUCH = def('04-touch', '04 손질', { runner: 'human', inputs: ['03-clean'], editable: true })
+const DESIGN = def('01-design', '디자인', { candidates: true })
+const PIXEL = def('02-pixel', '픽셀', { runner: 'script', inputs: ['01-design'], autoNext: '03-clean' })
+const CLEAN = def('03-clean', '정리', { runner: 'script', inputs: ['02-pixel'] })
+const TOUCH = def('04-touch', '손질', { runner: 'human', inputs: ['03-clean'], editable: true })
 
 const version = (n: number): StageView['versions'][number] => ({
   version: n, inputs: [], runId: null, committedAt: '2026-12-08T00:00:00Z', documentHash: `h${n}`, candidateId: null, exported: false, preview: null
@@ -51,19 +51,19 @@ describe('stage words', () => {
       view(TOUCH, { redoWhy: '앞 단계를 먼저 확정해 주세요.' })
     ]
     const status = assetStatus(stages, [])
-    expect(status).toMatchObject({ stageLabel: '03 정리', stageSub: '작업본 · 확정 전', chip: { text: '내 차례' }, openStageId: '03-clean' })
-    expect(status?.text).toBe('03 정리 결과를 확인하고 확정하세요')
+    expect(status).toMatchObject({ stageLabel: '정리', stageSub: '작업본 · 확정 전', chip: { text: '내 차례' }, openStageId: '03-clean' })
+    expect(status?.text).toBe('정리 결과를 확인하고 확정하세요')
   })
 
-  it('M42: a reopened character with 04 손질 open again opens after its last confirmed stage, not at 04', () => {
-    const JOINTS = def('05-joints', '05 관절', { inputs: ['04-touch'] })
-    const PARTS = def('06-parts', '06 부위', { inputs: ['05-joints'] })
-    const EAST = def('08-parts-east', '08 부위(오른쪽)', { inputs: ['06-parts'] })
+  it('M42: a reopened character with 손질 open again opens after its last confirmed stage, not at 04', () => {
+    const JOINTS = def('05-joints', '관절', { inputs: ['04-touch'] })
+    const PARTS = def('06-parts', '부위', { inputs: ['05-joints'] })
+    const EAST = def('08-parts-east', '부위(오른쪽)', { inputs: ['06-parts'] })
     const done = { state: 'confirmed' as const, versions: [version(1)] }
     const touchAgain = view(TOUCH, { state: 'review', draft, versions: [version(1)] })
     const stages = [view(DESIGN, done), view(PIXEL, done), view(CLEAN, done), touchAgain, view(JOINTS, done), view(PARTS, done)]
     // The row still says 04 has a draft to look at; opening goes to the last confirmed stage.
-    expect(assetStatus(stages, [])).toMatchObject({ stageLabel: '04 손질', openStageId: '06-parts' })
+    expect(assetStatus(stages, [])).toMatchObject({ stageLabel: '손질', openStageId: '06-parts' })
     // A stage after it with work left is where the work goes on.
     expect(assetStatus([...stages, view(EAST, { state: 'review', draft })], [])?.openStageId).toBe('08-parts-east')
     // Nothing confirmed after the open stage: it opens there as before.
@@ -79,31 +79,31 @@ describe('stage words', () => {
 
   it('a picture brought in and confirmed at 04 is done, not waiting at 01', () => {
     const stages = [view(DESIGN), view(PIXEL), view(CLEAN), view(TOUCH, { state: 'confirmed', versions: [version(1)] })]
-    expect(assetStatus(stages, [])).toMatchObject({ stageLabel: '모두 확정', stageSub: '04 손질 v1', openStageId: '04-touch' })
+    expect(assetStatus(stages, [])).toMatchObject({ stageLabel: '모두 확정', stageSub: '손질 v1', openStageId: '04-touch' })
   })
 
-  it('M21 W4: a 3D asset with its render confirmed and no motion is done, not my turn at 05 동작', () => {
+  it('M21 W4: a 3D asset with its render confirmed and no motion is done, not my turn at 동작', () => {
     const scene = [
-      def('01-model', '01 모델', { runner: 'human' }), def('02-materials', '02 재질', { runner: 'human' }), def('03-camera', '03 조명과 카메라', { runner: 'human' }),
-      def('04-render', '04 렌더', { runner: 'script' }), def('05-motion', '05 동작', { runner: 'script' })
+      def('01-model', '모델', { runner: 'human' }), def('02-materials', '재질', { runner: 'human' }), def('03-camera', '조명과 카메라', { runner: 'human' }),
+      def('04-render', '렌더', { runner: 'script' }), def('05-motion', '동작', { runner: 'script' })
     ]
     const confirmed = scene.slice(0, 4).map((d) => view(d, { state: 'confirmed', versions: [version(1)] }))
     const stages = [...confirmed, view(scene[4])]
     const status = assetStatus(stages, [])
-    expect(status).toMatchObject({ stageLabel: '모두 확정', stageSub: '04 렌더 v1', chip: null, openStageId: '04-render' })
+    expect(status).toMatchObject({ stageLabel: '모두 확정', stageSub: '렌더 v1', chip: null, openStageId: '04-render' })
     expect(filterCounts([{ status }]).mine).toBe(0)
     // A motion run on its way: the row shows 05 동작 at work, as before.
     const moving = run({ target: { root: '/lib', assetId: 'a1', stageId: '05-motion' } })
-    expect(assetStatus(stages, [moving])).toMatchObject({ stageLabel: '05 동작', chip: { tone: 'work' }, openStageId: '05-motion' })
+    expect(assetStatus(stages, [moving])).toMatchObject({ stageLabel: '동작', chip: { tone: 'work' }, openStageId: '05-motion' })
     // A first motion run that failed or was cancelled still leaves work at 05 동작: the row opens it, not 04 렌더.
     for (const ended of [{ state: 'failed' as const }, { state: 'canceled' as const }]) {
-      expect(assetStatus(stages, [{ ...moving, ...ended }])).toMatchObject({ stageLabel: '05 동작', openStageId: '05-motion' })
+      expect(assetStatus(stages, [{ ...moving, ...ended }])).toMatchObject({ stageLabel: '동작', openStageId: '05-motion' })
     }
   })
 
   it('every stage confirmed: nothing to do', () => {
     const status = assetStatus([view(DESIGN, { state: 'confirmed', versions: [version(2)] })], [])
-    expect(status).toMatchObject({ stageLabel: '모두 확정', stageSub: '01 디자인 v2', chip: null, text: '할 일 없음' })
+    expect(status).toMatchObject({ stageLabel: '모두 확정', stageSub: '디자인 v2', chip: null, text: '할 일 없음' })
   })
 
   it('chips: blocked, changed, queued, running and a result that waits', () => {
@@ -117,8 +117,8 @@ describe('stage words', () => {
   })
 
   it('조사는 받침과 끝 숫자를 따라 고릅니다 (흠 13)', () => {
-    expect(['03 정리', '캐릭터', '옆모습 게임', '시안 2', 'v3', '04 손질 v1', 'v2'].map((w) => w + wordJosa(w, '을', '를')))
-      .toEqual(['03 정리를', '캐릭터를', '옆모습 게임을', '시안 2를', 'v3을', '04 손질 v1을', 'v2를'])
+    expect(['정리', '캐릭터', '옆모습 게임', '시안 2', 'v3', '손질 v1', 'v2'].map((w) => w + wordJosa(w, '을', '를')))
+      .toEqual(['정리를', '캐릭터를', '옆모습 게임을', '시안 2를', 'v3을', '손질 v1을', 'v2를'])
   })
 
   it('이름 뒤 「으로/로」는 받침 없음과 ㄹ 받침에 「로」를 씁니다 (M42)', () => {
@@ -128,11 +128,11 @@ describe('stage words', () => {
   })
 
   it('실행 전 종류 단계는 검사가 막혀 있어도 「내 차례」이고 실행하라고 말합니다', () => {
-    const FINISH = def('05-prop', '05 마무리', { runner: 'script', inputs: ['04-touch'], kindPanel: 'prop' })
+    const FINISH = def('05-prop', '마무리', { runner: 'script', inputs: ['04-touch'], kindPanel: 'prop' })
     const panel = (firstRun: boolean): KindPanelView => ({ panel: 'prop', firstRun, finish: null, suggestedCollision: null, tileSize: null, review: [] })
     const before = view(FINISH, { state: 'review', draft, blocked: 1, kindPanel: panel(true) })
     expect(stageChip(before, null)?.text).toBe('내 차례')
-    expect(assetStatus([before], [])?.text).toBe('05 마무리를 실행하세요')
+    expect(assetStatus([before], [])?.text).toBe('마무리를 실행하세요')
     expect(stageChip({ ...before, kindPanel: panel(false) }, null)?.text).toBe('막힘')
   })
 
@@ -154,12 +154,12 @@ describe('redo requests', () => {
     expect(takesInputVersion(clean, redoTask(clean, form({ reason: '선이 굵음' })))).toBe(false)
     expect(takesInputVersion(clean, { kind: 'stage' })).toBe(true)
     expect(takesInputVersion(view(DESIGN), { kind: 'stage', design: { count: 3 } })).toBe(false)
-    expect(scopeText(clean, restart, '02 픽셀 v1', '스크립트')).toBe('그림 전체 · 02 픽셀 v1에서 새로 · 스크립트')
+    expect(scopeText(clean, restart, '픽셀 v1', '스크립트')).toBe('그림 전체 · 픽셀 v1에서 새로 · 스크립트')
   })
 
   it('02 and 03 run as the app script, the others as the chosen CLI', () => {
     const choice = { tool: 'claude' as const, account: null, model: null, effort: null }
-    expect(workerFor(CLEAN, choice)).toEqual({ type: 'app', job: 'script', name: '03 정리' })
+    expect(workerFor(CLEAN, choice)).toEqual({ type: 'app', job: 'script', name: '정리' })
     expect(workerFor(TOUCH, choice)).toEqual({ type: 'cli', choice })
   })
 
@@ -198,7 +198,7 @@ describe('redo requests', () => {
     expect(frameTimeChange({ frameTimes: { before: [60, 100, 120], after: [60, 100, 110] } }, true)).toBe('바뀐 프레임 시간(컷 3: 120→110ms)')
     expect(frameTimeChange({ frameTimes: { before: [1, 2, 3, 4], after: [5, 6, 7, 8] } })).toBe('프레임 시간 바뀜(컷 1: 1→5ms, 컷 2: 2→6ms, 컷 3: 3→7ms 외 1컷)')
     expect(frameTimeChange({ frameTimes: { before: [80, 80], after: [80, 80, 80] } })).toBe('컷 수 바뀜(2→3장)')
-    expect(`05 마무리${wordJosa('05 마무리', '은', '는')}`).toBe('05 마무리는')
+    expect(`마무리${wordJosa('마무리', '은', '는')}`).toBe('마무리는')
     expect(`v2${josa(2, '과', '와')}`).toBe('v2와')
   })
 
@@ -222,14 +222,14 @@ describe('redo requests', () => {
       .toBe('v2를 게임에 보냈습니다 (4번째 보냄). 내보내기 폴더에 썼습니다. 옛 기준 그림으로 확정한 동작도 함께 보냈습니다 (run v1).')
   })
 
-  it('06 자세: 첫 실행은 그림, 그린 뒤에는 점, 정한 컷만 다시는 고른 컷의 그림과 점', () => {
-    const POSES = def('06-poses', '06 자세', { inputs: ['05-item'], editable: true, kindPanel: 'poses' })
+  it('자세: 첫 실행은 그림, 그린 뒤에는 점, 정한 컷만 다시는 고른 컷의 그림과 점', () => {
+    const POSES = def('06-poses', '자세', { inputs: ['05-item'], editable: true, kindPanel: 'poses' })
     const panel = (finish: KindPanelView['finish']): KindPanelView => ({ panel: 'poses', firstRun: true, finish, suggestedCollision: null, tileSize: null, review: [] })
     const cell = (frameId: string) => ({ frameId, grip: null, tip: null })
     const drawn: KindPanelView['finish'] = { kind: 'poses', poses: { held: cell('p1'), raised: cell('p2'), swing_a: cell('p3'), swing_b: cell('p4') } }
-    expect(scopeText(view(POSES, { kindPanel: panel(null) }), { kind: 'stage' }, '05 마무리 v1', 'Codex')).toBe('네 자세 그림 · 점은 비워 둠 · 지금 작업본(05 마무리 v1에서 시작) · Codex')
+    expect(scopeText(view(POSES, { kindPanel: panel(null) }), { kind: 'stage' }, '마무리 v1', 'Codex')).toBe('네 자세 그림 · 점은 비워 둠 · 지금 작업본(마무리 v1에서 시작) · Codex')
     const withPoses = view(POSES, { draft, kindPanel: panel(drawn) })
-    expect(scopeText(withPoses, { kind: 'stage' }, '05 마무리 v1', 'Codex')).toBe('네 자세의 점 · 그림은 그대로 · 지금 작업본(05 마무리 v1에서 시작) · Codex')
+    expect(scopeText(withPoses, { kind: 'stage' }, '마무리 v1', 'Codex')).toBe('네 자세의 점 · 그림은 그대로 · 지금 작업본(마무리 v1에서 시작) · Codex')
     expect(poseCuts(withPoses).map(({ frameId }) => frameId)).toEqual(['p1', 'p2', 'p3', 'p4'])
     expect(takesCuts(withPoses)).toBe(true)
     expect(redoBlock(withPoses, form({ kind: 'cuts', reason: '칼끝이 짧음' }), null)).toBe('다시 그릴 자세를 하나 이상 골라 주세요.')
@@ -243,11 +243,11 @@ describe('redo requests', () => {
     expect(redoTask(withPoses, form({ reason: '칼끝을 더 위로' }))).toEqual({ kind: 'redo', redo: { kind: 'reason', reason: '칼끝을 더 위로' } })
   })
 
-  it('이펙트 04 프레임: 첫 컷을 고르면 보내기 전에 까닭과 함께 막습니다', () => {
-    const FRAMES = def('04-frames', '04 프레임', { inputs: ['02-pixel'], editable: true, kindPanel: 'effect-frames' })
+  it('이펙트 프레임: 첫 컷을 고르면 보내기 전에 까닭과 함께 막습니다', () => {
+    const FRAMES = def('04-frames', '프레임', { inputs: ['02-pixel'], editable: true, kindPanel: 'effect-frames' })
     const panel: KindPanelView = { panel: 'effect-frames', firstRun: false, finish: null, suggestedCollision: null, tileSize: null, review: [], firstCut: 'f1' }
     const frames = view(FRAMES, { draft, kindPanel: panel })
-    expect(redoBlock(frames, form({ kind: 'cuts', reason: '더 빨리', cuts: ['f1', 'f2'] }), null)).toBe('첫 컷은 02 확정 그림이라 다시 그리지 않습니다. 두 번째 이후 컷만 골라 주세요.')
+    expect(redoBlock(frames, form({ kind: 'cuts', reason: '더 빨리', cuts: ['f1', 'f2'] }), null)).toBe('첫 컷은 픽셀 단계에서 확정한 그림이라 다시 그리지 않습니다. 두 번째 이후 컷만 골라 주세요.')
     expect(redoBlock(frames, form({ kind: 'cuts', reason: '더 빨리', cuts: ['f2'] }), null)).toBeNull()
   })
 })

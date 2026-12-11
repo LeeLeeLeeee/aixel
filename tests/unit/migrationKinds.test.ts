@@ -102,7 +102,7 @@ describe('M7a 소품, 재질, 타일셋 이전', () => {
     expect(byName.tiles.source.basis.checks.map(({ check }) => check)).toEqual(expect.arrayContaining(['tileset-layout', 'terrain-links', 'variants']))
   })
 
-  it('소품은 04와 05 마무리(기준점, 충돌 영역)로 옮겨 묶음이 게임 파일과 같습니다', async () => {
+  it('소품은 04와 마무리(기준점, 충돌 영역)로 옮겨 묶음이 게임 파일과 같습니다', async () => {
     const lib = await tempLibrary('g')
     const game = await kindsGame()
     const { prepared, comparison } = await prepareAndCompare(request(lib, game, await surveyed(lib, game), 'rock', ID.rock))
@@ -299,7 +299,7 @@ describe('M7a 아이템, 벽 세트 이전', () => {
     expect(byName.stonewall.source.basis.checks.map(({ check }) => check)).toEqual(expect.arrayContaining(['wall-height', 'wall-sheets', 'pixels']))
   })
 
-  it('들 캐릭터가 옮겨지기 전의 아이템은 보류하고, 옮긴 뒤에는 05와 06 자세로 옮겨 묶음이 게임 파일과 같습니다', async () => {
+  it('들 캐릭터가 옮겨지기 전의 아이템은 보류하고, 옮긴 뒤에는 05와 자세로 옮겨 묶음이 게임 파일과 같습니다', async () => {
     const lib = await tempLibrary('g')
     const game = await itemsWallsGame()
     const entries = await surveyed(lib, game)

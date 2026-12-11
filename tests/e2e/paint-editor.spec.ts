@@ -89,7 +89,7 @@ test('paint editor saves and undoes each gesture, compares versions and previews
       await expect(button('2D 그림')).toHaveAttribute('aria-pressed', 'true')
 
       await button('호박빛 등불').click()
-      await page.getByRole('button', { name: /02 다듬기/ }).click()
+      await page.getByRole('button', { name: /다듬기/ }).click()
       await button('2D 편집기 열기').click()
       const canvas = page.locator('.pe-canvas')
       await expect(canvas).toBeVisible()
@@ -227,7 +227,7 @@ test('paint editor saves and undoes each gesture, compares versions and previews
 
       await page.setViewportSize({ width: 1280, height: 800 })
       await button('단계 화면으로').click()
-      await page.getByRole('button', { name: /04 크기 맞춤/ }).click()
+      await page.getByRole('button', { name: /크기 맞춤/ }).click()
       await expect(page.getByRole('group', { name: '출력 캔버스에서 그림과 기준점 미리보기' })).toBeVisible()
       const readout = page.locator('.paint-fit-readout')
       const imageBefore = await readout.innerText()
@@ -269,7 +269,7 @@ test('paint editor saves and undoes each gesture, compares versions and previews
       await page.locator('.card').filter({ has: page.getByRole('heading', { name: '스크립트 실행' }) }).getByRole('button', { name: '실행', exact: true }).click()
       await expect(button('받아들이기')).toBeEnabled({ timeout: 60_000 })
       await button('받아들이기').click()
-      await expect(page.locator('.strip-box', { hasText: '04 크기 맞춤' })).toContainText('작업본')
+      await expect(page.locator('.strip-box', { hasText: '크기 맞춤' })).toContainText('작업본')
       expect((await store('04-fit').readDraft()).document.layout).toMatchObject({ kind: 'prop', anchor: [beforeAnchor - 1, anchorY] })
       if (shots) {
         await page.getByRole('button', { name: '라이브러리' }).first().click()

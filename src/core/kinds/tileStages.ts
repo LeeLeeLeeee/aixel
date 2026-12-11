@@ -36,7 +36,7 @@ function entry(kind: TileKind, id: string): TileKindStages {
     },
     graph(asset, request) {
       const finish: StageDef = {
-        id, label: '05 마무리', branch: 'base', runner: 'script', inputs: [TOUCH],
+        id, label: '마무리', branch: 'base', runner: 'script', inputs: [TOUCH],
         candidates: false, editable: kind !== 'wall', autoNext: null, kindPanel: kind,
         ...(kind === 'wall' ? {} : { redoRunner: 'ai' })
       }
@@ -44,7 +44,7 @@ function entry(kind: TileKind, id: string): TileKindStages {
       // `stageGraph`'s to say (06 only once it has a confirmed version).
       const moving = request.settings.kind === 'tileset' && request.settings.tileset?.motion === 'scroll'
       const motion: StageDef = {
-        id: TILESET_MOTION_STAGE, label: '06 움직임', branch: 'base', runner: 'script', inputs: [TILESET_FINISH_STAGE],
+        id: TILESET_MOTION_STAGE, label: '움직임', branch: 'base', runner: 'script', inputs: [TILESET_FINISH_STAGE],
         candidates: false, editable: false, autoNext: null, kindPanel: 'tile-motion'
       }
       return { kind, method: asset.meta.method, stages: [...base(kind), finish, ...(moving ? [motion] : [])], exportStage: moving ? TILESET_MOTION_STAGE : id }

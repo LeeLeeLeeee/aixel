@@ -10,12 +10,12 @@ import { confirmText, messageLine, nextStep, stageSituation, stageTraits, titleL
 const def = (id: string, label: string, extra: Partial<StageDef> = {}): StageDef => ({
   id, label, branch: 'base', runner: 'ai', inputs: [], candidates: false, editable: false, autoNext: null, ...extra
 })
-const DESIGN = def('01-design', '01 디자인', { candidates: true })
-const PIXEL = def('02-pixel', '02 픽셀', { runner: 'script', inputs: ['01-design'], autoNext: '03-clean' })
-const TOUCH = def('04-touch', '04 손질', { runner: 'human', inputs: ['03-clean'], editable: true })
-const JOINTS = def('05-joints', '05 관절', { runner: 'script', inputs: ['04-touch'] })
-const PARTS = def('06-parts', '06 부위', { runner: 'script', inputs: ['05-joints'] })
-const RENDER = def('04-render', '04 렌더', { runner: 'script', inputs: ['03-camera'] })
+const DESIGN = def('01-design', '디자인', { candidates: true })
+const PIXEL = def('02-pixel', '픽셀', { runner: 'script', inputs: ['01-design'], autoNext: '03-clean' })
+const TOUCH = def('04-touch', '손질', { runner: 'human', inputs: ['03-clean'], editable: true })
+const JOINTS = def('05-joints', '관절', { runner: 'script', inputs: ['04-touch'] })
+const PARTS = def('06-parts', '부위', { runner: 'script', inputs: ['05-joints'] })
+const RENDER = def('04-render', '렌더', { runner: 'script', inputs: ['03-camera'] })
 
 const graph = (extra: Partial<StageGraph> = {}): StageGraph => ({ kind: 'character', method: 'pixel', stages: [], ...extra })
 const version = (n: number, extra: Partial<StageView['versions'][number]> = {}): StageView['versions'][number] => ({
@@ -39,7 +39,7 @@ function run(extra: Partial<RunView> = {}): RunView {
     decision: null, baseHash: 'd1', refused: [], lateResultRefused: false, ...extra
   }
 }
-const labels = new Map([['03-clean', '03 정리'], ['04-touch', '04 손질'], ['05-joints', '05 관절']])
+const labels = new Map([['03-clean', '정리'], ['04-touch', '손질'], ['05-joints', '관절']])
 const none: NextStepInput = { result: null, resultError: null, jointsRun: null, renderEmpty: false, underlaid: null, canEdit: true }
 /** A result as the screen reads it; only the fields nextStep looks at. */
 const result = (extra: Partial<RunResult> = {}): RunResult => ({ finish: undefined, rig: undefined, ...extra }) as unknown as RunResult
@@ -55,7 +55,7 @@ describe('stageTraits', () => {
     expect(stageTraits(graph({ exportStage: '06-parts' }), TOUCH).exportStage).toBe(false)
     expect(stageTraits(graph({ exportStage: '06-parts' }), PARTS)).toMatchObject({ parts: true, exportStage: true })
     expect(stageTraits(graph({ aiJoints: true }), JOINTS)).toMatchObject({ joints: true, aiJoints: true, jointsFromModel: false })
-    expect(stageTraits(graph(), def('05-joints', '05 관절', { inputs: ['04-touch', 'mannequin'] })).jointsFromModel).toBe(true)
+    expect(stageTraits(graph(), def('05-joints', '관절', { inputs: ['04-touch', 'mannequin'] })).jointsFromModel).toBe(true)
     expect(stageTraits(graph({ method: SCENE_METHOD }), RENDER)).toMatchObject({ scene: true, sceneRender: true, sceneRenderStage: true })
     expect(stageTraits(graph({ method: 'paint' }), DESIGN)).toMatchObject({ paint: true, paintDesign: true })
   })
@@ -66,7 +66,7 @@ describe('stage situation and next step', () => {
     const s = situation(view(TOUCH, { state: 'review', draft: draft('d1') }))
     expect(s.confirmable).toBe(true)
     expect(titleLine(s)).toBe('작업본 · 빈 그림에서 시작 · 확정하면 v1이 됩니다')
-    expect(confirmText(s, '')).toBe('확정하면 04 손질 v1이 됩니다. AI와 스크립트는 판을 스스로 확정하지 않습니다.')
+    expect(confirmText(s, '')).toBe('확정하면 손질 v1이 됩니다. AI와 스크립트는 판을 스스로 확정하지 않습니다.')
     expect(nextStep(s, none)).toEqual({ kind: 'confirm', justTaken: null, primary: true, edit: true })
     expect(nextStep(s, { ...none, canEdit: false })).toMatchObject({ kind: 'confirm', edit: false })
   })
@@ -115,7 +115,7 @@ describe('stage situation and next step', () => {
     expect(nextStep(situation(sent, [], graph(), [sent, view(JOINTS)]), none)).toMatchObject({ kind: 'send', primary: true })
   })
 
-  it('a confirmed stage that is not sent from: 다음 단계로, never orange on 04 렌더', () => {
+  it('a confirmed stage that is not sent from: 다음 단계로, never orange on 렌더', () => {
     const joints = view(JOINTS, { state: 'confirmed', versions: [version(1)], draft: draft('h1') })
     expect(nextStep(situation(joints, [], graph(), [joints, view(PARTS)]), none)).toMatchObject({ kind: 'confirmed', primary: true })
     expect(nextStep(situation(joints), none)).toMatchObject({ kind: 'confirmed', primary: false })
@@ -127,7 +127,7 @@ describe('stage situation and next step', () => {
     expect(nextStep(situation(view(DESIGN)), none)).toMatchObject({ kind: 'first-run', primary: true })
     const candidates = { candidates: [{ id: 'c1', number: 1 }], pickedId: null } as unknown as StageView['design']
     const design = view(DESIGN, { state: 'review', design: candidates })
-    expect(titleLine(situation(design))).toBe('시안 1장 · 하나를 골라 확정하면 01 디자인 v1이 됩니다')
+    expect(titleLine(situation(design))).toBe('시안 1장 · 하나를 골라 확정하면 디자인 v1이 됩니다')
     expect(nextStep(situation(design), none)).toMatchObject({ kind: 'pick-candidate', primary: false })
     const joints = view(JOINTS, { state: 'review', draft: draft('d1') })
     expect(nextStep(situation(joints, [], graph({ aiJoints: true })), none)).toMatchObject({ kind: 'place-joints', primary: true, edit: true })

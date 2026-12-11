@@ -36,7 +36,7 @@ async function make(settings: KindSettings) {
 }
 
 describe('M6a 종류 단계', () => {
-  it('아이템은 01–04 뒤에 05 마무리, 들 캐릭터를 고르면 06 자세가 붙고 06을 보냅니다', async () => {
+  it('아이템은 01–04 뒤에 마무리, 들 캐릭터를 고르면 자세가 붙고 06을 보냅니다', async () => {
     const lib = await tempLibrary()
     const { asset: hero } = await createCharacter(lib.root, { name: '기사', request: '칼 든 기사', gameId: null })
     const { asset, defaults } = await createKindAsset({ root: lib.root, name: '칼', request: '짧은 칼', gameId: null, settings: item(true, hero.meta.assetId) })
@@ -61,7 +61,7 @@ describe('M6a 종류 단계', () => {
       .rejects.toThrow('프레임 수는 1부터 64장까지')
   })
 
-  it('소품은 차지하는 칸과 위쪽 여유로 캔버스를 정하고 05 마무리를 보냅니다', async () => {
+  it('소품은 차지하는 칸과 위쪽 여유로 캔버스를 정하고 마무리를 보냅니다', async () => {
     const { asset, defaults } = await make(prop)
     expect(defaults.canvas).toEqual({ width: 32, height: 32 })
     expect(defaults.characterHeight).toBe(31)
@@ -70,7 +70,7 @@ describe('M6a 종류 단계', () => {
     expect(await exportStageOf(asset)).toBe('05-prop')
   })
 
-  it('이펙트는 03과 04 손질 없이 02 → 04 프레임 → 05 마무리이고, 02를 확정해도 03으로 이어 돌지 않습니다', async () => {
+  it('이펙트는 03과 손질 없이 02 → 프레임 → 마무리이고, 02를 확정해도 03으로 이어 돌지 않습니다', async () => {
     const { asset, defaults } = await make(effect)
     const { graph } = await listStages({ root: asset.lib.root, assetId: asset.meta.assetId })
     expect(graph.stages.map(({ id }) => id)).toEqual(['01-design', '02-pixel', '04-frames', '05-effect'])
@@ -79,7 +79,7 @@ describe('M6a 종류 단계', () => {
     expect(defaults.canvas).toEqual({ width: 48, height: 40 })
   })
 
-  it('05 마무리는 04 확정본으로 작업본을 열고, 마무리 검사를 하기 전에는 확정을 막습니다', async () => {
+  it('마무리는 04 확정본으로 작업본을 열고, 마무리 검사를 하기 전에는 확정을 막습니다', async () => {
     const { asset, target } = await make(item(true))
     const doc = pixelDocument(32, 32, [DARK, RED])
     const touch = new StageStore<PixelDocument>(asset, '04-touch')
@@ -161,7 +161,7 @@ describe('M6a 종류 단계', () => {
     expect(narrow.confirmWhy).not.toBeNull()
   })
 
-  it('이펙트 04 프레임은 02 그림을 요청한 시간의 첫 컷으로 열고, 장 수가 모자라면 확정을 막습니다', async () => {
+  it('이펙트 프레임은 02 그림을 요청한 시간의 첫 컷으로 열고, 장 수가 모자라면 확정을 막습니다', async () => {
     const { asset, target } = await make(effect)
     const pixel = new StageStore<PixelDocument>(asset, '02-pixel')
     await pixel.createDraft(pixelDocument(48, 40, [DARK, RED]), 'human', { inputs: [], startedFrom: null })
@@ -182,7 +182,7 @@ describe('M6a 종류 단계', () => {
     await touch.commitVersion('human')
     const [row] = await summarizeAssets(lib)
     // 지금 단계 is the last stage holding work, with its own state (not 「빈 에셋」 of the empty export stage).
-    expect(row.stageLabel).toContain('04')
+    expect(row.stageLabel).toBe('손질')
     expect(row.stateText).toBe('v1 확정')
     expect(row.previewPng).not.toBeNull()
   })
@@ -233,7 +233,7 @@ describe('M6a 종류 단계', () => {
     expect(await takeRun({ ...again, cellsOnly: true })).toMatchObject({ bundle: null, finish: false })
   })
 
-  it('06 자세는 네 자세에 점 여덟 개가 모두 있어야 확정됩니다', async () => {
+  it('자세는 네 자세에 점 여덟 개가 모두 있어야 확정됩니다', async () => {
     const lib = await tempLibrary()
     const { asset: hero } = await createCharacter(lib.root, { name: '기사', request: '칼 든 기사', gameId: null })
     const { asset } = await createKindAsset({ root: lib.root, name: '칼', request: '짧은 칼', gameId: null, settings: item(true, hero.meta.assetId) })
@@ -255,7 +255,7 @@ describe('M6a 종류 단계', () => {
     expect((await openStage(target)).checks?.checks.find(({ id }) => id === 'pose-points')).toMatchObject({ ok: false, text: expect.stringContaining('지금 5컷') })
   })
 
-  it('06 자세의 네 컷은 편집기에서 더하거나 지우거나 옮길 수 없고 까닭을 보입니다', async () => {
+  it('자세의 네 컷은 편집기에서 더하거나 지우거나 옮길 수 없고 까닭을 보입니다', async () => {
     const lib = await tempLibrary()
     const { asset: hero } = await createCharacter(lib.root, { name: '기사', request: '칼 든 기사', gameId: null })
     const { asset } = await createKindAsset({ root: lib.root, name: '칼', request: '짧은 칼', gameId: null, settings: item(true, hero.meta.assetId) })
@@ -265,7 +265,7 @@ describe('M6a 종류 단계', () => {
     doc.finish = { kind: 'poses', poses: { held: cell('p1'), raised: cell('p2'), swing_a: cell('p3'), swing_b: cell('p4') } }
     await new StageStore<PixelDocument>(asset, '06-poses').createDraft(doc, 'human', { inputs: [], startedFrom: null })
     const session = await EditorSession.open(lib.root, asset.meta.assetId, '06-poses')
-    const why = '06 자세는 네 자세마다 한 컷이라 컷을 더하거나 지우거나 옮길 수 없습니다'
+    const why = '자세는 네 자세마다 한 컷이라 컷을 더하거나 지우거나 옮길 수 없습니다'
     expect(await session.view()).toMatchObject({ cutsWhy: why, firstCutWhy: null })
     for (const action of [{ type: 'addFrame', after: 'p1' }, { type: 'duplicateFrame', frameId: 'p1' }, { type: 'deleteFrame', frameId: 'p4' }, { type: 'moveFrame', frameId: 'p1', toIndex: 2 }] as const) {
       await expect(session.act(action)).rejects.toThrow(why)
@@ -296,7 +296,7 @@ describe('M6a 종류 단계', () => {
     await expect(takeRun({ ...input, draftHash: documentHash(same) })).rejects.toThrow('앞으로 내린 채 듦 자세의 점을 옮겨서')
   })
 
-  it('부위 리그 캐릭터는 06 부위를, 리그 없는 캐릭터는 04 손질을 보냅니다', async () => {
+  it('부위 리그 캐릭터는 부위를, 리그 없는 캐릭터는 손질을 보냅니다', async () => {
     const lib = await tempLibrary()
     const { asset: plain } = await createCharacter(lib.root, { name: '기사', request: '기사', gameId: null })
     const { asset: rigged } = await createCharacter(lib.root, { name: '도적', request: '도적', gameId: null, partRig: 'biped' })

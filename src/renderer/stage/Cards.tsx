@@ -8,6 +8,7 @@ import { RunLoginHelp } from '../common/RunLoginHelp'
 import { Crop } from './Picture'
 import { StateChip } from './StateChip'
 import { cellKey, CHIP_WORDS, elapsedText, frameTimeChange, josa, marksPoints, poseCuts, ro, takesCuts, type RedoForm, type RedoKind } from './words'
+import { cutBase, groupCuts, type CutRow } from './cutChecks'
 
 const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'
 
@@ -29,6 +30,11 @@ export function numberChecks(report: CheckReport | null): { failing: NumberedChe
     passing,
     notices: notices.map((check, i) => ({ n: failing.length + i + 1, check }))
   }
+}
+
+function passingText(passing: StageCheck[]): string {
+  const rows = groupCuts(passing.map((check, i) => ({ n: i, check })))
+  return rows.map((row) => row.kind === 'one' ? `${row.item.check.label} ${row.item.check.amount}` : `${row.label} ${row.amount}`).join(' · ')
 }
 
 function subjectText(stage: StageView): string {
@@ -104,6 +110,26 @@ export function ChecksCard({ stage, selected, onSelect, recheck, folded = false,
       </li>
     )
   }
+  // A cut group: one row that picks its first cut and turns the check off for all of them.
+  const groupRow = (row: Extract<CutRow, { kind: 'all' }>): React.JSX.Element => {
+    const [{ n, check }] = row.items
+    const offKey = off?.keyOf(check) ?? null
+    return (
+      <li key={`all-${check.id}`} className="check-item">
+        <button type="button" className="check-row" aria-pressed={row.items.some(({ check: c }) => selected === checkKey(c))} onClick={() => onSelect(checkKey(check))}>
+          <span className="num">{n}</span>
+          <span className="check-label">{row.label}</span>
+          <span className="check-amount">{row.amount}</span>
+        </button>
+        {off && offKey ? (
+          <button type="button" className="btn btn-sm" disabled={off.busy} aria-label={`${cutBase(check)} 이 검사 끄기`} onClick={() => off.onOff(check, offKey)}>
+            이 검사 끄기
+          </button>
+        ) : null}
+      </li>
+    )
+  }
+  const noticeRows = groupCuts(notices).map((r) => r.kind === 'one' ? row(r.item) : groupRow(r))
   const offLine = off ? <ChecksOffLine off={off} /> : null
   const total = failing.length + passing.length
   const findings = failing.length + notices.filter(({ check }) => !check.ok).length
@@ -151,14 +177,14 @@ export function ChecksCard({ stage, selected, onSelect, recheck, folded = false,
       {stage.checks && failing.length === 0 ? (
         <>
           <p className="strong">{total > 0 ? `확정을 막는 검사 ${total}개 · 모두 통과` : `${stage.def.label}에는 확정을 막는 검사가 없습니다`}</p>
-          {passing.length > 0 ? <p className="hint">{passing.map((c) => `${c.label} ${c.amount}`).join(' · ')}</p> : null}
+          {passing.length > 0 ? <p className="hint">{passingText(passing)}</p> : null}
         </>
       ) : null}
-      {stage.checks && failing.length > 0 && passing.length > 0 ? <p className="hint">나머지 막는 검사 {passing.length}개 통과 · {passing.map((c) => c.label).join(' · ')}</p> : null}
+      {stage.checks && failing.length > 0 && passing.length > 0 ? <p className="hint">나머지 막는 검사 {passing.length}개 통과 · {groupCuts(passing.map((check, i) => ({ n: i, check }))).map((r) => r.kind === 'one' ? r.item.check.label : r.label).join(' · ')}</p> : null}
       {notices.length > 0 ? (
         <>
           <p className="hint">알리기만 하는 검사 {notices.length}개 · 누르면 그 칸을 봅니다</p>
-          <ul className="check-list">{notices.map(row)}</ul>
+          <ul className="check-list">{noticeRows}</ul>
         </>
       ) : null}
       {offLine}
@@ -379,7 +405,7 @@ export function UpstreamCard({ stage, change, inputLabel, busy, onChoose }: {
         </span>
         <span className="hint">
           {stage.def.id === MANNEQUIN_STAGE
-            ? `${inputLabel} v${change.latest.version} 그림 위에 모형 작업본을 새로 만들고, 맞춘 값(체형, 자세, 관절 위치 보정, 보는 방향, 배율, 바닥 기준점)은 그대로 가져옵니다. 그림의 크기나 자리가 바뀌었으면 모형 편집기의 「04에 맞추기」로 다시 맞춥니다.`
+            ? `${inputLabel} v${change.latest.version} 그림 위에 모형 작업본을 새로 만들고, 맞춘 값(체형, 자세, 관절 위치 보정, 보는 방향, 배율, 바닥 기준점)은 그대로 가져옵니다. 그림의 크기나 자리가 바뀌었으면 모형 편집기의 「손질 그림에 맞추기」로 다시 맞춥니다.`
             : model ? `${inputLabel} v${change.latest.version}${ro(change.latest.version)} 관절을 새로 채웁니다. 손으로 옮긴 관절은 새 작업본에 들어오지 않습니다.`
             : '새 작업본을 깨끗이 시작하고 지금 작업본은 밑그림으로 깝니다.'} {latest ? `${mine}${wordJosa(mine, '과', '와')} ` : ''}지금 작업본은 남습니다.
         </span>
@@ -401,7 +427,7 @@ export function RigQualityCard({ stage, model, onModel }: { stage: StageView; mo
   const flex = rows.find(({ id }) => id === 'flex')
   return (
     <section className="card rig-quality">
-      <h3>{joints ? '모형과 04' : '부위 품질'}</h3>
+      <h3>{joints ? '모형과 손질 그림' : '부위 품질'}</h3>
       <ul>
         {rows.map((check) => (
           <li key={checkKey(check)}>
@@ -416,7 +442,7 @@ export function RigQualityCard({ stage, model, onModel }: { stage: StageView; mo
       {model ? (
         <>
           <button type="button" className="btn btn-sm" onClick={onModel}>모형 단계에서 다시 맞추기</button>
-          <p className="hint">{joints ? '모형을 고쳐 확정하면 05의 「앞이 바뀜」에서 모형으로 다시 채웁니다.' : '부스러기를 지운 뒤에도 남는 문제가 모형과 그림이 어긋나서라면, 모형을 다시 맞추고 05와 06을 다시 채웁니다.'}</p>
+          <p className="hint">{joints ? '모형을 고쳐 확정하면 관절 단계의 「앞이 바뀜」에서 모형으로 다시 채웁니다.' : '부스러기를 지운 뒤에도 남는 문제가 모형과 그림이 어긋나서라면, 모형을 다시 맞추고 관절과 부위를 다시 채웁니다.'}</p>
         </>
       ) : null}
     </section>
@@ -449,9 +475,9 @@ function tabText(stage: StageView, form: RedoForm, input: InputChoice | null): s
   if (form.kind === 'cuts') {
     return stage.kindPanel?.panel === 'poses'
       ? '고른 자세의 컷만 다시 그리고, 그 자세의 잡는 점과 끝점은 비웁니다. 다른 자세와 그사이 고친 곳은 그대로입니다.'
-      : `편집기 타임라인에서 고른 컷${form.cuts.length ? ` ${form.cuts.length}장` : ''}만 다시 그립니다. 첫 컷(02 그림)은 그대로입니다.`
+      : `편집기 타임라인에서 고른 컷${form.cuts.length ? ` ${form.cuts.length}장` : ''}만 다시 그립니다. 첫 컷(픽셀 단계 그림)은 그대로입니다.`
   }
-  if (form.kind === 'restart' && fromModel(stage)) return `${input?.label ?? '04'} 확정 판과 그 판에 맞춘 모형${input?.model ? `(v${input.model})` : ''}으로 관절을 새로 채웁니다. 지금 작업본은 기록에 남습니다.`
+  if (form.kind === 'restart' && fromModel(stage)) return `${input?.label ?? '손질'} 확정 판과 그 판에 맞춘 모형${input?.model ? `(v${input.model})` : ''}으로 관절을 새로 채웁니다. 지금 작업본은 기록에 남습니다.`
   if (form.kind === 'restart') return `${input?.label ?? '앞 단계'}의 확정 판에서 새 작업본을 깨끗이 만듭니다. 지금 작업본은 기록에 남습니다.`
   if (stage.def.runner === 'script') return '정해진 변환이라 이유만으로는 그림이 바뀌지 않을 수 있습니다.'
   if (marksPoints(stage, form)) return 'AI가 네 자세의 빈 잡는 점과 끝점을 찍습니다. 그림은 그대로이고, 이유는 적지 않아도 됩니다.'
@@ -519,7 +545,7 @@ export function StartCard({ stage, form, setForm, input, pickInput, scope, pick,
         {stage.def.candidates
           ? '요청 글로 시안을 받습니다. 받은 시안 중 하나를 골라 확정합니다.'
           : pickInput && fromModel(stage)
-            ? `${input?.label ?? '04'} 확정 판에 그 판에 맞춘 모형${input?.model ? `(v${input.model})` : ''}을 겹쳐 관절을 채웁니다. 04 판을 고르지 않으면 최신 판을 씁니다.`
+            ? `${input?.label ?? '손질'} 확정 판에 그 판에 맞춘 모형${input?.model ? `(v${input.model})` : ''}을 겹쳐 관절을 채웁니다. 손질 판을 고르지 않으면 최신 판을 씁니다.`
           : pickInput
             ? `${input?.label ?? '앞 단계'}의 확정 판으로 ${stage.def.label}${wordJosa(stage.def.label, '을', '를')} 만듭니다. 판을 고르지 않으면 최신 판을 씁니다.`
             : `${input?.label ?? '앞 단계'}의 확정 판에서 시작한 지금 작업본으로 ${stage.def.label}${wordJosa(stage.def.label, '을', '를')} 실행합니다.`}

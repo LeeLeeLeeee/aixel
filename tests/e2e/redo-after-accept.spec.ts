@@ -39,7 +39,7 @@ test('a redo sent right after accepting an overlap result starts', async () => {
     const page = await app.firstWindow()
     await page.setViewportSize({ width: 1440, height: 900 })
     await page.getByRole('button', { name: '첫째', exact: true }).click()
-    await expect(page.locator('.stage-title h1')).toHaveText('04 손질')
+    await expect(page.locator('.stage-title h1')).toHaveText('손질')
     const touch = new StageStore<PixelDocument>(await openAsset(lib, assetId), '04-touch')
     const cell = { x: 5, y: 8 }
 

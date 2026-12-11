@@ -114,7 +114,7 @@ it('01에서 GLB를 바꾸고 모델에 매인 재질과 클립을 편집 한 �
   await expect(ai.saveEdit({
     author: 'run:scene-test', reason: 'GLB 변경 시도', baseHash: documentHash(seeded),
     changes: [sceneModelChange(seeded, seeded)]
-  })).rejects.toThrow('GLB는 01 모델에서')
+  })).rejects.toThrow('GLB는 모델에서')
   const replaced = await replaceSceneModel(asset, { file, baseHash: documentHash(seeded) })
   expect(replaced).toMatchObject({ removedMaterials: [0], removedTakes: ['walk'] })
   const next = (await stage.readDraft()).document
@@ -188,7 +188,7 @@ it.each(['Fox.glb', 'Kenney-character-a.glb'])('%s 경계로 기본 배율, 바�
   await expect(inspectSceneModel(doc, asset.blobs)).rejects.toThrow('모델 GLB를 열 수 없습니다.')
 })
 
-it('새 01 판에서 시작해도 02 재질과 03 구도를 남기며 GLB 교체로 빠진 값만 알린다', async () => {
+it('새 01 판에서 시작해도 재질과 03 구도를 남기며 GLB 교체로 빠진 값만 알린다', async () => {
   const { asset } = await makeScene()
   const stage01 = sceneStore(asset, model)
   const stage02 = sceneStore(asset, materials)
@@ -344,10 +344,10 @@ it('04와 05는 03 입력 판과 서로 다른 계획 종류로 검증하고 04�
   expect(await sceneMethod.output!(stillDoc, renderCtx)).toEqual({ shape: 'picture-set', set: stillDoc.render.pictureSet })
   expect(get).not.toHaveBeenCalled()
   expect((await readAssetOutput(lib.root, await outputPin(render))).output).toEqual({ shape: 'picture-set', set: stillDoc.render.pictureSet })
-  await expect(readAssetOutput(lib.root, await outputPin(motion))).rejects.toThrow('04 렌더 세트')
+  await expect(readAssetOutput(lib.root, await outputPin(motion))).rejects.toThrow('렌더 세트')
 })
 
-it.skipIf(!pythonPath).each(['top-down', 'quarter'] as const)('%s 04 렌더의 고정 PNG를 픽셀 02까지 넘긴다', async (view) => {
+it.skipIf(!pythonPath).each(['top-down', 'quarter'] as const)('%s 렌더의 고정 PNG를 픽셀 02까지 넘긴다', async (view) => {
   const { lib, asset: source } = await makeScene('Kenney-character-a.glb')
   await confirm(source, model)
   await confirm(source, materials)
@@ -411,7 +411,7 @@ it('라이브러리 목록은 3D 에셋의 지금 단계와 그 상태를 보인
   const lib = await tempLibrary()
   await importScene(lib, { file: fixture('Fox.glb'), name: '목록 시험' })
   const [row] = await summarizeAssets(lib)
-  expect(row.stageLabel).toBe('01 모델')
+  expect(row.stageLabel).toBe('모델')
   expect(row.stateText).toBe('작업본 · 확정 전')
 })
 

@@ -66,7 +66,7 @@ test('tile settings and the pinned material version', async () => {
     // The 01 run goes to Codex alone: the default 「Codex와 agy 둘 다」 would also start the installed agy.
     await page.locator('#new-tool').selectOption('codex')
     await form.getByRole('button', { name: '에셋 만들기', exact: true }).click()
-    await expect(page.locator('.stage-title h1')).toHaveText('01 디자인')
+    await expect(page.locator('.stage-title h1')).toHaveText('디자인')
     const card = page.locator('section.kind-card', { hasText: '다른 에셋의 입력' })
     await expect(card).toContainText('쓴 판 v1 · 최신 판 v2')
     const keep = card.getByRole('button', { name: '그대로 쓰기' })
@@ -125,7 +125,6 @@ test('tileset sheet: picking a tile keeps the layout and the lower fill is not t
     const shot = async (name: string) => { if (dir) await page.screenshot({ path: join(dir, `${name}.png`) }) }
     await page.getByRole('button', { name: '돌섬', exact: true }).click()
     const card = page.locator('section.kind-card', { hasText: '타일셋 조립' })
-    await card.getByRole('button', { name: '타일 시트', exact: true }).click()
     const add = card.getByRole('button', { name: '위 변형 더하기' })
     await expect(card).toContainText('고른 타일 없음')
     await expect(card.getByRole('button', { name: '좌우 뒤집기' })).toBeDisabled()

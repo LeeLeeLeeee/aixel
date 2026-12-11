@@ -14,9 +14,9 @@ export type RigStageId = (typeof RIG_STAGES)[number]
 export const DIRECTIONS_STAGE = '07-directions'
 
 export const RIG_STAGE_LABELS: Record<RigStageId | typeof DIRECTIONS_STAGE, string> = {
-  '05-joints': '05 관절',
-  '06-parts': '06 부위',
-  '07-directions': '07 방향'
+  '05-joints': '관절',
+  '06-parts': '부위',
+  '07-directions': '방향'
 }
 
 /**
@@ -30,7 +30,7 @@ export function partsStageDirection(stageId: string): Direction | null {
   const name = stageId.slice(DIRECTION_PARTS_PREFIX.length)
   return (DIRECTIONS as readonly string[]).includes(name) ? name as Direction : null
 }
-export const directionPartsLabel = (direction: Direction): string => `08 부위(${DIRECTION_WORDS[direction]})`
+export const directionPartsLabel = (direction: Direction): string => `부위(${DIRECTION_WORDS[direction]})`
 
 // ── 리그 자세 ───────────────────────────────────────────────
 

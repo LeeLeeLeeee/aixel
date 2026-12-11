@@ -39,7 +39,7 @@ export function usePixelGridPick(target: StageTarget, on: boolean, gridVersion: 
   }
   const fitText = gridFound ? `기준 키 ${gridFound.characterHeight}칸에 맞는 크기는 ${gridFound.suggested.width}×${gridFound.suggested.height}칸입니다.` : ''
   const gridText = gridBusy ? '시안의 픽셀 격자를 검사합니다…'
-    : !gridVersion ? '격자를 검사할 01 확정 판이 필요합니다.'
+    : !gridVersion ? '격자를 검사할 디자인 확정 판이 필요합니다.'
     : gridFound ? gridFound.fromScene
       ? `${gridFound.coarse ? `찾은 ${gridFound.logical.width}×${gridFound.logical.height}칸 격자는 확신이 낮고 너무 거칠어 쓰지 않습니다. `
           : gridFound.found ? `${gridFound.logical.width}×${gridFound.logical.height}칸 격자를 찾았습니다. 쓰려면 그림 칸 크기에서 고르세요. ` : ''}${

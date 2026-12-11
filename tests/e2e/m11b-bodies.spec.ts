@@ -102,7 +102,7 @@ FAKE_PLAN='${reply}' exec node "${fake}" "$@"
       const model = new StageStore<PixelDocument>(asset, MANNEQUIN_STAGE)
       const draft = await model.readDraft()
       const found = mannequinLayer(draft.document)!
-      await model.saveEdit({ author: 'human', reason: '04 자세', baseHash: documentHash(draft.document), changes: [{ type: 'value', path: ['layers', found.index, 'mannequin'], before: found.layer.mannequin as never, after: fit as never }] })
+      await model.saveEdit({ author: 'human', reason: '자세', baseHash: documentHash(draft.document), changes: [{ type: 'value', path: ['layers', found.index, 'mannequin'], before: found.layer.mannequin as never, after: fit as never }] })
       made.push({ key: body.key, name: `${body.name} 시험`, assetId: asset.meta.assetId, part: body.part, fit, size: body.size })
     }
 
@@ -119,6 +119,7 @@ FAKE_PLAN='${reply}' exec node "${fake}" "$@"
       const button = (name: string) => page.getByRole('button', { name, exact: true })
 
       // 몸 틀 카드: the app's plans and the four library plans, each in words.
+      await page.getByRole('tab', { name: '몸 틀', exact: true }).click()
       const card = page.locator('.mannequin-card')
       await expect(card).toContainText('물고기')
       await expect(card).toContainText('탈것')
@@ -183,7 +184,7 @@ FAKE_PLAN='${reply}' exec node "${fake}" "$@"
         await button('판 확정').click()
         await expect(page.locator('.ed-state')).toHaveText('이미 확정한 판입니다.')
         await button('단계 화면으로').click()
-        for (const [title, stageId] of [['05 관절', '05-joints'], ['06 부위', '06-parts']] as const) {
+        for (const [title, stageId] of [['관절', '05-joints'], ['부위', '06-parts']] as const) {
           await page.locator(`.strip-box[title="${title}"]`).click()
           await expect(page.locator('.stage-title h1')).toHaveText(title)
           await button('실행').click()
@@ -209,7 +210,7 @@ FAKE_PLAN='${reply}' exec node "${fake}" "$@"
           doc.directions = withFlips({ set: 'quarter', base: 'se', drawn: { ne: 'dir-ne' }, flip: {} })
           await new StageStore<PixelDocument>(asset, DIRECTIONS_STAGE).createDraft(doc, 'human', { inputs: [versionRef(asset, parts)], startedFrom: null })
           await button(body.name).click()
-          await page.locator('.strip-box[title="07 방향"]').click()
+          await page.locator('.strip-box[title="방향"]').click()
           await expect(button('v1로 확정')).toBeEnabled({ timeout: 30_000 })
           await button('v1로 확정').click()
           await page.locator(`.strip-box[title="${neLabel}"]`).click()
@@ -240,6 +241,7 @@ FAKE_PLAN='${reply}' exec node "${fake}" "$@"
       for (const body of made) for (const clip of defaults[body.key]) {
         const prefix = body.key === 'vehicle' ? '탈것' : body.name.replace(' 시험', '')
         try {
+          await page.getByRole('tab', { name: '몸 틀', exact: true }).click()
           await modelMotions.selectOption({ label: `${prefix} ${clip}` }, { timeout: 6000 })
           await button('기본 동작에서 시작').click()
           await expect(button('판 확정')).toBeEnabled({ timeout: 12000 })

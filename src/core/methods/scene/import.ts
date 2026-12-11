@@ -134,7 +134,7 @@ export function defaultStill(): SceneTake {
 }
 
 export async function replaceSceneModel(asset: AssetHandle, { file, baseHash }: { file: string; baseHash: string }) {
-  if (asset.meta.method !== SCENE_METHOD) throw new Error('3D 에셋의 01 모델을 열어 주세요.')
+  if (asset.meta.method !== SCENE_METHOD) throw new Error('3D 에셋의 모델을 열어 주세요.')
   const { bytes, info } = await readSceneSource(file)
   const stage = new StageStore<SceneDocument>(asset, SCENE_STAGES.model)
   const removedMaterials: number[] = []

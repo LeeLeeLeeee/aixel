@@ -63,7 +63,7 @@ export const pictureSetMethod: DrawingMethod<PictureSet> = {
   exportStage: PICTURE_SET_STAGE,
   graph: (asset) => ({
     kind: asset.meta.kind, method: PICTURE_SET_METHOD, exportStage: PICTURE_SET_STAGE,
-    stages: [{ id: PICTURE_SET_STAGE, label: '01 가져오기', branch: 'base', runner: 'human', inputs: [], candidates: false, editable: false, autoNext: null }]
+    stages: [{ id: PICTURE_SET_STAGE, label: '가져오기', branch: 'base', runner: 'human', inputs: [], candidates: false, editable: false, autoNext: null }]
   }),
   parseDocument: parsePictureSet,
   async applyChange() {

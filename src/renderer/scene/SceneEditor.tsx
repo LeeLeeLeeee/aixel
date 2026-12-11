@@ -28,7 +28,7 @@ const ITEM_ICONS: Record<Item, string> = {
   canvas: 'M4 4 H16 V16 H4 Z M4 13 H16 M10 13 V16',
   takes: 'M3.5 5 H16.5 V15 H3.5 Z M7 5 V15 M13 5 V15 M3.5 8 H7 M3.5 12 H7 M13 8 H16.5 M13 12 H16.5'
 }
-const STAGE_WORDS: Record<string, string> = { [SCENE_STAGES.model]: '01 모델', [SCENE_STAGES.materials]: '02 재질', [SCENE_STAGES.camera]: '03 조명과 카메라' }
+const STAGE_WORDS: Record<string, string> = { [SCENE_STAGES.model]: '모델', [SCENE_STAGES.materials]: '재질', [SCENE_STAGES.camera]: '조명과 카메라' }
 const PNG_BOX = 288
 const AXES = ['x', 'y', 'z'] as const
 const EDGES = ['top', 'right', 'bottom', 'left'] as const
@@ -58,7 +58,7 @@ export function SceneEditor(props: MethodEditorProps): React.JSX.Element {
   const { root, assetId, stageId } = props.target
   const target = useMemo((): EditorTarget => ({ root, assetId, stageId }), [root, assetId, stageId])
   if (!stageId || !SCENE_EDITOR_STAGES.includes(stageId)) {
-    return <div className="app ed-app"><p className="ed-open-note">3D 편집기는 01 모델, 02 재질, 03 조명과 카메라에서 엽니다. 04 렌더와 05 동작은 단계 화면에서 봅니다.</p>
+    return <div className="app ed-app"><p className="ed-open-note">3D 편집기는 모델, 재질, 조명과 카메라에서 엽니다. 렌더와 동작은 단계 화면에서 봅니다.</p>
       <button type="button" className="ed-btn-sm" onClick={props.onBack}>라이브러리</button></div>
   }
   return <DraftSceneEditor key={`${assetId}:${stageId}`} {...props} target={target} stageId={stageId} />
@@ -587,7 +587,7 @@ function DraftSceneEditor({ target, stageId, onBack, onStage }: MethodEditorProp
     if (!t) return <p className="dim-text">컷 계획이 없습니다.</p>
     const replaceTake = (next: SceneTake) => doc.takes.map((row) => row.id === next.id ? next : row)
     const stills = doc.takes.filter(({ kind }) => kind === 'still').length
-    const removeWhy = lock ?? (t.kind === 'still' && stills < 2 ? '정지 계획은 04 렌더에 필요해 지울 수 없습니다.' : null)
+    const removeWhy = lock ?? (t.kind === 'still' && stills < 2 ? '정지 계획은 렌더에 필요해 지울 수 없습니다.' : null)
     const addWhy = lock ?? (clips.length ? null : '동작 클립이 없는 모델입니다.')
     const clipValue = t.clip ? String(t.clip.clipIndex) : ''
     const clipLimit = t.clip ? Math.max(0, (clips[t.clip.clipIndex]?.durationMs ?? 1) - 1) : 0
@@ -662,7 +662,7 @@ function DraftSceneEditor({ target, stageId, onBack, onStage }: MethodEditorProp
         }}>동작 계획 더하기</button>
         <button type="button" className="ed-btn-sm" disabled={!!removeWhy} onClick={() => { save('takes', doc.takes.filter(({ id }) => id !== t.id), `${t.id} 지우기`); setTakeId(null) }}>이 계획 지우기</button>
       </div>
-      <p className="dim-text sc-line">{addWhy ?? removeWhy ?? '정지는 04 렌더, 동작은 05 동작에서 그립니다.'}</p>
+      <p className="dim-text sc-line">{addWhy ?? removeWhy ?? '정지는 렌더, 동작은 동작에서 그립니다.'}</p>
     </>
   })()
 

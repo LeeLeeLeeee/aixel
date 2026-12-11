@@ -122,7 +122,7 @@ describe.skipIf(!pythonPath)('M11b 여섯 몸: 모형 → 05 → 06 → 07 → 0
       const draft = await model.readDraft()
       const found = mannequinLayer(draft.document)!
       expect([found.layer.mannequin.template, found.layer.mannequin.templateVersion]).toEqual([ref.template, ref.templateVersion])
-      await model.saveEdit({ author: 'human', reason: '04 자세', baseHash: documentHash(draft.document), changes: [{ type: 'value', path: ['layers', found.index, 'mannequin'], before: found.layer.mannequin as never, after: fit as never }] })
+      await model.saveEdit({ author: 'human', reason: '자세', baseHash: documentHash(draft.document), changes: [{ type: 'value', path: ['layers', found.index, 'mannequin'], before: found.layer.mannequin as never, after: fit as never }] })
       await confirm(assetId, MANNEQUIN_STAGE)
       // 형식 5: a 모형 document of a plan other than 사람형 and 네발.
       const saved = JSON.parse(await readFile(join(asset.dir, 'stages', MANNEQUIN_STAGE, 'versions', 'v1.json'), 'utf8')).document

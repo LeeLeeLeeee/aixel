@@ -308,7 +308,7 @@ async function readMaterial(files: GameFiles, base: ReturnType<typeof blankRead>
     // The 04 picture is variant 1 as it was before 05 made the others.
     await handEdits(files, { path, image: sheet }, [`${make}/04-touch/base.aseprite`].map((p) => ({ path: p, crop: [0, 0, tileSize, tileSize] as [number, number, number, number] })), lastEdit, read)
   }
-  if (touch && countDifferentCells(touch, variants[0]) !== 0) read.notes.push('04 손질 그림이 변형 1과 달라 04 판에는 손질 그림을, 05 판에는 등록 그림을 넣었습니다')
+  if (touch && countDifferentCells(touch, variants[0]) !== 0) read.notes.push('손질 그림이 변형 1과 달라 손질 판에는 손질 그림을, 마무리 판에는 등록 그림을 넣었습니다')
   // The registered sheet is the source for the restored cuts and their mixed seam checks.
   const swatch = count > 1 && Array.isArray(materialJson.mixedSeams) ? sheet : null
   return { ...read, files: files.files, palette: paletteOf(base.palette, [...variants, ...(touch ? [touch] : [])], read.notes), data: { kind: 'material', settings, touch, variants, swatch, materialJson } }
@@ -439,7 +439,7 @@ async function readItem(files: GameFiles, base: ReturnType<typeof blankRead>, la
     read.checks.push({ check: 'item-poses', site: { originalPath: sheetPath } })
     if (make) await handEdits(files, { path: sheetPath, image: sheet }, [{ path: `${make}/06-poses/${String(spec?.char ?? motion)}.poses.png` }], lastEdit, read)
   } else if (typeof raw?.madeFor === 'string') {
-    read.notes.push(`spec.json에 들 캐릭터 ${raw.madeFor}가 있지만 등록한 item.json에 네 자세가 없어 06 자세 없이 옮깁니다`)
+    read.notes.push(`spec.json에 들 캐릭터 ${raw.madeFor}가 있지만 등록한 item.json에 네 자세가 없어 자세 없이 옮깁니다`)
   }
   if (itemJson.combat !== undefined) read.notes.push('item.json의 combat은 게임이 지키는 값이라 옮기지 않고 비교에서도 뺐습니다')
   const edits = [`${reg}/${motion}.aseprite`, ...(make ? [`${make}/04-touch/base.png`, `${make}/04-touch/base.aseprite`] : [])]
@@ -487,7 +487,7 @@ async function readWall(files: GameFiles, base: ReturnType<typeof blankRead>, sp
   let picture: Rgba
   if (!frame || !framePath) {
     picture = withPieces(blankImage(slots.width, slots.height), high, slots.boxes, size, pieceHeight)
-    read.notes.push('04 손질 그림이 없어 등록한 높은 벽 조각을 기준 틀의 자리에 놓아 04 그림을 만들었습니다')
+    read.notes.push('손질 그림이 없어 등록한 높은 벽 조각을 기준 틀의 자리에 놓아 손질 그림을 만들었습니다')
   } else {
     if (frame.width !== slots.width || frame.height !== slots.height) throw new Error(`${framePath}의 크기 ${frame.width}×${frame.height}가 벽 기준 틀 ${slots.width}×${slots.height}와 다릅니다`)
     const cut = blankImage(layout * size, pieceHeight)
@@ -499,10 +499,10 @@ async function readWall(files: GameFiles, base: ReturnType<typeof blankRead>, sp
     picture = frame
     if (cells !== 0 && lastEdit === highPath) {
       picture = withPieces(frame, high, slots.boxes, size, pieceHeight)
-      read.notes.push(`${highPath}을 마지막 손질본으로 골라 04 그림의 조각 자리에 등록한 높은 벽 조각을 놓았습니다`)
+      read.notes.push(`${highPath}을 마지막 손질본으로 골라 손질 그림의 조각 자리에 등록한 높은 벽 조각을 놓았습니다`)
     } else if (cells !== 0) {
       read.checks.push({ check: 'pixels', site: { originalPath: framePath } })
-      read.differences.push({ check: 'pixels', site: { originalPath: framePath }, message: `04 그림에서 자른 높은 벽 조각이 ${highPath}와 ${cells}칸 다릅니다`, changedCells: cells })
+      read.differences.push({ check: 'pixels', site: { originalPath: framePath }, message: `손질 그림에서 자른 높은 벽 조각이 ${highPath}와 ${cells}칸 다릅니다`, changedCells: cells })
       read.candidates.push(highPath, framePath)
     } else {
       read.checks.push({ check: 'pixels', site: { originalPath: framePath } })
@@ -621,7 +621,7 @@ export async function buildGameKind(
       const material = links[slot]
       if (!material) continue
       const version = await new StageStore<PixelDocument>(material, MATERIAL_FINISH_STAGE).latestVersion()
-      if (!version) throw new Error(`재질 「${material.meta.name}」에 확정한 05 판이 없습니다`)
+      if (!version) throw new Error(`재질 「${material.meta.name}」에 확정한 마무리 판이 없습니다`)
       choices.push({ slot, assetId: material.meta.assetId, version: { assetId: material.meta.assetId, stageId: MATERIAL_FINISH_STAGE, version: version.version, hash: version.documentHash } })
     }
     if (choices.length) await writeAssetInputs(staged, choices)

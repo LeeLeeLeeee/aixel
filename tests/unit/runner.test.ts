@@ -522,7 +522,7 @@ describe('runner: the stage functions it calls', () => {
       }
     }
     const { runner } = await makeRunner({ bridge })
-    const started = await runner.start({ ...request(s, 'claude', null, { kind: 'stage' }), worker: { type: 'app', job: 'script', name: '02 픽셀 변환' } })
+    const started = await runner.start({ ...request(s, 'claude', null, { kind: 'stage' }), worker: { type: 'app', job: 'script', name: '픽셀 변환' } })
     if (!started.ok) throw new Error(started.error)
     expect(await runner.settled(started.run.runId)).toMatchObject({ state: 'done', decision: 'waiting', progress: { done: 1, total: 2 } })
     // The app restarts: the prepared values come back from prepared.json, not from preparing anew.

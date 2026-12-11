@@ -57,7 +57,7 @@ async function dot(asset: Awaited<ReturnType<typeof make>>['asset'], width: numb
 }
 
 describe('M37b 레이어 소품 단계', () => {
-  it('레이어 소품은 04 손질 → 레이어 편집 → 05 마무리이고, 한 장 소품은 그대로입니다', async () => {
+  it('레이어 소품은 손질 → 레이어 편집 → 마무리이고, 한 장 소품은 그대로입니다', async () => {
     const { asset } = await make()
     const { graph } = await listStages({ root: asset.lib.root, assetId: asset.meta.assetId })
     expect(graph.stages.map(({ id }) => id)).toEqual(['01-design', '02-pixel', '03-clean', '04-touch', '04-layers', '05-prop'])
@@ -124,7 +124,7 @@ describe('M37b 레이어 소품 단계', () => {
     expect(undone.kindPanel?.lastFinishEdit).toBeNull()
   })
 
-  it('05 마무리는 바탕, 정지, 보통 프레임의 첫 컷만 합친 그림을 받고 물안개와 더하기 레이어는 뺍니다', async () => {
+  it('마무리는 바탕, 정지, 보통 프레임의 첫 컷만 합친 그림을 받고 물안개와 더하기 레이어는 뺍니다', async () => {
     const { asset, target } = await make()
     await confirmBase(asset)
     const opened = await openStage(target('04-layers'))
@@ -157,7 +157,7 @@ describe('M37b 레이어 소품 단계', () => {
     expect(document.layered?.layers.map(({ id }) => id)).toEqual(next.layers.map(({ id }) => id))
   })
 
-  it('05 마무리에서 다시 시작하기 전에 바뀐 레이어 그림의 칸 수가 보입니다', async () => {
+  it('마무리에서 다시 시작하기 전에 바뀐 레이어 그림의 칸 수가 보입니다', async () => {
     const { asset, target } = await make()
     await confirmBase(asset)
     const opened = await openStage(target('04-layers'))
@@ -184,7 +184,7 @@ describe('M37b 레이어 소품 단계', () => {
     expect(pixelAt(decodePng(await framePng(asset, document)), spray.x, spray.y)).toBe(RED)
   })
 
-  it('04 손질이 새 판으로 바뀌어 다시 열어도 레이어는 그대로입니다', async () => {
+  it('손질이 새 판으로 바뀌어 다시 열어도 레이어는 그대로입니다', async () => {
     const { asset, target } = await make('empty')
     await confirmBase(asset)
     const opened = await openStage(target('04-layers'))
@@ -200,7 +200,7 @@ describe('M37b 레이어 소품 단계', () => {
   })
 })
 
-describe.skipIf(!pythonPath)('M37b 05 마무리 스크립트', () => {
+describe.skipIf(!pythonPath)('M37b 마무리 스크립트', () => {
   it('충돌 제안은 바탕만 보고, 더하기 레이어와 물안개(값 레이어)는 계산에 넣지 않습니다', async () => {
     const { asset, target } = await make()
     // 바탕: 가운데 6칸 폭 × 3줄 받침.

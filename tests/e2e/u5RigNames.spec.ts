@@ -116,7 +116,7 @@ test('U5: 관절 뼈 선과 이름, 부위 검사와 몸 틀의 부위 이름, �
       await button('네발 시험').click()
 
       // 1. 관절 단계 편집기: 뼈 선, 마우스를 올린 점의 이름, 관절 도구로 끌기는 그대로.
-      await page.getByRole('button', { name: /05 관절/ }).first().click()
+      await page.getByRole('button', { name: /관절/ }).first().click()
       // U2: with blocking findings the to-do's 「편집기에서 손질」 opens the editor; the confirm card has no 직접 고치기.
       await page.getByRole('button', { name: /^(직접 고치기|편집기에서 손질)$/ }).first().click()
       await expect(page.locator('h1')).toContainText('손질 화면')
@@ -167,7 +167,7 @@ test('U5: 관절 뼈 선과 이름, 부위 검사와 몸 틀의 부위 이름, �
       await button('단계 화면으로').click()
 
       // 2. 부위 검사 결과는 부위 이름으로.
-      await page.getByRole('button', { name: /06 부위/ }).first().click()
+      await page.getByRole('button', { name: /부위/ }).first().click()
       // U2 folds the 「보면 좋은 것」 groups of 할 일; open the two whose lines name parts.
       for (const title of ['그림 밖 관절', '부위 배정']) await page.locator('.character-todos summary').filter({ hasText: title }).first().click()
       const offPicture = page.getByText('그림 밖 관절 · 그림 밖 관절:').first()
@@ -198,6 +198,7 @@ test('U5: 관절 뼈 선과 이름, 부위 검사와 몸 틀의 부위 이름, �
       await page.locator('.crumb-link', { hasText: '라이브러리' }).first().click()
 
       // 4. 몸 틀 편집기: 부위 ID 없이 부위 이름, 팔다리 사슬은 「두 마디」.
+      await page.getByRole('tab', { name: '몸 틀', exact: true }).click()
       const card = page.locator('.mannequin-card')
       await card.getByLabel('새 몸 틀의 시작').selectOption({ label: '네발짐승 v1' })
       await card.getByRole('button', { name: '새 몸 틀', exact: true }).click()

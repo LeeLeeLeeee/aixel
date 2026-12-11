@@ -467,7 +467,7 @@ export async function paintShape(
     const frameId = opts.setupFrameId ?? doc.frames[0].id
     const hidden = await hiddenCells(doc, ctx, layer, frameId, shapeId)
     const visible = cells.filter((c) => c.before !== c.after && !hidden.has(`${c.x},${c.y}`))
-    if (visible.length > 0) throw new Error(`이 칸은 보이는 칸이라 06에서 바꿀 수 없습니다(합친 그림이 달라짐): ${visible.slice(0, 4).map((c) => `(${c.x}, ${c.y})`).join(', ')}`)
+    if (visible.length > 0) throw new Error(`이 칸은 보이는 칸이라 부위 단계에서 바꿀 수 없습니다(합친 그림이 달라짐): ${visible.slice(0, 4).map((c) => `(${c.x}, ${c.y})`).join(', ')}`)
   }
   const grown = border ? grow(image, Math.min(...cells.map((c) => c.x)), Math.min(...cells.map((c) => c.y)), Math.max(...cells.map((c) => c.x)), Math.max(...cells.map((c) => c.y))) : { image, dx: 0, dy: 0 }
   const { dx, dy } = grown
@@ -706,7 +706,7 @@ export function setSkeleton(doc: PixelDocument, layerId: string, spec: SkeletonS
   const { index, layer } = rigLayerAt(doc, layerId)
   const old = layer.skeleton
   if (!old) throw new Error('이 레이어에는 관절이 없습니다')
-  if (old.body !== 'custom') throw new Error('뼈 목록 쓰기는 직접 구성 몸의 05에서만 합니다. 두발과 네발은 rig_set_joints로 관절을 옮겨 주세요')
+  if (old.body !== 'custom') throw new Error('뼈 목록 쓰기는 직접 구성 몸의 관절 단계에서만 합니다. 두발과 네발은 rig_set_joints로 관절을 옮겨 주세요')
   const problems: string[] = []
   const inside = (p: Point) => Number.isInteger(p.x) && Number.isInteger(p.y) && p.x >= 0 && p.y >= 0 && p.x < doc.width && p.y < doc.height
   const seen = new Set<string>()

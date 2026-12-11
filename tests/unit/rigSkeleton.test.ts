@@ -119,6 +119,6 @@ describe('M12d 뼈 목록 쓰기 (D3)', () => {
   it('두발과 네발의 05는 뼈 목록을 쓰지 않는다', async () => {
     const { stage, ctx } = await joints('biped')
     const base = documentHash((await stage.readDraft()).document)
-    await expect(callTool(ctx, 'rig_set_skeleton', { baseHash: base, reason: '게 뼈', ...CRAB })).rejects.toThrow('직접 구성 몸의 05에서만')
+    await expect(callTool(ctx, 'rig_set_skeleton', { baseHash: base, reason: '게 뼈', ...CRAB })).rejects.toThrow('직접 구성 몸의 관절 단계에서만')
   })
 })

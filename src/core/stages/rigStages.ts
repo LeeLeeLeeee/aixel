@@ -30,7 +30,7 @@ const labels: Record<string, string> = {
   boneLength: '뼈 길이', sides: '앞뒤 밝기', recompose: '합친 그림', crumbs: '부스러기', joints: '관절 연결',
   misassigned: '부위 배정', hidden: '가려진 곳', fit: '관절 맞춤', emptyParts: '빈 부위', tinyParts: '작은 부위',
   boneOnPart: '부위 위의 뼈', stand: '기본 자세', whole: '부위 전체', stub: '관절 쪽 끝', flex: '팔다리 굽힘',
-  look: '다른 모델의 검토', directions: '방향 그림', flipHand: '뒤집는 방향의 손', jointsChecked: '관절 검사', modelJoints: '모형과 다른 관절', modelOverlap: '모형과 04 겹침'
+  look: '다른 모델의 검토', directions: '방향 그림', flipHand: '뒤집는 방향의 손', jointsChecked: '관절 검사', modelJoints: '모형과 다른 관절', modelOverlap: '모형과 손질 그림 겹침'
 }
 
 export function rigCheck(id: string, ok: boolean, text: string, level: StageCheck['level'] = 'notice'): StageCheck {
@@ -76,17 +76,17 @@ export function modelOverlapCheck(fit: MannequinFit, picture: Rgba, frameId: str
   const share = o.painted ? Math.round((o.covered / o.painted) * 100) : 0
   const onPicture = o.modelCells ? Math.round((o.covered / o.modelCells) * 100) : 0
   const ok = onPicture >= ON_PICTURE_MIN && o.off.length === 0
-  const coverage = `모형이 04 그림 칸의 ${share}%(${o.covered}/${o.painted}칸)를 덮고, 모형 칸의 ${onPicture}%가 그림 위에 있습니다.`
+  const coverage = `모형이 손질 그림 칸의 ${share}%(${o.covered}/${o.painted}칸)를 덮고, 모형 칸의 ${onPicture}%가 그림 위에 있습니다.`
   const words = skeleton && usesDrawnSideLegs(fit, picture, skeleton) ? [
     coverage,
     o.uncovered.length ? `덮지 않은 칸 ${o.uncovered.length}개를 누르면 위치가 표시됩니다.` : '',
-    '06에서는 손질 그림에 보이는 다리를 따라 부위를 나눕니다.'
+    '부위 단계에서는 손질 그림에 보이는 다리를 따라 부위를 나눕니다.'
   ] : [
     coverage,
-    o.uncovered.length ? `덮지 않은 칸 ${o.uncovered.length}개(누르면 표시)는 06에서 가까운 뼈의 부위로 갑니다.` : '',
+    o.uncovered.length ? `덮지 않은 칸 ${o.uncovered.length}개(누르면 표시)는 부위 단계에서 가까운 뼈의 부위로 갑니다.` : '',
     o.off.length ? `그림과 어긋나는 부위: ${o.off.map(({ label, share }) => `${label} ${share}%`).join(', ')}.` : '',
-    o.hidden.length ? `모형에서 다른 부위에 가려 보이지 않는 부위 ${o.hidden.map(({ label }) => label).join(', ')}는 06에서 모형의 모양대로 가려진 곳만 채웁니다.` : '',
-    ok ? '' : '모형 단계에서 다시 맞춘 뒤 05를 모형으로 다시 채우면 06이 나아집니다.'
+    o.hidden.length ? `모형에서 다른 부위에 가려 보이지 않는 부위 ${o.hidden.map(({ label }) => label).join(', ')}는 부위 단계에서 모형의 모양대로 가려진 곳만 채웁니다.` : '',
+    ok ? '' : '모형 단계에서 다시 맞춘 뒤 관절을 모형으로 다시 채우면 부위가 나아집니다.'
   ]
   return {
     ...rigCheck('modelOverlap', ok, words.filter(Boolean).join(' ')), amount: `덮음 ${share}%`,
@@ -100,7 +100,7 @@ export function rigBodyCheck(ctx: StageContext, doc: PixelDocument): StageCheck 
   const ok = expected !== undefined && expected === found
   const kinds = { biped: '두발', quadruped: '네발', custom: '직접 구성' }
   return rigCheck('rigBody', ok, ok ? `에셋과 뼈대의 몸 종류가 모두 ${kinds[expected]}입니다.`
-    : `에셋의 몸 종류는 ${expected ? kinds[expected] : '미지정'}, 뼈대는 ${found ? kinds[found] : '미지정'}입니다. 에셋의 몸 종류에 맞는 뼈대로 05 관절을 시작해 주세요.`, 'block')
+    : `에셋의 몸 종류는 ${expected ? kinds[expected] : '미지정'}, 뼈대는 ${found ? kinds[found] : '미지정'}입니다. 에셋의 몸 종류에 맞는 뼈대로 관절을 시작해 주세요.`, 'block')
 }
 
 function starterSkeleton(kind: NonNullable<RigSkeleton['body']>, image: Rgba): RigSkeleton {
@@ -114,7 +114,7 @@ function starterSkeleton(kind: NonNullable<RigSkeleton['body']>, image: Rgba): R
       ground = Math.max(ground, y)
     }
   }
-  if (right < left) throw new Error('04에 관절을 맞출 기준 그림이 없습니다')
+  if (right < left) throw new Error('손질 그림에 관절을 맞출 기준 그림이 없습니다')
   const at = (x: number, y: number) => ({ x: Math.round(left + x * (right - left)), y: Math.round(top + y * (ground - top)) })
   const skeleton: RigSkeleton = { body: kind, groundY: ground, height: ground - top + 1, bones: [], ik: {}, tips: {}, rest: null }
   const add = (id: string, parent: string | null, x: number, y: number, partId = id) => {
@@ -185,11 +185,11 @@ export async function setupInputs(prepared: PreparedStageRun) {
     if (!ref) return { setup: pinned.document, joints: null, model: null }
     const model = await readPinned(prepared.asset, ref)
     const fitted = model.inputs.find(({ stageId }) => stageId === TOUCH)
-    if (fitted && fitted.version !== first.version) throw new Error(`모형이 04 v${fitted.version}에 맞춰져 있습니다. 모형을 04 v${first.version}에 다시 맞추세요`)
+    if (fitted && fitted.version !== first.version) throw new Error(`모형이 손질 v${fitted.version}에 맞춰져 있습니다. 모형을 손질 v${first.version}에 다시 맞추세요`)
     return { setup: pinned.document, joints: null, model: modelFit(model.document) }
   }
   const touch = pinned.inputs.find(({ stageId }) => stageId === TOUCH)
-  if (!touch) throw new Error('05 확정 판에서 사용한 04 판을 찾을 수 없습니다')
+  if (!touch) throw new Error('관절 확정 판에서 사용한 손질 판을 찾을 수 없습니다')
   const ref = pinned.inputs.find(({ stageId }) => stageId === MANNEQUIN_STAGE)
   return { setup: (await readPinned(prepared.asset, touch)).document, joints: pinned.document, model: ref ? modelFit((await readPinned(prepared.asset, ref)).document) : null }
 }
@@ -225,7 +225,7 @@ export async function runRigStage(prepared: PreparedStageRun, dir: string, optio
       checks = [rigBodyCheck(ctx, baseDocument)]
       if (!check) throw new Error(checks[0].text)
     } else {
-      if (check && !previous) throw new Error('05 관절 작업본을 먼저 만들어 주세요')
+      if (check && !previous) throw new Error('관절 작업본을 먼저 만들어 주세요')
       // M10c: with the model pinned, the joints start from the model and Python's propose does not run. M11b: a
       // `custom` rig with a body plan too; one without a 모형 (a migrated rig) starts as before.
       const fromModel = !previous && model !== null
@@ -248,7 +248,7 @@ export async function runRigStage(prepared: PreparedStageRun, dir: string, optio
     }
   } else {
     const pinnedRig = joints && rigLayer(joints)
-    if (!pinnedRig?.skeleton || pinnedRig.skeleton.body !== kind) throw new Error('에셋의 몸 종류와 같은 05 관절 판을 확정해 주세요')
+    if (!pinnedRig?.skeleton || pinnedRig.skeleton.body !== kind) throw new Error('에셋의 몸 종류와 같은 관절 판을 확정해 주세요')
     const previous = prepared.draft?.origin?.inputs[0]?.hash === prepared.inputs[0]?.hash ? prepared.draft?.document : undefined
     const old = check ? baseDocument : previous
     const oldParts = old && rigLayer(old)

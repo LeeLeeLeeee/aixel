@@ -95,7 +95,7 @@ export function latestReference(asset: AssetHandle, kind?: MotionKind, dir?: Dir
   return new StageStore<PixelDocument>(asset, kind === 'rig' ? dir ? directionPartsStage(dir) : PARTS : TOUCH).latestVersion()
 }
 
-export const motionSourceLabel = (kind: MotionKind, dir?: Direction): string => kind === 'rig' ? dir ? directionPartsLabel(dir) : '06 부위' : '04 손질'
+export const motionSourceLabel = (kind: MotionKind, dir?: Direction): string => kind === 'rig' ? dir ? directionPartsLabel(dir) : '부위' : '손질'
 
 export function motionReferenceImage(asset: AssetHandle, doc: PixelDocument) {
   const tag = doc.tags.find(({ name }) => name.normalize('NFC') === BASE_PICTURE)

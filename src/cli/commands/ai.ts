@@ -51,5 +51,5 @@ export const AI_USAGE = `
       부위 리그 AI 도구를 앱 없이 부릅니다(read, where, checks, set-joints, shape-cells, move-cells, set-part,
       set-placement, pose, ramp). 인자와 거절 규칙은 AI 도구와 같고, 편집 기록에는 run:cli로 남습니다.
       리그 단계는 --stage로 고릅니다(05-joints, 06-parts, motion-<ID>).
-  (모든 명령에 --stage 단계ID. 비우면 04 손질)
+  (모든 명령에 --stage 단계ID. 비우면 손질)
 `

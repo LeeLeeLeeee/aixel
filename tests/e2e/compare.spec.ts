@@ -37,10 +37,10 @@ test('02 compares the 01 design on the pixel result’s floor, with a fixed tool
     await page.setViewportSize({ width: 1280, height: 850 })
     const button = (name: string) => page.getByRole('button', { name, exact: true })
     await button('기사').click()
-    await page.locator('.strip-box[title="02 픽셀"]').click()
+    await page.locator('.strip-box[title="픽셀"]').click()
     await button('실행').click()
     await expect(button('받아들이기')).toBeEnabled({ timeout: 60_000 })
-    await expect(page.locator('.pic-tag-left')).toHaveText('01 디자인 v1')
+    await expect(page.locator('.pic-tag-left')).toHaveText('디자인 v1')
 
     const bar = page.locator('.pic-bar')
     const crop = page.locator('.pic-area .pic-crop')
@@ -109,7 +109,7 @@ test('02 keeps 01 at the script’s place after the body moves, and compares a r
     const left = page.locator('.pic-tag-left')
     const crop = page.locator('.pic-area .pic-crop')
     await button('기사').click()
-    await page.locator('.strip-box[title="02 픽셀"]').click()
+    await page.locator('.strip-box[title="픽셀"]').click()
     await button('실행').click()
     await expect(button('받아들이기')).toBeEnabled({ timeout: 60_000 })
     await button('받아들이기').click()
@@ -117,7 +117,7 @@ test('02 keeps 01 at the script’s place after the body moves, and compares a r
     // M47: once accepted, the stage shows the picture alone; the wipe is asked for.
     await button('밀어 보기').click()
     // The draft is the script's result: 01 is laid on its body.
-    await expect(left).toHaveText('01 디자인 v1')
+    await expect(left).toHaveText('디자인 v1')
     await expect(crop).toBeVisible()
     const placed = await crop.boundingBox()
     const upperImage = page.locator('.pic-area .pic-upper img')
@@ -137,12 +137,12 @@ test('02 keeps 01 at the script’s place after the body moves, and compares a r
     }
     const moved: CellsChange = { type: 'cells', layerId: layer.id, frameId: doc.frames[0].id, cells }
     await pixel.saveEdit({ author: 'human', reason: '몸을 오른쪽으로', baseHash: documentHash(doc), changes: [moved] })
-    await page.locator('.strip-box[title="01 디자인"]').click()
-    await page.locator('.strip-box[title="02 픽셀"]').click()
+    await page.locator('.strip-box[title="디자인"]').click()
+    await page.locator('.strip-box[title="픽셀"]').click()
     // M47: the stage opens on the picture alone; the wipe is asked for.
     await button('밀어 보기').click()
     await expect.poll(() => upperImage.getAttribute('src')).not.toBe(firstSrc)
-    await expect(left).toHaveText('01 디자인 v1')
+    await expect(left).toHaveText('디자인 v1')
     await expect(crop).toBeVisible()
     expect(await crop.boundingBox()).toEqual(placed)
 
@@ -153,7 +153,7 @@ test('02 keeps 01 at the script’s place after the body moves, and compares a r
     await expect(left).toHaveText('지금 작업본')
     await expect(crop).toHaveCount(0)
     await page.locator('.ver-card', { hasText: '이 작업본이 시작한 판' }).click()
-    await expect(left).toHaveText('01 디자인 v1')
+    await expect(left).toHaveText('디자인 v1')
     await expect(crop).toBeVisible()
   } finally {
     await app?.close()

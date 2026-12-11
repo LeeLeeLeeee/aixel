@@ -43,8 +43,8 @@ export function stageRunFamily(stageId: string): StageRunFamily {
 
 /** Why 「칠한 곳만 다시」 is refused on the stage. 「이유만 적고 다시」 on drawn poses marks their points again (m6a-kinds.md 2-1, 4절). */
 export const PAINTED_REFUSED: Partial<Record<StageRunFamily, string>> = {
-  poses: '06 자세는 칠한 곳만 다시 그리지 않습니다. 그림은 「정한 컷만 다시」, 점은 「이유만 적고 다시」로 요청해 주세요.',
-  grip: '05 마무리에서는 잡는 점만 바꿀 수 있습니다. 그림은 04 손질에서 고쳐 주세요.'
+  poses: '자세는 칠한 곳만 다시 그리지 않습니다. 그림은 「정한 컷만 다시」, 점은 「이유만 적고 다시」로 요청해 주세요.',
+  grip: '마무리에서는 잡는 점만 바꿀 수 있습니다. 그림은 손질에서 고쳐 주세요.'
 }
 
 /** 「정한 컷만 다시」: the stages where the AI draws cuts. */

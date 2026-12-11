@@ -61,7 +61,7 @@ test('the app quits after many runs on two assets', async () => {
 
     for (const name of ['첫째', '둘째']) {
       await page.getByRole('button', { name, exact: true }).click()
-      await expect(page.locator('.stage-title h1')).toHaveText('04 손질')
+      await expect(page.locator('.stage-title h1')).toHaveText('손질')
       await setPlan(DARK, RED)
       await request(page, 'codex', '한 칸 바꿔 주세요')
       await accept(page)
@@ -74,7 +74,7 @@ test('the app quits after many runs on two assets', async () => {
       await page.getByRole('button', { name: '실행 취소' }).click({ timeout: 30_000 })
       await expect(page.locator('.stage-message')).toContainText('취소했습니다', { timeout: 30_000 })
       await page.getByRole('button', { name: '직접 고치기' }).click()
-      await expect(page.locator('h1')).toContainText('04 손질 · 손질 화면')
+      await expect(page.locator('h1')).toContainText('손질 · 손질 화면')
       await page.getByRole('button', { name: '단계 화면으로' }).click()
       await page.getByRole('button', { name: '라이브러리' }).click()
     }

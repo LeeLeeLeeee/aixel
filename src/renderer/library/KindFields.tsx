@@ -119,8 +119,8 @@ export function KindFields({ kind, form, onChange, profile, characters, effectSe
         </select>
         <p className="hint">
           {!form.held ? '손에 들지 않는 물건은 들 캐릭터를 고르지 않습니다.'
-            : form.madeFor ? '고른 캐릭터에 맞춰 06 자세(내린 채 듦, 치켜듦, 내리치는 중간, 내리친 끝)를 만듭니다.'
-              : characters.length ? '캐릭터를 고르면 그 캐릭터가 휘두를 자세 넷을 06에서 만듭니다.' : '이 라이브러리에 캐릭터가 없어 자세는 만들지 않습니다.'}
+            : form.madeFor ? '고른 캐릭터에 맞춰 자세(내린 채 듦, 치켜듦, 내리치는 중간, 내리친 끝)를 만듭니다.'
+              : characters.length ? '캐릭터를 고르면 그 캐릭터가 휘두를 자세 넷을 자세 단계에서 만듭니다.' : '이 라이브러리에 캐릭터가 없어 자세는 만들지 않습니다.'}
         </p>
       </div>
     )
@@ -180,7 +180,7 @@ export function KindFields({ kind, form, onChange, profile, characters, effectSe
         <button type="button" className="pill" aria-pressed={form.loop} onClick={() => set({ loop: true })}>반복</button>
         <button type="button" className="pill" aria-pressed={!form.loop} onClick={() => set({ loop: false })}>한 번 (마지막 장에서 멈춤)</button>
       </div>
-      <p className="hint">{why ?? '04 프레임에서 장 수만큼 그리고, 시간은 장마다 타임라인에서 고칩니다.'}</p>
+      <p className="hint">{why ?? '프레임에서 장 수만큼 그리고, 시간은 장마다 타임라인에서 고칩니다.'}</p>
     </div>
   )
 }

@@ -79,7 +79,7 @@ function rasterProblems(layer: LoopLayer, sources: SampleSources, allowed: Set<n
   const { width, height } = body
   if (body.kind === 'still') {
     if (body.image) check(layer.name, body.image, width, height)
-    else if (layer.base) problems.push(`${layer.name} 그림이 없습니다. 05 마무리를 다시 실행하고 확정해 주세요.`)
+    else if (layer.base) problems.push(`${layer.name} 그림이 없습니다. 마무리를 다시 실행하고 확정해 주세요.`)
   } else if (body.kind === 'frames') {
     body.cuts.forEach(({ image }, i) => check(`${layer.name} ${i + 1}번째 컷`, image, width, height))
   } else {
@@ -442,10 +442,14 @@ export function bakeLayeredEffect(made: LayeredDoc, sources: SampleSources, colo
   const { doc: own, resolved } = options.resolveGame ? resolveGameSlots(made, colors) : { doc: made, resolved: [] }
   const { doc, recolored } = snapValueColors(own, colors)
   const issues = layeredProblems(doc, { kind: 'effect' })
-  // Without a palette every colour would read as outside it; the one line below says what to do instead.
+  // 4-12: without a palette the pictures and value colours go as drawn (as M45 does for value effects); only a value
+  // layer coloured by a 게임 팔레트 slot has nothing to read its colour from.
   const paletteless = !colors.length
-  if (!colors.length) issues.push('보낼 게임에 팔레트가 없어 레이어 이펙트를 보낼 수 없습니다. 「검사 기준 게임」에서 팔레트가 있는 게임을 고르세요.')
-  else if (colors.length < 2 || colors.length > 256) issues.push('레이어 이펙트를 보내려면 팔레트에 2–256색이 있어야 합니다.')
+  if (paletteless) {
+    const slotted = doc.layers.filter((layer) => layer.play && layer.body.kind === 'values' && layer.body.layers.some((value) => !value.hidden
+      && value.colorRamp?.some((stop) => typeof stop.color !== 'string' && stop.color.palette === 'game'))).map((layer) => layer.name)
+    if (slotted.length) issues.push(`팔레트가 없는 게임이라 게임 팔레트 칸으로 색을 정한 값 레이어(${slotted.join(', ')})의 색을 정할 수 없습니다. 그 층의 색을 직접 고르거나 「검사 기준 게임」에서 팔레트가 있는 게임을 고르세요.`)
+  } else if (colors.length < 2 || colors.length > 256) issues.push('레이어 이펙트를 보내려면 팔레트에 2–256색이 있어야 합니다.')
   const anchor = doc.anchor ?? { x: Math.floor(doc.canvas.width / 2), y: Math.floor(doc.canvas.height / 2) }
   const files: { path: string; bytes: Buffer }[] = []
   const sizes = new Map<string, { width: number; height: number }>()

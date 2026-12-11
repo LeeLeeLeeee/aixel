@@ -41,5 +41,7 @@
 .start-shape-pick-fields { flex: 1; display: flex; flex-direction: column; gap: 6px; }
 .effect-set-head { display: flex; gap: 8px; align-items: center; padding: 8px 24px; border-bottom: 1px solid #262626; }
 .effect-set-head-text { flex: 1; min-width: 0; }
-.effect-set-head .btn-primary { width: auto; height: auto; padding: 6px 16px; flex: none; }
+/* 4-7: the orange moves between 「판으로 저장」 and 「게임에 보내기」, so both keep the plain button's box. */
+.effect-set-head .btn-primary { width: auto; height: auto; padding: 8px 12px; border: 1px solid #fb794d; border-radius: 6px; font-size: inherit; font-weight: 600; line-height: inherit; flex: none; }
+.effect-set-head .btn-primary:disabled { border-color: #262626; }
 .effect-set-head .btn { flex: none; }
