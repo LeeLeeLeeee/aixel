@@ -229,6 +229,46 @@ def islands(owner, n, locked, keep):
             owner[piece] = ids[np.argmax(count)]
 
 
+def hand_parts(skeleton, slots):
+    """Indices of the parts on a bone hanging right under an arm chain's lower bone (the hands)."""
+    of = {n: i for i, bones in enumerate(part_bones(slots)) for n in bones}
+    lows = {chain["bones"][-1] for name, chain in skeleton.get("ik", {}).items() if name.startswith("arm")}
+    return {of[b["name"]] for b in skeleton["bones"] if b["parent"] in lows and b["name"] in of}
+
+
+def held_pieces(owner, skeleton, slots, locked, keep):
+    """Step 5, held items: the nearest bone gave a wooden sword's blade to the shin beside it, which stayed put while
+    the arm swung (W55a). A piece goes to a hand only when it is cut off from its part's main body, holds no bone line
+    and no cell the person set, stays off the ground, and more than half of the parts beside it along an edge are
+    that one hand. Every piece is judged on the split as it stands before any move, so a moved piece pulls no other."""
+    hands = hand_parts(skeleton, slots)
+    ground = skeleton.get("ground_y")
+    before = owner.copy()
+    moves = []
+    for i in range(len(slots)):
+        if i in hands:
+            continue
+        lab, k = label(before == i, N8)
+        if k < 2:
+            continue
+        main = np.argmax(np.bincount(lab[lab >= 0]))
+        for j in range(k):
+            piece = lab == j
+            if j == main or (piece & (keep[i] | locked)).any():
+                continue
+            if ground is not None and np.nonzero(piece)[0].max() >= ground:
+                continue
+            side = before[grow(piece, N4) & ~piece]
+            ids, count = np.unique(side[side >= 0], return_counts=True)
+            if not len(ids):
+                continue
+            best = np.argmax(count)
+            if int(ids[best]) in hands and count[best] * 2 > count.sum() and (count == count[best]).sum() == 1:
+                moves.append((piece, int(ids[best])))
+    for piece, hand in moves:
+        owner[piece] = hand
+
+
 def underfill(base, owner, skeleton, slots, line):
     """Step 6: {part index: [(y, x, rgb)]}, in the part's plain surface colour: the nearest own pixel's colour filled
     the golem's hip with a crack's dark brown, a dark lump under the waist when the leg lifts (2026-11-22)."""
@@ -290,6 +330,7 @@ def assign(base, skeleton, slots, line, mats, edits, step="06-parts"):
     locked = claim(owner, edits, slots, step)
     outline_follows(owner, is_line, locked)
     islands(owner, len(slots), locked, keep)
+    held_pieces(owner, skeleton, slots, locked, keep)
     return owner
 
 
