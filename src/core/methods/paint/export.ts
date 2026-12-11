@@ -8,7 +8,7 @@ import { compositePaint } from './composite'
 import { readPaintRequest } from './settings'
 
 async function finished(doc: PaintDocument, ctx: MethodContext) {
-  if (!ctx.stage || ctx.stage.id !== '04-fit') throw new Error('04 크기 맞춤의 확정 판을 골라 주세요.')
+  if (!ctx.stage || ctx.stage.id !== '04-fit') throw new Error('크기 맞춤의 확정 판을 골라 주세요.')
   const { settings, profile } = await readPaintRequest(ctx.stage.asset)
   const checks = await checkPaintDocument(doc, ctx.blobs, { stageId: '04-fit', settings })
   const blocker = checks.find(({ level }) => level === 'block')

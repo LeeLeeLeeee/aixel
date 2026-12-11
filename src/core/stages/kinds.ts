@@ -217,7 +217,7 @@ export function effectFramesCheck(wanted: number | null, frames: number, frameId
   const ok = frames === wanted
   return [{
     id: 'frame-count', label: '프레임 수', level: 'block', ok,
-    text: ok ? '요청한 장 수만큼 있습니다.' : frames < wanted ? `요청한 ${wanted}장 가운데 ${frames}장만 있습니다. 04 프레임을 실행해 나머지를 그려 주세요.` : `요청한 ${wanted}장보다 ${frames - wanted}장 많습니다.`,
+    text: ok ? '요청한 장 수만큼 있습니다.' : frames < wanted ? `요청한 ${wanted}장 가운데 ${frames}장만 있습니다. 프레임을 실행해 나머지를 그려 주세요.` : `요청한 ${wanted}장보다 ${frames - wanted}장 많습니다.`,
     amount: `${frames}/${wanted}장`, cells: [], cellCount: 0, frameId, candidateId: null, proposalId: null
   }]
 }
@@ -245,9 +245,9 @@ export function posesPointsCheck(def: StageDef, finish: KindFinish | null | unde
   const distinct = new Set(cells.map((cell) => cell.frameId)).size === WEAPON_POSES.length
   const four = frames === WEAPON_POSES.length
   const ok = marked === WEAPON_POSES.length * 2 && distinct && four
-  const text = cells.length === 0 ? '06 자세를 실행해 네 자세를 그려 주세요.'
+  const text = cells.length === 0 ? '자세를 실행해 네 자세를 그려 주세요.'
     : !distinct ? '네 자세가 서로 다른 컷을 가리켜야 합니다.'
-      : !four ? `06 자세는 자세마다 한 컷씩 네 컷이어야 합니다(지금 ${frames}컷). 「처음부터 다시」로 네 자세를 다시 그려 주세요.`
+      : !four ? `자세는 자세마다 한 컷씩 네 컷이어야 합니다(지금 ${frames}컷). 「처음부터 다시」로 네 자세를 다시 그려 주세요.`
       : ok ? '네 자세에 잡는 점과 끝점이 모두 있습니다.' : '네 자세에 잡는 점과 끝점을 찍어 주세요.'
   return [{
     id: 'pose-points', label: '자세의 점', level: 'block', ok, text,

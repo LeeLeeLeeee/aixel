@@ -26,7 +26,7 @@ const doc = (layers: PixelDocument['layers'], frames: string[], directions?: Pix
 const colour = (url: string, x: number, y: number): string | null =>
   pixelAt(decodePng(Buffer.from(url.slice('data:image/png;base64,'.length), 'base64')), x, y)
 
-describe('07 방향 그림을 방향마다 보인다', () => {
+describe('방향 그림을 방향마다 보인다', () => {
   it('기준 그림, 그린 방향, 뒤집은 방향을 세트 순서대로 낸다', async () => {
     const lib = await tempLibrary()
     const { assetId } = await importPicture(lib, await writeSamplePng(await tempDir()), { name: '시험', palette: [DARK, RED, LIGHT] })

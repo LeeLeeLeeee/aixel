@@ -53,6 +53,7 @@ test('M31 부위 모양 바꾸기: 캡슐 몸통을 상자로, 폭을 넓히면 
       }
       const button = (name: string) => page.getByRole('button', { name, exact: true })
       const status = page.locator('.bp-message')
+      await page.getByRole('tab', { name: '몸 틀', exact: true }).click()
       await page.locator('.mannequin-card').getByRole('button', { name: planName, exact: true }).click()
       await expect(page.locator('h1')).toHaveText('몸 틀 · 손질 화면')
       await page.getByLabel('보는 쪽').selectOption('top')

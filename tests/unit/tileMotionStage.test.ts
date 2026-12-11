@@ -83,7 +83,7 @@ const settings: TilesetSettings = {
   tileSize: 16, view: 'top-down', layout: 16, upper: { source: 'words', description: '풀' }, lower: { source: 'words', description: '물' }
 }
 
-describe.skipIf(!pythonPath)('06 움직임 단계', () => {
+describe.skipIf(!pythonPath)('움직임 단계', () => {
   it('검사 실행을 준비한 뒤 Codex 무늬를 골라도 새 작업본을 검사함', async () => {
     const t = await tilesetThrough05(settings)
     await setTilesetMotion(t.assetTarget, true)

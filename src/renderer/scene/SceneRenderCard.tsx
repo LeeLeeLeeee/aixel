@@ -74,10 +74,10 @@ export function useSceneRender(p: {
   const cutWhy = scope === 'all' ? '전체 렌더는 모든 방향과 컷을 그립니다.'
     : !set ? '작업본에 렌더 세트가 있으면 방향과 컷을 고를 수 있습니다.'
     : row?.frames.length === 1 ? '이 방향에는 컷이 하나입니다.' : ''
-  const why = p.busyWhy ?? (inputs === null ? '03 판 목록을 읽는 중입니다.'
-    : error ? `03 판을 읽지 못했습니다. ${error}`
-    : !input ? '03 조명과 카메라의 판을 먼저 확정해 주세요.'
-    : !take ? (kind === 'still' ? '이 03 판에 정지 계획이 없습니다.' : '03 컷 계획에서 동작 계획을 만들어 확정해 주세요.')
+  const why = p.busyWhy ?? (inputs === null ? '조명과 카메라 판 목록을 읽는 중입니다.'
+    : error ? `조명과 카메라 판을 읽지 못했습니다. ${error}`
+    : !input ? '조명과 카메라의 판을 먼저 확정해 주세요.'
+    : !take ? (kind === 'still' ? '이 조명과 카메라 판에 정지 계획이 없습니다.' : '조명과 카메라의 컷 계획에서 동작 계획을 만들어 확정해 주세요.')
     : scope === 'cuts' ? partialWhy() ?? (!reason.trim() ? '다시 그리는 까닭을 적어 주세요.' : null)
     : rerun && !reason.trim() ? '다시 렌더하는 까닭을 적어 주세요.' : null)
   function partialWhy(): string | null {
@@ -85,7 +85,7 @@ export function useSceneRender(p: {
     if (draftSet?.hash !== p.draftHash) return '작업본의 렌더 세트를 읽는 중입니다.'
     if (!set) return '작업본에 렌더 세트가 없어 고른 컷만 다시 그릴 수 없습니다. 전체 렌더를 실행해 주세요.'
     if (input && p.draftInput !== null && p.draftInput !== input.version) {
-      return `작업본은 03 v${p.draftInput}로 렌더했습니다. 고른 컷만 다시는 같은 03 판에서만 됩니다. 전체 렌더를 실행해 주세요.`
+      return `작업본은 조명과 카메라 v${p.draftInput}로 렌더했습니다. 고른 컷만 다시는 같은 판에서만 됩니다. 전체 렌더를 실행해 주세요.`
     }
     if (take && set.takeId !== take.id) return `작업본 세트는 계획 ${set.takeId}입니다. 고른 컷만 다시는 같은 계획에서만 됩니다. 전체 렌더를 실행해 주세요.`
     return null
@@ -111,7 +111,7 @@ export function useSceneRender(p: {
         <label className="paint-field">
           입력 판
           <select value={input?.version ?? ''} disabled={!inputs?.length} onChange={(event) => { setVersion(Number(event.currentTarget.value)); setTakeId(null) }}>
-            {inputs?.length ? inputs.map((row) => <option key={row.version} value={row.version}>03 조명과 카메라 v{row.version}</option>) :
+            {inputs?.length ? inputs.map((row) => <option key={row.version} value={row.version}>조명과 카메라 v{row.version}</option>) :
               <option value="">확정한 판 없음</option>}
           </select>
         </label>

@@ -32,5 +32,8 @@
 .value-size-strip figcaption { font-size: 11px; white-space: nowrap; }
 .value-start-shapes { grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); }
 .value-start-shapes button { display: grid; justify-items: center; align-content: start; gap: 5px; white-space: normal; }
+/* 4-3: a template is one card, its picture above its name; the 30px pill height would let the picture spill over the names below. */
+.value-start-shapes .pill { height: auto; padding: 8px 6px; border-radius: 8px; line-height: 1.3; }
+.value-start-shapes .pill span { overflow-wrap: anywhere; }
 .value-start-shapes .value-picture { width: min(100%, 60px); }
 @media (max-width: 860px) { .value-editor-grid { grid-template-columns: minmax(0, 1fr); } }

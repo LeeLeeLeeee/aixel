@@ -65,7 +65,7 @@ test('M12c 부위 리그 없는 쿼터뷰 캐릭터: 몸 구조 고르기, 04에
 
       // 몸 구조 고르기: the 04 of a character without a part rig asks for the 모형's body.
       await button(name).click()
-      await page.locator('.strip-box[title="04 손질"]').click()
+      await page.locator('.strip-box[title="손질"]').click()
       const body = page.getByLabel('모형 몸 틀')
       await expect(body).toBeEnabled()
       await expect(body).toHaveValue(/^humanoid@/)
@@ -80,7 +80,7 @@ test('M12c 부위 리그 없는 쿼터뷰 캐릭터: 몸 구조 고르기, 04에
       await shot(page, 'm12c-01-body-choice')
       await button('모형 단계 더하기').click()
       await expect(page.locator('.strip-box[title="모형"]')).toBeVisible()
-      await expect(page.locator('.strip-box[title="05 관절"]')).toHaveCount(0)
+      await expect(page.locator('.strip-box[title="관절"]')).toHaveCount(0)
       const added = (await openAsset(lib, assetId)).meta
       expect(added.partRig).toBeUndefined()
       expect(added.bodyPlan?.id).toBe('humanoid')
@@ -248,8 +248,8 @@ test('M12c 부위 리그 없는 쿼터뷰 캐릭터: 몸 구조 고르기, 04에
       await button('단계 화면으로').click()
       await expect(page.locator('.stage-title h1')).toHaveText('모형')
       await button('부위 리그 더하기').click()
-      await expect(page.locator('.strip-box[title="05 관절"]')).toBeVisible()
-      await expect(page.locator('.strip-box[title="06 부위"]')).toBeVisible()
+      await expect(page.locator('.strip-box[title="관절"]')).toBeVisible()
+      await expect(page.locator('.strip-box[title="부위"]')).toBeVisible()
       await expect(button('부위 리그 더하기')).toHaveCount(0)
       const rigged = await openAsset(lib, assetId)
       expect(rigged.meta).toMatchObject({ partRig: 'biped', partRigAdded: true, mannequin: true })

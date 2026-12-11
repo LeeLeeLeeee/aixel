@@ -28,7 +28,7 @@ function compareValues(base: SceneDocument, ai: SceneDocument, mine: SceneDocume
 export const sceneRuns: MethodRuns<SceneDocument> = {
   async prepare(task, doc, ctx) {
     sceneRenderer()
-    if (!doc || doc.render) throw new Error('장면의 02 재질 또는 03 조명과 카메라 작업본을 먼저 열어 주세요.')
+    if (!doc || doc.render) throw new Error('장면의 재질 또는 조명과 카메라 작업본을 먼저 열어 주세요.')
     const scope = sceneScope.parse(task.payload)
     assertScenePaths(scope.paths, ctx.run.target.stageId)
     sceneRenderRequest(doc, sceneTake(doc, scope.takeId), [scope.cut])

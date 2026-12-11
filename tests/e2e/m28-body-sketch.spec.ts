@@ -70,6 +70,7 @@ test('몸 그림 후보를 읽고 폭을 고친 몸 틀로 캐릭터의 모형 �
       const label = '거미 로봇'
       const editedName = '넓은 거미 로봇'
       const request = '다리가 여섯 개인 거미 로봇. 몸통은 납작한 원반.'
+      await page.getByRole('tab', { name: '몸 틀', exact: true }).click()
       const openRequest = button('그림으로 새 몸 틀')
       await openRequest.scrollIntoViewIfNeeded()
       await page.locator('.mannequin-card').evaluate((card) => card.scrollIntoView({ block: 'start' }))
@@ -203,7 +204,7 @@ test('몸 그림 후보를 읽고 폭을 고친 몸 틀로 캐릭터의 모형 �
       await page.locator('.new-more > summary').click()
       await expect(page.locator('#new-name')).toHaveValue(editedName)
       await button('에셋 만들기').click()
-      await expect(page.getByRole('heading', { name: '01 디자인', exact: true })).toBeVisible()
+      await expect(page.getByRole('heading', { name: '디자인', exact: true })).toBeVisible()
 
       const assets = await listAssetIds(lib)
       expect(assets).toHaveLength(1)
@@ -227,6 +228,7 @@ test('몸 그림 후보를 읽고 폭을 고친 몸 틀로 캐릭터의 모형 �
       await touch.createDraft(pixelDocument(size, size, [...palette], blob), 'human', { inputs: [], startedFrom: null })
       await touch.commitVersion('human')
       await page.reload()
+      await page.getByRole('tab', { name: '몸 틀', exact: true }).click()
       await page.locator('.mannequin-card').getByRole('button', { name: editedName, exact: true }).click()
       await button('새 캐릭터 만들기').click()
       await expect(body).toHaveValue('plan:' + planId + '@1')

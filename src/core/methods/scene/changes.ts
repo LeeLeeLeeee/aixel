@@ -38,7 +38,7 @@ async function checkedScene(value: unknown, ctx: MethodContext): Promise<SceneDo
 }
 
 async function applyModelChange(doc: SceneDocument, from: unknown, to: unknown, ctx: MethodContext) {
-  if (doc.render || ctx.stage?.id !== SCENE_STAGES.model) throw new Error('GLB는 01 모델에서 바꿀 수 있습니다.')
+  if (doc.render || ctx.stage?.id !== SCENE_STAGES.model) throw new Error('GLB는 모델에서 바꿀 수 있습니다.')
   if (canonicalJson(modelValues(doc)) !== canonicalJson(from)) throw new Error('지금 모델이 편집 기록과 다릅니다.')
   const { model, materials, takes } = asRecord(to, '바꾼 모델')
   return checkedScene({ ...doc, model, materials, takes }, ctx)
@@ -62,7 +62,7 @@ export async function applySceneChange(doc: SceneDocument, raw: unknown, ctx: Me
   }
   const change: ValueChange = { type, path: [field], before: before as JsonValue, after: after as JsonValue }
   const value = applyValueChange(doc, change, direction)
-  if (doc.model.blob.hash !== value.model?.blob?.hash) throw new Error('새 GLB는 01 모델에서 파일을 골라 주세요.')
+  if (doc.model.blob.hash !== value.model?.blob?.hash) throw new Error('새 GLB는 모델에서 파일을 골라 주세요.')
   const next = await checkedScene(value, ctx)
   if (stageId !== rawStageId) assertSceneAiChange(doc, next, stageId)
   const recorded = direction === 'forward' ? sceneFieldChange(doc, field, next[field]) : change

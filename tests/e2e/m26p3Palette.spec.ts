@@ -109,7 +109,7 @@ test('M26 P3: palette box in the new-asset form, warning on the asset row and th
     await side.locator('#new-design-source').selectOption({ label: '시작 그림 · v1' })
     const before = new Set(await listAssetIds(lib))
     await page.getByRole('button', { name: '에셋 만들기', exact: true }).click()
-    await expect(page.locator('.stage-title h1')).toHaveText('01 디자인')
+    await expect(page.locator('.stage-title h1')).toHaveText('디자인')
     const made = (await listAssetIds(lib)).filter((id) => !before.has(id))
     expect(made).toHaveLength(1)
     expect(await readAssetPalette(await openAsset(lib, made[0]))).toEqual({ paletteId: dungeon.paletteId, version: 2, colors: [DARK, RED, BLUE] })

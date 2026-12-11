@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest'
 import { openAsset } from '../../src/core/asset'
 import { writeJsonAtomic } from '../../src/core/fsx'
 import { bakeLayeredEffect } from '../../src/core/layeredBake'
+import { decodePng } from '../../src/core/png'
 import { libraryPaths, type Library } from '../../src/core/library'
 import { inspectEffects } from '../../src/core/sendEffects'
 import { sendToGame } from '../../src/core/sendToGame'
@@ -42,11 +43,51 @@ describe('M38 기본값 마법진을 게임에 보냄', () => {
     expect(hexes(baked.effect.layers).every((color) => GAME.includes(color))).toBe(true)
   })
 
-  it('보낼 게임의 팔레트가 비었으면 팔레트가 있는 게임을 고르라고 알립니다', () => {
+  it('4판 4-12: 보낼 게임과 에셋에 팔레트가 없으면 그린 색 그대로 굽습니다', () => {
     const { canvas } = EFFECT_TEMPLATE_CANVAS['magic-circle']
     const doc = effectLayeredFromTemplate('magic-circle', canvas)
     const baked = bakeLayeredEffect(doc, { base: null, picture: () => null, palettes: { game: [] } }, [], { id: 'effect-circle', name: '마법진' })
-    expect(baked.issues).toEqual(['보낼 게임에 팔레트가 없어 레이어 이펙트를 보낼 수 없습니다. 「검사 기준 게임」에서 팔레트가 있는 게임을 고르세요.'])
+    expect(baked.issues).toEqual([])
+    expect(baked.sheets.map(({ name }) => name)).toEqual(['떠오르는 빛'])
+    expect(baked.recolored).toEqual([])
+    // The sheet keeps the template's own #ffd27a, which no palette pulled to another colour.
+    const sheet = decodePng(baked.files.find(({ path }) => path.endsWith('.png'))!.bytes)
+    let drawn = false
+    for (let i = 0; i < sheet.data.length; i += 4) if (sheet.data[i + 3] && sheet.data[i] === 0xff && sheet.data[i + 1] === 0xd2 && sheet.data[i + 2] === 0x7a) drawn = true
+    expect(drawn).toBe(true)
+  })
+
+  it('4판 4-12: 팔레트가 없을 때 게임 팔레트 칸으로 색을 정한 값 레이어만 막습니다', () => {
+    const { canvas } = EFFECT_TEMPLATE_CANVAS['magic-circle']
+    const doc = effectLayeredFromTemplate('magic-circle', canvas)
+    const slotted = {
+      ...doc, layers: doc.layers.map((layer) => layer.body.kind !== 'values' ? layer : {
+        ...layer, body: { ...layer.body, layers: layer.body.layers.map((value) => ({ ...value, colorRamp: [{ t: 0, color: { palette: 'game' as const, index: 1 } }, { t: 1, color: { palette: 'game' as const, index: 1 } }] })) }
+      })
+    }
+    const baked = bakeLayeredEffect(slotted, { base: null, picture: () => null, palettes: { game: [] } }, [], { id: 'effect-circle', name: '마법진' })
+    expect(baked.issues).toEqual([expect.stringContaining('게임 팔레트 칸으로 색을 정한 값 레이어(떠오르는 빛)')])
+  })
+
+  it('4판 4-12: 팔레트 없는 게임으로 만든 마법진을 그 게임에 그린 색 그대로 보냅니다', async () => {
+    const lib = await tempLibrary()
+    await gameProfile(lib, 'attic-windup', null)
+    const { asset } = await createKindAsset({
+      root: lib.root, name: '마법진', request: '마법진', gameId: 'attic-windup',
+      settings: { kind: 'effect', effect: { frameWidth: 80, frameHeight: 40, frameCount: 1, durationMs: 1000, loop: true } },
+      layered: { template: 'magic-circle' }
+    })
+    const stage = new StageStore<PixelDocument>(asset, await exportStageOf(await openAsset(lib, asset.meta.assetId)))
+    expect((await stage.readDraft()).document.palette).toEqual([])
+    await stage.commitVersion('human')
+
+    const [row] = await inspectEffects(lib, [{ assetId: asset.meta.assetId, version: 1 }], 'attic-windup')
+    expect(row.issues).toEqual([])
+    expect(row.layered?.checks).toContainEqual({ level: 'note', text: '검사 기준 게임과 에셋에 팔레트가 없어 그린 색 그대로 보냄' })
+    await expect(sendToGame(lib, asset.meta.assetId, 1, { exportGameId: 'attic-windup' })).resolves.toMatchObject({ exportVersion: 1 })
+    // The production palette game-workbench needs: the light's own colour, and black to make two.
+    const assetJson = JSON.parse((await readFile(join(libraryPaths.export(lib.root, asset.meta.assetId), 'asset.json'))).toString())
+    expect(assetJson.palette).toEqual({ file: null, colors: ['#000000', '#ffd27a'] })
   })
 
   it('팔레트 없는 첫 게임으로 만든 마법진을 확정한 그대로 팔레트 있는 게임에 보냅니다', async () => {

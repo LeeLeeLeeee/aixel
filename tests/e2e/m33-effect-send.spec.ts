@@ -81,6 +81,7 @@ test('검사 기준 게임을 바꾸고 반복 몸통을 보낸다', async () =>
       expect(JSON.parse(await readFile(join(bundle, 'export.json'), 'utf8'))).toMatchObject({ exportVersion: 3 })
       await dialog.getByRole('button', { name: '닫기' }).click()
       await page.getByRole('button', { name: '라이브러리' }).click()
+      await page.getByRole('tab', { name: '스킬 그림 묶음', exact: true }).click()
       await page.getByRole('button', { name: setName, exact: true }).click()
       await page.getByRole('button', { name: '게임에 보내기', exact: true }).click()
       const setDialog = page.getByRole('dialog', { name: `게임에 보내기 · ${setName}` })

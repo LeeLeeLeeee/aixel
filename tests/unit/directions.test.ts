@@ -123,7 +123,7 @@ describe.skipIf(!pythonPath)('쿼터뷰 두발: 07 → 08 → 방향 동작 → 
     await openStage(target(MANNEQUIN_STAGE))
     const draft = await model.readDraft()
     const found = mannequinLayer(draft.document)!
-    await model.saveEdit({ author: 'human', reason: '04 자세', baseHash: documentHash(draft.document), changes: [{ type: 'value', path: ['layers', found.index, 'mannequin'], before: found.layer.mannequin as never, after: fit as never }] })
+    await model.saveEdit({ author: 'human', reason: '자세', baseHash: documentHash(draft.document), changes: [{ type: 'value', path: ['layers', found.index, 'mannequin'], before: found.layer.mannequin as never, after: fit as never }] })
     await confirmStage(target(MANNEQUIN_STAGE), (await openStage(target(MANNEQUIN_STAGE))).draft!.documentHash)
     for (const id of ['05-joints', '06-parts']) {
       const prepared = await prepareStageRun({ target: target(id), worker: { type: 'app', job: 'script', name: '관절' }, task: { kind: 'stage' }, seenDraftHash: null }, { pythonPath })
@@ -137,7 +137,7 @@ describe.skipIf(!pythonPath)('쿼터뷰 두발: 07 → 08 → 방향 동작 → 
     if (root) await rm(root, { recursive: true, force: true })
   })
 
-  it('07을 확정하면 그린 방향마다 08 부위가 생기고, 08은 07 그림을 칸 그대로 나눈다', async () => {
+  it('07을 확정하면 그린 방향마다 부위가 생기고, 08은 07 그림을 칸 그대로 나눈다', async () => {
     const asset = await openAsset(await openLibrary(root), assetId)
     const parts = await new StageStore<PixelDocument>(asset, '06-parts').latestVersion()
     const fit = quarterFit()
@@ -151,7 +151,7 @@ describe.skipIf(!pythonPath)('쿼터뷰 두발: 07 → 08 → 방향 동작 → 
     await confirmStage(target(DIRECTIONS_STAGE), (await openStage(target(DIRECTIONS_STAGE))).draft!.documentHash)
     expect((await openAsset(await openLibrary(root), assetId)).meta.directionParts).toEqual(['ne'])
     const listed = await listStages({ root, assetId })
-    expect(listed.graph.stages.at(-1)).toMatchObject({ id: '08-parts-ne', label: '08 부위(오른쪽 위)', inputs: [DIRECTIONS_STAGE, MANNEQUIN_STAGE] })
+    expect(listed.graph.stages.at(-1)).toMatchObject({ id: '08-parts-ne', label: '부위(오른쪽 위)', inputs: [DIRECTIONS_STAGE, MANNEQUIN_STAGE] })
 
     const prepared = await prepareStageRun({ target: target('08-parts-ne'), worker: { type: 'app', job: 'script', name: '부위' }, task: { kind: 'stage' }, seenDraftHash: null }, { pythonPath })
     const dir = await mkdtemp(join(tmpdir(), 'aixel-m10f-08-'))
@@ -252,8 +252,8 @@ describe.skipIf(!pythonPath)('쿼터뷰 두발: 07 → 08 → 방향 동작 → 
     doc.layers.push({ id: 'dot', kind: 'pixel', visible: true, name: '점', cels: { [doc.frames[0].id]: { image: await asset.blobs.put(encodePng(dot), 'png'), x: 0, y: 0, z: 0 } } })
     await commit('06-parts', doc, parts.inputs)
     const why = (await openStage(target('06-parts'))).sendWhy
-    expect(why).toMatch(/07에서 그린 방향\(ne\)/)
-    await expect(writeExportBundle(await openLibrary(root), assetId, options)).rejects.toThrow(/07에서 그린 방향\(ne\)/)
+    expect(why).toMatch(/방향 단계에서 그린 방향\(ne\)/)
+    await expect(writeExportBundle(await openLibrary(root), assetId, options)).rejects.toThrow(/방향 단계에서 그린 방향\(ne\)/)
   }, 600_000)
 
   it('08은 다른 방향만 바뀐 07에는 막히지 않고, 제 방향이 빠지면 그렇다고 말한다', async () => {

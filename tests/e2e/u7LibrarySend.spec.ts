@@ -144,6 +144,7 @@ test('U7: new character form, send and its next step, library rows that stay put
 
     // ── 2. 모두 보내기 (라이브러리) ──
     await page.getByRole('button', { name: '라이브러리' }).click()
+    await page.getByRole('tab', { name: '내보내기', exact: true }).click()
     const exportCard = page.locator('.export-card')
     await exportCard.getByRole('button', { name: '안 보낸 판 2개 보내기' }).click()
     await expect(exportCard).toContainText('2개를 게임에 보냈습니다', { timeout: 15_000 })
@@ -152,6 +153,7 @@ test('U7: new character form, send and its next step, library rows that stay put
       await expect(exportCard).toContainText('게임에 넣으려면 game-workbench에서 「aixel에서 가져오기」를 누르세요.')
       await exportCard.getByRole('button', { name: '폴더 열기' }).click()
       await expect.poll(() => app.evaluate(() => (globalThis as unknown as { opened: string[] }).opened.at(-1))).toBe(libraryPaths.exports(lib.root))
+      await page.getByRole('tab', { name: /^에셋/ }).click()
       await expect(row(page, '나무')).toContainText('1번째 보냄')
       // U7 리뷰 중간 1: in another library the card no longer says what was sent from this one, and has no
       // 「폴더 열기」 that would open the other library's exports/.
@@ -160,6 +162,7 @@ test('U7: new character form, send and its next step, library rows that stay put
       }, other.root)
       await page.getByRole('button', { name: '다른 라이브러리 열기' }).click()
       await expect(page.locator('.page-head h1')).toContainText('다른 라이브러리')
+      await page.getByRole('tab', { name: '내보내기', exact: true }).click()
       await expect(exportCard).not.toContainText('게임에 보냈습니다')
       await expect(exportCard.getByRole('button', { name: '폴더 열기' })).toHaveCount(0)
     }

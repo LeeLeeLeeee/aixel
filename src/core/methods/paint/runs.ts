@@ -37,7 +37,7 @@ export const paintRuns: MethodRuns<PaintDocument> = {
       throw new Error('2D 그림 실행은 Claude 또는 Codex에서 사용할 수 있습니다.')
     }
     if (args.kind === 'paint-design') {
-      if (ctx.run.target.stageId !== '01-design') throw new Error('시안은 01 디자인에서 그릴 수 있습니다.')
+      if (ctx.run.target.stageId !== '01-design') throw new Error('시안은 디자인에서 그릴 수 있습니다.')
       const scope = { ...args, fromCandidate: args.fromCandidate ?? null, reason: args.reason ?? null }
       const { images, prompt } = await designInputs(ctx, scope)
       return { scope, permission: 'read', review: true, ...await generation(ctx, scope.count, images, prompt) }
@@ -46,7 +46,7 @@ export const paintRuns: MethodRuns<PaintDocument> = {
     if (args.kind === 'paint-review') {
       return { scope: { kind: args.kind }, permission: 'read', review: true, prompt: args.question ?? 'paint_read로 합성 그림을 보고 수정할 곳을 알려 주세요.' }
     }
-    if (ctx.run.target.stageId !== '02-refine') throw new Error('마스크 다시 그리기는 02 다듬기에서 할 수 있습니다.')
+    if (ctx.run.target.stageId !== '02-refine') throw new Error('마스크 다시 그리기는 다듬기에서 할 수 있습니다.')
     const write = await fixMask(doc, ctx.blobs, args.featherPx)
     const { sourceBounds, generatorBox } = write
     const layer = scopedLayer(doc, write)

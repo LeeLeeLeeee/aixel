@@ -108,7 +108,7 @@ async function rigCharacter(lib: Library, temp: string): Promise<AssetHandle> {
   const found = mannequinLayer(draft.document)
   if (!found) throw new Error('모형 레이어가 없습니다')
   await model.saveEdit({
-    author: 'human', reason: '04 자세', baseHash: documentHash(draft.document),
+    author: 'human', reason: '자세', baseHash: documentHash(draft.document),
     changes: [{ type: 'value', path: ['layers', found.index, 'mannequin'], before: found.layer.mannequin as never, after: fit as never }]
   })
   await confirmDraft(lib.root, id, MANNEQUIN_STAGE)
@@ -306,18 +306,18 @@ test('M22 R1: 단계 화면의 글과 버튼이 기록과 같다', async () => {
     await record('손질 · 밑바탕으로 받기 뒤')
 
     // ── 아이템 (할 일 없음) ──
-    await open('상자', '02 픽셀')
+    await open('상자', '픽셀')
     await record('아이템 · 픽셀')
-    await open('상자', '05 마무리')
+    await open('상자', '마무리')
     await expect(title).toBeVisible()
     await record('아이템 · 마무리 앞 단계 바뀜')
-    await open('상자', '01 디자인')
+    await open('상자', '디자인')
     await record('아이템 · 디자인 확정')
 
     // ── 관절과 부위 ──
-    await open('관절 사람', '05 관절')
+    await open('관절 사람', '관절')
     await record('관절 · 확정')
-    await open('관절 사람', '06 부위')
+    await open('관절 사람', '부위')
     await record('부위 · 확정')
     await open('관절 사람', '모형')
     await record('모형 · 확정')
@@ -333,11 +333,11 @@ test('M22 R1: 단계 화면의 글과 버튼이 기록과 같다', async () => {
     await record('디자인 · 시안 고른 뒤')
 
     // ── 그림 방식과 3D ──
-    await open('등불', '04 크기 맞춤')
+    await open('등불', '크기 맞춤')
     await record('그림 · 맞추기 작업본')
     await open('여우 모델')
     await record('3D · 모델 작업본')
-    await open('여우 렌더', '04 렌더')
+    await open('여우 렌더', '렌더')
     await expect(next.getByRole('button', { name: '렌더 실행', exact: true })).toBeEnabled({ timeout: 15_000 })
     await record('3D · 렌더할 차례')
 
@@ -418,7 +418,7 @@ test('M22 R5: 격자 고르기와 마무리 값 고치기의 글과 버튼이 �
     const button = (name: string) => side.getByRole('button', { name, exact: true })
 
     // ── 02 격자 ──
-    await open('격자 기사', '02 픽셀')
+    await open('격자 기사', '픽셀')
     await expect(button('시안 격자 검사')).toBeEnabled()
     await record('격자 · 첫 실행 전')
     await button('시안 격자 검사').click()
@@ -436,7 +436,7 @@ test('M22 R5: 격자 고르기와 마무리 값 고치기의 글과 버튼이 �
     await record('격자 · 크기 칩으로')
 
     // ── 05 마무리 값 ──
-    await open('나무 통', '05 마무리')
+    await open('나무 통', '마무리')
     await record('마무리 · 작업본')
     const pick = side.getByRole('button', { name: '그림에서 찍기' })
     await pick.first().click()

@@ -34,7 +34,7 @@ async function cachedChecks(asset: AssetHandle, doc: SceneDocument, cut: SceneCu
 /** The 01–03 preview: the base direction's first cut of the first still plan, drawn once per scene settings. */
 export async function renderScenePreview(asset: AssetHandle, doc: SceneDocument, signal: AbortSignal): Promise<ScenePreviewResult> {
   const take = doc.takes.find(({ kind }) => kind === 'still')
-  if (!take) throw new Error('03에서 정지 그림 계획을 먼저 만들어 주세요.')
+  if (!take) throw new Error('조명과 카메라에서 정지 그림 계획을 먼저 만들어 주세요.')
   const cut = { direction: doc.camera.baseDirection, frame: 0 }
   const cached = await readScenePreview(doc, asset.blobs)
   const known = cached && await cachedChecks(asset, doc, cut, cached)

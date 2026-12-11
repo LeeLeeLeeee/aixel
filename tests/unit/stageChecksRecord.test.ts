@@ -73,7 +73,7 @@ const row = (id: string, level: StageCheck['level'], ok: boolean, extra: Partial
 })
 
 describe('M22 R3 단계 검사 기록', () => {
-  it('04 손질: 03 결과를 이어받고, 고친 뒤에는 막는 검사를 다시 하고, 제 결과와 꺼 둔 검사를 따른다', async () => {
+  it('손질: 03 결과를 이어받고, 고친 뒤에는 막는 검사를 다시 하고, 제 결과와 꺼 둔 검사를 따른다', async () => {
     const { asset, target } = await character()
     const image = await asset.blobs.put(encodePng(figure()), 'png')
     const doc = pixelDocument(64, 64, [RED, DARK, GREEN], image)
@@ -123,7 +123,7 @@ describe('M22 R3 단계 검사 기록', () => {
     expect(record(await openStage(target(TOUCH)))).toMatchSnapshot('04 three cuts')
   })
 
-  it('모형과 05 관절: 모형은 제 검사만, 관절은 몸 틀과 손으로 옮긴 관절 검사를 앞에 둔다', async () => {
+  it('모형과 관절: 모형은 제 검사만, 관절은 몸 틀과 손으로 옮긴 관절 검사를 앞에 둔다', async () => {
     const { asset, target } = await character('biped', true)
     const image = await asset.blobs.put(encodePng(figure()), 'png')
     const touch = new StageStore<PixelDocument>(asset, TOUCH)

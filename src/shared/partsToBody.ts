@@ -208,7 +208,7 @@ export function measureParts(input: PartsInput): Measured {
     }
   }
   const measured: MeasuredPart[] = input.parts.map((part) => {
-    if (!bones.get(part.joint)) throw new Error(`06 부위 ${part.id}의 뼈 ${part.joint}가 05에 없습니다`)
+    if (!bones.get(part.joint)) throw new Error(`부위 ${part.id}의 뼈 ${part.joint}가 05에 없습니다`)
     // The part hangs on its parent at its shallowest bone (머리 부위는 목 뼈에서), whatever bone it turns with.
     const hang = part.bones.map((id) => bones.get(id)).find((b) => b && !part.bones.includes(b.parent ?? '')) ?? bones.get(part.joint)!
     const bone = bones.get(part.joint)!
@@ -237,7 +237,7 @@ export function measureParts(input: PartsInput): Measured {
   const byId = new Map(measured.map((m) => [m.id, m]))
   for (const m of measured) {
     const parent = m.parent ? byId.get(m.parent) : undefined
-    if (m.parent && !parent) throw new Error(`06 부위 ${m.id}의 부모 ${m.parent}가 없습니다`)
+    if (m.parent && !parent) throw new Error(`부위 ${m.id}의 부모 ${m.parent}가 없습니다`)
     m.planParent = parent ? parent.planId : null
     // The top part ends nowhere in particular: what hangs on it is placed where it is drawn, never on its tip.
     m.next = !!parent && parent.parent !== null && Math.hypot(parent.tip.x - m.joint.x, parent.tip.y - m.joint.y) <= Math.min(3, Math.max(1.5, (parent.thick * unit) / 2))
@@ -247,7 +247,7 @@ export function measureParts(input: PartsInput): Measured {
   for (const m of measured) groups.set(m.planId, [...(groups.get(m.planId) ?? []), m])
   for (const [id, list] of groups) {
     if (list.length > 2 || (list.length === 2 && (!list.every((m) => m.pair) || list[0].side === list[1].side))) {
-      throw new Error(`06 부위 ${list.map((m) => m.id).join(', ')}가 몸 틀 부위 ${id} 하나로 모입니다. 05에서 관절 이름을 …_near_…, …_far_…로 나눠 주세요`)
+      throw new Error(`부위 ${list.map((m) => m.id).join(', ')}가 몸 틀 부위 ${id} 하나로 모입니다. 05에서 관절 이름을 …_near_…, …_far_…로 나눠 주세요`)
     }
   }
   const order: string[] = []
@@ -285,7 +285,7 @@ export function choicesProblem(measured: Measured, choices: BodyChoices, plan: M
     if (c.depth !== undefined && !(c.depth >= DEPTH_RANGE[0] && c.depth <= DEPTH_RANGE[1])) return `${id}: 깊이는 ${DEPTH_RANGE[0]}–${DEPTH_RANGE[1]}배입니다`
     if (c.range !== undefined && !(Number.isFinite(c.range.min) && Number.isFinite(c.range.max) && c.range.min <= c.range.max)) return `${id}: 범위는 최소 ≤ 최대로 적습니다`
     if (c.oneSide && !measured.parts.some((m) => m.planId === id && m.pair)) {
-      return `${id}: 한쪽만 그려짐은 05 관절 이름에 near나 far가 있는 부위만 고릅니다. 05에서 관절 이름을 …_near_…로 바꿔 주세요`
+      return `${id}: 한쪽만 그려짐은 관절 이름에 near나 far가 있는 부위만 고릅니다. 05에서 관절 이름을 …_near_…로 바꿔 주세요`
     }
     if (c.oneSide && measured.parts.filter((m) => m.planId === id).length > 1) return `${id}: 두 쪽이 모두 그려져 있습니다`
     if (c.label !== undefined && !c.label.trim()) return `${id}: 이름이 비었습니다`

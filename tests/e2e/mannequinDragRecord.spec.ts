@@ -231,6 +231,7 @@ test('3D 손잡이 끌기가 저장하는 값, 안내 글, 픽셀 미리 보기'
       await button('단계 화면으로').click()
       await expect(page.locator('.stage-title h1')).toHaveText('모형')
       await button('라이브러리').click()
+      await page.getByRole('tab', { name: '몸 틀', exact: true }).click()
       await page.locator('.mannequin-card').getByRole('button', { name: '고정 시험 동작', exact: true }).click()
       await expect(page.locator('.ed-title')).toHaveText('내 동작 · 손질 화면')
       const motionReadOf = (id: string) => async (): Promise<Step> => {
@@ -278,6 +279,7 @@ test('3D 손잡이 끌기가 저장하는 값, 안내 글, 픽셀 미리 보기'
       // A motion without rootYCells, and a rootYCells key with no root height: a ring drag, then a root drag.
       for (const [name, prefix, id] of [['칸 없는 동작', 'plain', plainId], ['바닥 동작', 'floor', floorId]] as const) {
         await page.locator('.ed-crumb-link').click()
+        await page.getByRole('tab', { name: '몸 틀', exact: true }).click()
         await page.locator('.mannequin-card').getByRole('button', { name, exact: true }).click()
         await expect(page.locator('.ed-crumb-dim')).toHaveText(name)
         await step(`${prefix}-open`, motionReadOf(id))

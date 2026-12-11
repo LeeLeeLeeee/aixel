@@ -99,11 +99,11 @@ const [DESIGN, PIXEL, CLEAN, TOUCH] = PIXEL_CHARACTER_BASE
 
 export function base(kind: M6aKind | TileKind): StageDef[] {
   return [
-    { id: DESIGN, label: '01 디자인', branch: 'base', runner: 'ai', inputs: [], candidates: true, editable: false, autoNext: null },
-    { id: PIXEL, label: '02 픽셀', branch: 'base', runner: 'script', inputs: [DESIGN], candidates: false, editable: false, autoNext: kind === 'effect' ? null : CLEAN },
+    { id: DESIGN, label: '디자인', branch: 'base', runner: 'ai', inputs: [], candidates: true, editable: false, autoNext: null },
+    { id: PIXEL, label: '픽셀', branch: 'base', runner: 'script', inputs: [DESIGN], candidates: false, editable: false, autoNext: kind === 'effect' ? null : CLEAN },
     ...kind === 'effect' ? [] : [
-      { id: CLEAN, label: '03 정리', branch: 'base', runner: 'script', inputs: [PIXEL], candidates: false, editable: false, autoNext: null } satisfies StageDef,
-      { id: TOUCH, label: '04 손질', branch: 'base', runner: 'human', inputs: [CLEAN], candidates: false, editable: true, autoNext: null } satisfies StageDef
+      { id: CLEAN, label: '정리', branch: 'base', runner: 'script', inputs: [PIXEL], candidates: false, editable: false, autoNext: null } satisfies StageDef,
+      { id: TOUCH, label: '손질', branch: 'base', runner: 'human', inputs: [CLEAN], candidates: false, editable: true, autoNext: null } satisfies StageDef
     ]
   ]
 }

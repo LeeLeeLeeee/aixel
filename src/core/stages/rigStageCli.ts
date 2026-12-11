@@ -106,7 +106,7 @@ export async function prepareRigStageCli(prepared: PreparedStageRun, dir: string
   if (prepared.ctx.id === PARTS && prepared.task.kind === 'stage' && prepared.task.rig?.job === 'draw-hidden') return prepareRigDraw(prepared, dir)
   if (prepared.ctx.id !== DIRECTIONS_STAGE) return null
   const { asset, task, baseDocument, resourceRoot } = prepared
-  if (!baseDocument) throw new Error('07 방향에 쓸 기준 그림이 없습니다')
+  if (!baseDocument) throw new Error('방향에 쓸 기준 그림이 없습니다')
   if (task.kind === 'check') {
     if (!baseDocument.directions) throw new Error('확인할 방향 그림을 먼저 만들어 주세요')
     const aiCheck = rigCheck('directions', false, '')
@@ -185,7 +185,7 @@ export async function completeRigStageCli(
   if (prepared.ctx.id === PARTS && prepared.task.kind === 'stage' && prepared.task.rig?.job === 'draw-hidden') return completeRigDraw(prepared, dir, guard)
   if (prepared.ctx.id !== DIRECTIONS_STAGE) return null
   const { asset, task, baseDocument, resourceRoot, pythonPath } = prepared
-  if (!baseDocument) throw new Error('07 방향에 쓸 기준 그림이 없습니다')
+  if (!baseDocument) throw new Error('방향에 쓸 기준 그림이 없습니다')
   guard()
   await assertStageInputs(prepared)
   const source = documentHash(baseDocument)

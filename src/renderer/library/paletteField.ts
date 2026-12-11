@@ -22,7 +22,7 @@ const PROFILE = 'profile'
  * D1: the profile's linked palette at the library's current version, else the profile's own colours, else none; then the
  * library's other palettes; 「고르지 않음」 last. `pickedPalette` gives the default.
  */
-export function paletteOptions(profile: StageDefaults | null, palettes: PaletteListItem[]): PaletteOption[] {
+export function paletteOptions(profile: StageDefaults | null, palettes: PaletteListItem[], effectLayers = false): PaletteOption[] {
   const options: PaletteOption[] = []
   const linkedId = profile?.paletteRef?.paletteId ?? null
   const linked = palettes.find((p) => p.paletteId === linkedId) ?? null
@@ -40,7 +40,10 @@ export function paletteOptions(profile: StageDefaults | null, palettes: PaletteL
     options.push({ value: `lib:${p.paletteId}`, label: `${p.name} v${p.version}`, ref: { paletteId: p.paletteId, version: p.version },
       colors: p.colors, note: null, short: `팔레트 ${p.name} v${p.version}` })
   }
-  options.push({ value: 'none', label: '고르지 않음 (시안에서 제안)', ref: null, colors: null, note: null, short: '팔레트 제안' })
+  // 4-8: a value or layered effect has no 시안; without a palette its layers keep the colours set on them.
+  options.push(effectLayers
+    ? { value: 'none', label: '고르지 않음 (층에 정한 색 그대로)', ref: null, colors: null, note: null, short: '층에 정한 색' }
+    : { value: 'none', label: '고르지 않음 (시안에서 제안)', ref: null, colors: null, note: null, short: '팔레트 제안' })
   return options
 }
 

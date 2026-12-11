@@ -201,13 +201,13 @@ export async function applyLayerPaint(target: StageTarget): Promise<{ stage: Sta
  * last run's cut 0 underneath to line up with) open in the same scratch stage as a layer picture.
  */
 async function openTileMotionPaint(target: StageTarget, seenHash: string, part: LayerPaintPart): Promise<string> {
-  if (part !== 'pattern' && part !== 'mask') throw new Error('06 움직임에서는 무늬와 모양만 그립니다.')
+  if (part !== 'pattern' && part !== 'mask') throw new Error('움직임에서는 무늬와 모양만 그립니다.')
   const asset = await openAsset(await openLibrary(target.root), target.assetId)
   const motionStore = new StageStore<PixelDocument>(asset, TILESET_MOTION_STAGE)
   const { document } = await motionStore.readDraft()
   if (documentHash(document) !== seenHash) throw new Error('화면을 연 뒤 작업본이 바뀌었습니다. 다시 열어 주세요.')
   const motion = document.finish?.kind === 'tileset' ? document.finish.motion : null
-  if (!motion) throw new Error('움직임 작업본이 없습니다. 06 움직임을 먼저 실행해 주세요.')
+  if (!motion) throw new Error('움직임 작업본이 없습니다. 움직임을 먼저 실행해 주세요.')
   const settings = (await readTileRequest(asset))?.settings
   if (settings?.kind !== 'tileset') throw new Error('타일셋에서만 그릴 수 있습니다.')
   let picture: Rgba
@@ -236,7 +236,7 @@ async function openTileMotionPaint(target: StageTarget, seenHash: string, part: 
 async function applyTileMotionPaint(target: StageTarget, part: LayerPaintPart): Promise<{ stage: StageView; message: string }> {
   const asset = await openAsset(await openLibrary(target.root), target.assetId)
   const scratchStore = new StageStore<PixelDocument>(asset, target.stageId)
-  if (!(await scratchStore.hasDraft())) throw new Error('그리던 그림이 없습니다. 06 움직임에서 다시 열어 주세요.')
+  if (!(await scratchStore.hasDraft())) throw new Error('그리던 그림이 없습니다. 움직임에서 다시 열어 주세요.')
   const scratch = (await scratchStore.readDraft()).document
   const drawn = scratch.layers.filter((item) => (item.kind === 'pixel' || item.kind === 'fx') && item.visible)
   if (!drawn.length) throw new Error('보이는 그림 레이어가 없습니다. 레이어를 보이게 한 뒤 넣어 주세요.')
@@ -252,7 +252,7 @@ async function applyTileMotionPaint(target: StageTarget, part: LayerPaintPart): 
     stage = await putTileMotionPattern(where, hash, pngUrl(encodePng(picture)), 'drawn')
   }
   await rm(scratchStore.dir, { recursive: true, force: true })
-  return { stage, message: part === 'mask' ? '움직이는 곳을 넣었습니다. 06 움직임이 새 모양으로 다시 검사합니다.' : '무늬를 넣었습니다. 06 움직임이 새 무늬로 다시 굽습니다.' }
+  return { stage, message: part === 'mask' ? '움직이는 곳을 넣었습니다. 움직임이 새 모양으로 다시 검사합니다.' : '무늬를 넣었습니다. 움직임이 새 무늬로 다시 굽습니다.' }
 }
 
 /** `palette` plus the scratch colours `pictures` paint with that it lacks (compared case-insensitively), in scratch order. */

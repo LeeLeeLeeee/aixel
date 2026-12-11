@@ -20,7 +20,7 @@ async function editTile(target: StageTarget, draftHash: string, reason: string, 
   ctx: Awaited<ReturnType<typeof stageContext>>, document: NonNullable<Awaited<ReturnType<typeof readDraft>>>['document']
 ) => Promise<EditChange[]> | EditChange[]) {
   const ctx = await stageContext(target)
-  if (ctx.id !== TILESET_FINISH_STAGE) throw new Error('타일셋 05에서만 타일을 고칠 수 있습니다.')
+  if (ctx.id !== TILESET_FINISH_STAGE) throw new Error('타일셋 마무리에서만 타일을 고칠 수 있습니다.')
   await graphLock(ctx.asset, async () => {
     const draft = await readDraft(ctx)
     if (!draft || documentHash(draft.document) !== draftHash) throw new Error('작업본이 바뀌었습니다. 다시 열어 주세요.')
@@ -33,7 +33,7 @@ async function editTile(target: StageTarget, draftHash: string, reason: string, 
 export function changeTileVariant(target: StageTarget, side: 'upper' | 'lower', draftHash: string, cut?: string) {
   return editTile(target, draftHash, cut === undefined ? '변형 더하기' : '변형 지우기', (_ctx, doc) => {
     if (side !== 'upper' && side !== 'lower') throw new Error('위와 아래 중 재질을 골라 주세요.')
-    if (doc.finish?.kind !== 'tileset') throw new Error('먼저 05 마무리를 실행해 주세요.')
+    if (doc.finish?.kind !== 'tileset') throw new Error('먼저 마무리를 실행해 주세요.')
     const finish = structuredClone(doc.finish)
     const variants = finish.variants[side]
     let changes: EditChange[]
@@ -121,7 +121,7 @@ export async function previewTileTransform(target: StageTarget, transform: TileT
   const { moved, settings, finish } = await orientedTile(ctx, draft.document, transform)
   const inputs = draft.origin?.inputs ?? []
   const input = inputs.find(({ stageId }) => stageId === TOUCH)
-  if (!input) throw new Error('05의 기준 섬을 찾을 수 없습니다.')
+  if (!input) throw new Error('마무리의 기준 섬을 찾을 수 없습니다.')
   const source = await readPinned(ctx.asset, input)
   const pinned = await tileMaterialPictures({ asset: ctx.asset, inputs })
   const tile = finish.tiles.indexOf(transform.cut)

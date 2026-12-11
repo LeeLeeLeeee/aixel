@@ -110,7 +110,7 @@ test('M29: 모양 복제, 고친 부위만 지난 검토 지적', async () => {
       await page.setViewportSize({ width: 1440, height: 900 })
       const button = (name: string) => page.getByRole('button', { name, exact: true })
       await button('네발 시험').click()
-      await page.getByRole('button', { name: /06 부위/ }).first().click()
+      await page.getByRole('button', { name: /부위/ }).first().click()
 
       // ① 부위 편집기에서 왼 앞다리 위의 모양을 복제한다.
       await page.getByRole('button', { name: /^(직접 고치기|편집기에서 손질)$/ }).first().click()

@@ -49,7 +49,7 @@ function MaterialCard({ view, checks, selected, startWhy, onSelect, onEdge, onFo
     {checks.filter(({ id }) => /seams/i.test(id)).map(({ id, text }) => <p key={id} className="hint">{text}</p>)}
     {found ? <>
       <button type="button" className="btn" disabled={!!startWhy} onClick={() => onFound(found)}>찾은 {found}장으로 만들기</button>
-      <p className="hint why-slot">{startWhy ?? '그림을 고치려면 04 손질로 돌아가세요.'}</p>
+      <p className="hint why-slot">{startWhy ?? '그림을 고치려면 손질로 돌아가세요.'}</p>
     </> : null}
   </>
 }
@@ -130,29 +130,28 @@ function VariantWeights({ finish, why, onSave }: Pick<Props, 'why' | 'onSave'> &
 
 function TilesetCard(props: Props & { finish: TilesetFinish }) {
   const { finish, view, selected, why, onSelect, onVariant } = props
-  const [sheet, setSheet] = useState(false)
   const island = view.review.find(({ label }) => label === '이어 붙인 섬')
   const image = (id: string) => view.tileCuts?.find((cut) => cut.id === id)?.preview
   const cutButton = (id: string, label: string) => <button key={id} type="button" className="btn btn-sm tile-cut"
     aria-pressed={selected === id} onClick={() => onSelect(id)}><img src={image(id)} alt="" />{label}</button>
+  // 4-6: every tile at once, picture only (its number in the name and on hover), beside the island laid from them.
+  const sheetTile = (id: string, label: string) => <button key={id} type="button" className="tile-grid-cut" aria-label={label} title={label}
+    aria-pressed={selected === id} onClick={() => onSelect(id)}><img src={image(id)} alt="" /></button>
   const tileIndex = selected ? finish.tiles.indexOf(selected) : -1
   const orientCut = tileIndex >= 0 ? selected! : null
   const orientWhy = orientCut ? null : selected ? '아래 바탕과 변형은 돌리거나 뒤집지 않습니다. 시트의 경계 타일을 골라 주세요.'
     : '돌리거나 뒤집을 타일을 시트에서 골라 주세요.'
   return <>
-    <div className="seg">
-      <button type="button" aria-pressed={!sheet} onClick={() => setSheet(false)}>이어 붙인 섬</button>
-      <button type="button" aria-pressed={sheet} onClick={() => setSheet(true)}>타일 시트</button>
+    <p className="field-label">이어 붙인 섬 · 타일을 깔아 본 견본</p>
+    {island ? <img className="tile-island" src={island.image} alt={island.label} /> : <p className="hint">다시 검사하면 이어 붙인 섬을 볼 수 있습니다.</p>}
+    <p className="field-label">타일 시트 · {finish.tiles.length}장{finish.lower ? '과 아래 바탕' : ''} · 누르면 그 타일을 고릅니다</p>
+    <div className="tile-grid">
+      {finish.tiles.map((id, index) => sheetTile(id, `타일 ${index}`))}
+      {finish.lower ? sheetTile(finish.lower, '아래 바탕') : null}
     </div>
-    <div className="tile-sheet">
-      {sheet ? <>
-        {finish.tiles.map((id, index) => cutButton(id, `타일 ${index}`))}
-        {finish.lower ? cutButton(finish.lower, '아래 바탕') : null}
-      </> : island ? <img className="tile-island" src={island.image} alt={island.label} /> : <p className="hint">다시 검사하면 이어 붙인 섬을 볼 수 있습니다.</p>}
-    </div>
-    {sheet ? <TileOrientation key={`${orientCut}/${props.draftHash}`} props={props} cut={orientCut}
+    <TileOrientation key={`${orientCut}/${props.draftHash}`} props={props} cut={orientCut}
       label={orientCut ? `타일 ${tileIndex}` : selected === finish.lower ? '아래 바탕' : selected ? '변형' : null} notWhy={orientWhy}
-      canRotate={view.tileSettings?.kind === 'tileset' && view.tileSettings.tileset.view !== 'quarter'} /> : null}
+      canRotate={view.tileSettings?.kind === 'tileset' && view.tileSettings.tileset.view !== 'quarter'} />
     {(['upper', 'lower'] as const).map((side) => {
       const variants = finish.variants[side]
       const full = variants.length >= TILESET_VARIANT_LIMIT
@@ -178,7 +177,7 @@ export function TileCard(props: Props) {
     <h3>{title}</h3>
     {view.panel === 'material' ? <MaterialCard {...props} /> : null}
     {view.finish?.kind === 'tileset' ? <TilesetCard {...props} finish={view.finish} /> : null}
-    {view.panel === 'wall' ? <p className="hint">그림과 이음새는 04 손질에서 고칩니다.</p> : null}
+    {view.panel === 'wall' ? <p className="hint">그림과 이음새는 손질에서 고칩니다.</p> : null}
     {review.length ? <details>
       <summary>검토 그림</summary>
       {review.map(({ label, image }) => <figure key={label}><img className="tile-island" src={image} alt={label} /><figcaption>{label}</figcaption></figure>)}

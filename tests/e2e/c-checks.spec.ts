@@ -56,7 +56,7 @@ async function createRigCharacter(lib: Library, temp: string) {
   const draft = await model.readDraft()
   const found = mannequinLayer(draft.document)!
   await model.saveEdit({
-    author: 'human', reason: '04 자세', baseHash: documentHash(draft.document),
+    author: 'human', reason: '자세', baseHash: documentHash(draft.document),
     changes: [{ type: 'value', path: ['layers', found.index, 'mannequin'], before: found.layer.mannequin as never, after: fit as never }]
   })
   await confirmStage(target(MANNEQUIN_STAGE), (await openStage(target(MANNEQUIN_STAGE))).draft!.documentHash)
@@ -141,7 +141,7 @@ test('C 검사 설정 · 그림 가장자리, 부위 검토, 모형 동작', asy
       page.setDefaultTimeout(10_000)
       await page.setViewportSize({ width: 1440, height: 900 })
       const btn = (name: string | RegExp) => page.getByRole('button', { name, exact: typeof name === 'string' })
-      const partsStage = page.locator('button.strip-box[title^="06 부위"]')
+      const partsStage = page.locator('button.strip-box[title^="부위"]')
       const summary = page.locator('.asset-checks > summary')
       const turnOff = async (label: RegExp) => {
         await summary.click()
@@ -154,7 +154,7 @@ test('C 검사 설정 · 그림 가장자리, 부위 검토, 모형 동작', asy
 
       await test.step('배경 지우기에서 가장자리 알림을 끄고 크기 맞춤에서는 유지한다', async () => {
         await btn(PROP_NAME).click()
-        await page.locator('button.strip-box[title="03 배경 지우기"]').click()
+        await page.locator('button.strip-box[title="배경 지우기"]').click()
         const edgeRow = page.locator('.check-row').filter({ hasText: '그림 확인' })
         await expect(edgeRow).toBeVisible()
         await expect(btn('그림 확인 이 검사 끄기')).toBeVisible()
@@ -162,7 +162,7 @@ test('C 검사 설정 · 그림 가장자리, 부위 검토, 모형 동작', asy
         await expect(edgeRow).toHaveCount(0)
         await expect(page.getByRole('status').filter({ hasText: /꺼 둔 검사 .*그림이 가장자리에 닿음/ })).toBeVisible()
 
-        await page.locator('button.strip-box[title="04 크기 맞춤"]').click()
+        await page.locator('button.strip-box[title="크기 맞춤"]').click()
         await expect(edgeRow).toBeVisible()
         await expect(btn('그림 확인 이 검사 끄기')).toHaveCount(0)
         await summary.click()

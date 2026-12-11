@@ -88,6 +88,10 @@ export function TileFields({ kind, form, profile, outputs, onChange }: {
       <label>타일 구성<select className="input" aria-label="타일 구성" value={form.layout} onChange={(e) => onChange({ ...form, layout: e.target.value === '16' ? 16 : 47 })}>
         <option value={16}>16장 · 꼭짓점</option><option value={47}>47장 · 여덟 이웃</option>
       </select></label>
+      {/* 4-2: what each layout means, under the pick. */}
+      <p className="hint">{form.layout === 16
+        ? '16장 · 꼭짓점: 칸의 네 꼭짓점이 땅인지 빈 곳인지만 보고 이어 붙입니다. 그릴 장 수가 적습니다.'
+        : '47장 · 여덟 이웃: 둘레 여덟 칸을 보고 이어 붙입니다. 한 칸 폭 길과 안쪽 모서리까지 따로 그려 경계가 더 자연스럽습니다.'}</p>
       {(['upper', 'lower'] as const).map((side) => {
         const chosen = form[`${side}Asset`]
         const choices = chosen && !usable.some((item) => item.version?.hash === chosen.version?.hash && item.assetId === chosen.assetId)
@@ -106,6 +110,7 @@ export function TileFields({ kind, form, profile, outputs, onChange }: {
           onChange={(e) => onChange({ ...form, [side]: e.target.value })} /> : null}
       </div>
       })}
+      <p className="hint">위 재질은 캐릭터가 서는 땅, 아래 재질은 땅이 없는 곳에 보이는 바닥(물, 구덩이 등)입니다. 확정한 재질 에셋을 고르거나 말로 설명합니다.</p>
       <fieldset className="tile-motion-pick">
         <legend>움직임</legend>
         <div className="seg" role="group" aria-label="움직임">
@@ -117,7 +122,7 @@ export function TileFields({ kind, form, profile, outputs, onChange }: {
           : '물이나 용암처럼 한쪽 재질이 흐르게 하려면 「흐르는 물」을 고릅니다.'}</p>
       </fieldset>
       {unavailable.map(({ assetId, name, output }) => <p className="hint" key={assetId}>
-        {name} · {output?.shape === 'picture' ? `한 칸 크기 ${output.width}px라 고를 수 없습니다.` : '05 마무리를 확정해야 고를 수 있습니다.'}
+        {name} · {output?.shape === 'picture' ? `한 칸 크기 ${output.width}px라 고를 수 없습니다.` : '마무리를 확정해야 고를 수 있습니다.'}
       </p>)}
     </> : null}
     {kind === 'wall' ? <>

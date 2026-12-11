@@ -38,6 +38,7 @@ async function open(): Promise<{ app: ElectronApplication; page: Page; temp: str
     handle('palettes:export-gpl', () => { state.exports += 1; return ok('/tmp/p.gpl') })
   })
   await page.reload()
+  await page.getByRole('tab', { name: '팔레트', exact: true }).click()
   await page.getByRole('region', { name: '팔레트', exact: true }).getByRole('button', { name: '시험 팔레트' }).click()
   await expect(page.locator('h1')).toHaveText('시험 팔레트')
   return { app, page, temp }

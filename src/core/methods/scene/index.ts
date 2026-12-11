@@ -13,11 +13,11 @@ import { readScenePreview } from './preview'
 
 const { model, materials, camera, render, motion } = SCENE_STAGES
 const stages: StageDef[] = [
-  { id: model, label: '01 모델', runner: 'human', inputs: [], candidates: false, editable: true, branch: 'base', autoNext: null },
-  { id: materials, label: '02 재질', runner: 'human', redoRunner: 'ai', inputs: [model], copyInput: true, candidates: false, editable: true, branch: 'base', autoNext: null },
-  { id: camera, label: '03 조명과 카메라', runner: 'human', redoRunner: 'ai', inputs: [materials], copyInput: true, candidates: false, editable: true, branch: 'base', autoNext: null },
-  { id: render, label: '04 렌더', runner: 'script', inputs: [camera], candidates: false, editable: false, branch: 'base', autoNext: null },
-  { id: motion, label: '05 동작', runner: 'script', inputs: [camera], candidates: false, editable: false, branch: 'base', autoNext: null }
+  { id: model, label: '모델', runner: 'human', inputs: [], candidates: false, editable: true, branch: 'base', autoNext: null },
+  { id: materials, label: '재질', runner: 'human', redoRunner: 'ai', inputs: [model], copyInput: true, candidates: false, editable: true, branch: 'base', autoNext: null },
+  { id: camera, label: '조명과 카메라', runner: 'human', redoRunner: 'ai', inputs: [materials], copyInput: true, candidates: false, editable: true, branch: 'base', autoNext: null },
+  { id: render, label: '렌더', runner: 'script', inputs: [camera], candidates: false, editable: false, branch: 'base', autoNext: null },
+  { id: motion, label: '동작', runner: 'script', inputs: [camera], candidates: false, editable: false, branch: 'base', autoNext: null }
 ]
 
 export const sceneMethod: DrawingMethod<SceneDocument> = {
@@ -39,7 +39,7 @@ export const sceneMethod: DrawingMethod<SceneDocument> = {
       const draft = await new StageStore<SceneDocument>(ctx.stage.asset, ctx.stage.id).readDraft()
       const pins = draft.origin?.inputs
       if (!pins || pins.length !== 1 || hashJson(pins[0]) !== hashJson(doc.render.input)) {
-        blockers.push('작업본의 03 입력 판과 렌더에 기록한 판이 다릅니다. 쓸 판에서 다시 렌더해 주세요.')
+        blockers.push('작업본의 조명과 카메라 입력 판과 렌더에 기록한 판이 다릅니다. 쓸 판에서 다시 렌더해 주세요.')
       }
     }
     return blockers
@@ -56,13 +56,13 @@ export const sceneMethod: DrawingMethod<SceneDocument> = {
     return marks.map(({ x, y, width, height, label }) => ({ left: x * scale, top: y * scale, width: width * scale, height: height * scale, label }))
   },
   async output(doc, ctx) {
-    if (!doc.render || ctx.stage?.id !== render) throw new Error('다른 에셋에서 쓸 04 렌더 세트를 먼저 확정해 주세요.')
+    if (!doc.render || ctx.stage?.id !== render) throw new Error('다른 에셋에서 쓸 렌더 세트를 먼저 확정해 주세요.')
     const [blocker] = await checkSceneRenderProvenance(doc, ctx)
     if (blocker) throw new Error(blocker.text)
     return { shape: 'picture-set', set: doc.render.pictureSet }
   },
   async exportFiles() {
-    throw new Error('라이브러리에서 다른 에셋의 입력으로 04 렌더를 고르고 픽셀 또는 2D 에셋에서 마무리한 뒤 게임으로 보내 주세요.')
+    throw new Error('라이브러리에서 다른 에셋의 입력으로 렌더를 고르고 픽셀 또는 2D 에셋에서 마무리한 뒤 게임으로 보내 주세요.')
   }
 }
 

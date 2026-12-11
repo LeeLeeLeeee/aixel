@@ -1,11 +1,37 @@
 .layer-picture-requests {
   width: min(960px, calc(100vw - 40px));
   max-height: calc(100vh - 40px);
-  color: inherit;
-  background: var(--panel, #20232a);
-  border: 1px solid var(--border, #404552);
-  border-radius: 12px;
+  color: #fff;
+  background: #171717;
+  border: 1px solid #262626;
+  border-radius: 10px;
   padding: 20px;
+}
+/* 4-9: the app's own buttons, fields and one orange button, not the system's grey ones. */
+.layer-picture-requests button {
+  background: transparent;
+  color: #fff;
+  border: 1px solid #404040;
+  border-radius: 6px;
+  padding: 6px 12px;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.layer-picture-requests button:hover:not(:disabled) { background: #262626; }
+.layer-picture-requests button:disabled { color: #8f8f8f; cursor: default; }
+.layer-picture-requests button[aria-pressed="true"] { background: #fff; color: #000; border-color: #fff; }
+.layer-picture-requests button.primary { background: #fb794d; border-color: #fb794d; color: #14121a; font-weight: 700; }
+.layer-picture-requests button.primary:disabled { background: #262626; border-color: #262626; color: #8f8f8f; }
+.layer-picture-requests textarea,
+.layer-picture-requests input[type="number"] {
+  padding: 8px 10px;
+  border: 1px solid #404040;
+  border-radius: 6px;
+  background: #0a0a0a;
+  color: #fff;
+  font: inherit;
 }
 
 .layer-picture-requests::backdrop { background: #0009; }
@@ -19,7 +45,6 @@
 }
 .layer-picture-requests > header { justify-content: space-between; }
 .layer-picture-requests h2 { margin: 0 0 8px; }
-.layer-picture-requests [aria-pressed="true"] { border-color: var(--accent, #88baff); }
 .layer-picture-body {
   display: grid;
   grid-template-columns: minmax(200px, 1fr) minmax(250px, 1.25fr);
@@ -33,8 +58,7 @@
   width: 100%;
   box-sizing: border-box;
   resize: vertical;
-  color: inherit;
-  background: var(--bg, #17191e);
+  margin-top: 4px;
 }
 .layer-picture-prompt input { width: 65px; }
 .layer-picture-candidates,
@@ -51,7 +75,8 @@
 .layer-picture-stage {
   margin: 8px 0;
   padding: 8px;
-  background: var(--bg, #17191e);
+  background: #0a0a0a;
+  border-radius: 6px;
 }
 .layer-picture-canvas {
   position: relative;

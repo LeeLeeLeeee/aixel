@@ -51,7 +51,7 @@ type PythonOptions = Parameters<typeof runRigPython>[3]
 
 function hasRig(doc: PixelDocument) {
   const layer = findRigLayer(doc)
-  if (!layer?.skeleton || !layer.parts.length) throw new Error('06 부위에 확정한 뼈대와 부위 그림이 없습니다')
+  if (!layer?.skeleton || !layer.parts.length) throw new Error('부위에 확정한 뼈대와 부위 그림이 없습니다')
   return layer
 }
 

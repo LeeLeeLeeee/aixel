@@ -110,7 +110,7 @@ describe('픽셀 캐릭터 단계', () => {
     expect(confirmed.state).toBe('confirmed')
   })
 
-  it('부위 리그를 고른 캐릭터는 06 부위에서 끝나고, 방향 세트가 있으면 06을 07 방향의 기준으로 삼는다', async () => {
+  it('부위 리그를 고른 캐릭터는 부위에서 끝나고, 방향 세트가 있으면 06을 방향의 기준으로 삼는다', async () => {
     const lib = await tempLibrary()
     await writeJsonAtomic(join(lib.root, 'profiles', 'top.json'), {
       schemaVersion: 1, gameId: 'top', version: 1, view: 'top', tileSize: { width: 16, height: 16 }, referenceHeight: 26, palette: ['#773300', '#ffffff'], style: '낮은 채도', characters: [], items: []

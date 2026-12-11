@@ -313,7 +313,7 @@ export async function writeRigFolder(
   opts: { char: string; frameId: string; moves: RigCellMove[]; base?: string }
 ): Promise<RigFolderFiles> {
   const skeleton = layer.skeleton
-  if (!skeleton) throw new Error('05 관절이 없어 리그 폴더를 쓸 수 없습니다')
+  if (!skeleton) throw new Error('관절이 없어 리그 폴더를 쓸 수 없습니다')
   const symbols = paletteSymbols(doc.palette)
   const placed = new Map((layer.frames[opts.frameId] ?? []).map((p) => [p.partId, p]))
   const shapes = new Map(layer.shapes.map((s) => [s.id, s]))

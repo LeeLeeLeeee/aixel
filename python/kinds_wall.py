@@ -366,7 +366,7 @@ def run(folder, spec, args, review, *, skips=None):
     if not all(row["ok"] for row in checks):
         for row in checks:
             if not row["ok"]:
-                row["text"] += " 04 손질에서 고쳐 주세요."
+                row["text"] += " 손질에서 고쳐 주세요."
         return checks, {}
     high, lows = room_pieces(source, settings)
     walls = room_layout(settings["layout"])

@@ -115,7 +115,7 @@ function characterSource(read: GameCharacterRead, originalPath: string, makerDir
       inputs: [
         ...(registered === null ? [] : [{ purpose: 'registered' as const, paths: [registered], reason: '게임이 읽는 등록 폴더' }]),
         ...[...read.checked.values()].flatMap((labels) => labels.slice(1)).map((path) => ({ purpose: (path.includes('06-parts') ? 'rig' : 'last-edit') as 'rig' | 'last-edit', paths: [path], reason: '마지막 손수정 Aseprite' })),
-        ...(registered === null ? [{ purpose: 'last-edit' as const, paths: [slash(relative(read.game, join(read.makeDir, '04-touch', 'base.png')))], reason: '04 손질의 마지막 그림' }] : [])
+        ...(registered === null ? [{ purpose: 'last-edit' as const, paths: [slash(relative(read.game, join(read.makeDir, '04-touch', 'base.png')))], reason: '손질의 마지막 그림' }] : [])
       ],
       evidence: ['status.json', 'registered-v2.json', 'registered.json'].map((file) => `art/make/${read.name}/${file}`).filter((path) => read.files[path] !== undefined)
     }
@@ -258,7 +258,7 @@ async function surveyGame(game: string): Promise<MigrationSurveyResult> {
     }
     if (!(await exists(join(game, makeDir, '04-touch', 'base.png')))) {
       entries.push({ source: { ...blankSource(makeDir, 'character', make, { mode: 'draft', makerDir: makeDir }), absentPaths: [`${makeDir}/04-touch/base.png`] },
-        status: deferred('prepare', 'missing-source', '04 손질 그림(04-touch/base.png)이 없어 옮길 기준 그림이 없습니다', 'game-workbench에서 04 손질까지 마친 뒤 「다시 조사」를 누르세요.') })
+        status: deferred('prepare', 'missing-source', '손질 그림(04-touch/base.png)이 없어 옮길 기준 그림이 없습니다', 'game-workbench에서 손질까지 마친 뒤 「다시 조사」를 누르세요.') })
       continue
     }
     const surveyed = await surveyCharacter({ kind: 'draft', game, name: make }, makeDir, makeDir)
@@ -501,7 +501,7 @@ async function kindLinks(lib: Library, read: KindRead, root: string, planId: str
   const { data } = read
   if (data.kind === 'item' && data.poses) {
     const holder = await findLinked(lib, root, data.poses.holder, planId, 'character')
-    if (!holder) return { missing: data.poses.holder, why: `아이템의 네 자세(poseSet)를 쥐는 캐릭터가 아직 이 라이브러리에 없습니다: 「${data.poses.holder}」. 06 자세는 들 캐릭터에 이어야 해서 그 캐릭터 없이는 옮기지 않습니다` }
+    if (!holder) return { missing: data.poses.holder, why: `아이템의 네 자세(poseSet)를 쥐는 캐릭터가 아직 이 라이브러리에 없습니다: 「${data.poses.holder}」. 자세는 들 캐릭터에 이어야 해서 그 캐릭터 없이는 옮기지 않습니다` }
     found.holder = holder
   }
   if (data.kind !== 'tileset') return { found }
@@ -707,8 +707,8 @@ async function unverifiedRig(asset: AssetHandle, planned: MigrationPlannedCheck[
     doc.layers.filter(({ kind }) => kind === 'rig-part').map(({ orderOffset: _offset, ...layer }) => layer)]
   if (first && latest && hashJson(rig(first.document)) === hashJson(rig(latest.document))) return []
   const message = first
-    ? '지금 확정한 06 부위가 이전 때 확인한 06 v1과 달라 원본과 같은지 확인하지 못했습니다.'
-    : '원본과 맞춰 본 06 v1이 없어 지금 부위를 확인하지 못했습니다.'
+    ? '지금 확정한 부위가 이전 때 확인한 부위 v1과 달라 원본과 같은지 확인하지 못했습니다.'
+    : '원본과 맞춰 본 부위 v1이 없어 지금 부위를 확인하지 못했습니다.'
   return checks.map(({ check, site }) => ({ check, site, message, unavailable: true }))
 }
 
@@ -717,7 +717,7 @@ async function compareDraft(asset: AssetHandle, read: GameCharacterRead): Promis
   const latest = await new StageStore<PixelDocument>(asset, '04-touch').latestVersion()
   const motion = read.motions[0]
   const against = slash(relative(read.game, join(read.makeDir, '04-touch', 'base.png')))
-  if (!latest) return [{ motion: BASE_PICTURE, frame: null, against, text: '확정한 04 판이 없습니다' }]
+  if (!latest) return [{ motion: BASE_PICTURE, frame: null, against, text: '확정한 손질 판이 없습니다' }]
   const doc = parsePixelDocument(latest.document)
   const cells = countDifferentCells(motion.frames[0], await renderFrame(doc, asset, doc.frames[0].id, PREVIEW_KINDS))
   return cells ? [{ motion: BASE_PICTURE, frame: 1, against, text: cells < 0 ? '크기가 다릅니다' : `${cells}칸이 다릅니다` }] : []

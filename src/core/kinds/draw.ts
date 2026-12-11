@@ -58,7 +58,7 @@ export function prepareKindDraft(stage: string, settings: KindSettings, base: Pi
   if (settings.kind !== 'effect' || redo?.kind === 'reason' || redo?.kind === 'painted') return null
   const { durationMs, frameCount } = settings.effect
   if (cuts && old) {
-    if (cuts.includes(old.frames[0].id)) throw new Error('첫 컷은 02 확정 그림입니다. 두 번째 이후 컷을 골라 주세요.')
+    if (cuts.includes(old.frames[0].id)) throw new Error('첫 컷은 픽셀 단계에서 확정한 그림입니다. 두 번째 이후 컷을 골라 주세요.')
     return structuredClone(old)
   }
   const next = structuredClone(base)

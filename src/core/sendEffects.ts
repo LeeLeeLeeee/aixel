@@ -82,7 +82,8 @@ export async function inspectLayeredEffect(stage: StageStore<PixelDocument>, ver
   }
   const checks: LayeredEffectSendInfo['checks'] = []
   if (!issues.length) {
-    checks.push({ level: 'pass', text: '칠한 칸과 입력 색이 모두 게임 팔레트 안' })
+    checks.push(baked.colors.length ? { level: 'pass', text: '칠한 칸과 입력 색이 모두 게임 팔레트 안' }
+      : { level: 'note', text: '검사 기준 게임과 에셋에 팔레트가 없어 그린 색 그대로 보냄' })
     if (baked.adjusted.length) {
       const count = baked.adjusted.reduce((sum, { count }) => sum + count, 0)
       checks.push({

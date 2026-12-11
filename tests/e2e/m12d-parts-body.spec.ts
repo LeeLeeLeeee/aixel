@@ -23,7 +23,7 @@ const pythonPath = process.env.AIXEL_TEST_PYTHON
 test.skip(!pythonPath, 'AIXEL_TEST_PYTHON needs Pillow and NumPy')
 const MOUSE = resolve('python/tests/fixtures/mouse_2')
 
-test('M12d 06 부위로 몸 틀: 초안 실행 → 몸 틀 열기 → 확정하고 캐릭터에 쓰기 → 모형 작업본', async () => {
+test('M12d 부위로 몸 틀: 초안 실행 → 몸 틀 열기 → 확정하고 캐릭터에 쓰기 → 모형 작업본', async () => {
   test.setTimeout(300_000)
   registerBuiltinMethods()
   const temp = await mkdtemp(join(tmpdir(), 'aixel-e2e-m12d-'))
@@ -76,7 +76,7 @@ test('M12d 06 부위로 몸 틀: 초안 실행 → 몸 틀 열기 → 확정하�
       const at = async (l: Locator) => (await l.boundingBox())!
 
       await button('생쥐').click()
-      await page.locator('.strip-box[title="06 부위"]').click()
+      await page.locator('.strip-box[title="부위"]').click()
       await expect(line).toHaveText('이 캐릭터 그림에 맞춘 몸 틀을 새로 만듭니다(꼬리, 무기 같은 부위 포함)')
       await expect(card).toContainText('아직 몸 틀 초안이 없습니다')
       await expect(open).toBeDisabled()
@@ -167,7 +167,7 @@ test('U7 06 가려진 곳 부위: 이펙트 부위는 고를 수 없음', async 
     try {
       const page = await app.firstWindow()
       await page.getByRole('button', { name: '생쥐', exact: true }).click()
-      await page.locator('.strip-box[title="06 부위"]').click()
+      await page.locator('.strip-box[title="부위"]').click()
       const hidden = page.getByRole('group', { name: '가려진 곳을 그릴 부위' })
       await expect(hidden.getByRole('button', { name: '머리', exact: true })).toHaveCount(1)
     } finally {

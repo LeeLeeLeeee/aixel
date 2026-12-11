@@ -25,6 +25,7 @@ test('palette card and editor: v2 after a color edit, same version on a rename, 
     const page = await app.firstWindow()
     await page.setViewportSize({ width: 1440, height: 900 })
 
+    await page.getByRole('tab', { name: '팔레트', exact: true }).click()
     const card = page.getByRole('region', { name: '팔레트', exact: true })
     await expect(card).toContainText('아직 팔레트가 없습니다')
     await card.getByLabel('새 팔레트 이름').fill('숲')
@@ -70,6 +71,7 @@ test('palette card and editor: v2 after a color edit, same version on a rename, 
 
     // The card shows the new name and v2.
     await page.locator('.top').getByRole('button', { name: '라이브러리' }).click()
+    await page.getByRole('tab', { name: '팔레트', exact: true }).click()
     await expect(card.locator('.pal-row')).toContainText('숲 팔레트')
     await expect(card.locator('.pal-row')).toContainText('v2 · 3색 · 쓰는 에셋 0 · 게임 0')
     if (shots) await card.screenshot({ path: join(shots, '1-card.png') })
@@ -106,6 +108,7 @@ test('the palette card lists unreadable IDs beside healthy palettes and clears t
     await writeFile(path, '{')
     app = await electron.launch({ args: ['.', `--user-data-dir=${join(temp, 'user-data')}`], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
     const page = await app.firstWindow()
+    await page.getByRole('tab', { name: '팔레트', exact: true }).click()
     const card = page.getByRole('region', { name: '팔레트', exact: true })
     const warning = card.getByText(`읽지 못한 팔레트 1개 · ${broken.paletteId}`, { exact: true })
     await expect(card.getByRole('button', { name: '숲', exact: true })).toBeVisible()

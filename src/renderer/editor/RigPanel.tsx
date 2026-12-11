@@ -296,7 +296,7 @@ function PoseSection(props: Props): React.JSX.Element {
       </div>
       <p className="dim-text ed-layer-why">{why ?? '누르면 이 컷의 부위 모양과 자리를 다시 짓습니다. 손수정한 모양은 바꾸지 않습니다'} · 부위를 골라 그림의 회전 손잡이를 끕니다. Shift는 15°씩 돕니다.</p>
       <div className="ed-turn-side">
-        <TurnRow state={props.turn} boxW={84} label="이 컷 자세에서 고른 부위를 ±15° · 1배, 06 기준 모양으로 그림" />
+        <TurnRow state={props.turn} boxW={84} label="이 컷 자세에서 고른 부위를 ±15° · 1배, 부위 단계의 기준 모양으로 그림" />
       </div>
     </section>
   )

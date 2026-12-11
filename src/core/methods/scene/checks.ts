@@ -140,7 +140,7 @@ export async function checkSceneDocument(doc: SceneDocument, ctx: MethodContext,
   }
   const requiredKind = stageId === SCENE_STAGES.render ? 'still' : stageId === SCENE_STAGES.motion ? 'motion' : null
   if (stageId && !requiredKind) {
-    if (doc.render) checks.push(problem('render-stage', '렌더 결과는 04 렌더나 05 동작에 저장해 주세요.'))
+    if (doc.render) checks.push(problem('render-stage', '렌더 결과는 렌더나 동작에 저장해 주세요.'))
     return checks
   }
   if (!doc.render) {
@@ -149,7 +149,7 @@ export async function checkSceneDocument(doc: SceneDocument, ctx: MethodContext,
   }
   const take = doc.takes.find(({ id }) => id === doc.render?.takeId)
   if (take && requiredKind && take.kind !== requiredKind) {
-    checks.push(problem('render-take-kind', requiredKind === 'still' ? '04에는 정지 계획을 렌더해 주세요.' : '05에는 동작 계획을 렌더해 주세요.'))
+    checks.push(problem('render-take-kind', requiredKind === 'still' ? '렌더 단계에는 정지 계획을 렌더해 주세요.' : '동작 단계에는 동작 계획을 렌더해 주세요.'))
   }
   return checks.concat(await checkSceneRenderProvenance(doc, ctx), await checkRender(doc, ctx, pngs))
 }
@@ -164,14 +164,14 @@ export async function checkSceneRenderProvenance(doc: SceneDocument, ctx: Method
   if (ctx.stage) {
     try {
       const { asset } = ctx.stage
-      if (input.assetId !== asset.meta.assetId) throw new Error('같은 에셋의 03 판이 필요합니다.')
+      if (input.assetId !== asset.meta.assetId) throw new Error('같은 에셋의 조명과 카메라 판이 필요합니다.')
       const source = await new StageStore<SceneDocument>(asset, SCENE_STAGES.camera).readVersion(input.version)
       if (documentHash(source.document) !== input.hash || source.documentHash !== input.hash ||
           source.document.render || sceneSettingsHash(source.document) !== render.settingsHash) {
-        throw new Error('저장한 03 판의 장면과 렌더가 다릅니다.')
+        throw new Error('저장한 조명과 카메라 판의 장면과 렌더가 다릅니다.')
       }
     } catch (error) {
-      add('render-input', `렌더의 03 입력 판을 확인해 주세요. ${explanation(error)}`)
+      add('render-input', `렌더의 조명과 카메라 입력 판을 확인해 주세요. ${explanation(error)}`)
     }
   }
   return checks

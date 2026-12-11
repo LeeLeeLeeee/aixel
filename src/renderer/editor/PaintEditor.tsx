@@ -90,7 +90,7 @@ function onCanvas(rect: PaintRect, width: number, height: number): PaintRect {
 export function PaintEditor(props: MethodEditorProps): React.JSX.Element {
   const { root, assetId, stageId } = props.target
   const target = useMemo((): PaintEditorTarget => ({ root, assetId, stageId: PAINT_EDITOR_STAGE }), [root, assetId])
-  if (stageId !== PAINT_EDITOR_STAGE) return <div className="ed-open-note"><button type="button" className="btn" onClick={props.onBack}>라이브러리</button><p>02 다듬기에서 편집기를 열어 주세요.</p></div>
+  if (stageId !== PAINT_EDITOR_STAGE) return <div className="ed-open-note"><button type="button" className="btn" onClick={props.onBack}>라이브러리</button><p>다듬기에서 편집기를 열어 주세요.</p></div>
   return <DraftEditor key={assetId} {...props} target={target} />
 }
 
@@ -499,7 +499,7 @@ function DraftEditor({ target, onBack, onStage }: DraftEditorProps): React.JSX.E
     : compare && !!before && !!comparison?.after
   return (
     <div className="app ed-app pe-app" onKeyDown={key}>
-      <EditorHeader name={view?.name ?? '2D 그림'} stage="02 다듬기" onBack={onBack}>
+      <EditorHeader name={view?.name ?? '2D 그림'} stage="다듬기" onBack={onBack}>
         <span className="ed-run-text">{runWords}</span>
         {onStage && <button type="button" className="ed-toggle pe-head-btn" onClick={onStage}>단계 화면으로</button>}
         <ToggleButton label="전후 비교" on={compare} w={120} set={() => { setComparison(null); setShowResult(null); setCompare(!compare) }} />

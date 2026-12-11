@@ -670,7 +670,7 @@ async function migrateRigStages(
   asset: AssetHandle, game: string, touch: VersionFile<PixelDocument>, base: GameMotion, source: MigrationRig, notes: string[]
 ): Promise<VersionFile<PixelDocument>> {
   const frame = touch.document.frames.find((f) => f.id === touch.document.tags.find((t) => t.name === BASE_PICTURE)?.from)
-  if (!frame || base.count !== 1) throw new Error('06 부위의 기준 그림은 한 컷이어야 합니다')
+  if (!frame || base.count !== 1) throw new Error('부위의 기준 그림은 한 컷이어야 합니다')
   const { layer, colors, moves } = await readRigFolder(source.files, asset, { layerId: 'rig', frameId: frame.id })
   layer.moves = moves
   const palette = [...new Set([...touch.document.palette, ...colors])]

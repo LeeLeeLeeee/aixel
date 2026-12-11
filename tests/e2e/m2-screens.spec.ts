@@ -88,7 +88,7 @@ test('M2: a new character through 01–04, runs, overlap, cancel, upstream chang
     await page.locator('#new-tool').selectOption('codex')
     await shot(page, '1-library-request')
     await page.getByRole('button', { name: '에셋 만들기' }).click()
-    await expect(page.locator('.stage-title h1')).toHaveText('01 디자인')
+    await expect(page.locator('.stage-title h1')).toHaveText('디자인')
 
     // The stand-in codex leaves no pictures, so the first design run fails and says why.
     await expect(page.locator('.card', { hasText: '실행 1 실패' })).toBeVisible({ timeout: 60_000 })
@@ -124,9 +124,9 @@ test('M2: a new character through 01–04, runs, overlap, cancel, upstream chang
     await expect(page.getByRole('button', { name: '시안 2로 확정' })).toBeEnabled()
     await shot(page, '2-0-stage-design')
     await page.getByRole('button', { name: '시안 2로 확정' }).click()
-    await expect(box(page, '01 디자인')).toContainText('v1 확정')
+    await expect(box(page, '디자인')).toContainText('v1 확정')
     // M20 3: confirmed, nothing to confirm: no card fixed at the bottom, so 다시 요청's AI fields are all in view.
-    await expect(page.locator('.todo-next')).toContainText('01 디자인 v1을 확정했습니다')
+    await expect(page.locator('.todo-next')).toContainText('디자인 v1을 확정했습니다')
     await expect(page.locator('.confirm-card')).toHaveCount(0)
     await page.getByRole('button', { name: '다시 요청', exact: true }).scrollIntoViewIfNeeded()
     await expect(page.locator('.card', { hasText: '다시 요청' }).locator('.run-choice')).toBeInViewport({ ratio: 1 })
@@ -135,8 +135,8 @@ test('M2: a new character through 01–04, runs, overlap, cancel, upstream chang
     await expect(page.locator('.versions')).toContainText('v1로 확정함')
 
     // 02 픽셀: the Python script, then accept and confirm; 03 is queued by itself.
-    await box(page, '02 픽셀').click()
-    await expect(page.locator('.card', { hasText: '02 픽셀 실행' })).toBeVisible()
+    await box(page, '픽셀').click()
+    await expect(page.locator('.card', { hasText: '픽셀 실행' })).toBeVisible()
     // M15c: the size is picked from chips (자동 first); typing waits behind 「직접 적기」.
     const size = page.getByRole('group', { name: '그림 칸 크기' })
     await expect(size.getByRole('button', { name: '자동', exact: true })).toHaveAttribute('aria-pressed', 'true')
@@ -146,24 +146,24 @@ test('M2: a new character through 01–04, runs, overlap, cancel, upstream chang
     await page.getByRole('button', { name: '실행', exact: true }).click()
     await expect(page.getByRole('button', { name: '받아들이기' })).toBeEnabled({ timeout: 180_000 })
     await expect(page.locator('.stage-title')).toContainText('스크립트 결과')
-    await expect(page.locator('.pic-tag-left')).toHaveText('01 디자인 v1')
+    await expect(page.locator('.pic-tag-left')).toHaveText('디자인 v1')
     await expect(page.locator('.pic-area .pic-layer').first().locator('img')).toHaveCount(1)
     await expect(page.getByText('바뀐 칸 0개', { exact: true })).toHaveCount(0)
     await expect(page.locator('.pic-summary')).not.toContainText('AI가 받은 작업본')
     await shot(page, '2-3x-pixel-result')
     await page.getByRole('button', { name: '받아들이기' }).click()
     await page.getByRole('button', { name: 'v1로 확정' }).click()
-    await expect(box(page, '02 픽셀')).toContainText('v1 확정')
+    await expect(box(page, '픽셀')).toContainText('v1 확정')
     // M20 4: after confirming, 「할 일」 holds no finding of this stage, so the folded checks say what they hold.
     await expect(page.locator('.checks-folded')).not.toContainText('지적은 위 할 일에 묶어 두었습니다')
     await expect(page.locator('.checks-folded')).toContainText(/지적 \d+개 · 펼쳐서 보기|모두 통과/)
     await shot(page, 'm20-4-pixel-confirmed')
 
-    await box(page, '03 정리').click()
+    await box(page, '정리').click()
     await expect(page.getByRole('button', { name: '받아들이기' })).toBeEnabled({ timeout: 180_000 })
     await page.getByRole('button', { name: '받아들이기' }).click()
     await page.getByRole('button', { name: 'v1로 확정' }).click()
-    await expect(box(page, '03 정리')).toContainText('v1 확정')
+    await expect(box(page, '정리')).toContainText('v1 확정')
     // M20 16: 정리 is the app's script too, so 다시 요청 starts at 처음부터 다시; the reason tab still warns.
     await expect(page.getByRole('tab', { name: '처음부터 다시' })).toHaveAttribute('aria-selected', 'true')
     await shot(page, 'm20-16-clean-redo-default')
@@ -171,8 +171,8 @@ test('M2: a new character through 01–04, runs, overlap, cancel, upstream chang
     await expect(page.getByText('정해진 변환이라 이유만으로는 그림이 바뀌지 않을 수 있습니다.')).toBeVisible()
 
     // 04 손질 starts from 03 v1.
-    await box(page, '04 손질').click()
-    await expect(page.locator('.stage-title')).toContainText('03 정리 v1에서 시작')
+    await box(page, '손질').click()
+    await expect(page.locator('.stage-title')).toContainText('정리 v1에서 시작')
     await shot(page, '2-1-stage-review')
     // A check row marks its cells on the picture and shows the first one enlarged.
     // U2 (27): a character's checks card is folded to a line; 펼치기 shows the rows.
@@ -301,7 +301,7 @@ test('M2: a new character through 01–04, runs, overlap, cancel, upstream chang
 
     // The editor: checks, the stage button in the header.
     await page.getByRole('button', { name: '직접 고치기' }).click()
-    await expect(page.locator('h1')).toContainText('04 손질 · 손질 화면')
+    await expect(page.locator('h1')).toContainText('손질 · 손질 화면')
     await expect(page.getByRole('button', { name: '단계 화면으로' })).toBeVisible()
     await page.getByRole('button', { name: /^검사/ }).click()
     await expect(page.locator('.ed-checks')).toBeVisible()
@@ -338,7 +338,7 @@ test('M2: a new character through 01–04, runs, overlap, cancel, upstream chang
     await editorRun.getByRole('button', { name: '다시 요청', exact: true }).click()
     await expect(editorRun).toHaveCount(0)
     await page.getByRole('button', { name: '단계 화면으로' }).click()
-    await expect(page.locator('.stage-title h1')).toHaveText('04 손질')
+    await expect(page.locator('.stage-title h1')).toHaveText('손질')
     await expect(page.getByRole('button', { name: '받아들이기' })).toBeEnabled({ timeout: 30_000 })
     // U2 (4): 받아들이기 moved up into 「할 일」; the result card still says who ran it.
     await expect(page.locator('.card', { has: page.getByRole('heading', { name: /^실행 \d+ 결과/ }) })).toContainText(`계정 ${account} · 모델 test-editor-model`)
@@ -354,13 +354,13 @@ test('M2: a new character through 01–04, runs, overlap, cancel, upstream chang
     await expect(checksCard.getByRole('button', { name: '다시 검사', exact: true })).toBeDisabled({ timeout: 60_000 })
     await checksCard.getByRole('button', { name: '펼치기' }).click()
     await expect(page.locator('.card', { hasText: '알리기만 하는 검사' })).not.toContainText('다시 검사 필요')
-    await expect(box(page, '04 손질')).not.toContainText('v1 확정')
+    await expect(box(page, '손질')).not.toContainText('v1 확정')
     await shot(page, '2-1j-rechecked')
     await page.getByRole('button', { name: 'v1로 확정' }).click()
-    await expect(box(page, '04 손질')).toContainText('v1 확정')
+    await expect(box(page, '손질')).toContainText('v1 확정')
 
     // The deterministic result keeps 02 v1 and does not enqueue another 03.
-    await box(page, '02 픽셀').click()
+    await box(page, '픽셀').click()
     // M20 16: the app's script stage opens 다시 요청 at 처음부터 다시, where a reason may be left out.
     await expect(page.getByRole('tab', { name: '처음부터 다시' })).toHaveAttribute('aria-selected', 'true')
     await page.getByRole('tab', { name: '이유만 적고 다시' }).click()
@@ -374,49 +374,49 @@ test('M2: a new character through 01–04, runs, overlap, cancel, upstream chang
     await expect(page.locator('.confirm-card')).toHaveCount(0)
     await expect(page.getByRole('button', { name: 'v2로 확정' })).toHaveCount(0)
     expect(await workers('03-clean')).toHaveLength(1)
-    await expect(box(page, '04 손질')).toContainText('v1 확정')
+    await expect(box(page, '손질')).toContainText('v1 확정')
 
     // A different 02 version flows into 03, and 04 says 앞이 바뀜.
-    await box(page, '01 디자인').click()
+    await box(page, '디자인').click()
     await page.locator('.cand').first().click()
     await page.getByRole('button', { name: '시안 1로 확정' }).click()
-    await expect(box(page, '01 디자인')).toContainText('v2 확정')
-    await box(page, '02 픽셀').click()
-    await page.getByRole('button', { name: /01 디자인 v2에서 다시 시작/ }).click()
+    await expect(box(page, '디자인')).toContainText('v2 확정')
+    await box(page, '픽셀').click()
+    await page.getByRole('button', { name: /디자인 v2에서 다시 시작/ }).click()
     await page.getByRole('tab', { name: '처음부터 다시' }).click()
     await page.getByRole('button', { name: '다시 요청', exact: true }).click()
     await expect(page.getByRole('button', { name: '받아들이기' })).toBeEnabled({ timeout: 180_000 })
     await page.getByRole('button', { name: '받아들이기' }).click()
     await page.getByRole('button', { name: 'v2로 확정' }).click()
-    await box(page, '03 정리').click()
+    await box(page, '정리').click()
     await expect(page.getByRole('button', { name: '받아들이기' })).toBeEnabled({ timeout: 180_000 })
     await page.getByRole('button', { name: '받아들이기' }).click()
     await page.getByRole('button', { name: 'v2로 확정' }).click()
-    await box(page, '04 손질').click()
+    await box(page, '손질').click()
     await expect(page.locator('.card', { hasText: '앞 단계가 바뀜' })).toBeVisible({ timeout: 15_000 })
     // The picture compares the two 03 versions; the summary and the message speak of the same two.
-    await expect(page.locator('.pic-summary')).toContainText('03 정리 v1과 v2가 다른 칸')
-    await expect(page.locator('.stage-message')).toContainText('03 정리에 새 판 v2가 생겼습니다')
+    await expect(page.locator('.pic-summary')).toContainText('정리 v1과 v2가 다른 칸')
+    await expect(page.locator('.stage-message')).toContainText('정리에 새 판 v2가 생겼습니다')
     await expect(page.getByRole('button', { name: '밀어 보기' })).toBeDisabled()
     await shot(page, '2-5-stage-changed')
 
     // 02를 고른 채 03만 다시: 03 처음부터 다시 from 02 v1.
-    await box(page, '03 정리').click()
+    await box(page, '정리').click()
     await page.getByRole('tab', { name: '처음부터 다시' }).click()
     await page.locator('select', { has: page.locator('option', { hasText: '최신 판' }) }).selectOption('1')
-    await expect(page.locator('.card', { hasText: '다시 요청' })).toContainText('02 픽셀 v1에서 새로')
+    await expect(page.locator('.card', { hasText: '다시 요청' })).toContainText('픽셀 v1에서 새로')
     await shot(page, '2-x-clean-restart-from-v1')
     await page.getByRole('button', { name: '다시 요청' }).click()
     await expect(page.getByRole('button', { name: '받아들이기' })).toBeEnabled({ timeout: 180_000 })
     await page.getByRole('button', { name: '받아들이기' }).click()
     await page.getByRole('button', { name: 'v3으로 확정' }).click()
-    await expect(box(page, '03 정리')).toContainText('v3 확정')
+    await expect(box(page, '정리')).toContainText('v3 확정')
     const clean = new StageStore<PixelDocument>(await openAsset(lib, assetId), '03-clean')
     const v3 = await clean.readVersion(3)
     expect(v3.inputs.map((i) => `${i.stageId} v${i.version}`)).toEqual(['02-pixel v1'])
 
     await page.getByRole('button', { name: '라이브러리' }).click()
-    await expect(page.locator('table.assets')).toContainText('04 손질')
+    await expect(page.locator('table.assets')).toContainText('손질')
     await expect(page.locator('.lib-state .chip')).toHaveText('앞 단계가 바뀜', { timeout: 15_000 })
     await expect(page.getByRole('button', { name: '앞 단계가 바뀜 1' })).toBeVisible()
     await shot(page, '1-library')

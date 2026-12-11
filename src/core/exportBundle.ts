@@ -1,4 +1,4 @@
-import { directionPartsStage, DIRECTIONS_STAGE, RIG_STAGES } from '../shared/rig'
+import { directionPartsStage, DIRECTIONS_STAGE, RIG_STAGE_LABELS, RIG_STAGES } from '../shared/rig'
 import { randomBytes } from 'node:crypto'
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
@@ -51,12 +51,14 @@ export async function directionsLink(asset: AssetHandle, source: VersionFile<unk
   // M12c: a rig added later moves the bundle from 04 to 06; a 07 drawn on 04 is not silently left out of it.
   if (input.stageId !== source.stageId) {
     const drawn = Object.keys(latest.document.directions?.drawn ?? {}).join(', ') || '없음'
-    const from = input.stageId.slice(0, 2)
-    const to = source.stageId.slice(0, 2)
+    // 4-1: stage names, not numbers (only 손질 and 부위 feed the bundle).
+    const word = (id: string): string => (RIG_STAGE_LABELS as Record<string, string>)[id] ?? (id === '04-touch' ? '손질' : id)
+    const from = word(input.stageId)
+    const to = word(source.stageId)
     return {
       directions: null,
-      stale: `07 v${latest.version}${josa(latest.version, '은', '는')} ${from} v${input.version}에서 그렸고, 묶음은 이제 ${to} v${source.version}에서 나갑니다. ` +
-        `07에서 그린 방향(${drawn})과 뒤집기, 방향별 동작이 빠지지 않게 07을 ${to}에서 다시 확정한 뒤 보내 주세요. 그때까지 게임에는 지난 묶음이 그대로 있습니다.`
+      stale: `방향 v${latest.version}${josa(latest.version, '은', '는')} ${from} v${input.version}에서 그렸고, 묶음은 이제 ${to} v${source.version}에서 나갑니다. ` +
+        `방향 단계에서 그린 방향(${drawn})과 뒤집기, 방향별 동작이 빠지지 않게 방향 단계를 ${to}에서 다시 확정한 뒤 보내 주세요. 그때까지 게임에는 지난 묶음이 그대로 있습니다.`
     }
   }
   if (sameSource(input, { assetId: asset.meta.assetId, stageId: source.stageId, version: source.version, hash: source.documentHash })) return { directions: latest, stale: null }
@@ -68,8 +70,8 @@ export async function directionsLink(asset: AssetHandle, source: VersionFile<unk
   const drawn = Object.keys(latest.document.directions?.drawn ?? {}).join(', ') || '없음'
   return {
     directions: null,
-    stale: `06 v${source.version}의 그림이 07 v${latest.version}${josa(latest.version, '이', '가')} 쓴 06 v${input.version}${josa(input.version, '과', '와')} 달라, 07에서 그린 방향(${drawn})과 뒤집기가 맞지 않습니다. ` +
-      '07을 새 06에서 다시 확정한 뒤 보내 주세요. 그때까지 게임에는 지난 묶음이 그대로 있습니다.'
+    stale: `부위 v${source.version}의 그림이 방향 v${latest.version}${josa(latest.version, '이', '가')} 쓴 부위 v${input.version}${josa(input.version, '과', '와')} 달라, 방향 단계에서 그린 방향(${drawn})과 뒤집기가 맞지 않습니다. ` +
+      '방향 단계를 새 부위 판에서 다시 확정한 뒤 보내 주세요. 그때까지 게임에는 지난 묶음이 그대로 있습니다.'
   }
 }
 
@@ -160,11 +162,11 @@ export async function writeExportBundle(lib: Library, assetId: string, options?:
 
 async function useRigPicture(asset: AssetHandle, out: MethodExport, doc: PixelDocument) {
   const layer = doc.layers.find((layer) => layer.kind === 'rig-part' && layer.parts.length > 0)
-  if (layer?.kind !== 'rig-part') throw new Error('확정한 06 판에 부위 리그가 없습니다')
+  if (layer?.kind !== 'rig-part') throw new Error('확정한 부위 판에 부위 리그가 없습니다')
   const baseFile = out.files.find(({ path }) => path === `${BASE_PICTURE}.png`)
   if (!baseFile) throw new Error('내보낼 기준 그림을 찾을 수 없습니다')
   const picture = await renderFrame(doc, { blobs: asset.blobs }, doc.frames[0].id, BODY_KINDS)
-  if (!picture.data.some((v, i) => i % 4 === 3 && v !== 0)) throw new Error('06 부위를 합친 기준 그림이 비어 있습니다')
+  if (!picture.data.some((v, i) => i % 4 === 3 && v !== 0)) throw new Error('부위를 합친 기준 그림이 비어 있습니다')
   baseFile.bytes = encodePng(finished(asset, doc, picture))
   out.rig = {
     body: layer.skeleton?.body ?? asset.meta.partRig ?? null,
@@ -216,9 +218,9 @@ async function writeLocked(lib: Library, assetId: string, options: ExportOptions
     const joints = version.inputs.find(({ stageId }) => stageId === RIG_STAGES[0])
     const jointVersion = joints && await new StageStore(asset, joints.stageId).readVersion(joints.version)
     const input = jointVersion?.inputs.find(({ stageId }) => stageId === method.exportStage)
-    if (!joints || jointVersion?.documentHash !== joints.hash || !input) throw new Error('06 판이 사용한 04 기준 그림을 찾을 수 없습니다')
+    if (!joints || jointVersion?.documentHash !== joints.hash || !input) throw new Error('부위 판이 사용한 손질 기준 그림을 찾을 수 없습니다')
     baseSource = await new StageStore(asset, input.stageId).readVersion(input.version)
-    if (baseSource.documentHash !== input.hash) throw new Error('06 판이 사용한 04 기준 그림의 해시가 다릅니다')
+    if (baseSource.documentHash !== input.hash) throw new Error('부위 판이 사용한 손질 기준 그림의 해시가 다릅니다')
   }
   const exportKind = method.id === 'pixel' ? kindExporter(asset, options) : undefined
   const kindOut = exportKind && await exportKind(asset, version as VersionFile<PixelDocument>)

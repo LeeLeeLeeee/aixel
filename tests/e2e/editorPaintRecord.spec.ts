@@ -254,7 +254,7 @@ test('칸 편집이 가는 곳: 보통 레이어, 잠긴 레이어, 리그 부�
 
     await launch(lib, temp, async (page) => {
       await page.getByRole('button', { name: '리그 시험', exact: true }).click()
-      await page.getByRole('button', { name: /06 부위/ }).first().click()
+      await page.getByRole('button', { name: /부위/ }).first().click()
       await page.getByRole('button', { name: '동작', exact: true }).click()
       await page.getByRole('button', { name: '팔 걷기', exact: false }).first().click()
       await page.getByRole('button', { name: '편집기에서 손질', exact: true }).click()

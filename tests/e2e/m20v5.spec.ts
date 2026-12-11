@@ -58,7 +58,7 @@ test('bring a GLB to a render with defaults and use the selected drawing with an
       await more.locator('summary').click()
       await button('GLB 가져오기').click()
 
-      await expect(title).toHaveText('01 모델')
+      await expect(title).toHaveText('모델')
       await expect(shortcut).toBeEnabled()
       await expect(page.locator('.pic-area .pic-tag').first()).toHaveText('작업본', { timeout: 20_000 })
       await shot('02-model-stage')
@@ -77,7 +77,7 @@ test('bring a GLB to a render with defaults and use the selected drawing with an
       await expect.poll(async () => (await model.readDraft()).history.done.length).toBe(1)
       await back.click()
       await shortcut.click()
-      await expect(title).toHaveText('01 모델')
+      await expect(title).toHaveText('모델')
       await expect(page.locator('.stage-message')).toContainText('고친 모델이 있습니다')
       expect(await model.listVersions()).toEqual([])
       await edit.click()
@@ -86,7 +86,7 @@ test('bring a GLB to a render with defaults and use the selected drawing with an
       await back.click()
       await shortcut.click()
 
-      await expect(title).toHaveText('04 렌더')
+      await expect(title).toHaveText('렌더')
       await expect(button('받아들이기')).toBeEnabled({ timeout: 20_000 })
       for (const id of [SCENE_STAGES.model, SCENE_STAGES.materials, SCENE_STAGES.camera]) {
         expect(await new StageStore(modelAsset, id).listVersions()).toEqual([1])
@@ -115,7 +115,7 @@ test('bring a GLB to a render with defaults and use the selected drawing with an
       await expect(button('에셋 만들기')).toBeInViewport({ ratio: 1 })
       await shot('05-new-from-render')
       await button('에셋 만들기').click()
-      await expect(title).toHaveText('01 디자인')
+      await expect(title).toHaveText('디자인')
       await expect(page.locator('.cand')).toHaveCount(1)
       await expect(page.locator('.cand')).toContainText('그림 세트 「Kenney-character-a」 v1 · w · 1번째 컷')
       const pixel = await openAsset(lib, (await listAssetIds(lib)).find((id) => id !== fox.meta.assetId && id !== modelAsset.meta.assetId)!)
@@ -188,7 +188,7 @@ test('a render finish leaves the request being written in the library alone', as
       await expect(request).toHaveValue(writing)
 
       await button(asset.meta.name).click()
-      await page.locator('.strip-box[title="04 렌더"]').click()
+      await page.locator('.strip-box[title="렌더"]').click()
       await expect(button('받아들이기')).toBeEnabled()
     } finally {
       await app.close()

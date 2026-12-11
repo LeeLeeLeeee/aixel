@@ -17,7 +17,7 @@ import type { MigrationHold } from '../shared/migration'
 
 /** Stage names people read, as the stage screen shows them (04 손질, 06 부위, 05 마무리). */
 const STAGE_LABELS: Record<string, string> = {
-  '04-touch': '04 손질', [PICTURE_SET_STAGE]: '01 가져오기', ...RIG_STAGE_LABELS, ...TILE_KIND_STAGE_LABELS, ...KIND_STAGE_LABELS
+  '04-touch': '손질', [PICTURE_SET_STAGE]: '가져오기', ...RIG_STAGE_LABELS, ...TILE_KIND_STAGE_LABELS, ...KIND_STAGE_LABELS
 }
 
 /** One row of the library list: everything in words, nothing that needs a colour to understand. */

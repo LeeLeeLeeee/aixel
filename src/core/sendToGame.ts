@@ -107,7 +107,7 @@ export async function inspectLayeredProp(lib: Library, assetId: string, version:
   }
   const stage = new StageStore<PixelDocument>(asset, await exportStageOf(asset))
   const latest = await stage.latestVersion()
-  if (latest?.version !== version) throw new Error('05 마무리의 최신 확정 판을 열어 주세요.')
+  if (latest?.version !== version) throw new Error('마무리의 최신 확정 판을 열어 주세요.')
   const baked = await bakeLayeredProp(asset, latest.document, gameId, true)
   return {
     picture: pngUrl(baked.picture), canvas: baked.manifest.canvas, rows: baked.rows,

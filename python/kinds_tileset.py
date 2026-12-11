@@ -477,7 +477,7 @@ def start(folder, spec, args, review, *, skips=None):
     if not all(row["ok"] for row in confirmed):
         for row in confirmed:
             if not row["ok"]:
-                row["text"] += " 04 손질에서 고쳐 주세요."
+                row["text"] += " 손질에서 고쳐 주세요."
         return confirmed, {}
     extracted, lower = extract(sample, settings)
     atlas = sheet(extracted)

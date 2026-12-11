@@ -28,7 +28,7 @@ def picture_checks(image, spec, width, height, fit="object", *, gaps_block=False
     if gaps_block:
         for row in checks:
             if row["level"] == "block" and not row["ok"]:
-                row["text"] += " 04 손질에서 고쳐 주세요."
+                row["text"] += " 손질에서 고쳐 주세요."
     return checks
 
 

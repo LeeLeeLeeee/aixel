@@ -17,7 +17,7 @@ export async function runMigrate(library: string, folder: string, name: string, 
     }
     if (options.format) throw new Error(`모르는 이전 형식: ${options.format}`)
     const result = await migrateRegistered(lib, folder, name, { gameId: options.profile })
-    const stageLabel = result.stageId === '06-parts' ? '06 부위' : '04 손질'
+    const stageLabel = result.stageId === '06-parts' ? '부위' : '손질'
     console.log(`옮겼습니다: ${result.lock.name} → assetId ${result.assetId}\n${stageLabel} v${result.version} 확정 · 내보내기 판 ${result.exportVersion} · 잠금 파일 ${result.lockPath}`)
     for (const m of result.motions) console.log(`- ${m.name} ${m.frames}컷 · ${m.checkedAgainst.join(', ')}와 픽셀·시간 같음`)
     for (const note of result.notes) console.log(`참고 · ${note}`)

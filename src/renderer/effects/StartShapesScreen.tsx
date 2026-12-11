@@ -71,7 +71,7 @@ export function StartShapesScreen({ root, onBack }: { root: string; onBack: () =
           {list === null ? <p className="hint">{error ?? '읽는 중입니다…'}</p> : null}
           {(list ?? []).map((s, i) => (
             <button key={s.id} type="button" className="start-shape-row" aria-pressed={picked === s.id} onClick={() => setPicked(s.id)}>
-              <EffectThumb effect={effects.get(s.id) ?? null} width={48} height={40} label={s.name} />
+              <EffectThumb effect={effects.get(s.id) ?? null} width={48} height={40} label={s.name} paused />
               <span className="name"><strong>{i + 1} {s.name}</strong>{picked === s.id ? ' ← 고름' : ''}<br />
                 <span className="hint">층 {s.layers.length}개{s.layers.length > 1 || (s.layers[0] ? styleLabel(s.layers[0].style) : '') !== s.name ? ` · ${s.layers.map((l) => styleLabel(l.style)).join(' · ')}` : ''}</span></span>
               <span className={`chip ${s.builtin ? 'chip-wait' : 'chip-mine'}`}>{who(s)}</span>

@@ -44,7 +44,7 @@ test('한 색 여러 장 이펙트를 확정한 뒤 보내면 안내가 뜨고 �
     try {
       const page = await app.firstWindow()
       await page.getByRole('button', { name: '흰 섬광', exact: true }).click()
-      await page.locator('.strip-box[title="05 마무리"]').click()
+      await page.locator('.strip-box[title="마무리"]').click()
       const card = page.locator('.confirm-card')
       const confirm = card.getByRole('button', { name: 'v1로 확정', exact: true })
       await expect(confirm).toBeEnabled()

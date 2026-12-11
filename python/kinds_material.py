@@ -206,7 +206,7 @@ def confirmed_problem(img, settings, colors, skips=None):
     rows = [as_check(row) for row in checks]
     for row in rows:
         if not row["ok"]:
-            row["text"] += " 04 손질에서 고쳐 주세요."
+            row["text"] += " 손질에서 고쳐 주세요."
     return rows, not all(row["ok"] for row in rows)
 
 
@@ -234,11 +234,11 @@ def start(folder, spec, args, review, *, skips=None):
             found = f"요청 {count}장 중 함께 쓸 수 있는 타일 {len(tiles)}장" + ("" if complete else " (일부 조합 검사)")
             worst = (f"{mixed_label(*rejected[1:])} {rejected[0]:.2f} / 1.00"
                      if rejected else "이음새를 비교할 만큼 무늬가 다른 후보가 부족합니다")
-            text = f"{found} · {worst}. 찾은 장수로 만들거나 04 손질에서 그림을 고쳐 주세요."
+            text = f"{found} · {worst}. 찾은 장수로 만들거나 손질에서 그림을 고쳐 주세요."
             failed = as_check({"id": "swatchVariants", "ok": False, "detail": text}, f"{len(tiles)}장 / {count}장")
             return [*rows, failed], {"tiles": [], "found": len(tiles), "failure": {
                 "cause": "design", "result": "견본에서 요청한 장수의 변형을 찾지 못했습니다.", "reason": text,
-                "judgment": "작업본은 04 그림 한 장 그대로입니다.", "next": f"찾은 {len(tiles)}장으로 만들거나 04 손질에서 그림을 고쳐 주세요."}}
+                "judgment": "작업본은 04 그림 한 장 그대로입니다.", "next": f"찾은 {len(tiles)}장으로 만들거나 손질에서 그림을 고쳐 주세요."}}
         cuts = [None, *({"x": int(x), "y": int(y)} for x, y in crops)]
         route = True
     else:

@@ -71,7 +71,7 @@ describe('M12c 부위 리그 없는 캐릭터의 모형', () => {
     expect(fit.ground.x).toBeCloseTo(fitToBox(fit, opaqueBox(picture)!).ground.x - 6.5, 3)
   })
 
-  it('부위 리그 더하기는 모형의 몸으로 05, 06을 넣고, 06을 확정하기 전에는 04 동작과 내보내기를 바꾸지 않는다', async () => {
+  it('부위 리그 더하기는 모형의 몸으로 05, 06을 넣고, 06을 확정하기 전에는 동작과 내보내기를 바꾸지 않는다', async () => {
     const { asset, target, reopen } = await rigless()
     const { stageId } = await createMotion(target(TOUCH), { name: '걷기', description: '천천히 걷기', frameCount: 2, loop: true })
     // A 07 confirmed on 04 before the rig: its directions must not drop out of the 06 bundle unsaid.
@@ -102,8 +102,8 @@ describe('M12c 부위 리그 없는 캐릭터의 모형', () => {
     expect(await exportStageOf(await reopen())).toBe('06-parts')
     const link = await directionsLink(await reopen(), firstParts)
     expect(link.directions).toBeNull()
-    expect(link.stale).toContain('07 v1은 04 v1에서 그렸고, 묶음은 이제 06 v1에서 나갑니다')
-    expect(link.stale).toContain('07을 06에서 다시 확정한 뒤 보내 주세요')
+    expect(link.stale).toContain('방향 v1은 손질 v1에서 그렸고, 묶음은 이제 부위 v1에서 나갑니다')
+    expect(link.stale).toContain('방향 단계를 부위에서 다시 확정한 뒤 보내 주세요')
   })
 
   it('사람형, 네발 말고 다른 몸은 직접 구성 리그와 몸 틀을 그대로 쓴다', async () => {

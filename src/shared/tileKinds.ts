@@ -33,10 +33,10 @@ export const TILE_KIND_STAGE_IDS = [MATERIAL_FINISH_STAGE, TILESET_FINISH_STAGE,
 export type TileKindStageId = (typeof TILE_KIND_STAGE_IDS)[number]
 
 export const TILE_KIND_STAGE_LABELS: Readonly<Record<TileKindStageId, string>> = {
-  [MATERIAL_FINISH_STAGE]: '05 마무리',
-  [TILESET_FINISH_STAGE]: '05 마무리',
-  [WALL_FINISH_STAGE]: '05 마무리',
-  [TILESET_MOTION_STAGE]: '06 움직임'
+  [MATERIAL_FINISH_STAGE]: '마무리',
+  [TILESET_FINISH_STAGE]: '마무리',
+  [WALL_FINISH_STAGE]: '마무리',
+  [TILESET_MOTION_STAGE]: '움직임'
 }
 
 /**

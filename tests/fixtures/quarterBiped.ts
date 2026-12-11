@@ -52,7 +52,7 @@ export async function quarterBiped(lib: Library, pythonPath: string, { ne = true
   await openStage(target(MANNEQUIN_STAGE))
   const draft = await model.readDraft()
   const found = mannequinLayer(draft.document)!
-  await model.saveEdit({ author: 'human', reason: '04 자세', baseHash: documentHash(draft.document), changes: [{ type: 'value', path: ['layers', found.index, 'mannequin'], before: found.layer.mannequin as never, after: fit as never }] })
+  await model.saveEdit({ author: 'human', reason: '자세', baseHash: documentHash(draft.document), changes: [{ type: 'value', path: ['layers', found.index, 'mannequin'], before: found.layer.mannequin as never, after: fit as never }] })
   await confirmStage(target(MANNEQUIN_STAGE), (await openStage(target(MANNEQUIN_STAGE))).draft!.documentHash)
   if (late) await addPartRig(target('04-touch'))
   const run = async (id: string): Promise<void> => {

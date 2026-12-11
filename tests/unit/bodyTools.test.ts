@@ -105,7 +105,7 @@ describe('M12d 몸 틀 도구 (D2)', () => {
 
     // Pressed again for the same character: the same plan, one more undo step.
     expect(await startBodyPlan(lib, { parts: assetId }, '')).toBe(id)
-    expect((await openBodyPlan(lib, id)).undoReason).toBe('규칙 초안(06에서 다시)')
+    expect((await openBodyPlan(lib, id)).undoReason).toBe('규칙 초안(부위에서 다시)')
 
     // Another plan (not started from this 06) is refused; a cut key is refused.
     const other = await startBodyPlan(lib, { example: 'gorilla' }, '고릴라')
@@ -130,9 +130,9 @@ describe('M12d 06에서 몸 틀까지 (D4)', () => {
     expect(before.plan).toBeNull()
 
     await expect(prepareStageRun({ target, task: { kind: 'body' }, worker: { type: 'app', job: 'script', name: '시험' }, seenDraftHash: null }))
-      .rejects.toThrow('06 부위에서 AI로')
+      .rejects.toThrow('부위에서 AI로')
     await expect(prepareStageRun({ target: { ...target, stageId: TOUCH }, task: { kind: 'body' }, worker: claude, seenDraftHash: null }))
-      .rejects.toThrow('06 부위에서 AI로')
+      .rejects.toThrow('부위에서 AI로')
     const prepared = await prepareStageRun({ target, task: { kind: 'body' }, worker: claude, seenDraftHash: null })
     expect(prepared.aiDraft).toBeNull()
     expect(prepared.bodyPlan).toBeTruthy()
@@ -185,7 +185,7 @@ describe('M12d 06에서 몸 틀까지 (D4)', () => {
 })
 
 describe('M13e 몸 틀 버튼: 06 카드와 모형 편집기 중 하나는 켜짐', () => {
-  const COPY_OFF = '두발, 네발 캐릭터는 06 카드의 「부위로 몸 틀 초안 만들기」로 이 캐릭터 그림에 맞춘 몸 틀을 만듭니다(꼬리, 무기 같은 부위 포함)'
+  const COPY_OFF = '두발, 네발 캐릭터는 부위 단계 카드의 「부위로 몸 틀 초안 만들기」로 이 캐릭터 그림에 맞춘 몸 틀을 만듭니다(꼬리, 무기 같은 부위 포함)'
 
   /** The mouse with a confirmed 모형 on 네발; with `pinned`, 05 and 06 again with 05 jointed from that 모형. */
   async function withModel(lib: Library, pinned: boolean): Promise<string> {

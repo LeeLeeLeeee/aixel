@@ -127,6 +127,7 @@ test('M47 5: 몸 틀을 고를 때와 몸 틀 카드에 틀마다 작은 그림'
     await thumbs.getByRole('button', { name: /네발짐승/ }).click()
     await expect(page.locator('#new-part-rig')).toHaveValue('quadruped')
     await expect(thumbs.getByRole('button', { name: /네발짐승/ })).toHaveAttribute('aria-pressed', 'true')
+    await page.getByRole('tab', { name: '몸 틀', exact: true }).click()
     await expect(page.locator('.mannequin-plan-row canvas.body-thumb')).toHaveCount(4)
     expect(await painted(page, '.mannequin-plan-row canvas[data-plan^="humanoid@"]')).toBeGreaterThan(20)
   })
@@ -206,10 +207,13 @@ test('M47 1: 단추 글자는 한 줄이고 1440과 900 폭에서 창 밖으로 
       }
       await page.setViewportSize({ width: 1440, height: 900 })
     }
+    await page.getByRole('tab', { name: '몸 틀', exact: true }).click()
     await expect(page.locator('.mannequin-card')).toBeVisible()
     await sweep('라이브러리')
+    await page.getByRole('tab', { name: /^에셋/ }).click()
+    await sweep('라이브러리 에셋')
     await button(page, '쿼터 두발').click()
-    await page.locator('.strip-box[title="06 부위"]').click()
+    await page.locator('.strip-box[title="부위"]').click()
     await expect(page.locator('.pic-area')).toBeVisible()
     await sweep('부위 단계')
     await page.getByRole('button', { name: '동작', exact: true }).first().click()

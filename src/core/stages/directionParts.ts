@@ -107,7 +107,7 @@ export async function writeDirectionGuides(dir: string, fit: MannequinFit, base:
 /** The picture of one drawn direction in a 07 document. */
 export async function drawnPicture(asset: AssetHandle, doc: PixelDocument, direction: Direction, dither?: Set<number>): Promise<Rgba> {
   const frameId = doc.directions?.drawn[direction]
-  if (!frameId || !doc.frames.some(({ id }) => id === frameId)) throw new Error(`07 방향 판에 ${direction} 방향 그림이 없습니다`)
+  if (!frameId || !doc.frames.some(({ id }) => id === frameId)) throw new Error(`방향 판에 ${direction} 방향 그림이 없습니다`)
   return renderFrame(doc, { blobs: asset.blobs }, frameId, BODY_KINDS, false, dither)
 }
 
@@ -128,11 +128,11 @@ export async function directionInputChange(asset: AssetHandle, direction: Direct
 export async function directionPartsInputs(asset: AssetHandle, inputs: InputRef[], direction: Direction) {
   const pictureRef = inputs.find(({ stageId }) => stageId === DIRECTIONS_STAGE)
   const modelRef = inputs.find(({ stageId }) => stageId === MANNEQUIN_STAGE)
-  if (!pictureRef || !modelRef) throw new Error('07 방향과 모형 단계를 먼저 확정해 주세요')
+  if (!pictureRef || !modelRef) throw new Error('방향과 모형 단계를 먼저 확정해 주세요')
   const directions = (await readPinned(asset, pictureRef)).document
   const model = mannequinLayer((await readPinned(asset, modelRef)).document)
   if (!model) throw new Error('모형 판에 모형이 없습니다')
-  if (!directions.directions) throw new Error('07 방향 판에 방향 목록이 없습니다')
+  if (!directions.directions) throw new Error('방향 판에 방향 목록이 없습니다')
   const dither = new Set<number>()
   const picture = await drawnPicture(asset, directions, direction, dither)
   return { picture, dither, palette: directions.palette, fit: fitFacing(model.layer.mannequin, directions.directions.base, direction) }
@@ -148,7 +148,7 @@ export async function runDirectionParts(prepared: PreparedStageRun, dir: string,
   const kind = asset.meta.partRig
   if (!direction || !baseDocument) throw new Error('실행할 그림이 없습니다')
   // M11b (design v4 4-4): any part character with a 모형, whatever its body plan.
-  if (!kind || !asset.meta.mannequin || !assetBodyPlan(asset.meta)) throw new Error('08 부위는 모형이 있는 부위 캐릭터만 만듭니다')
+  if (!kind || !asset.meta.mannequin || !assetBodyPlan(asset.meta)) throw new Error('부위는 모형이 있는 부위 캐릭터만 만듭니다')
   await assertStageInputs(prepared)
   options.signal?.throwIfAborted()
   const check = prepared.task.kind === 'check'

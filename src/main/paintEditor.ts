@@ -12,7 +12,7 @@ import { pngUrl } from '../core/stages/pictures'
 import { notifyStageChanged } from './stages'
 
 async function store(target: PaintEditorTarget): Promise<StageStore<PaintDocument>> {
-  if (target.stageId !== PAINT_EDITOR_STAGE) throw new Error('02 다듬기의 편집기를 열어 주세요.')
+  if (target.stageId !== PAINT_EDITOR_STAGE) throw new Error('다듬기의 편집기를 열어 주세요.')
   const asset = await openAsset(await openLibrary(target.root), target.assetId)
   if (asset.meta.method !== 'paint') throw new Error('2D 그림 작업본을 열어 주세요.')
   return new StageStore<PaintDocument>(asset, target.stageId)

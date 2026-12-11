@@ -54,10 +54,10 @@ const exportItem: KindEntry['exportFiles'] = async (asset, version) => {
   let iconVersion: VersionFile<PixelDocument> = version
   if (madeFor) {
     const pin = version.inputs.find(({ assetId, stageId }) => assetId === asset.meta.assetId && stageId === ITEM_FINISH_STAGE)
-    if (!pin) throw new Error('06 자세가 사용한 05 마무리 판을 찾을 수 없습니다.')
+    if (!pin) throw new Error('자세가 사용한 마무리 판을 찾을 수 없습니다.')
     const latest = await new StageStore<PixelDocument>(asset, ITEM_FINISH_STAGE).latestVersion()
     if (!latest || latest.version !== pin.version || latest.documentHash !== pin.hash) {
-      throw new Error(`06 자세가 05 마무리 v${pin.version}에서 만들어졌습니다. 06을 다시 확정한 뒤 보내 주세요.`)
+      throw new Error(`자세가 마무리 v${pin.version}에서 만들어졌습니다. 자세를 다시 확정한 뒤 보내 주세요.`)
     }
     iconVersion = latest
   }
@@ -66,7 +66,7 @@ const exportItem: KindEntry['exportFiles'] = async (asset, version) => {
   const iconFinish = iconVersion.document.finish
   if (icon.width !== size || icon.height !== size || iconFinish?.kind !== 'item' ||
     (held ? !iconFinish.grip || !opaque(icon, iconFinish.grip) : iconFinish.grip !== null)) {
-    throw new Error('05 마무리의 아이콘 크기와 잡는 점을 확인해 주세요.')
+    throw new Error('마무리의 아이콘 크기와 잡는 점을 확인해 주세요.')
   }
   const item: ItemJson = { size, grip: iconFinish.grip ? xy(iconFinish.grip) : null }
   const files: Files = [{ path: names.picture, bytes: encodePng(icon) }]
@@ -75,7 +75,7 @@ const exportItem: KindEntry['exportFiles'] = async (asset, version) => {
     const { document: doc } = version
     const finish = doc.finish
     if (finish?.kind !== 'poses' || doc.width !== size || doc.height !== size || doc.frames.length !== WEAPON_POSES.length) {
-      throw new Error('06 자세 문서의 크기와 자세 수를 확인해 주세요.')
+      throw new Error('자세 문서의 크기와 자세 수를 확인해 주세요.')
     }
     const sheet = blankImage(size * WEAPON_POSES.length, size)
     const seen = new Set<string>()
@@ -83,10 +83,10 @@ const exportItem: KindEntry['exportFiles'] = async (asset, version) => {
     for (const [cell, pose] of WEAPON_POSES.entries()) {
       const { frameId, grip, tip } = finish.poses[pose]
       if (!grip || !tip || (grip.x === tip.x && grip.y === tip.y) || seen.has(frameId) || !doc.frames.some(({ id }) => id === frameId)) {
-        throw new Error(`06 자세에서 ${pose}의 컷과 두 점을 확인해 주세요.`)
+        throw new Error(`자세에서 ${pose}의 컷과 두 점을 확인해 주세요.`)
       }
       const image = await picture(asset, doc, frameId)
-      if (!opaque(image, grip) || !opaque(image, tip)) throw new Error(`06 자세에서 ${pose}의 두 점을 그림 위에 놓아 주세요.`)
+      if (!opaque(image, grip) || !opaque(image, tip)) throw new Error(`자세에서 ${pose}의 두 점을 그림 위에 놓아 주세요.`)
       seen.add(frameId)
       paste(sheet, image, cell * size, 0)
       poses[pose] = { cell, grip: xy(grip), tip: xy(tip), angle: WEAPON_POSE_ANGLES[pose] }
@@ -105,7 +105,7 @@ async function exportProp(asset: AssetHandle, { document: doc }: VersionFile<Pix
   const request = await readKindRequest(asset)
   if (request?.settings.kind !== 'prop') throw new Error('소품 제작 설정을 읽을 수 없습니다.')
   const finish = doc.finish
-  if (finish?.kind !== 'prop') throw new Error('05 마무리의 소품 기준점과 영역을 확인해 주세요.')
+  if (finish?.kind !== 'prop') throw new Error('마무리의 소품 기준점과 영역을 확인해 주세요.')
   const { prop } = request.settings
   const value: PropJson = {
     footprint: [prop.footprint.cols, prop.footprint.rows],
@@ -132,13 +132,14 @@ async function exportProp(asset: AssetHandle, { document: doc }: VersionFile<Pix
 async function exportLayeredEffect(asset: AssetHandle, doc: PixelDocument, gameId?: string | null) {
   const baked = await bakeLayeredEffectAsset(asset, doc, gameId)
   if (baked.issues.length) throw new Error(baked.issues.join(' · '))
-  return bundle({ ...doc, palette: baked.colors }, 'effect', [json(KIND_BUNDLE_FILES.effect.json, baked.effect), ...baked.files])
+  // 4-12: with no palette the bake names the colours really drawn, and its issues stopped a count game-workbench refuses.
+  return bundle({ ...doc, palette: baked.palette }, 'effect', [json(KIND_BUNDLE_FILES.effect.json, baked.effect), ...baked.files])
 }
 
 async function exportEffect(asset: AssetHandle, { document: doc }: VersionFile<PixelDocument>, gameId?: string | null) {
   if ((await readKindRequest(asset))?.layered) return exportLayeredEffect(asset, doc, gameId)
   const finish = doc.finish
-  if (finish?.kind !== 'effect') throw new Error('05 마무리의 이펙트 기준점과 반복 설정을 확인해 주세요.')
+  if (finish?.kind !== 'effect') throw new Error('마무리의 이펙트 기준점과 반복 설정을 확인해 주세요.')
   const failed = (await checkEffect(doc, { blobs: asset.blobs }, finish)).find((row) => !row.ok)
   if (failed) throw new Error(failed.text)
   const names = KIND_BUNDLE_FILES.effect
@@ -165,7 +166,7 @@ function tileExporter(options: { resourceRoot?: string; pythonPath?: string }): 
     const request = await readTileRequest(asset)
     if (!request) throw new Error('타일 제작 설정을 읽을 수 없습니다.')
     const finish = version.document.finish
-    if (finish?.kind !== request.settings.kind) throw new Error('05 마무리를 다시 실행하고 확정해 주세요.')
+    if (finish?.kind !== request.settings.kind) throw new Error('마무리를 다시 실행하고 확정해 주세요.')
     return exportTileFiles(asset, version, request.settings, finish, {
       resourceRoot: options.resourceRoot ?? process.cwd(), pythonPath: options.pythonPath, workRoot: join(asset.dir, 'work')
     })

@@ -50,7 +50,7 @@ test('editor draws, undoes, refuses a clashing edit and shows outside edits', as
     setPixel(refImage, 0, 6, '#96a662')
     const refBlob = await ai.asset.blobs.put(encodePng(refImage), 'png')
     const withRef = await ai.readDraft()
-    await ai.applyEdit({ author: 'tool:test', reason: '밑그림', baseHash: documentHash(withRef.document), changes: addReferenceLayer(withRef.document, refBlob, '01 디자인 v2').changes })
+    await ai.applyEdit({ author: 'tool:test', reason: '밑그림', baseHash: documentHash(withRef.document), changes: addReferenceLayer(withRef.document, refBlob, '디자인 v2').changes })
     await ai.commitVersion('human')
 
     const app = await electron.launch({ args: ['.', `--user-data-dir=${join(temp, 'user-data')}`], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
@@ -86,7 +86,7 @@ test('editor draws, undoes, refuses a clashing edit and shows outside edits', as
     expect(await editButton.boundingBox()).toEqual(beforeToggle)
     expect((await openAsset(lib, assetId)).meta.outline).toBe(false)
     await editButton.click()
-    await expect(page.locator('h1')).toContainText('04 손질 · 손질 화면')
+    await expect(page.locator('h1')).toContainText('손질 · 손질 화면')
     const base = (extra.length > 0 ? 1 : 0) + 1
     await expect(page.locator('.ed-history-row')).toHaveCount(base)
 

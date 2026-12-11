@@ -270,7 +270,7 @@ test('timeline picks, draws, puts back, times, duplicates, moves, deletes, plays
     await page.getByRole('checkbox', { name: '컷 3 고르기' }).check()
     await page.getByRole('checkbox', { name: '컷 4 고르기' }).check()
     await expect(page.getByRole('button', { name: '고른 컷만 다시 요청' })).toBeDisabled()
-    await expect(page.getByText('고른 컷만 다시 요청은 동작, 06 자세, 04 프레임 단계에서 합니다')).toBeVisible()
+    await expect(page.getByText('고른 컷만 다시 요청은 동작, 자세, 프레임 단계에서 합니다')).toBeVisible()
     if (shots) await page.screenshot({ path: join(shots, '3-2a-cuts-ticked.png') })
     await page.getByRole('checkbox', { name: '컷 3 고르기' }).uncheck()
     await page.getByRole('checkbox', { name: '컷 4 고르기' }).uncheck()

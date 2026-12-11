@@ -59,7 +59,7 @@ export async function rigRefreshStage(asset: AssetHandle, rig: VersionFile<Pixel
 /** Confirmed library motions ranked by compatibility with the character's 모형. */
 export async function modelOptions(asset: AssetHandle): Promise<{ options: ModelMotionOption[]; why: string | null }> {
   const rig = await new StageStore<PixelDocument>(asset, PARTS).latestVersion()
-  if (!rig) return { options: [], why: '06 부위를 확정하면 내 동작에서 만들 수 있습니다' }
+  if (!rig) return { options: [], why: '부위를 확정하면 내 동작에서 만들 수 있습니다' }
   let fit: MannequinFit
   try {
     fit = (await characterModel(asset, rig)).fit

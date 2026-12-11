@@ -67,7 +67,7 @@ test('프레임 단계: 시간 막대와 이음새, 캐릭터 위 무대에서 �
       const page = await app.firstWindow()
       await page.setViewportSize({ width: 1440, height: 900 })
       await page.getByRole('button', { name: '푸른 불꽃', exact: true }).click()
-      await page.locator('.strip-box[title="04 프레임"]').click()
+      await page.locator('.strip-box[title="프레임"]').click()
       await expect(page.getByRole('region', { name: '시간과 이음새' })).toBeVisible()
       // M34a: 이음새 칸과 그 단추가 1440×900 첫 화면 안에 들어옵니다.
       for (const part of [page.locator('.seam-row'), page.locator('.seam-play')]) {

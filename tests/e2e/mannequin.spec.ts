@@ -118,7 +118,7 @@ test('M10a 모형: 만들기, 부위 고르기, 손잡이와 읽는 값, 범위,
 
       // 모형 만들기: a biped without the stage takes it from 04.
       await button(bipedName).click()
-      await page.locator('.strip-box[title="04 손질"]').click()
+      await page.locator('.strip-box[title="손질"]').click()
       await button('모형 단계 더하기').click()
       await expect(page.locator('.strip-box[title="모형"]')).toBeVisible()
       await page.locator('.strip-box[title="모형"]').click()
@@ -289,8 +289,8 @@ test('M10a 모형: 만들기, 부위 고르기, 손잡이와 읽는 값, 범위,
       await button('판 확정').click()
       await expect(page.locator('.ed-state')).toHaveText('이미 확정한 판입니다.')
       const next = page.getByRole('group', { name: '모형 확정 다음 단계' })
-      await expect(next.getByRole('button', { name: '05 관절' })).toBeVisible()
-      await expect(next.getByRole('button', { name: '06 부위' })).toBeVisible()
+      await expect(next.getByRole('button', { name: '관절' })).toBeVisible()
+      await expect(next.getByRole('button', { name: '부위' })).toBeVisible()
       await shot(page, '08-confirmed')
       await savePngs('biped')
       await button('단계 화면으로').click()
@@ -335,7 +335,7 @@ test('M10a 모형: 만들기, 부위 고르기, 손잡이와 읽는 값, 범위,
       for (const width of [1440, 900]) {
         await page.setViewportSize({ width, height: width === 900 ? 720 : 900 })
         for (const direction of ['오른쪽 위', '왼쪽 아래', '왼쪽 위']) {
-          const strip = page.locator(`.strip-box[title="08 부위(${direction})"] .strong`)
+          const strip = page.locator(`.strip-box[title="부위(${direction})"] .strong`)
           const name = strip.locator('.strip-direction-name')
           await expect(name).toHaveText(`08 ${direction}`)
           const [labelBox, stripBox] = await Promise.all([name.boundingBox(), strip.boundingBox()])
@@ -395,7 +395,7 @@ test('M10a 모형: 만들기, 부위 고르기, 손잡이와 읽는 값, 범위,
       await page.locator('.strip-box[title="모형"]').click()
       const restart = page.locator('.choice', { hasText: '다시 시작' })
       await expect(restart).toContainText('맞춘 값(체형, 자세, 관절 위치 보정, 보는 방향, 배율, 바닥 기준점)은 그대로 가져옵니다')
-      await expect(restart).toContainText('「04에 맞추기」로 다시 맞춥니다')
+      await expect(restart).toContainText('「손질 그림에 맞추기」로 다시 맞춥니다')
       await shot(page, '13-restart-offered')
       await restart.click()
       await button('모형 맞추기').click()

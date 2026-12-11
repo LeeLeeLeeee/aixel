@@ -144,7 +144,7 @@ function SettingsPanel({ onClose }: { onClose: () => void }): React.JSX.Element 
       {draft && settings ? (
         <>
           <label className="field-label" htmlFor="python-path">
-            Python 경로 (02 픽셀, 03 정리 스크립트)
+            Python 경로 (픽셀, 정리 스크립트)
           </label>
           <input id="python-path" className="input" value={draft.pythonPath} onChange={(e) => setEdited({ ...draft, pythonPath: e.target.value })} disabled={saving} />
           <p className="hint">{python === null ? 'Python을 확인하는 중입니다…' : python.ok ? `쓸 수 있음 · ${python.version}` : `쓸 수 없음 · ${python.error}`}</p>

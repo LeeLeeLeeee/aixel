@@ -193,7 +193,7 @@ export function parseSceneTake(value: unknown): SceneTake {
 
 export function parseSceneRenderInput(value: unknown): SceneRenderInputRef {
   const row = asRecord(value, '렌더 입력')
-  if (row.stageId !== SCENE_STAGES.camera) throw new Error('렌더 입력은 03 조명과 카메라 판이어야 합니다.')
+  if (row.stageId !== SCENE_STAGES.camera) throw new Error('렌더 입력은 조명과 카메라 판이어야 합니다.')
   return { assetId: sceneId(row.assetId, '렌더 입력 에셋'), stageId: row.stageId, version: asInt(row.version, '렌더 입력 판', 1), hash: parseSceneHash(row.hash, '렌더 입력 해시') }
 }
 

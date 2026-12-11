@@ -105,8 +105,8 @@ test('M20 V1: 렌더 실행 and 게임에 보내기 in 할 일, an item keeps it
 
       // ── 1. 렌더 단계 ──
       await row(page, '여우').getByRole('button', { name: '여우' }).click()
-      await page.locator('.strip-box[title="04 렌더"]').click()
-      await expect(page.locator('.stage-title h1')).toHaveText('04 렌더')
+      await page.locator('.strip-box[title="렌더"]').click()
+      await expect(page.locator('.stage-title h1')).toHaveText('렌더')
       const render = next.getByRole('button', { name: '렌더 실행', exact: true })
       await expect(render).toBeEnabled({ timeout: 15_000 })
       await expect(render).toHaveClass(/btn-primary/)
@@ -126,7 +126,7 @@ test('M20 V1: 렌더 실행 and 게임에 보내기 in 할 일, an item keeps it
       // ── 2. 캐릭터 손질 확정 뒤 보내기 ──
       await page.getByRole('button', { name: '라이브러리' }).click()
       await row(page, '기사').getByRole('button', { name: '기사' }).click()
-      await expect(page.locator('.stage-title h1')).toHaveText('04 손질')
+      await expect(page.locator('.stage-title h1')).toHaveText('손질')
       const send = next.getByRole('button', { name: '게임에 보내기', exact: true })
       await expect(send).toBeEnabled({ timeout: 15_000 })
       await expect(send).toHaveClass(/btn-primary/)
@@ -149,8 +149,8 @@ test('M20 V1: 렌더 실행 and 게임에 보내기 in 할 일, an item keeps it
       // ── 3. 아이템은 할 일이 없어 아래 카드에서 보낸다 ──
       await page.getByRole('button', { name: '라이브러리' }).click()
       await row(page, '상자').getByRole('button', { name: '상자' }).click()
-      await page.locator('.strip-box[title="05 마무리"]').click()
-      await expect(page.locator('.stage-title h1')).toHaveText('05 마무리')
+      await page.locator('.strip-box[title="마무리"]').click()
+      await expect(page.locator('.stage-title h1')).toHaveText('마무리')
       await expect(page.locator('.character-todos')).toHaveCount(0)
       const itemCard = page.locator('.confirm-card')
       const itemSend = itemCard.getByRole('button', { name: '게임에 보내기', exact: true })

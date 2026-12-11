@@ -104,7 +104,7 @@ export interface StageBridge<P extends PreparedRun = PreparedRun, S extends Scri
 
 // ---------- the bridge used without the stages module ----------
 
-const STAGE_LABELS: Record<string, string> = { '01-design': '01 디자인', '02-pixel': '02 픽셀', '03-clean': '03 정리', '04-touch': '04 손질', ...KIND_STAGE_LABELS }
+const STAGE_LABELS: Record<string, string> = { '01-design': '디자인', '02-pixel': '픽셀', '03-clean': '정리', '04-touch': '손질', ...KIND_STAGE_LABELS }
 
 /** A rectangle needs four numbers. Other shapes go in a file so the CLI argument stays short. */
 export async function paintedArea(cells: CellPoint[], dir: string): Promise<string> {
@@ -146,7 +146,7 @@ export async function paintedArea(cells: CellPoint[], dir: string): Promise<stri
 export function taskText(task: RunTask): string {
   if (task.kind === 'check') return `읽기만 하고 답합니다. 질문: ${task.question}\n그림을 고치지 않습니다.`
   if (task.kind === 'stage') return '이 단계의 지침대로 작업본을 고칩니다.'
-  if (task.kind === 'body') return '06 부위로 몸 틀 초안을 짓습니다. 06 작업본은 고치지 않습니다.'
+  if (task.kind === 'body') return '부위로 몸 틀 초안을 짓습니다. 부위 작업본은 고치지 않습니다.'
   if (task.kind === 'bodySketch') throw new Error('몸 그림 실행은 단계 실행이 아닙니다.')
   if (task.kind === 'valueCandidates') throw new Error('값 후보 실행은 단계 실행이 아닙니다.')
   // Method-owned tasks get their prompt from DrawingMethod.runs.prepare.

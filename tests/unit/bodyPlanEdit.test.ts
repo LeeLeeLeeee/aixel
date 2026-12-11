@@ -328,7 +328,7 @@ describe('M11f 몸 틀 편집', () => {
       await openStage(target(MANNEQUIN_STAGE))
       const draft = await model.readDraft()
       const found = mannequinLayer(draft.document)!
-      await model.saveEdit({ author: 'human', reason: '04 자세', baseHash: documentHash(draft.document), changes: [{ type: 'value', path: ['layers', found.index, 'mannequin'], before: found.layer.mannequin as never, after: fit as never }] })
+      await model.saveEdit({ author: 'human', reason: '자세', baseHash: documentHash(draft.document), changes: [{ type: 'value', path: ['layers', found.index, 'mannequin'], before: found.layer.mannequin as never, after: fit as never }] })
       const confirm = async (stageId: string) => confirmStage(target(stageId), (await openStage(target(stageId))).draft!.documentHash)
       const run = async (stageId: string) => {
         const prepared = await prepareStageRun({ target: target(stageId), worker: { type: 'app', job: 'script', name: '스크립트' }, task: { kind: 'stage' }, seenDraftHash: null }, { pythonPath })

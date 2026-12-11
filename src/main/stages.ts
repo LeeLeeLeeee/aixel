@@ -208,16 +208,16 @@ async function confirm(target: StageTarget, hash: string, note?: ConfirmNote | n
     if (!stage.def.autoNext) return stage
     const nextTarget = { ...target, stageId: stage.def.autoNext }
     try {
-      if (!runs) throw new Error('실행기를 열면 03 정리를 실행할 수 있습니다.')
+      if (!runs) throw new Error('실행기를 열면 정리를 실행할 수 있습니다.')
       const next = await openStage(nextTarget)
       const queued = await runs.start({
         target: nextTarget, task: { kind: 'stage' },
         worker: { type: 'app', job: 'script', name: next.def.label },
         seenDraftHash: next.draft?.documentHash ?? null
       })
-      message = queued.ok ? '03 정리를 대기열에 넣었습니다.' : `02 픽셀은 확정했습니다. 03 정리를 대기열에 넣지 못했습니다. ${queued.error}`
+      message = queued.ok ? '정리를 대기열에 넣었습니다.' : `픽셀은 확정했습니다. 정리를 대기열에 넣지 못했습니다. ${queued.error}`
     } catch (error) {
-      message = `02 픽셀은 확정했습니다. 03 정리를 대기열에 넣지 못했습니다. ${messageOf(error)}`
+      message = `픽셀은 확정했습니다. 정리를 대기열에 넣지 못했습니다. ${messageOf(error)}`
     }
     return stage
   }, () => message)

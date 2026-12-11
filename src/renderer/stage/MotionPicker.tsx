@@ -331,7 +331,7 @@ export function MotionPicker({ root, assetId, pick, motions, runs, onStage, onOp
       : job?.running ? '이 동작을 짓는 중입니다.'
         : going ? '다른 동작을 짓는 중입니다. 끝난 뒤 눌러 주세요.' : runChoice.why)
   const tryWhy = card?.problem ?? (busy ? `${busy} 중입니다…` : !card ? none
-    : !dirReady(direction?.dir ?? null) ? `${direction?.label ?? '이 방향'}의 ${direction?.dir ? '08' : '06'} 부위를 확정하면 지어 볼 수 있습니다.` : null)
+    : !dirReady(direction?.dir ?? null) ? `${direction?.label ?? '이 방향'}의 부위를 확정하면 지어 볼 수 있습니다.` : null)
   const travelCells = doc && fit ? Math.round(doc.travel * fit.scale * 10) / 10 : 0
   const total = doc ? motionLength(doc.cuts) : 0
 
@@ -495,7 +495,7 @@ export function MotionPicker({ root, assetId, pick, motions, runs, onStage, onOp
                     {s.state === 'stopped' || s.state === 'built' ? null : <span className="hint"> {s.text}</span>}
                   </li>
                 ))}
-                {j.later.map((dir) => <li key={dir} className="hint">{DIRECTION_WORDS[dir]} · {dirReady(dir) ? '08 부위를 확정했습니다. 「이어서 짓기」로 이 방향을 더합니다' : '08 부위를 확정하면 이 방향 동작을 만들 수 있습니다'}</li>)}
+                {j.later.map((dir) => <li key={dir} className="hint">{DIRECTION_WORDS[dir]} · {dirReady(dir) ? '부위를 확정했습니다. 「이어서 짓기」로 이 방향을 더합니다' : '부위를 확정하면 이 방향 동작을 만들 수 있습니다'}</li>)}
               </ul>
             </div>
           ))}

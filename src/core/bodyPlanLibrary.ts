@@ -128,7 +128,7 @@ async function startFromParts(lib: Library, assetId: string, label: string): Pro
   readBodyPlan(document, name)
   if (existing) {
     const view = await openBodyPlan(lib, existing)
-    await actBodyPlan(lib, existing, { type: 'replace', hash: view.hash, document: { ...document, label: String(view.document.label) }, reason: '규칙 초안(06에서 다시)' })
+    await actBodyPlan(lib, existing, { type: 'replace', hash: view.hash, document: { ...document, label: String(view.document.label) }, reason: '규칙 초안(부위에서 다시)' })
     return existing
   }
   await mkdir(join(planDir(lib, id), 'versions'), { recursive: true })
@@ -403,11 +403,11 @@ export async function partsBodyStatus(asset: AssetHandle): Promise<PartsBodyStat
     parts = source?.input.parts.length ?? 0
     if (!id) return { why, parts, plan: null }
     const view = await openBodyPlan(asset.lib, id)
-    if (!source) return { why, parts, plan: { id, label: view.draft.label, summary: '06을 읽을 수 없어 초안을 검사하지 않았습니다' } }
+    if (!source) return { why, parts, plan: { id, label: view.draft.label, summary: '부위 판을 읽을 수 없어 초안을 검사하지 않았습니다' } }
     const plan = draftPlan(view)
     return { why, parts, plan: { id, label: view.draft.label, summary: partsDraftReport(plan, partsFit(plan, source), source).summary } }
   } catch (error) {
     const text = error instanceof Error ? error.message : String(error)
-    return id ? { why, parts, plan: { id, label: id, summary: `초안을 읽지 못했습니다: ${text}` } } : { why: why ?? `06을 읽지 못했습니다: ${text}`, parts, plan: null }
+    return id ? { why, parts, plan: { id, label: id, summary: `초안을 읽지 못했습니다: ${text}` } } : { why: why ?? `부위 판을 읽지 못했습니다: ${text}`, parts, plan: null }
   }
 }
