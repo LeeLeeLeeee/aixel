@@ -268,7 +268,7 @@ export function TileMotionSetting({ root, assetId, state, setMessage, onChanged,
     const answer = await window.aixelStages.setTilesetMotion({ root, assetId }, on)
     setBusy(false)
     if (!answer.ok) return setMessage(`움직임을 바꾸지 못했습니다: ${answer.error}`)
-    onChanged(on, on ? '단계 끝에 「움직임」을 붙였습니다. 움직임을 처음 확정할 때까지 게임에는 지금처럼 조각 자르기 판을 보냅니다.'
+    onChanged(on, on ? '단계 끝에 「움직임」을 붙였습니다. 움직임을 처음 확정할 때까지 게임에는 지금처럼 마무리 판을 보냅니다.'
       : '「움직임」을 뺐습니다. 만든 판은 남아 있어 다시 켜면 돌아옵니다.')
   }
   return <span className="hint tile-motion-setting">
@@ -278,7 +278,7 @@ export function TileMotionSetting({ root, assetId, state, setMessage, onChanged,
       <button type="button" aria-pressed={state.on} disabled={busy || (!state.on && !!state.why)} onClick={() => !state.on && void turn(true)}>흐르는 물</button>
     </span>
     {asking ? <>
-      {' '}끄면 움직임 단계가 빠지고 게임에는 조각 자르기 판을 보냅니다.
+      {' '}끄면 움직임 단계가 빠지고 게임에는 마무리 판을 보냅니다.
       <button type="button" className="btn btn-sm" onClick={() => void turn(false)}>끄기</button>
       <button type="button" className="btn btn-sm" onClick={() => setAsking(false)}>취소</button>
     </> : state.on ? <button type="button" className="btn btn-sm" onClick={onOpen}>움직임 단계 열기 →</button>

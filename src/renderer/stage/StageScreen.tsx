@@ -784,8 +784,8 @@ function StageBody(p: BodyProps): React.JSX.Element {
     }
     if (upstreamShown && internalUpstream) {
       const c = internalUpstream
-      const used = inputPreview(stages, stage.def.id, c.stageId, c.used.version)
-      const fresh = inputPreview(stages, stage.def.id, c.stageId, c.latest.version)
+      const used = c.pictures?.used ?? inputPreview(stages, stage.def.id, c.stageId, c.used.version)
+      const fresh = c.pictures?.latest ?? inputPreview(stages, stage.def.id, c.stageId, c.latest.version)
       const name = p.labels.get(c.stageId) ?? c.stageId
       const marks = c.changedCells.slice(0, 40).map((cell, i) => ({ key: `u${i}`, cell, label: null, strong: false }))
       return pair({
@@ -1423,6 +1423,8 @@ function StageBody(p: BodyProps): React.JSX.Element {
         </main>
         {/* M37 레이어 편집: 편집기가 자기 값 칸을 가지므로 오른쪽은 검사와 확정만 좁게 둡니다. */}
         <aside className={stage.kindPanel?.layered ? 'stage-side stage-side-narrow' : 'stage-side'}>
+          {/* M52 (4-9): the cards scroll in their own box, so the 확정 card below sits beside them, never over their buttons. */}
+          <div className="stage-side-cards">
           {traits.character ? <CharacterTodos todos={todos} runs={runs} onOpen={p.onTodo}
             next={nextNode} nextPrimary={!!step?.primary} onLook={(todo) => {
               if (todo.focus.kind !== 'check' || !todo.focus.checkKey) return
@@ -1511,6 +1513,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
                 onStage={p.onStage} onMotions={p.onMotions} />
             </section>
           ) : null}
+          </div>
           {sendable ? (step?.kind === 'send' ? (editOnly ? <section className="card confirm-note">{editOnly}</section> : null) :
             <ConfirmCard
               stage={stage}

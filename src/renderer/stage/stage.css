@@ -433,11 +433,20 @@
 .stage-side {
   flex: none;
   width: 464px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 16px 8px;
+}
+/* M52 (4-9): only the cards scroll; the 확정 card after them stays at the bottom without covering them. */
+.stage-side-cards {
+  flex: 1 1 auto;
+  min-height: 0;
   overflow: auto;
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 8px 16px 0;
 }
 .stage-side .card {
   flex: none;
@@ -463,12 +472,11 @@
   font-size: 12px;
 }
 /* 확정 stays in view at the bottom while the cards above scroll. */
-.stage-side .confirm-card {
-  position: sticky;
-  bottom: 0;
-  margin-top: auto;
-  /* 4-9: what scrolls under it fades out above it, so a half-covered row of buttons does not look cut by a card. */
-  box-shadow: 0 -24px 16px -4px #000, 0 8px 0 #000;
+/* 확정 stays in view at the bottom, outside the cards' scroll box; a tall one scrolls inside itself. */
+.stage-side > .confirm-card,
+.stage-side > .confirm-note {
+  max-height: 60%;
+  overflow: auto;
 }
 .card-head {
   display: flex;

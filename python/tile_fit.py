@@ -144,13 +144,42 @@ def tileset_grid(source, settings):
             logical, grid = framed_grid(cut[0], settings)
             faces = sample_mask(settings)
             holes = faces & (logical[..., 3] == 0)
-            if grid["ok"] and (permits_transparent_sky(settings) or holes.sum() < faces.sum() * MARGIN_HOLES):
+            if permits_transparent_sky(settings):
+                # A side view's sky may be left empty by the cut (M44). Two readings come first (M52): the painted area
+                # fills the sample whole inside a margin, so the flat colour was only that margin; or no margin was
+                # found, so the flat colour is a sky painted opaque, kept inside the faces while the rest stays cut.
+                if holes.any():
+                    painted = painted_frame(cut[0], settings)
+                    if painted is not None:
+                        return painted
+                    if grid["ok"] and grid["sourceBounds"] == [0, 0, source_w, source_h]:
+                        logical = logical.copy()
+                        logical[holes] = cut[1]
+                if grid["ok"]:
+                    return logical, grid
+            elif grid["ok"] and holes.sum() < faces.sum() * MARGIN_HOLES:
                 # Inside the sample the margin colour stands for what was drawn there; 05 sorts it by material.
-                if not permits_transparent_sky(settings):
-                    logical = logical.copy()
-                    logical[holes] = cut[1]
+                logical = logical.copy()
+                logical[holes] = cut[1]
                 return logical, grid
     return framed_grid(source, settings)
+
+
+def painted_frame(cut, settings):
+    """The cut picture's painted area read as the sample, when a margin lies on all four sides and that area fills
+    every face; else None (M52: a side view's sky check passes on a margin it cannot see)."""
+    from tileset_geometry import sample_mask
+    ys, xs = np.nonzero(cut[..., 3] > 0)
+    h, w = cut.shape[:2]
+    x1, y1, x2, y2 = xs.min(), ys.min(), xs.max() + 1, ys.max() + 1
+    if x1 == 0 or y1 == 0 or x2 == w or y2 == h:
+        return None
+    logical, grid = framed_grid(cut[y1:y2, x1:x2], settings)
+    if not grid["ok"] or (sample_mask(settings) & (logical[..., 3] == 0)).any():
+        return None
+    bx1, by1, bx2, by2 = grid["sourceBounds"]
+    grid["sourceBounds"] = [int(x1 + bx1), int(y1 + by1), int(x1 + bx2), int(y1 + by2)]
+    return logical, grid
 
 
 def framed_grid(source, settings):

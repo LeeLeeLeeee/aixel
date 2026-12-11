@@ -178,7 +178,13 @@ describe('M37b 레이어 소품 단계', () => {
 
     const changed = await openStage(target('05-prop'))
     expect(changed.state).toBe('upstream-changed')
-    expect(changed.upstream.find(({ key }) => key === '04-layers')?.changedCells).toHaveLength(1)
+    const change = changed.upstream.find(({ key }) => key === '04-layers')
+    expect(change?.changedCells).toHaveLength(1)
+    // M52: the comparison shows the layers laid on the base, so the two sides differ where the cell changed (before: both
+    // sides were the 04-layers versions' base, the same picture).
+    expect(change?.pictures?.used).toMatch(/^data:image\/png;base64,/)
+    const sides = [change!.pictures!.used, change!.pictures!.latest].map((url) => decodePng(Buffer.from(url.split(',')[1], 'base64')))
+    expect(pixelAt(sides[0], spray.x, spray.y)).not.toBe(pixelAt(sides[1], spray.x, spray.y))
     await chooseUpstream(target('05-prop'), '04-layers', 'restart')
     const { document } = await new StageStore<PixelDocument>(asset, '05-prop').readDraft()
     expect(pixelAt(decodePng(await framePng(asset, document)), spray.x, spray.y)).toBe(RED)

@@ -72,7 +72,10 @@ export function useStageChecks({ stage, traits, firstRun, sameAsLatest, runs, ta
   const checkRun = runs.filter((r) => r.target.stageId === stage.def.id && r.task.kind === 'check' && r.worker.type === 'app').sort((a, b) => b.number - a.number)[0] ?? null
   const checking = checkRun !== null && !isEnded(checkRun)
   // Rows judged on another picture say so in their amount (core: recheck.ts staleChecks).
-  const stale = (stage.checks?.checks ?? []).some((c) => c.amount === '다시 검사 필요')
+  // M52-8: a tileset judged before the island picture existed has none; 다시 검사 lays it, so it must not be off.
+  const panel = stage.kindPanel
+  const noIsland = panel?.finish?.kind === 'tileset' && !panel.review.some(({ label }) => label === '이어 붙인 섬')
+  const stale = noIsland || (stage.checks?.checks ?? []).some((c) => c.amount === '다시 검사 필요')
   // 다시 검사 also on finishing stages (05, 06): their 마무리 검사 row says 「다시 검사 필요」 once the draft changed.
   const recheck = !traits.directions && (stage.def.editable || KIND_JUDGED_STAGES.includes(stage.def.id)) && stage.checks && !firstRun ? {
     why: checking ? '검사하는 중입니다…' : busy ? '보내는 중입니다…' : !stage.draft ? '검사할 작업본이 없습니다.' : !stale ? '검사 값이 모두 지금 작업본의 것입니다.' : null,
