@@ -351,7 +351,7 @@ def tile_pixelize(image, spec, run_dir):
     colors = spec["palette"] or suggested_palette(tile_fit.palette_picture(kind, image, settings), spec["maxColors"])
     if not spec["palette"] and spec.get("requiredColors"):
         colors = list(dict.fromkeys([*spec["requiredColors"], *colors]))[:64]
-    result = tile_fit.fit(kind, image, settings, colors)
+    result = tile_fit.fit(kind, image, settings, colors, joined_island(run_dir) if kind == "tileset" else None)
     failure = result.get("failure")
     repairable = result.get("repairable") and not failure
     if failure or not (result["ok"] or repairable):
@@ -369,12 +369,25 @@ def tile_pixelize(image, spec, run_dir):
             if row["id"] in ("wallWidth", "wallOutline") and not row["ok"]:
                 notes.append(check(row["id"], "조각 윤곽" if row["id"] == "wallOutline" else "조각 폭", False,
                                    row["detail"] + " 손질에서 표시된 칸을 고쳐 주세요.", "손질 필요", mask=marks))
+    restored = result.get("restored")
+    if restored is not None and restored.any():
+        count = int(restored.sum())
+        notes.append(check("restore", "띠 밖 되돌림", False, f"경계 띠 밖 {count:,}픽셀을 재질 그대로 되돌렸습니다.",
+                           f"{count:,}픽셀", mask=restored))
     snapped = result.get("snapped")
     if snapped is not None and snapped.any():
         notes.append(snap_note(snapped, spec["kindSpec"][kind]))
     if result.get("swatch") is not None:
         Image.fromarray(np.ascontiguousarray(result["swatch"])).save(run_dir / "swatch.png")
     return result["placed"], colors, plain(result["grid"]), notes
+
+
+def joined_island(run_dir):
+    """M54: the island the app joined from two materials and its band (`island-base.png`, `island-band.png`), or None."""
+    base, band = run_dir / "island-base.png", run_dir / "island-band.png"
+    if not base.exists() or not band.exists():
+        return None
+    return np.array(Image.open(base).convert("RGBA")), np.array(Image.open(band).convert("L")) > 127
 
 
 SNAP_REDRAWN = .15  # above this share of the island the app, not the design, drew the boundary

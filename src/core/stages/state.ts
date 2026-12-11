@@ -5,6 +5,8 @@ import { join } from 'node:path'
 import { CONFIRM_REASON_LIMIT, REASON_CONFIRMABLE_CHECKS, TILESET_MOTION_STAGE, TILE_KIND_STAGE_IDS, tileMotionSettingsProblem } from '../../shared/tileKinds'
 import { pickPictureSet, type ConfirmNote, type PictureSetPick } from '../../shared/assetInputs'
 import { candidateAlphaRule, inputKey, isAssetInputRef, type AssetInputRef } from '../kinds/tileRegistry'
+import { composedIsland } from '../kinds/tileCompose'
+import { wordJosa } from '../../shared/korean'
 import { assetInputOutputChange, assetInputViews, choiceRef, latestAssetInput, pinnedAssetInputs, readAssetInputs, readAssetOutput } from './assetInputs'
 import type { DesignCandidate, StageCheck, StageTarget, StageView, UpstreamChange, UpstreamChoice } from '../../shared/stages'
 import { outlineRule, saveAssetMeta, supportsOutline, type AssetHandle } from '../asset'
@@ -261,16 +263,49 @@ async function seedDesign(ctx: StageContext, pin: AssetInputRef, inputs: InputRe
     note: `그림 세트 「${source.meta.name}」 v${pin.version} · ${direction} · ${frame + 1}번째 컷`, inputs }])
 }
 
+/**
+ * M54: two material sides join into the first 시안 (tool `compose`), picked so the stage can be confirmed at once.
+ * Returns false when a side is described in words.
+ */
+async function seedComposed(ctx: StageContext, inputs: InputRef[]): Promise<boolean> {
+  const tile = await readTileRequest(ctx.asset)
+  if (tile?.settings.kind !== 'tileset') return false
+  const island = await composedIsland(ctx.asset.lib.root, tile.settings.tileset, inputs)
+  if (!island) return false
+  const [added] = await appendCandidates(ctx, [{ bytes: encodePng(island.image), tool: 'compose',
+    note: `${island.names.upper}${wordJosa(island.names.upper, '과', '와')} ${island.names.lower}${wordJosa(island.names.lower, '을', '를')} 섬 모양대로 합쳤습니다`, inputs }])
+  const candidate = (await readCandidates(ctx.asset)).find(({ id }) => id === added.id)!
+  await pickInLock(ctx, candidate)
+  return true
+}
+
 export async function ensureDesign(ctx: StageContext): Promise<void> {
   if (ctx.id !== DESIGN) return
   await graphLock(ctx.asset, async () => {
     if (holdWhy(await readHold(ctx.asset.dir), 'edit')) return
     const inputs = await initialDesignInputs(ctx)
     const design = inputs.find(({ slot }) => slot === 'design')
-    if (!design || (await readCandidates(ctx.asset)).some(({ tool }) => tool === 'asset')) return
+    if (!design) {
+      // Only a new tileset: an older one (M54 before) keeps its candidates and confirmed design as they are.
+      if ((await readCandidates(ctx.asset)).length || await store(ctx).latestVersion()) return
+      await seedComposed(ctx, inputs)
+      return
+    }
+    if ((await readCandidates(ctx.asset)).some(({ tool }) => tool === 'asset')) return
     const view = (await assetInputViews(ctx.asset, inputs)).find(({ slot }) => slot === 'design')
     if (!view?.problem) await seedDesign(ctx, design, inputs)
   })
+}
+
+/** Makes a candidate the 디자인 draft; the caller holds the graph lock. */
+async function pickInLock(ctx: StageContext, candidate: CandidateRecord): Promise<void> {
+  const old = await readDraft(ctx)
+  if (old?.origin?.candidateId === candidate.id) return
+  const doc = pixelDocument(candidate.width, candidate.height, [])
+  doc.layers = [reference('design', `시안 ${candidate.number}`, { hash: candidate.blob, ext: 'png' })]
+  await store(ctx).replaceDraft(doc, 'human', {
+    inputs: candidate.inputs ?? [], startedFrom: null, candidateId: candidate.id, ...(candidate.runId ? { runId: candidate.runId } : {})
+  }, old)
 }
 
 export async function pickCandidate(target: StageTarget, candidateId: string): Promise<StageView> {
@@ -287,13 +322,7 @@ export async function pickCandidate(target: StageTarget, candidateId: string): P
   await graphLock(ctx.asset, async () => {
     const candidate = (await readCandidates(ctx.asset)).find(({ id }) => id === candidateId)
     if (!candidate) throw new Error('선택한 시안을 찾을 수 없습니다')
-    const old = await readDraft(ctx)
-    if (old?.origin?.candidateId === candidateId) return
-    const doc = pixelDocument(candidate.width, candidate.height, [])
-    doc.layers = [reference('design', `시안 ${candidate.number}`, { hash: candidate.blob, ext: 'png' })]
-    await store(ctx).replaceDraft(doc, 'human', {
-      inputs: candidate.inputs ?? [], startedFrom: null, candidateId, ...(candidate.runId ? { runId: candidate.runId } : {})
-    }, old)
+    await pickInLock(ctx, candidate)
   })
   return viewStage(ctx)
 }
@@ -899,6 +928,12 @@ export async function chooseUpstream(target: StageTarget, inputStageId: string, 
         const inputs = used.map((input) => inputKey(input) === inputStageId ? latest :
           previous.find((item) => item.choice === 'restart' && inputKey(item.latest) === inputKey(input))?.latest ?? input)
         await seedDesign(ctx, latest, inputs)
+      }
+      if (choice === 'restart' && (latest.slot === 'upper' || latest.slot === 'lower')) {
+        // M54: a new material version joins again; the old joined 시안 stays in the row.
+        const inputs = used.map((input) => inputKey(input) === inputStageId ? latest :
+          previous.find((item) => item.choice === 'restart' && inputKey(item.latest) === inputKey(input))?.latest ?? input)
+        await seedComposed(ctx, inputs)
       }
       await writeJsonAtomic(designChoicesPath(ctx), [...previous, { choice, latest }])
       return

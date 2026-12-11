@@ -475,8 +475,12 @@ def palette_picture(kind, image, settings):
     return kept if (kept[..., 3] >= ALPHA).any() else image
 
 
-def fit(kind, source, settings, colors):
+def fit(kind, source, settings, colors, keep=None):
     """The material and tileset branches of game-workbench `convert` (wall: kinds_wall.normalize).
+
+    `keep` (M54): (island, band) of a tileset joined from two materials. Outside the band the island's opaque pixels
+    go back in before the boundary snap, so plain tiles stay the materials' and the snap reads their exact colours;
+    "restored" marks the pixels that changed.
 
     Returns {"grid", "logical", "failure"} and, without a failure, {"placed", "checks", "ok", "message", "cause"},
     plus "swatch" for a material whose restored swatch is at least 2×2 tiles (the 02 reference layer `swatch`) and
@@ -529,6 +533,12 @@ def fit(kind, source, settings, colors):
     else:
         from tileset_geometry import fits_check as tileset_fits
         placed, shape_check = fig, tileset_fits(fig, settings)
+        if keep is not None and placed.shape == keep[0].shape:
+            island, band = keep
+            outside = ~band & (island[..., 3] == 255)
+            result["restored"] = outside & (placed != island).any(-1)
+            placed = placed.copy()
+            placed[outside] = island[outside]
     semi = int(((placed[..., 3] > 0) & (placed[..., 3] < 255)).sum())
     tile_alpha, alpha_detail = True, "빈 곳 없이 불투명하게 채움" if material else f"반투명 픽셀 {semi}개"
     if tileset:

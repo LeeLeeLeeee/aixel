@@ -397,7 +397,12 @@ function wordsProblem(choice: TilesetMaterialChoice): string | null {
 
 function sameMaterial(a: TilesetMaterialChoice, b: TilesetMaterialChoice): boolean {
   if (a.source === 'words' && b.source === 'words') return a.description.trim() === b.description.trim()
-  return false
+  return a.source === 'asset' && b.source === 'asset' && a.assetId === b.assetId
+}
+
+/** M54: both sides are confirmed material assets, so the app joins them into the first 시안 instead of an AI drawing. */
+export function tilesetJoinsMaterials(tileset: Pick<TilesetSettings, 'upper' | 'lower'>): boolean {
+  return tileset.upper.source === 'asset' && tileset.lower.source === 'asset'
 }
 
 /** Settings only; whether a chosen material is usable (same tile size, confirmed 05, colour limit) is checked by core. */

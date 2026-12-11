@@ -7,14 +7,16 @@ import { lstat, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs
 import { tmpdir } from 'node:os'
 import { basename, join, resolve } from 'node:path'
 import { promisify } from 'node:util'
-import { REPEAT_LABELS } from '../../shared/tileKinds'
+import { REPEAT_LABELS, tilesetJoinsMaterials } from '../../shared/tileKinds'
 import { DIRECTIONS_STAGE, partsStageDirection } from '../../shared/rig'
 import { MANNEQUIN_STAGE } from '../../shared/mannequin'
 import { SCENE_METHOD } from '../../shared/scene'
 import { openAsset, outlineRule } from '../asset'
 import { candidateAlphaRule, isAssetInputRef, inputKey } from '../kinds/tileRegistry'
 import { tileStageSpec } from '../kinds/tileRun'
-import { tilesetReferencePng, wallReferencePngs } from '../kinds/tileReferences'
+import { bandMaskImage, magnify, tilesetReferencePng, tilesetScale, wallReferencePngs } from '../kinds/tileReferences'
+import { composedIsland } from '../kinds/tileCompose'
+import { wordJosa } from '../../shared/korean'
 import { agyDrawSteps } from './agyDraw'
 import { readAssetOutput, pinnedAssetInputs } from './assetInputs'
 import { KIND_JUDGED_STAGES, type RunScope } from '../../shared/kinds'
@@ -61,7 +63,7 @@ export interface PreparedStageRun {
   spec: CharacterSpec
   prompt: string
   resourceRoot: string
-  design: { count: number; fromCandidate: string | null } | null
+  design: { count: number; fromCandidate: string | null; band?: boolean } | null
   worker: RunStartRequest['worker']
   pythonPath?: string
   scope?: RunScope
@@ -347,7 +349,14 @@ async function startDocument(ctx: StageContext, request: RunStartRequest, draft:
       validatePainted(redo.cells, candidate)
     }
     inputs = await designRunInputs(ctx, candidate?.inputs ?? old?.inputs, latestAtStart)
-    design = { count, fromCandidate }
+    const band = task.kind === 'redo' && task.design?.band === true
+    if (band) {
+      const tile = await readTileRequest(ctx.asset)
+      if (tile?.settings.kind !== 'tileset' || !tilesetJoinsMaterials(tile.settings.tileset) || redo?.kind !== 'reason') {
+        throw new Error('경계 다듬기는 위와 아래가 모두 재질 에셋인 타일셋에서 할 수 있습니다')
+      }
+    }
+    design = { count, fromCandidate, ...(band && { band: true }) }
   } else if (task.kind === 'check') {
     if (!task.question.trim()) throw new Error('확인할 내용을 적어 주세요')
     if (!draft || draft.origin?.pending) throw new Error('확인할 작업본이나 시안을 골라 주세요')
@@ -668,6 +677,15 @@ export async function runPixelStage(prepared: PreparedStageRun, dir: string, opt
   const { characterHeight, maxColors, palette } = prepared.spec.defaults
   const tile = await readTileRequest(ctx.asset)
   const materials = tile?.settings.kind === 'tileset' && fromDesign ? await tileMaterialPictures(prepared) : {}
+  // M54: a tileset joined from two materials gets its island and band, so 02 puts the materials back outside the band.
+  await rm(join(runDir, 'island-base.png'), { force: true })
+  await rm(join(runDir, 'island-band.png'), { force: true })
+  const island = tile?.settings.kind === 'tileset' && fromDesign
+    ? await composedIsland(ctx.asset.lib.root, tile.settings.tileset, await pinnedAssetInputs(ctx.asset, prepared)) : null
+  if (island) {
+    await writeFile(join(runDir, 'island-base.png'), encodePng(island.image))
+    await writeFile(join(runDir, 'island-band.png'), encodePng(bandMaskImage(island.band, island.image.width, island.image.height)))
+  }
   const colorsFromMaterials = Object.values(materials).flatMap(({ palette }) => palette)
   const requiredColors = [...new Set(colorsFromMaterials)]
   const fixedPalette = palette && requiredColors.length ? [...new Set([...palette, ...requiredColors])] : palette
@@ -801,6 +819,22 @@ export async function tileMaterialPictures(prepared: Pick<PreparedStageRun, 'ass
   return materials
 }
 
+/** M54: the 경계 다듬기 rule under the request (the guide's 경계 다듬기 paragraph says the same). */
+const BAND_RULE = '경계 다듬기: 붙인 시안은 앱이 두 재질을 섬 모양대로 합친 그림입니다. 마스크의 흰 칸(두 재질이 만나는 띠) 안만 두 재질이 한 지형처럼 자연스럽게 이어지게 다시 그립니다. 경계선 위치, 섬과 귀퉁이 모양은 그대로 두고, 검은 칸은 픽셀 하나도 바꾸지 않습니다. 시안과 같은 크기, 같은 블록 격자로 두 재질의 색만 씁니다.'
+
+/** A material's first tile repeated 2×2 and magnified to about 384px, so its pattern reads in the reference. */
+function materialSwatch(bytes: Uint8Array): Buffer {
+  const tile = decodePng(bytes)
+  const swatch = blankImage(tile.width * 2, tile.height * 2)
+  for (let y = 0; y < swatch.height; y++) {
+    for (let x = 0; x < swatch.width; x++) {
+      const from = ((y % tile.height) * tile.width + (x % tile.width)) * 4
+      swatch.data.set(tile.data.subarray(from, from + 4), (y * swatch.width + x) * 4)
+    }
+  }
+  return encodePng(magnify(swatch, Math.max(1, Math.round(384 / swatch.width))))
+}
+
 export async function prepareDesignRun(prepared: PreparedStageRun, dir: string): Promise<{ prompt: string; count: number }> {
   const { asset, design, spec } = prepared
   if (!design) throw new Error('이 실행에는 새 시안 요청이 없습니다')
@@ -830,7 +864,8 @@ export async function prepareDesignRun(prepared: PreparedStageRun, dir: string):
     const shape = settings.tileset
     rules.push(`${viewLabel(shape.view)} · 한 칸 ${shape.tileSize}px · 경계 타일 ${shape.layout}장`)
     if (shape.layout === 47) rules.push('섬 오른쪽에 위 재질 변형 견본을 4×4칸으로 그립니다.')
-    await addReference('섬 본보기', 'tileset-ref.png', tilesetReferencePng(shape))
+    // M54 경계 다듬기: the joined island stands in for the guide, so no blue and grey guide is sent with it.
+    if (!design.band) await addReference('섬 본보기', 'tileset-ref.png', tilesetReferencePng(shape))
     const materials = await tileMaterialPictures(prepared)
     const palette = new Set([...(spec.defaults.palette ?? []), ...Object.values(materials).flatMap(({ palette }) => palette)])
     if (palette.size > 64) throw new Error('프로필과 고른 재질의 색을 합치면 64색을 넘습니다.')
@@ -842,8 +877,10 @@ export async function prepareDesignRun(prepared: PreparedStageRun, dir: string):
       const choice = shape[side]
       const material = materials[side]
       if (choice.source === 'words') rules.push(`${label} · ${choice.description}`)
-      if (material) await addReference(`${label} 첫 타일`, `material-${side}.png`, material.bytes)
+      if (material && design.band) await addReference(`${label} 무늬(첫 타일 2×2)`, `material-${side}.png`, materialSwatch(material.bytes))
+      else if (material) await addReference(`${label} 첫 타일`, `material-${side}.png`, material.bytes)
     }
+    if (design.band) rules.push(BAND_RULE)
   } else if (settings?.kind === 'wall') {
     const { tileSize, height, layout } = settings.wall
     rules.push(`쿼터뷰 · 한 칸 ${tileSize}px · 벽 높이 ${height}칸 · 조각 ${layout}장(한 줄에 ${layout / 2}장)`)
@@ -868,7 +905,19 @@ export async function prepareDesignRun(prepared: PreparedStageRun, dir: string):
     await addReference('마네킹 자세', 'mannequin.png', drawPoseGuidePng(bodyPlanFor(plan), await characterView(asset)))
     rules.push(mannequinDesignRule(basename(refs[refs.length - 1].file)))
   }
-  if (design.fromCandidate) {
+  const island = design.band && settings?.kind === 'tileset' ? await composedIsland(asset.lib.root, settings.tileset, prepared.inputs) : null
+  if (design.band && !island) throw new Error('고른 두 재질 판을 읽지 못해 경계를 다듬을 수 없습니다')
+  if (island && settings?.kind === 'tileset') {
+    // The joined island and its band, magnified like the guide, as the 칠한 곳만 다시 pair (m54-design 4절 2).
+    const scale = tilesetScale(settings.tileset)
+    const { width, height } = island.image
+    const file = join(dirPath, 'source-candidate.png')
+    await writeFile(file, encodePng(magnify(island.image, scale)))
+    refs.unshift({ file, name: `다시 그릴 시안 · ${island.names.upper}${wordJosa(island.names.upper, '과', '와')} ${island.names.lower}${wordJosa(island.names.lower, '을', '를')} 합친 섬 (논리 픽셀 하나가 ${scale}×${scale} 블록, 논리 크기 ${width}×${height})` })
+    const maskPath = join(dirPath, 'painted-mask.png')
+    await writeFile(maskPath, encodePng(magnify(bandMaskImage(island.band, width, height), scale)))
+    refs.push({ file: maskPath, name: '흰 칸은 두 재질이 만나는 경계 띠입니다. 흰 칸 안만 다시 그리고 검은 칸은 그대로 둡니다.' })
+  } else if (design.fromCandidate) {
     const candidate = (await readCandidates(asset)).find(({ id }) => id === design.fromCandidate)
     if (!candidate) throw new Error('다시 그릴 시안이 없습니다')
     const file = join(dirPath, 'source-candidate.png')
@@ -889,7 +938,7 @@ export async function prepareDesignRun(prepared: PreparedStageRun, dir: string):
     : '참조 없음: 요청 글만으로 그립니다.'
   const drawingPrompt = [prepared.prompt, rules.join('\n'), references].filter(Boolean).join('\n\n')
   await writeFile(promptFile, `${drawingPrompt}\n`)
-  await writeJsonAtomic(join(dirPath, 'design.json'), { count: design.count, fromCandidate: design.fromCandidate, references: refs })
+  await writeJsonAtomic(join(dirPath, 'design.json'), { count: design.count, fromCandidate: design.fromCandidate, ...(design.band && { band: true }), references: refs })
   const worker = prepared.worker
   const claude = worker.type === 'cli' && worker.choice.tool === 'claude'
   const tileBackground = tile !== null && candidateAlphaRule(tile.fit, 'codex') === 'some-opaque'

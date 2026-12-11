@@ -94,7 +94,7 @@ async function publishMaterial(asset: AssetHandle, color: string) {
   return stage.commitVersion('human')
 }
 
-async function makeTerrain(pair: 'words' | 'same' | 'different' = 'words') {
+async function makeTerrain(pair: 'words' | 'different' = 'words') {
   const lib = await tempLibrary()
   const material = (name: string) => createKindAsset({
     root: lib.root, name, request: name, gameId: null,
@@ -210,18 +210,18 @@ describe('M6b 에셋 입력 연결 (약속 3-5절)', () => {
     await convertTerrain(asset, RED, DARK)
   })
 
-  it.each(['different', 'same'] as const)('6. 재질 자리별로 비교하고 독립적으로 그대로 쓴다 (%s)', async (pair) => {
-    const { asset, upper, settings } = await makeTerrain(pair)
+  // M54: one material on both sides is refused (tilesetSettingsProblem), so the 'same' pair is gone.
+  it('6. 재질 자리별로 비교하고 독립적으로 그대로 쓴다', async () => {
+    const { asset, upper, settings } = await makeTerrain('different')
     const candidate = await drawTerrain(asset, settings)
     await chooseCandidate(asset, candidate.id)
     await publishMaterial(upper, '#36426a')
     const view = await openStage(target(asset))
-    expect(view.upstream.map(({ asset }) => asset?.slot)).toEqual(pair === 'same' ? ['upper', 'lower'] : ['upper'])
+    expect(view.upstream.map(({ asset }) => asset?.slot)).toEqual(['upper'])
     const kept = await chooseUpstream(target(asset), view.upstream[0].key!, 'keep')
-    expect(kept.upstream.map(({ asset }) => asset?.slot)).toEqual(pair === 'same' ? ['lower'] : [])
-    if (pair === 'same') await chooseUpstream(target(asset), kept.upstream[0].key!, 'restart')
+    expect(kept.upstream.map(({ asset }) => asset?.slot)).toEqual([])
     expect((await prepare(target(asset), codex)).inputs).toMatchObject([
-      { slot: 'upper', version: 1 }, { slot: 'lower', version: pair === 'same' ? 2 : 1 }
+      { slot: 'upper', version: 1 }, { slot: 'lower', version: 1 }
     ])
   })
 

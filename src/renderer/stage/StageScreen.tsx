@@ -453,14 +453,25 @@ function StageBody(p: BodyProps): React.JSX.Element {
   const modelWhy = fittedModel === null ? `04 v${touchVersion}에 맞춘 확정 모형이 없습니다. 모형 단계에서 04 v${touchVersion}에 맞춰 확정해 주세요.` : null
   const runInput = input && fittedModel ? { ...input, model: fittedModel.version } : input
   const sendWhy = stageWhy ?? directionWhy ?? tileWhy ?? modelWhy ?? logicalWhy ?? (worker.type === 'cli' ? pickedWorker.why : null)
+  // M54 경계 다듬기: a tileset joined from two materials redraws the band where they meet, from the joined 시안.
+  const designList = stage.design?.candidates ?? []
+  const pickedDesign = designList.find((c) => c.id === stage.design?.pickedId)
+  const bandFrom = pickedDesign?.tool === 'compose' ? pickedDesign
+    : designList.find((c) => c.id === pickedDesign?.fromCandidate && c.tool === 'compose') ?? null
+  const bandTask: RunTask | null = stage.def.candidates && bandFrom ? {
+    kind: 'redo', redo: { kind: 'reason', reason: '두 재질이 만나는 경계 띠만 자연스럽게 다시 그립니다' },
+    design: { count: 2, fromCandidate: bandFrom.id, band: true }
+  } : null
+  const bandWhy = going || waiting ? '이 단계의 실행이 끝난 뒤 다듬을 수 있습니다.' : worker.type === 'cli' ? pickedWorker.why : null
   const send = async (requested: RunTask = requestTask, scriptInput?: number): Promise<void> => {
-    if (scriptInput === undefined ? sendWhy : p.busy || going || waiting) return
+    const band = requested.kind === 'redo' && requested.design?.band === true
+    if (band ? p.busy || bandWhy : scriptInput === undefined ? sendWhy : p.busy || going || waiting) return
     await once(async () => {
       if (worker.type === 'cli') saveTool(worker.choice.tool, pickedWorker.offerBoth ? pickedWorker.both : undefined)
       const started = await window.aixelRuns.startRun({
         target, task: logicalSize && (requested.kind === 'stage' || requested.kind === 'redo') ? { ...requested, logicalSize } : requested,
         worker, seenDraftHash: stage.draft?.documentHash ?? null,
-        ...(pickedWorker.both && stage.def.candidates && requested.kind !== 'check' ? { withAgy: true } : {}),
+        ...(pickedWorker.both && stage.def.candidates && requested.kind !== 'check' && !band ? { withAgy: true } : {}),
         ...((scriptInput ?? inputVersion) !== null ? { inputVersion: scriptInput ?? inputVersion! } : {})
       })
       if (!started.ok) return p.setMessage(started.error)
@@ -1252,9 +1263,18 @@ function StageBody(p: BodyProps): React.JSX.Element {
     ) : (
       <RedoCard stage={stage} form={form} setForm={setForm} input={runInput} scope={scope} before={directionPick ?? gridPick} pick={pick} why={p.busy ? '보내는 중입니다…' : sendWhy} onSend={() => void send()} />
     )
+    // M54: a tileset joined from two materials offers 경계 다듬기 above the redo card; the AI picked there runs it.
+    const band = bandTask ? <section className="card">
+      <h3>경계 다듬기</h3>
+      <p className="hint">두 재질이 만나는 띠만 AI가 다시 그립니다. 띠 밖은 재질 그대로 남습니다. 칠하거나 이유를 적지 않아도 됩니다.</p>
+      <p className="hint">범위: 경계 띠 · 후보 2장 · {workerLabel(worker)}</p>
+      <button type="button" className="btn btn-sm" disabled={p.busy || bandWhy !== null} onClick={() => void send(bandTask)}>경계 다듬기</button>
+      {bandWhy ? <p className="hint hint-warn">{bandWhy}</p> : null}
+    </section> : null
     return (
       <>
         {stopped?.state === 'failed' ? <StoppedCard run={stopped} scope={runScope(stopped)} /> : null}
+        {band}
         {card}
       </>
     )
@@ -1871,7 +1891,7 @@ function Candidates({ stage, redos, backdrop, onPick, disabled }: {
               {version ? <span className="tag-done">v{version}{ro(version)} 확정</span> : null}
             </span>
             <span className="ver-line">
-              {from ? `시안 ${from.number}${josa(from.number, '을', '를')} 다시 요청` : redo ? '다시 요청' : '첫 요청'} · {c.tool === 'human' ? '사람' : c.tool === 'asset' ? '시작할 그림' : RUN_TOOL_LABELS[c.tool as RunTool] ?? c.tool} · {formatDay(c.createdAt)}
+              {from ? `시안 ${from.number}${josa(from.number, '을', '를')} 다시 요청` : redo ? '다시 요청' : '첫 요청'} · {c.tool === 'human' ? '사람' : c.tool === 'asset' ? '시작할 그림' : c.tool === 'compose' ? '재질 합침' : RUN_TOOL_LABELS[c.tool as RunTool] ?? c.tool} · {formatDay(c.createdAt)}
             </span>
             {c.assetInputs?.map(({ slot, label, source, version }) => <span className="ver-line" key={slot}>{label} · {source.name} v{version}</span>)}
             {reason ? <span className="ver-line">요청 이유 「{reason}」</span> : null}

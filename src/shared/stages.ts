@@ -213,6 +213,11 @@ export interface DesignRedo {
   count: number
   /** Redo one candidate (시안 2를 다시 요청), or null for fresh ones from the request text. */
   fromCandidate: string | null
+  /**
+   * M54 「경계 다듬기」: a tileset joined from two materials redraws only the band where they meet. The app sends the
+   * joined island and the band as the 칠한 곳만 다시 pictures; 02 puts the materials back outside the band.
+   */
+  band?: boolean
 }
 
 // ── 01 디자인 시안 ─────────────────────────────────────────

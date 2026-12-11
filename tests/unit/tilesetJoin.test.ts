@@ -1,0 +1,203 @@
+import { readFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { describe, expect, it } from 'vitest'
+import type { AssetInputChoice } from '../../src/shared/assetInputs'
+import type { RunStartRequest, RunTask } from '../../src/shared/runs'
+import type { StageTarget } from '../../src/shared/stages'
+import { tilesetCanvas, tileKindSettingsProblem, type TilesetSettings } from '../../src/shared/tileKinds'
+import type { AssetHandle } from '../../src/core/asset'
+import { tilesetBandWidth, tilesetComposed, tilesetScale } from '../../src/core/kinds/tileReferences'
+import { blankImage, decodePng, encodePng, pixelAt, setPixel } from '../../src/core/png'
+import { StageStore } from '../../src/core/stage'
+import {
+  acceptPixelStage, appendDesignCandidates, chooseUpstream, confirmStage, openStage, prepareDesignRun, prepareStageRun, runPixelStage
+} from '../../src/core/stages'
+import { createKindAsset } from '../../src/core/stages/kinds'
+import { pixelDocument } from '../../src/core/stages/pictures'
+import { tempDir, tempLibrary } from './helpers'
+
+const pythonPath = process.env.AIXEL_TEST_PYTHON
+const codex: RunStartRequest['worker'] = { type: 'cli', choice: { tool: 'codex', account: null, model: null, effort: null } }
+const script: RunStartRequest['worker'] = { type: 'app', job: 'script', name: '픽셀 변환' }
+const target = (asset: AssetHandle, stageId = '01-design'): StageTarget => ({ root: asset.lib.root, assetId: asset.meta.assetId, stageId })
+const GRASS = ['#3c8c3c', '#5aa050']
+const STONE = ['#4a4a52', '#6a6a72']
+const LAKE = ['#2850a0', '#3c64b4']
+
+/** A confirmed 16px material whose first tile is a small two-colour pattern. */
+async function material(root: string, name: string, colors: string[], tileSize = 16) {
+  const { asset } = await createKindAsset({ root, name, request: name, gameId: null,
+    settings: { kind: 'material', material: { tileSize, view: 'top-down', repeat: 'both', variants: 1 } } })
+  await publish(asset, colors, tileSize)
+  return asset
+}
+
+async function publish(asset: AssetHandle, colors: string[], tileSize = 16) {
+  const stage = new StageStore(asset, '05-material')
+  const image = blankImage(tileSize, tileSize)
+  for (let y = 0; y < tileSize; y++) for (let x = 0; x < tileSize; x++) setPixel(image, x, y, colors[(x * 3 + y * 5) % 7 === 0 ? 1 : 0])
+  const document = pixelDocument(tileSize, tileSize, colors, await asset.blobs.put(encodePng(image), 'png'))
+  await stage.replaceDraft(document, 'human', { inputs: [], startedFrom: null }, await stage.hasDraft() ? await stage.readDraft() : null)
+  return stage.commitVersion('human')
+}
+
+async function pin(asset: AssetHandle, slot: string): Promise<AssetInputChoice> {
+  const result = (await new StageStore(asset, '05-material').latestVersion())!
+  const { assetId } = asset.meta
+  return { slot, assetId, version: { assetId, stageId: '05-material', version: result.version, hash: result.documentHash } }
+}
+
+async function tileset(shape: Partial<TilesetSettings> = {}, lowerColors = STONE) {
+  const lib = await tempLibrary()
+  const upper = await material(lib.root, '풀밭', GRASS)
+  const lower = await material(lib.root, '돌바닥', lowerColors)
+  const settings: TilesetSettings = {
+    tileSize: 16, view: 'top-down', layout: 16, upper: { source: 'asset', assetId: upper.meta.assetId },
+    lower: { source: 'asset', assetId: lower.meta.assetId }, ...shape
+  }
+  const pins = [await pin(upper, 'upper'), ...(settings.lower.source === 'asset' ? [await pin(lower, 'lower')] : [])]
+  const { asset } = await createKindAsset({ root: lib.root, name: '풀밭 돌바닥', request: '풀밭과 돌바닥', gameId: null,
+    settings: { kind: 'tileset', tileset: settings }, assetInputs: pins })
+  return { asset, upper, lower, settings }
+}
+
+async function confirmDesign(asset: AssetHandle) {
+  const { draft } = await openStage(target(asset))
+  return confirmStage(target(asset), draft!.documentHash)
+}
+
+const bandTask = (fromCandidate: string): RunTask => ({
+  kind: 'redo', redo: { kind: 'reason', reason: '두 재질이 만나는 경계 띠만 자연스럽게 다시 그립니다' }, design: { count: 2, fromCandidate, band: true }
+})
+
+describe('M54 두 재질로 타일셋', () => {
+  it('두 쪽이 모두 재질이면 디자인 단계에 합친 시안 1장이 골라져 있고 AI 실행은 없다', async () => {
+    const { asset, settings } = await tileset()
+    const view = await openStage(target(asset))
+    expect(view.design!.candidates).toHaveLength(1)
+    const [joined] = view.design!.candidates
+    expect(joined).toMatchObject({ tool: 'compose', runId: null, width: 208, height: 208 })
+    expect(joined.note).toBe('풀밭 v1과 돌바닥 v1을 섬 모양대로 합쳤습니다')
+    expect(view.design!.pickedId).toBe(joined.id)
+    expect(view.draft).not.toBeNull()
+    // The joined island repeats each material from the canvas origin: a plain cell equals the material's first tile.
+    const island = decodePng(await asset.blobs.get({ hash: joined.blob, ext: 'png' }))
+    expect(island.width).toBe(tilesetCanvas(settings).width)
+    const colours = new Set<string>()
+    for (let y = 0; y < island.height; y++) for (let x = 0; x < island.width; x++) colours.add(pixelAt(island, x, y)!)
+    expect([...colours].sort()).toEqual([...GRASS, ...STONE].sort())
+    // Opening again does not add another.
+    expect((await openStage(target(asset))).design!.candidates).toHaveLength(1)
+  })
+
+  it('한쪽이 말로 설명이면 합친 시안이 없다', async () => {
+    const { asset } = await tileset({ lower: { source: 'words', description: '진흙' } })
+    expect((await openStage(target(asset))).design!.candidates).toEqual([])
+  })
+
+  it('시안이 이미 있는 옛 타일셋은 열어도 합친 시안을 더하지 않는다', async () => {
+    const { asset, settings } = await tileset()
+    const image = blankImage(tilesetCanvas(settings).width, tilesetCanvas(settings).height)
+    setPixel(image, 0, 0, GRASS[0])
+    await appendDesignCandidates(target(asset), [{ bytes: encodePng(image), tool: 'codex' }])
+    expect((await openStage(target(asset))).design!.candidates.map(({ tool }) => tool)).toEqual(['codex'])
+  })
+
+  it('재질 새 판으로 다시 시작하면 새 판으로 합친 시안을 더해 고른다', async () => {
+    const { asset, lower } = await tileset()
+    await openStage(target(asset))
+    await confirmDesign(asset)
+    await publish(lower, LAKE)
+    const view = await openStage(target(asset))
+    expect(view.upstream).toMatchObject([{ asset: { slot: 'lower' }, latest: { version: 2 } }])
+    const restarted = await chooseUpstream(target(asset), view.upstream[0].key!, 'restart')
+    const list = restarted.design!.candidates
+    expect(list.map(({ tool }) => tool)).toEqual(['compose', 'compose'])
+    expect(list[1].note).toBe('풀밭 v1과 돌바닥 v2를 섬 모양대로 합쳤습니다')
+    expect(restarted.design!.pickedId).toBe(list[1].id)
+  })
+
+  it('같은 재질을 위와 아래에 고르면 만들지 않는다', () => {
+    const side = { source: 'asset' as const, assetId: 'a' }
+    expect(tileKindSettingsProblem({ kind: 'tileset', tileset: { tileSize: 16, view: 'top-down', layout: 16, upper: side, lower: side } }))
+      .toBe('위와 아래에 서로 다른 재질을 고르거나 설명해 주세요.')
+  })
+
+  it('띠는 재질이 만나는 선을 따라가고 민 타일과 타일 가장자리는 비운다', () => {
+    const grass = blankImage(16, 16)
+    const stone = blankImage(16, 16)
+    for (let i = 0; i < 256; i++) { grass.data.set([60, 140, 60, 255], i * 4); stone.data.set([74, 74, 82, 255], i * 4) }
+    for (const layout of [16, 47] as const) {
+      const settings: TilesetSettings = { tileSize: 16, view: 'top-down', layout, upper: { source: 'asset', assetId: 'a' }, lower: { source: 'asset', assetId: 'b' } }
+      const { image, band } = tilesetComposed(settings, grass, stone)
+      expect(band.some(Boolean)).toBe(true)
+      for (let cy = 0; cy < image.height / 16; cy++) {
+        for (let cx = 0; cx < image.width / 16; cx++) {
+          const colours = new Set<string>()
+          let marked = false
+          for (let y = cy * 16; y < cy * 16 + 16; y++) {
+            for (let x = cx * 16; x < cx * 16 + 16; x++) {
+              colours.add(pixelAt(image, x, y) ?? 'clear')
+              if (!band[y * image.width + x]) continue
+              marked = true
+              // Off the tile's outer pixels, which 05 matches with the neighbour tiles.
+              expect([x % 16, y % 16].some((n) => n === 0 || n === 15)).toBe(false)
+            }
+          }
+          // Only tiles that hold both materials: plain tiles stay the materials'.
+          if (marked) expect(colours.size).toBe(2)
+        }
+      }
+    }
+    expect(tilesetBandWidth({ tileSize: 16 } as TilesetSettings)).toBe(3)
+    expect(tilesetBandWidth({ tileSize: 8 } as TilesetSettings)).toBe(2)
+  })
+
+  it('경계 다듬기는 키운 합친 섬과 띠 마스크를 보내고 섬 본보기는 빼다', async () => {
+    const { asset, settings } = await tileset()
+    const joined = (await openStage(target(asset))).design!.candidates[0]
+    const prepared = await prepareStageRun({ target: target(asset), worker: codex, task: bandTask(joined.id), seenDraftHash: null })
+    expect(prepared.design).toEqual({ count: 2, fromCandidate: joined.id, band: true })
+    const dir = await tempDir()
+    const { prompt } = await prepareDesignRun(prepared, dir)
+    const runFiles = JSON.parse(await readFile(join(dir, 'design.json'), 'utf8'))
+    const names: string[] = runFiles.references.map(({ name }: { name: string }) => name)
+    expect(names).not.toContain('섬 본보기')
+    expect(names[0]).toContain('다시 그릴 시안 · 풀밭 v1과 돌바닥 v1을 합친 섬')
+    expect(names).toContain('위 재질 무늬(첫 타일 2×2)')
+    expect(prompt).toContain('경계 다듬기:')
+    const scale = tilesetScale(settings)
+    const source = decodePng(await readFile(join(dir, 'source-candidate.png')))
+    const mask = decodePng(await readFile(join(dir, 'painted-mask.png')))
+    expect([source.width, mask.width]).toEqual([208 * scale, 208 * scale])
+    const { band } = tilesetComposed(settings, decodePng(await readFile(join(dir, 'reference-auto-001-material-upper.png'))), decodePng(await readFile(join(dir, 'reference-auto-002-material-lower.png'))))
+    let white = 0
+    for (let i = 0; i < mask.width * mask.height; i++) if (mask.data[i * 4] === 255) white++
+    expect(white).toBe(band.reduce((sum, on) => sum + on, 0) * scale * scale)
+  })
+
+  it('말로 설명한 쪽이 있으면 경계 다듬기를 받지 않는다', async () => {
+    const { asset, settings } = await tileset({ lower: { source: 'words', description: '진흙' } })
+    const image = blankImage(tilesetCanvas(settings).width, tilesetCanvas(settings).height)
+    setPixel(image, 0, 0, GRASS[0])
+    const [candidate] = await appendDesignCandidates(target(asset), [{ bytes: encodePng(image), tool: 'codex' }])
+    await expect(prepareStageRun({ target: target(asset), worker: codex, task: bandTask(candidate.id), seenDraftHash: null }))
+      .rejects.toThrow('경계 다듬기는 위와 아래가 모두 재질 에셋인 타일셋에서 할 수 있습니다')
+  })
+
+  it.skipIf(!pythonPath).each([[16, 'top-down'], [47, 'top-down'], [16, 'quarter'], [47, 'quarter']] as const)(
+    '합친 시안은 픽셀 단계를 알림 없이 통과한다 (%s장 %s)', async (layout, view) => {
+    const { asset } = await tileset({ layout, view })
+    await openStage(target(asset))
+    await confirmDesign(asset)
+    const prepared = await prepareStageRun({ target: target(asset, '02-pixel'), worker: script, task: { kind: 'stage' }, seenDraftHash: null }, { pythonPath })
+    const dir = await tempDir()
+    const result = await runPixelStage(prepared, dir)
+    expect(result.checks.filter(({ ok }) => !ok).map(({ id, text }) => `${id}: ${text}`)).toEqual([])
+    expect(result.checks.map(({ id }) => id)).not.toContain('restore')
+    expect(result.checks.map(({ id }) => id)).not.toContain('snap')
+    // 02 reads the 1:1 island as it is: every pixel stays the joined one.
+    expect(await readFile(join(dir, 'result.png')).then(decodePng)).toEqual(await readFile(join(dir, 'island-base.png')).then(decodePng))
+    await acceptPixelStage(prepared, result, 'pixel-test')
+  })
+})

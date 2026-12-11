@@ -16,6 +16,7 @@ import type { EffectTemplate } from '../../shared/effectLayerTemplates'
 import { EFFECT_LAYERED_START, EffectLayeredFields, effectLayeredRequestFor, type EffectLayeredChoice } from './EffectLayeredFields'
 import type { CharacterSize, RigBody } from '../../shared/stageSetup'
 import { wordJosa, wordRo } from '../../shared/korean'
+import { tilesetJoinsMaterials } from '../../shared/tileKinds'
 import { offForNewAsset, offSummary } from '../../shared/checkSettings'
 import { RunChoiceFields, saveTool, useRunChoice } from '../common/RunChoice'
 import { EMPTY_KIND_FORM, KindFields, kindSettings, type KindForm } from './KindFields'
@@ -599,9 +600,14 @@ function NewAsset({ root, bodies, characters, onMade, initialDesign, initialBody
   const defaultName = layersEffect ? (effectChoice.start === 'template' ? effectTemplate?.name : null) ?? '새 레이어 이펙트'
     : valueEffect ? nameFromRequest(request).slice(0, 40) || chosenShape?.name || '새 값 이펙트'
     : nameFromRequest(request) || (renderCut ? `${renderDesign?.choice.name ?? '렌더'} 픽셀` : '')
-  const madeName = name.trim() || defaultName
   const typed = sizeFrom(size)
   const tile = tileKind(kind) ? buildTile(kind, tileForm, chosen, palette.colors) : null
+  // M54: two material sides join into the first 시안 in the app; no AI run, and the request may stay empty.
+  const joined = tile?.settings.kind === 'tileset' && tilesetJoinsMaterials(tile.settings.tileset) && tile.inputs.length === 2
+    && tileForm.upperAsset && tileForm.lowerAsset ? { upper: tileForm.upperAsset.name, lower: tileForm.lowerAsset.name } : null
+  const joinedRequest = joined ? `${joined.upper}${wordJosa(joined.upper, '과', '와')} ${joined.lower} 경계` : ''
+  const madeRequest = request.trim() || joinedRequest
+  const madeName = name.trim() || defaultName || nameFromRequest(joinedRequest)
   // A layered effect keeps only the canvas; its frame fields are fixed (m38 3-1).
   const other = tile ?? (kind === 'character' ? null
     : kindSettings(kind as M6aKind, layersEffect ? { ...kindForm, frameCount: '1', durationMs: '1000', loop: true } : kindForm, chosen))
@@ -668,9 +674,9 @@ function NewAsset({ root, bodies, characters, onMade, initialDesign, initialBody
   )) : modeling ? (busy ? '모델을 검사하는 중입니다…' : glb ? null : 'GLB 파일을 골라 주세요.')
     : importing ? (busy ? '그림을 읽는 중입니다…' : file ? null : 'PNG나 그림 세트 폴더를 골라 주세요.')
     : (painting ? null : paletteWhy) ?? (
-      !request.trim() && !renderCut ? '요청 글을 적어야 만들 수 있습니다.'
+      !madeRequest && !renderCut ? '요청 글을 적어야 만들 수 있습니다.'
         : typed === 'partial' && !other ? '크기는 가로, 세로, 키를 모두 적거나 모두 비워 주세요.'
-        : (painting ? paintWhy : null) ?? layeredPick.why ?? other?.why ?? (busy ? '만드는 중입니다…' : design ? null : pick.why)
+        : (painting ? paintWhy : null) ?? layeredPick.why ?? other?.why ?? (busy ? '만드는 중입니다…' : design || joined ? null : pick.why)
     )
 
   const make = async (): Promise<void> => {
@@ -726,7 +732,7 @@ function NewAsset({ root, bodies, characters, onMade, initialDesign, initialBody
         return
       }
       const assetInputs = [...(tile?.inputs ?? []), ...(design ? [design.choice] : [])]
-      const asked = { root, assetInputs, name: madeName, request: request.trim(), gameId: chosen?.gameId ?? null, profileVersion: chosen?.profileVersion,
+      const asked = { root, assetInputs, name: madeName, request: madeRequest, gameId: chosen?.gameId ?? null, profileVersion: chosen?.profileVersion,
         ...(painting || palette.ref === undefined ? {} : { palette: palette.ref }) }
       const made = other
         ? await window.aixelStageSetup.createAsset({ ...asked, settings: other.settings, ...(painting ? { method: 'paint' } : {}), ...(layeredPick.layered ? { layered: layeredPick.layered } : {}) })
@@ -735,8 +741,8 @@ function NewAsset({ root, bodies, characters, onMade, initialDesign, initialBody
         setError(made.error)
         return void loadProfiles()
       }
-      if (!design) saveTool(pick.choice.tool, pick.offerBoth ? pick.both : undefined)
-      const started = design ? null : await window.aixelRuns.startRun({
+      if (!design && !joined) saveTool(pick.choice.tool, pick.offerBoth ? pick.both : undefined)
+      const started = design || joined ? null : await window.aixelRuns.startRun({
         target: { root, assetId: made.assetId, stageId: '01-design' },
         task: painting ? { kind: 'method', payload: { kind: 'paint-design', count: 3 } } : { kind: 'stage', design: { count: 3 } },
         worker: { type: 'cli', choice: pick.choice },
@@ -1014,7 +1020,7 @@ function NewAsset({ root, bodies, characters, onMade, initialDesign, initialBody
       ) : null}
       <DesignInput outputs={outputs} selected={design} onChange={setDesign} />
       </details>
-      {!design ? <RunChoiceFields pick={pick} toolLabel="시안을 그릴 AI" toolId="new-tool" /> : null}
+      {!design && !joined ? <RunChoiceFields pick={pick} toolLabel="시안을 그릴 AI" toolId="new-tool" /> : null}
       </>}
     </section>
   )
@@ -1028,7 +1034,7 @@ function NewAsset({ root, bodies, characters, onMade, initialDesign, initialBody
           <button type="button" className="btn-primary" aria-describedby="new-asset-why" disabled={why !== null} onClick={() => void make()}>
             {layersEffect ? '레이어 이펙트 만들기' : valueEffect ? '값 이펙트 만들기' : modeling ? 'GLB 가져오기' : importing ? '그림 세트 가져오기' : '에셋 만들기'}
           </button>
-          <p id="new-asset-why" className={error || (why && !busy) ? 'hint hint-warn why-slot' : 'hint why-slot'}>{error ?? why ?? (layersEffect ? '만들면 바로 레이어 편집으로 갑니다.' : valueEffect ? '' : modeling ? '가져온 뒤 모델 단계에서 앞, 위, 바닥을 맞춥니다.' : importing ? '가져온 뒤 첫 단계에서 그림을 확인하고 확정합니다.' : design ? '고른 그림을 디자인 단계의 시안으로 넣습니다.' : '만들면 디자인 단계의 시안 3장부터 받습니다.')}</p>
+          <p id="new-asset-why" className={error || (why && !busy) ? 'hint hint-warn why-slot' : 'hint why-slot'}>{error ?? why ?? (layersEffect ? '만들면 바로 레이어 편집으로 갑니다.' : valueEffect ? '' : modeling ? '가져온 뒤 모델 단계에서 앞, 위, 바닥을 맞춥니다.' : importing ? '가져온 뒤 첫 단계에서 그림을 확인하고 확정합니다.' : design ? '고른 그림을 디자인 단계의 시안으로 넣습니다.' : joined ? '두 재질을 섬 모양대로 합친 시안을 바로 만듭니다. 경계를 다듬고 싶으면 디자인 단계에서 AI에게 맡깁니다.' : '만들면 디자인 단계의 시안 3장부터 받습니다.')}</p>
         </div>
       </div> : null}
     </>

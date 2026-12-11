@@ -111,6 +111,8 @@ export function TileFields({ kind, form, profile, outputs, onChange }: {
       </div>
       })}
       <p className="hint">위 재질은 캐릭터가 서는 땅, 아래 재질은 땅이 없는 곳에 보이는 바닥(물, 구덩이 등)입니다. 확정한 재질 에셋을 고르거나 말로 설명합니다.</p>
+      {/* M54: two material assets join at once; with fewer confirmed, say what gets there. */}
+      {usable.length < 2 ? <p className="hint">확정 재질이 둘이면 앱이 두 재질을 바로 합칩니다. 하나뿐이면 다른 쪽은 말로 설명하거나 재질을 하나 더 확정해 주세요.</p> : null}
       <fieldset className="tile-motion-pick">
         <legend>움직임</legend>
         <div className="seg" role="group" aria-label="움직임">
