@@ -107,7 +107,53 @@ def sample_foreground(source):
     return foreground, bool(flat)
 
 
+MARGIN_SPECK = .02  # rows or columns of a flat margin with fewer off-colour pixels than this are specks, not the sample
+# A cut that leaves more of the sample's faces empty than this took a material for the margin (a lake reaching the
+# canvas edge is about half the faces). Below it the margin colour was painted on a stretch of the outer ring.
+MARGIN_HOLES = .2
+
+
+def margin_cut(source):
+    """M44: an opaque picture on a flat margin colour (image_gen fills the margin) with the margin made transparent,
+    and that colour; or None. Specks in the margin are dropped so they do not widen the sample area."""
+    cut, flat = sample_foreground(source)
+    if not flat or cut.all() or not cut.any():
+        return None
+    h, w = cut.shape
+    ring = np.concatenate((source[0], source[-1], source[:, 0], source[:, -1]))
+    colours, counts = np.unique(ring, axis=0, return_counts=True)
+    background = colours[counts.argmax()]
+    cut &= (cut.sum(axis=1) >= w * MARGIN_SPECK)[:, None] & (cut.sum(axis=0) >= h * MARGIN_SPECK)[None, :]
+    if not cut.any():
+        return None
+    result = source.copy()
+    result[~cut] = 0
+    return result, background
+
+
 def tileset_grid(source, settings):
+    """The logical sample of a tileset picture. A same-ratio opaque picture with a flat margin is cut like a
+    transparent one, unless the cut empties the sample's faces: then the outer colour was a material (a lake
+    reaching the canvas edge), and the picture is read whole as before (M44)."""
+    from tileset_geometry import permits_transparent_sky, sample_canvas, sample_mask
+    w, h = sample_canvas(settings)
+    source_h, source_w = source.shape[:2]
+    if abs(source_w / source_h - w / h) <= (w / h) * SQUARE_TOL and (source[..., 3] > 127).all():
+        cut = margin_cut(source)
+        if cut is not None:
+            logical, grid = framed_grid(cut[0], settings)
+            faces = sample_mask(settings)
+            holes = faces & (logical[..., 3] == 0)
+            if grid["ok"] and (permits_transparent_sky(settings) or holes.sum() < faces.sum() * MARGIN_HOLES):
+                # Inside the sample the margin colour stands for what was drawn there; 05 sorts it by material.
+                if not permits_transparent_sky(settings):
+                    logical = logical.copy()
+                    logical[holes] = cut[1]
+                return logical, grid
+    return framed_grid(source, settings)
+
+
+def framed_grid(source, settings):
     from tileset_geometry import sample_canvas, sample_has_transparent_sky, sample_mask
     w, h = sample_canvas(settings)
     source_h, source_w = source.shape[:2]
@@ -383,11 +429,29 @@ def material_tile(fig, settings):
     return min(detailed or candidates, key=score).copy(), None
 
 
+def palette_picture(kind, image, settings):
+    """M44: the part of the design 02 keeps, for the suggested palette: a tileset's sample faces after the margin is
+    cut, so a margin or gap colour takes no palette place. Other kinds, or a sample 02 cannot read, give the image."""
+    if kind != "tileset":
+        return image
+    from tileset_geometry import sample_mask
+    source = image.copy()
+    source[..., 3] = np.where(source[..., 3] >= ALPHA, 255, 0)
+    logical, _ = tileset_grid(source, settings)
+    faces = sample_mask(settings)
+    if logical.shape[:2] != faces.shape:
+        return image
+    kept = logical.copy()
+    kept[~faces] = 0
+    return kept if (kept[..., 3] >= ALPHA).any() else image
+
+
 def fit(kind, source, settings, colors):
     """The material and tileset branches of game-workbench `convert` (wall: kinds_wall.normalize).
 
     Returns {"grid", "logical", "failure"} and, without a failure, {"placed", "checks", "ok", "message", "cause"},
-    plus "swatch" for a material whose restored swatch is at least 2×2 tiles (the 02 reference layer `swatch`).
+    plus "swatch" for a material whose restored swatch is at least 2×2 tiles (the 02 reference layer `swatch`) and
+    "snapped" for a tileset: the pixels its boundary snap changed (M44, `kinds_tileset.snap_island`).
     Checks are game-workbench rows ({"id", "ok", "detail"}); stage.py turns them into aixel check rows.
     """
     if kind == "wall":
@@ -449,6 +513,9 @@ def fit(kind, source, settings, colors):
         elif postprocess:
             adjustments = postprocess[1]
             alpha_detail += f" (가장자리 {adjustments['filledCells']}칸 채움, {adjustments['clippedCells']}칸 잘라냄)"
+    if tileset and tile_alpha and shape_check["ok"]:
+        from kinds_tileset import snap_island
+        placed, result["snapped"] = snap_island(placed, settings)
     sb = grid["blockSize"]
     grid_detail = grid.get("notice") if material and "notice" in grid else f"격자 {sb[0]}×{sb[1]}px, 맞음 {grid['fitScore']}"
     bad = off_palette(placed, colors)
