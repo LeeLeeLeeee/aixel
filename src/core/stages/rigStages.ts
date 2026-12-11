@@ -10,6 +10,7 @@ import { parsePixelDocument, type PixelDocument, type RigPartLayer, type RigSkel
 import type { RigFitJson, RigFolderJson } from '../methods/pixel/rigFolder'
 import { applyFit, fitFromSkeleton, writeRigFolder, readRigFolder } from '../methods/pixel/rigFolderIo'
 import { encodePng, type Rgba } from '../png'
+import { partOwners } from '../methods/pixel/rigOverlay'
 import { MANNEQUIN_STAGE, type MannequinFit } from '../../shared/mannequin'
 import { mannequinLayer, ON_PICTURE_MIN } from '../methods/pixel/mannequin'
 import { partNamesIn } from '../methods/pixel/rigNames'
@@ -30,11 +31,23 @@ const labels: Record<string, string> = {
   boneLength: '뼈 길이', sides: '앞뒤 밝기', recompose: '합친 그림', crumbs: '부스러기', joints: '관절 연결',
   misassigned: '부위 배정', hidden: '가려진 곳', fit: '관절 맞춤', emptyParts: '빈 부위', tinyParts: '작은 부위',
   boneOnPart: '부위 위의 뼈', stand: '기본 자세', whole: '부위 전체', stub: '관절 쪽 끝', flex: '팔다리 굽힘',
-  look: '다른 모델의 검토', directions: '방향 그림', flipHand: '뒤집는 방향의 손', jointsChecked: '관절 검사', modelJoints: '모형과 다른 관절', modelOverlap: '모형과 04 겹침'
+  look: '다른 모델의 검토', brokenParts: '빈 몸통과 팔다리', directions: '방향 그림', flipHand: '뒤집는 방향의 손', jointsChecked: '관절 검사', modelJoints: '모형과 다른 관절', modelOverlap: '모형과 04 겹침'
 }
 
 export function rigCheck(id: string, ok: boolean, text: string, level: StageCheck['level'] = 'notice'): StageCheck {
   return { id, label: labels[id] ?? id, level, ok, text, amount: '', cells: [], cellCount: 0, frameId: null, candidateId: null, proposalId: null }
+}
+
+/** 2판 2-11: the flex check's pose tags and review file names, as a person reads them. */
+const POSE_TAG_WORDS: Record<string, string> = { fwd60: '앞으로 60°', back45: '뒤로 45°', bend60: '아래 마디 60° 굽힘', up: '위로 듦' }
+
+export function plainRigText(text: string): string {
+  return text
+    .replace(/채운 뒤 review\/[\w-]+\.png를 봅니다/g, '채웁니다')
+    .replace(/\s*—\s*review\/[\w-]+\.png를 봅니다/g, '')
+    .replace(/\s*\(review\/[\w-]+\.png\)/g, '')
+    .replace(/ (fwd60|back45|bend60|up) (?=조각)/g, (_all, tag: string) => ` ${POSE_TAG_WORDS[tag]} `)
+    .replace(/(조각 \d+개)·(작은 구멍)/g, '$1, $2')
 }
 
 export function readRigChecks(raw: unknown): StageCheck[] {
@@ -44,7 +57,7 @@ export function readRigChecks(raw: unknown): StageCheck[] {
     // U5: Python writes part ids (`fl_l_lo (19, 17)`); the screen shows part names (checks.json keeps the ids). A `look-`
     // line keeps its id: 「이 부위만 다시」 reads the part from it.
     const out = rigCheck(id, asBool(check.ok, '리그 검사 성공 여부') && check.severity !== 'warning',
-      id.startsWith('look-') ? asString(check.detail, '리그 검사 내용') : partNamesIn(asString(check.detail, '리그 검사 내용')), id === 'recompose' || id === 'crumbs' ? 'block' : 'notice')
+      id.startsWith('look-') ? asString(check.detail, '리그 검사 내용') : plainRigText(partNamesIn(asString(check.detail, '리그 검사 내용'))), id === 'recompose' || id === 'crumbs' ? 'block' : 'notice')
     const words = directionCheckWords(id, out.text)
     return words ? { ...out, ...words } : out
   })
@@ -54,6 +67,42 @@ export function readRigCheckReport(raw: unknown): { checks: StageCheck[]; skippe
   if (Array.isArray(raw)) return { checks: readRigChecks(raw), skipped: [] }
   const report = asRecord(raw, '리그 검사 결과')
   return { checks: readRigChecks(report.checks), skipped: asArray(report.skipped, '건너뛴 리그 검사') as SkippedCheck[] }
+}
+
+/** 2판 2-2: the id of the 06 check that stops confirming a rig with no torso or a whole limb missing. */
+export const BROKEN_PARTS_CHECK = 'brokenParts'
+
+/**
+ * 2판 2-2 「빈 몸통과 팔다리」 (06, 막음, 까닭을 적으면 넘김): in the setup cut, the root part (몸통) shows no cell, or a
+ * part hanging on it (머리, 한쪽 팔이나 다리) has no cell at all with everything under it. Such a rig poses as a body
+ * with a hole or a missing limb. A single small part (발, 손) left empty stays the 빈 부위 notice; a far limb hidden
+ * behind the body still has cells, so it is not counted.
+ */
+export function brokenPartsCheck(layer: RigPartLayer, frameId: string, sizes: ReadonlyMap<string, Rgba>, width: number, height: number): StageCheck | null {
+  const body = layer.parts.filter(({ role }) => role !== 'equip' && role !== 'fx')
+  const root = body.find(({ parent }) => parent === null)
+  if (!root) return null
+  const ids = layer.parts.map(({ id }) => id)
+  const shapes = new Map(layer.shapes.map((shape) => [shape.id, shape]))
+  const own = new Map<string, number>()
+  const index = new Map(ids.map((id, i) => [id, i]))
+  for (const place of layer.frames[frameId] ?? []) {
+    const image = shapes.get(place.shapeId) && sizes.get(shapes.get(place.shapeId)!.image.hash)
+    if (!image) continue
+    let cells = 0
+    for (let i = 3; i < image.data.length; i += 4) if (image.data[i] !== 0) cells++
+    own.set(place.partId, (own.get(place.partId) ?? 0) + cells)
+  }
+  const top = partOwners(layer, frameId, sizes, width, height)
+  const rootShown = top.reduce((n, at) => n + (at === index.get(root.id) ? 1 : 0), 0)
+  const under = (id: string): string[] => [id, ...body.filter(({ parent }) => parent === id).flatMap((child) => under(child.id))]
+  const lost = body.filter(({ parent }) => parent === root.id).filter(({ id }) => under(id).every((part) => !own.get(part)))
+  const words = [...(rootShown === 0 ? [`${root.name} 0칸`] : []), ...lost.map(({ name }) => `${name}부터 끝까지 0칸`)]
+  return {
+    ...rigCheck(BROKEN_PARTS_CHECK, words.length === 0, words.length === 0 ? '몸통과 팔다리에 모두 칸이 있습니다.'
+      : `${words.join(', ')}: 그림의 칸이 모두 다른 부위에 들어갔습니다. 움직이면 몸에 구멍이 나거나 팔다리가 사라집니다. 편집기에서 칸을 이 부위로 옮기거나, 그대로 확정하려면 까닭을 적어 주세요.`, 'block'),
+    amount: words.length ? `${words.length}곳` : '', frameId
+  }
 }
 
 /** M10c 「모형과 다른 관절」: 05 joints moved away from the model's projection (알림; the picture wins). */

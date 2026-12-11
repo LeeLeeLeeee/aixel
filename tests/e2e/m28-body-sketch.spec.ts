@@ -130,7 +130,7 @@ test('몸 그림 후보를 읽고 폭을 고친 몸 틀로 캐릭터의 모형 �
       await pick(1, 1).check()
       await button('이 그림으로 몸 틀 초안').click()
 
-      await expect(page.getByRole('heading', { name: '몸 틀 · 손질 화면' })).toBeVisible()
+      await expect(page.getByRole('heading', { name: '몸 틀 · 편집기' })).toBeVisible()
       await button('후보 다시 고르기').click()
       await expect(choices.getByRole('heading')).toHaveText(label + ' · 그림 후보')
       await pick(1, 1).check()
@@ -234,7 +234,7 @@ test('몸 그림 후보를 읽고 폭을 고친 몸 틀로 캐릭터의 모형 �
       await page.locator('.lib-main').getByRole('button', { name: editedName, exact: true }).click()
       await page.locator('.strip-box[title="모형"]').click()
       await button('모형 맞추기').click()
-      await expect(page.getByRole('heading', { name: '모형 · 손질 화면' })).toBeVisible()
+      await expect(page.getByRole('heading', { name: '모형 맞추기' })).toBeVisible()
       await expect(page.locator('.mq-parts')).toContainText('몸통')
       await expect(page.locator('.mq-parts')).toContainText(/다리 3 아래/)
       await expect(page.getByRole('group', { name: '몸 틀', exact: true })).toContainText(editedName + ' v1')

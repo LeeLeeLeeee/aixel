@@ -74,7 +74,7 @@ test('the app quits after many runs on two assets', async () => {
       await page.getByRole('button', { name: '실행 취소' }).click({ timeout: 30_000 })
       await expect(page.locator('.stage-message')).toContainText('취소했습니다', { timeout: 30_000 })
       await page.getByRole('button', { name: '직접 고치기' }).click()
-      await expect(page.locator('h1')).toContainText('04 손질 · 손질 화면')
+      await expect(page.locator('h1')).toContainText('04 손질 · 편집기')
       await page.getByRole('button', { name: '단계 화면으로' }).click()
       await page.getByRole('button', { name: '라이브러리' }).click()
     }

@@ -21,7 +21,7 @@ import { asRecord } from './json'
 import { listAssetIds, type Library } from './library'
 import { editStructure } from '../shared/bodyPlanEdit'
 import { buildBodyPlan } from '../shared/partsToBody'
-import { draftPlan, partsDraftReport, partsFit, partsSourceProblem, readPartsSource } from './partsToBody'
+import { draftPlan, FROM_MODEL_WHY, partsDraftReport, partsFit, partsSourceProblem, readPartsSource } from './partsToBody'
 import type { AssetHandle } from './asset'
 import type { PartsBodyStatus } from '../shared/stages'
 import type { BodySketchOrigin } from '../shared/bodySketch'
@@ -401,7 +401,7 @@ export async function partsBodyStatus(asset: AssetHandle): Promise<PartsBodyStat
   try {
     const source = why ? null : await readPartsSource(asset)
     parts = source?.input.parts.length ?? 0
-    if (!id) return { why, parts, plan: null }
+    if (!id) return { why, parts, plan: null, ...(why === FROM_MODEL_WHY ? { fromModel: true } : {}) }
     const view = await openBodyPlan(asset.lib, id)
     if (!source) return { why, parts, plan: { id, label: view.draft.label, summary: '06을 읽을 수 없어 초안을 검사하지 않았습니다' } }
     const plan = draftPlan(view)

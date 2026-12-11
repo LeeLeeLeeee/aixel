@@ -119,13 +119,17 @@ test('U5: 관절 뼈 선과 이름, 부위 검사와 몸 틀의 부위 이름, �
       await page.getByRole('button', { name: /05 관절/ }).first().click()
       // U2: with blocking findings the to-do's 「편집기에서 손질」 opens the editor; the confirm card has no 직접 고치기.
       await page.getByRole('button', { name: /^(직접 고치기|편집기에서 손질)$/ }).first().click()
-      await expect(page.locator('h1')).toContainText('손질 화면')
+      await expect(page.locator('h1')).toContainText('편집기')
       const hit = page.locator('.ed-hit')
       const tools = page.getByRole('navigation', { name: '도구' })
       const jointTool = tools.getByRole('button', { name: '관절', exact: true })
       await expect(hit).toBeVisible()
       await shot(page, 'joints-initial')
       await expect(jointTool).toHaveAttribute('aria-pressed', 'true')
+      // 2판 2-9: on 05 관절 the rig tools (부위 고르기, 관절) head the bar, above 연필 and 지우개.
+      const jointY = (await jointTool.boundingBox())?.y ?? Infinity
+      const pencilY = (await tools.getByRole('button', { name: '연필', exact: true }).boundingBox())?.y ?? -Infinity
+      expect(jointY).toBeLessThan(pencilY)
       const box = await hit.boundingBox()
       if (!box) throw new Error('no canvas')
       const zoom = Number.parseInt(await page.locator('.ed-zoom span').innerText(), 10)
@@ -180,7 +184,7 @@ test('U5: 관절 뼈 선과 이름, 부위 검사와 몸 틀의 부위 이름, �
       // 3. 부위 편집기: 고른 부위의 설정이 1440×900 안에 보인다.
       // U2: with blocking findings the to-do's 「편집기에서 손질」 opens the editor; the confirm card has no 직접 고치기.
       await page.getByRole('button', { name: /^(직접 고치기|편집기에서 손질)$/ }).first().click()
-      await expect(page.locator('h1')).toContainText('손질 화면')
+      await expect(page.locator('h1')).toContainText('편집기')
       await shot(page, 'parts-initial')
       await expect(tools.getByRole('button', { name: '부위 고르기', exact: true })).toHaveAttribute('aria-pressed', 'true')
       await page.locator('.ed-rig-row').filter({ has: page.getByText('왼 앞다리 위', { exact: true }) }).click()
@@ -201,7 +205,7 @@ test('U5: 관절 뼈 선과 이름, 부위 검사와 몸 틀의 부위 이름, �
       const card = page.locator('.mannequin-card')
       await card.getByLabel('새 몸 틀의 시작').selectOption({ label: '네발짐승 v1' })
       await card.getByRole('button', { name: '새 몸 틀', exact: true }).click()
-      await expect(page.locator('h1')).toHaveText('몸 틀 · 손질 화면')
+      await expect(page.locator('h1')).toHaveText('몸 틀 · 편집기')
       const fields = page.locator('.bp-fields')
       await expect(fields).toContainText('사슬')
       await expect.soft(fields.getByText('두 마디 · 왼 앞다리 위, 왼 앞다리 아래')).toBeVisible()

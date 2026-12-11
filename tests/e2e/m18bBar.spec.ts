@@ -95,6 +95,13 @@ test('M18b: 아래 줄 재생, 검사 줄 그 칸 보기', async () => {
       const chip = page.locator('.ed-cut-chip')
       const picture = async (): Promise<Buffer> => page.locator('.ed-art canvas').first().screenshot()
 
+      // 2판 2-8: several cuts open with the timeline out; the bar holds the one set of cut buttons (the timeline has no
+      // ‹ › of its own). Folding the timeline keeps them.
+      const timeline = page.locator('.ed-bar-btn', { hasText: '타임라인' })
+      await expect(timeline).toHaveAttribute('aria-expanded', 'true')
+      await expect(bar.getByRole('button', { name: '재생', exact: true })).toBeVisible()
+      await expect(page.locator('.ed-tl-step')).toHaveCount(0)
+      await timeline.click()
       // 재생 in the folded bar plays the cuts on the canvas itself; the timeline stays folded.
       const play = bar.getByRole('button', { name: '재생', exact: true })
       await expect(play).toBeVisible()

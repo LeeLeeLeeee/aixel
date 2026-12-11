@@ -68,7 +68,7 @@ test('M11f 몸 틀 직접 편집: 네발에서 용, 05 → 06, 새 판 받기, �
       const card = page.locator('.mannequin-card')
       await card.getByLabel('새 몸 틀의 시작').selectOption({ label: '네발짐승 v1' })
       await card.getByRole('button', { name: '새 몸 틀', exact: true }).click()
-      await expect(page.locator('h1')).toHaveText('몸 틀 · 손질 화면')
+      await expect(page.locator('h1')).toHaveText('몸 틀 · 편집기')
       await page.locator('#bp-label').fill('용')
       await page.locator('#bp-label').press('Enter')
       await expect(status).toHaveText('고침: 이름: 용')
@@ -279,7 +279,7 @@ test('M11f 몸 틀 직접 편집: 네발에서 용, 05 → 06, 새 판 받기, �
       await button('용 시험').click()
       await page.locator('.strip-box[title="모형"]').click()
       await button('모형 맞추기').click()
-      await expect(page.locator('h1')).toHaveText('모형 · 손질 화면')
+      await expect(page.locator('h1')).toHaveText('모형 맞추기')
       await expect(page.locator('.mq-parts')).toContainText('왼 날개 막')
       await expect(page.getByRole('group', { name: '몸 틀', exact: true })).toContainText('용 v1 · 이 틀의 최신 판')
       await expect(button('판 확정')).toBeEnabled({ timeout: 15_000 })
@@ -357,11 +357,11 @@ test('M11f 몸 틀 직접 편집: 네발에서 용, 05 → 06, 새 판 받기, �
           const title = `동작/${clip}`
           try {
             const tabs = page.getByRole('navigation', { name: '동작 목록' })
-            if (await tabs.getByRole('button', { name: '새 동작', exact: true }).count()) await tabs.getByRole('button', { name: '새 동작', exact: true }).click()
+            if (await tabs.getByRole('button', { name: '동작 고르기', exact: true }).count()) await tabs.getByRole('button', { name: '동작 고르기', exact: true }).click()
             await picker.getByRole('option', { name: new RegExp(`^${clip}\\s+내 동작`) }).first().click()
             await picker.getByLabel('만들 동작 이름').fill(clip)
             await button('이 캐릭터에 짓기').click()
-            await button('새 동작').click()
+            await button('동작 고르기').click()
             const job = picker.locator('.pick-job', { has: page.getByText(clip, { exact: true }) })
             await expect(job.locator(':scope > .hint').first()).toHaveText(/ · (모든 방향 지음|멈춤)$/, { timeout: 90_000 })
             await job.getByRole('button', { name: /^기준 방향 · / }).click()
@@ -413,7 +413,7 @@ test('M11f 몸 틀 직접 편집: 네발에서 용, 05 → 06, 새 판 받기, �
 
       // 몸 틀 v2: 꼬리 5 미끄러짐, confirmed; the character keeps v1 until 「새 판 받기」.
       await card.locator('.mannequin-row', { hasText: '용' }).first().getByRole('button').click()
-      await expect(page.locator('h1')).toHaveText('몸 틀 · 손질 화면')
+      await expect(page.locator('h1')).toHaveText('몸 틀 · 편집기')
       await expect(page.locator('.bp-previews')).toContainText('이 틀을 쓰는 캐릭터 1개는 확정해도 지금 읽는 판 그대로입니다: 용 시험 v1')
       await tree('꼬리 5').click()
       await page.getByLabel('닿는 곳').selectOption({ label: '미끄러짐' })
@@ -450,7 +450,7 @@ test('M11f 몸 틀 직접 편집: 네발에서 용, 05 → 06, 새 판 받기, �
       await shot(page, '07-model-own-plan')
       await more.click()
       await planGroup.getByRole('button', { name: '몸 틀 열기' }).click()
-      await expect(page.locator('h1')).toHaveText('몸 틀 · 손질 화면')
+      await expect(page.locator('h1')).toHaveText('몸 틀 · 편집기')
       await expect(page.locator('.bp-previews')).toContainText('이 틀을 쓰는 캐릭터 1개는 확정해도 지금 읽는 판 그대로입니다: 용 시험 v1')
     } finally {
       await app.close()

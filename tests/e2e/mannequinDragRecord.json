@@ -18,7 +18,7 @@
       "돌기 0°"
     ],
     "one": "80x80:ea0ea234",
-    "zoomed": "240x240:f0278bc"
+    "zoomed": "320x320:f62ef7c5"
   },
   "model-ring-end": {
     "rest": {
@@ -39,7 +39,7 @@
       "굽히기 150°"
     ],
     "one": "80x80:588b709e",
-    "zoomed": "240x240:48b613ba"
+    "zoomed": "320x320:f0940265"
   },
   "model-ring-short": {
     "rest": {
@@ -60,7 +60,7 @@
       "굽히기 150°"
     ],
     "one": "80x80:588b709e",
-    "zoomed": "240x240:48b613ba"
+    "zoomed": "320x320:f0940265"
   },
   "model-ring-outside-edit": {
     "rest": {
@@ -72,16 +72,16 @@
       "arm_r_up.raise": 12,
       "arm_l_lo.bend": 10,
       "arm_r_lo.bend": 10,
-      "arm_l_up.spread": 77
+      "arm_l_up.spread": 41
     },
     "joints": {},
     "problem": "",
     "label": "왼 위팔 · 돌리기 · 옆으로 벌리기",
     "ring": [
-      "옆으로 벌리기 77°"
+      "옆으로 벌리기 41°"
     ],
-    "one": "80x80:621caf9d",
-    "zoomed": "240x240:8bc7723d"
+    "one": "80x80:84e8e65",
+    "zoomed": "320x320:f985ac25"
   },
   "model-joint-end": {
     "rest": {
@@ -93,20 +93,20 @@
       "arm_r_up.raise": 12,
       "arm_l_lo.bend": 10,
       "arm_r_lo.bend": 10,
-      "arm_l_up.spread": 77
+      "arm_l_up.spread": 41
     },
     "joints": {
       "leg_l_lo": {
         "x": 0.15,
-        "y": -0.106,
+        "y": -0.124,
         "z": 0.15
       }
     },
     "problem": "왼 정강이 관절 위치 보정은 몸 높이의 ±0.15배 안입니다 · 끝에서 멈췄습니다",
     "label": "왼 정강이 · 관절 옮기기",
     "ring": [],
-    "one": "80x80:bf36d9a3",
-    "zoomed": "240x240:4019baff"
+    "one": "80x80:f948f8b2",
+    "zoomed": "320x320:367d8ee5"
   },
   "model-nudge-end": {
     "rest": {
@@ -118,7 +118,7 @@
       "arm_r_up.raise": 12,
       "arm_l_lo.bend": 10,
       "arm_r_lo.bend": 10,
-      "arm_l_up.spread": 77,
+      "arm_l_up.spread": 41,
       "arm_l_up.x": 0.03,
       "arm_l_up.y": -0.03,
       "arm_l_up.z": 0.03
@@ -126,15 +126,15 @@
     "joints": {
       "leg_l_lo": {
         "x": 0.15,
-        "y": -0.106,
+        "y": -0.124,
         "z": 0.15
       }
     },
     "problem": "왼 위팔 위치는 몸 높이의 ±0.03배 안입니다 · 끝에서 멈췄습니다",
     "label": "왼 위팔 · 자세 옮기기",
     "ring": [],
-    "one": "80x80:87aaad40",
-    "zoomed": "240x240:5141075c"
+    "one": "80x80:5f4f8e41",
+    "zoomed": "320x320:dc89ecc5"
   },
   "model-root-end": {
     "rest": {
@@ -146,18 +146,18 @@
       "arm_r_up.raise": 12,
       "arm_l_lo.bend": 10,
       "arm_r_lo.bend": 10,
-      "arm_l_up.spread": 77,
+      "arm_l_up.spread": 41,
       "arm_l_up.x": 0.03,
       "arm_l_up.y": -0.03,
       "arm_l_up.z": 0.03,
-      "root.x": 1.061,
-      "root.y": 0.21,
-      "root.z": 0.982
+      "root.x": 1.241,
+      "root.y": 0.245,
+      "root.z": 1.148
     },
     "joints": {
       "leg_l_lo": {
         "x": 0.15,
-        "y": -0.106,
+        "y": -0.124,
         "z": 0.15
       }
     },
@@ -165,7 +165,7 @@
     "label": "몸 전체 · 몸 옮기기",
     "ring": [],
     "one": "80x80:8a04edc5",
-    "zoomed": "240x240:85476dc5"
+    "zoomed": "320x320:67a19dc5"
   },
   "model-root-short": {
     "rest": {
@@ -177,26 +177,26 @@
       "arm_r_up.raise": 12,
       "arm_l_lo.bend": 10,
       "arm_r_lo.bend": 10,
-      "arm_l_up.spread": 77,
+      "arm_l_up.spread": 41,
       "arm_l_up.x": 0.03,
       "arm_l_up.y": -0.03,
       "arm_l_up.z": 0.03,
-      "root.x": 0.956,
-      "root.y": 0.21,
-      "root.z": 0.877
+      "root.x": 1.118,
+      "root.y": 0.245,
+      "root.z": 1.025
     },
     "joints": {
       "leg_l_lo": {
         "x": 0.15,
-        "y": -0.106,
+        "y": -0.124,
         "z": 0.15
       }
     },
     "problem": "",
     "label": "몸 전체 · 몸 옮기기",
     "ring": [],
-    "one": "80x80:9ec17c6f",
-    "zoomed": "240x240:96c469bf"
+    "one": "80x80:8a04edc5",
+    "zoomed": "320x320:67a19dc5"
   },
   "motion-open": {
     "keys": {

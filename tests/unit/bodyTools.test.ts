@@ -130,9 +130,9 @@ describe('M12d 06에서 몸 틀까지 (D4)', () => {
     expect(before.plan).toBeNull()
 
     await expect(prepareStageRun({ target, task: { kind: 'body' }, worker: { type: 'app', job: 'script', name: '시험' }, seenDraftHash: null }))
-      .rejects.toThrow('06 부위에서 AI로')
+      .rejects.toThrow('부위 단계에서 AI로')
     await expect(prepareStageRun({ target: { ...target, stageId: TOUCH }, task: { kind: 'body' }, worker: claude, seenDraftHash: null }))
-      .rejects.toThrow('06 부위에서 AI로')
+      .rejects.toThrow('부위 단계에서 AI로')
     const prepared = await prepareStageRun({ target, task: { kind: 'body' }, worker: claude, seenDraftHash: null })
     expect(prepared.aiDraft).toBeNull()
     expect(prepared.bodyPlan).toBeTruthy()
@@ -178,9 +178,9 @@ describe('M12d 06에서 몸 틀까지 (D4)', () => {
     const { assetId } = await importPicture(lib, join(MOUSE, 'base.png'), { name: '생쥐' })
     const meta = join(lib.root, 'assets', assetId, 'meta.json')
     await writeFile(meta, JSON.stringify({ ...JSON.parse(await readFile(meta, 'utf8')), partRig: 'quadruped' }))
-    expect((await partsBodyStatus(await openAsset(lib, assetId))).why).toBe('06 부위를 확정하면 만들 수 있습니다')
+    expect((await partsBodyStatus(await openAsset(lib, assetId))).why).toBe('부위를 확정하면 만들 수 있습니다')
     await expect(prepareStageRun({ target: { root: lib.root, assetId, stageId: PARTS }, task: { kind: 'body' }, worker: claude, seenDraftHash: null }))
-      .rejects.toThrow('06 부위를 확정하면 만들 수 있습니다')
+      .rejects.toThrow('부위를 확정하면 만들 수 있습니다')
   })
 })
 
@@ -220,6 +220,8 @@ describe('M13e 몸 틀 버튼: 06 카드와 모형 편집기 중 하나는 켜�
     const assetId = await withModel(lib, true)
     let asset = await openAsset(lib, assetId)
     expect((await partsBodyStatus(asset)).why).toBe('이 캐릭터는 모형에서 관절을 채웠습니다. 모형 단계의 「모형 맞추기」에서 「이 캐릭터용 몸 틀 만들기」를 눌러 주세요')
+    // 2판 2-12: with no draft yet the 06 card is a dead end, so the screen leaves it out.
+    expect((await partsBodyStatus(asset)).fromModel).toBe(true)
     expect((await planView(asset, await fitNow(lib, assetId))).copyWhy).toBeNull()
 
     const model = new StageStore<PixelDocument>(asset, MANNEQUIN_STAGE)

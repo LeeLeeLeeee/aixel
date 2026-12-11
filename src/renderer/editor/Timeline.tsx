@@ -99,11 +99,6 @@ export function Timeline({ view, checked, onChecked, act, onNote, onRedoCuts, ai
   useEffect(() => drawFit(previewRef.current, view, shown.cells, 72, 64), [view, shown])
 
   const select = (id: string): void => act({ type: 'selectFrame', frameId: id })
-  const step = (delta: number): void => {
-    setPlaying(false)
-    const next = view.frames[(current + delta + view.frames.length) % view.frames.length]
-    if (next) select(next.id)
-  }
   const toggle = (id: string): void => onChecked(checked.includes(id) ? checked.filter((c) => c !== id) : view.frames.map((f) => f.id).filter((f) => f === id || checked.includes(f)))
   const numbers = (ids: string[]): string => ids.map((id) => view.frames.findIndex((f) => f.id === id) + 1).join(', ')
   const redoWhy = !onRedoCuts ? '고른 컷만 다시 요청은 동작, 06 자세, 04 프레임 단계에서 합니다' : checked.length === 0 ? '컷 오른쪽 위 네모로 고르세요'
@@ -146,9 +141,6 @@ export function Timeline({ view, checked, onChecked, act, onNote, onRedoCuts, ai
           <strong className="ed-tl-title">{range.label} · 1배</strong>
         )}
         <div className="ed-tl-buttons">
-          <button type="button" className="ed-tl-step" aria-label="앞 컷" onClick={() => step(-1)}>
-            ‹
-          </button>
           <button
             type="button"
             className="ed-tl-playbtn"
@@ -159,9 +151,6 @@ export function Timeline({ view, checked, onChecked, act, onNote, onRedoCuts, ai
             }}
           >
             {playing ? '멈춤' : '재생'}
-          </button>
-          <button type="button" className="ed-tl-step" aria-label="다음 컷" onClick={() => step(1)}>
-            ›
           </button>
         </div>
         <span className="dim-text">한 바퀴 {loopMs}ms</span>
@@ -241,8 +230,9 @@ export function Timeline({ view, checked, onChecked, act, onNote, onRedoCuts, ai
             빈 컷 추가
           </button>
         </div>
+        {/* 2판 2-8: the structure reason is said once (on the row above), not again under 앞으로·뒤로. */}
         <span className="dim-text ed-tl-why" title={moveWhy ?? ''}>
-          {moveWhy}
+          {moveWhy === structureWhy ? '' : moveWhy}
         </span>
         <div className="ed-tl-actions">
           <button type="button" className="btn btn-sm" disabled={redoWhy !== null} onClick={() => onRedoCuts?.(checked)}>

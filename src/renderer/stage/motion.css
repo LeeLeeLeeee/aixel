@@ -167,3 +167,19 @@
 .motion-plan-why { flex: 1 1 10rem; min-width: 0; margin: 0; }
 /* M20 (6): the 기본 동작 note and 직접 설계 stacked with room between. */
 .motion-request + .motion-request { margin-top: 16px; }
+/* 2판 2-4: the reason a 「아니요」 review is confirmed past; 2-11: rules folded to a row each. */
+.motion-confirm-reason { display: grid; gap: 4px; margin-block: 8px; }
+.motion-issue-list > .hint { margin: 12px 0 4px; }
+.motion-issue-list summary { cursor: pointer; }
+.motion-issue-list details ul { margin: 4px 0 0; padding-inline-start: 16px; }
+.motion-ways-on { margin: 4px 0 8px; padding-inline-start: 16px; }
+/* 2판 2-10: six cut cards fit one row at 1440×900; text wraps instead of being cut. */
+.motion-cuts { overflow: visible; flex-wrap: nowrap; }
+.motion-cuts button { min-width: 0; flex: 1 1 0; padding: 4px 2px; overflow-wrap: anywhere; text-align: center; }
+.motion-cuts img { width: 40px; height: 40px; }
+.motion-cleanup-help { margin: 0; font-size: 12px; }
+.motion-cuts .motion-cleanup-count { min-width: 0; white-space: normal; }
+/* 2판 2-14: the motion card list never scrolls sideways at 1440; card text wraps inside the 220px column. */
+.pick-cards { overflow-x: hidden; }
+.pick-card { min-width: 0; inline-size: 100%; box-sizing: border-box; }
+.pick-card-words > * { white-space: normal; overflow-wrap: anywhere; max-inline-size: 100%; }

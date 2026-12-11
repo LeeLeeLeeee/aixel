@@ -210,7 +210,7 @@ export function confirmText(s: StageSituation, offWords: string): string {
   if (stage.def.candidates) {
     const picked = stage.design?.candidates.find((c) => c.id === stage.design?.pickedId)
     return picked
-      ? `시안 ${picked.number}${josa(picked.number, '을', '를')} 확정하면 ${stage.def.label} v${next}${josa(next, '이', '가')} 되고 ${traits.paint ? '02 다듬기를' : '02 픽셀을'} 시작할 수 있습니다. 다른 시안은 지우지 않습니다.`
+      ? `시안 ${picked.number}${josa(picked.number, '을', '를')} 확정하면 ${stage.def.label} v${next}${josa(next, '이', '가')} 되고 ${traits.paint ? '다듬기를' : '픽셀 단계를'} 시작할 수 있습니다. 다른 시안은 지우지 않습니다.`
       : '시안을 하나 고르면 확정할 수 있습니다.'
   }
   if (traits.scene) {
@@ -241,7 +241,8 @@ export type NextStep = { primary: boolean; edit: boolean } & (
   | { kind: 'fit-model'; problems: string[] }
   /** `justTaken`: right after 받아들이기, the to-do says where the result went (U2 6). */
   | { kind: 'confirm'; justTaken: RunView | null }
-  | { kind: 'send'; version: StageVersionRow; sent: StageVersionRow['exportVersion'] }
+  /** `motionFirst`: 2판 2-3, the character's last stage with no confirmed motion: 「동작 만들기」 is the orange button. */
+  | { kind: 'send'; version: StageVersionRow; sent: StageVersionRow['exportVersion']; motionFirst: boolean }
   | { kind: 'confirmed'; latest: StageVersionRow; renderDone: boolean }
 )
 
@@ -256,6 +257,8 @@ export interface NextStepInput {
   underlaid: RunView | null
   /** The stage opens in the editor (직접 고치기). */
   canEdit: boolean
+  /** The character has a confirmed motion; null while the motion list is read (or for other assets). */
+  hasMotion?: boolean | null
 }
 
 /** M50: the 모형 checks that stop confirming because the legs do not lie on the picture (the draft's, or the confirmed one's). */
@@ -294,7 +297,8 @@ export function nextStep(s: StageSituation, input: NextStepInput): NextStep | nu
   }
   if (s.sendable) {
     const sent = s.sendable.exportVersion
-    return { kind: 'send', version: s.sendable, sent, primary: !sent || !!s.following, edit: false }
+    const motionFirst = !s.following && input.hasMotion === false
+    return { kind: 'send', version: s.sendable, sent, motionFirst, primary: !sent || !!s.following || motionFirst, edit: false }
   }
   if (s.sameAsLatest && s.latest) {
     // 04 렌더: the screen's orange button is 「이 그림으로 픽셀 캐릭터 만들기」 under the picture.

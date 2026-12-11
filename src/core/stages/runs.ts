@@ -211,7 +211,7 @@ async function refuseRequest(ctx: StageContext, request: RunStartRequest, option
     throw new Error('모형 단계의 AI 요청은 작업본에 이유를 적어 보냅니다')
   }
   const rigJob = task.kind === 'stage' ? task.rig : undefined
-  if (rigJob && (ctx.id !== PARTS || request.worker.type !== 'cli')) throw new Error('부위 그리기와 지적 고치기는 06 부위에서 AI로 실행합니다')
+  if (rigJob && (ctx.id !== PARTS || request.worker.type !== 'cli')) throw new Error('부위 그리기와 지적 고치기는 부위 단계에서 AI로 실행합니다')
   const aiCheck = request.worker.type === 'cli' && task.kind === 'check'
   if (ctx.id === PARTS && (aiCheck || rigJob?.job === 'fix-look') &&
       checkIsOff(ctx.id, { id: 'look', level: 'notice' }, await readCheckSettings(ctx.asset), checkTrial())) {
@@ -225,7 +225,7 @@ async function refuseRequest(ctx: StageContext, request: RunStartRequest, option
   if (task.kind === 'stage' && task.material && (!tileFinish || tile?.settings.kind !== 'material')) throw new Error('재질 마무리에서만 변형 수를 고를 수 있습니다.')
   const kindRequest = await readKindRequest(ctx.asset)
   if (task.kind === 'redo' && task.redo.kind === 'cuts' && !drawsCuts(family)) {
-    throw new Error('정한 컷만 다시 요청하기는 동작 단계, 06 자세, 04 프레임에서 할 수 있습니다')
+    throw new Error('정한 컷만 다시 요청하기는 동작 단계, 자세 단계, 프레임 단계에서 할 수 있습니다')
   }
   const judged = KIND_JUDGED_STAGES.includes(ctx.id)
   const singleEffect = family === 'frames' && kindRequest?.settings.kind === 'effect' && kindRequest.settings.effect.frameCount === 1
@@ -298,7 +298,7 @@ async function rigJobScope(ctx: StageContext, request: RunStartRequest, draft: P
   const rigJob = request.task.kind === 'stage' ? request.task.rig : undefined
   if (!rigJob) return ''
   const layer = draft && !draft.origin?.pending && rigLayer(draft.document)
-  if (!layer || request.seenDraftHash === null) throw new Error('06 부위 작업본을 먼저 열어 주세요')
+  if (!layer || request.seenDraftHash === null) throw new Error('부위 작업본을 먼저 열어 주세요')
   const { job, parts } = rigJob
   if (!Array.isArray(parts) || parts.length < 1 || new Set(parts).size !== parts.length ||
       parts.some((id) => !layer.parts.some((part) => part.id === id && part.role !== 'fx'))) {
@@ -400,7 +400,7 @@ function runScopeFor(ctx: StageContext, task: RunTask, start: RunStart, run: Run
     return { scope, editableCuts }
   }
   if (!run.tileFinish || run.worker.type !== 'cli' || task.kind !== 'redo') return {}
-  if (baseDocument?.finish?.kind !== ctx.def.kindPanel) throw new Error('05 마무리를 먼저 실행하고 받아들여 주세요.')
+  if (baseDocument?.finish?.kind !== ctx.def.kindPanel) throw new Error('마무리 단계를 먼저 실행하고 받아들여 주세요.')
   const scope = { cells: true, finish: null, durations: false, ...(redo?.kind === 'painted' && { painted: redo.cells }) }
   if (ctx.id === '05-tileset') {
     if (!task.tileCut || !baseDocument?.frames.some(({ id }) => id === task.tileCut)) throw new Error('고칠 타일을 골라 주세요.')
@@ -438,7 +438,7 @@ function stagePrompt(ctx: StageContext, { guide, spec, tile, design, task, reaso
  * draft of its confirmed 06, and the run's AI edits that plan only. No AI draft of 06: the run ends without waiting.
  */
 async function prepareBodyRun(request: RunStartRequest, ctx: StageContext, options: PrepareStageOptions): Promise<PreparedStageRun> {
-  if (ctx.id !== PARTS || request.worker.type !== 'cli') throw new Error('부위로 몸 틀 초안 만들기는 06 부위에서 AI로 실행합니다')
+  if (ctx.id !== PARTS || request.worker.type !== 'cli') throw new Error('부위로 몸 틀 초안 만들기는 부위 단계에서 AI로 실행합니다')
   const problem = await partsSourceProblem(ctx.asset)
   if (problem) throw new Error(problem)
   const bodyPlan = await startBodyPlan(ctx.asset.lib, { parts: ctx.asset.meta.assetId }, '')

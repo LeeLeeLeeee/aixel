@@ -275,7 +275,7 @@ test('paint editor saves and undoes each gesture, compares versions and previews
         await page.getByRole('button', { name: '라이브러리' }).first().click()
         await button('픽셀 생쥐').click()
         await button('직접 고치기').click()
-        await expect(page.locator('h1')).toContainText('손질 화면')
+        await expect(page.locator('h1')).toContainText('편집기')
         await page.screenshot({ path: join(shots, 'pixel-editor-1280.png') })
       }
     } finally {

@@ -85,7 +85,7 @@ export function useCharacterTodos({ root, assetId, current, runs, revision, enab
   return { groups: enabled ? groupRows(todoRows(view, runs, current), current) : [], error, loading }
 }
 
-export function CharacterTodos({ todos, runs, onOpen, onLook, next, nextPrimary = false }: {
+export function CharacterTodos({ todos, runs, onOpen, onLook, next, nextPrimary = false, doneWords = '이 단계에서 할 일은 끝났습니다.' }: {
   todos: ReturnType<typeof useCharacterTodos>
   runs: RunView[]
   onOpen: (todo: CharacterTodo) => void
@@ -95,6 +95,8 @@ export function CharacterTodos({ todos, runs, onOpen, onLook, next, nextPrimary 
   next?: React.ReactNode
   /** The next action holds the screen's orange button: the groups' buttons stay plain. */
   nextPrimary?: boolean
+  /** What the list says when nothing is left; 동작 고르기 has no step of its own to be finished. */
+  doneWords?: string
 }): React.JSX.Element {
   const { groups, error, loading } = todos
   const [otherOpen, setOtherOpen] = useState(false)
@@ -197,7 +199,7 @@ export function CharacterTodos({ todos, runs, onOpen, onLook, next, nextPrimary 
             {lists(other, false)}
           </details>
         ) : null}
-        {!groups.length && !next && !error ? <p role="status">{loading ? '할 일을 읽는 중입니다…' : '이 단계에서 할 일은 끝났습니다.'}</p> : null}
+        {!groups.length && !next && !error ? <p role="status">{loading ? '할 일을 읽는 중입니다…' : doneWords}</p> : null}
       </div>
     </section>
   )

@@ -153,7 +153,7 @@ FAKE_PLAN='${reply}' exec node "${fake}" "$@"
 
       // 몸 틀 화면: 용's draft, its users, two previews; a 치수 change is kept in words, 확정 becomes v2-ready.
       await card.locator('.mannequin-row', { hasText: '용' }).first().getByRole('button').click()
-      await expect(page.locator('h1')).toHaveText('몸 틀 · 손질 화면')
+      await expect(page.locator('h1')).toHaveText('몸 틀 · 편집기')
       await expect(page.locator('.ed-state')).toHaveText('이미 확정한 판입니다.')
       await expect(page.locator('.bp-previews')).toContainText('이 틀을 쓰는 캐릭터 1개는 확정해도 지금 읽는 판 그대로입니다: 용 시험 v1')
       await expect(page.locator('.bp-preview canvas')).toHaveCount(2)
@@ -175,7 +175,7 @@ FAKE_PLAN='${reply}' exec node "${fake}" "$@"
         await page.locator('.strip-box[title="모형"]').click()
         await expect(page.locator('.stage-title h1')).toHaveText('모형')
         await button('모형 맞추기').click()
-        await expect(page.locator('h1')).toHaveText('모형 · 손질 화면')
+        await expect(page.locator('h1')).toHaveText('모형 맞추기')
         // The editor reads the character's own plan (registered from the library in this window).
         await expect(page.locator('.mq-parts')).toContainText(body.part)
         await expect(button('판 확정')).toBeEnabled({ timeout: 15_000 })
@@ -281,15 +281,15 @@ FAKE_PLAN='${reply}' exec node "${fake}" "$@"
             try {
               if (!dir) {
                 const tabs = page.getByRole('navigation', { name: '동작 목록' })
-                if (await tabs.getByRole('button', { name: '새 동작', exact: true }).count()) {
-                  await tabs.getByRole('button', { name: '새 동작', exact: true }).click()
+                if (await tabs.getByRole('button', { name: '동작 고르기', exact: true }).count()) {
+                  await tabs.getByRole('button', { name: '동작 고르기', exact: true }).click()
                 }
                 const cardName = new RegExp(`^${clip}\\s+내 동작`)
                 await picker.getByRole('option', { name: cardName }).first().click()
                 await picker.getByLabel('만들 동작 이름').fill(name)
                 await button('이 캐릭터에 짓기').click()
               }
-              await button('새 동작').click()
+              await button('동작 고르기').click()
               const job = picker.locator('.pick-job', { has: page.getByText(clip, { exact: true }) })
               const dirLabel = dir ? DIRECTION_WORDS.ne : '기준 방향'
               await expect(job.locator(':scope > .hint').first()).toHaveText(/ · (모든 방향 지음|멈춤)$/, { timeout: 90_000 })

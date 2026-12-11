@@ -235,6 +235,21 @@ interface BodyProps extends StageScreenProps {
   applyStage: (r: StageResult, stageId: string) => void
 }
 
+/** 2판 2-3: whether the character has a confirmed motion, read only where 「할 일」 asks (its last stage); null meanwhile. */
+function useHasMotion(root: string, assetId: string, wanted: boolean): boolean | null {
+  const [has, setHas] = useState<boolean | null>(null)
+  const focus = useFocusCount()
+  useEffect(() => {
+    if (!wanted) { setHas(null); return }
+    let live = true
+    void window.aixelMotions.list({ root, assetId }).then(
+      (list) => { if (live) setHas(list.motions.some(({ version }) => version !== null)) },
+      () => { if (live) setHas(null) })
+    return () => { live = false }
+  }, [root, assetId, wanted, focus])
+  return has
+}
+
 function StageBody(p: BodyProps): React.JSX.Element {
   const { stage, graph, stages, labels, runs, root, assetId } = p
   const situation = stageSituation(stage, graph, stages, runs, labels)
@@ -244,6 +259,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
   // The buttons beside the stage strip (동작, 방향 세트, 모형, 부위 틀) are a drawn character's.
   const characterExtras = !pictureSet && !scene && traits.character
   const partsConfirmed = stages.some(({ def, versions }) => def.id === RIG_STAGES[1] && versions.length > 0)
+  const hasMotion = useHasMotion(root, assetId, characterExtras && traits.exportStage && !situation.following)
   const target = useMemo(() => ({ root, assetId, stageId: stage.def.id }), [root, assetId, stage.def.id])
   const stagePage = useRef<HTMLDivElement>(null)
   // M19 검사 켜고 끄기: the asset's settings (asset line), a row just turned off (되돌리기), and 할 일 read again after a change.
@@ -932,7 +948,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
     : aiJoints ? 'AI가 관절을 놓는 중' : `${workerLabel(r.worker)}가 작업본의 사본에서 고치는 중`
   // M20 5: the run taken as an underlay this visit; 「할 일」 then leads to the editor to paint over it.
   const underlaid = underlayRun && !run ? runs.find((item) => item.runId === underlayRun && item.state === 'done' && item.decision === 'accepted') ?? null : null
-  const step = nextStep(situation, { result, resultError, jointsRun, renderEmpty: sceneRender.empty, underlaid, canEdit: !!onEditor })
+  const step = nextStep(situation, { result, resultError, jointsRun, renderEmpty: sceneRender.empty, underlaid, canEdit: !!onEditor, hasMotion })
   const { following } = situation
   // The words and buttons of the step; which step it is (and whether its button is orange) comes from nextStep.
   const nextNode = ((): React.ReactNode => {
@@ -1043,7 +1059,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
         const { justTaken } = step
         return (
           <NextAction title={justTaken ? '작업본에 넣었습니다' : scene && !latest ? '기본값 그대로 확정해도 됩니다' : '확정할 차례입니다'}
-          text={`${justTaken ? `실행 ${justTaken.number} 결과가 작업본에 들어갔습니다. ` : ''}${scene ? `${latest ? confirmWords : '바꿀 것이 있으면 손질 화면에서 고친 뒤 확정합니다.'}${sceneLeft.length ? ` 렌더까지 남은 확정 ${sceneLeft.length}번 · ${sceneLeft.map((id) => (p.labels.get(id) ?? id).replace(/^\d+\s*/, '')).join(', ')}` : ''}` : confirmWords}`}>
+          text={`${justTaken ? `실행 ${justTaken.number} 결과가 작업본에 들어갔습니다. ` : ''}${scene ? `${latest ? confirmWords : '바꿀 것이 있으면 편집기에서 고친 뒤 확정합니다.'}${sceneLeft.length ? ` 렌더까지 남은 확정 ${sceneLeft.length}번 · ${sceneLeft.map((id) => (p.labels.get(id) ?? id).replace(/^\d+\s*/, '')).join(', ')}` : ''}` : confirmWords}`}>
           <div className="todo-next-buttons">
             {onEditor ? <button type="button" className="btn" disabled={p.busy || editWhy !== null} onClick={onEditor}>
               {editLabel}
@@ -1069,7 +1085,10 @@ function StageBody(p: BodyProps): React.JSX.Element {
       }
       case 'send': {
         // M20 3: 게임에 보내기 is the last orange button of 「할 일」, not a card fixed at the bottom.
-        const { version: sendable, sent } = step
+        const { version: sendable, sent, motionFirst } = step
+        // 2판 2-3: with no confirmed motion, sending gives the game a character that only stands; motions come first.
+        const motionButton = motionFirst ? <button type="button" className="btn-primary" onClick={p.onMotions}>동작 만들기</button> : null
+        const motionLine = motionFirst ? <p className="hint">확정한 동작이 아직 없습니다. 지금 보내면 서 있는 그림만 게임에 갑니다. 동작을 확정한 뒤 보내도 됩니다.</p> : null
         const why = sent ? null : stage.sendWhy ? stage.sendWhy
           : gameError ? `내보내기 상태를 읽지 못했습니다(${gameError}). 위의 「다시 읽기」를 눌러 주세요.`
           : game ? null : '내보내기 상태를 읽는 중입니다…'
@@ -1080,16 +1099,17 @@ function StageBody(p: BodyProps): React.JSX.Element {
             {sent && graph.kind !== 'effect' ? (
               // M47: 「보냄」 and 「폴더 열기」 share one row; one orange button (the next stage, when there is one).
               <SentNext root={root} assetId={assetId} lead={<>
-                {following ? <button type="button" className="btn-primary" onClick={() => p.onStage(following.def.id)}>다음 단계로 · {following.def.label}</button> : null}
+                {following ? <button type="button" className="btn-primary" onClick={() => p.onStage(following.def.id)}>다음 단계로 · {following.def.label}</button> : motionButton}
                 <button type="button" className="btn" disabled>보냄</button>
               </>} />
             ) : (
               <div className="todo-next-buttons">
-                {following ? <button type="button" className={sent ? 'btn-primary' : 'btn'} onClick={() => p.onStage(following.def.id)}>다음 단계로 · {following.def.label}</button> : null}
+                {following ? <button type="button" className={sent ? 'btn-primary' : 'btn'} onClick={() => p.onStage(following.def.id)}>다음 단계로 · {following.def.label}</button> : motionButton}
                 {sent ? <button type="button" className="btn" disabled>보냄</button>
-                  : <button type="button" className="btn-primary" disabled={why !== null || p.busy} onClick={() => void sendToGame()}>게임에 보내기</button>}
+                  : <button type="button" className={motionFirst ? 'btn' : 'btn-primary'} disabled={why !== null || p.busy} onClick={() => void sendToGame()}>게임에 보내기</button>}
               </div>
             )}
+            {motionLine}
             {why ? <p className="hint hint-warn">{why}</p> : null}
             {sendError?.version === sendable.version ? <p className="hint hint-warn" role="alert">{sendError.text}</p> : null}
             {sent && graph.kind === 'effect' ? <EffectSendNext /> : null}
@@ -1177,8 +1197,8 @@ function StageBody(p: BodyProps): React.JSX.Element {
     )
     if (scene && traits.sceneModel) return (
       <section className="card">
-        <h3>01 모델은 직접 고칩니다</h3>
-        <p className="hint">모델의 축, 배율, 바닥은 손질 화면에서 고칩니다. AI는 모델을 바꾸지 않습니다.</p>
+        <h3>디자인의 3D 모델은 직접 고칩니다</h3>
+        <p className="hint">모델의 축, 배율, 바닥은 편집기에서 고칩니다. AI는 모델을 바꾸지 않습니다.</p>
       </section>
     )
     if (scene && stage.state !== 'upstream-changed') return (
@@ -1209,7 +1229,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
         {stopped?.state === 'failed' ? <StoppedCard run={stopped} scope={runScope(stopped)} /> : null}
         <section className="card">
           <h3>AI에게 모형 맞추기 요청</h3>
-          <p className="hint">손질 화면에서 직접 맞추거나, 맞출 곳을 적어 AI에게 보냅니다. AI는 각도와 체형을 값 이름으로만 고치고, 범위 밖 값은 도구가 거절합니다. 결과는 받아들일 때 편집 한 번으로 들어가 되돌릴 수 있습니다.</p>
+          <p className="hint">「모형 맞추기」에서 직접 맞추거나, 맞출 곳을 적어 AI에게 보냅니다. AI는 각도와 체형을 값 이름으로만 고치고, 범위 밖 값은 도구가 거절합니다. 결과는 받아들일 때 편집 한 번으로 들어가 되돌릴 수 있습니다.</p>
           <textarea className="input textarea textarea-sm" placeholder="무엇을 맞출지 적어 주세요" value={form.reason}
             onChange={(e) => setForm({ ...form, kind: 'reason', reason: e.target.value })} />
           {pick}
@@ -1556,7 +1576,7 @@ function AddDirections(p: {
     const r = await window.aixelStages.addDirections({ root: p.root, assetId: p.assetId }, set)
     setAdding(false)
     if (!r.ok) return p.setMessage(`방향 그림을 더하지 못했습니다: ${r.error}`)
-    p.setMessage(`${DIRECTION_SET_LABELS[set]} 세트를 더했습니다. 07 방향에서 그립니다.`)
+    p.setMessage(`${DIRECTION_SET_LABELS[set]} 세트를 더했습니다. 방향 그림 단계에서 그립니다.`)
     p.onAdded()
   }
   return (
@@ -1649,7 +1669,7 @@ function AddPartRig(p: { root: string; assetId: string; custom: boolean; setMess
     if (!r.ok) return p.setMessage(`부위 리그를 더하지 못했습니다: ${r.error}`)
     p.setMessage(p.custom
       ? '몸 틀 없이 부위 리그를 더했습니다. 관절 단계에서 AI로 관절을 놓고, 부위 단계를 확정하면 부위 단계에서 이 그림에 맞춘 몸 틀을 만들 수 있습니다. 지금 동작은 손질 그림을 그대로 씁니다.'
-      : '부위 리그를 더했습니다. 모형 다음 05 관절, 06 부위가 생겼습니다. 지금 동작은 04를 그대로 쓰고, 06을 확정할 때까지 04로 내보냅니다.')
+      : '부위 리그를 더했습니다. 모형 다음에 관절 단계와 부위 단계가 생겼습니다. 지금 동작은 손질한 그림을 그대로 쓰고, 부위를 확정할 때까지 손질한 그림으로 내보냅니다.')
     p.onAdded()
   }
   // The 직접 구성 rig takes the 모형 button away for good (its body has no plan until 06 makes one): ask first.
@@ -1886,7 +1906,8 @@ function OutlineSetting({ root, assetId, required, byFinish, onSaved, setMessage
   return <label className="asset-outline">
     <input type="checkbox" aria-label="외곽선 필수" checked={pending ?? required} disabled={pending !== null}
       onChange={(event) => void save(event.currentTarget.checked)} />
-    <span>외곽선 {(pending ?? required) ? '필수' : '선택'}</span>
+    {/* 2판 (4-8에서 넘어옴): the check box is about the outline check, the menu beside it about drawing one when sending. */}
+    <span>외곽선 검사: {(pending ?? required) ? '필수' : '선택'}</span>
   </label>
 }
 
@@ -1919,7 +1940,7 @@ function FinishSetting({ root, assetId, view, onSaved, setMessage }: {
   const step = <K extends keyof FinishSettings>(key: K, on: boolean) => void save({ ...now, [key]: on ? FINISH_STEP_ON[key] : false })
   return (
     <details className="asset-finish">
-      <summary>보낼 때 외곽선: {finishWords(now)}</summary>
+      <summary>보낼 때 덧그리기: {finishWords(now)}</summary>
       <div className="asset-finish-pop">
         <p className="hint">게임에 보내는 그림에 마지막으로 그립니다. 확정한 그림은 그대로 두고, 검사와 다시 짓기도 외곽선을 입히기 전 그림으로 합니다.</p>
         <label>

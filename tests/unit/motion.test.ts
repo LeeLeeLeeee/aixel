@@ -86,7 +86,9 @@ describe.skipIf(!pythonPath)('motion stages with Pillow and NumPy', { timeout: 3
       { top: 4, bottom: 11, areaPercent: 100 },
       { top: 3, bottom: 11, areaPercent: 110 }
     ])
-    expect((await confirmMotion(target, view.draftHash!)).version).toBe(1)
+    // 2판 2-2: the review said 「자연스러움 아니요」, so confirming takes a written reason.
+    await expect(confirmMotion(target, view.draftHash!)).rejects.toThrow('그대로 확정하는 까닭을 적어 주세요')
+    expect((await confirmMotion(target, view.draftHash!, undefined, '시험용 움직임이라 그대로 씁니다')).version).toBe(1)
 
     expect((await openStage({ ...target, stageId: '04-touch' })).versions[0].exportVersion).toBeNull()
     expect(await sendToGame(lib, assetId, 1)).toEqual({ version: 1, exportVersion: 2 })
@@ -118,7 +120,7 @@ describe.skipIf(!pythonPath)('motion stages with Pillow and NumPy', { timeout: 3
     const checkOld = await prepare({ kind: 'check', question: '' }, cli('claude'), edited.draftHash)
     await prepareMotionCli(checkOld, imageDir)
     await completeMotionCli(checkOld, imageDir, review('둘째 답', 2), noop, review('첫 답', 1))
-    expect((await confirmMotion(target, edited.draftHash!)).version).toBe(2)
+    expect((await confirmMotion(target, edited.draftHash!, undefined, '시험용 움직임이라 그대로 씁니다')).version).toBe(2)
     expect((await stage.latestVersion())?.inputs[0].version).toBe(1)
     expect(await sendToGame(lib, assetId, 2)).toEqual({ version: 2, exportVersion: 3, olderSourceMotions: ['걷기'] })
 

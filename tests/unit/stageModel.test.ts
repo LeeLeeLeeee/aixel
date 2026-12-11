@@ -115,6 +115,17 @@ describe('stage situation and next step', () => {
     expect(nextStep(situation(sent, [], graph(), [sent, view(JOINTS)]), none)).toMatchObject({ kind: 'send', primary: true })
   })
 
+  it('2판 2-3: the last stage of a character with no confirmed motion leads to 동작 만들기, not 게임에 보내기', () => {
+    const parts = view(PARTS, { state: 'confirmed', versions: [version(1)], draft: draft('h1') })
+    const g = graph({ exportStage: '06-parts' })
+    expect(nextStep(situation(parts, [], g), { ...none, hasMotion: false })).toMatchObject({ kind: 'send', motionFirst: true, primary: true })
+    expect(nextStep(situation(parts, [], g), { ...none, hasMotion: true })).toMatchObject({ kind: 'send', motionFirst: false })
+    // While the motion list is read, the step stays as it was.
+    expect(nextStep(situation(parts, [], g), none)).toMatchObject({ kind: 'send', motionFirst: false })
+    const sent = view(PARTS, { state: 'confirmed', versions: [version(1, { exportVersion: 1 })], draft: draft('h1') })
+    expect(nextStep(situation(sent, [], g), { ...none, hasMotion: false })).toMatchObject({ kind: 'send', motionFirst: true, primary: true })
+  })
+
   it('a confirmed stage that is not sent from: 다음 단계로, never orange on 04 렌더', () => {
     const joints = view(JOINTS, { state: 'confirmed', versions: [version(1)], draft: draft('h1') })
     expect(nextStep(situation(joints, [], graph(), [joints, view(PARTS)]), none)).toMatchObject({ kind: 'confirmed', primary: true })

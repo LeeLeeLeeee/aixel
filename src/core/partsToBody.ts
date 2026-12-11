@@ -43,7 +43,7 @@ function plainLabel(id: string): string {
 /** The 06 rig layer as the rules read it: each body part's setup shape where the setup cut puts it. */
 export async function partsInputFrom(layer: RigPartLayer, frameId: string, blobs: Pick<BlobStore, 'get'>, size: { width: number; height: number }, view: MannequinFit['view']): Promise<PartsInput> {
   const skeleton = layer.skeleton
-  if (!skeleton) throw new Error('06에 05 관절이 없습니다')
+  if (!skeleton) throw new Error('부위에 관절이 없습니다')
   const placements = layer.frames[frameId] ?? []
   const parts: PartsPart[] = []
   const kept = layer.parts.filter((p) => p.role !== 'fx')
@@ -82,16 +82,19 @@ export async function characterView(asset: AssetHandle): Promise<MannequinFit['v
 }
 
 /** Why 「부위로 몸 틀 초안 만들기」 cannot start for this character now, or null (design 1-1). */
+/** 2판 2-12: the words `partsSourceProblem` gives a character whose 05 was jointed from the 모형. */
+export const FROM_MODEL_WHY = '이 캐릭터는 모형에서 관절을 채웠습니다. 모형 단계의 「모형 맞추기」에서 「이 캐릭터용 몸 틀 만들기」를 눌러 주세요'
+
 export async function partsSourceProblem(asset: AssetHandle): Promise<string | null> {
   const { meta } = asset
   if (meta.kind !== 'character' || meta.method !== 'pixel' || !meta.partRig) return '부위로 움직이는 픽셀 캐릭터만 부위로 몸 틀을 만듭니다'
   const rig = await new StageStore<PixelDocument>(asset, PARTS).latestVersion()
-  if (!rig) return '06 부위를 확정하면 만들 수 있습니다'
+  if (!rig) return '부위를 확정하면 만들 수 있습니다'
   const joints = rig.inputs.find((input) => input.stageId === JOINTS)
   const pinned = joints && (await readPinned(asset, joints)).inputs.some((input) => input.stageId === MANNEQUIN_STAGE)
   // M13e: the 모형 editor's 「이 캐릭터용 몸 틀 만들기」 is on for these (planView), so the words name it.
-  if (pinned) return '이 캐릭터는 모형에서 관절을 채웠습니다. 모형 단계의 「모형 맞추기」에서 「이 캐릭터용 몸 틀 만들기」를 눌러 주세요'
-  if (!findRigLayer(rig.document)?.skeleton) return '06에 05 관절이 없습니다'
+  if (pinned) return FROM_MODEL_WHY
+  if (!findRigLayer(rig.document)?.skeleton) return '부위에 관절이 없습니다'
   return null
 }
 
@@ -103,7 +106,7 @@ export async function readPartsSource(asset: AssetHandle): Promise<PartsSource> 
   const joints = rig.inputs.find((input) => input.stageId === JOINTS)
   const touchRef = joints && (await readPinned(asset, joints)).inputs.find((input) => input.stageId === TOUCH)
   const touch = touchRef ? await readPinned(asset, touchRef) : await new StageStore<PixelDocument>(asset, TOUCH).latestVersion()
-  if (!touch) throw new Error('04 손질을 먼저 확정해 주세요')
+  if (!touch) throw new Error('손질을 먼저 확정해 주세요')
   const picture = await body(asset, touch.document)
   const input = await partsInputFrom(layer, rig.document.frames[0].id, asset.blobs, { width: rig.document.width, height: rig.document.height }, await characterView(asset))
   const partRig = asset.meta.partRig
@@ -139,7 +142,7 @@ export function partsDraftReport(plan: MannequinTemplate, fit: MannequinFit, sou
   const map = modelBoneMap(source.skeleton, fit)
   const unmet = source.input.parts.filter((p) => !p.bones.some((bone) => map.has(bone)))
   const total = source.input.parts.length
-  checks.push({ id: 'bones', ok: unmet.length === 0, text: unmet.length ? `몸 틀 부위에 이어지지 않은 06 부위 ${unmet.length}개: ${unmet.map((p) => p.label).join(', ')}` : `06 부위 ${total}개가 모두 몸 틀 부위에 이어집니다` })
+  checks.push({ id: 'bones', ok: unmet.length === 0, text: unmet.length ? `몸 틀 부위에 이어지지 않은 부위 ${unmet.length}개: ${unmet.map((p) => p.label).join(', ')}` : `부위 ${total}개가 모두 몸 틀 부위에 이어집니다` })
   const chains = Object.entries(source.skeleton.ik).filter(([, chain]) => {
     const [a, b] = chain.bones.map((bone) => map.get(bone))
     return !a || !b || !Object.values(plan.chains).some(([up, lo]) => up === a && lo === b)
@@ -147,7 +150,7 @@ export function partsDraftReport(plan: MannequinTemplate, fit: MannequinFit, sou
   checks.push({ id: 'chains', ok: chains.length === 0, text: chains.length ? `몸 틀에 같은 두 마디 사슬이 없는 05 IK 사슬: ${chains.map((name) => plainLabel(name) || name).join(', ')}` : '05 IK 사슬마다 같은 두 마디 사슬이 있습니다' })
   const contacts = Object.keys(plan.contactWays ?? {}).length || plan.contacts.length
   const chainCount = plan.chainKinds?.length ?? Object.keys(plan.chains).length
-  const summary = `초안: 부위 ${plan.parts.length}개, 사슬 ${chainCount}개, 닿는 곳 ${contacts}개 · 모형 칸 ${share}%가 04 위 · 떨어진 부위 ${detached.length}개 · 이어진 06 부위 ${total - unmet.length}/${total}`
+  const summary = `초안: 부위 ${plan.parts.length}개, 사슬 ${chainCount}개, 닿는 곳 ${contacts}개 · 모형 칸 ${share}%가 손질 그림 위 · 떨어진 부위 ${detached.length}개 · 이어진 부위 ${total - unmet.length}/${total}`
   return { checks, summary }
 }
 
