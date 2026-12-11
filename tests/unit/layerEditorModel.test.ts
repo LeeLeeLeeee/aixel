@@ -4,7 +4,7 @@ import { layeredFromTemplate } from '../../src/shared/layered/templates'
 import type { LayerBlob, LayeredDoc, LoopLayer } from '../../src/shared/layered/types'
 import { parseLayered, layeredProblems } from '../../src/shared/layered/validate'
 import {
-  addLayer, barSegments, barSpan, duplicateLayer, farOutside, kindChip, layerNow, layerState, moveLayer, removeLayer, removeWhy,
+  NUDGE_BIG, addLayer, arrowStep, barSegments, movedTo, placeLayer, unmovableWhy, barSpan, duplicateLayer, farOutside, kindChip, layerNow, layerState, moveLayer, removeLayer, removeWhy,
   renameLayer, scrollEdgeDiff, setLayerFields, stageBox, toggleHidden
 } from '../../src/renderer/layers/layerModel'
 
@@ -137,5 +137,30 @@ describe('M37 레이어 편집: 고치기', () => {
     const body = { kind: 'scroll' as const, width: 4, height: 8, pattern: blob(9), patternWidth: 4, patternHeight: 4, mask: null, direction: 'down' as const, pxPerSec: 10 }
     expect(scrollEdgeDiff(body, pattern)).toBe(1)
     expect(scrollEdgeDiff({ ...body, direction: 'left' }, pattern)).toBe(0)
+  })
+})
+
+describe('M49 위치 옮기기: 화살표 칸 수, 한 번 옮기기 = 편집 하나, 바탕과 숨긴 레이어', () => {
+  it('화살표는 1칸, Shift와 함께면 8칸, 다른 키는 옮기지 않습니다', () => {
+    expect(arrowStep('ArrowLeft', false)).toEqual({ dx: -1, dy: 0 })
+    expect(arrowStep('ArrowDown', true)).toEqual({ dx: 0, dy: NUDGE_BIG })
+    expect(NUDGE_BIG).toBe(8)
+    expect(arrowStep('a', false)).toBeNull()
+  })
+
+  it('끝 자리만 남긴 편집 하나에 처음과 끝 위치를 적고, 위치 한계 안에 둡니다', () => {
+    const edit = placeLayer(doc, 'red', movedTo({ x: 0, y: 0 }, 12, -3))
+    expect(edit.reason).toBe('red 위치 0,0 → 12,-3')
+    expect(edit.doc.layers.find((layer) => layer.id === 'red')).toMatchObject({ x: 12, y: -3 })
+    expect(placeLayer(doc, 'red', { x: 0, y: 0 }).reason).toBe('')
+    expect(movedTo({ x: 2040, y: -1020 }, 100, -100)).toEqual({ x: 2048, y: -1024 })
+  })
+
+  it('바탕과 무대에 안 보이는 레이어는 옮기지 않고 그 까닭을 글로 줍니다', () => {
+    const base = doc.layers.find((layer) => layer.base)!
+    expect(unmovableWhy(base, null)).toBe('바탕은 옮기지 않습니다')
+    expect(unmovableWhy({ ...still('red', 1), hidden: true }, null)).toBe('무대에 안 보이는 레이어라 옮기지 않습니다')
+    expect(unmovableWhy(still('red', 1), 'green')).toBe('무대에 안 보이는 레이어라 옮기지 않습니다')
+    expect(unmovableWhy({ ...still('red', 1), hidden: true }, 'red')).toBeNull()
   })
 })

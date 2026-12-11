@@ -3,11 +3,12 @@ import { DEFAULT_PREVIEW, type EffectPreview, type StageCompare, type StageEffec
 import { drawEffectLayer, effectLength, type Rgba, type SampleSources } from '../../shared/layered/sample'
 import type { EffectLayeredStageView, LayeredDoc } from '../../shared/layered/types'
 import { LAYERED_LIMITS } from '../../shared/layered/validate'
-import { EffectStageHost } from '../effects/EffectStage'
+import { EffectStageHost, STAGE_W } from '../effects/EffectStage'
 import { seconds, setAnchor } from './effectLayerModel'
 import type { Edit } from './layerModel'
 import { NumberBox } from './LayerSide'
 import { useLayerPictures } from './useLayerPictures'
+import type { LayerMove } from './useLayerMove'
 
 /** 시전 길이 without an attacker (결정 4): 1000 ms. */
 export const NO_CHARACTER_CAST_MS = 1000
@@ -85,7 +86,7 @@ function useCastMs(root: string, preview: EffectPreview | null): number {
  * 이펙트 레이어 편집의 가운데: the M33 stage (공격자, 동작, 대상, 붙는 곳, 바닥, 판 비교) with the layer document on it,
  * 기준점(이펙트 전체) x/y under it, and the cast length in words. Reports the cast length so the list and bar agree.
  */
-export function EffectLayerStage({ root, assetId, view, sources, solo, busy, onEdit, onCast }: {
+export function EffectLayerStage({ root, assetId, view, sources, solo, busy, onEdit, onCast, move }: {
   root: string
   assetId: string
   view: EffectLayeredStageView
@@ -94,6 +95,8 @@ export function EffectLayerStage({ root, assetId, view, sources, solo, busy, onE
   busy: boolean
   onEdit: (edit: Edit) => void
   onCast: (castMs: number) => void
+  /** M49: drag the picked layer on the stage and ←→↑↓ while the stage has focus. */
+  move: LayerMove
 }): React.JSX.Element {
   const { doc } = view
   const [preview, setPreview, problem] = usePreview(root, assetId)
@@ -129,7 +132,17 @@ export function EffectLayerStage({ root, assetId, view, sources, solo, busy, onE
         ? `시전 동안 = 공격자 동작 한 번(${castMs}ms)으로 보여 줍니다`
         : `공격자가 없어 시전 동안을 ${NO_CHARACTER_CAST_MS}ms로 보여 줍니다`} · 이펙트 길이 {effectLength(doc, castMs)}ms</p>
       <p className="hint">{problem ?? ' '}</p>
-      <div className="effect-layer-scroll">
+      <p className="hint layer-move" data-testid="layer-move-state">{move.state}</p>
+      <div className={`effect-layer-scroll${move.movable ? ' layer-movable' : ''}${move.dragging ? ' layer-dragging' : ''}`} tabIndex={0}
+        aria-label="끌어서 위치 바꾸기"
+        onPointerDown={(event) => {
+          const canvas = event.target
+          if (!(canvas instanceof HTMLCanvasElement) || canvas.dataset.testid !== 'effect-stage-canvas' || !preview) return
+          // 무대 그림 칸(640 × 320) 하나가 화면에서 몇 px인지 × 배율 = 이펙트 칸 하나의 화면 크기. 왼쪽 보기는 좌우가 뒤집힙니다.
+          move.pointerDown(event, (canvas.getBoundingClientRect().width / STAGE_W) * preview.scale, preview.facing === 'left')
+        }}
+        onPointerMove={move.pointerMove} onPointerUp={move.pointerUp} onLostPointerCapture={move.pointerUp}
+        onKeyDown={move.keyDown} onKeyUp={move.keyUp} onBlur={move.flush}>
         {preview ? <EffectStageHost root={root} assetId={assetId} effect={effect} compare={compare} caption={caption} preview={preview} onPreview={setPreview} narrow compact />
           : <p className="hint">무대를 준비하는 중</p>}
       </div>

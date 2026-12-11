@@ -11,7 +11,7 @@ const KIND_CHIP: Readonly<Record<LoopLayerKind, string>> = { still: 'kind-still'
  * Layer list: 보임/숨김 and 혼자 as words, drag to reorder (top = front), + 레이어, and 복제 / 이름 바꾸기 / 지우기 for the
  * picked layer. Hidden layers are preview-only; everything is sent.
  */
-export function LayerList({ doc, palette, picked, solo, busy, onPick, onSolo, onEdit, effect = null }: {
+export function LayerList({ doc, palette, picked, solo, busy, onPick, onSolo, onEdit, effect = null, keys }: {
   doc: LayeredDoc
   /** The game palette: a new value layer's colours start in it. */
   palette: readonly string[]
@@ -23,6 +23,8 @@ export function LayerList({ doc, palette, picked, solo, busy, onPick, onSolo, on
   onEdit: (edit: Edit) => void
   /** 이펙트 (m38 1-3): a fixed 「캐릭터」 row between front and behind layers, ↑↓, and the 「게임에서」 state line. */
   effect?: { castMs: number } | null
+  /** M49: ←→↑↓ move the picked layer while the list has focus. */
+  keys?: Pick<React.HTMLAttributes<HTMLElement>, 'onKeyDown' | 'onKeyUp' | 'onBlur'>
 }): React.JSX.Element {
   const [dragging, setDragging] = useState<string | null>(null)
   const [adding, setAdding] = useState(false)
@@ -46,7 +48,7 @@ export function LayerList({ doc, palette, picked, solo, busy, onPick, onSolo, on
       <span className="layer-state">옮길 수 없음 · 위는 캐릭터 앞, 아래는 캐릭터 뒤에 그립니다</span></span></span>
   </li>
   return (
-    <section className="layer-list" aria-label="레이어">
+    <section className="layer-list" aria-label="레이어" {...keys}>
       <div className="layer-head">
         <h3>레이어</h3>
         <button className="btn btn-sm" type="button" disabled={busy} aria-expanded={adding} onClick={() => setAdding(!adding)}>+ 레이어</button>

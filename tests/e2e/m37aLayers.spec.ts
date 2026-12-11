@@ -94,6 +94,7 @@ test('레이어 편집: 끄고 켜기, 혼자 보기, 재생해도 자리가 그
       await page.getByRole('button', { name: '컷 ▶' }).click()
       await page.getByRole('button', { name: '재생' }).click()
       await page.getByTestId('layer-row-stream').locator('.layer-pick').click()
+      await page.getByRole('tab', { name: '움직임' }).click()
       await expect(page.getByTestId('scroll-edge')).toContainText('위아래 가장자리 다른 칸')
       expect(await box(stage)).toEqual(before)
       await page.getByRole('button', { name: '물보라 혼자 보기' }).click()
