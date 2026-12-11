@@ -438,6 +438,19 @@ export async function recordMotionReview(stage: StageStore<PixelDocument>, hash:
   await writeJsonAtomic(reviewPath(stage, reviewKey(hash, source)), { tool, report, measurements })
 }
 
+/**
+ * M51 (2판 리뷰): the editor's 「판 확정」 on a motion. A draft the picture review said 「아니요」 to asks for the reason, as
+ * the motion screen does, instead of failing with no place to write it.
+ */
+export async function editorConfirmMotion(target: StageTarget, seenHash: string, reason = ''): Promise<{ version: number } | { reasonFor: string }> {
+  if (!reason.trim()) {
+    const view = await openMotion(target)
+    if (view.reviewNo && view.draftHash === seenHash && view.canConfirm) return { reasonFor: view.reviewNo }
+  }
+  const done = await confirmMotion(target, seenHash, false, reason)
+  return { version: done.version! }
+}
+
 export async function confirmMotion(target: StageTarget, seenHash: string, leavePictureIssues = false, reason = ''): Promise<MotionView> {
   const { asset, stage } = await motionContext(target)
   await graphLock(asset, async () => {

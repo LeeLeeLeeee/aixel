@@ -313,3 +313,11 @@ export function nextStep(s: StageSituation, input: NextStepInput): NextStep | nu
   }
   return null
 }
+
+/**
+ * M51 (2판 리뷰): the send card's title. With no confirmed motion the orange button is 「동작 만들기」, so the title says
+ * that comes first; sending stays on the card as the other button.
+ */
+export function sendCardTitle(sent: boolean, motionFirst: boolean): string {
+  return sent ? '게임에 보냈습니다' : motionFirst ? '동작을 만들 차례입니다' : '게임에 보낼 차례입니다'
+}

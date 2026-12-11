@@ -1,0 +1,119 @@
+import { writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { describe, expect, it } from 'vitest'
+import { heldArmLine, heldArmNote, heldInRequest, holdArm, holdModelPose, type ArmSkeleton } from '../../src/shared/heldArm'
+import type { RigMotionPlan, RigPose } from '../../src/shared/rig'
+import type { AssetHandle } from '../../src/core/asset'
+import type { RigPartLayer } from '../../src/core/methods/pixel/document'
+import { heldArmOf } from '../../src/core/stages/heldArm'
+import { motionSourceLine } from '../../src/core/stages/modelMotion'
+import { sendCardTitle } from '../../src/renderer/stage/stageModel'
+import { freeName } from '../../src/renderer/stage/pickCards'
+import type { MotionDoc } from '../../src/shared/mannequinMotion'
+import { tempDir } from './helpers'
+
+// M51 물건 든 캐릭터의 동작: the arm holding something stays as drawn and in front in the basic motions.
+
+const BONES: [string, string | null, string][] = [
+  ['pelvis', null, 'centre'], ['torso', 'pelvis', 'centre'], ['head', 'torso', 'centre'],
+  ['arm_l_up', 'torso', 'far'], ['arm_l_lo', 'arm_l_up', 'far'], ['hand_l', 'arm_l_lo', 'far'],
+  ['arm_r_up', 'torso', 'near'], ['arm_r_lo', 'arm_r_up', 'near'], ['hand_r', 'arm_r_lo', 'near'],
+  ['leg_l_up', 'pelvis', 'far'], ['leg_l_lo', 'leg_l_up', 'far']
+]
+const skeleton: ArmSkeleton = {
+  bones: BONES.map(([id, parent, side]) => ({ id, parent, side })),
+  ik: { arm_l: { bones: ['arm_l_up', 'arm_l_lo'] }, arm_r: { bones: ['arm_r_up', 'arm_r_lo'] }, leg_l: { bones: ['leg_l_up', 'leg_l_lo'] } }
+}
+const parts = BONES.map(([id]) => ({ id }))
+
+const swing = (deg: number): RigPose => ({
+  rot: { torso: -3, arm_l_up: -deg, arm_r_up: deg, arm_r_lo: 5, hand_r: 2, leg_l_up: 20 },
+  world: { hand_r: 4 }, move: { pelvis: { x: 0, y: 1 }, hand_r: { x: 1, y: 0 } },
+  ik: { arm_r: { x: 30, y: 30 }, leg_l: { x: 20, y: 60 } }, attach: { arm_r_lo: 'arm_r_lo.short', arm_l_lo: 'arm_l_lo.short' }, order: { torso: 2 }
+})
+const plan = (): RigMotionPlan => ({ poses: [swing(20), swing(-34)], cuts: [{}, {}], loop: true, ground: 'floor', travel: 0, hit: null })
+
+describe('M51 held arm in a motion plan', () => {
+  it('leaves the held arm as drawn in every cut and draws it over the body; the other arm and legs still move', () => {
+    const held = holdArm(plan(), skeleton, parts, 'right')
+    for (const pose of held.poses) {
+      expect(pose.rot).toEqual({ torso: -3, arm_l_up: expect.any(Number), leg_l_up: 20 })
+      expect(pose.world).toEqual({})
+      expect(pose.move).toEqual({ pelvis: { x: 0, y: 1 } })
+      expect(pose.ik).toEqual({ leg_l: { x: 20, y: 60 } })
+      expect(pose.attach).toEqual({ arm_l_lo: 'arm_l_lo.short' })
+      expect(pose.order).toEqual({ torso: 2, arm_r_up: 3, arm_r_lo: 3, hand_r: 3 })
+    }
+    expect(held.poses.map((p) => p.rot.arm_l_up)).toEqual([-20, 34])
+  })
+
+  it('holds both arms, or none', () => {
+    const both = holdArm(plan(), skeleton, parts, 'both')
+    expect(Object.keys(both.poses[0].rot)).toEqual(['torso', 'leg_l_up'])
+    expect(holdArm(plan(), skeleton, parts, 'none')).toEqual(plan())
+  })
+})
+
+describe('M51 the held item from the design request', () => {
+  it('reads 「…을 든」, 「… 든」 and 「…를 들고」, and nothing else', () => {
+    expect(heldInRequest('횃불을 든 작은 고블린 광부')).toBe('횃불')
+    expect(heldInRequest('칼 든 기사')).toBe('칼')
+    expect(heldInRequest('등불를 들고 걷는 유령')).toBe('등불')
+    expect(heldInRequest('든든한 기사')).toBeNull()
+    expect(heldInRequest('작은 고블린 광부')).toBeNull()
+  })
+
+  async function goblin(request: string, heldArm?: 'left' | 'none'): Promise<AssetHandle> {
+    const dir = await tempDir()
+    await writeFile(join(dir, 'character-request.json'), JSON.stringify({ request, defaults: {}, profile: null, references: [] }))
+    return { dir, meta: { kind: 'character', name: '고블린', ...(heldArm ? { heldArm } : {}) } } as unknown as AssetHandle
+  }
+  const layer = { parts: parts.map((p) => ({ ...p, name: p.id, parent: null, role: 'body' })), skeleton } as unknown as RigPartLayer
+
+  it('guesses the near arm when the request holds something, and keeps the person\'s choice', async () => {
+    expect(await heldArmOf(await goblin('횃불을 든 작은 고블린 광부'), layer)).toEqual({ arm: 'right', guessed: true, item: '횃불' })
+    expect(await heldArmOf(await goblin('작은 고블린 광부'), layer)).toEqual({ arm: 'none', guessed: true, item: null })
+    expect(await heldArmOf(await goblin('횃불을 든 작은 고블린 광부', 'left'), layer)).toEqual({ arm: 'left', guessed: false, item: '횃불' })
+    const legs = { ...layer, skeleton: { ...skeleton, ik: { leg_l: skeleton.ik.leg_l } } } as unknown as RigPartLayer
+    expect(await heldArmOf(await goblin('횃불을 든 쥐'), legs)).toBeNull()
+  })
+
+  it('says what the motion does with it', () => {
+    expect(heldArmNote({ arm: 'right', guessed: true, item: '횃불' })).toBe('횃불을 든 오른팔은 걷기, 뛰기처럼 앞으로 가는 동작에서 그린 자세 그대로 두고 흔들지 않습니다. 몸보다 앞에 그려 횃불이 가려지지 않습니다.')
+    expect(heldArmNote({ arm: 'both', guessed: false, item: null })).toBe('들고 있는 두 팔은 걷기, 뛰기처럼 앞으로 가는 동작에서 그린 자세 그대로 두고 흔들지 않습니다. 몸보다 앞에 그려 든 물건이 가려지지 않습니다.')
+    expect(heldArmNote({ arm: 'none', guessed: false, item: '횃불' })).toBe('들고 있는 팔이 없어 걷기와 뛰기에서 두 팔 모두 동작의 팔 흔들기대로 흔들립니다.')
+    expect(heldArmLine({ arm: 'right', guessed: true, item: '횃불' })).toMatch(/^「횃불」을 보고 앱이 골라 두었습니다\. 횃불을 든 오른팔은 .* 새로 짓는 동작부터 따릅니다\.$/)
+  })
+})
+
+const FROM = { template: 'humanoid-walk', version: 1, values: {} } as unknown as NonNullable<MotionDoc['from']>
+
+describe('M51 흠: words on the motion and send screens', () => {
+  it('a 기본 동작 is named past the character\'s and the library\'s motions, so the library keeps its name', () => {
+    expect(freeName('걷기', ['걷기'])).toBe('걷기 2')
+    expect(freeName('걷기', ['걷기', '걷기 2'])).toBe('걷기 3')
+    expect(freeName('뛰기', ['걷기'])).toBe('뛰기')
+  })
+
+  it('a 기본 동작 saved as 「걷기 2」 says why it has a number', () => {
+    expect(motionSourceLine({ name: '걷기 2', from: FROM }, 1, '걷기'))
+      .toBe('라이브러리 동작 「걷기 2」 v1에서 짓습니다. 「걷기」를 지으며 기본 동작 값으로 저장한 동작인데, 라이브러리에 「걷기」가 이미 있어 번호를 붙였습니다.')
+    expect(motionSourceLine({ name: '걷기', from: FROM }, 1, '걷기')).toBe('라이브러리 동작 「걷기」 v1에서 짓습니다.')
+    expect(motionSourceLine({ name: '달리기 2' }, 3, '달리기')).toBe('라이브러리 동작 「달리기 2」 v3에서 짓습니다.')
+  })
+
+  it('the send card says the motion comes first when 「동작 만들기」 is the orange button', () => {
+    expect(sendCardTitle(false, true)).toBe('동작을 만들 차례입니다')
+    expect(sendCardTitle(false, false)).toBe('게임에 보낼 차례입니다')
+    expect(sendCardTitle(true, true)).toBe('게임에 보냈습니다')
+  })
+})
+
+describe('M51 the 동작 고르기 preview holds the arm too', () => {
+  it('puts the held arm\'s 모형 angles back to rest and leaves the rest of the pose', () => {
+    const pose = { 'arm_r_up.raise': 30, 'arm_r_lo.bend': 20, 'hand_r.bend': 5, 'arm_l_up.raise': -30, 'leg_l_up.raise': 10 }
+    const rest = { 'arm_r_up.raise': -15, 'arm_r_lo.bend': 40, 'arm_l_up.raise': 0 }
+    expect(holdModelPose(pose, rest, 'right')).toEqual({ 'arm_r_up.raise': -15, 'arm_r_lo.bend': 40, 'arm_l_up.raise': -30, 'leg_l_up.raise': 10 })
+    expect(holdModelPose(pose, rest, 'none')).toBe(pose)
+  })
+})

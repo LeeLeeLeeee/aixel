@@ -38,6 +38,7 @@ import { CheckPanel, checkWords, numbered, OthersRow, useOtherCharacters, useTou
 import { wordJosa } from '../../shared/korean'
 import { turnCheck } from '../stage/CheckSettings'
 import { rowOffKey, settingByKey } from '../../shared/checkSettings'
+import { CONFIRM_REASON_LIMIT } from '../../shared/tileKinds'
 import { index as cutIndexOf, playRange, Timeline } from './Timeline'
 import { useAssetRuns } from '../common/TopBar'
 import { isEnded, stageRun, workerLabel } from '../stage/words'
@@ -235,6 +236,15 @@ export function Editor({
     },
     [accept]
   )
+  // M51: 「판 확정」 on a motion whose review said 「아니요」 asks for the reason here; a new draft asks again.
+  const [reasonFor, setReasonFor] = useState<string | null>(null)
+  const [reason, setReason] = useState('')
+  const commit = (why?: string): void => send(async () => {
+    const result = await window.aixelEditor.editorCommit(target, view!.docHash, why)
+    if (result.ok) setReasonFor(result.reasonFor ?? null)
+    if (result.ok && !result.reasonFor) setReason('')
+    return result
+  })
   const act = useCallback((action: EditorAction) => {
     if (((action.type === 'selectFrame' || action.type === 'moveFrame') && action.frameId !== currentFrameId.current) ||
         action.type === 'addFrame' || action.type === 'duplicateFrame' || action.type === 'deleteFrame') closeEffects()
@@ -938,10 +948,22 @@ export function Editor({
           </>
         ) : (
           <>
-            <span className="ed-state">{view.commitWhy ?? view.stateText}</span>
-            <button type="button" className="ed-commit" disabled={view.commitWhy !== null} onClick={() => send(() => window.aixelEditor.editorCommit(target, view.docHash))}>
-              판 확정
-            </button>
+            {reasonFor ? (
+              // M51: as on the motion screen, a 「아니요」 review is confirmed past with a written reason.
+              <>
+                <span className="ed-state">그림 검토가 {reasonFor}를 냈습니다</span>
+                <input className="ed-reason" aria-label="확정 까닭" placeholder="그대로 확정하는 까닭" maxLength={CONFIRM_REASON_LIMIT}
+                  value={reason} onChange={(e) => setReason(e.target.value)} />
+                <button type="button" className="ed-commit" disabled={!reason.trim()} onClick={() => commit(reason)}>까닭 적고 확정</button>
+              </>
+            ) : (
+              <>
+                <span className="ed-state">{view.commitWhy ?? view.stateText}</span>
+                <button type="button" className="ed-commit" disabled={view.commitWhy !== null} onClick={() => commit()}>
+                  판 확정
+                </button>
+              </>
+            )}
           </>
         )}
       </EditorHeader>

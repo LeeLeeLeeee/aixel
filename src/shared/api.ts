@@ -64,7 +64,8 @@ export interface AixelEditorApi {
   editorAddReference(target: EditorTarget): Promise<EditorResult>
   /** Asks the person, then locks the draft as the next version. */
   /** `docHash` is the draft the person looked at; a draft changed since is not confirmed. */
-  editorCommit(target: EditorTarget, docHash: string): Promise<EditorResult>
+  /** `reason` (M51): why a motion the picture review said 「아니요」 to is confirmed anyway. */
+  editorCommit(target: EditorTarget, docHash: string, reason?: string): Promise<EditorResult>
   editorClose(): Promise<void>
   /** M5: 「±15° 돌려 보기」 of one part in the shown cut (Python; nothing is saved). */
   editorTurnPreview(target: EditorTarget, partId: string): Promise<EditorTurnResult>

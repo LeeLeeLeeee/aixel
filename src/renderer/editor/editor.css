@@ -50,6 +50,18 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* M51: the reason for confirming past a 「아니요」 review, in the header beside 「까닭 적고 확정」. */
+.ed-reason {
+  width: 240px;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid #404040;
+  border-radius: 8px;
+  background: #171717;
+  color: #fff;
+  font: inherit;
+  font-size: 12px;
+}
 .ed-commit {
   height: 32px;
   padding: 0 14px;

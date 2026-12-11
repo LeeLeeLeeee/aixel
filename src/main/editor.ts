@@ -1,5 +1,5 @@
 import { BrowserWindow, dialog, ipcMain, type WebContents } from 'electron'
-import { confirmMotion } from '../core/stages/motions'
+import { editorConfirmMotion } from '../core/stages/motions'
 import { isMotionStage } from '../shared/motions'
 import { partsStageDirection, RIG_STAGES } from '../shared/rig'
 import { EDITOR_IPC } from '../shared/api'
@@ -74,11 +74,14 @@ export function registerEditorIpc(): void {
       return '밑바탕을 맨 아래에 깔았습니다'
     })
   )
-  ipcMain.handle(EDITOR_IPC.commit, (e, target: EditorTarget, docHash: string) =>
-    run(e.sender, target, async (s) => {
+  ipcMain.handle(EDITOR_IPC.commit, async (e, target: EditorTarget, docHash: string, reason?: unknown) => {
+    const why = typeof reason === 'string' ? reason : ''
+    let reasonFor: string | null = null
+    const result = await run(e.sender, target, async (s) => {
       const win = BrowserWindow.fromWebContents(e.sender)
       if (!win) throw new Error('창이 없습니다')
-      const answer = await dialog.showMessageBox(win, {
+      // M51: a reason is written after this question was already answered, so it is not asked twice.
+      const answer = why ? { response: 0 } : await dialog.showMessageBox(win, {
         type: 'question',
         buttons: ['판 확정', '그만두기'],
         defaultId: 0,
@@ -88,12 +91,14 @@ export function registerEditorIpc(): void {
       })
       if (answer.response !== 0) return null
       const stageId = s.stage.stageId
-      const version = isMotionStage(stageId)
-        ? (await confirmMotion({ ...target, stageId }, docHash)).version
-        : await s.commit(docHash)
-      return `v${version}로 확정했습니다`
+      if (!isMotionStage(stageId)) return `v${await s.commit(docHash)}로 확정했습니다`
+      const done = await editorConfirmMotion({ ...target, stageId }, docHash, why)
+      if ('version' in done) return `v${done.version}로 확정했습니다`
+      reasonFor = done.reasonFor
+      return `그림 검토가 ${done.reasonFor}를 냈습니다. 손질한 뒤 다시 검토하거나, 그대로 확정하는 까닭을 위 칸에 적어 주세요.`
     })
-  )
+    return result.ok && reasonFor ? { ...result, reasonFor } : result
+  })
   ipcMain.handle(EDITOR_IPC.turnPreview, async (e, target: EditorTarget, partId: string): Promise<EditorTurnResult> => {
     try {
       return { ok: true, images: await (await session(e.sender, target)).turnPreview(partId) }

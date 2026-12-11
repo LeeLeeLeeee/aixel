@@ -10,7 +10,7 @@ import { documentHash, StageStore } from '../../src/core/stage'
 import { openStage } from '../../src/core/stages/state'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { addFrame, addTag, moveFrame } from '../../src/core/methods/pixel/frameChanges'
-import { latestReference, createMotion, confirmMotion, keepMotionSource, openMotion, rebaseMotion, saveMotionPlan } from '../../src/core/stages/motions'
+import { latestReference, createMotion, confirmMotion, editorConfirmMotion, keepMotionSource, openMotion, rebaseMotion, saveMotionPlan } from '../../src/core/stages/motions'
 import { acceptMotion, completeMotionCli, prepareMotionCli, prepareMotionRun, restoreMotionRun, runHoldMotion, serializeMotionRun } from '../../src/core/stages/motionRuns'
 import { DARK, RED, tempDir, tempLibrary } from './helpers'
 
@@ -88,6 +88,8 @@ describe.skipIf(!pythonPath)('motion stages with Pillow and NumPy', { timeout: 3
     ])
     // 2판 2-2: the review said 「자연스러움 아니요」, so confirming takes a written reason.
     await expect(confirmMotion(target, view.draftHash!)).rejects.toThrow('그대로 확정하는 까닭을 적어 주세요')
+    // M51: the editor's 「판 확정」 asks for the reason instead of failing with nowhere to write it.
+    expect(await editorConfirmMotion(target, view.draftHash!)).toEqual({ reasonFor: '「자연스러움 아니요」' })
     expect((await confirmMotion(target, view.draftHash!, undefined, '시험용 움직임이라 그대로 씁니다')).version).toBe(1)
 
     expect((await openStage({ ...target, stageId: '04-touch' })).versions[0].exportVersion).toBeNull()

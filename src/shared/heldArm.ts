@@ -1,0 +1,117 @@
+/**
+ * M51 「들고 있는 팔」: which arm of a 사람형 character holds something (a torch, a sword). The basic motions leave that
+ * arm as it was drawn, not swinging, and draw it over the body so the item stays in sight.
+ */
+import { wordJosa } from './korean'
+import type { RigMotionPlan, RigPose } from './rig'
+
+/** The parts of a 05 skeleton this needs (the core's `RigSkeleton`). */
+export interface ArmSkeleton {
+  bones: { id: string; parent: string | null; side?: string }[]
+  ik: Record<string, { bones: string[] }>
+}
+
+export const HELD_ARMS = ['right', 'left', 'both', 'none'] as const
+export type HeldArm = (typeof HELD_ARMS)[number]
+
+export const HELD_ARM_WORDS: Readonly<Record<HeldArm, string>> = { right: '오른팔', left: '왼팔', both: '둘 다', none: '없음' }
+
+/** The arm IK chains a choice holds still. */
+export function heldChains(arm: HeldArm): string[] {
+  return arm === 'both' ? ['arm_r', 'arm_l'] : arm === 'right' ? ['arm_r'] : arm === 'left' ? ['arm_l'] : []
+}
+
+/** A body has both arm chains (사람형); others get no choice. */
+export const hasArms = (skeleton: Pick<ArmSkeleton, 'ik'>): boolean => !!skeleton.ik.arm_r && !!skeleton.ik.arm_l
+
+/** The item a design request says the character holds (「횃불을 든 …」 → 횃불, 「칼 든」 → 칼), or null. */
+export function heldInRequest(request: string): string | null {
+  const said = request.match(/(\S+?)[을를]?\s*(?:든|들고|쥔|쥐고)(?=[\s,.]|$)/)
+  if (!said) return null
+  return /에$/.test(said[1]) ? '든 물건' : said[1]
+}
+
+/**
+ * The bones and parts an arm choice holds still: each chain's bones and every bone under its lower one (the hand),
+ * and the parts on those bones.
+ */
+export function heldBones(skeleton: ArmSkeleton, parts: { id: string; joint?: string | null }[], arm: HeldArm): { bones: Set<string>; parts: string[] } {
+  const bones = new Set<string>()
+  for (const name of heldChains(arm)) {
+    const chain = skeleton.ik[name]
+    if (!chain) continue
+    for (const bone of chain.bones) bones.add(bone)
+  }
+  for (let grew = true; grew;) {
+    grew = false
+    for (const bone of skeleton.bones) {
+      if (bone.parent && bones.has(bone.parent) && !bones.has(bone.id) && !Object.values(skeleton.ik).some((c) => c.bones[0] === bone.id)) {
+        bones.add(bone.id)
+        grew = true
+      }
+    }
+  }
+  return { bones, parts: parts.filter((p) => bones.has(p.joint ?? p.id)).map((p) => p.id) }
+}
+
+/**
+ * The plan with the held arm left as drawn in every cut: no turn, move or IK target of its own (it follows the torso),
+ * its drawn shape, and drawn after every other part so the body never covers the item.
+ */
+export function holdArm(plan: RigMotionPlan, skeleton: ArmSkeleton, parts: { id: string; joint?: string | null }[], arm: HeldArm): RigMotionPlan {
+  const chains = heldChains(arm).filter((name) => skeleton.ik[name])
+  if (!chains.length) return plan
+  const held = heldBones(skeleton, parts, arm)
+  const keep = <T>(record: Record<string, T>, drop: (key: string) => boolean): Record<string, T> =>
+    Object.fromEntries(Object.entries(record).filter(([key]) => !drop(key)))
+  const poses = plan.poses.map((pose): RigPose => {
+    const top = Math.max(0, ...Object.values(pose.order))
+    return {
+      ...pose,
+      rot: keep(pose.rot, (b) => held.bones.has(b)),
+      world: keep(pose.world, (b) => held.bones.has(b)),
+      move: keep(pose.move, (b) => held.bones.has(b)),
+      ik: keep(pose.ik, (c) => chains.includes(c)),
+      attach: keep(pose.attach, (p) => held.parts.includes(p)),
+      order: { ...pose.order, ...Object.fromEntries(held.parts.map((p) => [p, top + 1])) }
+    }
+  })
+  return { ...plan, poses }
+}
+
+/** What the motion screen shows: the arm, whether the app guessed it, and the held item's name when known. */
+export interface HeldArmChoice {
+  arm: HeldArm
+  guessed: boolean
+  item: string | null
+}
+
+/** What the motion screen and a built motion say about the held arm (M51; it replaces 2판's 「든 팔도 흔들립니다」). */
+export function heldArmNote(held: HeldArmChoice | null | undefined): string | null {
+  if (!held) return null
+  if (held.arm === 'none') return '들고 있는 팔이 없어 걷기와 뛰기에서 두 팔 모두 동작의 팔 흔들기대로 흔들립니다.'
+  const arm = held.arm === 'both' ? '두 팔' : HELD_ARM_WORDS[held.arm]
+  const item = held.item ?? '든 물건'
+  const who = held.item ? `${held.item}${wordJosa(held.item, '을', '를')} 든 ${arm}` : `들고 있는 ${arm}`
+  return `${who}${wordJosa(arm, '은', '는')} 걷기, 뛰기처럼 앞으로 가는 동작에서 그린 자세 그대로 두고 흔들지 않습니다. 몸보다 앞에 그려 ${item}${wordJosa(item, '이', '가')} 가려지지 않습니다.`
+}
+
+/** The line under the 「들고 있는 팔」 chips: who chose it, then what the motion does with it. */
+export function heldArmLine(held: HeldArmChoice): string {
+  const why = held.guessed && held.arm !== 'none' && held.item ? `「${held.item}」${wordJosa(held.item, '을', '를')} 보고 앱이 골라 두었습니다. ` : ''
+  return `${why}${heldArmNote(held)} 새로 짓는 동작부터 따릅니다.`
+}
+
+/**
+ * The 동작 고르기 preview's 모형 pose with the held arm at rest, as the built motion leaves it (the 사람형 모형's
+ * arm parts share the rig's ids: arm_r_up, arm_r_lo, hand_r).
+ */
+export function holdModelPose(pose: Record<string, number>, rest: Record<string, number>, arm: HeldArm): Record<string, number> {
+  const sides = arm === 'both' ? ['r', 'l'] : arm === 'right' ? ['r'] : arm === 'left' ? ['l'] : []
+  if (!sides.length) return pose
+  const parts = sides.flatMap((s) => [`arm_${s}_up`, `arm_${s}_lo`, `hand_${s}`])
+  const held = (key: string): boolean => parts.some((part) => key.startsWith(`${part}.`))
+  const out = Object.fromEntries(Object.entries(pose).filter(([key]) => !held(key)))
+  for (const [key, value] of Object.entries(rest)) if (held(key)) out[key] = value
+  return out
+}

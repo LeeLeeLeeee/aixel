@@ -5,7 +5,7 @@ import { brokenPartsCheck, plainRigText } from '../../src/core/stages/rigStages'
 import type { RigPartLayer } from '../../src/core/methods/pixel/document'
 import type { Rgba } from '../../src/core/png'
 import { addLibraryMotion, libraryVersionInfo, readLibraryVersion } from '../../src/core/mannequinLibrary'
-import { heldArmNote, libraryCardLine } from '../../src/renderer/stage/pickCards'
+import { libraryCardLine } from '../../src/renderer/stage/pickCards'
 import { CLEANUP_HELP, PICK_TODO_WORDS } from '../../src/renderer/stage/motionChecks'
 import { modeHelp } from '../../src/renderer/mannequin/modeHelp'
 import { drawBones, partOwners, tintParts } from '../../src/core/methods/pixel/rigOverlay'
@@ -86,6 +86,13 @@ describe('2-2: a 06 rig with no torso or a whole limb stops confirming', () => {
     expect(check.ok).toBe(false)
     expect(check.text).toMatch(/^몸통 0칸, 왼 위팔부터 끝까지 0칸: /)
   })
+
+  it('M51: a body drawn without a tail is not stopped by its empty tail (네발 몸 틀 always has one)', () => {
+    const rig = layer({ torso: 'full', head: 'small', arm_l_up: 'small', arm_l_lo: 'small', torch: 'empty', tail_1: 'empty', tail_2: 'empty' },
+      [['torso', 0, 0, 0], ['head', 0, 5, 0], ['arm_l_up', 5, 0, 0], ['arm_l_lo', 6, 0, 0], ['torch', 7, 0, 0], ['tail_1', 9, 0, 0], ['tail_2', 10, 0, 0]])
+    rig.parts.push(part('tail_1', '꼬리 1', 'torso') as RigPartLayer['parts'][number], part('tail_2', '꼬리 2', 'tail_1') as RigPartLayer['parts'][number])
+    expect(brokenPartsCheck(rig, 'f1', images, 16, 16)).toMatchObject({ ok: true })
+  })
 })
 
 describe('2-6: library motions can be told apart', () => {
@@ -142,14 +149,12 @@ describe('2판 2-1 관절과 부위를 그림에 겹침', () => {
   })
 })
 
-describe('2판 글: 자동 정리, 동작 고르기 할 일, 모형 조작, 든 팔', () => {
+describe('2판 글: 자동 정리, 동작 고르기 할 일, 모형 조작', () => {
   it('says what each screen line means', () => {
     expect(CLEANUP_HELP).toContain('자동 정리')
     expect(PICK_TODO_WORDS).toBe('동작을 고르면 그 동작의 할 일이 여기에 나옵니다.')
     expect(modeHelp('translate', true)).toContain('관절 자리를 옮겨')
     expect(modeHelp('nudge', true)).toContain('관절 자리는 두고')
     expect(modeHelp('translate', false)).toBe('옮기기 · 몸 전체를 옮깁니다.')
-    expect(heldArmNote('횃불')).toBe('횃불을 든 팔도 다른 팔처럼 동작의 팔 흔들기대로 흔들립니다. 팔 흔들기를 「없음」으로 하면 두 팔 모두 멈춥니다.')
-    expect(heldArmNote(undefined)).toBeNull()
   })
 })

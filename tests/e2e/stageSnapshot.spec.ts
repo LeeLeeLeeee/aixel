@@ -264,7 +264,7 @@ test('M22 R1: 단계 화면의 글과 버튼이 기록과 같다', async () => {
     await record('손질 · 확정 버튼 뒤')
 
     await open('보낼 기사')
-    await expect(next).toContainText('게임에 보낼 차례입니다')
+    await expect(next).toContainText('동작을 만들 차례입니다')
     await record('손질 · 보낼 수 있음')
     await next.getByRole('button', { name: '게임에 보내기', exact: true }).click()
     await expect(next).toContainText('게임에 보냈습니다')
