@@ -111,6 +111,17 @@ class FlatMarginCut(unittest.TestCase):
         self.assertEqual(result["grid"]["sourceBounds"], [0, 0, 832, 832])
         np.testing.assert_array_equal(result["placed"], drawn)
 
+    def test_16_whose_outer_water_is_partly_margin_colour_is_still_cut(self):
+        # Seen in the app (M44 end-to-end): Codex painted stretches of the outer water ring in the margin colour.
+        settings = settings_of(16)
+        drawn = island(settings)
+        drawn[:6, 40:120] = PINK
+        drawn[60:150, :5] = PINK
+        result = tile_fit.fit("tileset", on_canvas(drawn, 4, 84), settings, COLORS + ["#ff00ff"])
+        self.assertTrue(result["ok"], result.get("message"))
+        self.assertEqual(result["grid"]["sourceBounds"], [84, 84, 84 + 832, 84 + 832])
+        np.testing.assert_array_equal(result["placed"], drawn)
+
     def test_47_on_a_pink_margin_keeps_the_patch_and_its_gaps(self):
         settings = settings_of(47)
         drawn = island(settings)

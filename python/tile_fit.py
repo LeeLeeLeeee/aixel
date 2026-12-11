@@ -108,22 +108,27 @@ def sample_foreground(source):
 
 
 MARGIN_SPECK = .02  # rows or columns of a flat margin with fewer off-colour pixels than this are specks, not the sample
-MARGIN_HOLES = .02  # a cut that leaves more of the sample's faces empty than this took a material for the margin
+# A cut that leaves more of the sample's faces empty than this took a material for the margin (a lake reaching the
+# canvas edge is about half the faces). Below it the margin colour was painted on a stretch of the outer ring.
+MARGIN_HOLES = .2
 
 
 def margin_cut(source):
     """M44: an opaque picture on a flat margin colour (image_gen fills the margin) with the margin made transparent,
-    or None. Specks in the margin are dropped so they do not widen the sample area."""
+    and that colour; or None. Specks in the margin are dropped so they do not widen the sample area."""
     cut, flat = sample_foreground(source)
     if not flat or cut.all() or not cut.any():
         return None
     h, w = cut.shape
+    ring = np.concatenate((source[0], source[-1], source[:, 0], source[:, -1]))
+    colours, counts = np.unique(ring, axis=0, return_counts=True)
+    background = colours[counts.argmax()]
     cut &= (cut.sum(axis=1) >= w * MARGIN_SPECK)[:, None] & (cut.sum(axis=0) >= h * MARGIN_SPECK)[None, :]
     if not cut.any():
         return None
     result = source.copy()
     result[~cut] = 0
-    return result
+    return result, background
 
 
 def tileset_grid(source, settings):
@@ -136,10 +141,14 @@ def tileset_grid(source, settings):
     if abs(source_w / source_h - w / h) <= (w / h) * SQUARE_TOL and (source[..., 3] > 127).all():
         cut = margin_cut(source)
         if cut is not None:
-            logical, grid = framed_grid(cut, settings)
+            logical, grid = framed_grid(cut[0], settings)
             faces = sample_mask(settings)
-            if grid["ok"] and (permits_transparent_sky(settings)
-                               or (faces & (logical[..., 3] == 0)).sum() < faces.sum() * MARGIN_HOLES):
+            holes = faces & (logical[..., 3] == 0)
+            if grid["ok"] and (permits_transparent_sky(settings) or holes.sum() < faces.sum() * MARGIN_HOLES):
+                # Inside the sample the margin colour stands for what was drawn there; 05 sorts it by material.
+                if not permits_transparent_sky(settings):
+                    logical = logical.copy()
+                    logical[holes] = cut[1]
                 return logical, grid
     return framed_grid(source, settings)
 
