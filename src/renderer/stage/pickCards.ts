@@ -1,5 +1,4 @@
 import type { PickOption } from '../../shared/motions'
-import { wordJosa } from '../../shared/korean'
 
 /**
  * 2판 2-6: a library motion's card line. It is called 「내 동작」 as everywhere else, and says which character it was
@@ -11,8 +10,13 @@ export function libraryCardLine(option: Pick<PickOption, 'version' | 'fromTempla
   return [`내 동작 v${option.version}`, option.fromTemplate ? '기본 동작 값' : null, option.madeFor ? `${option.madeFor}에서 만듦` : null, when].filter(Boolean).join(' · ')
 }
 
-/** M50 남은 것 (2판): a held item's arm follows the motion's arm swing; said in words, not changed. */
-export function heldArmNote(held: string | undefined): string | null {
-  if (!held) return null
-  return `${held}${wordJosa(held, '을', '를')} 든 팔도 다른 팔처럼 동작의 팔 흔들기대로 흔들립니다. 팔 흔들기를 「없음」으로 하면 두 팔 모두 멈춥니다.`
+/**
+ * The name a motion gets in 동작 고르기: its own name, numbered past the names in `taken` (the character's motions and,
+ * for a 기본 동작 saved in the library as well, the library's; M51).
+ */
+export function freeName(base: string, taken: string[]): string {
+  const used = new Set(taken.map((name) => name.toLowerCase()))
+  let name = base.slice(0, 80)
+  for (let n = 2; used.has(name.toLowerCase()); n++) name = `${base.slice(0, 80 - ` ${n}`.length)} ${n}`
+  return name
 }

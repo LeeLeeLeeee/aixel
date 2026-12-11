@@ -37,6 +37,9 @@ import {
 import { pixelDocument } from './pictures'
 import { buildRigMotion, inspectRigMotion, MODEL_MOTION_NOTICES, probeRigPlan, rigMotionSkip } from './rigMotion'
 import { graphLock, readPinned, versionRef } from './state'
+import { heldArmOf } from './heldArm'
+import { heldArmNote, heldBones, holdArm, holdsArmIn } from '../../shared/heldArm'
+import { wordJosa } from '../../shared/korean'
 
 type PythonOptions = { resourceRoot: string; pythonPath?: string }
 
@@ -94,6 +97,16 @@ export async function planFromModel(asset: AssetHandle, setup: PixelDocument, fi
     loop: projected.loop, ground: projected.ground ?? 'floor', travel: projected.travel, hit: projected.hit,
     ...(projected.slide ? { slide: projected.slide } : {}),
     ...(projected.support ? { support: projected.support } : {})
+  }
+  // M51: in a basic motion that goes forward (걷기, 뛰기) the arm holding something stays as drawn and in front, so the
+  // item neither swings nor hides behind the body. An attack or a hand-keyed motion moves that arm on purpose.
+  const held = holdsArmIn(motion) ? await heldArmOf(asset, layer) : null
+  let shapes = projected.shapes
+  if (held && held.arm !== 'none') {
+    rig.poses = holdArm(rig, skeleton, layer.parts, held.arm).poses
+    const still = heldBones(skeleton, layer.parts, held.arm).parts
+    shapes = shapes.filter((group) => !still.includes(group.part))
+    projected.notes.push(heldArmNote(held)!)
   }
   const plan: MotionPlan & { rig: RigMotionPlan } = { kind: 'rig', rows, rig }
   const folder = await mkdtemp(join(tmpdir(), 'aixel-model-plan-'))
@@ -203,7 +216,7 @@ export async function planFromModel(asset: AssetHandle, setup: PixelDocument, fi
     notes: projected.notes,
     cutNotes: Object.fromEntries(motion.cuts.map((cut, i) => [cut.id, projected.cuts[i].notes])),
     blocks,
-    shapes: projected.shapes
+    shapes
   }
 }
 
@@ -227,6 +240,16 @@ export async function modelMotionNameProblem(asset: AssetHandle, rawName: string
   return null
 }
 
+/**
+ * M51: where a character motion comes from, as its plan says it. A 기본 동작 saved under a numbered name (the library
+ * had 「걷기」 already, so it became 「걷기 2」) says why, so it is not taken for another motion.
+ */
+export function motionSourceLine(doc: Pick<MotionDoc, 'name' | 'from'>, version: number, base: string): string {
+  const line = `라이브러리 동작 「${doc.name}」 v${version}에서 짓습니다.`
+  if (!doc.from || doc.name === base || !doc.name.startsWith(`${base} `)) return line
+  return `${line} 「${base}」${wordJosa(base, '을', '를')} 지으며 기본 동작 값으로 저장한 동작인데, 라이브러리에 「${base}」${wordJosa(base, '이', '가')} 이미 있어 번호를 붙였습니다.`
+}
+
 type MadeMotion = { dir?: Direction; name: string; source: VersionFile<PixelDocument> }
 
 /** Writes one rig motion per item from library motion `doc` v`version`, all pinned to it; the first id. */
@@ -243,7 +266,7 @@ async function writeModelMotions(asset: AssetHandle, base: string, motionId: str
       notes: item.dir ? built.notes : [...built.notes, ...later], cutNotes: built.cutNotes, blocks: built.blocks, shapes: built.shapes
     }
     const settings: MotionSettings = {
-      request: { name: item.name, description: `라이브러리 동작 「${doc.name}」 v${version}에서 짓습니다.${item.dir ? ` 「${base}」의 ${DIRECTION_WORDS[item.dir]} 방향 동작입니다.` : ''}`, frameCount: doc.cuts.length, loop: doc.loop },
+      request: { name: item.name, description: `${motionSourceLine(doc, version, base)}${item.dir ? ` 「${base}」의 ${DIRECTION_WORDS[item.dir]} 방향 동작입니다.` : ''}`, frameCount: doc.cuts.length, loop: doc.loop },
       source: versionRef(asset, item.source), plan: built.plan, model,
       ...(item.dir && { dir: item.dir, of: base })
     }

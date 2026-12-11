@@ -4,6 +4,7 @@ import type { MotionDoc } from './mannequinMotion'
 import type { Direction, RigMotionPlan, RigPose, RigStageId } from './rig'
 import type { RunWorker } from './runs'
 import type { StageFinish, StageTarget } from './stages'
+import type { HeldArm, HeldArmChoice } from './heldArm'
 
 export const isMotionStage = (id: string): boolean => /^motion-[0-9a-f-]{36}$/.test(id)
 export const RIG_PLAN_FAILURE = '동작 계획 검사에서 막혔습니다.'
@@ -204,8 +205,10 @@ export interface PickInfo {
   options: PickOption[]
   why: string | null
   jobs: (PickJob & { steps?: PickStep[]; running?: boolean })[]
-  /** M50 남은 것 (2판): the held item of the latest 06, whose arm swings with the motion like the other arm. */
-  held?: string
+  /** M51 「들고 있는 팔」 on the latest 06: chosen or guessed; absent for a body without two arms. */
+  held?: HeldArmChoice
+  /** M51: the library's motion names (lower case), so a 기본 동작 is named as none of them and keeps its name there. */
+  libraryNames?: string[]
 }
 
 /** 「이 캐릭터에 짓기」: the name and either a 동작 틀's motion (its values in `from`) or a confirmed library motion. */
@@ -373,7 +376,8 @@ export const MOTIONS_IPC = {
   plan: 'motions:plan', rebase: 'motions:rebase', keep: 'motions:keep', confirm: 'motions:confirm',
   fromModel: 'motions:from-model', takeModel: 'motions:take-model', buildPastReview: 'motions:build-past-review',
   attachShort: 'motions:attach-short',
-  pick: 'motions:pick', resumePick: 'motions:resume-pick', tryCut: 'motions:try-cut', keyEdit: 'motions:key-edit'
+  pick: 'motions:pick', resumePick: 'motions:resume-pick', tryCut: 'motions:try-cut', keyEdit: 'motions:key-edit',
+  heldArm: 'motions:held-arm'
 } as const
 
 /** 「새 판 받기」: the conflicts left to choose (nothing changed then), or the changed view and what changed. */
@@ -404,6 +408,8 @@ export interface AixelMotionsApi {
   tryCut(target: AssetTarget, doc: MotionDoc, cut: number, dir: Direction | null, skipCutCleanup?: boolean): Promise<PickTry>
   /** M11d-2 「키 편집으로 열기」: a template's motion as a library draft; its id. */
   keyEdit(target: AssetTarget, doc: MotionDoc): Promise<string>
+  /** M51 「들고 있는 팔」: keeps the choice on the character. */
+  heldArm(target: AssetTarget, arm: HeldArm): Promise<void>
 }
 
 /** What 「고른 컷 다시 요청」 does for a rig motion (no reason: nothing draws, the plan's poses are rebuilt). */

@@ -6,6 +6,7 @@ import { finishOn, parseFinishSettings, type FinishSettings } from '../shared/fi
 import type { MigrationHold } from '../shared/migration'
 import { DIRECTIONS, type Direction, type DirectionSetName } from '../shared/rig'
 import type { RigBody } from '../shared/stageSetup'
+import { HELD_ARMS, type HeldArm } from '../shared/heldArm'
 import { BlobStore, isBlobRef, type BlobRef } from './blobs'
 import { readJson, writeJsonAtomic } from './fsx'
 import { asArray, asBool, asInt, asRecord, asString } from './json'
@@ -52,6 +53,8 @@ export interface AssetMeta {
   partRigAdded?: true
   /** M10a: the character has the 모형 stage (a 3D model fitted to 04). Chosen when it is made or added later. */
   mannequin?: true
+  /** M51 「들고 있는 팔」: the arm the basic motions leave as drawn. Omitted: the app's guess from the request (`heldArmOf`). */
+  heldArm?: HeldArm
   /**
    * M11b: the body plan (몸 틀) of a `custom` part character, with the version it was made on (design v4 2-9): its
    * 모형 starts from this version, so a later version of the plan never changes it. 사람형 and 네발 keep `partRig`.
@@ -127,6 +130,7 @@ export function parseAssetMeta(value: unknown): AssetMeta {
     ...(raw.partRig === undefined ? {} : { partRig: parsePartRig(raw.partRig) }),
     ...(raw.directionSet === undefined ? {} : { directionSet: parseDirectionSet(raw.directionSet) }),
     ...(raw.mannequin === true ? { mannequin: true as const } : {}),
+    ...((HELD_ARMS as readonly unknown[]).includes(raw.heldArm) ? { heldArm: raw.heldArm as HeldArm } : {}),
     ...(raw.partRigAdded === true ? { partRigAdded: true as const } : {}),
     ...(raw.bodyPlan === undefined ? {} : { bodyPlan: parseBodyPlanRef(raw.bodyPlan) }),
     ...(raw.directionParts === undefined ? {} : { directionParts: parseDirectionParts(raw.directionParts) }),

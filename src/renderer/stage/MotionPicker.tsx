@@ -12,7 +12,8 @@ import { motionLength, type MotionDoc } from '../../shared/mannequinMotion'
 import {
   basisOf, clampValue, defaultValues, followsValues, matchedParts, templateMotion, templatesFor, type MotionTemplate, type TemplateValue
 } from '../../shared/motionTemplates'
-import { heldArmNote, libraryCardLine } from './pickCards'
+import { freeName, libraryCardLine } from './pickCards'
+import { HELD_ARMS, HELD_ARM_WORDS, heldArmLine, holdModelPose, holdsArmIn, type HeldArm } from '../../shared/heldArm'
 import type { MotionSummary, PickInfo, PickStep, PickTry } from '../../shared/motions'
 import { wordJosa } from '../../shared/korean'
 import { DIRECTION_WORDS, type Direction } from '../../shared/rig'
@@ -47,17 +48,10 @@ const messageOf = (error: unknown): string =>
 const sameChoice = (a: Choice | null, b: Choice): boolean => !!a && a.kind === b.kind && a.id === b.id
 const seconds = (ms: number): string => `${(ms / 1000).toFixed(2).replace(/\.?0+$/, '')}초`
 
-/** The name a motion gets here: its own name, numbered when the character has one already. */
-function freeName(base: string, motions: MotionSummary[]): string {
-  const used = new Set(motions.map(({ name }) => name.toLowerCase()))
-  let name = base.slice(0, 80)
-  for (let n = 2; used.has(name.toLowerCase()); n++) name = `${base.slice(0, 80 - ` ${n}`.length)} ${n}`
-  return name
-}
-
-function drawGuide(canvas: HTMLCanvasElement | null, fit: PickInfo['directions'][number]['fit'], doc: MotionDoc | null, cut: number, ground: 'floor' | 'none' | undefined, size: { width: number; height: number }): void {
+function drawGuide(canvas: HTMLCanvasElement | null, fit: PickInfo['directions'][number]['fit'], doc: MotionDoc | null, cut: number, ground: 'floor' | 'none' | undefined, size: { width: number; height: number }, held: HeldArm = 'none'): void {
   if (!canvas) return
-  const pose = doc ? motionPose(fit, doc, cut) : fit.rest
+  // M51: the held arm stays at rest here too, as the built motion leaves it.
+  const pose = doc ? holdModelPose(motionPose(fit, doc, cut), fit.rest, held) : fit.rest
   const mask = partMask(fit, posedModel(fit, pose, ground), size.width, size.height)
   const rgba = guideRgba(mask, null)
   canvas.width = size.width
@@ -204,7 +198,8 @@ export function MotionPicker({ root, assetId, pick, motions, runs, onStage, onOp
   const doc = card?.doc ?? null
   const count = doc?.cuts.length ?? 0
   const cut = Math.min(cutIndex, Math.max(0, count - 1))
-  const name = nameOverride ?? (card ? freeName(card.doc.name, motions) : '')
+  // M51: a 기본 동작 is also saved in the library, so its name skips the library's too (no 「걷기 2 2」 there).
+  const name = nameOverride ?? (card ? freeName(card.doc.name, [...motions.map((m) => m.name), ...(card.template ? pick.libraryNames ?? [] : [])]) : '')
   const job = pick.jobs.find((j) => j.name.toLowerCase() === name.trim().toLowerCase()) ?? null
   const going = pick.jobs.some((j) => j.running)
   // 리뷰 1: a press of this card's motion that did not finish is gone on with by its own 「이어서 짓기」, not by this name.
@@ -225,11 +220,12 @@ export function MotionPicker({ root, assetId, pick, motions, runs, onStage, onOp
   const small = useRef<(HTMLCanvasElement | null)[]>([])
   const adapted = useMemo(() => fit && doc && !card?.problem ? motionForBody(doc, fit) : null, [fit, doc, card?.problem])
   const ground = adapted && doc ? motionGround(doc) : undefined
+  const heldArm = adapted && doc && holdsArmIn(doc) ? pick.held?.arm ?? 'none' : 'none'
   useEffect(() => {
     if (!canvas || !direction) return
-    drawGuide(main.current, direction.fit, adapted, cut, ground, canvas)
-    pick.directions.forEach((d, i) => drawGuide(small.current[i] ?? null, d.fit, adapted, cut, ground, canvas))
-  }, [adapted, cut, ground, direction, pick.directions, canvas])
+    drawGuide(main.current, direction.fit, adapted, cut, ground, canvas, heldArm)
+    pick.directions.forEach((d, i) => drawGuide(small.current[i] ?? null, d.fit, adapted, cut, ground, canvas, heldArm))
+  }, [adapted, cut, ground, direction, pick.directions, canvas, heldArm])
 
   // M15a: the points on the large preview a person drags instead of sliding numbers (a foot, a hand, the body's root).
   const mainBox = useRef<HTMLDivElement | null>(null)
@@ -420,7 +416,6 @@ export function MotionPicker({ root, assetId, pick, motions, runs, onStage, onOp
             <span className="hint pick-cut-word">컷 {cut + 1}/{count} · {doc?.cuts[cut]?.ms ?? 0}ms</span>
           </div>
           <p className="hint pick-travel">한 바퀴 {seconds(total)} · 컷마다 앞으로 {travelCells}칸(몸 높이 {doc?.travel ?? 0})</p>
-          {heldArmNote(pick.held) ? <p className="hint pick-held">{heldArmNote(pick.held)}</p> : null}
           <p className="hint pick-grab">{grabNote ?? (handles.length ? `그림의 점을 끌어 바꿉니다: ${(card?.template?.values ?? []).filter((v) => handles.some((h) => h.value === v.id)).map((v) => HANDLE_WORDS[v.id]).join(', ')}.` : '')}</p>
           <div className="motion-actions">
             <button type="button" className="btn btn-sm" disabled={tryWhy !== null} aria-describedby={pick.rigRefresh ? `pick-try-why ${RIG_REFRESH_ID}` : 'pick-try-why'} onClick={() => void act('컷 하나를 짓는', async () => {
@@ -451,6 +446,22 @@ export function MotionPicker({ root, assetId, pick, motions, runs, onStage, onOp
           ) : (
             <p className="hint pick-values">{card ? `내 동작은 키가 곧 설계라 값으로 바꾸지 않습니다${card.doc.from && !followsValues(card.doc) ? '(키를 손으로 고쳐 값 조절을 껐습니다)' : ''}. 키를 고치려면 「키 편집으로 열기」를 눌러 주세요.` : ''}</p>
           )}
+          {pick.held ? (
+            <div className="pick-held">
+              <div className="step-chips" role="group" aria-label="들고 있는 팔">
+                <span className="step-chips-label">들고 있는 팔</span>
+                {HELD_ARMS.map((arm) => (
+                  <button key={arm} type="button" className="pill pill-sm" aria-pressed={pick.held!.arm === arm} disabled={busy !== null}
+                    onClick={() => void act('들고 있는 팔을 바꾸는', async () => {
+                      await window.aixelMotions.heldArm({ root, assetId }, arm)
+                      setTried(null)
+                      onChanged()
+                    })}>{HELD_ARM_WORDS[arm]}</button>
+                ))}
+              </div>
+              <p className="hint pick-held-line">{heldArmLine(pick.held)}</p>
+            </div>
+          ) : null}
           <label>만들 동작 이름<input className="input" maxLength={80} value={name} onChange={(e) => setNameOverride(e.target.value)} /></label>
           <RunChoiceFields pick={runChoice} />
           <label className="check-line"><input type="checkbox" checked={skipCutCleanup} disabled={busy !== null || !!job} onChange={(e) => setSkipCutCleanup(e.currentTarget.checked)} /> 자동 정리 안 함</label>
