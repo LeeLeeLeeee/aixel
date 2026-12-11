@@ -92,12 +92,24 @@
 .layer-template form { display: inline-flex; gap: 4px; }
 .layer-template-note { max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-/* M38 이펙트 레이어 편집: 무대는 가운데 칸 안에서 스크롤하고, 캐릭터 줄과 시전 끝 선은 자리를 차지하지 않습니다. */
-.layer-main-effect { height: 452px; }
+/* M38 이펙트 레이어 편집: 캐릭터 줄과 시전 끝 선은 자리를 차지하지 않습니다.
+   M45: 칸이 창 높이를 채우고 무대는 칸 안에 맞춰 줄어듭니다(안에서 스크롤하지 않음). 창이 아주 낮으면 화면 전체가 스크롤합니다. */
+.stage-main:has(.layer-main-effect) { overflow-y: auto; }
+.layer-editor:has(.layer-main-effect) { flex: 1; min-height: 0; }
+.layer-main-effect { height: auto; flex: 1; min-height: 452px; grid-template-columns: 230px minmax(0, 1fr) 290px; }
 .layer-actions .btn { white-space: nowrap; }
 .layer-list .layer-actions { flex-wrap: wrap; }
 .effect-layer-stage { display: flex; flex-direction: column; gap: 6px; }
-.effect-layer-scroll { flex: 1; min-height: 0; overflow: auto; }
+.effect-layer-scroll { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.effect-layer-scroll > .fxs-compact { flex: 1; min-height: 0; display: flex; align-items: stretch; }
+.effect-layer-scroll .fxs-compact .fxs-middle { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 6px; }
+.effect-layer-scroll .fxs-compact .fxs-canvas-box { flex: 1; min-height: 120px; max-width: none; aspect-ratio: auto; }
+.effect-layer-scroll .fxs-compact .fxs-canvas-fit { position: absolute; inset: 0; margin: auto; width: auto; height: auto;
+  max-width: 100%; max-height: 100%; aspect-ratio: 2 / 1; }
+.effect-layer-stage .layer-head { gap: 10px; }
+.effect-layer-stage .layer-head h3 { white-space: nowrap; }
+.effect-layer-stage .layer-head > .hint { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.effect-anchor { flex: 1; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 6px; max-width: 280px; }
 .effect-layer-stage > p { margin: 0; }
 .effect-anchor { flex: none; }
 .layer-row-character { grid-template-columns: minmax(0, 1fr); background: #1d2a3a; height: 40px; }

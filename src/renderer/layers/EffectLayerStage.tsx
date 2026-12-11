@@ -119,19 +119,18 @@ export function EffectLayerStage({ root, assetId, view, sources, solo, busy, onE
     <section className="layer-center card effect-layer-stage" aria-label="이펙트 무대">
       <div className="layer-head">
         <h3>캐릭터 위 무대</h3>
+        <div className="effect-anchor" role="group" aria-label="기준점(이펙트 전체)" title="기준점(이펙트 전체) · 무대의 십자 자리 · 레이어는 움직이지 않음">
+          <NumberBox label="기준점 x" value={anchor.x} min={min} max={max} disabled={busy} onValue={(x) => onEdit(setAnchor(doc, { x, y: anchor.y }))} />
+          <NumberBox label="기준점 y" value={anchor.y} min={min} max={max} disabled={busy} onValue={(y) => onEdit(setAnchor(doc, { x: anchor.x, y }))} />
+        </div>
         <span className="hint" data-testid="layer-solo-state">{solo ? `혼자 보기: ${doc.layers.find((item) => item.id === solo)?.name ?? ''}` : `레이어 ${doc.layers.length}개`}</span>
-      </div>
-      <div className="side-grid effect-anchor" role="group" aria-label="기준점(이펙트 전체)">
-        <span className="side-wide">기준점(이펙트 전체) · 무대의 십자 자리 · 레이어는 움직이지 않음</span>
-        <NumberBox label="기준점 x" value={anchor.x} min={min} max={max} disabled={busy} onValue={(x) => onEdit(setAnchor(doc, { x, y: anchor.y }))} />
-        <NumberBox label="기준점 y" value={anchor.y} min={min} max={max} disabled={busy} onValue={(y) => onEdit(setAnchor(doc, { x: anchor.x, y }))} />
       </div>
       <p className="hint" data-testid="effect-cast-note">{hasAttacker
         ? `시전 동안 = 공격자 동작 한 번(${castMs}ms)으로 보여 줍니다`
         : `공격자가 없어 시전 동안을 ${NO_CHARACTER_CAST_MS}ms로 보여 줍니다`} · 이펙트 길이 {effectLength(doc, castMs)}ms</p>
       <p className="hint">{problem ?? ' '}</p>
       <div className="effect-layer-scroll">
-        {preview ? <EffectStageHost root={root} assetId={assetId} effect={effect} compare={compare} caption={caption} preview={preview} onPreview={setPreview} narrow />
+        {preview ? <EffectStageHost root={root} assetId={assetId} effect={effect} compare={compare} caption={caption} preview={preview} onPreview={setPreview} narrow compact />
           : <p className="hint">무대를 준비하는 중</p>}
       </div>
     </section>

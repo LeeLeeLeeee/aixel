@@ -159,6 +159,8 @@ export interface EffectStageProps {
   targetDistance?: number
   /** 좁은 칸(묶음 화면 오른쪽)에 한 줄로: 무대와 재생이 위, 장면 설정과 크기가 아래. */
   narrow?: boolean
+  /** M45: 무대와 재생만 펼치고 장면·보기 설정은 무대 위에 여는 칸으로(값 편집기, 레이어 이펙트). */
+  compact?: boolean
 }
 
 /**
@@ -175,6 +177,7 @@ export interface EffectStageHostProps {
   preview?: EffectPreview
   onPreview?: (next: EffectPreview) => void
   narrow?: boolean
+  compact?: boolean
 }
 
 // ── IPC ────────────────────────────────────────────────────

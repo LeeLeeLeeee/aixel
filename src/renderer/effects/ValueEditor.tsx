@@ -298,7 +298,7 @@ export function ValueEditor({ target, onBack, onOpen, note }: MethodEditorProps 
         </fieldset></section> : null}
       </div>
       <div className="value-column">
-        <EffectStageHost root={root} assetId={assetId} effect={workingEffect} compare={compare} narrow />
+        <EffectStageHost root={root} assetId={assetId} effect={workingEffect} compare={compare} narrow compact />
         <button type="button" className="btn" disabled={busy || !workingEffect}
           onClick={() => edit({ ...document, seed: crypto.getRandomValues(new Uint32Array(1))[0] }, '흩어지는 모양 바꾸기')}>다른 모양</button>
         {view.blockers.length ? <section className="card">

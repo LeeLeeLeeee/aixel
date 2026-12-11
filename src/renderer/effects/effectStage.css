@@ -17,6 +17,7 @@
 .fxs-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .fxs-canvas-box { position: relative; width: 100%; max-width: 640px; aspect-ratio: 2 / 1; }
 .fxs-canvas { display: block; width: 100%; height: 100%; image-rendering: pixelated; border-radius: 6px; }
+.fxs-canvas-fit { position: relative; width: 100%; height: 100%; }
 .fxs-divider { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: #fff; pointer-events: none; }
 .fxs-tag { position: absolute; top: 6px; }
 .fxs-tag-left { left: 6px; }
@@ -41,3 +42,14 @@
 .fxs-narrow .fxs-scene { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 10px; align-items: start; }
 .fxs-narrow .fxs-scene > h3, .fxs-narrow .fxs-scene > p { grid-column: 1 / -1; }
 .fxs-narrow .fxs-side { grid-template-columns: 1fr; }
+/* M45 좁은 칸(값 편집기, 레이어 이펙트): 무대와 재생만 펼치고, 장면·보기 설정은 무대 위에 겹쳐 여는 칸. 지금 값은 한 줄 글. */
+.fxs-compact .fxs-middle { position: relative; }
+.fxs-compact .fxs-head .btn { white-space: nowrap; }
+.fxs-summary { margin: 0; min-height: 1lh; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fxs-compare-row { display: flex; flex-wrap: wrap; align-items: end; gap: 4px 10px; }
+.fxs-compare-row .fxs-field { flex: 1; min-width: 100px; }
+.fxs-settings { position: absolute; left: 0; right: 0; top: 36px; z-index: 5; max-height: calc(100vh - 120px); overflow: auto;
+  display: grid; gap: 8px; align-content: start; box-shadow: 0 10px 28px rgba(0, 0, 0, 0.6); }
+.fxs-settings p { margin: 0; }
+.fxs-settings .fxs-scene { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px 10px; align-items: start; }
+.fxs-settings .fxs-scene > p { grid-column: 1 / -1; }

@@ -1,6 +1,11 @@
 .value-editor { width: min(100%, 1440px); }
 .value-header { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 .value-header h1 { margin: 0; }
+/* M45: 머리는 한 줄. 주 단추가 줄을 다 차지해 무대를 아래로 밀지 않습니다. */
+.value-editor.page { padding: 16px 24px; }
+.card.value-header { flex-direction: row; align-items: center; padding-top: 10px; padding-bottom: 10px; }
+.value-header .btn-primary { width: auto; padding: 0 20px; }
+.value-editor .value-size-strip .value-picture { height: 56px; object-fit: contain; }
 .value-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .value-row .input { width: auto; }
 .value-row .btn, .value-row .btn-primary { margin: 0; }
