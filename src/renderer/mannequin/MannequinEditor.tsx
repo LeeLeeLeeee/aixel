@@ -6,7 +6,8 @@ import {
   DIRECTION_AZIMUTH, JOINT_SHIFT, MANNEQUIN_STAGE, MANNEQUIN_STAGE_LABEL, ROOT_LABEL, SCALE_RANGE,
   numberText, poseKeys, rootAngles, type MannequinFit, type PartDef
 } from '../../shared/mannequin'
-import { clampShift, editWords, fitEdits, fitToPicture, partMove, ringValue, rootMove } from '../../shared/mannequinHandles'
+import { clampShift, editWords, fitEdits, opaqueBox, partMove, ringValue, rootMove } from '../../shared/mannequinHandles'
+import { placeOnPicture } from '../../shared/placeOnPicture'
 import { angleFrame, guideRgba, jointPosition, parentFrame, partMask, posedModel, projectJoints, screenBounds, type PosedModel } from '../../shared/mannequinModel'
 import type { MannequinEditorView } from '../../shared/mannequinEditor'
 import { RIG_STAGES } from '../../shared/rig'
@@ -498,8 +499,9 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
   const shift = part && fit ? fit.joints[part.id] ?? { x: 0, y: 0, z: 0 } : null
   const fitTo04 = (): void => {
     if (!fit || !picture) return
-    const placed = fitToPicture(fit, picture)
-    if (!placed) return setProblem('손질 그림에 칠한 칸이 없어 맞출 수 없습니다.')
+    // M50: the same 자리 맞춤 the stage's first draft uses, so right after opening it finds nothing to change.
+    if (!opaqueBox(picture)) return setProblem('손질 그림에 칠한 칸이 없어 맞출 수 없습니다.')
+    const placed = placeOnPicture(fit, picture)
     const next = { ...fit, ...placed }
     if (!view || fitEdits(view.fit, next).length === 0) return setProblem('크기와 바닥 기준점이 이미 손질 그림에 맞춰져 있습니다.')
     setProblem(null)

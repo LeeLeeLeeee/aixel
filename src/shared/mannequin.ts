@@ -364,6 +364,9 @@ export function clampPoseValue(template: MannequinTemplate, key: string, value: 
   return info ? Math.min(info.max, Math.max(info.min, value)) : value
 }
 
+/** M50: the 모형 stage checks a person may confirm past with a reason (까닭 적고 확정): a picture that truly cannot be fitted. */
+export const MANNEQUIN_REASON_CHECKS = ['mannequin-legs-hidden', 'mannequin-legs-off'] as const
+
 export const ELEVATION_RANGE = [0, 90] as const
 export const SCALE_RANGE = [4, 2000] as const
 

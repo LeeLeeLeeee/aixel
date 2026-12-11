@@ -76,14 +76,14 @@ describe('모형 AI 도구 (M10c)', () => {
 
   it('이름으로 자세를 고치고, 되돌리고, 받아들이면 사람 편집과 같은 되돌리기 줄에 선다', async () => {
     const { ctx, ai, stage, asset } = await setup()
-    const out = await callTool(ctx, 'mannequin_pose', { baseHash: await hashOf(ai), reason: '팔 들기', values: { 'arm_l_up.raise': { before: 0, after: 30 } } })
-    expect(out.text).toContain('arm_l_up.raise 0 → 30')
+    const out = await callTool(ctx, 'mannequin_pose', { baseHash: await hashOf(ai), reason: '고개 숙이기', values: { 'head.nod': { before: 0, after: 30 } } })
+    expect(out.text).toContain('head.nod 0 → 30')
     // Design 8-1: the before and after guide at 1x and 4x.
     expect(out.images.map(({ label }) => label)).toEqual(['×1 전후', '×4 전후'])
-    expect((await rest(ai))['arm_l_up.raise']).toBe(30)
+    expect((await rest(ai))['head.nod']).toBe(30)
     await callTool(ctx, 'pixel_undo', { baseHash: await hashOf(ai) })
-    expect((await rest(ai))['arm_l_up.raise']).toBeUndefined()
-    await callTool(ctx, 'mannequin_pose', { baseHash: await hashOf(ai), reason: '다리 굽힘', values: { 'leg_l_lo.bend': { before: null, after: 20 } } })
+    expect((await rest(ai))['head.nod']).toBeUndefined()
+    await callTool(ctx, 'mannequin_pose', { baseHash: await hashOf(ai), reason: '다리 굽힘', values: { 'leg_l_lo.bend': { before: 5, after: 20 } } })
 
     // The person takes the run: one value change on the stage draft, then edits the model themselves.
     const before = await stage.readDraft()
@@ -104,7 +104,7 @@ describe('모형 AI 도구 (M10c)', () => {
     await stage.saveEdit({ author: 'human', reason: '손으로', baseHash: documentHash(now.document), changes: [{ type: 'value', path: ['layers', found.index, 'mannequin'], before: found.layer.mannequin as never, after: mine as never }] })
     // Undo walks back the person's edit, then the run's, to the draft before.
     await stage.undo()
-    expect((await rest(stage))['arm_r_up.raise']).toBeUndefined()
+    expect((await rest(stage))['head.turn']).toBeUndefined()
     expect((await rest(stage))['leg_l_lo.bend']).toBe(20)
     await stage.undo()
     expect(await hashOf(stage)).toBe(documentHash(before.document))

@@ -258,11 +258,13 @@ test('M10a 모형: 만들기, 부위 고르기, 손잡이와 읽는 값, 범위,
         await page.mouse.up()
         if (shiftKey) await page.keyboard.up('Shift')
       }
+      // M50: the model starts in its 그리기 자세, so the arm is already raised a little; the ring changes 옆으로 벌리기 only.
+      const start = (await savedFit(lib, biped)).rest
       await ringDrag(15, false, '07b-arm-ring-dragging')
       await expect.poll(async () => (await savedFit(lib, biped)).rest['arm_l_up.spread']).not.toBe(100)
       const dragged = (await savedFit(lib, biped)).rest
-      expect(dragged['arm_l_up.raise'] ?? 0).toBe(0)
-      expect(dragged['arm_l_up.twist'] ?? 0).toBe(0)
+      expect(dragged['arm_l_up.raise'] ?? 0).toBe(start['arm_l_up.raise'] ?? 0)
+      expect(dragged['arm_l_up.twist'] ?? 0).toBe(start['arm_l_up.twist'] ?? 0)
       expect(Math.abs(dragged['arm_l_up.spread'] - 100)).toBeLessThan(30)
       await expect(page.locator('.mq-ring-label')).toHaveText(`옆으로 벌리기 ${dragged['arm_l_up.spread']}°`)
       await shot(page, '07c-arm-ring-after')
@@ -271,7 +273,7 @@ test('M10a 모형: 만들기, 부위 고르기, 손잡이와 읽는 값, 범위,
       await expect.poll(async () => (await savedFit(lib, biped)).rest['arm_l_up.spread']).not.toBe(dragged['arm_l_up.spread'])
       const snapped = (await savedFit(lib, biped)).rest
       expect(snapped['arm_l_up.spread'] % 5).toBe(0)
-      expect([snapped['arm_l_up.raise'] ?? 0, snapped['arm_l_up.twist'] ?? 0]).toEqual([0, 0])
+      expect([snapped['arm_l_up.raise'] ?? 0, snapped['arm_l_up.twist'] ?? 0]).toEqual([start['arm_l_up.raise'] ?? 0, start['arm_l_up.twist'] ?? 0])
       // Each drag is one undo step.
       for (const back of [dragged['arm_l_up.spread'], 100, undefined]) {
         await button('되돌리기').click()

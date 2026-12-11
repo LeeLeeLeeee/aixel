@@ -84,14 +84,14 @@ describe('모형 단계 (M10a)', () => {
     expect(() => mannequinChanges(document, [{ path: ['joints', 'head'], before: null, after: { x: 0, y: 0.5, z: 0 } }])).toThrow('±0.15')
 
     const edits = [
-      { path: ['rest', 'leg_l_lo.bend'] as ['rest', string], before: null, after: 40 },
+      { path: ['rest', 'torso.bend'] as ['rest', string], before: null, after: 40 },
       { path: ['joints', 'arm_l_up'] as ['joints', string], before: null, after: { x: 0.02, y: -0.01, z: 0 } },
       { path: ['body', 'head'] as ['body', string], before: null, after: 0.22 }
     ]
     await store.applyEdit({ author: 'human', reason: '시험', baseHash: documentHash(document), changes: mannequinChanges(document, edits) })
     const edited = (await store.readDraft()).document
     const after = mannequinLayer(edited)!.layer.mannequin
-    expect(after.rest['leg_l_lo.bend']).toBe(40)
+    expect(after.rest['torso.bend']).toBe(40)
     expect(after.joints.arm_l_up).toEqual({ x: 0.02, y: -0.01, z: 0 })
 
     // 되돌리기 brings the saved values back, 다시 하기 the edit.

@@ -5,6 +5,8 @@
  */
 import { Vector3 } from 'three'
 import { bodyPlanFor } from '../../../shared/bodyPlan'
+import { plantChainShares, type PlantChainFit } from '../../../shared/drawPose'
+export { PLANT_CHAIN_SHOWN_MIN, type PlantChainFit } from '../../../shared/drawPose'
 import type { MannequinFit, MannequinPose, MannequinTemplate, PartDef } from '../../../shared/mannequin'
 import { opaqueBox } from '../../../shared/mannequinHandles'
 import { cameraFor, partMask, partSilhouettes, posedModel, toScreen, type PosedModel } from '../../../shared/mannequinModel'
@@ -201,6 +203,19 @@ export function modelOverlap(fit: MannequinFit, picture: Rgba): {
   painted: number; covered: number; modelCells: number
   off: { id: string; label: string; share: number }[]; hidden: { id: string; label: string }[]; uncovered: Point[]
 } {
+  const { mask, shown, on, painted, covered, modelCells, uncovered } = partCounts(fit, picture)
+  const off = mask.parts.flatMap((id, i) => {
+    const share = shown[i] ? Math.round((on[i] / shown[i]) * 100) : 100
+    return shown[i] >= 4 && share < MODEL_PART_ON_PICTURE_MIN ? [{ id, label: partLabel(id), share }] : []
+  })
+  const hidden = mask.parts.flatMap((id, i) => (on[i] <= 1 ? [{ id, label: partLabel(id) }] : []))
+  return { painted, covered, modelCells, off, hidden, uncovered }
+}
+
+/** Each model part's shown cells and those on painted cells, over the picture's canvas (modelOverlap, plantChainFits). */
+export function partCounts(fit: MannequinFit, picture: Rgba): {
+  mask: ReturnType<typeof partMask>; shown: number[]; on: number[]; painted: number; covered: number; modelCells: number; uncovered: Point[]
+} {
   const mask = partMask(fit, posedModel(fit), picture.width, picture.height)
   const shown = mask.parts.map(() => 0)
   const on = mask.parts.map(() => 0)
@@ -221,10 +236,13 @@ export function modelOverlap(fit: MannequinFit, picture: Rgba): {
       } else if (paint) uncovered.push({ x, y })
     }
   }
-  const off = mask.parts.flatMap((id, i) => {
-    const share = shown[i] ? Math.round((on[i] / shown[i]) * 100) : 100
-    return shown[i] >= 4 && share < MODEL_PART_ON_PICTURE_MIN ? [{ id, label: partLabel(id), share }] : []
-  })
-  const hidden = mask.parts.flatMap((id, i) => (on[i] <= 1 ? [{ id, label: partLabel(id) }] : []))
-  return { painted, covered, modelCells, off, hidden, uncovered }
+  return { mask, shown, on, painted, covered, modelCells, uncovered }
+}
+
+/**
+ * M50 (m50-design 2판 5번): how each 디딤 chain of the model lies on the 04 picture, from the same part counts as
+ * modelOverlap so 모형 and 05 관절 judge a part alike.
+ */
+export function plantChainFits(fit: MannequinFit, picture: Rgba, counts: { mask: { parts: string[] }; shown: number[]; on: number[] } = partCounts(fit, picture)): PlantChainFit[] {
+  return plantChainShares(bodyPlanFor(fit), { parts: counts.mask.parts, shown: counts.shown, on: counts.on })
 }

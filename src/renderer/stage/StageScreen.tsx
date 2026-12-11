@@ -30,7 +30,7 @@ import { useSceneRender } from '../scene/SceneRenderCard'
 import { renderWithDefaults } from '../scene/renderWithDefaults'
 import { SceneAiRequestCard, SceneResultCard, sceneDetail } from '../scene/SceneAiCards'
 import { MANNEQUIN_STAGE } from '../../shared/mannequin'
-import { confirmText, messageLine, nextStep, refText, stageSituation, titleLine } from './stageModel'
+import { confirmText, messageLine, modelLegProblems, nextStep, refText, stageSituation, titleLine } from './stageModel'
 import type { BodyPlanItem } from '../../shared/mannequinLibrary'
 import { DIRECTION_WORDS } from '../scene/sceneValues'
 import type { SceneAiTask, SceneRunAccept } from '../../shared/sceneRuns'
@@ -454,6 +454,28 @@ function StageBody(p: BodyProps): React.JSX.Element {
     })
   }
 
+  // M50 「AI로 모형 맞추기」: a model with a hidden leg (an old 차렷 model) goes back to its 그리기 자세 first; when the legs
+  // then lie on the picture there is nothing to send. Otherwise one 「이유를 적어 다시」 run, the checks' words as the reason.
+  const fitWhy = going || waiting ? '이 단계의 실행이 끝난 뒤 요청할 수 있습니다.' : stage.redoWhy ?? (worker.type === 'cli' ? pickedWorker.why : null)
+  const aiFitModel = async (problems: string[]): Promise<void> => {
+    const draft = stage.draft
+    if (!draft || fitWhy || p.busy) return
+    await once(async () => {
+      let hash = draft.documentHash
+      let left = problems
+      if (stage.checks?.checks.some((c) => c.id === 'mannequin-legs-hidden' && !c.ok)) {
+        const restarted = await window.aixelMannequin.act(target, { type: 'drawPose', hash })
+        if (!restarted.ok) return p.setMessage(restarted.error)
+        hash = restarted.value.hash
+        left = restarted.value.checks.filter((c) => !c.ok && c.level === 'block' && (c.id === 'legs-hidden' || c.id === 'legs-off')).map((c) => c.text)
+        if (!left.length) return p.setMessage('모형을 그리기 자세로 다시 놓았더니 다리가 그림에 맞습니다. 확인하고 확정해 주세요.')
+      }
+      if (worker.type === 'cli') saveTool(worker.choice.tool)
+      const started = await window.aixelRuns.startRun({ target, task: { kind: 'redo', redo: { kind: 'reason', reason: `모형 맞추기 검사에 걸렸습니다. ${left.join(' ')}` } }, worker, seenDraftHash: hash })
+      p.setMessage(started.ok ? started.message : started.error)
+    })
+  }
+
   // 02/03 3D: one AI run on chosen scene values (the method's own request, no input version).
   const sendSceneEdit = async (payload: SceneAiTask): Promise<void> => {
     if (p.busy || going || waiting || worker.type !== 'cli') return
@@ -541,14 +563,17 @@ function StageBody(p: BodyProps): React.JSX.Element {
     }
   }
   /**
-   * M11d-2 (design v4 6-4): after 04 the model is fitted to the picture's painted box at the game's height angle (the
-   * model's first draft). A first fit that passes the fitting check opens the model stage to look and confirm; one
+   * M11d-2 (design v4 6-4): after 04 the model is placed on the picture at the game's height angle (the model's first
+   * draft; M50: in its 그리기 자세). A first fit that passes the fitting check opens the model stage to look and confirm; one
    * that does not opens the editor to fit the body values by hand.
    */
   const fitModel = async (): Promise<void> => {
     const model = await window.aixelStages.openStage({ ...target, stageId: MANNEQUIN_STAGE })
     if (!model.ok || model.stage.versions.length || model.stage.state === 'upstream-changed') return
     const overlap = model.stage.checks?.checks.find(({ id }) => id === 'mannequin-overlap')
+    // M50: legs hidden or off the picture stop confirming; the model stage then offers 「AI로 모형 맞추기」.
+    const legs = modelLegProblems(model.stage)
+    if (legs.length) return p.onStage(MANNEQUIN_STAGE, `04를 확정하고 모형을 그리기 자세로 04 그림에 놓았습니다. ${legs.join(' ')}`)
     if (overlap && !overlap.ok) return p.onEditor(MANNEQUIN_STAGE, graph.method, `체형 값을 손으로 맞춰 주세요. ${overlap.text}.`)
     p.onStage(MANNEQUIN_STAGE, `04를 확정하고 모형을 04 그림에 맞췄습니다${overlap ? ` · ${overlap.text}` : ''}. 겹쳐 보고 확정해 주세요.`)
   }
@@ -989,6 +1014,17 @@ function StageBody(p: BodyProps): React.JSX.Element {
             <button type="button" className="btn-primary" disabled={sceneRender.why !== null} onClick={sceneRender.send}>{sceneRender.label}</button>
           </div>
           {sceneRender.why ? <p className="hint hint-warn">{sceneRender.why}</p> : null}
+        </NextAction>
+      )
+      case 'fit-model': return (
+        <NextAction title="모형을 그림에 맞출 차례"
+          text={`${step.problems.join(' ')} AI가 손질 그림을 보고 모형의 팔다리 각도, 몸 비율, 크기와 자리를 맞춥니다. 직접 맞춰도 됩니다.`}>
+          <div className="todo-next-buttons">
+            <button type="button" className={fitWhy ? 'btn' : 'btn-primary'} disabled={fitWhy !== null || p.busy} onClick={() => void aiFitModel(step.problems)}>AI로 모형 맞추기</button>
+            {onEditor ? <button type="button" className={fitWhy ? 'btn-primary' : 'btn'} disabled={p.busy || editWhy !== null} onClick={onEditor}>{editLabel}</button> : null}
+          </div>
+          {fitWhy ? <p className="hint hint-warn">{fitWhy}</p> : null}
+          {workerLine}
         </NextAction>
       )
       case 'underlay': {

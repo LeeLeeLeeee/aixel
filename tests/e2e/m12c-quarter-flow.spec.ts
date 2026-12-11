@@ -223,9 +223,10 @@ test('M12c 부위 리그 없는 쿼터뷰 캐릭터: 몸 구조 고르기, 04에
       await expect(page.locator('.mq-read').filter({ hasText: '크기' }).locator('output')).toHaveText(`몸 높이 1 = ${numberText(otherFit.scale + 1)}칸`)
       expect((await savedFit(lib, assetId)).ground.x).toBe(moved + 0.5)
 
-      // 04에 맞추기 puts it back under the feet; then the 30° the game's tiles are drawn at.
+      // 04에 맞추기 puts it back under the feet; then the 30° the game's tiles are drawn at. M50: the view is 40° now, and
+      // the 자리 맞춤 searches the place across for that view, so it lands within two cells of the first draft's.
       await button('손질 그림에 맞추기').click()
-      await expect.poll(async () => (await savedFit(lib, assetId)).ground.x).toBe(first.ground.x)
+      await expect.poll(async () => Math.abs((await savedFit(lib, assetId)).ground.x - first.ground.x)).toBeLessThan(2)
       await page.locator('.mq-elevation', { hasText: '30°' }).click()
       await expect.poll(async () => (await savedFit(lib, assetId)).view.elevation).toBe(30)
       await expect(button('판 확정')).toBeEnabled({ timeout: 10_000 })
