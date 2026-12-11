@@ -30,6 +30,7 @@ import { pixelDocument, pngUrl } from './pictures'
 import { buildRigMotion, MODEL_MOTION_NOTICES } from './rigMotion'
 import { heldArmOf, saveHeldArm } from './heldArm'
 import { rigLayer } from './rigStages'
+import { graphLock } from './state'
 
 type PythonOptions = { resourceRoot: string; pythonPath?: string }
 type AssetTarget = { root: string; assetId: string }
@@ -274,6 +275,7 @@ export async function keyEditDraft(target: AssetTarget, doc: MotionDoc): Promise
 /** M51 「들고 있는 팔」: the person's choice, kept on the character for every motion built from now on. */
 export async function setHeldArm(target: AssetTarget, arm: HeldArm): Promise<void> {
   if (!HELD_ARMS.includes(arm)) throw new Error(`모르는 팔입니다: ${String(arm)}`)
-  const asset = await stageAsset(target)
-  await saveHeldArm(asset, arm)
+  // M51 리뷰 1: through the graph lock, so a build that read the meta earlier cannot write the old choice back over it.
+  const first = await stageAsset(target)
+  await graphLock(first, async () => saveHeldArm(await stageAsset(target), arm))
 }

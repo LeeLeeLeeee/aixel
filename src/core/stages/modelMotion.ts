@@ -38,7 +38,7 @@ import { pixelDocument } from './pictures'
 import { buildRigMotion, inspectRigMotion, MODEL_MOTION_NOTICES, probeRigPlan, rigMotionSkip } from './rigMotion'
 import { graphLock, readPinned, versionRef } from './state'
 import { heldArmOf } from './heldArm'
-import { heldArmNote, heldBones, holdArm } from '../../shared/heldArm'
+import { heldArmNote, heldBones, holdArm, holdsArmIn } from '../../shared/heldArm'
 import { wordJosa } from '../../shared/korean'
 
 type PythonOptions = { resourceRoot: string; pythonPath?: string }
@@ -98,9 +98,9 @@ export async function planFromModel(asset: AssetHandle, setup: PixelDocument, fi
     ...(projected.slide ? { slide: projected.slide } : {}),
     ...(projected.support ? { support: projected.support } : {})
   }
-  // M51: in a motion that goes forward (걷기, 뛰기) the arm holding something stays as drawn and in front, so the item
-  // neither swings nor hides behind the body. A motion in place (손 흔들기, 공격) moves that arm on purpose.
-  const held = motion.travel !== 0 ? await heldArmOf(asset, layer) : null
+  // M51: in a basic motion that goes forward (걷기, 뛰기) the arm holding something stays as drawn and in front, so the
+  // item neither swings nor hides behind the body. An attack or a hand-keyed motion moves that arm on purpose.
+  const held = holdsArmIn(motion) ? await heldArmOf(asset, layer) : null
   let shapes = projected.shapes
   if (held && held.arm !== 'none') {
     rig.poses = holdArm(rig, skeleton, layer.parts, held.arm).poses

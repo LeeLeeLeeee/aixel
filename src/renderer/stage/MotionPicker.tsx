@@ -13,7 +13,7 @@ import {
   basisOf, clampValue, defaultValues, followsValues, matchedParts, templateMotion, templatesFor, type MotionTemplate, type TemplateValue
 } from '../../shared/motionTemplates'
 import { freeName, libraryCardLine } from './pickCards'
-import { HELD_ARMS, HELD_ARM_WORDS, heldArmLine, holdModelPose, type HeldArm } from '../../shared/heldArm'
+import { HELD_ARMS, HELD_ARM_WORDS, heldArmLine, holdModelPose, holdsArmIn, type HeldArm } from '../../shared/heldArm'
 import type { MotionSummary, PickInfo, PickStep, PickTry } from '../../shared/motions'
 import { wordJosa } from '../../shared/korean'
 import { DIRECTION_WORDS, type Direction } from '../../shared/rig'
@@ -220,7 +220,7 @@ export function MotionPicker({ root, assetId, pick, motions, runs, onStage, onOp
   const small = useRef<(HTMLCanvasElement | null)[]>([])
   const adapted = useMemo(() => fit && doc && !card?.problem ? motionForBody(doc, fit) : null, [fit, doc, card?.problem])
   const ground = adapted && doc ? motionGround(doc) : undefined
-  const heldArm = adapted?.travel ? pick.held?.arm ?? 'none' : 'none'
+  const heldArm = adapted && doc && holdsArmIn(doc) ? pick.held?.arm ?? 'none' : 'none'
   useEffect(() => {
     if (!canvas || !direction) return
     drawGuide(main.current, direction.fit, adapted, cut, ground, canvas, heldArm)

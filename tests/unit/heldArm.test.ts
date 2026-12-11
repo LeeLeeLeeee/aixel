@@ -1,7 +1,8 @@
 import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { heldArmLine, heldArmNote, heldInRequest, holdArm, holdModelPose, type ArmSkeleton } from '../../src/shared/heldArm'
+import { heldArmLine, heldArmNote, heldInRequest, holdArm, holdModelPose, holdsArmIn, type ArmSkeleton } from '../../src/shared/heldArm'
+import { defaultValues, templateById, templateMotion } from '../../src/shared/motionTemplates'
 import type { RigMotionPlan, RigPose } from '../../src/shared/rig'
 import type { AssetHandle } from '../../src/core/asset'
 import type { RigPartLayer } from '../../src/core/methods/pixel/document'
@@ -79,8 +80,8 @@ describe('M51 the held item from the design request', () => {
   })
 
   it('says what the motion does with it', () => {
-    expect(heldArmNote({ arm: 'right', guessed: true, item: '횃불' })).toBe('횃불을 든 오른팔은 걷기, 뛰기처럼 앞으로 가는 동작에서 그린 자세 그대로 두고 흔들지 않습니다. 몸보다 앞에 그려 횃불이 가려지지 않습니다.')
-    expect(heldArmNote({ arm: 'both', guessed: false, item: null })).toBe('들고 있는 두 팔은 걷기, 뛰기처럼 앞으로 가는 동작에서 그린 자세 그대로 두고 흔들지 않습니다. 몸보다 앞에 그려 든 물건이 가려지지 않습니다.')
+    expect(heldArmNote({ arm: 'right', guessed: true, item: '횃불' })).toBe('횃불을 든 오른팔은 기본 걷기와 뛰기에서 그린 자세 그대로 두고 흔들지 않습니다. 몸보다 앞에 그려 횃불이 가려지지 않습니다.')
+    expect(heldArmNote({ arm: 'both', guessed: false, item: null })).toBe('들고 있는 두 팔은 기본 걷기와 뛰기에서 그린 자세 그대로 두고 흔들지 않습니다. 몸보다 앞에 그려 든 물건이 가려지지 않습니다.')
     expect(heldArmNote({ arm: 'none', guessed: false, item: '횃불' })).toBe('들고 있는 팔이 없어 걷기와 뛰기에서 두 팔 모두 동작의 팔 흔들기대로 흔들립니다.')
     expect(heldArmLine({ arm: 'right', guessed: true, item: '횃불' })).toMatch(/^「횃불」을 보고 앱이 골라 두었습니다\. 횃불을 든 오른팔은 .* 새로 짓는 동작부터 따릅니다\.$/)
   })
@@ -115,5 +116,20 @@ describe('M51 the 동작 고르기 preview holds the arm too', () => {
     const rest = { 'arm_r_up.raise': -15, 'arm_r_lo.bend': 40, 'arm_l_up.raise': 0 }
     expect(holdModelPose(pose, rest, 'right')).toEqual({ 'arm_r_up.raise': -15, 'arm_r_lo.bend': 40, 'arm_l_up.raise': -30, 'leg_l_up.raise': 10 })
     expect(holdModelPose(pose, rest, 'none')).toBe(pose)
+  })
+})
+
+describe('M51 리뷰 2: which motions keep the held arm still', () => {
+  it('holds it only in a basic walk or run whose keys still follow the values', () => {
+    const basis = { leg: 0.5, scale: 1 }
+    const walk = templateMotion(templateById('humanoid-walk')!, defaultValues(templateById('humanoid-walk')!), basis)
+    const run = templateMotion(templateById('humanoid-run')!, defaultValues(templateById('humanoid-run')!), basis)
+    expect(holdsArmIn(walk)).toBe(true)
+    expect(holdsArmIn(run)).toBe(true)
+    const [first] = walk.cuts
+    const keyed: MotionDoc = { ...walk, keys: { ...walk.keys, [first.id]: { ...walk.keys[first.id], pose: { ...walk.keys[first.id].pose, 'arm_r_up.raise': 40 } } } }
+    expect(holdsArmIn(keyed)).toBe(false)
+    expect(holdsArmIn({ ...walk, from: undefined, hit: { cutId: first.id, chain: 'arm_r' } })).toBe(false)
+    expect(holdsArmIn({ ...walk, travel: 0 })).toBe(false)
   })
 })
