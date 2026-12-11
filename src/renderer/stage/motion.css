@@ -78,7 +78,7 @@
 .motion-short-pictures img { display: block; background: #f4f1ea; image-rendering: pixelated; }
 .motion-short-pictures figcaption { font-size: 12px; color: var(--muted, #666); }
 
-.motion-tabs .btn { display: grid; gap: 2px; text-align: left; }
+.motion-tabs .btn { display: inline-flex; align-items: baseline; gap: 6px; flex: none; }
 .motion-picked { font-size: 11px; color: var(--muted); }
 .motion-unpicked { visibility: hidden; }
 .motion-status-slot { block-size: 6.75rem; display: flex; gap: 8px; margin-bottom: 12px; }
@@ -107,7 +107,9 @@
 .pick-intro { font-size: 12px; line-height: 1.5; block-size: 2lh; overflow: auto; }
 .pick-layout { display: grid; grid-template-columns: 220px 344px minmax(240px, 1fr); gap: 16px; align-items: start; }
 .pick-cards { display: grid; gap: 6px; align-content: start; block-size: 430px; overflow: auto; padding: 2px; }
-.pick-card { display: grid; gap: 2px; text-align: left; justify-items: start; }
+.pick-card { display: grid; grid-template-columns: 48px minmax(0, 1fr); gap: 8px; align-items: start; text-align: left; white-space: normal; }
+.pick-card-guide { inline-size: 48px; block-size: 48px; object-fit: contain; image-rendering: pixelated; background: #1d1f23; border-radius: 4px; display: block; }
+.pick-card-words { display: grid; gap: 2px; justify-items: start; min-width: 0; }
 .pick-preview { display: grid; gap: 8px; min-width: 0; }
 .pick-stage { display: grid; grid-template-columns: 200px 136px; gap: 8px; }
 .pick-main, .pick-try img, .pick-try-empty { inline-size: 200px; block-size: 200px; object-fit: contain; image-rendering: pixelated; background: #1d1f23; border-radius: 6px; display: block; }

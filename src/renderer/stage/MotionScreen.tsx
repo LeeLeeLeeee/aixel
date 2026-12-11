@@ -723,13 +723,18 @@ function MotionDetail({
             <section className="motion-card">
               <h2>게임으로 보내기</h2>
               <p className="hint">확정한 동작 {view.versions.map((version) => `v${version}`).join(', ')} · 기준 그림과 함께 묶습니다.</p>
-              <button type="button" className="btn" disabled={!canRun} onClick={() => void act(async () => {
-                const answer = await window.aixelExport.sendToGame({ root, assetId }, view.latestSourceVersion)
-                if (!answer.ok) throw new Error(answer.error)
-                setSent(true)
-                setStatus(view.version === null ? answer.message : sentText(answer, { name: view.name, version: view.version }))
-              })}>게임에 보내기</button>
-              {sent ? <SentNext root={root} assetId={assetId} /> : null}
+              {(() => {
+                const send = (
+                  <button type="button" className="btn" disabled={!canRun} onClick={() => void act(async () => {
+                    const answer = await window.aixelExport.sendToGame({ root, assetId }, view.latestSourceVersion)
+                    if (!answer.ok) throw new Error(answer.error)
+                    setSent(true)
+                    setStatus(view.version === null ? answer.message : sentText(answer, { name: view.name, version: view.version }))
+                  })}>게임에 보내기</button>
+                )
+                // M47: once sent, 「폴더 열기」 sits on the same row as the send button (which stays, for a later version).
+                return sent ? <SentNext root={root} assetId={assetId} lead={send} /> : send
+              })()}
             </section>
           ) : null}
         </div>

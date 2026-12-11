@@ -65,6 +65,37 @@ function drawGuide(canvas: HTMLCanvasElement | null, fit: PickInfo['directions']
   canvas.getContext('2d')?.putImageData(image, 0, 0)
 }
 
+/**
+ * M47: a card's own small guide. It shows the first cut and plays its cuts while the pointer is over the card; the box
+ * keeps its size, so nothing moves.
+ */
+function CardPreview({ fit, view, doc, size, playing }: {
+  fit: MannequinFit
+  view: PickInfo['directions'][number]['fit']
+  doc: MotionDoc | null
+  size: { width: number; height: number }
+  playing: boolean
+}): React.JSX.Element {
+  const ref = useRef<HTMLCanvasElement | null>(null)
+  const [cut, setCut] = useState(0)
+  const adapted = useMemo(() => doc ? motionForBody(doc, fit) : null, [doc, fit])
+  const count = adapted?.cuts.length ?? 0
+  const at = playing ? Math.min(cut, Math.max(0, count - 1)) : 0
+  const ms = adapted?.cuts[at]?.ms
+  useEffect(() => {
+    if (!playing || !ms || count < 2) return
+    const timer = setTimeout(() => setCut((at + 1) % count), ms)
+    return () => clearTimeout(timer)
+  }, [playing, ms, at, count])
+  useEffect(() => {
+    if (!playing) setCut(0)
+  }, [playing])
+  useEffect(() => {
+    drawGuide(ref.current, view, adapted, at, adapted && doc ? motionGround(doc) : undefined, size)
+  }, [view, adapted, at, doc, size])
+  return <canvas ref={ref} className="pick-card-guide" data-cut={at} aria-hidden="true" />
+}
+
 /** The preview box (CSS px); the cells are drawn into it whole (object-fit: contain). */
 const PREVIEW_BOX = 200
 
@@ -145,6 +176,7 @@ export function MotionPicker({ root, assetId, pick, motions, runs, onStage, onOp
   const [nameOverride, setNameOverride] = useState<string | null>(null)
   const [cutIndex, setCutIndex] = useState(0)
   const [playing, setPlaying] = useState(false)
+  const [hovered, setHovered] = useState<string | null>(null)
   const [skipCutCleanup, setSkipCutCleanup] = useState(false)
   const [dirIndex, setDirIndex] = useState(0)
   const [busy, setBusy] = useState<string | null>(null)
@@ -276,6 +308,8 @@ export function MotionPicker({ root, assetId, pick, motions, runs, onStage, onOp
     setCutIndex(0)
     setTried(null)
     setStatus(null)
+    // M47: a picked motion plays at once in the large preview.
+    setPlaying(!next.problem && next.doc.cuts.length > 1)
   }
   const setValue = (template: MotionTemplate, id: string, n: number): void => {
     const def = template.values.find((v) => v.id === id)!
@@ -321,15 +355,20 @@ export function MotionPicker({ root, assetId, pick, motions, runs, onStage, onOp
         <div className="pick-cards" role="listbox" aria-label="고를 동작">
           {cards.map((c) => {
             const on = card ? sameChoice(card.choice, c.choice) : false
+            const key = `${c.choice.kind}:${c.choice.id}`
             return (
-              <button key={`${c.choice.kind}:${c.choice.id}`} type="button" role="option" aria-selected={on} className="btn pick-card" onClick={() => pickCard(c)}>
-                <strong>{c.title}</strong>
-                <span className="hint">{c.kind}</span>
-                <span className="hint">
-                  {c.problem ? `적용할 수 없음 · ${c.problem}` : fit && samePlan(c.doc, fit) ? '이 몸의 동작' : `맞음 ${c.parts.match}/${c.parts.total} 부위`}
-                  {!c.problem && ` · ${c.doc.cuts.length}컷 · ${seconds(motionLength(c.doc.cuts))}`}
+              <button key={key} type="button" role="option" aria-selected={on} className="btn pick-card" onClick={() => pickCard(c)}
+                onPointerEnter={() => setHovered(key)} onPointerLeave={() => setHovered((h) => h === key ? null : h)}>
+                {direction ? <CardPreview fit={fit} view={direction.fit} doc={c.problem ? null : c.doc} size={canvas} playing={hovered === key} /> : null}
+                <span className="pick-card-words">
+                  <strong>{c.title}</strong>
+                  <span className="hint">{c.kind}</span>
+                  <span className="hint">
+                    {c.problem ? `적용할 수 없음 · ${c.problem}` : fit && samePlan(c.doc, fit) ? '이 몸의 동작' : `맞음 ${c.parts.match}/${c.parts.total} 부위`}
+                    {!c.problem && ` · ${c.doc.cuts.length}컷 · ${seconds(motionLength(c.doc.cuts))}`}
+                  </span>
+                  <span className={on ? 'motion-picked' : 'motion-picked motion-unpicked'} aria-hidden="true">고름</span>
                 </span>
-                <span className={on ? 'motion-picked' : 'motion-picked motion-unpicked'} aria-hidden="true">고름</span>
               </button>
             )
           })}

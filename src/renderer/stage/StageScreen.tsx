@@ -299,6 +299,8 @@ function StageBody(p: BodyProps): React.JSX.Element {
     : [DIRECTIONS_STAGE, '04-frames', '06-poses'].includes(stage.def.id) ? 'pick' : 'none', lastChoice)
   const [backdrop, setBackdrop] = useState<Backdrop>('dark')
   const [compareMode, setCompareMode] = useState<CompareMode>('wipe')
+  // M47: the picture opens alone; a comparison shows once the user picks a way to compare (or a version to compare with).
+  const [compareOn, setCompareOn] = useState(false)
   const [opacity, setOpacity] = useState(50)
   // M29 리뷰 1: the chosen part a part run's comparison shows, when the run had more than one.
   const [partShown, setPartShown] = useState<string | null>(null)
@@ -673,7 +675,15 @@ function StageBody(p: BodyProps): React.JSX.Element {
     ? !!comparedPictures && (waiting || !sameVersion)
     : scenePlayer ? !!comparedScene : inReview || upstreamShown || ordinaryPair)
   const mode = compareMode === '1x' && (!pixel02 || splitOnly) || compareMode === 'wipe' && splitOnly ? 'split' : compareMode
-  const overlayOpacity = mode === 'overlay' ? opacity : undefined
+  // A run waiting to be judged and a changed earlier stage are comparisons by nature; the rest wait to be asked for.
+  const pairOptional = !inReview && !upstreamShown && !(waiting && stripShown)
+  const pairWanted = !pairOptional || compareOn || compareWith !== null
+  const sameDraft = sameAsLatest && compare?.kind === 'version' && compare.version === latest?.version
+  const pickMode = (next: CompareMode): void => {
+    setCompareMode(next)
+    setCompareOn(true)
+  }
+  const overlayOpacity = mode === 'overlay' && pairWanted ? opacity : undefined
   const pair = (props: Omit<React.ComponentProps<typeof PicturePair>, 'backdrop' | 'mode' | 'opacity'>): React.JSX.Element => (
     <PicturePair {...props} mode={mode} opacity={opacity} backdrop={backdrop} />
   )
@@ -778,7 +788,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
           readKey={stage.draft?.documentHash ?? latest?.documentHash ?? 'none'}
           label={stage.draft && !sameAsLatest ? '작업본 · 확정 전' : latest ? `v${latest.version} 확정` : '작업본 없음'}
           open={chosen ? { checkId: chosen.check.id, marks: checkMarks } : null} backdrop={backdrop}
-          make={makeFrom(latest, makeWhy)} comparison={comparedScene ? {
+          make={makeFrom(latest, makeWhy)} comparison={comparedScene && pairWanted ? {
             version: comparedScene.version, readKey: comparedScene.documentHash, label: `v${comparedScene.version} · 비교 중`,
             make: makeFrom(comparedScene, null, true), opacity: overlayOpacity
           } : undefined} />
@@ -788,11 +798,17 @@ function StageBody(p: BodyProps): React.JSX.Element {
       // 판 비교: the compared version's row above, unless it is the picture already shown (no draft, latest compared).
       return (
         <DirectionStrip pictures={shownDirections ?? stage.directionPictures} label={stage.draft ? '작업본 · 방향마다' : latest ? `v${latest.version} · 방향마다` : '방향마다'} backdrop={backdrop}
-          compare={shownCompared && !sameVersion ? { pictures: shownCompared, label: compareRowLabel } : null} opacity={overlayOpacity}
+          compare={shownCompared && !sameVersion && pairWanted ? { pictures: shownCompared, label: compareRowLabel } : null} opacity={overlayOpacity}
           marks={chosen?.check.frameId ? { frameId: chosen.check.frameId, marks: checkMarks } : null} />
       )
     }
-    if (ordinaryPair) {
+    if (ordinaryPair && pairWanted && sameDraft && pairOptional) {
+      // Comparing a draft that is the confirmed version itself: no line to slide, the words say so.
+      return (
+        <Single src={finishedShown} label={`작업본 · v${latest?.version}${josa(latest?.version ?? 0, '과', '와')} 같음`} marks={checkMarks} backdrop={backdrop} paint={null} />
+      )
+    }
+    if (ordinaryPair && pairWanted) {
       return pair({ before: finishedCompare ?? comparePreview, after: finishedShown ?? shownPreview, beforeLabel: compareLabel,
         afterLabel: `${stage.draft ? '작업본' : `v${latest?.version}`}${scenePreviewWords ? ` · ${scenePreviewWords}` : ''}`, marks: checkMarks,
         pixelPlacement: compare?.kind === 'input' ? align01(startedFrom?.stageId, stage.draft?.startPreview ?? shownPreview) : null })
@@ -1024,14 +1040,22 @@ function StageBody(p: BodyProps): React.JSX.Element {
           <NextAction title={sent ? '게임에 보냈습니다' : '게임에 보낼 차례입니다'}
             text={sent ? `v${sendable.version}${josa(sendable.version, '을', '를')} 게임에 보냈습니다 (${sendCount(sent)}). 내보내기 폴더에 썼습니다.`
               : `v${sendable.version}${josa(sendable.version, '을', '를')} 게임에 보냅니다. 에셋 전체를 내보내기 폴더에 씁니다.${game?.exported ? ` 이 에셋을 ${game.exported.exportVersion + 1}번째로 보냅니다.` : ''}`}>
-            <div className="todo-next-buttons">
-              {following ? <button type="button" className={sent ? 'btn-primary' : 'btn'} onClick={() => p.onStage(following.def.id)}>다음 단계로 · {following.def.label}</button> : null}
-              {sent ? <button type="button" className="btn" disabled>보냄</button>
-                : <button type="button" className="btn-primary" disabled={why !== null || p.busy} onClick={() => void sendToGame()}>게임에 보내기</button>}
-            </div>
+            {sent && graph.kind !== 'effect' ? (
+              // M47: 「보냄」 and 「폴더 열기」 share one row; one orange button (the next stage, when there is one).
+              <SentNext root={root} assetId={assetId} lead={<>
+                {following ? <button type="button" className="btn-primary" onClick={() => p.onStage(following.def.id)}>다음 단계로 · {following.def.label}</button> : null}
+                <button type="button" className="btn" disabled>보냄</button>
+              </>} />
+            ) : (
+              <div className="todo-next-buttons">
+                {following ? <button type="button" className={sent ? 'btn-primary' : 'btn'} onClick={() => p.onStage(following.def.id)}>다음 단계로 · {following.def.label}</button> : null}
+                {sent ? <button type="button" className="btn" disabled>보냄</button>
+                  : <button type="button" className="btn-primary" disabled={why !== null || p.busy} onClick={() => void sendToGame()}>게임에 보내기</button>}
+              </div>
+            )}
             {why ? <p className="hint hint-warn">{why}</p> : null}
             {sendError?.version === sendable.version ? <p className="hint hint-warn" role="alert">{sendError.text}</p> : null}
-            {sent ? graph.kind === 'effect' ? <EffectSendNext /> : <SentNext root={root} assetId={assetId} /> : null}
+            {sent && graph.kind === 'effect' ? <EffectSendNext /> : null}
             {!sent && graph.kind === 'effect' && game ? <EffectSendTodo root={root} assetId={assetId} version={sendable.version} defaultGameId={game.gameId} /> : null}
           </NextAction>
         )
@@ -1290,16 +1314,19 @@ function StageBody(p: BodyProps): React.JSX.Element {
             ) : (
               <>
                 <div className="seg" style={(stripShown || scenePlayer) && !hasPair ? { visibility: 'hidden' } : undefined}>
-                  <button type="button" hidden={stripShown || scenePlayer} aria-pressed={mode === 'wipe'} onClick={() => setCompareMode('wipe')} disabled={!hasPair || splitOnly}>
+                  <button type="button" aria-pressed={hasPair && !pairWanted} onClick={() => { setCompareOn(false); setCompareWith(null) }} disabled={!hasPair || !pairOptional}>
+                    지금 그림
+                  </button>
+                  <button type="button" hidden={stripShown || scenePlayer} aria-pressed={pairWanted && mode === 'wipe'} onClick={() => pickMode('wipe')} disabled={!hasPair || splitOnly}>
                     밀어 보기
                   </button>
-                  <button type="button" aria-pressed={mode === 'split'} onClick={() => setCompareMode('split')} disabled={!hasPair}>
+                  <button type="button" aria-pressed={pairWanted && mode === 'split'} onClick={() => pickMode('split')} disabled={!hasPair}>
                     나란히
                   </button>
-                  {pixel02 ? <button type="button" aria-pressed={mode === '1x'} onClick={() => setCompareMode('1x')} disabled={!hasPair || splitOnly}>
+                  {pixel02 ? <button type="button" aria-pressed={pairWanted && mode === '1x'} onClick={() => pickMode('1x')} disabled={!hasPair || splitOnly}>
                     1배 나란히
                   </button> : null}
-                  <button type="button" aria-pressed={mode === 'overlay'} onClick={() => setCompareMode('overlay')} disabled={!hasPair}>
+                  <button type="button" aria-pressed={pairWanted && mode === 'overlay'} onClick={() => pickMode('overlay')} disabled={!hasPair}>
                     겹쳐 보기
                   </button>
                 </div>
@@ -1312,7 +1339,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
                     밝은
                   </button>
                 </div>
-                <OpacityControl value={opacity} onChange={setOpacity} visible={hasPair && mode === 'overlay'} />
+                <OpacityControl value={opacity} onChange={setOpacity} visible={hasPair && pairWanted && mode === 'overlay'} />
                 {manyParts && partResult && partRun ? (
                   <label className="hint">
                     견줄 부위{' '}

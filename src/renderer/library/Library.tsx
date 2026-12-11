@@ -28,6 +28,7 @@ import { openPathEditor } from '../effects/pathNav'
 import { startRequestedValueCandidates } from '../effects/startRequestedValueCandidates'
 import { DesignInput, type DesignSelection } from './InputFields'
 import { SentNext } from '../common/SentNext'
+import { BodyPlanThumb } from './BodyPlanThumb'
 import { buildTile, EMPTY_TILE, TileFields, tileKind } from './TileFields'
 import { fitScale } from '../common/images'
 import { TopBar, useRunQueue } from '../common/TopBar'
@@ -393,6 +394,14 @@ function bodyChoices(bodies: BodyPlanList | null, initialBody?: SketchCharacterF
   ]
 }
 
+/** M47: the plan a choice draws as its small picture (none for 몸 틀 없음 and 직접 구성). */
+function choicePlan(choice: BodyChoice): { id: string; version: number | null } | null {
+  if (choice.bodyPlan) return choice.bodyPlan
+  if (choice.value === 'biped') return { id: 'humanoid', version: null }
+  if (choice.value === 'quadruped') return { id: 'quadruped', version: null }
+  return null
+}
+
 const DIRECTION_NAMES = Object.keys(DIRECTION_SETS) as DirectionSetName[]
 const DIRECTION_OPTIONS: Record<DirectionSetName | '', { label: string; hint: string }> = {
   '': { label: '만들지 않음', hint: '기준 그림 한 방향만 만듭니다. 나중에 단계 화면의 「방향 그림 더하기」로 더할 수 있습니다.' },
@@ -530,6 +539,12 @@ function NewAsset({ root, bodies, characters, onMade, initialDesign, initialBody
   const paletteChoices = paletteOptions(chosen, palettes)
   const palette = pickedPalette(paletteChoices, pickedValue)
   const choices = bodyChoices(bodies, initialBody)
+  const pickBody = (value: string): void => {
+    const next = choices.find((c) => c.value === value) ?? choices[0]
+    setBodyValue(next.value)
+    // 9절 1: picking a body plan puts the 모형 stage in; the box stays to take it out.
+    setMannequin(next.partRig !== undefined && next.value !== 'custom')
+  }
   const body = choices.find((c) => c.value === bodyValue) ?? choices[0]
   const partRig = body.partRig ?? ''
   // A body plan (사람형, 네발 or another) may take the 모형 stage; 직접 구성 and no rig take none.
@@ -850,14 +865,21 @@ function NewAsset({ root, bodies, characters, onMade, initialDesign, initialBody
         <>
           <label className="field-label" htmlFor="new-part-rig">몸 틀</label>
           <select id="new-part-rig" className="input" value={body.value} aria-describedby="new-part-rig-hint new-sketch-hint"
-            onChange={(e) => {
-              const next = choices.find((c) => c.value === e.target.value) ?? choices[0]
-              setBodyValue(next.value)
-              // 9절 1: picking a body plan puts the 모형 stage in; the box stays to take it out.
-              setMannequin(next.partRig !== undefined && next.value !== 'custom')
-            }}>
+            onChange={(e) => pickBody(e.target.value)}>
             {choices.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
           </select>
+          {/* M47: each plan's shape, small; pressing one picks it as the list does. */}
+          <div className="body-thumbs" role="group" aria-label="몸 틀 모양">
+            {choices.flatMap((c) => {
+              const plan = choicePlan(c)
+              return plan ? [
+                <button key={c.value} type="button" className="body-thumb-pick" aria-pressed={c.value === body.value} title={c.label} onClick={() => pickBody(c.value)}>
+                  <BodyPlanThumb id={plan.id} version={plan.version} label={c.label} />
+                  <span className="body-thumb-name">{c.label.replace(/ \(라이브러리\)$/, '')}</span>
+                </button>
+              ] : []
+            })}
+          </div>
           <p className="hint body-hint" id="new-part-rig-hint">{body.hint}</p>
           <p className="hint" id="new-sketch-hint">원하는 몸이 없으면 라이브러리 몸 틀 카드의 「그림으로 새 몸 틀」로 만듭니다.</p>
           <label className="check-line body-check">

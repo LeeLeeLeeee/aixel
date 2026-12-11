@@ -26,8 +26,8 @@ interface Props {
   marks: { cell: Point; label: string | null }[]
   /** Row under the feet (바닥선), or null when the picture is empty. */
   ground: number | null
-  /** The cut before, drawn faint under the picture (앞 컷 겹쳐 보기), or null. */
-  onion?: (string | null)[] | null
+  /** The cuts drawn faint under the picture (앞 컷, M47 뒤 컷 겹쳐 보기), in order, or null. */
+  onion?: (string | null)[][] | null
   onionOpacity?: number
   /** M5 rig: these cells drawn at full strength over a faint picture, with a label in the corner. */
   focus?: { cells: (string | null)[]; label: string } | null
@@ -102,10 +102,8 @@ export function Canvas(props: Props): React.JSX.Element {
       ctx.drawImage(cellsCanvas(view.width, view.height, props.playCells), 0, 0, width, height)
       return
     }
-    if (props.onion) {
-      ctx.drawImage(cellsCanvas(view.width, view.height, props.onion), 0, 0, width, height)
-    }
-    const opacity = props.onion ? (props.onionOpacity ?? 50) / 100 : 1
+    for (const cells of props.onion ?? []) ctx.drawImage(cellsCanvas(view.width, view.height, cells), 0, 0, width, height)
+    const opacity = props.onion?.length ? (props.onionOpacity ?? 50) / 100 : 1
     if (props.focus) {
       ctx.globalAlpha = opacity * 0.3
       ctx.drawImage(one, 0, 0, width, height)
@@ -146,7 +144,7 @@ export function Canvas(props: Props): React.JSX.Element {
       ctx.strokeStyle = '#73f1ff'
       ctx.strokeRect(x + 1.5, y + 1.5, zoom - 3, zoom - 3)
     }
-  }, [view, layers, zoom, width, height, props.grid, props.fadeAbove, props.onion, props.onionOpacity, props.focus,
+  }, [view, layers, zoom, width, height, props.grid, props.fadeAbove, props.onion?.[0], props.onion?.[1], props.onionOpacity, props.focus,
     props.compare, props.underlayView, props.underlayOpacity, props.underlayDiff, props.preview, props.playCells])
 
   // 「그 칸 보기」: after the zoom has taken effect (set in the same render), the area's middle goes to the middle of the

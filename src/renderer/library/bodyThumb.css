@@ -1,0 +1,8 @@
+/* M47: body plans drawn small where one is picked (새 에셋 만들기) and listed (몸 틀 card). */
+.body-thumb { inline-size: 48px; block-size: 48px; image-rendering: pixelated; background: #1d1f23; border-radius: 4px; display: block; flex: none; }
+.body-thumbs { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 2px; }
+.body-thumb-pick { display: grid; justify-items: center; gap: 2px; inline-size: 72px; padding: 4px; background: transparent; color: inherit; border: 1px solid #404040; border-radius: 6px; font: inherit; font-size: 11px; cursor: pointer; }
+.body-thumb-pick[aria-pressed='true'] { background: #404040; }
+.body-thumb-name { max-inline-size: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mannequin-row.mannequin-plan-row { flex-direction: row; align-items: center; gap: 8px; }
+.mannequin-plan-words { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; }
