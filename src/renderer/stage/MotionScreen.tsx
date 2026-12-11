@@ -6,7 +6,7 @@ import { useMotionNext } from './MotionNext'
 import { sentText } from '../../shared/api'
 import { SentNext } from '../common/SentNext'
 import type { PictureSetPick } from '../../shared/assetInputs'
-import { isPictureRigIssue, RIG_CUTS_TEXT, type MotionSummary, type ModelMotionConflict, type ModelMotionRequest, type MotionList, type MotionPlan, type MotionPose, type MotionRequest, type MotionView, type RigMotionIssueCell } from '../../shared/motions'
+import { isPictureRigIssue, RIG_CUTS_TEXT, type MotionDraftRecord, type MotionSummary, type ModelMotionConflict, type ModelMotionRequest, type MotionList, type MotionPlan, type MotionPose, type MotionRequest, type MotionView, type RigMotionIssueCell } from '../../shared/motions'
 import { runNeedsLogin, RUN_TOOL_LABELS, type RunTask, type RunTool, type RunView, type RunWorker } from '../../shared/runs'
 import { DIRECTION_WORDS, directionPartsLabel, RIG_STAGES, type Direction, type RigMotionPlan, type RigPose } from '../../shared/rig'
 import { partLabel } from '../../shared/partNames'
@@ -22,7 +22,8 @@ import { bandOf, excess, figureFloor, misfitText, walkRows } from './holdPlan'
 import '../scene/sceneEditor.css'
 import { ResultCard } from './Cards'
 import { CompareView, Single, Slider, type CompareMode } from './Picture'
-import { motionConfirmedText } from './words'
+import { isEnded, motionConfirmedText } from './words'
+import { MANNEQUIN_STAGE } from '../../shared/mannequin'
 import { CLEANUP_HELP, groupIssues, motionConfirmWhy, PICK_TODO_WORDS, splitCells } from './motionChecks'
 import { useRunReview } from './useRunReview'
 import './stage.css'
@@ -122,7 +123,8 @@ export function MotionScreen(props: Props): React.JSX.Element {
                   const created = await window.aixelMotions.fromModel({ root, assetId }, request)
                   onOpen(created.stageId)
                 }} /> : list.addRig ? <NoRig addRig={list.addRig} onTouch={onBase} /> : null}
-              <NewMotion sourceVersion={list.sourceVersion} design={list.designInput} folded={!!list.pick} title={list.addRig && !list.pick ? DESIGN_OR : DESIGN_OWN} onCreate={async (request) => {
+              <NewMotion sourceVersion={list.sourceVersion} design={list.designInput} folded={!!list.pick} title={list.addRig && !list.pick ? DESIGN_OR : DESIGN_OWN}
+                ai={list.pick ? { root, assetId, fitReady: !!list.pick.fit, runs, drafts: list.pick.drafts ?? [] } : undefined} onCreate={async (request) => {
                 const created = await window.aixelMotions.create({ root, assetId }, request)
                 onOpen(created.stageId)
               }} />
@@ -161,6 +163,9 @@ function ErrorWords({ text }: { text: string | null }): React.JSX.Element | null
 /** U1 (13): the second way in, a motion planned from words; folded under 「기본 동작으로 만들기」 when that is there. */
 const DESIGN_OWN = '동작 직접 설계하기'
 const DESIGN_OWN_LINE = '기본 동작에 없는 움직임을 글로 적고, 컷 계획부터 직접 만듭니다.'
+/** W55b: with a 모형, the words become an AI 초안 of 부위 각도 shown in 동작 고르기. */
+const DESIGN_AI_LINE = '기본 동작에 없는 움직임을 글로 적으면 AI가 마네킹 자세 초안을 씁니다. 초안은 위 동작 목록에 나옵니다.'
+const DRAFT_NO_MODEL = '모형을 먼저 확정하면 AI 초안을 쓸 수 있습니다.'
 /** M20 (6): under the 기본 동작 note of a character without a part rig. */
 const DESIGN_OR = '또는 직접 설계하기'
 
@@ -177,13 +182,31 @@ function NoRig({ addRig, onTouch }: { addRig: NonNullable<MotionList['addRig']>;
   )
 }
 
-function NewMotion({ sourceVersion, design, folded, title, onCreate }: { sourceVersion: number | null; design?: PictureSetPick; folded: boolean; title: string; onCreate: (request: MotionRequest) => Promise<void> }) {
-  const [request, setRequest] = useState(NEW_REQUEST)
+interface DraftAi {
+  root: string
+  assetId: string
+  /** The character's 모형 is confirmed: the draft is written on it. */
+  fitReady: boolean
+  runs: RunView[]
+  drafts: MotionDraftRecord[]
+}
+
+/** W55b: the newest AI 초안 run of the character (it lives on the 모형, so leaving this tab loses nothing). */
+const latestDraftRun = (runs: RunView[]): RunView | null =>
+  runs.filter((run) => run.task.kind === 'motionDraft').sort((a, b) => b.number - a.number)[0] ?? null
+
+function NewMotion({ sourceVersion, design, folded, title, ai, onCreate }: { sourceVersion: number | null; design?: PictureSetPick; folded: boolean; title: string; ai?: DraftAi; onCreate: (request: MotionRequest) => Promise<void> }) {
+  const draftRun = ai ? latestDraftRun(ai.runs) : null
+  const asked = draftRun?.task.kind === 'motionDraft' ? draftRun.task : null
+  // Back on this tab, the form shows what the last AI 초안 asked.
+  const [request, setRequest] = useState<MotionRequest>(() => asked ? { name: asked.name, description: asked.request, frameCount: asked.cuts, loop: asked.loop } : NEW_REQUEST)
   const [direction, setDirection] = useState(design?.design.direction ?? '')
   const choices = design?.directions.filter(({ frames }) => frames.length <= 24) ?? []
   const selected = choices.find(({ id }) => id === direction) ?? choices[0]
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [reason, setReason] = useState('')
+  const runChoice = useRunChoice()
   const create = async (): Promise<void> => {
     setBusy(true)
     setError(null)
@@ -191,8 +214,42 @@ function NewMotion({ sourceVersion, design, folded, title, onCreate }: { sourceV
     catch (reason) { setError(messageOf(reason)) }
     finally { setBusy(false) }
   }
+  const going = !!draftRun && !isEnded(draftRun)
+  const sameAsk = !!asked && asked.name.trim() === request.name.trim()
+  const draftWhy = !ai ? null : !ai.fitReady ? DRAFT_NO_MODEL : going ? 'AI가 자세 초안을 쓰는 중입니다…'
+    : !request.name.trim() || !request.description.trim() ? '새 동작 이름과 움직임을 적어 주세요.' : busy ? '처리하는 중입니다…' : runChoice.why
+  const askDraft = async (): Promise<void> => {
+    if (!ai || draftWhy) return
+    setBusy(true)
+    setError(null)
+    try {
+      // Asking again: what failed goes with it, and a draft saved for the same name gets its next 판.
+      const failed = sameAsk && draftRun?.state === 'failed' && draftRun.failure
+        ? `앞 요청이 실패한 까닭: ${draftRun.failure.reason}${draftRun.failure.detail ? ` (${draftRun.failure.detail})` : ''}` : ''
+      const again = sameAsk && draftRun?.state === 'done' ? ai.drafts.find((d) => d.runId === draftRun.runId)?.libraryId : undefined
+      const why = [reason.trim(), failed].filter(Boolean).join('\n')
+      saveTool(runChoice.choice.tool)
+      const started = await window.aixelRuns.startRun({
+        target: { root: ai.root, assetId: ai.assetId, stageId: MANNEQUIN_STAGE },
+        task: { kind: 'motionDraft', name: request.name.trim(), request: request.description.trim(), cuts: request.frameCount, loop: request.loop, ...(why ? { reason: why } : {}), ...(again ? { libraryId: again } : {}) },
+        worker: { type: 'cli', choice: runChoice.choice }, seenDraftHash: null
+      })
+      if (!started.ok) setError(started.error)
+      else setReason('')
+    } catch (reason) {
+      setError(messageOf(reason))
+    } finally {
+      setBusy(false)
+    }
+  }
+  const record = draftRun?.state === 'done' ? ai?.drafts.find((d) => d.runId === draftRun.runId) ?? null : null
+  const draftStatus = !draftRun ? null : going ? `실행 ${draftRun.number} · AI가 자세 초안을 쓰는 중입니다…`
+    : draftRun.state === 'failed' ? `실행 ${draftRun.number} 실패 · ${draftRun.failure?.reason ?? '까닭을 남기지 않았습니다.'}`
+      : draftRun.state === 'canceled' ? `실행 ${draftRun.number} 취소`
+        : record ? `「${record.name}」 초안을 위 동작 목록에 넣었습니다. 미리 보고 「이 캐릭터에 짓기」를 눌러 주세요.` : null
   const form = (
-    <form className="motion-request-form" aria-label={DESIGN_OWN} onSubmit={(event) => { event.preventDefault(); void create() }}>
+    // W55b: with the AI 초안 the Enter key makes nothing; the empty plan is its own small button.
+    <form className="motion-request-form" aria-label={DESIGN_OWN} onSubmit={(event) => { event.preventDefault(); if (!ai) void create() }}>
       {folded ? null : <><h1>{title}</h1><p className="hint">{DESIGN_OWN_LINE}</p></>}
       <p className="hint">{sourceVersion ? `확정한 기준 그림 v${sourceVersion}에서 시작합니다.` : '동작에 쓸 기준 그림을 먼저 확정해 주세요.'}</p>
       <fieldset disabled={busy || sourceVersion === null}>
@@ -217,15 +274,30 @@ function NewMotion({ sourceVersion, design, folded, title, onCreate }: { sourceV
           <p className="hint why-slot">{!selected ? '동작은 24컷까지 만들 수 있습니다.' : request.pictureSetDirection
             ? `${directionWord(request.pictureSetDirection)} 방향의 컷 시간을 씁니다.` : ''}</p>
         </> : null}
-        <button className="btn" type="submit">계획 작성</button>
+        {ai ? <>
+          {draftRun && isEnded(draftRun) ? <label>고칠 점 (다시 요청할 때)<textarea className="input" rows={2} maxLength={1000} value={reason} onChange={(e) => setReason(e.target.value)} /></label> : null}
+          <RunChoiceFields pick={runChoice} />
+          <div className="motion-actions">
+            <button className="btn" type="button" disabled={draftWhy !== null} aria-describedby="motion-draft-why" onClick={() => void askDraft()}>AI 초안 받기</button>
+            <button className="btn btn-sm" type="button" onClick={() => void create()}>빈 계획으로 직접 쓰기</button>
+          </div>
+          <p className="hint why-slot" id="motion-draft-why">{draftWhy ?? ''}</p>
+          {draftStatus ? <p className="hint" role="status">{draftStatus}</p> : null}
+          {draftRun?.state === 'failed' ? <>
+            {/* The check's own words (「초안이 거의 움직이지 않습니다」) are in the detail; they say what to ask differently. */}
+            {draftRun.failure?.detail ? <p className="hint">{draftRun.failure.detail}</p> : null}
+            <RunLoginHelp run={draftRun} />
+            <p className="hint">고칠 점을 적고 「AI 초안 받기」를 다시 누르면 실패한 까닭도 함께 보냅니다.</p>
+          </> : null}
+        </> : <button className="btn" type="submit">계획 작성</button>}
       </fieldset>
       <div className="motion-form-status" role="alert" tabIndex={error ? 0 : undefined}><ErrorWords text={error} /></div>
     </form>
   )
   if (!folded) return <section className="motion-card motion-request">{form}</section>
   return (
-    <details className="motion-card motion-request motion-fold">
-      <summary><strong>{DESIGN_OWN}</strong> <span className="hint">{DESIGN_OWN_LINE}</span></summary>
+    <details className="motion-card motion-request motion-fold" open={going || undefined}>
+      <summary><strong>{DESIGN_OWN}</strong> <span className="hint">{ai ? DESIGN_AI_LINE : DESIGN_OWN_LINE}</span></summary>
       {form}
     </details>
   )
@@ -730,6 +802,13 @@ function MotionDetail({
               <IssueList title="계획 검사 · 확정을 막음" issues={planIssues} frames={view.frames} onCell={(cell) => onEditor(stageId, cell)} />
               <IssueList title="그림 검사 · 「지적 남긴 채 확정」으로 넘길 수 있음" issues={pictureIssues} frames={view.frames} onCell={(cell) => onEditor(stageId, cell)} />
               <IssueList title="알림 · 확정을 막지 않음 (디딤과 무게는 그림 검토로 판단합니다)" issues={noticeIssues} frames={view.frames} onCell={(cell) => onEditor(stageId, cell)} />
+            </section>
+          ) : null}
+          {view.poseNote && view.frames.length ? (
+            <section className="motion-card">
+              <h2>자세 검토</h2>
+              <p className="hint">{RUN_TOOL_LABELS[view.poseNote.tool]} 자세 검토가 요청한 동작으로 보고 짓게 했습니다. 검토가 남긴 말: {view.poseNote.note}</p>
+              <p className="hint">그림 흠은 손질이나 「새로 그릴 모양」에서 고칩니다.</p>
             </section>
           ) : null}
           {view.poseOverrides?.length ? (

@@ -54,6 +54,15 @@ export const producerPath = (stage: StageStore<PixelDocument>, runId: string): s
 /** A rig run's rejected pose review, with what it was given (`settingsHash`, `draftHash`, the run's task). */
 export const poseReviewPath = (stage: StageStore<PixelDocument>, runId: string): string => join(stage.dir, 'pose-reviews', `${runId}.json`)
 export const poseOverridesPath = (stage: StageStore<PixelDocument>): string => join(stage.dir, 'pose-overrides.json')
+/** W55b: a pose review that let the build go and what it still said (그림 흠), by the run that built the cuts. */
+export const poseNotePath = (stage: StageStore<PixelDocument>, runId: string): string => join(stage.dir, 'pose-notes', `${runId}.json`)
+
+/** The passing pose review of the run that built the draft, or null. */
+async function poseNoteView(stage: StageStore<PixelDocument>, draft: DraftFile<PixelDocument> | null): Promise<PoseReview | null> {
+  const runId = draft?.origin?.runId
+  if (!runId || !/^[\w-]+$/.test(runId) || !await exists(poseNotePath(stage, runId))) return null
+  return await readJson(poseNotePath(stage, runId)) as PoseReview
+}
 
 export interface PoseRejection extends PoseReview {
   task: string
@@ -237,7 +246,7 @@ export async function openMotion(target: StageTarget, off?: readonly string[], o
     rigFailures,
     ...(rig && { outlineRequired: outlineRule(asset.meta) !== null }),
     finish: await finishPreviewFor(asset, stage.stageId, draft?.document ?? confirmed?.document ?? null),
-    ...(rig ? { poseRejected: await poseRejectedView(stage, settings, draft), poseOverrides: await readPoseOverrides(stage) } : {}),
+    ...(rig ? { poseRejected: await poseRejectedView(stage, settings, draft), poseOverrides: await readPoseOverrides(stage), poseNote: await poseNoteView(stage, draft) } : {}),
     canConfirm: readyToConfirm && blockingIssues.length === 0,
     pictureIssueCount,
     canConfirmWithIssues: readyToConfirm && pictureIssueCount > 0 && pictureIssueCount === blockingIssues.length,

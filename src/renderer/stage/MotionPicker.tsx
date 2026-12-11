@@ -113,6 +113,7 @@ function valueSteps(v: TemplateValue): Step<number>[] {
 function valueWords(v: TemplateValue, n: number): string {
   if (v.unit === '다리 길이' || v.unit === '몸 높이') return `${v.unit}의 ${n}배`
   if (v.unit === 'ms 한 바퀴') return `한 바퀴 ${seconds(n)}`
+  if (v.unit === 'ms 한 번') return `한 번 ${seconds(n)}`
   return `${n}${v.unit}`
 }
 
@@ -120,6 +121,7 @@ function valueWords(v: TemplateValue, n: number): string {
 function rangeWords(v: TemplateValue): string {
   if (v.unit === '다리 길이' || v.unit === '몸 높이') return `${v.unit}의 ${v.min}–${v.max}배`
   if (v.unit === 'ms 한 바퀴') return `한 바퀴 ${seconds(v.min).replace('초', '')}–${seconds(v.max)}`
+  if (v.unit === 'ms 한 번') return `한 번 ${seconds(v.min).replace('초', '')}–${seconds(v.max)}`
   return `${v.min}–${v.max}${v.unit}`
 }
 
@@ -198,8 +200,10 @@ export function MotionPicker({ root, assetId, pick, motions, runs, onStage, onOp
   const doc = card?.doc ?? null
   const count = doc?.cuts.length ?? 0
   const cut = Math.min(cutIndex, Math.max(0, count - 1))
-  // W55b: named past this character's motions only; the game knows 「걷기」, not 「걷기 2」. The library numbers its own copy.
-  const name = nameOverride ?? (card ? pickedName(card.doc.name, motions) : '')
+  // W55b: named past this character's motions only; the game knows 「걷기」, not 「걷기 2」. The library numbers its own copy,
+  // so an AI 초안 is named as it was asked (「공격」), not as the library saved it (「공격 2」).
+  const asked = card?.choice.kind === 'library' ? pick.drafts?.findLast((d) => d.libraryId === card.choice.id)?.name : undefined
+  const name = nameOverride ?? (card ? pickedName(asked ?? card.doc.name, motions) : '')
   const job = pick.jobs.find((j) => j.name.toLowerCase() === name.trim().toLowerCase()) ?? null
   const going = pick.jobs.some((j) => j.running)
   // 리뷰 1: a press of this card's motion that did not finish is gone on with by its own 「이어서 짓기」, not by this name.
@@ -299,6 +303,17 @@ export function MotionPicker({ root, assetId, pick, motions, runs, onStage, onOp
     if (firstRuns.current) { firstRuns.current = false; return }
     changed.current()
   }, [runKey])
+
+  // W55b: an AI 초안 that just came in is picked, so it is the one shown and built.
+  const newestDraft = pick.drafts?.at(-1)?.runId ?? null
+  const seenDraft = useRef(newestDraft)
+  useEffect(() => {
+    if (newestDraft === seenDraft.current) return
+    seenDraft.current = newestDraft
+    const id = pick.drafts?.at(-1)?.libraryId
+    const next = cards.find((c) => c.choice.kind === 'library' && c.choice.id === id)
+    if (next) pickCard(next)
+  }, [newestDraft, cards])
 
   const pickCard = (next: Card): void => {
     setChoice(next.choice)
@@ -415,7 +430,7 @@ export function MotionPicker({ root, assetId, pick, motions, runs, onStage, onOp
             <button type="button" className="btn btn-sm" disabled={cut >= count - 1} onClick={() => { setPlaying(false); setCutIndex(cut + 1); setTried(null) }}>한 컷 앞</button>
             <span className="hint pick-cut-word">컷 {cut + 1}/{count} · {doc?.cuts[cut]?.ms ?? 0}ms</span>
           </div>
-          <p className="hint pick-travel">한 바퀴 {seconds(total)} · 컷마다 앞으로 {travelCells}칸(몸 높이 {doc?.travel ?? 0})</p>
+          <p className="hint pick-travel">{doc?.loop === false ? '한 번' : '한 바퀴'} {seconds(total)} · {doc?.travel ? `컷마다 앞으로 ${travelCells}칸(몸 높이 ${doc.travel})` : '제자리'}</p>
           <p className="hint pick-grab">{grabNote ?? (handles.length ? `그림의 점을 끌어 바꿉니다: ${(card?.template?.values ?? []).filter((v) => handles.some((h) => h.value === v.id)).map((v) => HANDLE_WORDS[v.id]).join(', ')}.` : '')}</p>
           <div className="motion-actions">
             <button type="button" className="btn btn-sm" disabled={tryWhy !== null} aria-describedby={pick.rigRefresh ? `pick-try-why ${RIG_REFRESH_ID}` : 'pick-try-why'} onClick={() => void act('컷 하나를 짓는', async () => {

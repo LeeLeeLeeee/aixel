@@ -185,6 +185,17 @@ export interface PickOption extends ModelMotionOption {
   /** 2판 2-6: when this version was confirmed (ISO), and the character it was made on, for telling cards apart. */
   confirmedAt?: string
   madeFor?: string
+  /** W55b: an AI 초안 this character asked for. */
+  aiDraft?: true
+}
+
+/** W55b: an AI 초안 a character asked for, saved as library motion `libraryId` v`version`; `name` is the name asked. */
+export interface MotionDraftRecord {
+  runId: string
+  libraryId: string
+  version: number
+  name: string
+  at: string
 }
 
 /** What 「이 캐릭터에 짓기」 needs before it can start: the stage, its label and its confirmed 판 (null: not yet). */
@@ -207,6 +218,8 @@ export interface PickInfo {
   jobs: (PickJob & { steps?: PickStep[]; running?: boolean })[]
   /** M51 「들고 있는 팔」 on the latest 06: chosen or guessed; absent for a body without two arms. */
   held?: HeldArmChoice
+  /** W55b: the AI 초안 this character asked for, oldest first. */
+  drafts?: MotionDraftRecord[]
 }
 
 /** 「이 캐릭터에 짓기」: the name and either a 동작 틀's motion (its values in `from`) or a confirmed library motion. */
@@ -352,6 +365,8 @@ export interface MotionView extends MotionSummary {
   poseRejected?: PoseReview | null
   /** Each time a person built past a rejected pose review (newest last). */
   poseOverrides?: PoseOverride[]
+  /** W55b: the pose review that let the draft's cuts be built, with what it still noted (그림 흠). */
+  poseNote?: PoseReview | null
   /** Made from a library motion (M10d). */
   model?: {
     motionId: string

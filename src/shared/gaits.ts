@@ -174,7 +174,7 @@ export function gaitCuts(fit: MannequinFit, gait: Gait, base: MannequinPose[], d
       const knee = jointAt(model, leg.shape.lower)
       const bones = knee.distanceTo(hip) + ankle.distanceTo(knee)
       const reach = Math.min(STRAIGHT * bones, Math.hypot(ankle.y - hip.y, ankle.z - hip.z))
-      const swing = (p - gait.duty) / (1 - gait.duty)
+      const swing = gait.duty >= 1 ? 0 : (p - gait.duty) / (1 - gait.duty)
       const front = gait.reach * gait.cycle
       const back = front - gait.duty * gait.cycle
       const x = down ? front - p * gait.cycle : back + (front - back) * ease(swing)

@@ -4,10 +4,10 @@ import type { PickOption } from '../../shared/motions'
  * 2판 2-6: a library motion's card line. It is called 「내 동작」 as everywhere else, and says which character it was
  * made on and when, so two 「걷기」 of 6컷 · 0.66초 can be told apart.
  */
-export function libraryCardLine(option: Pick<PickOption, 'version' | 'fromTemplate' | 'confirmedAt' | 'madeFor'>): string {
+export function libraryCardLine(option: Pick<PickOption, 'version' | 'fromTemplate' | 'confirmedAt' | 'madeFor' | 'aiDraft'>): string {
   const day = option.confirmedAt ? new Date(option.confirmedAt) : null
   const when = day && !Number.isNaN(day.getTime()) ? `${day.getMonth() + 1}월 ${day.getDate()}일` : null
-  return [`내 동작 v${option.version}`, option.fromTemplate ? '기본 동작 값' : null, option.madeFor ? `${option.madeFor}에서 만듦` : null, when].filter(Boolean).join(' · ')
+  return [`${option.aiDraft ? 'AI 초안 · ' : ''}내 동작 v${option.version}`, option.fromTemplate ? '기본 동작 값' : null, option.madeFor ? `${option.madeFor}에서 만듦` : null, when].filter(Boolean).join(' · ')
 }
 
 /**

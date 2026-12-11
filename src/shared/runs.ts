@@ -8,6 +8,7 @@
 import type { FinishChange } from './kinds'
 import type { CellPoint, DesignRedo, FrameSheet, RedoRequest, StageId, StageView } from './stages'
 import type { Direction, DirectionPicture } from './rig'
+import type { MotionDraftAsk } from './motionDraft'
 
 // ── 누가 도나 ──────────────────────────────────────────────
 
@@ -104,6 +105,8 @@ export type RunTask =
   | { kind: 'bodySketch'; count: number; request: string; reason?: string }
   /** M33c 값 후보: Codex writes `count` effect value files; `from` is the candidate a 다시 요청 starts from. */
   | { kind: 'valueCandidates'; count: number; request: string; reason?: string; from?: string }
+  /** W55b 「AI 초안 받기」 on the character's 모형: the AI writes a 모형 동작 from words; it is saved in the library. */
+  | ({ kind: 'motionDraft' } & MotionDraftAsk)
   | MethodRunTask
 
 export interface MethodRunTask {

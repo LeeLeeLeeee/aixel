@@ -347,6 +347,29 @@ describe('runner: one run, one AI draft', () => {
     await runner.cancel(waiting.run.runId)
   })
 
+  it('W55b: an AI 동작 초안 beside the stage run does not cut it; a new 초안 cuts the old 초안', async () => {
+    const s = await setup()
+    // The bridge prepares the 초안 as a plain run of the stage: only the runner's rule about which runs cut which is tested.
+    const bridge: StageBridge<PreparedRun, ScriptResult> = {
+      ...defaultBridge,
+      prepare: (req) => defaultBridge.prepare(req.task.kind === 'motionDraft' ? { ...req, task: { kind: 'redo', redo: { kind: 'reason', reason: '초안' } } } : req)
+    }
+    const { runner } = await makeRunner({ bridge })
+    process.env.FAKE_PLAN = JSON.stringify({ edits: [[{ x: 0, y: 0, before: null, after: RED }]], waitAfterFirstMs: 3000 })
+    const stage = await runner.start(request(s, 'claude', null))
+    if (!stage.ok) throw new Error(stage.error)
+    const ask = { kind: 'motionDraft' as const, name: '공격', request: '내려 벤다', cuts: 3, loop: false }
+    const draft = await runner.start(request(s, 'codex', null, ask))
+    if (!draft.ok) throw new Error(draft.error)
+    expect(runner.get(stage.run.runId)?.state).not.toBe('canceled')
+    const again = await runner.start(request(s, 'codex', null, { ...ask, reason: '더 크게' }))
+    if (!again.ok) throw new Error(again.error)
+    expect(runner.get(draft.run.runId)).toMatchObject({ state: 'canceled', cancelReason: '다시 요청으로 끊음' })
+    expect(runner.get(stage.run.runId)?.state).not.toBe('canceled')
+    await runner.cancel(again.run.runId)
+    await runner.cancel(stage.run.runId)
+  })
+
   it('refuses cuts (M4), zero painted cells, agy, and a stale seen hash', async () => {
     const s = await setup()
     const { runner } = await makeRunner()

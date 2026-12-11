@@ -161,9 +161,11 @@ describe('W55b 기본 대기와 공격', () => {
   })
 
   it('사람형 공격은 오른팔을 들었다가 내려 베고, 내려 벤 컷이 오른팔 타격이다', () => {
-    const doc = made('humanoid-attack', { raise: 160, strike: 10 })
+    const doc = made('humanoid-attack', { raise: 160, depth: 80 })
     expect(cutPose(doc, 1)['arm_r_up.raise']).toBe(160)
     expect(cutPose(doc, 2)['arm_r_up.raise']).toBe(10)
+    // 깊이가 클수록 더 내려 벤다 (W55b agy 검토: 「크게」가 덜 내려 베면 안 됨).
+    expect(cutPose(made('humanoid-attack', { depth: 110 }), 2)['arm_r_up.raise']).toBeLessThan(cutPose(made('humanoid-attack', { depth: 40 }), 2)['arm_r_up.raise'])
     expect(doc.hit).toEqual({ cutId: 'c3', chain: 'arm_r' })
     expect(doc.cuts.map((c) => c.label)).toEqual(['준비', '들어 올림', '내려 벰', '돌아옴'])
   })
@@ -179,5 +181,11 @@ describe('W55b 기본 대기와 공격', () => {
     expect(holdsArmIn(made('humanoid-idle'))).toBe(true)
     expect(holdsArmIn(made('humanoid-attack'))).toBe(false)
     expect(holdsArmIn(made('humanoid-walk'))).toBe(true)
+  })
+
+  it('네발 대기의 꼬리는 옆모습에서 보이게 위아래로도 흔든다', () => {
+    const doc = made('quadruped-idle')
+    const raise = doc.cuts.map((_, i) => cutPose(doc, i)['tail_1.raise'] ?? 0)
+    expect(Math.max(...raise) - Math.min(...raise)).toBeGreaterThanOrEqual(20)
   })
 })

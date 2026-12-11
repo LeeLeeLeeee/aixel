@@ -29,6 +29,8 @@ export interface LaunchSpec {
   values?: boolean
   imagesOnly?: boolean
   images?: string[]
+  /** W55b: the run reads only its prompt and answers in words (a JSON object): no pictures, files, tools or shell. */
+  textOnly?: boolean
   choice: RunChoice
 }
 
@@ -64,6 +66,8 @@ const CODEX_DESIGN_PROMPT = `${HEADLESS_HEAD}디자인 실행입니다. 내장 �
 /** A picture-only review that could not see its pictures starts its answer with this; the runner fails the run. */
 export const UNSEEN_MARK = '그림을 볼 수 없음'
 const UNSEEN_RULE = `그림을 하나라도 볼 수 없으면 다른 말 없이 「${UNSEEN_MARK}: 까닭」 한 줄만 답합니다.`
+/** W55b: a words-only run (AI 초안). */
+const TEXT_PROMPT = `${HEADLESS_HEAD}지시만 읽고 글로 답합니다. 그림을 그리거나 파일을 읽고 쓰지 않으며 도구와 셸을 쓰지 않습니다. 결과를 쓸지는 사람이 앱에서 정합니다.`
 /** Codex gets the pictures attached (-i). */
 const IMAGE_PROMPT = `${HEADLESS_HEAD}첨부한 그림을 보고 답합니다. 다른 자료를 읽거나 고치지 않습니다. ${UNSEEN_RULE}`
 /** Claude has no attachments in -p: it opens each listed file with Read. */
@@ -124,12 +128,12 @@ export function claudeArgs(spec: LaunchSpec): string[] {
     '--permission-mode',
     'dontAsk',
     '--append-system-prompt',
-    spec.imagesOnly ? CLAUDE_IMAGE_PROMPT : spec.commands.length > 0 ? COMMAND_PROMPT : HEADLESS_PROMPT,
+    spec.textOnly ? TEXT_PROMPT : spec.imagesOnly ? CLAUDE_IMAGE_PROMPT : spec.commands.length > 0 ? COMMAND_PROMPT : HEADLESS_PROMPT,
     // Before --allowedTools, which takes every following word as another rule.
     ...spec.write.flatMap((dir) => ['--add-dir', dir]),
-    ...(spec.imagesOnly ? ['--setting-sources', '', '--tools', 'Read'] : []),
-    '--allowedTools',
-    ...(spec.imagesOnly ? (spec.images ?? []).map((file) => `Read(/${escapeRule(file)})`) : ['Read', 'Glob']),
+    ...(spec.textOnly ? ['--setting-sources', '', '--tools', ''] : spec.imagesOnly ? ['--setting-sources', '', '--tools', 'Read'] : []),
+    ...(spec.textOnly ? [] : ['--allowedTools']),
+    ...(spec.textOnly ? [] : spec.imagesOnly ? (spec.images ?? []).map((file) => `Read(/${escapeRule(file)})`) : ['Read', 'Glob']),
     ...(spec.standalone ? [] : [`mcp__${MCP_NAME}`]),
     ...spec.write.flatMap((dir) => [`Write(/${escapeRule(dir)}/**)`, `Edit(/${escapeRule(dir)}/**)`]),
     ...spec.commands.flatMap(commandRules)
@@ -157,7 +161,7 @@ export function codexArgs(spec: LaunchSpec): string[] {
       '-c', `mcp_servers.${MCP_NAME}.bearer_token_env_var=${toml(KEY_ENV)}`,
       '-c', `mcp_servers.${MCP_NAME}.default_tools_approval_mode="approve"`
     ]),
-    ...(spec.imagesOnly ? ['--disable', 'shell_tool', '--disable', 'image_generation', '-c', 'web_search="disabled"'] : []),
+    ...(spec.imagesOnly || spec.textOnly ? ['--disable', 'shell_tool', '--disable', 'image_generation', '-c', 'web_search="disabled"'] : []),
     '-s',
     spec.write.length > 0 ? 'workspace-write' : 'read-only',
     '-C',
@@ -166,7 +170,7 @@ export function codexArgs(spec: LaunchSpec): string[] {
     ...(spec.images ?? []).flatMap((path) => ['-i', path]),
     // `-i` takes every following word up to the next flag, the prompt too, unless `--` ends the pictures.
     '--',
-    `${spec.imagesOnly ? IMAGE_PROMPT : spec.sketch ? CODEX_SKETCH_PROMPT : spec.values ? CODEX_VALUES_PROMPT : spec.standalone || (spec.design && spec.methodRun) ? DRAW_PROMPT : spec.design ? CODEX_DESIGN_PROMPT : HEADLESS_PROMPT}\n\n${spec.prompt}`
+    `${spec.textOnly ? TEXT_PROMPT : spec.imagesOnly ? IMAGE_PROMPT : spec.sketch ? CODEX_SKETCH_PROMPT : spec.values ? CODEX_VALUES_PROMPT : spec.standalone || (spec.design && spec.methodRun) ? DRAW_PROMPT : spec.design ? CODEX_DESIGN_PROMPT : HEADLESS_PROMPT}\n\n${spec.prompt}`
   ]
 }
 

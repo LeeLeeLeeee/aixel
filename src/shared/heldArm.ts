@@ -5,7 +5,7 @@
 import { wordJosa } from './korean'
 import type { RigMotionPlan, RigPose } from './rig'
 import type { MotionDoc } from './mannequinMotion'
-import { followsValues } from './motionTemplates'
+import { followsValues, templateById } from './motionTemplates'
 
 /** The parts of a 05 skeleton this needs (the core's `RigSkeleton`). */
 export interface ArmSkeleton {
@@ -83,10 +83,11 @@ export function holdArm(plan: RigMotionPlan, skeleton: ArmSkeleton, parts: { id:
 
 /** What the motion screen shows: the arm, whether the app guessed it, and the held item's name when known. */
 /**
- * Whether a motion keeps the held arm still: a basic motion made from a 동작 틀 with its keys not edited by hand (걷기,
- * 뛰기, W55b 대기). An attack or one keyed by hand moves that arm on purpose (M51 리뷰 2).
+ * Whether a motion keeps the held arm still: a basic motion made from a 동작 틀 that holds it (걷기, 뛰기, W55b 대기)
+ * with its keys not edited by hand. An attack or one keyed by hand moves that arm on purpose (M51 리뷰 2).
  */
-export const holdsArmIn = (doc: MotionDoc): boolean => doc.hit === null && followsValues(doc)
+export const holdsArmIn = (doc: MotionDoc): boolean =>
+  !!doc.from && templateById(doc.from.template, doc.from.version)?.holdArm === true && followsValues(doc)
 
 export interface HeldArmChoice {
   arm: HeldArm

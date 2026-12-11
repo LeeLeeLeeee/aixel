@@ -32,6 +32,8 @@ export interface MotionTemplate {
   label: string
   /** W55b: 대기 repeats, 공격 plays once. */
   loop: boolean
+  /** W55b: the arm holding something stays as drawn (걷기, 뛰기, 대기); an attack swings it. */
+  holdArm: boolean
   values: readonly TemplateValue[]
 }
 
@@ -80,7 +82,7 @@ const STRIDE_HINT = '다리 길이에 대한 한 걸음의 길이입니다. 이�
 
 export const MOTION_TEMPLATES: readonly MotionTemplate[] = [
   {
-    id: 'humanoid-walk', version: TEMPLATE_VERSION, plan: 'humanoid', name: '걷기', label: '사람형 걷기', loop: true,
+    id: 'humanoid-walk', version: TEMPLATE_VERSION, plan: 'humanoid', name: '걷기', label: '사람형 걷기', loop: true, holdArm: true,
     values: [
       value('stride', '보폭', '다리 길이', 0.3, 1.3, 0.01, 0.75, { hint: STRIDE_HINT }),
       value('speed', '빠르기', 'ms 한 바퀴', 300, 2000, 20, 660),
@@ -90,7 +92,7 @@ export const MOTION_TEMPLATES: readonly MotionTemplate[] = [
     ]
   },
   {
-    id: 'humanoid-run', version: TEMPLATE_VERSION, plan: 'humanoid', name: '뛰기', label: '사람형 뛰기', loop: true,
+    id: 'humanoid-run', version: TEMPLATE_VERSION, plan: 'humanoid', name: '뛰기', label: '사람형 뛰기', loop: true, holdArm: true,
     values: [
       value('stride', '보폭', '다리 길이', 0.5, 1.8, 0.01, 1, { hint: STRIDE_HINT }),
       value('speed', '빠르기', 'ms 한 바퀴', 300, 1600, 20, 560),
@@ -99,7 +101,7 @@ export const MOTION_TEMPLATES: readonly MotionTemplate[] = [
     ]
   },
   {
-    id: 'quadruped-walk', version: TEMPLATE_VERSION, plan: 'quadruped', name: '걷기', label: '네발 걷기', loop: true,
+    id: 'quadruped-walk', version: TEMPLATE_VERSION, plan: 'quadruped', name: '걷기', label: '네발 걷기', loop: true, holdArm: true,
     values: [
       value('stride', '보폭', '다리 길이', 0.3, 1.3, 0.01, 0.73, { hint: STRIDE_HINT }),
       value('speed', '빠르기', 'ms 한 바퀴', 300, 2000, 20, 600),
@@ -108,7 +110,7 @@ export const MOTION_TEMPLATES: readonly MotionTemplate[] = [
     ]
   },
   {
-    id: 'quadruped-run', version: TEMPLATE_VERSION, plan: 'quadruped', name: '뛰기', label: '네발 뛰기', loop: true,
+    id: 'quadruped-run', version: TEMPLATE_VERSION, plan: 'quadruped', name: '뛰기', label: '네발 뛰기', loop: true, holdArm: true,
     values: [
       value('stride', '보폭', '다리 길이', 0.5, 2, 0.01, 1.2, { hint: STRIDE_HINT }),
       value('speed', '빠르기', 'ms 한 바퀴', 240, 1600, 20, 400),
@@ -118,33 +120,33 @@ export const MOTION_TEMPLATES: readonly MotionTemplate[] = [
   },
   // W55b: the game plays a motion by its name (「대기」, 「공격」), so these keep the names it knows.
   {
-    id: 'humanoid-idle', version: TEMPLATE_VERSION, plan: 'humanoid', name: '대기', label: '사람형 대기', loop: true,
+    id: 'humanoid-idle', version: TEMPLATE_VERSION, plan: 'humanoid', name: '대기', label: '사람형 대기', loop: true, holdArm: true,
     values: [
       value('speed', '빠르기', 'ms 한 바퀴', 800, 3000, 20, 1600),
       value('breath', '숨 크기', '°', 0, 10, 0.5, 4, { hint: '숨 쉴 때 몸통이 숙여지는 각도입니다' }),
-      value('bob', '몸 오르내림', '칸', 0, 2, 1, 1)
+      value('bob', '몸 오르내림', '칸', 0, 3, 0.5, 1)
     ]
   },
   {
-    id: 'humanoid-attack', version: TEMPLATE_VERSION, plan: 'humanoid', name: '공격', label: '사람형 공격', loop: false,
+    id: 'humanoid-attack', version: TEMPLATE_VERSION, plan: 'humanoid', name: '공격', label: '사람형 공격', loop: false, holdArm: false,
     values: [
       value('speed', '빠르기', 'ms 한 번', 300, 1200, 20, 520),
       value('raise', '들어 올림', '°', 90, 180, 1, 150, { hint: '오른 위팔을 앞으로 드는 각도입니다. 180°면 머리 위로 똑바로 듭니다' }),
-      value('strike', '내려 벰', '°', -30, 60, 1, 20, { hint: '벤 뒤 오른 위팔의 각도입니다. 0°면 몸 옆으로 내립니다' }),
+      value('depth', '내려 벰 깊이', '°', 30, 120, 1, 70, { hint: '어깨 높이에서 얼마나 깊이 내려 베는지입니다. 90°면 몸 옆까지 내립니다' }),
       value('lean', '몸 숙임', '°', 0, 30, 1, 12)
     ]
   },
   {
-    id: 'quadruped-idle', version: TEMPLATE_VERSION, plan: 'quadruped', name: '대기', label: '네발 대기', loop: true,
+    id: 'quadruped-idle', version: TEMPLATE_VERSION, plan: 'quadruped', name: '대기', label: '네발 대기', loop: true, holdArm: true,
     values: [
       value('speed', '빠르기', 'ms 한 바퀴', 800, 3000, 20, 1600),
-      value('breath', '숨 크기', '°', 0, 10, 0.5, 4, { hint: '숨 쉴 때 목이 숙여지는 각도입니다' }),
-      value('bob', '몸 오르내림', '칸', 0, 2, 1, 1),
-      value('tail', '꼬리 흔들기', '°', 0, 40, 1, 15)
+      value('breath', '숨 크기', '°', 0, 15, 0.5, 6, { hint: '숨 쉴 때 목이 숙여지는 각도입니다' }),
+      value('bob', '몸 오르내림', '칸', 0, 3, 0.5, 1),
+      value('tail', '꼬리 흔들기', '°', 0, 40, 1, 15, { hint: '꼬리를 위아래로 흔드는 각도입니다' })
     ]
   },
   {
-    id: 'quadruped-bite', version: TEMPLATE_VERSION, plan: 'quadruped', name: '공격', label: '네발 공격 (물기)', loop: false,
+    id: 'quadruped-bite', version: TEMPLATE_VERSION, plan: 'quadruped', name: '공격', label: '네발 공격 (물기)', loop: false, holdArm: false,
     values: [
       value('speed', '빠르기', 'ms 한 번', 300, 1200, 20, 480),
       value('crouch', '웅크림', '칸', 0, 4, 1, 2, { hint: '물기 전에 몸을 낮추는 높이입니다' }),
@@ -212,17 +214,21 @@ function inPlace(id: string, plan: GaitPlan, values: Record<string, number>, bas
   if (id === 'quadruped-idle') {
     const base = breaths.map((b, i): MannequinPose => ({
       'neck.nod': r(values.breath * b),
-      'tail_1.raise': 12, 'tail_1.swing': r(values.tail * Math.sin((2 * Math.PI * i) / count))
+      // Up and down reads from the side (네발's usual view); a little to the side for the other views.
+      'tail_1.raise': r(12 + values.tail * Math.sin((2 * Math.PI * i) / count)), 'tail_2.raise': r(values.tail * 0.5 * Math.cos((2 * Math.PI * i) / count)),
+      'tail_1.swing': r(values.tail * 0.3 * Math.sin((2 * Math.PI * i) / count))
     }))
     return { poses: standPoses(plan, { leg: basis.leg, base, drops: breaths.map((b) => cells(values.bob) * b) }), travel: 0, hit: null }
   }
   if (id === 'humanoid-attack') {
-    const { raise, strike, lean } = values
+    const { raise, depth, lean } = values
+    const strike = 90 - depth
+    // Out to the side and a turn of the body too, so the swing reads from the front (a top-down character's view).
     const base: MannequinPose[] = [
-      { 'arm_r_up.raise': r(raise * 0.6), 'arm_r_lo.bend': 70, 'torso.bend': -4, 'arm_l_up.raise': 10 },
-      { 'arm_r_up.raise': raise, 'arm_r_lo.bend': 40, 'hand_r.bend': -20, 'torso.bend': -8, 'arm_l_up.raise': 15 },
-      { 'arm_r_up.raise': strike, 'arm_r_lo.bend': 10, 'hand_r.bend': 20, 'torso.bend': lean, 'arm_l_up.raise': -15 },
-      { 'arm_r_up.raise': r(strike / 2 + 10), 'arm_r_lo.bend': 25, 'torso.bend': r(lean / 2) }
+      { 'arm_r_up.raise': r(raise * 0.6), 'arm_r_up.spread': 20, 'arm_r_lo.bend': 70, 'torso.bend': -4, 'torso.twist': -10, 'arm_l_up.raise': 10 },
+      { 'arm_r_up.raise': raise, 'arm_r_up.spread': 30, 'arm_r_lo.bend': 40, 'hand_r.bend': -20, 'torso.bend': -8, 'torso.twist': -15, 'arm_l_up.raise': 15 },
+      { 'arm_r_up.raise': strike, 'arm_r_up.spread': 15, 'arm_r_lo.bend': 10, 'hand_r.bend': 20, 'torso.bend': lean, 'torso.twist': 15, 'arm_l_up.raise': -15 },
+      { 'arm_r_up.raise': r(strike / 2 + 10), 'arm_r_up.spread': 10, 'arm_r_lo.bend': 25, 'torso.bend': r(lean / 2), 'torso.twist': 5 }
     ]
     const drops = [0, 0, cells(1), 0]
     return { poses: standPoses(plan, { leg: basis.leg, base, drops }), travel: 0, hit: { cutId: 'c3', chain: 'arm_r' } }

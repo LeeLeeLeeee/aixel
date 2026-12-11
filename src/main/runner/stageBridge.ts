@@ -70,7 +70,7 @@ export interface StageBridge<P extends PreparedRun = PreparedRun, S extends Scri
    */
   prepareDesignRun?(prepared: P, runDir: string): Promise<{ prompt: string; count: number; command?: string[] }>
   prepareStageCli?(prepared: P, runDir: string): Promise<{
-    prompt: string; write?: boolean; imagesOnly?: boolean; images?: string[]; command?: string[]; repeatOnce?: boolean; reviewGroups?: { prompt: string; images: string[] }[]; withMcp?: boolean
+    prompt: string; write?: boolean; imagesOnly?: boolean; textOnly?: boolean; images?: string[]; command?: string[]; repeatOnce?: boolean; reviewGroups?: { prompt: string; images: string[] }[]; withMcp?: boolean
     /** A drawing run: how many PNGs it leaves as `out/candidate-1.png` … (an agy run's pictures are copied there). */
     draws?: number
   } | null>
@@ -151,6 +151,7 @@ export function taskText(task: RunTask): string {
   if (task.kind === 'body') return '부위로 몸 틀 초안을 짓습니다. 부위 작업본은 고치지 않습니다.'
   if (task.kind === 'bodySketch') throw new Error('몸 그림 실행은 단계 실행이 아닙니다.')
   if (task.kind === 'valueCandidates') throw new Error('값 후보 실행은 단계 실행이 아닙니다.')
+  if (task.kind === 'motionDraft') return `동작 「${task.name}」의 모형 자세 초안을 씁니다. 그림은 고치지 않습니다.`
   // Method-owned tasks get their prompt from DrawingMethod.runs.prepare.
   if (task.kind === 'method') throw new Error('이 방식의 실행은 아직 연결되지 않았습니다.')
   const { redo } = task
