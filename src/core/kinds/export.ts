@@ -8,7 +8,7 @@ import { bakeLayeredEffectAsset, bakeLayeredProp } from '../layeredBake'
 import type { MethodExport } from '../method'
 import type { PixelDocument } from '../methods/pixel/document'
 import { BODY_KINDS, PREVIEW_KINDS, renderFrame } from '../methods/pixel/render'
-import { blankImage, decodePng, encodePng, paste, type Rgba } from '../png'
+import { blankImage, encodePng, paste, type Rgba } from '../png'
 import { finishImage } from '../methods/pixel/finishImage'
 import { StageStore, type VersionFile } from '../stage'
 import { join } from 'node:path'
@@ -132,33 +132,8 @@ async function exportProp(asset: AssetHandle, { document: doc }: VersionFile<Pix
 async function exportLayeredEffect(asset: AssetHandle, doc: PixelDocument, gameId?: string | null) {
   const baked = await bakeLayeredEffectAsset(asset, doc, gameId)
   if (baked.issues.length) throw new Error(baked.issues.join(' · '))
-  // 4-12: with no palette (check game and asset), the bundle's production palette is the colours the sheets and value
-  // layers really use, as game-workbench needs one for a layered effect.
-  // A palette needs 2 colours: a one-colour effect (the 마법진 template's light) gets an unused black or white beside it.
-  const drawn = baked.colors.length ? baked.colors : drawnColors(baked.files, baked.effect)
-  const palette = drawn.length === 1 ? [...drawn, drawn[0] === '#000000' ? '#ffffff' : '#000000'].sort() : drawn
-  if (!baked.colors.length && (palette.length < 2 || palette.length > 256)) {
-    throw new Error(`팔레트 없이 그린 색이 ${palette.length}가지라 게임이 이 묶음을 받지 않습니다. ${palette.length < 2 ? '그림이나 값을 넣어' : '색을 256가지 아래로 줄여'} 다시 확정하거나 팔레트가 있는 게임을 고르세요.`)
-  }
-  return bundle({ ...doc, palette }, 'effect', [json(KIND_BUNDLE_FILES.effect.json, baked.effect), ...baked.files])
-}
-
-/** Every opaque colour of the baked PNGs and every `#rrggbb` the effect's value layers name, lower case, sorted. */
-function drawnColors(files: { path: string; bytes: Buffer }[], effect: object): string[] {
-  const seen = new Set<string>()
-  const hex = (n: number) => n.toString(16).padStart(2, '0')
-  for (const { path, bytes } of files) {
-    if (!path.endsWith('.png')) continue
-    const { data } = decodePng(bytes)
-    for (let i = 0; i < data.length; i += 4) if (data[i + 3]) seen.add(`#${hex(data[i])}${hex(data[i + 1])}${hex(data[i + 2])}`)
-  }
-  const walk = (value: unknown): void => {
-    if (typeof value === 'string') { if (/^#[0-9a-f]{6}$/i.test(value)) seen.add(value.toLowerCase()) }
-    else if (Array.isArray(value)) value.forEach(walk)
-    else if (value && typeof value === 'object') Object.values(value).forEach(walk)
-  }
-  walk(effect)
-  return [...seen].sort()
+  // 4-12: with no palette the bake names the colours really drawn, and its issues stopped a count game-workbench refuses.
+  return bundle({ ...doc, palette: baked.palette }, 'effect', [json(KIND_BUNDLE_FILES.effect.json, baked.effect), ...baked.files])
 }
 
 async function exportEffect(asset: AssetHandle, { document: doc }: VersionFile<PixelDocument>, gameId?: string | null) {

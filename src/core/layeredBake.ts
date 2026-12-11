@@ -50,8 +50,11 @@ function pasteFrame(sheet: Rgba, frame: Placed, x: number, y: number) {
   }
 }
 
-/** Verify the pixels the artist supplied, including scroll areas hidden by a mask or not seen at time zero. */
-function rasterProblems(layer: LoopLayer, sources: SampleSources, allowed: Set<number>): string[] {
+/**
+ * Verify the pixels the artist supplied, including scroll areas hidden by a mask or not seen at time zero. With no
+ * `allowed` palette (4-12) only that each picture reads at its size.
+ */
+function rasterProblems(layer: LoopLayer, sources: SampleSources, allowed: Set<number> | null): string[] {
   const { body } = layer
   if (body.kind === 'values') return []
   const problems: string[] = []
@@ -61,6 +64,7 @@ function rasterProblems(layer: LoopLayer, sources: SampleSources, allowed: Set<n
       problems.push(`${label} 그림을 읽을 수 없거나 크기가 ${width}×${height}px와 다릅니다.`)
       return
     }
+    if (!allowed) return
     const outside = new Map<number, number>()
     let badAlpha = 0
     for (let i = 0; i < image.data.length; i += 4) {
@@ -492,7 +496,7 @@ export function bakeLayeredEffect(made: LayeredDoc, sources: SampleSources, colo
       continue
     }
 
-    const problems = paletteless ? [] : rasterProblems(layer, sources, allowed)
+    const problems = rasterProblems(layer, sources, paletteless ? null : allowed)
     if (body.kind === 'values' && !paletteless) problems.push(...valueColorProblems(layer, body.layers.filter((value) => !value.hidden), sources, colors))
     if (problems.length) {
       issues.push(...problems)
@@ -539,15 +543,43 @@ export function bakeLayeredEffect(made: LayeredDoc, sources: SampleSources, colo
   if (!pieces.length && !issues.length) issues.push('보낼 레이어가 없습니다. 레이어에 그림이나 값을 넣어 주세요.')
   const effect: LayeredEffectJson = { version: 2, id: meta.id, name: meta.name, description: '', layers: orderPieces(pieces) }
   if (!issues.length) issues.push(...layeredEffectProblems(effect, sizes))
+  // 4-12: without a palette the bundle's production palette is the colours really drawn, which game-workbench needs as
+  // 2–256 colours: checked here so the send check stops it, not the send.
+  const palette = paletteless ? drawnPalette(files, effect) : colors
+  if (paletteless && !issues.length && (palette.length < 2 || palette.length > 256)) {
+    issues.push(`팔레트 없이 그린 색이 ${palette.length}가지라 게임이 이 묶음을 받지 않습니다. ${palette.length < 2 ? '그림이나 값을 넣어' : '색을 256가지 아래로 줄여'} 다시 확정하거나 「검사 기준 게임」에서 팔레트가 있는 게임을 고르세요.`)
+  }
   const notes = sheets.flatMap(({ name, lasts, loopMs }) => {
     if (lasts === 'once' || lasts === 'cast') return []
     const shown = lastsLife(lasts, loopMs, 0)
     return shown === lasts.ms ? [] : [`${name}: 정한 시간 ${lastsText(lasts)} → 실제 ${shown}ms 보임 (한 바퀴 ${loopMs}ms)`]
   })
-  return { effect, files, sheets, valueLayers, adjusted, recolored, resolved, emptyLayers, issues, notes, colors }
+  return { effect, files, sheets, valueLayers, adjusted, recolored, resolved, emptyLayers, issues, notes, colors, palette }
 }
 
 export type LayeredEffectBake = ReturnType<typeof bakeLayeredEffect>
+
+/**
+ * Every opaque colour of the baked PNGs and every `#rrggbb` the effect's value layers name, lower case, sorted. A
+ * palette needs 2 colours: a one-colour effect (the 마법진 template's light) gets an unused black or white beside it.
+ */
+function drawnPalette(files: { path: string; bytes: Buffer }[], effect: object): string[] {
+  const seen = new Set<string>()
+  const hex = (n: number) => n.toString(16).padStart(2, '0')
+  for (const { path, bytes } of files) {
+    if (!path.endsWith('.png')) continue
+    const { data } = decodePng(bytes)
+    for (let i = 0; i < data.length; i += 4) if (data[i + 3]) seen.add(`#${hex(data[i])}${hex(data[i + 1])}${hex(data[i + 2])}`)
+  }
+  const walk = (value: unknown): void => {
+    if (typeof value === 'string') { if (/^#[0-9a-f]{6}$/i.test(value)) seen.add(value.toLowerCase()) }
+    else if (Array.isArray(value)) value.forEach(walk)
+    else if (value && typeof value === 'object') Object.values(value).forEach(walk)
+  }
+  walk(effect)
+  const drawn = [...seen].sort()
+  return drawn.length === 1 ? [...drawn, drawn[0] === '#000000' ? '#ffffff' : '#000000'].sort() : drawn
+}
 
 /** The layered effect of a confirmed 04-layers version, baked with the target game's palette (4-5, like M37 props). */
 export async function bakeLayeredEffectAsset(asset: AssetHandle, doc: PixelDocument, gameId?: string | null, preview = false) {
