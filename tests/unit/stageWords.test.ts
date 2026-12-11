@@ -5,7 +5,7 @@ import type { OverlapCell, RunView } from '../../src/shared/runs'
 import type { StageDef, StageView } from '../../src/shared/stages'
 import type { KindPanelView } from '../../src/shared/kinds'
 import {
-  assetStatus, brushCells, filterCounts, frameTimeChange, josa, motionConfirmedText, nameFromRequest, overlapPicks, poseCuts, redoBlock, redoTask, ro, scopeText, stageChip, takesCuts, takesInputVersion,
+  assetStatus, brushCells, filterCounts, frameTimeChange, josa, motionConfirmedText, nameFromRequest, overlapPicks, poseCuts, queueText, redoBlock, redoTask, ro, scopeText, stageChip, takesCuts, takesInputVersion,
   todoOrder, workerFor, type RedoForm
 } from '../../src/renderer/stage/words'
 
@@ -16,6 +16,11 @@ const DESIGN = def('01-design', '디자인', { candidates: true })
 const PIXEL = def('02-pixel', '픽셀', { runner: 'script', inputs: ['01-design'], autoNext: '03-clean' })
 const CLEAN = def('03-clean', '정리', { runner: 'script', inputs: ['02-pixel'] })
 const TOUCH = def('04-touch', '손질', { runner: 'human', inputs: ['03-clean'], editable: true })
+
+it('labels the top bar count for AI and app runs together', () => {
+  expect(queueText(3, 1)).toBe('실행 3개 도는 중 · 1개 기다림')
+  expect(queueText(0, 0)).toBe('실행 없음')
+})
 
 const version = (n: number): StageView['versions'][number] => ({
   version: n, inputs: [], runId: null, committedAt: '2026-12-08T00:00:00Z', documentHash: `h${n}`, candidateId: null, exported: false, preview: null
@@ -113,7 +118,8 @@ describe('stage words', () => {
     expect(stageChip(touch, run({ state: 'queued', ahead: 1 }))?.text).toBe('실행 기다림')
     expect(stageChip(touch, run())?.text).toBe('작업 중')
     expect(stageChip(touch, run({ state: 'done', decision: 'waiting' }))?.text).toBe('내 차례')
-    expect(assetStatus([touch], [run({ state: 'queued', ahead: 2 })])?.text).toBe('앞 실행 2개가 끝나면 시작합니다')
+    expect(assetStatus([touch], [run({ state: 'queued', ahead: 2 })])?.text).toBe('앞에 기다리는 실행 2개')
+    expect(assetStatus([touch], [run({ state: 'queued', ahead: 0 })])?.text).toBe('실행 순서를 기다립니다')
   })
 
   it('조사는 받침과 끝 숫자를 따라 고릅니다 (흠 13)', () => {

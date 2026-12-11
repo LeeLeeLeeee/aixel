@@ -56,7 +56,7 @@ export interface RunnerOptions<P extends PreparedRun, S extends ScriptResult> {
   keys: KeyRing
   /** The AI tool server's URL (`http://127.0.0.1:<port>/mcp`), opened on first use. */
   mcpUrl(): Promise<string>
-  /** How many runs go at once. */
+  /** How many AI runs go at once. */
   limit?: number
   /** After SIGTERM, how long a canceled run's process group gets before SIGKILL. */
   stopGraceMs?: number
@@ -230,7 +230,7 @@ function parseRecord(value: unknown): RunRecord | null {
 }
 
 export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts: RunnerOptions<P, S>): Runner {
-  const limit = opts.limit ?? 2
+  const limits = { cli: opts.limit ?? 2, app: 1 }
   const grace = opts.stopGraceMs ?? 5000
   const termDelay = opts.termDelayMs ?? 0
   const runs = new Map<string, Live<P, S>>()
@@ -436,21 +436,26 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
   const queued = (): Live<P, S>[] =>
     [...runs.values()].filter((l) => !l.foreign && l.record.view.state === 'queued').sort((a, b) => a.record.view.queuedAt.localeCompare(b.record.view.queuedAt))
 
-  /** Keeps `ahead` right for every waiting run. */
   const renumberQueue = (): void => {
-    queued().forEach((l, i) => {
-      if (l.record.view.ahead === i) return
-      l.record.view = { ...l.record.view, ahead: i }
+    const ahead = { cli: 0, app: 0 }
+    for (const l of queued()) {
+      const index = ahead[l.record.view.worker.type]++
+      if (l.record.view.ahead === index) continue
+      l.record.view = { ...l.record.view, ahead: index }
       void save(l).catch(() => undefined)
       emit(l)
-    })
+    }
   }
 
   const pump = (): void => {
-    let running = [...runs.values()].filter((l) => !l.foreign && l.record.view.state === 'running').length
+    const running = { cli: 0, app: 0 }
+    for (const { foreign, record: { view } } of runs.values()) {
+      if (!foreign && view.state === 'running') running[view.worker.type]++
+    }
     for (const l of queued()) {
-      if (running >= limit) break
-      running++
+      const worker = l.record.view.worker.type
+      if (running[worker] >= limits[worker]) continue
+      running[worker]++
       l.record.view = { ...l.record.view, state: 'running', ahead: null, startedAt: now() }
       note(l, '실행을 시작합니다.')
       void launch(l).catch((error: unknown) => finishFailed(l, '실행을 시작하지 못했습니다.', errorText(error)))
@@ -1325,7 +1330,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     const mine = libraryRuns(root)
     const byNumber = (a: Live<P, S>, b: Live<P, S>): number => b.record.view.number - a.record.view.number
     return {
-      limit,
+      limit: limits.cli + limits.app,
       running: mine.filter((l) => l.record.view.state === 'running').map((l) => l.record.view),
       waiting: mine
         .filter((l) => l.record.view.state === 'queued')

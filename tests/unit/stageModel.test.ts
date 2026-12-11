@@ -161,7 +161,7 @@ describe('stage situation and next step', () => {
   it('messages: a queued run, then a canceled one', () => {
     const queued = run({ state: 'queued', ahead: 2 })
     const stage = view(TOUCH, { draft: draft('d1'), activeRunId: 'r1' })
-    expect(messageLine(situation(stage, [queued]), null, [queued])).toBe('실행 7 · Codex · 대기열에 있습니다. 앞 실행 2개가 끝나면 시작합니다.')
+    expect(messageLine(situation(stage, [queued]), null, [queued])).toBe('실행 7 · Codex · 앞에 기다리는 실행 2개')
     expect(messageLine(situation(stage, [queued]), '보냈습니다', [queued])).toBe('보냈습니다')
     const canceled = run({ state: 'canceled', endedAt: '2026-12-08T00:00:09Z' })
     expect(messageLine(situation(view(TOUCH, { draft: draft('d1') }), [canceled]), null, [canceled]))

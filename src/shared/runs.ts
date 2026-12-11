@@ -176,7 +176,7 @@ export interface RunView<T extends AnyRunTarget = RunTarget> {
   state: RunState
   /** Cancel was pressed and the process has not exited yet. */
   stopping: boolean
-  /** Runs ahead in the queue while `queued`; null otherwise. */
+  /** Waiting runs of the same worker type ahead of this run, or null outside the queue. */
   ahead: number | null
   queuedAt: string
   startedAt: string | null

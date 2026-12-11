@@ -123,7 +123,7 @@ export function stageTodo(stage: StageView, run: RunView | null, labels: Map<str
     const input = labels.get(change.stageId) ?? change.stageId
     return `${input}에 새 판 v${change.latest.version} · ${label}에 어느 판을 쓸지 정하세요`
   }
-  if (run?.state === 'queued') return run.ahead ? `앞 실행 ${run.ahead}개가 끝나면 시작합니다` : '곧 시작합니다'
+  if (run?.state === 'queued') return queueWaitText(run.ahead)
   if (run && !isEnded(run)) return `${workerLabel(run.worker)} · ${run.progress.lastLine || '실행 중'}`
   if (run?.state === 'done' && run.decision === 'waiting') return `실행 ${run.number} 결과를 받아들이거나 버리세요`
   if (stage.state === 'review' && stage.kindPanel?.firstRun) return `${label}${wordJosa(label, '을', '를')} 실행하세요`
@@ -365,10 +365,14 @@ export function elapsedText(fromIso: string | null, now: number, toIso: string |
   return m > 0 ? `${m}분 ${s}초` : `${s}초`
 }
 
-/** Top bar line: AI 실행 1개 도는 중 · 1개 기다림. */
+export function queueWaitText(ahead: number | null): string {
+  return ahead ? `앞에 기다리는 실행 ${ahead}개` : '실행 순서를 기다립니다'
+}
+
+/** Top bar line: 실행 1개 도는 중 · 1개 기다림. */
 export function queueText(running: number, waiting: number): string {
-  if (running === 0 && waiting === 0) return 'AI 실행 없음'
-  const parts = [`AI 실행 ${running}개 도는 중`]
+  if (running === 0 && waiting === 0) return '실행 없음'
+  const parts = [`실행 ${running}개 도는 중`]
   if (waiting > 0) parts.push(`${waiting}개 기다림`)
   return parts.join(' · ')
 }
