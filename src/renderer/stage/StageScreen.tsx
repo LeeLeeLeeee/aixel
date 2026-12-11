@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { CharacterTodo, TodoFocus } from '../../shared/characterTodos'
 import { CharacterTodos, useCharacterTodos } from './CharacterTodos'
 import { sendCount, type AssetGameInfo } from '../../shared/api'
-import { SentNext } from '../common/SentNext'
+import { OpenFolderButton, SentNext } from '../common/SentNext'
 import { EffectSendDialog, EffectSendNext, EffectSendTodo } from '../effects/EffectSendDialog'
 import { AGY_ONE_DIRECTION, RUN_TOOL_LABELS, type OverlapCell, type RunCell, type RunLog, type RunTask, type RunTool, type RunView } from '../../shared/runs'
 import { DIRECTION_WORDS as RIG_DIRECTION_WORDS, DIRECTION_SET_LABELS, DIRECTION_SETS, DIRECTIONS_STAGE, partsStageDirection, RIG_STAGES, type Direction, type DirectionPicture, type DirectionSetName } from '../../shared/rig'
@@ -301,6 +301,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
   const [compareMode, setCompareMode] = useState<CompareMode>('wipe')
   // M47: the picture opens alone; a comparison shows once the user picks a way to compare (or a version to compare with).
   const [compareOn, setCompareOn] = useState(false)
+  const [folderError, setFolderError] = useState<string | null>(null)
   const [opacity, setOpacity] = useState(50)
   // M29 리뷰 1: the chosen part a part run's comparison shows, when the run had more than one.
   const [partShown, setPartShown] = useState<string | null>(null)
@@ -1460,7 +1461,9 @@ function StageBody(p: BodyProps): React.JSX.Element {
               text={`v${sendable.version}${josa(sendable.version, '을', '를')} 게임에 보냅니다. 에셋 전체를 내보내기 폴더에 씁니다.${game?.exported ? ` 이 에셋을 ${game.exported.exportVersion + 1}번째로 보냅니다.` : ''}`}
               label={sendable.exportVersion ? '보냄' : '게임에 보내기'}
               // 판단 1: no question before sending (it only writes the export folder); after it, where it went and what is next.
-              after={sendable.exportVersion ? graph.kind === 'effect' ? <EffectSendNext /> : <SentNext root={root} assetId={assetId} />
+              // M47: once sent, 「폴더 열기」 sits on the button row beside 「보냄」.
+              extra={sendable.exportVersion && graph.kind !== 'effect' ? <OpenFolderButton root={root} assetId={assetId} onError={setFolderError} /> : null}
+              after={sendable.exportVersion ? graph.kind === 'effect' ? <EffectSendNext /> : <SentNext root={root} assetId={assetId} folder={false} />
                 : graph.kind === 'effect' && game ? <EffectSendTodo root={root} assetId={assetId} version={sendable.version} defaultGameId={game.gameId} /> : null}
               why={sendable.exportVersion
                 ? `v${sendable.version}${josa(sendable.version, '을', '를')} 게임에 보냈습니다 (${sendCount(sendable.exportVersion)}). 내보내기 폴더에 썼습니다.`
@@ -1471,7 +1474,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
               onConfirm={() => void sendToGame()}
               onEdit={onEditor}
               editWhy={editWhy}
-              error={sendError?.version === sendable.version ? sendError.text : null}
+              error={sendError?.version === sendable.version ? sendError.text : folderError}
             />
           ) : step?.kind === 'confirm' ? null : traits.character && stage.confirmWhy !== null ? (
             // M20 3: nothing to confirm, so no card fixed at the bottom over 다시 요청: why, in the cards' flow,

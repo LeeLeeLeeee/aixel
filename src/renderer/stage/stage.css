@@ -685,6 +685,8 @@
 .one-btn {
   display: grid;
 }
+.two-btn.with-extra { grid-template-columns: 1fr 1.4fr auto; }
+.one-btn.with-extra { grid-template-columns: 1fr auto; gap: 8px; }
 .two-btn .btn, .one-btn .btn {
   height: 40px;
 }

@@ -159,6 +159,11 @@ test('M20 V1: 렌더 실행 and 게임에 보내기 in 할 일, an item keeps it
       await itemSend.click()
       await expect(itemCard.getByRole('button', { name: '보냄', exact: true })).toBeDisabled({ timeout: 15_000 })
       await expect(itemCard).toContainText('v1을 게임에 보냈습니다 (1번째 보냄).')
+      // M47: 「폴더 열기」 sits on 「보냄」's row, not on a line of its own under the card.
+      const sentBox = (await itemCard.getByRole('button', { name: '보냄', exact: true }).boundingBox())!
+      const folderBox = (await itemCard.getByRole('button', { name: '폴더 열기', exact: true }).boundingBox())!
+      expect(Math.abs(sentBox.y + sentBox.height / 2 - (folderBox.y + folderBox.height / 2))).toBeLessThan(4)
+      await expect(itemCard).toContainText('aixel에서 가져오기')
     } finally {
       await app.close()
     }
