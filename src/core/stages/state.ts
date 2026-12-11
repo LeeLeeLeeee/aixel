@@ -217,6 +217,7 @@ export interface CandidateInput {
   runId?: string | null
   tool?: string
   fromCandidate?: string | null
+  band?: true
   note?: string | null
   inputs?: InputRef[]
 }
@@ -240,7 +241,7 @@ async function appendCandidates(ctx: StageContext, inputs: CandidateInput[], gua
     added.push({
       // Cleanup can remove old designs, so the next number follows the highest one left, not the count.
       id: randomUUID(), number: Math.max(0, ...candidates.map(({ number }) => number)) + added.length + 1, runId: input.runId ?? null,
-      tool: input.tool ?? 'human', fromCandidate: input.fromCandidate ?? null, note: input.note ?? null,
+      tool: input.tool ?? 'human', fromCandidate: input.fromCandidate ?? null, ...(input.band && { band: true as const }), note: input.note ?? null,
       blob: blob.hash, width, height, createdAt: new Date().toISOString(), inputs: input.inputs ?? defaultInputs
     })
   }

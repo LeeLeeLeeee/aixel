@@ -11,7 +11,7 @@ import { REPEAT_LABELS, tilesetJoinsMaterials } from '../../shared/tileKinds'
 import { DIRECTIONS_STAGE, partsStageDirection } from '../../shared/rig'
 import { MANNEQUIN_STAGE } from '../../shared/mannequin'
 import { SCENE_METHOD } from '../../shared/scene'
-import { openAsset, outlineRule } from '../asset'
+import { openAsset, outlineRule, type AssetHandle } from '../asset'
 import { candidateAlphaRule, isAssetInputRef, inputKey } from '../kinds/tileRegistry'
 import { tileStageSpec } from '../kinds/tileRun'
 import { bandMaskImage, magnify, tilesetReferencePng, tilesetScale, wallReferencePngs } from '../kinds/tileReferences'
@@ -677,14 +677,19 @@ export async function runPixelStage(prepared: PreparedStageRun, dir: string, opt
   const { characterHeight, maxColors, palette } = prepared.spec.defaults
   const tile = await readTileRequest(ctx.asset)
   const materials = tile?.settings.kind === 'tileset' && fromDesign ? await tileMaterialPictures(prepared) : {}
-  // M54: a tileset joined from two materials gets its island and band, so 02 puts the materials back outside the band.
+  // M54: a design the app joined from two materials (or 경계 다듬기 redrew) gets its island and band, so 02 puts the
+  // materials back outside the band. Any other confirmed design, an older hand-drawn one included, stays as drawn.
   await rm(join(runDir, 'island-base.png'), { force: true })
   await rm(join(runDir, 'island-band.png'), { force: true })
-  const island = tile?.settings.kind === 'tileset' && fromDesign
+  await rm(join(runDir, 'materials'), { recursive: true, force: true })
+  const island = tile?.settings.kind === 'tileset' && fromDesign && await joinedDesign(ctx.asset, prepared.inputs[0])
     ? await composedIsland(ctx.asset.lib.root, tile.settings.tileset, await pinnedAssetInputs(ctx.asset, prepared)) : null
   if (island) {
     await writeFile(join(runDir, 'island-base.png'), encodePng(island.image))
     await writeFile(join(runDir, 'island-band.png'), encodePng(bandMaskImage(island.band, island.image.width, island.image.height)))
+    // The two materials tell the sides apart where they share colours (`kinds_tileset.material_sides`).
+    await mkdir(join(runDir, 'materials'))
+    for (const side of ['upper', 'lower'] as const) await writeFile(join(runDir, 'materials', `${side}.png`), materials[side]!.bytes)
   }
   const colorsFromMaterials = Object.values(materials).flatMap(({ palette }) => palette)
   const requiredColors = [...new Set(colorsFromMaterials)]
@@ -806,6 +811,13 @@ async function recordCanvas(ctx: StageContext, document: PixelDocument): Promise
   const { widenedFrom: _old, ...rest } = spec.defaults
   const defaults: CharacterSpec['defaults'] = wide ? { ...rest, canvas: { width: document.width, height: document.height }, widenedFrom: base } : { ...rest, canvas: base }
   await writeCharacterSpec(ctx.asset, { ...spec, defaults })
+}
+
+/** M54: whether the confirmed design is the joined island or its 경계 다듬기 redraw. */
+async function joinedDesign(asset: AssetHandle, design: InputRef): Promise<boolean> {
+  const { candidateId } = await readPinned(asset, design)
+  const candidate = candidateId ? (await readCandidates(asset)).find(({ id }) => id === candidateId) : null
+  return candidate?.tool === 'compose' || candidate?.band === true
 }
 
 export async function tileMaterialPictures(prepared: Pick<PreparedStageRun, 'asset' | 'inputs'>): Promise<Partial<Record<'upper' | 'lower', { bytes: Uint8Array; palette: string[] }>>> {
@@ -961,7 +973,7 @@ export async function prepareDesignRun(prepared: PreparedStageRun, dir: string):
   return { prompt: [...steps, '', drawingPrompt].join('\n'), count: design.count }
 }
 
-export async function readDesignOutputs(prepared: PreparedStageRun, dir: string): Promise<{ file: string; note?: string; fromCandidate?: string; inputs: InputRef[] }[]> {
+export async function readDesignOutputs(prepared: PreparedStageRun, dir: string): Promise<{ file: string; note?: string; fromCandidate?: string; band?: true; inputs: InputRef[] }[]> {
   const { design, task, worker } = prepared
   if (!design) throw new Error('이 실행에는 새 시안 요청이 없습니다')
   const runDir = resolve(dir)
@@ -996,7 +1008,7 @@ export async function readDesignOutputs(prepared: PreparedStageRun, dir: string)
     await writeFile(join(out, `${stem}.prompt.txt`), prompt, { flag: 'wx' }).catch((error: NodeJS.ErrnoException) => {
       if (error.code !== 'EEXIST') throw error
     })
-    files.push({ file, inputs: prepared.inputs, ...(note ? { note } : {}), ...(design.fromCandidate ? { fromCandidate: design.fromCandidate } : {}) })
+    files.push({ file, inputs: prepared.inputs, ...(note ? { note } : {}), ...(design.fromCandidate ? { fromCandidate: design.fromCandidate } : {}), ...(design.band && { band: true as const }) })
   }
   return files
 }

@@ -59,9 +59,12 @@ def plain_tiles(placed, settings):
     return tiles[upper], tiles[0] if settings["layout"] == 16 else lower
 
 
-def run_dir_with(folder, joined, band):
+def run_dir_with(folder, joined, band, settings):
     Image.fromarray(joined).save(folder / "island-base.png")
     Image.fromarray((band * 255).astype(np.uint8)).save(folder / "island-band.png")
+    (folder / "materials").mkdir()
+    for side, tile in zip(("upper", "lower"), plain_tiles(joined, settings)):
+        Image.fromarray(tile).save(folder / "materials" / f"{side}.png")
     return folder
 
 
@@ -72,7 +75,7 @@ class BandRestore(unittest.TestCase):
             joined = island(settings)
             band = band_of(joined)
             drawn = shifted(joined, band)
-            kept = tile_fit.fit("tileset", on_canvas(drawn, 4, 40), settings, COLORS, (joined, band))
+            kept = tile_fit.fit("tileset", on_canvas(drawn, 4, 40), settings, COLORS, (joined, band, None))
             self.assertTrue(kept["ok"], kept.get("message"))
             outside = (joined[..., 3] == 255) & ~band
             np.testing.assert_array_equal(kept["placed"][outside], joined[outside])
@@ -89,7 +92,7 @@ class BandRestore(unittest.TestCase):
         band = band_of(joined)
         spec = {"fit": "island", "kindSpec": {"kind": "tileset", "tileset": settings}, "palette": COLORS, "maxColors": 16}
         with tempfile.TemporaryDirectory() as folder:
-            run_dir = run_dir_with(Path(folder), joined, band)
+            run_dir = run_dir_with(Path(folder), joined, band, settings)
             _, _, _, notes = stage.tile_pixelize(on_canvas(shifted(joined, band), 4, 40), spec, run_dir)
             note = next(row for row in notes if row["id"] == "restore")
             self.assertEqual(note["level"], "notice")

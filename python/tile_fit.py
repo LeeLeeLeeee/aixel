@@ -478,9 +478,9 @@ def palette_picture(kind, image, settings):
 def fit(kind, source, settings, colors, keep=None):
     """The material and tileset branches of game-workbench `convert` (wall: kinds_wall.normalize).
 
-    `keep` (M54): (island, band) of a tileset joined from two materials. Outside the band the island's opaque pixels
-    go back in before the boundary snap, so plain tiles stay the materials' and the snap reads their exact colours;
-    "restored" marks the pixels that changed.
+    `keep` (M54): (island, band, sides) of a tileset joined from two materials. Outside the band the island's opaque
+    pixels go back in, and the boundary snap tells the materials apart by `sides` (`kinds_tileset.material_sides`) and
+    changes only the band, so plain tiles and tile edges stay the materials'; "restored" marks the pixels that changed.
 
     Returns {"grid", "logical", "failure"} and, without a failure, {"placed", "checks", "ok", "message", "cause"},
     plus "swatch" for a material whose restored swatch is at least 2×2 tiles (the 02 reference layer `swatch`) and
@@ -534,7 +534,7 @@ def fit(kind, source, settings, colors, keep=None):
         from tileset_geometry import fits_check as tileset_fits
         placed, shape_check = fig, tileset_fits(fig, settings)
         if keep is not None and placed.shape == keep[0].shape:
-            island, band = keep
+            island, band, _ = keep
             outside = ~band & (island[..., 3] == 255)
             result["restored"] = outside & (placed != island).any(-1)
             placed = placed.copy()
@@ -554,7 +554,8 @@ def fit(kind, source, settings, colors, keep=None):
             alpha_detail += f" (가장자리 {adjustments['filledCells']}칸 채움, {adjustments['clippedCells']}칸 잘라냄)"
     if tileset and tile_alpha and shape_check["ok"]:
         from kinds_tileset import snap_island
-        placed, result["snapped"] = snap_island(placed, settings)
+        joined = keep is not None and placed.shape == keep[0].shape
+        placed, result["snapped"] = snap_island(placed, settings, *((keep[2], keep[1]) if joined else ()))
     sb = grid["blockSize"]
     grid_detail = grid.get("notice") if material and "notice" in grid else f"격자 {sb[0]}×{sb[1]}px, 맞음 {grid['fitScore']}"
     bad = off_palette(placed, colors)

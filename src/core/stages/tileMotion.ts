@@ -277,7 +277,7 @@ export async function setTilesetMotion(target: StageAssetTarget, on: boolean): P
     if (request?.settings.kind !== 'tileset') throw new Error('타일셋에서만 움직임을 켤 수 있습니다.')
     const { motion: _old, ...rest } = request.settings.tileset
     const tileset = on ? { ...rest, motion: 'scroll' as const } : rest
-    const problem = tilesetSettingsProblem(tileset)
+    const problem = tilesetSettingsProblem(tileset, request.settings.tileset)
     if (problem) throw new Error(problem)
     await writeJsonAtomic(path, { ...request, settings: { kind: 'tileset', tileset } })
   })

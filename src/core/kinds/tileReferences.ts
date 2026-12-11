@@ -138,8 +138,8 @@ export function tilesetReferencePng(tileset: TilesetSettings, scale = tilesetSca
 
 /**
  * M54: the island drawn from two confirmed materials, at the logical size (`tilesetCanvas`). Each tile pixel takes the
- * material the reference shape puts there; a material repeats from the canvas origin, so a plain cell equals the
- * material's first tile. The 47-tile patch is the upper material; gaps and the outside of quarter diamonds stay clear.
+ * material the reference shape puts there; a material repeats from each tile's own corner, so every plain tile equals
+ * the material's first tile, in quarter view too. The 47-tile patch is the upper material; gaps and the outside of quarter diamonds stay clear.
  *
  * `band` marks the pixels 「경계 다듬기」 may redraw and 02 keeps from the AI: within `tilesetBandWidth` pixels of
  * where the two materials meet, inside tiles that hold both, and off the tile's shared edge pixels. Plain tiles and
@@ -167,7 +167,8 @@ export function tilesetComposed(tileset: TilesetSettings, upper: Rgba, lower: Rg
       const gy = ty + y
       if (gx >= width || gy >= height) continue
       const material = up ? upper : lower
-      const from = ((gy % material.height) * material.width + (gx % material.width)) * 4
+      // The pattern starts at each tile's corner, so a plain tile is the material's first tile wherever it is cut.
+      const from = ((y % material.height) * material.width + (x % material.width)) * 4
       image.data.set(material.data.subarray(from, from + 4), (gy * width + gx) * 4)
       side[gy * width + gx] = up ? 1 : 2
       if (mixed && !tileEdge(tileset, x, y)) open[gy * width + gx] = 1

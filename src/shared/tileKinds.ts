@@ -415,8 +415,12 @@ export function joinedTilesetWords(upper: string, lower: string, layout: number)
   return { request: `${pair} 경계`, name: `${pair} ${layout}장` }
 }
 
-/** Settings only; whether a chosen material is usable (same tile size, confirmed 05, colour limit) is checked by core. */
-export function tilesetSettingsProblem(tileset: TilesetSettings): string | null {
+/**
+ * Settings only; whether a chosen material is usable (same tile size, confirmed 05, colour limit) is checked by core.
+ * `kept`: the settings saved before a change that keeps both sides (움직임 끄고 켜기). An older tileset with the same
+ * material on both sides then stays usable; the two sides must differ only when a tileset is made or a side changes.
+ */
+export function tilesetSettingsProblem(tileset: TilesetSettings, kept?: Pick<TilesetSettings, 'upper' | 'lower'>): string | null {
   if (!whole(tileset.tileSize, 8, 64)) return TILE_SIZE_TEXT
   if (tileset.view === 'quarter' && tileset.tileSize % 2) return EVEN_TEXT
   if (tileset.motion !== undefined && tileset.motion !== 'scroll') return '움직임은 없음이나 흐르는 물로 골라 주세요.'
@@ -426,7 +430,8 @@ export function tilesetSettingsProblem(tileset: TilesetSettings): string | null 
   }
   const words = wordsProblem(tileset.upper) ?? wordsProblem(tileset.lower)
   if (words) return words
-  if (sameMaterial(tileset.upper, tileset.lower)) return '위와 아래에 서로 다른 재질을 고르거나 설명해 주세요.'
+  const sidesKept = kept !== undefined && JSON.stringify([kept.upper, kept.lower]) === JSON.stringify([tileset.upper, tileset.lower])
+  if (!sidesKept && sameMaterial(tileset.upper, tileset.lower)) return '위와 아래에 서로 다른 재질을 고르거나 설명해 주세요.'
   return null
 }
 

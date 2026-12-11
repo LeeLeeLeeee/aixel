@@ -238,6 +238,8 @@ export interface DesignCandidate {
   tool: string
   /** The candidate it was redone from. */
   fromCandidate: string | null
+  /** M54: drawn by 「경계 다듬기」 over the joined island; 02 then puts the materials back outside the band. */
+  band?: true
   /** The run's note about it (실행 3 · Codex가 남긴 말: …), or null. */
   note: string | null
   /** Blob hash of the PNG in the asset's `blobs/`. */

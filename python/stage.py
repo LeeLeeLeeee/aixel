@@ -351,7 +351,7 @@ def tile_pixelize(image, spec, run_dir):
     colors = spec["palette"] or suggested_palette(tile_fit.palette_picture(kind, image, settings), spec["maxColors"])
     if not spec["palette"] and spec.get("requiredColors"):
         colors = list(dict.fromkeys([*spec["requiredColors"], *colors]))[:64]
-    result = tile_fit.fit(kind, image, settings, colors, joined_island(run_dir) if kind == "tileset" else None)
+    result = tile_fit.fit(kind, image, settings, colors, joined_island(run_dir, settings) if kind == "tileset" else None)
     failure = result.get("failure")
     repairable = result.get("repairable") and not failure
     if failure or not (result["ok"] or repairable):
@@ -382,12 +382,15 @@ def tile_pixelize(image, spec, run_dir):
     return result["placed"], colors, plain(result["grid"]), notes
 
 
-def joined_island(run_dir):
-    """M54: the island the app joined from two materials and its band (`island-base.png`, `island-band.png`), or None."""
+def joined_island(run_dir, settings):
+    """M54: the island the app joined from two materials, its band (`island-base.png`, `island-band.png`) and the two
+    materials as a side test (`materials/`, `kinds_tileset.material_sides`), or None."""
+    from kinds_tileset import material_sides
     base, band = run_dir / "island-base.png", run_dir / "island-band.png"
-    if not base.exists() or not band.exists():
+    sides = material_sides(run_dir, settings)
+    if not base.exists() or not band.exists() or sides is None:
         return None
-    return np.array(Image.open(base).convert("RGBA")), np.array(Image.open(band).convert("L")) > 127
+    return np.array(Image.open(base).convert("RGBA")), np.array(Image.open(band).convert("L")) > 127, sides
 
 
 SNAP_REDRAWN = .15  # above this share of the island the app, not the design, drew the boundary

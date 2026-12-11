@@ -43,6 +43,8 @@ export interface DesignOutput {
   note?: string
   /** The candidate this picture redraws (the stage fills it in when the screen left it out). */
   fromCandidate?: string
+  /** M54: drawn by 「경계 다듬기」, so 02 puts the joined materials back outside the band. */
+  band?: true
 }
 
 export type ScriptResult = { methodScript?: false; keptDraft?: boolean; document: PixelDocument } | (MethodScriptResult & { keptDraft?: false })
@@ -80,7 +82,7 @@ export interface StageBridge<P extends PreparedRun = PreparedRun, S extends Scri
   /** 01: records the pictures as new candidates; `guard` runs under the stage lock before writing. */
   appendDesignCandidates?(
     target: RunTarget,
-    candidates: { file: string; runId: string; tool?: string; fromCandidate?: string; note?: string; inputs?: InputRef[] }[],
+    candidates: { file: string; runId: string; tool?: string; fromCandidate?: string; band?: true; note?: string; inputs?: InputRef[] }[],
     guard?: () => void,
     verify?: () => Promise<void>
   ): Promise<{ id: string }[]>
