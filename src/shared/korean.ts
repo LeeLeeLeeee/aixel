@@ -18,3 +18,11 @@ export function wordJosa(word: string, withBatchim: string, without: string): st
   const code = word.trim().charCodeAt(word.trim().length - 1) - 0xac00
   return code >= 0 && code < 11172 && code % 28 !== 0 ? withBatchim : without
 }
+
+/** 으로/로 after a word: 로 when the last syllable has no final consonant or ends in ㄹ (「걷기」로, 「불」로, 「불꽃」으로). */
+export function wordRo(word: string): string {
+  const digits = /(\d+)$/.exec(word.trim())?.[1]
+  if (digits) return ro(Number(digits.slice(-1)))
+  const code = word.trim().charCodeAt(word.trim().length - 1) - 0xac00
+  return code >= 0 && code < 11172 && code % 28 !== 0 && code % 28 !== 8 ? '으로' : '로'
+}

@@ -1,3 +1,4 @@
+import { wordRo } from '../shared/korean'
 import { mkdtemp, readdir, readFile, realpath, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, join, relative, resolve, sep } from 'node:path'
@@ -240,7 +241,7 @@ export async function readGameCharacter(source: GameCharacterSource, options: { 
   const omittedLayout = omittedLayoutOf(motions, doc.document)
   const motionFields = Object.fromEntries(motions.filter((m) => Object.keys(m.extra).length).map((m) => [m.name, m.extra]))
   const displayName = typeof layout.displayName === 'string' && layout.displayName.trim() ? layout.displayName.trim() : name
-  if (displayName !== name) notes.push(`게임에 표시하는 이름은 「${displayName}」입니다. 제작 이름은 「${name}」으로 옮겼습니다`)
+  if (displayName !== name) notes.push(`게임에 표시하는 이름은 「${displayName}」입니다. 제작 이름은 「${name}」${wordRo(name)} 옮겼습니다`)
 
   const rigInGame = registeredDir === null ? null : await readGameRig(dir, seen)
   const rig = await readMigrationRig(makeDir, dir, name, originals)

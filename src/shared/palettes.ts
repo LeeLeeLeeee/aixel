@@ -24,6 +24,8 @@ export interface LibraryPalette extends PaletteSnapshot {
 
 export interface PaletteProfileUse {
   gameId: string
+  /** The game's name from its profile (M42). */
+  name?: string
   /** The palette version the game linked. */
   version: number
 }

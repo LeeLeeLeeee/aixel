@@ -47,6 +47,9 @@ test('맞는 부위가 없는 동작은 고르는 화면에서 짓기를 막고,
     try {
       const page = await app.firstWindow()
       await page.getByRole('button', { name: '쿼터 두발', exact: true }).click()
+      // M42: with 06 부위 confirmed, 동작 is at hand on every stage, 04 손질 too.
+      await page.locator('.strip-box[title="04 손질"]').click()
+      await expect(page.locator('.strip-box[title="04 손질"]')).toHaveAttribute('aria-current', 'step')
       await page.getByRole('button', { name: '동작', exact: true }).first().click()
       const picker = page.getByRole('region', { name: '기본 동작으로 만들기' })
       const build = picker.getByRole('button', { name: '이 캐릭터에 짓기' })
@@ -207,7 +210,7 @@ FAKE_PLAN='${pose}' exec node "${fake}" "$@"
       await app.close()
       ;({ app, page, picker } = await launch())
       await expect(picker.getByLabel('만들 동작 이름', { exact: true })).toHaveValue('걷기 2')
-      await expect(picker.locator('#pick-build-why')).toContainText('「걷기」이 다 지어지지 않았습니다')
+      await expect(picker.locator('#pick-build-why')).toContainText('「걷기」가 다 지어지지 않았습니다')
       job = picker.locator('.pick-job', { hasText: '걷기' })
       await job.getByRole('button', { name: '이어서 짓기' }).click()
       await expect(job).toContainText('모든 방향 지음', { timeout: 600_000 })
@@ -241,7 +244,7 @@ FAKE_PLAN='${pose}' exec node "${fake}" "$@"
       // Pressing again for the same name keeps what is built and runs nothing.
       await picker.getByLabel('만들 동작 이름', { exact: true }).fill('걷기')
       await button('이 캐릭터에 짓기').click()
-      await expect(picker.locator('#pick-build-why')).toContainText('이어서 짓습니다')
+      await expect(picker.locator('#pick-build-why')).toContainText('「걷기」를 이어서 짓습니다')
       await expect(job).toContainText('모든 방향 지음')
       const pick = motions.find(({ settings }) => !settings.dir)!.stage
       expect(JSON.parse(await readFile(join(pick.dir, 'pick.json'), 'utf8'))).toMatchObject({ name: '걷기', stop: null, later: [] })

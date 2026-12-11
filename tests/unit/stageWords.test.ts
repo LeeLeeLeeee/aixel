@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { sentText } from '../../src/shared/api'
-import { wordJosa } from '../../src/shared/korean'
+import { wordJosa, wordRo } from '../../src/shared/korean'
 import type { OverlapCell, RunView } from '../../src/shared/runs'
 import type { StageDef, StageView } from '../../src/shared/stages'
 import type { KindPanelView } from '../../src/shared/kinds'
@@ -55,6 +55,21 @@ describe('stage words', () => {
     expect(status?.text).toBe('03 정리 결과를 확인하고 확정하세요')
   })
 
+  it('M42: a reopened character with 04 손질 open again opens after its last confirmed stage, not at 04', () => {
+    const JOINTS = def('05-joints', '05 관절', { inputs: ['04-touch'] })
+    const PARTS = def('06-parts', '06 부위', { inputs: ['05-joints'] })
+    const EAST = def('08-parts-east', '08 부위(오른쪽)', { inputs: ['06-parts'] })
+    const done = { state: 'confirmed' as const, versions: [version(1)] }
+    const touchAgain = view(TOUCH, { state: 'review', draft, versions: [version(1)] })
+    const stages = [view(DESIGN, done), view(PIXEL, done), view(CLEAN, done), touchAgain, view(JOINTS, done), view(PARTS, done)]
+    // The row still says 04 has a draft to look at; opening goes to the last confirmed stage.
+    expect(assetStatus(stages, [])).toMatchObject({ stageLabel: '04 손질', openStageId: '06-parts' })
+    // A stage after it with work left is where the work goes on.
+    expect(assetStatus([...stages, view(EAST, { state: 'review', draft })], [])?.openStageId).toBe('08-parts-east')
+    // Nothing confirmed after the open stage: it opens there as before.
+    expect(assetStatus([view(DESIGN, done), touchAgain, view(JOINTS)], [])?.openStageId).toBe('04-touch')
+  })
+
   it('a picture brought straight to 04 opens at 04, not at the empty 01', () => {
     const stages = [view(DESIGN), view(PIXEL, { redoWhy: '앞 단계를 먼저 확정해 주세요.' }), view(CLEAN), view(TOUCH, { state: 'review', draft })]
     expect(assetStatus(stages, [])?.openStageId).toBe('04-touch')
@@ -104,6 +119,12 @@ describe('stage words', () => {
   it('조사는 받침과 끝 숫자를 따라 고릅니다 (흠 13)', () => {
     expect(['03 정리', '캐릭터', '옆모습 게임', '시안 2', 'v3', '04 손질 v1', 'v2'].map((w) => w + wordJosa(w, '을', '를')))
       .toEqual(['03 정리를', '캐릭터를', '옆모습 게임을', '시안 2를', 'v3을', '04 손질 v1을', 'v2를'])
+  })
+
+  it('이름 뒤 「으로/로」는 받침 없음과 ㄹ 받침에 「로」를 씁니다 (M42)', () => {
+    expect(['걷기', '불', '불꽃', '고블린 정찰병', 'v3', 'v2'].map((w) => w + wordRo(w)))
+      .toEqual(['걷기로', '불로', '불꽃으로', '고블린 정찰병으로', 'v3으로', 'v2로'])
+    expect(`「걷기」${wordJosa('걷기', '을', '를')}`).toBe('「걷기」를')
   })
 
   it('실행 전 종류 단계는 검사가 막혀 있어도 「내 차례」이고 실행하라고 말합니다', () => {

@@ -2,6 +2,7 @@
  * M7a batch migration entry points (docs/contracts/m7a-migrate.md 3–4절). game-workbench keeps the plan and calls
  * these one entry at a time; they write only the library and never the game copy.
  */
+import { wordJosa } from '../shared/korean'
 import { cp, mkdir, readdir, readFile, realpath, rename, rm } from 'node:fs/promises'
 import { randomBytes } from 'node:crypto'
 import { basename, join, relative, resolve, sep } from 'node:path'
@@ -508,7 +509,7 @@ async function kindLinks(lib: Library, read: KindRead, root: string, planId: str
     const side = data.sides[slot]
     if (side.source !== 'make') continue
     const material = await findLinked(lib, root, side.name, planId, 'material')
-    if (!material) return { missing: side.name, why: `타일셋이 쓰는 재질 「${side.name}」이 아직 이 라이브러리에 없습니다` }
+    if (!material) return { missing: side.name, why: `타일셋이 쓰는 재질 「${side.name}」${wordJosa(side.name, '이', '가')} 아직 이 라이브러리에 없습니다` }
     found[slot] = material
   }
   return { found }

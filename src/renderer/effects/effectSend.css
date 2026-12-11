@@ -28,6 +28,8 @@
 .effect-send-issues, .effect-send-next { margin: 0; padding-inline-start: 20px; line-height: 1.65; }
 .effect-send-issues button { margin-inline-start: 8px; }
 .effect-send-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px; }
+/* M42: the wide 보내기 button squeezed 취소 into two lines (취/소). */
+.effect-send-actions .btn { flex: none; white-space: nowrap; }
 .effect-send-changed summary { cursor: pointer; }
 .effect-send-changed figure { display: inline-block; margin: 6px 12px 0 0; }
 .effect-send-changed img { max-width: 100%; image-rendering: pixelated; background: #262626; }

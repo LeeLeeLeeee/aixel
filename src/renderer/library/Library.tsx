@@ -10,12 +10,12 @@ import { sendCount, type AssetRow, type LibraryResult, type LibraryView } from '
 import { DIRECTION_SET_LABELS, DIRECTION_SETS, directionSetWhy, type DirectionSetName } from '../../shared/rig'
 import { paintSettingsProblem } from '../../shared/paint'
 import { isAssetRun, type RunView } from '../../shared/runs'
-import type { StageDefaults, StageView } from '../../shared/stages'
+import { gameLabel, type StageDefaults, type StageView } from '../../shared/stages'
 import { KIND_CARDS, PROP_LAYERS_STAGE, type KindId, type M6aKind } from '../../shared/kinds'
 import type { EffectTemplate } from '../../shared/effectLayerTemplates'
 import { EFFECT_LAYERED_START, EffectLayeredFields, effectLayeredRequestFor, type EffectLayeredChoice } from './EffectLayeredFields'
 import type { CharacterSize, RigBody } from '../../shared/stageSetup'
-import { wordJosa } from '../../shared/korean'
+import { wordJosa, wordRo } from '../../shared/korean'
 import { offForNewAsset, offSummary } from '../../shared/checkSettings'
 import { RunChoiceFields, saveTool, useRunChoice } from '../common/RunChoice'
 import { EMPTY_KIND_FORM, KindFields, kindSettings, type KindForm } from './KindFields'
@@ -404,7 +404,7 @@ const VIEW_WORDS: Record<SceneView, string> = { 'top-down': '탑다운', quarter
 
 function profileText(p: StageDefaults): string {
   const palette = p.palette ? `팔레트 ${p.palette.length}색` : '팔레트 제안'
-  return `${p.gameId ?? '프로필'}${p.profileVersion ? ` v${p.profileVersion}` : ''} · ${palette} · 캐릭터 키 ${p.characterHeight}칸`
+  return `${gameLabel(p)}${p.profileVersion ? ` v${p.profileVersion}` : ''} · ${palette} · 캐릭터 키 ${p.characterHeight}칸`
 }
 
 const SIZE_FIELDS = [['width', '가로'], ['height', '세로'], ['characterHeight', '키']] as const
@@ -594,7 +594,7 @@ function NewAsset({ root, bodies, characters, onMade, initialDesign, initialBody
   const defaultsOff = offForNewAsset(checkDefaults ?? [], kind, modeling)
   const moreWords = [
     name.trim() || renderCut ? `이름 ${madeName}` : '이름은 요청 글에서',
-    chosen ? `${chosen.gameId} 프로필` : '프로필 없음',
+    chosen ? `${gameLabel(chosen)} 프로필` : '프로필 없음',
     ...(painting ? [] : [paletteWhy ? '팔레트 확인 필요' : palette.short]),
     ...(kind === 'character' ? [directions ? DIRECTION_SET_LABELS[directions] : '방향 그림 없음',
       typed && typed !== 'partial' ? `${typed.width}×${typed.height}칸` : '크기는 기본'] : []),
@@ -804,7 +804,7 @@ function NewAsset({ root, bodies, characters, onMade, initialDesign, initialBody
         </div>
         <p className="hint">{glb ? <span className="scene-import-filename" title={glbFileName}>{glbFileName}</span> : '자체 포함 glTF 2.0 GLB, 64 MiB까지. FBX나 OBJ는 GLB로 바꿔 가져옵니다.'}</p>
         <details className="new-more">
-          <summary>더 정하기 <span className="hint">{chosen ? `${chosen.gameId} 프로필` : '프로필 없음'} · {VIEW_WORDS[openedView]} · {openedSet.length}방향 · 기준 {DIRECTION_WORDS[openedBase]}</span></summary>
+          <summary>더 정하기 <span className="hint">{chosen ? `${gameLabel(chosen)} 프로필` : '프로필 없음'} · {VIEW_WORDS[openedView]} · {openedSet.length}방향 · 기준 {DIRECTION_WORDS[openedBase]}</span></summary>
           <div className="kind-fields">
             <label className="field-label" htmlFor="new-3d-profile">게임 프로필</label>
             <select id="new-3d-profile" className="input" value={gameId} onChange={(e) => setGameId(e.target.value)}>
@@ -816,7 +816,7 @@ function NewAsset({ root, bodies, characters, onMade, initialDesign, initialBody
               onChange={(e) => { setSceneView(e.target.value as SceneView); setSceneBase(null) }}>
               {(Object.keys(VIEW_WORDS) as SceneView[]).map((view) => <option key={view} value={view}>{VIEW_WORDS[view]}</option>)}
             </select>
-            <p className="hint">{chosen ? `${chosen.gameId}의 시점(${VIEW_WORDS[openedView]})으로 렌더 카메라를 엽니다.` : '프로필이 없으니 시점을 직접 고릅니다.'}</p>
+            <p className="hint">{chosen ? `${gameLabel(chosen)}의 시점(${VIEW_WORDS[openedView]})으로 렌더 카메라를 엽니다.` : '프로필이 없으니 시점을 직접 고릅니다.'}</p>
             <label className="field-label" htmlFor="new-3d-count">방향 수</label>
             <select id="new-3d-count" className="input" value={openedView === 'side' ? '1' : eightDirections ? '8' : '4'} disabled={openedView === 'side'}
               onChange={(e) => { setEightDirections(e.target.value === '8'); setSceneBase(null) }}>
@@ -880,7 +880,7 @@ function NewAsset({ root, bodies, characters, onMade, initialDesign, initialBody
       <input
         id="new-name"
         className="input"
-        placeholder={defaultName ? `비우면 「${defaultName}」으로 지음` : '예: 고블린 정찰병'}
+        placeholder={defaultName ? `비우면 「${defaultName}」${wordRo(defaultName)} 지음` : '예: 고블린 정찰병'}
         value={name}
         onChange={(e) => setName(e.target.value)}
       />
@@ -897,7 +897,7 @@ function NewAsset({ root, bodies, characters, onMade, initialDesign, initialBody
       </select>
       <p className="hint profile-hint">
         {painting ? '2D 그림은 팔레트 제한 없이 만듭니다. 게임에 맞출 출력 크기는 위 칸에서 정합니다.' : kind !== 'character'
-          ? chosen ? `${chosen.gameId} 프로필의 시점을 따릅니다. 색은 아래 팔레트 칸, 크기는 위 칸에서 정합니다.` : '프로필 없이 만듭니다. 색은 아래 팔레트 칸, 크기는 위 칸에서 정합니다.'
+          ? chosen ? `${gameLabel(chosen)} 프로필의 시점을 따릅니다. 색은 아래 팔레트 칸, 크기는 위 칸에서 정합니다.` : '프로필 없이 만듭니다. 색은 아래 팔레트 칸, 크기는 위 칸에서 정합니다.'
           : chosen
             ? `기본 캔버스는 ${chosen.canvas.width}×${chosen.canvas.height}칸, 캐릭터 키는 ${chosen.characterHeight}칸입니다. 가로로 긴 몸이면 픽셀 단계가 키는 그대로 두고 캔버스를 8칸 단위로 넓힙니다. 프로필${chosen.profileVersion ? `(v${chosen.profileVersion})` : ''}은 에셋 안에 복사해 두고, 라이브러리의 게임 규칙이 바뀌면 에셋 화면에 알립니다.`
             : '프로필 없이 만듭니다. 크기는 64×64칸, 캐릭터 키 48칸입니다. 가로로 긴 몸이면 픽셀 단계가 키는 그대로 두고 캔버스를 8칸 단위로 넓힙니다.'}

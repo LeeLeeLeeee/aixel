@@ -51,6 +51,14 @@ test('M38 E3: 시전 칸 마법진과 맞음 칸 폭발을 이어 보고, 레이
       await page.getByRole('button', { name: '게임에 보내기', exact: true }).click()
       const dialog = page.getByRole('dialog', { name: '게임에 보내기 · 불기둥' })
       await dialog.getByLabel('검사 기준 게임').selectOption('ember-miner')
+      // M42: 취소 stays on one line beside the wide 묶음 보내기 (it was squeezed into 취/소).
+      const cancel = dialog.getByRole('button', { name: '취소', exact: true })
+      const lines = await cancel.evaluate((button) => {
+        const range = document.createRange()
+        range.selectNodeContents(button)
+        return new Set(Array.from(range.getClientRects(), ({ top }) => Math.round(top))).size
+      })
+      expect(lines).toBe(1)
       await expect(dialog.getByText('그림 시트 3장 (떠오르는 빛 60컷, 빛 띠 16컷, 원 문양 4컷)')).toBeVisible()
       await expect(dialog.getByText('그림 시트 1장 (폭발 6컷) + 값 층 3 (충격선, 불똥, 연기)')).toBeVisible()
       const checks = dialog.getByRole('list', { name: '레이어 이펙트 검사' })

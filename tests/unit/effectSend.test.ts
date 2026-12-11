@@ -3,11 +3,13 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, test } from 'vitest'
 import { effectSheetSizeIssue } from '../../src/core/effectBakeSheet'
+import { writeJsonAtomic } from '../../src/core/fsx'
 import { createLibrary, libraryPaths } from '../../src/core/library'
 import { registerBuiltinMethods } from '../../src/core/methods'
 import { createEffectValues } from '../../src/core/methods/effectValues'
 import { inspectEffects, sendEffect } from '../../src/core/sendEffects'
 import { documentHash, StageStore } from '../../src/core/stage'
+import { effectColors } from '../../src/shared/effectTemplates'
 import { EFFECT_VALUES_STAGE } from '../../src/shared/effects/editor'
 import type { EffectFile } from '../../src/shared/effects/types'
 
@@ -87,6 +89,35 @@ test('2판 뒤에 1판을 게시하면 2판을 다시 보낼 수 있다', async 
     expect(await sendEffect(lib, first, null, stop)).toEqual({ state: 'failed', error: '앱이 꺼짐' })
     expect((await inspectEffects(lib, [first], null))[0].alreadySent).toBe(true)
     expect((await inspectEffects(lib, [second], null))[0].alreadySent).toBe(false)
+  } finally {
+    await rm(temp, { recursive: true, force: true })
+  }
+})
+
+// M42: like a layered effect's value layers (f08cc05), an old value effect made with the default 「반짝임·접촉 파편」
+// colours goes to a game whose palette lacks #ffd27a, its colours moved to the nearest palette colour.
+test('기본 색으로 만든 옛 값 이펙트를 팔레트에 그 색이 없는 게임에 그대로 보낸다', async () => {
+  registerBuiltinMethods()
+  const temp = await mkdtemp(join(tmpdir(), 'aixel-effect-send-palette-'))
+  try {
+    const lib = await createLibrary(join(temp, 'lib'), '시험')
+    const game = ['#1a1010', '#3b2418', '#ff8a3d', '#ffb46a', '#fff1c8', '#ffffff']
+    await writeJsonAtomic(join(libraryPaths.profiles(lib.root), 'ember-miner.json'), {
+      schemaVersion: 1, gameId: 'ember-miner', version: 1, view: 'side', camera: 'side', tileSize: null, palette: game,
+      style: null, referenceHeight: null, characters: [], items: []
+    })
+    const asset = await createEffectValues(lib, { name: '맞음', startShape: 'sparks' })
+    const stage = new StageStore<EffectFile>(asset, EFFECT_VALUES_STAGE)
+    await stage.commitVersion('human')
+    const pin = { assetId: asset.meta.assetId, version: 1 }
+    const [row] = await inspectEffects(lib, [pin], 'ember-miner')
+    expect(row.issues.filter(({ level }) => level === 'block')).toEqual([])
+    expect(row.issues).toContainEqual({ level: 'warn', text: expect.stringContaining('#ffd27a → #ffb46a') })
+    await expect(sendEffect(lib, pin, 'ember-miner')).resolves.toEqual({ state: 'sent', exportVersion: 1 })
+    const sent = JSON.parse(await readFile(join(libraryPaths.export(lib.root, pin.assetId), 'effect.json'), 'utf8')) as EffectFile
+    expect(effectColors(sent).every((color) => game.includes(color))).toBe(true)
+    // The confirmed 판 keeps the colours it was made with.
+    expect(effectColors((await stage.readVersion(1)).document)).toContain('#ffd27a')
   } finally {
     await rm(temp, { recursive: true, force: true })
   }

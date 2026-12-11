@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react'
+import { gameLabel } from '../../shared/stages'
 import type { EffectSendEntry, EffectSendOutcome, EffectSendRow, LayeredEffectSendInfo } from '../../shared/api'
 import './effectSend.css'
 
@@ -42,8 +43,9 @@ async function checkGames(root: string, defaultGameId?: string | null) {
   const result = await window.aixelStageSetup.listProfiles(root)
   if (!result.ok) throw new Error(result.error)
   const ids = result.profiles.flatMap(({ gameId }) => gameId ? [gameId] : [])
+  const labels = Object.fromEntries(result.profiles.flatMap((profile) => profile.gameId ? [[profile.gameId, gameLabel(profile)]] : []))
   const selected = defaultGameId && ids.includes(defaultGameId) ? defaultGameId : defaultGameId === null ? null : ids[0] ?? null
-  return { ids, selected }
+  return { ids, labels, selected }
 }
 
 export function EffectSendTodo({ root, assetId, version, defaultGameId }: EffectSendEntry & {
@@ -81,6 +83,7 @@ export function EffectSendDialog({ root, setId, title, entries, defaultGameId, o
   const dialog = useRef<HTMLDialogElement>(null)
   const heading = useId()
   const [profiles, setProfiles] = useState<string[] | null>(null)
+  const [labels, setLabels] = useState<Record<string, string>>({})
   const [gameId, setGameId] = useState<string | null>(null)
   const [rows, setRows] = useState<EffectSendRow[] | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -98,9 +101,10 @@ export function EffectSendDialog({ root, setId, title, entries, defaultGameId, o
 
   useEffect(() => {
     let live = true
-    void checkGames(root, defaultGameId).then(({ ids, selected }) => {
+    void checkGames(root, defaultGameId).then(({ ids, labels, selected }) => {
       if (!live) return
       setGameId(selected)
+      setLabels(labels)
       setProfiles(ids)
     }).catch((reason: unknown) => { if (live) setError(messageOf(reason)) })
     return () => { live = false }
@@ -165,7 +169,7 @@ export function EffectSendDialog({ root, setId, title, entries, defaultGameId, o
         setGameId(selected)
       }}>
         <option value="">게임 프로필 없음</option>
-        {profiles?.map((id) => <option key={id} value={id}>{id}</option>)}
+        {profiles?.map((id) => <option key={id} value={id}>{labels[id] ?? id}</option>)}
       </select>
     </label>
     <p className="hint">선택한 게임의 팔레트와 캐릭터 키로 검사합니다.</p>

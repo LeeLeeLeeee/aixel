@@ -1,3 +1,4 @@
+import { wordJosa } from '../../../shared/korean'
 import type { SceneCheck, SceneCutKey, SceneDocument, SceneProjection, SceneRenderSettings } from '../../../shared/scene'
 import { SCENE_STAGES } from '../../../shared/scene'
 import { checkIsOff } from '../../../shared/checkSettings'
@@ -122,7 +123,7 @@ export async function checkSceneDocument(doc: SceneDocument, ctx: MethodContext,
           ctx.onCheckSkipped?.('material-unlit')
           continue
         }
-        checks.push({ id, level: 'warn', text: `「${source.name}」는 무조명 재질입니다. 조명, 거칠기, 금속성을 바꿔도 그림에는 적용되지 않습니다.`, marks: [] })
+        checks.push({ id, level: 'warn', text: `「${source.name}」${wordJosa(source.name, '은', '는')} 무조명 재질입니다. 조명, 거칠기, 금속성을 바꿔도 그림에는 적용되지 않습니다.`, marks: [] })
       }
     }
     for (const take of doc.takes) {

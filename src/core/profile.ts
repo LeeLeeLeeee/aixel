@@ -6,6 +6,8 @@ import { parsePaletteRef } from './paletteRef'
 export interface GameProfile {
   schemaVersion: 1
   gameId: string
+  /** The game's name as game-workbench shows it (선택 칸, M42); lists fall back to `gameId` without it. */
+  name?: string
   version: number
   view: 'side' | 'top'
   camera?: 'side' | 'top-down' | 'quarter'
@@ -30,6 +32,7 @@ export function parseGameProfile(value: unknown): GameProfile {
   return {
     schemaVersion: 1,
     gameId: asString(raw.gameId, '게임 프로필 gameId'),
+    ...(typeof raw.name === 'string' && raw.name.trim() ? { name: raw.name.trim() } : {}),
     version: asInt(raw.version, '게임 프로필 version', 1),
     view: raw.view,
     ...(camera === undefined ? {} : { camera }),

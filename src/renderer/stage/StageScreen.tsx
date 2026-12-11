@@ -243,6 +243,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
   const { paintRefine, paintDesign, scene, pixel02, sceneRenderStage, aiJoints, pictureSet, directions: directionStage, parts: partsStage } = traits
   // The buttons beside the stage strip (동작, 방향 세트, 모형, 부위 틀) are a drawn character's.
   const characterExtras = !pictureSet && !scene && traits.character
+  const partsConfirmed = stages.some(({ def, versions }) => def.id === RIG_STAGES[1] && versions.length > 0)
   const target = useMemo(() => ({ root, assetId, stageId: stage.def.id }), [root, assetId, stage.def.id])
   const stagePage = useRef<HTMLDivElement>(null)
   // M19 검사 켜고 끄기: the asset's settings (asset line), a row just turned off (되돌리기), and 할 일 read again after a change.
@@ -1221,8 +1222,9 @@ function StageBody(p: BodyProps): React.JSX.Element {
         </span>
       </div>
       <div className="asset-actions">
-        {/* 07 comes after the picture motions start from, so a finished character lands there: 동작 stays at hand. */}
-        {characterExtras && (traits.exportStage || directionStage || partsStageDirection(stage.def.id)) ? <button type="button" className="btn btn-sm" onClick={p.onMotions}>동작</button> : null}
+        {/* 07 comes after the picture motions start from, so a finished character lands there: 동작 stays at hand. M42: once
+            06 부위 has a confirmed 판 motions can be made, so 동작 shows on every stage. */}
+        {characterExtras && (partsConfirmed || traits.exportStage || directionStage || partsStageDirection(stage.def.id)) ? <button type="button" className="btn btn-sm" onClick={p.onMotions}>동작</button> : null}
         {characterExtras && traits.exportStage && (p.graph.directionSetsToAdd?.length || p.graph.directionSetsBlocked?.length) ? (
           <AddDirections root={root} assetId={assetId} sets={p.graph.directionSetsToAdd ?? []} blocked={p.graph.directionSetsBlocked ?? []}
             setMessage={p.setMessage} onAdded={p.onGraphChanged} />

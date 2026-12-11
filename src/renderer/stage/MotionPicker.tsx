@@ -419,8 +419,8 @@ export function MotionPicker({ root, assetId, pick, motions, runs, onStage, onOp
               const option = pick.options.find(({ id }) => card!.choice.kind === 'library' && id === card!.choice.id)
               const request = card!.choice.kind === 'template' ? { name, motion: { kind: 'template' as const, doc: card!.doc } } : { name, motion: { kind: 'library' as const, id: card!.choice.id, version: option!.version } }
               const started = await window.aixelMotions.pick({ root, assetId }, { ...request, skipCutCleanup }, { type: 'cli', choice: runChoice.choice })
-              setStatus(started.resumed ? `「${started.job.name}」을 이어서 짓습니다. 지은 방향은 그대로 두고 남은 방향만 돌립니다.`
-                : `「${started.job.name}」을 짓기 시작했습니다. 방향마다 자세 검토와 짓기를 차례로 돌립니다.`)
+              setStatus(started.resumed ? `「${started.job.name}」${wordJosa(started.job.name, '을', '를')} 이어서 짓습니다. 지은 방향은 그대로 두고 남은 방향만 돌립니다.`
+                : `「${started.job.name}」${wordJosa(started.job.name, '을', '를')} 짓기 시작했습니다. 방향마다 자세 검토와 짓기를 차례로 돌립니다.`)
               onChanged()
             })}>이 캐릭터에 짓기</button>
             <button type="button" className="btn" disabled={busy !== null || !card} onClick={() => void act('키 편집기를 여는', async () => {
@@ -429,7 +429,7 @@ export function MotionPicker({ root, assetId, pick, motions, runs, onStage, onOp
             })}>키 편집으로 열기</button>
           </div>
           <p id="pick-build-why" className="hint hint-warn why-slot pick-slot" role="status">{status ?? buildWhy ?? (job ? '이미 시작한 동작입니다. 지은 방향은 그대로 두고 남은 방향만 짓습니다.'
-            : unfinished ? `「${unfinished.name}」이 다 지어지지 않았습니다. 이 단추는 새 동작 「${name}」을 만듭니다. 이어 지으려면 아래 「이어서 짓기」를 눌러 주세요.` : '')}</p>
+            : unfinished ? `「${unfinished.name}」${wordJosa(unfinished.name, '이', '가')} 다 지어지지 않았습니다. 이 단추는 새 동작 「${name}」${wordJosa(name, '을', '를')} 만듭니다. 이어 지으려면 아래 「이어서 짓기」를 눌러 주세요.` : '')}</p>
           <ReadyList ready={pick.ready} onStage={onStage} />
         </div>
       </div>
@@ -445,7 +445,7 @@ export function MotionPicker({ root, assetId, pick, motions, runs, onStage, onOp
                 <button type="button" className="btn btn-sm" disabled={busy !== null || going || !!runChoice.why} onClick={() => void act('이어서 짓기를 시작하는', async () => {
                   saveTool(runChoice.choice.tool)
                   await window.aixelMotions.resumePick({ root, assetId }, j.name, { type: 'cli', choice: runChoice.choice })
-                  setStatus(`「${j.name}」을 이어서 짓습니다. 지은 방향은 그대로 두고 남은 방향만 돌립니다.`)
+                  setStatus(`「${j.name}」${wordJosa(j.name, '을', '를')} 이어서 짓습니다. 지은 방향은 그대로 두고 남은 방향만 돌립니다.`)
                   onChanged()
                 })}>이어서 짓기</button>
               ) : null}

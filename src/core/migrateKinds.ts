@@ -3,6 +3,7 @@
  * confirmed stage values (docs/contracts/m7a-migrate.md 4절; M6a 아이템·소품, M6b 재질·타일셋·벽 세트). Reading writes
  * nothing; building writes only the library; comparing reads the comparison bundle back against the registered files.
  */
+import { wordJosa } from '../shared/korean'
 import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -602,7 +603,7 @@ export async function buildGameKind(
 ): Promise<AssetHandle> {
   const profile = await migrationProfile(lib, options.gameId)
   const { data, palette } = read
-  if (data.kind === 'item' && data.poses && !links.holder) throw new Error(`들 캐릭터 「${data.poses.holder}」를 찾지 못했습니다`)
+  if (data.kind === 'item' && data.poses && !links.holder) throw new Error(`들 캐릭터 「${data.poses.holder}」${wordJosa(data.poses.holder, '을', '를')} 찾지 못했습니다`)
   const settings = data.kind === 'item' ? { kind: 'item' as const, item: { size: data.size, held: data.held, madeFor: data.poses && links.holder ? links.holder.meta.assetId : null } }
     : data.kind === 'prop' ? { kind: 'prop' as const, prop: data.settings } : data.kind === 'material' ? data.settings
     : data.kind === 'wall' ? { kind: 'wall' as const, wall: data.settings } : {
@@ -677,7 +678,7 @@ export async function buildGameKind(
 
 function side(choice: TilesetData['sides']['upper'], material: AssetHandle | undefined): TilesetMaterialChoice {
   if (choice.source !== 'make') return choice
-  if (!material) throw new Error(`재질 「${choice.name}」을 찾지 못했습니다`)
+  if (!material) throw new Error(`재질 「${choice.name}」${wordJosa(choice.name, '을', '를')} 찾지 못했습니다`)
   return { source: 'asset', assetId: material.meta.assetId }
 }
 

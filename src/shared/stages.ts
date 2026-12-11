@@ -305,6 +305,8 @@ export interface StageDefaults {
   source: 'profile' | 'default'
   /** The profile's game, or null for `default`. */
   gameId: string | null
+  /** The game's name from its profile (M42), shown instead of `gameId` when there is one. */
+  gameName?: string | null
   view: 'side' | 'top'
   camera?: 'side' | 'top-down' | 'quarter'
   canvas: { width: number; height: number }
@@ -324,6 +326,11 @@ export interface StageDefaults {
   tileSize?: { width: number; height: number } | null
   /** M26. The library palette the profile links (listProfiles), the new-asset form's default palette. */
   paletteRef?: PaletteRef | null
+}
+
+/** What a person reads for a profile's game: its name, else its ID (a game added in game-workbench has a uuid ID). */
+export function gameLabel(profile: { gameId: string | null; gameName?: string | null }): string {
+  return profile.gameName || profile.gameId || '프로필'
 }
 
 /** Used when the library has no game profile, or the asset was made with 프로필 없음. */

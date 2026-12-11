@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 import { openAsset } from '../../src/core/asset'
 import { writeJsonAtomic } from '../../src/core/fsx'
 import { sha256 } from '../../src/core/hash'
-import { libraryPaths, listAssetIds, profileState, profileText } from '../../src/core/library'
+import { libraryPaths, listAssetIds, listProfiles, profileState, profileText } from '../../src/core/library'
 import { parseAseprite } from '../../src/core/methods/pixel/aseprite'
 import { migrateRegistered, readLock } from '../../src/core/migrate'
 import { LOCK_FILE, MigrationDeferred } from '../../src/core/migrateShared'
@@ -305,6 +305,17 @@ describe('game profile read (plan 5-5)', () => {
     await writeFile(join(lib.root, 'profiles', 'game-1.json'), '{')
     expect((await profileState(lib, asset.meta.profile)).state).toBe('unreadable')
     expect(await profileState(lib, null)).toEqual({ state: 'none' })
+  })
+
+  it('M42: a profile game-workbench wrote with the game name shows the name, not the uuid ID', async () => {
+    const lib = await tempLibrary()
+    const id = 'f5a44689-0c1e-4d2b-9a7f-1b2c3d4e5f60'
+    await writeJsonAtomic(join(lib.root, 'profiles', `${id}.json`), { ...profile, gameId: id, name: '잉걸 광부', items: [] })
+    expect((await listProfiles(lib)).map(({ name }) => name)).toEqual(['잉걸 광부'])
+    const { asset } = await createCharacter(lib.root, { name: '광부', request: '곡괭이를 든 광부', gameId: id })
+    expect(profileText(await profileState(lib, asset.meta.profile))).toBe('게임 프로필 잉걸 광부 v1')
+    await writeJsonAtomic(join(lib.root, 'profiles', `${id}.json`), { ...profile, gameId: id, name: '잉걸 광부', items: [], version: 2, referenceHeight: 56 })
+    expect(profileText(await profileState(lib, asset.meta.profile))).toBe('게임 프로필 잉걸 광부가 v1에서 v2로 바뀜 · 이 에셋은 v1 기준')
   })
 
   it('warns when the camera changes within the same broad view', async () => {

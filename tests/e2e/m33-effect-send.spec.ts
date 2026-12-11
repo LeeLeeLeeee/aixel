@@ -49,8 +49,10 @@ test('검사 기준 게임을 바꾸고 반복 몸통을 보낸다', async () =>
       await expect(dialog.getByText('보낼 예정')).toBeVisible()
       const game = dialog.getByLabel('검사 기준 게임')
       await game.selectOption('different')
-      await expect(dialog.getByText(/팔레트 밖 색/)).toBeVisible()
-      await expect(dialog.getByRole('button', { name: '1개 보내기' })).toBeDisabled()
+      // M42: colours outside the game's palette move to its nearest colours when sent, said as 알림, not blocked.
+      await expect(dialog.getByText(/보낼 때 색을 게임 팔레트의 가장 가까운 색으로 바꿈 \(#3a7bd5 → /)).toBeVisible()
+      await expect(dialog.getByText(/팔레트 밖 색/)).toHaveCount(0)
+      await expect(dialog.getByRole('button', { name: '1개 보내기' })).toBeEnabled()
       // Keep 판 1 pinned in the dialog while another caller publishes 판 2.
       const { document: before } = await stage.readDraft()
       const after = { ...before, description: '투사체 몸통' }

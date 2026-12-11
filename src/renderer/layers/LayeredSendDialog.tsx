@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react'
+import { gameLabel } from '../../shared/stages'
 import type { LayeredSendPreview, LoopLayerKind } from '../../shared/layered/types'
 import type { SendResult } from '../../shared/api'
 import '../effects/effectSend.css'
@@ -21,6 +22,7 @@ export function LayeredSendDialog({ root, assetId, version, title, defaultGameId
   const dialog = useRef<HTMLDialogElement>(null)
   const heading = useId()
   const [games, setGames] = useState<string[] | null>(null)
+  const [gameNames, setGameNames] = useState<Record<string, string>>({})
   const [gameId, setGameId] = useState<string | null>(null)
   const [preview, setPreview] = useState<LayeredSendPreview | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -40,6 +42,7 @@ export function LayeredSendDialog({ root, assetId, version, title, defaultGameId
       if (!live) return
       const ids = result.profiles.flatMap(({ gameId }) => gameId ? [gameId] : [])
       setGameId(defaultGameId && ids.includes(defaultGameId) ? defaultGameId : ids[0] ?? null)
+      setGameNames(Object.fromEntries(result.profiles.flatMap((profile) => profile.gameId ? [[profile.gameId, gameLabel(profile)]] : [])))
       setGames(ids)
     }).catch((reason: unknown) => { if (live) setError(messageOf(reason)) })
     return () => { live = false }
@@ -103,7 +106,7 @@ export function LayeredSendDialog({ root, assetId, version, title, defaultGameId
             setError(null)
           }}>
             <option value="">에셋 팔레트 사용</option>
-            {games?.map((id) => <option key={id} value={id}>{id}</option>)}
+            {games?.map((id) => <option key={id} value={id}>{gameNames[id] ?? id}</option>)}
           </select>
         </label>
       </div>

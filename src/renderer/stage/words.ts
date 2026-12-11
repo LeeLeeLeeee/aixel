@@ -166,13 +166,26 @@ export function assetStatus(stages: StageView[], runs: RunView[]): AssetStatus |
   // The first stage not confirmed. An empty stage before one that already has work is skipped: a picture
   // brought in straight to 04 손질 has nothing in 01–03.
   const lastWorked = stages.map((stage) => stage.state !== 'empty').lastIndexOf(true)
-  const current = stages.find((stage) => stage.state !== 'confirmed' && !stageWasSkipped(stage, stages) && !sceneMotionLeft(stage, stages, runs))
+  const open = (stage: StageView) => !stageWasSkipped(stage, stages) && !sceneMotionLeft(stage, stages, runs)
+  const current = stages.find((stage) => stage.state !== 'confirmed' && open(stage))
   if (!current) {
     const last = stages[Math.max(0, lastWorked)]
     return { stageLabel: '모두 확정', stageSub: `${last.def.label} v${latestVersion(last) ?? 0}`, chip: null, text: '할 일 없음', openStageId: last.def.id }
   }
   const run = stageRun(current, runs)
-  return { stageLabel: current.def.label, stageSub: stageSub(current), chip: stageChip(current, run), text: stageTodo(current, run, labels), openStageId: current.def.id }
+  return { stageLabel: current.def.label, stageSub: stageSub(current), chip: stageChip(current, run), text: stageTodo(current, run, labels), openStageId: openStageAfter(stages, current, open) }
+}
+
+/**
+ * M42: an earlier stage open again (a new draft in 04 손질 after 06 부위 was confirmed) does not pull a reopened asset
+ * back to it. The asset opens on the stage after the last one with a confirmed 판 that still has work, else that stage;
+ * the stage strip still shows the earlier stage's state.
+ */
+function openStageAfter(stages: StageView[], current: StageView, open: (stage: StageView) => boolean): string {
+  const lastDone = stages.map((stage) => stage.versions.length > 0).lastIndexOf(true)
+  if (lastDone <= stages.indexOf(current)) return current.def.id
+  const next = stages.slice(lastDone + 1).find((stage) => stage.state !== 'confirmed' && open(stage))
+  return (next ?? stages[lastDone]).def.id
 }
 
 /** Counts per filter chip (모두 N · 내 차례 N …). */

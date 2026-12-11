@@ -7,7 +7,7 @@ import { StageStore } from '../stage'
 import { libraryPaths, openLibrary, readProfile, type Library } from '../library'
 import { decodePng, isHexColor } from '../png'
 import { type GameProfile } from '../profile'
-import { ro } from '../../shared/korean'
+import { ro, wordJosa } from '../../shared/korean'
 import { readKindRequest, readTileRequest, stageGraph } from './kinds'
 import { DIRECTION_SETS, DIRECTIONS_STAGE, directionPartsLabel, directionPartsStage, directionSetWhy, partsStageDirection, RIG_STAGES, RIG_STAGE_LABELS, type DirectionSetName, type RigStageId } from '../../shared/rig'
 import type { CharacterSize } from '../../shared/stageSetup'
@@ -297,7 +297,7 @@ export async function createCharacter(root: string, input: CharacterRequest): Pr
   const lib = await openLibrary(root)
   const profile = input.gameId === null ? null : await readProfile(lib, input.gameId)
   if (profile && input.profileVersion !== undefined && profile.version !== input.profileVersion) {
-    throw new Error(`게임 프로필 ${profile.gameId}이 화면에 보인 v${input.profileVersion}에서 v${profile.version}${ro(profile.version)} 바뀌어 만들지 않았습니다. 바뀐 프로필을 보고 다시 만들어 주세요.`)
+    throw new Error(`게임 프로필 ${profile.name ?? profile.gameId}${wordJosa(profile.name ?? profile.gameId, '이', '가')} 화면에 보인 v${input.profileVersion}에서 v${profile.version}${ro(profile.version)} 바뀌어 만들지 않았습니다. 바뀐 프로필을 보고 다시 만들어 주세요.`)
   }
   const base = defaultsFor(profile)
   const palette = await chosenPalette(lib, input.palette, base)

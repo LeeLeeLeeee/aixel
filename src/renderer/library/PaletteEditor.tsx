@@ -28,7 +28,7 @@ function freshColor(colors: string[]): string {
 
 function deleteRefusal(result: Extract<PaletteDeleteResult, { deleted: false }>): string {
   const assets = result.assets.map((a) => `${a.name} v${a.version}`).join(', ')
-  const games = result.profiles.map((p) => `${p.gameId} v${p.version}`).join(', ')
+  const games = result.profiles.map((p) => `${p.name ?? p.gameId} v${p.version}`).join(', ')
   return `지울 수 없습니다. 이 팔레트를 쓰는 곳이 있습니다 · ${[assets && `에셋: ${assets}`, games && `게임: ${games}`].filter(Boolean).join(' · ')}`
 }
 
