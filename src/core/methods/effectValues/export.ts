@@ -5,7 +5,7 @@ import type { AssetHandle } from '../../asset'
 import { listProfiles } from '../../library'
 import type { DrawingMethod, MethodContext } from '../../method'
 import { readAssetPalette, readPalette } from '../../palette'
-import { effectPaletteProblems, parseEffect } from '../../../shared/effects/validate'
+import { effectPaletteProblems, parseEffect, resolveEffectColor } from '../../../shared/effects/validate'
 import { isHex, nearestPaletteColor } from '../../../shared/layered/color'
 
 export async function effectCheckProfile(asset: AssetHandle, gameId: string | null | undefined) {
@@ -25,7 +25,7 @@ export async function effectCheckProfile(asset: AssetHandle, gameId: string | nu
  */
 function snapEffectColors(doc: EffectFile, colors: readonly string[]): { doc: EffectFile; recolored: string[] } {
   const palette = colors.map((color) => color.toLowerCase())
-  if (palette.length < 2 || palette.length > 256) return { doc, recolored: [] }
+  if (!palette.length || palette.length > 256) return { doc, recolored: [] }
   const moved = new Map<string, string>()
   const snap = (value: unknown): unknown => {
     if (isHex(value)) {
@@ -42,15 +42,38 @@ function snapEffectColors(doc: EffectFile, colors: readonly string[]): { doc: Ef
   return { doc: { ...doc, layers }, recolored: [...moved].map(([from, to]) => `${from} → ${to}`) }
 }
 
+/**
+ * M45: a game without a palette cannot resolve a "game palette" colour slot, so game-workbench would drop the layer
+ * when it bakes. Such slots go out as the colour this asset's palette gives them. Says which slots moved.
+ */
+function resolveGameSlots(doc: EffectFile, colors: readonly string[] | undefined): { doc: EffectFile; resolved: string[] } {
+  const resolved = new Map<number, string>()
+  const layers = doc.layers.map((layer) => {
+    if (layer.hidden || !layer.colorRamp) return layer
+    const colorRamp = layer.colorRamp.map((stop) => {
+      if (typeof stop.color === 'string' || stop.color.palette !== 'game') return stop
+      const hex = resolveEffectColor(stop.color, { game: colors })
+      if (!hex) return stop
+      resolved.set(stop.color.index, hex.toLowerCase())
+      return { ...stop, color: hex.toLowerCase() }
+    })
+    return { ...layer, colorRamp }
+  })
+  if (!resolved.size) return { doc, resolved: [] }
+  return { doc: { ...doc, layers }, resolved: [...resolved].sort(([a], [b]) => a - b).map(([index, hex]) => `${index + 1}번 → ${hex}`) }
+}
+
 export async function inspectEffectValues(made: EffectFile, asset?: AssetHandle, gameId?: string | null) {
   const [profile, palette] = asset
     ? await Promise.all([effectCheckProfile(asset, gameId), readAssetPalette(asset)])
     : [null, null]
-  const { doc, recolored } = profile?.colors ? snapEffectColors(made, profile.colors) : { doc: made, recolored: [] }
+  const noGamePalette = profile !== null && !profile.colors
+  const { doc: own, resolved } = noGamePalette ? resolveGameSlots(made, palette?.colors) : { doc: made, resolved: [] }
+  const { doc, recolored } = profile?.colors ? snapEffectColors(own, profile.colors) : { doc: own, recolored: [] }
   const parsed = parseEffect(doc)
   const colors = palette?.colors ?? profile?.colors ?? []
   const problems = parsed.ok
-    ? (profile?.colors || palette?.colors ? effectPaletteProblems(parsed.value, { game: profile?.colors ?? palette?.colors }) : [])
+    ? (profile || palette?.colors ? effectPaletteProblems(parsed.value, { game: profile?.colors ?? palette?.colors }) : [])
     : parsed.problems
   if (parsed.ok && profile?.colors) {
     const allowed = new Set(profile.colors.map((color) => color.toLowerCase()))
@@ -59,6 +82,7 @@ export async function inspectEffectValues(made: EffectFile, asset?: AssetHandle,
     if (outside.length) problems.push('팔레트 밖 색 ' + outside.length + '개가 있습니다. 이펙트 층의 색을 고쳐 주세요.')
   }
   const issues: { level: 'block' | 'warn'; text: string }[] = problems.map((text) => ({ level: 'block', text }))
+  if (resolved.length) issues.push({ level: 'warn', text: `검사 기준 게임에 팔레트가 없어 게임 팔레트 색을 실제 색으로 바꿔 보냄 (${resolved.join(', ')})` })
   if (recolored.length) issues.push({ level: 'warn', text: `보낼 때 색을 게임 팔레트의 가장 가까운 색으로 바꿈 (${recolored.join(', ')})` })
   return { issues, colors, doc }
 }

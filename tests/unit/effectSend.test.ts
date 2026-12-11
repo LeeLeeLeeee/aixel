@@ -4,13 +4,14 @@ import { join } from 'node:path'
 import { expect, test } from 'vitest'
 import { effectSheetSizeIssue } from '../../src/core/effectBakeSheet'
 import { writeJsonAtomic } from '../../src/core/fsx'
-import { createLibrary, libraryPaths } from '../../src/core/library'
+import { createLibrary, libraryPaths, type Library } from '../../src/core/library'
 import { registerBuiltinMethods } from '../../src/core/methods'
 import { createEffectValues } from '../../src/core/methods/effectValues'
 import { inspectEffects, sendEffect } from '../../src/core/sendEffects'
 import { documentHash, StageStore } from '../../src/core/stage'
 import { effectColors } from '../../src/shared/effectTemplates'
 import { EFFECT_VALUES_STAGE } from '../../src/shared/effects/editor'
+import { newEffectLayer, TEMPLATES } from '../../src/shared/effects/params'
 import type { EffectFile } from '../../src/shared/effects/types'
 
 // Frame effects: inspectEffects puts this row on the sheet sent (sendEffects.ts inspectFrameEffect).
@@ -118,6 +119,54 @@ test('기본 색으로 만든 옛 값 이펙트를 팔레트에 그 색이 없�
     expect(effectColors(sent).every((color) => game.includes(color))).toBe(true)
     // The confirmed 판 keeps the colours it was made with.
     expect(effectColors((await stage.readVersion(1)).document)).toContain('#ffd27a')
+  } finally {
+    await rm(temp, { recursive: true, force: true })
+  }
+})
+
+async function writeProfile(lib: Library, gameId: string, palette: string[] | null): Promise<void> {
+  await writeJsonAtomic(join(libraryPaths.profiles(lib.root), gameId + '.json'), {
+    schemaVersion: 1, gameId, version: 1, view: 'side', camera: 'side', tileSize: null, palette,
+    style: null, referenceHeight: null, characters: [], items: []
+  })
+}
+
+// M45: game-workbench drops a layer whose "game palette" slot the receiving game cannot resolve, so a game without a
+// palette gets the colour the asset's own palette gives that slot.
+test('팔레트 없는 게임에 게임 팔레트 색을 쓰는 값 이펙트를 보내면 그 색을 실제 색으로 바꿔 보낸다', async () => {
+  registerBuiltinMethods()
+  const temp = await mkdtemp(join(tmpdir(), 'aixel-effect-send-nopalette-'))
+  try {
+    const lib = await createLibrary(join(temp, 'lib'), '시험')
+    await writeProfile(lib, 'attic-windup', null)
+    const layer = { ...newEffectLayer('layer-1', TEMPLATES.ring), colorRamp: [{ t: 0, color: '#ffffff' }, { t: 1, color: { palette: 'game' as const, index: 1 } }] }
+    const asset = await createEffectValues(lib, { name: '고리', palette: { colors: ['#102030', '#ffcc00'] }, document: { version: 2, id: 'effect', name: '고리', description: '', layers: [layer] } })
+    await new StageStore<EffectFile>(asset, EFFECT_VALUES_STAGE).commitVersion('human')
+    const pin = { assetId: asset.meta.assetId, version: 1 }
+    const [row] = await inspectEffects(lib, [pin], 'attic-windup')
+    expect(row.issues).toEqual([{ level: 'warn', text: '검사 기준 게임에 팔레트가 없어 게임 팔레트 색을 실제 색으로 바꿔 보냄 (2번 → #ffcc00)' }])
+    await expect(sendEffect(lib, pin, 'attic-windup')).resolves.toEqual({ state: 'sent', exportVersion: 1 })
+    const sent = JSON.parse(await readFile(join(libraryPaths.export(lib.root, pin.assetId), 'effect.json'), 'utf8')) as EffectFile
+    expect(sent.layers[0].colorRamp).toEqual([{ t: 0, color: '#ffffff' }, { t: 1, color: '#ffcc00' }])
+  } finally {
+    await rm(temp, { recursive: true, force: true })
+  }
+})
+
+test('팔레트가 한 색인 게임에도 기본 색 값 이펙트를 그 색으로 바꿔 보낸다', async () => {
+  registerBuiltinMethods()
+  const temp = await mkdtemp(join(tmpdir(), 'aixel-effect-send-onecolor-'))
+  try {
+    const lib = await createLibrary(join(temp, 'lib'), '시험')
+    await writeProfile(lib, 'one-ink', ['#000000'])
+    const asset = await createEffectValues(lib, { name: '파편', startShape: 'sparks' })
+    await new StageStore<EffectFile>(asset, EFFECT_VALUES_STAGE).commitVersion('human')
+    const pin = { assetId: asset.meta.assetId, version: 1 }
+    const [row] = await inspectEffects(lib, [pin], 'one-ink')
+    expect(row.issues.filter(({ level }) => level === 'block')).toEqual([])
+    await expect(sendEffect(lib, pin, 'one-ink')).resolves.toEqual({ state: 'sent', exportVersion: 1 })
+    const sent = JSON.parse(await readFile(join(libraryPaths.export(lib.root, pin.assetId), 'effect.json'), 'utf8')) as EffectFile
+    expect(effectColors(sent)).toEqual(['#000000'])
   } finally {
     await rm(temp, { recursive: true, force: true })
   }
