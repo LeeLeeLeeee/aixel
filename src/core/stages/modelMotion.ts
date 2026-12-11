@@ -12,7 +12,7 @@ import { basename, join } from 'node:path'
 import type { MannequinFit } from '../../shared/mannequin'
 import { motionGround, motionPose } from '../../shared/bodyMotion'
 import { previewFit, type MotionDoc } from '../../shared/mannequinMotion'
-import type { ModelMotionChoice, ModelMotionConflict, ModelMotionRequest, ModelSource, MotionPlan } from '../../shared/motions'
+import { motionFileNameBad, type ModelMotionChoice, type ModelMotionConflict, type ModelMotionRequest, type ModelSource, type MotionPlan } from '../../shared/motions'
 import { DIRECTION_WORDS, directionPartsLabel, type Direction, type RigMotionPlan } from '../../shared/rig'
 import type { EditChange } from '../edits'
 import { applyValueChange, isValueChange } from '../edits'
@@ -20,7 +20,7 @@ import { writeJsonAtomic } from '../fsx'
 import { hashJson } from '../hash'
 import type { JsonValue } from '../json'
 import { libraryVersions, readLibraryVersion } from '../mannequinLibrary'
-import { BASE_PICTURE, motionFrames } from '../methods/pixel'
+import { motionFrames } from '../methods/pixel'
 import type { PixelDocument, RigPartLayer, RigShape } from '../methods/pixel/document'
 import { mannequinLayer } from '../methods/pixel/mannequin'
 import { dropToFeet, liftChain, lowerChain, modelPlan, nudgeChain, reachIk, roundPose, shiftCut } from '../methods/pixel/modelPose'
@@ -228,7 +228,7 @@ const motionNameError = 'PNG 파일 이름으로 쓸 수 있는 동작 이름을
  */
 export async function modelMotionNameProblem(asset: AssetHandle, rawName: string): Promise<string | null> {
   const name = rawName.trim().normalize('NFC')
-  if (!name || name === BASE_PICTURE || name.length > 80 || /[/\\\u0000-\u001f]|^\.|\.\./.test(name) || ['__proto__', 'constructor', 'prototype'].includes(name)) return motionNameError
+  if (motionFileNameBad(name)) return motionNameError
   const source = await latestReference(asset, 'rig')
   if (!source) return '부위에서 기준 그림을 먼저 확정해 주세요'
   const base = await latestReference(asset)

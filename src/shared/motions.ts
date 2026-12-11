@@ -8,6 +8,11 @@ import type { HeldArm, HeldArmChoice } from './heldArm'
 
 export const isMotionStage = (id: string): boolean => /^motion-[0-9a-f-]{36}$/.test(id)
 export const RIG_PLAN_FAILURE = '동작 계획 검사에서 막혔습니다.'
+/** A character motion's name becomes `<name>.png`; what that file name cannot be (W55b: an AI 초안 is asked before). */
+export const motionFileNameBad = (raw: string): boolean => {
+  const name = raw.trim().normalize('NFC')
+  return !name || name === '기준그림'.normalize('NFC') || name.length > 80 || /[/\\\u0000-\u001f]|^\.|\.\./.test(name) || ['__proto__', 'constructor', 'prototype'].includes(name)
+}
 
 /** `rig` (M5): poses of the part rig, built into cuts (rig characters whose pose changes, RUNBOOK 판단 원칙). */
 export type MotionKind = 'hold' | 'draw' | 'rig'

@@ -6,7 +6,7 @@ import { useMotionNext } from './MotionNext'
 import { sentText } from '../../shared/api'
 import { SentNext } from '../common/SentNext'
 import type { PictureSetPick } from '../../shared/assetInputs'
-import { isPictureRigIssue, RIG_CUTS_TEXT, type MotionDraftRecord, type MotionSummary, type ModelMotionConflict, type ModelMotionRequest, type MotionList, type MotionPlan, type MotionPose, type MotionRequest, type MotionView, type RigMotionIssueCell } from '../../shared/motions'
+import { isPictureRigIssue, motionFileNameBad, RIG_CUTS_TEXT, type MotionDraftRecord, type MotionSummary, type ModelMotionConflict, type ModelMotionRequest, type MotionList, type MotionPlan, type MotionPose, type MotionRequest, type MotionView, type RigMotionIssueCell } from '../../shared/motions'
 import { runNeedsLogin, RUN_TOOL_LABELS, type RunTask, type RunTool, type RunView, type RunWorker } from '../../shared/runs'
 import { DIRECTION_WORDS, directionPartsLabel, RIG_STAGES, type Direction, type RigMotionPlan, type RigPose } from '../../shared/rig'
 import { partLabel } from '../../shared/partNames'
@@ -24,6 +24,7 @@ import { ResultCard } from './Cards'
 import { CompareView, Single, Slider, type CompareMode } from './Picture'
 import { isEnded, motionConfirmedText } from './words'
 import { MANNEQUIN_STAGE } from '../../shared/mannequin'
+import { draftAgainFor } from '../../shared/motionDraft'
 import { CLEANUP_HELP, groupIssues, motionConfirmWhy, PICK_TODO_WORDS, splitCells } from './motionChecks'
 import { useRunReview } from './useRunReview'
 import './stage.css'
@@ -217,16 +218,17 @@ function NewMotion({ sourceVersion, design, folded, title, ai, onCreate }: { sou
   const going = !!draftRun && !isEnded(draftRun)
   const sameAsk = !!asked && asked.name.trim() === request.name.trim()
   const draftWhy = !ai ? null : !ai.fitReady ? DRAFT_NO_MODEL : going ? 'AI가 자세 초안을 쓰는 중입니다…'
-    : !request.name.trim() || !request.description.trim() ? '새 동작 이름과 움직임을 적어 주세요.' : busy ? '처리하는 중입니다…' : runChoice.why
+    : !request.name.trim() || !request.description.trim() ? '새 동작 이름과 움직임을 적어 주세요.'
+      : motionFileNameBad(request.name) ? 'PNG 파일 이름으로 쓸 수 있는 동작 이름을 적어 주세요.' : busy ? '처리하는 중입니다…' : runChoice.why
   const askDraft = async (): Promise<void> => {
     if (!ai || draftWhy) return
     setBusy(true)
     setError(null)
     try {
-      // Asking again: what failed goes with it, and a draft saved for the same name gets its next 판.
+      // Asking again: what failed goes with it, and the draft last saved for the same name gets its next 판.
       const failed = sameAsk && draftRun?.state === 'failed' && draftRun.failure
         ? `앞 요청이 실패한 까닭: ${draftRun.failure.reason}${draftRun.failure.detail ? ` (${draftRun.failure.detail})` : ''}` : ''
-      const again = sameAsk && draftRun?.state === 'done' ? ai.drafts.find((d) => d.runId === draftRun.runId)?.libraryId : undefined
+      const again = draftAgainFor(ai.drafts, request.name)
       const why = [reason.trim(), failed].filter(Boolean).join('\n')
       saveTool(runChoice.choice.tool)
       const started = await window.aixelRuns.startRun({
@@ -296,7 +298,8 @@ function NewMotion({ sourceVersion, design, folded, title, ai, onCreate }: { sou
   )
   if (!folded) return <section className="motion-card motion-request">{form}</section>
   return (
-    <details className="motion-card motion-request motion-fold" open={going || undefined}>
+    // A failed draft keeps the form open: its reason and 로그인 안내 are inside.
+    <details className="motion-card motion-request motion-fold" open={going || draftRun?.state === 'failed' || undefined}>
       <summary><strong>{DESIGN_OWN}</strong> <span className="hint">{ai ? DESIGN_AI_LINE : DESIGN_OWN_LINE}</span></summary>
       {form}
     </details>

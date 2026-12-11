@@ -118,7 +118,7 @@ FAKE_PLAN='${pose}' exec node "${fake}" "$@"
       await expect(guides).toHaveCount(2)
       // 리뷰 6: the 1× guides are drawn one screen pixel per picture pixel (the canvas is 64×64).
       for (const guide of await guides.all()) expect(await guide.boundingBox()).toMatchObject({ width: 64, height: 64 })
-      await expect(picker.getByRole('listbox', { name: '고를 동작' }).getByRole('option')).toHaveText([/사람형 걷기/, /사람형 뛰기/])
+      await expect(picker.getByRole('listbox', { name: '고를 동작' }).getByRole('option')).toHaveText([/사람형 걷기/, /사람형 뛰기/, /사람형 대기/, /사람형 공격/])
       await expect(picker.getByRole('listbox', { name: '고를 동작' }).getByRole('option').first()).toContainText('이 몸의 동작 · 6컷 · 0.66초')
       await shot(page, '01-picker')
 

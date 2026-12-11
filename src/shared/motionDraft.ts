@@ -9,6 +9,7 @@ import { FLOOR_TOLERANCE, libraryDocProblem, MS_LIMIT, type MotionCut, type Moti
 import { defaultValues, templateMotion, templatesFor, type TemplateBasis } from './motionTemplates'
 import { HELD_ARM_WORDS, type HeldArmChoice } from './heldArm'
 import { wordJosa } from './korean'
+import { motionFileNameBad, type MotionDraftRecord } from './motions'
 
 /** What a person asks for (the run task carries it). `libraryId`: the draft this asks again for, saved as its next 판. */
 export interface MotionDraftAsk {
@@ -23,9 +24,18 @@ export interface MotionDraftAsk {
 /** How much a key must change between cuts for the draft to move at all, by unit. */
 const MOVES: Record<PoseKeyInfo['unit'], number> = { '°': 10, '키': 0.03, '값': 0.15 }
 
+/**
+ * The library motion a new ask for `name` makes its next 판: the draft last saved under that name, whatever runs failed
+ * since (W55b 리뷰 1: a failure in between split one motion into 「X」 and 「X 2」).
+ */
+export const draftAgainFor = (drafts: MotionDraftRecord[], name: string): string | undefined =>
+  drafts.findLast((d) => d.name === name.trim())?.libraryId
+
 /** Why the ask cannot be run, or null. */
 export function motionDraftAskProblem(ask: MotionDraftAsk): string | null {
   if (!ask.name.trim() || ask.name.trim().length > 80) return '새 동작 이름을 1~80자로 적어 주세요'
+  // The draft's name is the name it is built under (「이 캐릭터에 짓기」 asks the same).
+  if (motionFileNameBad(ask.name)) return 'PNG 파일 이름으로 쓸 수 있는 동작 이름을 적어 주세요'
   if (!ask.request.trim() || ask.request.length > 4000) return '동작을 1~4000자로 설명해 주세요'
   if (!Number.isInteger(ask.cuts) || ask.cuts < 1 || ask.cuts > 24 || typeof ask.loop !== 'boolean') return '컷 수는 1~24 사이로 입력하고 반복 여부를 골라 주세요'
   return null
