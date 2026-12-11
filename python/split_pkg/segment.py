@@ -237,21 +237,36 @@ def hand_parts(skeleton, slots):
 
 
 def held_pieces(owner, skeleton, slots, locked, keep):
-    """Step 5, held items. A piece of a part off its own bone lines that touches a hand is what the hand holds: the
-    nearest bone gave a wooden sword's blade to the shin beside it, which stayed put while the arm swung (W55a)."""
+    """Step 5, held items: the nearest bone gave a wooden sword's blade to the shin beside it, which stayed put while
+    the arm swung (W55a). A piece goes to a hand only when it is cut off from its part's main body, holds no bone line
+    and no cell the person set, stays off the ground, and more than half of the parts beside it along an edge are
+    that one hand. Every piece is judged on the split as it stands before any move, so a moved piece pulls no other."""
     hands = hand_parts(skeleton, slots)
+    ground = skeleton.get("ground_y")
+    before = owner.copy()
+    moves = []
     for i in range(len(slots)):
         if i in hands:
             continue
-        lab, k = label(owner == i, N8)
+        lab, k = label(before == i, N8)
+        if k < 2:
+            continue
+        main = np.argmax(np.bincount(lab[lab >= 0]))
         for j in range(k):
-            piece = (lab == j) & ~locked
-            if not piece.any() or (piece & keep[i]).any():
+            piece = lab == j
+            if j == main or (piece & (keep[i] | locked)).any():
                 continue
-            ring = grow(piece) & ~piece
-            to = sorted(int(h) for h in np.unique(owner[ring]) if int(h) in hands)
-            if to:
-                owner[piece] = to[0]
+            if ground is not None and np.nonzero(piece)[0].max() >= ground:
+                continue
+            side = before[grow(piece, N4) & ~piece]
+            ids, count = np.unique(side[side >= 0], return_counts=True)
+            if not len(ids):
+                continue
+            best = np.argmax(count)
+            if int(ids[best]) in hands and count[best] * 2 > count.sum() and (count == count[best]).sum() == 1:
+                moves.append((piece, int(ids[best])))
+    for piece, hand in moves:
+        owner[piece] = hand
 
 
 def underfill(base, owner, skeleton, slots, line):

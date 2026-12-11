@@ -15,6 +15,7 @@ import type {
   ValueRequestRunTarget,
   RunAcceptRequest,
   RunActResult,
+  RunFailure,
   RunLog,
   RunLogLine,
   RunQueueView,
@@ -1038,12 +1039,12 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     if (!(l.record.method && l.busy)) publishClosed(l)
   }
 
-  const finishFailed = async (l: Live<P, S>, reason: string, detail: string | null): Promise<void> => {
+  const finishFailed = async (l: Live<P, S>, reason: string, detail: string | null, kind?: RunFailure['kind']): Promise<void> => {
     if (ended(l.record.view.state)) return
     if (l.cancelRequested) return finishCanceled(l)
     await cutKey(l)
     await dropAiDraft(l)
-    await close(l, { state: 'failed', failure: { reason, detail } }, `종료: 실패 · ${reason}${detail ? ` (${oneLine(detail, 200)})` : ''}`)
+    await close(l, { state: 'failed', failure: { reason, detail, ...(kind ? { kind } : {}) } }, `종료: 실패 · ${reason}${detail ? ` (${oneLine(detail, 200)})` : ''}`)
   }
 
   const finishCanceled = async (l: Live<P, S>, late = false): Promise<void> => {
@@ -1219,7 +1220,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
       await finishDone(l, notes.length ? [summary, ...notes].filter(Boolean).join('\n') : summary, l.record.aiDraft ? 'waiting' : 'accepted')
     } catch (error) {
       if (l.cancelRequested) await finishCanceled(l)
-      else if (error instanceof PoseRefusedError) await finishFailed(l, error.reason, error.note)
+      else if (error instanceof PoseRefusedError) await finishFailed(l, error.reason, error.note, 'pose-refused')
       else await finishFailed(l, '실행 결과를 정리하지 못했습니다.', errorText(error))
     } finally {
       l.busy = false

@@ -162,6 +162,8 @@ export interface RunFailure {
   reason: string
   /** The CLI's own last error line, if any. */
   detail: string | null
+  /** W55a: the pose review refused the plan; `detail` is its note, whatever its words. */
+  kind?: 'pose-refused'
 }
 
 /** A run as the screens see it. `RunView` is an asset run; the queue and change events carry `AnyRunView`. */

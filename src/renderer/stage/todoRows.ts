@@ -19,7 +19,7 @@ export function failureWords(reason: string | null | undefined, detail: string |
 
 export function rigPlanFailureWords(run: RunView): string | null {
   const { task, target, failure } = run
-  if (!failure?.detail || !isMotionStage(target.stageId) || (task.kind !== 'stage' && task.kind !== 'redo')) return null
+  if (!failure?.detail || failure.kind === 'pose-refused' || !isMotionStage(target.stageId) || (task.kind !== 'stage' && task.kind !== 'redo')) return null
   const { detail } = failure
   if (detail.startsWith(RIG_PLAN_FAILURE)) return detail
   return /^\d+번이 1번과 같음\./.test(detail) ? `${RIG_PLAN_FAILURE} ${detail}` : null

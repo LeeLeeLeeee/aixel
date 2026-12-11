@@ -2,12 +2,13 @@ import { ChildProcess, spawn } from 'node:child_process'
 import { join, resolve } from 'node:path'
 import { PassThrough } from 'node:stream'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { rigPlanFailureWords } from '../../src/renderer/stage/todoRows'
 import { openAsset } from '../../src/core/asset'
 import { KeyRing } from '../../src/core/ai/keys'
 import { importPicture } from '../../src/core/importPicture'
 import { createRunner } from '../../src/main/runner/runner'
 import { type StageBridge, defaultBridge } from '../../src/main/runner/stageBridge'
-import { PoseRefusedError, type RunStartRequest, type RunTool } from '../../src/shared/runs'
+import { PoseRefusedError, type RunStartRequest, type RunTool, type RunView } from '../../src/shared/runs'
 import { DARK, RED, tempDir, tempLibrary, writeSamplePng } from './helpers'
 
 const FAKE = resolve(__dirname, '../fixtures/fake-cli.mjs')
@@ -209,17 +210,22 @@ describe('runner picture review groups', () => {
 })
 
 describe('W55a a refused pose review', () => {
-  it('ends the run with 「자세 검토가 짓기를 거절했습니다.」 and the review\'s note', async () => {
+  it('ends the run with 「자세 검토가 짓기를 거절했습니다.」 and the review\'s note, never read as a plan check', async () => {
+    const note = '2번이 1번과 같음. 검이 움직이지 않습니다.'
     const { runner, runId } = await start('codex', { kind: 'stage' }, '06-parts', {
       prepareStageCli: async () => ({ prompt: '자세 검토', imagesOnly: true }),
-      completeStageCli: async () => { throw new PoseRefusedError('검이 손과 떨어져 있습니다.') }
+      completeStageCli: async () => { throw new PoseRefusedError(note) }
     })
     const child = await processAt(0)
-    child.line({ type: 'item.completed', item: { type: 'agent_message', text: '{"ok":false,"note":"검이 손과 떨어져 있습니다."}' } })
+    child.line({ type: 'item.completed', item: { type: 'agent_message', text: JSON.stringify({ ok: false, note }) } })
     child.line({ type: 'turn.completed' })
     child.end()
-    expect(await runner.settled(runId)).toMatchObject({
-      state: 'failed', failure: { reason: '자세 검토가 짓기를 거절했습니다.', detail: '검이 손과 떨어져 있습니다.' }
+    const run = await runner.settled(runId)
+    expect(run).toMatchObject({
+      state: 'failed', failure: { reason: '자세 검토가 짓기를 거절했습니다.', detail: note, kind: 'pose-refused' }
     })
+    // The motion screen keeps 「그래도 짓기」 for it: the note's own words do not make it a plan check's stop.
+    const motion = { ...run, target: { ...run!.target, stageId: 'motion-00000000-0000-4000-8000-000000000000' } } as RunView
+    expect(rigPlanFailureWords(motion)).toBeNull()
   })
 })

@@ -59,5 +59,59 @@ class HeldPieceTest(unittest.TestCase):
         self.assertLess(thickness["leg_r_lo"], 6)
 
 
+class HeldPieceLimitsTest(unittest.TestCase):
+    """W55a review: a cape or tail piece beside a hand stays its own; the hand gets only what it plainly holds."""
+
+    SKELETON = {
+        "bones": [{"name": "arm_r_lo", "parent": None}, {"name": "hand_r", "parent": "arm_r_lo"},
+                  {"name": "arm_l_lo", "parent": None}, {"name": "hand_l", "parent": "arm_l_lo"}],
+        "ground_y": 13,
+        "ik": {"arm_r": {"bones": ["arm_r_lo"]}, "arm_l": {"bones": ["arm_l_lo"]}},
+    }
+
+    def moved(self, names, boxes, cores, locked_cells=()):
+        """{(from, to): cells} after held_pieces on a 14×18 split of (part, (x0, y0, x1, y1)) boxes."""
+        slots = [{"part": n, "bone": n} for n in names]
+        owner = np.full((14, 18), -1)
+        for part, (x0, y0, x1, y1) in boxes:
+            owner[y0:y1, x0:x1] = names.index(part)
+        keep = np.zeros((len(names), *owner.shape), bool)
+        for part, x, y in cores:
+            keep[names.index(part), y, x] = True
+        locked = np.zeros(owner.shape, bool)
+        for x, y in locked_cells:
+            locked[y, x] = True
+        before = owner.copy()
+        segment.held_pieces(owner, self.SKELETON, slots, locked, keep)
+        changed = before != owner
+        return {(names[a], names[b]): int(((before == a) & (owner == b)).sum())
+                for a, b in set(zip(before[changed].tolist(), owner[changed].tolist()))}
+
+    def test_a_cape_piece_as_much_beside_the_trunk_as_the_hand_stays(self):
+        boxes = [("torso", (1, 1, 8, 4)), ("torso", (4, 4, 5, 9)), ("cape", (5, 1, 8, 4)), ("cape", (5, 6, 8, 9)),
+                 ("hand_r", (8, 6, 10, 9))]
+        self.assertEqual(self.moved(["torso", "cape", "hand_r"], boxes, [("cape", 6, 2)]), {})
+
+    def test_a_grounded_tail_piece_stays(self):
+        boxes = [("tail", (2, 11, 5, 14)), ("tail", (9, 11, 12, 14)), ("hand_r", (12, 10, 14, 13))]
+        self.assertEqual(self.moved(["tail", "hand_r"], boxes, [("tail", 3, 12)]), {})
+
+    def test_of_two_hands_the_one_along_its_edge_takes_it_in_any_order(self):
+        boxes = [("hand_l", (10, 7, 12, 8)), ("hand_r", (5, 4, 6, 7)), ("torso", (6, 4, 10, 7)), ("torso", (10, 0, 14, 3))]
+        for names in (["torso", "hand_l", "hand_r"], ["torso", "hand_r", "hand_l"]):
+            self.assertEqual(self.moved(names, boxes, [("torso", 11, 1)]), {("torso", "hand_r"): 12})
+
+    def test_one_cell_the_person_set_keeps_the_whole_piece(self):
+        boxes = [("tail", (2, 1, 5, 4)), ("tail", (9, 9, 12, 12)), ("hand_r", (12, 9, 14, 12))]
+        self.assertEqual(self.moved(["tail", "hand_r"], boxes, [("tail", 3, 2)], locked_cells=[(10, 10)]), {})
+
+    def test_a_moved_piece_pulls_no_other(self):
+        # The cape piece is the hand's; the tail piece touches only the cape piece and stays a tail.
+        boxes = [("cape", (0, 0, 4, 3)), ("tail", (10, 0, 14, 3)), ("cape", (4, 6, 7, 9)), ("hand_r", (7, 5, 9, 10)),
+                 ("tail", (4, 9, 5, 11))]
+        self.assertEqual(self.moved(["cape", "tail", "hand_r"], boxes, [("cape", 1, 1), ("tail", 11, 1)]),
+                         {("cape", "hand_r"): 9})
+
+
 if __name__ == "__main__":
     unittest.main()
