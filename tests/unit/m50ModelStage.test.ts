@@ -12,6 +12,7 @@ import { listCharacterTodos } from '../../src/core/stages/characterTodos'
 import { pixelDocument } from '../../src/core/stages/pictures'
 import { versionRef } from '../../src/core/stages/state'
 import { MANNEQUIN_STAGE, type MannequinFit } from '../../src/shared/mannequin'
+import { modelLegProblems } from '../../src/renderer/stage/stageModel'
 import { tempLibrary } from './helpers'
 
 const FIXTURES = join(__dirname, '../fixtures/m50')
@@ -54,6 +55,21 @@ describe('M50 모형 단계: 그리기 자세 작업본, 막힘, 까닭 적고 �
     expect((await openStage(target)).versions).toHaveLength(1)
   })
 
+  it('M50 리뷰 2: 까닭을 적어 확정한 모형은 할 일과 단계 화면에 같은 검사를 다시 띄우지 않습니다', async () => {
+    const { lib, asset, doc, v1, target } = await goblin()
+    const fit = JSON.parse(await readFile(join(FIXTURES, 'goblin-fit.json'), 'utf8')) as MannequinFit
+    const layer = { id: 'mannequin', name: '모형', visible: true, kind: 'rig-part' as const, parts: [], shapes: [], frames: {}, mannequin: fit }
+    await new StageStore<PixelDocument>(asset, MANNEQUIN_STAGE).createDraft({ ...doc, layers: [...doc.layers, layer] }, 'tool:stage', { inputs: [versionRef(asset, v1)], startedFrom: null })
+    const view = await openStage(target)
+    await confirmStage(target, view.draft!.documentHash, { reason: '다리를 아주 가늘게 그린 그림', checks: view.confirmReason!.checks })
+    const after = await openStage(target)
+    expect(after.state).toBe('confirmed')
+    expect(after.confirmReason).toBeUndefined()
+    expect(modelLegProblems(after)).toEqual([])
+    const todos = await listCharacterTodos({ root: lib.root, assetId: asset.meta.assetId })
+    expect(todos.rows.filter((row) => row.stageId === MANNEQUIN_STAGE)).toEqual([])
+  })
+
   it('옛 자동 맞춤으로 확정한 모형: 확정 판은 그대로 열리고, 할 일에 어긋남과 AI로 맞추기가 보입니다', async () => {
     const { lib, asset, doc, v1, target } = await goblin()
     const fit = JSON.parse(await readFile(join(FIXTURES, 'goblin-fit.json'), 'utf8')) as MannequinFit
@@ -70,6 +86,10 @@ describe('M50 모형 단계: 그리기 자세 작업본, 막힘, 까닭 적고 �
     const row = JSON.stringify(todos)
     expect(row).toContain('확정한 모형이 그림과 어긋납니다: 왼다리가 오른다리 뒤에 숨어 안 보입니다')
     expect(row).toContain('단계에서 AI로 모형 맞추기')
+    // M50 리뷰 3: 「단계에서 AI로 모형 맞추기」 opens the stage (where the AI button is), not the 모형 editor.
+    const legRows = todos.rows.filter((r) => r.stageId === MANNEQUIN_STAGE)
+    expect(legRows.length).toBeGreaterThan(0)
+    expect(legRows.every((r) => r.focus.kind === 'check' && r.focus.editor === false)).toBe(true)
     expect(await readFile(file)).toEqual(before)
   })
 })

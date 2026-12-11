@@ -94,3 +94,25 @@ describe('M50 모형 다리 검사', () => {
     expect(blocking(mannequinChecks({ ...fit, ...placed }, big))).toEqual([])
   })
 })
+
+describe('M50 리뷰 1: 그리기 자세 그대로 그린 그림의 첫 모형', () => {
+  // codex-b 재현: drawPose를 정확히 칠한 그림에서 첫 자리 맞춤이 다리 검사를 거치지 않고 자리를 골라 legs-off로 막혔다.
+  it('쿼터뷰 사람형 32×32: 다리 검사를 통과하는 자리를 고릅니다', () => {
+    const plan = latestBodyPlan('humanoid')!
+    const view = { azimuth: 315, elevation: 30 } as MannequinFit['view']
+    const drawn: MannequinFit = { template: 'humanoid', templateVersion: plan.version, body: {}, joints: {}, extras: [], rest: drawPose(plan, view), view, scale: 12.8, ground: { x: 16, y: 30 } }
+    const pic = paintedModel(drawn, 32, 32)
+    expect(blocking(mannequinChecks(drawn, pic))).toEqual([])
+    expect(blocking(mannequinChecks(drawPoseFit('humanoid', view, pic), pic))).toEqual([])
+  })
+
+  it('옆보기 네발 48×48: 네 다리가 그림 위에 놓입니다', () => {
+    const plan = latestBodyPlan('quadruped')!
+    const view = defaultView('side', undefined)
+    const base: MannequinFit = { template: 'quadruped', templateVersion: plan.version, body: {}, joints: {}, extras: [], rest: drawPose(plan, view), view, scale: 40, ground: { x: 24, y: 46 } }
+    const drawn = { ...base, ...placeOnPicture(base, paintedModel({ ...base, scale: 20 }, 48, 48)) }
+    const pic = paintedModel(drawn, 48, 48)
+    expect(blocking(mannequinChecks(drawn, pic))).toEqual([])
+    expect(blocking(mannequinChecks(drawPoseFit('quadruped', view, pic), pic))).toEqual([])
+  })
+})
