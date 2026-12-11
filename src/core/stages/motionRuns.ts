@@ -4,8 +4,9 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 import type { MotionKind, MotionMeasurement, MotionPose } from '../../shared/motions'
-import type { RigPose } from '../../shared/rig'
-import type { RunStartRequest, RunTask } from '../../shared/runs'
+import type { RigMotionPlan, RigPose } from '../../shared/rig'
+import { frontHeldArm } from '../../shared/heldArm'
+import { PoseRefusedError, type RunStartRequest, type RunTask } from '../../shared/runs'
 import type { AssetHandle } from '../asset'
 import type { BlobStore } from '../blobs'
 import { applyValueChange, isValueChange, type EditChange } from '../edits'
@@ -32,6 +33,7 @@ import { acceptShortDraw, drawableGroups, prepareShortDraw } from './shortShapes
 import { buildRigMotion, inspectRigMotion, MODEL_MOTION_NOTICES, planRigMotion, rigMotionSkip } from './rigMotion'
 import { validatePainted, type PixelStageResult, type PixelStageOptions, type PrepareStageOptions } from './runs'
 import { graphLock, readPinned, versionRef } from './state'
+import { heldArmOf } from './heldArm'
 import { pythonToolsError } from '../pythonTools'
 
 interface MotionRunSnapshot {
@@ -197,15 +199,23 @@ export async function prepareMotionRun(request: RunStartRequest, options: Prepar
   })
 }
 
+/** W55a: a designed motion (not a model's) draws the character's held arm over the body, as a basic walk does. */
+async function withHeldArmInFront(asset: AssetHandle, setup: PixelDocument, rig: RigMotionPlan): Promise<RigMotionPlan> {
+  const layer = findRigLayer(setup)
+  const held = layer?.skeleton ? await heldArmOf(asset, layer) : null
+  return held && held.arm !== 'none' ? frontHeldArm(rig, layer!.skeleton!, layer!.parts, held.arm) : rig
+}
+
 async function rigBuildInput(prepared: PreparedMotionRun) {
   const { asset, settings, task, stage } = prepared
   const plan = validatePlan(settings, settings.plan)
   const document = prepared.aiDraft?.from === 'document' ? prepared.aiDraft.document : undefined
   if (!plan.rig || !document) throw new Error('리그 자세와 컷을 먼저 준비해 주세요.')
   const cuts = cutIds(prepared.task)
+  const setup = (await readPinned(asset, prepared.inputs[0])).document
   return {
-    asset, setup: (await readPinned(asset, prepared.inputs[0])).document,
-    plan: { ...plan, rig: plan.rig }, document, cuts: cuts.length ? cuts : document.frames.map(({ id }) => id),
+    asset, setup,
+    plan: { ...plan, rig: settings.model ? plan.rig : await withHeldArmInFront(asset, setup, plan.rig) }, document, cuts: cuts.length ? cuts : document.frames.map(({ id }) => id),
     skip: await rigMotionSkip(asset, stage.stageId, !!settings.model),
     ...(settings.model ? {
       notices: MODEL_MOTION_NOTICES, skipCutCleanup: (task.kind === 'stage' || task.kind === 'redo') && task.skipCutCleanup === true
@@ -388,7 +398,7 @@ export async function completeMotionCli(
         }
         await writeJsonAtomic(poseReviewPath(prepared.stage, runId), rejection)
       }
-      throw new Error(`다른 모델이 자세에서 문제를 찾았습니다. ${answer.note}`)
+      throw new PoseRefusedError(answer.note.trim())
     }
     await assertMotionStart(prepared)
     guard()

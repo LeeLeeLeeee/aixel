@@ -1,0 +1,510 @@
+{
+  "version": 1,
+  "char": "모험가",
+  "body": "biped",
+  "canvas": [
+    72,
+    72
+  ],
+  "ground_y": 70,
+  "height": 64,
+  "bones": [
+    {
+      "name": "pelvis",
+      "parent": null,
+      "pivot": [
+        37,
+        41
+      ],
+      "radius": 2,
+      "part": "pelvis",
+      "side": "centre"
+    },
+    {
+      "name": "torso",
+      "parent": "pelvis",
+      "pivot": [
+        37,
+        38
+      ],
+      "radius": 5,
+      "part": "torso",
+      "side": "centre"
+    },
+    {
+      "name": "neck",
+      "parent": "torso",
+      "pivot": [
+        37,
+        23
+      ],
+      "radius": 3,
+      "part": "neck",
+      "side": "centre"
+    },
+    {
+      "name": "head",
+      "parent": "neck",
+      "pivot": [
+        37,
+        21
+      ],
+      "radius": 1,
+      "part": "head",
+      "side": "centre"
+    },
+    {
+      "name": "arm_l_up",
+      "parent": "torso",
+      "pivot": [
+        50,
+        24
+      ],
+      "radius": 2,
+      "part": "arm_l_up",
+      "side": "centre"
+    },
+    {
+      "name": "arm_r_up",
+      "parent": "torso",
+      "pivot": [
+        24,
+        24
+      ],
+      "radius": 2,
+      "part": "arm_r_up",
+      "side": "centre"
+    },
+    {
+      "name": "arm_l_lo",
+      "parent": "arm_l_up",
+      "pivot": [
+        53,
+        34
+      ],
+      "radius": 2,
+      "part": "arm_l_lo",
+      "side": "centre"
+    },
+    {
+      "name": "arm_r_lo",
+      "parent": "arm_r_up",
+      "pivot": [
+        21,
+        34
+      ],
+      "radius": 2,
+      "part": "arm_r_lo",
+      "side": "centre"
+    },
+    {
+      "name": "hand_l",
+      "parent": "arm_l_lo",
+      "pivot": [
+        55,
+        42
+      ],
+      "radius": 1,
+      "part": "hand_l",
+      "side": "centre"
+    },
+    {
+      "name": "hand_r",
+      "parent": "arm_r_lo",
+      "pivot": [
+        19,
+        42
+      ],
+      "radius": 1,
+      "part": "hand_r",
+      "side": "centre"
+    },
+    {
+      "name": "leg_l_up",
+      "parent": "pelvis",
+      "pivot": [
+        41,
+        41
+      ],
+      "radius": 2,
+      "part": "leg_l_up",
+      "side": "centre"
+    },
+    {
+      "name": "leg_r_up",
+      "parent": "pelvis",
+      "pivot": [
+        33,
+        41
+      ],
+      "radius": 2,
+      "part": "leg_r_up",
+      "side": "centre"
+    },
+    {
+      "name": "leg_l_lo",
+      "parent": "leg_l_up",
+      "pivot": [
+        43,
+        52
+      ],
+      "radius": 2,
+      "part": "leg_l_lo",
+      "side": "centre"
+    },
+    {
+      "name": "leg_r_lo",
+      "parent": "leg_r_up",
+      "pivot": [
+        31,
+        52
+      ],
+      "radius": 2,
+      "part": "leg_r_lo",
+      "side": "centre"
+    },
+    {
+      "name": "foot_l",
+      "parent": "leg_l_lo",
+      "pivot": [
+        45,
+        63
+      ],
+      "radius": 1,
+      "part": "foot_l",
+      "side": "centre"
+    },
+    {
+      "name": "foot_r",
+      "parent": "leg_r_lo",
+      "pivot": [
+        29,
+        63
+      ],
+      "radius": 1,
+      "part": "foot_r",
+      "side": "centre"
+    }
+  ],
+  "ik": {
+    "arm_l": {
+      "bones": [
+        "arm_l_up",
+        "arm_l_lo"
+      ],
+      "end": [
+        55,
+        42
+      ],
+      "bend": 1
+    },
+    "arm_r": {
+      "bones": [
+        "arm_r_up",
+        "arm_r_lo"
+      ],
+      "end": [
+        19,
+        42
+      ],
+      "bend": -1
+    },
+    "leg_l": {
+      "bones": [
+        "leg_l_up",
+        "leg_l_lo"
+      ],
+      "end": [
+        45,
+        63
+      ],
+      "bend": -1
+    },
+    "leg_r": {
+      "bones": [
+        "leg_r_up",
+        "leg_r_lo"
+      ],
+      "end": [
+        29,
+        63
+      ],
+      "bend": 1
+    }
+  },
+  "slots": [
+    {
+      "name": "foot_l",
+      "bone": "foot_l",
+      "part": "foot_l",
+      "bones": [
+        "foot_l"
+      ]
+    },
+    {
+      "name": "foot_r",
+      "bone": "foot_r",
+      "part": "foot_r",
+      "bones": [
+        "foot_r"
+      ]
+    },
+    {
+      "name": "leg_l_lo",
+      "bone": "leg_l_lo",
+      "part": "leg_l_lo",
+      "bones": [
+        "leg_l_lo"
+      ]
+    },
+    {
+      "name": "leg_r_lo",
+      "bone": "leg_r_lo",
+      "part": "leg_r_lo",
+      "bones": [
+        "leg_r_lo"
+      ]
+    },
+    {
+      "name": "leg_l_up",
+      "bone": "leg_l_up",
+      "part": "leg_l_up",
+      "bones": [
+        "leg_l_up"
+      ]
+    },
+    {
+      "name": "leg_r_up",
+      "bone": "leg_r_up",
+      "part": "leg_r_up",
+      "bones": [
+        "leg_r_up"
+      ]
+    },
+    {
+      "name": "hand_l",
+      "bone": "hand_l",
+      "part": "hand_l",
+      "bones": [
+        "hand_l"
+      ]
+    },
+    {
+      "name": "hand_r",
+      "bone": "hand_r",
+      "part": "hand_r",
+      "bones": [
+        "hand_r"
+      ]
+    },
+    {
+      "name": "pelvis",
+      "bone": "pelvis",
+      "part": "pelvis",
+      "bones": [
+        "pelvis"
+      ]
+    },
+    {
+      "name": "arm_l_lo",
+      "bone": "arm_l_lo",
+      "part": "arm_l_lo",
+      "bones": [
+        "arm_l_lo"
+      ]
+    },
+    {
+      "name": "arm_r_lo",
+      "bone": "arm_r_lo",
+      "part": "arm_r_lo",
+      "bones": [
+        "arm_r_lo"
+      ]
+    },
+    {
+      "name": "torso",
+      "bone": "torso",
+      "part": "torso",
+      "bones": [
+        "torso"
+      ]
+    },
+    {
+      "name": "arm_l_up",
+      "bone": "arm_l_up",
+      "part": "arm_l_up",
+      "bones": [
+        "arm_l_up"
+      ]
+    },
+    {
+      "name": "arm_r_up",
+      "bone": "arm_r_up",
+      "part": "arm_r_up",
+      "bones": [
+        "arm_r_up"
+      ]
+    },
+    {
+      "name": "neck",
+      "bone": "neck",
+      "part": "neck",
+      "bones": [
+        "neck"
+      ]
+    },
+    {
+      "name": "head",
+      "bone": "head",
+      "part": "head",
+      "bones": [
+        "head"
+      ]
+    }
+  ],
+  "tips": {
+    "head": [
+      37,
+      12
+    ],
+    "hand_l": [
+      56,
+      45
+    ],
+    "hand_r": [
+      18,
+      45
+    ],
+    "foot_l": [
+      45,
+      70
+    ],
+    "foot_r": [
+      29,
+      70
+    ]
+  },
+  "rest": {
+    "pivots": {
+      "pelvis": [
+        37,
+        41
+      ],
+      "torso": [
+        37,
+        38
+      ],
+      "neck": [
+        37,
+        23
+      ],
+      "head": [
+        37,
+        21
+      ],
+      "arm_l_up": [
+        50,
+        24
+      ],
+      "arm_r_up": [
+        24,
+        24
+      ],
+      "arm_l_lo": [
+        53,
+        34
+      ],
+      "arm_r_lo": [
+        21,
+        34
+      ],
+      "hand_l": [
+        55,
+        42
+      ],
+      "hand_r": [
+        19,
+        42
+      ],
+      "leg_l_up": [
+        41,
+        41
+      ],
+      "leg_r_up": [
+        33,
+        41
+      ],
+      "leg_l_lo": [
+        43,
+        52
+      ],
+      "leg_r_lo": [
+        31,
+        52
+      ],
+      "foot_l": [
+        45,
+        63
+      ],
+      "foot_r": [
+        29,
+        63
+      ]
+    },
+    "ends": {
+      "arm_l": [
+        55,
+        42
+      ],
+      "arm_r": [
+        19,
+        42
+      ],
+      "leg_l": [
+        45,
+        63
+      ],
+      "leg_r": [
+        29,
+        63
+      ]
+    }
+  },
+  "edits": [],
+  "symbols": {
+    "1": "#332d23",
+    "2": "#351f1a",
+    "3": "#37241d",
+    "4": "#3c3c25",
+    "5": "#3e231c",
+    "6": "#45271e",
+    "7": "#504d33",
+    "8": "#582f1f",
+    "9": "#585139",
+    ".": null,
+    "a": "#594030",
+    "b": "#64643e",
+    "c": "#673d2f",
+    "d": "#6e3725",
+    "e": "#6f684f",
+    "f": "#72793c",
+    "g": "#747c3d",
+    "h": "#783d29",
+    "i": "#784431",
+    "j": "#7f664c",
+    "k": "#81422d",
+    "l": "#82422d",
+    "m": "#82432e",
+    "n": "#84442e",
+    "o": "#85563c",
+    "p": "#995236",
+    "q": "#9b7c4c",
+    "r": "#9e5d3d",
+    "s": "#c99669",
+    "t": "#ccaa82",
+    "u": "#efd5b3",
+    "v": "#f0bf93",
+    "w": "#f1d7b6"
+  },
+  "base": "base.png"
+}

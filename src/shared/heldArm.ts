@@ -81,6 +81,20 @@ export function holdArm(plan: RigMotionPlan, skeleton: ArmSkeleton, parts: { id:
   return { ...plan, poses }
 }
 
+/**
+ * W55a: a motion the person designed moves the held arm on purpose (an attack), so it keeps its turns, but the arm is
+ * drawn over the body like `holdArm` so the item does not hide behind the torso. A part the person ordered keeps it.
+ */
+export function frontHeldArm(plan: RigMotionPlan, skeleton: ArmSkeleton, parts: { id: string; joint?: string | null }[], arm: HeldArm): RigMotionPlan {
+  const held = heldBones(skeleton, parts, arm).parts
+  if (!held.length) return plan
+  const poses = plan.poses.map((pose): RigPose => {
+    const top = Math.max(0, ...Object.values(pose.order))
+    return { ...pose, order: { ...Object.fromEntries(held.map((p) => [p, top + 1])), ...pose.order } }
+  })
+  return { ...plan, poses }
+}
+
 /** What the motion screen shows: the arm, whether the app guessed it, and the held item's name when known. */
 /**
  * Whether a motion keeps the held arm still: a basic motion that goes forward (걷기, 뛰기 made from a 동작 틀, keys not

@@ -1,7 +1,7 @@
 import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { heldArmLine, heldArmNote, heldInRequest, holdArm, holdModelPose, holdsArmIn, type ArmSkeleton } from '../../src/shared/heldArm'
+import { frontHeldArm, heldArmLine, heldArmNote, heldInRequest, holdArm, holdModelPose, holdsArmIn, type ArmSkeleton } from '../../src/shared/heldArm'
 import { defaultValues, templateById, templateMotion } from '../../src/shared/motionTemplates'
 import type { RigMotionPlan, RigPose } from '../../src/shared/rig'
 import type { AssetHandle } from '../../src/core/asset'
@@ -131,5 +131,18 @@ describe('M51 리뷰 2: which motions keep the held arm still', () => {
     expect(holdsArmIn(keyed)).toBe(false)
     expect(holdsArmIn({ ...walk, from: undefined, hit: { cutId: first.id, chain: 'arm_r' } })).toBe(false)
     expect(holdsArmIn({ ...walk, travel: 0 })).toBe(false)
+  })
+})
+
+describe('W55a a designed motion with a held item', () => {
+  it('keeps every turn of the held arm and draws it over the body; an order the person wrote stays', () => {
+    const designed = plan()
+    designed.poses[1].order = { torso: 2, hand_r: 0 }
+    const front = frontHeldArm(designed, skeleton, parts, 'right')
+    expect(front.poses.map((p) => p.rot)).toEqual(designed.poses.map((p) => p.rot))
+    expect(front.poses.map((p) => p.ik)).toEqual(designed.poses.map((p) => p.ik))
+    expect(front.poses[0].order).toEqual({ torso: 2, arm_r_up: 3, arm_r_lo: 3, hand_r: 3 })
+    expect(front.poses[1].order).toEqual({ torso: 2, arm_r_up: 3, arm_r_lo: 3, hand_r: 0 })
+    expect(frontHeldArm(designed, skeleton, parts, 'none')).toBe(designed)
   })
 })

@@ -445,7 +445,9 @@ function MotionDetail({
   const failedReview = loginRun && (loginRun.task.kind === 'check' || (needsFrames && view.plan.kind === 'rig'))
   const planFailure = run && rigPlanFailureWords(run)
   const rejection = needsFrames && !pending && !loginRun && !planFailure ? poseRejected : null
-  const failure = run?.failure ? failureWords(run.failure.reason, run.failure.detail, '동작 실행이 멈췄습니다.') : null
+  // W55a: a refusal passed with 「그래도 짓기」 is kept under 「자세 검토를 넘긴 기록」, not as this run's failure.
+  const passed = !!run && !!view.poseOverrides?.some(({ runId }) => runId === run.runId)
+  const failure = run?.failure && !passed ? failureWords(run.failure.reason, run.failure.detail, '동작 실행이 멈췄습니다.') : null
   const runStatus = failure ? <FailureWords reason={failure.reason} detail={failure.detail} /> : run?.cancelReason
   const statusText = status ? <ErrorWords text={status} /> : planFailure ? <span>{planFailure}</span> : runStatus
   const confirmWhy = view.reviewNo && view.canConfirm && canRun && !confirmReason.trim()

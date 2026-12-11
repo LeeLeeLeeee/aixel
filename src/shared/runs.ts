@@ -374,3 +374,11 @@ export const RUN_IPC = {
   log: 'runs:log',
   changed: 'runs:changed'
 } as const
+
+/** W55a: the pose review refused the plan. The run ends with this reason, not 「실행 결과를 정리하지 못했습니다.」. */
+export class PoseRefusedError extends Error {
+  readonly reason = '자세 검토가 짓기를 거절했습니다.'
+  constructor(readonly note: string) {
+    super(`다른 모델이 자세에서 문제를 찾았습니다. ${note}`)
+  }
+}

@@ -7,7 +7,7 @@ import { KeyRing } from '../../src/core/ai/keys'
 import { importPicture } from '../../src/core/importPicture'
 import { createRunner } from '../../src/main/runner/runner'
 import { type StageBridge, defaultBridge } from '../../src/main/runner/stageBridge'
-import type { RunStartRequest, RunTool } from '../../src/shared/runs'
+import { PoseRefusedError, type RunStartRequest, type RunTool } from '../../src/shared/runs'
 import { DARK, RED, tempDir, tempLibrary, writeSamplePng } from './helpers'
 
 const FAKE = resolve(__dirname, '../fixtures/fake-cli.mjs')
@@ -205,5 +205,21 @@ describe('runner picture review groups', () => {
       if (outcome === 'fail') expect(ended).toMatchObject({ state: 'failed', failure: { detail: '둘째 그룹 실패' } })
       if (outcome === 'cancel') expect(ended).toMatchObject({ state: 'canceled', lateResultRefused: true })
     }
+  })
+})
+
+describe('W55a a refused pose review', () => {
+  it('ends the run with 「자세 검토가 짓기를 거절했습니다.」 and the review\'s note', async () => {
+    const { runner, runId } = await start('codex', { kind: 'stage' }, '06-parts', {
+      prepareStageCli: async () => ({ prompt: '자세 검토', imagesOnly: true }),
+      completeStageCli: async () => { throw new PoseRefusedError('검이 손과 떨어져 있습니다.') }
+    })
+    const child = await processAt(0)
+    child.line({ type: 'item.completed', item: { type: 'agent_message', text: '{"ok":false,"note":"검이 손과 떨어져 있습니다."}' } })
+    child.line({ type: 'turn.completed' })
+    child.end()
+    expect(await runner.settled(runId)).toMatchObject({
+      state: 'failed', failure: { reason: '자세 검토가 짓기를 거절했습니다.', detail: '검이 손과 떨어져 있습니다.' }
+    })
   })
 })
