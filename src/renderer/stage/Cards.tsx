@@ -7,7 +7,7 @@ import { wordJosa } from '../../shared/korean'
 import { RunLoginHelp } from '../common/RunLoginHelp'
 import { Crop } from './Picture'
 import { StateChip } from './StateChip'
-import { cellKey, CHIP_WORDS, elapsedText, frameTimeChange, josa, marksPoints, poseCuts, ro, takesCuts, type RedoForm, type RedoKind } from './words'
+import { cellKey, CHIP_WORDS, elapsedText, frameTimeChange, josa, marksPoints, poseCuts, queueWaitText, ro, takesCuts, type RedoForm, type RedoKind } from './words'
 import { cutBase, groupCuts, type CutRow } from './cutChecks'
 
 const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'
@@ -229,7 +229,7 @@ export function RunCard({ run, scope, reason, log, now, onCancel }: {
       <p className="strong">범위: {scope}</p>
       {reason ? <p className="quote">「{reason}」</p> : null}
       <ol className="run-log">
-        {queued ? <li className="run-log-now">{run.ahead ? `앞 실행 ${run.ahead}개가 끝나면 시작합니다` : '곧 시작합니다'}</li> : null}
+        {queued ? <li className="run-log-now">{queueWaitText(run.ahead)}</li> : null}
         {!queued && lines.length === 0 ? <li className="run-log-now">{run.progress.lastLine || '시작했습니다'}</li> : null}
         {lines.map((line, i) => (
           <li key={`${line.at}-${i}`} className={i === lines.length - 1 ? 'run-log-now' : ''}>

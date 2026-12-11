@@ -30,7 +30,7 @@ function useStageLabels(root: string | null, assetIds: string[], on: boolean): M
   return labels
 }
 
-/** 「AI 실행 N개 도는 중」: with runs going it opens the list of them, each with a button to its screen. */
+/** 「실행 N개 도는 중」: with runs going it opens the list of them, each with a button to its screen. */
 export function RunsMenu({ root, queue }: { root: string | null; queue: RunQueueView | null }): React.JSX.Element {
   const nav = useContext(RunNavContext)
   const [open, setOpen] = useState(false)

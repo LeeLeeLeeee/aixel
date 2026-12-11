@@ -347,6 +347,63 @@ describe('runner: one run, one AI draft', () => {
     await runner.cancel(waiting.run.runId)
   })
 
+  it('runs two AI jobs and one app script independently, with FIFO waits for each', async () => {
+    const [first, second, third, script] = await Promise.all([setup(), setup(), setup(), setup()])
+    const draft = (await script.stage.readDraft()).document
+    const worker = { type: 'app', job: 'script', name: '시험 스크립트' } as const
+    const bridge: StageBridge = {
+      ...defaultBridge,
+      prepare: async (req) => {
+        const prepared = await defaultBridge.prepare(req)
+        return req.task.kind === 'check' ? { ...prepared, workerOverride: worker } : prepared
+      },
+      runPixelStage: async ({ task }, _dir, { signal }) => {
+        if (task.kind === 'check' && task.question === 'hold') {
+          await new Promise<void>((_resolve, reject) => {
+            signal.throwIfAborted()
+            signal.addEventListener('abort', () => reject(signal.reason), { once: true })
+          })
+        }
+        return { document: draft }
+      }
+    }
+    const { runner, changes } = await makeRunner({ bridge })
+    process.env.FAKE_PLAN = JSON.stringify({ edits: [[{ x: 0, y: 0, before: null, after: RED }]], waitAfterFirstMs: 30000 })
+    const ids: string[] = []
+    const start = async (req: RunStartRequest) => {
+      const result = await runner.start(req)
+      if (!result.ok) throw new Error(result.error)
+      ids.push(result.run.runId)
+      return result.run
+    }
+    const check = (question: string) => start(request(script, 'codex', null, { kind: 'check', question }))
+    try {
+      const ai1 = await start(request(first, 'claude', null))
+      const ai2 = await start(request(second, 'codex', null))
+      const ai3 = await start(request(third, 'codex', null))
+      const app1 = await check('hold')
+      expect(app1).toMatchObject({ state: 'running', worker })
+      const app2 = await check('next')
+      const app3 = await check('last')
+      expect(app2).toMatchObject({ state: 'queued', ahead: 0 })
+      expect(app3).toMatchObject({ state: 'queued', ahead: 1 })
+
+      await runner.cancel(app1.runId)
+      expect(await runner.settled(app3.runId)).toMatchObject({ state: 'done' })
+      const started = changes.filter((run) => run.state === 'running').map((run) => run.runId)
+      expect(started.indexOf(app2.runId)).toBeGreaterThan(-1)
+      expect(started.indexOf(app2.runId)).toBeLessThan(started.indexOf(app3.runId))
+      expect(runner.get(ai1.runId)?.state).toBe('running')
+      expect(runner.get(ai2.runId)?.state).toBe('running')
+      expect(runner.get(ai3.runId)).toMatchObject({ state: 'queued', ahead: 0 })
+    } finally {
+      for (const id of ids.reverse()) {
+        const state = runner.get(id)?.state
+        if (state === 'queued' || state === 'running') await runner.cancel(id)
+      }
+    }
+  })
+
   it('refuses cuts (M4), zero painted cells, agy, and a stale seen hash', async () => {
     const s = await setup()
     const { runner } = await makeRunner()

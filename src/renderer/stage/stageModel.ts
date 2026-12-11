@@ -5,7 +5,7 @@ import { MANNEQUIN_REASON_CHECKS, MANNEQUIN_STAGE } from '../../shared/mannequin
 import { PAINT_EDITOR_STAGE } from '../../shared/paintEditor'
 import { SCENE_METHOD, SCENE_STAGES } from '../../shared/scene'
 import { wordJosa } from '../../shared/korean'
-import { designBatch, elapsedText, frameTimeChange, isEnded, josa, lastStoppedRun, nextVersion, ro, stageRun, workerLabel } from './words'
+import { designBatch, elapsedText, frameTimeChange, isEnded, josa, lastStoppedRun, nextVersion, queueWaitText, ro, stageRun, workerLabel } from './words'
 
 // The stage screen's judgement without React: what kind of stage this is, where its runs stand, and the words and
 // next step that follow. StageScreen gathers the values with hooks and draws; the order of every `if` here is the
@@ -178,7 +178,7 @@ export function titleLine(s: StageSituation): string {
 export function messageLine(s: StageSituation, message: string | null, runs: RunView[]): string {
   const { stage, run, stopped } = s
   if (message) return message
-  if (run && run.state === 'queued') return `실행 ${run.number} · ${workerLabel(run.worker)} · 대기열에 있습니다. ${run.ahead ? `앞 실행 ${run.ahead}개가 끝나면 시작합니다.` : '곧 시작합니다.'}`
+  if (run && run.state === 'queued') return `실행 ${run.number} · ${workerLabel(run.worker)} · ${queueWaitText(run.ahead)}`
   if (run && s.going) {
     if (stage.def.candidates && run.task.kind !== 'check') {
       return `실행 ${run.number} · ${workerLabel(run.worker)} · 시안을 만들고 있습니다. 끝나면 시안을 골라 확정할 수 있습니다.`
