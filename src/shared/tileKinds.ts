@@ -318,7 +318,7 @@ export interface TileMotionView {
   river: string | null
   /** 판 비교: the latest confirmed 06's island cuts, or the 05 island (one band) before any. */
   compare: { label: string; image: string; cuts: number } | null
-  /** 「움직임을 처음 확정할 때까지 게임에는 조각 자르기 판 N을 보냅니다」, or null once 06 is confirmed. */
+  /** 「움직임을 처음 확정할 때까지 게임에는 마무리 판 N을 보냅니다」, or null once 06 is confirmed. */
   exportNote: string | null
 }
 

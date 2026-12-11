@@ -4,7 +4,8 @@ import { effectPaletteProblems, resolveEffectColor } from '../shared/effects/val
 import { hexRgb, isHex, nearestIndex, nearestPaletteColor, rgbHex } from '../shared/layered/color'
 import { snapLayeredColors } from '../shared/layered/templates'
 import {
-  bakeCuts, blankRgba, composePlaced, drawLayerAt, drawLayerLocal, isEmptyLayer, lastsLife, sentAsValues, type Placed, type Rgba, type SampleSources
+  baseLoopMs, bakeCuts, blankRgba, composeAt, composePlaced, drawLayerAt, drawLayerLocal, isEmptyLayer, lastsLife, sentAsValues, type Placed, type Rgba,
+  type SampleSources
 } from '../shared/layered/sample'
 import type {
   EffectLasts, EffectSheetLayerJson, EffectValueLayerJson, LayerBlob, LayeredDoc, LayeredEffectJson, LayerSheetJson, LayeredSendPreview,
@@ -590,4 +591,22 @@ export async function bakeLayeredEffectAsset(asset: AssetHandle, doc: PixelDocum
   return bakeLayeredEffect(doc.layered, {
     picture: (blob) => images.get(blob.hash) ?? null, base: null, palettes: { game: colors }
   }, colors, { id: `effect-${asset.meta.assetId}`, name: asset.meta.name }, preview, { resolveGame: profile !== null && !profile.colors })
+}
+
+/**
+ * M52-6: a layered effect's still for the library list: every shown layer at the moment that paints the most (16 times
+ * over its longest loop), canvas size. Null when nothing paints. The pixel layers of 04-layers are empty for an effect.
+ */
+export async function layeredEffectStill(asset: AssetHandle, layered: LayeredDoc, colors: string[]): Promise<Buffer | null> {
+  const images = await layerPictures(asset, layered)
+  const sources: SampleSources = { picture: (blob) => images.get(blob.hash) ?? null, base: null, palettes: { game: colors } }
+  const loop = Math.max(1, ...layered.layers.filter((layer) => !layer.hidden).map((layer) => baseLoopMs(layer.body)))
+  let best: { image: Rgba; cover: number } | null = null
+  for (let i = 0; i < 16; i++) {
+    const { image } = composeAt(layered, ((i + 0.5) / 16) * loop, sources)
+    let cover = 0
+    for (let a = 3; a < image.data.length; a += 4) cover += image.data[a]
+    if (cover > (best?.cover ?? 0)) best = { image, cover }
+  }
+  return best ? toPng(best.image) : null
 }

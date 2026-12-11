@@ -144,9 +144,13 @@ def tileset_grid(source, settings):
             logical, grid = framed_grid(cut[0], settings)
             faces = sample_mask(settings)
             holes = faces & (logical[..., 3] == 0)
-            if grid["ok"] and (permits_transparent_sky(settings) or holes.sum() < faces.sum() * MARGIN_HOLES):
+            # A side view's sky may be left empty by the cut, but only past a real margin: when the frame found is the
+            # whole picture, the flat colour is a sky painted opaque, and it stays as drawn (M52).
+            margin_found = grid["sourceBounds"] != [0, 0, source_w, source_h]
+            sky = permits_transparent_sky(settings) and margin_found
+            if grid["ok"] and (sky or holes.sum() < faces.sum() * MARGIN_HOLES):
                 # Inside the sample the margin colour stands for what was drawn there; 05 sorts it by material.
-                if not permits_transparent_sky(settings):
+                if not sky:
                     logical = logical.copy()
                     logical[holes] = cut[1]
                 return logical, grid

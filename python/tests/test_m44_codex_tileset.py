@@ -131,6 +131,18 @@ class FlatMarginCut(unittest.TestCase):
         self.assertTrue(result["ok"], result.get("message"))
         np.testing.assert_array_equal(result["placed"], drawn)
 
+    def test_side_view_sky_painted_opaque_stays_as_drawn(self):
+        # M52: a side view whose lower side is the sky, painted in one opaque colour without a margin. The flat outer
+        # ring is that sky, not a margin, so it keeps its colour instead of turning transparent.
+        sky = (120, 180, 230, 255)
+        for layout in (16, 47):
+            settings = settings_of(layout, "side")
+            settings["lower"] = {"source": "words", "description": "하늘"}
+            drawn = island(settings, water=[sky, sky])
+            logical, grid = tile_fit.tileset_grid(on_canvas(drawn, 3, 0, sky), settings)
+            self.assertTrue(grid["ok"], grid.get("problem"))
+            np.testing.assert_array_equal(logical[sample_mask(settings)], drawn[sample_mask(settings)])
+
     def test_02_palette_comes_from_the_island_not_the_margin(self):
         settings = settings_of(16)
         spec = {"fit": "island", "kindSpec": {"kind": "tileset", "tileset": settings}, "palette": None, "maxColors": 16}

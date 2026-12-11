@@ -118,7 +118,7 @@ export function TileFields({ kind, form, profile, outputs, onChange }: {
           <button type="button" aria-pressed={form.motion} onClick={() => onChange({ ...form, motion: true })}>흐르는 물</button>
         </div>
         <p className="hint">{form.motion
-          ? (motionWhy ?? '조각 자르기 뒤에 「움직임」 단계가 붙습니다. 움직일 쪽, 무늬, 방향은 그 단계에서 정합니다.')
+          ? (motionWhy ?? '마무리 뒤에 「움직임」 단계가 붙습니다. 움직일 쪽, 무늬, 방향은 그 단계에서 정합니다.')
           : '물이나 용암처럼 한쪽 재질이 흐르게 하려면 「흐르는 물」을 고릅니다.'}</p>
       </fieldset>
       {unavailable.map(({ assetId, name, output }) => <p className="hint" key={assetId}>

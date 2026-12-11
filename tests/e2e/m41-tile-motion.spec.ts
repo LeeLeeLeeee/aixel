@@ -86,7 +86,7 @@ test('움직임: 켜기 → 실행 → Codex 무늬 → 재생 → 확정 → �
     await form.getByRole('button', { name: '타일셋', exact: true }).click()
     const pick = form.getByRole('group', { name: '움직임' })
     await pick.getByRole('button', { name: '흐르는 물', exact: true }).click()
-    await expect(form).toContainText('조각 자르기 뒤에 「움직임」 단계가 붙습니다.')
+    await expect(form).toContainText('마무리 뒤에 「움직임」 단계가 붙습니다.')
     await pick.getByRole('button', { name: '없음', exact: true }).click()
 
     await button('강가 풀밭').click()
@@ -99,7 +99,7 @@ test('움직임: 켜기 → 실행 → Codex 무늬 → 재생 → 확정 → �
     await button('받아들이기').click()
 
     const card = page.locator('section.tile-motion-card')
-    await expect(card).toContainText('움직임을 처음 확정할 때까지 게임에는 조각 자르기 판')
+    await expect(card).toContainText('움직임을 처음 확정할 때까지 게임에는 마무리 판')
     await expect(card).toContainText('무늬 없음')
     await card.getByRole('button', { name: 'Codex에 무늬 요청' }).click()
     const use = card.getByRole('button', { name: '후보 1 쓰기' })

@@ -167,7 +167,8 @@ export function Library({ result, onResult, onOpen, onOpenDoc, bodies, onOpenBod
           <div className="page-head">
             <div>
               <h1>{library ? `${library.name} 라이브러리` : '라이브러리'}</h1>
-              <p className="sub">{library ? `${library.root} · 에셋 ${library.assets.length}개` : ' '}</p>
+              {/* M52-9: the folder's own name; the whole path only on hover. */}
+              <p className="sub" title={library?.root}>{library ? `${library.root.split(/[\/\\]/).filter(Boolean).at(-1) ?? library.root} 폴더 · 에셋 ${library.assets.length}개` : ' '}</p>
             </div>
             <button type="button" className="btn" onClick={() => void open()} disabled={opening}>
               {library ? '다른 라이브러리 열기' : '라이브러리 열기'}
@@ -526,6 +527,11 @@ function NewAsset({ root, bodies, characters, onMade, initialDesign, initialBody
     setGameId((id) => r.profiles.some((p) => p.gameId === id) ? id
       : last !== null && (last === '' || r.profiles.some((p) => p.gameId === last)) ? last : r.profiles[0]?.gameId ?? '')
   }, [root])
+  // M52-7: a name typed for one kind (a skill picture set, say) is not the next kind's name.
+  const pickKind = (id: KindId): void => {
+    if (id !== kind) setName('')
+    setKind(id)
+  }
   const chooseGame = (id: string): void => {
     localStorage.setItem(LAST_PROFILE_KEY, id)
     setGameId(id)
@@ -762,7 +768,7 @@ function NewAsset({ root, bodies, characters, onMade, initialDesign, initialBody
       <div className="pill-row">
         {KIND_CARDS.map((card) => (
           <button key={card.id} type="button" className="pill" aria-pressed={kind === card.id} disabled={card.closedWhy !== null}
-            title={card.closedWhy ?? card.examples} onClick={() => setKind(card.id)}>
+            title={card.closedWhy ?? card.examples} onClick={() => pickKind(card.id)}>
             {card.label}
           </button>
         ))}
@@ -775,7 +781,7 @@ function NewAsset({ root, bodies, characters, onMade, initialDesign, initialBody
         <div className="pill-row">
           {EFFECT_MODES.map(([id, label]) =>
             <button key={id} type="button" className="pill" aria-pressed={effectMode === id}
-              onClick={() => { setEffectMode(id); setError(null) }}>{label}</button>)}
+              onClick={() => { if (id !== effectMode) setName(''); setEffectMode(id); setError(null) }}>{label}</button>)}
         </div>
         <p className="hint">{EFFECT_MODES.find(([id]) => id === effectMode)?.[2]}</p>
       </> : null}

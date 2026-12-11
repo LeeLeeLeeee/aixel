@@ -185,7 +185,8 @@ async function upstreamChanges(ctx: StageContext, state: { inputs: InputRef[]; k
     const times = (doc: PixelDocument): number[] => doc.frames.map(({ durationMs }) => durationMs)
     const frameTimes = { before: times(before.document), after: times(after.document) }
     changes.push({ key: inputKey(used), stageId: used.stageId, used, latest, changedCells: changedCells(a, b),
-      ...(hashJson(frameTimes.before) === hashJson(frameTimes.after) ? {} : { frameTimes }) })
+      ...(hashJson(frameTimes.before) === hashJson(frameTimes.after) ? {} : { frameTimes }),
+      ...(compareFinish && { pictures: { used: pngUrl(encodePng(a)), latest: pngUrl(encodePng(b)) } }) })
   }
   return changes
 }

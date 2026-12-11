@@ -14,6 +14,9 @@ import { KIND_STAGE_LABELS } from '../shared/kinds'
 import { RIG_STAGE_LABELS } from '../shared/rig'
 import { TILE_KIND_STAGE_LABELS } from '../shared/tileKinds'
 import type { MigrationHold } from '../shared/migration'
+import { layeredEffectStill } from './layeredBake'
+import type { PixelDocument } from './methods/pixel/document'
+import { decodePng, encodePng } from './png'
 
 /** Stage names people read, as the stage screen shows them (04 손질, 06 부위, 05 마무리). */
 const STAGE_LABELS: Record<string, string> = {
@@ -61,7 +64,7 @@ async function summarize(lib: Library, assetId: string): Promise<AssetSummary> {
     const latest = await stage.latestVersion()
     const shown = draft?.document ?? latest?.document ?? await earlierPicture(asset, exportStage)
     const current = await currentStage(asset, exportStage, latest?.version ?? null, latest ? documentHash(latest.document) : null, draft ? documentHash(draft.document) : null)
-    const preview = shown === null ? null : await method.renderPreview(shown, { blobs: asset.blobs, stage: { asset, id: exportStage } })
+    const preview = shown === null ? null : await effectStill(asset, shown, exportStage) ?? await method.renderPreview(shown, { blobs: asset.blobs, stage: { asset, id: exportStage } })
     const exported = await lastExport(lib, assetId)
     const profile = await assetProfileState(asset)
     const palette = await assetPaletteState(asset)
@@ -158,4 +161,33 @@ function stateText(version: number | null, versionHash: string | null, draftHash
   if (version === null) return draftHash === null ? '빈 에셋' : '작업본 · 확정 전'
   if (draftHash === null || draftHash === versionHash) return `v${version} 확정`
   return `v${version} 확정 · 작업본에 고친 것 있음`
+}
+
+/**
+ * M52-6: an effect's list picture, cut to what it paints (2 cells around) so a few sparks on a 96 canvas do not shrink
+ * to a dot. A layered effect draws its layers (its pixel layers are empty); a value effect its own preview. Null for
+ * other kinds, and when nothing paints.
+ */
+async function effectStill(asset: AssetHandle, doc: unknown, exportStage: StageId): Promise<Buffer | null> {
+  if (asset.meta.kind !== 'effect') return null
+  const pixel = doc as PixelDocument
+  const png = pixel.layered ? await layeredEffectStill(asset, pixel.layered, pixel.palette)
+    : await getMethod(asset.meta.method).renderPreview(doc, { blobs: asset.blobs, stage: { asset, id: exportStage } })
+  return png && trimmed(png)
+}
+
+/** The painted part of a picture with a 2-cell margin, or null when nothing paints. */
+function trimmed(png: Buffer): Buffer | null {
+  const { width, height, data } = decodePng(png)
+  let left = width, top = height, right = -1, bottom = -1
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    if (!data[(y * width + x) * 4 + 3]) continue
+    left = Math.min(left, x); right = Math.max(right, x); top = Math.min(top, y); bottom = Math.max(bottom, y)
+  }
+  if (right < 0) return null
+  left = Math.max(0, left - 2); top = Math.max(0, top - 2); right = Math.min(width - 1, right + 2); bottom = Math.min(height - 1, bottom + 2)
+  const w = right - left + 1, h = bottom - top + 1
+  const out = new Uint8Array(w * h * 4)
+  for (let y = 0; y < h; y++) out.set(data.subarray(((top + y) * width + left) * 4, ((top + y) * width + left + w) * 4), y * w * 4)
+  return encodePng({ width: w, height: h, data: out })
 }

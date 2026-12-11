@@ -168,6 +168,11 @@ export interface UpstreamChange {
   frameTimes?: { before: number[]; after: number[] }
   /** M10f: said instead of the cell count, e.g. an 08's direction the new 07 no longer draws. */
   note?: string
+  /**
+   * M52: the two pictures compared (PNG data URLs), when the input stage's version previews are not them: a layered
+   * prop's 레이어 편집 versions preview their base only, while 마무리 compares the layers laid on it.
+   */
+  pictures?: { used: string; latest: string }
 }
 
 /**

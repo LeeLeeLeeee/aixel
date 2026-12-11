@@ -120,7 +120,7 @@ describe.skipIf(!pythonPath)('움직임 단계', () => {
     const panel = first.kindPanel?.tileMotion
     expect(panel?.motion).toMatchObject({ side: 'lower', direction: 'down', cuts: 8, loopMs: 1600, pattern: null })
     expect(panel?.motion.mask).not.toBeNull()
-    expect(panel?.exportNote).toContain('조각 자르기 판')
+    expect(panel?.exportNote).toContain('마무리 판')
     expect(first.confirmWhy).not.toBeNull()
 
     const size = tileMotionPatternSize(settings)
