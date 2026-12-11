@@ -12,7 +12,7 @@ import { motionLength, type MotionDoc } from '../../shared/mannequinMotion'
 import {
   basisOf, clampValue, defaultValues, followsValues, matchedParts, templateMotion, templatesFor, type MotionTemplate, type TemplateValue
 } from '../../shared/motionTemplates'
-import { freeName, libraryCardLine } from './pickCards'
+import { libraryCardLine, pickedName } from './pickCards'
 import { HELD_ARMS, HELD_ARM_WORDS, heldArmLine, holdModelPose, holdsArmIn, type HeldArm } from '../../shared/heldArm'
 import type { MotionSummary, PickInfo, PickStep, PickTry } from '../../shared/motions'
 import { wordJosa } from '../../shared/korean'
@@ -198,8 +198,8 @@ export function MotionPicker({ root, assetId, pick, motions, runs, onStage, onOp
   const doc = card?.doc ?? null
   const count = doc?.cuts.length ?? 0
   const cut = Math.min(cutIndex, Math.max(0, count - 1))
-  // M51: a 기본 동작 is also saved in the library, so its name skips the library's too (no 「걷기 2 2」 there).
-  const name = nameOverride ?? (card ? freeName(card.doc.name, [...motions.map((m) => m.name), ...(card.template ? pick.libraryNames ?? [] : [])]) : '')
+  // W55b: named past this character's motions only; the game knows 「걷기」, not 「걷기 2」. The library numbers its own copy.
+  const name = nameOverride ?? (card ? pickedName(card.doc.name, motions) : '')
   const job = pick.jobs.find((j) => j.name.toLowerCase() === name.trim().toLowerCase()) ?? null
   const going = pick.jobs.some((j) => j.running)
   // 리뷰 1: a press of this card's motion that did not finish is gone on with by its own 「이어서 짓기」, not by this name.

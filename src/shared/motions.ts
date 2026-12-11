@@ -207,8 +207,6 @@ export interface PickInfo {
   jobs: (PickJob & { steps?: PickStep[]; running?: boolean })[]
   /** M51 「들고 있는 팔」 on the latest 06: chosen or guessed; absent for a body without two arms. */
   held?: HeldArmChoice
-  /** M51: the library's motion names (lower case), so a 기본 동작 is named as none of them and keeps its name there. */
-  libraryNames?: string[]
 }
 
 /** 「이 캐릭터에 짓기」: the name and either a 동작 틀's motion (its values in `from`) or a confirmed library motion. */

@@ -16,7 +16,7 @@ import { HELD_ARMS, type HeldArm } from '../../shared/heldArm'
 import { RUN_TOOL_LABELS } from '../../shared/runs'
 import type { AssetHandle } from '../asset'
 import { exists, readJson, writeJsonAtomic } from '../fsx'
-import { addLibraryMotion, dropNewLibraryMotion, keyEditLibraryMotion, libraryMotionNames, libraryVersionInfo, libraryVersions, readLibraryVersion } from '../mannequinLibrary'
+import { addLibraryMotion, dropNewLibraryMotion, keyEditLibraryMotion, libraryVersionInfo, libraryVersions, readLibraryVersion } from '../mannequinLibrary'
 import type { PixelDocument } from '../methods/pixel/document'
 import { mannequinLayer } from '../methods/pixel/mannequin'
 import { PREVIEW_KINDS, renderFrame } from '../methods/pixel/render'
@@ -137,7 +137,7 @@ export async function pickInfo(asset: AssetHandle): Promise<PickInfo | undefined
   const parts = await new StageStore<PixelDocument>(asset, PARTS).latestVersion()
   const held = await heldArmOf(asset, parts ? rigLayer(parts.document) : undefined)
   return { ...model, directions, ready, options, why: ready[2].version === null ? '부위를 확정하면 이 캐릭터에 지을 수 있습니다' : null, jobs,
-    ...(held ? { held } : {}), libraryNames: [...await libraryMotionNames(asset.lib)] }
+    ...(held ? { held } : {}) }
 }
 
 /**

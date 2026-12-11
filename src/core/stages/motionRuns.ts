@@ -299,6 +299,24 @@ export async function runHoldMotion(prepared: PreparedMotionRun, folder: string,
   return { document, checks: [], proposals: [] }
 }
 
+/** M51: a basic motion that left the held arm as drawn says so in its notes (`heldArmNote`). */
+const heldStill = (settings: MotionSettings): boolean => !!settings.model?.notes.some((note) => note.includes('그린 자세 그대로 두고 흔들지 않습니다'))
+
+/**
+ * The 자세 검토 before a rig motion's first build. The pictures first: the reviewer says what each cut shows before it
+ * reads what was asked (흠 24). W55b: it refuses only a motion that does not read as asked; drawing flaws are fixed after
+ * the cuts are built (손질, 새로 그릴 모양), so they go in the note and do not stop the build.
+ */
+export function poseReviewPrompt(request: Pick<MotionSettings['request'], 'name' | 'description'>, held: boolean): string {
+  return [
+    '먼저 자세 그림(sheet.png)과 기준 그림(base.png)을 열어, 요청을 읽기 전에 컷마다 무엇이 보이는지 판단하세요. 팔다리와 실루엣이 읽히는지, 기준 그림의 부위 모양이 그대로인지 봅니다.',
+    `그다음 요청한 동작과 맞는지 견줍니다. 요청: 「${request.name}」 ${request.description}`,
+    ...(held ? ['물건을 든 팔은 일부러 그린 자세 그대로 둡니다. 그 팔이 흔들리지 않는 것은 문제가 아닙니다.'] : []),
+    'ok는 컷을 이어 보았을 때 요청한 동작으로 읽히는지만 판단합니다. 자세가 요청과 다르거나 움직임이 너무 작아 동작으로 읽히지 않으면 false입니다. 부위 모양이 깨지거나 조각이 튀어나온 것처럼 그림을 다듬어 고칠 흠은 컷을 지은 뒤 손질에서 고치므로, ok를 false로 하지 말고 note에 적으세요.',
+    'JSON 객체 하나로 답하세요. 형식은 {"ok":true,"note":"그림에서 본 것과 판단한 이유"}입니다.'
+  ].join('\n')
+}
+
 export async function prepareMotionCli(prepared: PreparedMotionRun, folder: string) {
   if (prepared.aiDraft?.from === 'draft') return null
   const short = shortParts(prepared.task)
@@ -312,10 +330,7 @@ export async function prepareMotionCli(prepared: PreparedMotionRun, folder: stri
     const images = await planRigMotion(await rigBuildInput(prepared), join(folder, 'rig'), prepared)
     return {
       images, imagesOnly: true,
-      // The pictures first: the reviewer says what each cut shows before it reads what was asked (흠 24).
-      prompt: `먼저 자세 그림(sheet.png)과 기준 그림(base.png)을 열어, 요청을 읽기 전에 컷마다 무엇이 보이는지 판단하세요. 팔다리와 실루엣이 읽히는지, 기준 그림의 부위 모양이 그대로인지 봅니다.
-그다음 요청한 동작과 맞는지 견줍니다. 요청: 「${prepared.settings.request.name}」 ${prepared.settings.request.description}
-JSON 객체 하나로 답하세요. 형식은 {"ok":true,"note":"그림에서 본 것과 판단한 이유"}입니다.`
+      prompt: poseReviewPrompt(prepared.settings.request, heldStill(prepared.settings))
     }
   }
   if (cutIds(prepared.task).length && !prepared.selectedRows) return null

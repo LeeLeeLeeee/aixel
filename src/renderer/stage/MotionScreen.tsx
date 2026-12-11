@@ -169,7 +169,7 @@ function NoRig({ addRig, onTouch }: { addRig: NonNullable<MotionList['addRig']>;
   return (
     <section className="motion-card motion-request" aria-label="기본 동작">
       <h1>기본 동작</h1>
-      <p className="hint">기본 걷기와 뛰기는 부위 리그와 모형이 있어야 씁니다. {addRig === 'model'
+      <p className="hint">기본 동작은 부위 리그와 모형이 있어야 씁니다. {addRig === 'model'
         ? '손질 단계 위 줄의 「모형 단계 더하기」로 몸 틀을 고르면, 그 자리에 「부위 리그 더하기」가 생깁니다.'
         : '손질 단계 위 줄의 「부위 리그 더하기」로 더할 수 있습니다.'}</p>
       <div className="motion-actions"><button type="button" className="btn btn-sm" onClick={onTouch}>손질 단계로 가기</button></div>

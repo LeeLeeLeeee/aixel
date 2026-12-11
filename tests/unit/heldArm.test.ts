@@ -9,7 +9,7 @@ import type { RigPartLayer } from '../../src/core/methods/pixel/document'
 import { heldArmOf } from '../../src/core/stages/heldArm'
 import { motionSourceLine } from '../../src/core/stages/modelMotion'
 import { sendCardTitle } from '../../src/renderer/stage/stageModel'
-import { freeName } from '../../src/renderer/stage/pickCards'
+import { freeName, pickedName } from '../../src/renderer/stage/pickCards'
 import type { MotionDoc } from '../../src/shared/mannequinMotion'
 import { tempDir } from './helpers'
 
@@ -80,8 +80,8 @@ describe('M51 the held item from the design request', () => {
   })
 
   it('says what the motion does with it', () => {
-    expect(heldArmNote({ arm: 'right', guessed: true, item: '횃불' })).toBe('횃불을 든 오른팔은 기본 걷기와 뛰기에서 그린 자세 그대로 두고 흔들지 않습니다. 몸보다 앞에 그려 횃불이 가려지지 않습니다.')
-    expect(heldArmNote({ arm: 'both', guessed: false, item: null })).toBe('들고 있는 두 팔은 기본 걷기와 뛰기에서 그린 자세 그대로 두고 흔들지 않습니다. 몸보다 앞에 그려 든 물건이 가려지지 않습니다.')
+    expect(heldArmNote({ arm: 'right', guessed: true, item: '횃불' })).toBe('횃불을 든 오른팔은 기본 걷기, 뛰기, 대기에서 그린 자세 그대로 두고 흔들지 않습니다. 몸보다 앞에 그려 횃불이 가려지지 않습니다.')
+    expect(heldArmNote({ arm: 'both', guessed: false, item: null })).toBe('들고 있는 두 팔은 기본 걷기, 뛰기, 대기에서 그린 자세 그대로 두고 흔들지 않습니다. 몸보다 앞에 그려 든 물건이 가려지지 않습니다.')
     expect(heldArmNote({ arm: 'none', guessed: false, item: '횃불' })).toBe('들고 있는 팔이 없어 걷기와 뛰기에서 두 팔 모두 동작의 팔 흔들기대로 흔들립니다.')
     expect(heldArmLine({ arm: 'right', guessed: true, item: '횃불' })).toMatch(/^「횃불」을 보고 앱이 골라 두었습니다\. 횃불을 든 오른팔은 .* 새로 짓는 동작부터 따릅니다\.$/)
   })
@@ -90,10 +90,15 @@ describe('M51 the held item from the design request', () => {
 const FROM = { template: 'humanoid-walk', version: 1, values: {} } as unknown as NonNullable<MotionDoc['from']>
 
 describe('M51 흠: words on the motion and send screens', () => {
-  it('a 기본 동작 is named past the character\'s and the library\'s motions, so the library keeps its name', () => {
+  it('a name is numbered past the names taken', () => {
     expect(freeName('걷기', ['걷기'])).toBe('걷기 2')
     expect(freeName('걷기', ['걷기', '걷기 2'])).toBe('걷기 3')
     expect(freeName('뛰기', ['걷기'])).toBe('뛰기')
+  })
+
+  it('W55b: 동작 고르기는 이 캐릭터의 동작만 피해 이름을 지어, 둘째 캐릭터의 걷기도 「걷기」다', () => {
+    expect(pickedName('걷기', [])).toBe('걷기')
+    expect(pickedName('걷기', [{ name: '걷기' }])).toBe('걷기 2')
   })
 
   it('a 기본 동작 saved as 「걷기 2」 says why it has a number', () => {

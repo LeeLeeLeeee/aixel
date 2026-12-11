@@ -58,7 +58,7 @@ it('keeps the choice committed from a second picker while the first picker build
   expect(asset.meta.heldArm).toBe('left')
   // The walk from a 동작 틀 still keeps the arm chosen when it started (오른팔) as drawn.
   const built = (await findMotions(asset)).find(({ settings }) => settings.request.name === '동시에 걷기')!.settings
-  expect(built.model?.notes.join(' ')).toContain('오른팔은 기본 걷기와 뛰기에서 그린 자세 그대로')
+  expect(built.model?.notes.join(' ')).toContain('오른팔은 기본 걷기, 뛰기, 대기에서 그린 자세 그대로')
   expect(built.plan.rig!.poses.every((pose) => pose.ik?.arm_r === undefined)).toBe(true)
 }, 60_000)
 

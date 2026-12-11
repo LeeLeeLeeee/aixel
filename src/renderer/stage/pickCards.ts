@@ -11,12 +11,18 @@ export function libraryCardLine(option: Pick<PickOption, 'version' | 'fromTempla
 }
 
 /**
- * The name a motion gets in 동작 고르기: its own name, numbered past the names in `taken` (the character's motions and,
- * for a 기본 동작 saved in the library as well, the library's; M51).
+ * The name a motion gets in 동작 고르기: its own name, numbered past the names in `taken` (the character's motions).
+ * W55b: not past the library's, so a second character's walk is 「걷기」 as the game expects; the library copy of a
+ * 기본 동작 gets its own number when saved (`addLibraryMotion`).
  */
 export function freeName(base: string, taken: string[]): string {
   const used = new Set(taken.map((name) => name.toLowerCase()))
   let name = base.slice(0, 80)
   for (let n = 2; used.has(name.toLowerCase()); n++) name = `${base.slice(0, 80 - ` ${n}`.length)} ${n}`
   return name
+}
+
+/** W55b: the name 동작 고르기 offers for a card: past this character's motions only, never the library's. */
+export function pickedName(base: string, motions: readonly { name: string }[]): string {
+  return freeName(base, motions.map((m) => m.name))
 }
