@@ -334,6 +334,8 @@ contextBridge.exposeInMainWorld('aixelPropTemplates', propTemplatesApi)
 const effectTemplatesApi: AixelEffectTemplatesApi = {
   list: (root) => ipcRenderer.invoke(EFFECT_TEMPLATES_IPC.list, root),
   saveFrom: (root, input) => ipcRenderer.invoke(EFFECT_TEMPLATES_IPC.saveFrom, root, input),
+  rename: (root, id, name) => ipcRenderer.invoke(EFFECT_TEMPLATES_IPC.rename, root, id, name),
+  move: (root, id, by) => ipcRenderer.invoke(EFFECT_TEMPLATES_IPC.move, root, id, by),
   remove: (root, id) => ipcRenderer.invoke(EFFECT_TEMPLATES_IPC.remove, root, id)
 }
 
