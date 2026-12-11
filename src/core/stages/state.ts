@@ -39,7 +39,7 @@ import { stageCheckRule } from './stageCheckTable'
 import { partNamesIn } from '../methods/pixel/rigNames'
 import { MANNEQUIN_STAGE, modelView } from '../../shared/mannequin'
 import { assetBodyPlan, isBuiltInBodyPlan } from '../../shared/bodyPlan'
-import { initialFit, mannequinChecks, mannequinLayer } from '../methods/pixel/mannequin'
+import { MANNEQUIN_CHECK_LABELS, MANNEQUIN_REASON_CHECKS, drawPoseFit, mannequinChecks, mannequinLayer } from '../methods/pixel/mannequin'
 import { blockingChecks, staleChecks } from './recheck'
 import { holdWhy, readHold, refuseHeld } from '../migrationHold'
 import { readCharacterElevation, saveCharacterElevation } from '../library'
@@ -328,7 +328,7 @@ export async function inputDraft(ctx: StageContext, inputs: InputRef[]): Promise
   return durationMs ? { ...document, frames: document.frames.map((frame, i) => i === 0 ? { ...frame, durationMs } : frame) } : document
 }
 
-/** M10a 모형: the 04 picture plus one rig-part layer holding the model, fitted to the picture's box from the game's view. */
+/** M10a 모형: the 04 picture plus one rig-part layer holding the model; M50: in its 그리기 자세, placed on the picture. */
 async function mannequinDraft(ctx: StageContext, touch: PixelDocument): Promise<PixelDocument> {
   // M11b: the plan and version the asset names (design v4 2-9), so a later version never changes a new draft.
   const template = assetBodyPlan(ctx.asset.meta)
@@ -338,7 +338,7 @@ async function mannequinDraft(ctx: StageContext, touch: PixelDocument): Promise<
   // M10f: the height angle last picked for this game's characters, when there is one (design 6-3).
   const gameId = ctx.asset.meta.profile?.gameId
   const picked = gameId ? await readCharacterElevation(ctx.asset.lib, gameId) : null
-  const fit = initialFit(template, picked === null ? view : { ...view, elevation: picked }, await body(ctx.asset, touch))
+  const fit = drawPoseFit(template, picked === null ? view : { ...view, elevation: picked }, await body(ctx.asset, touch))
   const layer = { id: 'mannequin', name: '모형', visible: true, kind: 'rig-part' as const, parts: [], shapes: [], frames: {}, mannequin: fit }
   return { ...touch, layers: [...touch.layers, layer] }
 }
@@ -524,7 +524,7 @@ async function modelChecks(ctx: StageContext, doc: PixelDocument): Promise<Stage
   const picture = await body(ctx.asset, doc)
   return mannequinChecks(found.layer.mannequin, picture).map((check) => ({
     ...rigCheck(`mannequin-${check.id}`, check.ok, check.text, check.level === 'block' ? 'block' : 'notice'),
-    label: { canvas: '캔버스 안', overlap: '그림 위 모형', top: '머리 줄', bottom: '발 줄' }[check.id],
+    label: MANNEQUIN_CHECK_LABELS[check.id],
     frameId: doc.frames[0].id
   }))
 }
@@ -627,11 +627,12 @@ async function viewUnheld(ctx: StageContext): Promise<StageView> {
   }
   const failedChecks = artifacts.checks.filter((check) => check.level === 'block' && !check.ok)
   const blocked = failedChecks.length
-  const reasonChecks = isTileKindStage(ctx.id) ? REASON_CONFIRMABLE_CHECKS[ctx.id] : []
+  const reasonChecks: readonly string[] = isTileKindStage(ctx.id) ? REASON_CONFIRMABLE_CHECKS[ctx.id] : ctx.id === MANNEQUIN_STAGE ? MANNEQUIN_REASON_CHECKS : []
   const confirmReason = blocked > 0 && failedChecks.every(({ id }) => reasonChecks.includes(id)) &&
     (ctx.id !== '05-material' || (subject?.finish?.kind === 'material' && subject.finish.route === 'drafts'))
     ? { checks: [...new Set(failedChecks.map(({ id }) => id))], text: ctx.id === '05-tileset' ? '이웃 타일의 경계가 맞지 않는 곳이 있습니다. 그대로 확정하려면 까닭을 적어 주세요.'
-      : ctx.id === TILESET_MOTION_STAGE ? '움직임 경계나 멈춘 경계가 맞지 않는 곳이 있습니다. 그대로 확정하려면 까닭을 적어 주세요.' : '이음새 실패가 있습니다. 그대로 확정하려면 까닭을 적어 주세요.' } : undefined
+      : ctx.id === TILESET_MOTION_STAGE ? '움직임 경계나 멈춘 경계가 맞지 않는 곳이 있습니다. 그대로 확정하려면 까닭을 적어 주세요.'
+        : ctx.id === MANNEQUIN_STAGE ? '모형 다리가 그림과 맞지 않습니다. 「AI로 모형 맞추기」나 「모형 맞추기」로 고치거나, 정말 맞출 수 없는 그림이면 까닭을 적고 확정해 주세요.' : '이음새 실패가 있습니다. 그대로 확정하려면 까닭을 적어 주세요.' } : undefined
   const startedFrom = sameOrigin && latest ? versionRef(ctx.asset, latest) : origin?.startedFrom ??
     (latest ? versionRef(ctx.asset, latest) : null)
   let changed = 0

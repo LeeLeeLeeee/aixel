@@ -1,3 +1,5 @@
+import { drawPose } from '../../src/shared/drawPose'
+import { latestBodyPlan } from '../../src/shared/bodyPlan'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -37,7 +39,8 @@ function box(): Rgba {
 async function character(lib: Library): Promise<string> {
   const { asset } = await createCharacter(lib.root, { name: '모형 두발', request: '오른쪽을 보는 사람', gameId: null, partRig: 'biped', mannequin: true })
   const target = (stageId: string) => ({ root: lib.root, assetId: asset.meta.assetId, stageId })
-  const fit: MannequinFit = { ...initialFit('humanoid', { azimuth: 270, elevation: 0 }, box()), rest: {} }
+  // M50: the 04 picture and the model in the 그리기 자세, so the far leg shows and the leg checks pass.
+  const fit: MannequinFit = { ...initialFit('humanoid', { azimuth: 270, elevation: 0 }, box()), rest: drawPose(latestBodyPlan('humanoid')!, { azimuth: 270, elevation: 0 }) }
   const picture = guideImage(fit, fit.rest, 64, 64, { joints: false })
   const colors = new Set<string>()
   for (let i = 0; i < picture.data.length; i += 4) if (picture.data[i + 3]) colors.add(`#${[0, 1, 2].map((c) => picture.data[i + c].toString(16).padStart(2, '0')).join('')}`)

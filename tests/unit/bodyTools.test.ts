@@ -164,7 +164,10 @@ describe('M12d 06에서 몸 틀까지 (D4)', () => {
     await usePlanForCharacter(lib, id)
     expect((await openBodyPlan(lib, id)).version).toBe(1)
     const stage = { root: lib.root, assetId, stageId: MANNEQUIN_STAGE }
-    await confirmStage(stage, (await openStage(stage)).draft!.documentHash)
+    // M50: this model's legs do not lie on the mouse picture (the plan made from parts is the subject here), so it is
+    // confirmed with a reason.
+    const opened = await openStage(stage)
+    await confirmStage(stage, opened.draft!.documentHash, opened.confirmReason && { reason: '몸 틀 흐름 시험', checks: opened.confirmReason.checks })
     const after = await openAsset(lib, assetId)
     expect(after.meta.bodyPlan).toEqual({ id, version: 1 })
     expect(assetBodyPlan(after.meta)).toEqual({ template: id, templateVersion: 1 })

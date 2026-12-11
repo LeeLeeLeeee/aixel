@@ -67,7 +67,7 @@ export async function partsInputFrom(layer: RigPartLayer, frameId: string, blobs
 }
 
 /** The camera the character's 모형 uses, or would use (mannequinDraft): the game view and its last height angle. */
-async function characterView(asset: AssetHandle): Promise<MannequinFit['view']> {
+export async function characterView(asset: AssetHandle): Promise<MannequinFit['view']> {
   if (asset.meta.mannequin) {
     const stage = new StageStore<PixelDocument>(asset, MANNEQUIN_STAGE)
     const doc = (await stage.readDraft().catch(() => null))?.document ?? (await stage.latestVersion())?.document

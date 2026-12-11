@@ -1,0 +1,17 @@
+{
+ "template": "humanoid",
+ "templateVersion": 1,
+ "body": {},
+ "joints": {},
+ "extras": [],
+ "rest": {},
+ "view": {
+  "azimuth": 270,
+  "elevation": 0
+ },
+ "scale": 60,
+ "ground": {
+  "x": 24.255,
+  "y": 63
+ }
+}

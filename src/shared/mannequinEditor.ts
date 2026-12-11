@@ -54,6 +54,8 @@ export type MannequinEditorAction =
   | { type: 'undo' | 'redo'; hash: string; id: string }
   /** M11f: 「새 판 받기」, 「이 캐릭터용 몸 틀 만들기」. */
   | { type: 'takePlan' | 'copyPlan'; hash: string }
+  /** M50: 「그리기 자세에서 다시」: the plan's 그리기 자세, placed on the picture again; 체형 and 관절 stay. */
+  | { type: 'drawPose'; hash: string }
 
 /** 「자세 PNG 저장」: the guide of one pose (part colours, joint dots), 1x or 4x, alone or over the 04 picture. */
 export interface MannequinPngRequest {

@@ -16,6 +16,8 @@ import { acceptPixelStage, appendDesignCandidates, confirmStage, createCharacter
 import { createKindAsset } from '../../src/core/stages/kinds'
 import { pixelDocument } from '../../src/core/stages/pictures'
 import { MANNEQUIN_STAGE } from '../../src/shared/mannequin'
+import { drawPose } from '../../src/shared/drawPose'
+import { latestBodyPlan } from '../../src/shared/bodyPlan'
 import type { PaintDocument, PaintStageId } from '../../src/shared/paint'
 import type { AixelRunsApi, RunTask } from '../../src/shared/runs'
 import { SCENE_STAGES, type SceneDocument } from '../../src/shared/scene'
@@ -91,7 +93,8 @@ async function rigCharacter(lib: Library, temp: string): Promise<AssetHandle> {
   const id = asset.meta.assetId
   const silhouette = blankImage(64, 64)
   for (let y = 6; y < 60; y++) for (let x = 26; x < 38; x++) setPixel(silhouette, x, y, RED)
-  const fit = initialFit('humanoid', { azimuth: 270, elevation: 0 }, silhouette)
+  // M50: the picture and the model in the 그리기 자세 (차렷 from the side hides the far leg and stops confirming).
+  const fit = { ...initialFit('humanoid', { azimuth: 270, elevation: 0 }, silhouette), rest: drawPose(latestBodyPlan('humanoid')!, { azimuth: 270, elevation: 0 }) }
   const drawn = guideImage(fit, fit.rest, 64, 64, { joints: false })
   const pixels = Buffer.from(drawn.data)
   const colors = new Set<string>()

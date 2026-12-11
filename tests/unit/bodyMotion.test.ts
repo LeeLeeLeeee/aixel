@@ -8,7 +8,7 @@ import { keptPose, motionForBody, motionMatch, motionPose, rootCellsPerUnit, whe
 import { bodyMotionDefaults } from '../../src/shared/bodyMotionDefaults'
 import { builtInBodyPlanSource, readBodyPlan, registerBodyPlans } from '../../src/shared/bodyPlan'
 import { editStructure, type BodyPlanStructureEdit } from '../../src/shared/bodyPlanEdit'
-import { plantedParts, previewFit } from '../../src/shared/mannequinMotion'
+import { cutPose, defaultMotions, plantedParts, previewFit } from '../../src/shared/mannequinMotion'
 import vehicle from '../../src/shared/bodies/vehicle.v1.json'
 import fish from '../../src/shared/bodies/fish.v1.json'
 import { partLowest, posedModel } from '../../src/shared/mannequinModel'
@@ -32,11 +32,27 @@ function project(fit: ReturnType<typeof modelFit>, motion: MotionDoc) {
   return modelPlan(fit, motion, { skeleton, parts: skeleton.bones.map(({ id, parent }) => ({ id, parent })) })
 }
 
+describe('M50 기본 동작이 모형 자세를 지킵니다', () => {
+  it('팔을 옆으로 30° 벌린 사람형 모형에 기본 걷기를 지으면 모든 컷의 팔 옆 벌림이 30°이고, 다리 들기는 걷기 키 값 그대로입니다', () => {
+    const walk = defaultMotions('humanoid').find(({ id }) => id === 'humanoid-walk')!.doc
+    const used = new Set(Object.values(walk.keys).flatMap(({ pose }) => Object.keys(pose)))
+    expect(used.has('arm_r_up.spread')).toBe(false)
+    const fit = { ...modelFit('humanoid', 270), rest: { 'arm_r_up.spread': 30, 'leg_l_up.raise': 10 } }
+    const out = motionForBody(walk, fit)
+    walk.cuts.forEach((_, i) => {
+      const pose = cutPose(out, i)
+      expect(pose['arm_r_up.spread']).toBe(30)
+      expect(pose['leg_l_up.raise'] ?? 0).toBe(cutPose(walk, i)['leg_l_up.raise'] ?? 0)
+    })
+  })
+})
+
 describe('몸에 맞는 기본 동작', () => {
   it('같은 틀의 동작: 동작이 움직이지 않는 관절만 캐릭터 기준 자세를 깔고, 움직이는 관절의 빈 값은 0 (M12d 검토 1-3)', () => {
     const fishMotion = builtInMotion('fish')
-    // The app's own plans keep their saved motions' reading (리뷰 높음 1); a plan of the person's own gets the rest pose.
-    expect(motionForBody(fishMotion, { ...modelFit(fishMotion.template, 270), rest: { 'tail.unmoved': 7 } })).toBe(fishMotion)
+    // M50: the app's own plans read the rest pose the same way as a plan of the person's own.
+    const builtIn = motionForBody(fishMotion, { ...modelFit(fishMotion.template, 270), rest: { 'tail.unmoved': 7 } })
+    for (const [id, key] of Object.entries(builtIn.keys)) expect(key.pose).toEqual({ 'tail.unmoved': 7, ...fishMotion.keys[id].pose })
     registerBodyPlans([readBodyPlan({ ...fish, id: 'own-fish', version: fishMotion.templateVersion }, '내 물고기')])
     const source = { ...fishMotion, template: 'own-fish' }
     const moved = new Set(Object.values(source.keys).flatMap(({ pose }) => Object.keys(pose)))

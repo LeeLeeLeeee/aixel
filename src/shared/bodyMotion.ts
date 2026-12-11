@@ -86,15 +86,17 @@ export function motionMatch(motion: MotionDoc, fit: MannequinFit) {
 export function motionForBody(motion: MotionDoc, fit: MannequinFit, match = motionMatch(motion, fit)): MotionDoc {
   if (match.problem) throw new Error(match.problem)
   // M12d (검토 1-3): on the same plan, joints the motion never moves keep the character's rest pose (a tail a walk leaves
-  // alone); a joint the motion moves reads a missing value as 0 in each key, as the motion was made. The app's own
-  // 사람형 and 네발 keep the reading their saved motions were made with (리뷰 높음 1): only a plan of the person's own.
+  // alone); a joint the motion moves reads a missing value as 0 in each key, as the motion was made.
   // M13e 리뷰 중간 2: so does a motion of theirs on a character's unchanged copy of them; the same body on another plan
   // name keeps its keys and takes the character's plan name, as a motion moved across plans does.
+  // M50 (m50-design 2판 6번): the app's own 사람형 and 네발 read the same way, so a walk keeps the 모형's arm 옆 벌림
+  // (a raised torch) instead of setting it back to 0. Built motions change only when built again.
   if (match.same) {
     const on = samePlan(motion, fit) ? motion : { ...motion, template: fit.template, templateVersion: fit.templateVersion }
-    if (isBuiltInBodyPlan(motion.template)) return on
     const moved = new Set(Object.values(motion.keys).flatMap(({ pose }) => Object.keys(pose)))
-    const still = Object.fromEntries(Object.entries(fit.rest).filter(([name]) => !moved.has(name)))
+    // The app's walks keep their root as made: a rest pose standing raised (root.y) must not lift every cut (리뷰 중간 2).
+    const builtIn = isBuiltInBodyPlan(motion.template)
+    const still = Object.fromEntries(Object.entries(fit.rest).filter(([name]) => !moved.has(name) && !(builtIn && name.startsWith('root.'))))
     if (!Object.keys(still).length) return on
     return { ...on, keys: Object.fromEntries(Object.entries(motion.keys).map(([id, key]) => [id, { ...key, pose: { ...still, ...key.pose } }])) }
   }

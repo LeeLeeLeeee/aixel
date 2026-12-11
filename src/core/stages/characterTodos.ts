@@ -1,5 +1,6 @@
 import { join } from 'node:path'
 import { RUN_TOOL_LABELS } from '../../shared/runs'
+import { MANNEQUIN_REASON_CHECKS, MANNEQUIN_STAGE } from '../../shared/mannequin'
 import type { CharacterTodo, CharacterTodosView } from '../../shared/characterTodos'
 import { DIRECTION_WORDS } from '../../shared/rig'
 import type { StageCheck, StageDef, StageTarget } from '../../shared/stages'
@@ -27,8 +28,11 @@ async function stageTodos(asset: AssetHandle, def: StageDef): Promise<CharacterT
   const draft = await stage.hasDraft() ? await stage.readDraft() : null
   if (!draft || draft.origin?.pending) return []
   const latest = await stage.latestVersion()
-  if (latest?.documentHash === documentHash(draft.document)) return []
-  const { checks } = await stageChecks(ctx, draft.document, draft.origin?.inputs ?? latest?.inputs ?? [])
+  const confirmed = latest?.documentHash === documentHash(draft.document)
+  // M50: a 모형 confirmed by the old 자동 맞춤 (차렷, the far leg hidden) still shows when it fails the leg checks.
+  if (confirmed && def.id !== MANNEQUIN_STAGE) return []
+  const all = (await stageChecks(ctx, draft.document, draft.origin?.inputs ?? latest?.inputs ?? [])).checks
+  const checks = confirmed ? all.filter(({ id }) => (MANNEQUIN_REASON_CHECKS as readonly string[]).includes(id)) : all
   const { frames } = draft.document
   return checks.flatMap((check: StageCheck): CharacterTodo[] => {
     if (check.ok) return []
@@ -39,8 +43,8 @@ async function stageTodos(asset: AssetHandle, def: StageDef): Promise<CharacterT
     return [{
       id: `${def.id}:${checkKey}`, status: check.level, stageId: def.id, stage: def.label,
       ...(index >= 0 && { cut: String(index + 1) }),
-      problem: `${check.label} · ${check.text}${check.amount ? ` (${check.amount})` : ''}`,
-      remedy: def.editable ? '편집기에서 손질' : '단계에서 검사 결과 보기',
+      problem: confirmed ? `확정한 모형이 그림과 어긋납니다: ${check.text}` : `${check.label} · ${check.text}${check.amount ? ` (${check.amount})` : ''}`,
+      remedy: def.id === MANNEQUIN_STAGE && (MANNEQUIN_REASON_CHECKS as readonly string[]).includes(check.id) ? '단계에서 AI로 모형 맞추기' : def.editable ? '편집기에서 손질' : '단계에서 검사 결과 보기',
       group: { key: `check:${check.id}`, label: check.label },
       focus: { kind: 'check', checkKey, frameId, editor: def.editable,
         ...(point && frameId && { cell: { frameId, x: point.x, y: point.y, partId: null } }) }

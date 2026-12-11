@@ -1,9 +1,11 @@
 import { execFile } from 'node:child_process'
 import { openBodyPlan, startBodyPlan } from '../bodyPlanLibrary'
-import { partsSourceProblem, partsText, readPartsSource } from '../partsToBody'
+import { characterView, partsSourceProblem, partsText, readPartsSource } from '../partsToBody'
+import { drawPoseGuidePng, mannequinDesignRule } from '../methods/pixel/mannequin'
+import { assetBodyPlan, bodyPlanFor } from '../../shared/bodyPlan'
 import { lstat, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { basename, join, resolve } from 'node:path'
 import { promisify } from 'node:util'
 import { REPEAT_LABELS } from '../../shared/tileKinds'
 import { DIRECTIONS_STAGE, partsStageDirection } from '../../shared/rig'
@@ -856,6 +858,15 @@ export async function prepareDesignRun(prepared: PreparedStageRun, dir: string):
     const picture = output.shape === 'picture-set' && output.set.directions.find(({ id }) => id === direction)?.frames[frame]
     if (!picture) throw new Error('고른 디자인 입력에 시작 그림이 없습니다.')
     await addReference('디자인 입력 시작 그림', 'design-input.png', await source.blobs.get(picture.blob))
+  }
+  // M50: a character with a 모형 is drawn in its 그리기 자세 (m50-design 2판 4번). Not with a design input picture (two
+  // pose references) nor on 칠한 곳만 다시 (keep everything outside the marks); such a picture meets the 모형 checks later.
+  const painted = prepared.task.kind === 'redo' && prepared.task.redo?.kind === 'painted'
+  const designInput = prepared.inputs.some((pin) => isAssetInputRef(pin) && pin.slot === 'design')
+  const plan = asset.meta.kind === 'character' && asset.meta.mannequin ? assetBodyPlan(asset.meta) : null
+  if (plan && !painted && !designInput) {
+    await addReference('마네킹 자세', 'mannequin.png', drawPoseGuidePng(bodyPlanFor(plan), await characterView(asset)))
+    rules.push(mannequinDesignRule(basename(refs[refs.length - 1].file)))
   }
   if (design.fromCandidate) {
     const candidate = (await readCandidates(asset)).find(({ id }) => id === design.fromCandidate)

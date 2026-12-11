@@ -1,7 +1,7 @@
 import type { InputVersionRef, StageGraph, StageVersionRow, StageView, UpstreamChange } from '../../shared/stages'
 import type { RunResult, RunView } from '../../shared/runs'
 import { DIRECTIONS_STAGE, RIG_STAGES } from '../../shared/rig'
-import { MANNEQUIN_STAGE } from '../../shared/mannequin'
+import { MANNEQUIN_REASON_CHECKS, MANNEQUIN_STAGE } from '../../shared/mannequin'
 import { PAINT_EDITOR_STAGE } from '../../shared/paintEditor'
 import { SCENE_METHOD, SCENE_STAGES } from '../../shared/scene'
 import { wordJosa } from '../../shared/korean'
@@ -237,6 +237,8 @@ export type NextStep = { primary: boolean; edit: boolean } & (
   | { kind: 'first-run' }
   | { kind: 'render' }
   | { kind: 'underlay'; run: RunView }
+  /** M50: the 모형's legs are hidden or off the picture: 「AI로 모형 맞추기」 (`problems`: the failed checks' words). */
+  | { kind: 'fit-model'; problems: string[] }
   /** `justTaken`: right after 받아들이기, the to-do says where the result went (U2 6). */
   | { kind: 'confirm'; justTaken: RunView | null }
   | { kind: 'send'; version: StageVersionRow; sent: StageVersionRow['exportVersion'] }
@@ -254,6 +256,11 @@ export interface NextStepInput {
   underlaid: RunView | null
   /** The stage opens in the editor (직접 고치기). */
   canEdit: boolean
+}
+
+/** M50: the 모형 checks that stop confirming because the legs do not lie on the picture (the draft's, or the confirmed one's). */
+export function modelLegProblems(stage: StageView): string[] {
+  return (stage.checks?.checks ?? []).filter((c) => !c.ok && c.level === 'block' && (MANNEQUIN_REASON_CHECKS as readonly string[]).includes(c.id)).map((c) => c.text)
 }
 
 export function nextStep(s: StageSituation, input: NextStepInput): NextStep | null {
@@ -277,6 +284,8 @@ export function nextStep(s: StageSituation, input: NextStepInput): NextStep | nu
   if (traits.sceneRenderStage && input.renderEmpty && !s.going && !s.waiting) return { kind: 'render', primary: true, edit: false }
   if (input.underlaid && input.canEdit) return { kind: 'underlay', run: input.underlaid, primary: true, edit: true }
   const taken = traits.aiJoints ? jointsRun : run
+  const legs = traits.mannequin && !s.going && !s.waiting ? modelLegProblems(stage) : []
+  if (legs.length) return { kind: 'fit-model', problems: legs, primary: true, edit: input.canEdit }
   if (s.confirmable) {
     return { kind: 'confirm', justTaken: taken?.state === 'done' && taken.decision === 'accepted' ? taken : null, primary: true, edit: input.canEdit }
   }

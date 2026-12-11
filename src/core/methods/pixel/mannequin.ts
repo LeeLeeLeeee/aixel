@@ -9,13 +9,17 @@ import { canonicalJson } from '../../hash'
 import { bodyPlan, bodyPlanFor, latestBodyPlan, type BodyPlanRef } from '../../../shared/bodyPlan'
 import {
   ELEVATION_RANGE, SCALE_RANGE, bodyValueProblem, jointShiftProblem,
-  numberText, poseValueProblem, type MannequinEdit, type MannequinPath, type MannequinExtra, type MannequinFit, type MannequinPose, type MannequinTemplateId, type Vec3
+  numberText, poseValueProblem, type MannequinEdit, type MannequinPath, type MannequinExtra, type MannequinFit, type MannequinPose, type MannequinTemplate, type MannequinTemplateId, type Vec3
 } from '../../../shared/mannequin'
 import { fitToPicture, opaqueBox } from '../../../shared/mannequinHandles'
+import { placeOnPicture } from '../../../shared/placeOnPicture'
 import { guideRgba, partMask, posedModel, projectJoints, screenBounds, type PartMask } from '../../../shared/mannequinModel'
 import type { PixelDocument, RigPartLayer } from './document'
 import type { MethodContext } from '../../method'
 import { renderPixelLayers } from './render'
+import { MODEL_PART_ON_PICTURE_MIN, partCounts, plantChainFits } from './mannequinRig'
+import { partLabel } from './rigNames'
+import { drawPose, plantParts } from '../../../shared/drawPose'
 
 function finite(value: unknown, what: string): number {
   if (typeof value !== 'number' || !Number.isFinite(value)) throw new Error(`${what}: 숫자가 아닙니다`)
@@ -174,8 +178,62 @@ export function initialFit(ref: BodyPlanRef | MannequinTemplateId, view: Mannequ
   return placed ? { ...fit, ...placed } : fit
 }
 
+/**
+ * M50 (m50-design 2판 3번): the 모형's first draft: the plan's 그리기 자세 from the game's view, placed on the picture
+ * by `placeOnPicture`. It replaces the old 자동 맞춤 (`initialFit`: 차렷, scaled over the picture's box), which hid the
+ * far leg behind the near one from the side.
+ */
+export function drawPoseFit(ref: BodyPlanRef | MannequinTemplateId, view: MannequinFit['view'], picture: Rgba): MannequinFit {
+  const plan = typeof ref === 'string' ? latestBodyPlan(ref) : bodyPlanFor(ref)
+  if (!plan) throw new Error(`모르는 틀 ${String(ref)}`)
+  const fit: MannequinFit = { template: plan.id, templateVersion: plan.version, body: {}, joints: {}, extras: [], rest: drawPose(plan, view), view, scale: 40, ground: { x: picture.width / 2, y: picture.height } }
+  return { ...fit, ...placeOnPicture(fit, picture) }
+}
+
+/** The design request's 마네킹 picture: 96×96 cells, the model up to 80 tall and 88 wide in its 그리기 자세, each cell 8×8 px (768 px). */
+export function drawPoseGuidePng(plan: MannequinTemplate, view: MannequinFit['view']): Buffer {
+  const size = 96
+  let fit: MannequinFit = { template: plan.id, templateVersion: plan.version, body: {}, joints: {}, extras: [], rest: drawPose(plan, view), view, scale: 40, ground: { x: size / 2, y: size - 8 } }
+  const b = screenBounds(fit, posedModel(fit))
+  fit = { ...fit, scale: fit.scale * Math.min(80 / Math.max(1e-6, b.bottom - b.top), 88 / Math.max(1e-6, b.right - b.left)) }
+  const b2 = screenBounds(fit, posedModel(fit))
+  fit = { ...fit, ground: { x: fit.ground.x + size / 2 - (b2.left + b2.right) / 2, y: fit.ground.y + (size - 8) - b2.bottom } }
+  return guidePng(fit, fit.rest, size, size, { joints: false, zoom: 8 })
+}
+
+/** The design request's lines that point at the attached 마네킹 picture by its file name (not reference-1: a profile's). */
+export function mannequinDesignRule(file: string): string {
+  return [
+    `이 캐릭터는 마네킹을 바탕으로 부위로 움직입니다. ${file}의 마네킹과 같은 자세로 그립니다. 다른 참고 그림은 생김새만 따르고 자세는 따르지 않습니다.`,
+    '- 보는 방향, 머리·몸통·팔·다리의 길이 비율, 팔과 다리의 각도, 두 다리의 벌림, 무릎과 팔꿈치가 굽은 방향, 발이 닿는 바닥 줄을 마네킹에 맞춥니다.',
+    '- 마네킹의 부위 색, 네모난 모양, 배경은 그림에 옮기지 않습니다. 옷, 머리카락, 장비는 마네킹 위에 입히고 팔다리가 어디 있는지 알아볼 수 있게 둡니다.',
+    '- 든 물건은 마네킹 손 자리에 둡니다. 물건 때문에 팔 각도를 바꾸지 않습니다.'
+  ].join('\n')
+}
+
+/**
+ * M50 「그리기 자세에서 다시」 (m50-design 2판 3번 옛 캐릭터): edits that put the model back in its plan's 그리기 자세 for
+ * its own view and place it on the picture again. 체형 값 and 관절 위치 stay. The AI fit of an old 차렷 model starts from
+ * here, so it does not have to spread the legs anew each time. Empty when the model is already so.
+ */
+export function drawPoseEdits(fit: MannequinFit, picture: Rgba): MannequinEdit[] {
+  const pose = drawPose(bodyPlanFor(fit), fit.view)
+  const placed = placeOnPicture({ ...fit, rest: pose }, picture)
+  const edits: MannequinEdit[] = []
+  for (const key of new Set([...Object.keys(fit.rest), ...Object.keys(pose)])) {
+    const before = fit.rest[key] ?? null
+    const after = pose[key] ?? 0
+    if ((before ?? 0) !== after) edits.push({ path: ['rest', key], before, after })
+  }
+  if (placed.scale !== fit.scale) edits.push({ path: ['scale'], before: fit.scale, after: placed.scale })
+  if (placed.ground.x !== fit.ground.x || placed.ground.y !== fit.ground.y) edits.push({ path: ['ground'], before: fit.ground, after: placed.ground })
+  return edits
+}
+
+export { placeOnPicture } from '../../../shared/placeOnPicture'
+
 export interface MannequinCheck {
-  id: 'overlap' | 'top' | 'bottom' | 'canvas'
+  id: 'overlap' | 'top' | 'bottom' | 'canvas' | 'legs-hidden' | 'legs-off' | 'legs-fit' | 'parts-off'
   level: 'block' | 'warn'
   ok: boolean
   text: string
@@ -238,6 +296,66 @@ export function mannequinChecks(fit: MannequinFit, picture: Rgba): MannequinChec
     checks.push({ id: 'top', level: 'warn', ok: Math.abs(topDiff) <= 1, text: topDiff === 0 ? '머리 꼭대기가 손질 그림과 같은 줄' : `머리 꼭대기가 손질 그림보다 ${Math.abs(topDiff)}칸 ${topDiff < 0 ? '위' : '아래'}` })
     checks.push({ id: 'bottom', level: 'warn', ok: Math.abs(bottomDiff) <= 1, text: bottomDiff === 0 ? '발 줄이 손질 그림과 같은 줄' : `발 줄이 손질 그림보다 ${Math.abs(bottomDiff)}칸 ${bottomDiff < 0 ? '위' : '아래'}` })
   }
+  checks.push(...legChecks(fit, picture))
+  return checks
+}
+
+/** Labels of the 모형 checks, for the stage screen and the editor. */
+export const MANNEQUIN_CHECK_LABELS: Record<MannequinCheck['id'], string> = {
+  canvas: '캔버스 안', overlap: '그림 위 모형', top: '머리 줄', bottom: '발 줄',
+  'legs-hidden': '숨은 다리', 'legs-off': '그림 밖 다리', 'legs-fit': '다리 맞춤', 'parts-off': '어긋난 부위'
+}
+
+export { MANNEQUIN_REASON_CHECKS } from '../../../shared/mannequin'
+
+/** Below this share of a 디딤 chain on the picture it stops confirming; below LEG_FIT_SHARE it is a notice. */
+export const LEG_ON_PICTURE_MIN = 50
+const LEG_FIT_SHARE = 70
+
+/**
+ * M50 (m50-design 2판 5번): the standing legs against the 04 picture. A leg hidden behind the other or mostly off the
+ * picture stops confirming when the plan stands on two or more 디딤 parts (a fish or a vehicle only gets notices); a
+ * leg 50–70% on the picture and single parts off the picture (손, 발, 꼬리, often moved by a held tool) are notices.
+ */
+export function legChecks(fit: MannequinFit, picture: Rgba): MannequinCheck[] {
+  const counts = partCounts(fit, picture)
+  const chains = plantChainFits(fit, picture, counts)
+  if (!chains.length) return []
+  const plan = bodyPlanFor(fit)
+  const level = plantParts(plan).length >= 2 ? 'block' : 'warn'
+  // A leg the plan's own 그리기 자세 also hides in this view (a seal's far flipper under the body) cannot be fitted to
+  // show: it is a notice, not a block.
+  const hiddenAnyway = chains.some((c) => c.hidden)
+    ? new Set(plantChainFits({ ...fit, rest: drawPose(plan, fit.view) }, picture).filter((c) => c.hidden).map((c) => c.name + c.side))
+    : new Set<string>()
+  const unavoidable = chains.filter((c) => c.hidden && hiddenAnyway.has(c.name + c.side))
+  const hidden = chains.filter((c) => c.hidden && !unavoidable.includes(c))
+  const off = chains.filter((c) => !c.hidden && c.share < LEG_ON_PICTURE_MIN)
+  const loose = chains.filter((c) => !c.hidden && c.share >= LEG_ON_PICTURE_MIN && c.share < LEG_FIT_SHARE)
+  const word = chains.length === 2 ? '두 다리' : '다리'
+  const checks: MannequinCheck[] = [
+    {
+      id: 'legs-hidden', level, ok: hidden.length === 0,
+      text: hidden.length === 0 ? `${word}가 모두 보입니다`
+        : `${hidden.map((c) => c.partner ? `${c.label}가 ${c.partner} 뒤에 숨어` : `${c.label}가 숨어`).join(', ')} 안 보입니다. ${word}를 벌려 그림의 다리에 맞춰 주세요.`
+    },
+    {
+      id: 'legs-off', level, ok: off.length === 0,
+      text: off.length === 0 ? `${word}가 그림 위에 있습니다`
+        : `${off.map((c) => `${c.label}의 ${c.share}%만`).join(', ')} 그림 위에 있습니다. 모형 다리를 그림의 다리에 맞춰 주세요.`
+    }
+  ]
+  const notes = [
+    ...unavoidable.length ? [`${unavoidable.map((c) => c.label).join(', ')}는 이 방향에서 그리기 자세로도 가려져 안 보입니다.`] : [],
+    ...loose.length ? [`${loose.map((c) => `${c.label} ${c.share}%`).join(', ')}가 그림 위에 있습니다. 다리 각도를 확인해 주세요.`] : []
+  ]
+  if (notes.length) checks.push({ id: 'legs-fit', level: 'warn', ok: false, text: notes.join(' ') })
+  const legParts = new Set(chains.flatMap((c) => c.parts))
+  const parts = counts.mask.parts.flatMap((id, i) => {
+    const share = counts.shown[i] ? Math.round((counts.on[i] / counts.shown[i]) * 100) : 100
+    return !legParts.has(id) && counts.shown[i] >= 4 && share < MODEL_PART_ON_PICTURE_MIN ? [`${partLabel(id)} ${share}%`] : []
+  })
+  if (parts.length) checks.push({ id: 'parts-off', level: 'warn', ok: false, text: `그림과 어긋나는 부위: ${parts.join(', ')}. 든 물건 때문이면 그대로 둡니다.` })
   return checks
 }
 

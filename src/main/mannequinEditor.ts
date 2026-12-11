@@ -7,7 +7,7 @@ import { MANNEQUIN_IPC, type MannequinEditorAction, type MannequinEditorView, ty
 import { openAsset } from '../core/asset'
 import { openLibrary, readCharacterElevation } from '../core/library'
 import type { PixelDocument } from '../core/methods/pixel/document'
-import { guidePng, mannequinChanges, mannequinChecks, mannequinLayer } from '../core/methods/pixel/mannequin'
+import { MANNEQUIN_CHECK_LABELS, drawPoseEdits, guidePng, mannequinChanges, mannequinChecks, mannequinLayer } from '../core/methods/pixel/mannequin'
 import { encodePng } from '../core/png'
 import { documentHash, StageStore } from '../core/stage'
 import { body, pngUrl } from '../core/stages/pictures'
@@ -15,7 +15,6 @@ import { directionDefaults } from '../core/stages/character'
 import { notifyStageChanged } from './stages'
 import { copyPlanForCharacter, planView, takeNewerPlan } from '../core/bodyPlanCharacter'
 
-const CHECK_LABELS: Record<string, string> = { canvas: '캔버스 안', overlap: '그림 위 모형', top: '머리 줄', bottom: '발 줄' }
 
 async function store(target: EditorTarget): Promise<StageStore<PixelDocument>> {
   if (target.stageId !== MANNEQUIN_STAGE) throw new Error('모형 편집기는 모형 단계에서 엽니다.')
@@ -47,7 +46,7 @@ async function view(stage: StageStore<PixelDocument>): Promise<MannequinEditorVi
   return {
     name: stage.asset.meta.name, fit, canvas: { width: picture.width, height: picture.height },
     picture: pngUrl(encodePng(picture)),
-    checks: mannequinChecks(fit, picture).map(({ id, level, ok, text }) => ({ id, label: CHECK_LABELS[id] ?? id, level: level === 'block' ? 'block' : 'notice', ok, text })),
+    checks: mannequinChecks(fit, picture).map(({ id, level, ok, text }) => ({ id, label: MANNEQUIN_CHECK_LABELS[id], level: level === 'block' ? 'block' : 'notice', ok, text })),
     hash: documentHash(doc), version: (await stage.listVersions()).at(-1) ?? null,
     undoId, redoId: draft.history.undone.at(-1) ?? null,
     lastEdit: last && { reason: last.reason, author: last.author },
@@ -74,6 +73,12 @@ async function act(target: EditorTarget, action: MannequinEditorAction): Promise
     case 'redo': await stage.redo({ id: action.id, baseHash: action.hash }); break
     case 'takePlan': await takeNewerPlan(stage, action.hash); break
     case 'copyPlan': await copyPlanForCharacter(stage, action.hash); break
+    case 'drawPose': {
+      const { doc, fit } = await draftModel(stage, action.hash)
+      const edits = drawPoseEdits(fit, await body(stage.asset, doc))
+      if (edits.length) await stage.applyEdit({ author: 'human', reason: '그리기 자세에서 다시', baseHash: action.hash, changes: mannequinChanges(doc, edits) })
+      break
+    }
   }
   notifyStageChanged(target)
   return view(stage)
