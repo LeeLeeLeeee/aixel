@@ -32,6 +32,8 @@ function stoppedRuns(runs: RunView[], view: CharacterTodosView): CharacterTodo[]
     const stage = view.stageLabels[stageId]
     if (!stage) return []
     const task = run.task
+    // W56a: a 기본 동작's after-review only notes; when it stops nothing waits on it.
+    if (task.kind === 'poseNote') return []
     const job = task.kind === 'stage' ? task.rig?.job : undefined
     // M12e: 01 asks Codex and agy side by side; each AI's last stop is its own row.
     const drawer = stageId === '01-design' && run.worker.type === 'cli' ? `:${run.worker.choice.tool}` : ''

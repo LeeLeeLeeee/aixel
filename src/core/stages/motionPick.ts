@@ -23,9 +23,9 @@ import { PREVIEW_KINDS, renderFrame } from '../methods/pixel/render'
 import { encodePng } from '../png'
 import { StageStore } from '../stage'
 import { JOINTS, PARTS, stageAsset } from './character'
-import { addModelDirections, createModelMotion, modelMotionNameProblem, planFromModel } from './modelMotion'
+import { addModelDirections, createModelMotion, modelMotionNameProblem, planFromModel, templateMade } from './modelMotion'
 import { characterModel, modelOptions, rigRefreshStage } from './modelOffer'
-import { currentRejection, latestReference, motionStageId, readMotion, sameSource, settingsPath } from './motions'
+import { currentRejection, latestReference, motionStageId, poseNoteView, readMotion, sameSource, settingsPath } from './motions'
 import { pixelDocument, pngUrl } from './pictures'
 import { buildRigMotion, MODEL_MOTION_NOTICES } from './rigMotion'
 import { heldArmOf, saveHeldArm } from './heldArm'
@@ -85,10 +85,15 @@ async function jobSteps(asset: AssetHandle, job: PickJob): Promise<PickStep[]> {
     if (!(await exists(settingsPath(stage)))) return { stageId, dir, label, state: 'stopped' as const, text: '동작이 지워졌습니다' }
     const settings = await readMotion(stage)
     const draft = await stage.hasDraft() ? await stage.readDraft() : null
-    if (draft && sameSource(draft.origin?.inputs[0] ?? settings.source, settings.source)) return { stageId, dir, label, state: 'built' as const, text: '지음' }
+    if (draft && sameSource(draft.origin?.inputs[0] ?? settings.source, settings.source)) {
+      // W56a: a 기본 동작's after-review that did not read it as asked is said beside 「지음」; it stops nothing.
+      const note = await poseNoteView(stage, draft)
+      return { stageId, dir, label, state: 'built' as const, text: note?.ok === false ? '자세 검토 알림 있음' : '지음' }
+    }
     if (settings.model?.blocks?.length) return { stageId, dir, label, state: 'stopped' as const, text: `계획 검사에서 막힘: ${settings.model.blocks.join(' / ')}` }
     // A refused pose review waits on a person (the motion's 「그래도 짓기」 or 「다시 검토」), not on 「이어서 짓기」.
-    const refused = await currentRejection(stage, settings, draft)
+    // W56a: a 기본 동작 is built by the app without one, so an old refusal of it does not stop the press.
+    const refused = await templateMade(asset, settings.model) ? null : await currentRejection(stage, settings, draft)
     if (refused) return { stageId, dir, label, state: 'stopped' as const, text: `${RUN_TOOL_LABELS[refused.tool]} 자세 검토가 짓기를 거절했습니다. 이 방향을 열어 까닭을 보고 「그래도 짓기」나 다시 검토를 골라 주세요. 까닭: ${refused.note}` }
     // 리뷰 5: the direction where the press stopped says so (and why), not 「짓기 전」; pressing again runs it again.
     if (job.stop?.stageId === stageId) return { stageId, dir, label, state: 'stopped' as const, text: job.stop.text, retry: true }

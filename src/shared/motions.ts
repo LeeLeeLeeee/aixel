@@ -321,6 +321,10 @@ export interface PoseReview {
   at: string
   tool: 'claude' | 'codex'
   note: string
+  /** W56a: a review run after a 기본 동작's cuts were built (`poseNote`): what it said (false: it did not read as asked). */
+  ok?: boolean
+  /** W56a: the run that built the cuts this after-review saw. */
+  of?: string
 }
 
 /** 「그래도 짓기」: a person built past a rejected pose review. */
@@ -386,6 +390,8 @@ export interface MotionView extends MotionSummary {
     /** M10e 「새로 그릴 모양」. */
     shapes: ShortShapeView[]
     conflicts: ModelMotionConflict[]
+    /** W56a: made from a 기본 동작 with its values only: the app builds it at once and the 자세 검토 only notes after. */
+    template: boolean
   }
 }
 
@@ -429,6 +435,9 @@ export interface AixelMotionsApi {
   /** M51 「들고 있는 팔」: keeps the choice on the character. */
   heldArm(target: AssetTarget, arm: HeldArm): Promise<void>
 }
+
+/** W56a: the app's own build of a 기본 동작 (no AI before it: its 자세 검토 runs after the cuts are taken, as a note). */
+export const TEMPLATE_BUILD = { type: 'app', job: 'script', name: '기본 동작 짓기' } as const
 
 /** What 「고른 컷 다시 요청」 does for a rig motion (no reason: nothing draws, the plan's poses are rebuilt). */
 export const RIG_CUTS_TEXT = '캐릭터 동작은 그림을 새로 그리지 않습니다. 다른 모델이 계획의 자세 그림을 먼저 보고, 통과하면 고른 컷을 부위 모양으로 다시 짓습니다. ' +

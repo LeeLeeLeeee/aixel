@@ -488,7 +488,8 @@ export function MotionPicker({ root, assetId, pick, motions, runs, onStage, onOp
               const request = card!.choice.kind === 'template' ? { name, motion: { kind: 'template' as const, doc: card!.doc } } : { name, motion: { kind: 'library' as const, id: card!.choice.id, version: option!.version } }
               const started = await window.aixelMotions.pick({ root, assetId }, { ...request, skipCutCleanup }, { type: 'cli', choice: runChoice.choice })
               setStatus(started.resumed ? `「${started.job.name}」${wordJosa(started.job.name, '을', '를')} 이어서 짓습니다. 지은 방향은 그대로 두고 남은 방향만 돌립니다.`
-                : `「${started.job.name}」${wordJosa(started.job.name, '을', '를')} 짓기 시작했습니다. 방향마다 자세 검토와 짓기를 차례로 돌립니다.`)
+                : `「${started.job.name}」${wordJosa(started.job.name, '을', '를')} 짓기 시작했습니다. ${card!.choice.kind === 'template' || option?.fromTemplate
+                  ? '방향마다 바로 짓고, 자세 검토는 지은 뒤에 돌려 알림으로 남깁니다.' : '방향마다 자세 검토와 짓기를 차례로 돌립니다.'}`)
               onChanged()
             })}>이 캐릭터에 짓기</button>
             <button type="button" className="btn" disabled={busy !== null || !card} onClick={() => void act('키 편집기를 여는', async () => {
@@ -521,7 +522,7 @@ export function MotionPicker({ root, assetId, pick, motions, runs, onStage, onOp
                 {j.steps?.map((s) => (
                   <li key={s.stageId}>
                     <button type="button" className="btn btn-sm" onClick={() => onOpen(s.stageId)}>{s.label} · {STEP_WORDS[s.state]}</button>
-                    {s.state === 'stopped' || s.state === 'built' ? null : <span className="hint"> {s.text}</span>}
+                    {s.state === 'stopped' || (s.state === 'built' && s.text === '지음') ? null : <span className="hint"> {s.text}</span>}
                   </li>
                 ))}
                 {j.later.map((dir) => <li key={dir} className="hint">{DIRECTION_WORDS[dir]} · {dirReady(dir) ? '부위를 확정했습니다. 「이어서 짓기」로 이 방향을 더합니다' : '부위를 확정하면 이 방향 동작을 만들 수 있습니다'}</li>)}

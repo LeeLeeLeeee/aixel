@@ -6,12 +6,29 @@
  */
 import { notePickStop, readPick, resumePick, startPick } from '../core/stages/motionPick'
 import { openMotion } from '../core/stages/motions'
-import type { PickJob, PickRequest, PickStep } from '../shared/motions'
+import { TEMPLATE_BUILD, type PickJob, type PickRequest, type PickStep } from '../shared/motions'
 import type { RunWorker } from '../shared/runs'
 import { runService } from './runner/service'
 
 type AssetTarget = { root: string; assetId: string }
 type PythonOptions = { resourceRoot: string; pythonPath?: string }
+
+/** W56a: the after-review run (poseNote) a press started on each motion stage, by stage key. */
+const noteRuns = new Map<string, string>()
+const stageKey = (target: AssetTarget, stageId: string): string => `${target.root}\n${target.assetId}\n${stageId}`
+
+/**
+ * W56a: the 자세 검토 of a 기본 동작 whose cuts were just taken, started and not waited on. It only notes (on the
+ * motion screen and beside 「지음」); a run that cannot start or fails stops nothing.
+ */
+export async function startPoseNote(target: AssetTarget, stageId: string, worker: RunWorker): Promise<void> {
+  if (worker.type !== 'cli') return
+  const stageTarget = { ...target, stageId }
+  const view = await openMotion(stageTarget).catch(() => null)
+  if (!view?.model?.template || !view.draftHash) return
+  const started = await runService().start({ target: stageTarget, task: { kind: 'poseNote' }, worker, seenDraftHash: view.draftHash })
+  if (started.ok) noteRuns.set(stageKey(target, stageId), started.run.runId)
+}
 
 /** Presses going on now, by asset and name. */
 const going = new Map<string, Promise<void>>()
@@ -26,8 +43,12 @@ export function withRuns<J extends PickJob & { steps?: PickStep[] }>(target: Ass
   const runs = runService()
   const steps = job.steps?.map((step) => {
     const run = runs.active({ ...target, stageId: step.stageId })
-    if (run?.state === 'queued') return { ...step, state: 'queued' as const, text: '자세 검토 대기 중' }
-    if (run?.state === 'running') return { ...step, state: 'running' as const, text: '자세 검토와 짓기 중' }
+    const app = run?.worker.type === 'app'
+    if (run?.state === 'queued') return { ...step, state: 'queued' as const, text: app ? '기본 동작이라 바로 짓습니다' : '자세 검토 대기 중' }
+    if (run?.state === 'running') return { ...step, state: 'running' as const, text: app ? '기본 동작이라 바로 짓습니다' : '자세 검토와 짓기 중' }
+    const note = noteRuns.get(stageKey(target, step.stageId))
+    const noteState = note ? runs.get(note)?.state : undefined
+    if (step.state === 'built' && (noteState === 'queued' || noteState === 'running')) return { ...step, text: '자세 검토 중' }
     return step
   })
   return { ...job, ...(steps && { steps }), running: pickGoing(target, job.name) }
@@ -47,7 +68,9 @@ async function buildOne(target: AssetTarget, step: PickStep, worker: RunWorker, 
   if (!run) {
     const view = await openMotion(stageTarget)
     if (view.model?.blocks.length) return { text: `${step.label} · 계획 검사에서 막힘: ${view.model.blocks.join(' / ')}` }
-    const started = await runs.start({ target: stageTarget, task: { kind: 'stage', skipCutCleanup }, worker, seenDraftHash: view.draftHash })
+    // W56a: a 기본 동작 is built by the app at once; its pose review runs after the cuts are taken.
+    const builder = view.model?.template ? TEMPLATE_BUILD : worker
+    const started = await runs.start({ target: stageTarget, task: { kind: 'stage', skipCutCleanup }, worker: builder, seenDraftHash: view.draftHash })
     if (!started.ok) return { text: `${step.label} · ${started.error}` }
     run = started.run
   }
@@ -60,7 +83,9 @@ async function buildOne(target: AssetTarget, step: PickStep, worker: RunWorker, 
   const result = await runs.result(ended.runId)
   if (!result) return { text: `${step.label} · 실행 결과를 읽지 못했습니다`, runId: ended.runId }
   const taken = await runs.accept({ runId: ended.runId, aiHash: result.aiHash, draftHash: result.draftHash, picks: [] })
-  return taken.ok ? null : { text: `${step.label} · ${taken.error}`, runId: ended.runId }
+  if (!taken.ok) return { text: `${step.label} · ${taken.error}`, runId: ended.runId }
+  if (ended.worker.type === 'app') await startPoseNote(target, step.stageId, worker).catch(() => undefined)
+  return null
 }
 
 async function go(target: AssetTarget, name: string, worker: RunWorker): Promise<void> {

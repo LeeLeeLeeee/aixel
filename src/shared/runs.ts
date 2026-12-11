@@ -107,6 +107,8 @@ export type RunTask =
   | { kind: 'valueCandidates'; count: number; request: string; reason?: string; from?: string }
   /** W55b 「AI 초안 받기」 on the character's 모형: the AI writes a 모형 동작 from words; it is saved in the library. */
   | ({ kind: 'motionDraft' } & MotionDraftAsk)
+  /** W56a: the 자세 검토 of a 기본 동작 motion after its cuts were built without it: it only notes, never stops or changes the draft. */
+  | { kind: 'poseNote' }
   | MethodRunTask
 
 export interface MethodRunTask {

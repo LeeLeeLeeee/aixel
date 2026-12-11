@@ -484,6 +484,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     if (request.editorSelection && (worker.type !== 'cli' || task.kind !== 'redo' || task.redo.kind !== 'painted')) return '고른 칸을 다시 요청해 주세요'
     if (task.kind === 'redo' && task.redo.kind === 'cuts' && !((isMotionStage(request.target.stageId) || ['06-poses', '04-frames'].includes(request.target.stageId)) && opts.bridge.prepareStageCli)) return '정한 컷만 다시는 동작, 자세, 프레임에서 쓸 수 있습니다'
     if (task.kind === 'redo' && task.redo.kind === 'painted' && task.redo.cells.length === 0) return '칠한 곳이 없어 다시 요청할 수 없습니다'
+    if (task.kind === 'poseNote' && (worker.type !== 'cli' || !isMotionStage(request.target.stageId))) return '자세 검토는 동작에서 모델로 돌립니다'
     if (worker.type === 'app') {
       if (!opts.bridge.runPixelStage) return '단계 스크립트를 돌릴 단계 정보가 없습니다'
       return null
@@ -760,7 +761,8 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
    * A run beside the stage's own work: 06's 몸 틀 초안 (M12d) and the 모형's AI 동작 초안 (W55b). A new one cuts only an
    * earlier one of its kind, so a stage run and a side run of the same stage go on together.
    */
-  const sideKind = (task: RunTask): string => task.kind === 'body' || task.kind === 'motionDraft' ? task.kind : 'stage'
+  // W56a: a 기본 동작's after-review (poseNote) neither cuts nor is cut by the motion's build runs.
+  const sideKind = (task: RunTask): string => task.kind === 'body' || task.kind === 'motionDraft' || task.kind === 'poseNote' ? task.kind : 'stage'
 
   const sameTarget = (a: AnyRunTarget, b: AnyRunTarget): boolean => {
     if (resolve(a.root) !== resolve(b.root)) return false
@@ -1414,7 +1416,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     active: (target) => {
       const mine = [...runs.values()]
         .map((l) => l.record.view)
-        .filter((view): view is RunView => isAssetRun(view) && view.task.kind !== 'check' && sameTarget(view.target, target))
+        .filter((view): view is RunView => isAssetRun(view) && view.task.kind !== 'check' && view.task.kind !== 'poseNote' && sameTarget(view.target, target))
         .sort((a, b) => b.number - a.number)
       const going = mine.find((view) => !ended(view.state))
       const waiting = mine.find((view) => view.state === 'done' && view.decision === 'waiting')

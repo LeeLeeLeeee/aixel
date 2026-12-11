@@ -36,6 +36,7 @@ import { validatePainted, type PixelStageResult, type PixelStageOptions, type Pr
 import { graphLock, readPinned, versionRef } from './state'
 import { heldArmOf } from './heldArm'
 import { pythonToolsError } from '../pythonTools'
+import { templateMade } from './modelMotion'
 
 interface MotionRunSnapshot {
   motion: true
@@ -48,6 +49,8 @@ interface MotionRunSnapshot {
   latestAtStart?: MotionSettings['source']
   generationKind?: MotionKind
   selectedRows?: (MotionPose & { number: number })[]
+  /** W56a 「poseNote」: the cuts as planned, for the pose sheet only (the run changes no draft). */
+  sheetDocument?: PixelDocument
   aiDraft: { from: 'draft' } | { from: 'document'; document: PixelDocument; inputs: MotionSettings['source'][] } | null
   prompt: string
   resourceRoot: string
@@ -91,6 +94,35 @@ async function protectHumanCuts(stage: StageStore<PixelDocument>, asset: AssetHa
   }
 }
 
+/** The empty cuts a first build fills: the plan's cuts on the chosen source's size (and rig layer, for a rig motion). */
+async function plannedDocument(
+  asset: AssetHandle, settings: MotionSettings, plan: MotionSettings['plan'], draft: DraftFile<PixelDocument> | null,
+  generation: Awaited<ReturnType<typeof motionGeneration>>
+): Promise<PixelDocument> {
+  const source = (await readPinned(asset, settings.source)).document
+  const document = pixelDocument(source.width, source.height, source.palette)
+  const sameOrder = draft && generation?.frameIds && generation.frameIds.length === plan.rows.length &&
+    draft.document.frames.length === plan.rows.length &&
+    draft.document.frames.every(({ id }, i) => id === generation.frameIds![i]) &&
+    plan.rows.every(({ pose }, i) => pose === generation.poses?.[i])
+  // A model motion's cuts keep the motion's cut ids, so a new 판 of the motion is matched by id (design 5-4).
+  document.frames = plan.rows.map(({ durationMs }, i) => ({
+    id: settings.model?.cutIds[i] ?? ((sameOrder || plan.kind === 'rig') && draft?.document.frames[i]?.id || (plan.kind === 'rig' ? `cut-${i + 1}` : newCutId())),
+    durationMs
+  }))
+  if (plan.kind === 'rig') {
+    const layer = findRigLayer(source)
+    if (!layer?.skeleton || !layer.parts.length) throw new Error('부위에서 리그 그림을 확정해 주세요.')
+    document.layers = [{ ...structuredClone(layer), frames: {}, poses: {} }]
+    document.ramps = source.ramps
+  }
+  document.tags = [{
+    name: settings.request.name, from: document.frames[0].id, to: document.frames.at(-1)!.id,
+    direction: 'forward', repeat: settings.request.loop ? 0 : 1
+  }]
+  return document
+}
+
 export async function prepareMotionRun(request: RunStartRequest, options: PrepareStageOptions): Promise<PreparedMotionRun> {
   const { task, target, worker } = request
   const { asset, stage } = await motionContext(target)
@@ -126,6 +158,11 @@ export async function prepareMotionRun(request: RunStartRequest, options: Prepar
       if (!draft || !tool) throw new Error('동작 작업본과 검토 모델이 필요합니다.')
       if (await motionProducer(stage, draft) === tool) throw new Error('그림을 만든 쪽과 다른 모델을 골라 주세요.')
       return snapshot
+    }
+    if (task.kind === 'poseNote') {
+      if (!draft?.origin?.runId || !tool || generationKind !== 'rig') throw new Error('지은 리그 동작과 검토 모델이 있어야 자세 검토를 돌립니다.')
+      const plan = validatePlan(settings, settings.plan)
+      return { ...snapshot, sheetDocument: await plannedDocument(asset, settings, plan, draft, generation) }
     }
     const short = shortParts(task)
     if (short) {
@@ -172,30 +209,12 @@ export async function prepareMotionRun(request: RunStartRequest, options: Prepar
     } else if (draft && sameSource(used, settings.source)) {
       throw new Error('이미 만든 동작입니다. 편집기에서 손질하거나 필요한 컷만 다시 요청해 주세요.')
     }
-    if (plan.kind === 'hold' && worker.type !== 'app' || plan.kind !== 'hold' && !tool) {
+    // W56a: a 기본 동작's first build is the app's own (no AI): nothing in its plan waits on a pose review.
+    const appRig = plan.kind === 'rig' && worker.type === 'app' && task.kind === 'stage' && !task.rig && await templateMade(asset, settings.model)
+    if (plan.kind === 'hold' && worker.type !== 'app' || plan.kind !== 'hold' && !tool && !appRig) {
       throw new Error('한 장 움직이기는 앱 스크립트, 리그 계획 검토와 새로 그리기는 모델을 골라 실행해 주세요.')
     }
-    const source = (await readPinned(asset, settings.source)).document
-    const document = pixelDocument(source.width, source.height, source.palette)
-    const sameOrder = draft && generation?.frameIds && generation.frameIds.length === plan.rows.length &&
-      draft.document.frames.length === plan.rows.length &&
-      draft.document.frames.every(({ id }, i) => id === generation.frameIds![i]) &&
-      plan.rows.every(({ pose }, i) => pose === generation.poses?.[i])
-    // A model motion's cuts keep the motion's cut ids, so a new 판 of the motion is matched by id (design 5-4).
-    document.frames = plan.rows.map(({ durationMs }, i) => ({
-      id: settings.model?.cutIds[i] ?? ((sameOrder || plan.kind === 'rig') && draft?.document.frames[i]?.id || (plan.kind === 'rig' ? `cut-${i + 1}` : newCutId())),
-      durationMs
-    }))
-    if (plan.kind === 'rig') {
-      const layer = findRigLayer(source)
-      if (!layer?.skeleton || !layer.parts.length) throw new Error('부위에서 리그 그림을 확정해 주세요.')
-      document.layers = [{ ...structuredClone(layer), frames: {}, poses: {} }]
-      document.ramps = source.ramps
-    }
-    document.tags = [{
-      name: settings.request.name, from: document.frames[0].id, to: document.frames.at(-1)!.id,
-      direction: 'forward', repeat: settings.request.loop ? 0 : 1
-    }]
+    const document = await plannedDocument(asset, settings, plan, draft, generation)
     return { ...snapshot, generationKind: plan.kind, aiDraft: { from: 'document', document, inputs } }
   })
 }
@@ -210,7 +229,7 @@ async function withHeldArmInFront(asset: AssetHandle, setup: PixelDocument, rig:
 async function rigBuildInput(prepared: PreparedMotionRun) {
   const { asset, settings, task, stage } = prepared
   const plan = validatePlan(settings, settings.plan)
-  const document = prepared.aiDraft?.from === 'document' ? prepared.aiDraft.document : undefined
+  const document = prepared.aiDraft?.from === 'document' ? prepared.aiDraft.document : prepared.sheetDocument
   if (!plan.rig || !document) throw new Error('리그 자세와 컷을 먼저 준비해 주세요.')
   const cuts = cutIds(prepared.task)
   const setup = (await readPinned(asset, prepared.inputs[0])).document
@@ -302,11 +321,29 @@ async function readMotionFrames(prepared: PreparedMotionRun, folder: string): Pr
 }
 
 export async function runHoldMotion(prepared: PreparedMotionRun, folder: string, options: PixelStageOptions): Promise<PixelStageResult> {
+  if (prepared.generationKind === 'rig') return buildTemplateMotion(prepared, folder, options)
   await preparePngs(prepared, folder)
   options.progress?.('기준 그림을 계획대로 옮기는 중', 0, prepared.settings.request.frameCount)
   await python(prepared, folder, 'hold', options.signal)
   const document = await readMotionFrames(prepared, folder)
   options.progress?.('동작 컷을 만들었습니다', document.frames.length, document.frames.length)
+  return { document, checks: [], proposals: [] }
+}
+
+/**
+ * W56a: a 기본 동작's first build, by the app (no AI): the plan check, then the cuts, as a pose review that said yes
+ * would build them. The 자세 검토 runs after the cuts are taken (`poseNote`) and only notes.
+ */
+async function buildTemplateMotion(prepared: PreparedMotionRun, folder: string, options: PixelStageOptions): Promise<PixelStageResult> {
+  const total = prepared.settings.plan.rows.length
+  options.progress?.('기본 동작의 계획을 검사하는 중', 0, total)
+  const build = await rigBuildInput(prepared)
+  await planRigMotion(build, join(folder, 'rig'), prepared)
+  options.progress?.('부위 모양으로 컷을 짓는 중', 0, total)
+  const { document, failures, skipped } = await buildRigMotion(build, join(folder, 'rig'), prepared, (await prepared.stage.latestVersion())?.document)
+  await assertMotionStart(prepared)
+  await recordRigMotionChecks(prepared.stage, document, prepared.inputs[0], failures, skipped)
+  options.progress?.('동작 컷을 지었습니다', document.frames.length, document.frames.length)
   return { document, checks: [], proposals: [] }
 }
 
@@ -342,6 +379,13 @@ export async function prepareMotionCli(prepared: PreparedMotionRun, folder: stri
     const { prompt, images } = await prepareShortDraw(prepared.asset, prepared.settings, prepared.draft.document, short, folder)
     // Only the shape prompt: the common motion guide asks to build cuts again, which the drawing run must not do.
     return { prompt, images, withMcp: true }
+  }
+  if (prepared.task.kind === 'poseNote') {
+    const images = await planRigMotion(await rigBuildInput(prepared), join(folder, 'rig'), prepared)
+    return {
+      images, imagesOnly: true,
+      prompt: poseReviewPrompt(prepared.settings.request, heldStill(prepared.settings), prepared.settings.plan.rows.map(({ pose }) => pose))
+    }
   }
   if (prepared.task.kind !== 'check' && prepared.generationKind === 'rig') {
     const images = await planRigMotion(await rigBuildInput(prepared), join(folder, 'rig'), prepared)
@@ -401,14 +445,30 @@ review.png, onion.png, review-reference.png 세 그림을 보세요. 한 줄에 
   }
 }
 
+function poseAnswer(message: string | null): { ok: boolean; note: string } {
+  const answer = JSON.parse((message ?? '').trim().replace(/^```(?:json)?\s*|\s*```$/gi, '')) as { ok?: unknown; note?: unknown }
+  if (typeof answer.ok !== 'boolean' || typeof answer.note !== 'string' || !answer.note.trim()) throw new Error('모델의 자세 검토 결과를 읽지 못했습니다.')
+  return { ok: answer.ok, note: answer.note }
+}
+
 export async function completeMotionCli(
   prepared: PreparedMotionRun, folder: string, message: string | null, guard: () => void, first?: string | null, runId?: string
 ) {
   // The drawing run painted its shapes through the tools: the AI draft is the result.
   if (prepared.aiDraft?.from === 'draft' || shortParts(prepared.task)) return null
+  if (prepared.task.kind === 'poseNote') {
+    // W56a: said only as a note on the built cuts (yes or no); the draft is not touched and nothing waits on it.
+    const answer = poseAnswer(message)
+    const tool = workerTool(prepared.worker)
+    const of = prepared.draft?.origin?.runId
+    if (runId && tool && of) {
+      const note: PoseReview = { runId, at: new Date().toISOString(), tool, note: answer.note.trim(), ok: answer.ok, of }
+      await writeJsonAtomic(poseNotePath(prepared.stage, runId), note)
+    }
+    return null
+  }
   if (prepared.task.kind !== 'check' && prepared.generationKind === 'rig') {
-    const answer = JSON.parse((message ?? '').trim().replace(/^```(?:json)?\s*|\s*```$/gi, '')) as { ok?: unknown; note?: unknown }
-    if (typeof answer.ok !== 'boolean' || typeof answer.note !== 'string' || !answer.note.trim()) throw new Error('모델의 자세 검토 결과를 읽지 못했습니다.')
+    const answer = poseAnswer(message)
     await writeJsonAtomic(join(folder, 'rig-plan-review.json'), answer)
     if (!answer.ok) {
       // Kept with the motion so a person can read it and still build (「그래도 짓기」, the app screen only).

@@ -6,10 +6,11 @@ import { useMotionNext } from './MotionNext'
 import { sentText } from '../../shared/api'
 import { SentNext } from '../common/SentNext'
 import type { PictureSetPick } from '../../shared/assetInputs'
-import { isPictureRigIssue, motionFileNameBad, RIG_CUTS_TEXT, type MotionDraftRecord, type MotionSummary, type ModelMotionConflict, type ModelMotionRequest, type MotionList, type MotionPlan, type MotionPose, type MotionRequest, type MotionView, type RigMotionIssueCell } from '../../shared/motions'
+import { isPictureRigIssue, motionFileNameBad, RIG_CUTS_TEXT, TEMPLATE_BUILD, type MotionDraftRecord, type MotionSummary, type ModelMotionConflict, type ModelMotionRequest, type MotionList, type MotionPlan, type MotionPose, type MotionRequest, type MotionView, type RigMotionIssueCell } from '../../shared/motions'
 import { runNeedsLogin, RUN_TOOL_LABELS, type RunTask, type RunTool, type RunView, type RunWorker } from '../../shared/runs'
 import { DIRECTION_WORDS, directionPartsLabel, RIG_STAGES, type Direction, type RigMotionPlan, type RigPose } from '../../shared/rig'
 import { partLabel } from '../../shared/partNames'
+import { wordJosa } from '../../shared/korean'
 import type { StageTarget } from '../../shared/stages'
 import { RunLoginHelp } from '../common/RunLoginHelp'
 import { RunChoiceFields, saveTool, useRunChoice } from '../common/RunChoice'
@@ -409,7 +410,10 @@ function MotionDetail({
   const pick = useRunChoice(view?.plan.kind === 'draw' && !view.model ? 'pick' : 'none')
   const picked: RunWorker = { type: 'cli', choice: pick.choice }
   const focus = useFocusCount()
-  const run = runs.find((item) => item.target.stageId === stageId)
+  // W56a: a 기본 동작's after-review (poseNote) only notes: it is not the motion's run (nothing waits on it).
+  const run = runs.find((item) => item.target.stageId === stageId && item.task.kind !== 'poseNote')
+  const noteRun = runs.find((item) => item.target.stageId === stageId && item.task.kind === 'poseNote')
+  const noteGoing = noteRun?.state === 'queued' || noteRun?.state === 'running'
   const pending = run?.state === 'queued' || run?.state === 'running'
   const waiting = run?.state === 'done' && run.decision === 'waiting'
   const resultId = waiting ? run.runId : null
@@ -435,7 +439,7 @@ function MotionDetail({
     node.scrollIntoView({ block: 'nearest' })
   }, [todoFocus, view])
   const conflictFocus = todoFocus?.kind === 'conflict' ? todoFocus : undefined
-  const stageRunState = run ? `${run.runId}:${run.state}:${run.decision}` : ''
+  const stageRunState = `${run ? `${run.runId}:${run.state}:${run.decision}` : ''}|${noteRun ? `${noteRun.runId}:${noteRun.state}` : ''}`
   useEffect(() => {
     let live = true
     void window.aixelMotions.open({ root, assetId, stageId }).then((value) => {
@@ -495,7 +499,10 @@ function MotionDetail({
     (emptyPose >= 0 ? `컷 ${emptyPose + 1} 자세를 적어 주세요.` : null) ?? (currentPlan.kind !== 'hold' ? pick.why : null)
   const overrideWhy = planWhy ?? (view.model?.blocks.length ? '계획 검사에서 막힌 곳은 넘길 수 없습니다.' : null)
   const chosen = frameIds?.length ? frameIds : null
-  const checkTool = view.producer === 'claude' ? 'codex' : view.producer === 'codex' ? 'claude' : pick.choice.tool === 'agy' ? 'codex' : pick.choice.tool
+  // W56a: the app built a 기본 동작 with no model; the picture review still goes to the other model than the one picked
+  // (as when the picked model's pose review built it).
+  const builder = view.producer ?? (view.model?.template && pick.choice.tool !== 'agy' ? pick.choice.tool : null)
+  const checkTool = builder === 'claude' ? 'codex' : builder === 'codex' ? 'claude' : pick.choice.tool === 'agy' ? 'codex' : pick.choice.tool
   const start = async (task: RunTask, worker: RunWorker, motion: MotionView): Promise<void> => {
     if (worker === picked) saveTool(pick.choice.tool)
     const buildTask = motion.model && (task.kind === 'stage' || task.kind === 'redo') ? { ...task, skipCutCleanup } : task
@@ -512,7 +519,13 @@ function MotionDetail({
       }) : null
     if (!answer) return
     if (!answer.ok) throw new Error(answer.error)
-    if (action !== 'underlay') setView(await window.aixelMotions.open(target))
+    if (action === 'cells' && run?.worker.type === 'app' && view?.model?.template) {
+      // W56a: the app built a 기본 동작 without a review before it; the 자세 검토 runs now and only notes.
+      const built = await window.aixelMotions.open(target)
+      setView(built)
+      const noted = await window.aixelRuns.startRun({ target, task: { kind: 'poseNote' }, worker: picked, seenDraftHash: built.draftHash })
+      if (!noted.ok) setStatus(`컷을 받아들였습니다. 자세 검토는 시작하지 못했습니다: ${noted.error}`)
+    } else if (action !== 'underlay') setView(await window.aixelMotions.open(target))
     onSummaryChange()
     if (action === 'underlay') onEditor(stageId)
   }
@@ -682,7 +695,8 @@ function MotionDetail({
                 setView(saved)
                 setPlan(null)
                 setRigText(null)
-                await start({ kind: 'stage' }, saved.plan.kind === 'hold' ? { type: 'app', job: 'script', name: '한 장 움직이기' } : picked, saved)
+                // W56a: a 기본 동작 is built by the app at once; its 자세 검토 runs after the cuts are taken.
+                await start({ kind: 'stage' }, saved.plan.kind === 'hold' ? { type: 'app', job: 'script', name: '한 장 움직이기' } : saved.model?.template ? TEMPLATE_BUILD : picked, saved)
               })
             }}>
               <h2>컷 계획</h2>
@@ -809,7 +823,18 @@ function MotionDetail({
               <IssueList title="알림 · 확정을 막지 않음 (디딤과 무게는 그림 검토로 판단합니다)" issues={noticeIssues} frames={view.frames} onCell={(cell) => onEditor(stageId, cell)} />
             </section>
           ) : null}
-          {view.poseNote && view.frames.length ? (
+          {view.model?.template && view.frames.length && (noteGoing || view.poseNote) ? (
+            <section className="motion-card" aria-label="자세 검토 알림">
+              <h2>자세 검토 · 알림</h2>
+              {/* W56a: a 기본 동작 is built first; the review after it only notes, it stops nothing. */}
+              <p className="hint" role="status">{noteGoing && noteRun?.worker.type === 'cli'
+                ? `컷은 지었습니다. ${RUN_TOOL_LABELS[noteRun.worker.choice.tool]}${wordJosa(RUN_TOOL_LABELS[noteRun.worker.choice.tool], '이', '가')} 자세를 검토하는 중입니다. 결과는 여기에 알림으로만 남습니다.`
+                : view.poseNote?.ok === false
+                  ? `${RUN_TOOL_LABELS[view.poseNote.tool]} 자세 검토는 요청한 동작으로 덜 읽힌다고 보았습니다. 기본 동작이라 짓기는 막지 않았습니다. 까닭: ${view.poseNote.note}`
+                  : view.poseNote ? `${RUN_TOOL_LABELS[view.poseNote.tool]} 자세 검토가 요청한 동작으로 보았습니다. 검토가 남긴 말: ${view.poseNote.note}` : null}</p>
+              <p className="hint">그림 흠은 「편집기에서 손질」이나 「새로 그릴 모양」에서 고칩니다. 움직임을 바꾸려면 동작 고르기에서 「키 편집으로 열기」로 내 동작을 만들어 짓습니다.</p>
+            </section>
+          ) : view.poseNote && view.frames.length ? (
             <section className="motion-card">
               <h2>자세 검토</h2>
               <p className="hint">{RUN_TOOL_LABELS[view.poseNote.tool]} 자세 검토가 요청한 동작으로 보고 짓게 했습니다. 검토가 남긴 말: {view.poseNote.note}</p>

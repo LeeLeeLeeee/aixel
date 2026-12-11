@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { openAsset } from '../../src/core/asset'
 import { createLibrary, openLibrary } from '../../src/core/library'
-import { addLibraryMotion, libraryVersions, listMannequinLibrary, readLibraryVersion } from '../../src/core/mannequinLibrary'
+import { actLibraryDoc, addLibraryMotion, libraryVersions, listMannequinLibrary, openLibraryDoc, readLibraryVersion } from '../../src/core/mannequinLibrary'
 import { registerBuiltinMethods } from '../../src/core/methods'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { modelPlan } from '../../src/core/methods/pixel/modelPose'
@@ -17,10 +17,11 @@ import { quarterBiped } from '../fixtures/quarterBiped'
 
 // M11d-2 「동작 고르기」 on a quarter-view biped drawn in two directions (se, ne): pick a 동작 틀, slide 보폭, try one
 // cut, then 「이 캐릭터에 짓기」 builds both directions in one press. The preview and the main buttons stay where they
-// are at 900 and 1440 wide while picking, playing, an error arriving and a cut being tried. 리뷰 고침: the stand-in
-// Codex passes the first pose review and then is logged out, so the press stops on the second direction with the
-// run's account and where to log in; after logging in and opening the app again, 「이어서 짓기」 (not a new name)
-// builds only that direction. AIXEL_E2E_SHOTS: save screenshots.
+// are at 900 and 1440 wide while picking, playing, an error arriving and a cut being tried. W56a: the 기본 동작 is
+// built by the app in both directions without waiting on Codex; the stand-in Codex's 「no」 after it is only a note.
+// 리뷰 고침, with a motion a person keyed (its pose review comes first): the stand-in Codex passes the first pose
+// review and then is logged out, so the press stops on the second direction with the run's account and where to log
+// in; after logging in and opening the app again, 「이어서 짓기」 builds only that direction. AIXEL_E2E_SHOTS: save screenshots.
 const pythonPath = process.env.AIXEL_TEST_PYTHON
 test.skip(!pythonPath, 'AIXEL_TEST_PYTHON needs Pillow and NumPy')
 
@@ -78,16 +79,22 @@ test('M11d-2 동작 고르기: 값 고르기, 한 컷 짓기, 두 방향을 한 
     if (shots) await page.screenshot({ path: join(shots, `m11d2-${name}.png`) })
   }
   try {
-    // Stand-in Codex: every pose review says yes, but from the second call on it is logged out until `login` exists.
+    // Stand-in Codex: a pose review says no while `refuse` exists, else yes; while `logout` exists it is logged out from
+    // the second call (counted in `calls`) on, until `login` exists.
     const bin = join(temp, 'bin')
     await mkdir(bin)
     const fake = resolve('tests/fixtures/fake-cli.mjs')
     const pose = JSON.stringify({ message: JSON.stringify({ ok: true, note: '걷기로 읽힙니다.' }) })
+    const no = JSON.stringify({ message: JSON.stringify({ ok: false, note: '다리가 덩어리로 보입니다.' }) })
     const calls = join(temp, 'calls')
     const login = join(temp, 'login')
+    const logout = join(temp, 'logout')
+    const refuse = join(temp, 'refuse')
+    await writeFile(refuse, '')
     await writeFile(join(bin, 'codex'), `#!/bin/sh
 n=$(cat "${calls}" 2>/dev/null || echo 0); n=$((n+1)); echo $n > "${calls}"
-if [ $n -ge 2 ] && [ ! -f "${login}" ]; then FAKE_PLAN='${JSON.stringify({ loginRequired: true })}' exec node "${fake}" "$@"; fi
+if [ -f "${logout}" ] && [ $n -ge 2 ] && [ ! -f "${login}" ]; then FAKE_PLAN='${JSON.stringify({ loginRequired: true })}' exec node "${fake}" "$@"; fi
+if [ -f "${refuse}" ]; then FAKE_PLAN='${no}' exec node "${fake}" "$@"; fi
 FAKE_PLAN='${pose}' exec node "${fake}" "$@"
 `)
     await chmod(join(bin, 'codex'), 0o755)
@@ -190,35 +197,16 @@ FAKE_PLAN='${pose}' exec node "${fake}" "$@"
       await expect(strideRow.getByRole('button', { name: '넓게', exact: true })).toHaveAttribute('aria-pressed', 'true')
       await expect(strideRow).toContainText(`다리 길이의 ${wide}배`)
       await button('이 캐릭터에 짓기').click()
-      let job = picker.locator('.pick-job', { hasText: '걷기' })
-      // 리뷰 5: the second direction's pose review is logged out: the press stops there, says which run and account
-      // stopped and where to log in, and that direction says 「멈춤」, not 「짓기 전」.
-      await expect(job.locator('.pick-stop')).toContainText('오른쪽 위', { timeout: 600_000 })
-      await expect(job.getByRole('button', { name: /·/ })).toHaveText(['기준 방향 · 지음', '오른쪽 위 · 멈춤'])
-      await expect(job.getByLabel('실행 계정과 로그인 안내')).toContainText('Codex · 계정')
-      await expect(job.getByLabel('실행 계정과 로그인 안내')).toContainText('codex login을 실행하세요')
-      await expect(job.getByRole('button', { name: '설정 열기' })).toBeVisible()
-      await expect(job.getByRole('button', { name: '이어서 짓기' })).toBeVisible()
-      await shot(page, '03-stopped')
-      const asset = await openAsset(lib, assetId)
-      const baseOf = async () => (await findMotions(asset)).find(({ settings }) => settings.model && !settings.dir)!.stage
-      const baseDraft = documentHash((await (await baseOf()).readDraft()).document)
-
-      // 리뷰 1: logged in, the app opened again. The name box offers a new name (「걷기 2」) and says 「걷기」 is not
-      // finished; that press's own 「이어서 짓기」 builds only the direction that stopped.
-      await writeFile(login, '')
-      await app.close()
-      ;({ app, page, picker } = await launch())
-      await expect(picker.getByLabel('만들 동작 이름', { exact: true })).toHaveValue('걷기 2')
-      await expect(picker.locator('#pick-build-why')).toContainText('「걷기」가 다 지어지지 않았습니다')
-      job = picker.locator('.pick-job', { hasText: '걷기' })
-      await job.getByRole('button', { name: '이어서 짓기' }).click()
+      let job = picker.locator('.pick-job').filter({ has: page.locator('strong', { hasText: /^걷기$/ }) })
+      // W56a: a 기본 동작 is built by the app at once in both directions (no pose review before it). The stand-in
+      // Codex says no afterwards: only a note beside 「지음」, the press does not stop.
       await expect(job).toContainText('모든 방향 지음', { timeout: 600_000 })
       await expect(job.getByRole('button', { name: /·/ })).toHaveText(['기준 방향 · 지음', '오른쪽 위 · 지음'])
       await expect(job.getByRole('button', { name: '이어서 짓기' })).toHaveCount(0)
-      await shot(page, '04-built')
-      expect(documentHash((await (await baseOf()).readDraft()).document)).toBe(baseDraft)
+      for (const row of await job.locator('li').all()) await expect(row).toContainText('자세 검토 알림 있음', { timeout: 300_000 })
+      await shot(page, '03-built-noted')
       expect(await templateMotions()).toBe(1)
+      const asset = await openAsset(lib, assetId)
 
       // One library motion confirmed as v1 with the template, its version and the values it was made from.
       const motions = (await findMotions(asset)).filter(({ settings }) => settings.model)
@@ -241,13 +229,60 @@ FAKE_PLAN='${pose}' exec node "${fake}" "$@"
       expect(base.plan.rig!.travel).toEqual(project(saved))
       expect(project(saved)).not.toEqual(project(templateMotion(template, defaultValues(template), basisOf(fit))))
 
+      // A person keys the motion by hand (v2): it is no longer a 기본 동작, so its pose review comes first.
+      const opened = await openLibraryDoc(lib, 'motion', motionId)
+      const [firstKey, key] = Object.entries(saved.keys)[0]
+      const keyed: MotionDoc = { ...saved, name: '팔 든 걷기', keys: { ...saved.keys, [firstKey]: { ...key, pose: { ...key.pose, 'arm_r_up.raise': 60 } } } }
+      const edited = await actLibraryDoc(lib, 'motion', motionId, { type: 'edit', hash: opened.hash, reason: '팔 들기', document: keyed })
+      await actLibraryDoc(lib, 'motion', motionId, { type: 'confirm', hash: edited.hash })
+      await rm(refuse)
+      await writeFile(calls, '0')
+      await writeFile(logout, '')
+      await app.close()
+      ;({ app, page, picker } = await launch())
+      await picker.getByRole('listbox', { name: '고를 동작' }).getByRole('option', { name: /팔 든 걷기/ }).click()
+      await picker.getByLabel('만들 동작 이름', { exact: true }).fill('팔 든 걷기')
+      await button('이 캐릭터에 짓기').click()
+      job = picker.locator('.pick-job', { hasText: '팔 든 걷기' })
+      // 리뷰 5: the second direction's pose review is logged out: the press stops there, says which run and account
+      // stopped and where to log in, and that direction says 「멈춤」, not 「짓기 전」.
+      await expect(job.locator('.pick-stop')).toContainText('오른쪽 위', { timeout: 600_000 })
+      await expect(job.getByRole('button', { name: /·/ })).toHaveText(['기준 방향 · 지음', '오른쪽 위 · 멈춤'])
+      await expect(job.getByLabel('실행 계정과 로그인 안내')).toContainText('Codex · 계정')
+      await expect(job.getByLabel('실행 계정과 로그인 안내')).toContainText('codex login을 실행하세요')
+      await expect(job.getByRole('button', { name: '설정 열기' })).toBeVisible()
+      await expect(job.getByRole('button', { name: '이어서 짓기' })).toBeVisible()
+      await shot(page, '04-stopped')
+      const keyedBase = async () => (await findMotions(await openAsset(lib, assetId))).find(({ settings }) => settings.request.name === '팔 든 걷기')!.stage
+      const baseDraft = documentHash((await (await keyedBase()).readDraft()).document)
+
+      // 리뷰 1: logged in, the app opened again; that press's own 「이어서 짓기」 builds only the direction that stopped.
+      await writeFile(login, '')
+      await app.close()
+      ;({ app, page, picker } = await launch())
+      job = picker.locator('.pick-job', { hasText: '팔 든 걷기' })
+      await job.getByRole('button', { name: '이어서 짓기' }).click()
+      await expect(job).toContainText('모든 방향 지음', { timeout: 600_000 })
+      await expect(job.getByRole('button', { name: /·/ })).toHaveText(['기준 방향 · 지음', '오른쪽 위 · 지음'])
+      await expect(job.getByRole('button', { name: '이어서 짓기' })).toHaveCount(0)
+      await shot(page, '05-built')
+      expect(documentHash((await (await keyedBase()).readDraft()).document)).toBe(baseDraft)
+
       // Pressing again for the same name keeps what is built and runs nothing.
       await picker.getByLabel('만들 동작 이름', { exact: true }).fill('걷기')
       await button('이 캐릭터에 짓기').click()
       await expect(picker.locator('#pick-build-why')).toContainText('「걷기」를 이어서 짓습니다')
+      job = picker.locator('.pick-job').filter({ has: page.locator('strong', { hasText: /^걷기$/ }) })
       await expect(job).toContainText('모든 방향 지음')
       const pick = motions.find(({ settings }) => !settings.dir)!.stage
       expect(JSON.parse(await readFile(join(pick.dir, 'pick.json'), 'utf8'))).toMatchObject({ name: '걷기', stop: null, later: [] })
+
+      // W56a: the motion screen says the after-review as a note, with no 「그래도 짓기」.
+      await job.getByRole('button', { name: '기준 방향 · 지음' }).click()
+      const note = page.getByRole('region', { name: '자세 검토 알림' })
+      await expect(note).toContainText('Codex 자세 검토는 요청한 동작으로 덜 읽힌다고 보았습니다. 기본 동작이라 짓기는 막지 않았습니다. 까닭: 다리가 덩어리로 보입니다.')
+      await expect(page.getByRole('button', { name: '그래도 짓기' })).toHaveCount(0)
+      await shot(page, '06-note')
     } finally {
       await app.close()
     }

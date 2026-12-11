@@ -22,7 +22,7 @@ import { withStageLock } from '../stageLock'
 import { pinnedAssetInputs } from './assetInputs'
 import { mannequinProblem, PARTS, partRigProblem, stageAsset, TOUCH } from './character'
 import { pngUrl } from './pictures'
-import { pendingHandConflicts } from './modelMotion'
+import { pendingHandConflicts, templateMade } from './modelMotion'
 import { modelOptions, modelUpdate, rigRefreshStage } from './modelOffer'
 import { pickInfo } from './motionPick'
 import { shortView } from './shortShapes'
@@ -57,11 +57,18 @@ export const poseOverridesPath = (stage: StageStore<PixelDocument>): string => j
 /** W55b: a pose review that let the build go and what it still said (그림 흠), by the run that built the cuts. */
 export const poseNotePath = (stage: StageStore<PixelDocument>, runId: string): string => join(stage.dir, 'pose-notes', `${runId}.json`)
 
-/** The passing pose review of the run that built the draft, or null. */
-async function poseNoteView(stage: StageStore<PixelDocument>, draft: DraftFile<PixelDocument> | null): Promise<PoseReview | null> {
+/**
+ * The passing pose review of the run that built the draft, or (W56a) the newest after-review of a 기본 동작 the app
+ * built (`of` that run), or null.
+ */
+export async function poseNoteView(stage: StageStore<PixelDocument>, draft: DraftFile<PixelDocument> | null): Promise<PoseReview | null> {
   const runId = draft?.origin?.runId
-  if (!runId || !/^[\w-]+$/.test(runId) || !await exists(poseNotePath(stage, runId))) return null
-  return await readJson(poseNotePath(stage, runId)) as PoseReview
+  if (!runId || !/^[\w-]+$/.test(runId)) return null
+  if (await exists(poseNotePath(stage, runId))) return await readJson(poseNotePath(stage, runId)) as PoseReview
+  const dir = join(stage.dir, 'pose-notes')
+  if (!await exists(dir)) return null
+  const notes = await Promise.all((await readdir(dir)).filter((name) => name.endsWith('.json')).map(async (name) => await readJson(join(dir, name)) as PoseReview))
+  return notes.filter((note) => note.of === runId).sort((a, b) => a.at.localeCompare(b.at)).at(-1) ?? null
 }
 
 export interface PoseRejection extends PoseReview {
@@ -210,7 +217,8 @@ export async function openMotion(target: StageTarget, off?: readonly string[], o
     cutNotes: settings.model.cutIds.map((id) => settings.model!.cutNotes[id] ?? []),
     blocks: settings.model.blocks ?? [],
     shapes: await shortView(asset, settings, draft?.document ?? null).catch(() => []),
-    conflicts: newer && draft ? await pendingHandConflicts(asset, settings.model, draft.document, newer.latest).catch(() => []) : []
+    conflicts: newer && draft ? await pendingHandConflicts(asset, settings.model, draft.document, newer.latest).catch(() => []) : [],
+    template: await templateMade(asset, settings.model)
   }
   const blockingIssues = rigFailures?.filter(({ notice }) => !notice) ?? []
   const pictureIssueCount = blockingIssues.filter((issue) => !issue.recheck && isPictureRigIssue(issue)).length

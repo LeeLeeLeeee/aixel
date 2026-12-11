@@ -12,6 +12,7 @@ import { basename, join } from 'node:path'
 import type { MannequinFit } from '../../shared/mannequin'
 import { motionGround, motionPose } from '../../shared/bodyMotion'
 import { previewFit, type MotionDoc } from '../../shared/mannequinMotion'
+import { followsValues } from '../../shared/motionTemplates'
 import { motionFileNameBad, type ModelMotionChoice, type ModelMotionConflict, type ModelMotionRequest, type ModelSource, type MotionPlan } from '../../shared/motions'
 import { DIRECTION_WORDS, directionPartsLabel, type Direction, type RigMotionPlan } from '../../shared/rig'
 import type { EditChange } from '../edits'
@@ -55,6 +56,17 @@ async function libraryMotion(asset: AssetHandle, motionId: string, version?: num
   const doc = await readLibraryVersion(asset.lib, 'motion', motionId, n)
   if (doc.kind !== 'motion') throw new Error('모형 동작이 아닙니다')
   return { doc, version: n }
+}
+
+/**
+ * W56a: a motion the app made from a 기본 동작 (template) with its values only: the library 판 it was made from has
+ * the template and its keys were not changed by hand (`followsValues`). Its first build goes without the AI 자세 검토
+ * before it; the review runs after and only notes. A key-edited 판, a 직접 설계 or an AI draft is not one.
+ */
+export async function templateMade(asset: AssetHandle, model: Pick<ModelSource, 'motionId' | 'version'> | undefined): Promise<boolean> {
+  if (!model) return false
+  const { doc } = await libraryMotion(asset, model.motionId, model.version).catch(() => ({ doc: null }))
+  return !!doc?.from && followsValues(doc)
 }
 
 /**
