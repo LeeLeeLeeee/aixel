@@ -214,7 +214,8 @@ export type EditorAction =
   | { type: 'rigPose'; frameId: string; rot: Record<string, number> }
 
 export type EditorResult =
-  | { ok: true; view: EditorView; message: string | null }
+  /** `reasonFor` (M51): 「판 확정」 on a motion the picture review said 「아니요」 to; the review's words, and a reason is asked. */
+  | { ok: true; view: EditorView; message: string | null; reasonFor?: string }
   | { ok: false; error: string; view: EditorView | null }
 
 export interface EditorTarget {

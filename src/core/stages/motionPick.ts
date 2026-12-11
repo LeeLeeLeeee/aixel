@@ -12,10 +12,11 @@ import { motionForBody, motionGround, motionMatch, motionPose } from '../../shar
 import { motionLength, type MotionDoc } from '../../shared/mannequinMotion'
 import { followsValues, templateById } from '../../shared/motionTemplates'
 import type { PickInfo, PickJob, PickRequest, PickStep, PickTry } from '../../shared/motions'
+import { HELD_ARMS, type HeldArm } from '../../shared/heldArm'
 import { RUN_TOOL_LABELS } from '../../shared/runs'
 import type { AssetHandle } from '../asset'
 import { exists, readJson, writeJsonAtomic } from '../fsx'
-import { addLibraryMotion, dropNewLibraryMotion, keyEditLibraryMotion, libraryVersionInfo, libraryVersions, readLibraryVersion } from '../mannequinLibrary'
+import { addLibraryMotion, dropNewLibraryMotion, keyEditLibraryMotion, libraryMotionNames, libraryVersionInfo, libraryVersions, readLibraryVersion } from '../mannequinLibrary'
 import type { PixelDocument } from '../methods/pixel/document'
 import { mannequinLayer } from '../methods/pixel/mannequin'
 import { PREVIEW_KINDS, renderFrame } from '../methods/pixel/render'
@@ -27,8 +28,9 @@ import { characterModel, modelOptions, rigRefreshStage } from './modelOffer'
 import { currentRejection, latestReference, motionStageId, readMotion, sameSource, settingsPath } from './motions'
 import { pixelDocument, pngUrl } from './pictures'
 import { buildRigMotion, MODEL_MOTION_NOTICES } from './rigMotion'
-import { heldPart } from './directionParts'
+import { heldArmOf, saveHeldArm } from './heldArm'
 import { rigLayer } from './rigStages'
+import { graphLock } from './state'
 
 type PythonOptions = { resourceRoot: string; pythonPath?: string }
 type AssetTarget = { root: string; assetId: string }
@@ -133,9 +135,9 @@ export async function pickInfo(asset: AssetHandle): Promise<PickInfo | undefined
     if (job && job.name === name) jobs.push(await pickStatus(asset, job))
   }
   const parts = await new StageStore<PixelDocument>(asset, PARTS).latestVersion()
-  const held = heldPart(parts ? rigLayer(parts.document) : undefined)
+  const held = await heldArmOf(asset, parts ? rigLayer(parts.document) : undefined)
   return { ...model, directions, ready, options, why: ready[2].version === null ? '부위를 확정하면 이 캐릭터에 지을 수 있습니다' : null, jobs,
-    ...(held ? { held: held.name || held.id } : {}) }
+    ...(held ? { held } : {}), libraryNames: [...await libraryMotionNames(asset.lib)] }
 }
 
 /**
@@ -268,4 +270,12 @@ export async function keyEditDraft(target: AssetTarget, doc: MotionDoc): Promise
   const template = doc.from && templateById(doc.from.template, doc.from.version)
   if (!template) throw new Error('동작 틀의 값으로 만든 동작이 아닙니다')
   return keyEditLibraryMotion(asset.lib, template.id, doc)
+}
+
+/** M51 「들고 있는 팔」: the person's choice, kept on the character for every motion built from now on. */
+export async function setHeldArm(target: AssetTarget, arm: HeldArm): Promise<void> {
+  if (!HELD_ARMS.includes(arm)) throw new Error(`모르는 팔입니다: ${String(arm)}`)
+  // M51 리뷰 1: through the graph lock, so a build that read the meta earlier cannot write the old choice back over it.
+  const first = await stageAsset(target)
+  await graphLock(first, async () => saveHeldArm(await stageAsset(target), arm))
 }

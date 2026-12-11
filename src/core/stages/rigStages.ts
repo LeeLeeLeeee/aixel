@@ -77,7 +77,7 @@ export const BROKEN_PARTS_CHECK = 'brokenParts'
  * 2판 2-2 「빈 몸통과 팔다리」 (06, 막음, 까닭을 적으면 넘김): in the setup cut, the root part (몸통) shows no cell, or a
  * part hanging on it (머리, 한쪽 팔이나 다리) has no cell at all with everything under it. Such a rig poses as a body
  * with a hole or a missing limb. A single small part (발, 손) left empty stays the 빈 부위 notice; a far limb hidden
- * behind the body still has cells, so it is not counted.
+ * behind the body still has cells, so it is not counted. An empty tail or fin is not counted either (M51).
  */
 export function brokenPartsCheck(layer: RigPartLayer, frameId: string, sizes: ReadonlyMap<string, Rgba>, width: number, height: number): StageCheck | null {
   const body = layer.parts.filter(({ role }) => role !== 'equip' && role !== 'fx')
@@ -97,7 +97,9 @@ export function brokenPartsCheck(layer: RigPartLayer, frameId: string, sizes: Re
   const top = partOwners(layer, frameId, sizes, width, height)
   const rootShown = top.reduce((n, at) => n + (at === index.get(root.id) ? 1 : 0), 0)
   const under = (id: string): string[] => [id, ...body.filter(({ parent }) => parent === id).flatMap((child) => under(child.id))]
-  const lost = body.filter(({ parent }) => parent === root.id).filter(({ id }) => under(id).every((part) => !own.get(part)))
+  // M51: a tail or fin with no cell is a body drawn without one (네발 몸 틀 always has 꼬리), not a missing limb.
+  const optional = ({ id, name }: { id: string; name: string }): boolean => /^(tail|fin)(_|$)/.test(id) || /꼬리|지느러미/.test(name)
+  const lost = body.filter(({ parent }) => parent === root.id).filter((p) => !optional(p)).filter(({ id }) => under(id).every((part) => !own.get(part)))
   const words = [...(rootShown === 0 ? [`${root.name} 0칸`] : []), ...lost.map(({ name }) => `${name}부터 끝까지 0칸`)]
   return {
     ...rigCheck(BROKEN_PARTS_CHECK, words.length === 0, words.length === 0 ? '몸통과 팔다리에 모두 칸이 있습니다.'

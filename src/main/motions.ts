@@ -3,7 +3,8 @@ import { createModelMotion, rebaseAnyMotion, takeModelVersion } from '../core/st
 import { attachShortShapes } from '../core/stages/shortShapes'
 import { confirmMotion, createMotion, keepMotionSource, listMotions, openMotion, saveMotionPlan } from '../core/stages/motions'
 import { buildPastPoseReview } from '../core/stages/motionRuns'
-import { keyEditDraft, tryCut } from '../core/stages/motionPick'
+import { keyEditDraft, setHeldArm, tryCut } from '../core/stages/motionPick'
+import type { HeldArm } from '../shared/heldArm'
 import type { MotionDoc } from '../shared/mannequinMotion'
 import { MOTIONS_IPC, type ModelMotionChoice, type ModelMotionRequest, type MotionPlan, type MotionRequest, type PickRequest } from '../shared/motions'
 import type { Direction } from '../shared/rig'
@@ -26,6 +27,7 @@ export function registerMotionsIpc(): void {
   ipcMain.handle(MOTIONS_IPC.tryCut, async (_event, target: Omit<StageTarget, 'stageId'>, doc: MotionDoc, cut: number, dir: Direction | null, skipCutCleanup?: boolean) =>
     tryCut(target, { doc, cut, dir, skipCutCleanup }, await python()))
   ipcMain.handle(MOTIONS_IPC.keyEdit, (_event, target: Omit<StageTarget, 'stageId'>, doc: MotionDoc) => keyEditDraft(target, doc))
+  ipcMain.handle(MOTIONS_IPC.heldArm, (_event, target: Omit<StageTarget, 'stageId'>, arm: HeldArm) => setHeldArm(target, arm))
   ipcMain.handle(MOTIONS_IPC.open, (_event, target: StageTarget) => openMotion(target))
   ipcMain.handle(MOTIONS_IPC.create, (_event, target: Omit<StageTarget, 'stageId'>, request: MotionRequest) => createMotion(target, request))
   ipcMain.handle(MOTIONS_IPC.plan, (_event, target: StageTarget, plan: MotionPlan) => saveMotionPlan(target, plan))

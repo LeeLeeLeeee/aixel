@@ -30,7 +30,7 @@ import { useSceneRender } from '../scene/SceneRenderCard'
 import { renderWithDefaults } from '../scene/renderWithDefaults'
 import { SceneAiRequestCard, SceneResultCard, sceneDetail } from '../scene/SceneAiCards'
 import { MANNEQUIN_STAGE } from '../../shared/mannequin'
-import { confirmText, messageLine, modelLegProblems, nextStep, refText, stageSituation, titleLine } from './stageModel'
+import { confirmText, messageLine, modelLegProblems, nextStep, refText, sendCardTitle, stageSituation, titleLine } from './stageModel'
 import type { BodyPlanItem } from '../../shared/mannequinLibrary'
 import { DIRECTION_WORDS } from '../scene/sceneValues'
 import type { SceneAiTask, SceneRunAccept } from '../../shared/sceneRuns'
@@ -1104,7 +1104,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
           : gameError ? `내보내기 상태를 읽지 못했습니다(${gameError}). 위의 「다시 읽기」를 눌러 주세요.`
           : game ? null : '내보내기 상태를 읽는 중입니다…'
         return (
-          <NextAction title={sent ? '게임에 보냈습니다' : '게임에 보낼 차례입니다'}
+          <NextAction title={sendCardTitle(!!sent, motionFirst)}
             text={sent ? `v${sendable.version}${josa(sendable.version, '을', '를')} 게임에 보냈습니다 (${sendCount(sent)}). 내보내기 폴더에 썼습니다.`
               : `v${sendable.version}${josa(sendable.version, '을', '를')} 게임에 보냅니다. 에셋 전체를 내보내기 폴더에 씁니다.${game?.exported ? ` 이 에셋을 ${game.exported.exportVersion + 1}번째로 보냅니다.` : ''}`}>
             {sent && graph.kind !== 'effect' ? (
