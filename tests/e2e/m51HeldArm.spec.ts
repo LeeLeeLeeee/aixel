@@ -36,7 +36,7 @@ test('M51 동작 고르기에서 들고 있는 팔을 고르면 캐릭터에 남
       const before = await build.boundingBox()
       await arms.getByRole('button', { name: '오른팔' }).click()
       await expect(arms.getByRole('button', { name: '오른팔' })).toHaveAttribute('aria-pressed', 'true')
-      await expect(picker.locator('.pick-held-line')).toContainText('들고 있는 오른팔은 기본 걷기와 뛰기에서 그린 자세 그대로 두고 흔들지 않습니다.')
+      await expect(picker.locator('.pick-held-line')).toContainText('들고 있는 오른팔은 기본 걷기, 뛰기, 대기에서 그린 자세 그대로 두고 흔들지 않습니다.')
       expect(await build.boundingBox()).toEqual(before)
       const meta = JSON.parse(await readFile(join(lib.root, 'assets', assetId, 'meta.json'), 'utf8'))
       expect(meta.heldArm).toBe('right')

@@ -620,7 +620,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
         ? []
         : libraryRuns(root).filter(
             (o) => !o.foreign && !ended(o.record.view.state) && o.record.view.task.kind !== 'check' && sameTarget(o.record.view.target, target) && sameDrawer(o) &&
-              (o.record.view.task.kind === 'body') === (request.task.kind === 'body')
+              sideKind(o.record.view.task) === sideKind(request.task)
           )
     runs.set(runId, l)
     if (opts.bridge.serializePreparedRun) await writeJsonAtomic(join(folder, 'prepared.json'), opts.bridge.serializePreparedRun(prepared))
@@ -756,6 +756,12 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     }
   }
 
+  /**
+   * A run beside the stage's own work: 06's 몸 틀 초안 (M12d) and the 모형's AI 동작 초안 (W55b). A new one cuts only an
+   * earlier one of its kind, so a stage run and a side run of the same stage go on together.
+   */
+  const sideKind = (task: RunTask): string => task.kind === 'body' || task.kind === 'motionDraft' ? task.kind : 'stage'
+
   const sameTarget = (a: AnyRunTarget, b: AnyRunTarget): boolean => {
     if (resolve(a.root) !== resolve(b.root)) return false
     if (isBodySketchTarget(a) || isBodySketchTarget(b)) {
@@ -830,6 +836,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
       draws: designRun?.count ?? stageCli?.draws,
       standalone,
       imagesOnly: stageCli?.imagesOnly,
+      textOnly: stageCli?.textOnly,
       images: method?.generation?.images ?? stageCli?.images,
       methodRun: !!method,
       choice

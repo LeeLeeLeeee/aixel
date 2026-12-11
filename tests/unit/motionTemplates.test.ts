@@ -4,8 +4,11 @@ import { readBodyPlan, registerBodyPlans } from '../../src/shared/bodyPlan'
 import { motionForBody } from '../../src/shared/bodyMotion'
 import { parseLibraryDoc } from '../../src/core/mannequinLibrary'
 import { initialFit } from '../../src/core/methods/pixel/mannequin'
+import { Vector3 } from 'three'
+import { holdsArmIn } from '../../src/shared/heldArm'
+import { posedModel } from '../../src/shared/mannequinModel'
 import { blankImage, setPixel } from '../../src/core/png'
-import { cutPose, defaultMotions, libraryDocProblem, motionLength } from '../../src/shared/mannequinMotion'
+import { cutPose, defaultMotions, libraryDocProblem, motionLength, previewFit } from '../../src/shared/mannequinMotion'
 import {
   basisOf, clampValue, defaultValues, followsValues, matchedParts, MOTION_TEMPLATES, remadeMotion, TEMPLATE_VERSION, templateById, templateMotion,
   templatesFor
@@ -14,9 +17,9 @@ import {
 const DEFAULT_BASIS = { humanoid: { leg: 0.48, scale: 48 }, quadruped: { leg: 0.55, scale: 48 } }
 
 describe('동작 틀 (M11d-2)', () => {
-  it('사람형과 네발에 걷기와 뛰기가 있고, 다른 몸에는 없다', () => {
-    expect(templatesFor({ template: 'humanoid', templateVersion: 1 }).map((t) => t.id)).toEqual(['humanoid-walk', 'humanoid-run'])
-    expect(templatesFor({ template: 'quadruped', templateVersion: 1 }).map((t) => t.id)).toEqual(['quadruped-walk', 'quadruped-run'])
+  it('사람형과 네발에 걷기, 뛰기, 대기, 공격이 있고, 다른 몸에는 없다 (W55b)', () => {
+    expect(templatesFor({ template: 'humanoid', templateVersion: 1 }).map((t) => t.id)).toEqual(['humanoid-walk', 'humanoid-run', 'humanoid-idle', 'humanoid-attack'])
+    expect(templatesFor({ template: 'quadruped', templateVersion: 1 }).map((t) => t.id)).toEqual(['quadruped-walk', 'quadruped-run', 'quadruped-idle', 'quadruped-bite'])
     expect(templatesFor({ template: 'fish', templateVersion: 1 })).toEqual([])
   })
 
@@ -24,7 +27,7 @@ describe('동작 틀 (M11d-2)', () => {
     const plan = readBodyPlan({ ...quadruped, id: 'own-mouse', version: 1, label: '생쥐 몸', from: { id: 'quadruped', version: 1 } }, '생쥐 몸')
     registerBodyPlans([plan])
     const fit = { ...initialFit({ template: 'own-mouse', templateVersion: 1 }, { azimuth: 90, elevation: 0 }, blankImage(64, 64)), scale: 48 }
-    expect(templatesFor(fit).map((t) => t.id)).toEqual(['quadruped-walk', 'quadruped-run'])
+    expect(templatesFor(fit).map((t) => t.id)).toEqual(['quadruped-walk', 'quadruped-run', 'quadruped-idle', 'quadruped-bite'])
     const template = templateById('quadruped-walk')!
     const moved = motionForBody(templateMotion(template, defaultValues(template), basisOf(fit)), fit)
     expect(moved.template).toBe('own-mouse')
@@ -109,5 +112,80 @@ describe('동작 틀 (M11d-2)', () => {
     const doc = templateMotion(template, defaultValues(template), basisOf(fit))
     expect(matchedParts(doc, fit)).toEqual({ match: 11, total: 11 })
     expect(matchedParts(doc, { template: 'quadruped', templateVersion: 1 }).match).toBe(0)
+  })
+})
+
+describe('W55b 기본 대기와 공격', () => {
+  const made = (id: string, values: Record<string, number> = {}) => {
+    const template = templateById(id)!
+    return templateMotion(template, { ...defaultValues(template), ...values }, DEFAULT_BASIS[template.plan as 'humanoid'])
+  }
+  const at = (doc: ReturnType<typeof made>, i: number, part: string) => {
+    const fit = previewFit({ template: doc.template, templateVersion: doc.templateVersion }, { azimuth: 270, elevation: 0 }, { leg: DEFAULT_BASIS[doc.template as 'humanoid'].leg })
+    return new Vector3().applyMatrix4(posedModel(fit, cutPose(doc, i)).world.get(part)!)
+  }
+
+  it('게임이 아는 이름(대기, 공격)으로 만들고, 대기는 반복하고 공격은 한 번 재생한다', () => {
+    expect(['humanoid-idle', 'humanoid-attack', 'quadruped-idle', 'quadruped-bite'].map((id) => [made(id).name, made(id).loop]))
+      .toEqual([['대기', true], ['공격', false], ['대기', true], ['공격', false]])
+    expect(templateById('quadruped-bite')!.label).toBe('네발 공격 (물기)')
+    for (const id of ['humanoid-idle', 'humanoid-attack', 'quadruped-idle', 'quadruped-bite']) {
+      expect(made(id).travel).toBe(0)
+      expect(made(id).cuts).toHaveLength(4)
+      expect(motionLength(made(id).cuts)).toBe(defaultValues(templateById(id)!).speed)
+    }
+  })
+
+  it('대기와 공격은 디딘 발이 그 자리에 있고, 대기는 몸이 셋째 컷에서 가장 낮다', () => {
+    const human = ['foot_l', 'foot_r']
+    const quad = ['fl_l_foot', 'fl_r_foot', 'hl_l_foot', 'hl_r_foot']
+    for (const [id, feet] of [['humanoid-attack', human], ['quadruped-bite', quad]] as const) {
+      const doc = made(id)
+      for (const foot of feet) {
+        const z = doc.cuts.map((_, i) => at(doc, i, foot).z)
+        expect(Math.max(...z) - Math.min(...z)).toBeLessThan(0.01)
+      }
+    }
+    for (const [id, feet, top] of [['humanoid-idle', human, 'pelvis'], ['quadruped-idle', quad, 'spine']] as const) {
+      const doc = made(id)
+      for (const foot of feet) {
+        const z = doc.cuts.map((_, i) => at(doc, i, foot).z)
+        expect(Math.max(...z) - Math.min(...z)).toBeLessThan(0.01)
+      }
+      const hip = doc.cuts.map((_, i) => at(doc, i, top).y)
+      expect(hip[2]).toBeLessThan(hip[0] - 0.005)
+      // 몸 오르내림 0: the body stays as high.
+      const still = made(id, { bob: 0 })
+      expect(Math.abs(at(still, 2, top).y - at(still, 0, top).y)).toBeLessThan(0.002)
+    }
+  })
+
+  it('사람형 공격은 오른팔을 들었다가 내려 베고, 내려 벤 컷이 오른팔 타격이다', () => {
+    const doc = made('humanoid-attack', { raise: 160, depth: 80 })
+    expect(cutPose(doc, 1)['arm_r_up.raise']).toBe(160)
+    expect(cutPose(doc, 2)['arm_r_up.raise']).toBe(10)
+    // 깊이가 클수록 더 내려 벤다 (W55b agy 검토: 「크게」가 덜 내려 베면 안 됨).
+    expect(cutPose(made('humanoid-attack', { depth: 110 }), 2)['arm_r_up.raise']).toBeLessThan(cutPose(made('humanoid-attack', { depth: 40 }), 2)['arm_r_up.raise'])
+    expect(doc.hit).toEqual({ cutId: 'c3', chain: 'arm_r' })
+    expect(doc.cuts.map((c) => c.label)).toEqual(['준비', '들어 올림', '내려 벰', '돌아옴'])
+  })
+
+  it('네발 공격(물기)은 웅크렸다가 목을 숙여 물고, 머리 사슬이 없어 타격은 비운다', () => {
+    const doc = made('quadruped-bite', { reach: 40 })
+    expect(cutPose(doc, 2)['neck.nod']).toBe(40)
+    expect(at(doc, 0, 'spine').y).toBeLessThan(at(doc, 3, 'spine').y - 0.005)
+    expect(doc.hit).toBeNull()
+  })
+
+  it('대기에서는 들고 있는 팔을 그린 자세 그대로 두고, 공격에서는 움직인다', () => {
+    expect(holdsArmIn(made('humanoid-idle'))).toBe(true)
+    expect(holdsArmIn(made('humanoid-attack'))).toBe(false)
+    expect(holdsArmIn(made('humanoid-walk'))).toBe(true)
+  })
+
+  it('네발 대기의 꼬리는 옆모습에서 보이게 위아래로도 흔든다', () => {
+    const doc = made('quadruped-idle')
+    const raise = doc.cuts.map((_, i) => cutPose(doc, i)['tail_1.raise'] ?? 0)
+    expect(Math.max(...raise) - Math.min(...raise)).toBeGreaterThanOrEqual(20)
   })
 })

@@ -174,7 +174,7 @@ export function gaitCuts(fit: MannequinFit, gait: Gait, base: MannequinPose[], d
       const knee = jointAt(model, leg.shape.lower)
       const bones = knee.distanceTo(hip) + ankle.distanceTo(knee)
       const reach = Math.min(STRAIGHT * bones, Math.hypot(ankle.y - hip.y, ankle.z - hip.z))
-      const swing = (p - gait.duty) / (1 - gait.duty)
+      const swing = gait.duty >= 1 ? 0 : (p - gait.duty) / (1 - gait.duty)
       const front = gait.reach * gait.cycle
       const back = front - gait.duty * gait.cycle
       const x = down ? front - p * gait.cycle : back + (front - back) * ease(swing)
@@ -285,4 +285,21 @@ export function runPoses(plan: GaitPlan, o: { leg: number; stride: number; bounc
     air: cuts.map((c) => c.air),
     travel: cycle / count
   }
+}
+
+// ── 제자리 동작: 대기와 공격 ───────────────────────────────
+
+/** Every leg of the plan, standing the whole time. */
+const STAND_LEGS: Record<GaitPlan, GaitLeg[]> = {
+  humanoid: [{ chain: 'leg_l', phase: 0 }, { chain: 'leg_r', phase: 0 }],
+  quadruped: ['fl_l', 'fl_r', 'hl_l', 'hl_r'].map((chain) => ({ chain, phase: 0 }))
+}
+
+/**
+ * W55b: cuts in place: every foot stays where it stands while `base[i]` moves the rest of the body and `drops[i]`
+ * (키 단위) lowers it, the knees bending to keep the feet on the floor (대기의 숨, 공격의 웅크림).
+ */
+export function standPoses(plan: GaitPlan, o: { leg: number; base: MannequinPose[]; drops: number[] }): MannequinPose[] {
+  const gait: Gait = { legs: STAND_LEGS[plan], duty: 1, cycle: 0, reach: 0, lift: 0, toe: 0, crouch: 0 }
+  return gaitCuts(gaitFit(plan, o.leg), gait, o.base, o.drops).map((c) => c.pose)
 }

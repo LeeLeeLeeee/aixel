@@ -53,7 +53,7 @@ test('M20 V2: 리그 없는 캐릭터의 동작 화면, 빈 자세 칸, 접힌 �
 
       // 6: why there is no 기본 걷기, and the way to the 손질 stage; 직접 설계 below as the other choice.
       const base = page.getByRole('region', { name: '기본 동작' })
-      await expect(base).toContainText('기본 걷기와 뛰기는 부위 리그와 모형이 있어야 씁니다.')
+      await expect(base).toContainText('기본 동작은 부위 리그와 모형이 있어야 씁니다.')
       await expect(base).toContainText('「모형 단계 더하기」로 몸 틀을 고르면, 그 자리에 「부위 리그 더하기」가 생깁니다.')
       await expect(page.getByRole('heading', { name: '또는 직접 설계하기' })).toBeVisible()
       const baseBox = await base.boundingBox()

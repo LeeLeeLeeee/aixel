@@ -10,6 +10,7 @@ import { promisify } from 'node:util'
 import { REPEAT_LABELS, tilesetJoinsMaterials } from '../../shared/tileKinds'
 import { DIRECTIONS_STAGE, partsStageDirection } from '../../shared/rig'
 import { MANNEQUIN_STAGE } from '../../shared/mannequin'
+import { motionDraftRunPrompt } from './motionDraft'
 import { SCENE_METHOD } from '../../shared/scene'
 import { openAsset, outlineRule, type AssetHandle } from '../asset'
 import { candidateAlphaRule, isAssetInputRef, inputKey } from '../kinds/tileRegistry'
@@ -145,6 +146,7 @@ export async function prepareStageRun(request: RunStartRequest, options: Prepare
   refuseLogicalSize(ctx, task)
   await refuseHeld(ctx.asset.dir, 'edit')
   if (task.kind === 'body') return prepareBodyRun(request, ctx, options)
+  if (task.kind === 'motionDraft') return prepareMotionDraftRun(request, ctx, options)
   const run = await refuseRequest(ctx, request, options)
   await ensureDesign(ctx)
   await ensureTouch(ctx)
@@ -460,6 +462,18 @@ async function prepareBodyRun(request: RunStartRequest, ctx: StageContext, optio
     asset: ctx.asset, ctx, target: request.target, task: request.task, worker: request.worker, draft: await readDraft(ctx), baseDocument: null, aiDraft: null,
     inputs: [source.parts], latestAtStart: await newestInputs(ctx), spec: await readCharacterSpec(ctx.asset), prompt, resourceRoot, design: null,
     pythonPath: options.pythonPath, bodyPlan
+  }
+}
+
+/** W55b 「AI 초안 받기」: a words-only run beside the 모형; its answer goes to the library, not to this stage. */
+async function prepareMotionDraftRun(request: RunStartRequest, ctx: StageContext, options: PrepareStageOptions): Promise<PreparedStageRun> {
+  const { task } = request
+  if (ctx.id !== MANNEQUIN_STAGE || task.kind !== 'motionDraft' || request.worker.type !== 'cli') throw new Error('AI 초안은 캐릭터 모형에서 AI로 받습니다')
+  const prompt = await motionDraftRunPrompt(ctx.asset, task)
+  return {
+    asset: ctx.asset, ctx, target: request.target, task, worker: request.worker, draft: await readDraft(ctx), baseDocument: null, aiDraft: null,
+    inputs: [], latestAtStart: await newestInputs(ctx), spec: await readCharacterSpec(ctx.asset), prompt, resourceRoot: options.resourceRoot ?? process.cwd(),
+    design: null, pythonPath: options.pythonPath
   }
 }
 

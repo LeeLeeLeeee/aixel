@@ -17,6 +17,7 @@ import {
 } from '../../core/stages/methodScript'
 import { completeRigStageCli, prepareRigStageCli } from '../../core/stages/rigStageCli'
 import { DESIGN } from '../../core/stages/character'
+import { saveMotionDraft } from '../../core/stages/motionDraft'
 import { aiKeys, onAiToolError, startAiServer } from '../aiServer'
 import { createRunner, type Runner } from './runner'
 import { defaultBridge, type PreparedRun, type ScriptResult, type StageBridge } from './stageBridge'
@@ -72,6 +73,7 @@ export function stagesBridge(
     async prepareStageCli(prepared, runDir) {
       if ('methodScript' in prepared) return null
       if ('motion' in prepared) return prepareMotionCli(prepared, runDir)
+      if (prepared.task.kind === 'motionDraft') return { prompt: prepared.prompt, textOnly: true }
       if (prepared.ctx.id === DESIGN && prepared.task.kind === 'check') {
         const selected = prepared.baseDocument?.layers[0]
         if (selected?.kind !== 'reference') throw new Error('확인할 시안 그림을 찾을 수 없습니다.')
@@ -88,6 +90,13 @@ export function stagesBridge(
     async completeStageCli(prepared, runDir, message, guard, first, runId, note) {
       if ('methodScript' in prepared) return null
       if ('motion' in prepared) return completeMotionCli(prepared, runDir, message, guard, first, runId)
+      if (prepared.task.kind === 'motionDraft') {
+        guard()
+        const { record, notices } = await saveMotionDraft(prepared.asset, prepared.task, message ?? '', runId ?? '')
+        note?.(`초안을 라이브러리 동작 v${record.version}로 저장했습니다.`)
+        for (const line of notices) note?.(line)
+        return null
+      }
       return await completeRigStageCli(prepared, runDir, message, guard, first) ??
         await completeKindStageCli(prepared, runDir, guard, runId, note)
     },

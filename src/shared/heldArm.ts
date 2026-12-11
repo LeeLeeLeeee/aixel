@@ -5,7 +5,7 @@
 import { wordJosa } from './korean'
 import type { RigMotionPlan, RigPose } from './rig'
 import type { MotionDoc } from './mannequinMotion'
-import { followsValues } from './motionTemplates'
+import { followsValues, templateById } from './motionTemplates'
 
 /** The parts of a 05 skeleton this needs (the core's `RigSkeleton`). */
 export interface ArmSkeleton {
@@ -97,10 +97,11 @@ export function frontHeldArm(plan: RigMotionPlan, skeleton: ArmSkeleton, parts: 
 
 /** What the motion screen shows: the arm, whether the app guessed it, and the held item's name when known. */
 /**
- * Whether a motion keeps the held arm still: a basic motion that goes forward (걷기, 뛰기 made from a 동작 틀, keys not
- * edited by hand). An attack, a motion in place or one keyed by hand moves that arm on purpose (M51 리뷰 2).
+ * Whether a motion keeps the held arm still: a basic motion made from a 동작 틀 that holds it (걷기, 뛰기, W55b 대기)
+ * with its keys not edited by hand. An attack or one keyed by hand moves that arm on purpose (M51 리뷰 2).
  */
-export const holdsArmIn = (doc: MotionDoc): boolean => doc.travel !== 0 && doc.hit === null && followsValues(doc)
+export const holdsArmIn = (doc: MotionDoc): boolean =>
+  !!doc.from && templateById(doc.from.template, doc.from.version)?.holdArm === true && followsValues(doc)
 
 export interface HeldArmChoice {
   arm: HeldArm
@@ -115,7 +116,7 @@ export function heldArmNote(held: HeldArmChoice | null | undefined): string | nu
   const arm = held.arm === 'both' ? '두 팔' : HELD_ARM_WORDS[held.arm]
   const item = held.item ?? '든 물건'
   const who = held.item ? `${held.item}${wordJosa(held.item, '을', '를')} 든 ${arm}` : `들고 있는 ${arm}`
-  return `${who}${wordJosa(arm, '은', '는')} 기본 걷기와 뛰기에서 그린 자세 그대로 두고 흔들지 않습니다. 몸보다 앞에 그려 ${item}${wordJosa(item, '이', '가')} 가려지지 않습니다.`
+  return `${who}${wordJosa(arm, '은', '는')} 기본 걷기, 뛰기, 대기에서 그린 자세 그대로 두고 흔들지 않습니다. 몸보다 앞에 그려 ${item}${wordJosa(item, '이', '가')} 가려지지 않습니다.`
 }
 
 /** The line under the 「들고 있는 팔」 chips: who chose it, then what the motion does with it. */

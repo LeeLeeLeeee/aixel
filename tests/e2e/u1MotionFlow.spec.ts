@@ -219,10 +219,12 @@ test('U1: 동작 고르기의 체크 상자는 제 글자 앞에, 「이 캐릭�
       expect(await build.evaluate((node) => node.ownerDocument.defaultView!.getComputedStyle(node).backgroundColor)).toBe('rgb(251, 121, 77)')
       const own = page.locator('details.motion-fold')
       await expect(own).toContainText('동작 직접 설계하기')
-      await expect(page.getByRole('button', { name: '계획 작성' })).toBeHidden()
+      await expect(page.getByRole('button', { name: 'AI 초안 받기' })).toBeHidden()
       await shot(page, '3-picker')
       await own.locator('summary').click()
-      await expect(page.getByRole('button', { name: '계획 작성' })).toBeVisible()
+      // W55b: with a 모형 the words become an AI 초안; the empty plan stays as the small second way.
+      await expect(page.getByRole('button', { name: 'AI 초안 받기' })).toBeVisible()
+      await expect(page.getByRole('button', { name: '빈 계획으로 직접 쓰기' })).toBeVisible()
     } finally {
       await app.close()
     }

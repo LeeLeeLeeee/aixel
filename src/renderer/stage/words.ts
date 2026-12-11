@@ -34,7 +34,8 @@ export function stageRun(stage: StageView, runs: RunView[]): RunView | null {
     const active = runs.find((run) => run.runId === stage.activeRunId)
     if (active) return active
   }
-  const mine = runs.filter((run) => run.target.stageId === stage.def.id && run.task.kind !== 'check').sort((a, b) => b.number - a.number)
+  // W55b: an AI 초안 on the 모형 belongs to the motion screen, not to the 모형 stage.
+  const mine = runs.filter((run) => run.target.stageId === stage.def.id && run.task.kind !== 'check' && run.task.kind !== 'motionDraft').sort((a, b) => b.number - a.number)
   return mine.find((run) => !isEnded(run) || (run.state === 'done' && run.decision === 'waiting')) ?? null
 }
 
@@ -43,7 +44,7 @@ export function stageRun(stage: StageView, runs: RunView[]): RunView | null {
  * with it. Empty when the newest request asked one AI.
  */
 export function designBatch(stage: StageView, runs: RunView[]): RunView[] {
-  const newest = runs.filter((run) => run.target.stageId === stage.def.id && run.task.kind !== 'check').sort((a, b) => b.number - a.number)[0]
+  const newest = runs.filter((run) => run.target.stageId === stage.def.id && run.task.kind !== 'check' && run.task.kind !== 'motionDraft').sort((a, b) => b.number - a.number)[0]
   if (!newest) return []
   // A 둘 다 request: the first run and every run started with it or retried from it; a retried AI shows its newest run.
   const root = newest.companionOf ?? newest.runId
@@ -60,7 +61,7 @@ export function designBatch(stage: StageView, runs: RunView[]): RunView[] {
 
 /** The newest ended run of a stage when it ended without a result (failed or canceled), for the message line. */
 export function lastStoppedRun(stage: StageView, runs: RunView[]): RunView | null {
-  const newest = runs.filter((run) => run.target.stageId === stage.def.id && run.task.kind !== 'check').sort((a, b) => b.number - a.number)[0]
+  const newest = runs.filter((run) => run.target.stageId === stage.def.id && run.task.kind !== 'check' && run.task.kind !== 'motionDraft').sort((a, b) => b.number - a.number)[0]
   if (!newest || (newest.state !== 'failed' && newest.state !== 'canceled')) return null
   return newest
 }
@@ -304,6 +305,7 @@ export function scopeText(stage: StageView, task: RunTask, inputText: string | n
     if (task.kind === 'body') return '몸 틀 작업본 · 부위 확정 판에서'
     if (task.kind === 'bodySketch') return `몸 그림 ${task.count}장 · 몸 설명에서`
     if (task.kind === 'valueCandidates') return `값 후보 ${task.count}개 · 요청 글에서`
+    if (task.kind === 'motionDraft') return `동작 「${task.name}」 모형 자세 초안 · 라이브러리에 저장`
     if (task.directions?.length) return `선택한 방향 ${task.directions.map((name) => DIRECTION_WORDS[name]).join(', ')}`
     if (task.kind === 'stage') {
       if (stage.def.candidates) return `시안 ${task.design?.count ?? 1}장 · 요청 글에서`
