@@ -8,7 +8,7 @@ import { candidateAlphaRule, inputKey, isAssetInputRef, type AssetInputRef } fro
 import { composedIsland } from '../kinds/tileCompose'
 import { wordJosa } from '../../shared/korean'
 import { assetInputOutputChange, assetInputViews, tilesetMaterialUpdates, choiceRef, latestAssetInput, pinnedAssetInputs, readAssetInputs, readAssetOutput } from './assetInputs'
-import type { DesignCandidate, StageCheck, StageDef, StageTarget, StageView, UpstreamChange, UpstreamChoice } from '../../shared/stages'
+import type { DesignCandidate, StageCheck, StageTarget, StageView, UpstreamChange, UpstreamChoice } from '../../shared/stages'
 import { outlineRule, saveAssetMeta, supportsOutline, type AssetHandle } from '../asset'
 import { assetFinishView, finishPreviewFor } from './finishStep'
 import { parseFinishSettings } from '../../shared/finish'
@@ -25,7 +25,7 @@ import { documentHash, StageStore, type DraftFile, type DraftOrigin, type InputR
 import { bundleExportedAs } from '../sendToGame'
 import { directionsLink } from '../exportBundle'
 import { withStageLock } from '../stageLock'
-import { CLEAN, DESIGN, JOINTS, PARTS, PIXEL, TOUCH, directionChoices, directionsModelWhy, isDirectionParts, mannequinProblem, partRigProblem, directionDefaults, readCharacterSpec, stageAsset, stageContext, stageContextOf, type StageContext } from './character'
+import { CLEAN, DESIGN, JOINTS, PARTS, PIXEL, TOUCH, directionChoices, directionsModelWhy, isDirectionParts, mannequinProblem, partRigProblem, directionDefaults, readCharacterSpec, stageAsset, stageContext, type StageContext } from './character'
 import { directionInputChange } from './directionParts'
 import { EFFECT_FRAMES_STAGE, ITEM_FINISH_STAGE, ITEM_POSES_STAGE, KIND_DRAFT_FROM_INPUT, KIND_JUDGED_STAGES, PROP_FINISH_STAGE, PROP_LAYERS_STAGE, type KindFinish } from '../../shared/kinds'
 import { framePng } from '../kinds/run'
@@ -820,25 +820,10 @@ export async function openStage(target: StageTarget): Promise<StageView> {
     if (def.copyInput) await graphLock(asset, () => ensureMethodInput(asset, def))
     return viewMethodStage(asset, def)
   }
-  return openPixelStage(await stageContext(target))
-}
-
-async function openPixelStage(ctx: StageContext): Promise<StageView> {
+  const ctx = await stageContext(target)
   await ensureDesign(ctx)
   await ensureTouch(ctx)
   return viewStage(ctx)
-}
-
-/** R1c: one stage of the asset and graph `listStages` already read, opened as `openStage` opens it. */
-async function openListedStage(asset: AssetHandle, def: StageDef): Promise<StageView> {
-  if (getMethod(asset.meta.method).graph) {
-    if (def.copyInput) await graphLock(asset, () => ensureMethodInput(asset, def))
-    return viewMethodStage(asset, def)
-  }
-  if (asset.meta.method !== 'pixel') throw new Error('이 방식은 자체 단계 연결을 사용합니다.')
-  const ctx = stageContextOf(asset, def)
-  if (!ctx) throw new Error('이 에셋에 해당 단계가 없습니다')
-  return openPixelStage(ctx)
 }
 
 export async function setOutline(target: Pick<StageTarget, 'root' | 'assetId'>, required: boolean): Promise<void> {
@@ -869,7 +854,7 @@ export async function setAssetFinish(target: Pick<StageTarget, 'root' | 'assetId
 export async function listStages(target: Pick<StageTarget, 'root' | 'assetId'>) {
   const asset = await stageAsset(target)
   const graph = await stageGraph(asset)
-  const stages = await Promise.all(graph.stages.map((def) => openListedStage(asset, def)))
+  const stages = await Promise.all(graph.stages.map(({ id }) => openStage({ ...target, stageId: id })))
   if (!graph.stages.length || asset.meta.method !== 'pixel') return { graph, stages }
   const { sets, blocked } = directionChoices(asset.meta, await directionDefaults(asset))
   const partsBody = asset.meta.partRig && graph.stages.some(({ id }) => id === PARTS) ? await partsBodyStatus(asset) : undefined

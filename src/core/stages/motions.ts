@@ -108,26 +108,9 @@ export async function motionGeneration(stage: StageStore<PixelDocument>, draft: 
   return await exists(path) ? await readJson(path) as { kind?: MotionKind; frameIds?: string[]; poses?: string[]; rig?: RigMotionPlan } : null
 }
 
-const referenceStage = (kind?: MotionKind, dir?: Direction): string => kind === 'rig' ? dir ? directionPartsStage(dir) : PARTS : TOUCH
-
 /** The newest confirmed picture a motion builds on: 04, 06, or (M10f) the 08 of the motion's direction. */
 export function latestReference(asset: AssetHandle, kind?: MotionKind, dir?: Direction) {
-  return new StageStore<PixelDocument>(asset, referenceStage(kind, dir)).latestVersion()
-}
-
-type ReferenceReader = (kind?: MotionKind, dir?: Direction) => ReturnType<typeof latestReference>
-
-/** R1c: `latestReference` read once per 기준 단계 for one request (motions on the same 부위 share it). */
-function referenceReader(asset: AssetHandle): ReferenceReader {
-  const read = new Map<string, ReturnType<typeof latestReference>>()
-  return (kind, dir) => {
-    const id = referenceStage(kind, dir)
-    const known = read.get(id)
-    if (known) return known
-    const version = new StageStore<PixelDocument>(asset, id).latestVersion()
-    read.set(id, version)
-    return version
-  }
+  return new StageStore<PixelDocument>(asset, kind === 'rig' ? dir ? directionPartsStage(dir) : PARTS : TOUCH).latestVersion()
 }
 
 export const motionSourceLabel = (kind: MotionKind, dir?: Direction): string => kind === 'rig' ? dir ? directionPartsLabel(dir) : '부위' : '손질'
@@ -179,24 +162,17 @@ export async function findMotions(asset: AssetHandle) {
  * not counted. `label` is the name people read (a direction motion: 「걷기 · 왼쪽 위」).
  */
 export async function oldBaseMotions(asset: AssetHandle): Promise<{ stageId: string; name: string; label: string; rebuilt: boolean }[]> {
-  return oldBaseOf(asset, await findMotions(asset), referenceReader(asset))
-}
-
-type FoundMotion = Awaited<ReturnType<typeof findMotions>>[number] & { draft?: DraftFile<PixelDocument> | null }
-
-/** `oldBaseMotions` on motions this request already read (R1c: `listMotions` passes its own, drafts included). */
-async function oldBaseOf(asset: AssetHandle, found: FoundMotion[], reference: ReferenceReader) {
   const out: { stageId: string; name: string; label: string; rebuilt: boolean }[] = []
-  for (const { stage, settings, latest, draft: read } of found) {
+  for (const { stage, settings, latest } of await findMotions(asset)) {
     if (!latest) continue
-    const newest = await reference(settings.plan.kind, settings.dir)
+    const newest = await latestReference(asset, settings.plan.kind, settings.dir)
     if (!newest) continue
     const ref = versionRef(asset, newest)
     if (sameSource(latest.inputs[0], ref) || sameSource(settings.keptThrough, ref)) continue
     const { name } = settings.request
     const label = settings.dir && settings.of ? `${settings.of} · ${DIRECTION_WORDS[settings.dir]}` : name
     // Built again on the newest 기준 and waiting on the person's review and confirm.
-    const draft = read !== undefined ? read : await stage.hasDraft() ? await stage.readDraft() : null
+    const draft = await stage.hasDraft() ? await stage.readDraft() : null
     out.push({ stageId: stage.stageId, name, label, rebuilt: sameSource(draft?.origin?.inputs[0], ref) })
   }
   return out.sort((a, b) => a.label.localeCompare(b.label, 'ko'))
@@ -204,12 +180,10 @@ async function oldBaseOf(asset: AssetHandle, found: FoundMotion[], reference: Re
 
 export async function listMotions(target: AssetTarget): Promise<MotionList> {
   const asset = await stageAsset(target)
-  const reference = referenceReader(asset)
-  const latest = await reference(asset.meta.partRig ? 'rig' : 'draw')
-  const found: FoundMotion[] = await Promise.all((await findMotions(asset)).map(async (motion) =>
-    ({ ...motion, draft: await motion.stage.hasDraft() ? await motion.stage.readDraft() : null })))
-  const motions = await Promise.all(found.map(async ({ stage, settings, latest: version, draft }) => {
-    const upstream = await reference(settings.plan.kind, settings.dir)
+  const latest = await latestReference(asset, asset.meta.partRig ? 'rig' : 'draw')
+  const motions = await Promise.all((await findMotions(asset)).map(async ({ stage, settings, latest: version }) => {
+    const draft = await stage.hasDraft() ? await stage.readDraft() : null
+    const upstream = await latestReference(asset, settings.plan.kind, settings.dir)
     const source = draft?.origin?.inputs[0] ?? settings.source
     return {
       stageId: stage.stageId, name: settings.request.name, version: version?.version ?? null,
@@ -231,7 +205,7 @@ export async function listMotions(target: AssetTarget): Promise<MotionList> {
   // follows it), else 「부위 리그 더하기」 alone.
   const addRig = asset.meta.partRig ? undefined : mannequinProblem(asset.meta) === null ? 'model' as const
     : partRigProblem(asset.meta) === null ? 'rig' as const : undefined
-  const old = await oldBaseOf(asset, found, reference)
+  const old = await oldBaseMotions(asset)
   const oldBase = { names: old.map(({ label }) => label), toBuild: old.filter(({ rebuilt }) => !rebuilt).map(({ label }) => label) }
   return { motions, sourceVersion: latest?.version ?? null, ...(old.length > 0 && { oldBase }), ...(designInput && { designInput }), ...(models && { models }), ...(pick && { pick }), ...(addRig && { addRig }) }
 }
