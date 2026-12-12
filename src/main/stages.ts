@@ -292,14 +292,14 @@ export function registerStageIpc(): void {
       return { ok: false, error: messageOf(error) }
     }
   })
-  ipcMain.handle(STAGE_IPC.rebuildTileset, async (_event, target: AssetTarget, touch?: string) => {
+  ipcMain.handle(STAGE_IPC.rebuildTileset, async (_event, target: AssetTarget, allowed?: string[]) => {
     try {
       const guard = () => {
         if (TILESET_REBUILD_STAGES.some((stageId) => runs?.active({ ...target, stageId }))) {
           throw new Error('타일셋의 다른 실행을 마친 뒤 다시 만들기를 눌러 주세요.')
         }
       }
-      return { ok: true, result: await rebuildTileset(target, await getStageRunOptions(), touch, guard) }
+      return { ok: true, result: await rebuildTileset(target, await getStageRunOptions(), allowed ?? [], guard) }
     } catch (error) {
       return { ok: false, error: messageOf(error) }
     }

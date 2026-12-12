@@ -1552,6 +1552,8 @@ function StageBody(p: BodyProps): React.JSX.Element {
               stage={stage}
               text={`${sendable.version}판을 게임에 보냅니다. 에셋 전체를 내보내기 폴더에 씁니다.${game?.exported ? ` 이 에셋을 ${game.exported.exportVersion + 1}번째로 보냅니다.` : ''}`}
               label={sendable.exportVersion ? '보냄' : '게임에 보내기'}
+              // W60n (리뷰 4): while a material has a new 판, 「타일셋까지 다시 만들기」 is the one orange button.
+              primary={!stages.some(({ tilesetUpdates }) => tilesetUpdates?.length)}
               // 판단 1: no question before sending (it only writes the export folder); after it, where it went and what is next.
               // M47: once sent, 「폴더 열기」 sits on the button row beside 「보냄」.
               extra={sendable.exportVersion && graph.kind !== 'effect' ? <OpenFolderButton root={root} assetId={assetId} onError={setFolderError} /> : null}

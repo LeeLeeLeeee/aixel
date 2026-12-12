@@ -656,8 +656,9 @@ async function viewUnheld(ctx: StageContext): Promise<StageView> {
   const sameOrigin = !!latest && hashJson(latest.inputs) === hashJson(origin?.inputs ?? latest.inputs) &&
     latest.candidateId === origin?.candidateId && latest.runId === origin?.runId
   const matchesLatest = !!ready && latest?.documentHash === hash
+  // W60n (리뷰 1): the same picture made from a new 앞 판 is a new 판 (it records that input), not a repeat run.
   const duplicateScript = matchesLatest && (ctx.id === PIXEL || ctx.id === CLEAN) &&
-    !!origin?.runId && origin.runId !== latest?.runId
+    !!origin?.runId && origin.runId !== latest?.runId && hashJson(origin.inputs) === hashJson(latest?.inputs ?? [])
   const sameDocument = matchesLatest && (sameOrigin || duplicateScript)
   const facts: DraftFacts = {
     upstreamChanged: upstream.length > 0, restart: !!restart, ready: !!ready, draft: !!draft, confirmed: !!latest,
