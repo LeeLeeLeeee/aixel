@@ -27,7 +27,7 @@ import { body, pixelDocument } from '../../src/core/stages/pictures'
 import { rebuildTileset } from '../../src/core/stages/rebuildTileset'
 import { setTilesetMotion } from '../../src/core/stages/tileMotion'
 import { tempDir, tempLibrary } from './helpers'
-import { libraryBaseline } from './libraryBaseline'
+import { libraryBaseline } from '../fixtures/libraryBaseline'
 
 const pythonPath = process.env.AIXEL_TEST_PYTHON
 const script: RunStartRequest['worker'] = { type: 'app', job: 'script', name: '픽셀 변환' }

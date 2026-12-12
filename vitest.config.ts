@@ -5,7 +5,6 @@ useTestPython()
 
 export default defineConfig({
   test: {
-    include: ['tests/unit/**/*.test.ts'],
-    globalSetup: './tests/fixtures/baselineSetup.ts'
+    include: ['tests/unit/**/*.test.ts']
   }
 })

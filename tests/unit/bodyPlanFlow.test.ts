@@ -19,9 +19,9 @@ import { bodyPlan } from '../../src/shared/bodyPlan'
 import { fitFacing, MANNEQUIN_STAGE, type MannequinFit } from '../../src/shared/mannequin'
 import { fitWithin } from '../../src/shared/mannequinModel'
 import { DIRECTIONS_STAGE, withFlips } from '../../src/shared/rig'
-import { copyLibraryBaseline, copyPreparedLibrary } from '../fixtures/libraryBaseline'
+import { libraryBaseline } from '../fixtures/libraryBaseline'
 import { colorsOf, confirmTestFit, confirmTestStage, runTestRigStage, seedTouch } from '../fixtures/rigCharacter'
-import { tempDir } from './helpers'
+import { tempLibrary } from './helpers'
 
 // M11b 끝난 상태: 여섯 몸마다 04 = 모형 가이드 그림인 캐릭터가 모형 → 05 → 06 → 07(ne) → 08 부위(ne)까지 확정되고,
 // 사용자 틀 v2를 확정해도 v1 캐릭터는 다시 열기, 08, 내보내기에서 v1을 읽는다.
@@ -55,20 +55,17 @@ async function confirmExample(lib: Library, example: 'dragon' | 'gorilla' | 'wha
   return id
 }
 
-async function buildBody(root: string, body: BodyExample) {
-  const isDragon = 'example' in body && body.example === 'dragon'
-  const dragonId = await copyPreparedLibrary(['bodyPlanFlow-profile', isDragon], root, async (lib) => {
-    await writeJsonAtomic(join(lib.root, 'profiles', 'q.json'), {
-      schemaVersion: 1, gameId: 'q', version: 1, view: 'top', camera: 'quarter', referenceHeight: 48, tileSize: null,
-      palette: null, style: null, characters: [], items: []
-    })
-    return isDragon ? await confirmExample(lib, 'dragon') : null
+async function buildBody(lib: Library, body: BodyExample) {
+  const { root } = lib
+  await writeJsonAtomic(join(root, 'profiles', 'q.json'), {
+    schemaVersion: 1, gameId: 'q', version: 1, view: 'top', camera: 'quarter', referenceHeight: 48, tileSize: null,
+    palette: null, style: null, characters: [], items: []
   })
-  const lib = await openLibrary(root)
   const ref: BodyPlanRef = 'example' in body
-    ? { template: dragonId ?? await confirmExample(lib, body.example), templateVersion: 1 }
+    ? { template: await confirmExample(lib, body.example), templateVersion: 1 }
     : { template: body.plan.id, templateVersion: body.plan.version }
   const key = 'key' in body ? body.key : 'example' in body ? body.example : body.plan.id
+  await openLibrary(root)
   const plan = bodyPlan(ref.template, ref.templateVersion)!
   const { asset } = await createCharacter(root, {
     name: `${body.name} 시험`, request: body.name, gameId: 'q', partRig: 'custom', bodyPlan: { id: ref.template, version: ref.templateVersion },
@@ -124,22 +121,18 @@ async function buildBody(root: string, body: BodyExample) {
   return { assetId, ref }
 }
 
-async function copyDragon(root: string) {
-  return copyLibraryBaseline(['bodyPlanFlow-dragon', pythonPath], root, (baseline) => buildBody(baseline, BODIES[0]))
-}
-
 describe.skipIf(!pythonPath)('M11b 여섯 몸: 모형 → 05 → 06 → 07 → 08, 판 고정', () => {
+  const copyDragon = libraryBaseline((lib) => buildBody(lib, BODIES[0]))
+
   for (const body of BODIES) {
     it(`${body.name}: 캐릭터를 만들고 08까지 확정한다`, async () => {
-      const root = join(await tempDir(), 'lib')
-      if (body === BODIES[0]) await copyDragon(root)
-      else await buildBody(root, body)
+      if (body === BODIES[0]) await copyDragon()
+      else await buildBody(await tempLibrary(), body)
     }, 600_000)
   }
 
   it('사용자 틀 v2를 확정해도 v1 캐릭터는 다시 열기, 08, 내보내기에서 v1을 읽는다', async () => {
-    const root = join(await tempDir(), 'lib')
-    const dragon = await copyDragon(root)
+    const { lib: { root }, ids: dragon } = await copyDragon()
     const lib = await openLibrary(root)
     const target = (stageId: string) => ({ root, assetId: dragon.assetId, stageId })
     const id = dragon.ref.template

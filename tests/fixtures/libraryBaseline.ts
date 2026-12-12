@@ -1,37 +1,29 @@
-import { cp, rm } from 'node:fs/promises'
+import { cp, mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { inject } from 'vitest'
-import { exists, readJson, writeJsonAtomic } from '../../src/core/fsx'
-import { hashJson } from '../../src/core/hash'
-import { createLibrary, type Library } from '../../src/core/library'
-import { withStageLock } from '../../src/core/stageLock'
+import { afterAll } from 'vitest'
+import { createLibrary, openLibrary, type Library } from '../../src/core/library'
+import { tempDir } from '../unit/helpers'
 
-declare module 'vitest' {
-  export interface ProvidedContext {
-    libraryBaselines: string
+/** Prepare one baseline for this suite on first use. Each case reopens a fresh copy. */
+export function libraryBaseline<T>(prepare: (lib: Library) => Promise<T>) {
+  let dir: string | undefined
+  let baseline: Promise<{ root: string; ids: T }> | undefined
+
+  async function createBaseline() {
+    dir = await mkdtemp(join(tmpdir(), 'aixel-baseline-'))
+    const lib = await createLibrary(join(dir, 'lib'), '시험')
+    return { root: lib.root, ids: await prepare(lib) }
   }
-}
 
-/** Workers share preparation within one run. Only the builder opens the original; cases open their own copy. */
-export async function copyLibraryBaseline<T>(
-  key: readonly unknown[], destination: string, prepare: (root: string) => Promise<T>
-): Promise<T> {
-  const folder = join(inject('libraryBaselines'), hashJson(key))
-  const root = join(folder, 'lib')
-  const record = join(folder, 'fixture.json')
-  if (!await exists(record)) {
-    await withStageLock(`${folder}.lock`, async () => {
-      if (await exists(record)) return
-      await rm(folder, { recursive: true, force: true })
-      await writeJsonAtomic(record, await prepare(root))
-    })
+  afterAll(async () => {
+    if (dir) await rm(dir, { recursive: true, force: true })
+  })
+
+  return async () => {
+    const { root, ids } = await (baseline ??= createBaseline())
+    const copy = join(await tempDir(), 'lib')
+    await cp(root, copy, { recursive: true, force: false, errorOnExist: true })
+    return { lib: await openLibrary(copy), ids: structuredClone(ids) }
   }
-  await cp(root, destination, { recursive: true, force: false, errorOnExist: true })
-  return await readJson(record) as T
-}
-
-export async function copyPreparedLibrary<T>(
-  key: readonly unknown[], destination: string, prepare: (lib: Library) => Promise<T>
-): Promise<T> {
-  return copyLibraryBaseline(key, destination, async (root) => prepare(await createLibrary(root, '시험')))
 }

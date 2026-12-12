@@ -29,7 +29,7 @@ import { tilesetReferencePng } from '../../src/core/kinds/tileReferences'
 import type { RunStartRequest } from '../../src/shared/runs'
 import type { StageTarget, StageView } from '../../src/shared/stages'
 import { DARK, RED, tempDir, tempLibrary } from './helpers'
-import { libraryBaseline } from './libraryBaseline'
+import { libraryBaseline } from '../fixtures/libraryBaseline'
 
 const pythonPath = process.env.AIXEL_TEST_PYTHON
 const GW_IMPORT = resolve(process.cwd(), '../game-workbench/app/src/main/assets/aixelImport.ts')

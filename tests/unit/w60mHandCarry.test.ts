@@ -1,8 +1,8 @@
-import { join, resolve } from 'node:path'
+import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { openAsset } from '../../src/core/asset'
 import { applyValueChange, isValueChange } from '../../src/core/edits'
-import { openLibrary, type Library } from '../../src/core/library'
+import { type Library } from '../../src/core/library'
 import type { PixelDocument, RigPartLayer } from '../../src/core/methods/pixel/document'
 import { findRigLayer, paintShape } from '../../src/core/methods/pixel/rigChanges'
 import { decodePng, pixelAt } from '../../src/core/png'
@@ -14,8 +14,8 @@ import { acceptMotion, prepareMotionRun, runHoldMotion } from '../../src/core/st
 import { chooseHandConflicts, findMotions, oldBaseMotions, openMotion } from '../../src/core/stages/motions'
 import { basisOf, defaultValues, templateById, templateMotion } from '../../src/shared/motionTemplates'
 import { MOTION_REVIEW_CHECK, TEMPLATE_BUILD } from '../../src/shared/motions'
-import { copyLibraryBaseline } from '../fixtures/libraryBaseline'
-import { copyQuarterBiped } from '../fixtures/sharedQuarterBiped'
+import { libraryBaseline } from '../fixtures/libraryBaseline'
+import { quarterBiped } from '../fixtures/quarterBiped'
 import { tempDir } from './helpers'
 
 // W60m (audit-w60k 상 3): a motion built again on a new 부위 판 keeps the cells a person painted on its cuts.
@@ -37,18 +37,18 @@ describe.skipIf(!pythonPath)('W60m 새 기준으로 다시 지어도 손질한 �
     await acceptMotion(prepared, document, runId)
   }
 
+  const name = '걷기'
+  const copyBuiltWalk = libraryBaseline(async (lib) => {
+    const { assetId, fit } = await quarterBiped(lib, pythonPath!, { ne: false })
+    const template = templateById('humanoid-walk')!
+    const doc = templateMotion(template, defaultValues(template), basisOf(fit))
+    await startPick({ root: lib.root, assetId }, { name, motion: { kind: 'template', doc } }, options)
+    await build(await motion(lib, assetId, name), 'build-1')
+    return { assetId, doc }
+  })
+
   async function copyMotion() {
-    const name = '걷기'
-    const root = join(await tempDir(), 'lib')
-    const { assetId, doc } = await copyLibraryBaseline(['handCarry', pythonPath], root, async (baseline) => {
-      const { lib, assetId, fit } = await copyQuarterBiped(baseline, pythonPath!, { ne: false })
-      const template = templateById('humanoid-walk')!
-      const doc = templateMotion(template, defaultValues(template), basisOf(fit))
-      await startPick({ root: lib.root, assetId }, { name, motion: { kind: 'template', doc } }, options)
-      await build(await motion(lib, assetId, name), 'build-1')
-      return { assetId, doc }
-    })
-    const lib = await openLibrary(root)
+    const { lib, ids: { assetId, doc } } = await copyBuiltWalk()
     return { ...await motion(lib, assetId, name), walkDoc: doc }
   }
 
@@ -58,11 +58,11 @@ describe.skipIf(!pythonPath)('W60m 새 기준으로 다시 지어도 손질한 �
     return pixelAt(decodePng(await asset.blobs.get(shape.image)), x + pivot.x, y + pivot.y)
   }
 
-  async function filledCells({ asset, stage }: Awaited<ReturnType<typeof motion>>) {
+  async function filledCells({ asset, stage }: Awaited<ReturnType<typeof motion>>, shapeId?: string) {
     const draft = await stage.readDraft()
     const layer = findRigLayer(draft.document)!
     const cut = draft.document.frames[0].id
-    const shape = layer.shapes.find(({ id }) => id === layer.frames[cut][0].shapeId)!
+    const shape = layer.shapes.find(({ id }) => id === (shapeId ?? layer.frames[cut][0].shapeId))!
     const image = decodePng(await asset.blobs.get(shape.image))
     const pivot = shape.pivot ?? { x: 0, y: 0 }
     const cells: { x: number; y: number; color: string }[] = []
@@ -95,6 +95,24 @@ describe.skipIf(!pythonPath)('W60m 새 기준으로 다시 지어도 손질한 �
     await parts.commitVersion('human')
   }
 
+  async function carryPaintToNewBase(setup: Awaited<ReturnType<typeof motion>>) {
+    const painted = await paintFirstCell(setup)
+    await confirmWithReason(setup)
+    await addPartsColor(setup, '#123456')
+    await rebaseAnyMotion(setup.stageTarget, options)
+    await build(setup, 'build-2')
+    return painted
+  }
+
+  async function conflictAt({ asset, stage }: Awaited<ReturnType<typeof motion>>, { shapeId, x, y }: { shapeId: string; x: number; y: number }) {
+    const draft = await stage.readDraft()
+    const base = await cellOf(asset, draft.document, shapeId, x, y)
+    const hand = draft.document.palette.find((c) => c !== base && c !== '#123456')!
+    // The person painted over a colour the new 기준 no longer has there.
+    const carry = await carryHandPaint(asset, draft.document, [{ shapeId, partId: '', cells: [{ x, y, before: '#123456', after: hand }] }])
+    return { draft, base, hand, carry }
+  }
+
   it('지은 동작의 컷에 칠하고 확정한 뒤 부위 새 판이 나오면 옛 기준 동작으로 센다', async () => {
     const setup = await copyMotion()
     await paintFirstCell(setup)
@@ -110,11 +128,7 @@ describe.skipIf(!pythonPath)('W60m 새 기준으로 다시 지어도 손질한 �
   it('새 기준으로 다시 지어 받아들이면 칠한 칸이 새 컷에 다시 얹힌다', async () => {
     const setup = await copyMotion()
     const { asset, stageTarget, stage } = setup
-    const painted = await paintFirstCell(setup)
-    await confirmWithReason(setup)
-    await addPartsColor(setup, '#123456')
-    await rebaseAnyMotion(stageTarget, options)
-    await build(setup, 'build-2')
+    const painted = await carryPaintToNewBase(setup)
     const draft = await stage.readDraft()
     expect(await cellOf(asset, draft.document, painted.shapeId, painted.x, painted.y)).toBe(painted.color)
     const last = await stage.readEdit(draft.history.done.at(-1)!)
@@ -127,12 +141,9 @@ describe.skipIf(!pythonPath)('W60m 새 기준으로 다시 지어도 손질한 �
   it('새 기준도 바꾼 칸은 묻고, 고르기 전에는 확정할 수 없고, 손질 유지를 고르면 칠한 색이 된다', async () => {
     const setup = await copyMotion()
     const { asset, stage, stageTarget } = setup
-    const { draft, shape, cells: [cell], pivot } = await filledCells(setup)
+    const { shape, cells: [cell], pivot } = await filledCells(setup)
     const painted = { shapeId: shape.id, x: cell.x - pivot.x, y: cell.y - pivot.y }
-    const base = cell.color
-    const other = draft.document.palette.find((c) => c !== base && c !== '#123456')!
-    // The person painted `other` over a colour the new 기준 no longer has there: a conflict, nothing goes on by itself.
-    const carry = await carryHandPaint(asset, draft.document, [{ shapeId: painted.shapeId, partId: '', cells: [{ x: painted.x, y: painted.y, before: '#123456', after: other }] }])
+    const { draft, base, hand: other, carry } = await conflictAt(setup, painted)
     expect(carry.changes).toEqual([])
     expect(carry.conflicts).toMatchObject([{ shapeId: painted.shapeId, cells: [{ x: painted.x, y: painted.y, hand: other, base }] }])
     await writeHandCarry(stage, draft, carry)
@@ -153,23 +164,30 @@ describe.skipIf(!pythonPath)('W60m 새 기준으로 다시 지어도 손질한 �
   }, 600_000)
 
   it('리뷰 2: 충돌을 고르기 전에 다시 지어도 고르지 않은 손질이 새 작업본으로 옮겨 간다', async () => {
-    // Start from the built template, then set up just one unresolved cell before the real rebuild.
     const setup = await copyMotion()
     const { asset, stage, stageTarget } = setup
-    const painted = await paintFirstCell(setup)
-    const { draft, cells: [, cell], pivot } = await filledCells(setup)
+    const painted = await carryPaintToNewBase(setup)
+    const first = await conflictAt(setup, painted)
+    expect(first.base).toBe(painted.color)
+    expect(first.carry.conflicts).toHaveLength(1)
+    await writeHandCarry(stage, first.draft, first.carry)
+    await chooseHandConflicts(stageTarget, [painted.shapeId])
+    const chosen = await stage.readDraft()
+    expect(await stage.readEdit(chosen.history.done.at(-1)!)).toMatchObject({ author: 'human', reason: '손질 유지' })
+
+    const { cells, pivot } = await filledCells(setup, painted.shapeId)
+    const cell = cells.find(({ x, y }) => x - pivot.x !== painted.x || y - pivot.y !== painted.y)!
     const x = cell.x - pivot.x, y = cell.y - pivot.y
-    const hand = draft.document.palette.find((c) => c !== cell.color && c !== '#123456')!
-    const carry = await carryHandPaint(asset, draft.document, [{ shapeId: painted.shapeId, partId: '', cells: [{ x, y, before: '#123456', after: hand }] }])
+    const { draft, hand, carry } = await conflictAt(setup, { shapeId: painted.shapeId, x, y })
     expect(carry.conflicts).toHaveLength(1)
     await writeHandCarry(stage, draft, carry)
     expect((await openMotion(stageTarget)).handConflicts).toHaveLength(1)
     await addPartsColor(setup, '#234567')
     await rebaseAnyMotion(stageTarget, options)
-    await build(setup, 'build-2')
+    await build(setup, 'build-3')
     const after = await stage.readDraft()
     expect(await cellOf(asset, after.document, painted.shapeId, x, y)).toBe(hand)
-    expect(await cellOf(asset, after.document, painted.shapeId, painted.x, painted.y)).toBe(painted.color)
+    expect(await cellOf(asset, after.document, painted.shapeId, painted.x, painted.y)).toBe(first.hand)
     expect((await openMotion(stageTarget)).handConflicts).toBeUndefined()
   }, 600_000)
 

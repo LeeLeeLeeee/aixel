@@ -1,16 +1,14 @@
-import { mkdtemp, rm } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { resolve } from 'node:path'
+import { describe, expect, it } from 'vitest'
 import { openAsset } from '../../src/core/asset'
 import type { Library } from '../../src/core/library'
 import { actLibraryDoc, addLibraryMotion, libraryVersions, listMannequinLibrary, openLibraryDoc } from '../../src/core/mannequinLibrary'
-import { registerBuiltinMethods } from '../../src/core/methods'
 import { resumePick, startPick } from '../../src/core/stages/motionPick'
 import { createMotion, findMotions } from '../../src/core/stages/motions'
 import type { MotionDoc } from '../../src/shared/mannequinMotion'
 import { basisOf, defaultValues, templateById, templateMotion } from '../../src/shared/motionTemplates'
-import { copyQuarterBiped } from '../fixtures/sharedQuarterBiped'
+import { libraryBaseline } from '../fixtures/libraryBaseline'
+import { quarterBiped, quarterBipedStages } from '../fixtures/quarterBiped'
 
 // M11d-2 리뷰 2, 3, 4: 「이 캐릭터에 짓기」 checks the names before it saves a library motion, adds a direction whose
 // 08 was confirmed after the press started (from the same motion 판), and builds a library motion from the 판 asked.
@@ -18,23 +16,26 @@ const pythonPath = process.env.AIXEL_TEST_PYTHON
 const options = { resourceRoot: resolve(__dirname, '../..'), pythonPath }
 
 describe.skipIf(!pythonPath)('M11d-2 짓기 기록: 이름 먼저, 나중 08, 판 고정', () => {
-  let temp: string
   let lib: Library
   let assetId: string
   let confirmNe: () => Promise<void>
   let walk: MotionDoc
 
+  const copyCharacter = libraryBaseline(async (lib) => {
+    const { assetId } = await quarterBiped(lib, pythonPath!, { ne: false })
+    return assetId
+  })
+
   async function prepareCharacter(ne = false) {
-    registerBuiltinMethods()
-    temp = await mkdtemp(join(tmpdir(), 'aixel-m11d2-pick-'))
-    const made = await copyQuarterBiped(join(temp, 'lib'), pythonPath!, { ne })
-    lib = made.lib
-    assetId = made.assetId
-    confirmNe = made.confirmNe
+    const copy = await copyCharacter()
+    lib = copy.lib
+    assetId = copy.ids
+    const stages = quarterBipedStages(lib, pythonPath!, assetId, { ne: false })
+    confirmNe = stages.confirmNe
+    if (ne) await confirmNe()
     const template = templateById('humanoid-walk')!
-    walk = templateMotion(template, defaultValues(template), basisOf(made.fit))
+    walk = templateMotion(template, defaultValues(template), basisOf(stages.fit))
   }
-  afterEach(async () => { if (temp) await rm(temp, { recursive: true, force: true }) })
 
   const target = () => ({ root: lib.root, assetId })
   const templateMotions = async () => (await listMannequinLibrary(lib)).filter(({ kind, id }) => kind === 'motion' && id.startsWith('humanoid-walk-')).length

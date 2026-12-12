@@ -1,7 +1,6 @@
-import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { openAsset } from '../../src/core/asset'
-import { openLibrary } from '../../src/core/library'
+import type { Library } from '../../src/core/library'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { blankImage, encodePng, setPixel } from '../../src/core/png'
 import { documentHash, StageStore, type InputRef } from '../../src/core/stage'
@@ -12,7 +11,7 @@ import type { RunStartRequest } from '../../src/shared/runs'
 import { pixelDocument } from '../../src/core/stages/pictures'
 import { MANNEQUIN_STAGE, type MannequinFit } from '../../src/shared/mannequin'
 import { PIXEL_CHARACTER_BASE, type StageTarget, type StageView } from '../../src/shared/stages'
-import { copyPreparedLibrary } from '../fixtures/libraryBaseline'
+import { libraryBaseline } from '../fixtures/libraryBaseline'
 import { colorsOf, confirmTestFit, opaqueColor, runTestRigStage, seedTouch } from '../fixtures/rigCharacter'
 import { tempDir, tempLibrary } from './helpers'
 import { missingRequestedWeapon } from '../../src/renderer/stage/stageModel'
@@ -99,32 +98,36 @@ describe.skipIf(!process.env.AIXEL_TEST_PYTHON)('W60l 뒤 단계 이어서 다�
   const script = { type: 'app', job: 'script', name: '리그' } satisfies RunStartRequest['worker']
   const STRIDE = { 'arm_l_up.raise': 25, 'arm_r_up.raise': -25, 'leg_l_up.raise': 20, 'leg_r_up.raise': -20, 'leg_l_lo.bend': 15, 'leg_r_lo.bend': 15 }
 
+  const fit: MannequinFit = { ...initialFit('humanoid', { azimuth: 270, elevation: 0 }, box()), rest: STRIDE }
+  const picture = guideImage(fit, fit.rest, 64, 64, { joints: false })
+
   /** A 모형 character made up to 부위 v1 by the app's scripts, as the person would. */
-  async function madeCharacter({ edited = false, mannequin = true, request = '오른쪽을 보는 사람' } = {}) {
-    const root = join(await tempDir(), 'lib')
-    const fit: MannequinFit = { ...initialFit('humanoid', { azimuth: 270, elevation: 0 }, box()), rest: STRIDE }
-    const picture = guideImage(fit, fit.rest, 64, 64, { joints: false })
-    const { assetId } = await copyPreparedLibrary(['rigChain', pythonPath, edited, mannequin, request], root, async (lib) => {
-      const { asset } = await createCharacter(lib.root, { name: '녹 병정', request, gameId: null, partRig: 'biped', mannequin })
-      const assetId = asset.meta.assetId
-      const target = (stageId: string): StageTarget => ({ root: lib.root, assetId, stageId })
-      await seedTouch(asset, picture)
-      if (mannequin) await confirmTestFit(asset, fit)
-      for (const stageId of [JOINTS, '06-parts']) {
-        await runTestRigStage(target(stageId), pythonPath, script.name)
-        if (stageId === JOINTS && edited) {
-          await renameRig(new StageStore<PixelDocument>(asset, JOINTS), '손으로 옮긴 관절')
-          // 다시 검사, as the screen asks after moving joints by hand.
-          const check = await prepareStageRun({ target: target(JOINTS), worker: script, task: { kind: 'check', question: '관절 검사' }, seenDraftHash: hash(await openStage(target(JOINTS))) }, { pythonPath })
-          await runPixelStage(check, await tempDir(), { pythonPath })
-        }
-        const view = await openStage(target(stageId))
-        if (view.confirmWhy) throw new Error(`${stageId}: ${view.confirmWhy} ${JSON.stringify(view.checks?.checks.filter(({ ok, level }) => !ok && level === 'block').map(({ id, text }) => [id, text]))}`)
-        await confirmStage(target(stageId), hash(view), view.confirmReason ? { reason: '시험에서 그대로 확정', checks: view.confirmReason.checks } : undefined)
+  async function prepareCharacter(lib: Library, { edited = false, mannequin = true, request = '오른쪽을 보는 사람' } = {}) {
+    const { asset } = await createCharacter(lib.root, { name: '녹 병정', request, gameId: null, partRig: 'biped', mannequin })
+    const assetId = asset.meta.assetId
+    const target = (stageId: string): StageTarget => ({ root: lib.root, assetId, stageId })
+    await seedTouch(asset, picture)
+    if (mannequin) await confirmTestFit(asset, fit)
+    for (const stageId of [JOINTS, '06-parts']) {
+      await runTestRigStage(target(stageId), pythonPath, script.name)
+      if (stageId === JOINTS && edited) {
+        await renameRig(new StageStore<PixelDocument>(asset, JOINTS), '손으로 옮긴 관절')
+        // 다시 검사, as the screen asks after moving joints by hand.
+        const check = await prepareStageRun({ target: target(JOINTS), worker: script, task: { kind: 'check', question: '관절 검사' }, seenDraftHash: hash(await openStage(target(JOINTS))) }, { pythonPath })
+        await runPixelStage(check, await tempDir(), { pythonPath })
       }
-      return { assetId }
-    })
-    const lib = await openLibrary(root)
+      const view = await openStage(target(stageId))
+      if (view.confirmWhy) throw new Error(`${stageId}: ${view.confirmWhy} ${JSON.stringify(view.checks?.checks.filter(({ ok, level }) => !ok && level === 'block').map(({ id, text }) => [id, text]))}`)
+      await confirmStage(target(stageId), hash(view), view.confirmReason ? { reason: '시험에서 그대로 확정', checks: view.confirmReason.checks } : undefined)
+    }
+    return assetId
+  }
+
+  const copyCharacter = libraryBaseline(prepareCharacter)
+  const copyEditedCharacter = libraryBaseline((lib) => prepareCharacter(lib, { edited: true }))
+
+  async function retouchedCharacter(lib: Library, assetId: string) {
+    const { root } = lib
     const asset = await openAsset(lib, assetId)
     const target = (stageId: string): StageTarget => ({ root, assetId, stageId })
     const touch = new StageStore<PixelDocument>(asset, TOUCH)
@@ -142,6 +145,11 @@ describe.skipIf(!process.env.AIXEL_TEST_PYTHON)('W60l 뒤 단계 이어서 다�
     }
     await retouch('#3a5a8a')
     return { lib, asset, target, retouch }
+  }
+
+  async function madeCharacter(copy = copyCharacter) {
+    const { lib, ids: assetId } = await copy()
+    return retouchedCharacter(lib, assetId)
   }
 
   const versionOf = async (asset: Awaited<ReturnType<typeof madeCharacter>>['asset'], stageId: string) =>
@@ -166,7 +174,7 @@ describe.skipIf(!process.env.AIXEL_TEST_PYTHON)('W60l 뒤 단계 이어서 다�
   })
 
   it('손으로 고친 관절이 있으면 한 번 묻고, 「그대로 두고 이어 가기」는 고친 관절을 새 그림에 둡니다', async () => {
-    const { lib, asset } = await madeCharacter({ edited: true })
+    const { lib, asset } = await madeCharacter(copyEditedCharacter)
     const asked = await runRigChain({ root: lib.root, assetId: asset.meta.assetId }, { pythonPath })
     expect(asked).toMatchObject({ kind: 'ask', stageId: JOINTS, keep: '고친 관절 그대로 두고 이어 가기' })
     // 모형 went on before the question; asking again does not make it again.
@@ -200,7 +208,7 @@ describe.skipIf(!process.env.AIXEL_TEST_PYTHON)('W60l 뒤 단계 이어서 다�
   })
 
   it('리뷰 2: 한 번 그대로 둔 관절은 다음 이어 만들기에서도 손으로 고친 관절로 묻습니다', async () => {
-    const { lib, asset, target, retouch } = await madeCharacter({ edited: true })
+    const { lib, asset, target, retouch } = await madeCharacter(copyEditedCharacter)
     const id = { root: lib.root, assetId: asset.meta.assetId }
     expect(await runRigChain({ ...id, choices: { [JOINTS]: 'keep' } }, { pythonPath })).toMatchObject({ kind: 'done' })
     await confirmStage(target('06-parts'), hash(await openStage(target('06-parts'))))
@@ -213,7 +221,8 @@ describe.skipIf(!process.env.AIXEL_TEST_PYTHON)('W60l 뒤 단계 이어서 다�
   })
 
   it('리뷰 4: 모형이 없는 캐릭터의 관절은 새로 만들지 않고, 그대로 두고 이어 갈지 묻습니다', async () => {
-    const { lib, asset } = await madeCharacter({ mannequin: false })
+    const library = await tempLibrary()
+    const { lib, asset } = await retouchedCharacter(library, await prepareCharacter(library, { mannequin: false }))
     const id = { root: lib.root, assetId: asset.meta.assetId }
     const joints = new StageStore<PixelDocument>(asset, JOINTS)
     const before = (await joints.latestVersion())!
@@ -229,7 +238,8 @@ describe.skipIf(!process.env.AIXEL_TEST_PYTHON)('W60l 뒤 단계 이어서 다�
   })
 
   it('끝 확인 1: 요청 글의 무기를 새 그림에서 못 찾으면 관절을 확정하지 않고 묻고, 「무기 없이 이어 가기」로 이어 갑니다', async () => {
-    const { lib, asset } = await madeCharacter({ request: '오른손에 단검을 든 오른쪽을 보는 사람' })
+    const library = await tempLibrary()
+    const { lib, asset } = await retouchedCharacter(library, await prepareCharacter(library, { request: '오른손에 단검을 든 오른쪽을 보는 사람' }))
     const id = { root: lib.root, assetId: asset.meta.assetId }
     const asked = await runRigChain(id, { pythonPath })
     expect(asked).toMatchObject({ kind: 'ask', stageId: JOINTS, keep: '무기 없이 이어 가기', fresh: null, weapon: { name: '단검' } })

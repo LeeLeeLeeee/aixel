@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 import { openAsset } from '../../src/core/asset'
 import { readJson, writeJsonAtomic } from '../../src/core/fsx'
 import { hashJson } from '../../src/core/hash'
-import { openLibrary, type Library } from '../../src/core/library'
+import { type Library } from '../../src/core/library'
 import { actLibraryDoc, openLibraryDoc } from '../../src/core/mannequinLibrary'
 import { documentHash } from '../../src/core/stage'
 import { readPick, startPick } from '../../src/core/stages/motionPick'
@@ -14,9 +14,9 @@ import type { MotionDoc } from '../../src/shared/mannequinMotion'
 import { basisOf, defaultValues, templateById, templateMotion } from '../../src/shared/motionTemplates'
 import { TEMPLATE_BUILD } from '../../src/shared/motions'
 import type { RunWorker } from '../../src/shared/runs'
-import { copyLibraryBaseline } from '../fixtures/libraryBaseline'
-import { copyQuarterBiped } from '../fixtures/sharedQuarterBiped'
-import { tempDir } from './helpers'
+import { libraryBaseline } from '../fixtures/libraryBaseline'
+import { quarterBiped } from '../fixtures/quarterBiped'
+import { tempDir, tempLibrary } from './helpers'
 
 // W56a: a 기본 동작 (made from a template with its values only) is built by the app at once, without the AI pose review
 // before it; the review runs after the cuts are taken (`poseNote`) and only notes. A key-edited motion still waits on it.
@@ -25,11 +25,11 @@ const options = { resourceRoot: resolve(__dirname, '../..'), pythonPath }
 const codex: RunWorker = { type: 'cli', choice: { tool: 'codex', model: null, account: null, effort: null } }
 const noop = (): void => {}
 
-async function walkingCharacter(root: string) {
-  const made = await copyQuarterBiped(root, pythonPath!, { ne: false })
+async function walkingCharacter(lib: Library) {
+  const made = await quarterBiped(lib, pythonPath!, { ne: false })
   const template = templateById('humanoid-walk')!
   const walk = templateMotion(template, defaultValues(template), basisOf(made.fit))
-  return { lib: made.lib, assetId: made.assetId, walk }
+  return { assetId: made.assetId, walk }
 }
 
 async function stageOf(lib: Library, assetId: string, name: string) {
@@ -38,9 +38,9 @@ async function stageOf(lib: Library, assetId: string, name: string) {
   return { stageId: stage.stageId, stage }
 }
 
-async function buildWalk(root: string) {
-  const { lib, assetId, walk } = await walkingCharacter(root)
-  const target = { root, assetId }
+async function buildWalk(lib: Library) {
+  const { assetId, walk } = await walkingCharacter(lib)
+  const target = { root: lib.root, assetId }
   await startPick(target, { name: '걷기', motion: { kind: 'template', doc: walk } }, options)
   const { stage, stageId } = await stageOf(lib, assetId, '걷기')
   expect((await openMotion({ ...target, stageId })).model?.template).toBe(true)
@@ -57,15 +57,15 @@ async function buildWalk(root: string) {
   return { assetId, stageId, cuts: walk.cuts.length }
 }
 
-async function copyBuiltWalk() {
-  const root = join(await tempDir(), 'lib')
-  const { assetId, stageId, cuts } = await copyLibraryBaseline(['templateBuild-walk', pythonPath], root, buildWalk)
-  const lib = await openLibrary(root)
-  const { stage } = await stageOf(lib, assetId, '걷기')
-  return { target: { root, assetId, stageId }, stage, cuts }
-}
-
 describe.skipIf(!pythonPath)('W56a 기본 동작: 바로 짓고 자세 검토는 알림으로', () => {
+  const copyWalk = libraryBaseline(buildWalk)
+
+  async function copyBuiltWalk() {
+    const { lib, ids: { assetId, stageId, cuts } } = await copyWalk()
+    const { stage } = await stageOf(lib, assetId, '걷기')
+    return { target: { root: lib.root, assetId, stageId }, stage, cuts }
+  }
+
   it('기본 동작은 앱이 AI 없이 컷을 짓고, 옛 거절이 남아 있어도 짓기를 멈추지 않는다', async () => {
     const { target, stage, cuts } = await copyBuiltWalk()
     expect((await stage.readDraft()).document.frames.length).toBe(cuts)
@@ -92,9 +92,9 @@ describe.skipIf(!pythonPath)('W56a 기본 동작: 바로 짓고 자세 검토는
   }, 600_000)
 
   it('키를 손으로 고친 판은 기본 동작이 아니라 앱이 짓지 않는다(자세 검토가 먼저)', async () => {
-    const root = join(await tempDir(), 'lib')
-    const { lib, assetId, walk } = await walkingCharacter(root)
-    const target = { root, assetId }
+    const lib = await tempLibrary()
+    const { assetId, walk } = await walkingCharacter(lib)
+    const target = { root: lib.root, assetId }
     const { job } = await startPick(target, { name: '뛰기', motion: { kind: 'template', doc: walk } }, options)
     const id = job.motion.id
     const opened = await openLibraryDoc(lib, 'motion', id)

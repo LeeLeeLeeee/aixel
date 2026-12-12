@@ -1,30 +1,23 @@
-import { mkdtemp, rm } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
-import { afterAll, describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { openAsset } from '../../src/core/asset'
 import { writeJsonAtomic } from '../../src/core/fsx'
-import { registerBuiltinMethods } from '../../src/core/methods'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { documentHash, StageStore } from '../../src/core/stage'
 import { listCharacterTodos } from '../../src/core/stages/characterTodos'
 import { notePickStop, pickInfo, readPick, resumePick, startPick } from '../../src/core/stages/motionPick'
 import { confirmMotion, createMotion, findMotions, openMotion, recordMotionReview, recordRigMotionChecks, settingsPath } from '../../src/core/stages/motions'
 import { basisOf, defaultValues, templateById, templateMotion } from '../../src/shared/motionTemplates'
-import { copyQuarterBiped } from '../fixtures/sharedQuarterBiped'
+import { quarterBiped } from '../fixtures/quarterBiped'
+import { tempLibrary } from './helpers'
 
 const pythonPath = process.env.AIXEL_TEST_PYTHON
 const options = { resourceRoot: resolve(__dirname, '../..'), pythonPath }
 
 describe.skipIf(!pythonPath)('M12f: 나중 방향과 그림 지적을 남기는 확정', () => {
-  let temp: string
-  afterAll(async () => { if (temp) await rm(temp, { recursive: true, force: true }) })
-
   it('기준 동작이 확정됐거나 작업본이어도 나중 방향을 같은 동작 판으로 더하고, 계획 지적은 넘기지 않는다', async () => {
-    registerBuiltinMethods()
-    temp = await mkdtemp(join(tmpdir(), 'aixel-m12f-'))
-    const made = await copyQuarterBiped(join(temp, 'lib'), pythonPath!, { late: true })
-    const { lib } = made
+    const lib = await tempLibrary()
+    const made = await quarterBiped(lib, pythonPath!, { late: true })
     const target = { root: lib.root, assetId: made.assetId }
     const template = templateById('humanoid-walk')!
     const doc = templateMotion(template, defaultValues(template), basisOf(made.fit))
