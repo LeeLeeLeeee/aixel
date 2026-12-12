@@ -608,8 +608,12 @@ function sphereHit(c: Vector3, r: number, o: Vector3, dir: Vector3): number {
  * A stage view asks for the same mask several times, and opening the library asks again for every character.
  */
 const keptMasks = new Map<string, PartMask>()
-/** At most this many cells (two bytes each) are kept; the longest unused go first. */
+/**
+ * At most this many cells (two bytes each) and this many masks are kept; the longest unused go first. The count limit
+ * also bounds the keys, which grow with the part count, while the editor drags through new poses.
+ */
 const KEPT_CELLS = 8 * 1024 * 1024
+const KEPT_MASKS = 64
 let keptCells = 0
 
 /** Which part shows at each cell centre, looking along the camera (no light, no smoothing). */
@@ -620,11 +624,13 @@ export function partMask(fit: MannequinFit, model: PosedModel, width: number, he
   if (kept) keptMasks.delete(key)
   else {
     kept = castPartMask(fit, model, width, height)
+    // A mask bigger than the whole budget is never kept, so the caller may have it as it is.
+    if (kept.cells.length > KEPT_CELLS) return kept
     keptCells += kept.cells.length
   }
   keptMasks.set(key, kept)
   for (const [old, mask] of keptMasks) {
-    if (keptCells <= KEPT_CELLS || old === key) break
+    if (keptCells <= KEPT_CELLS && keptMasks.size <= KEPT_MASKS) break
     keptMasks.delete(old)
     keptCells -= mask.cells.length
   }

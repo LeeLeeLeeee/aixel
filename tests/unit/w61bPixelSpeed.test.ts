@@ -169,3 +169,61 @@ describe('W61b 빠른 그림 계산이 예전과 같은 답', () => {
     }
   })
 })
+
+describe('W61b 리뷰 고침: 그림 밖 좌표, 기억 상한', () => {
+  it('그림 밖 칸을 읽으면 예외, 그림 밖 디더 표시는 외톨이 점 경고를 숨기지 않음', async () => {
+    expect(() => pixelAt(blankImage(1, 1), 1, 0)).toThrow()
+    // Lower picture: a lone dot at (1, 0). Upper picture: one clear cell with a dither mark at (1, 0), outside it.
+    const lower = blankImage(2, 1)
+    setPixel(lower, 1, 0, '#c0602e')
+    const pictures = [lower, blankImage(1, 1)].map((image) => encodePng(image))
+    const bytes = new Map(pictures.map((png) => [sha256(png), png]))
+    const [low, up] = [...bytes.keys()]
+    const ctx = { blobs: { get: async (ref: { hash: string }) => bytes.get(ref.hash)! } } as unknown as MethodContext
+    const doc = {
+      schemaVersion: 1, width: 2, height: 1, tags: [], palette: ['#c0602e'],
+      frames: [{ id: 'f1', durationMs: 100 }],
+      layers: [
+        { id: 'a', name: 'a', kind: 'pixel', visible: true, cels: { f1: { image: { hash: low, ext: 'png' }, x: 0, y: 0, z: 0 } } },
+        { id: 'b', name: 'b', kind: 'pixel', visible: true, cels: { f1: { image: { hash: up, ext: 'png' }, x: 0, y: 0, z: 0, dither: [{ x: 1, y: 0 }] } } }
+      ]
+    } as unknown as PixelDocument
+    const found = await checkPixelDocument(doc, ctx)
+    expect(found.filter((f) => f.check === 'stray').map((f) => [f.x, f.y])).toEqual([[1, 0]])
+  })
+
+  it('기억 상한보다 큰 풀린 그림은 기억하지 않음', { timeout: 60_000 }, async () => {
+    // 4097×4096 RGBA is just over the 64 MiB budget.
+    const png = encodePng(blankImage(4097, 4096))
+    const hash = sha256(png)
+    const ctx = { blobs: { get: async () => png } } as unknown as MethodContext
+    const doc = {
+      schemaVersion: 1, width: 1, height: 1, tags: [], palette: [], frames: [{ id: 'f1', durationMs: 100 }],
+      layers: [{ id: 'a', name: 'a', kind: 'pixel', visible: true, cels: { f1: { image: { hash, ext: 'png' }, x: 0, y: 0, z: 0 } } }]
+    } as unknown as PixelDocument
+    decodes.count = 0
+    await renderFrame(doc, ctx, 'f1', BODY_KINDS)
+    await renderFrame(doc, ctx, 'f1', BODY_KINDS)
+    expect(decodes.count).toBe(2)
+  })
+
+  it('마네킹 부위 그림은 최근 64개까지만 기억함', () => {
+    const fit: MannequinFit = {
+      template: 'humanoid', templateVersion: 1, body: {}, joints: {}, extras: [], rest: {},
+      view: defaultView('side', 'e'), scale: 8, ground: { x: 4, y: 8 }
+    }
+    const model = posedModel(fit)
+    const at = (i: number) => ({ ...fit, ground: { x: 4 + i / 100, y: 8 } })
+    for (let i = 0; i <= 64; i++) partMask(at(i), model, 8, 8)
+    const cast = vi.spyOn(Vector3.prototype, 'applyMatrix4')
+    try {
+      partMask(at(1), model, 8, 8)
+      partMask(at(64), model, 8, 8)
+      expect(cast).not.toHaveBeenCalled()
+      partMask(at(0), model, 8, 8)
+      expect(cast).toHaveBeenCalled()
+    } finally {
+      cast.mockRestore()
+    }
+  })
+})

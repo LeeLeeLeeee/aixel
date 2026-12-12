@@ -93,7 +93,9 @@ function drawDither(marks: Set<number>, canvas: Rgba, image: Rgba, x: number, y:
     if (dx >= 0 && dy >= 0 && dx < image.width && dy < image.height && pixelAt(image, dx, dy) !== null) marks.delete(i)
   }
   for (const i of placeDither(dither, x, y, canvas.width, canvas.height) ?? []) {
-    if (pixelAt(image, i % canvas.width - x, Math.floor(i / canvas.width) - y) !== null) marks.add(i)
+    const dx = i % canvas.width - x, dy = Math.floor(i / canvas.width) - y
+    // A mark outside its own picture marks nothing.
+    if (dx >= 0 && dy >= 0 && dx < image.width && dy < image.height && pixelAt(image, dx, dy) !== null) marks.add(i)
   }
 }
 
@@ -111,11 +113,13 @@ async function blobImage(ctx: MethodContext, ref: BlobRef): Promise<Rgba> {
   if (image) decodedBlobs.delete(key)
   else {
     image = decodePng(bytes)
+    // A picture bigger than the whole budget is never kept.
+    if (image.data.length > DECODED_BYTES) return image
     decodedBytes += image.data.length
   }
   decodedBlobs.set(key, image)
   for (const [old, kept] of decodedBlobs) {
-    if (decodedBytes <= DECODED_BYTES || old === key) break
+    if (decodedBytes <= DECODED_BYTES) break
     decodedBlobs.delete(old)
     decodedBytes -= kept.data.length
   }

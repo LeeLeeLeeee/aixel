@@ -31,6 +31,8 @@ export function pixelAt(image: Rgba, x: number, y: number): string | null {
   const i = (y * image.width + x) * 4
   const d = image.data
   const a = d[i + 3]
+  // Outside the buffer the old string building threw; it still does, instead of answering a colour of undefined bytes.
+  if (a === undefined) throw new RangeError(`그림 밖 칸입니다: ${x},${y} (${image.width}×${image.height})`)
   if (a === 0) return null
   const hex = `#${BYTE_HEX[d[i]]}${BYTE_HEX[d[i + 1]]}${BYTE_HEX[d[i + 2]]}`
   return a === 255 ? hex : `${hex}${BYTE_HEX[a]}`
