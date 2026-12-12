@@ -17,6 +17,8 @@ npx playwright test  # 빌드한 앱 창 확인(먼저 npm run build)
 
 앱은 마지막으로 연 라이브러리를 엽니다. 환경변수 `AIXEL_LIBRARY`가 있으면 그 폴더를 엽니다.
 
+`QUIET_WINDOW=1`을 주면 앱이 Dock에 나오지 않고 맨 앞으로 오지도 않아, 쓰던 창의 포커스를 가져가지 않습니다. 창은 투명하고 마우스도 통과하므로, 화면은 Playwright 같은 도구로 찍어서 봅니다. 화면 시험은 이 값을 자동으로 넣습니다. 확인하려고 앱을 직접 띄울 때도 `QUIET_WINDOW=1 npm start`처럼 씁니다.
+
 ## 화면 없는 명령
 
 `npm run build` 뒤에 `bin/aixel`로 부릅니다.

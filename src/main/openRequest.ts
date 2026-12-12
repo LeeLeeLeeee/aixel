@@ -1,6 +1,7 @@
 import { app, BrowserWindow, ipcMain } from 'electron'
 import { HANDOFF_NOBODY, OPEN_IPC, parseOpenRequest, type OpenDelivery, type OpenRequest } from '../shared/openRequest'
 import { openProblem, switchLibrary } from './library'
+import { quietWindow } from './quietWindow'
 
 /**
  * M36a 「aixel에서 열기」 (shared/openRequest.ts). Every start asks for the single-instance lock; the first aixel holds
@@ -42,9 +43,12 @@ async function deliver(request: OpenRequest, createWindow: () => BrowserWindow):
   pending = { request, error }
   const win = BrowserWindow.getAllWindows()[0] ?? createWindow()
   if (win.isMinimized()) win.restore()
-  win.show()
-  win.focus()
-  // The request came from another app: bring aixel to the front (macOS does not on focus alone).
-  if (process.platform === 'darwin') app.focus({ steal: true })
+  if (quietWindow(process.env).quiet) win.showInactive()
+  else {
+    win.show()
+    win.focus()
+    // The request came from another app: bring aixel to the front (macOS does not on focus alone).
+    if (process.platform === 'darwin') app.focus({ steal: true })
+  }
   win.webContents.send(OPEN_IPC.waiting)
 }

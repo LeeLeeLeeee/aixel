@@ -7,11 +7,15 @@ import { currentLibrary, pickLibrary } from './library'
 import { startAiServer, stopAiServer } from './aiServer'
 import { registerSceneRendering } from './sceneRender/ipc'
 import { claimOpenRequests, registerOpenRequests } from './openRequest'
+import { quietWindow } from './quietWindow'
 
 // App icon for the dev run (no packaging yet): window icon and macOS Dock.
 const appIcon = join(app.getAppPath(), 'resources', 'icon.png')
 
 app.setName('aixel')
+// W57a: a quiet start (window checks) stays out of the Dock and never comes to the front.
+const quiet = quietWindow(process.env)
+if (quiet.activationPolicy && process.platform === 'darwin') app.setActivationPolicy(quiet.activationPolicy)
 // A check run (M36a) keeps its settings and single-instance lock apart from the user's aixel.
 if (process.env.AIXEL_USER_DATA) app.setPath('userData', process.env.AIXEL_USER_DATA)
 // M36a: the first aixel hears open requests from game-workbench; a handoff start exits here.
@@ -43,8 +47,14 @@ function createWindow(): BrowserWindow {
       preload: join(__dirname, '../preload/index.js'),
       contextIsolation: true,
       sandbox: false
-    }
+    },
+    ...quiet.windowOptions
   })
+  if (quiet.quiet) {
+    // See-through and click-through, so the window neither covers nor catches the person's work; checks drive it inside.
+    win.setIgnoreMouseEvents(true)
+    win.showInactive()
+  }
   if (process.env.ELECTRON_RENDERER_URL) void win.loadURL(process.env.ELECTRON_RENDERER_URL)
   else void win.loadFile(join(__dirname, '../renderer/index.html'))
   return win
