@@ -26,11 +26,33 @@ export function heldChains(arm: HeldArm): string[] {
 /** A body has both arm chains (사람형); others get no choice. */
 export const hasArms = (skeleton: Pick<ArmSkeleton, 'ik'>): boolean => !!skeleton.ik.arm_r && !!skeleton.ik.arm_l
 
-/** The item a design request says the character holds (「횃불을 든 …」 → 횃불, 「칼 든」 → 칼), or null. */
+/** A word that is 「들다」 or 「쥐다」 (든, 든다, 들고, 들었다, 쥔, 쥔다, 쥐고, 쥐었다), optionally after its object (「칼을든」). */
+const HOLD_WORD = /^(?:(\S+?)[을를])?(?:든다?|들고|들었\S*|쥔다?|쥐고|쥐었\S*)$/
+/** A word that says where or how it is held (오른손에, 칼처럼, 두 손으로), not what. */
+const HOW_WORD = /(?:에|에서|처럼|같이|으로|로)$/
+
+/**
+ * The item a design request says the character holds (「횃불을 든 …」 → 횃불, 「칼 든」 → 칼, W58 「열쇠를 오른손에 칼처럼
+ * 든다」 → 열쇠), 「든 물건」 when it says only where (「오른손에 든」), or null. The verb is a word of its own, so
+ * 「든든한」 and 「모든」 are not it; before it, the words saying where or how are skipped back to an object (…을/를).
+ */
 export function heldInRequest(request: string): string | null {
-  const said = request.match(/(\S+?)[을를]?\s*(?:든|들고|쥔|쥐고)(?=[\s,.]|$)/)
-  if (!said) return null
-  return /에$/.test(said[1]) ? '든 물건' : said[1]
+  let somewhere = false
+  for (const clause of request.split(/[,.!?…\n]+/)) {
+    const words = clause.split(/\s+/).filter(Boolean)
+    for (let at = 0; at < words.length; at++) {
+      const hold = words[at].match(HOLD_WORD)
+      if (!hold) continue
+      if (hold[1]) return hold[1]
+      let back = at - 1
+      while (back >= 0 && HOW_WORD.test(words[back])) back--
+      if (back === at - 1 && back >= 0) return words[back].replace(/[을를]$/, '')
+      const object = back >= 0 ? words[back].match(/^(\S+)[을를]$/) : null
+      if (object) return object[1]
+      if (back < at - 1) somewhere = true
+    }
+  }
+  return somewhere ? '든 물건' : null
 }
 
 /**
