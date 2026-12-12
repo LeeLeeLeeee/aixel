@@ -1,15 +1,14 @@
 import type { StageCheck } from '../../shared/stages'
 import type { PixelDocument } from '../methods/pixel/document'
-import { mannequinLayer } from '../methods/pixel/mannequin'
 import { decodePng, type Rgba } from '../png'
 import { documentHash, type InputRef } from '../stage'
 import { DIRECTIONS_STAGE, partsStageDirection, type Direction } from '../../shared/rig'
-import { MANNEQUIN_STAGE } from '../../shared/mannequin'
 import { JOINTS, PARTS, TOUCH, type StageContext } from './character'
 import { drawnPicture, flipNotice } from './directionParts'
 import type { KindArtifacts } from './kinds'
 import { body, changedCells } from './pictures'
 import { rigLookChecks } from './rigLook'
+import { weaponCheck, weaponFacts, weaponInputs } from './rigWeapon'
 import { brokenPartsCheck, modelJointsCheck, modelOverlapCheck, rigBodyCheck, rigCheck, rigLayer } from './rigStages'
 import { isTileKindStage, readPinned, store } from './state'
 import { TILESET_MOTION_STAGE } from '../../shared/tileKinds'
@@ -57,15 +56,15 @@ const JOINTS_RULE: StageCheckRule = {
       ...rigCheck('jointsChecked', false, '손으로 옮긴 관절은 아직 검사하지 않았습니다. 다시 검사로 그림 밖 관절과 뼈 위치를 확인해 주세요.', 'block'),
       amount: '다시 검사 필요'
     })
-    const model = inputs.find(({ stageId }) => stageId === MANNEQUIN_STAGE)
     const skeleton = rigLayer(doc)?.skeleton
-    const fit = model && skeleton ? mannequinLayer((await readPinned(ctx.asset, model)).document)?.layer.mannequin : undefined
-    if (skeleton && fit) {
+    if (!skeleton) return checks
+    const { fit, picture } = await weaponInputs(ctx, inputs)
+    if (fit) {
       checks.push(modelJointsCheck(skeleton, fit))
-      const touch = inputs.find(({ stageId }) => stageId === TOUCH)
-      if (touch) checks.push(modelOverlapCheck(fit, await body(ctx.asset, (await readPinned(ctx.asset, touch)).document), doc.frames[0].id, skeleton))
+      if (picture) checks.push(modelOverlapCheck(fit, picture, doc.frames[0].id, skeleton))
     }
-    return checks
+    const weapon = weaponCheck(await weaponFacts(ctx.asset, fit, picture, skeleton), skeleton)
+    return weapon ? [...checks, weapon] : checks
   }
 }
 

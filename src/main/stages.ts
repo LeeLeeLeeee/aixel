@@ -14,6 +14,7 @@ import { libraryPaths, listAssetIds, listProfiles, openLibrary } from '../core/l
 import { probePixelGrid } from '../core/stages/runs'
 import { readLibraryCheckDefaults, writeLibraryCheckDefaults } from '../core/checkSettings'
 import { passRigLook } from '../core/stages/rigLook'
+import { setRigWeapon, type RigWeaponRequest } from '../core/stages/rigWeapon'
 import {
   addDirections, addMannequin, addPartRig, assetCheckSettings, setAssetCheckSettings, checkPython, chooseUpstream, confirmStage, createCharacter, defaultsFor, listStages,
   openStage, pickCandidate, setAssetFinish, setFinish, setLayered, setOutline, undoFinish, type PrepareStageOptions
@@ -33,7 +34,7 @@ import type { KindAssetRequest, KindFinish } from '../shared/kinds'
 import type { LayeredDoc } from '../shared/layered/types'
 import { putTileMotionPattern, setTileMotion, setTilesetMotion, takeMaterialPattern, tileMotionPictureJob } from '../core/stages/tileMotion'
 import type { TileMotion } from '../shared/tileKinds'
-import { ADD_DIRECTIONS_IPC, ADD_MANNEQUIN_IPC, ADD_PART_RIG_IPC, PASS_RIG_LOOK_IPC, STAGE_IPC, type PassRigLookRequest, type StageResult, type StageTarget, type StageView, type UpstreamChoice } from '../shared/stages'
+import { ADD_DIRECTIONS_IPC, ADD_MANNEQUIN_IPC, ADD_PART_RIG_IPC, PASS_RIG_LOOK_IPC, RIG_WEAPON_IPC, STAGE_IPC, type PassRigLookRequest, type StageResult, type StageTarget, type StageView, type UpstreamChoice } from '../shared/stages'
 import { setCutDurations } from '../core/effectFrames'
 
 type AssetTarget = Omit<StageTarget, 'stageId'>
@@ -258,6 +259,9 @@ export function registerStageIpc(): void {
   )
   ipcMain.handle(PASS_RIG_LOOK_IPC, (_event, target: StageTarget, request: PassRigLookRequest) =>
     act(target, () => passRigLook(target, request), () => '부위 검토 지적과 넘어가는 까닭을 기록했습니다.')
+  )
+  ipcMain.handle(RIG_WEAPON_IPC, (_event, target: StageTarget, request: RigWeaponRequest) =>
+    act(target, () => setRigWeapon(target, request), () => request.add ? '무기 뼈를 더했습니다. 두 점을 그림에 맞춘 뒤 다시 검사해 주세요.' : '무기 뼈를 뺐습니다. 다시 검사해 주세요.')
   )
   ipcMain.handle(ADD_DIRECTIONS_IPC, async (_event, target: AssetTarget, set: DirectionSetName) => {
     try {

@@ -144,6 +144,13 @@ export function useRigActions({
       setMessage(started.ok ? started.message : started.error)
     })
   }
+  // W56b: 05's 「무기」 row (only on a character with a held item or one named in the request) and its one button.
+  const weaponRow = traits.joints && stage.draft ? stage.checks?.checks.find(({ id }) => id === 'weapon') ?? null : null
+  const setWeapon = async (add: boolean): Promise<void> => {
+    if (!stage.draft || rigBusyWhy) return
+    const documentHash = stage.draft.documentHash
+    await once(async () => applyStage(await window.aixelStages.setRigWeapon(target, { documentHash, add }), stage.def.id))
+  }
   const passLook = async (): Promise<void> => {
     if (!stage.draft || !pickedLook) return
     const documentHash = stage.draft.documentHash
@@ -194,6 +201,17 @@ export function useRigActions({
       ) : null}
       {(traits.parts || traits.directionParts || traits.joints) && stage.draft ? (
         <RigQualityCard stage={stage} model={stages.some((s) => s.def.id === MANNEQUIN_STAGE)} onModel={() => onStage(MANNEQUIN_STAGE)} />
+      ) : null}
+      {weaponRow ? (
+        <section className="card rig-actions" aria-label="무기">
+          <h3>무기</h3>
+          <p className="hint">{weaponRow.text}</p>
+          <button type="button" className="btn btn-sm" disabled={rigBusyWhy !== null} onClick={() => void setWeapon(!weaponRow.ok)}>
+            {weaponRow.ok ? '무기 빼기' : '무기 더하기'}
+          </button>
+          <p className="hint">{rigBusyWhy ?? (weaponRow.ok ? '무기 뼈와 무기 끝을 지우고 손 끝 칸을 되살립니다. 든 물건은 부위 단계에서 손 부위에 붙습니다'
+            : '손 끝에 무기 뼈를 만듭니다. 든 물건을 찾았으면 그 끝에, 못 찾았으면 손 아래로 둡니다')}</p>
+        </section>
       ) : null}
       {traits.parts && stage.draft ? (
         <section className="card rig-actions">
