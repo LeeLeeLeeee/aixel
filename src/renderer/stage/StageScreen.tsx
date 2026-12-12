@@ -48,6 +48,7 @@ import { KIND_CARDS, KIND_JUDGED_STAGES } from '../../shared/kinds'
 import { propFinishChanges } from '../../shared/propFinish'
 import { StateChip } from './StateChip'
 import { NextAction, WorkerLine } from './NextAction'
+import { OldMotionsAsk } from './OldMotionsAsk'
 import { RIG_CHAIN_SCREENS, RigChainCard, rigChainAsked, useRigChainBehind } from './RigChainCard'
 import { JointOverlay, movedJoints } from './JointOverlay'
 import { wordJosa } from '../../shared/korean'
@@ -1152,11 +1153,8 @@ function StageBody(p: BodyProps): React.JSX.Element {
         const motionLine = motionFirst ? <p className="hint">확정한 동작이 아직 없습니다. 지금 보내면 서 있는 그림만 게임에 갑니다. 동작을 확정한 뒤 보내도 됩니다.</p>
           : old ? <p className="hint">{oldMotions.join(', ')}{wordJosa(oldMotions.at(-1)!, '은', '는')} {stage.def.label} 앞 판으로 만든 동작입니다. 동작 화면의 「새 기준으로 다시 짓기」로 새 판에서 다시 지을 수 있습니다.</p> : null
         const askLine = askOld && old && !sent ? (
-          <div className="todo-next-buttons" role="group" aria-label="옛 기준 동작과 함께 보내기">
-            <p className="hint hint-warn">{oldMotions.join(', ')}{wordJosa(oldMotions.at(-1)!, '은', '는')} 옛 기준 그림입니다. 그대로 보내면 게임에서 동작마다 그림이 달라 보입니다.</p>
-            <button type="button" className="btn" disabled={p.busy} onClick={() => { setAskOld(false); void sendToGame() }}>그대로 보내기</button>
-            <button type="button" className="btn" onClick={() => { setAskOld(false); p.onMotions() }}>동작 먼저 고치기</button>
-          </div>
+          <OldMotionsAsk names={oldMotions} className="todo-next-buttons" sendDisabled={p.busy}
+            onSend={() => { setAskOld(false); void sendToGame() }} onFix={() => { setAskOld(false); p.onMotions() }} />
         ) : null
         const why = sent ? null : stage.sendWhy ? stage.sendWhy
           : gameError ? `내보내기 상태를 읽지 못했습니다(${gameError}). 위의 「다시 읽기」를 눌러 주세요.`

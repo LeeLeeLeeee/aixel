@@ -5,7 +5,7 @@
 import { readdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { libraryPaths, openLibrary } from '../../src/core/library'
+import { libraryPaths, openLibrary, type Library } from '../../src/core/library'
 import { blankImage, decodePng, encodePng } from '../../src/core/png'
 import { sendToGame } from '../../src/core/sendToGame'
 import {
@@ -14,12 +14,13 @@ import {
 import { createKindAsset, stageGraph } from '../../src/core/stages/kinds'
 import { pngUrl } from '../../src/core/stages/pictures'
 import { putTileMotionPattern, setTileMotion, setTilesetMotion } from '../../src/core/stages/tileMotion'
-import { openAsset } from '../../src/core/asset'
+import { openAsset, type AssetHandle } from '../../src/core/asset'
 import { tilesetReferencePng } from '../../src/core/kinds/tileReferences'
 import type { RunStartRequest } from '../../src/shared/runs'
 import type { StageTarget, StageView } from '../../src/shared/stages'
 import { TILESET_MOTION_STAGE, tileMotionPatternSize, type TilesetSettings } from '../../src/shared/tileKinds'
-import { tempDir, tempLibrary } from './helpers'
+import { tempDir } from './helpers'
+import { libraryBaseline } from '../fixtures/libraryBaseline'
 
 const pythonPath = process.env.AIXEL_TEST_PYTHON
 const script: RunStartRequest['worker'] = { type: 'app', job: 'script', name: '픽셀 변환' }
@@ -28,9 +29,7 @@ const hash = (view: StageView): string => {
   return view.draft.documentHash
 }
 
-async function tilesetThrough05(settings: TilesetSettings) {
-  const lib = await tempLibrary()
-  const { asset } = await createKindAsset({ root: lib.root, name: '강가 풀밭', request: '강가 풀밭', gameId: null, settings: { kind: 'tileset', tileset: settings } })
+function tilesetStages(lib: Library, asset: AssetHandle) {
   const assetTarget = { root: lib.root, assetId: asset.meta.assetId }
   const target = (stageId: string): StageTarget => ({ ...assetTarget, stageId })
   const prepare = async (stageId: string, task: { kind: 'stage' } | { kind: 'check'; question: string }) => {
@@ -48,16 +47,6 @@ async function tilesetThrough05(settings: TilesetSettings) {
   }
   const confirm = async (stageId: string, note?: { reason: string; checks: string[] }): Promise<StageView> =>
     confirmStage(target(stageId), hash(await openStage(target(stageId))), note)
-  const [candidate] = await appendDesignCandidates(target('01-design'), [{ bytes: tilesetReferencePng(settings, 1), runId: 'design-run', tool: 'codex' }])
-  await confirmStage(target('01-design'), hash(await pickCandidate(target('01-design'), candidate.id)))
-  for (const stageId of ['02-pixel', '03-clean']) {
-    await run(stageId)
-    await confirm(stageId)
-  }
-  await openStage(target('04-touch'))
-  await confirm('04-touch')
-  await run('05-tileset')
-  await confirm('05-tileset')
   return { lib, asset, assetTarget, target, prepare, run, recheck, confirm }
 }
 
@@ -84,8 +73,28 @@ const settings: TilesetSettings = {
 }
 
 describe.skipIf(!pythonPath)('움직임 단계', () => {
+  const copyBaseline = libraryBaseline(async (lib) => {
+    const { asset } = await createKindAsset({ root: lib.root, name: '강가 풀밭', request: '강가 풀밭', gameId: null, settings: { kind: 'tileset', tileset: settings } })
+    const { target, run, confirm } = tilesetStages(lib, asset)
+    const [candidate] = await appendDesignCandidates(target('01-design'), [{ bytes: tilesetReferencePng(settings, 1), runId: 'design-run', tool: 'codex' }])
+    await confirmStage(target('01-design'), hash(await pickCandidate(target('01-design'), candidate.id)))
+    for (const stageId of ['02-pixel', '03-clean']) {
+      await run(stageId)
+      await confirm(stageId)
+    }
+    await openStage(target('04-touch'))
+    await confirm('04-touch')
+    await run('05-tileset')
+    await confirm('05-tileset')
+    return { assetId: asset.meta.assetId }
+  })
+  const copyConfirmedTileset = async () => {
+    const { lib, ids } = await copyBaseline()
+    return tilesetStages(lib, await openAsset(lib, ids.assetId))
+  }
+
   it('검사 실행을 준비한 뒤 Codex 무늬를 골라도 새 작업본을 검사함', async () => {
-    const t = await tilesetThrough05(settings)
+    const t = await copyConfirmedTileset()
     await setTilesetMotion(t.assetTarget, true)
     const first = await t.run(TILESET_MOTION_STAGE)
     const check = await t.prepare(TILESET_MOTION_STAGE, { kind: 'check', question: '다시 검사' })
@@ -101,7 +110,7 @@ describe.skipIf(!pythonPath)('움직임 단계', () => {
   }, 180_000)
 
   it('켜고 끄기, 첫 확정 전 05 보내기, 06 확정 뒤 motion 묶음', async () => {
-    const t = await tilesetThrough05(settings)
+    const t = await copyConfirmedTileset()
     const ids = async () => (await listStages(t.assetTarget)).graph.stages.map(({ id }) => id)
     const before = await ids()
     expect(before).not.toContain(TILESET_MOTION_STAGE)
@@ -120,7 +129,7 @@ describe.skipIf(!pythonPath)('움직임 단계', () => {
     const panel = first.kindPanel?.tileMotion
     expect(panel?.motion).toMatchObject({ side: 'lower', direction: 'down', cuts: 8, loopMs: 1600, pattern: null })
     expect(panel?.motion.mask).not.toBeNull()
-    expect(panel?.exportNote).toContain('마무리 판')
+    expect(panel?.exportNote).toContain(`마무리 ${v05}판`)
     expect(first.confirmWhy).not.toBeNull()
 
     const size = tileMotionPatternSize(settings)
@@ -161,7 +170,7 @@ describe.skipIf(!pythonPath)('움직임 단계', () => {
 
   // codex-b 리뷰 막힘 1: 05 v1 보냄 → 06 v1 보냄 → 움직임 끔 → 05 v1을 다시 보낼 수 있어야 합니다(켜면 06 v1도).
   it('움직임을 끄면 이미 보낸 05 판을 다시 보내고, 다시 켜면 06 판도 다시 보냄', async () => {
-    const t = await tilesetThrough05(settings)
+    const t = await copyConfirmedTileset()
     const lib = await openLibrary(t.lib.root)
     const sendNow = (version: number) => sendToGame(lib, t.asset.meta.assetId, version, { resourceRoot: process.cwd(), pythonPath })
     const v05 = (await openStage(t.target('05-tileset'))).versions[0].version
@@ -189,7 +198,7 @@ describe.skipIf(!pythonPath)('움직임 단계', () => {
 
   // codex-b 리뷰 막힘 2: 06에 넣은 무늬와 모양은 되돌리기 한 번으로 바로 전 그림으로 돌아갑니다.
   it('06 되돌리기: 넣은 무늬, 자동으로 다시 잡은 모양', async () => {
-    const t = await tilesetThrough05(settings)
+    const t = await copyConfirmedTileset()
     await setTilesetMotion(t.assetTarget, true)
     const first = await t.run(TILESET_MOTION_STAGE)
     const size = tileMotionPatternSize(settings)
