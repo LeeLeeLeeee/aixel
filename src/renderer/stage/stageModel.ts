@@ -1,3 +1,4 @@
+import type { RigChainStage } from '../../shared/rigChain'
 import type { InputVersionRef, StageGraph, StageVersionRow, StageView, UpstreamChange } from '../../shared/stages'
 import type { RunResult, RunView } from '../../shared/runs'
 import { DIRECTIONS_STAGE, RIG_STAGES } from '../../shared/rig'
@@ -238,6 +239,10 @@ export type NextStep = { primary: boolean; edit: boolean } & (
   /** `plain`: the result can be taken here; blocked rig or finishing values take 「칸만 받기」 on the result card. */
   | { kind: 'review'; run: RunView; plain: boolean }
   | { kind: 'upstream' }
+  /** W60l: the person chose 「다시 시작」 from a new input and nothing runs it yet. */
+  | { kind: 'restart-run' }
+  /** W60l: 모형, 관절 or 부위 are behind a new 손질: 「뒤 단계 이어서 다시 만들기」. */
+  | { kind: 'rig-chain'; behind: RigChainStage[] }
   | { kind: 'pick-candidate' }
   | { kind: 'place-joints' }
   | { kind: 'first-run' }
@@ -265,6 +270,17 @@ export interface NextStepInput {
   canEdit: boolean
   /** The character has a confirmed motion; null while the motion list is read (or for other assets). */
   hasMotion?: boolean | null
+  /** W60l: the rig stages behind the newest 손질 (RigChainCard.useRigChainBehind). */
+  rigChain?: RigChainStage[]
+}
+
+/**
+ * W60l (audit-w60k 중 3): the item the request names that 관절 did not find in the picture (the 「무기」 row's words,
+ * rigWeapon.ts), or null. 「할 일」 puts 「무기 더하기」 first and confirming reads 「무기 없이 확정」; it does not stop it.
+ */
+export function missingRequestedWeapon(stage: StageView): string | null {
+  const row = stage.checks?.checks.find(({ id, ok }) => id === 'weapon' && !ok)
+  return row?.text.match(/^요청 글에는 든 물건\((.+?)\)이 있지만 그림에서 찾지 못했습니다/)?.[1] ?? null
 }
 
 /** M50: the 모형 checks that stop confirming because the legs do not lie on the picture (the draft's, or the confirmed one's). */
@@ -284,7 +300,17 @@ export function nextStep(s: StageSituation, input: NextStepInput): NextStep | nu
     const plain = !traits.scene && !traits.paintRefine && !!result && !input.resultError && !result.rig?.blocked && (result.finish?.takeable ?? true)
     return { kind: 'review', run, plain, primary: plain, edit: false }
   }
+  // W60l: 손질 confirmed, or a later rig stage asking about its new input: the chain makes 모형, 관절 and 부위 again.
+  const behind = input.rigChain ?? []
+  // 부위 still confirmed on the old 관절 is behind too: the asset opens there, so its 「게임에 보냈습니다」 gives way to the chain.
+  const behindHere = behind.includes(stage.def.id as RigChainStage)
+  const chainHere = behind.length > 0 && !s.going && !s.waiting && (stage.def.id === '04-touch' ? s.sameAsLatest
+    : behindHere && (stage.state === 'upstream-changed' || stage.state === 'confirmed' || (stage.def.id !== '06-parts' && !!stage.restartPending)))
+  if (chainHere) return { kind: 'rig-chain', behind, primary: true, edit: false }
   if (stage.state === 'upstream-changed') return { kind: 'upstream', primary: false, edit: false }
+  // W60l (중 2): 「다시 시작」 chosen and its run not going (the app starts it right away on 관절 and 부위; this is the way
+  // back when it could not): the to-do runs it, under the same 「실행」 as a first run.
+  if (stage.restartPending && !s.going && !s.waiting) return { kind: 'restart-run', primary: true, edit: false }
   if (stage.def.candidates && stage.design?.candidates.length && !stage.design.pickedId) return { kind: 'pick-candidate', primary: false, edit: false }
   const { jointsRun } = input
   if (traits.aiJoints && stage.draft && !s.isLatest && !(jointsRun?.state === 'done' && jointsRun.decision === 'accepted')) {

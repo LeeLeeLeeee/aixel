@@ -156,12 +156,29 @@ async function comparePicture(asset: AssetHandle, doc: PixelDocument, compareFin
   return body(asset, doc)
 }
 
+/**
+ * W60l (audit-w60k 상 2): 관절 takes 손질 and 모형. When the newest 모형 is newer than the one used and was fitted to the
+ * newest 손질, starting again from that 모형 takes the 손질 it was fitted to too (runs.ts withFittedModel), so the 손질
+ * change is not asked on its own: asking both made each 「다시 시작」 ask the other one again.
+ */
+async function touchCoveredByModel(ctx: StageContext, used: InputRef[], newest: InputRef[]): Promise<boolean> {
+  if (ctx.id !== JOINTS) return false
+  const usedModel = used.find(({ stageId }) => stageId === MANNEQUIN_STAGE)
+  const model = newest.find(({ stageId }) => stageId === MANNEQUIN_STAGE)
+  const touch = newest.find(({ stageId }) => stageId === TOUCH)
+  if (!usedModel || !model || !touch || model.version <= usedModel.version) return false
+  const fitted = (await readPinned(ctx.asset, model)).inputs.find(({ stageId }) => stageId === TOUCH)
+  return fitted?.version === touch.version
+}
+
 async function upstreamChanges(ctx: StageContext, state: { inputs: InputRef[]; kept?: InputRef[] }): Promise<UpstreamChange[]> {
   const newest = await newestInputs(ctx)
   const changes: UpstreamChange[] = []
+  const coveredTouch = await touchCoveredByModel(ctx, state.inputs, newest)
   for (const used of state.inputs) {
     const latest = newest.find((input) => inputKey(input) === inputKey(used))
     if (!latest || latest.version <= used.version || state.kept?.some((input) => sameInput(input, latest))) continue
+    if (coveredTouch && used.stageId === TOUCH) continue
     if (isAssetInputRef(used)) {
       const input = (await assetInputViews(ctx.asset, [used])).find(({ slot }) => slot === used.slot)
       if (input?.source) {
@@ -721,7 +738,7 @@ async function viewUnheld(ctx: StageContext): Promise<StageView> {
     // Only the parts a hidden-part run accepts (runs.ts refuses effect parts).
     checksOff: artifacts.offRows ?? [],
     ...ctx.id === PARTS ? { partIds: subject ? subject.layers.flatMap((layer) => layer.kind === 'rig-part' ? layer.parts.flatMap(({ id, role }) => role === 'fx' ? [] : [id]) : []) : [] } : {},
-    upstream, assetInputs, design: candidates && {
+    upstream, restartPending: !!restart, assetInputs, design: candidates && {
       candidates: await Promise.all(candidates.map((candidate) => candidateView(ctx.asset, candidate))), pickedId,
       confirmed: versions.flatMap((version) => version.candidateId ? [{ version: version.version, candidateId: version.candidateId }] : [])
     },
@@ -948,7 +965,10 @@ export async function chooseUpstream(target: StageTarget, inputStageId: string, 
     const change = (await upstreamChanges(ctx, compared)).find(({ key }) => key === inputStageId)
     if (!change) throw new Error('고를 수 있는 새 앞 판이 없습니다')
     if (choice === 'keep') {
-      const kept = [...(origin.kept ?? []).filter(({ stageId }) => stageId !== inputStageId), change.latest]
+      // W60l: keeping the 모형 of 관절 keeps the 손질 it was fitted to too (touchCoveredByModel no longer asks it).
+      const touch = ctx.id === JOINTS && inputStageId === MANNEQUIN_STAGE && await touchCoveredByModel(ctx, origin.inputs, await newestInputs(ctx))
+        ? (await newestInputs(ctx)).find(({ stageId }) => stageId === TOUCH) : undefined
+      const kept = [...(origin.kept ?? []).filter(({ stageId }) => stageId !== inputStageId && (!touch || stageId !== TOUCH)), change.latest, ...touch ? [touch] : []]
       if (draft) await store(ctx).updateOrigin(draft.origin, { ...origin, kept })
       else if (version) await store(ctx).createDraft(version.document, 'human', {
         ...origin, kept, startedFrom: versionRef(ctx.asset, version), candidateId: version.candidateId, runId: version.runId

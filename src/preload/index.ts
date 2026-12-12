@@ -77,9 +77,12 @@ contextBridge.exposeInMainWorld('aixelBodySketch', bodySketchApi)
 // Character stages (M2).
 import { ADD_DIRECTIONS_IPC, ADD_MANNEQUIN_IPC, ADD_PART_RIG_IPC, PASS_RIG_LOOK_IPC, RIG_WEAPON_IPC, STAGE_IPC, type AixelStagesApi, type StageView } from '../shared/stages'
 import { STAGE_SETUP_IPC, type AixelStageSetupApi } from '../shared/stageSetup'
+import { RIG_CHAIN_IPC } from '../shared/rigChain'
 
 const stagesApi: AixelStagesApi = {
   passRigLook: (target, request) => ipcRenderer.invoke(PASS_RIG_LOOK_IPC, target, request),
+  rigChainBehind: (target) => ipcRenderer.invoke(RIG_CHAIN_IPC.behind, target),
+  runRigChain: (request) => ipcRenderer.invoke(RIG_CHAIN_IPC.run, request),
   setRigWeapon: (target, request) => ipcRenderer.invoke(RIG_WEAPON_IPC, target, request),
   addDirections: (target, set) => ipcRenderer.invoke(ADD_DIRECTIONS_IPC, target, set),
   addMannequin: (target, body) => ipcRenderer.invoke(ADD_MANNEQUIN_IPC, target, body),
