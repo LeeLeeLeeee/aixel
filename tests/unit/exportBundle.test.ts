@@ -5,7 +5,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { describe, expect, it } from 'vitest'
 import type { BlobRef } from '../../src/core/blobs'
-import { openAsset } from '../../src/core/asset'
+import { openAsset, saveAssetMeta } from '../../src/core/asset'
 import { takeUnderlay } from '../../src/core/underlay'
 import { writeExportBundle } from '../../src/core/exportBundle'
 import { sha256 } from '../../src/core/hash'
@@ -101,9 +101,13 @@ describe('export bundle', () => {
   })
 })
 
-async function exportTaggedRig(rig: (image: BlobRef) => RigPartLayer) {
+async function exportTaggedRig(rig: (image: BlobRef) => RigPartLayer, heldArm?: 'right' | 'left') {
   const { lib, assetId } = await confirmedAsset()
   const asset = await openAsset(lib, assetId)
+  if (heldArm) {
+    asset.meta.heldArm = heldArm
+    await saveAssetMeta(asset)
+  }
   const stage = new StageStore<PixelDocument>(asset, '04-touch')
   const draft = await stage.readDraft()
   const doc = structuredClone(draft.document)
@@ -124,7 +128,7 @@ async function exportTaggedRig(rig: (image: BlobRef) => RigPartLayer) {
 }
 
 describe('rig positions in an export bundle', () => {
-  it('uses the placed weapon grip and tip, keeps cut order and clips part bounds', async () => {
+  it('uses the placed weapon grip and tip, names the weapon part, keeps cut order and clips part bounds', async () => {
     const motions = await exportTaggedRig((image) => ({
       id: 'rig', kind: 'rig-part', visible: true, name: '부위',
       parts: [
@@ -152,18 +156,58 @@ describe('rig positions in an export bundle', () => {
     expect(motions.attack.hand).toEqual({ version: 1, source: 'rig', frames: [
       { at: [4, 2], pose: 'raised', layer: 'back' }, null, { at: [1, 1], pose: 'held', layer: 'front' }
     ] })
+    // W56b: the weapon part is named; a cut whose weapon end lies off the 6×4 cut leaves that end out.
     expect(motions.attack.partRig).toEqual({
-      version: 1, groundY: 3, frames: [
+      version: 1, groundY: 3, weapon: { partId: 'weapon', tipId: 'weapon' }, frames: [
         { parts: [
           { id: 'weapon', name: '검', box: { x: 3, y: 1, width: 2, height: 2 }, pivot: [4, 2], tips: { weapon: [4, 0] } },
           { id: 'torso', name: '몸통', box: { x: 2, y: 1, width: 2, height: 2 } }
         ] },
-        { parts: [{ id: 'weapon', name: '검', box: { x: 5, y: 2, width: 1, height: 1 }, pivot: [6, 3], tips: { weapon: [6, 1] } }] },
+        { parts: [{ id: 'weapon', name: '검', box: { x: 5, y: 2, width: 1, height: 1 }, pivot: [6, 3] }] },
         { parts: [{ id: 'hand_near', name: '가까운 손', box: { x: 1, y: 0, width: 2, height: 2 }, pivot: [1, 1] }] }
       ]
     })
     expect(motions['기준그림'].hand.frames).toEqual(motions.attack.hand.frames.slice(0, 1))
     expect(motions['기준그림'].partRig.frames).toEqual(motions.attack.partRig.frames.slice(0, 1))
+  })
+
+  it('without a weapon part, puts the grip on the held arm\'s hand of a front view (W56b)', async () => {
+    // Facing the camera both hands are `centre`; the left hand is listed first and the right one holds the item.
+    const motions = await exportTaggedRig((image) => ({
+      id: 'rig', kind: 'rig-part', visible: true, name: '부위',
+      parts: [
+        { id: 'torso', name: '몸통', parent: null, pivot: { x: 2, y: 2 }, anchor: { x: 2, y: 2 } },
+        { id: 'hand_l', name: '왼 손', parent: 'torso', pivot: { x: 0, y: 0 }, anchor: { x: 0, y: 0 } },
+        { id: 'hand_r', name: '오른 손', parent: 'torso', pivot: { x: 0, y: 0 }, anchor: { x: 0, y: 0 } }
+      ],
+      shapes: [
+        { id: 'torso.base', partId: 'torso', name: '몸통', image },
+        { id: 'hand_l.base', partId: 'hand_l', name: '왼 손', image, pivot: { x: 0, y: 0 } },
+        { id: 'hand_r.base', partId: 'hand_r', name: '오른 손', image, pivot: { x: 0, y: 0 } }
+      ],
+      skeleton: {
+        body: 'biped', height: 4, groundY: 3, rest: null, tips: {},
+        bones: [
+          { id: 'torso', parent: null, pivot: { x: 2, y: 2 }, radius: 1, partId: 'torso', side: 'centre' },
+          { id: 'arm_l_up', parent: 'torso', pivot: { x: 3, y: 1 }, radius: 1, partId: 'torso', side: 'centre' },
+          { id: 'arm_r_up', parent: 'torso', pivot: { x: 1, y: 1 }, radius: 1, partId: 'torso', side: 'centre' },
+          { id: 'arm_l_lo', parent: 'arm_l_up', pivot: { x: 4, y: 2 }, radius: 1, partId: 'torso', side: 'centre' },
+          { id: 'arm_r_lo', parent: 'arm_r_up', pivot: { x: 0, y: 2 }, radius: 1, partId: 'torso', side: 'centre' },
+          { id: 'hand_l', parent: 'arm_l_lo', pivot: { x: 4, y: 3 }, radius: 1, partId: 'hand_l', side: 'centre' },
+          { id: 'hand_r', parent: 'arm_r_lo', pivot: { x: 0, y: 3 }, radius: 1, partId: 'hand_r', side: 'centre' }
+        ],
+        ik: {
+          arm_l: { bones: ['arm_l_up', 'arm_l_lo'], end: { x: 4, y: 3 }, bend: 1 },
+          arm_r: { bones: ['arm_r_up', 'arm_r_lo'], end: { x: 0, y: 3 }, bend: -1 }
+        }
+      },
+      frames: {
+        one: [{ partId: 'torso', shapeId: 'torso.base', x: 2, y: 1, z: 0, swap: {} },
+          { partId: 'hand_l', shapeId: 'hand_l.base', x: 4, y: 2, z: 1, swap: {} },
+          { partId: 'hand_r', shapeId: 'hand_r.base', x: 0, y: 2, z: 1, swap: {} }]
+      }
+    }), 'right')
+    expect(motions.attack.hand.frames[0]).toEqual({ at: [0, 2], pose: 'held', layer: 'front' })
   })
 
   it('exports foreleg positions without inventing a hand for a quadruped', async () => {
