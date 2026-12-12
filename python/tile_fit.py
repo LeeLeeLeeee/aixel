@@ -18,12 +18,22 @@ MISFIT_CELLS = 2  # a one-cell edge difference is the diagonal's raster staircas
 MISFIT_ACTION = "다시 요청 글로는 잘 고쳐지지 않으니, 디자인 단계에서 참조 틀에 맞는 시안을 고르거나 참조 틀을 지켜 다시 요청해 주세요."
 
 
-def material_grid(source, settings):
-    """Prefer the requested grid, then look for an aligned, sharply defined swatch."""
+def material_grid(source, settings, logical_size=None):
+    """Prefer the requested grid, then look for an aligned, sharply defined swatch. With the 그림 칸 크기 the person
+    picked (`logical_size`, W58), the swatch is shrunk to that size instead of searched for a grid."""
     size = settings["tileSize"]
     h, w = source.shape[:2]
     requested = size * 2
     exact = (h, w) in ((size, size), (requested, requested), (size, size * settings["variants"]))
+    if logical_size is not None:
+        lw, lh = logical_size["width"], logical_size["height"]
+        problem = None if lw <= w and lh <= h else f"그림 칸 크기 {lw}×{lh}칸이 원본 견본({w}×{h}px)보다 큽니다. 원본 이하로 골라 주세요."
+        logical = np.asarray(Image.fromarray(source).resize((lw, lh), Image.Resampling.BOX)) if problem is None else source
+        grid = {"blockSize": [w / lw, h / lh], "squareSearch": False, "fitScore": 1.0, "gridContrast": 0.0,
+                "logicalSize": [logical.shape[1], logical.shape[0]], "ok": problem is None, "problem": problem}
+        if problem is None:
+            grid["notice"] = f"고른 그림 칸 크기 {lw}×{lh}칸으로 견본을 줄였습니다."
+        return logical, grid
     if exact:
         logical, fit, sx, sy = source, 1.0, 1.0, 1.0
     else:
@@ -60,7 +70,8 @@ def material_grid(source, settings):
         else:
             best_attempt = {"logicalSize": [best_n, best_n], "fitScore": round(best_fit, 4)}
             problem = (f"가장 잘 맞은 격자는 {best_n}×{best_n}칸이고 칸 안 색 일치는 {best_fit:.2%}입니다. "
-                       "픽셀 칸이 또렷하지 않습니다. 칸이 또렷한 견본으로 다시 요청하세요.")
+                       f"픽셀 칸이 또렷하지 않습니다. 픽셀 단계의 「그림 칸 크기」에서 {requested}×{requested}칸을 골라 시안을 "
+                       "그 크기로 줄여 다시 실행하거나, 칸이 또렷한 견본으로 다시 요청하세요.")
     grid = {"blockSize": [sx, sy], "squareSearch": notice is not None, "fitScore": round(fit, 4),
             "gridContrast": round(grid_contrast, 4), "logicalSize": [logical.shape[1], logical.shape[0]],
             "ok": problem is None, "problem": problem}
@@ -475,12 +486,14 @@ def palette_picture(kind, image, settings):
     return kept if (kept[..., 3] >= ALPHA).any() else image
 
 
-def fit(kind, source, settings, colors, keep=None):
+def fit(kind, source, settings, colors, keep=None, logical_size=None):
     """The material and tileset branches of game-workbench `convert` (wall: kinds_wall.normalize).
 
     `keep` (M54): (island, band, sides) of a tileset joined from two materials. Outside the band the island's opaque
     pixels go back in, and the boundary snap tells the materials apart by `sides` (`kinds_tileset.material_sides`) and
     changes only the band, so plain tiles and tile edges stay the materials'; "restored" marks the pixels that changed.
+
+    `logical_size` (W58): a material's 그림 칸 크기 picked in 02, {"width", "height"}; see `material_grid`.
 
     Returns {"grid", "logical", "failure"} and, without a failure, {"placed", "checks", "ok", "message", "cause"},
     plus "swatch" for a material whose restored swatch is at least 2×2 tiles (the 02 reference layer `swatch`) and
@@ -494,7 +507,7 @@ def fit(kind, source, settings, colors, keep=None):
     # image_gen leaves 252-253 on opaque pixels: the same threshold as the grid, so only real holes stay empty.
     source = source.copy()
     source[..., 3] = np.where(source[..., 3] >= ALPHA, 255, 0)
-    logical, grid = tileset_grid(source, settings) if tileset else material_grid(source, settings)
+    logical, grid = tileset_grid(source, settings) if tileset else material_grid(source, settings, logical_size)
     postprocess = alpha_failure = None
     if tileset and settings["view"] == "quarter" and grid["ok"]:
         from tileset_geometry import alpha_check
@@ -504,8 +517,9 @@ def fit(kind, source, settings, colors, keep=None):
             logical, grid = tileset_grid(np.asarray(postprocess[0]), settings)
     result = {"grid": grid, "logical": logical, "failure": None}
 
-    def failed(message, cause, checks=()):
-        return {**result, "failure": {"message": message, "cause": cause, "checks": list(checks)}}
+    def failed(message, cause, checks=(), next_step=None):
+        return {**result, "failure": {"message": message, "cause": cause, "checks": list(checks),
+                                      **({"next": next_step} if next_step else {})}}
 
     if tileset and not grid["ok"]:
         detail = grid["problem"] or "견본의 칸 수가 참조와 다릅니다. 참조 섬 전체를 그려 디자인을 다시 요청하세요."
@@ -513,7 +527,8 @@ def fit(kind, source, settings, colors, keep=None):
     if alpha_failure is not None:
         return failed(alpha_failure["detail"], "design", [alpha_failure])
     if material and not grid["ok"]:
-        return failed(grid["problem"], "design", [{"id": "grid", "ok": False, "detail": grid["problem"]}])
+        return failed(grid["problem"], "design", [{"id": "grid", "ok": False, "detail": grid["problem"]}],
+                      "픽셀 단계의 「그림 칸 크기」에서 크기를 골라 다시 실행하거나, 디자인 단계에서 다른 시안을 골라 주세요.")
     fig = to_palette(logical, colors)
     if material:
         requested = settings["tileSize"] * 2
@@ -522,7 +537,8 @@ def fit(kind, source, settings, colors, keep=None):
             fig = reduce_material_sample(fig, requested)
             result["logical"] = fig
             grid.update(logicalSize=[requested, requested], drawnSize=[width, height],
-                        notice=f"견본이 {width}×{height}칸으로 그려져 {requested}×{requested}칸으로 줄였습니다")
+                        notice=f"고른 그림 칸 크기 {width}×{height}칸에서 {requested}×{requested}칸으로 줄였습니다" if logical_size
+                        else f"견본이 {width}×{height}칸으로 그려져 {requested}×{requested}칸으로 줄였습니다")
         placed, problem = material_tile(fig, settings)
         if problem:
             return failed(problem, "design")

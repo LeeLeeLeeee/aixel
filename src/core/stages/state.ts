@@ -828,7 +828,8 @@ export async function listStages(target: Pick<StageTarget, 'root' | 'assetId'>) 
   const tileset = tile?.kind === 'tileset' && tile.tileset ? { on: tile.tileset.motion === 'scroll', why: tileMotionSettingsProblem(tile.tileset) } : null
   return { graph: { ...graph, ...(supportsOutline(asset.meta) && { outline: asset.meta.outline !== false, finish: await assetFinishView(asset) }), directionSetsToAdd: sets, directionSetsBlocked: blocked, mannequinAddable: mannequinProblem(asset.meta) === null,
     mannequinNeedsBody: !assetBodyPlan(asset.meta), partRigAddable: partRigProblem(asset.meta) === null,
-    aiJoints: asset.meta.partRig === 'custom' && !asset.meta.mannequin, ...(partsBody ? { partsBody } : {}), ...(tileset && { tileMotion: tileset }) }, stages }
+    aiJoints: asset.meta.partRig === 'custom' && !asset.meta.mannequin, ...(partsBody ? { partsBody } : {}), ...(tileset && { tileMotion: tileset }),
+    ...(tile?.kind === 'material' && tile.material && { materialSwatch: tile.material.tileSize * 2 }) }, stages }
 }
 
 function confirmNote(view: StageView, note?: ConfirmNote | null): ConfirmNote | undefined {

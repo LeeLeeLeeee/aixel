@@ -92,6 +92,8 @@ export interface StageGraph {
   aiJoints?: boolean
   /** M12d. 06 「부위로 몸 틀 초안 만들기」 of a part-rig character. */
   partsBody?: PartsBodyStatus
+  /** W58. A material: the cells its swatch is restored at (two tiles), offered as 02's 그림 칸 크기. */
+  materialSwatch?: number
 }
 
 /** Why the 06 button waits (null: it may run), and the character's 몸 틀 drafted from its 06 with the draft's one line. */
