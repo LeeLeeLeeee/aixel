@@ -69,8 +69,7 @@ export function TileFields({ kind, form, profile, outputs, onChange }: {
     <StepChips label="한 칸 크기" value={form.size} onPick={(v) => onChange({ ...form, size: v })}
       steps={[{ value: '', text: `게임 기본 ${defaultSize(profile)}px` }, ...[16, 24, 32, 48, 64].map((n) => ({ value: String(n), text: `${n}px` }))]}
       now={`한 칸 ${size}×${size}px`} typed={{ min: 8, max: 64, unit: 'px', onTyped: (n) => onChange({ ...form, size: String(n) }) }} />
-    {kind === 'wall' ? <p className="hint">{profile?.camera === 'quarter' ? '시점 · 쿼터뷰'
-      : profile?.gameId ? `게임 프로필의 시점(${profile.view === 'top' ? '탑다운' : '옆모습'})과 다릅니다. 벽 세트는 쿼터뷰로 만듭니다.` : '벽 세트는 쿼터뷰로 만듭니다.'}</p> : <label>시점
+    {kind === 'wall' ? <p className="hint">벽 세트는 쿼터뷰로 만듭니다.</p> : <label>시점
       <select className="input" aria-label="시점" value={form.view} onChange={(e) => onChange({ ...form, view: e.target.value as TileForm['view'] })}>
         <option value="">게임 시점 따르기</option>
         {Object.entries(VIEWS).map(([id, label]) => <option key={id} value={id}>{label}</option>)}

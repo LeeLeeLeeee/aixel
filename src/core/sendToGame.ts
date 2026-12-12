@@ -2,18 +2,22 @@ import { stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { sameFinish } from '../shared/finish'
 import { EFFECT_VALUES_METHOD } from '../shared/effects/editor'
-import { openAsset } from './asset'
+import type { AssetGameInfo } from '../shared/api'
+import { roomCompatibilityWarning } from '../shared/profileCompatibility'
+import { openAsset, type AssetHandle } from './asset'
 import { bundleDirections, pendingExport, publishedVersion, writeExportBundle, type ExportOptions } from './exportBundle'
 import { sentFinish } from './exportFinish'
 import { asInt, asRecord } from './json'
 import { exists, readJson } from './fsx'
 import { bakeLayeredProp } from './layeredBake'
+import { PAINT_METHOD } from './methods/paint'
+import { readPaintSettings } from './methods/paint/settings'
 import type { PixelDocument } from './methods/pixel/document'
 import { pngUrl } from './stages/pictures'
 import type { LayeredSendPreview } from '../shared/layered/types'
-import { libraryPaths, assetProfileState, paletteWarning, profileText, type Library } from './library'
+import { libraryPaths, assetProfileState, paletteWarning, profileText, readProfile, type Library } from './library'
 import { assetPaletteState } from './palette'
-import { exportStageOf, readKindRequest } from './stages/kinds'
+import { exportStageOf, readKindRequest, readTileRequest } from './stages/kinds'
 import { findMotions } from './stages/motions'
 import { StageStore } from './stage'
 import { withStageLock } from './stageLock'
@@ -108,19 +112,27 @@ export async function inspectLayeredProp(lib: Library, assetId: string, version:
   const latest = await stage.latestVersion()
   if (latest?.version !== version) throw new Error('마무리의 최신 확정 판을 열어 주세요.')
   const baked = await bakeLayeredProp(asset, latest.document, gameId, true)
+  const roomWarning = await assetRoomWarning(asset, gameId ?? undefined)
   return {
     picture: pngUrl(baked.picture), canvas: baked.manifest.canvas, rows: baked.rows,
-    adjusted: baked.adjusted, emptyLayers: baked.emptyLayers, issues: baked.issues
+    adjusted: baked.adjusted, emptyLayers: baked.emptyLayers, issues: baked.issues,
+    ...(roomWarning && { roomWarning })
   }
 }
 
-/** What an asset screen says about the game: the profile it was made with and the last bundle sent. */
-export interface AssetGameState {
-  gameId?: string
-  profile: { text: string; changed: boolean } | null
-  /** M26 D6b: the palette warning (library.ts `paletteWarning`), or null. */
-  palette: string | null
-  exported: { exportVersion: number; at: string } | null
+/** Compare saved production settings to the game's current rules. */
+export async function assetRoomWarning(asset: AssetHandle, gameId = asset.meta.profile?.gameId): Promise<string | null> {
+  const { kind, method } = asset.meta
+  if (!gameId || (kind !== 'prop' && kind !== 'material' && kind !== 'tileset' && kind !== 'wall')) return null
+  try {
+    const profile = await readProfile(asset.lib, gameId)
+    const settings = kind !== 'prop' ? (await readTileRequest(asset))?.settings
+      : method === PAINT_METHOD ? await readPaintSettings(asset) : (await readKindRequest(asset))?.settings
+    return settings ? roomCompatibilityWarning(profile, settings) : null
+  } catch {
+    // The preview is advisory. Missing or unreadable profiles already have their own notice.
+    return null
+  }
 }
 
 /** The bundle last published in `exports/<assetId>/`, or null when the asset was never sent. */
@@ -133,10 +145,14 @@ export async function lastExport(lib: Library, assetId: string): Promise<{ expor
   }
 }
 
-export async function assetGameState(lib: Library, assetId: string): Promise<AssetGameState> {
+export async function assetGameState(lib: Library, assetId: string): Promise<AssetGameInfo> {
   const asset = await openAsset(lib, assetId)
   const state = await assetProfileState(asset)
   const text = profileText(state)
   const palette = paletteWarning(await assetPaletteState(asset))
-  return { gameId: asset.meta.profile?.gameId, profile: text === null ? null : { text, changed: state.state !== 'same' }, palette, exported: await lastExport(lib, assetId) }
+  const roomWarning = await assetRoomWarning(asset)
+  return {
+    gameId: asset.meta.profile?.gameId, profile: text === null ? null : { text, changed: state.state !== 'same' },
+    palette, exported: await lastExport(lib, assetId), ...(roomWarning && { roomWarning })
+  }
 }

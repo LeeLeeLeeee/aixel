@@ -315,4 +315,5 @@ export interface LayeredSendPreview {
   adjusted: { name: string; count: number; picture?: string }[]
   emptyLayers: string[]
   issues: string[]
+  roomWarning?: string
 }

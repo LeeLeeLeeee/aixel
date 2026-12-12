@@ -52,6 +52,7 @@ async function view(root: string): Promise<LibraryView> {
         exportVersion: row.exportVersion,
         profile: row.profileText === null ? null : { text: row.profileText, changed: row.profileChanged },
         palette: row.paletteText,
+        ...(row.roomWarning && { roomWarning: row.roomWarning }),
         ...(row.oldMotions.length > 0 && { oldMotions: row.oldMotions })
       }
     })

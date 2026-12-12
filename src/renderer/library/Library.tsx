@@ -10,8 +10,9 @@ import { SENT_SUCCESS, sendCount, type AssetRow, type LibraryResult, type Librar
 import { DIRECTION_SET_LABELS, DIRECTION_SETS, directionSetWhy, type DirectionSetName } from '../../shared/rig'
 import { paintSettingsProblem } from '../../shared/paint'
 import { isAssetRun, type RunView } from '../../shared/runs'
-import { gameLabel, type StageDefaults, type StageView } from '../../shared/stages'
+import { gameLabel, NO_PROFILE_DEFAULTS, type StageDefaults, type StageView } from '../../shared/stages'
 import { KIND_CARDS, PROP_FINISH_STAGE, PROP_LAYERS_STAGE, type KindId, type M6aKind } from '../../shared/kinds'
+import { roomCompatibilityWarning } from '../../shared/profileCompatibility'
 import type { EffectTemplate } from '../../shared/effectLayerTemplates'
 import { EFFECT_LAYERED_START, EffectLayeredFields, effectLayeredRequestFor, type EffectLayeredChoice } from './EffectLayeredFields'
 import type { CharacterSize, RigBody } from '../../shared/stageSetup'
@@ -296,11 +297,11 @@ function sentWhen(iso: string): string {
 // ── 내보내기 ─────────────────────────────────────────────
 
 /** Assets whose newest version of the export stage has not gone to the game yet: the version to send, as the stage views show it. */
-function unsentVersions(library: LibraryView, views: Map<string, StageView[]>, exportStages: Map<string, string>): { assetId: string; name: string; version: number }[] {
+function unsentVersions(library: LibraryView, views: Map<string, StageView[]>, exportStages: Map<string, string>) {
   return library.assets.flatMap((row) => {
     if (row.migrationState) return []
     const latest = views.get(row.assetId)?.find((s) => s.def.id === exportStages.get(row.assetId))?.versions.at(-1)
-    return latest && !latest.exported ? [{ assetId: row.assetId, name: row.name, version: latest.version }] : []
+    return latest && !latest.exported ? [{ assetId: row.assetId, name: row.name, version: latest.version, roomWarning: row.roomWarning }] : []
   })
 }
 
@@ -358,6 +359,8 @@ function ExportCard({ library, views, exportStages, onSent }: { library: Library
           {sent.length + unsent.length === 0 ? <li className="dim">아직 보낸 에셋이 없습니다.</li> : null}
         </ul>
       </details>
+      {unsent.map(({ assetId, name, roomWarning }) => roomWarning
+        ? <p key={assetId} className="hint hint-warn">「{name}」 {roomWarning}</p> : null)}
       <button type="button" className="btn" disabled={busy || unsent.length === 0} onClick={() => void sendAll()}>
         {unsent.length ? `안 보낸 판 ${unsent.length}개 보내기` : '안 보낸 판 없음'}
       </button>
@@ -629,6 +632,12 @@ function NewAsset({ root, bodies, characters, onMade, initialDesign, initialBody
   // A layered effect keeps only the canvas; its frame fields are fixed (m38 3-1).
   const other = tile ?? (kind === 'character' ? null
     : kindSettings(kind as M6aKind, layersEffect ? { ...kindForm, frameCount: '1', durationMs: '1000', loop: true } : kindForm, chosen))
+  const roomWarning = other ? roomCompatibilityWarning(chosen, other.settings) : null
+  const typedHeight = typed && typed !== 'partial' ? typed.characterHeight : null
+  const currentHeight = typedHeight ?? chosen?.characterHeight ?? NO_PROFILE_DEFAULTS.characterHeight
+  const heightHint = typedHeight === null && !chosen ? `게임 프로필을 고르지 않아 기본 키 ${currentHeight}px로 만듭니다.`
+    : typedHeight === null && chosen?.referenceHeight === null ? `게임 프로필에 기준 키가 없어 기본 ${currentHeight}px로 만듭니다.`
+    : `지금 ${currentHeight}px입니다.`
   const effectPick = layersEffect ? effectLayeredRequestFor(effectChoice, effectTemplate) : { why: null }
   const pickEffectTemplate = useCallback((template: EffectTemplate | null, options?: { refresh: boolean }): void => {
     setEffectTemplate(template)
@@ -974,6 +983,10 @@ function NewAsset({ root, bodies, characters, onMade, initialDesign, initialBody
         ))}
         <option value="">고르지 않음</option>
       </select>
+      {kind === 'character' ? <p className="hint">
+        {heightHint}{' '}
+        게임 기준 키는 game-workbench 게임 설정에서 바꿉니다. 이 캐릭터만 바꾸려면 「더 정하기」를 여세요.
+      </p> : roomWarning ? <p className="hint hint-warn">{roomWarning}</p> : null}
       <details className="new-more">
         <summary>더 정하기 <span className="hint">{moreWords}</span></summary>
       <label className="field-label" htmlFor="new-name">
@@ -987,11 +1000,12 @@ function NewAsset({ root, bodies, characters, onMade, initialDesign, initialBody
         onChange={(e) => setName(e.target.value)}
       />
       <p className="hint profile-hint">
-        {painting ? '2D 그림은 팔레트 제한 없이 만듭니다. 게임에 맞출 출력 크기는 위 칸에서 정합니다.' : kind !== 'character'
+        {painting ? '2D 그림은 팔레트 제한 없이 만듭니다. 게임에 맞출 출력 크기는 위 칸에서 정합니다.' : kind === 'prop' || tileKind(kind)
+          ? '색은 아래 팔레트 칸에서 정합니다. 한 칸 크기와 시점은 위에서 확인하세요.' : kind !== 'character'
           ? chosen ? `${gameLabel(chosen)} 프로필의 시점을 따릅니다. 색은 아래 팔레트 칸, 크기는 위 칸에서 정합니다.` : '프로필 없이 만듭니다. 색은 아래 팔레트 칸, 크기는 위 칸에서 정합니다.'
           : chosen
-            ? `기본 캔버스는 ${chosen.canvas.width}×${chosen.canvas.height}칸, 캐릭터 키는 ${chosen.characterHeight}px입니다. 가로로 긴 몸이면 픽셀 단계가 키는 그대로 두고 캔버스를 8칸 단위로 넓힙니다. 프로필${chosen.profileVersion ? `(${chosen.profileVersion}판)` : ''}은 에셋 안에 복사해 두고, 라이브러리의 게임 규칙이 바뀌면 에셋 화면에 알립니다.`
-            : '프로필 없이 만듭니다. 크기는 64×64칸, 캐릭터 키 48px입니다. 가로로 긴 몸이면 픽셀 단계가 키는 그대로 두고 캔버스를 8칸 단위로 넓힙니다.'}
+            ? `기본 캔버스는 ${chosen.canvas.width}×${chosen.canvas.height}칸입니다. 가로로 긴 몸이면 픽셀 단계가 키는 그대로 두고 캔버스를 8칸 단위로 넓힙니다. 프로필${chosen.profileVersion ? `(${chosen.profileVersion}판)` : ''}은 에셋 안에 복사해 두고, 라이브러리의 게임 규칙이 바뀌면 에셋 화면에 알립니다.`
+            : `기본 캔버스는 ${NO_PROFILE_DEFAULTS.canvas.width}×${NO_PROFILE_DEFAULTS.canvas.height}칸입니다. 가로로 긴 몸이면 픽셀 단계가 키는 그대로 두고 캔버스를 8칸 단위로 넓힙니다.`}
       </p>
       {painting ? null : <>
         <label className="field-label" htmlFor="new-palette">팔레트</label>
