@@ -809,7 +809,7 @@
       "scope": null,
       "editableCuts": null,
       "design": null,
-      "prompt": "a7abea811567"
+      "prompt": "150aa7d57a80"
     },
     "관절: AI 앞 판 있음": {
       "worker": "cli:codex",
@@ -827,7 +827,7 @@
       "scope": null,
       "editableCuts": null,
       "design": null,
-      "prompt": "a7abea811567"
+      "prompt": "150aa7d57a80"
     },
     "관절: 앞 판 번호 1": {
       "worker": "app:script:스크립트",
@@ -845,7 +845,7 @@
       "scope": null,
       "editableCuts": null,
       "design": null,
-      "prompt": "a7abea811567"
+      "prompt": "150aa7d57a80"
     }
   }
 }
