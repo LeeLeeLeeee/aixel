@@ -20,7 +20,10 @@ export interface TemplateValue {
   value: number
   choices?: readonly number[]
   hint?: string
-  /** W56b: what a motion made before this value existed reads (its keys were made without it). Unset: `value`. */
+  /**
+   * W56b: only for a character with a weapon part. Left out of the given values (a body without a weapon, or a motion
+   * made before the value existed), the template uses this and `from.values` does not record it.
+   */
   missing?: number
 }
 
@@ -175,8 +178,19 @@ export function templatesFor(fit: Pick<MannequinFit, 'template' | 'templateVersi
   return from && from.version === PLAN_VERSION ? MOTION_TEMPLATES.filter((t) => t.plan === from.id) : []
 }
 
-export function defaultValues(template: MotionTemplate): Record<string, number> {
-  return Object.fromEntries(template.values.map((v) => [v.id, v.value]))
+/** 「들어 올림 150 · …」: the values the motion was made with; one it was made without (the weapon's) is not shown. */
+export function valueLine(template: MotionTemplate, made: Record<string, number>): string {
+  return template.values.filter((v) => made[v.id] !== undefined || v.missing === undefined)
+    .map((v) => `${v.label} ${made[v.id] ?? v.value}`).join(' · ')
+}
+
+/** The values a person sets for this character: without a weapon part, the weapon's values are left out. */
+export function templateValues(template: MotionTemplate, weapon: boolean): TemplateValue[] {
+  return weapon ? [...template.values] : template.values.filter((v) => v.missing === undefined)
+}
+
+export function defaultValues(template: MotionTemplate, weapon = true): Record<string, number> {
+  return Object.fromEntries(templateValues(template, weapon).map((v) => [v.id, v.value]))
 }
 
 /** A value kept in range and on its steps or choices. */
@@ -258,7 +272,8 @@ function inPlace(id: string, plan: GaitPlan, values: Record<string, number>, bas
  * default body give the default motion's keys (walks: the app's default walk with its own times).
  */
 export function templateMotion(template: MotionTemplate, given: Record<string, number>, basis: TemplateBasis): MotionDoc {
-  const values = Object.fromEntries(template.values.map((v) => [v.id, clampValue(v, given[v.id] ?? v.value)]))
+  const values = Object.fromEntries(template.values.flatMap((v) =>
+    given[v.id] === undefined && v.missing !== undefined ? [] : [[v.id, clampValue(v, given[v.id] ?? v.value)]]))
   const plan = template.plan as GaitPlan
   const walk = template.id.endsWith('-walk')
   const run = template.id.endsWith('-run')
@@ -301,8 +316,7 @@ const shape = (doc: MotionDoc, weapon: boolean) =>
 export function remadeMotion(doc: MotionDoc): MotionDoc | null {
   const template = doc.from && templateById(doc.from.template, doc.from.version)
   if (!doc.from || !template) return null
-  const values = Object.fromEntries(template.values.map((v) => [v.id, doc.from!.values[v.id] ?? v.missing ?? v.value]))
-  return { ...templateMotion(template, values, doc.from.basis), name: doc.name }
+  return { ...templateMotion(template, doc.from.values, doc.from.basis), name: doc.name }
 }
 
 /**

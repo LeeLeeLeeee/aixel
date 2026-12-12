@@ -223,6 +223,8 @@ export interface PickInfo {
   jobs: (PickJob & { steps?: PickStep[]; running?: boolean })[]
   /** M51 「들고 있는 팔」 on the latest 06: chosen or guessed; absent for a body without two arms. */
   held?: HeldArmChoice
+  /** W56b: the latest 06 has a weapon part, so the 공격 틀 offers 「무기 휘두름」. */
+  weapon?: boolean
   /** W55b: the AI 초안 this character asked for, oldest first. */
   drafts?: MotionDraftRecord[]
 }

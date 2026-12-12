@@ -19,7 +19,7 @@ import {
   type MotionDoc, type MotionWave, type PoseEntry, type PoseSetDoc
 } from '../../shared/mannequinMotion'
 import { cutRgba, sheetFrame } from '../../shared/mannequinSheet'
-import { followsValues, remadeMotion, templateById } from '../../shared/motionTemplates'
+import { followsValues, remadeMotion, templateById, valueLine } from '../../shared/motionTemplates'
 import { EditorHeader } from '../editor/Editor'
 import { OnOff } from '../scene/SceneFields'
 import type { Orbit, RingTurn } from './mannequinView'
@@ -940,7 +940,7 @@ function TemplateNote({ doc, disabled, onRemake }: { doc: MotionDoc; disabled: b
   const template = doc.from ? templateById(doc.from.template, doc.from.version) : null
   const remade = remadeMotion(doc)
   const follows = followsValues(doc)
-  const values = template && doc.from ? template.values.map((v) => `${v.label} ${doc.from!.values[v.id] ?? v.value}`).join(' · ') : ''
+  const values = template && doc.from ? valueLine(template, doc.from.values) : ''
   return (
     <div className="pm-template-note" role="group" aria-label="동작 틀 값">
       <p className="dim-text pm-history">{template ? `동작 틀 「${template.label}」 v${template.version} · ${values}` : `이 앱에 없는 동작 틀 ${doc.from?.template ?? ''}에서 만든 동작입니다.`}</p>
