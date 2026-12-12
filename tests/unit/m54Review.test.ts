@@ -15,7 +15,8 @@ import type { AssetHandle } from '../../src/core/asset'
 import { tilesetComposed } from '../../src/core/kinds/tileReferences'
 import { framePng } from '../../src/core/kinds/run'
 import { blankImage, decodePng, encodePng, pixelAt, setPixel, type Rgba } from '../../src/core/png'
-import { StageStore } from '../../src/core/stage'
+import { documentHash, StageStore } from '../../src/core/stage'
+import { finishEdit } from '../../src/core/kinds/finishChanges'
 import {
   acceptPixelStage, appendDesignCandidates, confirmStage, openStage, pickCandidate, prepareStageRun, runPixelStage
 } from '../../src/core/stages'
@@ -52,12 +53,19 @@ async function material(root: string, name: string, pattern: Pattern, view: Tile
   return asset
 }
 
-async function publishMaterial(asset: AssetHandle, pattern: Pattern) {
+async function publishMaterial(asset: AssetHandle, pattern: Pattern, second?: Pattern) {
   const image = tileOf(pattern)
   const colors = [...new Set(Array.from({ length: 256 }, (_, i) => pixelAt(image, i % 16, Math.floor(i / 16))!))]
   const stage = new StageStore<PixelDocument>(asset, '05-material')
   const before = await stage.hasDraft() ? await stage.readDraft() : null
-  await stage.replaceDraft(pixelDocument(16, 16, colors, await asset.blobs.put(encodePng(image), 'png')), 'human', { inputs: [], startedFrom: null }, before)
+  const document = pixelDocument(16, 16, colors, await asset.blobs.put(encodePng(image), 'png'))
+  // A second variant (cut 2) the tileset does not compose from: only the first picture goes into it.
+  if (second) {
+    const cel = { image: await asset.blobs.put(encodePng(tileOf(second)), 'png'), x: 0, y: 0, z: 0 }
+    document.frames.push({ id: 'f2', durationMs: 100 })
+    document.layers = document.layers.map((layer) => layer.kind === 'pixel' ? { ...layer, cels: { ...layer.cels, f2: cel } } : layer)
+  }
+  await stage.replaceDraft(document, 'human', { inputs: [], startedFrom: null }, before)
   await stage.commitVersion('human')
 }
 
@@ -146,7 +154,7 @@ describe.skipIf(!pythonPath)('M54 리뷰 막힘', () => {
     if (edited) {
       expect(result).toMatchObject({ kind: 'touch', cells: 1 })
       expect(await touches.listVersions()).toEqual([1])
-      expect(result.kind === 'touch' && await rebuildTileset(target(asset), { pythonPath }, result.touch)).toEqual({ kind: 'ready' })
+      expect(result.kind === 'touch' && await rebuildTileset(target(asset), { pythonPath }, [result.touch])).toEqual({ kind: 'ready' })
       expect((await touches.readDraft()).document.layers.some(({ name }) => name === '이전 손질본')).toBe(true)
     } else {
       expect(result).toEqual({ kind: 'ready' })
@@ -166,6 +174,44 @@ describe.skipIf(!pythonPath)('M54 리뷰 막힘', () => {
     expect(await tilesetMaterialUpdates(asset)).toEqual([])
     await confirmStage(target(asset, '05-tileset'), await draftHash(asset, '05-tileset'))
     expect(await finish.listVersions()).toEqual([1, 2])
+  }, 120_000)
+
+  it('W60n 리뷰 1: 재질 새 판의 첫 그림이 같아 픽셀 결과가 같아도 다시 만들기가 끝까지 간다', async () => {
+    const { asset, up } = await joined(grass, stone)
+    await through05(asset)
+    await confirmStage(target(asset, '05-tileset'), await draftHash(asset, '05-tileset'))
+    // The same first picture with a second variant in its own colours: a new 판 whose tileset picture does not change.
+    await publishMaterial(up, grass, (x, y) => (x + y) % 2 === 0 ? CREAM : '#3c8c3c')
+    expect(await rebuildTileset(target(asset), { pythonPath })).toEqual({ kind: 'ready' })
+    for (const stageId of ['02-pixel', '03-clean', '04-touch']) {
+      expect(await new StageStore(asset, stageId).listVersions()).toEqual([1, 2])
+    }
+    const pixels = new StageStore(asset, '02-pixel')
+    expect((await pixels.readVersion(2)).documentHash).toBe((await pixels.readVersion(1)).documentHash)
+    const { origin } = await new StageStore<PixelDocument>(asset, '05-tileset').readDraft()
+    expect(await pinnedAssetInputs(asset, origin!)).toEqual(expect.arrayContaining([expect.objectContaining({ slot: 'upper', version: 2 })]))
+    expect(await tilesetMaterialUpdates(asset)).toEqual([])
+  }, 120_000)
+
+  it('W60n 리뷰 2: 확정하지 않은 마무리 작업본이 있으면 묻고, 계속하면 저장한 비율을 새 작업본에 옮긴다', async () => {
+    const { asset, up } = await joined(grass, stone)
+    await through05(asset)
+    await confirmStage(target(asset, '05-tileset'), await draftHash(asset, '05-tileset'))
+    const finish = new StageStore<PixelDocument>(asset, '05-tileset')
+    const saved = await finish.readDraft()
+    const before = saved.document.finish
+    if (before?.kind !== 'tileset') throw new Error('마무리 타일이 없습니다')
+    const weights = { upper: [3], lower: [2] }
+    await finish.saveEdit({ author: 'human', reason: '비율 저장', baseHash: documentHash(saved.document), changes: [finishEdit(saved.document, { ...before, weights })] })
+
+    await publishMaterial(up, rows)
+    const asked = await rebuildTileset(target(asset), { pythonPath })
+    expect(asked).toMatchObject({ kind: 'finish' })
+    expect(await new StageStore(asset, '02-pixel').listVersions()).toEqual([1])
+    const allowed = asked.kind === 'finish' ? [asked.finish] : []
+    expect(await rebuildTileset(target(asset), { pythonPath }, allowed)).toEqual({ kind: 'ready', weights: 'kept' })
+    const after = (await finish.readDraft()).document.finish
+    expect(after?.kind === 'tileset' && after.weights).toEqual(weights)
   }, 120_000)
 
   it('한 자리만 연결한 타일셋은 이전 마무리에서 글로 정한 재질을 가져온다', async () => {

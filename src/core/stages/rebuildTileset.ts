@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import type { StageTarget, TilesetRebuild } from '../../shared/stages'
 import { TILESET_FINISH_STAGE } from '../../shared/tileKinds'
 import { hashJson } from '../hash'
+import { finishEdit } from '../kinds/finishChanges'
 import { framePng } from '../kinds/run'
 import { isAssetInputRef } from '../kinds/tileRegistry'
 import type { PixelDocument } from '../methods/pixel/document'
@@ -20,7 +21,7 @@ import { chooseUpstream, confirmStage, newestInputs, openStage, readPinned, rest
 export const TILESET_REBUILD_STAGES = [DESIGN, PIXEL, CLEAN, TOUCH, TILESET_FINISH_STAGE] as const
 
 export async function rebuildTileset(
-  target: Omit<StageTarget, 'stageId'>, options: PrepareStageOptions, allowedTouch?: string, guard: () => void = () => {}
+  target: Omit<StageTarget, 'stageId'>, options: PrepareStageOptions, allowed: string[] = [], guard: () => void = () => {}
 ): Promise<TilesetRebuild> {
   const asset = await stageAsset(target)
   if (asset.meta.kind !== 'tileset') throw new Error('재질을 바꿔 타일셋을 만들 때 쓰는 기능입니다.')
@@ -59,6 +60,18 @@ export async function rebuildTileset(
     const pins = (await newestInputs(designCtx)).filter(isAssetInputRef)
     if (pins.length !== (await readAssetInputs(asset)).length) throw new Error('연결한 재질의 확정 판을 모두 읽어 주세요.')
 
+    // W60n (리뷰 2): a 마무리 작업본 with work not confirmed (a saved 변형 비율) is replaced only after asking, and the
+    // ratio it saved goes over to the new 작업본.
+    const finishes = stage(TILESET_FINISH_STAGE)
+    const finishDraft = await finishes.readDraft()
+    const finishToken = hashJson(finishDraft)
+    const unconfirmed = documentHash(finishDraft.document) !== old.documentHash
+    if (unconfirmed && !allowed.includes(finishToken)) return { kind: 'finish', finish: finishToken }
+    const savedFinish = finishDraft.document.finish
+    const oldFinish = old.document.finish
+    const savedWeights = unconfirmed && savedFinish?.kind === 'tileset' && savedFinish.weights &&
+      hashJson(savedFinish.weights) !== hashJson(oldFinish?.kind === 'tileset' ? oldFinish.weights : null) ? savedFinish.weights : null
+
     let design = await stage(DESIGN).latestVersion()
     if (hashJson(design?.inputs ?? []) !== hashJson(pins)) {
       let previous: Parameters<typeof restartTilesetDesign>[2]
@@ -95,7 +108,7 @@ export async function rebuildTileset(
       if (hasInput(draft.origin, input) && cells) throw new Error('새 정리 그림의 손질본을 확인하고 확정한 뒤 다시 만들기를 눌러 주세요.')
       if (!hasInput(draft.origin, input)) {
         const token = hashJson(draft)
-        if (cells && token !== allowedTouch) return { kind: 'touch', touch: token, cells }
+        if (cells && !allowed.includes(token)) return { kind: 'touch', touch: token, cells }
         guard()
         await chooseUpstream(at(TOUCH), CLEAN, 'restart', undefined, token)
       }
@@ -107,6 +120,14 @@ export async function rebuildTileset(
       throw new Error('만드는 사이 재질의 확정 판이 바뀌었습니다. 다시 만들기를 눌러 주세요.')
     }
     await script(TILESET_FINISH_STAGE, versionRef(asset, touch))
-    return { kind: 'ready' }
+    if (!savedWeights) return { kind: 'ready' }
+    const made = await finishes.readDraft()
+    const next = made.document.finish
+    if (next?.kind !== 'tileset' || savedWeights.upper.length !== next.variants.upper.length + 1 ||
+        savedWeights.lower.length !== next.variants.lower.length + 1) return { kind: 'ready', weights: 'lost' }
+    guard()
+    await finishes.saveEdit({ author: 'human', reason: '저장한 변형 비율 옮기기', baseHash: documentHash(made.document),
+      changes: [finishEdit(made.document, { ...next, weights: savedWeights })] })
+    return { kind: 'ready', weights: 'kept' }
   })
 }

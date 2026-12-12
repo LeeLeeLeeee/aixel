@@ -399,7 +399,13 @@ export interface TilesetMaterialUpdate {
   latest: InputVersionRef
 }
 
-export type TilesetRebuild = { kind: 'ready' } | { kind: 'touch'; touch: string; cells: number }
+/**
+ * `touch`: the 손질본 has cells changed by hand. `finish` (W60n 리뷰 2): the 마무리 작업본 has work not confirmed yet.
+ * Both are asked once: the next call passes their tokens in `allowed`. `weights` says whether the 변형 비율 saved in
+ * that 작업본 went over to the new one ('lost': the new tiles have another number of variants).
+ */
+export type TilesetRebuild = { kind: 'ready'; weights?: 'kept' | 'lost' } | { kind: 'touch'; touch: string; cells: number }
+  | { kind: 'finish'; finish: string }
 
 export interface StageView {
   tilesetUpdates?: TilesetMaterialUpdate[]
@@ -472,7 +478,7 @@ export type StageResult = { ok: true; stage: StageView; message: string | null }
 export interface AixelStagesApi {
   /** Every stage of an asset, graph order. */
   characterTodos(target: Omit<StageTarget, 'stageId'>): Promise<CharacterTodosView>
-  rebuildTileset(target: Omit<StageTarget, 'stageId'>, touch?: string): Promise<
+  rebuildTileset(target: Omit<StageTarget, 'stageId'>, allowed?: string[]): Promise<
     { ok: true; result: TilesetRebuild } | { ok: false; error: string }>
   onCharacterTodosChanged(listener: (target: Omit<StageTarget, 'stageId'>) => void): () => void
   setOutline(target: { root: string; assetId: string }, required: boolean): Promise<{ ok: true } | { ok: false; error: string }>

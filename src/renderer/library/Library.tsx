@@ -599,10 +599,6 @@ function NewAsset({ root, bodies, characters, onMade, initialDesign, initialBody
     const option = paletteChoices.find((row) => row.value === value)
     setPaletteChoice({ gameId, value, prop: option?.propRef ? option : undefined })
   }
-  const chooseDesign = (next: DesignSelection | null): void => {
-    if (next?.propPicture && inheritedPalette !== propPaletteKey(next.choice.version)) setPaletteChoice(null)
-    setDesign(next)
-  }
   const choices = bodyChoices(bodies, initialBody)
   const pickBody = (value: string): void => {
     const next = choices.find((c) => c.value === value) ?? choices[0]
@@ -1042,7 +1038,8 @@ function NewAsset({ root, bodies, characters, onMade, initialDesign, initialBody
           <p className="hint">{typed && typed !== 'partial' ? `적은 ${typed.width}×${typed.height}칸, 키 ${typed.characterHeight}px을 그대로 씁니다. 픽셀 단계가 캔버스를 넓히지 않습니다.` : '정해 둔 크기가 있으면 적습니다.'}</p>
         </div>
       ) : null}
-      <DesignInput outputs={designOutputs} selected={design} onChange={chooseDesign} />
+      {/* W60n (리뷰 3): a palette the person picked stays; only an unpicked one follows the start prop's palette. */}
+      <DesignInput outputs={designOutputs} selected={design} onChange={setDesign} />
       </details>
       {!design && !joined ? <RunChoiceFields pick={pick} toolLabel="시안을 그릴 AI" toolId="new-tool" /> : null}
       </>}
