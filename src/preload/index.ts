@@ -89,6 +89,7 @@ const stagesApi: AixelStagesApi = {
   addPartRig: (target) => ipcRenderer.invoke(ADD_PART_RIG_IPC, target),
   characterTodos: (target) => ipcRenderer.invoke(STAGE_IPC.characterTodos, target),
   rebuildTileset: (target, allowed) => ipcRenderer.invoke(STAGE_IPC.rebuildTileset, target, allowed),
+  resizePropCanvas: (target, size, side, hash, allowCut) => ipcRenderer.invoke(STAGE_IPC.resizePropCanvas, target, size, side, hash, allowCut),
   onCharacterTodosChanged: (listener) => {
     const handler = (_event: Electron.IpcRendererEvent, target: Parameters<typeof listener>[0]) => listener(target)
     ipcRenderer.on(STAGE_IPC.characterTodosChanged, handler)

@@ -12,6 +12,7 @@ import type { TileMotion, TileTransform } from "./tileKinds"
 import type { AssetInputView, AssetUpstream, CandidateAssetInput, ConfirmNote, PictureSetPick } from './assetInputs'
 import type { KindFinish, KindPanel, KindPanelView } from './kinds'
 import type { LayeredDoc } from './layered/types'
+import type { PropCanvasResult, PropCanvasSide, PropCanvasSize, PropCanvasView } from './propCanvas'
 import type { DirectionPicture, DirectionSetName } from './rig'
 import type { CheckOffRow, CheckSettingsView } from './checkSettings'
 import type { LayerPictureRequest, LayerPictureResize, LayerPictureResult, LayerPictureSelection } from './layered/pictureRequests'
@@ -409,6 +410,8 @@ export type TilesetRebuild = { kind: 'ready'; weights?: 'kept' | 'lost' } | { ki
 
 export interface StageView {
   tilesetUpdates?: TilesetMaterialUpdate[]
+  /** W61c: 「그림판 크기 바꾸기」 on the 손질 of a one-picture prop. */
+  propCanvas?: PropCanvasView
   /** M14b: set on stages whose pictures go to the game while 「마무리」 is on. */
   finish?: StageFinish | null
   scene?: { settingsHash: string }
@@ -480,6 +483,9 @@ export interface AixelStagesApi {
   characterTodos(target: Omit<StageTarget, 'stageId'>): Promise<CharacterTodosView>
   rebuildTileset(target: Omit<StageTarget, 'stageId'>, allowed?: string[]): Promise<
     { ok: true; result: TilesetRebuild } | { ok: false; error: string }>
+  /** W61c: the prop's 손질 on a new canvas, as its next version; 마무리 starts again from it. `documentHash`: the 손질 seen. */
+  resizePropCanvas(target: Omit<StageTarget, 'stageId'>, size: PropCanvasSize, side: PropCanvasSide, documentHash: string, allowCut: boolean): Promise<
+    { ok: true; result: PropCanvasResult } | { ok: false; error: string }>
   onCharacterTodosChanged(listener: (target: Omit<StageTarget, 'stageId'>) => void): () => void
   setOutline(target: { root: string; assetId: string }, required: boolean): Promise<{ ok: true } | { ok: false; error: string }>
   /** M14b: the asset's 「마무리」 (every step off removes it). */
@@ -566,6 +572,7 @@ export type TilePreviewResult = { ok: true; image: string; runs: [number, number
 export const STAGE_IPC = {
   characterTodos: 'stages:character-todos',
   rebuildTileset: 'stages:rebuild-tileset',
+  resizePropCanvas: 'stages:resize-prop-canvas',
   characterTodosChanged: 'stages:character-todos-changed',
   list: 'stages:list',
   outline: 'stages:outline',

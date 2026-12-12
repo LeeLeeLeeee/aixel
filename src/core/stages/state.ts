@@ -33,6 +33,7 @@ import { effectLayersDocument, finishFromLayers, layerBlobs, layerFinishPicture,
 import type { LayeredDoc } from '../../shared/layered/types'
 import { layeredProblems, parseLayered } from '../../shared/layered/validate'
 import { finishEdit, finishProblem } from '../kinds/finishChanges'
+import { propCanvasShift, propCanvasView, shiftedPropFinish } from '../kinds/propCanvas'
 import { effectFrameCount, effectFramesCheck, finishRunCheck, finishValuesCheck, kindPanelView, posesPointsCheck, readKindRequest, readTileRequest, stageGraph, type KindArtifacts } from './kinds'
 import { body, changedCells, directionPictures, FRAME_SHEET_STAGES, frameSheet, pixelDocument, pngUrl, preview, reference, sheetPreview } from './pictures'
 import { rigStagePicture } from '../methods/pixel/rigOverlay'
@@ -635,6 +636,9 @@ async function startPreview(ctx: StageContext, draft: DraftFile<PixelDocument>):
 export async function viewStage(ctx: StageContext): Promise<StageView> {
   const view = await viewUnheld(ctx)
   if (ctx.id === DESIGN && ctx.asset.meta.kind === 'tileset') view.tilesetUpdates = await tilesetMaterialUpdates(ctx.asset)
+  if (ctx.id === TOUCH && ctx.asset.meta.kind === 'prop') {
+    view.propCanvas = propCanvasView(await readKindRequest(ctx.asset), await store(ctx).latestVersion(), view.draft?.documentHash ?? null)
+  }
   // A migrating asset (m7a-migrate.md 3절): the buttons stay off with the reason, and every write is refused anyway.
   const heldWhy = holdWhy(await readHold(ctx.asset.dir), 'edit')
   return heldWhy ? { ...view, heldWhy, confirmWhy: heldWhy, redoWhy: heldWhy } : view
@@ -1007,8 +1011,11 @@ export async function chooseUpstream(target: StageTarget, inputStageId: string, 
     const newModel = mannequinLayer(doc)
     if (oldModel && newModel) doc = { ...doc, layers: doc.layers.map((layer, i) => i === newModel.index ? { ...newModel.layer, mannequin: structuredClone(oldModel.layer.mannequin) } : layer) }
     // 흠 14: the finishing values (기준점, 반복, 잡는 점, 영역) go on with the new input when they still fit it.
+    // W61c: on a prop whose 손질 canvas changed since, they move with the picture first.
     const panel = ctx.def.kindPanel
-    if (panel && !doc.finish && old?.finish && finishProblem(doc, old.finish, panel) === null) doc = { ...doc, finish: structuredClone(old.finish) }
+    const shift = old?.finish?.kind === 'prop' && ctx.id === PROP_FINISH_STAGE ? propCanvasShift(await readKindRequest(ctx.asset), origin.inputs, inputs) : null
+    const carried = shift && old?.finish?.kind === 'prop' ? shiftedPropFinish(old.finish, shift, doc) : old?.finish
+    if (panel && !doc.finish && carried && finishProblem(doc, carried, panel) === null) doc = { ...doc, finish: structuredClone(carried) }
     // M37 3-3: a new 04 base keeps the layers made on the old one.
     if (ctx.id === PROP_LAYERS_STAGE && old?.layered) doc = { ...doc, layered: structuredClone(old.layered) }
     await store(ctx).replaceDraft(doc, 'human', { inputs, startedFrom: change.latest }, draft)
