@@ -1,12 +1,9 @@
 import { useEffect, useState } from 'react'
-import { isMotionStage, type MotionList, type MotionView } from '../../shared/motions'
+import type { MotionList, MotionView } from '../../shared/motions'
 import type { RunView } from '../../shared/runs'
 import { DIRECTION_WORDS } from '../../shared/rig'
 import { NextAction } from './NextAction'
-import { elapsedText, isEnded, motionConfirmedText, ro, workerScope } from './words'
-
-/** The newest motion run that builds cuts (not a picture review). */
-const motionRuns = (runs: RunView[]): RunView[] => runs.filter(({ target, task }) => isMotionStage(target.stageId) && task.kind !== 'check')
+import { elapsedText, isEnded, motionConfirmedText, motionRuns, ro, workerScope } from './words'
 
 /** A built motion's cuts, played in place (Codex 시안 리뷰 ②): the person need not open it to see the result. */
 function MotionResult({ view }: { view: MotionView }): React.JSX.Element {

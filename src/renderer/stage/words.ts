@@ -7,6 +7,7 @@ import type { CellPoint, FrameSheet, RedoRequest, StageDef, StageView, UpstreamC
 import { josa, wordJosa } from '../../shared/korean'
 import { WEAPON_POSES, WEAPON_POSE_LABELS } from '../../shared/kinds'
 import { DIRECTION_WORDS } from '../../shared/rig'
+import { isMotionStage } from '../../shared/motions'
 import { SCENE_STAGES } from '../../shared/scene'
 
 /** State word on a colour chip. The word carries the meaning; the colour only helps find it. */
@@ -418,3 +419,7 @@ export function frameTimeChange(change: Pick<UpstreamChange, 'frameTimes'>, noun
   if (cuts.length === 0) return null
   return say('프레임 시간', `${cuts.slice(0, 3).join(', ')}${cuts.length > 3 ? ` 외 ${cuts.length - 3}컷` : ''}`)
 }
+
+/** The motion runs that build cuts (「할 일」 top): not a picture review, not W56a's 자세 검토 알림 run after the build. */
+export const motionRuns = (runs: RunView[]): RunView[] =>
+  runs.filter(({ target, task }) => isMotionStage(target.stageId) && task.kind !== 'check' && task.kind !== 'poseNote')
