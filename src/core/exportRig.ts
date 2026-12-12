@@ -1,4 +1,5 @@
 import type { BlobStore } from './blobs'
+import type { HeldArm } from '../shared/heldArm'
 import type { PixelDocument, Point, RigPart, RigPartLayer, RigShape } from './methods/pixel/document'
 import { rigDrawOrder } from './methods/pixel/render'
 import { rotate, roundHalfEven } from './methods/pixel/rigSolve'
@@ -12,7 +13,7 @@ type PartPosition = { id: string; name: string; box: Box; pivot?: Cell; tips?: R
 
 interface RigFields {
   hand?: { version: 1; source: 'rig'; frames: (Grip | null)[] }
-  partRig?: { version: 1; groundY?: number; frames: { parts: PartPosition[] }[] }
+  partRig?: { version: 1; groundY?: number; weapon?: { partId: string; tipId: string }; frames: { parts: PartPosition[] }[] }
 }
 
 const WEAPON = /weapon|sword|blade|dagger|axe|spear|staff|bow|club|hammer|mace|gun|rifle|무기|칼|창/
@@ -54,19 +55,43 @@ function partPoint(rest: Point, part: RigPart, shape: RigShape, pivot: Cell): Ce
   return [pivot[0] + roundHalfEven(turned.x), pivot[1] + roundHalfEven(turned.y)]
 }
 
-function wristOf({ parts, skeleton }: RigPartLayer) {
+/**
+ * The hand the grip falls back to without a weapon part: the 「들고 있는 팔」's hand first (W56b: a front view has both
+ * hands `centre`, and the first listed was the left one, not the one holding the item), then the near one.
+ */
+function wristOf({ parts, skeleton }: RigPartLayer, held?: HeldArm | null) {
   const namedSide = (id: string) => id.endsWith('_near') ? 'near' : id.endsWith('_far') ? 'far' : undefined
   const sideRank = (side: string | undefined) => side === 'near' ? 0 : side === 'far' ? 2 : 1
   const bones = skeleton?.bones ?? []
+  const heldChain = held === 'right' ? 'arm_r' : held === 'left' ? 'arm_l' : null
+  const heldBones = new Set(heldChain ? skeleton?.ik[heldChain]?.bones ?? [] : [])
+  const heldRank = (holds: boolean) => holds ? 0 : 1
   const hands = parts.filter((part) => part.role !== 'fx' && (HAND.test(part.id) || HAND.test(part.joint ?? '') || /^손(?:목|$)/.test(part.name)))
-    .map(({ id, joint }) => ({ id, side: bones.find((bone) => bone.id === (joint ?? id))?.side ?? namedSide(id), end: undefined }))
+    .map(({ id, joint }) => {
+      const bone = bones.find(({ id: boneId }) => boneId === (joint ?? id))
+      return { id, side: bone?.side ?? namedSide(id), end: undefined, holds: !!bone?.parent && heldBones.has(bone.parent) }
+    })
   const wrists = Object.entries(skeleton?.ik ?? {}).flatMap(([name, chain]) => {
     if (!ARM.test(name)) return []
     const bone = bones.find(({ id }) => id === chain.bones[1])
     const part = bone && parts.find(({ id, role }) => id === bone.partId && role !== 'fx')
-    return part ? [{ id: part.id, side: bone.side ?? namedSide(name), end: chain.end }] : []
+    return part ? [{ id: part.id, side: bone.side ?? namedSide(name), end: chain.end, holds: name === heldChain }] : []
   })
-  return (hands.length ? hands : wrists).sort((a, b) => sideRank(a.side) - sideRank(b.side))[0]
+  return (hands.length ? hands : wrists).sort((a, b) => heldRank(a.holds) - heldRank(b.holds) || sideRank(a.side) - sideRank(b.side))[0]
+}
+
+/**
+ * W56b: the weapon part and the tip that is its end (`partRig.weapon`), so a game finds the weapon's end without
+ * guessing from names: the first weapon-named part with a tip of its own.
+ */
+function weaponOf(parts: RigPartLayer['parts'], tipsByPart: ReadonlyMap<string, [string, Point][]>): { partId: string; tipId: string } | undefined {
+  for (const part of parts) {
+    if (part.role === 'fx' || !WEAPON.test(`${part.id} ${part.name}`.toLowerCase())) continue
+    const tips = tipsByPart.get(part.id) ?? []
+    const tipId = tips.find(([id]) => WEAPON.test(id))?.[0] ?? tips.find(([id]) => id === (part.joint ?? part.id))?.[0]
+    if (tipId) return { partId: part.id, tipId }
+  }
+  return undefined
 }
 
 function weaponPose([x, y]: Cell, tip: Cell | undefined): WeaponPose {
@@ -77,7 +102,7 @@ function weaponPose([x, y]: Cell, tip: Cell | undefined): WeaponPose {
   return choices.reduce((a, b) => distance(a[1]) <= distance(b[1]) ? a : b)[0]
 }
 
-export async function exportRigFields(doc: PixelDocument, frameIds: string[], blobs: BlobStore): Promise<RigFields> {
+export async function exportRigFields(doc: PixelDocument, frameIds: string[], blobs: BlobStore, held?: HeldArm | null): Promise<RigFields> {
   const layer = doc.layers.find((l): l is RigPartLayer => l.kind === 'rig-part' && l.visible &&
     frameIds.some((id) => l.frames[id]?.length > 0))
   if (!layer) return {}
@@ -93,7 +118,8 @@ export async function exportRigFields(doc: PixelDocument, frameIds: string[], bl
     tips.push([id, tip])
     tipsByPart.set(partId, tips)
   }
-  const wrist = wristOf(layer)
+  const wrist = wristOf(layer, held)
+  const weapon = weaponOf(layer.parts, tipsByPart)
   const pixels = new Map<string, Cell[]>()
   const frames: { parts: PartPosition[] }[] = []
   const hand: (Grip | null)[] = []
@@ -120,7 +146,8 @@ export async function exportRigFields(doc: PixelDocument, frameIds: string[], bl
       if (pivot) {
         for (const [id, rest] of tipsByPart.get(part.id) ?? []) {
           const at = partPoint(rest, part, shape, pivot)
-          if (at) tips.set(id, at)
+          // W56b: a weapon end off the cut is left out of that cut only (계획 4절); other tips may lie off it.
+          if (at && (part.id !== weapon?.partId || id !== weapon.tipId || inside(at))) tips.set(id, at)
         }
         const depth = torso > index ? 'back' : 'front'
         if (inside(pivot) && WEAPON.test(`${part.id} ${part.name}`.toLowerCase())) {
@@ -143,7 +170,8 @@ export async function exportRigFields(doc: PixelDocument, frameIds: string[], bl
   }
   const groundY = layer.skeleton?.groundY
   return {
-    ...(frames.some(({ parts }) => parts.length > 0) && { partRig: { version: 1, ...(groundY !== undefined && { groundY }), frames } }),
+    ...(frames.some(({ parts }) => parts.length > 0) && { partRig: { version: 1, ...(groundY !== undefined && { groundY }),
+      ...(weapon && frames.some(({ parts }) => parts.some(({ id }) => id === weapon.partId)) && { weapon }), frames } }),
     ...(hand.some(Boolean) && { hand: { version: 1, source: 'rig', frames: hand } })
   }
 }

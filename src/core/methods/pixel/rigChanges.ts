@@ -15,6 +15,7 @@ import type { PixelDocument, Point, RigPart, RigPartLayer, RigCutCleanup, RigPla
 import { BODY_KINDS, currentCutCleanup, cutCleanupSource, renderFrame, rigDrawOrder } from './render'
 import type { PartrigMotionJson, PartrigPartsJson, PartrigVariantJson } from './rigFolder'
 import { solveSkeleton, solvedCell } from './rigSolve'
+import { addWeaponBone, removeWeaponBone, type HeldItem } from './weaponBone'
 import { angleFromVariant, attachMap, framePlacements, partrigSymbolColors, resolveCopies, rigSlotIds, turnedFrom, variantOf, variantToShape } from './rigFolderIo'
 
 const json = (value: unknown): JsonValue => structuredClone(value) as JsonValue
@@ -677,6 +678,17 @@ export function setJoints(doc: PixelDocument, layerId: string, edits: JointEdits
     tips: { ...skeleton.tips, ...Object.fromEntries(Object.entries(edits.tips ?? {}).map(([k, e]) => [k, { ...e.after }])) }
   }
   return layerChange(doc, index, { ...layer, skeleton: next })
+}
+
+/**
+ * W56b 「무기 더하기」·「무기 빼기」 (05): the skeleton with a weapon bone under a hand, or without it (the hand gets its
+ * end cell back). Two- and four-legged rigs both: only a body with arm chains has hands to hold one.
+ */
+export function setWeaponBone(doc: PixelDocument, layerId: string, edit: { add: Pick<HeldItem, 'hand' | 'grip' | 'tip'> } | { remove: true }): EditChange[] {
+  const { index, layer } = rigLayerAt(doc, layerId)
+  if (!layer.skeleton) throw new Error('이 레이어에는 관절이 없습니다')
+  const skeleton = 'add' in edit ? addWeaponBone(layer.skeleton, edit.add) : removeWeaponBone(layer.skeleton)
+  return layerChange(doc, index, { ...layer, skeleton })
 }
 
 /** One bone of `rig_set_skeleton`: its joint cell, its end cell when nothing hangs on it, and its side. */

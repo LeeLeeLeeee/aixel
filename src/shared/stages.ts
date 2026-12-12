@@ -502,6 +502,8 @@ export interface AixelStagesApi {
   /** Called when a stage changed elsewhere (a run, the editor, the CLI). Returns an unsubscribe function. */
   onStageChanged(listener: (stage: StageView) => void): () => void
   passRigLook(target: StageTarget, request: PassRigLookRequest): Promise<StageResult>
+  /** W56b 05: 「무기 더하기」 (add) or 「무기 빼기」 on the draft the person saw. */
+  setRigWeapon(target: StageTarget, request: { documentHash: string; add: boolean }): Promise<StageResult>
   /** Gives the asset a direction set, which adds 07 to its stages. */
   addDirections(target: { root: string; assetId: string }, set: DirectionSetName): Promise<{ ok: true } | { ok: false; error: string }>
   /** M12c: `body` is the plan a character without a part rig chose for its 모형. */
@@ -575,6 +577,7 @@ export interface PassRigLookRequest {
 }
 
 export const PASS_RIG_LOOK_IPC = 'stages:pass-rig-look'
+export const RIG_WEAPON_IPC = 'stages:rig-weapon'
 export const ADD_DIRECTIONS_IPC = 'stages:add-directions'
 export const ADD_MANNEQUIN_IPC = 'stages:add-mannequin'
 export const ADD_PART_RIG_IPC = 'stages:add-part-rig'

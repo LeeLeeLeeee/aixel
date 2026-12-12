@@ -90,7 +90,7 @@ export function partLabel(id: string): string {
 const PIVOT_WORDS = new Map(Object.entries({
   root: '골반', pelvis: '골반', spine: '허리', torso: '허리', chest: '가슴', neck: '목 밑', head: '목', muzzle: '주둥이 뿌리',
   shoulder: '어깨', arm_up: '어깨', arm_lo: '팔꿈치', hand: '손목', hip: '고관절', leg_up: '고관절', leg_lo: '무릎', foot: '발목',
-  fl_up: '앞다리 어깨', fl_lo: '앞 무릎', fl_foot: '앞 발목', hl_thigh: '뒷다리 고관절', hl_shin: '뒷 무릎', hl_meta: '뒷 발목', hl_foot: '뒷발 뿌리'
+  fl_up: '앞다리 어깨', fl_lo: '앞 무릎', fl_foot: '앞 발목', hl_thigh: '뒷다리 고관절', hl_shin: '뒷 무릎', hl_meta: '뒷 발목', hl_foot: '뒷발 뿌리', weapon: '무기 쥐는 곳'
 }))
 /** The end cell of a two-bone chain (`arm_l`, `hl_far`). */
 const END_WORDS = new Map(Object.entries({ arm: '손목', leg: '발목', fl: '앞 발목', hl: '뒷 발목' }))

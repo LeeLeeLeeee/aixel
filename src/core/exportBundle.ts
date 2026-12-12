@@ -11,13 +11,14 @@ import { kindExporter } from './kinds/export'
 import { libraryPaths, type Library } from './library'
 import { getMethod, type MethodExport } from './method'
 import { BASE_PICTURE, motionFrames } from './methods/pixel'
-import { parsePixelDocument, type PixelDocument } from './methods/pixel/document'
+import { parsePixelDocument, type PixelDocument, type RigPartLayer } from './methods/pixel/document'
 import { BODY_KINDS, PREVIEW_KINDS, renderFrame } from './methods/pixel/render'
 import { blankImage, encodePng, paste, type Rgba } from './png'
 import { finishImage } from './methods/pixel/finishImage'
 import { finishOn, type FinishSettings } from '../shared/finish'
 import { exportStageOf } from './stages/kinds'
 import { findMotions, sameSource } from './stages/motions'
+import { heldArmOf } from './stages/heldArm'
 import { StageStore, type VersionFile } from './stage'
 import { body, changedCells } from './stages/pictures'
 import { withStageLock } from './stageLock'
@@ -250,10 +251,13 @@ async function writeLocked(lib: Library, assetId: string, options: ExportOptions
       motions[name] = { motionId: motionIdFor(asset.meta, name), cutIds: name === BASE_PICTURE ? [baseId] : frames.map(({ id }) => id) }
     }
     motions[BASE_PICTURE] ??= { motionId: motionIdFor(asset.meta, BASE_PICTURE), cutIds: [baseId] }
+    // W56b: without a weapon part the grip falls back to the hand of the 「들고 있는 팔」.
+    const rigOf = (d: PixelDocument) => d.layers.find((l): l is RigPartLayer => l.kind === 'rig-part')
+    const held = (await heldArmOf(asset, rigOf(rigDoc ?? doc)))?.arm ?? null
     for (const [name, { cutIds }] of Object.entries(motions)) {
       const picture = name === BASE_PICTURE && rigDoc ? rigDoc : doc
       const fields = asRecord(layout[name], 'asset.json motion')
-      const { hand, partRig } = await exportRigFields(picture, cutIds ?? [], asset.blobs)
+      const { hand, partRig } = await exportRigFields(picture, cutIds ?? [], asset.blobs, held)
       if (partRig) fields.partRig = partRig
       if (hand && !Object.hasOwn(fields, 'hand')) fields.hand = hand
     }
@@ -281,7 +285,7 @@ async function writeLocked(lib: Library, assetId: string, options: ExportOptions
       out.files.push({ path: `${name}.png`, bytes: encodePng(finished(asset, document, sheet, document)) })
       const cutIds = document.frames.map(({ id }) => id)
       layout[name] = {
-        ...await exportRigFields(document, cutIds, asset.blobs),
+        ...await exportRigFields(document, cutIds, asset.blobs, held),
         frameWidth: document.width, frameHeight: document.height,
         frameCount: document.frames.length, durations: document.frames.map(({ durationMs }) => durationMs), loop,
         // M10f (design 10): the game picks this sheet for `of` when the character faces `dir`.

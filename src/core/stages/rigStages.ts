@@ -22,6 +22,8 @@ import { runRigPython, writeRigInputs } from './rigPython'
 import { assertStageInputs, type PixelStageOptions, type PixelStageResult, type PreparedStageRun } from './runs'
 import { graphLock, readDraft, readPinned, saveStageArtifacts, type SkippedCheck } from './state'
 import { wordJosa } from '../../shared/korean'
+import { addWeaponBone } from '../methods/pixel/weaponBone'
+import { autoWeapon, weaponFacts } from './rigWeapon'
 
 export function rigLayer(doc: PixelDocument): RigPartLayer | undefined {
   return doc.layers.find((layer): layer is RigPartLayer => layer.kind === 'rig-part')
@@ -32,7 +34,7 @@ const labels: Record<string, string> = {
   boneLength: '뼈 길이', sides: '앞뒤 밝기', recompose: '합친 그림', crumbs: '부스러기', joints: '관절 연결',
   misassigned: '부위 배정', hidden: '가려진 곳', fit: '관절 맞춤', emptyParts: '빈 부위', tinyParts: '작은 부위',
   boneOnPart: '부위 위의 뼈', stand: '기본 자세', whole: '부위 전체', stub: '관절 쪽 끝', flex: '팔다리 굽힘',
-  look: '다른 모델의 검토', brokenParts: '빈 몸통과 팔다리', directions: '방향 그림', flipHand: '뒤집는 방향의 손', jointsChecked: '관절 검사', modelJoints: '모형과 다른 관절', modelOverlap: '모형과 손질 그림 겹침'
+  look: '다른 모델의 검토', weapon: '무기', brokenParts: '빈 몸통과 팔다리', directions: '방향 그림', flipHand: '뒤집는 방향의 손', jointsChecked: '관절 검사', modelJoints: '모형과 다른 관절', modelOverlap: '모형과 손질 그림 겹침'
 }
 
 export function rigCheck(id: string, ok: boolean, text: string, level: StageCheck['level'] = 'notice'): StageCheck {
@@ -217,6 +219,12 @@ function starterSkeleton(kind: NonNullable<RigSkeleton['body']>, image: Rgba): R
   return skeleton
 }
 
+/** W56b: the skeleton filled from the 모형 with a weapon bone when the app makes one by itself (`autoWeapon`). */
+async function withHeldWeapon(asset: StageContext['asset'], fit: MannequinFit, picture: Rgba, skeleton: RigSkeleton): Promise<RigSkeleton> {
+  const item = autoWeapon(await weaponFacts(asset, fit, picture, skeleton))
+  return item ? addWeaponBone(skeleton, item) : skeleton
+}
+
 export function shownSlots(rig: RigFolderJson, skeleton: RigSkeleton): void {
   for (const slot of rig.slots) {
     const source = skeleton.slots?.find(({ id }) => id === slot.name)
@@ -283,7 +291,7 @@ export async function runRigStage(prepared: PreparedStageRun, dir: string, optio
       const fromModel = !previous && model !== null
       const initial: RigPartLayer = previous ?? {
         id: 'rig', name: '관절', kind: 'rig-part', visible: true, parts: [], shapes: [], frames: {},
-        skeleton: fromModel ? skeletonFromModel(model, kind, setupImage) : starterSkeleton(kind, setupImage)
+        skeleton: fromModel ? await withHeldWeapon(asset, model, setupImage, skeletonFromModel(model, kind, setupImage)) : starterSkeleton(kind, setupImage)
       }
       const files = await writeRigFolder(setup, initial, method, { char: asset.meta.name, frameId: setup.frames[0].id, moves: [] })
       shownSlots(files.rig, initial.skeleton!)
