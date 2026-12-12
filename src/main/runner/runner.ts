@@ -434,8 +434,14 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     return [...runs.values()].filter((l) => resolve(l.record.view.target.root) === key)
   }
 
+  // W59d: a review (그림 검토 `check`, 자세 검토 `poseNote`) is over in minutes and a person waits on it to confirm, while a
+  // draft run can hold a slot for ten minutes. A free slot goes to a waiting review first; within each kind, request order.
+  const isReview = (l: Live<P, S>): boolean => l.record.view.task.kind === 'check' || l.record.view.task.kind === 'poseNote'
+  const startOrder = (a: Live<P, S>, b: Live<P, S>): number =>
+    Number(isReview(b)) - Number(isReview(a)) || a.record.view.queuedAt.localeCompare(b.record.view.queuedAt)
+
   const queued = (): Live<P, S>[] =>
-    [...runs.values()].filter((l) => !l.foreign && l.record.view.state === 'queued').sort((a, b) => a.record.view.queuedAt.localeCompare(b.record.view.queuedAt))
+    [...runs.values()].filter((l) => !l.foreign && l.record.view.state === 'queued').sort(startOrder)
 
   const renumberQueue = (): void => {
     const ahead = { cli: 0, app: 0 }
@@ -1345,7 +1351,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
       running: mine.filter((l) => l.record.view.state === 'running').map((l) => l.record.view),
       waiting: mine
         .filter((l) => l.record.view.state === 'queued')
-        .sort((a, b) => a.record.view.queuedAt.localeCompare(b.record.view.queuedAt))
+        .sort(startOrder)
         .map((l) => l.record.view),
       recent: mine
         .filter((l) => ended(l.record.view.state))
