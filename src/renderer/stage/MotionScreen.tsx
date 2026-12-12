@@ -11,6 +11,7 @@ import { runNeedsLogin, RUN_TOOL_LABELS, type RunTask, type RunTool, type RunVie
 import { DIRECTION_WORDS, directionPartsLabel, RIG_STAGES, type Direction, type RigMotionPlan, type RigPose } from '../../shared/rig'
 import { partLabel } from '../../shared/partNames'
 import { wordJosa } from '../../shared/korean'
+import { OldMotionsAsk, oldMotionsWords } from './OldMotionsAsk'
 import type { StageTarget } from '../../shared/stages'
 import { RunLoginHelp } from '../common/RunLoginHelp'
 import { RunChoiceFields, saveTool, useRunChoice } from '../common/RunChoice'
@@ -180,11 +181,6 @@ function OldBaseRebuild({ root, assetId, oldBase, onChanged }: { root: string; a
       {error ? <span className="hint hint-warn" role="alert">{error}</span> : null}
     </div>
   )
-}
-
-/** 「걷기, 공격은 옛 기준 그림입니다.」 */
-function oldMotionsWords(names: readonly string[]): string {
-  return `${names.join(', ')}${wordJosa(names.at(-1) ?? '', '은', '는')} 옛 기준 그림입니다.`
 }
 
 /** 2판 2-5: after a refused pose review, the plan's button sends the changed plan to be reviewed again. */
@@ -969,11 +965,8 @@ function MotionDetail({
                 return sent ? <SentNext root={root} assetId={assetId} lead={send} /> : send
               })()}
               {askOld ? (
-                <div className="motion-actions" role="group" aria-label="옛 기준 동작과 함께 보내기">
-                  <p className="hint hint-warn">{oldMotionsWords(oldMotions)} 그대로 보내면 게임에서 동작마다 그림이 달라 보입니다.</p>
-                  <button type="button" className="btn" disabled={!canRun} onClick={sendNow}>그대로 보내기</button>
-                  <button type="button" className="btn" onClick={() => { setAskOld(false); onOpen(null) }}>동작 먼저 고치기</button>
-                </div>
+                <OldMotionsAsk names={oldMotions} className="motion-actions" sendDisabled={!canRun} onSend={sendNow}
+                  onFix={() => { setAskOld(false); onOpen(null) }} />
               ) : null}
             </section>
           ) : null}
