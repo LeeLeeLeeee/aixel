@@ -96,21 +96,23 @@ describe.skipIf(!process.env.AIXEL_TEST_PYTHON)('W60l 뒤 단계 이어서 다�
   const STRIDE = { 'arm_l_up.raise': 25, 'arm_r_up.raise': -25, 'leg_l_up.raise': 20, 'leg_r_up.raise': -20, 'leg_l_lo.bend': 15, 'leg_r_lo.bend': 15 }
 
   /** A 모형 character made up to 부위 v1 by the app's scripts, as the person would. */
-  async function madeCharacter(edit?: (joints: StageStore<PixelDocument>) => Promise<void>) {
+  async function madeCharacter(edit?: (joints: StageStore<PixelDocument>) => Promise<void>, mannequin = true) {
     const lib = await tempLibrary()
-    const { asset } = await createCharacter(lib.root, { name: '녹 병정', request: '오른쪽을 보는 사람', gameId: null, partRig: 'biped', mannequin: true })
+    const { asset } = await createCharacter(lib.root, { name: '녹 병정', request: '오른쪽을 보는 사람', gameId: null, partRig: 'biped', mannequin })
     const target = (stageId: string): StageTarget => ({ root: lib.root, assetId: asset.meta.assetId, stageId })
     const fit: MannequinFit = { ...initialFit('humanoid', { azimuth: 270, elevation: 0 }, box()), rest: STRIDE }
     const picture = guideImage(fit, fit.rest, 64, 64, { joints: false })
     const touch = new StageStore<PixelDocument>(asset, TOUCH)
     await touch.createDraft(pixelDocument(64, 64, colorsOf(picture), await asset.blobs.put(encodePng(picture), 'png')), 'human', { inputs: [], startedFrom: null })
     await touch.commitVersion('human')
-    const model = new StageStore<PixelDocument>(asset, MANNEQUIN_STAGE)
-    await openStage(target(MANNEQUIN_STAGE))
-    const draft = await model.readDraft()
-    const found = mannequinLayer(draft.document)!
-    await model.saveEdit({ author: 'human', reason: '자세', baseHash: documentHash(draft.document), changes: [{ type: 'value', path: ['layers', found.index, 'mannequin'], before: found.layer.mannequin as never, after: fit as never }] })
-    await confirmStage(target(MANNEQUIN_STAGE), hash(await openStage(target(MANNEQUIN_STAGE))))
+    if (mannequin) {
+      const model = new StageStore<PixelDocument>(asset, MANNEQUIN_STAGE)
+      await openStage(target(MANNEQUIN_STAGE))
+      const draft = await model.readDraft()
+      const found = mannequinLayer(draft.document)!
+      await model.saveEdit({ author: 'human', reason: '자세', baseHash: documentHash(draft.document), changes: [{ type: 'value', path: ['layers', found.index, 'mannequin'], before: found.layer.mannequin as never, after: fit as never }] })
+      await confirmStage(target(MANNEQUIN_STAGE), hash(await openStage(target(MANNEQUIN_STAGE))))
+    }
     for (const stageId of [JOINTS, '06-parts']) {
       const prepared = await prepareStageRun({ target: target(stageId), worker: script, task: { kind: 'stage' }, seenDraftHash: null }, { pythonPath })
       await acceptPixelStage(prepared, await runPixelStage(prepared, await tempDir(), { pythonPath }), `r-${stageId}`)
@@ -122,19 +124,22 @@ describe.skipIf(!process.env.AIXEL_TEST_PYTHON)('W60l 뒤 단계 이어서 다�
       }
       const view = await openStage(target(stageId))
       if (view.confirmWhy) throw new Error(`${stageId}: ${view.confirmWhy} ${JSON.stringify(view.checks?.checks.filter(({ ok, level }) => !ok && level === 'block').map(({ id, text }) => [id, text]))}`)
-      await confirmStage(target(stageId), hash(view))
+      await confirmStage(target(stageId), hash(view), view.confirmReason ? { reason: '시험에서 그대로 확정', checks: view.confirmReason.checks } : undefined)
     }
     // 손질 v2: the first colour of the picture becomes blue.
-    const from = colorsOf(picture)[0]
-    const recolored = blankImage(64, 64)
-    recolored.data.set(picture.data)
-    for (let y = 0; y < 64; y++) for (let x = 0; x < 64; x++) {
-      const i = (y * 64 + x) * 4
-      if (picture.data[i + 3] && hex(picture.data, i) === from) setPixel(recolored, x, y, '#3a5a8a')
+    const retouch = async (color: string) => {
+      const from = colorsOf(picture)[0]
+      const recolored = blankImage(64, 64)
+      recolored.data.set(picture.data)
+      for (let y = 0; y < 64; y++) for (let x = 0; x < 64; x++) {
+        const i = (y * 64 + x) * 4
+        if (picture.data[i + 3] && hex(picture.data, i) === from) setPixel(recolored, x, y, color)
+      }
+      await touch.replaceDraft(pixelDocument(64, 64, colorsOf(recolored), await asset.blobs.put(encodePng(recolored), 'png')), 'human', { inputs: [], startedFrom: null }, await touch.readDraft())
+      await touch.commitVersion('human')
     }
-    await touch.replaceDraft(pixelDocument(64, 64, colorsOf(recolored), await asset.blobs.put(encodePng(recolored), 'png')), 'human', { inputs: [], startedFrom: null }, await touch.readDraft())
-    await touch.commitVersion('human')
-    return { lib, asset, target }
+    await retouch('#3a5a8a')
+    return { lib, asset, target, retouch }
   }
 
   const versionOf = async (asset: Awaited<ReturnType<typeof madeCharacter>>['asset'], stageId: string) =>
@@ -174,6 +179,55 @@ describe.skipIf(!process.env.AIXEL_TEST_PYTHON)('W60l 뒤 단계 이어서 다�
     expect(joints2.version).toBe(2)
     expect(joints2.document.layers.find(({ kind }) => kind === 'rig-part')?.name).toBe('손으로 옮긴 관절')
     expect(joints2.inputs.find(({ stageId }) => stageId === TOUCH)?.version).toBe(2)
+  })
+
+  /** Renames the 관절 rig layer by hand (as moving a joint point does: a human edit of the draft). */
+  const renameRig = async (joints: StageStore<PixelDocument>, name: string) => {
+    const draft = await joints.readDraft()
+    const index = draft.document.layers.findIndex(({ kind }) => kind === 'rig-part')
+    await joints.saveEdit({ author: 'human', reason: '관절 옮김', baseHash: documentHash(draft.document), changes: [{ type: 'value', path: ['layers', index, 'name'], before: draft.document.layers[index].name as never, after: name as never }] })
+  }
+  const rigName = (doc: PixelDocument | undefined) => doc?.layers.find(({ kind }) => kind === 'rig-part')?.name
+
+  it('리뷰 1: 확정하지 않은 손 편집이 관절 작업본에 있으면 덮지 않고 묻습니다', async () => {
+    const { lib, asset } = await madeCharacter()
+    const joints = new StageStore<PixelDocument>(asset, JOINTS)
+    await renameRig(joints, '확정 안 한 관절')
+    const asked = await runRigChain({ root: lib.root, assetId: asset.meta.assetId }, { pythonPath })
+    expect(asked).toMatchObject({ kind: 'ask', stageId: JOINTS })
+    expect(rigName((await joints.readDraft()).document)).toBe('확정 안 한 관절')
+    const done = await runRigChain({ root: lib.root, assetId: asset.meta.assetId, choices: { [JOINTS]: 'keep' } }, { pythonPath })
+    expect(done).toMatchObject({ kind: 'done' })
+    expect(rigName((await joints.latestVersion())?.document)).toBe('확정 안 한 관절')
+  })
+
+  it('리뷰 2: 한 번 그대로 둔 관절은 다음 이어 만들기에서도 손으로 고친 관절로 묻습니다', async () => {
+    const { lib, asset, target, retouch } = await madeCharacter((joints) => renameRig(joints, '손으로 옮긴 관절'))
+    const id = { root: lib.root, assetId: asset.meta.assetId }
+    expect(await runRigChain({ ...id, choices: { [JOINTS]: 'keep' } }, { pythonPath })).toMatchObject({ kind: 'done' })
+    await confirmStage(target('06-parts'), hash(await openStage(target('06-parts'))))
+    await retouch('#7a3a8a')
+    expect(await runRigChain(id, { pythonPath })).toMatchObject({ kind: 'ask', stageId: JOINTS })
+    const joints = new StageStore<PixelDocument>(asset, JOINTS)
+    expect((await joints.latestVersion())?.version).toBe(2)
+    expect(await runRigChain({ ...id, choices: { [JOINTS]: 'keep' } }, { pythonPath })).toMatchObject({ kind: 'done' })
+    expect(rigName((await joints.latestVersion())?.document)).toBe('손으로 옮긴 관절')
+  })
+
+  it('리뷰 4: 모형이 없는 캐릭터의 관절은 새로 만들지 않고, 그대로 두고 이어 갈지 묻습니다', async () => {
+    const { lib, asset } = await madeCharacter(undefined, false)
+    const id = { root: lib.root, assetId: asset.meta.assetId }
+    const joints = new StageStore<PixelDocument>(asset, JOINTS)
+    const before = (await joints.latestVersion())!
+    expect(await rigChainBehind(lib.root, asset.meta.assetId)).toEqual([JOINTS, '06-parts'])
+    const asked = await runRigChain(id, { pythonPath })
+    expect(asked).toMatchObject({ kind: 'ask', stageId: JOINTS, fresh: null })
+    expect((await joints.latestVersion())?.version).toBe(1)
+    // Kept on the new picture; it is confirmed only when its checks let it (a check needing a reason stops there).
+    const kept = await runRigChain({ ...id, choices: { [JOINTS]: 'keep' } }, { pythonPath })
+    expect(kept.kind === 'done' || (kept.kind === 'stopped' && kept.stageId === JOINTS)).toBe(true)
+    const skeleton = (doc: PixelDocument) => (doc.layers.find(({ kind }) => kind === 'rig-part') as { skeleton?: unknown } | undefined)?.skeleton
+    expect(skeleton((await joints.readDraft()).document)).toEqual(skeleton(before.document))
   })
 })
 

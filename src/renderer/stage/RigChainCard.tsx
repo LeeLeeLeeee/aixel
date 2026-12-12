@@ -23,17 +23,35 @@ export function useRigChainBehind(root: string, assetId: string, wanted: boolean
   return behind
 }
 
-export function RigChainCard({ root, assetId, behind, busy, setBusy, onStage }: {
+type Asked = { asked: Extract<RigChainResult, { kind: 'ask' }>; choices: Partial<Record<'05-joints' | '06-parts', RigChainChoice>> }
+
+/**
+ * 리뷰 5: the question the chain is waiting on, by asset. It outlives the card: answering 모형 moves the 모형 screen on
+ * (its card goes), so the question is kept here and shown on the screen of the stage it is about.
+ */
+const pendingAsks = new Map<string, Asked>()
+const askKey = (root: string, assetId: string): string => `${root}\n${assetId}`
+
+/** The stage the chain asked about and is still waiting on, for `nextStep` (`rigChainAsked`). */
+export function rigChainAsked(root: string, assetId: string): string | null {
+  return pendingAsks.get(askKey(root, assetId))?.asked.stageId ?? null
+}
+
+export function RigChainCard({ root, assetId, stageId, behind, busy, setBusy, onStage }: {
   root: string
   assetId: string
+  /** The screen's stage: a question about another stage opens that stage's screen. */
+  stageId: string
   behind: RigChainStage[]
   busy: boolean
   setBusy: (busy: boolean) => void
   /** Opens the stage the chain ended on, with its message. */
   onStage: (stageId: string, note?: string) => void
 }): React.JSX.Element {
-  const [asked, setAsked] = useState<Extract<RigChainResult, { kind: 'ask' }> | null>(null)
-  const [choices, setChoices] = useState<Partial<Record<'05-joints' | '06-parts', RigChainChoice>>>({})
+  const key = askKey(root, assetId)
+  const [pending, setPending] = useState<Asked | null>(() => pendingAsks.get(key) ?? null)
+  const asked = pending?.asked ?? null
+  const choices = pending?.choices ?? {}
   const [error, setError] = useState<string | null>(null)
   const names = behind.map((id) => NAMES[id])
   const run = async (more: typeof choices): Promise<void> => {
@@ -42,13 +60,18 @@ export function RigChainCard({ root, assetId, behind, busy, setBusy, onStage }: 
     setError(null)
     try {
       const r = await window.aixelStages.runRigChain({ root, assetId, choices: more })
+      // A failed run keeps the question and the answers so far: trying again keeps what was chosen (리뷰 3).
       if (!r.ok) return setError(r.error)
       const { result } = r
       if (result.kind === 'ask') {
-        setChoices(more)
-        return setAsked(result)
+        const next = { asked: result, choices: more }
+        pendingAsks.set(key, next)
+        setPending(next)
+        if (result.stageId !== stageId) onStage(result.stageId)
+        return
       }
-      setAsked(null)
+      pendingAsks.delete(key)
+      setPending(null)
       onStage(result.stageId, result.message)
     } finally {
       setBusy(false)
@@ -60,7 +83,8 @@ export function RigChainCard({ root, assetId, behind, busy, setBusy, onStage }: 
       <NextAction title={`${NAMES[asked.stageId]} 단계에서 멈췄습니다`} text={asked.text}>
         <div className="todo-next-buttons">
           <button type="button" className="btn-primary" disabled={busy} onClick={() => answer('keep')}>{asked.keep}</button>
-          <button type="button" className="btn" disabled={busy} onClick={() => answer('fresh')}>{asked.fresh}</button>
+          {asked.fresh ? <button type="button" className="btn" disabled={busy} onClick={() => answer('fresh')}>{asked.fresh}</button>
+            : asked.stageId !== stageId ? <button type="button" className="btn" disabled={busy} onClick={() => onStage(asked.stageId)}>{NAMES[asked.stageId]} 단계 열기</button> : null}
         </div>
         {error ? <p className="hint hint-warn" role="alert">{error}</p> : null}
       </NextAction>

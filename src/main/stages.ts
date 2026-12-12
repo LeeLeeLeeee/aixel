@@ -38,12 +38,11 @@ import type { TileMotion } from '../shared/tileKinds'
 import { ADD_DIRECTIONS_IPC, ADD_MANNEQUIN_IPC, ADD_PART_RIG_IPC, PASS_RIG_LOOK_IPC, RIG_WEAPON_IPC, STAGE_IPC, type PassRigLookRequest, type StageResult, type StageTarget, type StageView, type UpstreamChoice } from '../shared/stages'
 import { setCutDurations } from '../core/effectFrames'
 import { rigChainBehind, runRigChain } from '../core/stages/rigChain'
-import { RIG_CHAIN_IPC, type RigChainRequest, type RigChainRunResult, type RigChainStage } from '../shared/rigChain'
+import { RESTART_RUN_STAGES, RIG_CHAIN_IPC, type RigChainRequest, type RigChainRunResult, type RigChainStage } from '../shared/rigChain'
 import { MANNEQUIN_STAGE } from '../shared/mannequin'
 import { wordJosa } from '../shared/korean'
 
 /** W60l: the script stages whose 「다시 시작」 runs right away. */
-const AUTO_RESTART_STAGES = new Set(['05-joints', '06-parts'])
 
 type AssetTarget = Omit<StageTarget, 'stageId'>
 
@@ -453,7 +452,7 @@ export function registerStageIpc(): void {
     return act(target, async () => {
       const stage = await chooseUpstream(target, id, choice, pick)
       // W60l (audit-w60k 중 2): on 관절 and 부위, 「다시 시작」 runs the app's script right away, as confirming 픽셀 queues 정리.
-      if (choice !== 'restart' || !AUTO_RESTART_STAGES.has(target.stageId) || !stage.restartPending || !runs || runs.active(target)) return stage
+      if (choice !== 'restart' || !RESTART_RUN_STAGES.has(target.stageId) || !stage.restartPending || !runs || runs.active(target)) return stage
       const queued = await runs.start({
         target, task: { kind: 'redo', redo: { kind: 'restart', reason: null } },
         worker: { type: 'app', job: 'script', name: stage.def.label }, seenDraftHash: stage.draft?.documentHash ?? null

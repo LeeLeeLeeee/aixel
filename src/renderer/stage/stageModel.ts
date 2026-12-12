@@ -1,4 +1,4 @@
-import type { RigChainStage } from '../../shared/rigChain'
+import { RESTART_RUN_STAGES, type RigChainStage } from '../../shared/rigChain'
 import type { InputVersionRef, StageGraph, StageVersionRow, StageView, UpstreamChange } from '../../shared/stages'
 import type { RunResult, RunView } from '../../shared/runs'
 import { DIRECTIONS_STAGE, RIG_STAGES } from '../../shared/rig'
@@ -272,6 +272,8 @@ export interface NextStepInput {
   hasMotion?: boolean | null
   /** W60l: the rig stages behind the newest 손질 (RigChainCard.useRigChainBehind). */
   rigChain?: RigChainStage[]
+  /** W60l 리뷰 5: the stage the chain is waiting on an answer for (RigChainCard.rigChainAsked). */
+  rigChainAsked?: string | null
   /** W60m: confirmed motions built on an older 기준 그림 (names), read with `hasMotion`. */
   oldMotions?: readonly string[]
 }
@@ -308,11 +310,13 @@ export function nextStep(s: StageSituation, input: NextStepInput): NextStep | nu
   const behindHere = behind.includes(stage.def.id as RigChainStage)
   const chainHere = behind.length > 0 && !s.going && !s.waiting && (stage.def.id === '04-touch' ? s.sameAsLatest
     : behindHere && (stage.state === 'upstream-changed' || stage.state === 'confirmed' || (stage.def.id !== '06-parts' && !!stage.restartPending)))
-  if (chainHere) return { kind: 'rig-chain', behind, primary: true, edit: false }
+  // The chain asked here and the answer is not in: the card stays, whatever the stage's state is now.
+  const askedHere = behindHere && input.rigChainAsked === stage.def.id && !s.going && !s.waiting
+  if (chainHere || askedHere) return { kind: 'rig-chain', behind, primary: true, edit: false }
   if (stage.state === 'upstream-changed') return { kind: 'upstream', primary: false, edit: false }
   // W60l (중 2): 「다시 시작」 chosen and its run not going (the app starts it right away on 관절 and 부위; this is the way
   // back when it could not): the to-do runs it, under the same 「실행」 as a first run.
-  if (stage.restartPending && !s.going && !s.waiting) return { kind: 'restart-run', primary: true, edit: false }
+  if (stage.restartPending && RESTART_RUN_STAGES.has(stage.def.id) && !s.going && !s.waiting) return { kind: 'restart-run', primary: true, edit: false }
   if (stage.def.candidates && stage.design?.candidates.length && !stage.design.pickedId) return { kind: 'pick-candidate', primary: false, edit: false }
   const { jointsRun } = input
   if (traits.aiJoints && stage.draft && !s.isLatest && !(jointsRun?.state === 'done' && jointsRun.decision === 'accepted')) {

@@ -48,7 +48,7 @@ import { KIND_CARDS, KIND_JUDGED_STAGES } from '../../shared/kinds'
 import { propFinishChanges } from '../../shared/propFinish'
 import { StateChip } from './StateChip'
 import { NextAction, WorkerLine } from './NextAction'
-import { RIG_CHAIN_SCREENS, RigChainCard, useRigChainBehind } from './RigChainCard'
+import { RIG_CHAIN_SCREENS, RigChainCard, rigChainAsked, useRigChainBehind } from './RigChainCard'
 import { JointOverlay, movedJoints } from './JointOverlay'
 import { wordJosa } from '../../shared/korean'
 import {
@@ -979,7 +979,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
     : aiJoints ? 'AI가 관절을 놓는 중' : `${workerLabel(r.worker)}가 작업본의 사본에서 고치는 중`
   // M20 5: the run taken as an underlay this visit; 「할 일」 then leads to the editor to paint over it.
   const underlaid = underlayRun && !run ? runs.find((item) => item.runId === underlayRun && item.state === 'done' && item.decision === 'accepted') ?? null : null
-  const step = nextStep(situation, { result, resultError, jointsRun, renderEmpty: sceneRender.empty, underlaid, canEdit: !!onEditor, hasMotion, rigChain, oldMotions: motionState.old })
+  const step = nextStep(situation, { result, resultError, jointsRun, renderEmpty: sceneRender.empty, underlaid, canEdit: !!onEditor, hasMotion, rigChain, rigChainAsked: rigChainAsked(root, assetId), oldMotions: motionState.old })
   const { following } = situation
   // The words and buttons of the step; which step it is (and whether its button is orange) comes from nextStep.
   const nextNode = ((): React.ReactNode => {
@@ -1139,7 +1139,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
         </NextAction>
       )
       case 'rig-chain': return (
-        <RigChainCard root={root} assetId={assetId} behind={step.behind} busy={p.busy} setBusy={p.setBusy} onStage={(id, note) => p.onStage(id, note)} />
+        <RigChainCard root={root} assetId={assetId} stageId={stage.def.id} behind={step.behind} busy={p.busy} setBusy={p.setBusy} onStage={(id, note) => p.onStage(id, note)} />
       )
       case 'send': {
         // M20 3: 게임에 보내기 is the last orange button of 「할 일」, not a card fixed at the bottom.

@@ -2,12 +2,14 @@
 // character are brought onto it in one go: 모형 starts again from the new 손질 with its fit carried over and is
 // confirmed, 관절 and 부위 are run by the app's script and taken in, 관절 is confirmed. Only 부위 is left for the person
 // to look at and confirm. A stage the person changed by hand (관절 points, 무기, 부위 cells) stops the chain once and asks.
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import type { PixelDocument } from '../methods/pixel/document'
 import { StageStore, documentHash, type DraftFile } from '../stage'
+import { hashJson } from '../hash'
+import { writeJsonAtomic } from '../fsx'
 import { inputKey } from '../kinds/tileRegistry'
 import { MANNEQUIN_STAGE } from '../../shared/mannequin'
 import type { RigChainChoice, RigChainRequest, RigChainResult, RigChainStage } from '../../shared/rigChain'
@@ -30,18 +32,51 @@ async function behind(target: StageTarget): Promise<boolean> {
   return newest.some((input) => !latest.inputs.some((used) => inputKey(used) === inputKey(input) && used.version >= input.version))
 }
 
-/** The draft the newest version was confirmed from, when the person edited it by hand (its edit history has a human edit). */
+/**
+ * 관절 skeletons the chain kept for the person (「그대로 두고 이어 가기」), by `skeletonKey`, in the stage folder. Taking
+ * a draft in empties its edit history, so this is how a kept skeleton is still known as the person's the next time
+ * (and when the script failed after the draft was replaced).
+ */
+const KEPT_FILE = 'chain-kept.json'
+const skeletonKey = (doc: PixelDocument): string | null => {
+  const skeleton = rigLayer(doc)?.skeleton
+  return skeleton ? hashJson(skeleton) : null
+}
+
+async function keptSkeletons(stage: StageStore<PixelDocument>): Promise<string[]> {
+  try {
+    const raw = JSON.parse(await readFile(join(stage.dir, KEPT_FILE), 'utf8')) as { skeletons?: unknown }
+    return Array.isArray(raw.skeletons) ? raw.skeletons.filter((key): key is string => typeof key === 'string') : []
+  } catch {
+    return []
+  }
+}
+
+async function markKept(stage: StageStore<PixelDocument>, doc: PixelDocument): Promise<void> {
+  const key = skeletonKey(doc)
+  const kept = await keptSkeletons(stage)
+  if (key && !kept.includes(key)) await writeJsonAtomic(join(stage.dir, KEPT_FILE), { skeletons: [...kept, key] })
+}
+
+/**
+ * The person's work the chain would lose: a human edit in the draft's history, confirmed or not (리뷰 1), 부위 cell
+ * moves, or a 관절 skeleton kept for the person before, in the draft or the newest version (리뷰 2, 3).
+ */
 async function handEdits(stage: StageStore<PixelDocument>): Promise<boolean> {
   if (!(await stage.hasDraft())) return false
   const draft = await stage.readDraft()
-  const latest = await stage.latestVersion()
-  if (!latest || latest.documentHash !== documentHash(draft.document)) return false
   if (stage.stageId === PARTS && (rigLayer(draft.document)?.moves?.length ?? 0) > 0) return true
   for (const id of draft.history.done) if ((await stage.readEdit(id)).author === 'human') return true
-  return false
+  if (stage.stageId !== JOINTS) return false
+  const kept = await keptSkeletons(stage)
+  const latest = await stage.latestVersion()
+  return [draft.document, latest?.document].some((doc) => {
+    const key = doc && skeletonKey(doc)
+    return !!key && kept.includes(key)
+  })
 }
 
-const QUESTIONS: Record<Exclude<RigChainStage, typeof MANNEQUIN_STAGE>, { text: string; keep: string; fresh: string }> = {
+const QUESTIONS: Record<Exclude<RigChainStage, typeof MANNEQUIN_STAGE>, { text: string; keep: string; fresh: string | null }> = {
   '05-joints': {
     text: '관절 단계에서 관절 점이나 무기를 손으로 고쳤습니다. 고친 관절을 새 그림에 그대로 두고 이어 갈지, 모형에서 새로 잡을지 골라 주세요.',
     keep: '고친 관절 그대로 두고 이어 가기', fresh: '모형에서 새로 잡기'
@@ -50,6 +85,12 @@ const QUESTIONS: Record<Exclude<RigChainStage, typeof MANNEQUIN_STAGE>, { text: 
     text: '부위 단계에서 칸을 손으로 옮겼습니다. 옮긴 칸을 그대로 두고 새 그림으로 다시 자를지, 처음부터 새로 자를지 골라 주세요.',
     keep: '옮긴 칸 그대로 두고 이어 가기', fresh: '처음부터 새로 자르기'
   }
+}
+
+/** 관절 of a character without a 모형 (리뷰 4): the script cannot make them again (it would start from one torso bone). */
+const NO_MODEL_QUESTION = {
+  text: '이 캐릭터는 모형이 없어서 관절을 새로 잡으면 몸통 뼈 하나에서 다시 시작합니다. 지금 관절을 새 그림에 그대로 두고 이어 갈지 골라 주세요. 관절을 직접 맞추려면 관절 단계를 여세요.',
+  keep: '지금 관절 그대로 두고 이어 가기', fresh: null
 }
 
 /** What stops the chain on a stage that cannot be confirmed as it is: its own reason, in the stage's words. */
@@ -89,17 +130,21 @@ async function chainRig(target: StageTarget, choice: RigChainChoice | undefined,
   const id = target.stageId as typeof JOINTS | typeof PARTS
   const ctx = await stageContext(target)
   const stage = store(ctx)
-  const edited = await handEdits(stage)
-  if (edited && !choice) return { kind: 'ask', stageId: id, ...QUESTIONS[id] }
-  if (edited && choice === 'keep') {
+  const newest = await newestInputs(ctx)
+  // Without a 모형 the script has nothing to make 관절 from again: they are only ever kept (and asked first).
+  const noModel = id === JOINTS && !newest.some(({ stageId }) => stageId === MANNEQUIN_STAGE)
+  const edited = noModel || await handEdits(stage)
+  if (edited && !choice) return { kind: 'ask', stageId: id, ...(noModel ? NO_MODEL_QUESTION : QUESTIONS[id]) }
+  if (edited && (choice === 'keep' || noModel)) {
     const draft = await stage.readDraft()
-    const newest = await newestInputs(ctx)
-    const inputs = id === JOINTS ? await withFittedModel(ctx, newest) : newest
+    const inputs = id === JOINTS && !noModel ? await withFittedModel(ctx, newest) : newest
     const oldRig = rigLayer(draft.document)
     if (!oldRig) throw new Error('손으로 고친 리그를 찾을 수 없습니다')
     const picture = id === JOINTS ? (await readPinned(ctx.asset, inputs[0])).document : null
     const document: PixelDocument = picture ? { ...picture, layers: [...picture.layers, structuredClone(oldRig)] } : draft.document
     const kept = await stage.replaceDraft(document, 'human', { inputs, startedFrom: inputs[0] }, draft)
+    // Marked before the script runs: a failed run leaves this draft, and trying again keeps it again (리뷰 3).
+    if (id === JOINTS) await markKept(stage, kept.document)
     await runScript(target, { kind: 'stage' }, documentHash(kept.document), options)
   } else {
     await runScript(target, { kind: 'redo', redo: { kind: 'restart', reason: null } }, null, options)

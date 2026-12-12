@@ -169,3 +169,17 @@ describe('stage situation and next step', () => {
       .toBe('실행 7을 취소했습니다 · 작업본은 그대로입니다. AI 작업본은 버리고 기록만 남겼습니다.')
   })
 })
+
+describe('W60l 리뷰 고침: 이어 만들기 질문과 「다시 시작」 실행', () => {
+  const DIRECTIONS = def('07-directions', '방향 그림', { runner: 'ai', inputs: ['06-parts'] })
+  it('리뷰 6: 「다시 시작」 뒤 할 일의 「실행」은 관절과 부위에만 둡니다(방향 그림은 다시 요청 칸에서 방향을 골라 실행)', () => {
+    const pending = (d: StageDef) => situation(view(d, { state: 'confirmed', versions: [version(1)], draft: draft('d2'), restartPending: true }))
+    expect(nextStep(pending(JOINTS), none)).toMatchObject({ kind: 'restart-run' })
+    expect(nextStep(pending(DIRECTIONS), none)?.kind).not.toBe('restart-run')
+  })
+  it('리뷰 5: 이어 만들기가 이 단계에서 물은 것이 남아 있으면 카드를 그대로 보입니다', () => {
+    const s = situation(view(JOINTS, { state: 'review', versions: [version(1)], draft: draft('d2') }))
+    expect(nextStep(s, { ...none, rigChain: ['05-joints', '06-parts'] })?.kind).not.toBe('rig-chain')
+    expect(nextStep(s, { ...none, rigChain: ['05-joints', '06-parts'], rigChainAsked: '05-joints' })).toMatchObject({ kind: 'rig-chain', primary: true })
+  })
+})
