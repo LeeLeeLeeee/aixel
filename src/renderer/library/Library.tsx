@@ -129,7 +129,7 @@ export function Library({ result, onResult, onOpen, onOpenDoc, bodies, onOpenBod
     return library.assets
       .map((row) => {
         const stages = views.get(row.assetId) ?? []
-        const stageStatus = assetStatus(stages, runs.filter((run) => run.target.assetId === row.assetId))
+        const stageStatus = assetStatus(stages, runs.filter((run) => run.target.assetId === row.assetId), row.oldMotions)
         const status = stageStatus && row.migrationState ? { ...stageStatus, chip: null, text: row.stateText } : stageStatus
         return { row, name: row.name, status }
       })

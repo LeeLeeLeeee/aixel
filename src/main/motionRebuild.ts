@@ -1,0 +1,83 @@
+/**
+ * W60m (audit-w60k 상 4) 「옛 기준 동작 N개 새 기준으로 다시 짓기」: every confirmed motion built on an older 기준 그림
+ * is moved to the newest one (「새 기준 고르기」), built (「계획 승인하고 컷 만들기」) and taken (「받아들이기」), one after
+ * another through the app's run queue, as 「이 캐릭터에 짓기」 does. The picture review and the confirm stay with the
+ * person, motion by motion. The press runs in the main process, so leaving the screen does not stop it.
+ */
+import { rebaseAnyMotion } from '../core/stages/modelMotion'
+import { oldBaseMotions, openMotion } from '../core/stages/motions'
+import { stageAsset } from '../core/stages/character'
+import { TEMPLATE_BUILD } from '../shared/motions'
+import type { RunWorker } from '../shared/runs'
+import { startPoseNote } from './motionPick'
+import { runService } from './runner/service'
+
+type AssetTarget = { root: string; assetId: string }
+type PythonOptions = { resourceRoot: string; pythonPath?: string }
+
+const HOLD_BUILD: RunWorker = { type: 'app', job: 'script', name: '한 장 움직이기' }
+const going = new Set<string>()
+/** Where the last press stopped (or null when it went through), by asset. Kept while the app is open. */
+const ended = new Map<string, { at: string; stop: string | null }>()
+const keyOf = (target: AssetTarget): string => `${target.root}\n${target.assetId}`
+
+export function rebuildState(target: AssetTarget): { going: boolean; at: string | null; stop: string | null } | undefined {
+  const key = keyOf(target)
+  const last = ended.get(key)
+  if (!going.has(key) && !last) return undefined
+  return { going: going.has(key), at: last?.at ?? null, stop: going.has(key) ? null : last?.stop ?? null }
+}
+
+/** One motion: the new 기준, its cuts built and taken. Returns why it stopped, or null when its cuts are in. */
+async function rebuildOne(target: AssetTarget, stageId: string, label: string, worker: RunWorker, options: PythonOptions): Promise<string | null> {
+  const runs = runService()
+  const stageTarget = { ...target, stageId }
+  let run = runs.active(stageTarget)
+  if (!run) {
+    let view = await openMotion(stageTarget)
+    if (view.selectedSourceVersion !== view.latestSourceVersion) view = await rebaseAnyMotion(stageTarget, options)
+    // Already built on the newest 기준: it waits on the person's review and confirm.
+    if (view.draftHash && view.sourceVersion === view.latestSourceVersion) return null
+    if (view.plan.kind === 'draw') return `${label} · 컷마다 새로 그린 동작은 동작 화면에서 하나씩 다시 받아 주세요`
+    if (view.model?.blocks.length) return `${label} · 계획 검사에서 막힘: ${view.model.blocks.join(' / ')}`
+    const builder = view.plan.kind === 'hold' ? HOLD_BUILD : view.model?.template ? TEMPLATE_BUILD : worker
+    const started = await runs.start({ target: stageTarget, task: { kind: 'stage' }, worker: builder, seenDraftHash: view.draftHash })
+    if (!started.ok) return `${label} · ${started.error}`
+    run = started.run
+  }
+  const done = run.state === 'done' ? run : await runs.settled(run.runId)
+  if (!done || done.state !== 'done') {
+    const why = done?.failure ? [done.failure.reason, done.failure.detail].filter(Boolean).join(' · ') : done?.cancelReason ?? '실행이 끝나지 않았습니다'
+    return `${label} · ${why}`
+  }
+  if (done.decision !== 'waiting') return null
+  const result = await runs.result(done.runId)
+  if (!result) return `${label} · 실행 결과를 읽지 못했습니다`
+  const taken = await runs.accept({ runId: done.runId, aiHash: result.aiHash, draftHash: result.draftHash, picks: [] })
+  if (!taken.ok) return `${label} · ${taken.error}`
+  // W56a: a 기본 동작's 자세 검토 runs after its cuts are taken and only notes.
+  if (done.worker.type === 'app' && done.worker.name === TEMPLATE_BUILD.name) await startPoseNote(target, stageId, worker).catch(() => undefined)
+  return null
+}
+
+async function go(target: AssetTarget, worker: RunWorker, options: PythonOptions): Promise<string | null> {
+  const motions = (await oldBaseMotions(await stageAsset(target))).filter(({ rebuilt }) => !rebuilt)
+  const left: string[] = []
+  for (const { stageId, label } of motions) {
+    const why = await rebuildOne(target, stageId, label, worker, options)
+    if (why) left.push(why)
+  }
+  return left.length ? left.join('\n') : null
+}
+
+/** Starts the press and returns at once; a press on the same character going on is not started twice. */
+export async function rebuildOldMotions(target: AssetTarget, worker: RunWorker, options: PythonOptions): Promise<void> {
+  const key = keyOf(target)
+  if (going.has(key)) throw new Error('옛 기준 동작을 다시 짓는 중입니다. 끝날 때까지 기다려 주세요')
+  going.add(key)
+  ended.delete(key)
+  void go(target, worker, options)
+    .then((stop) => ended.set(key, { at: new Date().toISOString(), stop }),
+      (error: unknown) => ended.set(key, { at: new Date().toISOString(), stop: error instanceof Error ? error.message : String(error) }))
+    .finally(() => going.delete(key))
+}

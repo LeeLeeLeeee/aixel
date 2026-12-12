@@ -248,7 +248,7 @@ export type NextStep = { primary: boolean; edit: boolean } & (
   /** `justTaken`: right after 받아들이기, the to-do says where the result went (U2 6). */
   | { kind: 'confirm'; justTaken: RunView | null }
   /** `motionFirst`: 2판 2-3, the character's last stage with no confirmed motion: 「동작 만들기」 is the orange button. */
-  | { kind: 'send'; version: StageVersionRow; sent: StageVersionRow['exportVersion']; motionFirst: boolean }
+  | { kind: 'send'; version: StageVersionRow; sent: StageVersionRow['exportVersion']; motionFirst: boolean; oldMotions: readonly string[] }
   | { kind: 'confirmed'; latest: StageVersionRow; renderDone: boolean }
 )
 
@@ -265,6 +265,8 @@ export interface NextStepInput {
   canEdit: boolean
   /** The character has a confirmed motion; null while the motion list is read (or for other assets). */
   hasMotion?: boolean | null
+  /** W60m: confirmed motions built on an older 기준 그림 (names), read with `hasMotion`. */
+  oldMotions?: readonly string[]
 }
 
 /** M50: the 모형 checks that stop confirming because the legs do not lie on the picture (the draft's, or the confirmed one's). */
@@ -304,7 +306,8 @@ export function nextStep(s: StageSituation, input: NextStepInput): NextStep | nu
   if (s.sendable) {
     const sent = s.sendable.exportVersion
     const motionFirst = !s.following && input.hasMotion === false
-    return { kind: 'send', version: s.sendable, sent, motionFirst, primary: !sent || !!s.following || motionFirst, edit: false }
+    const oldMotions = s.following ? [] : input.oldMotions ?? []
+    return { kind: 'send', version: s.sendable, sent, motionFirst, oldMotions, primary: !sent || !!s.following || motionFirst || oldMotions.length > 0, edit: false }
   }
   if (s.sameAsLatest && s.latest) {
     // 04 렌더: the screen's orange button is 「이 그림으로 픽셀 캐릭터 만들기」 under the picture.

@@ -747,7 +747,16 @@ export function Editor({
     if (from.kind !== 'rig-part') return paintCells({ kind: 'layer', layer: from }, strokeEdits(gridOf(view, from), samples, paint, { dither: from.dither }), { frameId })
     // On the rig layer the cells go to the chosen part's shape in this cut.
     if (frameId !== view.frameId) return
-    const to = partTarget(part)
+    // W60m (audit-w60k 중 4): in a motion a stroke that starts on a cell another part shows paints that part, picked
+    // for the person, instead of refusing the cell as outside the chosen part's shape.
+    const start = samples[0]
+    const owner = rig?.stage === 'motion' && start ? rig.owners[start.y * view.width + start.x] ?? null : null
+    const shown = owner && owner !== part?.id ? rig?.parts.find(({ id }) => id === owner) ?? null : null
+    if (shown) {
+      setPartId(shown.id)
+      setNote({ text: `${shown.name}${wordJosa(shown.name, '을', '를')} 골라 칠했습니다`, refused: false })
+    }
+    const to = partTarget(shown ?? part)
     if (to.kind === 'refused') return setNote({ text: to.why, refused: true })
     paintCells(to, strokeEdits({ width: view.width, height: view.height, cells: to.part.cells }, samples, paint, { dither: to.part.dither }))
   }

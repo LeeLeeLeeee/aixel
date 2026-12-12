@@ -115,8 +115,9 @@ export function MotionScreen(props: Props): React.JSX.Element {
             <button type="button" className="btn" aria-current={stageId === null ? 'page' : undefined} onClick={() => onOpen(null)}>{PICK_TAB} <span className={stageId === null ? 'motion-picked' : 'motion-picked motion-unpicked'} aria-hidden="true">고름</span></button>
           </nav>
           <div className="motion-form-status" role="alert" tabIndex={error ? 0 : undefined}><ErrorWords text={error} /></div>
+          {list?.oldBase ? <OldBaseRebuild root={root} assetId={assetId} oldBase={list.oldBase} onChanged={refresh} /> : null}
           {stageId ? (
-            <MotionDetail key={stageId} {...props} stageId={stageId} runs={runs} onSummaryChange={refresh} onPlanShown={setPlanShown} />
+            <MotionDetail key={stageId} {...props} stageId={stageId} runs={runs} oldMotions={list?.oldBase?.names ?? []} onSummaryChange={refresh} onPlanShown={setPlanShown} />
           ) : list ? (
             <>
               {list.pick ? <MotionPicker root={root} assetId={assetId} pick={list.pick} motions={list.motions} runs={runs}
@@ -138,6 +139,52 @@ export function MotionScreen(props: Props): React.JSX.Element {
       </div>
     </div>
   )
+}
+
+/**
+ * W60m (audit-w60k 상 4): the confirmed motions on an older 기준 그림 and one press that builds them all on the new one
+ * (새 기준 고르기 → 계획 승인하고 컷 만들기 → 받아들이기, motion by motion). Review and confirm stay per motion.
+ * A 기본 동작 is built by the app; another rig motion's pose review runs on the model last picked on this screen.
+ */
+function OldBaseRebuild({ root, assetId, oldBase, onChanged }: { root: string; assetId: string; oldBase: NonNullable<MotionList['oldBase']>; onChanged: () => void }) {
+  const pick = useRunChoice('none')
+  const [error, setError] = useState<string | null>(null)
+  const going = oldBase.rebuild?.going === true
+  // While it goes on, the list is read again every few seconds so the motions' states follow.
+  useEffect(() => {
+    if (!going) return
+    const timer = window.setInterval(onChanged, 3000)
+    return () => window.clearInterval(timer)
+  }, [going, onChanged])
+  const { names, toBuild } = oldBase
+  const built = names.filter((name) => !toBuild.includes(name))
+  const stop = oldBase.rebuild?.stop
+  if (!names.length && !going && !stop) return null
+  return (
+    <div className="motion-banner" role="group" aria-label="옛 기준 동작" data-todo="old-base" tabIndex={-1}>
+      <strong>옛 기준</strong>
+      <span>
+        {going ? '옛 기준 동작을 새 기준으로 다시 짓는 중입니다. 다 지으면 동작마다 그림 검토를 받고 확정해 주세요.'
+          : toBuild.length ? `${oldMotionsWords(toBuild)} 새 기준으로 다시 지으면 컷에 손으로 칠한 칸은 다시 얹고, 검토와 확정은 동작마다 합니다.` : ''}
+        {!going && built.length ? `${toBuild.length ? ' ' : ''}${built.join(', ')}${wordJosa(built.at(-1)!, '은', '는')} 새 기준으로 지었습니다. 동작마다 그림 검토를 받고 확정해 주세요.` : ''}
+        {stop ? <><br />멈춘 곳: {stop}</> : null}
+      </span>
+      {toBuild.length > 0 && !going ? (
+        <button type="button" className="btn" disabled={pick.why !== null} onClick={() => {
+          setError(null)
+          saveTool(pick.choice.tool)
+          void window.aixelMotions.rebuildOld({ root, assetId }, { type: 'cli', choice: pick.choice })
+            .then(onChanged, (reason: unknown) => setError(messageOf(reason)))
+        }}>옛 기준 동작 {toBuild.length}개 새 기준으로 다시 짓기</button>
+      ) : null}
+      {error ? <span className="hint hint-warn" role="alert">{error}</span> : null}
+    </div>
+  )
+}
+
+/** 「걷기, 공격은 옛 기준 그림입니다.」 */
+function oldMotionsWords(names: readonly string[]): string {
+  return `${names.join(', ')}${wordJosa(names.at(-1) ?? '', '은', '는')} 옛 기준 그림입니다.`
 }
 
 /** 2판 2-5: after a refused pose review, the plan's button sends the changed plan to be reviewed again. */
@@ -388,9 +435,44 @@ function ModelUpdate({ view, disabled, showConflicts, onTake }: { view: MotionVi
   )
 }
 
+/**
+ * W60m (audit-w60k 상 3): after a rebuild on a new 기준 그림, what of the person's painted cells went back on the cuts,
+ * and per part where the new 기준 changed the same cells, 「손질 유지 / 새 기준」.
+ */
+function HandCarry({ view, disabled, onChoose }: { view: MotionView; disabled: boolean; onChoose: (keep: string[]) => Promise<void> }) {
+  const [keep, setKeep] = useState<Record<string, boolean>>({})
+  const conflicts = view.handConflicts ?? []
+  const carried = view.handCarried
+  return (
+    <div className="motion-banner" role="group" aria-label="손질 다시 얹기" data-todo="hand" tabIndex={-1}>
+      <strong>손질</strong>
+      <span>
+        {carried?.cells ? `컷에 손으로 칠한 칸 ${carried.cells}개를 새 컷에 다시 얹었습니다. 편집 기록에서 되돌릴 수 있습니다.` : ''}
+        {carried?.lost ? ` 옮기지 못한 칸 ${carried.lost}개는 편집기의 숨긴 참고 레이어 「이전 손질본」에 있습니다.` : ''}
+        {conflicts.length ? ' 새 기준도 같은 칸을 바꾼 부위가 있습니다. 부위마다 골라 주세요.' : ''}
+      </span>
+      {conflicts.length ? (
+        <>
+          <fieldset className="motion-choices" disabled={disabled}>
+            <legend>손질과 새 기준이 겹치는 칸</legend>
+            {conflicts.map(({ shapeId, part, cuts, cells }) => (
+              <div key={shapeId} className="motion-actions">
+                <span>{part} · 컷 {cuts.join(', ')} · {cells}칸</span>
+                <label className="check-line"><input type="radio" name={`hand-${shapeId}`} checked={keep[shapeId] ?? true} onChange={() => setKeep({ ...keep, [shapeId]: true })} /> 손질 유지</label>
+                <label className="check-line"><input type="radio" name={`hand-${shapeId}`} checked={keep[shapeId] === false} onChange={() => setKeep({ ...keep, [shapeId]: false })} /> 새 기준</label>
+              </div>
+            ))}
+          </fieldset>
+          <button type="button" className="btn" disabled={disabled} onClick={() => void onChoose(conflicts.filter(({ shapeId }) => keep[shapeId] ?? true).map(({ shapeId }) => shapeId))}>고른 대로 정하기</button>
+        </>
+      ) : null}
+    </div>
+  )
+}
+
 function MotionDetail({
-  root, assetId, stageId, frameIds, todoFocus, onOpen, onEditor, onStage, runs, onSummaryChange, onPlanShown
-}: Props & { stageId: string; runs: RunView[]; onSummaryChange: () => void; onPlanShown: (shown: boolean) => void }) {
+  root, assetId, stageId, frameIds, todoFocus, onOpen, onEditor, onStage, runs, oldMotions, onSummaryChange, onPlanShown
+}: Props & { stageId: string; runs: RunView[]; oldMotions: readonly string[]; onSummaryChange: () => void; onPlanShown: (shown: boolean) => void }) {
   const target: StageTarget = { root, assetId, stageId }
   const [view, setView] = useState<MotionView | null>(null)
   const [plan, setPlan] = useState<MotionPlan | null>(null)
@@ -398,10 +480,14 @@ function MotionDetail({
   const [rigText, setRigText] = useState<string | null>(null)
   const [reason, setReason] = useState('')
   const [confirmReason, setConfirmReason] = useState('')
+  /** W60m (중 5): until the person types, the reason field shows the newest 판's reason. */
+  const [reasonTyped, setReasonTyped] = useState(false)
   const [busy, setBusy] = useState(false)
   const [status, setStatus] = useState<string | null>(null)
   /** 사용성 16: set once this screen sent the motion, for the next step in game-workbench. */
   const [sent, setSent] = useState(false)
+  /** W60m: 「게임에 보내기」 pressed while motions are on an older 기준 그림: asks before sending. */
+  const [askOld, setAskOld] = useState(false)
   const [skipCutCleanup, setSkipCutCleanup] = useState(false)
   const [resultMode, setResultMode] = useState<CompareMode>('wipe')
   const [resultOpacity, setResultOpacity] = useState(50)
@@ -460,6 +546,7 @@ function MotionDetail({
   useEffect(() => { onPlanShown(planShown) }, [planShown, onPlanShown])
   useEffect(() => () => onPlanShown(false), [onPlanShown])
   if (!view) return <div className={status ? 'motion-status' : 'hint'} role="status">{status ? <ErrorWords text={status} /> : '동작을 읽는 중입니다…'}</div>
+  const reasonText = reasonTyped ? confirmReason : view.lastReason?.reason ?? ''
   const currentPlan = plan ?? view.plan
   const planForSave = (): MotionPlan => {
     if (currentPlan.kind !== 'rig' || rigText === null) return currentPlan
@@ -529,6 +616,13 @@ function MotionDetail({
     onSummaryChange()
     if (action === 'underlay') onEditor(stageId)
   }
+  const sendNow = (): void => void act(async () => {
+    setAskOld(false)
+    const answer = await window.aixelExport.sendToGame({ root, assetId }, view.latestSourceVersion)
+    if (!answer.ok) throw new Error(answer.error)
+    setSent(true)
+    setStatus(view.version === null ? answer.message : sentText(answer, { name: view.name, version: view.version }))
+  })
   const loginRun = run && runNeedsLogin(run) ? run : null
   const failedReview = loginRun && (loginRun.task.kind === 'check' || (needsFrames && view.plan.kind === 'rig'))
   const planFailure = run && rigPlanFailureWords(run)
@@ -538,11 +632,11 @@ function MotionDetail({
   const failure = run?.failure && !passed ? failureWords(run.failure.reason, run.failure.detail, '동작 실행이 멈췄습니다.') : null
   const runStatus = failure ? <FailureWords reason={failure.reason} detail={failure.detail} /> : run?.cancelReason
   const statusText = status ? <ErrorWords text={status} /> : planFailure ? <span>{planFailure}</span> : runStatus
-  const confirmWhy = view.reviewNo && view.canConfirm && canRun && !confirmReason.trim()
+  const confirmWhy = view.reviewNo && view.canConfirm && canRun && !reasonText.trim()
     ? '까닭을 적으면 확정할 수 있습니다.' : motionConfirmWhy(view, runWhy)
   const issueConfirmWhy = view.confirmedSame && view.version !== null ? `${view.version}판으로 확정했습니다.` : runWhy ??
     (!view.review ? '그림 검토를 받으면 확정할 수 있습니다.' : !view.canConfirmWithIssues ? '계획 검사에서 막힌 곳을 고쳐야 확정할 수 있습니다.'
-      : view.reviewNo && !confirmReason.trim() ? '까닭을 적으면 확정할 수 있습니다.' : null)
+      : view.reviewNo && !reasonText.trim() ? '까닭을 적으면 확정할 수 있습니다.' : null)
   const blocking = view.rigFailures?.filter(({ notice }) => !notice) ?? []
   const planIssues = blocking.filter((issue) => issue.recheck || !isPictureRigIssue(issue))
   const pictureIssues = blocking.filter((issue) => !issue.recheck && isPictureRigIssue(issue))
@@ -594,7 +688,7 @@ function MotionDetail({
           <strong>앞이 바뀜</strong>
           <span>
             {sourceLabel} {view.latestSourceVersion}판이 확정됐습니다. {view.selectedSourceVersion === view.latestSourceVersion
-              ? '새 결과를 받아들이면 이전 손질본을 편집기의 참고 레이어에 남깁니다.'
+              ? '새 결과를 받아들이면 컷에 손으로 칠한 칸을 새 컷에 다시 얹습니다. 새 기준도 바꾼 칸은 어느 쪽을 쓸지 묻습니다.'
               : view.needsSourceChoice ? '지금 동작을 계속 쓸지 새 기준으로 만들지 골라 주세요.' : `이 동작은 ${view.sourceVersion}판 기준으로 이어갑니다.`}
           </span>
           {view.draftHash && (view.needsSourceChoice || needsFrames) ? (
@@ -608,6 +702,12 @@ function MotionDetail({
             <button type="button" className="btn" disabled={!canRun} onClick={() => void act(async () => setView(await window.aixelMotions.rebase(target)))}>새 기준 고르기</button>
           ) : null}
         </div>
+      ) : null}
+      {view.handConflicts?.length || view.handCarried ? (
+        <HandCarry key={`${view.draftHash}`} view={view} disabled={!canRun} onChoose={(keep) => act(async () => {
+          setView(await window.aixelMotions.chooseHand(target, keep))
+          onSummaryChange()
+        })} />
       ) : null}
       <ModelUpdate key={`${view.model?.version}:${view.model?.latest?.version}`} view={view} showConflicts={todoFocus?.kind === 'conflict'} disabled={!canRun} onTake={async (choices) => {
         let left: ModelMotionConflict[] = []
@@ -702,7 +802,7 @@ function MotionDetail({
               <h2>컷 계획</h2>
               <p className="motion-description">{description}</p>
               <fieldset disabled={planWhy !== null}>
-                {view.model ? <p className="hint">내 동작 {view.model.version}판을 {sourceLabel} {view.sourceVersion}판의 뼈대로 옮긴 계획입니다. 컷 이름과 시간은 내 동작을 따릅니다.</p>
+                {view.model ? <p className="hint">내 동작 {view.model.version}판을 {sourceLabel} {view.selectedSourceVersion}판의 뼈대로 옮긴 계획입니다. 컷 이름과 시간은 내 동작을 따릅니다.</p>
                   : currentPlan.kind === 'rig' ? <p className="hint">{sourceLabel}의 부위 모양과 뼈대로 컷을 만듭니다.</p> : <><label>만드는 방법
                   <select className="input" value={currentPlan.kind} onChange={(e) => setPlan({ ...currentPlan, kind: e.target.value === 'hold' ? 'hold' : 'draw' })}>
                     <option value="draw">{DRAW_WORDS}</option>
@@ -772,8 +872,10 @@ function MotionDetail({
               {/* 2판 2-4: an off confirm button says why beside it; 「지적 남긴 채 확정」 shows only when there is something to leave. */}
               {view.reviewNo && !view.confirmedSame ? (
                 <label className="motion-confirm-reason">확정 까닭 · 그림 검토가 {view.reviewNo}를 냈습니다
-                  <textarea className="input" rows={2} maxLength={200} value={confirmReason} placeholder="손질한 뒤 다시 검토하거나, 그대로 확정하는 까닭을 적어 주세요"
-                    onChange={(e) => setConfirmReason(e.target.value)} />
+                  <textarea className="input" rows={2} maxLength={200} value={reasonText} placeholder="손질한 뒤 다시 검토하거나, 그대로 확정하는 까닭을 적어 주세요"
+                    onChange={(e) => { setReasonTyped(true); setConfirmReason(e.target.value) }} />
+                  {/* One line that stays while the person types, so the buttons below do not move. */}
+                  {view.lastReason ? <span className="hint">{view.lastReason.same ? `검토가 ${view.lastReason.version}판 때와 같은 말을 했습니다. ` : ''}{view.lastReason.version}판을 확정한 까닭을 채워 두었습니다. 고쳐 써도 됩니다.</span> : null}
                 </label>
               ) : null}
               <div className="motion-actions">
@@ -781,9 +883,10 @@ function MotionDetail({
                   start({ kind: 'check', question: '그림만 보고 동작 검토' }, cli(checkTool), view)
                 )}>{RUN_TOOL_LABELS[checkTool]}에게 검토 요청</button>
                 <button type="button" className="btn" disabled={confirmWhy !== null} aria-describedby="motion-confirm-why" onClick={() => void act(async () => {
-                  const next = await window.aixelMotions.confirm(target, view.draftHash!, false, confirmReason)
+                  const next = await window.aixelMotions.confirm(target, view.draftHash!, false, reasonText)
                   setView(next)
                   setConfirmReason('')
+                  setReasonTyped(false)
                   setStatus(motionConfirmedText(next.name, next.version))
                   onSummaryChange()
                 })}>{view.upstreamChanged ? '옛 기준으로 확정' : '동작 확정'}</button>
@@ -792,9 +895,10 @@ function MotionDetail({
               {view.pictureIssueCount > 0 ? (
                 <div className="motion-issue-confirm">
                   <button type="button" className="btn" disabled={issueConfirmWhy !== null} onClick={() => void act(async () => {
-                    const next = await window.aixelMotions.confirm(target, view.draftHash!, true, confirmReason)
+                    const next = await window.aixelMotions.confirm(target, view.draftHash!, true, reasonText)
                     setView(next)
                     setConfirmReason('')
+                  setReasonTyped(false)
                     setStatus(motionConfirmedText(next.name, next.version))
                     onSummaryChange()
                   })}>지적 남긴 채 확정</button>
@@ -857,16 +961,18 @@ function MotionDetail({
               <p className="hint">확정한 동작 {view.versions.map((version) => `${version}판`).join(', ')} · 기준 그림과 함께 묶습니다.</p>
               {(() => {
                 const send = (
-                  <button type="button" className="btn" disabled={!canRun} onClick={() => void act(async () => {
-                    const answer = await window.aixelExport.sendToGame({ root, assetId }, view.latestSourceVersion)
-                    if (!answer.ok) throw new Error(answer.error)
-                    setSent(true)
-                    setStatus(view.version === null ? answer.message : sentText(answer, { name: view.name, version: view.version }))
-                  })}>게임에 보내기</button>
+                  <button type="button" className="btn" disabled={!canRun || askOld} onClick={() => oldMotions.length ? setAskOld(true) : sendNow()}>게임에 보내기</button>
                 )
                 // M47: once sent, 「폴더 열기」 sits on the same row as the send button (which stays, for a later version).
                 return sent ? <SentNext root={root} assetId={assetId} lead={send} /> : send
               })()}
+              {askOld ? (
+                <div className="motion-actions" role="group" aria-label="옛 기준 동작과 함께 보내기">
+                  <p className="hint hint-warn">{oldMotionsWords(oldMotions)} 그대로 보내면 게임에서 동작마다 그림이 달라 보입니다.</p>
+                  <button type="button" className="btn" disabled={!canRun} onClick={sendNow}>그대로 보내기</button>
+                  <button type="button" className="btn" onClick={() => { setAskOld(false); onOpen(null) }}>동작 먼저 고치기</button>
+                </div>
+              ) : null}
             </section>
           ) : null}
         </div>

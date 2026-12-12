@@ -180,7 +180,9 @@ const motionsApi: AixelMotionsApi = {
   resumePick: (target, name, worker) => ipcRenderer.invoke(MOTIONS_IPC.resumePick, target, name, worker),
   tryCut: (target, doc, cut, dir, skipCutCleanup) => ipcRenderer.invoke(MOTIONS_IPC.tryCut, target, doc, cut, dir, skipCutCleanup),
   keyEdit: (target, doc) => ipcRenderer.invoke(MOTIONS_IPC.keyEdit, target, doc),
-  heldArm: (target, arm) => ipcRenderer.invoke(MOTIONS_IPC.heldArm, target, arm)
+  heldArm: (target, arm) => ipcRenderer.invoke(MOTIONS_IPC.heldArm, target, arm),
+  chooseHand: (target, keep) => ipcRenderer.invoke(MOTIONS_IPC.chooseHand, target, keep),
+  rebuildOld: (target, worker) => ipcRenderer.invoke(MOTIONS_IPC.rebuildOld, target, worker)
 }
 
 contextBridge.exposeInMainWorld('aixelMotions', motionsApi)

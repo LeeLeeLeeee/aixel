@@ -37,6 +37,7 @@ import { graphLock, readPinned, versionRef } from './state'
 import { heldArmOf } from './heldArm'
 import { pythonToolsError } from '../pythonTools'
 import { templateMade } from './modelMotion'
+import { carryHandPaint, handPaint, writeHandCarry } from './handCarry'
 
 interface MotionRunSnapshot {
   motion: true
@@ -662,7 +663,14 @@ export async function acceptMotion(
         })
       }
     }
-    await stage.replaceDraft(replacement, `run:${runId}`, { inputs: prepared.inputs, startedFrom: prepared.inputs[0], runId }, draft, guard)
+    // W60m (상 3): the cells a person painted on the old cuts go back on the new ones (one edit of theirs, undoable).
+    const hand = draft && findRigLayer(replacement) ? await handPaint(stage, prepared.asset, draft) : []
+    const made = await stage.replaceDraft(replacement, `run:${runId}`, { inputs: prepared.inputs, startedFrom: prepared.inputs[0], runId }, draft, guard)
+    const carry = await carryHandPaint(prepared.asset, made.document, hand)
+    if (carry.changes.length) {
+      await stage.saveEdit({ author: 'human', reason: '손질 다시 얹기', baseHash: documentHash(made.document), changes: carry.changes, guard })
+    }
+    await writeHandCarry(stage, made, carry)
   })
 }
 

@@ -4,7 +4,7 @@ import { assetBodyPlan } from '../../shared/bodyPlan'
 import { checkIsOff, checkKeyOf } from '../../shared/checkSettings'
 import { isMotionStage, isPictureRigIssue, MOTION_REVIEW_CHECK, reviewNoWords, type ModelSource, type MotionKind, type MotionList, type MotionMeasurement, type MotionPlan, type MotionRequest, type MotionView, type PoseOverride, type PoseReview, type RigMotionIssue } from '../../shared/motions'
 import { CONFIRM_REASON_LIMIT } from '../../shared/tileKinds'
-import { directionPartsLabel, directionPartsStage, type Direction, type RigMotionPlan } from '../../shared/rig'
+import { DIRECTION_WORDS, directionPartsLabel, directionPartsStage, type Direction, type RigMotionPlan } from '../../shared/rig'
 import type { StageTarget } from '../../shared/stages'
 import { motionIdFor, outlineRule, saveAssetMeta, type AssetHandle } from '../asset'
 import { checkTrial, offRowsFor, readCheckSettings } from '../checkSettings'
@@ -23,6 +23,7 @@ import { pinnedAssetInputs } from './assetInputs'
 import { mannequinProblem, PARTS, partRigProblem, stageAsset, TOUCH } from './character'
 import { pngUrl } from './pictures'
 import { pendingHandConflicts, templateMade } from './modelMotion'
+import { handCarryView, handConflictView, resolveHandConflicts } from './handCarry'
 import { modelOptions, modelUpdate, rigRefreshStage } from './modelOffer'
 import { pickInfo } from './motionPick'
 import { shortView } from './shortShapes'
@@ -155,6 +156,28 @@ export async function findMotions(asset: AssetHandle) {
   return items.flatMap((item) => item ? [item] : [])
 }
 
+/**
+ * W60m (audit-w60k 상 4): confirmed motions whose newest 판 was built on an older 기준 그림 (부위, a direction's 부위, or
+ * 손질) than the newest confirmed one. A motion the person chose to keep on its old 기준 (「옛 기준 그대로 쓰기」) is
+ * not counted. `label` is the name people read (a direction motion: 「걷기 · 왼쪽 위」).
+ */
+export async function oldBaseMotions(asset: AssetHandle): Promise<{ stageId: string; name: string; label: string; rebuilt: boolean }[]> {
+  const out: { stageId: string; name: string; label: string; rebuilt: boolean }[] = []
+  for (const { stage, settings, latest } of await findMotions(asset)) {
+    if (!latest) continue
+    const newest = await latestReference(asset, settings.plan.kind, settings.dir)
+    if (!newest) continue
+    const ref = versionRef(asset, newest)
+    if (sameSource(latest.inputs[0], ref) || sameSource(settings.keptThrough, ref)) continue
+    const { name } = settings.request
+    const label = settings.dir && settings.of ? `${settings.of} · ${DIRECTION_WORDS[settings.dir]}` : name
+    // Built again on the newest 기준 and waiting on the person's review and confirm.
+    const draft = await stage.hasDraft() ? await stage.readDraft() : null
+    out.push({ stageId: stage.stageId, name, label, rebuilt: sameSource(draft?.origin?.inputs[0], ref) })
+  }
+  return out.sort((a, b) => a.label.localeCompare(b.label, 'ko'))
+}
+
 export async function listMotions(target: AssetTarget): Promise<MotionList> {
   const asset = await stageAsset(target)
   const latest = await latestReference(asset, asset.meta.partRig ? 'rig' : 'draw')
@@ -182,7 +205,9 @@ export async function listMotions(target: AssetTarget): Promise<MotionList> {
   // follows it), else 「부위 리그 더하기」 alone.
   const addRig = asset.meta.partRig ? undefined : mannequinProblem(asset.meta) === null ? 'model' as const
     : partRigProblem(asset.meta) === null ? 'rig' as const : undefined
-  return { motions, sourceVersion: latest?.version ?? null, ...(designInput && { designInput }), ...(models && { models }), ...(pick && { pick }), ...(addRig && { addRig }) }
+  const old = await oldBaseMotions(asset)
+  const oldBase = { names: old.map(({ label }) => label), toBuild: old.filter(({ rebuilt }) => !rebuilt).map(({ label }) => label) }
+  return { motions, sourceVersion: latest?.version ?? null, ...(old.length > 0 && { oldBase }), ...(designInput && { designInput }), ...(models && { models }), ...(pick && { pick }), ...(addRig && { addRig }) }
 }
 
 export async function openMotion(target: StageTarget, off?: readonly string[], onCheckSkipped?: (key: string) => void): Promise<MotionView> {
@@ -221,9 +246,16 @@ export async function openMotion(target: StageTarget, off?: readonly string[], o
     template: await templateMade(asset, settings.model)
   }
   const blockingIssues = rigFailures?.filter(({ notice }) => !notice) ?? []
+  // W60m (audit-w60k 중 5): the reason the newest 판 was confirmed with, offered again; `same` when its review said
+  // the same 「아니요」 as the draft's.
+  const lastNote = confirmed?.confirmNote?.reason.trim()
+  const lastReview = lastNote ? await readMotionReview(stage, confirmed!.documentHash, confirmed!.inputs[0]) : null
+  const lastReason = lastNote ? { version: confirmed!.version, reason: lastNote, same: !!review && !!lastReview && reviewNoWords(lastReview.report) === reviewNoWords(review.report) } : null
+  const handConflicts = await handConflictView(stage, draft)
+  const handCarried = await handCarryView(stage, draft)
   const pictureIssueCount = blockingIssues.filter((issue) => !issue.recheck && isPictureRigIssue(issue)).length
   const readyToConfirm = !!review && (!rig || !!rigFailures) && !(settings.model?.blocks?.length) &&
-    !review.measurements.some((measurement) => measurement.top === null) && !needsSourceChoice &&
+    !review.measurements.some((measurement) => measurement.top === null) && !needsSourceChoice && !handConflicts.length &&
     sameSource(used, settings.source) &&
     (confirmed?.documentHash !== draftHash || confirmed?.inputs[0]?.version !== used.version)
   const usedVersion = await readPinned(asset, used)
@@ -239,6 +271,9 @@ export async function openMotion(target: StageTarget, off?: readonly string[], o
     ? findRigLayer(planDocument)?.skeleton?.bones.map(({ id, parent }) => ({ id, parent })) : undefined
   return {
     ...(model && { model }),
+    ...(handConflicts.length > 0 && { handConflicts }),
+    ...(handCarried && { handCarried }),
+    ...(lastReason && { lastReason }),
     ...(rigRefresh && { rigRefresh }),
     ...(settings.dir && settings.of && { direction: { dir: settings.dir, of: settings.of } }),
     request: settings.request, plan: settings.plan, stageId: stage.stageId, name: settings.request.name, version: versions.at(-1) ?? null,
@@ -377,6 +412,13 @@ export async function rebaseMotion(target: StageTarget): Promise<MotionView> {
     const { keptThrough: _kept, ...rest } = settings
     await writeJsonAtomic(settingsPath(stage), { ...rest, source: versionRef(asset, latest) })
   })
+  return openMotion(target)
+}
+
+/** W60m 「고른 대로 정하기」: the painted cells of the parts the person keeps go back over the new 기준. */
+export async function chooseHandConflicts(target: StageTarget, keep: string[]): Promise<MotionView> {
+  const { asset, stage } = await motionContext(target)
+  await graphLock(asset, () => resolveHandConflicts(stage, asset, keep))
   return openMotion(target)
 }
 

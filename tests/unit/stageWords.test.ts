@@ -111,6 +111,13 @@ describe('stage words', () => {
     expect(status).toMatchObject({ stageLabel: '모두 확정', stageSub: '디자인 2판', chip: null, text: '할 일 없음' })
   })
 
+  it('W60m: every stage confirmed but motions on an older 기준 그림: 앞 단계가 바뀜, counted in the top bar', () => {
+    const stages = [view(DESIGN, { state: 'confirmed', versions: [version(2)] })]
+    const status = assetStatus(stages, [], ['걷기', '공격'])
+    expect(status).toMatchObject({ stageLabel: '모두 확정', chip: { tone: 'changed' }, text: '동작 2개(걷기, 공격)가 옛 기준 그림입니다' })
+    expect(filterCounts([{ status }, { status: assetStatus(stages, []) }])).toMatchObject({ all: 2, changed: 1 })
+  })
+
   it('chips: blocked, changed, queued, running and a result that waits', () => {
     const touch = view(TOUCH, { state: 'review', draft, blocked: 1 })
     expect(stageChip(touch, null)?.text).toBe('막힘')

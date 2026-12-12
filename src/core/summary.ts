@@ -10,6 +10,7 @@ import { SCENE_SEND_WHY } from '../shared/sceneEditor'
 import { lastExport } from './sendToGame'
 import { documentHash, StageStore } from './stage'
 import { exportStageOf, readTileRequest, stageGraph } from './stages/kinds'
+import { oldBaseMotions } from './stages/motions'
 import type { StageId } from '../shared/stages'
 import { KIND_STAGE_LABELS } from '../shared/kinds'
 import { RIG_STAGE_LABELS } from '../shared/rig'
@@ -45,6 +46,8 @@ export interface AssetSummary {
   profileChanged: boolean
   /** M26 (design 5절): the palette warning, or null when the asset's library palette is unchanged or it has none. */
   paletteText: string | null
+  /** W60m: confirmed motions built on an older 기준 그림 (their names), empty when none. */
+  oldMotions: string[]
   problem: string | null
 }
 
@@ -115,6 +118,7 @@ async function summarize(lib: Library, assetId: string, include: (id: string, la
       profileText: profileText(profile),
       profileChanged: profile.state !== 'none' && profile.state !== 'same',
       paletteText: paletteWarning(palette),
+      oldMotions: Object.keys(asset.meta.motions).length ? (await oldBaseMotions(asset)).map(({ label }) => label) : [],
       problem: null
     }
   } catch (error) {
@@ -134,6 +138,7 @@ async function summarize(lib: Library, assetId: string, include: (id: string, la
       profileText: null,
       profileChanged: false,
       paletteText: null,
+      oldMotions: [],
       problem: error instanceof Error ? error.message : String(error)
     }
   }

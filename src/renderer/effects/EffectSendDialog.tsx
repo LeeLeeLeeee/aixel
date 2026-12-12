@@ -72,10 +72,11 @@ export function EffectSendTodo({ root, assetId, version, defaultGameId }: Effect
   </ul>
 }
 
-export function EffectSendNext({ showInstall = true }: { showInstall?: boolean }): React.JSX.Element {
+/** `again` (W60m, audit-w60k 하 1): the effect went to the game before, so a skill may already have it attached. */
+export function EffectSendNext({ showInstall = true, again = false }: { showInstall?: boolean; again?: boolean }): React.JSX.Element {
   return <ol className="effect-send-next">
     {showInstall ? <li>game-workbench에서 「aixel에서 가져오기」를 눌러 이펙트를 설치합니다.</li> : null}
-    <li>스킬 화면에서 이펙트를 붙입니다.</li>
+    <li>{again ? '전에 보낸 이펙트입니다. 스킬에 이미 붙였다면 가져오기만 하면 새 판이 들어갑니다. 아직 붙이지 않았다면 스킬 화면에서 붙입니다.' : '스킬 화면에서 이펙트를 붙입니다.'}</li>
   </ol>
 }
 
@@ -213,7 +214,7 @@ export function EffectSendDialog({ root, setId, title, entries, defaultGameId, o
       </ul> : null}
     </> : null}
     <h3>보낸 뒤 할 일</h3>
-    {setId ? <p>game-workbench에서 묶음을 가져온 뒤 스킬 화면에서 「묶음 붙이기」를 누릅니다.</p> : <EffectSendNext showInstall={!Object.values(outcomes).some(({ state }) => state === 'sent')} />}
+    {setId ? <p>game-workbench에서 묶음을 가져온 뒤 스킬 화면에서 「묶음 붙이기」를 누릅니다.</p> : <EffectSendNext showInstall={!Object.values(outcomes).some(({ state }) => state === 'sent')} again={!!rows?.length && rows.every((row) => row.sentBefore)} />}
     {Object.values(outcomes).some(({ state }) => state === 'sent') ? <p role="status">{SENT_SUCCESS}</p> : null}
     {setSent ? <p role="status">묶음을 보냈습니다.</p> : null}
     <div className="effect-send-actions">
