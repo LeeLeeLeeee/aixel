@@ -1,19 +1,55 @@
-import { execFileSync } from 'node:child_process'
+import { spawnSync } from 'node:child_process'
+import { readdirSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { isAbsolute, join, resolve, sep } from 'node:path'
 
-/**
- * The Python the step-script tests use: AIXEL_TEST_PYTHON, or the app's own default `python3`. Sets AIXEL_TEST_PYTHON
- * before the test workers start, so tests that read it never skip quietly. Throws, saying why, when that Python is
- * missing or has no Pillow and NumPy.
- */
-export function useTestPython(): void {
-  const given = process.env.AIXEL_TEST_PYTHON
-  const python = given || 'python3'
+export function testPythonCandidates(configured: string | undefined, home = homedir()): string[] {
+  if (configured) return [configured]
+
+  const root = join(home, '.pyenv', 'versions')
+  let versions: string[] = []
   try {
-    execFileSync(python, ['-c', 'import PIL, numpy'], { stdio: 'pipe' })
-  } catch (error) {
-    const why = error instanceof Error ? error.message.split('\n')[0] : String(error)
-    throw new Error(`시험에 쓸 파이썬을 찾지 못했습니다: ${given ? `AIXEL_TEST_PYTHON=${given}` : 'python3'}에서 Pillow와 NumPy를 불러오지 못함 (${why}). ` +
-      'Pillow와 NumPy가 있는 파이썬을 AIXEL_TEST_PYTHON에 적어 주세요. 단계 스크립트를 쓰는 시험이 그 파이썬으로 돕니다.')
+    versions = readdirSync(root)
+  } catch {
+    // pyenv is optional.
+  }
+  return [
+    'python3',
+    ...versions.sort((a, b) => b.localeCompare(a, undefined, { numeric: true }))
+      .map((version) => join(root, version, 'bin', 'python3')),
+    '/opt/homebrew/bin/python3',
+    '/usr/local/bin/python3'
+  ]
+}
+
+export function findTestPython(candidates: readonly string[]): string | undefined {
+  for (const candidate of new Set(candidates)) {
+    const command = candidate.includes(sep) ? resolve(candidate) : candidate
+    const probe = spawnSync(command, ['-c', 'import PIL, numpy, sys; print(*sys.version_info[:2]); print(sys.executable)'], {
+      encoding: 'utf8', timeout: 5000, killSignal: 'SIGKILL'
+    })
+    if (probe.status !== 0) continue
+    const [version, executable] = probe.stdout.trim().split(/\r?\n/).slice(-2)
+    const [major, minor] = (version ?? '').split(' ').map(Number)
+    if (!(major > 3 || (major === 3 && minor >= 10))) continue
+    if (executable && isAbsolute(executable)) {
+      // Keep explicit paths, which may be wrappers. For PATH commands, pin the interpreter behind any pyenv shim.
+      return isAbsolute(command) ? command : executable
+    }
+  }
+  return undefined
+}
+
+export function useTestPython(): void {
+  const configured = process.env.AIXEL_TEST_PYTHON
+  const python = findTestPython(testPythonCandidates(configured))
+  if (!python && configured) {
+    throw new Error(`AIXEL_TEST_PYTHON에 지정한 Python을 쓸 수 없습니다 (${configured}). ` +
+      'Pillow와 NumPy가 설치된 Python 3.10 이상을 지정해 주세요.')
+  }
+  if (!python) {
+    throw new Error('Pillow와 NumPy가 든 Python 3.10 이상을 찾지 못했습니다. ' +
+      '사용할 Python의 경로를 AIXEL_TEST_PYTHON에 적어 주세요.')
   }
   process.env.AIXEL_TEST_PYTHON = python
 }
