@@ -22,7 +22,7 @@ export interface StageTraits {
   /** A paint asset's 02 다듬기, opened in the 2D editor. */
   paintRefine: boolean
   pixel02: boolean
-  /** A pixel character's 02, where the design's grid is probed and the picture size chosen. */
+  /** A pixel character's 02, where the design's grid is probed and the picture size chosen; W58: a material's 02 (size only). */
   pixelGridStage: boolean
   touch: boolean
   directions: boolean
@@ -57,7 +57,7 @@ export function stageTraits(graph: StageGraph, def: StageView['def']): StageTrai
     paintDesign: paint && !!def.candidates,
     paintRefine: paint && id === PAINT_EDITOR_STAGE,
     pixel02,
-    pixelGridStage: pixel02 && character,
+    pixelGridStage: pixel02 && (character || !!graph.materialSwatch),
     touch: id === '04-touch',
     directions: id === DIRECTIONS_STAGE,
     joints,

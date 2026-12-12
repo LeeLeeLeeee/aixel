@@ -351,7 +351,8 @@ def tile_pixelize(image, spec, run_dir):
     colors = spec["palette"] or suggested_palette(tile_fit.palette_picture(kind, image, settings), spec["maxColors"])
     if not spec["palette"] and spec.get("requiredColors"):
         colors = list(dict.fromkeys([*spec["requiredColors"], *colors]))[:64]
-    result = tile_fit.fit(kind, image, settings, colors, joined_island(run_dir, settings) if kind == "tileset" else None)
+    result = tile_fit.fit(kind, image, settings, colors, joined_island(run_dir, settings) if kind == "tileset" else None,
+                          spec.get("logicalSize") if kind == "material" else None)
     failure = result.get("failure")
     repairable = result.get("repairable") and not failure
     if failure or not (result["ok"] or repairable):
@@ -359,7 +360,7 @@ def tile_pixelize(image, spec, run_dir):
         raise StageFailure(
             (failure or result).get("cause") or "design", "픽셀 단계에서 시안을 칸 그림으로 맞추지 못했습니다.", message,
             "이 시안으로는 기준 틀에 맞는 그림을 만들 수 없습니다.",
-            "디자인 단계에서 다른 시안을 고르거나 참조 틀을 지켜 디자인을 다시 요청해 주세요.",
+            (failure or {}).get("next") or "디자인 단계에서 다른 시안을 고르거나 참조 틀을 지켜 디자인을 다시 요청해 주세요.",
         )
     notes = []
     if repairable:

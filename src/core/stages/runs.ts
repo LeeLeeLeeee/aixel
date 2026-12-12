@@ -179,11 +179,13 @@ export async function prepareStageRun(request: RunStartRequest, options: Prepare
   })
 }
 
+/** The 그림 칸 크기 is picked when 02 starts from the design: a pixel character's, or (W58) a material's. */
 function refuseLogicalSize(ctx: StageContext, task: RunTask): void {
   if ((task.kind !== 'stage' && task.kind !== 'redo') || task.logicalSize === undefined) return
   const size = task.logicalSize
-  if (!isCharacterPixelStage(ctx) || (task.kind === 'redo' && task.redo.kind !== 'restart')) {
-    throw new Error('픽셀 캐릭터의 픽셀 단계를 시안에서 시작할 때 논리 크기를 고를 수 있습니다.')
+  const material = ctx.id === PIXEL && ctx.asset.meta.kind === 'material' && ctx.asset.meta.method === 'pixel'
+  if (!(isCharacterPixelStage(ctx) || material) || (task.kind === 'redo' && task.redo.kind !== 'restart')) {
+    throw new Error('픽셀 캐릭터와 재질의 픽셀 단계를 시안에서 시작할 때 논리 크기를 고를 수 있습니다.')
   }
   if (!size || ![size.width, size.height].every((n) => Number.isInteger(n) && n >= 1 && n <= PIXEL_LOGICAL_SIZE_MAX)) {
     throw new Error(`논리 크기의 가로·세로를 각각 1~${PIXEL_LOGICAL_SIZE_MAX}칸으로 적어 주세요.`)

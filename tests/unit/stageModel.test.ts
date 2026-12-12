@@ -51,6 +51,7 @@ describe('stageTraits', () => {
   it('reads the stage kinds once from the graph and the stage id', () => {
     expect(stageTraits(graph(), PIXEL)).toMatchObject({ pixel02: true, pixelGridStage: true, character: true, exportStage: false })
     expect(stageTraits(graph({ kind: 'item' }), PIXEL)).toMatchObject({ pixel02: true, pixelGridStage: false })
+    expect(stageTraits(graph({ kind: 'material', materialSwatch: 32 }), PIXEL)).toMatchObject({ pixel02: true, pixelGridStage: true })
     expect(stageTraits(graph(), TOUCH)).toMatchObject({ touch: true, exportStage: true })
     expect(stageTraits(graph({ exportStage: '06-parts' }), TOUCH).exportStage).toBe(false)
     expect(stageTraits(graph({ exportStage: '06-parts' }), PARTS)).toMatchObject({ parts: true, exportStage: true })

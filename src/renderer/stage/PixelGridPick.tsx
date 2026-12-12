@@ -6,9 +6,10 @@ import { StepChips } from '../common/StepChips'
 /**
  * 02 픽셀 of a character, on a first run or 처음부터 다시: the design's pixel grid (checked at once for a 3D render, on
  * 「시안 격자 검사」 otherwise) and the 그림 칸 크기 the run makes, picked from chips or typed.
- * `on`: the request shows the grid; `gridVersion`: the 01 version it is checked on.
+ * `on`: the request shows the grid; `gridVersion`: the 01 version it is checked on. W58 `swatch`: a material's 02, whose
+ * swatch size is known (two tiles): no grid check, that size offered as a chip and as the typed default.
  */
-export function usePixelGridPick(target: StageTarget, on: boolean, gridVersion: number | undefined): {
+export function usePixelGridPick(target: StageTarget, on: boolean, gridVersion: number | undefined, swatch?: number): {
   /** The typed or picked size, or undefined for 자동. */
   logicalSize: PixelLogicalSize | undefined
   /** Why the size cannot be sent, or null. */
@@ -52,9 +53,10 @@ export function usePixelGridPick(target: StageTarget, on: boolean, gridVersion: 
           ? `v${gridVersion}에서 ${gridFound.logical.width}×${gridFound.logical.height}칸 격자를 찾았습니다. ${fitText}`
           : `v${gridVersion}에서 격자를 찾지 못했습니다. 원본 ${gridFound.source.width}×${gridFound.source.height}px를 줄일 크기를 고를 수 있습니다. ${fitText}`
     : gridResult && !gridResult.ok ? gridResult.error : '칸을 복원하기 어렵다면 그림 칸 크기를 골라 줄일 수 있습니다.'
+  const swatchText = `「자동」은 시안에서 픽셀 격자를 찾습니다. 칸이 또렷하지 않아 실패하면 「재질 견본 ${swatch}×${swatch}」를 골라 시안을 그 크기로 줄이세요.`
   // A design taken from a 3D render is checked as soon as 02 offers it. Other designs wait for the button.
   useEffect(() => {
-    if (on && gridVersion && grid?.version !== gridVersion) void probeGrid(true)
+    if (on && !swatch && gridVersion && grid?.version !== gridVersion) void probeGrid(true)
   }, [on, gridVersion])
   // M15c: common sizes as chips, each kept to the design's shape once its size is known; typing comes after them.
   const sizeSteps = (() => {
@@ -62,6 +64,11 @@ export function usePixelGridPick(target: StageTarget, on: boolean, gridVersion: 
     const add = (w: number, h: number, text: string): void => {
       const value = `${w}×${h}`
       if (w >= 1 && h >= 1 && w <= PIXEL_LOGICAL_SIZE_MAX && h <= PIXEL_LOGICAL_SIZE_MAX && !steps.some((st) => st.value === value)) steps.push({ value, text })
+    }
+    if (swatch) {
+      add(swatch, swatch, `재질 견본 ${swatch}×${swatch}`)
+      add(swatch * 2, swatch * 2, `${swatch * 2}×${swatch * 2}`)
+      return steps
     }
     if (!gridFound) return steps
     if (gridFound.found && !gridFound.coarse) add(gridFound.logical.width, gridFound.logical.height, `찾은 격자 ${gridFound.logical.width}×${gridFound.logical.height}`)
@@ -76,7 +83,7 @@ export function usePixelGridPick(target: StageTarget, on: boolean, gridVersion: 
   })()
   const node = on ? <div className="pixel-grid-options">
     <div>
-      <button type="button" className="btn btn-sm" disabled={!gridVersion || gridBusy} onClick={() => void probeGrid(false)}>시안 격자 검사</button>
+      {swatch ? null : <button type="button" className="btn btn-sm" disabled={!gridVersion || gridBusy} onClick={() => void probeGrid(false)}>시안 격자 검사</button>}
       {typingSize ? <>
         <label>가로 <input type="number" min={1} max={PIXEL_LOGICAL_SIZE_MAX} step={1} value={logicalWidth}
           placeholder={gridFound?.fromScene ? String(gridFound.suggested.width) : '자동'} onChange={(event) => setLogicalWidth(event.target.value)} /></label>
@@ -86,10 +93,13 @@ export function usePixelGridPick(target: StageTarget, on: boolean, gridVersion: 
       </> : <>
         <StepChips label="그림 칸 크기" value={logicalWidth || logicalHeight ? `${logicalWidth}×${logicalHeight}` : ''} steps={sizeSteps}
           onPick={(value) => { const [w = '', h = ''] = value ? value.split('×') : []; setLogicalWidth(w); setLogicalHeight(h) }} />
-        <button type="button" className="step-chips-type" onClick={() => setTypingSize(true)}>직접 적기</button>
+        <button type="button" className="step-chips-type" onClick={() => {
+          if (swatch && !logicalWidth && !logicalHeight) { setLogicalWidth(String(swatch)); setLogicalHeight(String(swatch)) }
+          setTypingSize(true)
+        }}>직접 적기</button>
       </>}
     </div>
-    <p className="hint" aria-live="polite">{gridText}</p>
+    <p className="hint" aria-live="polite">{swatch ? swatchText : gridText}</p>
   </div> : null
   return { logicalSize, why: logicalWhy, node }
 }
