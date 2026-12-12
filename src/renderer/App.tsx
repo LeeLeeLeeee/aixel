@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { isLayerPaintStage, parseLayerPaintStage, TILE_MOTION_PAINT } from '../shared/layered/paint'
 import { TILESET_MOTION_STAGE } from '../shared/tileKinds'
 import type { CharacterTodo, TodoFocus } from '../shared/characterTodos'
@@ -22,7 +22,7 @@ import { assetStatus } from './stage/words'
 import { EFFECT_VALUES_STAGE } from '../shared/effects/editor'
 import { ValueEditor } from './effects/ValueEditor'
 import { startRequestedValueCandidates } from './effects/startRequestedValueCandidates'
-import { useFocusCount } from './useFocus'
+import { useProfileRefresh } from './useFocus'
 import { BodyPlanEditor } from './library/BodyPlanEditor'
 import { PaletteEditor } from './library/PaletteEditor'
 import { useBodyPlans } from './library/bodyPlans'
@@ -169,18 +169,33 @@ function ScreenOf({ result, setResult, screen, setScreen, pathDirty }: {
   pathDirty: { current: boolean }
 }): React.JSX.Element {
 
-  // Read on start and whenever the window comes back to the front: the game may have written a newer profile.
-  const focus = useFocusCount()
-  useEffect(() => {
-    void window.aixel.currentLibrary().then(setResult)
-  }, [focus])
-
   const library = result?.ok ? result.library : null
+  const root = library?.root ?? null
+  const refresh = useProfileRefresh(root)
+  // 끝 확인 2: only the newest read of the library is shown. An older read answering later (one started before a
+  // stage was confirmed) would put back old rows, such as 0 motions on an older 기준 그림 right after 부위 was confirmed.
+  const reads = useRef(0)
+  const readLibrary = useCallback((): void => {
+    const seq = ++reads.current
+    void window.aixel.currentLibrary().then((reply) => {
+      if (seq === reads.current) setResult(reply)
+    })
+  }, [setResult])
+  useEffect(() => {
+    readLibrary()
+    return () => { reads.current += 1 }
+  }, [refresh, readLibrary])
+  useEffect(() => {
+    if (!root) return
+    window.aixelStageSetup.watchProfiles(root)
+    return () => window.aixelStageSetup.watchProfiles(null)
+  }, [root])
+
   // M11b: the library's body plans are registered before a screen reads a character's or document's plan.
-  const bodies = useBodyPlans(library?.root ?? null, focus)
+  const bodies = useBodyPlans(root, refresh)
   const toLibrary = (): void => {
     setScreen({ kind: 'library' })
-    void window.aixel.currentLibrary().then(setResult)
+    readLibrary()
   }
   const open = (t: OpenTarget): void => {
     if (t.stageId === EFFECT_VALUES_STAGE) return setScreen({
@@ -217,7 +232,7 @@ function ScreenOf({ result, setResult, screen, setScreen, pathDirty }: {
       onDirty={(dirty) => { pathDirty.current = dirty }} onClose={() => setScreen(back)}
       onAttached={async (attached) => {
         if (attached.target.kind === 'valueLayer' && attached.target.assetId === null) {
-          void window.aixel.currentLibrary().then(setResult)
+          readLibrary()
           const request = attached.target.newEffect?.request
           const note = request ? await startRequestedValueCandidates(library.root, attached.ownerId, request) : undefined
           open({ assetId: attached.ownerId, stageId: EFFECT_VALUES_STAGE, note })

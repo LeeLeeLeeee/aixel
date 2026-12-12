@@ -1,14 +1,20 @@
+import { TILESET_FINISH_STAGE } from '../../shared/tileKinds'
 import { join } from 'node:path'
 import { pickPictureSet, type AssetInputChoice, type AssetInputSlot, type AssetInputView, type AssetInputsFile, type AssetOutput } from '../../shared/assetInputs'
+import { PROP_FINISH_STAGE } from '../../shared/kinds'
 import { wordJosa } from '../../shared/korean'
 import { openAsset, type AssetHandle } from '../asset'
 import { exists, readJson, writeJsonAtomic } from '../fsx'
+import { finishedKindPicture } from './pictures'
+import { encodePng } from '../png'
+import type { PixelDocument } from '../methods/pixel/document'
 import { ASSET_INPUTS_FILE, isAssetInputRef, type AssetInputRef, type ReadAssetOutput } from '../kinds/tileRegistry'
 import { TILE_KIND_STAGES } from '../kinds/tileStages'
-import { openLibrary } from '../library'
+import { openLibrary, type Library } from '../library'
+import type { InputVersionRef, TilesetMaterialUpdate } from '../../shared/stages'
 import { getMethod } from '../method'
 import { StageStore, type InputRef } from '../stage'
-import { exportStageOf, readTileRequest } from './kinds'
+import { exportStageOf, readKindRequest, readTileRequest } from './kinds'
 
 const inputPath = (asset: AssetHandle): string => join(asset.dir, ASSET_INPUTS_FILE)
 
@@ -30,16 +36,46 @@ function validId(id: string): boolean {
   return typeof id === 'string' && /^[\w-]+$/.test(id)
 }
 
-export const readAssetOutput: ReadAssetOutput = async (root, ref) => {
+export async function assetOutput(source: AssetHandle, stageId: string, document: unknown): Promise<AssetOutput> {
+  const method = getMethod(source.meta.method)
+  if (source.meta.method === 'pixel' && source.meta.kind === 'prop' && stageId === PROP_FINISH_STAGE) {
+    const doc = document as PixelDocument
+    const request = await readKindRequest(source)
+    const image = await finishedKindPicture(source, doc)
+    const blob = await source.blobs.put(encodePng(image), 'png')
+    return { shape: 'picture-set', set: {
+      schemaVersion: 1, view: request?.settings.kind === 'prop' ? request.settings.prop.view : null,
+      canvas: { width: image.width, height: image.height }, baseDirection: 'single',
+      anchor: doc.finish?.kind === 'prop' ? doc.finish.anchor : null, loop: false,
+      directions: [{ id: 'single', frames: [{ blob: { hash: blob.hash, ext: 'png' }, durationMs: 100, takenAtMs: null }] }]
+    } }
+  }
+  if (!method.output) throw new Error('이 방식은 다른 에셋에 입력을 넘기지 않습니다')
+  return method.output(document, { blobs: source.blobs, stage: { asset: source, id: stageId } })
+}
+
+async function readAssetInputVersion(lib: Library, ref: InputVersionRef) {
   if (!validId(ref.assetId) || !validId(ref.stageId) || !Number.isSafeInteger(ref.version) || ref.version < 1) {
     throw new Error('에셋 입력 판 번호나 경로가 올바르지 않습니다')
   }
-  const source = await openAsset(await openLibrary(root), ref.assetId)
-  const method = getMethod(source.meta.method)
-  if (!method.output) throw new Error('이 방식은 다른 에셋에 입력을 넘기지 않습니다')
+  const source = await openAsset(lib, ref.assetId)
   const version = await new StageStore(source, ref.stageId).readVersion(ref.version)
   if (version.documentHash !== ref.hash) throw new Error('입력 판의 기록과 그림 해시가 다릅니다')
-  return { source, output: await method.output(version.document, { blobs: source.blobs, stage: { asset: source, id: ref.stageId } }) }
+  return { source, version }
+}
+
+export const readAssetOutput: ReadAssetOutput = async (root, ref) => {
+  const { source, version } = await readAssetInputVersion(await openLibrary(root), ref)
+  return { source, output: await assetOutput(source, ref.stageId, version.document) }
+}
+
+export async function readPropPalette(lib: Library, ref: InputVersionRef): Promise<string[]> {
+  const { source, version } = await readAssetInputVersion(lib, ref)
+  const doc = version.document as PixelDocument
+  if (source.meta.kind !== 'prop' || source.meta.method !== 'pixel' || ref.stageId !== PROP_FINISH_STAGE || !doc.palette?.length) {
+    throw new Error('팔레트는 마무리를 확정한 소품에서 골라 주세요')
+  }
+  return [...doc.palette]
 }
 
 export async function assetInputOutputChange(asset: AssetHandle, used: InputRef, latest: InputRef) {
@@ -80,6 +116,9 @@ export async function writeAssetInputs(asset: AssetHandle, choices: AssetInputCh
     const { source, output } = await readAssetOutput(asset.lib.root, choiceRef(choice))
     if (choice.version.stageId !== await exportStageOf(source) || output.shape !== slot.shape ||
         (slot.kinds.length > 0 && !slot.kinds.includes(source.meta.kind))) throw new Error(`${slot.label}에 맞는 확정 판을 골라 주세요`)
+    if (source.meta.kind === 'prop' && source.meta.method === 'pixel' && asset.meta.kind !== 'prop') {
+      throw new Error('확정한 소품 그림은 새 소품의 시작 그림으로 고를 수 있습니다')
+    }
     if (output.shape === 'picture-set') {
       if (!choice.pick) throw new Error('디자인 입력의 방향과 컷을 골라 주세요')
       saved.push({ ...choice, name: source.meta.name, pick: pickPictureSet(output.set, choice.pick) })
@@ -148,4 +187,17 @@ export async function pinnedAssetInputs(asset: AssetHandle, from: { inputs: Inpu
 export async function copyAssetPicture(asset: AssetHandle, source: AssetHandle, blob: Extract<AssetOutput, { shape: 'picture' }>['picture']) {
   const bytes = await source.blobs.get(blob)
   return { bytes, blob: await asset.blobs.put(bytes, 'png') }
+}
+
+export async function tilesetMaterialUpdates(asset: AssetHandle): Promise<TilesetMaterialUpdate[]> {
+  const stage = new StageStore<PixelDocument>(asset, TILESET_FINISH_STAGE)
+  const confirmed = await stage.latestVersion()
+  if (!confirmed) return []
+  const draft = await stage.hasDraft() ? await stage.readDraft() : null
+  const ready = draft?.document.finish?.kind === 'tileset' && draft.origin && !draft.origin.pending ? draft.origin : confirmed
+  const used = await pinnedAssetInputs(asset, ready)
+  const views = await assetInputViews(asset, used)
+  return views.flatMap(({ slot, used, latest, source }) =>
+    (slot === 'upper' || slot === 'lower') && used && latest && source && latest.version > used.version
+      ? [{ slot, name: source.name, latest }] : [])
 }

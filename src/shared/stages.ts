@@ -1,3 +1,4 @@
+import type { RigChainRequest, RigChainRunResult, RigChainStage } from './rigChain'
 import type { FinishSettings } from './finish'
 import type { PaletteRef } from './palettes'
 import type { CharacterTodosView } from './characterTodos'
@@ -120,6 +121,7 @@ export interface InputVersionRef {
 /** One confirmed version of a stage (`versions/v<N>.json`), as the screens list it. Versions are never removed. */
 export interface StageVersionRow {
   outputChange?: UpstreamChange['outputChange']
+  propFinish?: Extract<KindFinish, { kind: 'prop' }>
   version: number
   /** The versions it was made from: a 04 version names the 03 version its draft started at. */
   inputs: InputVersionRef[]
@@ -391,7 +393,22 @@ export interface StageFinish {
   palette: string[]
 }
 
+export interface TilesetMaterialUpdate {
+  slot: 'upper' | 'lower'
+  name: string
+  latest: InputVersionRef
+}
+
+/**
+ * `touch`: the 손질본 has cells changed by hand. `finish` (W60n 리뷰 2): the 마무리 작업본 has work not confirmed yet.
+ * Both are asked once: the next call passes their tokens in `allowed`. `weights` says whether the 변형 비율 saved in
+ * that 작업본 went over to the new one ('lost': the new tiles have another number of variants).
+ */
+export type TilesetRebuild = { kind: 'ready'; weights?: 'kept' | 'lost' } | { kind: 'touch'; touch: string; cells: number }
+  | { kind: 'finish'; finish: string }
+
 export interface StageView {
+  tilesetUpdates?: TilesetMaterialUpdate[]
   /** M14b: set on stages whose pictures go to the game while 「마무리」 is on. */
   finish?: StageFinish | null
   scene?: { settingsHash: string }
@@ -424,6 +441,8 @@ export interface StageView {
   } | null
   /** Set when `state` is `upstream-changed`. */
   upstream: UpstreamChange[]
+  /** W60l: the person chose 「다시 시작」 from a newer input and that run has not been taken in yet. */
+  restartPending?: boolean
   /** 07 방향: the draft's (or else the latest version's) directions one by one, the base first. */
   directionPictures?: DirectionPicture[] | null
   /** 01 디자인 only. */
@@ -459,6 +478,8 @@ export type StageResult = { ok: true; stage: StageView; message: string | null }
 export interface AixelStagesApi {
   /** Every stage of an asset, graph order. */
   characterTodos(target: Omit<StageTarget, 'stageId'>): Promise<CharacterTodosView>
+  rebuildTileset(target: Omit<StageTarget, 'stageId'>, allowed?: string[]): Promise<
+    { ok: true; result: TilesetRebuild } | { ok: false; error: string }>
   onCharacterTodosChanged(listener: (target: Omit<StageTarget, 'stageId'>) => void): () => void
   setOutline(target: { root: string; assetId: string }, required: boolean): Promise<{ ok: true } | { ok: false; error: string }>
   /** M14b: the asset's 「마무리」 (every step off removes it). */
@@ -504,6 +525,10 @@ export interface AixelStagesApi {
   /** Called when a stage changed elsewhere (a run, the editor, the CLI). Returns an unsubscribe function. */
   onStageChanged(listener: (stage: StageView) => void): () => void
   passRigLook(target: StageTarget, request: PassRigLookRequest): Promise<StageResult>
+  /** W60l: which of 모형, 관절, 부위 「뒤 단계 이어서 다시 만들기」 would make again now. */
+  rigChainBehind(target: { root: string; assetId: string }): Promise<RigChainStage[]>
+  /** W60l 「뒤 단계 이어서 다시 만들기」. */
+  runRigChain(request: RigChainRequest): Promise<RigChainRunResult>
   /** W56b 05: 「무기 더하기」 (add) or 「무기 빼기」 on the draft the person saw. */
   setRigWeapon(target: StageTarget, request: { documentHash: string; add: boolean }): Promise<StageResult>
   /** Gives the asset a direction set, which adds 07 to its stages. */
@@ -540,6 +565,7 @@ export type TilePreviewResult = { ok: true; image: string; runs: [number, number
 
 export const STAGE_IPC = {
   characterTodos: 'stages:character-todos',
+  rebuildTileset: 'stages:rebuild-tileset',
   characterTodosChanged: 'stages:character-todos-changed',
   list: 'stages:list',
   outline: 'stages:outline',

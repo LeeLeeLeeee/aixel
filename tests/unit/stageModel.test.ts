@@ -66,8 +66,8 @@ describe('stage situation and next step', () => {
   it('a draft not yet confirmed: the to-do is 확정, orange, with 직접 고치기', () => {
     const s = situation(view(TOUCH, { state: 'review', draft: draft('d1') }))
     expect(s.confirmable).toBe(true)
-    expect(titleLine(s)).toBe('작업본 · 빈 그림에서 시작 · 확정하면 v1이 됩니다')
-    expect(confirmText(s, '')).toBe('확정하면 손질 v1이 됩니다. AI와 스크립트는 판을 스스로 확정하지 않습니다.')
+    expect(titleLine(s)).toBe('작업본 · 빈 그림에서 시작 · 확정하면 1판이 됩니다')
+    expect(confirmText(s, '')).toBe('확정하면 손질 1판이 됩니다. AI와 스크립트는 판을 스스로 확정하지 않습니다.')
     expect(nextStep(s, none)).toEqual({ kind: 'confirm', justTaken: null, primary: true, edit: true })
     expect(nextStep(s, { ...none, canEdit: false })).toMatchObject({ kind: 'confirm', edit: false })
   })
@@ -83,7 +83,7 @@ describe('stage situation and next step', () => {
     const stage = view(TOUCH, { state: 'working', versions: [version(1)], draft: draft('d2', { startedFrom: { assetId: 'a1', stageId: '04-touch', version: 1, hash: 'h1' } }), activeRunId: 'r1' })
     const s = situation(stage, [run()])
     expect([s.going, s.sideRun, s.confirmable]).toEqual([true, false, false])
-    expect(titleLine(s)).toBe('작업본 · v1에서 이어 고치는 중 · 확정하면 v2가 됩니다')
+    expect(titleLine(s)).toBe('작업본 · 1판에서 이어 고치는 중 · 확정하면 2판이 됩니다')
     expect(messageLine(s, null, [run()])).toBe('실행 7 · Codex가 작업본의 사본(AI 작업본)에서 고치는 중입니다. AI는 이 작업본을 건드리지 않습니다. 기다리는 동안 직접 고쳐도 됩니다.')
     expect(nextStep(s, none)).toMatchObject({ kind: 'running', primary: false, edit: false })
   })
@@ -139,7 +139,7 @@ describe('stage situation and next step', () => {
     expect(nextStep(situation(view(DESIGN)), none)).toMatchObject({ kind: 'first-run', primary: true })
     const candidates = { candidates: [{ id: 'c1', number: 1 }], pickedId: null } as unknown as StageView['design']
     const design = view(DESIGN, { state: 'review', design: candidates })
-    expect(titleLine(situation(design))).toBe('시안 1장 · 하나를 골라 확정하면 디자인 v1이 됩니다')
+    expect(titleLine(situation(design))).toBe('시안 1장 · 하나를 골라 확정하면 디자인 1판이 됩니다')
     expect(nextStep(situation(design), none)).toMatchObject({ kind: 'pick-candidate', primary: false })
     const joints = view(JOINTS, { state: 'review', draft: draft('d1') })
     expect(nextStep(situation(joints, [], graph({ aiJoints: true })), none)).toMatchObject({ kind: 'place-joints', primary: true, edit: true })
@@ -167,5 +167,26 @@ describe('stage situation and next step', () => {
     const canceled = run({ state: 'canceled', endedAt: '2026-12-08T00:00:09Z' })
     expect(messageLine(situation(view(TOUCH, { draft: draft('d1') }), [canceled]), null, [canceled]))
       .toBe('실행 7을 취소했습니다 · 작업본은 그대로입니다. AI 작업본은 버리고 기록만 남겼습니다.')
+  })
+})
+
+describe('W60l 리뷰 고침: 이어 만들기 질문과 「다시 시작」 실행', () => {
+  const DIRECTIONS = def('07-directions', '방향 그림', { runner: 'ai', inputs: ['06-parts'] })
+  it('리뷰 6: 「다시 시작」 뒤 할 일의 「실행」은 관절과 부위에만 둡니다(방향 그림은 다시 요청 칸에서 방향을 골라 실행)', () => {
+    const pending = (d: StageDef) => situation(view(d, { state: 'confirmed', versions: [version(1)], draft: draft('d2'), restartPending: true }))
+    expect(nextStep(pending(JOINTS), none)).toMatchObject({ kind: 'restart-run' })
+    expect(nextStep(pending(DIRECTIONS), none)?.kind).not.toBe('restart-run')
+  })
+  it('리뷰 5: 이어 만들기가 이 단계에서 물은 것이 남아 있으면 카드를 그대로 보입니다', () => {
+    const s = situation(view(JOINTS, { state: 'review', versions: [version(1)], draft: draft('d2') }))
+    expect(nextStep(s, { ...none, rigChain: ['05-joints', '06-parts'] })?.kind).not.toBe('rig-chain')
+    expect(nextStep(s, { ...none, rigChain: ['05-joints', '06-parts'], rigChainAsked: '05-joints' })).toMatchObject({ kind: 'rig-chain', primary: true })
+  })
+})
+
+describe('끝 확인 1: 다시 요청한 결과가 지난 판과 같을 때', () => {
+  it('작업본이 마지막 판과 같은 「검토」 상태여도 할 일이 비지 않습니다', () => {
+    const s = situation(view(JOINTS, { state: 'review', versions: [version(3)], draft: draft('h3', { matchesLatest: true }) }))
+    expect(nextStep(s, none)).toMatchObject({ kind: 'confirmed' })
   })
 })

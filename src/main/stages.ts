@@ -1,3 +1,4 @@
+import { rebuildTileset, TILESET_REBUILD_STAGES } from '../core/stages/rebuildTileset'
 import { listCharacterTodos } from '../core/stages/characterTodos'
 import { changeTileVariant, previewTileTransform, transformTile } from '../core/stages/tileEdits'
 import type { TileTransform } from '../shared/tileKinds'
@@ -8,7 +9,7 @@ import { app, dialog, ipcMain, type WebContents } from 'electron'
 import { exists, readJson, writeJsonAtomic } from '../core/fsx'
 import { openAsset } from '../core/asset'
 import { documentHash, StageStore } from '../core/stage'
-import { getMethod } from '../core/method'
+import { assetOutput } from '../core/stages/assetInputs'
 import { importPictureSet } from '../core/methods/pictureSet/import'
 import { libraryPaths, listAssetIds, listProfiles, openLibrary } from '../core/library'
 import { probePixelGrid } from '../core/stages/runs'
@@ -30,12 +31,18 @@ import { framePng } from '../core/kinds/run'
 import type { PixelDocument } from '../core/methods/pixel/document'
 import type { LayerPictureRequest, LayerPictureResize, LayerPictureResult, LayerPictureSelection } from '../shared/layered/pictureRequests'
 import { createKindAsset, exportStageOf } from '../core/stages/kinds'
-import type { KindAssetRequest, KindFinish } from '../shared/kinds'
+import { PROP_FINISH_STAGE, type KindAssetRequest, type KindFinish } from '../shared/kinds'
 import type { LayeredDoc } from '../shared/layered/types'
 import { putTileMotionPattern, setTileMotion, setTilesetMotion, takeMaterialPattern, tileMotionPictureJob } from '../core/stages/tileMotion'
 import type { TileMotion } from '../shared/tileKinds'
 import { ADD_DIRECTIONS_IPC, ADD_MANNEQUIN_IPC, ADD_PART_RIG_IPC, PASS_RIG_LOOK_IPC, RIG_WEAPON_IPC, STAGE_IPC, type PassRigLookRequest, type StageResult, type StageTarget, type StageView, type UpstreamChoice } from '../shared/stages'
 import { setCutDurations } from '../core/effectFrames'
+import { rigChainBehind, runRigChain } from '../core/stages/rigChain'
+import { RESTART_RUN_STAGES, RIG_CHAIN_IPC, type RigChainRequest, type RigChainRunResult, type RigChainStage } from '../shared/rigChain'
+import { MANNEQUIN_STAGE } from '../shared/mannequin'
+import { wordJosa } from '../shared/korean'
+
+/** W60l: the script stages whose 「다시 시작」 runs right away. */
 
 type AssetTarget = Omit<StageTarget, 'stageId'>
 
@@ -107,10 +114,10 @@ function withRun(root: string, stage: StageView): StageView {
   }
 }
 
-const watchers = new Map<string, { watcher: FSWatcher; senders: Set<WebContents>; schedule: () => void; root: string; todos: () => void }>()
+const watchers = new Map<string, { watcher: FSWatcher; senders: Set<WebContents>; schedule: () => void; root: string; todos: () => void; tileset?: boolean }>()
 const assetKey = ({ root, assetId }: AssetTarget): string => libraryPaths.asset(resolve(root), assetId)
 
-function observeAsset(sender: WebContents, target: AssetTarget): void {
+function observeAsset(sender: WebContents, target: AssetTarget, tileset = false): void {
   const key = assetKey(target)
   let entry = watchers.get(key)
   if (!entry) {
@@ -155,6 +162,7 @@ function observeAsset(sender: WebContents, target: AssetTarget): void {
     entry = { watcher, senders, schedule, root: resolve(target.root), todos }
     watchers.set(key, entry)
   }
+  if (tileset) entry.tileset = true
   if (entry.senders.has(sender)) return
   entry.senders.add(sender)
   const observed = entry
@@ -206,6 +214,9 @@ async function confirm(target: StageTarget, hash: string, note?: ConfirmNote | n
     const active = runs?.active(target)
     if (active) throw new Error('이 단계의 실행 결과를 처리한 뒤 확정해 주세요.')
     const stage = await confirmStage(target, hash, note)
+    if (stage.def.kindPanel === 'material') {
+      for (const entry of watchers.values()) if (entry.tileset && entry.root === resolve(target.root)) entry.schedule()
+    }
     if (!stage.def.autoNext) return stage
     const nextTarget = { ...target, stageId: stage.def.autoNext }
     try {
@@ -287,6 +298,18 @@ export function registerStageIpc(): void {
       return { ok: false, error: messageOf(error) }
     }
   })
+  ipcMain.handle(STAGE_IPC.rebuildTileset, async (_event, target: AssetTarget, allowed?: string[]) => {
+    try {
+      const guard = () => {
+        if (TILESET_REBUILD_STAGES.some((stageId) => runs?.active({ ...target, stageId }))) {
+          throw new Error('타일셋의 다른 실행을 마친 뒤 다시 만들기를 눌러 주세요.')
+        }
+      }
+      return { ok: true, result: await rebuildTileset(target, await getStageRunOptions(), allowed ?? [], guard) }
+    } catch (error) {
+      return { ok: false, error: messageOf(error) }
+    }
+  })
   ipcMain.handle(STAGE_IPC.characterTodos, async (event, target: AssetTarget) => {
     const result = await listCharacterTodos(target)
     observeAsset(event.sender, target)
@@ -340,7 +363,7 @@ export function registerStageIpc(): void {
   ipcMain.handle(STAGE_IPC.list, async (event, target: AssetTarget) => {
     try {
       const { graph, stages } = await listStages(target)
-      if (stages.length) observeAsset(event.sender, target)
+      if (stages.length) observeAsset(event.sender, target, stages.some(({ tilesetUpdates }) => tilesetUpdates !== undefined))
       return { ok: true, graph, stages: stages.map((stage) => withRun(target.root, stage)) }
     } catch (error) {
       return { ok: false, error: messageOf(error) }
@@ -424,9 +447,34 @@ export function registerStageIpc(): void {
   ipcMain.handle(STAGE_IPC.setCutDurations, (_event, target: StageTarget, durations: Record<string, number>, hash: string) =>
     act(target, () => setCutDurations(target, durations, hash))
   )
-  ipcMain.handle(STAGE_IPC.chooseUpstream, (_event, target: StageTarget, id: string, choice: UpstreamChoice, pick?: PictureSetPick) =>
-    act(target, () => chooseUpstream(target, id, choice, pick))
-  )
+  ipcMain.handle(STAGE_IPC.chooseUpstream, (_event, target: StageTarget, id: string, choice: UpstreamChoice, pick?: PictureSetPick) => {
+    let message: string | null = null
+    return act(target, async () => {
+      const stage = await chooseUpstream(target, id, choice, pick)
+      // W60l (audit-w60k 중 2): on 관절 and 부위, 「다시 시작」 runs the app's script right away, as confirming 픽셀 queues 정리.
+      if (choice !== 'restart' || !RESTART_RUN_STAGES.has(target.stageId) || !stage.restartPending || !runs || runs.active(target)) return stage
+      const queued = await runs.start({
+        target, task: { kind: 'redo', redo: { kind: 'restart', reason: null } },
+        worker: { type: 'app', job: 'script', name: stage.def.label }, seenDraftHash: stage.draft?.documentHash ?? null
+      }).catch((error: unknown) => ({ ok: false as const, error: messageOf(error) }))
+      message = queued.ok ? `새 앞 판으로 ${stage.def.label}${wordJosa(stage.def.label, '을', '를')} 다시 만듭니다.` : `${stage.def.label}${wordJosa(stage.def.label, '을', '를')} 바로 실행하지 못했습니다. ${queued.error}`
+      return openStage(target)
+    }, () => message)
+  })
+  ipcMain.handle(RIG_CHAIN_IPC.behind, async (_event, target: AssetTarget): Promise<RigChainStage[]> =>
+    rigChainBehind(target.root, target.assetId).catch(() => []))
+  ipcMain.handle(RIG_CHAIN_IPC.run, async (_event, request: RigChainRequest): Promise<RigChainRunResult> => {
+    try {
+      for (const stageId of [MANNEQUIN_STAGE, '05-joints', '06-parts']) {
+        if (runs?.active({ root: request.root, assetId: request.assetId, stageId })) throw new Error('모형, 관절, 부위 단계의 실행 결과를 처리한 뒤 이어서 만들어 주세요.')
+      }
+      return { ok: true, result: await runRigChain(request, await getStageRunOptions()) }
+    } catch (error) {
+      return { ok: false, error: messageOf(error) }
+    } finally {
+      notifyStageChanged(request)
+    }
+  })
   ipcMain.handle(STAGE_SETUP_IPC.createCharacter, async (_event, input: Parameters<typeof createCharacter>[1] & { root: string }) => {
     try {
       const { asset, defaults } = await createCharacter(input.root, input)
@@ -449,11 +497,12 @@ export function registerStageIpc(): void {
       const outputs = await Promise.all((await listAssetIds(lib)).map(async (assetId) => {
         const asset = await openAsset(lib, assetId).catch(() => null)
         if (!asset) return null
-        const method = getMethod(asset.meta.method)
         const stageId = await exportStageOf(asset)
-        const version = method.output && await new StageStore(asset, stageId).latestVersion().catch(() => null)
-        const output = version && method.output ? await method.output(version.document, { blobs: asset.blobs, stage: { asset, id: stageId } }).catch(() => null) : null
+        const version = await new StageStore(asset, stageId).latestVersion().catch(() => null)
+        const output = version ? await assetOutput(asset, stageId, version.document).catch(() => null) : null
+        const propPalette = output && stageId === PROP_FINISH_STAGE ? (version?.document as PixelDocument | undefined)?.palette : undefined
         return { assetId, name: asset.meta.name, kind: asset.meta.kind, output,
+          ...(propPalette?.length ? { propPalette } : {}),
           version: version ? { assetId, stageId, version: version.version, hash: version.documentHash } : null }
       }))
       return { ok: true, outputs: outputs.filter((row) => row !== null) }
@@ -474,6 +523,36 @@ export function registerStageIpc(): void {
       return { ok: true, assetId: asset.meta.assetId }
     } catch (error) {
       return { ok: false, error: messageOf(error) }
+    }
+  })
+  const profileWatchers = new Map<WebContents, () => void>()
+  ipcMain.on(STAGE_SETUP_IPC.watchProfiles, ({ sender }, root: string | null) => {
+    profileWatchers.get(sender)?.()
+    if (root === null) return
+    let timer: NodeJS.Timeout | undefined
+    try {
+      const watcher = watch(resolve(root), { recursive: true, persistent: false }, (_event, file) => {
+        const path = file?.replaceAll('\\', '/')
+        if (path && path !== 'profiles' && !/^profiles\/[^/]+\.json$/.test(path)) return
+        clearTimeout(timer)
+        timer = setTimeout(() => {
+          if (!sender.isDestroyed()) sender.send(STAGE_SETUP_IPC.profilesChanged, root)
+        }, 80)
+      })
+      const stop = (): void => {
+        clearTimeout(timer)
+        watcher.close()
+        profileWatchers.delete(sender)
+        sender.removeListener('destroyed', stop)
+      }
+      profileWatchers.set(sender, stop)
+      sender.once('destroyed', stop)
+      watcher.once('error', (error) => {
+        stop()
+        console.warn('게임 프로필 폴더를 감시하지 못했습니다', error)
+      })
+    } catch (error) {
+      console.warn('게임 프로필 폴더를 감시하지 못했습니다', error)
     }
   })
   ipcMain.handle(STAGE_SETUP_IPC.listProfiles, async (_event, root: string) => {

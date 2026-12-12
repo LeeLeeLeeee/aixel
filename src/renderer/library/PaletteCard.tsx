@@ -13,7 +13,7 @@ export function ColorStrip({ colors }: { colors: string[] }): React.JSX.Element 
 }
 
 export function paletteWords(item: PaletteListItem): string {
-  return `v${item.version} · ${item.colors.length}색 · 쓰는 에셋 ${item.assetCount} · 게임 ${item.profiles.length}`
+  return `${item.version}판 · ${item.colors.length}색 · 쓰는 에셋 ${item.assetCount} · 게임 ${item.profiles.length}`
 }
 
 /**

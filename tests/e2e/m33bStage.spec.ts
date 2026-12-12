@@ -101,7 +101,7 @@ test('프레임 단계: 시간 막대와 이음새, 캐릭터 위 무대에서 �
       await expect(canvas).toBeVisible()
       await dialog.getByLabel('공격자').selectOption({ label: '인형' })
       await expect(dialog.getByRole('img', { name: '동작 컷 3' })).toBeVisible()
-      await expect(dialog.getByTestId('fxs-size')).toHaveText('키 10칸 · 이펙트 16칸 (1.6배)')
+      await expect(dialog.getByTestId('fxs-size')).toHaveText('키 10px · 이펙트 16px (1.6배)')
       await dialog.getByLabel('시작 컷').selectOption('2')
 
       await page.waitForTimeout(300)
@@ -121,13 +121,13 @@ test('프레임 단계: 시간 막대와 이음새, 캐릭터 위 무대에서 �
       await dialog.getByRole('button', { name: '3×', exact: true }).click()
       await dialog.getByRole('button', { name: '재생', exact: true }).click()
       await page.waitForTimeout(400)
-      // 판 비교: 시간을 고친 작업본과 판 1. 비교를 켜고 꺼도 자리 그대로.
-      await dialog.getByLabel('견줄 판').selectOption({ label: '판 1' })
+      // 판 비교: 시간을 고친 작업본과 1판. 비교를 켜고 꺼도 자리 그대로.
+      await dialog.getByLabel('견줄 판').selectOption({ label: '1판' })
       await dialog.getByRole('button', { name: '밀어 보기', exact: true }).click()
-      await expect(dialog.getByTestId('stage-compare-text')).toHaveText('밀어 보기 · 선 왼쪽이 판 1, 오른쪽이 지금입니다')
+      await expect(dialog.getByTestId('stage-compare-text')).toHaveText('밀어 보기 · 선 왼쪽이 1판, 오른쪽이 지금입니다')
       await shot(page, 'm33b-compare-slide')
       await dialog.getByLabel('투명도').fill('30')
-      await expect(dialog.getByTestId('stage-compare-text')).toHaveText('겹쳐 보기 · 판 1 위에 지금을 투명도만큼 겹칩니다')
+      await expect(dialog.getByTestId('stage-compare-text')).toHaveText('겹쳐 보기 · 1판 위에 지금을 투명도만큼 겹칩니다')
       await dialog.getByRole('group', { name: '보기', exact: true }).getByRole('button', { name: '끔', exact: true }).click()
       expect(await places()).toEqual(before)
       await shot(page, 'm33b-stage-left-3x')

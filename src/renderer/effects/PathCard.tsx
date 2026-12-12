@@ -30,7 +30,7 @@ export function PathCard({ root }: { root: string }): React.JSX.Element {
         {list?.paths.map((p) => (
           <div key={p.pathId} className="mannequin-row pal-row">
             <button type="button" className="name name-link" onClick={() => openPathEditor({ open: { pathId: p.pathId, revision: p.revision } })}>{p.name}</button>
-            <span className="hint">{`${PATH_USE_LABELS[p.use]} · 판 ${p.revision}`}</span>
+            <span className="hint">{`${PATH_USE_LABELS[p.use]} · ${p.revision}판`}</span>
           </div>
         ))}
       </div>

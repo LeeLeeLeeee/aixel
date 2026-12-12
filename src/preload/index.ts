@@ -77,14 +77,18 @@ contextBridge.exposeInMainWorld('aixelBodySketch', bodySketchApi)
 // Character stages (M2).
 import { ADD_DIRECTIONS_IPC, ADD_MANNEQUIN_IPC, ADD_PART_RIG_IPC, PASS_RIG_LOOK_IPC, RIG_WEAPON_IPC, STAGE_IPC, type AixelStagesApi, type StageView } from '../shared/stages'
 import { STAGE_SETUP_IPC, type AixelStageSetupApi } from '../shared/stageSetup'
+import { RIG_CHAIN_IPC } from '../shared/rigChain'
 
 const stagesApi: AixelStagesApi = {
   passRigLook: (target, request) => ipcRenderer.invoke(PASS_RIG_LOOK_IPC, target, request),
+  rigChainBehind: (target) => ipcRenderer.invoke(RIG_CHAIN_IPC.behind, target),
+  runRigChain: (request) => ipcRenderer.invoke(RIG_CHAIN_IPC.run, request),
   setRigWeapon: (target, request) => ipcRenderer.invoke(RIG_WEAPON_IPC, target, request),
   addDirections: (target, set) => ipcRenderer.invoke(ADD_DIRECTIONS_IPC, target, set),
   addMannequin: (target, body) => ipcRenderer.invoke(ADD_MANNEQUIN_IPC, target, body),
   addPartRig: (target) => ipcRenderer.invoke(ADD_PART_RIG_IPC, target),
   characterTodos: (target) => ipcRenderer.invoke(STAGE_IPC.characterTodos, target),
+  rebuildTileset: (target, allowed) => ipcRenderer.invoke(STAGE_IPC.rebuildTileset, target, allowed),
   onCharacterTodosChanged: (listener) => {
     const handler = (_event: Electron.IpcRendererEvent, target: Parameters<typeof listener>[0]) => listener(target)
     ipcRenderer.on(STAGE_IPC.characterTodosChanged, handler)
@@ -131,6 +135,12 @@ const stageSetupApi: AixelStageSetupApi = {
   listAssetOutputs: (root) => ipcRenderer.invoke(STAGE_SETUP_IPC.listAssetOutputs, root),
   choosePictureSet: (folder) => ipcRenderer.invoke(STAGE_SETUP_IPC.choosePictureSet, folder),
   importPictureSet: (input) => ipcRenderer.invoke(STAGE_SETUP_IPC.importPictureSet, input),
+  watchProfiles: (root) => ipcRenderer.send(STAGE_SETUP_IPC.watchProfiles, root),
+  onProfilesChanged: (callback) => {
+    const listener = (_event: unknown, root: string) => callback(root)
+    ipcRenderer.on(STAGE_SETUP_IPC.profilesChanged, listener)
+    return () => ipcRenderer.removeListener(STAGE_SETUP_IPC.profilesChanged, listener)
+  },
   listProfiles: (root) => ipcRenderer.invoke(STAGE_SETUP_IPC.listProfiles, root),
   getSettings: () => ipcRenderer.invoke(STAGE_SETUP_IPC.settings),
   setSettings: (settings) => ipcRenderer.invoke(STAGE_SETUP_IPC.saveSettings, settings),
@@ -174,7 +184,9 @@ const motionsApi: AixelMotionsApi = {
   resumePick: (target, name, worker) => ipcRenderer.invoke(MOTIONS_IPC.resumePick, target, name, worker),
   tryCut: (target, doc, cut, dir, skipCutCleanup) => ipcRenderer.invoke(MOTIONS_IPC.tryCut, target, doc, cut, dir, skipCutCleanup),
   keyEdit: (target, doc) => ipcRenderer.invoke(MOTIONS_IPC.keyEdit, target, doc),
-  heldArm: (target, arm) => ipcRenderer.invoke(MOTIONS_IPC.heldArm, target, arm)
+  heldArm: (target, arm) => ipcRenderer.invoke(MOTIONS_IPC.heldArm, target, arm),
+  chooseHand: (target, keep) => ipcRenderer.invoke(MOTIONS_IPC.chooseHand, target, keep),
+  rebuildOld: (target, worker) => ipcRenderer.invoke(MOTIONS_IPC.rebuildOld, target, worker)
 }
 
 contextBridge.exposeInMainWorld('aixelMotions', motionsApi)

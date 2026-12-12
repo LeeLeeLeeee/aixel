@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { gameLabel } from '../../shared/stages'
-import type { EffectSendEntry, EffectSendOutcome, EffectSendRow, LayeredEffectSendInfo } from '../../shared/api'
+import { SENT_SUCCESS, type EffectSendEntry, type EffectSendOutcome, type EffectSendRow, type LayeredEffectSendInfo } from '../../shared/api'
 import './effectSend.css'
 
 interface EffectSendDialogProps {
@@ -72,10 +72,11 @@ export function EffectSendTodo({ root, assetId, version, defaultGameId }: Effect
   </ul>
 }
 
-export function EffectSendNext(): React.JSX.Element {
+/** `again` (W60m, audit-w60k 하 1): the effect went to the game before, so a skill may already have it attached. */
+export function EffectSendNext({ showInstall = true, again = false }: { showInstall?: boolean; again?: boolean }): React.JSX.Element {
   return <ol className="effect-send-next">
-    <li>game-workbench에서 「aixel에서 가져오기」를 눌러 이펙트를 설치합니다.</li>
-    <li>스킬 화면에서 이펙트를 붙입니다.</li>
+    {showInstall ? <li>game-workbench에서 「aixel에서 가져오기」를 눌러 이펙트를 설치합니다.</li> : null}
+    <li>{again ? '전에 보낸 이펙트입니다. 스킬에 이미 붙였다면 가져오기만 하면 새 판이 들어갑니다. 아직 붙이지 않았다면 스킬 화면에서 붙입니다.' : '스킬 화면에서 이펙트를 붙입니다.'}</li>
   </ol>
 }
 
@@ -184,18 +185,18 @@ export function EffectSendDialog({ root, setId, title, entries, defaultGameId, o
       const sheet = row.sheet
       const newer = row.latestVersion !== null && row.latestVersion > row.version
       return <li key={key}>
-        <div><strong>{row.name} 판 {row.version}</strong>
+        <div><strong>{row.name} {row.version}판</strong>
           <span>{skipped ? '이미 보냄 · 건너뜀' : outcome?.state === 'sent' ? '보냄' : outcome?.state === 'failed' ? '못 보냄' : '보낼 예정'}</span>
         </div>
         {sheet ? <p className="hint">
           그림 시트 · {sheet.frameWidth}×{sheet.frameHeight} · {sheet.frameCount}장 · {sheet.durations[0]}ms{sheet.durations.some((ms) => ms !== sheet.durations[0]) ? '부터' : ''}{sheet.loop ? ' · 반복' : ''}
         </p> : row.layered ? <p className="hint">{layeredShape(row.layered)}</p> : row.valueEffect ? <p className="hint">이펙트 층의 값</p> : null}
         {newer ? <p className="effect-send-newer">
-          <span>새 판 {row.latestVersion} 있음{skipped || outcome ? '' : ` · 고른 판 ${row.version}을 보냅니다.`}</span>
+          <span>새 {row.latestVersion}판 있음{skipped || outcome ? '' : ` · 고른 ${row.version}판을 보냅니다.`}</span>
           <button type="button" className="btn btn-sm" disabled={busy} onClick={() => edit(row.assetId)}>편집</button>
         </p> : null}
         {!skipped && outcome?.state !== 'sent' && row.newerPublishedVersion !== null
-          ? <p className="hint">알림 · 지금 게임에 간 판 {row.newerPublishedVersion}보다 옛 판입니다.</p> : null}
+          ? <p className="hint">알림 · 지금 게임에 간 {row.newerPublishedVersion}판보다 옛 판입니다.</p> : null}
         {outcome?.state === 'failed' ? <p className="hint hint-warn">{outcome.error}</p> : null}
       </li>
     })}</ul> : null}
@@ -213,7 +214,8 @@ export function EffectSendDialog({ root, setId, title, entries, defaultGameId, o
       </ul> : null}
     </> : null}
     <h3>보낸 뒤 할 일</h3>
-    {setId ? <p>game-workbench에서 묶음을 가져온 뒤 스킬 화면에서 「묶음 붙이기」를 누릅니다.</p> : <EffectSendNext />}
+    {setId ? <p>game-workbench에서 묶음을 가져온 뒤 스킬 화면에서 「묶음 붙이기」를 누릅니다.</p> : <EffectSendNext showInstall={!Object.values(outcomes).some(({ state }) => state === 'sent')} again={!!rows?.length && rows.every((row) => row.sentBefore)} />}
+    {Object.values(outcomes).some(({ state }) => state === 'sent') ? <p role="status">{SENT_SUCCESS}</p> : null}
     {setSent ? <p role="status">묶음을 보냈습니다.</p> : null}
     <div className="effect-send-actions">
       <button type="button" className="btn" disabled={busy} onClick={onClose}>{done || (rows && !sendCount) ? '닫기' : '취소'}</button>

@@ -204,7 +204,7 @@ test('U5: 관절 뼈 선과 이름, 부위 검사와 몸 틀의 부위 이름, �
       // 4. 몸 틀 편집기: 부위 ID 없이 부위 이름, 팔다리 사슬은 「두 마디」.
       await page.getByRole('tab', { name: '몸 틀', exact: true }).click()
       const card = page.locator('.mannequin-card')
-      await card.getByLabel('새 몸 틀의 시작').selectOption({ label: '네발짐승 v1' })
+      await card.getByLabel('새 몸 틀의 시작').selectOption({ label: '네발짐승 1판' })
       await card.getByRole('button', { name: '새 몸 틀', exact: true }).click()
       await expect(page.locator('h1')).toHaveText('몸 틀 · 편집기')
       const fields = page.locator('.bp-fields')

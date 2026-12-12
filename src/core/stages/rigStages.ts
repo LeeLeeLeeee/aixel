@@ -30,6 +30,7 @@ export function rigLayer(doc: PixelDocument): RigPartLayer | undefined {
 }
 
 const labels: Record<string, string> = {
+  tileFinish: '타일 마무리',
   rigBody: '몸 종류', boneOnFill: '그림 위의 뼈', offPicture: '그림 밖 관절', sharedLine: '팔다리 구분',
   boneLength: '뼈 길이', sides: '앞뒤 밝기', recompose: '합친 그림', crumbs: '부스러기', joints: '관절 연결',
   misassigned: '부위 배정', hidden: '가려진 곳', fit: '관절 맞춤', emptyParts: '빈 부위', tinyParts: '작은 부위',
@@ -245,7 +246,7 @@ export async function setupInputs(prepared: PreparedStageRun) {
     if (!ref) return { setup: pinned.document, joints: null, model: null }
     const model = await readPinned(prepared.asset, ref)
     const fitted = model.inputs.find(({ stageId }) => stageId === TOUCH)
-    if (fitted && fitted.version !== first.version) throw new Error(`모형이 손질 v${fitted.version}에 맞춰져 있습니다. 모형을 손질 v${first.version}에 다시 맞추세요`)
+    if (fitted && fitted.version !== first.version) throw new Error(`모형이 손질 ${fitted.version}판에 맞춰져 있습니다. 모형을 손질 ${first.version}판에 다시 맞추세요`)
     return { setup: pinned.document, joints: null, model: modelFit(model.document) }
   }
   const touch = pinned.inputs.find(({ stageId }) => stageId === TOUCH)

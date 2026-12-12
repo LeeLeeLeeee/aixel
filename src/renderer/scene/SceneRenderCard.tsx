@@ -85,7 +85,7 @@ export function useSceneRender(p: {
     if (draftSet?.hash !== p.draftHash) return '작업본의 렌더 세트를 읽는 중입니다.'
     if (!set) return '작업본에 렌더 세트가 없어 고른 컷만 다시 그릴 수 없습니다. 전체 렌더를 실행해 주세요.'
     if (input && p.draftInput !== null && p.draftInput !== input.version) {
-      return `작업본은 조명과 카메라 v${p.draftInput}로 렌더했습니다. 고른 컷만 다시는 같은 판에서만 됩니다. 전체 렌더를 실행해 주세요.`
+      return `작업본은 조명과 카메라 ${p.draftInput}판으로 렌더했습니다. 고른 컷만 다시는 같은 판에서만 됩니다. 전체 렌더를 실행해 주세요.`
     }
     if (take && set.takeId !== take.id) return `작업본 세트는 계획 ${set.takeId}입니다. 고른 컷만 다시는 같은 계획에서만 됩니다. 전체 렌더를 실행해 주세요.`
     return null
@@ -111,7 +111,7 @@ export function useSceneRender(p: {
         <label className="paint-field">
           입력 판
           <select value={input?.version ?? ''} disabled={!inputs?.length} onChange={(event) => { setVersion(Number(event.currentTarget.value)); setTakeId(null) }}>
-            {inputs?.length ? inputs.map((row) => <option key={row.version} value={row.version}>조명과 카메라 v{row.version}</option>) :
+            {inputs?.length ? inputs.map((row) => <option key={row.version} value={row.version}>조명과 카메라 {row.version}판</option>) :
               <option value="">확정한 판 없음</option>}
           </select>
         </label>

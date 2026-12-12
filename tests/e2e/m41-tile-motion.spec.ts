@@ -145,7 +145,7 @@ test('움직임: 켜기 → 실행 → Codex 무늬 → 재생 → 확정 → �
     const confirmCard = page.locator('.confirm-card')
     const reason = confirmCard.getByRole('textbox')
     if (await reason.count()) await reason.first().fill('경계는 보고 확인함')
-    await confirmCard.getByRole('button', { name: /^v1로 확정/ }).click()
+    await confirmCard.getByRole('button', { name: /^1판으로 확정/ }).click()
     await confirmCard.getByRole('button', { name: '게임에 보내기', exact: true }).click()
     await expect(page.locator('.asset-export')).not.toContainText('아직 안 보냄', { timeout: 60_000 })
     await expect(card).toContainText('game-workbench를 갱신해야 이 묶음을 받습니다.')

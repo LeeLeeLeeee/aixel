@@ -132,7 +132,7 @@ async function itemFacts(prepared: PreparedStageRun, folder: string, icon: boole
       const path = join(folder, 'character.png')
       await writeFile(path, holder.png)
       images.push(path)
-      lines.push(`들 캐릭터: ${holder.name} · 확정 그림 ${path}${holder.height ? ` · 그린 키 ${holder.height}칸` : ''}`)
+      lines.push(`들 캐릭터: ${holder.name} · 확정 그림 ${path}${holder.height ? ` · 그린 키 ${holder.height}px` : ''}`)
     } else {
       lines.push(`들 캐릭터: ${holder.name} · 확정한 그림이 없어 키를 견줄 수 없습니다`)
     }

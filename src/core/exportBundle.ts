@@ -24,7 +24,6 @@ import { body, changedCells } from './stages/pictures'
 import { withStageLock } from './stageLock'
 import { refuseHeld } from './migrationHold'
 import type { KindExportFields } from '../shared/kinds'
-import { josa } from '../shared/korean'
 import type { TilesetExportFields } from '../shared/tileKinds'
 
 export const EXPORT_BUNDLE_VERSION = 2
@@ -58,7 +57,7 @@ export async function directionsLink(asset: AssetHandle, source: VersionFile<unk
     const to = word(source.stageId)
     return {
       directions: null,
-      stale: `방향 v${latest.version}${josa(latest.version, '은', '는')} ${from} v${input.version}에서 그렸고, 묶음은 이제 ${to} v${source.version}에서 나갑니다. ` +
+      stale: `방향 ${latest.version}판은 ${from} ${input.version}판에서 그렸고, 묶음은 이제 ${to} ${source.version}판에서 나갑니다. ` +
         `방향 단계에서 그린 방향(${drawn})과 뒤집기, 방향별 동작이 빠지지 않게 방향 단계를 ${to}에서 다시 확정한 뒤 보내 주세요. 그때까지 게임에는 지난 묶음이 그대로 있습니다.`
     }
   }
@@ -71,7 +70,7 @@ export async function directionsLink(asset: AssetHandle, source: VersionFile<unk
   const drawn = Object.keys(latest.document.directions?.drawn ?? {}).join(', ') || '없음'
   return {
     directions: null,
-    stale: `부위 v${source.version}의 그림이 방향 v${latest.version}${josa(latest.version, '이', '가')} 쓴 부위 v${input.version}${josa(input.version, '과', '와')} 달라, 방향 단계에서 그린 방향(${drawn})과 뒤집기가 맞지 않습니다. ` +
+    stale: `부위 ${source.version}판의 그림이 방향 ${latest.version}판이 쓴 부위 ${input.version}판과 달라, 방향 단계에서 그린 방향(${drawn})과 뒤집기가 맞지 않습니다. ` +
       '방향 단계를 새 부위 판에서 다시 확정한 뒤 보내 주세요. 그때까지 게임에는 지난 묶음이 그대로 있습니다.'
   }
 }

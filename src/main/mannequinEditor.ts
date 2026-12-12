@@ -49,7 +49,7 @@ async function view(stage: StageStore<PixelDocument>): Promise<MannequinEditorVi
     checks: mannequinChecks(fit, picture).map(({ id, level, ok, text }) => ({ id, label: MANNEQUIN_CHECK_LABELS[id], level: level === 'block' ? 'block' : 'notice', ok, text })),
     hash: documentHash(doc), version: (await stage.listVersions()).at(-1) ?? null,
     undoId, redoId: draft.history.undone.at(-1) ?? null,
-    lastEdit: last && { reason: last.reason, author: last.author },
+    lastEdit: last && { reason: last.reason.startsWith('이 캐릭터용 몸 틀 만들기: ') ? '이 캐릭터용 몸 틀 1판을 만들었습니다' : last.reason, author: last.author },
     directionSet,
     partRig: !!stage.asset.meta.partRig,
     defaultElevation: (gameId ? await readCharacterElevation(stage.asset.lib, gameId) : null) ?? defaultView(directionSet ?? 'quarter', undefined).elevation,

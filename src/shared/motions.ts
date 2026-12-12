@@ -116,6 +116,16 @@ export interface ModelMotionChoice {
   keep: boolean
 }
 
+/** W60m: a part whose painted cells the new 기준 그림 also changed, asked 「손질 유지 / 새 기준」 after a rebuild. */
+export interface HandConflictView {
+  shapeId: string
+  /** The part's name. */
+  part: string
+  /** Cut numbers (1-based) that show the shape. */
+  cuts: number[]
+  cells: number
+}
+
 export interface ModelMotionConflict {
   cutId: string
   /** 1-based cut number in the draft. */
@@ -175,6 +185,13 @@ export interface MotionList {
    * 더하기」; `rig`: the 모형 is there, 「부위 리그 더하기」 alone.
    */
   addRig?: 'model' | 'rig'
+  /**
+   * W60m (audit-w60k 상 4): confirmed motions built on an older 기준 그림, by name, and the press that builds them on
+   * the new one (「새 기준으로 다시 짓기」): going, or where it stopped and why.
+   */
+  oldBase?: { names: string[]
+    /** Not built on the new 기준 yet (the rest wait on their review and confirm). */
+    toBuild: string[]; rebuild?: { going: boolean; at: string | null; stop: string | null } }
 }
 
 // ── M11d-2 동작 고르기 ─────────────────────────────────────
@@ -378,6 +395,12 @@ export interface MotionView extends MotionSummary {
   poseOverrides?: PoseOverride[]
   /** W55b: the pose review that let the draft's cuts be built, with what it still noted (그림 흠). */
   poseNote?: PoseReview | null
+  /** W60m: after a rebuild on a new 기준 그림, painted cells the new 기준 also changed, to choose before confirming. */
+  handConflicts?: HandConflictView[]
+  /** W60m: the reason the newest 판 was confirmed with (filled in again); `same`: its review said the same 「아니요」. */
+  lastReason?: { version: number; reason: string; same: boolean }
+  /** W60m: the painted cells put back on the cuts after the last rebuild, and those that could not go back. */
+  handCarried?: { cells: number; lost: number }
   /** Made from a library motion (M10d). */
   model?: {
     motionId: string
@@ -403,7 +426,7 @@ export const MOTIONS_IPC = {
   fromModel: 'motions:from-model', takeModel: 'motions:take-model', buildPastReview: 'motions:build-past-review',
   attachShort: 'motions:attach-short',
   pick: 'motions:pick', resumePick: 'motions:resume-pick', tryCut: 'motions:try-cut', keyEdit: 'motions:key-edit',
-  heldArm: 'motions:held-arm'
+  heldArm: 'motions:held-arm', chooseHand: 'motions:choose-hand', rebuildOld: 'motions:rebuild-old'
 } as const
 
 /** 「새 판 받기」: the conflicts left to choose (nothing changed then), or the changed view and what changed. */
@@ -436,6 +459,13 @@ export interface AixelMotionsApi {
   keyEdit(target: AssetTarget, doc: MotionDoc): Promise<string>
   /** M51 「들고 있는 팔」: keeps the choice on the character. */
   heldArm(target: AssetTarget, arm: HeldArm): Promise<void>
+  /** W60m 「고른 대로 정하기」: keeps the painted cells of the parts in `keep` over the new 기준 (shape ids). */
+  chooseHand(target: StageTarget, keep: string[]): Promise<MotionView>
+  /**
+   * W60m 「새 기준으로 다시 짓기」: each motion built on an older 기준 그림 is moved to the newest one, built and taken,
+   * one after another in the main process; review and confirm stay with the person. Returns at once.
+   */
+  rebuildOld(target: AssetTarget, worker: RunWorker): Promise<void>
 }
 
 /** W56a: the app's own build of a 기본 동작 (no AI before it: its 자세 검토 runs after the cuts are taken, as a note). */

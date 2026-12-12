@@ -545,7 +545,7 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
       {!part ? <>
         {plan ? <div className="mq-group" role="group" aria-label="몸 틀">
           <span className="mq-group-label">몸 틀</span>
-          <p className="dim-text pm-why">{plan.name} · {plan.newer ? `몸 틀 v${plan.newer}가 있음 · 「더 보기」에서 받습니다` : '이 틀의 최신 판'}</p>
+          <p className="dim-text pm-why">{plan.name} · {plan.newer ? `몸 틀 ${plan.newer}판이 있음 · 「더 보기」에서 받습니다` : '이 틀의 최신 판'}</p>
         </div> : null}
         <div className="mq-group">
           <span className="mq-group-label">체형 · 바꾸면 몸 높이를 1로 다시 맞춤</span>
@@ -588,7 +588,7 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
 
   // ── 머리글, 아래 줄 ──
 
-  const versionWords = view?.version ? `확정한 판 v${view.version}` : '확정한 판 없음'
+  const versionWords = view?.version ? `확정한 ${view.version}판` : '확정한 판 없음'
   const confirmWhy = busy ? '작업본 저장 중입니다.' : !view || !stage ? '단계 상태를 읽는 중입니다.' :
     preview ? '고치던 값을 저장하거나 Esc로 되돌려 주세요.' :
       stage.draft?.documentHash !== view.hash ? '단계 상태를 다시 읽는 중입니다.' : stage.confirmWhy
@@ -660,7 +660,7 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
             <p className="dim-text mq-line">{saveWhy ?? saved ?? '지금 자세를 부위 색과 관절 점으로 저장합니다.'}</p>
           </section>
           {plan ? <section className="mq-more-sec" role="group" aria-label="몸 틀 바꾸기">
-            <span className="mq-group-label">몸 틀 · {plan.name} · {plan.newer ? `몸 틀 v${plan.newer}가 있음` : '이 틀의 최신 판'}</span>
+            <span className="mq-group-label">몸 틀 · {plan.name} · {plan.newer ? `몸 틀 ${plan.newer}판이 있음` : '이 틀의 최신 판'}</span>
             <div className="sc-actions">
               <button type="button" className="ed-btn-sm" disabled={!!editWhy || !plan.newer} title={plan.newer ? undefined : '받을 새 판이 없습니다.'} onClick={() => planAct('takePlan')}>새 판 받기</button>
               <button type="button" className="ed-btn-sm" disabled={!!editWhy || !!plan.copyWhy} title={plan.copyWhy ?? undefined} onClick={() => planAct('copyPlan')}>이 캐릭터용 몸 틀 만들기</button>

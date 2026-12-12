@@ -98,9 +98,9 @@ export function stageSub(stage: StageView): string {
   if (stage.def.candidates && stage.design && stage.design.candidates.length > 0 && stage.state !== 'confirmed') {
     return `시안 ${stage.design.candidates.length}장`
   }
-  if (stage.state === 'confirmed' && version !== null) return `v${version} 확정`
-  if (stage.draft) return version === null ? '작업본 · 확정 전' : `작업본 · v${version} 다음`
-  if (version !== null) return `v${version} 확정`
+  if (stage.state === 'confirmed' && version !== null) return `${version}판 확정`
+  if (stage.draft) return version === null ? '작업본 · 확정 전' : `작업본 · ${version}판 다음`
+  if (version !== null) return `${version}판 확정`
   return '아직 안 함'
 }
 
@@ -123,7 +123,7 @@ export function stageTodo(stage: StageView, run: RunView | null, labels: Map<str
   if (stage.state === 'upstream-changed' && stage.upstream[0]) {
     const change = stage.upstream[0]
     const input = labels.get(change.stageId) ?? change.stageId
-    return `${input}에 새 판 v${change.latest.version} · ${label}에 어느 판을 쓸지 정하세요`
+    return `${input}에 새 ${change.latest.version}판 · ${label}에 어느 판을 쓸지 정하세요`
   }
   if (run?.state === 'queued') return queueWaitText(run.ahead)
   if (run && !isEnded(run)) return `${workerLabel(run.worker)} · ${run.progress.lastLine || '실행 중'}`
@@ -162,7 +162,13 @@ function sceneMotionLeft(stage: StageView, stages: StageView[], runs: RunView[])
 }
 
 /** The library row of a staged asset: the first stage not confirmed yet is the one to work on. */
-export function assetStatus(stages: StageView[], runs: RunView[]): AssetStatus | null {
+/** W60m: 「동작 2개(걷기, 공격)가 옛 기준 그림입니다」, the words for confirmed motions on an older 기준 그림. */
+export function oldMotionsText(names: readonly string[]): string {
+  return `동작 ${names.length}개(${names.join(', ')})가 옛 기준 그림입니다`
+}
+
+/** `oldMotions` (W60m): confirmed motions built on an older 기준 그림; with nothing else to do they are the row's 할 일. */
+export function assetStatus(stages: StageView[], runs: RunView[], oldMotions: readonly string[] = []): AssetStatus | null {
   if (stages.length === 0) return null
   const labels = new Map(stages.map((stage) => [stage.def.id, stage.def.label]))
   // The first stage not confirmed. An empty stage before one that already has work is skipped: a picture
@@ -172,7 +178,8 @@ export function assetStatus(stages: StageView[], runs: RunView[]): AssetStatus |
   const current = stages.find((stage) => stage.state !== 'confirmed' && open(stage))
   if (!current) {
     const last = stages[Math.max(0, lastWorked)]
-    return { stageLabel: '모두 확정', stageSub: `${last.def.label} v${latestVersion(last) ?? 0}`, chip: null, text: '할 일 없음', openStageId: last.def.id }
+    const old = oldMotions.length > 0
+    return { stageLabel: '모두 확정', stageSub: `${last.def.label} ${latestVersion(last) ?? 0}판`, chip: old ? chip('changed') : null, text: old ? oldMotionsText(oldMotions) : '할 일 없음', openStageId: last.def.id }
   }
   const run = stageRun(current, runs)
   return { stageLabel: current.def.label, stageSub: stageSub(current), chip: stageChip(current, run), text: stageTodo(current, run, labels), openStageId: openStageAfter(stages, current, open) }
@@ -389,7 +396,7 @@ export function nameFromRequest(request: string): string {
 
 /** The motion screen's line after confirming. */
 export function motionConfirmedText(name: string, version: number | null): string {
-  return version === null ? `${name}을(를) 확정했습니다.` : `${name} v${version}${josa(version, '을', '를')} 확정했습니다.`
+  return version === null ? `${name}을(를) 확정했습니다.` : `${name} ${version}판을 확정했습니다.`
 }
 
 export { josa }

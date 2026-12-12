@@ -202,6 +202,14 @@ describe.skipIf(!pythonPath)('M6a Python과 효과 시트', () => {
     expect(result.result.prop).toMatchObject({ anchor: [16, 32], collision: { x: 0, y: 16, width: 32, height: 16 }, light: { radius: 96 } })
     expect(result.result.suggestedCollision).toEqual({ x: 13, y: 29, width: 6, height: 3 })
 
+    const off = await runKindPython(await tempDir(), {
+      mode: 'prop', sourceHash: 'prop-hash', args: { light: null },
+      spec: { kind: 'prop', char: 'prop', prop: { footprint: [2, 1], tileSize: 16, heightAllowance: 1, shadow: false, view: 'side',
+        light: { color: 'warm', range: 'medium' } }, criteria }
+    }, { 'picture.png': output }, { pythonPath, resourceRoot })
+    expect(off.result.prop).not.toHaveProperty('light')
+    expect(off.checks.some(({ id }) => id === 'light')).toBe(false)
+
     // The same prop lifted 2px off the floor: 05 finishing blocks it on floor contact.
     const floating = blankImage(floor.width, floor.height)
     for (let y = 2; y < floor.height; y++) for (let x = 0; x < floor.width; x++) {

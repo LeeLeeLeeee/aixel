@@ -1,3 +1,5 @@
+import { RESTART_RUN_STAGES, type RigChainStage } from '../../shared/rigChain'
+export { missingRequestedWeapon } from '../../shared/rigChain'
 import type { InputVersionRef, StageGraph, StageVersionRow, StageView, UpstreamChange } from '../../shared/stages'
 import type { RunResult, RunView } from '../../shared/runs'
 import { DIRECTIONS_STAGE, RIG_STAGES } from '../../shared/rig'
@@ -5,7 +7,7 @@ import { MANNEQUIN_REASON_CHECKS, MANNEQUIN_STAGE } from '../../shared/mannequin
 import { PAINT_EDITOR_STAGE } from '../../shared/paintEditor'
 import { SCENE_METHOD, SCENE_STAGES } from '../../shared/scene'
 import { wordJosa } from '../../shared/korean'
-import { designBatch, elapsedText, frameTimeChange, isEnded, josa, lastStoppedRun, nextVersion, queueWaitText, ro, stageRun, workerLabel } from './words'
+import { designBatch, elapsedText, frameTimeChange, isEnded, josa, lastStoppedRun, nextVersion, queueWaitText, stageRun, workerLabel } from './words'
 
 // The stage screen's judgement without React: what kind of stage this is, where its runs stand, and the words and
 // next step that follow. StageScreen gathers the values with hooks and draws; the order of every `if` here is the
@@ -76,7 +78,7 @@ export function stageTraits(graph: StageGraph, def: StageView['def']): StageTrai
 
 export function refText(ref: Pick<InputVersionRef, 'stageId' | 'version'> | null | undefined, labels: Map<string, string>): string | null {
   if (!ref) return null
-  return `${labels.get(ref.stageId) ?? ref.stageId} v${ref.version}`
+  return `${labels.get(ref.stageId) ?? ref.stageId} ${ref.version}판`
 }
 
 export function isLatestDraft(stage: StageView, latest: StageVersionRow): boolean {
@@ -161,17 +163,17 @@ export function titleLine(s: StageSituation): string {
   const { stage, latest, next } = s
   if (stage.def.candidates) {
     const n = stage.design?.candidates.length ?? 0
-    if (s.sameAsLatest && latest) return `시안 ${n}장 · 고른 시안이 v${latest.version}${ro(latest.version)} 확정됐습니다`
-    return n > 0 ? `시안 ${n}장 · 하나를 골라 확정하면 ${stage.def.label} v${next}${josa(next, '이', '가')} 됩니다` : '아직 시안이 없습니다'
+    if (s.sameAsLatest && latest) return `시안 ${n}장 · 고른 시안이 ${latest.version}판으로 확정됐습니다`
+    return n > 0 ? `시안 ${n}장 · 하나를 골라 확정하면 ${stage.def.label} ${next}판이 됩니다` : '아직 시안이 없습니다'
   }
   if (s.scriptWaiting) return '스크립트 결과 · 확인하고 받아들이거나 버려 주세요'
-  if (s.sameAsLatest && latest) return `v${latest.version} 확정 · 작업본이 확정 판과 같습니다`
+  if (s.sameAsLatest && latest) return `${latest.version}판 확정 · 작업본이 확정 판과 같습니다`
   if (stage.draft) {
     const startedFrom = stage.draft.startedFrom ?? null
-    const from = startedFrom && startedFrom.stageId === stage.def.id ? `v${startedFrom.version}에서 이어 고치는 중` : `${refText(startedFrom, s.labels) ?? '빈 그림'}에서 시작`
-    return `작업본 · ${from} · 확정하면 v${next}${josa(next, '이', '가')} 됩니다`
+    const from = startedFrom && startedFrom.stageId === stage.def.id ? `${startedFrom.version}판에서 이어 고치는 중` : `${refText(startedFrom, s.labels) ?? '빈 그림'}에서 시작`
+    return `작업본 · ${from} · 확정하면 ${next}판이 됩니다`
   }
-  return latest ? `v${latest.version} 확정` : '아직 결과 없음'
+  return latest ? `${latest.version}판 확정` : '아직 결과 없음'
 }
 
 /** The line under the title: a message the screen was given, else what the runs and the input say. */
@@ -193,7 +195,7 @@ export function messageLine(s: StageSituation, message: string | null, runs: Run
   if (s.upstreamShown && s.upstream) {
     const c = s.upstream
     const name = s.labels.get(c.stageId) ?? c.stageId
-    return `${name}에 새 판 v${c.latest.version}${josa(c.latest.version, '이', '가')} 생겼습니다. ${frameTimeChange(c) ? `${frameTimeChange(c)}. ` : ''}지금 ${stage.def.label}${wordJosa(stage.def.label, '은', '는')} ${name} v${c.used.version}${ro(c.used.version)} 만든 것입니다. 그대로 쓸지, v${c.latest.version}에서 다시 시작할지 고르세요.`
+    return `${name}에 새 ${c.latest.version}판이 생겼습니다. ${frameTimeChange(c) ? `${frameTimeChange(c)}. ` : ''}지금 ${stage.def.label}${wordJosa(stage.def.label, '은', '는')} ${name} ${c.used.version}판으로 만든 것입니다. 그대로 쓸지, ${c.latest.version}판에서 다시 시작할지 고르세요.`
   }
   if (stopped?.state === 'canceled') {
     if (stage.methodScript) return `실행 ${stopped.number}${josa(stopped.number, '을', '를')} 취소했습니다. 작업본은 그대로입니다.`
@@ -216,17 +218,17 @@ export function confirmText(s: StageSituation, offWords: string): string {
   if (stage.def.candidates) {
     const picked = stage.design?.candidates.find((c) => c.id === stage.design?.pickedId)
     return picked
-      ? `시안 ${picked.number}${josa(picked.number, '을', '를')} 확정하면 ${stage.def.label} v${next}${josa(next, '이', '가')} 되고 ${traits.paint ? '다듬기를' : '픽셀 단계를'} 시작할 수 있습니다. 다른 시안은 지우지 않습니다.`
+      ? `시안 ${picked.number}${josa(picked.number, '을', '를')} 확정하면 ${stage.def.label} ${next}판이 되고 ${traits.paint ? '다듬기를' : '픽셀 단계를'} 시작할 수 있습니다. 다른 시안은 지우지 않습니다.`
       : '시안을 하나 고르면 확정할 수 있습니다.'
   }
   if (traits.scene) {
     const after = traits.sceneRender ? '다른 에셋을 만들 때 시작할 그림으로 고를 수 있습니다.'
       : traits.sceneMotion ? '라이브러리에 보관하며, 게임에는 보내지 않습니다.' : '다음 단계가 이 판을 이어서 씁니다.'
-    return `확정하면 ${stage.def.label} v${next}${josa(next, '이', '가')} 됩니다. ${after} AI와 스크립트는 판을 스스로 확정하지 않습니다.${offWords}`
+    return `확정하면 ${stage.def.label} ${next}판이 됩니다. ${after} AI와 스크립트는 판을 스스로 확정하지 않습니다.${offWords}`
   }
   const nextLabel = stage.def.autoNext ? s.labels.get(stage.def.autoNext) ?? stage.def.autoNext : ''
-  if (stage.def.autoNext) return `확정하면 ${stage.def.label} v${next}${josa(next, '이', '가')} 되고 ${nextLabel}${wordJosa(nextLabel, '이', '가')} 대기열에 들어갑니다.${offWords}`
-  return `확정하면 ${stage.def.label} v${next}${josa(next, '이', '가')} 됩니다. AI와 스크립트는 판을 스스로 확정하지 않습니다.${offWords}`
+  if (stage.def.autoNext) return `확정하면 ${stage.def.label} ${next}판이 되고 ${nextLabel}${wordJosa(nextLabel, '이', '가')} 대기열에 들어갑니다.${offWords}`
+  return `확정하면 ${stage.def.label} ${next}판이 됩니다. AI와 스크립트는 판을 스스로 확정하지 않습니다.${offWords}`
 }
 
 /**
@@ -238,6 +240,10 @@ export type NextStep = { primary: boolean; edit: boolean } & (
   /** `plain`: the result can be taken here; blocked rig or finishing values take 「칸만 받기」 on the result card. */
   | { kind: 'review'; run: RunView; plain: boolean }
   | { kind: 'upstream' }
+  /** W60l: the person chose 「다시 시작」 from a new input and nothing runs it yet. */
+  | { kind: 'restart-run' }
+  /** W60l: 모형, 관절 or 부위 are behind a new 손질: 「뒤 단계 이어서 다시 만들기」. */
+  | { kind: 'rig-chain'; behind: RigChainStage[] }
   | { kind: 'pick-candidate' }
   | { kind: 'place-joints' }
   | { kind: 'first-run' }
@@ -248,7 +254,7 @@ export type NextStep = { primary: boolean; edit: boolean } & (
   /** `justTaken`: right after 받아들이기, the to-do says where the result went (U2 6). */
   | { kind: 'confirm'; justTaken: RunView | null }
   /** `motionFirst`: 2판 2-3, the character's last stage with no confirmed motion: 「동작 만들기」 is the orange button. */
-  | { kind: 'send'; version: StageVersionRow; sent: StageVersionRow['exportVersion']; motionFirst: boolean }
+  | { kind: 'send'; version: StageVersionRow; sent: StageVersionRow['exportVersion']; motionFirst: boolean; oldMotions: readonly string[] }
   | { kind: 'confirmed'; latest: StageVersionRow; renderDone: boolean }
 )
 
@@ -265,6 +271,12 @@ export interface NextStepInput {
   canEdit: boolean
   /** The character has a confirmed motion; null while the motion list is read (or for other assets). */
   hasMotion?: boolean | null
+  /** W60l: the rig stages behind the newest 손질 (RigChainCard.useRigChainBehind). */
+  rigChain?: RigChainStage[]
+  /** W60l 리뷰 5: the stage the chain is waiting on an answer for (RigChainCard.rigChainAsked). */
+  rigChainAsked?: string | null
+  /** W60m: confirmed motions built on an older 기준 그림 (names), read with `hasMotion`. */
+  oldMotions?: readonly string[]
 }
 
 /** M50: the 모형 checks that stop confirming because the legs do not lie on the picture (the draft's, or the confirmed one's). */
@@ -284,7 +296,19 @@ export function nextStep(s: StageSituation, input: NextStepInput): NextStep | nu
     const plain = !traits.scene && !traits.paintRefine && !!result && !input.resultError && !result.rig?.blocked && (result.finish?.takeable ?? true)
     return { kind: 'review', run, plain, primary: plain, edit: false }
   }
+  // W60l: 손질 confirmed, or a later rig stage asking about its new input: the chain makes 모형, 관절 and 부위 again.
+  const behind = input.rigChain ?? []
+  // 부위 still confirmed on the old 관절 is behind too: the asset opens there, so its 「게임에 보냈습니다」 gives way to the chain.
+  const behindHere = behind.includes(stage.def.id as RigChainStage)
+  const chainHere = behind.length > 0 && !s.going && !s.waiting && (stage.def.id === '04-touch' ? s.sameAsLatest
+    : behindHere && (stage.state === 'upstream-changed' || stage.state === 'confirmed' || (stage.def.id !== '06-parts' && !!stage.restartPending)))
+  // The chain asked here and the answer is not in: the card stays, whatever the stage's state is now.
+  const askedHere = behindHere && input.rigChainAsked === stage.def.id && !s.going && !s.waiting
+  if (chainHere || askedHere) return { kind: 'rig-chain', behind, primary: true, edit: false }
   if (stage.state === 'upstream-changed') return { kind: 'upstream', primary: false, edit: false }
+  // W60l (중 2): 「다시 시작」 chosen and its run not going (the app starts it right away on 관절 and 부위; this is the way
+  // back when it could not): the to-do runs it, under the same 「실행」 as a first run.
+  if (stage.restartPending && RESTART_RUN_STAGES.has(stage.def.id) && !s.going && !s.waiting) return { kind: 'restart-run', primary: true, edit: false }
   if (stage.def.candidates && stage.design?.candidates.length && !stage.design.pickedId) return { kind: 'pick-candidate', primary: false, edit: false }
   const { jointsRun } = input
   if (traits.aiJoints && stage.draft && !s.isLatest && !(jointsRun?.state === 'done' && jointsRun.decision === 'accepted')) {
@@ -304,9 +328,12 @@ export function nextStep(s: StageSituation, input: NextStepInput): NextStep | nu
   if (s.sendable) {
     const sent = s.sendable.exportVersion
     const motionFirst = !s.following && input.hasMotion === false
-    return { kind: 'send', version: s.sendable, sent, motionFirst, primary: !sent || !!s.following || motionFirst, edit: false }
+    const oldMotions = s.following ? [] : input.oldMotions ?? []
+    return { kind: 'send', version: s.sendable, sent, motionFirst, oldMotions, primary: !sent || !!s.following || motionFirst || oldMotions.length > 0, edit: false }
   }
-  if (s.sameAsLatest && s.latest) {
+  // 끝 확인 1: a run whose result is the newest version as it is (the draft matches it, though it is 「검토」): the
+  // same card as a confirmed stage, so 「할 일」 is not empty.
+  if ((s.sameAsLatest || (s.isLatest && stage.state === 'review' && !s.going && !s.waiting)) && s.latest) {
     // 04 렌더: the screen's orange button is 「이 그림으로 픽셀 캐릭터 만들기」 under the picture.
     const renderDone = traits.sceneRender
     return { kind: 'confirmed', latest: s.latest, renderDone, primary: !!s.following && !renderDone, edit: false }

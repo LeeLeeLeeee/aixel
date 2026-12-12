@@ -205,7 +205,7 @@ export function finishProblem(doc: PixelDocument, finish: KindFinish, panel: Kin
     const problem = edgeProblem(doc, finish.anchor, '기준점') ?? boxProblem(doc, finish.collision)
     if (problem || !finish.light) return problem
     if (!isHexColor(finish.light.color)) return '빛 색은 #rrggbb(소문자) 꼴이어야 합니다'
-    if (!(finish.light.radius > 0)) return '빛 반지름은 0보다 커야 합니다'
+    if (!Number.isFinite(finish.light.radius) || finish.light.radius <= 0) return '빛 반지름은 0보다 커야 합니다'
     return edgeProblem(doc, finish.light.at, '빛 자리')
   }
   if (finish.kind === 'effect') return edgeProblem(doc, finish.anchor, '기준점')

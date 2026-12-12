@@ -143,11 +143,14 @@ function SettingsPanel({ onClose }: { onClose: () => void }): React.JSX.Element 
       </div>
       {draft && settings ? (
         <>
-          <label className="field-label" htmlFor="python-path">
-            Python 경로 (픽셀, 정리 스크립트)
-          </label>
-          <input id="python-path" className="input" value={draft.pythonPath} onChange={(e) => setEdited({ ...draft, pythonPath: e.target.value })} disabled={saving} />
-          <p className="hint">{python === null ? 'Python을 확인하는 중입니다…' : python.ok ? `쓸 수 있음 · ${python.version}` : `쓸 수 없음 · ${python.error}`}</p>
+          <details key={python?.ok === true ? 'ready' : 'check'} open={python?.ok === false}>
+            <summary>자세히</summary>
+            <label className="field-label" htmlFor="python-path">
+              Python 경로 (픽셀, 정리 스크립트)
+            </label>
+            <input id="python-path" className="input" value={draft.pythonPath} onChange={(e) => setEdited({ ...draft, pythonPath: e.target.value })} disabled={saving} />
+            <p className="hint">{python === null ? 'Python을 확인하는 중입니다…' : python.ok ? `쓸 수 있음 · ${python.version}` : `쓸 수 없음 · ${python.error}`}</p>
+          </details>
           <label className="check-line">
             <input type="checkbox" checked={draft.agyDraw} onChange={(e) => setEdited({ ...draft, agyDraw: e.target.checked })} disabled={saving} />
             그림 요청에 agy 쓰기 (끄면 실행 고르기에서 agy가 빠집니다)

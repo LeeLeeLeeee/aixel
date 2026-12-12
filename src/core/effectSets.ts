@@ -140,11 +140,19 @@ export async function effectSetView(lib: Library, setId: string): Promise<Effect
   }
 }
 
-export async function listEffectSets(lib: Library): Promise<EffectSetSummary[]> {
+async function effectSetIds(lib: Library): Promise<string[]> {
   const dir = effectSetsDir(lib)
-  if (!(await exists(dir))) return []
+  return await exists(dir) ? (await readdir(dir)).filter((name) => SET_ID.test(name)) : []
+}
+
+export async function listEffectSetFiles(lib: Library): Promise<EffectSetFile[]> {
+  const files = await Promise.all((await effectSetIds(lib)).map((id) => readEffectSetFile(lib, id).catch(() => null)))
+  return files.filter((file) => file !== null)
+}
+
+export async function listEffectSets(lib: Library): Promise<EffectSetSummary[]> {
   const out: EffectSetSummary[] = []
-  for (const id of (await readdir(dir)).filter((name) => SET_ID.test(name))) {
+  for (const id of await effectSetIds(lib)) {
     try {
       const view = await effectSetView(lib, id)
       out.push({

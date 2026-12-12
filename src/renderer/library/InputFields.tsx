@@ -1,3 +1,4 @@
+import { PROP_FINISH_STAGE } from '../../shared/kinds'
 import type { AssetInputChoice, AssetOutputChoice, PictureSet, PictureSetDirection, PictureSetPick } from '../../shared/assetInputs'
 import type { InputVersionRef } from '../../shared/stages'
 
@@ -8,6 +9,8 @@ export type PictureSetFields = Pick<PictureSet, 'baseDirection' | 'loop'> & {
 export interface DesignSelection {
   choice: AssetInputChoice
   set: PictureSetFields
+  propPicture?: boolean
+  propPalette?: string[]
 }
 
 export function allPictures(set: PictureSetFields, design: PictureSetPick['design'] = { direction: set.baseDirection, frame: 0 }): PictureSetPick {
@@ -57,8 +60,8 @@ function versionKey(ref: InputVersionRef): string {
 export function DesignInput({ outputs, selected, onChange }: { outputs: AssetOutputChoice[]; selected: DesignSelection | null; onChange: (value: DesignSelection | null) => void }) {
   const choice = selected?.choice
   const value = choice ? versionKey(choice.version) : ''
-  const sets = outputs.flatMap(({ assetId, name, output, version }) =>
-    output?.shape === 'picture-set' && version ? [{ assetId, name, set: output.set, version, key: versionKey(version) }] : [])
+  const sets = outputs.flatMap(({ assetId, name, output, version, kind, propPalette }) =>
+    output?.shape === 'picture-set' && version ? [{ assetId, name, set: output.set, version, propPalette, propPicture: kind === 'prop' && version.stageId === PROP_FINISH_STAGE, key: versionKey(version) }] : [])
   const pinned = choice && !sets.some((row) => row.key === value) ? choice : null
   return <div className="kind-fields">
     <label htmlFor="new-design-source">시작할 그림</label>
@@ -66,13 +69,13 @@ export function DesignInput({ outputs, selected, onChange }: { outputs: AssetOut
       if (event.target.value === value) return
       const row = sets.find(({ key }) => key === event.target.value)
       if (!row) return onChange(null)
-      onChange({ choice: { slot: 'design', assetId: row.assetId, name: row.name, version: row.version, pick: allPictures(row.set) }, set: row.set })
+      onChange({ choice: { slot: 'design', assetId: row.assetId, name: row.name, version: row.version, pick: allPictures(row.set) }, set: row.set, propPicture: row.propPicture, propPalette: row.propPalette })
     }}>
       <option value="">고르지 않음</option>
-      {pinned ? <option value={value}>{pinned.name ?? pinned.assetId} · v{pinned.version.version}</option> : null}
-      {sets.map(({ key, name, version }) => <option key={key} value={key}>{name} · v{version.version}</option>)}
+      {pinned ? <option value={value}>{pinned.name ?? pinned.assetId} · {pinned.version.version}판</option> : null}
+      {sets.map(({ key, name, version }) => <option key={key} value={key}>{name} · {version.version}판</option>)}
     </select>
-    {selected && selected.choice.pick ? <PicturePickFields set={selected.set} pick={selected.choice.pick}
+    {selected && !selected.propPicture && selected.choice.pick ? <PicturePickFields set={selected.set} pick={selected.choice.pick}
       onPick={(pick) => onChange({ ...selected, choice: { ...selected.choice, pick } })} /> : null}
     {sets.length === 0 && !pinned ? <p className="hint">확정한 그림 세트가 있으면 여기서 고를 수 있습니다.</p> : null}
   </div>

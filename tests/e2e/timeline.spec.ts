@@ -90,7 +90,7 @@ test('timeline picks, draws, puts back, times, duplicates, moves, deletes, plays
     await expect(page.locator('.ed-tl-cutbox')).toHaveCount(8)
     await expect(page.locator('.ed-tl-tag')).toHaveText('걷기 · 반복')
     await expect(page.getByRole('button', { name: '이 컷 되돌리기' })).toBeDisabled()
-    await expect(page.getByText('이 컷의 칸과 시간이 확정한 판 v1과 같습니다', { exact: true })).toBeVisible()
+    await expect(page.getByText('이 컷의 칸과 시간이 확정한 1판과 같습니다', { exact: true })).toBeVisible()
     // The view (timeline and history) comes in one answer, so the history is read in full by now.
     const count = await rows.count()
     expect(count).toBeGreaterThanOrEqual(9)
@@ -107,7 +107,7 @@ test('timeline picks, draws, puts back, times, duplicates, moves, deletes, plays
 
     // 이 컷 되돌리기 puts cut 4 back as v1 has it.
     await page.getByRole('button', { name: '이 컷 되돌리기' }).click()
-    await expect(rows.first()).toContainText('컷 4를 확정한 판 v1대로 되돌림')
+    await expect(rows.first()).toContainText('컷 4를 확정한 1판대로 되돌림')
     await expect(page.getByRole('button', { name: '이 컷 되돌리기' })).toBeDisabled()
 
     // M15c: cut 4's time 150 → 200ms by dragging its right end (5ms a pixel, 10ms steps): one edit, one undo.

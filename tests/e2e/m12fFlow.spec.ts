@@ -63,7 +63,7 @@ test('M12f 늦게 더한 세 방향을 짓고 그림 지적을 남겨 네 방향
       await override.click()
       await expect(override).toBeDisabled()
       expect(await position()).toEqual(before)
-      await expect(page.getByRole('region', { name: '할 일' })).toContainText(/v1에 그림 검사 지적 \d+건을 남긴 채 확정했습니다/)
+      await expect(page.getByRole('region', { name: '할 일' })).toContainText(/1판에 그림 검사 지적 \d+건을 남긴 채 확정했습니다/)
     }
     let { app, page, picker } = await launch()
     try {

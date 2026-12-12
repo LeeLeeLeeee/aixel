@@ -157,8 +157,8 @@ test('M19b: 검사 켜고 끄기 화면', async () => {
       // 3 (second half). The confirm line names what this version records; the version list shows it after.
       await expect(page.getByText('꺼 둔 검사 1개(색 덩어리)도 이 판에 함께 기록합니다', { exact: false }).first()).toBeVisible()
       await shot(page, 'confirm-note')
-      await page.getByRole('button', { name: 'v2로 확정' }).first().click()
-      await expect(page.locator('button.ver-card', { hasText: /^v2/ })).toContainText('꺼 둔 검사 색 덩어리')
+      await page.getByRole('button', { name: '2판으로 확정' }).first().click()
+      await expect(page.locator('button.ver-card', { hasText: /^2판/ })).toContainText('꺼 둔 검사 색 덩어리')
       await shot(page, 'version-off')
       const v2 = JSON.parse(await readFile(join(stage.dir, 'versions', 'v2.json'), 'utf8')) as { checksOff?: string[] }
       expect(v2.checksOff).toEqual(['clusters'])

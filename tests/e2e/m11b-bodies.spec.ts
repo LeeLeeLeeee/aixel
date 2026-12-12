@@ -123,13 +123,13 @@ FAKE_PLAN='${reply}' exec node "${fake}" "$@"
       const card = page.locator('.mannequin-card')
       await expect(card).toContainText('물고기')
       await expect(card).toContainText('탈것')
-      await expect(card.locator('.mannequin-row', { hasText: '용' }).first()).toContainText('라이브러리 · 확정한 판 v1')
+      await expect(card.locator('.mannequin-row', { hasText: '용' }).first()).toContainText('라이브러리 · 확정한 1판')
       await shot(page, '01-body-card')
 
       // 새 캐릭터: 「몸 구조」 lists the plans; a plan puts the 모형 stage in, 직접 구성 takes it out.
       const structure = page.locator('#new-part-rig')
       await expect(structure.locator('option', { hasText: '물고기' })).toHaveCount(1)
-      await expect(structure.locator('option', { hasText: '용 v1 (라이브러리)' })).toHaveCount(1)
+      await expect(structure.locator('option', { hasText: '용 1판 (라이브러리)' })).toHaveCount(1)
       const modelBox = page.getByRole('checkbox', { name: /모형 단계 넣기/ })
       // 리뷰 6: no 몸 구조 moves the fields below it, in a wide and a narrow window.
       for (const width of [1440, 900]) {
@@ -148,7 +148,7 @@ FAKE_PLAN='${reply}' exec node "${fake}" "$@"
       await expect(modelBox).not.toBeChecked()
       await structure.selectOption({ label: '직접 구성 (모형 없음)' })
       await expect(modelBox).toBeDisabled()
-      await structure.selectOption({ label: '용 v1 (라이브러리)' })
+      await structure.selectOption({ label: '용 1판 (라이브러리)' })
       await expect(modelBox).toBeChecked()
       await shot(page, '02-new-character')
 
@@ -156,7 +156,7 @@ FAKE_PLAN='${reply}' exec node "${fake}" "$@"
       await card.locator('.mannequin-row', { hasText: '용' }).first().getByRole('button').click()
       await expect(page.locator('h1')).toHaveText('몸 틀 · 편집기')
       await expect(page.locator('.ed-state')).toHaveText('이미 확정한 판입니다.')
-      await expect(page.locator('.bp-previews')).toContainText('이 틀을 쓰는 캐릭터 1개는 확정해도 지금 읽는 판 그대로입니다: 용 시험 v1')
+      await expect(page.locator('.bp-previews')).toContainText('이 틀을 쓰는 캐릭터 1개는 확정해도 지금 읽는 판 그대로입니다: 용 시험 1판')
       await expect(page.locator('.bp-preview canvas')).toHaveCount(2)
       // M11f: 치수 are the chosen part's.
       await page.locator('.bp-tree .mq-part', { hasText: '목 1' }).click()
@@ -165,7 +165,7 @@ FAKE_PLAN='${reply}' exec node "${fake}" "$@"
       const box = await page.locator('.bp-preview').first().boundingBox()
       await length.getByRole('button', { name: '아주 길게 ×1.5' }).click()
       await expect(length).toContainText('지금 1.5')
-      await expect(page.locator('.ed-state')).toHaveText('확정한 판 v1 · 작업본을 v2로 확정할 수 있습니다')
+      await expect(page.locator('.ed-state')).toHaveText('확정한 1판 · 작업본을 2판으로 확정할 수 있습니다')
       // The previews keep their place while the plan changes.
       expect(await page.locator('.bp-preview').first().boundingBox()).toEqual(box)
       await shot(page, '03-body-plan')
@@ -190,10 +190,10 @@ FAKE_PLAN='${reply}' exec node "${fake}" "$@"
           await button('실행').click()
           await expect(button('받아들이기')).toBeEnabled({ timeout: 180_000 })
           await button('받아들이기').click()
-          await expect(button('v1로 확정')).toBeEnabled({ timeout: 30_000 })
+          await expect(button('1판으로 확정')).toBeEnabled({ timeout: 30_000 })
           await shot(page, `${body.key}-${stageId}`)
           await button('v1로 확정').click()
-          await expect(page.locator(`.strip-box[title="${title}"]`)).toContainText('v1 확정')
+          await expect(page.locator(`.strip-box[title="${title}"]`)).toContainText('1판 확정')
         }
         await page.locator('.crumb-link', { hasText: '라이브러리' }).first().click()
       }
@@ -211,17 +211,17 @@ FAKE_PLAN='${reply}' exec node "${fake}" "$@"
           await new StageStore<PixelDocument>(asset, DIRECTIONS_STAGE).createDraft(doc, 'human', { inputs: [versionRef(asset, parts)], startedFrom: null })
           await button(body.name).click()
           await page.locator('.strip-box[title="방향"]').click()
-          await expect(button('v1로 확정')).toBeEnabled({ timeout: 30_000 })
+          await expect(button('1판으로 확정')).toBeEnabled({ timeout: 30_000 })
           await button('v1로 확정').click()
           await page.locator(`.strip-box[title="${neLabel}"]`).click()
           await expect(page.locator('.stage-title h1')).toHaveText(neLabel)
           await button('실행').click()
           await expect(button('받아들이기')).toBeEnabled({ timeout: 30_000 })
           await button('받아들이기').click()
-          await expect(button('v1로 확정')).toBeEnabled({ timeout: 30_000 })
+          await expect(button('1판으로 확정')).toBeEnabled({ timeout: 30_000 })
           await shot(page, `${body.key}-08-parts-ne`)
           await button('v1로 확정').click()
-          await expect(page.locator(`.strip-box[title="${neLabel}"]`)).toContainText('v1 확정')
+          await expect(page.locator(`.strip-box[title="${neLabel}"]`)).toContainText('1판 확정')
           evidence[`${body.key}-08`] = 'v1 확정'
         } catch (error) {
           evidence[`${body.key}-08`] = await page.locator('body').innerText()
@@ -330,7 +330,7 @@ FAKE_PLAN='${reply}' exec node "${fake}" "$@"
                 continue
               }
               await confirm.click()
-              await expect(page.locator('.motion-status')).toContainText('v1을 확정했습니다.')
+              await expect(page.locator('.motion-status')).toContainText('1판을 확정했습니다.')
               await button('게임에 보내기').click()
               await expect(page.locator('.motion-status')).toContainText('내보내기 폴더에 썼습니다.')
               evidence[title] = '동작 v1 확정 · 묶음 보냄'

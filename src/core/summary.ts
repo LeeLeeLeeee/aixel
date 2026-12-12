@@ -1,6 +1,7 @@
 import { openAsset, type AssetHandle, type AssetKind } from './asset'
 import { listAssetIds, assetProfileState, paletteWarning, profileText, type Library } from './library'
 import { assetPaletteState } from './palette'
+import { listEffectSetFiles } from './effectSets'
 import { getMethod } from './method'
 import { PICTURE_SET_METHOD, PICTURE_SET_STAGE, PICTURE_SET_SEND_WHY } from './methods/pictureSet'
 import { SCENE_METHOD } from '../shared/scene'
@@ -8,7 +9,8 @@ import { sendCount } from '../shared/api'
 import { SCENE_SEND_WHY } from '../shared/sceneEditor'
 import { lastExport } from './sendToGame'
 import { documentHash, StageStore } from './stage'
-import { exportStageOf, stageGraph } from './stages/kinds'
+import { exportStageOf, readTileRequest, stageGraph } from './stages/kinds'
+import { oldBaseMotions } from './stages/motions'
 import type { StageId } from '../shared/stages'
 import { KIND_STAGE_LABELS } from '../shared/kinds'
 import { RIG_STAGE_LABELS } from '../shared/rig'
@@ -44,18 +46,44 @@ export interface AssetSummary {
   profileChanged: boolean
   /** M26 (design 5절): the palette warning, or null when the asset's library palette is unchanged or it has none. */
   paletteText: string | null
+  /** W60m: confirmed motions built on an older 기준 그림 (their names), empty when none. */
+  oldMotions: string[]
   problem: string | null
 }
 
 export async function summarizeAssets(lib: Library): Promise<AssetSummary[]> {
-  const ids = await listAssetIds(lib)
-  const rows = await Promise.all(ids.map((id) => summarize(lib, id)))
+  const [ids, sets] = await Promise.all([listAssetIds(lib), listEffectSetFiles(lib)])
+  const parents = new Map<string, Set<string>>()
+  const include = (id: string, label: string): void => {
+    const labels = parents.get(id) ?? new Set<string>()
+    labels.add(label)
+    parents.set(id, labels)
+  }
+  for (const set of sets) {
+    for (const ref of Object.values(set.phases)) {
+      if (ref) include(ref.assetId, `묶음 ${set.name} 안`)
+    }
+  }
+  const rows = await Promise.all(ids.map((id) => summarize(lib, id, include)))
+  for (const row of rows) {
+    if (row.exportText !== '아직 안 보냄' || (row.kind !== 'material' && row.kind !== 'effect')) continue
+    const labels = parents.get(row.assetId)
+    if (labels) row.exportText = `${[...labels].sort((a, b) => a.localeCompare(b, 'ko')).join(' · ')} · 따로 보낼 필요 없음`
+  }
   return rows.sort((a, b) => a.name.localeCompare(b.name, 'ko'))
 }
 
-async function summarize(lib: Library, assetId: string): Promise<AssetSummary> {
+async function summarize(lib: Library, assetId: string, include: (id: string, label: string) => void): Promise<AssetSummary> {
   try {
     const asset = await openAsset(lib, assetId)
+    if (asset.meta.kind === 'tileset') {
+      const tile = await readTileRequest(asset)
+      if (tile?.settings.kind === 'tileset') {
+        for (const side of [tile.settings.tileset.upper, tile.settings.tileset.lower]) {
+          if (side.source === 'asset') include(side.assetId, `타일셋 ${asset.meta.name}에 들어감`)
+        }
+      }
+    }
     const method = getMethod(asset.meta.method)
     const exportStage = await exportStageOf(asset)
     const stage = new StageStore(asset, exportStage)
@@ -90,6 +118,7 @@ async function summarize(lib: Library, assetId: string): Promise<AssetSummary> {
       profileText: profileText(profile),
       profileChanged: profile.state !== 'none' && profile.state !== 'same',
       paletteText: paletteWarning(palette),
+      oldMotions: Object.keys(asset.meta.motions).length ? (await oldBaseMotions(asset)).map(({ label }) => label) : [],
       problem: null
     }
   } catch (error) {
@@ -109,6 +138,7 @@ async function summarize(lib: Library, assetId: string): Promise<AssetSummary> {
       profileText: null,
       profileChanged: false,
       paletteText: null,
+      oldMotions: [],
       problem: error instanceof Error ? error.message : String(error)
     }
   }
@@ -159,8 +189,8 @@ async function currentStage(asset: AssetHandle, exportStage: StageId, version: n
 
 function stateText(version: number | null, versionHash: string | null, draftHash: string | null): string {
   if (version === null) return draftHash === null ? '빈 에셋' : '작업본 · 확정 전'
-  if (draftHash === null || draftHash === versionHash) return `v${version} 확정`
-  return `v${version} 확정 · 작업본에 고친 것 있음`
+  if (draftHash === null || draftHash === versionHash) return `${version}판 확정`
+  return `${version}판 확정 · 작업본에 고친 것 있음`
 }
 
 /**

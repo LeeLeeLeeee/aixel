@@ -46,7 +46,7 @@ test('한 색 여러 장 이펙트를 확정한 뒤 보내면 안내가 뜨고 �
       await page.getByRole('button', { name: '흰 섬광', exact: true }).click()
       await page.locator('.strip-box[title="마무리"]').click()
       const card = page.locator('.confirm-card')
-      const confirm = card.getByRole('button', { name: 'v1로 확정', exact: true })
+      const confirm = card.getByRole('button', { name: '1판으로 확정', exact: true })
       await expect(confirm).toBeEnabled()
       await confirm.click()
       const send = card.getByRole('button', { name: '게임에 보내기', exact: true })

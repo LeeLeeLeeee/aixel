@@ -36,7 +36,7 @@ export function useDraftEditor<Target extends EditorTarget, View extends DraftVi
   const run = runs.find((item) => item.state === 'queued' || item.state === 'running' || item.decision === 'waiting') ?? runs[0]
   const runWords = !run ? '' : run.state === 'queued' ? 'AI 대기 중' : run.state === 'running' ? 'AI 실행 중' :
     run.state === 'done' && run.decision === 'waiting' ? 'AI 결과 대기 중' : run.state === 'failed' ? 'AI 실행 실패' : ''
-  const versionWords = view?.version ? `확정한 판 v${view.version}` : '확정한 판 없음'
+  const versionWords = view?.version ? `확정한 ${view.version}판` : '확정한 판 없음'
   const confirmWhy = draftConfirmWhy(busy, seenHash, stage, pending)
 
   const publish = useCallback(async (snapshot?: View): Promise<void> => {

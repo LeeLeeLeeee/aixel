@@ -104,7 +104,10 @@ export async function prepareKindPython(prepared: PreparedStageRun, document: Pi
   if (settings.kind === 'prop') {
     const { footprint, ...prop } = settings.prop
     spec = { kind: 'prop', char: 'prop', prop: { ...prop, footprint: [footprint.cols, footprint.rows], exitFrame: prop.exitFrame || undefined, light: prop.light ?? undefined }, criteria }
-    if (finish?.kind === 'prop') Object.assign(args, { anchor: xy(finish.anchor), collision: finish.collision, lightAt: finish.light ? xy(finish.light.at) : undefined })
+    if (finish?.kind === 'prop') Object.assign(args, {
+      anchor: xy(finish.anchor), collision: finish.collision,
+      light: finish.light ? { ...finish.light, at: xy(finish.light.at) } : null
+    })
   } else {
     const { size, held, madeFor } = settings.item
     spec = { kind: 'item', char: 'item', item: { size, held }, criteria }

@@ -789,7 +789,7 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, onBack }: {
       <label className="pm-inline">모형
         <select value={previewModel?.assetId ?? ''} aria-label="미리보기 모형" onChange={(e) => setPreviewId(e.target.value || null)}>
           <option value="">{template.label} 기본 체형</option>
-          {previews.filter((p) => samePlan(p.fit, ref)).map((p) => <option key={p.assetId} value={p.assetId}>{p.name} · 모형 v{p.version}</option>)}
+          {previews.filter((p) => samePlan(p.fit, ref)).map((p) => <option key={p.assetId} value={p.assetId}>{p.name} · 모형 {p.version}판</option>)}
         </select>
       </label>
     </footer>
@@ -815,7 +815,7 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, onBack }: {
   const confirmWhy = busy ? '저장 중입니다.' : !view ? '읽는 중입니다.' : preview ? '고치던 값을 저장하거나 Esc로 되돌려 주세요.' : view.confirmWhy
   const undoWhy = busy ? '저장 중입니다.' : !view?.undoReason ? '되돌릴 편집이 없습니다.' : null
   const redoWhy = busy ? '저장 중입니다.' : !view?.redoReason ? '다시 할 편집이 없습니다.' : null
-  const versionWords = view?.version ? `확정한 판 v${view.version}` : '확정한 판 없음'
+  const versionWords = view?.version ? `확정한 ${view.version}판` : '확정한 판 없음'
   function key(event: React.KeyboardEvent): void {
     const typing = /^(INPUT|TEXTAREA|SELECT)$/.test((event.target as HTMLElement).tagName)
     if (event.key === 'Escape' && !typing && preview) {
@@ -943,7 +943,7 @@ function TemplateNote({ doc, disabled, onRemake }: { doc: MotionDoc; disabled: b
   const values = template && doc.from ? valueLine(template, doc.from.values) : ''
   return (
     <div className="pm-template-note" role="group" aria-label="동작 틀 값">
-      <p className="dim-text pm-history">{template ? `동작 틀 「${template.label}」 v${template.version} · ${values}` : `이 앱에 없는 동작 틀 ${doc.from?.template ?? ''}에서 만든 동작입니다.`}</p>
+      <p className="dim-text pm-history">{template ? `동작 틀 「${template.label}」 ${template.version}판 · ${values}` : `이 앱에 없는 동작 틀 ${doc.from?.template ?? ''}에서 만든 동작입니다.`}</p>
       {follows ? null : <p className="dim-text pm-history">고정 컷을 손으로 고쳐 값 조절을 껐습니다.</p>}
       {follows || !remade ? null : <button type="button" className="ed-btn-sm" disabled={disabled} onClick={() => onRemake(remade)}>값으로 다시 만들기</button>}
     </div>

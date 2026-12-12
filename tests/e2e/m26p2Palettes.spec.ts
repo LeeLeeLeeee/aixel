@@ -34,7 +34,7 @@ test('palette card and editor: v2 after a color edit, same version on a rename, 
     // The editor: 「라이브러리 › 팔레트 › 숲」, the empty palette's two colors.
     await expect(page.locator('h1')).toHaveText('숲')
     await expect(page.locator('.top')).toContainText('팔레트')
-    await expect(page.locator('.sub')).toContainText('v1 · 2색')
+    await expect(page.locator('.sub')).toContainText('1판 · 2색')
     const first = await swatches(page)
     expect(first).toHaveLength(2)
 
@@ -53,27 +53,27 @@ test('palette card and editor: v2 after a color edit, same version on a rename, 
 
     // Saving the changed colors shows who is told, then the second press saves v2.
     const save = page.locator('button.pal-save')
-    await expect(save).toHaveText('저장 → v2')
+    await expect(save).toHaveText('저장 → 2판')
     await save.click()
     const note = page.locator('.pal-note')
-    await expect(note).toContainText(/v1 → v2, 바뀐 색 \d+개, 이 팔레트를 쓰는 에셋 0개에 알림이 뜹니다/)
+    await expect(note).toContainText(/1판 → 2판, 바뀐 색 \d+개, 이 팔레트를 쓰는 에셋 0개에 알림이 뜹니다/)
     if (shots) await page.screenshot({ path: join(shots, '2-editor-preview.png') })
     await save.click()
-    await expect(note).toContainText('v2로 저장했습니다')
-    await expect(page.locator('.sub')).toContainText('v2 · 3색')
+    await expect(note).toContainText('2판으로 저장했습니다')
+    await expect(page.locator('.sub')).toContainText('2판 · 3색')
 
     // A new name alone saves under 「저장」 and keeps v2.
     await page.getByLabel('팔레트 이름').fill('숲 팔레트')
     await expect(save).toHaveText('저장')
     await save.click()
-    await expect(note).toContainText('판은 v2 그대로')
+    await expect(note).toContainText('판은 2판 그대로')
     await expect(page.locator('h1')).toHaveText('숲 팔레트')
 
     // The card shows the new name and v2.
     await page.locator('.top').getByRole('button', { name: '라이브러리' }).click()
     await page.getByRole('tab', { name: '팔레트', exact: true }).click()
     await expect(card.locator('.pal-row')).toContainText('숲 팔레트')
-    await expect(card.locator('.pal-row')).toContainText('v2 · 3색 · 쓰는 에셋 0 · 게임 0')
+    await expect(card.locator('.pal-row')).toContainText('2판 · 3색 · 쓰는 에셋 0 · 게임 0')
     if (shots) await card.screenshot({ path: join(shots, '1-card.png') })
 
     // The character is made with the palette (its request keeps a copy); deleting it is refused with that asset named.
@@ -88,7 +88,7 @@ test('palette card and editor: v2 after a color edit, same version on a rename, 
     await expect(page.getByRole('region', { name: '이 팔레트를 쓰는 에셋' })).toContainText('기사')
     await page.getByRole('button', { name: '팔레트 지우기' }).click()
     await expect(note).toContainText('지울 수 없습니다')
-    await expect(note).toContainText('에셋: 기사 v2')
+    await expect(note).toContainText('에셋: 기사 2판')
     if (shots) await page.screenshot({ path: join(shots, '3-editor-delete-refused.png') })
     await app.close()
   } finally {

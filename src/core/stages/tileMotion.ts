@@ -321,7 +321,7 @@ export async function tileMotionView(asset: AssetHandle, document: PixelDocument
     island: await url(review('섬 움직임')), river: await url(review('꺾인 강 움직임')),
     compare: confirmed ? await compareOf(asset, confirmed.version, confirmed.document) : await islandOf05(asset),
     // m41-tile-motion.md 5-3: an older game-workbench refuses a bundle with `motion/`.
-    exportNote: sent05 ? `움직임을 처음 확정할 때까지 게임에는 마무리 판 ${sent05.version}을 보냅니다.`
+    exportNote: sent05 ? `움직임을 처음 확정할 때까지 게임에는 마무리 ${sent05.version}판을 보냅니다.`
       : confirmed ? '게임에는 움직이는 묶음을 보냅니다. game-workbench를 갱신해야 이 묶음을 받습니다.' : null
   }
 }
@@ -341,7 +341,7 @@ async function compareOf(asset: AssetHandle, version: number, document: PixelDoc
   const saved = await readArtifactsKind(asset, TILESET_MOTION_STAGE, document)
   const blob = saved?.review.find((row) => row.label === '섬 움직임')?.blob
   if (!blob || document.finish?.kind !== 'tileset' || !document.finish.motion) return null
-  return { label: `확정한 움직임 판 ${version}`, image: pngUrl(await asset.blobs.get(blob)), cuts: document.finish.motion.cuts }
+  return { label: `확정한 움직임 ${version}판`, image: pngUrl(await asset.blobs.get(blob)), cuts: document.finish.motion.cuts }
 }
 
 async function islandOf05(asset: AssetHandle): Promise<TileMotionView['compare']> {
@@ -349,7 +349,7 @@ async function islandOf05(asset: AssetHandle): Promise<TileMotionView['compare']
   if (!latest) return null
   const saved = await readArtifactsKind(asset, TILESET_FINISH_STAGE, latest.document)
   const blob = saved?.review.find((row) => row.label === '이어 붙인 섬')?.blob
-  return blob ? { label: `마무리 판 ${latest.version} (멈춘 섬)`, image: pngUrl(await asset.blobs.get(blob)), cuts: 1 } : null
+  return blob ? { label: `마무리 ${latest.version}판 (멈춘 섬)`, image: pngUrl(await asset.blobs.get(blob)), cuts: 1 } : null
 }
 
 async function readArtifactsKind(asset: AssetHandle, stageId: string, document: PixelDocument): Promise<KindArtifacts | undefined> {

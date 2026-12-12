@@ -218,7 +218,7 @@ test('paint editor saves and undoes each gesture, compares versions and previews
 
       await page.getByRole('button', { name: '전후 비교 끔' }).click()
       await expect(button('전후 비교 선')).toBeVisible()
-      await expect(page.locator('.pe-center .pic')).toContainText('확정한 판 v1')
+      await expect(page.locator('.pe-center .pic')).toContainText('확정한 1판')
       await button('전후 비교 선').press('ArrowRight')
       await expect(page.locator('.pe-center .pic-line')).toHaveAttribute('style', 'left: 52%;')
       expect(await workspace.boundingBox()).toEqual(originalBox)

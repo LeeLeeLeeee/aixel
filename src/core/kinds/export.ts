@@ -7,9 +7,8 @@ import { openAsset, type AssetHandle } from '../asset'
 import { bakeLayeredEffectAsset, bakeLayeredProp } from '../layeredBake'
 import type { MethodExport } from '../method'
 import type { PixelDocument } from '../methods/pixel/document'
-import { BODY_KINDS, PREVIEW_KINDS, renderFrame } from '../methods/pixel/render'
 import { blankImage, encodePng, paste, type Rgba } from '../png'
-import { finishImage } from '../methods/pixel/finishImage'
+import { finishedKindPicture } from '../stages/pictures'
 import { StageStore, type VersionFile } from '../stage'
 import { join } from 'node:path'
 import { exportTileFiles } from './tileExport'
@@ -37,12 +36,6 @@ function bundle(doc: PixelDocument, kind: M6aKind, files: Files, exportFields: K
   return { files, assetJson: { ...assetJson }, motions: [], rig: { body: null, weaponPart: false, hasPartRig: false }, exportFields }
 }
 
-/** One cut as it goes to the game: finished with the asset's 「마무리」 (M14b), the document left as drawn. */
-async function picture(asset: AssetHandle, doc: PixelDocument, frameId = doc.frames[0].id) {
-  const image = await renderFrame(doc, { blobs: asset.blobs }, frameId, doc.finish?.kind === 'effect' ? PREVIEW_KINDS : BODY_KINDS, true)
-  return finishImage(image, doc.palette, asset.meta.finish) as Rgba
-}
-
 function opaque(image: Rgba, point: CellPoint): boolean {
   return insidePoint(point, image.width, image.height) && image.data[(point.y * image.width + point.x) * 4 + 3] === 255
 }
@@ -57,12 +50,12 @@ const exportItem: KindEntry['exportFiles'] = async (asset, version) => {
     if (!pin) throw new Error('자세가 사용한 마무리 판을 찾을 수 없습니다.')
     const latest = await new StageStore<PixelDocument>(asset, ITEM_FINISH_STAGE).latestVersion()
     if (!latest || latest.version !== pin.version || latest.documentHash !== pin.hash) {
-      throw new Error(`자세가 마무리 v${pin.version}에서 만들어졌습니다. 자세를 다시 확정한 뒤 보내 주세요.`)
+      throw new Error(`자세가 마무리 ${pin.version}판에서 만들어졌습니다. 자세를 다시 확정한 뒤 보내 주세요.`)
     }
     iconVersion = latest
   }
   const names = KIND_BUNDLE_FILES.item
-  const icon = await picture(asset, iconVersion.document)
+  const icon = await finishedKindPicture(asset, iconVersion.document)
   const iconFinish = iconVersion.document.finish
   if (icon.width !== size || icon.height !== size || iconFinish?.kind !== 'item' ||
     (held ? !iconFinish.grip || !opaque(icon, iconFinish.grip) : iconFinish.grip !== null)) {
@@ -85,7 +78,7 @@ const exportItem: KindEntry['exportFiles'] = async (asset, version) => {
       if (!grip || !tip || (grip.x === tip.x && grip.y === tip.y) || seen.has(frameId) || !doc.frames.some(({ id }) => id === frameId)) {
         throw new Error(`자세에서 ${pose}의 컷과 두 점을 확인해 주세요.`)
       }
-      const image = await picture(asset, doc, frameId)
+      const image = await finishedKindPicture(asset, doc, frameId)
       if (!opaque(image, grip) || !opaque(image, tip)) throw new Error(`자세에서 ${pose}의 두 점을 그림 위에 놓아 주세요.`)
       seen.add(frameId)
       paste(sheet, image, cell * size, 0)
@@ -125,7 +118,7 @@ async function exportProp(asset: AssetHandle, { document: doc }: VersionFile<Pix
       json('layers/layers.json', baked.manifest), ...baked.files
     ])
   }
-  return bundle(doc, 'prop', [{ path: names.picture, bytes: encodePng(await picture(asset, doc)) }, json(names.json, value)], {}, true)
+  return bundle(doc, 'prop', [{ path: names.picture, bytes: encodePng(await finishedKindPicture(asset, doc)) }, json(names.json, value)], {}, true)
 }
 
 /** M38 5-1: `asset.json` (palette required), `effect.json` v2 and one `layers/<id>.png` per sheet layer; no `sheet.png`. */
@@ -145,7 +138,7 @@ async function exportEffect(asset: AssetHandle, { document: doc }: VersionFile<P
   const names = KIND_BUNDLE_FILES.effect
   const { width, height, frames } = doc
   const sheet = blankImage(width * frames.length, height)
-  for (const [i, frame] of frames.entries()) paste(sheet, await picture(asset, doc, frame.id), i * width, 0)
+  for (const [i, frame] of frames.entries()) paste(sheet, await finishedKindPicture(asset, doc, frame.id), i * width, 0)
   const value: EffectJson = {
     sheet: {
       file: names.sheet, frameWidth: width, frameHeight: height, frameCount: frames.length,

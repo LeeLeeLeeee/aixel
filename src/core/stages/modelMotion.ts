@@ -264,7 +264,7 @@ export async function modelMotionNameProblem(asset: AssetHandle, rawName: string
  * had 「걷기」 already, so it became 「걷기 2」) says why, so it is not taken for another motion.
  */
 export function motionSourceLine(doc: Pick<MotionDoc, 'name' | 'from'>, version: number, base: string): string {
-  const line = `라이브러리 동작 「${doc.name}」 v${version}에서 짓습니다.`
+  const line = `라이브러리 동작 「${doc.name}」 ${version}판에서 짓습니다.`
   if (!doc.from || doc.name === base || !doc.name.startsWith(`${base} `)) return line
   return `${line} 「${base}」${wordJosa(base, '을', '를')} 지으며 기본 동작 값으로 저장한 동작인데, 라이브러리에 「${base}」${wordJosa(base, '이', '가')} 이미 있어 번호를 붙였습니다.`
 }
@@ -542,7 +542,7 @@ export async function takeModelVersion(target: { root: string; assetId: string; 
     // The draft and the settings (판 번호, 컷 id, plan) change as one edit: a failed save writes neither, and undo
     // puts both back so the same 판 can be taken again.
     const edited = changes.length
-      ? await stage.saveEdit({ author: 'human', reason: `모형 동작 v${version} 받기`, baseHash: documentHash(before), changes, linked: [{ name: basename(settingsPath(stage)), after: next as unknown as JsonValue }] })
+      ? await stage.saveEdit({ author: 'human', reason: `모형 동작 ${version}판 받기`, baseHash: documentHash(before), changes, linked: [{ name: basename(settingsPath(stage)), after: next as unknown as JsonValue }] })
       : null
     if (!edited) await writeJsonAtomic(settingsPath(stage), next)
     const saved = (await stage.readDraft()).document

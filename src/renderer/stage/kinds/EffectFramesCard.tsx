@@ -67,7 +67,7 @@ export function EffectFramesCard({ target, view, why, onDurations }: {
   const [picked, setPicked] = useState<string | null>(null)
   const latest = view.latest ?? null
   const compare: StageCompare | null = latest ? {
-    choices: [{ key: 'latest', label: `판 ${latest.version}` }],
+    choices: [{ key: 'latest', label: `${latest.version}판` }],
     picked, onPick: setPicked,
     effect: picked ? framesStageEffect({ ...view, ...latest }) : null
   } : null

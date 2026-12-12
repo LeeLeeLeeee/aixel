@@ -84,8 +84,8 @@ export function PropLayeredFields({ root, choice, onChange, onTemplate }: {
         <button type="button" className="pill" aria-pressed={choice.layered} onClick={() => onChange({ ...choice, layered: true })}>레이어로 만들기</button>
       </div>
       <p className="hint">{choice.layered
-        ? '바위 같은 바탕 위에 물줄기, 거품, 물안개를 겹쳐 움직이는 소품. 바탕을 디자인 → 픽셀 → 손질로 만든 뒤 레이어 편집으로 넘어갑니다.'
-        : '움직이지 않는 소품. 디자인 → 픽셀 → 손질 → 마무리. 문틀 소품은 「한 장 그림」으로 만듭니다.'}</p>
+        ? '바위 같은 바탕 위에 물줄기, 거품, 물안개를 겹쳐 움직이는 소품. 바탕을 디자인 → 픽셀 → 정리 → 손질로 만든 뒤 레이어 편집으로 넘어갑니다.'
+        : '움직이지 않는 소품. 디자인 → 픽셀 → 정리 → 손질 → 마무리. 문틀 소품은 「한 장 그림」으로 만듭니다.'}</p>
       {choice.layered ? <>
         <div className="field-label">어디서 시작할까요</div>
         <div className="pill-row">

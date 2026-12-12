@@ -120,7 +120,7 @@ test('M12e: 01 시안을 Codex와 agy 둘에게 받아 고르기', async () => {
     const confirm = page.getByRole('button', { name: /^시안 \d+로 확정$/ })
     await expect(confirm).toBeEnabled()
     await confirm.click()
-    await expect(page.locator('.versions')).toContainText('v1로 확정함')
+    await expect(page.locator('.versions')).toContainText('1판으로 확정함')
 
     // 900 wide: nothing runs off to the side.
     await page.setViewportSize({ width: 900, height: 900 })

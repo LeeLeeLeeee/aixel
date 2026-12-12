@@ -103,7 +103,7 @@ export function TileFields({ kind, form, profile, outputs, onChange }: {
             onChange({ ...form, [`${side}Asset`]: row ?? null })
           }}>
             <option value="">말로 설명</option>
-            {choices.map(({ assetId, name, version }) => <option key={`${assetId}/${version?.version}`} value={`${assetId}/${version?.version}`}>{name} · v{version?.version}</option>)}
+            {choices.map(({ assetId, name, version }) => <option key={`${assetId}/${version?.version}`} value={`${assetId}/${version?.version}`}>{name} · {version?.version}판</option>)}
           </select>
         </label>
         {!form[`${side}Asset`] ? <input className="input" aria-label={side === 'upper' ? '위 재질 설명' : '아래 재질 설명'} value={form[side]} maxLength={200}

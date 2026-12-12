@@ -189,7 +189,7 @@ export function MotionPicker({ root, assetId, pick, motions, runs, onStage, onOp
     return [
       ...templates.map((template): Card => {
         const doc = templateMotion(template, values[template.id] ?? defaultValues(template, weapon), basis)
-        return { choice: { kind: 'template', id: template.id }, title: template.label, kind: `기본 동작 v${template.version}`, doc, parts: matchedParts(doc, fit), template }
+        return { choice: { kind: 'template', id: template.id }, title: template.label, kind: `기본 동작 ${template.version}판`, doc, parts: matchedParts(doc, fit), template }
       }),
       ...pick.options.map((option): Card => ({
         choice: { kind: 'library', id: option.id }, title: option.name, kind: libraryCardLine(option),
@@ -508,7 +508,7 @@ export function MotionPicker({ root, assetId, pick, motions, runs, onStage, onOp
           {pick.jobs.map((j) => (
             <div key={j.name} className="pick-job">
               <strong>{j.name}</strong>
-              <span className="hint">{j.motion.template ? '기본 동작 값' : '내 동작'} v{j.motion.version}에서 · {j.running ? '짓는 중' : j.stop ? '멈춤' : j.later.length ? '남은 방향 있음' : j.steps?.every((s) => s.state === 'built') ? '모든 방향 지음' : '멈춤'}</span>
+              <span className="hint">{j.motion.template ? '기본 동작 값' : '내 동작'} {j.motion.version}판에서 · {j.running ? '짓는 중' : j.stop ? '멈춤' : j.later.length ? '남은 방향 있음' : j.steps?.every((s) => s.state === 'built') ? '모든 방향 지음' : '멈춤'}</span>
               {j.stop ? <span className="hint hint-warn pick-stop">{j.stop.text}</span> : null}
               {j.stop && !j.running && j.steps?.find(({ stageId }) => stageId === j.stop!.stageId)?.retry ? <StopHelp run={runs.find(({ runId }) => runId === j.stop!.runId) ?? null} /> : null}
               {!j.running && (j.steps?.some((s) => s.state === 'waiting' || (s.state === 'stopped' && s.retry)) || j.later.some(dirReady)) ? (
@@ -542,7 +542,7 @@ function ReadyList({ ready, onStage }: { ready: PickInfo['ready']; onStage: (sta
     <ul className="pick-ready" aria-label="준비 상태">
       {ready.map(({ stageId, label, version }) => (
         <li key={stageId}>
-          <span>{label} · {version === null ? '확정 전' : `v${version} 확정`}</span>
+          <span>{label} · {version === null ? '확정 전' : `${version}판 확정`}</span>
           <button type="button" className="btn btn-sm" onClick={() => onStage(stageId)}>{version === null ? '가서 확정하기' : '열기'}</button>
         </li>
       ))}

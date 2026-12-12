@@ -30,9 +30,15 @@ test('그림 도구가 없는 Python이면 안내를 보이고 설정을 연다'
       const python = process.env.AIXEL_TEST_PYTHON
       if (!python) return
       // A Python with the tools, saved in 설정: the notice goes away once the settings close.
-      await settings.locator('#python-path').fill(python)
+      const path = settings.locator('#python-path')
+      await expect(path).toBeVisible()
+      await path.fill(python)
       await settings.getByRole('button', { name: '저장' }).click()
       await expect(settings).toContainText('쓸 수 있음', { timeout: 15_000 })
+      await expect(path).toBeHidden()
+      await settings.locator('summary').filter({ hasText: '자세히' }).click()
+      await expect(settings).toContainText('쓸 수 있음')
+      await expect(path).toBeVisible()
       await settings.getByRole('button', { name: '닫기' }).click()
       await expect(notice).toHaveCount(0, { timeout: 15_000 })
     } finally {

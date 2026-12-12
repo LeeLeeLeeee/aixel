@@ -70,7 +70,7 @@ test('레이어 편집: 바탕 새 판 뒤 앞 판을 골라 확정, [되돌리�
       const confirm = side.getByRole('button', { name: /로 확정$/ })
       await expect(confirm).toBeEnabled()
       await confirm.click()
-      await expect(page.locator('.strip-box[title="레이어 편집"]')).toContainText('v1')
+      await expect(page.locator('.strip-box[title="레이어 편집"]')).toContainText('1판')
     } finally {
       await app.close()
     }

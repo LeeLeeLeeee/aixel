@@ -1,6 +1,6 @@
 import type { PaletteListItem, PaletteRef } from '../../shared/palettes'
-import type { StageDefaults } from '../../shared/stages'
-import { josa } from '../../shared/korean'
+import type { AssetOutputChoice } from '../../shared/assetInputs'
+import type { InputVersionRef, StageDefaults } from '../../shared/stages'
 
 /** One choice of the new-asset form's 팔레트 box (M26 D1). */
 export interface PaletteOption {
@@ -8,6 +8,7 @@ export interface PaletteOption {
   label: string
   /** What the request sends: a library palette version, null for none, undefined for the profile's own colours. */
   ref: PaletteRef | null | undefined
+  propRef?: InputVersionRef
   /** The colours shown under the box, or null when the design suggests them. */
   colors: string[] | null
   /** A line under the box, e.g. the older version the game still uses. */
@@ -18,27 +19,35 @@ export interface PaletteOption {
 
 const PROFILE = 'profile'
 
+export const propPaletteKey = ({ assetId, version }: InputVersionRef): string => `prop:${assetId}@${version}`
+
 /**
  * D1: the profile's linked palette at the library's current version, else the profile's own colours, else none; then the
  * library's other palettes; 「고르지 않음」 last. `pickedPalette` gives the default.
  */
-export function paletteOptions(profile: StageDefaults | null, palettes: PaletteListItem[], effectLayers = false): PaletteOption[] {
+export function paletteOptions(profile: StageDefaults | null, palettes: PaletteListItem[], effectLayers = false, props: Pick<AssetOutputChoice, 'name' | 'version' | 'propPalette'>[] = []): PaletteOption[] {
   const options: PaletteOption[] = []
   const linkedId = profile?.paletteRef?.paletteId ?? null
   const linked = palettes.find((p) => p.paletteId === linkedId) ?? null
   const used = profile?.paletteRef?.version ?? null
   if (linked) {
     options.push({
-      value: PROFILE, label: `${linked.name} v${linked.version} (프로필)`, ref: { paletteId: linked.paletteId, version: linked.version },
-      colors: linked.colors, note: used !== null && used < linked.version ? `게임은 v${used}${josa(used, '을', '를')} 쓰는 중` : null, short: `팔레트 ${linked.name} v${linked.version}`
+      value: PROFILE, label: `${linked.name} ${linked.version}판 (프로필)`, ref: { paletteId: linked.paletteId, version: linked.version },
+      colors: linked.colors, note: used !== null && used < linked.version ? `게임은 ${used}판을 쓰는 중` : null, short: `팔레트 ${linked.name} ${linked.version}판`
     })
   } else if (!linkedId && profile?.palette) {
     options.push({ value: PROFILE, label: `프로필 색 (${profile.palette.length}색)`, ref: undefined, colors: profile.palette, note: null, short: '프로필 색' })
   }
   for (const p of palettes) {
     if (p === linked) continue
-    options.push({ value: `lib:${p.paletteId}`, label: `${p.name} v${p.version}`, ref: { paletteId: p.paletteId, version: p.version },
-      colors: p.colors, note: null, short: `팔레트 ${p.name} v${p.version}` })
+    options.push({ value: `lib:${p.paletteId}`, label: `${p.name} ${p.version}판`, ref: { paletteId: p.paletteId, version: p.version },
+      colors: p.colors, note: null, short: `팔레트 ${p.name} ${p.version}판` })
+  }
+  for (const { name, version, propPalette } of props) {
+    if (!version || !propPalette?.length) continue
+    const label = `${name} ${version.version}판`
+    options.push({ value: propPaletteKey(version), label: `${label} (소품)`, ref: undefined, propRef: version,
+      colors: propPalette, note: null, short: `팔레트 ${label}` })
   }
   // 4-8: a value or layered effect has no 시안; without a palette its layers keep the colours set on them.
   options.push(effectLayers

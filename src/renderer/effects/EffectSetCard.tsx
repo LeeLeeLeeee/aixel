@@ -28,7 +28,7 @@ export function EffectSetCard({ root }: { root: string }): React.JSX.Element {
         {(list ?? []).map((s) => (
           <div key={s.setId} className="mannequin-row pal-row">
             <button type="button" className="name name-link" onClick={() => nav?.openSet(s.setId)}>{s.name}</button>
-            <span className="hint">판 {s.version} · 칸 {s.filled}/4{s.newer ? ` · 새 판 있음 ${s.newer}` : ''}{s.variantOf ? ` · 원본: ${s.variantOf}` : ''}</span>
+            <span className="hint">{s.version}판 · 칸 {s.filled}/4{s.newer ? ` · 새 판 있음 ${s.newer}` : ''}{s.variantOf ? ` · 원본: ${s.variantOf}` : ''}</span>
           </div>
         ))}
       </div>

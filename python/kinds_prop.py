@@ -77,12 +77,12 @@ def run(folder, spec, args, review, *, skips=None):
         placement["exitFrame"] = True
     anchor, box = placement["anchor"], placement["collision"]
     anchor_ok, box_ok = valid_anchor(settings, anchor), valid_collision(settings, box)
-    light_ok = True
-    if "light" in settings:
-        at = args.get("lightAt", default_light_at(img))
-        light_ok = valid_anchor(settings, at)
-        if light_ok:
-            placement["light"] = prop_light(settings["light"], at)
+    light = args.get("light")
+    if "light" not in args and "light" in settings:
+        light = prop_light(settings["light"], args.get("lightAt", default_light_at(img)))
+    light_ok = light is None or valid_anchor(settings, light["at"])
+    if light is not None and light_ok:
+        placement["light"] = light
     checks = picture_checks(img, spec, *canvas(settings), "floor", gaps_block=True, skips=skips)
     checks.extend([
         check("anchor", "기준점", anchor_ok, "기준점은 캔버스 가장자리까지 놓을 수 있습니다.",
@@ -90,9 +90,9 @@ def run(folder, spec, args, review, *, skips=None):
         check("collision", "부딪히는 영역", box_ok, "영역을 위쪽 여유 아래에 놓고 캔버스 안에 맞춰 주세요.",
               "맞음" if box_ok else "영역 확인", level="block"),
     ])
-    if "light" in settings:
+    if light is not None:
         checks.append(check("light", "빛 자리", light_ok, "빛 자리를 캔버스 안에 찍어 주세요.",
-                            str(at), level="block"))
+                            str(light["at"]), level="block"))
     for scale in (1, 2, 4):
         for suffix, name, bg in BACKGROUNDS:
             image = tile_sheet(img, settings, anchor if anchor_ok else None, box if box_ok else None, scale, bg)

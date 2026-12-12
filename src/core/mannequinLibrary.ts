@@ -334,6 +334,20 @@ export async function addLibraryMotion(lib: Library, base: string, document: Mot
   })
 }
 
+/**
+ * W60m (audit-w60k 하 2): a confirmed library motion of the same template whose newest 판 is this very motion (its name
+ * aside), so building a 기본 동작 again points at it instead of saving one more copy (「공격 2」, 「공격 3」).
+ */
+export async function sameLibraryMotion(lib: Library, base: string, document: MotionDoc): Promise<{ id: string; version: number } | null> {
+  for (const id of (await ids(lib, 'motion')).filter((other) => other.startsWith(`${base}-`)).sort()) {
+    const version = (await libraryVersions(lib, 'motion', id)).at(-1)
+    if (version === undefined) continue
+    const saved = await readLibraryVersion(lib, 'motion', id, version) as MotionDoc
+    if (hashJson(parseLibraryDoc({ ...document, name: saved.name }, '새 동작')) === hashJson(saved)) return { id, version }
+  }
+  return null
+}
+
 /** Reopen the unfinished key edit for the same template and values, including its undo history. */
 export function keyEditLibraryMotion(lib: Library, base: string, document: MotionDoc): Promise<string> {
   return locked(lib, 'motion', '.key-edit', async () => {
