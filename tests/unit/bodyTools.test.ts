@@ -147,7 +147,7 @@ describe('M12d 06에서 몸 틀까지 (D4)', () => {
     expect(status.plan?.summary).toMatch(/^초안: 부위 \d+개/)
 
     const message = await usePlanForCharacter(lib, id)
-    expect(message).toBe('몸 틀 v1을 확정하고 생쥐 모형 작업본을 만들었습니다. 모형 단계에서 손질 그림 위 겹침을 확인하고 확정하면 캐릭터가 이 몸 틀을 씁니다')
+    expect(message).toBe('몸 틀 1판을 확정하고 생쥐 모형 작업본을 만들었습니다. 모형 단계에서 손질 그림 위 겹침을 확인하고 확정하면 캐릭터가 이 몸 틀을 씁니다')
     // 리뷰 중간 1: only the 모형 draft moves (one undo step); the character names the plan when the 모형 is confirmed.
     const asset = await openAsset(lib, assetId)
     expect(asset.meta.bodyPlan).toBeUndefined()

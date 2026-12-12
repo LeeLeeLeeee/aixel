@@ -8,6 +8,7 @@ import { existsSync } from 'node:fs'
 import { cp, mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
+import { openAsset, type AssetHandle } from '../../src/core/asset'
 import { libraryPaths, openLibrary, type Library } from '../../src/core/library'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { blankImage, decodePng, encodePng, pixelAt, setPixel, type Rgba } from '../../src/core/png'
@@ -28,6 +29,7 @@ import { tilesetReferencePng } from '../../src/core/kinds/tileReferences'
 import type { RunStartRequest } from '../../src/shared/runs'
 import type { StageTarget, StageView } from '../../src/shared/stages'
 import { DARK, RED, tempDir, tempLibrary } from './helpers'
+import { libraryBaseline } from './libraryBaseline'
 
 const pythonPath = process.env.AIXEL_TEST_PYTHON
 const GW_IMPORT = resolve(process.cwd(), '../game-workbench/app/src/main/assets/aixelImport.ts')
@@ -52,10 +54,7 @@ const hash = (view: StageView): string => {
 const blocking = (view: StageView) => (view.checks?.checks ?? []).filter(({ ok, level }) => !ok && level === 'block').map(({ id }) => id)
 const row = (view: StageView, id: string) => view.checks?.checks.find((check) => check.id === id)
 
-/** A kind asset with its 01 design confirmed, and helpers that run and confirm the following stages. */
-async function kindAsset(settings: KindSettings | TileKindSettings, design: Buffer, { lib: given, assetInputs }: { lib?: Library; assetInputs?: AssetInputChoice[] } = {}) {
-  const lib = given ?? await tempLibrary()
-  const { asset } = await createKindAsset({ root: lib.root, name: '시험 물건', request: '시험 물건', gameId: null, settings, assetInputs })
+function kindStages(lib: Library, asset: AssetHandle) {
   const assetTarget = { root: lib.root, assetId: asset.meta.assetId }
   const target = (stageId: string): StageTarget => ({ ...assetTarget, stageId })
   const run = async (stageId: string): Promise<StageView> => {
@@ -71,9 +70,18 @@ async function kindAsset(settings: KindSettings | TileKindSettings, design: Buff
     await runPixelStage(prepared, await tempDir())
     return openStage(target(stageId))
   }
-  const [candidate] = await appendDesignCandidates(target('01-design'), [{ bytes: design, runId: 'design-run', tool: 'codex' }])
-  await confirmStage(target('01-design'), hash(await pickCandidate(target('01-design'), candidate.id)))
   return { lib, asset, assetTarget, target, run, confirm, recheck }
+}
+
+/** A kind asset with its 01 design confirmed, and helpers that run and confirm the following stages. */
+async function kindAsset(settings: KindSettings | TileKindSettings, design: Buffer, { lib: given, assetInputs }: { lib?: Library; assetInputs?: AssetInputChoice[] } = {}) {
+  const lib = given ?? await tempLibrary()
+  const { asset } = await createKindAsset({ root: lib.root, name: '시험 물건', request: '시험 물건', gameId: null, settings, assetInputs })
+  const stages = kindStages(lib, asset)
+  const designTarget = stages.target('01-design')
+  const [candidate] = await appendDesignCandidates(designTarget, [{ bytes: design, runId: 'design-run', tool: 'codex' }])
+  await confirmStage(designTarget, hash(await pickCandidate(designTarget, candidate.id)))
+  return stages
 }
 
 /** Replaces the draft's body picture as a person editing it would (one pixel layer, one cut). */
@@ -191,35 +199,46 @@ describe('「시험 뒤」 검사를 끈 채 확정하고 게임에 넣기', () 
     await tilesetOn(a)
   }, 120_000)
 
-  it.skipIf(!ready)('tile-variants: 두 변형이 같은 재질(변형 3장)은 끈 채 확정해도 보낼 때 막힌다', async () => {
-    const a = await materialThroughFinish(3)
-    const store = new StageStore<PixelDocument>(a.asset, '05-material')
-    const draft = await store.readDraft()
-    const doc = structuredClone(draft.document)
-    const layer = doc.layers.find((one) => one.kind === 'pixel')
-    if (layer?.kind !== 'pixel' || doc.frames.length !== 3) throw new Error('변형 세 컷이 아닙니다')
-    layer.cels[doc.frames[1].id] = { ...layer.cels[doc.frames[0].id] }
-    await store.replaceDraft(doc, 'human', draft.origin!, draft)
-    const same = await a.recheck('05-material')
-    expect(row(same, 'variants')).toMatchObject({ ok: false, level: 'block' })
-    expect(same.confirmWhy).not.toBeNull()
-    await expectNotOffable(a, 'tile-variants')
-    const confirmed = await confirmedAsIfOff(a, '05-material')
-    // 보내기에서 막힌다: 묶음을 만들 때 05 검사를 다시 돌려, 이음새 말고 막는 줄이 있으면 보내지 않는다(tileExport.ts).
-    await expect(sendAndInstall(a.lib, a.asset.meta.assetId, confirmed.versions[0].version)).rejects.toThrow('마무리 검사를 통과하지 못했습니다. 변형이 거의 같습니다')
-  }, 120_000)
+  describe.skipIf(!ready)('변형 세 장 재질', () => {
+    const copyBaseline = libraryBaseline(async (lib) => {
+      const { asset } = await materialThroughFinish(3, lib)
+      return { assetId: asset.meta.assetId }
+    })
+    const copyMaterial = async () => {
+      const { lib, ids } = await copyBaseline()
+      return kindStages(lib, await openAsset(lib, ids.assetId))
+    }
 
-  it.skipIf(!ready)('seams(견본 재질): 반복 이음새가 끊긴 변형을 끈 채 확정해도 보낼 때 막힌다', async () => {
-    const a = await materialThroughFinish(3)
-    await editBody(a.asset, '05-material', (image) => {
-      for (let x = 0; x < image.width; x++) setPixel(image, x, 0, STONE[2])
-      return image
-    }, 1)
-    const broken = await a.recheck('05-material')
-    expect(blocking(broken)).toContain('selfSeams')
-    const confirmed = await confirmedAsIfOff(a, '05-material')
-    await expect(sendAndInstall(a.lib, a.asset.meta.assetId, confirmed.versions[0].version)).rejects.toThrow('마무리 검사를 통과하지 못했습니다')
-  }, 120_000)
+    it('tile-variants: 두 변형이 같은 재질(변형 3장)은 끈 채 확정해도 보낼 때 막힌다', async () => {
+      const a = await copyMaterial()
+      const store = new StageStore<PixelDocument>(a.asset, '05-material')
+      const draft = await store.readDraft()
+      const doc = structuredClone(draft.document)
+      const layer = doc.layers.find((one) => one.kind === 'pixel')
+      if (layer?.kind !== 'pixel' || doc.frames.length !== 3) throw new Error('변형 세 컷이 아닙니다')
+      layer.cels[doc.frames[1].id] = { ...layer.cels[doc.frames[0].id] }
+      await store.replaceDraft(doc, 'human', draft.origin!, draft)
+      const same = await a.recheck('05-material')
+      expect(row(same, 'variants')).toMatchObject({ ok: false, level: 'block' })
+      expect(same.confirmWhy).not.toBeNull()
+      await expectNotOffable(a, 'tile-variants')
+      const confirmed = await confirmedAsIfOff(a, '05-material')
+      // 보내기에서 막힌다: 묶음을 만들 때 05 검사를 다시 돌려, 이음새 말고 막는 줄이 있으면 보내지 않는다(tileExport.ts).
+      await expect(sendAndInstall(a.lib, a.asset.meta.assetId, confirmed.versions[0].version)).rejects.toThrow('마무리 검사를 통과하지 못했습니다. 변형이 거의 같습니다')
+    }, 120_000)
+
+    it('seams(견본 재질): 반복 이음새가 끊긴 변형을 끈 채 확정해도 보낼 때 막힌다', async () => {
+      const a = await copyMaterial()
+      await editBody(a.asset, '05-material', (image) => {
+        for (let x = 0; x < image.width; x++) setPixel(image, x, 0, STONE[2])
+        return image
+      }, 1)
+      const broken = await a.recheck('05-material')
+      expect(blocking(broken)).toContain('selfSeams')
+      const confirmed = await confirmedAsIfOff(a, '05-material')
+      await expect(sendAndInstall(a.lib, a.asset.meta.assetId, confirmed.versions[0].version)).rejects.toThrow('마무리 검사를 통과하지 못했습니다')
+    }, 120_000)
+  })
 
   it.skipIf(!ready)('pose-length: 무기 길이·각도가 어긋난 자세를 끈 채 확정해 보내고, game-workbench가 자세 묶음을 읽는다', async () => {
     const lib = await tempLibrary()
@@ -305,8 +324,8 @@ const material = (variants: number): TileKindSettings => ({ kind: 'material', ma
 type Made = Awaited<ReturnType<typeof kindAsset>>
 
 /** A material through 02–04 on a tiling stone design, with its 05 variant drafts made. */
-async function materialThroughFinish(variants: number): Promise<Made> {
-  const a = await kindAsset(material(variants), stoneDesign(tiling))
+async function materialThroughFinish(variants: number, lib?: Library): Promise<Made> {
+  const a = await kindAsset(material(variants), stoneDesign(tiling), { lib })
   for (const stageId of ['02-pixel', '03-clean']) {
     await a.run(stageId)
     await a.confirm(stageId)
