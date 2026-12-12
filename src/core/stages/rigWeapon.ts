@@ -3,12 +3,13 @@
  * and 「무기 빼기」. The bone is made by itself only when the design request names a held item or the character's
  * 「들고 있는 팔」 is one arm, so a character without a weapon gets the same joints as before.
  */
-import { hasArms, heldInRequest, type HeldArm } from '../../shared/heldArm'
+import { HELD_ARM_WORDS, hasArms, heldInRequest, type HeldArm } from '../../shared/heldArm'
 import { MANNEQUIN_STAGE, type MannequinFit } from '../../shared/mannequin'
 import type { StageCheck, StageTarget, StageView } from '../../shared/stages'
 import type { AssetHandle } from '../asset'
-import type { RigSkeleton } from '../methods/pixel/document'
+import type { Point, RigSkeleton } from '../methods/pixel/document'
 import { mannequinLayer } from '../methods/pixel/mannequin'
+import { skeletonFromModel } from '../methods/pixel/mannequinRig'
 import { setWeaponBone } from '../methods/pixel/rigChanges'
 import { armHands, defaultWeapon, findHeldItems, weaponBoneOf, type HeldItem, type WeaponArm } from '../methods/pixel/weaponBone'
 import type { Rgba } from '../png'
@@ -94,7 +95,22 @@ export function weaponCheck(facts: WeaponFacts, skeleton: RigSkeleton): StageChe
   if (facts.requested) {
     return rigCheck(WEAPON_CHECK, false, `요청 글에는 든 물건(${facts.requested})이 있지만 그림에서 찾지 못했습니다. 「무기 더하기」로 무기 뼈를 만든 뒤 두 점을 끌어 맞추세요.`)
   }
+  if (facts.heldArm === 'right' || facts.heldArm === 'left') {
+    return rigCheck(WEAPON_CHECK, false, `들고 있는 팔을 「${HELD_ARM_WORDS[facts.heldArm]}」로 정해 두었지만 그림의 ${HAND_WORDS[facts.heldArm]}에서 든 물건을 찾지 못했습니다. 「무기 더하기」로 무기 뼈를 만든 뒤 두 점을 끌어 맞추세요.`)
+  }
   return null
+}
+
+/**
+ * Where the weapon's hand ended before the weapon bone: its end cell in the joints the 모형 fills (검토 막힘 1), so
+ * 「무기 빼기」 after the person moved 「무기 쥐는 곳」 gives the hand back its own length. Undefined without a 모형.
+ */
+async function modelHandEnd(ctx: StageContext, inputs: InputRef[], skeleton: RigSkeleton): Promise<Point | undefined> {
+  const hand = weaponBoneOf(skeleton)?.parent
+  const kind = ctx.asset.meta.partRig
+  if (!hand || !kind) return undefined
+  const { fit, picture } = await weaponInputs(ctx, inputs)
+  return fit && picture ? skeletonFromModel(fit, kind, picture).tips[hand] : undefined
 }
 
 export interface RigWeaponRequest {
@@ -117,7 +133,7 @@ export async function setRigWeapon(target: StageTarget, request: RigWeaponReques
     const add = weaponToAdd(await weaponFacts(ctx.asset, fit, picture, layer.skeleton), layer.skeleton, draft.document.height)
     if (!add) throw new Error('두 팔이 있는 몸에만 무기 뼈를 더할 수 있습니다')
     changes = setWeaponBone(draft.document, layer.id, { add })
-  } else changes = setWeaponBone(draft.document, layer.id, { remove: true })
+  } else changes = setWeaponBone(draft.document, layer.id, { remove: true, handEnd: await modelHandEnd(ctx, draft.origin?.inputs ?? [], layer.skeleton) })
   await store(ctx).applyEdit({ author: 'human', reason: request.add ? '무기 더하기' : '무기 빼기', baseHash: request.documentHash, changes })
   return viewStage(ctx)
 }

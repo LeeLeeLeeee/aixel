@@ -4,6 +4,7 @@ import { decodePng, encodePng, type Rgba } from '../../src/core/png'
 import { skeletonFromModel } from '../../src/core/methods/pixel/mannequinRig'
 import { mannequinLayer } from '../../src/core/methods/pixel/mannequin'
 import { addWeaponBone, findHeldItems, removeWeaponBone } from '../../src/core/methods/pixel/weaponBone'
+import { setJoints } from '../../src/core/methods/pixel/rigChanges'
 import type { PixelDocument, RigSkeleton } from '../../src/core/methods/pixel/document'
 import { documentHash, StageStore } from '../../src/core/stage'
 import { acceptPixelStage, confirmStage, createCharacter, openStage, prepareStageRun, runPixelStage } from '../../src/core/stages'
@@ -73,6 +74,14 @@ describe('무기 뼈 (W56b)', () => {
     expect(weaponCheck(facts({ items: [], requested: null }), skeleton)).toBeNull()
   })
 
+  it('keeps the 무기 row and 「무기 더하기」 when one held arm is chosen but the picture shows no item (검토 막힘 2)', async () => {
+    const { skeleton } = await hero()
+    expect(weaponCheck(facts({ items: [], requested: null, heldArm: 'right' }), skeleton)).toMatchObject({ id: 'weapon', ok: false,
+      text: '들고 있는 팔을 「오른팔」로 정해 두었지만 그림의 오른손에서 든 물건을 찾지 못했습니다. 「무기 더하기」로 무기 뼈를 만든 뒤 두 점을 끌어 맞추세요.' })
+    expect(weaponCheck(facts({ items: [], requested: null, heldArm: 'left' }), skeleton)).toMatchObject({ ok: false, text: expect.stringContaining('그림의 왼손에서') })
+    expect(weaponCheck(facts({ items: [], requested: null, heldArm: 'none' }), skeleton)).toBeNull()
+  })
+
   it.skipIf(!pythonPath)('05 makes the weapon bone from the 모형, 무기 빼기 and 무기 더하기 change it, and 06 cuts the sword apart', async () => {
     const lib = await tempLibrary()
     const { asset } = await createCharacter(lib.root, { name: '모험가', request: '나무 검을 오른손에 든 작은 모험가', gameId: null, partRig: 'biped', mannequin: true })
@@ -103,6 +112,12 @@ describe('무기 뼈 (W56b)', () => {
     expect(view.checks?.checks.find(({ id }) => id === 'weapon')).toMatchObject({ ok: true, amount: '40칸' })
     expect(view.checks?.checks.filter(({ ok, level }) => !ok && level === 'block')).toEqual([])
 
+    // 검토 막힘 1: 「무기 쥐는 곳」을 옮긴 뒤 빼도 손 끝은 모형이 정한 원래 칸으로 돌아온다.
+    const joints = new StageStore<PixelDocument>(asset, '05-joints')
+    const before = (await joints.readDraft()).document
+    await joints.saveEdit({ author: 'human', reason: '쥐는 곳', baseHash: documentHash(before),
+      changes: setJoints(before, rigLayer(before)!.id, { pivots: { weapon: { before: SWORD.grip, after: { x: 22, y: 45 } } } }) })
+    view = await openStage(target('05-joints'))
     const out = await setRigWeapon(target('05-joints'), { documentHash: hash(view), add: false })
     expect((await skeleton()).bones.some(({ id }) => id === 'weapon')).toBe(false)
     expect((await skeleton()).tips.hand_r).toEqual(SWORD.grip)

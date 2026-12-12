@@ -153,8 +153,11 @@ export function addWeaponBone(skeleton: RigSkeleton, { hand, grip, tip }: Pick<H
   }
 }
 
-/** The skeleton without its weapon bone, slot and tip; the hand gets its end cell back at the weapon's joint. */
-export function removeWeaponBone(skeleton: RigSkeleton): RigSkeleton {
+/**
+ * The skeleton without its weapon bone, slot and tip; the hand gets its end cell back at `handEnd` (the hand's end
+ * from the 모형, so a moved 「무기 쥐는 곳」 does not stretch the hand), else at the weapon's joint.
+ */
+export function removeWeaponBone(skeleton: RigSkeleton, handEnd?: Point): RigSkeleton {
   const weapon = weaponBoneOf(skeleton)
   if (!weapon) throw new Error('무기 뼈가 없습니다')
   const { [WEAPON_BONE]: _tip, ...tips } = skeleton.tips
@@ -163,7 +166,7 @@ export function removeWeaponBone(skeleton: RigSkeleton): RigSkeleton {
   return {
     ...skeleton,
     bones: skeleton.bones.filter((bone) => bone.id !== WEAPON_BONE),
-    tips: hand && !skeleton.bones.some((bone) => bone.parent === hand && bone.id !== WEAPON_BONE) ? { ...tips, [hand]: { ...weapon.pivot } } : tips,
+    tips: hand && !skeleton.bones.some((bone) => bone.parent === hand && bone.id !== WEAPON_BONE) ? { ...tips, [hand]: { ...(handEnd ?? weapon.pivot) } } : tips,
     ...(skeleton.slots ? { slots: skeleton.slots.filter((slot) => slot.id !== WEAPON_BONE) } : {}),
     rest
   }
