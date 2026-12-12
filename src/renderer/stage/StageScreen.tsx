@@ -646,6 +646,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
   const [layeredSend, setLayeredSend] = useState<number | null>(null)
   const sentKey = stage.versions.map((v) => `${v.version}:${v.exportVersion ?? ''}`).join(',')
   const { info: game, error: gameError, reload: readGameAgain } = useGameInfo(root, assetId, sentKey)
+  const roomWarning = game?.roomWarning ? <p className="hint hint-warn">{game.roomWarning}</p> : null
   // M38: a layered effect's pixel picture is a blank stand-in that is never drawn or sent; its pictures are made in the
   // layer editor this screen shows (직접 그리기 per layer), so it offers no pixel editor.
   const layeredEffect = stage.kindPanel?.layered?.kind === 'effect'
@@ -1164,6 +1165,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
           <NextAction title={old ? oldMotionsText(oldMotions) : sendCardTitle(!!sent, motionFirst)}
             text={sent ? SENT_SUCCESS
               : `${sendable.version}판을 게임에 보냅니다. 에셋 전체를 내보내기 폴더에 씁니다.${game?.exported ? ` 이 에셋을 ${game.exported.exportVersion + 1}번째로 보냅니다.` : ''}`}>
+            {!sent ? roomWarning : null}
             {sent && graph.kind !== 'effect' ? (
               // M47: 「보냄」 and 「폴더 열기」 share one row; one orange button (the next stage, when there is one).
               <SentNext root={root} assetId={assetId} hint={false} lead={<>
@@ -1622,7 +1624,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
               // M47: once sent, 「폴더 열기」 sits on the button row beside 「보냄」.
               extra={sendable.exportVersion && graph.kind !== 'effect' ? <OpenFolderButton root={root} assetId={assetId} onError={setFolderError} /> : null}
               after={sendable.exportVersion ? graph.kind === 'effect' ? <EffectSendNext showInstall={false} again={sendable.exportVersion > 1} /> : null
-                : graph.kind === 'effect' && game ? <EffectSendTodo root={root} assetId={assetId} version={sendable.version} defaultGameId={game.gameId} /> : null}
+                : graph.kind === 'effect' && game ? <EffectSendTodo root={root} assetId={assetId} version={sendable.version} defaultGameId={game.gameId} /> : roomWarning}
               why={sendable.exportVersion
                 ? SENT_SUCCESS
                 : stage.sendWhy ? stage.sendWhy

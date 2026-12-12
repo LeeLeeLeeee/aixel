@@ -7,7 +7,7 @@ import { PICTURE_SET_METHOD, PICTURE_SET_STAGE, PICTURE_SET_SEND_WHY } from './m
 import { SCENE_METHOD } from '../shared/scene'
 import { sendCount } from '../shared/api'
 import { SCENE_SEND_WHY } from '../shared/sceneEditor'
-import { lastExport } from './sendToGame'
+import { assetRoomWarning, lastExport } from './sendToGame'
 import { documentHash, StageStore } from './stage'
 import { exportStageOf, readTileRequest, stageGraph } from './stages/kinds'
 import { oldBaseMotions } from './stages/motions'
@@ -46,6 +46,7 @@ export interface AssetSummary {
   profileChanged: boolean
   /** M26 (design 5절): the palette warning, or null when the asset's library palette is unchanged or it has none. */
   paletteText: string | null
+  roomWarning?: string
   /** W60m: confirmed motions built on an older 기준 그림 (their names), empty when none. */
   oldMotions: string[]
   problem: string | null
@@ -96,6 +97,7 @@ async function summarize(lib: Library, assetId: string, include: (id: string, la
     const exported = await lastExport(lib, assetId)
     const profile = await assetProfileState(asset)
     const palette = await assetPaletteState(asset)
+    const roomWarning = latest ? await assetRoomWarning(asset) : null
     const output = method.id === PICTURE_SET_METHOD && shown !== null ? await method.output?.(shown, { blobs: asset.blobs }) : undefined
     const methodLabel = output?.shape === 'picture-set'
       ? `${method.label} · ${output.set.directions.length}방향 · ${output.set.directions[0].frames.length}컷` : method.label
@@ -118,6 +120,7 @@ async function summarize(lib: Library, assetId: string, include: (id: string, la
       profileText: profileText(profile),
       profileChanged: profile.state !== 'none' && profile.state !== 'same',
       paletteText: paletteWarning(palette),
+      ...(roomWarning && { roomWarning }),
       oldMotions: Object.keys(asset.meta.motions).length ? (await oldBaseMotions(asset)).map(({ label }) => label) : [],
       problem: null
     }

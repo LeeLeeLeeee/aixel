@@ -154,11 +154,13 @@ describe('M37d 레이어 시트 굽기', () => {
     const gameId = 'check-game'
     const gamePalette = [colors[0], '#ff0000']
     await writeJsonAtomic(join(libraryPaths.profiles(lib.root), gameId + '.json'), {
-      schemaVersion: 1, gameId, version: 1, view: 'side', camera: 'side', tileSize: null, palette: gamePalette,
+      schemaVersion: 1, gameId, version: 1, view: 'side', camera: 'side', tileSize: { width: 32, height: 32 }, palette: gamePalette,
       style: null, referenceHeight: null, characters: [], items: []
     })
     const assetPreview = await inspectLayeredProp(lib, assetId, 1, null)
     const gamePreview = await inspectLayeredProp(lib, assetId, 1, gameId)
+    expect(assetPreview).not.toHaveProperty('roomWarning')
+    expect(gamePreview.roomWarning).toContain('한 칸 크기는 게임이 32px, 이 소품은 16px입니다.')
     expect(assetPreview.issues).toEqual([])
     expect(gamePreview.issues).toEqual([])
     expect(gamePreview.picture).not.toBe(assetPreview.picture)

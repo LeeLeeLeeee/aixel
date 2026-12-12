@@ -23,6 +23,7 @@ export interface AssetRow {
   profile?: { text: string; changed: boolean } | null
   /** M26. A warning when the library palette the asset was made with has moved on or is gone; null otherwise. */
   palette?: string | null
+  roomWarning?: string
   /** M6a. The kind id (`character`, `item`…), for lists that pick assets of one kind (들 캐릭터). */
   kind?: string
   /** W60m. Confirmed motions built on an older 기준 그림 than the newest (their names); absent when none. */
@@ -103,6 +104,7 @@ export interface AssetGameInfo {
   profile: { text: string; changed: boolean } | null
   /** M26: the palette warning when the asset's library palette lost a colour or is gone, or null. */
   palette: string | null
+  roomWarning?: string
   /** The bundle last sent, or null. */
   exported: { exportVersion: number; at: string } | null
 }

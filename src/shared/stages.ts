@@ -346,6 +346,8 @@ export interface StageDefaults {
   widenedFrom?: { width: number; height: number }
   /** The profile's own version (listProfiles), copied into the asset with it. */
   profileVersion?: number
+  /** The height in the profile (listProfiles), before applying the character fallback. */
+  referenceHeight?: number | null
   /** M6a. The profile's tile (listProfiles), for a prop's default tile size. */
   tileSize?: { width: number; height: number } | null
   /** M26. The library palette the profile links (listProfiles), the new-asset form's default palette. */

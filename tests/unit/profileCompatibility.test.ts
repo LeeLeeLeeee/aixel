@@ -1,0 +1,35 @@
+import { describe, expect, it } from 'vitest'
+import { buildTile, EMPTY_TILE } from '../../src/renderer/library/TileFields'
+import { roomCompatibilityWarning } from '../../src/shared/profileCompatibility'
+import { NO_PROFILE_DEFAULTS, type StageDefaults } from '../../src/shared/stages'
+
+const profile: StageDefaults = {
+  ...NO_PROFILE_DEFAULTS, source: 'profile', gameId: 'game', view: 'top', camera: 'quarter',
+  tileSize: { width: 32, height: 32 }
+}
+
+describe('새 에셋과 게임의 한 칸 크기·시점 비교', () => {
+  it('uses the settings the form submits for materials, tilesets and walls', () => {
+    const tile = { ...EMPTY_TILE, size: '16', view: 'side' } as const
+    const material = buildTile('material', tile, profile, null).settings
+    expect(roomCompatibilityWarning(profile, material)).toContain('한 칸 크기는 게임이 32px, 이 재질은 16px입니다.')
+    expect(roomCompatibilityWarning(profile, material)).toContain('시점은 게임이 쿼터뷰, 이 재질은 옆모습입니다.')
+    const tileset = buildTile('tileset', tile, profile, null).settings
+    expect(roomCompatibilityWarning(profile, tileset)).toContain('한 칸 크기는 게임이 32px, 이 타일셋은 16px입니다.')
+    const wall = buildTile('wall', EMPTY_TILE, profile, null).settings
+    const topDown = { ...profile, camera: undefined }
+    expect(roomCompatibilityWarning(topDown, wall)).toBe(
+      '시점은 게임이 탑다운, 이 벽 세트는 쿼터뷰입니다. 새 방의 기본 설정과 맞지 않을 수 있습니다.'
+    )
+  })
+
+  it('compares the logical cell of a quarter-view tileset on both axes', () => {
+    const { settings } = buildTile('tileset', EMPTY_TILE, profile, null)
+    expect(roomCompatibilityWarning(profile, settings)).toBeNull()
+    expect(roomCompatibilityWarning({ ...profile, tileSize: { width: 32, height: 16 } }, settings)).toContain(
+      '한 칸 크기는 게임이 32×16px, 이 타일셋은 32px입니다.'
+    )
+    expect(roomCompatibilityWarning({ ...profile, tileSize: null }, settings)).toBeNull()
+    expect(roomCompatibilityWarning(null, settings)).toBeNull()
+  })
+})

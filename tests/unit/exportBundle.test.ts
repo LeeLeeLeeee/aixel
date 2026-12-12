@@ -8,6 +8,7 @@ import type { BlobRef } from '../../src/core/blobs'
 import { openAsset, saveAssetMeta } from '../../src/core/asset'
 import { takeUnderlay } from '../../src/core/underlay'
 import { writeExportBundle } from '../../src/core/exportBundle'
+import { writeJsonAtomic } from '../../src/core/fsx'
 import { sha256 } from '../../src/core/hash'
 import { importPicture } from '../../src/core/importPicture'
 import { libraryPaths } from '../../src/core/library'
@@ -235,6 +236,41 @@ describe('rig positions in an export bundle', () => {
 })
 
 describe('게임에 보내기 (M3)', () => {
+  it('warns about current room settings and still sends the confirmed prop', async () => {
+    const lib = await tempLibrary()
+    const gameId = 'test-game'
+    const profilePath = join(libraryPaths.profiles(lib.root), `${gameId}.json`)
+    const profile = {
+      schemaVersion: 1, gameId, version: 1, view: 'side', tileSize: { width: 16, height: 16 },
+      palette: null, style: null, referenceHeight: null, characters: [], items: []
+    }
+    await writeJsonAtomic(profilePath, profile)
+    const settings = { kind: 'prop', prop: {
+      footprint: { cols: 1, rows: 1 }, tileSize: 16, heightAllowance: 0, view: 'side',
+      shadow: false, light: null, exitFrame: false
+    } } as const
+    const { asset } = await createKindAsset({ root: lib.root, name: '상자', request: '상자', gameId, settings })
+    const { assetId } = asset.meta
+    const { width, height } = propCanvas(settings.prop)
+    const image = blankImage(width, height)
+    setPixel(image, 8, height - 1, RED)
+    const doc: PixelDocument = {
+      ...pixelDocument(width, height, [RED], await asset.blobs.put(encodePng(image), 'png')),
+      finish: { kind: 'prop', anchor: { x: 8, y: height }, collision: { x: 4, y: height - 2, width: 8, height: 2 }, light: null }
+    }
+    const stage = new StageStore<PixelDocument>(asset, '05-prop')
+    await stage.createDraft(doc, 'human', { inputs: [], startedFrom: null })
+    await stage.commitVersion('human')
+    expect(await assetGameState(lib, assetId)).not.toHaveProperty('roomWarning')
+
+    await writeJsonAtomic(profilePath, { ...profile, version: 2, view: 'top', camera: 'quarter', tileSize: { width: 32, height: 32 } })
+    const state = await assetGameState(lib, assetId)
+    expect(state).toMatchObject({ roomWarning: expect.stringContaining('한 칸 크기는 게임이 32px, 이 소품은 16px입니다.') })
+    expect(state.roomWarning).toContain('시점은 게임이 쿼터뷰, 이 소품은 옆모습입니다.')
+    expect((await summarizeAssets(lib))[0]).toMatchObject({ roomWarning: state.roomWarning })
+    expect(await sendToGame(lib, assetId, 1)).toEqual({ version: 1, exportVersion: 1 })
+  })
+
   it('sends the confirmed version the person saw once, refuses a stale or repeated send, and says which bundle it became', async () => {
     const { lib, assetId } = await confirmedAsset()
     await expect(sendToGame(lib, assetId, 1)).rejects.toThrow('확정한 판이 없어 게임에 보낼 수 없습니다')

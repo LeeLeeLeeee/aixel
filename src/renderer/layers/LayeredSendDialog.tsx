@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react'
 import { gameLabel } from '../../shared/stages'
 import type { LayeredSendPreview, LoopLayerKind } from '../../shared/layered/types'
 import type { SendResult } from '../../shared/api'
+import { useProfileRefresh } from '../useFocus'
 import '../effects/effectSend.css'
 import './layeredSend.css'
 
@@ -28,6 +29,7 @@ export function LayeredSendDialog({ root, assetId, version, title, defaultGameId
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [sent, setSent] = useState(false)
+  const profileRefresh = useProfileRefresh(root)
 
   useEffect(() => {
     const element = dialog.current
@@ -55,7 +57,7 @@ export function LayeredSendDialog({ root, assetId, version, title, defaultGameId
       if (live) setPreview(result)
     }).catch((reason: unknown) => { if (live) setError(messageOf(reason)) })
     return () => { live = false }
-  }, [games, gameId, root, assetId, version])
+  }, [games, gameId, root, assetId, version, profileRefresh])
 
   const canSend = !!preview && !preview.issues.length && !busy && !sent
   const send = async () => {
@@ -135,6 +137,7 @@ export function LayeredSendDialog({ root, assetId, version, title, defaultGameId
         <li className="hint hint-warn" key={id}>{name} 무늬 가장자리 {edgeDifferences}칸이 달라 이음새가 보일 수 있습니다.</li>)}
       {frames.length ? <li>눈으로 확인할 프레임 이음새 · {frames.join(', ')}</li> : null}
     </ul> : null}
+    {!sent && preview?.roomWarning ? <p className="hint hint-warn">{preview.roomWarning}</p> : null}
     <div className="effect-send-actions">
       <button className="btn" type="button" disabled={busy} onClick={onClose}>{sent ? '닫기' : '취소'}</button>
       {!sent ? <button className="btn-primary" type="button" disabled={!canSend} onClick={() => void send()}>
