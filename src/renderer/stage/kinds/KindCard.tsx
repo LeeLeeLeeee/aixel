@@ -1,4 +1,4 @@
-import { WEAPON_POSES, WEAPON_POSE_LABELS, type EdgeBox, type KindFinish, type KindPanelView } from '../../../shared/kinds'
+import { PROP_LIGHT_COLORS, WEAPON_POSES, WEAPON_POSE_LABELS, type EdgeBox, type KindFinish, type KindPanelView } from '../../../shared/kinds'
 import type { CellPoint } from '../../../shared/stages'
 import { wordJosa } from '../../../shared/korean'
 
@@ -38,7 +38,7 @@ export type PickKind = 'cell' | 'edge' | 'box'
 export interface Field {
   key: string
   label: string
-  kind: 'point' | 'box' | 'loop'
+  kind: 'point' | 'box' | 'loop' | 'light-on' | 'light-color' | 'light-radius'
   /** A point that may stay empty (06 before its points are marked, a held item before its grip is set). */
   empty: boolean
   value: string
@@ -49,7 +49,7 @@ export interface Field {
 const pointText = (p: CellPoint | null): string => (p ? `${p.x}, ${p.y}` : '')
 export const boxText = (b: EdgeBox): string => `${b.x}, ${b.y}, ${b.width}, ${b.height}`
 
-export function fieldsOf(finish: KindFinish, view: KindPanelView): Field[] {
+export function fieldsOf(finish: KindFinish, view: KindPanelView, values: Record<string, string> = {}): Field[] {
   const point = (key: string, label: string, p: CellPoint | null, pick: PickKind | null, empty = false): Field =>
     ({ key, label, kind: 'point', empty, value: pointText(p), pick })
   if (finish.kind === 'item') return finish.grip || view.held ? [point('grip', '잡는 점', finish.grip, 'cell', true)] : []
@@ -63,7 +63,12 @@ export function fieldsOf(finish: KindFinish, view: KindPanelView): Field[] {
     return [
       point('anchor', '기준점', finish.anchor, 'edge'),
       { key: 'collision', label: '부딪히는 영역', kind: 'box', empty: false, value: boxText(finish.collision), pick: 'box' },
-      ...(finish.light ? [point('light', '빛 자리', finish.light.at, 'edge')] : [])
+      { key: 'lightOn', label: '빛', kind: 'light-on', empty: false, value: String(finish.light !== null), pick: null },
+      ...((values.lightOn ?? String(finish.light !== null)) === 'true' ? [
+        { key: 'lightColor', label: '빛 색', kind: 'light-color' as const, empty: false, value: finish.light?.color ?? PROP_LIGHT_COLORS.warm, pick: null },
+        { key: 'lightRadius', label: '빛 반지름 (px)', kind: 'light-radius' as const, empty: false, value: String(finish.light?.radius ?? 96), pick: null },
+        point('light', '빛 자리', finish.light?.at ?? finish.anchor, 'edge')
+      ] : [])
     ]
   }
   if (finish.kind !== 'effect') return []
@@ -85,6 +90,22 @@ function build(finish: KindFinish, fields: Field[], values: Record<string, strin
     if (field.kind === 'loop') {
       if (next.kind === 'effect') next.loop = text === 'true'
       continue
+    }
+    if (next.kind === 'prop') {
+      if (field.kind === 'light-on') {
+        next.light = text === 'true' ? next.light ?? { color: PROP_LIGHT_COLORS.warm, radius: 96, at: next.anchor } : null
+        continue
+      }
+      if (field.kind === 'light-color' && next.light) {
+        next.light.color = text
+        continue
+      }
+      if (field.kind === 'light-radius' && next.light) {
+        const radius = Number(text)
+        if (!Number.isFinite(radius) || radius <= 0) return '빛 반지름은 0보다 큰 숫자로 적어 주세요.'
+        next.light.radius = radius
+        continue
+      }
     }
     if (field.kind === 'box') {
       const box = numbers(text, 4)
@@ -128,8 +149,8 @@ export interface FinishEditing {
 
 /** Typed finishing values, saved as one undoable edit (`setFinish`). The stage screen resets them when the values change. */
 function FinishForm({ finish, view, edit }: { finish: KindFinish; view: KindPanelView; edit: FinishEditing }): React.JSX.Element | null {
-  const fields = fieldsOf(finish, view)
   const { values, setValues } = edit
+  const fields = fieldsOf(finish, view, values)
   const changed = fields.some((field) => values[field.key] !== undefined && values[field.key] !== field.value)
   const next = build(finish, fields, values)
   const why = edit.why ?? (typeof next === 'string' ? next : changed ? null : '값을 고치면 저장할 수 있습니다.')
@@ -141,14 +162,23 @@ function FinishForm({ finish, view, edit }: { finish: KindFinish; view: KindPane
       {fields.map((field) => (
         <label key={field.key} className="kind-field">
           <span className="hint">{field.label}</span>
-          {field.kind === 'loop' ? (
-            <select className="input input-sm" value={values[field.key] ?? field.value} onChange={(e) => setValues({ ...values, [field.key]: e.target.value })}>
-              <option value="true">반복</option>
-              <option value="false">한 번</option>
+          {field.kind === 'loop' || field.kind === 'light-on' || field.kind === 'light-color' ? (
+            <select className="input input-sm" value={values[field.key] ?? field.value} onChange={(e) => {
+              if (field.kind === 'light-on' && e.target.value === 'false' && picking?.key === 'light') edit.onPick(null)
+              setValues({ ...values, [field.key]: e.target.value })
+            }}>
+              {field.kind === 'light-color' ? <>
+                <option value={PROP_LIGHT_COLORS.warm}>따뜻한 색</option>
+                <option value={PROP_LIGHT_COLORS.white}>흰색</option>
+                {!Object.values<string>(PROP_LIGHT_COLORS).includes(field.value) ? <option value={field.value}>기존 색 ({field.value})</option> : null}
+              </> : <>
+                <option value="true">{field.kind === 'loop' ? '반복' : '켬'}</option>
+                <option value="false">{field.kind === 'loop' ? '한 번' : '끔'}</option>
+              </>}
             </select>
           ) : (
             <span className="kind-field-row">
-              <input className="input input-sm mono" value={values[field.key] ?? field.value} placeholder={field.kind === 'box' ? 'x, y, 너비, 높이' : field.empty ? '아직 없음 · x, y' : 'x, y'}
+              <input className="input input-sm mono" value={values[field.key] ?? field.value} inputMode={field.kind === 'light-radius' ? 'decimal' : undefined} placeholder={field.kind === 'light-radius' ? '96' : field.kind === 'box' ? 'x, y, 너비, 높이' : field.empty ? '아직 없음 · x, y' : 'x, y'}
                 onChange={(e) => setValues({ ...values, [field.key]: e.target.value })} />
               {field.pick ? (
                 <button type="button" className="btn btn-sm" aria-pressed={picking?.key === field.key} disabled={edit.why !== null}

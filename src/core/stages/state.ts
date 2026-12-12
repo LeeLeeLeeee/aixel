@@ -7,7 +7,7 @@ import { pickPictureSet, type ConfirmNote, type PictureSetPick } from '../../sha
 import { candidateAlphaRule, inputKey, isAssetInputRef, type AssetInputRef } from '../kinds/tileRegistry'
 import { composedIsland } from '../kinds/tileCompose'
 import { wordJosa } from '../../shared/korean'
-import { assetInputOutputChange, assetInputViews, choiceRef, latestAssetInput, pinnedAssetInputs, readAssetInputs, readAssetOutput } from './assetInputs'
+import { assetInputOutputChange, assetInputViews, tilesetMaterialUpdates, choiceRef, latestAssetInput, pinnedAssetInputs, readAssetInputs, readAssetOutput } from './assetInputs'
 import type { DesignCandidate, StageCheck, StageTarget, StageView, UpstreamChange, UpstreamChoice } from '../../shared/stages'
 import { outlineRule, saveAssetMeta, supportsOutline, type AssetHandle } from '../asset'
 import { assetFinishView, finishPreviewFor } from './finishStep'
@@ -288,16 +288,29 @@ async function seedDesign(ctx: StageContext, pin: AssetInputRef, inputs: InputRe
  * M54: two material sides join into the first 시안 (tool `compose`), picked so the stage can be confirmed at once.
  * Returns false when a side is described in words.
  */
-async function seedComposed(ctx: StageContext, inputs: InputRef[]): Promise<boolean> {
+async function seedComposed(ctx: StageContext, inputs: InputRef[], previous?: Parameters<typeof composedIsland>[3]): Promise<boolean> {
   const tile = await readTileRequest(ctx.asset)
   if (tile?.settings.kind !== 'tileset') return false
-  const island = await composedIsland(ctx.asset.lib.root, tile.settings.tileset, inputs)
+  const island = await composedIsland(ctx.asset.lib.root, tile.settings.tileset, inputs, previous)
   if (!island) return false
   const [added] = await appendCandidates(ctx, [{ bytes: encodePng(island.image), tool: 'compose',
     note: `${island.names.upper}${wordJosa(island.names.upper, '과', '와')} ${island.names.lower}${wordJosa(island.names.lower, '을', '를')} 섬 모양대로 합쳤습니다`, inputs }])
   const candidate = (await readCandidates(ctx.asset)).find(({ id }) => id === added.id)!
   await pickInLock(ctx, candidate)
   return true
+}
+
+export async function restartTilesetDesign(target: StageTarget, inputs: InputRef[], previous?: Parameters<typeof composedIsland>[3]): Promise<StageView> {
+  const ctx = await stageContext(target)
+  await graphLock(ctx.asset, async () => {
+    await refuseHeld(ctx.asset.dir, 'edit')
+    if (ctx.id !== DESIGN || hashJson(inputs) !== hashJson(await newestInputs(ctx))) {
+      throw new Error('실행하려던 사이 재질의 확정 판이 바뀌었습니다.')
+    }
+    if (!await seedComposed(ctx, inputs, previous)) throw new Error('위와 아래를 합쳐 시안을 만들 수 없습니다.')
+    await rm(designChoicesPath(ctx), { force: true })
+  })
+  return viewStage(ctx)
 }
 
 export async function ensureDesign(ctx: StageContext): Promise<void> {
@@ -621,6 +634,7 @@ async function startPreview(ctx: StageContext, draft: DraftFile<PixelDocument>):
 
 export async function viewStage(ctx: StageContext): Promise<StageView> {
   const view = await viewUnheld(ctx)
+  if (ctx.id === DESIGN && ctx.asset.meta.kind === 'tileset') view.tilesetUpdates = await tilesetMaterialUpdates(ctx.asset)
   // A migrating asset (m7a-migrate.md 3절): the buttons stay off with the reason, and every write is refused anyway.
   const heldWhy = holdWhy(await readHold(ctx.asset.dir), 'edit')
   return heldWhy ? { ...view, heldWhy, confirmWhy: heldWhy, redoWhy: heldWhy } : view
@@ -722,6 +736,7 @@ async function viewUnheld(ctx: StageContext): Promise<StageView> {
         ...(version.checksOff ? { checksOff: offRowsOf(version.checksOff) } : {}),
         exported: exportVersion !== null, exportVersion,
         preview: await picture(version.document),
+        ...(version.document.finish?.kind === 'prop' ? { propFinish: version.document.finish } : {}),
         directionPictures: ctx.id === DIRECTIONS_STAGE
           ? await directionPictures(ctx.asset, version.document, version.inputs[0] ? (await readPinned(ctx.asset, version.inputs[0])).document : null) : null
       }
@@ -921,7 +936,7 @@ export async function withOldTouch(ctx: StageContext, document: PixelDocument, o
   return { ...document, layers: [reference(`old-${randomUUID()}`, '이전 손질본', image), ...document.layers] }
 }
 
-export async function chooseUpstream(target: StageTarget, inputStageId: string, choice: UpstreamChoice, pick?: PictureSetPick): Promise<StageView> {
+export async function chooseUpstream(target: StageTarget, inputStageId: string, choice: UpstreamChoice, pick?: PictureSetPick, seenTouch?: string): Promise<StageView> {
   const owned = await ownMethodStage(target)
   if (owned) {
     const { asset, def } = owned
@@ -933,6 +948,9 @@ export async function chooseUpstream(target: StageTarget, inputStageId: string, 
     await refuseHeld(ctx.asset.dir, 'edit')
     const draft = await readDraft(ctx)
     const version = await store(ctx).latestVersion()
+    if (seenTouch !== undefined && (ctx.id !== TOUCH || hashJson(draft) !== seenTouch)) {
+      throw new Error('손질 그림이 바뀌었습니다. 타일셋까지 다시 만들기를 눌러 다시 확인해 주세요.')
+    }
     if (choice !== 'keep' && choice !== 'restart') throw new Error('앞 판을 쓰는 방법을 골라 주세요')
     const origin: DraftOrigin = draft?.origin ?? { inputs: version?.inputs ?? (ctx.id === DESIGN ? await initialDesignInputs(ctx) : []), startedFrom: null }
     if (ctx.id === DESIGN) {

@@ -30,13 +30,12 @@ export function rigLayer(doc: PixelDocument): RigPartLayer | undefined {
 }
 
 const labels: Record<string, string> = {
+  tileFinish: '타일 마무리',
   rigBody: '몸 종류', boneOnFill: '그림 위의 뼈', offPicture: '그림 밖 관절', sharedLine: '팔다리 구분',
   boneLength: '뼈 길이', sides: '앞뒤 밝기', recompose: '합친 그림', crumbs: '부스러기', joints: '관절 연결',
   misassigned: '부위 배정', hidden: '가려진 곳', fit: '관절 맞춤', emptyParts: '빈 부위', tinyParts: '작은 부위',
   boneOnPart: '부위 위의 뼈', stand: '기본 자세', whole: '부위 전체', stub: '관절 쪽 끝', flex: '팔다리 굽힘',
-  look: '다른 모델의 검토', weapon: '무기', brokenParts: '빈 몸통과 팔다리', directions: '방향 그림', flipHand: '뒤집는 방향의 손', jointsChecked: '관절 검사', modelJoints: '모형과 다른 관절', modelOverlap: '모형과 손질 그림 겹침',
-  // W60l (하 1): the finishing row of a tile kind (stageCheckTable.ts) showed its id.
-  tileFinish: '타일 마무리'
+  look: '다른 모델의 검토', weapon: '무기', brokenParts: '빈 몸통과 팔다리', directions: '방향 그림', flipHand: '뒤집는 방향의 손', jointsChecked: '관절 검사', modelJoints: '모형과 다른 관절', modelOverlap: '모형과 손질 그림 겹침'
 }
 
 export function rigCheck(id: string, ok: boolean, text: string, level: StageCheck['level'] = 'notice'): StageCheck {

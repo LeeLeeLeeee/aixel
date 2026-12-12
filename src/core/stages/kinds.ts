@@ -14,7 +14,7 @@ import { exists, readJson, writeJsonAtomic } from '../fsx'
 import { KIND_STAGES, isM6aKind, type KindRequestFile } from '../kinds/registry'
 import { TILE_KIND_STAGES, isTileKind } from '../kinds/tileStages'
 import type { TileKindRequestFile } from '../kinds/tileRegistry'
-import { writeAssetInputs } from './assetInputs'
+import { readPropPalette, writeAssetInputs } from './assetInputs'
 import { openLibrary, readProfile } from '../library'
 import { getMethod } from '../method'
 import { StageStore } from '../stage'
@@ -138,8 +138,9 @@ export async function createKindAsset(input: KindAssetRequest): Promise<{ asset:
   const { fit, ...kindDefaults } = settings.kind === 'material' || settings.kind === 'tileset' || settings.kind === 'wall'
     ? TILE_KIND_STAGES[settings.kind].defaults(settings, profile)
     : KIND_STAGES[settings.kind].defaults(settings, profile)
-  const palette = await chosenPalette(lib, input.palette, kindDefaults)
-  const defaults = withPalette(kindDefaults, palette)
+  const propColors = settings.kind === 'prop' && input.propPalette ? await readPropPalette(lib, input.propPalette) : null
+  const palette = propColors ? { colors: propColors } : await chosenPalette(lib, input.palette, kindDefaults)
+  const defaults = propColors ? { ...kindDefaults, palette: propColors, maxColors: propColors.length } : withPalette(kindDefaults, palette)
   const madeFor = settings.kind === 'item' ? settings.item.madeFor : settings.kind === 'wall' ? settings.wall.actor : null
   if (madeFor) {
     const holder = /^[\w-]+$/.test(madeFor) ? await openAsset(lib, madeFor).catch(() => null) : null

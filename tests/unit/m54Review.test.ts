@@ -19,9 +19,10 @@ import { StageStore } from '../../src/core/stage'
 import {
   acceptPixelStage, appendDesignCandidates, confirmStage, openStage, pickCandidate, prepareStageRun, runPixelStage
 } from '../../src/core/stages'
-import { choiceRef, writeAssetInputs } from '../../src/core/stages/assetInputs'
+import { choiceRef, pinnedAssetInputs, tilesetMaterialUpdates, writeAssetInputs } from '../../src/core/stages/assetInputs'
 import { createKindAsset } from '../../src/core/stages/kinds'
-import { pixelDocument } from '../../src/core/stages/pictures'
+import { body, pixelDocument } from '../../src/core/stages/pictures'
+import { rebuildTileset } from '../../src/core/stages/rebuildTileset'
 import { setTilesetMotion } from '../../src/core/stages/tileMotion'
 import { tempDir, tempLibrary } from './helpers'
 
@@ -47,12 +48,17 @@ function tileOf(pattern: Pattern, size = 16): Rgba {
 async function material(root: string, name: string, pattern: Pattern, view: TilesetSettings['view']) {
   const { asset } = await createKindAsset({ root, name, request: name, gameId: null,
     settings: { kind: 'material', material: { tileSize: 16, view, repeat: 'both', variants: 1 } } })
+  await publishMaterial(asset, pattern)
+  return asset
+}
+
+async function publishMaterial(asset: AssetHandle, pattern: Pattern) {
   const image = tileOf(pattern)
   const colors = [...new Set(Array.from({ length: 256 }, (_, i) => pixelAt(image, i % 16, Math.floor(i / 16))!))]
-  const stage = new StageStore(asset, '05-material')
-  await stage.replaceDraft(pixelDocument(16, 16, colors, await asset.blobs.put(encodePng(image), 'png')), 'human', { inputs: [], startedFrom: null }, null)
+  const stage = new StageStore<PixelDocument>(asset, '05-material')
+  const before = await stage.hasDraft() ? await stage.readDraft() : null
+  await stage.replaceDraft(pixelDocument(16, 16, colors, await asset.blobs.put(encodePng(image), 'png')), 'human', { inputs: [], startedFrom: null }, before)
   await stage.commitVersion('human')
-  return asset
 }
 
 async function pin(asset: AssetHandle, slot: string): Promise<AssetInputChoice> {
@@ -111,7 +117,80 @@ function differing(a: Rgba, b: Rgba): number {
   return count
 }
 
+function interior(image: Rgba) {
+  return Array.from({ length: (image.width - 2) * (image.height - 2) }, (_, i) =>
+    pixelAt(image, i % (image.width - 2) + 1, Math.floor(i / (image.width - 2)) + 1))
+}
+
 describe.skipIf(!pythonPath)('M54 리뷰 막힘', () => {
+  it.each([false, true])('재질 새 판으로 마무리 작업본을 만든다 (손질 수정 %s)', async (edited) => {
+    const { asset, up } = await joined(grass, stone)
+    await through05(asset)
+    await confirmStage(target(asset, '05-tileset'), await draftHash(asset, '05-tileset'))
+    const touches = new StageStore<PixelDocument>(asset, '04-touch')
+    const before = await touches.readDraft()
+    if (edited) {
+      const image = await body(asset, before.document)
+      const x = Math.floor(image.width / 2)
+      const y = Math.floor(image.height / 2)
+      setPixel(image, x, y, pixelAt(image, x, y) === CREAM ? '#3c8c3c' : CREAM)
+      const document = pixelDocument(image.width, image.height, before.document.palette, await asset.blobs.put(encodePng(image), 'png'))
+      await touches.replaceDraft(document, 'human', before.origin!, before)
+    }
+
+    await publishMaterial(up, rows)
+    expect((await openStage(target(asset))).tilesetUpdates).toEqual([
+      expect.objectContaining({ name: '위', latest: expect.objectContaining({ version: 2 }) })
+    ])
+    const result = await rebuildTileset(target(asset), { pythonPath })
+    if (edited) {
+      expect(result).toMatchObject({ kind: 'touch', cells: 1 })
+      expect(await touches.listVersions()).toEqual([1])
+      expect(result.kind === 'touch' && await rebuildTileset(target(asset), { pythonPath }, result.touch)).toEqual({ kind: 'ready' })
+      expect((await touches.readDraft()).document.layers.some(({ name }) => name === '이전 손질본')).toBe(true)
+    } else {
+      expect(result).toEqual({ kind: 'ready' })
+    }
+    for (const stageId of ['01-design', '02-pixel', '03-clean', '04-touch']) {
+      expect(await new StageStore(asset, stageId).listVersions()).toEqual([1, 2])
+    }
+    const finish = new StageStore<PixelDocument>(asset, '05-tileset')
+    expect(await finish.listVersions()).toEqual([1])
+    const draft = await finish.readDraft()
+    expect(await pinnedAssetInputs(asset, draft.origin!)).toEqual(expect.arrayContaining([
+      expect.objectContaining({ slot: 'upper', version: 2 })
+    ]))
+    const tile = draft.document.finish
+    if (tile?.kind !== 'tileset') throw new Error('마무리 타일이 없습니다')
+    expect(interior(decodePng(await framePng(asset, draft.document, tile.tiles.at(-1))))).toEqual(interior(tileOf(rows)))
+    expect(await tilesetMaterialUpdates(asset)).toEqual([])
+    await confirmStage(target(asset, '05-tileset'), await draftHash(asset, '05-tileset'))
+    expect(await finish.listVersions()).toEqual([1, 2])
+  }, 120_000)
+
+  it('한 자리만 연결한 타일셋은 이전 마무리에서 글로 정한 재질을 가져온다', async () => {
+    const { root } = await tempLibrary()
+    const up = await material(root, '위', grass, 'top-down')
+    const settings: TilesetSettings = { tileSize: 16, view: 'top-down', layout: 16,
+      upper: { source: 'asset', assetId: up.meta.assetId }, lower: { source: 'words', description: '돌길' } }
+    const input = await pin(up, 'upper')
+    const { asset } = await createKindAsset({ root, name: '경계', request: '경계', gameId: null,
+      settings: { kind: 'tileset', tileset: settings }, assetInputs: [input] })
+    const original = tilesetComposed(settings, tileOf(grass), tileOf(stone)).image
+    const [candidate] = await appendDesignCandidates(target(asset), [{ bytes: encodePng(original), inputs: [choiceRef(input)], tool: 'codex' }])
+    await pickCandidate(target(asset), candidate.id)
+    const { lower } = await through05(asset)
+    await confirmStage(target(asset, '05-tileset'), await draftHash(asset, '05-tileset'))
+
+    await publishMaterial(up, rows)
+    expect(await rebuildTileset(target(asset), { pythonPath })).toEqual({ kind: 'ready' })
+    const { document } = await new StageStore<PixelDocument>(asset, '05-tileset').readDraft()
+    const finish = document.finish
+    if (finish?.kind !== 'tileset') throw new Error('마무리 타일이 없습니다')
+    expect(interior(decodePng(await framePng(asset, document, finish.tiles[0])))).toEqual(interior(lower))
+    expect(interior(decodePng(await framePng(asset, document, finish.tiles.at(-1))))).toEqual(interior(tileOf(rows)))
+  }, 120_000)
+
   it('두 재질이 색을 같이 써도 풀밭 기본 타일은 재질 그대로 남고 두 타일셋에서 같다 (1)', async () => {
     const shared = await through05((await joined(grass, lake)).asset)
     const apart = await through05((await joined(grass, stone)).asset)

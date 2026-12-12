@@ -88,6 +88,7 @@ const stagesApi: AixelStagesApi = {
   addMannequin: (target, body) => ipcRenderer.invoke(ADD_MANNEQUIN_IPC, target, body),
   addPartRig: (target) => ipcRenderer.invoke(ADD_PART_RIG_IPC, target),
   characterTodos: (target) => ipcRenderer.invoke(STAGE_IPC.characterTodos, target),
+  rebuildTileset: (target, touch) => ipcRenderer.invoke(STAGE_IPC.rebuildTileset, target, touch),
   onCharacterTodosChanged: (listener) => {
     const handler = (_event: Electron.IpcRendererEvent, target: Parameters<typeof listener>[0]) => listener(target)
     ipcRenderer.on(STAGE_IPC.characterTodosChanged, handler)

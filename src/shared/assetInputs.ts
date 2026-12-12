@@ -122,6 +122,7 @@ export interface AssetOutputChoice {
   kind: string
   version: InputVersionRef | null
   output: AssetOutput | null
+  propPalette?: string[]
 }
 
 /**

@@ -8,7 +8,7 @@ import type { StartShape } from './effects/params'
 import type { AssetInputChoice } from './assetInputs'
 import type { PaletteRef } from './palettes'
 import { MATERIAL_FINISH_STAGE, TILESET_FINISH_STAGE, TILESET_MOTION_STAGE, WALL_FINISH_STAGE, tileKindSettingsProblem, type TileKindFinish, type TileKindPanel, type TileKindSettings, type TileMotionView } from './tileKinds'
-import type { CellPoint } from './stages'
+import type { CellPoint, InputVersionRef } from './stages'
 import type { EffectFramesView } from './effectStage'
 import type { EffectLayeredRequest, LayeredRequest, LayeredStageView } from './layered/types'
 
@@ -53,6 +53,7 @@ export const KIND_CARDS: readonly KindCard[] = [
 export const ITEM_FINISH_STAGE = '05-item'
 export const ITEM_POSES_STAGE = '06-poses'
 export const PROP_FINISH_STAGE = '05-prop'
+export const PROP_LIGHT_COLORS = { warm: '#ffc773', white: '#ffffff' } as const
 export const EFFECT_FRAMES_STAGE = '04-frames'
 export const EFFECT_FINISH_STAGE = '05-effect'
 /** M37: 레이어 편집 of a layered prop, between 04 손질 (the base) and 05 마무리 (m37-layers.md 3-2). */
@@ -302,6 +303,7 @@ export interface KindAssetRequest {
   profileVersion?: number
   /** M26: as `CharacterRequest.palette` (character.ts). */
   palette?: PaletteRef | null
+  propPalette?: InputVersionRef
   settings: KindSettings
   /** M37: a layered prop (m37-layers.md 3-1), refused with `exitFrame`. M38: a layered effect (m38-effect-layers.md 3-1). */
   layered?: LayeredRequest | EffectLayeredRequest

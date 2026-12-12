@@ -10,6 +10,7 @@ export interface DesignSelection {
   choice: AssetInputChoice
   set: PictureSetFields
   propPicture?: boolean
+  propPalette?: string[]
 }
 
 export function allPictures(set: PictureSetFields, design: PictureSetPick['design'] = { direction: set.baseDirection, frame: 0 }): PictureSetPick {
@@ -59,8 +60,8 @@ function versionKey(ref: InputVersionRef): string {
 export function DesignInput({ outputs, selected, onChange }: { outputs: AssetOutputChoice[]; selected: DesignSelection | null; onChange: (value: DesignSelection | null) => void }) {
   const choice = selected?.choice
   const value = choice ? versionKey(choice.version) : ''
-  const sets = outputs.flatMap(({ assetId, name, output, version, kind }) =>
-    output?.shape === 'picture-set' && version ? [{ assetId, name, set: output.set, version, propPicture: kind === 'prop' && version.stageId === PROP_FINISH_STAGE, key: versionKey(version) }] : [])
+  const sets = outputs.flatMap(({ assetId, name, output, version, kind, propPalette }) =>
+    output?.shape === 'picture-set' && version ? [{ assetId, name, set: output.set, version, propPalette, propPicture: kind === 'prop' && version.stageId === PROP_FINISH_STAGE, key: versionKey(version) }] : [])
   const pinned = choice && !sets.some((row) => row.key === value) ? choice : null
   return <div className="kind-fields">
     <label htmlFor="new-design-source">시작할 그림</label>
@@ -68,7 +69,7 @@ export function DesignInput({ outputs, selected, onChange }: { outputs: AssetOut
       if (event.target.value === value) return
       const row = sets.find(({ key }) => key === event.target.value)
       if (!row) return onChange(null)
-      onChange({ choice: { slot: 'design', assetId: row.assetId, name: row.name, version: row.version, pick: allPictures(row.set) }, set: row.set, propPicture: row.propPicture })
+      onChange({ choice: { slot: 'design', assetId: row.assetId, name: row.name, version: row.version, pick: allPictures(row.set) }, set: row.set, propPicture: row.propPicture, propPalette: row.propPalette })
     }}>
       <option value="">고르지 않음</option>
       {pinned ? <option value={value}>{pinned.name ?? pinned.assetId} · {pinned.version.version}판</option> : null}
