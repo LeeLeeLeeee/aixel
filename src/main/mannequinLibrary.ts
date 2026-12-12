@@ -13,6 +13,10 @@ import { usePlanForCharacter } from '../core/bodyPlanCharacter'
 import { motionForBody } from '../shared/bodyMotion'
 import type { PixelDocument } from '../core/methods/pixel/document'
 import { mannequinLayer } from '../core/methods/pixel/mannequin'
+import { weaponBoneOf } from '../core/methods/pixel/modelPose'
+import { PARTS } from '../core/stages/character'
+import { rigLayer } from '../core/stages/rigStages'
+import type { AssetHandle } from '../core/asset'
 import { StageStore, type VersionFile } from '../core/stage'
 import { notifyLibraryMotionChanged } from './stages'
 
@@ -20,6 +24,13 @@ function previewOf(assetId: string, name: string, version: VersionFile<PixelDocu
   const found = mannequinLayer(version.document)
   if (!found) return null
   return { assetId, name, version: version.version, fit: found.layer.mannequin, canvas: { width: version.document.width, height: version.document.height } }
+}
+
+/** W56b: whether the character's newest confirmed 부위 has a weapon part. */
+async function hasWeapon(asset: AssetHandle): Promise<boolean> {
+  const parts = await new StageStore<PixelDocument>(asset, PARTS).latestVersion()
+  const layer = parts ? rigLayer(parts.document) : undefined
+  return !!layer?.skeleton && weaponBoneOf(layer.skeleton, layer.parts) !== null
 }
 
 /** Characters with a confirmed 모형 판: their model can show a library motion (newest version each). */
@@ -31,7 +42,7 @@ async function previews(lib: Library): Promise<PreviewModel[]> {
       if (asset.meta.method !== 'pixel' || !asset.meta.mannequin) continue
       const version = await new StageStore<PixelDocument>(asset, MANNEQUIN_STAGE).latestVersion()
       const model = version && previewOf(assetId, asset.meta.name, version)
-      if (model) out.push(model)
+      if (model) out.push({ ...model, weapon: await hasWeapon(asset) })
     } catch { /* An asset that cannot be read is listed on the library screen with its reason, not here. */ }
   }
   return out

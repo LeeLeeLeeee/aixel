@@ -46,6 +46,8 @@ export interface PreviewModel {
   fit: MannequinFit
   /** The 04 canvas. */
   canvas: { width: number; height: number }
+  /** W56b: the character's confirmed 부위 has a weapon part, so the editor offers each cut's 무기 각도. */
+  weapon?: boolean
 }
 
 /** 「PNG로 저장」: the motion as played, from one direction. */

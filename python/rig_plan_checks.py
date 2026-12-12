@@ -240,6 +240,10 @@ class Plan:
         self.slide = set(data.get('slide', []))
         self.support = set(data['support']) if 'support' in data else None
         self.bone = {b['name']: b for b in self.rig['bones']}
+        # W56b: a weapon (a slot on bones of no flesh) is drawn but never stands on the floor: a sword cut down below the
+        # feet must not lift them, so the lowest row and the floor contacts leave it out.
+        self.held = {s['name'] for s in self.rig['slots']
+                     if all(self.bone[b].get('radius', 1) == 0 for b in s.get('bones', [s['bone']]))}
         slot_of = {b: s['name'] for s in self.rig['slots'] for b in s.get('bones', [s['bone']])}
         parent = {b['name']: b['parent'] for b in self.rig['bones']}
         self.hangs = {}
@@ -270,7 +274,7 @@ class Plan:
         W = rig2d.solve(self.rig, s)
         Hd, Wd = img.shape[:2]
         layers, xform, z, paint = {}, {}, {}, {}
-        bottom_rows = []
+        bottom_rows, held_rows = [], []
         order = sorted(enumerate(self.rig['slots']), key=lambda e: (s['order'].get(e[1]['name'], 0), e[0]))
         for rank, (_, sl) in enumerate(order):
             part = s['attach'].get(sl['name'], sl['part'])
@@ -279,16 +283,26 @@ class Plan:
             layer = np.zeros((Hd, Wd, 4), np.uint8)
             deg, pw = W[sl['bone']]
             sp = np.array(self.bone[sl['bone']]['pivot'], float)
-            rig2d.draw(layer, part, self.parts[part], sp, pw, deg, bottom_rows=bottom_rows)
+            rig2d.draw(layer, part, self.parts[part], sp, pw, deg, bottom_rows=held_rows if sl['name'] in self.held else bottom_rows)
             layers[sl['name']] = layer[..., 3] > 0
             paint[sl['name']] = layer
             xform[sl['name']] = (float(deg), np.round(pw), sp)
             z[sl['name']] = rank
         on = img[..., 3] > 0
         top, bottom = rows_of(on)
+        if self.held:
+            weapon, body = np.zeros(on.shape, dtype=bool), np.zeros(on.shape, dtype=bool)
+            for n, m in layers.items():
+                if n in self.held:
+                    weapon |= m
+                else:
+                    body |= m
+            _, bottom = rows_of(on & ~(weapon & ~body))
         touch = {}
         if self.ground is not None:
             for n, m in layers.items():
+                if n in self.held:
+                    continue
                 xs = np.nonzero(m[self.ground])[0]
                 if len(xs):
                     touch[n] = xs
@@ -776,6 +790,16 @@ def check_drawn(plan, frames, keep, palette, original, line, profile='repaint', 
         shift = [int(round(float(np.median([rows[n][d] for n in anchors])))) for d in ('dx', 'dy')] if anchors else [0, 0]
         plan_on = pc.shifted(f['img'][..., 3] > 0, shift[0], shift[1], False)
         outside = int((on & ~grow1(plan_on)).sum())
+        if plan.held:
+            # W56b: the weapon's cells (where the plan drew only the weapon) do not count for the floor.
+            weapon = np.zeros(on.shape, dtype=bool)
+            body = np.zeros(on.shape, dtype=bool)
+            for n, m in f['layers'].items():
+                if n in plan.held:
+                    weapon |= m
+                else:
+                    body |= m
+            _, bottom = rows_of(on & ~grow1(pc.shifted(weapon & ~body, shift[0], shift[1], False)))
         found = defects(a, line, plan_on, dither[k - 1] if dither is not None else None, clean=clean)
         rec = {'frame': k, 'parts': rows, 'top': top, 'bottom': bottom, 'planTop': f['top'], 'shift': shift,
                'anchors': anchors, 'outside': outside,

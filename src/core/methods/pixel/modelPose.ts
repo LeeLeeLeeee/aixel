@@ -13,6 +13,7 @@ import { cameraFor, partLowest, partMask, posedModel, toScreen, type Camera, typ
 import { cutInAir, type MotionDoc } from '../../../shared/mannequinMotion'
 import type { ShortGroup } from '../../../shared/motions'
 import type { RigMotionPlan, RigPlanCut, RigPose } from '../../../shared/rig'
+import type { MotionCut } from '../../../shared/mannequinMotion'
 import type { Point, RigPart, RigSkeleton } from './document'
 import { separatedSideLegs } from './drawnSideLegs'
 import { partLabel } from './rigNames'
@@ -254,6 +255,47 @@ function depthOrder(rig: ModelRig, map: Map<string, string>, rest: Map<string, S
   return Object.fromEntries(order.map((i, rank) => [rig.parts[i].id, rank]))
 }
 
+/**
+ * W56b: the weapon part's bone (a part with the 장비 role, cut on a bone of no flesh under the hand), or null. The
+ * model has no part for it: it follows the hand, turned by each cut's 무기 각도.
+ */
+export function weaponBoneOf(skeleton: Pick<RigSkeleton, 'bones'>, parts: Pick<RigPart, 'id' | 'joint' | 'role'>[]): string | null {
+  const ids = new Set(skeleton.bones.map((b) => b.id))
+  const equip = parts.find((p) => p.role === 'equip' && ids.has(p.joint ?? p.id))
+  if (equip) return equip.joint ?? equip.id
+  return skeleton.bones.find((b) => b.id === 'weapon' && b.radius === 0)?.id ?? null
+}
+
+/**
+ * W56b: each cut's 무기 각도 put on the weapon bone, on top of what the pose gives it. Run after the held arm is fixed
+ * (`holdArm` clears every turn under the hand), so the weapon turns from the hand either way.
+ */
+export function turnWeapon(poses: RigPose[], bone: string | null, cuts: Pick<MotionCut, 'weaponAngle'>[]): RigPose[] {
+  if (!bone) return poses
+  return poses.map((pose, i) => {
+    const angle = cuts[i]?.weaponAngle ?? 0
+    if (!angle) return pose
+    return { ...pose, rot: { ...pose.rot, [bone]: (pose.rot[bone] ?? 0) + angle } }
+  })
+}
+
+/** W56b: the cuts (from 1) whose weapon tip lands outside the picture, so the drawn weapon is cut off there. */
+export function weaponTipsOff(skeleton: RigSkeleton, bone: string | null, poses: RigPose[], canvas: { width: number; height: number }): number[] {
+  const tip = bone ? skeleton.tips[bone] : undefined
+  const rest = bone ? skeleton.bones.find((b) => b.id === bone) : undefined
+  if (!tip || !rest) return []
+  return poses.flatMap((pose, i) => {
+    const at = solveSkeleton(skeleton, pose).get(rest.id)
+    if (!at) return []
+    const turned = rotate({ x: tip.x - rest.pivot.x, y: tip.y - rest.pivot.y }, at.angle)
+    const x = Math.round(at.pivot.x + turned.x)
+    const y = Math.round(at.pivot.y + turned.y)
+    return x < 0 || y < 0 || x >= canvas.width || y >= canvas.height ? [i + 1] : []
+  })
+}
+
+export const weaponOffNote = (cuts: number[]): string => `무기 끝이 그림 밖으로 나갑니다: ${cuts.map((n) => `컷 ${n}`).join(', ')}`
+
 export const UNMAPPED_BONES_GUIDE = '이 알림은 짓기를 막지 않습니다. 이 뼈를 움직이려면 컷을 지은 뒤 「편집기에서 손질」을 열어 해당 뼈의 자세를 바꾸세요.'
 
 /**
@@ -287,7 +329,8 @@ export function modelPlan(fit: MannequinFit, source: MotionDoc, rig: ModelRig): 
     if (step >= 1 && advance === 0) notes.push(`${partLabel(wheel.part)} 무늬가 멈춘 것처럼 보일 수 있습니다. 컷마다 같은 무늬를 고릅니다`)
     else if (advance > wheel.phases / 2) notes.push(`${partLabel(wheel.part)} 무늬 ${wheel.phases}장 중 컷마다 ${advance}장씩 넘어가 거꾸로 도는 것처럼 보일 수 있습니다`)
   }
-  const unmapped = skeleton.bones.filter((b) => !map.has(b.id)).map((b) => partLabel(b.id))
+  const weapon = weaponBoneOf(skeleton, rig.parts)
+  const unmapped = skeleton.bones.filter((b) => !map.has(b.id) && b.id !== weapon).map((b) => partLabel(b.id))
   if (unmapped.length) notes.push(`모형에 없는 뼈 ${unmapped.length}개(${unmapped.join(', ')})는 기준 각도로 두고 부모를 따릅니다. ${UNMAPPED_BONES_GUIDE}`)
   const across = camera.r.z
   const sideways = Math.abs(across) >= TRAVEL_ACROSS

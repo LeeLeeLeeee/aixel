@@ -14,6 +14,7 @@ import { exists, readJson, writeJsonAtomic } from '../fsx'
 import { actLibraryDoc, addLibraryMotion, libraryVersions, openLibraryDoc, readLibraryVersion } from '../mannequinLibrary'
 import type { PixelDocument } from '../methods/pixel/document'
 import { mannequinLayer } from '../methods/pixel/mannequin'
+import { weaponBoneOf } from '../methods/pixel/modelPose'
 import { StageStore } from '../stage'
 import { PARTS } from './character'
 import { heldArmOf } from './heldArm'
@@ -30,22 +31,27 @@ export async function readMotionDrafts(asset: AssetHandle): Promise<MotionDraftR
   return await exists(draftsPath(asset)) ? await readJson(draftsPath(asset)) as MotionDraftRecord[] : []
 }
 
-/** The 모형 the draft is written on (the one the 06 was jointed from, else the newest confirmed) and the held arm. */
-async function draftBody(asset: AssetHandle): Promise<{ fit: MannequinFit; held: HeldArmChoice | null }> {
+/**
+ * The 모형 the draft is written on (the one the 06 was jointed from, else the newest confirmed), the held arm and
+ * whether the 06 has a weapon part (W56b).
+ */
+async function draftBody(asset: AssetHandle): Promise<{ fit: MannequinFit; held: HeldArmChoice | null; weapon: boolean }> {
   const parts = await new StageStore<PixelDocument>(asset, PARTS).latestVersion()
   const model = parts ? await characterModel(asset, parts).catch(() => null) : null
   const version = await new StageStore<PixelDocument>(asset, MANNEQUIN_STAGE).latestVersion()
   const fit = model?.fit ?? (version && mannequinLayer(version.document)?.layer.mannequin)
   if (!fit) throw new Error(MOTION_DRAFT_NO_MODEL)
-  return { fit, held: await heldArmOf(asset, parts ? rigLayer(parts.document) : undefined) }
+  const layer = parts ? rigLayer(parts.document) : undefined
+  const weapon = !!layer?.skeleton && weaponBoneOf(layer.skeleton, layer.parts) !== null
+  return { fit, held: await heldArmOf(asset, layer), weapon }
 }
 
 /** The run's prompt; refused with the reason when the ask or the character is not ready. */
 export async function motionDraftRunPrompt(asset: AssetHandle, ask: MotionDraftAsk): Promise<string> {
   const problem = motionDraftAskProblem(ask)
   if (problem) throw new Error(problem)
-  const { fit, held } = await draftBody(asset)
-  return motionDraftPrompt(fit, ask, held, basisOf(fit))
+  const { fit, held, weapon } = await draftBody(asset)
+  return motionDraftPrompt(fit, ask, held, basisOf(fit), weapon)
 }
 
 /**

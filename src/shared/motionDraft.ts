@@ -5,7 +5,7 @@
  */
 import { bodyPlanFor, type BodyPlanRef } from './bodyPlan'
 import { poseKeys, type MannequinFit, type MannequinPose, type PoseKeyInfo } from './mannequin'
-import { FLOOR_TOLERANCE, libraryDocProblem, MS_LIMIT, type MotionCut, type MotionDoc, type MotionKey } from './mannequinMotion'
+import { FLOOR_TOLERANCE, libraryDocProblem, MS_LIMIT, WEAPON_ANGLE_LIMIT, type MotionCut, type MotionDoc, type MotionKey } from './mannequinMotion'
 import { defaultValues, templateMotion, templatesFor, type TemplateBasis } from './motionTemplates'
 import { HELD_ARM_WORDS, type HeldArmChoice } from './heldArm'
 import { wordJosa } from './korean'
@@ -60,17 +60,20 @@ const VIEW_WORDS = (azimuth: number): string => {
 const keyLine = (k: PoseKeyInfo): string => `${k.key} | ${k.partLabel} ${k.label} | ${k.min}~${k.max}${k.unit === '°' ? '°' : k.unit === '키' ? ' 키' : ''}`
 
 /** Examples on the same body: its own 대기 and 공격 templates' keys (other bodies get none, so no foreign keys). */
-function examples(fit: MannequinFit, basis: TemplateBasis): string[] {
+function examples(fit: MannequinFit, basis: TemplateBasis, weapon: boolean): string[] {
   return templatesFor(fit).filter((t) => t.id.endsWith('-idle') || t.id.endsWith('-attack') || t.id.endsWith('-bite')).map((t) => {
     const doc = templateMotion(t, defaultValues(t), basis)
-    const cuts = doc.cuts.map((cut) => ({ label: cut.label, ms: cut.ms, pose: doc.keys[cut.id]?.pose ?? {} }))
+    const cuts = doc.cuts.map((cut) => ({ label: cut.label, ms: cut.ms, pose: doc.keys[cut.id]?.pose ?? {}, ...(weapon && cut.weaponAngle ? { weapon: cut.weaponAngle } : {}) }))
     const hit = doc.hit ? { cut: doc.cuts.findIndex((c) => c.id === doc.hit!.cutId) + 1, chain: doc.hit.chain } : null
     return `예시 「${t.label}」: ${JSON.stringify({ cuts, hit })}`
   })
 }
 
-/** The whole prompt: the body's keys and chains, how the character faces, what it holds, the ask and the answer shape. */
-export function motionDraftPrompt(fit: MannequinFit, ask: MotionDraftAsk, held: HeldArmChoice | null, basis: TemplateBasis): string {
+/**
+ * The whole prompt: the body's keys and chains, how the character faces, what it holds, the ask and the answer shape.
+ * W56b: a character with a weapon part (`weapon`) may turn it from the hand per cut.
+ */
+export function motionDraftPrompt(fit: MannequinFit, ask: MotionDraftAsk, held: HeldArmChoice | null, basis: TemplateBasis, weapon = false): string {
   const plan = bodyPlanFor(fit)
   const keys = draftKeys(fit)
   const chains = Object.keys(plan.chains)
@@ -83,7 +86,8 @@ export function motionDraftPrompt(fit: MannequinFit, ask: MotionDraftAsk, held: 
     `쓸 수 있는 키 (키 | 뜻 | 범위). 적지 않은 키는 0(서 있는 기본 자세)입니다. 각도는 부모 부위 기준입니다.\n${keys.map(keyLine).join('\n')}`,
     `root.y는 몸을 바닥에서 띄우는 높이(키 단위)이고 ${FLOOR_TOLERANCE}보다 크면 공중 컷이 됩니다. 디딘 발이 미끄러지지 않게 root.x와 root.z는 꼭 필요할 때만 씁니다.`,
     `타격 사슬로 쓸 수 있는 이름: ${chains.join(', ') || '없음'}. 공격이면 맞히는 컷과 사슬을 hit에 적고, 공격이 아니면 hit는 null입니다.`,
-    ...examples(fit, basis),
+    ...(weapon ? [`이 캐릭터의 무기는 따로 도는 부위입니다. 컷마다 weapon에 쥔 손 기준 무기 각도(°, 화면에서 반시계 방향이 +, ${WEAPON_ANGLE_LIMIT.min}~${WEAPON_ANGLE_LIMIT.max})를 적을 수 있습니다. 적지 않으면 0이고 무기는 손을 따라갑니다. 휘두르는 동작이면 들어 올릴 때 뒤로 젖히고 벨 때 앞으로 꺾습니다.`] : []),
+    ...examples(fit, basis, weapon),
     `요청한 동작: 「${ask.name.trim()}」 ${ask.request.trim()}`,
     `컷 수: 정확히 ${ask.cuts}컷. ${ask.loop ? '반복 재생합니다(마지막 컷이 첫 컷으로 이어짐).' : '한 번 재생합니다.'}`,
     ...(ask.reason?.trim() ? [`다시 요청한 까닭: ${ask.reason.trim()}`] : []),
@@ -151,7 +155,15 @@ export function parseMotionDraft(answer: string, ref: BodyPlanRef, ask: MotionDr
     }
     const id = `c${i + 1}`
     const label = typeof cut.label === 'string' && cut.label.trim() ? cut.label.trim().slice(0, 40) : `컷 ${i + 1}`
-    cuts.push({ id, label, ms: kept })
+    // W56b: the weapon's angle from the hand, held in range like a key.
+    let weaponAngle = 0
+    if (cut.weapon !== undefined && cut.weapon !== null) {
+      if (typeof cut.weapon !== 'number' || !Number.isFinite(cut.weapon)) throw new Error(`${i + 1}번 컷의 무기 각도(weapon)가 숫자가 아닙니다`)
+      const inRange = Math.min(WEAPON_ANGLE_LIMIT.max, Math.max(WEAPON_ANGLE_LIMIT.min, cut.weapon))
+      if (inRange !== cut.weapon) notices.push(`${i + 1}번 컷 무기 각도를 범위 안 ${inRange}°로 맞췄습니다`)
+      weaponAngle = Math.round(inRange * 10) / 10
+    }
+    cuts.push({ id, label, ms: kept, ...(weaponAngle ? { weaponAngle } : {}) })
     keys[id] = { pose: out, ease: 'step' }
   })
   if (unknown.size) throw new Error(`모형에 없는 부위를 썼습니다: ${[...unknown].slice(0, 6).join(', ')}`)

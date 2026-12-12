@@ -1,0 +1,32 @@
+{
+ "at": [
+  20,
+  18
+ ],
+ "rows": [
+  "........22.222222222222222pp2........",
+  ".......2pr26ppppppppppppppppp2.......",
+  "........2pp6ppppppppppp8pppppp2......",
+  "......22ppppppppppppppp64ppppm.......",
+  ".....munkkppllllppppppp8ppplmmm22....",
+  "....mmmwkklplllllpppppp8ppplmmmpp2...",
+  "...2mmmwtllpllmmmmmmmppppplkmmpp2....",
+  "...2pmmwtlklllmmmmmmmmpppmlkmmppp2...",
+  "....2mmttlllllpppp8pppppmlkkmmpppp2..",
+  "...2dmmtudklllkkkksnllmlmmmmmmmdd2...",
+  "..2dduluudkllllkkk6kkklmlmmmdddddd2..",
+  ".2ddulut3ddllllkkk6mkkmmmmndddddddd2.",
+  "..2ddudt5ddklmlkkk6mmmmmmnnd52dddddd2",
+  ".2ddudd2.2ddlmllkksmmmmmmmdd5.2ddddd2",
+  "2dduudd2.2ddlkmllk6kmmmkmmdd5.2dddd2.",
+  "2dddddd2.2dddlmmlm6mmmmmmddd5.2dddd2.",
+  ".2ddddd2.2dddmlmmn6nmmmmdddd5.2ddd2..",
+  ".2ddddd2.2ddmmmmmmskllkddddd5.2dd2...",
+  "..2dd22..2dddmmmnn6klkkmmddd5.2d2....",
+  "...22...2ddddmmmmm6llmmmmddd6..2.....",
+  "........2ddddddmmm6mmmmmdddd2........",
+  ".........3aadddd5vvvvmm55qrd2........",
+  ".........3aaaoaa5s255aqqrqo2.........",
+  "........2hhaaoaa5sa5sa5ooooo........."
+ ]
+}
