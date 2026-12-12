@@ -213,7 +213,7 @@
         "count": 3,
         "fromCandidate": null
       },
-      "prompt": "de1a427ad2ee"
+      "prompt": "9c1913c233f0"
     },
     "한 장 이펙트: AI 새로": {
       "refused": "앞 단계를 먼저 확정해 주세요"
@@ -239,7 +239,7 @@
         "count": 3,
         "fromCandidate": null
       },
-      "prompt": "de1a427ad2ee"
+      "prompt": "9c1913c233f0"
     },
     "시안: 10장": {
       "refused": "새 시안은 한 번에 1장부터 9장까지 요청할 수 있습니다"
@@ -268,7 +268,7 @@
         "count": 3,
         "fromCandidate": null
       },
-      "prompt": "5e65a7b7ea26"
+      "prompt": "c821b3977032"
     },
     "시안: 검사 작업본 없음": {
       "refused": "확인할 작업본이나 시안을 골라 주세요"
@@ -321,7 +321,7 @@
       },
       "editableCuts": null,
       "design": null,
-      "prompt": "6d1865a84d0e"
+      "prompt": "b07d642c15dd"
     },
     "05 아이템: 이유 없이 다시": {
       "refused": "다시 요청할 이유를 적어 주세요"
@@ -347,7 +347,7 @@
       },
       "editableCuts": null,
       "design": null,
-      "prompt": "0ed45c8e9674"
+      "prompt": "e01d02e8dbd6"
     },
     "05 아이템: 앱 검사": {
       "worker": "app:script:스크립트",
@@ -370,7 +370,7 @@
       },
       "editableCuts": null,
       "design": null,
-      "prompt": "0ed45c8e9674"
+      "prompt": "e01d02e8dbd6"
     },
     "자세: 새로 그리기": {
       "worker": "cli:codex",
@@ -391,7 +391,7 @@
       },
       "editableCuts": null,
       "design": null,
-      "prompt": "511f2010608a"
+      "prompt": "8c2e3f141ea5"
     },
     "자세: 점 찍기": {
       "worker": "cli:codex",
@@ -420,7 +420,7 @@
       },
       "editableCuts": null,
       "design": null,
-      "prompt": "511f2010608a"
+      "prompt": "8c2e3f141ea5"
     },
     "자세: 이유만": {
       "worker": "cli:codex",
@@ -449,7 +449,7 @@
       },
       "editableCuts": null,
       "design": null,
-      "prompt": "4a955e18a8a1"
+      "prompt": "f5f395265fee"
     },
     "자세: 정한 컷": {
       "worker": "cli:codex",
@@ -477,7 +477,7 @@
         "컷 1"
       ],
       "design": null,
-      "prompt": "94e1d52e511d"
+      "prompt": "bca6f3f27514"
     },
     "자세: 처음부터": {
       "worker": "cli:codex",
@@ -498,7 +498,7 @@
       },
       "editableCuts": null,
       "design": null,
-      "prompt": "f5301b681579"
+      "prompt": "31e9b0e82bc3"
     },
     "자세: 바뀐 앞 판": {
       "refused": "바뀐 앞 판을 그대로 쓸지 새 앞 판에서 시작할지 먼저 골라 주세요"
@@ -525,7 +525,7 @@
       },
       "editableCuts": null,
       "design": null,
-      "prompt": "f5301b681579"
+      "prompt": "31e9b0e82bc3"
     },
     "프레임: 앞 판 없음": {
       "refused": "앞 단계를 먼저 확정해 주세요"
@@ -579,7 +579,7 @@
       },
       "editableCuts": null,
       "design": null,
-      "prompt": "91c739291f21"
+      "prompt": "cb405ee76fd8"
     },
     "한 장 이펙트: AI 새로 앞 판 있음": {
       "worker": "app:script:확정 그림 가져오기",
@@ -600,7 +600,7 @@
       },
       "editableCuts": null,
       "design": null,
-      "prompt": "91c739291f21"
+      "prompt": "cb405ee76fd8"
     },
     "한 장 이펙트: AI 처음부터 앞 판 있음": {
       "worker": "app:script:확정 그림 가져오기",
@@ -621,7 +621,7 @@
       },
       "editableCuts": null,
       "design": null,
-      "prompt": "2bfdc3a87f64"
+      "prompt": "f0c49b269976"
     },
     "한 장 이펙트: AI 검사": {
       "worker": "cli:codex",
@@ -642,7 +642,7 @@
       },
       "editableCuts": null,
       "design": null,
-      "prompt": "d4b79b4d69a5"
+      "prompt": "3c00131dfbcd"
     },
     "한 장 이펙트: 앱 검사": {
       "refused": "이 단계에는 해당 앱 작업이 없습니다"
@@ -666,7 +666,7 @@
       },
       "editableCuts": null,
       "design": null,
-      "prompt": "d740716e9c44"
+      "prompt": "20d4efbcd379"
     },
     "두 장 이펙트: 첫 컷만 이유만": {
       "refused": "첫 컷은 픽셀 단계에서 확정한 그림입니다. 두 번째 이후 컷을 만든 뒤 다시 요청해 주세요."
@@ -809,7 +809,7 @@
       "scope": null,
       "editableCuts": null,
       "design": null,
-      "prompt": "150aa7d57a80"
+      "prompt": "2ed0240f582d"
     },
     "관절: AI 앞 판 있음": {
       "worker": "cli:codex",
@@ -827,7 +827,7 @@
       "scope": null,
       "editableCuts": null,
       "design": null,
-      "prompt": "150aa7d57a80"
+      "prompt": "2ed0240f582d"
     },
     "관절: 앞 판 번호 1": {
       "worker": "app:script:스크립트",
@@ -845,7 +845,7 @@
       "scope": null,
       "editableCuts": null,
       "design": null,
-      "prompt": "150aa7d57a80"
+      "prompt": "2ed0240f582d"
     }
   }
 }

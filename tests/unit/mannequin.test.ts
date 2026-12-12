@@ -153,19 +153,26 @@ describe('±10° 가이드 (설계 4-6 확인용)', () => {
         const angles = part === 'root' ? [{ name: 'yaw', axis: 'y' as const }, { name: 'pitch', axis: 'x' as const }, { name: 'roll', axis: 'z' as const }] : template.parts.find((p) => p.id === part)!.angles
         return angles.find((a) => a.name === name)!.axis
       }
-      for (const info of poseKeys(template).filter((k) => k.unit === '°')) {
+      const keys = poseKeys(template)
+      const bends = keys.filter((k) => k.key.endsWith('.bend'))
+      const zeroMasks = new Map<string, ReturnType<typeof partMask>['cells']>()
+      const fitFor = (axis: 'x' | 'y' | 'z') => fit(id, { view: viewFor(axis), scale: id === 'humanoid' ? 150 : 70, ground: axis === 'y' ? { x: W / 2, y: H / 2 } : { x: W / 2, y: H - 30 } })
+      for (const info of keys.filter((k) => k.unit === '°')) {
         // The view down the turning axis first; a limb turning about its own length (비틀기) shows only from another side.
         const own = axisOf(info.key)
         const values = [-10, 10].filter((v) => v >= info.min && v <= info.max)
         expect(values.length, info.key).toBeGreaterThan(0)
-        const fitFor = (axis: 'x' | 'y' | 'z') => fit(id, { view: viewFor(axis), scale: id === 'humanoid' ? 150 : 70, ground: axis === 'y' ? { x: W / 2, y: H / 2 } : { x: W / 2, y: H - 30 } })
         // Every 굽히기 at 30° first: a straight limb turned about its own length looks the same from every side.
-        const bent = Object.fromEntries(poseKeys(template).filter((k) => k.key.endsWith('.bend') && k.key !== info.key).map((k) => [k.key, clampPoseValue(template, k.key, 30)]))
+        const bent = Object.fromEntries(bends.filter((k) => k.key !== info.key).map((k) => [k.key, clampPoseValue(template, k.key, 30)]))
         const at = (value: number) => ({ ...bent, [info.key]: (bent[info.key] ?? 0) + value })
+        // Omitted angles are zero. Within this body, the axis fixes the full fit and projection.
+        const zeroPose = Object.entries(at(0)).filter(([, value]) => value !== 0)
         const shows = (axis: 'x' | 'y' | 'z'): boolean => {
           const f = fitFor(axis)
           const mask = (value: number) => partMask(f, posedModel(f, at(value)), W, H).cells
-          const zero = mask(0)
+          const key = JSON.stringify([axis, zeroPose])
+          const zero = zeroMasks.get(key) ?? mask(0)
+          zeroMasks.set(key, zero)
           return values.every((v) => mask(v).some((c, i) => c !== zero[i]))
         }
         const axis = [own, ...(['x', 'z', 'y'] as const).filter((a) => a !== own)].find(shows)

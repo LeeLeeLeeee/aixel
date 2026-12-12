@@ -11,7 +11,8 @@ import type { RunStartRequest } from '../../src/shared/runs'
 import type { StageTarget } from '../../src/shared/stages'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import type { TilesetSettings } from '../../src/shared/tileKinds'
-import type { AssetHandle } from '../../src/core/asset'
+import { openAsset, type AssetHandle } from '../../src/core/asset'
+import type { Library } from '../../src/core/library'
 import { tilesetComposed } from '../../src/core/kinds/tileReferences'
 import { framePng } from '../../src/core/kinds/run'
 import { blankImage, decodePng, encodePng, pixelAt, setPixel, type Rgba } from '../../src/core/png'
@@ -26,6 +27,7 @@ import { body, pixelDocument } from '../../src/core/stages/pictures'
 import { rebuildTileset } from '../../src/core/stages/rebuildTileset'
 import { setTilesetMotion } from '../../src/core/stages/tileMotion'
 import { tempDir, tempLibrary } from './helpers'
+import { libraryBaseline } from './libraryBaseline'
 
 const pythonPath = process.env.AIXEL_TEST_PYTHON
 const script: RunStartRequest['worker'] = { type: 'app', job: 'script', name: '픽셀 변환' }
@@ -75,8 +77,8 @@ async function pin(asset: AssetHandle, slot: string): Promise<AssetInputChoice> 
   return { slot, assetId, version: { assetId, stageId: '05-material', version: result.version, hash: result.documentHash } }
 }
 
-async function joined(upper: Pattern, lower: Pattern, shape: Partial<TilesetSettings> = {}) {
-  const lib = await tempLibrary()
+async function joined(upper: Pattern, lower: Pattern, shape: Partial<TilesetSettings> = {}, given?: Library) {
+  const lib = given ?? await tempLibrary()
   const view = shape.view ?? 'top-down'
   const up = await material(lib.root, '위', upper, view)
   const down = await material(lib.root, '아래', lower, view)
@@ -131,10 +133,20 @@ function interior(image: Rgba) {
 }
 
 describe.skipIf(!pythonPath)('M54 리뷰 막힘', () => {
-  it.each([false, true])('재질 새 판으로 마무리 작업본을 만든다 (손질 수정 %s)', async (edited) => {
-    const { asset, up } = await joined(grass, stone)
+  const copyBaseline = libraryBaseline(async (lib) => {
+    const { asset, up } = await joined(grass, stone, {}, lib)
     await through05(asset)
     await confirmStage(target(asset, '05-tileset'), await draftHash(asset, '05-tileset'))
+    return { assetId: asset.meta.assetId, upperId: up.meta.assetId }
+  })
+  const copyConfirmedTileset = async () => {
+    const { lib, ids } = await copyBaseline()
+    const [asset, up] = await Promise.all([openAsset(lib, ids.assetId), openAsset(lib, ids.upperId)])
+    return { asset, up }
+  }
+
+  it.each([false, true])('재질 새 판으로 마무리 작업본을 만든다 (손질 수정 %s)', async (edited) => {
+    const { asset, up } = await copyConfirmedTileset()
     const touches = new StageStore<PixelDocument>(asset, '04-touch')
     const before = await touches.readDraft()
     if (edited) {
@@ -177,9 +189,7 @@ describe.skipIf(!pythonPath)('M54 리뷰 막힘', () => {
   }, 120_000)
 
   it('W60n 리뷰 1: 재질 새 판의 첫 그림이 같아 픽셀 결과가 같아도 다시 만들기가 끝까지 간다', async () => {
-    const { asset, up } = await joined(grass, stone)
-    await through05(asset)
-    await confirmStage(target(asset, '05-tileset'), await draftHash(asset, '05-tileset'))
+    const { asset, up } = await copyConfirmedTileset()
     // The same first picture with a second variant in its own colours: a new 판 whose tileset picture does not change.
     await publishMaterial(up, grass, (x, y) => (x + y) % 2 === 0 ? CREAM : '#3c8c3c')
     expect(await rebuildTileset(target(asset), { pythonPath })).toEqual({ kind: 'ready' })
@@ -194,9 +204,7 @@ describe.skipIf(!pythonPath)('M54 리뷰 막힘', () => {
   }, 120_000)
 
   it('W60n 리뷰 2: 확정하지 않은 마무리 작업본이 있으면 묻고, 계속하면 저장한 비율을 새 작업본에 옮긴다', async () => {
-    const { asset, up } = await joined(grass, stone)
-    await through05(asset)
-    await confirmStage(target(asset, '05-tileset'), await draftHash(asset, '05-tileset'))
+    const { asset, up } = await copyConfirmedTileset()
     const finish = new StageStore<PixelDocument>(asset, '05-tileset')
     const saved = await finish.readDraft()
     const before = saved.document.finish

@@ -47,15 +47,15 @@ describe('M11a 리뷰 고침', () => {
     const a = { template: 'review-fish', templateVersion: 1 }
     const b = { template: 'review-fish', templateVersion: 2 }
     expect(otherPlanProblem(a, a)).toBeNull()
-    expect(otherPlanProblem(a, b)).toBe('이 동작은 시험 물고기 v1 몸 틀이고 캐릭터 모형은 시험 물고기 v2입니다. 다른 몸 틀이나 판의 동작은 아직 옮기지 않습니다')
+    expect(otherPlanProblem(a, b)).toBe('이 동작은 시험 물고기 1판 몸 틀이고 캐릭터 모형은 시험 물고기 2판입니다. 다른 몸 틀이나 판의 동작은 아직 옮기지 않습니다')
     const fit = { ...initialFit(b, { azimuth: 270, elevation: 0 }, blankImage(64, 64)), rest: {} }
     const motion: MotionDoc = { kind: 'motion', name: '헤엄', template: 'review-fish', templateVersion: 1, loop: true, travel: 0, hit: null, cuts: [{ id: 'c1', label: '', ms: 100 }], keys: { c1: { pose: {}, ease: 'step' } } }
     expect(motionForBody(motion, fit)).toMatchObject({ ...b, keys: motion.keys })
   })
 
   it('4 옛 판 문서는 제 판의 이름을 보인다', () => {
-    expect(bodyPlanName({ template: 'review-fish', templateVersion: 1 })).toBe('시험 물고기 v1')
-    expect(bodyPlanName({ template: 'humanoid', templateVersion: 1 })).toBe('사람형 v1')
+    expect(bodyPlanName({ template: 'review-fish', templateVersion: 1 })).toBe('시험 물고기 1판')
+    expect(bodyPlanName({ template: 'humanoid', templateVersion: 1 })).toBe('사람형 1판')
   })
 })
 
