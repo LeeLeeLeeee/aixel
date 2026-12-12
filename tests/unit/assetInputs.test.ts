@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 import type { AssetInputChoice, PictureSetFile, PictureSetPick } from '../../src/shared/assetInputs'
 import { PROP_FINISH_STAGE } from '../../src/shared/kinds'
 import type { RunStartRequest } from '../../src/shared/runs'
-import type { StageTarget } from '../../src/shared/stages'
+import type { InputVersionRef, StageTarget } from '../../src/shared/stages'
 import type { AssetHandle } from '../../src/core/asset'
 import { swatchLayerBlob } from '../../src/core/kinds/tileRun'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
@@ -16,7 +16,7 @@ import {
   acceptPixelStage, appendDesignCandidates, chooseUpstream, confirmStage, createCharacter, openStage,
   pickCandidate, prepareDesignRun, prepareStageRun, runPixelStage
 } from '../../src/core/stages'
-import { createKindAsset } from '../../src/core/stages/kinds'
+import { createKindAsset, readKindRequest } from '../../src/core/stages/kinds'
 import { createMotion, listMotions } from '../../src/core/stages/motions'
 import { pixelDocument } from '../../src/core/stages/pictures'
 import { tilesetReferencePng } from '../../src/core/kinds/tileReferences'
@@ -140,8 +140,8 @@ async function convertTerrain(asset: AssetHandle, expectedColor: string, oldColo
 describe('M6b 에셋 입력 연결 (약속 3-5절)', () => {
   it('확정한 닫힌 문의 마무리 그림으로 열린 문 시안을 만들고 고른 판을 기록한다', async () => {
     const lib = await tempLibrary()
-    const makeProp = (name: string, assetInputs: AssetInputChoice[] = []) => createKindAsset({
-      root: lib.root, name, request: name, gameId: null, assetInputs,
+    const makeProp = (name: string, assetInputs: AssetInputChoice[] = [], propPalette?: InputVersionRef) => createKindAsset({
+      root: lib.root, name, request: name, gameId: null, assetInputs, propPalette,
       settings: { kind: 'prop', prop: { footprint: { cols: 1, rows: 1 }, tileSize: 16, heightAllowance: 0, shadow: false, view: 'side', light: null, exitFrame: false } }
     }).then(({ asset }) => asset)
     const closed = await makeProp('닫힌 문')
@@ -161,7 +161,8 @@ describe('M6b 에셋 입력 연결 (약속 3-5절)', () => {
     await finish.replaceDraft(await picture(RED), 'human', { inputs: [], startedFrom: null }, await finish.readDraft())
     await finish.commitVersion('human')
 
-    const open = await makeProp('열린 문', [input])
+    const open = await makeProp('열린 문', [input], input.version)
+    expect((await readKindRequest(open))?.defaults.palette).toEqual([DARK])
     const view = await openStage(target(open))
     const [candidate] = view.design!.candidates
     expect(candidate.note).toBe('소품 「닫힌 문」 1판')
@@ -170,6 +171,10 @@ describe('M6b 에셋 입력 연결 (약속 3-5절)', () => {
     await chooseUpstream(target(open), view.upstream[0].key!, 'keep')
     await chooseCandidate(open, candidate.id)
     expect((await new StageStore(open, '01-design').latestVersion())!.inputs).toMatchObject([input.version])
+
+    const other = await makeProp('문 옆의 상자', [], input.version)
+    expect((await readKindRequest(other))?.defaults.palette).toEqual([DARK])
+    expect((await openStage(target(other))).design!.candidates).toEqual([])
   })
 
   it.skipIf(!pythonPath)('1. 알파 0이 없는 PNG를 그대로 시안으로 넣고 02에서 알파를 나눈다', async () => {

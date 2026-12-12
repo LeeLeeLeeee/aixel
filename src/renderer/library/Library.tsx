@@ -39,7 +39,7 @@ import { useFocusCount, useProfileRefresh } from '../useFocus'
 import { SCENE_DIRECTIONS, SCENE_STAGES, type SceneDirectionId, type SceneView } from '../../shared/scene'
 import { DIRECTION_WORDS } from '../scene/sceneValues'
 import type { PaletteListReply } from '../../shared/palettes'
-import { paletteOptions, pickedPalette } from './paletteField'
+import { paletteOptions, pickedPalette, propPaletteKey, type PaletteOption } from './paletteField'
 
 const THUMB = { width: 112, height: 72 }
 const FILTERS: FilterKey[] = ['all', 'mine', 'work', 'wait', 'changed', 'blocked']
@@ -504,7 +504,7 @@ function NewAsset({ root, bodies, characters, onMade, initialDesign, initialBody
   const [size, setSize] = useState({ width: '', height: '', characterHeight: '' })
   const [paletteRead, setPaletteRead] = useState<{ focus: number; reply: PaletteListReply } | null>(null)
   // The palette picked for this profile; another profile starts again from its own default.
-  const [paletteChoice, setPaletteChoice] = useState<{ gameId: string; value: string } | null>(null)
+  const [paletteChoice, setPaletteChoice] = useState<{ gameId: string; value: string; prop?: PaletteOption } | null>(null)
 
   useEffect(() => {
     if (!valueEffect || effectStart !== 'template') return
@@ -573,7 +573,8 @@ function NewAsset({ root, bodies, characters, onMade, initialDesign, initialBody
   const paletteList = paletteRead?.focus === focus ? paletteRead.reply : null
   const palettes = paletteList?.ok ? paletteList.value : []
   const linkedId = chosen?.paletteRef?.paletteId
-  const pickedValue = paletteChoice?.gameId === gameId ? paletteChoice.value : null
+  const inheritedPalette = design?.propPicture ? propPaletteKey(design.choice.version) : null
+  const pickedValue = (paletteChoice?.gameId === gameId ? paletteChoice.value : null) ?? inheritedPalette
   const pickedId = pickedValue?.startsWith('lib:') ? pickedValue.slice('lib:'.length) : null
   let paletteWhy: string | null = null
   if (!paletteList) paletteWhy = '팔레트 목록을 읽는 중입니다…'
@@ -583,8 +584,25 @@ function NewAsset({ root, bodies, characters, onMade, initialDesign, initialBody
   } else if (pickedId && paletteList.unreadable?.includes(pickedId)) {
     paletteWhy = `고른 팔레트 ${pickedId}${wordJosa(pickedId, '을', '를')} 읽지 못했습니다.`
   }
-  const paletteChoices = paletteOptions(chosen, palettes, valueEffect || layersEffect)
+  const propPalettes = acceptsPropPicture ? outputs.map(({ name, version, propPalette }) => ({ name, version, propPalette })) : []
+  if (acceptsPropPicture && design?.propPalette && !outputs.some(({ version }) => version && propPaletteKey(version) === inheritedPalette)) {
+    const { name, assetId, version } = design.choice
+    propPalettes.push({ name: name ?? assetId, version, propPalette: design.propPalette })
+  }
+  const paletteChoices = paletteOptions(chosen, palettes, valueEffect || layersEffect, propPalettes)
+  const savedPropPalette = acceptsPropPicture && paletteChoice?.gameId === gameId ? paletteChoice.prop : undefined
+  if (savedPropPalette && !paletteChoices.some(({ value }) => value === savedPropPalette.value)) {
+    paletteChoices.splice(paletteChoices.length - 1, 0, savedPropPalette)
+  }
   const palette = pickedPalette(paletteChoices, pickedValue)
+  const choosePalette = (value: string) => {
+    const option = paletteChoices.find((row) => row.value === value)
+    setPaletteChoice({ gameId, value, prop: option?.propRef ? option : undefined })
+  }
+  const chooseDesign = (next: DesignSelection | null): void => {
+    if (next?.propPicture && inheritedPalette !== propPaletteKey(next.choice.version)) setPaletteChoice(null)
+    setDesign(next)
+  }
   const choices = bodyChoices(bodies, initialBody)
   const pickBody = (value: string): void => {
     const next = choices.find((c) => c.value === value) ?? choices[0]
@@ -739,7 +757,9 @@ function NewAsset({ root, bodies, characters, onMade, initialDesign, initialBody
       const asked = { root, assetInputs, name: madeName, request: madeRequest, gameId: chosen?.gameId ?? null, profileVersion: chosen?.profileVersion,
         ...(painting || palette.ref === undefined ? {} : { palette: palette.ref }) }
       const made = other
-        ? await window.aixelStageSetup.createAsset({ ...asked, settings: other.settings, ...(painting ? { method: 'paint' } : {}), ...(layeredPick.layered ? { layered: layeredPick.layered } : {}) })
+        ? await window.aixelStageSetup.createAsset({ ...asked, settings: other.settings, ...(painting ? { method: 'paint' } : {}),
+          ...(acceptsPropPicture && palette.propRef ? { propPalette: palette.propRef } : {}),
+          ...(layeredPick.layered ? { layered: layeredPick.layered } : {}) })
         : await window.aixelStageSetup.createCharacter({ ...asked, size: typed === 'partial' ? null : typed, partRig: partRig || undefined, ...(body.bodyPlan ? { bodyPlan: body.bodyPlan } : {}), directionSet: directions, mannequin: withModel })
       if (!made.ok) {
         setError(made.error)
@@ -850,7 +870,7 @@ function NewAsset({ root, bodies, characters, onMade, initialDesign, initialBody
           </select></label>
           {valueEffect || layersEffect ? <>
             <label>팔레트 <select className="input" value={paletteWhy ? '' : palette.value} disabled={paletteWhy !== null}
-              onChange={(event) => setPaletteChoice({ gameId, value: event.target.value })}>
+              onChange={(event) => choosePalette(event.target.value)}>
               {paletteWhy ? <option value="">팔레트 확인 필요</option> : paletteChoices.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
             </select></label>
             <div className="palette-strip" aria-hidden="true">
@@ -980,7 +1000,7 @@ function NewAsset({ root, bodies, characters, onMade, initialDesign, initialBody
       {painting ? null : <>
         <label className="field-label" htmlFor="new-palette">팔레트</label>
         <select id="new-palette" className="input" value={paletteWhy ? '' : palette.value} disabled={paletteWhy !== null} aria-describedby="new-palette-hint"
-          onChange={(e) => setPaletteChoice({ gameId, value: e.target.value })}>
+          onChange={(e) => choosePalette(e.target.value)}>
           {paletteWhy ? <option value="">팔레트 확인 필요</option>
             : paletteChoices.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
         </select>
@@ -1022,7 +1042,7 @@ function NewAsset({ root, bodies, characters, onMade, initialDesign, initialBody
           <p className="hint">{typed && typed !== 'partial' ? `적은 ${typed.width}×${typed.height}칸, 키 ${typed.characterHeight}px을 그대로 씁니다. 픽셀 단계가 캔버스를 넓히지 않습니다.` : '정해 둔 크기가 있으면 적습니다.'}</p>
         </div>
       ) : null}
-      <DesignInput outputs={designOutputs} selected={design} onChange={setDesign} />
+      <DesignInput outputs={designOutputs} selected={design} onChange={chooseDesign} />
       </details>
       {!design && !joined ? <RunChoiceFields pick={pick} toolLabel="시안을 그릴 AI" toolId="new-tool" /> : null}
       </>}

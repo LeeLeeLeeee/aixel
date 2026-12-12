@@ -1,3 +1,4 @@
+import { rebuildTileset, TILESET_REBUILD_STAGES } from '../core/stages/rebuildTileset'
 import { listCharacterTodos } from '../core/stages/characterTodos'
 import { changeTileVariant, previewTileTransform, transformTile } from '../core/stages/tileEdits'
 import type { TileTransform } from '../shared/tileKinds'
@@ -30,7 +31,7 @@ import { framePng } from '../core/kinds/run'
 import type { PixelDocument } from '../core/methods/pixel/document'
 import type { LayerPictureRequest, LayerPictureResize, LayerPictureResult, LayerPictureSelection } from '../shared/layered/pictureRequests'
 import { createKindAsset, exportStageOf } from '../core/stages/kinds'
-import type { KindAssetRequest, KindFinish } from '../shared/kinds'
+import { PROP_FINISH_STAGE, type KindAssetRequest, type KindFinish } from '../shared/kinds'
 import type { LayeredDoc } from '../shared/layered/types'
 import { putTileMotionPattern, setTileMotion, setTilesetMotion, takeMaterialPattern, tileMotionPictureJob } from '../core/stages/tileMotion'
 import type { TileMotion } from '../shared/tileKinds'
@@ -107,10 +108,10 @@ function withRun(root: string, stage: StageView): StageView {
   }
 }
 
-const watchers = new Map<string, { watcher: FSWatcher; senders: Set<WebContents>; schedule: () => void; root: string; todos: () => void }>()
+const watchers = new Map<string, { watcher: FSWatcher; senders: Set<WebContents>; schedule: () => void; root: string; todos: () => void; tileset?: boolean }>()
 const assetKey = ({ root, assetId }: AssetTarget): string => libraryPaths.asset(resolve(root), assetId)
 
-function observeAsset(sender: WebContents, target: AssetTarget): void {
+function observeAsset(sender: WebContents, target: AssetTarget, tileset = false): void {
   const key = assetKey(target)
   let entry = watchers.get(key)
   if (!entry) {
@@ -155,6 +156,7 @@ function observeAsset(sender: WebContents, target: AssetTarget): void {
     entry = { watcher, senders, schedule, root: resolve(target.root), todos }
     watchers.set(key, entry)
   }
+  if (tileset) entry.tileset = true
   if (entry.senders.has(sender)) return
   entry.senders.add(sender)
   const observed = entry
@@ -206,6 +208,9 @@ async function confirm(target: StageTarget, hash: string, note?: ConfirmNote | n
     const active = runs?.active(target)
     if (active) throw new Error('이 단계의 실행 결과를 처리한 뒤 확정해 주세요.')
     const stage = await confirmStage(target, hash, note)
+    if (stage.def.kindPanel === 'material') {
+      for (const entry of watchers.values()) if (entry.tileset && entry.root === resolve(target.root)) entry.schedule()
+    }
     if (!stage.def.autoNext) return stage
     const nextTarget = { ...target, stageId: stage.def.autoNext }
     try {
@@ -287,6 +292,18 @@ export function registerStageIpc(): void {
       return { ok: false, error: messageOf(error) }
     }
   })
+  ipcMain.handle(STAGE_IPC.rebuildTileset, async (_event, target: AssetTarget, touch?: string) => {
+    try {
+      const guard = () => {
+        if (TILESET_REBUILD_STAGES.some((stageId) => runs?.active({ ...target, stageId }))) {
+          throw new Error('타일셋의 다른 실행을 마친 뒤 다시 만들기를 눌러 주세요.')
+        }
+      }
+      return { ok: true, result: await rebuildTileset(target, await getStageRunOptions(), touch, guard) }
+    } catch (error) {
+      return { ok: false, error: messageOf(error) }
+    }
+  })
   ipcMain.handle(STAGE_IPC.characterTodos, async (event, target: AssetTarget) => {
     const result = await listCharacterTodos(target)
     observeAsset(event.sender, target)
@@ -340,7 +357,7 @@ export function registerStageIpc(): void {
   ipcMain.handle(STAGE_IPC.list, async (event, target: AssetTarget) => {
     try {
       const { graph, stages } = await listStages(target)
-      if (stages.length) observeAsset(event.sender, target)
+      if (stages.length) observeAsset(event.sender, target, stages.some(({ tilesetUpdates }) => tilesetUpdates !== undefined))
       return { ok: true, graph, stages: stages.map((stage) => withRun(target.root, stage)) }
     } catch (error) {
       return { ok: false, error: messageOf(error) }
@@ -452,7 +469,9 @@ export function registerStageIpc(): void {
         const stageId = await exportStageOf(asset)
         const version = await new StageStore(asset, stageId).latestVersion().catch(() => null)
         const output = version ? await assetOutput(asset, stageId, version.document).catch(() => null) : null
+        const propPalette = output && stageId === PROP_FINISH_STAGE ? (version?.document as PixelDocument | undefined)?.palette : undefined
         return { assetId, name: asset.meta.name, kind: asset.meta.kind, output,
+          ...(propPalette?.length ? { propPalette } : {}),
           version: version ? { assetId, stageId, version: version.version, hash: version.documentHash } : null }
       }))
       return { ok: true, outputs: outputs.filter((row) => row !== null) }

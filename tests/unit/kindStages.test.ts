@@ -8,17 +8,21 @@ import { chooseUpstream, confirmStage, createCharacter, listStages, openStage, s
 import { takeRun } from '../../src/core/aiDraft'
 import { applyValueChange } from '../../src/core/edits'
 import { finishEdit } from '../../src/core/kinds/finishChanges'
+import { blankImage, encodePng, setPixel } from '../../src/core/png'
+import { sendToGame } from '../../src/core/sendToGame'
 import { documentHash } from '../../src/core/stage'
-import type { KindFinish } from '../../src/shared/kinds'
+import { PROP_LIGHT_COLORS, type KindFinish } from '../../src/shared/kinds'
+import { propFinishChanges } from '../../src/shared/propFinish'
 import { stageContext } from '../../src/core/stages/character'
 import { createKindAsset, exportStageOf } from '../../src/core/stages/kinds'
 import { pixelDocument } from '../../src/core/stages/pictures'
+import { acceptPixelStage, prepareStageRun, runPixelStage } from '../../src/core/stages/runs'
 import { saveStageArtifacts } from '../../src/core/stages/state'
 import { summarizeAssets } from '../../src/core/summary'
 import { sharedExportStage } from '../../src/cli/commands/mcp'
 import type { KindSettings } from '../../src/shared/kinds'
 import type { StageTarget } from '../../src/shared/stages'
-import { DARK, RED, tempLibrary } from './helpers'
+import { DARK, RED, tempDir, tempLibrary } from './helpers'
 import { EditorSession } from '../../src/main/editorService'
 
 const item = (held: boolean, madeFor: string | null = null): KindSettings => ({ kind: 'item', item: { size: 32, held, madeFor } })
@@ -27,6 +31,7 @@ const prop: KindSettings = {
   prop: { footprint: { cols: 2, rows: 1 }, tileSize: 16, heightAllowance: 1, shadow: false, view: 'side', light: null, exitFrame: false }
 }
 const effect: KindSettings = { kind: 'effect', effect: { frameWidth: 48, frameHeight: 40, frameCount: 6, durationMs: 80, loop: true } }
+const pythonPath = process.env.AIXEL_TEST_PYTHON
 
 async function make(settings: KindSettings) {
   const lib = await tempLibrary()
@@ -68,6 +73,52 @@ describe('M6a 종류 단계', () => {
     const { graph } = await listStages({ root: asset.lib.root, assetId: asset.meta.assetId })
     expect(graph.stages.at(-1)).toMatchObject({ id: '05-prop', runner: 'script', inputs: ['04-touch'], kindPanel: 'prop' })
     expect(await exportStageOf(asset)).toBe('05-prop')
+  })
+
+  it.skipIf(!pythonPath)('빛을 켜고 자리를 옮기고 색과 반지름을 바꾸거나 끈 소품을 검사하고 보냅니다', async () => {
+    const { lib, asset, target } = await make(prop)
+    const image = blankImage(32, 32)
+    for (let y = 28; y < 32; y++) for (let x = 13; x < 19; x++) setPixel(image, x, y, DARK)
+    const touch = new StageStore<PixelDocument>(asset, '04-touch')
+    const blob = await asset.blobs.put(encodePng(image), 'png')
+    await touch.createDraft(pixelDocument(32, 32, [DARK], blob), 'human', { inputs: [], startedFrom: null })
+    await touch.commitVersion('human')
+
+    const stage = target('05-prop')
+    const run = async (first = false) => {
+      const opened = await openStage(stage)
+      const prepared = await prepareStageRun({ target: stage, worker: { type: 'app', job: 'script', name: '마무리' },
+        task: first ? { kind: 'stage' } : { kind: 'check', question: '마무리를 검사해 주세요.' },
+        seenDraftHash: opened.draft!.documentHash }, { pythonPath })
+      const result = await runPixelStage(prepared, await tempDir())
+      if (first) await acceptPixelStage(prepared, result, 'prop-finish')
+      const ready = await openStage(stage)
+      return confirmStage(stage, ready.draft!.documentHash)
+    }
+    const first = await run(true)
+    const before = first.versions[0].propFinish!
+    expect(before.light).toBeNull()
+    const lit = { ...before, light: { at: { x: 6, y: 11 }, color: PROP_LIGHT_COLORS.warm, radius: 96 } }
+    await setFinish(stage, lit, first.draft!.documentHash)
+    const litVersion = await run()
+    expect(litVersion.versions.at(-1)?.propFinish).toEqual(lit)
+    const edited = { ...lit, light: { at: { x: 8, y: 9 }, color: PROP_LIGHT_COLORS.white, radius: 128 } }
+    await setFinish(stage, edited, litVersion.draft!.documentHash)
+    const editedVersion = await run()
+    const [, beforeRow, afterRow] = editedVersion.versions
+    expect(afterRow.preview).toEqual(beforeRow.preview)
+    expect(propFinishChanges(beforeRow.propFinish!, afterRow.propFinish!)).toEqual([
+      '빛 자리 (6, 11) → (8, 9)', '빛 색 따뜻한 색 → 흰색', '빛 반지름 96px → 128px'
+    ])
+    const exported = join(lib.root, 'exports', asset.meta.assetId, 'prop.json')
+    await sendToGame(lib, asset.meta.assetId, 3, { pythonPath })
+    expect(JSON.parse(await readFile(exported, 'utf8'))).toMatchObject({ light: { at: [8, 9], color: PROP_LIGHT_COLORS.white, radius: 128 } })
+
+    await setFinish(stage, { ...edited, light: null }, editedVersion.draft!.documentHash)
+    const darkVersion = await run()
+    expect(propFinishChanges(afterRow.propFinish!, darkVersion.versions.at(-1)!.propFinish!)).toEqual(['빛 켬 → 끔'])
+    await sendToGame(lib, asset.meta.assetId, 4, { pythonPath })
+    expect(JSON.parse(await readFile(exported, 'utf8'))).not.toHaveProperty('light')
   })
 
   it('이펙트는 03과 손질 없이 02 → 프레임 → 마무리이고, 02를 확정해도 03으로 이어 돌지 않습니다', async () => {

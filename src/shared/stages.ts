@@ -120,6 +120,7 @@ export interface InputVersionRef {
 /** One confirmed version of a stage (`versions/v<N>.json`), as the screens list it. Versions are never removed. */
 export interface StageVersionRow {
   outputChange?: UpstreamChange['outputChange']
+  propFinish?: Extract<KindFinish, { kind: 'prop' }>
   version: number
   /** The versions it was made from: a 04 version names the 03 version its draft started at. */
   inputs: InputVersionRef[]
@@ -391,7 +392,16 @@ export interface StageFinish {
   palette: string[]
 }
 
+export interface TilesetMaterialUpdate {
+  slot: 'upper' | 'lower'
+  name: string
+  latest: InputVersionRef
+}
+
+export type TilesetRebuild = { kind: 'ready' } | { kind: 'touch'; touch: string; cells: number }
+
 export interface StageView {
+  tilesetUpdates?: TilesetMaterialUpdate[]
   /** M14b: set on stages whose pictures go to the game while 「마무리」 is on. */
   finish?: StageFinish | null
   scene?: { settingsHash: string }
@@ -459,6 +469,8 @@ export type StageResult = { ok: true; stage: StageView; message: string | null }
 export interface AixelStagesApi {
   /** Every stage of an asset, graph order. */
   characterTodos(target: Omit<StageTarget, 'stageId'>): Promise<CharacterTodosView>
+  rebuildTileset(target: Omit<StageTarget, 'stageId'>, touch?: string): Promise<
+    { ok: true; result: TilesetRebuild } | { ok: false; error: string }>
   onCharacterTodosChanged(listener: (target: Omit<StageTarget, 'stageId'>) => void): () => void
   setOutline(target: { root: string; assetId: string }, required: boolean): Promise<{ ok: true } | { ok: false; error: string }>
   /** M14b: the asset's 「마무리」 (every step off removes it). */
@@ -540,6 +552,7 @@ export type TilePreviewResult = { ok: true; image: string; runs: [number, number
 
 export const STAGE_IPC = {
   characterTodos: 'stages:character-todos',
+  rebuildTileset: 'stages:rebuild-tileset',
   characterTodosChanged: 'stages:character-todos-changed',
   list: 'stages:list',
   outline: 'stages:outline',

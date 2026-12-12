@@ -30,6 +30,7 @@ export function rigLayer(doc: PixelDocument): RigPartLayer | undefined {
 }
 
 const labels: Record<string, string> = {
+  tileFinish: '타일 마무리',
   rigBody: '몸 종류', boneOnFill: '그림 위의 뼈', offPicture: '그림 밖 관절', sharedLine: '팔다리 구분',
   boneLength: '뼈 길이', sides: '앞뒤 밝기', recompose: '합친 그림', crumbs: '부스러기', joints: '관절 연결',
   misassigned: '부위 배정', hidden: '가려진 곳', fit: '관절 맞춤', emptyParts: '빈 부위', tinyParts: '작은 부위',

@@ -70,6 +70,7 @@ export interface KindPyRequest {
     anchor?: [number, number]
     collision?: { x: number; y: number; width: number; height: number }
     lightAt?: [number, number]
+    light?: { color: string; radius: number; at: [number, number] } | null
     /** poses-*: the 05 grip, and which poses to handle (all when missing). */
     iconGrip?: [number, number]
     poses?: WeaponPose[]

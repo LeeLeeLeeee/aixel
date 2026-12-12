@@ -3,6 +3,7 @@ import { LayersStage } from './LayersStage'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { CharacterTodo, TodoFocus } from '../../shared/characterTodos'
 import { CharacterTodos, useCharacterTodos } from './CharacterTodos'
+import { TilesetRebuildCard } from './kinds/TilesetRebuildCard'
 import { SENT_SUCCESS, sendCount, type AssetGameInfo } from '../../shared/api'
 import { OpenFolderButton, SentNext } from '../common/SentNext'
 import { EffectSendDialog, EffectSendNext, EffectSendTodo } from '../effects/EffectSendDialog'
@@ -44,6 +45,7 @@ import { TileCard } from './TileCard'
 import { PaintScriptCard } from './PaintScriptCard'
 import { AssetInputsCard } from './AssetInputsCard'
 import { KIND_CARDS, KIND_JUDGED_STAGES } from '../../shared/kinds'
+import { propFinishChanges } from '../../shared/propFinish'
 import { StateChip } from './StateChip'
 import { NextAction, WorkerLine } from './NextAction'
 import { JointOverlay, movedJoints } from './JointOverlay'
@@ -362,7 +364,8 @@ function StageBody(p: BodyProps): React.JSX.Element {
     return inputPreview(stages, stage.def.id, startedFrom.stageId, startedFrom.version)
   })()
   const compare: CompareWith | null = compareWith ?? (latest ? { kind: 'version', version: latest.version } : startedFrom ? { kind: 'input' } : null)
-  const comparePreview = compare?.kind === 'version' ? stage.versions.find((v) => v.version === compare.version)?.preview ?? null : startedPreview
+  const compareVersionRow = compare?.kind === 'version' ? stage.versions.find((v) => v.version === compare.version) : undefined
+  const comparePreview = compare?.kind === 'version' ? compareVersionRow?.preview ?? null : startedPreview
   const compareLabel = compare?.kind === 'version' ? `${latest && compare.version === latest.version ? '이전 판 · ' : ''}${compare.version}판` : refText(startedFrom, labels) ?? ''
   const activeTile = stage.kindPanel?.tileCuts?.find(({ id }) => id === tileCut)
     ?? (stage.kindPanel?.panel === 'material' ? stage.kindPanel.tileCuts?.[0] : undefined)
@@ -384,7 +387,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
   const comparedPictures = compare?.kind === 'version' ? stage.versions.find((v) => v.version === compare.version)?.directionPictures ?? null
     : startedPreview && baseDirection ? [{ direction: baseDirection, kind: 'base' as const, preview: startedPreview }] : null
   const size = useImageSize(shownPreview)
-  const diff = useDiffCells(traits.paint || scene ? null : comparePreview, stage.draft?.preview ?? null)
+  const diff = useDiffCells(traits.paint || scene ? null : comparePreview, stage.draft?.preview ?? (stage.kindPanel?.finish?.kind === 'prop' ? latest?.preview : null) ?? null)
   // M14b: previews of pictures that go to the game show 「마무리 후」 unless 「마무리 전」 is chosen; checks stay on the drawn picture.
   const finishFrame = stage.frameSheet ? { width: stage.frameSheet.width, height: stage.frameSheet.height } : undefined
   const [finishedShown, finishedCompare] = useFinishedPictures([shownPreview, comparePreview], stage.finish, finishFrame)
@@ -903,7 +906,13 @@ function StageBody(p: BodyProps): React.JSX.Element {
     if (waiting && result) return scriptWaiting || paintRefine ? '' : `AI가 받은 작업본과 다른 칸 ${result.aiCells.length + result.overlaps.length}개`
     if (going && run?.task.kind === 'redo' && run.task.redo.kind === 'painted') return `칠한 곳 ${run.task.redo.cells.length}칸을 보냈습니다 · 끝나면 AI 작업본과 비교합니다`
     if (stripShown && stage.directionPictures) return directionSummary(stage.directionPictures)
-    if (diff && compare) return `${compareLabel.replace(/^이전 판 /, '')}${wordJosa(compareLabel, '과', '와')} 다른 칸 ${diff.length.toLocaleString()}개`
+    if (diff && compare) {
+      const before = compareVersionRow?.propFinish
+      const after = stage.kindPanel?.finish
+      const changes = before && after?.kind === 'prop' ? propFinishChanges(before, after) : []
+      const pixels = `${compareLabel.replace(/^이전 판 · /, '')}${wordJosa(compareLabel, '과', '와')} 다른 칸 ${diff.length.toLocaleString()}개`
+      return diff.length === 0 && changes.length ? changes.join(' · ') : [pixels, ...changes].join(' · ')
+    }
     return ''
   })()
 
@@ -1453,7 +1462,9 @@ function StageBody(p: BodyProps): React.JSX.Element {
               if (todo.stageId !== stage.def.id) return p.onStage(todo.stageId, undefined, todo.focus)
               checks.select(todo.focus.checkKey)
               rig.clearPass()
-            }} /> : null}
+            }} /> : <TilesetRebuildCard key={assetId} target={target}
+              updates={stages.find(({ tilesetUpdates }) => tilesetUpdates !== undefined)?.tilesetUpdates}
+              why={stage.heldWhy ?? rigBusyWhy} onOpen={p.onStage} />}
           {/* 프레임 이펙트: 시간 막대와 이음새를 검사보다 위에 두어 1440×900 첫 화면에 들어오게 합니다. */}
           {stage.kindPanel?.effectFrames ? (
             <EffectFramesCard target={target} view={stage.kindPanel.effectFrames}

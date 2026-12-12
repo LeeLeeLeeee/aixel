@@ -1,3 +1,4 @@
+import { TILESET_FINISH_STAGE } from '../../shared/tileKinds'
 import { join } from 'node:path'
 import { pickPictureSet, type AssetInputChoice, type AssetInputSlot, type AssetInputView, type AssetInputsFile, type AssetOutput } from '../../shared/assetInputs'
 import { PROP_FINISH_STAGE } from '../../shared/kinds'
@@ -9,7 +10,8 @@ import { encodePng } from '../png'
 import type { PixelDocument } from '../methods/pixel/document'
 import { ASSET_INPUTS_FILE, isAssetInputRef, type AssetInputRef, type ReadAssetOutput } from '../kinds/tileRegistry'
 import { TILE_KIND_STAGES } from '../kinds/tileStages'
-import { openLibrary } from '../library'
+import { openLibrary, type Library } from '../library'
+import type { InputVersionRef, TilesetMaterialUpdate } from '../../shared/stages'
 import { getMethod } from '../method'
 import { StageStore, type InputRef } from '../stage'
 import { exportStageOf, readKindRequest, readTileRequest } from './kinds'
@@ -52,14 +54,28 @@ export async function assetOutput(source: AssetHandle, stageId: string, document
   return method.output(document, { blobs: source.blobs, stage: { asset: source, id: stageId } })
 }
 
-export const readAssetOutput: ReadAssetOutput = async (root, ref) => {
+async function readAssetInputVersion(lib: Library, ref: InputVersionRef) {
   if (!validId(ref.assetId) || !validId(ref.stageId) || !Number.isSafeInteger(ref.version) || ref.version < 1) {
     throw new Error('에셋 입력 판 번호나 경로가 올바르지 않습니다')
   }
-  const source = await openAsset(await openLibrary(root), ref.assetId)
+  const source = await openAsset(lib, ref.assetId)
   const version = await new StageStore(source, ref.stageId).readVersion(ref.version)
   if (version.documentHash !== ref.hash) throw new Error('입력 판의 기록과 그림 해시가 다릅니다')
+  return { source, version }
+}
+
+export const readAssetOutput: ReadAssetOutput = async (root, ref) => {
+  const { source, version } = await readAssetInputVersion(await openLibrary(root), ref)
   return { source, output: await assetOutput(source, ref.stageId, version.document) }
+}
+
+export async function readPropPalette(lib: Library, ref: InputVersionRef): Promise<string[]> {
+  const { source, version } = await readAssetInputVersion(lib, ref)
+  const doc = version.document as PixelDocument
+  if (source.meta.kind !== 'prop' || source.meta.method !== 'pixel' || ref.stageId !== PROP_FINISH_STAGE || !doc.palette?.length) {
+    throw new Error('팔레트는 마무리를 확정한 소품에서 골라 주세요')
+  }
+  return [...doc.palette]
 }
 
 export async function assetInputOutputChange(asset: AssetHandle, used: InputRef, latest: InputRef) {
@@ -171,4 +187,17 @@ export async function pinnedAssetInputs(asset: AssetHandle, from: { inputs: Inpu
 export async function copyAssetPicture(asset: AssetHandle, source: AssetHandle, blob: Extract<AssetOutput, { shape: 'picture' }>['picture']) {
   const bytes = await source.blobs.get(blob)
   return { bytes, blob: await asset.blobs.put(bytes, 'png') }
+}
+
+export async function tilesetMaterialUpdates(asset: AssetHandle): Promise<TilesetMaterialUpdate[]> {
+  const stage = new StageStore<PixelDocument>(asset, TILESET_FINISH_STAGE)
+  const confirmed = await stage.latestVersion()
+  if (!confirmed) return []
+  const draft = await stage.hasDraft() ? await stage.readDraft() : null
+  const ready = draft?.document.finish?.kind === 'tileset' && draft.origin && !draft.origin.pending ? draft.origin : confirmed
+  const used = await pinnedAssetInputs(asset, ready)
+  const views = await assetInputViews(asset, used)
+  return views.flatMap(({ slot, used, latest, source }) =>
+    (slot === 'upper' || slot === 'lower') && used && latest && source && latest.version > used.version
+      ? [{ slot, name: source.name, latest }] : [])
 }
