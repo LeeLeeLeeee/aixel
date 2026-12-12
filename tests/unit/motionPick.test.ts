@@ -1,16 +1,14 @@
-import { mkdtemp, rm } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { resolve } from 'node:path'
+import { describe, expect, it } from 'vitest'
 import { openAsset } from '../../src/core/asset'
-import { createLibrary, openLibrary, type Library } from '../../src/core/library'
+import type { Library } from '../../src/core/library'
 import { actLibraryDoc, addLibraryMotion, libraryVersions, listMannequinLibrary, openLibraryDoc } from '../../src/core/mannequinLibrary'
-import { registerBuiltinMethods } from '../../src/core/methods'
 import { resumePick, startPick } from '../../src/core/stages/motionPick'
 import { createMotion, findMotions } from '../../src/core/stages/motions'
 import type { MotionDoc } from '../../src/shared/mannequinMotion'
 import { basisOf, defaultValues, templateById, templateMotion } from '../../src/shared/motionTemplates'
-import { quarterBiped } from '../fixtures/quarterBiped'
+import { libraryBaseline } from '../fixtures/libraryBaseline'
+import { quarterBiped, quarterBipedStages } from '../fixtures/quarterBiped'
 
 // M11d-2 리뷰 2, 3, 4: 「이 캐릭터에 짓기」 checks the names before it saves a library motion, adds a direction whose
 // 08 was confirmed after the press started (from the same motion 판), and builds a library motion from the 판 asked.
@@ -18,36 +16,40 @@ const pythonPath = process.env.AIXEL_TEST_PYTHON
 const options = { resourceRoot: resolve(__dirname, '../..'), pythonPath }
 
 describe.skipIf(!pythonPath)('M11d-2 짓기 기록: 이름 먼저, 나중 08, 판 고정', () => {
-  let temp: string
   let lib: Library
   let assetId: string
   let confirmNe: () => Promise<void>
   let walk: MotionDoc
 
-  beforeAll(async () => {
-    registerBuiltinMethods()
-    temp = await mkdtemp(join(tmpdir(), 'aixel-m11d2-pick-'))
-    lib = await createLibrary(join(temp, 'lib'), 'M11d-2 짓기 기록')
-    const made = await quarterBiped(lib, pythonPath!, { ne: false })
-    assetId = made.assetId
-    confirmNe = made.confirmNe
+  const copyCharacter = libraryBaseline(async (lib) => {
+    const { assetId } = await quarterBiped(lib, pythonPath!, { ne: false })
+    return assetId
+  })
+
+  async function prepareCharacter(ne = false) {
+    const copy = await copyCharacter()
+    lib = copy.lib
+    assetId = copy.ids
+    const stages = quarterBipedStages(lib, pythonPath!, assetId, { ne: false })
+    confirmNe = stages.confirmNe
+    if (ne) await confirmNe()
     const template = templateById('humanoid-walk')!
-    walk = templateMotion(template, defaultValues(template), basisOf(made.fit))
-    lib = await openLibrary(lib.root)
-  }, 600_000)
-  afterAll(async () => { if (temp) await rm(temp, { recursive: true, force: true }) })
+    walk = templateMotion(template, defaultValues(template), basisOf(stages.fit))
+  }
 
   const target = () => ({ root: lib.root, assetId })
   const templateMotions = async () => (await listMannequinLibrary(lib)).filter(({ kind, id }) => kind === 'motion' && id.startsWith('humanoid-walk-')).length
 
   it('이름이 안 되면 라이브러리에 아무것도 남기지 않는다(방향 동작 이름이 겹쳐도)', async () => {
+    await prepareCharacter()
     await expect(startPick(target(), { name: '.', motion: { kind: 'template', doc: walk } }, options)).rejects.toThrow('PNG 파일 이름')
     await createMotion(target(), { name: '달리기-ne', description: '먼저 있던 동작', frameCount: 1, loop: true })
     await expect(startPick(target(), { name: '달리기', motion: { kind: 'template', doc: walk } }, options)).rejects.toThrow('같은 이름의 동작이 있습니다: 달리기-ne')
     expect(await templateMotions()).toBe(0)
-  })
+  }, 600_000)
 
   it('08을 나중에 확정하면 「이어서 짓기」가 그 방향을 같은 동작 판으로 더한다', async () => {
+    await prepareCharacter()
     const { job } = await startPick(target(), { name: '걷기', motion: { kind: 'template', doc: walk } }, options)
     expect(job.later).toEqual(['ne'])
     expect(job.stages.map(({ dir }) => dir)).toEqual([null])
@@ -69,6 +71,7 @@ describe.skipIf(!pythonPath)('M11d-2 짓기 기록: 이름 먼저, 나중 08, �
   }, 600_000)
 
   it('라이브러리 동작은 화면이 보인 판으로 짓는다(그 뒤 새 판이 확정돼도)', async () => {
+    await prepareCharacter(true)
     const { id } = await addLibraryMotion(lib, 'humanoid-walk', { ...walk, name: '내 걷기' }, true)
     const v2: MotionDoc = { ...walk, name: '내 걷기', cuts: walk.cuts.map((cut) => ({ ...cut, ms: cut.ms + 20 })) }
     const opened = await openLibraryDoc(lib, 'motion', id)

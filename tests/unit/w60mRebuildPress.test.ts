@@ -57,17 +57,26 @@ describe('W60m 리뷰 고침: 옛 기준 동작 한꺼번에 다시 짓기', () 
     expect(stop).toContain('걷기 · 계획을 계산하지 못했습니다')
   })
 
-  it('리뷰 1: 짓기 직전에 다시 보아, 그사이 옛 기준을 그대로 쓰기로 했거나 다른 실행이 걸린 동작은 건너뜁니다', async () => {
-    // 걷기 is being built when the person keeps 뛰기 on its old 기준 and starts another run on it.
+  it('리뷰 1: 앞 동작을 짓는 동안 옛 기준을 그대로 쓰기로 한 동작은 건너뜁니다', async () => {
     motions.open.set('m-a', () => {
       motions.old = motions.old.filter(({ stageId }) => stageId !== 'm-b')
+      return view
+    })
+    const stop = await press()
+    expect(runs.started).toEqual(['m-a'])
+    expect(runs.accepted).toEqual(['run-m-a'])
+    expect(stop).toContain('뛰기 · 그사이 옛 기준 그대로 쓰기를 골랐거나')
+  })
+
+  it('리뷰 1: 앞 동작을 짓는 동안 다른 실행이 시작된 동작은 건너뜁니다', async () => {
+    motions.open.set('m-a', () => {
       runs.active.set('m-b', { runId: 'person-run', state: 'running' })
       return view
     })
     const stop = await press()
     expect(runs.started).toEqual(['m-a'])
     expect(runs.accepted).toEqual(['run-m-a'])
-    expect(stop).toContain('뛰기')
+    expect(stop).toContain('뛰기 · 다른 실행이 걸려 있어 건너뛰었습니다')
   })
 
   it('리뷰 1: 사람이 시작한 실행이 걸린 동작은 그 결과를 받아들이지 않고 건너뜁니다', async () => {
