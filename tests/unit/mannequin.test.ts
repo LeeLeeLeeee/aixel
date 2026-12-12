@@ -165,8 +165,8 @@ describe('±10° 가이드 (설계 4-6 확인용)', () => {
         // Every 굽히기 at 30° first: a straight limb turned about its own length looks the same from every side.
         const bent = Object.fromEntries(bends.filter((k) => k.key !== info.key).map((k) => [k.key, clampPoseValue(template, k.key, 30)]))
         const at = (value: number) => ({ ...bent, [info.key]: (bent[info.key] ?? 0) + value })
-        // Omitted angles are zero. Within this body, the axis fixes the full fit and projection.
-        const zeroPose = Object.entries(at(0)).filter(([, value]) => value !== 0)
+        // Within this body, the axis fixes the full fit and projection.
+        const zeroPose = Object.entries(at(0))
         const shows = (axis: 'x' | 'y' | 'z'): boolean => {
           const f = fitFor(axis)
           const mask = (value: number) => partMask(f, posedModel(f, at(value)), W, H).cells

@@ -43,6 +43,11 @@ function signal() {
   return { promise, resolve }
 }
 
+async function failAfter(ms: number, message: string, signal: AbortSignal): Promise<never> {
+  await setTimeout(ms, undefined, { signal })
+  throw new Error(message)
+}
+
 it('keeps the choice committed from a second picker while the first picker builds', async () => {
   await setHeldArm(target, 'right')
   const lock = join((await openAsset(lib, target.assetId)).dir, '.stage-graph-lock')
@@ -56,11 +61,11 @@ it('keeps the choice committed from a second picker while the first picker build
     return run(...args)
   })
   const { mkdir: realMkdir } = await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises')
-  const timeout = new AbortController()
-  const deadline = setTimeout(5_000, undefined, { signal: timeout.signal }).then(() => {
-    throw new Error('Build and held-arm save did not reach the same graph lock')
-  })
-  const pending = startPick(target, { name: '동시에 걷기', motion: { kind: 'template', doc: walk } }, options)
+  const timers = new AbortController()
+  const build = new AbortController()
+  const buildOptions = { ...options, signal: build.signal }
+  const deadline = failAfter(5_000, 'Build and held-arm save did not reach the same graph lock', timers.signal)
+  const pending = startPick(target, { name: '동시에 걷기', motion: { kind: 'template', doc: walk } }, buildOptions)
   let saving: Promise<void> | undefined
   try {
     await Promise.race([entered.promise, deadline, pending.then(() => { throw new Error('Build ended before the gate') })])
@@ -76,13 +81,25 @@ it('keeps the choice committed from a second picker while the first picker build
     saving = setHeldArm(target, 'left')
     await Promise.race([blocked.promise, deadline, saving.then(() => { throw new Error('Save finished without waiting for the build') })])
     release.resolve()
-    await Promise.all([pending, saving])
+    await Promise.race([
+      Promise.all([pending, saving]),
+      failAfter(45_000, 'Build and held-arm save did not finish', timers.signal)
+    ])
   } finally {
-    timeout.abort()
+    timers.abort()
+    build.abort()
     release.resolve()
-    await Promise.allSettled([pending, saving])
-    vi.mocked(mkdir).mockReset()
-    gate.mockRestore()
+    const cleanup = new AbortController()
+    try {
+      await Promise.race([
+        Promise.allSettled([pending, saving]),
+        failAfter(5_000, 'Build and held-arm save did not settle during cleanup', cleanup.signal)
+      ])
+    } finally {
+      cleanup.abort()
+      vi.mocked(mkdir).mockReset()
+      gate.mockRestore()
+    }
   }
   const asset = await openAsset(lib, target.assetId)
   expect(asset.meta.motions).toHaveProperty('동시에 걷기')
