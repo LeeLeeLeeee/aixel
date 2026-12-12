@@ -4,7 +4,6 @@ import { dirname, join, resolve } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
 import { openAsset } from '../../src/core/asset'
 import { writeJsonAtomic } from '../../src/core/fsx'
-import { createLibrary } from '../../src/core/library'
 import { registerBuiltinMethods } from '../../src/core/methods'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { documentHash, StageStore } from '../../src/core/stage'
@@ -12,7 +11,7 @@ import { listCharacterTodos } from '../../src/core/stages/characterTodos'
 import { notePickStop, pickInfo, readPick, resumePick, startPick } from '../../src/core/stages/motionPick'
 import { confirmMotion, createMotion, findMotions, openMotion, recordMotionReview, recordRigMotionChecks, settingsPath } from '../../src/core/stages/motions'
 import { basisOf, defaultValues, templateById, templateMotion } from '../../src/shared/motionTemplates'
-import { quarterBiped } from '../fixtures/quarterBiped'
+import { copyQuarterBiped } from '../fixtures/sharedQuarterBiped'
 
 const pythonPath = process.env.AIXEL_TEST_PYTHON
 const options = { resourceRoot: resolve(__dirname, '../..'), pythonPath }
@@ -24,8 +23,8 @@ describe.skipIf(!pythonPath)('M12f: 나중 방향과 그림 지적을 남기는 
   it('기준 동작이 확정됐거나 작업본이어도 나중 방향을 같은 동작 판으로 더하고, 계획 지적은 넘기지 않는다', async () => {
     registerBuiltinMethods()
     temp = await mkdtemp(join(tmpdir(), 'aixel-m12f-'))
-    const lib = await createLibrary(join(temp, 'lib'), 'M12f 시험')
-    const made = await quarterBiped(lib, pythonPath!, { late: true })
+    const made = await copyQuarterBiped(join(temp, 'lib'), pythonPath!, { late: true })
+    const { lib } = made
     const target = { root: lib.root, assetId: made.assetId }
     const template = templateById('humanoid-walk')!
     const doc = templateMotion(template, defaultValues(template), basisOf(made.fit))
@@ -104,7 +103,7 @@ describe.skipIf(!pythonPath)('M12f: 나중 방향과 그림 지적을 남기는 
     await confirmMotion(stageTarget, hash, true)
     expect((await unconfirmed.stage.latestVersion())!.pictureIssueOverride).toEqual({ accepted: true, count: 2 })
     expect((await listCharacterTodos(target)).rows).toContainEqual(expect.objectContaining({
-      stageId: unconfirmed.stage.stageId, problem: 'v1에 그림 검사 지적 2건을 남긴 채 확정했습니다.'
+      stageId: unconfirmed.stage.stageId, problem: '1판에 그림 검사 지적 2건을 남긴 채 확정했습니다.'
     }))
   }, 600_000)
 })
