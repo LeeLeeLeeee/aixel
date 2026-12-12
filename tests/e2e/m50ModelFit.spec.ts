@@ -74,7 +74,7 @@ test('M50 옛 자동 맞춤 모형: 할 일, AI로 모형 맞추기, 그리기 �
       expect((await new StageStore<PixelDocument>(await openAsset(lib, asset.meta.assetId), MANNEQUIN_STAGE).readDraft()).history.done).toHaveLength(1)
       // The confirmed version stays byte for byte; confirming the new draft is the person's choice.
       expect(await sha()).toBe(before)
-      await expect(button('v2로 확정')).toBeEnabled()
+      await expect(button('2판으로 확정')).toBeEnabled()
     } finally {
       await app.close()
     }

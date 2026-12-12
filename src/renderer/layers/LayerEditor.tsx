@@ -154,7 +154,7 @@ export function LayerEditor({ view, host, busy, why = null, onChange, renderRequ
             onPaint={onPaint ? (part) => onPaint(layer.id, part) : null} onSeam={effect ? null : () => setMode('seam')}
             effect={effect ? { castMs } : null} /> : <section className="layer-side" aria-label="고른 레이어"><p className="hint">레이어가 없습니다. 왼쪽 [+ 레이어]로 더합니다.</p></section>}
         </> : view.kind === 'prop' && layer && <SeamCompare doc={doc} sources={sources} view={view} layerId={layer.id} t={t} floor={floor} busy={busy}
-          onPickLayer={setPicked} onRestore={(version, next) => edit({ doc: next, reason: `판 ${version}로 되돌리기` })} />}
+          onPickLayer={setPicked} onRestore={(version, next) => edit({ doc: next, reason: `${version}판으로 되돌리기` })} />}
       </div>
       <RepeatBar doc={doc} t={t} picked={pickedId} onPick={setPicked} onSeek={(at) => { setPlaying(false); setT(at) }} effect={effect ? { castMs } : null} />
       {requesting && renderRequest ? renderRequest(requesting, () => setRequesting(null)) : null}

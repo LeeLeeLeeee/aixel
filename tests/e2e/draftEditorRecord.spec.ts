@@ -161,7 +161,7 @@ for (const kind of ['scene', 'paint'] as const) {
       rows.push(await record(page, '확정한 뒤'))
 
       await externalEdit('외부 수정')
-      await expect(state(page)).toHaveText('확정한 판 v1 · 지금 작업본을 확정할 수 있습니다')
+      await expect(state(page)).toHaveText('확정한 1판 · 지금 작업본을 확정할 수 있습니다')
       rows.push(await record(page, '다른 곳에서 고친 뒤'))
       expect(rows).toEqual(draftControls)
     } finally {

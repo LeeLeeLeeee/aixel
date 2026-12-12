@@ -98,9 +98,9 @@ export function stageSub(stage: StageView): string {
   if (stage.def.candidates && stage.design && stage.design.candidates.length > 0 && stage.state !== 'confirmed') {
     return `시안 ${stage.design.candidates.length}장`
   }
-  if (stage.state === 'confirmed' && version !== null) return `v${version} 확정`
-  if (stage.draft) return version === null ? '작업본 · 확정 전' : `작업본 · v${version} 다음`
-  if (version !== null) return `v${version} 확정`
+  if (stage.state === 'confirmed' && version !== null) return `${version}판 확정`
+  if (stage.draft) return version === null ? '작업본 · 확정 전' : `작업본 · ${version}판 다음`
+  if (version !== null) return `${version}판 확정`
   return '아직 안 함'
 }
 
@@ -123,7 +123,7 @@ export function stageTodo(stage: StageView, run: RunView | null, labels: Map<str
   if (stage.state === 'upstream-changed' && stage.upstream[0]) {
     const change = stage.upstream[0]
     const input = labels.get(change.stageId) ?? change.stageId
-    return `${input}에 새 판 v${change.latest.version} · ${label}에 어느 판을 쓸지 정하세요`
+    return `${input}에 새 ${change.latest.version}판 · ${label}에 어느 판을 쓸지 정하세요`
   }
   if (run?.state === 'queued') return queueWaitText(run.ahead)
   if (run && !isEnded(run)) return `${workerLabel(run.worker)} · ${run.progress.lastLine || '실행 중'}`
@@ -172,7 +172,7 @@ export function assetStatus(stages: StageView[], runs: RunView[]): AssetStatus |
   const current = stages.find((stage) => stage.state !== 'confirmed' && open(stage))
   if (!current) {
     const last = stages[Math.max(0, lastWorked)]
-    return { stageLabel: '모두 확정', stageSub: `${last.def.label} v${latestVersion(last) ?? 0}`, chip: null, text: '할 일 없음', openStageId: last.def.id }
+    return { stageLabel: '모두 확정', stageSub: `${last.def.label} ${latestVersion(last) ?? 0}판`, chip: null, text: '할 일 없음', openStageId: last.def.id }
   }
   const run = stageRun(current, runs)
   return { stageLabel: current.def.label, stageSub: stageSub(current), chip: stageChip(current, run), text: stageTodo(current, run, labels), openStageId: openStageAfter(stages, current, open) }
@@ -389,7 +389,7 @@ export function nameFromRequest(request: string): string {
 
 /** The motion screen's line after confirming. */
 export function motionConfirmedText(name: string, version: number | null): string {
-  return version === null ? `${name}을(를) 확정했습니다.` : `${name} v${version}${josa(version, '을', '를')} 확정했습니다.`
+  return version === null ? `${name}을(를) 확정했습니다.` : `${name} ${version}판을 확정했습니다.`
 }
 
 export { josa }

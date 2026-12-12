@@ -43,10 +43,10 @@ async function compare(stage: StageStore<PaintDocument>, hash: string): Promise<
     const latest = await stage.latestVersion()
     const source = draft.origin?.startedFrom
     const before: PaintComparison['before'] = []
-    if (latest) before.push({ label: `확정한 판 v${latest.version}`, png: await picture(latest.document) })
+    if (latest) before.push({ label: `확정한 ${latest.version}판`, png: await picture(latest.document) })
     else if (source) {
       const version = await new StageStore<PaintDocument>(asset, source.stageId).readVersion(source.version)
-      before.push({ label: `시작 그림 v${version.version}`, png: await picture(version.document) })
+      before.push({ label: `시작 그림 ${version.version}판`, png: await picture(version.document) })
     }
     const dir = join(stage.dir, 'attempts')
     const files = await readdir(dir).catch((error: NodeJS.ErrnoException) => {

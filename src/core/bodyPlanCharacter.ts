@@ -40,7 +40,7 @@ export async function planView(asset: AssetHandle, fit: MannequinFit): Promise<M
 /** The fit on another plan version: values the new version does not have, or holds out of range, are left out. */
 function fitOn(fit: MannequinFit, id: string, version: number): MannequinFit {
   const plan = bodyPlan(id, version)
-  if (!plan) throw new Error(`이 앱에 없는 몸 틀 ${id} v${version}입니다`)
+  if (!plan) throw new Error(`이 앱에 없는 몸 틀 ${id} ${version}판입니다`)
   const keep = <T>(values: Record<string, T>, problem: (key: string, value: T) => string | null): Record<string, T> =>
     Object.fromEntries(Object.entries(values).filter(([key, value]) => problem(key, value) === null))
   return {
@@ -69,7 +69,7 @@ export async function takeNewerPlan(stage: StageStore<PixelDocument>, hash: stri
   const fit = found.layer.mannequin
   const latest = latestBodyPlan(fit.template)
   if (!latest || latest.version <= fit.templateVersion) throw new Error(`${bodyPlanName(fit)}보다 새 판이 없습니다.`)
-  await moveFit(stage, hash, fit.template, latest.version, `몸 틀 새 판 받기: ${bodyPlanName(fit)} → v${latest.version}`)
+  await moveFit(stage, hash, fit.template, latest.version, `몸 틀 새 판 받기: ${bodyPlanName(fit)} → ${latest.version}판`)
 }
 
 /**
@@ -90,7 +90,7 @@ export async function copyPlanForCharacter(stage: StageStore<PixelDocument>, has
   try {
     const view = await openBodyPlan(asset.lib, id)
     await actBodyPlan(asset.lib, id, { type: 'confirm', hash: view.hash })
-    await moveFit(stage, hash, id, 1, `이 캐릭터용 몸 틀 만들기: ${bodyPlanName(fit)} → ${id} v1`)
+    await moveFit(stage, hash, id, 1, `이 캐릭터용 몸 틀 「${view.draft.label}」 1판을 만들었습니다`)
   } catch (error) {
     // The draft changed in between (or the copy failed): the copy goes, as if the button was never pressed.
     await rm(planDir(asset.lib, id), { recursive: true, force: true })
@@ -114,7 +114,7 @@ export async function usePlanForCharacter(lib: Library, id: string): Promise<str
   if (!view.confirmWhy) view = await actBodyPlan(lib, id, { type: 'confirm', hash: view.hash })
   const version = view.version!
   const plan = bodyPlan(id, version)
-  if (!plan) throw new Error(`몸 틀 ${id} v${version}을 읽지 못했습니다`)
+  if (!plan) throw new Error(`몸 틀 ${id} ${version}판을 읽지 못했습니다`)
   const fit = partsFit(plan, await readPartsSource(asset))
   // 리뷰 중간 1: the 모형 draft changes in one undo step and the character names the plan when its 모형 is confirmed
   // (`confirmStage`), as 「새 판 받기」 does; only a body with no plan yet (직접 구성) names it now, to have a 모형 at all.
@@ -131,5 +131,5 @@ export async function usePlanForCharacter(lib: Library, id: string): Promise<str
     author: 'human', reason: `부위로 지은 몸 틀: ${bodyPlanName(fit)}`, baseHash: documentHash(draft.document),
     changes: [{ type: 'value', path: ['layers', found.index, 'mannequin'], before: found.layer.mannequin as never, after: fit as never }]
   })
-  return `몸 틀 v${version}을 확정하고 ${asset.meta.name} 모형 작업본을 만들었습니다. 모형 단계에서 손질 그림 위 겹침을 확인하고 확정하면 캐릭터가 이 몸 틀을 씁니다`
+  return `몸 틀 ${version}판을 확정하고 ${asset.meta.name} 모형 작업본을 만들었습니다. 모형 단계에서 손질 그림 위 겹침을 확인하고 확정하면 캐릭터가 이 몸 틀을 씁니다`
 }

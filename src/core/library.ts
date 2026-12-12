@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { mkdir, readdir } from 'node:fs/promises'
 import { basename, dirname, join, resolve } from 'node:path'
 import type { AssetHandle } from './asset'
-import { ro, wordJosa } from '../shared/korean'
+import { wordJosa } from '../shared/korean'
 import type { AssetPaletteState } from '../shared/palettes'
 import { exists, readJson, writeJsonAtomic } from './fsx'
 import { asRecord, asString } from './json'
@@ -173,10 +173,10 @@ export async function profileState(lib: Library, used: { gameId: string; version
 export function profileText(state: ProfileState): string | null {
   switch (state.state) {
     case 'none': return null
-    case 'same': return `게임 프로필 ${state.name ?? state.gameId} v${state.version}`
-    case 'changed': return `게임 프로필 ${state.name ?? state.gameId}${wordJosa(state.name ?? state.gameId, '이', '가')} v${state.from}에서 v${state.to}${ro(state.to)} 바뀜 · 이 에셋은 v${state.from} 기준`
-    case 'missing': return `게임 프로필 ${state.gameId}${wordJosa(state.gameId, '이', '가')} 라이브러리에 없음 · 에셋에 복사한 v${state.version} 기준`
-    case 'unreadable': return `게임 프로필 ${state.gameId}${wordJosa(state.gameId, '을', '를')} 읽지 못함 · 에셋에 복사한 v${state.version} 기준 (${state.problem})`
+    case 'same': return `게임 프로필 ${state.name ?? state.gameId} ${state.version}판`
+    case 'changed': return `게임 프로필 ${state.name ?? state.gameId}${wordJosa(state.name ?? state.gameId, '이', '가')} ${state.from}판에서 ${state.to}판으로 바뀜 · 이 에셋은 ${state.from}판 기준`
+    case 'missing': return `게임 프로필 ${state.gameId}${wordJosa(state.gameId, '이', '가')} 라이브러리에 없음 · 에셋에 복사한 ${state.version}판 기준`
+    case 'unreadable': return `게임 프로필 ${state.gameId}${wordJosa(state.gameId, '을', '를')} 읽지 못함 · 에셋에 복사한 ${state.version}판 기준 (${state.problem})`
   }
 }
 
@@ -189,8 +189,8 @@ export function paletteWarning(state: AssetPaletteState | null): string | null {
   switch (state.state) {
     case 'profile':
     case 'same': return null
-    case 'changed': return state.changed ? `팔레트 ${state.palette.paletteId}${wordJosa(state.palette.paletteId, '이', '가')} v${state.palette.version}에서 v${state.currentVersion}${ro(state.currentVersion)} 바뀜 · 이 에셋은 v${state.palette.version} 기준` : null
+    case 'changed': return state.changed ? `팔레트 ${state.palette.paletteId}${wordJosa(state.palette.paletteId, '이', '가')} ${state.palette.version}판에서 ${state.currentVersion}판으로 바뀜 · 이 에셋은 ${state.palette.version}판 기준` : null
     case 'missing':
-    case 'unreadable': return `팔레트 ${state.palette.paletteId}${wordJosa(state.palette.paletteId, '을', '를')} 찾을 수 없음 · 이 에셋은 v${state.palette.version} 사본 기준`
+    case 'unreadable': return `팔레트 ${state.palette.paletteId}${wordJosa(state.palette.paletteId, '을', '를')} 찾을 수 없음 · 이 에셋은 ${state.palette.version}판 사본 기준`
   }
 }

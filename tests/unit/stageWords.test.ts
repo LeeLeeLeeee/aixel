@@ -84,7 +84,7 @@ describe('stage words', () => {
 
   it('a picture brought in and confirmed at 04 is done, not waiting at 01', () => {
     const stages = [view(DESIGN), view(PIXEL), view(CLEAN), view(TOUCH, { state: 'confirmed', versions: [version(1)] })]
-    expect(assetStatus(stages, [])).toMatchObject({ stageLabel: '모두 확정', stageSub: '손질 v1', openStageId: '04-touch' })
+    expect(assetStatus(stages, [])).toMatchObject({ stageLabel: '모두 확정', stageSub: '손질 1판', openStageId: '04-touch' })
   })
 
   it('M21 W4: a 3D asset with its render confirmed and no motion is done, not my turn at 동작', () => {
@@ -95,7 +95,7 @@ describe('stage words', () => {
     const confirmed = scene.slice(0, 4).map((d) => view(d, { state: 'confirmed', versions: [version(1)] }))
     const stages = [...confirmed, view(scene[4])]
     const status = assetStatus(stages, [])
-    expect(status).toMatchObject({ stageLabel: '모두 확정', stageSub: '렌더 v1', chip: null, openStageId: '04-render' })
+    expect(status).toMatchObject({ stageLabel: '모두 확정', stageSub: '렌더 1판', chip: null, openStageId: '04-render' })
     expect(filterCounts([{ status }]).mine).toBe(0)
     // A motion run on its way: the row shows 05 동작 at work, as before.
     const moving = run({ target: { root: '/lib', assetId: 'a1', stageId: '05-motion' } })
@@ -108,7 +108,7 @@ describe('stage words', () => {
 
   it('every stage confirmed: nothing to do', () => {
     const status = assetStatus([view(DESIGN, { state: 'confirmed', versions: [version(2)] })], [])
-    expect(status).toMatchObject({ stageLabel: '모두 확정', stageSub: '디자인 v2', chip: null, text: '할 일 없음' })
+    expect(status).toMatchObject({ stageLabel: '모두 확정', stageSub: '디자인 2판', chip: null, text: '할 일 없음' })
   })
 
   it('chips: blocked, changed, queued, running and a result that waits', () => {
@@ -220,12 +220,12 @@ describe('redo requests', () => {
   })
 
   it('names the motion version on confirm and send, with the particle the number takes', () => {
-    expect(motionConfirmedText('walk', 2)).toBe('walk v2를 확정했습니다.')
-    expect(motionConfirmedText('walk', 3)).toBe('walk v3을 확정했습니다.')
+    expect(motionConfirmedText('walk', 2)).toBe('walk 2판을 확정했습니다.')
+    expect(motionConfirmedText('walk', 3)).toBe('walk 3판을 확정했습니다.')
     expect(sentText({ version: 1, exportVersion: 3 }, { name: 'walk', version: 2 }))
-      .toBe('walk v2를 기준 그림 v1과 함께 게임에 보냈습니다 (3번째 보냄). 내보내기 폴더에 썼습니다.')
+      .toBe('walk 2판을 기준 그림 1판과 함께 게임에 보냈습니다 (3번째 보냄). 내보내기 폴더에 썼습니다.')
     expect(sentText({ version: 2, exportVersion: 4, olderSourceMotions: ['run v1'] }))
-      .toBe('v2를 게임에 보냈습니다 (4번째 보냄). 내보내기 폴더에 썼습니다. 옛 기준 그림으로 확정한 동작도 함께 보냈습니다 (run v1).')
+      .toBe('보냈습니다. game-workbench의 「aixel에서 가져오기」에서 설치하세요. 옛 기준 그림으로 확정한 동작도 함께 보냈습니다 (run v1).')
   })
 
   it('자세: 첫 실행은 그림, 그린 뒤에는 점, 정한 컷만 다시는 고른 컷의 그림과 점', () => {

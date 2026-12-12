@@ -55,7 +55,7 @@ function InputRow({ root, input, change, why, onChoose }: {
   return (
     <div className="kind-form">
       <p><strong>{input.label}</strong>{input.source ? ` · ${input.source.name}` : ''}</p>
-      <p className="hint">쓴 판 {input.used ? `v${input.used.version}` : '없음'} · 최신 판 {input.latest ? `v${input.latest.version}` : '없음'}</p>
+      <p className="hint">{input.used ? `${input.used.version}판 사용 중` : '쓴 판 없음'} · {input.latest ? `최신 ${input.latest.version}판` : '최신 판 없음'}</p>
       {input.pick?.directions.map(({ id, frames }) => (
         <p className="hint" key={id}>{id} {frames.map(({ frame }) => frame + 1).join('·')}컷 · {frames.map(({ durationMs }) => durationMs).join(', ')}ms · {input.pick?.loop ? '반복' : '한 번'}</p>
       ))}

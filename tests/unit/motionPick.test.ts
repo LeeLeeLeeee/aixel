@@ -79,6 +79,6 @@ describe.skipIf(!pythonPath)('M11d-2 짓기 기록: 이름 먼저, 나중 08, �
     expect(job.motion).toMatchObject({ id, version: 1 })
     const motions = (await findMotions(await openAsset(lib, assetId))).filter(({ settings }) => settings.request.name.startsWith('천천히'))
     expect(motions.map(({ settings }) => settings.model!.version)).toEqual([1, 1])
-    await expect(startPick(target(), { name: '없는 판', motion: { kind: 'library', id, version: 3 } }, options)).rejects.toThrow('v3이 없습니다')
+    await expect(startPick(target(), { name: '없는 판', motion: { kind: 'library', id, version: 3 } }, options)).rejects.toThrow('3판이 없습니다')
   }, 600_000)
 })

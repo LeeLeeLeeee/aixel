@@ -155,7 +155,7 @@ test('M47 3: 단계 화면은 지금 그림 하나로 열리고 비교는 고를
     await expect(page.locator('.pic-area')).toBeVisible()
     await expect(page.locator('.pic-line')).toHaveCount(0)
     await button(page, '밀어 보기').click()
-    await expect(page.locator('.pic-area')).toContainText('v1과 같음')
+    await expect(page.locator('.pic-area')).toContainText('1판과 같음')
     await expect(page.locator('.pic-line')).toHaveCount(0)
   })
 })

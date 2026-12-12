@@ -243,13 +243,13 @@ describe('게임에 보내기 (M3)', () => {
     expect(await assetGameState(lib, assetId)).toEqual({ profile: null, palette: null, exported: null })
 
     expect(await sendToGame(lib, assetId, 1)).toEqual({ version: 1, exportVersion: 1 })
-    await expect(sendToGame(lib, assetId, 1)).rejects.toThrow('v1은 이미 게임에 보냈습니다 (1번째 보냄).')
+    await expect(sendToGame(lib, assetId, 1)).rejects.toThrow('1판은 이미 게임에 보냈습니다 (1번째 보냄).')
     expect(await exportedAs(stage, 1)).toBe(1)
     expect((await assetGameState(lib, assetId)).exported?.exportVersion).toBe(1)
 
     // A newer version confirmed after the screen was drawn is not sent in place of the one the person saw.
     await stage.commitVersion('human')
-    await expect(sendToGame(lib, assetId, 1)).rejects.toThrow('보내려던 사이 v2가 확정됐습니다')
+    await expect(sendToGame(lib, assetId, 1)).rejects.toThrow('보내려던 사이 2판이 확정됐습니다')
     expect(await sendToGame(lib, assetId, 2)).toEqual({ version: 2, exportVersion: 2 })
     const rows = await summarizeAssets(lib)
     expect(rows[0]).toMatchObject({ exportText: '2번째 보냄', exportVersion: 2, profileText: null, profileChanged: false })
@@ -276,7 +276,7 @@ describe('게임에 보내기 (M3)', () => {
     await expect(writeExportBundle(lib, assetId, stop, 1)).rejects.toThrow('앱이 꺼짐')
     await expect(access(join(stage.dir, 'exported', 'v1.json'))).rejects.toThrow()
     expect(await exportedAs(stage, 1)).toBe(1)
-    await expect(sendToGame(lib, assetId, 1)).rejects.toThrow('v1은 이미 게임에 보냈습니다 (1번째 보냄).')
+    await expect(sendToGame(lib, assetId, 1)).rejects.toThrow('1판은 이미 게임에 보냈습니다 (1번째 보냄).')
 
     await stage.commitVersion('human')
     expect(await sendToGame(lib, assetId, 2)).toEqual({ version: 2, exportVersion: 2 })

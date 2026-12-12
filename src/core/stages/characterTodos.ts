@@ -217,7 +217,7 @@ async function motionTodos(asset: AssetHandle, { stage, settings }: Awaited<Retu
   const open = confirmed ? rows.filter((row) => row.status !== 'notice' && row.focus.kind !== 'check' && row.id !== `${stage.stageId}:review-no`) : rows
   if (latest?.pictureIssueOverride) open.push({
     ...base, id: `${stage.stageId}:picture-override:v${latest.version}`, status: 'notice',
-    problem: `v${latest.version}에 그림 검사 지적 ${latest.pictureIssueOverride.count}건을 남긴 채 확정했습니다.`,
+    problem: `${latest.version}판에 그림 검사 지적 ${latest.pictureIssueOverride.count}건을 남긴 채 확정했습니다.`,
     remedy: '동작에서 검사 지적 보기', focus: { kind: 'status' }
   })
   return { label, stageId: stage.stageId, rows: open, poseReviewRuns: poseReviews.map(({ runId }) => runId) }

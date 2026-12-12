@@ -32,7 +32,7 @@ export function PaintScriptCard({ inputs, inputLabel, busy, onSend }: Props): Re
       <label className="paint-field">
         입력 판
         <select value={input?.version ?? ''} disabled={busy || !inputs.length} onChange={(event) => setVersion(Number(event.currentTarget.value))}>
-          {inputs.length ? inputs.map(({ version }) => <option key={version} value={version}>{inputLabel} v{version}</option>) :
+          {inputs.length ? inputs.map(({ version }) => <option key={version} value={version}>{inputLabel} {version}판</option>) :
             <option value="">확정한 판 없음</option>}
         </select>
       </label>

@@ -13,3 +13,16 @@ export function useFocusCount(): number {
   }, [])
   return count
 }
+
+/** Refresh profile-dependent data when the game writes a profile or the window regains focus. */
+export function useProfileRefresh(root: string | null): number {
+  const focus = useFocusCount()
+  const [changes, setChanges] = useState(0)
+  useEffect(() => {
+    if (!root) return
+    return window.aixelStageSetup.onProfilesChanged((changedRoot) => {
+      if (changedRoot === root) setChanges((count) => count + 1)
+    })
+  }, [root])
+  return focus + changes
+}

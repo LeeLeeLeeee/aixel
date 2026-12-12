@@ -19,7 +19,7 @@ test('M42: 게임 프로필 목록은 uuid 대신 게임 이름을 보인다', a
     const app = await electron.launch({ args: ['.', `--user-data-dir=${join(temp, 'user-data')}`], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
     try {
       const page = await app.firstWindow()
-      await expect(page.locator('#new-profile option').first()).toHaveText('잉걸 광부 v1 · 팔레트 2색 · 캐릭터 키 44칸')
+      await expect(page.locator('#new-profile option').first()).toHaveText('잉걸 광부 1판 · 팔레트 2색 · 캐릭터 키 44px')
       await expect(page.locator('#new-profile')).toHaveValue(id)
     } finally {
       await app.close()

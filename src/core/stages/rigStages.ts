@@ -245,7 +245,7 @@ export async function setupInputs(prepared: PreparedStageRun) {
     if (!ref) return { setup: pinned.document, joints: null, model: null }
     const model = await readPinned(prepared.asset, ref)
     const fitted = model.inputs.find(({ stageId }) => stageId === TOUCH)
-    if (fitted && fitted.version !== first.version) throw new Error(`모형이 손질 v${fitted.version}에 맞춰져 있습니다. 모형을 손질 v${first.version}에 다시 맞추세요`)
+    if (fitted && fitted.version !== first.version) throw new Error(`모형이 손질 ${fitted.version}판에 맞춰져 있습니다. 모형을 손질 ${first.version}판에 다시 맞추세요`)
     return { setup: pinned.document, joints: null, model: modelFit(model.document) }
   }
   const touch = pinned.inputs.find(({ stageId }) => stageId === TOUCH)

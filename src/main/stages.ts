@@ -8,7 +8,7 @@ import { app, dialog, ipcMain, type WebContents } from 'electron'
 import { exists, readJson, writeJsonAtomic } from '../core/fsx'
 import { openAsset } from '../core/asset'
 import { documentHash, StageStore } from '../core/stage'
-import { getMethod } from '../core/method'
+import { assetOutput } from '../core/stages/assetInputs'
 import { importPictureSet } from '../core/methods/pictureSet/import'
 import { libraryPaths, listAssetIds, listProfiles, openLibrary } from '../core/library'
 import { probePixelGrid } from '../core/stages/runs'
@@ -449,10 +449,9 @@ export function registerStageIpc(): void {
       const outputs = await Promise.all((await listAssetIds(lib)).map(async (assetId) => {
         const asset = await openAsset(lib, assetId).catch(() => null)
         if (!asset) return null
-        const method = getMethod(asset.meta.method)
         const stageId = await exportStageOf(asset)
-        const version = method.output && await new StageStore(asset, stageId).latestVersion().catch(() => null)
-        const output = version && method.output ? await method.output(version.document, { blobs: asset.blobs, stage: { asset, id: stageId } }).catch(() => null) : null
+        const version = await new StageStore(asset, stageId).latestVersion().catch(() => null)
+        const output = version ? await assetOutput(asset, stageId, version.document).catch(() => null) : null
         return { assetId, name: asset.meta.name, kind: asset.meta.kind, output,
           version: version ? { assetId, stageId, version: version.version, hash: version.documentHash } : null }
       }))
@@ -474,6 +473,36 @@ export function registerStageIpc(): void {
       return { ok: true, assetId: asset.meta.assetId }
     } catch (error) {
       return { ok: false, error: messageOf(error) }
+    }
+  })
+  const profileWatchers = new Map<WebContents, () => void>()
+  ipcMain.on(STAGE_SETUP_IPC.watchProfiles, ({ sender }, root: string | null) => {
+    profileWatchers.get(sender)?.()
+    if (root === null) return
+    let timer: NodeJS.Timeout | undefined
+    try {
+      const watcher = watch(resolve(root), { recursive: true, persistent: false }, (_event, file) => {
+        const path = file?.replaceAll('\\', '/')
+        if (path && path !== 'profiles' && !/^profiles\/[^/]+\.json$/.test(path)) return
+        clearTimeout(timer)
+        timer = setTimeout(() => {
+          if (!sender.isDestroyed()) sender.send(STAGE_SETUP_IPC.profilesChanged, root)
+        }, 80)
+      })
+      const stop = (): void => {
+        clearTimeout(timer)
+        watcher.close()
+        profileWatchers.delete(sender)
+        sender.removeListener('destroyed', stop)
+      }
+      profileWatchers.set(sender, stop)
+      sender.once('destroyed', stop)
+      watcher.once('error', (error) => {
+        stop()
+        console.warn('게임 프로필 폴더를 감시하지 못했습니다', error)
+      })
+    } catch (error) {
+      console.warn('게임 프로필 폴더를 감시하지 못했습니다', error)
     }
   })
   ipcMain.handle(STAGE_SETUP_IPC.listProfiles, async (_event, root: string) => {

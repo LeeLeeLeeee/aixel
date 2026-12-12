@@ -101,7 +101,7 @@ describe('W55b AI 초안 검사', () => {
   })
 
   it('라이브러리 카드는 AI 초안이라고 적는다', () => {
-    expect(libraryCardLine({ version: 2, fromTemplate: false, aiDraft: true, madeFor: '기사' })).toBe('AI 초안 · 내 동작 v2 · 기사에서 만듦')
+    expect(libraryCardLine({ version: 2, fromTemplate: false, aiDraft: true, madeFor: '기사' })).toBe('AI 초안 · 내 동작 2판 · 기사에서 만듦')
   })
 })
 

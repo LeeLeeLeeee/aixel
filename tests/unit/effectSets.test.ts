@@ -1,3 +1,4 @@
+import { summarizeAssets } from '../../src/core/summary'
 import type { EditChange } from '../../src/core/edits'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -66,6 +67,9 @@ describe('M33c 묶음 템플릿', () => {
     expect(view.phases[1].effect).toMatchObject({ kind: 'values', file: { layers: [{ style: 'streak' }, { style: 'orb' }] } })
     expect(view.changed).toBe(false)
     expect(await listEffectSets(lib)).toMatchObject([{ setId, name: '불덩이', version: 1, filled: 3, newer: 0 }])
+    const rows = await summarizeAssets(lib)
+    expect(rows).toHaveLength(3)
+    expect(rows.map((row) => row.exportText)).toEqual(Array(3).fill('묶음 불덩이 안 · 따로 보낼 필요 없음'))
   })
 })
 

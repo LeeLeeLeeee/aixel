@@ -168,7 +168,7 @@ async function upstreamChanges(ctx: StageContext, state: { inputs: InputRef[]; k
         const { name, assetId } = input.source
         const outputChange = await assetInputOutputChange(ctx.asset, used, latest)
         changes.push({ key: inputKey(used), stageId: used.stageId, used, latest, changedCells: [], ...(outputChange && { outputChange }),
-          asset: { slot: used.slot, source: { name, assetId }, text: `${input.label} 「${name}」 v${used.version} → v${latest.version}` } })
+          asset: { slot: used.slot, source: { name, assetId }, text: `${input.label} 「${name}」 ${used.version}판 → ${latest.version}판` } })
       }
       continue
     }
@@ -263,7 +263,8 @@ async function seedDesign(ctx: StageContext, pin: AssetInputRef, inputs: InputRe
   const { direction, frame } = pickPictureSet(output.set, pin.pick).design
   const picture = output.set.directions.find(({ id }) => id === direction)!.frames[frame]
   await appendCandidates(ctx, [{ bytes: await source.blobs.get(picture.blob), tool: 'asset',
-    note: `그림 세트 「${source.meta.name}」 v${pin.version} · ${direction} · ${frame + 1}번째 컷`, inputs }])
+    note: source.meta.kind === 'prop' && source.meta.method === 'pixel' ? `소품 「${source.meta.name}」 ${pin.version}판`
+      : `그림 세트 「${source.meta.name}」 ${pin.version}판 · ${direction} · ${frame + 1}번째 컷`, inputs }])
 }
 
 /**

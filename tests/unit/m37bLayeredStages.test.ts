@@ -6,6 +6,7 @@ import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { blankImage, decodePng, encodePng, pixelAt, setPixel } from '../../src/core/png'
 import { documentHash, StageStore } from '../../src/core/stage'
 import { chooseUpstream, confirmStage, listStages, openStage, setLayered, undoFinish } from '../../src/core/stages'
+import { assetOutput } from '../../src/core/stages/assetInputs'
 import { createKindAsset, exportStageOf } from '../../src/core/stages/kinds'
 import { pixelDocument } from '../../src/core/stages/pictures'
 import { framePng, runKindPython } from '../../src/core/kinds/run'
@@ -155,6 +156,13 @@ describe('M37b 레이어 소품 단계', () => {
     const base = document.layered?.layers.find((layer) => layer.base)
     expect(base?.body.kind === 'still' && base.body.image).toBeTruthy()
     expect(document.layered?.layers.map(({ id }) => id)).toEqual(next.layers.map(({ id }) => id))
+    const finishStore = new StageStore<PixelDocument>(asset, '05-prop')
+    const confirmed = await finishStore.commitVersion('human')
+    const output = await assetOutput(asset, '05-prop', confirmed.document)
+    if (output.shape !== 'picture-set') throw new Error('시작할 그림을 받지 못했습니다')
+    const chosen = decodePng(await asset.blobs.get(output.set.directions[0].frames[0].blob))
+    expect(pixelAt(chosen, 5, 5)).toBeNull()
+    expect(chosen).toEqual(picture)
   })
 
   it('마무리에서 다시 시작하기 전에 바뀐 레이어 그림의 칸 수가 보입니다', async () => {

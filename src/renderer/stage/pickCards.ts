@@ -7,7 +7,7 @@ import type { PickOption } from '../../shared/motions'
 export function libraryCardLine(option: Pick<PickOption, 'version' | 'fromTemplate' | 'confirmedAt' | 'madeFor' | 'aiDraft'>): string {
   const day = option.confirmedAt ? new Date(option.confirmedAt) : null
   const when = day && !Number.isNaN(day.getTime()) ? `${day.getMonth() + 1}월 ${day.getDate()}일` : null
-  return [`${option.aiDraft ? 'AI 초안 · ' : ''}내 동작 v${option.version}`, option.fromTemplate ? '기본 동작 값' : null, option.madeFor ? `${option.madeFor}에서 만듦` : null, when].filter(Boolean).join(' · ')
+  return [`${option.aiDraft ? 'AI 초안 · ' : ''}내 동작 ${option.version}판`, option.fromTemplate ? '기본 동작 값' : null, option.madeFor ? `${option.madeFor}에서 만듦` : null, when].filter(Boolean).join(' · ')
 }
 
 /**

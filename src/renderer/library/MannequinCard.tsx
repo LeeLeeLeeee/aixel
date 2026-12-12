@@ -11,14 +11,14 @@ function itemWords(item: MannequinLibraryItem): string {
   // The plan version the document reads (M11a 리뷰 4), not the newest one's name.
   const template = item.templateName ?? item.template ?? ''
   const count = item.kind === 'poses' ? `자세 ${item.count}개` : `컷 ${item.count}개 · ${item.totalMs ?? 0}ms`
-  return `${template} · ${count} · ${item.version ? `확정한 판 v${item.version}` : '확정한 판 없음'}`
+  return `${template} · ${count} · ${item.version ? `확정한 ${item.version}판` : '확정한 판 없음'}`
 }
 
 function planWords(item: BodyPlanItem): string {
   // 리뷰 2: a confirmed version that cannot be read is named with why; it is not offered.
   const broken = item.broken.length ? ` · 쓸 수 없는 확정판 ${item.broken.join(', ')}` : ''
-  if (item.problem) return `작업본을 읽지 못함 · ${item.problem}${item.version ? ` · 확정한 판 v${item.version}` : ''}${broken}`
-  const kept = item.builtIn ? '앱에 든 틀' : `라이브러리 · ${item.version ? `확정한 판 v${item.version}` : '확정한 판 없음'}`
+  if (item.problem) return `작업본을 읽지 못함 · ${item.problem}${item.version ? ` · 확정한 ${item.version}판` : ''}${broken}`
+  const kept = item.builtIn ? '앱에 든 틀' : `라이브러리 · ${item.version ? `확정한 ${item.version}판` : '확정한 판 없음'}`
   return `부위 ${item.parts}개 · ${kept}${item.from ? ` · ${bodyPlanName({ template: item.from.id, templateVersion: item.from.version })}에서 시작` : ''}${broken}`
 }
 
@@ -95,7 +95,7 @@ export function MannequinCard({ root, onOpen, bodies, onOpenBody, onBodiesChange
             {(bodies?.examples ?? []).map((e) => <option key={e.id} value={`example:${e.id}`}>{e.label}</option>)}
           </optgroup>
           <optgroup label="있는 틀의 최신 판">
-            {plans.flatMap((p) => (p.version !== null && p.confirmed ? [<option key={p.id} value={`plan:${p.id}@${p.version}`}>{p.confirmed.label} v{p.version}</option>] : []))}
+            {plans.flatMap((p) => (p.version !== null && p.confirmed ? [<option key={p.id} value={`plan:${p.id}@${p.version}`}>{p.confirmed.label} {p.version}판</option>] : []))}
           </optgroup>
         </select>
         <button type="button" className="btn" disabled={busy || !bodies} onClick={startBody}>새 몸 틀</button>

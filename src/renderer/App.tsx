@@ -22,7 +22,7 @@ import { assetStatus } from './stage/words'
 import { EFFECT_VALUES_STAGE } from '../shared/effects/editor'
 import { ValueEditor } from './effects/ValueEditor'
 import { startRequestedValueCandidates } from './effects/startRequestedValueCandidates'
-import { useFocusCount } from './useFocus'
+import { useProfileRefresh } from './useFocus'
 import { BodyPlanEditor } from './library/BodyPlanEditor'
 import { PaletteEditor } from './library/PaletteEditor'
 import { useBodyPlans } from './library/bodyPlans'
@@ -169,15 +169,24 @@ function ScreenOf({ result, setResult, screen, setScreen, pathDirty }: {
   pathDirty: { current: boolean }
 }): React.JSX.Element {
 
-  // Read on start and whenever the window comes back to the front: the game may have written a newer profile.
-  const focus = useFocusCount()
-  useEffect(() => {
-    void window.aixel.currentLibrary().then(setResult)
-  }, [focus])
-
   const library = result?.ok ? result.library : null
+  const root = library?.root ?? null
+  const refresh = useProfileRefresh(root)
+  useEffect(() => {
+    let live = true
+    void window.aixel.currentLibrary().then((reply) => {
+      if (live) setResult(reply)
+    })
+    return () => { live = false }
+  }, [refresh, setResult])
+  useEffect(() => {
+    if (!root) return
+    window.aixelStageSetup.watchProfiles(root)
+    return () => window.aixelStageSetup.watchProfiles(null)
+  }, [root])
+
   // M11b: the library's body plans are registered before a screen reads a character's or document's plan.
-  const bodies = useBodyPlans(library?.root ?? null, focus)
+  const bodies = useBodyPlans(root, refresh)
   const toLibrary = (): void => {
     setScreen({ kind: 'library' })
     void window.aixel.currentLibrary().then(setResult)

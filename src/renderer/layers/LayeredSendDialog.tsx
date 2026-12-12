@@ -93,7 +93,7 @@ export function LayeredSendDialog({ root, assetId, version, title, defaultGameId
     <div className="layered-send-summary">
       {preview ? <img className="layered-send-first" alt="합친 첫 컷" src={preview.picture} /> : null}
       <div>
-        <strong>{title} · 판 {version}</strong>
+        <strong>{title} · {version}판</strong>
         {preview && rows.length ? <>
           <p>레이어 {rows.length}개 · {parts.join(' · ')}</p>
           <p className="hint">합친 첫 컷 {preview.canvas.width} × {preview.canvas.height}px · 옛 게임 애드온에서는 이 그림을 정지 소품으로 봅니다.</p>

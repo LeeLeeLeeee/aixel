@@ -93,7 +93,7 @@ export function stagesBridge(
       if (prepared.task.kind === 'motionDraft') {
         guard()
         const { record, notices } = await saveMotionDraft(prepared.asset, prepared.task, message ?? '', runId ?? '')
-        note?.(`초안을 라이브러리 동작 v${record.version}로 저장했습니다.`)
+        note?.(`초안을 라이브러리 동작 ${record.version}판으로 저장했습니다.`)
         for (const line of notices) note?.(line)
         return null
       }

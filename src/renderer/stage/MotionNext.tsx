@@ -3,7 +3,7 @@ import type { MotionList, MotionView } from '../../shared/motions'
 import type { RunView } from '../../shared/runs'
 import { DIRECTION_WORDS } from '../../shared/rig'
 import { NextAction } from './NextAction'
-import { elapsedText, isEnded, motionConfirmedText, motionRuns, ro, workerScope } from './words'
+import { elapsedText, isEnded, motionConfirmedText, motionRuns, workerScope } from './words'
 
 /** A built motion's cuts, played in place (Codex 시안 리뷰 ②): the person need not open it to see the result. */
 function MotionResult({ view }: { view: MotionView }): React.JSX.Element {
@@ -97,7 +97,7 @@ export function useMotionNext({ root, assetId, runs, list, stageId, onOpen, onCh
   const draftHash = view.draftHash
   const directions = list?.motions.some(({ direction }) => direction?.of === view.name) ?? false
   const next = (view.versions.at(-1) ?? 0) + 1
-  const confirmText = `${view.name} v${next}${ro(next)} 확정${directions ? ' · 기준 방향만' : ''}`
+  const confirmText = `${view.name} ${next}판으로 확정${directions ? ' · 기준 방향만' : ''}`
   const confirm = async (): Promise<void> => {
     setBusy(true)
     try {

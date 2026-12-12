@@ -41,7 +41,7 @@ function subjectText(stage: StageView): string {
   const subject = stage.checks?.subject
   if (!subject) return ''
   if (subject.kind === 'ai-draft') return 'AI 작업본을 검사한 결과'
-  if (subject.kind === 'version') return `v${subject.version}${josa(subject.version, '을', '를')} 검사한 결과`
+  if (subject.kind === 'version') return `${subject.version}판을 검사한 결과`
   const picked = stage.design?.candidates.find((c) => c.id === stage.design?.pickedId)
   return picked ? `고른 시안 ${picked.number}${josa(picked.number, '을', '를')} 검사한 결과` : '작업본을 검사한 결과'
 }
@@ -386,7 +386,7 @@ export function UpstreamCard({ stage, change, inputLabel, busy, onChoose }: {
   onChoose: (choice: 'keep' | 'restart') => void
 }): React.JSX.Element {
   const latest = stage.versions.at(-1)
-  const mine = latest ? `${stage.def.label} v${latest.version}` : `${stage.def.label} 작업본`
+  const mine = latest ? `${stage.def.label} ${latest.version}판` : `${stage.def.label} 작업본`
   const times = frameTimeChange(change, true)
   // M10c: a new 모형 version changes values (body, pose, view), not cells; 다시 시작 fills the joints from it again.
   const model = change.stageId === MANNEQUIN_STAGE
@@ -396,17 +396,17 @@ export function UpstreamCard({ stage, change, inputLabel, busy, onChoose }: {
       <button type="button" className="choice" disabled={busy || !!stage.heldWhy} onClick={() => onChoose('keep')}>
         <span className="strong">{mine} 그대로 쓰기</span>
         <span className="hint">
-          {inputLabel} v{change.used.version} 기준을 그대로 둡니다. {model ? `${inputLabel} v${change.latest.version}에서 바뀐 체형, 자세, 보는 방향은 들어오지 않습니다.` : change.resized ? `${inputLabel} v${change.latest.version}의 새 그림은 들어오지 않습니다.` : `${inputLabel} v${change.latest.version}에서 바뀐 ${change.changedCells.length}칸은 들어오지 않습니다.`}{times ? ` ${times}도 들어오지 않습니다.` : ''}
+          {inputLabel} {change.used.version}판 기준을 그대로 둡니다. {model ? `${inputLabel} ${change.latest.version}판에서 바뀐 체형, 자세, 보는 방향은 들어오지 않습니다.` : change.resized ? `${inputLabel} ${change.latest.version}판의 새 그림은 들어오지 않습니다.` : `${inputLabel} ${change.latest.version}판에서 바뀐 ${change.changedCells.length}칸은 들어오지 않습니다.`}{times ? ` ${times}도 들어오지 않습니다.` : ''}
         </span>
       </button>
       <button type="button" className="choice" disabled={busy || !!stage.heldWhy} onClick={() => onChoose('restart')}>
         <span className="strong">
-          {inputLabel} v{change.latest.version}에서 다시 시작
+          {inputLabel} {change.latest.version}판에서 다시 시작
         </span>
         <span className="hint">
           {stage.def.id === MANNEQUIN_STAGE
-            ? `${inputLabel} v${change.latest.version} 그림 위에 모형 작업본을 새로 만들고, 맞춘 값(체형, 자세, 관절 위치 보정, 보는 방향, 배율, 바닥 기준점)은 그대로 가져옵니다. 그림의 크기나 자리가 바뀌었으면 모형 편집기의 「손질 그림에 맞추기」로 다시 맞춥니다.`
-            : model ? `${inputLabel} v${change.latest.version}${ro(change.latest.version)} 관절을 새로 채웁니다. 손으로 옮긴 관절은 새 작업본에 들어오지 않습니다.`
+            ? `${inputLabel} ${change.latest.version}판 그림 위에 모형 작업본을 새로 만들고, 맞춘 값(체형, 자세, 관절 위치 보정, 보는 방향, 배율, 바닥 기준점)은 그대로 가져옵니다. 그림의 크기나 자리가 바뀌었으면 모형 편집기의 「손질 그림에 맞추기」로 다시 맞춥니다.`
+            : model ? `${inputLabel} ${change.latest.version}판으로 관절을 새로 채웁니다. 손으로 옮긴 관절은 새 작업본에 들어오지 않습니다.`
             : '새 작업본을 깨끗이 시작하고 지금 작업본은 밑그림으로 깝니다.'} {latest ? `${mine}${wordJosa(mine, '과', '와')} ` : ''}지금 작업본은 남습니다.
         </span>
       </button>
@@ -477,7 +477,7 @@ function tabText(stage: StageView, form: RedoForm, input: InputChoice | null): s
       ? '고른 자세의 컷만 다시 그리고, 그 자세의 잡는 점과 끝점은 비웁니다. 다른 자세와 그사이 고친 곳은 그대로입니다.'
       : `편집기 타임라인에서 고른 컷${form.cuts.length ? ` ${form.cuts.length}장` : ''}만 다시 그립니다. 첫 컷(픽셀 단계 그림)은 그대로입니다.`
   }
-  if (form.kind === 'restart' && fromModel(stage)) return `${input?.label ?? '손질'} 확정 판과 그 판에 맞춘 모형${input?.model ? `(v${input.model})` : ''}으로 관절을 새로 채웁니다. 지금 작업본은 기록에 남습니다.`
+  if (form.kind === 'restart' && fromModel(stage)) return `${input?.label ?? '손질'} 확정 판과 그 판에 맞춘 모형${input?.model ? `(${input.model}판)` : ''}으로 관절을 새로 채웁니다. 지금 작업본은 기록에 남습니다.`
   if (form.kind === 'restart') return `${input?.label ?? '앞 단계'}의 확정 판에서 새 작업본을 깨끗이 만듭니다. 지금 작업본은 기록에 남습니다.`
   if (stage.def.runner === 'script') return '정해진 변환이라 이유만으로는 그림이 바뀌지 않을 수 있습니다.'
   if (marksPoints(stage, form)) return 'AI가 네 자세의 빈 잡는 점과 끝점을 찍습니다. 그림은 그대로이고, 이유는 적지 않아도 됩니다.'
@@ -496,10 +496,10 @@ function InputPick({ input, value, onChange }: { input: InputChoice; value: numb
     <label className="run-pick">
       <span className="hint">쓸 {input.label} 판</span>
       <select className="input input-sm" value={value ?? ''} onChange={(e) => onChange(e.target.value ? Number(e.target.value) : null)}>
-        <option value="">최신 판{newest ? ` (v${newest})` : ''}</option>
+        <option value="">최신 판{newest ? ` (${newest}판)` : ''}</option>
         {[...input.versions].reverse().map((v) => (
           <option key={v} value={v}>
-            v{v}
+            {v}판
           </option>
         ))}
       </select>
@@ -545,7 +545,7 @@ export function StartCard({ stage, form, setForm, input, pickInput, scope, pick,
         {stage.def.candidates
           ? '요청 글로 시안을 받습니다. 받은 시안 중 하나를 골라 확정합니다.'
           : pickInput && fromModel(stage)
-            ? `${input?.label ?? '손질'} 확정 판에 그 판에 맞춘 모형${input?.model ? `(v${input.model})` : ''}을 겹쳐 관절을 채웁니다. 손질 판을 고르지 않으면 최신 판을 씁니다.`
+            ? `${input?.label ?? '손질'} 확정 판에 그 판에 맞춘 모형${input?.model ? `(${input.model}판)` : ''}을 겹쳐 관절을 채웁니다. 손질 판을 고르지 않으면 최신 판을 씁니다.`
           : pickInput
             ? `${input?.label ?? '앞 단계'}의 확정 판으로 ${stage.def.label}${wordJosa(stage.def.label, '을', '를')} 만듭니다. 판을 고르지 않으면 최신 판을 씁니다.`
             : `${input?.label ?? '앞 단계'}의 확정 판에서 시작한 지금 작업본으로 ${stage.def.label}${wordJosa(stage.def.label, '을', '를')} 실행합니다.`}
@@ -732,5 +732,5 @@ export function ConfirmCard({ stage, text, label, why, busy, onConfirm, onEdit, 
 export function confirmLabel(stage: StageView, next: number): string {
   const picked = stage.design?.candidates.find((c) => c.id === stage.design?.pickedId)
   if (stage.def.candidates && picked) return `시안 ${picked.number}${ro(picked.number)} 확정`
-  return `v${next}${ro(next)} 확정`
+  return `${next}판으로 확정`
 }

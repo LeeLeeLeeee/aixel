@@ -27,7 +27,7 @@ export async function composedIsland(root: string, tileset: TilesetSettings, inp
     const { source, output } = await readAssetOutput(root, pin)
     if (output.shape !== 'picture') throw new Error('고른 재질 판에 첫 타일이 없습니다.')
     pictures[pin.slot] = decodePng(await source.blobs.get(output.picture))
-    names[pin.slot] = `${source.meta.name} v${pin.version}`
+    names[pin.slot] = `${source.meta.name} ${pin.version}판`
   }
   if (!pictures.upper || !pictures.lower) return null
   const { image, band } = tilesetComposed(tileset, pictures.upper, pictures.lower)

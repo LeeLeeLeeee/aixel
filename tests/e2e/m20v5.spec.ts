@@ -99,7 +99,7 @@ test('bring a GLB to a render with defaults and use the selected drawing with an
       await expect(confirm).toBeEnabled()
       expect(await render.listVersions()).toEqual([])
       await confirm.click()
-      await expect(page.getByText('v1 확정 · 작업본이 확정 판과 같습니다')).toBeVisible()
+      await expect(page.getByText('1판 확정 · 작업본이 확정 판과 같습니다')).toBeVisible()
       await expect(page.getByRole('combobox', { name: '입력 판' })).toHaveCSS('color-scheme', 'dark')
 
       await button('서').click()
@@ -117,7 +117,7 @@ test('bring a GLB to a render with defaults and use the selected drawing with an
       await button('에셋 만들기').click()
       await expect(title).toHaveText('디자인')
       await expect(page.locator('.cand')).toHaveCount(1)
-      await expect(page.locator('.cand')).toContainText('그림 세트 「Kenney-character-a」 v1 · w · 1번째 컷')
+      await expect(page.locator('.cand')).toContainText('그림 세트 「Kenney-character-a」 1판 · w · 1번째 컷')
       const pixel = await openAsset(lib, (await listAssetIds(lib)).find((id) => id !== fox.meta.assetId && id !== modelAsset.meta.assetId)!)
       expect(pixel.meta.name).toBe('Kenney-character-a 픽셀')
       expect((await readCharacterSpec(pixel)).request).toBe('')

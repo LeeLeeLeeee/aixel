@@ -151,9 +151,9 @@ printf '%s\\n' '${reviewResult}'
       await expect(status).toContainText('CLAUDE_CONFIG_DIR을 이 폴더로 지정하고')
       await expect(page.getByRole('button', { name: '동작 확정' })).toBeEnabled()
       await page.getByRole('button', { name: '동작 확정' }).click()
-      await expect(page.getByText('가볍게 뛰기 v1을 확정했습니다.')).toBeVisible()
+      await expect(page.getByText('가볍게 뛰기 1판을 확정했습니다.')).toBeVisible()
       await page.getByRole('button', { name: '게임에 보내기' }).click()
-      await expect(page.getByText('가볍게 뛰기 v1을 기준 그림 v1과 함께 게임에 보냈습니다 (1번째 보냄). 내보내기 폴더에 썼습니다.', { exact: false })).toBeVisible()
+      await expect(page.getByText('가볍게 뛰기 1판을 기준 그림 1판과 함께 게임에 보냈습니다 (1번째 보냄). 내보내기 폴더에 썼습니다.', { exact: false })).toBeVisible()
       await page.getByRole('button', { name: '편집기에서 손질' }).click()
       await expect(page.locator('.ed-tl-title')).toContainText('가볍게 뛰기 · 3컷')
       await expect(page.getByRole('button', { name: /^타임라인/ })).toHaveAttribute('aria-expanded', 'true') // 2판 2-8: opens with the timeline out

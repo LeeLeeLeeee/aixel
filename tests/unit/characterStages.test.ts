@@ -251,13 +251,13 @@ describe('픽셀 캐릭터 단계', () => {
     await writeJsonAtomic(join(lib.root, 'profiles', 'game-1.json'), { ...profile, referenceHeight: 24, version: 2 })
     // The request screen still showed v1: nothing is made from v2 behind the person's back.
     await expect(createCharacter(lib.root, { name: '나그네 2', request: '짧은 망토', gameId: 'game-1', profileVersion: 1 }))
-      .rejects.toThrow('게임 프로필 game-1이 화면에 보인 v1에서 v2로 바뀌어 만들지 않았습니다')
+      .rejects.toThrow('게임 프로필 game-1이 화면에 보인 1판에서 2판으로 바뀌어 만들지 않았습니다')
     const target = { root: lib.root, assetId: asset.meta.assetId, stageId: DESIGN }
     const prepared = await prepareStageRun(setup(target, null, { kind: 'stage', design: { count: 2 } }, codex))
     const dir = await tempDir()
     const run = await prepareDesignRun(prepared, dir)
     expect(run.count).toBe(2)
-    expect(run.prompt).toContain('키 26칸')
+    expect(run.prompt).toContain('키 26px')
     // 흠 19: the cell size is the final size 02 shrinks to; Codex must not drop a large original for it.
     expect(run.prompt).toContain('원본 PNG 크기로 거르지 않습니다')
     expect(run.prompt).toContain('원본의 가로세로 비율만 1:1에 가깝게 맞춥니다')
@@ -379,7 +379,7 @@ with open('checks.json', 'w') as report:
     await makeDesign(sizedTarget(DESIGN), undefined, undefined, wideFigure())
     const fixed = await prepareStageRun(setup(sizedTarget(PIXEL), null), { pythonPath })
     await expect(runPixelStage(fixed, await tempDir())).rejects.toThrow('원인 [size]')
-    await expect(createCharacter(lib.root, { name: 'x', request: 'x', gameId: null, size: { width: 64, height: 40, characterHeight: 48 } })).rejects.toThrow('2칸 이상')
+    await expect(createCharacter(lib.root, { name: 'x', request: 'x', gameId: null, size: { width: 64, height: 40, characterHeight: 48 } })).rejects.toThrow('2px 이상')
   }, 25_000)
 
   it.skipIf(!pythonPath)('확정한 시안의 격자를 미리 검사하고 직접 정한 논리 크기로 줄인다', async () => {

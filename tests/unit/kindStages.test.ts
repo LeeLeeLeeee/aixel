@@ -183,7 +183,7 @@ describe('M6a 종류 단계', () => {
     const [row] = await summarizeAssets(lib)
     // 지금 단계 is the last stage holding work, with its own state (not 「빈 에셋」 of the empty export stage).
     expect(row.stageLabel).toBe('손질')
-    expect(row.stateText).toBe('v1 확정')
+    expect(row.stateText).toBe('1판 확정')
     expect(row.previewPng).not.toBeNull()
   })
 

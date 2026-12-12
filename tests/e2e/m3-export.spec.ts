@@ -56,10 +56,10 @@ test('M3: send to the game from 04 and the library, profile picked and changed',
     await page.setViewportSize({ width: 1440, height: 900 })
 
     // 새 에셋 요청: the profile list names the version, and the hint says it is copied and watched.
-    await expect(page.locator('#new-profile option').first()).toHaveText('game-1 v2 · 팔레트 2색 · 캐릭터 키 44칸')
-    await expect(page.locator('.lib-side')).toContainText('기본 캔버스는 64×64칸, 캐릭터 키는 44칸입니다.')
-    await expect(page.locator('.lib-side')).toContainText('프로필(v2)은 에셋 안에 복사해 두고, 라이브러리의 게임 규칙이 바뀌면 에셋 화면에 알립니다.')
-    await expect(row(page, '고블린')).toContainText('게임 프로필 game-1이 v1에서 v2로 바뀜 · 이 에셋은 v1 기준')
+    await expect(page.locator('#new-profile option').first()).toHaveText('game-1 2판 · 팔레트 2색 · 캐릭터 키 44px')
+    await expect(page.locator('.lib-side')).toContainText('기본 캔버스는 64×64칸, 캐릭터 키는 44px입니다.')
+    await expect(page.locator('.lib-side')).toContainText('프로필(2판)은 에셋 안에 복사해 두고, 라이브러리의 게임 규칙이 바뀌면 에셋 화면에 알립니다.')
+    await expect(row(page, '고블린')).toContainText('게임 프로필 game-1이 1판에서 2판으로 바뀜 · 이 에셋은 1판 기준')
     await expect(row(page, '기사')).toContainText('프로필 없음')
     await expect(row(page, '기사')).toContainText('아직 안 보냄')
     await page.getByRole('tab', { name: '내보내기', exact: true }).click()
@@ -73,17 +73,17 @@ test('M3: send to the game from 04 and the library, profile picked and changed',
     await row(page, '기사').getByRole('button', { name: '기사' }).click()
     await expect(page.locator('.stage-title h1')).toHaveText('손질')
     await expect(page.locator('.asset-line')).toContainText('내보내기: 아직 안 보냄')
-    await page.getByRole('button', { name: 'v1로 확정' }).click()
+    await page.getByRole('button', { name: '1판으로 확정' }).click()
     const send = page.getByRole('button', { name: '게임에 보내기' })
     await expect(send).toBeEnabled({ timeout: 15_000 })
-    await expect(page.locator('.todo-next')).toContainText('v1을 게임에 보냅니다. 에셋 전체를 내보내기 폴더에 씁니다.')
+    await expect(page.locator('.todo-next')).toContainText('1판을 게임에 보냅니다. 에셋 전체를 내보내기 폴더에 씁니다.')
     await shot(page, '2-1d-send-ready')
     await send.click()
     await expect(page.getByRole('button', { name: '보냄', exact: true })).toBeDisabled({ timeout: 15_000 })
-    await expect(page.locator('.todo-next')).toContainText('v1을 게임에 보냈습니다 (1번째 보냄). 내보내기 폴더에 썼습니다.')
-    await expect(page.locator('.stage-message')).toContainText('v1을 게임에 보냈습니다 (1번째 보냄).')
+    await expect(page.locator('.todo-next')).toContainText('보냈습니다. game-workbench의 「aixel에서 가져오기」에서 설치하세요')
+    await expect(page.locator('.stage-message')).toContainText('보냈습니다. game-workbench의 「aixel에서 가져오기」에서 설치하세요')
     await expect(page.locator('.asset-line')).toContainText('내보내기: 1번째 보냄')
-    await expect(page.locator('button.ver-card', { hasText: 'v1' })).toContainText('게임에 보냄')
+    await expect(page.locator('button.ver-card', { hasText: '1판' })).toContainText('게임에 보냄')
     await shot(page, '2-1e-exported')
     const bundle = JSON.parse(await readFile(join(libraryPaths.export(lib.root, knight.assetId), 'export.json'), 'utf8')) as { exportVersion: number; name: string }
     expect(bundle).toMatchObject({ exportVersion: 1, name: '기사' })
@@ -94,7 +94,7 @@ test('M3: send to the game from 04 and the library, profile picked and changed',
     await expect(row(page, '기사')).toContainText('방금 보냄')
     await page.getByRole('tab', { name: '내보내기', exact: true }).click()
     await exportCard.getByRole('button', { name: '안 보낸 판 1개 보내기' }).click()
-    await expect(exportCard).toContainText('1개를 게임에 보냈습니다.', { timeout: 15_000 })
+    await expect(exportCard).toContainText('보냈습니다. game-workbench의 「aixel에서 가져오기」에서 설치하세요', { timeout: 15_000 })
     await expect(exportCard.getByRole('button', { name: '안 보낸 판 없음' })).toBeDisabled()
     await expect(exportCard).toContainText('게임에 보낸 것에셋 2개')
     await page.getByRole('tab', { name: /^에셋/ }).click()
@@ -108,26 +108,22 @@ test('M3: send to the game from 04 and the library, profile picked and changed',
     await page.getByRole('tab', { name: /^에셋/ }).click()
     await row(page, '고블린').getByRole('button', { name: '고블린' }).click()
     await expect(page.locator('.stage-title h1')).toHaveText('디자인')
-    await expect(page.locator('.asset-line .hint-warn')).toHaveText('게임 프로필 game-1이 v1에서 v2로 바뀜 · 이 에셋은 v1 기준')
+    await expect(page.locator('.asset-line .hint-warn')).toHaveText('게임 프로필 game-1이 1판에서 2판으로 바뀜 · 이 에셋은 1판 기준')
     await shot(page, '2-0p-profile-changed')
     // The export state sits at the right end of the line even with the warning before it.
     const line = await page.locator('.asset-line').boundingBox()
     const exportText = await page.locator('.asset-line .asset-export').boundingBox()
     expect(line && exportText && Math.abs(line.x + line.width - 24 - (exportText.x + exportText.width))).toBeLessThan(2)
 
-    // The game restores its original rules and adds a reference; coming back reads the profile again.
+    // The profile changes while the asset detail stays open.
     await writeJsonAtomic(join(libraryPaths.profiles(lib.root), 'game-1.json'), { ...profile, version: 3, characters: [{ name: '견본', file: 'sample.png' }] })
-    await page.evaluate(() => (globalThis as unknown as EventTarget).dispatchEvent(new Event('focus')))
     await expect(page.locator('.asset-line .hint-warn')).toHaveCount(0)
 
-    // The request screen showed v3; the game writes v4 before 만들기. Nothing is made and the list shows v4.
+    // The request screen updates from version 3 to 4 while it stays open.
     await page.getByRole('button', { name: '라이브러리' }).click()
-    await expect(page.locator('#new-profile option').first()).toHaveText('game-1 v3 · 팔레트 2색 · 캐릭터 키 44칸')
+    await expect(page.locator('#new-profile option').first()).toHaveText('game-1 3판 · 팔레트 2색 · 캐릭터 키 44px')
     await writeJsonAtomic(join(libraryPaths.profiles(lib.root), 'game-1.json'), { ...profile, version: 4 })
-    await page.locator('#new-request').fill('방패를 든 고블린')
-    await page.getByRole('button', { name: '에셋 만들기', exact: true }).click()
-    await expect(page.locator('.lib-side')).toContainText('게임 프로필 game-1이 화면에 보인 v3에서 v4로 바뀌어 만들지 않았습니다')
-    await expect(page.locator('#new-profile option').first()).toHaveText('game-1 v4 · 팔레트 2색 · 캐릭터 키 44칸')
+    await expect(page.locator('#new-profile option').first()).toHaveText('game-1 4판 · 팔레트 2색 · 캐릭터 키 44px')
     await expect(page.locator('tr.asset-row')).toHaveCount(3)
 
     // Changing only the effect lets the same confirmed picture be sent as a new bundle.
@@ -140,7 +136,7 @@ test('M3: send to the game from 04 and the library, profile picked and changed',
     await expect(resend).toBeEnabled()
     await resend.click()
     await expect(page.getByRole('button', { name: '보냄', exact: true })).toBeDisabled({ timeout: 15_000 })
-    await expect(page.locator('.stage-message')).toContainText('v1을 게임에 보냈습니다 (2번째 보냄).')
+    await expect(page.locator('.stage-message')).toContainText('보냈습니다. game-workbench의 「aixel에서 가져오기」에서 설치하세요')
     await expect(page.locator('.asset-export')).toContainText('2번째 보냄')
     await expect(effect).not.toContainText('보낼 때 외곽선 설정이 지난번에 보낸 것과 다릅니다')
     const resent = JSON.parse(await readFile(join(libraryPaths.export(lib.root, knight.assetId), 'export.json'), 'utf8')) as { exportVersion: number; finish: unknown }

@@ -105,7 +105,7 @@ describe('새 에셋의 팔레트 (M26 P3)', () => {
     await savePalette(lib, made.paletteId, { name: '던전', colors: [DARK, RED, WHITE, BLUE] })
     expect((await summarizeAssets(lib))[0].paletteText).toBeNull()
     await savePalette(lib, made.paletteId, { name: '던전', colors: [DARK, BLUE] })
-    const warning = `팔레트 ${made.paletteId}이 v1에서 v3으로 바뀜 · 이 에셋은 v1 기준`
+    const warning = `팔레트 ${made.paletteId}이 1판에서 3판으로 바뀜 · 이 에셋은 1판 기준`
     expect(made.paletteId).toBe('던전')
     expect((await summarizeAssets(lib))[0].paletteText).toBe(warning)
     expect((await assetGameState(lib, asset.meta.assetId)).palette).toBe(warning)
@@ -119,7 +119,7 @@ describe('새 에셋의 팔레트 (M26 P3)', () => {
     const { asset } = await createCharacter(lib.root, { name: '기사', request: '기사', gameId: null })
     const req = await request(asset.dir)
     await writeJsonAtomic(join(asset.dir, 'character-request.json'), { ...req, palette: { paletteId: 'gone', version: 3, colors: [DARK, RED] } })
-    expect((await summarizeAssets(lib))[0].paletteText).toBe('팔레트 gone를 찾을 수 없음 · 이 에셋은 v3 사본 기준')
+    expect((await summarizeAssets(lib))[0].paletteText).toBe('팔레트 gone를 찾을 수 없음 · 이 에셋은 3판 사본 기준')
   })
 
   it('라이브러리 팔레트 사본이면 프로필 색 변경을 건너뛰고, 프로필 색 사본이면 알린다 (D2)', async () => {
@@ -176,8 +176,8 @@ describe('새 에셋 만들기의 팔레트 칸 (D1)', () => {
 
   it('프로필이 이은 팔레트의 지금 판을 기본으로 고르고, 게임이 옛 판이면 그 판을 알린다', () => {
     const options = paletteOptions({ ...base, paletteRef: { paletteId: 'dungeon', version: 3 } }, [forest, dungeon])
-    expect(options.map((o) => o.label)).toEqual(['던전 v4 (프로필)', '숲 v1', '고르지 않음 (시안에서 제안)'])
-    expect(pickedPalette(options, null)).toMatchObject({ ref: { paletteId: 'dungeon', version: 4 }, note: '게임은 v3을 쓰는 중', colors: [DARK, RED] })
+    expect(options.map((o) => o.label)).toEqual(['던전 4판 (프로필)', '숲 1판', '고르지 않음 (시안에서 제안)'])
+    expect(pickedPalette(options, null)).toMatchObject({ ref: { paletteId: 'dungeon', version: 4 }, note: '게임은 3판을 쓰는 중', colors: [DARK, RED] })
   })
 
   it('이은 팔레트가 없으면 프로필 색, 프로필 색도 없으면 「고르지 않음」이 기본이다', () => {

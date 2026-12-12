@@ -2,6 +2,7 @@ import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import type { AssetInputChoice, PictureSetFile, PictureSetPick } from '../../src/shared/assetInputs'
+import { PROP_FINISH_STAGE } from '../../src/shared/kinds'
 import type { RunStartRequest } from '../../src/shared/runs'
 import type { StageTarget } from '../../src/shared/stages'
 import type { AssetHandle } from '../../src/core/asset'
@@ -9,7 +10,7 @@ import { swatchLayerBlob } from '../../src/core/kinds/tileRun'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { sendToGame } from '../../src/core/sendToGame'
 import { importPictureSet } from '../../src/core/methods/pictureSet/import'
-import { blankImage, encodePng, setPixel } from '../../src/core/png'
+import { blankImage, decodePng, encodePng, pixelAt, setPixel } from '../../src/core/png'
 import { StageStore } from '../../src/core/stage'
 import {
   acceptPixelStage, appendDesignCandidates, chooseUpstream, confirmStage, createCharacter, openStage,
@@ -137,6 +138,40 @@ async function convertTerrain(asset: AssetHandle, expectedColor: string, oldColo
 }
 
 describe('M6b 에셋 입력 연결 (약속 3-5절)', () => {
+  it('확정한 닫힌 문의 마무리 그림으로 열린 문 시안을 만들고 고른 판을 기록한다', async () => {
+    const lib = await tempLibrary()
+    const makeProp = (name: string, assetInputs: AssetInputChoice[] = []) => createKindAsset({
+      root: lib.root, name, request: name, gameId: null, assetInputs,
+      settings: { kind: 'prop', prop: { footprint: { cols: 1, rows: 1 }, tileSize: 16, heightAllowance: 0, shadow: false, view: 'side', light: null, exitFrame: false } }
+    }).then(({ asset }) => asset)
+    const closed = await makeProp('닫힌 문')
+    const finish = new StageStore<PixelDocument>(closed, PROP_FINISH_STAGE)
+    const picture = async (color: string) => {
+      const image = blankImage(16, 16)
+      setPixel(image, 7, 7, color)
+      return pixelDocument(16, 16, [color], await closed.blobs.put(encodePng(image), 'png'))
+    }
+    await finish.createDraft(await picture(DARK), 'human')
+    await finish.commitVersion('human')
+    const input = await pin(closed, PROP_FINISH_STAGE, 'design', {
+      design: { direction: 'single', frame: 0 },
+      directions: [{ id: 'single', frames: [{ frame: 0, durationMs: 100 }] }],
+      loop: false
+    })
+    await finish.replaceDraft(await picture(RED), 'human', { inputs: [], startedFrom: null }, await finish.readDraft())
+    await finish.commitVersion('human')
+
+    const open = await makeProp('열린 문', [input])
+    const view = await openStage(target(open))
+    const [candidate] = view.design!.candidates
+    expect(candidate.note).toBe('소품 「닫힌 문」 1판')
+    const png = await open.blobs.get({ hash: candidate.blob, ext: 'png' })
+    expect(pixelAt(decodePng(png), 7, 7)).toEqual(DARK)
+    await chooseUpstream(target(open), view.upstream[0].key!, 'keep')
+    await chooseCandidate(open, candidate.id)
+    expect((await new StageStore(open, '01-design').latestVersion())!.inputs).toMatchObject([input.version])
+  })
+
   it.skipIf(!pythonPath)('1. 알파 0이 없는 PNG를 그대로 시안으로 넣고 02에서 알파를 나눈다', async () => {
     const lib = await tempLibrary()
     const file = join(await tempDir(), 'render.png')
@@ -234,13 +269,13 @@ describe('M6b 에셋 입력 연결 (약속 3-5절)', () => {
     expect(view.upstream).toMatchObject([{ used: { version: 1 }, latest: { version: 2 } }])
     expect(view.assetInputs).toMatchObject([{ pick: choice, used: { version: 1 } }])
     const [candidate] = view.design!.candidates
-    expect(candidate.note).toContain('v1 · ne · 3번째 컷')
+    expect(candidate.note).toContain('1판 · ne · 3번째 컷')
     expect(await asset.blobs.get({ hash: candidate.blob, ext: 'png' })).toEqual(figure('#214473'))
     const key = view.upstream[0].key!
     await expect(chooseUpstream(target(asset), key, 'restart')).rejects.toThrow('3번째 컷이 없습니다')
     const pick: PictureSetPick = { ...sePick(), directions: [{ id: 'se', frames: [{ frame: 0, durationMs: 100 }] }] }
     const next = await chooseUpstream(target(asset), key, 'restart', pick)
-    expect(next.design!.candidates[1].note).toContain('v2 · se · 1번째 컷')
+    expect(next.design!.candidates[1].note).toContain('2판 · se · 1번째 컷')
     expect(next.design!.candidates[1].assetInputs![0].version).toBe(2)
   })
 

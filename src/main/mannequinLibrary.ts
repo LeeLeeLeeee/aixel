@@ -53,7 +53,7 @@ async function previewVersion(lib: Library, pick: { assetId: string; version: nu
   const asset = await openAsset(lib, pick.assetId)
   const model = asset.meta.method === 'pixel' && asset.meta.mannequin
     ? previewOf(pick.assetId, asset.meta.name, await new StageStore<PixelDocument>(asset, MANNEQUIN_STAGE).readVersion(pick.version)) : null
-  if (!model) throw new Error(`고른 캐릭터의 모형 v${pick.version}을 읽지 못했습니다.`)
+  if (!model) throw new Error(`고른 캐릭터의 모형 ${pick.version}판을 읽지 못했습니다.`)
   return model
 }
 

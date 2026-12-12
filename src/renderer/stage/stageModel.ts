@@ -5,7 +5,7 @@ import { MANNEQUIN_REASON_CHECKS, MANNEQUIN_STAGE } from '../../shared/mannequin
 import { PAINT_EDITOR_STAGE } from '../../shared/paintEditor'
 import { SCENE_METHOD, SCENE_STAGES } from '../../shared/scene'
 import { wordJosa } from '../../shared/korean'
-import { designBatch, elapsedText, frameTimeChange, isEnded, josa, lastStoppedRun, nextVersion, queueWaitText, ro, stageRun, workerLabel } from './words'
+import { designBatch, elapsedText, frameTimeChange, isEnded, josa, lastStoppedRun, nextVersion, queueWaitText, stageRun, workerLabel } from './words'
 
 // The stage screen's judgement without React: what kind of stage this is, where its runs stand, and the words and
 // next step that follow. StageScreen gathers the values with hooks and draws; the order of every `if` here is the
@@ -76,7 +76,7 @@ export function stageTraits(graph: StageGraph, def: StageView['def']): StageTrai
 
 export function refText(ref: Pick<InputVersionRef, 'stageId' | 'version'> | null | undefined, labels: Map<string, string>): string | null {
   if (!ref) return null
-  return `${labels.get(ref.stageId) ?? ref.stageId} v${ref.version}`
+  return `${labels.get(ref.stageId) ?? ref.stageId} ${ref.version}판`
 }
 
 export function isLatestDraft(stage: StageView, latest: StageVersionRow): boolean {
@@ -161,17 +161,17 @@ export function titleLine(s: StageSituation): string {
   const { stage, latest, next } = s
   if (stage.def.candidates) {
     const n = stage.design?.candidates.length ?? 0
-    if (s.sameAsLatest && latest) return `시안 ${n}장 · 고른 시안이 v${latest.version}${ro(latest.version)} 확정됐습니다`
-    return n > 0 ? `시안 ${n}장 · 하나를 골라 확정하면 ${stage.def.label} v${next}${josa(next, '이', '가')} 됩니다` : '아직 시안이 없습니다'
+    if (s.sameAsLatest && latest) return `시안 ${n}장 · 고른 시안이 ${latest.version}판으로 확정됐습니다`
+    return n > 0 ? `시안 ${n}장 · 하나를 골라 확정하면 ${stage.def.label} ${next}판이 됩니다` : '아직 시안이 없습니다'
   }
   if (s.scriptWaiting) return '스크립트 결과 · 확인하고 받아들이거나 버려 주세요'
-  if (s.sameAsLatest && latest) return `v${latest.version} 확정 · 작업본이 확정 판과 같습니다`
+  if (s.sameAsLatest && latest) return `${latest.version}판 확정 · 작업본이 확정 판과 같습니다`
   if (stage.draft) {
     const startedFrom = stage.draft.startedFrom ?? null
-    const from = startedFrom && startedFrom.stageId === stage.def.id ? `v${startedFrom.version}에서 이어 고치는 중` : `${refText(startedFrom, s.labels) ?? '빈 그림'}에서 시작`
-    return `작업본 · ${from} · 확정하면 v${next}${josa(next, '이', '가')} 됩니다`
+    const from = startedFrom && startedFrom.stageId === stage.def.id ? `${startedFrom.version}판에서 이어 고치는 중` : `${refText(startedFrom, s.labels) ?? '빈 그림'}에서 시작`
+    return `작업본 · ${from} · 확정하면 ${next}판이 됩니다`
   }
-  return latest ? `v${latest.version} 확정` : '아직 결과 없음'
+  return latest ? `${latest.version}판 확정` : '아직 결과 없음'
 }
 
 /** The line under the title: a message the screen was given, else what the runs and the input say. */
@@ -193,7 +193,7 @@ export function messageLine(s: StageSituation, message: string | null, runs: Run
   if (s.upstreamShown && s.upstream) {
     const c = s.upstream
     const name = s.labels.get(c.stageId) ?? c.stageId
-    return `${name}에 새 판 v${c.latest.version}${josa(c.latest.version, '이', '가')} 생겼습니다. ${frameTimeChange(c) ? `${frameTimeChange(c)}. ` : ''}지금 ${stage.def.label}${wordJosa(stage.def.label, '은', '는')} ${name} v${c.used.version}${ro(c.used.version)} 만든 것입니다. 그대로 쓸지, v${c.latest.version}에서 다시 시작할지 고르세요.`
+    return `${name}에 새 ${c.latest.version}판이 생겼습니다. ${frameTimeChange(c) ? `${frameTimeChange(c)}. ` : ''}지금 ${stage.def.label}${wordJosa(stage.def.label, '은', '는')} ${name} ${c.used.version}판으로 만든 것입니다. 그대로 쓸지, ${c.latest.version}판에서 다시 시작할지 고르세요.`
   }
   if (stopped?.state === 'canceled') {
     if (stage.methodScript) return `실행 ${stopped.number}${josa(stopped.number, '을', '를')} 취소했습니다. 작업본은 그대로입니다.`
@@ -216,17 +216,17 @@ export function confirmText(s: StageSituation, offWords: string): string {
   if (stage.def.candidates) {
     const picked = stage.design?.candidates.find((c) => c.id === stage.design?.pickedId)
     return picked
-      ? `시안 ${picked.number}${josa(picked.number, '을', '를')} 확정하면 ${stage.def.label} v${next}${josa(next, '이', '가')} 되고 ${traits.paint ? '다듬기를' : '픽셀 단계를'} 시작할 수 있습니다. 다른 시안은 지우지 않습니다.`
+      ? `시안 ${picked.number}${josa(picked.number, '을', '를')} 확정하면 ${stage.def.label} ${next}판이 되고 ${traits.paint ? '다듬기를' : '픽셀 단계를'} 시작할 수 있습니다. 다른 시안은 지우지 않습니다.`
       : '시안을 하나 고르면 확정할 수 있습니다.'
   }
   if (traits.scene) {
     const after = traits.sceneRender ? '다른 에셋을 만들 때 시작할 그림으로 고를 수 있습니다.'
       : traits.sceneMotion ? '라이브러리에 보관하며, 게임에는 보내지 않습니다.' : '다음 단계가 이 판을 이어서 씁니다.'
-    return `확정하면 ${stage.def.label} v${next}${josa(next, '이', '가')} 됩니다. ${after} AI와 스크립트는 판을 스스로 확정하지 않습니다.${offWords}`
+    return `확정하면 ${stage.def.label} ${next}판이 됩니다. ${after} AI와 스크립트는 판을 스스로 확정하지 않습니다.${offWords}`
   }
   const nextLabel = stage.def.autoNext ? s.labels.get(stage.def.autoNext) ?? stage.def.autoNext : ''
-  if (stage.def.autoNext) return `확정하면 ${stage.def.label} v${next}${josa(next, '이', '가')} 되고 ${nextLabel}${wordJosa(nextLabel, '이', '가')} 대기열에 들어갑니다.${offWords}`
-  return `확정하면 ${stage.def.label} v${next}${josa(next, '이', '가')} 됩니다. AI와 스크립트는 판을 스스로 확정하지 않습니다.${offWords}`
+  if (stage.def.autoNext) return `확정하면 ${stage.def.label} ${next}판이 되고 ${nextLabel}${wordJosa(nextLabel, '이', '가')} 대기열에 들어갑니다.${offWords}`
+  return `확정하면 ${stage.def.label} ${next}판이 됩니다. AI와 스크립트는 판을 스스로 확정하지 않습니다.${offWords}`
 }
 
 /**

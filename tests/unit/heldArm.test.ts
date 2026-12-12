@@ -118,9 +118,9 @@ describe('M51 흠: words on the motion and send screens', () => {
 
   it('a 기본 동작 saved as 「걷기 2」 says why it has a number', () => {
     expect(motionSourceLine({ name: '걷기 2', from: FROM }, 1, '걷기'))
-      .toBe('라이브러리 동작 「걷기 2」 v1에서 짓습니다. 「걷기」를 지으며 기본 동작 값으로 저장한 동작인데, 라이브러리에 「걷기」가 이미 있어 번호를 붙였습니다.')
-    expect(motionSourceLine({ name: '걷기', from: FROM }, 1, '걷기')).toBe('라이브러리 동작 「걷기」 v1에서 짓습니다.')
-    expect(motionSourceLine({ name: '달리기 2' }, 3, '달리기')).toBe('라이브러리 동작 「달리기 2」 v3에서 짓습니다.')
+      .toBe('라이브러리 동작 「걷기 2」 1판에서 짓습니다. 「걷기」를 지으며 기본 동작 값으로 저장한 동작인데, 라이브러리에 「걷기」가 이미 있어 번호를 붙였습니다.')
+    expect(motionSourceLine({ name: '걷기', from: FROM }, 1, '걷기')).toBe('라이브러리 동작 「걷기」 1판에서 짓습니다.')
+    expect(motionSourceLine({ name: '달리기 2' }, 3, '달리기')).toBe('라이브러리 동작 「달리기 2」 3판에서 짓습니다.')
   })
 
   it('the send card says the motion comes first when 「동작 만들기」 is the orange button', () => {

@@ -133,7 +133,7 @@ test('M20 V1: 렌더 실행 and 게임에 보내기 in 할 일, an item keeps it
       await expect(next.getByRole('button', { name: '동작 만들기', exact: true })).toHaveClass(/btn-primary/)
       await expect(send).not.toHaveClass(/btn-primary/)
       await expect(next).toContainText('확정한 동작이 아직 없습니다.')
-      await expect(next).toContainText('v1을 게임에 보냅니다. 에셋 전체를 내보내기 폴더에 씁니다.')
+      await expect(next).toContainText('1판을 게임에 보냅니다. 에셋 전체를 내보내기 폴더에 씁니다.')
       await expect(page.locator('.confirm-card')).toHaveCount(0)
       await expect(page.getByRole('button', { name: '게임에 보내기' })).toHaveCount(1)
       // 다시 요청 is not covered by anything fixed at the bottom: its button is the last thing in the column.
@@ -144,7 +144,7 @@ test('M20 V1: 렌더 실행 and 게임에 보내기 in 할 일, an item keeps it
       await page.locator('.stage-side').evaluate((side) => { side.scrollTop = 0 })
       await send.click()
       await expect(next.getByRole('button', { name: '보냄', exact: true })).toBeDisabled({ timeout: 15_000 })
-      await expect(next).toContainText('v1을 게임에 보냈습니다 (1번째 보냄). 내보내기 폴더에 썼습니다.')
+      await expect(next).toContainText('보냈습니다. game-workbench의 「aixel에서 가져오기」에서 설치하세요')
       await expect(next).toContainText('game-workbench에서 「aixel에서 가져오기」')
       await expect(next.getByRole('button', { name: '폴더 열기' })).toBeVisible()
       await shot(page, 'm20-3-sent')
@@ -161,7 +161,7 @@ test('M20 V1: 렌더 실행 and 게임에 보내기 in 할 일, an item keeps it
       await shot(page, 'm20-3-item-send')
       await itemSend.click()
       await expect(itemCard.getByRole('button', { name: '보냄', exact: true })).toBeDisabled({ timeout: 15_000 })
-      await expect(itemCard).toContainText('v1을 게임에 보냈습니다 (1번째 보냄).')
+      await expect(itemCard).toContainText('보냈습니다. game-workbench의 「aixel에서 가져오기」에서 설치하세요')
       // M47: 「폴더 열기」 sits on 「보냄」's row, not on a line of its own under the card.
       const sentBox = (await itemCard.getByRole('button', { name: '보냄', exact: true }).boundingBox())!
       const folderBox = (await itemCard.getByRole('button', { name: '폴더 열기', exact: true }).boundingBox())!

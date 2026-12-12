@@ -131,6 +131,12 @@ const stageSetupApi: AixelStageSetupApi = {
   listAssetOutputs: (root) => ipcRenderer.invoke(STAGE_SETUP_IPC.listAssetOutputs, root),
   choosePictureSet: (folder) => ipcRenderer.invoke(STAGE_SETUP_IPC.choosePictureSet, folder),
   importPictureSet: (input) => ipcRenderer.invoke(STAGE_SETUP_IPC.importPictureSet, input),
+  watchProfiles: (root) => ipcRenderer.send(STAGE_SETUP_IPC.watchProfiles, root),
+  onProfilesChanged: (callback) => {
+    const listener = (_event: unknown, root: string) => callback(root)
+    ipcRenderer.on(STAGE_SETUP_IPC.profilesChanged, listener)
+    return () => ipcRenderer.removeListener(STAGE_SETUP_IPC.profilesChanged, listener)
+  },
   listProfiles: (root) => ipcRenderer.invoke(STAGE_SETUP_IPC.listProfiles, root),
   getSettings: () => ipcRenderer.invoke(STAGE_SETUP_IPC.settings),
   setSettings: (settings) => ipcRenderer.invoke(STAGE_SETUP_IPC.saveSettings, settings),

@@ -136,7 +136,7 @@ describe('모형에서 05·06 (M10c)', () => {
     expect(await pairs(2)).toEqual([[TOUCH, 2], [MANNEQUIN_STAGE, 2]])
     expect(await pairs()).toEqual([[TOUCH, 2], [MANNEQUIN_STAGE, 2]])
     await touch.commitVersion('human', [{ assetId: asset.meta.assetId, stageId: '03-clean', version: 10, hash: 'y' }])
-    await expect(pairs(3)).rejects.toThrow('04 v3에 맞춘 확정 모형이 없습니다')
+    await expect(pairs(3)).rejects.toThrow('손질 3판에 맞춘 확정 모형이 없습니다')
   })
 
   it.skipIf(!pythonPath)('새 두발을 propose 없이 모형에서 05와 06까지 채우고 확정한다', async () => {
