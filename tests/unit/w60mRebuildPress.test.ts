@@ -1,0 +1,79 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+// W60m 리뷰 1, 5: 「옛 기준 동작 다시 짓기」 goes motion by motion, looks again before each one, and one motion failing
+// does not stop the rest. The run queue and the motion store are stand-ins; what is checked is the press's order.
+const motions = vi.hoisted(() => ({ old: [] as { stageId: string; label: string; rebuilt: boolean }[], open: new Map<string, () => unknown>() }))
+const runs = vi.hoisted(() => ({ active: new Map<string, unknown>(), started: [] as string[], accepted: [] as string[] }))
+
+vi.mock('../../src/core/stages/motions', () => ({
+  oldBaseMotions: vi.fn(async () => motions.old.map((m) => ({ ...m, name: m.label }))),
+  openMotion: vi.fn(async ({ stageId }: { stageId: string }) => motions.open.get(stageId)!())
+}))
+vi.mock('../../src/core/stages/modelMotion', () => ({ rebaseAnyMotion: vi.fn() }))
+vi.mock('../../src/core/stages/character', () => ({ stageAsset: vi.fn(async () => ({})) }))
+vi.mock('../../src/main/motionPick', () => ({ startPoseNote: vi.fn(async () => undefined) }))
+vi.mock('../../src/main/runner/service', () => ({
+  runService: () => ({
+    active: ({ stageId }: { stageId: string }) => runs.active.get(stageId) ?? null,
+    start: async ({ target }: { target: { stageId: string } }) => {
+      runs.started.push(target.stageId)
+      return { ok: true, run: { runId: `run-${target.stageId}`, state: 'done', decision: 'waiting', worker: { type: 'app', name: '한 장 움직이기' } } }
+    },
+    settled: async () => null,
+    result: async () => ({ aiHash: 'a', draftHash: 'd' }),
+    accept: async ({ runId }: { runId: string }) => {
+      runs.accepted.push(runId)
+      return { ok: true }
+    }
+  })
+}))
+
+const { rebuildOldMotions, rebuildState } = await import('../../src/main/motionRebuild')
+
+const target = { root: '/lib', assetId: 'a1' }
+const view = { selectedSourceVersion: 2, latestSourceVersion: 2, sourceVersion: 1, draftHash: 'h', plan: { kind: 'hold' }, model: null }
+const worker = { type: 'app' as const, job: 'script' as const, name: '짓기' }
+
+async function press(): Promise<string | null> {
+  await rebuildOldMotions(target, worker, { resourceRoot: '/' })
+  await vi.waitFor(() => expect(rebuildState(target)?.going).toBe(false))
+  return rebuildState(target)?.stop ?? null
+}
+
+beforeEach(() => {
+  motions.old = [{ stageId: 'm-a', label: '걷기', rebuilt: false }, { stageId: 'm-b', label: '뛰기', rebuilt: false }]
+  motions.open = new Map([['m-a', () => view], ['m-b', () => view]])
+  runs.active.clear()
+  runs.started = []
+  runs.accepted = []
+})
+
+describe('W60m 리뷰 고침: 옛 기준 동작 한꺼번에 다시 짓기', () => {
+  it('리뷰 5: 한 동작에서 예외가 나도 나머지 동작을 짓고, 멈춘 까닭에 그 동작을 적습니다', async () => {
+    motions.open.set('m-a', () => { throw new Error('계획을 계산하지 못했습니다') })
+    const stop = await press()
+    expect(runs.started).toEqual(['m-b'])
+    expect(runs.accepted).toEqual(['run-m-b'])
+    expect(stop).toContain('걷기 · 계획을 계산하지 못했습니다')
+  })
+
+  it('리뷰 1: 짓기 직전에 다시 보아, 그사이 옛 기준을 그대로 쓰기로 했거나 다른 실행이 걸린 동작은 건너뜁니다', async () => {
+    // 걷기 is being built when the person keeps 뛰기 on its old 기준 and starts another run on it.
+    motions.open.set('m-a', () => {
+      motions.old = motions.old.filter(({ stageId }) => stageId !== 'm-b')
+      runs.active.set('m-b', { runId: 'person-run', state: 'running' })
+      return view
+    })
+    const stop = await press()
+    expect(runs.started).toEqual(['m-a'])
+    expect(runs.accepted).toEqual(['run-m-a'])
+    expect(stop).toContain('뛰기')
+  })
+
+  it('리뷰 1: 사람이 시작한 실행이 걸린 동작은 그 결과를 받아들이지 않고 건너뜁니다', async () => {
+    runs.active.set('m-a', { runId: 'person-run', state: 'done', decision: 'waiting', worker })
+    const stop = await press()
+    expect(runs.accepted).toEqual(['run-m-b'])
+    expect(stop).toContain('걷기 · 다른 실행')
+  })
+})

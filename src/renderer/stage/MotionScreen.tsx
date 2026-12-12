@@ -696,6 +696,8 @@ function MotionDetail({
               setView(await window.aixelMotions.keep(target))
               setPlan(null)
               setRigText(null)
+              // W60m 리뷰 6: the list's 옛 기준 count and the question before 「게임에 보내기」 read it again at once.
+              onSummaryChange()
             })}>옛 기준 그대로 쓰기</button>
           ) : null}
           {view.selectedSourceVersion !== view.latestSourceVersion ? (

@@ -37,7 +37,7 @@ import { graphLock, readPinned, versionRef } from './state'
 import { heldArmOf } from './heldArm'
 import { pythonToolsError } from '../pythonTools'
 import { templateMade } from './modelMotion'
-import { carryHandPaint, handPaint, writeHandCarry } from './handCarry'
+import { carryHandPaint, handPaint, pendingHand, writeHandCarry } from './handCarry'
 
 interface MotionRunSnapshot {
   motion: true
@@ -664,7 +664,8 @@ export async function acceptMotion(
       }
     }
     // W60m (상 3): the cells a person painted on the old cuts go back on the new ones (one edit of theirs, undoable).
-    const hand = draft && findRigLayer(replacement) ? await handPaint(stage, prepared.asset, draft) : []
+    // W60m 리뷰 2: with the 손질 of conflicts not chosen yet, which the new build's record would otherwise replace.
+    const hand = draft && findRigLayer(replacement) ? [...await handPaint(stage, prepared.asset, draft), ...await pendingHand(stage, draft)] : []
     const made = await stage.replaceDraft(replacement, `run:${runId}`, { inputs: prepared.inputs, startedFrom: prepared.inputs[0], runId }, draft, guard)
     const carry = await carryHandPaint(prepared.asset, made.document, hand)
     if (carry.changes.length) {

@@ -32,19 +32,22 @@ export function rebuildState(target: AssetTarget): { going: boolean; at: string 
 async function rebuildOne(target: AssetTarget, stageId: string, label: string, worker: RunWorker, options: PythonOptions): Promise<string | null> {
   const runs = runService()
   const stageTarget = { ...target, stageId }
-  let run = runs.active(stageTarget)
-  if (!run) {
-    let view = await openMotion(stageTarget)
-    if (view.selectedSourceVersion !== view.latestSourceVersion) view = await rebaseAnyMotion(stageTarget, options)
-    // Already built on the newest 기준: it waits on the person's review and confirm.
-    if (view.draftHash && view.sourceVersion === view.latestSourceVersion) return null
-    if (view.plan.kind === 'draw') return `${label} · 컷마다 새로 그린 동작은 동작 화면에서 하나씩 다시 받아 주세요`
-    if (view.model?.blocks.length) return `${label} · 계획 검사에서 막힘: ${view.model.blocks.join(' / ')}`
-    const builder = view.plan.kind === 'hold' ? HOLD_BUILD : view.model?.template ? TEMPLATE_BUILD : worker
-    const started = await runs.start({ target: stageTarget, task: { kind: 'stage' }, worker: builder, seenDraftHash: view.draftHash })
-    if (!started.ok) return `${label} · ${started.error}`
-    run = started.run
-  }
+  // 리뷰 1: looked at again just before, as the person may have changed it while the press built the motions before.
+  const still = (await oldBaseMotions(await stageAsset(target))).find((motion) => motion.stageId === stageId)
+  if (!still) return `${label} · 그사이 옛 기준 그대로 쓰기를 골랐거나 새 기준으로 확정해서 건너뛰었습니다`
+  if (still.rebuilt) return null
+  // A run the person started is theirs to look at and take: the press neither waits on it nor takes its result.
+  if (runs.active(stageTarget)) return `${label} · 다른 실행이 걸려 있어 건너뛰었습니다. 그 실행을 마친 뒤 다시 눌러 주세요`
+  let view = await openMotion(stageTarget)
+  if (view.selectedSourceVersion !== view.latestSourceVersion) view = await rebaseAnyMotion(stageTarget, options)
+  // Already built on the newest 기준: it waits on the person's review and confirm.
+  if (view.draftHash && view.sourceVersion === view.latestSourceVersion) return null
+  if (view.plan.kind === 'draw') return `${label} · 컷마다 새로 그린 동작은 동작 화면에서 하나씩 다시 받아 주세요`
+  if (view.model?.blocks.length) return `${label} · 계획 검사에서 막힘: ${view.model.blocks.join(' / ')}`
+  const builder = view.plan.kind === 'hold' ? HOLD_BUILD : view.model?.template ? TEMPLATE_BUILD : worker
+  const started = await runs.start({ target: stageTarget, task: { kind: 'stage' }, worker: builder, seenDraftHash: view.draftHash })
+  if (!started.ok) return `${label} · ${started.error}`
+  const run = started.run
   const done = run.state === 'done' ? run : await runs.settled(run.runId)
   if (!done || done.state !== 'done') {
     const why = done?.failure ? [done.failure.reason, done.failure.detail].filter(Boolean).join(' · ') : done?.cancelReason ?? '실행이 끝나지 않았습니다'
@@ -64,7 +67,9 @@ async function go(target: AssetTarget, worker: RunWorker, options: PythonOptions
   const motions = (await oldBaseMotions(await stageAsset(target))).filter(({ rebuilt }) => !rebuilt)
   const left: string[] = []
   for (const { stageId, label } of motions) {
+    // 리뷰 5: one motion failing is written down and the press goes on with the next.
     const why = await rebuildOne(target, stageId, label, worker, options)
+      .catch((error: unknown) => `${label} · ${error instanceof Error ? error.message : String(error)}`)
     if (why) left.push(why)
   }
   return left.length ? left.join('\n') : null

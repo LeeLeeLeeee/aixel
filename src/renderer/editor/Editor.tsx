@@ -750,7 +750,7 @@ export function Editor({
     // W60m (audit-w60k 중 4): in a motion a stroke that starts on a cell another part shows paints that part, picked
     // for the person, instead of refusing the cell as outside the chosen part's shape.
     const start = samples[0]
-    const owner = rig?.stage === 'motion' && start ? rig.owners[start.y * view.width + start.x] ?? null : null
+    const owner = rig?.stage === 'motion' && start && !hiddenView ? rig.owners[start.y * view.width + start.x] ?? null : null
     const shown = owner && owner !== part?.id ? rig?.parts.find(({ id }) => id === owner) ?? null : null
     if (shown) {
       setPartId(shown.id)

@@ -19,10 +19,16 @@ import { documentHash, type DraftFile, type StageStore } from '../stage'
 
 /** A painted cell, relative to the shape's pivot: the colour before the person's first edit and after the last. */
 interface HandCell { x: number; y: number; before: string | null; after: string | null }
-export interface HandShape { shapeId: string; partId: string; cells: HandCell[] }
+/**
+ * W60m 리뷰 3: the shape the cells were painted on, as built (before any hand edit). A new build whose part picture
+ * has the same size puts the cells at the same cells of the picture (its pivot moves when only the joint moved);
+ * a picture of another size is lined up by the pivot.
+ */
+interface ShapeBase { pivot: { x: number; y: number }; width: number; height: number }
+export interface HandShape { shapeId: string; partId: string; cells: HandCell[]; base?: ShapeBase }
 
 /** A shape whose painted cells the new 기준 also changed: the cells relative to the shape's pivot. */
-interface CarryConflict { shapeId: string; cells: { x: number; y: number; hand: string | null; base: string | null }[] }
+interface CarryConflict { shapeId: string; cells: { x: number; y: number; hand: string | null; base: string | null }[]; base?: ShapeBase }
 interface ConflictFile { draftCreatedAt: string; shapes: CarryConflict[]; carried?: number; lost?: number }
 
 const conflictPath = (stage: StageStore<PixelDocument>): string => join(stage.dir, 'hand-conflicts.json')
@@ -49,7 +55,7 @@ async function editSteps(stage: StageStore<PixelDocument>, asset: AssetHandle, d
 
 /** The cells people painted on the draft's rig shapes, shape by shape (cells put back as they were drop out). */
 export async function handPaint(stage: StageStore<PixelDocument>, asset: AssetHandle, draft: DraftFile<PixelDocument>): Promise<HandShape[]> {
-  const shapes = new Map<string, { partId: string; cells: Map<string, HandCell> }>()
+  const shapes = new Map<string, { partId: string; cells: Map<string, HandCell>; base: ShapeBase }>()
   const images = new Map<string, Rgba>()
   const image = async (shape: RigShape): Promise<Rgba> => {
     const found = images.get(shape.image.hash)
@@ -69,7 +75,7 @@ export async function handPaint(stage: StageStore<PixelDocument>, asset: AssetHa
       if (!old || old.image.hash === shape.image.hash) continue
       const [a, b] = [await image(old), await image(shape)]
       const [pa, pb] = [pivotOf(old), pivotOf(shape)]
-      const entry = shapes.get(shape.id) ?? { partId: shape.partId, cells: new Map<string, HandCell>() }
+      const entry = shapes.get(shape.id) ?? { partId: shape.partId, cells: new Map<string, HandCell>(), base: { pivot: pivotOf(old), width: a.width, height: a.height } }
       shapes.set(shape.id, entry)
       const x0 = Math.min(-pa.x, -pb.x), y0 = Math.min(-pa.y, -pb.y)
       const x1 = Math.max(a.width - pa.x, b.width - pb.x), y1 = Math.max(a.height - pa.y, b.height - pb.y)
@@ -86,10 +92,21 @@ export async function handPaint(stage: StageStore<PixelDocument>, asset: AssetHa
       }
     }
   }
-  return [...shapes].flatMap(([shapeId, { partId, cells }]) => {
+  return [...shapes].flatMap(([shapeId, { partId, cells, base }]) => {
     const kept = [...cells.values()].filter((cell) => cell.before !== cell.after)
-    return kept.length ? [{ shapeId, partId, cells: kept }] : []
+    return kept.length ? [{ shapeId, partId, cells: kept, base }] : []
   })
+}
+
+/**
+ * W60m 리뷰 2: the 손질 of the conflicts not chosen yet on this draft, to go on the next build with the painted cells
+ * (the hand colour over the colour the build drew there).
+ */
+export async function pendingHand(stage: StageStore<PixelDocument>, draft: DraftFile<PixelDocument> | null): Promise<HandShape[]> {
+  const conflicts = (await readCarry(stage, draft))?.shapes ?? []
+  return conflicts.map(({ shapeId, cells, base }) => ({
+    shapeId, partId: '', ...(base && { base }), cells: cells.map(({ x, y, hand, base: drawn }) => ({ x, y, before: drawn, after: hand }))
+  }))
 }
 
 /**
@@ -108,24 +125,26 @@ export async function carryHandPaint(asset: AssetHandle, document: PixelDocument
   let lost = 0
   let carried = 0
   const conflicts: CarryConflict[] = []
-  for (const { shapeId, cells } of hand) {
+  for (const { shapeId, cells, base: painted } of hand) {
     const layer = doc.layers[index] as RigPartLayer
     const shape = layer.shapes.find(({ id }) => id === shapeId)
     if (!shape) { lost += cells.length; continue }
     const image = decodePng(await asset.blobs.get(shape.image))
     const pivot = pivotOf(shape)
+    // The same part picture size: the same cells of the picture, wherever the joint went (리뷰 3).
+    const origin = painted && painted.width === image.width && painted.height === image.height ? painted.pivot : pivot
     const apply: { x: number; y: number; before: string | null; after: string | null }[] = []
     const clash: CarryConflict['cells'] = []
     for (const cell of cells) {
-      const x = cell.x + pivot.x, y = cell.y + pivot.y
+      const x = cell.x + origin.x, y = cell.y + origin.y
       const inside = x >= -1 && y >= -1 && x <= image.width && y <= image.height
       if (!inside || (cell.after !== null && !palette.has(cell.after))) { lost += 1; continue }
       const base = at(image, x, y)
       if (base === cell.after) continue
       if (base === cell.before) apply.push({ x, y, before: base, after: cell.after })
-      else clash.push({ x: cell.x, y: cell.y, hand: cell.after, base })
+      else clash.push({ x: x - pivot.x, y: y - pivot.y, hand: cell.after, base })
     }
-    if (clash.length) conflicts.push({ shapeId, cells: clash })
+    if (clash.length) conflicts.push({ shapeId, cells: clash, base: { pivot, width: image.width, height: image.height } })
     if (!apply.length) continue
     carried += apply.length
     for (const change of await paintShape(doc, { blobs: asset.blobs }, layer.id, shapeId, apply, { mode: 'motion', growOutline: true })) {
