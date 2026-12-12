@@ -16,6 +16,7 @@ import { isTileKind } from './tileStages'
 import type { TileKindEntry } from './tileRegistry'
 import { readKindRequest, readTileRequest } from '../stages/kinds'
 import { checkEffect, insidePoint } from './effectChecks'
+import { propFinishBeforeCanvasChange } from './propCanvas'
 import { isM6aKind, KIND_STAGES, type KindEntry } from './registry'
 
 type Files = MethodExport['files']
@@ -94,9 +95,10 @@ const exportItem: KindEntry['exportFiles'] = async (asset, version) => {
   return bundle(iconVersion.document, 'item', files, exportFields, item.grip === null && !item.poseSet)
 }
 
-async function exportProp(asset: AssetHandle, { document: doc }: VersionFile<PixelDocument>, gameId?: string | null) {
+async function exportProp(asset: AssetHandle, { document: doc, inputs }: VersionFile<PixelDocument>, gameId?: string | null) {
   const request = await readKindRequest(asset)
   if (request?.settings.kind !== 'prop') throw new Error('소품 제작 설정을 읽을 수 없습니다.')
+  if (propFinishBeforeCanvasChange(request, inputs)) throw new Error('그림판 크기를 바꾼 뒤 마무리를 아직 확정하지 않았습니다. 마무리를 확정한 뒤 보내 주세요.')
   const finish = doc.finish
   if (finish?.kind !== 'prop') throw new Error('마무리의 소품 기준점과 영역을 확인해 주세요.')
   const { prop } = request.settings

@@ -9,7 +9,9 @@ import { documentHash, StageStore } from '../../src/core/stage'
 import { confirmStage, openStage } from '../../src/core/stages'
 import { prepareStageRun, runPixelStage } from '../../src/core/stages/runs'
 import { sendToGame } from '../../src/core/sendToGame'
+import { stageContext } from '../../src/core/stages/character'
 import { createKindAsset } from '../../src/core/stages/kinds'
+import { saveStageArtifacts } from '../../src/core/stages/state'
 import { pixelDocument } from '../../src/core/stages/pictures'
 import { resizePropCanvas } from '../../src/core/stages/propResize'
 import { PROP_LIGHT_COLORS, type KindFinish, type KindSettings, type PropSettings } from '../../src/shared/kinds'
@@ -127,5 +129,41 @@ describe('W61c 소품 그림판 크기 바꾸기', () => {
     await sendToGame(asset.lib, asset.meta.assetId, confirmed.versions.at(-1)!.version, { pythonPath })
     const sent = JSON.parse(await readFile(join(asset.lib.root, 'exports', asset.meta.assetId, 'prop.json'), 'utf8'))
     expect(sent).toMatchObject({ footprint: [2, 1], tileSize: 16, anchor: [16, 48], collision: { x: 12, y: 40, width: 8, height: 8 }, light: { at: [16, 36] } })
+  })
+
+  it('그림판을 바꾼 뒤 새 마무리를 확정하기 전에는 옛 마무리 판을 게임에 보내지 않습니다', async () => {
+    const { asset, target, seen } = await prop()
+    await resizePropCanvas(target, { cols: 2, rows: 1, heightAllowance: 2 }, 'both', seen, false)
+    await expect(sendToGame(asset.lib, asset.meta.assetId, 1, { pythonPath })).rejects.toThrow('그림판 크기를 바꾼 뒤 마무리를 아직 확정하지 않았습니다')
+  })
+
+  it('숨긴 레이어에서 잘릴 칸도 먼저 묻습니다', async () => {
+    const { asset, target, touch } = await prop(false)
+    const v1 = await touch.readVersion(1)
+    const hidden = blankImage(32, 32)
+    setPixel(hidden, 5, 2, DARK)
+    const base = v1.document.layers[0]
+    if (base.kind !== 'pixel') throw new Error('픽셀 레이어가 아닙니다.')
+    const layer = { ...base, id: 'hidden', name: '숨김', visible: false, cels: { f1: { ...base.cels.f1, image: await asset.blobs.put(encodePng(hidden), 'png') } } }
+    const draft = await touch.readDraft()
+    await touch.replaceDraft({ ...v1.document, layers: [...v1.document.layers, layer] }, 'human', draft.origin!, draft)
+    const v2 = await touch.commitVersion('human')
+    const ask = await resizePropCanvas(target, { cols: 2, rows: 1, heightAllowance: 0 }, 'both', v2.documentHash, false)
+    expect(ask).toEqual({ kind: 'ask', cut: 1, to: { width: 32, height: 16 } })
+  })
+
+  it('두 번 바꿔 그림이 처음과 같아져도 요청 값이 다르면 옛 마무리 검사를 쓰지 않습니다', async () => {
+    const { asset, target, seen } = await prop()
+    const finishStage = { ...target, stageId: '05-prop' }
+    const before = (await new StageStore<PixelDocument>(asset, '05-prop').readDraft()).document
+    await saveStageArtifacts(await stageContext(finishStage), before, { checks: [], proposals: [] })
+    const judged = async () => (await openStage(finishStage)).checks?.checks.find(({ id }) => id === 'finish-run')?.ok
+    expect(await judged()).toBe(true)
+    await resizePropCanvas(target, { cols: 2, rows: 2, heightAllowance: 1 }, 'both', seen, false)
+    const middle = (await new StageStore<PixelDocument>(asset, '04-touch').readVersion(2)).documentHash
+    await resizePropCanvas(target, { cols: 2, rows: 2, heightAllowance: 0 }, 'both', middle, false)
+    const after = (await new StageStore<PixelDocument>(asset, '05-prop').readDraft()).document
+    expect(documentHash(after)).toBe(documentHash(before))
+    expect(await judged()).toBe(false)
   })
 })

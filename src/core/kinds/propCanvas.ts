@@ -5,24 +5,29 @@ import { propCanvasPlan, type PropCanvasView, type PxSize } from '../../shared/p
 import type { InputRef, VersionFile } from '../stage'
 import type { BlobStore } from '../blobs'
 import type { Cel, PixelDocument } from '../methods/pixel/document'
-import { PREVIEW_KINDS, renderFrame } from '../methods/pixel/render'
 import { blankImage, decodePng, encodePng } from '../png'
 import type { KindRequestFile } from './registry'
 
 type Shift = { x: number; y: number }
 type PropFinish = Extract<KindFinish, { kind: 'prop' }>
 
-/** Painted cells (in every cut) that fall outside the new canvas once the picture moves by `shift`. */
+/**
+ * Painted cells (in every cut and every pixel or effect layer, hidden ones too: `resizedDocument` cuts them all) that fall
+ * outside the new canvas once the picture moves by `shift`. A place painted on several layers or cuts counts once.
+ */
 export async function cutCells(doc: PixelDocument, blobs: BlobStore, to: PxSize, shift: Shift): Promise<number> {
-  const cut = new Set<number>()
-  for (const frame of doc.frames) {
-    const { width, height, data } = await renderFrame(doc, { blobs }, frame.id, PREVIEW_KINDS, true)
-    for (let y = 0; y < height; y++) {
-      for (let x = 0; x < width; x++) {
-        if (!data[(y * width + x) * 4 + 3]) continue
-        const nx = x + shift.x
-        const ny = y + shift.y
-        if (nx < 0 || ny < 0 || nx >= to.width || ny >= to.height) cut.add(y * width + x)
+  const cut = new Set<string>()
+  for (const layer of doc.layers) {
+    if (layer.kind !== 'pixel' && layer.kind !== 'fx') continue
+    for (const cel of Object.values(layer.cels)) {
+      const { width, height, data } = decodePng(await blobs.get(cel.image))
+      for (let y = 0; y < height; y++) {
+        for (let x = 0; x < width; x++) {
+          if (!data[(y * width + x) * 4 + 3]) continue
+          const nx = cel.x + x + shift.x
+          const ny = cel.y + y + shift.y
+          if (nx < 0 || ny < 0 || nx >= to.width || ny >= to.height) cut.add(`${cel.x + x},${cel.y + y}`)
+        }
       }
     }
   }
@@ -102,6 +107,15 @@ export function propCanvasShift(request: KindRequestFile | null, from: InputRef[
   const changes = (request?.canvasChanges ?? []).filter(({ touchVersion }) => was !== undefined && now !== undefined && touchVersion > was && touchVersion <= now)
   if (!changes.length) return null
   return changes.reduce((sum, { shift }) => ({ x: sum.x + shift.x, y: sum.y + shift.y }), { x: 0, y: 0 })
+}
+
+/**
+ * A 마무리 version made on a 손질 older than the last canvas change: its picture and points belong to the old request
+ * values (footprint, 위쪽 여유), so it must not go to the game with the new ones.
+ */
+export function propFinishBeforeCanvasChange(request: KindRequestFile | null, inputs: InputRef[]): boolean {
+  const touch = inputs.find(({ stageId }) => stageId === '04-touch')?.version
+  return (request?.canvasChanges ?? []).some(({ touchVersion }) => touch === undefined || touchVersion > touch)
 }
 
 /** Why the size cannot be changed on this 손질 now, or null. */
