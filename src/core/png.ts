@@ -23,13 +23,17 @@ export function encodePng(image: Rgba): Buffer {
   return PNG.sync.write(png, { colorType: 6, inputHasAlpha: true, deflateLevel: 9, filterType: 4 })
 }
 
+/** W61b: two hex digits per byte, so a pixel's colour is built without a string per channel. */
+const BYTE_HEX = Array.from({ length: 256 }, (_, v) => v.toString(16).padStart(2, '0'))
+
 /** `#rrggbb` for an opaque pixel, null for a fully transparent one, `#rrggbbaa` otherwise. */
 export function pixelAt(image: Rgba, x: number, y: number): string | null {
   const i = (y * image.width + x) * 4
-  const a = image.data[i + 3]
+  const d = image.data
+  const a = d[i + 3]
   if (a === 0) return null
-  const hex = [image.data[i], image.data[i + 1], image.data[i + 2]].map((v) => v.toString(16).padStart(2, '0')).join('')
-  return a === 255 ? `#${hex}` : `#${hex}${a.toString(16).padStart(2, '0')}`
+  const hex = `#${BYTE_HEX[d[i]]}${BYTE_HEX[d[i + 1]]}${BYTE_HEX[d[i + 2]]}`
+  return a === 255 ? hex : `${hex}${BYTE_HEX[a]}`
 }
 
 export function setPixel(image: Rgba, x: number, y: number, color: string | null): void {
@@ -64,11 +68,21 @@ export function paste(dst: Rgba, src: Rgba, dx: number, dy: number, swap?: Recor
     for (let x = 0; x < src.width; x++) {
       const tx = x + dx
       if (tx < 0 || tx >= dst.width) continue
-      const color = pixelAt(src, x, y)
-      if (color === null) continue
-      const base = color.slice(0, 7)
-      setPixel(dst, tx, ty, swap?.[base] ?? base)
-      if (preserveAlpha) dst.data[(ty * dst.width + tx) * 4 + 3] = src.data[(y * src.width + x) * 4 + 3]
+      const from = (y * src.width + x) * 4
+      const alpha = src.data[from + 3]
+      if (alpha === 0) continue
+      if (swap) {
+        const base = `#${BYTE_HEX[src.data[from]]}${BYTE_HEX[src.data[from + 1]]}${BYTE_HEX[src.data[from + 2]]}`
+        setPixel(dst, tx, ty, swap[base] ?? base)
+      } else {
+        // W61b: the same as setPixel with the source's own colour, without the colour words.
+        const to = (ty * dst.width + tx) * 4
+        dst.data[to] = src.data[from]
+        dst.data[to + 1] = src.data[from + 1]
+        dst.data[to + 2] = src.data[from + 2]
+        dst.data[to + 3] = 255
+      }
+      if (preserveAlpha) dst.data[(ty * dst.width + tx) * 4 + 3] = alpha
     }
   }
 }

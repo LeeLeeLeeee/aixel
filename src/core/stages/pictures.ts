@@ -4,7 +4,7 @@ import type { BlobRef } from '../blobs'
 import { PIXEL_SCHEMA_VERSION, type PixelDocument, type ReferenceLayer } from '../methods/pixel/document'
 import { modelPreview } from '../methods/pixel/mannequin'
 import { BODY_KINDS, PREVIEW_KINDS, renderFrame } from '../methods/pixel/render'
-import { blankImage, encodePng, paste, pixelAt, type Rgba } from '../png'
+import { blankImage, encodePng, paste, type Rgba } from '../png'
 import { DIRECTION_SETS, type Direction, type DirectionPicture } from '../../shared/rig'
 import { EFFECT_FINISH_STAGE, EFFECT_FRAMES_STAGE } from '../../shared/kinds'
 import type { CellPoint, FrameSheet } from '../../shared/stages'
@@ -69,11 +69,15 @@ export async function preview(asset: AssetHandle, doc: PixelDocument): Promise<s
 
 export function changedCells(a: Rgba, b: Rgba): CellPoint[] {
   const cells: CellPoint[] = []
-  const color = (image: Rgba, x: number, y: number): string | null =>
-    x < image.width && y < image.height ? pixelAt(image, x, y) : null
+  // W61b: two cells read the same colour when both are clear, or all four bytes match (no colour words).
+  const at = (image: Rgba, x: number, y: number): number => x < image.width && y < image.height ? (y * image.width + x) * 4 : -1
+  const alpha = (image: Rgba, i: number): number => i < 0 ? 0 : image.data[i + 3]
   for (let y = 0; y < Math.max(a.height, b.height); y++) {
     for (let x = 0; x < Math.max(a.width, b.width); x++) {
-      if (color(a, x, y) !== color(b, x, y)) cells.push({ x, y })
+      const i = at(a, x, y), j = at(b, x, y)
+      const ai = alpha(a, i), bj = alpha(b, j)
+      if (ai === 0 && bj === 0) continue
+      if (ai !== bj || a.data[i] !== b.data[j] || a.data[i + 1] !== b.data[j + 1] || a.data[i + 2] !== b.data[j + 2]) cells.push({ x, y })
     }
   }
   return cells

@@ -603,8 +603,36 @@ function sphereHit(c: Vector3, r: number, o: Vector3, dir: Vector3): number {
   return t >= 0 ? t : -b + Math.sqrt(h) >= 0 ? 0 : Infinity
 }
 
+/**
+ * W61b: masks already cast, by everything the cast reads (camera, placement, size, each part's frame and shapes).
+ * A stage view asks for the same mask several times, and opening the library asks again for every character.
+ */
+const keptMasks = new Map<string, PartMask>()
+/** At most this many cells (two bytes each) are kept; the longest unused go first. */
+const KEPT_CELLS = 8 * 1024 * 1024
+let keptCells = 0
+
 /** Which part shows at each cell centre, looking along the camera (no light, no smoothing). */
 export function partMask(fit: MannequinFit, model: PosedModel, width: number, height: number): PartMask {
+  const key = JSON.stringify([fit.view, fit.scale, fit.ground, width, height, model.template.parts.map((p) => p.id),
+    model.parts.map((part) => [part.id, model.world.get(part.id)?.elements ?? null, part.prims])])
+  let kept = keptMasks.get(key)
+  if (kept) keptMasks.delete(key)
+  else {
+    kept = castPartMask(fit, model, width, height)
+    keptCells += kept.cells.length
+  }
+  keptMasks.set(key, kept)
+  for (const [old, mask] of keptMasks) {
+    if (keptCells <= KEPT_CELLS || old === key) break
+    keptMasks.delete(old)
+    keptCells -= mask.cells.length
+  }
+  // A copy each time, so a caller that writes into its mask never changes the kept one.
+  return { width: kept.width, height: kept.height, parts: [...kept.parts], cells: kept.cells.slice(), marks: kept.marks.slice() }
+}
+
+function castPartMask(fit: MannequinFit, model: PosedModel, width: number, height: number): PartMask {
   const camera = cameraFor(fit.view)
   const dir = camera.d.clone().negate()
   const far = 100

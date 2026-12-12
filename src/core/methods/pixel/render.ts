@@ -1,5 +1,5 @@
 import type { MethodContext } from '../../method'
-import { hashJson } from '../../hash'
+import { hashJson, sha256 } from '../../hash'
 import { blankImage, decodePng, paste, pixelAt, setPixel, type Rgba } from '../../png'
 import { placeDither } from './ditherMarks'
 import type { Point } from './tools/grid'
@@ -97,6 +97,31 @@ function drawDither(marks: Set<number>, canvas: Rgba, image: Rgba, x: number, y:
   }
 }
 
+/** W61b: decoded blob pictures by the hash of the bytes read, read only by `paste` and the dither marks. */
+const decodedBlobs = new Map<string, Rgba>()
+/** At most this many bytes of decoded pictures are kept; the longest unused go first. */
+const DECODED_BYTES = 64 * 1024 * 1024
+let decodedBytes = 0
+
+async function blobImage(ctx: MethodContext, ref: BlobRef): Promise<Rgba> {
+  // The bytes are still read every time; only the decoding of the same bytes is kept.
+  const bytes = await ctx.blobs.get(ref)
+  const key = sha256(bytes)
+  let image = decodedBlobs.get(key)
+  if (image) decodedBlobs.delete(key)
+  else {
+    image = decodePng(bytes)
+    decodedBytes += image.data.length
+  }
+  decodedBlobs.set(key, image)
+  for (const [old, kept] of decodedBlobs) {
+    if (decodedBytes <= DECODED_BYTES || old === key) break
+    decodedBlobs.delete(old)
+    decodedBytes -= kept.data.length
+  }
+  return image
+}
+
 /** Composites one frame. Layers bottom first; inside a frame a cel's `z` moves it front or back. */
 export async function renderFrame(doc: PixelDocument, ctx: MethodContext, frameId: string, kinds: readonly LayerKind[], preserveAlpha = false, dither?: Set<number>): Promise<Rgba> {
   const drawables: Drawable[] = []
@@ -130,7 +155,7 @@ export async function renderFrame(doc: PixelDocument, ctx: MethodContext, frameI
   drawables.sort((a, b) => compareDrawOrder(a.order, b.order))
   const out = blankImage(doc.width, doc.height)
   for (const d of drawables) {
-    const image = 'data' in d.image ? d.image : decodePng(await ctx.blobs.get(d.image))
+    const image = 'data' in d.image ? d.image : await blobImage(ctx, d.image)
     paste(out, image, d.x, d.y, d.swap, preserveAlpha)
     if (dither) drawDither(dither, out, image, d.x, d.y, d.dither)
   }
