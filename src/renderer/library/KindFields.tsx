@@ -140,9 +140,9 @@ export function KindFields({ kind, form, onChange, profile, characters, effectSe
           <NumberField label="한 칸 px" placeholder={`${profileTile(profile)}`} value={form.tileSize} onChange={(tileSize) => set({ tileSize })} />
           <label className="size-field kind-wide">
             <span className="hint">시점</span>
-            <select className="input input-sm" aria-label="시점" value={form.view} onChange={(e) => set({ view: e.target.value as PropView | '' })}>
-              <option value="">{VIEW_NAMES[profileView(profile)]} (프로필)</option>
-              {(Object.keys(VIEW_NAMES) as PropView[]).map((view) => <option key={view} value={view}>{VIEW_NAMES[view]}</option>)}
+            <select className="input input-sm" aria-label="시점" value={form.view === profileView(profile) ? '' : form.view} onChange={(e) => set({ view: e.target.value as PropView | '' })}>
+              <option value="">게임 시점 따르기 ({VIEW_NAMES[profileView(profile)]})</option>
+              {(Object.keys(VIEW_NAMES) as PropView[]).filter((view) => view !== profileView(profile)).map((view) => <option key={view} value={view}>{VIEW_NAMES[view]}</option>)}
             </select>
           </label>
         </div>
@@ -159,7 +159,7 @@ export function KindFields({ kind, form, onChange, profile, characters, effectSe
         <label className="check-line">
           <input type="checkbox" checked={form.exitFrame} disabled={layered || form.cols !== '1' || form.rows !== '1'} onChange={(e) => set({ exitFrame: e.target.checked })} /> 방 출구 문틀{layered ? ' (레이어 소품은 안 됨)' : ''}
         </label>
-        <p className="hint">{why ?? (canvas ? `그림은 ${canvas.width}×${canvas.height}칸입니다. 문틀은 1×1칸 소품만 됩니다.` : '')}</p>
+        <p className="hint">{why ?? (canvas ? `그림은 ${canvas.width}×${canvas.height}칸입니다. 바닥 1×1칸 소품만 됩니다. 위쪽 여유는 됩니다.` : '')}</p>
       </div>
     )
   }

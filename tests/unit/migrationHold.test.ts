@@ -60,7 +60,7 @@ describe('M7a 이전 중 기록', () => {
     ])
     await writeHold(asset.dir, null)
     expect(await summarizeAssets(lib)).toMatchObject([
-      { assetId, migrationState: null, stateText: 'v1 확정', exportText: '아직 안 보냄' }
+      { assetId, migrationState: null, stateText: '1판 확정', exportText: '아직 안 보냄' }
     ])
   })
 

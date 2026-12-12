@@ -261,10 +261,10 @@ export class EditorSession {
       history,
       canUndo: draft.history.done.length > 0,
       canRedo: draft.history.undone.length > 0,
-      stateText: latest === null ? '작업본에 저장됨 · 확정 전' : same ? `v${latest.version} 확정 · 작업본과 같음` : `작업본에 저장됨 · v${latest.version} 뒤로 고친 것 있음`,
-      commitWhy: same ? `작업본이 v${latest?.version} 확정 판과 같아 확정할 것이 없습니다` : null,
+      stateText: latest === null ? '작업본에 저장됨 · 확정 전' : same ? `${latest.version}판 확정 · 작업본과 같음` : `작업본에 저장됨 · ${latest.version}판 뒤로 고친 것 있음`,
+      commitWhy: same ? `작업본이 확정한 ${latest?.version}판과 같아 확정할 것이 없습니다` : null,
       compare: latest && versionHasCut
-        ? { label: `확정한 판 v${latest.version}`, cells: gridFromRgba(await renderFrame(latest.document, this.ctx, frameId, PREVIEW_KINDS)).cells }
+        ? { label: `확정한 ${latest.version}판`, cells: gridFromRgba(await renderFrame(latest.document, this.ctx, frameId, PREVIEW_KINDS)).cells }
         : null,
       rig
     }
@@ -382,9 +382,9 @@ export class EditorSession {
 
   private restoreWhy(doc: PixelDocument, frameId: string, version: PixelDocument | null, n: number): string | null {
     if (!version) return '확정한 판이 없어 되돌릴 곳이 없습니다'
-    if (!version.frames.some((f) => f.id === frameId)) return `확정한 판 v${n}에 없는 새 컷입니다`
+    if (!version.frames.some((f) => f.id === frameId)) return `확정한 ${n}판에 없는 새 컷입니다`
     // Only what each cut has of its own is compared: layer visibility or the palette can still differ.
-    if (!changedCuts(version, doc).changed.includes(frameId)) return `이 컷의 칸과 시간이 확정한 판 v${n}${josa(n, '과', '와')} 같습니다`
+    if (!changedCuts(version, doc).changed.includes(frameId)) return `이 컷의 칸과 시간이 확정한 ${n}판과 같습니다`
     return null
   }
 
@@ -451,7 +451,7 @@ export class EditorSession {
       case 'restoreFrame': {
         const latest = await this.stage.latestVersion()
         if (!latest) throw new Error('확정한 판이 없어 되돌릴 곳이 없습니다')
-        return { changes: restoreCut(doc, latest.document, action.frameId), reason: `${cutObj(action.frameId)} 확정한 판 v${latest.version}대로 되돌림` }
+        return { changes: restoreCut(doc, latest.document, action.frameId), reason: `${cutObj(action.frameId)} 확정한 ${latest.version}판대로 되돌림` }
       }
       case 'addTag':
         return { changes: addTag(doc, action), reason: `동작 「${action.name.trim()}」 만듦 · ${cut(action.from)}–${cutIndex(doc, action.to) + 1}` }

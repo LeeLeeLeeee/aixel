@@ -109,7 +109,7 @@ test('M12d 부위로 몸 틀: 초안 실행 → 몸 틀 열기 → 확정하고 
       await expect(page.locator('h1')).toHaveText('몸 틀 · 편집기')
       await expect(button('되돌리기')).toHaveAttribute('title', '되돌리기: AI 초안: 시험 초안')
       await button('확정하고 캐릭터에 쓰기').click()
-      await expect(page.getByText('몸 틀 v1을 확정하고 생쥐 모형 작업본을 만들었습니다. 모형 단계에서 손질 그림 위 겹침을 확인하고 확정하면 캐릭터가 이 몸 틀을 씁니다')).toBeVisible()
+      await expect(page.getByText('몸 틀 1판을 확정하고 생쥐 모형 작업본을 만들었습니다. 모형 단계에서 손질 그림 위 겹침을 확인하고 확정하면 캐릭터가 이 몸 틀을 씁니다')).toBeVisible()
       await expect(page.locator('.stage-title h1')).toHaveText('모형')
     } finally {
       await app.close()

@@ -101,7 +101,7 @@ test('an existing spider walk guides the user through refreshing joints and part
       await expect(page.getByRole('heading', { name: RIG_STAGE_LABELS[PARTS], exact: true })).toBeVisible()
       await run(parts, true)
       await openMotions(true)
-      await expect(picker.getByRole('list', { name: '준비 상태' })).toContainText('부위 · v2 확정')
+      await expect(picker.getByRole('list', { name: '준비 상태' })).toContainText('부위 · 2판 확정')
       await expect(picker.getByText(guide)).toHaveCount(0)
       await expect(picker.getByRole('button', partsButton)).toHaveCount(0)
       for (const width of [900, 1440]) {

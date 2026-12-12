@@ -413,9 +413,9 @@ test('3D 04/05 render from the stage screen, play by direction and cut, open a c
 
       // 고른 컷만 다시: refused up front for another 03 version, then one cut redrawn from the same one.
       await page.getByLabel('범위').selectOption('cuts')
-      await page.getByLabel('입력 판').selectOption({ label: '조명과 카메라 v1' })
+      await page.getByLabel('입력 판').selectOption({ label: '조명과 카메라 1판' })
       await expect(page.locator('.card .why-slot').filter({ hasText: '같은 판에서만' })).toBeVisible()
-      await page.getByLabel('입력 판').selectOption({ label: '조명과 카메라 v2' })
+      await page.getByLabel('입력 판').selectOption({ label: '조명과 카메라 2판' })
       await expect(page.locator('.scene-render-cut-why')).toHaveText('이 방향에는 컷이 하나입니다.')
       await page.locator('.scene-render-cut select').first().selectOption('s')
       await page.getByLabel('까닭').fill('남쪽 컷만 다시')
@@ -427,7 +427,7 @@ test('3D 04/05 render from the stage screen, play by direction and cut, open a c
       const confirmNow = page.getByRole('region', { name: '할 일' }).locator('.todo-next .btn-primary')
       await expect(confirmNow).toBeEnabled()
       await confirmNow.click()
-      await expect(page.getByText('v1 확정 · 작업본이 확정 판과 같습니다')).toBeVisible()
+      await expect(page.getByText('1판 확정 · 작업본이 확정 판과 같습니다')).toBeVisible()
 
       // 05 plays the motion plan's cuts.
       await page.getByRole('button', { name: /동작/ }).first().click()
@@ -443,9 +443,9 @@ test('3D 04/05 render from the stage screen, play by direction and cut, open a c
 
       // Compare two motion sets at 1280px. Both players keep their full controls within their own width.
       await confirmNow.click()
-      await expect(page.getByText('v1 확정 · 작업본이 확정 판과 같습니다')).toBeVisible()
+      await expect(page.getByText('1판 확정 · 작업본이 확정 판과 같습니다')).toBeVisible()
       await render('조명과 카메라 v2', /walk-slow · 동작/, 'walk-slow')
-      await page.locator('button.ver-card').filter({ hasText: /^v1\b/ }).click()
+      await page.locator('button.ver-card').filter({ hasText: /^1판(?:\s|$)/ }).click()
       const bars = page.locator('.scene-compare .scene-player-bar')
       await expect(bars).toHaveCount(2)
       await expect(button('밀어 보기')).toBeHidden()
@@ -465,14 +465,14 @@ test('3D 04/05 render from the stage screen, play by direction and cut, open a c
       await page.getByRole('button', { name: '라이브러리' }).first().click()
       // U7: the starting picture is under 「더 정하기」.
       await page.locator('.new-more > summary').click()
-      await page.locator('#new-design-source').selectOption({ label: '블록 캐릭터 · v1' })
+      await page.locator('#new-design-source').selectOption({ label: '블록 캐릭터 · 1판' })
       await expect(page.getByText('시작 그림 · e')).toBeVisible()
       await page.getByLabel('요청 글', { exact: true }).fill('3D 렌더를 옮긴 블록 캐릭터')
       await page.getByLabel(/^이름/).fill('픽셀 블록')
       await page.getByRole('button', { name: '에셋 만들기' }).click()
       await expect(page.locator('.stage-title h1')).toHaveText('디자인')
       await expect(page.locator('.cand')).toHaveCount(1, { timeout: 15_000 })
-      await expect(page.locator('.cand').first()).toContainText('그림 세트 「블록 캐릭터」 v1 · e · 1번째 컷')
+      await expect(page.locator('.cand').first()).toContainText('그림 세트 「블록 캐릭터」 1판 · e · 1번째 컷')
       if (shots) await page.screenshot({ path: join(shots, 'scene-01-pick-1280.png') })
       await page.locator('.cand').first().click()
       await page.getByRole('button', { name: '시안 1로 확정' }).click()
@@ -485,7 +485,7 @@ test('3D 04/05 render from the stage screen, play by direction and cut, open a c
       // 02 at 1×: the 3D render (01 v1) beside the pixel result, as the game would show them.
       await expect(page.locator('.strip-box', { hasText: '픽셀' })).toContainText('작업본')
       await button('1배 나란히').click()
-      await expect(page.locator('.pic-split .pic-tag').first()).toHaveText('디자인 v1 · 1배')
+      await expect(page.locator('.pic-split .pic-tag').first()).toHaveText('디자인 1판 · 1배')
       await expect(page.locator('.pic-split .pic-tag').nth(1)).toHaveText('작업본 · 1배')
       const sizes = await page.locator('.pic-split img').evaluateAll((imgs) => imgs.map((img) => {
         const el = img as unknown as { width: number; height: number; naturalWidth: number; naturalHeight: number }
@@ -500,8 +500,8 @@ test('3D 04/05 render from the stage screen, play by direction and cut, open a c
       await page.getByRole('button', { name: /렌더/ }).first().click()
       await render('조명과 카메라 v2', /still-again · 정지/, 'still-again')
       await confirmNow.click()
-      await expect(page.getByText('v2 확정 · 작업본이 확정 판과 같습니다')).toBeVisible()
-      await page.locator('button.ver-card').filter({ has: page.getByText('v1', { exact: true }) }).click()
+      await expect(page.getByText('2판 확정 · 작업본이 확정 판과 같습니다')).toBeVisible()
+      await page.locator('button.ver-card').filter({ has: page.getByText('1판', { exact: true }) }).click()
       const comparedPlayers = page.locator('.scene-compare .scene-player')
       await expect(comparedPlayers).toHaveCount(2)
       const previousPlayer = comparedPlayers.first()
@@ -513,12 +513,12 @@ test('3D 04/05 render from the stage screen, play by direction and cut, open a c
       await previousPlayer.getByRole('button', { name: makeButton }).click()
       await expect(page.locator('.new-more')).toHaveJSProperty('open', false)
       await expect(page.getByAltText('고른 렌더 그림')).toHaveAttribute('src', previousPng)
-      await expect(page.locator('.new-design-preview')).toContainText('블록 캐릭터 · v1 · 서 · 컷 1')
+      await expect(page.locator('.new-design-preview')).toContainText('블록 캐릭터 · 1판 · 서 · 컷 1')
       await expect(page.getByLabel('요청 글', { exact: true })).toHaveValue('')
       await expect(button('에셋 만들기')).toBeEnabled()
       await button('에셋 만들기').click()
       await expect(page.locator('.stage-title h1')).toHaveText('디자인')
-      await expect(page.locator('.cand').first()).toContainText('그림 세트 「블록 캐릭터」 v1 · w · 1번째 컷', { timeout: 15_000 })
+      await expect(page.locator('.cand').first()).toContainText('그림 세트 「블록 캐릭터」 1판 · w · 1번째 컷', { timeout: 15_000 })
     } finally {
       await app.close()
     }

@@ -1,3 +1,4 @@
+import { finishImage } from '../methods/pixel/finishImage'
 import type { AssetHandle } from '../asset'
 import type { BlobRef } from '../blobs'
 import { PIXEL_SCHEMA_VERSION, type PixelDocument, type ReferenceLayer } from '../methods/pixel/document'
@@ -26,6 +27,12 @@ export function reference(id: string, name: string, image: BlobRef, visible = tr
 
 export function body(asset: AssetHandle, doc: PixelDocument, dither?: Set<number>): Promise<Rgba> {
   return renderFrame(doc, { blobs: asset.blobs }, doc.frames[0].id, BODY_KINDS, false, dither)
+}
+
+/** One cut as it goes to the game: finished with the asset's 「마무리」 (M14b), the document left as drawn. */
+export async function finishedKindPicture(asset: AssetHandle, doc: PixelDocument, frameId = doc.frames[0].id) {
+  const image = await renderFrame(doc, { blobs: asset.blobs }, frameId, doc.finish?.kind === 'effect' ? PREVIEW_KINDS : BODY_KINDS, true)
+  return finishImage(image, doc.palette, asset.meta.finish) as Rgba
 }
 
 export function pngUrl(bytes: Uint8Array): string

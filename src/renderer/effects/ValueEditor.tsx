@@ -152,7 +152,7 @@ export function ValueEditor({ target, onBack, onOpen, note }: MethodEditorProps 
     updateLayers(assignLayerOrder([...layers.slice(0, index + 1), copy, ...layers.slice(index + 1)]), '층 복제')
   }
   const compare: StageCompare | null = candidateCompare ?? (view.versions.length ? {
-    choices: view.versions.map((version) => ({ key: String(version), label: `판 ${version}` })),
+    choices: view.versions.map((version) => ({ key: String(version), label: `${version}판` })),
     picked: compareVersion === null ? null : String(compareVersion),
     onPick: (key) => { setComparison(null); setCompareVersion(key ? Number(key) : null) },
     effect: comparedEffect
@@ -217,7 +217,7 @@ export function ValueEditor({ target, onBack, onOpen, note }: MethodEditorProps 
       <div className="value-row">
         <button type="button" className="btn" onClick={onBack}>라이브러리</button>
         <div><h1>{document.name}</h1><span className="hint">
-          값 이펙트 · {latest === undefined ? '확정 판 없음' : `판 ${latest}`}{view.dirty ? ' · 고친 것 있음' : ''}
+          값 이펙트 · {latest === undefined ? '확정 판 없음' : `${latest}판`}{view.dirty ? ' · 고친 것 있음' : ''}
         </span></div>
       </div>
       <div className="value-row">
@@ -257,7 +257,7 @@ export function ValueEditor({ target, onBack, onOpen, note }: MethodEditorProps 
               {path ? <>
                 <select className="input" aria-label="붙일 경로 판" value={path.revision}
                   onChange={(event) => setPath({ ...path, revision: Number(event.target.value) })}>
-                  {revisions.map((revision) => <option key={revision} value={revision}>판 {revision}</option>)}
+                  {revisions.map((revision) => <option key={revision} value={revision}>{revision}판</option>)}
                 </select>
                 <button type="button" className="btn" onClick={() => attachPath(path)}>경로 붙이기</button>
               </> : null}

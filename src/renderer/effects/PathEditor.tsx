@@ -353,7 +353,7 @@ export function PathEditor({ root, open, use, target, backdrop, onAttached, onCl
   const dirty = base ? JSON.stringify(work) !== base.saved : work.points.length > 0 || !!work.name
   useEffect(() => { onDirty?.(dirty) }, [dirty, onDirty])
   useEffect(() => () => onDirty?.(false), [onDirty])
-  const savedText = loading ? '경로를 읽는 중입니다…' : base ? (dirty ? `판 ${base.latest} · 저장 안 한 고친 것 있음` : `판 ${base.latest} 저장됨`) : '아직 저장하지 않음'
+  const savedText = loading ? '경로를 읽는 중입니다…' : base ? (dirty ? `${base.latest}판 · 저장 안 한 고친 것 있음` : `${base.latest}판 저장됨`) : '아직 저장하지 않음'
 
   /** 저장할 것이 있으면 새 판으로 저장하고 그 판을 돌려줍니다. */
   async function ensureSaved(): Promise<PathRef | null> {
@@ -368,7 +368,7 @@ export function PathEditor({ root, open, use, target, backdrop, onAttached, onCl
     setBusy(true)
     void ensureSaved().then((ref) => {
       setBusy(false)
-      if (ref) setMessage(`판 ${ref.revision}으로 저장했습니다`)
+      if (ref) setMessage(`${ref.revision}판으로 저장했습니다`)
     })
   }
   const attach = (to: PathTarget): void => {

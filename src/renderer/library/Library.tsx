@@ -6,12 +6,12 @@ import { PathCard } from '../effects/PathCard'
 import { EffectSetCard } from '../effects/EffectSetCard'
 import type { BodyPlanList, MannequinDocKind } from '../../shared/mannequinLibrary'
 import type { AssetOutputChoice } from '../../shared/assetInputs'
-import { sendCount, type AssetRow, type LibraryResult, type LibraryView } from '../../shared/api'
+import { SENT_SUCCESS, sendCount, type AssetRow, type LibraryResult, type LibraryView } from '../../shared/api'
 import { DIRECTION_SET_LABELS, DIRECTION_SETS, directionSetWhy, type DirectionSetName } from '../../shared/rig'
 import { paintSettingsProblem } from '../../shared/paint'
 import { isAssetRun, type RunView } from '../../shared/runs'
 import { gameLabel, type StageDefaults, type StageView } from '../../shared/stages'
-import { KIND_CARDS, PROP_LAYERS_STAGE, type KindId, type M6aKind } from '../../shared/kinds'
+import { KIND_CARDS, PROP_FINISH_STAGE, PROP_LAYERS_STAGE, type KindId, type M6aKind } from '../../shared/kinds'
 import type { EffectTemplate } from '../../shared/effectLayerTemplates'
 import { EFFECT_LAYERED_START, EffectLayeredFields, effectLayeredRequestFor, type EffectLayeredChoice } from './EffectLayeredFields'
 import type { CharacterSize, RigBody } from '../../shared/stageSetup'
@@ -35,7 +35,7 @@ import { fitScale } from '../common/images'
 import { TopBar, useRunQueue } from '../common/TopBar'
 import { assetStatus, CHIP_WORDS, filterCounts, nameFromRequest, todoOrder, type AssetStatus, type ChipTone, type FilterKey } from '../stage/words'
 import { StateChip } from '../stage/StateChip'
-import { useFocusCount } from '../useFocus'
+import { useFocusCount, useProfileRefresh } from '../useFocus'
 import { SCENE_DIRECTIONS, SCENE_STAGES, type SceneDirectionId, type SceneView } from '../../shared/scene'
 import { DIRECTION_WORDS } from '../scene/sceneValues'
 import type { PaletteListReply } from '../../shared/palettes'
@@ -323,7 +323,7 @@ function ExportCard({ library, views, exportStages, onSent }: { library: Library
       }
       const done = unsent.length - failed.length
       // 리뷰 10: a send that partly failed never reads as all sent.
-      const status = !failed.length ? `${done}개를 게임에 보냈습니다. 내보내기 폴더에 썼습니다.`
+      const status = !failed.length ? SENT_SUCCESS
         : done ? `${done}개를 보냈고 ${failed.length}개는 보내지 못했습니다. ${failed.join(' ')}` : `${failed.length}개를 보내지 못했습니다. ${failed.join(' ')}`
       setSaid({ text: older.length ? `${status} 옛 기준 그림으로 확정한 동작도 함께 보냈습니다. ${older.join(', ')}` : status, failed: failed.length > 0, done })
       onSent()
@@ -364,7 +364,7 @@ function ExportCard({ library, views, exportStages, onSent }: { library: Library
       <p className={said?.failed ? 'hint hint-warn' : 'hint'}>
         {busy ? '보내는 중입니다…' : said?.text ?? (unsent.length ? '확정한 기준 그림, 방향 그림, 동작을 에셋마다 묶어 보냅니다.' : '보낼 수 있는 확정 판을 모두 보냈습니다.')}
       </p>
-      {!busy && said && said.done > 0 ? <SentNext root={library.root} /> : null}
+      {!busy && said && said.done > 0 ? <SentNext root={library.root} hint={said.failed} /> : null}
     </section>
   )
 }
@@ -407,8 +407,8 @@ function bodyChoices(bodies: BodyPlanList | null, initialBody?: SketchCharacterF
   const pinnedValue = initialBody ? `plan:${initialBody.bodyPlan.id}@${initialBody.bodyPlan.version}` : null
   const pinned: BodyChoice[] = initialBody && pinnedValue && !plans.some(({ id, version }) => `plan:${id}@${version}` === pinnedValue)
     ? [{
-      value: pinnedValue, label: `${initialBody.name} v${initialBody.bodyPlan.version} (라이브러리)`,
-      hint: `${initialBody.name} 몸 틀 v${initialBody.bodyPlan.version}입니다. 모형으로 관절 단계를 채웁니다.`,
+      value: pinnedValue, label: `${initialBody.name} ${initialBody.bodyPlan.version}판 (라이브러리)`,
+      hint: `${initialBody.name} 몸 틀 ${initialBody.bodyPlan.version}판입니다. 모형으로 관절 단계를 채웁니다.`,
       partRig: 'custom', bodyPlan: initialBody.bodyPlan
     }] : []
   return [
@@ -416,8 +416,8 @@ function bodyChoices(bodies: BodyPlanList | null, initialBody?: SketchCharacterF
     { value: 'biped', label: '사람형 (두발)', hint: '두 다리로 서는 몸입니다. 관절을 잡고 부위를 나눠 동작을 만듭니다.', partRig: 'biped' },
     { value: 'quadruped', label: '네발짐승 (네발)', hint: '네 다리로 서는 몸입니다. 앞다리와 뒷다리 관절을 잡고 부위를 나눕니다.', partRig: 'quadruped' },
     ...plans.map((item): BodyChoice => ({
-      value: `plan:${item.id}@${item.version}`, label: item.builtIn ? item.label : `${item.label} v${item.version} (라이브러리)`,
-      hint: `${item.label} 몸 틀 v${item.version}, 부위 ${item.parts}개입니다. 모형으로 관절 단계를 채웁니다.`,
+      value: `plan:${item.id}@${item.version}`, label: item.builtIn ? item.label : `${item.label} ${item.version}판 (라이브러리)`,
+      hint: `${item.label} 몸 틀 ${item.version}판, 부위 ${item.parts}개입니다. 모형으로 관절 단계를 채웁니다.`,
       partRig: 'custom', bodyPlan: { id: item.id, version: item.version }
     })),
     ...pinned,
@@ -444,10 +444,10 @@ const VIEW_WORDS: Record<SceneView, string> = { 'top-down': '탑다운', quarter
 
 function profileText(p: StageDefaults): string {
   const palette = p.palette ? `팔레트 ${p.palette.length}색` : '팔레트 제안'
-  return `${gameLabel(p)}${p.profileVersion ? ` v${p.profileVersion}` : ''} · ${palette} · 캐릭터 키 ${p.characterHeight}칸`
+  return `${gameLabel(p)}${p.profileVersion ? ` ${p.profileVersion}판` : ''} · ${palette} · 캐릭터 키 ${p.characterHeight}px`
 }
 
-const SIZE_FIELDS = [['width', '가로'], ['height', '세로'], ['characterHeight', '키']] as const
+const SIZE_FIELDS = [['width', '가로'], ['height', '세로'], ['characterHeight', '키 (px)']] as const
 
 /** The typed size, null when all three are empty, 'partial' when only some are. */
 function sizeFrom(size: Record<'width' | 'height' | 'characterHeight', string>): CharacterSize | null | 'partial' {
@@ -482,7 +482,7 @@ function NewAsset({ root, bodies, characters, onMade, initialDesign, initialBody
   const [file, setFile] = useState<string | null>(null)
   const [tileForm, setTileForm] = useState(EMPTY_TILE)
   const [outputs, setOutputs] = useState<AssetOutputChoice[]>([])
-  const [design, setDesign] = useState<DesignSelection | null>(initialDesign ?? null)
+  const [selectedDesign, setDesign] = useState<DesignSelection | null>(initialDesign ?? null)
   const [kindForm, setKindForm] = useState<KindForm>(EMPTY_KIND_FORM)
   // M37b: 소품의 「한 장 그림 / 레이어로 만들기」와 고른 템플릿.
   const [propChoice, setPropChoice] = useState<PropLayeredChoice>(ONE_PICTURE)
@@ -495,6 +495,9 @@ function NewAsset({ root, bodies, characters, onMade, initialDesign, initialBody
   const [directionSet, setDirectionSet] = useState<DirectionSetName | ''>('')
   const [mannequin, setMannequin] = useState(!!initialBody)
   const painting = !specialEffect && method === '2D 그림'
+  const acceptsPropPicture = kind === 'prop' && method === '픽셀'
+  const design = selectedDesign?.propPicture && !acceptsPropPicture ? null : selectedDesign
+  const designOutputs = acceptsPropPicture ? outputs : outputs.filter((row) => row.kind !== 'prop' || row.version?.stageId !== PROP_FINISH_STAGE)
   const pick = useRunChoice(painting ? 'none' : 'pair')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -539,6 +542,7 @@ function NewAsset({ root, bodies, characters, onMade, initialDesign, initialBody
   }
 
   const focus = useFocusCount()
+  const profileRefresh = useProfileRefresh(root)
   // M19: the library's default check settings a new asset starts from (none: every check on, and no line).
   const [checkDefaults, setCheckDefaults] = useState<string[] | null>(null)
   useEffect(() => {
@@ -563,7 +567,7 @@ function NewAsset({ root, bodies, characters, onMade, initialDesign, initialBody
       if (active && result.ok) setOutputs(result.outputs)
     })
     return () => { active = false }
-  }, [loadProfiles, focus, root])
+  }, [loadProfiles, focus, profileRefresh, root])
 
   const chosen = profiles.find((p) => p.gameId === gameId) ?? null
   const paletteList = paletteRead?.focus === focus ? paletteRead.reply : null
@@ -767,7 +771,7 @@ function NewAsset({ root, bodies, characters, onMade, initialDesign, initialBody
       {renderDesign && renderCut && renderPng ? (
         <div className="new-design-preview">
           <img src={renderPng} alt="고른 렌더 그림" />
-          <span>{renderDesign.choice.name} · v{renderDesign.choice.version.version} · {DIRECTION_WORDS[renderCut.direction]} · 컷 {renderCut.frame + 1}</span>
+          <span>{renderDesign.choice.name} · {renderDesign.choice.version.version}판 · {DIRECTION_WORDS[renderCut.direction]} · 컷 {renderCut.frame + 1}</span>
         </div>
       ) : null}
       <div className="field-label">종류</div>
@@ -970,8 +974,8 @@ function NewAsset({ root, bodies, characters, onMade, initialDesign, initialBody
         {painting ? '2D 그림은 팔레트 제한 없이 만듭니다. 게임에 맞출 출력 크기는 위 칸에서 정합니다.' : kind !== 'character'
           ? chosen ? `${gameLabel(chosen)} 프로필의 시점을 따릅니다. 색은 아래 팔레트 칸, 크기는 위 칸에서 정합니다.` : '프로필 없이 만듭니다. 색은 아래 팔레트 칸, 크기는 위 칸에서 정합니다.'
           : chosen
-            ? `기본 캔버스는 ${chosen.canvas.width}×${chosen.canvas.height}칸, 캐릭터 키는 ${chosen.characterHeight}칸입니다. 가로로 긴 몸이면 픽셀 단계가 키는 그대로 두고 캔버스를 8칸 단위로 넓힙니다. 프로필${chosen.profileVersion ? `(v${chosen.profileVersion})` : ''}은 에셋 안에 복사해 두고, 라이브러리의 게임 규칙이 바뀌면 에셋 화면에 알립니다.`
-            : '프로필 없이 만듭니다. 크기는 64×64칸, 캐릭터 키 48칸입니다. 가로로 긴 몸이면 픽셀 단계가 키는 그대로 두고 캔버스를 8칸 단위로 넓힙니다.'}
+            ? `기본 캔버스는 ${chosen.canvas.width}×${chosen.canvas.height}칸, 캐릭터 키는 ${chosen.characterHeight}px입니다. 가로로 긴 몸이면 픽셀 단계가 키는 그대로 두고 캔버스를 8칸 단위로 넓힙니다. 프로필${chosen.profileVersion ? `(${chosen.profileVersion}판)` : ''}은 에셋 안에 복사해 두고, 라이브러리의 게임 규칙이 바뀌면 에셋 화면에 알립니다.`
+            : '프로필 없이 만듭니다. 크기는 64×64칸, 캐릭터 키 48px입니다. 가로로 긴 몸이면 픽셀 단계가 키는 그대로 두고 캔버스를 8칸 단위로 넓힙니다.'}
       </p>
       {painting ? null : <>
         <label className="field-label" htmlFor="new-palette">팔레트</label>
@@ -1015,10 +1019,10 @@ function NewAsset({ root, bodies, characters, onMade, initialDesign, initialBody
               </label>
             ))}
           </div>
-          <p className="hint">{typed && typed !== 'partial' ? `적은 ${typed.width}×${typed.height}칸, 키 ${typed.characterHeight}칸을 그대로 씁니다. 픽셀 단계가 캔버스를 넓히지 않습니다.` : '정해 둔 크기가 있으면 적습니다.'}</p>
+          <p className="hint">{typed && typed !== 'partial' ? `적은 ${typed.width}×${typed.height}칸, 키 ${typed.characterHeight}px을 그대로 씁니다. 픽셀 단계가 캔버스를 넓히지 않습니다.` : '정해 둔 크기가 있으면 적습니다.'}</p>
         </div>
       ) : null}
-      <DesignInput outputs={outputs} selected={design} onChange={setDesign} />
+      <DesignInput outputs={designOutputs} selected={design} onChange={setDesign} />
       </details>
       {!design && !joined ? <RunChoiceFields pick={pick} toolLabel="시안을 그릴 AI" toolId="new-tool" /> : null}
       </>}

@@ -120,7 +120,7 @@ FAKE_PLAN='${pose}' exec node "${fake}" "$@"
     try {
       const button = (name: string): Locator => picker.getByRole('button', { name, exact: true })
       // 준비 상태: 모형, 05, 06, 08 부위(오른쪽 위), each in words.
-      await expect(picker.getByRole('list', { name: '준비 상태' })).toContainText('부위(오른쪽 위) · v1 확정')
+      await expect(picker.getByRole('list', { name: '준비 상태' })).toContainText('부위(오른쪽 위) · 1판 확정')
       const guides = picker.getByRole('group', { name: '그린 방향마다 가이드 1배' }).locator('canvas')
       await expect(guides).toHaveCount(2)
       // 리뷰 6: the 1× guides are drawn one screen pixel per picture pixel (the canvas is 64×64).

@@ -122,7 +122,7 @@ test('U7: new character form, send and its next step, library rows that stay put
     await shot(page, 'U7-2-sent')
     if (!before) {
       const card = page.locator('.todo-next')
-      await expect(card).toContainText('v1을 게임에 보냈습니다 (1번째 보냄).')
+      await expect(card).toContainText('보냈습니다. game-workbench의 「aixel에서 가져오기」에서 설치하세요')
       await expect(card).toContainText('게임에 넣으려면 game-workbench에서 「aixel에서 가져오기」를 누르세요.')
       await expect(page.locator('.asset-line')).toContainText('내보내기: 1번째 보냄')
       await card.getByRole('button', { name: '폴더 열기' }).click()
@@ -138,7 +138,7 @@ test('U7: new character form, send and its next step, library rows that stay put
     await effect.locator('summary').click()
     await shot(page, 'U7-2-sent-again')
     if (!before) {
-      await expect(page.locator('.todo-next')).toContainText('v1을 게임에 보냈습니다 (2번째 보냄).')
+      await expect(page.locator('.todo-next')).toContainText('보냈습니다. game-workbench의 「aixel에서 가져오기」에서 설치하세요')
       await expect(page.locator('.asset-line')).toContainText('내보내기: 2번째 보냄')
     }
 

@@ -177,7 +177,7 @@ export async function startPick(target: AssetTarget, request: PickRequest, optio
     motion = { id: saved.id, version: saved.version!, template: template.id, values: doc.from!.values }
   } else {
     const { id, version } = request.motion
-    if (!(await libraryVersions(before.lib, 'motion', id)).includes(version)) throw new Error(`라이브러리 동작 v${version}이 없습니다`)
+    if (!(await libraryVersions(before.lib, 'motion', id)).includes(version)) throw new Error(`라이브러리 동작 ${version}판이 없습니다`)
     motion = { id, version, template: null, values: null }
   }
   try {

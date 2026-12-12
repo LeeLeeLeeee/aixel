@@ -107,7 +107,7 @@ export function EffectLayerStage({ root, assetId, view, sources, solo, busy, onE
   const other = view.versions.find((version) => `v${version.version}` === picked) ?? null
   const otherSources = useLayerPictures(other?.images ?? {}, '', view.palette)
   const compare: StageCompare | null = view.versions.length ? {
-    choices: view.versions.map((version) => ({ key: `v${version.version}`, label: `판 ${version.version}` })),
+    choices: view.versions.map((version) => ({ key: `v${version.version}`, label: `${version.version}판` })),
     picked: other ? picked : null, onPick: setPicked,
     effect: other ? stageEffectOf(other.doc, otherSources, castMs, null) : null
   } : null

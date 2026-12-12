@@ -257,10 +257,10 @@ test('M22 R1: 단계 화면의 글과 버튼이 기록과 같다', async () => {
 
     // ── 픽셀 캐릭터 손질 ──
     await open('확정 전 기사')
-    await expect(title).toContainText('확정하면 v1')
+    await expect(title).toContainText('확정하면 1판')
     await record('손질 · 확정 전 작업본')
-    await next.getByRole('button', { name: 'v1로 확정', exact: true }).click()
-    await expect(title).toContainText('v1 확정')
+    await next.getByRole('button', { name: '1판으로 확정', exact: true }).click()
+    await expect(title).toContainText('1판 확정')
     await record('손질 · 확정 버튼 뒤')
 
     await open('보낼 기사')

@@ -195,7 +195,7 @@ test('M10b 자세 모음과 동작: 저장, 불러오기, 뒤집기, 위치, 재
       expect(motion.cuts.map((c) => c.ms)).toEqual([120, 200, 120, 120, 90, 120])
 
       // 재생: two bodies (머리 0.20, 0.125); the playback steps through the cuts by their ms.
-      for (const [label, name] of [['머리 큰 사람 · 모형 v1', 'big'], ['머리 작은 사람 · 모형 v1', 'small']] as const) {
+      for (const [label, name] of [['머리 큰 사람 · 모형 1판', 'big'], ['머리 작은 사람 · 모형 1판', 'small']] as const) {
         await page.getByLabel('미리보기 모형').selectOption({ label })
         await page.getByRole('listitem', { name: '컷 1' }).click()
         await button('재생').click()
@@ -233,7 +233,7 @@ test('M10b 자세 모음과 동작: 저장, 불러오기, 뒤집기, 위치, 재
         await expect(page.locator('.pm-play-state')).toContainText('멈춤')
       }
       // 모형 판: the sheet uses the 판 picked on screen, even after a newer one is confirmed.
-      await page.getByLabel('미리보기 모형').selectOption({ label: '머리 작은 사람 · 모형 v1' })
+      await page.getByLabel('미리보기 모형').selectOption({ label: '머리 작은 사람 · 모형 1판' })
       await button('옆모습').click()
       await pickFolder(join(out, 'model-v1'))
       await button('PNG로 저장').click()
@@ -285,7 +285,7 @@ test('M10b 자세 모음과 동작: 저장, 불러오기, 뒤집기, 위치, 재
       await page.getByLabel('기본 동작').selectOption('quadruped-walk')
       await button('기본 동작에서 시작').click()
       await expect(page.locator('.pm-cut')).toHaveCount(4)
-      await page.getByLabel('미리보기 모형').selectOption({ label: '생쥐 · 모형 v1' })
+      await page.getByLabel('미리보기 모형').selectOption({ label: '생쥐 · 모형 1판' })
       await button('옆모습').click()
       await button('재생').click()
       await expect(page.locator('.pm-play-state')).toContainText('재생 중')

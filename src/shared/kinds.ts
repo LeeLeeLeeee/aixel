@@ -337,7 +337,7 @@ export function propSettingsProblem(prop: PropSettings): string | null {
   if (!whole(prop.heightAllowance, 0, 8)) return '위쪽 여유는 0부터 8칸까지로 적어 주세요.'
   if (!whole(prop.tileSize, 8, 64)) return '한 칸 크기는 8부터 64px까지로 적어 주세요.'
   if (prop.view === 'quarter' && prop.tileSize % 2) return '쿼터뷰 소품의 한 칸 크기는 짝수로 적어 주세요.'
-  if (prop.exitFrame && (cols !== 1 || rows !== 1)) return '문틀은 1×1칸 소품만 쓸 수 있습니다.'
+  if (prop.exitFrame && (cols !== 1 || rows !== 1)) return '바닥 1×1칸 소품만 됩니다. 위쪽 여유는 됩니다.'
   return null
 }
 

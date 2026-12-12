@@ -3,7 +3,7 @@ import { LayersStage } from './LayersStage'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { CharacterTodo, TodoFocus } from '../../shared/characterTodos'
 import { CharacterTodos, useCharacterTodos } from './CharacterTodos'
-import { sendCount, type AssetGameInfo } from '../../shared/api'
+import { SENT_SUCCESS, sendCount, type AssetGameInfo } from '../../shared/api'
 import { OpenFolderButton, SentNext } from '../common/SentNext'
 import { EffectSendDialog, EffectSendNext, EffectSendTodo } from '../effects/EffectSendDialog'
 import { AGY_ONE_DIRECTION, RUN_TOOL_LABELS, type OverlapCell, type RunCell, type RunLog, type RunTask, type RunTool, type RunView } from '../../shared/runs'
@@ -50,13 +50,13 @@ import { JointOverlay, movedJoints } from './JointOverlay'
 import { wordJosa } from '../../shared/korean'
 import {
   frameTimeChange,
-  brushCells, cellKey, elapsedText, firstTask, isEnded, josa, queueWaitText, ro, redoBlock, redoTask, scopeText, stageChip,
+  brushCells, cellKey, elapsedText, firstTask, isEnded, josa, queueWaitText, redoBlock, redoTask, scopeText, stageChip,
   sheetCell, stageRun, stageSub, stageWasSkipped, takesInputVersion, workerFor, workerLabel, workerScope, type RedoForm
 } from './words'
 import './stage.css'
 import { FinishToggle, useFinishedPictures } from '../common/finish'
 import { FINISH_OFF, FINISH_STEP_ON, finishWords, type FinishSettings } from '../../shared/finish'
-import { useFocusCount } from '../useFocus'
+import { useFocusCount, useProfileRefresh } from '../useFocus'
 import { useRunReview } from './useRunReview'
 import { useSendOnce } from './useSendOnce'
 import { usePixelGridPick } from './PixelGridPick'
@@ -116,7 +116,7 @@ function useGameInfo(root: string, assetId: string, key: string): { info: AssetG
   const [info, setInfo] = useState<AssetGameInfo | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [tries, setTries] = useState(0)
-  const focus = useFocusCount()
+  const focus = useProfileRefresh(root)
   useEffect(() => {
     let live = true
     void window.aixelExport.gameInfo({ root, assetId }).then((r) => {
@@ -363,7 +363,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
   })()
   const compare: CompareWith | null = compareWith ?? (latest ? { kind: 'version', version: latest.version } : startedFrom ? { kind: 'input' } : null)
   const comparePreview = compare?.kind === 'version' ? stage.versions.find((v) => v.version === compare.version)?.preview ?? null : startedPreview
-  const compareLabel = compare?.kind === 'version' ? `${latest && compare.version === latest.version ? '이전 판' : '판'} v${compare.version}` : refText(startedFrom, labels) ?? ''
+  const compareLabel = compare?.kind === 'version' ? `${latest && compare.version === latest.version ? '이전 판 · ' : ''}${compare.version}판` : refText(startedFrom, labels) ?? ''
   const activeTile = stage.kindPanel?.tileCuts?.find(({ id }) => id === tileCut)
     ?? (stage.kindPanel?.panel === 'material' ? stage.kindPanel.tileCuts?.[0] : undefined)
   const selectTile = (cut: string): void => {
@@ -435,7 +435,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
     (task.kind === 'stage' || (task.kind === 'redo' && task.redo.kind === 'restart'))
   const gridVersion = inputVersion ?? input?.versions.at(-1)
   const { logicalSize, why: logicalWhy, node: gridPick } = usePixelGridPick(target, pixelGrid, gridVersion, graph.materialSwatch)
-  const inputText = input ? `${input.label} v${inputVersion ?? (pickInput ? null : draftInput) ?? input.versions.at(-1) ?? '?'}` : null
+  const inputText = input ? `${input.label} ${inputVersion ?? (pickInput ? null : draftInput) ?? input.versions.at(-1) ?? '?'}판` : null
   // Before a run the AI, 계정 and 모델 fields sit right under 범위, so the line names the AI only and keeps its height.
   const scope = scopeText(stage, task, inputText, workerLabel(worker))
   const stageWhy = firstRun
@@ -450,7 +450,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
   const fittedModel = modelStage && pickInput && touchVersion !== null
     ? [...modelStage.versions].reverse().find((v) => v.inputs.every((ref) => ref.stageId !== '04-touch' || ref.version === touchVersion)) ?? null
     : undefined
-  const modelWhy = fittedModel === null ? `04 v${touchVersion}에 맞춘 확정 모형이 없습니다. 모형 단계에서 04 v${touchVersion}에 맞춰 확정해 주세요.` : null
+  const modelWhy = fittedModel === null ? `손질 ${touchVersion}판에 맞춘 확정 모형이 없습니다. 모형 단계에서 손질 ${touchVersion}판에 맞춰 확정해 주세요.` : null
   const runInput = input && fittedModel ? { ...input, model: fittedModel.version } : input
   const sendWhy = stageWhy ?? directionWhy ?? tileWhy ?? modelWhy ?? logicalWhy ?? (worker.type === 'cli' ? pickedWorker.why : null)
   // M54 경계 다듬기: a tileset joined from two materials redraws the band where they meet, from the joined 시안.
@@ -800,9 +800,9 @@ function StageBody(p: BodyProps): React.JSX.Element {
       const name = p.labels.get(c.stageId) ?? c.stageId
       const marks = c.changedCells.slice(0, 40).map((cell, i) => ({ key: `u${i}`, cell, label: null, strong: false }))
       return pair({
-        before: used, after: fresh, beforeLabel: `이 판이 쓴 앞 판 · ${name} v${c.used.version}`,
-        afterLabel: `새 앞 판 · ${name} v${c.latest.version}`, marks,
-        caption: traits.paint || scene ? '왼쪽은 이 단계가 쓴 판이고 오른쪽은 새로 확정한 판입니다.' : `왼쪽은 이 단계가 쓴 ${name} v${c.used.version}, 오른쪽은 새로 확정한 v${c.latest.version}입니다. ${
+        before: used, after: fresh, beforeLabel: `이 판이 쓴 앞 판 · ${name} ${c.used.version}판`,
+        afterLabel: `새 앞 판 · ${name} ${c.latest.version}판`, marks,
+        caption: traits.paint || scene ? '왼쪽은 이 단계가 쓴 판이고 오른쪽은 새로 확정한 판입니다.' : `왼쪽은 이 단계가 쓴 ${name} ${c.used.version}판, 오른쪽은 새로 확정한 ${c.latest.version}판입니다. ${
           c.resized ? '크기가 달라 칸은 비교하지 않고 나란히 보입니다.' : '바뀐 칸을 네모로 표시했습니다.'}`
       })
     }
@@ -836,14 +836,14 @@ function StageBody(p: BodyProps): React.JSX.Element {
           if (version) p.onCreateFromRender({ version: { assetId, stageId: stage.def.id, version: version.version, hash: version.documentHash }, set, cut })
         }
       } : undefined
-      const makeWhy = latest && (sameAsLatest || !stage.draft) ? null : `확정한 판의 그림만 쓸 수 있습니다. 먼저 v${next}${ro(next)} 확정하세요.`
+      const makeWhy = latest && (sameAsLatest || !stage.draft) ? null : `확정한 판의 그림만 쓸 수 있습니다. 먼저 ${next}판으로 확정하세요.`
       return (
         <ScenePlayer target={target} version={stage.draft ? null : latest?.version ?? null}
           readKey={stage.draft?.documentHash ?? latest?.documentHash ?? 'none'}
-          label={stage.draft && !sameAsLatest ? '작업본 · 확정 전' : latest ? `v${latest.version} 확정` : '작업본 없음'}
+          label={stage.draft && !sameAsLatest ? '작업본 · 확정 전' : latest ? `${latest.version}판 확정` : '작업본 없음'}
           open={chosen ? { checkId: chosen.check.id, marks: checkMarks } : null} backdrop={backdrop}
           make={makeFrom(latest, makeWhy)} comparison={comparedScene && pairWanted ? {
-            version: comparedScene.version, readKey: comparedScene.documentHash, label: `v${comparedScene.version} · 비교 중`,
+            version: comparedScene.version, readKey: comparedScene.documentHash, label: `${comparedScene.version}판 · 비교 중`,
             make: makeFrom(comparedScene, null, true), opacity: overlayOpacity
           } : undefined} />
       )
@@ -851,7 +851,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
     if (stage.directionPictures?.length) {
       // 판 비교: the compared version's row above, unless it is the picture already shown (no draft, latest compared).
       return (
-        <DirectionStrip pictures={shownDirections ?? stage.directionPictures} label={stage.draft ? '작업본 · 방향마다' : latest ? `v${latest.version} · 방향마다` : '방향마다'} backdrop={backdrop}
+        <DirectionStrip pictures={shownDirections ?? stage.directionPictures} label={stage.draft ? '작업본 · 방향마다' : latest ? `${latest.version}판 · 방향마다` : '방향마다'} backdrop={backdrop}
           compare={shownCompared && !sameVersion && pairWanted ? { pictures: shownCompared, label: compareRowLabel } : null} opacity={overlayOpacity}
           marks={chosen?.check.frameId ? { frameId: chosen.check.frameId, marks: checkMarks } : null} />
       )
@@ -859,18 +859,18 @@ function StageBody(p: BodyProps): React.JSX.Element {
     if (ordinaryPair && pairWanted && sameDraft && pairOptional) {
       // Comparing a draft that is the confirmed version itself: no line to slide, the words say so.
       return (
-        <Single src={finishedShown} label={`작업본 · v${latest?.version}${josa(latest?.version ?? 0, '과', '와')} 같음`} marks={checkMarks} backdrop={backdrop} paint={null} />
+        <Single src={finishedShown} label={`작업본 · ${latest?.version}판과 같음`} marks={checkMarks} backdrop={backdrop} paint={null} />
       )
     }
     if (ordinaryPair && pairWanted) {
       return pair({ before: finishedCompare ?? comparePreview, after: finishedShown ?? shownPreview, beforeLabel: compareLabel,
-        afterLabel: `${stage.draft ? '작업본' : `v${latest?.version}`}${scenePreviewWords ? ` · ${scenePreviewWords}` : ''}`, marks: checkMarks,
+        afterLabel: `${stage.draft ? '작업본' : `${latest?.version}판`}${scenePreviewWords ? ` · ${scenePreviewWords}` : ''}`, marks: checkMarks,
         pixelPlacement: compare?.kind === 'input' ? align01(startedFrom?.stageId, stage.draft?.startPreview ?? shownPreview) : null })
     }
     return (
       <Single
         src={finishedShown}
-        label={`${stage.draft ? (going ? '작업본 · 실행 중에도 고칠 수 있음' : '작업본') : latest ? `v${latest.version}` : '작업본 없음'}${scenePreviewWords ? ` · ${scenePreviewWords}` : ''}`}
+        label={`${stage.draft ? (going ? '작업본 · 실행 중에도 고칠 수 있음' : '작업본') : latest ? `${latest.version}판` : '작업본 없음'}${scenePreviewWords ? ` · ${scenePreviewWords}` : ''}`}
         marks={checkMarks}
         backdrop={backdrop}
         paint={null}
@@ -884,9 +884,9 @@ function StageBody(p: BodyProps): React.JSX.Element {
       const name = p.labels.get(c.stageId) ?? c.stageId
       const times = frameTimeChange(c)
       return traits.paint || scene
-        ? `${name} v${c.used.version}${josa(c.used.version, '과', '와')} 새 판 v${c.latest.version} 비교`
-        : c.note ?? (c.resized ? `${name} v${c.used.version}${josa(c.used.version, '과', '와')} v${c.latest.version}${josa(c.latest.version, '은', '는')} 크기가 다름(${c.resized.from.width}×${c.resized.from.height} → ${c.resized.to.width}×${c.resized.to.height})`
-          : `${name} v${c.used.version}${josa(c.used.version, '과', '와')} v${c.latest.version}${josa(c.latest.version, '이', '가')} 다른 칸 ${c.changedCells.length.toLocaleString()}개`) + (times ? ` · ${times}` : '')
+        ? `${name} ${c.used.version}판과 새 ${c.latest.version}판 비교`
+        : c.note ?? (c.resized ? `${name} ${c.used.version}판과 ${c.latest.version}판은 크기가 다름(${c.resized.from.width}×${c.resized.from.height} → ${c.resized.to.width}×${c.resized.to.height})`
+          : `${name} ${c.used.version}판과 ${c.latest.version}판이 다른 칸 ${c.changedCells.length.toLocaleString()}개`) + (times ? ` · ${times}` : '')
     }
     if (stage.def.candidates) {
       const list = stage.design?.candidates ?? []
@@ -1107,11 +1107,11 @@ function StageBody(p: BodyProps): React.JSX.Element {
           : game ? null : '내보내기 상태를 읽는 중입니다…'
         return (
           <NextAction title={sendCardTitle(!!sent, motionFirst)}
-            text={sent ? `v${sendable.version}${josa(sendable.version, '을', '를')} 게임에 보냈습니다 (${sendCount(sent)}). 내보내기 폴더에 썼습니다.`
-              : `v${sendable.version}${josa(sendable.version, '을', '를')} 게임에 보냅니다. 에셋 전체를 내보내기 폴더에 씁니다.${game?.exported ? ` 이 에셋을 ${game.exported.exportVersion + 1}번째로 보냅니다.` : ''}`}>
+            text={sent ? SENT_SUCCESS
+              : `${sendable.version}판을 게임에 보냅니다. 에셋 전체를 내보내기 폴더에 씁니다.${game?.exported ? ` 이 에셋을 ${game.exported.exportVersion + 1}번째로 보냅니다.` : ''}`}>
             {sent && graph.kind !== 'effect' ? (
               // M47: 「보냄」 and 「폴더 열기」 share one row; one orange button (the next stage, when there is one).
-              <SentNext root={root} assetId={assetId} lead={<>
+              <SentNext root={root} assetId={assetId} hint={false} lead={<>
                 {following ? <button type="button" className="btn-primary" onClick={() => p.onStage(following.def.id)}>다음 단계로 · {following.def.label}</button> : motionButton}
                 <button type="button" className="btn" disabled>보냄</button>
               </>} />
@@ -1125,7 +1125,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
             {motionLine}
             {why ? <p className="hint hint-warn">{why}</p> : null}
             {sendError?.version === sendable.version ? <p className="hint hint-warn" role="alert">{sendError.text}</p> : null}
-            {sent && graph.kind === 'effect' ? <EffectSendNext /> : null}
+            {sent && graph.kind === 'effect' ? <EffectSendNext showInstall={false} /> : null}
             {!sent && graph.kind === 'effect' && game ? <EffectSendTodo root={root} assetId={assetId} version={sendable.version} defaultGameId={game.gameId} /> : null}
           </NextAction>
         )
@@ -1133,7 +1133,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
       case 'confirmed': {
         const { latest, renderDone } = step
         return (
-          <NextAction title={`${stage.def.label} v${latest.version}${josa(latest.version, '을', '를')} 확정했습니다`}
+          <NextAction title={`${stage.def.label} ${latest.version}판을 확정했습니다`}
             text={renderDone ? '다음 단계가 이 판으로 시작합니다. 이 렌더로 픽셀 캐릭터를 만들려면 그림 아래에서 방향과 컷을 고르고 「이 그림으로 픽셀 캐릭터 만들기」를 누르세요.'
               : following ? `다음 단계가 이 판으로 시작합니다. 다음은 ${following.def.label} 단계입니다.` : '이 단계에서 할 일은 끝났습니다.'}>
             {following ? (
@@ -1539,15 +1539,15 @@ function StageBody(p: BodyProps): React.JSX.Element {
           {sendable ? (step?.kind === 'send' ? (editOnly ? <section className="card confirm-note">{editOnly}</section> : null) :
             <ConfirmCard
               stage={stage}
-              text={`v${sendable.version}${josa(sendable.version, '을', '를')} 게임에 보냅니다. 에셋 전체를 내보내기 폴더에 씁니다.${game?.exported ? ` 이 에셋을 ${game.exported.exportVersion + 1}번째로 보냅니다.` : ''}`}
+              text={`${sendable.version}판을 게임에 보냅니다. 에셋 전체를 내보내기 폴더에 씁니다.${game?.exported ? ` 이 에셋을 ${game.exported.exportVersion + 1}번째로 보냅니다.` : ''}`}
               label={sendable.exportVersion ? '보냄' : '게임에 보내기'}
               // 판단 1: no question before sending (it only writes the export folder); after it, where it went and what is next.
               // M47: once sent, 「폴더 열기」 sits on the button row beside 「보냄」.
               extra={sendable.exportVersion && graph.kind !== 'effect' ? <OpenFolderButton root={root} assetId={assetId} onError={setFolderError} /> : null}
-              after={sendable.exportVersion ? graph.kind === 'effect' ? <EffectSendNext /> : <SentNext root={root} assetId={assetId} folder={false} />
+              after={sendable.exportVersion ? graph.kind === 'effect' ? <EffectSendNext showInstall={false} /> : null
                 : graph.kind === 'effect' && game ? <EffectSendTodo root={root} assetId={assetId} version={sendable.version} defaultGameId={game.gameId} /> : null}
               why={sendable.exportVersion
-                ? `v${sendable.version}${josa(sendable.version, '을', '를')} 게임에 보냈습니다 (${sendCount(sendable.exportVersion)}). 내보내기 폴더에 썼습니다.`
+                ? SENT_SUCCESS
                 : stage.sendWhy ? stage.sendWhy
                 : gameError ? `내보내기 상태를 읽지 못했습니다(${gameError}). 위의 「다시 읽기」를 눌러 주세요.`
                   : game ? null : '내보내기 상태를 읽는 중입니다…'}
@@ -1626,7 +1626,7 @@ interface ModelBody { value: string; label: string; plan: { id: string; version:
 function modelBodies(items: BodyPlanItem[]): ModelBody[] {
   return items.flatMap((item) => item.version !== null && item.confirmed ? [{
     value: `${item.id}@${item.version}`, plan: { id: item.id, version: item.version },
-    label: item.builtIn ? item.confirmed.label : `${item.confirmed.label} v${item.version} (라이브러리)`
+    label: item.builtIn ? item.confirmed.label : `${item.confirmed.label} ${item.version}판 (라이브러리)`
   }] : [])
 }
 
@@ -1775,7 +1775,7 @@ function VersionStrip({ stage, labels, startedPreview, compare, onCompare, locke
   /** 3D drafts are scenes, not cells: their card leaves the cell count out. */
   countCells?: boolean
 }): React.JSX.Element {
-  const state = confirmedAs ? `v${confirmedAs}${ro(confirmedAs)} 확정함` : '확정 전'
+  const state = confirmedAs ? `${confirmedAs}판으로 확정함` : '확정 전'
   const startedFrom = stage.draft?.startedFrom ?? null
   const fromOther = startedFrom && startedFrom.stageId !== stage.def.id ? startedFrom : null
   if (stage.def.candidates) {
@@ -1793,7 +1793,7 @@ function VersionStrip({ stage, labels, startedPreview, compare, onCompare, locke
         <p className="hint">
           {stage.versions.length === 0
             ? `아직 확정한 판이 없습니다. 고른 시안을 확정하면 ${stage.def.label} v1이 됩니다.`
-            : `확정한 판 ${stage.versions.length}개 · 최신 v${stage.versions.at(-1)?.version}`}
+            : `확정한 판 ${stage.versions.length}개 · 최신 ${stage.versions.at(-1)?.version}판`}
         </p>
       </div>
     )
@@ -1817,7 +1817,7 @@ function VersionStrip({ stage, labels, startedPreview, compare, onCompare, locke
             <Mini src={v.preview} width={56} height={60} />
             <span>
               <span className="strong">
-                v{v.version}
+                {v.version}판
                 {on ? ' · 비교 중' : ''}
               </span>
               <span className="ver-line">{v.inputs[0] ? `${refText(v.inputs[0], labels)}에서 만듦` : '처음 판'}</span>
@@ -1890,12 +1890,12 @@ function Candidates({ stage, redos, backdrop, onPick, disabled }: {
             <span className="cand-title">
               시안 {c.number}
               {picked ? <span className="tag-picked">고른 시안</span> : null}
-              {version ? <span className="tag-done">v{version}{ro(version)} 확정</span> : null}
+              {version ? <span className="tag-done">{version}판으로 확정</span> : null}
             </span>
             <span className="ver-line">
               {from ? `시안 ${from.number}${josa(from.number, '을', '를')} 다시 요청` : redo ? '다시 요청' : '첫 요청'} · {c.tool === 'human' ? '사람' : c.tool === 'asset' ? '시작할 그림' : c.tool === 'compose' ? '재질 합침' : RUN_TOOL_LABELS[c.tool as RunTool] ?? c.tool} · {formatDay(c.createdAt)}
             </span>
-            {c.assetInputs?.map(({ slot, label, source, version }) => <span className="ver-line" key={slot}>{label} · {source.name} v{version}</span>)}
+            {c.assetInputs?.map(({ slot, label, source, version }) => <span className="ver-line" key={slot}>{label} · {source.name} {version}판</span>)}
             {reason ? <span className="ver-line">요청 이유 「{reason}」</span> : null}
             <span className="ver-line">{c.note ? `「${c.note}」` : checks.join(' · ') || `${c.width}×${c.height}`}</span>
           </button>

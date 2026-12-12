@@ -14,13 +14,13 @@ export function OpenFolderButton({ root, assetId, onError }: { root: string; ass
  * (the screen's own buttons, such as 「보냄」) shares one row with 「폴더 열기」; `folder: false` leaves the button to a row
  * the caller has (the confirm card's) and says only what is next.
  */
-export function SentNext({ root, assetId, lead, folder = true }: { root: string; assetId?: string; lead?: React.ReactNode; folder?: boolean }): React.JSX.Element {
+export function SentNext({ root, assetId, lead, folder = true, hint = true }: { root: string; assetId?: string; lead?: React.ReactNode; folder?: boolean; hint?: boolean }): React.JSX.Element {
   const [error, setError] = useState<string | null>(null)
   const open = folder ? <OpenFolderButton root={root} assetId={assetId} onError={setError} /> : null
   return (
     <div className="sent-next">
       {lead ? <div className="todo-next-buttons">{lead}{open}</div> : null}
-      <p className="hint">{SENT_NEXT}</p>
+      {hint ? <p className="hint">{SENT_NEXT}</p> : null}
       {lead ? null : open}
       {error ? <p className="hint hint-warn">{error}</p> : null}
     </div>

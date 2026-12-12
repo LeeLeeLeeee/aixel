@@ -7,7 +7,7 @@ import { StageStore } from '../stage'
 import { libraryPaths, openLibrary, readProfile, type Library } from '../library'
 import { decodePng, isHexColor } from '../png'
 import { type GameProfile } from '../profile'
-import { ro, wordJosa } from '../../shared/korean'
+import { wordJosa } from '../../shared/korean'
 import { readKindRequest, readTileRequest, stageGraph } from './kinds'
 import { DIRECTION_SETS, DIRECTIONS_STAGE, directionPartsLabel, directionPartsStage, directionSetWhy, partsStageDirection, RIG_STAGES, RIG_STAGE_LABELS, type DirectionSetName, type RigStageId } from '../../shared/rig'
 import type { CharacterSize } from '../../shared/stageSetup'
@@ -282,7 +282,7 @@ export function withSize(defaults: StageDefaults, size: CharacterSize | null): S
   const { width, height, characterHeight } = size
   const whole = [width, height, characterHeight].every((n) => Number.isInteger(n) && n > 0 && n <= 512)
   if (!whole) throw new Error('크기는 1부터 512까지의 정수 칸으로 적어 주세요')
-  if (width < 3 || height < characterHeight + 2) throw new Error('캔버스는 캐릭터 키보다 2칸 이상 높고 가로 3칸 이상이어야 합니다')
+  if (width < 3 || height < characterHeight + 2) throw new Error('캔버스는 캐릭터 키보다 2px 이상 높고 가로 3칸 이상이어야 합니다')
   return { ...defaults, canvas: { width, height }, characterHeight, personSize: true }
 }
 
@@ -297,7 +297,7 @@ export async function createCharacter(root: string, input: CharacterRequest): Pr
   const lib = await openLibrary(root)
   const profile = input.gameId === null ? null : await readProfile(lib, input.gameId)
   if (profile && input.profileVersion !== undefined && profile.version !== input.profileVersion) {
-    throw new Error(`게임 프로필 ${profile.name ?? profile.gameId}${wordJosa(profile.name ?? profile.gameId, '이', '가')} 화면에 보인 v${input.profileVersion}에서 v${profile.version}${ro(profile.version)} 바뀌어 만들지 않았습니다. 바뀐 프로필을 보고 다시 만들어 주세요.`)
+    throw new Error(`게임 프로필 ${profile.name ?? profile.gameId}${wordJosa(profile.name ?? profile.gameId, '이', '가')} 화면에 보인 ${input.profileVersion}판에서 ${profile.version}판으로 바뀌어 만들지 않았습니다. 바뀐 프로필을 보고 다시 만들어 주세요.`)
   }
   const base = defaultsFor(profile)
   const palette = await chosenPalette(lib, input.palette, base)

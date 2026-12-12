@@ -289,18 +289,18 @@ describe('game profile read (plan 5-5)', () => {
     const spec = await readCharacterSpec(asset)
     expect(spec.items).toEqual([{ name: '검', blob: { hash: sha256(encodePng(sword)), ext: 'png' }, grip: { x: 1, y: 2 } }])
     expect(await asset.blobs.has(spec.items?.[0].blob ?? { hash: '', ext: 'png' })).toBe(true)
-    expect(profileText(await profileState(lib, asset.meta.profile))).toBe('게임 프로필 game-1 v1')
+    expect(profileText(await profileState(lib, asset.meta.profile))).toBe('게임 프로필 game-1 1판')
 
     await writeJsonAtomic(join(lib.root, 'profiles', 'game-1.json'), {
       ...profile, version: 2, camera: 'side', items: [{ name: '검', file: 'game-1/v2/items/sword.png', grip: { x: 1, y: 2 } }]
     })
-    expect((await summarizeAssets(lib))[0].profileText).toBe('게임 프로필 game-1 v1')
+    expect((await summarizeAssets(lib))[0].profileText).toBe('게임 프로필 game-1 1판')
     expect((await assetGameState(lib, asset.meta.assetId)).profile).toMatchObject({ changed: false })
     await writeJsonAtomic(join(lib.root, 'profiles', 'game-1.json'), { ...profile, version: 3, referenceHeight: 56 })
     expect(await profileState(lib, asset.meta.profile)).toEqual({ state: 'changed', gameId: 'game-1', from: 1, to: 3 })
     const [row] = await summarizeAssets(lib)
     expect((await assetGameState(lib, asset.meta.assetId)).profile).toMatchObject({ changed: true })
-    expect(row.profileText).toBe('게임 프로필 game-1이 v1에서 v3으로 바뀜 · 이 에셋은 v1 기준')
+    expect(row.profileText).toBe('게임 프로필 game-1이 1판에서 3판으로 바뀜 · 이 에셋은 1판 기준')
 
     await writeFile(join(lib.root, 'profiles', 'game-1.json'), '{')
     expect((await profileState(lib, asset.meta.profile)).state).toBe('unreadable')
@@ -313,9 +313,9 @@ describe('game profile read (plan 5-5)', () => {
     await writeJsonAtomic(join(lib.root, 'profiles', `${id}.json`), { ...profile, gameId: id, name: '잉걸 광부', items: [] })
     expect((await listProfiles(lib)).map(({ name }) => name)).toEqual(['잉걸 광부'])
     const { asset } = await createCharacter(lib.root, { name: '광부', request: '곡괭이를 든 광부', gameId: id })
-    expect(profileText(await profileState(lib, asset.meta.profile))).toBe('게임 프로필 잉걸 광부 v1')
+    expect(profileText(await profileState(lib, asset.meta.profile))).toBe('게임 프로필 잉걸 광부 1판')
     await writeJsonAtomic(join(lib.root, 'profiles', `${id}.json`), { ...profile, gameId: id, name: '잉걸 광부', items: [], version: 2, referenceHeight: 56 })
-    expect(profileText(await profileState(lib, asset.meta.profile))).toBe('게임 프로필 잉걸 광부가 v1에서 v2로 바뀜 · 이 에셋은 v1 기준')
+    expect(profileText(await profileState(lib, asset.meta.profile))).toBe('게임 프로필 잉걸 광부가 1판에서 2판으로 바뀜 · 이 에셋은 1판 기준')
   })
 
   it('warns when the camera changes within the same broad view', async () => {

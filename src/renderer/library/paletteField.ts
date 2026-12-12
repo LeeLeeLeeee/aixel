@@ -1,6 +1,5 @@
 import type { PaletteListItem, PaletteRef } from '../../shared/palettes'
 import type { StageDefaults } from '../../shared/stages'
-import { josa } from '../../shared/korean'
 
 /** One choice of the new-asset form's 팔레트 box (M26 D1). */
 export interface PaletteOption {
@@ -29,16 +28,16 @@ export function paletteOptions(profile: StageDefaults | null, palettes: PaletteL
   const used = profile?.paletteRef?.version ?? null
   if (linked) {
     options.push({
-      value: PROFILE, label: `${linked.name} v${linked.version} (프로필)`, ref: { paletteId: linked.paletteId, version: linked.version },
-      colors: linked.colors, note: used !== null && used < linked.version ? `게임은 v${used}${josa(used, '을', '를')} 쓰는 중` : null, short: `팔레트 ${linked.name} v${linked.version}`
+      value: PROFILE, label: `${linked.name} ${linked.version}판 (프로필)`, ref: { paletteId: linked.paletteId, version: linked.version },
+      colors: linked.colors, note: used !== null && used < linked.version ? `게임은 ${used}판을 쓰는 중` : null, short: `팔레트 ${linked.name} ${linked.version}판`
     })
   } else if (!linkedId && profile?.palette) {
     options.push({ value: PROFILE, label: `프로필 색 (${profile.palette.length}색)`, ref: undefined, colors: profile.palette, note: null, short: '프로필 색' })
   }
   for (const p of palettes) {
     if (p === linked) continue
-    options.push({ value: `lib:${p.paletteId}`, label: `${p.name} v${p.version}`, ref: { paletteId: p.paletteId, version: p.version },
-      colors: p.colors, note: null, short: `팔레트 ${p.name} v${p.version}` })
+    options.push({ value: `lib:${p.paletteId}`, label: `${p.name} ${p.version}판`, ref: { paletteId: p.paletteId, version: p.version },
+      colors: p.colors, note: null, short: `팔레트 ${p.name} ${p.version}판` })
   }
   // 4-8: a value or layered effect has no 시안; without a palette its layers keep the colours set on them.
   options.push(effectLayers

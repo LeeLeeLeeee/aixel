@@ -102,7 +102,7 @@ describe('M12c 부위 리그 없는 캐릭터의 모형', () => {
     expect(await exportStageOf(await reopen())).toBe('06-parts')
     const link = await directionsLink(await reopen(), firstParts)
     expect(link.directions).toBeNull()
-    expect(link.stale).toContain('방향 v1은 손질 v1에서 그렸고, 묶음은 이제 부위 v1에서 나갑니다')
+    expect(link.stale).toContain('방향 1판은 손질 1판에서 그렸고, 묶음은 이제 부위 1판에서 나갑니다')
     expect(link.stale).toContain('방향 단계를 부위에서 다시 확정한 뒤 보내 주세요')
   })
 

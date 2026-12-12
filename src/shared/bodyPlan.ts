@@ -533,7 +533,7 @@ export function bodyPlanIds(): string[] {
 /** 「사람형 v1」: a plan's name with the version a document reads. */
 export function bodyPlanName(ref: BodyPlanRef): string {
   const plan = bodyPlan(ref.template, ref.templateVersion)
-  return plan ? `${plan.label} v${plan.version}` : `${ref.template} v${ref.templateVersion}`
+  return plan ? `${plan.label} ${plan.version}판` : `${ref.template} ${ref.templateVersion}판`
 }
 
 /** Whether two documents read the same plan version. */
@@ -586,13 +586,13 @@ export function assetBodyPlan(meta: { partRig?: string; bodyPlan?: { id: string;
 /** Why a new character cannot take this plan as its 몸 구조, or null. */
 export function characterPlanProblem(plan: { id: string; version: number }): string | null {
   if (Object.values(RIG_PLANS).includes(plan.id)) return `${plan.id}는 부위 리그 두발이나 네발로 고릅니다`
-  if (plan.id.startsWith('~') || !bodyPlan(plan.id, plan.version)) return `이 앱에 없는 몸 틀 ${plan.id} v${plan.version}입니다. 라이브러리의 「몸 틀」에서 판을 확정해 주세요`
+  if (plan.id.startsWith('~') || !bodyPlan(plan.id, plan.version)) return `이 앱에 없는 몸 틀 ${plan.id} ${plan.version}판입니다. 라이브러리의 「몸 틀」에서 판을 확정해 주세요`
   return null
 }
 
 /** M12c: why a character without a part rig cannot take this plan for its 모형 (사람형 and 네발 included), or null. */
 export function modelPlanProblem(plan: { id: string; version: number }): string | null {
-  if (plan.id.startsWith('~') || !bodyPlan(plan.id, plan.version)) return `이 앱에 없는 몸 틀 ${plan.id} v${plan.version}입니다. 라이브러리의 「몸 틀」에서 판을 확정해 주세요`
+  if (plan.id.startsWith('~') || !bodyPlan(plan.id, plan.version)) return `이 앱에 없는 몸 틀 ${plan.id} ${plan.version}판입니다. 라이브러리의 「몸 틀」에서 판을 확정해 주세요`
   return null
 }
 

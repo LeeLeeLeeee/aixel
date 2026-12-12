@@ -31,7 +31,7 @@ test('스킬 그림 묶음: 불덩이 이어 보기가 시전 → 날아감 → 
   try {
     const lib = await createLibrary(join(temp, 'lib'), '시험')
     const setId = await createEffectSet(lib, { template: 'fireball', name: '불덩이' })
-    // The body gets a newer version after the set was made: the set shows 「새 판 2 있음」 and keeps version 1.
+    // The body gets a newer version after the set was made: the set shows 「새 2판 있음」 and keeps version 1.
     const body = (await effectSetView(lib, setId)).phases[1].ref!.assetId
     const store = new StageStore<EffectFile>(await openAsset(lib, body), EFFECT_VALUES_STAGE)
     const before = (await store.readDraft()).document
@@ -48,16 +48,16 @@ test('스킬 그림 묶음: 불덩이 이어 보기가 시전 → 날아감 → 
       await page.setViewportSize({ width: 1440, height: 900 })
       await page.getByRole('tab', { name: '스킬 그림 묶음', exact: true }).click()
       const card = page.getByRole('region', { name: '스킬 그림 묶음' })
-      await expect(card.getByText('판 1 · 칸 3/4 · 새 판 있음 1')).toBeVisible()
+      await expect(card.getByText('1판 · 칸 3/4 · 새 판 있음 1')).toBeVisible()
       await card.getByRole('button', { name: '불덩이', exact: true }).click()
 
       const head = page.getByTestId('set-head')
-      await expect(head).toHaveText('스킬 그림 묶음 · 판 1 · 템플릿 「불덩이」에서 시작')
+      await expect(head).toHaveText('스킬 그림 묶음 · 1판 · 템플릿 「불덩이」에서 시작')
       const travel = page.getByRole('region', { name: '날아감' })
-      await expect(travel.getByText('새 판 2 있음')).toBeVisible()
-      await expect(travel.getByText('값 · 판 1을 씀')).toBeVisible()
+      await expect(travel.getByText('새 2판 있음')).toBeVisible()
+      await expect(travel.getByText('값 · 1판을 씀')).toBeVisible()
       await expect(page.getByRole('region', { name: '사라짐' }).getByText('없어도 보낼 수 있음')).toBeVisible()
-      await expect(page.getByRole('region', { name: '알림' }).getByText('날아감: 불덩이 몸통에 새 판 2가 있습니다')).toBeVisible()
+      await expect(page.getByRole('region', { name: '알림' }).getByText('날아감: 불덩이 몸통에 새 2판이 있습니다')).toBeVisible()
       // M34a: 1440×900 첫 화면에 네 칸과 이어 보기 무대, 재생 줄이 스크롤 없이 함께 보입니다. 무대는 네 칸 오른쪽입니다.
       await expect(page.getByTestId('effect-stage-canvas')).toBeVisible()
       const firstScreen = await Promise.all([page.getByRole('region', { name: '사라짐' }), page.getByTestId('effect-stage-canvas'),
@@ -69,7 +69,7 @@ test('스킬 그림 묶음: 불덩이 이어 보기가 시전 → 날아감 → 
       await travel.getByRole('button', { name: '편집', exact: true }).click()
       await expect(page.getByRole('heading', { name: '불덩이 몸통', exact: true })).toBeVisible()
       await page.getByRole('button', { name: '라이브러리', exact: true }).click()
-      await expect(head).toHaveText('스킬 그림 묶음 · 판 1 · 템플릿 「불덩이」에서 시작')
+      await expect(head).toHaveText('스킬 그림 묶음 · 1판 · 템플릿 「불덩이」에서 시작')
 
       // 이어 보기: stepping through the chain, the caption names the phases in order.
       const preview = page.getByRole('region', { name: '이어 보기' })
@@ -101,22 +101,22 @@ test('스킬 그림 묶음: 불덩이 이어 보기가 시전 → 날아감 → 
       expect(await box(page.getByTestId('effect-stage-canvas'))).toEqual(stagePlace)
 
       // 판 비교, then 올리기: the set's version changes only now, and 되돌리기 takes it back.
-      await travel.getByRole('button', { name: '판 1과 2 비교', exact: true }).click()
-      await expect(preview.getByRole('heading', { name: '날아감 · 판 1과 2 비교' })).toBeVisible()
-      await travel.getByRole('button', { name: '판 2로 올리기', exact: true }).click()
-      await expect(travel.getByText('값 · 판 2')).toBeVisible()
+      await travel.getByRole('button', { name: '1판과 2판 비교', exact: true }).click()
+      await expect(preview.getByRole('heading', { name: '날아감 · 1판과 2판 비교' })).toBeVisible()
+      await travel.getByRole('button', { name: '2판으로 올리기', exact: true }).click()
+      await expect(travel.getByText('값 · 2판')).toBeVisible()
       await expect(head).toContainText('저장 안 한 고친 것 있음')
       await page.getByRole('button', { name: '되돌리기', exact: true }).click()
-      await expect(travel.getByText('새 판 2 있음')).toBeVisible()
+      await expect(travel.getByText('새 2판 있음')).toBeVisible()
       await page.getByRole('button', { name: '다시 하기', exact: true }).click()
       await page.getByRole('button', { name: '판으로 저장', exact: true }).click()
-      await expect(head).toHaveText('스킬 그림 묶음 · 판 2 · 템플릿 「불덩이」에서 시작')
+      await expect(head).toHaveText('스킬 그림 묶음 · 2판 · 템플릿 「불덩이」에서 시작')
 
       // 날아감 길: 저장한 경로를 고르면 그 이름이 적히고, 「곧게로 되돌리기」로 돌아간다.
       await travel.getByRole('button', { name: '길 고르기', exact: true }).click()
-      await travel.getByLabel('날아감 길').selectOption({ label: '포물선 · 판 1 · 투사체' })
+      await travel.getByLabel('날아감 길').selectOption({ label: '포물선 · 1판 · 투사체' })
       await travel.getByRole('button', { name: '이 길 쓰기', exact: true }).click()
-      await expect(travel.getByTestId('travel-path')).toHaveText('길 · 포물선 판 1')
+      await expect(travel.getByTestId('travel-path')).toHaveText('길 · 포물선 1판')
       // 이어 보기는 길로 날고, 비행 거리와 시간은 길에서 온다.
       await expect(preview.locator('.effect-set-strip span')).toHaveText(['시전 320ms', '날아감 500ms', '맞음 380ms'])
       await expect(preview.getByLabel('비행 거리')).toHaveValue('80')
@@ -146,7 +146,7 @@ test('스킬 그림 묶음: 불덩이 이어 보기가 시전 → 날아감 → 
       await variant.getByRole('button', { name: '→ 얼음', exact: true }).click()
       await variant.getByLabel('새 묶음 이름').fill('얼음덩이')
       await variant.getByRole('button', { name: '얼음덩이 만들기', exact: true }).click()
-      await expect(head).toHaveText('스킬 그림 묶음 · 판 1 · 원본: 불덩이')
+      await expect(head).toHaveText('스킬 그림 묶음 · 1판 · 원본: 불덩이')
       await expect(page.getByRole('region', { name: '날아감' }).getByText('불덩이 몸통 (얼음덩이)')).toBeVisible()
       await shot(page, 'm33c-variant')
 

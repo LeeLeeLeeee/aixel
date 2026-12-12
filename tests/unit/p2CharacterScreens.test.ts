@@ -26,7 +26,7 @@ const view = (extra: Partial<MotionView>): MotionView => ({
 
 describe('2-4: why 「동작 확정」 is off', () => {
   it('a confirmed draft says so instead of an unexplained off button', () => {
-    expect(motionConfirmWhy(view({ version: 1, confirmedSame: true }), null)).toBe('v1로 확정했습니다. 컷을 고치면 다시 확정할 수 있습니다.')
+    expect(motionConfirmWhy(view({ version: 1, confirmedSame: true }), null)).toBe('1판으로 확정했습니다. 컷을 고치면 다시 확정할 수 있습니다.')
   })
   it('names what is missing, in order', () => {
     expect(motionConfirmWhy(view({ review: null }), null)).toBe('그림 검토를 받으면 확정할 수 있습니다.')
@@ -97,8 +97,8 @@ describe('2-2: a 06 rig with no torso or a whole limb stops confirming', () => {
 
 describe('2-6: library motions can be told apart', () => {
   it('a card says 내 동작, the character it was made on and the day', () => {
-    expect(libraryCardLine({ version: 1, fromTemplate: true, madeFor: '고블린', confirmedAt: '2026-12-11T03:00:00Z' })).toBe('내 동작 v1 · 기본 동작 값 · 고블린에서 만듦 · 12월 11일')
-    expect(libraryCardLine({ version: 2, fromTemplate: false })).toBe('내 동작 v2')
+    expect(libraryCardLine({ version: 1, fromTemplate: true, madeFor: '고블린', confirmedAt: '2026-12-11T03:00:00Z' })).toBe('내 동작 1판 · 기본 동작 값 · 고블린에서 만듦 · 12월 11일')
+    expect(libraryCardLine({ version: 2, fromTemplate: false })).toBe('내 동작 2판')
   })
 
   it('a second confirmed 「걷기」 is saved as 「걷기 2」 and keeps its character', async () => {

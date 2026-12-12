@@ -7,7 +7,6 @@ import {
 import { effectColors, recolorEffect, swapMap } from '../../shared/effectTemplates'
 import type { PathListItem } from '../../shared/effectPaths'
 import type { StartShape } from '../../shared/startShapes'
-import { josa } from '../../shared/korean'
 import { TopBar } from '../common/TopBar'
 import { EffectSendDialog } from './EffectSendDialog'
 import { EffectStageHost } from './EffectStage'
@@ -71,7 +70,7 @@ export function EffectSetScreen(props: EffectSetScreenProps): React.JSX.Element 
       <div className="effect-set-head">
         <button type="button" className="btn" disabled={busy || !view.canUndo} onClick={() => void act(window.aixelEffectSets.undo(root, setId))}>되돌리기</button>
         <button type="button" className="btn" disabled={busy || !view.canRedo} onClick={() => void act(window.aixelEffectSets.redo(root, setId))}>다시 하기</button>
-        <span className="hint effect-set-head-text" data-testid="set-head">스킬 그림 묶음 · 판 {file.version}{view.changed ? ' · 저장 안 한 고친 것 있음' : ''}{origin}</span>
+        <span className="hint effect-set-head-text" data-testid="set-head">스킬 그림 묶음 · {file.version}판{view.changed ? ' · 저장 안 한 고친 것 있음' : ''}{origin}</span>
         {/* 4-7: with changes not saved, saving is the next step, so it takes the one orange button. */}
         <button type="button" className={view.changed ? 'btn btn-primary' : 'btn'} disabled={busy || !view.changed} onClick={() => void act(window.aixelEffectSets.saveVersion(root, setId))}>판으로 저장</button>
         <button type="button" className={view.changed ? 'btn' : 'btn btn-primary'} disabled={busy || entries.length === 0} onClick={() => setSending(true)}>게임에 보내기</button>
@@ -94,8 +93,8 @@ export function EffectSetScreen(props: EffectSetScreenProps): React.JSX.Element 
             <h2>알림</h2>
             {newer.map((p) => (
               <p key={p.phase} className="effect-set-note">
-                <span className="chip chip-changed">고를 수 있음</span> {SET_PHASE_LABELS[p.phase]}: {p.name}에 새 판 {p.newer}{josa(p.newer ?? 0, '이', '가')} 있습니다
-                <span className="hint"> · 올리지 않으면 묶음은 판 {p.ref?.version}을 그대로 씁니다. 올린 뒤에도 [되돌리기]로 돌아갑니다</span>
+                <span className="chip chip-changed">고를 수 있음</span> {SET_PHASE_LABELS[p.phase]}: {p.name}에 새 {p.newer}판이 있습니다
+                <span className="hint"> · 올리지 않으면 묶음은 {p.ref?.version}판을 그대로 씁니다. 올린 뒤에도 [되돌리기]로 돌아갑니다</span>
               </p>
             ))}
             {phases.filter((p) => !p.ref).map((p) => (
@@ -158,16 +157,16 @@ function PhaseCard({ root, setId, setName, phase: p, busy, comparing, onAct, onE
       <EffectThumb effect={effect} label={p.name ?? `${label} 비어 있음`} empty="비어 있음" />
       <div className="effect-phase-name">
         <strong>{p.name ?? '이펙트 없음'}</strong>
-        <span className="hint">{p.ref ? `${methodWord(p)} · 판 ${p.ref.version}${p.newer ? '을 씀' : ''}` : '없어도 보낼 수 있음'}</span>
+        <span className="hint">{p.ref ? `${methodWord(p)} · ${p.ref.version}판${p.newer ? '을 씀' : ''}` : '없어도 보낼 수 있음'}</span>
       </div>
       <div className="effect-phase-state">
         {p.newer !== null ? (
           <>
-            <span><span className="chip chip-changed">새 판 {p.newer} 있음</span> <span className="hint">고를 수 있음</span></span>
+            <span><span className="chip chip-changed">새 {p.newer}판 있음</span> <span className="hint">고를 수 있음</span></span>
             <button type="button" className="btn" aria-pressed={comparing} onClick={() => onCompare(!comparing)}>
-              {comparing ? '비교 끝내기' : `판 ${p.ref?.version}과 ${p.newer} 비교`}
+              {comparing ? '비교 끝내기' : `${p.ref?.version}판과 ${p.newer}판 비교`}
             </button>
-            <button type="button" className="btn" disabled={busy} onClick={() => { onCompare(false); void onAct(window.aixelEffectSets.upgrade(root, setId, p.phase)) }}>판 {p.newer}로 올리기</button>
+            <button type="button" className="btn" disabled={busy} onClick={() => { onCompare(false); void onAct(window.aixelEffectSets.upgrade(root, setId, p.phase)) }}>{p.newer}판으로 올리기</button>
           </>
         ) : p.ref ? <span className="hint">가장 새 판을 씀</span> : null}
         {p.problem ? <span className="hint hint-warn">{p.problem}</span> : null}
@@ -183,11 +182,11 @@ function PhaseCard({ root, setId, setName, phase: p, busy, comparing, onAct, onE
           <select className="input input-sm" aria-label={picking === 'swap' ? `${label}에 넣을 이펙트` : `${label} 시작 모양`} value={pick} onChange={(e) => setPick(e.target.value)}>
             <option value="">{picking === 'swap' ? '이펙트 고르기' : '시작 모양 고르기'}</option>
             {picking === 'swap'
-              ? (choices ?? []).map((c) => <option key={c.assetId} value={c.assetId}>{c.name} · {METHOD_WORDS[c.method]} · 판 {c.latestVersion}</option>)
+              ? (choices ?? []).map((c) => <option key={c.assetId} value={c.assetId}>{c.name} · {METHOD_WORDS[c.method]} · {c.latestVersion}판</option>)
               : (shapes ?? []).map((s) => <option key={s.id} value={s.id}>{s.name}{s.builtin ? '' : ' · 내가 만듦'}</option>)}
           </select>
           <button type="button" className="btn" disabled={busy || !pick} onClick={() => void put()}>{picking === 'swap' ? '넣기' : '만들어 넣기'}</button>
-          <span className="hint">{picking === 'swap' ? (choices && !choices.length ? '판으로 저장한 이펙트가 없습니다' : '가장 새 판으로 넣습니다') : '값 이펙트를 판 1로 만들어 넣습니다'}</span>
+          <span className="hint">{picking === 'swap' ? (choices && !choices.length ? '판으로 저장한 이펙트가 없습니다' : '가장 새 판으로 넣습니다') : '값 이펙트를 1판으로 만들어 넣습니다'}</span>
         </div>
       ) : null}
       {p.phase === 'travel' ? <TravelPath root={root} setId={setId} setName={setName} phase={p} busy={busy} onAct={onAct} /> : null}
@@ -223,7 +222,7 @@ function TravelPath({ root, setId, setName, phase: p, busy, onAct }: {
   }
   return (
     <div className="effect-phase-path">
-      <span className="hint" data-testid="travel-path">길 · {path ? `${name} 판 ${path.revision}` : '곧게'}</span>
+      <span className="hint" data-testid="travel-path">길 · {path ? `${name} ${path.revision}판` : '곧게'}</span>
       <button type="button" className="btn" disabled={!p.ref} aria-pressed={picking} onClick={() => { setPicking(!picking); setPick('') }}>길 고르기</button>
       <button type="button" className="btn" disabled={!p.ref}
         onClick={() => openPathEditor({ use: 'projectile', open: path, target: { kind: 'setTravel', setId, name: setName } })}>{path ? '길 고치기' : '길 그리기'}</button>
@@ -232,7 +231,7 @@ function TravelPath({ root, setId, setName, phase: p, busy, onAct }: {
         <div className="effect-phase-pick">
           <select className="input input-sm" aria-label="날아감 길" value={pick} onChange={(e) => setPick(e.target.value)}>
             <option value="">{paths === null ? '읽는 중' : listed.length ? '경로 고르기' : '저장한 경로가 없습니다'}</option>
-            {listed.map((x) => <option key={x.pathId} value={x.pathId}>{x.name} · 판 {x.revision}{x.use === 'projectile' ? ' · 투사체' : ''}</option>)}
+            {listed.map((x) => <option key={x.pathId} value={x.pathId}>{x.name} · {x.revision}판{x.use === 'projectile' ? ' · 투사체' : ''}</option>)}
           </select>
           <button type="button" className="btn" disabled={busy || !pick} onClick={() => void put()}>이 길 쓰기</button>
         </div>
@@ -287,7 +286,7 @@ function SetPreviewPanel({ root, setId, view, comparing, onStopCompare, onView, 
     return () => { live = false }
   }, [root, target?.ref?.assetId, target?.ref?.version, target?.newer])
   const compare: StageCompare | null = target?.newer ? {
-    choices: [{ key: `v${target.newer}`, label: `판 ${target.newer}` }], picked, onPick: setPicked, effect: picked ? newerEffect : null
+    choices: [{ key: `v${target.newer}`, label: `${target.newer}판` }], picked, onPick: setPicked, effect: picked ? newerEffect : null
   } : null
 
   const save = (next: SetPreview): void => {
@@ -302,8 +301,8 @@ function SetPreviewPanel({ root, setId, view, comparing, onStopCompare, onView, 
 
   return (
     <section className="card effect-set-preview" aria-label="이어 보기">
-      <h2>{target ? `${SET_PHASE_LABELS[target.phase]} · 판 ${target.ref?.version}과 ${target.newer} 비교` : '이어 보기'}</h2>
-      {target ? <p className="hint">묶음이 쓰는 판 {target.ref?.version}과 새 판 {target.newer}을 같은 무대에서 견줍니다. <button type="button" className="btn btn-sm" onClick={onStopCompare}>이어 보기로 돌아가기</button></p> : null}
+      <h2>{target ? `${SET_PHASE_LABELS[target.phase]} · ${target.ref?.version}판과 ${target.newer}판 비교` : '이어 보기'}</h2>
+      {target ? <p className="hint">묶음이 쓰는 {target.ref?.version}판과 새 {target.newer}판을 같은 무대에서 견줍니다. <button type="button" className="btn btn-sm" onClick={onStopCompare}>이어 보기로 돌아가기</button></p> : null}
       {hostAsset ? (
         <EffectStageHost root={root} assetId={hostAsset} effect={shown} compare={compare}
           caption={target ? undefined : (_scene, effectMs) => sequenceCaption(strip, effectMs)}

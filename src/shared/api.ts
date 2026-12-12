@@ -53,7 +53,6 @@ export const IPC = {
 import type { EditorAction, EditorResult, EditorTarget, EditorTurnResult } from './editor'
 import type { LayerPaintPart } from './layered/paint'
 import type { StageTarget } from './stages'
-import { josa } from './korean'
 
 export interface AixelEditorApi {
   openEditor(target: EditorTarget): Promise<EditorResult>
@@ -116,16 +115,14 @@ export function sendCount(exportVersion: number): string {
   return `${exportVersion}번째 보냄`
 }
 
-/**
- * What a send says: the base picture's version, or from a motion screen that motion's version with the base picture's
- * version it goes out beside, and how many times the asset has gone out. What to do next is {@link SENT_NEXT}.
- */
+export const SENT_SUCCESS = '보냈습니다. game-workbench의 「aixel에서 가져오기」에서 설치하세요'
+
 export function sentText(sent: { version: number; exportVersion: number; olderSourceMotions?: string[] }, motion?: { name: string; version: number }): string {
-  const what = motion
-    ? `${motion.name} v${motion.version}${josa(motion.version, '을', '를')} 기준 그림 v${sent.version}${josa(sent.version, '과', '와')} 함께`
-    : `v${sent.version}${josa(sent.version, '을', '를')}`
   const older = sent.olderSourceMotions?.length ? ` 옛 기준 그림으로 확정한 동작도 함께 보냈습니다 (${sent.olderSourceMotions.join(', ')}).` : ''
-  return `${what} 게임에 보냈습니다 (${sendCount(sent.exportVersion)}). 내보내기 폴더에 썼습니다.${older}`
+  const message = motion
+    ? `${motion.name} ${motion.version}판을 기준 그림 ${sent.version}판과 함께 게임에 보냈습니다 (${sendCount(sent.exportVersion)}). 내보내기 폴더에 썼습니다.`
+    : SENT_SUCCESS
+  return older && !motion ? `${message}.${older}` : message + older
 }
 
 /** 사용성 16: after a send, the step that puts it in the game. */

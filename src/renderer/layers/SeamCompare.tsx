@@ -145,7 +145,7 @@ export function SeamCompare({ doc, sources, view, layerId, t, floor, busy, onPic
         <div className="side-row">
           <label>견줄 판 <select className="input input-sm" value={versionNo ?? ''} aria-label="견줄 판" disabled={!view.versions.length}
             onChange={(event) => setVersionNo(event.target.value ? Number(event.target.value) : null)}>
-            {view.versions.length ? view.versions.map((item) => <option key={item.version} value={item.version}>판 {item.version}</option>) : <option value="">저장한 판 없음</option>}
+            {view.versions.length ? view.versions.map((item) => <option key={item.version} value={item.version}>{item.version}판</option>) : <option value="">저장한 판 없음</option>}
           </select></label>
           <span className="hint">↔ 지금 작업본</span>
           <span className="side-push" />
@@ -157,11 +157,11 @@ export function SeamCompare({ doc, sources, view, layerId, t, floor, busy, onPic
         <div className="seam-under">
           {compareMode === 'slide'
             ? <label className="side-row">가운데 선 <input type="range" min={0} max={100} value={compareValue} aria-label="판 비교 가운데 선" onChange={(event) => setCompareValue(event.currentTarget.valueAsNumber)} /></label>
-            : <OpacityControl value={compareValue} onChange={setCompareValue} label={`판 ${versionNo ?? ''}`} />}
+            : <OpacityControl value={compareValue} onChange={setCompareValue} label={`${versionNo ?? ''}판`} />}
         </div>
-        <p className="hint">{version ? (compareMode === 'slide' ? `왼쪽 지금 작업본, 오른쪽 판 ${version.version}. 두 판이 같은 시각으로 함께 움직입니다.` : `지금 작업본 위에 판 ${version.version}을 겹칩니다.`) : '이 단계를 한 번 확정하면 판이 생겨 견줄 수 있습니다.'}</p>
+        <p className="hint">{version ? (compareMode === 'slide' ? `왼쪽 지금 작업본, 오른쪽 ${version.version}판. 두 판이 같은 시각으로 함께 움직입니다.` : `지금 작업본 위에 ${version.version}판을 겹칩니다.`) : '이 단계를 한 번 확정하면 판이 생겨 견줄 수 있습니다.'}</p>
         <div className="side-row">
-          <button className="btn btn-sm" type="button" disabled={busy || !version} onClick={() => version && onRestore(version.version, version.doc)}>판 {version?.version ?? ''}로 되돌리기</button>
+          <button className="btn btn-sm" type="button" disabled={busy || !version} onClick={() => version && onRestore(version.version, version.doc)}>{version?.version ?? ''}판으로 되돌리기</button>
           <span className="hint">레이어 작업본을 그 판으로 덮어씁니다. 위쪽 [되돌리기]로 다시 살릴 수 있고, 판은 그대로 남습니다.</span>
         </div>
       </section>

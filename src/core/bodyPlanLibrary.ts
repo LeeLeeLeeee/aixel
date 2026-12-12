@@ -205,7 +205,7 @@ export async function startBodyPlan(lib: Library, source: BodyPlanSource, label:
     base = example.id
   } else {
     const { id, version } = source.plan
-    if (!bodyPlan(id, version)) throw new Error(`이 앱에 없는 몸 틀 ${id} v${version}입니다`)
+    if (!bodyPlan(id, version)) throw new Error(`이 앱에 없는 몸 틀 ${id} ${version}판입니다`)
     raw = builtInBodyPlanSource(id, version) ?? await readVersion(lib, id, version)
     from = { id, version }
     base = id

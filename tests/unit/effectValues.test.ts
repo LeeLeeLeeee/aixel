@@ -79,7 +79,7 @@ test('판을 저장한 뒤에도 값 편집을 되돌리고 다시 할 수 있�
     expect((await stage.redo())?.id).toBe(change?.id)
     expect((await stage.readDraft()).document).toEqual(after)
     const [summary] = await summarizeAssets(lib)
-    expect(summary).toMatchObject({ stageLabel: '값 맞추기', stateText: 'v1 확정' })
+    expect(summary).toMatchObject({ stageLabel: '값 맞추기', stateText: '1판 확정' })
     expect(summary.previewPng).toBeInstanceOf(Buffer)
     const usage = await paletteUsage(lib, palette.paletteId)
     expect(usage.colorAssetCounts).toMatchObject({ '#112233': 1, '#ffffff': 1 })

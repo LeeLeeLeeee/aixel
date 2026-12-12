@@ -9,6 +9,7 @@ import type { AssetHandle } from '../../src/core/asset'
 import { tilesetBandWidth, tilesetComposed, tilesetScale } from '../../src/core/kinds/tileReferences'
 import { blankImage, decodePng, encodePng, pixelAt, setPixel } from '../../src/core/png'
 import { StageStore } from '../../src/core/stage'
+import { summarizeAssets } from '../../src/core/summary'
 import {
   acceptPixelStage, appendDesignCandidates, chooseUpstream, confirmStage, openStage, pickCandidate, prepareDesignRun, prepareStageRun, runPixelStage
 } from '../../src/core/stages'
@@ -73,11 +74,14 @@ const bandTask = (fromCandidate: string): RunTask => ({
 describe('M54 두 재질로 타일셋', () => {
   it('두 쪽이 모두 재질이면 디자인 단계에 합친 시안 1장이 골라져 있고 AI 실행은 없다', async () => {
     const { asset, settings } = await tileset()
+    const rows = await summarizeAssets(asset.lib)
+    expect(rows.filter(({ kind }) => kind === 'material').map(({ exportText }) => exportText))
+      .toEqual(Array(2).fill('타일셋 풀밭 돌바닥에 들어감 · 따로 보낼 필요 없음'))
     const view = await openStage(target(asset))
     expect(view.design!.candidates).toHaveLength(1)
     const [joined] = view.design!.candidates
     expect(joined).toMatchObject({ tool: 'compose', runId: null, width: 208, height: 208 })
-    expect(joined.note).toBe('풀밭 v1과 돌바닥 v1을 섬 모양대로 합쳤습니다')
+    expect(joined.note).toBe('풀밭 1판과 돌바닥 1판을 섬 모양대로 합쳤습니다')
     expect(view.design!.pickedId).toBe(joined.id)
     expect(view.draft).not.toBeNull()
     // The joined island repeats each material from the canvas origin: a plain cell equals the material's first tile.
@@ -113,7 +117,7 @@ describe('M54 두 재질로 타일셋', () => {
     const restarted = await chooseUpstream(target(asset), view.upstream[0].key!, 'restart')
     const list = restarted.design!.candidates
     expect(list.map(({ tool }) => tool)).toEqual(['compose', 'compose'])
-    expect(list[1].note).toBe('풀밭 v1과 돌바닥 v2를 섬 모양대로 합쳤습니다')
+    expect(list[1].note).toBe('풀밭 1판과 돌바닥 2판을 섬 모양대로 합쳤습니다')
     expect(restarted.design!.pickedId).toBe(list[1].id)
   })
 
@@ -163,7 +167,7 @@ describe('M54 두 재질로 타일셋', () => {
     const runFiles = JSON.parse(await readFile(join(dir, 'design.json'), 'utf8'))
     const names: string[] = runFiles.references.map(({ name }: { name: string }) => name)
     expect(names).not.toContain('섬 본보기')
-    expect(names[0]).toContain('다시 그릴 시안 · 풀밭 v1과 돌바닥 v1을 합친 섬')
+    expect(names[0]).toContain('다시 그릴 시안 · 풀밭 1판과 돌바닥 1판을 합친 섬')
     expect(names).toContain('위 재질 무늬(첫 타일 2×2)')
     expect(prompt).toContain('경계 다듬기:')
     const scale = tilesetScale(settings)

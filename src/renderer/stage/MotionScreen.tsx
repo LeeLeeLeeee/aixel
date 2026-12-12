@@ -15,7 +15,7 @@ import type { StageTarget } from '../../shared/stages'
 import { RunLoginHelp } from '../common/RunLoginHelp'
 import { RunChoiceFields, saveTool, useRunChoice } from '../common/RunChoice'
 import { TopBar, useAssetRuns } from '../common/TopBar'
-import { useFocusCount } from '../useFocus'
+import { useFocusCount, useProfileRefresh } from '../useFocus'
 import { MotionPicker } from './MotionPicker'
 import { RigRefreshNotice } from './RigRefreshNotice'
 import { StepChips } from '../common/StepChips'
@@ -107,8 +107,8 @@ export function MotionScreen(props: Props): React.JSX.Element {
             <button type="button" className="btn motion-back" onClick={onBase}>단계 화면으로</button>
             {list?.motions.map((motion) => (
               <button type="button" className="btn" key={motion.stageId} aria-current={stageId === motion.stageId ? 'page' : undefined} onClick={() => onOpen(motion.stageId)}>
-                <span>{motionName(motion)}{motion.version ? ` · v${motion.version}` : ''}{motion.upstreamChanged ? ' · 앞이 바뀜' : ''}</span>
-                {motion.direction ? <span className="hint">{directionPartsLabel(motion.direction.dir)} v{motion.sourceVersion} 기준</span> : null}
+                <span>{motionName(motion)}{motion.version ? ` · ${motion.version}판` : ''}{motion.upstreamChanged ? ' · 앞이 바뀜' : ''}</span>
+                {motion.direction ? <span className="hint">{directionPartsLabel(motion.direction.dir)} {motion.sourceVersion}판 기준</span> : null}
                 <span className={stageId === motion.stageId ? 'motion-picked' : 'motion-picked motion-unpicked'} aria-hidden="true">고름</span>
               </button>
             ))}
@@ -254,7 +254,7 @@ function NewMotion({ sourceVersion, design, folded, title, ai, onCreate }: { sou
     // W55b: with the AI 초안 the Enter key makes nothing; the empty plan is its own small button.
     <form className="motion-request-form" aria-label={DESIGN_OWN} onSubmit={(event) => { event.preventDefault(); if (!ai) void create() }}>
       {folded ? null : <><h1>{title}</h1><p className="hint">{DESIGN_OWN_LINE}</p></>}
-      <p className="hint">{sourceVersion ? `확정한 기준 그림 v${sourceVersion}에서 시작합니다.` : '동작에 쓸 기준 그림을 먼저 확정해 주세요.'}</p>
+      <p className="hint">{sourceVersion ? `확정한 기준 그림 ${sourceVersion}판에서 시작합니다.` : '동작에 쓸 기준 그림을 먼저 확정해 주세요.'}</p>
       <fieldset disabled={busy || sourceVersion === null}>
         <label>새 동작 이름<input className="input" required maxLength={80} value={request.name} onChange={(e) => setRequest({ ...request, name: e.target.value })} /></label>
         <label>어떻게 움직이나요?<textarea className="input" required rows={3} maxLength={4000} value={request.description} onChange={(e) => setRequest({ ...request, description: e.target.value })} /></label>
@@ -335,7 +335,7 @@ function ModelMotion({ models, motions, onAddModel, onAddBody, onCreate }: { mod
       <p className="hint">라이브러리의 내 동작을 이 캐릭터의 모형으로 컷마다 옮겨 리그 자세 계획을 만듭니다. 그다음은 다른 캐릭터 동작과 같이 다른 모델의 자세 검토, 짓기, 손질, 확정입니다.</p>
       <fieldset disabled={busy || models.options.length === 0}>
         <label>내 동작<select className="input" value={chosen?.id ?? ''} onChange={(e) => { setMotionId(e.target.value); setNameOverride(null) }}>
-          {models.options.map((option) => <option key={option.id} value={option.id}>{option.name} · v{option.version} · {option.cuts}컷{option.problem ? ' · 적용할 수 없음' : option.match ? ` · ${option.match}` : ''}</option>)}
+          {models.options.map((option) => <option key={option.id} value={option.id}>{option.name} · {option.version}판 · {option.cuts}컷{option.problem ? ' · 적용할 수 없음' : option.match ? ` · ${option.match}` : ''}</option>)}
         </select></label>
         <label>가져온 동작 이름<input className="input" maxLength={80} value={name} onChange={(e) => setNameOverride(e.target.value)} /></label>
         <button className="btn btn-primary motion-main-btn" type="submit" disabled={why !== null} aria-describedby="model-motion-why">이 캐릭터에 짓기</button>
@@ -370,7 +370,7 @@ function ModelUpdate({ view, disabled, showConflicts, onTake }: { view: MotionVi
   return (
     <div className="motion-banner" role="group" aria-label="내 동작의 새 판">
       <strong>앞이 바뀜</strong>
-      <span>내 동작 「{latest.name}」 v{latest.version}이 확정됐습니다. 지금 동작은 v{view.model.version}에서 만들었습니다. 새 판을 받으면 컷 ID로 견주어 바뀐 컷만 다시 짓고, 손질한 모양은 그대로 둡니다.</span>
+      <span>내 동작 「{latest.name}」 {latest.version}판이 확정됐습니다. 지금 동작은 {view.model.version}판에서 만들었습니다. 새 판을 받으면 컷 ID로 견주어 바뀐 컷만 다시 짓고, 손질한 모양은 그대로 둡니다.</span>
       {choices.length ? (
         <fieldset className="motion-choices" disabled={disabled}>
           <legend>손으로 놓은 컷의 자세가 새 판에서 바뀝니다. 컷마다 골라 주세요.</legend>
@@ -409,7 +409,7 @@ function MotionDetail({
   const [cutIndex, setCutIndex] = useState(0)
   const pick = useRunChoice(view?.plan.kind === 'draw' && !view.model ? 'pick' : 'none')
   const picked: RunWorker = { type: 'cli', choice: pick.choice }
-  const focus = useFocusCount()
+  const focus = useProfileRefresh(root)
   // W56a: a 기본 동작's after-review (poseNote) only notes: it is not the motion's run (nothing waits on it).
   const run = runs.find((item) => item.target.stageId === stageId && item.task.kind !== 'poseNote')
   const noteRun = runs.find((item) => item.target.stageId === stageId && item.task.kind === 'poseNote')
@@ -540,7 +540,7 @@ function MotionDetail({
   const statusText = status ? <ErrorWords text={status} /> : planFailure ? <span>{planFailure}</span> : runStatus
   const confirmWhy = view.reviewNo && view.canConfirm && canRun && !confirmReason.trim()
     ? '까닭을 적으면 확정할 수 있습니다.' : motionConfirmWhy(view, runWhy)
-  const issueConfirmWhy = view.confirmedSame && view.version !== null ? `v${view.version}로 확정했습니다.` : runWhy ??
+  const issueConfirmWhy = view.confirmedSame && view.version !== null ? `${view.version}판으로 확정했습니다.` : runWhy ??
     (!view.review ? '그림 검토를 받으면 확정할 수 있습니다.' : !view.canConfirmWithIssues ? '계획 검사에서 막힌 곳을 고쳐야 확정할 수 있습니다.'
       : view.reviewNo && !confirmReason.trim() ? '까닭을 적으면 확정할 수 있습니다.' : null)
   const blocking = view.rigFailures?.filter(({ notice }) => !notice) ?? []
@@ -558,8 +558,8 @@ function MotionDetail({
     <div ref={detail}>
       <div className="motion-heading">
         <div>
-          <h1>{motionName(view)} {view.version !== null ? <span className="hint">v{view.version}</span> : null}</h1>
-          <p className="hint">{sourceLabel} v{view.sourceVersion} 기준 · {view.request.loop ? '반복' : '한 번 재생'}</p>
+          <h1>{motionName(view)} {view.version !== null ? <span className="hint">{view.version}판</span> : null}</h1>
+          <p className="hint">{sourceLabel} {view.sourceVersion}판 기준 · {view.request.loop ? '반복' : '한 번 재생'}</p>
         </div>
         {/* M20 (8): the status sits beside the title, so the plan's button fits on the first screen. */}
         <section className="motion-status-slot" aria-label="동작 상태">
@@ -593,9 +593,9 @@ function MotionDetail({
         <div className="motion-banner">
           <strong>앞이 바뀜</strong>
           <span>
-            {sourceLabel} v{view.latestSourceVersion}이 확정됐습니다. {view.selectedSourceVersion === view.latestSourceVersion
+            {sourceLabel} {view.latestSourceVersion}판이 확정됐습니다. {view.selectedSourceVersion === view.latestSourceVersion
               ? '새 결과를 받아들이면 이전 손질본을 편집기의 참고 레이어에 남깁니다.'
-              : view.needsSourceChoice ? '지금 동작을 계속 쓸지 새 기준으로 만들지 골라 주세요.' : `이 동작은 v${view.sourceVersion} 기준으로 이어갑니다.`}
+              : view.needsSourceChoice ? '지금 동작을 계속 쓸지 새 기준으로 만들지 골라 주세요.' : `이 동작은 ${view.sourceVersion}판 기준으로 이어갑니다.`}
           </span>
           {view.draftHash && (view.needsSourceChoice || needsFrames) ? (
             <button type="button" className="btn" disabled={!canRun} onClick={() => void act(async () => {
@@ -702,7 +702,7 @@ function MotionDetail({
               <h2>컷 계획</h2>
               <p className="motion-description">{description}</p>
               <fieldset disabled={planWhy !== null}>
-                {view.model ? <p className="hint">내 동작 v{view.model.version}을 {sourceLabel} v{view.sourceVersion}의 뼈대로 옮긴 계획입니다. 컷 이름과 시간은 내 동작을 따릅니다.</p>
+                {view.model ? <p className="hint">내 동작 {view.model.version}판을 {sourceLabel} {view.sourceVersion}판의 뼈대로 옮긴 계획입니다. 컷 이름과 시간은 내 동작을 따릅니다.</p>
                   : currentPlan.kind === 'rig' ? <p className="hint">{sourceLabel}의 부위 모양과 뼈대로 컷을 만듭니다.</p> : <><label>만드는 방법
                   <select className="input" value={currentPlan.kind} onChange={(e) => setPlan({ ...currentPlan, kind: e.target.value === 'hold' ? 'hold' : 'draw' })}>
                     <option value="draw">{DRAW_WORDS}</option>
@@ -854,7 +854,7 @@ function MotionDetail({
           {view.version !== null ? (
             <section className="motion-card">
               <h2>게임으로 보내기</h2>
-              <p className="hint">확정한 동작 {view.versions.map((version) => `v${version}`).join(', ')} · 기준 그림과 함께 묶습니다.</p>
+              <p className="hint">확정한 동작 {view.versions.map((version) => `${version}판`).join(', ')} · 기준 그림과 함께 묶습니다.</p>
               {(() => {
                 const send = (
                   <button type="button" className="btn" disabled={!canRun} onClick={() => void act(async () => {
@@ -1178,7 +1178,7 @@ function MotionPreview({ view, index, onIndex: setIndex, todoFocus, skipCutClean
   const finishedCuts = useFinishedPictures(view.frames.map(({ preview }) => preview), view.finish)
   const frameLabel = frame ? `컷 ${selected + 1} · ${frame.durationMs}ms` : ''
   const framePreview = finishedCuts[selected] ?? frame?.preview ?? null
-  const referenceLabel = `기준 그림 v${view.sourceVersion}`
+  const referenceLabel = `기준 그림 ${view.sourceVersion}판`
   useEffect(() => {
     if (todoFocus?.kind !== 'plan' || !todoFocus.cut) return
     setPlaying(false)

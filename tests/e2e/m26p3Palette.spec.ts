@@ -58,7 +58,7 @@ test('M26 P3: palette box in the new-asset form, warning on the asset row and th
     await page.setViewportSize({ width: 1440, height: 900 })
 
     // ── 에셋 줄 경고 ──
-    const warning = `팔레트 ${dungeon.paletteId}이 v1에서 v2로 바뀜 · 이 에셋은 v1 기준`
+    const warning = `팔레트 ${dungeon.paletteId}이 1판에서 2판으로 바뀜 · 이 에셋은 1판 기준`
     const row = page.locator('tr.asset-row', { hasText: '기사' })
     await expect(row.locator('.hint-warn')).toHaveText(warning)
     await shot(page, 'p3-asset-row-warning')
@@ -68,20 +68,20 @@ test('M26 P3: palette box in the new-asset form, warning on the asset row and th
     await page.locator('#new-request').fill('횃불을 든 고블린 정찰병')
     await side.locator('details.new-more > summary').click()
     const box = side.locator('#new-palette')
-    await expect(box.locator('option')).toHaveText(['던전 v2 (프로필)', '숲 v1', '고르지 않음 (시안에서 제안)'])
+    await expect(box.locator('option')).toHaveText(['던전 2판 (프로필)', '숲 1판', '고르지 않음 (시안에서 제안)'])
     await expect(box).toHaveValue('profile')
-    await expect(side.locator('#new-palette-hint')).toHaveText('3색. 시안을 이 색으로 바꾸고, 에셋에 이 색 목록을 복사해 둡니다. 게임은 v1을 쓰는 중')
+    await expect(side.locator('#new-palette-hint')).toHaveText('3색. 시안을 이 색으로 바꾸고, 에셋에 이 색 목록을 복사해 둡니다. 게임은 1판을 쓰는 중')
     await expect(side.locator('.palette-strip span')).toHaveCount(3)
-    await expect(side.locator('details.new-more > summary')).toContainText('팔레트 던전 v2')
+    await expect(side.locator('details.new-more > summary')).toContainText('팔레트 던전 2판')
     await box.scrollIntoViewIfNeeded()
     await shot(page, 'p3-new-asset-palette')
 
     // Picking another palette or none keeps the rows below in place.
     const below = side.locator('#new-directions')
     const y = (await below.boundingBox())?.y
-    await box.selectOption({ label: '숲 v1' })
+    await box.selectOption({ label: '숲 1판' })
     await expect(side.locator('.palette-strip span')).toHaveCount(2)
-    await expect(side.locator('details.new-more > summary')).toContainText('팔레트 숲 v1')
+    await expect(side.locator('details.new-more > summary')).toContainText('팔레트 숲 1판')
     expect((await below.boundingBox())?.y).toBe(y)
     await box.selectOption({ label: '고르지 않음 (시안에서 제안)' })
     await expect(side.locator('.palette-strip span')).toHaveCount(0)
@@ -106,7 +106,7 @@ test('M26 P3: palette box in the new-asset form, warning on the asset row and th
     await page.locator('#new-request').fill('횃불을 든 고블린')
     await side.locator('details.new-more > summary').click()
     await side.locator('#new-name').fill('고블린')
-    await side.locator('#new-design-source').selectOption({ label: '시작 그림 · v1' })
+    await side.locator('#new-design-source').selectOption({ label: '시작 그림 · 1판' })
     const before = new Set(await listAssetIds(lib))
     await page.getByRole('button', { name: '에셋 만들기', exact: true }).click()
     await expect(page.locator('.stage-title h1')).toHaveText('디자인')

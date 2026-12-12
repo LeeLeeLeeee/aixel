@@ -27,8 +27,8 @@ function freshColor(colors: string[]): string {
 }
 
 function deleteRefusal(result: Extract<PaletteDeleteResult, { deleted: false }>): string {
-  const assets = result.assets.map((a) => `${a.name} v${a.version}`).join(', ')
-  const games = result.profiles.map((p) => `${p.name ?? p.gameId} v${p.version}`).join(', ')
+  const assets = result.assets.map((a) => `${a.name} ${a.version}판`).join(', ')
+  const games = result.profiles.map((p) => `${p.name ?? p.gameId} ${p.version}판`).join(', ')
   return `지울 수 없습니다. 이 팔레트를 쓰는 곳이 있습니다 · ${[assets && `에셋: ${assets}`, games && `게임: ${games}`].filter(Boolean).join(' · ')}`
 }
 
@@ -137,7 +137,7 @@ export function PaletteEditor({ root, paletteId, assets, onBack }: {
     setPicked(keep)
     setText(r.value.colors[keep])
     setPreview(null)
-    setMessage(r.value.version === saved.version ? `저장했습니다 · 판은 v${saved.version} 그대로입니다.` : `v${r.value.version}로 저장했습니다.`)
+    setMessage(r.value.version === saved.version ? `저장했습니다 · 판은 ${saved.version}판 그대로입니다.` : `${r.value.version}판으로 저장했습니다.`)
     readUsage()
   }
   const exportGpl = async (): Promise<void> => {
@@ -157,9 +157,9 @@ export function PaletteEditor({ root, paletteId, assets, onBack }: {
     setError(deleteRefusal(r.value))
   }
 
-  const saveLabel = colorsChanged ? (preview ? `이대로 저장 → v${preview.toVersion}` : `저장 → v${saved.version + 1}`) : '저장'
+  const saveLabel = colorsChanged ? (preview ? `이대로 저장 → ${preview.toVersion}판` : `저장 → ${saved.version + 1}판`) : '저장'
   const note = error || (preview
-    ? `v${preview.fromVersion} → v${preview.toVersion}, 바뀐 색 ${preview.changedColors}개, 이 팔레트를 쓰는 에셋 ${preview.assetCount}개에 알림이 뜹니다. 한 번 더 누르면 저장합니다.`
+    ? `${preview.fromVersion}판 → ${preview.toVersion}판, 바뀐 색 ${preview.changedColors}개, 이 팔레트를 쓰는 에셋 ${preview.assetCount}개에 알림이 뜹니다. 한 번 더 누르면 저장합니다.`
     : message || saveWhy || (colorsChanged ? '색을 바꾸면 저장할 때 판이 오릅니다. 이미 만든 에셋의 그림은 바뀌지 않습니다.' : '이름만 바꾸면 판은 그대로입니다.'))
   const rowOf = (assetId: string): AssetRow | undefined => assets.find((a) => a.assetId === assetId)
 
@@ -170,7 +170,7 @@ export function PaletteEditor({ root, paletteId, assets, onBack }: {
         <div className="page-head">
           <div>
             <h1>{saved.name}</h1>
-            <p className="sub">{`v${saved.version} · ${saved.colors.length}색 · 쓰는 에셋 ${usage?.assets.length ?? '…'} · 게임 ${usage?.profiles.length ?? '…'}`}</p>
+            <p className="sub">{`${saved.version}판 · ${saved.colors.length}색 · 쓰는 에셋 ${usage?.assets.length ?? '…'} · 게임 ${usage?.profiles.length ?? '…'}`}</p>
           </div>
         </div>
         {/* 리뷰 2: closed while a save runs, so nothing typed then is replaced by the saved answer. */}
@@ -226,7 +226,7 @@ export function PaletteEditor({ root, paletteId, assets, onBack }: {
                 <div key={a.assetId} className="pal-asset">
                   <div className="thumb">{row?.preview && row.previewSize ? <img src={row.preview} alt="" width={row.previewSize.width * scale} height={row.previewSize.height * scale} /> : '그림 없음'}</div>
                   <span>{a.name}</span>
-                  <span className="hint">{a.version === saved.version ? `v${a.version} 기준` : `v${a.version} 기준 · 지금 v${saved.version}`}</span>
+                  <span className="hint">{a.version === saved.version ? `${a.version}판 기준` : `${a.version}판 기준 · 지금 ${saved.version}판`}</span>
                 </div>
               )
             })}

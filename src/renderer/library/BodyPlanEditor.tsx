@@ -210,7 +210,7 @@ export function BodyPlanEditor({ root, id, onBack, onChanged, onUsed, onSketch, 
       setError('')
       setNote(action.type === 'edit' ? `고침: ${r.value.undoReason ?? ''}`
         : action.type === 'undo' ? `되돌림: ${view.undoReason ?? ''}`
-          : action.type === 'redo' ? `다시 함: ${view.redoReason ?? ''}` : `v${view.next}로 확정했습니다.`)
+          : action.type === 'redo' ? `다시 함: ${view.redoReason ?? ''}` : `${view.next}판으로 확정했습니다.`)
       setView(r.value)
       if (action.type === 'confirm') onChanged()
       after?.(r.value)
@@ -270,10 +270,10 @@ export function BodyPlanEditor({ root, id, onBack, onChanged, onUsed, onSketch, 
     : Object.entries((document.chains as Record<string, string[]> | undefined) ?? {}).map(([name, parts]) => ({ kind: 'limb', name, parts }))
   const controls = (document.controls as Raw[] | undefined) ?? []
   const part = plan && chosen ? plan.parts.find((p) => p.id === chosen.id) ?? null : null
-  const state = busy ? '쓰는 중입니다…' : view.confirmWhy ?? (view.version ? `확정한 판 v${view.version} · 작업본을 v${view.next}로 확정할 수 있습니다` : `확정한 판 없음 · v${view.next}로 확정할 수 있습니다`)
+  const state = busy ? '쓰는 중입니다…' : view.confirmWhy ?? (view.version ? `확정한 ${view.version}판 · 작업본을 ${view.next}판으로 확정할 수 있습니다` : `확정한 판 없음 · ${view.next}판으로 확정할 수 있습니다`)
   const users = view.users.length === 0
     ? '이 틀을 쓰는 캐릭터가 없습니다.'
-    : `이 틀을 쓰는 캐릭터 ${view.users.length}개는 확정해도 지금 읽는 판 그대로입니다: ${view.users.map((u) => `${u.name} v${u.version}`).join(', ')}`
+    : `이 틀을 쓰는 캐릭터 ${view.users.length}개는 확정해도 지금 읽는 판 그대로입니다: ${view.users.map((u) => `${u.name} ${u.version}판`).join(', ')}`
   // M15c: values are picked from named steps (each pick is one edit); 「직접 적기」 stays for an exact value.
   // The typed range is what saving takes: 치수 SIZE_RANGE, 체형 값 above 0 (with 최소 ≤ 기본 ≤ 최대 checked on save).
   const chips = (label: string, value: number, steps: Step<number>[], put: (n: number) => void, range: { min: number; max: number; open?: boolean }, now = `지금 ${value}`): React.JSX.Element => (

@@ -135,7 +135,7 @@ async function withFittedModel(ctx: StageContext, inputs: InputRef[]): Promise<I
     if (fitted && fitted.version !== touch.version) continue
     return inputs.map((ref) => ref.stageId === MANNEQUIN_STAGE ? versionRef(ctx.asset, model) : ref)
   }
-  throw new Error(`04 v${touch.version}에 맞춘 확정 모형이 없습니다. 모형 단계에서 04 v${touch.version}에 맞춰 확정한 뒤 실행해 주세요`)
+  throw new Error(`손질 ${touch.version}판에 맞춘 확정 모형이 없습니다. 모형 단계에서 손질 ${touch.version}판에 맞춰 확정한 뒤 실행해 주세요`)
 }
 
 export async function prepareStageRun(request: RunStartRequest, options: PrepareStageOptions = {}): Promise<PreparedStageRun> {
@@ -441,7 +441,7 @@ function stagePrompt(ctx: StageContext, { guide, spec, tile, design, task, reaso
   // 흠 19: a design draws a large original; the cell size is where 02 shrinks it, so it must not filter the original.
   const designSize = design ? `\n이 크기는 02 픽셀이 시안을 줄여 맞출 최종 칸 수이고 참고만 합니다. 시안 원본은 크게 그리고 원본 크기로 거르지 않습니다. 원본의 가로세로 비율만 ${aspect(width, height)}에 가깝게 맞춥니다.` : ''
   return [guide, `에셋 요청 글\n${spec.request}`, spec.profile?.style ? `게임 그림체\n${spec.profile.style}` : '',
-    `기준 캔버스 ${width}×${height}${tile ? '' : ` · ${spec.defaults.view === 'side' ? '옆모습' : '탑다운'} · 키 ${spec.defaults.characterHeight}칸`}${designSize}`,
+    `기준 캔버스 ${width}×${height}${tile ? '' : ` · ${spec.defaults.view === 'side' ? '옆모습' : '탑다운'} · 키 ${spec.defaults.characterHeight}px`}${designSize}`,
     ctx.id === DESIGN && tile?.settings.kind === 'tileset' ? '' :
       spec.defaults.palette ? `팔레트 ${spec.defaults.palette.join(' ')}` : `최대 ${spec.defaults.maxColors}색`, work, scope, rigScope].filter(Boolean).join('\n\n')
 }

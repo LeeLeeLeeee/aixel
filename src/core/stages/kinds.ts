@@ -20,7 +20,7 @@ import { getMethod } from '../method'
 import { StageStore } from '../stage'
 import { hashJson } from '../hash'
 import { readStartShape } from '../startShapes'
-import { ro, wordJosa } from '../../shared/korean'
+import { wordJosa } from '../../shared/korean'
 import { PANEL_FINISH } from '../kinds/finishChanges'
 import { RIG_STAGES } from '../../shared/rig'
 import { TILESET_FINISH_STAGE, TILESET_MOTION_STAGE } from '../../shared/tileKinds'
@@ -117,7 +117,7 @@ export async function createKindAsset(input: KindAssetRequest): Promise<{ asset:
   const lib = await openLibrary(input.root)
   const profile = input.gameId === null ? null : await readProfile(lib, input.gameId)
   if (profile && input.profileVersion !== undefined && profile.version !== input.profileVersion) {
-    throw new Error(`게임 프로필 ${profile.name ?? profile.gameId}${wordJosa(profile.name ?? profile.gameId, '이', '가')} 화면에 보인 v${input.profileVersion}에서 v${profile.version}${ro(profile.version)} 바뀌어 만들지 않았습니다. 바뀐 프로필을 보고 다시 만들어 주세요.`)
+    throw new Error(`게임 프로필 ${profile.name ?? profile.gameId}${wordJosa(profile.name ?? profile.gameId, '이', '가')} 화면에 보인 ${input.profileVersion}판에서 ${profile.version}판으로 바뀌어 만들지 않았습니다. 바뀐 프로필을 보고 다시 만들어 주세요.`)
   }
   if (effectValues) {
     if (input.startShape !== undefined && !START_SHAPES.includes(input.startShape)) throw new Error('시작 모양을 다시 골라 주세요.')

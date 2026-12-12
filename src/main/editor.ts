@@ -91,9 +91,9 @@ export function registerEditorIpc(): void {
       })
       if (answer.response !== 0) return null
       const stageId = s.stage.stageId
-      if (!isMotionStage(stageId)) return `v${await s.commit(docHash)}로 확정했습니다`
+      if (!isMotionStage(stageId)) return `${await s.commit(docHash)}판으로 확정했습니다`
       const done = await editorConfirmMotion({ ...target, stageId }, docHash, why)
-      if ('version' in done) return `v${done.version}로 확정했습니다`
+      if ('version' in done) return `${done.version}판으로 확정했습니다`
       reasonFor = done.reasonFor
       return `그림 검토가 ${done.reasonFor}를 냈습니다. 손질한 뒤 다시 검토하거나, 그대로 확정하는 까닭을 위 칸에 적어 주세요.`
     })

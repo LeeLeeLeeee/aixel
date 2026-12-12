@@ -46,6 +46,8 @@ export interface AixelStageSetupApi {
   listAssetOutputs(root: string): Promise<{ ok: true; outputs: AssetOutputChoice[] } | { ok: false; error: string }>
   choosePictureSet(folder: boolean): Promise<string | null>
   importPictureSet(input: { root: string; path: string; name: string; kind: KindId; assetId?: string }): Promise<{ ok: true; assetId: string } | { ok: false; error: string }>
+  watchProfiles(root: string | null): void
+  onProfilesChanged(callback: (root: string) => void): () => void
   listProfiles(root: string): Promise<{ ok: true; profiles: StageDefaults[] } | { ok: false; error: string }>
   getSettings(): Promise<StageSettingsView>
   setSettings(settings: StageSettings): Promise<StageSettingsView>
@@ -56,6 +58,8 @@ export const STAGE_SETUP_IPC = {
   createCharacter: 'stage-setup:create-character',
   createAsset: 'stage-setup:create-asset',
   listProfiles: 'stage-setup:list-profiles',
+  watchProfiles: 'stage-setup:watch-profiles',
+  profilesChanged: 'stage-setup:profiles-changed',
   listAssetOutputs: 'stage-setup:list-asset-outputs',
   choosePictureSet: 'stage-setup:choose-picture-set',
   importPictureSet: 'stage-setup:import-picture-set',

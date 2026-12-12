@@ -325,8 +325,8 @@ describe('editor session', () => {
     expect(await ai.latestVersion()).toBeNull()
     expect(await session.commit((await session.view()).docHash)).toBe(1)
     const view = await session.view()
-    expect(view.commitWhy).toContain('v1')
-    expect(view.compare?.label).toBe('확정한 판 v1')
+    expect(view.commitWhy).toContain('1판')
+    expect(view.compare?.label).toBe('확정한 1판')
   })
 
   it('refuses to confirm while a blocking check fails and says why in words', async () => {

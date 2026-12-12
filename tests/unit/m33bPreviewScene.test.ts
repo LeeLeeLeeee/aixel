@@ -55,7 +55,7 @@ describe('M33b 무대 시간', () => {
   })
 
   it('크기 글은 늘 보이고, 알림은 극단적인 비율에만', () => {
-    expect(sizeText({ width: 64, height: 40 }, 48)).toEqual({ line: '키 48칸 · 이펙트 64칸 (1.3배)', notice: null })
+    expect(sizeText({ width: 64, height: 40 }, 48)).toEqual({ line: '키 48px · 이펙트 64px (1.3배)', notice: null })
     expect(sizeText({ width: 192, height: 100 }, 48).notice).toBe('이펙트가 캐릭터 키의 4배입니다. 크게 쓰는 기술이 아니면 줄여 보세요.')
     expect(sizeText({ width: 5, height: 4 }, 48).notice).toBe('이펙트가 캐릭터 키의 1/10입니다. 배율 1×에서는 잘 안 보일 수 있습니다.')
     expect(sizeText({ width: 30, height: 20 }, null)).toEqual({ line: '이펙트 30×20칸 · 캐릭터를 고르면 키와 견줍니다', notice: null })

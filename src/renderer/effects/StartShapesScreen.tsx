@@ -14,7 +14,7 @@ const who = (s: StartShape): string => s.builtin ? '기본' : '내가 만듦'
 
 function source(s: StartShape): string {
   if (s.builtin) return '앱이 준 시작 모양 · 이름 바꾸기와 지우기는 꺼져 있습니다. 복제해서 고칩니다'
-  if (s.from) return `${s.from.name}${s.from.version ? ` 판 ${s.from.version}` : ' 작업본'}에서 저장`
+  if (s.from) return `${s.from.name}${s.from.version ? ` ${s.from.version}판` : ' 작업본'}에서 저장`
   return s.copiedFrom ? `${s.copiedFrom}에서 복제` : '내가 만듦'
 }
 
