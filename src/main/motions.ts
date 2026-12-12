@@ -1,7 +1,7 @@
 import { app, ipcMain } from 'electron'
 import { createModelMotion, rebaseAnyMotion, takeModelVersion } from '../core/stages/modelMotion'
 import { attachShortShapes } from '../core/stages/shortShapes'
-import { confirmMotion, createMotion, keepMotionSource, listMotions, openMotion, saveMotionPlan } from '../core/stages/motions'
+import { chooseHandConflicts, confirmMotion, createMotion, keepMotionSource, listMotions, openMotion, saveMotionPlan } from '../core/stages/motions'
 import { buildPastPoseReview } from '../core/stages/motionRuns'
 import { keyEditDraft, setHeldArm, tryCut } from '../core/stages/motionPick'
 import type { HeldArm } from '../shared/heldArm'
@@ -11,6 +11,7 @@ import type { Direction } from '../shared/rig'
 import type { RunWorker } from '../shared/runs'
 import type { StageTarget } from '../shared/stages'
 import { pickMotion, resumePickMotion, withRuns } from './motionPick'
+import { rebuildOldMotions, rebuildState } from './motionRebuild'
 import { getSettings } from './stages'
 
 const python = async () => ({ resourceRoot: app.getAppPath(), pythonPath: (await getSettings()).pythonPath })
@@ -18,8 +19,15 @@ const python = async () => ({ resourceRoot: app.getAppPath(), pythonPath: (await
 export function registerMotionsIpc(): void {
   ipcMain.handle(MOTIONS_IPC.list, async (_event, target: Omit<StageTarget, 'stageId'>) => {
     const list = await listMotions(target)
-    return list.pick ? { ...list, pick: { ...list.pick, jobs: list.pick.jobs.map((job) => withRuns(target, job)) } } : list
+    const rebuild = rebuildState(target)
+    // W60m: the press that builds old-기준 motions again is said beside them (going, or where it stopped).
+    const oldBase = list.oldBase || rebuild ? { names: list.oldBase?.names ?? [], toBuild: list.oldBase?.toBuild ?? [], ...(rebuild && { rebuild }) } : undefined
+    const withState = { ...list, ...(oldBase && { oldBase }) }
+    return withState.pick ? { ...withState, pick: { ...withState.pick, jobs: withState.pick.jobs.map((job) => withRuns(target, job)) } } : withState
   })
+  ipcMain.handle(MOTIONS_IPC.rebuildOld, async (_event, target: Omit<StageTarget, 'stageId'>, worker: RunWorker) =>
+    rebuildOldMotions(target, worker, await python()))
+  ipcMain.handle(MOTIONS_IPC.chooseHand, (_event, target: StageTarget, keep: string[]) => chooseHandConflicts(target, keep))
   ipcMain.handle(MOTIONS_IPC.pick, async (_event, target: Omit<StageTarget, 'stageId'>, request: PickRequest, worker: RunWorker) =>
     pickMotion(target, request, worker, await python()))
   ipcMain.handle(MOTIONS_IPC.resumePick, async (_event, target: Omit<StageTarget, 'stageId'>, name: string, worker: RunWorker) =>

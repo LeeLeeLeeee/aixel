@@ -17,7 +17,7 @@ import { sha256 } from './hash'
 import { effectCheckProfile, inspectEffectValues } from './methods/effectValues/export'
 import type { PixelDocument } from './methods/pixel/document'
 import { decodePng } from './png'
-import { bundleExportedAs, publishedEffectVersion } from './sendToGame'
+import { bundleExportedAs, lastExport, publishedEffectVersion } from './sendToGame'
 import { StageStore } from './stage'
 import { withStageLock } from './stageLock'
 import { exportStageOf } from './stages/kinds'
@@ -123,10 +123,11 @@ export async function inspectLayeredEffect(stage: StageStore<PixelDocument>, ver
 async function inspectEffect(lib: Library, entry: EffectSendEntry, gameId: string | null): Promise<EffectSendRow> {
   const row: EffectSendRow = {
     ...entry, name: entry.assetId, valueEffect: false, latestVersion: null, newerPublishedVersion: null,
-    alreadySent: false, sheet: null, issues: []
+    alreadySent: false, sentBefore: false, sheet: null, issues: []
   }
   try {
     const { asset, stage } = await effectStage(lib, entry)
+    row.sentBefore = await lastExport(lib, entry.assetId) !== null
     row.name = asset.meta.name
     row.valueEffect = asset.meta.method === EFFECT_VALUES_METHOD
     row.latestVersion = (await stage.latestVersion())?.version ?? null

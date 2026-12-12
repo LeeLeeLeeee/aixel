@@ -16,7 +16,7 @@ import { HELD_ARMS, type HeldArm } from '../../shared/heldArm'
 import { RUN_TOOL_LABELS } from '../../shared/runs'
 import type { AssetHandle } from '../asset'
 import { exists, readJson, writeJsonAtomic } from '../fsx'
-import { addLibraryMotion, dropNewLibraryMotion, keyEditLibraryMotion, libraryVersionInfo, libraryVersions, readLibraryVersion } from '../mannequinLibrary'
+import { addLibraryMotion, dropNewLibraryMotion, keyEditLibraryMotion, libraryVersionInfo, libraryVersions, readLibraryVersion, sameLibraryMotion } from '../mannequinLibrary'
 import type { PixelDocument } from '../methods/pixel/document'
 import { mannequinLayer } from '../methods/pixel/mannequin'
 import { PREVIEW_KINDS, renderFrame } from '../methods/pixel/render'
@@ -172,8 +172,10 @@ export async function startPick(target: AssetTarget, request: PickRequest, optio
     const doc = request.motion.doc
     const template = doc.from && templateById(doc.from.template, doc.from.version)
     if (!template || !followsValues(doc)) throw new Error('동작 틀의 값으로 만든 동작이 아닙니다')
-    const saved = await addLibraryMotion(before.lib, template.id, { ...doc, name }, true, before.meta.name)
-    made = saved.id
+    // W60m (하 2): the same values made before point at that library motion; nothing new is saved.
+    const same = await sameLibraryMotion(before.lib, template.id, { ...doc, name })
+    const saved = same ?? await addLibraryMotion(before.lib, template.id, { ...doc, name }, true, before.meta.name)
+    if (!same) made = saved.id
     motion = { id: saved.id, version: saved.version!, template: template.id, values: doc.from!.values }
   } else {
     const { id, version } = request.motion

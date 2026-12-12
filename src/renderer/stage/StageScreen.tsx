@@ -52,7 +52,7 @@ import { wordJosa } from '../../shared/korean'
 import {
   frameTimeChange,
   brushCells, cellKey, elapsedText, firstTask, isEnded, josa, queueWaitText, redoBlock, redoTask, scopeText, stageChip,
-  sheetCell, stageRun, stageSub, stageWasSkipped, takesInputVersion, workerFor, workerLabel, workerScope, type RedoForm
+  sheetCell, stageRun, stageSub, stageWasSkipped, takesInputVersion, workerFor, workerLabel, workerScope, oldMotionsText, type RedoForm
 } from './words'
 import './stage.css'
 import { FinishToggle, useFinishedPictures } from '../common/finish'
@@ -237,18 +237,19 @@ interface BodyProps extends StageScreenProps {
 }
 
 /** 2판 2-3: whether the character has a confirmed motion, read only where 「할 일」 asks (its last stage); null meanwhile. */
-function useHasMotion(root: string, assetId: string, wanted: boolean): boolean | null {
-  const [has, setHas] = useState<boolean | null>(null)
+/** Whether the character has a confirmed motion, and (W60m) the confirmed motions built on an older 기준 그림. */
+function useHasMotion(root: string, assetId: string, wanted: boolean, revision: unknown): { has: boolean | null; old: readonly string[] } {
+  const [state, setState] = useState<{ has: boolean | null; old: readonly string[] }>({ has: null, old: [] })
   const focus = useFocusCount()
   useEffect(() => {
-    if (!wanted) { setHas(null); return }
+    if (!wanted) { setState({ has: null, old: [] }); return }
     let live = true
     void window.aixelMotions.list({ root, assetId }).then(
-      (list) => { if (live) setHas(list.motions.some(({ version }) => version !== null)) },
-      () => { if (live) setHas(null) })
+      (list) => { if (live) setState({ has: list.motions.some(({ version }) => version !== null), old: list.oldBase?.names ?? [] }) },
+      () => { if (live) setState({ has: null, old: [] }) })
     return () => { live = false }
-  }, [root, assetId, wanted, focus])
-  return has
+  }, [root, assetId, wanted, focus, revision])
+  return state
 }
 
 function StageBody(p: BodyProps): React.JSX.Element {
@@ -260,7 +261,10 @@ function StageBody(p: BodyProps): React.JSX.Element {
   // The buttons beside the stage strip (동작, 방향 세트, 모형, 부위 틀) are a drawn character's.
   const characterExtras = !pictureSet && !scene && traits.character
   const partsConfirmed = stages.some(({ def, versions }) => def.id === RIG_STAGES[1] && versions.length > 0)
-  const hasMotion = useHasMotion(root, assetId, characterExtras && traits.exportStage && !situation.following)
+  const motionState = useHasMotion(root, assetId, characterExtras && traits.exportStage && !situation.following, latest?.version)
+  const hasMotion = motionState.has
+  // W60m: 「게임에 보내기」 with motions on an older 기준 그림 asks first (그대로 보내기 / 동작 먼저 고치기).
+  const [askOld, setAskOld] = useState(false)
   const rigChain = useRigChainBehind(root, assetId, characterExtras && RIG_CHAIN_SCREENS.has(stage.def.id),
     `${stage.def.id}:${stage.state}:${stage.versions.length}:${stage.draft?.documentHash ?? ''}`)
   const target = useMemo(() => ({ root, assetId, stageId: stage.def.id }), [root, assetId, stage.def.id])
@@ -966,7 +970,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
     : aiJoints ? 'AI가 관절을 놓는 중' : `${workerLabel(r.worker)}가 작업본의 사본에서 고치는 중`
   // M20 5: the run taken as an underlay this visit; 「할 일」 then leads to the editor to paint over it.
   const underlaid = underlayRun && !run ? runs.find((item) => item.runId === underlayRun && item.state === 'done' && item.decision === 'accepted') ?? null : null
-  const step = nextStep(situation, { result, resultError, jointsRun, renderEmpty: sceneRender.empty, underlaid, canEdit: !!onEditor, hasMotion, rigChain })
+  const step = nextStep(situation, { result, resultError, jointsRun, renderEmpty: sceneRender.empty, underlaid, canEdit: !!onEditor, hasMotion, rigChain, oldMotions: motionState.old })
   const { following } = situation
   // The words and buttons of the step; which step it is (and whether its button is orange) comes from nextStep.
   const nextNode = ((): React.ReactNode => {
@@ -1130,15 +1134,26 @@ function StageBody(p: BodyProps): React.JSX.Element {
       )
       case 'send': {
         // M20 3: 게임에 보내기 is the last orange button of 「할 일」, not a card fixed at the bottom.
-        const { version: sendable, sent, motionFirst } = step
+        const { version: sendable, sent, motionFirst, oldMotions } = step
+        const old = oldMotions.length > 0
         // 2판 2-3: with no confirmed motion, sending gives the game a character that only stands; motions come first.
-        const motionButton = motionFirst ? <button type="button" className="btn-primary" onClick={p.onMotions}>동작 만들기</button> : null
-        const motionLine = motionFirst ? <p className="hint">확정한 동작이 아직 없습니다. 지금 보내면 서 있는 그림만 게임에 갑니다. 동작을 확정한 뒤 보내도 됩니다.</p> : null
+        // W60m: motions on an older 기준 그림 come first too (the game would show them in the old colours).
+        const motionButton = motionFirst ? <button type="button" className="btn-primary" onClick={p.onMotions}>동작 만들기</button>
+          : old ? <button type="button" className="btn-primary" onClick={p.onMotions}>동작 화면 열기</button> : null
+        const motionLine = motionFirst ? <p className="hint">확정한 동작이 아직 없습니다. 지금 보내면 서 있는 그림만 게임에 갑니다. 동작을 확정한 뒤 보내도 됩니다.</p>
+          : old ? <p className="hint">{oldMotions.join(', ')}{wordJosa(oldMotions.at(-1)!, '은', '는')} {stage.def.label} 앞 판으로 만든 동작입니다. 동작 화면의 「새 기준으로 다시 짓기」로 새 판에서 다시 지을 수 있습니다.</p> : null
+        const askLine = askOld && old && !sent ? (
+          <div className="todo-next-buttons" role="group" aria-label="옛 기준 동작과 함께 보내기">
+            <p className="hint hint-warn">{oldMotions.join(', ')}{wordJosa(oldMotions.at(-1)!, '은', '는')} 옛 기준 그림입니다. 그대로 보내면 게임에서 동작마다 그림이 달라 보입니다.</p>
+            <button type="button" className="btn" disabled={p.busy} onClick={() => { setAskOld(false); void sendToGame() }}>그대로 보내기</button>
+            <button type="button" className="btn" onClick={() => { setAskOld(false); p.onMotions() }}>동작 먼저 고치기</button>
+          </div>
+        ) : null
         const why = sent ? null : stage.sendWhy ? stage.sendWhy
           : gameError ? `내보내기 상태를 읽지 못했습니다(${gameError}). 위의 「다시 읽기」를 눌러 주세요.`
           : game ? null : '내보내기 상태를 읽는 중입니다…'
         return (
-          <NextAction title={sendCardTitle(!!sent, motionFirst)}
+          <NextAction title={old ? oldMotionsText(oldMotions) : sendCardTitle(!!sent, motionFirst)}
             text={sent ? SENT_SUCCESS
               : `${sendable.version}판을 게임에 보냅니다. 에셋 전체를 내보내기 폴더에 씁니다.${game?.exported ? ` 이 에셋을 ${game.exported.exportVersion + 1}번째로 보냅니다.` : ''}`}>
             {sent && graph.kind !== 'effect' ? (
@@ -1151,13 +1166,14 @@ function StageBody(p: BodyProps): React.JSX.Element {
               <div className="todo-next-buttons">
                 {following ? <button type="button" className={sent ? 'btn-primary' : 'btn'} onClick={() => p.onStage(following.def.id)}>다음 단계로 · {following.def.label}</button> : motionButton}
                 {sent ? <button type="button" className="btn" disabled>보냄</button>
-                  : <button type="button" className={motionFirst ? 'btn' : 'btn-primary'} disabled={why !== null || p.busy} onClick={() => void sendToGame()}>게임에 보내기</button>}
+                  : <button type="button" className={motionFirst || old ? 'btn' : 'btn-primary'} disabled={why !== null || p.busy || askLine !== null} onClick={() => old ? setAskOld(true) : void sendToGame()}>게임에 보내기</button>}
               </div>
             )}
             {motionLine}
+            {askLine}
             {why ? <p className="hint hint-warn">{why}</p> : null}
             {sendError?.version === sendable.version ? <p className="hint hint-warn" role="alert">{sendError.text}</p> : null}
-            {sent && graph.kind === 'effect' ? <EffectSendNext showInstall={false} /> : null}
+            {sent && graph.kind === 'effect' ? <EffectSendNext showInstall={false} again={sent > 1} /> : null}
             {!sent && graph.kind === 'effect' && game ? <EffectSendTodo root={root} assetId={assetId} version={sendable.version} defaultGameId={game.gameId} /> : null}
           </NextAction>
         )
@@ -1578,7 +1594,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
               // 판단 1: no question before sending (it only writes the export folder); after it, where it went and what is next.
               // M47: once sent, 「폴더 열기」 sits on the button row beside 「보냄」.
               extra={sendable.exportVersion && graph.kind !== 'effect' ? <OpenFolderButton root={root} assetId={assetId} onError={setFolderError} /> : null}
-              after={sendable.exportVersion ? graph.kind === 'effect' ? <EffectSendNext showInstall={false} /> : null
+              after={sendable.exportVersion ? graph.kind === 'effect' ? <EffectSendNext showInstall={false} again={sendable.exportVersion > 1} /> : null
                 : graph.kind === 'effect' && game ? <EffectSendTodo root={root} assetId={assetId} version={sendable.version} defaultGameId={game.gameId} /> : null}
               why={sendable.exportVersion
                 ? SENT_SUCCESS

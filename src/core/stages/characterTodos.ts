@@ -211,10 +211,11 @@ async function motionTodos(asset: AssetHandle, { stage, settings }: Awaited<Retu
         group: { key: `shape:${remedy}`, label: '꺾여서 다시 그릴 부위' } })
     }
   }
-  // A confirmed motion keeps its draft: its old checks and notices have nothing left to do.
+  // A confirmed motion keeps its draft: its old checks and notices have nothing left to do. W60m (audit-w60k 하 1): nor
+  // the 「꺾여서 다시 그릴 부위」 the person confirmed as drawn (not a must-fix of a confirmed 판).
   const latest = await stage.latestVersion()
   const confirmed = !!draft && latest?.documentHash === documentHash(draft.document)
-  const open = confirmed ? rows.filter((row) => row.status !== 'notice' && row.focus.kind !== 'check' && row.id !== `${stage.stageId}:review-no`) : rows
+  const open = confirmed ? rows.filter((row) => row.status !== 'notice' && row.focus.kind !== 'check' && row.focus.kind !== 'shape' && row.id !== `${stage.stageId}:review-no`) : rows
   if (latest?.pictureIssueOverride) open.push({
     ...base, id: `${stage.stageId}:picture-override:v${latest.version}`, status: 'notice',
     problem: `${latest.version}판에 그림 검사 지적 ${latest.pictureIssueOverride.count}건을 남긴 채 확정했습니다.`,

@@ -9,6 +9,7 @@ export function motionConfirmWhy(view: MotionView, runWhy: string | null): strin
   if (view.confirmedSame && view.version !== null) return `${view.version}판으로 확정했습니다. 컷을 고치면 다시 확정할 수 있습니다.`
   if (runWhy) return runWhy
   if (view.needsSourceChoice) return '위에서 기준 그림을 먼저 골라 주세요.'
+  if (view.handConflicts?.length) return '위에서 손질과 새 기준이 겹치는 칸을 먼저 골라 주세요.'
   if (!view.review) return '그림 검토를 받으면 확정할 수 있습니다.'
   if (view.review.measurements.some(({ top }) => top === null)) return '빈 컷을 채운 뒤 검토를 다시 받아 주세요.'
   if (view.model?.blocks.length) return '계획 검사에서 막힌 곳이 있어 확정할 수 없습니다.'

@@ -25,6 +25,8 @@ export interface AssetRow {
   palette?: string | null
   /** M6a. The kind id (`character`, `item`…), for lists that pick assets of one kind (들 캐릭터). */
   kind?: string
+  /** W60m. Confirmed motions built on an older 기준 그림 than the newest (their names); absent when none. */
+  oldMotions?: string[]
 }
 
 export interface LibraryView {
@@ -166,6 +168,8 @@ export interface EffectSendRow extends EffectSendEntry {
   latestVersion: number | null
   newerPublishedVersion: number | null
   alreadySent: boolean
+  /** W60m: some 판 of this effect went to the game before (a skill may already have it attached). */
+  sentBefore: boolean
   sheet: import('./kinds').EffectJson['sheet'] | null
   /** M38: what a layered effect sends and the check rows the send dialog shows (m38-effect-layers.md 4절). */
   layered?: LayeredEffectSendInfo | null
