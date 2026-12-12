@@ -104,13 +104,22 @@ describe('mannequin templates', () => {
 })
 
 describe('mannequin projection', () => {
-  it('gives the same mask and joints for the same input', () => {
+  it('keeps the mask stable and projects the standing joints to their expected cells', () => {
     const f = fit('quadruped', { rest: { 'fl_l_up.raise': 20, 'tail_1.raise': 30 }, view: { azimuth: 315, elevation: 30 } })
     const a = partMask(f, posedModel(f), 48, 48)
     const b = partMask(f, posedModel(structuredClone(f)), 48, 48)
     expect(Buffer.from(a.cells).equals(Buffer.from(b.cells))).toBe(true)
-    expect(projectJoints(f, posedModel(f))).toEqual(projectJoints(f, posedModel(f)))
     expect(a.cells.some((c) => c > 0)).toBe(true)
+
+    const front = fit('humanoid', { view: { azimuth: 0, elevation: 0 }, scale: 32 })
+    const joints = projectJoints(front, posedModel(front)).filter(({ kind }) => kind === 'joint')
+    // In the v1 geometry (raw height 1.06), the pelvis is at (0, 0.48) and the shoulders at (±0.16, 0.804).
+    // Scale by 32 / 1.06 and project from (24, 46), with y increasing downward, then round down to cells.
+    expect(joints).toEqual(expect.arrayContaining([
+      expect.objectContaining({ part: 'pelvis', x: 24, y: 31 }),
+      expect.objectContaining({ part: 'arm_l_up', x: 28, y: 21 }),
+      expect.objectContaining({ part: 'arm_r_up', x: 19, y: 21 })
+    ]))
   })
 
   it('fits the rest pose over a picture box: same height, bottom on its bottom edge', () => {
