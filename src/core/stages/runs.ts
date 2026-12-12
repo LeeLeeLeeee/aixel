@@ -125,7 +125,7 @@ export function validatePainted(cells: CellPoint[], source: { width: number; hei
  * (an older 04 picked after the model moved on to a newer one). Refused before the run when no 모형 fits that 04;
  * the run still checks the pair (rigStages.setupInputs). Inputs without a 모형 are returned as they are.
  */
-async function withFittedModel(ctx: StageContext, inputs: InputRef[]): Promise<InputRef[]> {
+export async function withFittedModel(ctx: StageContext, inputs: InputRef[]): Promise<InputRef[]> {
   const touch = inputs.find(({ stageId }) => stageId === TOUCH)
   if (!touch || !inputs.some(({ stageId }) => stageId === MANNEQUIN_STAGE)) return inputs
   const models = new StageStore<PixelDocument>(ctx.asset, MANNEQUIN_STAGE)

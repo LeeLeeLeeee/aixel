@@ -36,6 +36,13 @@ import { putTileMotionPattern, setTileMotion, setTilesetMotion, takeMaterialPatt
 import type { TileMotion } from '../shared/tileKinds'
 import { ADD_DIRECTIONS_IPC, ADD_MANNEQUIN_IPC, ADD_PART_RIG_IPC, PASS_RIG_LOOK_IPC, RIG_WEAPON_IPC, STAGE_IPC, type PassRigLookRequest, type StageResult, type StageTarget, type StageView, type UpstreamChoice } from '../shared/stages'
 import { setCutDurations } from '../core/effectFrames'
+import { rigChainBehind, runRigChain } from '../core/stages/rigChain'
+import { RIG_CHAIN_IPC, type RigChainRequest, type RigChainRunResult, type RigChainStage } from '../shared/rigChain'
+import { MANNEQUIN_STAGE } from '../shared/mannequin'
+import { wordJosa } from '../shared/korean'
+
+/** W60l: the script stages whose 「다시 시작」 runs right away. */
+const AUTO_RESTART_STAGES = new Set(['05-joints', '06-parts'])
 
 type AssetTarget = Omit<StageTarget, 'stageId'>
 
@@ -424,9 +431,34 @@ export function registerStageIpc(): void {
   ipcMain.handle(STAGE_IPC.setCutDurations, (_event, target: StageTarget, durations: Record<string, number>, hash: string) =>
     act(target, () => setCutDurations(target, durations, hash))
   )
-  ipcMain.handle(STAGE_IPC.chooseUpstream, (_event, target: StageTarget, id: string, choice: UpstreamChoice, pick?: PictureSetPick) =>
-    act(target, () => chooseUpstream(target, id, choice, pick))
-  )
+  ipcMain.handle(STAGE_IPC.chooseUpstream, (_event, target: StageTarget, id: string, choice: UpstreamChoice, pick?: PictureSetPick) => {
+    let message: string | null = null
+    return act(target, async () => {
+      const stage = await chooseUpstream(target, id, choice, pick)
+      // W60l (audit-w60k 중 2): on 관절 and 부위, 「다시 시작」 runs the app's script right away, as confirming 픽셀 queues 정리.
+      if (choice !== 'restart' || !AUTO_RESTART_STAGES.has(target.stageId) || !stage.restartPending || !runs || runs.active(target)) return stage
+      const queued = await runs.start({
+        target, task: { kind: 'redo', redo: { kind: 'restart', reason: null } },
+        worker: { type: 'app', job: 'script', name: stage.def.label }, seenDraftHash: stage.draft?.documentHash ?? null
+      }).catch((error: unknown) => ({ ok: false as const, error: messageOf(error) }))
+      message = queued.ok ? `새 앞 판으로 ${stage.def.label}${wordJosa(stage.def.label, '을', '를')} 다시 만듭니다.` : `${stage.def.label}${wordJosa(stage.def.label, '을', '를')} 바로 실행하지 못했습니다. ${queued.error}`
+      return openStage(target)
+    }, () => message)
+  })
+  ipcMain.handle(RIG_CHAIN_IPC.behind, async (_event, target: AssetTarget): Promise<RigChainStage[]> =>
+    rigChainBehind(target.root, target.assetId).catch(() => []))
+  ipcMain.handle(RIG_CHAIN_IPC.run, async (_event, request: RigChainRequest): Promise<RigChainRunResult> => {
+    try {
+      for (const stageId of [MANNEQUIN_STAGE, '05-joints', '06-parts']) {
+        if (runs?.active({ root: request.root, assetId: request.assetId, stageId })) throw new Error('모형, 관절, 부위 단계의 실행 결과를 처리한 뒤 이어서 만들어 주세요.')
+      }
+      return { ok: true, result: await runRigChain(request, await getStageRunOptions()) }
+    } catch (error) {
+      return { ok: false, error: messageOf(error) }
+    } finally {
+      notifyStageChanged(request)
+    }
+  })
   ipcMain.handle(STAGE_SETUP_IPC.createCharacter, async (_event, input: Parameters<typeof createCharacter>[1] & { root: string }) => {
     try {
       const { asset, defaults } = await createCharacter(input.root, input)

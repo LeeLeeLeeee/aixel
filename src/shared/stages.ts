@@ -1,3 +1,4 @@
+import type { RigChainRequest, RigChainRunResult, RigChainStage } from './rigChain'
 import type { FinishSettings } from './finish'
 import type { PaletteRef } from './palettes'
 import type { CharacterTodosView } from './characterTodos'
@@ -424,6 +425,8 @@ export interface StageView {
   } | null
   /** Set when `state` is `upstream-changed`. */
   upstream: UpstreamChange[]
+  /** W60l: the person chose 「다시 시작」 from a newer input and that run has not been taken in yet. */
+  restartPending?: boolean
   /** 07 방향: the draft's (or else the latest version's) directions one by one, the base first. */
   directionPictures?: DirectionPicture[] | null
   /** 01 디자인 only. */
@@ -504,6 +507,10 @@ export interface AixelStagesApi {
   /** Called when a stage changed elsewhere (a run, the editor, the CLI). Returns an unsubscribe function. */
   onStageChanged(listener: (stage: StageView) => void): () => void
   passRigLook(target: StageTarget, request: PassRigLookRequest): Promise<StageResult>
+  /** W60l: which of 모형, 관절, 부위 「뒤 단계 이어서 다시 만들기」 would make again now. */
+  rigChainBehind(target: { root: string; assetId: string }): Promise<RigChainStage[]>
+  /** W60l 「뒤 단계 이어서 다시 만들기」. */
+  runRigChain(request: RigChainRequest): Promise<RigChainRunResult>
   /** W56b 05: 「무기 더하기」 (add) or 「무기 빼기」 on the draft the person saw. */
   setRigWeapon(target: StageTarget, request: { documentHash: string; add: boolean }): Promise<StageResult>
   /** Gives the asset a direction set, which adds 07 to its stages. */

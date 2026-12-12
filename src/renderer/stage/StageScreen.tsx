@@ -30,7 +30,7 @@ import { useSceneRender } from '../scene/SceneRenderCard'
 import { renderWithDefaults } from '../scene/renderWithDefaults'
 import { SceneAiRequestCard, SceneResultCard, sceneDetail } from '../scene/SceneAiCards'
 import { MANNEQUIN_STAGE } from '../../shared/mannequin'
-import { confirmText, messageLine, modelLegProblems, nextStep, refText, sendCardTitle, stageSituation, titleLine } from './stageModel'
+import { confirmText, messageLine, missingRequestedWeapon, modelLegProblems, nextStep, refText, sendCardTitle, stageSituation, titleLine } from './stageModel'
 import type { BodyPlanItem } from '../../shared/mannequinLibrary'
 import { DIRECTION_WORDS } from '../scene/sceneValues'
 import type { SceneAiTask, SceneRunAccept } from '../../shared/sceneRuns'
@@ -46,6 +46,7 @@ import { AssetInputsCard } from './AssetInputsCard'
 import { KIND_CARDS, KIND_JUDGED_STAGES } from '../../shared/kinds'
 import { StateChip } from './StateChip'
 import { NextAction, WorkerLine } from './NextAction'
+import { RIG_CHAIN_SCREENS, RigChainCard, useRigChainBehind } from './RigChainCard'
 import { JointOverlay, movedJoints } from './JointOverlay'
 import { wordJosa } from '../../shared/korean'
 import {
@@ -260,6 +261,8 @@ function StageBody(p: BodyProps): React.JSX.Element {
   const characterExtras = !pictureSet && !scene && traits.character
   const partsConfirmed = stages.some(({ def, versions }) => def.id === RIG_STAGES[1] && versions.length > 0)
   const hasMotion = useHasMotion(root, assetId, characterExtras && traits.exportStage && !situation.following)
+  const rigChain = useRigChainBehind(root, assetId, characterExtras && RIG_CHAIN_SCREENS.has(stage.def.id),
+    `${stage.def.id}:${stage.state}:${stage.versions.length}:${stage.draft?.documentHash ?? ''}`)
   const target = useMemo(() => ({ root, assetId, stageId: stage.def.id }), [root, assetId, stage.def.id])
   const stagePage = useRef<HTMLDivElement>(null)
   // M19 검사 켜고 끄기: the asset's settings (asset line), a row just turned off (되돌리기), and 할 일 read again after a change.
@@ -903,7 +906,9 @@ function StageBody(p: BodyProps): React.JSX.Element {
     if (waiting && result) return scriptWaiting || paintRefine ? '' : `AI가 받은 작업본과 다른 칸 ${result.aiCells.length + result.overlaps.length}개`
     if (going && run?.task.kind === 'redo' && run.task.redo.kind === 'painted') return `칠한 곳 ${run.task.redo.cells.length}칸을 보냈습니다 · 끝나면 AI 작업본과 비교합니다`
     if (stripShown && stage.directionPictures) return directionSummary(stage.directionPictures)
-    if (diff && compare) return `${compareLabel.replace(/^이전 판 /, '')}${wordJosa(compareLabel, '과', '와')} 다른 칸 ${diff.length.toLocaleString()}개`
+    // W60l (하 1): the 모형 draft's picture has the model drawn over it; against 손질 the core's count (the picture only) is the one.
+    const count = stage.def.id === MANNEQUIN_STAGE && compare?.kind === 'input' && stage.draft ? stage.draft.changedCells : diff?.length
+    if (diff && compare && count !== undefined) return `${compareLabel.replace(/^이전 판 /, '')}${wordJosa(compareLabel, '과', '와')} 다른 칸 ${count.toLocaleString()}개`
     return ''
   })()
 
@@ -961,7 +966,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
     : aiJoints ? 'AI가 관절을 놓는 중' : `${workerLabel(r.worker)}가 작업본의 사본에서 고치는 중`
   // M20 5: the run taken as an underlay this visit; 「할 일」 then leads to the editor to paint over it.
   const underlaid = underlayRun && !run ? runs.find((item) => item.runId === underlayRun && item.state === 'done' && item.decision === 'accepted') ?? null : null
-  const step = nextStep(situation, { result, resultError, jointsRun, renderEmpty: sceneRender.empty, underlaid, canEdit: !!onEditor, hasMotion })
+  const step = nextStep(situation, { result, resultError, jointsRun, renderEmpty: sceneRender.empty, underlaid, canEdit: !!onEditor, hasMotion, rigChain })
   const { following } = situation
   // The words and buttons of the step; which step it is (and whether its button is orange) comes from nextStep.
   const nextNode = ((): React.ReactNode => {
@@ -1070,6 +1075,20 @@ function StageBody(p: BodyProps): React.JSX.Element {
       }
       case 'confirm': {
         const { justTaken } = step
+        const weapon = missingRequestedWeapon(stage)
+        if (weapon && stage.draft) {
+          const seen = stage.draft.documentHash
+          const addWeapon = () => void once(async () => p.applyStage(await window.aixelStages.setRigWeapon(target, { documentHash: seen, add: true }), stage.def.id))
+          return (
+            <NextAction title={`${weapon}${wordJosa(weapon, '을', '를')} 찾지 못했습니다`}
+              text={`요청 글에는 ${weapon}${wordJosa(weapon, '이', '가')} 있지만 그림의 손에서 찾지 못했습니다. 「무기 더하기」로 손 끝에 무기 뼈를 만든 뒤 아래 「무기」 칸에서 두 점을 끌어 맞추세요. 무기 없이 확정하면 동작에 무기 끝이 없습니다.`}>
+              <div className="todo-next-buttons">
+                <button type="button" className="btn-primary" disabled={p.busy || going} onClick={addWeapon}>무기 더하기</button>
+                <button type="button" className="btn" disabled={p.busy || going} onClick={() => void confirm()}>무기 없이 확정</button>
+              </div>
+            </NextAction>
+          )
+        }
         return (
           <NextAction title={justTaken ? '작업본에 넣었습니다' : scene && !latest ? '기본값 그대로 확정해도 됩니다' : '확정할 차례입니다'}
           text={`${justTaken ? `실행 ${justTaken.number} 결과가 작업본에 들어갔습니다. ` : ''}${scene ? `${latest ? confirmWords : '바꿀 것이 있으면 편집기에서 고친 뒤 확정합니다.'}${sceneLeft.length ? ` 렌더까지 남은 확정 ${sceneLeft.length}번 · ${sceneLeft.map((id) => (p.labels.get(id) ?? id).replace(/^\d+\s*/, '')).join(', ')}` : ''}` : confirmWords}`}>
@@ -1096,6 +1115,19 @@ function StageBody(p: BodyProps): React.JSX.Element {
         </NextAction>
         )
       }
+      case 'restart-run': return (
+        <NextAction title="새 앞 판으로 다시 만들 차례입니다"
+          text={`고른 새 앞 판에서 ${stage.def.label}${wordJosa(stage.def.label, '을', '를')} 처음부터 다시 만듭니다. 지금 작업본은 기록에 남습니다.`}>
+          <div className="todo-next-buttons">
+            <button type="button" className="btn-primary" disabled={p.busy || sendWhy !== null} onClick={() => void send({ kind: 'redo', redo: { kind: 'restart', reason: null } })}>실행</button>
+          </div>
+          {sendWhy ? <p className="hint hint-warn">{sendWhy}</p> : null}
+          {workerLine}
+        </NextAction>
+      )
+      case 'rig-chain': return (
+        <RigChainCard root={root} assetId={assetId} behind={step.behind} busy={p.busy} setBusy={p.setBusy} onStage={(id, note) => p.onStage(id, note)} />
+      )
       case 'send': {
         // M20 3: 게임에 보내기 is the last orange button of 「할 일」, not a card fixed at the bottom.
         const { version: sendable, sent, motionFirst } = step
@@ -1135,10 +1167,12 @@ function StageBody(p: BodyProps): React.JSX.Element {
         return (
           <NextAction title={`${stage.def.label} ${latest.version}판을 확정했습니다`}
             text={renderDone ? '다음 단계가 이 판으로 시작합니다. 이 렌더로 픽셀 캐릭터를 만들려면 그림 아래에서 방향과 컷을 고르고 「이 그림으로 픽셀 캐릭터 만들기」를 누르세요.'
+              // W60l (하 1): with every later stage confirmed, 「다음 단계로」 opens the last one (where it is sent), so the words say so.
+              : following?.state === 'confirmed' ? `뒤 단계도 모두 확정돼 있습니다. 게임에 보내는 곳은 ${following.def.label} 단계입니다.`
               : following ? `다음 단계가 이 판으로 시작합니다. 다음은 ${following.def.label} 단계입니다.` : '이 단계에서 할 일은 끝났습니다.'}>
             {following ? (
               <div className="todo-next-buttons">
-                <button type="button" className={renderDone ? 'btn' : 'btn-primary'} onClick={() => p.onStage(following.def.id)}>다음 단계로 · {following.def.label}</button>
+                <button type="button" className={renderDone ? 'btn' : 'btn-primary'} onClick={() => p.onStage(following.def.id)}>{following.state === 'confirmed' ? `${following.def.label} 단계로` : `다음 단계로 · ${following.def.label}`}</button>
               </div>
             ) : null}
           </NextAction>
