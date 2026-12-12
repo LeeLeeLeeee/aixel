@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { isLayerPaintStage, parseLayerPaintStage, TILE_MOTION_PAINT } from '../shared/layered/paint'
 import { TILESET_MOTION_STAGE } from '../shared/tileKinds'
 import type { CharacterTodo, TodoFocus } from '../shared/characterTodos'
@@ -172,13 +172,19 @@ function ScreenOf({ result, setResult, screen, setScreen, pathDirty }: {
   const library = result?.ok ? result.library : null
   const root = library?.root ?? null
   const refresh = useProfileRefresh(root)
-  useEffect(() => {
-    let live = true
+  // 끝 확인 2: only the newest read of the library is shown. An older read answering later (one started before a
+  // stage was confirmed) would put back old rows, such as 0 motions on an older 기준 그림 right after 부위 was confirmed.
+  const reads = useRef(0)
+  const readLibrary = useCallback((): void => {
+    const seq = ++reads.current
     void window.aixel.currentLibrary().then((reply) => {
-      if (live) setResult(reply)
+      if (seq === reads.current) setResult(reply)
     })
-    return () => { live = false }
-  }, [refresh, setResult])
+  }, [setResult])
+  useEffect(() => {
+    readLibrary()
+    return () => { reads.current += 1 }
+  }, [refresh, readLibrary])
   useEffect(() => {
     if (!root) return
     window.aixelStageSetup.watchProfiles(root)
@@ -189,7 +195,7 @@ function ScreenOf({ result, setResult, screen, setScreen, pathDirty }: {
   const bodies = useBodyPlans(root, refresh)
   const toLibrary = (): void => {
     setScreen({ kind: 'library' })
-    void window.aixel.currentLibrary().then(setResult)
+    readLibrary()
   }
   const open = (t: OpenTarget): void => {
     if (t.stageId === EFFECT_VALUES_STAGE) return setScreen({
@@ -226,7 +232,7 @@ function ScreenOf({ result, setResult, screen, setScreen, pathDirty }: {
       onDirty={(dirty) => { pathDirty.current = dirty }} onClose={() => setScreen(back)}
       onAttached={async (attached) => {
         if (attached.target.kind === 'valueLayer' && attached.target.assetId === null) {
-          void window.aixel.currentLibrary().then(setResult)
+          readLibrary()
           const request = attached.target.newEffect?.request
           const note = request ? await startRequestedValueCandidates(library.root, attached.ownerId, request) : undefined
           open({ assetId: attached.ownerId, stageId: EFFECT_VALUES_STAGE, note })

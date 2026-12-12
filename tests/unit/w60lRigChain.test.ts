@@ -96,9 +96,9 @@ describe.skipIf(!process.env.AIXEL_TEST_PYTHON)('W60l 뒤 단계 이어서 다�
   const STRIDE = { 'arm_l_up.raise': 25, 'arm_r_up.raise': -25, 'leg_l_up.raise': 20, 'leg_r_up.raise': -20, 'leg_l_lo.bend': 15, 'leg_r_lo.bend': 15 }
 
   /** A 모형 character made up to 부위 v1 by the app's scripts, as the person would. */
-  async function madeCharacter(edit?: (joints: StageStore<PixelDocument>) => Promise<void>, mannequin = true) {
+  async function madeCharacter(edit?: (joints: StageStore<PixelDocument>) => Promise<void>, mannequin = true, request = '오른쪽을 보는 사람') {
     const lib = await tempLibrary()
-    const { asset } = await createCharacter(lib.root, { name: '녹 병정', request: '오른쪽을 보는 사람', gameId: null, partRig: 'biped', mannequin })
+    const { asset } = await createCharacter(lib.root, { name: '녹 병정', request, gameId: null, partRig: 'biped', mannequin })
     const target = (stageId: string): StageTarget => ({ root: lib.root, assetId: asset.meta.assetId, stageId })
     const fit: MannequinFit = { ...initialFit('humanoid', { azimuth: 270, elevation: 0 }, box()), rest: STRIDE }
     const picture = guideImage(fit, fit.rest, 64, 64, { joints: false })
@@ -228,6 +228,17 @@ describe.skipIf(!process.env.AIXEL_TEST_PYTHON)('W60l 뒤 단계 이어서 다�
     expect(kept.kind === 'done' || (kept.kind === 'stopped' && kept.stageId === JOINTS)).toBe(true)
     const skeleton = (doc: PixelDocument) => (doc.layers.find(({ kind }) => kind === 'rig-part') as { skeleton?: unknown } | undefined)?.skeleton
     expect(skeleton((await joints.readDraft()).document)).toEqual(skeleton(before.document))
+  })
+
+  it('끝 확인 1: 요청 글의 무기를 새 그림에서 못 찾으면 관절을 확정하지 않고 묻고, 「무기 없이 이어 가기」로 이어 갑니다', async () => {
+    const { lib, asset } = await madeCharacter(undefined, true, '오른손에 단검을 든 오른쪽을 보는 사람')
+    const id = { root: lib.root, assetId: asset.meta.assetId }
+    const asked = await runRigChain(id, { pythonPath })
+    expect(asked).toMatchObject({ kind: 'ask', stageId: JOINTS, keep: '무기 없이 이어 가기', fresh: null, weapon: { name: '단검' } })
+    expect(await versionOf(asset, JOINTS)).toBe(1)
+    expect(await versionOf(asset, MANNEQUIN_STAGE)).toBe(2)
+    expect(await runRigChain({ ...id, withoutWeapon: true }, { pythonPath })).toMatchObject({ kind: 'done' })
+    expect(await versionOf(asset, JOINTS)).toBe(2)
   })
 })
 

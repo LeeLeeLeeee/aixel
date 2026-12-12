@@ -1189,6 +1189,9 @@ function StageBody(p: BodyProps): React.JSX.Element {
       }
       case 'confirmed': {
         const { latest, renderDone } = step
+        // 끝 확인 1: 관절 kept without the request's weapon still says so here (a plain button: it was chosen before).
+        const weapon = traits.joints ? missingRequestedWeapon(stage) : null
+        const seen = stage.draft?.documentHash
         return (
           <NextAction title={`${stage.def.label} ${latest.version}판을 확정했습니다`}
             text={renderDone ? '다음 단계가 이 판으로 시작합니다. 이 렌더로 픽셀 캐릭터를 만들려면 그림 아래에서 방향과 컷을 고르고 「이 그림으로 픽셀 캐릭터 만들기」를 누르세요.'
@@ -1199,6 +1202,14 @@ function StageBody(p: BodyProps): React.JSX.Element {
               <div className="todo-next-buttons">
                 <button type="button" className={renderDone ? 'btn' : 'btn-primary'} onClick={() => p.onStage(following.def.id)}>{following.state === 'confirmed' ? `${following.def.label} 단계로` : `다음 단계로 · ${following.def.label}`}</button>
               </div>
+            ) : null}
+            {weapon && seen ? (
+              <>
+                <p className="hint">요청 글의 {weapon}{wordJosa(weapon, '을', '를')} 그림의 손에서 찾지 못해 이 판에는 무기 뼈가 없습니다.</p>
+                <div className="todo-next-buttons">
+                  <button type="button" className="btn" disabled={p.busy || going} onClick={() => void once(async () => p.applyStage(await window.aixelStages.setRigWeapon(target, { documentHash: seen, add: true }), stage.def.id))}>무기 더하기</button>
+                </div>
+              </>
             ) : null}
           </NextAction>
         )

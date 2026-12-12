@@ -12,7 +12,8 @@ import { hashJson } from '../hash'
 import { writeJsonAtomic } from '../fsx'
 import { inputKey } from '../kinds/tileRegistry'
 import { MANNEQUIN_STAGE } from '../../shared/mannequin'
-import type { RigChainChoice, RigChainRequest, RigChainResult, RigChainStage } from '../../shared/rigChain'
+import { missingRequestedWeapon, type RigChainChoice, type RigChainRequest, type RigChainResult, type RigChainStage } from '../../shared/rigChain'
+import { wordJosa } from '../../shared/korean'
 import type { StageTarget, StageView } from '../../shared/stages'
 import type { RunStartRequest } from '../../shared/runs'
 import { JOINTS, PARTS, TOUCH, stageAsset, stageContext } from './character'
@@ -126,7 +127,7 @@ async function chainModel(target: StageTarget): Promise<RigChainResult | null> {
  * 관절 or 부위 on the newest inputs. `keep`: the hand-edited rig goes on (관절: its skeleton on the new 손질 picture;
  * 부위: its moved cells, cut again from the new 관절); otherwise the script starts again from the inputs.
  */
-async function chainRig(target: StageTarget, choice: RigChainChoice | undefined, options: PrepareStageOptions): Promise<RigChainResult | null> {
+async function chainRig(target: StageTarget, choice: RigChainChoice | undefined, withoutWeapon: boolean, options: PrepareStageOptions): Promise<RigChainResult | null> {
   const id = target.stageId as typeof JOINTS | typeof PARTS
   const ctx = await stageContext(target)
   const stage = store(ctx)
@@ -151,6 +152,14 @@ async function chainRig(target: StageTarget, choice: RigChainChoice | undefined,
   }
   if (id === PARTS) return null
   const view = await openStage(target)
+  // 끝 확인 1: the request's weapon is not in the new picture: asked here, where the hand-edit question is.
+  const weapon = missingRequestedWeapon(view)
+  if (weapon && !withoutWeapon && view.draft) {
+    return {
+      kind: 'ask', stageId: id, keep: '무기 없이 이어 가기', fresh: null, weapon: { name: weapon, draftHash: view.draft.documentHash },
+      text: `요청 글에는 ${weapon}${wordJosa(weapon, '이', '가')} 있지만 새 그림의 손에서 찾지 못했습니다. 「무기 더하기」로 손 끝에 무기 뼈를 만들고 관절 단계에서 두 점을 맞추거나, 무기 없이 관절을 확정하고 이어 갈 수 있습니다.`
+    }
+  }
   const why = stopWhy(view)
   if (why || !view.draft) return { kind: 'stopped', stageId: id, message: `관절 단계에서 멈췄습니다. 작업본은 새로 만들었습니다. ${why ?? '확정할 작업본이 없습니다.'}` }
   await confirmStage(target, view.draft.documentHash)
@@ -183,7 +192,7 @@ export async function runRigChain(request: RigChainRequest, options: PrepareStag
   const made: string[] = []
   for (const stageId of behindIds) {
     const target = { root, assetId, stageId }
-    const stopped = stageId === MANNEQUIN_STAGE ? await chainModel(target) : await chainRig(target, request.choices?.[stageId], options)
+    const stopped = stageId === MANNEQUIN_STAGE ? await chainModel(target) : await chainRig(target, request.choices?.[stageId], !!request.withoutWeapon, options)
     if (stopped) return made.length && stopped.kind === 'stopped' ? { ...stopped, message: `${made.join(', ')}. ${stopped.message}` } : stopped
     if (stageId !== PARTS) {
       const version = (await new StageStore<PixelDocument>(await stageAsset(target), stageId).latestVersion())!.version

@@ -1,4 +1,5 @@
 import { RESTART_RUN_STAGES, type RigChainStage } from '../../shared/rigChain'
+export { missingRequestedWeapon } from '../../shared/rigChain'
 import type { InputVersionRef, StageGraph, StageVersionRow, StageView, UpstreamChange } from '../../shared/stages'
 import type { RunResult, RunView } from '../../shared/runs'
 import { DIRECTIONS_STAGE, RIG_STAGES } from '../../shared/rig'
@@ -278,15 +279,6 @@ export interface NextStepInput {
   oldMotions?: readonly string[]
 }
 
-/**
- * W60l (audit-w60k 중 3): the item the request names that 관절 did not find in the picture (the 「무기」 row's words,
- * rigWeapon.ts), or null. 「할 일」 puts 「무기 더하기」 first and confirming reads 「무기 없이 확정」; it does not stop it.
- */
-export function missingRequestedWeapon(stage: StageView): string | null {
-  const row = stage.checks?.checks.find(({ id, ok }) => id === 'weapon' && !ok)
-  return row?.text.match(/^요청 글에는 든 물건\((.+?)\)이 있지만 그림에서 찾지 못했습니다/)?.[1] ?? null
-}
-
 /** M50: the 모형 checks that stop confirming because the legs do not lie on the picture (the draft's, or the confirmed one's). */
 export function modelLegProblems(stage: StageView): string[] {
   // M50 리뷰 2: checks the confirmed version was confirmed past with a reason are settled while the draft is that version.
@@ -339,7 +331,9 @@ export function nextStep(s: StageSituation, input: NextStepInput): NextStep | nu
     const oldMotions = s.following ? [] : input.oldMotions ?? []
     return { kind: 'send', version: s.sendable, sent, motionFirst, oldMotions, primary: !sent || !!s.following || motionFirst || oldMotions.length > 0, edit: false }
   }
-  if (s.sameAsLatest && s.latest) {
+  // 끝 확인 1: a run whose result is the newest version as it is (the draft matches it, though it is 「검토」): the
+  // same card as a confirmed stage, so 「할 일」 is not empty.
+  if ((s.sameAsLatest || (s.isLatest && stage.state === 'review' && !s.going && !s.waiting)) && s.latest) {
     // 04 렌더: the screen's orange button is 「이 그림으로 픽셀 캐릭터 만들기」 under the picture.
     const renderDone = traits.sceneRender
     return { kind: 'confirmed', latest: s.latest, renderDone, primary: !!s.following && !renderDone, edit: false }

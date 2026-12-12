@@ -183,3 +183,10 @@ describe('W60l 리뷰 고침: 이어 만들기 질문과 「다시 시작」 실
     expect(nextStep(s, { ...none, rigChain: ['05-joints', '06-parts'], rigChainAsked: '05-joints' })).toMatchObject({ kind: 'rig-chain', primary: true })
   })
 })
+
+describe('끝 확인 1: 다시 요청한 결과가 지난 판과 같을 때', () => {
+  it('작업본이 마지막 판과 같은 「검토」 상태여도 할 일이 비지 않습니다', () => {
+    const s = situation(view(JOINTS, { state: 'review', versions: [version(3)], draft: draft('h3', { matchesLatest: true }) }))
+    expect(nextStep(s, none)).toMatchObject({ kind: 'confirmed' })
+  })
+})
