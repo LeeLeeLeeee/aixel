@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { CharacterTodo, TodoFocus } from '../../shared/characterTodos'
 import { CharacterTodos, useCharacterTodos } from './CharacterTodos'
 import { TilesetRebuildCard } from './kinds/TilesetRebuildCard'
+import { PropCanvasCard } from './kinds/PropCanvasCard'
 import { SENT_SUCCESS, sendCount, type AssetGameInfo } from '../../shared/api'
 import { OpenFolderButton, SentNext } from '../common/SentNext'
 import { EffectSendDialog, EffectSendNext, EffectSendTodo } from '../effects/EffectSendDialog'
@@ -1531,6 +1532,10 @@ function StageBody(p: BodyProps): React.JSX.Element {
               onDurations={(durations) => void editTile((hash) => window.aixelStages.setCutDurations(target, durations, hash))} />
           ) : null}
           <AssetInputsCard root={root} inputs={stage.assetInputs ?? []} changes={stage.upstream} why={stage.heldWhy ?? rigBusyWhy} onChoose={choose} />
+          {stage.propCanvas ? (
+            <PropCanvasCard key={assetId} target={target} view={stage.propCanvas} draftHash={stage.draft?.documentHash ?? null}
+              why={stage.heldWhy ?? rigBusyWhy ?? (p.busy ? '처리하는 중입니다…' : null)} onOpen={p.onStage} />
+          ) : null}
           <div ref={checksPanel} tabIndex={-1}>
             <ChecksCard stage={stage} folded={traits.character} selected={checks.selected}
               inTodo={todos.groups.some(({ rows }) => rows.some((row) => row.stageId === stage.def.id && row.focus.kind === 'check'))} onSelect={(id) => {

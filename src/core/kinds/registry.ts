@@ -15,6 +15,7 @@ import type { GameProfile } from '../profile'
 import type { AssetPaletteSnapshot } from '../../shared/palettes'
 import type { EffectLayeredRequest, LayeredRequest } from '../../shared/layered/types'
 import type { InputRef, VersionFile } from '../stage'
+import type { PropCanvasChange } from '../../shared/propCanvas'
 import { defaultsFor } from '../stages/character'
 import {
   EFFECT_FINISH_STAGE, EFFECT_FRAMES_STAGE, ITEM_FINISH_STAGE, ITEM_POSES_STAGE, KIND_STAGE_LABELS, PROP_FINISH_STAGE, PROP_LAYERS_STAGE,
@@ -27,7 +28,10 @@ type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false
 /** Fails to compile when `ASSET_KINDS` (core) and `KindId` (shared) drift apart. */
 export const KIND_IDS_MATCH: Same<AssetKind, KindId> = true
 
-/** `assets/<assetId>/kind-request.json`: what the stages of an item, prop or effect read. Written once, at 새 에셋. */
+/**
+ * `assets/<assetId>/kind-request.json`: what the stages of an item, prop or effect read. Written at 새 에셋; a prop's
+ * size (`settings.prop`, `defaults.canvas`) changes again with 「그림판 크기 바꾸기」 on its 손질 (W61c, `canvasChanges`).
+ */
 export interface KindRequestFile {
   schemaVersion: 1
   request: string
@@ -47,6 +51,8 @@ export interface KindRequestFile {
    * by `settings.kind`. Absent on one-picture props and on other effects.
    */
   layered?: LayeredRequest | EffectLayeredRequest
+  /** W61c: each 「그림판 크기 바꾸기」 of a prop, oldest first; absent before the first. */
+  canvasChanges?: PropCanvasChange[]
 }
 
 /** What one kind gives the app base. The base looks the entry up by `meta.kind`; nothing else compares kinds. */

@@ -1,4 +1,6 @@
 import { rebuildTileset, TILESET_REBUILD_STAGES } from '../core/stages/rebuildTileset'
+import { resizePropCanvas } from '../core/stages/propResize'
+import type { PropCanvasSide, PropCanvasSize } from '../shared/propCanvas'
 import { listCharacterTodos } from '../core/stages/characterTodos'
 import { changeTileVariant, previewTileTransform, transformTile } from '../core/stages/tileEdits'
 import type { TileTransform } from '../shared/tileKinds'
@@ -26,7 +28,7 @@ import { STAGE_SETUP_IPC, type AixelStageSetupApi, type StagePythonStatus, type 
 import { findTool, listAccounts, toolEnv, withAccount } from './runner/executable'
 import { resizeLayerPicture } from '../core/layerPictureSize'
 import { applyLayerPicture, drawLayerPictures } from '../core/ai/layerPictures'
-import { stageAsset } from '../core/stages/character'
+import { TOUCH, stageAsset } from '../core/stages/character'
 import { framePng } from '../core/kinds/run'
 import type { PixelDocument } from '../core/methods/pixel/document'
 import type { LayerPictureRequest, LayerPictureResize, LayerPictureResult, LayerPictureSelection } from '../shared/layered/pictureRequests'
@@ -306,6 +308,16 @@ export function registerStageIpc(): void {
         }
       }
       return { ok: true, result: await rebuildTileset(target, await getStageRunOptions(), allowed ?? [], guard) }
+    } catch (error) {
+      return { ok: false, error: messageOf(error) }
+    }
+  })
+  ipcMain.handle(STAGE_IPC.resizePropCanvas, async (_event, target: AssetTarget, size: PropCanvasSize, side: PropCanvasSide, hash: string, allowCut: boolean) => {
+    try {
+      if ([TOUCH, PROP_FINISH_STAGE].some((stageId) => runs?.active({ ...target, stageId }))) throw new Error('손질과 마무리의 실행을 마친 뒤 그림판 크기를 바꿔 주세요.')
+      const result = await resizePropCanvas(target, size, side, hash, allowCut)
+      if (result.kind === 'done') notifyStageChanged(target)
+      return { ok: true, result }
     } catch (error) {
       return { ok: false, error: messageOf(error) }
     }

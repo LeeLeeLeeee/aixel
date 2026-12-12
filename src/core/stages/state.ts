@@ -27,12 +27,13 @@ import { directionsLink } from '../exportBundle'
 import { withStageLock } from '../stageLock'
 import { CLEAN, DESIGN, JOINTS, PARTS, PIXEL, TOUCH, directionChoices, directionsModelWhy, isDirectionParts, mannequinProblem, partRigProblem, directionDefaults, readCharacterSpec, stageAsset, stageContext, type StageContext } from './character'
 import { directionInputChange } from './directionParts'
-import { EFFECT_FRAMES_STAGE, ITEM_FINISH_STAGE, ITEM_POSES_STAGE, KIND_DRAFT_FROM_INPUT, KIND_JUDGED_STAGES, PROP_FINISH_STAGE, PROP_LAYERS_STAGE, type KindFinish } from '../../shared/kinds'
+import { EFFECT_FRAMES_STAGE, ITEM_FINISH_STAGE, ITEM_POSES_STAGE, KIND_DRAFT_FROM_INPUT, KIND_JUDGED_STAGES, PROP_FINISH_STAGE, PROP_LAYERS_STAGE, type KindFinish, type PropSettings } from '../../shared/kinds'
 import { framePng } from '../kinds/run'
 import { effectLayersDocument, finishFromLayers, layerBlobs, layerFinishPicture, startingLayers } from '../kinds/layeredStages'
 import type { LayeredDoc } from '../../shared/layered/types'
 import { layeredProblems, parseLayered } from '../../shared/layered/validate'
 import { finishEdit, finishProblem } from '../kinds/finishChanges'
+import { propCanvasShift, propCanvasView, shiftedPropFinish } from '../kinds/propCanvas'
 import { effectFrameCount, effectFramesCheck, finishRunCheck, finishValuesCheck, kindPanelView, posesPointsCheck, readKindRequest, readTileRequest, stageGraph, type KindArtifacts } from './kinds'
 import { body, changedCells, directionPictures, FRAME_SHEET_STAGES, frameSheet, pixelDocument, pngUrl, preview, reference, sheetPreview } from './pictures'
 import { rigStagePicture } from '../methods/pixel/rigOverlay'
@@ -434,7 +435,24 @@ async function judgedOnce(ctx: StageContext): Promise<boolean> {
 
 export async function saveStageArtifacts(ctx: StageContext, doc: PixelDocument, artifacts: StageArtifacts): Promise<void> {
   const judged = documentHash(doc)
-  await writeJsonAtomic(artifactPath(store(ctx), judged), { documentHash: judged, ...artifacts })
+  await writeJsonAtomic(artifactPath(store(ctx), judged), { documentHash: judged, ...artifacts, ...await propJudgedOn(ctx.asset, ctx.id) })
+}
+
+/**
+ * W61c: a prop's 마무리 is judged on its request values too (footprint, 위쪽 여유: the canvas checks), so its saved results
+ * keep them. Two canvas changes can bring back an earlier picture under other values; those results are then not this draft's.
+ */
+async function propJudgedOn(asset: AssetHandle, stageId: string): Promise<{ propSettings?: PropSettings }> {
+  if (stageId !== PROP_FINISH_STAGE) return {}
+  const request = await readKindRequest(asset)
+  return request?.settings.kind === 'prop' ? { propSettings: request.settings.prop } : {}
+}
+
+/** Results saved before W61c carry no values: they still count until the canvas was changed. */
+async function judgedOnOtherProp(asset: AssetHandle, saved: { propSettings?: PropSettings }): Promise<boolean> {
+  const now = (await propJudgedOn(asset, PROP_FINISH_STAGE)).propSettings
+  if (!saved.propSettings) return (await readKindRequest(asset))?.canvasChanges?.length ? true : false
+  return JSON.stringify(saved.propSettings) !== JSON.stringify(now)
 }
 
 /** M41: what a stage's script left for `document` (06 compares with the confirmed version's island). */
@@ -446,7 +464,8 @@ async function readStageArtifacts(stage: StageStore<PixelDocument>, hash: string
   const path = artifactPath(stage, hash)
   const file = await exists(path) ? path : artifactPath(stage, hash, true)
   if (!await exists(file)) return null
-  const saved = await readJson(file) as StageArtifacts
+  const { propSettings, ...saved } = await readJson(file) as StageArtifacts & { propSettings?: PropSettings }
+  if (stage.stageId === PROP_FINISH_STAGE && await judgedOnOtherProp(stage.asset, { propSettings })) return null
   if (file !== path) {
     const removed = saved.checks.filter(({ id }) => outlineCheck.test(id))
     const proposals = new Set(removed.map(({ proposalId }) => proposalId))
@@ -635,6 +654,9 @@ async function startPreview(ctx: StageContext, draft: DraftFile<PixelDocument>):
 export async function viewStage(ctx: StageContext): Promise<StageView> {
   const view = await viewUnheld(ctx)
   if (ctx.id === DESIGN && ctx.asset.meta.kind === 'tileset') view.tilesetUpdates = await tilesetMaterialUpdates(ctx.asset)
+  if (ctx.id === TOUCH && ctx.asset.meta.kind === 'prop') {
+    view.propCanvas = propCanvasView(await readKindRequest(ctx.asset), await store(ctx).latestVersion(), view.draft?.documentHash ?? null)
+  }
   // A migrating asset (m7a-migrate.md 3절): the buttons stay off with the reason, and every write is refused anyway.
   const heldWhy = holdWhy(await readHold(ctx.asset.dir), 'edit')
   return heldWhy ? { ...view, heldWhy, confirmWhy: heldWhy, redoWhy: heldWhy } : view
@@ -1007,8 +1029,11 @@ export async function chooseUpstream(target: StageTarget, inputStageId: string, 
     const newModel = mannequinLayer(doc)
     if (oldModel && newModel) doc = { ...doc, layers: doc.layers.map((layer, i) => i === newModel.index ? { ...newModel.layer, mannequin: structuredClone(oldModel.layer.mannequin) } : layer) }
     // 흠 14: the finishing values (기준점, 반복, 잡는 점, 영역) go on with the new input when they still fit it.
+    // W61c: on a prop whose 손질 canvas changed since, they move with the picture first.
     const panel = ctx.def.kindPanel
-    if (panel && !doc.finish && old?.finish && finishProblem(doc, old.finish, panel) === null) doc = { ...doc, finish: structuredClone(old.finish) }
+    const shift = old?.finish?.kind === 'prop' && ctx.id === PROP_FINISH_STAGE ? propCanvasShift(await readKindRequest(ctx.asset), origin.inputs, inputs) : null
+    const carried = shift && old?.finish?.kind === 'prop' ? shiftedPropFinish(old.finish, shift, doc) : old?.finish
+    if (panel && !doc.finish && carried && finishProblem(doc, carried, panel) === null) doc = { ...doc, finish: structuredClone(carried) }
     // M37 3-3: a new 04 base keeps the layers made on the old one.
     if (ctx.id === PROP_LAYERS_STAGE && old?.layered) doc = { ...doc, layered: structuredClone(old.layered) }
     await store(ctx).replaceDraft(doc, 'human', { inputs, startedFrom: change.latest }, draft)
