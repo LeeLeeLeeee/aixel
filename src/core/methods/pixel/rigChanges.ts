@@ -684,10 +684,10 @@ export function setJoints(doc: PixelDocument, layerId: string, edits: JointEdits
  * W56b 「무기 더하기」·「무기 빼기」 (05): the skeleton with a weapon bone under a hand, or without it (the hand gets its
  * end cell back). Two- and four-legged rigs both: only a body with arm chains has hands to hold one.
  */
-export function setWeaponBone(doc: PixelDocument, layerId: string, edit: { add: Pick<HeldItem, 'hand' | 'grip' | 'tip'> } | { remove: true }): EditChange[] {
+export function setWeaponBone(doc: PixelDocument, layerId: string, edit: { add: Pick<HeldItem, 'hand' | 'grip' | 'tip'> } | { remove: true; handEnd?: Point }): EditChange[] {
   const { index, layer } = rigLayerAt(doc, layerId)
   if (!layer.skeleton) throw new Error('이 레이어에는 관절이 없습니다')
-  const skeleton = 'add' in edit ? addWeaponBone(layer.skeleton, edit.add) : removeWeaponBone(layer.skeleton)
+  const skeleton = 'add' in edit ? addWeaponBone(layer.skeleton, edit.add) : removeWeaponBone(layer.skeleton, edit.handEnd)
   return layerChange(doc, index, { ...layer, skeleton })
 }
 
