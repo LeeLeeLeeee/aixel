@@ -372,7 +372,9 @@ describe('M11f 몸 틀 편집', () => {
       // 이 캐릭터용 몸 틀: a copy confirmed as v1, the 모형 moved onto it in one step.
       const fresh = await openAsset(lib, assetId)
       const own = await copyPlanForCharacter(new StageStore<PixelDocument>(fresh, MANNEQUIN_STAGE), documentHash((await model.readDraft()).document))
-      const ownFit = mannequinLayer((await model.readDraft()).document)!.layer.mannequin
+      const copied = await model.readDraft()
+      const ownFit = mannequinLayer(copied.document)!.layer.mannequin
+      expect((await model.readEdit(copied.history.done.at(-1)!)).reason).toBe('이 캐릭터용 몸 틀 「용 시험 몸」 1판을 만들었습니다')
       expect([ownFit.template, ownFit.templateVersion]).toEqual([own, 1])
       expect((await openBodyPlan(lib, own)).draft.label).toBe('용 시험 몸')
       expect((await openAsset(lib, assetId)).meta.bodyPlan).toEqual({ id, version: 2 })

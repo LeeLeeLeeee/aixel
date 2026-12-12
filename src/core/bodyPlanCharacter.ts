@@ -90,7 +90,7 @@ export async function copyPlanForCharacter(stage: StageStore<PixelDocument>, has
   try {
     const view = await openBodyPlan(asset.lib, id)
     await actBodyPlan(asset.lib, id, { type: 'confirm', hash: view.hash })
-    await moveFit(stage, hash, id, 1, `이 캐릭터용 몸 틀 만들기: ${bodyPlanName(fit)} → ${id} v1`)
+    await moveFit(stage, hash, id, 1, `이 캐릭터용 몸 틀 「${view.draft.label}」 1판을 만들었습니다`)
   } catch (error) {
     // The draft changed in between (or the copy failed): the copy goes, as if the button was never pressed.
     await rm(planDir(asset.lib, id), { recursive: true, force: true })

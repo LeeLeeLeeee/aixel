@@ -5,8 +5,7 @@ import { wordJosa } from '../../shared/korean'
 import { openAsset, type AssetHandle } from '../asset'
 import { exists, readJson, writeJsonAtomic } from '../fsx'
 import { finishedKindPicture } from './pictures'
-import { bakeLayeredProp } from '../layeredBake'
-import { decodePng, encodePng } from '../png'
+import { encodePng } from '../png'
 import type { PixelDocument } from '../methods/pixel/document'
 import { ASSET_INPUTS_FILE, isAssetInputRef, type AssetInputRef, type ReadAssetOutput } from '../kinds/tileRegistry'
 import { TILE_KIND_STAGES } from '../kinds/tileStages'
@@ -40,9 +39,8 @@ export async function assetOutput(source: AssetHandle, stageId: string, document
   if (source.meta.method === 'pixel' && source.meta.kind === 'prop' && stageId === PROP_FINISH_STAGE) {
     const doc = document as PixelDocument
     const request = await readKindRequest(source)
-    const baked = request?.layered ? (await bakeLayeredProp(source, doc, null, true)).picture : null
-    const image = baked ? decodePng(baked) : await finishedKindPicture(source, doc)
-    const blob = await source.blobs.put(baked ?? encodePng(image), 'png')
+    const image = await finishedKindPicture(source, doc)
+    const blob = await source.blobs.put(encodePng(image), 'png')
     return { shape: 'picture-set', set: {
       schemaVersion: 1, view: request?.settings.kind === 'prop' ? request.settings.prop.view : null,
       canvas: { width: image.width, height: image.height }, baseDirection: 'single',

@@ -1792,7 +1792,7 @@ function VersionStrip({ stage, labels, startedPreview, compare, onCompare, locke
         </div>
         <p className="hint">
           {stage.versions.length === 0
-            ? `아직 확정한 판이 없습니다. 고른 시안을 확정하면 ${stage.def.label} v1이 됩니다.`
+            ? `아직 확정한 판이 없습니다. 고른 시안을 확정하면 ${stage.def.label} 1판이 됩니다.`
             : `확정한 판 ${stage.versions.length}개 · 최신 ${stage.versions.at(-1)?.version}판`}
         </p>
       </div>
