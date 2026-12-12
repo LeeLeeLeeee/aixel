@@ -15,7 +15,7 @@ import { partMove, ringValue, rootMove } from '../../shared/mannequinHandles'
 import type { MannequinDocKind, MannequinDocView, MannequinLibraryItem, PreviewModel, SheetClash, SheetSaved } from '../../shared/mannequinLibrary'
 import { angleFrame, parentFrame, posedModel, type PosedModel } from '../../shared/mannequinModel'
 import {
-  EASES, EASE_WORDS, MS_LIMIT, copyToOtherSide, cutPose, cutStarts, flipPose, motionLength, newCutId, otherSideLabel, previewFit,
+  EASES, EASE_WORDS, MS_LIMIT, WEAPON_ANGLE_LIMIT, copyToOtherSide, cutPose, cutStarts, flipPose, motionLength, newCutId, otherSideLabel, previewFit,
   type MotionDoc, type MotionWave, type PoseEntry, type PoseSetDoc
 } from '../../shared/mannequinMotion'
 import { cutRgba, sheetFrame } from '../../shared/mannequinSheet'
@@ -35,6 +35,8 @@ import { wordJosa } from '../../shared/korean'
 const ZOOM_BOX = 200
 /** M15a: values picked from named steps instead of number fields. */
 const MS_STEPS: Step<number>[] = [80, 90, 100, 120, 150, 200].map((n) => ({ text: String(n), value: n }))
+/** W56b: a cut's 무기 각도 from the hand (+ counter-clockwise on screen). */
+const WEAPON_STEPS: Step<number>[] = [-45, -20, 0, 20, 45].map((n) => ({ text: n > 0 ? `+${n}` : String(n), value: n }))
 // 보통 is each default motion's own value (물고기 헤엄 15°, 물결 0.45; 탈것 0.021 키 a cut).
 const WAVE_SIZE: Step<number>[] = [{ text: '작게', value: 8 }, { text: '보통', value: 15 }, { text: '크게', value: 30 }]
 const WAVE_CYCLES: Step<number>[] = [1, 2, 3].map((n) => ({ text: `${n}번`, value: n }))
@@ -423,7 +425,13 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, onBack }: {
   const otherLabel = part ? otherSideLabel(ref, part.id) : null
   const flipWhy = editWhy
   const copyWhy = editWhy ?? (!part ? '부위를 고르면 반대쪽으로 복사합니다.' : !otherLabel ? `${part.label}${wordJosa(part.label, '은', '는')} 가운데 부위라 반대쪽이 없습니다.` : null)
-  const flip = (): void => commitPose(flipPose(ref, current), '좌우 뒤집기')
+  const flip = (): void => {
+    const pose = flipPose(ref, current)
+    // W56b: mirrored, the weapon turns the other way from the hand.
+    const next = motion && cut?.weaponAngle ? withPose(pose) : null
+    if (!next || next.kind !== 'motion' || !cut) return commitPose(pose, '좌우 뒤집기')
+    edit({ ...next, cuts: next.cuts.map((c) => (c.id === cut.id ? { ...c, weaponAngle: -(c.weaponAngle ?? 0) } : c)) }, `${where} · 좌우 뒤집기`)
+  }
   const copy = (): void => {
     if (!part) return
     const next = copyToOtherSide(ref, current, part.id)
@@ -530,6 +538,20 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, onBack }: {
     edit(next, reason)
     if (select !== undefined) setCutId(select)
   }
+  // W56b: only for a character with a weapon part (or a motion that already turns one), since others have no weapon.
+  const showWeapon = !!motion && (!!previewModel?.weapon || motion.cuts.some((c) => c.weaponAngle))
+  const setWeapon = (id: string, angle: number): void => {
+    if (!motion) return
+    const at = motion.cuts.findIndex((c) => c.id === id)
+    const before = motion.cuts[at]
+    if (!before || (before.weaponAngle ?? 0) === angle) return
+    const cuts = motion.cuts.map((c) => {
+      if (c.id !== id) return c
+      const { weaponAngle: _, ...rest } = c
+      return angle ? { ...rest, weaponAngle: angle } : rest
+    })
+    setCuts({ ...motion, cuts }, `컷 ${at + 1} · 무기 각도 ${before.weaponAngle ?? 0}° → ${angle}°`)
+  }
   const setMs = (id: string, ms: number): void => {
     if (!motion) return
     const at = motion.cuts.findIndex((c) => c.id === id)
@@ -563,7 +585,7 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, onBack }: {
   }
   const addCut = (): void => {
     if (!motion || !cut) return
-    const added = { id: newCutId(motion.cuts), label: '', ms: cut.ms }
+    const added = { id: newCutId(motion.cuts), label: '', ms: cut.ms, ...(cut.weaponAngle ? { weaponAngle: cut.weaponAngle } : {}) }
     const list = [...motion.cuts.slice(0, cutIndex + 1), added, ...motion.cuts.slice(cutIndex + 1)]
     setCuts({ ...motion, cuts: list }, `컷 ${cutIndex + 2} 더하기`, added.id)
   }
@@ -632,6 +654,13 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, onBack }: {
         <StepChips key={cut.id} label="시간 ms" steps={MS_STEPS} value={cut.ms} disabledWhy={cutWhy} now={stepFor(MS_STEPS, cut.ms) ? '' : `${cut.ms}ms`}
           onPick={(ms) => setMs(cut.id, ms)} typed={{ min: MS_LIMIT.min, max: MS_LIMIT.max, unit: 'ms', onTyped: (ms) => setMs(cut.id, ms) }} />
       </div>
+      {showWeapon ? (
+        <div className="pm-ms pm-ms-chips" title="쥔 손을 축으로 무기만 돌립니다. 화면에서 반시계 방향이 +입니다. 모형 미리 보기에는 무기가 없어 지은 동작에서 보입니다.">
+          <StepChips key={`weapon-${cut.id}`} label="무기 각도 °" steps={WEAPON_STEPS} value={cut.weaponAngle ?? 0} disabledWhy={cutWhy}
+            now={stepFor(WEAPON_STEPS, cut.weaponAngle ?? 0) ? '' : `${cut.weaponAngle}°`} onPick={(angle) => setWeapon(cut.id, angle)}
+            typed={{ min: WEAPON_ANGLE_LIMIT.min, max: WEAPON_ANGLE_LIMIT.max, unit: '°', onTyped: (angle) => setWeapon(cut.id, angle) }} />
+        </div>
+      ) : null}
       <label className="pm-inline">컷 사이
         <select value={ease} disabled={!!cutWhy || !isKey} aria-label="다음 컷까지"
           onChange={(e) => { const ease = e.target.value as MotionDoc['keys'][string]['ease']; setCuts({ ...motion, keys: { ...motion.keys, [cut.id]: { ...motion.keys[cut.id], ease } } }, `컷 ${cutIndex + 1} 컷 사이 ${EASE_WORDS[ease]}`) }}>

@@ -98,10 +98,11 @@ export function frontHeldArm(plan: RigMotionPlan, skeleton: ArmSkeleton, parts: 
 /** What the motion screen shows: the arm, whether the app guessed it, and the held item's name when known. */
 /**
  * Whether a motion keeps the held arm still: a basic motion made from a 동작 틀 that holds it (걷기, 뛰기, W55b 대기)
- * with its keys not edited by hand. An attack or one keyed by hand moves that arm on purpose (M51 리뷰 2).
+ * with its keys not edited by hand. An attack or one keyed by hand moves that arm on purpose (M51 리뷰 2). W56b: a
+ * weapon angle alone does not move the arm, so it is left out here; the weapon still turns after the arm is held.
  */
 export const holdsArmIn = (doc: MotionDoc): boolean =>
-  !!doc.from && templateById(doc.from.template, doc.from.version)?.holdArm === true && followsValues(doc)
+  !!doc.from && templateById(doc.from.template, doc.from.version)?.holdArm === true && followsValues(doc, false)
 
 export interface HeldArmChoice {
   arm: HeldArm

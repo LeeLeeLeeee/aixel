@@ -24,7 +24,9 @@ import { libraryVersions, readLibraryVersion } from '../mannequinLibrary'
 import { motionFrames } from '../methods/pixel'
 import type { PixelDocument, RigPartLayer, RigShape } from '../methods/pixel/document'
 import { mannequinLayer } from '../methods/pixel/mannequin'
-import { dropToFeet, liftChain, lowerChain, modelPlan, nudgeChain, reachIk, roundPose, shiftCut } from '../methods/pixel/modelPose'
+import {
+  dropToFeet, liftChain, lowerChain, modelPlan, nudgeChain, reachIk, roundPose, shiftCut, turnWeapon, weaponBoneOf, weaponOffNote, weaponTipsOff
+} from '../methods/pixel/modelPose'
 import { findRigLayer } from '../methods/pixel/rigChanges'
 import { documentHash, StageStore, type VersionFile } from '../stage'
 import { withStageLock } from '../stageLock'
@@ -120,6 +122,9 @@ export async function planFromModel(asset: AssetHandle, setup: PixelDocument, fi
     shapes = shapes.filter((group) => !still.includes(group.part))
     projected.notes.push(heldArmNote(held)!)
   }
+  // W56b: the weapon turns from the hand by each cut's 무기 각도, after the held arm (which clears turns under the hand).
+  const weapon = weaponBoneOf(skeleton, layer.parts)
+  rig.poses = turnWeapon(rig.poses, weapon, motion.cuts)
   const plan: MotionPlan & { rig: RigMotionPlan } = { kind: 'rig', rows, rig }
   const folder = await mkdtemp(join(tmpdir(), 'aixel-model-plan-'))
   const blocks: string[] = []
@@ -220,6 +225,8 @@ export async function planFromModel(asset: AssetHandle, setup: PixelDocument, fi
       rig.poses = rig.poses.map((pose, i) => (nudged[i] && after[i]?.bottom !== skeleton.groundY ? before[i] : pose))
     }
     blocks.push(...await blocksIn(asset, setup, plan, motion.cuts, options, folder))
+    const off = weaponTipsOff(skeleton, weapon, rig.poses, setup)
+    if (off.length) projected.notes.push(weaponOffNote(off))
   } finally {
     await rm(folder, { recursive: true, force: true })
   }
@@ -377,7 +384,9 @@ export interface CutDiff {
 
 const cutKey = (doc: MotionDoc, i: number) => hashJson({
   pose: motionPose(previewFit(doc, { azimuth: 270, elevation: 0 }), doc, i),
-  air: doc.cuts[i].air ?? null, ground: motionGround(doc), travel: doc.travel
+  air: doc.cuts[i].air ?? null, ground: motionGround(doc), travel: doc.travel,
+  // W56b: a new 무기 각도 builds the cut again (an old 판 without it reads 0, as before).
+  ...(doc.cuts[i].weaponAngle ? { weapon: doc.cuts[i].weaponAngle } : {})
 })
 
 /**

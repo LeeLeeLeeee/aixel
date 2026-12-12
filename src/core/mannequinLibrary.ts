@@ -100,7 +100,7 @@ export function parseLibraryDoc(value: unknown, what: string): MannequinLibraryD
   } else if (raw.kind === 'motion') {
     const cuts = asArray(raw.cuts, `${what}.cuts`).map((item, i): MotionCut => {
       const c = asRecord(item, `${what}.cuts[${i}]`)
-      return { id: asString(c.id, `${what}.cuts[${i}].id`), label: typeof c.label === 'string' ? c.label : '', ms: finite(c.ms, `${what}.cuts[${i}].ms`), ...(typeof c.air === 'boolean' ? { air: c.air } : {}) }
+      return { id: asString(c.id, `${what}.cuts[${i}].id`), label: typeof c.label === 'string' ? c.label : '', ms: finite(c.ms, `${what}.cuts[${i}].ms`), ...(typeof c.air === 'boolean' ? { air: c.air } : {}), ...(typeof c.weaponAngle === 'number' ? { weaponAngle: c.weaponAngle } : {}) }
     })
     const keys = Object.fromEntries(Object.entries(asRecord(raw.keys, `${what}.keys`)).map(([id, item]): [string, MotionKey] => {
       const k = asRecord(item, `${what}.keys.${id}`)

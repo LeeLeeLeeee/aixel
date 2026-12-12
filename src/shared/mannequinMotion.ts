@@ -39,6 +39,11 @@ export interface MotionCut {
   ms: number
   /** Unset: worked out from the pose (the lowest point more than 2% of the height above the floor). */
   air?: boolean
+  /**
+   * W56b 무기 각도: degrees the weapon part turns from the hand holding it in this cut, + counter-clockwise on screen;
+   * unset is 0 (the weapon follows the hand). Kept on the cut, so moving a cut moves it; cuts between keys keep their own.
+   */
+  weaponAngle?: number
 }
 
 export interface MotionKey {
@@ -84,6 +89,7 @@ export type MannequinLibraryDoc = PoseSetDoc | MotionDoc
 
 export const CUT_LIMIT = { min: 1, max: 24 } as const
 export const MS_LIMIT = { min: 20, max: 60000 } as const
+export const WEAPON_ANGLE_LIMIT = { min: -180, max: 180 } as const
 /** A part (or the whole body) counts as on the floor within this share of the height. */
 export const FLOOR_TOLERANCE = 0.02
 
@@ -235,6 +241,10 @@ export function libraryDocProblem(doc: MannequinLibraryDoc): string | null {
     ids.add(cut.id)
     const ms = msProblem(cut.ms)
     if (ms) return `컷 ${i + 1}: ${ms}`
+    const weapon = cut.weaponAngle
+    if (weapon !== undefined && (typeof weapon !== 'number' || !Number.isFinite(weapon) || weapon < WEAPON_ANGLE_LIMIT.min || weapon > WEAPON_ANGLE_LIMIT.max)) {
+      return `컷 ${i + 1}: 무기 각도는 ${WEAPON_ANGLE_LIMIT.min}–${WEAPON_ANGLE_LIMIT.max}°입니다`
+    }
   }
   if (!doc.keys[doc.cuts[0].id]) return '첫 컷은 키입니다'
   for (const [id, key] of Object.entries(doc.keys)) {

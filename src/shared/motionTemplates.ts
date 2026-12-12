@@ -20,6 +20,8 @@ export interface TemplateValue {
   value: number
   choices?: readonly number[]
   hint?: string
+  /** W56b: what a motion made before this value existed reads (its keys were made without it). Unset: `value`. */
+  missing?: number
 }
 
 export interface MotionTemplate {
@@ -133,7 +135,10 @@ export const MOTION_TEMPLATES: readonly MotionTemplate[] = [
       value('speed', '빠르기', 'ms 한 번', 300, 1200, 20, 520),
       value('raise', '들어 올림', '°', 90, 180, 1, 150, { hint: '오른 위팔을 앞으로 드는 각도입니다. 180°면 머리 위로 똑바로 듭니다' }),
       value('depth', '내려 벰 깊이', '°', 30, 120, 1, 70, { hint: '어깨 높이에서 얼마나 깊이 내려 베는지입니다. 90°면 몸 옆까지 내립니다' }),
-      value('lean', '몸 숙임', '°', 0, 30, 1, 12)
+      value('lean', '몸 숙임', '°', 0, 30, 1, 12),
+      value('weapon', '무기 휘두름', '°', 0, 90, 1, 15, {
+        hint: '들어 올릴 때 무기를 뒤로 젖히고 내려 벨 때 앞으로 꺾는 각도입니다. 무기 부위가 없으면 쓰지 않습니다', missing: 0
+      })
     ]
   },
   {
@@ -193,6 +198,8 @@ interface Made {
   poses: MannequinPose[]
   travel: number
   hit: MotionDoc['hit']
+  /** W56b: each cut's weapon angle (°), when the template turns the weapon. */
+  weapon?: number[]
 }
 
 /**
@@ -231,7 +238,9 @@ function inPlace(id: string, plan: GaitPlan, values: Record<string, number>, bas
       { 'arm_r_up.raise': r(strike / 2 + 10), 'arm_r_up.spread': 10, 'arm_r_lo.bend': 25, 'torso.bend': r(lean / 2), 'torso.twist': 5 }
     ]
     const drops = [0, 0, cells(1), 0]
-    return { poses: standPoses(plan, { leg: basis.leg, base, drops }), travel: 0, hit: { cutId: 'c3', chain: 'arm_r' } }
+    // W56b: the weapon tips back as the arm comes up and snaps forward on the cut (+ counter-clockwise on screen).
+    const swing = values.weapon ?? 0
+    return { poses: standPoses(plan, { leg: basis.leg, base, drops }), travel: 0, hit: { cutId: 'c3', chain: 'arm_r' }, weapon: [0, swing, -swing, 0] }
   }
   const { crouch, reach } = values
   const base: MannequinPose[] = [
@@ -275,7 +284,8 @@ export function templateMotion(template: MotionTemplate, given: Record<string, n
       if (rounded !== 0) pose[key] = rounded
     }
     keys[id] = { pose, ease: 'step' }
-    return { id, label: same ? own[i].label : `${template.name} ${i + 1}/${count}`, ms: Math.max(20, Math.round(ms)) }
+    const weapon = made.weapon?.[i] ?? 0
+    return { id, label: same ? own[i].label : `${template.name} ${i + 1}/${count}`, ms: Math.max(20, Math.round(ms)), ...(weapon ? { weaponAngle: weapon } : {}) }
   })
   return {
     kind: 'motion', name: template.name, template: plan, templateVersion: PLAN_VERSION, cuts, keys, loop: template.loop,
@@ -284,22 +294,25 @@ export function templateMotion(template: MotionTemplate, given: Record<string, n
   }
 }
 
-const shape = (doc: MotionDoc) => JSON.stringify([doc.cuts, doc.keys, doc.travel, doc.loop, doc.hit, doc.template, doc.templateVersion])
+const shape = (doc: MotionDoc, weapon: boolean) =>
+  JSON.stringify([weapon ? doc.cuts : doc.cuts.map(({ weaponAngle: _, ...cut }) => cut), doc.keys, doc.travel, doc.loop, doc.hit, doc.template, doc.templateVersion])
 
 /** The motion again from the values it was made with (「값으로 다시 만들기」), its name kept; null without a template. */
 export function remadeMotion(doc: MotionDoc): MotionDoc | null {
   const template = doc.from && templateById(doc.from.template, doc.from.version)
   if (!doc.from || !template) return null
-  return { ...templateMotion(template, doc.from.values, doc.from.basis), name: doc.name }
+  const values = Object.fromEntries(template.values.map((v) => [v.id, doc.from!.values[v.id] ?? v.missing ?? v.value]))
+  return { ...templateMotion(template, values, doc.from.basis), name: doc.name }
 }
 
 /**
  * Whether the motion still follows its values: false once a person changed a key, a cut or the travel by hand
- * (「키를 손으로 고쳐 값 조절을 껐습니다」), or when the app no longer has its template.
+ * (「키를 손으로 고쳐 값 조절을 껐습니다」), or when the app no longer has its template. W56b: a weapon angle changed by hand
+ * counts too, unless `weapon` is false (the held arm asks only whether the body's poses were changed).
  */
-export function followsValues(doc: MotionDoc): boolean {
+export function followsValues(doc: MotionDoc, weapon = true): boolean {
   const made = remadeMotion(doc)
-  return !!made && shape(made) === shape(doc)
+  return !!made && shape(made, weapon) === shape(doc, weapon)
 }
 
 /** Parts the motion moves and how many of them this body has (「맞음 18/20 부위」). */

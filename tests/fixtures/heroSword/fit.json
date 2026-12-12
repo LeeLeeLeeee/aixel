@@ -1,0 +1,22 @@
+{
+ "template": "humanoid",
+ "templateVersion": 1,
+ "body": {},
+ "joints": {},
+ "extras": [],
+ "rest": {
+  "leg_l_up.spread": 6,
+  "leg_r_up.spread": 6,
+  "arm_l_up.spread": 12,
+  "arm_r_up.spread": 12
+ },
+ "view": {
+  "azimuth": 0,
+  "elevation": 50
+ },
+ "scale": 82.969,
+ "ground": {
+  "x": 37.5,
+  "y": 65.42
+ }
+}

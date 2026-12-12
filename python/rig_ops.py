@@ -510,7 +510,8 @@ def rigbuild(request, root, out, *, known=None):
     ground_frames = set(request.get("groundFrames", []))
     if kept_placements or ground_frames:
         drawings = {(shape["part"], shape["variant"]): shape for shape in shapes.values()}
-        fx = {layer["part"] for layer in layers if layer["fx"]}
+        # W56b: effects and a weapon (no flesh) do not stand on the floor.
+        fx = {layer["part"] for layer in layers if layer["fx"] or layer["radius"] == 0}
         for frame in frames:
             old = kept_placements.get(frame["label"])
             if old and {(p["part"], p["variant"]) for p in old} == {(p["part"], p["variant"]) for p in frame["parts"]}:
