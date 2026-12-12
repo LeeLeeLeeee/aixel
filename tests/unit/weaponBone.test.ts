@@ -82,9 +82,10 @@ describe('무기 뼈 (W56b)', () => {
     expect(weaponCheck(facts({ items: [], requested: null, heldArm: 'none' }), skeleton)).toBeNull()
   })
 
-  it.skipIf(!pythonPath)('05 makes the weapon bone from the 모형, 무기 빼기 and 무기 더하기 change it, and 06 cuts the sword apart', async () => {
+  /** The 모험가 with this request, its 04 picture and confirmed 모형 in place, ready for 05. */
+  async function heroAt(request: string) {
     const lib = await tempLibrary()
-    const { asset } = await createCharacter(lib.root, { name: '모험가', request: '나무 검을 오른손에 든 작은 모험가', gameId: null, partRig: 'biped', mannequin: true })
+    const { asset } = await createCharacter(lib.root, { name: '모험가', request, gameId: null, partRig: 'biped', mannequin: true })
     const target = (stageId: string): StageTarget => ({ root: lib.root, assetId: asset.meta.assetId, stageId })
     const hash = (view: StageView): string => view.draft!.documentHash
     const { fit, picture } = await hero()
@@ -105,6 +106,17 @@ describe('무기 뼈 (W56b)', () => {
       await acceptPixelStage(prepared, await runPixelStage(prepared, await tempDir()), `r-${stageId}-${task.kind}`)
     }
     const skeleton = async () => rigLayer((await new StageStore<PixelDocument>(asset, '05-joints').readDraft()).document)!.skeleton!
+    return { asset, target, hash, run, skeleton }
+  }
+
+  it.skipIf(!pythonPath)('W58: 05 makes the weapon bone by itself for a request that ends on 「…든다」', async () => {
+    const { run, skeleton } = await heroAt('작은 모험가. 나무 검을 오른손에 칼처럼 든다.')
+    await run('05-joints')
+    expect((await skeleton()).bones.find(({ id }) => id === 'weapon')).toMatchObject({ parent: 'hand_r', pivot: SWORD.grip, radius: 0 })
+  }, 120_000)
+
+  it.skipIf(!pythonPath)('05 makes the weapon bone from the 모형, 무기 빼기 and 무기 더하기 change it, and 06 cuts the sword apart', async () => {
+    const { asset, target, hash, run, skeleton } = await heroAt('나무 검을 오른손에 든 작은 모험가')
     await run('05-joints')
     let view = await openStage(target('05-joints'))
     expect((await skeleton()).bones.find(({ id }) => id === 'weapon')).toMatchObject({ parent: 'hand_r', pivot: SWORD.grip, radius: 0 })

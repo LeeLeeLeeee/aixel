@@ -64,6 +64,21 @@ describe('M51 the held item from the design request', () => {
     expect(heldInRequest('작은 고블린 광부')).toBeNull()
   })
 
+  it('reads a sentence that ends on the verb (W58: 「…든다」, 「…쥐었다」, 「…처럼 든다」)', () => {
+    expect(heldInRequest('녹슨 종탑의 소년. 긴 쇠 열쇠를 오른손에 칼처럼 든다. 낡은 망토.')).toBe('열쇠')
+    expect(heldInRequest('거대한 종지기. 오른손에 사슬 달린 쇠 추를 든다')).toBe('추')
+    expect(heldInRequest('기사가 창을 쥔다.')).toBe('창')
+    expect(heldInRequest('횃불을 들었다')).toBe('횃불')
+    expect(heldInRequest('도끼를 쥐었다, 붉은 두건')).toBe('도끼')
+    expect(heldInRequest('지팡이를 들고 있다')).toBe('지팡이')
+    expect(heldInRequest('단검을 쥐고 있다')).toBe('단검')
+    expect(heldInRequest('오른손에 든다')).toBe('든 물건')
+    expect(heldInRequest('망토를 두르고 오른손에 든 칼')).toBe('든 물건')
+    expect(heldInRequest('든든한 기사가 서 있다')).toBeNull()
+    expect(heldInRequest('모든 것을 아는 현자')).toBeNull()
+    expect(heldInRequest('들고양이 수인')).toBeNull()
+  })
+
   async function goblin(request: string, heldArm?: 'left' | 'none'): Promise<AssetHandle> {
     const dir = await tempDir()
     await writeFile(join(dir, 'character-request.json'), JSON.stringify({ request, defaults: {}, profile: null, references: [] }))
