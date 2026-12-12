@@ -404,6 +404,43 @@ describe('runner: one run, one AI draft', () => {
     }
   })
 
+  it('W59d: a waiting review starts before waiting draft runs; the run menu shows that order', async () => {
+    const lib = await tempLibrary()
+    const png = await writeSamplePng(await tempDir())
+    const asset = async (name: string): Promise<Setup> => {
+      const { assetId } = await importPicture(lib, png, { name, palette: [DARK, RED, BLUE] })
+      return { lib, assetId, stage: new StageStore<PixelDocument>(await openAsset(lib, assetId), '04-touch') }
+    }
+    const [holder, a, b, c, reviewed] = [await asset('잡기'), await asset('가'), await asset('나'), await asset('다'), await asset('검토')]
+    const { runner } = await makeRunner({ limit: 1 })
+    process.env.FAKE_PLAN = JSON.stringify({ edits: [[{ x: 0, y: 0, before: null, after: RED }]], waitAfterFirstMs: 30000 })
+    const ids: string[] = []
+    const start = async (req: RunStartRequest) => {
+      const result = await runner.start(req)
+      if (!result.ok) throw new Error(result.error)
+      ids.push(result.run.runId)
+      return result.run
+    }
+    try {
+      const first = await start(request(holder, 'codex', null))
+      const drafts = [await start(request(a, 'codex', null)), await start(request(b, 'codex', null)), await start(request(c, 'codex', null))]
+      const review = await start(request(reviewed, 'claude', null, { kind: 'check', question: '그림 검토' }))
+      expect(runner.get(review.runId)).toMatchObject({ state: 'queued', ahead: 0 })
+      expect(drafts.map((d) => runner.get(d.runId)?.ahead)).toEqual([1, 2, 3])
+      expect((await runner.queue(lib.root)).waiting.map((v) => v.runId)).toEqual([review.runId, ...drafts.map((d) => d.runId)])
+
+      await runner.cancel(first.runId)
+      expect(runner.get(review.runId)?.state).toBe('running')
+      expect(drafts.map((d) => runner.get(d.runId)?.state)).toEqual(['queued', 'queued', 'queued'])
+      expect(drafts.map((d) => runner.get(d.runId)?.ahead)).toEqual([0, 1, 2])
+    } finally {
+      for (const id of ids.reverse()) {
+        const state = runner.get(id)?.state
+        if (state === 'queued' || state === 'running') await runner.cancel(id)
+      }
+    }
+  })
+
   it('W55b: an AI 동작 초안 beside the stage run does not cut it; a new 초안 cuts the old 초안', async () => {
     const s = await setup()
     // The bridge prepares the 초안 as a plain run of the stage: only the runner's rule about which runs cut which is tested.
