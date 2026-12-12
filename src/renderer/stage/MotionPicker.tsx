@@ -10,7 +10,7 @@ import { cameraFor, guideRgba, partMask, posedModel, toScreen, type PosedModel }
 import type { MannequinFit } from '../../shared/mannequin'
 import { motionLength, type MotionDoc } from '../../shared/mannequinMotion'
 import {
-  basisOf, clampValue, defaultValues, followsValues, matchedParts, templateMotion, templatesFor, type MotionTemplate, type TemplateValue
+  basisOf, clampValue, defaultValues, followsValues, matchedParts, templateMotion, templatesFor, templateValues, type MotionTemplate, type TemplateValue
 } from '../../shared/motionTemplates'
 import { libraryCardLine, pickedName } from './pickCards'
 import { HELD_ARMS, HELD_ARM_WORDS, heldArmLine, holdModelPose, holdsArmIn, type HeldArm } from '../../shared/heldArm'
@@ -168,6 +168,7 @@ export function MotionPicker({ root, assetId, pick, motions, runs, onStage, onOp
   onChanged: () => void
 }): React.JSX.Element {
   const { fit, canvas } = pick
+  const weapon = !!pick.weapon
   const templates = useMemo(() => (fit ? templatesFor(fit) : []), [fit])
   const [choice, setChoice] = useState<Choice | null>(null)
   const [values, setValues] = useState<Record<string, Record<string, number>>>({})
@@ -187,7 +188,7 @@ export function MotionPicker({ root, assetId, pick, motions, runs, onStage, onOp
     const basis = basisOf(fit)
     return [
       ...templates.map((template): Card => {
-        const doc = templateMotion(template, values[template.id] ?? defaultValues(template), basis)
+        const doc = templateMotion(template, values[template.id] ?? defaultValues(template, weapon), basis)
         return { choice: { kind: 'template', id: template.id }, title: template.label, kind: `기본 동작 v${template.version}`, doc, parts: matchedParts(doc, fit), template }
       }),
       ...pick.options.map((option): Card => ({
@@ -195,7 +196,7 @@ export function MotionPicker({ root, assetId, pick, motions, runs, onStage, onOp
         doc: option.doc, parts: option.parts, problem: option.problem, template: null
       }))
     ]
-  }, [fit, templates, values, pick.options])
+  }, [fit, templates, values, pick.options, weapon])
   const card = cards.find((c) => sameChoice(choice, c.choice)) ?? cards[0] ?? null
   const doc = card?.doc ?? null
   const count = doc?.cuts.length ?? 0
@@ -251,7 +252,7 @@ export function MotionPicker({ root, assetId, pick, motions, runs, onStage, onOp
     setPlaying(false)
     setTried(null)
     // Where this point goes for each value on the cut shown, worked out once; the drag then takes the nearest.
-    const now = values[template.id] ?? defaultValues(template)
+    const now = values[template.id] ?? defaultValues(template, weapon)
     const count = Math.min(41, Math.round((def.max - def.min) / def.step) + 1)
     const points: { value: number; x: number; y: number }[] = []
     for (let i = 0; i < count; i++) {
@@ -326,7 +327,7 @@ export function MotionPicker({ root, assetId, pick, motions, runs, onStage, onOp
   }
   const setValue = (template: MotionTemplate, id: string, n: number): void => {
     const def = template.values.find((v) => v.id === id)!
-    setValues({ ...values, [template.id]: { ...(values[template.id] ?? defaultValues(template)), [id]: clampValue(def, n) } })
+    setValues({ ...values, [template.id]: { ...(values[template.id] ?? defaultValues(template, weapon)), [id]: clampValue(def, n) } })
     setTried(null)
   }
   const act = async (what: string, job: () => Promise<void>): Promise<void> => {
@@ -446,8 +447,8 @@ export function MotionPicker({ root, assetId, pick, motions, runs, onStage, onOp
           {card?.template ? (
             <fieldset className="pick-values" disabled={busy !== null}>
               <legend>고르는 값 · 그림의 점을 끌어도 바뀝니다</legend>
-              {card.template.values.map((v) => {
-                const now = (values[card.template!.id] ?? defaultValues(card.template!))[v.id] ?? v.value
+              {templateValues(card.template, weapon).map((v) => {
+                const now = (values[card.template!.id] ?? defaultValues(card.template!, weapon))[v.id] ?? v.value
                 const steps = valueSteps(v)
                 return (
                   <div key={v.id} className="pick-chips-row" title={v.hint}>
@@ -456,7 +457,7 @@ export function MotionPicker({ root, assetId, pick, motions, runs, onStage, onOp
                   </div>
                 )
               })}
-              <button type="button" className="btn btn-sm" onClick={() => setValues({ ...values, [card.template!.id]: defaultValues(card.template!) })}>기본값으로</button>
+              <button type="button" className="btn btn-sm" onClick={() => setValues({ ...values, [card.template!.id]: defaultValues(card.template!, weapon) })}>기본값으로</button>
             </fieldset>
           ) : (
             <p className="hint pick-values">{card ? `내 동작은 키가 곧 설계라 값으로 바꾸지 않습니다${card.doc.from && !followsValues(card.doc) ? '(키를 손으로 고쳐 값 조절을 껐습니다)' : ''}. 키를 고치려면 「키 편집으로 열기」를 눌러 주세요.` : ''}</p>

@@ -31,6 +31,7 @@ import { buildRigMotion, MODEL_MOTION_NOTICES } from './rigMotion'
 import { heldArmOf, saveHeldArm } from './heldArm'
 import { readMotionDrafts } from './motionDraft'
 import { rigLayer } from './rigStages'
+import { weaponBoneOf } from '../methods/pixel/modelPose'
 import { graphLock } from './state'
 
 type PythonOptions = { resourceRoot: string; pythonPath?: string }
@@ -141,12 +142,14 @@ export async function pickInfo(asset: AssetHandle): Promise<PickInfo | undefined
     if (job && job.name === name) jobs.push(await pickStatus(asset, job))
   }
   const parts = await new StageStore<PixelDocument>(asset, PARTS).latestVersion()
-  const held = await heldArmOf(asset, parts ? rigLayer(parts.document) : undefined)
+  const layer = parts ? rigLayer(parts.document) : undefined
+  const held = await heldArmOf(asset, layer)
+  const weapon = !!layer?.skeleton && weaponBoneOf(layer.skeleton, layer.parts) !== null
   const drafts = await readMotionDrafts(asset)
   const drafted = new Set(drafts.map((d) => d.libraryId))
   return { ...model, directions, ready, options: options.map((o) => drafted.has(o.id) ? { ...o, aiDraft: true as const } : o),
     why: ready[2].version === null ? '부위를 확정하면 이 캐릭터에 지을 수 있습니다' : null, jobs,
-    ...(held ? { held } : {}), ...(drafts.length ? { drafts } : {}) }
+    ...(held ? { held } : {}), ...(weapon ? { weapon } : {}), ...(drafts.length ? { drafts } : {}) }
 }
 
 /**

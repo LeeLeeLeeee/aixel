@@ -174,7 +174,10 @@ export function parseMotionDraft(answer: string, ref: BodyPlanRef, ask: MotionDr
     const span = cuts.length === 1 ? Math.abs(values[0]) : Math.max(...values) - Math.min(...values)
     return span >= MOVES[known.get(key)!.unit]
   })
-  if (!moves) throw new Error('초안이 거의 움직이지 않습니다. 움직임을 더 크게 적어 다시 요청해 주세요')
+  // W56b: a draft that only swings the weapon still moves.
+  const weapons = cuts.map((c) => c.weaponAngle ?? 0)
+  const weaponSpan = cuts.length === 1 ? Math.abs(weapons[0]) : Math.max(...weapons) - Math.min(...weapons)
+  if (!moves && weaponSpan < MOVES['°']) throw new Error('초안이 거의 움직이지 않습니다. 움직임을 더 크게 적어 다시 요청해 주세요')
   let hit: MotionDoc['hit'] = null
   const hitRaw = record(raw.hit)
   if (hitRaw) {

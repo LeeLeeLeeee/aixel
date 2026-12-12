@@ -17,7 +17,7 @@ import { holdsArmIn } from '../../src/shared/heldArm'
 import type { MannequinFit } from '../../src/shared/mannequin'
 import { libraryDocProblem, type MotionDoc } from '../../src/shared/mannequinMotion'
 import { parseMotionDraft } from '../../src/shared/motionDraft'
-import { basisOf, defaultValues, followsValues, remadeMotion, templateById, templateMotion } from '../../src/shared/motionTemplates'
+import { basisOf, defaultValues, followsValues, remadeMotion, templateById, templateMotion, templateValues, valueLine } from '../../src/shared/motionTemplates'
 import { tempDir, tempLibrary, writeSamplePng } from './helpers'
 
 const FIXTURE = resolve(__dirname, '../fixtures/heroSword')
@@ -98,6 +98,33 @@ describe('무기 각도 값과 문서', () => {
     const { doc, notices } = parseMotionDraft(answer, fit, { name: '내려 베기', request: '검을 내려 벤다', cuts: 2, loop: false })
     expect(doc.cuts.map((cut) => cut.weaponAngle)).toEqual([30, -180])
     expect(notices.join(' ')).toContain('무기 각도')
+  })
+
+  it('몸은 그대로 두고 무기만 흔드는 AI 초안도 움직임으로 쳐서 저장한다', () => {
+    const answer = JSON.stringify({ cuts: [{ label: '뒤로', ms: 120, pose: {}, weapon: 40 }, { label: '앞으로', ms: 120, pose: {}, weapon: -40 }], hit: null })
+    const { doc } = parseMotionDraft(answer, fit, { name: '검 흔들기', request: '가만히 서서 검만 흔든다', cuts: 2, loop: false })
+    expect(doc.cuts.map((cut) => cut.weaponAngle)).toEqual([40, -40])
+    const still = JSON.stringify({ cuts: [{ label: '뒤로', ms: 120, pose: {}, weapon: 3 }, { label: '앞으로', ms: 120, pose: {}, weapon: -3 }], hit: null })
+    expect(() => parseMotionDraft(still, fit, { name: '검 흔들기', request: '가만히 서서 검만 흔든다', cuts: 2, loop: false })).toThrow('거의 움직이지 않습니다')
+  })
+
+  it('무기 부위가 없는 캐릭터의 공격 틀에는 「무기 휘두름」 값도, 컷의 무기 각도도 없다', () => {
+    const t = templateById('humanoid-attack')!
+    expect(templateValues(t, false).map((v) => v.id)).not.toContain('weapon')
+    expect(templateValues(t, true).map((v) => v.id)).toContain('weapon')
+    const plain = templateMotion(t, defaultValues(t, false), basisOf(fit))
+    expect(plain.cuts.every((cut) => cut.weaponAngle === undefined)).toBe(true)
+    expect(Object.keys(plain.from!.values)).not.toContain('weapon')
+    expect(followsValues(plain)).toBe(true)
+  })
+
+  it('틀 설명은 동작을 만들 때 쓰지 않은 무기 값을 기본값으로 보이지 않는다', () => {
+    const t = templateById('humanoid-attack')!
+    const now = template('humanoid-attack')
+    const { weapon: _, ...older } = now.from!.values
+    expect(valueLine(t, now.from!.values)).toContain('무기 휘두름 15')
+    expect(valueLine(t, older)).not.toContain('무기 휘두름')
+    expect(valueLine(t, older)).toContain('들어 올림 150')
   })
 })
 
