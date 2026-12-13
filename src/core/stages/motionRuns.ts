@@ -406,6 +406,8 @@ export async function prepareMotionCli(prepared: PreparedMotionRun, folder: stri
     await python(prepared, folder, 'look')
     const columns = columnsFor(doc.frames.length)
     const { request } = prepared.settings
+    // W65: both reviews name a part from the character's own list, so the same spot is grouped across the two answers.
+    const partWords = reviewPartWords(doc)
     return {
       imagesOnly: true,
       repeatOnce: true,
@@ -414,7 +416,7 @@ export async function prepareMotionCli(prepared: PreparedMotionRun, folder: stri
 방식: ${prepared.generationKind === 'hold' ? '기준 그림 한 장 움직이기' : prepared.generationKind === 'rig' ? '부위 리그 자세' : '컷마다 새로 그리기'}. ${request.loop ? '반복' : '한 번 재생'}.
 컷별 시간: ${doc.frames.map(({ durationMs }, i) => `${i + 1}번 ${durationMs}ms`).join(', ')}.
 review.png, onion.png, review-reference.png 세 그림을 보세요. 한 줄에 ${columns}컷, 왼쪽부터 읽습니다. 요청대로 보이는지, 무게·리듬·실루엣이 자연스러운지, 방향·색·특징이 기준 그림과 같은지 답하세요.
-한국어로 답하고 JSON 객체 하나만 출력하세요. 형식은 {"requested": true, "natural": true, "summary": "첫인상", "issues": [{"kind": "rhythm|weight|silhouette|features|direction|color|other 중 하나", "part": "몸통, 앞팔, 전체 등", "frame": 1, "obvious": true, "note": "그림으로 확인한 지적"}]}입니다. 문제가 없으면 issues는 빈 배열입니다.`
+한국어로 답하고 JSON 객체 하나만 출력하세요. 형식은 {"requested": true, "natural": true, "summary": "첫인상", "issues": [{"kind": "rhythm|weight|silhouette|features|direction|color|other 중 하나", "part": "${partWords}", "frame": 1, "obvious": true, "note": "그림으로 확인한 지적"}]}입니다. 문제가 없으면 issues는 빈 배열입니다.`
     }
   }
   await python(prepared, folder, 'guide')
@@ -543,6 +545,13 @@ function parseReview(message: string | null | undefined, count: number): Review 
   throw new Error('두 그림 검토에서 요청과 컷 번호를 포함한 결과를 읽지 못했습니다.')
 }
 
+/** W65: the part names a picture review picks from: the character's rig parts and 전체, or the old free words without a rig. */
+export function reviewPartWords(doc: PixelDocument): string {
+  const layer = doc.layers.find((item) => item.kind === 'rig-part')
+  const names = layer?.kind === 'rig-part' ? [...new Set(layer.parts.filter(({ role }) => role !== 'fx').map(({ name }) => name))] : []
+  return names.length ? `다음 중 하나를 글자 그대로: ${[...names, '전체'].join(', ')}` : '몸통, 앞팔, 전체 등'
+}
+
 function compareReviews(first: Review, second: Review): string {
   const describe = ({ frame, part, note }: Issue): string => `${frame}번 컷 · ${part} · ${note}`
   const describeReview = (review: Review, index: number): string => [
@@ -557,7 +566,8 @@ function compareReviews(first: Review, second: Review): string {
     return match ? [`- ${describe(issue)} / ${describe(match)}`] : []
   })
   return [
-    ['두 번 모두 짚은 곳', ...(repeated.length ? repeated : ['없음'])].join('\n'),
+    // W65: grouped by kind, part name and cut ±1; when the two answers name a part differently nothing is grouped.
+    ['자동으로 묶은 같은 지적', ...(repeated.length ? repeated : ['없음 · 부위 이름이 달라 못 묶었을 수 있습니다'])].join('\n'),
     describeReview(first, 1), describeReview(second, 2)
   ].join('\n\n')
 }

@@ -5,7 +5,7 @@ import type { CharacterTodo, TodoFocus } from '../../shared/characterTodos'
 import { CharacterTodos, useCharacterTodos } from './CharacterTodos'
 import { TilesetRebuildCard } from './kinds/TilesetRebuildCard'
 import { PropCanvasCard } from './kinds/PropCanvasCard'
-import { SENT_SUCCESS, sendCount, type AssetGameInfo } from '../../shared/api'
+import { lastSentText, SENT_SUCCESS, sendCount, type AssetGameInfo } from '../../shared/api'
 import { OpenFolderButton, SentNext } from '../common/SentNext'
 import { EffectSendDialog, EffectSendNext, EffectSendTodo } from '../effects/EffectSendDialog'
 import { AGY_ONE_DIRECTION, RUN_TOOL_LABELS, type OverlapCell, type RunCell, type RunLog, type RunTask, type RunTool, type RunView } from '../../shared/runs'
@@ -396,6 +396,8 @@ function StageBody(p: BodyProps): React.JSX.Element {
   const comparedPictures = compare?.kind === 'version' ? stage.versions.find((v) => v.version === compare.version)?.directionPictures ?? null
     : startedPreview && baseDirection ? [{ direction: baseDirection, kind: 'base' as const, preview: startedPreview }] : null
   const size = useImageSize(shownPreview)
+  // W65: the size of the confirmed version, offered first among the 그림 칸 크기 chips of a 처음부터 다시.
+  const latestSize = useImageSize(latest?.preview ?? null)
   const diff = useDiffCells(traits.paint || scene ? null : comparePreview, stage.draft?.preview ?? (stage.kindPanel?.finish?.kind === 'prop' ? latest?.preview : null) ?? null)
   // M14b: previews of pictures that go to the game show 「마무리 후」 unless 「마무리 전」 is chosen; checks stay on the drawn picture.
   const finishFrame = stage.frameSheet ? { width: stage.frameSheet.width, height: stage.frameSheet.height } : undefined
@@ -446,7 +448,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
   const pixelGrid = traits.pixelGridStage &&
     (task.kind === 'stage' || (task.kind === 'redo' && task.redo.kind === 'restart'))
   const gridVersion = inputVersion ?? input?.versions.at(-1)
-  const { logicalSize, why: logicalWhy, node: gridPick } = usePixelGridPick(target, pixelGrid, gridVersion, graph.materialSwatch)
+  const { logicalSize, why: logicalWhy, node: gridPick } = usePixelGridPick(target, pixelGrid, gridVersion, graph.materialSwatch, latestSize)
   const inputText = input ? `${input.label} ${inputVersion ?? (pickInput ? null : draftInput) ?? input.versions.at(-1) ?? '?'}판` : null
   // Before a run the AI, 계정 and 모델 fields sit right under 범위, so the line names the AI only and keeps its height.
   const scope = scopeText(stage, task, inputText, workerLabel(worker))
@@ -1176,9 +1178,16 @@ function StageBody(p: BodyProps): React.JSX.Element {
               <div className="todo-next-buttons">
                 {following ? <button type="button" className={sent ? 'btn-primary' : 'btn'} onClick={() => p.onStage(following.def.id)}>다음 단계로 · {following.def.label}</button> : motionButton}
                 {sent ? <button type="button" className="btn" disabled>보냄</button>
-                  : <button type="button" className={motionFirst || old ? 'btn' : 'btn-primary'} disabled={why !== null || p.busy || askLine !== null} onClick={() => old ? setAskOld(true) : void sendToGame()}>게임에 보내기</button>}
+                  : <button type="button" className={motionFirst || old ? 'btn' : 'btn-primary'} disabled={why !== null || p.busy || askLine !== null} onClick={() => old ? setAskOld(true) : void sendToGame()}>
+                    {/* W65: after a send, a newer confirmed motion 판 is why this button is on again. */}
+                    {game?.exported?.newer?.length ? '게임에 보내기 · 새 동작 판 포함' : '게임에 보내기'}
+                  </button>}
               </div>
             )}
+            {(() => {
+              const line = `${lastSentText(game?.exported ?? null)}${!sent && game?.exported?.newer?.length ? ` · 새로 확정한 동작: ${game.exported.newer.join(', ')}` : ''}`
+              return line ? <p className="hint last-sent" title={line}>{line}</p> : null
+            })()}
             {motionLine}
             {askLine}
             {why ? <p className="hint hint-warn">{why}</p> : null}
@@ -1334,7 +1343,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
     const card = firstRun ? (
       <StartCard stage={stage} form={form} setForm={setForm} input={runInput} pickInput={pickInput} scope={scope} before={directionPick ?? gridPick} pick={pick} why={p.busy ? '보내는 중입니다…' : sendWhy} onSend={() => void send()} sendAbove={step?.kind === 'first-run'} />
     ) : (
-      <RedoCard stage={stage} form={form} setForm={setForm} input={runInput} scope={scope} before={directionPick ?? gridPick} pick={pick} why={p.busy ? '보내는 중입니다…' : sendWhy} onSend={() => void send()} />
+      <RedoCard stage={stage} worker={worker} withAgy={!!(pickedWorker.offerBoth && pickedWorker.both && stage.def.candidates)} form={form} setForm={setForm} input={runInput} scope={scope} before={directionPick ?? gridPick} pick={pick} why={p.busy ? '보내는 중입니다…' : sendWhy} onSend={() => void send()} />
     )
     // M54: a tileset joined from two materials offers 경계 다듬기 above the redo card; the AI picked there runs it.
     const band = bandTask ? <section className="card">
@@ -1464,7 +1473,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
               </>
             ) : (
               <>
-                <div className="seg" style={(stripShown || scenePlayer) && !hasPair ? { visibility: 'hidden' } : undefined}>
+                <div className="seg" style={(stripShown || scenePlayer || stage.def.candidates) && !hasPair ? { visibility: 'hidden' } : undefined}>
                   <button type="button" aria-pressed={hasPair && !pairWanted} onClick={() => { setCompareOn(false); setCompareWith(null) }} disabled={!hasPair || !pairOptional}>
                     지금 그림
                   </button>

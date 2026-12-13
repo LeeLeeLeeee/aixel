@@ -157,6 +157,9 @@ function FinishForm({ finish, view, edit }: { finish: KindFinish; view: KindPane
   const picking = fields.find((field) => field.key === edit.picking) ?? null
   const suggested = view.suggestedCollision
   const suggestedText = suggested ? boxText(suggested) : null
+  const defaultText = view.defaultCollision ? boxText(view.defaultCollision) : null
+  const collisionNow = values.collision ?? (finish.kind === 'prop' ? boxText(finish.collision) : '')
+  const unsaved = unsavedText(fields, values)
   return (
     <div className="kind-form">
       {fields.map((field) => (
@@ -200,14 +203,32 @@ function FinishForm({ finish, view, edit }: { finish: KindFinish; view: KindPane
             제안 영역 쓰기
           </button>
         ) : null}
+        {defaultText && finish.kind === 'prop' ? (
+          <button type="button" className="btn btn-sm" disabled={edit.why !== null || collisionNow === defaultText}
+            onClick={() => setValues({ ...values, collision: defaultText })}>
+            {view.defaultCollision!.height === view.tileSize ? '기본 영역(맨 아래 한 칸)으로' : '기본 영역(바닥 칸)으로'}
+          </button>
+        ) : null}
+        <button type="button" className="btn btn-sm" disabled={!changed} onClick={() => { if (picking) edit.onPick(null); setValues({}) }}>
+          입력 취소
+        </button>
         <button type="button" className="btn btn-sm" disabled={edit.undoWhy !== null} onClick={edit.onUndo}>
           되돌리기
         </button>
       </div>
-      <p className="hint why-slot">{edit.why ?? (typeof next === 'string' ? next : picking ? pickText(picking) : why ?? '저장하면 작업본에 편집 하나로 들어갑니다. 「되돌리기」로 저장 전 값으로 돌아갈 수 있습니다.')}</p>
+      <p className="hint why-slot">{edit.why ?? (typeof next === 'string' ? next : picking ? pickText(picking) : why ?? (unsaved || '저장하면 작업본에 편집 하나로 들어갑니다. 「되돌리기」로 저장 전 값으로 돌아갈 수 있습니다.'))}</p>
       <p className="hint why-slot">{edit.undoWhy ?? `되돌리기: 「${view.lastFinishEdit ?? ''}」 전으로 돌아갑니다.`}</p>
     </div>
   )
+}
+
+/** W65: the typed values not saved yet, against the saved ones above (「저장 안 한 값: 빛 반지름 (px) 96 → 80」), or ''. */
+export function unsavedText(fields: Field[], values: Record<string, string>): string {
+  const word = (field: Field, text: string): string => field.kind === 'light-on' ? (text === 'true' ? '켬' : '끔')
+    : field.kind === 'loop' ? (text === 'true' ? '반복' : '한 번') : text.trim() || '없음'
+  const changes = fields.filter((field) => values[field.key] !== undefined && values[field.key] !== field.value)
+    .map((field) => `${field.label} ${word(field, field.value)} → ${word(field, values[field.key])}`)
+  return changes.length ? `저장 안 한 값: ${changes.join(', ')}` : ''
 }
 
 /** What to do on the picture while a value is being picked. */
@@ -225,7 +246,7 @@ export function KindCard({ view, edit }: { view: KindPanelView; edit: FinishEdit
   const suggested = view.suggestedCollision
   return (
     <section className="card kind-card">
-      <p className="strong">{TITLES[view.panel]}</p>
+      <p className="strong">{TITLES[view.panel]}{view.finish && edit && fieldsOf(view.finish, view).length ? ' · 저장된 값' : ''}</p>
       <dl className="kind-rows">
         {rows(view.finish, view).map(([label, value]) => (
           <div key={label} className="kind-row">

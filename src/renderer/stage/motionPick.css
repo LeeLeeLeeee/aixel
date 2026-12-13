@@ -17,3 +17,8 @@
 /* M51 「들고 있는 팔」: the line keeps four lines' room, so picking an arm moves nothing below it. */
 .pick-held { display: grid; gap: 4px; }
 .pick-held-line { block-size: 4lh; margin: 0; overflow: hidden; }
+
+/* W65: 기본 동작, 내 동작 · 이 몸에 맞음, and the folded 다른 몸의 동작 inside the fixed-height list. */
+.pick-group-title { margin: 4px 0 0; font-weight: 600; font-size: 12px; }
+summary.pick-group-title { cursor: pointer; }
+.pick-others, .pick-other-group { display: grid; gap: 6px; }

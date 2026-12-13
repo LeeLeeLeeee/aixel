@@ -3,6 +3,7 @@ import type { KindFinish, KindPanelView } from '../../shared/kinds'
 import type { StageCheck, TilePreviewResult } from '../../shared/stages'
 import { MATERIAL_EDGE_LABELS, TILESET_VARIANT_LIMIT, type MaterialEdge, type TileTransform } from '../../shared/tileKinds'
 import { StepChips } from '../common/StepChips'
+import { useImageSize } from '../common/images'
 
 interface Props {
   view: KindPanelView
@@ -71,13 +72,14 @@ function TileOrientation({ props, cut, label, notWhy, canRotate }: {
     }
   }
   const result = preview?.result
+  const imageSize = useImageSize(result?.ok ? result.image : null)
   const wrong = result?.ok ? result.runs.reduce((total, [, from, to]) => total + to - from, 0) : 0
   const why = busy ? '바꾼 타일을 검사하고 있습니다.' : props.why ?? notWhy
   const rotateWhy = why ?? (!canRotate ? '쿼터뷰 타일은 뒤집기만 할 수 있습니다.' : null)
   const applyWhy = (busy ? '바꾼 타일을 검사하고 있습니다.' : props.why) ?? (result?.ok ? null : '먼저 돌리거나 뒤집어 바꾼 모습을 보세요.')
   const text = !result ? '단추를 누르면 바꾼 모습과 재질 자리 검사를 여기에 보입니다.'
     : !result.ok ? result.error
-      : result.checked ? wrong ? `바꾼 뒤 재질 자리가 어긋난 곳 ${wrong}칸` : '바꾼 뒤 재질 자리가 맞습니다.'
+      : result.checked ? wrong ? `바꾼 뒤 재질 자리가 어긋난 곳 ${wrong}칸 · 그림에 빨갛게 표시` : '바꾼 뒤 재질 자리가 맞습니다.'
         : '위·아래 재질의 색을 구별할 수 없어 자리를 검사하지 못했습니다.'
   return <div className="tile-orient-box">
     <p>돌리기와 뒤집기 · {label ? `${label} 고름` : '고른 타일 없음'}</p>
@@ -88,11 +90,21 @@ function TileOrientation({ props, cut, label, notWhy, canRotate }: {
     </div>
     <p className="hint why-slot">{rotateWhy ?? ''}</p>
     <div className="tile-orientation">
-      {result?.ok ? <img src={result.image} alt="바꾼 타일" /> : <span className="tile-orientation-empty" aria-hidden="true" />}
+      {result?.ok ? (
+        // W65: the cells whose material moved are drawn over the turned tile, in the same fixed box.
+        <span className="tile-orientation-pic">
+          <img src={result.image} alt="바꾼 타일" />
+          {imageSize && result.runs.length ? (
+            <svg viewBox={`0 0 ${imageSize.width} ${imageSize.height}`} preserveAspectRatio="xMidYMid meet" aria-hidden="true">
+              {result.runs.map(([y, from, to]) => <rect key={`${y}:${from}`} x={from} y={y} width={to - from} height={1} />)}
+            </svg>
+          ) : null}
+        </span>
+      ) : <span className="tile-orientation-empty" aria-hidden="true" />}
       <div>
         <p className={`hint${result && !result.ok ? ' hint-warn' : ''}`}>{text}</p>
         <button type="button" className="btn btn-sm" disabled={!!applyWhy} onClick={() => preview && props.onTransform(preview.transform)}>바꾼 타일 적용</button>
-        <p className="hint why-slot">{applyWhy ?? ''}</p>
+        <p className="hint why-slot">{applyWhy ?? (wrong ? '적용하면 이웃 타일과 경계가 이 칸만큼 달라집니다.' : '')}</p>
       </div>
     </div>
   </div>

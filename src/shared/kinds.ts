@@ -202,6 +202,8 @@ export interface KindPanelView {
   finish: KindFinish | null
   /** 05 소품: the box the finishing script suggests from the lowest three opaque rows. Shown, never applied by itself. */
   suggestedCollision: EdgeBox | null
+  /** W65 05 소품: the box a new prop starts with (everything below the 위쪽 여유), for 「기본 영역으로」. */
+  defaultCollision?: EdgeBox | null
   /** 05 소품: the tile grid drawn over the picture. */
   tileSize: number | null
   /** Review pictures the finishing script drew (data: URLs), with their labels. */
@@ -355,6 +357,13 @@ export function kindSettingsProblem(settings: KindSettings): string | null {
   if (settings.kind === 'prop') return propSettingsProblem(settings.prop)
   if (settings.kind === 'effect') return effectSettingsProblem(settings.effect)
   return tileKindSettingsProblem(settings)
+}
+
+/** python `prop_geometry.default_placement`: the collision box a prop starts with, everything below the 위쪽 여유. */
+export function defaultPropCollision(prop: PropSettings): EdgeBox {
+  const { width, height } = propCanvas(prop)
+  const top = prop.heightAllowance * prop.tileSize
+  return { x: 0, y: top, width, height: height - top }
 }
 
 /** game-workbench `propCanvas`: the picture size for a prop's footprint, view and height allowance. */

@@ -84,7 +84,7 @@ describe('2-2: a 06 rig with no torso or a whole limb stops confirming', () => {
     const rig = layer({ torso: 'full', head: 'full', arm_l_up: 'empty', arm_l_lo: 'empty', torch: 'full' }, [['torso', 0, 0, 0], ['head', 0, 0, 1], ['arm_l_up', 5, 0, 0], ['arm_l_lo', 6, 0, 0], ['torch', 7, 0, 0]])
     const check = brokenPartsCheck(rig, 'f1', images, 16, 16)!
     expect(check.ok).toBe(false)
-    expect(check.text).toMatch(/^몸통 0칸, 왼 위팔부터 끝까지 0칸: /)
+    expect(check.text).toMatch(/^몸통 보이는 칸 0칸, 왼 위팔부터 끝까지 0칸: /)
   })
 
   it('M51: a body drawn without a tail is not stopped by its empty tail (네발 몸 틀 always has one)', () => {

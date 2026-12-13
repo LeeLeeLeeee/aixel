@@ -1,6 +1,6 @@
 import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { directionCheckWords } from '../../shared/rig'
+import { BROKEN_PARTS_CHECK, directionCheckWords } from '../../shared/rig'
 import { skipPatterns } from '../../shared/checkSettings'
 import type { StageCheck } from '../../shared/stages'
 import { checkTrial, readCheckSettings } from '../checkSettings'
@@ -73,8 +73,7 @@ export function readRigCheckReport(raw: unknown): { checks: StageCheck[]; skippe
   return { checks: readRigChecks(report.checks), skipped: asArray(report.skipped, '건너뛴 리그 검사') as SkippedCheck[] }
 }
 
-/** 2판 2-2: the id of the 06 check that stops confirming a rig with no torso or a whole limb missing. */
-export const BROKEN_PARTS_CHECK = 'brokenParts'
+export { BROKEN_PARTS_CHECK }
 
 /**
  * 2판 2-2 「빈 몸통과 팔다리」 (06, 막음, 까닭을 적으면 넘김): in the setup cut, the root part (몸통) shows no cell, or a
@@ -103,7 +102,7 @@ export function brokenPartsCheck(layer: RigPartLayer, frameId: string, sizes: Re
   // M51: a tail or fin with no cell is a body drawn without one (네발 몸 틀 always has 꼬리), not a missing limb.
   const optional = ({ id, name }: { id: string; name: string }): boolean => /^(tail|fin)(_|$)/.test(id) || /꼬리|지느러미/.test(name)
   const lost = body.filter(({ parent }) => parent === root.id).filter((p) => !optional(p)).filter(({ id }) => under(id).every((part) => !own.get(part)))
-  const words = [...(rootShown === 0 ? [`${root.name} 0칸`] : []), ...lost.map(({ name }) => `${name}부터 끝까지 0칸`)]
+  const words = [...(rootShown === 0 ? [`${root.name} 보이는 칸 0칸`] : []), ...lost.map(({ name }) => `${name}부터 끝까지 0칸`)]
   return {
     ...rigCheck(BROKEN_PARTS_CHECK, words.length === 0, words.length === 0 ? '몸통과 팔다리에 모두 칸이 있습니다.'
       : `${words.join(', ')}: 그림의 칸이 모두 다른 부위에 들어갔습니다. 움직이면 몸에 구멍이 나거나 팔다리가 사라집니다. 편집기에서 칸을 이 부위로 옮기거나, 그대로 확정하려면 까닭을 적어 주세요.`, 'block'),
@@ -144,7 +143,7 @@ export function modelOverlapCheck(fit: MannequinFit, picture: Rgba, frameId: str
     ok ? '' : '모형 단계에서 다시 맞춘 뒤 관절을 모형으로 다시 채우면 부위가 나아집니다.'
   ]
   return {
-    ...rigCheck('modelOverlap', ok, words.filter(Boolean).join(' ')), amount: `덮음 ${share}%`,
+    ...rigCheck('modelOverlap', ok, words.filter(Boolean).join(' ')), amount: `그림 덮음 ${share}% · 그림 위 ${onPicture}%`,
     cells: o.uncovered.slice(0, 200), cellCount: o.uncovered.length, frameId
   }
 }

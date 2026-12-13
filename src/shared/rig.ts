@@ -317,3 +317,6 @@ export interface RigToolArgs {
   /** A ramp's steps, dark to light. A step whose colour changes recolours every cell of that colour. */
   pixel_set_ramp: { baseHash: string; name: string; before: string[] | null; after: string[] | null; reason: string }
 }
+
+/** 2판 2-2: the id of the 부위 check that stops confirming a rig with no torso or a whole limb missing (counts shown cells). */
+export const BROKEN_PARTS_CHECK = 'brokenParts'

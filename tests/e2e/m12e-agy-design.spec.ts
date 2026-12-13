@@ -73,7 +73,7 @@ test('M12e: 01 시안을 Codex와 agy 둘에게 받아 고르기', async () => {
     await writeFile(agyPlan, JSON.stringify({ fail: '가짜 agy가 그림 생성에 실패했습니다' }))
     await page.getByLabel('시안 수').selectOption('1')
     await page.getByPlaceholder('무엇이 아쉬운지 적어 주세요').fill('방패를 더 크게')
-    await page.getByRole('button', { name: '다시 요청', exact: true }).click()
+    await page.getByRole('button', { name: /^(\S+(와 agy)?에 다시 요청|앱에서 다시 만들기)$/ }).click()
     await expect(page.locator('.cand')).toHaveCount(4, { timeout: 60_000 })
     await expect(batch).toContainText('Codex · 실행 3 · 끝남 · 시안 1장 받음')
     await expect(batch).toContainText('agy · 실행 4 · 실패')
@@ -83,7 +83,7 @@ test('M12e: 01 시안을 Codex와 agy 둘에게 받아 고르기', async () => {
     // agy without a login is stopped at once and gets the login help.
     await writeFile(agyPlan, JSON.stringify({ login: true }))
     await page.getByPlaceholder('무엇이 아쉬운지 적어 주세요').fill('칼을 더 길게')
-    await page.getByRole('button', { name: '다시 요청', exact: true }).click()
+    await page.getByRole('button', { name: /^(\S+(와 agy)?에 다시 요청|앱에서 다시 만들기)$/ }).click()
     await expect(batch).toContainText('agy · 실행 6 · 실패', { timeout: 30_000 })
     await expect(batch).toContainText('agy를 열고 로그인하세요')
     await expect(page.locator('.cand')).toHaveCount(5, { timeout: 60_000 })
@@ -92,7 +92,7 @@ test('M12e: 01 시안을 Codex와 agy 둘에게 받아 고르기', async () => {
     // Both logged out: each AI is logged in to and run again in turn, and the other's help stays until it is.
     await writeFile(codexPlan, JSON.stringify({ loginRequired: true }))
     await page.getByPlaceholder('무엇이 아쉬운지 적어 주세요').fill('망토를 더하기')
-    await page.getByRole('button', { name: '다시 요청', exact: true }).click()
+    await page.getByRole('button', { name: /^(\S+(와 agy)?에 다시 요청|앱에서 다시 만들기)$/ }).click()
     await expect(batch).toContainText('Codex · 실행 7 · 실패', { timeout: 30_000 })
     await expect(batch).toContainText('agy · 실행 8 · 실패', { timeout: 30_000 })
     await writeFile(codexPlan, JSON.stringify({ designFile: join(SRC, 'cand1.png') }))
@@ -110,7 +110,7 @@ test('M12e: 01 시안을 Codex와 agy 둘에게 받아 고르기', async () => {
     await writeFile(agyPlan, JSON.stringify({ pictures: [join(SRC, 'cand3.png')] }))
     await page.getByLabel('실행할 AI').selectOption('agy')
     await page.getByPlaceholder('무엇이 아쉬운지 적어 주세요').fill('색을 더 밝게')
-    await page.getByRole('button', { name: '다시 요청', exact: true }).click()
+    await page.getByRole('button', { name: /^(\S+(와 agy)?에 다시 요청|앱에서 다시 만들기)$/ }).click()
     await expect(page.locator('.cand')).toHaveCount(8, { timeout: 60_000 })
     await expect(page.locator('.cand').nth(7)).toContainText('다시 요청 · agy')
 

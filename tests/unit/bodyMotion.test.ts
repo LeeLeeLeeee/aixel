@@ -76,7 +76,7 @@ describe('몸에 맞는 기본 동작', () => {
     source.keys.c1.pose = { 'body_2.bend': 18, 'body_2.side': 5 }
     expect(motionMatch(source, fit)).toMatchObject({ problem: null, matched: 1, total: 1 })
     expect(motionForBody(source, fit).keys.c1.pose).toEqual({ 'body_2.bend': 12, 'body_2.side': 5, 'body_3.side': -9 })
-    expect(motionMatch(source, modelFit('vehicle', 270)).problem).toContain('사슬 body')
+    expect(motionMatch(source, modelFit('vehicle', 270)).problem).toContain('사슬 몸이 없습니다')
   })
 
   it('맞는 부위가 하나도 없는 동작은 막고, 일부가 맞거나 몸만 움직이면 옮긴다', () => {

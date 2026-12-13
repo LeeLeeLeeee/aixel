@@ -12,7 +12,7 @@ import { motionLength, type MotionDoc } from '../../shared/mannequinMotion'
 import {
   basisOf, clampValue, defaultValues, followsValues, matchedParts, templateMotion, templatesFor, templateValues, type MotionTemplate, type TemplateValue
 } from '../../shared/motionTemplates'
-import { libraryCardLine, pickedName } from './pickCards'
+import { libraryCardLine, pickAiLine, pickedName, pickGroups } from './pickCards'
 import { HELD_ARMS, HELD_ARM_WORDS, heldArmLine, holdModelPose, holdsArmIn, type HeldArm } from '../../shared/heldArm'
 import type { MotionSummary, PickInfo, PickStep, PickTry } from '../../shared/motions'
 import { wordJosa } from '../../shared/korean'
@@ -181,6 +181,7 @@ export function MotionPicker({ root, assetId, pick, motions, runs, onStage, onOp
   const [busy, setBusy] = useState<string | null>(null)
   const [status, setStatus] = useState<string | null>(null)
   const [tried, setTried] = useState<(PickTry & { label: string }) | null>(null)
+  const [othersOpen, setOthersOpen] = useState(false)
   const runChoice = useRunChoice()
 
   const cards: Card[] = useMemo(() => {
@@ -317,6 +318,7 @@ export function MotionPicker({ root, assetId, pick, motions, runs, onStage, onOp
   }, [newestDraft, cards])
 
   const pickCard = (next: Card): void => {
+    if (next.problem) setOthersOpen(true)
     setChoice(next.choice)
     setNameOverride(null)
     setCutIndex(0)
@@ -349,6 +351,29 @@ export function MotionPicker({ root, assetId, pick, motions, runs, onStage, onOp
   const travelCells = doc && fit ? Math.round(doc.travel * fit.scale * 10) / 10 : 0
   const total = doc ? motionLength(doc.cuts) : 0
 
+  const groups = pickGroups(cards)
+  const cardButton = (c: Card): React.JSX.Element => {
+    const on = card ? sameChoice(card.choice, c.choice) : false
+    const key = `${c.choice.kind}:${c.choice.id}`
+    return (
+      <button key={key} type="button" role="option" aria-selected={on} className="btn pick-card" onClick={() => pickCard(c)}
+        onPointerEnter={() => setHovered(key)} onPointerLeave={() => setHovered((h) => h === key ? null : h)}>
+        {direction && fit && canvas ? <CardPreview fit={fit} view={direction.fit} doc={c.problem ? null : c.doc} size={canvas} playing={hovered === key} /> : null}
+        <span className="pick-card-words">
+          <strong>{c.title}</strong>
+          <span className="hint">{c.kind}</span>
+          <span className="hint">
+            {/* The reason is said once above the folded group's cards. */}
+            {c.problem ? '이 몸에는 적용할 수 없음' : fit && samePlan(c.doc, fit) ? '이 몸의 동작' : `맞음 ${c.parts.match}/${c.parts.total} 부위`}
+            {!c.problem && ` · ${c.doc.cuts.length}컷 · ${seconds(motionLength(c.doc.cuts))}`}
+          </span>
+          <span className={on ? 'motion-picked' : 'motion-picked motion-unpicked'} aria-hidden="true">고름</span>
+        </span>
+      </button>
+    )
+  }
+  const pickedLibrary = card?.choice.kind === 'library' ? pick.options.find(({ id }) => id === card.choice.id) : undefined
+
   if (!fit || !canvas) {
     return (
       <section className="motion-card motion-pick" aria-label={PICK_TITLE}>
@@ -367,26 +392,22 @@ export function MotionPicker({ root, assetId, pick, motions, runs, onStage, onOp
       </div>
       <div className="pick-layout">
         <div className="pick-cards" role="listbox" aria-label="고를 동작">
-          {cards.map((c) => {
-            const on = card ? sameChoice(card.choice, c.choice) : false
-            const key = `${c.choice.kind}:${c.choice.id}`
-            return (
-              <button key={key} type="button" role="option" aria-selected={on} className="btn pick-card" onClick={() => pickCard(c)}
-                onPointerEnter={() => setHovered(key)} onPointerLeave={() => setHovered((h) => h === key ? null : h)}>
-                {direction ? <CardPreview fit={fit} view={direction.fit} doc={c.problem ? null : c.doc} size={canvas} playing={hovered === key} /> : null}
-                <span className="pick-card-words">
-                  <strong>{c.title}</strong>
-                  <span className="hint">{c.kind}</span>
-                  <span className="hint">
-                    {c.problem ? `적용할 수 없음 · ${c.problem}` : fit && samePlan(c.doc, fit) ? '이 몸의 동작' : `맞음 ${c.parts.match}/${c.parts.total} 부위`}
-                    {!c.problem && ` · ${c.doc.cuts.length}컷 · ${seconds(motionLength(c.doc.cuts))}`}
-                  </span>
-                  <span className={on ? 'motion-picked' : 'motion-picked motion-unpicked'} aria-hidden="true">고름</span>
-                </span>
-              </button>
-            )
-          })}
+          {groups.templates.length ? <p className="pick-group-title">기본 동작</p> : null}
+          {groups.templates.map(cardButton)}
+          {groups.fits.length ? <p className="pick-group-title">내 동작 · 이 몸에 맞음</p> : null}
+          {groups.fits.map(cardButton)}
           {pick.options.length === 0 ? <p className="hint">라이브러리에서 확정한 내 동작이 여기에 함께 나옵니다.</p> : null}
+          {groups.otherCount ? (
+            <details className="pick-others" open={othersOpen} onToggle={(event) => setOthersOpen(event.currentTarget.open)}>
+              <summary className="pick-group-title">다른 몸의 동작 {groups.otherCount}개 · {othersOpen ? '접기' : '보기'}</summary>
+              {groups.others.map(({ reason, cards: list }) => (
+                <div key={reason} className="pick-other-group">
+                  <p className="hint">{reason}</p>
+                  {list.map(cardButton)}
+                </div>
+              ))}
+            </details>
+          ) : null}
         </div>
         <div className="pick-preview">
           <div className="pick-stage">
@@ -479,6 +500,7 @@ export function MotionPicker({ root, assetId, pick, motions, runs, onStage, onOp
             </div>
           ) : null}
           <label>만들 동작 이름<input className="input" maxLength={80} value={name} onChange={(e) => setNameOverride(e.target.value)} /></label>
+          <p className="hint pick-ai-line">{card ? pickAiLine(card.choice.kind === 'template' || !!pickedLibrary?.fromTemplate) : ''}</p>
           <RunChoiceFields pick={runChoice} />
           <label className="check-line"><input type="checkbox" checked={skipCutCleanup} disabled={busy !== null || !!job} onChange={(e) => setSkipCutCleanup(e.currentTarget.checked)} /> 자동 정리 안 함</label>
           <div className="motion-actions">

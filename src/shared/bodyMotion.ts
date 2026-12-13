@@ -3,6 +3,7 @@ import { ROOT_MOVE, clampPoseValue, controlKey, poseKeys, type ChainSpec, type M
 import { posedModel } from './mannequinModel'
 import { cutPose, cutStarts, motionLength, type MotionDoc } from './mannequinMotion'
 import { wordJosa } from './korean'
+import { chainLabel, partLabel } from './partNames'
 
 export const motionGround = (motion: MotionDoc): 'floor' | 'none' => motion.ground ?? bodyPlanFor(motion).ground ?? 'floor'
 
@@ -15,6 +16,13 @@ export function limbEnd(template: MannequinTemplate, lower: string): string | nu
 const chainOf = (body: MannequinTemplate, name: string): ChainSpec | undefined => {
   return body.chainKinds?.find((chain) => chain.name === name) ??
     (body.chains[name] && { kind: 'limb', name, parts: body.chains[name] })
+}
+
+/** W65: a chain named for the screen (오른 팔), never its id (arm_r). */
+const chainName = (body: MannequinTemplate, name: string): string => {
+  const chain = chainOf(body, name)
+  const ids = !chain ? [] : 'parts' in chain ? chain.parts : [chain.part]
+  return chainLabel(name, ids.map((id) => body.parts.find((p) => p.id === id)?.label ?? partLabel(id)))
 }
 
 const chainWord: Record<ChainSpec['kind'], string> = {
@@ -64,12 +72,13 @@ export function motionMatch(motion: MotionDoc, fit: MannequinFit) {
     const a = chainOf(from, name)
     const b = chainOf(to, name)
     if (!a || !b || a.kind !== b.kind || (plants(name, from) && !plants(name, to))) {
-      problem = `이 동작은 ${bodyPlanName(motion)} 몸 틀이고 캐릭터 모형은 ${bodyPlanName(fit)}입니다. 이 몸에는 ${plants(name, from) ? '디딤' : a ? chainWord[a.kind] : '필수'} 사슬 ${name}${wordJosa(name, '이', '가')} 없습니다`
+      const word = chainName(from, name)
+      problem = `이 동작은 ${bodyPlanName(motion)} 몸 틀이고 캐릭터 모형은 ${bodyPlanName(fit)}입니다. 이 몸에는 ${plants(name, from) ? '디딤' : a ? chainWord[a.kind] : '필수'} 사슬 ${word}${wordJosa(word, '이', '가')} 없습니다`
       break
     }
     const waves = motion.waves?.filter((wave) => wave.chain === name) ?? []
     if (b?.kind === 'segments' && waves.some(({ axis }) => !b.parts.every((id) => to.parts.find((p) => p.id === id)?.angles.some((a) => a.name === axis)))) {
-      problem = `이 몸의 사슬 ${name}에는 물결에 필요한 휨 각도가 없습니다`
+      problem = `이 몸의 사슬 ${chainName(to, name)}에는 물결에 필요한 휨 각도가 없습니다`
       break
     }
   }
