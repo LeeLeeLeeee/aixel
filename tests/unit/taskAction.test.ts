@@ -15,7 +15,7 @@ const version = (n: number, inputs: CharacterTaskVersion['inputs'] = [], stale =
   inputs, problems: [], stale
 })
 const task = (id: CharacterTaskView['id'], stageIds: string[], extra: Partial<CharacterTaskView> = {}): CharacterTaskView => ({
-  id, stageIds, representativeStageId: stageIds.at(-1) ?? '', versions: [], hasDraft: false, lockedWhy: null, confirmWhy: null, confirmHash: null, ...extra
+  id, stageIds, representativeStageId: stageIds.at(-1) ?? '', versions: [], hasDraft: false, lockedWhy: null, confirmWhy: null, draftHash: null, confirmHash: null, ...extra
 })
 const DESIGN = task('design', ['01-design'])
 const PIXEL = task('pixel', ['02-pixel', '03-clean', '04-touch'])
