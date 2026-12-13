@@ -222,6 +222,7 @@ describe('끈 검사는 돌리지 않는다', () => {
       return result
     }
     const id = 'paletteMatch-c1602e-c0602e'
+    const skippedId = 'paletteMatch-all'
     await run('palette-on')
     expect(row(await openStage(pixel), id)).toMatchObject({ amount: '64칸', cellCount: 64 })
     expect(rowOffKey(PIXEL, { id, level: 'notice' })).toBe('paletteMatch')
@@ -231,13 +232,21 @@ describe('끈 검사는 돌리지 않는다', () => {
     expect(JSON.parse(await readFile(path, 'utf8'))).toEqual({ schemaVersion: 1, off: ['paletteMatch'] })
     expect(row(await openStage(pixel), id)).toBeUndefined()
     const off = await run('palette-off')
-    expect(off.checks.map(({ id }) => id)).not.toContain(id)
-    expect(off.skipped).toContainEqual({ id, label: '팔레트 맞춤', level: 'notice' })
+    expect(off.checks.some(({ id }) => id.startsWith('paletteMatch-'))).toBe(false)
+    expect(off.skipped).toEqual([{ id: skippedId, label: '팔레트 맞춤', level: 'notice' }])
+    const disabled = await openStage(pixel)
+    expect(row(disabled, skippedId)).toBeUndefined()
+    expect(disabled.checksOff?.map(({ key }) => key)).toContain('paletteMatch')
 
     await setAssetCheckSettings(assetTarget, [])
     expect(JSON.parse(await readFile(path, 'utf8'))).toEqual({ schemaVersion: 1, off: [] })
+    const waiting = await openStage(pixel)
+    expect(row(waiting, id)).toBeUndefined()
+    expect(row(waiting, skippedId)).toMatchObject({ label: '팔레트 맞춤', amount: '다음 실행 때 검사', ok: false })
     await run('palette-on-again')
-    expect(row(await openStage(pixel), id)).toMatchObject({ amount: '64칸', cellCount: 64 })
+    const rerun = await openStage(pixel)
+    expect(row(rerun, id)).toMatchObject({ amount: '64칸', cellCount: 64 })
+    expect(row(rerun, skippedId)).toBeUndefined()
   }, 30_000)
 
   it.skipIf(!pythonPath)('정리 단계에서 건너뛴 검사는 손질 단계에서 다시 켜면 다시 검사로 채우고, 확정 판에 꺼 둔 키를 적는다', async () => {

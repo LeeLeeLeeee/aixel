@@ -36,28 +36,82 @@ def assert_match(report, before, after, cells):
     assert row["cells"] == [{"x": int(x), "y": int(y)} for y, x in cells[:40]]
 
 
+@pytest.mark.parametrize("fit", ["stand", "object", "floor", "tile", "island", "wall"])
+def test_disabled_palette_match_does_not_compare_colours(tmp_path, monkeypatch, fit):
+    def unexpected_comparison(*args):
+        pytest.fail("palette_matches called with paletteMatch turned off")
+
+    monkeypatch.setattr(stage, "palette_matches", unexpected_comparison)
+    options = {"skip": ["paletteMatch-*"]}
+    palette = ["#101010"]
+    width = height = 8
+    if fit == "tile":
+        source = np.full((8, 8, 4), (36, 42, 48, 255), np.uint8)
+        options.update(kindSpec={"material": {"tileSize": 8, "view": "side", "repeat": "both", "variants": 1}},
+                       logicalSize={"width": 8, "height": 8})
+    elif fit == "island":
+        settings = settings_of(16)
+        source = island(settings, grass=[(61, 141, 61, 255), GRASS[1]])
+        height, width = source.shape[:2]
+        palette = COLORS
+        options["kindSpec"] = {"tileset": settings}
+    elif fit == "wall":
+        source = wall_logical()
+        source[(source == (150, 110, 80, 255)).all(-1), :3] += 1
+        height, width = source.shape[:2]
+        palette = WALL_COLORS
+        options["kindSpec"] = {"wall": WALL}
+    else:
+        source = np.zeros((8, 8, 4), np.uint8)
+        source[1:7, 2:6] = (36, 42, 48, 255)
+        options.update(characterHeight=6, logicalSize={"width": 8, "height": 8})
+
+    result, report = run_pixel(tmp_path, source, fit, width, height, palette, **options)
+
+    assert result.shape[:2] == (height, width)
+    assert not any(row["id"].startswith("paletteMatch-") for row in report["checks"])
+    assert report["skipped"] == [{"id": "paletteMatch-all", "label": "팔레트 맞춤", "level": "notice"}]
+
+
 @pytest.mark.parametrize(("fit", "top"), [("object", 1), ("floor", 2)])
 def test_thinned_picture_marks_the_final_cells(tmp_path, fit, top):
-    source = np.zeros((22, 24, 4), np.uint8)
-    source[1:19, 2:20] = (36, 42, 48, 255)
-    result, report = run_pixel(tmp_path, source, fit, 8, 8, ["#101010"])
+    source = np.zeros((13, 15, 4), np.uint8)
+    source[1:10, 2:11] = (36, 42, 48, 255)
+    source[1:4, 2:8] = source[4:8, 2:4] = (210, 108, 58, 255)
+    result, report = run_pixel(tmp_path, source, fit, 8, 8, ["#101010", "#c0602e"])
 
-    cells = [(y, x) for y in range(top, top + 6) for x in range(1, 7)]
-    np.testing.assert_array_equal(np.argwhere(result[..., 3]), cells)
-    assert (result[result[..., 3] > 0, :3] == 16).all()
-    assert_match(report, "242a30", "101010", cells)
+    red = np.zeros((8, 8), bool)
+    red[top:top + 3, 1:5] = True
+    red[top + 3:top + 5, 1:3] = True
+    expected = np.zeros((8, 8, 4), np.uint8)
+    expected[top:top + 6, 1:7] = (16, 16, 16, 255)
+    expected[red] = (192, 96, 46, 255)
+    np.testing.assert_array_equal(result, expected)
+    assert_match(report, "242a30", "101010", np.argwhere((expected[..., 3] > 0) & ~red))
+    assert_match(report, "d26c3a", "c0602e", np.argwhere(red))
 
 
 def test_reduced_material_swatch_marks_the_winning_colour_in_the_tile(tmp_path):
-    block = np.array([[(255, 255, 255, 255), (224, 224, 224, 255)],
-                      [(224, 224, 224, 255), (20, 20, 20, 255)]], np.uint8)
-    source = np.tile(block, (16, 16, 1))
+    swatch = np.random.default_rng(67).integers(0, 2, (16, 16))
+    # Give the tile at (x=4, y=3) matching edges inside the asymmetric swatch.
+    window = np.s_[3:11, 4:12]
+    swatch[3:11, 11] = swatch[3:11, 4]
+    swatch[10, 4:12] = swatch[3, 4:12]
+    # In each 2x2 block, the first sample already matches the winning palette colour.
+    blocks = np.array([[[0, 32], [32, 255]], [[255, 224], [224, 0]]], np.uint8)
+    shades = blocks[swatch].transpose(0, 2, 1, 3).reshape(32, 32)
+    source = np.full((32, 32, 4), 255, np.uint8)
+    source[..., :3] = shades[..., None]
     settings = {"tileSize": 8, "view": "side", "repeat": "both", "variants": 1}
     result, report = run_pixel(tmp_path, source, "tile", 8, 8, ["#000000", "#ffffff"],
                                kindSpec={"material": settings}, logicalSize={"width": 32, "height": 32})
 
-    assert (result == 255).all()
-    assert_match(report, "e0e0e0", "ffffff", np.argwhere(result[..., 3]))
+    reduced = np.full((16, 16, 4), 255, np.uint8)
+    reduced[..., :3] = swatch[..., None] * 255
+    np.testing.assert_array_equal(np.array(Image.open(tmp_path / "swatch.png")), reduced)
+    np.testing.assert_array_equal(result, reduced[window])
+    assert_match(report, "202020", "000000", np.argwhere(swatch[window] == 0))
+    assert_match(report, "e0e0e0", "ffffff", np.argwhere(swatch[window] == 1))
 
 
 def test_tileset_marks_mapped_cells_after_the_margin_crop_and_snap(tmp_path):

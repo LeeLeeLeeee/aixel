@@ -299,10 +299,20 @@ def palette_matches(image, design, colors):
         yield f"#{before:06x}", f"#{after:06x}", changed & (original == before) & (final == after)
 
 
-def palette_match_checks(image, design, colors):
+def palette_match_checks(image, design, colors, skips, *, prefix=""):
+    if design is None:
+        return
+    label = "팔레트 맞춤"
+    if prefix + "paletteMatch-*" in skips.patterns:
+        # The enabled check derives the pair IDs from the image.
+        skips.wants(prefix + "paletteMatch-all", label)
+        return
     for before, after, mask in palette_matches(image, design, colors):
+        check_id = f"paletteMatch-{before[1:]}-{after[1:]}"
+        if not skips.wants(prefix + check_id, label):
+            continue
         count = int(mask.sum())
-        yield check(f"paletteMatch-{before[1:]}-{after[1:]}", "팔레트 맞춤", False,
+        yield check(check_id, label, False,
                     f"디자인 {before} → 팔레트 {after} · {count}칸. 맞는 색이 없으면 팔레트 편집기에서 색을 더하고 픽셀을 다시 만듭니다.",
                     f"{count}칸", mask=mask)
 
@@ -335,8 +345,7 @@ def inspect(image, spec, colors, recovered=None, grid=None, skips=None, *, prefi
         checks.append(check("alpha", "투명도", not semi.any(), "반투명한 칸을 확인해 주세요." if semi.any() else "투명도는 0 또는 255입니다.", f"{semi.sum()}칸", level="block", mask=semi))
     off = opaque & ~np.isin(quality.colour_keys(image), [int(color[1:], 16) for color in colors])
     checks.append(check("palette", "팔레트", not off.any(), "팔레트 밖 색을 바꿔 주세요." if off.any() else "팔레트에 있는 색만 사용했습니다.", f"{off.sum()}칸" if off.any() else f"{len(colors)}색", level="block", mask=off))
-    if design is not None:
-        checks.extend(row for row in palette_match_checks(image, design, colors) if wants(row["id"], row["label"]))
+    checks.extend(palette_match_checks(image, design, colors, skips, prefix=prefix))
     if fit == "stand" and wants("height", "캐릭터 키"):
         drawn = pixel.figure_height(image)
         checks.append(check("height", "캐릭터 키", want * (1 - pixel.SHORT_MAX) <= drawn <= want + pixel.HEIGHT_TOL, f"기준 키는 {want}칸입니다.", f"{drawn}칸"))
@@ -392,7 +401,7 @@ def plain(value):
     return value
 
 
-def tile_pixelize(image, spec, run_dir):
+def tile_pixelize(image, spec, run_dir, skips=None):
     """02 of a material, tileset or wall set: game-workbench's per-kind fit, no character placing (m6b-kinds.md 2-2절)."""
     import tile_fit
 
@@ -432,7 +441,7 @@ def tile_pixelize(image, spec, run_dir):
         notes.append(snap_note(snapped, spec["kindSpec"][kind]))
     if result.get("swatch") is not None:
         Image.fromarray(np.ascontiguousarray(result["swatch"])).save(run_dir / "swatch.png")
-    notes.extend(palette_match_checks(result["placed"], result["design"], colors))
+    notes.extend(palette_match_checks(result["placed"], result["design"], colors, skips or Skips(spec)))
     return result["placed"], colors, plain(result["grid"]), notes
 
 
@@ -629,7 +638,7 @@ def main(run_dir):
     notes = []
     design, design_height = None, None
     if spec["stageId"] == "02-pixel" and spec["fromDesign"] and tile:
-        image, colors, grid, notes = tile_pixelize(source, spec, run_dir)
+        image, colors, grid, notes = tile_pixelize(source, spec, run_dir, skips)
         print("시안을 기준 틀의 칸 그림으로 맞췄습니다", flush=True)
     elif spec["stageId"] == "02-pixel" and spec["fromDesign"]:
         image, colors, grid, recovered, method, width, design = pixelize(source, spec, run_dir)
