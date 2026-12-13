@@ -368,7 +368,9 @@ export function MotionPicker({ root, assetId, pick, motions, runs, onStage, onOp
         : going ? '다른 동작을 짓는 중입니다. 끝난 뒤 눌러 주세요.' : runChoice.why)
   const tryWhy = card?.problem ?? (tryStart !== null ? tryingLine(Math.max(0, now - tryStart), lastTry) : busy ? `${busy} 중입니다…` : !card ? none
     : !dirReady(direction?.dir ?? null) ? `${direction?.label ?? '이 방향'}의 부위를 확정하면 지어 볼 수 있습니다.` : null)
-  const startedNow = startedLine(started, pick.jobs)
+  // The same test as the 「이어서 짓기」 button beside each press.
+  const canResume = (j: PickInfo['jobs'][number]): boolean => !j.running && (!!j.steps?.some((s) => s.state === 'waiting' || (s.state === 'stopped' && s.retry)) || j.later.some(dirReady))
+  const startedNow = startedLine(started, pick.jobs, canResume)
   const travelCells = doc && fit ? Math.round(doc.travel * fit.scale * 10) / 10 : 0
   const total = doc ? motionLength(doc.cuts) : 0
 
@@ -584,7 +586,7 @@ export function MotionPicker({ root, assetId, pick, motions, runs, onStage, onOp
               <span className="hint">{j.motion.template ? '기본 동작 값' : '내 동작'} {j.motion.version}판에서 · {j.running ? '짓는 중' : j.stop ? '멈춤' : j.later.length ? '남은 방향 있음' : j.steps?.every((s) => s.state === 'built') ? '모든 방향 지음' : '멈춤'}</span>
               {j.stop ? <span className="hint hint-warn pick-stop">{j.stop.text}</span> : null}
               {j.stop && !j.running && j.steps?.find(({ stageId }) => stageId === j.stop!.stageId)?.retry ? <StopHelp run={runs.find(({ runId }) => runId === j.stop!.runId) ?? null} /> : null}
-              {!j.running && (j.steps?.some((s) => s.state === 'waiting' || (s.state === 'stopped' && s.retry)) || j.later.some(dirReady)) ? (
+              {canResume(j) ? (
                 <button type="button" className="btn btn-sm" disabled={busy !== null || going || !!runChoice.why} onClick={() => void act('이어서 짓기를 시작하는', async () => {
                   const at = Date.now()
                   saveTool(runChoice.choice.tool)

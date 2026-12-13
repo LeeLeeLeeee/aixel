@@ -4,6 +4,11 @@
 .pm-guide { display: flex; align-items: flex-start; gap: 14px; padding: 10px 12px; border-top: 1px solid #262626; overflow: hidden; }
 .pm-box-small { width: 120px; height: 120px; }
 .pm-guide-side { display: flex; flex-direction: column; gap: 6px; min-width: 0; flex: 1; }
+/* W70d 리뷰 1: the box keeps its height; what does not fit (the way back, 「값으로 다시 만들기」) scrolls into reach. */
+.pm-guide-side { align-self: stretch; min-height: 0; overflow-y: auto; overflow-x: hidden; }
+.pm-guide-side > * { flex: none; }
+/* At 900 wide the column is narrow: a long button label wraps inside the button instead of being cut off. */
+.pm-guide-side .ed-btn-sm { height: auto; min-height: 26px; max-width: 100%; white-space: normal; text-align: start; padding: 3px 8px; }
 .pm-tools { display: flex; align-items: center; gap: 6px; font-size: 12px; }
 .pm-history { margin: 0; min-height: calc(2 * 1.45em); overflow-wrap: anywhere; }
 .pm-props { height: 330px; overflow: hidden; }

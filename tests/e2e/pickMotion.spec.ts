@@ -78,7 +78,12 @@ test('W70d 32, 33: 「키 편집으로 열기」의 위 길은 캐릭터 동작�
   const temp = await mkdtemp(join(tmpdir(), 'aixel-e2e-w70d-keys-'))
   try {
     const lib = await createLibrary(join(temp, 'lib'), '키 편집 길 시험')
-    await quarterBiped(lib, pythonPath!)
+    const { fit } = await quarterBiped(lib, pythonPath!)
+    // 리뷰 1: a 기본 동작 whose key was changed by hand, so its key editor shows 「값으로 다시 만들기」 too.
+    const template = templateById('humanoid-walk')!
+    const walk = templateMotion(template, defaultValues(template), basisOf(fit))
+    const [firstKey, key] = Object.entries(walk.keys)[0]
+    await addLibraryMotion(lib, 'keyed-walk', { ...walk, name: '팔 든 걷기', keys: { ...walk.keys, [firstKey]: { ...key, pose: { ...key.pose, 'arm_r_up.raise': 60 } } } }, true)
     const userData = join(temp, 'user')
     await mkdir(userData)
     await writeFile(join(userData, 'stage-settings.json'), JSON.stringify({ pythonPath, agyDraw: false }))
@@ -96,7 +101,7 @@ test('W70d 32, 33: 「키 편집으로 열기」의 위 길은 캐릭터 동작�
       await openKeys()
       await expect(crumbs).toHaveText(['라이브러리', '쿼터 두발', '동작'])
       if (process.env.AIXEL_E2E_SHOTS) await page.screenshot({ path: join(process.env.AIXEL_E2E_SHOTS, 'w70d-key-edit.png') })
-      await expect(page.locator('.pm-from')).toHaveText('쿼터 두발의 동작 고르기에서 연 동작입니다. 여기서 고친 키는 「판 확정」 뒤 쿼터 두발의 동작 고르기에서 이 동작을 골라 다시 지어야 쿼터 두발의 컷에 들어갑니다.')
+      await expect(page.locator('.pm-from')).toHaveText('쿼터 두발의 동작 고르기에서 연 동작입니다. 고친 키는 「판 확정」 뒤 쿼터 두발에서 이 동작을 골라 다시 지어야 컷에 들어갑니다.')
       await page.getByRole('button', { name: '쿼터 두발 동작으로 돌아가기', exact: true }).click()
       await expect(picker).toBeVisible()
       await openKeys()
@@ -106,6 +111,43 @@ test('W70d 32, 33: 「키 편집으로 열기」의 위 길은 캐릭터 동작�
       await crumbs.filter({ hasText: '라이브러리' }).click()
       await expect(picker).toHaveCount(0)
       await expect(page.getByRole('button', { name: '쿼터 두발', exact: true })).toBeVisible()
+
+      // 리뷰 1: at the narrowest window (900) and at 1280, 「동작으로 돌아가기」 and 「값으로 다시 만들기」 are reached with
+      // the mouse wheel alone and are the element under the pointer when pressed.
+      const side = page.locator('.pm-guide-side')
+      const reach = async (name: string): Promise<{ x: number; y: number }> => {
+        const target = side.getByRole('button', { name, exact: true })
+        for (let i = 0; i < 12; i++) {
+          const b = await target.boundingBox()
+          const s = await side.boundingBox()
+          if (!b || !s) break
+          if (b.y >= s.y && b.y + b.height <= s.y + s.height) break
+          await side.hover()
+          await page.mouse.wheel(0, b.y < s.y ? -60 : 60)
+          await page.waitForTimeout(50)
+        }
+        const b = (await target.boundingBox())!
+        const at = { x: b.x + b.width / 2, y: b.y + b.height / 2 }
+        if (process.env.AIXEL_E2E_SHOTS) await page.screenshot({ path: join(process.env.AIXEL_E2E_SHOTS, `w70d-reach-${page.viewportSize()?.width}-${name}.png`) })
+        expect(await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.closest('button')?.textContent ?? '', at)).toBe(name)
+        return at
+      }
+      await page.getByRole('button', { name: '쿼터 두발', exact: true }).click()
+      await page.getByRole('button', { name: '동작', exact: true }).first().click()
+      for (const [width, height] of [[900, 700], [1280, 800]]) {
+        await page.setViewportSize({ width, height })
+        await picker.getByRole('option', { name: /팔 든 걷기/ }).click()
+        await openKeys()
+        await expect(side.getByRole('button', { name: '값으로 다시 만들기', exact: true })).toHaveCount(1)
+        const remake = await reach('값으로 다시 만들기')
+        if (width === 1280) {
+          await page.mouse.click(remake.x, remake.y)
+          await expect(side.getByRole('button', { name: '값으로 다시 만들기', exact: true })).toHaveCount(0)
+        }
+        const back = await reach('쿼터 두발 동작으로 돌아가기')
+        await page.mouse.click(back.x, back.y)
+        await expect(picker).toBeVisible()
+      }
     } finally {
       await app.close()
     }
@@ -215,8 +257,14 @@ FAKE_PLAN='${pose}' exec node "${fake}" "$@"
         const caption = skip ? '짓기 전 미리보기 · 기준 방향 컷 2' : /^짓기 전 미리보기 · 기준 방향 컷 2 · 자동 정리 \d+칸$/
         await expect(picker.locator('.pick-try figcaption')).toHaveText(caption, { timeout: 180_000 })
         await expect(picker.locator('.pick-try img')).toBeVisible()
-        // W70d 25: the checks of the tried cut say its own number, not 「1번」 of the one-cut build.
-        for (const line of await picker.locator('.pick-try-checks li').allTextContents()) expect(line).not.toMatch(/^1번|^컷 1 ·/)
+        // W70d 25, 리뷰 4: this body's walk gives checks on cut 2 (outline rows with their cells); every row says cut 2, not
+        // 「1번」 of the one-cut build, and the counts beside the groups add up to the rows.
+        const rows = await picker.locator('.pick-try-checks li').allTextContents()
+        expect(rows.length).toBeGreaterThan(0)
+        for (const line of rows) expect(line).toMatch(/^(2번:|컷 2 · )/)
+        expect(rows.some((line) => /^컷 2 · .+ · 칸 \(\d+, \d+\) — /.test(line))).toBe(true)
+        const counts = (await picker.locator('.pick-try-checks summary').allTextContents()).map((text) => Number(text.match(/(\d+)건$/)?.[1]))
+        expect(counts.reduce((a, b) => a + b, 0)).toBe(rows.length)
         expect(await where()).toEqual(before)
         await shot(page, `02-tried-${width}`)
       }

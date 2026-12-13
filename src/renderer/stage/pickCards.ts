@@ -58,14 +58,21 @@ export function pickAiLine(fromTemplate: boolean): string {
  * W70d 26: the line under 「이 캐릭터에 짓기」 after a press, read from that press's job: what it started with while it
  * goes on, 「다 지었습니다」 when every direction is built, the stop when it stopped. Only a stop is a warning.
  */
-export function startedLine(started: { name: string; text: string; at: number } | null, jobs: PickInfo['jobs']): { text: string; warn: boolean } | null {
+export function startedLine(started: { name: string; text: string; at: number } | null, jobs: PickInfo['jobs'], canResume: (job: PickInfo['jobs'][number]) => boolean): { text: string; warn: boolean } | null {
   if (!started) return null
   const job = jobs.find(({ name }) => name === started.name)
   const quoted = `「${started.name}」`
   if (!job || job.running) return { text: started.text, warn: false }
-  // A stop from before this press (「이어서 짓기」 keeps it until the press goes on) is not this press's.
-  if (job.stop && Date.parse(job.stop.at) >= started.at) {
-    return { text: `${quoted} 짓기가 멈췄습니다. 아래 ${quoted}에서 까닭을 보고 「이어서 짓기」를 눌러 주세요.`, warn: true }
+  // A stop from before this press (「이어서 짓기」 keeps it until the press goes on) is not this press's; a step stopped by
+  // its own files (a refused review, a blocked plan) is.
+  const fresh = !!job.stop && Date.parse(job.stop.at) >= started.at
+  const step = job.steps?.find(({ state, retry }) => state === 'stopped' && (!retry || fresh))
+  if (fresh || step) {
+    const where = step ? `${quoted} 짓기가 ${step.label}에서 멈췄습니다.` : `${quoted} 짓기가 멈췄습니다.`
+    // 리뷰 3: 「이어서 짓기」 is named only when that button shows; a refused review is gone on with on its direction.
+    if (step?.refused) return { text: `${where} 자세 검토가 거절했습니다. 아래 「${step.label} · 멈춤」을 눌러 까닭을 보고 「그래도 짓기」나 계획을 고쳐 다시 검토받기를 골라 주세요.`, warn: true }
+    if (canResume(job)) return { text: `${quoted} 짓기가 멈췄습니다. 아래 ${quoted}에서 까닭을 보고 「이어서 짓기」를 눌러 주세요.`, warn: true }
+    return { text: step ? `${where} 아래 「${step.label} · 멈춤」을 눌러 까닭을 보고 그 방향을 고쳐 주세요.` : `${where} 아래 ${quoted}에서 까닭을 확인해 주세요.`, warn: true }
   }
   if (!job.steps?.every(({ state }) => state === 'built')) return { text: started.text, warn: false }
   if (job.later.length) return { text: `${quoted}의 그린 방향을 지었습니다. 남은 방향은 아래 ${quoted}에서 이어 짓습니다.`, warn: false }

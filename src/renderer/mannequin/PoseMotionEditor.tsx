@@ -81,7 +81,7 @@ interface DragStart {
  * the character's built cuts, which take them only when built again.
  */
 export function fromCharacterLine(name: string): string {
-  return `${name}의 동작 고르기에서 연 동작입니다. 여기서 고친 키는 「판 확정」 뒤 ${name}의 동작 고르기에서 이 동작을 골라 다시 지어야 ${name}의 컷에 들어갑니다.`
+  return `${name}의 동작 고르기에서 연 동작입니다. 고친 키는 「판 확정」 뒤 ${name}에서 이 동작을 골라 다시 지어야 컷에 들어갑니다.`
 }
 
 export function PoseMotionEditor({ root, kind, id, previewAssetId, from, onBack }: {
@@ -908,8 +908,8 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, from, onBack 
               <p className="dim-text pm-history">{error || (busy ? '저장 중…' : preview ? '고친 값을 미리 보는 중 · 놓거나 Enter면 저장, Esc는 되돌림' : '작업본')}</p>
               {from && motion ? (
                 <>
-                  <p className="dim-text pm-history pm-from">{fromCharacterLine(from.name)}</p>
                   <div className="pm-tools"><button type="button" className="ed-btn-sm" onClick={onBack}>{from.name} 동작으로 돌아가기</button></div>
+                  <p className="dim-text pm-history pm-from">{fromCharacterLine(from.name)}</p>
                 </>
               ) : null}
               {motion?.from ? <TemplateNote doc={motion} disabled={busy || !!preview} onRemake={(next) => edit(next, '값으로 다시 만들기')} /> : null}
