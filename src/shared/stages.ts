@@ -317,6 +317,7 @@ export interface Proposal {
   layerId: string
   frameId: string
   cells: { x: number; y: number; before: string | null; after: string | null }[]
+  changedCellCount?: number
   /** M5: the cells are in this rig shape's own image (외곽선 정리 per shape, `rigoutline`), not on the canvas.
    * Taking them changes the shape, so every cut that shows it changes. */
   shapeId?: string

@@ -116,12 +116,12 @@ test('U4 배치: 접힌 아래 줄, 펼친 칸, 오른쪽 효과 칸과 그림 �
       await shot(page, 'U4-1-after')
       await page.getByRole('button', { name: '알겠어요' }).click()
 
-      // The timeline drawer keeps the cut boxes, 이 컷 되돌리기, 고른 컷만 다시 요청, 동작 만들기 and the 1× preview, and the
+      // The timeline drawer keeps the cut boxes, 이 컷 되돌리기, 고른 컷만 다시 요청, 컷 구간 이름 붙이기 and the 1× preview, and the
       // picture moves up out of its way.
       await expect(page.getByRole('button', { name: /^타임라인/ })).toHaveAttribute('aria-expanded', 'true') // 2판 2-8: opens with the timeline out
       const drawer = page.locator('.ed-drawer')
       await expect(drawer).toBeVisible()
-      for (const name of ['이 컷 되돌리기', '고른 컷만 다시 요청', '동작 만들기']) await expect.soft(drawer.getByRole('button', { name, exact: true })).toBeVisible()
+      for (const name of ['이 컷 되돌리기', '고른 컷만 다시 요청', '컷 구간 이름 붙이기']) await expect.soft(drawer.getByRole('button', { name, exact: true })).toBeVisible()
       await expect.soft(drawer.locator('.ed-tl-preview')).toBeVisible()
       await drawer.getByRole('checkbox', { name: '컷 3 고르기' }).check()
       await drawer.getByRole('checkbox', { name: '컷 5 고르기' }).check()

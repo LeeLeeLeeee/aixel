@@ -16,8 +16,22 @@ const FLOOR: readonly number[] = [110, 110, 110, 255]
 export function sheetFrame(fit: MannequinFit, poses: readonly MannequinPose[], canvas: { width: number; height: number } | null, ground: 'floor' | 'none' = 'floor'): { fit: MannequinFit; width: number; height: number; outside: number[] } {
   if (canvas) {
     const outside = poses.flatMap((pose, i) => {
-      const b = screenBounds(fit, posedModel(fit, pose, ground))
-      return b.left >= 0 && b.top >= 0 && b.right <= canvas.width && b.bottom <= canvas.height ? [] : [i]
+      const model = posedModel(fit, pose, ground)
+      const bounds = screenBounds(fit, model)
+      // partMask samples cell centres. Cast only the rows and columns outside the canvas.
+      const left = Math.ceil(bounds.left - 0.5), right = Math.floor(bounds.right - 0.5) + 1
+      const top = Math.ceil(bounds.top - 0.5), bottom = Math.floor(bounds.bottom - 0.5) + 1
+      const hasCells = (x0: number, y0: number, x1: number, y1: number): boolean =>
+        x1 > x0 && y1 > y0 && partMask({
+          ...fit, ground: { x: fit.ground.x - x0, y: fit.ground.y - y0 }
+        }, model, x1 - x0, y1 - y0).cells.some((id) => id !== 0)
+      const rowStart = Math.min(bottom, Math.max(top, 0))
+      const rowEnd = Math.max(top, Math.min(bottom, canvas.height))
+      const clipped = hasCells(left, top, right, rowStart)
+        || hasCells(left, rowEnd, right, bottom)
+        || hasCells(left, rowStart, Math.min(right, 0), rowEnd)
+        || hasCells(Math.max(left, canvas.width), rowStart, right, rowEnd)
+      return clipped ? [i] : []
     })
     return { fit, ...canvas, outside }
   }

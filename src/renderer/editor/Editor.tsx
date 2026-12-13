@@ -24,7 +24,7 @@ import { FinishPanel, type EffectPreview } from './FinishDialog'
 import { RigPanel } from './RigPanel'
 import { JointBones, RigHandles } from './RigHandles'
 import { RigLayers } from './RigLayers'
-import { TurnRow, useTurnPreview } from './TurnPreview'
+import { useTurnPreview } from './TurnPreview'
 import icon from '../assets/icon-64.png'
 import { Canvas, typesText, type CanvasPreview, type Look } from './Canvas'
 import { CompareView, type CompareMode } from '../stage/Picture'
@@ -165,6 +165,8 @@ export function Editor({
   const [underlayView, setUnderlayView] = useState(false)
   const [highlightedUnderlay, setHighlightedUnderlay] = useState<{ layerId: string; frameId: string } | null>(null)
   const [activeId, setActiveId] = useState<string | null>(null)
+  const [hoverPart, setHoverPart] = useState<string | null>(null)
+  const [focusPart, setFocusPart] = useState<string | null>(null)
   const [look, setLook] = useState<Look>('plain')
   const [flip, setFlip] = useState(false)
   const [grid, setGrid] = useState(true)
@@ -319,6 +321,7 @@ export function Editor({
   }, [view, activeId, color])
   const { rig, part, setPartId, boneId, setBoneId, ownerView, setOwnerView, pointView, setPointView,
     orderScope, setOrderScope, jointDrag, onRigCell } = useRigTools({ view, zoom, flip, act, setNote })
+  const partToolWhy = rig?.parts.length === 0 ? '부위는 부위 단계에서 생깁니다' : null
   // A ticked cut that was deleted (or undone away) is no longer ticked.
   useEffect(() => {
     if (!view) return
@@ -358,9 +361,20 @@ export function Editor({
   // Moving to another cut (‹ ›, the timeline) stops the play.
   const editingCut = view?.frameId
   useEffect(() => setPlayAt(null), [editingCut])
-  const proposal = proposalId ? (touch?.proposals.find((p) => p.id === proposalId) ?? null) : null
-  // Found by place, not by index: the 04 list drops a cell once it is taken.
-  const proposalLeft = proposal ? proposal.cells.filter((c) => !skipped.has(cellKey(c)) && !taken.has(cellKey(c))) : []
+  const report = touch?.checks
+  const staleProposal = !!report && (report.documentHash !== view?.docHash || report.checks.some((c) => c.amount === '다시 검사 필요'))
+  const proposal = touch?.proposals.find((p) => p.id === proposalId) ?? null
+  const proposalGrid = view && proposal && !proposal.shapeId && proposal.frameId === view.frameId
+    ? layers.get(proposal.layerId) : null
+  const available = proposal?.cells.filter((c) => !taken.has(cellKey(c))) ?? []
+  const matching = proposalGrid && view
+    ? available.filter((c) => c.x >= 0 && c.x < view.width && c.y >= 0 && c.y < view.height &&
+      proposalGrid.cells[c.y * view.width + c.x] === c.before)
+    : available
+  const changedProposalCells = proposal
+    ? (proposal.changedCellCount ?? 0) + available.length - matching.length
+    : touch?.proposals.reduce((count, p) => count + (p.changedCellCount ?? 0), 0) ?? 0
+  const proposalLeft = matching.filter((c) => !skipped.has(cellKey(c)))
   const proposalCell = proposalLeft[0] ?? null
   const marks = (() => {
     // A picked check or proposal marks its cells only while the checks drawer is open (U4-1).
@@ -409,17 +423,20 @@ export function Editor({
   /** A hidden rig layer hides its marks too: points and the part focus are drawn over the canvas, not in the layer. */
   const rigHiddenWhy = rig && layers.get(rig.layerId)?.visible === false ? '리그 레이어를 숨겨 그리지 않습니다' : null
   const focus = useMemo(() => {
-    if (!view || !rig || !part || !rigActive || rigHiddenWhy || (!hiddenView && !ownerView)) return null
-    const partCells = resultEdits && fxPart === part
-      ? withEdits({ width: view.width, height: view.height, cells: part.cells }, resultEdits).cells
-      : part.cells
-    if (hiddenView) return { cells: partCells, label: `가려진 곳 보기 · ${part.name}만 진하게, 다른 부위는 흐리게` }
+    if (!view || !rig || rigHiddenWhy) return null
+    const inspected = rig.parts.find((p) => p.id === (hoverPart ?? focusPart))
+    const shownPart = inspected ?? (rigActive && (hiddenView || ownerView) ? part : null)
+    if (!shownPart) return null
+    const partCells = resultEdits && fxPart === shownPart
+      ? withEdits({ width: view.width, height: view.height, cells: shownPart.cells }, resultEdits).cells
+      : shownPart.cells
+    if (!inspected && hiddenView) return { cells: partCells, label: `가려진 곳 보기 · ${shownPart.name}만 진하게, 다른 부위는 흐리게` }
     const cells = resultEdits ? compositeCells(view, shown) : composite
     return {
-      cells: cells.map((c, i) => (rig.owners[i] === part.id || (rig.owners[i] === null && partCells[i] !== null) ? c : null)),
-      label: `부위 칸 보기 · ${part.name}의 칸만 진하게`
+      cells: cells.map((c, i) => (rig.owners[i] === shownPart.id || (rig.owners[i] === null && partCells[i] !== null) ? c : null)),
+      label: inspected ? `${shownPart.name} · 올려 봄` : `부위 칸 보기 · ${shownPart.name}의 칸만 진하게`
     }
-  }, [view, rig, part, rigActive, rigHiddenWhy, hiddenView, ownerView, resultEdits, fxPart, shown, composite])
+  }, [view, rig, part, rigActive, rigHiddenWhy, hiddenView, ownerView, hoverPart, focusPart, resultEdits, fxPart, shown, composite])
   const turn = useTurnPreview(target, part?.id ?? null, part?.name ?? null, `${view?.docHash}:${view?.frameId}`, rig ? rig.turnWhy : '부위 리그가 없습니다')
   /** The chosen colour counts only while it is in the palette (an undo can take a colour away). */
   const paintColor = view && color && view.palette.includes(color) ? color : null
@@ -502,6 +519,7 @@ export function Editor({
       : rigActive && !part?.placed ? '이 컷에서 그릴 부위를 골라 주세요' : null)
 
   const selectTool = (id: Tool | 'finish'): void => {
+    if (id === 'part' && partToolWhy) return setNote({ text: partToolWhy, refused: true })
     if (id !== 'finish') return setTool(id)
     if (finishBlocker) return setNote({ text: finishBlocker, refused: true })
     setFinishOpen(true)
@@ -777,6 +795,7 @@ export function Editor({
 
   const swapCell = recolorCell('swap')
   const rigCell = (rigTool: RigTool): CellHandler => (kind, cell, pointer) => {
+    if (rigTool === 'part' && partToolWhy) return
     if (!rig) return swapCell(kind, cell, pointer)
     setActiveId(rig.layerId)
     onRigCell(kind, cell, pointer, rigTool)
@@ -821,22 +840,26 @@ export function Editor({
     ? '전후 비교 중에는 그리지 않습니다'
     : finishOpen ? '외곽선 그리기 · 체크를 바꾸면 그림 위 미리 보기가 바로 바뀝니다. 그리기를 눌러야 그려집니다'
     : dither ? '두 색 섞기 · 조합이나 폭을 바꾸면 그림 위 미리 보기가 바로 바뀝니다. 섞기를 눌러야 칠해집니다'
-    : `${TOOLS.find((t) => t.id === tool)?.hint ?? rigTools.find((t) => t.id === tool)?.hint ?? ''} · ${POP_HINT}`
+    : `${TOOLS.find((t) => t.id === tool)?.hint ?? rigTools.find((t) => t.id === tool)?.hint ?? ''} · ${partToolWhy ?? POP_HINT}`
   // 앵커와 관절은 기준 자세의 칸 자리라 05·06 기준 그림에서만 그림과 맞습니다.
   const pointsFit = rig?.stage === 'joints' || rig?.stage === 'parts'
   const points = (() => {
-    if (!rig || !pointView || !pointsFit || compare || rigHiddenWhy) return []
+    if (!rig || compare || played || rigHiddenWhy) return []
     if (rig.stage === 'joints') {
+      if (!pointView) return []
       return rig.joints.map((j) => {
         const drag = jointDrag && jointDrag.kind === j.kind && jointDrag.name === j.name ? jointDrag : null
         const at = drag ?? j
         return { x: at.x, y: at.y, strong: drag !== null, label: drag ? `${jointLabel(j.kind, j.name)} (${at.x}, ${at.y})` : null }
       })
     }
-    const others = rig.parts.filter((p) => p.id !== part?.id).map((p) => ({ x: p.anchor.x, y: p.anchor.y, strong: false, label: null }))
-    if (!part) return others
-    const own = [{ x: part.anchor.x, y: part.anchor.y, strong: true, label: `${part.name} 붙는 점 (${part.anchor.x}, ${part.anchor.y})` }]
-    if (part.pivot.x !== part.anchor.x || part.pivot.y !== part.anchor.y) own.push({ x: part.pivot.x, y: part.pivot.y, strong: true, label: `도는 점 (${part.pivot.x}, ${part.pivot.y})` })
+    if (rig.stage !== 'parts') return []
+    const others = pointView
+      ? rig.parts.filter((p) => p.id !== part?.id).map((p) => ({ ...p.anchor, strong: false, label: null })) : []
+    if (!part?.placed || !rigActive) return others
+    const same = part.pivot.x === part.anchor.x && part.pivot.y === part.anchor.y
+    const own = [{ ...part.anchor, strong: true, label: same ? '붙는 점 · 도는 점' : '붙는 점' }]
+    if (!same) own.push({ ...part.pivot, strong: true, label: '도는 점' })
     return [...others, ...own]
   })()
   const regionActions: RegionAction[] = [
@@ -891,7 +914,10 @@ export function Editor({
       aria-pressed={selectedTool === t.id}
       className="ed-tool"
       style={{ background: selectedTool === t.id ? '#262626' : 'transparent', color: selectedTool === t.id ? '#ffffff' : '#a3a3a3' }}
-      onClick={() => setTool(t.id)}
+      disabled={t.id === 'part' && !!partToolWhy}
+      aria-label={t.id === 'part' && partToolWhy ? `${t.label} · ${partToolWhy}` : undefined}
+      title={t.id === 'part' ? partToolWhy ?? undefined : undefined}
+      onClick={() => selectTool(t.id)}
     >
       <svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20">
         <path d={t.d} />
@@ -1095,7 +1121,7 @@ export function Editor({
                 grid={grid}
                 look={look}
                 fadeAbove={hiddenView && !rigActive ? activeId : null}
-                focus={showUnderlay ? null : focus}
+                focus={showUnderlay || played ? null : focus}
                 points={points}
                 compare={compare}
                 compareOpacity={compareMode === 'overlay' ? compareOpacity : undefined}
@@ -1186,13 +1212,9 @@ export function Editor({
               <div hidden={drawer !== 'preview'}>
                 {!view.timeline ? (
                   <OneXPreview view={view} cells={composite}>
-                    {rig ? (
-                      <div className="ed-others">
-                        <TurnRow state={turn} boxW={120} label="고른 부위를 ±15° 돌려 보기 · 1배" />
-                      </div>
-                    ) : (
+                    {!rig ? (
                       <OthersRow rows={others} width={view.width} height={view.height} cells={composite} />
-                    )}
+                    ) : null}
                   </OneXPreview>
                 ) : null}
               </div>
@@ -1214,6 +1236,8 @@ export function Editor({
                       setSkipped(new Set())
                     }}
                     proposal={proposal}
+                    staleProposal={staleProposal}
+                    changedProposalCells={changedProposalCells}
                     cell={proposalCell}
                     remaining={proposalLeft.length}
                     onProposal={(id) => {
@@ -1317,6 +1341,8 @@ export function Editor({
               rig={rig}
               frameId={view.frameId}
               selected={part}
+              onHoverPart={setHoverPart}
+              onFocusPart={setFocusPart}
               onSelect={(id) => {
                 setPartId(id)
                 setActiveId(rig.layerId)
@@ -1349,7 +1375,7 @@ export function Editor({
             />
           ) : (
             <ToolPop
-              tools={[...TOOLS, ...rigTools]}
+              tools={[...TOOLS, ...rigTools.filter((t) => t.id !== 'part' || !partToolWhy)]}
               tool={tool}
               onPick={(id) => {
                 const t = [...TOOLS, ...rigTools].find((x) => x.id === id)

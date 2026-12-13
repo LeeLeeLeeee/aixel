@@ -269,10 +269,10 @@ export async function tryCut(target: AssetTarget, request: { doc: MotionDoc; cut
   try {
     const built = await buildRigMotion({ asset, setup, document, plan: made.plan, cuts: [cut.id], notices: MODEL_MOTION_NOTICES, skipCutCleanup: request.skipCutCleanup }, folder, options)
     const image = pngUrl(encodePng(await renderFrame(built.document, { blobs: asset.blobs }, cut.id, PREVIEW_KINDS)))
-    const issues = built.failures.filter(({ notice }) => !notice).map(({ text }) => text)
+    const issues = built.failures.filter(({ notice }) => !notice)
     const builtLayer = built.document.layers.find((item) => item.kind === 'rig-part')
     const cleanedCells = builtLayer?.kind === 'rig-part' ? builtLayer.cutCleanup?.[cut.id]?.cells.length : undefined
-    return { image, cleanedCells, text: issues.length ? `검사 걸림: ${issues.join(' / ')}` : null }
+    return { image, cleanedCells, text: null, issues }
   } finally {
     await rm(folder, { recursive: true, force: true })
   }

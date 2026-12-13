@@ -279,6 +279,7 @@ export interface PickStep {
 
 /** 「이 컷만 지어 보기」: the cut built before the motion is (null when it could not be), and what to say. */
 export interface PickTry {
+  issues?: RigMotionIssue[]
   cleanedCells?: number
   image: string | null
   text: string | null

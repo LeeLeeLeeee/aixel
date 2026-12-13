@@ -190,8 +190,13 @@ describe('PNG 시트와 라이브러리 문서 (M10b)', () => {
       const frame = sheetFrame(fit, poses, canvas)
       expect([frame.width, frame.height, frame.fit.ground]).toEqual([64, 64, { x: 31, y: 60 }])
       const outside = poses.flatMap((pose, i) => {
-        const b = screenBounds(fit, posedModel(fit, pose))
-        return b.left < 0 || b.top < 0 || b.right > 64 || b.bottom > 64 ? [i] : []
+        const pad = 24, width = canvas.width + 2 * pad, height = canvas.height + 2 * pad
+        const padded = { ...fit, ground: { x: fit.ground.x + pad, y: fit.ground.y + pad } }
+        const mask = partMask(padded, posedModel(fit, pose), width, height)
+        return mask.cells.some((id, index) => {
+          const x = index % width, y = Math.floor(index / width)
+          return id > 0 && (x < pad || x >= width - pad || y < pad || y >= height - pad)
+        }) ? [i] : []
       })
       expect(frame.outside).toEqual(outside)
       expect(motionSheet(doc, fit, view.direction, canvas, { zoom: 1, joints: true }).outside).toEqual(outside)
@@ -199,5 +204,17 @@ describe('PNG 시트와 라이브러리 문서 (M10b)', () => {
     // A scale too big for the canvas: every cut reaches past it, and is still drawn on the same canvas.
     const big = sheetFrame({ ...side, scale: 90 }, poses, canvas)
     expect([big.width, big.height, big.outside]).toEqual([64, 64, poses.map((_, i) => i)])
+  })
+
+  it('실루엣이 가장자리를 스쳐도 캔버스 밖에 그려지는 칸이 있을 때만 알린다', () => {
+    const canvas = { width: 64, height: 64 }
+    const fit = { ...fitFor('humanoid', VIEWS.side), scale: 40, ground: { x: 31, y: 52 } }
+    const pose = {}
+    const left = screenBounds(fit, posedModel(fit, pose)).left
+    const brushing = { ...fit, ground: { ...fit.ground, x: fit.ground.x - left - 0.25 } }
+    expect(screenBounds(brushing, posedModel(brushing, pose)).left).toBeCloseTo(-0.25)
+    expect(sheetFrame(brushing, [pose], canvas).outside).toEqual([])
+    const clipping = { ...brushing, ground: { ...brushing.ground, x: brushing.ground.x - 8 } }
+    expect(sheetFrame(clipping, [pose], canvas).outside).toEqual([0])
   })
 })

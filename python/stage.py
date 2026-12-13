@@ -180,7 +180,8 @@ def pixelize(image, spec, run_dir):
     fit = spec.get("fit", "stand")
     if fit == "canvas":
         colors = spec["palette"] or suggested_palette(image, spec["maxColors"])
-        return fit_canvas(image, width, height, colors), colors, None, None, fit, width
+        design = np.asarray(Image.fromarray(image).resize((width, height), Image.Resampling.BOX))
+        return pixel.to_palette(design, colors), colors, None, None, fit, width, design
     want = spec["characterHeight"]
     check_design_alpha(image)
     if fit in ("object", "floor"):
@@ -198,8 +199,13 @@ def pixelize(image, spec, run_dir):
                 restored = trim(restored) if grid["gridContrast"] >= 0.06 else None
                 figure = restored if restored is not None else area_sample(figure, limit_w, limit_h)
             colors = spec["palette"] or suggested_palette(figure, spec["maxColors"])
-            figure = pixel.to_palette(figure, colors)
-            return place_design(figure, width, height, fit, pixel.darkest(colors)), colors, grid, None, fit, width
+            mapped = pixel.to_palette(figure, colors)
+            line = pixel.darkest(colors)
+            placed = place_design(mapped, width, height, fit, line)
+            design = None
+            if figure.shape[1] <= limit_w and figure.shape[0] <= limit_h:
+                design = place_design(figure, width, height, fit, line)
+            return placed, colors, grid, None, fit, width, design
         except ValueError as error:
             raise StageFailure("size", "픽셀 단계에서 그림을 넣지 못했습니다.", str(error),
                                "캔버스에 맞는 그림이 없습니다.", "디자인 단계에서 다른 시안을 골라 주세요.") from error
@@ -218,6 +224,7 @@ def pixelize(image, spec, run_dir):
                                "논리 크기는 원본을 줄일 때 씁니다.", f"가로·세로를 원본 이하로 적어 주세요. {size_hint(image, want)}")
         figure = np.asarray(Image.fromarray(image).resize((w, h), Image.Resampling.BOX))
         colors = spec["palette"] or suggested_palette(figure, spec["maxColors"])
+        design = np.where((figure[..., 3] >= pixel.ALPHA)[..., None], figure, 0)
         figure = pixel.to_palette(figure, colors)
         recovered = pixel.figure_height(figure)
         if not recovered:
@@ -229,13 +236,15 @@ def pixelize(image, spec, run_dir):
             raise StageFailure("size", "논리 크기로 줄인 본체가 캔버스에 들어가지 않습니다.",
                                f"캔버스는 {width}×{height}칸이고 줄인 본체의 키는 {recovered}칸입니다.", "그림 둘레에 한 칸을 비워야 합니다.",
                                f"더 작은 논리 크기를 고르거나 캔버스 설정을 확인해 주세요. {size_hint(image, want)}")
-        return placed, colors, None, recovered, method_name, width
+        design = pixel.place(design, (width, height), height - 2, width / 2, center_bounds=True)
+        return placed, colors, None, recovered, method_name, width, design
     figure, grid = pixel.detect_grid(image, want)
     # A weak grid often comes from smooth artwork or from a sprite already at its pixel size.
     if grid["gridContrast"] < 0.06:
         figure = image
 
     colors = spec["palette"] or suggested_palette(figure, spec["maxColors"])
+    design = np.where((figure[..., 3] >= pixel.ALPHA)[..., None], figure, 0)
     figure = pixel.to_palette(figure, colors)
     recovered = pixel.figure_height(figure)
     if not recovered:
@@ -253,7 +262,21 @@ def pixelize(image, spec, run_dir):
             continue
         actual = pixel.figure_height(image)
         if actual >= math.ceil(want * (1 - pixel.SHORT_MAX)):
-            return image, colors, grid, recovered, method, width
+            if method == "line-removal":
+                # Use the same row and column cuts, chosen from the palette-matched figure.
+                geometry = pixel.drop_specks(figure)
+                ys, xs = np.nonzero(geometry[..., 3])
+                body = np.s_[ys.min():ys.max() + 1, xs.min():xs.max() + 1]
+                crop = geometry[body]
+                source_crop = np.where((crop[..., 3] > 0)[..., None], design[body], 0)
+                rows = pixel.choose_lines(pixel.line_costs(crop, line), crop.shape[0] - target)
+                kept = np.delete(crop, rows, 0).transpose(1, 0, 2)
+                cols = pixel.choose_lines(pixel.line_costs(kept, line), crop.shape[1] - resized.shape[1])
+                design = np.delete(np.delete(source_crop, rows, 0), cols, 1)
+            else:
+                design, _ = pixel.resize_character(design, target, line, exact=True)
+            reference = pixel.place(design, (width, height), height - 2, width / 2, center_bounds=True)
+            return image, colors, grid, recovered, method, width, reference
         Image.fromarray(image).save(run_dir / "size-preview.png")
         break
     fit = f"들어가는 안의 키는 {actual}칸입니다." if actual is not None else "여백에 들어가는 안이 없습니다."
@@ -265,7 +288,19 @@ def pixelize(image, spec, run_dir):
     )
 
 
-def inspect(image, spec, colors, recovered=None, grid=None, skips=None, *, prefix=""):
+def palette_matches(image, design, colors):
+    """The largest colour replacements among final cells with a corresponding design sample."""
+    original = quality.colour_keys(design)
+    final = quality.colour_keys(image)
+    mapped = quality.colour_keys(pixel.to_palette(design, colors))
+    changed = (original >= 0) & (final >= 0) & (original != final) & (mapped == final)
+    pairs, counts = np.unique(np.column_stack((original[changed], final[changed])), axis=0, return_counts=True)
+    for i in np.argsort(-counts, kind="stable")[:3]:
+        before, after = pairs[i]
+        yield f"#{before:06x}", f"#{after:06x}", changed & (original == before) & (final == after)
+
+
+def inspect(image, spec, colors, recovered=None, grid=None, skips=None, *, prefix="", design=None, design_height=None):
     skips = skips or Skips()
 
     def wants(check_id, label, level="notice"):
@@ -293,6 +328,13 @@ def inspect(image, spec, colors, recovered=None, grid=None, skips=None, *, prefi
         checks.append(check("alpha", "투명도", not semi.any(), "반투명한 칸을 확인해 주세요." if semi.any() else "투명도는 0 또는 255입니다.", f"{semi.sum()}칸", level="block", mask=semi))
     off = opaque & ~np.isin(quality.colour_keys(image), [int(color[1:], 16) for color in colors])
     checks.append(check("palette", "팔레트", not off.any(), "팔레트 밖 색을 바꿔 주세요." if off.any() else "팔레트에 있는 색만 사용했습니다.", f"{off.sum()}칸" if off.any() else f"{len(colors)}색", level="block", mask=off))
+    if design is not None:
+        for before, after, mask in palette_matches(image, design, colors):
+            check_id = f"paletteMatch-{before[1:]}-{after[1:]}"
+            if wants(check_id, "팔레트 맞춤"):
+                checks.append(check(check_id, "팔레트 맞춤", False,
+                                    f"디자인 {before} → 팔레트 {after} · {mask.sum()}칸. 맞는 색이 없으면 팔레트 편집기에서 색을 더하고 픽셀을 다시 만듭니다.",
+                                    f"{mask.sum()}칸", mask=mask))
     if fit == "stand" and wants("height", "캐릭터 키"):
         drawn = pixel.figure_height(image)
         checks.append(check("height", "캐릭터 키", want * (1 - pixel.SHORT_MAX) <= drawn <= want + pixel.HEIGHT_TOL, f"기준 키는 {want}칸입니다.", f"{drawn}칸"))
@@ -308,11 +350,14 @@ def inspect(image, spec, colors, recovered=None, grid=None, skips=None, *, prefi
     if wants("clusters", "색 덩어리"):
         clusters = quality.clusters(image, dither)
         checks.append(check("clusters", "색 덩어리", not clusters["warning"],
-                            f"같은 색과 이어지지 않은 칸이 {clusters['isolated']:.1%}입니다.", f"평균 {clusters['mean']}칸"))
+                            f"같은 색과 이어지지 않은 칸이 {clusters['isolated']:.1%}입니다.", f"평균 {clusters['mean']}칸", mask=clusters["mask"]))
     if recovered is not None and wants("density", "원본 격자"):
         density = quality.density(want, recovered)
-        checks.append(check("density", "원본 격자", not density["warning"],
-                            f"변환 전 그림의 키는 {recovered}칸입니다.", f"{density['ratio']:.0%}"))
+        no_grid = grid is not None and grid["gridContrast"] < 0.06
+        text = (f"디자인 그림의 키 {design_height}px을 {pixel.figure_height(image)}칸으로 줄였습니다."
+                if design_height is not None else f"변환 전 그림의 키는 {recovered}칸입니다.")
+        checks.append(check("density", "원본 격자", no_grid or not density["warning"],
+                            text + (" 격자 없는 그림을 줄였습니다." if no_grid else ""), f"약 {density['ratio']:.0f}배"))
     if spec["stageId"] == "03-clean" and colors and count:
         line = pixel.darkest(colors) if spec.get("outline", "darkest") == "darkest" else None
         if line is not None and wants("outlineClumps", "외곽선 뭉침"):
@@ -573,11 +618,15 @@ def main(run_dir):
                                                         ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         return
     notes = []
+    design, design_height = None, None
     if spec["stageId"] == "02-pixel" and spec["fromDesign"] and tile:
         image, colors, grid, notes = tile_pixelize(source, spec, run_dir)
         print("시안을 기준 틀의 칸 그림으로 맞췄습니다", flush=True)
     elif spec["stageId"] == "02-pixel" and spec["fromDesign"]:
-        image, colors, grid, recovered, method, width = pixelize(source, spec, run_dir)
+        image, colors, grid, recovered, method, width, design = pixelize(source, spec, run_dir)
+        if recovered is not None:
+            rows = np.flatnonzero((source[..., 3] >= pixel.ALPHA).any(1))
+            design_height = int(rows[-1] - rows[0] + 1)
         if width != spec["width"]:
             spec["widenedFrom"] = {"width": spec["width"], "height": spec["height"]}
             spec["width"] = width
@@ -610,7 +659,7 @@ def main(run_dir):
     if tile:
         checks, proposals = [*tile_inspect(image, spec, colors, skips), *skips.keep(notes)], []
     else:
-        checks = inspect(image, spec, colors, recovered, grid, skips)
+        checks = inspect(image, spec, colors, recovered, grid, skips, design=design, design_height=design_height)
         proposals = inspect_proposals(image, colors, checks, spec.get("outline", "darkest"), dither, skips) if spec["stageId"] == "03-clean" and image[..., 3].any() else []
     Image.fromarray(image).save(run_dir / "result.png")
     (run_dir / "checks.json").write_text(json.dumps({

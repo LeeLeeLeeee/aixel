@@ -557,13 +557,17 @@ async function savedChecks(ctx: StageContext, doc: PixelDocument, inputs: InputR
   const proposals = original.proposals.flatMap((proposal) => {
     const layer = doc.layers.find(({ id }) => id === proposal.layerId)
     if (layer?.kind !== 'pixel' || doc.frames[0].id !== proposal.frameId) return []
-    const cells = proposal.cells.filter(({ x, y, before, after }) =>
-      x < image.width && y < image.height && pixelAt(image, x, y) === before && (after === null || doc.palette.includes(after)))
-    return cells.length ? [{ ...proposal, cells }] : []
+    const unchanged = proposal.cells.filter(({ x, y, before }) =>
+      x >= 0 && x < image.width && y >= 0 && y < image.height && pixelAt(image, x, y) === before)
+    const changedCellCount = proposal.cells.length - unchanged.length
+    const cells = unchanged.filter(({ after }) => after === null || doc.palette.includes(after))
+    return cells.length || changedCellCount
+      ? [{ ...proposal, cells, ...(changedCellCount ? { changedCellCount } : {}) }] : []
   })
   // The 03 checks were judged on input.hash; an edited draft keeps every row (막는 검사가 빠지지 않게).
   const pinned = documentHash(doc) === input.hash ? null : (await readPinned(ctx.asset, input)).document
-  const checks = pinned ? staleChecks(original.checks, blockingChecks(image, pinned, (await readKindRequest(ctx.asset))?.fit), new Set(proposals.map(({ id }) => id))) : original.checks
+  const actionable = new Set(proposals.filter(({ cells }) => cells.length > 0).map(({ id }) => id))
+  const checks = pinned ? staleChecks(original.checks, blockingChecks(image, pinned, (await readKindRequest(ctx.asset))?.fit), actionable) : original.checks
   return { found: { checks, proposals, skipped: original.skipped }, own: false }
 }
 

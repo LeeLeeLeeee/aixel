@@ -548,7 +548,7 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
           <p className="dim-text pm-why">{plan.name} · {plan.newer ? `몸 틀 ${plan.newer}판이 있음 · 「더 보기」에서 받습니다` : '이 틀의 최신 판'}</p>
         </div> : null}
         <div className="mq-group">
-          <span className="mq-group-label">체형 · 바꾸면 몸 높이를 1로 다시 맞춤</span>
+          <span className="mq-group-label">체형 · 바꿔도 모형의 전체 키는 그대로이고, 다른 곳이 그만큼 줄거나 늘어납니다</span>
           {template.body.map((b) => {
             const now = base.body[b.id] ?? b.value
             const steps = bodySteps(b)
@@ -556,7 +556,12 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
               <StepChips key={b.id} label={b.label} steps={steps} value={now} disabledWhy={editWhy} stacked original
                 format={(n) => `기본의 ${Math.round((n / b.value) * 100)}%`}
                 onPreview={(n) => hover(n === null ? null : { ...base, body: { ...base.body, [b.id]: n } })}
-                onPick={(n) => commit({ ...base, body: { ...base.body, [b.id]: n } })} />
+                onPick={(n) => {
+                  if (n === now) return
+                  void commit({ ...base, body: { ...base.body, [b.id]: n } }).then((failed) => {
+                    if (!failed) setProblem('그림과 어긋나면 「손질 그림에 맞추기」를 누릅니다.')
+                  })
+                }} />
             )
           })}
         </div>
@@ -648,12 +653,15 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
         <button type="button" className="ed-btn-sm" disabled={!!fitWhy} onClick={fitTo04} aria-describedby="mq-fit-help">손질 그림에 맞추기</button>
         <MoreMenu>
           <section className="mq-more-sec">
-            <span className="mq-group-label">겹쳐 보기와 자세 PNG</span>
+            <span className="mq-group-label">보기</span>
             <div className="sc-actions">
               <OnOff label="관절 점" on={showJoints} set={setShowJoints} />
-              <OnOff label="PNG에 손질 그림 겹치기" on={overPicture} set={setOverPicture} />
             </div>
+          </section>
+          <section className="mq-more-sec">
+            <span className="mq-group-label">자세 PNG 저장</span>
             <div className="sc-actions">
+              <OnOff label="손질 그림 겹치기" on={overPicture} set={setOverPicture} />
               <button type="button" className="ed-btn-sm" disabled={!!saveWhy} onClick={() => savePng(1)}>자세 PNG 저장 · 1배</button>
               <button type="button" className="ed-btn-sm" disabled={!!saveWhy} onClick={() => savePng(4)}>4배</button>
             </div>

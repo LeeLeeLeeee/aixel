@@ -130,7 +130,7 @@ export function Timeline({ view, checked, onChecked, act, onNote, onRedoCuts, ai
       </div>
       <div className="ed-tl-nav">
         {holding.length > 1 ? (
-          <select className="ed-tl-title ed-tl-pick" aria-label="재생할 동작" value={holding.find((t) => t.name === chosen)?.name ?? holding[0].name} onChange={(e) => setChosen(e.target.value)}>
+          <select className="ed-tl-title ed-tl-pick" aria-label="재생할 구간" value={holding.find((t) => t.name === chosen)?.name ?? holding[0].name} onChange={(e) => setChosen(e.target.value)}>
             {holding.map((t) => (
               <option key={t.name} value={t.name}>
                 {t.name} · {t.toIndex - t.fromIndex + 1}컷 · 1배
@@ -164,7 +164,7 @@ export function Timeline({ view, checked, onChecked, act, onNote, onRedoCuts, ai
                   key={tag.name}
                   type="button"
                   className="ed-tl-tag"
-                  title={`${tag.name} · 컷 ${tag.fromIndex + 1}–${tag.toIndex + 1} · 누르면 이름, 범위, 반복을 고칩니다`}
+                  title={`${tag.name} · 컷 ${tag.fromIndex + 1}–${tag.toIndex + 1} · 누르면 이 구간의 이름, 범위, 반복을 고칩니다`}
                   onClick={() => {
                     setChosen(tag.name)
                     openTag(tag)
@@ -238,8 +238,8 @@ export function Timeline({ view, checked, onChecked, act, onNote, onRedoCuts, ai
           <button type="button" className="btn btn-sm" disabled={redoWhy !== null} onClick={() => onRedoCuts?.(checked)}>
             고른 컷만 다시 요청
           </button>
-          <button type="button" className="btn btn-sm" disabled={!!view.tagsWhy} title={view.tagsWhy ?? '고른 컷(없으면 편집 중인 컷)으로 동작을 만듭니다'} onClick={() => openTag(null)}>
-            동작 만들기
+          <button type="button" className="btn btn-sm" disabled={!!view.tagsWhy} title={view.tagsWhy ?? '고른 컷(없으면 편집 중인 컷)에 구간 이름을 붙입니다'} onClick={() => openTag(null)}>
+            컷 구간 이름 붙이기
           </button>
         </div>
         <span className="dim-text ed-tl-why" title={redoLine}>
@@ -398,15 +398,15 @@ function TagEditor(props: { view: EditorView; editing: string | null; initial: T
   const [draft, setDraft] = useState(props.initial)
   const fromAt = view.frames.findIndex((f) => f.id === draft.from)
   const toAt = view.frames.findIndex((f) => f.id === draft.to)
-  const why = !draft.name.trim() ? '동작 이름을 적어 주세요' : fromAt > toAt ? '첫 컷이 끝 컷보다 뒤에 있습니다' : null
+  const why = !draft.name.trim() ? '구간 이름을 적어 주세요' : fromAt > toAt ? '첫 컷이 끝 컷보다 뒤에 있습니다' : null
   const options = view.frames.map((f, i) => (
     <option key={f.id} value={f.id}>
       컷 {i + 1}
     </option>
   ))
   return (
-    <div className="ed-tl-tagedit" role="dialog" aria-label={props.editing ? `동작 「${props.editing}」 고치기` : '동작 만들기'}>
-      <strong>{props.editing ? `동작 「${props.editing}」` : '새 동작'}</strong>
+    <div className="ed-tl-tagedit" role="dialog" aria-label={props.editing ? `구간 「${props.editing}」` : '새 구간'}>
+      <strong>{props.editing ? `구간 「${props.editing}」` : '새 구간'}</strong>
       <label>
         이름
         <input value={draft.name} placeholder="걷기" autoFocus onChange={(e) => setDraft({ ...draft, name: e.target.value })} />
@@ -435,13 +435,13 @@ function TagEditor(props: { view: EditorView; editing: string | null; initial: T
       </button>
       {props.editing ? (
         <button type="button" className="btn btn-sm" onClick={props.onDelete}>
-          동작 지우기
+          구간 지우기
         </button>
       ) : null}
       <button type="button" className="btn btn-sm" onClick={props.onClose}>
         닫기
       </button>
-      <span className="dim-text ed-tl-tagwhy">{why ?? '게임은 앞으로 재생합니다'}</span>
+      <span className="dim-text ed-tl-tagwhy">{why ? `${why} · ` : ''}게임이 이 이름으로 재생할 컷 범위를 정합니다. 새 동작(걷기, 뛰기)은 동작 화면에서 만듭니다.</span>
     </div>
   )
 }

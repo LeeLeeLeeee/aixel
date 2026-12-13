@@ -12,6 +12,7 @@ import { motionLength, type MotionDoc } from '../../shared/mannequinMotion'
 import {
   basisOf, clampValue, defaultValues, followsValues, matchedParts, templateMotion, templatesFor, templateValues, type MotionTemplate, type TemplateValue
 } from '../../shared/motionTemplates'
+import { groupIssues } from './motionChecks'
 import { libraryCardLine, pickAiLine, pickedName, pickGroups } from './pickCards'
 import { HELD_ARMS, HELD_ARM_WORDS, heldArmLine, holdModelPose, holdsArmIn, type HeldArm } from '../../shared/heldArm'
 import type { MotionSummary, PickInfo, PickStep, PickTry } from '../../shared/motions'
@@ -32,16 +33,22 @@ const PICK_TITLE = '기본 동작으로 만들기'
 const PICK_LINE = '걷기, 뛰기 같은 기본 동작이나 내 동작을 골라 값만 바꿔 이 캐릭터에 짓습니다. 보통은 여기서 시작합니다.'
 
 const RIG_REFRESH_ID = 'pick-rig-refresh'
+const TRY_RULE_LABELS: Record<string, string> = {
+  placement: '발과 몸의 위치', ground: '바닥 닿음', height: '키', reach: '팔다리 길이',
+  joints: '관절 위치', shape: '부위 모양', rigid: '고정 부위 색', turned: '돌린 부위 색', outline: '외곽선'
+}
 
 interface Card {
   choice: Choice
   title: string
   kind: string
   doc: MotionDoc
-  parts: { match: number; total: number }
+  parts: ReturnType<typeof matchedParts>
   problem?: string
   template: MotionTemplate | null
 }
+
+const fewPartsFit = ({ parts }: Card): boolean => parts.match * 2 < parts.total
 
 const messageOf = (error: unknown): string =>
   (error instanceof Error ? error.message : String(error)).replace(/^Error invoking remote method '[^']*': (?:\w*Error: )?/, '')
@@ -194,11 +201,11 @@ export function MotionPicker({ root, assetId, pick, motions, runs, onStage, onOp
       }),
       ...pick.options.map((option): Card => ({
         choice: { kind: 'library', id: option.id }, title: option.name, kind: libraryCardLine(option),
-        doc: option.doc, parts: option.parts, problem: option.problem, template: null
+        doc: option.doc, parts: matchedParts(option.doc, fit), problem: option.problem, template: null
       }))
     ]
   }, [fit, templates, values, pick.options, weapon])
-  const card = cards.find((c) => sameChoice(choice, c.choice)) ?? cards[0] ?? null
+  const card = cards.find((c) => sameChoice(choice, c.choice)) ?? cards.find((c) => !c.problem && !fewPartsFit(c)) ?? null
   const doc = card?.doc ?? null
   const count = doc?.cuts.length ?? 0
   const cut = Math.min(cutIndex, Math.max(0, count - 1))
@@ -318,7 +325,7 @@ export function MotionPicker({ root, assetId, pick, motions, runs, onStage, onOp
   }, [newestDraft, cards])
 
   const pickCard = (next: Card): void => {
-    if (next.problem) setOthersOpen(true)
+    if (next.problem || fewPartsFit(next)) setOthersOpen(true)
     setChoice(next.choice)
     setNameOverride(null)
     setCutIndex(0)
@@ -352,6 +359,12 @@ export function MotionPicker({ root, assetId, pick, motions, runs, onStage, onOp
   const total = doc ? motionLength(doc.cuts) : 0
 
   const groups = pickGroups(cards)
+  const fitting = groups.fits.filter((c) => !fewPartsFit(c))
+  const partial = groups.fits.filter(fewPartsFit)
+  const otherCount = groups.otherCount + partial.length
+  const others = partial.length ? [...groups.others, { reason: '움직이는 부위의 절반 미만이 이 몸에 있습니다.', cards: partial }] : groups.others
+  const triedGroups = groupIssues(tried?.issues ?? [], doc?.cuts ?? [])
+  const missing = card && !card.problem ? card.parts.missing : []
   const cardButton = (c: Card): React.JSX.Element => {
     const on = card ? sameChoice(card.choice, c.choice) : false
     const key = `${c.choice.kind}:${c.choice.id}`
@@ -394,13 +407,13 @@ export function MotionPicker({ root, assetId, pick, motions, runs, onStage, onOp
         <div className="pick-cards" role="listbox" aria-label="고를 동작">
           {groups.templates.length ? <p className="pick-group-title">기본 동작</p> : null}
           {groups.templates.map(cardButton)}
-          {groups.fits.length ? <p className="pick-group-title">내 동작 · 이 몸에 맞음</p> : null}
-          {groups.fits.map(cardButton)}
+          {fitting.length ? <p className="pick-group-title">내 동작 · 이 몸에 맞음</p> : null}
+          {fitting.map(cardButton)}
           {pick.options.length === 0 ? <p className="hint">라이브러리에서 확정한 내 동작이 여기에 함께 나옵니다.</p> : null}
-          {groups.otherCount ? (
+          {otherCount ? (
             <details className="pick-others" open={othersOpen} onToggle={(event) => setOthersOpen(event.currentTarget.open)}>
-              <summary className="pick-group-title">다른 몸의 동작 {groups.otherCount}개 · {othersOpen ? '접기' : '보기'}</summary>
-              {groups.others.map(({ reason, cards: list }) => (
+              <summary className="pick-group-title">다른 몸의 동작 {otherCount}개 · {othersOpen ? '접기' : '보기'}</summary>
+              {others.map(({ reason, cards: list }) => (
                 <div key={reason} className="pick-other-group">
                   <p className="hint">{reason}</p>
                   {list.map(cardButton)}
@@ -463,8 +476,22 @@ export function MotionPicker({ root, assetId, pick, motions, runs, onStage, onOp
             })}>이 컷만 지어 보기</button>
           </div>
           <p id="pick-try-why" className="hint why-slot pick-slot">{tryWhy ?? tried?.text ?? ''}</p>
+          {triedGroups.length > 0 && (
+            <div aria-label="미리 짓기 검사">
+              <p className="hint">이 검사는 짓기를 막지 않습니다. 값을 바꿔 다시 지어 보거나, 지은 뒤 편집기에서 고칩니다.</p>
+              {triedGroups.map((group) => (
+                <details key={group.key}>
+                  <summary>{TRY_RULE_LABELS[group.items[0]?.rule ?? ''] ?? group.label} · {group.items.length}건</summary>
+                  <ul className="hint">{group.items.map(({ text }, index) => <li key={index}>{text}</li>)}</ul>
+                </details>
+              ))}
+            </div>
+          )}
         </div>
         <div className="pick-controls">
+          {card && missing.length > 0 && (
+            <p className="hint">이 몸에 없는 부위 {missing.length}개({missing.slice(0, 4).join(', ')}{missing.length > 4 ? ' 등' : ''})는 움직이지 않습니다. 맞는 부위 {card.parts.match}개만 움직입니다.</p>
+          )}
           {card?.template ? (
             <fieldset className="pick-values" disabled={busy !== null}>
               <legend>고르는 값 · 그림의 점을 끌어도 바뀝니다</legend>

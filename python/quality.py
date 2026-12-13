@@ -40,23 +40,24 @@ def pattern_mask(shape, cells):
 
 
 def clusters(img, dither=None):
-    """{"isolated", "mean", "warning"} over the opaque cells (4-neighbours, same colour)."""
+    """Connected colours and the mask of measured cells with no same-colour neighbour."""
     k = colour_keys(img)
     op = k >= 0
     measured = op if dither is None else op & ~dither
     n = int(measured.sum())
     if not n:
-        return {"isolated": 0.0, "mean": 0.0, "warning": False}
+        return {"isolated": 0.0, "mean": 0.0, "warning": False, "mask": measured}
     p = np.pad(k, 1, constant_values=-2)
     h, w = k.shape
     same = np.zeros_like(op)
     for dy, dx in N4:
         same |= p[1 + dy:1 + dy + h, 1 + dx:1 + dx + w] == k
-    isolated = round(float((measured & ~same).sum() / n), 3)
+    mask = measured & ~same
+    isolated = round(float(mask.sum() / n), 3)
     pieces = colour_pieces(img, N4)
     count = len(pieces) if dither is None else sum(any(measured[y, x] for y, x in piece) for piece in pieces)
     mean = round(n / count, 1)
-    return {"isolated": isolated, "mean": mean,
+    return {"isolated": isolated, "mean": mean, "mask": mask,
             "warning": isolated > ISOLATED_MAX or (n >= MEAN_MIN_CELLS and mean < MEAN_MIN)}
 
 
