@@ -563,6 +563,8 @@ exit 1
       await accept.click()
       await expect(result).toHaveCount(0)
       await expect(method).toContainText('아직 안 그림 0컷')
+      // W74f: the drawn cuts are checked once taken, so what they show is listed before any 그림 검토.
+      await expect(page.locator('.motion-issue-list').first()).toBeVisible()
 
       const asset = await openAsset(lib, assetId)
       const stage = new StageStore<PixelDocument>(asset, legacy.stageId)
