@@ -20,7 +20,7 @@ import { angleFrame, cameraFor, parentFrame, posedModel } from '../../src/shared
 import { previewFit, type MotionDoc } from '../../src/shared/mannequinMotion'
 import { DRAG_ORBIT, orbitForHandles } from './mannequinOrbit'
 
-// M23 A pin: what dragging the 3D handles saves in the 모형 editor and the 모형 동작 editor, the words under the view,
+// M23 A pin: what dragging the 3D handles saves in the 모형 editor and the 모형 동작 editor, the selection and warnings,
 // and the 1x and zoomed pixel previews beside it, recorded before the refactor (mannequinDragRecord.json).
 // AIXEL_SNAPSHOT_WRITE=1 writes the record again. M29 wrote it again for the 모형 editor's band round the canvas: only
 // its 1x and zoomed previews changed (64→80 and 256→240 for the 64×64 canvas), not the saved values or the words.
@@ -231,17 +231,39 @@ test('3D 손잡이 끌기가 저장하는 값, 안내 글, 픽셀 미리 보기'
       // ── 모형 동작 editor ──
       await button('단계 화면으로').click()
       await expect(page.locator('.stage-title h1')).toHaveText('모형')
+      // The motion record used a 900 × 336 3D pane. Pointer distances in pixels depend on that size.
+      await page.setViewportSize({ width: 1372, height: 522 })
       await button('라이브러리').click()
       await page.getByRole('tab', { name: '몸 틀', exact: true }).click()
       await page.locator('.mannequin-card').getByRole('button', { name: '고정 시험 동작', exact: true }).click()
       await expect(page.locator('.ed-title')).toHaveText('내 동작 · 편집기')
+      const more = button('더 보기')
+      const options = page.getByRole('complementary', { name: '편집 옵션' })
+      await more.click()
+      await expect(options.getByLabel('가이드 1배', { exact: true })).toBeVisible()
+      await expect(options.getByLabel(/^가이드 [2-9]배$/)).toBeVisible()
+      await more.click()
+      const useMoveHandle = async (): Promise<void> => {
+        await more.click()
+        await options.getByRole('button', { name: '옮기기', exact: true }).click()
+        await more.click()
+      }
+      const properties = page.locator('.pm-props')
       const motionReadOf = (id: string) => async (): Promise<Step> => {
         const doc = (await openLibraryDoc(lib, 'motion', id)).document as MotionDoc
+        const selectedCut = await page.getByRole('listitem').and(page.locator('[aria-pressed="true"]')).getAttribute('aria-label')
+        const part = await properties.getByRole('heading').innerText()
+        const moving = await properties.getByText('옮기기 손잡이 사용 중', { exact: true }).isVisible()
+        const selectedRing = await properties.getByRole('button', { name: / 고리$/, pressed: true }).all()
+        const angle = (await selectedRing[0]?.getAttribute('aria-label'))?.replace(/ 고리$/, '')
+        // W70p split the recorded label across the cut strip and the side panel. The ring itself shows only degrees.
+        const label = [selectedCut, part, moving ? '옮기기' : '돌리기', angle].filter(Boolean).join(' · ')
+        const ring = (await page.locator('.mq-ring-label').allInnerTexts()).map((degrees) => `${angle} ${degrees}`)
         return {
           keys: doc.keys,
           problem: await page.locator('.mq-problem').innerText(),
-          label: await page.locator('.sc-view-label').innerText(),
-          ring: await page.locator('.mq-ring-label').allInnerTexts(),
+          label,
+          ring,
           one: await canvasPrint(page, /^가이드 1배$/),
           zoomed: await canvasPrint(page, /^가이드 [2-9]배$/)
         }
@@ -264,12 +286,12 @@ test('3D 손잡이 끌기가 저장하는 값, 안내 글, 픽셀 미리 보기'
       await ringDrag(page, angleFrame(fit, posed, fit.rest, 'leg_l_lo', 'bend'), 400, 12)
       await step('motion-ring-end', motionRead)
       await part('왼 위팔')
-      await button('옮기기').click()
+      await useMoveHandle()
       ;({ fit, posed } = await shownModel())
       await pointDrag(page, new Vector3().setFromMatrixPosition(posed.world.get('arm_l_up')!), 120, 40, 8)
       await step('motion-part-end', motionRead)
       await part('몸 전체')
-      await button('옮기기').click()
+      await useMoveHandle()
       ;({ fit, posed } = await shownModel())
       await pointDrag(page, new Vector3().setFromMatrixPosition(parentFrame(fit, posed, fit.rest, null)), 60, -20, 8)
       await step('motion-root', motionRead)
@@ -289,7 +311,7 @@ test('3D 손잡이 끌기가 저장하는 값, 안내 글, 픽셀 미리 보기'
         await ringDrag(page, angleFrame(fit, posed, fit.rest, 'leg_l_lo', 'bend'), 60, 10)
         await step(`${prefix}-ring`, motionReadOf(id))
         await part('몸 전체')
-        await button('옮기기').click()
+        await useMoveHandle()
         ;({ fit, posed } = await shownModelOf(id))
         await pointDrag(page, new Vector3().setFromMatrixPosition(parentFrame(fit, posed, fit.rest, null)), 60, -20, 8)
         await step(`${prefix}-root`, motionReadOf(id))

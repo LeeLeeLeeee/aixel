@@ -459,7 +459,7 @@ test('3D 04/05 render from the stage screen, play by direction and cut, open a c
       await confirmNow.click()
       await expect(page.getByText('1판 확정 · 작업본이 확정 판과 같습니다')).toBeVisible()
       await render('조명과 카메라 2판', /walk-slow · 동작/, 'walk-slow')
-      await page.locator('button.ver-card').filter({ hasText: /^1판(?:\s|$)/ }).click()
+      await page.locator('button.ver-card').filter({ has: page.getByText('1판', { exact: true }) }).click()
       const bars = page.locator('.scene-compare .scene-player-bar')
       await expect(bars).toHaveCount(2)
       await expect(button('밀어 보기')).toBeHidden()
