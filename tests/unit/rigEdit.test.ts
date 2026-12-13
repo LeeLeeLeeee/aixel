@@ -1,4 +1,4 @@
-import { readFile, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { KeyRing, type KeyPermission } from '../../src/core/ai/keys'
@@ -14,12 +14,13 @@ import { rigScope, scopeProblem } from '../../src/core/methods/pixel/rigScope'
 import { rigDrawOrder } from '../../src/core/methods/pixel/render'
 import { createAiDraft, openAiDraft, takeRun } from '../../src/core/aiDraft'
 import type { EditChange } from '../../src/core/edits'
-import { decodePng, pixelAt } from '../../src/core/png'
+import { blankImage, decodePng, encodePng, pixelAt, setPixel } from '../../src/core/png'
 import { documentHash, StageStore } from '../../src/core/stage'
 import { EditorSession, type RigTurner } from '../../src/main/editorService'
 import { stageContext } from '../../src/core/stages/character'
 import { listCharacterTodos } from '../../src/core/stages/characterTodos'
 import { countPartEdits } from '../../src/core/stages/partEdits'
+import { inspectDrawnCuts, type RigMotionBuild } from '../../src/core/stages/rigMotion'
 import { confirmMotion, createMotion, openMotion, readMotion, readRigMotionChecks, recordMotionReview, recordRigMotionChecks, settingsPath } from '../../src/core/stages/motions'
 import { writeJsonAtomic } from '../../src/core/fsx'
 import { openStage, saveStageArtifacts, setOutline } from '../../src/core/stages/state'
@@ -76,6 +77,66 @@ async function rigAsset(stageId: string, partRig: string | null, rig = rigJson()
   await stage.createDraft(doc, 'tool:test')
   return { lib, assetId, stage }
 }
+
+it.skipIf(!process.env.AIXEL_TEST_PYTHON)('그린 컷 검사에서 숨긴 자세를 비교하고 검사 통과와 관계없이 알림을 돌려준다', async () => {
+  const { stage } = await rigAsset('06-parts', 'biped')
+  const { asset } = stage
+  const { document: setup } = await stage.readDraft()
+  const document = structuredClone(setup)
+  document.layers[0].visible = false
+  const picture = blankImage(6, 6)
+  setPixel(picture, 5, 0, LIGHT)
+  const cel = { image: await asset.blobs.put(encodePng(picture), 'png'), x: 0, y: 0, z: 0 }
+  const drawn: PixelDocument = { ...document, layers: [...document.layers,
+    { id: 'drawn', name: '그린 컷', kind: 'pixel', visible: true, cels: { f1: cel } },
+    { id: 'other', name: '다른 그림', kind: 'pixel', visible: true, cels: { f1: { ...cel, y: 1 } } }
+  ] }
+  const pose = { rot: {}, world: {}, move: {}, ik: {}, attach: {}, order: {} }
+  const input: RigMotionBuild = { asset, setup, document, cuts: ['f1'], plan: {
+    kind: 'rig', rows: [{ pose: '정지', durationMs: 100, x: 0, y: 0 }],
+    rig: { poses: [pose], cuts: [{}], loop: false, ground: 'floor', travel: 0, hit: null }
+  } }
+  const resourceRoot = await tempDir()
+  await mkdir(join(resourceRoot, 'python'))
+  await writeFile(join(resourceRoot, 'python', 'rig.py'), [
+    'import json, sys',
+    'from pathlib import Path',
+    'root = Path(sys.argv[2])',
+    'request = json.loads((root / "in.json").read_text())',
+    'check = (root / "fixture.json").read_text()',
+    'out = root / "out"',
+    'out.mkdir()',
+    '(out / "check.json").write_text(check)',
+    '(out / "result.json").write_text(json.dumps({"ok": True, "sourceHash": request["sourceHash"], "error": None, "files": ["check.json"]}))'
+  ].join('\n'))
+  const options = { resourceRoot, pythonPath: process.env.AIXEL_TEST_PYTHON }
+  const warning = { frame: 1, rule: 'clean', check: 'drawn', text: '몸 안쪽 외곽선' }
+  const clean = { frameId: 'f1', rule: 'clean', check: 'drawn', text: warning.text, notice: true }
+  const passing = await tempDir()
+  await writeJsonAtomic(join(passing, 'fixture.json'), { pass: true, failures: [], warningDetails: [warning] })
+  expect(await inspectDrawnCuts(input, passing, options, drawn)).toEqual({ failures: [clean], skipped: [] })
+  const request = JSON.parse(await readFile(join(passing, 'in.json'), 'utf8'))
+  expect(request.args).toMatchObject({ profile: 'generated', frames: ['drawn-1.png'], poseFrames: ['pose-1.png'] })
+  const guide = decodePng(await readFile(join(passing, 'pose-1.png')))
+  const paint = decodePng(await readFile(join(passing, 'drawn-1.png')))
+  expect(pixelAt(guide, 2, 2)).toBe(LIGHT)
+  expect(pixelAt(guide, 5, 0)).toBeNull()
+  expect(pixelAt(paint, 5, 0)).toBe(LIGHT)
+  expect(pixelAt(paint, 2, 2)).toBeNull()
+  expect(pixelAt(paint, 5, 1)).toBeNull()
+  expect(document.layers[0].visible).toBe(false)
+
+  const failing = await tempDir()
+  await writeJsonAtomic(join(failing, 'fixture.json'), { pass: false, warningDetails: [warning], failures: [
+    { frame: 1, check: 'plan', rule: 'ground', text: '계획 바닥' },
+    { frame: 1, check: 'drawn', rule: 'ground', text: '그림 바닥' }
+  ] })
+  expect((await inspectDrawnCuts(input, failing, options, drawn)).failures).toEqual([
+    { frameId: 'f1', check: 'plan', rule: 'ground', text: '계획 바닥', notice: true },
+    { frameId: 'f1', check: 'drawn', rule: 'ground', text: '그림 바닥' },
+    clean
+  ])
+})
 
 async function toolSetup(stageId: string, permission: KeyPermission = 'edit', scope: { parts?: string[] } = {}) {
   const { lib, assetId, stage } = await rigAsset(stageId, 'biped')

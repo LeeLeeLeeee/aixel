@@ -750,21 +750,29 @@ def built_reference(plan, pristine, actual=None, placed_cuts=()):
 def check_drawn(plan, frames, keep, palette, original, line, profile='repaint', outline_counts=True, *, landmarks=None, dither=None, skips=None):
     P = PROFILES[profile]
     skips = skips or Skips()
+    notice_rules = {'placement', 'jitter', 'mass', 'same'} if profile == 'generated' else set()
+    if P['clean'] == 'warn':
+        notice_rules.add('clean')
 
-    def wants(rule, label, level="block"):
-        return skips.wants(f"drawn.{rule}", label, level)
+    def wants(rule, label):
+        return skips.wants(f"drawn.{rule}", label, "notice" if rule in notice_rules else "block")
 
     placement = wants("placement", "그림 자리")
     ground = plan.ground is not None and wants("ground", "그림의 바닥 닿음")
     height = wants("height", "키")
     joints = P['joints'] is not None and wants("joints", "관절 연결")
     rigid = P['cells'] and wants("rigid", "돌지 않는 부위")
-    turned = wants("turned", "돌린 부위")
+    turned = P['cells'] and wants("turned", "돌린 부위")
     check_keep = bool(keep) and wants("keep", "남길 색")
-    clean = wants("clean", "그림의 외곽선·부스러기", "block" if P['clean'] == "fail" or outline_counts else "notice")
+    clean = wants("clean", "그림의 외곽선·부스러기")
     check_palette = wants("palette", "팔레트")
     jitter = wants("jitter", "부위 떨림")
     fails, warns, record = [], [], []
+
+    def add_issue(frame, rule, text):
+        target = warns if rule in notice_rules else fails
+        target.append({'frame': frame, 'rule': rule, 'text': text})
+
     base = {}
     if clean:
         source_dither = plan.setup.get("dither")
@@ -810,46 +818,49 @@ def check_drawn(plan, frames, keep, palette, original, line, profile='repaint', 
                'offPalette': sorted(hexes(a) - palette) if check_palette else []}
         record.append(rec)
 
-        def fail(rule, text):
-            fails.append({'frame': k, 'rule': rule, 'text': f'{k}번: {text}'})
+        def issue(rule, text):
+            add_issue(k, rule, f'{k}번: {text}')
 
         if placement and anchors and max(abs(shift[0]), abs(shift[1])) > P['placement']:
             where = ' · '.join(t for t in (f"{'오른쪽' if shift[0] > 0 else '왼쪽'} {abs(shift[0])}칸" if shift[0] else '',
                                           f"{'아래' if shift[1] > 0 else '위'} {abs(shift[1])}칸" if shift[1] else '') if t)
             what = '디딘 ' + ', '.join(ko(n) for n in anchors) if f['touch'] else ko(anchors[0])
-            fail('placement', f"{ga(what)} 계획보다 {where}. 그림 전체를 계획 자리로 옮깁니다")
+            issue('placement', f"{ga(what)} 계획보다 {where}. 그림 전체를 계획 자리로 옮깁니다")
         if ground and not f['air'] and bottom != plan.ground:
-            fail('ground', f"가장 낮은 칸이 {bottom}행 (바닥 {plan.ground}행)")
-        if height and top is not None and f['top'] is not None and abs(top - (f['top'] + shift[1])) > TOL['height']:
-            d = top - (f['top'] + shift[1])
-            fail('height', f"키가 계획보다 {abs(d)}칸 {'작음' if d > 0 else '큼'} (맨 위 {top}행, 계획 {f['top'] + shift[1]}행). 부위 길이를 자세 그림대로 맞춥니다")
+            issue('ground', f"가장 낮은 칸이 {bottom}행 (바닥 {plan.ground}행)")
+        ref_top = f['top']
+        if ref_top is not None and profile == 'repaint':
+            ref_top += shift[1]
+        if height and top is not None and ref_top is not None and abs(top - ref_top) > TOL['height']:
+            d = top - ref_top
+            issue('height', f"키가 계획보다 {abs(d)}칸 {'작음' if d > 0 else '큼'} (맨 위 {top}행, 계획 {ref_top}행). 부위 길이를 자세 그림대로 맞춥니다")
         if top is None and f['top'] is not None:
-            fail('shape', "계획에는 몸이 있지만 지은 그림이 비어 있습니다")
+            issue('shape', "계획에는 몸이 있지만 지은 그림이 비어 있습니다")
         if P['cells'] and outside > MAX['outside']:
-            fail('shape', f"계획 실루엣에서 1칸 넘게 벗어난 칸 {outside}개 (허용 {MAX['outside']})")
+            issue('shape', f"계획 실루엣에서 1칸 넘게 벗어난 칸 {outside}개 (허용 {MAX['outside']})")
         for n, r in rows.items():
             if not r['seen']:
                 continue
             off = max(abs(r['rel'][0]), abs(r['rel'][1]))
             if joints and r['joint'] and off > P['joints']:
-                fail('joints', f"{ga(ko(n))} {wa(ko(r['joint']))} {off}칸 어긋남 (가로 {r['rel'][0]:+d}, 세로 {r['rel'][1]:+d})")
+                issue('joints', f"{ga(ko(n))} {wa(ko(r['joint']))} {off}칸 어긋남 (가로 {r['rel'][0]:+d}, 세로 {r['rel'][1]:+d})")
             if P['cells'] and r['cover'] < MIN['shape']:
-                fail('shape', f"{ko(n)} 모양이 계획 칸의 {r['cover']:.0%}만 덮음")
+                issue('shape', f"{ko(n)} 모양이 계획 칸의 {r['cover']:.0%}만 덮음")
             if rigid and abs(r['deg']) < 1 and r['keep'] < MIN['rigid']:
                 edge_note = '(가장자리를 외곽선으로 바꾼 칸은 같음으로 침)' if line is not None else ''
-                fail('rigid', f"{eun(ko(n))} 돌지 않는 부위인데 원본 색과 {r['keep']:.0%}만 같음{edge_note} → 원본 칸 그대로")
+                issue('rigid', f"{eun(ko(n))} 돌지 않는 부위인데 원본 색과 {r['keep']:.0%}만 같음{edge_note} → 원본 칸 그대로")
             if turned and P['cells'] and abs(r['deg']) >= 1 and r['inner_n'] >= MIN['inner_cells'] and r['inner'] < MIN['turned'] \
                     and r.get('carried', 0) < MIN['turned']:
-                fail('turned', f"{eun(ko(n))} 돌린 부위인데 안쪽 칸({r['inner_n']}칸)이 자세 그림과 {r['inner']:.0%}만 같음 → 가장자리만 고치고 안쪽은 그대로")
+                issue('turned', f"{eun(ko(n))} 돌린 부위인데 안쪽 칸({r['inner_n']}칸)이 자세 그림과 {r['inner']:.0%}만 같음 → 가장자리만 고치고 안쪽은 그대로")
             if turned and P['cells'] and abs(r['deg']) >= 1 and r['inner_n'] < MIN['inner_cells'] and r['inner'] is not None and r['inner'] < MIN['turned']:
                 warns.append({'frame': k, 'rule': 'turned', 'text': f"{k}번: {ko(n)}(안쪽 {r['inner_n']}칸, 작음){josa(ko(n), ('을', '를'))} 다시 칠함({r['inner']:.0%} 같음). 검증 담당이 승인"})
         for c, (got, want) in rec['keep'].items():
             if got < want:
-                fail('keep', f"꼭 남길 색 {c}이 {got}칸 (계획·원본 중 작은 쪽 {want}칸)")
+                issue('keep', f"꼭 남길 색 {c}이 {got}칸 (계획·원본 중 작은 쪽 {want}칸)")
         if clean and outline_counts and rec['innerLine'] > rec['refInnerLine'] + MAX['inner_line']:
-            fail('clean', f"몸 안쪽 외곽선 색 칸이 {rec['refInnerLine']} → {rec['innerLine']}칸으로 늘어남(허용 +{MAX['inner_line']}). 틈을 선으로 두르거나 숫자를 맞추려 칠한 칸이 아닌지")
+            issue('clean', f"몸 안쪽 외곽선 색 칸이 {rec['refInnerLine']} → {rec['innerLine']}칸으로 늘어남(허용 +{MAX['inner_line']}). 틈을 선으로 두르거나 숫자를 맞추려 칠한 칸이 아닌지")
         if rec['offPalette']:
-            fail('palette', f"팔레트 밖 색 {len(rec['offPalette'])}가지")
+            issue('palette', f"팔레트 밖 색 {len(rec['offPalette'])}가지")
         if found['gaps']:
             warns.append({'frame': k, 'rule': 'gaps', 'text': f"{k}번: 계획에 있던 부위 사이 틈 {len(found['gaps'])}칸이 몸 안에 갇혀 배경이 비침 — 칸(x,y): " + ', '.join(f'({x},{y})' for y, x in found['gaps'][:6]) + ". 자세상 자연스러운지 검증 담당이 판단"})
         for name, (label, over) in (DEFECTS.items() if clean else ()):
@@ -858,10 +869,10 @@ def check_drawn(plan, frames, keep, palette, original, line, profile='repaint', 
             got = rec['defects'][name]
             if got > base[name] + over:
                 if P['clean'] == 'warn':
-                    warns.append({'frame': k, 'rule': 'clean', 'text': f"{k}번: {label} {got}개 (원본 {base[name]})"})
+                    issue('clean', f"{label} {got}개 (원본 {base[name]})")
                     continue
                 where = '' if name == 'stray' else ' — 칸(x,y): ' + ', '.join(f'({x},{y})' for y, x in found[name][:8]) + (' …' if got > 8 else '')
-                fail('clean', f"{label} {got}개 (원본 {base[name]}, 허용 {base[name] + over}){where}")
+                issue('clean', f"{label} {got}개 (원본 {base[name]}, 허용 {base[name] + over}){where}")
         if jitter and prev is not None:
             p_rows, p_shift = prev
             worst = None
@@ -873,7 +884,7 @@ def check_drawn(plan, frames, keep, palette, original, line, profile='repaint', 
                 if j > P['jitter'] and (worst is None or j > worst[1]):
                     worst = (n, j)
             if worst:
-                fail('jitter', f"{k - 1}→{k}번 사이 {ga(ko(worst[0]))} 계획보다 {worst[1]}칸 더 움직임 (떨림)")
+                issue('jitter', f"{k - 1}→{k}번 사이 {ga(ko(worst[0]))} 계획보다 {worst[1]}칸 더 움직임 (떨림)")
         prev = (rows, shift)
     area = [int((x[..., 3] > 0).sum()) for x in frames]
     plan_area = [int((f['img'][..., 3] > 0).sum()) for f in plan.frames]
@@ -881,13 +892,13 @@ def check_drawn(plan, frames, keep, palette, original, line, profile='repaint', 
         drawn_r, plan_r = area[k] / area[0], plan_area[k] / plan_area[0]
         record[k]['massRatio'] = [round(drawn_r, 3), round(plan_r, 3)]
         if abs(drawn_r - plan_r) > MAX['mass']:
-            fails.append({'frame': k + 1, 'rule': 'mass', 'text': f"{k + 1}번: 몸집(칠한 칸)이 1번의 {drawn_r:.2f}배 (계획 {plan_r:.2f}배). 몸은 커지거나 줄지 않는다"})
+            add_issue(k + 1, 'mass', f"{k + 1}번: 몸집(칠한 칸)이 1번의 {drawn_r:.2f}배 (계획 {plan_r:.2f}배). 몸은 커지거나 줄지 않는다")
     for i in range(n_fr):
         for j in range(i + 1, n_fr):
             if same_planned_drawing(plan.frames[i], plan.frames[j]):
                 diff = int((frames[i] != frames[j]).any(-1).sum())
                 if diff:
-                    fails.append({'frame': j + 1, 'rule': 'same', 'text': f"{i + 1}번과 {j + 1}번은 같은 자세인데 그림이 {diff}칸 다름. 같은 그림으로(이어지는 동작으로 넘어갈 때 튐)"})
+                    add_issue(j + 1, 'same', f"{i + 1}번과 {j + 1}번은 같은 자세인데 그림이 {diff}칸 다름. 같은 그림으로(이어지는 동작으로 넘어갈 때 튐)")
     shimmer = []
     for a_ in range(n_fr - 1):
         c = drawn_shimmer(plan, frames, allrows, a_, a_ + 1)

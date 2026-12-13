@@ -3,6 +3,7 @@ import hashlib
 import json
 import math
 import shutil
+from copy import copy
 from pathlib import Path
 
 import numpy as np
@@ -64,13 +65,15 @@ def split_kept_faults(outline, drawn, before, old_shapes=()):
     return {**outline, "frames": new_frames}, {**outline, "frames": kept_frames}
 
 
-def plan_report(plan, data, request, root, out, *, drawn=None, built=None):
+def plan_report(plan, data, request, root, out, *, drawn=None, built=None, guides=None):
     original = pixel.load_rgba(root / request["original"]) if "original" in request else plan.setup["img"]
     if original.shape != plan.setup["img"].shape:
         raise ValueError("원본 PNG와 리그의 캔버스가 다릅니다.")
     loop = bool(data.get("loop", request.get("loop", False)))
     keep = [c.lower() for c in request.get("keep", [])]
     skips = Skips(request)
+    profile = request.get("profile", "repaint")
+    generated = profile == "generated"
     notices = request.get("notices", ())
     failures, warnings = plan_checks.check_plan(plan, loop, data.get("hit"), skips=skips, notices=notices)
     contact = {"travel": plan.travel, "loop": loop}
@@ -89,30 +92,39 @@ def plan_report(plan, data, request, root, out, *, drawn=None, built=None):
                      and issue not in failures]
     failures = [{**issue, "check": "plan"} for issue in failures]
     warnings += plan_checks.check_visible(plan, keep, original)
+    if generated:
+        warnings = [{**issue, "check": "plan"} for issue in warnings]
     diagnostics = {}
+    reference = plan
     if drawn is not None:
         palette = {c.lower() for c in plan.rig["symbols"].values() if c is not None}
-        reference = plan
+        actual = outline_rules.Rig(built) if built else None
         if built:
-            trusted = request.get("placedCuts", ()) if not data.get("reconstructed") else ()
+            trusted = request.get("placedCuts", ()) if not generated and not data.get("reconstructed") else ()
             reference = plan_checks.built_reference(
-                plan, outline_rules.Rig(built, pristine=not data.get("reconstructed")),
-                outline_rules.Rig(built) if trusted else None, set(trusted))
+                plan, actual if generated else outline_rules.Rig(built, pristine=not data.get("reconstructed")),
+                actual if trusted else None, set(trusted))
+        if guides is not None:
+            reference = copy(reference)
+            reference.frames = [
+                {**frame, "img": guide, "top": plan_checks.rows_of(guide[..., 3] > 0)[0]}
+                for frame, guide in zip(reference.frames, guides)
+            ]
         line = pixel.darkest(sorted(palette)) if request.get("outline", "darkest") == "darkest" else None
         masks = None
-        if built:
-            actual = outline_rules.Rig(built)
+        if actual:
             masks = [actual.dither(actual.compose(parts), image) for parts, image in zip(actual.frames(), drawn)]
         failures_drawn, warnings_drawn, details, original_quality = plan_checks.check_drawn(
-            reference, drawn, keep, palette, original, line, outline_counts=built is None and line is not None, dither=masks, skips=skips,
+            reference, drawn, keep, palette, original, line, profile=profile,
+            outline_counts=(generated or built is None) and line is not None, dither=masks, skips=skips,
         )
         for issue in failures_drawn:
             target = warnings if data.get("reconstructed") and issue["frame"] in fixed else failures
             target.append({**issue, "check": "drawn"})
-        warnings += warnings_drawn
+        warnings += [{**issue, "check": "drawn"} for issue in warnings_drawn] if generated else warnings_drawn
         diagnostics["originalQuality"] = original_quality
         write_json(out / "drawn-check.json", details)
-    if built and skips.wants("drawn.outline", "외곽선", "block"):
+    if built and not generated and skips.wants("drawn.outline", "외곽선", "block"):
         outline = read_json(built / "outline-check.json")
         diagnostics["outline"] = outline
         kept = None
@@ -125,13 +137,16 @@ def plan_report(plan, data, request, root, out, *, drawn=None, built=None):
         for issue in outline_rules.summary(kept) if kept else []:
             warnings.append({**issue, "outlineRule": issue["rule"], "rule": "outline",
                              "text": issue["text"] + " · 원래 그림 그대로인 칸"})
-    plan_checks.sheet(plan, drawn, out)
+    plan_checks.sheet(reference if generated else plan, drawn, out)
+    skipped = skips.skipped
+    if generated:
+        skipped = [{**entry, "level": "notice"} if entry["id"].startswith("plan.") else entry for entry in skipped]
     result = {
         "pass": not failures, "failRules": sorted({issue["rule"] for issue in failures}),
         "fails": [issue["text"] for issue in failures], "failures": failures,
         "warnings": [issue["text"] for issue in warnings], "warningDetails": warnings,
         "contact": contact, "sheet": "sheet.png", "check": "check.json", **diagnostics,
-        **({"skipped": skips.skipped} if skips.skipped else {}),
+        **({"skipped": skipped} if skipped else {}),
         # Per frame of the plan: top and lowest painted row, the parts on the floor row, each part's lowest row (the
         # stage moves a model motion's body onto the floor, lifts a swinging foot off it and sets a standing one on it).
         "rows": [{"top": None if f["top"] is None else int(f["top"]), "bottom": None if f["bottom"] is None else int(f["bottom"]),
@@ -164,6 +179,9 @@ def write_feedback(plan, failures, warnings, out):
 
 
 def rigplan(request, root, out, *, built=None):
+    profile = request.get("profile", "repaint")
+    if not isinstance(profile, str) or profile not in plan_checks.PROFILES:
+        raise ValueError("리그 컷 검사 기준을 확인해 주세요.")
     data = read_plan(request, root)
     plan = plan_checks.Plan(rig_directory(root / request["rig"]), data)
     drawn = None
@@ -176,7 +194,12 @@ def rigplan(request, root, out, *, built=None):
         len(drawn) != len(plan.frames) or any(img.shape != plan.setup["img"].shape for img in drawn)
     ):
         raise ValueError("검사할 PNG의 수와 크기를 자세 목록과 맞춰 주세요.")
-    return plan_report(plan, data, request, root, out, drawn=drawn, built=built)
+    guides = None
+    if profile == "generated" and "poseFrames" in request:
+        guides = [pixel.load_rgba(root / path) for path in request["poseFrames"]]
+        if len(guides) != len(plan.frames) or any(img.shape != plan.setup["img"].shape for img in guides):
+            raise ValueError("자세 PNG의 수와 크기를 자세 목록과 맞춰 주세요.")
+    return plan_report(plan, data, request, root, out, drawn=drawn, built=built, guides=guides)
 
 
 def angle_delta(a, b):

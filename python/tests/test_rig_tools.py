@@ -210,6 +210,70 @@ class RigToolsTest(unittest.TestCase):
         run_rig(self, self.root, "outline")
         self.assertEqual(self.read("out/proposals.json"), [])
 
+    def test_inspect_generated_cuts_against_the_saved_guide(self):
+        self.write("poses.json", {"tag": "motion", "poses": [{"frame": 1, "cut": "rest", "ms": 75}]})
+        self.run_tool("rig_ops", "rigbuild", "native", rig=".", plan="poses.json")
+        (self.root / "shapes").mkdir()
+        self.write("shapes/parts.json", {"layers": [
+            {"part": part, "base_variant": "base", "variants": ["base"]} for part in self.parts
+        ]})
+        for part in self.parts:
+            shutil.copyfile(self.root / f"native/parts/{part}.base.json", self.root / f"shapes/{part}.base.json")
+        self.write("draft-placements.json", [self.read("native/motion.json")["frames"][0]["parts"]])
+
+        # The saved guide can differ from the plan after hand placement or cut cleanup.
+        guide = self.base.copy()
+        guide.putpixel((4, 1), COLORS["a"])
+        guide.save(self.root / "guide.png")
+        args = {"frames": ["paint.png"], "poseFrames": ["guide.png"], "keep": ["#eb9999"]}
+
+        def inspect(paint, **options):
+            paint.save(self.root / "paint.png")
+            run_rig(self, self.root, "inspect", profile="generated", **args, **options)
+            return self.read("out/check.json")
+
+        report = inspect(guide)
+        self.assertEqual(report["failures"], [])
+        self.assertEqual(report["warningDetails"], [])
+        self.assertEqual(self.read("out/drawn-check.json")[0]["planTop"], 1)
+        self.assertNotIn("outline", report)
+
+        raised = Image.new("RGBA", guide.size)
+        raised.paste(self.base, (0, -2))
+        report = inspect(raised)
+        self.assertEqual(report["failRules"], ["ground"])
+        self.assertIn("placement", {issue["rule"] for issue in report["warningDetails"]})
+        # Lower the guide by one cell. The same paint now differs by two rows at the top.
+        self.base.save(self.root / "guide.png")
+        self.assertEqual(inspect(raised)["failRules"], ["ground", "height"])
+
+        changed = self.base.copy()
+        for x in range(5, 8):
+            changed.putpixel((x, 3), COLORS["b"])
+        changed.putpixel((4, 4), (1, 2, 3, 255))
+        self.assertEqual(inspect(changed)["failRules"], ["keep", "palette"])
+
+        rough = Image.new("RGBA", guide.size)
+        rough.paste(COLORS["a"], (1, 1, 10, 6))
+        rough.paste(COLORS["c"], (5, 3, 8, 4))
+        report = inspect(rough)
+        self.assertTrue(report["pass"])
+        warnings = [issue["text"] for issue in report["warningDetails"] if issue["rule"] == "clean"]
+        self.assertTrue(any("몸 안쪽 외곽선 색" in text for text in warnings), warnings)
+        self.assertTrue(any("외곽선 덩어리" in text for text in warnings), warnings)
+        self.assertNotIn("outline", report)
+
+        report = inspect(rough, skip=["plan.reach", "drawn.clean", "drawn.ground"])
+        self.assertEqual({issue["id"]: issue["level"] for issue in report["skipped"]}, {
+            "plan.reach": "notice", "drawn.clean": "notice", "drawn.ground": "block",
+        })
+
+        run_rig(self, self.root, "inspect", frames=["paint.png"], keep=args["keep"])
+        default = self.read("out/check.json")
+        run_rig(self, self.root, "inspect", profile="repaint", frames=["paint.png"], keep=args["keep"])
+        self.assertEqual(self.read("out/check.json"), default)
+        self.assertIn("outline", default)
+
     def test_post_build_checks_keep_the_editable_motion(self):
         self.write("poses.json", {"tag": "motion", "poses": [
             {"frame": 1, "cut": "rest", "ms": 75},
