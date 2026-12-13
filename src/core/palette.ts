@@ -224,7 +224,7 @@ async function readPaletteUses(lib: Library): Promise<Map<string, PaletteUsage>>
     const palette = await readRequestPalette(libraryPaths.asset(lib.root, assetId))
     if (palette?.paletteId === undefined) continue
     const asset = await openAsset(lib, assetId).catch(() => null)
-    usageFor(uses, palette.paletteId).assets.push({ assetId, name: asset?.meta.name ?? assetId, version: palette.version, colors: palette.colors })
+    usageFor(uses, palette.paletteId).assets.push({ assetId, name: asset?.meta.name ?? assetId, version: palette.version, colors: palette.colors, ...(asset?.meta.profile ? { gameId: asset.meta.profile.gameId } : {}) })
   }
   return uses
 }
@@ -247,7 +247,9 @@ export async function listPalettes(lib: Library): Promise<{ palettes: PaletteLis
   const uses = await readPaletteUses(lib)
   const palettes = readable.map((palette) => {
     const { assets, profiles } = usageFor(uses, palette.paletteId)
-    return { ...palette, assetCount: assets.length, profiles }
+    const gamesUsing: Record<string, number> = {}
+    for (const { gameId } of assets) if (gameId) gamesUsing[gameId] = (gamesUsing[gameId] ?? 0) + 1
+    return { ...palette, assetCount: assets.length, profiles, gamesUsing }
   }).sort((a, b) => a.name.localeCompare(b.name, 'ko'))
   return { palettes, unreadable: unreadable.sort() }
 }

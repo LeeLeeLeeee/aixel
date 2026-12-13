@@ -57,7 +57,7 @@ test('M3: send to the game from 04 and the library, profile picked and changed',
 
     // 새 에셋 요청: the profile list names the version, and the hint says it is copied and watched.
     await expect(page.locator('#new-profile option').first()).toHaveText('game-1 2판 · 팔레트 2색 · 캐릭터 키 44px')
-    await expect(page.locator('.lib-side')).toContainText('기본 캔버스는 64×64px입니다.')
+    await expect(page.locator('.lib-side')).toContainText('기본 그림판은 64×64px입니다.')
     await expect(page.locator('.lib-side')).toContainText('프로필(2판)은 에셋 안에 복사해 두고, 라이브러리의 게임 규칙이 바뀌면 에셋 화면에 알립니다.')
     await expect(row(page, '고블린')).toContainText('게임 프로필 game-1이 1판에서 2판으로 바뀜 · 이 에셋은 1판 기준')
     await expect(row(page, '기사')).toContainText('프로필 없음')
