@@ -1,6 +1,7 @@
+import { confirmDesignTask, previewDesign } from '../core/stages/designPreview'
 import { readCharacterTasks, restoreVersionAsDraft } from '../core/stages/characterTasks'
 import { listStagesReadOnly, openStageReadOnly, unpickCandidate } from '../core/stages/state'
-import { CHARACTER_TASK_IPC, type CharacterTaskTarget, type CharacterTasksResult, type CharacterTasksView, type RestoreTaskRequest } from '../shared/characterTasks'
+import { CHARACTER_TASK_IPC, type CharacterTaskTarget, type CharacterTasksResult, type CharacterTasksView, type RestoreTaskRequest, type ConfirmTaskRequest, type DesignPreviewRequest } from '../shared/characterTasks'
 import { rebuildTileset, TILESET_REBUILD_STAGES } from '../core/stages/rebuildTileset'
 import { resizePropCanvas } from '../core/stages/propResize'
 import type { PropCanvasSide, PropCanvasSize } from '../shared/propCanvas'
@@ -31,7 +32,7 @@ import { STAGE_SETUP_IPC, type AixelStageSetupApi, type StagePythonStatus, type 
 import { findTool, listAccounts, toolEnv, withAccount } from './runner/executable'
 import { resizeLayerPicture } from '../core/layerPictureSize'
 import { applyLayerPicture, drawLayerPictures } from '../core/ai/layerPictures'
-import { TOUCH, stageAsset } from '../core/stages/character'
+import { DESIGN, PIXEL, TOUCH, stageAsset } from '../core/stages/character'
 import { framePng } from '../core/kinds/run'
 import type { PixelDocument } from '../core/methods/pixel/document'
 import type { LayerPictureRequest, LayerPictureResize, LayerPictureResult, LayerPictureSelection } from '../shared/layered/pictureRequests'
@@ -278,6 +279,26 @@ export function registerStageIpc(): void {
   ipcMain.handle(CHARACTER_TASK_IPC.restoreVersionAsDraft, (_event, target: CharacterTaskTarget, request: RestoreTaskRequest) =>
     taskResult(target, () => restoreVersionAsDraft(target, request))
   )
+  ipcMain.handle(CHARACTER_TASK_IPC.designPreview, async (_event, target: StageTarget, request: DesignPreviewRequest) => {
+    try {
+      return { ok: true, view: await previewDesign(target, request, await getStageRunOptions()) }
+    } catch (error) {
+      return { ok: false, error: messageOf(error) }
+    }
+  })
+  ipcMain.handle(CHARACTER_TASK_IPC.confirmTask, async (_event, target: CharacterTaskTarget, request: ConfirmTaskRequest) => {
+    let message: string | undefined
+    const result = await taskResult(target, async () => {
+      if (target.taskId !== 'design') throw new Error('이 일은 기존 단계에서 확정해 주세요.')
+      message = await confirmDesignTask(target, request, await getStageRunOptions(), () => {
+        if ([DESIGN, PIXEL].some((stageId) => runs?.active({ ...target, stageId }))) {
+          throw new Error('실행 결과를 처리한 뒤 확정해 주세요.')
+        }
+      })
+      return readCharacterTasks(target)
+    })
+    return result.ok && message ? { ...result, message } : result
+  })
   ipcMain.handle(STAGE_IPC.requestLayerPictures, async (_event, target: StageTarget, hash: string, request: LayerPictureRequest): Promise<LayerPictureResult> => {
     try {
       const { asset, document, layered } = await layerPictureDraft(target, hash)
@@ -437,7 +458,7 @@ export function registerStageIpc(): void {
   ipcMain.handle(STAGE_IPC.removeTileVariant, (_event, target: StageTarget, side: 'upper' | 'lower', cut: string, hash: string) =>
     act(target, () => changeTileVariant(target, side, hash, cut))
   )
-  ipcMain.handle(STAGE_IPC.probePixelGrid, async (_event, target: StageTarget, version: number, onlyFromScene?: boolean) => {
+  ipcMain.handle(STAGE_IPC.probePixelGrid, async (_event, target: StageTarget, version: number | { candidateId: string }, onlyFromScene?: boolean) => {
     try {
       const grid = await probePixelGrid(target, version, await getStageRunOptions(), onlyFromScene === true)
       return grid ? { ok: true, ...grid } : { ok: true, skipped: true }
