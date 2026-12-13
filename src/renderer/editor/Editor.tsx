@@ -36,6 +36,7 @@ import { EditorRun, MotionEditorRun } from './EditorRun'
 import { compositeCells, colorShownAt, effectLayerCells, gridOf } from './paint'
 import { HistoryPanel, LayersPanel, OneXPreview, PalettePanel, type PaletteNote } from './Panels'
 import { useLayerOpacity } from './layerOpacity'
+import { drawButtons, drawnCanvas, MODEL_LAYER_ID, type DrawAsk, type DrawButton } from './drawnCuts'
 import { partRangeView, partsAt, partsAtWords, pointedOutline, strokeOwner } from './partRange'
 import { CursorPop, PalettePop, RegionBar, ToolPop, type RegionAction } from './QuickPanels'
 import { CheckPanel, checkWords, numbered, OthersRow, useEditorRecheck, useOtherCharacters, useTouchStage } from './StagePanels'
@@ -202,6 +203,13 @@ export function Editor({
   const stopKey = useRef<string | null>(null)
   /** Cuts ticked on the timeline for 「고른 컷만 다시 요청」. */
   const [checked, setChecked] = useState<string[]>([])
+  // W71 4-1: a drawn motion's 자세 그림 and 모형, shown under the 「그린 컷」 on screen only.
+  const [poseShown, setPoseShown] = useState(false)
+  const [poseOpacity, setPoseOpacity] = useState(50)
+  const [modelShown, setModelShown] = useState(false)
+  const [modelOpacity, setModelOpacity] = useState(50)
+  /** W71 4-3: the cuts a 「다시 그리기」 button put in the send box; `seq` opens it again on each press. */
+  const [drawAsk, setDrawAsk] = useState<(DrawAsk & { seq: number }) | null>(null)
   const [fittedZoom, setFittedZoom] = useState(0)
   const [manualZoom, setManualZoom] = useState<number | null>(null)
   const autoFit = manualZoom === null
@@ -352,7 +360,8 @@ export function Editor({
   useEffect(() => {
     if (!view) return
     // On the rig screen the rig layer comes first; plain and fx layers of the same picture may be chosen after.
-    if (!activeId || !view.layers.some((l) => l.id === activeId)) setActiveId(view.rig ? view.rig.layerId : firstEditable(view))
+    // W71: a drawn motion opens on its 「그린 컷」; the rig layer there is the hidden 자세 그림.
+    if (!activeId || !view.layers.some((l) => l.id === activeId)) setActiveId(view.drawn ? view.drawn.drawLayerId : view.rig ? view.rig.layerId : firstEditable(view))
     if (color === null) setColor(view.palette[0] ?? null)
   }, [view, activeId, color])
   const { rig, part, setPartId, boneId, setBoneId, joined, splitPivot, joinPivot, rangeMode, setRange, rangeStrength, setRangeStrength, pointView, setPointView,
@@ -439,6 +448,33 @@ export function Editor({
   const active = activeId ? (layers.get(activeId) ?? null) : null
   /** The rig layer is the one being edited (not a plain or fx layer of the same picture). */
   const rigActive = rig !== null && activeId === rig.layerId
+  // W71 4-1: the pose tools work on the hidden 자세 그림, so choosing them shows it.
+  const drawnMotion = !!view?.drawn
+  useEffect(() => {
+    if (drawnMotion && rigActive) setPoseShown(true)
+  }, [drawnMotion, rigActive])
+  // W71 리뷰 2: a drawing tool always paints the 「그린 컷」. Choosing a part from the list keeps the tool, so the chosen
+  // layer goes back to the 그린 컷 at once instead of painting the part shape every cut shares.
+  const drawLayerId = view?.drawn?.drawLayerId ?? null
+  const poseTool = RIG_TOOLS.some((t) => t.id === tool)
+  useEffect(() => {
+    if (drawLayerId && rigActive && !poseTool) setActiveId(drawLayerId)
+  }, [drawLayerId, rigActive, poseTool])
+  const [rebuilding, setRebuilding] = useState(false)
+  /** W71 4-3: a 「다시 그리기」 button: the moved cuts' pose pictures built first, then the send box opened with its cuts. */
+  const askDraw = (button: DrawButton): void => {
+    if (!view || !rig || rebuilding) return
+    const open = (): void => setDrawAsk((now) => ({ ...button.ask, seq: (now?.seq ?? 0) + 1 }))
+    if (!button.rebuild) return open()
+    // 리뷰 5: the box opens only once the pose pictures are built and saved, so the AI never gets an old one.
+    const action: EditorAction = button.rebuild === 'cut' ? { type: 'rigPose', frameId: view.frameId, rot: rig.pose?.rot ?? {} } : { type: 'rigRebuildAll' }
+    setRebuilding(true)
+    send(async () => {
+      const result = await window.aixelEditor.editorAct(target, action)
+      if (result.ok) open()
+      return result
+    }, () => setRebuilding(false))
+  }
   const finishInput = useMemo(() => {
     if (!finishOpen || !view || !active) return null
     const grid = rigActive && part ? { width: view.width, height: view.height, cells: part.cells } : gridOf(view, active)
@@ -459,8 +495,14 @@ export function Editor({
     if (!live || !layer) return layers
     return new Map(layers).set(layer.id, { ...layer, cells: withEdits(gridOf(view, layer), live.cells).cells })
   }, [view, layers, live, fxLayer, fxPart, resultEdits])
+  // W71 4-1: what the canvas draws: 「자세 그림 보기」 turns the hidden 자세 그림 on for the eye only, 「모형 보기」 adds the 모형.
+  // 리뷰 1: 전후 비교 counts and shows the 그린 컷 alone, so the overlays are left off while it is on.
+  const canvasShown = useMemo(() => view ? drawnCanvas(view, shown, { pose: poseShown && !compare, model: modelShown && !compare }) : null, [view, shown, poseShown, modelShown, compare])
+  const canvasOpacity = useCallback((layer: Pick<EditorLayer, 'id' | 'kind'>): number => layer.id === MODEL_LAYER_ID ? modelOpacity
+    : view?.drawn?.poseLayerId === layer.id ? poseOpacity : layerOpacity.of(layer), [view?.drawn?.poseLayerId, modelOpacity, poseOpacity, layerOpacity.of])
   /** A hidden rig layer hides its marks too: points and the part focus are drawn over the canvas, not in the layer. */
-  const rigHiddenWhy = rig && layers.get(rig.layerId)?.visible === false ? '리그 레이어를 숨겨 그리지 않습니다' : null
+  const rigHiddenWhy = rig && (canvasShown?.layers ?? layers).get(rig.layerId)?.visible === false
+    ? view?.drawn ? '자세 그림이 숨겨져 있습니다. 「자세 그림 보기」를 켜면 보입니다' : '리그 레이어를 숨겨 그리지 않습니다' : null
   const hiddenWhy = rigActive ? rigHiddenWhy ?? (!rig?.parts.length ? '부위 단계에서 씁니다' : null) : null
   const hiddenHelp = hiddenWhy ?? (!rigActive ? '고른 레이어 위의 그림을 흐리게 봅니다' : null)
   const hiddenView = showHidden && !hiddenWhy
@@ -527,7 +569,7 @@ export function Editor({
   // W70b 리뷰2 3·6·7: what of the part range is drawn now. The stroke, the eyedropper and the canvas go by the same.
   const focusShown = showUnderlay || played ? null : focus
   const pulledShown = showUnderlay || played || compare ? null : partRange?.pulled ?? null
-  const rigOpacity = rig ? layerOpacity.of(layers.get(rig.layerId) ?? { id: rig.layerId, kind: 'rig-part' }) / 100 : 1
+  const rigOpacity = rig ? canvasOpacity(layers.get(rig.layerId) ?? { id: rig.layerId, kind: 'rig-part' }) / 100 : 1
   const colorSource: ColorSource = useUnderlay ? underlaySource ?? (() => undefined) : () => paintColor ?? undefined
   const requirePaint = (): boolean => {
     if (useUnderlay && !underlaySource) {
@@ -587,17 +629,24 @@ export function Editor({
   }
 
   const savingLayer = '새 레이어를 저장하고 있습니다'
-  const finishBlocker = compare ? '전후 비교를 끄고 외곽선을 그려 주세요'
-    : !active ? '그릴 레이어를 먼저 골라 주세요'
-    : active.lockedWhy ?? (!active.visible ? '숨겨진 레이어입니다'
-      : rigActive && rig?.stage !== 'motion' ? '기준 그림의 외곽선은 손질 단계에서 그려 주세요'
-      : rigActive && !part?.placed ? '이 컷에서 그릴 부위를 골라 주세요' : null)
+  const finishBlockerOf = (layer: EditorLayer | null, onRig: boolean): string | null => compare ? '전후 비교를 끄고 외곽선을 그려 주세요'
+    : !layer ? '그릴 레이어를 먼저 골라 주세요'
+    : layer.lockedWhy ?? (!layer.visible ? '숨겨진 레이어입니다'
+      : onRig && rig?.stage !== 'motion' ? '기준 그림의 외곽선은 손질 단계에서 그려 주세요'
+      : onRig && !part?.placed ? '이 컷에서 그릴 부위를 골라 주세요' : null)
+  const finishBlocker = finishBlockerOf(active, rigActive)
 
   const selectTool = (id: Tool | 'finish'): void => {
     if (id === 'part' && partToolWhy) return setNote({ text: partToolWhy, refused: true })
+    // W71: a pose tool works on the hidden 자세 그림 (and shows it); every other tool on the 「그린 컷」.
+    const onPose = RIG_TOOLS.some((t) => t.id === id)
+    const to = view?.drawn && rig ? (onPose ? rig.layerId : view.drawn.drawLayerId) : null
+    if (to && to !== activeId) setActiveId(to)
     if (id !== 'finish') return setTool(id)
     if (addingLayer) return
-    if (finishBlocker) return setNote({ text: finishBlocker, refused: true })
+    // 리뷰 6: checked on the layer the outline goes on, which may be the one just chosen above.
+    const blocker = to ? finishBlockerOf(layers.get(to) ?? null, to === rig?.layerId) : finishBlocker
+    if (blocker) return setNote({ text: blocker, refused: true })
     setFinishOpen(true)
   }
 
@@ -914,6 +963,10 @@ export function Editor({
       if (kind === 'down') setNote({ text: `${finishOpen ? '외곽선 그리기' : '두 색 섞기'}를 닫은 뒤 그려 주세요`, refused: true, scope: finishOpen ? 'finish' : 'dither' })
       return
     }
+    if (drawLayerId && rigActive && !poseTool) {
+      setActiveId(drawLayerId)
+      return
+    }
     pointerHandlers[tool](kind, cell, pointer)
   }
 
@@ -1065,7 +1118,7 @@ export function Editor({
             )}
             {target.stageId?.startsWith('motion-') ? (
               <MotionEditorRun target={{ ...target, stageId: target.stageId }} docHash={view.docHash} canvas={view} layer={active} selection={selection}
-                checked={checked} onStarted={(text) => setNote({ text, refused: false })} />
+                checked={checked} ask={drawAsk} onStarted={(text) => setNote({ text, refused: false })} />
             ) : (
               <EditorRun target={target} stage={touch} run={touchRun} docHash={view.docHash} canvas={view} layer={active} selection={selection}
                 onStarted={(text) => setNote({ text, refused: false })} />
@@ -1213,14 +1266,14 @@ export function Editor({
           <div className="ed-canvas-area" ref={stageRef}>
             {zoom > 0 ? (
               <Canvas
-                view={view}
-                layers={shown}
+                view={canvasShown?.view ?? view}
+                layers={canvasShown?.layers ?? shown}
                 zoom={zoom}
                 flip={flip}
                 grid={grid}
                 look={look}
                 fadeAbove={hiddenView && !rigActive ? activeId : null}
-                layerOpacity={layerOpacity.of}
+                layerOpacity={canvasOpacity}
                 strokeOnTop={live && (wash?.length || focus || layerOpacity.of(layers.get(live.layerId) ?? { id: live.layerId, kind: 'pixel' }) < 100) ? live.cells : null}
                 focus={focusShown}
                 focusOpacity={rigOpacity}
@@ -1436,6 +1489,21 @@ export function Editor({
               <p className="dim-text ed-layer-why">방향 · {view.directionsText}</p>
             </section>
           ) : null}
+          {view.drawn ? (
+            <section className="ed-side-sec">
+              <div className="ed-side-head">
+                <h2>겹쳐 보기</h2>
+                <span className="dim-text">화면에만 보이고 결과에는 안 들어갑니다</span>
+              </div>
+              <div className="ed-layer-actions">
+                <button type="button" className="ed-btn-sm" aria-pressed={poseShown} onClick={() => setPoseShown(!poseShown)}>자세 그림 보기</button>
+                <button type="button" className="ed-btn-sm" aria-pressed={modelShown} disabled={view.drawn.modelWhy !== null} title={view.drawn.modelWhy ?? undefined} onClick={() => setModelShown(!modelShown)}>모형 보기</button>
+              </div>
+              <OpacityControl label="자세 그림" value={poseOpacity} onChange={setPoseOpacity} visible={poseShown} />
+              <OpacityControl label="모형" value={modelOpacity} onChange={setModelOpacity} visible={modelShown && view.drawn.model !== null} />
+              <p className="dim-text ed-layer-why">{compare ? '전후 비교 중에는 겹쳐 보지 않습니다. 비교는 그린 컷끼리 견줍니다' : view.drawn.modelWhy ?? view.drawn.model?.note ?? '자세 그림과 모형은 그린 컷 아래에 겹쳐 봅니다. 자세 도구를 고르면 자세 그림이 저절로 보입니다'}</p>
+            </section>
+          ) : null}
           <LayersPanel
             compact={rig !== null}
             view={view}
@@ -1474,6 +1542,7 @@ export function Editor({
               orderChanged={view.frames.find((frame) => frame.id === view.frameId)?.rigOrderChanged ?? false}
               act={act}
               onNote={(text) => setNote({ text, refused: false })}
+              draw={view.drawn && rig.stage === 'motion' ? { ...drawButtons(view, view.drawn, rig, rebuilding), onDraw: askDraw } : null}
             />
           ) : null}
           </>)}

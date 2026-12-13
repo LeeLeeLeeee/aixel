@@ -2,7 +2,7 @@ import { watch, type FSWatcher } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { basename, extname, join } from 'node:path'
 import { openAsset, type AssetHandle } from '../core/asset'
-import type { EditChange, Author } from '../core/edits'
+import { applyValueChange, isValueChange, type EditChange, type Author } from '../core/edits'
 import { exists, readJson } from '../core/fsx'
 import { openLibrary } from '../core/library'
 import type { MethodContext } from '../core/method'
@@ -16,7 +16,11 @@ import { rigSlotIds } from '../core/methods/pixel/rigFolderIo'
 import { rigDrawOrder } from '../core/methods/pixel/render'
 import { solveSkeleton } from '../core/methods/pixel/rigSolve'
 import { rigStageKind, type RigBuilder } from '../core/ai/rigTools'
-import { motionReferenceImage, readMotion, settingsPath } from '../core/stages/motions'
+import { motionReferenceImage, readMotion, settingsPath, type MotionSettings } from '../core/stages/motions'
+import { celHash, cutStatus, DRAWN_FILE, drawnLayer, ensureDrawnFile, isDrawn, modelPictures, poseHash, readDrawn, type DrawnCut, type DrawnRecord } from '../core/stages/drawnCuts'
+import { heldStill } from '../core/stages/motionRuns'
+import { hashJson } from '../core/hash'
+import type { JsonValue } from '../core/json'
 import { pngUrl } from '../core/stages/pictures'
 import { readPinned } from '../core/stages/state'
 import { RIG_STAGE_LABELS, type RigPose } from '../shared/rig'
@@ -28,7 +32,7 @@ import { decodePng, encodePng } from '../core/png'
 import { josa } from '../shared/korean'
 import { EFFECT_FRAMES_STAGE, ITEM_POSES_STAGE, KIND_STAGE_LABELS } from '../shared/kinds'
 import { COMMIT_BLOCKED, documentHash, StageStore, type InputRef } from '../core/stage'
-import type { EditorAction, EditorFrame, EditorHistoryRow, EditorLayer, EditorRig, EditorRigPart, EditorTag, EditorTurnImage, EditorView } from '../shared/editor'
+import type { EditorAction, EditorDrawn, EditorFrame, EditorHistoryRow, EditorLayer, EditorRig, EditorRigPart, EditorTag, EditorTurnImage, EditorView } from '../shared/editor'
 import type { RunView } from '../shared/runs'
 import { LAYER_PAINT_LAYER, LAYER_PAINT_MIN_MS, LAYER_PAINT_MIN_MS_WHY, MASK_PALETTE_WHY, TILE_MOTION_PAINT, parseLayerPaintStage } from '../shared/layered/paint'
 
@@ -48,6 +52,8 @@ interface Built {
   /** EditBundle.builds: the edit builds cuts (이 자세로 다시 짓기, 남은 컷 모두 다시 짓기). */
   builds?: true
   addedLayerId?: string
+  /** Stage files saved with the edit (W71: a drawn motion's `drawn.json`), as `saveEdit` takes them. */
+  linked?: { name: string; after: JsonValue }[]
 }
 /** W70b 리뷰 1: an edit built this cut when it changed the cut (its cels, placements or time) or added it. */
 const builtCut = (frameId: string) => (before: PixelDocument, after: PixelDocument): boolean => {
@@ -139,6 +145,25 @@ const EFFECT_TAGS_WHY = '이펙트는 동작을 쓰지 않아 동작을 만들 �
 
 const HIDDEN_WORDS = { open: '아직 채우지 않음', rule: '규칙으로 채움', drawn: '그림 AI가 그림', hand: '손으로 칠함' } as const
 
+/** W71 4-1: a drawn motion's rig layer, as the editor names it. */
+const POSE_LAYER_NAME = '자세 그림'
+/** W71 4-1: the eye of the 자세 그림 layer stays shut on a drawn motion; the picture is looked at, never sent. */
+export const POSE_LAYER_ON_WHY = '자세 그림은 참고용이라 결과에 넣지 않습니다. 「자세 그림 보기」로 겹쳐 봅니다.'
+
+/** The document `changes` (value changes, as a cut restore makes) lead to. */
+function afterChanges(doc: PixelDocument, changes: EditChange[]): PixelDocument {
+  return changes.reduce((out, change) => {
+    if (!isValueChange(change)) throw new Error('컷 되돌리기에 값이 아닌 바뀜이 들어 있습니다')
+    return applyValueChange(out, change, 'forward')
+  }, doc)
+}
+
+/** W71 4-3: 「이 컷 되돌리기」 on a drawn motion: the edit and the cut's new `drawn.json` entry, or why it cannot. */
+type DrawnRestore = { changes: EditChange[]; entry: DrawnCut; reason: string } | { why: string }
+const whyOf = (restore: DrawnRestore): string | null => 'why' in restore ? restore.why : null
+type Draft = Awaited<ReturnType<StageStore<PixelDocument>['readDraft']>>
+type Latest = Awaited<ReturnType<StageStore<PixelDocument>['latestVersion']>>
+
 /**
  * One open editor: an asset's 04 손질 draft. People's edits are applied on top of whatever the draft is now, so
  * an AI edit elsewhere on the picture does not block them; only edits to the same cells are refused (their
@@ -216,11 +241,13 @@ export class EditorSession {
     const doc = draft.document
     const frameId = this.shownFrame(doc)
     const rig = await this.rigView(doc, frameId, draft.origin?.inputs[0])
+    const drawnSettings = await this.drawnSettings()
+    const drawn = drawnSettings ? await this.drawnView(doc, frameId, drawnSettings) : null
     const layers: EditorLayer[] = []
     for (const layer of doc.layers) {
       const grid = await layerGrid(doc, this.ctx, layer, frameId)
       layers.push({
-        id: layer.id, name: await layerDisplayName(this.asset.dir, layer), kind: layer.kind, kindLabel: KIND_LABELS[layer.kind], visible: layer.visible,
+        id: layer.id, name: drawn?.poseLayerId === layer.id ? POSE_LAYER_NAME : await layerDisplayName(this.asset.dir, layer), kind: layer.kind, kindLabel: KIND_LABELS[layer.kind], visible: layer.visible,
         lockedWhy: lockedWhy(layer, rig !== null), referenceDeleteWhy: referenceDeleteWhy(layer), cells: grid.cells,
         ...(layer.kind === 'reference' && layer.frameId !== undefined && { referenceFrameId: layer.frameId }),
         dither: layer.kind === 'pixel' || layer.kind === 'fx' ? celDither(layer.cels[frameId], doc.width, doc.height) : undefined
@@ -272,7 +299,8 @@ export class EditorSession {
       frames,
       tags,
       timeline,
-      restoreWhy: this.restoreWhy(doc, frameId, latest?.document ?? null, latest?.version ?? 0, latest ? null : await this.builtDoc(draft, frameId)),
+      restoreWhy: drawn ? whyOf(await this.drawnRestore(draft, frameId, latest))
+        : this.restoreWhy(doc, frameId, latest?.document ?? null, latest?.version ?? 0, latest ? null : await this.builtDoc(draft, frameId)),
       cutsWhy: this.stage.stageId === ITEM_POSES_STAGE ? POSE_CUTS_WHY : null,
       firstCutWhy: this.stage.stageId === EFFECT_FRAMES_STAGE ? EFFECT_FIRST_CUT_WHY : null,
       tagsWhy: this.stage.stageId === ITEM_POSES_STAGE ? POSE_TAGS_WHY : this.stage.stageId === EFFECT_FRAMES_STAGE ? EFFECT_TAGS_WHY : null,
@@ -288,8 +316,98 @@ export class EditorSession {
       compare: latest && versionHasCut
         ? { label: `확정한 ${latest.version}판`, cells: gridFromRgba(await renderFrame(latest.document, this.ctx, frameId, PREVIEW_KINDS)).cells }
         : null,
-      rig
+      rig,
+      ...(drawn && { drawn })
     }
+  }
+
+  /** W71: the motion's settings when it is a drawn motion (새로 그리기 동작); null for every other picture and old motions. */
+  private async drawnSettings(): Promise<MotionSettings | null> {
+    if (!MOTION_STAGE.test(this.stage.stageId) || !(await exists(settingsPath(this.stage)))) return null
+    const settings = await readMotion(this.stage)
+    return isDrawn(settings) ? settings : null
+  }
+
+  /** W71 4-1, 4-2: the 자세 그림 and 「그린 컷」 layers, each cut's state and marks (bundle A's `cutStatus`), the 모형. */
+  private async drawnView(doc: PixelDocument, frameId: string, settings: MotionSettings): Promise<EditorDrawn | null> {
+    const rig = findRigLayer(doc)
+    const layer = drawnLayer(doc)
+    if (!rig || !layer) return null
+    const record = await readDrawn(this.stage)
+    const cuts = Object.fromEntries(doc.frames.map(({ id }) => [id, cutStatus(doc, record, id)]))
+    return { poseLayerId: rig.id, drawLayerId: layer.id, cuts, ...await this.modelOf(settings, doc, frameId) }
+  }
+
+  /** The 모형 pictures of the plan's cuts, kept while the motion's 모형, 기준 and direction stay the same. */
+  private models: { key: string; cuts: Uint8Array[] | null } | null = null
+  /** W71 4-1 「모형 보기」: the shown cut's 모형 picture (bundle A's `modelPictures`, as the drawing run sends it). */
+  private async modelOf(settings: MotionSettings, doc: PixelDocument, frameId: string): Promise<Pick<EditorDrawn, 'model' | 'modelWhy'>> {
+    if (!settings.model) return { model: null, modelWhy: '모형에서 만든 동작이 아니라 모형 그림이 없습니다' }
+    const key = hashJson({ model: settings.model, source: settings.source, dir: settings.dir ?? null } as unknown as JsonValue)
+    if (this.models?.key !== key) this.models = { key, cuts: await modelPictures(this.asset, settings, heldStill(settings)).catch(() => null) }
+    const i = settings.model.cutIds.indexOf(frameId)
+    const png = i >= 0 ? this.models.cuts?.[i] : undefined
+    if (!png) return { model: null, modelWhy: '이 컷의 모형 그림을 만들지 못했습니다' }
+    const image = decodePng(png)
+    if (image.width !== doc.width || image.height !== doc.height) return { model: null, modelWhy: '모형 그림 크기가 캔버스와 달라 겹쳐 보지 못합니다' }
+    // 2-1: a cut whose pose a person changed is drawn from its pose picture; its 모형 still shows the plan's pose.
+    const planned = settings.plan.rig?.poses[i]
+    const now = findRigLayer(doc)?.poses?.[frameId]
+    const same = !!planned && !!now && hashJson(planned as unknown as JsonValue) === hashJson(now as unknown as JsonValue)
+    return { model: { cells: gridFromRgba(image).cells, note: same ? null : '이 컷은 자세를 고쳐 모형과 다릅니다. 자세 그림을 따릅니다' }, modelWhy: null }
+  }
+
+  /**
+   * W71 4-3 「이 컷 되돌리기」 on a drawn motion: to the confirmed 판 when it has the cut's drawn picture, else to the cut
+   * as last drawn (its `drawn.json` entry: the run's picture or the 기준 one), found back in the edit record. Picture and
+   * pose go back together; the entry is written for the picture, so 「자세가 바뀜」 shows after only when the pose could not
+   * come back (a part shape other cuts share).
+   */
+  private async drawnRestore(draft: Draft, frameId: string, latest: Latest): Promise<DrawnRestore> {
+    const doc = draft.document
+    const n = cutIndex(doc, frameId) + 1
+    const cutObj = `컷 ${n}${josa(n, '을', '를')}`
+    const to = (source: PixelDocument, entry: DrawnCut | null, same: string, reason: string): DrawnRestore => {
+      const changes = restoreCut(doc, source, frameId)
+      if (!changes.length) return { why: shapesWhy(doc, source, frameId) ?? same }
+      const after = afterChanges(doc, changes)
+      const cel = celHash(after, frameId)
+      if (!cel) return { why: '되돌릴 그림이 없습니다' }
+      // 리뷰 3: the entry keeps the pose the picture was drawn from. When a part shape other cuts share stays changed,
+      // the cut's pose does not come all the way back, and 「자세가 바뀜」 stays so the cut is still sent to be drawn again.
+      const pose = poseHash(source, frameId)
+      const back = poseHash(after, frameId) === pose
+      const said = back ? reason : `${reason} · 다른 컷과 함께 쓰는 부위 모양은 그대로라 「자세가 바뀜」이 남음`
+      return { changes, reason: said, entry: entry ? { ...entry, pose, cel } : { by: 'version', pose, cel } }
+    }
+    // 4-3: a 판 confirmed before 「새로 그리기로 바꾸기」 has no 「그린 컷」: going back to it would empty the cut.
+    if (latest && drawnLayer(latest.document)?.cels[frameId]) {
+      return to(latest.document, null, `이 컷의 그림과 자세가 확정한 ${latest.version}판과 같습니다`, `${cutObj} 확정한 ${latest.version}판대로 되돌림`)
+    }
+    const entry = (await readDrawn(this.stage)).cuts[frameId]
+    if (!entry) return { why: latest ? `확정한 ${latest.version}판에 이 컷의 그린 그림이 없고, 받은 그림도 아직 없어 되돌릴 곳이 없습니다` : '이 컷은 아직 그린 그림이 없어 되돌릴 곳이 없습니다' }
+    const source = await this.lastDrawn(draft, frameId, entry)
+    if (!source) return { why: '마지막으로 받은 그림을 편집 기록에서 찾지 못해 되돌릴 곳이 없습니다' }
+    return to(source, entry, '이 컷의 그림과 자세가 마지막으로 받은 그림 그대로입니다', `${cutObj} 마지막으로 받은 그림대로 되돌림`)
+  }
+
+  /** The newest state of the draft whose cut has the picture and pose its `drawn.json` entry was written for. */
+  private drawnFound: { key: string; doc: PixelDocument | null } | null = null
+  private async lastDrawn(draft: Draft, frameId: string, entry: DrawnCut): Promise<PixelDocument | null> {
+    const key = `${draft.history.done.length}:${draft.history.done.at(-1) ?? ''}:${draft.createdAt}:${frameId}:${entry.pose}:${entry.cel}`
+    if (this.drawnFound?.key === key) return this.drawnFound.doc
+    const matches = (doc: PixelDocument): boolean =>
+      doc.frames.some(({ id }) => id === frameId) && celHash(doc, frameId) === entry.cel && poseHash(doc, frameId) === entry.pose
+    let found: PixelDocument | null = matches(draft.document) ? draft.document : null
+    if (!found) {
+      for await (const doc of this.stage.earlierDocuments(draft)) {
+        if (!matches(doc)) continue
+        found = doc
+        break
+      }
+    }
+    this.drawnFound = { key, doc: found }
+    return found
   }
 
   /** The asset's meta `partRig`: whether it moves by parts (M5-tools keeps it in meta.json). */
@@ -495,6 +613,16 @@ export class EditorSession {
       }
       case 'restoreFrame': {
         const latest = await this.stage.latestVersion()
+        if (await this.drawnSettings()) {
+          const draft = await this.stage.readDraft()
+          if (documentHash(draft.document) !== documentHash(doc)) throw new Error(STALE)
+          const done = await this.drawnRestore(draft, action.frameId, latest)
+          if ('why' in done) throw new Error(done.why)
+          const record: DrawnRecord = await readDrawn(this.stage)
+          await ensureDrawnFile(this.stage)
+          const after: DrawnRecord = { ...record, cuts: { ...record.cuts, [action.frameId]: done.entry } }
+          return { changes: done.changes, reason: done.reason, linked: [{ name: DRAWN_FILE, after: after as unknown as JsonValue }] }
+        }
         if (!latest) {
           const built = await this.stage.builtDocument(await this.stage.readDraft(), builtCut(action.frameId))
           if (!built) throw new Error('확정한 판이 없고 지은 그대로를 기록에서 읽지 못해 되돌릴 곳이 없습니다')
@@ -517,6 +645,8 @@ export class EditorSession {
       case 'deleteReference':
         return { changes: deleteReferenceLayer(doc, action.layerId), reason: '밑바탕 지움' }
       case 'setLayerVisible':
+        // W71 4-1: refused here, not in the document change, which knows nothing of the motion (old motions turn it on).
+        if (action.visible && doc.layers.find(({ id }) => id === action.layerId)?.kind === 'rig-part' && await this.drawnSettings()) throw new Error(POSE_LAYER_ON_WHY)
         return { changes: setLayerVisible(doc, action.layerId, action.visible), reason: action.visible ? '레이어 보이기' : '레이어 숨기기' }
       case 'moveLayer':
         return { changes: moveLayer(doc, action.layerId, action.delta), reason: action.delta > 0 ? '레이어를 앞으로' : '레이어를 뒤로' }
@@ -619,10 +749,10 @@ export class EditorSession {
   private async applyHuman(build: (doc: PixelDocument) => Promise<Built>): Promise<string | undefined> {
     for (let attempt = 0; ; attempt++) {
       const doc = await this.document()
-      const { changes, reason, select, builds, addedLayerId } = await build(doc)
+      const { changes, reason, select, builds, addedLayerId, linked } = await build(doc)
       if (changes.length === 0) return
       try {
-        const bundle = await this.stage.applyEdit({ author: 'human', reason, baseHash: documentHash(doc), changes, builds })
+        const bundle = (await this.stage.saveEdit({ author: 'human', reason, baseHash: documentHash(doc), changes, builds, linked }))?.bundle ?? null
         if (bundle) this.lastHash = bundle.afterHash
         if (bundle && select) this.selected = select
         return bundle ? addedLayerId : undefined

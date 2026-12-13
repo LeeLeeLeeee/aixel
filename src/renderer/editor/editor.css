@@ -1192,6 +1192,45 @@
 .ed-tl-cut-title {
   font-size: 13px;
 }
+/* W71 4-2: the edited cut's chip takes the rest of the title row, so its words changing moves nothing. */
+.ed-tl-cut-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+.ed-tl-chipline {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 11px;
+  color: #d4d4d4;
+}
+/* W71 4-2: a drawn motion's cut chip under the thumbnail, three lines high (36px) whatever it says. */
+.ed-tl-chip {
+  height: 36px;
+  padding: 0 4px;
+  border-radius: 5px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  font-size: 10px;
+  line-height: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  background: #1f2937;
+  color: #e5e7eb;
+}
+.ed-tl-chip-base {
+  background: #262626;
+  color: #d4d4d4;
+}
+.ed-tl-chip-missing {
+  background: #422006;
+  color: #fde68a;
+}
 .ed-tl-actions {
   display: flex;
   gap: 4px;

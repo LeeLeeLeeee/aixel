@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
-import type { EditorAction, EditorFrame, EditorTag, EditorView } from '../../shared/editor'
+import type { EditorAction, EditorDrawnCut, EditorFrame, EditorTag, EditorView } from '../../shared/editor'
+import { drawnCutWords } from '../../shared/motions'
+import { chipLines } from './drawnCuts'
 import { cellsCanvas } from './paint'
 
 /**
@@ -85,6 +87,7 @@ export function Timeline({ view, checked, onChecked, act, onNote, onRedoCuts, ai
   const holding = tagsAt(view)
   const current = index(view)
   const cut = view.frames[current]
+  const drawnCut = view.drawn?.cuts[cut.id] ?? null
   const loopMs = range.frames.reduce((sum, f) => sum + f.durationMs, 0)
   const shown = playing ? (range.frames[at % range.frames.length] ?? cut) : cut
 
@@ -191,6 +194,7 @@ export function Timeline({ view, checked, onChecked, act, onNote, onRedoCuts, ai
               editing={frame.id === view.frameId}
               checked={checked.includes(frame.id)}
               ai={aiCuts?.includes(frame.id) ?? false}
+              drawn={view.drawn?.cuts[frame.id] ?? null}
               onSelect={() => select(frame.id)}
               onCheck={() => toggle(frame.id)}
               onDuration={(ms) => {
@@ -203,7 +207,10 @@ export function Timeline({ view, checked, onChecked, act, onNote, onRedoCuts, ai
         </div>
       </div>
       <div className="ed-tl-cut">
-        <strong className="ed-tl-cut-title">편집 중인 컷 · {current + 1}{cut.rigOrderChanged ? ' · 순서 바꿈' : ''}</strong>
+        <div className="ed-tl-cut-head">
+          <strong className="ed-tl-cut-title">편집 중인 컷 · {current + 1}{cut.rigOrderChanged ? ' · 순서 바꿈' : ''}</strong>
+          {view.drawn ? <span className="ed-tl-chipline" title={drawnCut ? drawnCutWords(drawnCut) : undefined}>{drawnCut ? drawnCutWords(drawnCut) : ''}</span> : null}
+        </div>
         <div className="ed-tl-actions">
           <button type="button" className="btn btn-sm" disabled={structureWhy !== null} title={structureWhy ?? undefined} onClick={() => act({ type: 'duplicateFrame', frameId: view.frameId })}>
             복제
@@ -231,7 +238,7 @@ export function Timeline({ view, checked, onChecked, act, onNote, onRedoCuts, ai
           {structureLine}
         </span>
         <div className="ed-tl-actions ed-tl-restore">
-          <button type="button" className="btn btn-sm" disabled={view.restoreWhy !== null} title={view.restoreWhy ?? '확정한 판대로(확정 전이면 지은 그대로) 이 컷만 되돌립니다'} onClick={() => act({ type: 'restoreFrame', frameId: view.frameId })}>
+          <button type="button" className="btn btn-sm" disabled={view.restoreWhy !== null} title={view.restoreWhy ?? (view.drawn ? '확정한 판대로(그 판에 그린 그림이 없으면 마지막으로 받은 그림대로) 이 컷의 그림과 자세를 되돌립니다' : '확정한 판대로(확정 전이면 지은 그대로) 이 컷만 되돌립니다')} onClick={() => act({ type: 'restoreFrame', frameId: view.frameId })}>
             이 컷 되돌리기
           </button>
           <span className="dim-text ed-tl-why" title={view.restoreWhy ?? ''}>
@@ -278,6 +285,8 @@ function Cut(props: {
   editing: boolean
   checked: boolean
   ai: boolean
+  /** W71: the cut's state on a drawn motion (바탕 상태 and marks), or null. */
+  drawn: EditorDrawnCut | null
   onSelect: () => void
   onCheck: () => void
   onDuration: (ms: number) => void
@@ -325,7 +334,7 @@ function Cut(props: {
         type="button"
         className="ed-tl-thumb"
         aria-pressed={editing}
-        aria-label={`컷 ${n}${editing ? ' · 편집 중' : ''}${frame.rigOrderChanged ? ' · 순서 바꿈' : ''}${props.ai ? ' · AI가 고치는 중' : ''}`}
+        aria-label={`컷 ${n}${editing ? ' · 편집 중' : ''}${frame.rigOrderChanged ? ' · 순서 바꿈' : ''}${props.ai ? ' · AI가 고치는 중' : ''}${props.drawn ? ` · ${drawnCutWords(props.drawn)}` : ''}`}
         style={{ background: editing ? '#404040' : '#171717' }}
         onClick={props.onSelect}
       >
@@ -337,6 +346,12 @@ function Cut(props: {
         <canvas ref={ref} />
       </button>
       <input type="checkbox" className="ed-tl-check" aria-label={`컷 ${n} 고르기`} checked={props.checked} onChange={props.onCheck} />
+      {props.drawn ? (
+        // W71 4-2: a fixed box of up to three lines, so the words changing never moves the cuts or the buttons.
+        <span className={`ed-tl-chip ed-tl-chip-${props.drawn.state}`} title={drawnCutWords(props.drawn)}>
+          {chipLines(props.drawn).map((line) => <span key={line}>{line}</span>)}
+        </span>
+      ) : null}
       <span
         role="slider"
         tabIndex={0}
