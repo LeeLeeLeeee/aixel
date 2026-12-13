@@ -4,8 +4,8 @@ from collections import Counter
 import numpy as np
 
 import material
-from pixel import N4, darkest, oklab, outline_gaps, to_palette
-from pixel_components import N8
+from pixel import N4, darkest, oklab, outline_gaps, rgbs, to_palette
+from pixel_components import N8, components, connected_components
 
 SPECK_PX = 4
 FRAGMENT_PX = 2
@@ -255,3 +255,171 @@ def clean(img, colors, outline, mats=None, texture=False, keep=(), protected_cel
         if rule != "accents":
             changed_cells[rule] = {cell for cell in cells if changed[cell]}
     return img, changed_cells
+
+
+def review_outline(img, colors, outline, skip):
+    if outline != "darkest" or "outline" in skip:
+        return None
+    opaque = img[..., 3] > 0
+    p = np.pad(opaque, 1)
+    edge = opaque & ~(p[:-2, 1:-1] & p[2:, 1:-1] & p[1:-1, :-2] & p[1:-1, 2:])
+    usage = Counter(key(px) for px in img[edge])
+    palette = [tuple(map(int, rgb)) for rgb in rgbs(colors)]
+    return max(palette, key=usage.__getitem__) if usage else None
+
+
+def review_groups(patches):
+    """Options that touch the same cell compete in one group. An option always changes its whole patch."""
+    groups = {}
+    owners = {}
+    for index, patch in enumerate(patches):
+        cells = patch[1]
+        shared = sorted({owners[cell] for cell in cells if cell in owners})
+        group = shared[0] if shared else index
+        group_cells, options = groups.setdefault(group, (set(), []))
+        for other in shared[1:]:
+            other_cells, other_options = groups.pop(other)
+            group_cells.update(other_cells)
+            options.extend(other_options)
+            owners.update(dict.fromkeys(other_cells, group))
+        group_cells.update(cells)
+        owners.update(dict.fromkeys(cells, group))
+        options.append((index, patch))
+    return groups.values()
+
+
+def review_patches(img, line, mats, protected, skip, body_extremes, kept_colors):
+    def patch(rule, cells, color=None, requires_outline=False):
+        cells = tuple(sorted(cells))
+        if any(protected[cell] or key(img[cell]) == color for cell in cells):
+            return None
+        if color is None and any(cell in body_extremes for cell in cells):
+            return None
+        if not requires_outline and rule != "dots" and any(key(img[cell]) == line for cell in cells):
+            return None
+        return rule, cells, color, requires_outline
+
+    found = []
+    if "dots" not in skip:
+        found.extend(patch("dots", (cell,)) for cell in floating_dots(img))
+    if line is not None:
+        found.extend(patch("outline", ((y, x),), fill, True) for y, x, fill in inner_doubles(img, line))
+        found.extend(patch("stairs", ((y, x),), requires_outline=True)
+                     for y, x in zip(*np.nonzero(img[..., 3]))
+                     if stair_double(img, y, x, line) and not joins(img, y, x))
+    if "specks" not in skip:
+        for cells, fill in specks(img, line, mats):
+            found.append(patch("specks", cells, fill))
+            original = key(img[cells[0]])
+            around = Counter(n for y, x in cells for n in neighbours(img, y, x, N4)
+                             if n not in (None, original, line, fill) and mats.get(n) == mats.get(original))
+            for alternative, _ in around.most_common():
+                if np.linalg.norm(oklab(np.array(original, float)) - oklab(np.array(alternative, float))) <= SPECK_DE:
+                    found.append(patch("specks", cells, alternative))
+                    break
+    if "fragments" not in skip:
+        found.extend(patch("fragments", cells, fill) for cells, fill in fragments(img, kept_colors, mats))
+    if line is not None:
+        gaps = np.zeros(img.shape[:2], dtype=bool)
+        for cell in outline_gaps(img, line):
+            if not protected[cell]:
+                gaps[cell] = True
+        found.extend(patch("closedInside", cells, line, True) for cells in connected_components(gaps, 4))
+    return list(dict.fromkeys(candidate for candidate in found if candidate is not None))
+
+
+def review(img, colors, outline, protected_cells, skip, select=None):
+    """Build choices against one untouched raster and apply only edits from that plan."""
+    opaque = img[..., 3] > 0
+    pieces = components(opaque)
+    body = max(pieces, key=len, default=[])
+    bounds = np.asarray(body)
+    extremes = set()
+    if len(body):
+        for axis in (0, 1):
+            for edge in (bounds[:, axis].min(), bounds[:, axis].max()):
+                cells = [tuple(cell) for cell in bounds[bounds[:, axis] == edge]]
+                if len(cells) == 1:
+                    extremes.add(cells[0])
+    used = Counter(key(px) for px in img[opaque])
+    rare_limit = ACCENT_SHARE * int(opaque.sum())
+    rare = {c for c, n in used.items() if n <= rare_limit}
+    protected = protected_cells.copy()
+    for cell in zip(*np.nonzero(opaque)):
+        if key(img[cell]) in rare:
+            protected[cell] = True
+    if "dots" in skip:
+        for cell in floating_dots(img):
+            protected[cell] = True
+    line = review_outline(img, colors, outline, skip)
+    kept_colors = rare | ({line} if line is not None else set())
+    patches = review_patches(img, line, material.by_colour(colors), protected, skip, extremes, kept_colors)
+    plan = {
+        "schemaVersion": 1, "width": img.shape[1], "height": img.shape[0], "palette": colors,
+        "protected": cell_spans(zip(*np.nonzero(protected))),
+        "outline": {"color": hex_color(line), "darkest": hex_color(darkest(colors))} if line is not None else None,
+        "manualGaps": cell_spans({
+            (y + dy, x + dx) for y, x in outline_gaps(img, line) for dy, dx in N4
+            if 0 <= y + dy < img.shape[0] and 0 <= x + dx < img.shape[1] and not opaque[y + dy, x + dx]
+        }) if line is not None else "",
+        "candidates": [],
+    }
+    choices = {}
+    for index, (cells, options) in enumerate(review_groups(patches), 1):
+        candidate_id = f"c{index}"
+        serialized = []
+        for number, (_, option) in enumerate(sorted(options), 1):
+            rule, positions, color, needs_line = option
+            option_id = f"o{number}"
+            choices[candidate_id, option_id] = option
+            serialized.append({"id": option_id, "rule": rule, "cells": cell_spans(positions),
+                               "color": hex_color(color), "requiresOutline": needs_line})
+        plan["candidates"].append({"id": candidate_id, "cells": cell_spans(cells), "options": serialized})
+
+    out = img.copy()
+    changed = {rule: set() for rule in ("dots", "outline", "stairs", "specks", "fragments", "accents", "closed", "closedInside")}
+    if select is None:
+        return plan, out, changed
+    selected = select["options"]
+    use_line = select["outline"]
+    if not isinstance(selected, dict) or not isinstance(use_line, bool) or (use_line and line is None):
+        raise ValueError("정리 선택을 읽을 수 없습니다.")
+    for candidate, option_id in selected.items():
+        option = choices.get((candidate, option_id))
+        if option is None or (option[3] and not use_line):
+            raise ValueError("이 판에서 적용할 수 없는 정리 선택입니다.")
+        rule, cells, color, _ = option
+        for cell in cells:
+            out[cell] = (*color, 255) if color is not None else 0
+        changed[rule].update(cells)
+    erased = changed["dots"] | changed["stairs"]
+    if erased:
+        if not preserves_shape(out, body, pieces, erased):
+            raise ValueError("고른 수정안이 본체 범위를 바꾸거나 조각을 끊습니다.")
+    return plan, out, changed
+
+
+def preserves_shape(out, body, pieces, erased):
+    mask = out[..., 3] > 0
+    remaining = [cell for cell in body if mask[cell]]
+    if not remaining:
+        return False
+    original, kept = np.asarray(body), np.asarray(remaining)
+    if not (np.array_equal(original.min(0), kept.min(0)) and np.array_equal(original.max(0), kept.max(0))):
+        return False
+    for piece in pieces:
+        if len(piece) == 1 or erased.isdisjoint(piece):
+            continue
+        bounds = np.asarray(piece)
+        y, x = bounds.min(0)
+        h, w = bounds.max(0) - (y, x) + 1
+        cropped = np.zeros((h, w), dtype=bool)
+        for row, col in piece:
+            cropped[row - y, col - x] = mask[row, col]
+        if len(components(cropped)) != 1:
+            return False
+    return True
+
+
+def hex_color(color):
+    return "#%02x%02x%02x" % color if color is not None else None
