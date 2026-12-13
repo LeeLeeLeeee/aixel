@@ -5,7 +5,7 @@ import type { RunStartRequest, RunWorker } from '../../src/shared/runs'
 import { openAsset } from '../../src/core/asset'
 import { importPicture } from '../../src/core/importPicture'
 import { blankImage, decodePng, encodePng, pixelAt, setPixel } from '../../src/core/png'
-import { sendToGame } from '../../src/core/sendToGame'
+import { assetGameState, sendToGame } from '../../src/core/sendToGame'
 import { documentHash, StageStore } from '../../src/core/stage'
 import { openStage } from '../../src/core/stages/state'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
@@ -81,7 +81,7 @@ describe.skipIf(!pythonPath)('motion stages with Pillow and NumPy', { timeout: 3
     await expect(completeMotionCli(check, imageDir, review('둘째 답', 2), noop)).rejects.toThrow('두 그림 검토')
     await completeMotionCli(check, imageDir, review('둘째 답', 2), noop, review('첫 답', 1))
     const checked = (await openMotion(target)).review
-    expect(checked?.report).toContain('두 번 모두 짚은 곳\n- 1번 컷 · 몸통 · 첫 답 / 2번 컷 · 몸통 · 둘째 답')
+    expect(checked?.report).toContain('자동으로 묶은 같은 지적\n- 1번 컷 · 몸통 · 첫 답 / 2번 컷 · 몸통 · 둘째 답')
     expect(checked?.measurements).toEqual([
       { top: 4, bottom: 11, areaPercent: 100 },
       { top: 3, bottom: 11, areaPercent: 110 }
@@ -93,7 +93,10 @@ describe.skipIf(!pythonPath)('motion stages with Pillow and NumPy', { timeout: 3
     expect((await confirmMotion(target, view.draftHash!, undefined, '시험용 움직임이라 그대로 씁니다')).version).toBe(1)
 
     expect((await openStage({ ...target, stageId: '04-touch' })).versions[0].exportVersion).toBeNull()
+    // W65: the stage screen and the motion screen read what the last bundle carried, and the motion confirmed since.
+    expect((await assetGameState(lib, assetId)).exported).toMatchObject({ exportVersion: 1, parts: [{ label: '기준 그림', version: 1 }], newer: ['걷기'] })
     expect(await sendToGame(lib, assetId, 1)).toEqual({ version: 1, exportVersion: 2 })
+    expect((await assetGameState(lib, assetId)).exported).toMatchObject({ exportVersion: 2, parts: [{ label: '기준 그림', version: 1 }, { label: '걷기', version: 1 }], newer: [] })
     expect((await openStage({ ...target, stageId: '04-touch' })).versions[0].exportVersion).toBe(2)
     const bundle = join(lib.root, 'exports', assetId)
     const manifest = JSON.parse(await readFile(join(bundle, 'export.json'), 'utf8'))

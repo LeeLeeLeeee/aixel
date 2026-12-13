@@ -106,7 +106,19 @@ export interface AssetGameInfo {
   palette: string | null
   roomWarning?: string
   /** The bundle last sent, or null. */
-  exported: { exportVersion: number; at: string } | null
+  exported: {
+    exportVersion: number
+    at: string
+    /** W65: a character's last bundle, part by part (기준 그림, then each motion) with the 판 it carried. */
+    parts?: { label: string; version: number }[]
+    /** W65: motions with a confirmed 판 the last bundle does not carry (confirmed after it, or never sent). */
+    newer?: string[]
+  } | null
+}
+
+/** W65: 「마지막 보냄: 기준 그림 1판 · 뛰기 1판」, the same words on the stage screen and the motion screen; '' without parts. */
+export function lastSentText(exported: AssetGameInfo['exported']): string {
+  return exported?.parts?.length ? `마지막 보냄: ${exported.parts.map(({ label, version }) => `${label} ${version}판`).join(' · ')}` : ''
 }
 
 export type SendResult = { ok: true; version: number; exportVersion: number; message: string; olderSourceMotions?: string[] } | { ok: false; error: string }

@@ -9,7 +9,9 @@ import { StepChips } from '../common/StepChips'
  * `on`: the request shows the grid; `gridVersion`: the 01 version it is checked on. W58 `swatch`: a material's 02, whose
  * swatch size is known (two tiles): no grid check, that size offered as a chip and as the typed default.
  */
-export function usePixelGridPick(target: StageTarget, on: boolean, gridVersion: number | undefined, swatch?: number): {
+export function usePixelGridPick(target: StageTarget, on: boolean, gridVersion: number | undefined, swatch?: number,
+  /** W65: the size of the version on screen, offered first so a redo can keep it; 자동 stays the default. */
+  current?: { width: number; height: number } | null): {
   /** The typed or picked size, or undefined for 자동. */
   logicalSize: PixelLogicalSize | undefined
   /** Why the size cannot be sent, or null. */
@@ -53,6 +55,7 @@ export function usePixelGridPick(target: StageTarget, on: boolean, gridVersion: 
           ? `${gridVersion}판에서 ${gridFound.logical.width}×${gridFound.logical.height}칸 격자를 찾았습니다. ${fitText}`
           : `${gridVersion}판에서 격자를 찾지 못했습니다. 원본 ${gridFound.source.width}×${gridFound.source.height}px를 줄일 크기를 고를 수 있습니다. ${fitText}`
     : gridResult && !gridResult.ok ? gridResult.error : '칸을 복원하기 어렵다면 그림 칸 크기를 골라 줄일 수 있습니다.'
+  const currentText = current ? `지금 판은 ${current.width}×${current.height}칸입니다. ` : ''
   const swatchText = `「자동」은 시안에서 픽셀 격자를 찾습니다. 칸이 또렷하지 않아 실패하면 「재질 견본 ${swatch}×${swatch}」를 골라 시안을 그 크기로 줄이세요.`
   // A design taken from a 3D render is checked as soon as 02 offers it. Other designs wait for the button.
   useEffect(() => {
@@ -60,11 +63,13 @@ export function usePixelGridPick(target: StageTarget, on: boolean, gridVersion: 
   }, [on, gridVersion])
   // M15c: common sizes as chips, each kept to the design's shape once its size is known; typing comes after them.
   const sizeSteps = (() => {
-    const steps: { value: string; text: string }[] = [{ value: '', text: gridFound?.fromScene ? `자동 ${gridFound.suggested.width}×${gridFound.suggested.height}` : '자동' }]
+    const steps: { value: string; text: string }[] = []
     const add = (w: number, h: number, text: string): void => {
       const value = `${w}×${h}`
       if (w >= 1 && h >= 1 && w <= PIXEL_LOGICAL_SIZE_MAX && h <= PIXEL_LOGICAL_SIZE_MAX && !steps.some((st) => st.value === value)) steps.push({ value, text })
     }
+    if (current) add(current.width, current.height, `지금 판 ${current.width}×${current.height}`)
+    steps.splice(0, 0, { value: '', text: gridFound?.fromScene ? `자동 ${gridFound.suggested.width}×${gridFound.suggested.height}` : '자동' })
     if (swatch) {
       add(swatch, swatch, `재질 견본 ${swatch}×${swatch}`)
       add(swatch * 2, swatch * 2, `${swatch * 2}×${swatch * 2}`)
@@ -99,7 +104,7 @@ export function usePixelGridPick(target: StageTarget, on: boolean, gridVersion: 
         }}>직접 적기</button>
       </>}
     </div>
-    <p className="hint" aria-live="polite">{swatch ? swatchText : gridText}</p>
+    <p className="hint" aria-live="polite">{currentText}{swatch ? swatchText : gridText}</p>
   </div> : null
   return { logicalSize, why: logicalWhy, node }
 }

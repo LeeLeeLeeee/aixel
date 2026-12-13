@@ -6,7 +6,7 @@ import { DIRECTIONS_STAGE, RIG_STAGES } from '../../shared/rig'
 import { MANNEQUIN_REASON_CHECKS, MANNEQUIN_STAGE } from '../../shared/mannequin'
 import { PAINT_EDITOR_STAGE } from '../../shared/paintEditor'
 import { SCENE_METHOD, SCENE_STAGES } from '../../shared/scene'
-import { wordJosa } from '../../shared/korean'
+import { wordJosa, wordRo } from '../../shared/korean'
 import { designBatch, elapsedText, frameTimeChange, isEnded, josa, lastStoppedRun, nextVersion, queueWaitText, stageRun, workerLabel } from './words'
 
 // The stage screen's judgement without React: what kind of stage this is, where its runs stand, and the words and
@@ -119,6 +119,8 @@ export interface StageSituation {
   confirmable: boolean
   /** The next stage with work left after this one (else the last), which 「다음 단계로」 opens. */
   following: StageView | null
+  /** W65: names of the later stages that already have a confirmed version (a new 디자인 sends them back to be checked). */
+  laterConfirmed: string[]
 }
 
 export function stageSituation(stage: StageView, graph: StageGraph, stages: StageView[], runs: RunView[], labels: Map<string, string>): StageSituation {
@@ -150,7 +152,8 @@ export function stageSituation(stage: StageView, graph: StageGraph, stages: Stag
     confirmable: !!stage.draft && !isLatest && stage.confirmWhy === null && !stage.confirmReason && !sendable && !stage.heldWhy &&
       (!going || sideRun) && !waiting && stage.state !== 'upstream-changed',
     // p2b 3: skip later stages already confirmed (손질 opened again after 모형 v1 no longer says 「다음 단계로 · 모형」).
-    following: laterToDo(stages.slice(at + 1))
+    following: laterToDo(stages.slice(at + 1)),
+    laterConfirmed: stages.slice(at + 1).filter(({ versions }) => versions.length > 0).map(({ def }) => def.label)
   }
 }
 
@@ -217,9 +220,14 @@ export function confirmText(s: StageSituation, offWords: string): string {
   const { stage, next, traits } = s
   if (stage.def.candidates) {
     const picked = stage.design?.candidates.find((c) => c.id === stage.design?.pickedId)
-    return picked
-      ? `시안 ${picked.number}${josa(picked.number, '을', '를')} 확정하면 ${stage.def.label} ${next}판이 되고 ${traits.paint ? '다듬기를' : '픽셀 단계를'} 시작할 수 있습니다. 다른 시안은 지우지 않습니다.`
-      : '시안을 하나 고르면 확정할 수 있습니다.'
+    if (!picked) return '시안을 하나 고르면 확정할 수 있습니다.'
+    const pickedText = `시안 ${picked.number}${josa(picked.number, '을', '를')} 확정하면 ${stage.def.label} ${next}판이 되고`
+    // W65: later stages already confirmed are not started again; they go back to being checked against the new 디자인.
+    if (s.laterConfirmed.length > 0) {
+      const later = s.laterConfirmed.join('·')
+      return `${pickedText} ${later}${wordJosa(s.laterConfirmed.at(-1)!, '은', '는')} 새 ${stage.def.label}${wordRo(stage.def.label)} 다시 확인할 차례가 됩니다. 지금 확정 판은 지우지 않습니다.`
+    }
+    return `${pickedText} ${traits.paint ? '다듬기를' : '픽셀 단계를'} 시작할 수 있습니다. 다른 시안은 지우지 않습니다.`
   }
   if (traits.scene) {
     const after = traits.sceneRender ? '다른 에셋을 만들 때 시작할 그림으로 고를 수 있습니다.'

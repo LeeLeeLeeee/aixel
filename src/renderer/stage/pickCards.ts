@@ -26,3 +26,29 @@ export function freeName(base: string, taken: string[]): string {
 export function pickedName(base: string, motions: readonly { name: string }[]): string {
   return freeName(base, motions.map((m) => m.name))
 }
+
+/** W65: the groups of 동작 고르기. 기본 동작 first, then the 내 동작 this body can take; the rest fold under 「다른 몸의 동작」. */
+export interface PickGroups<T> {
+  templates: T[]
+  fits: T[]
+  /** Motions this body cannot take, grouped by their reason so each reason is said once. */
+  others: { reason: string; cards: T[] }[]
+  otherCount: number
+}
+
+export function pickGroups<T extends { choice: { kind: 'template' | 'library' }; problem?: string }>(cards: readonly T[]): PickGroups<T> {
+  const templates = cards.filter(({ choice, problem }) => choice.kind === 'template' && !problem)
+  const fits = cards.filter(({ choice, problem }) => choice.kind === 'library' && !problem)
+  const others = new Map<string, T[]>()
+  for (const card of cards) if (card.problem) others.set(card.problem, [...others.get(card.problem) ?? [], card])
+  return {
+    templates, fits,
+    others: [...others].map(([reason, list]) => ({ reason, cards: list })),
+    otherCount: cards.filter(({ problem }) => problem).length
+  }
+}
+
+/** W65: where 동작 고르기 uses AI, said above the AI fields. A 기본 동작 is built by the app; AI only reviews the poses after. */
+export function pickAiLine(fromTemplate: boolean): string {
+  return fromTemplate ? '짓기는 앱이 하고, AI는 지은 뒤 자세 검토에만 씁니다.' : '방향마다 AI 자세 검토 뒤 짓습니다.'
+}

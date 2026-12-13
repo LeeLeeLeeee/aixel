@@ -951,3 +951,9 @@ h3.checks-fold-line > .hint { flex: 1; }
 .motion-loop { display: flex; align-items: center; gap: 6px; margin-top: 6px; }
 .motion-loop input { width: 72px; }
 .tile-motion-setting { display: inline-flex; align-items: center; gap: 6px; }
+
+/* W65: the cells a turned tile moves off its material place, over the turned tile in its fixed 72px box. */
+.tile-orientation-pic { position: relative; display: block; width: 72px; height: 72px; }
+.tile-orientation-pic svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.tile-orientation-pic rect { fill: rgba(255, 70, 70, 0.6); }
+.tile-orientation-pic img { display: block; }

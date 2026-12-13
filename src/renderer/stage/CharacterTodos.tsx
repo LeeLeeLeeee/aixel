@@ -108,7 +108,9 @@ export function CharacterTodos({ todos, runs, onOpen, onLook, next, nextPrimary 
     const { key, must: open, label, rows } = item
     const first = rows[0]
     const cuts = cutNumbers(rows)
-    const sub = [rows.some(({ status }) => status === 'decision') ? '확인 필요' : null, first.stage, cuts.length ? `컷 ${cutsText(cuts)}` : null]
+    // W65: under 「다른 동작과 단계에 밀린 일」 the title starts with the motion or stage, so a folded row says whose it is.
+    const title = lead ? label : `${first.stage} · ${label}`
+    const sub = [rows.some(({ status }) => status === 'decision') ? '확인 필요' : null, lead ? first.stage : null, cuts.length ? `컷 ${cutsText(cuts)}` : null]
       .filter(Boolean).join(' · ')
     const detail = rows.length === 1 && first.problem !== label ? first.problem : null
     const picks = rows.flatMap((row) => {
@@ -138,7 +140,7 @@ export function CharacterTodos({ todos, runs, onOpen, onLook, next, nextPrimary 
     )
     if (open) return (
       <li key={key} className="todo-group">
-        <p className="todo-group-title">{label}</p>
+        <p className="todo-group-title">{title}</p>
         <p className="hint">{sub}</p>
         {body}
       </li>
@@ -147,7 +149,7 @@ export function CharacterTodos({ todos, runs, onOpen, onLook, next, nextPrimary 
       <li key={key} className="todo-group">
         <details>
           <summary>
-            <span className="todo-group-title">{label}{rows.length > 1 ? ` · ${rows.length}곳` : ''}</span>
+            <span className="todo-group-title">{title}{rows.length > 1 ? ` · ${rows.length}곳` : ''}</span>
             <span className="btn btn-sm todo-fold" aria-hidden="true" />
           </summary>
           <p className="hint">{sub}</p>

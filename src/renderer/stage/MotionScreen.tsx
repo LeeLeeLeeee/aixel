@@ -3,7 +3,7 @@ import type { CharacterTodo, TodoFocus } from '../../shared/characterTodos'
 import { CharacterTodos, useCharacterTodos } from './CharacterTodos'
 import { failureWords, rigPlanFailureWords } from './todoRows'
 import { useMotionNext } from './MotionNext'
-import { sentText } from '../../shared/api'
+import { lastSentText, sentText } from '../../shared/api'
 import { SentNext } from '../common/SentNext'
 import type { PictureSetPick } from '../../shared/assetInputs'
 import { isPictureRigIssue, motionFileNameBad, RIG_CUTS_TEXT, TEMPLATE_BUILD, type MotionDraftRecord, type MotionSummary, type ModelMotionConflict, type ModelMotionRequest, type MotionList, type MotionPlan, type MotionPose, type MotionRequest, type MotionView, type RigMotionIssueCell } from '../../shared/motions'
@@ -482,6 +482,14 @@ function MotionDetail({
   const [status, setStatus] = useState<string | null>(null)
   /** 사용성 16: set once this screen sent the motion, for the next step in game-workbench. */
   const [sent, setSent] = useState(false)
+  // W65: what the last bundle carried, read from the same record as the stage screen's line.
+  const [lastSent, setLastSent] = useState('')
+  const versionsKey = view?.versions.join(',') ?? ''
+  useEffect(() => {
+    let live = true
+    void window.aixelExport.gameInfo({ root, assetId }).then((r) => { if (live && r.ok) setLastSent(lastSentText(r.info.exported) || '아직 보낸 적이 없습니다.') })
+    return () => { live = false }
+  }, [root, assetId, sent, versionsKey])
   /** W60m: 「게임에 보내기」 pressed while motions are on an older 기준 그림: asks before sending. */
   const [askOld, setAskOld] = useState(false)
   const [skipCutCleanup, setSkipCutCleanup] = useState(false)
@@ -630,7 +638,8 @@ function MotionDetail({
   const statusText = status ? <ErrorWords text={status} /> : planFailure ? <span>{planFailure}</span> : runStatus
   const confirmWhy = view.reviewNo && view.canConfirm && canRun && !reasonText.trim()
     ? '까닭을 적으면 확정할 수 있습니다.' : motionConfirmWhy(view, runWhy)
-  const issueConfirmWhy = view.confirmedSame && view.version !== null ? `${view.version}판으로 확정했습니다.` : runWhy ??
+  // W65: 「동작 확정」 beside it already says the draft is confirmed; this line stays empty (its place is kept).
+  const issueConfirmWhy = view.confirmedSame && view.version !== null ? '' : runWhy ??
     (!view.review ? '그림 검토를 받으면 확정할 수 있습니다.' : !view.canConfirmWithIssues ? '계획 검사에서 막힌 곳을 고쳐야 확정할 수 있습니다.'
       : view.reviewNo && !reasonText.trim() ? '까닭을 적으면 확정할 수 있습니다.' : null)
   const blocking = view.rigFailures?.filter(({ notice }) => !notice) ?? []
@@ -957,6 +966,7 @@ function MotionDetail({
             <section className="motion-card">
               <h2>게임으로 보내기</h2>
               <p className="hint">확정한 동작 {view.versions.map((version) => `${version}판`).join(', ')} · 기준 그림과 함께 묶습니다.</p>
+              <p className="hint">{lastSent}</p>
               {(() => {
                 const send = (
                   <button type="button" className="btn" disabled={!canRun || askOld} onClick={() => oldMotions.length ? setAskOld(true) : sendNow()}>게임에 보내기</button>

@@ -103,7 +103,7 @@ describe('모형에서 05·06 (M10c)', () => {
   it('05에서 모형과 04가 겹치는 정도와 어긋나는 부위를 알린다', () => {
     const fit = biped()
     const picture = modelPicture(fit)
-    expect(modelOverlapCheck(fit, picture, 'f')).toMatchObject({ ok: true, amount: '덮음 100%', cellCount: 0 })
+    expect(modelOverlapCheck(fit, picture, 'f')).toMatchObject({ ok: true, amount: '그림 덮음 100% · 그림 위 100%', cellCount: 0 })
     const more = modelPicture(fit)
     for (let y = 0; y < 10; y++) for (let x = 0; x < 10; x++) setPixel(more, x, y, '#123456')
     const wide = modelOverlapCheck(fit, more, 'f')

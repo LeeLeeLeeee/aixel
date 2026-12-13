@@ -1,8 +1,9 @@
 import { useState } from 'react'
-import { RUN_TOOL_LABELS, type OverlapCell, type RunLog, type RunResult, type RunView } from '../../shared/runs'
+import { RUN_TOOL_LABELS, type OverlapCell, type RunLog, type RunResult, type RunView, type RunWorker } from '../../shared/runs'
 import { MANNEQUIN_STAGE } from '../../shared/mannequin'
-import type { CheckReport, StageCheck, StageView, UpstreamChange } from '../../shared/stages'
+import { checkStateWord, type CheckReport, type StageCheck, type StageView, type UpstreamChange } from '../../shared/stages'
 import type { CheckOffRow } from '../../shared/checkSettings'
+import { BROKEN_PARTS_CHECK } from '../../shared/rig'
 import { wordJosa } from '../../shared/korean'
 import { RunLoginHelp } from '../common/RunLoginHelp'
 import { Crop } from './Picture'
@@ -132,7 +133,10 @@ export function ChecksCard({ stage, selected, onSelect, recheck, folded = false,
   const noticeRows = groupCuts(notices).map((r) => r.kind === 'one' ? row(r.item) : groupRow(r))
   const offLine = off ? <ChecksOffLine off={off} /> : null
   const total = failing.length + passing.length
-  const findings = failing.length + notices.filter(({ check }) => !check.ok).length
+  const noticeFindings = notices.filter(({ check }) => !check.ok).length
+  const findings = failing.length + noticeFindings
+  // W65: the folded line says whether 확정 is blocked, not one count that mixes blocks and notices.
+  const foldedFindings = failing.length > 0 ? `확정 막는 검사 ${failing.length}개 · 알림 ${noticeFindings}개` : `확정 가능 · 알림 ${noticeFindings}개`
   const recheckRow = recheck ? (
     <div className="act-row">
       <button type="button" className="btn btn-sm" disabled={recheck.why !== null} onClick={recheck.onRun}>
@@ -157,7 +161,7 @@ export function ChecksCard({ stage, selected, onSelect, recheck, folded = false,
         ) : (
           <div className="checks-fold-line">
             <h3>검사</h3>
-            <span>{inTodo ? `검사 ${total + notices.length}개 · 지적은 위 할 일에 묶어 두었습니다` : `지적 ${findings}개 · 펼쳐서 보기`}</span>
+            <span>{inTodo ? `검사 ${total + notices.length}개 · 지적은 위 할 일에 묶어 두었습니다` : foldedFindings}</span>
             {unfold}
           </div>
         )}
@@ -421,7 +425,8 @@ export function UpstreamCard({ stage, change, inputLabel, busy, onChoose }: {
  */
 export function RigQualityCard({ stage, model, onModel }: { stage: StageView; model: boolean; onModel: () => void }): React.JSX.Element | null {
   const joints = stage.def.id === '05-joints'
-  const ids = joints ? ['modelOverlap', 'modelJoints'] : ['emptyParts', 'joints', 'crumbs', 'tinyParts', 'flex']
+  // W65: 빈 몸통과 팔다리 blocks 확정, so the card lists it too and does not say 「빈 부위 없음」 over a block.
+  const ids = joints ? ['modelOverlap', 'modelJoints'] : [BROKEN_PARTS_CHECK, 'emptyParts', 'joints', 'crumbs', 'tinyParts', 'flex']
   const rows = ids.flatMap((id) => stage.checks?.checks.filter((check) => check.id === id) ?? [])
   if (rows.length === 0) return null
   const flex = rows.find(({ id }) => id === 'flex')
@@ -431,9 +436,16 @@ export function RigQualityCard({ stage, model, onModel }: { stage: StageView; mo
       <ul>
         {rows.map((check) => (
           <li key={checkKey(check)}>
-            <span className="strong">{check.label}</span> <span className="state-word">{check.ok ? '통과' : check.level === 'block' ? '확정 막음' : '알림'}</span>
+            <span className="strong">{check.label}</span> <span className="state-word">{checkStateWord(check)}</span>
             <br />
             <span className="hint">{check.pictureUrl ? check.text.replace(/\s*—\s*\S+\.png를 봅니다$/, '') : check.text}</span>
+            {/* The reason is typed once, in the 확정 card; this only takes the person there. */}
+            {!check.ok && check.id === BROKEN_PARTS_CHECK && stage.confirmReason ? (
+              <>
+                <br />
+                <button type="button" className="btn btn-sm" onClick={toConfirmReason}>확정 까닭 적기</button>
+              </>
+            ) : null}
           </li>
         ))}
       </ul>
@@ -447,6 +459,13 @@ export function RigQualityCard({ stage, model, onModel }: { stage: StageView; mo
       ) : null}
     </section>
   )
+}
+
+/** Takes the person to the 확정 card's reason box, the one place a reason is typed. */
+function toConfirmReason(): void {
+  const box = document.getElementById('confirm-reason')
+  box?.scrollIntoView({ block: 'center' })
+  box?.focus()
 }
 
 // ── 시작과 다시 요청 ───────────────────────────────────────
@@ -569,8 +588,18 @@ export function StartCard({ stage, form, setForm, input, pickInput, scope, pick,
   )
 }
 
-export function RedoCard({ stage, form, setForm, input, scope, pick, why, onSend, before = null }: {
+/** W65: the 다시 요청 button names who does the work: the app's script, or the AI picked below. */
+export function redoButtonText(worker: RunWorker, withAgy = false): string {
+  if (worker.type === 'app') return '앱에서 다시 만들기'
+  const tool = RUN_TOOL_LABELS[worker.choice.tool]
+  return withAgy && worker.choice.tool !== 'agy' ? `${tool}와 agy에 다시 요청` : `${tool}에 다시 요청`
+}
+
+export function RedoCard({ stage, form, setForm, input, scope, pick, why, onSend, before = null, worker, withAgy = false }: {
   stage: StageView
+  worker: RunWorker
+  /** 시안 asked of Codex and agy together (둘 다). */
+  withAgy?: boolean
   form: RedoForm
   setForm: (f: RedoForm) => void
   input: InputChoice | null
@@ -626,7 +655,7 @@ export function RedoCard({ stage, form, setForm, input, scope, pick, why, onSend
       {pick}
       <div className="run-actions">
         <button type="button" className="btn" disabled={why !== null} onClick={onSend}>
-          다시 요청
+          {redoButtonText(worker, withAgy)}
         </button>
       </div>
       <p className="hint hint-warn why-slot">{why ?? ''}</p>

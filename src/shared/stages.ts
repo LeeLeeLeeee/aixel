@@ -618,3 +618,8 @@ export const RIG_WEAPON_IPC = 'stages:rig-weapon'
 export const ADD_DIRECTIONS_IPC = 'stages:add-directions'
 export const ADD_MANNEQUIN_IPC = 'stages:add-mannequin'
 export const ADD_PART_RIG_IPC = 'stages:add-part-rig'
+
+/** W65: one word for a check's state, the same on the stage screen and in the 모형 editor. */
+export function checkStateWord(check: Pick<StageCheck, 'ok' | 'level'>): string {
+  return check.ok ? '통과' : check.level === 'block' ? '확정 막음' : '알림'
+}

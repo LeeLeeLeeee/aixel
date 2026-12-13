@@ -54,7 +54,7 @@ export function useFinishEditing({ stage, target, size, busy, setBusy, onSaved }
       boxStart.current = null
       setPicking(field)
     },
-    undoWhy: finishWhy ?? (stage.kindPanel?.lastFinishEdit ? null : '가장 최근 편집이 마무리 값 저장이 아니라 되돌릴 것이 없습니다.'),
+    undoWhy: finishWhy ?? (stage.kindPanel?.lastFinishEdit ? null : '되돌릴 저장이 없습니다.'),
     onUndo: () => save((hash) => window.aixelStages.undoFinish(target, hash))
   }
 

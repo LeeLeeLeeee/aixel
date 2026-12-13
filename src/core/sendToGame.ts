@@ -145,14 +145,39 @@ export async function lastExport(lib: Library, assetId: string): Promise<{ expor
   }
 }
 
+/**
+ * W65: what a character's last bundle carried (the 기준 그림 and each motion by 판, from the `exported/v<N>.json` marks the
+ * send left) and the motions with a confirmed 판 it lacks. Null for an asset without motions.
+ */
+export async function lastSentParts(asset: AssetHandle, exportVersion: number): Promise<{ parts: { label: string; version: number }[]; newer: string[] } | null> {
+  // A direction's motion goes with the motion it turns; the list names the motion once.
+  const motions = (await findMotions(asset)).filter(({ settings }) => !settings.dir)
+  if (!motions.length) return null
+  const sentIn = async (stage: StageStore): Promise<number | null> => {
+    for (const n of (await stage.listVersions()).reverse()) if (await exportedAs(stage, n) === exportVersion) return n
+    return null
+  }
+  const base = await sentIn(new StageStore(asset, await exportStageOf(asset)))
+  const parts = base === null ? [] : [{ label: '기준 그림', version: base }]
+  const newer: string[] = []
+  for (const { stage, settings, latest } of motions) {
+    const version = await sentIn(stage)
+    if (version !== null) parts.push({ label: settings.request.name, version })
+    if (latest && (version === null || latest.version > version)) newer.push(settings.request.name)
+  }
+  return { parts, newer }
+}
+
 export async function assetGameState(lib: Library, assetId: string): Promise<AssetGameInfo> {
   const asset = await openAsset(lib, assetId)
   const state = await assetProfileState(asset)
   const text = profileText(state)
   const palette = paletteWarning(await assetPaletteState(asset))
   const roomWarning = await assetRoomWarning(asset)
+  const exported = await lastExport(lib, assetId)
+  const sent = exported && asset.meta.method === 'pixel' ? await lastSentParts(asset, exported.exportVersion) : null
   return {
     gameId: asset.meta.profile?.gameId, profile: text === null ? null : { text, changed: state.state !== 'same' },
-    palette, exported: await lastExport(lib, assetId), ...(roomWarning && { roomWarning })
+    palette, exported: exported && sent ? { ...exported, ...sent } : exported, ...(roomWarning && { roomWarning })
   }
 }

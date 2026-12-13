@@ -278,9 +278,15 @@ def review_parts(out, sent, rig, parts, base, line, mats, *, skips=None, look=Fa
                    "부스러기: " + ", ".join(f"{n} 숨기면 {k}칸" for n, k in lost_by.items())})
     if skips.wants("emptyParts", "빈 부위"):
         # A part with no cell at all lost them to its neighbour: the slot is there but cannot be posed.
+        # W65: counted with the cells hidden behind other parts, unlike 빈 몸통과 팔다리 (shown cells), so the words say so.
         empty = [n for n, img in zip(names, images) if not img[..., 3].any()]
+        # A held item (its bone has no radius) that has cells may have taken an empty hand's cells at the joints stage.
+        held = [b["part"] for b in rig.get("bones", []) if b.get("radius") == 0 and b.get("part") in names
+                and images[names.index(b["part"])][..., 3].any()]
+        took = " 관절 단계에서 찾은 무기가 손 칸을 가져갔을 수 있습니다." if held and any(n.startswith("hand") for n in empty) else ""
         checks.append({"id": "emptyParts", **inform(not empty), "parts": empty,
-                       "detail": "빈 부위 없음" if not empty else f"빈 부위: {', '.join(empty)} (이웃 조각에 칸이 모두 들어감, 조각을 합친 뒤 생길 수 있음)"})
+                       "detail": "칸이 하나도 없는 부위 없음(가려진 칸 포함)" if not empty else
+                       f"칸이 하나도 없는 부위(가려진 칸 포함): {', '.join(empty)} (이웃 조각에 칸이 모두 들어감, 조각을 합친 뒤 생길 수 있음).{took}"})
     if inspect_tiny:
         seen = [(int((top == i).sum()), int((top == i).any(1).sum())) for i in range(len(names))]
         tiny = [f"{n} {px}칸 {rows}줄" for n, (px, rows) in zip(names, seen) if px < TINY_PX or rows < TINY_ROWS]

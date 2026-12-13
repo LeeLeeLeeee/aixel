@@ -12,7 +12,7 @@ import { placeOnPicture } from '../../shared/placeOnPicture'
 import { angleFrame, guideRgba, jointPosition, parentFrame, partMask, posedModel, projectJoints, screenBounds, type PosedModel } from '../../shared/mannequinModel'
 import type { MannequinEditorView } from '../../shared/mannequinEditor'
 import { RIG_STAGES } from '../../shared/rig'
-import type { StageView } from '../../shared/stages'
+import { checkStateWord, type StageView } from '../../shared/stages'
 import { EditorHeader } from '../editor/Editor'
 import type { MethodEditorProps } from '../editor/methodEditors'
 import { OnOff } from '../scene/SceneFields'
@@ -762,7 +762,7 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
             <div className="sc-checks">
               {view?.checks.map((check) => (
                 <p key={check.id} className="mq-check">
-                  <span className="sc-check-level">{check.level === 'block' ? check.ok ? '통과' : '막음' : '알림'}</span> {check.label} · {check.text}
+                  <span className="sc-check-level">{checkStateWord(check)}</span> {check.label} · {check.text}
                 </p>
               )) ?? <p className="dim-text">검사를 읽는 중입니다…</p>}
             </div>

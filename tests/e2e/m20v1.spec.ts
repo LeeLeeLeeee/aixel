@@ -137,7 +137,7 @@ test('M20 V1: 렌더 실행 and 게임에 보내기 in 할 일, an item keeps it
       await expect(page.locator('.confirm-card')).toHaveCount(0)
       await expect(page.getByRole('button', { name: '게임에 보내기' })).toHaveCount(1)
       // 다시 요청 is not covered by anything fixed at the bottom: its button is the last thing in the column.
-      const redo = page.getByRole('button', { name: '다시 요청', exact: true })
+      const redo = page.getByRole('button', { name: /^(\S+(와 agy)?에 다시 요청|앱에서 다시 만들기)$/ })
       await redo.scrollIntoViewIfNeeded()
       await expect(redo).toBeInViewport({ ratio: 1 })
       await shot(page, 'm20-3-send-ready')

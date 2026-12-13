@@ -21,6 +21,7 @@ import { StageStore } from '../stage'
 import { hashJson } from '../hash'
 import { readStartShape } from '../startShapes'
 import { wordJosa } from '../../shared/korean'
+import { defaultPropCollision } from '../../shared/kinds'
 import { PANEL_FINISH } from '../kinds/finishChanges'
 import { RIG_STAGES } from '../../shared/rig'
 import { TILESET_FINISH_STAGE, TILESET_MOTION_STAGE } from '../../shared/tileKinds'
@@ -277,6 +278,7 @@ export async function kindPanelView(
       effectFrames: await effectFramesView(asset, document, request.settings.effect.loop)
     }),
     suggestedCollision: saved?.suggestedCollision ?? null,
+    defaultCollision: request?.settings.kind === 'prop' ? defaultPropCollision(request.settings.prop) : null,
     tileSize: request?.settings.kind === 'prop' ? request.settings.prop.tileSize : null,
     review: await Promise.all((saved?.review ?? []).map(async ({ label, blob }) => ({ label, image: pngUrl(await asset.blobs.get(blob)) })))
   }
