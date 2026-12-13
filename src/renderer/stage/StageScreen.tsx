@@ -444,12 +444,17 @@ function StageBody(p: BodyProps): React.JSX.Element {
   const pickInput = takesInputVersion(stage, task)
   const inputVersion = pickInput ? form.inputVersion : null
   // A run on the draft names the input version the draft started from, not the newest one.
-  const draftInput = stage.draft?.startedFrom && input && stage.def.inputs.includes(stage.draft.startedFrom.stageId) ? stage.draft.startedFrom.version : null
+  const draftStart = stage.draft?.startedFrom
+  const draftInput = draftStart && input && stage.def.inputs.includes(draftStart.stageId) ? draftStart.version : null
+  const motionInput = stage.def.id === TILESET_MOTION_STAGE && draftStart
+    ? draftInput ?? stage.versions.find((v) => v.version === draftStart.version && draftStart.stageId === stage.def.id)
+      ?.inputs.find(({ stageId }) => stageId === TILESET_FINISH_STAGE)?.version
+    : undefined
   const pixelGrid = traits.pixelGridStage &&
     (task.kind === 'stage' || (task.kind === 'redo' && task.redo.kind === 'restart'))
   const gridVersion = inputVersion ?? input?.versions.at(-1)
   const { logicalSize, why: logicalWhy, node: gridPick } = usePixelGridPick(target, pixelGrid, gridVersion, graph.materialSwatch, latestSize)
-  const inputText = input ? `${input.label} ${inputVersion ?? (pickInput ? null : draftInput) ?? input.versions.at(-1) ?? '?'}판` : null
+  const inputText = input ? `${input.label} ${inputVersion ?? motionInput ?? (pickInput ? null : draftInput) ?? input.versions.at(-1) ?? '?'}판` : null
   // Before a run the AI, 계정 and 모델 fields sit right under 범위, so the line names the AI only and keeps its height.
   const scope = scopeText(stage, task, inputText, workerLabel(worker))
   const stageWhy = firstRun
@@ -465,7 +470,8 @@ function StageBody(p: BodyProps): React.JSX.Element {
     ? [...modelStage.versions].reverse().find((v) => v.inputs.every((ref) => ref.stageId !== '04-touch' || ref.version === touchVersion)) ?? null
     : undefined
   const modelWhy = fittedModel === null ? `손질 ${touchVersion}판에 맞춘 확정 모형이 없습니다. 모형 단계에서 손질 ${touchVersion}판에 맞춰 확정해 주세요.` : null
-  const runInput = input && fittedModel ? { ...input, model: fittedModel.version } : input
+  const runInput = input && motionInput !== undefined ? { ...input, draftVersion: motionInput }
+    : input && fittedModel ? { ...input, model: fittedModel.version } : input
   const sendWhy = stageWhy ?? directionWhy ?? tileWhy ?? modelWhy ?? logicalWhy ?? (worker.type === 'cli' ? pickedWorker.why : null)
   // M54 경계 다듬기: a tileset joined from two materials redraws the band where they meet, from the joined 시안.
   const designList = stage.design?.candidates ?? []
@@ -537,7 +543,8 @@ function StageBody(p: BodyProps): React.JSX.Element {
 
   const runScope = (r: RunView): string => {
     const pinned = r.inputs?.find((i) => i.stageId === stage.def.inputs[0])
-    const inText = r.task.kind === 'method' ? refText(pinned, labels) : r.task.kind === 'redo' && r.task.redo.kind === 'restart' ? (pinned ? refText(pinned, labels) : inputText) : null
+    const inText = r.task.kind === 'method' || (r.task.kind === 'stage' && stage.def.id === TILESET_MOTION_STAGE) ? refText(pinned, labels)
+      : r.task.kind === 'redo' && r.task.redo.kind === 'restart' ? (pinned ? refText(pinned, labels) : inputText) : null
     return scopeText(stage, r.task, inText, workerScope(r.worker))
   }
   const runReason = (r: RunView): string | null => (r.task.kind === 'redo' ? r.task.redo.reason : r.task.kind === 'check' ? r.task.question : null)

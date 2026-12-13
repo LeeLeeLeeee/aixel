@@ -473,6 +473,7 @@ function toConfirmReason(): void {
 export interface InputChoice {
   label: string
   versions: number[]
+  draftVersion?: number
   /** M10c: 05 from the model, the confirmed 모형 version fitted to the 04 version the run starts from. */
   model?: number
 }
@@ -497,6 +498,7 @@ function tabText(stage: StageView, form: RedoForm, input: InputChoice | null): s
       : `편집기 타임라인에서 고른 컷${form.cuts.length ? ` ${form.cuts.length}장` : ''}만 다시 그립니다. 첫 컷(픽셀 단계 그림)은 그대로입니다.`
   }
   if (form.kind === 'restart' && fromModel(stage)) return `${input?.label ?? '손질'} 확정 판과 그 판에 맞춘 모형${input?.model ? `(${input.model}판)` : ''}으로 관절을 새로 채웁니다. 지금 작업본은 기록에 남습니다.`
+  if (form.kind === 'restart' && input?.draftVersion !== undefined) return `지금 작업본은 ${input.label} ${input.draftVersion}판에서 시작했습니다. 다른 판을 고르면 그 판에서 다시 시작합니다.`
   if (form.kind === 'restart') return `${input?.label ?? '앞 단계'}의 확정 판에서 새 작업본을 깨끗이 만듭니다. 지금 작업본은 기록에 남습니다.`
   if (stage.def.runner === 'script') return '정해진 변환이라 이유만으로는 그림이 바뀌지 않을 수 있습니다.'
   if (marksPoints(stage, form)) return 'AI가 네 자세의 빈 잡는 점과 끝점을 찍습니다. 그림은 그대로이고, 이유는 적지 않아도 됩니다.'
@@ -515,7 +517,7 @@ function InputPick({ input, value, onChange }: { input: InputChoice; value: numb
     <label className="run-pick">
       <span className="hint">쓸 {input.label} 판</span>
       <select className="input input-sm" value={value ?? ''} onChange={(e) => onChange(e.target.value ? Number(e.target.value) : null)}>
-        <option value="">최신 판{newest ? ` (${newest}판)` : ''}</option>
+        <option value="">{input.draftVersion !== undefined ? `작업본의 판 (${input.draftVersion}판)` : `최신 판${newest ? ` (${newest}판)` : ''}`}</option>
         {[...input.versions].reverse().map((v) => (
           <option key={v} value={v}>
             {v}판
@@ -565,6 +567,8 @@ export function StartCard({ stage, form, setForm, input, pickInput, scope, pick,
           ? '요청 글로 시안을 받습니다. 받은 시안 중 하나를 골라 확정합니다.'
           : pickInput && fromModel(stage)
             ? `${input?.label ?? '손질'} 확정 판에 그 판에 맞춘 모형${input?.model ? `(${input.model}판)` : ''}을 겹쳐 관절을 채웁니다. 손질 판을 고르지 않으면 최신 판을 씁니다.`
+          : pickInput && input?.draftVersion !== undefined
+            ? `지금 작업본은 ${input.label} ${input.draftVersion}판에서 시작했습니다. 다른 판을 고르면 그 판에서 다시 시작합니다.`
           : pickInput
             ? `${input?.label ?? '앞 단계'}의 확정 판으로 ${stage.def.label}${wordJosa(stage.def.label, '을', '를')} 만듭니다. 판을 고르지 않으면 최신 판을 씁니다.`
             : `${input?.label ?? '앞 단계'}의 확정 판에서 시작한 지금 작업본으로 ${stage.def.label}${wordJosa(stage.def.label, '을', '를')} 실행합니다.`}
@@ -619,7 +623,8 @@ export function RedoCard({ stage, form, setForm, input, scope, pick, why, onSend
       <div className="tabs" role="tablist">
         {tabs.map((t) => (
           <button key={t.kind} type="button" role="tab" aria-selected={form.kind === t.kind} onClick={() => setForm({ ...form, kind: t.kind })}>
-            {t.kind === 'restart' && fromModel(stage) ? '모형으로 다시 채우기' : t.label}
+            {t.kind === 'restart' && fromModel(stage) ? '모형으로 다시 채우기'
+              : t.kind === 'restart' && input?.draftVersion !== undefined ? '앞 판 골라 다시' : t.label}
           </button>
         ))}
       </div>

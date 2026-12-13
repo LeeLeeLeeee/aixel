@@ -4,13 +4,13 @@
  */
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { AssetRow } from '../../shared/api'
-import { PATH_USES, PATH_USE_LABELS, PATH_USE_MEANINGS, simplifyStroke, type PathRef, type PathUse, type TimedPoint } from '../../shared/effects/paths'
+import { PATH_USES, PATH_USE_LABELS, PATH_USE_MEANINGS, shapePointInside, simplifyStroke, type PathRef, type PathUse, type TimedPoint } from '../../shared/effects/paths'
 import type { PathAttached, PathEditorProps, PathTarget, TipTrack } from '../../shared/effectPaths'
 import type { EffectSetSummary } from '../../shared/effectSets'
 import type { StageCharacter, StageMotion } from '../../shared/effectStage'
 import { TopBar } from '../common/TopBar'
 import {
-  headAt, isTimed, motionCutAt, movePoint, nearestPoint, newWork, pathLength, retimeWork, reverseWork, SHAPE_SIZES, stampPoint,
+  clampShapePoint, headAt, isTimed, motionCutAt, movePoint, nearestPoint, newWork, pathLength, retimeWork, reverseWork, SHAPE_SIZES, stampPoint,
   stampTime, timingLine, workFromPath, workToDraft, type DrawMethod, type PathWork
 } from './pathDraft'
 import { cutStartMs } from './previewScene'
@@ -212,15 +212,9 @@ export function PathEditor({ root, open, use, target, backdrop, onAttached, onCl
     const x = (sx - view.ox) / view.zoom
     const y = (sy - view.oy) / view.zoom
     if (timed) return { at: { x: Math.round(x) * flip || 0, y: Math.round(y) }, clipped: false }
-    const { width, height } = work.canvas
-    const halfWidth = Math.floor(width / 2)
-    const halfHeight = Math.floor(height / 2)
     return {
-      at: {
-        x: Math.max(-halfWidth, Math.min(halfWidth, Math.round(x))),
-        y: Math.max(-halfHeight, Math.min(halfHeight, Math.round(y)))
-      },
-      clipped: Math.abs(x) > width / 2 || Math.abs(y) > height / 2
+      at: clampShapePoint({ x: Math.round(x), y: Math.round(y) }, work.canvas),
+      clipped: !shapePointInside({ x, y }, work.canvas)
     }
   }
 
@@ -362,6 +356,13 @@ export function PathEditor({ root, open, use, target, backdrop, onAttached, onCl
     setWork({ ...work, use: next, meaning, points: keep ? work.points : [] })
     if (!isTimed(next) && method === 'tip') setMethod('drag')
   }
+  const resizeShape = (size: number): void => {
+    const canvas = { width: size, height: size }
+    const clipped = work.points.some((point) => !shapePointInside(point, canvas))
+    const points = clipped ? work.points.map((point) => ({ ...point, ...clampShapePoint(point, canvas) })) : work.points
+    setWork({ ...work, canvas, points })
+    if (clipped) setMessage('캔버스 밖의 점을 테두리로 옮겼습니다.')
+  }
   const followTip = (): void => {
     if (!tip?.ok) return
     const found = tip.tips.find((x) => x.boneId === tipBone) ?? tip.tips[0]
@@ -378,8 +379,8 @@ export function PathEditor({ root, open, use, target, backdrop, onAttached, onCl
 
   /** 저장할 것이 있으면 새 판으로 저장하고 그 판을 돌려줍니다. */
   async function ensureSaved(): Promise<PathRef | null> {
-    if (base && !dirty) return { pathId: base.pathId, revision: base.latest }
     if (!drafted.ok) { setMessage(drafted.why); return null }
+    if (base && !dirty) return { pathId: base.pathId, revision: base.latest }
     const r = await window.aixelEffectPath.save(root, base ? { pathId: base.pathId, latestRevision: base.latest } : null, drafted.draft)
     if (!r.ok) { setMessage(r.error); return null }
     setBase({ pathId: r.value.id, latest: r.value.revision, saved: JSON.stringify(work) })
@@ -474,7 +475,7 @@ export function PathEditor({ root, open, use, target, backdrop, onAttached, onCl
             <span className="hint">바탕</span>
             <label className="path-field"><span className="hint">캔버스</span>
               <select className="input input-sm" aria-label="캔버스" value={work.canvas.width}
-                onChange={(e) => setWork({ ...work, canvas: { width: Number(e.target.value), height: Number(e.target.value) } })}>
+                onChange={(e) => resizeShape(Number(e.target.value))}>
                 {SHAPE_SIZES.map((n) => <option key={n} value={n}>{`${n}×${n}px`}</option>)}
               </select>
             </label>

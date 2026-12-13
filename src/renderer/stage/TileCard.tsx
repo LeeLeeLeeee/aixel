@@ -168,15 +168,16 @@ function TilesetCard(props: Props & { finish: TilesetFinish }) {
       const variants = finish.variants[side]
       const full = variants.length >= TILESET_VARIANT_LIMIT
       const picked = selected && variants.includes(selected) ? selected : null
-      const deleteWhy = why ?? (picked ? undefined : '지울 변형을 아래에서 고르세요')
+      const pickNote = picked ? '' : '지울 변형을 아래에서 고르세요'
       const addNote = why ?? (full ? '한쪽에 변형을 네 장까지 둘 수 있습니다.' : '')
       return <div key={side}>
         <div className="run-actions">
           <button className="btn btn-sm" type="button" disabled={!!why || full} onClick={() => onVariant(side)}>{SIDES[side]} 변형 더하기</button>
-          <button className="btn btn-sm" type="button" disabled={!!deleteWhy} title={deleteWhy}
+          <button className="btn btn-sm" type="button" disabled={!!why || !picked}
             onClick={() => { if (picked) onVariant(side, picked) }}>{SIDES[side]} 변형 지우기</button>
         </div>
-        <p className="hint why-slot">{addNote}{variants.length ? `${addNote ? ' ' : ''}더한 변형은 기본 타일을 복사한 것입니다. 「직접 고치기」에서 안쪽을 다르게 칠하면 검사를 통과합니다.` : ''}</p>
+        <p className="hint why-slot">{[addNote, pickNote].filter(Boolean).join(' · ')}</p>
+        {variants.length > 0 ? <p className="hint">더한 변형은 기본 타일을 복사한 것입니다. 「직접 고치기」에서 안쪽을 다르게 칠하면 검사를 통과합니다.</p> : null}
         <div className="tile-sheet">{variants.map((id, index) => cutButton(id, `${SIDES[side]} 변형 ${index + 1}`))}</div>
       </div>
     })}
