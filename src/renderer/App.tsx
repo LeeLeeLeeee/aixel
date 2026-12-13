@@ -19,6 +19,7 @@ import { Library, type LibTab, type OpenTarget, type SketchCharacterFields } fro
 import { allPictures, type DesignSelection } from './library/InputFields'
 import { MotionScreen } from './stage/MotionScreen'
 import { StageScreen } from './stage/StageScreen'
+import { motionButtonFor } from './stage/stageModel'
 import { assetStatus } from './stage/words'
 import { EFFECT_VALUES_STAGE } from '../shared/effects/editor'
 import { ValueEditor } from './effects/ValueEditor'
@@ -147,6 +148,13 @@ async function openedScreen({ request }: OpenDelivery, result: LibraryResult, op
   if (!row) return { screen: null, note: `이 라이브러리에 그 에셋이 없습니다 (aixel ID ${assetId}).` }
   if (request.screen === 'motions') {
     try {
+      const stages = await window.aixelStages.listStages({ root, assetId })
+      if (!stages.ok) return { screen: null, note: `${row.name}의 동작을 열지 못했습니다 · ${stages.error}` }
+      const { why } = motionButtonFor(stages.stages, new Map(stages.stages.map(({ def }) => [def.id, def.label])))
+      if (why) {
+        const stageId = assetStatus(stages.stages, [])?.openStageId
+        return { screen: stageId ? { kind: 'stage', assetId, stageId, note: null } : null, note: why }
+      }
       const list = await window.aixelMotions.list({ root, assetId })
       const named = list.motions.filter((motion) => motion.name === request.motion)
       const found = named.find((motion) => !motion.direction) ?? named[0]

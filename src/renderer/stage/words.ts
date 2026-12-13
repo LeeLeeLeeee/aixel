@@ -118,15 +118,22 @@ export function workerScope(worker: RunWorker): string {
 }
 
 /** One sentence: what the person should do next on this stage, or what is going on. */
-export function stageTodo(stage: StageView, run: RunView | null, labels: Map<string, string>): string {
+export function stageTodo(stage: StageView, run: RunView | null, labels: Map<string, string>, now?: number): string {
   const label = stage.def.label
   if (stage.state === 'upstream-changed' && stage.upstream[0]) {
     const change = stage.upstream[0]
     const input = labels.get(change.stageId) ?? change.stageId
     return `${input}에 새 ${change.latest.version}판 · ${label}에 어느 판을 쓸지 정하세요`
   }
-  if (run?.state === 'queued') return queueWaitText(run.ahead)
-  if (run && !isEnded(run)) return `${workerLabel(run.worker)} · ${run.progress.lastLine || '실행 중'}`
+  if (run?.state === 'queued') return run.ahead ? `실행 순서 기다림 · 앞에 ${run.ahead}개` : '실행 순서 기다림'
+  if (run?.state === 'running') {
+    const elapsed = now === undefined ? '' : elapsedText(run.startedAt, now)
+    return [runAction(label, run), elapsed].filter(Boolean).join(' · ')
+  }
+  if (run?.state === 'failed' || run?.state === 'canceled') {
+    const reason = run.failure?.reason ?? run.cancelReason
+    return reason ? `멈춤 · ${reason}` : '멈춤'
+  }
   if (run?.state === 'done' && run.decision === 'waiting') return `실행 ${run.number} 결과를 받아들이거나 버리세요`
   if (stage.state === 'review' && stage.kindPanel?.firstRun) return `${label}${wordJosa(label, '을', '를')} 실행하세요`
   if (stage.state === 'review' && stage.blocked > 0) return stage.confirmWhy ?? `막는 검사 ${stage.blocked}개를 고쳐 주세요`
@@ -139,6 +146,18 @@ export function stageTodo(stage: StageView, run: RunView | null, labels: Map<str
   return '할 일 없음'
 }
 
+function runAction(label: string, run: RunView): string {
+  if (run.stopping) return '멈추는 중'
+  if (run.task.kind === 'check' || run.task.kind === 'poseNote') return '검토 중'
+  if (run.task.kind === 'body') return '몸 틀 만드는 중'
+  if (run.task.kind === 'motionDraft') return '동작 초안 만드는 중'
+  if (run.task.kind === 'valueCandidates') return '값 후보 만드는 중'
+  if (run.worker.type === 'app' && run.worker.job === 'script') return `${label} 계산 중`
+  if (label === '관절') return '관절 잡는 중'
+  if (label === '손질') return '그림 손질 중'
+  return `${label} 그리는 중`
+}
+
 export type FilterKey = 'all' | ChipTone
 
 export interface AssetStatus {
@@ -147,6 +166,7 @@ export interface AssetStatus {
   stageSub: string
   chip: Chip | null
   text: string
+  detail?: string
   /** The stage the row opens. */
   openStageId: string
 }
@@ -168,21 +188,28 @@ export function oldMotionsText(names: readonly string[]): string {
 }
 
 /** `oldMotions` (W60m): confirmed motions built on an older 기준 그림; with nothing else to do they are the row's 할 일. */
-export function assetStatus(stages: StageView[], runs: RunView[], oldMotions: readonly string[] = []): AssetStatus | null {
+export function assetStatus(stages: StageView[], runs: RunView[], oldMotions: readonly string[] = [], now?: number): AssetStatus | null {
   if (stages.length === 0) return null
   const labels = new Map(stages.map((stage) => [stage.def.id, stage.def.label]))
   // The first stage not confirmed. An empty stage before one that already has work is skipped: a picture
   // brought in straight to 04 손질 has nothing in 01–03.
   const lastWorked = stages.map((stage) => stage.state !== 'empty').lastIndexOf(true)
   const open = (stage: StageView) => !stageWasSkipped(stage, stages) && !sceneMotionLeft(stage, stages, runs)
+  const liveRun = (stage: StageView): RunView | undefined => runs.find((run) => !isEnded(run) && run.target.stageId === stage.def.id)
   const current = stages.find((stage) => stage.state !== 'confirmed' && open(stage))
+    ?? stages.find((stage) => liveRun(stage))
   if (!current) {
     const last = stages[Math.max(0, lastWorked)]
     const old = oldMotions.length > 0
     return { stageLabel: '모두 확정', stageSub: `${last.def.label} ${latestVersion(last) ?? 0}판`, chip: old ? chip('changed') : null, text: old ? oldMotionsText(oldMotions) : '할 일 없음', openStageId: last.def.id }
   }
-  const run = stageRun(current, runs)
-  return { stageLabel: current.def.label, stageSub: stageSub(current), chip: stageChip(current, run), text: stageTodo(current, run, labels), openStageId: openStageAfter(stages, current, open) }
+  const staged = stageRun(current, runs)
+  const run = staged && !isEnded(staged) ? staged : liveRun(current) ?? staged ?? lastStoppedRun(current, runs)
+  return {
+    stageLabel: current.def.label, stageSub: stageSub(current), chip: stageChip(current, run),
+    text: stageTodo(current, run, labels, now), detail: run?.progress.lastLine || undefined,
+    openStageId: openStageAfter(stages, current, open)
+  }
 }
 
 /**

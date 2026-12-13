@@ -121,17 +121,25 @@ export function Library({ result, onResult, onOpen, onOpenDoc, bodies, onOpenBod
   const { views, exportStages, read } = useStageViews(library)
   const queue = useRunQueue(library?.root ?? null)
   const runs = useMemo<RunView[]>(() => (queue ? [...queue.running, ...queue.waiting, ...queue.recent].filter(isAssetRun) : []), [queue])
+  const [now, setNow] = useState(Date.now)
+  const timing = runs.some((run) => run.state === 'running' && run.startedAt)
+  useEffect(() => {
+    if (!timing) return
+    setNow(Date.now())
+    const timer = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(timer)
+  }, [timing])
 
   const rows = useMemo(() => {
     if (!library) return []
     return library.assets
       .map((row) => {
         const stages = views.get(row.assetId) ?? []
-        const stageStatus = assetStatus(stages, runs.filter((run) => run.target.assetId === row.assetId), row.oldMotions)
-        const status = stageStatus && row.migrationState ? { ...stageStatus, chip: null, text: row.stateText } : stageStatus
+        const stageStatus = assetStatus(stages, runs.filter((run) => run.target.assetId === row.assetId), row.oldMotions, now)
+        const status = stageStatus && row.migrationState ? { ...stageStatus, chip: null, text: row.stateText, detail: undefined } : stageStatus
         return { row, name: row.name, status }
       })
-  }, [library, views, runs])
+  }, [library, views, runs, now])
   // 사용성 28: the row order is fixed while the states load (by name, as no state is known), then sorted once when every
   // asset and the run queue have answered. Later state changes keep the order until the library is read again.
   const [order, setOrder] = useState<{ library: LibraryView; ids: string[] } | null>(null)
@@ -350,8 +358,8 @@ function AssetTable({ rows, onOpen, justMade }: { rows: { row: AssetRow; status:
               </td>
               <td className="lib-state">
                 {status?.chip ? <StateChip chip={status.chip} /> : null}
-                {/* W66 (U9): a run's long activity line stays one short line; the whole line on hover. */}
-                <div className="lib-state-text" title={status?.text ?? row.stateText}>{status?.text ?? row.stateText}</div>
+                {/* The short action fits the cell. The tooltip shows the run's original activity line. */}
+                <div className="lib-state-text" title={status?.detail ?? status?.text ?? row.stateText}>{status?.text ?? row.stateText}</div>
                 {row.problem ? <div className="dim">{row.problem}</div> : null}
               </td>
               <td>

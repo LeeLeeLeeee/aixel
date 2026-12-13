@@ -125,8 +125,36 @@ describe('stage words', () => {
     expect(stageChip(touch, run({ state: 'queued', ahead: 1 }))?.text).toBe('실행 기다림')
     expect(stageChip(touch, run())?.text).toBe('작업 중')
     expect(stageChip(touch, run({ state: 'done', decision: 'waiting' }))?.text).toBe('내 차례')
-    expect(assetStatus([touch], [run({ state: 'queued', ahead: 2 })])?.text).toBe('앞에 기다리는 실행 2개')
-    expect(assetStatus([touch], [run({ state: 'queued', ahead: 0 })])?.text).toBe('실행 순서를 기다립니다')
+    expect(assetStatus([touch], [run({ state: 'queued', ahead: 2 })])?.text).toBe('실행 순서 기다림 · 앞에 2개')
+    expect(assetStatus([touch], [run({ state: 'queued', ahead: 0 })])?.text).toBe('실행 순서 기다림')
+  })
+
+  it('W70s: the library shows a short action and keeps the original activity for the tooltip', () => {
+    const progress = { done: null, total: null, lastLine: '명령 실행: /bin/zsh -lc …', lastLineAt: null }
+    const design = view(DESIGN, { state: 'working' })
+    const drawing = run({ target: { root: '/lib', assetId: 'a1', stageId: DESIGN.id }, progress })
+    expect(assetStatus([design], [drawing], [], Date.parse('2026-12-08T00:02:01Z')))
+      .toMatchObject({ text: '디자인 그리는 중 · 2분 0초', detail: progress.lastLine })
+
+    const clean = view(CLEAN, { state: 'working' })
+    const calculating = run({
+      target: { ...drawing.target, stageId: CLEAN.id },
+      worker: { type: 'app', job: 'script', name: 'clean' },
+      startedAt: null
+    })
+    expect(assetStatus([clean], [calculating])?.text).toBe('정리 계산 중')
+  })
+
+  it('W70s: the library shows a review even on a confirmed stage, and explains a stopped job', () => {
+    const touch = view(TOUCH, { state: 'confirmed', versions: [version(1)] })
+    const checking = run({ task: { kind: 'check', question: '그림 살피기' } })
+    expect(assetStatus([touch], [checking])).toMatchObject({ text: '검토 중', openStageId: TOUCH.id })
+
+    const failing = run({ state: 'failed', failure: { reason: '결과 그림이 없습니다.', detail: 'ENOENT' } })
+    expect(assetStatus([view(TOUCH, { state: 'review', draft })], [failing]))
+      .toMatchObject({ text: '멈춤 · 결과 그림이 없습니다.', detail: failing.progress.lastLine })
+    const canceled = run({ state: 'canceled', cancelReason: '사용자가 멈췄습니다.' })
+    expect(assetStatus([view(TOUCH)], [canceled])?.text).toBe('멈춤 · 사용자가 멈췄습니다.')
   })
 
   it('조사는 받침과 끝 숫자를 따라 고릅니다 (흠 13)', () => {
