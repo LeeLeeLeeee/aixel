@@ -3,7 +3,7 @@ import type { BlobRef } from '../../blobs'
 import type { EditChange, ValueChange } from '../../edits'
 import { canonicalJson } from '../../hash'
 import type { JsonValue } from '../../json'
-import type { Cel, DirectionSet, Frame, FrameTag, Layer, PixelDocument, RigPartLayer, RigCutCleanup, RigPlacement, RigPose } from './document'
+import type { Cel, DirectionSet, Frame, FrameTag, Layer, PixelDocument, RigPartLayer, RigCutCleanup, Point, RigPlacement, RigPose, RigShape } from './document'
 
 /** A rig layer's share of one cut: its placements and the pose it was built from. */
 interface RigCut {
@@ -321,12 +321,62 @@ export function restoreCut(doc: PixelDocument, source: PixelDocument, frameId: s
   const rig = new Map([...now.rig.keys()].map((id): [string, RigCut] => {
     const cut = then.rig.get(id)
     if (!cut) return [id, { placements: null, pose: null }]
-    return [id, { ...cut, stale: cut.stale === true || builtOnOtherParts(doc, source, id, cut) }]
+    return [id, { ...cut, placements: onShapesNow(doc, source, id, cut.placements), stale: cut.stale === true || builtOnOtherParts(doc, source, id, cut) }]
   }))
   const changes = listChanges(doc, { layers: withCut(doc.layers, frameId, cels, rig) })
   if (doc.frames[at].durationMs !== was.durationMs) changes.push(...setFrameDuration(doc, frameId, was.durationMs))
   return changes
 }
+
+/**
+ * W70b 리뷰 2: placements from `source` moved onto the shapes as they are in `doc`. A shape that grew since (외곽선
+ * 그리기 adds a row or column on its top or left) has its picture moved inside it, and every cut's place moved back
+ * by as much; a place taken from before would put the part that much off. The shape's own pivot (or an anchor) says
+ * how far it moved inside.
+ */
+function onShapesNow(doc: PixelDocument, source: PixelDocument, layerId: string, placements: RigPlacement[] | null): RigPlacement[] | null {
+  if (!placements) return placements
+  const now = doc.layers.find((l) => l.id === layerId && l.kind === 'rig-part')
+  const then = source.layers.find((l) => l.id === layerId && l.kind === 'rig-part')
+  if (now?.kind !== 'rig-part' || then?.kind !== 'rig-part') return placements
+  return placements.map((p) => {
+    const d = shapeShift(then.shapes.find((s) => s.id === p.shapeId), now.shapes.find((s) => s.id === p.shapeId))
+    return d.x === 0 && d.y === 0 ? p : { ...p, x: p.x - d.x, y: p.y - d.y }
+  })
+}
+
+function shapeShift(then: RigShape | undefined, now: RigShape | undefined): Point {
+  if (!then || !now) return { x: 0, y: 0 }
+  const key = Object.keys(then.anchors ?? {}).find((id) => now.anchors?.[id])
+  const a = then.pivot && now.pivot ? then.pivot : key ? then.anchors![key] : null
+  const b = then.pivot && now.pivot ? now.pivot : key ? now.anchors![key] : null
+  return a && b ? { x: b.x - a.x, y: b.y - a.y } : { x: 0, y: 0 }
+}
+
+/**
+ * W70b 리뷰 3: the shapes this cut shows that are not as `source` has them (painted, grown or new). A cut's own
+ * restore does not take them back, since a shape is the part's and other cuts may show it too: `shared` says so.
+ */
+export function cutShapesChanged(doc: PixelDocument, source: PixelDocument, frameId: string): { part: string; shape: string; shared: boolean }[] {
+  const out: { part: string; shape: string; shared: boolean }[] = []
+  for (const layer of doc.layers) {
+    if (layer.kind !== 'rig-part') continue
+    const then = source.layers.find((l) => l.id === layer.id && l.kind === 'rig-part')
+    const shapesThen = then?.kind === 'rig-part' ? then.shapes : []
+    for (const p of layer.frames[frameId] ?? []) {
+      const shape = layer.shapes.find((s) => s.id === p.shapeId)
+      const was = shapesThen.find((s) => s.id === p.shapeId)
+      if (!shape || (was && canonicalJson(shapeLook(was)) === canonicalJson(shapeLook(shape)))) continue
+      if (out.some((o) => o.shape === shape.name && o.part === p.partId)) continue
+      const shared = Object.entries(layer.frames).some(([id, list]) => id !== frameId && list.some((q) => q.shapeId === p.shapeId))
+      out.push({ part: layer.parts.find((part) => part.id === p.partId)?.name ?? p.partId, shape: shape.name, shared })
+    }
+  }
+  return out
+}
+
+/** What of a shape shows in a cut: its picture and where it sits on its part. */
+const shapeLook = (s: RigShape): JsonValue => ({ image: s.image, pivot: s.pivot ?? null, anchors: s.anchors ?? null, dither: s.dither ?? null }) as unknown as JsonValue
 
 /** A posed cut from `source` shows a part whose anchor, pivot, parent or order is not the same in `doc` now. */
 function builtOnOtherParts(doc: PixelDocument, source: PixelDocument, layerId: string, cut: RigCut): boolean {

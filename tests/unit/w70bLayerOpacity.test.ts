@@ -2,7 +2,9 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { defaultLayerOpacity, parseLayerOpacity, withLayerOpacity, type LayerOpacity } from '../../src/renderer/editor/layerOpacity'
-import { drawComposite } from '../../src/renderer/editor/paint'
+import { colorSeenAt, drawComposite } from '../../src/renderer/editor/paint'
+import { checksStale } from '../../src/renderer/stage/useStageChecks'
+import type { StageView } from '../../src/shared/stages'
 import { LayersPanel } from '../../src/renderer/editor/Panels'
 import type { EditorLayer, EditorView } from '../../src/shared/editor'
 
@@ -82,5 +84,36 @@ describe('W70b 레이어 투명도: the layer list', () => {
     expect(markup).toContain('보기만 옅게 · 결과 그림은 그대로 · 「위 그림 옅게」를 켠 동안은 그 막대만 씀')
     expect(markup).not.toContain('¼')
     expect(markup).not.toContain('칠하는 동안')
+  })
+})
+
+describe('W70b 리뷰 7: the eyedropper picks the colour seen', () => {
+  const green = layer('green', 'pixel', { cells: ['#00ff00'] })
+  const red = layer('red', 'pixel', { cells: ['#ff0000'] })
+  const both = view([green, red])
+  const map = new Map([green, red].map((l) => [l.id, l]))
+
+  it('skips a layer at 0 % and takes the one under it', () => {
+    expect(colorSeenAt(both, map, 0, 0, (l) => (l.id === 'red' ? 0 : 100))).toBe('#00ff00')
+  })
+
+  it('still takes a faint layer above 0 %, and the front layer without view opacities', () => {
+    expect(colorSeenAt(both, map, 0, 0, (l) => (l.id === 'red' ? 10 : 100))).toBe('#ff0000')
+    expect(colorSeenAt(both, map, 0, 0)).toBe('#ff0000')
+  })
+})
+
+describe('W70b 리뷰 4: 다시 검사 in the editor has work on the same terms as on the stage screen', () => {
+  // Only the fields checksStale reads.
+  const stage = (extra: Record<string, unknown>): StageView => ({ checks: { checks: [{ amount: '3칸' }] }, kindPanel: null, ...extra }) as unknown as StageView
+
+  it('is stale for a tileset judged before its 「이어 붙인 섬」 picture existed, though every row is current', () => {
+    expect(checksStale(stage({ kindPanel: { finish: { kind: 'tileset' }, review: [{ label: '타일' }] } }))).toBe(true)
+    expect(checksStale(stage({ kindPanel: { finish: { kind: 'tileset' }, review: [{ label: '이어 붙인 섬' }] } }))).toBe(false)
+  })
+
+  it('is stale when a row says 다시 검사 필요', () => {
+    expect(checksStale(stage({}))).toBe(false)
+    expect(checksStale(stage({ checks: { checks: [{ amount: '다시 검사 필요' }] } }))).toBe(true)
   })
 })

@@ -542,7 +542,7 @@ export async function takeModelVersion(target: { root: string; assetId: string; 
     // The draft and the settings (판 번호, 컷 id, plan) change as one edit: a failed save writes neither, and undo
     // puts both back so the same 판 can be taken again.
     const edited = changes.length
-      ? await stage.saveEdit({ author: 'human', reason: `모형 동작 ${version}판 받기`, baseHash: documentHash(before), changes, linked: [{ name: basename(settingsPath(stage)), after: next as unknown as JsonValue }] })
+      ? await stage.saveEdit({ author: 'human', reason: `모형 동작 ${version}판 받기`, baseHash: documentHash(before), changes, builds: true, linked: [{ name: basename(settingsPath(stage)), after: next as unknown as JsonValue }] })
       : null
     if (!edited) await writeJsonAtomic(settingsPath(stage), next)
     const saved = (await stage.readDraft()).document

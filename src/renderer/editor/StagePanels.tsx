@@ -5,6 +5,7 @@ import type { Proposal, StageCheck, StageView } from '../../shared/stages'
 import { rowOffKey } from '../../shared/checkSettings'
 import { CompareView, type CompareMode } from '../stage/Picture'
 import { isEnded } from '../stage/words'
+import { checksStale } from '../stage/useStageChecks'
 import type { RunView } from '../../shared/runs'
 import { KIND_JUDGED_STAGES } from '../../shared/kinds'
 import { DIRECTIONS_STAGE } from '../../shared/rig'
@@ -52,7 +53,8 @@ export function useEditorRecheck(stage: StageView | null, runs: RunView[], targe
   if (!stage?.checks || stage.def.id === DIRECTIONS_STAGE || !(stage.def.editable || KIND_JUDGED_STAGES.includes(stage.def.id))) return null
   const checkRun = runs.filter((r) => r.target.stageId === stage.def.id && r.task.kind === 'check' && r.worker.type === 'app').sort((a, b) => b.number - a.number)[0] ?? null
   const checking = checkRun !== null && !isEnded(checkRun)
-  const stale = stage.checks.checks.some((c) => c.amount === '다시 검사 필요')
+  // W70b 리뷰 4: the stage screen's own condition (a tileset without its 「이어 붙인 섬」 picture included).
+  const stale = checksStale(stage)
   const draftHash = stage.draft?.documentHash
   return {
     why: checking ? '검사하는 중입니다…' : sending ? '보내는 중입니다…' : !draftHash ? '검사할 작업본이 없습니다' : !stale ? '검사 값이 모두 지금 작업본의 것입니다' : null,

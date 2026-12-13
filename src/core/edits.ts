@@ -33,6 +33,11 @@ export interface EditBundle {
   beforeHash: string
   afterHash: string
   changes: EditChange[]
+  /**
+   * W70b 리뷰 1: cuts were built (지음) by this edit though a person asked for it (이 자세로 다시 짓기, 남은 컷 모두
+   * 다시 짓기, 새 판 받기). The cuts it changed are then as built, as with an edit by an app or a run.
+   */
+  builds?: true
 }
 
 export function isAuthor(value: unknown): value is Author {
@@ -61,6 +66,7 @@ export function parseEditBundle(value: unknown): EditBundle {
     reason: asString(raw.reason, '편집 묶음 reason'),
     beforeHash: asString(raw.beforeHash, '편집 묶음 beforeHash'),
     afterHash: asString(raw.afterHash, '편집 묶음 afterHash'),
+    ...(raw.builds === true ? { builds: true as const } : {}),
     changes: asArray(raw.changes, '편집 묶음 changes').map((c, i) => {
       const change = asRecord(c, `changes[${i}]`)
       asString(change.type, `changes[${i}].type`)

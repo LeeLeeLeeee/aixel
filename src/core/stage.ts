@@ -230,7 +230,7 @@ export class StageStore<D = unknown> {
    * changed since, nothing is applied. All changes apply or none do. Order on disk: new blobs (during apply),
    * the edit record, then draft.json by rename — a stop at any point leaves the old draft.
    */
-  async applyEdit(input: { author: Author; reason?: string; baseHash: string; changes: EditChange[] }): Promise<EditBundle | null> {
+  async applyEdit(input: { author: Author; reason?: string; baseHash: string; changes: EditChange[]; builds?: true }): Promise<EditBundle | null> {
     return (await this.saveEdit(input))?.bundle ?? null
   }
 
@@ -242,6 +242,8 @@ export class StageStore<D = unknown> {
     author: Author
     reason?: string
     baseHash: string
+    /** EditBundle.builds: a person asked for cuts to be built. */
+    builds?: true
     guard?: () => void | Promise<void>
     /**
      * Stage files (plain names in the stage folder) that change with this edit, as one step: they are written after
@@ -280,6 +282,7 @@ export class StageStore<D = unknown> {
         reason,
         beforeHash,
         afterHash,
+        ...(input.builds ? { builds: true as const } : {}),
         changes: recorded
       }
       if (input.guard) await input.guard()
@@ -373,18 +376,23 @@ export class StageStore<D = unknown> {
   }
 
   /**
-   * W70b 36번: the draft as last built, before a person's own edits: the newest edits by a person are undone back to
-   * the newest edit by an app or a run (or to the draft as made). Null when the record no longer matches the draft.
+   * W70b 36번: the draft as one cut was last built, before a person's own edits. Edits are undone, newest first, back
+   * to the newest edit that built that cut: one by an app or a run, or one a person asked to build (`builds`), that
+   * changed the cut (`touches`). Edits that built other cuts are undone too, so a rerun of one cut does not make a
+   * person's edits to another cut count as built. With no such edit, the draft as made. Null when the record no
+   * longer matches the draft.
    */
-  async builtDocument(draft: DraftFile<D>): Promise<D | null> {
+  async builtDocument(draft: DraftFile<D>, touches: (before: D, after: D) => boolean): Promise<D | null> {
     let doc = draft.document
     for (const id of [...draft.history.done].reverse()) {
       const bundle = await this.readEdit(id)
-      if (bundle.author !== 'human') return doc
       if (!this.matchesDocumentHash(doc, bundle.afterHash)) return null
-      for (const change of [...bundle.changes].reverse()) doc = (await this.applyOne(doc, change, 'backward')).doc
-      doc = this.method.parseDocument(doc)
-      if (!this.matchesDocumentHash(doc, bundle.beforeHash)) return null
+      let before = doc
+      for (const change of [...bundle.changes].reverse()) before = (await this.applyOne(before, change, 'backward')).doc
+      before = this.method.parseDocument(before)
+      if (!this.matchesDocumentHash(before, bundle.beforeHash)) return null
+      if ((bundle.author !== 'human' || bundle.builds) && touches(before, doc)) return doc
+      doc = before
     }
     return doc
   }

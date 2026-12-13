@@ -70,12 +70,16 @@ export function drawComposite(ctx: CanvasRenderingContext2D, view: EditorView, l
   ctx.globalAlpha = 1
 }
 
-/** The colour seen at a cell: the front-most visible layer that has one there (reference layers included). */
-export function colorSeenAt(view: EditorView, layers: Map<string, EditorLayer>, x: number, y: number): string | null {
+/**
+ * The colour seen at a cell: the front-most visible layer that has one there (reference layers included). W70b 리뷰 7:
+ * a layer at 0% view opacity is not seen, so it is skipped; any opacity above 0 still gives that layer's colour.
+ */
+export function colorSeenAt(view: EditorView, layers: Map<string, EditorLayer>, x: number, y: number, opacity?: (layer: EditorLayer) => number): string | null {
   if (x < 0 || y < 0 || x >= view.width || y >= view.height) return null
   for (const id of [...view.drawOrder].reverse()) {
     const layer = layers.get(id)
     if (!layer?.visible) continue
+    if (opacity?.(layer) === 0) continue
     const hex = layer.cells[y * view.width + x]
     if (hex) return hex
   }

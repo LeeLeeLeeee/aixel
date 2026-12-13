@@ -326,7 +326,7 @@ export function Canvas(props: Props): React.JSX.Element {
 
   const inside = cursor && cursor.x >= 0 && cursor.y >= 0 && cursor.x < view.width && cursor.y < view.height ? cursor : null
   const seen = inside
-    ? (!props.compare ? props.focus?.cells[inside.y * view.width + inside.x] : null) ?? colorSeenAt(view, layers, inside.x, inside.y)
+    ? (!props.compare ? props.focus?.cells[inside.y * view.width + inside.x] : null) ?? colorSeenAt(view, layers, inside.x, inside.y, props.layerOpacity)
     : null
   const transform = flip ? 'scaleX(-1)' : 'none'
   const filter = FILTERS[props.look]

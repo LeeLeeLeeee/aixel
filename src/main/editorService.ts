@@ -21,7 +21,7 @@ import { pngUrl } from '../core/stages/pictures'
 import { readPinned } from '../core/stages/state'
 import { RIG_STAGE_LABELS, type RigPose } from '../shared/rig'
 import { partLabel } from '../core/methods/pixel/rigNames'
-import { addFrame, addTag, changedCuts, cutIndex, deleteFrame, deleteTag, duplicateFrame, editTag, moveFrame, restoreCut, setFrameDuration, tagsOf } from '../core/methods/pixel/frameChanges'
+import { addFrame, addTag, changedCuts, cutIndex, cutShapesChanged, deleteFrame, deleteTag, duplicateFrame, editTag, moveFrame, restoreCut, setFrameDuration, tagsOf } from '../core/methods/pixel/frameChanges'
 import { drawOrder, gridFromRgba, layerGrid } from '../core/methods/pixel/grid'
 import { PREVIEW_KINDS, renderFrame } from '../core/methods/pixel/render'
 import { decodePng, encodePng } from '../core/png'
@@ -45,7 +45,25 @@ interface Built {
   changes: EditChange[]
   reason?: string
   select?: string
+  /** EditBundle.builds: the edit builds cuts (이 자세로 다시 짓기, 남은 컷 모두 다시 짓기). */
+  builds?: true
 }
+/** W70b 리뷰 1: an edit built this cut when it changed the cut (its cels, placements or time) or added it. */
+const builtCut = (frameId: string) => (before: PixelDocument, after: PixelDocument): boolean => {
+  const cuts = changedCuts(before, after)
+  return cuts.changed.includes(frameId) || cuts.added.includes(frameId)
+}
+
+/** W70b 리뷰 3: why 이 컷 되돌리기 is off when only the cut's shapes differ (a shape is not restored with a cut). */
+function shapesWhy(doc: PixelDocument, source: PixelDocument, frameId: string): string | null {
+  const shapes = cutShapesChanged(doc, source, frameId)
+  if (shapes.length === 0) return null
+  const names = shapes.map((s) => `${s.part} ${s.shape}`).join(', ')
+  return shapes.some((s) => s.shared)
+    ? `이 컷이 다른 컷과 함께 쓰는 모양(${names})이 바뀌었습니다. 모양은 컷 되돌리기로 돌아가지 않으니 ⌘Z나 편집 기록으로 되돌립니다`
+    : `이 컷의 모양(${names})이 바뀌었습니다. 모양은 컷 되돌리기로 돌아가지 않으니 ⌘Z나 편집 기록으로 되돌립니다`
+}
+
 const KIND_LABELS: Record<Layer['kind'], string> = { pixel: '그림', fx: '이펙트', reference: '밑바탕', 'rig-part': '부위' }
 const HISTORY_ROWS = 200
 const STALE = '그사이 작업본이 바뀌었습니다'
@@ -252,7 +270,7 @@ export class EditorSession {
       frames,
       tags,
       timeline,
-      restoreWhy: this.restoreWhy(doc, frameId, latest?.document ?? null, latest?.version ?? 0, latest ? null : await this.builtDoc(draft)),
+      restoreWhy: this.restoreWhy(doc, frameId, latest?.document ?? null, latest?.version ?? 0, latest ? null : await this.builtDoc(draft, frameId)),
       cutsWhy: this.stage.stageId === ITEM_POSES_STAGE ? POSE_CUTS_WHY : null,
       firstCutWhy: this.stage.stageId === EFFECT_FRAMES_STAGE ? EFFECT_FIRST_CUT_WHY : null,
       tagsWhy: this.stage.stageId === ITEM_POSES_STAGE ? POSE_TAGS_WHY : this.stage.stageId === EFFECT_FRAMES_STAGE ? EFFECT_TAGS_WHY : null,
@@ -390,11 +408,11 @@ export class EditorSession {
     return out
   }
 
-  /** W70b 36번: the draft as last built (StageStore.builtDocument), kept while the edit record stays the same. */
+  /** W70b 36번: the draft as one cut was last built (StageStore.builtDocument), kept while the edit record stays the same. */
   private built: { key: string; doc: PixelDocument | null } | null = null
-  private async builtDoc(draft: Awaited<ReturnType<StageStore<PixelDocument>['readDraft']>>): Promise<PixelDocument | null> {
-    const key = `${draft.history.done.length}:${draft.history.done.at(-1) ?? ''}:${draft.createdAt}`
-    if (this.built?.key !== key) this.built = { key, doc: await this.stage.builtDocument(draft) }
+  private async builtDoc(draft: Awaited<ReturnType<StageStore<PixelDocument>['readDraft']>>, frameId: string): Promise<PixelDocument | null> {
+    const key = `${draft.history.done.length}:${draft.history.done.at(-1) ?? ''}:${draft.createdAt}:${frameId}`
+    if (this.built?.key !== key) this.built = { key, doc: await this.stage.builtDocument(draft, builtCut(frameId)) }
     return this.built.doc
   }
 
@@ -403,11 +421,13 @@ export class EditorSession {
     if (!version) {
       if (!built) return '확정한 판이 없고 지은 그대로를 기록에서 읽지 못해 되돌릴 곳이 없습니다'
       if (!built.frames.some((f) => f.id === frameId)) return '지은 뒤에 생긴 새 컷이라 되돌릴 곳이 없습니다'
-      return changedCuts(built, doc).changed.includes(frameId) ? null : '이 컷의 칸과 시간이 지은 그대로입니다'
+      if (restoreCut(doc, built, frameId).length) return null
+      return shapesWhy(doc, built, frameId) ?? '이 컷의 칸과 시간이 지은 그대로입니다'
     }
     if (!version.frames.some((f) => f.id === frameId)) return `확정한 ${n}판에 없는 새 컷입니다`
-    // Only what each cut has of its own is compared: layer visibility or the palette can still differ.
-    if (!changedCuts(version, doc).changed.includes(frameId)) return `이 컷의 칸과 시간이 확정한 ${n}판과 같습니다`
+    // Only what each cut has of its own is compared: layer visibility or the palette can still differ. W70b 리뷰 2:
+    // on by what the press would change, so a cut moved only by a grown shape is not offered a press that does nothing.
+    if (!restoreCut(doc, version, frameId).length) return shapesWhy(doc, version, frameId) ?? `이 컷의 칸과 시간이 확정한 ${n}판과 같습니다`
     return null
   }
 
@@ -474,7 +494,7 @@ export class EditorSession {
       case 'restoreFrame': {
         const latest = await this.stage.latestVersion()
         if (!latest) {
-          const built = await this.stage.builtDocument(await this.stage.readDraft())
+          const built = await this.stage.builtDocument(await this.stage.readDraft(), builtCut(action.frameId))
           if (!built) throw new Error('확정한 판이 없고 지은 그대로를 기록에서 읽지 못해 되돌릴 곳이 없습니다')
           return { changes: restoreCut(doc, built, action.frameId), reason: `${cutObj(action.frameId)} 지은 그대로 되돌림` }
         }
@@ -574,7 +594,7 @@ export class EditorSession {
         const now = layer.poses?.[action.frameId]
         const pose: RigPose = { ...(now ?? { world: {}, move: {}, ik: {}, attach: {}, order: {} }), rot: { ...action.rot } }
         const { plan, built } = await this.rigBuilder({ assetId: this.asset.meta.assetId, stageId: this.stage.stageId, document: doc, layerId: layer.id, cuts: [action.frameId], poses: { [action.frameId]: pose } })
-        return { changes: await rebuildCuts(doc, this.ctx, { layerId: layer.id, cuts: [action.frameId], plan, built }), reason: `컷 ${cutIndex(doc, action.frameId) + 1} 자세를 다시 지음` }
+        return { changes: await rebuildCuts(doc, this.ctx, { layerId: layer.id, cuts: [action.frameId], plan, built }), reason: `컷 ${cutIndex(doc, action.frameId) + 1} 자세를 다시 지음`, builds: true }
       }
       case 'rigRebuildAll': {
         // W70b 35번: every cut still marked after a 붙는 점 or 도는 점 moved, each with its own pose, as one edit.
@@ -583,7 +603,7 @@ export class EditorSession {
         if (cuts.length === 0) throw new Error('다시 지을 컷이 없습니다')
         const poses = Object.fromEntries(cuts.map((id): [string, RigPose] => [id, layer.poses?.[id] ?? { world: {}, move: {}, ik: {}, attach: {}, order: {}, rot: {} }]))
         const { plan, built } = await this.rigBuilder({ assetId: this.asset.meta.assetId, stageId: this.stage.stageId, document: doc, layerId: layer.id, cuts, poses })
-        return { changes: await rebuildCuts(doc, this.ctx, { layerId: layer.id, cuts, plan, built }), reason: `컷 ${cutNumbers(doc, cuts)} 자세를 다시 지음` }
+        return { changes: await rebuildCuts(doc, this.ctx, { layerId: layer.id, cuts, plan, built }), reason: `컷 ${cutNumbers(doc, cuts)} 자세를 다시 지음`, builds: true }
       }
     }
   }
@@ -597,10 +617,10 @@ export class EditorSession {
   private async applyHuman(build: (doc: PixelDocument) => Promise<Built>): Promise<void> {
     for (let attempt = 0; ; attempt++) {
       const doc = await this.document()
-      const { changes, reason, select } = await build(doc)
+      const { changes, reason, select, builds } = await build(doc)
       if (changes.length === 0) return
       try {
-        const bundle = await this.stage.applyEdit({ author: 'human', reason, baseHash: documentHash(doc), changes })
+        const bundle = await this.stage.applyEdit({ author: 'human', reason, baseHash: documentHash(doc), changes, builds })
         if (bundle) this.lastHash = bundle.afterHash
         if (bundle && select) this.selected = select
         return

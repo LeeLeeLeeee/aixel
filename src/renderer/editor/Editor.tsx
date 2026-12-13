@@ -733,7 +733,7 @@ export function Editor({
 
   const pickCell: CellHandler = (kind, cell) => {
     if (kind === 'move') return
-    const seen = colorSeenAt(view, layers, cell.x, cell.y)
+    const seen = colorSeenAt(view, layers, cell.x, cell.y, layerOpacity.of)
     if (seen === null) {
       setNote({ text: '투명한 칸이라 집을 색이 없습니다', refused: false })
       return
