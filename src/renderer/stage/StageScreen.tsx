@@ -262,7 +262,7 @@ function useHasMotion(root: string, assetId: string, wanted: boolean, revision: 
 
 const NO_MOVES = new Set<string>()
 
-function StageBody(p: BodyProps): React.JSX.Element {
+export function StageBody(p: BodyProps): React.JSX.Element {
   const { stage, graph, stages, labels, runs, root, assetId } = p
   const situation = stageSituation(stage, graph, stages, runs, labels)
   const { traits, batch, run, going, waiting, scriptWaiting, stopped, sideRun, firstRun, latest, next, isLatest, sameAsLatest, upstreamShown, sendable } = situation
@@ -366,6 +366,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
     review.result?.draftHash === draftHash && review.result.aiHash === draftHash ? review.result : null
   const cleanupResult = upstreamShown ? null : result ?? draftCleanup
   const cleanup = cleanRules(cleanupResult?.cleaned, cleanupResult?.cleanedCells)
+  const reserveCleanCards = stage.def.id === '03-clean' && !upstreamShown && (waiting || !!stage.draft)
   const checks = useStageChecks({ stage, traits, firstRun, sameAsLatest, runs, target, busy: p.busy, once, setMessage: p.setMessage, overlaps: result?.overlaps ?? [], cleanup })
   const { chosen, chosenCleanup, marks: checkMarks, recheck } = checks
   const recheckReady = recheck?.why === null
@@ -904,7 +905,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
         <Single
           src={shownPreview}
           label="작업본 · 칠할 곳을 고르는 중"
-          marks={[]}
+          marks={chosenCleanup ? checkMarks : []}
           backdrop={backdrop}
           paint={{ cells: form.painted, onCell: (cell) => paintCell(cell) }}
         />
@@ -1074,7 +1075,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
         const { plain } = step
         return (
           <NextAction chip={{ text: '확인 필요', tone: 'wait' }} title={scriptWaiting ? '스크립트 결과가 나왔습니다' : partRun ? 'AI가 부위를 다시 그렸습니다' : joints ? 'AI가 관절을 놓았습니다' : 'AI 결과가 나왔습니다'}
-            text={cleanup.length && plain ? '왼쪽에서 전후를 비교하고, 「정리가 고친 칸」에서 규칙마다 어떤 칸을 바꿨는지 봅니다.'
+            text={reserveCleanCards && plain ? '왼쪽에서 전후를 비교합니다. 고친 칸이 있으면 「정리가 고친 칸」에서 규칙별로 봅니다.'
               : !plain ? '아래 결과 카드에서 받아들이거나 버려 주세요.'
               : result?.canTakeUnderlay ? '왼쪽 비교를 보고 정합니다.'
               : partRun && picksMissing === 0 ? `왼쪽 비교는 ${manyParts ? `고른 부위(${partNames})를 하나씩 따로 그려, 합친 그림이나 서로에게 가려진 칸도 보입니다. 그림 아래 「견줄 부위」에서 부위를 바꿉니다` : `${partNames}만 따로 그려, 합친 그림에서 가려진 칸도 보입니다`}. ${partRun.cells.length > PART_MARKS ? '가운데 선을 밀어 전후를 견줘 보세요' : '네모로 표시한 칸이 AI가 바꾼 칸입니다'}. 받아들이면 작업본에 들어가고, 버리면 기록만 남습니다.`
@@ -1678,8 +1679,8 @@ function StageBody(p: BodyProps): React.JSX.Element {
               <p className="hint" role="status">{jointsWhy ?? '직접 구성 몸은 AI가 손질 그림을 보고 뼈 목록(관절, 끝 칸, 좌우)을 씁니다. 결과를 받아들인 뒤 확정합니다'}</p>
             </section>
           ) : null}
-          {cleanup.length ? <CleanRulesCard rules={cleanup} selected={chosenCleanup} onSelect={checks.select} waiting={waiting} firstRun={firstRun} skippable={skippable} /> : null}
-          {checks.zoomable ? <ZoomCard src={waiting && merged && !chosen ? merged : checks.preview ?? shownPreview} title={checks.zoom.title} text={checks.zoom.text} cell={checks.zoom.cell} /> : null}
+          {reserveCleanCards || cleanup.length ? <CleanRulesCard rules={cleanup} selected={chosenCleanup} onSelect={checks.select} waiting={waiting} firstRun={firstRun} skippable={skippable} /> : null}
+          {reserveCleanCards || checks.zoomable ? <ZoomCard src={waiting && merged && !chosen ? merged : checks.preview ?? shownPreview} title={checks.zoom.title} text={checks.zoom.text} cell={checks.zoom.cell} placeholder={!checks.zoomable} /> : null}
           {batch.length ? <DesignBatchCard runs={batch} /> : null}
           {action}
           {pictureSet ? (

@@ -178,6 +178,7 @@ def close_outline(img, line, protected_cells=None):
 
 def clean(img, colors, outline, mats=None, texture=False, keep=(), protected_cells=None, skip=()):
     """(cleaned image, changed cells by rule). mats: {(r, g, b): material}, by default from the palette's hues (material.py).
+    A rule reports cells that still differ from the input, except accents reports the cells it restores.
     keep: (r, g, b) colours the fragment pass never changes (꼭 남길 디테일).
     protected_cells: mask of touched cells to leave in place during sprite clean-up.
     skip: fixes to leave out because the asset turned their check off: "dots" keeps lone dots, outline closing included
@@ -238,4 +239,8 @@ def clean(img, colors, outline, mats=None, texture=False, keep=(), protected_cel
             changed_cells["accents"].add((y, x))
     if line is not None and "outline" not in skip:
         img, changed_cells["closed"], changed_cells["closedInside"] = close_outline(img, line, protected_cells)
+    changed = (img != src).any(-1)
+    for rule, cells in changed_cells.items():
+        if rule != "accents":
+            changed_cells[rule] = {cell for cell in cells if changed[cell]}
     return img, changed_cells

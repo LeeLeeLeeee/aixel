@@ -117,3 +117,24 @@ def test_clean_reports_exact_cells_for_each_rule(monkeypatch, tmp_path):
         "closed": [{"x": OUTSIDE[1], "y": OUTSIDE[0]}],
         "closedInside": [{"x": BOTTOM_GAP[1], "y": BOTTOM_GAP[0]}],
     }
+
+
+def test_restored_accent_is_only_reported_as_a_restoration(monkeypatch, tmp_path):
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1]))
+    import stage
+
+    image = np.full((32, 32, 4), RED, dtype=np.uint8)
+    image[16, 16] = NEAR
+    Image.fromarray(image).save(tmp_path / "input.png")
+    (tmp_path / "input.json").write_text(json.dumps({
+        "stageId": "03-clean", "palette": ["#281e1e", "#c82828", "#b42828"], "cells": None, "outline": "none",
+        "width": 32, "height": 32, "characterHeight": 32, "fit": "stand",
+    }), encoding="utf-8")
+    stage.main(tmp_path)
+
+    result = np.asarray(Image.open(tmp_path / "result.png").convert("RGBA"))
+    checks = json.loads((tmp_path / "checks.json").read_text(encoding="utf-8"))
+    assert np.array_equal(result, image)
+    assert checks["cleaned"]["specks"] == 0
+    assert checks["cleaned"]["accents"] == 1
+    assert checks["cleanedCells"] == {"accents": [{"x": 16, "y": 16}]}

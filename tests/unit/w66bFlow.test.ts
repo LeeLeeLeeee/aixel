@@ -151,6 +151,7 @@ describe('W66f 정리가 고친 칸', () => {
     }
     const markup = renderToStaticMarkup(createElement(PickGap))
     expect(markup).toContain('aria-pressed="true">외곽선 틈 메움 2칸')
+    expect(markup).toContain('role="status">그림에 표시 중: 외곽선 틈 메움 2칸')
     expect(markup).toContain('「외곽선 정리」를 끕니다')
     expect(markup).toContain('「버리기」를 누른 뒤 「실행」을 눌러 다시 계산')
     expect(markup).toContain('「정리 없이 넘기기」')
@@ -161,7 +162,8 @@ describe('W66f 정리가 고친 칸', () => {
     const markup = renderToStaticMarkup(createElement(CleanRulesCard, {
       rules, selected: rules[0], onSelect: () => {}, waiting: false, firstRun: false, skippable: true
     }))
-    expect(markup).toContain('두 겹 외곽선 3칸')
+    expect(markup).toContain('aria-pressed="true">두 겹 외곽선 3칸')
+    expect(markup).toContain('role="status">고른 규칙: 두 겹 외곽선 3칸')
     expect(markup).toContain('이 실행에는 칸 위치가 저장되지 않았습니다')
     expect(markup).toContain('「정리 다시 계산」을 누릅니다')
   })

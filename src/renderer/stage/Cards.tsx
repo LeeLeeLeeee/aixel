@@ -213,7 +213,7 @@ export function CleanRulesCard({ rules, selected, onSelect, waiting, firstRun, s
     : selected ? `정리 중 바뀐 드문 색을 원래 색으로 되돌렸습니다. ${skip}`
     : '규칙을 고르면 바뀐 칸과 이 고침을 피하는 방법을 볼 수 있습니다.'
   return (
-    <section className="card clean-rules" aria-label="정리가 고친 칸">
+    <section className={rules.length ? 'card clean-rules' : 'card clean-rules is-placeholder'} aria-label="정리가 고친 칸">
       <h3>정리가 고친 칸</h3>
       <div className="clean-rule-buttons">
         {rules.map(({ key, label, count }) => (
@@ -221,16 +221,19 @@ export function CleanRulesCard({ rules, selected, onSelect, waiting, firstRun, s
             onClick={() => onSelect(selected?.key === key ? null : key)}>{label} {count.toLocaleString()}칸</button>
         ))}
       </div>
-      <p className="hint clean-rule-hint" role="status">{selected && !selected.cells.length ? '이 실행에는 칸 위치가 저장되지 않았습니다. ' : ''}{advice}</p>
+      <p className="hint clean-rule-selection" role="status">
+        {selected ? `${selected.cells.length ? '그림에 표시 중' : '고른 규칙'}: ${selected.label} ${selected.count.toLocaleString()}칸` : '고른 규칙 없음'}
+      </p>
+      <p className="hint clean-rule-hint">{selected && !selected.cells.length ? '이 실행에는 칸 위치가 저장되지 않았습니다. ' : ''}{advice}</p>
     </section>
   )
 }
 
 /** 고른 곳 확대: always takes its place, so picking a row does not move the cards below. */
-export function ZoomCard({ src, title, text, cell }: { src: string | null; title: string | null; text: string; cell: { x: number; y: number } | null }): React.JSX.Element {
+export function ZoomCard({ src, title, text, cell, placeholder = false }: { src: string | null; title: string | null; text: string; cell: { x: number; y: number } | null; placeholder?: boolean }): React.JSX.Element {
   return (
-    <section className="card zoom-card">
-      <Crop src={src} cell={cell} cells={12} px={60} whole={!!title && !cell} />
+    <section className={placeholder ? 'card zoom-card is-placeholder' : 'card zoom-card'}>
+      <Crop src={placeholder ? null : src} cell={cell} cells={12} px={60} whole={!!title && !cell} />
       <div>
         <p className="strong">{title ? `고른 곳 확대 · ${title}` : '고른 곳 확대'}</p>
         <p className="zoom-text">{text}</p>
