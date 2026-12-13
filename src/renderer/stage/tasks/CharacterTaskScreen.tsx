@@ -11,6 +11,7 @@ import { lastStoppedRun, stageRun, TASK_NAMES, taskActionWords, taskSub, workerL
 import { TaskAction } from './TaskAction'
 import { wordRo } from '../../../shared/korean'
 import { DesignTask } from './DesignTask'
+import { PixelTask } from './PixelTask'
 import { TaskRecords } from './TaskRecords'
 import { opensAfter, TaskStrip, type LaterCard } from './TaskStrip'
 import '../stage.css'
@@ -224,6 +225,17 @@ function TaskView(p: TaskScreenProps & { task: CharacterTaskView; frame: React.R
         {frame}
         <DesignTask root={root} assetId={assetId} stage={representative} task={task} runs={runs} setMessage={setMessage}
           setFailed={setFailed} reload={p.reload} busy={busy} setBusy={setBusy} head={head} action={action} records={records} side={side} />
+      </div>
+    )
+  }
+  if (taskId === 'pixel' && !viewingOld && !recordPicture) {
+    return (
+      <div className="app task-screen" data-method={view.graph.method}>
+        {frame}
+        <PixelTask root={root} assetId={assetId} method={view.graph.method} task={task} view={view} run={run} compare={compare}
+          checkMarks={checks.marks} busy={busy} setBusy={setBusy} setMessage={setMessage} setFailed={setFailed} reload={p.reload}
+          onEditor={(stageId, method) => p.onEditor(stageId, method)} onClassic={p.onClassic}
+          head={head} checks={checks.node} records={records} side={side} action={action} />
       </div>
     )
   }
