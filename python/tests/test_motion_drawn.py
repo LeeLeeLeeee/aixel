@@ -1,0 +1,141 @@
+"""W71: a drawn motion's reference sheets and fitting the AI's sheet to the pose pictures (motion.py draw-*)."""
+import json
+from pathlib import Path
+import sys
+
+import numpy as np
+from PIL import Image
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from motion import draw_fit, draw_sheet
+
+INK = (40, 40, 40, 255)
+SKIN = (220, 180, 140, 255)
+PALETTE = ["#282828", "#dcb48c"]
+W, H = 16, 20
+
+
+def figure(top, left, height=12, width=6):
+    image = np.zeros((H, W, 4), np.uint8)
+    image[top:top + height, left:left + width] = SKIN
+    image[top:top + 2, left:left + width] = INK
+    return image
+
+
+def save(folder, name, array):
+    Image.fromarray(array).save(folder / name)
+
+
+def setup(folder, poses, *, air=(), size=None, neighbours=None):
+    size = size or int(np.ceil(np.sqrt(len(poses))))
+    save(folder, "base.png", figure(H - 12, 5))
+    for i, pose in enumerate(poses, 1):
+        save(folder, f"pose-{i}.png", pose)
+    cuts = [{"number": i, "cutId": f"cut-{i}", "air": i in air, "model": False} for i in range(1, len(poses) + 1)]
+    spec = {"size": size, "palette": PALETTE, "ground": "floor", "cuts": cuts}
+    if neighbours:
+        spec["neighbours"] = neighbours
+    (folder / "motion.json").write_text(json.dumps(spec))
+    (folder / "out").mkdir()
+    return size
+
+
+def ai_sheet(folder, cells, size, scale, shifts):
+    """The AI's sheet: each pose picture scaled up `scale` times and moved `shift` (in output pixels) in its cell."""
+    cw, ch = W * scale, H * scale
+    sheet = Image.new("RGBA", (cw * size, ch * size))
+    for i, (cell, (sx, sy)) in enumerate(zip(cells, shifts)):
+        if cell is None:
+            continue
+        big = Image.fromarray(cell).resize((cw, ch), Image.Resampling.NEAREST)
+        sheet.paste(big, (i % size * cw + sx, i // size * ch + sy), big)
+    sheet.save(folder / "out" / "candidate-1.png")
+
+
+def test_sheet_is_square_with_empty_cells_left_clear(tmp_path):
+    poses = [figure(H - 12, 5), figure(H - 13, 6)]
+    setup(tmp_path, poses, neighbours=[{"before": "pose-1.png", "after": None}])
+    (tmp_path / "now-1.png").write_bytes((tmp_path / "pose-1.png").read_bytes())
+    draw_sheet(tmp_path)
+    spec = json.loads((tmp_path / "motion.json").read_text())
+    zoom = spec["zoom"]
+    with Image.open(tmp_path / "reference-02-pose.png") as sheet:
+        assert sheet.size == (W * zoom * 2, H * zoom * 2)
+        assert np.asarray(sheet.convert("RGBA"))[H * zoom:, :, 3].max() == 0
+    with Image.open(tmp_path / "reference-04-now.png") as now:
+        assert now.size == (W * zoom * 3, H * zoom)
+    assert not (tmp_path / "reference-03-model.png").exists()
+
+
+def test_fit_brings_scaled_and_moved_cuts_back_onto_their_pose(tmp_path):
+    poses = [figure(H - 12, 5), figure(H - 12, 7), figure(H - 14, 4, height=10), figure(H - 12, 6)]
+    size = setup(tmp_path, poses)
+    # 4x larger, each cut moved inside its cell
+    ai_sheet(tmp_path, poses, size, 4, [(4, -8), (-8, 0), (0, 4), (12, -4)])
+    draw_fit(tmp_path)
+    report = json.loads((tmp_path / "import.json").read_text())
+    assert report["step"] == 4
+    for i, pose in enumerate(poses, 1):
+        frame = np.asarray(Image.open(tmp_path / f"frame-{i}.png").convert("RGBA"))
+        assert (frame[..., 3] > 0).tolist() == (pose[..., 3] > 0).tolist(), i
+        assert report["cuts"][i - 1]["overlap"] == 1
+
+
+def test_grounded_cut_keeps_the_floor_row(tmp_path):
+    # The AI drew the cut 1 output pixel block too high: a grounded cut is not moved up or down to match better.
+    poses = [figure(H - 12, 5)]
+    size = setup(tmp_path, poses)
+    ai_sheet(tmp_path, poses, size, 4, [(0, -12)])
+    draw_fit(tmp_path)
+    frame = np.asarray(Image.open(tmp_path / "frame-1.png").convert("RGBA"))
+    assert np.nonzero(frame[..., 3].any(1))[0][-1] == H - 1
+
+
+def test_air_cut_follows_its_pose_up_and_down(tmp_path):
+    poses = [figure(H - 12, 5), figure(H - 16, 5)]
+    size = setup(tmp_path, poses, air={2})
+    ai_sheet(tmp_path, poses, size, 4, [(0, 0), (0, 8)])
+    draw_fit(tmp_path)
+    frame = np.asarray(Image.open(tmp_path / "frame-2.png").convert("RGBA"))
+    assert (frame[..., 3] > 0).tolist() == (poses[1][..., 3] > 0).tolist()
+
+
+def test_one_cut_uses_the_cell_scale(tmp_path):
+    # One cut with a raised arm drawn taller than its pose: the body keeps the cell's scale instead of shrinking,
+    # and the cut is said to differ in size.
+    pose = figure(H - 12, 5)
+    size = setup(tmp_path, [pose])
+    drawn = pose.copy()
+    drawn[H - 15:H - 12, 5] = INK
+    ai_sheet(tmp_path, [drawn], size, 4, [(0, 0)])
+    draw_fit(tmp_path)
+    report = json.loads((tmp_path / "import.json").read_text())
+    assert report["step"] == 4
+    assert report["cuts"][0]["sizeOff"] is True
+    frame = np.asarray(Image.open(tmp_path / "frame-1.png").convert("RGBA"))
+    assert np.count_nonzero(frame[..., 3]) == np.count_nonzero(drawn[..., 3])
+
+
+def test_empty_cell_is_left_undrawn_and_the_rest_come_in(tmp_path):
+    poses = [figure(H - 12, 5), figure(H - 12, 6), figure(H - 12, 7)]
+    size = setup(tmp_path, poses)
+    ai_sheet(tmp_path, [poses[0], None, poses[2]], size, 4, [(0, 0)] * 3)
+    draw_fit(tmp_path)
+    report = json.loads((tmp_path / "import.json").read_text())
+    assert [c["drawn"] for c in report["cuts"]] == [True, False, True]
+    assert not (tmp_path / "frame-2.png").exists()
+
+
+def test_cut_past_the_canvas_is_clipped_and_counted(tmp_path):
+    pose = figure(H - 12, 10)
+    size = setup(tmp_path, [pose])
+    wide = np.zeros((H, W + 8, 4), np.uint8)
+    wide[H - 12:, 10:22] = SKIN
+    sheet = Image.fromarray(wide).resize(((W + 8) * 4, H * 4), Image.Resampling.NEAREST)
+    canvas = Image.new("RGBA", (W * 4 * size, H * 4 * size))
+    canvas.paste(sheet.crop((0, 0, W * 4, H * 4)), (0, 0))
+    canvas.save(tmp_path / "out" / "candidate-1.png")
+    draw_fit(tmp_path)
+    report = json.loads((tmp_path / "import.json").read_text())
+    assert report["cuts"][0]["touches"] is True

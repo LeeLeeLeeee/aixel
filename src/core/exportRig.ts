@@ -102,8 +102,9 @@ function weaponPose([x, y]: Cell, tip: Cell | undefined): WeaponPose {
   return choices.reduce((a, b) => distance(a[1]) <= distance(b[1]) ? a : b)[0]
 }
 
-export async function exportRigFields(doc: PixelDocument, frameIds: string[], blobs: BlobStore, held?: HeldArm | null): Promise<RigFields> {
-  const layer = doc.layers.find((l): l is RigPartLayer => l.kind === 'rig-part' && l.visible &&
+/** `hidden` (W71): a drawn motion's rig layer is hidden (the pose pictures) but still says where the hand and weapon are. */
+export async function exportRigFields(doc: PixelDocument, frameIds: string[], blobs: BlobStore, held?: HeldArm | null, hidden = false): Promise<RigFields> {
+  const layer = doc.layers.find((l): l is RigPartLayer => l.kind === 'rig-part' && (l.visible || hidden) &&
     frameIds.some((id) => l.frames[id]?.length > 0))
   if (!layer) return {}
   const inside = ([x, y]: Cell) => x >= 0 && x < doc.width && y >= 0 && y < doc.height

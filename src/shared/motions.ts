@@ -431,6 +431,10 @@ export interface MotionView extends MotionSummary {
   draftHash: string | null
   /** W71: missing on a motion that is not a rig motion; `parts` on a rig motion made before W71. */
   picture?: MotionPicture
+  /** W71: a drawn motion's reasons it cannot be confirmed yet (아직 안 그린 컷, 자세 그림 레이어가 켜짐); `canConfirm` is false. */
+  drawnBlocks?: string[]
+  /** W71: on a motion made by turning parts, why 「새로 그리기로 바꾸기」 cannot be used (absent: it can). */
+  switchBlocked?: string
   /** `drawn` (W71): set on every cut of a drawn motion. */
   frames: { id: string; durationMs: number; preview: string; cleanedCells?: number; drawn?: DrawnCutView }[]
   versions: number[]

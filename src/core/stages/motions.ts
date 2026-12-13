@@ -2,7 +2,7 @@ import { readdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { assetBodyPlan } from '../../shared/bodyPlan'
 import { checkIsOff, checkKeyOf } from '../../shared/checkSettings'
-import { isMotionStage, isPictureRigIssue, MOTION_REVIEW_CHECK, reviewNoWords, type ModelSource, type MotionKind, type MotionList, type MotionMeasurement, type MotionPlan, type MotionRequest, type MotionView, type PoseOverride, type PoseReview, type RigMotionIssue } from '../../shared/motions'
+import { isMotionStage, isPictureRigIssue, MOTION_REVIEW_CHECK, reviewNoWords, type ModelSource, type MotionKind, type MotionList, type MotionMeasurement, type MotionPicture, type MotionPlan, type MotionRequest, type MotionView, type PoseOverride, type PoseReview, type RigMotionIssue } from '../../shared/motions'
 import { CONFIRM_REASON_LIMIT } from '../../shared/tileKinds'
 import { DIRECTION_WORDS, directionPartsLabel, directionPartsStage, type Direction, type RigMotionPlan } from '../../shared/rig'
 import type { StageTarget } from '../../shared/stages'
@@ -28,6 +28,7 @@ import { handCarryView, handConflictView, resolveHandConflicts } from './handCar
 import { modelOptions, modelUpdate, rigRefreshStage } from './modelOffer'
 import { pickInfo } from './motionPick'
 import { shortView } from './shortShapes'
+import { cutViews, drawnBlocks as drawnBlockWords, isDrawn, pictureOf, readDrawn, switchProblem, switchToDrawn } from './drawnCuts'
 import { graphLock, readPinned, versionRef, type SkippedCheck } from './state'
 
 type AssetTarget = Omit<StageTarget, 'stageId'>
@@ -46,6 +47,8 @@ export interface MotionSettings {
    */
   dir?: Direction
   of?: string
+  /** W71: how a rig motion's cuts are made (`drawn`: an AI draws each cut from its pose picture). Missing: `parts`. */
+  picture?: MotionPicture
 }
 
 export const motionStageId = (id: string): string => `motion-${id}`
@@ -228,11 +231,18 @@ export async function openMotion(target: StageTarget, off?: readonly string[], o
   const rig = (generation?.kind ?? settings.plan.kind) === 'rig'
   const rigFailures = draft && rig ? await readRigMotionChecks(stage, draft.document, used, off, onCheckSkipped) : undefined
   const layer = draft && settings.model ? findRigLayer(draft.document) : null
-  const frames = draft ? await Promise.all(draft.document.frames.map(async ({ id, durationMs }) => {
+  // W71: a drawn motion's cut states and pose pictures (4-2), and what stops confirming it (3-2).
+  const picture = pictureOf(settings)
+  const drawnRecord = draft && isDrawn(settings) ? await readDrawn(stage) : null
+  const drawnViews = draft && drawnRecord ? await cutViews(asset, stage, draft.document) : null
+  const drawnBlocks = draft && drawnRecord ? drawnBlockWords(draft.document, drawnRecord) : []
+  const switchBlocked = picture === 'parts' ? switchProblem(settings, draft?.document ?? null) : null
+  const frames = draft ? await Promise.all(draft.document.frames.map(async ({ id, durationMs }, i) => {
     const cleanedCells = layer ? currentCutCleanup(layer, id)?.cells.length : undefined
     return {
       id, durationMs, preview: pngUrl(encodePng(await renderFrame(draft.document, { blobs: asset.blobs }, id, PREVIEW_KINDS))),
-      ...(cleanedCells !== undefined && { cleanedCells })
+      ...(cleanedCells !== undefined && { cleanedCells }),
+      ...(drawnViews && { drawn: drawnViews[i] })
     }
   })) : []
   const newer = settings.model ? await modelUpdate(asset, settings.model) : null
@@ -255,7 +265,7 @@ export async function openMotion(target: StageTarget, off?: readonly string[], o
   const handConflicts = await handConflictView(stage, draft)
   const handCarried = await handCarryView(stage, draft)
   const pictureIssueCount = blockingIssues.filter((issue) => !issue.recheck && isPictureRigIssue(issue)).length
-  const readyToConfirm = !!review && (!rig || !!rigFailures) && !(settings.model?.blocks?.length) &&
+  const readyToConfirm = !!review && (!rig || !!rigFailures) && !(settings.model?.blocks?.length) && !drawnBlocks.length &&
     !review.measurements.some((measurement) => measurement.top === null) && !needsSourceChoice && !handConflicts.length &&
     sameSource(used, settings.source) &&
     (confirmed?.documentHash !== draftHash || confirmed?.inputs[0]?.version !== used.version)
@@ -277,6 +287,9 @@ export async function openMotion(target: StageTarget, off?: readonly string[], o
     ...(lastReason && { lastReason }),
     ...(rigRefresh && { rigRefresh }),
     ...(settings.dir && settings.of && { direction: { dir: settings.dir, of: settings.of } }),
+    ...(picture && { picture }),
+    ...(drawnBlocks.length > 0 && { drawnBlocks }),
+    ...(switchBlocked && { switchBlocked }),
     request: settings.request, plan: settings.plan, stageId: stage.stageId, name: settings.request.name, version: versions.at(-1) ?? null,
     upstreamChanged,
     sourceVersion: used.version, selectedSourceVersion: settings.source.version, latestSourceVersion: latest?.version ?? settings.source.version,
@@ -520,6 +533,7 @@ export async function confirmMotion(target: StageTarget, seenHash: string, leave
     const view = await openMotion(target, off, (key) => skipped.add(key))
     const canConfirm = leavePictureIssues ? view.canConfirmWithIssues : view.canConfirm
     if (!canConfirm || view.draftHash !== seenHash) {
+      if (view.draftHash === seenHash && view.drawnBlocks?.length) throw new Error(view.drawnBlocks[0])
       if (view.draftHash === seenHash && view.rigFailures?.some(({ notice }) => !notice)) throw new Error('리그 검사에서 나온 곳을 손질한 뒤 다시 검토해 주세요')
       throw new Error('지금 작업본의 그림을 검토한 뒤 확정해 주세요')
     }
@@ -532,6 +546,18 @@ export async function confirmMotion(target: StageTarget, seenHash: string, leave
       if (documentHash(current.document) !== documentHash(doc)) throw new Error('확정하려던 사이 작업본이 바뀌었습니다')
     }, undefined, view.reviewNo ? { reason: why, checks: [MOTION_REVIEW_CHECK] } : undefined,
     leavePictureIssues ? { accepted: true, count: view.pictureIssueCount } : undefined, checksOff)
+  })
+  return openMotion(target)
+}
+
+/** W71 「새로 그리기로 바꾸기」 (사용자 결정 4): a motion made by turning parts becomes a drawn one, as one edit. */
+export async function switchMotionPicture(target: StageTarget, seenDraftHash: string | null): Promise<MotionView> {
+  const { asset, stage } = await motionContext(target)
+  await graphLock(asset, async () => {
+    const settings = await readMotion(stage)
+    const draft = await stage.hasDraft() ? await stage.readDraft() : null
+    const source = (await readPinned(asset, draft?.origin?.inputs[0] ?? settings.source)).document
+    await switchToDrawn(asset, stage, settings, 'motion.json', seenDraftHash, source)
   })
   return openMotion(target)
 }

@@ -11,7 +11,7 @@ import { registerBuiltinMethods } from '../../src/core/methods'
 import { documentHash } from '../../src/core/stage'
 import { readPick, startPick } from '../../src/core/stages/motionPick'
 import { acceptMotion, completeMotionCli, prepareMotionCli, prepareMotionRun, runHoldMotion } from '../../src/core/stages/motionRuns'
-import { findMotions, openMotion, poseReviewPath, readMotion } from '../../src/core/stages/motions'
+import { findMotions, openMotion, poseReviewPath, readMotion, settingsPath } from '../../src/core/stages/motions'
 import type { MotionDoc } from '../../src/shared/mannequinMotion'
 import { basisOf, defaultValues, templateById, templateMotion } from '../../src/shared/motionTemplates'
 import { TEMPLATE_BUILD } from '../../src/shared/motions'
@@ -53,6 +53,9 @@ describe.skipIf(!pythonPath)('W56a 기본 동작: 바로 짓고 자세 검토는
   it('기본 동작은 앱이 AI 없이 컷을 짓고, 옛 거절이 남아 있어도 짓기를 멈추지 않는다', async () => {
     await startPick(target(), { name: '걷기', motion: { kind: 'template', doc: walk } }, options)
     const { stage, stageId } = await stageOf('걷기')
+    // W71: a new motion is drawn; this checks the app's build of a motion made by turning parts (made before W71).
+    const { picture: _drawn, ...parts } = await readMotion(stage)
+    await writeJsonAtomic(settingsPath(stage), parts)
     expect((await openMotion({ ...target(), stageId })).model?.template).toBe(true)
     // An old refusal (before W56a) of this very plan: the press goes on and builds instead of stopping on it.
     await writeJsonAtomic(poseReviewPath(stage, 'old-refusal'), {
