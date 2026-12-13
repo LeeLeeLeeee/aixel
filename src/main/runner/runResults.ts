@@ -16,6 +16,9 @@ import type { MethodContext } from '../../core/method'
 import { encodePng, pixelAt, type Rgba } from '../../core/png'
 import { documentHash, StageStore, type DraftFile } from '../../core/stage'
 import { directionPictures, FRAME_SHEET_STAGES, frameSheet, sheetPreview } from '../../core/stages/pictures'
+import { assertCleanupPlan, scriptCleanupReview } from '../../core/stages/cleanupReview'
+import { readJson } from '../../core/fsx'
+import { hashJson, sha256 } from '../../core/hash'
 import { takeUnderlay } from '../../core/underlay'
 import { oneLine } from './activity'
 import { acceptMethod, assertWaiting, methodResult, type MethodRecord } from './methodRun'
@@ -186,7 +189,11 @@ export function createRunResults<P extends PreparedRun, S extends ScriptResult, 
       mineDraft?.origin?.runId === input.runId
     if (input.view.decision !== 'waiting' && !acceptedClean) return empty
     const script = await readScriptResult(l)
-    const cleanup = readCleanFields('cleaned' in script ? script.cleaned : null, 'cleanedCells' in script ? script.cleanedCells : null)
+    const review = scriptCleanupReview(script)
+    const cleanup = {
+      ...readCleanFields('cleaned' in script ? script.cleaned : null, 'cleanedCells' in script ? script.cleanedCells : null),
+      ...(review ? { cleanupReview: review } : {})
+    }
     if (acceptedClean) {
       const aiHash = documentHash(script.document)
       return aiHash === empty.draftHash ? { ...empty, aiHash, ...cleanup } : empty
@@ -197,8 +204,8 @@ export function createRunResults<P extends PreparedRun, S extends ScriptResult, 
     }
     const out = script.document
     const joints = comparesJoints(l.record.view.target.stageId)
-    const prepared = joints ? await savedPreparation(l) : null
-    const before = joints ? prepared?.baseDocument ?? prepared?.draft?.document ?? null : mineDraft?.document ?? null
+    const prepared = joints || review ? await savedPreparation(l) : null
+    const before = joints || review ? prepared?.baseDocument ?? prepared?.draft?.document ?? null : mineDraft?.document ?? null
     const cmp = before ? await compareRun(before, out, before, ctx) : null
     return {
       ...empty,
@@ -214,9 +221,23 @@ export function createRunResults<P extends PreparedRun, S extends ScriptResult, 
   }
 
   async function acceptScript(l: L, view: RunView, request: RunAcceptRequest): Promise<RunActResult> {
-    const { prepared, guard } = await prepareAcceptance(l, view, request)
+    const { prepared, asset, guard } = await prepareAcceptance(l, view, request)
     const res = await readScriptResult(l)
     if (documentHash(res.document) !== request.aiHash) return refuse('결과가 바뀌었습니다. 다시 보고 받아들여 주세요', view)
+    const review = scriptCleanupReview(res)
+    if (review) {
+      if ((request.previewRevision ?? 0) !== review.previewRevision) return refuse('정리 미리보기가 바뀌었습니다. 다시 확인해 주세요.', view)
+      const stage = new StageStore<PixelDocument>(asset, view.target.stageId)
+      const current = await stage.hasDraft() ? documentHash((await stage.readDraft()).document) : ''
+      if (current !== request.draftHash) return refuse('작업본이 바뀌었습니다. 다시 보고 받아들여 주세요.', view)
+      const [plan, input, spec] = await Promise.all([
+        readJson(join(l.workDir, 'cleanup-plan.json')), readFile(join(l.workDir, 'input.png')), readJson(join(l.workDir, 'input.json'))
+      ])
+      assertCleanupPlan(plan, review)
+      if (sha256(input) !== review.plan.source.inputPngHash || hashJson(spec) !== review.plan.source.inputSpecHash) {
+        return refuse('정리 원본 또는 설정 기록이 바뀌었습니다. 다시 실행해 주세요.', view)
+      }
+    }
     if (!bridge.acceptPixelStage) return refuse('단계 스크립트 결과를 넣을 단계 정보가 없습니다', view)
     await bridge.acceptPixelStage(prepared, res, view.runId, guard)
     return decide(l, 'accepted', `실행 ${view.number}의 결과를 작업본에 넣었습니다`)
@@ -253,7 +274,8 @@ export function createRunResults<P extends PreparedRun, S extends ScriptResult, 
       rig: cmp.rig.changed ? { summary: cmp.rig.summary, blocked: cmp.rig.blocked } : null,
       ...(cmp.finish ? { finish: cmp.finish } : {}),
       beforePreview: await preview(isMotionStage(view.target.stageId) && !frameId ? mineDraft?.document ?? base : base, ctx),
-      afterPreview: await preview(aiDraft.document, ctx),
+      afterPreview: await preview(isMotionStage(view.target.stageId) && !frameId && bridge.motionAfterDocument
+        ? await bridge.motionAfterDocument(asset, view.target.stageId, runId, aiDraft.document) : aiDraft.document, ctx),
       ...(comparesJoints(view.target.stageId) ? { jointComparison: { before: rigSnapshot(base), after: rigSnapshot(aiDraft.document) } } : {}),
       ...(view.task.kind === 'stage' && view.task.rig ? { partPictures: await partPictures(base, aiDraft.document, view.task.rig.parts, ctx) } : {}),
       directionPictures: view.target.stageId === DIRECTIONS_STAGE ? await directionPictures(asset, aiDraft.document, await runSetup(asset, view)) : null,
@@ -351,6 +373,7 @@ export function createRunResults<P extends PreparedRun, S extends ScriptResult, 
   }
 
   return {
+    readScriptResult,
     async read(l: L, runId: string): Promise<RunResult> {
       const { view } = l.record
       const asset = await openTarget(view.target)

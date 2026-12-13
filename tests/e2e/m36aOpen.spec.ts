@@ -6,10 +6,13 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { openAsset } from '../../src/core/asset'
 import { importPicture } from '../../src/core/importPicture'
-import { createLibrary } from '../../src/core/library'
+import { createLibrary, openLibrary } from '../../src/core/library'
 import { registerBuiltinMethods } from '../../src/core/methods'
+import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { blankImage, encodePng, setPixel } from '../../src/core/png'
+import { StageStore } from '../../src/core/stage'
 import type { OpenRequest } from '../../src/shared/openRequest'
 
 const ELECTRON = createRequire(__filename)('electron') as unknown as string
@@ -80,6 +83,38 @@ test('M36a 리뷰: 열기 요청은 저장 안 한 경로를 묻고, 실패하�
     expect(await handOff(userData, { library: b.root, screen: 'asset', assetId: b.assetId })).toBe(0)
     await expect(page.getByText('B 인형').first()).toBeVisible()
     await expect(pathName(page)).toHaveCount(0)
+  } finally {
+    await app?.close()
+    await rm(temp, { recursive: true, force: true })
+  }
+})
+
+test('W70s: 동작 열기 요청은 단계 화면과 같은 기준으로 확정 판을 기다립니다', async () => {
+  const temp = await mkdtemp(join(tmpdir(), 'aixel-w70s-'))
+  const userData = join(temp, 'user-data')
+  let app: Awaited<ReturnType<typeof electron.launch>> | undefined
+  try {
+    const { root, assetId } = await library(temp, 'A')
+    app = await electron.launch({ args: ['.'], env: { ...process.env, AIXEL_USER_DATA: userData, AIXEL_LIBRARY: '' } })
+    const page = await app.firstWindow()
+    const request: OpenRequest = { library: root, screen: 'motions', assetId, motion: '걷기' }
+    const openNote = page.locator('.open-note')
+
+    expect(await handOff(userData, request)).toBe(0)
+    await expect(openNote).toContainText('손질을 먼저 확정해 주세요.')
+    const button = page.getByRole('button', { name: '동작 · 손질 확정 뒤', exact: true })
+    await expect(button).toBeDisabled()
+    const why = await button.getAttribute('title')
+    expect(why).toBeTruthy()
+    await expect(openNote).toContainText(why!)
+    await expect(page.locator('.motion-page')).toHaveCount(0)
+
+    const asset = await openAsset(await openLibrary(root), assetId)
+    await new StageStore<PixelDocument>(asset, '04-touch').commitVersion('human')
+
+    expect(await handOff(userData, request)).toBe(0)
+    await expect(page.locator('.motion-page')).toBeVisible()
+    await expect(openNote).toContainText('「걷기」 동작이 아직 없습니다.')
   } finally {
     await app?.close()
     await rm(temp, { recursive: true, force: true })

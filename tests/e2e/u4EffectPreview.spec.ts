@@ -134,7 +134,12 @@ for (const effect of effects) {
     await withEditor(false, async (page, stage) => {
       const before = (await stage.readDraft()).document
       const [first, second] = before.frames
+      const underlay = page.getByRole('button', { name: '밑바탕 색 (U)' })
+      await underlay.click()
       const panel = await openEffect(page, effect)
+      await expect(underlay).toHaveAttribute('aria-pressed', 'true')
+      await underlay.click()
+      await expect(underlay).toHaveAttribute('aria-pressed', 'false')
       await page.getByRole('button', { name: '다음 컷 보기' }).click()
       await expect(page.locator('.ed-cut-chip')).toContainText('컷 2')
       await shot(page, `${effect.key}-cut-switch`)
@@ -167,6 +172,23 @@ for (const effect of effects) {
     })
   })
 }
+
+test('부위가 없는 그림에서 가려진 곳 보기는 윗 레이어를 흐리게 한다', async () => {
+  await withEditor(true, async (page) => {
+    const covered = 2 * size + 2
+    const uncovered = 4 * size + 4
+    const before = await picture(page)
+    await page.getByRole('button', { name: '더 보기', exact: true }).click()
+    const hidden = page.getByRole('button', { name: /^가려진 곳 보기/ })
+    await hidden.click()
+    await expect(hidden).toHaveAttribute('aria-pressed', 'true')
+    const faded = await picture(page)
+    expect(faded[covered]).not.toBe(before[covered])
+    expect(faded[uncovered]).toBe(before[uncovered])
+    await hidden.click()
+    expect((await picture(page))[covered]).toBe(before[covered])
+  })
+})
 
 test('외곽선 미리 보기는 설정이 바뀌면 그리며 그대로 두면 다시 그리지 않는다', async () => {
   await withEditor(false, async (page) => {

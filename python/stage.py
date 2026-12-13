@@ -668,7 +668,20 @@ def main(run_dir):
             if "specks" in off:  # the cells 둘레와 색이 다른 칸 points at also stay out of the fragment pass
                 strays = quality.stray_cells(source, pixel.darkest(colors) if rule == "darkest" else None, dither)
                 protected = strays if protected is None else protected | strays
-            image, changed_cells = clean.clean(source, colors, rule, protected_cells=protected, skip=off)
+            if spec.get("cleanupReview"):
+                selection_path = run_dir / "cleanup-selection.json"
+                selected = json.loads(selection_path.read_text(encoding="utf-8")) if selection_path.exists() else None
+                review_mask = protected if protected is not None else np.zeros(source.shape[:2], dtype=bool)
+                plan, image, changed_cells = clean.review(source, colors, rule, review_mask, off, selected)
+                plan_path = run_dir / "cleanup-plan.json"
+                if selected is None:
+                    plan_path.write_text(json.dumps(plan, ensure_ascii=False), encoding="utf-8")
+                else:
+                    saved = json.loads(plan_path.read_text(encoding="utf-8"))
+                    if any(saved.get(field) != value for field, value in plan.items()):
+                        raise ValueError("정리 후보의 기준 그림이나 설정이 바뀌었습니다.")
+            else:
+                image, changed_cells = clean.clean(source, colors, rule, protected_cells=protected, skip=off)
             cleanup = {"cleaned": {rule: len(cells) for rule, cells in changed_cells.items()}}
             cleaned_cells = {rule: clean.cell_spans(cells) for rule, cells in changed_cells.items() if cells}
             (run_dir / "cleaned-cells.json").write_text(json.dumps(cleaned_cells), encoding="utf-8")

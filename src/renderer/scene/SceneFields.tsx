@@ -46,14 +46,21 @@ export function NumberField(o: {
   showWhy?: boolean
   lockWhy?: string | null
   integer?: boolean
+  /** Keep an invalid draft editable across blur until it is corrected or cancelled. */
+  keepInvalid?: boolean
+  /** Show a live value from another control without replacing the input draft. */
+  displayValue?: number
   onPreview: (value: number | null) => void
   onCommit: (value: number) => void
   onProblem: (text: string | null) => void
 }): React.JSX.Element {
   // Shown with at most four decimals (a fitted scale is 0.37037…); leaving the field untouched saves nothing.
-  const shown = String(Math.round(o.value * 1e4) / 1e4 || 0)
-  const [text, setText] = useState(shown)
-  useEffect(() => setText(shown), [shown])
+  const display = (value: number) => String(Math.round(value * 1e4) / 1e4 || 0)
+  const shown = display(o.value)
+  const [input, setInput] = useState({ text: shown, invalid: false })
+  useEffect(() => {
+    setInput((previous) => o.keepInvalid && previous.invalid ? previous : { text: shown, invalid: false })
+  }, [shown, o.keepInvalid])
   const parse = (raw: string): number | null => {
     const n = Number(raw)
     if (raw.trim() === '' || !Number.isFinite(n) || n < o.min || n > o.max || (o.integer && !Number.isInteger(n))) return null
@@ -61,23 +68,25 @@ export function NumberField(o: {
   }
   const problem = `${o.label}${wordJosa(o.label, '은', '는')} ${o.min}–${o.max}${o.unit ?? ''}${o.integer ? ' 정수' : ''}로 적어 주세요.`
   const commit = (): void => {
-    const n = parse(text)
+    const n = parse(input.text)
     o.onPreview(null)
     if (n === null) {
-      setText(shown)
-      o.onProblem(text === shown ? null : problem)
+      if (!o.keepInvalid) setInput({ text: shown, invalid: false })
+      o.onProblem(input.text === shown ? null : problem)
       return
     }
     o.onProblem(null)
-    if (text !== shown && n !== o.value) o.onCommit(n)
+    if (input.text !== shown && n !== o.value) o.onCommit(n)
   }
   return (
     <label className="sc-field">
       <span>{o.label}</span>
-      <input type="number" value={text} min={o.min} max={o.max} step={o.step ?? 'any'} disabled={!!o.disabledWhy} title={o.disabledWhy ?? undefined}
+      <input type="number" value={o.displayValue === undefined ? input.text : display(o.displayValue)} min={o.min} max={o.max}
+        step={o.step ?? 'any'} disabled={!!o.disabledWhy} title={o.disabledWhy ?? undefined} aria-invalid={o.keepInvalid && input.invalid || undefined}
         onChange={(event) => {
-          setText(event.target.value)
-          const n = parse(event.target.value)
+          const text = event.target.value
+          const n = parse(text)
+          setInput({ text, invalid: n === null })
           o.onProblem(n === null ? problem : null)
           o.onPreview(n)
         }}
@@ -85,7 +94,7 @@ export function NumberField(o: {
         onKeyDown={(event) => {
           if (event.key === 'Enter') commit()
           if (event.key !== 'Escape') return
-          setText(shown)
+          setInput({ text: shown, invalid: false })
           o.onPreview(null)
           o.onProblem(null)
         }} />

@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto'
 import { mkdir, readdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { assetPaths, type AssetHandle } from './asset'
-import { applyValueChange, isAuthor, isValueChange, parseEditBundle, reasonFor, type Author, type EditBundle, type EditChange } from './edits'
+import { applyValueChange, buildsCuts, isAuthor, isValueChange, parseEditBundle, reasonFor, type Author, type EditBundle, type EditChange } from './edits'
 import { exists, readJson, writeJsonAtomic, type WriteHooks } from './fsx'
 import { hashJson } from './hash'
 import { asArray, asInt, asRecord, asString, type JsonValue } from './json'
@@ -230,7 +230,7 @@ export class StageStore<D = unknown> {
    * changed since, nothing is applied. All changes apply or none do. Order on disk: new blobs (during apply),
    * the edit record, then draft.json by rename — a stop at any point leaves the old draft.
    */
-  async applyEdit(input: { author: Author; reason?: string; baseHash: string; changes: EditChange[] }): Promise<EditBundle | null> {
+  async applyEdit(input: { author: Author; reason?: string; baseHash: string; changes: EditChange[]; builds?: true }): Promise<EditBundle | null> {
     return (await this.saveEdit(input))?.bundle ?? null
   }
 
@@ -242,6 +242,8 @@ export class StageStore<D = unknown> {
     author: Author
     reason?: string
     baseHash: string
+    /** EditBundle.builds: a person asked for cuts to be built. */
+    builds?: true
     guard?: () => void | Promise<void>
     /**
      * Stage files (plain names in the stage folder) that change with this edit, as one step: they are written after
@@ -280,6 +282,7 @@ export class StageStore<D = unknown> {
         reason,
         beforeHash,
         afterHash,
+        ...(input.builds ? { builds: true as const } : {}),
         changes: recorded
       }
       if (input.guard) await input.guard()
@@ -370,6 +373,28 @@ export class StageStore<D = unknown> {
       if (!this.matchesDocumentHash(doc, bundle.beforeHash)) return
       yield doc
     }
+  }
+
+  /**
+   * W70b 36번: the draft as one cut was last built, before a person's own edits. Edits are undone, newest first, back
+   * to the newest edit that built that cut: one by an app or a run, or one a person asked to build (`builds`), that
+   * changed the cut (`touches`). Edits that built other cuts are undone too, so a rerun of one cut does not make a
+   * person's edits to another cut count as built. With no such edit, the draft as made. Null when the record no
+   * longer matches the draft.
+   */
+  async builtDocument(draft: DraftFile<D>, touches: (before: D, after: D) => boolean): Promise<D | null> {
+    let doc = draft.document
+    for (const id of [...draft.history.done].reverse()) {
+      const bundle = await this.readEdit(id)
+      if (!this.matchesDocumentHash(doc, bundle.afterHash)) return null
+      let before = doc
+      for (const change of [...bundle.changes].reverse()) before = (await this.applyOne(before, change, 'backward')).doc
+      before = this.method.parseDocument(before)
+      if (!this.matchesDocumentHash(before, bundle.beforeHash)) return null
+      if (buildsCuts(bundle) && touches(before, doc)) return doc
+      doc = before
+    }
+    return doc
   }
 
   async readEdit(id: string): Promise<EditBundle> {

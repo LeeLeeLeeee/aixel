@@ -1,5 +1,6 @@
 import { withEdits, type CellEdit, type Grid } from '../../core/methods/pixel/tools'
 import type { EditorLayer, EditorRigPart, EditorView } from '../../shared/editor'
+import { defaultLayerOpacity } from './layerOpacity'
 
 /** Drawing the document's cells onto canvases at 1×. The window scales them up with smoothing off. */
 
@@ -36,6 +37,8 @@ export interface CompositeOptions {
   fadeAbove: string | null
   underlayView: boolean
   underlayOpacity?: number
+  /** W70b 레이어 투명도: each layer's view opacity, 0–100; without it every layer is drawn at its default. */
+  opacity?: (layer: EditorLayer) => number
 }
 
 /** Draws the visible layers of the shown frame in drawing order. */
@@ -59,22 +62,46 @@ export function drawComposite(ctx: CanvasRenderingContext2D, view: EditorView, l
     if (id === opts.fadeAbove) above = true
     if (!layer.visible) continue
     if (layer.kind === 'reference' && !opts.references) continue
-    ctx.globalAlpha = layer.kind === 'reference' ? 0.45 : faded ? 0.25 : 1
+    // 가려진 곳 보기 fades the layers in front to a quarter of their own view opacity; references keep theirs.
+    const own = (opts.opacity?.(layer) ?? defaultLayerOpacity(layer.kind)) / 100
+    ctx.globalAlpha = faded && layer.kind !== 'reference' ? own * 0.25 : own
     ctx.drawImage(cellsCanvas(view.width, view.height, layer.cells), 0, 0)
   }
   ctx.globalAlpha = 1
 }
 
-/** The colour seen at a cell: the front-most visible layer that has one there (reference layers included). */
-export function colorSeenAt(view: EditorView, layers: Map<string, EditorLayer>, x: number, y: number): string | null {
+/**
+ * The colour seen at a cell: the front-most visible layer that has one there (reference layers included). W70b 리뷰 7:
+ * a layer at 0% view opacity is not seen, so it is skipped; any opacity above 0 still gives that layer's colour.
+ */
+export function colorSeenAt(view: EditorView, layers: Map<string, EditorLayer>, x: number, y: number, opacity?: (layer: EditorLayer) => number): string | null {
   if (x < 0 || y < 0 || x >= view.width || y >= view.height) return null
   for (const id of [...view.drawOrder].reverse()) {
     const layer = layers.get(id)
     if (!layer?.visible) continue
+    if (opacity?.(layer) === 0) continue
     const hex = layer.cells[y * view.width + x]
     if (hex) return hex
   }
   return null
+}
+
+/**
+ * W70b 리뷰2 6: the colour the eyedropper takes and the cursor readout says, by what is drawn there: a hidden cell of
+ * the chosen part drawn out over the part in front gives its own colour, then the chosen part drawn whole, then the
+ * layers (`opacity` skips 0 % layers; left out under 밑바탕 보기, which draws every visible layer whole). With the
+ * rig layer at 0 % (`focusOpacity` 0) the part drawn over is not seen either.
+ */
+export function colorShownAt(view: EditorView, layers: Map<string, EditorLayer>, x: number, y: number, over: {
+  focus?: { cells: (string | null)[] } | null
+  pulled?: { own: (string | null)[] } | null
+  focusOpacity?: number
+  opacity?: (layer: EditorLayer) => number
+}): string | null {
+  if (x < 0 || y < 0 || x >= view.width || y >= view.height) return null
+  const i = y * view.width + x
+  const drawn = over.focusOpacity === 0 ? null : over.pulled?.own[i] ?? over.focus?.cells[i] ?? null
+  return drawn ?? colorSeenAt(view, layers, x, y, over.opacity)
 }
 
 /** The body picture (no reference layers), as the 1× preview and the before/after count see it. */

@@ -23,6 +23,7 @@ import { PREVIEW_KINDS, renderFrame } from '../methods/pixel/render'
 import { encodePng } from '../png'
 import { StageStore } from '../stage'
 import { JOINTS, PARTS, stageAsset } from './character'
+import { isDrawn, missingCuts, readDrawn } from './drawnCuts'
 import { addModelDirections, createModelMotion, modelMotionNameProblem, planFromModel, templateMade } from './modelMotion'
 import { characterModel, modelOptions, rigRefreshStage } from './modelOffer'
 import { currentRejection, latestReference, motionStageId, poseNoteView, readMotion, sameSource, settingsPath } from './motions'
@@ -86,6 +87,18 @@ async function jobSteps(asset: AssetHandle, job: PickJob): Promise<PickStep[]> {
     if (!(await exists(settingsPath(stage)))) return { stageId, dir, label, state: 'stopped' as const, text: '동작이 지워졌습니다' }
     const settings = await readMotion(stage)
     const draft = await stage.hasDraft() ? await stage.readDraft() : null
+    if (draft && sameSource(draft.origin?.inputs[0] ?? settings.source, settings.source) && isDrawn(settings)) {
+      // W71: a drawn direction is built when every cut is drawn; with pose pictures only, 「이어서 짓기」 draws the rest.
+      const record = await readDrawn(stage)
+      const total = draft.document.frames.length
+      const missing = missingCuts(draft.document, record).length
+      if (missing) {
+        const done = total - missing
+        const what = done === 0 || draft.document.frames.every(({ id }) => record.cuts[id]?.by !== 'ai') ? '자세 그림만 지음' : `일부 컷 비어 있음 · ${done}/${total}컷 그림`
+        const why = job.stop?.stageId === stageId ? ` · 컷 그리기 멈춤: ${job.stop.text}` : ''
+        return { stageId, dir, label, state: 'stopped' as const, text: `${what}${why}`, retry: true, drawn: { done, total } }
+      }
+    }
     if (draft && sameSource(draft.origin?.inputs[0] ?? settings.source, settings.source)) {
       // W56a: a 기본 동작's after-review that did not read it as asked is said beside 「지음」; it stops nothing.
       const note = await poseNoteView(stage, draft)

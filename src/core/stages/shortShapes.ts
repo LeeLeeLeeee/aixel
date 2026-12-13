@@ -31,7 +31,9 @@ import { documentHash, StageStore } from '../stage'
 import { handConflicts } from './modelMotion'
 import { motionContext, readMotion, recordRigMotionChecks, settingsPath, validatePlan, type MotionSettings } from './motions'
 import { pngUrl } from './pictures'
-import { buildRigMotion, inspectRigMotion, MODEL_MOTION_NOTICES, probeRigPlan, rigMotionSkip } from './rigMotion'
+import { buildRigMotion, MODEL_MOTION_NOTICES, probeRigPlan, rigMotionSkip } from './rigMotion'
+import { isDrawn, readDrawn } from './drawnCuts'
+import { checkMotionCuts } from './motionCheck'
 import { graphLock, readPinned } from './state'
 import { wordJosa } from '../../shared/korean'
 
@@ -48,8 +50,17 @@ const rigOf = (doc: PixelDocument): RigPartLayer => {
 
 /** What every group needs: the 모형 and motion the plan was projected from, and the rig's skeleton and canvas. */
 async function shortContext(asset: AssetHandle, settings: MotionSettings) {
+  if (!settings.model?.shapes?.length) throw new Error('이 동작에는 꺾여서 다시 그릴 부위가 없습니다')
+  return motionModelContext(asset, settings)
+}
+
+/**
+ * W71: the 모형 and motion a model motion was projected from, fitted to the motion's direction, and the rig's skeleton
+ * and canvas (a drawn motion's 모형 pictures need it with or without 「새로 그릴 모양」).
+ */
+export async function motionModelContext(asset: AssetHandle, settings: MotionSettings) {
   const model = settings.model
-  if (!model?.shapes?.length) throw new Error('이 동작에는 꺾여서 다시 그릴 부위가 없습니다')
+  if (!model) throw new Error('모형 동작에서 만든 동작이 아닙니다')
   const original = mannequinLayer((await readPinned(asset, model.mannequin)).document)?.layer.mannequin
   if (!original) throw new Error('이 동작을 만든 모형 판을 읽지 못했습니다')
   const motion = await readLibraryVersion(asset.lib, 'motion', model.motionId, model.version)
@@ -333,9 +344,12 @@ export async function attachShortIn(asset: AssetHandle, stage: StageStore<PixelD
     }, before)
     if (documentHash(result) !== documentHash(built)) throw new Error('리그 레이어 밖의 작업본이 바뀌어 새 모양을 붙이지 않았습니다')
     by.guard?.()
-    await stage.saveEdit({ author: by.author, reason: by.reason, baseHash: documentHash(before), changes, linked: [{ name: basename(settingsPath(stage)), after: next as unknown as JsonValue }], guard: by.guard })
+    await stage.saveEdit({ author: by.author, reason: by.reason, baseHash: documentHash(before), changes, builds: true, linked: [{ name: basename(settingsPath(stage)), after: next as unknown as JsonValue }], guard: by.guard })
     const saved = (await stage.readDraft()).document
-    const { failures, skipped } = await inspectRigMotion({ asset, setup, document: saved, plan: nextPlan, cuts: saved.frames.map((f) => f.id), notices: MODEL_MOTION_NOTICES, skip }, join(folder, 'inspect'), options, confirmed)
+    const { failures, skipped } = await checkMotionCuts({
+      picture: settings.picture, ...(isDrawn(settings) && { record: await readDrawn(stage) }),
+      asset, setup, document: saved, plan: nextPlan, cuts: saved.frames.map((f) => f.id), notices: MODEL_MOTION_NOTICES, skip
+    }, join(folder, 'inspect'), options, confirmed)
     await recordRigMotionChecks(stage, saved, settings.source, failures, skipped)
   } finally {
     await rm(folder, { recursive: true, force: true })

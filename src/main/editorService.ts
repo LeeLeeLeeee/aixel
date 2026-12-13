@@ -11,7 +11,7 @@ import { addLayer, addPaletteColor, addReferenceLayer, deleteReferenceLayer, edi
 import type { Cel, Layer, PixelDocument, RigPartLayer } from '../core/methods/pixel/document'
 import { placeDither } from '../core/methods/pixel/ditherMarks'
 import { setRamp } from '../core/methods/pixel/docChanges'
-import { cutNumbers, cutsUsingShape, deleteShape, duplicateShape, findRigLayer, moveCells, paintShape, plannedPlacements, rebuildCuts, reorderParts, resetFrameOrder, setJoints, setPartOrder, setPartPoint, shapeDeleteBlocker } from '../core/methods/pixel/rigChanges'
+import { cutNumbers, cutsUsingShape, deleteShape, duplicateShape, findRigLayer, moveCells, paintShape, plannedPlacements, rebuildCuts, reorderParts, resetFrameOrder, setJoints, setPartOrder, setPartJoinedPoint, setPartPoint, shapeDeleteBlocker } from '../core/methods/pixel/rigChanges'
 import { rigSlotIds } from '../core/methods/pixel/rigFolderIo'
 import { rigDrawOrder } from '../core/methods/pixel/render'
 import { solveSkeleton } from '../core/methods/pixel/rigSolve'
@@ -21,7 +21,7 @@ import { pngUrl } from '../core/stages/pictures'
 import { readPinned } from '../core/stages/state'
 import { RIG_STAGE_LABELS, type RigPose } from '../shared/rig'
 import { partLabel } from '../core/methods/pixel/rigNames'
-import { addFrame, addTag, changedCuts, cutIndex, deleteFrame, deleteTag, duplicateFrame, editTag, moveFrame, restoreCut, setFrameDuration, tagsOf } from '../core/methods/pixel/frameChanges'
+import { addFrame, addTag, changedCuts, cutIndex, cutShapesChanged, deleteFrame, deleteTag, duplicateFrame, editTag, moveFrame, restoreCut, setFrameDuration, tagsOf } from '../core/methods/pixel/frameChanges'
 import { drawOrder, gridFromRgba, layerGrid } from '../core/methods/pixel/grid'
 import { PREVIEW_KINDS, renderFrame } from '../core/methods/pixel/render'
 import { decodePng, encodePng } from '../core/png'
@@ -40,12 +40,32 @@ function stageLabel(stageId: string): string {
   return STAGE_LABELS[stageId] ?? KIND_STAGE_LABELS[stageId] ?? (MOTION_STAGE.test(stageId) ? '동작' : stageId)
 }
 
-/** What an action adds to the edit: its reason and the cut to show after it is saved. */
+/** The edit to save and what the editor should select once saved. */
 interface Built {
   changes: EditChange[]
   reason?: string
   select?: string
+  /** EditBundle.builds: the edit builds cuts (이 자세로 다시 짓기, 남은 컷 모두 다시 짓기). */
+  builds?: true
+  addedLayerId?: string
 }
+/** W70b 리뷰 1: an edit built this cut when it changed the cut (its cels, placements or time) or added it. */
+const builtCut = (frameId: string) => (before: PixelDocument, after: PixelDocument): boolean => {
+  const cuts = changedCuts(before, after)
+  return cuts.changed.includes(frameId) || cuts.added.includes(frameId)
+}
+
+/** W70b 리뷰 3: why 이 컷 되돌리기 is off when only the cut's shapes differ (a shape is not restored with a cut). */
+function shapesWhy(doc: PixelDocument, source: PixelDocument, frameId: string): string | null {
+  const shapes = cutShapesChanged(doc, source, frameId)
+  if (shapes.length === 0) return null
+  // 리뷰2 8: by part names only; a shape's own name (base, p090_0) is internal.
+  const names = [...new Set(shapes.map((s) => s.part))].join(', ')
+  return shapes.some((s) => s.shared)
+    ? `이 컷이 다른 컷과 함께 쓰는 ${names} 모양이 바뀌었습니다. 모양은 컷 되돌리기로 돌아가지 않으니 ⌘Z나 편집 기록으로 되돌립니다`
+    : `이 컷의 ${names} 모양이 바뀌었습니다. 모양은 컷 되돌리기로 돌아가지 않으니 ⌘Z나 편집 기록으로 되돌립니다`
+}
+
 const KIND_LABELS: Record<Layer['kind'], string> = { pixel: '그림', fx: '이펙트', reference: '밑바탕', 'rig-part': '부위' }
 const HISTORY_ROWS = 200
 const STALE = '그사이 작업본이 바뀌었습니다'
@@ -252,7 +272,7 @@ export class EditorSession {
       frames,
       tags,
       timeline,
-      restoreWhy: this.restoreWhy(doc, frameId, latest?.document ?? null, latest?.version ?? 0),
+      restoreWhy: this.restoreWhy(doc, frameId, latest?.document ?? null, latest?.version ?? 0, latest ? null : await this.builtDoc(draft, frameId)),
       cutsWhy: this.stage.stageId === ITEM_POSES_STAGE ? POSE_CUTS_WHY : null,
       firstCutWhy: this.stage.stageId === EFFECT_FRAMES_STAGE ? EFFECT_FIRST_CUT_WHY : null,
       tagsWhy: this.stage.stageId === ITEM_POSES_STAGE ? POSE_TAGS_WHY : this.stage.stageId === EFFECT_FRAMES_STAGE ? EFFECT_TAGS_WHY : null,
@@ -335,6 +355,7 @@ export class EditorSession {
       ...(reference && { reference: { png: pngUrl(encodePng(reference)), width: reference.width, height: reference.height } }),
       bones: sk ? sk.bones.map((b) => b.id) : [],
       needsRebuild: layer.needsRebuild && layer.needsRebuild.length > 0 ? `컷 ${cutNumbers(doc, layer.needsRebuild)}` : null,
+      rebuildCuts: doc.frames.map((f) => f.id).filter((id) => layer.needsRebuild?.includes(id)),
       structureWhy: kind === 'motion' ? RIG_STRUCTURE_WHY : null,
       turnWhy: kind !== 'parts' && kind !== 'motion' ? '돌려 보기는 부위와 캐릭터 동작에서 봅니다' : !sk ? '관절이 없어 돌려 볼 수 없습니다' : this.rigTurner ? null : TURN_OFF,
       rebuildWhy: kind !== 'motion' ? '자세는 캐릭터 동작 단계에서 짓습니다' : !sk ? '관절이 없어 자세로 지을 수 없습니다' : this.rigBuilder ? null : '리그 짓기(Python)가 이 창에 아직 연결되지 않았습니다'
@@ -378,7 +399,8 @@ export class EditorSession {
               const used = cutsUsingShape(doc, layer, s.id)
               return { id: s.id, name: s.name, angle: s.angle ? `${s.angle > 0 ? '+' : ''}${s.angle}°` : null, touched: s.touched === true, usedIn: used.length > 0 ? `컷 ${cutNumbers(doc, used)}` : '', deleteWhy: shapeDeleteBlocker(doc, layer, s.id) }
             }),
-          hiddenText: hidden ? `${hidden.hiddenCells}칸 · ${HIDDEN_WORDS[hidden.state]}${hidden.emptyCells > 0 ? ` · 빈 칸 ${hidden.emptyCells}` : ''}` : null,
+          // W70b: how the hidden cells were filled; the count itself comes from the cut shown, as on the line over the picture.
+          hiddenText: hidden ? `${HIDDEN_WORDS[hidden.state]}${hidden.emptyCells > 0 ? ` · 아직 빈 칸 ${hidden.emptyCells}` : ''}` : null,
           ramps: part.ramps ?? []
         })
         visit(part.id, depth + 1)
@@ -388,22 +410,37 @@ export class EditorSession {
     return out
   }
 
-  private restoreWhy(doc: PixelDocument, frameId: string, version: PixelDocument | null, n: number): string | null {
-    if (!version) return '확정한 판이 없어 되돌릴 곳이 없습니다'
+  /** W70b 36번: the draft as one cut was last built (StageStore.builtDocument), kept while the edit record stays the same. */
+  private built: { key: string; doc: PixelDocument | null } | null = null
+  private async builtDoc(draft: Awaited<ReturnType<StageStore<PixelDocument>['readDraft']>>, frameId: string): Promise<PixelDocument | null> {
+    const key = `${draft.history.done.length}:${draft.history.done.at(-1) ?? ''}:${draft.createdAt}:${frameId}`
+    if (this.built?.key !== key) this.built = { key, doc: await this.stage.builtDocument(draft, builtCut(frameId)) }
+    return this.built.doc
+  }
+
+  private restoreWhy(doc: PixelDocument, frameId: string, version: PixelDocument | null, n: number, built: PixelDocument | null): string | null {
+    // W70b 36번: before any version, a cut goes back as it was last built (the person's edits since undone).
+    if (!version) {
+      if (!built) return '확정한 판이 없고 지은 그대로를 기록에서 읽지 못해 되돌릴 곳이 없습니다'
+      if (!built.frames.some((f) => f.id === frameId)) return '지은 뒤에 생긴 새 컷이라 되돌릴 곳이 없습니다'
+      if (restoreCut(doc, built, frameId).length) return null
+      return shapesWhy(doc, built, frameId) ?? '이 컷의 칸과 시간이 지은 그대로입니다'
+    }
     if (!version.frames.some((f) => f.id === frameId)) return `확정한 ${n}판에 없는 새 컷입니다`
-    // Only what each cut has of its own is compared: layer visibility or the palette can still differ.
-    if (!changedCuts(version, doc).changed.includes(frameId)) return `이 컷의 칸과 시간이 확정한 ${n}판과 같습니다`
+    // Only what each cut has of its own is compared: layer visibility or the palette can still differ. W70b 리뷰 2:
+    // on by what the press would change, so a cut moved only by a grown shape is not offered a press that does nothing.
+    if (!restoreCut(doc, version, frameId).length) return shapesWhy(doc, version, frameId) ?? `이 컷의 칸과 시간이 확정한 ${n}판과 같습니다`
     return null
   }
 
-  /** Applies one action as one edit bundle by a person. Nothing is recorded when it changes nothing. */
-  async act(action: EditorAction): Promise<void> {
+  /** Applies a person's action as one edit bundle and returns the ID of a newly added layer, if any. */
+  async act(action: EditorAction): Promise<string | undefined> {
     if (action.type === 'selectFrame') {
       cutIndex(await this.document(), action.frameId)
       this.selected = action.frameId
       return
     }
-    await this.applyHuman((doc) => this.changesFor(doc, action))
+    return this.applyHuman((doc) => this.changesFor(doc, action))
   }
 
   async addReference(pngPath: string): Promise<void> {
@@ -458,7 +495,11 @@ export class EditorSession {
       }
       case 'restoreFrame': {
         const latest = await this.stage.latestVersion()
-        if (!latest) throw new Error('확정한 판이 없어 되돌릴 곳이 없습니다')
+        if (!latest) {
+          const built = await this.stage.builtDocument(await this.stage.readDraft(), builtCut(action.frameId))
+          if (!built) throw new Error('확정한 판이 없고 지은 그대로를 기록에서 읽지 못해 되돌릴 곳이 없습니다')
+          return { changes: restoreCut(doc, built, action.frameId), reason: `${cutObj(action.frameId)} 지은 그대로 되돌림` }
+        }
         return { changes: restoreCut(doc, latest.document, action.frameId), reason: `${cutObj(action.frameId)} 확정한 ${latest.version}판대로 되돌림` }
       }
       case 'addTag':
@@ -480,8 +521,8 @@ export class EditorSession {
       case 'moveLayer':
         return { changes: moveLayer(doc, action.layerId, action.delta), reason: action.delta > 0 ? '레이어를 앞으로' : '레이어를 뒤로' }
       case 'addLayer': {
-        const { changes } = addLayer(doc, action.kind, action.name)
-        return { changes, reason: action.kind === 'fx' ? '이펙트 레이어 추가' : '레이어 추가' }
+        const { changes, layerId } = addLayer(doc, action.kind, action.name)
+        return { changes, addedLayerId: layerId, reason: action.kind === 'fx' ? '이펙트 레이어 추가' : '레이어 추가' }
       }
       default:
         return this.rigChangesFor(doc, action)
@@ -507,9 +548,14 @@ export class EditorSession {
     const kind = rigStageKind(this.stage.stageId)
     switch (action.type) {
       case 'rigPoint': {
-        const word = action.which === 'anchor' ? '붙는 점' : '도는 점'
-        const keepDrawn = action.which === 'anchor' && kind === 'motion' && (await readMotion(this.stage)).plan.rig?.reconstructed === true
-        return { changes: setPartPoint(doc, layer.id, action.partId, action.which, { ...action, keepDrawn }), reason: `${name(action.partId)} ${eul(word)} (${action.before.x}, ${action.before.y})에서 (${action.after.x}, ${action.after.y})로 옮김` }
+        const keepDrawn = action.which !== 'pivot' && kind === 'motion' && (await readMotion(this.stage)).plan.rig?.reconstructed === true
+        const moved = `(${action.before.x}, ${action.before.y})에서 (${action.after.x}, ${action.after.y})로 옮김`
+        if (action.which === 'both') {
+          return { changes: setPartJoinedPoint(doc, layer.id, action.partId, { ...action, keepDrawn }), reason: `${name(action.partId)} 붙는 점(도는 점 함께) ${moved}` }
+        }
+        const changes = setPartPoint(doc, layer.id, action.partId, action.which, { ...action, keepDrawn })
+        if (action.join) return { changes, reason: `${name(action.partId)} 도는 점을 붙는 점에 합침` }
+        return { changes, reason: `${name(action.partId)} ${eul(action.which === 'anchor' ? '붙는 점' : '도는 점')} ${moved}` }
       }
       case 'rigOrder':
         return { changes: setPartOrder(doc, layer.id, action.partId, action), reason: `${eul(name(action.partId))} ${action.after > action.before ? '앞으로' : '뒤로'}` }
@@ -550,7 +596,16 @@ export class EditorSession {
         const now = layer.poses?.[action.frameId]
         const pose: RigPose = { ...(now ?? { world: {}, move: {}, ik: {}, attach: {}, order: {} }), rot: { ...action.rot } }
         const { plan, built } = await this.rigBuilder({ assetId: this.asset.meta.assetId, stageId: this.stage.stageId, document: doc, layerId: layer.id, cuts: [action.frameId], poses: { [action.frameId]: pose } })
-        return { changes: await rebuildCuts(doc, this.ctx, { layerId: layer.id, cuts: [action.frameId], plan, built }), reason: `컷 ${cutIndex(doc, action.frameId) + 1} 자세를 다시 지음` }
+        return { changes: await rebuildCuts(doc, this.ctx, { layerId: layer.id, cuts: [action.frameId], plan, built }), reason: `컷 ${cutIndex(doc, action.frameId) + 1} 자세를 다시 지음`, builds: true }
+      }
+      case 'rigRebuildAll': {
+        // W70b 35번: every cut still marked after a 붙는 점 or 도는 점 moved, each with its own pose, as one edit.
+        if (!this.rigBuilder) throw new Error('리그 짓기(Python)가 이 창에 아직 연결되지 않았습니다')
+        const cuts = doc.frames.map((f) => f.id).filter((id) => layer.needsRebuild?.includes(id))
+        if (cuts.length === 0) throw new Error('다시 지을 컷이 없습니다')
+        const poses = Object.fromEntries(cuts.map((id): [string, RigPose] => [id, layer.poses?.[id] ?? { world: {}, move: {}, ik: {}, attach: {}, order: {}, rot: {} }]))
+        const { plan, built } = await this.rigBuilder({ assetId: this.asset.meta.assetId, stageId: this.stage.stageId, document: doc, layerId: layer.id, cuts, poses })
+        return { changes: await rebuildCuts(doc, this.ctx, { layerId: layer.id, cuts, plan, built }), reason: `컷 ${cutNumbers(doc, cuts)} 자세를 다시 지음`, builds: true }
       }
     }
   }
@@ -561,16 +616,16 @@ export class EditorSession {
    * point at the right layers and colours. Cell edits carry the `before` the person saw, so cells someone else
    * changed first fail that check and are refused as a conflict.
    */
-  private async applyHuman(build: (doc: PixelDocument) => Promise<Built>): Promise<void> {
+  private async applyHuman(build: (doc: PixelDocument) => Promise<Built>): Promise<string | undefined> {
     for (let attempt = 0; ; attempt++) {
       const doc = await this.document()
-      const { changes, reason, select } = await build(doc)
+      const { changes, reason, select, builds, addedLayerId } = await build(doc)
       if (changes.length === 0) return
       try {
-        const bundle = await this.stage.applyEdit({ author: 'human', reason, baseHash: documentHash(doc), changes })
+        const bundle = await this.stage.applyEdit({ author: 'human', reason, baseHash: documentHash(doc), changes, builds })
         if (bundle) this.lastHash = bundle.afterHash
         if (bundle && select) this.selected = select
-        return
+        return bundle ? addedLayerId : undefined
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error)
         if (message.includes(STALE) && attempt === 0) continue
