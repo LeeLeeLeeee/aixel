@@ -89,6 +89,7 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, onBack }: {
   const busyRef = useRef(false)
   const [error, setError] = useState('')
   const [problem, setProblem] = useState<string | null>(null)
+  const [angleProblems, setAngleProblems] = useState<Record<string, string | null>>({})
   const [more, setMore] = useState(false)
   const moreButton = useRef<HTMLButtonElement>(null)
   const [dragging, setDragging] = useState(false)
@@ -212,6 +213,9 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, onBack }: {
     ? motion.keys[cut.id]?.ease ?? (previousKey ? (holdsLastKey ? 'step' : motion.keys[previousKey.id].ease) : 'step')
     : 'step'
   const entry: PoseEntry | null = poseSet ? poseSet.poses.find((p) => p.id === poseId) ?? poseSet.poses[0] ?? null : null
+  const angleTarget = cut?.id ?? entry?.id
+  useEffect(() => setAngleProblems({}), [angleTarget, selected])
+  const angleProblem = Object.values(angleProblems).find((message) => message !== null)
   const current: MannequinPose = motion ? cutPose(motion, cutIndex) : entry?.pose ?? {}
   const shown = preview ?? current
   const where = motion && cut ? `컷 ${cutIndex + 1}` : entry ? entry.name : ''
@@ -410,14 +414,16 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, onBack }: {
     commitPose(next)
   }
   const angles = partAngles.length ? (
-    <div className="pm-angles" role="group" aria-label="돌리기 각도">
+    <div key={angleTarget} className="pm-angles" role="group" aria-label="돌리기 각도">
       {partAngles.map((angle) => {
         const key = `${part?.id ?? ROOT}.${angle.name}`
         const active = mode === 'rotate' && angle.name === ringAngle?.name
         return (
           <div className="pm-angle" key={key}>
             <NumberField label={angle.label} value={current[key] ?? 0} min={angle.min} max={angle.max} unit="°" disabledWhy={editWhy}
-              onPreview={(value) => previewValue(key, value)} onCommit={(value) => commitValue(key, value)} onProblem={setProblem} />
+              keepInvalid displayValue={dragging && active && preview ? preview[key] ?? 0 : undefined}
+              onPreview={(value) => previewValue(key, value)} onCommit={(value) => commitValue(key, value)}
+              onProblem={(message) => setAngleProblems((previous) => ({ ...previous, [key]: message }))} />
             <button type="button" className="ed-btn-sm" aria-label={`${angle.label} 고리`} aria-pressed={active}
               onClick={() => { setRing(angle.name); setMode('rotate'); setProblem(null) }}>{active ? '고리 선택됨' : '고리 선택'}</button>
           </div>
@@ -848,10 +854,11 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, onBack }: {
 
   // ── 머리글 ──
 
-  const confirmWhy = busy ? '저장 중입니다.' : !view ? '읽는 중입니다.' : preview ? '고치던 값을 저장하거나 Esc로 되돌려 주세요.' : view.confirmWhy
+  const confirmWhy = busy ? '저장 중입니다.' : !view ? '읽는 중입니다.' : angleProblem ? '각도 범위를 확인하거나 Esc로 입력을 취소해 주세요.'
+    : preview ? '고치던 값을 저장하거나 Esc로 되돌려 주세요.' : view.confirmWhy
   const undoWhy = busy ? '저장 중입니다.' : !view?.undoReason ? '되돌릴 편집이 없습니다.' : null
   const redoWhy = busy ? '저장 중입니다.' : !view?.redoReason ? '다시 할 편집이 없습니다.' : null
-  const saveState = error || (busy ? '저장 중…' : !view ? '읽는 중…' : preview ? '미리 보는 중 · Esc로 취소'
+  const saveState = error || (busy ? '저장 중…' : !view ? '읽는 중…' : angleProblem ? '저장하지 않은 각도가 있습니다' : preview ? '미리 보는 중 · Esc로 취소'
     : view.confirmWhy ? `확정한 ${view.version}판` : '작업본에 저장됨')
   function key(event: React.KeyboardEvent): void {
     const typing = /^(INPUT|TEXTAREA|SELECT)$/.test((event.target as HTMLElement).tagName)
@@ -901,10 +908,10 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, onBack }: {
         </section>
         <aside className="ed-side">
           <section className="ed-side-sec pm-props">
-            <h2>{partLabel}</h2>
+            <h2>{entry ? `${entry.name} · ${partLabel}` : partLabel}</h2>
             <div className="mq-fields">{angles}</div>
             {mode === 'translate' ? <p className="dim-text pm-why">옮기기 손잡이 사용 중</p> : null}
-            <p className="dim-text pm-why mq-problem">{problem ?? (!busy && view ? editWhy : null) ?? ''}</p>
+            <p className="dim-text pm-why mq-problem">{angleProblem ?? problem ?? (!busy && view ? editWhy : null) ?? ''}</p>
           </section>
         </aside>
         <aside id="pm-more" className="pm-more-panel" aria-label="편집 옵션" hidden={!more}>

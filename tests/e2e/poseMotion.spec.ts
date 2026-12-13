@@ -134,6 +134,7 @@ test('M10b 자세 모음과 동작: 저장, 불러오기, 뒤집기, 위치, 재
       await expect(page.locator('.mq-read input')).toHaveCount(0)
       await button('옮기기').click()
       await button('더 보기').click()
+      await expect(page.getByRole('heading', { name: '겨누기 왼손 · 왼 위팔', exact: true })).toBeVisible()
       const aimed = (await draftOf<PoseSetDoc>(lib, 'poses', 'humanoid-poses')).poses.find((p) => p.name === '겨누기 왼손')!.pose
       const arm = new Vector3().setFromMatrixPosition(posedModel({ ...previewFit({ template: 'humanoid', templateVersion: 1 }, { azimuth: 270, elevation: 0 }), rest: aimed }).world.get('arm_l_up')!)
       const from = await screenOf(page, arm)
@@ -342,16 +343,20 @@ test('M10b 자세 모음과 동작: 저장, 불러오기, 뒤집기, 위치, 재
       await expect(page.locator('.pm-cut')).toHaveCount(4)
       await expect(page.getByRole('listitem', { name: '컷 4' })).toContainText('고름')
       await shot(page, '13-undo-cut')
-      // At the app's window size, the strip stays in place while the extra controls are open.
+      // Toggling the extra controls doesn't move the 3D view or the main controls.
       await page.setViewportSize({ width: 1280, height: 820 })
-      const viewport = page.locator('.sc-live')
-      const box = await viewport.boundingBox()
+      const cutFour = page.getByRole('listitem', { name: '컷 4' })
+      const fixed = [page.locator('.sc-live'), cutFour, ...['판 확정', '되돌리기', '다시 하기', '더 보기', '재생', '한 컷 뒤', '한 컷 앞'].map(button)]
+      const bounds = () => Promise.all(fixed.map((item) => item.boundingBox()))
+      const openBoxes = await bounds()
+      expect(openBoxes.every(Boolean)).toBe(true)
       await button('더 보기').click()
       await expect(button('PNG로 저장')).toBeHidden()
       await expect(button('이 컷에 불러오기')).toBeHidden()
-      await expect(page.getByRole('listitem', { name: '컷 4' })).toBeInViewport()
+      await expect(cutFour).toBeInViewport()
+      expect(await bounds()).toEqual(openBoxes)
       await button('더 보기').click()
-      expect(await viewport.boundingBox()).toEqual(box)
+      expect(await bounds()).toEqual(openBoxes)
       await button('PNG로 저장').scrollIntoViewIfNeeded()
       await expect(button('PNG로 저장')).toBeInViewport()
       await button('이 컷에 불러오기').scrollIntoViewIfNeeded()

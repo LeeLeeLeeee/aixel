@@ -8,7 +8,7 @@ import { addLibraryMotion, openLibraryDoc } from '../../src/core/mannequinLibrar
 import { registerBuiltinMethods } from '../../src/core/methods'
 import { motionGround, motionPose } from '../../src/shared/bodyMotion'
 import { bodyMotionDefaults } from '../../src/shared/bodyMotionDefaults'
-import { DIRECTION_AZIMUTH } from '../../src/shared/mannequin'
+import { DIRECTION_AZIMUTH, numberText } from '../../src/shared/mannequin'
 import { angleFrame, cameraFor, parentFrame, posedModel } from '../../src/shared/mannequinModel'
 import { previewFit, type MotionDoc } from '../../src/shared/mannequinMotion'
 
@@ -138,6 +138,7 @@ test('동작 고리의 Esc는 끌기를 취소하고, 끌기를 마친 뒤에는
       await page.locator('.mannequin-card').getByRole('button', { name: motion.name, exact: true }).click()
       await page.locator('.mq-part', { hasText: '왼 위팔' }).click()
       const label = page.locator('.mq-ring-label')
+      const input = page.getByRole('spinbutton', { name: '앞으로 들기' })
       const undo = page.getByRole('button', { name: '되돌리기', exact: true })
       await expect(label).toHaveText('-22.5°')
 
@@ -153,11 +154,13 @@ test('동작 고리의 Esc는 끌기를 취소하고, 끌기를 마친 뒤에는
         await page.mouse.down()
         await page.mouse.move(end.x, end.y, { steps: 8 })
         await expect(label).not.toHaveText('-22.5°')
+        await expect.poll(async () => `${numberText(Number(await input.inputValue()))}°`).toBe(await label.textContent())
       }
 
       await moveRing()
       await page.keyboard.press('Escape')
       await expect(label).toHaveText('-22.5°')
+      await expect(input).toHaveValue('-22.5')
       await page.mouse.move(start.x, start.y, { steps: 4 })
       await page.mouse.up()
       await expect(undo).toBeDisabled()
@@ -176,7 +179,6 @@ test('동작 고리의 Esc는 끌기를 취소하고, 끌기를 마친 뒤에는
       await expect.poll(savedAngle).toBe(-22.5)
       await expect(undo).toBeDisabled()
 
-      const input = page.getByRole('spinbutton', { name: '앞으로 들기' })
       await input.fill('-40')
       await input.press('Enter')
       await expect.poll(savedAngle).toBe(-40)
@@ -185,6 +187,75 @@ test('동작 고리의 Esc는 끌기를 취소하고, 끌기를 마친 뒤에는
       await undo.click()
       await expect.poll(savedAngle).toBe(-22.5)
       await expect(second).toHaveAttribute('aria-pressed', 'true')
+    } finally {
+      await app.close()
+    }
+  } finally {
+    await rm(temp, { recursive: true, force: true })
+  }
+})
+
+test('동작 각도 입력은 해당 컷에서만 저장되고, 범위 밖 입력은 판 확정을 막는다', async () => {
+  registerBuiltinMethods()
+  const temp = await mkdtemp(join(tmpdir(), 'aixel-motion-angle-'))
+  try {
+    const lib = await createLibrary(join(temp, 'lib'), '각도 입력 시험')
+    const angleKey = 'arm_l_up.raise'
+    const motion: MotionDoc = {
+      kind: 'motion', name: '두 고정 컷', template: 'humanoid', templateVersion: 1,
+      cuts: [{ id: 'c1', label: '1', ms: 100 }, { id: 'c2', label: '2', ms: 100 }],
+      keys: { c1: { pose: {}, ease: 'step' }, c2: { pose: {}, ease: 'step' } },
+      loop: false, travel: 0, hit: null
+    }
+    const { id } = await addLibraryMotion(lib, 'angles', motion, false)
+    const savedAngle = async (cut: string) => ((await openLibraryDoc(lib, 'motion', id)).document as MotionDoc).keys[cut].pose[angleKey] ?? 0
+    const app = await electron.launch({ args: ['.', '--user-data-dir=' + join(temp, 'electron')], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
+    try {
+      const page = await app.firstWindow()
+      await page.getByRole('tab', { name: '몸 틀', exact: true }).click()
+      await page.locator('.mannequin-card').getByRole('button', { name: motion.name, exact: true }).click()
+      await page.locator('.mq-part', { hasText: '왼 위팔' }).click()
+      const angle = page.getByRole('spinbutton', { name: '앞으로 들기' })
+      const second = page.getByRole('listitem', { name: '컷 2' })
+      const confirm = page.getByRole('button', { name: '판 확정', exact: true })
+      await expect(angle).toHaveValue('0')
+      await angle.fill('35')
+      // Deliver blur and cut selection in one browser task, before the first save can answer.
+      await second.evaluate((cut) => {
+        const button = cut as HTMLButtonElement
+        button.focus()
+        button.click()
+      })
+      await expect(second).toHaveAttribute('aria-pressed', 'true')
+      await expect.poll(() => savedAngle('c1')).toBe(35)
+      await expect(confirm).toBeEnabled()
+      await expect(angle).toHaveValue('0')
+      await angle.focus()
+      await angle.blur()
+      expect(await savedAngle('c2')).toBe(0)
+
+      await angle.fill('999')
+      await expect(page.locator('.ed-state')).toHaveText('저장하지 않은 각도가 있습니다')
+      await expect(page.locator('.mq-problem')).toHaveText(/앞으로 들기는 .*°로 적어 주세요/)
+      await expect(angle).toHaveAttribute('aria-invalid', 'true')
+      await expect(confirm).toBeDisabled()
+      await expect(confirm).toHaveAttribute('title', '각도 범위를 확인하거나 Esc로 입력을 취소해 주세요.')
+      await angle.press('Enter')
+      await angle.blur()
+      await expect(angle).toHaveValue('999')
+      await expect(confirm).toBeDisabled()
+      expect(await savedAngle('c2')).toBe(0)
+      await angle.press('Escape')
+      await expect(angle).toHaveValue('0')
+      await expect(page.locator('.ed-state')).toHaveText('작업본에 저장됨')
+      await expect(confirm).toBeEnabled()
+
+      await angle.fill('999')
+      await page.getByRole('listitem', { name: '컷 1' }).click()
+      await expect(angle).toHaveValue('35')
+      await expect(confirm).toBeEnabled()
+      await second.click()
+      await expect(angle).toHaveValue('0')
     } finally {
       await app.close()
     }
