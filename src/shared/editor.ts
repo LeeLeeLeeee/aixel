@@ -1,5 +1,7 @@
 /** Editor window ↔ main process data. Plain data only. */
 
+import type { DrawnCutState } from './motions'
+
 export type EditorLayerKind = 'pixel' | 'fx' | 'reference' | 'rig-part'
 
 export interface EditorCell {
@@ -100,6 +102,31 @@ export interface EditorView {
   firstCutWhy?: string | null
   /** M6a. Why 「동작 만들기」 is off (06 자세 and an effect's 04 프레임 send no motions), or null. */
   tagsWhy?: string | null
+  /** W71: set on a drawn motion (새로 그리기 동작); left out on every other picture, old motions included. */
+  drawn?: EditorDrawn | null
+}
+
+/** W71 4-2: one cut of a drawn motion: what it is made of, and the two marks over it. */
+export interface EditorDrawnCut {
+  state: DrawnCutState
+  /** 손질함: its 「그린 컷」 picture is not the one the run (or the 기준) put there. */
+  handEdited: boolean
+  /** 자세가 바뀜: its pose picture is not the one it was drawn from. */
+  poseChanged: boolean
+}
+
+/** W71 4-1: a drawn motion in the editor. The rig layer is the cuts' 자세 그림, kept hidden: a reference, never the result. */
+export interface EditorDrawn {
+  /** The rig layer (자세 그림). */
+  poseLayerId: string
+  /** The 「그린 컷」 pixel layer, where a person paints. */
+  drawLayerId: string
+  /** By cut id. */
+  cuts: Record<string, EditorDrawnCut>
+  /** The shown cut's 모형 picture as canvas-sized cells, with a note when the cut's pose was changed since; null when none. */
+  model: { cells: (string | null)[]; note: string | null } | null
+  /** Why 「모형 보기」 is off, or null. */
+  modelWhy: string | null
 }
 
 export interface EditorRigShape {

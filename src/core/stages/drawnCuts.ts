@@ -277,7 +277,7 @@ export async function writeDrawnFiles(asset: AssetHandle, settings: MotionSettin
 }
 
 /** The 모형 picture of every plan cut at the character's canvas size (1x), or null for a motion not made from a 모형. */
-async function modelPictures(asset: AssetHandle, settings: MotionSettings, held: boolean): Promise<Uint8Array[] | null> {
+export async function modelPictures(asset: AssetHandle, settings: MotionSettings, held: boolean): Promise<Uint8Array[] | null> {
   if (!settings.model) return null
   const ctx = await motionModelContext(asset, settings)
   const source = (await readPinned(asset, settings.source)).document
