@@ -23,6 +23,8 @@ export interface CharacterTaskView {
   hasDraft: boolean
   lockedWhy: string | null
   confirmWhy: string | null
+  /** Current representative draft history to acknowledge before restoring a version. */
+  draftHash: string | null
   /** State of the picture, inputs, and settings shown for confirmation. */
   confirmHash: string | null
 }

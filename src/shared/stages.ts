@@ -520,6 +520,7 @@ export interface AixelStagesApi extends AixelCharacterTaskCommands {
   /** M14b: the asset's 「마무리」 (every step off removes it). */
   setAssetFinish(target: { root: string; assetId: string }, settings: FinishSettings): Promise<{ ok: true } | { ok: false; error: string }>
   listStages(target: { root: string; assetId: string }): Promise<{ ok: true; graph: StageGraph; stages: StageView[] } | { ok: false; error: string }>
+  readStage(target: StageTarget): Promise<StageResult>
   openStage(target: StageTarget): Promise<StageResult>
   /** 01: look at a candidate before confirming. */
   pickCandidate(target: StageTarget, candidateId: string): Promise<StageResult>
@@ -609,6 +610,7 @@ export const STAGE_IPC = {
   outline: 'stages:outline',
   finish: 'stages:asset-finish',
   open: 'stages:open',
+  read: 'stages:read',
   pickCandidate: 'stages:pick-candidate',
   confirm: 'stages:confirm',
   skipClean: 'stages:skip-clean',
