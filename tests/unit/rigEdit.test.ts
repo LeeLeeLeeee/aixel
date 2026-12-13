@@ -19,7 +19,7 @@ import { documentHash, StageStore } from '../../src/core/stage'
 import { EditorSession, type RigTurner } from '../../src/main/editorService'
 import { stageContext } from '../../src/core/stages/character'
 import { listCharacterTodos } from '../../src/core/stages/characterTodos'
-import { countPartEdits } from '../../src/core/stages/partEdits'
+import { countPartEdits, keepHiddenPartEdits } from '../../src/core/stages/partEdits'
 import { inspectDrawnCuts, type RigMotionBuild } from '../../src/core/stages/rigMotion'
 import { confirmMotion, createMotion, openMotion, readMotion, readRigMotionChecks, recordMotionReview, recordRigMotionChecks, settingsPath } from '../../src/core/stages/motions'
 import { writeJsonAtomic } from '../../src/core/fsx'
@@ -60,6 +60,26 @@ const PARTS = {
   torso: { at: [1, 0] as [number, number], rows: ['22', '11', '11', '11', '11', '1.'] },
   arm_near_up: { at: [2, 2] as [number, number], rows: ['3', '3'] }
 }
+
+it('옮겨진 부위 자르기 상자에서도 같은 그림 칸을 쓰고, 드러난 칸이 있으면 유지 결과를 돌려주지 않는다', async () => {
+  const { stage } = await rigAsset('06-parts', 'biped')
+  const { document } = await stage.readDraft()
+  const context = { blobs: stage.asset.blobs }
+  const torso = { at: [0, 0] as [number, number], rows: PARTS.torso.rows.map((row) => `.${row}`) }
+  const parts = { ...PARTS, torso, arm_near_up: { ...PARTS.arm_near_up, rows: ['3', '.'] } }
+  const { layer } = await readRigFolder({ rig: rigJson(), parts }, context, { layerId: 'rig', frameId: 'f1' })
+  const cut = { ...document, layers: [layer] }
+  const hidden = { partId: 'torso', x: 2, y: 2, before: DARK, after: RED }
+  const exposed = { ...hidden, y: 3 }
+  expect(await keepHiddenPartEdits(cut, [hidden, exposed], context)).toEqual({ document: null, unkept: [exposed] })
+  const kept = await keepHiddenPartEdits(cut, [hidden], context)
+  const keptLayer = kept.document?.layers[0]
+  if (keptLayer?.kind !== 'rig-part') throw new Error('가려진 칸을 유지하지 못했습니다')
+  const shape = keptLayer.shapes.find(({ partId }) => partId === 'torso')!
+  const image = decodePng(await context.blobs.get(shape.image))
+  expect(pixelAt(image, 2, 2)).toBe(RED)
+  expect(pixelAt(image, 1, 2)).toBe(DARK)
+})
 
 /** An asset whose `stageId` draft holds only the rig layer; `partRig` goes into meta.json when given. */
 async function rigAsset(stageId: string, partRig: string | null, rig = rigJson()) {
