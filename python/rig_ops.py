@@ -75,7 +75,7 @@ def plan_report(plan, data, request, root, out, *, drawn=None, built=None, guide
     profile = request.get("profile", "repaint")
     generated = profile == "generated"
     notices = request.get("notices", ())
-    failures, warnings = plan_checks.check_plan(plan, loop, data.get("hit"), skips=skips, notices=notices)
+    failures, warnings = plan_checks.check_plan(plan, loop, data.get("hit"), skips=skips, notices=notices, profile=profile)
     contact = {"travel": plan.travel, "loop": loop}
     fixed = set(request.get("fixedFrames", []))
     fixed_contact = request.get("fixedContact", contact)
@@ -86,7 +86,8 @@ def plan_report(plan, data, request, root, out, *, drawn=None, built=None, guide
     elif len(fixed) >= 2 and plan.rig["ground_y"] is not None and (plan.ground is None or fixed_contact != contact):
         grounded = plan_checks.Plan(rig_directory(root / request["rig"]),
                                     {**data, "ground": None, "travel": fixed_contact["travel"]})
-        ground_failures, _ = plan_checks.check_plan(grounded, fixed_contact["loop"], data.get("hit"), skips=skips, notices=notices)
+        ground_failures, _ = plan_checks.check_plan(grounded, fixed_contact["loop"], data.get("hit"),
+                                                   skips=skips, notices=notices, profile=profile)
         failures += [issue for issue in ground_failures
                      if issue["rule"] in ("contact", "weight", "arc") and fixed.issuperset(issue["transition"])
                      and issue not in failures]
@@ -118,8 +119,15 @@ def plan_report(plan, data, request, root, out, *, drawn=None, built=None, guide
             reference, drawn, keep, palette, original, line, profile=profile,
             outline_counts=(generated or built is None) and line is not None, dither=masks, skips=skips,
         )
+        fixed_drawn = fixed if data.get("reconstructed") else set()
+        if generated:
+            # Both checks use plan.ground. Keep the drawing finding when they also measured the same bottom row.
+            matching_ground = {issue["frame"] for issue in failures_drawn
+                               if issue["rule"] == "ground" and issue["frame"] not in fixed_drawn
+                               and plan.frames[issue["frame"] - 1]["bottom"] == details[issue["frame"] - 1]["bottom"]}
+            failures = [issue for issue in failures if issue["rule"] != "ground" or issue["frame"] not in matching_ground]
         for issue in failures_drawn:
-            target = warnings if data.get("reconstructed") and issue["frame"] in fixed else failures
+            target = warnings if issue["frame"] in fixed_drawn else failures
             target.append({**issue, "check": "drawn"})
         warnings += [{**issue, "check": "drawn"} for issue in warnings_drawn] if generated else warnings_drawn
         diagnostics["originalQuality"] = original_quality
@@ -545,7 +553,7 @@ def rigbuild(request, root, out, *, known=None):
     loop = bool(data.get("loop", request.get("loop", False)))
     write_json(out / "motion.json", {"tag": tag, "loop": loop, "rest": rest, "sourceRest": source_rest, "frames": frames})
     result = render_motion(out)
-    if Skips(request).wants("drawn.outline", "외곽선", "block"):
+    if request.get("profile") != "generated" and Skips(request).wants("drawn.outline", "외곽선", "block"):
         write_json(out / "outline-check.json", outline_rules.check(out, request.get("outline", "darkest")))
         result["outlineCheck"] = "outline-check.json"
     return {**result, "kept": kept, "new": made}

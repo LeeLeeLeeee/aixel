@@ -405,7 +405,7 @@ def grouped(rule, found, item, what, label=None):
     return {'frame': frames[0], 'frames': frames, 'rule': rule, 'text': f"{', '.join(map(str, frames))}번: {what} — {parts}"}
 
 
-def check_plan(plan, loop, hit, *, skips=None, notices=()):
+def check_plan(plan, loop, hit, *, skips=None, notices=(), profile='repaint'):
     skips = skips or Skips()
 
     def wants(rule, label):
@@ -428,6 +428,8 @@ def check_plan(plan, loop, hit, *, skips=None, notices=()):
     twitch = {}   # part -> [(frame, frame before, degrees turned, share of its texture changed)]
     reach = wants("reach", "팔다리 끝 목표")
     ground = plan.ground is not None and wants("ground", "바닥 닿음")
+    air_label = "공중" if profile == 'generated' else "공중(air)"
+    ground_hint = "공중에 떠 있는 컷인지 확인해 주세요." if profile == 'generated' else "떠 있으면 air: true"
     for k, f in enumerate(F, 1):
         if f['bottom'] is None:
             fail(k, 'empty', f"{k}번: 캔버스에 몸통 부위가 하나도 보이지 않음")
@@ -437,9 +439,9 @@ def check_plan(plan, loop, hit, *, skips=None, notices=()):
         if not ground:
             continue
         if f['air'] and f['touch']:
-            fail(k, 'ground', f"{k}번: 공중(air)인데 {ga(', '.join(ko(x) for x in f['touch']))} 바닥에 닿음")
+            fail(k, 'ground', f"{k}번: {air_label}인데 {ga(', '.join(ko(x) for x in f['touch']))} 바닥에 닿음")
         if not f['air'] and f['bottom'] != plan.ground:
-            fail(k, 'ground', f"{k}번: 가장 낮은 칸이 {f['bottom']}행 (바닥 {plan.ground}행). 떠 있으면 air: true")
+            fail(k, 'ground', f"{k}번: 가장 낮은 칸이 {f['bottom']}행 (바닥 {plan.ground}행). {ground_hint}")
     if plan.ground is not None:
         contact = wants("contact", "디딘 점 미끄러짐")
         weight = wants("weight", "몸 중심을 받칠 발")
@@ -458,7 +460,7 @@ def check_plan(plan, loop, hit, *, skips=None, notices=()):
                     if slide.max() > TOL['slide']:
                         fail(b + 1, 'contact', f"{a + 1}→{b + 1}번: 바닥에 닿은 {ko(x)}의 같은 점이 {slide.max():.1f}칸 미끄러짐. 디딘 동안은 제자리" + (f"(프레임당 {-plan.travel:+.0f}칸)" if plan.travel else ''), [a + 1, b + 1])
             if not f['air'] and not g['air'] and planted and next_planted and not planted & next_planted:
-                warn(b + 1, 'swap', f"{a + 1}→{b + 1}번: 함께 디딘 부위 없이 디딤이 바뀜. 사이에 공중(air)이나 두 발 디딤이 필요할 수 있음")
+                warn(b + 1, 'swap', f"{a + 1}→{b + 1}번: 함께 디딘 부위 없이 디딤이 바뀜. 사이에 {air_label}이나 두 발 디딤이 필요할 수 있음")
         m = margin(plan, 0.03) if weight else 0
         for k in (range(n) if weight else ()):
             f = F[k]
@@ -807,7 +809,10 @@ def check_drawn(plan, frames, keep, palette, original, line, profile='repaint', 
                     weapon |= m
                 else:
                     body |= m
-            _, bottom = rows_of(on & ~grow1(pc.shifted(weapon & ~body, shift[0], shift[1], False)))
+            weapon_near = grow1(pc.shifted(weapon & ~body, shift[0], shift[1], False))
+            if profile == 'generated':
+                weapon_near &= ~pc.shifted(body, shift[0], shift[1], False)
+            _, bottom = rows_of(on & ~weapon_near)
         found = defects(a, line, plan_on, dither[k - 1] if dither is not None else None, clean=clean)
         rec = {'frame': k, 'parts': rows, 'top': top, 'bottom': bottom, 'planTop': f['top'], 'shift': shift,
                'anchors': anchors, 'outside': outside,
@@ -862,7 +867,9 @@ def check_drawn(plan, frames, keep, palette, original, line, profile='repaint', 
         if rec['offPalette']:
             issue('palette', f"팔레트 밖 색 {len(rec['offPalette'])}가지")
         if found['gaps']:
-            warns.append({'frame': k, 'rule': 'gaps', 'text': f"{k}번: 계획에 있던 부위 사이 틈 {len(found['gaps'])}칸이 몸 안에 갇혀 배경이 비침 — 칸(x,y): " + ', '.join(f'({x},{y})' for y, x in found['gaps'][:6]) + ". 자세상 자연스러운지 검증 담당이 판단"})
+            hint = "그림에서 이 틈이 자세에 맞게 보이는지 확인해 주세요." if profile == 'generated' else "자세상 자연스러운지 검증 담당이 판단"
+            cells = ', '.join(f'({x},{y})' for y, x in found['gaps'][:6])
+            warns.append({'frame': k, 'rule': 'gaps', 'text': f"{k}번: 계획에 있던 부위 사이 틈 {len(found['gaps'])}칸이 몸 안에 갇혀 배경이 비침 — 칸(x,y): {cells}. {hint}"})
         for name, (label, over) in (DEFECTS.items() if clean else ()):
             if not outline_counts and name in OUTLINE_COUNTS:
                 continue

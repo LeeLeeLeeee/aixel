@@ -5,6 +5,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 import numpy as np
 from PIL import Image
@@ -210,8 +211,10 @@ class RigToolsTest(unittest.TestCase):
         run_rig(self, self.root, "outline")
         self.assertEqual(self.read("out/proposals.json"), [])
 
-    def test_inspect_generated_cuts_against_the_saved_guide(self):
-        self.write("poses.json", {"tag": "motion", "poses": [{"frame": 1, "cut": "rest", "ms": 75}]})
+    def prepare_inspect(self, *poses):
+        self.write("poses.json", {"tag": "motion", "poses": [
+            {"frame": i, "cut": f"cut-{i}", "ms": 75, **pose} for i, pose in enumerate(poses, 1)
+        ]})
         self.run_tool("rig_ops", "rigbuild", "native", rig=".", plan="poses.json")
         (self.root / "shapes").mkdir()
         self.write("shapes/parts.json", {"layers": [
@@ -219,7 +222,10 @@ class RigToolsTest(unittest.TestCase):
         ]})
         for part in self.parts:
             shutil.copyfile(self.root / f"native/parts/{part}.base.json", self.root / f"shapes/{part}.base.json")
-        self.write("draft-placements.json", [self.read("native/motion.json")["frames"][0]["parts"]])
+        self.write("draft-placements.json", [frame["parts"] for frame in self.read("native/motion.json")["frames"]])
+
+    def test_inspect_generated_cuts_against_the_saved_guide(self):
+        self.prepare_inspect({})
 
         # The saved guide can differ from the plan after hand placement or cut cleanup.
         guide = self.base.copy()
@@ -268,11 +274,91 @@ class RigToolsTest(unittest.TestCase):
             "plan.reach": "notice", "drawn.clean": "notice", "drawn.ground": "block",
         })
 
-        run_rig(self, self.root, "inspect", frames=["paint.png"], keep=args["keep"])
-        default = self.read("out/check.json")
-        run_rig(self, self.root, "inspect", profile="repaint", frames=["paint.png"], keep=args["keep"])
-        self.assertEqual(self.read("out/check.json"), default)
-        self.assertIn("outline", default)
+        open_gap = self.base.copy()
+        open_gap.putpixel((3, 5), (0, 0, 0, 0))
+        open_gap.putpixel((3, 4), (0, 0, 0, 0))
+        open_gap.save(self.root / "guide.png")
+        closed_gap = self.base.copy()
+        closed_gap.putpixel((3, 4), (0, 0, 0, 0))
+        gaps = [issue["text"] for issue in inspect(closed_gap)["warningDetails"] if issue["rule"] == "gaps"]
+        self.assertEqual(len(gaps), 1, gaps)
+        self.assertIn("그림에서 이 틈이 자세에 맞게 보이는지 확인해 주세요.", gaps[0])
+
+    def test_generated_ground_keeps_the_foot_next_to_a_weapon(self):
+        self.parts["torso"]["rows"][-1] = "....a"
+        self.parts["sword"] = {"at": [7, 4], "rows": ["c", "c", "c"]}
+        for name in ("torso", "sword"):
+            self.write(f"parts/{name}.json", self.parts[name])
+        self.rig["bones"].append({"name": "sword", "parent": "hand", "pivot": [7, 3], "radius": 0, "part": "sword"})
+        self.rig["slots"].append({"name": "sword", "part": "sword", "bone": "sword"})
+        self.write("rig.json", self.rig)
+        self.prepare_inspect({})
+        frame = "native/frames/0001.png"
+        with Image.open(self.root / frame) as image:
+            self.assertEqual(image.getpixel((6, 5)), COLORS["a"])
+            self.assertEqual(image.getpixel((7, 6)), COLORS["c"])
+            image.save(self.root / "base.png")
+        run_rig(self, self.root, "inspect", profile="generated", frames=[frame], poseFrames=[frame])
+        self.assertEqual(self.read("out/drawn-check.json")[0]["bottom"], 5)
+        self.assertNotIn("ground", self.read("out/check.json")["failRules"])
+
+    def test_generated_ground_combines_matching_rows_in_the_same_cut(self):
+        raised = {"move": {"torso": [0, -1]}}
+        self.prepare_inspect(raised, raised, {**raised, "air": True})
+        guides = [f"native/frames/{i:04}.png" for i in range(1, 4)]
+        with Image.open(self.root / guides[1]) as guide:
+            higher = Image.new("RGBA", guide.size)
+            higher.paste(guide, (0, -1))
+            higher.save(self.root / "higher.png")
+        run_rig(self, self.root, "inspect", profile="generated",
+                frames=[guides[0], "higher.png", guides[2]], poseFrames=guides)
+        ground = [issue for issue in self.read("out/check.json")["failures"] if issue["rule"] == "ground"]
+        self.assertEqual([(issue["frame"], issue["check"]) for issue in ground],
+                         [(2, "plan"), (1, "drawn"), (2, "drawn")])
+        self.assertIn("공중에 떠 있는 컷인지 확인해 주세요.", ground[0]["text"])
+
+    def test_generated_inspect_skips_part_outline_check(self):
+        sys.path.insert(0, str(TOOLS))
+        self.addCleanup(sys.path.pop, 0)
+        import rig_partrig
+        from rig_ops import outline_rules
+
+        self.prepare_inspect({})
+        args = {"frames": ["native/frames/0001.png"]}
+        for profile in ("generated", "repaint"):
+            with self.subTest(profile=profile), patch.object(outline_rules, "check", wraps=outline_rules.check) as check:
+                out = self.root / f"out-{profile}"
+                scratch = self.root / f"scratch-{profile}"
+                out.mkdir()
+                scratch.mkdir()
+                rig_partrig.inspect(self.root, out, scratch, {**args, "profile": profile})
+                if profile == "generated":
+                    check.assert_not_called()
+                else:
+                    self.assertEqual(check.call_count, 2)
+
+    def test_repaint_inspect_matches_the_pre_w71b_result(self):
+        self.prepare_inspect({})
+        paint = Image.new("RGBA", self.base.size)
+        paint.paste(COLORS["a"], (1, 1, 10, 6))
+        paint.paste(COLORS["c"], (5, 3, 8, 4))
+        paint.save(self.root / "paint.png")
+
+        # The inspect report for this fixture at 634022c, before the generated profile.
+        expected = {
+            "pass": False, "failRules": ["outline", "rigid"], "warningDetails": [],
+            "fails": [
+                "1번: 몸통은 돌지 않는 부위인데 원본 색과 83%만 같음(가장자리를 외곽선으로 바꾼 칸은 같음으로 침) → 원본 칸 그대로",
+                "1번: 외곽선 기준 두께(외곽선이 두 칸 두께) 1곳 — 칸(x,y): (5,4)",
+                "1번: 외곽선 기준 위치(돌린 부위 안쪽에 남은 선) 3곳 — 칸(x,y): (3,3), (3,4), (4,4)",
+            ],
+        }
+        for options in ({}, {"profile": "repaint"}):
+            with self.subTest(options=options):
+                run_rig(self, self.root, "inspect", frames=["paint.png"], keep=["#eb9999"], **options)
+                report = self.read("out/check.json")
+                self.assertEqual({key: report[key] for key in expected}, expected)
+                self.assertTrue(report["outline"]["checked"])
 
     def test_post_build_checks_keep_the_editable_motion(self):
         self.write("poses.json", {"tag": "motion", "poses": [
