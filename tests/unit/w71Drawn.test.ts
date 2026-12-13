@@ -165,6 +165,32 @@ describe.skipIf(!pythonPath)('W71 새로 그리기 동작', () => {
     expect((await stage.latestVersion())!.documentHash).toBe(documentHash(drawn))
   }, 600_000)
 
+  it('W74f: 자세 그림의 검사는 적지 않고, 그린 컷을 받아들이면 바로 검사해 지적과 알림이 나온다. 그린 컷 카드에는 자동 정리 칸 수가 없다', async () => {
+    const { stageId, stage } = await buildPoses('검사 걷기')
+    // 설계 3-2: the pose pictures are not the result, so their checks are not written.
+    expect(await exists(join(stage.dir, 'rig-checks'))).toBe(false)
+    const view = await openMotion({ ...target(), stageId })
+    expect(view.rigFailures).toBeUndefined()
+    const { cuts } = drawnCutsToSend(view.frames, 'left')
+    const run = await drawRun(stageId, stage, { kind: 'stage', drawCuts: { cuts } }, async (folder) => {
+      const sheet = decodePng(await readFile(join(folder, 'reference-02-pose.png')))
+      const spec = await readJson(join(folder, 'motion.json')) as { size: number }
+      const cell = sheet.width / spec.size
+      // the first cut's top half rubbed out: shorter than its pose picture and overlapping it less
+      const rows = Array.from({ length: cell }, (_, y) => y).filter((y) => sheet.data.subarray(y * sheet.width * 4, (y * sheet.width + cell) * 4).some((v, i) => i % 4 === 3 && v > 0))
+      const cut = Math.floor((rows[0] + rows.at(-1)!) / 2)
+      for (let y = 0; y < cut; y++) sheet.data.fill(0, (y * sheet.width) * 4, (y * sheet.width + cell) * 4)
+      await writeFile(join(folder, 'out', 'candidate-1.png'), encodePng(sheet))
+    })
+    await run.accept()
+    const after = await openMotion({ ...target(), stageId })
+    const first = cuts[0]
+    const drawnIssues = after.rigFailures?.filter(({ check, frameId }) => check === 'drawn' && frameId === first) ?? []
+    expect(drawnIssues.some(({ notice }) => !notice)).toBe(true)
+    expect(drawnIssues.some(({ notice }) => notice)).toBe(true)
+    expect(after.frames.every(({ cleanedCells }) => cleanedCells === undefined)).toBe(true)
+  }, 600_000)
+
   it('한 칸이 빈 시트는 그 컷만 「아직 안 그림」으로 두고, 다음 그리기는 그 컷만 보낸다', async () => {
     const { stageId, stage } = await buildPoses('빈 칸 걷기')
     const view = await openMotion({ ...target(), stageId })

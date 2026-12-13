@@ -238,7 +238,8 @@ export async function openMotion(target: StageTarget, off?: readonly string[], o
   const drawnBlocks = draft && drawnRecord ? drawnBlockWords(draft.document, drawnRecord) : []
   const switchBlocked = picture === 'parts' ? switchProblem(settings, draft?.document ?? null) : null
   const frames = draft ? await Promise.all(draft.document.frames.map(async ({ id, durationMs }, i) => {
-    const cleanedCells = layer ? currentCutCleanup(layer, id)?.cells.length : undefined
+    // W74f: a drawn cut was not cleaned; the count belongs to the hidden pose picture.
+    const cleanedCells = layer && !drawnViews ? currentCutCleanup(layer, id)?.cells.length : undefined
     return {
       id, durationMs, preview: pngUrl(encodePng(await renderFrame(draft.document, { blobs: asset.blobs }, id, cutKinds(settings)))),
       ...(cleanedCells !== undefined && { cleanedCells }),
