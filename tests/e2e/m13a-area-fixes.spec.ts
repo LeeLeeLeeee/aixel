@@ -113,7 +113,10 @@ test('부위 영역 이동이 모양 그림 밖으로 나가면 통째로 거절
       if (!originalRig || originalRig.kind !== 'rig-part') throw new Error('no rig layer')
       const arm = originalRig.parts.find((item) => item.id === 'arm_near_up')
       if (!arm) throw new Error('no arm')
+      // W70b 붙는 점 하나로: a pivot on its anchor is one handle that moves both; 도는 점 나누기 gives the pivot its own.
+      const joined = arm.anchor.x === arm.pivot.x && arm.anchor.y === arm.pivot.y
       for (const which of ['anchor', 'pivot'] as const) {
+        if (which === 'pivot' && joined) await page.getByRole('button', { name: '도는 점 나누기', exact: true }).click()
         const handle = page.locator(`.ed-rig-handle-${which}:not(.ed-rig-reference *)`)
         await expect(handle).toBeVisible()
         const bounds = await handle.boundingBox()
@@ -128,6 +131,10 @@ test('부위 영역 이동이 모양 그림 밖으로 나가면 통째로 거절
           const layer = (await stage.readDraft()).document.layers.find((item) => item.kind === 'rig-part')
           return layer?.kind === 'rig-part' ? layer.parts.find((item) => item.id === arm.id)?.[which] : null
         }).toEqual({ x: arm[which].x + dx, y: arm[which].y })
+        if (which === 'anchor' && joined) {
+          const pivot = (await stage.readDraft()).document.layers.flatMap((item) => (item.kind === 'rig-part' ? item.parts : [])).find((item) => item.id === arm.id)?.pivot
+          expect(pivot).toEqual({ x: arm.pivot.x + dx, y: arm.pivot.y })
+        }
         await page.locator('.ed-history-btns').getByRole('button', { name: '되돌리기' }).click()
         await expect.poll(async () => documentHash((await stage.readDraft()).document)).toBe(documentHash(original))
       }
