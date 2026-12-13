@@ -101,7 +101,7 @@ test('M33e 동작 위에서 무기 끝 길을 그리고 베기 궤적과 밑그�
     await page.getByLabel('경로 이름').fill('큰 베기')
     if (shots) await page.screenshot({ path: join(shots, 'path-drawn.png') })
     await page.getByRole('button', { name: '판으로 저장' }).click()
-    await expect(page.getByTestId('path-saved')).toContainText('판 1 저장됨')
+    await expect(page.getByTestId('path-saved')).toContainText('1판 저장됨')
 
     // 베기 궤적 만들기 → 새 값 이펙트에 경로 선 층, 미리 보기 설정은 공격자 동작과 시작 컷.
     await page.getByRole('button', { name: '베기 궤적 만들기' }).click()
@@ -118,7 +118,7 @@ test('M33e 동작 위에서 무기 끝 길을 그리고 베기 궤적과 밑그�
     await page.evaluate(([pathId, assetId]) => window.dispatchEvent(new CustomEvent('aixel:open-path', {
       detail: { open: { pathId, revision: 1 }, target: { kind: 'frameGuide', assetId, name: '불꽃' } }
     })), [listed.id, frameAsset])
-    await expect(page.getByTestId('path-saved')).toContainText('판 1 저장됨 · 불꽃 밑그림에서 열림')
+    await expect(page.getByTestId('path-saved')).toContainText('1판 저장됨 · 불꽃 밑그림에서 열림')
     if (shots) await page.screenshot({ path: join(shots, 'path-target.png') })
     await page.getByRole('button', { name: '저장하고 불꽃 밑그림으로 붙이기' }).click()
     await expect.poll(async () => JSON.parse(await readFile(join(root, 'assets', frameAsset, 'kind-request.json'), 'utf8')).guide?.name).toBe('큰 베기')

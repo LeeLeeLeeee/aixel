@@ -90,7 +90,8 @@ async function confirmedPicture(lib: Library, temp: string, name: string, { cuts
   if (!cel) throw new Error('no picture')
   for (let i = 1; i < cuts; i++) await save(`${i + 1}컷`, (doc) => addFrame(doc, { durationMs: 100, cels: { [layerId]: { image: cel.image, x: cel.x, y: cel.y } } }).changes)
   await stage.commitVersion('human')
-  if (differ) await save('한 칸', (doc) => addFrame(doc, { durationMs: 100, cels: { [layerId]: { image: cel.image, x: cel.x + 1, y: cel.y } } }).changes)
+  // W66 U18: the stage compares the cut it shows (the first), so the moved cut goes first to make a picture that differs.
+  if (differ) await save('한 칸', (doc) => addFrame(doc, { at: 0, durationMs: 100, cels: { [layerId]: { image: cel.image, x: cel.x + 1, y: cel.y } } }).changes)
   return assetId
 }
 
@@ -153,12 +154,13 @@ test('M47 3: 단계 화면은 지금 그림 하나로 열리고 비교는 고를
     await one.click()
     await expect(page.locator('.pic-line')).toHaveCount(0)
     await button(page, '라이브러리').click()
-    // Right after confirming (the draft is v1): no line; asking for one says 「같음」 in words.
+    // Right after confirming (the draft is v1): no line, and 「같음」 in words. W66 U18: with nothing to compare the
+    // compare buttons stay where they are, turned off.
     await button(page, '같은 판').click()
     await expect(page.locator('.pic-area')).toBeVisible()
     await expect(page.locator('.pic-line')).toHaveCount(0)
-    await button(page, '밀어 보기').click()
-    await expect(page.locator('.pic-area')).toContainText('1판과 같음')
+    await expect(button(page, '밀어 보기')).toBeDisabled()
+    await expect(page.getByText('1판과 같음 · 비교할 차이 없음')).toBeVisible()
     await expect(page.locator('.pic-line')).toHaveCount(0)
   })
 })

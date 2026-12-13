@@ -133,9 +133,9 @@ test('레이어 편집: 끄고 켜기, 혼자 보기, 재생해도 자리가 그
       await expect(compare.getByRole('combobox', { name: '견줄 판' })).toHaveValue('1')
       await expect(compare.getByRole('slider', { name: '판 비교 가운데 선' })).toBeVisible()
       await compare.getByRole('button', { name: '겹쳐 보기' }).click()
-      await expect(compare.getByRole('slider', { name: '판 1' })).toBeVisible()
+      await expect(compare.getByRole('slider', { name: '1판' })).toBeVisible()
       await shot(page, 'm37a-layers-seam')
-      await compare.getByRole('button', { name: '판 1로 되돌리기' }).click()
+      await compare.getByRole('button', { name: '1판으로 되돌리기' }).click()
       await page.getByRole('button', { name: '합친 모습' }).click()
       await expect(page.getByTestId('layer-row-sparkle')).toBeVisible()
     } finally {

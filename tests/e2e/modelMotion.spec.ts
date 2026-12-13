@@ -521,7 +521,7 @@ FAKE_PLAN='${look}' exec node "${fake}" "$@"
       await expect(turn).toBeVisible()
       await turn.scrollIntoViewIfNeeded()
       const handle = await turn.boundingBox()
-      const handles = await page.locator('.ed-rig-handles').boundingBox()
+      const handles = await page.locator('.ed-rig-handles:not(.ed-rig-reference *)').boundingBox()
       const line = page.locator('.ed-rig-turn-line')
       if (!handle || !handles) throw new Error('no rotation handle')
       const pivot = await line.evaluate((element) => ({ x: parseFloat(element.style.left), y: parseFloat(element.style.top) }))

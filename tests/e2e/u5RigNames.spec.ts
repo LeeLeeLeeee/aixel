@@ -119,7 +119,7 @@ test('U5: 관절 뼈 선과 이름, 부위 검사와 몸 틀의 부위 이름, �
       await page.getByRole('button', { name: /관절/ }).first().click()
       // U2: with blocking findings the to-do's 「편집기에서 손질」 opens the editor; the confirm card has no 직접 고치기.
       await page.getByRole('button', { name: /^(직접 고치기|편집기에서 손질)$/ }).first().click()
-      await expect(page.locator('h1')).toContainText('편집기')
+      await expect(page.locator('h1:visible')).toContainText('편집기')
       const hit = page.locator('.ed-hit')
       const tools = page.getByRole('navigation', { name: '도구' })
       const jointTool = tools.getByRole('button', { name: '관절', exact: true })
@@ -171,7 +171,7 @@ test('U5: 관절 뼈 선과 이름, 부위 검사와 몸 틀의 부위 이름, �
       await button('단계 화면으로').click()
 
       // 2. 부위 검사 결과는 부위 이름으로.
-      await page.getByRole('button', { name: /부위/ }).first().click()
+      await page.getByRole('button', { name: /^(?!동작 · ).*부위/ }).first().click()
       // U2 folds the 「보면 좋은 것」 groups of 할 일; open the two whose lines name parts.
       for (const title of ['그림 밖 관절', '부위 배정']) await page.locator('.character-todos summary').filter({ hasText: title }).first().click()
       const offPicture = page.getByText('그림 밖 관절 · 그림 밖 관절:').first()
@@ -184,19 +184,20 @@ test('U5: 관절 뼈 선과 이름, 부위 검사와 몸 틀의 부위 이름, �
       // 3. 부위 편집기: 고른 부위의 설정이 1440×900 안에 보인다.
       // U2: with blocking findings the to-do's 「편집기에서 손질」 opens the editor; the confirm card has no 직접 고치기.
       await page.getByRole('button', { name: /^(직접 고치기|편집기에서 손질)$/ }).first().click()
-      await expect(page.locator('h1')).toContainText('편집기')
+      await expect(page.locator('h1:visible')).toContainText('편집기')
       await shot(page, 'parts-initial')
       await expect(tools.getByRole('button', { name: '부위 고르기', exact: true })).toHaveAttribute('aria-pressed', 'true')
       await page.locator('.ed-rig-row').filter({ has: page.getByText('왼 앞다리 위', { exact: true }) }).click()
       const facts = page.locator('.ed-rig-facts').first()
       await expect(facts).toBeVisible()
       for (const [i, word] of ['부모', '붙는 점', '도는 점', '이 컷 순서'].entries()) {
-        const row = facts.locator('dt').nth(i)
+        // W66c: the 「돌려 보기」 row splits the facts into two lists; read the rows of the whole section.
+        const row = page.getByRole('region', { name: '고른 부위' }).locator('.ed-rig-facts dt').nth(i)
         await expect.soft(row).toHaveText(word)
         const rowBox = await row.boundingBox()
         expect.soft(rowBox && rowBox.y + rowBox.height <= 900, `${word}이 화면 안에 있어야 합니다`).toBe(true)
       }
-      await expect.soft(page.locator('.ed-rig-handle-anchor')).toHaveAttribute('aria-label', '왼 앞다리 위 붙는 점 끌기')
+      await expect.soft(page.locator('.ed-rig-handle-anchor:not(.ed-rig-reference *)')).toHaveAttribute('aria-label', '왼 앞다리 위 붙는 점 끌기')
       await shot(page, 'u5-3-part-facts')
       await button('단계 화면으로').click()
       await page.locator('.crumb-link', { hasText: '라이브러리' }).first().click()
@@ -206,7 +207,7 @@ test('U5: 관절 뼈 선과 이름, 부위 검사와 몸 틀의 부위 이름, �
       const card = page.locator('.mannequin-card')
       await card.getByLabel('새 몸 틀의 시작').selectOption({ label: '네발짐승 1판' })
       await card.getByRole('button', { name: '새 몸 틀', exact: true }).click()
-      await expect(page.locator('h1')).toHaveText('몸 틀 · 편집기')
+      await expect(page.locator('h1:visible')).toHaveText('몸 틀 · 편집기')
       const fields = page.locator('.bp-fields')
       await expect(fields).toContainText('사슬')
       await expect.soft(fields.getByText('두 마디 · 왼 앞다리 위, 왼 앞다리 아래')).toBeVisible()

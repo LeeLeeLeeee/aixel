@@ -195,7 +195,7 @@ FAKE_PLAN='${reply}' exec node "${fake}" "$@"
           await button('받아들이기').click()
           await expect(button('1판으로 확정')).toBeEnabled({ timeout: 30_000 })
           await shot(page, `${body.key}-${stageId}`)
-          await button('v1로 확정').click()
+          await button('1판으로 확정').click()
           await expect(page.locator(`.strip-box[title="${title}"]`)).toContainText('1판 확정')
         }
         await page.locator('.crumb-link', { hasText: '라이브러리' }).first().click()
@@ -215,7 +215,7 @@ FAKE_PLAN='${reply}' exec node "${fake}" "$@"
           await button(body.name).click()
           await page.locator('.strip-box[title="방향"]').click()
           await expect(button('1판으로 확정')).toBeEnabled({ timeout: 30_000 })
-          await button('v1로 확정').click()
+          await button('1판으로 확정').click()
           await page.locator(`.strip-box[title="${neLabel}"]`).click()
           await expect(page.locator('.stage-title h1')).toHaveText(neLabel)
           await button('실행').click()
@@ -223,7 +223,7 @@ FAKE_PLAN='${reply}' exec node "${fake}" "$@"
           await button('받아들이기').click()
           await expect(button('1판으로 확정')).toBeEnabled({ timeout: 30_000 })
           await shot(page, `${body.key}-08-parts-ne`)
-          await button('v1로 확정').click()
+          await button('1판으로 확정').click()
           await expect(page.locator(`.strip-box[title="${neLabel}"]`)).toContainText('1판 확정')
           evidence[`${body.key}-08`] = 'v1 확정'
         } catch (error) {
@@ -265,6 +265,8 @@ FAKE_PLAN='${reply}' exec node "${fake}" "$@"
       await button('자동차 시험').click()
       await button('동작').first().click()
       const picker = page.getByRole('region', { name: '기본 동작으로 만들기' })
+      // W65b: motions this body cannot use are folded under 「다른 몸의 동작」.
+      await picker.locator('.pick-others > summary').click()
       await picker.getByRole('option', { name: /^날갯짓\s/ }).click()
       await expect(picker.locator('#pick-build-why')).toContainText('날개 사슬')
       await expect(button('이 캐릭터에 짓기')).toBeDisabled()

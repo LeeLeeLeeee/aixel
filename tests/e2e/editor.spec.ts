@@ -75,6 +75,9 @@ test('editor draws, undoes, refuses a clashing edit and shows outside edits', as
     await expect(effectBefore).toHaveAttribute('aria-pressed', 'true')
     expect(await editButton.boundingBox()).toEqual(beforeEffectToggle)
     await effectAfter.click()
+    // W66 U15: the press on the before/after buttons (outside the pop-up) closed it; open it again.
+    await expect(effectOutline).toBeHidden()
+    await effect.locator('summary').click()
     await effectOutline.uncheck()
     await effect.locator('summary').click()
     const outlineSetting = page.getByRole('checkbox', { name: '외곽선 필수' })

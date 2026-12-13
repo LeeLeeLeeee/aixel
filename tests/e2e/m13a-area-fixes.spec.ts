@@ -114,7 +114,7 @@ test('부위 영역 이동이 모양 그림 밖으로 나가면 통째로 거절
       const arm = originalRig.parts.find((item) => item.id === 'arm_near_up')
       if (!arm) throw new Error('no arm')
       for (const which of ['anchor', 'pivot'] as const) {
-        const handle = page.locator(`.ed-rig-handle-${which}`)
+        const handle = page.locator(`.ed-rig-handle-${which}:not(.ed-rig-reference *)`)
         await expect(handle).toBeVisible()
         const bounds = await handle.boundingBox()
         if (!bounds) throw new Error(`no ${which} handle`)

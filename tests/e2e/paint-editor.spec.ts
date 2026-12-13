@@ -8,6 +8,7 @@ import { registerBuiltinMethods } from '../../src/core/methods'
 import { paintDocumentFromPng, readPaintTile } from '../../src/core/methods/paint/tiles'
 import { blankImage, encodePng, setPixel } from '../../src/core/png'
 import { documentHash, StageStore } from '../../src/core/stage'
+import { openNewAsset } from './newAsset'
 import { createKindAsset } from '../../src/core/stages/kinds'
 import { confirmStage, openStage } from '../../src/core/stages/state'
 import type { PaintDocument, PaintStageId } from '../../src/shared/paint'
@@ -80,6 +81,8 @@ test('paint editor saves and undoes each gesture, compares versions and previews
       const button = (name: string) => page.getByRole('button', { name, exact: true })
       const label = (name: string) => page.getByLabel(name, { exact: true })
       await page.setViewportSize({ width: 1280, height: 800 })
+      // W66 (U6b): the kind and method buttons are on the 새 에셋 만들기 screen.
+      await openNewAsset(page)
       await expect(button('2D 그림')).toBeDisabled()
       // U7: the reason is the disabled button's description (hover title), not a line under it.
       await expect(button('2D 그림')).toHaveAccessibleDescription('2D 캐릭터 그림을 게임에 등록하는 방법이 아직 없습니다.')
@@ -87,6 +90,7 @@ test('paint editor saves and undoes each gesture, compares versions and previews
       await expect(button('2D 그림')).toBeEnabled()
       await button('2D 그림').click()
       await expect(button('2D 그림')).toHaveAttribute('aria-pressed', 'true')
+      await button('그만두기').click()
 
       await button('호박빛 등불').click()
       await page.getByRole('button', { name: /다듬기/ }).click()

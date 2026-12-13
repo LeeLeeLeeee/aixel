@@ -146,7 +146,7 @@ test('U4 앞부분: 가장 작은 창, 도구 단축키, 도구 이름, 섞기 �
       await button('단계 화면으로').click()
 
       // 말 정리: the part tools are 「붙는 점」 and 「도는 점」, and the view toggle 「붙는 점 보기」.
-      await page.getByRole('button', { name: /부위|부위 단계/ }).first().click()
+      await page.getByRole('button', { name: /^(?!동작 · ).*부위/ }).first().click()
       // U2: with blocking findings the to-do's 「편집기에서 손질」 opens the editor; the confirm card has no 직접 고치기.
       await page.getByRole('button', { name: /^(직접 고치기|편집기에서 손질)$/ }).first().click()
       await expect(page.locator('.ed-hit')).toBeVisible()
