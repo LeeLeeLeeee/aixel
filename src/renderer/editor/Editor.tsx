@@ -147,6 +147,8 @@ export function Editor({
   } | null>(null)
   const [finishOpen, setFinishOpen] = useState(false)
   const [putting, setPutting] = useState(false)
+  const [pendingLayerAdds, setPendingLayerAdds] = useState(0)
+  const addingLayer = pendingLayerAdds > 0
   /** U4: what an open effect panel would change, drawn on the picture before anything changes. */
   const [fxPreview, setFxPreview] = useState<EffectPreview | null>(null)
   const currentFrameId = useRef<string | null>(null)
@@ -184,8 +186,8 @@ export function Editor({
   usePopClose(viewMore, viewMoreRef, () => setViewMore(false), true)
   const [onion, setOnion] = useState(false)
   const [onionNext, setOnionNext] = useState(false)
-  /** True from a press that stopped the play until its pointer comes up, so the whole press only stops it. */
-  const stopPress = useRef(false)
+  /** Ignore the rest of a press that started during playback or a layer save. */
+  const ignorePress = useRef(false)
   /** The key that stopped the play; its held-down repeats do nothing until it comes up or another key is pressed. */
   const stopKey = useRef<string | null>(null)
   /** Cuts ticked on the timeline for 「고른 컷만 다시 요청」. */
@@ -242,8 +244,16 @@ export function Editor({
 
   /** Sends one action. Calls run one after another; the draft answer replaces the optimistic picture. */
   const send = useCallback(
-    (call: () => Promise<EditorResult>) => {
-      queue.current = queue.current.then(async () => accept(await call()))
+    (call: () => Promise<EditorResult>, settled?: () => void) => {
+      queue.current = queue.current.then(async () => {
+        try {
+          accept(await call())
+        } catch (error) {
+          setNote({ text: error instanceof Error ? error.message : String(error), refused: true })
+        } finally {
+          settled?.()
+        }
+      })
     },
     [accept]
   )
@@ -259,7 +269,13 @@ export function Editor({
   const act = useCallback((action: EditorAction) => {
     if (((action.type === 'selectFrame' || action.type === 'moveFrame') && action.frameId !== currentFrameId.current) ||
         action.type === 'addFrame' || action.type === 'duplicateFrame' || action.type === 'deleteFrame') closeEffects()
-    send(() => window.aixelEditor.editorAct(target, action))
+    const call = () => window.aixelEditor.editorAct(target, action)
+    if (action.type === 'addLayer') {
+      closeEffects()
+      setPendingLayerAdds((count) => count + 1)
+      return send(call, () => setPendingLayerAdds((count) => count - 1))
+    }
+    send(call)
   }, [send, target, closeEffects])
 
   useEffect(() => {
@@ -431,7 +447,8 @@ export function Editor({
   }, [view, layers, live, fxLayer, fxPart, resultEdits])
   /** A hidden rig layer hides its marks too: points and the part focus are drawn over the canvas, not in the layer. */
   const rigHiddenWhy = rig && layers.get(rig.layerId)?.visible === false ? '리그 레이어를 숨겨 그리지 않습니다' : null
-  const hiddenWhy = !rig?.parts.length ? '부위 단계에서 씁니다' : rigActive ? rigHiddenWhy : null
+  const hiddenWhy = rigActive ? rigHiddenWhy ?? (!rig?.parts.length ? '부위 단계에서 씁니다' : null) : null
+  const hiddenHelp = hiddenWhy ?? (!rigActive ? '고른 레이어 위의 그림을 흐리게 봅니다' : null)
   const hiddenView = showHidden && !hiddenWhy
   const focus = useMemo(() => {
     if (!view || !rig || rigHiddenWhy) return null
@@ -522,7 +539,7 @@ export function Editor({
    * when that cut is shown; a part's shape (in this cut) changes when the save comes back.
    */
   const paintCells = (to: PaintTarget, cells: CellEdit[], how: { frameId?: string; reason?: string; dither?: true; finish?: true } = {}): void => {
-    if (!view || cells.length === 0) return
+    if (!view || addingLayer || cells.length === 0) return
     if (to.kind === 'part') return act({ type: 'rigPaint', shapeId: to.placed.shapeId, finish: how.finish, dither: how.dither, cells: toShape(to.placed, cells) })
     const { layer } = to
     const cut = how.frameId ?? view.frameId
@@ -541,6 +558,7 @@ export function Editor({
     return null
   }
 
+  const savingLayer = '새 레이어를 저장하고 있습니다'
   const finishBlocker = compare ? '전후 비교를 끄고 외곽선을 그려 주세요'
     : !active ? '그릴 레이어를 먼저 골라 주세요'
     : active.lockedWhy ?? (!active.visible ? '숨겨진 레이어입니다'
@@ -550,6 +568,7 @@ export function Editor({
   const selectTool = (id: Tool | 'finish'): void => {
     if (id === 'part' && partToolWhy) return setNote({ text: partToolWhy, refused: true })
     if (id !== 'finish') return setTool(id)
+    if (addingLayer) return
     if (finishBlocker) return setNote({ text: finishBlocker, refused: true })
     setFinishOpen(true)
   }
@@ -578,7 +597,7 @@ export function Editor({
     return { from, edits: replaceColor(g, from, colorSource, selection ?? undefined) }
   })()
   const openDither = (): void => {
-    if (compare || !selection) return
+    if (addingLayer || compare || !selection) return
     if (active && !active.visible) return setNote({ text: '숨겨진 레이어입니다', refused: true })
     const r = region()
     if (!r || !active) return
@@ -842,12 +861,12 @@ export function Editor({
   }
 
   const onCell: CellHandler = (kind, cell, pointer) => {
-    // A press on the playing picture stops the play; the whole press, up to the pointer coming up, does nothing else
-    // with any tool, since the cut shown is not the one edited.
-    if (kind === 'down') stopPress.current = playAt !== null
-    if (stopPress.current) {
-      if (kind === 'down') setPlayAt(null)
-      if (kind === 'up') stopPress.current = false
+    if (kind === 'down') {
+      ignorePress.current = playAt !== null || addingLayer
+      if (playAt !== null) setPlayAt(null)
+    }
+    if (ignorePress.current) {
+      if (kind === 'up') ignorePress.current = false
       return
     }
     if (finishOpen || dither) {
@@ -863,7 +882,7 @@ export function Editor({
   const nextCells = at < view.frames.length - 1 ? view.frames[at + 1].cells : null
   const onionShown = [onion ? onionCells : null, onionNext ? nextCells : null].filter((cells): cells is (string | null)[] => cells !== null)
   const rigTools = rig ? RIG_TOOLS.filter((t) => t.stages.includes(rig.stage)) : []
-  const hint = compare
+  const hint = addingLayer ? savingLayer : compare
     ? '전후 비교 중에는 그리지 않습니다'
     : finishOpen ? '외곽선 그리기 · 체크를 바꾸면 그림 위 미리 보기가 바로 바뀝니다. 그리기를 눌러야 그려집니다'
     : dither ? '두 색 섞기 · 조합이나 폭을 바꾸면 그림 위 미리 보기가 바로 바뀝니다. 섞기를 눌러야 칠해집니다'
@@ -898,7 +917,7 @@ export function Editor({
     { id: 'flipX', label: '좌우 뒤집기', keys: '⇧H', why: null, run: () => flipArea('x') },
     { id: 'flipY', label: '위아래 뒤집기', keys: '⇧V', why: null, run: () => flipArea('y') },
     { id: 'fill', label: '색 채우기', keys: '⇧F', why: useUnderlay ? (underlaySource ? null : missingUnderlay) : paintColor ? null : '팔레트에서 색을 고르세요', run: fillArea },
-    { id: 'dither', label: '섞기', keys: '⇧D', why: compare ? '전후 비교를 끄고 섞어 주세요' : active?.lockedWhy ?? null, run: openDither }
+    { id: 'dither', label: '섞기', keys: '⇧D', why: addingLayer ? savingLayer : compare ? '전후 비교를 끄고 섞어 주세요' : active?.lockedWhy ?? null, run: openDither }
   ]
   const toggles = [
     { label: '좌우 뒤집어 보기', shortLabel: '좌우 뒤집기', on: flip, set: () => setFlip(!flip) },
@@ -1059,7 +1078,7 @@ export function Editor({
             </button>
           ))}
           <button type="button" className="ed-tool ed-underlay-color" aria-label="밑바탕 색 (U)" aria-keyshortcuts="U"
-            aria-describedby={underlayHelp ? 'ed-underlay-help' : undefined} aria-pressed={!fxPanel && useUnderlay} onClick={toggleUnderlay}>
+            aria-describedby={underlayHelp ? 'ed-underlay-help' : undefined} aria-pressed={useUnderlay} onClick={toggleUnderlay}>
             <span>밑바탕 색 (U)</span>
             {underlayHelp ? <span id="ed-underlay-help" className="ed-underlay-help">{underlayHelp}</span> : null}
           </button>
@@ -1124,7 +1143,7 @@ export function Editor({
               {viewMore ? (
                 <div className="ed-view-more-panel">
                   <ToggleButton label="가려진 곳 보기" on={hiddenView} set={() => setShowHidden(!showHidden)} disabledWhy={hiddenWhy ?? undefined} offWord="끔" />
-                  {hiddenWhy ? <span className="dim-text">{hiddenWhy}</span> : null}
+                  {hiddenHelp ? <span className="dim-text">{hiddenHelp}</span> : null}
                   {rig ? <ToggleButton label="부위 칸 보기" on={ownerView && !rigHiddenWhy} set={() => setOwnerView(!ownerView)} disabledWhy={rigHiddenWhy ?? undefined} offWord="숨김" /> : null}
                 </div>
               ) : null}

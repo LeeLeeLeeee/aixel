@@ -11,7 +11,7 @@ import { blankImage, encodePng, setPixel } from '../../src/core/png'
 import { documentHash, StageStore } from '../../src/core/stage'
 import { addReferenceLayer } from '../../src/core/methods/pixel/docChanges'
 import { layerGrid } from '../../src/core/methods/pixel/grid'
-import type { AixelEditorApi } from '../../src/shared/api'
+import { EDITOR_IPC, type AixelEditorApi } from '../../src/shared/api'
 
 const DARK = '#14121a'
 const RED = '#c0602e'
@@ -275,23 +275,60 @@ test('editor draws, undoes, refuses a clashing edit and shows outside edits', as
 
     const addLayer = page.locator('.ed-layer-actions').getByRole('button', { name: '새 레이어', exact: true })
     const newRows = page.locator('.ed-layer-row').filter({ has: page.getByRole('button', { name: '새 레이어', exact: true }) })
+    await page.keyboard.press('b')
+    await page.getByRole('button', { name: GREEN, exact: true }).click()
+    const beforeAdd = (await ai.readDraft()).document
+    const savedBodyCells = async (document: PixelDocument): Promise<(string | null)[]> => {
+      const layer = document.layers.find(({ id }) => id === 'body')
+      if (!layer) throw new Error('no body layer')
+      return (await layerGrid(document, { blobs: ai.asset.blobs }, layer, 'f1')).cells
+    }
+    const beforeCells = await savedBodyCells(beforeAdd)
+    await app.evaluate(({ ipcMain }, channel) => {
+      const handlers = (ipcMain as unknown as { _invokeHandlers: Map<string, (...args: unknown[]) => unknown> })._invokeHandlers
+      const original = handlers.get(channel)
+      if (!original) throw new Error('no editor action handler')
+      let firstAdd = true
+      ipcMain.removeHandler(channel)
+      ipcMain.handle(channel, async (...args) => {
+        const action = args[2] as { type: string }
+        if (!firstAdd || action.type !== 'addLayer') return original(...args)
+        firstAdd = false
+        const released = new Promise<void>((resolve) => ipcMain.once('test:layer-added', () => resolve()))
+        const result = await original(...args)
+        await released
+        return result
+      })
+    }, EDITOR_IPC.act)
     await addLayer.click()
+    await expect.poll(async () => (await ai.readDraft()).document.layers.length).toBe(beforeAdd.layers.length + 1)
+    await expect(newRows).toHaveCount(0)
+    await expect(page.locator('.ed-hint')).toContainText('새 레이어를 저장하고 있습니다')
+    // Begin a stroke while the response is held, then end it after the new layer is selected.
+    await page.mouse.move(...at(0, 3))
+    await page.mouse.down()
+    await page.mouse.move(...at(1, 3))
+    await app.evaluate(({ ipcMain }) => { ipcMain.emit('test:layer-added') })
     await expect(newRows).toHaveCount(1)
     await expect(newRows.first()).toContainText('고치는 중')
+    await page.mouse.move(...at(2, 3))
+    await page.mouse.up()
     await addLayer.click()
     await expect(newRows).toHaveCount(2)
     await expect(newRows.first()).toContainText('고치는 중')
     await expect(newRows.last()).not.toContainText('고치는 중')
     const added = (await ai.readDraft()).document.layers.at(-1)
     if (!added) throw new Error('no new layer')
-    await page.keyboard.press('b')
-    await page.getByRole('button', { name: GREEN, exact: true }).click()
     await page.mouse.click(...at(0, 3))
     await expect.poll(async () => {
       const { document } = await ai.readDraft()
       const layer = document.layers.find(({ id }) => id === added.id)
       return layer && (await layerGrid(document, { blobs: ai.asset.blobs }, layer, 'f1')).cells[3 * document.width]
     }).toBe(GREEN)
+    const afterAdd = (await ai.readDraft()).document
+    const afterCells = await savedBodyCells(afterAdd)
+    const start = 3 * afterAdd.width
+    expect(afterCells.slice(start, start + 3)).toEqual(beforeCells.slice(start, start + 3))
     await page.locator('.ed-layer-actions').getByRole('button', { name: '새 이펙트' }).click()
     const activeLayer = page.locator('.ed-layer-row').filter({ hasText: '고치는 중' })
     await expect(activeLayer.getByRole('button', { name: 'fx.이펙트', exact: true })).toBeVisible()
