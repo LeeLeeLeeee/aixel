@@ -454,7 +454,7 @@ export function PathEditor({ root, open, use, target, backdrop, onAttached, onCl
             <label className="path-field"><span className="hint">캔버스</span>
               <select className="input input-sm" aria-label="캔버스" value={work.canvas.width}
                 onChange={(e) => setWork({ ...work, canvas: { width: Number(e.target.value), height: Number(e.target.value) } })}>
-                {SHAPE_SIZES.map((n) => <option key={n} value={n}>{`${n}×${n}칸`}</option>)}
+                {SHAPE_SIZES.map((n) => <option key={n} value={n}>{`${n}×${n}px`}</option>)}
               </select>
             </label>
             <Pills label="선" values={['open', 'closed'] as const} value={work.closed ? 'closed' : 'open'} words={(v) => v === 'open' ? '열린 선' : '닫힌 선'}

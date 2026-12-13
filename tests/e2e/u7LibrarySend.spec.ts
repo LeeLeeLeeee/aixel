@@ -123,7 +123,7 @@ test('U7: new character form, send and its next step, library rows that stay put
     if (!before) {
       const card = page.locator('.todo-next')
       await expect(card).toContainText('보냈습니다. game-workbench의 「aixel에서 가져오기」에서 설치하세요')
-      await expect(card).toContainText('게임에 넣으려면 game-workbench에서 「aixel에서 가져오기」를 누르세요.')
+      await expect(card).not.toContainText('게임에 넣으려면 game-workbench에서')
       await expect(page.locator('.asset-line')).toContainText('내보내기: 1번째 보냄')
       await card.getByRole('button', { name: '폴더 열기' }).click()
       await expect.poll(() => app.evaluate(() => (globalThis as unknown as { opened: string[] }).opened)).toEqual([libraryPaths.export(lib.root, assets['가방'])])
@@ -147,10 +147,10 @@ test('U7: new character form, send and its next step, library rows that stay put
     await page.getByRole('tab', { name: '내보내기', exact: true }).click()
     const exportCard = page.locator('.export-card')
     await exportCard.getByRole('button', { name: '안 보낸 판 2개 보내기' }).click()
-    await expect(exportCard).toContainText('2개를 게임에 보냈습니다', { timeout: 15_000 })
+    await expect(exportCard).toContainText('보냈습니다. game-workbench의 「aixel에서 가져오기」에서 설치하세요', { timeout: 15_000 })
     await shot(page, 'U7-2-library-sent')
     if (!before) {
-      await expect(exportCard).toContainText('게임에 넣으려면 game-workbench에서 「aixel에서 가져오기」를 누르세요.')
+      await expect(exportCard).not.toContainText('게임에 넣으려면 game-workbench에서')
       await exportCard.getByRole('button', { name: '폴더 열기' }).click()
       await expect.poll(() => app.evaluate(() => (globalThis as unknown as { opened: string[] }).opened.at(-1))).toBe(libraryPaths.exports(lib.root))
       await page.getByRole('tab', { name: /^에셋/ }).click()
@@ -163,7 +163,7 @@ test('U7: new character form, send and its next step, library rows that stay put
       await page.getByRole('button', { name: '다른 라이브러리 열기' }).click()
       await expect(page.locator('.page-head h1')).toContainText('다른 라이브러리')
       await page.getByRole('tab', { name: '내보내기', exact: true }).click()
-      await expect(exportCard).not.toContainText('게임에 보냈습니다')
+      await expect(exportCard).not.toContainText('보냈습니다. game-workbench의')
       await expect(exportCard.getByRole('button', { name: '폴더 열기' })).toHaveCount(0)
     }
     await app.close()

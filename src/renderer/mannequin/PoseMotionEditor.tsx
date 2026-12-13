@@ -860,7 +860,7 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, onBack }: {
             </div>
             <div className="mq-overlay-one">
               <div className="mq-box" style={{ width: ZOOM_BOX, height: ZOOM_BOX }}><canvas ref={zoomed} className="mq-pixel" aria-label={`가이드 ${guideZoom}배`} /></div>
-              <span className="dim-text">{guideZoom}배 · {frame.width}×{frame.height}칸</span>
+              <span className="dim-text">{guideZoom}배 · {frame.width}×{frame.height}px</span>
             </div>
             <div className="pm-guide-side">
               <footer className="pm-tools">

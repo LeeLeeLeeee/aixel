@@ -756,7 +756,7 @@ function NewAsset({ root, bodies, characters, names, onMade, initialDesign, init
     madeName ? `이름 ${madeName}` : '이름은 요청 글에서',
     ...(painting ? [] : [paletteWhy ? '팔레트 확인 필요' : palette.short]),
     ...(kind === 'character' ? [directions ? DIRECTION_SET_LABELS[directions] : '방향 그림 없음',
-      typed && typed !== 'partial' ? `${typed.width}×${typed.height}칸` : '크기는 기본'] : []),
+      typed && typed !== 'partial' ? `${typed.width}×${typed.height}px` : '크기는 기본'] : []),
     design ? `시작할 그림 ${design.choice.name ?? ''}`.trim() : '시작할 그림 없음',
     ...(defaultsOff.length ? [`검사 ${offSummary(defaultsOff)}`] : [])
   ].join(' · ')
@@ -1073,8 +1073,8 @@ function NewAsset({ root, bodies, characters, names, onMade, initialDesign, init
           ? '색은 아래 팔레트 칸에서 정합니다. 한 칸 크기와 시점은 위에서 확인하세요.' : kind !== 'character'
           ? chosen ? `${gameLabel(chosen)} 프로필의 시점을 따릅니다. 색은 아래 팔레트 칸, 크기는 위 칸에서 정합니다.` : '프로필 없이 만듭니다. 색은 아래 팔레트 칸, 크기는 위 칸에서 정합니다.'
           : chosen
-            ? `기본 캔버스는 ${chosen.canvas.width}×${chosen.canvas.height}칸입니다. 가로로 긴 몸이면 픽셀 단계가 키는 그대로 두고 캔버스를 8칸 단위로 넓힙니다. 프로필${chosen.profileVersion ? `(${chosen.profileVersion}판)` : ''}은 에셋 안에 복사해 두고, 라이브러리의 게임 규칙이 바뀌면 에셋 화면에 알립니다.`
-            : `기본 캔버스는 ${NO_PROFILE_DEFAULTS.canvas.width}×${NO_PROFILE_DEFAULTS.canvas.height}칸입니다. 가로로 긴 몸이면 픽셀 단계가 키는 그대로 두고 캔버스를 8칸 단위로 넓힙니다.`}
+            ? `기본 캔버스는 ${chosen.canvas.width}×${chosen.canvas.height}px입니다. 가로로 긴 몸이면 픽셀 단계가 키는 그대로 두고 캔버스를 8px 단위로 넓힙니다. 프로필${chosen.profileVersion ? `(${chosen.profileVersion}판)` : ''}은 에셋 안에 복사해 두고, 라이브러리의 게임 규칙이 바뀌면 에셋 화면에 알립니다.`
+            : `기본 캔버스는 ${NO_PROFILE_DEFAULTS.canvas.width}×${NO_PROFILE_DEFAULTS.canvas.height}px입니다. 가로로 긴 몸이면 픽셀 단계가 키는 그대로 두고 캔버스를 8px 단위로 넓힙니다.`}
       </p>
       {painting ? null : <>
         <label className="field-label" htmlFor="new-palette">팔레트</label>
@@ -1118,7 +1118,7 @@ function NewAsset({ root, bodies, characters, names, onMade, initialDesign, init
               </label>
             ))}
           </div>
-          <p className="hint">{typed && typed !== 'partial' ? `적은 ${typed.width}×${typed.height}칸, 키 ${typed.characterHeight}px을 그대로 씁니다. 픽셀 단계가 캔버스를 넓히지 않습니다.` : '정해 둔 크기가 있으면 적습니다.'}</p>
+          <p className="hint">{typed && typed !== 'partial' ? `적은 ${typed.width}×${typed.height}px, 키 ${typed.characterHeight}px을 그대로 씁니다. 픽셀 단계가 캔버스를 넓히지 않습니다.` : '정해 둔 크기가 있으면 적습니다.'}</p>
         </div>
       ) : null}
       {/* W60n (리뷰 3): a palette the person picked stays; only an unpicked one follows the start prop's palette. */}
