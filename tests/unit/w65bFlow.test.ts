@@ -76,7 +76,7 @@ describe('W65b 동작 고르기: 이 몸에 안 맞는 동작은 「다른 몸�
 describe('W65b 작은 글 고침', () => {
   it('다시 요청 단추가 실행 주체를 말한다', async () => {
     const { redoButtonText } = await import('../../src/renderer/stage/Cards')
-    expect(redoButtonText({ type: 'app', job: 'script', name: '픽셀' })).toBe('앱에서 다시 만들기')
+    expect(redoButtonText({ type: 'app', job: 'script', name: '픽셀' }, false, '관절')).toBe('관절 다시 계산')
     const codex = { type: 'cli' as const, choice: { tool: 'codex' as const, account: null, model: null, effort: null } }
     expect(redoButtonText(codex)).toBe('Codex에 다시 요청')
     expect(redoButtonText(codex, true)).toBe('Codex와 agy에 다시 요청')
@@ -99,7 +99,8 @@ describe('W65b 작은 글 고침', () => {
     const design = view(def('01-design', '디자인', true), [version(1)], { design: { candidates: [{ id: 'c1', number: 1 }, { id: 'c2', number: 2 }], pickedId: 'c2' } })
     const stages = [design, view(def('02-pixel', '픽셀'), [version(1)]), view(def('03-clean', '정리'), [version(1)]), view(def('04-touch', '손질'), [])]
     const s = stageSituation(design, { kind: 'character', method: 'pixel', stages: [] }, stages, [], new Map())
-    expect(confirmText(s, '')).toBe('시안 2를 확정하면 디자인 2판이 되고 픽셀·정리는 새 디자인으로 다시 확인할 차례가 됩니다. 지금 확정 판은 지우지 않습니다.')
+    // W66 T3-a: the line first says that picking the confirmed 시안 1 again keeps things as they were.
+    expect(confirmText(s, '')).toBe('시안 2를 골라 두었습니다 · 확정하거나, 그대로 두려면 확정한 시안 1을 다시 고르세요. 시안 2를 확정하면 디자인 2판이 되고 픽셀·정리는 새 디자인으로 다시 확인할 차례가 됩니다. 지금 확정 판은 지우지 않습니다.')
   })
 
   it('소품 마무리의 저장 안 한 값을 저장된 값과 함께 쓴다', async () => {

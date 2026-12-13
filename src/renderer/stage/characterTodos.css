@@ -10,6 +10,7 @@
 .character-todos h2 { margin: 0; font-size: 16px; }
 .character-todos-scroll { overflow: auto; scrollbar-gutter: stable; }
 .character-todos-scroll > p { margin: 0; color: var(--muted, #b8bcc4); }
+.character-todos-scroll > p.todo-about { margin-block-end: 10px; line-height: 1.5; }
 .character-todos-list { display: grid; gap: 12px; list-style: none; margin: 0; padding: 2px; }
 .character-todo {
   display: grid;

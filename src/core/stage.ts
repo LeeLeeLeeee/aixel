@@ -47,6 +47,8 @@ export interface DraftOrigin {
   pending?: boolean
   kept?: InputRef[]
   inputCopyWarnings?: string[]
+  /** W66: the newest 시안 number when the confirmed 시안 was picked again; newer 시안 than this are new again. */
+  candidatesSeen?: number
 }
 
 /** `stages/<stageId>/versions/v<N>.json`: a confirmed, locked stage result. Never rewritten. */

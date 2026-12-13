@@ -85,12 +85,14 @@ export function useCharacterTodos({ root, assetId, current, runs, revision, enab
   return { groups: enabled ? groupRows(todoRows(view, runs, current), current) : [], error, loading }
 }
 
-export function CharacterTodos({ todos, runs, onOpen, onLook, next, nextPrimary = false, doneWords = '이 단계에서 할 일은 끝났습니다.' }: {
+export function CharacterTodos({ todos, runs, onOpen, onLook, about, next, nextPrimary = false, doneWords = '이 단계에서 할 일은 끝났습니다.' }: {
   todos: ReturnType<typeof useCharacterTodos>
   runs: RunView[]
   onOpen: (todo: CharacterTodo) => void
   /** The stage screen: 「칸 (x, y) 보기」 points at a check's cell on the picture there, without opening the editor. */
   onLook?: (todo: CharacterTodo) => void
+  /** W66 U17: what the open stage is for and what to look at before going on, said first. */
+  about?: string | null
   /** U2 (3, 27, 30): what to press now on the open stage or motion, above the groups. */
   next?: React.ReactNode
   /** The next action holds the screen's orange button: the groups' buttons stay plain. */
@@ -192,6 +194,7 @@ export function CharacterTodos({ todos, runs, onOpen, onLook, next, nextPrimary 
     <section className="character-todos" aria-label="할 일">
       <h2>할 일</h2>
       <div className="character-todos-scroll">
+        {about ? <p className="hint todo-about">{about}</p> : null}
         {next ? <div className="todo-next">{next}</div> : null}
         {error ? <p role="status">할 일을 읽지 못했습니다.</p> : null}
         {lists(here, true)}

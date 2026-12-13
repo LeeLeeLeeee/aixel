@@ -89,6 +89,10 @@ export const pictureSetMethod: DrawingMethod<PictureSet> = {
   async output(set) {
     return { shape: 'picture-set', set }
   },
+  // W66 At1-8: the stage's 작업본 card names what was brought in instead of 「빈 그림에서 시작 · 고친 칸 없음」.
+  stageView(set) {
+    return { pictureSetSize: { directions: set.directions.length, cuts: set.directions.reduce((sum, { frames }) => sum + frames.length, 0) } }
+  },
   renderPreview(set, { blobs }) {
     const base = set.directions.find(({ id }) => id === set.baseDirection)!
     return blobs.get(base.frames[0].blob)

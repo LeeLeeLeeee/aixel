@@ -201,8 +201,9 @@ export function messageLine(s: StageSituation, message: string | null, runs: Run
     return `${name}에 새 ${c.latest.version}판이 생겼습니다. ${frameTimeChange(c) ? `${frameTimeChange(c)}. ` : ''}지금 ${stage.def.label}${wordJosa(stage.def.label, '은', '는')} ${name} ${c.used.version}판으로 만든 것입니다. 그대로 쓸지, ${c.latest.version}판에서 다시 시작할지 고르세요.`
   }
   if (stopped?.state === 'canceled') {
-    if (stage.methodScript) return `실행 ${stopped.number}${josa(stopped.number, '을', '를')} 취소했습니다. 작업본은 그대로입니다.`
-    return `실행 ${stopped.number}${josa(stopped.number, '을', '를')} 취소했습니다 · 작업본은 그대로입니다. AI 작업본은 버리고 기록만 남겼습니다.${stopped.lateResultRefused ? ' 취소 뒤에 온 결과는 받지 않았습니다.' : ''}`
+    // W66 At2-3: a script run (the app's 픽셀, 정리, 관절 …) made no AI 작업본 to throw away.
+    if (stage.methodScript || stopped.worker.type === 'app') return `실행 ${stopped.number}${josa(stopped.number, '을', '를')} 취소했습니다. 작업본은 그대로입니다.`
+    return `실행 ${stopped.number}${josa(stopped.number, '을', '를')} 취소했습니다 · 작업본은 그대로입니다. AI가 만들던 결과는 버리고 기록만 남겼습니다.${stopped.lateResultRefused ? ' 취소 뒤에 온 결과는 받지 않았습니다.' : ''}`
   }
   if (stopped?.state === 'failed') {
     // 3D renders fail with a fixed headline; what to do next (e.g. 「전체 렌더를 다시 실행해 주세요」) is in the detail.
@@ -222,11 +223,15 @@ export function confirmText(s: StageSituation, offWords: string): string {
     const picked = stage.design?.candidates.find((c) => c.id === stage.design?.pickedId)
     if (!picked) return '시안을 하나 고르면 확정할 수 있습니다.'
     const pickedText = `시안 ${picked.number}${josa(picked.number, '을', '를')} 확정하면 ${stage.def.label} ${next}판이 되고`
+    // W66 T3-a: only another 시안 picked than the confirmed one: say that picking the confirmed one again undoes it.
+    const confirmedNumber = stage.design?.candidates.find((c) => c.id === stage.versions.at(-1)?.candidateId)?.number ?? null
+    const onlyPicked = designPickWords(picked.number, confirmedNumber)
     // W65: later stages already confirmed are not started again; they go back to being checked against the new 디자인.
     if (s.laterConfirmed.length > 0) {
       const later = s.laterConfirmed.join('·')
-      return `${pickedText} ${later}${wordJosa(s.laterConfirmed.at(-1)!, '은', '는')} 새 ${stage.def.label}${wordRo(stage.def.label)} 다시 확인할 차례가 됩니다. 지금 확정 판은 지우지 않습니다.`
+      return `${onlyPicked ? `${onlyPicked}. ` : ''}${pickedText} ${later}${wordJosa(s.laterConfirmed.at(-1)!, '은', '는')} 새 ${stage.def.label}${wordRo(stage.def.label)} 다시 확인할 차례가 됩니다. 지금 확정 판은 지우지 않습니다.`
     }
+    if (onlyPicked) return `${onlyPicked}. 다른 시안은 지우지 않습니다.`
     return `${pickedText} ${traits.paint ? '다듬기를' : '픽셀 단계를'} 시작할 수 있습니다. 다른 시안은 지우지 않습니다.`
   }
   if (traits.scene) {
@@ -355,4 +360,104 @@ export function nextStep(s: StageSituation, input: NextStepInput): NextStep | nu
  */
 export function sendCardTitle(sent: boolean, motionFirst: boolean): string {
   return sent ? '게임에 보냈습니다' : motionFirst ? '동작을 만들 차례입니다' : '게임에 보낼 차례입니다'
+}
+
+/**
+ * W66 (U17, U19, U20, U23): what a drawn character's stage is for, what to look at before going on and where to fix
+ * it, said once at the top of 「할 일」. Stages without a line here say what their next step says.
+ */
+const STAGE_PURPOSE: Record<string, string> = {
+  '02-pixel': '앱이 디자인을 게임 크기와 게임 팔레트 색으로 줄입니다. 키와 색만 보고 넘어가면 됩니다. 칸을 직접 고치는 곳은 손질 단계입니다.',
+  '03-clean': '앱이 떨어진 점, 두 겹 외곽선, 색 부스러기를 자동으로 고칩니다. 더 나빠졌으면 「정리 없이 넘기기」를 누릅니다. 칸을 직접 고치는 곳은 다음 손질 단계입니다.',
+  '04-touch': '사람이 칸을 직접 고치는 단계입니다. 「직접 고치기」를 누릅니다.',
+  [MANNEQUIN_STAGE]: '3D 모형을 그림에 겹쳐 키와 팔다리 자리를 맞춥니다. 모형의 팔다리가 그림의 팔다리 위에 있으면 확정합니다. 어긋나면 「모형 맞추기」에서 그 부위를 돌립니다.',
+  [RIG_STAGES[0]]: '모형의 관절을 그림 위에 점으로 옮깁니다. 점이 어깨, 팔꿈치, 무릎처럼 굽는 곳에 있으면 확정합니다. 어긋난 점은 편집기에서 끌어 옮깁니다.',
+  [RIG_STAGES[1]]: '관절을 따라 그림을 부위로 자릅니다. 색으로 칠한 조각이 제 몸 부분이면 확정합니다. 경계가 틀리면 편집기의 「칸 옮기기」로 칸을 넘깁니다.'
+}
+
+const JOINTS_CHECK = '점이 어깨, 팔꿈치, 무릎처럼 굽는 곳에 있으면 확정합니다. 어긋난 점은 편집기에서 끌어 옮깁니다.'
+
+export function stagePurpose(traits: StageTraits, stageId: string): string | null {
+  if (!traits.character || traits.paint || traits.scene || traits.pictureSet) return null
+  // 리뷰 11: without a 모형 the joints are placed on the 손질 picture, by the app or (직접 구성 몸) by an AI or a person.
+  if (stageId === RIG_STAGES[0] && !traits.jointsFromModel) {
+    return `${traits.aiJoints ? 'AI나 사람이' : '앱이'} 손질 그림 위에 관절을 점으로 놓습니다. ${JOINTS_CHECK}`
+  }
+  return STAGE_PURPOSE[stageId] ?? null
+}
+
+/** W60l (하 1), W66 L2: stages whose picture is drawn over (모형, 관절 lines, 부위 colours) count changed cells in the core, on the picture alone. */
+function countsInCore(stageId: string): boolean {
+  return stageId === MANNEQUIN_STAGE || (RIG_STAGES as readonly string[]).includes(stageId) || stageId.startsWith('08-parts-')
+}
+
+/** The 「다른 칸 N개」 under the picture: against the input the draft started from, a drawn-over stage takes the core's count. */
+export function changedCellCount(stageId: string, compareKind: 'version' | 'input' | null, draftChanged: number | undefined, diffLength: number | undefined): number | undefined {
+  if (compareKind === 'input' && draftChanged !== undefined && countsInCore(stageId)) return draftChanged
+  return diffLength
+}
+
+/** W66 U20: a 관절 run's result shows the joints on both pictures, the app's script run as well as the AI's. */
+export function showsJointComparison(waiting: boolean, result: Pick<RunResult, 'jointComparison'> | null, partResult: boolean): boolean {
+  return waiting && !!result?.jointComparison && !partResult
+}
+
+/**
+ * W66 U22: 「동작」 on a drawn character's stage line. It is always there (nothing moves when 부위 is confirmed) and on
+ * once the stage the game gets has a confirmed version; before that it says which stage to confirm.
+ */
+export function motionButton(exportLabel: string, exportConfirmed: boolean): { label: string; why: string | null } {
+  if (exportConfirmed) return { label: '동작', why: null }
+  return { label: `동작 · ${exportLabel} 확정 뒤`, why: `동작은 ${exportLabel}${wordJosa(exportLabel, '을', '를')} 확정한 그림으로 만듭니다. ${exportLabel}${wordJosa(exportLabel, '을', '를')} 먼저 확정해 주세요.` }
+}
+
+/** W66 U18: a drawn character's picture the same as the one it is compared with leaves nothing for 밀어 보기 and the rest. */
+export function nothingToCompare(character: boolean, count: number | undefined): boolean {
+  return character && count === 0
+}
+
+/**
+ * W66 T2-a: 「방향 그림 더하기」 is drawn when a set can be added or a block can be lifted at the asset (a 모형 for a
+ * quarter-view part character). Blocks from the game's view (옆모습 게임, a game that uses one set) are not lifted
+ * here, so the row is not drawn for them.
+ */
+export function directionsRowShown(sets: readonly string[], blocked: readonly { why: string }[]): boolean {
+  return sets.length > 0 || blocked.some(({ why }) => !/게임은 /.test(why))
+}
+
+/** W66 U14: the 정리 script's fixes in the words of 검사 설정 (떨어진 점, 둘레와 색이 다른 칸, 색 덩어리). */
+const CLEAN_WORDS: [string, string][] = [
+  ['dots', '떨어진 점'], ['outline', '두 겹 외곽선'], ['stairs', '계단 외곽선'], ['specks', '둘레와 색이 다른 칸'],
+  ['fragments', '색 덩어리'], ['closed', '외곽선 틈 메움']
+]
+
+export function cleanedWords(counts: Record<string, number> | null | undefined): string | null {
+  if (!counts) return null
+  const parts = CLEAN_WORDS.filter(([key]) => (counts[key] ?? 0) > 0).map(([key, words]) => `${words} ${counts[key]}`)
+  return parts.length ? `정리가 고친 칸: ${parts.join(' · ')}` : '정리가 고친 칸이 없습니다. 픽셀 판과 같습니다.'
+}
+
+/** W66 At1-8: a picture set's draft is the pictures brought in, not a drawing started blank. */
+export function pictureSetWords(stage: Pick<StageView, 'pictureSetSize'>): string {
+  const size = stage.pictureSetSize
+  if (!size) return '가져온 그림'
+  return `가져온 그림 · 방향 ${size.directions} · 컷 ${size.cuts}장`
+}
+
+/**
+ * W66 T3-a: a design draft that only picked another 시안 than the confirmed one says what to do with it; picking the
+ * confirmed 시안 again drops the draft (`pickInLock`). Null when there is nothing confirmed or the pick is the same.
+ */
+export function designPickWords(picked: number | null, confirmed: number | null): string | null {
+  if (picked === null || confirmed === null || picked === confirmed) return null
+  return `시안 ${picked}${josa(picked, '을', '를')} 골라 두었습니다 · 확정하거나, 그대로 두려면 확정한 시안 ${confirmed}${josa(confirmed, '을', '를')} 다시 고르세요`
+}
+
+/**
+ * W66 U22, 리뷰 2: 「동작」 needs a confirmed 판 of the stage motions are made from: 부위 when the character has a part
+ * rig (also one added after 손질 was confirmed), else 손질.
+ */
+export function motionButtonFor(stages: readonly Pick<StageView, 'def' | 'versions'>[], labels: ReadonlyMap<string, string>): { label: string; why: string | null } {
+  const from = stages.some(({ def }) => def.id === RIG_STAGES[1]) ? RIG_STAGES[1] : '04-touch'
+  return motionButton(labels.get(from) ?? (from === '04-touch' ? '손질' : '부위'), stages.some(({ def, versions }) => def.id === from && versions.length > 0))
 }

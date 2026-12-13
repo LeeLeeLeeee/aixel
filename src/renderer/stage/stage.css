@@ -891,6 +891,8 @@
 .asset-checks > summary::-webkit-details-marker { display: none; }
 .asset-checks > summary::after { content: ' ▾'; white-space: pre; }
 .asset-checks-pop { width: 560px; max-height: calc(100vh - 140px); overflow: auto; }
+.pop-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.pop-head > p { margin: 0; }
 .asset-checks-group { display: flex; flex-direction: column; gap: 4px; }
 .asset-checks-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: #e5e5e5; }
 .asset-checks-rows { display: flex; flex-wrap: wrap; gap: 2px 14px; padding-left: 8px; }

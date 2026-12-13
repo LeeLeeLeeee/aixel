@@ -1,12 +1,13 @@
 /**
  * 2판 2-1: the 05 관절 and 06 부위 stage pictures show what the stage is about, drawn the way the 모형 editor draws its
- * guide: 05 gets the bones as light lines and the joints as dark cells, 06 gets each part's cells tinted in its guide
+ * guide: 05 gets the bones as blue lines and the joints as white cells (the colours of the run comparison's joints), 06 gets each part's cells tinted in its guide
  * colour. Only the stage screen's pictures use these; the documents and the exports are not changed.
  */
 import { guideColor } from '../../../shared/mannequinModel'
 import { decodePng, type Rgba } from '../../png'
 import type { MethodContext } from '../../method'
 import type { PixelDocument, RigPartLayer, RigSkeleton } from './document'
+import type { RunRigSnapshot } from '../../../shared/runs'
 import { PREVIEW_KINDS, renderFrame, rigDrawOrder } from './render'
 
 /** The part index (in `layer.parts`) drawn on top at each cell of a cut, or -1. */
@@ -40,10 +41,12 @@ export function tintParts(picture: Rgba, owners: Int32Array, partCount: number):
   return out
 }
 
-const BONE: readonly number[] = [235, 235, 235]
-const JOINT: readonly number[] = [20, 20, 20]
+// W66 U20: the lines were light and half over the picture, so they went missing on a light picture. They are now the
+// run comparison's colours (`.joint-overlay` in stage.css), drawn whole: blue lines, white joints.
+const BONE: readonly number[] = [0x7c, 0xc8, 0xff]
+const JOINT: readonly number[] = [255, 255, 255]
 
-/** The bones as light lines (half over the picture) from each joint to its parent's, then the joints as dark cells. */
+/** The bones as blue lines from each joint to its parent's, then the joints as white cells. */
 export function drawBones(picture: Rgba, skeleton: RigSkeleton): Rgba {
   const out = { width: picture.width, height: picture.height, data: new Uint8Array(picture.data) }
   const at = (x: number, y: number): number => x >= 0 && y >= 0 && x < out.width && y < out.height ? (y * out.width + x) * 4 : -1
@@ -55,9 +58,7 @@ export function drawBones(picture: Rgba, skeleton: RigSkeleton): Rgba {
     for (let s = 1; s < steps; s++) {
       const p = at(Math.round(from.x + (bone.pivot.x - from.x) * s / steps), Math.round(from.y + (bone.pivot.y - from.y) * s / steps))
       if (p < 0) continue
-      const shown = out.data[p + 3] > 0
-      for (let c = 0; c < 3; c++) out.data[p + c] = shown ? Math.round((out.data[p + c] + BONE[c]) / 2) : BONE[c]
-      out.data[p + 3] = 255
+      out.data.set([...BONE, 255], p)
     }
   }
   for (const { pivot } of skeleton.bones) {
@@ -65,6 +66,23 @@ export function drawBones(picture: Rgba, skeleton: RigSkeleton): Rgba {
     if (p >= 0) out.data.set([...JOINT, 255], p)
   }
   return out
+}
+
+/**
+ * W66 리뷰 10: the joints of a 05 document as the stage screen draws them over its picture (`JointOverlay`, the
+ * outlined dots and lines a 관절 run's result shows), instead of baking them into the picture.
+ */
+export function jointSnapshot(doc: PixelDocument): RunRigSnapshot | null {
+  const layer = doc.layers.find((l): l is RigPartLayer => l.kind === 'rig-part')
+  const skeleton = layer?.skeleton
+  if (!layer || !skeleton?.bones.length) return null
+  return {
+    width: doc.width, height: doc.height,
+    bones: skeleton.bones.map(({ id, parent, pivot }) => ({ id, parent, pivot })),
+    ikEnds: Object.entries(skeleton.ik ?? {}).map(([id, { bones, end }]) => ({ id, boneId: bones[1], point: end })),
+    tips: skeleton.tips ?? {},
+    partCount: layer.parts.length
+  }
 }
 
 /** The stage picture of a 05 or 06 document: its first cut with the bones or the part colours, or null without a rig. */

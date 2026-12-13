@@ -288,6 +288,17 @@ export interface RunResult {
   detail?: unknown
   /** 흠 12: the AI draft's layout when the before and after previews are sheets of every cut. */
   frameSheet?: FrameSheet | null
+  /** W66 U14: cells the 정리 script fixed, by fix (`python/clean.py`: dots, outline, stairs, specks, fragments, closed …). */
+  cleaned?: CleanCounts
+}
+
+export type CleanCounts = Record<string, number>
+
+/** The 정리 counts of a script result as saved; anything else (another stage, an old result) is none. */
+export function readCleanCounts(raw: unknown): CleanCounts | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
+  const entries = Object.entries(raw).filter((entry): entry is [string, number] => typeof entry[1] === 'number')
+  return entries.length ? Object.fromEntries(entries) : null
 }
 
 // ── 받아들이기와 버리기 ────────────────────────────────────
