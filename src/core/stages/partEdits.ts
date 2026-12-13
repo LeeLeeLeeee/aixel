@@ -3,7 +3,6 @@ import type { MethodContext } from '../method'
 import { decodePng, pixelAt, type Rgba } from '../png'
 import type { PixelDocument, Point, RigPartLayer } from '../methods/pixel/document'
 import { findRigLayer, hiddenCells } from '../methods/pixel/rigChanges'
-import { partOwners } from '../methods/pixel/rigOverlay'
 
 function moveCells(layer: RigPartLayer, width: number, height: number, cells: Set<number>): void {
   for (const move of layer.moves ?? []) {
@@ -51,17 +50,36 @@ export async function countPartEdits(before: PixelDocument, after: PixelDocument
   const candidates = new Set<number>()
   moveCells(a, width, height, candidates)
   moveCells(b, width, height, candidates)
-  const moved = new Set<number>()
-  if (candidates.size) {
-    const owners = async (layer: RigPartLayer, frameId: string): Promise<Int32Array> =>
-      partOwners(layer, frameId, new Map(await Promise.all(layer.shapes.map(async (shape) => [shape.image.hash, await imageOf(shape)] as const))), width, height)
-    const [from, to] = await Promise.all([owners(a, first), owners(b, last)])
-    for (const cell of candidates) {
-      if (a.parts[from[cell]]?.id !== b.parts[to[cell]]?.id) moved.add(cell)
-    }
-  }
   const priorShapes = new Map(a.shapes.map((shape) => [shape.id, shape]))
   const currentShapes = new Map(b.shapes.map((shape) => [shape.id, shape]))
+  const moved = new Set<number>()
+  if (candidates.size) {
+    const occupiedBy = async (layer: RigPartLayer, frameId: string, shapes: typeof priorShapes): Promise<Map<string, Set<number>>> => {
+      const occupied = new Map<string, Set<number>>()
+      for (const place of layer.frames[frameId] ?? []) {
+        const shape = shapes.get(place.shapeId)
+        if (!shape) continue
+        const image = await imageOf(shape)
+        const cells = occupied.get(place.partId) ?? new Set<number>()
+        occupied.set(place.partId, cells)
+        for (let y = Math.max(0, place.y); y < Math.min(height, place.y + image.height); y++) {
+          for (let x = Math.max(0, place.x); x < Math.min(width, place.x + image.width); x++) {
+            const cell = y * width + x
+            const alpha = ((y - place.y) * image.width + x - place.x) * 4 + 3
+            if (candidates.has(cell) && image.data[alpha] !== 0) cells.add(cell)
+          }
+        }
+      }
+      return occupied
+    }
+    const [from, to] = await Promise.all([occupiedBy(a, first, priorShapes), occupiedBy(b, last, currentShapes)])
+    for (const [part, cells] of from) {
+      for (const cell of cells) if (!to.get(part)?.has(cell)) moved.add(cell)
+    }
+    for (const [part, cells] of to) {
+      for (const cell of cells) if (!from.get(part)?.has(cell)) moved.add(cell)
+    }
+  }
   const priorPlaces = new Map((a.frames[first] ?? []).map((place) => [place.partId, place]))
   let hidden = 0
   for (const place of b.frames[last] ?? []) {

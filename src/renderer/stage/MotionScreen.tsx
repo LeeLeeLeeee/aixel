@@ -6,7 +6,7 @@ import { useMotionNext } from './MotionNext'
 import { lastSentText, sentText } from '../../shared/api'
 import { SentNext } from '../common/SentNext'
 import type { PictureSetPick } from '../../shared/assetInputs'
-import { isPictureRigIssue, motionFileNameBad, RIG_CUTS_TEXT, TEMPLATE_BUILD, type MotionDraftRecord, type MotionSummary, type ModelMotionConflict, type ModelMotionRequest, type MotionList, type MotionPlan, type MotionPose, type MotionRequest, type MotionView, type RigMotionIssueCell } from '../../shared/motions'
+import { isPictureRigIssue, motionFileNameBad, RIG_CUTS_TEXT, TEMPLATE_BUILD, type MotionDraftRecord, type MotionSummary, type ModelMotionConflict, type ModelMotionRequest, type MotionList, type MotionPlan, type MotionPose, type MotionRequest, type MotionView, type PickJob, type RigMotionIssueCell } from '../../shared/motions'
 import { runNeedsLogin, RUN_TOOL_LABELS, type RunTask, type RunTool, type RunView, type RunWorker } from '../../shared/runs'
 import { DIRECTION_WORDS, directionPartsLabel, RIG_STAGES, type Direction, type RigMotionPlan, type RigPose } from '../../shared/rig'
 import { partLabel } from '../../shared/partNames'
@@ -86,7 +86,9 @@ export function MotionScreen(props: Props): React.JSX.Element {
   const focus = useFocusCount()
   const refresh = (): void => setRevision((value) => value + 1)
   const next = useMotionNext({ root, assetId, runs, list, stageId, onOpen, onChanged: refresh })
-  const activeBuild = !stageId && list?.pick?.jobs.find(({ name }) => name === activeBuildName)
+  const jobs = list?.pick?.jobs
+  const activeBuild = !stageId && (jobs?.find(({ name }) => name === activeBuildName) ??
+    jobs?.reduce<PickJob | null>((last, job) => !last || job.startedAt > last.startedAt ? job : last, null))
   const openMotion = list?.motions.find((motion) => motion.stageId === stageId)
   const hereName = openMotion ? motionName(openMotion) : activeBuild ? activeBuild.name : null
   const todos = useCharacterTodos({ root, assetId, current: stageId ?? (activeBuild ? activeBuild.stages.map(({ stageId }) => stageId) : null), runs, revision })

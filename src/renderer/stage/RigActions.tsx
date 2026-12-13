@@ -235,7 +235,10 @@ export function useRigActions({
                 <button key={id} type="button" className="pill" aria-pressed={hiddenParts.includes(id)}
                   onPointerEnter={() => onPartHover(id)} onPointerLeave={() => onPartHover(null)}
                   onFocus={() => onPartHover(id)} onBlur={() => onPartHover(null)}
-                  onClick={() => setHiddenParts((list) => list.includes(id) ? list.filter((item) => item !== id) : [...list, id])}>
+                  onClick={() => {
+                    setRequest(null)
+                    setHiddenParts((list) => list.includes(id) ? list.filter((item) => item !== id) : [...list, id])
+                  }}>
                   {color ? <span aria-hidden="true" className="part-guide-dot" style={{ backgroundColor: color }} /> : null}
                   {partLabel(id)}
                 </button>
@@ -273,6 +276,7 @@ export function useRigActions({
                   onClick={() => void runRigJob({ job: currentRequest.job, parts: currentRequest.job === 'draw-hidden' ? partsToDraw : [lookPart] })}>
                   {workerLabel({ type: 'cli', choice: pickedWorker.choice })}에 요청 보내기
                 </button>
+                <button type="button" className="btn" disabled={busy} onClick={() => setRequest(null)}>취소</button>
               </div>
               {requestWhy ? <p className="hint hint-warn">{requestWhy}</p> : null}
             </fieldset>

@@ -18,6 +18,8 @@ import { createKindAsset } from '../../src/core/stages/kinds'
 import { createModelMotion } from '../../src/core/stages/modelMotion'
 import { readMotion, readRigMotionChecks, recordMotionReview, recordRigMotionChecks } from '../../src/core/stages/motions'
 import { pixelDocument } from '../../src/core/stages/pictures'
+import { setAssetFinish } from '../../src/core/stages/state'
+import { FINISH_OFF } from '../../src/shared/finish'
 import { MANNEQUIN_STAGE } from '../../src/shared/mannequin'
 import type { PaintDocument, PaintStageId } from '../../src/shared/paint'
 import { partLabel } from '../../src/shared/partNames'
@@ -28,6 +30,7 @@ const pythonPath = process.env.AIXEL_TEST_PYTHON
 test.skip(!pythonPath, 'AIXEL_TEST_PYTHON needs Pillow and NumPy')
 
 const CHARACTER_NAME = '모형 두발'
+const FIRST_JOINTS_NAME = '확정 전 첫 관절'
 const PROP_NAME = '가장자리 등불'
 const MOTION_NAME = '무게 확인'
 const PLAN_PROBLEM = '시험 움직임의 몸 중심이 받칠 발을 벗어납니다.'
@@ -36,9 +39,12 @@ const STRIDE = {
   'leg_l_lo.bend': 15, 'leg_r_lo.bend': 15
 }
 
-async function createRigCharacter(lib: Library, temp: string) {
+async function createRigCharacter(lib: Library, temp: string, { name = CHARACTER_NAME, confirmJoints = true }: {
+  name?: string
+  confirmJoints?: boolean
+} = {}) {
   const { asset } = await createCharacter(lib.root, {
-    name: CHARACTER_NAME, request: '오른쪽을 보는 사람', gameId: null, partRig: 'biped', mannequin: true
+    name, request: '오른쪽을 보는 사람', gameId: null, partRig: 'biped', mannequin: true
   })
   const target = (stageId: string) => ({ root: lib.root, assetId: asset.meta.assetId, stageId })
   const silhouette = blankImage(64, 64)
@@ -68,6 +74,7 @@ async function createRigCharacter(lib: Library, temp: string) {
       target: target(id), worker: { type: 'app', job: 'script', name: '관절' }, task: { kind: 'stage' }, seenDraftHash: null
     }, { pythonPath })
     await acceptPixelStage(prepared, await runPixelStage(prepared, join(temp, id)), `r-${id}`)
+    if (!confirmJoints && id === '05-joints') break
     await confirmStage(target(id), (await openStage(target(id))).draft!.documentHash)
   }
   return asset
@@ -106,6 +113,7 @@ test('C 검사 설정 · 그림 가장자리, 부위 검토, 모형 동작', asy
     const lib = await createLibrary(join(temp, 'lib'), '검사 설정 C 시험')
     await createPaintProp(lib)
     const asset = await createRigCharacter(lib, temp)
+    const firstJointsAsset = await createRigCharacter(lib, join(temp, 'first'), { name: FIRST_JOINTS_NAME, confirmJoints: false })
     const assetTarget = { root: lib.root, assetId: asset.meta.assetId }
     const rigTarget = { ...assetTarget, stageId: '06-parts' }
     const parts = new StageStore<PixelDocument>(asset, rigTarget.stageId)
@@ -133,7 +141,7 @@ test('C 검사 설정 · 그림 가장자리, 부위 검토, 모형 동작', asy
     await writeFile(join(userData, 'stage-settings.json'), JSON.stringify({ pythonPath, agyDraw: false }))
     const bin = join(temp, 'bin')
     await mkdir(bin)
-    // Keep the rejected IPC requests local even if the AI check starts a run.
+    // All part requests stay local, even when a send succeeds.
     await writeFile(join(bin, 'codex'), '#!/bin/sh\nexit 1\n', { mode: 0o755 })
     const app = await electron.launch({
       args: ['.', `--user-data-dir=${userData}`],
@@ -174,23 +182,54 @@ test('C 검사 설정 · 그림 가장자리, 부위 검토, 모형 동작', asy
         await expect(page.getByText('크기 맞춤에서 그림이 가장자리에 닿음', { exact: true })).toBeVisible()
       })
 
-      await test.step('손질의 한 칸을 나란히 보기와 겹쳐 보기에서 표시한다', async () => {
+      await test.step('판 비교의 두 그림에 달라진 칸을 표시하고 단추 자리를 유지한다', async () => {
         const touch = new StageStore<PixelDocument>(asset, '04-touch')
         const { document } = await touch.readDraft()
+        const pixel = new StageStore<PixelDocument>(asset, '02-pixel')
+        await pixel.createDraft(document, 'human')
+        await pixel.commitVersion('human')
         const edit: CellsChange = {
           type: 'cells', layerId: document.layers[0].id, frameId: document.frames[0].id,
           cells: [{ x: 0, y: 0, before: null, after: document.palette[0].slice(0, 7) }]
         }
-        await touch.saveEdit({ author: 'human', baseHash: documentHash(document), changes: [edit] })
+        for (const store of [pixel, touch]) {
+          await store.saveEdit({ author: 'human', baseHash: documentHash(document), changes: [edit] })
+        }
+        await pixel.commitVersion('human')
+        await setAssetFinish(assetTarget, { ...FINISH_OFF, outline: { neighbors: 4, color: document.palette.at(-1)! } })
         await btn('라이브러리').click()
         await btn(CHARACTER_NAME).click()
-        await page.locator('button.strip-box[title="손질"]').click()
-        await btn('나란히').click()
-        await expect(page.locator('.pic-summary')).toContainText('다른 칸 1개')
         const show = btn('다른 칸 보기')
         const marks = page.locator('canvas.pic-cell-marks')
+        await page.locator('button.strip-box[title="픽셀"]').click()
+        await expect(show).toBeDisabled()
+        const toolbar = page.locator('.pic-summary').locator('..')
+        const backgroundLeft = async () => {
+          const [bar, background] = await Promise.all([toolbar.boundingBox(), btn('밝은').boundingBox()])
+          return background!.x - bar!.x
+        }
+        const unavailable = await backgroundLeft()
+        await page.getByRole('button', { name: /^1판 처음 판/ }).click()
+        await btn('1배 나란히').click()
+        await expect(show).toBeEnabled()
         await show.click()
-        await expect(marks).toBeVisible()
+        await expect(marks).toHaveCount(2)
+        // The active comparison label can change with the version. Measure a return to the same label.
+        await btn('지금 그림').click()
+        await expect(show).toBeDisabled()
+        expect(await backgroundLeft()).toBe(unavailable)
+
+        await page.locator('button.strip-box[title="손질"]').click()
+        await btn('외곽선 입히기 전').click()
+        await expect(show).toBeDisabled()
+        const before = await backgroundLeft()
+        await btn('나란히').click()
+        await expect(page.locator('.pic-summary')).toContainText('다른 칸 1개')
+        expect(await backgroundLeft()).toBe(before)
+        await show.click()
+        await expect(marks).toHaveCount(2)
+        await btn('외곽선 입힌 뒤').click()
+        await expect(page.locator('.pic-summary')).toContainText('다른 칸 3개')
         await btn('겹쳐 보기').click()
         await expect(show).toHaveAttribute('aria-pressed', 'true')
         await expect(marks).toBeVisible()
@@ -208,10 +247,11 @@ test('C 검사 설정 · 그림 가장자리, 부위 검토, 모형 동작', asy
         await lookRow.click()
         const retry = btn('이 부위만 다시')
         await expect(retry).toBeVisible()
-        const runCount = () => page.evaluate(async ({ root, assetId }) => {
+        const assetRuns = () => page.evaluate(async ({ root, assetId }) => {
           const { aixelRuns } = globalThis as unknown as { aixelRuns: AixelRunsApi }
-          return (await aixelRuns.assetRuns(root, assetId)).length
+          return aixelRuns.assetRuns(root, assetId)
         }, assetTarget)
+        const runCount = async () => (await assetRuns()).length
         const before = await runCount()
         const hiddenParts = page.getByRole('group', { name: '가려진 곳을 그릴 부위' })
         const guide = (await openStage(rigTarget)).partGuide!.find(({ spans }) => spans.length)!
@@ -224,12 +264,35 @@ test('C 검사 설정 · 그림 가장자리, 부위 검토, 모형 동작', asy
         await part.click()
         await btn('가려진 곳 그리기').click()
         const request = page.getByRole('group', { name: '부위 AI 요청 확인' })
+        const cancel = request.getByRole('button', { name: '취소', exact: true })
+        const send = request.getByRole('button', { name: /^Codex에 요청 보내기$/ })
         await expect(request).toContainText(name)
-        await expect(request.getByRole('button', { name: /에 요청 보내기/ })).toBeVisible()
+        await expect(send).toBeVisible()
+        await expect(cancel).toBeVisible()
+        await cancel.click()
+        await expect(request).toHaveCount(0)
+        await btn('가려진 곳 그리기').click()
+        const otherId = layer.parts.find(({ id, role }) => id !== guide.id && role !== 'fx')!.id
+        await part.click()
+        await hiddenParts.getByRole('button', { name: partLabel(otherId), exact: true }).click()
+        await expect(request).toHaveCount(0)
+        expect(await runCount()).toBe(before)
+        await btn('가려진 곳 그리기').click()
+        await expect(request).toContainText(partLabel(otherId))
         expect(await runCount()).toBe(before)
         await retry.click()
         await expect(request).toContainText('검토 지적 고치기')
+        await cancel.click()
+        await expect(request).toHaveCount(0)
+        await retry.click()
         expect(await runCount()).toBe(before)
+        await expect(send).toBeEnabled()
+        await send.evaluate((button: HTMLButtonElement) => { button.click(); button.click() })
+        await expect(request).toHaveCount(0)
+        await expect.poll(async () => (await assetRuns()).at(0)?.state).toBe('failed')
+        expect(await assetRuns()).toMatchObject([{ task: { rig: { job: 'fix-look', parts: [partId] } } }])
+        await expect(retry).toBeEnabled()
+        await retry.click()
         await turnOff(/^부위 검토/)
         await expect(review).toBeDisabled()
         await expect(retry).toHaveCount(0)
@@ -251,9 +314,12 @@ test('C 검사 설정 · 그림 가장자리, 부위 검토, 모형 동작', asy
         expect(attempt.runsAfter).toBe(attempt.runsBefore)
 
         await btn('가려진 곳 그리기').click()
-        expect(await runCount()).toBe(before)
-        await request.getByRole('button', { name: /^Codex에 요청 보내기$/ }).click()
-        await expect.poll(runCount).toBe(before + 1)
+        expect(await runCount()).toBe(before + 1)
+        await send.click()
+        await expect.poll(runCount).toBe(before + 2)
+        expect(await assetRuns()).toContainEqual(expect.objectContaining({
+          task: expect.objectContaining({ rig: { job: 'draw-hidden', parts: [otherId] } })
+        }))
       })
 
       await test.step('동작에서 몸 중심 알림을 숨기고 확정한 판에 설정을 남긴다', async () => {
@@ -290,12 +356,23 @@ test('C 검사 설정 · 그림 가장자리, 부위 검토, 모형 동작', asy
       })
 
       await test.step('관절 끝 이동과 뒤 단계가 사용한 판을 표시한다', async () => {
-        const joints = new StageStore<PixelDocument>(asset, '05-joints')
-        const { document } = await joints.readDraft()
-        const rig = document.layers.find((layer) => layer.kind === 'rig-part')!
-        const [id, { end }] = Object.entries(rig.skeleton!.ik)[0]
-        const changes = setJoints(document, rig.id, { ends: { [id]: { before: end, after: { x: end.x + 1, y: end.y } } } })
-        await joints.saveEdit({ author: 'human', baseHash: documentHash(document), changes })
+        for (const owner of [firstJointsAsset, asset]) {
+          const joints = new StageStore<PixelDocument>(owner, '05-joints')
+          const { document } = await joints.readDraft()
+          const rig = document.layers.find((layer) => layer.kind === 'rig-part')!
+          const [id, { end }] = Object.entries(rig.skeleton!.ik)[0]
+          const changes = setJoints(document, rig.id, { ends: { [id]: { before: end, after: { x: end.x + 1, y: end.y } } } })
+          await joints.saveEdit({ author: 'human', baseHash: documentHash(document), changes })
+        }
+        await btn('라이브러리').click()
+        await btn(FIRST_JOINTS_NAME).click()
+        await page.locator('button.strip-box[title="관절"]').click()
+        await expect(page.locator('.versions .ver-static')).toContainText('옮긴 관절 1개')
+        await expect(btn('나란히')).toBeEnabled()
+        await btn('나란히').click()
+        await expect(page.locator('.joint-was')).toHaveCount(1)
+        await expect(page.locator('.joint-moved')).toHaveCount(1)
+        await btn('라이브러리').click()
         await btn(CHARACTER_NAME).click()
         await page.locator('button.strip-box[title="관절"]').click()
         await expect(page.locator('.pic-summary')).toContainText('옮긴 관절 1개')

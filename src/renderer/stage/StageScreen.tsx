@@ -422,11 +422,13 @@ export function StageBody(p: BodyProps): React.JSX.Element {
   const size = useImageSize(shownPreview)
   // W65: the size of the confirmed version, offered first among the 그림 칸 크기 chips of a 처음부터 다시.
   const latestSize = useImageSize(latest?.preview ?? null)
-  const diff = useDiffCells(traits.paint || scene ? null : comparePreview, stage.draft?.preview ?? latest?.preview ?? null)
-  const diffSpans = useMemo(() => diff && showDiff ? cleanCellSpans(diff) : [], [diff, showDiff])
   // M14b: previews of pictures that go to the game show 「마무리 후」 unless 「마무리 전」 is chosen; checks stay on the drawn picture.
   const finishFrame = stage.frameSheet ? { width: stage.frameSheet.width, height: stage.frameSheet.height } : undefined
   const [finishedShown, finishedCompare] = useFinishedPictures([shownPreview, comparePreview], stage.finish, finishFrame)
+  const beforeDiff = finishedCompare ?? comparePreview
+  const afterDiff = activeTile ? stage.draft?.preview ?? latest?.preview ?? null : finishedShown ?? shownPreview
+  const diff = useDiffCells(traits.paint || scene ? null : beforeDiff, afterDiff)
+  const diffSpans = useMemo(() => diff && showDiff ? cleanCellSpans(diff) : [], [diff, showDiff])
   const finishedDirections = useFinishedPictures(stage.directionPictures?.map(({ preview }) => preview) ?? [], stage.finish)
   const finishedCompared = useFinishedPictures(comparedPictures?.map(({ preview }) => preview) ?? [], stage.finish)
   const shownDirections = stage.directionPictures?.map((d, i) => ({ ...d, preview: finishedDirections[i] ?? d.preview })) ?? null
@@ -799,11 +801,11 @@ export function StageBody(p: BodyProps): React.JSX.Element {
   // W60l (하 1), W66 L2: 모형, 관절 and 부위 pictures are drawn over; against the input the core's count (the picture only) is the one.
   const cellCount = changedCellCount(stage.def.id, compare?.kind ?? null, stage.draft?.changedCells, diff?.length)
   const shownRig = (stage.draft ? stage.draft.rig : latest?.rig) ?? null
-  const comparedRig = compareVersionRow?.rig ?? null
+  const comparedRig = compare?.kind === 'input' ? stage.draft?.startRig ?? null : compareVersionRow?.rig ?? null
   const comparedMoves = comparedRig ? movedJoints(comparedRig, shownRig) : NO_MOVES
   const draftBaseRig = startedFrom?.stageId === stage.def.id
     ? stage.versions.find(({ version, documentHash }) => version === startedFrom.version && documentHash === startedFrom.hash)?.rig
-    : latest?.rig
+    : latest?.rig ?? stage.draft?.startRig
   const draftMoves = draftBaseRig && stage.draft?.rig ? movedJoints(draftBaseRig, stage.draft.rig).size : 0
   const partDraftWords = partEditWords(stage.partEdits?.draft)
   const partCompareWords = compare?.kind === 'version' ? partEditWords(stage.partEdits?.versions[compare.version]) : partDraftWords
@@ -969,8 +971,8 @@ export function StageBody(p: BodyProps): React.JSX.Element {
       )
     }
     if (ordinaryPair && pairWanted) {
-      return pair({ before: finishedCompare ?? comparePreview, after: finishedShown ?? shownPreview, beforeLabel: compareLabel,
-        afterLabel: `${stage.draft ? '작업본' : `${latest?.version}판`}${scenePreviewWords ? ` · ${scenePreviewWords}` : ''}`, marks: diffMark ? [...checkMarks, diffMark] : checkMarks, marksAboveCompare: !!chosenCleanup || !!diffMark,
+      return pair({ before: beforeDiff, after: afterDiff, beforeLabel: compareLabel,
+        afterLabel: `${stage.draft ? '작업본' : `${latest?.version}판`}${scenePreviewWords ? ` · ${scenePreviewWords}` : ''}`, marks: checkMarks, changes: diffMark ?? undefined, marksAboveCompare: !!chosenCleanup || !!diffMark,
         pixelPlacement: compare?.kind === 'input' ? align01(startedFrom?.stageId, stage.draft?.startPreview ?? shownPreview) : null,
         beforeOverlay: jointsOver(comparedRig, comparedMoves, 'before'), afterOverlay: partOverlay ?? jointsOver(shownRig, comparedMoves) })
     }
@@ -1597,10 +1599,8 @@ export function StageBody(p: BodyProps): React.JSX.Element {
                     겹쳐 보기
                   </button>
                 </div>
-                {canMarkDiff ? (
-                  <button type="button" className="btn btn-sm" disabled={!pairWanted} aria-pressed={pairWanted && showDiff}
-                    onClick={() => setShowDiff((on) => !on)}>다른 칸 보기</button>
-                ) : null}
+                <button type="button" className="btn btn-sm" disabled={!canMarkDiff || !pairWanted} aria-pressed={canMarkDiff && pairWanted && showDiff}
+                  onClick={() => setShowDiff((on) => !on)}>다른 칸 보기</button>
                 <span className="hint">배경</span>
                 <div className="seg">
                   <button type="button" aria-pressed={backdrop === 'dark'} onClick={() => setBackdrop('dark')}>

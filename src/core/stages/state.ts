@@ -658,18 +658,23 @@ async function needsFirstRun(ctx: StageContext, versions: number, draft: PixelDo
 /** M26 C 리뷰 2: draft start previews, by stage folder and draft creation (a new attempt gets a new time). */
 const startPreviews = new Map<string, string>()
 
-/** The draft as it started, before every edit in its history; null when the history cannot be walked back. */
+/** The draft as it started, before every edit in its history. */
+async function draftStart(stage: StageStore<PixelDocument>, draft: DraftFile<PixelDocument>): Promise<PixelDocument | null> {
+  let start = draft.document
+  let steps = 0
+  for await (const doc of stage.earlierDocuments(draft)) {
+    start = doc
+    steps++
+  }
+  return steps === draft.history.done.length ? start : null
+}
+
 async function startPreview(ctx: StageContext, draft: DraftFile<PixelDocument>): Promise<string | null> {
   const key = `${ctx.asset.dir}\0${ctx.id}\0${draft.createdAt}`
   const known = startPreviews.get(key)
   if (known) return known
-  let start: PixelDocument | null = null
-  let steps = 0
-  for await (const doc of store(ctx).earlierDocuments(draft)) {
-    start = doc
-    steps++
-  }
-  if (!start || steps !== draft.history.done.length) return null
+  const start = await draftStart(store(ctx), draft)
+  if (!start) return null
   const url = await preview(ctx.asset, start)
   startPreviews.set(key, url)
   return url
@@ -769,18 +774,17 @@ async function viewUnheld(ctx: StageContext): Promise<StageView> {
   // 2판 2-1: 06 부위 shows its part colours on the picture. W66 리뷰 10: 05 관절 sends its joints (`rig`) for the
   // screen to draw over the picture as a 관절 run's result is drawn, so the picture itself stays plain.
   const method = { blobs: ctx.asset.blobs }
+  const firstJoints = ctx.id === JOINTS && !latest && ready ? await draftStart(stage, ready) : null
   const partPicture = ctx.id === PARTS && subject ? await rigPartPicture(subject, method, true) : null
   const partEdits = ctx.id === PARTS && subject ? {
     draft: null as Awaited<ReturnType<typeof countPartEdits>>,
     versions: {} as NonNullable<StageView['partEdits']>['versions']
   } : undefined
   if (partEdits && subject) {
-    const pinned = origin?.startedFrom
-    let base = pinned?.stageId === PARTS ? (await readPinned(ctx.asset, pinned)).document : null
-    if (!base && ready?.history.done.length) {
-      for await (const doc of stage.earlierDocuments(ready)) base = doc
+    if (ready) {
+      const base = startedFrom?.stageId === PARTS ? (await readPinned(ctx.asset, startedFrom)).document : await draftStart(stage, ready)
+      if (base) partEdits.draft = await countPartEdits(base, ready.document, method)
     }
-    if (base) partEdits.draft = await countPartEdits(base, subject, method)
     await Promise.all(versions.slice(-3).map(async (version) => {
       if (version.documentHash === (hash ?? latest?.documentHash)) return
       const counts = await countPartEdits(version.document, subject, method)
@@ -814,6 +818,7 @@ async function viewUnheld(ctx: StageContext): Promise<StageView> {
     // confirm, not the confirmed one: the screen reads this, not the document hash alone.
     draft: ready && hash ? {
       documentHash: hash, matchesLatest: matchesLatest && !!latest && hashJson(latest.inputs) === hashJson(origin?.inputs ?? latest.inputs), startedFrom, changedCells: changed, preview: await picture(ready.document), ...jointRig(ready.document),
+      ...(firstJoints ? { startRig: jointSnapshot(firstJoints) } : {}),
       ...ctx.id === PIXEL && startedFrom?.stageId === DESIGN && ready.history.done.length ? { startPreview: await startPreview(ctx, ready) } : {}
     } : null,
     finish: await finishPreviewFor(ctx.asset, ctx.id, subject ?? null),

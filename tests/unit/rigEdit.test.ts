@@ -19,6 +19,7 @@ import { documentHash, StageStore } from '../../src/core/stage'
 import { EditorSession, type RigTurner } from '../../src/main/editorService'
 import { stageContext } from '../../src/core/stages/character'
 import { listCharacterTodos } from '../../src/core/stages/characterTodos'
+import { countPartEdits } from '../../src/core/stages/partEdits'
 import { confirmMotion, createMotion, openMotion, readMotion, readRigMotionChecks, recordMotionReview, recordRigMotionChecks, settingsPath } from '../../src/core/stages/motions'
 import { writeJsonAtomic } from '../../src/core/fsx'
 import { openStage, saveStageArtifacts, setOutline } from '../../src/core/stages/state'
@@ -140,6 +141,30 @@ describe('rig AI tools', () => {
 
     const opened = await openStage({ root: lib.root, assetId, stageId: '06-parts' })
     expect(opened.partEdits?.draft).toEqual({ moved: 1, hidden: 1, points: 1 })
+
+    await stage.commitVersion('human')
+    const target = { root: lib.root, assetId, stageId: '06-parts' }
+    const confirmed = await openStage(target)
+    expect(confirmed.draft?.startedFrom?.version).toBe(1)
+    expect(confirmed.partEdits?.draft).toEqual({ moved: 0, hidden: 0, points: 0 })
+
+    const afterConfirm = (await stage.readDraft()).document
+    const nextMove = await moveCells(afterConfirm, { blobs: stage.asset.blobs }, rig.id, 'f1', 'torso', [{ x: 2, y: 2, from: 'arm_near_up' }])
+    await stage.saveEdit({ author: 'human', baseHash: documentHash(afterConfirm), changes: nextMove })
+    expect((await openStage(target)).partEdits?.draft).toEqual({ moved: 1, hidden: 0, points: 0 })
+  })
+
+  it('ignores front-to-back order at an overlapping cell with a recorded move', async () => {
+    const { stage } = await rigAsset('06-parts', 'biped')
+    const draft = (await stage.readDraft()).document
+    const rig = await rigLayer(stage)
+    // A legacy rectangular move includes this overlapping cell in its recorded box.
+    const withMove = { ...rig, moves: [{ part: 'torso', from: 'arm_near_up', box: [2, 2, 2, 3] as [number, number, number, number] }] }
+    const before = { ...draft, layers: [withMove] }
+    await stage.replaceDraft(before, 'human', { inputs: [], startedFrom: null }, await stage.readDraft())
+    await stage.saveEdit({ author: 'human', baseHash: documentHash(before), changes: reorderParts(before, rig.id, 'f1', 'arm_near_up', 0, 'all') })
+    const after = (await stage.readDraft()).document
+    expect(await countPartEdits(before, after, { blobs: stage.asset.blobs })).toEqual({ moved: 0, hidden: 0, points: 0 })
   })
 
   it('says rig_pose needs the rig build when the app has not given one', async () => {

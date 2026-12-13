@@ -254,16 +254,18 @@ export function Slider({ before, after, beforeLabel, afterLabel, marks, marksAbo
 
 export type CompareMode = 'wipe' | 'split' | '1x' | 'overlay'
 
-export function PicturePair({ mode, opacity, caption = null, ...pair }: Pair & {
+export function PicturePair({ mode, opacity, caption = null, changes, ...pair }: Pair & {
   mode: CompareMode
   opacity: number
   caption?: string | null
+  changes?: Mark
 }): React.JSX.Element {
-  if (mode === 'wipe' || mode === 'overlay') return <Slider {...pair} opacity={mode === 'overlay' ? opacity : undefined} />
+  const rightMarks = changes ? [...pair.marks, changes] : pair.marks
+  if (mode === 'wipe' || mode === 'overlay') return <Slider {...pair} marks={rightMarks} opacity={mode === 'overlay' ? opacity : undefined} />
   const oneToOne = mode === '1x'
   return <SideBySide left={pair.before} right={pair.after}
     leftLabel={`${pair.beforeLabel}${oneToOne ? ' · 1배' : ''}`} rightLabel={`${pair.afterLabel}${oneToOne ? ' · 1배' : ''}`}
-    leftMarks={[]} rightMarks={pair.marks} leftOverlay={pair.beforeOverlay} rightOverlay={pair.afterOverlay}
+    leftMarks={changes ? [changes] : []} rightMarks={rightMarks} leftOverlay={pair.beforeOverlay} rightOverlay={pair.afterOverlay}
     backdrop={pair.backdrop} caption={caption} oneToOne={oneToOne} />
 }
 

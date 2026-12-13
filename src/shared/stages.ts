@@ -450,6 +450,8 @@ export interface StageView {
     documentHash: string
     /** W66 리뷰 10: 05 관절 only: the joints the screen draws over `preview`. */
     rig?: RunRigSnapshot | null
+    /** The joints generated before editing the first 05 draft. */
+    startRig?: RunRigSnapshot | null
     /** The version of this stage or the input version it started from (작업본 · 03 정리 v2에서 시작). */
     startedFrom: InputVersionRef | null
     matchesLatest?: boolean

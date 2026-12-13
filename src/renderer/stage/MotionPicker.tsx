@@ -173,7 +173,7 @@ export function MotionPicker({ root, assetId, pick, motions, runs, onStage, onOp
   onOpen: (stageId: string) => void
   onOpenDoc: (id: string) => void
   onChanged: () => void
-  onActiveBuild: (name: string | null) => void
+  onActiveBuild: (name: string) => void
 }): React.JSX.Element {
   const { fit, canvas } = pick
   const weapon = !!pick.weapon
@@ -327,7 +327,6 @@ export function MotionPicker({ root, assetId, pick, motions, runs, onStage, onOp
 
   const pickCard = (next: Card): void => {
     if (next.problem || fewPartsFit(next)) setOthersOpen(true)
-    onActiveBuild(null)
     setChoice(next.choice)
     setNameOverride(null)
     setCutIndex(0)
