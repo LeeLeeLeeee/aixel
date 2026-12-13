@@ -94,6 +94,19 @@ describe('모형 단계 (M10a)', () => {
     expect(after.rest['torso.bend']).toBe(40)
     expect(after.joints.arm_l_up).toEqual({ x: 0.02, y: -0.01, z: 0 })
 
+    const raised = { ...after, rest: { ...after.rest, 'root.y': 0.15 } }
+    await store.applyEdit({ author: 'human', reason: '자세 옮기기', baseHash: documentHash(edited), changes: mannequinChanges(edited, fitEdits(after, raised)) })
+    const raisedDoc = (await store.readDraft()).document
+    const resizedHead = { ...raised, body: { ...raised.body, head: 0.2 } }
+    const bodyEdits = fitEdits(raised, resizedHead)
+    expect(bodyEdits.map(({ path }) => path)).toEqual([['body', 'head']])
+    await store.applyEdit({ author: 'human', reason: '체형', baseHash: documentHash(raisedDoc), changes: mannequinChanges(raisedDoc, bodyEdits) })
+    const resizedDoc = (await store.readDraft()).document
+    expect(mannequinLayer(resizedDoc)!.layer.mannequin).toEqual(resizedHead)
+    const [bodyEdit, rootEdit] = (await store.readDraft()).history.done.slice(-2).reverse()
+    await store.undoEdit({ id: bodyEdit, baseHash: documentHash(resizedDoc), author: 'human' })
+    await store.undoEdit({ id: rootEdit, baseHash: documentHash(raisedDoc), author: 'human' })
+
     // 되돌리기 brings the saved values back, 다시 하기 the edit.
     const [id] = (await store.readDraft()).history.done.slice(-1)
     await store.undoEdit({ id, baseHash: documentHash(edited), author: 'human' })

@@ -178,6 +178,24 @@ describe('rig motion checks', () => {
 })
 
 describe('editor rig screen', () => {
+  it('shows the pinned part setup beside the points even after a newer setup is confirmed', async () => {
+    const { lib, assetId, stage: setup } = await rigAsset('06-parts', 'biped')
+    const initial = await setup.commitVersion('human')
+    const { stageId } = await createMotion({ root: lib.root, assetId }, { name: '걷기', description: '한 걸음 걷습니다.', frameCount: 1, loop: false })
+    const stage = new StageStore<PixelDocument>(await openAsset(lib, assetId), stageId)
+    const { source } = await readMotion(stage)
+    await stage.createDraft(initial.document, 'tool:test', { inputs: [source], startedFrom: source })
+    await edit(setup, (doc) => reorderParts(doc, 'rig', 'f1', 'arm_near_up', 0, 'all'))
+    await setup.commitVersion('human')
+
+    const { rig } = await (await EditorSession.open(lib.root, assetId, stageId)).view()
+    const reference = rig?.reference
+    if (!reference) throw new Error('no reference picture')
+    expect([reference.width, reference.height]).toEqual([6, 6])
+    const image = decodePng(Buffer.from(reference.png.split(',')[1], 'base64'))
+    expect(pixelAt(image, 2, 2)).toBe(LIGHT)
+  })
+
   it('reorders one cut or every cut as one undoable edit', async () => {
     const { lib, assetId, stage } = await rigAsset('06-parts', 'biped')
     const source = (await stage.readDraft()).document

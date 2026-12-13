@@ -18,7 +18,7 @@ import {
   EASES, EASE_WORDS, MS_LIMIT, WEAPON_ANGLE_LIMIT, copyToOtherSide, cutPose, cutStarts, flipPose, motionLength, newCutId, otherSideLabel, previewFit,
   type MotionDoc, type MotionWave, type PoseEntry, type PoseSetDoc
 } from '../../shared/mannequinMotion'
-import { cutRgba, sheetFrame } from '../../shared/mannequinSheet'
+import { cutRgba, motionForSheet, sheetFrame } from '../../shared/mannequinSheet'
 import { followsValues, remadeMotion, templateById, valueLine } from '../../shared/motionTemplates'
 import { EditorHeader } from '../editor/Editor'
 import { OnOff } from '../scene/SceneFields'
@@ -248,11 +248,23 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, onBack }: {
   const keyNow = useRef({ kept: shown, cellsPerUnit: null as number | null })
   keyNow.current = { kept: shown, cellsPerUnit: motion?.rootYCells ? rootCellsPerUnit(baseFit) : null }
   // One canvas for every cut (or every pose of the set): playing or picking never resizes the guide.
-  const allPoses = useMemo(() => motion ? motion.cuts.map((_, i) => motionPose(baseFit, motion, i)) : poseSet ? poseSet.poses.map((p) => p.pose) : [{}], [baseFit, motion, poseSet])
+  const canvas = previewModel?.canvas ?? null
+  const allPoses = useMemo(() => {
+    if (!motion) return poseSet ? poseSet.poses.map((p) => p.pose) : [{}]
+    const onSheet = motionForSheet(motion, baseFit, canvas)
+    return onSheet.cuts.map((_, i) => motionPose(baseFit, onSheet, i))
+  }, [baseFit, motion, poseSet, canvas])
+  const guidePose = useMemo(() => {
+    if (!motion) return sampled
+    if (!preview) return allPoses[cutIndex] ?? sampled
+    if (!canvas || !cut) return sampled
+    const editing = { ...motion, keys: { ...motion.keys, [cut.id]: { pose: preview, ease } } }
+    return motionPose(baseFit, motionForSheet(editing, baseFit, canvas), cutIndex)
+  }, [motion, sampled, preview, allPoses, cutIndex, canvas, cut, ease, baseFit])
   // A character's 모형 keeps its 04 canvas in every view. The frame depends on the poses only, not on the cut shown,
   // so playback does not work it out again for every cut.
-  const sampledPreview = preview ? sampled : null
-  const frame = useMemo(() => sheetFrame(baseFit, sampledPreview ? [...allPoses, sampledPreview] : allPoses, previewModel?.canvas ?? null, ground), [baseFit, allPoses, sampledPreview, previewModel, ground])
+  const sampledPreview = preview && !previewModel ? sampled : null
+  const frame = useMemo(() => sheetFrame(baseFit, sampledPreview ? [...allPoses, sampledPreview] : allPoses, canvas, ground), [baseFit, allPoses, sampledPreview, canvas, ground])
   const outsideCuts = motion ? frame.outside.filter((i) => i < motion.cuts.length).map((i) => i + 1) : []
 
   const selectedRef = useRef(selected)
@@ -331,9 +343,9 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, onBack }: {
 
   const guideZoom = Math.max(1, Math.min(4, Math.floor(ZOOM_BOX / Math.max(frame.width, frame.height))))
   useEffect(() => {
-    const cells = new ImageData(new Uint8ClampedArray(cutRgba(frame.fit, sampled, frame.width, frame.height, joints, ground)), frame.width, frame.height)
+    const cells = new ImageData(new Uint8ClampedArray(cutRgba(frame.fit, guidePose, frame.width, frame.height, joints, ground)), frame.width, frame.height)
     drawScaled(cells, [[small.current, 1], [zoomed.current, guideZoom]])
-  }, [frame, sampled, joints, guideZoom, ground])
+  }, [frame, guidePose, joints, guideZoom, ground])
 
   // ── 재생 ──
 
@@ -635,6 +647,7 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, onBack }: {
             <span className="pm-cut-line">{c.label || '이름 없음'}</span>
             <span className="pm-cut-line">{msDrag?.id === c.id ? msDrag.ms : c.ms}ms · {key ? `고정 · ${EASE_WORDS[key.ease]}` : '계산'}</span>
             <span className="pm-cut-line dim-text">{key?.note ?? ''}</span>
+            <span className="pm-cut-line" style={{ color: '#fbbf24' }}>{outsideCuts.includes(i + 1) ? '캔버스 밖으로 나감' : ''}</span>
             <span className="pm-cut-grip" title="좌우로 끌어 이 컷의 시간을 바꿉니다 (10ms씩)" aria-label={`컷 ${i + 1} 시간 끌기`}
               onPointerDown={(e) => gripStart(c, e)} onPointerMove={gripMove} onPointerUp={gripEnd} onPointerCancel={gripEnd} onClick={(e) => e.stopPropagation()} />
           </button>
@@ -769,8 +782,8 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, onBack }: {
     return [...named, ...(cutFiles.length ? [`${cutFiles[0].split('/')[0]}/ 안 컷 PNG ${cutFiles.length}장`] : [])].join(', ')
   }
   const outsideWords = outsideCuts.length && previewModel
-    ? `컷 ${outsideCuts.join(', ')}${wordJosa(outsideCuts.join(', '), '이', '가')} ${previewModel.name}의 손질 그림 캔버스 ${previewModel.canvas.width}×${previewModel.canvas.height} 밖으로 나가 잘립니다.` : null
-  const savedWords = (s: SheetSaved): string => `저장함: ${s.folder} · ${s.files.length}개 파일${s.outside.length ? ` · 컷 ${s.outside.join(', ')}${wordJosa(s.outside.join(', '), '은', '는')} 캔버스에서 잘림` : ''}`
+    ? `PNG 미리보기에서 컷 ${outsideCuts.join(', ')} 잘림` : null
+  const resultWarning = saved?.outside.length ? `저장한 PNG에서 컷 ${saved.outside.join(', ')} 잘림` : null
   const viewRow = (
     <footer className="sc-footer pm-row">
       <span className="sc-footer-label">시점</span>
@@ -781,7 +794,7 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, onBack }: {
       ))}
       <label className="pm-inline">방향
         <select value={sheetView.direction} aria-label="방향" onChange={(e) => setSheetView((v) => ({ ...v, direction: e.target.value }))}>
-          {Object.keys(DIRECTION_AZIMUTH).map((d) => <option key={d} value={d}>{DIRECTION_WORDS[d]} ({d})</option>)}
+          {Object.keys(DIRECTION_AZIMUTH).map((d) => <option key={d} value={d}>{DIRECTION_WORDS[d]}</option>)}
         </select>
       </label>
       <StepChips label="내려다보기" steps={SHEET_ELEVATIONS} value={sheetView.elevation} now=""
@@ -803,10 +816,11 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, onBack }: {
       <OnOff label="관절 점" on={joints} set={setJoints} />
       <button type="button" className="ed-btn-sm" disabled={!!sheetWhy} onClick={() => saveSheet()}>{clash ? '다른 폴더에 저장' : 'PNG로 저장'}</button>
       {clash ? <button type="button" className="ed-btn-sm" disabled={!!sheetWhy} onClick={() => saveSheet(clash.folder)}>모두 바꾸기</button> : null}
+      <span className="sc-footer-why" role="status" style={{ color: '#fbbf24' }}>{[outsideWords, resultWarning].filter(Boolean).join(' · ')}</span>
       <span className="sc-footer-why pm-saved" title={clash?.folder ?? saved?.folder}>{sheetWhy ?? saveNote
         ?? (clash ? `「${clash.folder.split(/[\\/]/).filter(Boolean).at(-1) ?? clash.folder}」 폴더에 같은 이름 시트가 있습니다. 「모두 바꾸기」를 누르면 ${clashFiles(clash.files)}을 지우고 새 시트로 바꿉니다.` : null)
-        ?? (saved ? savedWords(saved) : null)
-        ?? outsideWords ?? `${DIRECTION_WORDS[sheetView.direction]} ${sheetView.elevation}°에서 컷 ${cuts.length}개를 시트와 컷별 PNG, JSON으로 저장합니다.`}</span>
+        ?? (saved ? `저장함 · ${saved.files.length}개 파일 · ${saved.folder}` : null)
+        ?? `${DIRECTION_WORDS[sheetView.direction]} ${sheetView.elevation}°에서 컷 ${cuts.length}개를 시트와 컷별 PNG, JSON으로 저장합니다.`}</span>
     </footer>
   ) : null
 

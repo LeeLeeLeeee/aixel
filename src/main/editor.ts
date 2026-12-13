@@ -60,7 +60,10 @@ async function run(sender: WebContents, target: EditorTarget, work: (s: EditorSe
 
 export function registerEditorIpc(): void {
   ipcMain.handle(EDITOR_IPC.open, (e, target: EditorTarget) => run(e.sender, target, async () => null))
-  ipcMain.handle(EDITOR_IPC.act, (e, target: EditorTarget, action: EditorAction) => run(e.sender, target, (s) => s.act(action)))
+  ipcMain.handle(EDITOR_IPC.act, (e, target: EditorTarget, action: EditorAction) => run(e.sender, target, async (s) => {
+    const note = await s.act(action)
+    return action.type === 'deleteReference' ? '밑바탕을 지웠습니다' : note
+  }))
   ipcMain.handle(EDITOR_IPC.undo, (e, target: EditorTarget) => run(e.sender, target, async (s) => (await s.undo()) ?? '되돌릴 편집이 없습니다'))
   ipcMain.handle(EDITOR_IPC.redo, (e, target: EditorTarget) => run(e.sender, target, async (s) => (await s.redo()) ?? '다시 할 편집이 없습니다'))
   ipcMain.handle(EDITOR_IPC.addReference, (e, target: EditorTarget) =>

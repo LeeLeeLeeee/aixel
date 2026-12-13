@@ -7,13 +7,14 @@ import {
 } from '../../src/core/mannequinLibrary'
 import { motionSheet, sheetClashes, writeMotionSheet } from '../../src/core/mannequinSheet'
 import { decodePng } from '../../src/core/png'
+import { motionGround, motionPose } from '../../src/shared/bodyMotion'
 import { DIRECTION_AZIMUTH, type MannequinPose, type MannequinTemplateId } from '../../src/shared/mannequin'
 import {
   copyToOtherSide, cutInAir, cutPose, defaultMotions, defaultPoseSet, flipPose, libraryDocProblem, plantedParts, previewFit,
   type MotionDoc
 } from '../../src/shared/mannequinMotion'
 import { partMask, posedModel, screenBounds } from '../../src/shared/mannequinModel'
-import { sheetFrame } from '../../src/shared/mannequinSheet'
+import { cutRgba, motionForSheet, sheetFrame } from '../../src/shared/mannequinSheet'
 import { tempLibrary } from './helpers'
 
 const VIEWS = { side: { direction: 'e', elevation: 0 }, top: { direction: 's', elevation: 50 }, quarter: { direction: 'se', elevation: 30 } } as const
@@ -190,8 +191,13 @@ describe('PNG 시트와 라이브러리 문서 (M10b)', () => {
       const frame = sheetFrame(fit, poses, canvas)
       expect([frame.width, frame.height, frame.fit.ground]).toEqual([64, 64, { x: 31, y: 60 }])
       const outside = poses.flatMap((pose, i) => {
-        const b = screenBounds(fit, posedModel(fit, pose))
-        return b.left < 0 || b.top < 0 || b.right > 64 || b.bottom > 64 ? [i] : []
+        const pad = 24, width = canvas.width + 2 * pad, height = canvas.height + 2 * pad
+        const padded = { ...fit, ground: { x: fit.ground.x + pad, y: fit.ground.y + pad } }
+        const mask = partMask(padded, posedModel(fit, pose), width, height)
+        return mask.cells.some((id, index) => {
+          const x = index % width, y = Math.floor(index / width)
+          return id > 0 && (x < pad || x >= width - pad || y < pad || y >= height - pad)
+        }) ? [i] : []
       })
       expect(frame.outside).toEqual(outside)
       expect(motionSheet(doc, fit, view.direction, canvas, { zoom: 1, joints: true }).outside).toEqual(outside)
@@ -199,5 +205,39 @@ describe('PNG 시트와 라이브러리 문서 (M10b)', () => {
     // A scale too big for the canvas: every cut reaches past it, and is still drawn on the same canvas.
     const big = sheetFrame({ ...side, scale: 90 }, poses, canvas)
     expect([big.width, big.height, big.outside]).toEqual([64, 64, poses.map((_, i) => i)])
+  })
+
+  it('실루엣이 가장자리를 스쳐도 캔버스 밖에 그려지는 칸이 있을 때만 알린다', () => {
+    const canvas = { width: 64, height: 64 }
+    const fit = { ...fitFor('humanoid', VIEWS.side), scale: 40, ground: { x: 31, y: 52 } }
+    const pose = {}
+    const left = screenBounds(fit, posedModel(fit, pose)).left
+    const brushing = { ...fit, ground: { ...fit.ground, x: fit.ground.x - left - 0.25 } }
+    expect(screenBounds(brushing, posedModel(brushing, pose)).left).toBeCloseTo(-0.25)
+    expect(sheetFrame(brushing, [pose], canvas).outside).toEqual([])
+    const clipping = { ...brushing, ground: { ...brushing.ground, x: brushing.ground.x - 8 } }
+    expect(sheetFrame(clipping, [pose], canvas).outside).toEqual([0])
+  })
+
+  it('캐릭터의 벌린 팔을 미리보기와 저장 PNG에 같은 칸과 잘림으로 그린다', () => {
+    const doc = walk('humanoid')
+    const fit = {
+      ...fitFor('humanoid', { direction: 's', elevation: 0 }),
+      scale: 40, ground: { x: 16, y: 61 }, rest: { 'arm_r_up.spread': 90 }
+    }
+    const canvas = { width: 32, height: 64 }
+    const ground = motionGround(doc)
+    const raw = doc.cuts.map((_, i) => motionPose(fit, doc, i))
+    expect(sheetFrame(fit, raw, canvas, ground).outside).toEqual([])
+
+    const onSheet = motionForSheet(doc, fit, canvas)
+    const poses = doc.cuts.map((_, i) => motionPose(fit, onSheet, i))
+    const guide = sheetFrame(fit, poses, canvas, ground)
+    const saved = motionSheet(doc, fit, 's', canvas, { zoom: 1, joints: false })
+    expect(guide.outside).toEqual([0, 1, 2, 3, 4, 5])
+    expect(saved.outside).toEqual(guide.outside)
+    saved.cuts.forEach((png, i) => {
+      expect(decodePng(png).data).toEqual(cutRgba(guide.fit, poses[i], guide.width, guide.height, false, ground))
+    })
   })
 })

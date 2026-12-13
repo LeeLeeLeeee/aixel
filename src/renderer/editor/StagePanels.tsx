@@ -110,7 +110,7 @@ function Swatch({ color }: { color: string | null }): React.JSX.Element {
   return <span aria-hidden="true" className="ed-chip ed-chip-lg" style={{ background: color ?? 'transparent' }} />
 }
 
-export function CheckPanel({ stage, selected, onSelect, onShow, onCheckSetting, checkBusy, proposal, cell, remaining, onProposal, onTake, onSkip }: {
+export function CheckPanel({ stage, selected, onSelect, onShow, onCheckSetting, checkBusy, proposal, staleProposal, changedProposalCells, cell, remaining, onProposal, onTake, onSkip }: {
   stage: StageView | null
   onCheckSetting: (key: string, on: boolean) => void
   checkBusy: boolean
@@ -120,6 +120,8 @@ export function CheckPanel({ stage, selected, onSelect, onShow, onCheckSetting, 
   onShow: (id: string) => void
   /** The proposal being walked through, the cell shown now and how many cells of it are left to see. */
   proposal: Proposal | null
+  staleProposal: boolean
+  changedProposalCells: number
   cell: Proposal['cells'][number] | null
   remaining: number
   onProposal: (id: string) => void
@@ -132,7 +134,7 @@ export function CheckPanel({ stage, selected, onSelect, onShow, onCheckSetting, 
   // 23번: checks that found nothing fold into one line; the picked one stays in view.
   const passed = rows.filter(({ check }) => check.ok && check.id !== selected)
   const shown = all ? rows : rows.filter((row) => !passed.includes(row))
-  const proposals = stage?.proposals ?? []
+  const proposals = stage?.proposals.filter(({ cells }) => cells.length > 0) ?? []
   return (
     <section className="ed-checks">
       <div className="ed-history-head">
@@ -187,6 +189,10 @@ export function CheckPanel({ stage, selected, onSelect, onShow, onCheckSetting, 
           ))}
         </p>
       ) : null}
+      {staleProposal && (proposal || proposals.length || changedProposalCells) ? (
+        <p className="dim-text">마지막 검사 때 제안입니다 · 다시 검사하면 새로 계산합니다</p>
+      ) : null}
+      {changedProposalCells ? <p className="dim-text">이미 바뀐 칸 {changedProposalCells}개는 뺐습니다</p> : null}
       <div className="ed-proposal">
         {proposal && cell ? (
           <>

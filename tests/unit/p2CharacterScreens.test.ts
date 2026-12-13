@@ -57,6 +57,12 @@ describe('2-11: check words a person reads', () => {
     ], frames)
     expect(groups.map(({ label, cuts, items }) => [label, cuts, items.length])).toEqual([['혼자 튀어나온 칸', [1, 3], 2], ['손이 몸에서 떨어짐', [2], 1]])
   })
+  it('removes whole decimal and negative amounts from the rule name but keeps the exact details', () => {
+    const text = '4→5번: 바닥에 닿은 오른 다리 아래의 같은 점이 1.5칸 미끄러짐. 디딘 동안은 제자리(프레임당 -8칸)'
+    const [group] = groupIssues([{ text, rule: 'slip', check: 'plan' }], [])
+    expect(group.label).toBe('4→5번: 바닥에 닿은 오른 다리 아래의 같은 점이 미끄러짐. 디딘 동안은 제자리')
+    expect(group.items[0].text).toBe(text)
+  })
   it('the flex check names its poses in words, not fwd60, and drops the review file names', () => {
     expect(plainRigText('크게 꺾으면 떨어진 조각·작은 구멍이 늘어남(원래 자세보다): 왼팔 fwd60 조각 3개·작은 구멍 2칸, 왼다리 bend60 조각 2개·작은 구멍 0칸 — review/flex-4x.png를 봅니다'))
       .toBe('크게 꺾으면 떨어진 조각·작은 구멍이 늘어남(원래 자세보다): 왼팔 앞으로 60° 조각 3개, 작은 구멍 2칸, 왼다리 아래 마디 60° 굽힘 조각 2개, 작은 구멍 0칸')

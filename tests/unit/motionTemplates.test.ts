@@ -110,8 +110,12 @@ describe('동작 틀 (M11d-2)', () => {
     expect(basisOf(fit)).toEqual({ leg: 0.4, scale: fit.scale })
     const template = templateById('humanoid-walk')!
     const doc = templateMotion(template, defaultValues(template), basisOf(fit))
-    expect(matchedParts(doc, fit)).toEqual({ match: 11, total: 11 })
-    expect(matchedParts(doc, { template: 'quadruped', templateVersion: 1 }).match).toBe(0)
+    expect(matchedParts(doc, fit)).toEqual({ match: 11, total: 11, missing: [] })
+    const quad = previewFit({ template: 'quadruped', templateVersion: 1 }, fit.view)
+    const cross = matchedParts(doc, quad)
+    expect(cross).toMatchObject({ match: 0, total: 11 })
+    expect(cross.missing).toHaveLength(cross.total)
+    expect(cross.missing).toContain('왼 위팔')
   })
 })
 

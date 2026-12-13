@@ -8,7 +8,7 @@ import type { MannequinFit } from '../shared/mannequin'
 import { motionGround, motionPose } from '../shared/bodyMotion'
 import type { MotionDoc } from '../shared/mannequinMotion'
 import type { SheetJson } from '../shared/mannequinLibrary'
-import { cutRgba, sheetFrame } from '../shared/mannequinSheet'
+import { cutRgba, motionForSheet, sheetFrame } from '../shared/mannequinSheet'
 import { blankImage, encodePng, type Rgba } from './png'
 
 function zoomed(rgba: Uint8Array, width: number, height: number, zoom: number): Rgba {
@@ -32,7 +32,8 @@ export interface MotionSheet {
 
 /** `fit.view` is the direction drawn; `canvas` is the character's 04 canvas when `fit` is its own 모형 in its view. */
 export function motionSheet(motion: MotionDoc, fit: MannequinFit, direction: string, canvas: { width: number; height: number } | null, options: { zoom: number; joints: boolean }): MotionSheet {
-  const poses = motion.cuts.map((_, i) => motionPose(fit, motion, i))
+  const onSheet = motionForSheet(motion, fit, canvas)
+  const poses = onSheet.cuts.map((_, i) => motionPose(fit, onSheet, i))
   const ground = motionGround(motion)
   const frame = sheetFrame(fit, poses, canvas, ground)
   const { zoom } = options

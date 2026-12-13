@@ -92,6 +92,12 @@ const PIVOT_WORDS = new Map(Object.entries({
   shoulder: '어깨', arm_up: '어깨', arm_lo: '팔꿈치', hand: '손목', hip: '고관절', leg_up: '고관절', leg_lo: '무릎', foot: '발목',
   fl_up: '앞다리 어깨', fl_lo: '앞 무릎', fl_foot: '앞 발목', hl_thigh: '뒷다리 고관절', hl_shin: '뒷 무릎', hl_meta: '뒷 발목', hl_foot: '뒷발 뿌리', weapon: '무기 쥐는 곳'
 }))
+export function usualPivot(id: string): string | null {
+  const { stem, numbers } = split(id)
+  if (numbers) return null
+  return stem === 'leg_up' ? '엉덩이' : PIVOT_WORDS.get(stem) ?? null
+}
+
 /** The end cell of a two-bone chain (`arm_l`, `hl_far`). */
 const END_WORDS = new Map(Object.entries({ arm: '손목', leg: '발목', fl: '앞 발목', hl: '뒷 발목' }))
 

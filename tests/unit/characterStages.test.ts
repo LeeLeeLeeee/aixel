@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest'
 import { writeExportBundle } from '../../src/core/exportBundle'
 import { writeJsonAtomic } from '../../src/core/fsx'
 import type { CellsChange } from '../../src/core/methods/pixel/cells'
+import { addLayer, addPaletteColor, setLayerVisible } from '../../src/core/methods/pixel/docChanges'
 import { type PixelDocument } from '../../src/core/methods/pixel/document'
 import { blankImage, decodePng, encodePng, pixelAt, setPixel } from '../../src/core/png'
 import { documentHash, StageStore } from '../../src/core/stage'
@@ -528,7 +529,17 @@ with open('checks.json', 'w') as report:
     expect(pixelConfirmed.def.autoNext).toBe(CLEAN)
 
     const clean = await prepare(CLEAN)
-    await acceptPixelStage(clean, await runPixelStage(clean, await tempDir()), 'clean-1')
+    const cleanResult = await runPixelStage(clean, await tempDir())
+    const layer = cleanResult.document.layers.find(({ id }) => id === 'body')
+    if (layer?.kind !== 'pixel') throw new Error('정령을 그린 레이어가 없습니다')
+    const image = decodePng(await asset.blobs.get(layer.cels.f1.image))
+    const redCells = Array.from({ length: image.height }, (_, y) => ({ x: 32, y, before: RED, after: null }))
+      .filter(({ x, y }) => pixelAt(image, x, y) === RED)
+    cleanResult.proposals.push(
+      { id: 'only-changed', label: '정리 제안', reason: '시험', layerId: 'body', frameId: 'f1', cells: redCells.slice(0, 1) },
+      { id: 'partly-changed', label: '정리 제안', reason: '시험', layerId: 'body', frameId: 'f1', cells: redCells.slice(0, 2) }
+    )
+    await acceptPixelStage(clean, cleanResult, 'clean-1')
     const cleanConfirmed = await confirmStage(target(CLEAN), hash(await openStage(target(CLEAN))))
     expect(cleanConfirmed.versions[0].inputs).toEqual([{
       assetId: asset.meta.assetId, stageId: PIXEL, version: 1, hash: pixelConfirmed.versions[0].documentHash
@@ -540,6 +551,25 @@ with open('checks.json', 'w') as report:
     await editBody(stage, asset, hash(touch))
     const edited = await openStage(target(TOUCH))
     expect(edited.draft?.changedCells).toBe(1)
+    expect(edited.proposals).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: 'only-changed', cells: [], changedCellCount: 1 }),
+      expect.objectContaining({ id: 'partly-changed', cells: [redCells[1]], changedCellCount: 1 })
+    ]))
+    const expected = { id: 'partly-changed', cells: [redCells[1]], changedCellCount: 1 }
+    const reopenedProposal = async () => (await openStage(target(TOUCH))).proposals.find(({ id }) => id === expected.id)
+    const { document: editedDoc } = await stage.readDraft()
+    await stage.saveEdit({ author: 'human', reason: '몸 레이어 숨기기', baseHash: hash(edited), changes: setLayerVisible(editedDoc, 'body', false) })
+    expect.soft(await reopenedProposal()).toMatchObject(expected)
+    await stage.undo()
+    const cover = addLayer(editedDoc, 'pixel', '덮는 레이어')
+    await stage.saveEdit({ author: 'human', reason: '덮는 레이어 추가', baseHash: hash(edited), changes: [...cover.changes, ...addPaletteColor(editedDoc, DARK)] })
+    const { document: coveredDoc } = await stage.readDraft()
+    const { x, y } = redCells[1]
+    const paintCover: CellsChange = { type: 'cells', layerId: cover.layerId, frameId: 'f1', cells: [{ x, y, before: null, after: DARK }] }
+    await stage.saveEdit({ author: 'human', reason: '다른 레이어에서 덮기', baseHash: documentHash(coveredDoc), changes: [paintCover] })
+    expect.soft(await reopenedProposal()).toMatchObject(expected)
+    await stage.undo()
+    await stage.undo()
     // An edit keeps every 03 check row: blocking ones checked again, the others marked to check again.
     const ids = (view: StageView) => (view.checks?.checks ?? []).map(({ id }) => id).sort()
     const blocks = (view: StageView) => (view.checks?.checks ?? []).filter(({ level }) => level === 'block').map(({ id }) => id).sort()

@@ -126,6 +126,8 @@
 .pick-cut-word { inline-size: 10em; white-space: nowrap; }
 .pick-travel { block-size: 1.4lh; margin: 0; overflow: hidden; }
 .pick-slot { block-size: 3lh; margin: 0; overflow: auto; overflow-wrap: anywhere; }
+.pick-try-checks { block-size: 7lh; overflow: auto; }
+.pick-try-checks > p { margin: 0 0 4px; }
 .pick-controls { display: grid; gap: 10px; min-width: 0; align-content: start; }
 .pick-values { display: grid; gap: 6px; margin: 0; padding: 0; border: 0; block-size: 190px; overflow: auto; }
 .pick-values legend { padding: 0; margin-bottom: 4px; }

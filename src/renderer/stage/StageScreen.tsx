@@ -90,7 +90,7 @@ export interface StageScreenProps {
   onCreateFromRender: (source: { version: InputVersionRef; set: SceneSetView; cut: SceneCutKey }) => void
   onStage: (stageId: string, note?: string, todoFocus?: TodoFocus) => void
   /** Opens the editor on a stage's draft: 04 손질, 04 프레임 and 06 자세 of the M6a kinds, or 05–07 of a rig character (04 until they have one). */
-  onEditor: (stageId: string, method: string, note?: string) => void
+  onEditor: (stageId: string, method: string, note?: string, hiddenPartId?: string | null) => void
   onMotions: () => void
   /** M12d: opens the 몸 틀 drafted from this character's 06 (「몸 틀 열기」), coming back to this stage. */
   onOpenBody: (id: string, stageId: string) => void
@@ -642,7 +642,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
   const rig = useRigActions({
     stage, graph, traits, stages, runs, target, pickedWorker, once, busy: p.busy, going, waiting, checks, checkSettings,
     setMessage: p.setMessage, applyStage: p.applyStage, onGraphChanged: p.onGraphChanged, onStage: p.onStage, onOpenBody: p.onOpenBody,
-    onEditor: stage.def.editable ? (note: string) => p.onEditor(stage.def.id, graph.method, note) : null
+    onEditor: stage.def.editable ? (hiddenPartId: string | null) => p.onEditor(stage.def.id, graph.method, undefined, hiddenPartId) : null
   })
   const { busyWhy: rigBusyWhy, jointsRun, jointsWhy, runJoints } = rig
   const cancel = async (): Promise<void> => {

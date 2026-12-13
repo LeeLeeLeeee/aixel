@@ -5,6 +5,8 @@
  * 사람형 and 네발 have walking, running, 대기 and 공격 (W55b; the other bodies come after M11c). Pure.
  */
 import { bodyPlan, bodyPlanFor } from './bodyPlan'
+import { motionMatch } from './bodyMotion'
+import { knownPartLabel } from './partNames'
 import { poseKeys, type MannequinFit, type MannequinPose, type MannequinTemplateId } from './mannequin'
 import { runPoses, standPoses, walkPoses, type GaitPlan } from './gaits'
 import { motionLength, type MotionCut, type MotionDoc, type MotionKey } from './mannequinMotion'
@@ -330,14 +332,18 @@ export function followsValues(doc: MotionDoc, weapon = true): boolean {
 }
 
 /** Parts the motion moves and how many of them this body has (「맞음 18/20 부위」). */
-export function matchedParts(doc: Pick<MotionDoc, 'keys'>, fit: Pick<MannequinFit, 'template' | 'templateVersion'>): { match: number; total: number } {
-  const parts = new Set<string>()
-  for (const key of Object.values(doc.keys)) for (const name of Object.keys(key.pose)) {
-    // M11f: a 조절값 key (`@wing_fold_l`) is not a part.
-    if (name.startsWith('@')) continue
-    const part = name.slice(0, name.lastIndexOf('.'))
-    if (part !== 'root') parts.add(part)
+export function matchedParts(doc: MotionDoc, fit: MannequinFit): { match: number; total: number; missing: string[] } {
+  const { compatible, matched, total } = motionMatch(doc, fit)
+  const missing = new Set<string>(), moved = new Set<string>()
+  for (const { pose } of Object.values(doc.keys)) for (const key of Object.keys(pose)) {
+    if (key.startsWith('@') || key.startsWith('root.')) continue
+    const id = key.split('.')[0]
+    missing.add(id)
+    if (compatible(key)) moved.add(id)
   }
-  const own = new Set(bodyPlanFor(fit).parts.map((p) => p.id))
-  return { match: [...parts].filter((p) => own.has(p)).length, total: parts.size }
+  const labels = new Map(bodyPlanFor(doc).parts.map(({ id, label }) => [id, label]))
+  return {
+    match: matched, total,
+    missing: [...missing].filter((id) => !moved.has(id)).map((id) => labels.get(id) ?? knownPartLabel(id) ?? '이름 없는 부위')
+  }
 }

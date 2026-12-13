@@ -17,6 +17,7 @@ interface Props {
   height: number
   zoom: number
   flip: boolean
+  reference?: boolean
   act: (action: EditorAction) => void
   onNote: (text: string) => void
 }
@@ -109,15 +110,18 @@ export function RigHandles(props: Props): React.JSX.Element {
     const value = preview?.kind === kind ? preview.current : part[kind]
     const p = pixel(value)
     const label = kind === 'anchor' ? '붙는 점' : '도는 점'
-    return <button type="button" className={`ed-rig-handle ed-rig-handle-${kind}`} aria-label={`${part.name} ${label} 끌기`} title={`${label} · 그림의 칸으로 끌기`} style={{ left: p.x + offset, top: p.y }}
-      onPointerDown={(e) => downPoint(e, kind)} onPointerMove={move} onPointerUp={up} onPointerCancel={() => { drag.current = null; setPreview(null) }} />
+    return <>
+      <button type="button" className={`ed-rig-handle ed-rig-handle-${kind}`} aria-label={`${part.name} ${label} 끌기`} title={`${label} · 그림의 칸으로 끌기`} style={{ left: p.x + offset, top: p.y }}
+        onPointerDown={(e) => downPoint(e, kind)} onPointerMove={move} onPointerUp={up} onPointerCancel={() => { drag.current = null; setPreview(null) }} />
+      {props.reference ? <span aria-hidden="true" className={`ed-joint-name ed-ref-name-${kind}`} style={{ left: p.x + offset, top: p.y }}>{label}</span> : null}
+    </>
   }
   const turnX = Math.max(10, Math.min(width - 10, pivot.x + Math.max(25, zoom * 2)))
   const turnY = Math.max(10, Math.min(height - 10, pivot.y - Math.max(25, zoom * 2)))
   const degrees = preview?.kind === 'turn' ? preview.current - preview.before : 0
   return <div ref={ref} className="ed-rig-handles" aria-label="부위 손잡이">
     {pointButton('anchor', -7)}{pointButton('pivot', 7)}
-    {rig.stage === 'motion' && part.placed ? <>
+    {!props.reference && rig.stage === 'motion' && part.placed ? <>
       {preview?.kind === 'turn' ? <canvas ref={ghost} width={props.width} height={props.height} className="ed-rig-turn-ghost" style={{ width, height, transformOrigin: `${pivot.x}px ${pivot.y}px`, transform: `rotate(${flip ? degrees : -degrees}deg)` }} /> : null}
       <span className="ed-rig-turn-line" style={{ left: pivot.x, top: pivot.y, width: Math.hypot(turnX - pivot.x, turnY - pivot.y), transform: `rotate(${Math.atan2(turnY - pivot.y, turnX - pivot.x)}rad)` }} />
       <button type="button" className="ed-rig-handle ed-rig-handle-turn" aria-label={`${part.name} ${bone ?? ''} 회전 손잡이`} title={turnWhy ?? '도는 점을 중심으로 끌어 돌리기 · Shift는 15°'} disabled={turnWhy !== null} style={{ left: turnX, top: turnY }}

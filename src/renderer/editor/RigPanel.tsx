@@ -1,19 +1,22 @@
 import { useState } from 'react'
 import { partLabel } from '../../core/methods/pixel/rigNames'
 import type { EditorAction, EditorRig, EditorRigPart } from '../../shared/editor'
+import { usualPivot } from '../../shared/partNames'
 import { shapeCopyName } from '../../shared/rig'
 import { TurnRow, type TurnState } from './TurnPreview'
+import { RigHandles } from './RigHandles'
 
 interface Props {
   rig: EditorRig
   frameId: string
   selected: EditorRigPart | null
   onSelect: (partId: string) => void
+  onHoverPart: (partId: string | null) => void
+  onFocusPart: (partId: string | null) => void
   /** False while a plain or fx layer of the same picture is being edited. */
   rigActive: boolean
   bone: string | null
   onBone: (id: string) => void
-  /** 「±15° 돌려 보기」; shown here in rig motion, where the timeline takes the strip under the canvas. */
   turn: TurnState
   /** The chosen palette colour, for 「고른 색으로」 on a ramp step; null when none is chosen. */
   paintColor: string | null
@@ -21,6 +24,7 @@ interface Props {
   onScope: (scope: 'frame' | 'all') => void
   orderChanged: boolean
   act: (action: EditorAction) => void
+  onNote: (text: string) => void
 }
 
 /** Shown while a plain or fx layer is active: the part values stay in view but cannot change the rig. */
@@ -65,9 +69,15 @@ export function RigPanel(props: Props): React.JSX.Element {
                     fontWeight: on ? 600 : 400
                   }}
                   onClick={() => props.onSelect(part.id)}
+                  onMouseEnter={() => props.onHoverPart(part.id)}
+                  onMouseLeave={() => props.onHoverPart(null)}
+                  onFocus={() => props.onFocusPart(part.id)}
+                  onBlur={() => props.onFocusPart(null)}
                 >
                   <span>{part.name}</span>
-                  <span className="ed-layer-note">{(part.placed ? '보임' : '이 컷에 없음') + (on ? ' · 고른 부위' : '')}</span>
+                  <span className="ed-layer-note">{on
+                    ? <>{part.placed ? null : '이 컷에 없음 · '}<span style={{ background: '#115e59', color: '#f0fdfa', padding: '2px 6px', borderRadius: 4 }}>고른 부위</span></>
+                    : part.placed ? '보임' : '이 컷에 없음'}</span>
                 </button>
               </li>
             )
@@ -92,6 +102,9 @@ export function RigPanel(props: Props): React.JSX.Element {
 /** The chosen part's name and main settings, above the tree. */
 function PartMain(props: Props & { part: EditorRigPart }): React.JSX.Element {
   const { rig, part, act } = props
+  const pivot = usualPivot(part.id)
+  const reference = rig.reference
+  const zoom = reference && reference.width <= 64 ? 2 : 1
   return (
     <section className="ed-side-sec" aria-label="고른 부위">
       <div className="ed-side-head">
@@ -105,8 +118,13 @@ function PartMain(props: Props & { part: EditorRigPart }): React.JSX.Element {
         <dt>붙는 점</dt>
         <dd>({part.anchor.x}, {part.anchor.y}) <span className="dim-text">{part.parentName ? '부모에 붙는 자리' : '맨 위 부위의 자리'}</span></dd>
         <dt>도는 점</dt>
-        <dd>({part.pivot.x}, {part.pivot.y}) <span className="dim-text">{part.parentName ? '이 부위가 도는 자리' : '몸 전체가 도는 자리'}</span></dd>
-        {(rig.stage === 'parts' || rig.stage === 'motion') ? <>
+        <dd>({part.pivot.x}, {part.pivot.y}) <span className="dim-text">{pivot ? `보통 ${pivot} 칸` : part.parentName ? '이 부위가 도는 자리' : '몸 전체가 도는 자리'}</span></dd>
+      </dl>
+      <div className="ed-turn-side">
+        <TurnRow state={props.turn} boxW={84} label="고른 부위 돌려 보기 · 1배" />
+        <p className="dim-text ed-layer-why">돌렸을 때 이음새가 벌어지면 도는 점을 관절 쪽으로 옮깁니다</p>
+      </div>
+      {(rig.stage === 'parts' || rig.stage === 'motion') ? <dl className="ed-rig-facts">
           <dt>이 컷 순서</dt>
           <dd>
             <span>{part.frameOrder === null ? '이 컷에 없음' : `뒤에서 ${part.frameOrder + 1}번째`}</span>
@@ -114,9 +132,19 @@ function PartMain(props: Props & { part: EditorRigPart }): React.JSX.Element {
             <button type="button" className="ed-btn-sm" aria-label="이 컷에서 앞으로" disabled={part.frameOrder === null || part.frameOrder >= rig.parts.filter((p) => p.frameOrder !== null).length - 1} onClick={() => part.frameOrder !== null && act({ type: 'rigReorder', frameId: props.frameId, partId: part.id, to: part.frameOrder + 1, scope: 'frame' })}>앞으로</button>
             <button type="button" className="ed-btn-sm" aria-label="이 컷 순서 되돌리기" disabled={!props.orderChanged} onClick={() => act({ type: 'rigResetOrder', frameId: props.frameId })}>되돌리기</button>
           </dd>
-        </> : null}
-      </dl>
-      <p className="dim-text ed-layer-why">붙는 점(주황 동그라미)과 도는 점(청록 네모)은 {rig.stage === 'motion' ? '기준 자세의 점' : '그림의 점'}을 끌어 옮깁니다</p>
+      </dl> : null}
+      {reference ? (
+        <figure className="ed-rig-reference">
+          <figcaption>기준 자세 · 그림의 점을 끌어 옮깁니다</figcaption>
+          <div className="ed-rig-reference-scroll">
+            <div className="ed-rig-reference-image">
+              <img src={reference.png} alt="기준 자세" width={reference.width * zoom} height={reference.height * zoom} />
+              <RigHandles key={part.id} reference rig={rig} part={part} bone={null} frameId={props.frameId}
+                width={reference.width} height={reference.height} zoom={zoom} flip={false} act={act} onNote={props.onNote} />
+            </div>
+          </div>
+        </figure>
+      ) : <p className="dim-text ed-layer-why">선택 도구에서는 점이 움직이지 않습니다. 붙는 점이나 도는 점 도구로 바꿔 그림에서 옮깁니다</p>}
       </fieldset>
     </section>
   )
@@ -295,9 +323,6 @@ function PoseSection(props: Props): React.JSX.Element {
         </button>
       </div>
       <p className="dim-text ed-layer-why">{why ?? '누르면 이 컷의 부위 모양과 자리를 다시 짓습니다. 손수정한 모양은 바꾸지 않습니다'} · 부위를 골라 그림의 회전 손잡이를 끕니다. Shift는 15°씩 돕니다.</p>
-      <div className="ed-turn-side">
-        <TurnRow state={props.turn} boxW={84} label="이 컷 자세에서 고른 부위를 ±15° · 1배, 부위 단계의 기준 모양으로 그림" />
-      </div>
     </section>
   )
 }
