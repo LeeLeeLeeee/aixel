@@ -360,7 +360,8 @@ export class EditorSession {
   /**
    * W71 4-3 「이 컷 되돌리기」 on a drawn motion: to the confirmed 판 when it has the cut's drawn picture, else to the cut
    * as last drawn (its `drawn.json` entry: the run's picture or the 기준 one), found back in the edit record. Picture and
-   * pose go back together, and the entry is written for what the cut becomes, so neither mark shows right after.
+   * pose go back together; the entry is written for the picture, so 「자세가 바뀜」 shows after only when the pose could not
+   * come back (a part shape other cuts share).
    */
   private async drawnRestore(draft: Draft, frameId: string, latest: Latest): Promise<DrawnRestore> {
     const doc = draft.document
@@ -372,8 +373,12 @@ export class EditorSession {
       const after = afterChanges(doc, changes)
       const cel = celHash(after, frameId)
       if (!cel) return { why: '되돌릴 그림이 없습니다' }
-      const pose = poseHash(after, frameId)
-      return { changes, reason, entry: entry ? { ...entry, pose, cel } : { by: 'version', pose, cel } }
+      // 리뷰 3: the entry keeps the pose the picture was drawn from. When a part shape other cuts share stays changed,
+      // the cut's pose does not come all the way back, and 「자세가 바뀜」 stays so the cut is still sent to be drawn again.
+      const pose = poseHash(source, frameId)
+      const back = poseHash(after, frameId) === pose
+      const said = back ? reason : `${reason} · 다른 컷과 함께 쓰는 부위 모양은 그대로라 「자세가 바뀜」이 남음`
+      return { changes, reason: said, entry: entry ? { ...entry, pose, cel } : { by: 'version', pose, cel } }
     }
     // 4-3: a 판 confirmed before 「새로 그리기로 바꾸기」 has no 「그린 컷」: going back to it would empty the cut.
     if (latest && drawnLayer(latest.document)?.cels[frameId]) {

@@ -230,7 +230,7 @@ export function MotionEditorRun({ target, docHash, canvas, layer, selection, che
           범위
           <select className="input input-sm" value={pickedOnly ? 'painted' : 'cuts'} onChange={(e) => setPickedOnly(e.target.value === 'painted')}>
             <option value="painted">고른 곳만</option>
-            <option value="cuts">{checked.length ? '고른 컷' : '모든 컷'}</option>
+            <option value="cuts">{drawn && asked ? `다시 그릴 컷 ${numbers.join(', ')}` : checked.length ? '고른 컷' : '모든 컷'}</option>
           </select>
         </label>
       ) : null}

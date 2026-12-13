@@ -30,7 +30,9 @@ const numbers = (ns: number[]): string => ns.map((n) => `${n}번`).join(', ')
  * 4-3 「이 자세로 다시 그리기」 and 「남은 컷 모두 다시 그리기 · N컷」. 남은 컷: 아직 안 그림 and 자세가 바뀜, and the cuts still
  * to build again (they will be 자세가 바뀜 once built); 손질한 컷 are left out and named (4-4 2).
  */
-export function drawButtons(view: Pick<EditorView, 'frames' | 'frameId'>, drawn: EditorDrawn, rig: Pick<EditorRig, 'rebuildCuts' | 'rebuildWhy'>): { here: DrawButton; left: DrawButton } {
+/** 리뷰 5: while the pose pictures are being built for a 다시 그리기, both buttons wait. */
+export const REBUILDING = '자세 그림을 다시 짓는 중입니다. 다 지으면 보내기 창이 열립니다'
+export function drawButtons(view: Pick<EditorView, 'frames' | 'frameId'>, drawn: EditorDrawn, rig: Pick<EditorRig, 'rebuildCuts' | 'rebuildWhy'>, rebuilding = false): { here: DrawButton; left: DrawButton } {
   const frames = view.frames.map(({ id }) => ({ id, drawn: drawn.cuts[id] && { ...drawn.cuts[id], pose: '' } }))
   const left = drawnCutsToSend(frames, 'left')
   const skippedHand = [...left.skippedHand]
@@ -49,13 +51,13 @@ export function drawButtons(view: Pick<EditorView, 'frames' | 'frameId'>, drawn:
   return {
     here: {
       label: '이 자세로 다시 그리기',
-      why: hereRebuild ? rig.rebuildWhy : null,
+      why: rebuilding ? REBUILDING : hereRebuild ? rig.rebuildWhy : null,
       ask: { cuts: [view.frameId], skippedHand: [] },
       rebuild: hereRebuild ? 'cut' : null
     },
     left: {
       label: cuts.length ? `남은 컷 모두 다시 그리기 · ${cuts.length}컷` : '남은 컷 모두 다시 그리기',
-      why: cuts.length === 0
+      why: rebuilding ? REBUILDING : cuts.length === 0
         ? skippedHand.length ? `손질한 컷 ${numbers(skippedHand)}만 남았습니다. 그 컷은 골라서 「고른 컷만 다시 요청」으로 보냅니다` : '다시 그릴 컷이 없습니다'
         : allRebuild ? rig.rebuildWhy : null,
       ask: { cuts, skippedHand },

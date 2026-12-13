@@ -17,7 +17,7 @@ import { settingsPath } from '../../src/core/stages/motions'
 import { EditorSession, POSE_LAYER_ON_WHY } from '../../src/main/editorService'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { vi } from 'vitest'
-import { chipLines, drawButtons, drawnCanvas, MODEL_LAYER_ID } from '../../src/renderer/editor/drawnCuts'
+import { chipLines, drawButtons, drawnCanvas, MODEL_LAYER_ID, REBUILDING } from '../../src/renderer/editor/drawnCuts'
 import { RigPanel } from '../../src/renderer/editor/RigPanel'
 import type { EditorDrawn, EditorLayer, EditorRig, EditorView } from '../../src/shared/editor'
 import { DARK, RED, tempDir, tempLibrary, writeSamplePng } from './helpers'
@@ -203,6 +203,33 @@ describe('W71 편집기: 새로 그리기 동작', () => {
     expect((await session.view()).drawn?.cuts.f1.handEdited).toBe(true)
   })
 
+  it('리뷰 3: 다른 컷과 함께 쓰는 부위 모양을 고친 뒤 되돌리면 그림만 돌아가고 「자세가 바뀜」이 남는다', async () => {
+    const { lib, assetId, stage } = await motion(true)
+    await drawCut(stage, 'f1', RED)
+    const drawnDoc = await draftOf(stage)
+    const session = await EditorSession.open(lib.root, assetId, STAGE)
+    await session.act({ type: 'cells', layerId: 'drawn', frameId: 'f1', cells: [{ x: 0, y: 0, before: null, after: LIGHT }] })
+    // The arm's shape is one picture every cut places: putting cut 1 back does not change it.
+    const doc = await draftOf(stage)
+    const next = structuredClone(doc)
+    const rig = next.layers.find(({ kind }) => kind === 'rig-part')
+    if (rig?.kind !== 'rig-part') throw new Error('no rig layer')
+    const arm = blankImage(1, 2)
+    setPixel(arm, 0, 0, DARK)
+    setPixel(arm, 0, 1, DARK)
+    const shapeId = rig.frames.f1!.find(({ partId }) => partId === 'arm_near_up')!.shapeId
+    rig.shapes = await Promise.all(rig.shapes.map(async (shape) => shape.id === shapeId ? { ...shape, image: await stage.asset.blobs.put(encodePng(arm), 'png') } : shape))
+    await stage.saveEdit({ author: 'human', reason: '팔 모양', baseHash: documentHash(doc), changes: layersEdit(doc, next.layers) })
+    expect((await session.view()).drawn?.cuts.f1).toEqual({ state: 'drawn', handEdited: true, poseChanged: true })
+
+    await session.act({ type: 'restoreFrame', frameId: 'f1' })
+    const view = await session.view()
+    expect(view.history[0].reason).toBe('컷 1을 마지막으로 받은 그림대로 되돌림 · 다른 컷과 함께 쓰는 부위 모양은 그대로라 「자세가 바뀜」이 남음')
+    expect(celHash(await draftOf(stage), 'f1')).toBe(celHash(drawnDoc, 'f1'))
+    expect((await recordOf(stage)).cuts.f1).toMatchObject({ pose: poseHash(drawnDoc, 'f1'), cel: celHash(drawnDoc, 'f1') })
+    expect(view.drawn?.cuts.f1).toEqual({ state: 'drawn', handEdited: false, poseChanged: true })
+  })
+
   it('옛 동작을 바꾼 뒤에는 그린 그림이 없는 확정 판 대신 마지막으로 받은 그림으로 되돌린다', async () => {
     const { lib, assetId, stage, f2 } = await motion(false)
     // Confirmed while the cuts were turned parts, then made a drawn motion (as 「새로 그리기로 바꾸기」 leaves it).
@@ -256,6 +283,9 @@ describe('W71 편집기 화면: 컷 칩과 다시 그리기 단추', () => {
     expect(moved.left).toMatchObject({ label: '남은 컷 모두 다시 그리기 · 3컷', ask: { cuts: ['c', 'd', 'e'] }, rebuild: 'all' })
     expect(moved.here.rebuild).toBe('cut')
     expect(drawButtons(view('e'), drawn, rig(['e'], '리그 짓기가 없습니다')).here.why).toBe('리그 짓기가 없습니다')
+    // 리뷰 5: while the pose pictures are built, neither button sends.
+    const busy = drawButtons(view('e'), drawn, rig(['e']), true)
+    expect([busy.here.why, busy.left.why]).toEqual([REBUILDING, REBUILDING])
     const onlyHand: EditorDrawn = { ...drawn, cuts: { a: drawn.cuts.a, b: drawn.cuts.b } }
     const none = drawButtons({ frames: frames.slice(0, 2), frameId: 'a' }, onlyHand, rig())
     expect(none.left).toMatchObject({ label: '남은 컷 모두 다시 그리기', why: '손질한 컷 2번만 남았습니다. 그 컷은 골라서 「고른 컷만 다시 요청」으로 보냅니다' })

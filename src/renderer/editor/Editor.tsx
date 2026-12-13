@@ -453,12 +453,27 @@ export function Editor({
   useEffect(() => {
     if (drawnMotion && rigActive) setPoseShown(true)
   }, [drawnMotion, rigActive])
+  // W71 리뷰 2: a drawing tool always paints the 「그린 컷」. Choosing a part from the list keeps the tool, so the chosen
+  // layer goes back to the 그린 컷 at once instead of painting the part shape every cut shares.
+  const drawLayerId = view?.drawn?.drawLayerId ?? null
+  const poseTool = RIG_TOOLS.some((t) => t.id === tool)
+  useEffect(() => {
+    if (drawLayerId && rigActive && !poseTool) setActiveId(drawLayerId)
+  }, [drawLayerId, rigActive, poseTool])
+  const [rebuilding, setRebuilding] = useState(false)
   /** W71 4-3: a 「다시 그리기」 button: the moved cuts' pose pictures built first, then the send box opened with its cuts. */
   const askDraw = (button: DrawButton): void => {
-    if (!view || !rig) return
-    if (button.rebuild === 'cut') act({ type: 'rigPose', frameId: view.frameId, rot: rig.pose?.rot ?? {} })
-    if (button.rebuild === 'all') act({ type: 'rigRebuildAll' })
-    setDrawAsk((now) => ({ ...button.ask, seq: (now?.seq ?? 0) + 1 }))
+    if (!view || !rig || rebuilding) return
+    const open = (): void => setDrawAsk((now) => ({ ...button.ask, seq: (now?.seq ?? 0) + 1 }))
+    if (!button.rebuild) return open()
+    // 리뷰 5: the box opens only once the pose pictures are built and saved, so the AI never gets an old one.
+    const action: EditorAction = button.rebuild === 'cut' ? { type: 'rigPose', frameId: view.frameId, rot: rig.pose?.rot ?? {} } : { type: 'rigRebuildAll' }
+    setRebuilding(true)
+    send(async () => {
+      const result = await window.aixelEditor.editorAct(target, action)
+      if (result.ok) open()
+      return result
+    }, () => setRebuilding(false))
   }
   const finishInput = useMemo(() => {
     if (!finishOpen || !view || !active) return null
@@ -481,7 +496,8 @@ export function Editor({
     return new Map(layers).set(layer.id, { ...layer, cells: withEdits(gridOf(view, layer), live.cells).cells })
   }, [view, layers, live, fxLayer, fxPart, resultEdits])
   // W71 4-1: what the canvas draws: 「자세 그림 보기」 turns the hidden 자세 그림 on for the eye only, 「모형 보기」 adds the 모형.
-  const canvasShown = useMemo(() => view ? drawnCanvas(view, shown, { pose: poseShown, model: modelShown }) : null, [view, shown, poseShown, modelShown])
+  // 리뷰 1: 전후 비교 counts and shows the 그린 컷 alone, so the overlays are left off while it is on.
+  const canvasShown = useMemo(() => view ? drawnCanvas(view, shown, { pose: poseShown && !compare, model: modelShown && !compare }) : null, [view, shown, poseShown, modelShown, compare])
   const canvasOpacity = useCallback((layer: Pick<EditorLayer, 'id' | 'kind'>): number => layer.id === MODEL_LAYER_ID ? modelOpacity
     : view?.drawn?.poseLayerId === layer.id ? poseOpacity : layerOpacity.of(layer), [view?.drawn?.poseLayerId, modelOpacity, poseOpacity, layerOpacity.of])
   /** A hidden rig layer hides its marks too: points and the part focus are drawn over the canvas, not in the layer. */
@@ -613,19 +629,24 @@ export function Editor({
   }
 
   const savingLayer = '새 레이어를 저장하고 있습니다'
-  const finishBlocker = compare ? '전후 비교를 끄고 외곽선을 그려 주세요'
-    : !active ? '그릴 레이어를 먼저 골라 주세요'
-    : active.lockedWhy ?? (!active.visible ? '숨겨진 레이어입니다'
-      : rigActive && rig?.stage !== 'motion' ? '기준 그림의 외곽선은 손질 단계에서 그려 주세요'
-      : rigActive && !part?.placed ? '이 컷에서 그릴 부위를 골라 주세요' : null)
+  const finishBlockerOf = (layer: EditorLayer | null, onRig: boolean): string | null => compare ? '전후 비교를 끄고 외곽선을 그려 주세요'
+    : !layer ? '그릴 레이어를 먼저 골라 주세요'
+    : layer.lockedWhy ?? (!layer.visible ? '숨겨진 레이어입니다'
+      : onRig && rig?.stage !== 'motion' ? '기준 그림의 외곽선은 손질 단계에서 그려 주세요'
+      : onRig && !part?.placed ? '이 컷에서 그릴 부위를 골라 주세요' : null)
+  const finishBlocker = finishBlockerOf(active, rigActive)
 
   const selectTool = (id: Tool | 'finish'): void => {
     if (id === 'part' && partToolWhy) return setNote({ text: partToolWhy, refused: true })
-    // W71: the drawing tools paint the 「그린 컷」, never the hidden 자세 그림 a pose tool left chosen.
-    if (view?.drawn && rigActive && !RIG_TOOLS.some((t) => t.id === id)) setActiveId(view.drawn.drawLayerId)
+    // W71: a pose tool works on the hidden 자세 그림 (and shows it); every other tool on the 「그린 컷」.
+    const onPose = RIG_TOOLS.some((t) => t.id === id)
+    const to = view?.drawn && rig ? (onPose ? rig.layerId : view.drawn.drawLayerId) : null
+    if (to && to !== activeId) setActiveId(to)
     if (id !== 'finish') return setTool(id)
     if (addingLayer) return
-    if (finishBlocker) return setNote({ text: finishBlocker, refused: true })
+    // 리뷰 6: checked on the layer the outline goes on, which may be the one just chosen above.
+    const blocker = to ? finishBlockerOf(layers.get(to) ?? null, to === rig?.layerId) : finishBlocker
+    if (blocker) return setNote({ text: blocker, refused: true })
     setFinishOpen(true)
   }
 
@@ -940,6 +961,10 @@ export function Editor({
     }
     if (finishOpen || dither) {
       if (kind === 'down') setNote({ text: `${finishOpen ? '외곽선 그리기' : '두 색 섞기'}를 닫은 뒤 그려 주세요`, refused: true, scope: finishOpen ? 'finish' : 'dither' })
+      return
+    }
+    if (drawLayerId && rigActive && !poseTool) {
+      setActiveId(drawLayerId)
       return
     }
     pointerHandlers[tool](kind, cell, pointer)
@@ -1476,7 +1501,7 @@ export function Editor({
               </div>
               <OpacityControl label="자세 그림" value={poseOpacity} onChange={setPoseOpacity} visible={poseShown} />
               <OpacityControl label="모형" value={modelOpacity} onChange={setModelOpacity} visible={modelShown && view.drawn.model !== null} />
-              <p className="dim-text ed-layer-why">{view.drawn.modelWhy ?? view.drawn.model?.note ?? '자세 그림과 모형은 그린 컷 아래에 겹쳐 봅니다. 자세 도구를 고르면 자세 그림이 저절로 보입니다'}</p>
+              <p className="dim-text ed-layer-why">{compare ? '전후 비교 중에는 겹쳐 보지 않습니다. 비교는 그린 컷끼리 견줍니다' : view.drawn.modelWhy ?? view.drawn.model?.note ?? '자세 그림과 모형은 그린 컷 아래에 겹쳐 봅니다. 자세 도구를 고르면 자세 그림이 저절로 보입니다'}</p>
             </section>
           ) : null}
           <LayersPanel
@@ -1517,7 +1542,7 @@ export function Editor({
               orderChanged={view.frames.find((frame) => frame.id === view.frameId)?.rigOrderChanged ?? false}
               act={act}
               onNote={(text) => setNote({ text, refused: false })}
-              draw={view.drawn && rig.stage === 'motion' ? { ...drawButtons(view, view.drawn, rig), onDraw: askDraw } : null}
+              draw={view.drawn && rig.stage === 'motion' ? { ...drawButtons(view, view.drawn, rig, rebuilding), onDraw: askDraw } : null}
             />
           ) : null}
           </>)}
