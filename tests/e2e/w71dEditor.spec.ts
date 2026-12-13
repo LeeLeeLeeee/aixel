@@ -15,7 +15,7 @@ import { openMotion } from '../../src/core/stages/motions'
 import { drawnCutsToSend, TEMPLATE_BUILD } from '../../src/shared/motions'
 import type { JsonValue } from '../../src/core/json'
 import { findRigLayer } from '../../src/core/methods/pixel/rigChanges'
-import { celHash } from '../../src/core/stages/drawnCuts'
+import { celHash, poseHash } from '../../src/core/stages/drawnCuts'
 import type { RunWorker } from '../../src/shared/runs'
 import { basisOf, defaultValues, templateById, templateMotion } from '../../src/shared/motionTemplates'
 import { quarterBiped } from '../fixtures/quarterBiped'
@@ -118,8 +118,10 @@ test('W71 편집기: 자세 손잡이 → 「자세가 바뀜」 → 「이 자�
       const layers = page.locator('.ed-layers')
       await expect(layers).toContainText('자세 그림')
       await expect(layers).toContainText('그린 컷')
-      const overlay = page.locator('section').filter({ has: page.getByRole('heading', { name: '겹쳐 보기' }) })
-      const poseOn = overlay.getByRole('button', { name: '자세 그림 보기' })
+      const overlay = page.locator('section').filter({ has: page.getByRole('heading', { name: '자세 그림 비교' }) })
+      const wipe = page.getByRole('button', { name: '밀어 보기', exact: true })
+      await expect(wipe).toBeVisible()
+      const poseOn = overlay.getByRole('button', { name: '겹쳐 보기', exact: true })
       await expect(poseOn).toHaveAttribute('aria-pressed', 'false')
       const row = (name: string) => layers.locator('.ed-layer-row').filter({ hasText: name })
       await expect(row('그린 컷')).toContainText('고치는 중')
@@ -143,22 +145,81 @@ test('W71 편집기: 자세 손잡이 → 「자세가 바뀜」 → 「이 자�
       await tools.getByRole('button', { name: '연필' }).click()
       await page.locator('.ed-rig-tree .ed-rig-row').first().click()
       await expect(row('그린 컷')).toContainText('고치는 중')
-      const cutOne = (await stage.readDraft()).document.frames[0].id
-      const celBefore = celHash((await stage.readDraft()).document, cutOne)
-      const edits = (await stage.readDraft()).history.done.length
-      const hit = await page.locator('.ed-hit').boundingBox()
+
+      // W74s: the two views share the same controls, and pressing the active button turns it off.
+      const opacity = overlay.getByRole('slider', { name: '자세 그림', exact: true })
+      await expect(opacity).toHaveValue('50')
+      await opacity.fill('25')
+      await expect(opacity).toHaveAttribute('aria-valuetext', '25%')
+      await poseOn.click()
+      await expect(opacity).toBeHidden()
+      await wipe.click()
+      await expect(wipe).toHaveAttribute('aria-pressed', 'true')
+      const divider = page.getByRole('slider', { name: '자세 그림 비교 선' })
+      await expect(divider).toHaveAttribute('aria-valuenow', '50')
+      await wipe.click()
+      await expect(divider).toHaveCount(0)
+      await expect(wipe).toHaveAttribute('aria-pressed', 'false')
+      await wipe.click()
+      const drawing = page.locator('.ed-hit')
+      const hit = await drawing.boundingBox()
       if (!hit) throw new Error('no canvas')
+      const grip = await divider.boundingBox()
+      if (!grip) throw new Error('no comparison handle')
+      const draftBefore = await stage.readDraft()
+      const cutOne = draftBefore.document.frames[0].id
+      const celBefore = celHash(draftBefore.document, cutOne)
+      const poseBefore = poseHash(draftBefore.document, cutOne)
+      const edits = draftBefore.history.done.length
+      await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2)
+      await page.mouse.down()
+      await page.mouse.move(hit.x + hit.width * 0.7, grip.y + grip.height / 2, { steps: 4 })
+      await page.mouse.up()
+      await expect(divider).toHaveAttribute('aria-valuenow', '70')
+
+      // Painting and picking on the pose side still use the drawn cut.
       const zoom = Number.parseInt(await page.locator('.ed-zoom span').innerText(), 10)
-      await page.mouse.click(hit.x + 0.5 * zoom, hit.y + 0.5 * zoom)
+      const paintPoint = { x: hit.x + 0.5 * zoom, y: hit.y + 0.5 * zoom }
+      const color = await page.locator('.ed-swatch[aria-pressed="true"]').getAttribute('aria-label')
+      if (!color) throw new Error('no paint colour')
+      await page.mouse.click(paintPoint.x, paintPoint.y)
       await expect.poll(async () => (await stage.readDraft()).history.done.length, { timeout: 30_000 }).toBe(edits + 1)
-      expect(celHash((await stage.readDraft()).document, cutOne)).not.toBe(celBefore)
+      const painted = (await stage.readDraft()).document
+      expect(celHash(painted, cutOne)).not.toBe(celBefore)
+      expect(poseHash(painted, cutOne)).toBe(poseBefore)
       expect(await shapesOf()).toBe(shapes)
       await expect(chip).toContainText('손질함')
+      await page.locator('.ed-swatch[aria-pressed="false"]').first().click()
+      await tools.getByRole('button', { name: /^스포이트/ }).click()
+      await page.mouse.click(paintPoint.x, paintPoint.y)
+      await expect(page.locator('.ed-swatch[aria-pressed="true"]')).toHaveAttribute('aria-label', color)
+
+      // Switching cuts updates the pose at the same origin. Playback keeps the controls and drawing in place.
+      const poseCanvas = page.locator('.ed-before canvas')
+      const poseImage = () => poseCanvas.evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL())
+      const firstPose = await poseImage()
+      const buttonBox = await wipe.boundingBox()
+      await page.getByRole('button', { name: '다음 컷 보기' }).click()
+      await expect(page.locator('.ed-cut-chip')).toContainText('컷 2')
+      await expect.poll(poseImage).not.toBe(firstPose)
+      expect(await wipe.boundingBox()).toEqual(buttonBox)
+      expect(await drawing.boundingBox()).toEqual(hit)
+      await expect(divider).toHaveAttribute('aria-valuenow', '70')
+      await page.getByRole('button', { name: '재생', exact: true }).click()
+      await expect(page.locator('.ed-cut-chip')).toContainText('재생 중')
+      expect(await wipe.boundingBox()).toEqual(buttonBox)
+      expect(await drawing.boundingBox()).toEqual(hit)
+      await page.getByRole('button', { name: '멈춤', exact: true }).click()
+      await expect(divider).toHaveAttribute('aria-valuenow', '70')
+      await page.getByRole('button', { name: '이전 컷 보기' }).click()
+      await expect(page.locator('.ed-cut-chip')).toContainText('컷 1')
+      await poseOn.click()
+      await expect(opacity).toHaveValue('25')
 
       // 리뷰 1: 전후 비교 counts the 그린 컷 alone, with the 자세 그림 shown around it left out.
       await page.getByRole('button', { name: /^전후 비교/ }).click()
       await expect(page.locator('.ed-tag').filter({ hasText: '지금 작업본' })).toHaveText('지금 작업본 · 1칸 다름')
-      await expect(overlay).toContainText('전후 비교 중에는 겹쳐 보지 않습니다')
+      await expect(overlay).toContainText('전후 비교 중에는 확정한 판과 지금 작업본을 견줍니다')
       await page.getByRole('button', { name: /^전후 비교/ }).click()
       await expect(page.locator('.ed-tag').filter({ hasText: '지금 작업본' })).toHaveCount(0)
 
@@ -166,7 +227,7 @@ test('W71 편집기: 자세 손잡이 → 「자세가 바뀜」 → 「이 자�
       const before = (await stage.readDraft()).history.done.length
       const posePanel = page.locator('section').filter({ has: page.getByRole('heading', { name: '이 컷의 자세' }) })
       await posePanel.locator('dt[title="head"] + dd button').click()
-      await expect(overlay.getByRole('button', { name: '자세 그림 보기' })).toHaveAttribute('aria-pressed', 'true')
+      await expect(poseOn).toHaveAttribute('aria-pressed', 'true')
       const turn = page.locator('.ed-rig-handle-turn:enabled')
       await expect(turn).toBeVisible()
       await turn.scrollIntoViewIfNeeded()

@@ -369,6 +369,13 @@
   opacity: 0;
   cursor: ew-resize;
 }
+.ed-pose-line,
+.ed-pose-tag {
+  pointer-events: none;
+}
+.ed-pose-line .pic-grip {
+  pointer-events: auto;
+}
 .ed-cursor {
   position: absolute;
   right: 8px;
@@ -736,6 +743,19 @@
   display: flex;
   flex-wrap: wrap;
   gap: 4px;
+}
+.ed-pose-compare {
+  display: grid;
+  grid-template-columns: max-content max-content;
+  align-items: center;
+  gap: 8px 4px;
+}
+.ed-pose-compare .compare-view {
+  display: contents;
+}
+.ed-pose-compare .compare-opacity {
+  grid-column: 1 / -1;
+  grid-row: 2;
 }
 .ed-layer-why {
   min-height: 18px;

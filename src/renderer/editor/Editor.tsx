@@ -203,8 +203,8 @@ export function Editor({
   const stopKey = useRef<string | null>(null)
   /** Cuts ticked on the timeline for 「고른 컷만 다시 요청」. */
   const [checked, setChecked] = useState<string[]>([])
-  // W71 4-1: a drawn motion's 자세 그림 and 모형, shown under the 「그린 컷」 on screen only.
-  const [poseShown, setPoseShown] = useState(false)
+  // A drawn motion's 자세 그림 and 모형 are display-only.
+  const [poseCompare, setPoseCompare] = useState<CompareMode | null>(null)
   const [poseOpacity, setPoseOpacity] = useState(50)
   const [modelShown, setModelShown] = useState(false)
   const [modelOpacity, setModelOpacity] = useState(50)
@@ -451,7 +451,7 @@ export function Editor({
   // W71 4-1: the pose tools work on the hidden 자세 그림, so choosing them shows it.
   const drawnMotion = !!view?.drawn
   useEffect(() => {
-    if (drawnMotion && rigActive) setPoseShown(true)
+    if (drawnMotion && rigActive) setPoseCompare('overlay')
   }, [drawnMotion, rigActive])
   // W71 리뷰 2: a drawing tool always paints the 「그린 컷」. Choosing a part from the list keeps the tool, so the chosen
   // layer goes back to the 그린 컷 at once instead of painting the part shape every cut shares.
@@ -495,14 +495,16 @@ export function Editor({
     if (!live || !layer) return layers
     return new Map(layers).set(layer.id, { ...layer, cells: withEdits(gridOf(view, layer), live.cells).cells })
   }, [view, layers, live, fxLayer, fxPart, resultEdits])
-  // W71 4-1: what the canvas draws: 「자세 그림 보기」 turns the hidden 자세 그림 on for the eye only, 「모형 보기」 adds the 모형.
-  // 리뷰 1: 전후 비교 counts and shows the 그린 컷 alone, so the overlays are left off while it is on.
-  const canvasShown = useMemo(() => view ? drawnCanvas(view, shown, { pose: poseShown && !compare, model: modelShown && !compare }) : null, [view, shown, poseShown, modelShown, compare])
+  // The version comparison uses the work itself, so it leaves out both display-only layers.
+  const poseShown = poseCompare === 'overlay' && !compare
+  const canvasShown = useMemo(() => view ? drawnCanvas(view, shown, { pose: poseShown, model: modelShown && !compare }) : null, [view, shown, poseShown, modelShown, compare])
+  const poseLayer = view?.drawn ? layers.get(view.drawn.poseLayerId) : null
+  const poseWipeCells = poseCompare === 'wipe' && !compare && !played ? poseLayer?.cells : undefined
   const canvasOpacity = useCallback((layer: Pick<EditorLayer, 'id' | 'kind'>): number => layer.id === MODEL_LAYER_ID ? modelOpacity
     : view?.drawn?.poseLayerId === layer.id ? poseOpacity : layerOpacity.of(layer), [view?.drawn?.poseLayerId, modelOpacity, poseOpacity, layerOpacity.of])
   /** A hidden rig layer hides its marks too: points and the part focus are drawn over the canvas, not in the layer. */
   const rigHiddenWhy = rig && (canvasShown?.layers ?? layers).get(rig.layerId)?.visible === false
-    ? view?.drawn ? '자세 그림이 숨겨져 있습니다. 「자세 그림 보기」를 켜면 보입니다' : '리그 레이어를 숨겨 그리지 않습니다' : null
+    ? view?.drawn ? '자세 그림의 점과 부위 표시를 보려면 「겹쳐 보기」를 켜 주세요' : '리그 레이어를 숨겨 그리지 않습니다' : null
   const hiddenWhy = rigActive ? rigHiddenWhy ?? (!rig?.parts.length ? '부위 단계에서 씁니다' : null) : null
   const hiddenHelp = hiddenWhy ?? (!rigActive ? '고른 레이어 위의 그림을 흐리게 봅니다' : null)
   const hiddenView = showHidden && !hiddenWhy
@@ -1285,6 +1287,8 @@ export function Editor({
                 points={points}
                 compare={compare}
                 compareOpacity={compareMode === 'overlay' ? compareOpacity : undefined}
+                poseWipeCells={poseWipeCells}
+                poseWipeModel={poseWipeCells && (look === 'plain' || showUnderlay) ? canvasShown?.layers.get(MODEL_LAYER_ID) : undefined}
                 underlayView={showUnderlay}
                 underlayOpacity={showUnderlay ? underlayOpacity : undefined}
                 underlayDiff={compare || showUnderlay || look !== 'plain' ? undefined : underlayDiff}
@@ -1492,16 +1496,17 @@ export function Editor({
           {view.drawn ? (
             <section className="ed-side-sec">
               <div className="ed-side-head">
-                <h2>겹쳐 보기</h2>
+                <h2>자세 그림 비교</h2>
                 <span className="dim-text">화면에만 보이고 결과에는 안 들어갑니다</span>
               </div>
-              <div className="ed-layer-actions">
-                <button type="button" className="ed-btn-sm" aria-pressed={poseShown} onClick={() => setPoseShown(!poseShown)}>자세 그림 보기</button>
+              <div className="ed-pose-compare">
+                <CompareView pair mode={poseCompare}
+                  setMode={(mode) => setPoseCompare((active) => active === mode ? null : mode)}
+                  opacity={poseOpacity} setOpacity={setPoseOpacity} opacityLabel="자세 그림" />
                 <button type="button" className="ed-btn-sm" aria-pressed={modelShown} disabled={view.drawn.modelWhy !== null} title={view.drawn.modelWhy ?? undefined} onClick={() => setModelShown(!modelShown)}>모형 보기</button>
               </div>
-              <OpacityControl label="자세 그림" value={poseOpacity} onChange={setPoseOpacity} visible={poseShown} />
               <OpacityControl label="모형" value={modelOpacity} onChange={setModelOpacity} visible={modelShown && view.drawn.model !== null} />
-              <p className="dim-text ed-layer-why">{compare ? '전후 비교 중에는 겹쳐 보지 않습니다. 비교는 그린 컷끼리 견줍니다' : view.drawn.modelWhy ?? view.drawn.model?.note ?? '자세 그림과 모형은 그린 컷 아래에 겹쳐 봅니다. 자세 도구를 고르면 자세 그림이 저절로 보입니다'}</p>
+              <p className="dim-text ed-layer-why">{compare ? '전후 비교 중에는 확정한 판과 지금 작업본을 견줍니다' : view.drawn.modelWhy ?? view.drawn.model?.note ?? '겹쳐 보기에서는 그린 컷 아래에 자세 그림을 놓습니다. 자세 도구를 고르면 겹쳐 보기가 켜집니다'}</p>
             </section>
           ) : null}
           <LayersPanel
