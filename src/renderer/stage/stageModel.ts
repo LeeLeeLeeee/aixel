@@ -1,7 +1,8 @@
 import { RESTART_RUN_STAGES, type RigChainStage } from '../../shared/rigChain'
 export { missingRequestedWeapon } from '../../shared/rigChain'
-import type { InputVersionRef, StageGraph, StageVersionRow, StageView, UpstreamChange } from '../../shared/stages'
-import type { RunResult, RunView } from '../../shared/runs'
+import { settingByKey } from '../../shared/checkSettings'
+import type { CellPoint, InputVersionRef, StageGraph, StageVersionRow, StageView, UpstreamChange } from '../../shared/stages'
+import type { CleanCells, CleanCounts, RunResult, RunView } from '../../shared/runs'
 import { DIRECTIONS_STAGE, RIG_STAGES } from '../../shared/rig'
 import { MANNEQUIN_REASON_CHECKS, MANNEQUIN_STAGE } from '../../shared/mannequin'
 import { PAINT_EDITOR_STAGE } from '../../shared/paintEditor'
@@ -425,16 +426,50 @@ export function directionsRowShown(sets: readonly string[], blocked: readonly { 
   return sets.length > 0 || blocked.some(({ why }) => !/게임은 /.test(why))
 }
 
-/** W66 U14: the 정리 script's fixes in the words of 검사 설정 (떨어진 점, 둘레와 색이 다른 칸, 색 덩어리). */
-const CLEAN_WORDS: [string, string][] = [
-  ['dots', '떨어진 점'], ['outline', '두 겹 외곽선'], ['stairs', '계단 외곽선'], ['specks', '둘레와 색이 다른 칸'],
-  ['fragments', '색 덩어리'], ['closed', '외곽선 틈 메움']
+const CLEAN_RULES: [string, string, string | null][] = [
+  ['dots', '떨어진 점', 'stray'],
+  ['outline', '두 겹 외곽선', 'outlineCleanup'],
+  ['stairs', '계단 외곽선', 'outlineCleanup'],
+  ['closed', '외곽선 틈 메움', 'outlineCleanup'],
+  ['specks', '둘레와 색이 다른 칸', 'strayPixels'],
+  ['fragments', '색 덩어리', 'clusters'],
+  ['accents', '드문 색 되돌림', null]
 ]
 
-export function cleanedWords(counts: Record<string, number> | null | undefined): string | null {
+export interface CleanRule {
+  key: string
+  label: string
+  count: number
+  cells: CellPoint[]
+  setting: string | null
+}
+
+export function cleanRules(counts?: CleanCounts | null, cells?: CleanCells): CleanRule[] {
+  if (!counts) return []
+  return CLEAN_RULES.flatMap(([key, label, settingKey]) => {
+    const closesGap = key === 'closed'
+    const count = (counts[key] ?? 0) + (closesGap ? counts.closedInside ?? 0 : 0)
+    if (count <= 0) return []
+    const marks = cells?.[key] ?? []
+    return [{
+      key: `clean:${key}`, label, count, cells: closesGap ? [...marks, ...(cells?.closedInside ?? [])] : marks,
+      setting: settingKey ? settingByKey(settingKey)?.label ?? null : null
+    }]
+  })
+}
+
+export function cleanedWords(counts: CleanCounts | null | undefined): string | null {
   if (!counts) return null
-  const parts = CLEAN_WORDS.filter(([key]) => (counts[key] ?? 0) > 0).map(([key, words]) => `${words} ${counts[key]}`)
+  const parts = cleanRules(counts).map(({ label, count }) => `${label} ${count}`)
   return parts.length ? `정리가 고친 칸: ${parts.join(' · ')}` : '정리가 고친 칸이 없습니다. 픽셀 판과 같습니다.'
+}
+
+/** Use the run that made the current cleanup draft. The runner checks its origin and hash before returning marks. */
+export function acceptedCleanRun(stage: StageView, runs: RunView[]): RunView | undefined {
+  if (stage.def.id !== '03-clean' || !stage.draft) return undefined
+  return runs.find((run) => run.target.assetId === stage.assetId && run.target.stageId === stage.def.id &&
+    run.worker.type === 'app' && run.state === 'done' && run.decision === 'accepted' &&
+    (run.task.kind === 'stage' || run.task.kind === 'redo'))
 }
 
 /** W66 At1-8: a picture set's draft is the pictures brought in, not a drawing started blank. */

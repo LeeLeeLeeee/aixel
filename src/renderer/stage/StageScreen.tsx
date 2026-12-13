@@ -19,7 +19,7 @@ import { useDiffCells, useImageSize, usePaintedPreview, type PaintCell } from '.
 import { OpacityControl } from '../common/OpacityControl'
 import { TopBar, useAssetRuns } from '../common/TopBar'
 import {
-  ChecksCard, ConfirmCard, confirmLabel, DesignBatchCard, RedoCard, ResultCard, RunCard, StartCard, StoppedCard, UpstreamCard, ZoomCard,
+  ChecksCard, CleanRulesCard, ConfirmCard, confirmLabel, DesignBatchCard, RedoCard, ResultCard, RunCard, StartCard, StoppedCard, UpstreamCard, ZoomCard,
   type InputChoice
 } from './Cards'
 import { DirectionStrip, Mini, PicturePair, Single, type Backdrop, type CompareMode, type Mark } from './Picture'
@@ -34,7 +34,7 @@ import { renderWithDefaults } from '../scene/renderWithDefaults'
 import { SceneAiRequestCard, SceneResultCard, sceneDetail } from '../scene/SceneAiCards'
 import { MANNEQUIN_STAGE } from '../../shared/mannequin'
 import {
-  changedCellCount, cleanedWords, confirmText, messageLine, missingRequestedWeapon, modelLegProblems, motionButtonFor, nextStep, nothingToCompare, refText, sendCardTitle,
+  acceptedCleanRun, changedCellCount, cleanRules, cleanedWords, confirmText, messageLine, missingRequestedWeapon, modelLegProblems, motionButtonFor, nextStep, nothingToCompare, refText, sendCardTitle,
   directionsRowShown, pictureSetWords, showsJointComparison, stagePurpose, stageSituation, titleLine
 } from './stageModel'
 import type { BodyPlanItem } from '../../shared/mannequinLibrary'
@@ -357,11 +357,17 @@ function StageBody(p: BodyProps): React.JSX.Element {
   const once = useSendOnce(p.setBusy)
   const [log, setLog] = useState<RunLog | null>(null)
 
-  // The result of a done run waits for the person; read it again when the draft or the run changes.
-  const review = useRunReview(run && waiting ? run.runId : null, run ? `${run.state}/${run.decision}/${stage.draft?.documentHash ?? ''}` : '')
-  const { result, error: resultError, keep, picks, picksMissing } = review
-  const checks = useStageChecks({ stage, traits, firstRun, sameAsLatest, runs, target, busy: p.busy, once, setMessage: p.setMessage, overlaps: result?.overlaps ?? [] })
-  const { chosen, marks: checkMarks, recheck } = checks
+  const reviewedRun = waiting ? run : acceptedCleanRun(stage, runs)
+  const draftHash = stage.draft?.documentHash
+  const review = useRunReview(reviewedRun?.runId ?? null, reviewedRun ? `${reviewedRun.state}/${reviewedRun.decision}/${draftHash ?? ''}` : '')
+  const { error: resultError, keep, picks, picksMissing } = review
+  const result = waiting && review.result?.runId === run?.runId ? review.result : null
+  const draftCleanup = !waiting && draftHash && review.result?.runId === reviewedRun?.runId &&
+    review.result?.draftHash === draftHash && review.result.aiHash === draftHash ? review.result : null
+  const cleanupResult = upstreamShown ? null : result ?? draftCleanup
+  const cleanup = cleanRules(cleanupResult?.cleaned, cleanupResult?.cleanedCells)
+  const checks = useStageChecks({ stage, traits, firstRun, sameAsLatest, runs, target, busy: p.busy, once, setMessage: p.setMessage, overlaps: result?.overlaps ?? [], cleanup })
+  const { chosen, chosenCleanup, marks: checkMarks, recheck } = checks
   const recheckReady = recheck?.why === null
   useEffect(() => {
     if (!recheckWanted.current || !recheckReady) return
@@ -866,7 +872,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
       const beforeLabel = draftPreview ? '지금 작업본' : scriptWaiting ? refText(pinned, labels) ?? '입력 그림' : 'AI가 받은 그림'
       const afterLabel = scriptWaiting ? '스크립트 결과' :
         picksMissing > 0 ? `받아들이면 · 고르기 전인 겹친 칸 ${picksMissing}개는 내 것으로 보임` : '받아들이면 이렇게 됩니다'
-      return pair({ before, after: merged, beforeLabel, afterLabel, marks: resultMarks,
+      return pair({ before, after: merged, beforeLabel, afterLabel, marks: chosenCleanup ? checkMarks : resultMarks, marksAboveCompare: !!chosenCleanup,
         pixelPlacement: !draftPreview && inputPreview ? align01(pinned?.stageId, result.afterPreview) : null })
     }
     if (upstreamShown && internalUpstream) {
@@ -940,7 +946,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
     }
     if (ordinaryPair && pairWanted) {
       return pair({ before: finishedCompare ?? comparePreview, after: finishedShown ?? shownPreview, beforeLabel: compareLabel,
-        afterLabel: `${stage.draft ? '작업본' : `${latest?.version}판`}${scenePreviewWords ? ` · ${scenePreviewWords}` : ''}`, marks: checkMarks,
+        afterLabel: `${stage.draft ? '작업본' : `${latest?.version}판`}${scenePreviewWords ? ` · ${scenePreviewWords}` : ''}`, marks: checkMarks, marksAboveCompare: !!chosenCleanup,
         pixelPlacement: compare?.kind === 'input' ? align01(startedFrom?.stageId, stage.draft?.startPreview ?? shownPreview) : null,
         beforeOverlay: comparedJoints, afterOverlay: shownJoints })
     }
@@ -978,7 +984,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
       ? `AI가 바꾼 칸 ${partCells.toLocaleString()}개 · 부위마다 따로 그림 · 지금 ${partName} ${partRun.cells.length.toLocaleString()}개`
       : `AI가 바꾼 칸 ${partRun.cells.length.toLocaleString()}개 · ${partName}만 따로 그림`
     if (waiting && result && jointsText) return result.rig?.blocked ? `${jointsText} · 칸만 받을 수 있습니다` : jointsText
-    if (waiting && result?.cleaned) return cleanedWords(result.cleaned) ?? ''
+    if (cleanupResult?.cleaned && cleanup.length === 0) return cleanedWords(cleanupResult.cleaned) ?? ''
     if (waiting && result) return scriptWaiting || paintRefine ? '' : `AI가 받은 작업본과 다른 칸 ${result.aiCells.length + result.overlaps.length}개`
     if (going && run?.task.kind === 'redo' && run.task.redo.kind === 'painted') return `칠한 곳 ${run.task.redo.cells.length}칸을 보냈습니다 · 끝나면 AI 작업본과 비교합니다`
     if (stripShown && stage.directionPictures) return directionSummary(stage.directionPictures)
@@ -1066,10 +1072,9 @@ function StageBody(p: BodyProps): React.JSX.Element {
       }
       case 'review': {
         const { plain } = step
-        const cleaned = cleanedWords(result?.cleaned)
         return (
           <NextAction chip={{ text: '확인 필요', tone: 'wait' }} title={scriptWaiting ? '스크립트 결과가 나왔습니다' : partRun ? 'AI가 부위를 다시 그렸습니다' : joints ? 'AI가 관절을 놓았습니다' : 'AI 결과가 나왔습니다'}
-            text={cleaned && plain ? `${cleaned}. 왼쪽 비교를 보고 정합니다.${skippable ? ' 더 나빠졌으면 「정리 없이 넘기기」로 픽셀 판을 그대로 씁니다.' : ''} 떨어진 점, 둘레와 색이 다른 칸, 색 덩어리 고침만 문제면 검사 설정에서 그 검사를 끄고 다시 돌립니다. 외곽선 고침은 따로 끌 수 없습니다.`
+            text={cleanup.length && plain ? '왼쪽에서 전후를 비교하고, 「정리가 고친 칸」에서 규칙마다 어떤 칸을 바꿨는지 봅니다.'
               : !plain ? '아래 결과 카드에서 받아들이거나 버려 주세요.'
               : result?.canTakeUnderlay ? '왼쪽 비교를 보고 정합니다.'
               : partRun && picksMissing === 0 ? `왼쪽 비교는 ${manyParts ? `고른 부위(${partNames})를 하나씩 따로 그려, 합친 그림이나 서로에게 가려진 칸도 보입니다. 그림 아래 「견줄 부위」에서 부위를 바꿉니다` : `${partNames}만 따로 그려, 합친 그림에서 가려진 칸도 보입니다`}. ${partRun.cells.length > PART_MARKS ? '가운데 선을 밀어 전후를 견줘 보세요' : '네모로 표시한 칸이 AI가 바꾼 칸입니다'}. 받아들이면 작업본에 들어가고, 버리면 기록만 남습니다.`
@@ -1673,6 +1678,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
               <p className="hint" role="status">{jointsWhy ?? '직접 구성 몸은 AI가 손질 그림을 보고 뼈 목록(관절, 끝 칸, 좌우)을 씁니다. 결과를 받아들인 뒤 확정합니다'}</p>
             </section>
           ) : null}
+          {cleanup.length ? <CleanRulesCard rules={cleanup} selected={chosenCleanup} onSelect={checks.select} waiting={waiting} firstRun={firstRun} skippable={skippable} /> : null}
           {checks.zoomable ? <ZoomCard src={waiting && merged && !chosen ? merged : checks.preview ?? shownPreview} title={checks.zoom.title} text={checks.zoom.text} cell={checks.zoom.cell} /> : null}
           {batch.length ? <DesignBatchCard runs={batch} /> : null}
           {action}

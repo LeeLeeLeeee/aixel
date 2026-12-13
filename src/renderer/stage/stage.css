@@ -545,6 +545,19 @@
   height: 24px;
   padding: 0 8px;
 }
+.clean-rule-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.clean-rule-buttons [aria-pressed="true"] {
+  border-color: #f97316;
+}
+.clean-rule-hint {
+  line-height: 18px;
+  height: 54px;
+  overflow: auto;
+}
 .card.zoom-card {
   flex: none;
   flex-direction: row;

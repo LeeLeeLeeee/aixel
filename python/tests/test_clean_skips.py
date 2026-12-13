@@ -6,9 +6,14 @@ from PIL import Image
 
 DARK, RED = (40, 30, 30, 255), (200, 40, 40, 255)
 DOT = (6, 4)  # (y, x): a lone dot well clear of the body
+DOUBLE = (18, 9)
+GAP = (20, 8)
+OUTSIDE = (20, 7)
+BOTTOM_GAP = (29, 12)
+STAIR = (9, 11)
 
 
-def run_clean(monkeypatch, tmp_path, skip):
+def run_clean(monkeypatch, tmp_path, skip, outlined=False):
     monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1]))
     import stage
 
@@ -16,6 +21,10 @@ def run_clean(monkeypatch, tmp_path, skip):
     image[12:30, 8:16] = RED
     image[12:30, 8] = image[12:30, 15] = image[29, 8:16] = image[12, 8:16] = DARK
     image[DOT] = RED
+    if outlined:
+        image[DOUBLE] = DARK
+        image[GAP] = image[BOTTOM_GAP] = RED
+        image[STAIR] = image[10, 11] = image[9, 12] = DARK
     Image.fromarray(image).save(tmp_path / "input.png")
     (tmp_path / "input.json").write_text(json.dumps({
         "stageId": "03-clean", "palette": ["#281e1e", "#c82828"], "cells": None, "outline": "darkest",
@@ -85,3 +94,26 @@ def test_clean_still_evens_out_the_spots_with_every_check_on(monkeypatch, tmp_pa
     far, far_checks = run_spots(monkeypatch, tmp_path / "far", [], FAR)
     assert near == far == [RED] * len(SPOTS)
     assert (near_checks["cleaned"]["specks"], far_checks["cleaned"]["fragments"]) == (len(SPOTS), len(SPOTS))
+
+
+def test_outline_setting_keeps_double_stair_and_gap_cells(monkeypatch, tmp_path):
+    result, checks = run_clean(monkeypatch, tmp_path, ["outlineCleanup"], outlined=True)
+    assert tuple(result[DOUBLE]) == tuple(result[STAIR]) == DARK
+    assert tuple(result[GAP]) == tuple(result[BOTTOM_GAP]) == RED
+    assert result[OUTSIDE][3] == 0
+    assert all(checks["cleaned"][key] == 0 for key in ("outline", "stairs", "closed", "closedInside"))
+    assert result[DOT][3] == 0
+
+
+def test_clean_reports_exact_cells_for_each_rule(monkeypatch, tmp_path):
+    result, checks = run_clean(monkeypatch, tmp_path, [], outlined=True)
+    assert tuple(result[DOUBLE]) == RED
+    assert result[STAIR][3] == 0
+    assert tuple(result[OUTSIDE]) == tuple(result[BOTTOM_GAP]) == DARK
+    assert checks["cleanedCells"] == {
+        "dots": [{"x": DOT[1], "y": DOT[0]}],
+        "outline": [{"x": DOUBLE[1], "y": DOUBLE[0]}],
+        "stairs": [{"x": STAIR[1], "y": STAIR[0]}],
+        "closed": [{"x": OUTSIDE[1], "y": OUTSIDE[0]}],
+        "closedInside": [{"x": BOTTOM_GAP[1], "y": BOTTOM_GAP[0]}],
+    }

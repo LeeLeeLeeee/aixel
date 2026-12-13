@@ -153,11 +153,11 @@ def joins(img, y, x):
 
 
 def close_outline(img, line, protected_cells=None):
-    """(image, cells painted outside, cells painted inside): every gap in the outer line closed (rule 6)."""
+    """(image, set of cells painted outside, set of cells painted inside): every gap in the outer line closed (rule 6)."""
     img = img.copy()
     h, w = img.shape[:2]
     rows = np.nonzero(img[..., 3].any(1))[0]
-    outside = inside = 0
+    outside, inside = set(), set()
     for y, x in outline_gaps(img, line):
         out = [(y + dy, x + dx) for dy, dx in N4 if not (0 <= y + dy < h and 0 <= x + dx < w) or not img[y + dy, x + dx, 3]]
         if not out:
@@ -167,24 +167,24 @@ def close_outline(img, line, protected_cells=None):
                 if protected_cells is not None and protected_cells[yy, xx]:
                     continue
                 img[yy, xx] = (*line, 255)
-                outside += 1
+                outside.add((yy, xx))
             continue
         if protected_cells is not None and protected_cells[y, x]:
             continue
         img[y, x] = (*line, 255)
-        inside += 1
+        inside.add((y, x))
     return img, outside, inside
 
 
 def clean(img, colors, outline, mats=None, texture=False, keep=(), protected_cells=None, skip=()):
-    """(cleaned image, counts). mats: {(r, g, b): material}, by default from the palette's hues (material.py).
+    """(cleaned image, changed cells by rule). mats: {(r, g, b): material}, by default from the palette's hues (material.py).
     keep: (r, g, b) colours the fragment pass never changes (꼭 남길 디테일).
     protected_cells: mask of touched cells to leave in place during sprite clean-up.
     skip: fixes to leave out because the asset turned their check off: "dots" keeps lone dots, outline closing included
-    (떨어진 점), "specks" (둘레와 색이 다른 칸), "fragments" (색 덩어리)."""
-    n = {"dots": 0, "outline": 0, "stairs": 0, "specks": 0, "fragments": 0, "accents": 0, "closed": 0, "closedInside": 0}
+    (떨어진 점), "outline" (외곽선 정리), "specks" (둘레와 색이 다른 칸), "fragments" (색 덩어리)."""
+    changed_cells = {rule: set() for rule in ("dots", "outline", "stairs", "specks", "fragments", "accents", "closed", "closedInside")}
     if texture:
-        return to_palette(img, colors), n
+        return to_palette(img, colors), changed_cells
     mats = mats or material.by_colour(colors)
     src = img.copy()
     img = img.copy()
@@ -198,26 +198,26 @@ def clean(img, colors, outline, mats=None, texture=False, keep=(), protected_cel
         if protected_cells[y, x]:
             continue
         img[y, x] = 0
-        n["dots"] += 1
+        changed_cells["dots"].add((y, x))
     line = darkest(colors) if outline == "darkest" else None
-    if line is not None:
+    if line is not None and "outline" not in skip:
         for _ in range(3):
             found = [(y, x, fill) for y, x, fill in inner_doubles(img, line) if not protected_cells[y, x]]
             for y, x, fill in found:
                 img[y, x] = (*fill, 255)
-            n["outline"] += len(found)
+                changed_cells["outline"].add((y, x))
             if not found:
                 break
         for y, x in zip(*np.nonzero(img[..., 3])):
             if not protected_cells[y, x] and stair_double(img, y, x, line):
                 img[y, x] = 0
-                n["stairs"] += 1
+                changed_cells["stairs"].add((y, x))
     for patch, sur in ([] if "specks" in skip else specks(img, line, mats)):
         for y, x in patch:
             if protected_cells[y, x]:
                 continue
             img[y, x] = (*sur, 255)
-            n["specks"] += 1
+            changed_cells["specks"].add((y, x))
     used = Counter(key(p) for p in src[src[..., 3] > 0])
     rare = {c for c, k in used.items() if k <= ACCENT_SHARE * sum(used.values())}
     protected = {tuple(c) for c in keep} | rare | ({line} if line is not None else set())
@@ -228,14 +228,14 @@ def clean(img, colors, outline, mats=None, texture=False, keep=(), protected_cel
                 if protected_cells[y, x]:
                     continue
                 img[y, x] = (*sur, 255)
-                n["fragments"] += 1
+                changed_cells["fragments"].add((y, x))
         if not found:
             break
     changed = (img != src).any(-1) & (img[..., 3] > 0) & (src[..., 3] > 0)
     for y, x in zip(*np.nonzero(changed)):
         if key(src[y, x]) in rare:
             img[y, x] = src[y, x]
-            n["accents"] += 1
-    if line is not None:
-        img, n["closed"], n["closedInside"] = close_outline(img, line, protected_cells)
-    return img, n
+            changed_cells["accents"].add((y, x))
+    if line is not None and "outline" not in skip:
+        img, changed_cells["closed"], changed_cells["closedInside"] = close_outline(img, line, protected_cells)
+    return img, changed_cells

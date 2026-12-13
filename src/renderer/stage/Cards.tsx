@@ -8,6 +8,7 @@ import { wordJosa } from '../../shared/korean'
 import { RunLoginHelp } from '../common/RunLoginHelp'
 import { Crop } from './Picture'
 import { StateChip } from './StateChip'
+import type { CleanRule } from './stageModel'
 import { cellKey, CHIP_WORDS, elapsedText, frameTimeChange, josa, marksPoints, poseCuts, queueWaitText, ro, takesCuts, type RedoForm, type RedoKind } from './words'
 import { cutBase, groupCuts, type CutRow } from './cutChecks'
 
@@ -193,6 +194,34 @@ export function ChecksCard({ stage, selected, onSelect, recheck, folded = false,
       ) : null}
       {offLine}
       {recheckRow}
+    </section>
+  )
+}
+
+export function CleanRulesCard({ rules, selected, onSelect, waiting, firstRun, skippable }: {
+  rules: CleanRule[]
+  selected: CleanRule | null
+  onSelect: (key: string | null) => void
+  waiting: boolean
+  firstRun: boolean
+  skippable: boolean
+}): React.JSX.Element {
+  const skip = skippable ? '「정리 없이 넘기기」를 누르면 픽셀 판을 그대로 씁니다.' : ''
+  const recalculate = firstRun ? '「실행」을 눌러 다시 계산합니다.' : '「정리 다시 계산」을 누릅니다.'
+  const advice = selected?.setting
+    ? `이 고침 때문에 그림이 나빠졌으면 검사 설정에서 「${selected.setting}」${wordJosa(selected.setting, '을', '를')} 끕니다. ${waiting ? '「버리기」를 누른 뒤 ' : ''}${recalculate} ${skip}`
+    : selected ? `정리 중 바뀐 드문 색을 원래 색으로 되돌렸습니다. ${skip}`
+    : '규칙을 고르면 바뀐 칸과 이 고침을 피하는 방법을 볼 수 있습니다.'
+  return (
+    <section className="card clean-rules" aria-label="정리가 고친 칸">
+      <h3>정리가 고친 칸</h3>
+      <div className="clean-rule-buttons">
+        {rules.map(({ key, label, count }) => (
+          <button key={key} type="button" className="btn btn-sm" aria-pressed={selected?.key === key}
+            onClick={() => onSelect(selected?.key === key ? null : key)}>{label} {count.toLocaleString()}칸</button>
+        ))}
+      </div>
+      <p className="hint clean-rule-hint" role="status">{selected && !selected.cells.length ? '이 실행에는 칸 위치가 저장되지 않았습니다. ' : ''}{advice}</p>
     </section>
   )
 }

@@ -165,6 +165,23 @@ describe('검사 설정 파일', () => {
     await copyLibraryCheckDefaults(lib.root, dir)
     expect(await readCheckSettings({ dir })).toEqual([])
   })
+
+  it('외곽선 정리는 라이브러리 기본을 새 픽셀 에셋에 복사하고 에셋에서 다시 켤 수 있다', async () => {
+    const lib = await tempLibrary()
+    await writeLibraryCheckDefaults(lib.root, ['outlineCleanup'])
+    expect(await readLibraryCheckDefaults(lib.root)).toEqual(['outlineCleanup'])
+    const { asset } = await createCharacter(lib.root, { name: '외곽선 시험', request: '정령', gameId: null })
+    const target = { root: lib.root, assetId: asset.meta.assetId }
+    const view = await assetCheckSettings(target)
+    expect(view.off).toEqual(['outlineCleanup'])
+    expect(view.groups.flatMap(({ rows }) => rows)).toContainEqual(expect.objectContaining({
+      key: 'outlineCleanup', label: '외곽선 정리', note: '끄면 정리 단계의 자동 고침도 꺼집니다'
+    }))
+    expect(skipPatterns(CLEAN, view.off)).toEqual(['outlineCleanup'])
+    expect(skipPatterns(TOUCH, view.off)).toEqual([])
+    expect((await setAssetCheckSettings(target, [])).off).toEqual([])
+    expect(await readLibraryCheckDefaults(lib.root)).toEqual(['outlineCleanup'])
+  })
 })
 
 function figure(): Buffer {
