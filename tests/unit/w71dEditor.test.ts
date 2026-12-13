@@ -15,6 +15,11 @@ import { documentHash, StageStore } from '../../src/core/stage'
 import { asDrawnDocument, celHash, DRAWN_FILE, ensureDrawnFile, poseHash, type DrawnRecord } from '../../src/core/stages/drawnCuts'
 import { settingsPath } from '../../src/core/stages/motions'
 import { EditorSession, POSE_LAYER_ON_WHY } from '../../src/main/editorService'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { vi } from 'vitest'
+import { chipLines, drawButtons, drawnCanvas, MODEL_LAYER_ID } from '../../src/renderer/editor/drawnCuts'
+import { RigPanel } from '../../src/renderer/editor/RigPanel'
+import type { EditorDrawn, EditorLayer, EditorRig, EditorView } from '../../src/shared/editor'
 import { DARK, RED, tempDir, tempLibrary, writeSamplePng } from './helpers'
 
 // W71 묶음 D (design _lead/w71/design.md 4절): the editor on a drawn motion (새로 그리기 동작). The rig layer is the cuts'
@@ -217,5 +222,75 @@ describe('W71 편집기: 새로 그리기 동작', () => {
     expect(celHash(await draftOf(stage), 'f1')).toBe(celHash(drawnDoc, 'f1'))
     await session.act({ type: 'selectFrame', frameId: f2 })
     expect((await session.view()).restoreWhy).toBe('확정한 1판에 이 컷의 그린 그림이 없고, 받은 그림도 아직 없어 되돌릴 곳이 없습니다')
+  })
+})
+
+describe('W71 편집기 화면: 컷 칩과 다시 그리기 단추', () => {
+  const drawn: EditorDrawn = {
+    poseLayerId: 'rig', drawLayerId: 'drawn', model: null, modelWhy: null,
+    cuts: {
+      a: { state: 'drawn', handEdited: false, poseChanged: false },
+      b: { state: 'drawn', handEdited: true, poseChanged: true },
+      c: { state: 'missing', handEdited: false, poseChanged: false },
+      d: { state: 'base', handEdited: false, poseChanged: true },
+      e: { state: 'drawn', handEdited: false, poseChanged: false }
+    }
+  }
+  const frames = ['a', 'b', 'c', 'd', 'e'].map((id) => ({ id, durationMs: 100, tags: [], cells: [] }))
+  const view = (frameId: string): Pick<EditorView, 'frames' | 'frameId'> => ({ frames, frameId })
+  const rig = (rebuildCuts: string[] = [], rebuildWhy: string | null = null) => ({ rebuildCuts, rebuildWhy })
+
+  it('칩은 바탕 상태 하나와 표시 둘을 겹쳐 적는다', () => {
+    expect(chipLines(drawn.cuts.a)).toEqual(['그림'])
+    expect(chipLines(drawn.cuts.b)).toEqual(['그림', '자세가 바뀜', '손질함'])
+    expect(chipLines(drawn.cuts.c)).toEqual(['아직 안 그림'])
+    expect(chipLines(drawn.cuts.d)).toEqual(['기준 그대로', '자세가 바뀜'])
+  })
+
+  it('남은 컷은 안 그린 컷과 자세가 바뀐 컷, 다시 지을 컷이고 손질한 컷은 빼고 번호를 알린다', () => {
+    const { here, left } = drawButtons(view('a'), drawn, rig())
+    expect(here).toMatchObject({ label: '이 자세로 다시 그리기', why: null, ask: { cuts: ['a'], skippedHand: [] }, rebuild: null })
+    expect(left).toMatchObject({ label: '남은 컷 모두 다시 그리기 · 2컷', why: null, ask: { cuts: ['c', 'd'], skippedHand: [2] }, rebuild: null })
+    // A 붙는 점 moved: cut 5 still to build again goes in, built first; the build being off says why.
+    const moved = drawButtons(view('e'), drawn, rig(['e']))
+    expect(moved.left).toMatchObject({ label: '남은 컷 모두 다시 그리기 · 3컷', ask: { cuts: ['c', 'd', 'e'] }, rebuild: 'all' })
+    expect(moved.here.rebuild).toBe('cut')
+    expect(drawButtons(view('e'), drawn, rig(['e'], '리그 짓기가 없습니다')).here.why).toBe('리그 짓기가 없습니다')
+    const onlyHand: EditorDrawn = { ...drawn, cuts: { a: drawn.cuts.a, b: drawn.cuts.b } }
+    const none = drawButtons({ frames: frames.slice(0, 2), frameId: 'a' }, onlyHand, rig())
+    expect(none.left).toMatchObject({ label: '남은 컷 모두 다시 그리기', why: '손질한 컷 2번만 남았습니다. 그 컷은 골라서 「고른 컷만 다시 요청」으로 보냅니다' })
+  })
+
+  it('자세 칸에 새 단추 이름이 나오고, 옛 동작은 짓기 단추 그대로다', () => {
+    const rigView: EditorRig = {
+      layerId: 'rig', stage: 'motion', partRig: 'biped', parts: [], owners: [], joints: [], ramps: [], pose: null,
+      bones: [], needsRebuild: null, rebuildCuts: [], rebuildWhy: null, turnWhy: null, structureWhy: null
+    }
+    const props = {
+      rig: rigView, frameId: 'a', selected: null, onSelect: vi.fn(), onHoverPart: vi.fn(), onFocusPart: vi.fn(), rigActive: false, bone: null, onBone: vi.fn(),
+      turn: { images: null, text: null }, paintColor: null, scope: 'frame' as const, onScope: vi.fn(), orderChanged: false, act: vi.fn(), onNote: vi.fn(),
+      range: { mode: 'none' as const, setMode: vi.fn(), strength: 50, setStrength: vi.fn() }, points: null
+    }
+    const drawnHtml = renderToStaticMarkup(RigPanel({ ...props, draw: { ...drawButtons(view('a'), drawn, rig()), onDraw: vi.fn() } }))
+    expect(drawnHtml).toContain('이 자세로 다시 그리기')
+    expect(drawnHtml).toContain('남은 컷 모두 다시 그리기 · 2컷')
+    expect(drawnHtml).toContain('손질한 컷 2번은 빼고 담습니다')
+    expect(drawnHtml).not.toContain('다시 짓기')
+    const oldHtml = renderToStaticMarkup(RigPanel(props))
+    expect(oldHtml).toContain('이 자세로 다시 짓기')
+    expect(oldHtml).not.toContain('다시 그리기')
+  })
+
+  it('자세 그림 보기와 모형 보기는 화면에 그릴 레이어만 바꾼다', () => {
+    const layer = (id: string, kind: EditorLayer['kind'], visible: boolean): EditorLayer =>
+      ({ id, name: id, kind, kindLabel: kind, visible, lockedWhy: null, referenceDeleteWhy: null, cells: [null] })
+    const layers = new Map([['rig', layer('rig', 'rig-part', false)], ['drawn', layer('drawn', 'pixel', true)]])
+    const base = { drawOrder: ['rig', 'drawn'], drawn: { ...drawn, model: { cells: ['#ffffff'], note: null } } } as unknown as EditorView
+    expect(drawnCanvas(base, layers, { pose: false, model: false }).layers).toBe(layers)
+    const both = drawnCanvas(base, layers, { pose: true, model: true })
+    expect(both.layers.get('rig')?.visible).toBe(true)
+    expect(both.view.drawOrder).toEqual([MODEL_LAYER_ID, 'rig', 'drawn'])
+    expect(both.layers.get(MODEL_LAYER_ID)).toMatchObject({ kind: 'reference', cells: ['#ffffff'] })
+    expect(layers.get('rig')?.visible).toBe(false)
   })
 })
