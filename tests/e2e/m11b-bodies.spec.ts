@@ -250,7 +250,7 @@ FAKE_PLAN='${reply}' exec node "${fake}" "$@"
           await expect(button('판 확정')).toBeEnabled({ timeout: 12000 })
           await shot(page, `${body.key}-model-motion-${clip}`)
           await button('판 확정').click()
-          await expect(page.locator('.ed-state')).toHaveText('이미 확정한 판입니다.')
+          await expect(page.locator('.ed-state')).toHaveText('확정한 1판')
           await page.locator('.ed-crumb-link').click()
           names.add(`${body.key}/${clip}`)
           evidence[`${body.key}/${clip}`] = '모형 동작 v1 확정'

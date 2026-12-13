@@ -95,15 +95,21 @@ async function takeBuild(
       return { text, runId: run.runId }
     }
     if (ended.decision !== 'waiting') return null
-    const result = await runs.result(ended.runId)
+    const ownDrawing = task.kind === 'stage' && !!task.drawCuts && !existing
+    let readError: string | undefined
+    const result = await runs.result(ended.runId).catch((error: unknown) => {
+      if (!ownDrawing) throw error
+      readError = error instanceof Error ? error.message : String(error)
+      return null
+    })
     if (press?.stopped) {
       await runs.discard(ended.runId)
       return { text: PERSON_STOP }
     }
     const taken = result && await runs.accept({ runId: ended.runId, aiHash: result.aiHash, draftHash: result.draftHash, picks: [] })
     if (taken?.ok) return null
-    const text = taken?.error ?? '실행 결과를 읽지 못했습니다.'
-    if (task.kind === 'stage' && task.drawCuts && !existing) {
+    const text = taken?.error ?? readError ?? '실행 결과를 읽지 못했습니다.'
+    if (ownDrawing) {
       const again = press ? '「이어서 짓기」로 빈 컷만 다시 보냅니다.' : '빈 컷을 다시 그려 주세요.'
       const discarded = await runs.discard(ended.runId)
       if (discarded.ok) return { text: `${text} 결과를 버렸습니다. ${again}` }

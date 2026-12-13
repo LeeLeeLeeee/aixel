@@ -140,6 +140,20 @@ describe('W71 짓기', () => {
     ])
   })
 
+  it('결과를 읽거나 버리기 어려우면 그 방향의 버리기를 안내한다', async () => {
+    startWith([step('walk')])
+    mock.open.mockResolvedValue(view('walk', 'pose', 'missing'))
+    mock.result.mockRejectedValue(new Error('미리보기 파일을 읽지 못했습니다.'))
+    mock.discard.mockResolvedValue({ ok: false, error: '결과 처리 중입니다.' })
+    await resumePickMotion(target, job.name, worker, options)
+    await finished()
+    expect(mock.discard).toHaveBeenCalledWith('walk-draw')
+    expect(mock.note).toHaveBeenLastCalledWith(target, job.name, expect.objectContaining({
+      stageId: 'walk', runId: 'walk-draw',
+      text: expect.stringMatching(/미리보기 파일을 읽지 못했습니다.*이 방향을 열어 실행 결과에서 「버리기」/)
+    }))
+  })
+
   it('대기열의 컷 실행을 그리는 중으로 표시하지 않는다', () => {
     const state = startWith([step('walk')])
     mock.active.mockReturnValue({ task: { kind: 'stage', drawCuts: { cuts: ['walk-1'] } }, state: 'queued', worker })

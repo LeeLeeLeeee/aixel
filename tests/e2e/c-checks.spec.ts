@@ -127,7 +127,7 @@ test('C 검사 설정 · 그림 가장자리, 부위 검토, 모형 동작', asy
 
     const motionId = await startMotion(lib, 'humanoid-walk')
     await actLibraryDoc(lib, 'motion', motionId, { type: 'confirm', hash: (await openLibraryDoc(lib, 'motion', motionId)).hash })
-    const moved = await createModelMotion(assetTarget, { motionId, name: MOTION_NAME }, { pythonPath, resourceRoot: resolve('.') })
+    const moved = await createModelMotion(assetTarget, { motionId, name: MOTION_NAME, picture: 'parts' }, { pythonPath, resourceRoot: resolve('.') })
     expect(moved.model?.blocks).toEqual([])
     const motion = new StageStore<PixelDocument>(asset, moved.stageId)
     const { source } = await readMotion(motion)
