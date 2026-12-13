@@ -426,8 +426,8 @@ test('W71: 컷 그리기를 이어 짓고, 옛 동작을 바꿔 손질한 컷을
     const target = { root: lib.root, assetId }
     const options = { resourceRoot: process.cwd(), pythonPath }
     const template = templateById('humanoid-walk')!
-    await addLibraryMotion(lib, 'legacy-walk', templateMotion(template, defaultValues(template), basisOf(fit)), true)
-    const legacy = await createModelMotion(target, { name: '옛 걷기', motionId: 'legacy-walk', picture: 'parts' }, options)
+    const { id: legacyMotionId } = await addLibraryMotion(lib, 'legacy-walk', templateMotion(template, defaultValues(template), basisOf(fit)), true)
+    const legacy = await createModelMotion(target, { name: '옛 걷기', motionId: legacyMotionId, picture: 'parts' }, options)
     const prepared = await prepareMotionRun({
       target: { ...target, stageId: legacy.stageId }, task: { kind: 'stage' }, worker: TEMPLATE_BUILD, seenDraftHash: null
     }, options)

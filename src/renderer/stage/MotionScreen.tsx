@@ -1438,11 +1438,11 @@ function MotionPreview({ view, index, onIndex: setIndex, todoFocus, skipCutClean
         <>
           <CompareView pair={!!reference && !!framePreview} mode={mode} setMode={setMode} opacity={opacity} setOpacity={setOpacity} separate="나란히" wipe />
           <div className="motion-actions">
-            <button type="button" className="btn btn-sm" onClick={() => {
+            <button type="button" className="btn btn-sm motion-preview-play" onClick={() => {
               if (!playing && !loop && selected === count - 1) setIndex(0)
               setPlaying(!playing)
             }}>{playing ? '정지' : '재생'}</button>
-            <span className="hint">{selected + 1} / {count}컷</span>
+            <span className="hint motion-preview-count">{selected + 1} / {count}컷</span>
             {view.finish ? <FinishToggle /> : null}
             {onRedraw ? <button type="button" className="btn btn-sm" disabled={!!redrawWhy} title={redrawWhy ?? undefined} onClick={() => { setPlaying(false); onRedraw(frame.id) }}>이 컷 다시 그리기</button> : null}
           </div>
