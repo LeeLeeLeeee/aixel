@@ -71,7 +71,22 @@
 .motion-model-notes { margin: 0 0 12px; padding-left: 18px; color: var(--muted, #b8bcc4); font-size: 13px; }
 .motion-choices { border: 0; padding: 0; margin: 0; flex-basis: 100%; }
 .motion-choices legend { padding: 0; margin-bottom: 6px; }
-.motion-rig-json { max-height: 240px; overflow: auto; font-size: 12px; }
+.motion-short-pop {
+  position: fixed;
+  inset: auto;
+  position-area: block-end span-inline-end;
+  position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
+  margin: 6px 0;
+  inline-size: min(400px, 90vw);
+  max-block-size: min(390px, 44vh);
+  overflow: auto;
+  padding: 12px;
+  border: 1px solid var(--line, #45484e);
+  border-radius: 7px;
+  background: var(--panel, #1d1f23);
+  color: inherit;
+}
+.motion-short-pop:popover-open { display: grid; gap: 12px; }
 
 .motion-short-list { margin: 0; padding-left: 1.2em; display: grid; gap: 10px; }
 .motion-short-list p { margin: 0 0 4px; }

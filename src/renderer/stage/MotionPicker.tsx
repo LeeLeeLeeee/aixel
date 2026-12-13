@@ -381,6 +381,7 @@ export function MotionPicker({ root, assetId, pick, motions, runs, onStage, onOp
   const others = partial.length ? [...groups.others, { reason: '움직이는 부위의 절반 미만이 이 몸에 있습니다.', cards: partial }] : groups.others
   const triedGroups = groupIssues(tried?.issues ?? [], doc?.cuts ?? [])
   const missing = card && !card.problem ? card.parts.missing : []
+  const otherPicked = card && (card.problem || fewPartsFit(card))
   const cardButton = (c: Card): React.JSX.Element => {
     const on = card ? sameChoice(card.choice, c.choice) : false
     const key = `${c.choice.kind}:${c.choice.id}`
@@ -425,9 +426,12 @@ export function MotionPicker({ root, assetId, pick, motions, runs, onStage, onOp
           {fitting.length ? <p className="pick-group-title">내 동작 · 이 몸에 맞음</p> : null}
           {fitting.map(cardButton)}
           {pick.options.length === 0 ? <p className="hint">라이브러리에서 확정한 내 동작이 여기에 함께 나옵니다.</p> : null}
-          {otherCount ? (
+          {otherCount || missing.length ? (
             <details className="pick-others" open={othersOpen} onToggle={(event) => setOthersOpen(event.currentTarget.open)}>
-              <summary className="pick-group-title">다른 몸의 동작 {otherCount}개 · {othersOpen ? '접기' : '보기'}</summary>
+              <summary className="pick-group-title">더 보기 <span className="hint">{otherCount ? `다른 몸의 동작 ${otherCount}개${otherPicked ? ' · 고름' : ''}` : '동작을 옮기는 규칙'}</span></summary>
+              {card && missing.length > 0 ? (
+                <p className="hint">이 몸에 없는 부위 {missing.length}개({missing.slice(0, 4).join(', ')}{missing.length > 4 ? ' 등' : ''})는 움직이지 않습니다. 맞는 부위 {card.parts.match}개만 움직입니다.</p>
+              ) : null}
               {others.map(({ reason, cards: list }) => (
                 <div key={reason} className="pick-other-group">
                   <p className="hint">{reason}</p>
@@ -512,9 +516,6 @@ export function MotionPicker({ root, assetId, pick, motions, runs, onStage, onOp
           </div>
         </div>
         <div className="pick-controls">
-          <p className="hint pick-slot">{card && missing.length > 0
-            ? `이 몸에 없는 부위 ${missing.length}개(${missing.slice(0, 4).join(', ')}${missing.length > 4 ? ' 등' : ''})는 움직이지 않습니다. 맞는 부위 ${card.parts.match}개만 움직입니다.`
-            : ''}</p>
           {card?.template ? (
             <fieldset className="pick-values" disabled={busy !== null}>
               <legend>고르는 값 · 그림의 점을 끌어도 바뀝니다</legend>
