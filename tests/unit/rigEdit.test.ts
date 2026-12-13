@@ -242,6 +242,9 @@ describe('rig motion checks', () => {
     const { stageId } = await createMotion(assetTarget, { name: '걷기', description: '한 걸음 걷습니다.', frameCount: 1, loop: false })
     const target = { ...assetTarget, stageId }
     const stage = new StageStore<PixelDocument>(await openAsset(lib, assetId), stageId)
+    // W71: a new rig motion is drawn; these checks are those of a motion made by turning parts (made before W71).
+    const { picture: _drawn, ...turned } = await readMotion(stage)
+    await writeJsonAtomic(settingsPath(stage), turned)
     const { source } = await readMotion(stage)
     const hash = documentHash(document)
     await stage.createDraft(document, 'tool:test', { inputs: [source], startedFrom: source })
