@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { EffectPreview, StageCompare } from '../../shared/effectStage'
 import {
-  COLOR_PRESET_LABELS, COLOR_PRESETS, SET_PHASE_LABELS, SET_TEMPLATE_LABELS,
+  COLOR_PRESET_LABELS, COLOR_PRESETS, SET_PHASE_LABELS, SET_TEMPLATE_LABELS, setSentText,
   type ColorSwap, type EffectChoice, type EffectSetView, type SetPhase, type SetPhaseView, type SetPreview
 } from '../../shared/effectSets'
 import { effectColors, recolorEffect, swapMap } from '../../shared/effectTemplates'
@@ -63,6 +63,8 @@ export function EffectSetScreen(props: EffectSetScreenProps): React.JSX.Element 
   const newer = phases.filter((p) => p.newer !== null)
   const origin = file.variantOf ? ` · 원본: ${file.variantOf.name}` : file.template ? ` · 템플릿 「${SET_TEMPLATE_LABELS[file.template]}」에서 시작` : ''
   const entries = phases.flatMap((p) => p.ref ? [{ assetId: p.ref.assetId, version: p.ref.version }] : [])
+  // W65: what went to the game is read from the set's sent record, so the flow, the orange button and the dialog agree.
+  const sentNow = view.sent?.current === true
 
   return (
     <div className="app effect-set-screen">
@@ -73,13 +75,13 @@ export function EffectSetScreen(props: EffectSetScreenProps): React.JSX.Element 
         <span className="hint effect-set-head-text" data-testid="set-head">스킬 그림 묶음 · {file.version}판{view.changed ? ' · 저장 안 한 고친 것 있음' : ''}{origin}</span>
         {/* 4-7: with changes not saved, saving is the next step, so it takes the one orange button. */}
         <button type="button" className={view.changed ? 'btn btn-primary' : 'btn'} disabled={busy || !view.changed} onClick={() => void act(window.aixelEffectSets.saveVersion(root, setId))}>판으로 저장</button>
-        <button type="button" className={view.changed ? 'btn' : 'btn btn-primary'} disabled={busy || entries.length === 0} onClick={() => setSending(true)}>게임에 보내기</button>
+        <button type="button" className={view.changed || sentNow ? 'btn' : 'btn btn-primary'} disabled={busy || entries.length === 0} onClick={() => setSending(true)}>게임에 보내기</button>
       </div>
       <nav className="effect-flow" aria-label="흐름">
         <span className="hint">흐름</span>
-        <span>단계 채우기 <span className="chip chip-work">{filled}/4</span></span><span aria-hidden="true">→</span>
+        <span>단계 채우기 <span className="chip chip-work">{filled}/4{filled > 0 && filled < 4 ? ' · 보낼 수 있음' : ''}</span></span><span aria-hidden="true">→</span>
         <span>이어 보기 <span className="chip chip-wait">{filled ? '지금' : '아직'}</span></span><span aria-hidden="true">→</span>
-        <span>보내기 <span className="chip chip-wait">아직</span></span>
+        <span>보내기 <span className={view.sent ? 'chip chip-work' : 'chip chip-wait'} data-testid="set-sent">{view.sent ? setSentText(view.sent) : '아직'}</span></span>
       </nav>
       <main className="effect-set-main">
         <section className="effect-set-left">
@@ -97,9 +99,7 @@ export function EffectSetScreen(props: EffectSetScreenProps): React.JSX.Element 
                 <span className="hint"> · 올리지 않으면 묶음은 {p.ref?.version}판을 그대로 씁니다. 올린 뒤에도 [되돌리기]로 돌아갑니다</span>
               </p>
             ))}
-            {phases.filter((p) => !p.ref).map((p) => (
-              <p key={p.phase} className="effect-set-note"><span className="chip chip-wait">알림</span> {SET_PHASE_LABELS[p.phase]}이 비어 있음 <span className="hint">· 없어도 보낼 수 있음</span></p>
-            ))}
+            {/* W65: an empty phase is said once, in the flow's 「n/4 · 보낼 수 있음」. */}
             {phases.filter((p) => p.problem).map((p) => (
               <p key={p.phase} className="effect-set-note"><span className="chip chip-blocked">고칠 것</span> {SET_PHASE_LABELS[p.phase]}: {p.problem} <span className="hint">· [바꾸기]로 다른 이펙트를 넣습니다</span></p>
             ))}
@@ -110,7 +110,8 @@ export function EffectSetScreen(props: EffectSetScreenProps): React.JSX.Element 
         <SetPreviewPanel root={root} setId={setId} view={view} comparing={comparing} onStopCompare={() => setComparing(null)} onView={setView} onError={setError} />
       </main>
       {sending ? (
-        <EffectSendDialog root={root} setId={file.setId} title={file.name} entries={entries} onClose={() => setSending(false)}
+        <EffectSendDialog root={root} setId={file.setId} title={file.name} entries={entries} defaultGameId={view.gameId} setSent={view.sent}
+          onClose={() => setSending(false)}
           onEdit={(assetId) => { setSending(false); props.onEdit(assetId) }} onSent={reload} />
       ) : null}
     </div>
@@ -236,7 +237,7 @@ function TravelPath({ root, setId, setName, phase: p, busy, onAct }: {
           <button type="button" className="btn" disabled={busy || !pick} onClick={() => void put()}>이 길 쓰기</button>
         </div>
       ) : null}
-      <span className="hint">{path ? '게임에서는 곧게 날아감 · 길은 안내로 보냄' : '없으면 곧게 날아갑니다'}</span>
+      <span className="hint">{path ? '미리 보기 전용 · 게임에서는 곧게 날아감 · 길은 안내로 보냄' : '미리 보기 전용 · 게임에서는 곧게 날아갑니다'}</span>
     </div>
   )
 }

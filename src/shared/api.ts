@@ -28,6 +28,8 @@ export interface AssetRow {
   kind?: string
   /** W60m. Confirmed motions built on an older 기준 그림 than the newest (their names); absent when none. */
   oldMotions?: string[]
+  /** W65. The tilesets and effect sets a material or effect goes out in; absent when none. They are not sent on their own. */
+  includedIn?: string[]
 }
 
 export interface LibraryView {
@@ -107,6 +109,8 @@ export interface AssetGameInfo {
   roomWarning?: string
   /** The bundle last sent, or null. */
   exported: { exportVersion: number; at: string } | null
+  /** W65. The tilesets and effect sets the asset goes out in (material and effect only); absent when none. */
+  includedIn?: string[]
 }
 
 export type SendResult = { ok: true; version: number; exportVersion: number; message: string; olderSourceMotions?: string[] } | { ok: false; error: string }

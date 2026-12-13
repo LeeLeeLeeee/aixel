@@ -93,7 +93,7 @@ test('U7: new character form, send and its next step, library rows that stay put
     await expect(side.getByRole('button', { name: '픽셀', exact: true })).toHaveAttribute('aria-pressed', 'true')
     await page.locator('#new-request').fill('횃불을 든 고블린 정찰병')
     await shot(page, 'U7-1-new-character')
-    const make = side.getByRole('button', { name: '에셋 만들기', exact: true })
+    const make = side.getByRole('button', { name: /^에셋 만들기 · / })
     const box = await make.boundingBox()
     const scrolled = await side.evaluate((el) => el.scrollTop)
     if (!before) {

@@ -1,4 +1,4 @@
-import { Fragment, useId, useState } from 'react'
+import { Fragment, useEffect, useId, useState } from 'react'
 import { STROKE_LIMITS } from '../../shared/effects/stroke'
 import { PARAM_SPECS, STYLE_LABEL } from '../../shared/effects/params'
 import type { ColorStop, CurvePoint, EffectLayer, EffectPalettes } from '../../shared/effects/types'
@@ -79,7 +79,7 @@ function RampFields({ ramp, palettes, onRamp }: {
           <option value="game" disabled={!palette.length}>게임 팔레트</option>
         </select>
         {typeof stop.color === 'string'
-          ? <input aria-label={label} type="color" value={stop.color} onChange={(event) => change(index, { ...stop, color: event.target.value })} />
+          ? <FixedColor label={label} value={stop.color} onColor={(color) => change(index, { ...stop, color })} />
           : <select className="input" aria-label={`${label} 팔레트 색`} value={stop.color.index}
               onChange={(event) => change(index, { ...stop, color: { palette: 'game', index: Number(event.target.value) } })}>
               {!resolved ? <option value={stop.color.index} disabled>없는 색</option> : null}
@@ -90,6 +90,33 @@ function RampFields({ ramp, palettes, onRamp }: {
     })}
     <button className="btn" type="button" onClick={add}>색 점 더하기</button>
   </>
+}
+
+/** `#rrggbb` (lower case) from typed text, with or without `#`; null while it is not a whole colour. */
+export function hexColor(text: string): string | null {
+  const hex = text.trim().replace(/^#/, '')
+  return /^[0-9a-fA-F]{6}$/.test(hex) ? `#${hex.toLowerCase()}` : null
+}
+
+/** W65: a fixed colour as a swatch and its code, so the code can be copied or typed. A partial code waits until whole. */
+function FixedColor({ label, value, onColor, caption }: {
+  label: string; value: string; onColor: (color: string) => void
+  /** Words shown before the swatch (the layer's own colours say 「색 1」; a ramp stop is named by its row). */
+  caption?: string
+}): React.JSX.Element {
+  const [text, setText] = useState(value)
+  useEffect(() => setText(value), [value])
+  return <span className="value-color">
+    {caption ? <span>{caption}</span> : null}
+    <input aria-label={label} type="color" value={value} onChange={(event) => onColor(event.target.value)} />
+    <input aria-label={`${label} 코드`} className="input input-sm mono" size={8} maxLength={7} value={text} spellCheck={false}
+      onChange={(event) => {
+        setText(event.target.value)
+        const color = hexColor(event.target.value)
+        if (color && color !== value) onColor(color)
+      }}
+      onBlur={() => setText(value)} />
+  </span>
 }
 
 /** M49: one part of the fields, for the layer editor's narrow column (no sliders, no size strip). Absent: all of them. */
@@ -144,8 +171,8 @@ export function ValueFields({ layer, palettes, seed, onChange, part }: {
       </> : null}
     </div> : null}
     {show('color') ? <><div className="value-row">
-      {colors.map((color, i) => <label key={i}>색{colors.length > 1 ? ` ${i + 1}` : ''} <input type="color" value={color}
-        onChange={(event) => changeColor(event.target.value, i)} /></label>)}
+      {colors.map((color, i) => <FixedColor key={i} label={`색${colors.length > 1 ? ` ${i + 1}` : ''}`} caption={`색${colors.length > 1 ? ` ${i + 1}` : ''}`} value={color}
+        onColor={(next) => changeColor(next, i)} />)}
       {layer.style === 'sparks' ? <label>모양 <select className="input" value={layer.params.shape}
         onChange={(event) => changeParams({ shape: event.target.value }, '파편 모양 바꾸기')}>
         <option value="star">별</option><option value="square">네모</option>

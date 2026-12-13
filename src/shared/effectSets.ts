@@ -79,9 +79,29 @@ export interface SetPhaseView {
   problem: string | null
 }
 
+/**
+ * W65 묶음 보낸 기록: 마지막으로 게임에 보낸 묶음 판(`exports/<setId>/export.json`의 `exportVersion`)과,
+ * 지금 묶음의 단계 칸이 그때와 같은지. 한 번도 안 보냈으면 null.
+ */
+export interface SetSent {
+  exportVersion: number
+  /** 지금 묶음의 단계 칸(이펙트와 판)이 보낸 것과 같음. */
+  current: boolean
+  sentAt: string
+}
+
+/** W65: a set's sent state in words, the same on the set screen, the library's set list and the export card. */
+export function setSentText(sent: SetSent | null): string {
+  if (!sent) return '안 보냄'
+  return sent.current ? `${sent.exportVersion}번째 보냄` : `${sent.exportVersion}번째 보냄 · 그 뒤 고친 것 있음`
+}
+
 export interface EffectSetView {
   file: EffectSetFile
   phases: SetPhaseView[]
+  sent: SetSent | null
+  /** 구성품 이펙트를 만든 게임(첫 구성품의 게임 프로필). 보내기 창이 미리 고릅니다. */
+  gameId: string | null
   /** 마지막 저장한 판과 지금이 다름(「저장 안 한 고친 것 있음」). */
   changed: boolean
   canUndo: boolean
@@ -96,6 +116,7 @@ export interface EffectSetSummary {
   newer: number
   variantOf: string | null
   updatedAt: string
+  sent: SetSent | null
 }
 
 /** 단계 칸 [바꾸기]·[고르기]에서 고를 이펙트. */

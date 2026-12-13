@@ -48,7 +48,7 @@ test('스킬 그림 묶음: 불덩이 이어 보기가 시전 → 날아감 → 
       await page.setViewportSize({ width: 1440, height: 900 })
       await page.getByRole('tab', { name: '스킬 그림 묶음', exact: true }).click()
       const card = page.getByRole('region', { name: '스킬 그림 묶음' })
-      await expect(card.getByText('1판 · 칸 3/4 · 새 판 있음 1')).toBeVisible()
+      await expect(card.getByText('1판 · 단계 3/4 · 안 보냄 · 새 판 있음 1')).toBeVisible()
       await card.getByRole('button', { name: '불덩이', exact: true }).click()
 
       const head = page.getByTestId('set-head')

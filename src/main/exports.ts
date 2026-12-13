@@ -2,6 +2,7 @@ import { ipcMain, shell } from 'electron'
 import { openLibrary, libraryPaths } from '../core/library'
 import { assetGameState, inspectLayeredProp, sendToGame } from '../core/sendToGame'
 import { inspectEffects, sendEffect, sendEffectSet } from '../core/sendEffects'
+import { assetIncludedIn } from '../core/summary'
 import { EXPORT_IPC, sentText, type EffectSendEntry, type EffectSendOutcome, type SendResult } from '../shared/api'
 import { getStageRunOptions } from './stages'
 
@@ -49,7 +50,9 @@ export function registerExportIpc(): void {
   })
   ipcMain.handle(EXPORT_IPC.info, async (_event, target: AssetTarget) => {
     try {
-      return { ok: true, info: await assetGameState(await openLibrary(target.root), target.assetId) }
+      const lib = await openLibrary(target.root)
+      const [info, includedIn] = await Promise.all([assetGameState(lib, target.assetId), assetIncludedIn(lib, target.assetId)])
+      return { ok: true, info: { ...info, ...(includedIn.length > 0 && { includedIn }) } }
     } catch (error) {
       return { ok: false, error: messageOf(error) }
     }

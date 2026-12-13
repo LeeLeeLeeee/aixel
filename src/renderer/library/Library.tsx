@@ -4,6 +4,8 @@ import { MannequinCard } from './MannequinCard'
 import { PaletteCard } from './PaletteCard'
 import { PathCard } from '../effects/PathCard'
 import { EffectSetCard } from '../effects/EffectSetCard'
+import { switchPick, unsentVersions, type EffectMode } from './libraryModel'
+import { setSentText, type EffectSetSummary } from '../../shared/effectSets'
 import type { BodyPlanList, MannequinDocKind } from '../../shared/mannequinLibrary'
 import type { AssetOutputChoice } from '../../shared/assetInputs'
 import { SENT_SUCCESS, sendCount, type AssetRow, type LibraryResult, type LibraryView } from '../../shared/api'
@@ -20,6 +22,7 @@ import { wordJosa, wordRo } from '../../shared/korean'
 import { joinedTilesetWords, tilesetJoinsMaterials } from '../../shared/tileKinds'
 import { offForNewAsset, offSummary } from '../../shared/checkSettings'
 import { RunChoiceFields, saveTool, useRunChoice } from '../common/RunChoice'
+import { RUN_TOOL_LABELS } from '../../shared/runs'
 import { EMPTY_KIND_FORM, KindFields, kindSettings, type KindForm } from './KindFields'
 import { layeredRequestFor, ONE_PICTURE, PropLayeredFields, type PropLayeredChoice } from './PropLayeredFields'
 import type { PropTemplate } from '../../shared/propTemplates'
@@ -120,6 +123,8 @@ export function Library({ result, onResult, onOpen, onOpenDoc, bodies, onOpenBod
   const [tab, setTab] = useState<LibTab>(sketchId ? 'bodies' : 'assets')
   const [filter, setFilter] = useState<FilterKey>('all')
   const [search, setSearch] = useState('')
+  /** W65: the 스킬 그림 묶음 tab's 「새 묶음 만들기」 turns the new-asset form to a set. */
+  const [askSet, setAskSet] = useState(0)
   const library = result?.ok ? result.library : null
   const { views, exportStages, read } = useStageViews(library)
   const queue = useRunQueue(library?.root ?? null)
@@ -186,13 +191,14 @@ export function Library({ result, onResult, onOpen, onOpenDoc, bodies, onOpenBod
             {tab === 'export' ? <ExportCard library={library} views={views} exportStages={exportStages} onSent={() => void window.aixel.currentLibrary().then(onResult)} /> : null}
             {tab === 'palettes' ? <PaletteCard root={library.root} assets={library.assets.filter((a) => !a.problem)} onOpen={onOpenPalette} /> : null}
             {tab === 'paths' ? <PathCard root={library.root} /> : null}
-            {tab === 'sets' ? <EffectSetCard root={library.root} /> : null}
+            {tab === 'sets' ? <EffectSetCard root={library.root} onNew={() => setAskSet((n) => n + 1)} /> : null}
             {tab === 'bodies' ? <MannequinCard root={library.root} onOpen={onOpenDoc} bodies={bodies} onOpenBody={onOpenBody} onBodiesChanged={onBodiesChanged} sketchId={sketchId} onSketch={onSketch} /> : null}
             {tab === 'cleanup' ? <CleanupCard key={JSON.stringify([library.root, library.libraryId])} library={library} /> : null}
           </div> : null}
           {library && tab === 'assets' ? (
             <div id="lib-tab-panel" role="tabpanel" aria-labelledby="lib-tab-assets">
-              <div className="lib-filters">
+              {/* W65: an empty library has nothing to filter; it shows only how to start. */}
+              {library.assets.length > 0 ? <div className="lib-filters">
                 <div className="lib-chips" role="group" aria-label="거르기">
                   {FILTERS.map((key) => (
                     <button key={key} type="button" className="filter-chip" aria-pressed={filter === key} onClick={() => setFilter(key)}>
@@ -202,8 +208,8 @@ export function Library({ result, onResult, onOpen, onOpenDoc, bodies, onOpenBod
                 </div>
                 <span className="hint">할 일이 있는 것부터</span>
                 <input className="input lib-search" placeholder="이름으로 찾기" value={search} onChange={(e) => setSearch(e.target.value)} />
-              </div>
-              {library.assets.length === 0 ? <p className="note">에셋이 없습니다. 오른쪽 「새 에셋 만들기」에서 요청 글을 적어 캐릭터, 아이템, 소품, 이펙트를 만들 수 있습니다.</p> : null}
+              </div> : null}
+              {library.assets.length === 0 ? <EmptyLibraryNote root={library.root} /> : null}
               {library.assets.length > 0 && shown.length === 0 ? <p className="note">이 거르기에 맞는 에셋이 없습니다.</p> : null}
               {shown.length > 0 ? <AssetTable rows={shown} onOpen={onOpen} /> : null}
             </div>
@@ -211,13 +217,32 @@ export function Library({ result, onResult, onOpen, onOpenDoc, bodies, onOpenBod
         </main>
         {library ? (
           <aside className="lib-side">
-            <NewAsset key={library.root} root={library.root} bodies={bodies} initialDesign={initialDesign} initialBody={initialBody} characters={library.assets.filter((a) => a.kind === 'character' && !a.problem)} onMade={(t) => {
+            <NewAsset key={library.root} root={library.root} bodies={bodies} initialDesign={initialDesign} initialBody={initialBody} characters={library.assets.filter((a) => a.kind === 'character' && !a.problem)}
+              names={library.assets.filter((a) => !a.problem).map((a) => a.name)} askSet={askSet} onMade={(t) => {
               onOpen(t)
               void window.aixel.currentLibrary().then(onResult)
             }} onBodiesTab={() => setTab('bodies')} />
           </aside>
         ) : null}
       </div>
+    </div>
+  )
+}
+
+/** W65: an empty library says how to start, and which games new assets can be made for (game-workbench connects them). */
+function EmptyLibraryNote({ root }: { root: string }): React.JSX.Element {
+  const [games, setGames] = useState<StageDefaults[] | null>(null)
+  useEffect(() => {
+    let live = true
+    void window.aixelStageSetup.listProfiles(root).then((r) => live && setGames(r.ok ? r.profiles : []))
+    return () => { live = false }
+  }, [root])
+  const linked = (games ?? []).map((p) => `${gameLabel(p)}(캐릭터 키 ${p.characterHeight}px)`).join(', ')
+  return (
+    <div className="note">
+      <p>에셋이 없습니다. 오른쪽 「새 에셋 만들기」에서 요청 글을 적어 캐릭터, 아이템, 소품, 이펙트를 만들 수 있습니다.</p>
+      <p className="hint">{games === null ? ' ' : linked ? `연결된 게임: ${linked}. 새 에셋은 고른 게임의 칸 크기와 시점에 맞춰 만듭니다.`
+        : '연결된 게임이 없습니다. 게임 연결은 game-workbench 게임 설정에서 합니다.'}</p>
     </div>
   )
 }
@@ -296,20 +321,21 @@ function sentWhen(iso: string): string {
 
 // ── 내보내기 ─────────────────────────────────────────────
 
-/** Assets whose newest version of the export stage has not gone to the game yet: the version to send, as the stage views show it. */
-function unsentVersions(library: LibraryView, views: Map<string, StageView[]>, exportStages: Map<string, string>) {
-  return library.assets.flatMap((row) => {
-    if (row.migrationState) return []
-    const latest = views.get(row.assetId)?.find((s) => s.def.id === exportStages.get(row.assetId))?.versions.at(-1)
-    return latest && !latest.exported ? [{ assetId: row.assetId, name: row.name, version: latest.version, roomWarning: row.roomWarning }] : []
-  })
-}
-
 function ExportCard({ library, views, exportStages, onSent }: { library: LibraryView; views: Map<string, StageView[]>; exportStages: Map<string, string>; onSent: () => void }): React.JSX.Element {
   const [busy, setBusy] = useState(false)
   const [said, setSaid] = useState<{ text: string; failed: boolean; done: number } | null>(null)
-  const sent = library.assets.filter((row) => row.exportVersion != null)
+  const sent = library.assets.filter((row) => row.exportVersion != null && !row.includedIn?.length)
   const unsent = unsentVersions(library, views, exportStages)
+  // W65: sets go out from their own screen; the card lists them so an unsent set does not vanish with its members.
+  const [sets, setSets] = useState<EffectSetSummary[]>([])
+  const focus = useFocusCount()
+  useEffect(() => {
+    let live = true
+    void window.aixelEffectSets.list(library.root).then((r) => live && r.ok && setSets(r.value.filter((set) => set.filled > 0)))
+    return () => { live = false }
+  }, [library, focus])
+  const sentSets = sets.filter((set) => set.sent)
+  const unsentSets = sets.filter((set) => !set.sent?.current)
 
   const sendAll = async (): Promise<void> => {
     setBusy(true)
@@ -338,9 +364,11 @@ function ExportCard({ library, views, exportStages, onSent }: { library: Library
       <h2>내보내기</h2>
       <dl className="export-facts">
         <dt>게임에 보낸 것</dt>
-        <dd>{sent.length ? `에셋 ${sent.length}개` : '없음'}</dd>
+        <dd>{sent.length || sentSets.length ? [sent.length ? `에셋 ${sent.length}개` : '', sentSets.length ? `묶음 ${sentSets.length}개` : ''].filter(Boolean).join(' · ') : '없음'}</dd>
         <dt>안 보낸 판</dt>
         <dd>{unsent.length ? `${unsent.length}개` : '없음'}</dd>
+        {sets.length ? <><dt>스킬 그림 묶음</dt>
+          <dd>{unsentSets.length ? `안 보냄 ${unsentSets.length}개 · 묶음 화면에서 보냅니다` : '모두 보냄'}</dd></> : null}
       </dl>
       <details className="export-folder">
         <summary>내보내기 폴더 펼쳐 보기</summary>
@@ -356,7 +384,12 @@ function ExportCard({ library, views, exportStages, onSent }: { library: Library
               {item.name} · 보낼 확정 판 있음
             </li>
           ))}
-          {sent.length + unsent.length === 0 ? <li className="dim">아직 보낸 에셋이 없습니다.</li> : null}
+          {sets.map((set) => (
+            <li key={`s-${set.setId}`} className={set.sent?.current ? undefined : 'dim'}>
+              묶음 {set.name} · {setSentText(set.sent)}
+            </li>
+          ))}
+          {sent.length + unsent.length + sets.length === 0 ? <li className="dim">아직 보낸 것이 없습니다.</li> : null}
         </ul>
       </details>
       {unsent.map(({ assetId, name, roomWarning }) => roomWarning
@@ -365,7 +398,8 @@ function ExportCard({ library, views, exportStages, onSent }: { library: Library
         {unsent.length ? `안 보낸 판 ${unsent.length}개 보내기` : '안 보낸 판 없음'}
       </button>
       <p className={said?.failed ? 'hint hint-warn' : 'hint'}>
-        {busy ? '보내는 중입니다…' : said?.text ?? (unsent.length ? '확정한 기준 그림, 방향 그림, 동작을 에셋마다 묶어 보냅니다.' : '보낼 수 있는 확정 판을 모두 보냈습니다.')}
+        {busy ? '보내는 중입니다…' : said?.text ?? (unsent.length ? '확정한 기준 그림, 방향 그림, 동작을 에셋마다 묶어 보냅니다. 타일셋의 재질과 묶음의 이펙트는 타일셋과 묶음에 담겨 갑니다.'
+          : sent.length + sentSets.length === 0 ? '에셋을 확정하면 여기서 게임에 보낼 수 있습니다.' : '보낼 수 있는 확정 판을 모두 보냈습니다.')}
       </p>
       {!busy && said && said.done > 0 ? <SentNext root={library.root} hint={said.failed} /> : null}
     </section>
@@ -383,7 +417,6 @@ const METHOD_HINTS: Record<(typeof METHODS)[number], string> = {
   '2D 그림': '2D 그림은 색과 투명도를 자유롭게 씁니다.',
   '3D': '3D는 GLB 모델을 방향마다 렌더해, 픽셀 에셋이 시작할 그림으로 씁니다.'
 }
-type EffectMode = 'values' | 'frames' | 'layers' | 'set'
 /** 4-2: the effect ways, each with what it makes. */
 const EFFECT_MODES: readonly (readonly [EffectMode, string, string])[] = [
   ['values', '값으로 만들기', '고리, 먼지, 반짝임 같은 모양을 크기와 시간 값으로 만듭니다. 그림 AI 없이 편집기에서 바로 고칩니다.'],
@@ -445,9 +478,28 @@ const DIRECTION_OPTIONS: Record<DirectionSetName | '', { label: string; hint: st
 
 const VIEW_WORDS: Record<SceneView, string> = { 'top-down': '탑다운', quarter: '쿼터뷰', side: '옆모습' }
 
-function profileText(p: StageDefaults): string {
+/** W65: a character's profile line names its height; every other kind the cell size and the view it is drawn for. */
+function profileText(p: StageDefaults, kind: KindId): string {
   const palette = p.palette ? `팔레트 ${p.palette.length}색` : '팔레트 제안'
-  return `${gameLabel(p)}${p.profileVersion ? ` ${p.profileVersion}판` : ''} · ${palette} · 캐릭터 키 ${p.characterHeight}px`
+  const camera = p.camera ?? (p.view === 'side' ? 'side' : 'top-down')
+  const tile = p.tileSize ? `한 칸 ${p.tileSize.width === p.tileSize.height ? p.tileSize.width : `${p.tileSize.width}×${p.tileSize.height}`}px · ` : ''
+  const fit = kind === 'character' ? `캐릭터 키 ${p.characterHeight}px` : `${tile}${VIEW_WORDS[camera]}`
+  return `${gameLabel(p)}${p.profileVersion ? ` ${p.profileVersion}판` : ''} · ${palette} · ${fit}`
+}
+
+/** W65: the form the path editor's 「돌아가기」 comes back to (the editor replaces the library, so the form would reset). */
+const BACK_FORM_KEY = 'aixel.newAsset.backForm'
+interface BackForm { kind: KindId; effectMode: EffectMode; effectStart: 'direct' | 'template'; request: string; name: string }
+function takeBackForm(): BackForm | null {
+  const raw = sessionStorage.getItem(BACK_FORM_KEY)
+  sessionStorage.removeItem(BACK_FORM_KEY)
+  if (!raw) return null
+  try {
+    const form = JSON.parse(raw) as BackForm
+    return KIND_CARDS.some((card) => card.id === form.kind) && EFFECT_MODES.some(([id]) => id === form.effectMode) ? form : null
+  } catch {
+    return null
+  }
 }
 
 const SIZE_FIELDS = [['width', '가로'], ['height', '세로'], ['characterHeight', '키 (px)']] as const
@@ -460,13 +512,18 @@ function sizeFrom(size: Record<'width' | 'height' | 'characterHeight', string>):
   return { width: Number(size.width), height: Number(size.height), characterHeight: Number(size.characterHeight) }
 }
 
-function NewAsset({ root, bodies, characters, onMade, initialDesign, initialBody, onBodiesTab }: {
+function NewAsset({ root, bodies, characters, names, onMade, initialDesign, initialBody, onBodiesTab, askSet }: {
   root: string; bodies: BodyPlanList | null; characters: AssetRow[]; onMade: (t: OpenTarget) => void
+  /** W65: the library's asset names, to say when the new name is already taken. */
+  names: string[]
   initialDesign?: DesignSelection; initialBody?: SketchCharacterFields; onBodiesTab: () => void
+  /** W65: counts up when the 스킬 그림 묶음 tab asks for a new set: the form turns to 「이펙트 → 스킬 그림 묶음」. */
+  askSet: number
 }): React.JSX.Element {
-  const [kind, setKind] = useState<KindId>('character')
-  const [effectMode, setEffectMode] = useState<EffectMode>('frames')
-  const [effectStart, setEffectStart] = useState<'direct' | 'template'>('direct')
+  const [back] = useState(() => initialBody || initialDesign ? null : takeBackForm())
+  const [kind, setKind] = useState<KindId>(back?.kind ?? 'character')
+  const [effectMode, setEffectMode] = useState<EffectMode>(back?.effectMode ?? 'frames')
+  const [effectStart, setEffectStart] = useState<'direct' | 'template'>(back?.effectStart ?? 'direct')
   const [shapeId, setShapeId] = useState<string | null>(null)
   const [shapes, setShapes] = useState<StartShape[]>([])
   const [shapeError, setShapeError] = useState<string | null>(null)
@@ -490,8 +547,8 @@ function NewAsset({ root, bodies, characters, onMade, initialDesign, initialBody
   // M37b: 소품의 「한 장 그림 / 레이어로 만들기」와 고른 템플릿.
   const [propChoice, setPropChoice] = useState<PropLayeredChoice>(ONE_PICTURE)
   const [propTemplate, setPropTemplate] = useState<PropTemplate | null>(null)
-  const [request, setRequest] = useState(initialBody?.request ?? '')
-  const [name, setName] = useState(initialBody?.name ?? '')
+  const [request, setRequest] = useState(back?.request ?? initialBody?.request ?? '')
+  const [name, setName] = useState(back?.name ?? initialBody?.name ?? '')
   const [profiles, setProfiles] = useState<StageDefaults[]>([])
   const [gameId, setGameId] = useState<string>('')
   const [bodyValue, setBodyValue] = useState(initialBody ? `plan:${initialBody.bodyPlan.id}@${initialBody.bodyPlan.version}` : '')
@@ -534,11 +591,20 @@ function NewAsset({ root, bodies, characters, onMade, initialDesign, initialBody
     setGameId((id) => r.profiles.some((p) => p.gameId === id) ? id
       : last !== null && (last === '' || r.profiles.some((p) => p.gameId === last)) ? last : r.profiles[0]?.gameId ?? '')
   }, [root])
-  // M52-7: a name typed for one kind (a skill picture set, say) is not the next kind's name.
-  const pickKind = (id: KindId): void => {
-    if (id !== kind) setName('')
-    setKind(id)
+  // M52-7, W65: switching kind or effect way clears the name and the request typed for the other (`switchPick`).
+  const switchTo = (to: { kind?: KindId; effectMode?: EffectMode }): void => {
+    const next = switchPick({ kind, effectMode, name, request }, to)
+    setKind(next.kind)
+    setEffectMode(next.effectMode)
+    setName(next.name)
+    setRequest(next.request)
+    setError(null)
   }
+  const pickKind = (id: KindId): void => switchTo({ kind: id })
+  const pickEffectMode = (id: EffectMode): void => switchTo({ effectMode: id })
+  useEffect(() => {
+    if (askSet > 0) switchTo({ kind: 'effect', effectMode: 'set' })
+  }, [askSet])
   const chooseGame = (id: string): void => {
     localStorage.setItem(LAST_PROFILE_KEY, id)
     setGameId(id)
@@ -629,6 +695,9 @@ function NewAsset({ root, bodies, characters, onMade, initialDesign, initialBody
   const joinedWords = joined && tile?.settings.kind === 'tileset' ? joinedTilesetWords(joined.upper, joined.lower, tile.settings.tileset.layout) : null
   const madeRequest = request.trim() || joinedWords?.request || ''
   const madeName = name.trim() || defaultName || joinedWords?.name || ''
+  // W65 (종합 9): two assets made from like requests got the same name; say so before making, the name stays the person's.
+  const sameName = !effectSet && madeName && names.includes(madeName)
+    ? `라이브러리에 「${madeName}」${wordJosa(madeName, '이', '가')} 이미 있습니다. 이름을 바꾸면 목록에서 구별하기 쉽습니다.` : null
   // A layered effect keeps only the canvas; its frame fields are fixed (m38 3-1).
   const other = tile ?? (kind === 'character' ? null
     : kindSettings(kind as M6aKind, layersEffect ? { ...kindForm, frameCount: '1', durationMs: '1000', loop: true } : kindForm, chosen))
@@ -683,7 +752,6 @@ function NewAsset({ root, bodies, characters, onMade, initialDesign, initialBody
   // M20 11: the default's keys this kind and method would show; the others stay in the default, not counted here.
   const defaultsOff = offForNewAsset(checkDefaults ?? [], kind, modeling)
   const moreWords = [
-    name.trim() || renderCut ? `이름 ${madeName}` : '이름은 요청 글에서',
     ...(painting ? [] : [paletteWhy ? '팔레트 확인 필요' : palette.short]),
     ...(kind === 'character' ? [directions ? DIRECTION_SET_LABELS[directions] : '방향 그림 없음',
       typed && typed !== 'partial' ? `${typed.width}×${typed.height}칸` : '크기는 기본'] : []),
@@ -705,6 +773,11 @@ function NewAsset({ root, bodies, characters, onMade, initialDesign, initialBody
         : typed === 'partial' && !other ? '크기는 가로, 세로, 키를 모두 적거나 모두 비워 주세요.'
         : (painting ? paintWhy : null) ?? layeredPick.why ?? other?.why ?? (busy ? '만드는 중입니다…' : design || joined ? null : pick.why)
     )
+
+  // W65 (종합 2): the button says when it calls an AI, and which.
+  const makeLabel = layersEffect ? '레이어 이펙트 만들기' : valueEffect ? (request.trim() ? '만들고 Codex 후보 3개 요청' : '값 이펙트 만들기')
+    : modeling ? 'GLB 가져오기' : importing ? '그림 세트 가져오기'
+    : design || joined ? '에셋 만들기' : `에셋 만들기 · ${pick.both ? 'Codex와 agy' : RUN_TOOL_LABELS[pick.choice.tool]}`
 
   const make = async (): Promise<void> => {
     if (why) return
@@ -816,7 +889,7 @@ function NewAsset({ root, bodies, characters, onMade, initialDesign, initialBody
         <div className="pill-row">
           {EFFECT_MODES.map(([id, label]) =>
             <button key={id} type="button" className="pill" aria-pressed={effectMode === id}
-              onClick={() => { if (id !== effectMode) setName(''); setEffectMode(id); setError(null) }}>{label}</button>)}
+              onClick={() => pickEffectMode(id)}>{label}</button>)}
         </div>
         <p className="hint">{EFFECT_MODES.find(([id]) => id === effectMode)?.[2]}</p>
       </> : null}
@@ -841,6 +914,19 @@ function NewAsset({ root, bodies, characters, onMade, initialDesign, initialBody
         return off ? <p key={m} className="hint">{m} · 꺼짐: <span id={`new-method-off-${METHODS.indexOf(m)}`}>{off}</span></p> : null
       })}
       </> : null}
+      {/* W65: the game comes right under the kind, before the request: every way of making but a picture import takes it. */}
+      {!importing ? <>
+        <label className="field-label" htmlFor="new-profile">게임 프로필</label>
+        <select id="new-profile" className="input" value={gameId} onChange={(e) => chooseGame(e.target.value)}>
+          {profiles.map((p) => <option key={p.gameId} value={p.gameId ?? ''}>{profileText(p, kind)}</option>)}
+          <option value="">고르지 않음</option>
+        </select>
+        {profiles.length === 0 ? <p className="hint">연결된 게임이 없습니다. 게임 연결은 game-workbench 게임 설정에서 합니다.</p> : null}
+        {kind === 'character' && !modeling ? <p className="hint">
+          {heightHint}{' '}
+          게임 기준 키는 game-workbench 게임 설정에서 바꿉니다. 이 캐릭터만 바꾸려면 「더 정하기」를 여세요.
+        </p> : !specialEffect && !modeling && roomWarning ? <p className="hint hint-warn">{roomWarning}</p> : null}
+      </> : null}
       {specialEffect ? <>
         {valueEffect ? <>
           <div className="field-label">시작 방법</div>
@@ -855,24 +941,24 @@ function NewAsset({ root, bodies, characters, onMade, initialDesign, initialBody
             </button>)}
           </div> : <><div className="pill-row">
             <button type="button" className="btn" aria-describedby="new-asset-why" disabled={why !== null}
-              onClick={() => void make()}>빈 편집기</button>
+              onClick={() => void make()}>{request.trim() ? '빈 편집기 · Codex 후보 3개 요청' : '빈 편집기'}</button>
             <button type="button" className="btn" aria-describedby="new-asset-why" disabled={why !== null}
-              onClick={() => openPathEditor({
+              onClick={() => {
+                sessionStorage.setItem(BACK_FORM_KEY, JSON.stringify({ kind, effectMode, effectStart, request, name } satisfies BackForm))
+                openPathEditor({
                 use: 'effectShape', target: {
                   kind: 'valueLayer', assetId: null, name: madeName,
                   newEffect: { gameId: chosen?.gameId ?? null, profileVersion: chosen?.profileVersion, palette: palette.ref, request: request.trim() }
                 }
-              })}>선으로 모양 그리기</button>
+                })
+              }}>선으로 모양 그리기</button>
           </div><p id="new-asset-why" className="hint hint-warn why-slot">{error ?? why}</p></>}
         </> : null}
         {layersEffect ? <EffectLayeredFields root={root} choice={effectChoice} width={kindForm.frameWidth} height={kindForm.frameHeight}
           onChange={setEffectChoice} onTemplate={pickEffectTemplate} onSize={({ width, height }) => setKindForm((form) => ({ ...form, frameWidth: width, frameHeight: height }))} /> : null}
         <div className="kind-fields">
           <label>이름 <input className="input" maxLength={40} value={name} placeholder={valueEffect || layersEffect ? defaultName : '템플릿 이름'} onChange={(event) => setName(event.target.value)} /></label>
-          <label>게임 프로필 <select className="input" value={gameId} onChange={(event) => chooseGame(event.target.value)}>
-            {profiles.map((profile) => <option key={profile.gameId} value={profile.gameId ?? ''}>{profileText(profile)}</option>)}
-            <option value="">고르지 않음</option>
-          </select></label>
+          {sameName ? <p className="hint hint-warn">{sameName}</p> : null}
           {valueEffect || layersEffect ? <>
             <label>팔레트 <select className="input" value={paletteWhy ? '' : palette.value} disabled={paletteWhy !== null}
               onChange={(event) => choosePalette(event.target.value)}>
@@ -897,13 +983,8 @@ function NewAsset({ root, bodies, characters, onMade, initialDesign, initialBody
         </div>
         <p className="hint">{glb ? <span className="scene-import-filename" title={glbFileName}>{glbFileName}</span> : '자체 포함 glTF 2.0 GLB, 64 MiB까지. FBX나 OBJ는 GLB로 바꿔 가져옵니다.'}</p>
         <details className="new-more">
-          <summary>더 정하기 <span className="hint">{chosen ? `${gameLabel(chosen)} 프로필` : '프로필 없음'} · {VIEW_WORDS[openedView]} · {openedSet.length}방향 · 기준 {DIRECTION_WORDS[openedBase]}</span></summary>
+          <summary>더 정하기 <span className="hint">{VIEW_WORDS[openedView]} · {openedSet.length}방향 · 기준 {DIRECTION_WORDS[openedBase]}</span></summary>
           <div className="kind-fields">
-            <label className="field-label" htmlFor="new-3d-profile">게임 프로필</label>
-            <select id="new-3d-profile" className="input" value={gameId} onChange={(e) => chooseGame(e.target.value)}>
-              {profiles.map((p) => <option key={p.gameId} value={p.gameId ?? ''}>{profileText(p)}</option>)}
-              <option value="">고르지 않음</option>
-            </select>
             <label className="field-label" htmlFor="new-3d-view">시점</label>
             <select id="new-3d-view" className="input" value={openedView} disabled={!!chosen}
               onChange={(e) => { setSceneView(e.target.value as SceneView); setSceneBase(null) }}>
@@ -935,6 +1016,17 @@ function NewAsset({ root, bodies, characters, onMade, initialDesign, initialBody
         </div>
         <p className="hint">{file ? file.split(/[\/\\]/).at(-1) : '폴더는 set.json과 컷 PNG를 담아야 합니다.'}</p>
       </div> : <>
+      <label className="field-label" htmlFor="new-name">
+        이름 (비우면 {renderCut ? '자동으로 지음' : '요청 글에서 지음'})
+      </label>
+      <input
+        id="new-name"
+        className="input"
+        placeholder={defaultName ? `비우면 「${defaultName}」${wordRo(defaultName)} 지음` : '예: 고블린 정찰병'}
+        value={name}
+        onChange={(e) => setName(e.target.value)}
+      />
+      {sameName ? <p className="hint hint-warn">{sameName}</p> : null}
       <label className="field-label" htmlFor="new-request">
         요청 글
       </label>
@@ -972,33 +1064,8 @@ function NewAsset({ root, bodies, characters, onMade, initialDesign, initialBody
         {layeredProp ? <PropLayeredFields root={root} choice={propChoice} onChange={choosePropLayered} onTemplate={pickPropTemplate} /> : null}
         <KindFields kind={kind as M6aKind} form={kindForm} onChange={setKindForm} profile={chosen} characters={characters} layered={layeredProp && propChoice.layered} />
       </>) : null}
-      <label className="field-label" htmlFor="new-profile">
-        게임 프로필
-      </label>
-      <select id="new-profile" className="input" value={gameId} onChange={(e) => chooseGame(e.target.value)}>
-        {profiles.map((p) => (
-          <option key={p.gameId} value={p.gameId ?? ''}>
-            {profileText(p)}
-          </option>
-        ))}
-        <option value="">고르지 않음</option>
-      </select>
-      {kind === 'character' ? <p className="hint">
-        {heightHint}{' '}
-        게임 기준 키는 game-workbench 게임 설정에서 바꿉니다. 이 캐릭터만 바꾸려면 「더 정하기」를 여세요.
-      </p> : roomWarning ? <p className="hint hint-warn">{roomWarning}</p> : null}
       <details className="new-more">
-        <summary>더 정하기 <span className="hint">{moreWords}</span></summary>
-      <label className="field-label" htmlFor="new-name">
-        이름 (비우면 {renderCut ? '자동으로 지음' : '요청 글에서 지음'})
-      </label>
-      <input
-        id="new-name"
-        className="input"
-        placeholder={defaultName ? `비우면 「${defaultName}」${wordRo(defaultName)} 지음` : '예: 고블린 정찰병'}
-        value={name}
-        onChange={(e) => setName(e.target.value)}
-      />
+        <summary>더 정하기 <span className="hint" title={moreWords}>{moreWords}</span></summary>
       <p className="hint profile-hint">
         {painting ? '2D 그림은 팔레트 제한 없이 만듭니다. 게임에 맞출 출력 크기는 위 칸에서 정합니다.' : kind === 'prop' || tileKind(kind)
           ? '색은 아래 팔레트 칸에서 정합니다. 한 칸 크기와 시점은 위에서 확인하세요.' : kind !== 'character'
@@ -1067,7 +1134,7 @@ function NewAsset({ root, bodies, characters, onMade, initialDesign, initialBody
       {!effectSet && (!valueEffect || effectStart !== 'direct') ? <div className="new-asset-actions">
         <div className="card">
           <button type="button" className="btn-primary" aria-describedby="new-asset-why" disabled={why !== null} onClick={() => void make()}>
-            {layersEffect ? '레이어 이펙트 만들기' : valueEffect ? '값 이펙트 만들기' : modeling ? 'GLB 가져오기' : importing ? '그림 세트 가져오기' : '에셋 만들기'}
+            {makeLabel}
           </button>
           <p id="new-asset-why" className={error || (why && !busy) ? 'hint hint-warn why-slot' : 'hint why-slot'}>{error ?? why ?? (layersEffect ? '만들면 바로 레이어 편집으로 갑니다.' : valueEffect ? '' : modeling ? '가져온 뒤 모델 단계에서 앞, 위, 바닥을 맞춥니다.' : importing ? '가져온 뒤 첫 단계에서 그림을 확인하고 확정합니다.' : design ? '고른 그림을 디자인 단계의 시안으로 넣습니다.' : joined ? '두 재질을 섬 모양대로 합친 시안을 바로 만듭니다. 경계를 다듬고 싶으면 디자인 단계에서 AI에게 맡깁니다.' : '만들면 디자인 단계의 시안 3장부터 받습니다.')}</p>
         </div>

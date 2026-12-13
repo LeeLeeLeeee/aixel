@@ -49,7 +49,38 @@ export interface AssetSummary {
   roomWarning?: string
   /** W60m: confirmed motions built on an older 기준 그림 (their names), empty when none. */
   oldMotions: string[]
+  /** W65: the tilesets and effect sets a material or effect goes out in (「타일셋 종탑 돌바닥에 들어감」); empty when none. */
+  includedIn: string[]
   problem: string | null
+}
+
+const sortedLabels = (labels: Iterable<string>): string[] => [...labels].sort((a, b) => a.localeCompare(b, 'ko'))
+const tilesetLabel = (name: string): string => `타일셋 ${name}에 들어감`
+const setLabel = (name: string): string => `묶음 ${name} 안`
+
+/** The material assets a tileset is built from. */
+async function tilesetMaterials(asset: AssetHandle): Promise<string[]> {
+  if (asset.meta.kind !== 'tileset') return []
+  const tile = await readTileRequest(asset)
+  if (tile?.settings.kind !== 'tileset') return []
+  return [tile.settings.tileset.upper, tile.settings.tileset.lower].flatMap((side) => side.source === 'asset' ? [side.assetId] : [])
+}
+
+/** W65: what one material or effect goes out in, for its stage screen (the library list gets it from `summarizeAssets`). */
+export async function assetIncludedIn(lib: Library, assetId: string): Promise<string[]> {
+  const asset = await openAsset(lib, assetId)
+  if (asset.meta.kind !== 'material' && asset.meta.kind !== 'effect') return []
+  const labels = new Set<string>()
+  for (const set of await listEffectSetFiles(lib)) {
+    if (Object.values(set.phases).some((ref) => ref?.assetId === assetId)) labels.add(setLabel(set.name))
+  }
+  if (asset.meta.kind === 'material') {
+    for (const id of await listAssetIds(lib)) {
+      const tileset = await openAsset(lib, id).catch(() => null)
+      if (tileset && (await tilesetMaterials(tileset).catch((): string[] => [])).includes(assetId)) labels.add(tilesetLabel(tileset.meta.name))
+    }
+  }
+  return sortedLabels(labels)
 }
 
 export async function summarizeAssets(lib: Library): Promise<AssetSummary[]> {
@@ -62,14 +93,16 @@ export async function summarizeAssets(lib: Library): Promise<AssetSummary[]> {
   }
   for (const set of sets) {
     for (const ref of Object.values(set.phases)) {
-      if (ref) include(ref.assetId, `묶음 ${set.name} 안`)
+      if (ref) include(ref.assetId, setLabel(set.name))
     }
   }
   const rows = await Promise.all(ids.map((id) => summarize(lib, id, include)))
   for (const row of rows) {
-    if (row.exportText !== '아직 안 보냄' || (row.kind !== 'material' && row.kind !== 'effect')) continue
+    if (row.problem !== null || (row.kind !== 'material' && row.kind !== 'effect')) continue
     const labels = parents.get(row.assetId)
-    if (labels) row.exportText = `${[...labels].sort((a, b) => a.localeCompare(b, 'ko')).join(' · ')} · 따로 보낼 필요 없음`
+    if (!labels) continue
+    row.includedIn = sortedLabels(labels)
+    if (row.exportText === '아직 안 보냄') row.exportText = `${row.includedIn.join(' · ')} · 따로 보낼 필요 없음`
   }
   return rows.sort((a, b) => a.name.localeCompare(b.name, 'ko'))
 }
@@ -77,14 +110,7 @@ export async function summarizeAssets(lib: Library): Promise<AssetSummary[]> {
 async function summarize(lib: Library, assetId: string, include: (id: string, label: string) => void): Promise<AssetSummary> {
   try {
     const asset = await openAsset(lib, assetId)
-    if (asset.meta.kind === 'tileset') {
-      const tile = await readTileRequest(asset)
-      if (tile?.settings.kind === 'tileset') {
-        for (const side of [tile.settings.tileset.upper, tile.settings.tileset.lower]) {
-          if (side.source === 'asset') include(side.assetId, `타일셋 ${asset.meta.name}에 들어감`)
-        }
-      }
-    }
+    for (const id of await tilesetMaterials(asset)) include(id, tilesetLabel(asset.meta.name))
     const method = getMethod(asset.meta.method)
     const exportStage = await exportStageOf(asset)
     const stage = new StageStore(asset, exportStage)
@@ -122,6 +148,7 @@ async function summarize(lib: Library, assetId: string, include: (id: string, la
       paletteText: paletteWarning(palette),
       ...(roomWarning && { roomWarning }),
       oldMotions: Object.keys(asset.meta.motions).length ? (await oldBaseMotions(asset)).map(({ label }) => label) : [],
+      includedIn: [],
       problem: null
     }
   } catch (error) {
@@ -142,6 +169,7 @@ async function summarize(lib: Library, assetId: string, include: (id: string, la
       profileChanged: false,
       paletteText: null,
       oldMotions: [],
+      includedIn: [],
       problem: error instanceof Error ? error.message : String(error)
     }
   }

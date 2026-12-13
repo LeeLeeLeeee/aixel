@@ -29,6 +29,9 @@ export function ValueCandidates({ root, assetId, working, palettes, onUse, onCom
   const [runAt, setRunAt] = useState(0)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  // W65: before any request the panel is one folded line; once opened, or with a request on record, the three slots
+  // keep their size so candidates arriving do not move the editor.
+  const [opened, setOpened] = useState(false)
 
   const read = (): void => void window.aixelValueCandidates.latest(root, assetId).then(setView)
   useEffect(() => {
@@ -91,6 +94,18 @@ export function ValueCandidates({ root, assetId, working, palettes, onUse, onCom
     const r = await window.aixelRuns.retryRun(latest.runId)
     if (!r.ok) setError(r.error)
     read()
+  }
+
+  if (!opened && !view && !going(latest)) {
+    return (
+      <section className="card value-candidates value-candidates-folded" aria-label="값 후보">
+        <div className="value-candidate-row">
+          <h2>값 후보</h2>
+          <span className="hint" style={{ flex: 1 }}>말로 요청하면 Codex가 값 후보 3개를 만듭니다. 그림은 그리지 않습니다</span>
+          <button type="button" className="btn" aria-expanded={false} onClick={() => setOpened(true)}>말로 요청 펼치기</button>
+        </div>
+      </section>
+    )
   }
 
   return (
