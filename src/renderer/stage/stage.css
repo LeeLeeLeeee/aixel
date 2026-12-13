@@ -585,6 +585,59 @@
   height: 54px;
   overflow: auto;
 }
+.cleanup-run-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  min-height: 2.7em;
+}
+.cleanup-ai-fields, .cleanup-toggle, .cleanup-swatch {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.cleanup-ai-fields {
+  justify-content: space-between;
+}
+.cleanup-ai-fields .input {
+  width: 132px;
+}
+.cleanup-redo .tab-text, .cleanup-redo-note {
+  min-height: 2.7em;
+}
+.cleanup-skip-note {
+  flex-basis: 100%;
+  order: 1;
+}
+.todo-next-buttons:has(.cleanup-skip-note) {
+  flex-wrap: wrap;
+}
+.cleanup-outline, .cleanup-candidate, .cleanup-gaps {
+  display: grid;
+  gap: 6px;
+  border-top: 1px solid var(--line, #404040);
+  padding-top: 8px;
+}
+.cleanup-swatch > span {
+  width: 14px;
+  height: 14px;
+  border: 1px solid #909090;
+  border-radius: 3px;
+}
+.cleanup-candidate-list {
+  display: flex;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  gap: 4px;
+  max-height: 108px;
+  overflow: auto;
+  padding: 2px;
+  list-style: none;
+}
+.cleanup-review [aria-pressed="true"] {
+  border-color: #f97316;
+}
 .card.zoom-card {
   flex: none;
   flex-direction: row;

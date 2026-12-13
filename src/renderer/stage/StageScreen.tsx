@@ -9,7 +9,7 @@ import { PropCanvasCard } from './kinds/PropCanvasCard'
 import { lastSentText, SENT_SUCCESS, sendCount, type AssetGameInfo } from '../../shared/api'
 import { OpenFolderButton, SentNext } from '../common/SentNext'
 import { EffectSendDialog, EffectSendNext, EffectSendTodo } from '../effects/EffectSendDialog'
-import { AGY_ONE_DIRECTION, RUN_TOOL_LABELS, cleanCellSpans, type OverlapCell, type RunCell, type RunLog, type RunRigSnapshot, type RunTask, type RunTool, type RunView } from '../../shared/runs'
+import { AGY_ONE_DIRECTION, RUN_TOOL_LABELS, cleanCellSpans, type CleanupOverrides, type OverlapCell, type RunResult, type RunCell, type RunLog, type RunRigSnapshot, type RunTask, type RunTool, type RunView } from '../../shared/runs'
 import { DIRECTION_WORDS as RIG_DIRECTION_WORDS, DIRECTION_SET_LABELS, DIRECTION_SETS, DIRECTIONS_STAGE, partsStageDirection, RIG_STAGES, type Direction, type DirectionPicture, type DirectionSetName } from '../../shared/rig'
 import type { AssetFinishView, CellPoint, InputVersionRef, PartEditCounts, StageGraph, StageResult, StageVersionRow, StageView } from '../../shared/stages'
 import { ModelNextActions } from '../mannequin/ModelNextActions'
@@ -19,10 +19,10 @@ import { useDiffCells, useImageSize, usePaintedPreview, type PaintCell } from '.
 import { OpacityControl } from '../common/OpacityControl'
 import { TopBar, useAssetRuns } from '../common/TopBar'
 import {
-  ChecksCard, CleanRulesCard, ConfirmCard, confirmLabel, DesignBatchCard, RedoCard, ResultCard, RunCard, StartCard, StoppedCard, UpstreamCard, ZoomCard,
+  ChecksCard, CleanRulesCard, CleanupReviewCard, ConfirmCard, confirmLabel, DesignBatchCard, RedoCard, ResultCard, RunCard, StartCard, StoppedCard, UpstreamCard, ZoomCard,
   type InputChoice
 } from './Cards'
-import { DirectionStrip, Mini, PicturePair, Single, type Backdrop, type CompareMode, type Mark } from './Picture'
+import { DirectionStrip, Mini, PicturePair, Single, useCleanupColorSpans, type Backdrop, type CompareMode, type Mark } from './Picture'
 import { KindCard } from './kinds/KindCard'
 import { EffectFramesCard } from './kinds/EffectFramesCard'
 import { SCENE_STAGES, type SceneCutKey } from '../../shared/scene'
@@ -35,7 +35,7 @@ import { SceneAiRequestCard, SceneResultCard, sceneDetail } from '../scene/Scene
 import { MANNEQUIN_STAGE } from '../../shared/mannequin'
 import {
   acceptedCleanRun, changedCellCount, cleanRules, cleanedWords, confirmText, messageLine, missingRequestedWeapon, modelLegProblems, motionButtonFor, nextStep, nothingToCompare, refText, sendCardTitle,
-  directionsRowShown, pictureSetWords, showsJointComparison, stagePurpose, stageSituation, titleLine
+  CLEANUP_SETTINGS, cleanupGaps, cleanupGroups, directionsRowShown, pictureSetWords, type CleanupFocus, showsJointComparison, stagePurpose, stageSituation, titleLine
 } from './stageModel'
 import type { BodyPlanItem } from '../../shared/mannequinLibrary'
 import { DIRECTION_WORDS } from '../scene/sceneValues'
@@ -267,6 +267,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
   const situation = stageSituation(stage, graph, stages, runs, labels)
   const { traits, batch, run, going, waiting, scriptWaiting, stopped, sideRun, firstRun, latest, next, isLatest, sameAsLatest, upstreamShown, sendable } = situation
   const internalUpstream = situation.upstream
+  const cleanupStage = stage.def.id === '03-clean' && graph.kind === 'character' && graph.method === 'pixel'
   const { paintRefine, paintDesign, scene, pixel02, sceneRenderStage, aiJoints, pictureSet, directions: directionStage, parts: partsStage } = traits
   // The buttons beside the stage strip (동작, 방향 세트, 모형, 부위 틀) are a drawn character's.
   const characterExtras = !pictureSet && !scene && traits.character
@@ -319,6 +320,8 @@ export function StageBody(p: BodyProps): React.JSX.Element {
   // M20 16: a stage the app's script runs (픽셀, 정리) changes nothing on a reason alone, so 다시 요청 starts at 처음부터 다시.
   const baseKind: RedoForm['kind'] = stage.def.runner === 'script' ? 'restart' : 'reason'
   const [form, setForm] = useState<RedoForm>(p.cuts?.length ? { ...EMPTY_FORM, kind: 'cuts', cuts: p.cuts } : { ...EMPTY_FORM, kind: baseKind })
+  const [cleanupAi, setCleanupAi] = useState(false)
+  const [cleanupModel, setCleanupModel] = useState('')
   const [confirmReason, setConfirmReason] = useState('')
   const [tileCut, setTileCut] = useState<string | null>(null)
   const [chosenDirections, setChosenDirections] = useState<Direction[] | null>(null)
@@ -364,11 +367,48 @@ export function StageBody(p: BodyProps): React.JSX.Element {
   const draftHash = stage.draft?.documentHash
   const review = useRunReview(reviewedRun?.runId ?? null, reviewedRun ? `${reviewedRun.state}/${reviewedRun.decision}/${draftHash ?? ''}` : '')
   const { error: resultError, keep, picks, picksMissing } = review
-  const result = waiting && review.result?.runId === run?.runId ? review.result : null
+  const [previewUpdate, setPreviewUpdate] = useState<RunResult | null>(null)
+  const [previewError, setPreviewError] = useState<{ runId: string; reason: string } | null>(null)
+  const [focusedCleanup, setFocusedCleanup] = useState<{ runId: string; focus: CleanupFocus } | null>(null)
+  const readResult = waiting && review.result?.runId === run?.runId ? review.result : null
+  const result = waiting && previewUpdate?.runId === run?.runId &&
+    (previewUpdate?.cleanupReview?.previewRevision ?? 0) > (readResult?.cleanupReview?.previewRevision ?? 0) ? previewUpdate : readResult
+  const cleanupReview = result?.cleanupReview
+  const plan = cleanupReview?.plan
+  const candidateGroups = useMemo(() => plan ? cleanupGroups(plan) : [], [plan])
+  const manualGaps = useMemo(() => plan ? cleanupGaps(plan) : [], [plan])
+  const cleanupFocus = focusedCleanup?.runId === result?.runId ? focusedCleanup?.focus ?? null : null
+  const colorSpans = useCleanupColorSpans(result?.beforePreview ?? null, cleanupFocus?.kind === 'color' ? cleanupFocus.color : null)
+  const locationSpans = useMemo(() => {
+    if (!plan || !cleanupFocus) return []
+    switch (cleanupFocus.kind) {
+      case 'color': return colorSpans
+      case 'gap': return manualGaps[cleanupFocus.index] ?? []
+      case 'candidate': return cleanCellSpans(plan.candidates.find(({ id }) => id === cleanupFocus.id)?.cells ?? '')
+      case 'rule': return plan.candidates.flatMap(({ options }) => options.filter(({ rule }) => rule === cleanupFocus.rule).flatMap(({ cells }) => cleanCellSpans(cells)))
+    }
+  }, [plan, cleanupFocus, colorSpans, manualGaps])
+  const cleanupLocation: Mark | undefined = locationSpans.length ? {
+    key: 'cleanup-location', cell: locationSpans[0], spans: locationSpans, label: cleanupFocus?.kind === 'gap' ? '빈 틈' : null,
+    strong: true, outline: true, location: true
+  } : undefined
+  const previewCleanup = async (overrides: CleanupOverrides): Promise<void> => {
+    if (!result || !cleanupReview || p.busy) return
+    await once(async () => {
+      setPreviewError(null)
+      try {
+        const preview = await window.aixelRuns.previewCleanup({ runId: result.runId, previewRevision: cleanupReview.previewRevision, overrides })
+        if (preview.ok) setPreviewUpdate(preview.result)
+        else setPreviewError({ runId: result.runId, reason: preview.error })
+      } catch (error) {
+        setPreviewError({ runId: result.runId, reason: error instanceof Error ? error.message : String(error) })
+      }
+    })
+  }
   const draftCleanup = !waiting && draftHash && review.result?.runId === reviewedRun?.runId &&
     review.result?.draftHash === draftHash && review.result.aiHash === draftHash ? review.result : null
   const cleanupResult = upstreamShown ? null : result ?? draftCleanup
-  const cleanup = useMemo(() => cleanRules(cleanupResult?.cleaned, cleanupResult?.cleanedCells), [cleanupResult])
+  const cleanup = useMemo(() => cleanRules(cleanupResult?.cleaned, cleanupResult?.cleanedCells, !!cleanupResult?.cleanupReview || cleanupStage && !cleanupResult?.cleaned?.closed), [cleanupResult, cleanupStage])
   const reserveCleanCards = stage.def.id === '03-clean' && !upstreamShown && (waiting || !!stage.draft)
   const checks = useStageChecks({ stage, traits, firstRun, sameAsLatest, runs, target, busy: p.busy, once, setMessage: p.setMessage, overlaps: result?.overlaps ?? [], cleanup })
   const { chosen, chosenCleanup, marks: checkMarks, recheck } = checks
@@ -436,7 +476,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
   const shownCompared = comparedPictures?.map((d, i) => ({ ...d, preview: finishedCompared[i] ?? d.preview })) ?? null
 
   // ── 칠하기 ──
-  const painting = form.kind === 'painted' && !stage.def.candidates && !going && !waiting && stage.draft !== null
+  const painting = form.kind === 'painted' && !stage.def.candidates && !going && (!waiting || cleanupStage && !upstreamShown) && stage.draft !== null
   const paintSet = useMemo(() => new Map(form.painted.map((c) => [`${c.x},${c.y}`, c])), [form.painted])
   const paintCell = (cell: CellPoint): void => {
     if (!size) return
@@ -511,22 +551,35 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     design: { count: 2, fromCandidate: bandFrom.id, band: true }
   } : null
   const bandWhy = going || waiting ? '이 단계의 실행이 끝난 뒤 다듬을 수 있습니다.' : worker.type === 'cli' ? pickedWorker.why : null
-  const send = async (requested: RunTask = requestTask, scriptInput?: number): Promise<void> => {
+  const cleanupWhy = p.busy ? '처리하는 중입니다…' : going ? '이 단계의 실행이 끝난 뒤 다시 요청할 수 있습니다.'
+    : form.kind === 'painted' && !stage.draft ? '작업본이 생기면 고칠 곳을 칠할 수 있습니다.'
+      : redoBlock(stage, form, null)
+  const cleanupTask = redoTask(stage, form)
+  const cleanupScope = scopeText(stage, cleanupTask,
+    input && form.kind === 'restart' ? `${input.label} ${form.inputVersion ?? input.versions.at(-1) ?? '?'}판` : null, workerLabel(worker))
+  const send = async (requested: RunTask = requestTask, scriptInput?: number, recalculateCleanup = false): Promise<void> => {
     const band = requested.kind === 'redo' && requested.design?.band === true
-    if (band ? p.busy || bandWhy : scriptInput === undefined ? sendWhy : p.busy || going || waiting) return
+    if (recalculateCleanup ? cleanupWhy : band ? p.busy || bandWhy : scriptInput === undefined ? sendWhy : p.busy || going || waiting) return
+    const version = recalculateCleanup ? (form.kind === 'restart' ? form.inputVersion : null) : scriptInput ?? inputVersion
     await once(async () => {
       if (worker.type === 'cli') saveTool(worker.choice.tool, pickedWorker.offerBoth ? pickedWorker.both : undefined)
       const started = await window.aixelRuns.startRun({
         target, task: logicalSize && (requested.kind === 'stage' || requested.kind === 'redo') ? { ...requested, logicalSize } : requested,
         worker, seenDraftHash: stage.draft?.documentHash ?? null,
         ...(pickedWorker.both && stage.def.candidates && requested.kind !== 'check' && !band ? { withAgy: true } : {}),
-        ...((scriptInput ?? inputVersion) !== null ? { inputVersion: scriptInput ?? inputVersion! } : {})
+        ...(version !== null ? { inputVersion: version } : {})
       })
       if (!started.ok) return p.setMessage(started.error)
       p.setMessage(started.message)
       setChosenDirections(null)
       setForm({ ...EMPTY_FORM, kind: form.kind === 'painted' ? baseKind : form.kind, count: form.count })
     })
+  }
+
+  const recalculateCleanup = (): void => {
+    if (cleanupTask.kind !== 'redo') return
+    const task = cleanupAi ? { ...cleanupTask, cleanupAi: { account: null, model: cleanupModel.trim() || null, effort: null } } : cleanupTask
+    void send(task, undefined, true)
   }
 
   // M50 「AI로 모형 맞추기」: a model with a hidden leg (an old 차렷 model) goes back to its 그리기 자세 first; when the legs
@@ -590,7 +643,23 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     : []
   const merged = usePaintedPreview(mergedOnDraft ? stage.draft?.preview ?? null : result?.afterPreview ?? null, mergePaints)
   const accept = async (cellsOnly: boolean, detail?: SceneRunAccept, destination: 'cells' | 'underlay' = 'cells'): Promise<boolean> => {
-    if (!run || !result || (destination === 'cells' && !picks)) return false
+    if (!run || !result || (destination === 'cells' && !picks && !cleanupReview)) return false
+    if (cleanupReview) {
+      if (p.busy || painting) return false
+      let accepted = false
+      await once(async () => {
+        const r = await window.aixelRuns.acceptRun({
+          runId: run.runId, aiHash: result.aiHash, draftHash: result.draftHash, picks: [],
+          previewRevision: cleanupReview.previewRevision
+        })
+        if (!r.ok) return p.setMessage(r.error)
+        const message = r.message ?? `실행 ${run.number} 결과를 작업본에 넣었습니다.`
+        if (r.stage) p.applyStage({ ok: true, stage: r.stage, message }, stage.def.id)
+        else p.setMessage(message)
+        accepted = true
+      })
+      return accepted
+    }
     p.setBusy(true)
     try {
       const r = await window.aixelRuns.acceptRun({
@@ -626,24 +695,29 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     }
   }
   // W66 U14 「정리 없이 넘기기」: a 정리 result waiting is thrown away first, then the 픽셀 판 becomes the 정리 판 as it is.
-  const pixelConfirmed = stages.some(({ def, versions }) => def.id === '02-pixel' && versions.length > 0)
-  const skippable = stage.def.id === '03-clean' && traits.character && pixelConfirmed
+  const pixelConfirmed = inputStage?.def.id === '02-pixel' ? inputStage.versions.at(-1)?.version : undefined
+  const skippable = stage.def.id === '03-clean' && traits.character && pixelConfirmed !== undefined
+  const cleanupInput = cleanupReview?.plan.source.inputs.find(({ stageId }) => stageId === '02-pixel')
+    ?? run?.inputs?.find(({ stageId }) => stageId === '02-pixel')
+  const skipWarning = cleanupStage && waiting && cleanupInput && pixelConfirmed !== undefined && cleanupInput.version < pixelConfirmed
+    ? `정리 없이 넘기면 최신 픽셀 ${pixelConfirmed}판을 씁니다.` : null
   const skipClean = async (): Promise<void> => {
-    p.setBusy(true)
-    try {
+    if (p.busy || going) return
+    await once(async () => {
       if (run && waiting) {
         const dropped = await window.aixelRuns.discardRun(run.runId)
         if (!dropped.ok) return p.setMessage(dropped.error)
       }
       p.applyStage(await window.aixelStages.skipClean(target), stage.def.id)
-    } finally {
-      p.setBusy(false)
-    }
+    })
   }
   const skipCleanButton = skippable ? (
-    <button type="button" className="btn" disabled={p.busy || going} title="픽셀 판을 그대로 정리 판으로 확정합니다. 손질 단계가 그 판에서 시작합니다." onClick={() => void skipClean()}>
-      정리 없이 넘기기
-    </button>
+    <>
+      <button type="button" className="btn" disabled={p.busy || going} title={skipWarning ?? '최신 픽셀 판을 그대로 정리 판으로 확정합니다. 손질 단계가 그 판에서 시작합니다.'} onClick={() => void skipClean()}>
+        정리 없이 넘기기
+      </button>
+      {skipWarning ? <span className="hint cleanup-skip-note">{skipWarning}</span> : null}
+    </>
   ) : null
   // W66 리뷰 1: on the other 할 일 steps (실행 중, 취소나 실패 뒤, 앞 단계가 바뀜, 확정함) the button sits under them.
   const skipCleanRow = (kind: string | undefined): React.ReactNode => skippable && kind !== 'review' && kind !== 'confirm' ? (
@@ -893,7 +967,12 @@ export function StageBody(p: BodyProps): React.JSX.Element {
       return pair({ before: left, after: result.afterPreview, beforeLabel: leftLabel, afterLabel: rightLabel, marks: [],
         beforeOverlay, afterOverlay })
     }
-    if (waiting && result && result.afterPreview) {
+    if (cleanupReview && result?.afterPreview && !painting) {
+      const beforeLabel = cleanupReview.plan.source.from === 'draft' ? '지금 작업본' : refText(cleanupInput, labels) ?? '입력 그림'
+      return pair({ before: result.beforePreview, after: result.afterPreview, beforeLabel, afterLabel: '정리 미리보기',
+        marks: checkMarks, marksAboveCompare: !!chosenCleanup || !!chosen, locations: cleanupLocation })
+    }
+    if (waiting && result && result.afterPreview && !painting) {
       const pinned = scriptWaiting ? run?.inputs?.find((i) => i.stageId === inputStage?.def.id) : null
       const inputPreview = inputStage?.versions.find((v) => v.version === pinned?.version)?.preview
       const designInput = scriptWaiting && !!inputPreview && !!align01(pinned?.stageId, result.afterPreview)
@@ -1107,8 +1186,9 @@ export function StageBody(p: BodyProps): React.JSX.Element {
       case 'review': {
         const { plain } = step
         return (
-          <NextAction chip={{ text: '확인 필요', tone: 'wait' }} title={scriptWaiting ? '스크립트 결과가 나왔습니다' : partRun ? 'AI가 부위를 다시 그렸습니다' : joints ? 'AI가 관절을 놓았습니다' : 'AI 결과가 나왔습니다'}
-            text={reserveCleanCards && plain ? '왼쪽에서 전후를 비교합니다. 고친 칸이 있으면 「정리가 고친 칸」에서 규칙별로 봅니다.'
+          <NextAction chip={{ text: '확인 필요', tone: 'wait' }} title={cleanupReview ? '정리 미리보기가 나왔습니다' : scriptWaiting ? '스크립트 결과가 나왔습니다' : partRun ? 'AI가 부위를 다시 그렸습니다' : joints ? 'AI가 관절을 놓았습니다' : 'AI 결과가 나왔습니다'}
+            text={cleanupReview ? (painting ? '처음부터 다시 탭을 고르면 미리보기로 돌아갑니다.' : '후보 선택을 바꾸면서 그림을 비교합니다. 작업본에 받아들인 뒤 따로 확정합니다.')
+              : reserveCleanCards && plain ? '왼쪽에서 전후를 비교합니다. 고친 칸이 있으면 「정리가 고친 칸」에서 규칙별로 봅니다.'
               : !plain ? '아래 결과 카드에서 받아들이거나 버려 주세요.'
               : result?.canTakeUnderlay ? '왼쪽 비교를 보고 정합니다.'
               : partRun && picksMissing === 0 ? `왼쪽 비교는 ${manyParts ? `고른 부위(${partNames})를 하나씩 따로 그려, 합친 그림이나 서로에게 가려진 칸도 보입니다. 그림 아래 「견줄 부위」에서 부위를 바꿉니다` : `${partNames}만 따로 그려, 합친 그림에서 가려진 칸도 보입니다`}. ${partRun.cells.length > PART_MARKS ? '가운데 선을 밀어 전후를 견줘 보세요' : '네모로 표시한 칸이 AI가 바꾼 칸입니다'}. 받아들이면 작업본에 들어가고, 버리면 기록만 남습니다.`
@@ -1135,7 +1215,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
               <div className="todo-next-buttons">
                 <button type="button" className="btn" disabled={p.busy} onClick={() => void discard()}>버리기</button>
                 {skipCleanButton}
-                <button type="button" className="btn-primary" disabled={p.busy || picksMissing > 0} onClick={() => void accept(false)}>받아들이기</button>
+                <button type="button" className="btn-primary" disabled={p.busy || picksMissing > 0 || painting} onClick={() => void accept(false)}>받아들이기</button>
               </div>
             ) : null}
           </NextAction>
@@ -1156,7 +1236,8 @@ export function StageBody(p: BodyProps): React.JSX.Element {
         </NextAction>
       )
       case 'first-run': return (
-        <NextAction text={stage.def.candidates ? '요청 글로 시안을 받습니다. 받은 시안 가운데 하나를 골라 확정합니다.' : `${stage.def.label}${wordJosa(stage.def.label, '을', '를')} 실행합니다. 고를 것은 아래 「${stage.def.label} 실행」 칸에 있습니다.`}>
+        <NextAction text={cleanupStage ? '앱이 정리 후보를 찾아 보여 줍니다. 「다시 요청」에서 픽셀 판을 고르거나 AI 판단을 요청할 수 있습니다.'
+          : stage.def.candidates ? '요청 글로 시안을 받습니다. 받은 시안 가운데 하나를 골라 확정합니다.' : `${stage.def.label}${wordJosa(stage.def.label, '을', '를')} 실행합니다. 고를 것은 아래 「${stage.def.label} 실행」 칸에 있습니다.`}>
           <div className="todo-next-buttons">
             <button type="button" className="btn-primary" disabled={p.busy || sendWhy !== null} onClick={() => void send()}>{stage.def.candidates ? '시안 받기' : '실행'}</button>
           </div>
@@ -1367,6 +1448,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
         onReload={review.reload} onAccept={(detail) => void accept(false, detail)} onDiscard={() => void discard()} />
     )
     if (run && waiting && !stage.def.candidates) {
+      if (cleanupReview) return null
       return (
         <ResultCard
           run={run}
@@ -1448,6 +1530,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     </section>
     // M37 레이어 편집: 픽셀 AI 시작·다시 요청은 쓰지 않습니다. 앞 판 고르기, 실행, 멈춘 실행 카드는 위에서 그대로 보입니다.
     if (stage.kindPanel?.layered) return stopped?.state === 'failed' ? <StoppedCard run={stopped} scope={runScope(stopped)} /> : null
+    if (cleanupStage) return stopped?.state === 'failed' ? <StoppedCard run={stopped} scope={runScope(stopped)} /> : null
     const card = firstRun ? (
       <StartCard stage={stage} form={form} setForm={setForm} input={runInput} pickInput={pickInput} scope={scope} before={directionPick ?? gridPick} pick={pick} why={p.busy ? '보내는 중입니다…' : sendWhy} onSend={() => void send()} sendAbove={step?.kind === 'first-run'} />
     ) : (
@@ -1469,6 +1552,11 @@ export function StageBody(p: BodyProps): React.JSX.Element {
       </>
     )
   })()
+
+  const cleanupStatus = going ? run?.progress.lastLine === 'AI 판단을 받는 중' ? 'AI 판단을 받는 중' : '후보를 찾는 중'
+    : cleanupReview ? (cleanupReview.plan.candidates.length ? '확인할 후보가 있습니다' : '확인할 후보가 없습니다') : null
+  const cleanupAiStatus = cleanupReview?.ai.status === 'unavailable' ? 'AI 판단을 받지 못했습니다'
+    : cleanupReview && !cleanupReview.ai.requested ? 'AI 판단 안 함' : null
 
   return (
     <div ref={stagePage} className="app" data-method={graph.method}>
@@ -1649,6 +1737,14 @@ export function StageBody(p: BodyProps): React.JSX.Element {
         <aside className={stage.kindPanel?.layered ? 'stage-side stage-side-narrow' : 'stage-side'}>
           {/* M52 (4-9): the cards scroll in their own box, so the 확정 card below sits beside them, never over their buttons. */}
           <div className="stage-side-cards">
+          {cleanupStage ? (
+            <RedoCard stage={stage} worker={worker} form={form} setForm={setForm} input={runInput} scope={cleanupScope} pick={null}
+              why={cleanupWhy} onSend={recalculateCleanup} cleanup={{
+                status: cleanupStatus, aiStatus: cleanupAiStatus, waiting,
+                off: (checkSettings.view?.off ?? []).filter((key) => CLEANUP_SETTINGS.includes(key)).map((key) => settingByKey(key)?.label ?? key),
+                ai: cleanupAi, model: cleanupModel, setAi: setCleanupAi, setModel: setCleanupModel
+              }} />
+          ) : null}
           {traits.character ? <CharacterTodos todos={todos} runs={runs} about={stagePurpose(traits, stage.def.id, step?.kind === 'underlay')} onOpen={(todo) => {
               // W66 L1: 「다시 검사」 on this stage's row runs the check here, as the button under the checks does.
               if (todo.focus.kind === 'check' && todo.focus.recheck && todo.stageId === stage.def.id && checks.recheck?.why === null) return void checks.runCheck()
@@ -1657,6 +1753,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
             next={nextNode || skipCleanRow(step?.kind) ? <>{nextNode}{skipCleanRow(step?.kind)}</> : null} nextPrimary={!!step?.primary} onLook={(todo) => {
               if (todo.focus.kind !== 'check' || !todo.focus.checkKey) return
               if (todo.stageId !== stage.def.id) return p.onStage(todo.stageId, undefined, todo.focus)
+              setFocusedCleanup(null)
               checks.select(todo.focus.checkKey)
               rig.clearPass()
             }} /> : <TilesetRebuildCard key={assetId} target={target}
@@ -1676,6 +1773,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
           <div ref={checksPanel} tabIndex={-1}>
             <ChecksCard stage={stage} folded={traits.character} selected={checks.selected}
               inTodo={todos.groups.some(({ rows }) => rows.some((row) => row.stageId === stage.def.id && row.focus.kind === 'check'))} onSelect={(id) => {
+              setFocusedCleanup(null)
               checks.select(checks.selected === id ? null : id)
               rig.clearPass()
             }} recheck={recheck} off={{
@@ -1718,7 +1816,16 @@ export function StageBody(p: BodyProps): React.JSX.Element {
               <p className="hint" role="status">{jointsWhy ?? '직접 구성 몸은 AI가 손질 그림을 보고 뼈 목록(관절, 끝 칸, 좌우)을 씁니다. 결과를 받아들인 뒤 확정합니다'}</p>
             </section>
           ) : null}
-          {reserveCleanCards || cleanup.length ? <CleanRulesCard rules={cleanup} selected={chosenCleanup} onSelect={checks.select} waiting={waiting} firstRun={firstRun} skippable={skippable} /> : null}
+          {cleanupReview && result ? (
+            <CleanupReviewCard key={result.runId} review={cleanupReview} groups={candidateGroups} gaps={manualGaps} focus={cleanupFocus}
+              busy={p.busy || painting} error={previewError?.runId === result.runId ? previewError.reason : null}
+              onFocus={(focus) => { checks.select(null); setFocusedCleanup({ runId: result.runId, focus }) }}
+              onPreview={(overrides) => void previewCleanup(overrides)} />
+          ) : null}
+          {reserveCleanCards || cleanup.length ? (
+            <CleanRulesCard rules={cleanup} selected={chosenCleanup} onSelect={(key) => { setFocusedCleanup(null); checks.select(key) }}
+              waiting={waiting} firstRun={firstRun} skippable={skippable} candidateReview={!!cleanupReview} />
+          ) : null}
           {reserveCleanCards || checks.zoomable ? <ZoomCard src={waiting && merged && !chosen ? merged : checks.preview ?? shownPreview} title={checks.zoom.title} text={checks.zoom.text} cell={checks.zoom.cell} placeholder={!checks.zoomable} /> : null}
           {batch.length ? <DesignBatchCard runs={batch} /> : null}
           {action}

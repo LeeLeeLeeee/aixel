@@ -2,7 +2,7 @@ import { RESTART_RUN_STAGES, type RigChainStage } from '../../shared/rigChain'
 export { missingRequestedWeapon } from '../../shared/rigChain'
 import { settingByKey } from '../../shared/checkSettings'
 import type { InputVersionRef, StageGraph, StageVersionRow, StageView, UpstreamChange } from '../../shared/stages'
-import type { CleanCellPositions, CleanCells, CleanCounts, RunResult, RunRigSnapshot, RunView } from '../../shared/runs'
+import { cleanCellSpans, type CleanCellPositions, type CleanCellSpan, type CleanCells, type CleanCounts, type CleanupOption, type CleanupPlan, type RunResult, type RunRigSnapshot, type RunView } from '../../shared/runs'
 import { DIRECTIONS_STAGE, RIG_STAGES } from '../../shared/rig'
 import { MANNEQUIN_REASON_CHECKS, MANNEQUIN_STAGE } from '../../shared/mannequin'
 import { PAINT_EDITOR_STAGE } from '../../shared/paintEditor'
@@ -369,7 +369,7 @@ export function sendCardTitle(sent: boolean, motionFirst: boolean): string {
  */
 const STAGE_PURPOSE: Record<string, string> = {
   '02-pixel': '앱이 디자인을 게임 크기와 게임 팔레트 색으로 줄입니다. 키와 색만 보고 넘어가면 됩니다. 칸을 직접 고치는 곳은 손질 단계입니다.',
-  '03-clean': '앱이 떨어진 점, 두 겹 외곽선, 색 부스러기를 자동으로 고칩니다. 더 나빠졌으면 「정리 없이 넘기기」를 누릅니다. 칸을 직접 고치는 곳은 다음 손질 단계입니다.',
+  '03-clean': '앱이 떨어진 점과 두 겹 외곽선처럼 손볼 후보를 찾습니다. 바꿀 곳을 골라 그림을 비교한 뒤 받아들입니다. 「정리 없이 넘기기」를 누르면 최신 픽셀 판을 씁니다. 빈 틈은 다음 손질 단계에서 직접 칠할 수 있습니다.',
   '04-touch': '사람이 칸을 직접 고치는 단계입니다. 「직접 고치기」를 누릅니다.',
   [MANNEQUIN_STAGE]: '3D 모형을 그림에 겹쳐 키와 팔다리 자리를 맞춥니다. 모형의 팔다리가 그림의 팔다리 위에 있으면 확정합니다. 어긋나면 「모형 맞추기」에서 그 부위를 돌립니다.',
   [RIG_STAGES[0]]: '모형의 관절을 그림 위에 점으로 옮깁니다. 점이 어깨, 팔꿈치, 무릎처럼 굽는 곳에 있으면 확정합니다. 어긋난 점은 편집기에서 끌어 옮깁니다.',
@@ -455,6 +455,62 @@ const CLEAN_RULES: [string, string, string | null][] = [
   ['accents', '드문 색 되돌림', null]
 ]
 
+export const CLEANUP_RULE_LABELS: Record<CleanupOption['rule'], string> = {
+  dots: '떨어진 점',
+  outline: '두 겹 외곽선',
+  stairs: '계단 모서리',
+  specks: '둘레와 색이 다른 칸',
+  fragments: '색 덩어리',
+  closedInside: '틈 둘레'
+}
+
+export const CLEANUP_SETTINGS = ['stray', 'outlineCleanup', 'strayPixels', 'clusters', 'nearColours']
+
+export type CleanupFocus =
+  | { kind: 'rule'; rule: CleanupOption['rule'] }
+  | { kind: 'candidate'; id: string }
+  | { kind: 'color'; color: string }
+  | { kind: 'gap'; index: number }
+
+export function cleanupGroups(plan: CleanupPlan) {
+  return Object.entries(CLEANUP_RULE_LABELS).flatMap(([key, label]) => {
+    const rule = key as CleanupOption['rule']
+    const entries = plan.candidates.flatMap((candidate, i) =>
+      candidate.options.some((option) => option.rule === rule) ? [{ candidate, number: i + 1 }] : [])
+    return entries.length ? [{ rule, label, entries }] : []
+  })
+}
+
+/** Keep adjacent horizontal spans together so each transparent gap can be inspected on its own. */
+export function cleanupGaps(plan: CleanupPlan): CleanCellSpan[][] {
+  const rows = new Map<number, CleanCellSpan[]>()
+  const spans = cleanCellSpans(plan.manualGaps)
+  for (const span of spans) {
+    const row = rows.get(span.y) ?? []
+    row.push(span)
+    rows.set(span.y, row)
+  }
+  const seen = new Set<CleanCellSpan>()
+  const gaps: CleanCellSpan[][] = []
+  for (const span of spans) {
+    if (seen.has(span)) continue
+    const gap = [span]
+    seen.add(span)
+    for (const { x, y, width } of gap) {
+      for (const row of [rows.get(y - 1) ?? [], rows.get(y + 1) ?? []]) {
+        for (const neighbor of row) {
+          if (neighbor.x >= x + width) break
+          if (neighbor.x + neighbor.width <= x || seen.has(neighbor)) continue
+          seen.add(neighbor)
+          gap.push(neighbor)
+        }
+      }
+    }
+    gaps.push(gap)
+  }
+  return gaps
+}
+
 export interface CleanRule {
   key: string
   label: string
@@ -463,7 +519,7 @@ export interface CleanRule {
   setting: string | null
 }
 
-export function cleanRules(counts?: CleanCounts | null, cells?: CleanCells): CleanRule[] {
+export function cleanRules(counts?: CleanCounts | null, cells?: CleanCells, candidateReview = false): CleanRule[] {
   if (!counts) return []
   return CLEAN_RULES.flatMap(([key, label, settingKey]) => {
     const closesGap = key === 'closed'
@@ -471,7 +527,7 @@ export function cleanRules(counts?: CleanCounts | null, cells?: CleanCells): Cle
     if (count <= 0) return []
     const marks = [cells?.[key], closesGap ? cells?.closedInside : undefined].filter((positions): positions is CleanCellPositions => !!positions?.length)
     return [{
-      key: `clean:${key}`, label, count, cells: marks,
+      key: `clean:${key}`, label: candidateReview && closesGap ? '틈 둘레' : label, count, cells: marks,
       setting: settingKey ? settingByKey(settingKey)?.label ?? null : null
     }]
   })
