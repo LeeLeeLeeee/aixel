@@ -2,7 +2,7 @@
  * M10a 모형 stage, core side: reading the fit, value edits checked by the same rules as the editor, the first fit
  * over the 04 picture, the fitting checks and the guide PNG.
  */
-import type { ValueChange } from '../../edits'
+import { isValueChange, type EditBundle, type ValueChange } from '../../edits'
 import { asArray, asInt, asRecord, asString } from '../../json'
 import { blankImage, encodePng, type Rgba } from '../../png'
 import { canonicalJson } from '../../hash'
@@ -11,7 +11,7 @@ import {
   ELEVATION_RANGE, SCALE_RANGE, bodyValueProblem, jointShiftProblem,
   numberText, poseValueProblem, type MannequinEdit, type MannequinPath, type MannequinExtra, type MannequinFit, type MannequinPose, type MannequinTemplate, type MannequinTemplateId, type Vec3
 } from '../../../shared/mannequin'
-import { fitToPicture, opaqueBox } from '../../../shared/mannequinHandles'
+import { editWords, fitToPicture, opaqueBox } from '../../../shared/mannequinHandles'
 import { LEG_ON_PICTURE_MIN, placeOnPicture } from '../../../shared/placeOnPicture'
 import { guideRgba, partMask, posedModel, projectJoints, screenBounds, type PartMask } from '../../../shared/mannequinModel'
 import type { PixelDocument, RigPartLayer } from './document'
@@ -411,6 +411,21 @@ export function guideImage(fit: MannequinFit, pose: MannequinPose, width: number
     }
   }
   return out
+}
+
+/** The editor and stage show the same history, including body edits saved before the chips had names here. */
+export function modelEditReason(fit: MannequinFit, edit: EditBundle): string {
+  if (edit.reason.startsWith('이 캐릭터용 몸 틀 만들기: ')) return '이 캐릭터용 몸 틀 1판을 만들었습니다'
+  const first = edit.changes[0]
+  if (edit.author !== 'human' || !first || !isValueChange(first)) return edit.reason
+  const [layers, , model, group, id] = first.path
+  if (layers !== 'layers' || model !== 'mannequin' || group !== 'body' || typeof id !== 'string') return edit.reason
+  const field = bodyPlanFor(fit).body.find((b) => b.id === id)
+  if (!field) return edit.reason
+  const after = typeof first.after === 'number' ? numberText(first.after) : '기본값'
+  const more = edit.changes.length > 1 ? ` 외 ${edit.changes.length - 1}개` : ''
+  if (edit.reason !== `${field.label} ${after}${more}`) return edit.reason
+  return editWords(fit, [{ path: ['body', id], before: first.before, after: first.after }]) + more
 }
 
 /** The 모형 stage's picture: the first frame with the model's guide (joints marked) over it, or null without a model. */

@@ -24,9 +24,12 @@
 .mq-overlay-side { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .mq-line { margin: 0; min-height: calc(3 * 1.45em); overflow-wrap: anywhere; }
 .mq-history { flex: 1; min-width: 0; color: #a3a3a3; overflow: hidden; text-overflow: ellipsis; }
-/* The fields box has one height for every part, so picking a part never moves the checks below. */
-.mq-props { height: 460px; overflow: hidden; }
 .mq-fields { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 12px; padding-right: 4px; }
+.mq-side .mq-fields { flex: none; overflow: visible; padding-right: 0; }
+.mq-side .sc-checks { overflow: visible; }
+.mq-section > summary { padding: 4px; cursor: pointer; color: #e5e5e5; font-size: 12px; }
+.mq-section[open] > summary { margin-bottom: 6px; }
+.mq-translate { min-width: 7.5rem; }
 .mq-group { display: flex; flex-direction: column; gap: 4px; }
 .mq-group-label { font-size: 11px; color: #8f8f8f; padding: 2px 4px; }
 .mq-row { display: grid; grid-template-columns: minmax(0, 1fr) 72px; align-items: center; gap: 6px; }

@@ -336,6 +336,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
   const [compareOn, setCompareOn] = useState(false)
   const [folderError, setFolderError] = useState<string | null>(null)
   const [opacity, setOpacity] = useState(50)
+  const [modelOpacity, setModelOpacity] = useState(50)
   // M29 리뷰 1: the chosen part a part run's comparison shows, when the run had more than one.
   const [partShown, setPartShown] = useState<string | null>(null)
   const [compareWith, setCompareWith] = useState<CompareWith | null>(null)
@@ -816,6 +817,12 @@ export function StageBody(p: BodyProps): React.JSX.Element {
   const pairOptional = !inReview && !upstreamShown && !(waiting && stripShown)
   const pairWanted = !pairOptional || compareOn || compareWith !== null
   const sameDraft = sameAsLatest && compare?.kind === 'version' && compare.version === latest?.version
+  const singleModel = !upstreamShown && !inReview && !picking && !painting
+    && (!ordinaryPair || !pairWanted || sameDraft && pairOptional) ? stage.model : undefined
+  const singleOverlay = singleModel ? () => (
+    <img className="px pic-model-guide" src={singleModel.guide} alt="" draggable={false} style={{ opacity: modelOpacity / 100 }} />
+  ) : shownJoints
+  const singleSource = singleModel?.picture ?? finishedShown
   const pickMode = (next: CompareMode): void => {
     setCompareMode(next)
     setCompareOn(true)
@@ -943,7 +950,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     if (ordinaryPair && pairWanted && sameDraft && pairOptional) {
       // Comparing a draft that is the confirmed version itself: no line to slide, the words say so.
       return (
-        <Single src={finishedShown} label={`작업본 · ${latest?.version}판과 같음`} marks={checkMarks} backdrop={backdrop} paint={null} overlay={shownJoints} />
+        <Single src={singleSource} label={`작업본 · ${latest?.version}판과 같음`} marks={checkMarks} backdrop={backdrop} paint={null} overlay={singleOverlay} />
       )
     }
     if (ordinaryPair && pairWanted) {
@@ -954,12 +961,12 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     }
     return (
       <Single
-        src={finishedShown}
+        src={singleSource}
         label={`${stage.draft ? (going ? '작업본 · 실행 중에도 고칠 수 있음' : '작업본') : latest ? `${latest.version}판` : '작업본 없음'}${scenePreviewWords ? ` · ${scenePreviewWords}` : ''}`}
         marks={checkMarks}
         backdrop={backdrop}
         paint={null}
-        overlay={shownJoints}
+        overlay={singleOverlay}
       />
     )
   })()
@@ -996,7 +1003,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
       const before = compareVersionRow?.propFinish
       const after = stage.kindPanel?.finish
       const changes = before && after?.kind === 'prop' ? propFinishChanges(before, after) : []
-      const pixels = `${compareLabel.replace(/^이전 판 · /, '')}${wordJosa(compareLabel, '과', '와')} 다른 칸 ${count.toLocaleString()}개`
+      const pixels = `${compareLabel.replace(/^이전 판 · /, '')}${wordJosa(compareLabel, '과', '와')} 다른 ${traits.mannequin ? '모형 그림 칸' : '칸'} ${count.toLocaleString()}개`
       return count === 0 && changes.length ? changes.join(' · ') : [pixels, ...changes].join(' · ')
     }
     return ''
@@ -1581,7 +1588,9 @@ export function StageBody(p: BodyProps): React.JSX.Element {
                     밝은
                   </button>
                 </div>
-                <OpacityControl value={opacity} onChange={setOpacity} visible={hasPair && pairWanted && mode === 'overlay'} />
+                <OpacityControl label={singleModel ? '모형' : undefined} value={singleModel ? modelOpacity : opacity}
+                  onChange={singleModel ? setModelOpacity : setOpacity}
+                  visible={!!singleModel || hasPair && pairWanted && mode === 'overlay'} />
                 {manyParts && partResult && partRun ? (
                   <label className="hint">
                     견줄 부위{' '}
@@ -1602,7 +1611,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
             compare={upstreamShown ? null : compare}
             onCompare={setCompareWith}
             locked={upstreamShown ? '앞 판 두 개를 비교하는 동안에는 판을 고를 수 없습니다' : null}
-            countCells={!scene}
+            countCells={!scene && !traits.mannequin}
             draftWords={pictureSet ? pictureSetWords(stage) : null}
           />
           </>}
@@ -1985,6 +1994,7 @@ function VersionStrip({ stage, labels, startedPreview, compare, onCompare, locke
           <span>
             <span className="strong">작업본</span>
             <span className="ver-line">{draftWords ?? (refText(startedFrom, labels) ? `${refText(startedFrom, labels)}에서 시작` : '빈 그림에서 시작')}</span>
+            {stage.model ? <span className="ver-line">마지막 편집 · {stage.model.lastEdit ?? '없음'}</span> : null}
             <span className="ver-line">{countCells && !draftWords ? `${stage.draft.changedCells ? `고친 칸 ${stage.draft.changedCells}개` : '고친 칸 없음'} · ` : ''}{state}</span>
           </span>
         </div>

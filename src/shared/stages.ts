@@ -415,6 +415,8 @@ export type TilesetRebuild = { kind: 'ready'; weights?: 'kept' | 'lost' } | { ki
   | { kind: 'finish'; finish: string }
 
 export interface StageView {
+  /** The current 모형 picture and transparent guide, with the latest edit still in the draft history. */
+  model?: { picture: string; guide: string; lastEdit: string | null }
   tilesetUpdates?: TilesetMaterialUpdate[]
   /** W61c: 「그림판 크기 바꾸기」 on the 손질 of a one-picture prop. */
   propCanvas?: PropCanvasView
