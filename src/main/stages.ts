@@ -1,3 +1,6 @@
+import { readCharacterTasks, restoreVersionAsDraft } from '../core/stages/characterTasks'
+import { listStagesReadOnly, openStageReadOnly, unpickCandidate } from '../core/stages/state'
+import { CHARACTER_TASK_IPC, type CharacterTaskTarget, type CharacterTasksResult, type CharacterTasksView, type RestoreTaskRequest } from '../shared/characterTasks'
 import { rebuildTileset, TILESET_REBUILD_STAGES } from '../core/stages/rebuildTileset'
 import { resizePropCanvas } from '../core/stages/propResize'
 import type { PropCanvasSide, PropCanvasSize } from '../shared/propCanvas'
@@ -19,7 +22,7 @@ import { readLibraryCheckDefaults, writeLibraryCheckDefaults } from '../core/che
 import { passRigLook } from '../core/stages/rigLook'
 import { setRigWeapon, type RigWeaponRequest } from '../core/stages/rigWeapon'
 import {
-  addDirections, addMannequin, addPartRig, assetCheckSettings, setAssetCheckSettings, checkPython, chooseUpstream, confirmStage, createCharacter, defaultsFor, listStages,
+  addDirections, addMannequin, addPartRig, assetCheckSettings, setAssetCheckSettings, checkPython, chooseUpstream, confirmStage, createCharacter, defaultsFor,
   openStage, pickCandidate, setAssetFinish, setFinish, setLayered, setOutline, skipClean, undoFinish, type PrepareStageOptions
 } from '../core/stages'
 import { modelProblem, type RunActResult, type RunStartRequest, type RunView } from '../shared/runs'
@@ -130,7 +133,7 @@ function observeAsset(sender: WebContents, target: AssetTarget, tileset = false)
       const current = ++revision
       clearTimeout(timer)
       timer = setTimeout(() => {
-        void listStages(target).then(({ stages }) => {
+        void listStagesReadOnly(target).then(({ stages }) => {
           if (current !== revision) return
           for (const receiver of senders) {
             if (receiver.isDestroyed()) continue
@@ -187,12 +190,12 @@ export function notifyStageChanged(target: AssetTarget): void {
 
 const messageOf = (error: unknown): string => error instanceof Error ? error.message : String(error)
 
-async function act(target: StageTarget, operation: () => Promise<StageView>, message: () => string | null = () => null): Promise<StageResult> {
+async function act(target: StageTarget, operation: () => Promise<StageView>, message: () => string | null = () => null, readBack = openStage): Promise<StageResult> {
   try {
     const stage = await operation()
     return { ok: true, stage: withRun(target.root, stage), message: message() }
   } catch (error) {
-    const stage = await openStage(target).then((view) => withRun(target.root, view), () => null)
+    const stage = await readBack(target).then((view) => withRun(target.root, view), () => null)
     return { ok: false, error: messageOf(error), stage }
   }
 }
@@ -245,7 +248,36 @@ function skipCleanStage(target: StageTarget): Promise<StageResult> {
   }, () => '정리 없이 픽셀 판을 그대로 정리 판으로 확정했습니다. 손질 단계에서 칸을 직접 고칩니다.')
 }
 
+async function taskResult(target: AssetTarget, operation: () => Promise<CharacterTasksView>): Promise<CharacterTasksResult> {
+  try {
+    const view = await operation()
+    const stages = view.stages.map((stage) => withRun(target.root, stage))
+    return { ok: true, view: { ...view, stages, tasks: view.tasks.map((task) => {
+      const active = stages.find(({ def, activeRunId }) => task.stageIds.includes(def.id) && activeRunId)
+      return active ? { ...task, confirmWhy: active.confirmWhy, confirmHash: null } : task
+    }) } }
+  } catch (error) {
+    return { ok: false, error: messageOf(error) }
+  }
+}
+
 export function registerStageIpc(): void {
+  ipcMain.handle(STAGE_IPC.read, (event, target: StageTarget) => act(target, async () => {
+    const stage = await openStageReadOnly(target)
+    observeAsset(event.sender, target)
+    return stage
+  }, undefined, openStageReadOnly))
+  ipcMain.handle(CHARACTER_TASK_IPC.read, (event, target: AssetTarget) => taskResult(target, async () => {
+    const view = await readCharacterTasks(target)
+    if (view.stages.length) observeAsset(event.sender, target)
+    return view
+  }))
+  ipcMain.handle(CHARACTER_TASK_IPC.unpickCandidate, (_event, target: StageTarget, candidateId: string) =>
+    act(target, () => unpickCandidate(target, candidateId), undefined, openStageReadOnly)
+  )
+  ipcMain.handle(CHARACTER_TASK_IPC.restoreVersionAsDraft, (_event, target: CharacterTaskTarget, request: RestoreTaskRequest) =>
+    taskResult(target, () => restoreVersionAsDraft(target, request))
+  )
   ipcMain.handle(STAGE_IPC.requestLayerPictures, async (_event, target: StageTarget, hash: string, request: LayerPictureRequest): Promise<LayerPictureResult> => {
     try {
       const { asset, document, layered } = await layerPictureDraft(target, hash)
@@ -382,7 +414,7 @@ export function registerStageIpc(): void {
   })
   ipcMain.handle(STAGE_IPC.list, async (event, target: AssetTarget) => {
     try {
-      const { graph, stages } = await listStages(target)
+      const { graph, stages } = await listStagesReadOnly(target)
       if (stages.length) observeAsset(event.sender, target, stages.some(({ tilesetUpdates }) => tilesetUpdates !== undefined))
       return { ok: true, graph, stages: stages.map((stage) => withRun(target.root, stage)) }
     } catch (error) {

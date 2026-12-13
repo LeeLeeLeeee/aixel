@@ -1,0 +1,109 @@
+import { openAsset, type AssetHandle } from '../asset'
+import { hashJson } from '../hash'
+import { StageStore, type InputRef } from '../stage'
+import type { PixelDocument } from '../methods/pixel/document'
+import { assetBodyPlan } from '../../shared/bodyPlan'
+import { MANNEQUIN_STAGE } from '../../shared/mannequin'
+import type { CharacterTaskId, CharacterTaskTarget, CharacterTasksView, RestoreTaskRequest } from '../../shared/characterTasks'
+import type { StageGraph, StageTarget } from '../../shared/stages'
+import { CLEAN, DESIGN, JOINTS, PARTS, PIXEL, TOUCH, stageAsset, stageContextOf } from './character'
+import { stageGraph } from './kinds'
+import { graphLock, listStagesReadOnly, readDraft, store, versionRef } from './state'
+
+const taskStages = {
+  design: [DESIGN],
+  pixel: [PIXEL, CLEAN, TOUCH],
+  pose: [MANNEQUIN_STAGE, JOINTS, PARTS]
+} satisfies Record<CharacterTaskId, string[]>
+
+async function characterTaskIds(asset: AssetHandle, graph: StageGraph): Promise<CharacterTaskId[]> {
+  if (graph.kind !== 'character' || graph.method !== 'pixel') return []
+  const { mannequin, partRig, partRigAdded } = asset.meta
+  if (!mannequin && !partRig) return ['design', 'pixel']
+  if (!mannequin || !partRig || !assetBodyPlan(asset.meta)) return []
+  if (partRigAdded && !(await new StageStore(asset, PARTS).listVersions()).length) return []
+  return ['design', 'pixel', 'pose']
+}
+
+async function traceInputs(asset: AssetHandle, graph: StageGraph, refs: InputRef[]) {
+  const visited = new Set<string>()
+  const inputs: InputRef[] = []
+  const problems: string[] = []
+  let stale = false
+  async function visit(ref: InputRef): Promise<void> {
+    const key = hashJson(ref)
+    if (visited.has(key)) return
+    visited.add(key)
+    inputs.push(ref)
+    try {
+      const owner = ref.assetId === asset.meta.assetId ? asset : await openAsset(asset.lib, ref.assetId)
+      const stage = new StageStore(owner, ref.stageId)
+      const used = await stage.readVersion(ref.version)
+      if (used.version !== ref.version || ref.hash !== used.documentHash) throw new Error('해시나 판 번호가 바뀌었습니다.')
+      const latest = await stage.latestVersion()
+      stale ||= latest?.version !== ref.version || latest.documentHash !== ref.hash
+      for (const input of used.inputs) await visit(input)
+    } catch {
+      const name = graph.stages.find(({ id }) => id === ref.stageId)?.label ?? ref.stageId
+      problems.push(`${name} ${ref.version}판을 읽지 못했거나 그림 해시가 달라졌습니다.`)
+    }
+  }
+  for (const ref of refs) await visit(ref)
+  const order = new Map(graph.stages.map(({ id }, index) => [id, index]))
+  inputs.sort((a, b) => (order.get(a.stageId) ?? -1) - (order.get(b.stageId) ?? -1))
+  return { inputs, problems, stale }
+}
+
+export async function readCharacterTasks(target: Omit<StageTarget, 'stageId'>): Promise<CharacterTasksView> {
+  const asset = await stageAsset(target)
+  const { graph, stages } = await listStagesReadOnly(target)
+  const ids = await characterTaskIds(asset, graph)
+  const tasks = await Promise.all(ids.map(async (id) => {
+    const stageIds = taskStages[id]
+    const representativeStageId = stageIds[stageIds.length - 1]
+    const stage = stages.find(({ def }) => def.id === representativeStageId)!
+    const records = await Promise.all(stage.versions.map(async (representative) => ({
+      representative, ...await traceInputs(asset, graph, representative.inputs)
+    })))
+    const stageStore = new StageStore<PixelDocument>(asset, representativeStageId)
+    const draft = await stageStore.hasDraft() ? await stageStore.readDraft() : null
+    const locks = id === 'pose' && !stages.some(({ def, versions }) => def.id === TOUCH && versions.length)
+      ? '픽셀 손질을 먼저 확정해 주세요.' : null
+    return {
+      id, stageIds, representativeStageId, versions: records,
+      hasDraft: stages.some(({ def, draft, state }) => stageIds.some((stageId) => stageId === def.id) && draft && state !== 'confirmed'),
+      lockedWhy: stage.heldWhy ?? locks, confirmWhy: stage.confirmWhy,
+      draftHash: draft ? hashJson(draft) : null,
+      confirmHash: draft && !stage.confirmWhy ? hashJson(draft) : null
+    }
+  }))
+  return { graph, stages, tasks, pixel: null }
+}
+
+export async function restoreVersionAsDraft(target: CharacterTaskTarget, request: RestoreTaskRequest): Promise<CharacterTasksView> {
+  const asset = await stageAsset(target)
+  await graphLock(asset, async () => {
+    const current = await stageAsset(target)
+    const graph = await stageGraph(current)
+    if (!(await characterTaskIds(current, graph)).includes(target.taskId)) throw new Error('이 캐릭터에는 해당 일이 없습니다.')
+    const stageIds = taskStages[target.taskId]
+    const def = graph.stages.find(({ id }) => id === stageIds[stageIds.length - 1])
+    const ctx = def && stageContextOf(current, def)
+    if (!ctx) throw new Error('이 캐릭터에는 해당 단계가 없습니다.')
+    const version = await store(ctx).readVersion(request.version)
+    if (version.version !== request.version) throw new Error('기록한 판 번호가 다릅니다.')
+    const { problems } = await traceInputs(current, graph, version.inputs)
+    if (problems.length) throw new Error(problems.join(' '))
+    const draft = await readDraft(ctx)
+    if (draft?.origin?.pending || (draft ? hashJson(draft) : null) !== request.draftHash) {
+      throw new Error('보관할 작업본이 바뀌었습니다. 현재 작업본을 확인해 주세요.')
+    }
+    await store(ctx).replaceDraft(version.document, 'human', {
+      inputs: version.inputs,
+      startedFrom: versionRef(current, version),
+      ...(version.candidateId && { candidateId: version.candidateId }),
+      ...(version.runId && { runId: version.runId })
+    }, draft)
+  })
+  return readCharacterTasks(target)
+}

@@ -25,7 +25,7 @@ import { documentHash, StageStore, type DraftFile, type DraftOrigin, type InputR
 import { bundleExportedAs } from '../sendToGame'
 import { directionsLink } from '../exportBundle'
 import { withStageLock } from '../stageLock'
-import { CLEAN, DESIGN, JOINTS, PARTS, PIXEL, TOUCH, directionChoices, directionsModelWhy, isDirectionParts, mannequinProblem, partRigProblem, directionDefaults, readCharacterSpec, stageAsset, stageContext, type StageContext } from './character'
+import { CLEAN, DESIGN, JOINTS, PARTS, PIXEL, TOUCH, directionChoices, directionsModelWhy, isDirectionParts, mannequinProblem, partRigProblem, directionDefaults, readCharacterSpec, stageAsset, stageContext, stageContextOf, type StageContext } from './character'
 import { directionInputChange } from './directionParts'
 import { EFFECT_FRAMES_STAGE, ITEM_FINISH_STAGE, ITEM_POSES_STAGE, KIND_DRAFT_FROM_INPUT, KIND_JUDGED_STAGES, PROP_FINISH_STAGE, PROP_LAYERS_STAGE, type KindFinish, type PropSettings } from '../../shared/kinds'
 import { framePng } from '../kinds/run'
@@ -375,6 +375,25 @@ export async function pickCandidate(target: StageTarget, candidateId: string): P
   return viewStage(ctx)
 }
 
+export async function unpickCandidate(target: StageTarget, candidateId: string): Promise<StageView> {
+  const ctx = await stageContext(target)
+  if (ctx.asset.meta.kind !== 'character' || ctx.id !== DESIGN) throw new Error('캐릭터 디자인에서 시안 선택을 취소할 수 있습니다.')
+  await graphLock(ctx.asset, async () => {
+    const draft = await readDraft(ctx)
+    if (!draft || draft.origin?.pending || draft.origin?.candidateId !== candidateId) throw new Error('선택한 시안이 바뀌었습니다.')
+    const latest = await store(ctx).latestVersion()
+    if (latest?.candidateId === candidateId) throw new Error('이미 확정한 시안입니다.')
+    if (!latest) return store(ctx).archiveDraft(draft)
+    await store(ctx).replaceDraft(latest.document, 'human', {
+      inputs: latest.inputs, startedFrom: versionRef(ctx.asset, latest),
+      ...(latest.candidateId && { candidateId: latest.candidateId }),
+      ...(latest.runId && { runId: latest.runId }),
+      candidatesSeen: (await readCandidates(ctx.asset)).at(-1)?.number ?? 0
+    }, draft)
+  })
+  return viewStage(ctx)
+}
+
 export async function inputDraft(ctx: StageContext, inputs: InputRef[]): Promise<PixelDocument> {
   const input = inputs[0]
   if (!input && ctx.id === PROP_LAYERS_STAGE) {
@@ -681,8 +700,8 @@ async function startPreview(ctx: StageContext, draft: DraftFile<PixelDocument>):
   return url
 }
 
-export async function viewStage(ctx: StageContext): Promise<StageView> {
-  const view = await viewUnheld(ctx)
+export async function viewStage(ctx: StageContext, reading = false): Promise<StageView> {
+  const view = await viewUnheld(ctx, reading)
   if (ctx.id === DESIGN && ctx.asset.meta.kind === 'tileset') view.tilesetUpdates = await tilesetMaterialUpdates(ctx.asset)
   if (ctx.id === TOUCH && ctx.asset.meta.kind === 'prop') {
     view.propCanvas = propCanvasView(await readKindRequest(ctx.asset), await store(ctx).latestVersion(), view.draft?.documentHash ?? null)
@@ -692,7 +711,13 @@ export async function viewStage(ctx: StageContext): Promise<StageView> {
   return heldWhy ? { ...view, heldWhy, confirmWhy: heldWhy, redoWhy: heldWhy } : view
 }
 
-async function viewUnheld(ctx: StageContext): Promise<StageView> {
+async function viewUnheld(ctx: StageContext, reading: boolean): Promise<StageView> {
+  let lostInput: string | undefined
+  const readInput = <T>(work: Promise<T>, fallback: T): Promise<T> => reading ? work.catch(() => {
+    lostInput = '이 그림에 연결된 앞 판을 읽을 수 없습니다.'
+    return fallback
+  }) : work
+  const pinnedDocument = async (ref: InputRef) => readInput(readPinned(ctx.asset, ref).then(({ document }) => document), null)
   const stage = store(ctx)
   const versions = await Promise.all((await stage.listVersions()).map((n) => stage.readVersion(n)))
   const latest = versions.at(-1)
@@ -712,14 +737,15 @@ async function viewUnheld(ctx: StageContext): Promise<StageView> {
   const restart = await selectedRestartInput(ctx, origin, newest)
   const inputOrigin = origin ?? { inputs: latest?.inputs ?? (ctx.id === DESIGN ? await initialDesignInputs(ctx) : []) }
   const decisions = ctx.id === DESIGN ? (await designChoices(ctx)).map(({ latest }) => latest) : []
-  const upstream = await upstreamChanges(ctx, {
+  const upstream = await readInput(upstreamChanges(ctx, {
     ...inputOrigin, kept: [...(origin?.kept ?? []), ...decisions, ...(restart ? [restart] : [])]
-  })
-  const pinned = ctx.id === DESIGN ? inputOrigin.inputs : await pinnedAssetInputs(ctx.asset, inputOrigin)
+  }), [])
+  const pinned = ctx.id === DESIGN ? inputOrigin.inputs : await readInput(pinnedAssetInputs(ctx.asset, inputOrigin), [])
   const assetInputs = await assetInputViews(ctx.asset, pinned)
   const inputProblem = assetInputs.find(({ problem, used }) => problem && (ctx.id === DESIGN || used))?.problem
   const subject = ready?.document ?? latest?.document
-  const artifacts = subject ? await stageArtifacts(ctx, subject, origin?.inputs ?? latest?.inputs ?? []) : { checks: [], proposals: [] }
+  const emptyArtifacts: StageArtifacts = { checks: [], proposals: [] }
+  const artifacts = subject ? await readInput(stageArtifacts(ctx, subject, origin?.inputs ?? latest?.inputs ?? []), emptyArtifacts) : emptyArtifacts
   if (picked) artifacts.checks.push({
     id: 'design-png', label: '시안 PNG', level: 'block', ok: true, text: '시안 그림을 읽었습니다.',
     amount: `${picked.width}×${picked.height}`, cells: [], cellCount: 0, frameId: null, candidateId: picked.id, proposalId: null
@@ -764,9 +790,9 @@ async function viewUnheld(ctx: StageContext): Promise<StageView> {
   let changed = 0
   if (ready && ctx.id !== DESIGN) {
     const image = await body(ctx.asset, ready.document)
-    const start = startedFrom && startedFrom.stageId !== DESIGN
-      ? await body(ctx.asset, (await readPinned(ctx.asset, startedFrom)).document) : blankImage(image.width, image.height)
-    changed = changedCells(start, image).length
+    const base = startedFrom && startedFrom.stageId !== DESIGN ? await pinnedDocument(startedFrom) : null
+    const start = base ? await body(ctx.asset, base) : blankImage(image.width, image.height)
+    changed = lostInput && !base ? 0 : changedCells(start, image).length
   }
   const missingInput = ctx.def.inputs.length > newest.filter((input) => !isAssetInputRef(input)).length
   const setupRef = (ready ? origin?.inputs : latest?.inputs)?.find((input) => !isAssetInputRef(input) && ctx.def.inputs.includes(input.stageId))
@@ -783,7 +809,7 @@ async function viewUnheld(ctx: StageContext): Promise<StageView> {
   } : undefined
   if (partEdits && subject) {
     if (ready) {
-      const base = startedFrom?.stageId === PARTS ? (await readPinned(ctx.asset, startedFrom)).document : await draftStart(stage, ready)
+      const base = startedFrom?.stageId === PARTS ? await pinnedDocument(startedFrom) : await draftStart(stage, ready)
       if (base) partEdits.draft = await countPartEdits(base, ready.document, method)
     }
     await Promise.all(versions.slice(-3).map(async (version) => {
@@ -799,7 +825,7 @@ async function viewUnheld(ctx: StageContext): Promise<StageView> {
     return shown ? pngUrl(encodePng(shown.image)) : preview(ctx.asset, doc)
   }
   const directionPics = ctx.id === DIRECTIONS_STAGE && subject
-    ? await directionPictures(ctx.asset, subject, setupRef ? (await readPinned(ctx.asset, setupRef)).document : null) : null
+    ? await directionPictures(ctx.asset, subject, setupRef ? await pinnedDocument(setupRef) : null) : null
   const fit = ctx.id === MANNEQUIN_STAGE && subject ? mannequinLayer(subject)?.layer.mannequin : null
   const modelEditId = fit ? ready?.history.done.at(-1) : null
   const model = fit && subject ? {
@@ -820,7 +846,7 @@ async function viewUnheld(ctx: StageContext): Promise<StageView> {
         preview: await picture(version.document), ...jointRig(version.document),
         ...(version.document.finish?.kind === 'prop' ? { propFinish: version.document.finish } : {}),
         directionPictures: ctx.id === DIRECTIONS_STAGE
-          ? await directionPictures(ctx.asset, version.document, version.inputs[0] ? (await readPinned(ctx.asset, version.inputs[0])).document : null) : null
+          ? await directionPictures(ctx.asset, version.document, version.inputs[0] ? await pinnedDocument(version.inputs[0]) : null) : null
       }
     })),
     // M13e 리뷰 중간 1: the same document on other pinned inputs (06 cut again from a new 05) is a new version to
@@ -849,11 +875,11 @@ async function viewUnheld(ctx: StageContext): Promise<StageView> {
     proposals: artifacts.proposals, activeRunId: null,
     confirmReason,
     sendWhy: ctx.id === PARTS && latest && ctx.asset.meta.directionSet ? (await directionsLink(ctx.asset, latest)).stale : null,
-    confirmWhy: confirmWhy({
+    confirmWhy: lostInput ?? confirmWhy({
       ...facts, design: ctx.id === DESIGN, duplicateScript, blocked, confirmReason: !!confirmReason,
       rigBodyWhy: artifacts.checks.find(({ id, ok }) => id === 'rigBody' && !ok)?.text ?? null
     }),
-    redoWhy: inputProblem ?? await directionsModelWhy(ctx) ?? (upstream.length ? '바뀐 앞 판을 어떻게 쓸지 골라 주세요.' :
+    redoWhy: lostInput ?? inputProblem ?? await directionsModelWhy(ctx) ?? (upstream.length ? '바뀐 앞 판을 어떻게 쓸지 골라 주세요.' :
       missingInput && !ready ? '앞 단계를 먼저 확정해 주세요.' : null),
     kindPanel: await kindPanelView(ctx.asset, ctx.def, 'kind' in artifacts ? artifacts.kind : undefined, await needsFirstRun(ctx, versions.length, ready?.document ?? null),
       (draft ?? latest)?.document.finish ?? null, {
@@ -910,6 +936,12 @@ export async function openStage(target: StageTarget): Promise<StageView> {
   return viewStage(ctx)
 }
 
+export async function openStageReadOnly(target: StageTarget): Promise<StageView> {
+  const owned = await ownMethodStage(target)
+  if (owned) return viewMethodStage(owned.asset, owned.def)
+  return viewStage(await stageContext(target), true)
+}
+
 export async function setOutline(target: Pick<StageTarget, 'root' | 'assetId'>, required: boolean): Promise<void> {
   const first = await stageAsset(target)
   await graphLock(first, async () => {
@@ -935,10 +967,22 @@ export async function setAssetFinish(target: Pick<StageTarget, 'root' | 'assetId
   })
 }
 
+export async function listStagesReadOnly(target: Pick<StageTarget, 'root' | 'assetId'>) {
+  return stageList(target, true)
+}
+
 export async function listStages(target: Pick<StageTarget, 'root' | 'assetId'>) {
+  return stageList(target, false)
+}
+
+async function stageList(target: Pick<StageTarget, 'root' | 'assetId'>, reading: boolean) {
   const asset = await stageAsset(target)
   const graph = await stageGraph(asset)
-  const stages = await Promise.all(graph.stages.map(({ id }) => openStage({ ...target, stageId: id })))
+  const readOnly = reading && graph.kind === 'character' && graph.method === 'pixel'
+  const stages = await Promise.all(graph.stages.map((def) => {
+    const context = readOnly && stageContextOf(asset, def)
+    return context ? viewStage(context, true) : openStage({ ...target, stageId: def.id })
+  }))
   if (!graph.stages.length || asset.meta.method !== 'pixel') return { graph, stages }
   const { sets, blocked } = directionChoices(asset.meta, await directionDefaults(asset))
   const partsBody = asset.meta.partRig && graph.stages.some(({ id }) => id === PARTS) ? await partsBodyStatus(asset) : undefined

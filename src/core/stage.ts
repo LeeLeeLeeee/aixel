@@ -1,7 +1,7 @@
 import type { UpstreamChange } from '../shared/stages'
 import type { ConfirmNote } from '../shared/assetInputs'
 import { randomUUID } from 'node:crypto'
-import { mkdir, readdir } from 'node:fs/promises'
+import { mkdir, readdir, unlink } from 'node:fs/promises'
 import { join } from 'node:path'
 import { assetPaths, type AssetHandle } from './asset'
 import { applyValueChange, buildsCuts, isAuthor, isValueChange, parseEditBundle, reasonFor, type Author, type EditBundle, type EditChange } from './edits'
@@ -207,13 +207,24 @@ export class StageStore<D = unknown> {
         history: { done: [], undone: [] },
         origin
       }
-      if (current && !current.origin?.pending) {
-        await writeJsonAtomic(join(this.dir, 'attempts', `${hashJson(current)}.json`), current)
-      }
+      if (current && !current.origin?.pending) await this.saveAttempt(current)
       guard?.()
       await this.writeDraft(replacement)
       return replacement
     })
+  }
+
+  async archiveDraft(expected: DraftFile<D>): Promise<void> {
+    await this.withLock(async () => {
+      const current = await this.readDraft()
+      if (current.origin?.pending || hashJson(current) !== hashJson(expected)) throw new StaleStageDraftError(STALE_DRAFT)
+      await this.saveAttempt(current)
+      await unlink(this.draftPath)
+    })
+  }
+
+  private saveAttempt(draft: DraftFile<D>): Promise<void> {
+    return writeJsonAtomic(join(this.dir, 'attempts', `${hashJson(draft)}.json`), draft)
   }
 
   async updateOrigin(expected: DraftOrigin | undefined, origin: DraftOrigin, guard?: () => void): Promise<void> {
