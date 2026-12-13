@@ -1,3 +1,4 @@
+import { shortcutKey } from '../common/shortcutKey'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent } from 'react'
 import type { PaintChange, PaintLayerSettings, PaintPoint, PaintRect, PaintTile, PaintTileChange } from '../../shared/paint'
 import { PAINT_EDITOR_STAGE, type PaintComparison, type PaintEditorTarget, type PaintEditorView } from '../../shared/paintEditor'
@@ -270,7 +271,7 @@ function DraftEditor({ target, onBack, onStage }: DraftEditorProps): React.JSX.E
   }
 
   function key(event: React.KeyboardEvent) {
-    if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'z' || /^(INPUT|TEXTAREA|SELECT)$/.test((event.target as HTMLElement).tagName)) return
+    if (!(event.ctrlKey || event.metaKey) || shortcutKey(event) !== 'z' || /^(INPUT|TEXTAREA|SELECT)$/.test((event.target as HTMLElement).tagName)) return
     event.preventDefault()
     void history(event.shiftKey ? 'redo' : 'undo')
   }

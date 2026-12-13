@@ -63,7 +63,7 @@ export function OthersRow({ rows, width, height, cells }: {
         <span className="dim-text">같은 라이브러리의 다른 캐릭터</span>
         {rows.length > 0 ? <CompareView pair mode={mode} setMode={setMode} opacity={opacity} setOpacity={setOpacity} separate="나란히" /> : null}
       </div>
-      {rows.length === 0 ? <span className="dim-text">다른 캐릭터가 없습니다</span> : null}
+      {rows.length === 0 ? <span className="dim-text">미리 볼 그림이 있는 다른 캐릭터가 없습니다</span> : null}
       {rows.map((row) => (
         <figure key={row.assetId}>
           <span className="ed-preview-box ed-other-box" style={{ background: '#0b0f15' }}>

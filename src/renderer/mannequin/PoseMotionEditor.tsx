@@ -3,12 +3,13 @@
  * angle, number fields, ranges, undo), on a library document: a 자세 모음 (one pose at a time) or a 모형 동작 (one key
  * cut at a time, with the cut strip, key fields, stepped playback and 「PNG로 저장」).
  */
+import { shortcutKey } from '../common/shortcutKey'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Matrix4, Vector3, type Object3D } from 'three'
 import { keptPose, motionGround, motionPose, rootCellsPerUnit } from '../../shared/bodyMotion'
 import { bodyPlanFor, samePlan, type BodyPlanRef } from '../../shared/bodyPlan'
 import {
-  CONTROL_PART, DIRECTION_AZIMUTH, ROOT_LABEL, ROOT_MOVE, controlStops, numberText, partDef, poseKeys, rangeText, rootAngles,
+  CONTROL_PART, DIRECTION_AZIMUTH, ROOT_LABEL, ROOT_MOVE, controlStops, numberText, partDef, poseKeys, rootAngles,
   type MannequinFit, type MannequinPose, type PartDef
 } from '../../shared/mannequin'
 import { partMove, ringValue, rootMove } from '../../shared/mannequinHandles'
@@ -20,9 +21,9 @@ import {
 } from '../../shared/mannequinMotion'
 import { cutRgba, motionForSheet, sheetFrame } from '../../shared/mannequinSheet'
 import { followsValues, remadeMotion, templateById, valueLine } from '../../shared/motionTemplates'
-import { EditorHeader } from '../editor/Editor'
 import type { Crumb } from '../common/TopBar'
-import { OnOff } from '../scene/SceneFields'
+import { EditorHeader } from '../editor/Editor'
+import { NumberField, OnOff } from '../scene/SceneFields'
 import type { Orbit, RingTurn } from './mannequinView'
 import { DIRECTION_WORDS, MannequinViewport, ROOT, drawScaled, message, useMannequinViewport } from './MannequinViewport'
 import { StepChips, stepFor, type Step } from '../common/StepChips'
@@ -102,6 +103,10 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, from, onBack 
   const busyRef = useRef(false)
   const [error, setError] = useState('')
   const [problem, setProblem] = useState<string | null>(null)
+  const [angleProblems, setAngleProblems] = useState<Record<string, string | null>>({})
+  const [more, setMore] = useState(false)
+  const moreButton = useRef<HTMLButtonElement>(null)
+  const [dragging, setDragging] = useState(false)
   const [preview, setPreview] = useState<MannequinPose | null>(null)
   const [selected, setSelected] = useState(ROOT)
   const [mode, setMode] = useState<'rotate' | 'translate'>('rotate')
@@ -127,7 +132,6 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, from, onBack 
   const [conflict, setConflict] = useState<string | null>(null)
   const [msDrag, setMsDrag] = useState<{ id: string; ms: number } | null>(null)
   const grip = useRef<{ id: string; from: number; x: number; ms: number } | null>(null)
-  // 「직접 적기」 is for the cut it was opened on.
   const small = useRef<HTMLCanvasElement>(null)
   const zoomed = useRef<HTMLCanvasElement>(null)
   const dragStart = useRef<DragStart | null>(null)
@@ -223,6 +227,9 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, from, onBack 
     ? motion.keys[cut.id]?.ease ?? (previousKey ? (holdsLastKey ? 'step' : motion.keys[previousKey.id].ease) : 'step')
     : 'step'
   const entry: PoseEntry | null = poseSet ? poseSet.poses.find((p) => p.id === poseId) ?? poseSet.poses[0] ?? null : null
+  const angleTarget = cut?.id ?? entry?.id
+  useEffect(() => setAngleProblems({}), [angleTarget, selected])
+  const angleProblem = Object.values(angleProblems).find((message) => message !== null)
   const current: MannequinPose = motion ? cutPose(motion, cutIndex) : entry?.pose ?? {}
   const shown = preview ?? current
   const where = motion && cut ? `컷 ${cutIndex + 1}` : entry ? entry.name : ''
@@ -324,6 +331,7 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, from, onBack 
 
   const viewport = useMannequinViewport({
     dragStart: () => {
+      setDragging(true)
       const now = latest.current
       const pid = selectedRef.current === ROOT ? null : selectedRef.current
       const posed = posedModel(now)
@@ -336,6 +344,7 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, from, onBack 
     },
     drag: onDrag,
     dragEnd: () => {
+      setDragging(false)
       const start = dragStart.current
       dragStart.current = null
       if (start && !lockRef.current) commitRef.current(start.last ?? start.kept)
@@ -345,7 +354,22 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, from, onBack 
 
   useEffect(() => viewer.current?.setModel(model, selected === ROOT ? null : selected), [model, selected])
   useEffect(() => viewer.current?.setOrbit(orbit), [orbit])
-  useEffect(() => viewer.current?.setGizmo(gizmoFor(fit, model, selected, mode, !!editWhy, ringAngle?.name ?? null)), [fit, model, selected, mode, editWhy, ringAngle])
+  useEffect(() => {
+    if (!dragging) viewer.current?.setGizmo(gizmoFor(fit, model, selected, mode, !!editWhy, ringAngle?.name ?? null))
+  }, [fit, model, selected, mode, editWhy, ringAngle, dragging])
+  useEffect(() => {
+    // The canvas can take the pointer while keyboard focus is outside the editor.
+    const cancelDrag = (event: KeyboardEvent): void => {
+      if (event.key !== 'Escape' || !dragStart.current) return
+      event.preventDefault()
+      event.stopPropagation()
+      dragStart.current = null
+      setPreview(null)
+      setProblem(null)
+    }
+    window.addEventListener('keydown', cancelDrag, true)
+    return () => window.removeEventListener('keydown', cancelDrag, true)
+  }, [])
   const [ringLabel, setRingLabel] = useState<{ x: number; y: number } | null>(null)
   useEffect(() => {
     const v = viewer.current
@@ -390,7 +414,6 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, from, onBack 
 
   // ── 값 칸 ──
 
-  const fieldWhy = editWhy
   const keys = poseKeys(template).filter((k) => k.part === (part?.id ?? ROOT))
   const controls = poseKeys(template).filter((k) => k.part === CONTROL_PART)
   const stops = controls.length ? controlStops(template, shown) : []
@@ -404,28 +427,37 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, from, onBack 
     else next[key] = value
     commitPose(next)
   }
-  const fields = (
+  const angles = partAngles.length ? (
+    <div key={angleTarget} className="pm-angles" role="group" aria-label="돌리기 각도">
+      {partAngles.map((angle) => {
+        const key = `${part?.id ?? ROOT}.${angle.name}`
+        const active = mode === 'rotate' && angle.name === ringAngle?.name
+        return (
+          <div className="pm-angle" key={key}>
+            <NumberField label={angle.label} value={current[key] ?? 0} min={angle.min} max={angle.max} unit="°" disabledWhy={editWhy}
+              keepInvalid displayValue={dragging && active && preview ? preview[key] ?? 0 : undefined}
+              onPreview={(value) => previewValue(key, value)} onCommit={(value) => commitValue(key, value)}
+              onProblem={(message) => setAngleProblems((previous) => ({ ...previous, [key]: message }))} />
+            <button type="button" className="ed-btn-sm" aria-label={`${angle.label} 고리`} aria-pressed={active}
+              onClick={() => { setRing(angle.name); setMode('rotate'); setProblem(null) }}>{active ? '고리 선택됨' : '고리 선택'}</button>
+          </div>
+        )
+      })}
+    </div>
+  ) : <p className="dim-text pm-why">이 부위는 돌릴 수 없습니다.</p>
+  const moreFields = (
     <>
-      {[{ title: '돌리기 · 3D 보기의 고리를 끌어 돌립니다', list: keys.filter((k) => k.unit === '°') }, { title: `${part ? '이 자세에서 옮기기' : '몸 전체 옮기기'} · 조작 「옮기기」로 끕니다`, list: keys.filter((k) => k.unit === '키') }].map((group) => group.list.length ? (
-        <div key={group.title} className="mq-group">
-          <span className="mq-group-label">{group.title}</span>
-          {group.title.startsWith('돌리기') ? (
-            <div className="mq-rings" role="group" aria-label="고리로 돌릴 축">
-              <span className="dim-text">도는 축</span>
-              {partAngles.map((a) => (
-                <button key={a.name} type="button" className="ed-btn-sm" aria-pressed={a.name === ringAngle?.name}
-                  style={{ background: a.name === ringAngle?.name ? '#404040' : 'transparent', color: a.name === ringAngle?.name ? '#ffffff' : '#a3a3a3' }}
-                  onClick={() => { setRing(a.name); setMode('rotate') }}>{a.label}</button>
-              ))}
-            </div>
-          ) : null}
-          {group.list.filter((k) => !motion || !k.key.endsWith('.spin')).map((k) => {
-            const unit = k.key === 'root.y' && motion?.rootYCells ? '칸' : k.unit
-            return unit === '키' ? <ReadRow key={k.key} label={k.label} value={heightText(shown[k.key] ?? 0)} range={rangeWords(k)} />
-              : <ReadRow key={k.key} label={k.label} value={`${numberText(shown[k.key] ?? 0)}${unit}`} range={rangeText(k).replace(k.unit, unit)} />
-          })}
-        </div>
-      ) : <p key={group.title} className="dim-text">{partLabel}는 돌리지 않습니다. 옮기기나 아래 부위를 씁니다.</p>)}
+      <div className="pm-actions" role="group" aria-label="손잡이 조작">
+        {(['rotate', 'translate'] as const).map((value) => (
+          <button key={value} type="button" className="ed-btn-sm" aria-pressed={mode === value}
+            onClick={() => { setMode(value); setProblem(null) }}>{value === 'rotate' ? '돌리기' : '옮기기'}</button>
+        ))}
+      </div>
+      <div className="mq-group">
+        {keys.filter((k) => k.unit === '키').map((k) => k.key === 'root.y' && motion?.rootYCells
+          ? <ReadRow key={k.key} label={k.label} value={`${numberText(shown[k.key] ?? 0)}칸`} range="0–2칸" />
+          : <ReadRow key={k.key} label={k.label} value={heightText(shown[k.key] ?? 0)} range={rangeWords(k)} />)}
+      </div>
       {!part && controls.length ? (
         // M11f: the body plan's 조절값, keyed like angles (a key without one blends from 0).
         <div className="mq-group" role="group" aria-label="조절값">
@@ -433,10 +465,10 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, from, onBack 
           {controls.map((k) => {
             const steps = controlSteps(k)
             const now = current[k.key] ?? 0
-            return <StepChips key={k.key} label={k.label} steps={steps} value={now} disabledWhy={fieldWhy} stacked original format={numberText}
+            return <StepChips key={k.key} label={k.label} steps={steps} value={now} disabledWhy={editWhy} stacked original format={numberText}
               onPreview={(n) => previewValue(k.key, n)} onPick={(n) => commitValue(k.key, n)} />
           })}
-          <p className="dim-text pm-why">{stops.length ? `범위 끝: ${stops.join(', ')}` : '\u00a0'}</p>
+          <p className="dim-text pm-why">{stops.length ? `범위 끝: ${stops.join(', ')}` : ''}</p>
         </div>
       ) : null}
       <div className="mq-group">
@@ -552,7 +584,7 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, from, onBack 
       </div>
       <div className="pm-actions">
         <button type="button" className="ed-btn-sm" disabled={!!loadWhy} onClick={loadPose}>이 컷에 불러오기</button>
-        <span className="dim-text">{loadWhy ?? `컷 ${cutIndex + 1}이 「${chosen?.name ?? ''}」 자세로 고정됩니다.`}</span>
+        {loadWhy ? <span className="dim-text">{loadWhy}</span> : null}
       </div>
     </>
   ) : <p className="dim-text">자세 모음을 읽는 중입니다…</p>
@@ -659,10 +691,10 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, from, onBack 
             style={{ background: i === cutIndex ? '#333333' : '#1a1a1a' }} onClick={() => { pickCut(i); setPreview(null); setProblem(null) }}>
             <span className="pm-cut-head">컷 {i + 1}{i === cutIndex ? ' · 고름' : ''}</span>
             <span className="pm-cut-line">{c.label || '이름 없음'}</span>
-            <span className="pm-cut-line">{msDrag?.id === c.id ? msDrag.ms : c.ms}ms · {key ? `고정 · ${EASE_WORDS[key.ease]}` : '계산'}</span>
-            <span className="pm-cut-line dim-text">{key?.note ?? ''}</span>
+            <span className="pm-cut-line">{msDrag?.id === c.id ? msDrag.ms : c.ms}ms · {key ? '고정' : '계산'}</span>
+            <span className="pm-cut-line dim-text" hidden={!more || !key?.note} title={key?.note}>{key?.note}</span>
             <span className="pm-cut-line" style={{ color: '#fbbf24' }}>{outsideCuts.includes(i + 1) ? '캔버스 밖으로 나감' : ''}</span>
-            <span className="pm-cut-grip" title="좌우로 끌어 이 컷의 시간을 바꿉니다 (10ms씩)" aria-label={`컷 ${i + 1} 시간 끌기`}
+            <span className="pm-cut-grip" hidden={!more} title="좌우로 끌어 이 컷의 시간을 바꿉니다 (10ms씩)" aria-label={`컷 ${i + 1} 시간 끌기`}
               onPointerDown={(e) => gripStart(c, e)} onPointerMove={gripMove} onPointerUp={gripEnd} onPointerCancel={gripEnd} onClick={(e) => e.stopPropagation()} />
           </button>
         )
@@ -671,7 +703,7 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, from, onBack 
   ) : null
 
   const keyPanel = motion && cut ? (
-    <footer className="sc-footer pm-row pm-wrap" aria-label="컷 값">
+    <div className="pm-actions" role="group" aria-label="컷 값">
       <label className="pm-inline">이름
         <input key={`${cut.id}-${cut.label}`} className="pm-text" defaultValue={cut.label} disabled={!!cutWhy} aria-label="컷 이름"
           onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur() }}
@@ -704,14 +736,13 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, from, onBack 
         <button type="button" className="ed-btn-sm" disabled={!!backWhy} onClick={() => moveCut(-1)}>앞으로</button>
         <button type="button" className="ed-btn-sm" disabled={!!forwardWhy} onClick={() => moveCut(1)}>뒤로</button>
       </span>
-      <span className="sc-footer-why">{cutWhy ?? ([[isKey ? '고정 풀기' : '고정하기', keyWhy], ['뒤에 더하기', addWhy], ['지우기', removeWhy], ['앞으로', backWhy], ['뒤로', forwardWhy]] as const)
+      <span className="dim-text">{cutWhy ?? ([[isKey ? '고정 풀기' : '고정하기', keyWhy], ['뒤에 더하기', addWhy], ['지우기', removeWhy], ['앞으로', backWhy], ['뒤로', forwardWhy]] as const)
         .filter(([, why]) => why).map(([button, why]) => `「${button}」 ${why}`).join(' · ')}</span>
-    </footer>
+    </div>
   ) : null
 
   const automatic = motion ? (
-    <footer className="sc-footer pm-row pm-wrap" aria-label="자동 값">
-      <span className="sc-footer-label">자동 값</span>
+    <div className="pm-actions" role="group" aria-label="자동 값">
       <label className="pm-inline">바닥
         <select value={motion.ground ?? ''} disabled={!!cutWhy} onChange={(event) => {
           const value = event.target.value
@@ -755,16 +786,16 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, from, onBack 
           now={heightText(motion.travel)} onPick={(travel) => edit({ ...motion, travel }, '바퀴 이동 거리 바꾸기')} />
         <span className="dim-text">바퀴는 이동 거리에 따라 돕니다 · 무늬 {template.chainKinds.filter((chain) => chain.kind === 'wheel').map((chain) => chain.phases).join(', ')}장</span>
       </> : null}
-    </footer>
+    </div>
   ) : null
 
   const playRow = motion ? (
     <footer className="sc-footer pm-row">
-      <button type="button" className="ed-btn-sm" disabled={busy || !!preview} onClick={() => { setPreview(null); setPlaying((p) => !p) }}>{playing ? '멈춤' : '재생'}</button>
+      <button type="button" className="ed-btn-sm pm-play-toggle" disabled={busy || !!preview} onClick={() => { setPreview(null); setPlaying((p) => !p) }}>{playing ? '멈춤' : '재생'}</button>
       <button type="button" className="ed-btn-sm" disabled={playing || cutIndex === 0} onClick={() => pickCut(cutIndex - 1)}>한 컷 뒤</button>
       <button type="button" className="ed-btn-sm" disabled={playing || cutIndex >= cuts.length - 1} onClick={() => pickCut(cutIndex + 1)}>한 컷 앞</button>
       <OnOff label="반복" on={motion.loop} disabledWhy={cutWhy} set={(loop) => edit({ ...motion, loop }, loop ? '반복 켬' : '반복 끔')} />
-      <span className="pm-play-state">{playing ? '재생 중' : '멈춤'} · 컷 {cutIndex + 1}/{cuts.length} · {cut?.ms ?? 0}ms · 전체 {motionLength(cuts)}ms</span>
+      <span className="pm-play-state">{playing ? `재생 중 · 컷 ${cutIndex + 1}/${cuts.length} · ${cut?.ms ?? 0}ms` : '멈춤'} · 전체 {motionLength(cuts)}ms</span>
     </footer>
   ) : null
 
@@ -799,14 +830,13 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, from, onBack 
     ? `PNG 미리보기에서 컷 ${outsideCuts.join(', ')} 잘림` : null
   const resultWarning = saved?.outside.length ? `저장한 PNG에서 컷 ${saved.outside.join(', ')} 잘림` : null
   const viewRow = (
-    <footer className="sc-footer pm-row">
-      <span className="sc-footer-label">시점</span>
+    <div className="pm-actions">
       {VIEW_PRESETS.map((p) => (
         <button key={p.label} type="button" className="ed-btn-sm" aria-pressed={sheetView.direction === p.direction && sheetView.elevation === p.elevation}
           style={{ background: sheetView.direction === p.direction && sheetView.elevation === p.elevation ? '#404040' : 'transparent' }}
           onClick={() => { setSheetView({ direction: p.direction, elevation: p.elevation }); setOrbit((o) => ({ ...o, azimuth: DIRECTION_AZIMUTH[p.direction], elevation: p.elevation })) }}>{p.label}</button>
       ))}
-      <label className="pm-inline">방향
+      <label className="pm-inline">PNG 방향
         <select value={sheetView.direction} aria-label="방향" onChange={(e) => setSheetView((v) => ({ ...v, direction: e.target.value }))}>
           {Object.keys(DIRECTION_AZIMUTH).map((d) => <option key={d} value={d}>{DIRECTION_WORDS[d]}</option>)}
         </select>
@@ -819,31 +849,31 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, from, onBack 
           {previews.filter((p) => samePlan(p.fit, ref)).map((p) => <option key={p.assetId} value={p.assetId}>{p.name} · 모형 {p.version}판</option>)}
         </select>
       </label>
-    </footer>
+    </div>
   )
   const sheetRow = motion ? (
-    <footer className="sc-footer pm-row">
-      <span className="sc-footer-label">PNG</span>
+    <div className="pm-actions">
       {([1, 2, 4] as const).map((k) => (
         <button key={k} type="button" className="ed-btn-sm" aria-pressed={zoom === k} style={{ background: zoom === k ? '#404040' : 'transparent' }} onClick={() => setZoom(k)}>{k}배</button>
       ))}
       <OnOff label="관절 점" on={joints} set={setJoints} />
       <button type="button" className="ed-btn-sm" disabled={!!sheetWhy} onClick={() => saveSheet()}>{clash ? '다른 폴더에 저장' : 'PNG로 저장'}</button>
       {clash ? <button type="button" className="ed-btn-sm" disabled={!!sheetWhy} onClick={() => saveSheet(clash.folder)}>모두 바꾸기</button> : null}
-      <span className="sc-footer-why" role="status" style={{ color: '#fbbf24' }}>{[outsideWords, resultWarning].filter(Boolean).join(' · ')}</span>
-      <span className="sc-footer-why pm-saved" title={clash?.folder ?? saved?.folder}>{sheetWhy ?? saveNote
+      {outsideWords || resultWarning ? <span className="pm-sheet-warning" role="status">{resultWarning ?? outsideWords}</span> : null}
+      <span className="dim-text pm-saved" title={clash?.folder ?? saved?.folder}>{sheetWhy ?? saveNote
         ?? (clash ? `「${clash.folder.split(/[\\/]/).filter(Boolean).at(-1) ?? clash.folder}」 폴더에 같은 이름 시트가 있습니다. 「모두 바꾸기」를 누르면 ${clashFiles(clash.files)}을 지우고 새 시트로 바꿉니다.` : null)
-        ?? (saved ? `저장함 · ${saved.files.length}개 파일 · ${saved.folder}` : null)
-        ?? `${DIRECTION_WORDS[sheetView.direction]} ${sheetView.elevation}°에서 컷 ${cuts.length}개를 시트와 컷별 PNG, JSON으로 저장합니다.`}</span>
-    </footer>
+        ?? (saved ? `저장함 · ${saved.files.length}개 파일 · ${saved.folder}` : null)}</span>
+    </div>
   ) : null
 
   // ── 머리글 ──
 
-  const confirmWhy = busy ? '저장 중입니다.' : !view ? '읽는 중입니다.' : preview ? '고치던 값을 저장하거나 Esc로 되돌려 주세요.' : view.confirmWhy
+  const confirmWhy = busy ? '저장 중입니다.' : !view ? '읽는 중입니다.' : angleProblem ? '각도 범위를 확인하거나 Esc로 입력을 취소해 주세요.'
+    : preview ? '고치던 값을 저장하거나 Esc로 되돌려 주세요.' : view.confirmWhy
   const undoWhy = busy ? '저장 중입니다.' : !view?.undoReason ? '되돌릴 편집이 없습니다.' : null
   const redoWhy = busy ? '저장 중입니다.' : !view?.redoReason ? '다시 할 편집이 없습니다.' : null
-  const versionWords = view?.version ? `확정한 ${view.version}판` : '확정한 판 없음'
+  const saveState = error || (busy ? '저장 중…' : !view ? '읽는 중…' : angleProblem ? '저장하지 않은 각도가 있습니다' : preview ? '미리 보는 중 · Esc로 취소'
+    : view.confirmWhy ? `확정한 ${view.version}판` : '작업본에 저장됨')
   function key(event: React.KeyboardEvent): void {
     const typing = /^(INPUT|TEXTAREA|SELECT)$/.test((event.target as HTMLElement).tagName)
     if (event.key === 'Escape' && !typing && preview) {
@@ -851,18 +881,29 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, from, onBack 
       setProblem(null)
       return
     }
-    if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'z' || typing || !view) return
+    if (event.key === 'Escape' && !typing && more) {
+      setMore(false)
+      moreButton.current?.focus()
+      return
+    }
+    if (!(event.ctrlKey || event.metaKey) || shortcutKey(event) !== 'z' || typing || !view) return
     event.preventDefault()
     if (event.shiftKey ? !redoWhy : !undoWhy) act({ type: event.shiftKey ? 'redo' : 'undo', hash: view.hash })
   }
   const depth = (def: PartDef): number => (def.parent ? 1 + depth(partDef(template, def.parent) ?? { ...def, parent: null }) : 1)
   const title = kind === 'poses' ? '자세 모음' : '내 동작'
+  const character = motion ? from?.name : undefined
 
   return (
     <div className={`app ed-app sc-app mq-app pm-app ${motion ? 'pm-motion' : 'pm-poses'}`} onKeyDown={key}>
       <EditorHeader name={doc?.name ?? title} stage={title} onBack={onBack} crumbs={from?.crumbs}>
-        <span className="ed-state">{confirmWhy ?? `${versionWords} · 지금 작업본을 확정할 수 있습니다`}</span>
-        <button type="button" className="ed-commit" disabled={confirmWhy !== null} onClick={() => view && act({ type: 'confirm', hash: view.hash })}>판 확정</button>
+        <span className="ed-state" role="status" title={saveState}>{saveState}</span>
+        <button type="button" className="ed-commit" disabled={confirmWhy !== null} title={confirmWhy ?? undefined}
+          onClick={() => view && act({ type: 'confirm', hash: view.hash })}>판 확정</button>
+        <button type="button" className="ed-btn-sm" disabled={!!undoWhy} title={undoWhy ?? view?.undoReason ?? undefined} onClick={() => view && act({ type: 'undo', hash: view.hash })}>되돌리기</button>
+        <button type="button" className="ed-btn-sm" disabled={!!redoWhy} title={redoWhy ?? view?.redoReason ?? undefined} onClick={() => view && act({ type: 'redo', hash: view.hash })}>다시 하기</button>
+        <button ref={moreButton} type="button" className="ed-btn-sm" aria-expanded={more} aria-controls="pm-more"
+          onClick={() => setMore((open) => !open)}>더 보기</button>
       </EditorHeader>
       <div className="ed-body mq-body pm-body">
         <nav className="mq-parts" aria-label="부위">
@@ -877,76 +918,77 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, from, onBack 
           ))}
         </nav>
         <section className="pm-center">
-          <MannequinViewport viewport={viewport} setOrbit={setOrbit} onPick={(hit) => { setSelected(hit); setProblem(null) }}
-            ring={ringLabel && ringAngle ? { at: ringLabel, text: `${ringAngle.label} ${numberText(shown[`${part?.id ?? ROOT}.${ringAngle.name}`] ?? 0)}°` } : null}
-            label={`${where || title} · ${partLabel} · ${mode === 'rotate' ? `돌리기${ringAngle ? ` · ${ringAngle.label}` : ''}` : '옮기기'}`}
-            note={editWhy ?? '빈 곳을 끌면 보기가 돌고, 부위를 누르면 고릅니다. Shift를 누르고 끌면 5°씩 돕니다.'} />
-          <div className="pm-guide">
-            <div className="mq-overlay-one">
-              <div className="mq-box pm-box-small"><canvas ref={small} className="mq-pixel" aria-label="가이드 1배" /></div>
-              <span className="dim-text">1배</span>
-            </div>
-            <div className="mq-overlay-one">
-              <div className="mq-box" style={{ width: ZOOM_BOX, height: ZOOM_BOX }}><canvas ref={zoomed} className="mq-pixel" aria-label={`가이드 ${guideZoom}배`} /></div>
-              <span className="dim-text">{guideZoom}배 · {frame.width}×{frame.height}px</span>
-            </div>
-            <div className="pm-guide-side">
-              <footer className="pm-tools">
-                <span className="sc-footer-label">조작</span>
-                {(['rotate', 'translate'] as const).map((value) => (
-                  <button key={value} type="button" className="ed-btn-sm" aria-pressed={mode === value} onClick={() => setMode(value)}
-                    style={{ background: mode === value ? '#404040' : 'transparent', color: mode === value ? '#ffffff' : '#a3a3a3' }}>
-                    {value === 'rotate' ? '돌리기' : '옮기기'}
-                  </button>
-                ))}
-              </footer>
-              <div className="pm-tools">
-                <button className="ed-btn-sm" type="button" disabled={!!undoWhy} onClick={() => view && act({ type: 'undo', hash: view.hash })}>되돌리기</button>
-                <button className="ed-btn-sm" type="button" disabled={!!redoWhy} onClick={() => view && act({ type: 'redo', hash: view.hash })}>다시 하기</button>
-              </div>
-              <p className="dim-text pm-history">{undoWhy ?? `마지막 편집: ${view?.undoReason ?? ''}`}{redoWhy && redoWhy !== undoWhy ? ` · ${redoWhy}` : ''}</p>
-              <p className="dim-text pm-history">{error || (busy ? '저장 중…' : preview ? '고친 값을 미리 보는 중 · 놓거나 Enter면 저장, Esc는 되돌림' : '작업본')}</p>
-              {from && motion ? (
-                <>
-                  <div className="pm-tools"><button type="button" className="ed-btn-sm" onClick={onBack}>{from.name} 동작으로 돌아가기</button></div>
-                  <p className="dim-text pm-history pm-from">{fromCharacterLine(from.name)}</p>
-                </>
-              ) : null}
-              {motion?.from ? <TemplateNote doc={motion} disabled={busy || !!preview} onRemake={(next) => edit(next, '값으로 다시 만들기')} /> : null}
-            </div>
-          </div>
-          {viewRow}
+          <MannequinViewport viewport={viewport} setOrbit={setOrbit} tabIndex={0} onPick={(hit) => { setSelected(hit); setProblem(null) }}
+            ring={ringLabel && ringAngle ? { at: ringLabel, text: `${numberText(shown[`${part?.id ?? ROOT}.${ringAngle.name}`] ?? 0)}°` } : null} />
         </section>
         <aside className="ed-side">
           <section className="ed-side-sec pm-props">
-            <h2>{where ? `${where} · ` : ''}{partLabel}</h2>
-            <div className="mq-fields">{fields}</div>
-            <p className="dim-text sc-line mq-problem">{problem ?? ''}</p>
+            {character ? <button type="button" className="ed-btn-sm pm-back" onClick={onBack}>{character} 동작으로 돌아가기</button> : null}
+            <h2>{entry ? `${entry.name} · ${partLabel}` : partLabel}</h2>
+            <div className="mq-fields">{angles}</div>
+            {mode === 'translate' ? <p className="dim-text pm-why">옮기기 손잡이 사용 중</p> : null}
+            <p className="dim-text pm-why mq-problem">{angleProblem ?? problem ?? (!busy && view ? editWhy : null) ?? ''}</p>
           </section>
-          <section className="ed-side-sec ed-side-grow pm-sets">
+        </aside>
+        <aside id="pm-more" className="pm-more-panel" aria-label="편집 옵션" hidden={!more}>
+          {view?.undoReason || motion?.from || character ? <section className="pm-more-section">
+            <h2>작업본</h2>
+            {character ? <p className="dim-text pm-history pm-from">{fromCharacterLine(character)}</p> : null}
+            {view?.undoReason ? <p className="dim-text pm-history">마지막 편집 · {view.undoReason}</p> : null}
+            {motion?.from ? <TemplateNote doc={motion} disabled={busy || !!preview} onRemake={(next) => edit(next, '값으로 다시 만들기')} /> : null}
+          </section> : null}
+          <section className="pm-more-section">
+            <h2>손잡이와 위치</h2>
+            {moreFields}
+          </section>
+          {motion ? <section className="pm-more-section">
+            <h2>컷 편집</h2>
+            {keyPanel}
+          </section> : null}
+          <section className="pm-more-section pm-sets">
             <div className="ed-side-head"><h2>자세 모음</h2><span className="dim-text">{panelDoc ? `자세 ${panelDoc.poses.length}개` : ''}</span></div>
             {posePanel}
             <div className="pm-actions">
               <button type="button" className="ed-btn-sm" disabled={!!flipWhy} onClick={flip}>좌우 뒤집기</button>
               <button type="button" className="ed-btn-sm" disabled={!!copyWhy} onClick={copy}>{otherLabel ? `${otherLabel}에 복사` : '반대쪽으로 복사'}</button>
             </div>
-            <p className="dim-text pm-why">{flipWhy ?? copyWhy ?? '좌우 뒤집기는 지금 자세를, 복사는 고른 부위 값을 반대쪽에 넣습니다.'}</p>
+            {flipWhy || copyWhy ? <p className="dim-text pm-why">{flipWhy ?? copyWhy}</p> : null}
             <div className="pm-actions">
               <input className="pm-text" placeholder="자세 이름" value={name} aria-label="자세 이름" onChange={(e) => { setName(e.target.value); setConflict(null) }} />
               <button type="button" className="ed-btn-sm" disabled={!!saveWhy} onClick={() => savePose(false)}>자세로 저장</button>
               {conflict ? <button type="button" className="ed-btn-sm" onClick={() => savePose(true)}>덮어쓰기</button> : null}
             </div>
-            <p className="dim-text pm-why">{saveWhy ?? (conflict ? `「${conflict}」 자세가 이미 있습니다. 덮어쓰거나 다른 이름을 적어 주세요.` : '지금 보이는 자세를 이 이름으로 자세 모음에 더합니다.')}</p>
+            {saveWhy || conflict ? <p className="dim-text pm-why">{saveWhy ?? `「${conflict}」 자세가 이미 있습니다. 덮어쓰거나 다른 이름을 적어 주세요.`}</p> : null}
           </section>
+          {motion ? <section className="pm-more-section">
+            <h2>자동 값</h2>
+            {automatic}
+          </section> : null}
+          <section className="pm-more-section">
+            <h2>3D 보기와 가이드</h2>
+            <p className="dim-text pm-history">빈 곳을 끌면 뒤까지 볼 수 있습니다. 부위를 누르면 고르고, Shift를 누르고 고리를 끌면 5°씩 돕니다.</p>
+            {viewRow}
+            <div className="pm-guide">
+              <div className="mq-overlay-one">
+                <div className="mq-box pm-box-small"><canvas ref={small} className="mq-pixel" aria-label="가이드 1배" /></div>
+                <span className="dim-text">1배</span>
+              </div>
+              <div className="mq-overlay-one">
+                <div className="mq-box" style={{ width: ZOOM_BOX, height: ZOOM_BOX }}><canvas ref={zoomed} className="mq-pixel" aria-label={`가이드 ${guideZoom}배`} /></div>
+                <span className="dim-text">{guideZoom}배 · {frame.width}×{frame.height}px</span>
+              </div>
+            </div>
+          </section>
+          {motion ? <section className="pm-more-section">
+            <h2>PNG 시트</h2>
+            {sheetRow}
+          </section> : null}
         </aside>
       </div>
       {motion ? (
         <div className="pm-bottom">
           {strip}
-          {keyPanel}
-          {automatic}
           {playRow}
-          {sheetRow}
         </div>
       ) : null}
     </div>

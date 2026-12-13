@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { Rect } from '../../core/methods/pixel/tools'
 import type { EditorLayer, EditorTarget, EditorView } from '../../shared/editor'
 import { RIG_CUTS_TEXT, type MotionView } from '../../shared/motions'
@@ -7,6 +7,7 @@ import type { RunTask, RunView, RunWorker } from '../../shared/runs'
 import type { CellPoint, RedoRequest, StageView } from '../../shared/stages'
 import { RunChoiceFields, saveTool, useRunChoice } from '../common/RunChoice'
 import { useAssetRuns } from '../common/TopBar'
+import { usePopClose } from '../stage/usePopClose'
 import { redoBlock, scopeText, workerLabel } from '../stage/words'
 
 function cellsInSelection(selection: Rect | null, width: number, height: number): CellPoint[] {
@@ -79,37 +80,27 @@ export function EditorRun({ target, stage, run, docHash, canvas, layer, selectio
   }
 
   return (
-    <>
-      <button type="button" className="btn btn-sm" aria-expanded={open} onClick={() => {
-        if (!open) setPickedOnly(true)
-        setOpen(!open)
-      }}>
-        AI에게 다시 요청
-      </button>
-      {open ? (
-        <div className="settings ed-run-form" role="dialog" aria-label="AI에게 다시 요청">
-          <label className="field-label" htmlFor="ed-run-reason">고칠 이유</label>
-          <textarea id="ed-run-reason" className="input textarea" value={reason} onChange={(e) => setReason(e.target.value)} />
-          {cells.length ? (
-            <label className="field-label ed-run-scope">
-              범위
-              <select className="input input-sm" value={pickedOnly ? 'painted' : 'reason'} onChange={(e) => setPickedOnly(e.target.value === 'painted')}>
-                <option value="painted">고른 곳만</option>
-                <option value="reason">그림 전체</option>
-              </select>
-            </label>
-          ) : null}
-          {stage ? <p className="strong scope-line">
-            {selectedLayer ? `고른 곳 ${cells.length}칸 · 지금 컷 · ${selectedLayer.name} 레이어 · ${tool}` : `범위: ${scopeText(stage, task, null, tool)}`}
-          </p> : null}
-          <RunChoiceFields pick={pick} />
-          <div className="run-actions">
-            <button type="button" className="btn btn-sm" disabled={!!why || busy} onClick={() => void send()}>다시 요청</button>
-          </div>
-          <p className={error || why ? 'hint hint-warn why-slot' : 'hint why-slot'} role="status">{error ?? why ?? (busy ? '보내는 중입니다…' : '')}</p>
-        </div>
+    <RunForm open={open} setOpen={setOpen} onOpen={() => setPickedOnly(true)}>
+      <label className="field-label" htmlFor="ed-run-reason">고칠 이유</label>
+      <textarea id="ed-run-reason" className="input textarea" value={reason} onChange={(e) => setReason(e.target.value)} />
+      {cells.length ? (
+        <label className="field-label ed-run-scope">
+          범위
+          <select className="input input-sm" value={pickedOnly ? 'painted' : 'reason'} onChange={(e) => setPickedOnly(e.target.value === 'painted')}>
+            <option value="painted">고른 곳만</option>
+            <option value="reason">그림 전체</option>
+          </select>
+        </label>
       ) : null}
-    </>
+      {stage ? <p className="strong scope-line">
+        {selectedLayer ? `고른 곳 ${cells.length}칸 · 지금 컷 · ${selectedLayer.name} 레이어 · ${tool}` : `범위: ${scopeText(stage, task, null, tool)}`}
+      </p> : null}
+      <RunChoiceFields pick={pick} />
+      <div className="run-actions">
+        <button type="button" className="btn btn-sm" disabled={!!why || busy} onClick={() => void send()}>다시 요청</button>
+      </div>
+      <p className={error || why ? 'hint hint-warn why-slot' : 'hint why-slot'} role="status">{error ?? why ?? (busy ? '보내는 중입니다…' : '')}</p>
+    </RunForm>
   )
 }
 
@@ -184,42 +175,53 @@ export function MotionEditorRun({ target, docHash, canvas, layer, selection, che
   }
 
   return (
-    <>
+    <RunForm open={open} setOpen={setOpen} onOpen={() => setPickedOnly(true)}>
+      {rig && !selectedLayer ? (
+        <p className="hint">{RIG_CUTS_TEXT}</p>
+      ) : (
+        <>
+          <label className="field-label" htmlFor="ed-run-reason">고칠 곳과 이유</label>
+          <textarea id="ed-run-reason" className="input textarea" value={reason} onChange={(e) => setReason(e.target.value)} />
+        </>
+      )}
+      {cells.length ? (
+        <label className="field-label ed-run-scope">
+          범위
+          <select className="input input-sm" value={pickedOnly ? 'painted' : 'cuts'} onChange={(e) => setPickedOnly(e.target.value === 'painted')}>
+            <option value="painted">고른 곳만</option>
+            <option value="cuts">{checked.length ? '고른 컷' : '모든 컷'}</option>
+          </select>
+        </label>
+      ) : null}
+      <RunChoiceFields pick={pick} />
+      {motion ? <p className="strong">범위: {selectedLayer
+        ? `고른 곳 ${cells.length}칸 · 컷 ${cut} · ${selectedLayer.name} 레이어`
+        : `${checked.length ? '고른' : '모든'} 컷 ${numbers.join(', ')}`}</p> : null}
+      <div className="settings-foot">
+        <span className="hint" role="status">{(motion ? error : null) ?? why ?? (busy ? '보내는 중입니다…' : '')}</span>
+        <button type="button" className="btn btn-sm" disabled={!!why || busy} onClick={() => void send()}>다시 요청</button>
+      </div>
+    </RunForm>
+  )
+}
+
+function RunForm({ open, setOpen, onOpen, children }: {
+  open: boolean
+  setOpen: (open: boolean) => void
+  onOpen: () => void
+  children: ReactNode
+}): React.JSX.Element {
+  const box = useRef<HTMLDivElement>(null)
+  usePopClose(open, box, () => setOpen(false), true)
+  return (
+    <div ref={box}>
       <button type="button" className="btn btn-sm" aria-expanded={open} onClick={() => {
-        if (!open) setPickedOnly(true)
+        if (!open) onOpen()
         setOpen(!open)
       }}>
         AI에게 다시 요청
       </button>
-      {open ? (
-        <div className="settings ed-run-form" role="dialog" aria-label="AI에게 다시 요청">
-          {rig && !selectedLayer ? (
-            <p className="hint">{RIG_CUTS_TEXT}</p>
-          ) : (
-            <>
-              <label className="field-label" htmlFor="ed-run-reason">고칠 곳과 이유</label>
-              <textarea id="ed-run-reason" className="input textarea" value={reason} onChange={(e) => setReason(e.target.value)} />
-            </>
-          )}
-          {cells.length ? (
-            <label className="field-label ed-run-scope">
-              범위
-              <select className="input input-sm" value={pickedOnly ? 'painted' : 'cuts'} onChange={(e) => setPickedOnly(e.target.value === 'painted')}>
-                <option value="painted">고른 곳만</option>
-                <option value="cuts">{checked.length ? '고른 컷' : '모든 컷'}</option>
-              </select>
-            </label>
-          ) : null}
-          <RunChoiceFields pick={pick} />
-          {motion ? <p className="strong">범위: {selectedLayer
-            ? `고른 곳 ${cells.length}칸 · 컷 ${cut} · ${selectedLayer.name} 레이어`
-            : `${checked.length ? '고른' : '모든'} 컷 ${numbers.join(', ')}`}</p> : null}
-          <div className="settings-foot">
-            <span className="hint" role="status">{(motion ? error : null) ?? why ?? (busy ? '보내는 중입니다…' : '')}</span>
-            <button type="button" className="btn btn-sm" disabled={!!why || busy} onClick={() => void send()}>다시 요청</button>
-          </div>
-        </div>
-      ) : null}
-    </>
+      {open ? <div className="settings ed-run-form" role="dialog" aria-label="AI에게 다시 요청">{children}</div> : null}
+    </div>
   )
 }
