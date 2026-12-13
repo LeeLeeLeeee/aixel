@@ -8,6 +8,7 @@ import type { CharacterTaskId, CharacterTaskTarget, CharacterTasksView, RestoreT
 import type { StageGraph, StageTarget } from '../../shared/stages'
 import { CLEAN, DESIGN, JOINTS, PARTS, PIXEL, TOUCH, stageAsset, stageContextOf } from './character'
 import { stageGraph } from './kinds'
+import { designHandoff } from './designPreview'
 import { graphLock, listStagesReadOnly, readDraft, store, versionRef } from './state'
 
 const taskStages = {
@@ -67,14 +68,17 @@ export async function readCharacterTasks(target: Omit<StageTarget, 'stageId'>): 
     })))
     const stageStore = new StageStore<PixelDocument>(asset, representativeStageId)
     const draft = await stageStore.hasDraft() ? await stageStore.readDraft() : null
+    const draftHash = draft ? hashJson(draft) : null
+    const resumeDesign = id === 'design' && !stage.heldWhy && draftHash !== null &&
+      (await designHandoff(asset.dir))?.draftHash === draftHash && stage.state === 'confirmed'
     const locks = id === 'pose' && !stages.some(({ def, versions }) => def.id === TOUCH && versions.length)
       ? '픽셀 손질을 먼저 확정해 주세요.' : null
     return {
       id, stageIds, representativeStageId, versions: records,
-      hasDraft: stages.some(({ def, draft, state }) => stageIds.some((stageId) => stageId === def.id) && draft && state !== 'confirmed'),
-      lockedWhy: stage.heldWhy ?? locks, confirmWhy: stage.confirmWhy,
-      draftHash: draft ? hashJson(draft) : null,
-      confirmHash: draft && !stage.confirmWhy ? hashJson(draft) : null
+      hasDraft: resumeDesign || stages.some(({ def, draft, state }) => stageIds.some((stageId) => stageId === def.id) && draft && state !== 'confirmed'),
+      lockedWhy: stage.heldWhy ?? locks, confirmWhy: resumeDesign ? null : stage.confirmWhy,
+      draftHash,
+      confirmHash: resumeDesign || !stage.confirmWhy ? draftHash : null
     }
   }))
   return { graph, stages, tasks, pixel: null }

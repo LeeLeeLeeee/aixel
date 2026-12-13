@@ -1023,40 +1023,43 @@ export async function confirmStage(target: StageTarget, seenHash: string, note?:
     })
   }
   const ctx = await stageContext(target)
-  await graphLock(ctx.asset, async () => {
-    const draft = await readDraft(ctx)
-    if (!draft || draft.origin?.pending || documentHash(draft.document) !== seenHash) {
-      throw new Error('확정하려던 사이 작업본이 바뀌었습니다. 바뀐 작업본을 보고 다시 확정해 주세요.')
-    }
-    const view = await viewStage(ctx)
-    if (view.confirmWhy) throw new Error(view.confirmWhy)
-    const checked = confirmNote(view, note)
-    // M19: the keys the view above actually left out (judged under the graph lock).
-    const off = (view.checksOff ?? []).map(({ key }) => key)
-    await store(ctx).commitVersion('human', undefined, seenHash, (current) => {
-      if (hashJson(current) !== hashJson(draft)) throw new Error('작업본의 시작 판이나 편집 기록이 바뀌었습니다.')
-    }, view.design?.candidates.at(-1)?.number, checked, undefined, off)
-    // M10f: each drawn direction of a character with a 모형 gets its 08 부위 stage (kept once made: its versions stay).
-    if (ctx.id === DIRECTIONS_STAGE && ctx.asset.meta.mannequin && ctx.asset.meta.partRig && draft.document.directions) {
-      const drawn = Object.keys(draft.document.directions.drawn) as Direction[]
-      ctx.asset.meta.directionParts = [...new Set([...(ctx.asset.meta.directionParts ?? []), ...drawn])]
-      await saveAssetMeta(ctx.asset)
-    }
-    // M10f: the height angle of a confirmed 모형 that draws directions becomes the game's default for the next one.
-    const gameId = ctx.asset.meta.profile?.gameId
-    const model = ctx.id === MANNEQUIN_STAGE && ctx.asset.meta.directionSet && gameId ? mannequinLayer(draft.document) : null
-    if (model && gameId) await saveCharacterElevation(ctx.asset.lib, gameId, model.layer.mannequin.view.elevation)
-    // M11f: a custom character names the plan of its confirmed 모형 (「새 판 받기」 and the character's own copy move the
-    // draft only, so undoing them before confirming leaves the character where it was). M12d (리뷰 중간 1): so does a
-    // 두발 or 네발 whose 모형 is on a plan of its own (「확정하고 캐릭터에 쓰기」 moves the draft only too).
-    const ownFit = ctx.id === MANNEQUIN_STAGE ? mannequinLayer(draft.document)?.layer.mannequin : null
-    const confirmed = ownFit && (ctx.asset.meta.bodyPlan || !isBuiltInBodyPlan(ownFit.template)) ? ownFit : null
-    if (confirmed && (confirmed.template !== ctx.asset.meta.bodyPlan?.id || confirmed.templateVersion !== ctx.asset.meta.bodyPlan.version)) {
-      ctx.asset.meta.bodyPlan = { id: confirmed.template, version: confirmed.templateVersion }
-      await saveAssetMeta(ctx.asset)
-    }
-  })
+  await graphLock(ctx.asset, () => confirmPixelStageInLock(ctx, seenHash, note))
   return viewStage(ctx)
+}
+
+/** The caller holds the asset graph lock. */
+export async function confirmPixelStageInLock(ctx: StageContext, seenHash: string, note?: ConfirmNote | null) {
+  const draft = await readDraft(ctx)
+  if (!draft || draft.origin?.pending || documentHash(draft.document) !== seenHash) {
+    throw new Error('확정하려던 사이 작업본이 바뀌었습니다. 바뀐 작업본을 보고 다시 확정해 주세요.')
+  }
+  const view = await viewStage(ctx)
+  if (view.confirmWhy) throw new Error(view.confirmWhy)
+  const checked = confirmNote(view, note)
+  // M19: the keys the view above actually left out (judged under the graph lock).
+  const off = (view.checksOff ?? []).map(({ key }) => key)
+  await store(ctx).commitVersion('human', undefined, seenHash, (current) => {
+    if (hashJson(current) !== hashJson(draft)) throw new Error('작업본의 시작 판이나 편집 기록이 바뀌었습니다.')
+  }, view.design?.candidates.at(-1)?.number, checked, undefined, off)
+  // M10f: each drawn direction of a character with a 모형 gets its 08 부위 stage (kept once made: its versions stay).
+  if (ctx.id === DIRECTIONS_STAGE && ctx.asset.meta.mannequin && ctx.asset.meta.partRig && draft.document.directions) {
+    const drawn = Object.keys(draft.document.directions.drawn) as Direction[]
+    ctx.asset.meta.directionParts = [...new Set([...(ctx.asset.meta.directionParts ?? []), ...drawn])]
+    await saveAssetMeta(ctx.asset)
+  }
+  // M10f: the height angle of a confirmed 모형 that draws directions becomes the game's default for the next one.
+  const gameId = ctx.asset.meta.profile?.gameId
+  const model = ctx.id === MANNEQUIN_STAGE && ctx.asset.meta.directionSet && gameId ? mannequinLayer(draft.document) : null
+  if (model && gameId) await saveCharacterElevation(ctx.asset.lib, gameId, model.layer.mannequin.view.elevation)
+  // M11f: a custom character names the plan of its confirmed 모형 (「새 판 받기」 and the character's own copy move the
+  // draft only, so undoing them before confirming leaves the character where it was). M12d (리뷰 중간 1): so does a
+  // 두발 or 네발 whose 모형 is on a plan of its own (「확정하고 캐릭터에 쓰기」 moves the draft only too).
+  const ownFit = ctx.id === MANNEQUIN_STAGE ? mannequinLayer(draft.document)?.layer.mannequin : null
+  const confirmed = ownFit && (ctx.asset.meta.bodyPlan || !isBuiltInBodyPlan(ownFit.template)) ? ownFit : null
+  if (confirmed && (confirmed.template !== ctx.asset.meta.bodyPlan?.id || confirmed.templateVersion !== ctx.asset.meta.bodyPlan.version)) {
+    ctx.asset.meta.bodyPlan = { id: confirmed.template, version: confirmed.templateVersion }
+    await saveAssetMeta(ctx.asset)
+  }
 }
 
 export async function withOldTouch(ctx: StageContext, document: PixelDocument, old?: PixelDocument): Promise<PixelDocument> {

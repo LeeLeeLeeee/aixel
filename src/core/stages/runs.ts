@@ -623,29 +623,43 @@ async function designFromScene(ctx: StageContext, candidateId: string | undefine
   return false
 }
 
+export async function candidatePng(ctx: StageContext, candidateId: string) {
+  const candidate = (await readCandidates(ctx.asset)).find(({ id }) => id === candidateId)
+  if (!candidate) throw new Error('변환할 디자인 시안을 골라 주세요.')
+  const png = await ctx.asset.blobs.get({ hash: candidate.blob, ext: 'png' })
+  return { candidate, png }
+}
+
 /**
  * Finds the design's pixel grid. With `onlyFromScene` (02 opening on its own) it checks only a picture from a 3D
  * render and returns null for any other design.
  */
-export async function probePixelGrid(target: StageTarget, version: number, options: PrepareStageOptions, onlyFromScene = false) {
+export async function probePixelGrid(target: StageTarget, selection: number | { candidateId: string }, options: PrepareStageOptions, onlyFromScene = false) {
   const ctx = await stageContext(target)
   if (!isCharacterPixelStage(ctx)) throw new Error('픽셀 캐릭터의 픽셀 단계에서 시안 격자를 검사할 수 있습니다.')
   const design = new StageStore<PixelDocument>(ctx.asset, DESIGN)
-  if (!Number.isSafeInteger(version) || !(await design.listVersions()).includes(version)) {
-    throw new Error('검사할 디자인 확정 판을 골라 주세요.')
+  const input = async () => {
+    if (typeof selection !== 'number') {
+      const { candidate, png } = await candidatePng(ctx, selection?.candidateId)
+      return { candidateId: candidate.id, png: async () => png }
+    }
+    if (!Number.isSafeInteger(selection) || !(await design.listVersions()).includes(selection)) {
+      throw new Error('검사할 디자인 확정 판을 골라 주세요.')
+    }
+    const picked = await design.readVersion(selection)
+    return { candidateId: picked.candidateId, png: () => designPng(ctx, versionRef(ctx.asset, picked)) }
   }
-  const picked = await design.readVersion(version)
-  const fromScene = await designFromScene(ctx, picked.candidateId)
+  const { candidateId, png } = await input()
+  const fromScene = await designFromScene(ctx, candidateId)
   if (onlyFromScene && !fromScene) return null
   const { defaults: { characterHeight } } = await readCharacterSpec(ctx.asset)
-  const png = await designPng(ctx, versionRef(ctx.asset, picked))
   const python = options.pythonPath ?? 'python3'
   const probe = await checkPython(python)
   if (!probe.ok) throw new Error(probe.error)
   const dir = await mkdtemp(join(tmpdir(), 'aixel-pixel-grid-'))
   try {
     const file = join(dir, 'input.png')
-    await writeFile(file, png)
+    await writeFile(file, await png())
     const { stdout } = await runProcess(python, [
       '-B', join(options.resourceRoot ?? process.cwd(), 'python', 'stage.py'), '--grid', file, String(characterHeight), ...(fromScene && onlyFromScene ? ['auto'] : [])
     ], { timeout: 20_000 })
@@ -667,6 +681,65 @@ function pixelFailure(reason: string, error?: unknown, report?: unknown): Error 
     return new Error(`결과 ${fields.result} · 원인 [${fields.cause}] ${fields.reason} · 판단 ${fields.judgment} · 다음 작업 ${fields.next}`, { cause: error })
   }
   return new Error(`결과 픽셀 결과를 만들지 못했습니다. · 원인 [tool] ${reason} · 판단 확인할 변환 결과가 없습니다. · 다음 작업 Python 설정과 실행 기록을 확인하고 다시 실행해 주세요.`, { cause: error })
+}
+
+async function designConversionSettings(ctx: StageContext, spec: CharacterSpec, candidateId: string | undefined, logicalSize?: PixelLogicalSize) {
+  const task = { kind: 'stage', ...(logicalSize && { logicalSize }) } as const
+  refuseLogicalSize(ctx, task)
+  const { canvas, widenedFrom, characterHeight, maxColors, palette } = spec.defaults
+  const { width, height } = widenedFrom ?? canvas
+  return {
+    stageId: PIXEL, width, height, characterHeight, maxColors, palette,
+    widen: canWiden(spec), outline: outlineRule(ctx.asset.meta), check: false, logicalSize, fromDesign: true,
+    fromScene: await designFromScene(ctx, candidateId),
+    skip: skipPatterns(PIXEL, await readCheckSettings(ctx.asset), checkTrial())
+  }
+}
+
+export async function candidateConversion(ctx: StageContext, candidateId: string, logicalSize?: PixelLogicalSize) {
+  if (!isCharacterPixelStage(ctx)) throw new Error('픽셀 캐릭터의 시안만 변환할 수 있습니다.')
+  const [{ candidate, png }, spec] = await Promise.all([candidatePng(ctx, candidateId), readCharacterSpec(ctx.asset)])
+  const settings = await designConversionSettings(ctx, spec, candidate.id, logicalSize)
+  return { candidate, png, spec, settings }
+}
+
+export async function convertCharacterDesign(
+  png: Buffer, settings: Awaited<ReturnType<typeof designConversionSettings>>, dir: string, resourceRoot: string,
+  python: string, options: PixelStageOptions, inputs: InputRef[] = []
+) {
+  await mkdir(dir, { recursive: true })
+  await Promise.all([
+    writeFile(join(dir, 'input.png'), png),
+    writeJsonAtomic(join(dir, 'input.json'), { ...settings, inputs, cells: null, reason: null })
+  ])
+  await runPixelScript({ resourceRoot }, python, dir, options)
+  const report = await readPixelReport(dir)
+  const bytes = await readFile(join(dir, 'result.png')).catch((error: unknown) => {
+    throw pixelFailure('픽셀 스크립트의 결과 PNG를 읽을 수 없습니다.', error)
+  })
+  const image = decodePng(bytes)
+  const colors = validatePixelOutput(image, report.palette, settings.palette, settings, settings.maxColors, settings.widen)
+  return { bytes, image, colors, palette: report.palette, checks: report.checks, proposals: report.proposals, skipped: report.skipped ?? [] }
+}
+
+function validatePixelOutput(image: Rgba, palette: string[], inputPalette: string[] | null, canvas: PixelLogicalSize, maxColors: number, widen: boolean) {
+  const colors = new Set(palette)
+  if ((inputPalette && hashJson(palette) !== hashJson(inputPalette)) ||
+      (!inputPalette && colors.size > maxColors) ||
+      image.height !== canvas.height || !(image.width === canvas.width ||
+        (widen && image.width > canvas.width && image.width % 8 === 0))) {
+    throw pixelFailure('픽셀 결과의 캔버스 또는 팔레트가 설정과 다릅니다.')
+  }
+  const used = new Set<string>()
+  for (let y = 0; y < image.height; y++) {
+    for (let x = 0; x < image.width; x++) {
+      const color = pixelAt(image, x, y)
+      if (color === null) continue
+      if (!colors.has(color)) throw pixelFailure('픽셀 스크립트가 팔레트 밖 색 또는 반투명 칸을 만들었습니다.')
+      used.add(color)
+    }
+  }
+  return used.size
 }
 
 export async function runPixelStage(prepared: PreparedStageRun, dir: string, options: PixelStageOptions = {}): Promise<PixelStageResult> {
@@ -709,6 +782,17 @@ export async function runPixelStage(prepared: PreparedStageRun, dir: string, opt
   }
   await mkdir(runDir, { recursive: true })
   const fromDesign = ctx.id === PIXEL && prepared.aiDraft?.from === 'document'
+  if (fromDesign && isCharacterPixelStage(ctx)) {
+    const input = prepared.inputs[0]
+    const { candidateId } = await readPinned(ctx.asset, input)
+    const { task } = prepared
+    const size = task.kind === 'stage' || task.kind === 'redo' ? task.logicalSize : undefined
+    const settings = await designConversionSettings(ctx, prepared.spec, candidateId, size)
+    const converted = await convertCharacterDesign(await designPng(ctx, input), settings, runDir, prepared.resourceRoot, python, options, prepared.inputs)
+    await assertStageInputs(prepared)
+    const { bytes, image, palette, checks, proposals, skipped } = converted
+    return { document: pixelDocument(image.width, image.height, palette, await ctx.asset.blobs.put(bytes, 'png')), checks, proposals, skipped }
+  }
   const dither = new Set<number>()
   const source = fromDesign ? await designPng(ctx, prepared.inputs[0]) : encodePng(await body(ctx.asset, baseDocument, dither))
   const ditherCells = [...dither].map((i) => ({ x: i % baseDocument.width, y: Math.floor(i / baseDocument.width) }))
@@ -784,19 +868,7 @@ export async function runPixelStage(prepared: PreparedStageRun, dir: string, opt
     throw pixelFailure('픽셀 스크립트의 결과 PNG를 읽을 수 없습니다.', error)
   })
   const image = decodePng(bytes)
-  const colors = new Set(report.palette)
-  if ((inputPalette && hashJson(report.palette) !== hashJson(inputPalette)) ||
-      (!inputPalette && colors.size > (requiredColors.length ? 64 : maxColors)) ||
-      image.height !== baseDocument.height || !(image.width === baseDocument.width ||
-        (widen && image.width > baseDocument.width && image.width % 8 === 0))) {
-    throw pixelFailure('픽셀 결과의 캔버스 또는 팔레트가 설정과 다릅니다.')
-  }
-  for (let y = 0; y < image.height; y++) {
-    for (let x = 0; x < image.width; x++) {
-      const color = pixelAt(image, x, y)
-      if (color !== null && !colors.has(color)) throw pixelFailure('픽셀 스크립트가 팔레트 밖 색 또는 반투명 칸을 만들었습니다.')
-    }
-  }
+  validatePixelOutput(image, report.palette, inputPalette, baseDocument, requiredColors.length ? 64 : maxColors, widen)
   if (redo?.kind === 'painted') {
     const marked = new Set(redo.cells.map(({ x, y }) => `${x},${y}`))
     const original = decodePng(source)
@@ -835,7 +907,7 @@ export async function runPixelStage(prepared: PreparedStageRun, dir: string, opt
   return { document, checks: report.checks, proposals: report.proposals, skipped, ...readCleanFields(report.cleaned, cleanedCells) }
 }
 
-async function runPixelScript(prepared: PreparedStageRun, python: string, dir: string, options: PixelStageOptions): Promise<void> {
+async function runPixelScript(prepared: Pick<PreparedStageRun, 'resourceRoot'>, python: string, dir: string, options: PixelStageOptions): Promise<void> {
   const failure = join(dir, 'failure.json')
   await rm(failure, { force: true })
   options.progress?.('픽셀 스크립트를 실행합니다', 0, 1)
@@ -1078,7 +1150,7 @@ function canWiden(spec: CharacterSpec): boolean {
 }
 
 /** Writes the canvas the accepted 02 result uses into the asset, keeping the size it was widened from. */
-async function recordCanvas(ctx: StageContext, document: PixelDocument): Promise<void> {
+export async function recordCanvas(ctx: StageContext, document: PixelDocument): Promise<void> {
   const spec = await readCharacterSpec(ctx.asset)
   if (!canWiden(spec)) return
   const { canvas, widenedFrom } = spec.defaults
