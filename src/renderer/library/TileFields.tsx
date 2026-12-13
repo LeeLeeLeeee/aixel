@@ -77,28 +77,31 @@ export function TileFields({ kind, form, profile, outputs, onChange }: {
       {Object.entries(VIEWS).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
     </select>
   </label>
-  return <div className="kind-fields">
-    {kind === 'material' ? <div className="material-preview-row">
+  // W66 (U6b): a material's four picks with their example pictures sit in two columns (the size spans both).
+  if (kind === 'material') return <div className="kind-fields material-grid">
+    <div className="material-preview-row material-wide">
       {sizeField}<MaterialSizePreview size={size} characterHeight={profile?.characterHeight ?? NO_PROFILE_DEFAULTS.characterHeight} />
-    </div> : sizeField}
+    </div>
+    <div className="material-preview-row">{viewField}<MaterialViewPreview view={view} /></div>
+    <div className="material-preview-row">
+      <label>반복 방향<select className="input" value={form.repeat} onChange={(e) => onChange({ ...form, repeat: e.target.value as TileForm['repeat'] })}>
+        {Object.entries(REPEAT_LABELS).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+      </select></label>
+      <MaterialRepeatPreview repeat={form.repeat} />
+    </div>
+    <div className="material-preview-row">
+      <label>변형 수<select className="input" value={form.variants} onChange={(e) => onChange({ ...form, variants: Number(e.target.value) })}>
+        {[1, 2, 3, 4].map((count) => <option key={count}>{count}</option>)}
+      </select></label>
+      <MaterialVariantsPreview count={form.variants} />
+    </div>
+  </div>
+  return <div className="kind-fields">
+    {sizeField}
     {kind === 'wall' ? <p className="hint">{!profile || gameView === 'quarter'
       ? '벽 세트는 쿼터뷰로 만듭니다.'
       : `벽 세트는 쿼터뷰 방에 쓰는 것입니다. 이 게임(${VIEWS[gameView]})의 벽과 바닥은 타일셋으로 만듭니다.`}</p> :
-      kind === 'material' ? <div className="material-preview-row">{viewField}<MaterialViewPreview view={view} /></div> : viewField}
-    {kind === 'material' ? <>
-      <div className="material-preview-row">
-        <label>반복 방향<select className="input" value={form.repeat} onChange={(e) => onChange({ ...form, repeat: e.target.value as TileForm['repeat'] })}>
-          {Object.entries(REPEAT_LABELS).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
-        </select></label>
-        <MaterialRepeatPreview repeat={form.repeat} />
-      </div>
-      <div className="material-preview-row">
-        <label>변형 수<select className="input" value={form.variants} onChange={(e) => onChange({ ...form, variants: Number(e.target.value) })}>
-          {[1, 2, 3, 4].map((count) => <option key={count}>{count}</option>)}
-        </select></label>
-        <MaterialVariantsPreview count={form.variants} />
-      </div>
-    </> : null}
+      viewField}
     {kind === 'tileset' ? <>
       <label>타일 구성<select className="input" aria-label="타일 구성" value={form.layout} onChange={(e) => onChange({ ...form, layout: e.target.value === '16' ? 16 : 47 })}>
         <option value={16}>16장 · 꼭짓점</option><option value={47}>47장 · 여덟 이웃</option>

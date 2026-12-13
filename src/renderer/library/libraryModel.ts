@@ -1,6 +1,7 @@
 /** W65: the library's rules that need no window: what the export card sends, and what the new-asset form keeps on a switch. */
 import type { LibraryView } from '../../shared/api'
 import type { KindId } from '../../shared/kinds'
+import type { FilterKey } from '../stage/words'
 import type { StageView } from '../../shared/stages'
 
 export type EffectMode = 'values' | 'frames' | 'layers' | 'set'
@@ -79,6 +80,8 @@ export interface BatchOutcome {
   name: string
   state: 'made' | 'failed' | 'noDesign'
   text: string
+  /** W66 (U6b): the made asset, so the list can put it first and ask for its design again. */
+  assetId?: string
 }
 
 /**
@@ -125,9 +128,9 @@ export async function runBatch(entries: readonly BatchRow[], ops: {
       made++
     }
     const started = await ops.startDesign(assetId)
-    if (started.ok) outcomes.push({ name: entry.name, state: 'made', text: entry.assetId ? '시안 요청을 다시 보냈습니다' : '시안 요청을 실행 순서에 넣었습니다' })
+    if (started.ok) outcomes.push({ name: entry.name, state: 'made', text: entry.assetId ? '시안 요청을 다시 보냈습니다' : '시안 요청을 실행 순서에 넣었습니다', assetId })
     else {
-      outcomes.push({ name: entry.name, state: 'noDesign', text: `에셋은 만들었습니다. 시안 요청은 보내지 못했습니다: ${started.error}. 다시 누르면 시안 요청만 보냅니다.` })
+      outcomes.push({ name: entry.name, state: 'noDesign', text: `에셋은 만들었습니다. 시안 요청은 보내지 못했습니다: ${started.error}. 다시 누르면 시안 요청만 보냅니다.`, assetId })
       left.push({ ...entry, assetId })
     }
     step([...outcomes])
@@ -155,4 +158,62 @@ export function keptForm(root: string): { drafts: PickDrafts; batches: BatchDraf
 }
 export function keepForm(root: string, form: { drafts: PickDrafts; batches: BatchDrafts }): void {
   keptForms.set(root, form)
+}
+
+/**
+ * W66 (U6b): what 「N개 만들기」 did, for the list it goes back to: the outcome of every line (made ones carry their asset)
+ * and the kind they were made as.
+ */
+export interface MadeNotice {
+  kindLabel: string
+  outcomes: readonly BatchOutcome[]
+}
+
+/** The asset ids a notice made, in the order they were made. */
+export const madeIds = (notice: MadeNotice | null): string[] => (notice?.outcomes ?? []).flatMap((o) => (o.assetId ? [o.assetId] : []))
+
+/** The notice's first line, e.g. 「2개 만듦 · 1개는 시안을 못 보냄 · 1줄은 못 만듦」. */
+export function madeSummary(outcomes: readonly BatchOutcome[]): string {
+  const count = (state: BatchOutcome['state']) => outcomes.filter((o) => o.state === state).length
+  const made = count('made')
+  const noDesign = count('noDesign')
+  const failed = count('failed')
+  return [made ? `${made}개 만듦` : '', noDesign ? `${noDesign}개는 시안을 못 보냄` : '', failed ? `${failed}줄은 못 만듦` : ''].filter(Boolean).join(' · ')
+}
+
+/**
+ * W66 (U6b): the library's two screens. The list (`making` false) and the new-asset screen; after 「N개 만들기」 made
+ * anything the list comes back on 「모두」 with the notice, and 「남은 줄 고치기」 opens the screen's table again.
+ */
+export interface LibraryPage {
+  making: boolean
+  filter: FilterKey
+  notice: MadeNotice | null
+}
+
+export type LibraryPageAction =
+  | { type: 'new' } | { type: 'cancel' } | { type: 'fixLeft' } | { type: 'closeNotice' }
+  | { type: 'filter'; filter: FilterKey }
+  | { type: 'madeMany'; notice: MadeNotice }
+  | { type: 'resent'; assetId: string; outcome: BatchOutcome }
+
+export function libraryPage(page: LibraryPage, action: LibraryPageAction): LibraryPage {
+  switch (action.type) {
+    case 'new': case 'fixLeft': return { ...page, making: true }
+    case 'cancel': return { ...page, making: false }
+    case 'closeNotice': return { ...page, notice: null }
+    case 'filter': return { ...page, filter: action.filter }
+    // Nothing made (every line failed): the screen stays, its table showing why.
+    case 'madeMany': return madeIds(action.notice).length ? { making: false, filter: 'all', notice: action.notice } : page
+    case 'resent': return page.notice ? {
+      ...page, notice: { ...page.notice, outcomes: page.notice.outcomes.map((o) => (o.assetId === action.assetId ? action.outcome : o)) }
+    } : page
+  }
+}
+
+/** W66 (U6b): the assets just made first, in the order they were made; the rest keep their order. */
+export function justMadeFirst<T>(rows: readonly T[], idOf: (row: T) => string, ids: readonly string[]): T[] {
+  if (!ids.length) return [...rows]
+  const at = (row: T): number => { const i = ids.indexOf(idOf(row)); return i < 0 ? ids.length : i }
+  return [...rows].sort((a, b) => at(a) - at(b))
 }

@@ -79,6 +79,41 @@ export function AccountSelect({ value, accounts, onChange, disabled }: {
   )
 }
 
+/** The AI select alone. W66 (U6b): the new-asset screen puts it beside the game and palette, and the rest under 「더 정하기」. */
+export function RunToolField({ pick, toolLabel = '실행할 AI', toolId, disabled }: {
+  pick: ReturnType<typeof useRunChoice>
+  toolLabel?: string
+  toolId?: string
+  disabled?: boolean
+}): React.JSX.Element {
+  return (
+    <label className="run-pick">
+      <span className="hint">{toolLabel}</span>
+      <select id={toolId} className="input input-sm" value={pick.both ? 'both' : pick.choice.tool} onChange={(e) => pick.setTool(e.target.value as RunTool | 'both')} disabled={!pick.ready || disabled}>
+        {pick.offerBoth ? <option value="both">Codex와 agy 둘 다</option> : null}
+        {pick.tools.map((tool) => <option key={tool} value={tool}>{pick.offerBoth && tool !== 'claude' ? `${RUN_TOOL_LABELS[tool]}만` : RUN_TOOL_LABELS[tool]}</option>)}
+      </select>
+    </label>
+  )
+}
+
+/** The account and model of the picked AI (none for agy, which has neither). */
+export function RunAccountFields({ pick, disabled }: { pick: ReturnType<typeof useRunChoice>; disabled?: boolean }): React.JSX.Element | null {
+  if (pick.choice.tool === 'agy') return null
+  return (
+    <>
+      <label className="run-pick">
+        <span className="hint">계정</span>
+        <AccountSelect value={pick.choice.account ?? ''} accounts={pick.accounts} onChange={(account) => pick.change({ account })} disabled={!pick.ready || disabled} />
+      </label>
+      <label className="run-pick">
+        <span className="hint">모델</span>
+        <input className="input input-sm" placeholder="기본 모델" value={pick.model} onChange={(e) => pick.change({ model: e.target.value })} disabled={!pick.ready || disabled} />
+      </label>
+    </>
+  )
+}
+
 export function RunChoiceFields({ pick, toolLabel = '실행할 AI', toolId }: {
   pick: ReturnType<typeof useRunChoice>
   toolLabel?: string
@@ -86,25 +121,8 @@ export function RunChoiceFields({ pick, toolLabel = '실행할 AI', toolId }: {
 }): React.JSX.Element {
   return (
     <div className="run-choice">
-      <label className="run-pick">
-        <span className="hint">{toolLabel}</span>
-        <select id={toolId} className="input input-sm" value={pick.both ? 'both' : pick.choice.tool} onChange={(e) => pick.setTool(e.target.value as RunTool | 'both')} disabled={!pick.ready}>
-          {pick.offerBoth ? <option value="both">Codex와 agy 둘 다</option> : null}
-          {pick.tools.map((tool) => <option key={tool} value={tool}>{pick.offerBoth && tool !== 'claude' ? `${RUN_TOOL_LABELS[tool]}만` : RUN_TOOL_LABELS[tool]}</option>)}
-        </select>
-      </label>
-      {pick.choice.tool !== 'agy' ? (
-        <>
-          <label className="run-pick">
-            <span className="hint">계정</span>
-            <AccountSelect value={pick.choice.account ?? ''} accounts={pick.accounts} onChange={(account) => pick.change({ account })} disabled={!pick.ready} />
-          </label>
-          <label className="run-pick">
-            <span className="hint">모델</span>
-            <input className="input input-sm" placeholder="기본 모델" value={pick.model} onChange={(e) => pick.change({ model: e.target.value })} disabled={!pick.ready} />
-          </label>
-        </>
-      ) : null}
+      <RunToolField pick={pick} toolLabel={toolLabel} toolId={toolId} />
+      <RunAccountFields pick={pick} />
     </div>
   )
 }
