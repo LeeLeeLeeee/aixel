@@ -570,13 +570,13 @@ async function savedChecks(ctx: StageContext, doc: PixelDocument, inputs: InputR
     if (layer?.kind !== 'pixel' || !doc.frames.some(({ id }) => id === proposal.frameId)) return []
     const cel = layer.cels[proposal.frameId]
     const source = cel ? decodePng(await ctx.asset.blobs.get(cel.image)) : null
-    const unchanged = proposal.cells.filter(({ x, y, before }) => {
-      if (x < 0 || x >= doc.width || y < 0 || y >= doc.height) return false
+    const inBounds = proposal.cells.filter(({ x, y }) => x >= 0 && x < doc.width && y >= 0 && y < doc.height)
+    const unchanged = inBounds.filter(({ x, y, before }) => {
       const cx = x - (cel?.x ?? 0), cy = y - (cel?.y ?? 0)
       const color = source && cx >= 0 && cx < source.width && cy >= 0 && cy < source.height ? pixelAt(source, cx, cy) : null
       return color === before
     })
-    const changedCellCount = proposal.cells.length - unchanged.length
+    const changedCellCount = inBounds.length - unchanged.length
     const cells = unchanged.filter(({ after }) => after === null || doc.palette.includes(after))
     return cells.length || changedCellCount
       ? [{ ...proposal, cells, ...(changedCellCount ? { changedCellCount } : {}) }] : []
