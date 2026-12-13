@@ -77,6 +77,7 @@ contextBridge.exposeInMainWorld('aixelBodySketch', bodySketchApi)
 
 // Character stages (M2).
 import { ADD_DIRECTIONS_IPC, ADD_MANNEQUIN_IPC, ADD_PART_RIG_IPC, PASS_RIG_LOOK_IPC, RIG_WEAPON_IPC, STAGE_IPC, type AixelStagesApi, type StageView } from '../shared/stages'
+import { CHARACTER_TASK_IPC } from '../shared/characterTasks'
 import { STAGE_SETUP_IPC, type AixelStageSetupApi } from '../shared/stageSetup'
 import { RIG_CHAIN_IPC } from '../shared/rigChain'
 
@@ -98,6 +99,13 @@ const stagesApi: AixelStagesApi = {
   },
   setOutline: (target, required) => ipcRenderer.invoke(STAGE_IPC.outline, target, required),
   setAssetFinish: (target, settings) => ipcRenderer.invoke(STAGE_IPC.finish, target, settings),
+  readCharacterTasks: (target) => ipcRenderer.invoke(CHARACTER_TASK_IPC.read, target),
+  unpickCandidate: (target, candidateId) => ipcRenderer.invoke(CHARACTER_TASK_IPC.unpickCandidate, target, candidateId),
+  restoreVersionAsDraft: (target, request) => ipcRenderer.invoke(CHARACTER_TASK_IPC.restoreVersionAsDraft, target, request),
+  previewDesign: (target, request) => ipcRenderer.invoke(CHARACTER_TASK_IPC.designPreview, target, request),
+  pixelTaskAction: (target, action) => ipcRenderer.invoke(CHARACTER_TASK_IPC.pixelAction, target, action),
+  requestCleanupAdvice: (target, request) => ipcRenderer.invoke(CHARACTER_TASK_IPC.requestCleanupAdvice, target, request),
+  confirmTask: (target, request) => ipcRenderer.invoke(CHARACTER_TASK_IPC.confirmTask, target, request),
   listStages: (target) => ipcRenderer.invoke(STAGE_IPC.list, target),
   openStage: (target) => ipcRenderer.invoke(STAGE_IPC.open, target),
   pickCandidate: (target, id) => ipcRenderer.invoke(STAGE_IPC.pickCandidate, target, id),
