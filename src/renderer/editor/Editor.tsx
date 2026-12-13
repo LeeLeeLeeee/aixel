@@ -33,10 +33,12 @@ import { shortcutKey } from '../common/shortcutKey'
 import { resolveEditorKey, TOOL_KEYS, TOOL_LABELS, type DrawingTool, type Popup } from './editorKeys'
 import { ShortcutDialog } from './ShortcutDialog'
 import { EditorRun, MotionEditorRun } from './EditorRun'
-import { compositeCells, colorSeenAt, effectLayerCells, gridOf } from './paint'
+import { compositeCells, colorShownAt, effectLayerCells, gridOf } from './paint'
 import { HistoryPanel, LayersPanel, OneXPreview, PalettePanel, type PaletteNote } from './Panels'
+import { useLayerOpacity } from './layerOpacity'
+import { partRangeView, partsAt, partsAtWords, pointedOutline, strokeOwner } from './partRange'
 import { CursorPop, PalettePop, RegionBar, ToolPop, type RegionAction } from './QuickPanels'
-import { CheckPanel, checkWords, numbered, OthersRow, useOtherCharacters, useTouchStage } from './StagePanels'
+import { CheckPanel, checkWords, numbered, OthersRow, useEditorRecheck, useOtherCharacters, useTouchStage } from './StagePanels'
 import { wordJosa } from '../../shared/korean'
 import { turnCheck } from '../stage/CheckSettings'
 import { usePopClose } from '../stage/usePopClose'
@@ -59,8 +61,8 @@ const seenUnderlays = new Set<string>()
 const RIG_TOOLS: { id: RigTool; label: string; d: string; hint: string; stages: EditorRig['stage'][] }[] = [
   { id: 'part', label: '부위 고르기', d: 'M4 3 L15 10 L10 11 L7.5 16 Z', hint: '부위 고르기 · 누른 칸을 보이는 부위를 고름', stages: ['joints', 'parts', 'directions', 'motion', 'other'] },
   { id: 'joint', label: '관절', d: 'M5 15 L10 10 L15 5 M10 10 m-2 0 a2 2 0 1 0 4 0 a2 2 0 1 0 -4 0', hint: '관절 · 관절 점 가까이를 눌러 새 자리로 끌어 놓음', stages: ['joints'] },
-  { id: 'anchor', label: '붙는 점', d: 'M10 3 V17 M3 10 H17 M10 10 m-2.5 0 a2.5 2.5 0 1 0 5 0 a2.5 2.5 0 1 0 -5 0', hint: '붙는 점 · 누른 칸이 고른 부위가 부모에 붙는 자리가 됨', stages: ['parts'] },
-  { id: 'pivot', label: '도는 점', d: 'M4 4 H16 V16 H4 Z M10 7 V13 M7 10 H13', hint: '도는 점 · 누른 칸이 고른 부위가 도는 자리가 됨', stages: ['parts'] },
+  { id: 'anchor', label: '붙는 점', d: 'M10 3 V17 M3 10 H17 M10 10 m-2.5 0 a2.5 2.5 0 1 0 5 0 a2.5 2.5 0 1 0 -5 0', hint: '붙는 점 · 누른 칸이 고른 부위가 부모에 붙는 자리가 됨, 도는 점을 나누지 않았으면 함께', stages: ['parts'] },
+  { id: 'pivot', label: '도는 점', d: 'M4 4 H16 V16 H4 Z M10 7 V13 M7 10 H13', hint: '도는 점 · 누른 칸이 고른 부위가 도는 자리가 됨, 붙는 점과 같은 칸이면 나눠서', stages: ['parts'] },
   { id: 'move', label: '칸 옮기기', d: 'M3 3 H8 V8 H3 Z M12 12 H17 V17 H12 Z M8 8 L12 12 M12 9 V12 H9', hint: '칸 옮기기 · 끈 칸을 고른 부위로 넘김, 합친 그림은 그대로', stages: ['parts'] }
 ]
 
@@ -87,6 +89,9 @@ const TOOLS: { id: Tool | 'finish'; label: string; key: string; d: string; hint:
 ]
 
 const POP_HINT = 'P 팔레트, T 도구'
+/** W70b 30번: the wash of the cut before and after under the picture. */
+const ONION_BEFORE = '#ff5a5a'
+const ONION_AFTER = '#4aa3ff'
 /** 24번: the first editor opened on this computer says once what P and T do. */
 const POP_INTRO_KEY = 'aixel.editor.popKeysIntro'
 
@@ -174,6 +179,8 @@ export function Editor({
   const [highlightedUnderlay, setHighlightedUnderlay] = useState<{ layerId: string; frameId: string } | null>(null)
   const [activeId, setActiveId] = useState<string | null>(null)
   const [hoverPart, setHoverPart] = useState<string | null>(null)
+  /** W70b 부위 범위 보기: the cell under the pointer, for 「마우스 아래: 몸통」. */
+  const [pointerCell, setPointerCell] = useState<Point | null>(null)
   const [focusPart, setFocusPart] = useState<string | null>(null)
   const [look, setLook] = useState<Look>('plain')
   const [flip, setFlip] = useState(false)
@@ -215,6 +222,7 @@ export function Editor({
   // M19: bumped after a check is turned off or back on, so the check list is read again.
   const [checksRevision, setChecksRevision] = useState(0)
   const [checkBusy, setCheckBusy] = useState(false)
+  const layerOpacity = useLayerOpacity(target.root, target.assetId)
   const touch = useTouchStage(target, view?.docHash ?? null, checksRevision)
   const runs = useAssetRuns(target.root, target.assetId)
   const others = useOtherCharacters(target)
@@ -347,7 +355,7 @@ export function Editor({
     if (!activeId || !view.layers.some((l) => l.id === activeId)) setActiveId(view.rig ? view.rig.layerId : firstEditable(view))
     if (color === null) setColor(view.palette[0] ?? null)
   }, [view, activeId, color])
-  const { rig, part, setPartId, boneId, setBoneId, ownerView, setOwnerView, pointView, setPointView,
+  const { rig, part, setPartId, boneId, setBoneId, joined, splitPivot, joinPivot, rangeMode, setRange, rangeStrength, setRangeStrength, pointView, setPointView,
     orderScope, setOrderScope, jointDrag, onRigCell } = useRigTools({ view, zoom, flip, act, setNote, initialPartId: hiddenPartId })
   const rigLayers = rig?.stage === 'parts' || rig?.stage === 'motion'
   const multipleCuts = !!view && view.frames.length > 1
@@ -418,6 +426,7 @@ export function Editor({
     return chosen.check.cells.map((cell, i) => ({ cell, label: i === 0 ? `${chosen.n} ${chosen.check.label}` : null }))
   })()
   const touchRun = touch ? stageRun(touch, runs) : null
+  const recheck = useEditorRecheck(touch, runs, target)
   /** Cuts the stage's AI run may change (정한 컷만 다시) while it is not ended. */
   const aiCuts = touchRun && !isEnded(touchRun) && touchRun.task.kind === 'redo' && touchRun.task.redo.kind === 'cuts' ? touchRun.task.redo.frameIds : null
   const aiCutText = aiCuts && view ? ` · 컷 ${aiCuts.map((id) => view.frames.findIndex((f) => f.id === id) + 1).join(', ')}` : ''
@@ -455,21 +464,31 @@ export function Editor({
   const hiddenWhy = rigActive ? rigHiddenWhy ?? (!rig?.parts.length ? '부위 단계에서 씁니다' : null) : null
   const hiddenHelp = hiddenWhy ?? (!rigActive ? '고른 레이어 위의 그림을 흐리게 봅니다' : null)
   const hiddenView = showHidden && !hiddenWhy
-  const focus = useMemo(() => {
+  // W70b 부위 범위 보기: the parts on the cell under the pointer, front first.
+  const pointedParts = useMemo(() => {
+    if (!view || !rig || rigHiddenWhy || (rig.stage !== 'parts' && rig.stage !== 'motion') || !pointerCell) return null
+    if (pointerCell.x < 0 || pointerCell.y < 0 || pointerCell.x >= view.width || pointerCell.y >= view.height) return null
+    return partsAt(rig, pointerCell.y * view.width + pointerCell.x)
+  }, [view, rig, rigHiddenWhy, pointerCell])
+  // W70b 부위 범위 보기: the 지금 부위 line, the chosen part brought forward with its rims, or every part in its colour.
+  const partRange = useMemo(() => {
     if (!view || !rig || rigHiddenWhy) return null
-    const inspected = rig.parts.find((p) => p.id === (hoverPart ?? focusPart))
-    const shownPart = inspected ?? (rigActive && (hiddenView || ownerView) ? part : null)
-    if (!shownPart) return null
-    const partCells = resultEdits && fxPart === shownPart
-      ? withEdits({ width: view.width, height: view.height, cells: shownPart.cells }, resultEdits).cells
-      : shownPart.cells
-    if (!inspected && hiddenView) return { cells: partCells, label: `가려진 곳 보기 · ${shownPart.name}만 진하게, 다른 부위는 흐리게` }
-    const cells = resultEdits ? compositeCells(view, shown) : composite
-    return {
-      cells: cells.map((c, i) => (rig.owners[i] === shownPart.id || (rig.owners[i] === null && partCells[i] !== null) ? c : null)),
-      label: inspected ? `${shownPart.name} · 올려 봄` : `부위 칸 보기 · ${shownPart.name}의 칸만 진하게`
-    }
-  }, [view, rig, part, rigActive, rigHiddenWhy, hiddenView, ownerView, hoverPart, focusPart, resultEdits, fxPart, shown, composite])
+    return partRangeView({
+      rig, chosen: rigActive ? part : null, rigActive, inspected: rig.parts.find((p) => p.id === (hoverPart ?? focusPart)) ?? null,
+      cellsOf: (p) => (resultEdits && fxPart === p ? withEdits({ width: view.width, height: view.height, cells: p.cells }, resultEdits).cells : p.cells),
+      picture: resultEdits ? compositeCells(view, shown) : composite,
+      mode: rangeMode, strength: rangeStrength, hiddenView, paintTool: !RIG_TOOLS.some((t) => t.id === tool)
+    })
+  }, [view, rig, part, rigActive, rigHiddenWhy, hiddenView, rangeMode, rangeStrength, tool, hoverPart, focusPart, resultEdits, fxPart, shown, composite])
+  // W70b 리뷰2 5: the pointer moves only the white rim, and only when the part under it changes; the range above is
+  // made again when the parts, the picture or the settings change.
+  const pointedId = pointedParts?.[0]?.id ?? null
+  const rangeOutlines = useMemo(() => {
+    if (!rig || !partRange) return null
+    const rim = pointedOutline(rig, pointedId, partRange.targetId)
+    return rim.length ? [...partRange.outlines, ...rim] : partRange.outlines
+  }, [rig, partRange, pointedId])
+  const focus = partRange?.focus ?? null
   const turn = useTurnPreview(target, part?.id ?? null, part?.name ?? null, `${view?.docHash}:${view?.frameId}`, rig ? rig.turnWhy : '부위 리그가 없습니다')
   /** The chosen colour counts only while it is in the palette (an undo can take a colour away). */
   const paintColor = view && color && view.palette.includes(color) ? color : null
@@ -505,6 +524,10 @@ export function Editor({
       }
     })
   }, [tool, finishOpen, dither, useUnderlay, hasUnderlay])
+  // W70b 리뷰2 3·6·7: what of the part range is drawn now. The stroke, the eyedropper and the canvas go by the same.
+  const focusShown = showUnderlay || played ? null : focus
+  const pulledShown = showUnderlay || played || compare ? null : partRange?.pulled ?? null
+  const rigOpacity = rig ? layerOpacity.of(layers.get(rig.layerId) ?? { id: rig.layerId, kind: 'rig-part' }) / 100 : 1
   const colorSource: ColorSource = useUnderlay ? underlaySource ?? (() => undefined) : () => paintColor ?? undefined
   const requirePaint = (): boolean => {
     if (useUnderlay && !underlaySource) {
@@ -776,7 +799,9 @@ export function Editor({
 
   const pickCell: CellHandler = (kind, cell) => {
     if (kind === 'move') return
-    const seen = colorSeenAt(view, layers, cell.x, cell.y)
+    const seen = colorShownAt(view, layers, cell.x, cell.y, {
+      focus: compare ? null : focusShown, pulled: pulledShown, focusOpacity: rigOpacity, opacity: showUnderlay ? undefined : layerOpacity.of
+    })
     if (seen === null) {
       setNote({ text: '투명한 칸이라 집을 색이 없습니다', refused: false })
       return
@@ -825,7 +850,12 @@ export function Editor({
     // W60m (audit-w60k 중 4): in a motion a stroke that starts on a cell another part shows paints that part, picked
     // for the person, instead of refusing the cell as outside the chosen part's shape.
     const start = samples[0]
-    const owner = rig?.stage === 'motion' && start && !hiddenView ? rig.owners[start.y * view.width + start.x] ?? null : null
+    // W70b 부위 범위 보기: a cell of the chosen part drawn out over the part in front paints the chosen part; only
+    // where it is drawn out now (리뷰2 3: under 밑바탕 보기, or with the rig layer at 0 %, the part in front shows).
+    const owner = rig?.stage === 'motion' && start ? strokeOwner({
+      owners: rig.owners, index: start.y * view.width + start.x, chosenId: part?.id ?? null,
+      pulled: rigOpacity > 0 ? pulledShown?.cells ?? null : null, hiddenShown: hiddenView && !!focusShown
+    }) : null
     const shown = owner && owner !== part?.id ? rig?.parts.find(({ id }) => id === owner) ?? null : null
     if (shown) {
       setPartId(shown.id)
@@ -891,13 +921,20 @@ export function Editor({
   const onionCells = at > 0 ? view.frames[at - 1].cells : null
   // M47: the cut after too (Aseprite's onion skin both ways), each with its own switch.
   const nextCells = at < view.frames.length - 1 ? view.frames[at + 1].cells : null
-  const onionShown = [onion ? onionCells : null, onionNext ? nextCells : null].filter((cells): cells is (string | null)[] => cells !== null)
+  // W70b 30번: the cut before is washed red and the cut after blue, so the two can be told apart.
+  const onionShown = [onion && onionCells ? { cells: onionCells, tint: ONION_BEFORE } : null, onionNext && nextCells ? { cells: nextCells, tint: ONION_AFTER } : null]
+    .filter((cut): cut is { cells: (string | null)[]; tint: string } => cut !== null)
   const rigTools = rig ? RIG_TOOLS.filter((t) => t.stages.includes(rig.stage)) : []
-  const hint = addingLayer ? savingLayer : compare
+  const wash = showUnderlay || played || compare ? null : partRange?.wash ?? null
+  // W70b 부위 범위 보기: the parts under the pointer lead the line, so they are read before the tool's words.
+  const pointerOwner = pointedParts ? `마우스 아래: ${partsAtWords(pointedParts)} · ` : ''
+  const hint = pointerOwner + (addingLayer ? savingLayer : compare
     ? '전후 비교 중에는 그리지 않습니다'
     : finishOpen ? '외곽선 그리기 · 체크를 바꾸면 그림 위 미리 보기가 바로 바뀝니다. 그리기를 눌러야 그려집니다'
     : dither ? '두 색 섞기 · 조합이나 폭을 바꾸면 그림 위 미리 보기가 바로 바뀝니다. 섞기를 눌러야 칠해집니다'
-    : `${TOOLS.find((t) => t.id === tool)?.hint ?? rigTools.find((t) => t.id === tool)?.hint ?? ''} · ${partToolWhy ?? POP_HINT}`
+    : `${TOOLS.find((t) => t.id === tool)?.hint ?? rigTools.find((t) => t.id === tool)?.hint ?? ''} · ${partToolWhy ?? (rig?.stage === 'parts' && rigActive && (tool === 'pencil' || tool === 'eraser')
+      // W70b 20번: said before the first refused stroke.
+      ? '부위 단계에서는 다른 부위에 가려진 칸만 칠합니다' : POP_HINT)}`)
   // 앵커와 관절은 기준 자세의 칸 자리라 05·06 기준 그림에서만 그림과 맞습니다.
   const pointsFit = rig?.stage === 'joints' || rig?.stage === 'parts'
   const points = (() => {
@@ -914,9 +951,9 @@ export function Editor({
     const others = pointView
       ? rig.parts.filter((p) => p.id !== part?.id).map((p) => ({ ...p.anchor, strong: false, label: null })) : []
     if (!part?.placed || !rigActive) return others
-    const same = part.pivot.x === part.anchor.x && part.pivot.y === part.anchor.y
-    const own = [{ ...part.anchor, strong: true, label: same ? '붙는 점 · 도는 점' : '붙는 점' }]
-    if (!same) own.push({ ...part.pivot, strong: true, label: '도는 점' })
+    // W70b 붙는 점 하나로: a joined point is one 붙는 점; a split one shows its 도는 점 too, even on the same cell.
+    const own = [{ ...part.anchor, strong: true, label: '붙는 점' }]
+    if (!joined(part)) own.push({ ...part.pivot, strong: true, label: '도는 점' })
     return [...others, ...own]
   })()
   const regionActions: RegionAction[] = [
@@ -1160,7 +1197,6 @@ export function Editor({
                 <div className="ed-view-more-panel">
                   <ToggleButton label="가려진 곳 보기" on={hiddenView} set={() => setShowHidden(!showHidden)} disabledWhy={hiddenWhy ?? undefined} offWord="끔" />
                   {hiddenHelp ? <span className="dim-text">{hiddenHelp}</span> : null}
-                  {rig ? <ToggleButton label="부위 칸 보기" on={ownerView && !rigHiddenWhy} set={() => setOwnerView(!ownerView)} disabledWhy={rigHiddenWhy ?? undefined} offWord="숨김" /> : null}
                 </div>
               ) : null}
             </div>
@@ -1184,7 +1220,15 @@ export function Editor({
                 grid={grid}
                 look={look}
                 fadeAbove={hiddenView && !rigActive ? activeId : null}
-                focus={showUnderlay || played ? null : focus}
+                layerOpacity={layerOpacity.of}
+                strokeOnTop={live && (wash?.length || focus || layerOpacity.of(layers.get(live.layerId) ?? { id: live.layerId, kind: 'pixel' }) < 100) ? live.cells : null}
+                focus={focusShown}
+                focusOpacity={rigOpacity}
+                wash={wash}
+                pulled={pulledShown}
+                outlines={showUnderlay || played || compare ? null : rangeOutlines}
+                pointerTag={pointedParts?.length && !played ? partsAtWords(pointedParts) : null}
+                partLine={showUnderlay || played ? null : partRange?.line}
                 points={points}
                 compare={compare}
                 compareOpacity={compareMode === 'overlay' ? compareOpacity : undefined}
@@ -1201,13 +1245,16 @@ export function Editor({
                 onionOpacity={onionShown.length && !showUnderlay && !compare ? onionOpacity : undefined}
                 compareControls={compare ? <CompareView pair={!!view.compare} mode={compareMode} setMode={setCompareMode}
                   opacity={compareOpacity} setOpacity={setCompareOpacity} />
-                  : !played && (showUnderlay || onionShown.length) ? <OpacityControl value={showUnderlay ? underlayOpacity : onionOpacity}
-                    onChange={showUnderlay ? setUnderlayOpacity : setOnionOpacity} /> : null}
+                  : !played && (showUnderlay || onionShown.length) ? <><OpacityControl value={showUnderlay ? underlayOpacity : onionOpacity}
+                    onChange={showUnderlay ? setUnderlayOpacity : setOnionOpacity} />
+                    {!showUnderlay ? <span className="ed-onion-key">{onion && onionCells ? <span style={{ color: ONION_BEFORE }}>앞 컷 빨강</span> : null}
+                      {onion && onionCells && onionNext && nextCells ? ' · ' : null}{onionNext && nextCells ? <span style={{ color: ONION_AFTER }}>뒤 컷 파랑</span> : null}</span> : null}</> : null}
                 preview={(preview?.mode === 'lit' ? preview.overlay : null) ?? swapPreview}
                 inset={drawer ? drawerH : 0}
                 overlay={played ? null : <>
                   {rig?.stage === 'joints' && points.length ? <JointBones joints={rig.joints} drag={jointDrag} width={view.width} height={view.height} zoom={zoom} flip={flip} /> : null}
-                  {rig && (rig.stage === 'parts' || rig.stage === 'motion') && rigActive && part && tool !== 'select' ? <RigHandles rig={rig} part={part} bone={boneId} frameId={view.frameId} width={view.width} height={view.height} zoom={zoom} flip={flip} act={act} onNote={(text) => setNote({ text, refused: false })} /> : null}
+                  {/* W70b 37번: the handles show with the part tools only, so a stroke of the pencil is never under them. */}
+                  {rig && (rig.stage === 'parts' || rig.stage === 'motion') && rigActive && part && rigTools.some((t) => t.id === tool) ? <RigHandles rig={rig} part={part} joined={joined(part)} bone={boneId} frameId={view.frameId} width={view.width} height={view.height} zoom={zoom} flip={flip} act={act} onNote={(text) => setNote({ text, refused: false })} /> : null}
                   {selection && !draggingArea && !selecting && !finishOpen && !dither ? <RegionBar sel={selection} zoom={zoom} flip={flip} width={view.width} height={view.height} cells={composite} actions={regionActions} /> : null}
                   {rig && rigLayers ? <RigLayers parts={rig.parts} width={view.width} height={view.height} zoom={zoom} flip={flip} selected={part?.id ?? null}
                     blocked={draggingArea || selecting || !!pop || finishOpen || shortcutsOpen}
@@ -1218,6 +1265,7 @@ export function Editor({
                 onWheelZoom={(d) => setManualZoom((current) => Math.max(1, Math.min(48, (current ?? zoom) + d)))}
                 onHover={(cell) => {
                   setPasteAt(cell)
+                  if (rig) setPointerCell((now) => (now && cell && now.x === cell.x && now.y === cell.y) || now === cell ? now : cell)
                   if (tool === 'swap') setSwapAt((now) => (now && cell && now.x === cell.x && now.y === cell.y) || now === cell ? now : cell)
                 }}
               />
@@ -1288,6 +1336,7 @@ export function Editor({
                 {touch ? (
                   <CheckPanel
                     stage={touch}
+                    recheck={recheck}
                     selected={checkId}
                     onShow={showCell}
                     onCheckSetting={(key, on) => void turnCheckRow(key, on)}
@@ -1390,6 +1439,9 @@ export function Editor({
           <LayersPanel
             compact={rig !== null}
             view={view}
+            opacity={layerOpacity}
+            fadeAbove={hiddenView && !rigActive}
+            wholeFade={showUnderlay}
             activeId={activeId}
             onActive={setActiveId}
             onVisible={(layer) => act({ type: 'setLayerVisible', layerId: layer.id, visible: !layer.visible })}
@@ -1402,6 +1454,8 @@ export function Editor({
           {rig ? (
             <RigPanel
               rig={rig}
+              range={{ mode: rangeMode, setMode: setRange, strength: rangeStrength, setStrength: setRangeStrength }}
+              points={part ? { joined: joined(part), onSplit: () => splitPivot(part.id), onJoin: () => joinPivot(part) } : null}
               frameId={view.frameId}
               selected={part}
               onHoverPart={setHoverPart}
@@ -1411,7 +1465,7 @@ export function Editor({
                 setActiveId(rig.layerId)
               }}
               bone={part?.turnBones.some((bone) => bone.id === boneId) ? boneId : part?.turnBones[0]?.id ?? null}
-              onBone={(id) => { const owner = rig.parts.find((p) => p.turnBones.some((bone) => bone.id === id)); if (owner) { setPartId(owner.id); setBoneId(id); setActiveId(rig.layerId) } }}
+              onBone={(id) => { const owner = rig.parts.find((p) => p.turnBones.some((bone) => bone.id === id)); if (owner) { setPartId(owner.id); setBoneId(id); setActiveId(rig.layerId); setTool('part') } }}
               rigActive={rigActive}
               turn={turn}
               paintColor={paintColor}

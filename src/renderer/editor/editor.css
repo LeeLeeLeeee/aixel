@@ -305,6 +305,8 @@
   background: #111;
 }
 .ed-compare-controls:empty { display: none; }
+/* W70b 30번: which wash is the cut before and which the cut after. */
+.ed-onion-key { display: block; margin-top: 2px; font-size: 12px; font-weight: 700; }
 .ed-hit {
   position: absolute;
   inset: 0;
@@ -940,7 +942,9 @@
 .ed-timeline {
   position: relative;
   flex: none;
-  height: 160px;
+  /* W70b 24번: tall enough for the cut column (title, three button rows and their reasons), which no longer runs out
+     of the drawer over the note line under it. */
+  height: 180px;
   display: flex;
   align-items: stretch;
   gap: 12px;
@@ -1028,7 +1032,7 @@
   width: 28px;
 }
 .ed-tl-playbtn {
-  width: 52px;
+  width: 72px;
 }
 .ed-tl-playbtn[aria-pressed='true'] {
   background: #404040;
@@ -1176,7 +1180,10 @@
 }
 .ed-tl-cut {
   flex: none;
-  width: 232px;
+  width: 304px;
+  /* W70b 24번: anything longer is cut off inside the drawer, never drawn over the line under it. */
+  min-height: 0;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -1190,8 +1197,17 @@
   gap: 4px;
 }
 .ed-tl-actions .btn-sm {
+  flex: none;
   height: 22px;
   padding: 0 8px;
+}
+/* W70b 28번: 이 컷 되돌리기 with its own reason beside it. */
+.ed-tl-restore {
+  align-items: center;
+}
+.ed-tl-restore .ed-tl-why {
+  flex: 1;
+  min-width: 0;
 }
 .ed-tl-why {
   flex: none;
@@ -1298,7 +1314,8 @@
   display: flex;
   flex-direction: column;
   overflow: auto;
-  min-height: 0;
+  /* W70b: at least eight parts in view (rows are 24px); the side panel scrolls when the screen is short. */
+  min-height: calc(8 * 24px);
   flex: 1;
 }
 .ed-rig-row {
@@ -1706,6 +1723,14 @@
 .ed-check-notices {
   margin-left: auto;
 }
+/* W70b 17번: 다시 검사 under the drawer head, as under the stage screen's checks. */
+.ed-check-recheck {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 26px;
+  font-size: 12px;
+}
 .ed-fx {
   flex: 1;
   min-height: 0;
@@ -1875,6 +1900,61 @@
 .ed-check-off-item {
   margin-right: 8px;
   white-space: nowrap;
+}
+/* W70b 레이어 투명도: the chosen layer's view opacity under the layer buttons. */
+.ed-layer-opacity {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.ed-layer-opacity p {
+  margin: 0;
+}
+/* W70b 부위 범위 보기: the part colour choice and strength over the part tree, and the colour dot by each name. */
+.ed-rig-range {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 6px;
+}
+.ed-rig-range-seg {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+.ed-rig-range-seg button[aria-pressed='true'] {
+  background: #e5e5e5;
+  color: #171717;
+}
+.ed-rig-dot {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 6px;
+  border-radius: 2px;
+  vertical-align: -1px;
+}
+/* W70b 부위 범위 보기: the parts under the pointer, beside it. */
+.ed-pointer-tag {
+  position: absolute;
+  z-index: 21;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: rgba(0, 0, 0, 0.85);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  pointer-events: none;
+}
+/* W70b 붙는 점 하나로: 도는 점 나누기 / 합치기 under the chosen part's points. */
+.ed-rig-points {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 4px 0 0;
 }
 
 .ed-shortcuts {

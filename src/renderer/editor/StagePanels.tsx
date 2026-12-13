@@ -4,6 +4,11 @@ import type { EditorTarget } from '../../shared/editor'
 import type { Proposal, StageCheck, StageView } from '../../shared/stages'
 import { rowOffKey } from '../../shared/checkSettings'
 import { CompareView, type CompareMode } from '../stage/Picture'
+import { isEnded } from '../stage/words'
+import { checksStale } from '../stage/useStageChecks'
+import type { RunView } from '../../shared/runs'
+import { KIND_JUDGED_STAGES } from '../../shared/kinds'
+import { DIRECTIONS_STAGE } from '../../shared/rig'
 import { cellsCanvas } from './paint'
 
 const TOUCH = '04-touch'
@@ -33,6 +38,40 @@ export function useTouchStage(target: EditorTarget, docHash: string | null, revi
     }
   }, [target])
   return stage
+}
+
+/** 「다시 검사」 in the check drawer: why it is off (or null), the last failed check run, and the press. */
+export interface EditorRecheck { why: string | null; note: string | null; onRun: () => void }
+
+/**
+ * W70b 17번: 「다시 검사」 in the editor, as under the stage screen's checks (useStageChecks): the app's checks on the draft
+ * now, queued like any run. The drawer reads the new rows when the run ends (onStageChanged).
+ */
+export function useEditorRecheck(stage: StageView | null, runs: RunView[], target: EditorTarget): EditorRecheck | null {
+  const [sending, setSending] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  if (!stage?.checks || stage.def.id === DIRECTIONS_STAGE || !(stage.def.editable || KIND_JUDGED_STAGES.includes(stage.def.id))) return null
+  const checkRun = runs.filter((r) => r.target.stageId === stage.def.id && r.task.kind === 'check' && r.worker.type === 'app').sort((a, b) => b.number - a.number)[0] ?? null
+  const checking = checkRun !== null && !isEnded(checkRun)
+  // W70b 리뷰 4: the stage screen's own condition (a tileset without its 「이어 붙인 섬」 picture included).
+  const stale = checksStale(stage)
+  const draftHash = stage.draft?.documentHash
+  return {
+    why: checking ? '검사하는 중입니다…' : sending ? '보내는 중입니다…' : !draftHash ? '검사할 작업본이 없습니다' : !stale ? '검사 값이 모두 지금 작업본의 것입니다' : null,
+    note: error ?? (!checking && checkRun?.state === 'failed' ? `실행 ${checkRun.number} 검사 실패 · ${checkRun.failure?.reason ?? '까닭을 남기지 않았습니다.'}` : null),
+    onRun: () => {
+      if (!draftHash || sending) return
+      setSending(true)
+      setError(null)
+      void window.aixelRuns.startRun({
+        target: { root: target.root, assetId: target.assetId, stageId: stage.def.id },
+        task: { kind: 'check', question: '알림 검사를 지금 작업본으로 다시 합니다' },
+        worker: { type: 'app', job: 'script', name: `${stage.def.label} 검사` },
+        seenDraftHash: draftHash
+      }).then((started) => { if (!started.ok) setError(started.error) }, (err: unknown) => setError(err instanceof Error ? err.message : String(err)))
+        .finally(() => setSending(false))
+    }
+  }
 }
 
 /** Other characters of the library, to see the size side by side at 1×. */
@@ -110,8 +149,10 @@ function Swatch({ color }: { color: string | null }): React.JSX.Element {
   return <span aria-hidden="true" className="ed-chip ed-chip-lg" style={{ background: color ?? 'transparent' }} />
 }
 
-export function CheckPanel({ stage, selected, onSelect, onShow, onCheckSetting, checkBusy, proposal, staleProposal, changedProposalCells, cell, remaining, onProposal, onTake, onSkip }: {
+export function CheckPanel({ stage, recheck, selected, onSelect, onShow, onCheckSetting, checkBusy, proposal, staleProposal, changedProposalCells, cell, remaining, onProposal, onTake, onSkip }: {
   stage: StageView | null
+  /** W70b 17번: 「다시 검사」 beside the head, or null where this stage has none. */
+  recheck: EditorRecheck | null
   onCheckSetting: (key: string, on: boolean) => void
   checkBusy: boolean
   selected: string | null
@@ -142,6 +183,12 @@ export function CheckPanel({ stage, selected, onSelect, onShow, onCheckSetting, 
         <span className="dim-text">{head}</span>
         {notices ? <span className="dim-text ed-check-notices">{notices}</span> : null}
       </div>
+      {recheck ? (
+        <div className="ed-check-recheck">
+          <button type="button" className="ed-btn-sm" disabled={recheck.why !== null} title={recheck.why ?? '지금 작업본으로 검사를 다시 합니다'} onClick={recheck.onRun}>다시 검사</button>
+          <span className="dim-text">{recheck.note ?? recheck.why ?? '작업본이 바뀌어 다시 검사해야 확정할 수 있습니다'}</span>
+        </div>
+      ) : null}
       <ol className="ed-check-list">
         {shown.map(({ n, check }) => {
           const offKey = stage ? rowOffKey(stage.def.id, check) : null

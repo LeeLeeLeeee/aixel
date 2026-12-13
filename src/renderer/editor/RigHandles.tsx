@@ -18,6 +18,8 @@ interface Props {
   zoom: number
   flip: boolean
   reference?: boolean
+  /** W70b 붙는 점 하나로: the pivot shares the anchor's cell and was not split, so one 붙는 점 handle moves both. */
+  joined: boolean
   act: (action: EditorAction) => void
   onNote: (text: string) => void
 }
@@ -98,7 +100,7 @@ export function RigHandles(props: Props): React.JSX.Element {
     setPreview(null)
     if (!now) return
     if (now.kind !== 'turn') {
-      if (now.before.x !== now.current.x || now.before.y !== now.current.y) props.act({ type: 'rigPoint', partId: part.id, which: now.kind, before: now.before, after: now.current })
+      if (now.before.x !== now.current.x || now.before.y !== now.current.y) props.act({ type: 'rigPoint', partId: part.id, which: props.joined ? 'both' : now.kind, before: now.before, after: now.current })
       return
     }
     if (!bone || now.current === now.before) return
@@ -110,8 +112,9 @@ export function RigHandles(props: Props): React.JSX.Element {
     const value = preview?.kind === kind ? preview.current : part[kind]
     const p = pixel(value)
     const label = kind === 'anchor' ? '붙는 점' : '도는 점'
+    const title = props.joined ? '붙는 점 · 도는 점도 같은 칸이라 끌면 함께 옮깁니다' : `${label} · 그림의 칸으로 끌기`
     return <>
-      <button type="button" className={`ed-rig-handle ed-rig-handle-${kind}`} aria-label={`${part.name} ${label} 끌기`} title={`${label} · 그림의 칸으로 끌기`} style={{ left: p.x + offset, top: p.y }}
+      <button type="button" className={`ed-rig-handle ed-rig-handle-${kind}`} aria-label={`${part.name} ${label} 끌기`} title={title} style={{ left: p.x + offset, top: p.y }}
         onPointerDown={(e) => downPoint(e, kind)} onPointerMove={move} onPointerUp={up} onPointerCancel={() => { drag.current = null; setPreview(null) }} />
       {props.reference ? <span aria-hidden="true" className={`ed-joint-name ed-ref-name-${kind}`} style={{ left: p.x + offset, top: p.y }}>{label}</span> : null}
     </>
@@ -120,7 +123,7 @@ export function RigHandles(props: Props): React.JSX.Element {
   const turnY = Math.max(10, Math.min(height - 10, pivot.y - Math.max(25, zoom * 2)))
   const degrees = preview?.kind === 'turn' ? preview.current - preview.before : 0
   return <div ref={ref} className="ed-rig-handles" aria-label="부위 손잡이">
-    {pointButton('anchor', -7)}{pointButton('pivot', 7)}
+    {props.joined ? pointButton('anchor', 0) : <>{pointButton('anchor', -7)}{pointButton('pivot', 7)}</>}
     {!props.reference && rig.stage === 'motion' && part.placed ? <>
       {preview?.kind === 'turn' ? <canvas ref={ghost} width={props.width} height={props.height} className="ed-rig-turn-ghost" style={{ width, height, transformOrigin: `${pivot.x}px ${pivot.y}px`, transform: `rotate(${flip ? degrees : -degrees}deg)` }} /> : null}
       <span className="ed-rig-turn-line" style={{ left: pivot.x, top: pivot.y, width: Math.hypot(turnX - pivot.x, turnY - pivot.y), transform: `rotate(${Math.atan2(turnY - pivot.y, turnX - pivot.x)}rad)` }} />

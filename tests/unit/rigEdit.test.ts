@@ -627,3 +627,212 @@ describe('M21 W3 cut order reset follows the motion plan', () => {
     }
   })
 })
+
+describe('W70b rebuild every marked cut, and 이 컷 되돌리기 before any version', () => {
+  it('rebuilds every cut still marked in one press, each with its own pose, and keeps the rest (35번, 리뷰 8)', async () => {
+    const { lib, assetId, stage } = await rigAsset('motion-walk', 'biped')
+    const two = duplicateFrame((await stage.readDraft()).document, 'f1')
+    await edit(stage, () => two.changes)
+    const three = duplicateFrame((await stage.readDraft()).document, 'f1')
+    await edit(stage, () => three.changes)
+    const [f1, f2, f3] = (await stage.readDraft()).document.frames.map((f) => f.id)
+    // Three cuts on three poses; the last one is not marked and keeps its places.
+    const poses = { [f1]: { ...POSE, rot: { neck: 5 } }, [f2]: { ...POSE, rot: { neck: -5 } }, [f3]: { ...POSE, rot: { neck: 0 } } }
+    await edit(stage, () => [
+      { type: 'value', path: ['layers', 0, 'poses'], before: null, after: poses },
+      { type: 'value', path: ['layers', 0, 'needsRebuild'], before: null, after: [f1, f2] }
+    ])
+    const session = await EditorSession.open(lib.root, assetId, 'motion-walk')
+    // A painted shape the build must not replace.
+    await session.act({ type: 'rigPaint', shapeId: 'arm_near_up.base', cells: [{ x: 0, y: 0, before: LIGHT, after: RED }] })
+    const start = await rigLayer(stage)
+    const painted = start.shapes.find((s) => s.id === 'arm_near_up.base')
+    expect(painted?.touched).toBe(true)
+    expect((await session.view()).rig?.rebuildCuts).toEqual([f1, f2])
+    const asked: { cuts: string[]; rot: Record<string, number>[] }[] = []
+    // A stand-in build: the arm one cell right on a forward lean, one cell left on a back lean.
+    session.rigBuilder = async (req) => {
+      asked.push({ cuts: req.cuts, rot: req.cuts.map((id) => req.poses[id].rot) })
+      const lean = (id: string): number => Math.sign(req.poses[id].rot.neck ?? 0)
+      return {
+        plan: { poses: req.document.frames.map((f) => req.poses[f.id] ?? POSE), cuts: req.document.frames.map(() => ({})), loop: false, ground: 'floor', travel: 0, hit: null },
+        built: {
+          parts: { char: 'test', canvas: [6, 6], ground_y: 5, facing: 'right', symbols: { '.': 'transparent', '1': DARK, '2': RED, '3': LIGHT }, layers: [] },
+          variants: [
+            { part: 'torso', variant: 'base', tile_size: [2, 6], ref: [0, 0], anchors: {}, rows: ['22', '11', '11', '11', '11', '1.'], angle: 0 },
+            { part: 'arm_near_up', variant: 'base', tile_size: [1, 2], ref: [0, 0], anchors: {}, rows: ['3', '3'], angle: 0 }
+          ],
+          motion: { tag: 'm', direction: 'forward', repeat: 0, frames: req.cuts.map((id) => ({ label: id, ms: 100, parts: [
+            { part: 'torso', variant: 'base', z: 0, anchor: null, offset: [0, 0], pos: [1, 0] },
+            { part: 'arm_near_up', variant: 'base', z: 0, anchor: null, offset: [0, 0], pos: [2 + lean(id), 2] }
+          ] })) }
+        }
+      }
+    }
+    await session.act({ type: 'rigRebuildAll' })
+    expect(asked).toEqual([{ cuts: [f1, f2], rot: [{ neck: 5 }, { neck: -5 }] }])
+    const armAt = (layer: Awaited<ReturnType<typeof rigLayer>>, id: string) => layer.frames[id].find((p) => p.partId === 'arm_near_up')?.x
+    const built = await rigLayer(stage)
+    expect([armAt(built, f1), armAt(built, f2), armAt(built, f3)]).toEqual([3, 1, armAt(start, f3)])
+    expect(built.frames[f3]).toEqual(start.frames[f3])
+    expect(built.shapes.find((s) => s.id === 'arm_near_up.base')).toEqual(painted)
+    expect(built.needsRebuild).toEqual([])
+    const view = await session.view()
+    expect(view.history[0].reason).toBe('컷 1, 2 자세를 다시 지음')
+    expect(view.rig?.rebuildCuts).toEqual([])
+    // One press, one edit: ⌘Z puts both cuts back, and redo builds them again.
+    await session.undo()
+    expect(await rigLayer(stage)).toEqual(start)
+    await session.redo()
+    expect(await rigLayer(stage)).toEqual(built)
+  })
+
+  it('puts a cut back as last built when nothing is confirmed yet (36번)', async () => {
+    const { lib, assetId, stage } = await rigAsset('motion-walk', 'biped')
+    const session = await EditorSession.open(lib.root, assetId, 'motion-walk')
+    expect((await session.view()).restoreWhy).toBe('이 컷의 칸과 시간이 지은 그대로입니다')
+    // A run's edit is part of what was built; the person's edits after it are not.
+    const doc = (await stage.readDraft()).document
+    await stage.saveEdit({ author: 'run:r1', reason: '짓기', baseHash: documentHash(doc), changes: [{ type: 'value', path: ['frames', 0, 'durationMs'], before: 100, after: 150 }] })
+    await session.act({ type: 'setDuration', frameId: 'f1', ms: 300 })
+    await session.act({ type: 'setDuration', frameId: 'f1', ms: 400 })
+    expect((await session.view()).restoreWhy).toBeNull()
+    await session.act({ type: 'restoreFrame', frameId: 'f1' })
+    const view = await session.view()
+    expect(view.frames[0].durationMs).toBe(150)
+    expect(view.history[0].reason).toBe('컷 1을 지은 그대로 되돌림')
+    expect(view.restoreWhy).toBe('이 컷의 칸과 시간이 지은 그대로입니다')
+  })
+})
+
+/** An edit by a run, as an AI rerun saves it. */
+async function runEdit(stage: StageStore<PixelDocument>, build: (doc: PixelDocument) => EditChange[], builds?: true): Promise<void> {
+  const doc = (await stage.readDraft()).document
+  await stage.saveEdit({ author: builds ? 'human' : 'run:r1', reason: '짓기', baseHash: documentHash(doc), changes: build(doc), builds })
+}
+const timeOf = (id: string) => (doc: PixelDocument): number => doc.frames.find((f) => f.id === id)!.durationMs
+const retime = (id: string, ms: number) => (doc: PixelDocument): EditChange[] => {
+  const at = doc.frames.findIndex((f) => f.id === id)
+  return [{ type: 'value', path: ['frames', at, 'durationMs'], before: doc.frames[at].durationMs, after: ms }]
+}
+
+describe('W70b 리뷰 반영: 이 컷 되돌리기 before any version', () => {
+  async function twoCuts() {
+    const { lib, assetId, stage } = await rigAsset('motion-walk', 'biped')
+    const copy = duplicateFrame((await stage.readDraft()).document, 'f1')
+    await runEdit(stage, () => copy.changes)
+    const session = await EditorSession.open(lib.root, assetId, 'motion-walk')
+    return { stage, session, f2: copy.frameId }
+  }
+  const draft = async (stage: StageStore<PixelDocument>) => (await stage.readDraft()).document
+
+  it('keeps a person\'s edit to cut 1 undoable after a run built cut 2 again (1)', async () => {
+    const { stage, session, f2 } = await twoCuts()
+    await session.act({ type: 'setDuration', frameId: 'f1', ms: 300 })
+    await runEdit(stage, retime(f2, 150))
+    await session.act({ type: 'selectFrame', frameId: 'f1' })
+    expect((await session.view()).restoreWhy).toBeNull()
+    await session.act({ type: 'restoreFrame', frameId: 'f1' })
+    expect([timeOf('f1')(await draft(stage)), timeOf(f2)(await draft(stage))]).toEqual([100, 150])
+    await session.act({ type: 'selectFrame', frameId: f2 })
+    expect((await session.view()).restoreWhy).toBe('이 컷의 칸과 시간이 지은 그대로입니다')
+  })
+
+  it('counts a build a person asked for (builds) as built, and only for the cuts it changed (1)', async () => {
+    const { stage, session, f2 } = await twoCuts()
+    await session.act({ type: 'setDuration', frameId: 'f1', ms: 300 })
+    await runEdit(stage, retime(f2, 200), true)
+    const last = (await stage.readDraft()).history.done.at(-1)!
+    expect((await stage.readEdit(last)).builds).toBe(true)
+    await session.act({ type: 'setDuration', frameId: f2, ms: 250 })
+    await session.act({ type: 'restoreFrame', frameId: f2 })
+    await session.act({ type: 'restoreFrame', frameId: 'f1' })
+    expect([timeOf('f1')(await draft(stage)), timeOf(f2)(await draft(stage))]).toEqual([100, 200])
+  })
+
+  it('reads a build saved before builds was recorded as built, by the reason the app wrote (리뷰2 4)', async () => {
+    const { stage, session, f2 } = await twoCuts()
+    const doc = await draft(stage)
+    await stage.saveEdit({ author: 'human', reason: '컷 2 자세를 다시 지음', baseHash: documentHash(doc), changes: retime(f2, 200)(doc) })
+    await session.act({ type: 'setDuration', frameId: f2, ms: 250 })
+    await session.act({ type: 'restoreFrame', frameId: f2 })
+    expect(timeOf(f2)(await draft(stage))).toBe(200)
+    // A person's own edit with any other reason is still not a build.
+    const now = await draft(stage)
+    await stage.saveEdit({ author: 'human', reason: '시험', baseHash: documentHash(now), changes: retime(f2, 300)(now) })
+    await session.act({ type: 'restoreFrame', frameId: f2 })
+    expect(timeOf(f2)(await draft(stage))).toBe(200)
+  })
+
+  it('puts a cut back on a shape grown by 외곽선 그리기 without moving it, and ⌘Z moves no other cut (2)', async () => {
+    const { stage, session, f2 } = await twoCuts()
+    await session.act({ type: 'selectFrame', frameId: f2 })
+    await session.act({ type: 'setDuration', frameId: f2, ms: 300 })
+    // One cell left of the arm: the shared shape grows by a column and every cut's place moves one cell left.
+    await session.act({ type: 'rigPaint', shapeId: 'arm_near_up.base', cells: [{ x: -1, y: 0, before: null, after: DARK }], finish: true })
+    const armAt = async (id: string) => (await rigLayer(stage)).frames[id].find((p) => p.partId === 'arm_near_up')?.x
+    expect([await armAt('f1'), await armAt(f2)]).toEqual([1, 1])
+    await session.act({ type: 'restoreFrame', frameId: f2 })
+    expect([await armAt('f1'), await armAt(f2), timeOf(f2)(await draft(stage))]).toEqual([1, 1, 100])
+    await session.undo()
+    expect([await armAt('f1'), await armAt(f2), timeOf(f2)(await draft(stage))]).toEqual([1, 1, 300])
+    await session.redo()
+    expect([await armAt('f1'), await armAt(f2)]).toEqual([1, 1])
+    // Only the grown shape is left: the press would change nothing, so it says why instead.
+    expect((await session.view()).restoreWhy).toBe('이 컷이 다른 컷과 함께 쓰는 가까운 위팔 모양이 바뀌었습니다. 모양은 컷 되돌리기로 돌아가지 않으니 ⌘Z나 편집 기록으로 되돌립니다')
+  })
+
+  it('does not move a cut put back after only a point moved (리뷰2 1)', async () => {
+    const { stage, session, f2 } = await twoCuts()
+    await session.act({ type: 'selectFrame', frameId: f2 })
+    await session.act({ type: 'setDuration', frameId: f2, ms: 300 })
+    await session.act({ type: 'rigPoint', partId: 'arm_near_up', which: 'pivot', before: { x: 2, y: 2 }, after: { x: 2, y: 3 } })
+    const arm = async (id: string) => (await rigLayer(stage)).frames[id].find((p) => p.partId === 'arm_near_up')
+    const before = [await arm('f1'), await arm(f2)]
+    expect((await rigLayer(stage)).shapes.find((s) => s.id === 'arm_near_up.base')?.grown).toBeUndefined()
+    await session.act({ type: 'restoreFrame', frameId: f2 })
+    expect([(await arm('f1'))?.x, (await arm('f1'))?.y, (await arm(f2))?.x, (await arm(f2))?.y]).toEqual([before[0]?.x, before[0]?.y, before[1]?.x, before[1]?.y])
+    expect(timeOf(f2)(await draft(stage))).toBe(100)
+  })
+
+  it('records how far a shape grew, apart from its points (리뷰2 1)', async () => {
+    const { stage, session } = await twoCuts()
+    await session.act({ type: 'rigPaint', shapeId: 'arm_near_up.base', cells: [{ x: -1, y: -1, before: null, after: DARK }], finish: true })
+    expect((await rigLayer(stage)).shapes.find((s) => s.id === 'arm_near_up.base')?.grown).toEqual({ x: 1, y: 1 })
+  })
+
+  it('says why when only the inside of a shared shape was painted (3)', async () => {
+    const { session } = await twoCuts()
+    await session.act({ type: 'rigPaint', shapeId: 'arm_near_up.base', cells: [{ x: 0, y: 0, before: LIGHT, after: RED }] })
+    expect((await session.view()).restoreWhy).toBe('이 컷이 다른 컷과 함께 쓰는 가까운 위팔 모양이 바뀌었습니다. 모양은 컷 되돌리기로 돌아가지 않으니 ⌘Z나 편집 기록으로 되돌립니다')
+  })
+})
+
+describe('W70b 붙는 점 하나로: one point while anchor and pivot share a cell', () => {
+  const pointsOf = async (stage: StageStore<PixelDocument>) => {
+    const arm = (await rigLayer(stage)).parts.find((p) => p.id === 'arm_near_up')
+    return { anchor: arm?.anchor, pivot: arm?.pivot }
+  }
+
+  it('moves both points with the joined handle, keeps them apart after a split, and joins them again', async () => {
+    const { lib, assetId, stage } = await rigAsset('06-parts', 'biped')
+    const session = await EditorSession.open(lib.root, assetId, '06-parts')
+    expect(await pointsOf(stage)).toEqual({ anchor: { x: 2, y: 2 }, pivot: { x: 2, y: 2 } })
+
+    await session.act({ type: 'rigPoint', partId: 'arm_near_up', which: 'both', before: { x: 2, y: 2 }, after: { x: 2, y: 3 } })
+    expect(await pointsOf(stage)).toEqual({ anchor: { x: 2, y: 3 }, pivot: { x: 2, y: 3 } })
+    expect((await session.view()).history[0].reason).toBe('가까운 위팔 붙는 점(도는 점 함께) (2, 2)에서 (2, 3)로 옮김')
+    await session.undo()
+    expect(await pointsOf(stage)).toEqual({ anchor: { x: 2, y: 2 }, pivot: { x: 2, y: 2 } })
+
+    // 도는 점 나누기 then moving the pivot: only the pivot moves.
+    await session.act({ type: 'rigPoint', partId: 'arm_near_up', which: 'pivot', before: { x: 2, y: 2 }, after: { x: 3, y: 2 } })
+    expect(await pointsOf(stage)).toEqual({ anchor: { x: 2, y: 2 }, pivot: { x: 3, y: 2 } })
+    await expect(session.act({ type: 'rigPoint', partId: 'arm_near_up', which: 'both', before: { x: 2, y: 2 }, after: { x: 2, y: 3 } })).rejects.toThrow(/함께 옮길 수 없습니다/)
+
+    // 도는 점 합치기: the pivot goes back onto the anchor, as one edit.
+    await session.act({ type: 'rigPoint', partId: 'arm_near_up', which: 'pivot', before: { x: 3, y: 2 }, after: { x: 2, y: 2 }, join: true })
+    expect(await pointsOf(stage)).toEqual({ anchor: { x: 2, y: 2 }, pivot: { x: 2, y: 2 } })
+    expect((await session.view()).history[0].reason).toBe('가까운 위팔 도는 점을 붙는 점에 합침')
+  })
+})

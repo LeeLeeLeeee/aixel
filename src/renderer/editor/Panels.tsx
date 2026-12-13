@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { normalizeHex } from '../../core/methods/pixel/tools'
 import type { EditorHistoryRow, EditorLayer, EditorView } from '../../shared/editor'
+import { OpacityControl } from '../common/OpacityControl'
+import type { LayerOpacity } from './layerOpacity'
 import { cellsCanvas } from './paint'
 
 const EYE_ON = 'M2.5 10 C5 5.5 15 5.5 17.5 10 C15 14.5 5 14.5 2.5 10 Z M7.8 10 A2.2 2.2 0 1 0 12.2 10 A2.2 2.2 0 1 0 7.8 10'
@@ -150,12 +152,37 @@ interface LayerProps {
   onDeleteReference: (layer: EditorLayer) => void
   /** M5 rig screen: the part tree takes the rest of the side, so the list stays short (four rows, then it scrolls). */
   compact?: boolean
+  /** W70b 레이어 투명도: the editor-only view opacity of each layer. */
+  opacity: LayerOpacity
+  /** 가려진 곳 보기 is on: the layers in front of the chosen one are drawn at a quarter of their value. */
+  fadeAbove: boolean
+  /** 「위 그림 옅게」 is on: its bar fades the whole work over the 밑바탕 drawn whole, and the layer values wait. */
+  wholeFade: boolean
 }
 
-function layerNote(layer: EditorLayer, active: boolean): string {
+function layerNote(layer: EditorLayer, active: boolean, opacity: number): string {
   if (!layer.visible) return '숨김'
-  if (layer.lockedWhy) return '보임 · 편집 안 함'
-  return active ? '보임 · 고치는 중' : '보임'
+  const seen = opacity < 100 ? `보임 ${opacity}%` : '보임'
+  if (layer.lockedWhy) return `${seen} · 편집 안 함`
+  return active ? `${seen} · 고치는 중` : seen
+}
+
+/**
+ * W70b 레이어 투명도. The chosen layer's view opacity; the note says it changes only what the editor shows. A stroke on
+ * a see-through layer is drawn whole while the pointer is down, so the colour being laid is seen as it is.
+ */
+function LayerOpacityRow({ layer, opacity, fadeAbove, wholeFade }: { layer: EditorLayer; opacity: LayerOpacity; fadeAbove: boolean; wholeFade: boolean }): React.JSX.Element {
+  const value = opacity.of(layer)
+  const notes = ['보기만 옅게 · 결과 그림은 그대로']
+  if (wholeFade) notes.push('「위 그림 옅게」를 켠 동안은 그 막대만 씀')
+  else if (value < 100 && !layer.lockedWhy && layer.kind !== 'reference') notes.push('칠하는 동안은 칠하는 칸만 진하게')
+  if (fadeAbove && !wholeFade) notes.push('가려진 곳 보기는 고른 레이어 위를 각자 값의 ¼로')
+  return (
+    <div className="ed-layer-opacity">
+      <OpacityControl label="보기 불투명도" value={value} onChange={(next) => opacity.set(layer, next)} />
+      <p className="dim-text">{notes.join(' · ')}</p>
+    </div>
+  )
 }
 
 export function LayersPanel(props: LayerProps): React.JSX.Element {
@@ -228,7 +255,7 @@ export function LayersPanel(props: LayerProps): React.JSX.Element {
                   {layer.name}
                 </button>
               )}
-              <span className="ed-layer-note">{layerNote(layer, on)}</span>
+              <span className="ed-layer-note">{layerNote(layer, on, props.opacity.of(layer))}</span>
             </li>
           )
         })}
@@ -253,6 +280,7 @@ export function LayersPanel(props: LayerProps): React.JSX.Element {
           밑바탕 지우기
         </button>
       </div>
+      {active ? <LayerOpacityRow layer={active} opacity={props.opacity} fadeAbove={props.fadeAbove} wholeFade={props.wholeFade} /> : null}
       <p className="dim-text ed-layer-why">{active?.kind === 'reference' && active.referenceDeleteWhy ? active.referenceDeleteWhy : active?.lockedWhy ?? ' '}</p>
     </section>
   )

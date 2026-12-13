@@ -3,7 +3,7 @@ import { createAsset } from '../../src/core/asset'
 import { BlobStore } from '../../src/core/blobs'
 import { PIXEL_SCHEMA_VERSION, parsePixelDocument, type PixelDocument, type Point, type RigPartLayer, type RigShape } from '../../src/core/methods/pixel/document'
 import { applyValueChange, type EditChange, type ValueChange } from '../../src/core/edits'
-import { moveCells, paintShape, rebuildCuts, setPartPoint } from '../../src/core/methods/pixel/rigChanges'
+import { moveCells, paintShape, rebuildCuts, setPartJoinedPoint, setPartPoint } from '../../src/core/methods/pixel/rigChanges'
 import { rigScope, scopeProblem } from '../../src/core/methods/pixel/rigScope'
 import { pixelMethod } from '../../src/core/methods/pixel'
 import { partrigMotionPlan, partrigSetup } from '../../src/core/methods/pixel/partrigPose'
@@ -346,6 +346,37 @@ describe('rig edits', () => {
   }
   const apply = (doc: PixelDocument, changes: EditChange[]): PixelDocument => changes.reduce((d, c) => applyValueChange(d, c as ValueChange, 'forward'), doc)
 
+  it('W70b 리뷰2 2: the joined point on a replayed motion keeps the drawings and turns the shape about the new cell', async () => {
+    const { doc } = await setup()
+    const layer = doc.layers[0] as RigPartLayer
+    const neutral: RigPose = { rot: {}, world: {}, move: {}, ik: {}, attach: {}, order: {} }
+    const withFollow = {
+      ...layer, frames: { ...layer.frames, f2: layer.frames.f1.map((p) => (p.partId === 'arm_near_up' ? { ...p, offset: { x: 0, y: 0 } } : p)) },
+      poses: { f1: neutral, f2: neutral }
+    }
+    const start = { ...doc, layers: [withFollow] }
+    const armOf = (l: RigPartLayer) => l.parts.find((p) => p.id === 'arm_near_up')!
+    expect(armOf(withFollow).pivot).toEqual(armOf(withFollow).anchor)
+    const at = armOf(withFollow).anchor
+    const changes = setPartJoinedPoint(start, 'rig', 'arm_near_up', { before: at, after: { x: at.x, y: at.y + 1 }, keepDrawn: true })
+    expect(changes).toHaveLength(1)
+    const rig = apply(start, changes).layers[0] as RigPartLayer
+    expect([armOf(rig).anchor, armOf(rig).pivot]).toEqual([{ x: at.x, y: at.y + 1 }, { x: at.x, y: at.y + 1 }])
+    // The drawings stay where they were in every cut.
+    expect(rig.frames).toEqual(withFollow.frames)
+    // The parent's hang cell and the arm's own turning cell both moved one row: the place it follows is unchanged.
+    const armShape = (l: RigPartLayer) => l.shapes.find((s) => s.id === 'arm_near_up.base')!
+    const torsoShape = (l: RigPartLayer) => l.shapes.find((s) => s.id === 'torso.base')!
+    expect(armShape(rig).pivot).toEqual({ x: armShape(withFollow).pivot!.x, y: armShape(withFollow).pivot!.y + 1 })
+    expect(torsoShape(rig).anchors?.arm_near_up).toEqual({ x: torsoShape(withFollow).anchors!.arm_near_up.x, y: torsoShape(withFollow).anchors!.arm_near_up.y + 1 })
+    const torso = rig.frames.f2.find((p) => p.partId === 'torso')!
+    const arm = rig.frames.f2.find((p) => p.partId === 'arm_near_up')!
+    expect(torso.x + torsoShape(rig).anchors!.arm_near_up.x - armShape(rig).pivot!.x + arm.offset!.x).toBe(arm.x)
+    expect(torso.y + torsoShape(rig).anchors!.arm_near_up.y - armShape(rig).pivot!.y + arm.offset!.y).toBe(arm.y)
+    // One edit: taking it back gives the layer as it was.
+    expect(changes.reduceRight((d, c) => applyValueChange(d, c as ValueChange, 'backward'), apply(start, changes))).toEqual(start)
+  })
+
   it('moves an anchor by moving the parent shape anchors and recomputing following places', async () => {
     const { doc } = await setup()
     const layer = doc.layers[0] as RigPartLayer
@@ -389,6 +420,10 @@ describe('rig edits', () => {
     const ok = await paintShape(doc, ctx, 'rig', 'torso.base', [{ x: 1, y: 2, before: DARK, after: RED }], { mode: 'setup' })
     expect(ok).toHaveLength(1)
     await expect(paintShape(doc, ctx, 'rig', 'torso.base', [{ x: 0, y: 2, before: DARK, after: RED }], { mode: 'setup' })).rejects.toThrow('보이는 칸')
+    // W70b 20번: the refusal names the cell as the picture (and the cell readout) does, not inside the shape.
+    const torso = (doc.layers[0] as RigPartLayer).frames.f1.find((p) => p.shapeId === 'torso.base')!
+    await expect(paintShape(doc, ctx, 'rig', 'torso.base', [{ x: 0, y: 2, before: DARK, after: RED }], { mode: 'setup' }))
+      .rejects.toThrow(`그림 칸 (${torso.x}, ${2 + torso.y})`)
     const moved = apply(doc, await moveCells(doc, ctx, 'rig', 'f1', 'arm_near_up', [{ x: 1, y: 3, from: 'torso' }]))
     expect((moved.layers[0] as RigPartLayer).moves?.at(-1)).toEqual({ part: 'arm_near_up', cells: [[1, 3]] })
   })
