@@ -295,7 +295,25 @@ export interface RunResult {
 }
 
 export type CleanCounts = Record<string, number>
-export type CleanCells = Record<string, CellPoint[]>
+/** Comma-separated x, y, length triples in row order, or individual cells from older results. */
+export type CleanCellPositions = string | CellPoint[]
+export type CleanCells = Record<string, CleanCellPositions>
+export type CleanCellSpan = CellPoint & { width: number }
+
+export function cleanCellSpans(positions: CleanCellPositions): CleanCellSpan[] {
+  if (Array.isArray(positions)) return positions.map(({ x, y }) => ({ x, y, width: 1 }))
+  const values = positions.split(',')
+  const spans: CleanCellSpan[] = []
+  for (let i = 0; i + 2 < values.length; i += 3) {
+    const x = Number.parseInt(values[i], 10)
+    const y = Number.parseInt(values[i + 1], 10)
+    const width = Number.parseInt(values[i + 2], 10)
+    if (Number.isSafeInteger(x) && x >= 0 && Number.isSafeInteger(y) && y >= 0 && Number.isSafeInteger(width) && width > 0) {
+      spans.push({ x, y, width })
+    }
+  }
+  return spans
+}
 
 /** The 정리 counts of a script result as saved; anything else (another stage, an old result) is none. */
 export function readCleanCounts(raw: unknown): CleanCounts | null {
@@ -308,14 +326,16 @@ export function readCleanFields(rawCounts: unknown, rawCells: unknown): Pick<Run
   const cleaned = readCleanCounts(rawCounts)
   if (!cleaned) return {}
   if (!rawCells || typeof rawCells !== 'object' || Array.isArray(rawCells)) return { cleaned }
-  const cleanedCells = Object.fromEntries(Object.entries(rawCells).flatMap(([rule, value]) => {
-    if (!Object.hasOwn(cleaned, rule) || !Array.isArray(value)) return []
+  const cleanedCells = Object.fromEntries(Object.entries(rawCells).flatMap<[string, CleanCellPositions]>(([rule, value]) => {
+    if (!Object.hasOwn(cleaned, rule)) return []
+    if (typeof value === 'string') return [[rule, value]]
+    if (!Array.isArray(value)) return []
     const cells = value.filter((cell: unknown): cell is CellPoint => {
       if (!cell || typeof cell !== 'object' || !('x' in cell) || !('y' in cell)) return false
       const { x, y } = cell
       return typeof x === 'number' && Number.isInteger(x) && x >= 0 && typeof y === 'number' && Number.isInteger(y) && y >= 0
     })
-    return [[rule, cells] as const]
+    return [[rule, cells]]
   }))
   return { cleaned, cleanedCells }
 }

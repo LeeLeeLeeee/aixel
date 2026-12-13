@@ -669,11 +669,9 @@ def main(run_dir):
                 strays = quality.stray_cells(source, pixel.darkest(colors) if rule == "darkest" else None, dither)
                 protected = strays if protected is None else protected | strays
             image, changed_cells = clean.clean(source, colors, rule, protected_cells=protected, skip=off)
-            cleanup = {
-                "cleaned": {rule: len(cells) for rule, cells in changed_cells.items()},
-                "cleanedCells": {rule: [{"x": int(x), "y": int(y)} for y, x in sorted(cells)]
-                                 for rule, cells in changed_cells.items() if cells},
-            }
+            cleanup = {"cleaned": {rule: len(cells) for rule, cells in changed_cells.items()}}
+            cleaned_cells = {rule: clean.cell_spans(cells) for rule, cells in changed_cells.items() if cells}
+            (run_dir / "cleaned-cells.json").write_text(json.dumps(cleaned_cells), encoding="utf-8")
             print("외곽선과 떨어진 색을 정리했습니다" if rule == "darkest" and "outline" not in off else "떨어진 색을 정리했습니다", flush=True)
         else:
             image = pixel.to_palette(source, colors)

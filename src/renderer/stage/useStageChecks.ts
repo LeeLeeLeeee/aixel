@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { KIND_JUDGED_STAGES } from '../../shared/kinds'
-import type { OverlapCell, RunChoice, RunView } from '../../shared/runs'
+import { cleanCellSpans, type OverlapCell, type RunChoice, type RunView } from '../../shared/runs'
 import type { CellPoint, StageTarget, StageView } from '../../shared/stages'
 import { TILESET_MOTION_DRAFT_CHANGED, TILESET_MOTION_STAGE } from '../../shared/tileKinds'
 import { checkKey, numberChecks, type NumberedCheck } from './Cards'
@@ -58,6 +58,9 @@ export function useStageChecks({ stage, traits, firstRun, sameAsLatest, runs, ta
   const allNumbered = [...numbered.failing, ...numbered.notices]
   const chosen = allNumbered.find((n) => checkKey(n.check) === selected) ?? null
   const chosenCleanup = cleanup.find(({ key }) => key === selected) ?? null
+  const cleanupSpans = useMemo(() => chosenCleanup?.cells.flatMap(cleanCellSpans) ?? [], [chosenCleanup])
+  const firstSpan = cleanupSpans[0]
+  const cleanupCell = firstSpan ? { x: firstSpan.x, y: firstSpan.y } : null
   // 07: a check names its direction's frame; zoom into that picture, not the document's first cut.
   const preview = chosen?.check.frameId ? stage.directionPictures?.find((d) => d.frameId === chosen.check.frameId)?.preview ?? null : null
   const areaRows = chosen ? [chosen] : allNumbered.filter(({ check }) => check.areas?.length)
@@ -65,7 +68,7 @@ export function useStageChecks({ stage, traits, firstRun, sameAsLatest, runs, ta
     key: `area-${check.id}-${i}`, cell: area, width: area.width, height: area.height, label: i === 0 ? `${n} ${check.label}` : null, strong: true
   })))
   const marks: Mark[] = chosenCleanup
-    ? chosenCleanup.cells.map((cell, i) => ({ key: `clean${i}`, cell, label: i === 0 ? chosenCleanup.label : null, strong: true }))
+    ? cleanupCell ? [{ key: chosenCleanup.key, cell: cleanupCell, spans: cleanupSpans, label: chosenCleanup.label, strong: true }] : []
     : areaMarks.length ? areaMarks : chosen
     ? chosen.check.cells.slice(0, 40).flatMap((at, i) => {
       const cell = sheetCell(stage.frameSheet, chosen.check.frameId, at)
@@ -127,9 +130,8 @@ export function useStageChecks({ stage, traits, firstRun, sameAsLatest, runs, ta
 
   // ── 고른 곳 확대 ──
   const zoom = (() => {
-    const cell = chosenCleanup?.cells[0]
-    if (chosenCleanup && cell) {
-      return { title: `${chosenCleanup.label} (${cell.x}, ${cell.y})`, text: `그림에 이 고침이 바꾼 칸 ${chosenCleanup.count}개를 표시합니다.`, cell }
+    if (chosenCleanup && cleanupCell) {
+      return { title: `${chosenCleanup.label} (${cleanupCell.x}, ${cleanupCell.y})`, text: `그림에 이 고침이 바꾼 칸 ${chosenCleanup.count}개를 표시합니다.`, cell: cleanupCell }
     }
     if (chosen) {
       const cell = chosen.check.cells[0] ?? chosen.check.areas?.[0] ?? null

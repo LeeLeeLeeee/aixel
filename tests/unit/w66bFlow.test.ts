@@ -1,8 +1,11 @@
+import { readFile, readdir, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import { KeyRing } from '../../src/core/ai/keys'
 import { blankImage, encodePng, setPixel } from '../../src/core/png'
+import { libraryPaths } from '../../src/core/library'
 import { StageStore } from '../../src/core/stage'
 import type { CellsChange } from '../../src/core/methods/pixel/cells'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
@@ -101,12 +104,29 @@ it.skipIf(!pythonPath)('W66f 정리에서 바꾼 칸을 비교하고 받아들�
     expect(await runner.settled(runId)).toMatchObject({ state: 'done', decision: 'waiting' })
     const pending = await runner.result(runId)
     if (!pending) throw new Error('결과가 없습니다')
-    expect(pending.cleanedCells?.dots).toEqual([{ x: 4, y: 6 }])
+    expect(pending.cleanedCells?.dots).toBe('4,6,1')
     const { aiHash, draftHash, cleaned, cleanedCells } = pending
     expect(await runner.accept({ runId, aiHash, draftHash, picks: [] })).toMatchObject({ ok: true })
     const current = await openStage(clean)
     await reopened.assetRuns(clean.root, clean.assetId)
     expect(await reopened.result(runId)).toMatchObject({ aiHash: hash(current), draftHash: hash(current), cleaned, cleanedCells })
+
+    const resultPath = join(libraryPaths.asset(clean.root, clean.assetId), 'runs', runId, 'work', 'result.json')
+    const saved = parseScriptResult(JSON.parse(await readFile(resultPath, 'utf8')))
+    for (const legacyCells of [{ dots: [{ x: 4, y: 6 }] }, undefined]) {
+      const legacy = JSON.stringify({ ...saved, cleanedCells: legacyCells })
+      await writeFile(resultPath, legacy)
+      const legacyRunner = makeRunner()
+      try {
+        await legacyRunner.assetRuns(clean.root, clean.assetId)
+        const loaded = await legacyRunner.result(runId)
+        expect(loaded?.cleaned).toEqual(cleaned)
+        expect(loaded?.cleanedCells).toEqual(legacyCells)
+        expect(await readFile(resultPath, 'utf8')).toBe(legacy)
+      } finally {
+        await legacyRunner.stopAll('시험 끝')
+      }
+    }
 
     const asset = await stageAsset(clean)
     const stage = new StageStore<PixelDocument>(asset, CLEAN)
@@ -115,6 +135,38 @@ it.skipIf(!pythonPath)('W66f 정리에서 바꾼 칸을 비교하고 받아들�
     expect((await reopened.result(runId))?.cleanedCells).toBeUndefined()
   } finally {
     await Promise.all([runner.stopAll('시험 끝'), reopened.stopAll('시험 끝')])
+  }
+}, 25_000)
+
+it.skipIf(!pythonPath).each([512, 64])('%i px 정리 좌표는 한 결과 파일에 작게 저장한다', async (size) => {
+  const pixels = blankImage(size, size)
+  for (let y = 0; y < size; y += 4) for (let x = 0; x < size; x += 4) setPixel(pixels, x, y, RED)
+  const { target } = await pixelConfirmed(pixels)
+  const clean = target(CLEAN)
+  const runner = createRunner({
+    bridge: stagesBridge(async () => ({ pythonPath }), () => {}), keys: new KeyRing(), mcpUrl: async () => ''
+  })
+  try {
+    const started = await runner.start({ target: clean, worker: script, task: { kind: 'stage' }, seenDraftHash: null })
+    if (!started.ok) throw new Error(started.error)
+    const { runId } = started.run
+    expect(await runner.settled(runId)).toMatchObject({ state: 'done', decision: 'waiting' })
+    const work = join(libraryPaths.asset(clean.root, clean.assetId), 'runs', runId, 'work')
+    const [checks, result] = await Promise.all(['checks.json', 'result.json'].map(async (file) => {
+      const bytes = await readFile(join(work, file))
+      const data = JSON.parse(bytes.toString()) as RunResult
+      const cells = data.cleanedCells ? Buffer.byteLength(JSON.stringify(data.cleanedCells, null, 2)
+        .split('\n').map((line, i) => i === 0 ? line : `  ${line}`).join('\n')) : 0
+      return { bytes: bytes.length, cells, data }
+    }))
+    expect(result.data.cleaned?.dots).toBe((size / 4) ** 2)
+    console.info(`${size} px · ${result.data.cleaned?.dots} dots · checks.json ${checks.bytes} B (${checks.cells} B coordinates) · result.json ${result.bytes} B (${result.cells} B coordinates)`)
+    expect(checks.cells).toBe(0)
+    expect(await readdir(work)).not.toContain('cleaned-cells.json')
+    expect(result.cells).toBeGreaterThan(0)
+    expect(result.cells).toBeLessThan((size / 4) ** 2 * 12)
+  } finally {
+    await runner.stopAll('시험 끝')
   }
 }, 25_000)
 
@@ -143,7 +195,9 @@ describe('W66f 정리가 고친 칸', () => {
       })
       if (!checks.selected) checks.select('clean:closed')
       else {
-        expect(checks.marks.map(({ cell }) => cell)).toEqual([...closed, ...closedInside])
+        expect(checks.marks).toMatchObject([{ cell: closed[0], spans: [
+          { ...closed[0], width: 1 }, { ...closedInside[0], width: 1 }
+        ] }])
         expect(checks.zoom.cell).toEqual(closed[0])
         expect(checks.zoomable).toBe(true)
       }

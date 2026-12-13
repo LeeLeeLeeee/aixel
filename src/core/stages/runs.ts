@@ -741,7 +741,9 @@ export async function runPixelStage(prepared: PreparedStageRun, dir: string, opt
   })
   const failurePath = join(runDir, 'failure.json')
   const swatchPath = join(runDir, 'swatch.png')
+  const cleanedCellsPath = join(runDir, 'cleaned-cells.json')
   await rm(failurePath, { force: true })
+  if (ctx.id === CLEAN) await rm(cleanedCellsPath, { force: true })
   if (tile?.settings.kind === 'material' && fromDesign) await rm(swatchPath, { force: true })
   options.progress?.('픽셀 스크립트를 실행합니다', 0, 1)
   try {
@@ -810,7 +812,15 @@ export async function runPixelStage(prepared: PreparedStageRun, dir: string, opt
       document.layers.push(...baseDocument.layers.filter((layer) => layer.kind === 'reference' && layer.id === 'swatch'))
     }
   }
-  return { document, checks: report.checks, proposals: report.proposals, skipped, ...readCleanFields(report.cleaned, report.cleanedCells) }
+  let cleanedCells = report.cleanedCells
+  if (ctx.id === CLEAN && await exists(cleanedCellsPath)) {
+    // The runner saves these positions in result.json. The script's file is only for the handoff.
+    cleanedCells = await readJson(cleanedCellsPath).catch((error: unknown) => {
+      throw pixelFailure('정리가 바꾼 칸의 위치를 읽을 수 없습니다.', error)
+    })
+    await rm(cleanedCellsPath, { force: true })
+  }
+  return { document, checks: report.checks, proposals: report.proposals, skipped, ...readCleanFields(report.cleaned, cleanedCells) }
 }
 
 export async function acceptPixelStage(prepared: PreparedStageRun, result: PixelStageResult, runId: string, guard?: () => void): Promise<void> {

@@ -110,13 +110,22 @@ def test_clean_reports_exact_cells_for_each_rule(monkeypatch, tmp_path):
     assert tuple(result[DOUBLE]) == RED
     assert result[STAIR][3] == 0
     assert tuple(result[OUTSIDE]) == tuple(result[BOTTOM_GAP]) == DARK
-    assert checks["cleanedCells"] == {
-        "dots": [{"x": DOT[1], "y": DOT[0]}],
-        "outline": [{"x": DOUBLE[1], "y": DOUBLE[0]}],
-        "stairs": [{"x": STAIR[1], "y": STAIR[0]}],
-        "closed": [{"x": OUTSIDE[1], "y": OUTSIDE[0]}],
-        "closedInside": [{"x": BOTTOM_GAP[1], "y": BOTTOM_GAP[0]}],
+    assert "cleanedCells" not in checks
+    cells = json.loads((tmp_path / "cleaned-cells.json").read_text(encoding="utf-8"))
+    assert cells == {
+        "dots": f"{DOT[1]},{DOT[0]},1",
+        "outline": f"{DOUBLE[1]},{DOUBLE[0]},1",
+        "stairs": f"{STAIR[1]},{STAIR[0]},1",
+        "closed": f"{OUTSIDE[1]},{OUTSIDE[0]},1",
+        "closedInside": f"{BOTTOM_GAP[1]},{BOTTOM_GAP[0]},1",
     }
+
+
+def test_clean_groups_only_adjacent_cells_in_the_same_row(monkeypatch):
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1]))
+    from clean import cell_spans
+
+    assert cell_spans({(3, 2), (2, 3), (2, 1), (2, 5), (2, 2), (3, 1)}) == "1,2,3,5,2,1,1,3,2"
 
 
 def test_restored_accent_is_only_reported_as_a_restoration(monkeypatch, tmp_path):
@@ -137,4 +146,4 @@ def test_restored_accent_is_only_reported_as_a_restoration(monkeypatch, tmp_path
     assert np.array_equal(result, image)
     assert checks["cleaned"]["specks"] == 0
     assert checks["cleaned"]["accents"] == 1
-    assert checks["cleanedCells"] == {"accents": [{"x": 16, "y": 16}]}
+    assert json.loads((tmp_path / "cleaned-cells.json").read_text(encoding="utf-8")) == {"accents": "16,16,1"}

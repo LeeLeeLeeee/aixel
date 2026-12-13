@@ -1,8 +1,8 @@
 import { RESTART_RUN_STAGES, type RigChainStage } from '../../shared/rigChain'
 export { missingRequestedWeapon } from '../../shared/rigChain'
 import { settingByKey } from '../../shared/checkSettings'
-import type { CellPoint, InputVersionRef, StageGraph, StageVersionRow, StageView, UpstreamChange } from '../../shared/stages'
-import type { CleanCells, CleanCounts, RunResult, RunRigSnapshot, RunView } from '../../shared/runs'
+import type { InputVersionRef, StageGraph, StageVersionRow, StageView, UpstreamChange } from '../../shared/stages'
+import type { CleanCellPositions, CleanCells, CleanCounts, RunResult, RunRigSnapshot, RunView } from '../../shared/runs'
 import { DIRECTIONS_STAGE, RIG_STAGES } from '../../shared/rig'
 import { MANNEQUIN_REASON_CHECKS, MANNEQUIN_STAGE } from '../../shared/mannequin'
 import { PAINT_EDITOR_STAGE } from '../../shared/paintEditor'
@@ -460,7 +460,7 @@ export interface CleanRule {
   key: string
   label: string
   count: number
-  cells: CellPoint[]
+  cells: CleanCellPositions[]
   setting: string | null
 }
 
@@ -470,9 +470,9 @@ export function cleanRules(counts?: CleanCounts | null, cells?: CleanCells): Cle
     const closesGap = key === 'closed'
     const count = (counts[key] ?? 0) + (closesGap ? counts.closedInside ?? 0 : 0)
     if (count <= 0) return []
-    const marks = cells?.[key] ?? []
+    const marks = [cells?.[key], closesGap ? cells?.closedInside : undefined].filter((positions): positions is CleanCellPositions => !!positions?.length)
     return [{
-      key: `clean:${key}`, label, count, cells: closesGap ? [...marks, ...(cells?.closedInside ?? [])] : marks,
+      key: `clean:${key}`, label, count, cells: marks,
       setting: settingKey ? settingByKey(settingKey)?.label ?? null : null
     }]
   })
