@@ -1,3 +1,4 @@
+import { shortcutKey } from '../common/shortcutKey'
 import { modeHelp } from './modeHelp'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Matrix4, Vector3, type Object3D } from 'three'
@@ -639,7 +640,7 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
   function key(event: React.KeyboardEvent): void {
     const typing = /^(INPUT|TEXTAREA|SELECT)$/.test((event.target as HTMLElement).tagName)
     if (event.key === 'Escape' && !typing && preview) return dropPending()
-    if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'z' || typing) return
+    if (!(event.ctrlKey || event.metaKey) || shortcutKey(event) !== 'z' || typing) return
     event.preventDefault()
     history(event.shiftKey ? 'redo' : 'undo')
   }

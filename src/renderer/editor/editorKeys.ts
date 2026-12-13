@@ -1,3 +1,5 @@
+import { shortcutKey } from '../common/shortcutKey'
+
 export const TOOL_KEYS = { pencil: 'b', eraser: 'e', picker: 'i', fill: 'g', swap: 'r', select: 'm', finish: '' } as const
 
 type KeyboardTool = keyof typeof TOOL_KEYS
@@ -6,6 +8,7 @@ export type Popup = 'palette' | 'tools'
 
 export interface EditorKey {
   key: string
+  code?: string
   mod: boolean
   shift: boolean
   alt: boolean
@@ -71,8 +74,8 @@ const bindings: KeyBinding[] = [
     key, changesCells: 'arrow', preventDefault: true, run: ({ mod }) => mod ? null : { type: 'moveArea', dx, dy }
   })),
   { key: 'escape', mod: false, run: (_, state) => ({ type: state.draggingArea ? 'cancelDrag' : 'deselect' }) },
-  { key: ',', mod: false, when: (state) => state.multipleCuts, run: { type: 'stepCut', step: -1 } },
-  { key: '.', mod: false, when: (state) => state.multipleCuts, run: { type: 'stepCut', step: 1 } },
+  { key: ',', mod: false, shift: false, when: (state) => state.multipleCuts, run: { type: 'stepCut', step: -1 } },
+  { key: '.', mod: false, shift: false, when: (state) => state.multipleCuts, run: { type: 'stepCut', step: 1 } },
   ...['delete', 'backspace'].map((key): KeyBinding => ({
     key, changesCells: true,
     run: ({ mod, shift }, state) => !mod && state.hasSelection ? { type: shift ? 'clearOutsideArea' : 'clearArea' } : null
@@ -81,8 +84,9 @@ const bindings: KeyBinding[] = [
 
 export function resolveEditorKey(key: EditorKey, state: EditorKeyContext): EditorKeyDecision | null {
   // The popup consumes keys before playback and comparison get a chance to stop an edit.
+  const pressed = shortcutKey(key)
   const binding = bindings.find((row) =>
-    row.key === key.key &&
+    row.key === pressed &&
     (!state.popup || row.inPopup) &&
     (row.mod === undefined || row.mod === key.mod) &&
     (row.shift === undefined || row.shift === key.shift) &&

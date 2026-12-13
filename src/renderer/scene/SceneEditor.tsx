@@ -1,3 +1,4 @@
+import { shortcutKey } from '../common/shortcutKey'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent } from 'react'
 import { SCENE_STAGES, type SceneCheck, type SceneDirectionId, type SceneDocument, type SceneEditField, type SceneTake, type SceneVec3, type SceneProjection } from '../../shared/scene'
 import { SCENE_EDITOR_STAGES, SCENE_GENERATOR_BROKEN, SCENE_GENERATOR_WHY, type SceneEditorEdit, type SceneEditorView } from '../../shared/sceneEditor'
@@ -287,7 +288,7 @@ function DraftSceneEditor({ target, stageId, onBack, onStage }: MethodEditorProp
     })
   }
   function key(event: React.KeyboardEvent): void {
-    if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'z' || /^(INPUT|TEXTAREA|SELECT)$/.test((event.target as HTMLElement).tagName)) return
+    if (!(event.ctrlKey || event.metaKey) || shortcutKey(event) !== 'z' || /^(INPUT|TEXTAREA|SELECT)$/.test((event.target as HTMLElement).tagName)) return
     event.preventDefault()
     history(event.shiftKey ? 'redo' : 'undo')
   }

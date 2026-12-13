@@ -3,6 +3,7 @@
  * angle, number fields, ranges, undo), on a library document: a 자세 모음 (one pose at a time) or a 모형 동작 (one key
  * cut at a time, with the cut strip, key fields, stepped playback and 「PNG로 저장」).
  */
+import { shortcutKey } from '../common/shortcutKey'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Matrix4, Vector3, type Object3D } from 'three'
 import { keptPose, motionGround, motionPose, rootCellsPerUnit } from '../../shared/bodyMotion'
@@ -837,7 +838,7 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, onBack }: {
       setProblem(null)
       return
     }
-    if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'z' || typing || !view) return
+    if (!(event.ctrlKey || event.metaKey) || shortcutKey(event) !== 'z' || typing || !view) return
     event.preventDefault()
     if (event.shiftKey ? !redoWhy : !undoWhy) act({ type: event.shiftKey ? 'redo' : 'undo', hash: view.hash })
   }

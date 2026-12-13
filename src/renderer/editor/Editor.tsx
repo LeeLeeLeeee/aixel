@@ -29,6 +29,7 @@ import icon from '../assets/icon-64.png'
 import { Canvas, typesText, type CanvasPreview, type Look } from './Canvas'
 import { CompareView, type CompareMode } from '../stage/Picture'
 import { OpacityControl } from '../common/OpacityControl'
+import { shortcutKey } from '../common/shortcutKey'
 import { resolveEditorKey, TOOL_KEYS, type DrawingTool, type Popup } from './editorKeys'
 import { EditorRun, MotionEditorRun } from './EditorRun'
 import { compositeCells, colorSeenAt, effectLayerCells, gridOf } from './paint'
@@ -665,14 +666,13 @@ export function Editor({
       if (e.defaultPrevented || finishOpen || dither || typesText(e.target) || (e.target instanceof HTMLInputElement && e.target.type === 'radio')) return
       // Option belongs to the part stack when editing a rig.
       if (e.altKey && rig && (rig.stage === 'parts' || rig.stage === 'motion')) return
-      const key = e.key.toLowerCase()
       // The held-down key that stopped the play repeats into nothing; a fresh press acts as usual.
-      if (e.repeat && stopKey.current === key) {
+      if (e.repeat && stopKey.current === shortcutKey(e)) {
         e.preventDefault()
         return
       }
       if (!e.repeat) stopKey.current = null
-      const decision = resolveEditorKey({ key, mod: e.metaKey || e.ctrlKey, shift: e.shiftKey, alt: e.altKey }, {
+      const decision = resolveEditorKey({ key: e.key, code: e.code, mod: e.metaKey || e.ctrlKey, shift: e.shiftKey, alt: e.altKey }, {
         popup: pop?.kind ?? null,
         playing: playAt !== null,
         comparing: compare,
@@ -697,7 +697,7 @@ export function Editor({
           if (pop) setPop(null)
           return
         case 'stopPlayback':
-          stopKey.current = key
+          stopKey.current = shortcutKey(e)
           setPlayAt(null)
           return setNote({ text: '재생을 멈췄습니다. 고치던 컷에서 다시 눌러 주세요', refused: false })
         case 'compareWarning':
@@ -733,7 +733,7 @@ export function Editor({
     }
     window.addEventListener('keydown', onKey)
     const onKeyUp = (e: KeyboardEvent): void => {
-      if (e.key.toLowerCase() === stopKey.current) stopKey.current = null
+      if (shortcutKey(e) === stopKey.current) stopKey.current = null
     }
     const onBlur = (): void => {
       stopKey.current = null

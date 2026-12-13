@@ -95,6 +95,11 @@ test('editor draws, undoes, refuses a clashing edit and shows outside edits', as
     const base = (extra.length > 0 ? 1 : 0) + 1
     await expect(page.locator('.ed-history-row')).toHaveCount(base)
 
+    const pencil = page.getByRole('button', { name: '연필', exact: true })
+    await page.getByRole('button', { name: '지우개', exact: true }).click()
+    await page.locator('body').dispatchEvent('keydown', { key: 'ㅠ', code: 'KeyB', bubbles: true })
+    await expect(pencil).toHaveAttribute('aria-pressed', 'true')
+
     // Pick red, draw one cell at (0, 0).
     await page.getByRole('button', { name: RED, exact: true }).click()
     const hit = page.locator('.ed-hit')
@@ -143,7 +148,7 @@ test('editor draws, undoes, refuses a clashing edit and shows outside edits', as
     await expect.soft(page.locator('.ed-msg').filter({ hasText: '외곽선 그리기를 닫은 뒤 그려 주세요' })).toHaveCount(0, { timeout: 1500 })
     await expect(page.locator('.ed-history-row').first()).toContainText('외곽선 그리기')
     if (shots) await page.screenshot({ path: join(shots, 'editor-finish-after.png') })
-    await page.getByRole('button', { name: '되돌리기' }).click()
+    await page.locator('body').dispatchEvent('keydown', { key: 'ㅋ', code: 'KeyZ', metaKey: true, bubbles: true })
     await expect(page.locator('.ed-history-row')).toHaveCount(base + 1)
 
     // An AI run paints (1, 1) from outside: the window reads it again.
@@ -241,7 +246,10 @@ test('editor draws, undoes, refuses a clashing edit and shows outside edits', as
 
     // Add a colour that is not in the palette yet, then the picker refuses a reference colour and offers the nearest.
     await page.getByRole('button', { name: '색 추가' }).click()
-    await page.getByLabel('색 값').fill('#2a5a7b')
+    const colorInput = page.getByLabel('색 값')
+    await colorInput.fill('#2a5a7b')
+    await colorInput.dispatchEvent('keydown', { key: 'ㅠ', code: 'KeyB', bubbles: true })
+    await expect(pencil).toHaveAttribute('aria-pressed', 'false')
     await page.getByRole('button', { name: '넣기' }).click()
     await expect(page.getByRole('button', { name: '#2a5a7b', exact: true })).toBeVisible()
     if (shots) await page.screenshot({ path: join(shots, 'editor-touch.png') })
