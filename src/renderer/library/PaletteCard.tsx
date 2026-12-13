@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react'
 import type { AssetRow } from '../../shared/api'
 import type { PaletteListItem, PaletteListReply } from '../../shared/palettes'
+import { wordJosa } from '../../shared/korean'
 import { useFocusCount } from '../useFocus'
+import { deleteRefusal } from './PaletteEditor'
 
 /** A row of the palette's colors, in order, at a fixed width. */
 export function ColorStrip({ colors }: { colors: string[] }): React.JSX.Element {
@@ -28,6 +30,11 @@ export function PaletteCard({ root, assets, onOpen }: {
   const [busy, setBusy] = useState(false)
   const [name, setName] = useState('')
   const [source, setSource] = useState('')
+  /** W66: what an import or a removal did, in the line under the buttons. */
+  const [note, setNote] = useState('')
+  /** W66 (U3): the palette whose 「지우기」 was pressed once; the second press removes it. */
+  const [removing, setRemoving] = useState<string | null>(null)
+  const [reread, setReread] = useState(0)
   const focus = useFocusCount()
   useEffect(() => {
     let live = true
@@ -35,7 +42,7 @@ export function PaletteCard({ root, assets, onOpen }: {
       if (live) setList(r)
     })
     return () => { live = false }
-  }, [root, focus])
+  }, [root, focus, reread])
   const items = list?.ok ? list.value : []
   const unreadable = list?.ok ? list.unreadable ?? [] : []
   const make = (): void => {
@@ -47,13 +54,41 @@ export function PaletteCard({ root, assets, onOpen }: {
       else setError(r.error)
     })
   }
+  // W66 (U2): an import stays on this tab (the list is read again); the name opens the editor.
   const importFile = (): void => {
     setBusy(true)
     setError('')
+    setNote('')
+    setRemoving(null)
     void window.aixelPalettes.importFile(root).then((r) => {
       setBusy(false)
       if (!r.ok) return setError(r.error)
-      if (r.value) onOpen(r.value.paletteId)
+      if (!r.value) return
+      setNote(`「${r.value.name}」${wordJosa(r.value.name, '을', '를')} 가져왔습니다 · ${r.value.colors.length}색. 이름을 누르면 색을 고칩니다.`)
+      setReread((n) => n + 1)
+    })
+  }
+  // W66 (U3): removing takes every version of the palette, so the first press asks and the second removes. A palette in use
+  // is not removed; the line says who uses it.
+  const remove = (item: PaletteListItem): void => {
+    setError('')
+    setNote('')
+    if (item.assetCount > 0 || item.profiles.length > 0) {
+      setRemoving(null)
+      return setError(`「${item.name}」${wordJosa(item.name, '은', '는')} 지울 수 없습니다. ${[item.assetCount ? `에셋 ${item.assetCount}개` : '', item.profiles.length ? `게임 ${item.profiles.length}개` : ''].filter(Boolean).join(', ')}가 이 팔레트를 씁니다. 이름을 누르면 쓰는 곳이 보입니다.`)
+    }
+    if (removing !== item.paletteId) {
+      setRemoving(item.paletteId)
+      return setNote(`한 번 더 누르면 「${item.name}」${wordJosa(item.name, '을', '를')} ${item.version}판까지 모두 지웁니다.`)
+    }
+    setBusy(true)
+    setRemoving(null)
+    void window.aixelPalettes.remove(root, item.paletteId).then((r) => {
+      setBusy(false)
+      if (!r.ok) return setError(r.error)
+      if (!r.value.deleted) return setError(deleteRefusal(r.value))
+      setNote(`「${item.name}」${wordJosa(item.name, '을', '를')} 지웠습니다.`)
+      setReread((n) => n + 1)
     })
   }
   return (
@@ -70,6 +105,9 @@ export function PaletteCard({ root, assets, onOpen }: {
             <button type="button" className="name name-link" onClick={() => onOpen(item.paletteId)}>{item.name}</button>
             <ColorStrip colors={item.colors} />
             <span className="hint">{paletteWords(item)}</span>
+            <button type="button" className="btn btn-sm pal-remove" disabled={busy} onClick={() => remove(item)}>
+              {removing === item.paletteId ? '한 번 더 눌러 지우기' : '지우기'}
+            </button>
           </div>
         ))}
       </div>
@@ -86,7 +124,7 @@ export function PaletteCard({ root, assets, onOpen }: {
         <button type="button" className="btn" disabled={busy || !name.trim()} onClick={make}>만들기</button>
         <button type="button" className="btn" disabled={busy} onClick={importFile}>가져오기</button>
       </div>
-      <p className="hint why-slot">{error || (busy ? '만드는 중입니다…' : !name.trim() ? '이름을 적으면 만들 수 있습니다. 가져오기는 .gpl이나 JSON 파일에서 이름과 색을 읽습니다.' : '만들면 편집 화면이 열립니다.')}</p>
+      <p className={error ? 'hint hint-warn why-slot' : 'hint why-slot'} role="status">{error || note || (busy ? '읽는 중입니다…' : !name.trim() ? '이름을 적으면 만들 수 있습니다. 가져오기는 .gpl이나 JSON 파일에서 이름과 색을 읽습니다.' : '만들면 편집 화면이 열립니다.')}</p>
     </section>
   )
 }

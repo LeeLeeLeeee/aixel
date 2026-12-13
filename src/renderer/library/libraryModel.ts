@@ -34,6 +34,25 @@ export function switchPick(form: NewAssetPick, to: { kind?: KindId; effectMode?:
   return next.kind === form.kind && next.effectMode === form.effectMode ? next : { ...next, name: '', request: '' }
 }
 
+/** W66 (At1-6): the name and request last typed for each kind (and effect way), by `pickKey`. */
+export type PickDrafts = Readonly<Record<string, { name: string; request: string }>>
+
+const pickKey = ({ kind, effectMode }: Pick<NewAssetPick, 'kind' | 'effectMode'>): string => kind === 'effect' ? `effect/${effectMode}` : kind
+
+/**
+ * W66 (At1-6): `switchPick`, but what was typed for the kind left is kept, and the kind come back to gets its own back.
+ * Text still never moves to another kind (M52-7).
+ */
+export function keepPick(form: NewAssetPick, to: { kind?: KindId; effectMode?: EffectMode }, drafts: PickDrafts): { pick: NewAssetPick; drafts: PickDrafts } {
+  const next = switchPick(form, to)
+  const from = pickKey(form)
+  const into = pickKey(next)
+  if (from === into) return { pick: next, drafts }
+  const kept = { ...drafts, [from]: { name: form.name, request: form.request } }
+  const saved = kept[into]
+  return { pick: saved ? { ...next, ...saved } : next, drafts: kept }
+}
+
 /** The new-asset form kept while the path editor is open (「선으로 모양 그리기」), read back once by the form on 「돌아가기」. */
 export const BACK_FORM_KEY = 'aixel.newAsset.backForm'
 

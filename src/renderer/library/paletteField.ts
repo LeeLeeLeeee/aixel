@@ -38,10 +38,14 @@ export function paletteOptions(profile: StageDefaults | null, palettes: PaletteL
   } else if (!linkedId && profile?.palette) {
     options.push({ value: PROFILE, label: `프로필 색 (${profile.palette.length}색)`, ref: undefined, colors: profile.palette, note: null, short: '프로필 색' })
   }
+  // W66 (At1-3): two palettes may share a name and version (an import keeps the file's name); those say their colors and use.
+  const named = (p: PaletteListItem): string => `${p.name} ${p.version}판`
+  const twice = new Set(palettes.filter((p, i) => palettes.findIndex((q) => named(q) === named(p)) !== i).map(named))
   for (const p of palettes) {
     if (p === linked) continue
-    options.push({ value: `lib:${p.paletteId}`, label: `${p.name} ${p.version}판`, ref: { paletteId: p.paletteId, version: p.version },
-      colors: p.colors, note: null, short: `팔레트 ${p.name} ${p.version}판` })
+    const label = twice.has(named(p)) ? `${named(p)} · ${p.colors.length}색 · 쓰는 에셋 ${p.assetCount}개` : named(p)
+    options.push({ value: `lib:${p.paletteId}`, label, ref: { paletteId: p.paletteId, version: p.version },
+      colors: p.colors, note: null, short: `팔레트 ${label}` })
   }
   for (const { name, version, propPalette } of props) {
     if (!version || !propPalette?.length) continue
@@ -56,8 +60,14 @@ export function paletteOptions(profile: StageDefaults | null, palettes: PaletteL
   return options
 }
 
-/** The picked option, or the default when the pick is gone (another profile, a removed palette): the profile's, else none. */
-export function pickedPalette(options: PaletteOption[], value: string | null): PaletteOption {
-  const find = (wanted: string) => options.find((o) => o.value === wanted)
-  return (value === null ? undefined : find(value)) ?? find(PROFILE) ?? options[options.length - 1]
+/**
+ * The picked option, or the default when the pick is gone (another profile, a removed palette): the profile's, else the
+ * one last picked for this game (W66 U16, `remembered`), else none.
+ */
+export function pickedPalette(options: PaletteOption[], value: string | null, remembered: string | null = null): PaletteOption {
+  const find = (wanted: string | null) => wanted === null ? undefined : options.find((o) => o.value === wanted)
+  return find(value) ?? find(PROFILE) ?? find(remembered) ?? options[options.length - 1]
 }
+
+/** W66 (U16): where the palette last picked for a game is kept, so the next new asset for it starts on that palette. */
+export const lastPaletteKey = (gameId: string): string => `aixel.newAsset.palette.${gameId}`

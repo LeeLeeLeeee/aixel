@@ -472,6 +472,15 @@ input.step-chips-type {
 .lib-state .chip {
   margin-bottom: 4px;
 }
+/* W66 (U9): the state line keeps its width; a long run line ends in … and shows whole on hover. */
+.lib-state-text {
+  max-width: 16em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 12px;
+  color: #a3a3a3;
+}
 .lib-side .hint, .lib-tab-panel .hint {
   margin-top: 6px;
 }
@@ -561,6 +570,10 @@ input.step-chips-type {
 .size-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .size-field { display: flex; flex-direction: column; gap: 2px; }
 .size-field .input { width: 100%; min-width: 0; }
+/* W66 (U4): the character's own height, then the folded board (그림판) under it. */
+.size-row-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.size-own { display: flex; flex-direction: column; gap: 4px; }
+.size-board > summary { cursor: pointer; font-size: 12px; }
 
 /* 내보내기 (M3) */
 .export-card {
@@ -787,6 +800,8 @@ input.step-chips-type {
 /* M26 팔레트: the library card and 「라이브러리 › 팔레트 › 이름」 */
 .pal-card { margin-top: 16px; }
 .pal-row { gap: 2px; padding: 4px 0; }
+/* W66 (U3): the button keeps its width when it asks for the second press, so the row does not move. */
+.pal-row .pal-remove { min-width: 10em; }
 .pal-strip { display: flex; width: 220px; height: 10px; border-radius: 2px; overflow: hidden; }
 .pal-strip span { flex: 1; min-width: 1px; }
 .pal-page { display: flex; flex-direction: column; gap: 16px; max-width: 980px; }
