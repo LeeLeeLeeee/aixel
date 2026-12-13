@@ -14,7 +14,7 @@ const idle: EditorKeyContext = {
 type Action = NonNullable<ReturnType<typeof resolveEditorKey>>['action']
 
 function press(key: string, modifiers: Partial<Omit<EditorKey, 'key'>> = {}, context: Partial<EditorKeyContext> = {}) {
-  return resolveEditorKey({ key, mod: false, shift: false, alt: false, ...modifiers }, { ...idle, ...context })
+  return resolveEditorKey({ key, mod: false, shift: false, altKey: false, ...modifiers }, { ...idle, ...context })
 }
 
 describe('editor shortcuts', () => {
@@ -23,7 +23,7 @@ describe('editor shortcuts', () => {
     ['ㅋ', 'KeyZ', true, false, { type: 'undo' }],
     ['ㅋ', 'KeyZ', true, true, { type: 'redo' }]
   ] as const)('uses the physical key %s / %s with Korean input', (key, code, mod, shift, action) => {
-    const event = { key, code, mod, shift, alt: false }
+    const event = { key, code, mod, shift, altKey: false }
     expect(resolveEditorKey(event, idle)?.action).toEqual(action)
   })
 
@@ -68,6 +68,15 @@ describe('editor shortcuts', () => {
     expect(press(key, modifiers)).toEqual(preventDefault ? { action, preventDefault: true } : { action })
   })
 
+  it('ignores Option combinations before running shortcuts or stopping playback', () => {
+    expect(shortcutKey({ key: 'ㅋ', code: 'KeyZ', altKey: true })).toBeNull()
+    expect(press('ㅋ', { code: 'KeyZ', mod: true, altKey: true })).toBeNull()
+    expect(press('Ï', { code: 'KeyF', shift: true, altKey: true }, { hasSelection: true })).toBeNull()
+    expect(press('d', { shift: true, altKey: true }, { playing: true })).toBeNull()
+    expect(press(',', { altKey: true }, { multipleCuts: true })).toBeNull()
+    expect(press('t', { altKey: true })).toBeNull()
+  })
+
   it('opens the help with the physical question mark key', () => {
     const slash = { code: 'Slash', shift: true }
     const show = { action: { type: 'showShortcuts' }, preventDefault: true }
@@ -99,8 +108,6 @@ describe('editor shortcuts', () => {
       expect(press(key, { mod: true }, playing)).toEqual({ action: { type: 'stopPlayback' }, preventDefault: true })
       expect(press(key, {}, playing)).toEqual({ action: { type: 'stopPlayback' }, preventDefault: true })
     }
-    expect(press('d', { shift: true, alt: true })).toBeNull()
-    expect(press('d', { shift: true, alt: true }, playing)?.action).toEqual({ type: 'stopPlayback' })
     expect(press('z', { mod: true }, { playing: true, comparing: true })?.action).toEqual({ type: 'stopPlayback' })
   })
 
@@ -120,12 +127,11 @@ describe('editor shortcuts', () => {
     expect(press('delete', {}, { hasSelection: true })?.action).toEqual({ type: 'clearArea' })
     expect(press('backspace', { shift: true }, { hasSelection: true })?.action).toEqual({ type: 'clearOutsideArea' })
     expect(press('.', {}, { multipleCuts: true })?.action).toEqual({ type: 'stepCut', step: 1 })
-    expect(press(',', { alt: true }, { multipleCuts: true })?.action).toEqual({ type: 'stepCut', step: -1 })
+    expect(press(',', {}, { multipleCuts: true })?.action).toEqual({ type: 'stepCut', step: -1 })
     expect(press('>', { code: 'Period', shift: true }, { multipleCuts: true })).toBeNull()
     expect(press('.')).toBeNull()
     expect(press('.', { mod: true }, { multipleCuts: true })).toBeNull()
     expect(press('p', { shift: true })).toBeNull()
-    expect(press('t', { alt: true })).toBeNull()
     expect(press('m', { mod: true })).toBeNull()
   })
 })

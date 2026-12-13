@@ -673,16 +673,14 @@ export function Editor({
     const onKey = (e: KeyboardEvent): void => {
       // Typing boxes, lists (the motion range), radios and the motion dialog keep their own keys; arrows there never
       // move cells. A ticked cut box does not, so tool keys still work right after ticking a cut.
-      if (e.defaultPrevented || shortcutsOpen || finishOpen || dither || typesText(e.target) || (e.target instanceof HTMLInputElement && e.target.type === 'radio')) return
-      // Option belongs to the part stack when editing a rig.
-      if (e.altKey && rigLayers) return
+      if (e.defaultPrevented || e.altKey || shortcutsOpen || finishOpen || dither || typesText(e.target) || (e.target instanceof HTMLInputElement && e.target.type === 'radio')) return
       // The held-down key that stopped the play repeats into nothing; a fresh press acts as usual.
       if (e.repeat && stopKey.current === shortcutKey(e)) {
         e.preventDefault()
         return
       }
       if (!e.repeat) stopKey.current = null
-      const decision = resolveEditorKey({ key: e.key, code: e.code, mod: e.metaKey || e.ctrlKey, shift: e.shiftKey, alt: e.altKey }, {
+      const decision = resolveEditorKey({ key: e.key, code: e.code, mod: e.metaKey || e.ctrlKey, shift: e.shiftKey, altKey: e.altKey }, {
         popup: pop?.kind ?? null,
         playing: playAt !== null,
         comparing: compare,
@@ -746,7 +744,7 @@ export function Editor({
     }
     window.addEventListener('keydown', onKey)
     const onKeyUp = (e: KeyboardEvent): void => {
-      if (shortcutKey(e) === stopKey.current) stopKey.current = null
+      if (shortcutKey({ key: e.key, code: e.code }) === stopKey.current) stopKey.current = null
     }
     const onBlur = (): void => {
       stopKey.current = null
@@ -1013,7 +1011,6 @@ export function Editor({
   return (
     <div className="app ed-app">
       <EditorHeader name={view.assetName} stage={view.stageLabel} onBack={onBack}>
-        <button type="button" className="ed-btn-sm" aria-haspopup="dialog" onClick={openShortcuts}>단축키</button>
         {onStage && isLayerPaintStage(target.stageId) ? (
           <>
             <span className="ed-state">고친 것은 [{putLabel}]를 눌러야 {tilePaint ? '움직임' : '레이어'}에 들어갑니다</span>
@@ -1061,6 +1058,7 @@ export function Editor({
             )}
           </>
         )}
+        <button type="button" className="ed-btn-sm" aria-haspopup="dialog" onClick={openShortcuts}>단축키</button>
       </EditorHeader>
       {shortcutsOpen ? (
         <ShortcutDialog multipleCuts={multipleCuts} rigLayers={rigLayers} mac={navigator.platform.startsWith('Mac')}

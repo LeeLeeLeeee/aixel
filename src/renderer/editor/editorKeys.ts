@@ -29,7 +29,7 @@ export interface EditorKey {
   code?: string
   mod: boolean
   shift: boolean
-  alt: boolean
+  altKey: boolean
 }
 
 export interface EditorKeyContext {
@@ -62,7 +62,6 @@ interface ShortcutRow {
   needs?: keyof ShortcutAvailability
   mod?: boolean
   shift?: boolean
-  alt?: boolean
 }
 
 interface KeyBinding extends ShortcutRow {
@@ -75,7 +74,7 @@ interface KeyBinding extends ShortcutRow {
   run: EditorKeyAction | ((key: EditorKey, state: EditorKeyContext) => EditorKeyAction | null)
 }
 
-const unmodified = { mod: false, shift: false, alt: false }
+const unmodified = { mod: false, shift: false }
 export const TOOL_LABELS: Record<DrawingTool, string> = {
   pencil: '연필', eraser: '지우개', picker: '스포이트', fill: '채우기', swap: '색 바꾸기', select: '사각형 선택'
 }
@@ -110,7 +109,7 @@ const bindings: KeyBinding[] = [
     help: { group: '편집·선택', label: '고른 영역 위아래로 뒤집기' } },
   { key: 'f', mod: false, shift: true, changesCells: true, run: { type: 'fillArea' },
     help: { group: '편집·선택', label: '고른 영역을 지금 색으로 채우기' } },
-  { key: 'd', mod: false, shift: true, changesCells: true, preventDefault: true, run: ({ alt }) => alt ? null : { type: 'dither' },
+  { key: 'd', mod: false, shift: true, changesCells: true, preventDefault: true, run: { type: 'dither' },
     help: { group: '편집·선택', label: '두 색 섞기 열기' } },
   ...arrows.map(({ key, dx, dy, direction }): KeyBinding => ({
     key, changesCells: 'arrow', preventDefault: true, run: ({ mod }) => mod ? null : { type: 'moveArea', dx, dy },
@@ -139,11 +138,10 @@ const keyNames: Record<string, string> = {
   escape: 'Esc', backspace: 'Backspace', delete: 'Delete', [PAN_KEY]: 'Space'
 }
 
-function displayKey(key: string, options: { mod?: boolean; shift?: boolean; alt?: boolean }, mac: boolean): string {
+function displayKey(key: string, options: { mod?: boolean; shift?: boolean }, mac: boolean): string {
   if (key === '/' && options.shift) return '?'
   return [
     options.mod && (mac ? '⌘' : 'Ctrl'),
-    options.alt && (mac ? 'Option' : 'Alt'),
     options.shift && 'Shift',
     key === RIG_LAYERS_KEY ? (mac ? 'Option' : 'Alt') : keyNames[key] ?? key.toUpperCase()
   ].filter(Boolean).join(' + ')
@@ -173,7 +171,6 @@ export function resolveEditorKey(key: EditorKey, state: EditorKeyContext): Edito
     (!state.popup || row.inPopup) &&
     (row.mod === undefined || row.mod === key.mod) &&
     (row.shift === undefined || row.shift === key.shift) &&
-    (row.alt === undefined || row.alt === key.alt) &&
     (!row.needs || state[row.needs]) &&
     (row.when?.(state) ?? true)
   )

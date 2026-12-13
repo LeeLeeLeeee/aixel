@@ -172,7 +172,7 @@ export function Canvas(props: Props): React.JSX.Element {
 
   useEffect(() => {
     const down = (e: KeyboardEvent): void => {
-      if (e.code !== PAN_KEY || e.defaultPrevented || typesText(e.target)) return
+      if (e.code !== PAN_KEY || e.altKey || e.defaultPrevented || typesText(e.target)) return
       // Space is reserved for panning here, even when a canvas toolbar button still has focus.
       e.preventDefault()
       setSpace(true)
@@ -181,7 +181,7 @@ export function Canvas(props: Props): React.JSX.Element {
       if (e.code !== PAN_KEY) return
       setSpace(false)
       // A focused checkbox or button acts on the key coming up; Space was the pan key here, so it does not.
-      if (!typesText(e.target)) e.preventDefault()
+      if (!e.altKey && !typesText(e.target)) e.preventDefault()
     }
     window.addEventListener('keydown', down)
     window.addEventListener('keyup', up)

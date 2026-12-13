@@ -125,7 +125,24 @@ test('editor draws, undoes, refuses a clashing edit and shows outside edits', as
     await page.mouse.click(8, 8)
     await expect(shortcuts).toBeHidden()
 
-    // Pick red, draw one cell at (0, 0).
+    // Escape dismisses the shortcuts dialog first and leaves the request open.
+    const requestButton = page.getByRole('button', { name: 'AI에게 다시 요청', exact: true })
+    const request = page.locator('.ed-run-form')
+    await requestButton.click()
+    await expect(request).toBeVisible()
+    await expect(requestButton).toBeFocused()
+    await page.keyboard.press('Shift+/')
+    await expect(shortcuts).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(shortcuts).toBeHidden()
+    await expect(request).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(request).toBeHidden()
+
+    const shortcutsPosition = await shortcutsButton.boundingBox()
+    const state = page.locator('.ed-state-short')
+    await expect(state).toContainText('작업본과 같음')
+    // Pick red, draw a line from (0, 0).
     await page.getByRole('button', { name: RED, exact: true }).click()
     const hit = page.locator('.ed-hit')
     const box = await hit.boundingBox()
@@ -139,6 +156,8 @@ test('editor draws, undoes, refuses a clashing edit and shows outside edits', as
     await page.mouse.up()
     await expect(page.locator('.ed-history-row')).toHaveCount(base + 1)
     await expect(page.locator('.ed-history-row').first()).toContainText('4칸')
+    await expect(state).toContainText('판 뒤로 고친 것 있음')
+    expect(await shortcutsButton.boundingBox()).toEqual(shortcutsPosition)
     await expect(page.locator('.ed-cursor')).toContainText('칸 (3, 0)')
 
     // The selected palette color outlines the new stroke as one undoable edit.
@@ -204,18 +223,23 @@ test('editor draws, undoes, refuses a clashing edit and shows outside edits', as
     await page.getByRole('button', { name: '다시 하기' }).click()
     await expect(page.locator('.ed-history-row')).toHaveCount(rows)
 
-    // Select the drawn line and move it one cell down with the arrow key: one more history entry.
+    // Option+Shift+F does not fill the red selection with green. Moving it is the only new edit.
+    await page.getByRole('button', { name: GREEN, exact: true }).click()
     await page.getByRole('button', { name: '사각형 선택' }).click()
     await page.mouse.move(...at(0, 0))
     await page.mouse.down()
     await page.mouse.move(...at(3, 0))
     await page.mouse.up()
     await expect(page.locator('.ed-sel')).toBeVisible()
+    await page.locator('body').dispatchEvent('keydown', { key: 'Ï', code: 'KeyF', altKey: true, shiftKey: true, bubbles: true })
+    await expect(page.locator('.ed-msg').filter({ hasText: '칸을 채웠습니다' })).toHaveCount(0)
     await page.keyboard.press('ArrowDown')
     await expect(page.locator('.ed-history-row')).toHaveCount(rows + 1)
     await expect(page.locator('.ed-history-row').first()).toContainText('손으로 고침')
     await page.keyboard.press('Escape')
     await page.getByRole('button', { name: '연필' }).click()
+
+    await page.getByRole('button', { name: palette.includes(DARK) ? DARK : GREEN, exact: true }).click()
 
     // A stroke keeps the cells it started on: an AI edit to one of them while the button is held is refused,
     // not painted over, even though the window re-read the AI edit before the button came up.
