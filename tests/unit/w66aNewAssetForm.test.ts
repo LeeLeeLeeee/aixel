@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { keepPick } from '../../src/renderer/library/libraryModel'
+import { batchEntries, keepPick } from '../../src/renderer/library/libraryModel'
 import { paletteOptions, pickedPalette } from '../../src/renderer/library/paletteField'
 import { boardForHeight, characterSizeProblem } from '../../src/shared/stageSetup'
 import { withSize } from '../../src/core/stages/character'
@@ -41,12 +41,14 @@ describe('W66a 새 에셋: 종류를 바꿨다 돌아오면 그 종류의 글이
 })
 
 describe('W66a 새 에셋 팔레트 (U16, At1-3)', () => {
-  it('프로필 팔레트가 없으면 그 게임에서 마지막에 고른 팔레트를 골라 둔다', () => {
-    const options = paletteOptions(null, [palette('a', '녹슨종탑', ['#000000', '#ffffff'])])
-    expect(pickedPalette(options, null).value).toBe('none')
-    expect(pickedPalette(options, null, 'lib:a').value).toBe('lib:a')
-    expect(pickedPalette(options, null, 'lib:gone').value).toBe('none')
-    expect(pickedPalette(options, 'none', 'lib:a').value).toBe('none')
+  it('프로필 팔레트가 없으면 그 게임에서 마지막에 고른 팔레트를, 그것도 없으면 가장 많이 쓰는 팔레트를 골라 둔다', () => {
+    const options = paletteOptions(null, [palette('a', '녹슨종탑', ['#000000', '#ffffff'], 1), palette('b', '던전', ['#000000', '#ffffff'], 4)])
+    expect(pickedPalette(options, null, null, true).value).toBe('lib:b')
+    expect(pickedPalette(options, null, 'lib:a', true).value).toBe('lib:a')
+    expect(pickedPalette(options, null, 'lib:gone', true).value).toBe('lib:b')
+    expect(pickedPalette(options, 'none', 'lib:a', true).value).toBe('none')
+    expect(pickedPalette(options, null, null, false).value).toBe('none')
+    expect(pickedPalette(paletteOptions(null, []), null, null, true).value).toBe('none')
   })
 
   it('이름과 판이 같은 팔레트는 색 수와 쓰는 에셋 수로 구별한다', () => {
@@ -106,5 +108,17 @@ describe('W66a 시안 요청 글의 시점 (runs.ts 덧붙임)', () => {
     }
     expect(await promptFor('q')).toMatch(/ · 쿼터뷰 · 키 48px/)
     expect(await promptFor('s')).toMatch(/ · 옆모습 · 키 48px/)
+  })
+})
+
+describe('W66a 여러 개 한꺼번에 (U6a)', () => {
+  const nameOf = (request: string) => request.split(' ')[0]
+  it('요청 글이 있는 줄만 차례로 만들고, 이름이 비면 요청 글에서 짓는다', () => {
+    const rows = [{ name: '', request: '녹 병정 창' }, { name: '', request: '' }, { name: '큰 추', request: ' 육중한 파수꾼 ' }]
+    expect(batchEntries(rows, nameOf)).toEqual({ entries: [{ name: '녹', request: '녹 병정 창' }, { name: '큰 추', request: '육중한 파수꾼' }], why: null })
+  })
+  it('이름만 있는 줄은 몇 번째 줄인지 말하고, 빈 표는 만들지 않는다', () => {
+    expect(batchEntries([{ name: '', request: '쥐' }, { name: '태엽 쥐', request: '' }], nameOf).why).toBe('2번째 줄 「태엽 쥐」에 요청 글을 적어 주세요.')
+    expect(batchEntries([{ name: '', request: ' ' }], nameOf)).toEqual({ entries: [], why: '표에 요청 글을 한 줄 이상 적어 주세요.' })
   })
 })

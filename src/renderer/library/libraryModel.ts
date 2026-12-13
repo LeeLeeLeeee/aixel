@@ -60,3 +60,27 @@ export const BACK_FORM_KEY = 'aixel.newAsset.backForm'
 export function forgetBackForm(): void {
   sessionStorage.removeItem(BACK_FORM_KEY)
 }
+
+/** W66 (U6a): one line of 「여러 개 한꺼번에」: a name (may be empty) and a request. */
+export interface BatchRow {
+  name: string
+  request: string
+}
+
+export const EMPTY_BATCH_ROW: BatchRow = { name: '', request: '' }
+
+/**
+ * W66 (U6a): the assets the table makes, in order: a line with no request is skipped when its name is empty too, and is a
+ * problem when only the name is there. An empty name is made from the request, as the one-asset form does.
+ */
+export function batchEntries(rows: readonly BatchRow[], nameOf: (request: string) => string): { entries: BatchRow[]; why: string | null } {
+  const entries: BatchRow[] = []
+  for (const [i, row] of rows.entries()) {
+    const request = row.request.trim()
+    const name = row.name.trim()
+    if (!request && !name) continue
+    if (!request) return { entries: [], why: `${i + 1}번째 줄 「${name}」에 요청 글을 적어 주세요.` }
+    entries.push({ name: name || nameOf(request), request })
+  }
+  return { entries, why: entries.length ? null : '표에 요청 글을 한 줄 이상 적어 주세요.' }
+}

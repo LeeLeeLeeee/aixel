@@ -574,6 +574,14 @@ input.step-chips-type {
 .size-row-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .size-own { display: flex; flex-direction: column; gap: 4px; }
 .size-board > summary { cursor: pointer; font-size: 12px; }
+/* W66 (U6a): 「여러 개 한꺼번에」 lines in the new-asset form. */
+.batch-rows { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
+.batch-table { width: 100%; border-collapse: collapse; }
+.batch-table th { text-align: left; font-weight: 500; color: #a3a3a3; font-size: 12px; padding: 2px 4px; }
+.batch-table td { padding: 2px 4px; }
+.batch-table td:first-child { width: 32%; }
+.batch-table .input { width: 100%; min-width: 0; }
+.batch-results { margin: 0; padding-left: 0; list-style: none; font-size: 12px; display: grid; gap: 4px; }
 
 /* 내보내기 (M3) */
 .export-card {
