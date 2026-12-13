@@ -9,6 +9,8 @@ import { motionButtonFor, taskActionKind, taskEntryStage, type TaskActionKind } 
 import type { StageScreenProps } from '../StageScreen'
 import { lastStoppedRun, stageRun, TASK_NAMES, taskActionWords, taskSub, workerLabel } from '../words'
 import { TaskAction } from './TaskAction'
+import { wordRo } from '../../../shared/korean'
+import { DesignTask } from './DesignTask'
 import { TaskRecords } from './TaskRecords'
 import { opensAfter, TaskStrip, type LaterCard } from './TaskStrip'
 import '../stage.css'
@@ -123,8 +125,8 @@ function TaskView(p: TaskScreenProps & { task: CharacterTaskView; frame: React.R
   const [message, setMessage] = useState<string | null>(p.note)
   useEffect(() => setMessage(p.note), [p.note])
   const [viewed, setViewed] = useState<number | null>(null)
-  // Set by the task bodies' 확정 (B6).
-  const [failed] = useState<string | null>(null)
+  // A 확정 that failed: the draft stays, and 「지금 할 일」 says so until the next try.
+  const [failed, setFailed] = useState<string | null>(null)
   const [restoreAsked, setRestoreAsked] = useState(false)
   const [busy, setBusy] = useState(false)
   const [recordPicture, setRecordPicture] = useState<{ label: string; src: string | null } | null>(null)
@@ -181,34 +183,67 @@ function TaskView(p: TaskScreenProps & { task: CharacterTaskView; frame: React.R
   const before = !recordPicture && !viewingOld && representative?.draft && latest ? { name: `${TASK_NAMES[taskId]} ${latest.representative.version}판`, src: latest.representative.preview } : null
   const diff = useTaskDiff(before?.src ?? null, after.src)
   const checks = useTaskChecks({ root, stage: representative ?? view.stages[0], graph: view.graph, runs, setMessage, onSettingsSaved: p.reload })
+  const head = (
+    <>
+      <div className="task-head">
+        <h1>{TASK_NAMES[taskId]}</h1>
+        <span className="hint">{taskSub(task)}</span>
+      </div>
+      <p className="task-message" role="status">{message}</p>
+    </>
+  )
+  const records = (
+    <TaskRecords task={task} stages={view.stages} labels={labels} shown={shown} viewing={viewed}
+      onView={(stageId, version, src) => setRecordPicture({ src, label: `${labels.get(stageId) ?? stageId} ${version === null ? '작업본' : `${version}판`}` })}
+      onViewVersion={(version) => {
+        setRecordPicture(null)
+        setRestoreAsked(false)
+        setViewed(version)
+      }} />
+  )
+  const nextTask = view.tasks[view.tasks.findIndex(({ id }) => id === taskId) + 1] ?? null
+  const action = (bodyButtons: React.ReactNode, bodyText: string | null = null): React.JSX.Element => (
+    <TaskAction chip={words.chip} title={words.title} text={kind === 'confirm' || kind === 'todo' ? bodyText ?? words.text : words.text}>
+      {kind === 'old-version' ? buttons : (
+        <>
+          {kind === 'done' && nextTask ? <button type="button" className="btn btn-primary" onClick={() => p.onStage(taskEntryStage(nextTask, view.stages))}>{TASK_NAMES[nextTask.id]}{wordRo(TASK_NAMES[nextTask.id])}</button> : null}
+          {bodyButtons}
+        </>
+      )}
+    </TaskAction>
+  )
+  const side = (
+    <>
+      <CharacterTodos todos={todos} runs={runs} hereTitle="이 일에서 할 일" doneWords="이 일에서 할 일은 끝났습니다." onOpen={p.onTodo} />
+      <InnerStages task={task} labels={labels} onClassic={p.onClassic} />
+    </>
+  )
+  if (taskId === 'design' && representative && !viewingOld && !recordPicture) {
+    return (
+      <div className="app task-screen" data-method={view.graph.method}>
+        {frame}
+        <DesignTask root={root} assetId={assetId} stage={representative} task={task} runs={runs} setMessage={setMessage}
+          setFailed={setFailed} reload={p.reload} busy={busy} setBusy={setBusy} head={head} action={action} records={records} side={side} />
+      </div>
+    )
+  }
   return (
     <div className="app task-screen" data-method={view.graph.method}>
       {frame}
       <div className="task-body">
         <main className="task-main">
-          <div className="task-head">
-            <h1>{TASK_NAMES[taskId]}</h1>
-            <span className="hint">{taskSub(task)}</span>
-          </div>
-          <p className="task-message" role="status">{message}</p>
+          {head}
           <div className="task-picture">
             <TaskPicture compare={compare} before={before?.src ?? null} after={after.src} beforeName={before?.name ?? ''} afterName={after.name} diff={diff} marks={checks.marks} />
           </div>
           <TaskCompareBar compare={compare} missing={before ? null : '비교할 그림이 없습니다. 확정한 판과 다른 작업본이 생기면 켜집니다.'} />
           <p className="hint task-compare-line">{before ? compareLine(compare.mode, before.name, after.name, diff?.length ?? null) : ''}</p>
           {checks.node}
-          <TaskRecords task={task} stages={view.stages} labels={labels} shown={shown} viewing={viewed}
-            onView={(stageId, version, src) => setRecordPicture({ src, label: `${labels.get(stageId) ?? stageId} ${version === null ? '작업본' : `${version}판`}` })}
-            onViewVersion={(version) => {
-              setRecordPicture(null)
-              setRestoreAsked(false)
-              setViewed(version)
-            }} />
+          {records}
         </main>
         <aside className="task-side">
-          <TaskAction chip={words.chip} title={words.title} text={words.text}>{buttons}</TaskAction>
-          <CharacterTodos todos={todos} runs={runs} hereTitle="이 일에서 할 일" doneWords="이 일에서 할 일은 끝났습니다." onOpen={p.onTodo} />
-          <InnerStages task={task} labels={labels} onClassic={p.onClassic} />
+          {action(null)}
+          {side}
         </aside>
       </div>
     </div>
