@@ -31,7 +31,8 @@ const rig = (frameId: string, rebuildCuts: string[]): Parameters<typeof RigPanel
     rebuildWhy: null, turnWhy: null, structureWhy: null
   } satisfies EditorRig,
   frameId, selected: null, onSelect: vi.fn(), onHoverPart: vi.fn(), onFocusPart: vi.fn(), rigActive: true, bone: null, onBone: vi.fn(),
-  turn: { images: null, text: null }, paintColor: null, scope: 'frame', onScope: vi.fn(), orderChanged: false, act: vi.fn(), onNote: vi.fn()
+  turn: { images: null, text: null }, paintColor: null, scope: 'frame', onScope: vi.fn(), orderChanged: false, act: vi.fn(), onNote: vi.fn(),
+    range: { mode: 'part', setMode: vi.fn(), strength: 50, setStrength: vi.fn() }
 })
 
 const button = (markup: string, name: string): string => markup.match(new RegExp(`<button[^>]*>${name}</button>`))?.[0] ?? ''

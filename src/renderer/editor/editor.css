@@ -1896,3 +1896,41 @@
 .ed-layer-opacity p {
   margin: 0;
 }
+/* W70b 부위 범위 보기: the part colour choice and strength over the part tree, and the colour dot by each name. */
+.ed-rig-range {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 6px;
+}
+.ed-rig-range-seg {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+.ed-rig-range-seg button[aria-pressed='true'] {
+  background: #e5e5e5;
+  color: #171717;
+}
+.ed-rig-dot {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 6px;
+  border-radius: 2px;
+  vertical-align: -1px;
+}
+/* W70b 부위 범위 보기: the parts under the pointer, beside it. */
+.ed-pointer-tag {
+  position: absolute;
+  z-index: 21;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: rgba(0, 0, 0, 0.85);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  pointer-events: none;
+}

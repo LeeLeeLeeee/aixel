@@ -5,6 +5,8 @@ import { usualPivot } from '../../shared/partNames'
 import { shapeCopyName } from '../../shared/rig'
 import { TurnRow, type TurnState } from './TurnPreview'
 import { RigHandles } from './RigHandles'
+import { OpacityControl } from '../common/OpacityControl'
+import { partColor, type RangeMode } from './partRange'
 
 interface Props {
   rig: EditorRig
@@ -25,6 +27,35 @@ interface Props {
   orderChanged: boolean
   act: (action: EditorAction) => void
   onNote: (text: string) => void
+  /** W70b 부위 범위 보기: 끔, 고른 부위, 부위 색 모두 보기, and how strong the colour is. */
+  range: { mode: RangeMode; setMode: (mode: RangeMode) => void; strength: number; setStrength: (value: number) => void }
+}
+
+const RANGE_WORDS: { mode: RangeMode; text: string }[] = [
+  { mode: 'none', text: '끔' },
+  { mode: 'part', text: '고른 부위' },
+  { mode: 'all', text: '부위 색 모두 보기' }
+]
+
+/**
+ * W70b 부위 범위 보기: where the parts reach. 고른 부위 takes in the old 「부위 칸 보기」 (the chosen part whole, the rest
+ * faint) and, on the rig, 「가려진 곳 보기」 (its hidden cells drawn out); 모두 보기 shows the stage picture's colours.
+ */
+function RangeRow({ range }: { range: Props['range'] }): React.JSX.Element {
+  return (
+    <div className="ed-rig-range">
+      <div className="ed-rig-range-seg" role="group" aria-label="부위 색">
+        <span className="dim-text">부위 색</span>
+        {RANGE_WORDS.map(({ mode, text }) => (
+          <button key={mode} type="button" className="ed-btn-sm" aria-pressed={range.mode === mode} onClick={() => range.setMode(mode)}>{text}</button>
+        ))}
+      </div>
+      <OpacityControl label={range.mode === 'all' ? '부위 색 진하기' : '다른 부위 진하기'} value={range.strength} onChange={range.setStrength} visible={range.mode !== 'none'} />
+      <p className="dim-text ed-layer-why">{range.mode === 'all'
+        ? '부위마다 단계 화면과 같은 색을 덧칠합니다. 고른 부위는 둘레 선, 가려진 칸은 점선'
+        : '고른 부위는 제 색에 둘레 선. 다른 부위에 가려진 칸은 그 위로 꺼내 점선으로 묶습니다. 겹친 칸은 부위 고르기로 다시 누르면 아래 부위'}</p>
+    </div>
+  )
 }
 
 /** Shown while a plain or fx layer is active: the part values stay in view but cannot change the rig. */
@@ -54,6 +85,7 @@ export function RigPanel(props: Props): React.JSX.Element {
           <h2>부위 {rig.parts.length}</h2>
           <span className="dim-text">{STAGE_WORDS[rig.stage]} · {props.rigActive ? '자식 부위는 부모 아래에 들여 씀' : '다른 레이어를 고치는 중'}</span>
         </div>
+        {rig.stage === 'parts' || rig.stage === 'motion' ? <RangeRow range={props.range} /> : null}
         <ul className="ed-rig-tree">
           {rig.parts.map((part) => {
             const on = props.rigActive && part.id === selected?.id
@@ -74,7 +106,7 @@ export function RigPanel(props: Props): React.JSX.Element {
                   onFocus={() => props.onFocusPart(part.id)}
                   onBlur={() => props.onFocusPart(null)}
                 >
-                  <span>{part.name}</span>
+                  <span><span aria-hidden="true" className="ed-rig-dot" style={{ background: partColor(part, rig) }} />{part.name}</span>
                   <span className="ed-layer-note">{on
                     ? <>{part.placed ? null : '이 컷에 없음 · '}<span style={{ background: '#115e59', color: '#f0fdfa', padding: '2px 6px', borderRadius: 4 }}>고른 부위</span></>
                     : part.placed ? '보임' : '이 컷에 없음'}</span>

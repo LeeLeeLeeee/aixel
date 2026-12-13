@@ -30,7 +30,13 @@ interface Props {
   onion?: { cells: (string | null)[]; tint: string }[] | null
   onionOpacity?: number
   /** M5 rig: these cells drawn at full strength over a faint picture, with a label in the corner. */
-  focus?: { cells: (string | null)[]; label: string } | null
+  focus?: { cells: (string | null)[]; label: string; faint?: number } | null
+  /** W70b 부위 범위 보기: the chosen part's cells under other parts, drawn out over them at `alpha`. */
+  pulled?: { cells: (string | null)[]; alpha: number } | null
+  /** W70b: lines round cell groups (the chosen part solid, its hidden cells dashed, the part under the pointer white). */
+  outlines?: { cells: number[]; color: string; dashed: boolean }[] | null
+  /** W70b: the parts on the cell under the pointer, front first, shown beside the pointer. */
+  pointerTag?: string | null
   /** M5 rig: dots on cells (anchors, joints); a strong one is orange and labelled. */
   points?: { x: number; y: number; label: string | null; strong: boolean }[]
   /** Interaction layers live above the drawing hit area and stay within the picture. */
@@ -52,7 +58,11 @@ interface Props {
   compareControls?: React.ReactNode
   /** W70b 레이어 투명도: each layer's view opacity, 0–100. */
   layerOpacity?: (layer: EditorLayer) => number
-  /** W70b: the stroke being drawn on a see-through layer, drawn whole on top while the pointer is down. */
+  /** W70b 부위 범위 보기: part colours washed over cells, each at its own strength. */
+  wash?: { index: number; color: string; alpha: number }[] | null
+  /** W70b: 「지금 부위: 왼 위팔 · 보이는 칸 34 · 가려진 칸 12」 over the picture, in the part and motion editors. */
+  partLine?: string | null
+  /** W70b: the stroke being drawn on a see-through or washed picture, drawn whole on top while the pointer is down. */
   strokeOnTop?: { x: number; y: number; after: string | null }[] | null
 }
 
@@ -76,6 +86,36 @@ function tintedCanvas(width: number, height: number, cells: (string | null)[], t
   ctx.fillRect(0, 0, width, height)
   byTint.set(tint, canvas)
   return canvas
+}
+
+/**
+ * W70b 부위 범위 보기: a line along the outer edges of a group of cells, dark under the colour so it shows on light
+ * and dark pictures alike. Dashed for the cells under other parts.
+ */
+function drawOutline(ctx: CanvasRenderingContext2D, rim: { cells: number[]; color: string; dashed: boolean }, columns: number, zoom: number): void {
+  if (!rim.cells.length) return
+  const inside = new Set(rim.cells)
+  const path = new Path2D()
+  for (const i of rim.cells) {
+    const x = (i % columns) * zoom
+    const y = Math.floor(i / columns) * zoom
+    const col = i % columns
+    if (!inside.has(i - columns)) { path.moveTo(x, y); path.lineTo(x + zoom, y) }
+    if (!inside.has(i + columns)) { path.moveTo(x, y + zoom); path.lineTo(x + zoom, y + zoom) }
+    if (col === 0 || !inside.has(i - 1)) { path.moveTo(x, y); path.lineTo(x, y + zoom) }
+    if (col === columns - 1 || !inside.has(i + 1)) { path.moveTo(x + zoom, y); path.lineTo(x + zoom, y + zoom) }
+  }
+  const dash = rim.dashed ? [Math.max(2, zoom / 3), Math.max(2, zoom / 4)] : []
+  ctx.save()
+  ctx.lineCap = 'square'
+  ctx.setLineDash(dash)
+  ctx.strokeStyle = 'rgba(0, 0, 0, 0.8)'
+  ctx.lineWidth = zoom >= 8 ? 4 : 3
+  ctx.stroke(path)
+  ctx.strokeStyle = rim.color
+  ctx.lineWidth = zoom >= 8 ? 2 : 1.5
+  ctx.stroke(path)
+  ctx.restore()
 }
 
 export interface CanvasPreview {
@@ -132,15 +172,25 @@ export function Canvas(props: Props): React.JSX.Element {
     for (const { cells, tint } of props.onion ?? []) ctx.drawImage(tintedCanvas(view.width, view.height, cells, tint), 0, 0, width, height)
     const opacity = props.onion?.length ? (props.onionOpacity ?? 50) / 100 : 1
     if (props.focus) {
-      ctx.globalAlpha = opacity * 0.3
+      ctx.globalAlpha = opacity * (props.focus.faint ?? 0.3)
       ctx.drawImage(one, 0, 0, width, height)
       ctx.globalAlpha = opacity
       ctx.drawImage(cellsCanvas(view.width, view.height, props.focus.cells), 0, 0, width, height)
+      if (props.pulled) {
+        ctx.globalAlpha = opacity * props.pulled.alpha
+        ctx.drawImage(cellsCanvas(view.width, view.height, props.pulled.cells), 0, 0, width, height)
+      }
     } else {
       ctx.globalAlpha = opacity
       ctx.drawImage(one, 0, 0, width, height)
     }
+    for (const { index, color, alpha } of props.wash ?? []) {
+      ctx.globalAlpha = alpha
+      ctx.fillStyle = color
+      ctx.fillRect(index % view.width * zoom, Math.floor(index / view.width) * zoom, zoom, zoom)
+    }
     ctx.globalAlpha = 1
+    for (const rim of props.outlines ?? []) drawOutline(ctx, rim, view.width, zoom)
     for (const c of props.strokeOnTop ?? []) {
       if (c.after === null) continue
       ctx.fillStyle = c.after
@@ -178,7 +228,7 @@ export function Canvas(props: Props): React.JSX.Element {
     }
   }, [view, layers, zoom, width, height, props.grid, props.fadeAbove, props.onion?.[0]?.cells, props.onion?.[0]?.tint, props.onion?.[1]?.cells, props.onion?.[1]?.tint, props.onionOpacity, props.focus,
     props.compare, props.underlayView, props.underlayOpacity, props.underlayDiff, props.preview, props.playCells,
-    props.layerOpacity, props.strokeOnTop])
+    props.layerOpacity, props.strokeOnTop, props.wash, props.pulled, props.outlines])
 
   // 「그 칸 보기」: after the zoom has taken effect (set in the same render), the area's middle goes to the middle of the
   // space above the drawer. Only a new press scrolls; zooming or panning afterwards stays where the person puts it.
@@ -373,10 +423,17 @@ export function Canvas(props: Props): React.JSX.Element {
             const color = props.paintSource(inside.x, inside.y)
             return <span aria-label={`밑바탕 색 ${color ?? '투명'}`} style={{ position: 'absolute', pointerEvents: 'none', left: (flip ? view.width - 1 - inside.x : inside.x) * zoom + zoom + 3, top: inside.y * zoom, width: 14, height: 14, background: color ?? 'transparent', border: '1px solid white', boxShadow: '0 0 0 1px black', zIndex: 20 }} />
           })() : null}
+          {inside && props.pointerTag && !props.compare ? (() => {
+            // W70b: beside the pointer, on the side with room, so the name never sits under the cell being looked at.
+            const x = flip ? view.width - 1 - inside.x : inside.x
+            const right = x < view.width / 2
+            const gap = props.paintSource ? 22 : 6
+            return <span className="ed-pointer-tag" role="status" style={right ? { left: x * zoom + zoom + gap, top: inside.y * zoom + zoom } : { right: width - x * zoom + gap, top: inside.y * zoom + zoom }}>{props.pointerTag}</span>
+          })() : null}
         </div>
       </div>
       <div className="ed-compare-controls">{props.compareControls}</div>
-      {props.focus && !props.compare ? <span className="ed-focus-tag">{props.focus.label}</span> : null}
+      {(props.partLine ?? props.focus?.label) && !props.compare ? <span className="ed-focus-tag" role="status">{props.partLine ?? props.focus?.label}</span> : null}
       {props.underlayDiff?.length ? <span className="ed-underlay-tag" role="status">밑바탕과 다른 칸 {props.underlayDiff.length}개</span> : null}
       <span className="ed-cursor mono">
         {inside ? `칸 (${inside.x}, ${inside.y}) · ${seen ?? '투명'}` : '칸 밖'}

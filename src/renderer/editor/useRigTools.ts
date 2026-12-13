@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { Point } from '../../core/methods/pixel/tools'
 import type { EditorAction, EditorRigJoint, EditorView } from '../../shared/editor'
 import { jointIndexAt } from './RigHandles'
+import { nextPartAt, partsAt, RANGE_STRENGTH, type RangeMode } from './partRange'
 
 export type RigTool = 'part' | 'anchor' | 'pivot' | 'move' | 'joint'
 
@@ -15,13 +16,16 @@ export function useRigTools({ view, zoom, flip, act, setNote, initialPartId }: {
 }) {
   const [partId, setPartId] = useState<string | null>(initialPartId ?? null)
   const [boneId, setBoneId] = useState<string | null>(null)
-  const [ownerView, setOwnerView] = useState(false)
+  // W70b 부위 범위 보기: on by default in the part stage; null until the person picks.
+  const [pickedRange, setRange] = useState<RangeMode | null>(null)
+  const [rangeStrength, setRangeStrength] = useState(RANGE_STRENGTH)
   const [pointView, setPointView] = useState(true)
   const [orderScope, setOrderScope] = useState<'frame' | 'all'>('frame')
   const [jointDrag, setJointDrag] = useState<EditorRigJoint | null>(null)
   const moving = useRef<Map<string, Point>>(new Map())
   const rig = view?.rig ?? null
   const part = rig?.parts.find((p) => p.id === partId) ?? null
+  const rangeMode: RangeMode = pickedRange ?? (rig?.stage === 'parts' ? 'part' : 'none')
 
   useEffect(() => {
     if (rig && !rig.parts.some((p) => p.id === partId)) setPartId(rig.parts[0]?.id ?? null)
@@ -32,9 +36,12 @@ export function useRigTools({ view, zoom, flip, act, setNote, initialPartId }: {
     const owner = rig.owners[cell.y * view.width + cell.x] ?? null
     if (tool === 'part') {
       if (kind !== 'down') return
-      if (!owner) return setNote({ text: '이 칸은 어느 부위에도 없습니다', refused: false })
-      setPartId(owner)
-      return setNote({ text: `${rig.parts.find((p) => p.id === owner)?.name ?? owner} 고름`, refused: false })
+      // W70b 부위 범위 보기: on a cell where parts lie over each other, pressing again picks the next one down.
+      const stack = partsAt(rig, cell.y * view.width + cell.x)
+      const picked = nextPartAt(stack, partId)
+      if (!picked) return setNote({ text: '이 칸은 어느 부위에도 없습니다', refused: false })
+      setPartId(picked.id)
+      return setNote({ text: `${picked.name} 고름`, refused: false })
     }
     if (tool === 'anchor' || tool === 'pivot') {
       if (kind !== 'down') return
@@ -67,7 +74,7 @@ export function useRigTools({ view, zoom, flip, act, setNote, initialPartId }: {
   }
 
   return {
-    rig, part, setPartId, boneId, setBoneId, ownerView, setOwnerView, pointView, setPointView,
+    rig, part, setPartId, boneId, setBoneId, rangeMode, setRange, rangeStrength, setRangeStrength, pointView, setPointView,
     orderScope, setOrderScope, jointDrag, onRigCell
   }
 }
