@@ -366,7 +366,8 @@ function PoseSection(props: Props): React.JSX.Element {
         <h2>이 컷의 자세</h2>
         <span className="dim-text">{rig.pose ? '관절마다 도는 각도(도)' : '이 컷에는 아직 자세가 없습니다'}</span>
       </div>
-      <fieldset className="ed-rig-lock" disabled={!props.rigActive}>
+      {/* W71: on a drawn motion the 「그린 컷」 is the layer usually chosen; a bone button chooses the 자세 그림 itself. */}
+      <fieldset className="ed-rig-lock" disabled={!props.rigActive && !props.draw}>
       <dl className="ed-rig-facts">
         {rig.bones.map((bone) => (
           <span key={bone} style={{ display: 'contents' }}>
