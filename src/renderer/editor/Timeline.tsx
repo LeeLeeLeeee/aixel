@@ -106,15 +106,12 @@ export function Timeline({ view, checked, onChecked, act, onNote, onRedoCuts, ai
   const numbers = (ids: string[]): string => ids.map((id) => view.frames.findIndex((f) => f.id === id) + 1).join(', ')
   const redoWhy = !onRedoCuts ? '고른 컷만 다시 요청은 동작, 자세, 프레임 단계에서 합니다' : checked.length === 0 ? '컷 오른쪽 위 네모로 고르세요'
     : view.firstCutWhy && checked.includes(view.frames[0]?.id) ? view.firstCutWhy : null
-  const structureWhy = view.rig?.structureWhy ?? view.cutsWhy ?? null
+  const motionStructureWhy = view.rig?.structureWhy ?? null
+  const structureWhy = motionStructureWhy ?? view.cutsWhy
   const deleteWhy = structureWhy ?? (view.frames.length === 1 ? '마지막 한 컷은 지울 수 없습니다' : null)
   const moveWhy = structureWhy ?? (view.frames.length === 1 ? '컷이 하나라 옮길 수 없습니다' : current === 0 ? '첫 컷이라 앞으로 옮길 수 없습니다' : current === view.frames.length - 1 ? '끝 컷이라 뒤로 옮길 수 없습니다' : null)
-  /**
-   * W70b 28번: the reasons go with their buttons. The five cut-count and cut-order buttons share one line (one reason
-   * when the motion's plan holds them all); 이 컷 되돌리기 has its own beside it.
-   */
-  const structureLine = structureWhy ? `복제·삭제·옮기기·빈 컷 추가 · ${structureWhy}`
-    : [deleteWhy, moveWhy].filter((w): w is string => w !== null).join(' · ')
+  const structureLine = motionStructureWhy ?? (structureWhy ? `복제·삭제·옮기기·빈 컷 추가 · ${structureWhy}`
+    : [deleteWhy, moveWhy].filter((w): w is string => w !== null).join(' · '))
   const picked = checked.length > 0 && onRedoCuts ? `${checked.length}컷 고름 · ${numbers(checked)}` : ''
   const redoLine = `${[picked, redoWhy, view.tagsWhy].filter(Boolean).join(' · ')}${aiCuts ? ` · AI가 고치는 컷 ${numbers(aiCuts)}, 그 실행은 다른 컷을 못 고침` : ''}`
 
@@ -211,29 +208,31 @@ export function Timeline({ view, checked, onChecked, act, onNote, onRedoCuts, ai
           <strong className="ed-tl-cut-title">편집 중인 컷 · {current + 1}{cut.rigOrderChanged ? ' · 순서 바꿈' : ''}</strong>
           {view.drawn ? <span className="ed-tl-chipline" title={drawnCut ? drawnCutWords(drawnCut) : undefined}>{drawnCut ? drawnCutWords(drawnCut) : ''}</span> : null}
         </div>
-        <div className="ed-tl-actions">
-          <button type="button" className="btn btn-sm" disabled={structureWhy !== null} title={structureWhy ?? undefined} onClick={() => act({ type: 'duplicateFrame', frameId: view.frameId })}>
-            복제
-          </button>
-          <button type="button" className="btn btn-sm" disabled={deleteWhy !== null} title={deleteWhy ?? undefined} onClick={() => act({ type: 'deleteFrame', frameId: view.frameId })}>
-            삭제
-          </button>
-          <button type="button" className="btn btn-sm" disabled={structureWhy !== null || current === 0} title={structureWhy ?? (current === 0 ? '첫 컷입니다' : undefined)} onClick={() => act({ type: 'moveFrame', frameId: view.frameId, toIndex: current - 1 })}>
-            ← 앞으로
-          </button>
-          <button
-            type="button"
-            className="btn btn-sm"
-            disabled={structureWhy !== null || current === view.frames.length - 1}
-            title={structureWhy ?? (current === view.frames.length - 1 ? '끝 컷입니다' : undefined)}
-            onClick={() => act({ type: 'moveFrame', frameId: view.frameId, toIndex: current + 1 })}
-          >
-            뒤로 →
-          </button>
-          <button type="button" className="btn btn-sm" disabled={structureWhy !== null} title={structureWhy ?? undefined} onClick={() => act({ type: 'addFrame', after: view.frameId })}>
-            빈 컷 추가
-          </button>
-        </div>
+        {motionStructureWhy === null ? (
+          <div className="ed-tl-actions">
+            <button type="button" className="btn btn-sm" disabled={structureWhy !== null} title={structureWhy ?? undefined} onClick={() => act({ type: 'duplicateFrame', frameId: view.frameId })}>
+              복제
+            </button>
+            <button type="button" className="btn btn-sm" disabled={deleteWhy !== null} title={deleteWhy ?? undefined} onClick={() => act({ type: 'deleteFrame', frameId: view.frameId })}>
+              삭제
+            </button>
+            <button type="button" className="btn btn-sm" disabled={structureWhy !== null || current === 0} title={structureWhy ?? (current === 0 ? '첫 컷입니다' : undefined)} onClick={() => act({ type: 'moveFrame', frameId: view.frameId, toIndex: current - 1 })}>
+              ← 앞으로
+            </button>
+            <button
+              type="button"
+              className="btn btn-sm"
+              disabled={structureWhy !== null || current === view.frames.length - 1}
+              title={structureWhy ?? (current === view.frames.length - 1 ? '끝 컷입니다' : undefined)}
+              onClick={() => act({ type: 'moveFrame', frameId: view.frameId, toIndex: current + 1 })}
+            >
+              뒤로 →
+            </button>
+            <button type="button" className="btn btn-sm" disabled={structureWhy !== null} title={structureWhy ?? undefined} onClick={() => act({ type: 'addFrame', after: view.frameId })}>
+              빈 컷 추가
+            </button>
+          </div>
+        ) : null}
         <span className="dim-text ed-tl-why" title={structureLine}>
           {structureLine}
         </span>

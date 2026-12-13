@@ -107,6 +107,12 @@ test('W71 편집기: 자세 손잡이 → 「자세가 바뀜」 → 「이 자�
       const cut = page.locator('.ed-tl-cutbox').first()
       const chip = cut.locator('.ed-tl-chip')
       await expect(chip).toHaveText(/^(그림|기준 그대로)$/, { timeout: 60_000 })
+      const timeline = page.locator('.ed-timeline')
+      await expect(timeline.getByText('캐릭터 동작의 컷 수와 순서는 동작 화면의 컷 계획을 따릅니다', { exact: true })).toBeVisible()
+      for (const name of ['복제', '삭제', '← 앞으로', '뒤로 →', '빈 컷 추가']) {
+        await expect(timeline.getByRole('button', { name, exact: true })).toHaveCount(0)
+      }
+      await expect(timeline.getByRole('button', { name: '이 컷 되돌리기' })).toBeVisible()
       const line = page.locator('.ed-tl-chipline')
       const firstWords = await chip.textContent()
       const layers = page.locator('.ed-layers')
