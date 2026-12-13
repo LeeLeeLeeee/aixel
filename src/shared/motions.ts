@@ -538,9 +538,9 @@ export interface AixelMotionsApi {
   rebuildOld(target: AssetTarget, worker: RunWorker): Promise<void>
   /** W71 「새로 그리기로 바꾸기」: a motion made by turning parts becomes a drawn one (one edit; undo takes it back).
    * Optional until 묶음 C wires the main and preload side. */
-  switchPicture?(target: StageTarget, seenDraftHash: string | null): Promise<MotionView>
+  switchPicture(target: StageTarget, seenDraftHash: string | null): Promise<MotionView>
   /** W71 「짓기 멈추기」: cancels the press's running run and starts no next direction. Optional until 묶음 C wires it. */
-  stopPick?(target: AssetTarget, name: string): Promise<void>
+  stopPick(target: AssetTarget, name: string): Promise<void>
 }
 
 /** W56a: the app's own build of a 기본 동작 (no AI before it: its 자세 검토 runs after the cuts are taken, as a note). */

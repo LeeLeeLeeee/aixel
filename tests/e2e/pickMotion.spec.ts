@@ -6,24 +6,43 @@ import { openAsset } from '../../src/core/asset'
 import { createLibrary, openLibrary } from '../../src/core/library'
 import { actLibraryDoc, addLibraryMotion, libraryVersions, listMannequinLibrary, openLibraryDoc, readLibraryVersion } from '../../src/core/mannequinLibrary'
 import { registerBuiltinMethods } from '../../src/core/methods'
+import type { CellsChange } from '../../src/core/methods/pixel/cells'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { modelPlan } from '../../src/core/methods/pixel/modelPose'
 import { findRigLayer } from '../../src/core/methods/pixel/rigChanges'
+import { decodePng, pixelAt } from '../../src/core/png'
 import { documentHash, StageStore } from '../../src/core/stage'
-import { findMotions, readMotion } from '../../src/core/stages/motions'
+import { createModelMotion } from '../../src/core/stages/modelMotion'
+import { acceptMotion, prepareMotionRun, runHoldMotion } from '../../src/core/stages/motionRuns'
+import { findMotions, openMotion, readMotion } from '../../src/core/stages/motions'
+import { TEMPLATE_BUILD } from '../../src/shared/motions'
 import type { MotionDoc } from '../../src/shared/mannequinMotion'
 import { basisOf, clampValue, defaultValues, TEMPLATE_VERSION, templateById, templateMotion } from '../../src/shared/motionTemplates'
 import { quarterBiped } from '../fixtures/quarterBiped'
 
 // M11d-2 「동작 고르기」 on a quarter-view biped drawn in two directions (se, ne): pick a 동작 틀, slide 보폭, try one
 // cut, then 「이 캐릭터에 짓기」 builds both directions in one press. The preview and the main buttons stay where they
-// are at 900 and 1440 wide while picking, playing, an error arriving and a cut being tried. W56a: the 기본 동작 is
-// built by the app in both directions without waiting on Codex; the stand-in Codex's 「no」 after it is only a note.
+// are at 900 and 1440 wide while picking, playing, an error arriving and a cut being tried. W71: the app builds the
+// 기본 동작's pose pictures; the stand-in Codex draws the cuts from those pictures.
 // 리뷰 고침, with a motion a person keyed (its pose review comes first): the stand-in Codex passes the first pose
 // review and then is logged out, so the press stops on the second direction with the run's account and where to log
 // in; after logging in and opening the app again, 「이어서 짓기」 builds only that direction. AIXEL_E2E_SHOTS: save screenshots.
 const pythonPath = process.env.AIXEL_TEST_PYTHON
 test.skip(!pythonPath, 'AIXEL_TEST_PYTHON needs Pillow and NumPy')
+
+// Each stand-in handles a draw before looking for the pose-review command.
+const drawPoseSheet = `dir="$PWD"
+read_dir=""
+for arg in "$@"; do
+  if [ "$read_dir" = "yes" ]; then dir="$arg"; read_dir=""; fi
+  if [ "$arg" = "-C" ]; then read_dir="yes"; fi
+done
+if [ -f "$dir/reference-02-pose.png" ]; then
+  mkdir -p "$dir/out"
+  cp "$dir/reference-02-pose.png" "$dir/out/candidate-1.png" || exit 1
+  echo '{"type":"turn.completed"}'
+  exit 0
+fi`
 
 test('맞는 부위가 없는 동작은 고르는 화면에서 짓기를 막고, 일부가 맞는 동작은 지을 수 있다', async () => {
   registerBuiltinMethods()
@@ -169,6 +188,8 @@ test('M11d-2 동작 고르기: 값 고르기, 한 컷 짓기, 두 방향을 한 
     const refuse = join(temp, 'refuse')
     await writeFile(refuse, '')
     await writeFile(join(bin, 'codex'), `#!/bin/sh
+${drawPoseSheet}
+if [ "$1" = "mcp" ] && [ "$2" = "list" ]; then exec node "${fake}" "$@"; fi
 n=$(cat "${calls}" 2>/dev/null || echo 0); n=$((n+1)); echo $n > "${calls}"
 if [ -f "${logout}" ] && [ $n -ge 2 ] && [ ! -f "${login}" ]; then FAKE_PLAN='${JSON.stringify({ loginRequired: true })}' exec node "${fake}" "$@"; fi
 if [ -f "${refuse}" ]; then FAKE_PLAN='${no}' exec node "${fake}" "$@"; fi
@@ -236,7 +257,7 @@ FAKE_PLAN='${pose}' exec node "${fake}" "$@"
         await expect(picker.locator('#pick-build-why')).toContainText('같은 이름의 동작이 있습니다')
         expect(await where()).toEqual(before)
         await picker.getByLabel('만들 동작 이름', { exact: true }).fill('걷기')
-        // 한 컷 짓기: the base direction's cut 2, built and shown as 「짓기 전 미리보기」.
+        // 한 컷 짓기: the base direction's cut 2, built and shown as 「자세 그림 미리보기」.
         const skip = width === 1440
         await skipCleanup.setChecked(skip)
         while (await button('한 컷 뒤').isEnabled()) await button('한 컷 뒤').click()
@@ -245,8 +266,9 @@ FAKE_PLAN='${pose}' exec node "${fake}" "$@"
         await button('이 컷만 지어 보기').click()
         // W70d 34: while the cut is built, the seconds gone by and about how long it takes.
         await expect(picker.locator('#pick-try-why')).toContainText('초 지남')
-        const caption = skip ? '짓기 전 미리보기 · 기준 방향 컷 2' : /^짓기 전 미리보기 · 기준 방향 컷 2 · 자동 정리 \d+칸$/
-        await expect(picker.locator('.pick-try figcaption')).toHaveText(caption, { timeout: 180_000 })
+        const caption = '자세 그림 미리보기 · AI가 이 그림을 보고 새로 그립니다 · 기준 방향 컷 2'
+        const expected = skip ? caption : new RegExp(`^${caption} · 자동 정리 \\d+칸$`)
+        await expect(picker.locator('.pick-try figcaption')).toHaveText(expected, { timeout: 180_000 })
         await expect(picker.locator('.pick-try img')).toBeVisible()
         // W70d 25, 리뷰 4: this body's walk gives checks on cut 2 (outline rows with their cells); every row says cut 2, not
         // 「1번」 of the one-cut build, and the counts beside the groups add up to the rows.
@@ -285,18 +307,17 @@ FAKE_PLAN='${pose}' exec node "${fake}" "$@"
       await expect(strideRow).toContainText(`다리 길이의 ${wide}배`)
       await button('이 캐릭터에 짓기').click()
       let job = picker.locator('.pick-job').filter({ has: page.locator('strong', { hasText: /^걷기$/ }) })
-      // W56a: a 기본 동작 is built by the app at once in both directions (no pose review before it). The stand-in
-      // Codex says no afterwards: only a note beside 「지음」, the press does not stop.
+      // W71: the app builds the poses and the fake draws the cuts in both directions.
       await expect(job).toContainText('모든 방향 지음', { timeout: 600_000 })
       await expect(job.getByRole('button', { name: /·/ })).toHaveText(['기준 방향 · 지음', '오른쪽 위 · 지음'])
       await expect(job.getByRole('button', { name: '이어서 짓기' })).toHaveCount(0)
       // W70d 26: once built, the line under the button says so, not as a warning.
       await expect(picker.locator('#pick-build-why')).toContainText('「걷기」를 다 지었습니다')
       await expect(picker.locator('#pick-build-why')).not.toHaveClass(/hint-warn/)
-      for (const row of await job.locator('li').all()) await expect(row).toContainText('자세 검토 알림 있음', { timeout: 300_000 })
+      await expect(job).not.toContainText('자세 검토 알림 있음')
       const walkTodos = page.getByRole('region', { name: '할 일' }).getByRole('heading', { name: '걷기에서 고칠 것' })
       await expect(walkTodos).toBeVisible()
-      await shot(page, '03-built-noted')
+      await shot(page, '03-built')
       await picker.getByRole('listbox', { name: '고를 동작' }).getByRole('option', { name: /사람형 뛰기/ }).click()
       await expect.soft(walkTodos).toBeVisible({ timeout: 2000 })
       await page.getByRole('button', { name: '단계 화면으로', exact: true }).click()
@@ -375,12 +396,222 @@ FAKE_PLAN='${pose}' exec node "${fake}" "$@"
       const pick = motions.find(({ settings }) => !settings.dir)!.stage
       expect(JSON.parse(await readFile(join(pick.dir, 'pick.json'), 'utf8'))).toMatchObject({ name: '걷기', stop: null, later: [] })
 
-      // W56a: the motion screen says the after-review as a note, with no 「그래도 짓기」.
       await job.getByRole('button', { name: '기준 방향 · 지음' }).click()
-      const note = page.getByRole('region', { name: '자세 검토 알림' })
-      await expect(note).toContainText('Codex 자세 검토는 요청한 동작으로 덜 읽힌다고 보았습니다. 기본 동작이라 짓기는 막지 않았습니다. 까닭: 다리가 덩어리로 보입니다.')
-      await expect(page.getByRole('button', { name: '그래도 짓기' })).toHaveCount(0)
-      await shot(page, '06-note')
+      await expect(page.getByRole('region', { name: '만드는 방법' })).toContainText('새로 그리기')
+      await expect(page.getByRole('region', { name: '자세 검토 알림' })).toHaveCount(0)
+      await shot(page, '06-drawn')
+
+      const pickTab = page.getByRole('button', { name: '동작 고르기', exact: true })
+      await pickTab.click()
+      await picker.getByRole('option', { name: /팔 든 걷기/ }).click()
+      await picker.getByLabel('만들 동작 이름', { exact: true }).fill('검토 넘긴 걷기')
+      await writeFile(refuse, '')
+      await button('이 캐릭터에 짓기').click()
+      job = picker.locator('.pick-job', { hasText: '검토 넘긴 걷기' })
+      await expect(job.locator('.pick-stop')).toContainText('자세 검토가 짓기를 거절했습니다.', { timeout: 120_000 })
+      await job.getByRole('button', { name: '기준 방향 · 멈춤' }).click()
+      await rm(refuse)
+      await page.getByRole('region', { name: '동작 상태' }).getByRole('button', { name: '그래도 짓기', exact: true }).click()
+      await expect(page.getByRole('region', { name: '동작 상태' })).toContainText('빈 컷과 남은 방향을 이어서 짓습니다.', { timeout: 60_000 })
+      await expect(page.getByRole('list', { name: '자세 검토를 넘긴 기록' })).toBeVisible()
+      await pickTab.click()
+      await expect(job).toContainText('모든 방향 지음', { timeout: 180_000 })
+      await expect(job.getByRole('button', { name: /·/ })).toHaveText(['기준 방향 · 지음', '오른쪽 위 · 지음'])
+    } finally {
+      await app.close()
+    }
+  } finally {
+    await rm(temp, { recursive: true, force: true })
+  }
+})
+
+test('W71: 컷 그리기를 이어 짓고, 옛 동작을 바꿔 손질한 컷을 확인한 뒤 새 그림을 받는다', async () => {
+  test.setTimeout(600_000)
+  registerBuiltinMethods()
+  const temp = await mkdtemp(join(tmpdir(), 'aixel-e2e-w71-pick-'))
+  try {
+    const lib = await createLibrary(join(temp, 'lib'), '컷 그리기 시험')
+    const { assetId, fit } = await quarterBiped(lib, pythonPath!)
+    const target = { root: lib.root, assetId }
+    const options = { resourceRoot: process.cwd(), pythonPath }
+    const template = templateById('humanoid-walk')!
+    const { id: legacyMotionId } = await addLibraryMotion(lib, 'legacy-walk', templateMotion(template, defaultValues(template), basisOf(fit)), true)
+    const legacy = await createModelMotion(target, { name: '옛 걷기', motionId: legacyMotionId, picture: 'parts' }, options)
+    const prepared = await prepareMotionRun({
+      target: { ...target, stageId: legacy.stageId }, task: { kind: 'stage' }, worker: TEMPLATE_BUILD, seenDraftHash: null
+    }, options)
+    const { document } = await runHoldMotion(prepared, join(temp, 'legacy'), {})
+    await acceptMotion(prepared, document, 'legacy-run')
+
+    const userData = join(temp, 'user')
+    const bin = join(temp, 'bin')
+    await mkdir(userData)
+    await mkdir(bin)
+    const failOnce = join(temp, 'fail-once')
+    await writeFile(failOnce, '')
+    await writeFile(join(bin, 'codex'), `#!/bin/sh
+${drawPoseSheet.replace('  mkdir -p "$dir/out"', `  if [ -f "${failOnce}" ]; then
+    rm "${failOnce}"
+    sleep 3
+    echo 'W71 첫 컷 그리기 실패' >&2
+    exit 1
+  fi
+  mkdir -p "$dir/out"`)}
+echo '기본 동작에는 자세 검토 요청이 없습니다' >&2
+exit 1
+`)
+    await chmod(join(bin, 'codex'), 0o755)
+    await writeFile(join(userData, 'stage-settings.json'), JSON.stringify({ pythonPath, agyDraw: false }))
+    const app = await electron.launch({
+      args: ['.', `--user-data-dir=${userData}`],
+      env: { ...process.env, AIXEL_LIBRARY: lib.root, PATH: `${bin}:${process.env.PATH}` }
+    })
+    try {
+      const page = await app.firstWindow()
+      await page.getByRole('button', { name: '쿼터 두발', exact: true }).click()
+      await page.getByRole('button', { name: '동작', exact: true }).first().click()
+      const picker = page.getByRole('region', { name: '기본 동작으로 만들기' })
+      await picker.getByRole('option', { name: /사람형 걷기/ }).click()
+      await picker.getByLabel('만들 동작 이름', { exact: true }).fill('새 걷기')
+      await picker.getByRole('button', { name: '이 캐릭터에 짓기' }).click()
+      const job = picker.locator('.pick-job').filter({ has: page.locator('strong', { hasText: /^새 걷기$/ }) })
+      await expect(job.getByRole('button', { name: /기준 방향 · 컷 그리는 중/ })).toBeVisible({ timeout: 120_000 })
+      await expect(job.locator('.pick-stop')).toContainText('컷 그리기 멈춤', { timeout: 120_000 })
+      await expect(job.getByRole('button', { name: '기준 방향 · 자세 그림만 지음' })).toBeVisible()
+      await expect(job).toContainText('오른쪽 위 · 짓기 전')
+      await job.getByRole('button', { name: '이어서 짓기' }).click()
+      await expect(job).toContainText('모든 방향 지음', { timeout: 180_000 })
+
+      const tabs = page.getByRole('navigation', { name: '동작 목록' })
+      await tabs.getByRole('button', { name: /^옛 걷기(?: |$)/ }).first().click()
+      const method = page.getByRole('region', { name: '만드는 방법' })
+      await expect(method).toContainText('부위 돌려 붙이기')
+      await method.getByRole('button', { name: '새로 그리기로 바꾸기' }).click()
+      await expect(method).toContainText('새로 그리기')
+      await expect(page.getByRole('button', { name: '동작 확정' })).toBeDisabled()
+      await expect(page.getByRole('button', { name: /에게 검토 요청/ })).toBeDisabled()
+      await expect(page.locator('#motion-confirm-why')).toContainText(/안 그[린림렸]/)
+      await method.getByRole('button', { name: /남은 컷 모두 다시 그리기/ }).click()
+      await method.getByRole('button', { name: /다시 그리기 요청/ }).click()
+      const result = page.locator('section.motion-card').filter({ has: page.getByRole('heading', { name: '실행 결과', exact: true }) })
+      const accept = result.getByRole('button', { name: '받아들이기' })
+      await expect(accept).toBeEnabled({ timeout: 120_000 })
+      await accept.click()
+      await expect(result).toHaveCount(0)
+      await expect(method).toContainText('아직 안 그림 0컷')
+
+      const asset = await openAsset(lib, assetId)
+      const stage = new StageStore<PixelDocument>(asset, legacy.stageId)
+      const frames = (await openMotion({ ...target, stageId: legacy.stageId })).frames
+      const editedIndex = frames.findIndex(({ drawn }) => drawn?.state === 'drawn')
+      expect(editedIndex).toBeGreaterThanOrEqual(0)
+      const cut = frames[editedIndex]
+      const paintCut = async (): Promise<void> => {
+        const { document: draft } = await stage.readDraft()
+        const layer = draft.layers.find((item) => item.kind === 'pixel' && item.name === '그린 컷')
+        if (layer?.kind !== 'pixel') throw new Error('그린 컷 레이어가 없습니다')
+        const cel = layer.cels[cut.id]
+        const image = decodePng(await asset.blobs.get(cel.image))
+        const first = image.data.findIndex((alpha, index) => index % 4 === 3 && alpha > 0)
+        expect(first).toBeGreaterThanOrEqual(0)
+        const x = Math.floor(first / 4) % image.width
+        const y = Math.floor(first / 4 / image.width)
+        const change: CellsChange = {
+          type: 'cells', layerId: layer.id, frameId: cut.id,
+          cells: [{ x: x + cel.x, y: y + cel.y, before: pixelAt(image, x, y), after: null }]
+        }
+        await stage.saveEdit({ author: 'human', reason: '시험에서 칠한 칸', baseHash: documentHash(draft), changes: [change] })
+      }
+      await paintCut()
+      await tabs.getByRole('button', { name: /^새 걷기(?: |$)/ }).first().click()
+      await tabs.getByRole('button', { name: /^옛 걷기(?: |$)/ }).first().click()
+      await expect(method).toContainText('손질함 1컷')
+      await expect(method).toContainText(`손질한 컷 ${editedIndex + 1}번은 한꺼번에 다시 그릴 때 뺍니다.`)
+
+      await page.getByRole('button', { name: '편집기에서 손질', exact: true }).click()
+      await page.getByRole('checkbox', { name: '컷 1 고르기', exact: true }).check()
+      await page.getByRole('button', { name: '고른 컷만 다시 요청', exact: true }).click()
+      const preview = page.getByRole('region', { name: '동작 미리보기' })
+      const redraw = preview.getByRole('button', { name: '이 컷 다시 그리기' })
+      const chosen = page.locator('.motion-card').filter({ has: page.getByRole('heading', { name: '정한 컷만 다시' }) })
+      await expect(chosen).toContainText('고른 컷 1')
+      await preview.getByRole('button', { name: '컷 2 보기' }).click()
+      await redraw.click()
+      await expect(chosen).toContainText('고른 컷 2')
+      const position = () => redraw.evaluate((el) => {
+        const { x, y, width, height } = el.getBoundingClientRect()
+        const card = el.closest('.motion-card')!.getBoundingClientRect()
+        return { x: x - card.x, y: y - card.y, width, height }
+      })
+      const before = await position()
+      await preview.getByRole('button', { name: '컷 2 보기' }).click()
+      expect(await position()).toEqual(before)
+      await preview.getByRole('button', { name: '재생', exact: true }).click()
+      expect(await position()).toEqual(before)
+      await preview.getByRole('button', { name: '정지', exact: true }).click()
+      const firstCut = preview.getByRole('button', { name: `컷 ${editedIndex + 1} 보기` })
+      await firstCut.click()
+      await expect(firstCut).toContainText('손질함')
+      await redraw.click()
+      await page.getByLabel('고칠 곳과 이유 (선택)', { exact: true }).fill('첫 컷의 빠진 칸을 다시 채워 주세요.')
+      const send = page.getByRole('button', { name: '고른 컷 다시 요청' })
+      await expect(send).toBeDisabled()
+      await page.getByRole('checkbox', { name: '손질한 컷도 다시 그리기' }).check()
+      await expect(send).toBeEnabled()
+      await send.click()
+      await expect(accept).toBeEnabled({ timeout: 120_000 })
+      const overlay = result.getByRole('button', { name: '겹쳐 보기', exact: true })
+      await overlay.click()
+      await expect(overlay).toHaveAttribute('aria-pressed', 'true')
+      await accept.click()
+      await expect(firstCut).not.toContainText('손질함')
+
+      await paintCut()
+      const opened = await openLibraryDoc(lib, 'motion', legacyMotionId)
+      const saved = await readLibraryVersion(lib, 'motion', legacyMotionId, 1) as MotionDoc
+      const next: MotionDoc = { ...saved, keys: { ...saved.keys, [cut.id]: {
+        ...saved.keys[cut.id], ease: saved.keys[cut.id]?.ease ?? 'linear',
+        pose: { ...saved.keys[cut.id]?.pose, 'arm_r_up.raise': 25 }
+      } } }
+      const edited = await actLibraryDoc(lib, 'motion', legacyMotionId, {
+        type: 'edit', hash: opened.hash, reason: '손질한 컷의 자세 바꾸기', document: next
+      })
+      const changed = await actLibraryDoc(lib, 'motion', legacyMotionId, { type: 'confirm', hash: edited.hash })
+      const reopen = async (): Promise<void> => {
+        await tabs.getByRole('button', { name: /^새 걷기(?: |$)/ }).first().click()
+        await tabs.getByRole('button', { name: /^옛 걷기(?: |$)/ }).first().click()
+      }
+      await reopen()
+      const update = page.getByRole('group', { name: '내 동작의 새 판' })
+      await update.getByRole('button', { name: '새 판 받기', exact: true }).click()
+      await expect(update.getByRole('radio', { name: '지금 자세 유지' })).toBeChecked()
+      await expect(update).toContainText('새 자세를 받아도 손질한 그림은 그대로 남습니다.')
+      await update.getByRole('radio', { name: '새 판의 자세 받기' }).check()
+      await update.getByRole('button', { name: '고른 대로 새 판 받기' }).click()
+      await expect(update).toBeHidden({ timeout: 120_000 })
+      const afterPose = await openMotion({ ...target, stageId: legacy.stageId })
+      expect(afterPose.frames.find(({ id }) => id === cut.id)?.drawn).toMatchObject({ handEdited: true, poseChanged: true })
+
+      const { [cut.id]: _removed, ...keys } = next.keys
+      const removed = await actLibraryDoc(lib, 'motion', legacyMotionId, {
+        type: 'edit', hash: changed.hash, reason: '손질한 컷 빼기',
+        document: { ...next, cuts: next.cuts.filter(({ id }) => id !== cut.id), keys }
+      })
+      await actLibraryDoc(lib, 'motion', legacyMotionId, { type: 'confirm', hash: removed.hash })
+      await reopen()
+      await update.getByRole('button', { name: '새 판 받기', exact: true }).click()
+      await expect(update).toContainText(`컷 ${editedIndex + 1} · 새 판에서 빠짐`)
+      const keep = update.getByRole('radio', { name: '그림 남기기' })
+      const remove = update.getByRole('radio', { name: '그림도 함께 지우기' })
+      await expect(keep).toBeChecked()
+      await remove.check()
+      await expect(remove).toBeChecked()
+      await keep.check()
+      await update.getByRole('button', { name: '고른 대로 새 판 받기' }).click()
+      await expect(update).toBeHidden({ timeout: 120_000 })
+      const { document: after } = await stage.readDraft()
+      expect(after.frames.map(({ id }) => id)).not.toContain(cut.id)
+      expect(after.layers.find(({ id }) => id === `removed-cut-${cut.id}`)).toMatchObject({ kind: 'reference', visible: false })
     } finally {
       await app.close()
     }

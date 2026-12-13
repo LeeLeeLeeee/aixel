@@ -9,7 +9,7 @@ import { oldBaseMotions, openMotion } from '../core/stages/motions'
 import { stageAsset } from '../core/stages/character'
 import { TEMPLATE_BUILD } from '../shared/motions'
 import type { RunWorker } from '../shared/runs'
-import { startPoseNote } from './motionPick'
+import { buildDrawnMotion, startPoseNote } from './motionPick'
 import { runService } from './runner/service'
 
 type AssetTarget = { root: string; assetId: string }
@@ -28,18 +28,35 @@ export function rebuildState(target: AssetTarget): { going: boolean; at: string 
   return { going: going.has(key), at: last?.at ?? null, stop: going.has(key) ? null : last?.stop ?? null }
 }
 
+export async function rebuildableOldMotions(target: AssetTarget) {
+  const motions = await oldBaseMotions(await stageAsset(target))
+  return Promise.all(motions.map(async (motion) => {
+    if (!motion.rebuilt) return motion
+    const view = await openMotion({ ...target, stageId: motion.stageId })
+    const missing = view.picture === 'drawn' && view.frames.some(({ drawn }) => drawn?.state === 'missing')
+    return missing ? { ...motion, rebuilt: false } : motion
+  }))
+}
+
 /** One motion: the new 기준, its cuts built and taken. Returns why it stopped, or null when its cuts are in. */
 async function rebuildOne(target: AssetTarget, stageId: string, label: string, worker: RunWorker, options: PythonOptions): Promise<string | null> {
   const runs = runService()
   const stageTarget = { ...target, stageId }
   // 리뷰 1: looked at again just before, as the person may have changed it while the press built the motions before.
-  const still = (await oldBaseMotions(await stageAsset(target))).find((motion) => motion.stageId === stageId)
+  const still = (await rebuildableOldMotions(target)).find((motion) => motion.stageId === stageId)
   if (!still) return `${label} · 그사이 옛 기준 그대로 쓰기를 골랐거나 새 기준으로 확정해서 건너뛰었습니다`
   if (still.rebuilt) return null
   // A run the person started is theirs to look at and take: the press neither waits on it nor takes its result.
   if (runs.active(stageTarget)) return `${label} · 다른 실행이 걸려 있어 건너뛰었습니다. 그 실행을 마친 뒤 다시 눌러 주세요`
   let view = await openMotion(stageTarget)
   if (view.selectedSourceVersion !== view.latestSourceVersion) view = await rebaseAnyMotion(stageTarget, options)
+  if (view.picture === 'drawn') {
+    const why = await buildDrawnMotion(stageTarget, view, worker, false)
+    if (why) return `${label} · ${why.text}`
+    const after = await openMotion(stageTarget)
+    if (after.frames.some(({ drawn }) => drawn?.state === 'missing')) return `${label} · 일부 컷 비어 있음`
+    return null
+  }
   // Already built on the newest 기준: it waits on the person's review and confirm.
   if (view.draftHash && view.sourceVersion === view.latestSourceVersion) return null
   if (view.plan.kind === 'draw') return `${label} · 컷마다 새로 그린 동작은 동작 화면에서 하나씩 다시 받아 주세요`
@@ -64,7 +81,7 @@ async function rebuildOne(target: AssetTarget, stageId: string, label: string, w
 }
 
 async function go(target: AssetTarget, worker: RunWorker, options: PythonOptions): Promise<string | null> {
-  const motions = (await oldBaseMotions(await stageAsset(target))).filter(({ rebuilt }) => !rebuilt)
+  const motions = (await rebuildableOldMotions(target)).filter(({ rebuilt }) => !rebuilt)
   const left: string[] = []
   for (const { stageId, label } of motions) {
     // 리뷰 5: one motion failing is written down and the press goes on with the next.
