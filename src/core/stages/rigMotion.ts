@@ -112,16 +112,17 @@ const outlineAdvice: Record<string, string> = {
   thin: '가는 부위가 선으로 뭉쳤습니다. 안쪽에 부위 색이 보이게 채워 주세요.'
 }
 
-function failuresFromReport(report: Record<string, unknown>, document: PixelDocument, notices: readonly string[] = []): RigMotionIssue[] {
-  if (asBool(report.pass, '리그 자세 검사 결과')) return []
+function issuesFromReport(entries: unknown, document: PixelDocument, notices: readonly string[] = [], mode: 'parts' | 'generated' | 'warnings' = 'parts'): RigMotionIssue[] {
   const parts = findRigLayer(document)?.parts ?? []
-  return asArray(report.failures, '리그 자세 검사 오류').flatMap((entry): RigMotionIssue[] => {
+  return asArray(entries, mode === 'warnings' ? '리그 자세 검사 알림' : '리그 자세 검사 오류').flatMap((entry): RigMotionIssue[] => {
     const issue = asRecord(entry, '리그 자세 검사 항목')
     const text = asString(issue.text, '리그 자세 검사 문구')
     const frame = typeof issue.frame === 'number' ? document.frames[issue.frame - 1] : undefined
     const check = issue.check === 'plan' || issue.check === 'drawn' ? issue.check : undefined
     const summary: RigMotionIssue = { text, ...(frame && { frameId: frame.id }), ...(typeof issue.rule === 'string' && { rule: issue.rule }), ...(check && { check }) }
-    if (typeof issue.rule === 'string' && notices.includes(issue.rule)) return [{ ...summary, notice: true }]
+    if (mode === 'warnings' || (mode === 'generated' && check === 'plan') || (typeof issue.rule === 'string' && notices.includes(issue.rule))) {
+      return [{ ...summary, notice: true }]
+    }
     if (issue.rule !== 'outline' || !frame || typeof issue.kind !== 'string' || !Array.isArray(issue.cells)) return [summary]
     const advice = outlineAdvice[issue.kind]
     return issue.cells.map((entry): RigMotionIssue => {
@@ -141,10 +142,17 @@ function failuresFromReport(report: Record<string, unknown>, document: PixelDocu
   })
 }
 
-async function readRigMotionReport(result: Awaited<ReturnType<typeof runRigPython>>, input: RigMotionBuild) {
+function failuresFromReport(report: Record<string, unknown>, input: RigMotionBuild, generated = false) {
+  const passed = asBool(report.pass, '리그 자세 검사 결과')
+  const failures = passed ? [] : issuesFromReport(report.failures, input.document, input.notices, generated ? 'generated' : 'parts')
+  if (generated) failures.push(...issuesFromReport(report.warningDetails, input.document, [], 'warnings'))
+  return failures
+}
+
+async function readRigMotionReport(result: Awaited<ReturnType<typeof runRigPython>>, input: RigMotionBuild, generated = false) {
   const report = asRecord(await result.json('check.json'), '리그 자세 검사')
   return {
-    failures: failuresFromReport(report, input.document, input.notices),
+    failures: failuresFromReport(report, input, generated),
     skipped: Array.isArray(report.skipped) ? report.skipped as SkippedCheck[] : []
   }
 }
@@ -183,7 +191,7 @@ export async function probeRigPlan(input: RigMotionBuild, folder: string, option
       lows: Object.fromEntries(Object.entries(lows && typeof lows === 'object' ? lows : {}).filter((e): e is [string, number] => typeof e[1] === 'number'))
     }
   })
-  return { failures: failuresFromReport(report, input.document, input.notices), rows }
+  return { failures: failuresFromReport(report, input), rows }
 }
 
 /** Checks the whole plan. Only the requested placements and their new shapes are returned. */
@@ -293,11 +301,21 @@ async function replayPlacements({ asset, document, plan, cuts }: RigMotionBuild)
 }
 
 /** The rig layer without effect parts: what the body checks look at. */
-function bodyOnly(document: PixelDocument): PixelDocument {
+function bodyOnly(document: PixelDocument, showRig = false): PixelDocument {
   const layer = hasRig(document)
   const fx = new Set(layer.parts.filter((part) => part.role === 'fx').map((part) => part.id))
-  const frames = Object.fromEntries(document.frames.map(({ id }) => [id, layer.visible ? layer.frames[id]?.filter((p) => !fx.has(p.partId)) ?? [] : []]))
-  return { ...document, layers: document.layers.map((item) => item === layer ? { ...layer, frames } : item) }
+  const visible = layer.visible || showRig
+  const frames = Object.fromEntries(document.frames.map(({ id }) => [id, visible ? layer.frames[id]?.filter((p) => !fx.has(p.partId)) ?? [] : []]))
+  return { ...document, layers: document.layers.map((item) => item === layer ? { ...layer, visible, frames } : item) }
+}
+
+async function writeDraftPlacements(body: PixelDocument, folder: string) {
+  const layer = hasRig(body)
+  const byId = new Map(layer.shapes.map((shape) => [shape.id, variantOf(shape)]))
+  const placed = body.frames.map(({ id }) => (layer.frames[id] ?? []).map(({ partId, shapeId, x, y, z }) => ({
+    part: partId, variant: byId.get(shapeId), pos: [x, y], z
+  })))
+  await writeJsonAtomic(join(folder, 'draft-placements.json'), placed)
 }
 
 /**
@@ -308,13 +326,8 @@ export async function inspectRigMotion(input: RigMotionBuild, folder: string, op
   const { asset, document } = input
   const layer = hasRig(document)
   const body = bodyOnly(document)
-  const bodyLayer = hasRig(body)
-  const byId = new Map(layer.shapes.map((shape) => [shape.id, variantOf(shape)]))
-  const placed = document.frames.map(({ id }) => (bodyLayer.frames[id] ?? []).map(({ partId, shapeId, x, y, z }) => ({
-    part: partId, variant: byId.get(shapeId), pos: [x, y], z
-  })))
   await writeMotionInputs(input, folder)
-  await writeJsonAtomic(join(folder, 'draft-placements.json'), placed)
+  await writeDraftPlacements(body, folder)
   const images = await Promise.all(document.frames.map(({ id }) => renderFrame(body, { blobs: asset.blobs }, id, BODY_KINDS)))
   const files = await Promise.all(images.map(async (image, i) => {
     const name = `draft-${i + 1}.png`
@@ -337,6 +350,33 @@ export async function inspectRigMotion(input: RigMotionBuild, folder: string, op
   const dirty = document.frames.flatMap(({ id }, i) => pending.has(id) ? [{ frameId: id, text: `${i + 1}번 컷: 바뀐 관절이나 부위 배치로 다시 지어 주세요.` }] : [])
   const { failures, skipped } = await readRigMotionReport(report, input)
   return { failures: [...dirty, ...failures], skipped }
+}
+
+/** Inspect the drawn layer against the exact pose guide, including edits to the hidden rig. */
+export async function inspectDrawnCuts(input: RigMotionBuild, folder: string, options: PythonOptions, drawn: PixelDocument) {
+  const { asset, document } = input
+  const body = bodyOnly(document, true)
+  const guide = { ...body, layers: [hasRig(body)] }
+  const paint = { ...drawn, layers: drawn.layers.filter((layer) => layer.kind === 'pixel' && layer.id === 'drawn') }
+  const ctx = { blobs: asset.blobs }
+  await writeMotionInputs(input, folder)
+  await writeDraftPlacements(guide, folder)
+  const frames = await Promise.all(document.frames.map(async ({ id }, i) => {
+    const pose = `pose-${i + 1}.png`
+    const cut = `drawn-${i + 1}.png`
+    const [guideImage, drawnImage] = await Promise.all([renderFrame(guide, ctx, id, BODY_KINDS), renderFrame(paint, ctx, id, BODY_KINDS)])
+    await Promise.all([
+      writeFile(join(folder, pose), encodePng(guideImage)),
+      writeFile(join(folder, cut), encodePng(drawnImage))
+    ])
+    return { pose, cut }
+  }))
+  const keep = characterKeepColors(await readCharacterSpec(asset))
+  const report = await runRigPython(folder, 'inspect', hashJson({ pose: sourceHash(input, keep), drawn }), options, {
+    profile: 'generated', keep, outline: outlineRule(asset.meta), frames: frames.map(({ cut }) => cut),
+    poseFrames: frames.map(({ pose }) => pose), ...checkArgs(input)
+  })
+  return readRigMotionReport(report, input, true)
 }
 
 export async function renderRigTurns(
