@@ -3,10 +3,17 @@
  * and ground for every cut of a motion, and each cut's guide cells.
  */
 import type { MannequinFit, MannequinPose } from './mannequin'
+import { motionForBody } from './bodyMotion'
 import { guideRgba, partMask, posedModel, projectJoints, screenBounds } from './mannequinModel'
+import type { MotionDoc } from './mannequinMotion'
 
 const MARGIN = 2
 const FLOOR: readonly number[] = [110, 110, 110, 255]
+
+/** A character's PNG and its preview both keep the model's rest values for joints the motion leaves alone. */
+export function motionForSheet(motion: MotionDoc, fit: MannequinFit, canvas: { width: number; height: number } | null): MotionDoc {
+  return canvas ? motionForBody(motion, fit) : motion
+}
 
 /**
  * The canvas every cut is drawn on. A character's 모형 keeps its 04 canvas and ground in every view (설계 6-3, 7-1):

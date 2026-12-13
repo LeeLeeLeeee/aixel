@@ -159,6 +159,8 @@ export interface EditorRig {
   ramps: { name: string; colors: string[] }[]
   /** The shown cut's pose (motion stages), or null. */
   pose: { rot: Record<string, number> } | null
+  /** The pinned reference pose for the motion's rest coordinates. */
+  reference?: { png: string; width: number; height: number }
   /** Bones a pose turns, in skeleton order. */
   bones: string[]
   /** `컷 2, 4`, or null. */

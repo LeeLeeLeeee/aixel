@@ -10,7 +10,6 @@ import { actLibraryDoc, listMannequinLibrary, openLibraryDoc, startMotion } from
 import { motionSheet, sheetClashes, writeMotionSheet } from '../core/mannequinSheet'
 import { actBodyPlan, listBodyPlans, openBodyPlan, readBodyPlanSketchSource, startBodyPlan } from '../core/bodyPlanLibrary'
 import { usePlanForCharacter } from '../core/bodyPlanCharacter'
-import { motionForBody } from '../shared/bodyMotion'
 import type { PixelDocument } from '../core/methods/pixel/document'
 import { mannequinLayer } from '../core/methods/pixel/mannequin'
 import { weaponBoneOf } from '../core/methods/pixel/modelPose'
@@ -69,7 +68,7 @@ async function saveSheet(lib: Library, id: string, request: SheetRequest): Promi
   const view3d = { azimuth, elevation: request.elevation }
   // A character's 모형 keeps its 04 canvas and ground in every view; the template's own body gets one box for every cut.
   const fit = model ? { ...model.fit, view: view3d } : previewFit(motion, view3d)
-  const result = motionSheet(model ? motionForBody(motion, fit) : motion, fit, request.direction, model ? model.canvas : null, { zoom: request.zoom, joints: request.joints })
+  const result = motionSheet(motion, fit, request.direction, model?.canvas ?? null, { zoom: request.zoom, joints: request.joints })
   let folder = request.folder
   if (!folder) {
     const chosen = await dialog.showOpenDialog({ title: 'PNG 시트를 저장할 폴더', properties: ['openDirectory', 'createDirectory'] })

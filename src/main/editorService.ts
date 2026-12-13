@@ -16,16 +16,18 @@ import { rigSlotIds } from '../core/methods/pixel/rigFolderIo'
 import { rigDrawOrder } from '../core/methods/pixel/render'
 import { solveSkeleton } from '../core/methods/pixel/rigSolve'
 import { rigStageKind, type RigBuilder } from '../core/ai/rigTools'
-import { readMotion, settingsPath } from '../core/stages/motions'
+import { motionReferenceImage, readMotion, settingsPath } from '../core/stages/motions'
+import { pngUrl } from '../core/stages/pictures'
+import { readPinned } from '../core/stages/state'
 import { RIG_STAGE_LABELS, type RigPose } from '../shared/rig'
 import { partLabel } from '../core/methods/pixel/rigNames'
 import { addFrame, addTag, changedCuts, cutIndex, deleteFrame, deleteTag, duplicateFrame, editTag, moveFrame, restoreCut, setFrameDuration, tagsOf } from '../core/methods/pixel/frameChanges'
 import { drawOrder, gridFromRgba, layerGrid } from '../core/methods/pixel/grid'
 import { PREVIEW_KINDS, renderFrame } from '../core/methods/pixel/render'
-import { decodePng } from '../core/png'
+import { decodePng, encodePng } from '../core/png'
 import { josa } from '../shared/korean'
 import { EFFECT_FRAMES_STAGE, ITEM_POSES_STAGE, KIND_STAGE_LABELS } from '../shared/kinds'
-import { COMMIT_BLOCKED, documentHash, StageStore } from '../core/stage'
+import { COMMIT_BLOCKED, documentHash, StageStore, type InputRef } from '../core/stage'
 import type { EditorAction, EditorFrame, EditorHistoryRow, EditorLayer, EditorRig, EditorRigPart, EditorTag, EditorTurnImage, EditorView } from '../shared/editor'
 import type { RunView } from '../shared/runs'
 import { LAYER_PAINT_LAYER, LAYER_PAINT_MIN_MS, LAYER_PAINT_MIN_MS_WHY, MASK_PALETTE_WHY, TILE_MOTION_PAINT, parseLayerPaintStage } from '../shared/layered/paint'
@@ -193,7 +195,7 @@ export class EditorSession {
     const draft = await this.stage.readDraft()
     const doc = draft.document
     const frameId = this.shownFrame(doc)
-    const rig = await this.rigView(doc, frameId)
+    const rig = await this.rigView(doc, frameId, draft.origin?.inputs[0])
     const layers: EditorLayer[] = []
     for (const layer of doc.layers) {
       const grid = await layerGrid(doc, this.ctx, layer, frameId)
@@ -275,7 +277,7 @@ export class EditorSession {
     return this.asset.meta.partRig ?? null
   }
 
-  private async rigView(doc: PixelDocument, frameId: string): Promise<EditorRig | null> {
+  private async rigView(doc: PixelDocument, frameId: string, input?: InputRef): Promise<EditorRig | null> {
     const partRig = this.partRig()
     const layer = findRigLayer(doc)
     if (!partRig || !layer) return null
@@ -316,6 +318,11 @@ export class EditorSession {
         ]
       : []
     const pose = layer.poses?.[frameId]
+    const source = kind === 'motion'
+      ? input ?? (await exists(settingsPath(this.stage)) ? (await readMotion(this.stage)).source : undefined)
+      : undefined
+    const setup = source ? (await readPinned(this.asset, source)).document : null
+    const reference = setup ? await motionReferenceImage(this.asset, setup) : null
     return {
       layerId: layer.id,
       stage: kind,
@@ -325,6 +332,7 @@ export class EditorSession {
       joints,
       ramps: (doc.ramps ?? []).map((r) => ({ name: r.name, colors: [...r.colors] })),
       pose: pose ? { rot: { ...pose.rot } } : null,
+      ...(reference && { reference: { png: pngUrl(encodePng(reference)), width: reference.width, height: reference.height } }),
       bones: sk ? sk.bones.map((b) => b.id) : [],
       needsRebuild: layer.needsRebuild && layer.needsRebuild.length > 0 ? `컷 ${cutNumbers(doc, layer.needsRebuild)}` : null,
       structureWhy: kind === 'motion' ? RIG_STRUCTURE_WHY : null,

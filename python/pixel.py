@@ -74,6 +74,11 @@ def block_index(n, s, o):
 
 def block_mode(a, sx, ox, sy, oy):
     """Mode colour per block -> (logical rgba, fit score)."""
+    logical, fit, _ = _block_mode(a, sx, ox, sy, oy)
+    return logical, fit
+
+
+def _block_mode(a, sx, ox, sy, oy, *, source=None, final=None):
     h, w = a.shape[:2]
     bx, by = block_index(w, sx, ox), block_index(h, sy, oy)
     nbx, nby = int(bx.max()) + 1, int(by.max()) + 1
@@ -105,7 +110,21 @@ def block_mode(a, sx, ox, sy, oy):
     logical = np.zeros((nby * nbx, 4), np.uint8)
     logical[alpha, :3] = mean[alpha]
     logical[alpha, 3] = 255
-    return logical.reshape(nby, nbx, 4), fit
+    reference = None
+    if source is not None:
+        reference = final.copy().reshape(-1, 4)
+        original = source[..., :3].reshape(-1, 3)[op].astype(np.int64)
+        # A reported original must contribute to the winning mode and map to the final palette colour.
+        matches = in_mode & alpha[ob] & (oc == reference[ob, :3]).all(1) & (original != oc).any(1)
+        colors = (original[:, 0] << 16) | (original[:, 1] << 8) | original[:, 2]
+        pairs, counts = np.unique((ob[matches] << 24) | colors[matches], return_counts=True)
+        blocks = pairs >> 24
+        by_frequency = np.lexsort((pairs, -counts, blocks))
+        _, first = np.unique(blocks[by_frequency], return_index=True)
+        chosen = pairs[by_frequency[first]]
+        reference[chosen >> 24, :3] = (chosen[:, None] >> [16, 8, 0]) & 255
+        reference = reference.reshape(final.shape)
+    return logical.reshape(nby, nbx, 4), fit, reference
 
 
 def trial(a, ex, ey, sx, sy):
@@ -313,3 +332,14 @@ def resize_character(fig, want, line, method="area", *, exact=False):
     if h < want or method == "nearest":
         return np.array(Image.fromarray(crop).resize((width, want), Image.Resampling.NEAREST)), "nearest"
     return block_mode(crop, w / width, 0, h / want, 0)[0], "area"
+
+
+def area_palette_source(fig, source, final):
+    """Source colour per output cell, using the same crop and blocks as area resizing."""
+    fig = drop_specks(fig)
+    ys, xs = np.nonzero(fig[..., 3])
+    bounds = np.s_[ys.min():ys.max() + 1, xs.min():xs.max() + 1]
+    crop = fig[bounds]
+    h, w = crop.shape[:2]
+    height, width = final.shape[:2]
+    return _block_mode(crop, w / width, 0, h / height, 0, source=source[bounds], final=final)[2]

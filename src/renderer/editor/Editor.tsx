@@ -117,6 +117,7 @@ export function Editor({
   onRedoCuts,
   issueCell,
   frameId,
+  hiddenPartId,
   onLayerPainted
 }: {
   target: EditorTarget
@@ -128,6 +129,7 @@ export function Editor({
   onRedoCuts?: (frameIds: string[]) => void
   issueCell?: RigMotionIssueCell
   frameId?: string
+  hiddenPartId?: string | null
 }): React.JSX.Element {
   const [view, setView] = useState<EditorView | null>(null)
   const [openError, setOpenError] = useState<string | null>(null)
@@ -175,7 +177,7 @@ export function Editor({
   const [compareOpacity, setCompareOpacity] = useState(50)
   const [underlayOpacity, setUnderlayOpacity] = useState(50)
   const [onionOpacity, setOnionOpacity] = useState(50)
-  const [hiddenView, setHiddenView] = useState(false)
+  const [hiddenView, setHiddenView] = useState(hiddenPartId !== undefined)
   const [onion, setOnion] = useState(false)
   const [onionNext, setOnionNext] = useState(false)
   /** True from a press that stopped the play until its pointer comes up, so the whole press only stops it. */
@@ -320,7 +322,7 @@ export function Editor({
     if (color === null) setColor(view.palette[0] ?? null)
   }, [view, activeId, color])
   const { rig, part, setPartId, boneId, setBoneId, ownerView, setOwnerView, pointView, setPointView,
-    orderScope, setOrderScope, jointDrag, onRigCell } = useRigTools({ view, zoom, flip, act, setNote })
+    orderScope, setOrderScope, jointDrag, onRigCell } = useRigTools({ view, zoom, flip, act, setNote, initialPartId: hiddenPartId })
   const partToolWhy = rig?.parts.length === 0 ? '부위는 부위 단계에서 생깁니다' : null
   // A ticked cut that was deleted (or undone away) is no longer ticked.
   useEffect(() => {
@@ -1356,6 +1358,7 @@ export function Editor({
               onScope={setOrderScope}
               orderChanged={view.frames.find((frame) => frame.id === view.frameId)?.rigOrderChanged ?? false}
               act={act}
+              onNote={(text) => setNote({ text, refused: false })}
             />
           ) : null}
           </>)}

@@ -4,6 +4,7 @@ import type { EditorAction, EditorRig, EditorRigPart } from '../../shared/editor
 import { usualPivot } from '../../shared/partNames'
 import { shapeCopyName } from '../../shared/rig'
 import { TurnRow, type TurnState } from './TurnPreview'
+import { RigHandles } from './RigHandles'
 
 interface Props {
   rig: EditorRig
@@ -23,6 +24,7 @@ interface Props {
   onScope: (scope: 'frame' | 'all') => void
   orderChanged: boolean
   act: (action: EditorAction) => void
+  onNote: (text: string) => void
 }
 
 /** Shown while a plain or fx layer is active: the part values stay in view but cannot change the rig. */
@@ -101,6 +103,8 @@ export function RigPanel(props: Props): React.JSX.Element {
 function PartMain(props: Props & { part: EditorRigPart }): React.JSX.Element {
   const { rig, part, act } = props
   const pivot = usualPivot(part.id)
+  const reference = rig.reference
+  const zoom = reference && reference.width <= 64 ? 2 : 1
   return (
     <section className="ed-side-sec" aria-label="고른 부위">
       <div className="ed-side-head">
@@ -129,7 +133,18 @@ function PartMain(props: Props & { part: EditorRigPart }): React.JSX.Element {
             <button type="button" className="ed-btn-sm" aria-label="이 컷 순서 되돌리기" disabled={!props.orderChanged} onClick={() => act({ type: 'rigResetOrder', frameId: props.frameId })}>되돌리기</button>
           </dd>
       </dl> : null}
-      <p className="dim-text ed-layer-why">붙는 점(주황 동그라미)과 도는 점(청록 네모)은 {rig.stage === 'motion' ? '기준 자세의 점' : '그림의 점'}을 끌어 옮깁니다</p>
+      {reference ? (
+        <figure className="ed-rig-reference">
+          <figcaption>기준 자세 · 그림의 점을 끌어 옮깁니다</figcaption>
+          <div className="ed-rig-reference-scroll">
+            <div className="ed-rig-reference-image">
+              <img src={reference.png} alt="기준 자세" width={reference.width * zoom} height={reference.height * zoom} />
+              <RigHandles key={part.id} reference rig={rig} part={part} bone={null} frameId={props.frameId}
+                width={reference.width} height={reference.height} zoom={zoom} flip={false} act={act} onNote={props.onNote} />
+            </div>
+          </div>
+        </figure>
+      ) : <p className="dim-text ed-layer-why">선택 도구에서는 점이 움직이지 않습니다. 붙는 점이나 도는 점 도구로 바꿔 그림에서 옮깁니다</p>}
       </fieldset>
     </section>
   )

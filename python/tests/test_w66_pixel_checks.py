@@ -69,3 +69,53 @@ def test_smooth_source_passes_density_and_uses_a_scale_factor(tmp_path, monkeypa
     palette = next(row for row in rows if row["label"] == "팔레트 맞춤")
     assert palette["cellCount"] == 16
     assert palette["cells"] == [{"x": x, "y": y} for y in range(3, 11) for x in range(5, 7)]
+
+
+def test_area_resize_reports_a_source_colour_that_contributed_to_each_output_cell(tmp_path, monkeypatch):
+    import json
+    from PIL import Image
+
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1]))
+    import stage
+
+    block = np.zeros((3, 3, 4), dtype=np.uint8)
+    block[..., :3] = np.array([[210, 210, 210], [210, 30, 30], [30, 60, 60]])[..., None]
+    block[..., 3] = 255
+    source = np.pad(np.tile(block, (6, 6, 1)), ((1, 1), (1, 1), (0, 0)))
+    Image.fromarray(source).save(tmp_path / "input.png")
+    spec = {"stageId": "02-pixel", "fromDesign": True, "width": 10, "height": 10,
+            "characterHeight": 6, "palette": ["#000000", "#ffffff"]}
+    (tmp_path / "input.json").write_text(json.dumps(spec), encoding="utf-8")
+    monkeypatch.setattr(stage.pixel, "detect_grid", lambda image, want: (image, {"gridContrast": 0.01}))
+    stage.main(tmp_path)
+
+    result = np.array(Image.open(tmp_path / "result.png"))
+    ys, xs = np.nonzero(result[..., 3])
+    assert len(xs) == 36
+    assert (result[ys, xs, :3] == 0).all()
+    rows = [row for row in json.loads((tmp_path / "checks.json").read_text())["checks"] if row["label"] == "팔레트 맞춤"]
+    assert [row["cellCount"] for row in rows] == [36]
+    assert rows[0]["text"].startswith("디자인 #1e1e1e → 팔레트 #000000 · 36칸")
+    assert rows[0]["cells"] == [{"x": int(x), "y": int(y)} for x, y in zip(xs, ys)]
+
+
+def test_density_factor_uses_the_same_heights_as_its_text(tmp_path, monkeypatch):
+    import json
+    from PIL import Image
+
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1]))
+    import stage
+
+    source = np.zeros((176, 96, 4), dtype=np.uint8)
+    source[8:168, 8:88] = (44, 48, 59, 255)
+    Image.fromarray(source).save(tmp_path / "input.png")
+    spec = {"stageId": "02-pixel", "fromDesign": True, "width": 10, "height": 10,
+            "characterHeight": 6, "palette": ["#252933"]}
+    (tmp_path / "input.json").write_text(json.dumps(spec), encoding="utf-8")
+    monkeypatch.setattr(stage.pixel, "detect_grid", lambda image, want: (image[::8, ::8], {"gridContrast": 0.7}))
+    stage.main(tmp_path)
+
+    rows = json.loads((tmp_path / "checks.json").read_text())["checks"]
+    density = next(row for row in rows if row["id"] == "density")
+    assert density["amount"] == "약 27배"
+    assert density["text"] == "디자인 그림의 키 160px을 6칸으로 줄였습니다."

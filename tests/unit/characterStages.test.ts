@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest'
 import { writeExportBundle } from '../../src/core/exportBundle'
 import { writeJsonAtomic } from '../../src/core/fsx'
 import type { CellsChange } from '../../src/core/methods/pixel/cells'
+import { addLayer, addPaletteColor, setLayerVisible } from '../../src/core/methods/pixel/docChanges'
 import { type PixelDocument } from '../../src/core/methods/pixel/document'
 import { blankImage, decodePng, encodePng, pixelAt, setPixel } from '../../src/core/png'
 import { documentHash, StageStore } from '../../src/core/stage'
@@ -554,6 +555,21 @@ with open('checks.json', 'w') as report:
       expect.objectContaining({ id: 'only-changed', cells: [], changedCellCount: 1 }),
       expect.objectContaining({ id: 'partly-changed', cells: [redCells[1]], changedCellCount: 1 })
     ]))
+    const expected = { id: 'partly-changed', cells: [redCells[1]], changedCellCount: 1 }
+    const reopenedProposal = async () => (await openStage(target(TOUCH))).proposals.find(({ id }) => id === expected.id)
+    const { document: editedDoc } = await stage.readDraft()
+    await stage.saveEdit({ author: 'human', reason: '몸 레이어 숨기기', baseHash: hash(edited), changes: setLayerVisible(editedDoc, 'body', false) })
+    expect.soft(await reopenedProposal()).toMatchObject(expected)
+    await stage.undo()
+    const cover = addLayer(editedDoc, 'pixel', '덮는 레이어')
+    await stage.saveEdit({ author: 'human', reason: '덮는 레이어 추가', baseHash: hash(edited), changes: [...cover.changes, ...addPaletteColor(editedDoc, DARK)] })
+    const { document: coveredDoc } = await stage.readDraft()
+    const { x, y } = redCells[1]
+    const paintCover: CellsChange = { type: 'cells', layerId: cover.layerId, frameId: 'f1', cells: [{ x, y, before: null, after: DARK }] }
+    await stage.saveEdit({ author: 'human', reason: '다른 레이어에서 덮기', baseHash: documentHash(coveredDoc), changes: [paintCover] })
+    expect.soft(await reopenedProposal()).toMatchObject(expected)
+    await stage.undo()
+    await stage.undo()
     // An edit keeps every 03 check row: blocking ones checked again, the others marked to check again.
     const ids = (view: StageView) => (view.checks?.checks ?? []).map(({ id }) => id).sort()
     const blocks = (view: StageView) => (view.checks?.checks ?? []).filter(({ level }) => level === 'block').map(({ id }) => id).sort()

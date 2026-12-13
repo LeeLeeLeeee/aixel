@@ -476,8 +476,8 @@ export function MotionPicker({ root, assetId, pick, motions, runs, onStage, onOp
             })}>이 컷만 지어 보기</button>
           </div>
           <p id="pick-try-why" className="hint why-slot pick-slot">{tryWhy ?? tried?.text ?? ''}</p>
-          {triedGroups.length > 0 && (
-            <div aria-label="미리 짓기 검사">
+          <div className="pick-try-checks" aria-label={triedGroups.length ? '미리 짓기 검사' : undefined} tabIndex={triedGroups.length ? 0 : undefined}>
+            {triedGroups.length > 0 && <>
               <p className="hint">이 검사는 짓기를 막지 않습니다. 값을 바꿔 다시 지어 보거나, 지은 뒤 편집기에서 고칩니다.</p>
               {triedGroups.map((group) => (
                 <details key={group.key}>
@@ -485,13 +485,13 @@ export function MotionPicker({ root, assetId, pick, motions, runs, onStage, onOp
                   <ul className="hint">{group.items.map(({ text }, index) => <li key={index}>{text}</li>)}</ul>
                 </details>
               ))}
-            </div>
-          )}
+            </>}
+          </div>
         </div>
         <div className="pick-controls">
-          {card && missing.length > 0 && (
-            <p className="hint">이 몸에 없는 부위 {missing.length}개({missing.slice(0, 4).join(', ')}{missing.length > 4 ? ' 등' : ''})는 움직이지 않습니다. 맞는 부위 {card.parts.match}개만 움직입니다.</p>
-          )}
+          <p className="hint pick-slot">{card && missing.length > 0
+            ? `이 몸에 없는 부위 ${missing.length}개(${missing.slice(0, 4).join(', ')}${missing.length > 4 ? ' 등' : ''})는 움직이지 않습니다. 맞는 부위 ${card.parts.match}개만 움직입니다.`
+            : ''}</p>
           {card?.template ? (
             <fieldset className="pick-values" disabled={busy !== null}>
               <legend>고르는 값 · 그림의 점을 끌어도 바뀝니다</legend>

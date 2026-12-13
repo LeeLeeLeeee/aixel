@@ -53,7 +53,7 @@ type Screen =
   | LibraryScreen
   /** `fromSet`: opened by a skill effect set's [편집] (M33c), so 「라이브러리」 goes back to the set. */
   | { kind: 'stage'; assetId: string; stageId: string; note: string | null; cuts?: string[]; todoFocus?: TodoFocus; fromSet?: string }
-  | { kind: 'editor'; assetId: string; stageId: string | null; method?: string; issueCell?: RigMotionIssueCell; frameId?: string; note?: string }
+  | { kind: 'editor'; assetId: string; stageId: string | null; method?: string; issueCell?: RigMotionIssueCell; frameId?: string; note?: string; hiddenPartId?: string | null }
   | { kind: 'motion'; assetId: string; stageId: string | null; frameIds?: string[]; todoFocus?: TodoFocus }
   | { kind: 'mannequinDoc'; docKind: MannequinDocKind; id: string; from?: { assetId: string } }
   /** `from`: opened from a character's 06 (M12d), so 「뒤로」 goes back there. */
@@ -312,6 +312,7 @@ function ScreenOf({ result, setResult, screen, setScreen, pathDirty }: {
         onRedoCuts={motionStageId ? motion : stageId && CUT_REDO_STAGES.includes(stageId) ? (cuts) => setScreen({ kind: 'stage', assetId, stageId, note: null, cuts }) : undefined}
         issueCell={screen.issueCell}
         frameId={screen.frameId}
+        hiddenPartId={screen.hiddenPartId}
       />
     )
   }
@@ -358,7 +359,7 @@ function ScreenOf({ result, setResult, screen, setScreen, pathDirty }: {
             design: { set, choice: { slot: 'design', assetId: version.assetId, name: nameOf(version.assetId), version, pick: allPictures(set, cut) } }
           }
         })}
-        onEditor={(stageId, method, note) => setScreen({ kind: 'editor', assetId, stageId, method, ...(note ? { note } : {}) })}
+        onEditor={(stageId, method, note, hiddenPartId) => setScreen({ kind: 'editor', assetId, stageId, method, ...(note ? { note } : {}), hiddenPartId })}
         onMotions={() => setScreen({ kind: 'motion', assetId, stageId: null })}
         onOpenBody={(id, stageId) => setScreen({ kind: 'bodyPlan', id, from: { assetId, stageId } })}
       />

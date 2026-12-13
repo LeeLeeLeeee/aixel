@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from 'react'
-import { wordJosa } from '../../shared/korean'
 import { partLabel } from '../../core/methods/pixel/rigNames'
 import { WEAPON_POSES } from '../../shared/kinds'
 import { MANNEQUIN_STAGE } from '../../shared/mannequin'
@@ -41,8 +40,8 @@ export function useRigActions({
   onGraphChanged: () => void
   onStage: (stageId: string) => void
   onOpenBody: (id: string, stageId: string) => void
-  /** Opens this stage in the editor with a note shown there; null when the stage is not edited there. */
-  onEditor?: ((note: string) => void) | null
+  /** Opens the editor showing the selected hidden part; null when the stage is not editable. */
+  onEditor?: ((hiddenPartId: string | null) => void) | null
 }) {
   // U5 뒤 사용성 20: the parts to draw are picked by name; the run still gets their ids.
   const [hiddenParts, setHiddenParts] = useState<string[]>([])
@@ -228,7 +227,7 @@ export function useRigActions({
           <p className="hint">{drawWhy ?? `부위 ${partsToDraw.length}개의 가려진 곳을 AI가 이어 그립니다`}</p>
           {/* W66 T2-b: the stage picture shows the parts together, so a hidden range is seen in the editor's 가려진 곳 보기. */}
           {onEditor ? (
-            <button type="button" className="btn btn-sm" onClick={() => onEditor(`부위 목록에서 ${partsToDraw.length ? partsToDraw.map(partLabel).join(', ') : '부위'}${partsToDraw.length ? wordJosa(partLabel(partsToDraw[partsToDraw.length - 1]), '을', '를') : '를'} 고르고 「더 보기」의 「가려진 곳 보기」를 켜면 그 부위의 가려진 칸이 진하게 보입니다.`)}>
+            <button type="button" className="btn btn-sm" onClick={() => onEditor(partsToDraw.at(-1) ?? null)}>
               편집기에서 가려진 곳 보기
             </button>
           ) : null}

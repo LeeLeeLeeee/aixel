@@ -273,6 +273,8 @@ def pixelize(image, spec, run_dir):
                 kept = np.delete(crop, rows, 0).transpose(1, 0, 2)
                 cols = pixel.choose_lines(pixel.line_costs(kept, line), crop.shape[1] - resized.shape[1])
                 design = np.delete(np.delete(source_crop, rows, 0), cols, 1)
+            elif method == "area":
+                design = pixel.area_palette_source(figure, design, resized)
             else:
                 design, _ = pixel.resize_character(design, target, line, exact=True)
             reference = pixel.place(design, (width, height), height - 2, width / 2, center_bounds=True)
@@ -354,10 +356,15 @@ def inspect(image, spec, colors, recovered=None, grid=None, skips=None, *, prefi
     if recovered is not None and wants("density", "원본 격자"):
         density = quality.density(want, recovered)
         no_grid = grid is not None and grid["gridContrast"] < 0.06
-        text = (f"디자인 그림의 키 {design_height}px을 {pixel.figure_height(image)}칸으로 줄였습니다."
-                if design_height is not None else f"변환 전 그림의 키는 {recovered}칸입니다.")
+        drawn = pixel.figure_height(image)
+        if design_height is not None and drawn:
+            ratio = design_height / drawn
+            text = f"디자인 그림의 키 {design_height}px을 {drawn}칸으로 줄였습니다."
+        else:
+            ratio = density["ratio"]
+            text = f"복원한 그림의 키는 {recovered}칸이며 기준 키는 {want}칸입니다."
         checks.append(check("density", "원본 격자", no_grid or not density["warning"],
-                            text + (" 격자 없는 그림을 줄였습니다." if no_grid else ""), f"약 {density['ratio']:.0f}배"))
+                            text + (" 격자 없는 그림을 줄였습니다." if no_grid else ""), f"약 {ratio:.0f}배"))
     if spec["stageId"] == "03-clean" and colors and count:
         line = pixel.darkest(colors) if spec.get("outline", "darkest") == "darkest" else None
         if line is not None and wants("outlineClumps", "외곽선 뭉침"):

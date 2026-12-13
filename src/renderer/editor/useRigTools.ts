@@ -5,14 +5,15 @@ import { jointIndexAt } from './RigHandles'
 
 export type RigTool = 'part' | 'anchor' | 'pivot' | 'move' | 'joint'
 
-export function useRigTools({ view, zoom, flip, act, setNote }: {
+export function useRigTools({ view, zoom, flip, act, setNote, initialPartId }: {
   view: EditorView | null
   zoom: number
   flip: boolean
   act: (action: EditorAction) => void
   setNote: (note: { text: string; refused: boolean }) => void
+  initialPartId?: string | null
 }) {
-  const [partId, setPartId] = useState<string | null>(null)
+  const [partId, setPartId] = useState<string | null>(initialPartId ?? null)
   const [boneId, setBoneId] = useState<string | null>(null)
   const [ownerView, setOwnerView] = useState(false)
   const [pointView, setPointView] = useState(true)
