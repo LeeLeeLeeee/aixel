@@ -87,7 +87,7 @@ describe('M22 R3 단계 검사 기록', () => {
       ],
       proposals: [
         { id: 'p1', label: '둘레와 색이 다른 칸 · 정리 제안 있음', reason: '둘레 색', layerId: 'body', frameId: 'f1', cells: [{ x: 30, y: 30, before: GREEN, after: RED }] },
-        { id: 'p2', label: '바뀐 칸', reason: '그림 밖', layerId: 'body', frameId: 'f1', cells: [{ x: 64, y: 31, before: GREEN, after: RED }] }
+        { id: 'p2', label: '바뀐 칸', reason: '그림 밖', layerId: 'body', frameId: 'f1', cells: [{ x: 30, y: 31, before: GREEN, after: RED }] }
       ],
       skipped: [{ id: 'outlineGaps', label: '외곽선 끊김', level: 'notice' }]
     })
