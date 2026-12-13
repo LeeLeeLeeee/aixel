@@ -2070,7 +2070,26 @@ exports[`M22 R3 단계 검사 기록 > 손질: 03 결과를 이어받고, 고친
   ],
   "checksOff": [],
   "confirmReason": null,
-  "proposals": [],
+  "proposals": [
+    {
+      "cells": [],
+      "changedCellCount": 1,
+      "frameId": "f1",
+      "id": "p1",
+      "label": "둘레와 색이 다른 칸 · 정리 제안 있음",
+      "layerId": "body",
+      "reason": "둘레 색",
+    },
+    {
+      "cells": [],
+      "changedCellCount": 1,
+      "frameId": "f1",
+      "id": "p2",
+      "label": "바뀐 칸",
+      "layerId": "body",
+      "reason": "그림 밖",
+    },
+  ],
   "state": "review",
 }
 `;

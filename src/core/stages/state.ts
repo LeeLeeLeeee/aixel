@@ -559,30 +559,32 @@ async function allStageChecks(ctx: StageContext, doc: PixelDocument, inputs: Inp
  * this draft: the proposals that still fit, and on an edited draft the 03 rows judged again where they block.
  */
 async function savedChecks(ctx: StageContext, doc: PixelDocument, inputs: InputRef[]): Promise<{ found: StageArtifacts; own: boolean }> {
-  const artifacts = await readStageArtifacts(store(ctx), documentHash(doc))
+  const hash = documentHash(doc)
+  const artifacts = await readStageArtifacts(store(ctx), hash)
   if (artifacts) return { found: artifacts, own: true }
   const input = inputs.find(({ stageId }) => stageId === CLEAN)
   const original = ctx.id === TOUCH && input ? await readStageArtifacts(store({ ...ctx, id: CLEAN }), input.hash) : null
   if (!input || !original) return { found: { checks: [], proposals: [] }, own: false }
+  const edited = hash !== input.hash
   const image = await body(ctx.asset, doc)
   const proposals = (await Promise.all(original.proposals.map(async (proposal) => {
     const layer = doc.layers.find(({ id }) => id === proposal.layerId)
     if (layer?.kind !== 'pixel' || !doc.frames.some(({ id }) => id === proposal.frameId)) return []
     const cel = layer.cels[proposal.frameId]
     const source = cel ? decodePng(await ctx.asset.blobs.get(cel.image)) : null
-    const unchanged = proposal.cells.filter(({ x, y, before }) => {
-      if (x < 0 || x >= doc.width || y < 0 || y >= doc.height) return false
+    const inBounds = proposal.cells.filter(({ x, y }) => x >= 0 && x < doc.width && y >= 0 && y < doc.height)
+    const unchanged = inBounds.filter(({ x, y, before }) => {
       const cx = x - (cel?.x ?? 0), cy = y - (cel?.y ?? 0)
       const color = source && cx >= 0 && cx < source.width && cy >= 0 && cy < source.height ? pixelAt(source, cx, cy) : null
       return color === before
     })
-    const changedCellCount = proposal.cells.length - unchanged.length
+    const changedCellCount = edited ? inBounds.length - unchanged.length : 0
     const cells = unchanged.filter(({ after }) => after === null || doc.palette.includes(after))
     return cells.length || changedCellCount
       ? [{ ...proposal, cells, ...(changedCellCount ? { changedCellCount } : {}) }] : []
   }))).flat()
   // The 03 checks were judged on input.hash; an edited draft keeps every row (막는 검사가 빠지지 않게).
-  const pinned = documentHash(doc) === input.hash ? null : (await readPinned(ctx.asset, input)).document
+  const pinned = edited ? (await readPinned(ctx.asset, input)).document : null
   const actionable = new Set(proposals.filter(({ cells }) => cells.length > 0).map(({ id }) => id))
   const checks = pinned ? staleChecks(original.checks, blockingChecks(image, pinned, (await readKindRequest(ctx.asset))?.fit), actionable) : original.checks
   return { found: { checks, proposals, skipped: original.skipped }, own: false }
