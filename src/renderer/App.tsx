@@ -15,7 +15,7 @@ import { PoseMotionEditor } from './mannequin/PoseMotionEditor'
 import type { MannequinDocKind } from '../shared/mannequinLibrary'
 import { MANNEQUIN_STAGE } from '../shared/mannequin'
 import type { MethodEditorRegistry } from './editor/methodEditors'
-import { Library, type OpenTarget, type SketchCharacterFields } from './library/Library'
+import { Library, type LibTab, type OpenTarget, type SketchCharacterFields } from './library/Library'
 import { allPictures, type DesignSelection } from './library/InputFields'
 import { MotionScreen } from './stage/MotionScreen'
 import { StageScreen } from './stage/StageScreen'
@@ -45,6 +45,8 @@ type LibraryScreen = {
   fromRender?: { root: string; design: DesignSelection }
   fromBody?: { root: string; fields: SketchCharacterFields }
   sketchId?: string
+  /** W66 (U2): the tab the library opens on (a palette editor goes back to 팔레트). */
+  tab?: LibTab
 }
 
 type Screen =
@@ -198,6 +200,10 @@ function ScreenOf({ result, setResult, screen, setScreen, pathDirty }: {
     setScreen({ kind: 'library' })
     readLibrary()
   }
+  const toLibraryTab = (tab: LibTab): void => {
+    setScreen({ kind: 'library', tab })
+    readLibrary()
+  }
   const open = (t: OpenTarget): void => {
     if (t.stageId === EFFECT_VALUES_STAGE) return setScreen({
       kind: 'editor', assetId: t.assetId, stageId: t.stageId, note: t.note
@@ -256,7 +262,7 @@ function ScreenOf({ result, setResult, screen, setScreen, pathDirty }: {
     return <StartShapesScreen root={library.root} onBack={toLibrary} />
   }
   if (library && screen.kind === 'palette') {
-    return <PaletteEditor key={screen.id} root={library.root} paletteId={screen.id} assets={library.assets} onBack={toLibrary} />
+    return <PaletteEditor key={screen.id} root={library.root} paletteId={screen.id} assets={library.assets} onBack={() => toLibraryTab('palettes')} onLibrary={toLibrary} />
   }
   if (library && screen.kind === 'bodyPlan') {
     const from = screen.from
@@ -362,7 +368,7 @@ function ScreenOf({ result, setResult, screen, setScreen, pathDirty }: {
   return <Library result={result} onResult={setResult} onOpen={open} onOpenDoc={(docKind, id) => setScreen({ kind: 'mannequinDoc', docKind, id })}
     initialDesign={libraryScreen?.fromRender?.root === library?.root ? libraryScreen?.fromRender?.design : undefined}
     initialBody={libraryScreen?.fromBody?.root === library?.root ? libraryScreen?.fromBody?.fields : undefined}
-    sketchId={libraryScreen?.sketchId} onSketch={(sketchId) => setScreen({ ...libraryScreen, kind: 'library', sketchId })}
+    sketchId={libraryScreen?.sketchId} initialTab={libraryScreen?.tab} onSketch={(sketchId) => setScreen({ ...libraryScreen, kind: 'library', sketchId })}
     bodies={bodies.list} onOpenBody={(id) => setScreen({ kind: 'bodyPlan', id })} onBodiesChanged={bodies.reload}
     onOpenPalette={(id) => setScreen({ kind: 'palette', id })} />
 }

@@ -1,0 +1,251 @@
+import { describe, expect, it } from 'vitest'
+import { blankImage, encodePng, setPixel } from '../../src/core/png'
+import { StageStore } from '../../src/core/stage'
+import type { CellsChange } from '../../src/core/methods/pixel/cells'
+import type { PixelDocument } from '../../src/core/methods/pixel/document'
+import { pixelDocument } from '../../src/core/stages/pictures'
+import { stageAsset } from '../../src/core/stages/character'
+import { latestBodyPlan } from '../../src/shared/bodyPlan'
+import {
+  acceptPixelStage, addMannequin, addPartRig, appendDesignCandidates, confirmStage, createCharacter, listStages, openStage, parseScriptResult, pickCandidate, prepareStageRun, runPixelStage, skipClean
+} from '../../src/core/stages'
+import type { RunResult, RunStartRequest, RunView } from '../../src/shared/runs'
+import { PIXEL_CHARACTER_BASE, type StageDef, type StageGraph, type StageTarget, type StageView } from '../../src/shared/stages'
+import {
+  changedCellCount, cleanedWords, designPickWords, directionsRowShown, messageLine, motionButtonFor, pictureSetWords, motionButton, nothingToCompare, showsJointComparison, stagePurpose, stageSituation, stageTraits
+} from '../../src/renderer/stage/stageModel'
+import { DARK, RED, tempDir, tempLibrary } from './helpers'
+
+// W66b: the flows the person got stuck on while making 톨 (W66 user-findings, verify-v2).
+
+const [DESIGN, PIXEL, CLEAN, TOUCH] = PIXEL_CHARACTER_BASE
+const pythonPath = process.env.AIXEL_TEST_PYTHON
+const script: RunStartRequest['worker'] = { type: 'app', job: 'script', name: '픽셀 변환' }
+
+const hash = (view: StageView): string => {
+  if (!view.draft) throw new Error('작업본이 없습니다')
+  return view.draft.documentHash
+}
+
+function figure(): Buffer {
+  const image = blankImage(80, 96)
+  for (let y = 10; y < 85; y++) for (let x = 25; x < 55; x++) setPixel(image, x, y, x === 25 || y === 84 || x === 54 ? DARK : RED)
+  return encodePng(image)
+}
+
+async function pixelConfirmed() {
+  const lib = await tempLibrary()
+  const { asset } = await createCharacter(lib.root, { name: '톨', request: '오른쪽을 보는 소년', gameId: null })
+  const target = (stageId: string): StageTarget => ({ root: lib.root, assetId: asset.meta.assetId, stageId })
+  const [candidate] = await appendDesignCandidates(target(DESIGN), [{ bytes: figure(), runId: 'design-run', tool: 'codex' }])
+  await confirmStage(target(DESIGN), hash(await pickCandidate(target(DESIGN), candidate.id)))
+  const prepared = await prepareStageRun({ target: target(PIXEL), worker: script, task: { kind: 'stage' }, seenDraftHash: null }, { pythonPath })
+  await acceptPixelStage(prepared, await runPixelStage(prepared, await tempDir()), 'pixel-1')
+  const pixel = await confirmStage(target(PIXEL), hash(await openStage(target(PIXEL))))
+  return { target, pixel }
+}
+
+describe('W66b U14 정리 없이 넘기기', () => {
+  it.skipIf(!pythonPath)('픽셀 확정 판을 그대로 정리 판으로 확정하고 손질이 그 판에서 시작한다', async () => {
+    const { target, pixel } = await pixelConfirmed()
+    const clean = await skipClean(target(CLEAN))
+    expect(clean.state).toBe('confirmed')
+    expect(clean.versions).toHaveLength(1)
+    expect(clean.versions[0].documentHash).toBe(pixel.versions[0].documentHash)
+    expect(clean.versions[0].inputs).toMatchObject([{ stageId: PIXEL, version: 1 }])
+    const touch = await openStage(target(TOUCH))
+    expect(touch.draft?.startedFrom).toMatchObject({ stageId: CLEAN, version: 1 })
+  }, 25_000)
+
+  it.skipIf(!pythonPath)('정리 실행 결과에 고친 칸 수가 실리고 저장한 결과에서도 읽힌다', async () => {
+    const { target } = await pixelConfirmed()
+    const prepared = await prepareStageRun({ target: target(CLEAN), worker: script, task: { kind: 'stage' }, seenDraftHash: null }, { pythonPath })
+    const result = await runPixelStage(prepared, await tempDir())
+    expect(result.cleaned).toMatchObject({ dots: expect.any(Number), outline: expect.any(Number), fragments: expect.any(Number) })
+    expect(parseScriptResult(JSON.parse(JSON.stringify(result))).cleaned).toEqual(result.cleaned)
+    expect(cleanedWords({ dots: 3, outline: 0, specks: 5 })).toBe('정리가 고친 칸: 떨어진 점 3 · 둘레와 색이 다른 칸 5')
+    expect(cleanedWords({ dots: 0 })).toBe('정리가 고친 칸이 없습니다. 픽셀 판과 같습니다.')
+  }, 25_000)
+
+  it.skipIf(!pythonPath)('픽셀을 확정하기 전에는 넘기지 않는다', async () => {
+    const lib = await tempLibrary()
+    const { asset } = await createCharacter(lib.root, { name: '톨', request: '소년', gameId: null })
+    await expect(skipClean({ root: lib.root, assetId: asset.meta.assetId, stageId: CLEAN })).rejects.toThrow('픽셀을 먼저 확정해 주세요')
+  })
+})
+
+const def = (id: string, label: string, extra: Partial<StageDef> = {}): StageDef => ({
+  id, label, branch: 'base', runner: 'script', inputs: [], candidates: false, editable: false, autoNext: null, ...extra
+})
+const characterGraph: StageGraph = { kind: 'character', method: 'pixel', stages: [] }
+const stageView = (d: StageDef, extra: Partial<StageView> = {}): StageView => ({
+  assetId: 'a1', def: d, state: 'review', blocked: 0, versions: [], draft: null, upstream: [], design: null, checks: null, proposals: [],
+  activeRunId: null, confirmWhy: null, redoWhy: null, ...extra
+})
+
+describe('W66b U22 부위 확정 전에는 「동작」이 꺼져 있고 이유가 보인다', () => {
+  it('보내는 단계에 확정 판이 없으면 단추 글이 무엇을 먼저 확정할지 말하고 꺼짐 이유를 준다', () => {
+    expect(motionButton('부위', false)).toEqual({ label: '동작 · 부위 확정 뒤', why: '동작은 부위를 확정한 그림으로 만듭니다. 부위를 먼저 확정해 주세요.' })
+    expect(motionButton('부위', true)).toEqual({ label: '동작', why: null })
+  })
+})
+
+describe('W66b U18 같은 그림끼리면 비교 단추가 꺼진다', () => {
+  it('캐릭터 그림이 비교 판과 다른 칸이 0개면 비교할 것이 없다', () => {
+    expect(nothingToCompare(true, 0)).toBe(true)
+    expect(nothingToCompare(true, 12)).toBe(false)
+    // Still counting, or another kind (a prop's finish values may differ): the buttons stay.
+    expect(nothingToCompare(true, undefined)).toBe(false)
+    expect(nothingToCompare(false, 0)).toBe(false)
+  })
+})
+
+describe('W66b L2 부위와 관절은 표시색을 빼고 그림 칸만 센다', () => {
+  it('앞 단계와 견줄 때 부위, 관절, 모형은 코어가 센 수를 쓴다', () => {
+    expect(changedCellCount('06-parts', 'input', 0, 562)).toBe(0)
+    expect(changedCellCount('05-joints', 'input', 3, 80)).toBe(3)
+    expect(changedCellCount('mannequin', 'input', 0, 300)).toBe(0)
+    expect(changedCellCount('04-touch', 'input', 5, 5)).toBe(5)
+    expect(changedCellCount('06-parts', 'version', 0, 7)).toBe(7)
+  })
+})
+
+describe('W66b U20 관절 결과 비교에 관절선이 보인다', () => {
+  it('스크립트 결과도 관절 비교 자료가 있으면 양쪽에 관절을 그린다', () => {
+    const joints = { jointComparison: { before: null, after: { bones: [] } } } as unknown as RunResult
+    expect(showsJointComparison(true, joints, false)).toBe(true)
+    expect(showsJointComparison(true, joints, true)).toBe(false)
+    expect(showsJointComparison(false, joints, false)).toBe(false)
+    expect(showsJointComparison(true, {} as RunResult, false)).toBe(false)
+  })
+})
+
+describe('W66b At2-3 스크립트 실행 취소는 AI 작업본을 말하지 않는다', () => {
+  it('앱 스크립트 실행을 취소하면 작업본이 그대로라고만 한다', () => {
+    const stage = stageView(def('02-pixel', '픽셀'), { draft: { documentHash: 'd1', startedFrom: null, changedCells: 0, preview: null } })
+    const canceled = {
+      runId: 'r1', number: 26, target: { root: '/lib', assetId: 'a1', stageId: '02-pixel' }, task: { kind: 'stage' },
+      worker: { type: 'app', job: 'script', name: '픽셀' }, state: 'canceled', stopping: false, ahead: null,
+      queuedAt: '2026-12-13T00:00:00Z', startedAt: '2026-12-13T00:00:01Z', endedAt: '2026-12-13T00:00:02Z',
+      progress: { done: null, total: null, lastLine: '', lastLineAt: null }, message: null, failure: null, cancelReason: null,
+      decision: null, baseHash: 'd1', refused: [], lateResultRefused: false
+    } as unknown as RunView
+    const s = stageSituation(stage, characterGraph, [stage], [canceled], new Map())
+    expect(messageLine(s, null, [canceled])).toBe('실행 26을 취소했습니다. 작업본은 그대로입니다.')
+  })
+})
+
+describe('W66b U17·U19 단계마다 할 일 맨 위에 목적과 넘어가는 조건이 있다', () => {
+  it('픽셀부터 부위까지 한 문장씩, 픽셀과 정리는 직접 고치는 곳이 손질이라고 말한다', () => {
+    const purpose = (id: string) => stagePurpose(stageTraits(characterGraph, def(id, id)), id)
+    for (const id of ['02-pixel', '03-clean', '04-touch', 'mannequin', '05-joints', '06-parts']) expect(purpose(id)).toBeTruthy()
+    expect(purpose('02-pixel')).toContain('칸을 직접 고치는 곳은 손질 단계입니다')
+    expect(purpose('03-clean')).toContain('「정리 없이 넘기기」')
+    expect(purpose('mannequin')).toContain('확정합니다')
+    expect(stagePurpose(stageTraits({ ...characterGraph, kind: 'item' }, def('02-pixel', '픽셀')), '02-pixel')).toBeNull()
+  })
+})
+
+describe('W66b T2-a 옆모습 게임에서는 방향 그림 더하기 줄을 그리지 않는다', () => {
+  it('더할 세트가 없고 막힌 이유가 모두 게임 시점이면 숨기고, 모형으로 풀 수 있는 이유는 남긴다', () => {
+    expect(directionsRowShown([], [{ why: '옆모습 게임은 방향 세트를 쓰지 않습니다' }, { why: '옆모습 게임은 방향 세트를 쓰지 않습니다' }])).toBe(false)
+    expect(directionsRowShown([], [{ why: '탑다운 게임은 탑다운 세트만 씁니다' }])).toBe(false)
+    expect(directionsRowShown([], [{ why: '쿼터뷰의 부위 캐릭터는 모형 단계가 있어야 방향 세트를 붙일 수 있습니다' }])).toBe(true)
+    expect(directionsRowShown(['top'], [])).toBe(true)
+  })
+})
+
+describe('W66b T3-a 확정한 시안을 다시 고르면 확정으로 돌아간다', () => {
+  it('다른 시안을 골라 생긴 작업본은 확정한 시안을 다시 고르면 없어지고 상태가 확정이 된다', async () => {
+    const lib = await tempLibrary()
+    const { asset } = await createCharacter(lib.root, { name: '톨', request: '소년', gameId: null })
+    const design: StageTarget = { root: lib.root, assetId: asset.meta.assetId, stageId: DESIGN }
+    // Both 시안 came before 확정; a 시안 added after 확정 keeps the stage at 확인 필요 by design (a new 시안 to judge).
+    const [first, second] = await appendDesignCandidates(design, [
+      { bytes: figure(), runId: 'design-run', tool: 'codex' }, { bytes: figure(), runId: 'design-run', tool: 'codex' }
+    ])
+    await confirmStage(design, hash(await pickCandidate(design, first.id)))
+    expect((await pickCandidate(design, second.id)).state).toBe('review')
+    const back = await pickCandidate(design, first.id)
+    expect(back.state).toBe('confirmed')
+    expect(back.design?.pickedId).toBe(first.id)
+    expect(back.draft?.documentHash ?? back.versions[0].documentHash).toBe(back.versions[0].documentHash)
+  })
+
+  it('리뷰 7: 확정 뒤 새로 받은 시안을 보고 확정한 시안으로 돌아와도 확정이 되고, 그 뒤 새 시안이 오면 다시 확인 필요', async () => {
+    const lib = await tempLibrary()
+    const { asset } = await createCharacter(lib.root, { name: '톨', request: '소년', gameId: null })
+    const design: StageTarget = { root: lib.root, assetId: asset.meta.assetId, stageId: DESIGN }
+    const [first] = await appendDesignCandidates(design, [{ bytes: figure(), runId: 'design-run', tool: 'codex' }])
+    await confirmStage(design, hash(await pickCandidate(design, first.id)))
+    const [second] = await appendDesignCandidates(design, [{ bytes: figure(), fromCandidate: first.id }])
+    expect((await pickCandidate(design, second.id)).state).toBe('review')
+    const back = await pickCandidate(design, first.id)
+    expect(back.state).toBe('confirmed')
+    expect(back.versions).toHaveLength(1)
+    await appendDesignCandidates(design, [{ bytes: figure(), fromCandidate: first.id }])
+    expect((await openStage(design)).state).toBe('review')
+  })
+
+  it('확정과 다른 시안만 골라 둔 작업본은 무엇을 할지 글로 말한다', () => {
+    expect(designPickWords(2, 1)).toBe('시안 2를 골라 두었습니다 · 확정하거나, 그대로 두려면 확정한 시안 1을 다시 고르세요')
+    expect(designPickWords(1, 1)).toBeNull()
+    expect(designPickWords(2, null)).toBeNull()
+  })
+})
+
+describe('W66b At1-8 가져온 그림 세트의 작업본 글', () => {
+  it('빈 그림에서 시작 대신 가져온 방향과 컷 수를 말한다', () => {
+    expect(pictureSetWords({ pictureSetSize: { directions: 1, cuts: 2 } })).toBe('가져온 그림 · 방향 1 · 컷 2장')
+    expect(pictureSetWords({})).toBe('가져온 그림')
+  })
+})
+
+describe('W66b 리뷰 4·5 정리를 건너뛰어도 손질의 막는 검사가 남는다', () => {
+  it.skipIf(!pythonPath)('정리 결과를 기다리는 중 건너뛰고 손질에서 가장자리를 칠하면 투명 여백 검사가 확정을 막는다', async () => {
+    const { target } = await pixelConfirmed()
+    // The 정리 run is done and its result waits (not taken in), as after 픽셀 확정 queues it.
+    const clean = await prepareStageRun({ target: target(CLEAN), worker: script, task: { kind: 'stage' }, seenDraftHash: null }, { pythonPath })
+    await runPixelStage(clean, await tempDir())
+    await skipClean(target(CLEAN))
+    const touch = await openStage(target(TOUCH))
+    expect(touch.checks?.checks.find(({ id }) => id === 'padding')).toMatchObject({ ok: true })
+    const store = new StageStore<PixelDocument>(await stageAsset(target(TOUCH)), TOUCH)
+    const edge: CellsChange = { type: 'cells', layerId: 'body', frameId: 'f1', cells: [{ x: 0, y: 0, before: null, after: RED }] }
+    await store.saveEdit({ author: 'human', reason: '가장자리', baseHash: hash(touch), changes: [edge] })
+    const edited = await openStage(target(TOUCH))
+    expect(edited.checks?.checks.find(({ id }) => id === 'padding')).toMatchObject({ ok: false, level: 'block' })
+    await expect(confirmStage(target(TOUCH), hash(edited))).rejects.toThrow()
+  }, 25_000)
+
+  it.skipIf(!pythonPath)('같은 픽셀 판으로 한 번 더 건너뛰어도 오류 없이 확정 상태로 남는다', async () => {
+    const { target } = await pixelConfirmed()
+    const first = await skipClean(target(CLEAN))
+    const again = await skipClean(target(CLEAN))
+    expect(again.state).toBe('confirmed')
+    expect(again.versions).toEqual(first.versions)
+  }, 25_000)
+})
+
+describe('W66b 리뷰 2 손질 확정 뒤 부위 리그를 더하면 부위 확정 전까지 동작이 꺼진다', () => {
+  it('부위 리그가 생기면 동작은 부위 확정 판을 기다린다', async () => {
+    const lib = await tempLibrary()
+    const { asset } = await createCharacter(lib.root, { name: '톨', request: '오른쪽을 보는 소년', gameId: null })
+    const target = (stageId: string): StageTarget => ({ root: lib.root, assetId: asset.meta.assetId, stageId })
+    const touch = new StageStore<PixelDocument>(asset, TOUCH)
+    await touch.createDraft(pixelDocument(64, 64, [RED, DARK], await asset.blobs.put(figure(), 'png')), 'human', { inputs: [], startedFrom: null })
+    await touch.commitVersion('human')
+    const labelsOf = (stages: StageView[]) => new Map(stages.map(({ def }) => [def.id, def.label]))
+    const before = await listStages(target(TOUCH))
+    expect(motionButtonFor(before.stages, labelsOf(before.stages))).toEqual({ label: '동작', why: null })
+
+    const body = latestBodyPlan('humanoid')!
+    await addMannequin(target(TOUCH), { id: body.id, version: body.version })
+    await addPartRig(target(TOUCH))
+    const after = await listStages(target(TOUCH))
+    expect(after.graph.stages.map(({ id }) => id)).toContain('06-parts')
+    // The bundle still goes from 손질 until the first 부위 판, so the stage the game gets was not the right test.
+    expect(after.graph.exportStage ?? TOUCH).toBe(TOUCH)
+    expect(motionButtonFor(after.stages, labelsOf(after.stages))).toMatchObject({ label: '동작 · 부위 확정 뒤', why: expect.stringContaining('부위를 먼저 확정') })
+  })
+})

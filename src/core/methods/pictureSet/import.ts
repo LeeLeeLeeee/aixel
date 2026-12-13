@@ -11,7 +11,10 @@ import { parsePictureSet, PICTURE_SET_METHOD, PICTURE_SET_STAGE } from './index'
 
 async function readSet(path: string, folder: boolean, asset: AssetHandle): Promise<PictureSet> {
   const root = folder ? await realpath(path) : null
-  const raw = root ? asRecord(await readJson(join(root, 'set.json')), 'set.json') : {
+  const raw = root ? asRecord(await readJson(join(root, 'set.json')).catch((error: unknown) => {
+    if (!(error instanceof Error) || (error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+    throw new Error('고른 폴더에 set.json이 없습니다. 그림 세트 폴더는 set.json과 컷 PNG를 담아야 합니다. PNG 한 장이면 「PNG 한 장 고르기」를 쓰세요.')
+  }), 'set.json') : {
     schemaVersion: 1, view: null, baseDirection: 'single', anchor: null, loop: false,
     directions: [{ id: 'single', frames: [{ durationMs: 100 }] }]
   }

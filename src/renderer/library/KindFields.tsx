@@ -128,6 +128,7 @@ export function KindFields({ kind, form, onChange, profile, characters, effectSe
   if (kind === 'prop') {
     const { settings, why } = kindSettings('prop', form, profile)
     const canvas = settings.kind === 'prop' && !why ? propCanvas(settings.prop) : null
+    const exitFrameWhy = layered ? ' (레이어 소품은 안 됨)' : form.cols !== '1' || form.rows !== '1' ? ' (바닥 1×1칸일 때만)' : ''
     return (
       <div className="kind-fields">
         <div className="field-label">차지하는 칸</div>
@@ -157,9 +158,9 @@ export function KindFields({ kind, form, onChange, profile, characters, effectSe
         </div>
         <label className="check-line"><input type="checkbox" checked={form.shadow} onChange={(e) => set({ shadow: e.target.checked })} /> 그림자</label>
         <label className="check-line">
-          <input type="checkbox" checked={form.exitFrame} disabled={layered || form.cols !== '1' || form.rows !== '1'} onChange={(e) => set({ exitFrame: e.target.checked })} /> 방 출구 문틀{layered ? ' (레이어 소품은 안 됨)' : ''}
+          <input type="checkbox" checked={form.exitFrame} disabled={!!exitFrameWhy} onChange={(e) => set({ exitFrame: e.target.checked })} /> 방 출구 문틀{exitFrameWhy}
         </label>
-        <p className="hint">{why ?? (canvas ? `그림은 ${canvas.width}×${canvas.height}px입니다. 바닥 1×1칸 소품만 됩니다. 위쪽 여유는 됩니다.` : '')}</p>
+        <p className="hint">{why ?? (canvas ? `그림은 ${canvas.width}×${canvas.height}px입니다.` : '')}</p>
       </div>
     )
   }

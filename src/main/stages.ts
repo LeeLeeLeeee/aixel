@@ -20,7 +20,7 @@ import { passRigLook } from '../core/stages/rigLook'
 import { setRigWeapon, type RigWeaponRequest } from '../core/stages/rigWeapon'
 import {
   addDirections, addMannequin, addPartRig, assetCheckSettings, setAssetCheckSettings, checkPython, chooseUpstream, confirmStage, createCharacter, defaultsFor, listStages,
-  openStage, pickCandidate, setAssetFinish, setFinish, setLayered, setOutline, undoFinish, type PrepareStageOptions
+  openStage, pickCandidate, setAssetFinish, setFinish, setLayered, setOutline, skipClean, undoFinish, type PrepareStageOptions
 } from '../core/stages'
 import { modelProblem, type RunActResult, type RunStartRequest, type RunView } from '../shared/runs'
 import type { DirectionSetName } from '../shared/rig'
@@ -237,6 +237,14 @@ async function confirm(target: StageTarget, hash: string, note?: ConfirmNote | n
   }, () => message)
 }
 
+/** W66 U14: refused while a 정리 run goes or waits (the screen throws its result away first). */
+function skipCleanStage(target: StageTarget): Promise<StageResult> {
+  return act(target, async () => {
+    if (runs?.active(target)) throw new Error('정리 실행 결과를 버린 뒤 넘겨 주세요.')
+    return skipClean(target)
+  }, () => '정리 없이 픽셀 판을 그대로 정리 판으로 확정했습니다. 손질 단계에서 칸을 직접 고칩니다.')
+}
+
 export function registerStageIpc(): void {
   ipcMain.handle(STAGE_IPC.requestLayerPictures, async (_event, target: StageTarget, hash: string, request: LayerPictureRequest): Promise<LayerPictureResult> => {
     try {
@@ -390,6 +398,7 @@ export function registerStageIpc(): void {
     act(target, () => pickCandidate(target, candidateId))
   )
   ipcMain.handle(STAGE_IPC.confirm, (_event, target: StageTarget, hash: string, note?: ConfirmNote | null) => confirm(target, hash, note))
+  ipcMain.handle(STAGE_IPC.skipClean, (_event, target: StageTarget) => skipCleanStage(target))
   ipcMain.handle(STAGE_IPC.addTileVariant, (_event, target: StageTarget, side: 'upper' | 'lower', hash: string) =>
     act(target, () => changeTileVariant(target, side, hash))
   )

@@ -125,7 +125,9 @@ export function useStageChecks({ stage, traits, firstRun, sameAsLatest, runs, ta
     if (chosen) {
       const cell = chosen.check.cells[0] ?? chosen.check.areas?.[0] ?? null
       const where = cell ? ` (${cell.x}, ${cell.y})` : ''
-      return { title: `${chosen.n} ${chosen.check.label}${where}`, text: chosen.check.text, cell }
+      // W66 U13: a check measured on the whole picture (키, 원본 격자) points at no cell; the card says so.
+      const text = cell ? chosen.check.text : `${chosen.check.text} 이 검사는 그림 전체를 잰 값이라 가리킬 칸이 없습니다.`
+      return { title: `${chosen.n} ${chosen.check.label}${where}`, text, cell }
     }
     const firstOverlap = overlaps[0]
     if (firstOverlap) {
@@ -135,7 +137,7 @@ export function useStageChecks({ stage, traits, firstRun, sameAsLatest, runs, ta
         cell: { x: firstOverlap.x, y: firstOverlap.y }
       }
     }
-    return { title: null, text: '검사 줄을 누르면 그 칸을 크게 봅니다.', cell: null }
+    return { title: null, text: '칸이 있는 검사 줄을 누르면 그 칸을 크게 봅니다.', cell: null }
   })()
   // M20 17: 고른 곳 확대 only where something points at a cell; where it does, it keeps its place so picking moves nothing.
   const zoomable = !!chosen || !!overlaps.length ||

@@ -93,6 +93,12 @@ export type PathBackdrop = PathRevision['backdrop']
 export type PathDraft = PathRevision extends infer P ? P extends PathRevision ? Omit<P, 'version' | 'id' | 'revision' | 'createdAt'> : never : never
 export type PathResult<T> = { ok: true; value: T } | { ok: false; message: string }
 
+export const SHAPE_BOUNDS_MESSAGE = '캔버스 밖의 점을 안으로 옮겨 주세요.'
+
+export function shapePointInside(point: PathPoint, canvas: Pick<PathBackdrop, 'width' | 'height'>): boolean {
+  return Math.abs(point.x) <= canvas.width / 2 && Math.abs(point.y) <= canvas.height / 2
+}
+
 function check<T>(schema: z.ZodType<T>, value: unknown): PathResult<T> {
   const result = schema.safeParse(value)
   return result.success ? { ok: true, value: result.data } : {

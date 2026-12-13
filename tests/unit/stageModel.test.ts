@@ -166,7 +166,7 @@ describe('stage situation and next step', () => {
     expect(messageLine(situation(stage, [queued]), '보냈습니다', [queued])).toBe('보냈습니다')
     const canceled = run({ state: 'canceled', endedAt: '2026-12-08T00:00:09Z' })
     expect(messageLine(situation(view(TOUCH, { draft: draft('d1') }), [canceled]), null, [canceled]))
-      .toBe('실행 7을 취소했습니다 · 작업본은 그대로입니다. AI 작업본은 버리고 기록만 남겼습니다.')
+      .toBe('실행 7을 취소했습니다 · 작업본은 그대로입니다. AI가 만들던 결과는 버리고 기록만 남겼습니다.')
   })
 })
 

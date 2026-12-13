@@ -79,10 +79,10 @@ const GAME_WHY = {
 export const CHECK_SETTINGS: readonly CheckSettingDef[] = [
   // 그림 품질 알림
   { key: 'height', label: '캐릭터 키', group: 'picture', offable: 'now', stages: PIXEL, ids: ['height'] },
-  { key: 'clusters', label: '색 덩어리', group: 'picture', offable: 'now', stages: [...PIXEL, ...KIND], ids: ['clusters', '*.clusters'] },
+  { key: 'clusters', label: '색 덩어리', group: 'picture', offable: 'now', stages: [...PIXEL, ...KIND], ids: ['clusters', '*.clusters'], note: '끄면 정리 단계의 자동 고침도 꺼집니다' },
   { key: 'density', label: '원본 격자', group: 'picture', offable: 'now', stages: PIXEL, ids: ['density'] },
-  { key: 'stray', label: '떨어진 점', group: 'picture', offable: 'now', stages: ANY, ids: ['stray'] },
-  { key: 'strayPixels', label: '둘레와 색이 다른 칸', group: 'picture', offable: 'now', stages: ['03-clean', '04-touch'], ids: ['strayPixels'], note: '끄면 정리 제안도 꺼집니다' },
+  { key: 'stray', label: '떨어진 점', group: 'picture', offable: 'now', stages: ANY, ids: ['stray'], note: '끄면 정리 단계의 자동 고침도 꺼집니다' },
+  { key: 'strayPixels', label: '둘레와 색이 다른 칸', group: 'picture', offable: 'now', stages: ['03-clean', '04-touch'], ids: ['strayPixels'], note: '끄면 정리 단계의 자동 고침도 꺼집니다' },
   { key: 'nearColours', label: '거의 같은 색', group: 'picture', offable: 'now', stages: ['03-clean', '04-touch'], ids: ['nearColours'], note: '끄면 정리 제안도 꺼집니다' },
   { key: 'canvasWidened', label: '캔버스 넓힘 안내', group: 'picture', offable: 'now', stages: PIXEL, ids: ['canvasWidened'] },
   // 아이템·벽 알림

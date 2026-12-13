@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { usePopClose } from './usePopClose'
 import { offSummary, shownOff, withShown, type CheckOffRow, type CheckSettingsView } from '../../shared/checkSettings'
 
 /**
@@ -67,6 +68,9 @@ export function CheckSettingsMenu({ target, settings, open, onOpen, outline, onS
 }): React.JSX.Element {
   const { view, error } = settings
   const [busy, setBusy] = useState(false)
+  const box = useRef<HTMLDetailsElement>(null)
+  const close = useCallback(() => onOpen(false), [onOpen])
+  usePopClose(open, box, close)
   const [defaultsNote, setDefaultsNote] = useState<string | null>(null)
   const save = async (off: string[]): Promise<void> => {
     setBusy(true)
@@ -101,11 +105,15 @@ export function CheckSettingsMenu({ target, settings, open, onOpen, outline, onS
   const shownDefaults = view?.defaultsOff ? shownOff(view, view.defaultsOff) : null
   const sameAsDefaults = !!shownDefaults && shownDefaults.length === shown.length && shownDefaults.every((key) => shown.includes(key))
   return (
-    <details className="asset-checks" open={open} onToggle={(e) => onOpen(e.currentTarget.open)}>
+    <details className="asset-checks" ref={box} open={open} onToggle={(e) => onOpen(e.currentTarget.open)}>
       <summary className="btn btn-sm">검사: {summary}</summary>
       <div className="asset-checks-pop" aria-label="검사 설정 · 이 에셋만">
-        <p className="strong">검사 설정 · 이 에셋만</p>
-        <p className="hint">끈 검사는 실행하지 않고 할 일에도 넣지 않습니다. 그림 정리 단계가 그림을 고치는 일은 그대로 합니다.</p>
+        <div className="pop-head">
+          <p className="strong">검사 설정 · 이 에셋만</p>
+          <button type="button" className="btn btn-sm" onClick={close}>닫기</button>
+        </div>
+        {/* W66 At2-1: the 정리 script leaves out the fixes of these three checks when they are off (python/stage.py). */}
+        <p className="hint">끈 검사는 실행하지 않고 할 일에도 넣지 않습니다. 떨어진 점, 둘레와 색이 다른 칸, 색 덩어리를 끄면 정리 단계도 그 칸을 고치지 않습니다.</p>
         {error ? <p className="hint hint-warn">{error}</p> : null}
         {view?.groups.map((group) => {
           const allOff = group.rows.every(({ key }) => off.includes(key))

@@ -21,7 +21,7 @@ import { wordJosa } from '../../shared/korean'
 import { agyDrawSteps } from './agyDraw'
 import { readAssetOutput, pinnedAssetInputs } from './assetInputs'
 import { KIND_JUDGED_STAGES, type RunScope } from '../../shared/kinds'
-import { PIXEL_LOGICAL_SIZE_MAX, type PixelLogicalSize, type RunStartRequest, type RunTask } from '../../shared/runs'
+import { PIXEL_LOGICAL_SIZE_MAX, readCleanCounts, type CleanCounts, type PixelLogicalSize, type RunStartRequest, type RunTask } from '../../shared/runs'
 import type { CellPoint, Proposal, StageCheck, StageTarget } from '../../shared/stages'
 import { exists, readJson, writeJsonAtomic } from '../fsx'
 import { hashJson } from '../hash'
@@ -271,17 +271,23 @@ async function pickInputs(ctx: StageContext, request: RunStartRequest, options: 
   const latestAtStart = await newestInputs(ctx)
   const redo = task.kind === 'redo' ? task.redo : null
   const upstreamStage = ctx.def.inputs[0]
-  const startsFromNewest = run.family === 'convert' || (run.tileFinish && !draft?.origin) || ((run.family === 'rig' || run.family === 'directions') && !draft)
-  const freshInput = (startsFromNewest && task.kind === 'stage') || redo?.kind === 'restart'
   const inputVersion = request.inputVersion ?? options.inputVersion
+  const tileMotionRun = ctx.def.kindPanel === 'tile-motion' && (task.kind === 'stage' || redo?.kind === 'restart')
+  const draftVersion = tileMotionRun ? old?.inputs.find(({ stageId }) => stageId === upstreamStage)?.version : undefined
+  const startsFromNewest = run.family === 'convert' || (run.tileFinish && !old) || ((run.family === 'rig' || run.family === 'directions') && !draft)
+  const freshInput = tileMotionRun
+    ? draftVersion === undefined || (inputVersion !== undefined && inputVersion !== draftVersion)
+    : (startsFromNewest && task.kind === 'stage') || redo?.kind === 'restart'
   let inputs = freshInput ? latestAtStart : old?.inputs ?? latestAtStart
   if (inputVersion !== undefined) {
-    if (!freshInput || !upstreamStage || !Number.isSafeInteger(inputVersion) || inputVersion < 1) {
+    if ((!freshInput && !tileMotionRun) || !upstreamStage || !Number.isSafeInteger(inputVersion) || inputVersion < 1) {
       throw new Error('새로 시작할 실행에서 앞 단계의 확정 판 번호를 골라 주세요')
     }
-    const upstream = new StageStore<PixelDocument>(ctx.asset, upstreamStage)
-    if (!(await upstream.listVersions()).includes(inputVersion)) throw new Error('고른 앞 단계의 확정 판을 찾을 수 없습니다')
-    inputs = [versionRef(ctx.asset, await upstream.readVersion(inputVersion)), ...latestAtStart.filter(({ stageId }) => stageId === MANNEQUIN_STAGE)]
+    if (freshInput) {
+      const upstream = new StageStore<PixelDocument>(ctx.asset, upstreamStage)
+      if (!(await upstream.listVersions()).includes(inputVersion)) throw new Error('고른 앞 단계의 확정 판을 찾을 수 없습니다')
+      inputs = [versionRef(ctx.asset, await upstream.readVersion(inputVersion)), ...latestAtStart.filter(({ stageId }) => stageId === MANNEQUIN_STAGE)]
+    }
   }
   if (ctx.id === JOINTS && freshInput) inputs = await withFittedModel(ctx, inputs)
   if (!freshInput && ctx.id !== DESIGN) {
@@ -434,6 +440,12 @@ interface PromptParts {
   rigScope: string
 }
 
+/**
+ * W66: the view a request names; a camera (쿼터뷰 included) wins over the older side/top view. A request saved before
+ * its defaults carried the camera takes the camera of the profile it was made with.
+ */
+const DEFAULTS_VIEW = { side: '옆모습', 'top-down': '탑다운', quarter: '쿼터뷰' } as const
+
 function stagePrompt(ctx: StageContext, { guide, spec, tile, design, task, reason, rigScope }: PromptParts): string {
   const work = task.kind === 'check' ? `읽기 전용 검사\n${task.question}` : reason ? `다시 요청한 이유\n${reason}` : ''
   const scope = task.kind === 'redo' && task.redo.kind === 'restart' ? '시작점은 앞 단계의 지정된 확정 판입니다.' : ''
@@ -441,7 +453,7 @@ function stagePrompt(ctx: StageContext, { guide, spec, tile, design, task, reaso
   // 흠 19: a design draws a large original; the cell size is where 02 shrinks it, so it must not filter the original.
   const designSize = design ? `\n이 크기는 02 픽셀이 시안을 줄여 맞출 최종 칸 수이고 참고만 합니다. 시안 원본은 크게 그리고 원본 크기로 거르지 않습니다. 원본의 가로세로 비율만 ${aspect(width, height)}에 가깝게 맞춥니다.` : ''
   return [guide, `에셋 요청 글\n${spec.request}`, spec.profile?.style ? `게임 그림체\n${spec.profile.style}` : '',
-    `기준 캔버스 ${width}×${height}${tile ? '' : ` · ${spec.defaults.view === 'side' ? '옆모습' : '탑다운'} · 키 ${spec.defaults.characterHeight}px`}${designSize}`,
+    `기준 캔버스 ${width}×${height}${tile ? '' : ` · ${DEFAULTS_VIEW[spec.defaults.camera ?? spec.profile?.camera ?? (spec.defaults.view === 'side' ? 'side' : 'top-down')]} · 키 ${spec.defaults.characterHeight}px`}${designSize}`,
     ctx.id === DESIGN && tile?.settings.kind === 'tileset' ? '' :
       spec.defaults.palette ? `팔레트 ${spec.defaults.palette.join(' ')}` : `최대 ${spec.defaults.maxColors}색`, work, scope, rigScope].filter(Boolean).join('\n\n')
 }
@@ -529,6 +541,8 @@ export interface PixelStageResult {
   kind?: KindArtifacts
   /** M19: checks the script skipped because the asset turned them off. */
   skipped?: SkippedCheck[]
+  /** W66 U14: cells the 정리 script fixed, by fix; shown with its result. */
+  cleaned?: CleanCounts
 }
 
 export function parseScriptResult(raw: unknown): PixelStageResult {
@@ -538,8 +552,14 @@ export function parseScriptResult(raw: unknown): PixelStageResult {
     checks: asArray(data.checks, '저장한 픽셀 실행의 검사') as StageCheck[],
     proposals: asArray(data.proposals, '저장한 픽셀 실행의 제안') as Proposal[],
     ...(data.kind ? { kind: data.kind as KindArtifacts } : {}),
-    ...(Array.isArray(data.skipped) ? { skipped: data.skipped as SkippedCheck[] } : {})
+    ...(Array.isArray(data.skipped) ? { skipped: data.skipped as SkippedCheck[] } : {}),
+    ...cleanedField(data.cleaned)
   }
+}
+
+function cleanedField(raw: unknown): { cleaned?: CleanCounts } {
+  const cleaned = readCleanCounts(raw)
+  return cleaned ? { cleaned } : {}
 }
 
 async function replaceRunDraft(prepared: PreparedStageRun, document: PixelDocument, runId: string, guard?: () => void): Promise<void> {
@@ -742,7 +762,7 @@ export async function runPixelStage(prepared: PreparedStageRun, dir: string, opt
   }
   const report = await readJson(join(runDir, 'checks.json')).catch((error: unknown) => {
     throw pixelFailure('픽셀 스크립트의 검사 결과를 읽을 수 없습니다.', error)
-  }) as { palette: string[]; checks: StageCheck[]; proposals: Proposal[]; skipped?: SkippedCheck[] }
+  }) as { palette: string[]; checks: StageCheck[]; proposals: Proposal[]; skipped?: SkippedCheck[]; cleaned?: unknown }
   const skipped = Array.isArray(report?.skipped) ? report.skipped : []
   if (!Array.isArray(report?.palette) || !report.palette.length || !report.palette.every(isHexColor) ||
       !Array.isArray(report.checks) || !Array.isArray(report.proposals)) {
@@ -797,7 +817,7 @@ export async function runPixelStage(prepared: PreparedStageRun, dir: string, opt
       document.layers.push(...baseDocument.layers.filter((layer) => layer.kind === 'reference' && layer.id === 'swatch'))
     }
   }
-  return { document, checks: report.checks, proposals: report.proposals, skipped }
+  return { document, checks: report.checks, proposals: report.proposals, skipped, ...cleanedField(report.cleaned) }
 }
 
 export async function acceptPixelStage(prepared: PreparedStageRun, result: PixelStageResult, runId: string, guard?: () => void): Promise<void> {

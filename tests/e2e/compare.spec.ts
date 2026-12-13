@@ -148,7 +148,7 @@ test('02 keeps 01 at the script’s place after the body moves, and compares a r
 
     // 처음부터 다시: the result replaces the edited draft, so the draft is on the left until 01 is picked.
     await page.getByRole('tab', { name: '처음부터 다시' }).click()
-    await page.getByRole('button', { name: /^(\S+(와 agy)?에 다시 요청|앱에서 다시 만들기)$/ }).click()
+    await page.getByRole('button', { name: /^(\S+(와 agy)?에 다시 요청|\S+ 다시 계산)$/ }).click()
     await expect(button('받아들이기')).toBeEnabled({ timeout: 60_000 })
     await expect(left).toHaveText('지금 작업본')
     await expect(crop).toHaveCount(0)
