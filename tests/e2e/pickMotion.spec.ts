@@ -198,6 +198,7 @@ test('M11d-2 동작 고르기: 값 고르기, 한 컷 짓기, 두 방향을 한 
     await writeFile(refuse, '')
     await writeFile(join(bin, 'codex'), `#!/bin/sh
 ${drawPoseSheet}
+if [ "$1" = "mcp" ] && [ "$2" = "list" ]; then exec node "${fake}" "$@"; fi
 n=$(cat "${calls}" 2>/dev/null || echo 0); n=$((n+1)); echo $n > "${calls}"
 if [ -f "${logout}" ] && [ $n -ge 2 ] && [ ! -f "${login}" ]; then FAKE_PLAN='${JSON.stringify({ loginRequired: true })}' exec node "${fake}" "$@"; fi
 if [ -f "${refuse}" ]; then FAKE_PLAN='${no}' exec node "${fake}" "$@"; fi
