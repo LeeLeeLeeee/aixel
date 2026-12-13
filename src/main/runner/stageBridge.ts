@@ -76,6 +76,8 @@ export interface StageBridge<P extends PreparedRun = PreparedRun, S extends Scri
   } | null>
   completeStageCli?(prepared: P, runDir: string, message: string | null, guard: () => void, first?: string | null, runId?: string, note?: (text: string) => void): Promise<PixelDocument | null>
   motionPreview?(document: PixelDocument, ctx: { blobs: BlobStore }): Promise<string>
+  /** W71 리뷰 6: a drawn motion run's 「적용 후」 document, on the newest draft as accepting makes it. */
+  motionAfterDocument?(asset: AssetHandle, stageId: string, runId: string, result: PixelDocument): Promise<PixelDocument>
   /** 01: the pictures the run left, checked for count and size. */
   readDesignOutputs?(prepared: P, runDir: string): Promise<DesignOutput[]>
   verifyDesignInputs?(prepared: P): Promise<void>

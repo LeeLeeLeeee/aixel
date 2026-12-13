@@ -51,7 +51,7 @@ test('an existing spider walk guides the user through refreshing joints and part
     await joints.commitVersion('human', [touchRef, modelRef])
     await run(parts)
     const { id: motionId } = await addLibraryMotion(lib, 'spider-walk', motion, true)
-    const { stageId } = await createModelMotion(target, { motionId, name: '옛 걷기' }, options)
+    const { stageId } = await createModelMotion(target, { motionId, name: '옛 걷기', picture: 'parts' }, options)
     const motionFile = join(asset.dir, 'stages', stageId, 'motion.json')
     const saved = [join(joints.dir, 'versions', 'v1.json'), join(parts.dir, 'versions', 'v1.json'), motionFile]
     const before = await Promise.all(saved.map((path) => readFile(path, 'utf8')))

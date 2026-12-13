@@ -5,6 +5,7 @@ import { isPictureRigIssue, type MotionView, type RigMotionIssue } from '../../s
  * waiting (the screen's own reason).
  */
 export function motionConfirmWhy(view: MotionView, runWhy: string | null): string | null {
+  if (view.drawnBlocks?.length) return view.drawnBlocks.join(' ')
   if (view.canConfirm) return runWhy
   if (view.confirmedSame && view.version !== null) return `${view.version}판으로 확정했습니다. 컷을 고치면 다시 확정할 수 있습니다.`
   if (runWhy) return runWhy

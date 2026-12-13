@@ -31,13 +31,18 @@ import type { PoseReview } from '../../shared/motions'
 import { agyDrawSteps } from './agyDraw'
 import { pixelDocument, pngUrl } from './pictures'
 import { acceptShortDraw, drawableGroups, prepareShortDraw } from './shortShapes'
-import { buildRigMotion, inspectRigMotion, MODEL_MOTION_NOTICES, planRigMotion, rigMotionSkip } from './rigMotion'
+import { buildRigMotion, MODEL_MOTION_NOTICES, planRigMotion, rigMotionSkip } from './rigMotion'
 import { validatePainted, type PixelStageResult, type PixelStageOptions, type PrepareStageOptions } from './runs'
 import { graphLock, readPinned, versionRef } from './state'
 import { heldArmOf } from './heldArm'
 import { pythonToolsError } from '../pythonTools'
 import { templateMade } from './modelMotion'
 import { carryHandPaint, handPaint, pendingHand, writeHandCarry } from './handCarry'
+import {
+  acceptDrawnRun, cutKinds, drawnJob, drawnPath, drawnPrompt, drawnReferences, isDrawn, missingCuts, newDrawnDraft, prepareDrawnRun, readDrawn,
+  readDrawnResult, writeDrawnFiles, type DrawnRun
+} from './drawnCuts'
+import { checkMotionCuts } from './motionCheck'
 
 interface MotionRunSnapshot {
   motion: true
@@ -53,6 +58,8 @@ interface MotionRunSnapshot {
   /** W56a 「poseNote」: the cuts as planned, for the pose sheet only (the run changes no draft). */
   sheetDocument?: PixelDocument
   aiDraft: { from: 'draft' } | { from: 'document'; document: PixelDocument; inputs: MotionSettings['source'][] } | null
+  /** W71: a drawn motion's 「컷 그리기」 (or its 「고른 컷만 다시 요청」): the cuts sent and what they were when sent. */
+  drawn?: DrawnRun
   prompt: string
   resourceRoot: string
   pythonPath: string
@@ -69,6 +76,9 @@ const cutIds = (task: RunTask): string[] => task.kind === 'redo' && task.redo.ki
 const shortParts = (task: RunTask): string[] | null => task.kind === 'stage' && task.rig?.job === 'draw-short' ? task.rig.parts : null
 const workerTool = (worker: RunStartRequest['worker']): MotionTool | null =>
   worker.type === 'cli' && (worker.choice.tool === 'claude' || worker.choice.tool === 'codex') ? worker.choice.tool : null
+/** W71 2-4: who drew a drawn motion's cuts. Codex and Claude both draw with Codex image generation; agy is left unnamed so either reviews. */
+const drawnTool = (worker: RunStartRequest['worker']): MotionTool | null =>
+  worker.type === 'cli' && (worker.choice.tool === 'claude' || worker.choice.tool === 'codex') ? 'codex' : null
 
 export function serializeMotionRun({ asset: _asset, stage: _stage, ...snapshot }: PreparedMotionRun): MotionRunSnapshot {
   return snapshot
@@ -158,6 +168,8 @@ export async function prepareMotionRun(request: RunStartRequest, options: Prepar
     if (task.kind === 'check') {
       if (!draft || !tool) throw new Error('동작 작업본과 검토 모델이 필요합니다.')
       if (await motionProducer(stage, draft) === tool) throw new Error('그림을 만든 쪽과 다른 모델을 골라 주세요.')
+      const missing = isDrawn(settings) ? missingCuts(draft.document, await readDrawn(stage)) : []
+      if (missing.length) throw new Error(`아직 안 그린 컷 ${missing.map((n) => `${n}번`).join(', ')}이 있습니다. 컷을 그린 뒤 검토합니다.`)
       return snapshot
     }
     if (task.kind === 'poseNote') {
@@ -170,6 +182,14 @@ export async function prepareMotionRun(request: RunStartRequest, options: Prepar
       if (!draft || !tool) throw new Error('꺾여서 다시 그릴 부위는 지은 작업본에서 모델을 골라 그립니다.')
       drawableGroups(settings, draft.document, short)
       return { ...snapshot, aiDraft: { from: 'document', document: draft.document, inputs } }
+    }
+    if (task.kind === 'stage' && task.drawCuts && !isDrawn(settings)) throw new Error('새로 그리는 동작에서만 컷을 그립니다.')
+    const drawJob = isDrawn(settings) ? drawnJob(task) : null
+    if (drawJob) {
+      if (!tool && !(worker.type === 'cli' && worker.choice.tool === 'agy')) throw new Error('컷을 그릴 모델을 골라 주세요.')
+      if (!draft || !sameSource(used, settings.source)) throw new Error('지금 기준 그림으로 자세 그림을 먼저 지어 주세요.')
+      const drawn = await prepareDrawnRun(stage, draft, drawJob)
+      return { ...snapshot, aiDraft: { from: 'document', document: draft.document, inputs }, drawn }
     }
     if (task.kind === 'redo' && task.redo.kind === 'painted') {
       const { cells, reason } = task.redo
@@ -257,7 +277,8 @@ async function checkRigDraft(prepared: PreparedMotionRun, document: PixelDocumen
   const indices = cuts.map((id) => originalIds.indexOf(id))
   const neutral: RigPose = { rot: {}, world: {}, move: {}, ik: {}, attach: {}, order: {} }
   const hit = rig.hit && cuts.includes(rig.hit.cutId) ? rig.hit : null
-  return inspectRigMotion({
+  return checkMotionCuts({
+    picture: settings.picture, ...(isDrawn(settings) && { record: await readDrawn(stage) }),
     asset, setup: (await readPinned(asset, prepared.inputs[0])).document, document, cuts,
     skip: await rigMotionSkip(asset, stage.stageId, !!settings.model),
     ...(settings.model ? { notices: MODEL_MOTION_NOTICES } : {}),
@@ -287,7 +308,7 @@ async function preparePngs(prepared: PreparedMotionRun, folder: string) {
   }, prepared.selectedRows ?? plan.rows)
 }
 
-async function python(prepared: PreparedMotionRun, folder: string, mode: 'hold' | 'guide' | 'import' | 'look' | 'review', signal?: AbortSignal) {
+async function python(prepared: PreparedMotionRun, folder: string, mode: 'hold' | 'guide' | 'import' | 'look' | 'review' | 'draw-sheet' | 'draw-fit', signal?: AbortSignal) {
   try {
     const { stdout } = await runProcess(prepared.pythonPath, ['-B', join(prepared.resourceRoot, 'python', 'motion.py'), mode, folder, ...(mode === 'import' ? ['--fit'] : [])], { cwd: folder, signal })
     return stdout
@@ -372,8 +393,39 @@ export function poseReviewPrompt(request: Pick<MotionSettings['request'], 'name'
   ].join('\n')
 }
 
+/** W71 「컷 그리기」: the reference sheets and the prompt (design 2); the launchers are those of a drawn sheet. */
+async function prepareDrawnCli(prepared: PreparedMotionRun, run: DrawnRun, folder: string): Promise<{ prompt: string; references: string[] }> {
+  const { asset, settings, stage } = prepared
+  await mkdir(join(folder, 'out'), { recursive: true })
+  const source = (await readPinned(asset, prepared.inputs[0])).document
+  const document = prepared.draft!.document
+  const held = heldStill(settings)
+  const files = await writeDrawnFiles(asset, settings, source, document, await readDrawn(stage), run, folder, held)
+  await python(prepared, folder, 'draw-sheet')
+  const guide = await readFile(join(prepared.resourceRoot, 'resources', 'stages', 'motion-draw.md'), 'utf8')
+  const prompt = `${guide}\n\n${await drawnPrompt(asset, settings, document, run, files, held)}`
+  await writeFile(join(folder, 'prompt.txt'), prompt)
+  return { prompt, references: await drawnReferences(folder) }
+}
+
 export async function prepareMotionCli(prepared: PreparedMotionRun, folder: string) {
   if (prepared.aiDraft?.from === 'draft') return null
+  if (prepared.drawn) {
+    const { prompt, references } = await prepareDrawnCli(prepared, prepared.drawn, folder)
+    const command = [join(prepared.resourceRoot, 'resources', 'stages', 'gen.sh'), folder, '1']
+    const tool = workerTool(prepared.worker)
+    if (prepared.worker.type === 'cli' && prepared.worker.choice.tool === 'agy') {
+      return { imagesOnly: false, write: true, draws: 1, prompt: `${prompt}\n\n${agyDrawSteps(1, references)}` }
+    }
+    return {
+      imagesOnly: false,
+      write: true,
+      images: tool === 'codex' ? references : undefined,
+      command: tool === 'claude' ? command : undefined,
+      prompt: tool === 'claude' ? `${prompt}\n이번 실행에서는 "${command[0]}" "${folder}" 1 명령을 한 번 실행하세요.` :
+        `${prompt}\n내장 image_gen을 사용해 첨부 참조로 직접 그립니다.`
+    }
+  }
   const short = shortParts(prepared.task)
   if (short) {
     if (!prepared.draft) throw new Error('새 모양을 그릴 작업본이 없습니다.')
@@ -400,7 +452,7 @@ export async function prepareMotionCli(prepared: PreparedMotionRun, folder: stri
   if (prepared.task.kind === 'check') {
     const doc = prepared.draft!.document
     for (const [i, frame] of doc.frames.entries()) {
-      const png = encodePng(await renderFrame(doc, { blobs: prepared.asset.blobs }, frame.id, PREVIEW_KINDS))
+      const png = encodePng(await renderFrame(doc, { blobs: prepared.asset.blobs }, frame.id, cutKinds(prepared.settings)))
       await writeFile(join(folder, `frame-${String(i + 1).padStart(4, '0')}.png`), png)
     }
     await python(prepared, folder, 'look')
@@ -413,7 +465,7 @@ export async function prepareMotionCli(prepared: PreparedMotionRun, folder: stri
       repeatOnce: true,
       images: ['review.png', 'onion.png', 'review-reference.png'].map((file) => join(folder, file)),
       prompt: `요청한 동작은 「${request.name}」입니다. ${request.description}
-방식: ${prepared.generationKind === 'hold' ? '기준 그림 한 장 움직이기' : prepared.generationKind === 'rig' ? '부위 리그 자세' : '컷마다 새로 그리기'}. ${request.loop ? '반복' : '한 번 재생'}.
+방식: ${prepared.generationKind === 'hold' ? '기준 그림 한 장 움직이기' : prepared.generationKind === 'rig' ? isDrawn(prepared.settings) ? '부위 리그 자세 그림을 보고 컷마다 새로 그리기' : '부위 리그 자세' : '컷마다 새로 그리기'}. ${request.loop ? '반복' : '한 번 재생'}.
 컷별 시간: ${doc.frames.map(({ durationMs }, i) => `${i + 1}번 ${durationMs}ms`).join(', ')}.
 review.png, onion.png, review-reference.png 세 그림을 보세요. 한 줄에 ${columns}컷, 왼쪽부터 읽습니다. 요청대로 보이는지, 무게·리듬·실루엣이 자연스러운지, 방향·색·특징이 기준 그림과 같은지 답하세요.
 한국어로 답하고 JSON 객체 하나만 출력하세요. 형식은 {"requested": true, "natural": true, "summary": "첫인상", "issues": [{"kind": "rhythm|weight|silhouette|features|direction|color|other 중 하나", "part": "${partWords}", "frame": 1, "obvious": true, "note": "그림으로 확인한 지적"}]}입니다. 문제가 없으면 issues는 빈 배열입니다.`
@@ -459,6 +511,11 @@ export async function completeMotionCli(
 ) {
   // The drawing run painted its shapes through the tools: the AI draft is the result.
   if (prepared.aiDraft?.from === 'draft' || shortParts(prepared.task)) return null
+  if (prepared.drawn) {
+    await python(prepared, folder, 'draw-fit')
+    guard()
+    return readDrawnResult(prepared.asset, prepared.stage, prepared.drawn, folder, runId)
+  }
   if (prepared.task.kind === 'poseNote') {
     // W56a: said only as a note on the built cuts (yes or no); the draft is not touched and nothing waits on it.
     const answer = poseAnswer(message)
@@ -607,6 +664,15 @@ export async function acceptMotion(
 ): Promise<void> {
   await graphLock(prepared.asset, async () => {
     guard?.()
+    if (prepared.drawn) {
+      // 4-4 7: a person may paint other cuts while the AI draws; only the sent cuts must be as they were.
+      await assertMotionInputs(prepared)
+      const current = await prepared.stage.hasDraft() ? await prepared.stage.readDraft() : null
+      if (hashJson(current?.origin ?? null) !== hashJson(prepared.draft?.origin ?? null)) throw new Error('작업본의 시작 판이 바뀌었습니다. 다시 그려 주세요.')
+      await writeJsonAtomic(producerPath(prepared.stage, runId), { tool: drawnTool(prepared.worker) })
+      await acceptDrawnRun(prepared.asset, prepared.stage, prepared.drawn, document, runId, guard)
+      return
+    }
     await assertMotionStart(prepared)
     const selected = cutIds(prepared.task)
     const { stage, draft } = prepared
@@ -676,7 +742,10 @@ export async function acceptMotion(
     // W60m (상 3): the cells a person painted on the old cuts go back on the new ones (one edit of theirs, undoable).
     // W60m 리뷰 2: with the 손질 of conflicts not chosen yet, which the new build's record would otherwise replace.
     const hand = draft && findRigLayer(replacement) ? [...await handPaint(stage, prepared.asset, draft), ...await pendingHand(stage, draft)] : []
-    const made = await stage.replaceDraft(replacement, `run:${runId}`, { inputs: prepared.inputs, startedFrom: prepared.inputs[0], runId }, draft, guard)
+    // W71: a drawn motion's new draft keeps the rig layer hidden, an empty 「그린 컷」 layer and the 기준 cuts filled.
+    const drawnDraft = isDrawn(prepared.settings) ? await newDrawnDraft(prepared.asset, (await readPinned(prepared.asset, prepared.inputs[0])).document, replacement) : null
+    const made = await stage.replaceDraft(drawnDraft?.document ?? replacement, `run:${runId}`, { inputs: prepared.inputs, startedFrom: prepared.inputs[0], runId }, draft, guard)
+    if (drawnDraft) await writeJsonAtomic(drawnPath(stage), drawnDraft.record as unknown as JsonValue)
     const carry = await carryHandPaint(prepared.asset, made.document, hand)
     if (carry.changes.length) {
       await stage.saveEdit({ author: 'human', reason: '손질 다시 얹기', baseHash: documentHash(made.document), changes: carry.changes, guard })

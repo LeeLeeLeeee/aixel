@@ -1,5 +1,5 @@
 import { wordJosa } from '../../shared/korean'
-import type { PickInfo, PickOption } from '../../shared/motions'
+import type { PickInfo, PickOption, PickStep } from '../../shared/motions'
 
 /**
  * 2판 2-6: a library motion's card line. It is called 「내 동작」 as everywhere else, and says which character it was
@@ -49,9 +49,19 @@ export function pickGroups<T extends { choice: { kind: 'template' | 'library' };
   }
 }
 
-/** W65: where 동작 고르기 uses AI, said above the AI fields. A 기본 동작 is built by the app; AI only reviews the poses after. */
-export function pickAiLine(fromTemplate: boolean): string {
-  return fromTemplate ? '짓기는 앱이 하고, AI는 지은 뒤 자세 검토에만 씁니다.' : '방향마다 AI 자세 검토 뒤 짓습니다.'
+export const PICK_AI_LINE = '자세 그림은 앱이 짓고, 컷은 고른 모델이 그립니다.'
+export const PICK_BUILD_LINE = '방향마다 자세 그림을 짓고 이어서 컷을 그립니다. 다른 화면에서 일해도 됩니다.'
+
+const STEP_WORDS: Record<PickStep['state'], string> = {
+  built: '지음', waiting: '짓기 전', queued: '대기 중', running: '짓는 중', stopped: '멈춤'
+}
+
+export function pickStepWords(step: PickStep): string {
+  if ((step.state === 'queued' || step.state === 'running') && step.text.endsWith('중')) return step.text
+  if (step.state === 'stopped' && step.drawn && step.drawn.done < step.drawn.total) {
+    return step.text.includes('자세 그림만 지음') || !step.drawn.done ? '자세 그림만 지음' : '일부 컷 비어 있음'
+  }
+  return STEP_WORDS[step.state]
 }
 
 /**
@@ -72,7 +82,10 @@ export function startedLine(started: { name: string; text: string; at: number } 
     // 리뷰 3: 「이어서 짓기」 is named only when that button shows; a refused review is gone on with on its direction.
     if (step?.refused) return { text: `${where} 자세 검토가 거절했습니다. 아래 「${step.label} · 멈춤」을 눌러 까닭을 보고 「그래도 짓기」나 계획을 고쳐 다시 검토받기를 골라 주세요.`, warn: true }
     if (canResume(job)) return { text: `${quoted} 짓기가 멈췄습니다. 아래 ${quoted}에서 까닭을 보고 「이어서 짓기」를 눌러 주세요.`, warn: true }
-    return { text: step ? `${where} 아래 「${step.label} · 멈춤」을 눌러 까닭을 보고 그 방향을 고쳐 주세요.` : `${where} 아래 ${quoted}에서 까닭을 확인해 주세요.`, warn: true }
+    return { text: step ? `${where} 아래 「${step.label} · ${pickStepWords(step)}」을 눌러 까닭을 보고 그 방향을 고쳐 주세요.` : `${where} 아래 ${quoted}에서 까닭을 확인해 주세요.`, warn: true }
+  }
+  if (job.steps?.some(({ drawn }) => drawn && drawn.done < drawn.total) && canResume(job)) {
+    return { text: `${quoted}에 아직 안 그린 컷이 있습니다. 아래 ${quoted}에서 「이어서 짓기」를 눌러 주세요.`, warn: true }
   }
   if (!job.steps?.every(({ state }) => state === 'built')) return { text: started.text, warn: false }
   if (job.later.length) return { text: `${quoted}의 그린 방향을 지었습니다. 남은 방향은 아래 ${quoted}에서 이어 짓습니다.`, warn: false }
