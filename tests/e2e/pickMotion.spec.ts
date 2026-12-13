@@ -494,24 +494,27 @@ exit 1
 
       const asset = await openAsset(lib, assetId)
       const stage = new StageStore<PixelDocument>(asset, legacy.stageId)
-      const { document: draft } = await stage.readDraft()
       const frames = (await openMotion({ ...target, stageId: legacy.stageId })).frames
       const editedIndex = frames.findIndex(({ drawn }) => drawn?.state === 'drawn')
       expect(editedIndex).toBeGreaterThanOrEqual(0)
       const cut = frames[editedIndex]
-      const layer = draft.layers.find((item) => item.kind === 'pixel' && item.name === '그린 컷')
-      if (layer?.kind !== 'pixel') throw new Error('그린 컷 레이어가 없습니다')
-      const cel = layer.cels[cut.id]
-      const image = decodePng(await asset.blobs.get(cel.image))
-      const first = image.data.findIndex((alpha, index) => index % 4 === 3 && alpha > 0)
-      expect(first).toBeGreaterThanOrEqual(0)
-      const x = Math.floor(first / 4) % image.width
-      const y = Math.floor(first / 4 / image.width)
-      const change: CellsChange = {
-        type: 'cells', layerId: layer.id, frameId: cut.id,
-        cells: [{ x: x + cel.x, y: y + cel.y, before: pixelAt(image, x, y), after: null }]
+      const paintCut = async (): Promise<void> => {
+        const { document: draft } = await stage.readDraft()
+        const layer = draft.layers.find((item) => item.kind === 'pixel' && item.name === '그린 컷')
+        if (layer?.kind !== 'pixel') throw new Error('그린 컷 레이어가 없습니다')
+        const cel = layer.cels[cut.id]
+        const image = decodePng(await asset.blobs.get(cel.image))
+        const first = image.data.findIndex((alpha, index) => index % 4 === 3 && alpha > 0)
+        expect(first).toBeGreaterThanOrEqual(0)
+        const x = Math.floor(first / 4) % image.width
+        const y = Math.floor(first / 4 / image.width)
+        const change: CellsChange = {
+          type: 'cells', layerId: layer.id, frameId: cut.id,
+          cells: [{ x: x + cel.x, y: y + cel.y, before: pixelAt(image, x, y), after: null }]
+        }
+        await stage.saveEdit({ author: 'human', reason: '시험에서 칠한 칸', baseHash: documentHash(draft), changes: [change] })
       }
-      await stage.saveEdit({ author: 'human', reason: '시험에서 칠한 칸', baseHash: documentHash(draft), changes: [change] })
+      await paintCut()
       await tabs.getByRole('button', { name: /^새 걷기(?: |$)/ }).first().click()
       await tabs.getByRole('button', { name: /^옛 걷기(?: |$)/ }).first().click()
       await expect(method).toContainText('손질함 1컷')
@@ -546,6 +549,32 @@ exit 1
       await expect(overlay).toHaveAttribute('aria-pressed', 'true')
       await accept.click()
       await expect(firstCut).not.toContainText('손질함')
+
+      await paintCut()
+      const opened = await openLibraryDoc(lib, 'motion', legacyMotionId)
+      const saved = await readLibraryVersion(lib, 'motion', legacyMotionId, 1) as MotionDoc
+      const { [cut.id]: _removed, ...keys } = saved.keys
+      const edited = await actLibraryDoc(lib, 'motion', legacyMotionId, {
+        type: 'edit', hash: opened.hash, reason: '손질한 컷 빼기',
+        document: { ...saved, cuts: saved.cuts.filter(({ id }) => id !== cut.id), keys }
+      })
+      await actLibraryDoc(lib, 'motion', legacyMotionId, { type: 'confirm', hash: edited.hash })
+      await tabs.getByRole('button', { name: /^새 걷기(?: |$)/ }).first().click()
+      await tabs.getByRole('button', { name: /^옛 걷기(?: |$)/ }).first().click()
+      const update = page.getByRole('group', { name: '내 동작의 새 판' })
+      await update.getByRole('button', { name: '새 판 받기', exact: true }).click()
+      await expect(update).toContainText(`컷 ${editedIndex + 1} · 새 판에서 빠짐`)
+      const keep = update.getByRole('radio', { name: '그림 남기기' })
+      const remove = update.getByRole('radio', { name: '그림도 함께 지우기' })
+      await expect(keep).toBeChecked()
+      await remove.check()
+      await expect(remove).toBeChecked()
+      await keep.check()
+      await update.getByRole('button', { name: '고른 대로 새 판 받기' }).click()
+      await expect(update).toBeHidden({ timeout: 120_000 })
+      const { document: after } = await stage.readDraft()
+      expect(after.frames.map(({ id }) => id)).not.toContain(cut.id)
+      expect(after.layers.find(({ id }) => id === `removed-cut-${cut.id}`)).toMatchObject({ kind: 'reference', visible: false })
     } finally {
       await app.close()
     }

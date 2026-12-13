@@ -420,15 +420,20 @@ function ModelUpdate({ view, disabled, showConflicts, onTake }: { view: MotionVi
   return (
     <div className="motion-banner" role="group" aria-label="내 동작의 새 판">
       <strong>앞이 바뀜</strong>
-      <span>내 동작 「{latest.name}」 {latest.version}판이 확정됐습니다. 지금 동작은 {view.model.version}판에서 만들었습니다. 새 판을 받으면 컷 ID로 견주어 바뀐 컷만 다시 짓고, 손질한 모양은 그대로 둡니다.</span>
+      <span>내 동작 「{latest.name}」 {latest.version}판이 확정됐습니다. 지금 동작은 {view.model.version}판에서 만들었습니다. {view.picture === 'drawn'
+        ? '새 판을 받으면 컷 ID로 견주어 바뀐 컷과 빠진 컷을 반영합니다.'
+        : '새 판을 받으면 컷 ID로 견주어 바뀐 컷만 다시 짓고, 손질한 모양은 그대로 둡니다.'}</span>
       {choices.length ? (
         <fieldset className="motion-choices" disabled={disabled}>
-          <legend>손으로 놓은 컷의 자세가 새 판에서 바뀝니다. 컷마다 골라 주세요.</legend>
-          {choices.map(({ cutId, number }) => (
+          <legend>{choices.some(({ removed }) => removed)
+            ? '새 판에서 바뀌거나 빠지는 컷이 있습니다. 컷마다 골라 주세요.'
+            : '손으로 놓은 컷의 자세가 새 판에서 바뀝니다. 컷마다 골라 주세요.'}</legend>
+          {choices.map(({ cutId, number, removed }) => (
             <div key={cutId} className="motion-actions" data-todo={`conflict:${cutId}`} tabIndex={-1}>
-              <span>컷 {number}</span>
-              <label className="check-line"><input type="radio" name={`keep-${cutId}`} checked={keep[cutId] ?? true} onChange={() => setKeep({ ...keep, [cutId]: true })} /> 손으로 놓은 컷 유지</label>
-              <label className="check-line"><input type="radio" name={`keep-${cutId}`} checked={keep[cutId] === false} onChange={() => setKeep({ ...keep, [cutId]: false })} /> 모형으로 다시 짓기</label>
+              <span>컷 {number}{removed ? ' · 새 판에서 빠짐' : ''}</span>
+              <label className="check-line"><input type="radio" name={`keep-${cutId}`} checked={keep[cutId] ?? true} onChange={() => setKeep({ ...keep, [cutId]: true })} /> {removed ? '그림 남기기' : '손으로 놓은 컷 유지'}</label>
+              <label className="check-line"><input type="radio" name={`keep-${cutId}`} checked={keep[cutId] === false} onChange={() => setKeep({ ...keep, [cutId]: false })} /> {removed ? '그림도 함께 지우기' : '모형으로 다시 짓기'}</label>
+              {removed ? <span className="hint">남긴 그림은 숨긴 「지운 컷 그림」 참고 레이어에 들어갑니다.</span> : null}
             </div>
           ))}
         </fieldset>
