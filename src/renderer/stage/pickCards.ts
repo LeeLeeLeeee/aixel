@@ -1,4 +1,5 @@
-import type { PickOption } from '../../shared/motions'
+import { wordJosa } from '../../shared/korean'
+import type { PickInfo, PickOption } from '../../shared/motions'
 
 /**
  * 2판 2-6: a library motion's card line. It is called 「내 동작」 as everywhere else, and says which character it was
@@ -51,4 +52,28 @@ export function pickGroups<T extends { choice: { kind: 'template' | 'library' };
 /** W65: where 동작 고르기 uses AI, said above the AI fields. A 기본 동작 is built by the app; AI only reviews the poses after. */
 export function pickAiLine(fromTemplate: boolean): string {
   return fromTemplate ? '짓기는 앱이 하고, AI는 지은 뒤 자세 검토에만 씁니다.' : '방향마다 AI 자세 검토 뒤 짓습니다.'
+}
+
+/**
+ * W70d 26: the line under 「이 캐릭터에 짓기」 after a press, read from that press's job: what it started with while it
+ * goes on, 「다 지었습니다」 when every direction is built, the stop when it stopped. Only a stop is a warning.
+ */
+export function startedLine(started: { name: string; text: string; at: number } | null, jobs: PickInfo['jobs']): { text: string; warn: boolean } | null {
+  if (!started) return null
+  const job = jobs.find(({ name }) => name === started.name)
+  const quoted = `「${started.name}」`
+  if (!job || job.running) return { text: started.text, warn: false }
+  // A stop from before this press (「이어서 짓기」 keeps it until the press goes on) is not this press's.
+  if (job.stop && Date.parse(job.stop.at) >= started.at) {
+    return { text: `${quoted} 짓기가 멈췄습니다. 아래 ${quoted}에서 까닭을 보고 「이어서 짓기」를 눌러 주세요.`, warn: true }
+  }
+  if (!job.steps?.every(({ state }) => state === 'built')) return { text: started.text, warn: false }
+  if (job.later.length) return { text: `${quoted}의 그린 방향을 지었습니다. 남은 방향은 아래 ${quoted}에서 이어 짓습니다.`, warn: false }
+  return { text: `${quoted}${wordJosa(started.name, '을', '를')} 다 지었습니다. 아래 ${quoted}에서 방향마다 열어 볼 수 있습니다.`, warn: false }
+}
+
+/** W70d 34: while 「이 컷만 지어 보기」 builds, how long it has taken and about how long it takes (the last try, if any). */
+export function tryingLine(elapsedMs: number, lastMs: number | null): string {
+  const secs = (ms: number): number => Math.round(ms / 1000)
+  return `컷 하나를 짓는 중입니다… ${secs(elapsedMs)}초 지남 · ${lastMs === null ? '컷 하나에 30초쯤 걸릴 수 있습니다.' : `지난번에는 ${secs(lastMs)}초 걸렸습니다.`}`
 }

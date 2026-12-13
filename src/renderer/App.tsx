@@ -275,8 +275,14 @@ function ScreenOf({ result, setResult, screen, setScreen, pathDirty }: {
   if (library && screen.kind === 'mannequinDoc') {
     // M11d-2: opened from a character's 「동작 고르기」, the editor shows that character's 모형 and goes back there.
     const from = screen.from
+    const toPicker = from ? () => setScreen({ kind: 'motion', assetId: from.assetId, stageId: null }) : toLibrary
+    // W70d 32, 33: the way back says the character, and 「라이브러리」 goes to the library.
+    const fromCharacter = from ? {
+      name: nameOf(from.assetId),
+      crumbs: [{ label: '라이브러리', onClick: toLibrary }, { label: nameOf(from.assetId), onClick: () => open({ assetId: from.assetId, stageId: null }) }, { label: '동작', onClick: toPicker }]
+    } : undefined
     return <PoseMotionEditor key={`${screen.docKind}/${screen.id}`} root={library.root} kind={screen.docKind} id={screen.id} previewAssetId={from?.assetId}
-      onBack={from ? () => setScreen({ kind: 'motion', assetId: from.assetId, stageId: null }) : toLibrary} />
+      from={fromCharacter} onBack={toPicker} />
   }
   if (library && (screen.kind === 'editor' || screen.kind === 'stage') && screen.stageId === EFFECT_VALUES_STAGE) {
     const { assetId, stageId, note } = screen

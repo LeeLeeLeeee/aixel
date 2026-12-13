@@ -73,6 +73,47 @@ test('맞는 부위가 없는 동작은 고르는 화면에서 짓기를 막고,
   }
 })
 
+test('W70d 32, 33: 「키 편집으로 열기」의 위 길은 캐릭터 동작을 지나고, 「라이브러리」는 라이브러리로 간다', async () => {
+  registerBuiltinMethods()
+  const temp = await mkdtemp(join(tmpdir(), 'aixel-e2e-w70d-keys-'))
+  try {
+    const lib = await createLibrary(join(temp, 'lib'), '키 편집 길 시험')
+    await quarterBiped(lib, pythonPath!)
+    const userData = join(temp, 'user')
+    await mkdir(userData)
+    await writeFile(join(userData, 'stage-settings.json'), JSON.stringify({ pythonPath, agyDraw: false }))
+    const app = await electron.launch({ args: ['.', `--user-data-dir=${userData}`], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
+    try {
+      const page = await app.firstWindow()
+      const picker = page.getByRole('region', { name: '기본 동작으로 만들기' })
+      const crumbs = page.locator('header.top .ed-crumb-link')
+      const openKeys = async (): Promise<void> => {
+        await picker.getByRole('button', { name: '키 편집으로 열기', exact: true }).click()
+        await expect(page.locator('h1')).toHaveText('내 동작 · 편집기')
+      }
+      await page.getByRole('button', { name: '쿼터 두발', exact: true }).click()
+      await page.getByRole('button', { name: '동작', exact: true }).first().click()
+      await openKeys()
+      await expect(crumbs).toHaveText(['라이브러리', '쿼터 두발', '동작'])
+      if (process.env.AIXEL_E2E_SHOTS) await page.screenshot({ path: join(process.env.AIXEL_E2E_SHOTS, 'w70d-key-edit.png') })
+      await expect(page.locator('.pm-from')).toHaveText('쿼터 두발의 동작 고르기에서 연 동작입니다. 여기서 고친 키는 「판 확정」 뒤 쿼터 두발의 동작 고르기에서 이 동작을 골라 다시 지어야 쿼터 두발의 컷에 들어갑니다.')
+      await page.getByRole('button', { name: '쿼터 두발 동작으로 돌아가기', exact: true }).click()
+      await expect(picker).toBeVisible()
+      await openKeys()
+      await crumbs.filter({ hasText: /^동작$/ }).click()
+      await expect(picker).toBeVisible()
+      await openKeys()
+      await crumbs.filter({ hasText: '라이브러리' }).click()
+      await expect(picker).toHaveCount(0)
+      await expect(page.getByRole('button', { name: '쿼터 두발', exact: true })).toBeVisible()
+    } finally {
+      await app.close()
+    }
+  } finally {
+    await rm(temp, { recursive: true, force: true })
+  }
+})
+
 test('M11d-2 동작 고르기: 값 고르기, 한 컷 짓기, 두 방향을 한 번에 짓기, 화면 고정', async () => {
   test.setTimeout(1_200_000)
   registerBuiltinMethods()
@@ -169,9 +210,13 @@ FAKE_PLAN='${pose}' exec node "${fake}" "$@"
         await button('한 컷 앞').click()
         await expect(picker.locator('.pick-cut-word')).toContainText('컷 2/')
         await button('이 컷만 지어 보기').click()
+        // W70d 34: while the cut is built, the seconds gone by and about how long it takes.
+        await expect(picker.locator('#pick-try-why')).toContainText('초 지남')
         const caption = skip ? '짓기 전 미리보기 · 기준 방향 컷 2' : /^짓기 전 미리보기 · 기준 방향 컷 2 · 자동 정리 \d+칸$/
         await expect(picker.locator('.pick-try figcaption')).toHaveText(caption, { timeout: 180_000 })
         await expect(picker.locator('.pick-try img')).toBeVisible()
+        // W70d 25: the checks of the tried cut say its own number, not 「1번」 of the one-cut build.
+        for (const line of await picker.locator('.pick-try-checks li').allTextContents()) expect(line).not.toMatch(/^1번|^컷 1 ·/)
         expect(await where()).toEqual(before)
         await shot(page, `02-tried-${width}`)
       }
@@ -206,6 +251,9 @@ FAKE_PLAN='${pose}' exec node "${fake}" "$@"
       await expect(job).toContainText('모든 방향 지음', { timeout: 600_000 })
       await expect(job.getByRole('button', { name: /·/ })).toHaveText(['기준 방향 · 지음', '오른쪽 위 · 지음'])
       await expect(job.getByRole('button', { name: '이어서 짓기' })).toHaveCount(0)
+      // W70d 26: once built, the line under the button says so, not as a warning.
+      await expect(picker.locator('#pick-build-why')).toContainText('「걷기」를 다 지었습니다')
+      await expect(picker.locator('#pick-build-why')).not.toHaveClass(/hint-warn/)
       for (const row of await job.locator('li').all()) await expect(row).toContainText('자세 검토 알림 있음', { timeout: 300_000 })
       await shot(page, '03-built-noted')
       expect(await templateMotions()).toBe(1)
@@ -274,7 +322,8 @@ FAKE_PLAN='${pose}' exec node "${fake}" "$@"
       // Pressing again for the same name keeps what is built and runs nothing.
       await picker.getByLabel('만들 동작 이름', { exact: true }).fill('걷기')
       await button('이 캐릭터에 짓기').click()
-      await expect(picker.locator('#pick-build-why')).toContainText('「걷기」를 이어서 짓습니다')
+      // W70d 26: nothing was left to build, so the line says it is built.
+      await expect(picker.locator('#pick-build-why')).toContainText('「걷기」를 다 지었습니다')
       job = picker.locator('.pick-job').filter({ has: page.locator('strong', { hasText: /^걷기$/ }) })
       await expect(job).toContainText('모든 방향 지음')
       const pick = motions.find(({ settings }) => !settings.dir)!.stage

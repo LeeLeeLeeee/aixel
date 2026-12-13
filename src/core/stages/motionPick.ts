@@ -269,13 +269,21 @@ export async function tryCut(target: AssetTarget, request: { doc: MotionDoc; cut
   try {
     const built = await buildRigMotion({ asset, setup, document, plan: made.plan, cuts: [cut.id], notices: MODEL_MOTION_NOTICES, skipCutCleanup: request.skipCutCleanup }, folder, options)
     const image = pngUrl(encodePng(await renderFrame(built.document, { blobs: asset.blobs }, cut.id, PREVIEW_KINDS)))
-    const issues = built.failures.filter(({ notice }) => !notice)
+    const issues = numberTriedIssues(built.failures.filter(({ notice }) => !notice), request.cut + 1)
     const builtLayer = built.document.layers.find((item) => item.kind === 'rig-part')
     const cleanedCells = builtLayer?.kind === 'rig-part' ? builtLayer.cutCleanup?.[cut.id]?.cells.length : undefined
     return { image, cleanedCells, text: null, issues }
   } finally {
     await rm(folder, { recursive: true, force: true })
   }
+}
+
+/**
+ * W70d 25: the tried cut is built as a motion of one cut, so its checks say 「1번」 and 「컷 1」; they are said with the
+ * cut's own number (`cutNumber`, from 1) so they read as the cut that was tried.
+ */
+export function numberTriedIssues<T extends { text: string }>(issues: T[], cutNumber: number): T[] {
+  return issues.map((issue) => ({ ...issue, text: issue.text.replace(/^1번:/, `${cutNumber}번:`).replace(/^컷 1 ·/, `컷 ${cutNumber} ·`) }))
 }
 
 /** 「키 편집으로 열기」: a template's motion as a library draft (not confirmed), its id to open in the key editor. */
