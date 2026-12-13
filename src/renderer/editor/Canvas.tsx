@@ -94,7 +94,7 @@ export function Canvas(props: Props): React.JSX.Element {
     const oneCtx = one.getContext('2d')
     if (!oneCtx) return
     drawComposite(oneCtx, view, layers, {
-      references: !props.compare, fadeAbove: props.fadeAbove, underlayView: props.underlayView, underlayOpacity: props.underlayOpacity
+      references: !props.compare && props.look === 'plain', fadeAbove: props.fadeAbove, underlayView: props.underlayView, underlayOpacity: props.underlayOpacity
     })
     ctx.imageSmoothingEnabled = false
     ctx.clearRect(0, 0, width, height)
@@ -145,7 +145,7 @@ export function Canvas(props: Props): React.JSX.Element {
       ctx.strokeRect(x + 1.5, y + 1.5, zoom - 3, zoom - 3)
     }
   }, [view, layers, zoom, width, height, props.grid, props.fadeAbove, props.onion?.[0], props.onion?.[1], props.onionOpacity, props.focus,
-    props.compare, props.underlayView, props.underlayOpacity, props.underlayDiff, props.preview, props.playCells])
+    props.compare, props.look, props.underlayView, props.underlayOpacity, props.underlayDiff, props.preview, props.playCells])
 
   // 「그 칸 보기」: after the zoom has taken effect (set in the same render), the area's middle goes to the middle of the
   // space above the drawer. Only a new press scrolls; zooming or panning afterwards stays where the person puts it.

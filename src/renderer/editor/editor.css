@@ -209,13 +209,11 @@
 .ed-view-more {
   position: relative;
 }
-.ed-view-more summary {
-  display: flex;
-  align-items: center;
+.ed-view-more > button {
+  background: transparent;
   color: #a3a3a3;
-  list-style: none;
 }
-.ed-view-more[open] summary {
+.ed-view-more > button[aria-expanded="true"] {
   color: #fff;
 }
 .ed-view-more-panel {
@@ -1815,6 +1813,10 @@
 .ed-fx-count {
   margin: 0;
   font-size: 16px;
+}
+.ed-fx-warning {
+  color: #fed7aa;
+  font-size: 12px;
 }
 .ed-fx-text {
   margin: 0;

@@ -55,11 +55,12 @@ export function EffectHead({ id, title, target, rect, onWhole }: { id: string; t
 }
 
 /** The bottom of an effect panel: what the preview shows, how many cells change and why none do, then 취소 and the one orange button. */
-export function EffectFoot({ mode, onMode, count, text, action, onApply, onClose }: {
+export function EffectFoot({ mode, onMode, count, text, warning, action, onApply, onClose }: {
   mode: PreviewMode
   onMode: (mode: PreviewMode) => void
   count: number
   text: string
+  warning?: string
   action: string
   onApply: () => void
   onClose: () => void
@@ -79,6 +80,7 @@ export function EffectFoot({ mode, onMode, count, text, action, onApply, onClose
       <Seg label="미리 보기" value={mode} onPick={onMode} options={[{ value: 'lit', text: '바뀔 칸만 밝게' }, { value: 'result', text: '결과 그대로' }]} />
       <h3 className="ed-fx-count" aria-live="polite">바뀔 칸 {count}개</h3>
       <p className="ed-fx-text">{text}</p>
+      {warning ? <p className="ed-fx-warning" role="status">{warning}</p> : null}
       <p className="ed-fx-back dim-text">팔레트와 레이어는 이 창을 닫으면 다시 보입니다.</p>
       <div className="ed-fx-actions">
         <button type="button" className="ed-fx-cancel" onClick={onClose}>취소</button>
@@ -123,6 +125,9 @@ export function FinishPanel({ grid, options, paint, onPaint, target, onWhole, on
     return finishEdits(grid, palette, settings, { rect, otherParts, includeBoundaries })
   }, [grid, palette, rect, otherParts, outline, color, neighbors, shade, light, antialias, minRun, includeBoundaries])
   const count = edits.filter((c) => c.before !== c.after).length
+  const edgeCount = edits.filter(({ x, y, before, after }) => before === null && after !== null &&
+    (x === 0 || y === 0 || x === grid.width - 1 || y === grid.height - 1)).length
+  const warning = edgeCount ? `그림판 끝줄에 ${edgeCount}칸을 채웁니다. 투명 여백 검사에 걸릴 수 있습니다.` : undefined
   useEffect(() => onPreview(previewOf(edits, mode)), [edits, mode, onPreview])
   useEffect(() => () => onPreview(null), [onPreview])
 
@@ -170,7 +175,7 @@ export function FinishPanel({ grid, options, paint, onPaint, target, onWhole, on
         <StepChips label="최소 길이" value={minRun} onPick={setMinRun} disabled={!antialias}
           steps={[2, 3, 4].map((n) => ({ value: n, text: `${n}칸 이상` }))} now={`${minRun}칸 이상 이어진 꺾임만`} />
       </fieldset>
-      <EffectFoot mode={mode} onMode={setMode} count={count} text={text} action="그리기" onApply={() => onApply(edits)} onClose={onClose} />
+      <EffectFoot mode={mode} onMode={setMode} count={count} text={text} warning={warning} action="그리기" onApply={() => onApply(edits)} onClose={onClose} />
     </section>
   )
 }

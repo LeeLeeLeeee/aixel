@@ -23,12 +23,14 @@ test('editor draws, undoes, refuses a clashing edit and shows outside edits', as
   registerBuiltinMethods()
   const temp = await mkdtemp(join(tmpdir(), 'aixel-e2e-ed-'))
   const shots = process.env.AIXEL_E2E_SHOTS
+  let app: Awaited<ReturnType<typeof electron.launch>> | undefined
   try {
     const lib = await createLibrary(join(temp, 'lib'), '시험')
     let png = process.env.AIXEL_E2E_PICTURE
     if (!png) {
       const image = blankImage(24, 16)
       for (let i = 4; i < 12; i++) setPixel(image, i, 8, DARK)
+      setPixel(image, 10, 14, RED)
       png = join(temp, '기준그림.png')
       await writeFile(png, encodePng(image))
     }
@@ -53,7 +55,7 @@ test('editor draws, undoes, refuses a clashing edit and shows outside edits', as
     await ai.applyEdit({ author: 'tool:test', reason: '밑그림', baseHash: documentHash(withRef.document), changes: addReferenceLayer(withRef.document, refBlob, '디자인 v2').changes })
     await ai.commitVersion('human')
 
-    const app = await electron.launch({ args: ['.', `--user-data-dir=${join(temp, 'user-data')}`], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
+    app = await electron.launch({ args: ['.', `--user-data-dir=${join(temp, 'user-data')}`], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
     const page = await app.firstWindow()
     await page.setViewportSize({ width: 1440, height: 900 })
     // The library opens the stage screen; 직접 고치기 opens the editor.
@@ -117,7 +119,15 @@ test('editor draws, undoes, refuses a clashing edit and shows outside edits', as
     await tools.getByRole('button', { name: '외곽선 그리기', exact: true }).click()
     await expect(tools).toBeHidden()
     const outlineDialog = page.getByRole('dialog', { name: '외곽선 그리기' })
+    const edgeWarning = outlineDialog.getByText(/투명 여백 검사에 걸릴 수 있습니다/)
+    if (!process.env.AIXEL_E2E_PICTURE) await expect(edgeWarning).toHaveText('그림판 끝줄에 3칸을 채웁니다. 투명 여백 검사에 걸릴 수 있습니다.')
+    await outlineDialog.getByRole('button', { name: '결과 그대로' }).click()
+    if (!process.env.AIXEL_E2E_PICTURE) await expect(edgeWarning).toBeVisible()
+    await outlineDialog.getByRole('button', { name: '바뀔 칸만 밝게' }).click()
+    await page.mouse.click(...at(0, 0))
+    await expect(page.locator('.ed-msg')).toContainText('외곽선 그리기를 닫은 뒤 그려 주세요')
     await outlineDialog.getByRole('checkbox', { name: '외곽선' }).uncheck()
+    await expect(edgeWarning).toHaveCount(0)
     await expect(outlineDialog.getByRole('button', { name: '그리기' })).toBeDisabled()
     await outlineDialog.getByRole('checkbox', { name: '그늘색' }).check()
     await outlineDialog.getByRole('group', { name: '빛 방향' }).getByRole('button', { name: '오른쪽 위' }).click()
@@ -130,6 +140,7 @@ test('editor draws, undoes, refuses a clashing edit and shows outside edits', as
     if (shots) await page.screenshot({ path: join(shots, 'editor-finish-dialog.png') })
     await outlineDialog.getByRole('button', { name: '그리기', exact: true }).click()
     await expect(page.locator('.ed-history-row')).toHaveCount(base + 2)
+    await expect.soft(page.locator('.ed-msg').filter({ hasText: '외곽선 그리기를 닫은 뒤 그려 주세요' })).toHaveCount(0, { timeout: 1500 })
     await expect(page.locator('.ed-history-row').first()).toContainText('외곽선 그리기')
     if (shots) await page.screenshot({ path: join(shots, 'editor-finish-after.png') })
     await page.getByRole('button', { name: '되돌리기' }).click()
@@ -249,8 +260,43 @@ test('editor draws, undoes, refuses a clashing edit and shows outside edits', as
     await page.keyboard.press('ControlOrMeta+v')
     await expect(page.locator('.ed-msg')).toHaveText('붙여넣을 칸에 바뀔 내용이 없습니다')
     await expect(page.locator('.ed-history-row')).toHaveCount(beforePaste + 1)
-    await app.close()
+    await page.keyboard.press('Escape')
+    await page.getByRole('button', { name: GREEN, exact: true }).click()
+    await page.keyboard.press('r')
+    await page.mouse.click(...at(0, 1))
+    const swapNotice = page.locator('.ed-msg').filter({ hasText: '(레이어 전체)' })
+    await expect(swapNotice).toBeVisible()
+    await page.keyboard.press('m')
+    await expect.soft(swapNotice).toHaveCount(0, { timeout: 1500 })
+
+    await page.getByRole('button', { name: /^1배 미리 보기/ }).click()
+    await expect(page.getByText('미리 볼 그림이 있는 다른 캐릭터가 없습니다', { exact: true })).toBeVisible()
+    await page.getByRole('button', { name: /^1배 미리 보기/ }).click()
+
+    const addLayer = page.locator('.ed-layer-actions').getByRole('button', { name: '새 레이어', exact: true })
+    const newRows = page.locator('.ed-layer-row').filter({ has: page.getByRole('button', { name: '새 레이어', exact: true }) })
+    await addLayer.click()
+    await expect(newRows).toHaveCount(1)
+    await expect(newRows.first()).toContainText('고치는 중')
+    await addLayer.click()
+    await expect(newRows).toHaveCount(2)
+    await expect(newRows.first()).toContainText('고치는 중')
+    await expect(newRows.last()).not.toContainText('고치는 중')
+    const added = (await ai.readDraft()).document.layers.at(-1)
+    if (!added) throw new Error('no new layer')
+    await page.keyboard.press('b')
+    await page.getByRole('button', { name: GREEN, exact: true }).click()
+    await page.mouse.click(...at(0, 3))
+    await expect.poll(async () => {
+      const { document } = await ai.readDraft()
+      const layer = document.layers.find(({ id }) => id === added.id)
+      return layer && (await layerGrid(document, { blobs: ai.asset.blobs }, layer, 'f1')).cells[3 * document.width]
+    }).toBe(GREEN)
+    await page.locator('.ed-layer-actions').getByRole('button', { name: '새 이펙트' }).click()
+    const activeLayer = page.locator('.ed-layer-row').filter({ hasText: '고치는 중' })
+    await expect(activeLayer.getByRole('button', { name: 'fx.이펙트', exact: true })).toBeVisible()
   } finally {
+    await app?.close()
     await rm(temp, { recursive: true, force: true })
   }
 })

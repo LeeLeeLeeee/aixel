@@ -40,11 +40,12 @@ function stageLabel(stageId: string): string {
   return STAGE_LABELS[stageId] ?? KIND_STAGE_LABELS[stageId] ?? (MOTION_STAGE.test(stageId) ? '동작' : stageId)
 }
 
-/** What an action adds to the edit: its reason and the cut to show after it is saved. */
+/** The edit to save and what the editor should select once saved. */
 interface Built {
   changes: EditChange[]
   reason?: string
   select?: string
+  addedLayerId?: string
 }
 const KIND_LABELS: Record<Layer['kind'], string> = { pixel: '그림', fx: '이펙트', reference: '밑바탕', 'rig-part': '부위' }
 const HISTORY_ROWS = 200
@@ -396,14 +397,14 @@ export class EditorSession {
     return null
   }
 
-  /** Applies one action as one edit bundle by a person. Nothing is recorded when it changes nothing. */
-  async act(action: EditorAction): Promise<void> {
+  /** Applies a person's action as one edit bundle and returns the ID of a newly added layer, if any. */
+  async act(action: EditorAction): Promise<string | undefined> {
     if (action.type === 'selectFrame') {
       cutIndex(await this.document(), action.frameId)
       this.selected = action.frameId
       return
     }
-    await this.applyHuman((doc) => this.changesFor(doc, action))
+    return this.applyHuman((doc) => this.changesFor(doc, action))
   }
 
   async addReference(pngPath: string): Promise<void> {
@@ -480,8 +481,8 @@ export class EditorSession {
       case 'moveLayer':
         return { changes: moveLayer(doc, action.layerId, action.delta), reason: action.delta > 0 ? '레이어를 앞으로' : '레이어를 뒤로' }
       case 'addLayer': {
-        const { changes } = addLayer(doc, action.kind, action.name)
-        return { changes, reason: action.kind === 'fx' ? '이펙트 레이어 추가' : '레이어 추가' }
+        const { changes, layerId } = addLayer(doc, action.kind, action.name)
+        return { changes, addedLayerId: layerId, reason: action.kind === 'fx' ? '이펙트 레이어 추가' : '레이어 추가' }
       }
       default:
         return this.rigChangesFor(doc, action)
@@ -561,16 +562,16 @@ export class EditorSession {
    * point at the right layers and colours. Cell edits carry the `before` the person saw, so cells someone else
    * changed first fail that check and are refused as a conflict.
    */
-  private async applyHuman(build: (doc: PixelDocument) => Promise<Built>): Promise<void> {
+  private async applyHuman(build: (doc: PixelDocument) => Promise<Built>): Promise<string | undefined> {
     for (let attempt = 0; ; attempt++) {
       const doc = await this.document()
-      const { changes, reason, select } = await build(doc)
+      const { changes, reason, select, addedLayerId } = await build(doc)
       if (changes.length === 0) return
       try {
         const bundle = await this.stage.applyEdit({ author: 'human', reason, baseHash: documentHash(doc), changes })
         if (bundle) this.lastHash = bundle.afterHash
         if (bundle && select) this.selected = select
-        return
+        return bundle ? addedLayerId : undefined
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error)
         if (message.includes(STALE) && attempt === 0) continue

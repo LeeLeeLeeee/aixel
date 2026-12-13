@@ -37,6 +37,7 @@ import { CursorPop, PalettePop, RegionBar, ToolPop, type RegionAction } from './
 import { CheckPanel, checkWords, numbered, OthersRow, useOtherCharacters, useTouchStage } from './StagePanels'
 import { wordJosa } from '../../shared/korean'
 import { turnCheck } from '../stage/CheckSettings'
+import { usePopClose } from '../stage/usePopClose'
 import { rowOffKey, settingByKey } from '../../shared/checkSettings'
 import { CONFIRM_REASON_LIMIT } from '../../shared/tileKinds'
 import { index as cutIndexOf, playRange, Timeline } from './Timeline'
@@ -90,6 +91,7 @@ const POP_INTRO_KEY = 'aixel.editor.popKeysIntro'
 interface Note {
   text: string
   refused: boolean
+  scope?: 'swap' | 'finish' | 'dither' | 'underlay'
   /** M19: 되돌리기 beside the note (a check just turned off). */
   undo?: () => void
 }
@@ -162,8 +164,7 @@ export function Editor({
   /** 24번: P and T told once, over the picture, on the first editor opened on this computer. */
   const [popIntro, setPopIntro] = useState(false)
   const [color, setColor] = useState<string | null>(null)
-  const [underlayHeld, setUnderlayHeld] = useState(false)
-  const [underlayToggle, setUnderlayToggle] = useState(false)
+  const [useUnderlay, setUseUnderlay] = useState(false)
   const [underlayView, setUnderlayView] = useState(false)
   const [highlightedUnderlay, setHighlightedUnderlay] = useState<{ layerId: string; frameId: string } | null>(null)
   const [activeId, setActiveId] = useState<string | null>(null)
@@ -177,7 +178,10 @@ export function Editor({
   const [compareOpacity, setCompareOpacity] = useState(50)
   const [underlayOpacity, setUnderlayOpacity] = useState(50)
   const [onionOpacity, setOnionOpacity] = useState(50)
-  const [hiddenView, setHiddenView] = useState(hiddenPartId !== undefined)
+  const [showHidden, setShowHidden] = useState(hiddenPartId !== undefined)
+  const [viewMore, setViewMore] = useState(false)
+  const viewMoreRef = useRef<HTMLDivElement>(null)
+  usePopClose(viewMore, viewMoreRef, () => setViewMore(false), true)
   const [onion, setOnion] = useState(false)
   const [onionNext, setOnionNext] = useState(false)
   /** True from a press that stopped the play until its pointer comes up, so the whole press only stops it. */
@@ -228,6 +232,9 @@ export function Editor({
       if (currentFrameId.current !== result.view.frameId) closeEffects()
       currentFrameId.current = result.view.frameId
       setView(result.view)
+      if (result.ok && result.addedLayerId && result.view.layers.some((layer) => layer.id === result.addedLayerId)) {
+        setActiveId(result.addedLayerId)
+      }
     }
     if (!result.ok) setNote({ text: result.error, refused: true })
     else if (result.message) setNote({ text: result.message, refused: false })
@@ -424,6 +431,8 @@ export function Editor({
   }, [view, layers, live, fxLayer, fxPart, resultEdits])
   /** A hidden rig layer hides its marks too: points and the part focus are drawn over the canvas, not in the layer. */
   const rigHiddenWhy = rig && layers.get(rig.layerId)?.visible === false ? '리그 레이어를 숨겨 그리지 않습니다' : null
+  const hiddenWhy = !rig?.parts.length ? '부위 단계에서 씁니다' : rigActive ? rigHiddenWhy : null
+  const hiddenView = showHidden && !hiddenWhy
   const focus = useMemo(() => {
     if (!view || !rig || rigHiddenWhy) return null
     const inspected = rig.parts.find((p) => p.id === (hoverPart ?? focusPart))
@@ -447,7 +456,6 @@ export function Editor({
     return layer?.kind === 'reference' && layer.visible && (layer.referenceFrameId === undefined || layer.referenceFrameId === view.frameId)
       ? [gridOf(view, layer)] : []
   }) : []
-  const useUnderlay = underlayHeld || underlayToggle
   const underlaySource = view && references.length ? underlayColors(references, view.palette) : null
   const otherUnderlay = underlaySource ? undefined : view?.layers.findLast((layer) =>
     layer.kind === 'reference' && layer.visible && layer.referenceFrameId !== undefined && layer.referenceFrameId !== view.frameId)
@@ -455,11 +463,30 @@ export function Editor({
   const scopeNote = !otherUnderlay ? null : otherCut === -1 ? '밑바탕을 받은 컷이 지워졌습니다' : `컷 ${otherCut + 1}의 밑바탕입니다`
   const missingUnderlay = scopeNote ?? '밑바탕이 없습니다'
   const underlayHelp = underlaySource ? '켜고 따라 칠하기' : scopeNote
-  const showUnderlay = underlayView && !!underlaySource && !compare
+  const underlayViewWhy = !underlaySource ? scopeNote ?? '보이는 밑바탕이 없습니다'
+    : compare ? '전후 비교를 끈 뒤 볼 수 있습니다'
+      : look !== 'plain' ? '그대로 보기에서 쓸 수 있습니다' : undefined
+  const showUnderlay = underlayView && !underlayViewWhy
+  const toggleUnderlay = (): void => {
+    if (!useUnderlay && !underlaySource) setNote({ text: missingUnderlay, refused: true, scope: 'underlay' })
+    setUseUnderlay(!useUnderlay)
+  }
+  const hasUnderlay = !!underlaySource
+  useEffect(() => {
+    setNote((current) => {
+      switch (current?.scope) {
+        case 'swap': return tool === 'swap' ? current : null
+        case 'finish': return finishOpen ? current : null
+        case 'dither': return dither ? current : null
+        case 'underlay': return useUnderlay && !hasUnderlay ? current : null
+        default: return current
+      }
+    })
+  }, [tool, finishOpen, dither, useUnderlay, hasUnderlay])
   const colorSource: ColorSource = useUnderlay ? underlaySource ?? (() => undefined) : () => paintColor ?? undefined
   const requirePaint = (): boolean => {
     if (useUnderlay && !underlaySource) {
-      setNote({ text: missingUnderlay, refused: true })
+      setNote({ text: missingUnderlay, refused: true, scope: 'underlay' })
       return false
     }
     if (!useUnderlay && !paintColor) {
@@ -616,7 +643,7 @@ export function Editor({
     const onKey = (e: KeyboardEvent): void => {
       // Typing boxes, lists (the motion range), radios and the motion dialog keep their own keys; arrows there never
       // move cells. A ticked cut box does not, so tool keys still work right after ticking a cut.
-      if (finishOpen || dither || typesText(e.target) || (e.target instanceof HTMLInputElement && e.target.type === 'radio')) return
+      if (e.defaultPrevented || finishOpen || dither || typesText(e.target) || (e.target instanceof HTMLInputElement && e.target.type === 'radio')) return
       // Option belongs to the part stack when editing a rig.
       if (e.altKey && rig && (rig.stage === 'parts' || rig.stage === 'motion')) return
       const key = e.key.toLowerCase()
@@ -639,8 +666,8 @@ export function Editor({
       const { action } = decision
       switch (action.type) {
         case 'underlay':
-          if (!e.repeat && !underlaySource) setNote({ text: missingUnderlay, refused: true })
-          return setUnderlayHeld(true)
+          if (!e.repeat) toggleUnderlay()
+          return
         case 'togglePopup':
           setPopIntro(false)
           if (e.repeat) return
@@ -688,11 +715,9 @@ export function Editor({
     window.addEventListener('keydown', onKey)
     const onKeyUp = (e: KeyboardEvent): void => {
       if (e.key.toLowerCase() === stopKey.current) stopKey.current = null
-      if (e.code === 'KeyU') setUnderlayHeld(false)
     }
     const onBlur = (): void => {
       stopKey.current = null
-      setUnderlayHeld(false)
     }
     window.addEventListener('keyup', onKeyUp)
     window.addEventListener('blur', onBlur)
@@ -789,9 +814,9 @@ export function Editor({
     const g = gridOf(view, to.layer)
     if (colorTool === 'fill') return paintCells(to, floodFill(g, cell.x, cell.y, colorSource, selection ?? undefined))
     const from = cellAt(g, cell.x, cell.y)
-    if (from === null) return setNote({ text: '투명한 칸은 색 바꾸기로 바꾸지 않습니다. 채우기를 써 주세요', refused: false })
+    if (from === null) return setNote({ text: '투명한 칸은 색 바꾸기로 바꾸지 않습니다. 채우기를 써 주세요', refused: false, scope: 'swap' })
     const edits = replaceColor(g, from, colorSource, selection ?? undefined)
-    if (edits.length > 0) setNote({ text: `${from} · ${edits.length}칸 ${selection ? '(선택 안)' : '(레이어 전체)'}`, refused: false })
+    if (edits.length > 0) setNote({ text: `${from} · ${edits.length}칸 ${selection ? '(선택 안)' : '(레이어 전체)'}`, refused: false, scope: 'swap' })
     paintCells(to, edits)
   }
 
@@ -826,7 +851,7 @@ export function Editor({
       return
     }
     if (finishOpen || dither) {
-      if (kind === 'down') setNote({ text: `${finishOpen ? '외곽선 그리기' : '두 색 섞기'}를 닫은 뒤 그려 주세요`, refused: true })
+      if (kind === 'down') setNote({ text: `${finishOpen ? '외곽선 그리기' : '두 색 섞기'}를 닫은 뒤 그려 주세요`, refused: true, scope: finishOpen ? 'finish' : 'dither' })
       return
     }
     pointerHandlers[tool](kind, cell, pointer)
@@ -1033,10 +1058,8 @@ export function Editor({
               {t.key ? <span aria-hidden="true" className="ed-tool-key">{t.key.toUpperCase()}</span> : null}
             </button>
           ))}
-          <button type="button" className="ed-tool ed-underlay-color" aria-label="밑바탕 색 (U)" aria-describedby={underlayHelp ? 'ed-underlay-help' : undefined} aria-pressed={!fxPanel && underlayToggle} onClick={() => {
-            if (!underlayToggle && !underlaySource) return setNote({ text: missingUnderlay, refused: true })
-            setUnderlayToggle(!underlayToggle)
-          }}>
+          <button type="button" className="ed-tool ed-underlay-color" aria-label="밑바탕 색 (U)" aria-keyshortcuts="U"
+            aria-describedby={underlayHelp ? 'ed-underlay-help' : undefined} aria-pressed={!fxPanel && useUnderlay} onClick={toggleUnderlay}>
             <span>밑바탕 색 (U)</span>
             {underlayHelp ? <span id="ed-underlay-help" className="ed-underlay-help">{underlayHelp}</span> : null}
           </button>
@@ -1073,8 +1096,8 @@ export function Editor({
             {toggles.map((o) => (
               <ToggleButton key={o.label} {...o} />
             ))}
-            <ToggleButton label="밑바탕 보기" shortLabel="밑바탕" on={showUnderlay} set={() => setUnderlayView(!underlayView)}
-              disabledWhy={!underlaySource ? scopeNote ?? '보이는 밑바탕이 없습니다' : compare ? '전후 비교를 끈 뒤 볼 수 있습니다' : undefined} offWord="끔" />
+            <ToggleButton label="위 그림 옅게" on={showUnderlay} set={() => setUnderlayView(!underlayView)}
+              disabledWhy={underlayViewWhy} offWord="끔" />
             {rig && pointsFit ? <ToggleButton label={rig.stage === 'joints' ? '관절 보기' : '붙는 점 보기'} shortLabel={rig.stage === 'joints' ? '관절' : '붙는 점'} on={pointView && !rigHiddenWhy} set={() => setPointView(!pointView)} disabledWhy={rigHiddenWhy ?? undefined} offWord="숨김" /> : null}
             {view.timeline ? (
               <ToggleButton
@@ -1096,13 +1119,16 @@ export function Editor({
                 offWord="없음"
               />
             ) : null}
-            <details className="ed-view-more">
-              <summary className="ed-toggle">더 보기</summary>
-              <div className="ed-view-more-panel">
-                <ToggleButton label="가려진 곳 보기" on={hiddenView} set={() => setHiddenView(!hiddenView)} />
-                {rig ? <ToggleButton label="부위 칸 보기" on={ownerView && !rigHiddenWhy} set={() => setOwnerView(!ownerView)} disabledWhy={rigHiddenWhy ?? undefined} offWord="숨김" /> : null}
-              </div>
-            </details>
+            <div className="ed-view-more" ref={viewMoreRef}>
+              <button type="button" className="ed-toggle" aria-expanded={viewMore} onClick={() => setViewMore(!viewMore)}>더 보기</button>
+              {viewMore ? (
+                <div className="ed-view-more-panel">
+                  <ToggleButton label="가려진 곳 보기" on={hiddenView} set={() => setShowHidden(!showHidden)} disabledWhy={hiddenWhy ?? undefined} offWord="끔" />
+                  {hiddenWhy ? <span className="dim-text">{hiddenWhy}</span> : null}
+                  {rig ? <ToggleButton label="부위 칸 보기" on={ownerView && !rigHiddenWhy} set={() => setOwnerView(!ownerView)} disabledWhy={rigHiddenWhy ?? undefined} offWord="숨김" /> : null}
+                </div>
+              ) : null}
+            </div>
             <div className="ed-zoom">
               <button type="button" aria-label="작게 보기" disabled={zoom <= 1} onClick={() => setManualZoom(Math.max(1, zoom - 1))}>
                 −
@@ -1129,7 +1155,7 @@ export function Editor({
                 compareOpacity={compareMode === 'overlay' ? compareOpacity : undefined}
                 underlayView={showUnderlay}
                 underlayOpacity={showUnderlay ? underlayOpacity : undefined}
-                underlayDiff={compare || showUnderlay ? undefined : underlayDiff}
+                underlayDiff={compare || showUnderlay || look !== 'plain' ? undefined : underlayDiff}
                 selection={played ? null : shownSel}
                 marks={compare || played ? [] : marks}
                 playCells={played?.cells ?? null}
