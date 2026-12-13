@@ -8,6 +8,7 @@ import { decodePng, type Rgba } from '../../png'
 import type { MethodContext } from '../../method'
 import type { PixelDocument, RigPartLayer, RigSkeleton } from './document'
 import type { RunRigSnapshot } from '../../../shared/runs'
+import type { PartGuide } from '../../../shared/stages'
 import { PREVIEW_KINDS, renderFrame, rigDrawOrder } from './render'
 
 /** The part index (in `layer.parts`) drawn on top at each cell of a cut, or -1. */
@@ -85,18 +86,33 @@ export function jointSnapshot(doc: PixelDocument): RunRigSnapshot | null {
   }
 }
 
-/** The stage picture of a 05 or 06 document: its first cut with the bones or the part colours, or null without a rig. */
-export async function rigStagePicture(doc: PixelDocument, ctx: MethodContext, show: 'joints' | 'parts'): Promise<Rgba | null> {
+/** The first cut with its part colours and, for the main picture, the cells under each legend entry. */
+export async function rigPartPicture(doc: PixelDocument, ctx: MethodContext, withGuide: boolean): Promise<{ image: Rgba; guide: PartGuide[] } | null> {
   const layer = doc.layers.find((l): l is RigPartLayer => l.kind === 'rig-part')
   const frameId = doc.frames[0]?.id
-  if (!layer || !frameId) return null
+  if (!layer?.parts.length || !frameId) return null
   const picture = await renderFrame(doc, ctx, frameId, PREVIEW_KINDS)
-  if (show === 'joints') return layer.skeleton?.bones.length ? drawBones(picture, layer.skeleton) : null
-  if (!layer.parts.length) return null
   const images = new Map<string, Rgba>()
   for (const place of layer.frames[frameId] ?? []) {
     const shape = layer.shapes.find(({ id }) => id === place.shapeId)
     if (shape && !images.has(shape.image.hash)) images.set(shape.image.hash, decodePng(await ctx.blobs.get(shape.image)))
   }
-  return tintParts(picture, partOwners(layer, frameId, images, doc.width, doc.height), layer.parts.length)
+  const owners = partOwners(layer, frameId, images, doc.width, doc.height)
+  const guide = withGuide ? layer.parts.map(({ id }, index): PartGuide => ({
+    id, color: guideColor(index, layer.parts.length), spans: []
+  })) : []
+  if (withGuide) {
+    for (let y = 0; y < doc.height; y++) {
+      let x = 0
+      while (x < doc.width) {
+        const start = x
+        const index = owners[y * doc.width + x]
+        while (++x < doc.width && owners[y * doc.width + x] === index) {
+          // Extend this span to the next part boundary.
+        }
+        guide[index]?.spans.push({ x: start, y, width: x - start })
+      }
+    }
+  }
+  return { image: tintParts(picture, owners, layer.parts.length), guide }
 }

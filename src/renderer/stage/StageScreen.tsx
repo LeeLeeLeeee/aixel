@@ -9,9 +9,9 @@ import { PropCanvasCard } from './kinds/PropCanvasCard'
 import { lastSentText, SENT_SUCCESS, sendCount, type AssetGameInfo } from '../../shared/api'
 import { OpenFolderButton, SentNext } from '../common/SentNext'
 import { EffectSendDialog, EffectSendNext, EffectSendTodo } from '../effects/EffectSendDialog'
-import { AGY_ONE_DIRECTION, RUN_TOOL_LABELS, type OverlapCell, type RunCell, type RunLog, type RunRigSnapshot, type RunTask, type RunTool, type RunView } from '../../shared/runs'
+import { AGY_ONE_DIRECTION, RUN_TOOL_LABELS, cleanCellSpans, type OverlapCell, type RunCell, type RunLog, type RunRigSnapshot, type RunTask, type RunTool, type RunView } from '../../shared/runs'
 import { DIRECTION_WORDS as RIG_DIRECTION_WORDS, DIRECTION_SET_LABELS, DIRECTION_SETS, DIRECTIONS_STAGE, partsStageDirection, RIG_STAGES, type Direction, type DirectionPicture, type DirectionSetName } from '../../shared/rig'
-import type { AssetFinishView, CellPoint, InputVersionRef, StageGraph, StageResult, StageVersionRow, StageView } from '../../shared/stages'
+import type { AssetFinishView, CellPoint, InputVersionRef, PartEditCounts, StageGraph, StageResult, StageVersionRow, StageView } from '../../shared/stages'
 import { ModelNextActions } from '../mannequin/ModelNextActions'
 import { partLabel } from '../../core/methods/pixel/rigNames'
 import { RunChoiceFields, saveTool, useRunChoice } from '../common/RunChoice'
@@ -332,10 +332,13 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     : [DIRECTIONS_STAGE, '04-frames', '06-poses'].includes(stage.def.id) ? 'pick' : 'none', lastChoice)
   const [backdrop, setBackdrop] = useState<Backdrop>('dark')
   const [compareMode, setCompareMode] = useState<CompareMode>('wipe')
+  const [showDiff, setShowDiff] = useState(false)
+  const [hoveredPart, setHoveredPart] = useState<string | null>(null)
   // M47: the picture opens alone; a comparison shows once the user picks a way to compare (or a version to compare with).
   const [compareOn, setCompareOn] = useState(false)
   const [folderError, setFolderError] = useState<string | null>(null)
   const [opacity, setOpacity] = useState(50)
+  const [modelOpacity, setModelOpacity] = useState(50)
   // M29 리뷰 1: the chosen part a part run's comparison shows, when the run had more than one.
   const [partShown, setPartShown] = useState<string | null>(null)
   const [compareWith, setCompareWith] = useState<CompareWith | null>(null)
@@ -420,10 +423,13 @@ export function StageBody(p: BodyProps): React.JSX.Element {
   const size = useImageSize(shownPreview)
   // W65: the size of the confirmed version, offered first among the 그림 칸 크기 chips of a 처음부터 다시.
   const latestSize = useImageSize(latest?.preview ?? null)
-  const diff = useDiffCells(traits.paint || scene ? null : comparePreview, stage.draft?.preview ?? (stage.kindPanel?.finish?.kind === 'prop' ? latest?.preview : null) ?? null)
   // M14b: previews of pictures that go to the game show 「마무리 후」 unless 「마무리 전」 is chosen; checks stay on the drawn picture.
   const finishFrame = stage.frameSheet ? { width: stage.frameSheet.width, height: stage.frameSheet.height } : undefined
   const [finishedShown, finishedCompare] = useFinishedPictures([shownPreview, comparePreview], stage.finish, finishFrame)
+  const beforeDiff = finishedCompare ?? comparePreview
+  const afterDiff = activeTile ? stage.draft?.preview ?? latest?.preview ?? null : finishedShown ?? shownPreview
+  const diff = useDiffCells(traits.paint || scene ? null : beforeDiff, afterDiff)
+  const diffSpans = useMemo(() => diff && showDiff ? cleanCellSpans(diff) : [], [diff, showDiff])
   const finishedDirections = useFinishedPictures(stage.directionPictures?.map(({ preview }) => preview) ?? [], stage.finish)
   const finishedCompared = useFinishedPictures(comparedPictures?.map(({ preview }) => preview) ?? [], stage.finish)
   const shownDirections = stage.directionPictures?.map((d, i) => ({ ...d, preview: finishedDirections[i] ?? d.preview })) ?? null
@@ -647,7 +653,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     </>
   ) : null
   const rig = useRigActions({
-    stage, graph, traits, stages, runs, target, pickedWorker, once, busy: p.busy, going, waiting, checks, checkSettings,
+    stage, graph, traits, stages, runs, target, pickedWorker, once, busy: p.busy, going, waiting, checks, checkSettings, onPartHover: setHoveredPart,
     setMessage: p.setMessage, applyStage: p.applyStage, onGraphChanged: p.onGraphChanged, onStage: p.onStage, onOpenBody: p.onOpenBody,
     onEditor: stage.def.editable ? (hiddenPartId: string | null) => p.onEditor(stage.def.id, graph.method, undefined, hiddenPartId) : null
   })
@@ -793,17 +799,30 @@ export function StageBody(p: BodyProps): React.JSX.Element {
   const comparedVersion = compare?.kind === 'version' ? stage.versions.find((v) => v.version === compare.version) : undefined
   const sameVersion = !stage.draft && comparedVersion?.version === latest?.version
   const comparedScene = comparedVersion && comparedVersion.documentHash !== (stage.draft?.documentHash ?? latest?.documentHash) ? comparedVersion : null
-  // W60l (하 1), W66 L2: 모형, 관절 and 부위 pictures are drawn over; against the input the core's count (the picture only) is the one.
   const cellCount = changedCellCount(stage.def.id, compare?.kind ?? null, stage.draft?.changedCells, diff?.length)
-  // W66 U18: the same picture as the compared one leaves nothing to slide or lay over; the buttons stay, turned off.
-  // 리뷰 3: decided on the pictures as shown (part colours too); the count without them is only the number written.
-  const noDifference = nothingToCompare(traits.character && !traits.paint && !scene, diff?.length,
-    (stage.draft ? stage.draft.rig : latest?.rig) ?? null, (compare?.kind === 'version' ? compareVersionRow?.rig : null) ?? null)
-  // W66 리뷰 10: 05 관절 pictures come plain with their joints, drawn over as a 관절 run's result is.
-  const jointsOver = (rig: RunRigSnapshot | null | undefined) => rig
-    ? (scale: number) => <JointOverlay rig={rig} moved={NO_MOVES} side="after" scale={scale} /> : undefined
-  const shownJoints = jointsOver(stage.draft ? stage.draft.rig : latest?.rig)
-  const comparedJoints = jointsOver(compare?.kind === 'version' ? compareVersionRow?.rig : null)
+  const shownRig = (stage.draft ? stage.draft.rig : latest?.rig) ?? null
+  const comparedRig = compare?.kind === 'input' ? stage.draft?.startRig ?? null : compareVersionRow?.rig ?? null
+  const comparedMoves = comparedRig ? movedJoints(comparedRig, shownRig) : NO_MOVES
+  const draftBaseRig = startedFrom?.stageId === stage.def.id
+    ? stage.versions.find(({ version, documentHash }) => version === startedFrom.version && documentHash === startedFrom.hash)?.rig
+    : latest?.rig ?? stage.draft?.startRig
+  const draftMoves = draftBaseRig && stage.draft?.rig ? movedJoints(draftBaseRig, stage.draft.rig).size : 0
+  const partDraftWords = partEditWords(stage.partEdits?.draft)
+  const partCompareWords = compare?.kind === 'version' ? partEditWords(stage.partEdits?.versions[compare.version]) : partDraftWords
+  const comparedEdits = [jointEditWords(comparedMoves.size), partCompareWords].filter(Boolean).join(' · ')
+  const draftChanges = jointEditWords(draftMoves) || partDraftWords
+  const noDifference = !comparedEdits && nothingToCompare(traits.character && !traits.paint && !scene, diff?.length, shownRig, comparedRig)
+  const jointsOver = (rig: RunRigSnapshot | null, moved = NO_MOVES, side: 'before' | 'after' = 'after') => rig
+    ? (scale: number) => <JointOverlay rig={rig} moved={moved} side={side} scale={scale} /> : undefined
+  const highlightedPart = stage.partGuide?.find(({ id }) => id === hoveredPart)
+  const partPath = useMemo(() => highlightedPart?.spans.map(({ x, y, width }) => `M${x} ${y}h${width}v1h-${width}z`).join(''), [highlightedPart])
+  const partOverlay = highlightedPart && partPath && size ? (scale: number) => (
+    <svg className="part-guide-overlay" viewBox={`0 0 ${size.width} ${size.height}`}
+      width={size.width * scale} height={size.height * scale} aria-hidden="true">
+      <path d={partPath} fill={highlightedPart.color} />
+    </svg>
+  ) : undefined
+  const shownOverlay = partOverlay ?? jointsOver(shownRig)
   const ordinaryPair = !sameVersion && !!comparePreview && !!shownPreview && !going && !activeTile && !noDifference
   const inReview = waiting && !!result?.afterPreview
   const scenePlayer = sceneRenderStage && !inReview && !upstreamShown
@@ -816,6 +835,17 @@ export function StageBody(p: BodyProps): React.JSX.Element {
   const pairOptional = !inReview && !upstreamShown && !(waiting && stripShown)
   const pairWanted = !pairOptional || compareOn || compareWith !== null
   const sameDraft = sameAsLatest && compare?.kind === 'version' && compare.version === latest?.version
+  const singleModel = !upstreamShown && !inReview && !picking && !painting
+    && (!ordinaryPair || !pairWanted || sameDraft && pairOptional) ? stage.model : undefined
+  const singleOverlay = singleModel ? () => (
+    <img className="px pic-model-guide" src={singleModel.guide} alt="" draggable={false} style={{ opacity: modelOpacity / 100 }} />
+  ) : shownOverlay
+  const singleSource = singleModel?.picture ?? finishedShown
+  const canMarkDiff = ordinaryPair && !sameDraft && !inReview && !upstreamShown && !splitOnly &&
+    !stage.partGuide && !!diff?.length && !(pixel02 && compare?.kind === 'input' && startedFrom?.stageId === '01-design')
+  const diffMark: Mark | null = canMarkDiff && pairWanted && showDiff ? {
+    key: 'changed-cells', cell: { x: 0, y: 0 }, label: null, strong: true, spans: diffSpans, outline: true
+  } : null
   const pickMode = (next: CompareMode): void => {
     setCompareMode(next)
     setCompareOn(true)
@@ -943,23 +973,23 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     if (ordinaryPair && pairWanted && sameDraft && pairOptional) {
       // Comparing a draft that is the confirmed version itself: no line to slide, the words say so.
       return (
-        <Single src={finishedShown} label={`작업본 · ${latest?.version}판과 같음`} marks={checkMarks} backdrop={backdrop} paint={null} overlay={shownJoints} />
+        <Single src={singleSource} label={`작업본 · ${latest?.version}판과 같음`} marks={checkMarks} backdrop={backdrop} paint={null} overlay={singleOverlay} />
       )
     }
     if (ordinaryPair && pairWanted) {
-      return pair({ before: finishedCompare ?? comparePreview, after: finishedShown ?? shownPreview, beforeLabel: compareLabel,
-        afterLabel: `${stage.draft ? '작업본' : `${latest?.version}판`}${scenePreviewWords ? ` · ${scenePreviewWords}` : ''}`, marks: checkMarks, marksAboveCompare: !!chosenCleanup,
+      return pair({ before: beforeDiff, after: afterDiff, beforeLabel: compareLabel,
+        afterLabel: `${stage.draft ? '작업본' : `${latest?.version}판`}${scenePreviewWords ? ` · ${scenePreviewWords}` : ''}`, marks: checkMarks, changes: diffMark ?? undefined, marksAboveCompare: !!chosenCleanup || !!diffMark,
         pixelPlacement: compare?.kind === 'input' ? align01(startedFrom?.stageId, stage.draft?.startPreview ?? shownPreview) : null,
-        beforeOverlay: comparedJoints, afterOverlay: shownJoints })
+        beforeOverlay: jointsOver(comparedRig, comparedMoves, 'before'), afterOverlay: partOverlay ?? jointsOver(shownRig, comparedMoves) })
     }
     return (
       <Single
-        src={finishedShown}
+        src={singleSource}
         label={`${stage.draft ? (going ? '작업본 · 실행 중에도 고칠 수 있음' : '작업본') : latest ? `${latest.version}판` : '작업본 없음'}${scenePreviewWords ? ` · ${scenePreviewWords}` : ''}`}
         marks={checkMarks}
         backdrop={backdrop}
         paint={null}
-        overlay={shownJoints}
+        overlay={singleOverlay}
       />
     )
   })()
@@ -991,13 +1021,15 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     if (going && run?.task.kind === 'redo' && run.task.redo.kind === 'painted') return `칠한 곳 ${run.task.redo.cells.length}칸을 보냈습니다 · 끝나면 AI 작업본과 비교합니다`
     if (stripShown && stage.directionPictures) return directionSummary(stage.directionPictures)
     const count = cellCount
+    if (comparedEdits && !count) return comparedEdits
+    if (partDraftWords && !count && noDifference) return `작업본 부위 편집 · ${partDraftWords}`
     if (diff && compare && count !== undefined) {
       if (noDifference) return `${compareLabel.replace(/^이전 판 · /, '')}${wordJosa(compareLabel, '과', '와')} 같음 · 비교할 차이 없음`
       const before = compareVersionRow?.propFinish
       const after = stage.kindPanel?.finish
       const changes = before && after?.kind === 'prop' ? propFinishChanges(before, after) : []
-      const pixels = `${compareLabel.replace(/^이전 판 · /, '')}${wordJosa(compareLabel, '과', '와')} 다른 칸 ${count.toLocaleString()}개`
-      return count === 0 && changes.length ? changes.join(' · ') : [pixels, ...changes].join(' · ')
+      const pixels = `${compareLabel.replace(/^이전 판 · /, '')}${wordJosa(compareLabel, '과', '와')} 다른 ${traits.mannequin ? '모형 그림 칸' : '칸'} ${count.toLocaleString()}개`
+      return count === 0 && changes.length ? changes.join(' · ') : [pixels, ...changes, comparedEdits].filter(Boolean).join(' · ')
     }
     return ''
   })()
@@ -1219,7 +1251,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
         </NextAction>
       )
       case 'rig-chain': return (
-        <RigChainCard root={root} assetId={assetId} stageId={stage.def.id} behind={step.behind} busy={p.busy} setBusy={p.setBusy} onStage={(id, note) => p.onStage(id, note)} />
+        <RigChainCard root={root} assetId={assetId} stageId={stage.def.id} behind={step.behind} stages={stages} busy={p.busy} setBusy={p.setBusy} onStage={(id, note) => p.onStage(id, note)} />
       )
       case 'send': {
         // M20 3: 게임에 보내기 is the last orange button of 「할 일」, not a card fixed at the bottom.
@@ -1389,7 +1421,8 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     )
     if (stage.state === 'upstream-changed' && internalUpstream) {
       const c = internalUpstream
-      return <UpstreamCard stage={stage} change={c} inputLabel={p.labels.get(c.stageId) ?? c.stageId} busy={p.busy} onChoose={(choice) => void choose(c.stageId, choice)} />
+      return <UpstreamCard stage={stage} change={c} inputLabel={p.labels.get(c.stageId) ?? c.stageId} busy={p.busy}
+        modelBehind={traits.jointsFromModel && rigChain.includes(MANNEQUIN_STAGE)} onChoose={(choice) => void choose(c.stageId, choice)} />
     }
     // M10c: an AI request on the model draft, as 「이유만 적고 다시」. The AI changes values by name only.
     if (traits.mannequin) return (
@@ -1572,6 +1605,8 @@ export function StageBody(p: BodyProps): React.JSX.Element {
                     겹쳐 보기
                   </button>
                 </div>
+                <button type="button" className="btn btn-sm" disabled={!canMarkDiff || !pairWanted} aria-pressed={canMarkDiff && pairWanted && showDiff}
+                  onClick={() => setShowDiff((on) => !on)}>다른 칸 보기</button>
                 <span className="hint">배경</span>
                 <div className="seg">
                   <button type="button" aria-pressed={backdrop === 'dark'} onClick={() => setBackdrop('dark')}>
@@ -1581,7 +1616,9 @@ export function StageBody(p: BodyProps): React.JSX.Element {
                     밝은
                   </button>
                 </div>
-                <OpacityControl value={opacity} onChange={setOpacity} visible={hasPair && pairWanted && mode === 'overlay'} />
+                <OpacityControl label={singleModel ? '모형' : undefined} value={singleModel ? modelOpacity : opacity}
+                  onChange={singleModel ? setModelOpacity : setOpacity}
+                  visible={!!singleModel || hasPair && pairWanted && mode === 'overlay'} />
                 {manyParts && partResult && partRun ? (
                   <label className="hint">
                     견줄 부위{' '}
@@ -1602,8 +1639,9 @@ export function StageBody(p: BodyProps): React.JSX.Element {
             compare={upstreamShown ? null : compare}
             onCompare={setCompareWith}
             locked={upstreamShown ? '앞 판 두 개를 비교하는 동안에는 판을 고를 수 없습니다' : null}
-            countCells={!scene}
+            countCells={!scene && !traits.mannequin}
             draftWords={pictureSet ? pictureSetWords(stage) : null}
+            draftChanges={draftChanges}
           />
           </>}
         </main>
@@ -1939,7 +1977,16 @@ function StageStrip({ stages, runs, current, onStage }: { stages: StageView[]; r
   )
 }
 
-function VersionStrip({ stage, labels, startedPreview, compare, onCompare, locked, confirmedAs, countCells = true, draftWords = null }: {
+function jointEditWords(count: number): string {
+  return count ? `옮긴 관절 ${count.toLocaleString()}개` : ''
+}
+
+function partEditWords(counts: PartEditCounts | null | undefined): string {
+  if (!counts || !(counts.moved || counts.hidden || counts.points)) return ''
+  return `옮긴 칸 ${counts.moved.toLocaleString()}개 · 가려진 칸 ${counts.hidden.toLocaleString()}개 · 옮긴 점 ${counts.points.toLocaleString()}개`
+}
+
+function VersionStrip({ stage, labels, startedPreview, compare, onCompare, locked, confirmedAs, countCells = true, draftWords = null, draftChanges = '' }: {
   stage: StageView
   labels: Map<string, string>
   startedPreview: string | null
@@ -1953,6 +2000,7 @@ function VersionStrip({ stage, labels, startedPreview, compare, onCompare, locke
   countCells?: boolean
   /** W66 At1-8: what the draft is in place of 「…에서 시작 · 고친 칸」 (가져온 그림 · 방향 1 · 컷 2장); the state stays. */
   draftWords?: string | null
+  draftChanges?: string
 }): React.JSX.Element {
   const state = confirmedAs ? `${confirmedAs}판으로 확정함` : '확정 전'
   const startedFrom = stage.draft?.startedFrom ?? null
@@ -1985,7 +2033,8 @@ function VersionStrip({ stage, labels, startedPreview, compare, onCompare, locke
           <span>
             <span className="strong">작업본</span>
             <span className="ver-line">{draftWords ?? (refText(startedFrom, labels) ? `${refText(startedFrom, labels)}에서 시작` : '빈 그림에서 시작')}</span>
-            <span className="ver-line">{countCells && !draftWords ? `${stage.draft.changedCells ? `고친 칸 ${stage.draft.changedCells}개` : '고친 칸 없음'} · ` : ''}{state}</span>
+            {stage.model ? <span className="ver-line">마지막 편집 · {stage.model.lastEdit ?? '없음'}</span> : null}
+            <span className="ver-line">{countCells && !draftWords ? `${draftChanges || (stage.draft.changedCells ? `고친 칸 ${stage.draft.changedCells}개` : '고친 칸 없음')} · ` : ''}{state}</span>
           </span>
         </div>
       ) : null}

@@ -275,6 +275,8 @@ export interface PickStep {
   text: string
   /** Stopped by the press itself (a failed run), not by its files: 「이어서 짓기」 runs it again. */
   retry?: boolean
+  /** W70d 리뷰 3: stopped because a pose review refused it; its motion screen offers 「그래도 짓기」 or a new review. */
+  refused?: boolean
 }
 
 /** 「이 컷만 지어 보기」: the cut built before the motion is (null when it could not be), and what to say. */

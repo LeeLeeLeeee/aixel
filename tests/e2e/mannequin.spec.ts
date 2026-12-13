@@ -15,9 +15,9 @@ import { pixelDocument } from '../../src/core/stages/pictures'
 import { MANNEQUIN_STAGE, type MannequinFit } from '../../src/shared/mannequin'
 import { editWords } from '../../src/shared/mannequinHandles'
 import { angleFrame, cameraFor, posedModel } from '../../src/shared/mannequinModel'
+import { DRAG_ORBIT, orbitForHandles } from './mannequinOrbit'
 
 const MOUSE = join(__dirname, '..', '..', 'python', 'tests', 'fixtures', 'mouse_2', 'base.png')
-const ORBIT = { azimuth: 315, elevation: 15 }
 
 /** A plain standing figure for a new biped when no library copy is given (`move` cells to the right). */
 function figure(move = 0): Buffer {
@@ -43,7 +43,7 @@ async function withTouch(lib: Library, name: string, partRig: 'biped' | 'quadrup
 async function screenOf(page: Page, p: Vector3): Promise<{ x: number; y: number }> {
   const box = await page.locator('.sc-live').boundingBox()
   if (!box) throw new Error('3D 보기가 없습니다')
-  const { r, u } = cameraFor(ORBIT)
+  const { r, u } = cameraFor(DRAG_ORBIT)
   const q = p.clone().sub(new Vector3(0, 0.5, 0))
   const half = 0.8
   return { x: box.x + box.width / 2 + (q.dot(r) / (half * box.width / box.height)) * box.width / 2, y: box.y + box.height / 2 - (q.dot(u) / half) * box.height / 2 }
@@ -140,6 +140,7 @@ test('M10a 모형: 만들기, 부위 고르기, 손잡이와 읽는 값, 범위,
       await expect(button('자세 PNG 저장 · 1배')).toHaveCount(0)
       await expect(page.locator('#mq-fit-help')).toHaveText('손질 그림에 맞추기는 크기와 바닥 줄을 손질 그림의 칠한 칸에, 가로를 발 가운데에 맞춥니다.')
       await shot(page, '02-editor-opened')
+      await orbitForHandles(page)
 
       // Nothing moves when a part is picked.
       const undoBox = await button('되돌리기').boundingBox()
@@ -208,7 +209,7 @@ test('M10a 모형: 만들기, 부위 고르기, 손잡이와 읽는 값, 범위,
       await shot(page, '05-handle-dragged')
 
       // 관절 범위: the joint shift handle stops at ±0.15.
-      await button('옮기기').click()
+      await button('관절 자리 옮기기').click()
       fit = await savedFit(lib, biped)
       model = posedModel(fit)
       const joint = new Vector3().setFromMatrixPosition(model.world.get('leg_l_lo')!)
@@ -367,6 +368,7 @@ test('M10a 모형: 만들기, 부위 고르기, 손잡이와 읽는 값, 범위,
       await page.locator('.strip-box[title="모형"]').click()
       await button('모형 맞추기').click()
       await page.locator('.mq-part', { hasText: '몸 전체' }).click()
+      await page.locator('summary', { hasText: '손질 그림을 보는 방향' }).click()
       await page.locator('.sc-field', { hasText: '바라보는 쪽' }).locator('select').selectOption('e')
       await expect.poll(async () => (await savedFit(lib, side)).view.azimuth).toBe(270)
       const canvasCheck = page.locator('.mq-check', { hasText: '캔버스 안' })
@@ -402,6 +404,96 @@ test('M10a 모형: 만들기, 부위 고르기, 손잡이와 읽는 값, 범위,
       await expect(page.locator('.mq-check').first()).toBeVisible()
       expect(await savedFit(lib, side)).toEqual(before)
       await shot(page, '14-restart-opened')
+    } finally {
+      await app.close()
+    }
+  } finally {
+    await rm(temp, { recursive: true, force: true })
+  }
+})
+
+test('W70m 모형 단계의 겹쳐 보기, 검사 값과 체형 편집', async () => {
+  registerBuiltinMethods()
+  const temp = await mkdtemp(join(tmpdir(), 'aixel-w70m-'))
+  try {
+    const lib = await createLibrary(join(temp, 'lib'), '모형 시험')
+    await withTouch(lib, '두발 모형', 'biped', true, figure())
+    const app = await electron.launch({ args: ['.', '--user-data-dir=' + join(temp, 'electron')], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
+    try {
+      const page = await app.firstWindow()
+      await page.setViewportSize({ width: 1440, height: 900 })
+      const button = (name: string) => page.getByRole('button', { name, exact: true })
+      await button('두발 모형').click()
+      await page.locator('.strip-box[title="모형"]').click()
+      const opacity = page.getByRole('slider', { name: '모형', exact: true })
+      const guide = page.locator('.pic-model-guide')
+      await expect(opacity).toHaveValue('50', { timeout: 3000 })
+      const plain = await guide.locator('..').locator('img').first().getAttribute('src')
+      await opacity.fill('0')
+      await expect(guide).toHaveCSS('opacity', '0')
+      await opacity.fill('100')
+      await expect(guide).toHaveCSS('opacity', '1')
+      await expect(guide.locator('..').locator('img').first()).toHaveAttribute('src', plain!)
+      await expect(page.locator('.pic-summary')).toContainText(/손질 1판과 다른 모형 그림 칸 [1-9][\d,]*개/)
+
+      await page.locator('section', { has: page.getByRole('heading', { name: '검사', exact: true }) }).getByRole('button', { name: '펼치기' }).click()
+      const notice = page.locator('.check-row', { hasText: '그림 위 모형' })
+      await expect(notice).toContainText(/(통과|알림).*손질 그림 위에 있습니다/)
+      await expect(page.locator('.check-row', { hasText: '머리 줄' })).toContainText('통과 · 머리 꼭대기가 손질 그림과 같은 줄')
+      await expect(page.locator('.check-row', { hasText: '발 줄' })).toContainText('통과 · 발 줄이 손질 그림과 같은 줄')
+
+      await button('모형 맞추기').click()
+      const direction = button('손질 그림 방향')
+      await expect(direction).toHaveAttribute('aria-pressed', 'true')
+      await button('판 확정').click()
+      await expect(page.locator('.ed-state')).toHaveText('이미 확정한 판입니다.')
+      await button('단계 화면으로').click()
+      await expect(button('밀어 보기')).toBeDisabled()
+      await expect(opacity).toBeVisible()
+      await button('모형 맞추기').click()
+      await expect(direction).toHaveAttribute('aria-pressed', 'true')
+      const live = await page.locator('.sc-live').boundingBox()
+      await expect(page.locator('summary', { hasText: '손질 그림을 보는 방향' })).toBeInViewport()
+      const body = page.locator('summary', { hasText: '체형' })
+      await expect(body).toBeInViewport()
+      await body.click()
+      const longLegs = page.getByRole('group', { name: '다리 길이', exact: true }).getByRole('button', { name: '더 길게', exact: true })
+      await button('왼옆').click()
+      await expect(direction).toHaveAttribute('aria-pressed', 'false')
+      await longLegs.click()
+      await expect(page.locator('.mq-history')).toContainText('다리 길이 기본 → 더 길게')
+      await expect(direction).toHaveAttribute('aria-pressed', 'false')
+      expect(await page.locator('.sc-live').boundingBox()).toEqual(live)
+
+      const move = await button('옮기기').boundingBox()
+      await page.locator('.mq-part', { hasText: '왼 정강이' }).click()
+      const moveJoint = button('관절 자리 옮기기')
+      expect(await moveJoint.boundingBox()).toEqual(move)
+      await moveJoint.click()
+      await expect(page.locator('.sc-view-label')).toContainText('관절 옮기기')
+      await button('자세 옮기기').click()
+      await expect(page.locator('.sc-view-label')).toContainText('자세 옮기기')
+
+      await page.setViewportSize({ width: 900, height: 720 })
+      for (const name of ['손질 그림 방향', '앞', '왼옆', '위']) {
+        const preset = button(name)
+        await expect(preset).toBeInViewport({ ratio: 1 })
+        await preset.click()
+      }
+      await direction.click()
+      await expect(direction).toHaveAttribute('aria-pressed', 'true')
+      await page.setViewportSize({ width: 1440, height: 900 })
+
+      await button('단계 화면으로').click()
+      const draft = page.locator('.ver-static')
+      await expect(draft).toContainText('마지막 편집 · 다리 길이 기본 → 더 길게')
+      await expect(draft).not.toContainText('고친 칸')
+      await button('밀어 보기').click()
+      await expect(button('밀어 보기')).toHaveAttribute('aria-pressed', 'true')
+      await button('겹쳐 보기').click()
+      await expect(page.getByRole('slider', { name: '위 그림' })).toHaveValue('50')
+      await button('지금 그림').click()
+      await expect(opacity).toBeVisible()
     } finally {
       await app.close()
     }

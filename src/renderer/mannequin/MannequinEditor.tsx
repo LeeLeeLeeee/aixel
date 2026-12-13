@@ -8,7 +8,7 @@ import {
   DIRECTION_AZIMUTH, JOINT_SHIFT, MANNEQUIN_STAGE, MANNEQUIN_STAGE_LABEL, ROOT_LABEL, SCALE_RANGE,
   numberText, poseKeys, rootAngles, type MannequinFit, type PartDef
 } from '../../shared/mannequin'
-import { clampShift, editWords, fitEdits, opaqueBox, partMove, ringValue, rootMove } from '../../shared/mannequinHandles'
+import { bodyPercent, bodySteps, clampShift, editWords, fitEdits, opaqueBox, partMove, ringValue, rootMove } from '../../shared/mannequinHandles'
 import { placeOnPicture } from '../../shared/placeOnPicture'
 import { angleFrame, guideRgba, jointPosition, parentFrame, partMask, posedModel, projectJoints, screenBounds, type PosedModel } from '../../shared/mannequinModel'
 import type { MannequinEditorView } from '../../shared/mannequinEditor'
@@ -22,7 +22,7 @@ import type { Orbit, RingTurn } from './mannequinView'
 import { DIRECTION_WORDS, MannequinViewport, ROOT, drawScaled, message, useMannequinViewport } from './MannequinViewport'
 import { ModelNextActions } from './ModelNextActions'
 import { ElevationChoices } from './ElevationChoices'
-import { StepChips, uniqueSteps, type Step } from '../common/StepChips'
+import { StepChips, type Step } from '../common/StepChips'
 import { OpacityControl } from '../common/OpacityControl'
 import { ReadRow, heightText, rangeWords } from './ReadRow'
 import { MoreMenu } from './MoreMenu'
@@ -103,6 +103,7 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
   /** The angle the rotate ring turns (one ring per angle); null means the part's first angle. */
   const [ring, setRing] = useState<string | null>(null)
   const [orbit, setOrbit] = useState<Orbit>({ azimuth: 315, elevation: 15, zoom: 1 })
+  const orbitTarget = useRef<typeof target | null>(null)
   const [overPicture, setOverPicture] = useState(true)
   const [guideOpacity, setGuideOpacity] = useState(50)
   const [showJoints, setShowJoints] = useState(true)
@@ -138,6 +139,10 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
     if (read !== reading.current) return
     if (!answer.ok) throw new Error(answer.error)
     registerPlans(answer.value)
+    if (orbitTarget.current !== target) {
+      orbitTarget.current = target
+      setOrbit({ ...answer.value.fit.view, zoom: 1 })
+    }
     setView(answer.value)
   }, [target])
   const refresh = useCallback(() => {
@@ -521,6 +526,51 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
   const hover = (next: MannequinFit | null): void => setPreview(next ?? wheelFit.current)
   const panel = !fit || !template || !base ? <p className="dim-text">작업본을 읽는 중입니다…</p> : (
     <>
+      {!part ? <>
+        <details className="mq-section">
+          <summary>체형</summary>
+          <div className="mq-group">
+            <span className="mq-group-label">바꿔도 모형의 전체 키는 그대로이고, 다른 곳이 그만큼 줄거나 늘어납니다</span>
+            {template.body.map((b) => {
+              const now = base.body[b.id] ?? b.value
+              const steps = bodySteps(b)
+              return (
+                <StepChips key={b.id} label={b.label} steps={steps} value={now} disabledWhy={editWhy} stacked original
+                  format={(n) => bodyPercent(b, n)}
+                  onPreview={(n) => hover(n === null ? null : { ...base, body: { ...base.body, [b.id]: n } })}
+                  onPick={(n) => {
+                    if (n === now) return
+                    void commit({ ...base, body: { ...base.body, [b.id]: n } }).then((failed) => {
+                      if (!failed) setProblem('그림과 어긋나면 「손질 그림에 맞추기」를 누릅니다.')
+                    })
+                  }} />
+              )
+            })}
+          </div>
+        </details>
+        <details className="mq-section">
+          <summary>손질 그림을 보는 방향</summary>
+          <div className="mq-group">
+            <label className="sc-field"><span>바라보는 쪽</span>
+              <select value={facing ?? ''} disabled={!!editWhy} onChange={(e) => commit({ ...fit, view: { ...fit.view, azimuth: DIRECTION_AZIMUTH[e.target.value] } })}>
+                {facing ? null : <option value="">방위각 {numberText(fit.view.azimuth)}°</option>}
+                {Object.keys(DIRECTION_AZIMUTH).map((id) => <option key={id} value={id}>{DIRECTION_WORDS[id]} ({DIRECTION_AZIMUTH[id]}°)</option>)}
+              </select>
+              <span />
+            </label>
+            {view?.directionSet ? null : (
+              <StepChips label="내려다보기" steps={ELEVATION_STEPS} value={base.view.elevation} disabledWhy={editWhy} stacked original
+                format={(n) => `${numberText(n)}°`}
+                onPreview={(n) => hover(n === null ? null : { ...base, view: { ...base.view, elevation: n } })}
+                onPick={(n) => commit({ ...base, view: { ...base.view, elevation: n } })} />
+            )}
+          </div>
+          {view?.directionSet ? (
+            <ElevationChoices fit={base} picture={picture} canvas={view.canvas} disabledWhy={fitWhy}
+              defaultElevation={view.defaultElevation} onPreview={hover} onPick={commit} />
+          ) : null}
+        </details>
+      </> : null}
       {angleKeys.length ? <div className="mq-group">
         <span className="mq-group-label">돌리기 · 3D 보기의 고리를 끌어 돌립니다</span>
         <div className="mq-rings" role="group" aria-label="고리로 돌릴 축">
@@ -538,56 +588,20 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
         {moveKeys.map((k) => <ReadRow key={k.key} label={k.label} value={heightText(fit.rest[k.key] ?? 0)} range={rangeWords(k)} />)}
       </div>
       {part && shift ? <div className="mq-group">
-        <span className="mq-group-label">관절 위치 보정 · 아래 줄 조작 「옮기기」로 그림에 맞춥니다</span>
+        <span className="mq-group-label">관절 위치 보정 · 아래 줄 조작 「관절 자리 옮기기」로 그림에 맞춥니다</span>
         {(['x', 'y', 'z'] as const).map((axis) => (
           <ReadRow key={axis} label={{ x: '왼쪽으로', y: '위로', z: '앞으로' }[axis]} value={heightText(shift[axis])} range={`±${JOINT_SHIFT}배`} />
         ))}
       </div> : null}
       {!part ? <>
+        <div className="mq-group">
+          <ReadRow label="크기" value={`몸 높이 1 = ${numberText(fit.scale)}칸`} range="큰 그림의 ↕" />
+          <ReadRow label="바닥 기준점" value={`${numberText(fit.ground.x)}, ${numberText(fit.ground.y)}칸`} range="큰 그림의 십자" />
+        </div>
         {plan ? <div className="mq-group" role="group" aria-label="몸 틀">
           <span className="mq-group-label">몸 틀</span>
           <p className="dim-text pm-why">{plan.name} · {plan.newer ? `몸 틀 ${plan.newer}판이 있음 · 「더 보기」에서 받습니다` : '이 틀의 최신 판'}</p>
         </div> : null}
-        <div className="mq-group">
-          <span className="mq-group-label">체형 · 바꿔도 모형의 전체 키는 그대로이고, 다른 곳이 그만큼 줄거나 늘어납니다</span>
-          {template.body.map((b) => {
-            const now = base.body[b.id] ?? b.value
-            const steps = bodySteps(b)
-            return (
-              <StepChips key={b.id} label={b.label} steps={steps} value={now} disabledWhy={editWhy} stacked original
-                format={(n) => `기본의 ${Math.round((n / b.value) * 100)}%`}
-                onPreview={(n) => hover(n === null ? null : { ...base, body: { ...base.body, [b.id]: n } })}
-                onPick={(n) => {
-                  if (n === now) return
-                  void commit({ ...base, body: { ...base.body, [b.id]: n } }).then((failed) => {
-                    if (!failed) setProblem('그림과 어긋나면 「손질 그림에 맞추기」를 누릅니다.')
-                  })
-                }} />
-            )
-          })}
-        </div>
-        <div className="mq-group">
-          <span className="mq-group-label">손질 그림을 보는 방향</span>
-          <label className="sc-field"><span>바라보는 쪽</span>
-            <select value={facing ?? ''} disabled={!!editWhy} onChange={(e) => commit({ ...fit, view: { ...fit.view, azimuth: DIRECTION_AZIMUTH[e.target.value] } })}>
-              {facing ? null : <option value="">방위각 {numberText(fit.view.azimuth)}°</option>}
-              {Object.keys(DIRECTION_AZIMUTH).map((id) => <option key={id} value={id}>{DIRECTION_WORDS[id]} ({DIRECTION_AZIMUTH[id]}°)</option>)}
-            </select>
-            <span />
-          </label>
-          {view?.directionSet ? null : (
-            <StepChips label="내려다보기" steps={ELEVATION_STEPS} value={base.view.elevation} disabledWhy={editWhy} stacked original
-              format={(n) => `${numberText(n)}°`}
-              onPreview={(n) => hover(n === null ? null : { ...base, view: { ...base.view, elevation: n } })}
-              onPick={(n) => commit({ ...base, view: { ...base.view, elevation: n } })} />
-          )}
-          <ReadRow label="크기" value={`몸 높이 1 = ${numberText(fit.scale)}칸`} range="큰 그림의 ↕" />
-          <ReadRow label="바닥 기준점" value={`${numberText(fit.ground.x)}, ${numberText(fit.ground.y)}칸`} range="큰 그림의 십자" />
-        </div>
-        {view?.directionSet ? (
-          <ElevationChoices fit={base} picture={picture} canvas={view.canvas} disabledWhy={fitWhy}
-            defaultElevation={view.defaultElevation} onPreview={hover} onPick={commit} />
-        ) : null}
       </> : null}
     </>
   )
@@ -623,7 +637,7 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
   }
   const undoWhy = busy ? '저장 중입니다.' : !view?.undoId && !wheelFit.current ? '되돌릴 편집이 없습니다.' : null
   const redoWhy = busy ? '저장 중입니다.' : !view?.redoId ? '다시 할 편집이 없습니다.' : null
-  const moveWhy = part && part.angles.length === 0 && mode === 'rotate' ? `${part.label}${wordJosa(part.label, '은', '는')} 돌리지 않습니다. 옮기기로 관절 위치를 맞춥니다.`
+  const moveWhy = part && part.angles.length === 0 && mode === 'rotate' ? `${part.label}${wordJosa(part.label, '은', '는')} 돌리지 않습니다. 「관절 자리 옮기기」로 맞춥니다.`
     : !part && mode === 'nudge' ? '자세 옮기기는 부위를 고르면 씁니다. 몸 전체는 「옮기기」로 옮깁니다.' : null
   const modeWords = modeHelp(mode, !!part)
   const savePng = (k: 1 | 4): void => {
@@ -735,19 +749,25 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
               <p className="dim-text mq-handle-help">끌기는 놓을 때, 휠과 방향키는 멈추고 잠시 뒤 한 번의 편집으로 저장합니다.</p>
             </div>
           </div>
-          <footer className="sc-footer">
-            <span className="sc-footer-label">조작</span>
-            {(['rotate', 'translate', 'nudge'] as const).map((value) => (
-              <button key={value} type="button" className="ed-btn-sm" aria-pressed={mode === value} onClick={() => setMode(value)}
-                style={{ background: mode === value ? '#404040' : 'transparent', color: mode === value ? '#ffffff' : '#a3a3a3' }}>
-                {value === 'rotate' ? '돌리기' : value === 'translate' ? '옮기기' : '자세 옮기기'}
-              </button>
-            ))}
-            <span className="sc-footer-label">보기</span>
-            <button type="button" className="ed-btn-sm" disabled={!fit} onClick={() => fit && setOrbit((o) => ({ ...o, azimuth: fit.view.azimuth, elevation: fit.view.elevation }))}>손질 그림 방향</button>
-            <button type="button" className="ed-btn-sm" onClick={() => setOrbit((o) => ({ ...o, azimuth: 0, elevation: 0 }))}>앞</button>
-            <button type="button" className="ed-btn-sm" onClick={() => setOrbit((o) => ({ ...o, azimuth: 90, elevation: 0 }))}>왼옆</button>
-            <button type="button" className="ed-btn-sm" onClick={() => setOrbit((o) => ({ ...o, azimuth: 0, elevation: 89 }))}>위</button>
+          <footer className="sc-footer mq-tools">
+            <div className="mq-tools-group" role="group" aria-label="조작">
+              <span className="sc-footer-label">조작</span>
+              {(['rotate', 'translate', 'nudge'] as const).map((value) => (
+                <button key={value} type="button" className={value === 'translate' ? 'ed-btn-sm mq-translate' : 'ed-btn-sm'} aria-pressed={mode === value} onClick={() => setMode(value)}
+                  style={{ background: mode === value ? '#404040' : 'transparent', color: mode === value ? '#ffffff' : '#a3a3a3' }}>
+                  {value === 'rotate' ? '돌리기' : value === 'translate' ? part ? '관절 자리 옮기기' : '옮기기' : '자세 옮기기'}
+                </button>
+              ))}
+            </div>
+            <div className="mq-tools-group mq-tools-view" role="group" aria-label="보기">
+              <span className="sc-footer-label">보기</span>
+              <button type="button" className="ed-btn-sm" disabled={!fit}
+                aria-pressed={!!fit && orbit.azimuth === fit.view.azimuth && orbit.elevation === fit.view.elevation}
+                onClick={() => fit && setOrbit((o) => ({ ...o, ...fit.view }))}>손질 그림 방향</button>
+              <button type="button" className="ed-btn-sm" onClick={() => setOrbit((o) => ({ ...o, azimuth: 0, elevation: 0 }))}>앞</button>
+              <button type="button" className="ed-btn-sm" onClick={() => setOrbit((o) => ({ ...o, azimuth: 90, elevation: 0 }))}>왼옆</button>
+              <button type="button" className="ed-btn-sm" onClick={() => setOrbit((o) => ({ ...o, azimuth: 0, elevation: 89 }))}>위</button>
+            </div>
             <span className="sc-footer-why" title={moveWhy ?? modeWords}>{moveWhy ?? modeWords}</span>
           </footer>
           <footer className="sc-footer">
@@ -759,14 +779,14 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
             <span>{error || (busy ? '작업본 저장 중…' : preview ? '고친 값을 미리 보는 중 · 놓거나 Enter면 저장, Esc는 되돌림' : '작업본')}</span>
           </div>
         </section>
-        <aside className="ed-side">
+        <aside className="ed-side mq-side">
           <p id="mq-fit-help" className="dim-text mq-fit-help">{note ? <strong>{note} </strong> : null}{fitWhy ? `손질 그림에 맞추기 · ${fitWhy}` : '손질 그림에 맞추기는 크기와 바닥 줄을 손질 그림의 칠한 칸에, 가로를 발 가운데에 맞춥니다.'}</p>
           <section className="ed-side-sec mq-props">
             <h2>{partLabel}</h2>
             <div className="mq-fields">{panel}</div>
             <p className="dim-text sc-line mq-problem">{problem ?? editWhy ?? ''}</p>
           </section>
-          <section className="ed-side-sec ed-side-grow">
+          <section className="ed-side-sec">
             <div className="ed-side-head"><h2>검사</h2><span className="dim-text">{view ? `막음 ${view.checks.filter((c) => c.level === 'block' && !c.ok).length} · 저장한 값 기준` : '읽는 중'}</span></div>
             <div className="sc-checks">
               {view?.checks.map((check) => (
@@ -804,15 +824,4 @@ function gizmoFor(fit: MannequinFit, model: PosedModel, selected: string, mode: 
 /** Keeps a handle inside the box: a ground point off the canvas shows at the edge it lies past. */
 function edgeClamp(at: number, size: number): number {
   return Math.min(size, Math.max(0, at))
-}
-
-/** M15a: 체형 steps around the plan's own value, worded by what the value measures (길이, 폭, 굵기 …). */
-const BODY_WORDS: [RegExp, string, string][] = [[/폭|너비/, '좁게', '넓게'], [/굵기/, '가늘게', '굵게'], [/두께/, '얇게', '두껍게'], [/높이/, '낮게', '높게'], [/길이|몸길이/, '짧게', '길게'], [/크기/, '작게', '크게']]
-function bodySteps(b: { label: string; min: number; max: number; value: number }): Step<number>[] {
-  const [, less, more] = BODY_WORDS.find(([re]) => re.test(b.label)) ?? [null, '작게', '크게']
-  const at = (k: number): number => Math.round(Math.min(b.max, Math.max(b.min, b.value * k)) * 1000) / 1000
-  return uniqueSteps([
-    { text: `더 ${less}`, value: at(0.8) }, { text: less, value: at(0.9) }, { text: '기본', value: b.value },
-    { text: more, value: at(1.1) }, { text: `더 ${more}`, value: at(1.2) }
-  ])
 }

@@ -414,7 +414,21 @@ export interface TilesetMaterialUpdate {
 export type TilesetRebuild = { kind: 'ready'; weights?: 'kept' | 'lost' } | { kind: 'touch'; touch: string; cells: number }
   | { kind: 'finish'; finish: string }
 
+export interface PartEditCounts {
+  moved: number
+  hidden: number
+  points: number
+}
+
+export interface PartGuide {
+  id: string
+  color: string
+  spans: { x: number; y: number; width: number }[]
+}
+
 export interface StageView {
+  /** The current 모형 picture and transparent guide, with the latest edit still in the draft history. */
+  model?: { picture: string; guide: string; lastEdit: string | null }
   tilesetUpdates?: TilesetMaterialUpdate[]
   /** W61c: 「그림판 크기 바꾸기」 on the 손질 of a one-picture prop. */
   propCanvas?: PropCanvasView
@@ -438,6 +452,8 @@ export interface StageView {
     documentHash: string
     /** W66 리뷰 10: 05 관절 only: the joints the screen draws over `preview`. */
     rig?: RunRigSnapshot | null
+    /** The joints generated before editing the first 05 draft. */
+    startRig?: RunRigSnapshot | null
     /** The version of this stage or the input version it started from (작업본 · 03 정리 v2에서 시작). */
     startedFrom: InputVersionRef | null
     matchesLatest?: boolean
@@ -476,6 +492,8 @@ export interface StageView {
   pictureSetSize?: { directions: number; cuts: number }
   /** 06 부위 only: the parts of the draft (else the latest version), by id, for 「가려진 곳 그리기」 to pick by name. */
   partIds?: string[]
+  partGuide?: PartGuide[]
+  partEdits?: { draft: PartEditCounts | null; versions: Record<number, PartEditCounts> }
   /** M19: keys turned off that apply to this stage (검사 목록 끝 줄, 확정 안내). Empty when none. */
   checksOff?: CheckOffRow[]
 }

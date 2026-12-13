@@ -43,7 +43,7 @@ import { usePopClose } from '../stage/usePopClose'
 import { rowOffKey, settingByKey } from '../../shared/checkSettings'
 import { CONFIRM_REASON_LIMIT } from '../../shared/tileKinds'
 import { index as cutIndexOf, playRange, Timeline } from './Timeline'
-import { useAssetRuns } from '../common/TopBar'
+import { useAssetRuns, type Crumb } from '../common/TopBar'
 import { isEnded, stageRun, workerLabel } from '../stage/words'
 import { useRigTools, type RigTool } from './useRigTools'
 import { useAreaSelection } from './useAreaSelection'
@@ -1474,15 +1474,18 @@ export function ToggleButton(o: { label: string; shortLabel?: string; on: boolea
 }
 
 // 2판 2-7: every editor is called 「편집기」; a screen with its own job (모형 맞추기) passes its own title.
-export function EditorHeader({ name, stage, title, onBack, children }: { name: string; stage: string; title?: string; onBack: () => void; children?: React.ReactNode }): React.JSX.Element {
+// W70d 33: an editor opened from somewhere other than the library passes the way it came (`crumbs`) instead of 「라이브러리」.
+export function EditorHeader({ name, stage, title, onBack, crumbs, children }: { name: string; stage: string; title?: string; onBack: () => void; crumbs?: Crumb[]; children?: React.ReactNode }): React.JSX.Element {
   return (
     <header className="top">
       <img src={icon} alt="" width={24} height={24} />
       <span className="brand">aixel</span>
-      <span className="crumb-sep">/</span>
-      <button type="button" className="ed-crumb-link" onClick={onBack}>
-        라이브러리
-      </button>
+      {(crumbs ?? [{ label: '라이브러리', onClick: onBack }]).map((crumb, i) => (
+        <span key={`${crumb.label}-${i}`} className="crumb-wrap">
+          <span className="crumb-sep">/</span>
+          {crumb.onClick ? <button type="button" className="ed-crumb-link" onClick={crumb.onClick}>{crumb.label}</button> : <span className="ed-crumb-dim">{crumb.label}</span>}
+        </span>
+      ))}
       <span className="crumb-sep">/</span>
       <span className="ed-crumb-dim">{name}</span>
       <span className="crumb-sep">/</span>

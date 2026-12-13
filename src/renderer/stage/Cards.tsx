@@ -95,14 +95,16 @@ export function ChecksCard({ stage, selected, onSelect, recheck, folded = false,
 }): React.JSX.Element {
   const [open, setOpen] = useState(false)
   const { failing, passing, notices } = numberChecks(stage.checks)
+  const model = stage.def.id === MANNEQUIN_STAGE
   const row = ({ n, check }: NumberedCheck): React.JSX.Element => {
     const offKey = off?.keyOf(check) ?? null
+    const modelNotice = model && check.level === 'notice'
     return (
       <li key={checkKey(check)} className="check-item">
-        <button type="button" className="check-row" aria-pressed={selected === checkKey(check)} onClick={() => onSelect(checkKey(check))}>
+        <button type="button" className={modelNotice ? 'check-row check-row-detail' : 'check-row'} aria-pressed={selected === checkKey(check)} onClick={() => onSelect(checkKey(check))}>
           <span className={check.level === 'block' ? 'num num-block' : 'num'}>{n}</span>
-          <span className="check-label">{check.level === 'block' ? `${check.label} · 확정 전 고쳐 주세요` : check.label}</span>
-          <span className="check-amount">{check.amount}</span>
+          <span className="check-label">{check.level === 'block' ? `${check.label} · 확정 전 고쳐 주세요` : check.label}{modelNotice ? <span className="check-detail"><strong>{checkStateWord(check)}</strong> · {check.text}</span> : null}</span>
+          {modelNotice ? null : <span className="check-amount">{check.amount}</span>}
         </button>
         {off && offKey ? (
           <button type="button" className="btn btn-sm" disabled={off.busy} aria-label={`${check.label} 이 검사 끄기`} onClick={() => off.onOff(check, offKey)}>
@@ -188,7 +190,7 @@ export function ChecksCard({ stage, selected, onSelect, recheck, folded = false,
       {stage.checks && failing.length > 0 && passing.length > 0 ? <p className="hint">나머지 막는 검사 {passing.length}개 통과 · {groupCuts(passing.map((check, i) => ({ n: i, check }))).map((r) => r.kind === 'one' ? r.item.check.label : r.label).join(' · ')}</p> : null}
       {notices.length > 0 ? (
         <>
-          <p className="hint">알리기만 하는 검사 {notices.length}개 · 칸이 있는 검사는 누르면 그 칸을 봅니다</p>
+          <p className="hint">알리기만 하는 검사 {notices.length}개{model ? '' : ' · 칸이 있는 검사는 누르면 그 칸을 봅니다'}</p>
           <ul className="check-list">{noticeRows}</ul>
         </>
       ) : null}
@@ -207,7 +209,7 @@ export function CleanRulesCard({ rules, selected, onSelect, waiting, firstRun, s
   skippable: boolean
 }): React.JSX.Element {
   const skip = skippable ? '「정리 없이 넘기기」를 누르면 픽셀 판을 그대로 씁니다.' : ''
-  const recalculate = firstRun ? '「실행」을 눌러 다시 계산합니다.' : '「정리 다시 계산」을 누릅니다.'
+  const recalculate = firstRun ? '「실행」을 눌러 다시 계산합니다.' : '「정리 다시 계산 · 바로 실행」을 누릅니다.'
   const advice = selected?.setting
     ? `이 고침 때문에 그림이 나빠졌으면 검사 설정에서 「${selected.setting}」${wordJosa(selected.setting, '을', '를')} 끕니다. ${waiting ? '「버리기」를 누른 뒤 ' : ''}${recalculate} ${skip}`
     : selected ? `정리 중 바뀐 드문 색을 원래 색으로 되돌렸습니다. ${skip}`
@@ -414,9 +416,10 @@ export function ResultCard({ run, scope, result, error, onReload, keep, onKeep, 
 
 // ── 앞이 바뀜 ──────────────────────────────────────────────
 
-export function UpstreamCard({ stage, change, inputLabel, busy, onChoose }: {
+export function UpstreamCard({ stage, change, inputLabel, busy, onChoose, modelBehind = false }: {
   stage: StageView
   change: UpstreamChange
+  modelBehind?: boolean
   inputLabel: string
   busy: boolean
   onChoose: (choice: 'keep' | 'restart') => void
@@ -429,6 +432,7 @@ export function UpstreamCard({ stage, change, inputLabel, busy, onChoose }: {
   return (
     <section className="card">
       <h3>앞 단계가 바뀜 · 어떻게 할지 고르세요</h3>
+      {modelBehind ? <p className="hint">모형도 새 손질 판에 맞춰야 합니다. 모형부터 맞추려면 위 「할 일」에서 「뒤 단계 이어서 다시 만들기」를 누르세요. 여기서 다시 시작하면 관절 단계만 다시 시작합니다.</p> : null}
       <button type="button" className="choice" disabled={busy || !!stage.heldWhy} onClick={() => onChoose('keep')}>
         <span className="strong">{mine} 그대로 쓰기</span>
         <span className="hint">
@@ -636,7 +640,7 @@ export function StartCard({ stage, form, setForm, input, pickInput, scope, pick,
  * script works the stage out again by its rules (「관절 다시 계산」); 「앱에서 다시 만들기」 read as something else.
  */
 export function redoButtonText(worker: RunWorker, withAgy = false, stageLabel = ''): string {
-  if (worker.type === 'app') return stageLabel ? `${stageLabel} 다시 계산` : '다시 계산'
+  if (worker.type === 'app') return stageLabel === '정리' ? '정리 다시 계산 · 바로 실행' : stageLabel ? `${stageLabel} 다시 계산` : '다시 계산'
   const tool = RUN_TOOL_LABELS[worker.choice.tool]
   return withAgy && worker.choice.tool !== 'agy' ? `${tool}와 agy에 다시 요청` : `${tool}에 다시 요청`
 }

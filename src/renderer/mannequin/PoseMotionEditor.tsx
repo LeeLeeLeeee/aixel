@@ -21,6 +21,7 @@ import {
 } from '../../shared/mannequinMotion'
 import { cutRgba, motionForSheet, sheetFrame } from '../../shared/mannequinSheet'
 import { followsValues, remadeMotion, templateById, valueLine } from '../../shared/motionTemplates'
+import type { Crumb } from '../common/TopBar'
 import { EditorHeader } from '../editor/Editor'
 import { NumberField, OnOff } from '../scene/SceneFields'
 import type { Orbit, RingTurn } from './mannequinView'
@@ -76,12 +77,25 @@ interface DragStart {
   last: MannequinPose | null
 }
 
-export function PoseMotionEditor({ root, kind, id, previewAssetId, onBack }: {
+/**
+ * W70d 32: what keys changed here do to the character the editor was opened from. They change this library motion, not
+ * the character's built cuts, which take them only when built again.
+ */
+export function fromCharacterLine(name: string): string {
+  return `${name}의 동작 고르기에서 연 동작입니다. 고친 키는 「판 확정」 뒤 ${name}에서 이 동작을 골라 다시 지어야 컷에 들어갑니다.`
+}
+
+export function PoseMotionEditor({ root, kind, id, previewAssetId, from, onBack }: {
   root: string
   kind: MannequinDocKind
   id: string
   /** M11d-2 「키 편집으로 열기」: the character whose 모형 the motion is shown on first. */
   previewAssetId?: string
+  /**
+   * W70d 32, 33: opened from that character's 동작 고르기: its name and the way back (라이브러리 / 캐릭터 / 동작). `onBack`
+   * goes back to 동작 고르기.
+   */
+  from?: { name: string; crumbs: Crumb[] }
   onBack: () => void
 }): React.JSX.Element {
   const [view, setView] = useState<MannequinDocView | null>(null)
@@ -878,10 +892,11 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, onBack }: {
   }
   const depth = (def: PartDef): number => (def.parent ? 1 + depth(partDef(template, def.parent) ?? { ...def, parent: null }) : 1)
   const title = kind === 'poses' ? '자세 모음' : '내 동작'
+  const character = motion ? from?.name : undefined
 
   return (
     <div className={`app ed-app sc-app mq-app pm-app ${motion ? 'pm-motion' : 'pm-poses'}`} onKeyDown={key}>
-      <EditorHeader name={doc?.name ?? title} stage={title} onBack={onBack}>
+      <EditorHeader name={doc?.name ?? title} stage={title} onBack={onBack} crumbs={from?.crumbs}>
         <span className="ed-state" role="status" title={saveState}>{saveState}</span>
         <button type="button" className="ed-commit" disabled={confirmWhy !== null} title={confirmWhy ?? undefined}
           onClick={() => view && act({ type: 'confirm', hash: view.hash })}>판 확정</button>
@@ -908,6 +923,7 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, onBack }: {
         </section>
         <aside className="ed-side">
           <section className="ed-side-sec pm-props">
+            {character ? <button type="button" className="ed-btn-sm pm-back" onClick={onBack}>{character} 동작으로 돌아가기</button> : null}
             <h2>{entry ? `${entry.name} · ${partLabel}` : partLabel}</h2>
             <div className="mq-fields">{angles}</div>
             {mode === 'translate' ? <p className="dim-text pm-why">옮기기 손잡이 사용 중</p> : null}
@@ -915,8 +931,9 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, onBack }: {
           </section>
         </aside>
         <aside id="pm-more" className="pm-more-panel" aria-label="편집 옵션" hidden={!more}>
-          {view?.undoReason || motion?.from ? <section className="pm-more-section">
+          {view?.undoReason || motion?.from || character ? <section className="pm-more-section">
             <h2>작업본</h2>
+            {character ? <p className="dim-text pm-history pm-from">{fromCharacterLine(character)}</p> : null}
             {view?.undoReason ? <p className="dim-text pm-history">마지막 편집 · {view.undoReason}</p> : null}
             {motion?.from ? <TemplateNote doc={motion} disabled={busy || !!preview} onRemake={(next) => edit(next, '값으로 다시 만들기')} /> : null}
           </section> : null}
