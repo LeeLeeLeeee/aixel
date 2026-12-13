@@ -1,6 +1,7 @@
 /** W65: the library's rules that need no window: what the export card sends, and what the new-asset form keeps on a switch. */
 import type { LibraryView } from '../../shared/api'
 import type { KindId } from '../../shared/kinds'
+import type { FilterKey } from '../stage/words'
 import type { StageView } from '../../shared/stages'
 
 export type EffectMode = 'values' | 'frames' | 'layers' | 'set'
@@ -79,6 +80,8 @@ export interface BatchOutcome {
   name: string
   state: 'made' | 'failed' | 'noDesign'
   text: string
+  /** W66 (U6b): the made asset, so the list can put it first and ask for its design again. */
+  assetId?: string
 }
 
 /**
@@ -125,9 +128,9 @@ export async function runBatch(entries: readonly BatchRow[], ops: {
       made++
     }
     const started = await ops.startDesign(assetId)
-    if (started.ok) outcomes.push({ name: entry.name, state: 'made', text: entry.assetId ? '시안 요청을 다시 보냈습니다' : '시안 요청을 실행 순서에 넣었습니다' })
+    if (started.ok) outcomes.push({ name: entry.name, state: 'made', text: entry.assetId ? '시안 요청을 다시 보냈습니다' : '시안 요청을 실행 순서에 넣었습니다', assetId })
     else {
-      outcomes.push({ name: entry.name, state: 'noDesign', text: `에셋은 만들었습니다. 시안 요청은 보내지 못했습니다: ${started.error}. 다시 누르면 시안 요청만 보냅니다.` })
+      outcomes.push({ name: entry.name, state: 'noDesign', text: `에셋은 만들었습니다. 시안 요청은 보내지 못했습니다: ${started.error}. 다시 누르면 시안 요청만 보냅니다.`, assetId })
       left.push({ ...entry, assetId })
     }
     step([...outcomes])
@@ -136,7 +139,30 @@ export async function runBatch(entries: readonly BatchRow[], ops: {
 }
 
 /** W66 (리뷰 6): the 「여러 개 한꺼번에」 table and its outcomes, kept per kind (and effect way) like `PickDrafts`. */
-export type BatchDrafts = Readonly<Record<string, { rows: readonly BatchRow[]; outcomes: readonly BatchOutcome[] }>>
+export interface BatchTable { rows: readonly BatchRow[]; outcomes: readonly BatchOutcome[] }
+export type BatchDrafts = Readonly<Record<string, BatchTable>>
+
+/**
+ * W66g 리뷰 3, 6: a change to one kind's table. A batch's results and a later 「시안 다시 보내기」 go to the table of the
+ * kind the lines were made as (`tableKey`), whichever kind the screen shows by then.
+ */
+export interface TableChange {
+  rows?: (rows: readonly BatchRow[]) => readonly BatchRow[]
+  outcomes?: (outcomes: readonly BatchOutcome[]) => readonly BatchOutcome[]
+}
+export function changeTable(table: BatchTable | undefined, change: TableChange): BatchTable {
+  const now = table ?? { rows: FRESH_BATCH, outcomes: [] }
+  return { rows: change.rows ? change.rows(now.rows) : now.rows, outcomes: change.outcomes ? change.outcomes(now.outcomes) : now.outcomes }
+}
+/** Where a change to `key`'s table goes: the table on screen (`shown`), or the kept table of a kind not shown now. */
+export function routeTableChange(shown: string, key: string, change: TableChange): { shown: TableChange | null; kept: ((all: BatchDrafts) => BatchDrafts) | null } {
+  return key === shown ? { shown: change, kept: null } : { shown: null, kept: (all) => ({ ...all, [key]: changeTable(all[key], change) }) }
+}
+/** 「시안 다시 보내기」 went: its line leaves the table and its outcome says so. */
+export const resentChange = (assetId: string): TableChange => ({
+  rows: (rows) => { const rest = rows.filter((row) => row.assetId !== assetId); return rest.length ? rest : FRESH_BATCH },
+  outcomes: (list) => list.map((o) => (o.assetId === assetId ? { ...o, state: 'made', text: '시안 요청을 다시 보냈습니다' } : o))
+})
 
 /** W66 (리뷰 6): on a kind switch the table left is kept, and the kind come back to gets its own table (or a fresh one). */
 export function keepBatch(batches: BatchDrafts, from: string, into: string, now: { rows: readonly BatchRow[]; outcomes: readonly BatchOutcome[] }) {
@@ -155,4 +181,69 @@ export function keptForm(root: string): { drafts: PickDrafts; batches: BatchDraf
 }
 export function keepForm(root: string, form: { drafts: PickDrafts; batches: BatchDrafts }): void {
   keptForms.set(root, form)
+}
+
+/**
+ * W66 (U6b): what 「N개 만들기」 did, for the list it goes back to: the outcome of every line (made ones carry their asset)
+ * and the kind they were made as.
+ */
+export interface MadeNotice {
+  kindLabel: string
+  /** W66g 리뷰 2: the kind, effect way and 그림 방식 the lines were made as; 「남은 줄 고치기」 opens that table. */
+  from: MadeFrom
+  outcomes: readonly BatchOutcome[]
+}
+export interface MadeFrom { kind: KindId; effectMode: EffectMode; method: string }
+/** 리뷰 2: 「남은 줄 고치기」 asks the screen for the notice's kind, effect way and 그림 방식, with its table on. */
+export const fixLeftPick = (notice: MadeNotice): MadeFrom & { batch: true } => ({ ...notice.from, batch: true })
+
+/** The asset ids a notice made, in the order they were made. */
+export const madeIds = (notice: MadeNotice | null): string[] => (notice?.outcomes ?? []).flatMap((o) => (o.assetId ? [o.assetId] : []))
+
+/** The notice's first line, e.g. 「2개 만듦 · 1개는 시안을 못 보냄 · 1줄은 못 만듦」. */
+export function madeSummary(outcomes: readonly BatchOutcome[]): string {
+  const count = (state: BatchOutcome['state']) => outcomes.filter((o) => o.state === state).length
+  const made = count('made')
+  const noDesign = count('noDesign')
+  const failed = count('failed')
+  return [made ? `${made}개 만듦` : '', noDesign ? `${noDesign}개는 시안을 못 보냄` : '', failed ? `${failed}줄은 못 만듦` : ''].filter(Boolean).join(' · ')
+}
+
+/**
+ * W66 (U6b): the library's two screens. The list (`making` false) and the new-asset screen; after 「N개 만들기」 made
+ * anything the list comes back on 「모두」 with the notice, and 「남은 줄 고치기」 opens the screen's table again.
+ */
+export interface LibraryPage {
+  making: boolean
+  filter: FilterKey
+  notice: MadeNotice | null
+}
+
+export type LibraryPageAction =
+  | { type: 'new' } | { type: 'cancel' } | { type: 'fixLeft' } | { type: 'closeNotice' } | { type: 'otherLibrary' }
+  | { type: 'filter'; filter: FilterKey }
+  | { type: 'madeMany'; notice: MadeNotice }
+  | { type: 'resent'; assetId: string; outcome: BatchOutcome }
+
+export function libraryPage(page: LibraryPage, action: LibraryPageAction): LibraryPage {
+  switch (action.type) {
+    case 'new': case 'fixLeft': return { ...page, making: true }
+    case 'cancel': return { ...page, making: false }
+    case 'closeNotice': return { ...page, notice: null }
+    // W66g 리뷰 5: another library opened; the last one's notice (and its 「시안 다시 보내기」) does not carry over.
+    case 'otherLibrary': return { ...page, notice: null }
+    case 'filter': return { ...page, filter: action.filter }
+    // Nothing made (every line failed): the screen stays, its table showing why.
+    case 'madeMany': return madeIds(action.notice).length ? { making: false, filter: 'all', notice: action.notice } : page
+    case 'resent': return page.notice ? {
+      ...page, notice: { ...page.notice, outcomes: page.notice.outcomes.map((o) => (o.assetId === action.assetId ? action.outcome : o)) }
+    } : page
+  }
+}
+
+/** W66 (U6b): the assets just made first, in the order they were made; the rest keep their order. */
+export function justMadeFirst<T>(rows: readonly T[], idOf: (row: T) => string, ids: readonly string[]): T[] {
+  if (!ids.length) return [...rows]
+  const at = (row: T): number => { const i = ids.indexOf(idOf(row)); return i < 0 ? ids.length : i }
+  return [...rows].sort((a, b) => at(a) - at(b))
 }

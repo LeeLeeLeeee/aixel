@@ -12,6 +12,7 @@ import { createPalette, readAssetPalette, savePalette } from '../../src/core/pal
 import { blankImage, encodePng, setPixel } from '../../src/core/png'
 import { StageStore } from '../../src/core/stage'
 import { createCharacter } from '../../src/core/stages'
+import { openNewAsset } from './newAsset'
 
 // M26 P3: the new-asset form's 팔레트 box and the warning an asset made with an older palette version shows.
 // AIXEL_E2E_SHOTS: save screenshots.
@@ -64,7 +65,8 @@ test('M26 P3: palette box in the new-asset form, warning on the asset row and th
     await shot(page, 'p3-asset-row-warning')
 
     // ── 새 에셋 양식의 팔레트 칸 ──
-    const side = page.locator('.lib-side')
+    await openNewAsset(page)
+    const side = page.locator('.new-screen')
     await page.locator('#new-request').fill('횃불을 든 고블린 정찰병')
     await side.locator('details.new-more > summary').click()
     const box = side.locator('#new-palette')
@@ -95,6 +97,7 @@ test('M26 P3: palette box in the new-asset form, warning on the asset row and th
     await side.getByRole('button', { name: '2D 그림', exact: true }).click()
     await expect(side.locator('#new-palette')).toHaveCount(0)
     await side.getByRole('button', { name: '픽셀', exact: true }).click()
+    await side.getByRole('button', { name: '그만두기', exact: true }).click()
 
     // ── 단계 화면 경고 (D6b) ──
     await row.locator('.name-link').click()
@@ -103,6 +106,7 @@ test('M26 P3: palette box in the new-asset form, warning on the asset row and th
 
     // An unrelated corrupt palette must not prevent saving the current linked palette in the request.
     await page.locator('.top').getByRole('button', { name: '라이브러리' }).click()
+    await openNewAsset(page)
     await page.locator('#new-request').fill('횃불을 든 고블린')
     await side.locator('details.new-more > summary').click()
     await side.locator('#new-name').fill('고블린')
@@ -141,12 +145,13 @@ for (const failure of ['list', 'linked'] as const) {
 
       app = await electron.launch({ args: ['.', `--user-data-dir=${join(temp, 'user-data')}`], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
       const page = await app.firstWindow()
+      await openNewAsset(page)
       await page.locator('#new-request').fill('횃불을 든 고블린')
       await page.locator('#new-tool').selectOption('codex')
       const reason = page.locator('#new-asset-why')
       await expect(reason).toContainText(failure === 'list' ? '팔레트 목록을 읽지 못했습니다' : '프로필에 연결된 팔레트 던전을 읽지 못했습니다')
       await expect(page.getByRole('button', { name: '에셋 만들기 · Codex', exact: true })).toBeDisabled()
-      const side = page.locator('.lib-side')
+      const side = page.locator('.new-screen')
       await side.locator('details.new-more > summary').click()
       await expect(side.locator('#new-palette')).toBeDisabled()
       await expect(side.locator('.palette-strip span')).toHaveCount(0)

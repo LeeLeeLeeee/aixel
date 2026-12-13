@@ -8,6 +8,7 @@ import { blankImage, encodePng, setPixel } from '../../src/core/png'
 import { StageStore } from '../../src/core/stage'
 import { createKindAsset } from '../../src/core/stages/kinds'
 import { pixelDocument } from '../../src/core/stages/pictures'
+import { openNewAsset } from './newAsset'
 
 test('tile settings and the pinned material version', async () => {
   test.setTimeout(60_000)
@@ -36,7 +37,8 @@ test('tile settings and the pinned material version', async () => {
     await page.setViewportSize({ width: 1440, height: 960 })
     const dir = process.env.AIXEL_E2E_SHOTS
     const shot = async (name: string) => { if (dir) await page.screenshot({ path: join(dir, `${name}.png`) }) }
-    const form = page.locator('.lib-side')
+    await openNewAsset(page)
+    const form = page.locator('.new-screen')
     await form.getByRole('button', { name: '재질', exact: true }).click()
     await expect(form.getByLabel('반복 방향')).toBeVisible()
     // M15c: 한 칸 크기 is picked from common sizes; the game's default comes first.

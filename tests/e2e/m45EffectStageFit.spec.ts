@@ -3,6 +3,7 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createLibrary } from '../../src/core/library'
+import { openNewAsset } from './newAsset'
 
 // M45: 1440×900에서 값 이펙트와 레이어 이펙트의 무대가 칸 안에서 스크롤하지 않고, 무대·재생·장면 설정이 화면 안에 다 보입니다.
 // 장면·보기 설정은 무대 위에 겹쳐 열리고, 재생해도 무대 자리는 그대로입니다.
@@ -36,6 +37,7 @@ test('M45: 이펙트 무대와 장면 설정이 1440×900에서 스크롤 없이
     const button = (name: string) => page.getByRole('button', { name, exact: true })
 
     // 값 이펙트: 무대, 재생, 설정 단추와 고른 층의 값이 첫 화면에.
+    await openNewAsset(page)
     await button('이펙트').click()
     await button('값으로 만들기').click()
     await button('템플릿에서 시작').click()
@@ -55,6 +57,7 @@ test('M45: 이펙트 무대와 장면 설정이 1440×900에서 스크롤 없이
 
     // 레이어 이펙트: 가운데 무대 칸이 스크롤하지 않고, 무대와 설정이 화면 안에.
     await button('라이브러리').click()
+    await openNewAsset(page)
     await button('이펙트').click()
     await button('레이어로 만들기').click()
     await page.getByLabel('이펙트 템플릿').getByRole('button', { name: /^마법진/ }).click()

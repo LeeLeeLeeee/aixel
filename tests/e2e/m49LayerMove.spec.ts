@@ -9,6 +9,7 @@ import { blankImage, encodePng, setPixel } from '../../src/core/png'
 import { StageStore } from '../../src/core/stage'
 import { createKindAsset } from '../../src/core/stages/kinds'
 import { pixelDocument } from '../../src/core/stages/pictures'
+import { openNewAsset } from './newAsset'
 
 // M49: 고른 레이어를 무대에서 끌거나 화살표 키로 옮기고, 한 번 끌기나 한 번 누르고 뗀 키가 되돌리기 하나입니다.
 // 오른쪽 칸은 재생, 위치와 크기, 움직임 묶음으로 나뉘어 1440×900에서 칸 안 스크롤이 없습니다.
@@ -122,6 +123,7 @@ test('M49: 레이어를 무대에서 끌고 화살표 키로 옮기며, 오른�
 
     // 이펙트 무대에서도 끌어 옮깁니다(배율 2×: 이펙트 한 칸 = 무대 그림 2칸).
     await button('라이브러리').click()
+    await openNewAsset(page)
     await button('이펙트').click()
     await button('레이어로 만들기').click()
     await page.getByLabel('이펙트 템플릿').getByRole('button', { name: /^마법진/ }).click()

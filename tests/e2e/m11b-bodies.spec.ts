@@ -17,6 +17,7 @@ import type { BodyPlanRef } from '../../src/shared/bodyPlan'
 import { fitFacing, MANNEQUIN_STAGE, type MannequinFit } from '../../src/shared/mannequin'
 import { fitWithin } from '../../src/shared/mannequinModel'
 import { DIRECTIONS_STAGE, DIRECTION_WORDS, directionPartsLabel, withFlips } from '../../src/shared/rig'
+import { openNewAsset } from './newAsset'
 
 // 여섯 몸을 앱에서 모형, 05, 06까지 확정하고 기본 동작을 짓습니다. 차, 물고기, 용에는 07과 08도 시도합니다.
 // 04와 07에는 그 몸 모형의 가이드 그림을 씁니다.
@@ -127,6 +128,7 @@ FAKE_PLAN='${reply}' exec node "${fake}" "$@"
       await shot(page, '01-body-card')
 
       // 새 캐릭터: 「몸 구조」 lists the plans; a plan puts the 모형 stage in, 직접 구성 takes it out.
+      await openNewAsset(page)
       const structure = page.locator('#new-part-rig')
       await expect(structure.locator('option', { hasText: '물고기' })).toHaveCount(1)
       await expect(structure.locator('option', { hasText: '용 1판 (라이브러리)' })).toHaveCount(1)
@@ -151,6 +153,7 @@ FAKE_PLAN='${reply}' exec node "${fake}" "$@"
       await structure.selectOption({ label: '용 1판 (라이브러리)' })
       await expect(modelBox).toBeChecked()
       await shot(page, '02-new-character')
+      await button('그만두기').click()
 
       // 몸 틀 화면: 용's draft, its users, two previews; a 치수 change is kept in words, 확정 becomes v2-ready.
       await card.locator('.mannequin-row', { hasText: '용' }).first().getByRole('button').click()

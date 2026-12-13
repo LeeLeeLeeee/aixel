@@ -10,6 +10,7 @@ import { registerBuiltinMethods } from '../../src/core/methods'
 import { blankImage, encodePng, setPixel } from '../../src/core/png'
 import { StageStore } from '../../src/core/stage'
 import { createCharacter } from '../../src/core/stages'
+import { openNewAsset } from './newAsset'
 
 // M3 screens: 게임에 보내기 from 04 and from the library, the version sent shown on both, the game profile in the
 // new-asset request, and a library profile that moved on since the asset was made. No AI run is started.
@@ -56,9 +57,11 @@ test('M3: send to the game from 04 and the library, profile picked and changed',
     await page.setViewportSize({ width: 1440, height: 900 })
 
     // 새 에셋 요청: the profile list names the version, and the hint says it is copied and watched.
+    await openNewAsset(page)
     await expect(page.locator('#new-profile option').first()).toHaveText('game-1 2판 · 팔레트 2색 · 캐릭터 키 44px')
-    await expect(page.locator('.lib-side')).toContainText('기본 그림판은 64×64px입니다.')
-    await expect(page.locator('.lib-side')).toContainText('프로필(2판)은 에셋 안에 복사해 두고, 라이브러리의 게임 규칙이 바뀌면 에셋 화면에 알립니다.')
+    await expect(page.locator('.new-screen')).toContainText('기본 그림판은 64×64px입니다.')
+    await expect(page.locator('.new-screen')).toContainText('프로필(2판)은 에셋 안에 복사해 두고, 라이브러리의 게임 규칙이 바뀌면 에셋 화면에 알립니다.')
+    await page.getByRole('button', { name: '그만두기', exact: true }).click()
     await expect(row(page, '고블린')).toContainText('게임 프로필 game-1이 1판에서 2판으로 바뀜 · 이 에셋은 1판 기준')
     await expect(row(page, '기사')).toContainText('프로필 없음')
     await expect(row(page, '기사')).toContainText('아직 안 보냄')
@@ -121,10 +124,12 @@ test('M3: send to the game from 04 and the library, profile picked and changed',
 
     // The request screen updates from version 3 to 4 while it stays open.
     await page.getByRole('button', { name: '라이브러리' }).click()
+    await openNewAsset(page)
     await expect(page.locator('#new-profile option').first()).toHaveText('game-1 3판 · 팔레트 2색 · 캐릭터 키 44px')
     await writeJsonAtomic(join(libraryPaths.profiles(lib.root), 'game-1.json'), { ...profile, version: 4 })
     await expect(page.locator('#new-profile option').first()).toHaveText('game-1 4판 · 팔레트 2색 · 캐릭터 키 44px')
     await expect(page.locator('tr.asset-row')).toHaveCount(3)
+    await page.getByRole('button', { name: '그만두기', exact: true }).click()
 
     // Changing only the effect lets the same confirmed picture be sent as a new bundle.
     await row(page, '기사').getByRole('button', { name: '기사' }).click()

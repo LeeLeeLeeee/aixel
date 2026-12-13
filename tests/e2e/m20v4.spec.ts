@@ -9,6 +9,7 @@ import { registerBuiltinMethods } from '../../src/core/methods'
 import { importScene } from '../../src/core/methods/scene/import'
 import { blankImage, encodePng, setPixel } from '../../src/core/png'
 import { StageStore } from '../../src/core/stage'
+import { openNewAsset } from './newAsset'
 
 // M20 V4 (사용성 3차 11): a check off by the library default is named, and counted only where the asset has it.
 // 색 덩어리 off as the new-asset default: the pixel form says 「색 덩어리 꺼 둠」, a 3D asset says 「검사: 모두 켬」. Turning a
@@ -68,6 +69,7 @@ test('M20 V4: 꺼 둔 검사를 이름으로, 그 에셋에 있는 것만 센다
 
       // The new-asset form counts the default for the method picked.
       await page.getByRole('button', { name: '라이브러리', exact: true }).first().click()
+      await openNewAsset(page)
       await more.locator('summary').click()
       await expect(more).toContainText('검사: 라이브러리 기본으로 시작 · 색 덩어리 꺼 둠')
       await defaultsLine.scrollIntoViewIfNeeded()
@@ -75,6 +77,7 @@ test('M20 V4: 꺼 둔 검사를 이름으로, 그 에셋에 있는 것만 센다
       await page.locator('.pill-row').getByRole('button', { name: '3D', exact: true }).click()
       await expect(defaultsLine).toHaveCount(0)
       await page.locator('.pill-row').getByRole('button', { name: '픽셀', exact: true }).click()
+      await page.getByRole('button', { name: '그만두기', exact: true }).click()
 
       await page.getByRole('button', { name: '여우', exact: true }).click()
       await expect(summary).toHaveText('검사: 모두 켬')
@@ -91,6 +94,7 @@ test('M20 V4: 꺼 둔 검사를 이름으로, 그 에셋에 있는 것만 센다
       await summary.click()
 
       await page.getByRole('button', { name: '라이브러리', exact: true }).first().click()
+      await openNewAsset(page)
       await more.locator('summary').click()
       await expect(more).toContainText('검사: 라이브러리 기본으로 시작 · 색 덩어리, 떨어진 점 꺼 둠')
     } finally {

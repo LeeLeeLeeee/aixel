@@ -9,6 +9,7 @@ import { createLibrary, libraryPaths } from '../../src/core/library'
 import { registerBuiltinMethods } from '../../src/core/methods'
 import { blankImage, encodePng, setPixel } from '../../src/core/png'
 import { StageStore } from '../../src/core/stage'
+import { openNewAsset } from './newAsset'
 
 // U7 (사용성 14, 16, 28, 8): the scenes a person meets.
 // 1. A new pixel character: they write the request and see 「에셋 만들기」 without scrolling, with no 3D words.
@@ -89,13 +90,14 @@ test('U7: new character form, send and its next step, library rows that stay put
     }
 
     // ── 1. 새 픽셀 캐릭터 양식 ──
-    const side = page.locator('.lib-side')
+    await openNewAsset(page)
+    const side = page.locator('.new-screen')
     await expect(side.getByRole('button', { name: '픽셀', exact: true })).toHaveAttribute('aria-pressed', 'true')
     await page.locator('#new-request').fill('횃불을 든 고블린 정찰병')
     await shot(page, 'U7-1-new-character')
     const make = side.getByRole('button', { name: /^에셋 만들기 · / })
     const box = await make.boundingBox()
-    const scrolled = await side.evaluate((el) => el.scrollTop)
+    const scrolled = await page.locator('.new-screen-scroll').evaluate((el) => el.scrollTop)
     if (!before) {
       expect(scrolled).toBe(0)
       expect(box && box.y + box.height).toBeLessThanOrEqual(900)
@@ -112,6 +114,7 @@ test('U7: new character form, send and its next step, library rows that stay put
       await expect(side).toContainText('3D는 GLB 모델을 방향마다 렌더해')
       await side.getByRole('button', { name: '픽셀', exact: true }).click()
     }
+    await side.getByRole('button', { name: '그만두기', exact: true }).click()
 
     // ── 2. 게임에 보내기 (단계 화면) ──
     await row(page, '가방').getByRole('button', { name: '가방' }).click()

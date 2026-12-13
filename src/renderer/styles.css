@@ -160,6 +160,10 @@ h1 {
 .crumb-link:hover {
   color: #fff;
 }
+.crumb-link:disabled {
+  color: #5f5f5f;
+  cursor: default;
+}
 .top {
   position: relative;
 }
@@ -334,36 +338,68 @@ option {
 }
 
 /* ── 라이브러리 ─────────────────────────────────────────── */
-.lib-body {
-  flex: 1;
-  min-height: 0;
-  display: flex;
-}
 .lib-main {
   min-width: 0;
 }
-.lib-side {
-  flex: none;
-  width: 384px;
+.lib-main[hidden] { display: none; }
+.page-head-actions { display: flex; gap: 8px; align-items: center; }
+/* W66 (U6b): the list's one main button sits beside 「다른 라이브러리 열기」 at the height of a button. */
+.page-head-actions .lib-new { width: auto; padding: 0 18px; }
+/* W66 (U6b): what 「N개 만들기」 did, above the list. */
+.lib-notice { margin-bottom: 12px; padding: 12px 14px; border-radius: 10px; background: #171717; }
+.lib-notice-head { display: flex; align-items: flex-start; gap: 12px; }
+.lib-notice-head p { margin: 0; flex: 1; color: #d4d4d4; }
+.lib-notice-head strong { color: #fff; }
+.lib-notice-lines { margin: 8px 0 0; padding: 0; list-style: none; display: grid; gap: 6px; }
+.lib-notice-lines li { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.lib-notice-lines .hint { margin: 0; }
+
+/* ── 새 에셋 만들기 (W66 U6b): a screen of its own, a centred form in sections over a bar that stays put. */
+.new-screen {
+  flex: 1;
+  min-height: 0;
   display: flex;
   flex-direction: column;
-  border-left: 1px solid #262626;
 }
-.lib-side-scroll {
+.new-screen[hidden] { display: none; }
+.new-screen-scroll {
   flex: 1;
   min-height: 0;
   overflow: auto;
-  /* The scroll bar's room is kept from the start: cards that load late (자세와 동작, 몸 틀) would otherwise bring the
-     bar in, narrow every card and move the buttons below them (M11d-2: 「지우기」 of 라이브러리 정리). */
-  padding: 20px 24px 12px;
+  /* The scroll bar's room is kept from the start, so fields that load late never narrow the form and move what is below. */
+  scrollbar-gutter: stable;
 }
-.lib-side-scroll, .new-asset-actions { scrollbar-gutter: stable; }
-.new-asset-actions {
-  flex: none;
-  overflow: hidden;
-  padding: 0 24px 20px;
-}
-.new-asset-actions .btn-primary { align-self: flex-start; }
+.new-screen-form { max-width: 960px; margin: 0 auto; padding: 24px 24px 32px; }
+.new-screen-head { margin-bottom: 20px; }
+.new-sec { display: flex; flex-wrap: wrap; gap: 12px 24px; padding: 20px 0; border-top: 1px solid #262626; }
+.new-sec-h { flex: 0 0 180px; }
+.new-sec-h h2 { margin: 0; font-size: 14px; font-weight: 600; }
+.new-sec-h .hint { margin: 6px 0 0; }
+.new-sec-b { flex: 999 1 480px; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.new-sec-b .hint { margin: 0; }
+.new-sec-b .field-label { margin: 4px 0 0; }
+/* 그림 방식: why 2D or 3D is off, in two lines kept whether or not they are. */
+.new-method-off { min-height: 2lh; display: flex; flex-direction: column; gap: 2px; }
+/* 공통 설정: 게임 프로필, 팔레트, 시안을 그릴 AI on one line. */
+.new-common { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; align-items: start; }
+.new-common-cell { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.new-common-cell .field-label { margin: 0; }
+.new-common-cell .run-pick { display: grid; gap: 6px; }
+.new-common-cell .run-pick .hint { font-size: 12px; }
+.new-common-cell .run-pick .input { height: auto; }
+.new-more-group { display: flex; flex-direction: column; gap: 6px; padding: 12px 0 0; margin-top: 12px; border-top: 1px solid #262626; }
+.new-more-group h3 { margin: 0; font-size: 13px; font-weight: 600; }
+/* 만들 것: 「여러 개 한꺼번에」 keeps its place, and its reason keeps a line. */
+.new-batch-pick { align-items: center; }
+.new-batch-why { min-height: 1lh; }
+.new-one { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 12px; }
+.new-one .field-label { margin-top: 0; }
+.new-body-select { max-width: 340px; }
+/* The bar: 「그만두기」 left, the words in the middle, the make button right at its least width. */
+.new-bar { flex: none; border-top: 1px solid #262626; background: #0a0a0a; scrollbar-gutter: stable; overflow: hidden; }
+.new-bar-in { max-width: 960px; margin: 0 auto; padding: 12px 24px; display: flex; align-items: center; gap: 12px; }
+.new-bar-words { flex: 1; min-width: 0; margin: 0; min-height: 2lh; display: flex; align-items: center; }
+.new-bar-go { flex: none; width: auto; min-width: 260px; padding: 0 18px; }
 .new-design-preview {
   display: flex;
   align-items: center;
@@ -481,7 +517,7 @@ input.step-chips-type {
   font-size: 12px;
   color: #a3a3a3;
 }
-.lib-side .hint, .lib-tab-panel .hint {
+.lib-tab-panel .hint {
   margin-top: 6px;
 }
 /* 4-5: 에셋, 내보내기, 팔레트 … as tabs above the list; the right column keeps only the new-asset form. */
@@ -562,9 +598,6 @@ input.step-chips-type {
   min-height: 2lh;
   overflow-wrap: anywhere;
 }
-.lib-side .run-choice {
-  margin-top: 12px;
-}
 
 /* 새 에셋 요청의 크기 칸 */
 .size-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
@@ -576,10 +609,15 @@ input.step-chips-type {
 .size-board > summary { cursor: pointer; font-size: 12px; }
 /* W66 (U6a): 「여러 개 한꺼번에」 lines in the new-asset form. */
 .batch-rows { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
+.batch-table .batch-no { width: 2.5em; padding-top: 10px; vertical-align: top; }
+.batch-table td { vertical-align: top; }
+/* W66 (U6b): a request grows to two lines, then scrolls. */
+.batch-request { display: block; resize: none; field-sizing: content; min-height: calc(1lh + 18px); max-height: calc(2lh + 18px); line-height: 18px; }
+.batch-foot { align-items: center; }
 .batch-table { width: 100%; border-collapse: collapse; }
 .batch-table th { text-align: left; font-weight: 500; color: #a3a3a3; font-size: 12px; padding: 2px 4px; }
 .batch-table td { padding: 2px 4px; }
-.batch-table td:first-child { width: 32%; }
+.batch-table td:nth-child(2) { width: 30%; }
 .batch-table .input { width: 100%; min-width: 0; }
 .batch-results { margin: 0; padding-left: 0; list-style: none; font-size: 12px; display: grid; gap: 4px; }
 
@@ -621,8 +659,25 @@ input.step-chips-type {
 .palette-strip:not(:empty) { outline: 1px solid rgba(255, 255, 255, 0.14); }
 .palette-strip span { flex: 1 1 0; min-width: 0; }
 .kind-fields { display: flex; flex-direction: column; gap: 8px; }
-.material-preview-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 10px; }
-.material-preview { display: block; border: 1px solid var(--border, #333); border-radius: 6px; background: var(--panel-2, #0d0d0d); }
+/* W66 (U6b), W66g 리뷰 8: a material's picks as cards with their example pictures; 시점 and 반복 방향 share a row.
+   (`.pick-cards` is the motion screen's, in motion.css.) */
+.material-grid { display: block; }
+.material-grid > * + * { margin-top: 16px; }
+.material-pair { display: flex; gap: 32px; }
+.material-preview { display: block; width: 100%; height: auto; }
+.mat-pick { display: block; min-width: 0; }
+.mat-pick > * + * { margin-top: 6px; }
+.mat-pick-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.mat-card {
+  width: 80px; display: flex; flex-direction: column; align-items: stretch; gap: 4px; padding: 4px 4px 6px;
+  border: 1px solid #333; border-radius: 6px; background: #0d0d0d; color: #e5e5e5; font: inherit; font-size: 12px; font-weight: 700;
+  text-align: center; cursor: pointer;
+}
+.mat-card[aria-pressed='true'], .mat-card.mat-card-on { background: #fff; color: #000; }
+.mat-card-picture { display: block; border-radius: 4px; overflow: hidden; background: #0d0d0d; }
+.mat-card-name { min-height: 2lh; display: flex; align-items: center; justify-content: center; gap: 2px; line-height: 1.25; }
+.mat-card-input { width: 30px; padding: 0 2px; text-align: center; }
+.mat-pick-now { min-height: 2lh; }
 /* 4-9: 「움직임」 of a new tileset is a field like the others, not a box with the system's light border. */
 .tile-motion-pick { margin: 0; padding: 0; border: 0; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
 .tile-motion-pick legend { padding: 0; margin-bottom: 6px; color: #a3a3a3; font-size: 12px; }

@@ -14,6 +14,7 @@ import { createKindAsset } from '../../src/core/stages/kinds'
 import { tilesetReferencePng } from '../../src/core/kinds/tileReferences'
 import type { StageTarget } from '../../src/shared/stages'
 import type { TilesetSettings } from '../../src/shared/tileKinds'
+import { openNewAsset } from './newAsset'
 
 const pythonPath = process.env.AIXEL_TEST_PYTHON
 test.skip(!pythonPath, 'AIXEL_TEST_PYTHON runs 02, 03 and the tile scripts')
@@ -82,12 +83,14 @@ test('움직임: 켜기 → 실행 → Codex 무늬 → 재생 → 확정 → �
     const button = (name: string) => page.getByRole('button', { name, exact: true })
 
     // 새 타일셋 요청에도 「움직임」을 고르는 칸이 있습니다.
-    const form = page.locator('.lib-side')
+    await openNewAsset(page)
+    const form = page.locator('.new-screen')
     await form.getByRole('button', { name: '타일셋', exact: true }).click()
     const pick = form.getByRole('group', { name: '움직임' })
     await pick.getByRole('button', { name: '흐르는 물', exact: true }).click()
     await expect(form).toContainText('마무리 뒤에 「움직임」 단계가 붙습니다.')
     await pick.getByRole('button', { name: '없음', exact: true }).click()
+    await button('그만두기').click()
 
     await button('강가 풀밭').click()
     const setting = page.locator('.tile-motion-setting')

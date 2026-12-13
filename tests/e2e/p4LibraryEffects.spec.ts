@@ -22,6 +22,7 @@ import { pixelDocument } from '../../src/core/stages/pictures'
 import { layeredEffect, magicCircle } from '../fixtures/layeredEffects'
 import { createLibrary, type Library } from '../../src/core/library'
 import { registerBuiltinMethods } from '../../src/core/methods'
+import { openNewAsset } from './newAsset'
 
 type App = Awaited<ReturnType<typeof electron.launch>>
 
@@ -58,9 +59,12 @@ const painted = (canvas: ReturnType<Page['locator']>) => canvas.evaluate((el: HT
 
 test('4-5: 오른쪽은 새 에셋 양식만, 내보내기·팔레트·경로·묶음·몸 틀·정리는 위쪽 탭', async () => {
   await withApp('tabs', async () => {}, async (page) => {
-    const side = page.locator('.lib-side')
+    // W66 (U6b): the form is its own screen, opened from 「새 에셋 만들기」.
+    const side = page.locator('.new-screen')
+    await openNewAsset(page)
     await expect(side.getByRole('heading', { name: '새 에셋 만들기' })).toBeVisible()
     for (const selector of ['.export-card', '.pal-card', '.mannequin-card', '.cleanup-card']) await expect(side.locator(selector)).toHaveCount(0)
+    await button(page, '그만두기').click()
     await expect(tab(page, /^에셋 0/)).toHaveAttribute('aria-selected', 'true')
     const cards: [string, string][] = [['내보내기', '.export-card'], ['팔레트', '[aria-label="팔레트"]'], ['경로', '[aria-label="경로"]'],
       ['스킬 그림 묶음', '[aria-label="스킬 그림 묶음"]'], ['몸 틀', '.mannequin-card'], ['정리', '.cleanup-card']]
@@ -71,6 +75,7 @@ test('4-5: 오른쪽은 새 에셋 양식만, 내보내기·팔레트·경로·�
     }
     // The new-asset form points at the 몸 틀 tab and opens it.
     await tab(page, /^에셋/).click()
+    await openNewAsset(page)
     await side.getByRole('button', { name: '몸 틀 탭 열기' }).click()
     await expect(page.locator('.lib-main .mannequin-card')).toBeVisible()
   })
@@ -78,7 +83,8 @@ test('4-5: 오른쪽은 새 에셋 양식만, 내보내기·팔레트·경로·�
 
 test('4-2, 4-8: 선택지마다 한 줄 설명, 꺼진 것은 까닭, 값 이펙트 팔레트는 층 색', async () => {
   await withApp('words', async () => {}, async (page) => {
-    const side = page.locator('.lib-side')
+    await openNewAsset(page)
+    const side = page.locator('.new-screen')
     await expect(side).toContainText('픽셀은 정한 칸 수와 팔레트 색으로 그리는 도트 그림입니다.')
     await expect(side).toContainText('2D 그림 · 꺼짐: 2D 캐릭터 그림을 게임에 등록하는 방법이 아직 없습니다.')
     await button(page, '가져온 그림 세트').click()
@@ -110,6 +116,7 @@ test('4-2, 4-8: 선택지마다 한 줄 설명, 꺼진 것은 까닭, 값 이펙
 
 test('4-3, 4-4: 템플릿 카드는 그림과 이름이 한 카드 안, 시작 모양 썸네일은 비지 않음', async () => {
   await withApp('shapes', async () => {}, async (page) => {
+    await openNewAsset(page)
     await button(page, '이펙트').click()
     await button(page, '값으로 만들기').click()
     await button(page, '템플릿에서 시작').click()
@@ -129,6 +136,7 @@ test('4-3, 4-4: 템플릿 카드는 그림과 이름이 한 카드 안, 시작 �
     }
     for (const i of [0, 3, 4]) expect(await painted(cards.nth(i).locator('canvas')), `카드 ${i + 1}`).toBeGreaterThan(8)
 
+    await button(page, '그만두기').click()
     await tab(page, '스킬 그림 묶음').click()
     await button(page, '시작 모양 관리').click()
     const list = page.getByRole('region', { name: '시작 모양 목록' })
