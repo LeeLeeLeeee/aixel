@@ -229,7 +229,8 @@ function ScreenOf({ result, setResult, screen, setScreen, pathDirty }: {
     if (focus.kind === 'check' && focus.editor) {
       setScreen({ kind: 'editor', assetId, stageId, issueCell: focus.cell, frameId: focus.frameId })
     } else if (isMotionStage(stageId)) {
-      setScreen({ kind: 'motion', assetId, stageId, todoFocus: focus })
+      // A repeat click is a new request to open and focus the motion's controls.
+      setScreen({ kind: 'motion', assetId, stageId, todoFocus: { ...focus } })
     } else {
       setScreen({ kind: 'stage', assetId, stageId, note: null, todoFocus: focus })
     }

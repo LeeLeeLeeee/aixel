@@ -118,9 +118,13 @@ test('W73b 짧은 모양과 할 일은 두 동작 방식에서 같은 자리에 
         await page.keyboard.press('Escape')
         await expect(attach).toBeHidden()
         expect(await boxes()).toEqual(before)
-        await todo.click()
-        await expect(short.locator('li[data-todo]:focus')).toBeVisible()
-        await page.keyboard.press('Escape')
+        for (const _ of [1, 2]) {
+          await todo.click()
+          await expect(short.locator('li[data-todo]:focus')).toBeVisible()
+          await expect(attach).toBeVisible()
+          await page.keyboard.press('Escape')
+          await expect(attach).toBeHidden()
+        }
       }
     } finally {
       await app.close()
