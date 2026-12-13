@@ -370,6 +370,11 @@ export interface MotionView extends MotionSummary {
   /** Bones of the chosen rig source, for editing an individually planned motion. */
   planBones?: { id: string; parent: string | null }[]
   latestSourceVersion: number
+  /**
+   * W65 리뷰 1: the newest confirmed 판 of the stage the game bundle is sent from (부위 or 손질), or null. 게임에 보내기
+   * names this one; a direction motion's own source (that direction's 부위) can have another number.
+   */
+  sendVersion: number | null
   selectedSourceVersion: number
   draftHash: string | null
   frames: { id: string; durationMs: number; preview: string; cleanedCells?: number }[]

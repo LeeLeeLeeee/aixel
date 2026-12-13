@@ -17,14 +17,15 @@ import { documentHash, StageStore } from '../../src/core/stage'
 import { acceptPixelStage, confirmStage, createCharacter, listStages, openStage, prepareStageRun, runPixelStage } from '../../src/core/stages'
 import { directionTargets, flipNotice, nearSides } from '../../src/core/stages/directionParts'
 import { createModelMotion } from '../../src/core/stages/modelMotion'
-import { findMotions, readMotion } from '../../src/core/stages/motions'
+import { findMotions, openMotion, readMotion } from '../../src/core/stages/motions'
+import { assetGameState, sendToGame } from '../../src/core/sendToGame'
 import { pixelDocument } from '../../src/core/stages/pictures'
 import { buildRigMotion, MODEL_MOTION_NOTICES } from '../../src/core/stages/rigMotion'
 import { readPinned, versionRef } from '../../src/core/stages/state'
 import { fitFacing, MANNEQUIN_STAGE, type MannequinFit } from '../../src/shared/mannequin'
 import type { Direction } from '../../src/shared/rig'
 import type { MotionDoc } from '../../src/shared/mannequinMotion'
-import { directionSetWhy, DIRECTIONS_STAGE, partsStageDirection, withFlips } from '../../src/shared/rig'
+import { DIRECTION_WORDS, directionSetWhy, DIRECTIONS_STAGE, partsStageDirection, withFlips } from '../../src/shared/rig'
 
 const pythonPath = process.env.AIXEL_TEST_PYTHON
 const options = { resourceRoot: resolve(__dirname, '../..'), pythonPath }
@@ -237,7 +238,17 @@ describe.skipIf(!pythonPath)('쿼터뷰 두발: 07 → 08 → 방향 동작 → 
     rigIn(doc).name = '이름만 바꾼 부위'
     await commit('06-parts', doc, parts.inputs)
     expect((await openStage(target('06-parts'))).sendWhy).toBeNull()
-    const written = await writeExportBundle(await openLibrary(root), assetId, options)
+    // W65 리뷰 1: 부위 is 2판 and the ne 부위 1판; the ne motion screen sends 부위 2판, the stage the bundle goes out from.
+    const ne = (await findMotions(await openAsset(await openLibrary(root), assetId))).find(({ settings }) => settings.dir === 'ne')!
+    const view = await openMotion({ root, assetId, stageId: ne.stage.stageId })
+    expect([view.latestSourceVersion, view.sendVersion]).toEqual([1, 2])
+    await expect(sendToGame(await openLibrary(root), assetId, view.latestSourceVersion, options)).rejects.toThrow('2판이 확정됐습니다')
+    expect(await sendToGame(await openLibrary(root), assetId, view.sendVersion!, options)).toMatchObject({ version: 2 })
+    // 리뷰 4: the last bundle is read part by part, the direction's motion with its own 판.
+    expect((await assetGameState(await openLibrary(root), assetId)).exported).toMatchObject({
+      parts: [{ label: '기준 그림', version: 2 }, { label: '걷기', version: 1 }, { label: `걷기 · ${DIRECTION_WORDS.ne}`, version: 1 }], newer: []
+    })
+    const written = { dir: join(root, 'exports', assetId) }
     const assetJson = JSON.parse(await readFile(join(written.dir, 'asset.json'), 'utf8'))
     expect(assetJson.directions).toEqual({ set: 'quarter', base: 'se', drawn: ['se', 'ne'], flip: { sw: 'se', nw: 'ne' } })
     expect(assetJson.motions['걷기-ne']).toMatchObject({ of: '걷기', dir: 'ne' })

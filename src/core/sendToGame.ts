@@ -19,6 +19,8 @@ import { libraryPaths, assetProfileState, paletteWarning, profileText, readProfi
 import { assetPaletteState } from './palette'
 import { exportStageOf, readKindRequest, readTileRequest } from './stages/kinds'
 import { findMotions } from './stages/motions'
+import { getMethod } from './method'
+import { DIRECTION_WORDS } from '../shared/rig'
 import { StageStore } from './stage'
 import { withStageLock } from './stageLock'
 
@@ -146,24 +148,32 @@ export async function lastExport(lib: Library, assetId: string): Promise<{ expor
 }
 
 /**
- * W65: what a character's last bundle carried (the 기준 그림 and each motion by 판, from the `exported/v<N>.json` marks the
- * send left) and the motions with a confirmed 판 it lacks. Null for an asset without motions.
+ * W65: what a character's last bundle carried (the 기준 그림 and each motion by 판, a direction's motion too, from the
+ * `exported/v<N>.json` marks the send left) and the motions with a confirmed 판 it lacks. 리뷰 3: the 기준 그림 is looked
+ * for on the stage the bundle really went out from: 부위 now, or 손질 when it was sent before 모형 and 부위 were added.
+ * Read for characters only (`assetGameState`).
  */
-export async function lastSentParts(asset: AssetHandle, exportVersion: number): Promise<{ parts: { label: string; version: number }[]; newer: string[] } | null> {
-  // A direction's motion goes with the motion it turns; the list names the motion once.
-  const motions = (await findMotions(asset)).filter(({ settings }) => !settings.dir)
-  if (!motions.length) return null
+export async function lastSentParts(asset: AssetHandle, exportVersion: number): Promise<{ parts: { label: string; version: number }[]; newer: string[] }> {
   const sentIn = async (stage: StageStore): Promise<number | null> => {
     for (const n of (await stage.listVersions()).reverse()) if (await exportedAs(stage, n) === exportVersion) return n
     return null
   }
-  const base = await sentIn(new StageStore(asset, await exportStageOf(asset)))
-  const parts = base === null ? [] : [{ label: '기준 그림', version: base }]
+  const parts: { label: string; version: number }[] = []
+  for (const stageId of new Set([await exportStageOf(asset), getMethod(asset.meta.method).exportStage])) {
+    const base = await sentIn(new StageStore(asset, stageId))
+    if (base !== null) {
+      parts.push({ label: '기준 그림', version: base })
+      break
+    }
+  }
   const newer: string[] = []
+  // 리뷰 4: a direction's motion is listed by its own 판 too, named as people read it (「걷기 · 왼쪽 위」).
+  const motions = (await findMotions(asset)).sort((a, b) => Number(!!a.settings.dir) - Number(!!b.settings.dir))
   for (const { stage, settings, latest } of motions) {
+    const label = settings.dir && settings.of ? `${settings.of} · ${DIRECTION_WORDS[settings.dir]}` : settings.request.name
     const version = await sentIn(stage)
-    if (version !== null) parts.push({ label: settings.request.name, version })
-    if (latest && (version === null || latest.version > version)) newer.push(settings.request.name)
+    if (version !== null) parts.push({ label, version })
+    if (latest && (version === null || latest.version > version)) newer.push(label)
   }
   return { parts, newer }
 }
@@ -175,7 +185,7 @@ export async function assetGameState(lib: Library, assetId: string): Promise<Ass
   const palette = paletteWarning(await assetPaletteState(asset))
   const roomWarning = await assetRoomWarning(asset)
   const exported = await lastExport(lib, assetId)
-  const sent = exported && asset.meta.method === 'pixel' ? await lastSentParts(asset, exported.exportVersion) : null
+  const sent = exported && asset.meta.method === 'pixel' && asset.meta.kind === 'character' ? await lastSentParts(asset, exported.exportVersion) : null
   return {
     gameId: asset.meta.profile?.gameId, profile: text === null ? null : { text, changed: state.state !== 'same' },
     palette, exported: exported && sent ? { ...exported, ...sent } : exported, ...(roomWarning && { roomWarning })

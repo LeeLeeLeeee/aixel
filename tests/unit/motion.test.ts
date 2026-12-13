@@ -54,6 +54,8 @@ describe.skipIf(!pythonPath)('motion stages with Pillow and NumPy', { timeout: 3
   it('moves the confirmed source, reviews just the pictures, confirms and sends a separate motion version', async () => {
     const { lib, assetId, temp, stage, target, prepare, base } = await fixture('hold')
     expect(await sendToGame(lib, assetId, 1)).toEqual({ version: 1, exportVersion: 1 })
+    // W65: sent standing; the motion has no confirmed 판 yet, so nothing is newer than the bundle.
+    expect((await assetGameState(lib, assetId)).exported).toMatchObject({ parts: [{ label: '기준 그림', version: 1 }], newer: [] })
     const prepared = await restoreMotionRun(serializeMotionRun(await prepare({ kind: 'stage' }, appWorker)))
     const { document } = await runHoldMotion(prepared, join(temp, 'hold'), {})
     expect(document.frames.map((frame) => frame.durationMs)).toEqual([120, 80])

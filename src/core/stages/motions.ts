@@ -18,6 +18,7 @@ import { BODY_KINDS, PREVIEW_KINDS, currentCutCleanup, renderFrame } from '../me
 import { findRigLayer } from '../methods/pixel/rigChanges'
 import { encodePng } from '../png'
 import { documentHash, StageStore, type DraftFile, type InputRef } from '../stage'
+import { exportStageOf } from './kinds'
 import { withStageLock } from '../stageLock'
 import { pinnedAssetInputs } from './assetInputs'
 import { mannequinProblem, PARTS, partRigProblem, stageAsset, TOUCH } from './character'
@@ -279,6 +280,7 @@ export async function openMotion(target: StageTarget, off?: readonly string[], o
     request: settings.request, plan: settings.plan, stageId: stage.stageId, name: settings.request.name, version: versions.at(-1) ?? null,
     upstreamChanged,
     sourceVersion: used.version, selectedSourceVersion: settings.source.version, latestSourceVersion: latest?.version ?? settings.source.version,
+    sendVersion: (await new StageStore(asset, await exportStageOf(asset)).latestVersion())?.version ?? null,
     reference,
     planReference: planDocument === usedDocument ? reference : await imageUrl(planDocument),
     ...(planBones && { planBones }),

@@ -1184,7 +1184,10 @@ function StageBody(p: BodyProps): React.JSX.Element {
                   </button>}
               </div>
             )}
-            {lastSentText(game?.exported ?? null) ? <p className="hint">{lastSentText(game?.exported ?? null)}{!sent && game?.exported?.newer?.length ? ` · 새로 확정한 동작: ${game.exported.newer.join(', ')}` : ''}</p> : null}
+            {(() => {
+              const line = `${lastSentText(game?.exported ?? null)}${!sent && game?.exported?.newer?.length ? ` · 새로 확정한 동작: ${game.exported.newer.join(', ')}` : ''}`
+              return line ? <p className="hint last-sent" title={line}>{line}</p> : null
+            })()}
             {motionLine}
             {askLine}
             {why ? <p className="hint hint-warn">{why}</p> : null}

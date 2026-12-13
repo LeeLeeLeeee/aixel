@@ -483,13 +483,15 @@ function MotionDetail({
   /** 사용성 16: set once this screen sent the motion, for the next step in game-workbench. */
   const [sent, setSent] = useState(false)
   // W65: what the last bundle carried, read from the same record as the stage screen's line.
+  // 리뷰 2: read again after every send (a second send on this screen changes it too), and when a 판 is confirmed.
   const [lastSent, setLastSent] = useState('')
+  const [sends, setSends] = useState(0)
   const versionsKey = view?.versions.join(',') ?? ''
   useEffect(() => {
     let live = true
     void window.aixelExport.gameInfo({ root, assetId }).then((r) => { if (live && r.ok) setLastSent(lastSentText(r.info.exported) || '아직 보낸 적이 없습니다.') })
     return () => { live = false }
-  }, [root, assetId, sent, versionsKey])
+  }, [root, assetId, sends, versionsKey])
   /** W60m: 「게임에 보내기」 pressed while motions are on an older 기준 그림: asks before sending. */
   const [askOld, setAskOld] = useState(false)
   const [skipCutCleanup, setSkipCutCleanup] = useState(false)
@@ -622,9 +624,11 @@ function MotionDetail({
   }
   const sendNow = (): void => void act(async () => {
     setAskOld(false)
-    const answer = await window.aixelExport.sendToGame({ root, assetId }, view.latestSourceVersion)
+    if (view.sendVersion === null) throw new Error('게임에 보낼 확정 판이 없습니다.')
+    const answer = await window.aixelExport.sendToGame({ root, assetId }, view.sendVersion)
     if (!answer.ok) throw new Error(answer.error)
     setSent(true)
+    setSends((n) => n + 1)
     setStatus(view.version === null ? answer.message : sentText(answer, { name: view.name, version: view.version }))
   })
   const loginRun = run && runNeedsLogin(run) ? run : null
@@ -966,7 +970,8 @@ function MotionDetail({
             <section className="motion-card">
               <h2>게임으로 보내기</h2>
               <p className="hint">확정한 동작 {view.versions.map((version) => `${version}판`).join(', ')} · 기준 그림과 함께 묶습니다.</p>
-              <p className="hint">{lastSent}</p>
+              {/* 리뷰 6: two lines kept from the start, so the record coming in or running long never moves the button. */}
+              <p className="hint last-sent" title={lastSent}>{lastSent}</p>
               {(() => {
                 const send = (
                   <button type="button" className="btn" disabled={!canRun || askOld} onClick={() => oldMotions.length ? setAskOld(true) : sendNow()}>게임에 보내기</button>
