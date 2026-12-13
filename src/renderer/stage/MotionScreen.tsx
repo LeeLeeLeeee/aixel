@@ -6,7 +6,7 @@ import { useMotionNext } from './MotionNext'
 import { lastSentText, sentText } from '../../shared/api'
 import { SentNext } from '../common/SentNext'
 import type { PictureSetPick } from '../../shared/assetInputs'
-import { isPictureRigIssue, motionFileNameBad, RIG_CUTS_TEXT, TEMPLATE_BUILD, type MotionDraftRecord, type MotionSummary, type ModelMotionConflict, type ModelMotionRequest, type MotionList, type MotionPlan, type MotionPose, type MotionRequest, type MotionView, type PickJob, type RigMotionIssueCell } from '../../shared/motions'
+import { drawnCutsToSend, drawnCutWords, DRAWN_CUTS_TEXT, handEditedWords, isPictureRigIssue, motionFileNameBad, RIG_CUTS_TEXT, TEMPLATE_BUILD, type MotionDraftRecord, type MotionSummary, type ModelMotionConflict, type ModelMotionRequest, type MotionList, type MotionPlan, type MotionPose, type MotionRequest, type MotionView, type PickJob, type RigMotionIssueCell } from '../../shared/motions'
 import { runNeedsLogin, RUN_TOOL_LABELS, type RunTask, type RunTool, type RunView, type RunWorker } from '../../shared/runs'
 import { DIRECTION_WORDS, directionPartsLabel, RIG_STAGES, type Direction, type RigMotionPlan, type RigPose } from '../../shared/rig'
 import { partLabel } from '../../shared/partNames'
@@ -173,7 +173,7 @@ function OldBaseRebuild({ root, assetId, oldBase, onChanged }: { root: string; a
       <strong>옛 기준</strong>
       <span>
         {going ? '옛 기준 동작을 새 기준으로 다시 짓는 중입니다. 다 지으면 동작마다 그림 검토를 받고 확정해 주세요.'
-          : toBuild.length ? `${oldMotionsWords(toBuild)} 새 기준으로 다시 지으면 컷에 손으로 칠한 칸은 다시 얹고, 검토와 확정은 동작마다 합니다.` : ''}
+          : toBuild.length ? `${oldMotionsWords(toBuild)} 새 기준으로 컷을 다시 지은 뒤 동작마다 검토하고 확정해 주세요. 새로 그리기 동작의 이전 그림은 참고용으로 남습니다.` : ''}
         {!going && built.length ? `${toBuild.length ? ' ' : ''}${built.join(', ')}${wordJosa(built.at(-1)!, '은', '는')} 새 기준으로 지었습니다. 동작마다 그림 검토를 받고 확정해 주세요.` : ''}
         {stop ? <><br />멈춘 곳: {stop}</> : null}
       </span>
@@ -379,10 +379,10 @@ function ModelMotion({ models, motions, onAddModel, onAddBody, onCreate }: { mod
       if (!chosen || why !== null) return
       setBusy(true)
       setError(null)
-      void onCreate({ motionId: chosen.id, name }).catch((reason: unknown) => setError(messageOf(reason))).finally(() => setBusy(false))
+      void onCreate({ motionId: chosen.id, name, picture: 'drawn' }).catch((reason: unknown) => setError(messageOf(reason))).finally(() => setBusy(false))
     }}>
       <h1>내 동작에서</h1>
-      <p className="hint">라이브러리의 내 동작을 이 캐릭터의 모형으로 컷마다 옮겨 리그 자세 계획을 만듭니다. 그다음은 다른 캐릭터 동작과 같이 다른 모델의 자세 검토, 짓기, 손질, 확정입니다.</p>
+      <p className="hint">라이브러리의 내 동작을 이 캐릭터의 모형으로 컷마다 옮겨 리그 자세 계획을 만듭니다. 자세 그림을 지으면 AI가 그 그림을 보고 컷을 그립니다.</p>
       <fieldset disabled={busy || models.options.length === 0}>
         <label>내 동작<select className="input" value={chosen?.id ?? ''} onChange={(e) => { setMotionId(e.target.value); setNameOverride(null) }}>
           {models.options.map((option) => <option key={option.id} value={option.id}>{option.name} · {option.version}판 · {option.cuts}컷{option.problem ? ' · 적용할 수 없음' : option.match ? ` · ${option.match}` : ''}</option>)}
@@ -479,9 +479,10 @@ function MotionDetail({
   const target: StageTarget = { root, assetId, stageId }
   const [view, setView] = useState<MotionView | null>(null)
   const [plan, setPlan] = useState<MotionPlan | null>(null)
-  // M12e: agy only draws a new sheet: a motion drawn anew along its plan (not a 모형 motion, which the app builds).
   const [rigText, setRigText] = useState<string | null>(null)
   const [reason, setReason] = useState('')
+  const [localCut, setLocalCut] = useState<string | null>(null)
+  const [handAllowedFor, setHandAllowedFor] = useState<string | null>(null)
   const [confirmReason, setConfirmReason] = useState('')
   /** W60m (중 5): until the person types, the reason field shows the newest 판's reason. */
   const [reasonTyped, setReasonTyped] = useState(false)
@@ -506,7 +507,7 @@ function MotionDetail({
   const [resultOpacity, setResultOpacity] = useState(50)
   // U1 (1): the cut picked in the preview; 「편집기에서 손질」 opens the editor on it.
   const [cutIndex, setCutIndex] = useState(0)
-  const pick = useRunChoice(view?.plan.kind === 'draw' && !view.model ? 'pick' : 'none')
+  const pick = useRunChoice(view?.picture === 'drawn' || (view?.plan.kind === 'draw' && !view.model) ? 'pick' : 'none')
   const picked: RunWorker = { type: 'cli', choice: pick.choice }
   const focus = useProfileRefresh(root)
   // W56a: a 기본 동작's after-review (poseNote) only notes: it is not the motion's run (nothing waits on it).
@@ -584,13 +585,25 @@ function MotionDetail({
     ` ${direction.dir} 방향(${direction.of}을 돌린 동작).`, ` 「${direction.of}」의 ${DIRECTION_WORDS[direction.dir]} 방향 동작입니다.`
   ) : view.request.description
   const needsFrames = !view.draftHash || view.sourceVersion !== view.selectedSourceVersion
+  const drawn = view.picture === 'drawn'
+  const drawing = drawn && pending && (run.task.kind === 'stage' ? !!run.task.drawCuts
+    : run.task.kind === 'redo' && run.task.redo.kind === 'cuts')
   const runWhy = busy ? '보내는 중입니다…'
-    : pending ? '지금 실행이 끝날 때까지 기다려 주세요.'
+    : pending ? drawing ? '컷 그리는 중' : '지금 실행이 끝날 때까지 기다려 주세요.'
       : waiting ? '먼저 실행 결과를 받아들이거나 버려 주세요.' : null
   const canRun = runWhy === null
-  const cutsWhy = runWhy ?? (view.needsSourceChoice ? '동작에 쓸 기준 그림을 먼저 골라 주세요.'
-    : needsFrames ? '지금 기준으로 컷을 먼저 만들어 주세요.'
-      : view.plan.kind !== 'rig' && !reason.trim() ? '고칠 곳과 이유를 적어 주세요.' : pick.why)
+  const chooseWhy = runWhy ?? (view.needsSourceChoice ? '동작에 쓸 기준 그림을 먼저 골라 주세요.'
+    : needsFrames ? '지금 기준으로 컷을 먼저 만들어 주세요.' : null)
+  const chosen = frameIds?.length ? frameIds : localCut ? [localCut] : null
+  const chosenKey = JSON.stringify(chosen)
+  const overwriteHand = handAllowedFor === chosenKey
+  const handCuts = drawn && chosen ? view.frames.flatMap((frame, i) =>
+    chosen.includes(frame.id) && frame.drawn?.handEdited && frame.drawn.state !== 'missing' ? [i + 1] : []) : []
+  const sentCuts = drawn && chosen ? view.frames.flatMap((frame, i) =>
+    chosen.includes(frame.id) && (overwriteHand || !handCuts.includes(i + 1)) ? [frame.id] : []) : chosen
+  const cutsWhy = chooseWhy ?? (drawn && !sentCuts?.length ? '손질한 컷도 다시 그리기를 켜야 이 컷을 보낼 수 있습니다.'
+    : view.plan.kind !== 'rig' && !reason.trim() ? '고칠 곳과 이유를 적어 주세요.' : pick.why)
+  const checkWhy = view.drawnBlocks?.join(' ') || null
   const restartWhy = runWhy ?? (!reason.trim() ? '동작이 틀린 이유를 적어 주세요.' : pick.why)
   const planWhy = runWhy ?? (view.selectedSourceVersion !== view.latestSourceVersion ? '새 기준을 먼저 골라 주세요.' : null)
   // M20 (8): an empty 자세 is named here in the app's words, not by the browser's 「이 입력란을 작성하세요」.
@@ -598,18 +611,23 @@ function MotionDetail({
   const drawWhy = planWhy ?? (view.model?.blocks.length ? '계획 검사에서 막힌 곳이 있어 컷을 만들 수 없습니다.' : null) ??
     (emptyPose >= 0 ? `컷 ${emptyPose + 1} 자세를 적어 주세요.` : null) ?? (currentPlan.kind !== 'hold' ? pick.why : null)
   const overrideWhy = planWhy ?? (view.model?.blocks.length ? '계획 검사에서 막힌 곳은 넘길 수 없습니다.' : null)
-  const chosen = frameIds?.length ? frameIds : null
   // W56a: the app built a 기본 동작 with no model; the picture review still goes to the other model than the one picked
   // (as when the picked model's pose review built it).
-  const builder = view.producer ?? (view.model?.template && pick.choice.tool !== 'agy' ? pick.choice.tool : null)
+  const builder = view.producer ?? (!drawn && view.model?.template && pick.choice.tool !== 'agy' ? pick.choice.tool : null)
   const checkTool = builder === 'claude' ? 'codex' : builder === 'codex' ? 'claude' : pick.choice.tool === 'agy' ? 'codex' : pick.choice.tool
   const start = async (task: RunTask, worker: RunWorker, motion: MotionView): Promise<void> => {
     if (worker === picked) saveTool(pick.choice.tool)
     const buildTask = motion.model && (task.kind === 'stage' || task.kind === 'redo') ? { ...task, skipCutCleanup } : task
     const answer = await window.aixelRuns.startRun({ target, task: buildTask, worker, seenDraftHash: motion.draftHash })
     if (!answer.ok) throw new Error(answer.error)
-    if (task.kind === 'redo') onOpen(stageId)
+    if (task.kind === 'redo') closeCuts()
   }
+  const closeCuts = (): void => {
+    setLocalCut(null)
+    setHandAllowedFor(null)
+    if (frameIds?.length) onOpen(stageId)
+  }
+  const poseWorker = pick.choice.tool === 'agy' ? cli('codex') : picked
   const decide = async (action: 'cells' | 'underlay' | 'discard', cellsOnly = false): Promise<void> => {
     if (!resultId) return
     const picks = painted && result ? review.picks : []
@@ -619,7 +637,7 @@ function MotionDetail({
       }) : null
     if (!answer) return
     if (!answer.ok) throw new Error(answer.error)
-    if (action === 'cells' && run?.worker.type === 'app' && view?.model?.template) {
+    if (action === 'cells' && !drawn && run?.worker.type === 'app' && view.model?.template) {
       // W56a: the app built a 기본 동작 without a review before it; the 자세 검토 runs now and only notes.
       const built = await window.aixelMotions.open(target)
       setView(built)
@@ -650,7 +668,7 @@ function MotionDetail({
   const confirmWhy = view.reviewNo && view.canConfirm && canRun && !reasonText.trim()
     ? '까닭을 적으면 확정할 수 있습니다.' : motionConfirmWhy(view, runWhy)
   // W65: 「동작 확정」 beside it already says the draft is confirmed; this line stays empty (its place is kept).
-  const issueConfirmWhy = view.confirmedSame && view.version !== null ? '' : runWhy ??
+  const issueConfirmWhy = view.confirmedSame && view.version !== null ? '' : checkWhy ?? runWhy ??
     (!view.review ? '그림 검토를 받으면 확정할 수 있습니다.' : !view.canConfirmWithIssues ? '계획 검사에서 막힌 곳을 고쳐야 확정할 수 있습니다.'
       : view.reviewNo && !reasonText.trim() ? '까닭을 적으면 확정할 수 있습니다.' : null)
   const blocking = view.rigFailures?.filter(({ notice }) => !notice) ?? []
@@ -660,7 +678,7 @@ function MotionDetail({
   const confirmHelp = (
     <div className="motion-confirm-help">
       {failedReview ? <RunLoginHelp key={loginRun.runId} run={loginRun} compact /> : !view.review ? (
-        <p className="hint">{needsFrames ? '컷을 만들고 그림 검토를 마치면 확정할 수 있습니다.' : '그림 검토를 마치면 확정할 수 있습니다.'}</p>
+        <p className="hint">{checkWhy ?? (needsFrames ? '컷을 만들고 그림 검토를 마치면 확정할 수 있습니다.' : '그림 검토를 마치면 확정할 수 있습니다.')}</p>
       ) : null}
     </div>
   )
@@ -745,11 +763,12 @@ function MotionDetail({
       ))}</ul> : null}
       <div className="motion-layout">
         <div className="motion-column">
-          <MotionPreview view={view} index={cutIndex} onIndex={setCutIndex} todoFocus={todoFocus} skipCutCleanup={skipCutCleanup} onSkipCutCleanup={setSkipCutCleanup} />
+          <MotionPreview view={view} index={cutIndex} onIndex={setCutIndex} todoFocus={todoFocus} skipCutCleanup={skipCutCleanup} onSkipCutCleanup={setSkipCutCleanup}
+            onRedraw={drawn ? (id) => { setLocalCut(id); setHandAllowedFor(null); setReason('') } : undefined} redrawWhy={chooseWhy} />
           {pending ? (
             <section className="motion-card" aria-label="실행 중">
               <div className="motion-actions">
-                <strong>{run.state === 'queued' ? '실행 대기 중' : '실행 중'}</strong>
+                <strong>{drawing ? '컷 그리는 중' : run.state === 'queued' ? '실행 대기 중' : '실행 중'}</strong>
                 <button type="button" className="btn btn-sm" disabled={busy || run.stopping} onClick={() => void act(async () => {
                   const answer = await window.aixelRuns.cancelRun(run.runId)
                   if (!answer.ok) throw new Error(answer.error)
@@ -793,14 +812,23 @@ function MotionDetail({
             <section className="motion-card">
               <h2>정한 컷만 다시</h2>
               <p className="hint">고른 컷 {view.frames.flatMap((frame, index) => chosen.includes(frame.id) ? [index + 1] : []).join(', ')}</p>
-              {view.plan.kind === 'rig' ? <p className="hint">{RIG_CUTS_TEXT}</p>
+              {drawn ? <>
+                <p className="hint">{DRAWN_CUTS_TEXT}</p>
+                <label>고칠 곳과 이유 (선택)<textarea className="input" value={reason} rows={3} onChange={(e) => setReason(e.target.value)} /></label>
+                {handCuts.length ? <>
+                  <p className="hint hint-warn">{handEditedWords(handCuts)}</p>
+                  <label className="check-line"><input type="checkbox" checked={overwriteHand}
+                    onChange={(e) => setHandAllowedFor(e.target.checked ? chosenKey : null)} /> 손질한 컷도 다시 그리기</label>
+                </> : null}
+              </> : view.plan.kind === 'rig' ? <p className="hint">{RIG_CUTS_TEXT}</p>
                 : <label>고칠 곳과 이유<textarea className="input" value={reason} rows={3} onChange={(e) => setReason(e.target.value)} /></label>}
-              <RunChoiceFields pick={pick} />
+              {drawn ? null : <RunChoiceFields pick={pick} />}
               <div className="motion-actions">
                 <button type="button" className="btn" disabled={cutsWhy !== null} aria-describedby="motion-cuts-why" onClick={() => void act(() =>
-                  start({ kind: 'redo', redo: { kind: 'cuts', frameIds: chosen, reason: view.plan.kind === 'rig' ? '' : reason } }, picked, view)
+                  start({ kind: 'redo', redo: { kind: 'cuts', frameIds: sentCuts ?? [], reason: drawn || view.plan.kind !== 'rig' ? reason : '',
+                    ...(drawn && handCuts.length > 0 && overwriteHand ? { overwriteHand: true } : {}) } }, picked, view)
                 )}>고른 컷 다시 요청</button>
-                <button type="button" className="btn" onClick={() => onOpen(stageId)}>닫기</button>
+                <button type="button" className="btn" onClick={closeCuts}>닫기</button>
               </div>
               <p id="motion-cuts-why" className="hint hint-warn why-slot">{cutsWhy ?? ''}</p>
             </section>
@@ -814,14 +842,15 @@ function MotionDetail({
                 setPlan(null)
                 setRigText(null)
                 // W56a: a 기본 동작 is built by the app at once; its 자세 검토 runs after the cuts are taken.
-                await start({ kind: 'stage' }, saved.plan.kind === 'hold' ? { type: 'app', job: 'script', name: '한 장 움직이기' } : saved.model?.template ? TEMPLATE_BUILD : picked, saved)
+                await start({ kind: 'stage' }, saved.plan.kind === 'hold' ? { type: 'app', job: 'script', name: '한 장 움직이기' } : saved.model?.template ? TEMPLATE_BUILD : drawn ? poseWorker : picked, saved)
               })
             }}>
               <h2>컷 계획</h2>
               <p className="motion-description">{description}</p>
               <fieldset disabled={planWhy !== null}>
-                {view.model ? <p className="hint">내 동작 {view.model.version}판을 {sourceLabel} {view.selectedSourceVersion}판의 뼈대로 옮긴 계획입니다. 컷 이름과 시간은 내 동작을 따릅니다.</p>
-                  : currentPlan.kind === 'rig' ? <p className="hint">{sourceLabel}의 부위 모양과 뼈대로 컷을 만듭니다.</p> : <><label>만드는 방법
+                {view.model ? <p className="hint">내 동작 {view.model.version}판을 {sourceLabel} {view.selectedSourceVersion}판의 뼈대로 옮긴 계획입니다. 컷 이름과 시간은 내 동작을 따릅니다.
+                  {drawn ? ' 앱이 컷마다 자세 그림을 짓고, AI는 그 그림을 보고 새 컷을 그립니다.' : ''}</p>
+                  : currentPlan.kind === 'rig' ? <p className="hint">{sourceLabel}의 부위 모양과 뼈대로 {drawn ? '자세 그림을 짓습니다. AI는 자세 그림을 보고 새 컷을 그립니다.' : '컷을 만듭니다.'}</p> : <><label>만드는 방법
                   <select className="input" value={currentPlan.kind} onChange={(e) => setPlan({ ...currentPlan, kind: e.target.value === 'hold' ? 'hold' : 'draw' })}>
                     <option value="draw">{DRAW_WORDS}</option>
                     <option value="hold">{HOLD_WORDS}</option>
@@ -845,7 +874,7 @@ function MotionDetail({
                       <p className="hint">{RIG_POSE_HINT}</p>
                     </details>
                   </> : null}
-                {currentPlan.kind !== 'hold' ? <RunChoiceFields pick={pick} /> : null}
+                {currentPlan.kind !== 'hold' && !drawn ? <RunChoiceFields pick={pick} /> : null}
                 <div className="motion-actions">
                   <button type="button" className="btn" aria-describedby={planWhy ? 'motion-plan-why' : undefined} onClick={() => void act(async () => {
                     setView(await window.aixelMotions.plan(target, planForSave()))
@@ -874,11 +903,22 @@ function MotionDetail({
               <p id="motion-restart-why" className="hint hint-warn why-slot">{restartWhy ?? ''}</p>
             </section>
           ) : null}
+          {view.picture ? (
+            <PictureMethod view={view} pick={pick} why={chooseWhy ?? pick.why}
+              switchWhy={runWhy ?? view.switchBlocked ?? null}
+              onSwitch={() => act(async () => {
+                setView(await window.aixelMotions.switchPicture(target, view.draftHash))
+                setStatus('새로 그리기로 바꿨습니다. 남은 컷을 다시 그려 주세요.')
+                onSummaryChange()
+              })}
+              onDraw={(cuts) => act(() => start({ kind: 'stage', drawCuts: { cuts } }, picked, view))} />
+          ) : null}
           {view.model?.shapes.length ? (
             <ShortShapesCard view={view} pick={pick} why={runWhy ?? (needsFrames ? '먼저 컷을 지어 주세요. 새 모양은 지은 컷에 붙입니다.' : null)}
               onAttach={() => act(async () => {
                 setView(await window.aixelMotions.attachShort(target, skipCutCleanup))
-                setStatus('새 모양을 붙여 그 컷들을 다시 지었습니다. 그림 검토를 다시 받은 뒤 확정해 주세요.')
+                setStatus(drawn ? '새 모양을 붙여 자세 그림을 바꿨습니다. 필요한 컷을 다시 그려 주세요.'
+                  : '새 모양을 붙여 그 컷들을 다시 지었습니다. 그림 검토를 다시 받은 뒤 확정해 주세요.')
                 onSummaryChange()
               })}
               onDraw={(parts) => act(() => start({ kind: 'stage', rig: { job: 'draw-short', parts } }, picked, view))} />
@@ -897,7 +937,7 @@ function MotionDetail({
                 </label>
               ) : null}
               <div className="motion-actions">
-                <button type="button" className="btn" disabled={!canRun || view.needsSourceChoice} onClick={() => void act(() =>
+                <button type="button" className="btn" disabled={!canRun || view.needsSourceChoice || !!checkWhy} aria-describedby={checkWhy ? 'motion-confirm-why' : undefined} onClick={() => void act(() =>
                   start({ kind: 'check', question: '그림만 보고 동작 검토' }, cli(checkTool), view)
                 )}>{RUN_TOOL_LABELS[checkTool]}에게 검토 요청</button>
                 <button type="button" className="btn" disabled={confirmWhy !== null} aria-describedby="motion-confirm-why" onClick={() => void act(async () => {
@@ -1286,8 +1326,68 @@ function HoldPad({ reference, rows, onChange }: { reference: string; rows: Motio
   )
 }
 
-function MotionPreview({ view, index, onIndex: setIndex, todoFocus, skipCutCleanup, onSkipCutCleanup }: {
+function PictureMethod({ view, pick, why, switchWhy, onSwitch, onDraw }: {
+  view: MotionView
+  pick: ReturnType<typeof useRunChoice>
+  why: string | null
+  switchWhy: string | null
+  onSwitch: () => Promise<void>
+  onDraw: (cuts: string[]) => Promise<void>
+}) {
+  const [scope, setScope] = useState<'left' | 'all' | null>(null)
+  const drawn = view.picture === 'drawn'
+  const tally = { drawn: drawn ? 0 : view.frames.length, base: 0, missing: 0, hand: 0 }
+  for (const frame of view.frames) {
+    if (!frame.drawn) continue
+    tally[frame.drawn.state]++
+    if (frame.drawn.handEdited) tally.hand++
+  }
+  const left = drawnCutsToSend(view.frames, 'left')
+  const all = drawnCutsToSend(view.frames, 'all')
+  const skipped = [...new Set([...left.skippedHand, ...all.skippedHand])].sort((a, b) => a - b)
+  const handNote = skipped.length
+    ? `손질한 컷 ${skipped.map((n) => `${n}번`).join(', ')}은 한꺼번에 다시 그릴 때 뺍니다.` : null
+  const leftWhy = why ?? (!left.cuts.length ? '아직 안 그렸거나 자세가 바뀐 컷 중 보낼 컷이 없습니다.' : null)
+  const allWhy = why ?? (!all.cuts.length ? '다시 그리기에 보낼 컷이 없습니다.' : null)
+  const selected = scope === 'left' ? left : all
+  const sendWhy = scope === 'left' ? leftWhy : allWhy
+  return (
+    <section className="motion-card" aria-label="만드는 방법">
+      <h2>만드는 방법</h2>
+      <p>{drawn ? '새로 그리기' : '부위 돌려 붙이기'}</p>
+      <p className="hint">그림 {tally.drawn}컷 · 기준 그대로 {tally.base}컷 · 아직 안 그림 {tally.missing}컷 · 손질함 {tally.hand}컷</p>
+      {drawn ? <>
+        <RunChoiceFields pick={pick} />
+        <div className="motion-actions">
+          <button type="button" className="btn" disabled={!!leftWhy} title={leftWhy ?? undefined} aria-describedby="motion-method-why"
+            aria-pressed={scope === 'left'} onClick={() => setScope('left')}>남은 컷 모두 다시 그리기 · {left.cuts.length}컷</button>
+          <button type="button" className="btn" disabled={!!allWhy} title={allWhy ?? undefined} aria-describedby="motion-method-why"
+            aria-pressed={scope === 'all'} onClick={() => setScope('all')}>모든 컷 다시 그리기</button>
+        </div>
+        {scope ? <div className="motion-actions">
+          <button type="button" className="btn btn-primary" disabled={!!sendWhy} aria-describedby="motion-method-why"
+            onClick={() => { setScope(null); void onDraw(selected.cuts) }}>다시 그리기 요청 · {selected.cuts.length}컷</button>
+          <button type="button" className="btn" onClick={() => setScope(null)}>닫기</button>
+        </div> : null}
+        <div id="motion-method-why" className="hint why-slot">
+          {handNote ? <p>{handNote}</p> : null}
+          {why ?? (!left.cuts.length && !all.cuts.length ? allWhy : !left.cuts.length ? leftWhy : '')}
+        </div>
+      </> : <>
+        <div className="motion-actions">
+          <button type="button" className="btn" disabled={!!switchWhy} aria-describedby="motion-method-why"
+            onClick={() => void onSwitch()}>새로 그리기로 바꾸기</button>
+        </div>
+        <p id="motion-method-why" className="hint why-slot">{switchWhy ?? ''}</p>
+      </>}
+    </section>
+  )
+}
+
+function MotionPreview({ view, index, onIndex: setIndex, todoFocus, skipCutCleanup, onSkipCutCleanup, onRedraw, redrawWhy }: {
   view: MotionView; index: number; onIndex: (index: number) => void; todoFocus?: TodoFocus; skipCutCleanup: boolean; onSkipCutCleanup: (skip: boolean) => void
+  onRedraw?: (cutId: string) => void
+  redrawWhy: string | null
 }) {
   const [playing, setPlaying] = useState(false)
   const [mode, setMode] = useState<CompareMode>('split')
@@ -1299,9 +1399,11 @@ function MotionPreview({ view, index, onIndex: setIndex, todoFocus, skipCutClean
   const loop = view.request.loop
   // M14b: cuts show 「마무리 후」 unless 「마무리 전」 is chosen; the checks and the cut cleanup count stay on the drawn cuts.
   const finishedCuts = useFinishedPictures(view.frames.map(({ preview }) => preview), view.finish)
-  const frameLabel = frame ? `컷 ${selected + 1} · ${frame.durationMs}ms` : ''
+  const drawn = view.picture === 'drawn'
+  const frameLabel = frame ? `${drawn ? '그린 컷' : '컷'} ${selected + 1} · ${frame.durationMs}ms` : ''
   const framePreview = finishedCuts[selected] ?? frame?.preview ?? null
-  const referenceLabel = `기준 그림 ${view.sourceVersion}판`
+  const reference = drawn ? frame?.drawn?.pose ?? null : view.reference
+  const referenceLabel = drawn ? '자세 그림' : `기준 그림 ${view.sourceVersion}판`
   useEffect(() => {
     if (todoFocus?.kind !== 'plan' || !todoFocus.cut) return
     setPlaying(false)
@@ -1324,17 +1426,17 @@ function MotionPreview({ view, index, onIndex: setIndex, todoFocus, skipCutClean
       {/* 2판 2-10: what the 「자동 정리 N칸」 under each cut means. */}
       {view.model ? <p className="hint motion-cleanup-help">{CLEANUP_HELP}</p> : null}
       <div className="motion-pictures">
-        {(mode === 'overlay' || mode === 'wipe') && view.reference && framePreview
-          ? <Slider before={view.reference} after={framePreview} beforeLabel={referenceLabel} afterLabel={frameLabel}
+        {(mode === 'overlay' || mode === 'wipe') && reference && framePreview
+          ? <Slider before={reference} after={framePreview} beforeLabel={referenceLabel} afterLabel={frameLabel}
             backdrop="dark" marks={[]} opacity={mode === 'overlay' ? opacity : undefined} />
           : <>
-            <Single src={view.reference} label={referenceLabel} backdrop="dark" marks={[]} paint={null} />
+            <Single src={reference} label={referenceLabel} backdrop="dark" marks={[]} paint={null} />
             {frame ? <Single src={framePreview} label={frameLabel} backdrop="dark" marks={[]} paint={null} /> : null}
           </>}
       </div>
       {frame ? (
         <>
-          <CompareView pair={!!view.reference && !!framePreview} mode={mode} setMode={setMode} opacity={opacity} setOpacity={setOpacity} separate="나란히" wipe />
+          <CompareView pair={!!reference && !!framePreview} mode={mode} setMode={setMode} opacity={opacity} setOpacity={setOpacity} separate="나란히" wipe />
           <div className="motion-actions">
             <button type="button" className="btn btn-sm" onClick={() => {
               if (!playing && !loop && selected === count - 1) setIndex(0)
@@ -1342,6 +1444,7 @@ function MotionPreview({ view, index, onIndex: setIndex, todoFocus, skipCutClean
             }}>{playing ? '정지' : '재생'}</button>
             <span className="hint">{selected + 1} / {count}컷</span>
             {view.finish ? <FinishToggle /> : null}
+            {onRedraw ? <button type="button" className="btn btn-sm" disabled={!!redrawWhy} title={redrawWhy ?? undefined} onClick={() => { setPlaying(false); onRedraw(frame.id) }}>이 컷 다시 그리기</button> : null}
           </div>
           {view.model?.cutNotes.some((notes) => notes.length) ? (
             <ul className="motion-model-notes motion-cut-notes" aria-label={`컷 ${selected + 1} 알림`} tabIndex={0}>
@@ -1353,6 +1456,7 @@ function MotionPreview({ view, index, onIndex: setIndex, todoFocus, skipCutClean
               <button type="button" className="btn" key={item.id} aria-pressed={i === selected} aria-label={`컷 ${i + 1} 보기`} data-todo={`plan:${i + 1}`} onClick={() => { setPlaying(false); setIndex(i) }}>
                 <img src={finishedCuts[i] ?? item.preview} alt="" draggable={false} />
                 <span>{i + 1} · {item.durationMs}ms</span>
+                {item.drawn ? <span className="motion-cut-state">{drawnCutWords(item.drawn)}</span> : null}
                 {view.model ? <span className="motion-cleanup-count">
                   {item.cleanedCells === undefined ? '정리 기록 없음' : `자동 정리 ${item.cleanedCells}칸`}
                 </span> : null}

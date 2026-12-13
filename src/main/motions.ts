@@ -1,7 +1,7 @@
 import { app, ipcMain } from 'electron'
 import { createModelMotion, rebaseAnyMotion, takeModelVersion } from '../core/stages/modelMotion'
 import { attachShortShapes } from '../core/stages/shortShapes'
-import { chooseHandConflicts, confirmMotion, createMotion, keepMotionSource, listMotions, openMotion, saveMotionPlan } from '../core/stages/motions'
+import { chooseHandConflicts, confirmMotion, createMotion, keepMotionSource, listMotions, openMotion, saveMotionPlan, switchMotionPicture } from '../core/stages/motions'
 import { buildPastPoseReview } from '../core/stages/motionRuns'
 import { keyEditDraft, setHeldArm, tryCut } from '../core/stages/motionPick'
 import type { HeldArm } from '../shared/heldArm'
@@ -10,8 +10,8 @@ import { MOTIONS_IPC, type ModelMotionChoice, type ModelMotionRequest, type Moti
 import type { Direction } from '../shared/rig'
 import type { RunWorker } from '../shared/runs'
 import type { StageTarget } from '../shared/stages'
-import { pickMotion, resumePickMotion, withRuns } from './motionPick'
-import { rebuildOldMotions, rebuildState } from './motionRebuild'
+import { pickMotion, resumePickMotion, stopPickMotion, withRuns } from './motionPick'
+import { rebuildableOldMotions, rebuildOldMotions, rebuildState } from './motionRebuild'
 import { getSettings } from './stages'
 
 const python = async () => ({ resourceRoot: app.getAppPath(), pythonPath: (await getSettings()).pythonPath })
@@ -21,7 +21,10 @@ export function registerMotionsIpc(): void {
     const list = await listMotions(target)
     const rebuild = rebuildState(target)
     // W60m: the press that builds old-기준 motions again is said beside them (going, or where it stopped).
-    const oldBase = list.oldBase || rebuild ? { names: list.oldBase?.names ?? [], toBuild: list.oldBase?.toBuild ?? [], ...(rebuild && { rebuild }) } : undefined
+    const old = list.oldBase ? await rebuildableOldMotions(target) : []
+    const oldBase = list.oldBase || rebuild ? {
+      names: old.map(({ label }) => label), toBuild: old.filter(({ rebuilt }) => !rebuilt).map(({ label }) => label), ...(rebuild && { rebuild })
+    } : undefined
     const withState = { ...list, ...(oldBase && { oldBase }) }
     return withState.pick ? { ...withState, pick: { ...withState.pick, jobs: withState.pick.jobs.map((job) => withRuns(target, job)) } } : withState
   })
@@ -32,6 +35,9 @@ export function registerMotionsIpc(): void {
     pickMotion(target, request, worker, await python()))
   ipcMain.handle(MOTIONS_IPC.resumePick, async (_event, target: Omit<StageTarget, 'stageId'>, name: string, worker: RunWorker) =>
     resumePickMotion(target, name, worker, await python()))
+  ipcMain.handle(MOTIONS_IPC.switchPicture, (_event, target: StageTarget, seenDraftHash: string | null) => switchMotionPicture(target, seenDraftHash))
+  ipcMain.handle(MOTIONS_IPC.stopPick, (_event, target: Omit<StageTarget, 'stageId'>, name: string) =>
+    stopPickMotion(target, name))
   ipcMain.handle(MOTIONS_IPC.tryCut, async (_event, target: Omit<StageTarget, 'stageId'>, doc: MotionDoc, cut: number, dir: Direction | null, skipCutCleanup?: boolean) =>
     tryCut(target, { doc, cut, dir, skipCutCleanup }, await python()))
   ipcMain.handle(MOTIONS_IPC.keyEdit, (_event, target: Omit<StageTarget, 'stageId'>, doc: MotionDoc) => keyEditDraft(target, doc))

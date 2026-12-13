@@ -180,6 +180,7 @@
 .motion-cuts button { min-width: 0; flex: 1 1 0; padding: 4px 2px; overflow-wrap: anywhere; text-align: center; }
 .motion-cuts img { width: 40px; height: 40px; }
 .motion-cleanup-help { margin: 0; font-size: 12px; }
+.motion-cuts .motion-cut-state { min-block-size: 3em; align-content: center; }
 .motion-cuts .motion-cleanup-count { min-width: 0; white-space: normal; }
 /* 2판 2-14: the motion card list never scrolls sideways at 1440; card text wraps inside the 220px column. */
 .pick-cards { overflow-x: hidden; }
