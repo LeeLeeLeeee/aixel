@@ -6,10 +6,40 @@ import type { StageDefaults } from './stages'
 import type { KindAssetRequest } from './kinds'
 import type { PaletteRef } from './palettes'
 
+/**
+ * The size typed for one character (W66 U4): its height alone, or with the drawing board (canvas) too. Only a typed board
+ * keeps the pixel stage from widening the board for a long body.
+ */
 export interface CharacterSize {
-  width: number
-  height: number
   characterHeight: number
+  width?: number
+  height?: number
+}
+
+/**
+ * W66 (U4): the board for a character `characterHeight` px tall, in the game's proportions: the game's board scaled by the
+ * height, in 8px steps, at least 2px above the head.
+ */
+export function boardForHeight(base: { canvas: { width: number; height: number }; characterHeight: number }, characterHeight: number): { width: number; height: number } {
+  const scale = characterHeight / base.characterHeight
+  const step = (n: number): number => Math.max(8, Math.ceil(n / 8) * 8)
+  return { width: step(base.canvas.width * scale), height: Math.max(step(base.canvas.height * scale), step(characterHeight + 2)) }
+}
+
+/**
+ * W66 (U4, U5): why a typed character size cannot be used, naming the one value to change, in px; null when it can.
+ * The new-asset form and `withSize` (the request) use the same words.
+ */
+export function characterSizeProblem({ width, height, characterHeight }: CharacterSize): string | null {
+  const board = width !== undefined || height !== undefined
+  if (board && (width === undefined || height === undefined)) return '그림판은 가로와 세로를 모두 적거나 모두 비워 주세요.'
+  if (![characterHeight, ...(board ? [width, height] : [])].every((n) => Number.isInteger(n) && n! > 0 && n! <= 512)) {
+    return board ? '캐릭터 키와 그림판 크기는 1–512px의 정수로 적어 주세요.' : '캐릭터 키는 1–512px의 정수로 적어 주세요.'
+  }
+  if (!board) return null
+  if (height! < characterHeight + 2) return `그림판 세로는 캐릭터 키보다 2px 이상 커야 합니다. 캐릭터 키 ${characterHeight}px이면 그림판 세로를 ${characterHeight + 2}px 이상으로 적어 주세요.`
+  if (width! < 3) return '그림판 가로는 3px 이상 적어 주세요.'
+  return null
 }
 
 export const ACCOUNT_TOOLS = ['claude', 'codex'] as const

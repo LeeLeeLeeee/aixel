@@ -26,7 +26,7 @@ function freshColor(colors: string[]): string {
   return '#000000'
 }
 
-function deleteRefusal(result: Extract<PaletteDeleteResult, { deleted: false }>): string {
+export function deleteRefusal(result: Extract<PaletteDeleteResult, { deleted: false }>): string {
   const assets = result.assets.map((a) => `${a.name} ${a.version}판`).join(', ')
   const games = result.profiles.map((p) => `${p.name ?? p.gameId} ${p.version}판`).join(', ')
   return `지울 수 없습니다. 이 팔레트를 쓰는 곳이 있습니다 · ${[assets && `에셋: ${assets}`, games && `게임: ${games}`].filter(Boolean).join(' · ')}`
@@ -37,8 +37,9 @@ function deleteRefusal(result: Extract<PaletteDeleteResult, { deleted: false }>)
  * the palette, and saving. A changed color list saves as the next version after a preview of who is told; a new name
  * alone keeps the version.
  */
-export function PaletteEditor({ root, paletteId, assets, onBack }: {
-  root: string; paletteId: string; assets: AssetRow[]; onBack: () => void
+export function PaletteEditor({ root, paletteId, assets, onBack, onLibrary }: {
+  /** W66 (U2, At1-7): `onBack` goes to the library's 팔레트 tab, `onLibrary` to its assets. */
+  root: string; paletteId: string; assets: AssetRow[]; onBack: () => void; onLibrary: () => void
 }): React.JSX.Element {
   const [saved, setSaved] = useState<LibraryPalette | null>(null)
   const [usage, setUsage] = useState<PaletteColorUsage | null>(null)
@@ -70,7 +71,7 @@ export function PaletteEditor({ root, paletteId, assets, onBack }: {
   if (!saved) {
     return (
       <div className="app">
-        <TopBar crumbs={[{ label: '라이브러리', onClick: onBack }, { label: '팔레트', onClick: onBack }, { label: paletteId }]} root={root} />
+        <TopBar crumbs={[{ label: '라이브러리', onClick: onLibrary }, { label: '팔레트', onClick: onBack }, { label: paletteId }]} root={root} />
         <main className="page"><p className="hint">{error ? `팔레트를 읽지 못했습니다 · ${error}` : '팔레트를 읽는 중입니다…'}</p></main>
       </div>
     )
@@ -165,7 +166,7 @@ export function PaletteEditor({ root, paletteId, assets, onBack }: {
 
   return (
     <div className="app">
-      <TopBar crumbs={[{ label: '라이브러리', onClick: onBack }, { label: '팔레트', onClick: onBack }, { label: saved.name }]} root={root} />
+      <TopBar crumbs={[{ label: '라이브러리', onClick: onLibrary }, { label: '팔레트', onClick: onBack }, { label: saved.name }]} root={root} />
       <main className="page pal-page">
         <div className="page-head">
           <div>

@@ -138,8 +138,9 @@ const itemExportStage = (request: KindRequestFile): StageId => itemSettings(requ
  * the canvas: the kind's settings fix it, as a size the person typed does for a character.
  */
 export function withCanvas<F extends PictureFit | TilePictureFit>(profile: GameProfile | null, canvas: { width: number; height: number }, characterHeight: number, fit: F): StageDefaults & { fit: F } {
-  const { source, gameId, view, palette, maxColors } = defaultsFor(profile)
-  return { source, gameId, view, canvas, characterHeight, palette, maxColors, personSize: true, fit }
+  // W66: the profile's camera goes along, so a quarter-view game's item or effect is asked for in 쿼터뷰, not 탑다운.
+  const { source, gameId, view, camera, palette, maxColors } = defaultsFor(profile)
+  return { source, gameId, view, ...(camera === undefined ? {} : { camera }), canvas, characterHeight, palette, maxColors, personSize: true, fit }
 }
 
 export const KIND_STAGES: Readonly<Record<M6aKind, KindStages>> = {
@@ -164,7 +165,7 @@ export const KIND_STAGES: Readonly<Record<M6aKind, KindStages>> = {
       const { prop } = settingsOf(settings, 'prop')
       refuse(propSettingsProblem(prop))
       const canvas = propCanvas(prop)
-      return { ...withCanvas(profile, canvas, canvas.height - 1, 'floor'), view: prop.view === 'top-down' ? 'top' : 'side' }
+      return { ...withCanvas(profile, canvas, canvas.height - 1, 'floor'), view: prop.view === 'top-down' ? 'top' : 'side', camera: prop.view }
     },
     graph(asset, request) {
       // M37 (m37-layers.md 3-2): a layered prop edits its layers over the 04 base before 05 마무리.

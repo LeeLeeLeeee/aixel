@@ -10,7 +10,7 @@ import { type GameProfile } from '../profile'
 import { wordJosa } from '../../shared/korean'
 import { readKindRequest, readTileRequest, stageGraph } from './kinds'
 import { DIRECTION_SETS, DIRECTIONS_STAGE, directionPartsLabel, directionPartsStage, directionSetWhy, partsStageDirection, RIG_STAGES, RIG_STAGE_LABELS, type DirectionSetName, type RigStageId } from '../../shared/rig'
-import type { CharacterSize } from '../../shared/stageSetup'
+import { boardForHeight, characterSizeProblem, type CharacterSize } from '../../shared/stageSetup'
 import type { AssetInputChoice } from '../../shared/assetInputs'
 import { TILE_KIND_STAGE_IDS, type TileKindStageId } from '../../shared/tileKinds'
 import { writeAssetInputs } from './assetInputs'
@@ -280,9 +280,10 @@ export function defaultsFor(profile: GameProfile | null): StageDefaults {
 export function withSize(defaults: StageDefaults, size: CharacterSize | null): StageDefaults {
   if (!size) return defaults
   const { width, height, characterHeight } = size
-  const whole = [width, height, characterHeight].every((n) => Number.isInteger(n) && n > 0 && n <= 512)
-  if (!whole) throw new Error('크기는 1부터 512까지의 정수 칸으로 적어 주세요')
-  if (width < 3 || height < characterHeight + 2) throw new Error('캔버스는 캐릭터 키보다 2px 이상 높고 가로 3칸 이상이어야 합니다')
+  const problem = characterSizeProblem(size)
+  if (problem) throw new Error(problem)
+  // W66 (U4): a height alone takes a board in the game's proportions, and the pixel stage may still widen it.
+  if (width === undefined || height === undefined) return { ...defaults, canvas: boardForHeight(defaults, characterHeight), characterHeight }
   return { ...defaults, canvas: { width, height }, characterHeight, personSize: true }
 }
 
