@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import type { AnyRunView, RunAcceptRequest, RunActResult, RunResult, RunRigSnapshot, RunStartRequest, RunTarget, RunView } from '../../shared/runs'
+import { readCleanCounts, type AnyRunView, type RunAcceptRequest, type RunActResult, type RunResult, type RunRigSnapshot, type RunStartRequest, type RunTarget, type RunView } from '../../shared/runs'
 import { isMotionStage } from '../../shared/motions'
 import { DIRECTIONS_STAGE, RIG_STAGES, partsStageDirection } from '../../shared/rig'
 import { MANNEQUIN_STAGE } from '../../shared/mannequin'
@@ -193,6 +193,7 @@ export function createRunResults<P extends PreparedRun, S extends ScriptResult, 
     const prepared = joints ? await savedPreparation(l) : null
     const before = joints ? prepared?.baseDocument ?? prepared?.draft?.document ?? null : mineDraft?.document ?? null
     const cmp = before ? await compareRun(before, out, before, ctx) : null
+    const cleaned = 'cleaned' in script ? readCleanCounts(script.cleaned) : null
     return {
       ...empty,
       aiHash: documentHash(out),
@@ -201,6 +202,7 @@ export function createRunResults<P extends PreparedRun, S extends ScriptResult, 
       beforePreview: before ? await preview(before, ctx) : null,
       afterPreview: await preview(out, ctx),
       ...(joints ? { jointComparison: { before: before ? rigSnapshot(before) : null, after: rigSnapshot(out) } } : {}),
+      ...(cleaned ? { cleaned } : {}),
       ...FRAME_SHEET_STAGES.includes(l.record.view.target.stageId) ? { frameSheet: frameSheet(out) } : {}
     }
   }

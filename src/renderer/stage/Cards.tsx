@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { RUN_TOOL_LABELS, type OverlapCell, type RunLog, type RunResult, type RunView, type RunWorker } from '../../shared/runs'
 import { MANNEQUIN_STAGE } from '../../shared/mannequin'
 import { checkStateWord, type CheckReport, type StageCheck, type StageView, type UpstreamChange } from '../../shared/stages'
@@ -187,7 +187,7 @@ export function ChecksCard({ stage, selected, onSelect, recheck, folded = false,
       {stage.checks && failing.length > 0 && passing.length > 0 ? <p className="hint">나머지 막는 검사 {passing.length}개 통과 · {groupCuts(passing.map((check, i) => ({ n: i, check }))).map((r) => r.kind === 'one' ? r.item.check.label : r.label).join(' · ')}</p> : null}
       {notices.length > 0 ? (
         <>
-          <p className="hint">알리기만 하는 검사 {notices.length}개 · 누르면 그 칸을 봅니다</p>
+          <p className="hint">알리기만 하는 검사 {notices.length}개 · 칸이 있는 검사는 누르면 그 칸을 봅니다</p>
           <ul className="check-list">{noticeRows}</ul>
         </>
       ) : null}
@@ -201,7 +201,7 @@ export function ChecksCard({ stage, selected, onSelect, recheck, folded = false,
 export function ZoomCard({ src, title, text, cell }: { src: string | null; title: string | null; text: string; cell: { x: number; y: number } | null }): React.JSX.Element {
   return (
     <section className="card zoom-card">
-      <Crop src={src} cell={cell} cells={12} px={60} />
+      <Crop src={src} cell={cell} cells={12} px={60} whole={!!title && !cell} />
       <div>
         <p className="strong">{title ? `고른 곳 확대 · ${title}` : '고른 곳 확대'}</p>
         <p className="zoom-text">{text}</p>
@@ -488,7 +488,7 @@ function tabText(stage: StageView, form: RedoForm, input: InputChoice | null): s
   if (stage.def.candidates) {
     return form.kind === 'restart'
       ? `요청 글만으로 새 시안 ${form.count}장을 받습니다. 지금 시안은 남습니다.`
-      : `같은 요청에 이유를 붙여 시안 ${form.count}장을 더 받습니다. 받은 시안은 이 줄 끝에 붙고, 지금 시안은 남습니다.`
+      : designReasonText(stage, form.count)
   }
   if (form.kind === 'painted') return '그림 위에 칠한 곳만 다시 그립니다. 칠하기 도구는 그림 아래 줄에 있습니다.'
   if (form.kind === 'cuts') {
@@ -502,6 +502,13 @@ function tabText(stage: StageView, form: RedoForm, input: InputChoice | null): s
   if (marksPoints(stage, form)) return 'AI가 네 자세의 빈 잡는 점과 끝점을 찍습니다. 그림은 그대로이고, 이유는 적지 않아도 됩니다.'
   if (stage.kindPanel?.panel === 'poses' && stage.kindPanel.finish?.kind === 'poses') return 'AI가 적은 이유대로 네 자세의 잡는 점과 끝점을 다시 찍습니다. 그림은 그대로입니다.'
   return '이 단계를 다시 돌립니다. 결과를 받기 전까지 지금 작업본은 그대로이고, 이전 시도는 남습니다.'
+}
+
+/** W66 T2-d: 「이유만 적고 다시」 on the design stage starts from the picked 시안 (`words.ts` designRedo); it says which. */
+export function designReasonText(stage: StageView, count: number): string {
+  const picked = stage.design?.candidates.find(({ id }) => id === stage.design?.pickedId)
+  if (!picked) return `고른 시안이 없어 요청 글에 이유만 붙여 시안 ${count}장을 받습니다. 받은 시안은 이 줄 끝에 붙고, 지금 시안은 남습니다.`
+  return `고른 시안 ${picked.number}${josa(picked.number, '을', '를')} 바탕으로 이유대로 고친 시안 ${count}장을 더 받습니다. 받은 시안은 이 줄 끝에 붙고, 지금 시안은 남습니다.`
 }
 
 /** M10c: 05 of a character with the 모형 stage fills its joints from the model. */
@@ -588,9 +595,12 @@ export function StartCard({ stage, form, setForm, input, pickInput, scope, pick,
   )
 }
 
-/** W65: the 다시 요청 button names who does the work: the app's script, or the AI picked below. */
-export function redoButtonText(worker: RunWorker, withAgy = false): string {
-  if (worker.type === 'app') return '앱에서 다시 만들기'
+/**
+ * W65: the 다시 요청 button names who does the work: the app's script, or the AI picked below. W66 U12: the app's
+ * script works the stage out again by its rules (「관절 다시 계산」); 「앱에서 다시 만들기」 read as something else.
+ */
+export function redoButtonText(worker: RunWorker, withAgy = false, stageLabel = ''): string {
+  if (worker.type === 'app') return stageLabel ? `${stageLabel} 다시 계산` : '다시 계산'
   const tool = RUN_TOOL_LABELS[worker.choice.tool]
   return withAgy && worker.choice.tool !== 'agy' ? `${tool}와 agy에 다시 요청` : `${tool}에 다시 요청`
 }
@@ -610,8 +620,14 @@ export function RedoCard({ stage, form, setForm, input, scope, pick, why, onSend
   why: string | null
   onSend: () => void
 }): React.JSX.Element {
-  // Stages with several cuts (06 자세, 04 프레임) pick cuts instead of painting one picture.
-  const tabs = REDO_TABS.filter((t) => (t.kind !== 'painted' || !(stage.def.candidates || takesCuts(stage))) && (t.kind !== 'cuts' || takesCuts(stage)))
+  // Stages with several cuts (06 자세, 04 프레임) pick cuts instead of painting one picture. W66 U12: the app's script
+  // takes no reason, so 「이유만 적고 다시」 is not offered there and 「처음부터 다시」 is the tab.
+  const tabs = REDO_TABS.filter((t) => (t.kind !== 'painted' || !(stage.def.candidates || takesCuts(stage))) && (t.kind !== 'cuts' || takesCuts(stage))
+    && (t.kind !== 'reason' || worker.type !== 'app'))
+  const offTab = !tabs.some((t) => t.kind === form.kind)
+  useEffect(() => {
+    if (offTab) setForm({ ...form, kind: 'restart' })
+  }, [offTab, form, setForm])
   const poses = poseCuts(stage)
   return (
     <section className="card">
@@ -655,9 +671,10 @@ export function RedoCard({ stage, form, setForm, input, scope, pick, why, onSend
       {pick}
       <div className="run-actions">
         <button type="button" className="btn" disabled={why !== null} onClick={onSend}>
-          {redoButtonText(worker, withAgy)}
+          {redoButtonText(worker, withAgy, stage.def.label)}
         </button>
       </div>
+      {worker.type === 'app' ? <p className="hint">AI를 쓰지 않고 앱이 같은 규칙으로 다시 만듭니다. 결과를 받아들여야 작업본이 바뀝니다.</p> : null}
       <p className="hint hint-warn why-slot">{why ?? ''}</p>
     </section>
   )

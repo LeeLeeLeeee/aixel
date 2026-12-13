@@ -1,6 +1,7 @@
 import { LayeredSendDialog } from '../layers/LayeredSendDialog'
 import { LayersStage } from './LayersStage'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { usePopClose } from './usePopClose'
 import type { CharacterTodo, TodoFocus } from '../../shared/characterTodos'
 import { CharacterTodos, useCharacterTodos } from './CharacterTodos'
 import { TilesetRebuildCard } from './kinds/TilesetRebuildCard'
@@ -32,7 +33,10 @@ import { useSceneRender } from '../scene/SceneRenderCard'
 import { renderWithDefaults } from '../scene/renderWithDefaults'
 import { SceneAiRequestCard, SceneResultCard, sceneDetail } from '../scene/SceneAiCards'
 import { MANNEQUIN_STAGE } from '../../shared/mannequin'
-import { confirmText, messageLine, missingRequestedWeapon, modelLegProblems, nextStep, refText, sendCardTitle, stageSituation, titleLine } from './stageModel'
+import {
+  changedCellCount, cleanedWords, confirmText, messageLine, missingRequestedWeapon, modelLegProblems, motionButton, nextStep, nothingToCompare, refText, sendCardTitle,
+  directionsRowShown, pictureSetWords, showsJointComparison, stagePurpose, stageSituation, titleLine
+} from './stageModel'
 import type { BodyPlanItem } from '../../shared/mannequinLibrary'
 import { DIRECTION_WORDS } from '../scene/sceneValues'
 import type { SceneAiTask, SceneRunAccept } from '../../shared/sceneRuns'
@@ -265,6 +269,9 @@ function StageBody(p: BodyProps): React.JSX.Element {
   // The buttons beside the stage strip (동작, 방향 세트, 모형, 부위 틀) are a drawn character's.
   const characterExtras = !pictureSet && !scene && traits.character
   const partsConfirmed = stages.some(({ def, versions }) => def.id === RIG_STAGES[1] && versions.length > 0)
+  const exportStageId = graph.exportStage ?? '04-touch'
+  const motion = motionButton(labels.get(exportStageId) ?? '부위',
+    partsConfirmed || stages.some(({ def, versions }) => def.id === exportStageId && versions.length > 0))
   const motionState = useHasMotion(root, assetId, characterExtras && traits.exportStage && !situation.following, latest?.version)
   const hasMotion = motionState.has
   // W60m: 「게임에 보내기」 with motions on an older 기준 그림 asks first (그대로 보내기 / 동작 먼저 고치기).
@@ -590,9 +597,30 @@ function StageBody(p: BodyProps): React.JSX.Element {
       p.setBusy(false)
     }
   }
+  // W66 U14 「정리 없이 넘기기」: a 정리 result waiting is thrown away first, then the 픽셀 판 becomes the 정리 판 as it is.
+  const pixelConfirmed = stages.some(({ def, versions }) => def.id === '02-pixel' && versions.length > 0)
+  const skippable = stage.def.id === '03-clean' && traits.character && pixelConfirmed
+  const skipClean = async (): Promise<void> => {
+    p.setBusy(true)
+    try {
+      if (run && waiting) {
+        const dropped = await window.aixelRuns.discardRun(run.runId)
+        if (!dropped.ok) return p.setMessage(dropped.error)
+      }
+      p.applyStage(await window.aixelStages.skipClean(target), stage.def.id)
+    } finally {
+      p.setBusy(false)
+    }
+  }
+  const skipCleanButton = skippable ? (
+    <button type="button" className="btn" disabled={p.busy || going} title="픽셀 판을 그대로 정리 판으로 확정합니다. 손질 단계가 그 판에서 시작합니다." onClick={() => void skipClean()}>
+      정리 없이 넘기기
+    </button>
+  ) : null
   const rig = useRigActions({
     stage, graph, traits, stages, runs, target, pickedWorker, once, busy: p.busy, going, waiting, checks, checkSettings,
-    setMessage: p.setMessage, applyStage: p.applyStage, onGraphChanged: p.onGraphChanged, onStage: p.onStage, onOpenBody: p.onOpenBody
+    setMessage: p.setMessage, applyStage: p.applyStage, onGraphChanged: p.onGraphChanged, onStage: p.onStage, onOpenBody: p.onOpenBody,
+    onEditor: stage.def.editable ? (note: string) => p.onEditor(stage.def.id, graph.method, note) : null
   })
   const { busyWhy: rigBusyWhy, jointsRun, jointsWhy, runJoints } = rig
   const cancel = async (): Promise<void> => {
@@ -729,13 +757,18 @@ function StageBody(p: BodyProps): React.JSX.Element {
   const partName = partRun ? partLabel(partRun.part) : ''
   const manyParts = !!partResult && partResult.pictures.length > 1
   const partCells = partResult ? partResult.pictures.reduce((sum, { cells }) => sum + cells.length, 0) : 0
-  const joints = waiting && result?.jointComparison && !scriptWaiting && !partResult
+  // W66 U20: the app's 관절 run shows its joints too (it was the AI run alone).
+  const joints = showsJointComparison(waiting, result, !!partResult) && result?.jointComparison
     ? { ...result.jointComparison, moved: movedJoints(result.jointComparison.before, result.jointComparison.after) } : null
   const jointsText = joints ? `관절 ${joints.after.bones.length}개를 놓음 · ${joints.before?.bones.length ? `실행 전과 다른 관절 ${joints.moved.size}개` : '실행 전에는 관절이 없었습니다'}` : null
   const comparedVersion = compare?.kind === 'version' ? stage.versions.find((v) => v.version === compare.version) : undefined
   const sameVersion = !stage.draft && comparedVersion?.version === latest?.version
   const comparedScene = comparedVersion && comparedVersion.documentHash !== (stage.draft?.documentHash ?? latest?.documentHash) ? comparedVersion : null
-  const ordinaryPair = !sameVersion && !!comparePreview && !!shownPreview && !going && !activeTile
+  // W60l (하 1), W66 L2: 모형, 관절 and 부위 pictures are drawn over; against the input the core's count (the picture only) is the one.
+  const cellCount = changedCellCount(stage.def.id, compare?.kind ?? null, stage.draft?.changedCells, diff?.length)
+  // W66 U18: the same picture as the compared one leaves nothing to slide or lay over; the buttons stay, turned off.
+  const noDifference = nothingToCompare(traits.character && !traits.paint && !scene, cellCount)
+  const ordinaryPair = !sameVersion && !!comparePreview && !!shownPreview && !going && !activeTile && !noDifference
   const inReview = waiting && !!result?.afterPreview
   const scenePlayer = sceneRenderStage && !inReview && !upstreamShown
   const splitOnly = stripShown || scenePlayer || upstreamShown
@@ -787,7 +820,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
       // U2 (4): a 관절 run compares the run's own before and after, joints drawn on both.
       const left = result.beforePreview
       const leftLabel = `실행 전 원본 · ${joints.before?.bones.length ? `관절 ${joints.before.bones.length}개` : '관절 없음'}`
-      const rightLabel = `AI 결과 · 관절 ${joints.after.bones.length}개`
+      const rightLabel = `${scriptWaiting ? '앱 결과' : 'AI 결과'} · 관절 ${joints.after.bones.length}개`
       const before = joints.before
       const beforeOverlay = before ? (scale: number) => <JointOverlay rig={before} moved={joints.moved} side="before" scale={scale} /> : undefined
       const afterOverlay = (scale: number) => <JointOverlay rig={joints.after} moved={joints.moved} side="after" scale={scale} />
@@ -915,12 +948,13 @@ function StageBody(p: BodyProps): React.JSX.Element {
       ? `AI가 바꾼 칸 ${partCells.toLocaleString()}개 · 부위마다 따로 그림 · 지금 ${partName} ${partRun.cells.length.toLocaleString()}개`
       : `AI가 바꾼 칸 ${partRun.cells.length.toLocaleString()}개 · ${partName}만 따로 그림`
     if (waiting && result && jointsText) return result.rig?.blocked ? `${jointsText} · 칸만 받을 수 있습니다` : jointsText
+    if (waiting && result?.cleaned) return cleanedWords(result.cleaned) ?? ''
     if (waiting && result) return scriptWaiting || paintRefine ? '' : `AI가 받은 작업본과 다른 칸 ${result.aiCells.length + result.overlaps.length}개`
     if (going && run?.task.kind === 'redo' && run.task.redo.kind === 'painted') return `칠한 곳 ${run.task.redo.cells.length}칸을 보냈습니다 · 끝나면 AI 작업본과 비교합니다`
     if (stripShown && stage.directionPictures) return directionSummary(stage.directionPictures)
-    // W60l (하 1): the 모형 draft's picture has the model drawn over it; against 손질 the core's count (the picture only) is the one.
-    const count = stage.def.id === MANNEQUIN_STAGE && compare?.kind === 'input' && stage.draft ? stage.draft.changedCells : diff?.length
+    const count = cellCount
     if (diff && compare && count !== undefined) {
+      if (noDifference) return `${compareLabel.replace(/^이전 판 · /, '')}${wordJosa(compareLabel, '과', '와')} 같음 · 비교할 차이 없음`
       const before = compareVersionRow?.propFinish
       const after = stage.kindPanel?.finish
       const changes = before && after?.kind === 'prop' ? propFinishChanges(before, after) : []
@@ -1002,9 +1036,11 @@ function StageBody(p: BodyProps): React.JSX.Element {
       }
       case 'review': {
         const { plain } = step
+        const cleaned = cleanedWords(result?.cleaned)
         return (
           <NextAction chip={{ text: '확인 필요', tone: 'wait' }} title={scriptWaiting ? '스크립트 결과가 나왔습니다' : partRun ? 'AI가 부위를 다시 그렸습니다' : joints ? 'AI가 관절을 놓았습니다' : 'AI 결과가 나왔습니다'}
-            text={!plain ? '아래 결과 카드에서 받아들이거나 버려 주세요.'
+            text={cleaned && plain ? `${cleaned}. 왼쪽 비교를 보고 정합니다.${skippable ? ' 더 나빠졌으면 「정리 없이 넘기기」로 픽셀 판을 그대로 씁니다.' : ''} 한 가지 고침만 문제면 검사 설정에서 그 검사를 끄고 다시 돌립니다.`
+              : !plain ? '아래 결과 카드에서 받아들이거나 버려 주세요.'
               : result?.canTakeUnderlay ? '왼쪽 비교를 보고 정합니다.'
               : partRun && picksMissing === 0 ? `왼쪽 비교는 ${manyParts ? `고른 부위(${partNames})를 하나씩 따로 그려, 합친 그림이나 서로에게 가려진 칸도 보입니다. 그림 아래 「견줄 부위」에서 부위를 바꿉니다` : `${partNames}만 따로 그려, 합친 그림에서 가려진 칸도 보입니다`}. ${partRun.cells.length > PART_MARKS ? '가운데 선을 밀어 전후를 견줘 보세요' : '네모로 표시한 칸이 AI가 바꾼 칸입니다'}. 받아들이면 작업본에 들어가고, 버리면 기록만 남습니다.`
               : joints ? `${jointsText}. 두 그림의 관절 점과 뼈 선을 견주어 보세요. 주황 점이 자리가 바뀐 관절이고, 왼쪽의 속이 빈 주황 점이 옮기기 전 자리입니다. 받아들이면 작업본에 들어가고, 확정은 그 뒤에 따로 합니다.`
@@ -1029,6 +1065,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
             ) : plain ? (
               <div className="todo-next-buttons">
                 <button type="button" className="btn" disabled={p.busy} onClick={() => void discard()}>버리기</button>
+                {skipCleanButton}
                 <button type="button" className="btn-primary" disabled={p.busy || picksMissing > 0} onClick={() => void accept(false)}>받아들이기</button>
               </div>
             ) : null}
@@ -1114,6 +1151,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
             {onEditor ? <button type="button" className="btn" disabled={p.busy || editWhy !== null} onClick={onEditor}>
               {editLabel}
             </button> : null}
+            {skipCleanButton}
             <button type="button" className="btn-primary" disabled={p.busy || going} onClick={() => void confirm()}>{confirmLabel(stage, next)}</button>
           </div>
           {scene && traits.sceneModel && !latest ? (
@@ -1408,8 +1446,11 @@ function StageBody(p: BodyProps): React.JSX.Element {
       <div className="asset-actions">
         {/* 07 comes after the picture motions start from, so a finished character lands there: 동작 stays at hand. M42: once
             06 부위 has a confirmed 판 motions can be made, so 동작 shows on every stage. */}
-        {characterExtras && (partsConfirmed || traits.exportStage || directionStage || partsStageDirection(stage.def.id)) ? <button type="button" className="btn btn-sm" onClick={p.onMotions}>동작</button> : null}
-        {characterExtras && traits.exportStage && (p.graph.directionSetsToAdd?.length || p.graph.directionSetsBlocked?.length) ? (
+        {/* W66 U22: always in the same place on a drawn character's stages, off with its reason until the stage the game gets is confirmed. */}
+        {characterExtras ? (
+          <button type="button" className="btn btn-sm" onClick={p.onMotions} disabled={!!motion.why} title={motion.why ?? undefined}>{motion.label}</button>
+        ) : null}
+        {characterExtras && traits.exportStage && directionsRowShown(p.graph.directionSetsToAdd ?? [], p.graph.directionSetsBlocked ?? []) ? (
           <AddDirections root={root} assetId={assetId} sets={p.graph.directionSetsToAdd ?? []} blocked={p.graph.directionSetsBlocked ?? []}
             setMessage={p.setMessage} onAdded={p.onGraphChanged} />
         ) : null}
@@ -1521,6 +1562,7 @@ function StageBody(p: BodyProps): React.JSX.Element {
             onCompare={setCompareWith}
             locked={upstreamShown ? '앞 판 두 개를 비교하는 동안에는 판을 고를 수 없습니다' : null}
             countCells={!scene}
+            draftWords={pictureSet ? pictureSetWords(stage) : null}
           />
           </>}
         </main>
@@ -1528,7 +1570,11 @@ function StageBody(p: BodyProps): React.JSX.Element {
         <aside className={stage.kindPanel?.layered ? 'stage-side stage-side-narrow' : 'stage-side'}>
           {/* M52 (4-9): the cards scroll in their own box, so the 확정 card below sits beside them, never over their buttons. */}
           <div className="stage-side-cards">
-          {traits.character ? <CharacterTodos todos={todos} runs={runs} onOpen={p.onTodo}
+          {traits.character ? <CharacterTodos todos={todos} runs={runs} about={stagePurpose(traits, stage.def.id)} onOpen={(todo) => {
+              // W66 L1: 「다시 검사」 on this stage's row runs the check here, as the button under the checks does.
+              if (todo.focus.kind === 'check' && todo.focus.recheck && todo.stageId === stage.def.id && checks.recheck?.why === null) return void checks.runCheck()
+              p.onTodo(todo)
+            }}
             next={nextNode} nextPrimary={!!step?.primary} onLook={(todo) => {
               if (todo.focus.kind !== 'check' || !todo.focus.checkKey) return
               if (todo.stageId !== stage.def.id) return p.onStage(todo.stageId, undefined, todo.focus)
@@ -1851,7 +1897,7 @@ function StageStrip({ stages, runs, current, onStage }: { stages: StageView[]; r
   )
 }
 
-function VersionStrip({ stage, labels, startedPreview, compare, onCompare, locked, confirmedAs, countCells = true }: {
+function VersionStrip({ stage, labels, startedPreview, compare, onCompare, locked, confirmedAs, countCells = true, draftWords = null }: {
   stage: StageView
   labels: Map<string, string>
   startedPreview: string | null
@@ -1863,6 +1909,8 @@ function VersionStrip({ stage, labels, startedPreview, compare, onCompare, locke
   confirmedAs: number | null
   /** 3D drafts are scenes, not cells: their card leaves the cell count out. */
   countCells?: boolean
+  /** W66 At1-8: what the draft is in place of 「…에서 시작 · 고친 칸」 (가져온 그림 · 방향 1 · 컷 2장); the state stays. */
+  draftWords?: string | null
 }): React.JSX.Element {
   const state = confirmedAs ? `${confirmedAs}판으로 확정함` : '확정 전'
   const startedFrom = stage.draft?.startedFrom ?? null
@@ -1894,8 +1942,8 @@ function VersionStrip({ stage, labels, startedPreview, compare, onCompare, locke
           <Mini src={stage.draft.preview} width={112} height={60} />
           <span>
             <span className="strong">작업본</span>
-            <span className="ver-line">{refText(startedFrom, labels) ? `${refText(startedFrom, labels)}에서 시작` : '빈 그림에서 시작'}</span>
-            <span className="ver-line">{countCells ? `${stage.draft.changedCells ? `고친 칸 ${stage.draft.changedCells}개` : '고친 칸 없음'} · ` : ''}{state}</span>
+            <span className="ver-line">{draftWords ?? (refText(startedFrom, labels) ? `${refText(startedFrom, labels)}에서 시작` : '빈 그림에서 시작')}</span>
+            <span className="ver-line">{countCells && !draftWords ? `${stage.draft.changedCells ? `고친 칸 ${stage.draft.changedCells}개` : '고친 칸 없음'} · ` : ''}{state}</span>
           </span>
         </div>
       ) : null}
@@ -2052,10 +2100,19 @@ function FinishSetting({ root, assetId, view, onSaved, setMessage }: {
   }
   const busy = pending !== null
   const step = <K extends keyof FinishSettings>(key: K, on: boolean) => void save({ ...now, [key]: on ? FINISH_STEP_ON[key] : false })
+  // W66 U15: Esc, a press outside or 「닫기」 closes it, as 검사 설정 does.
+  const [open, setOpen] = useState(false)
+  const box = useRef<HTMLDetailsElement>(null)
+  const close = useCallback(() => setOpen(false), [])
+  usePopClose(open, box, close)
   return (
-    <details className="asset-finish">
+    <details className="asset-finish" ref={box} open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
       <summary>보낼 때 덧그리기: {finishWords(now)}</summary>
       <div className="asset-finish-pop">
+        <div className="pop-head">
+          <p className="strong">보낼 때 덧그리기</p>
+          <button type="button" className="btn btn-sm" onClick={close}>닫기</button>
+        </div>
         <p className="hint">게임에 보내는 그림에 마지막으로 그립니다. 확정한 그림은 그대로 두고, 검사와 다시 짓기도 외곽선을 입히기 전 그림으로 합니다.</p>
         <label>
           <input type="checkbox" checked={!!now.outline} disabled={busy} onChange={(e) => step('outline', e.currentTarget.checked)} /> 외곽선

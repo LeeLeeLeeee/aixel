@@ -1042,6 +1042,27 @@ export async function chooseUpstream(target: StageTarget, inputStageId: string, 
 }
 
 /**
+ * W66 U14 「정리 없이 넘기기」: the newest confirmed 픽셀 판 becomes the 정리 판 as it is, so 손질 starts from the
+ * picture the person saw at 픽셀. The old 정리 draft stays in attempts; a run result waiting is refused (버리기 first).
+ */
+export async function skipClean(target: StageTarget): Promise<StageView> {
+  if (target.stageId !== CLEAN) throw new Error('정리 단계에서만 정리 없이 넘길 수 있습니다')
+  const ctx = await stageContext(target)
+  const seen = await graphLock(ctx.asset, async () => {
+    await refuseHeld(ctx.asset.dir, 'edit')
+    const pixel = await new StageStore<PixelDocument>(ctx.asset, PIXEL).latestVersion()
+    if (!pixel) throw new Error('픽셀을 먼저 확정해 주세요')
+    const draft = await readDraft(ctx)
+    if (draft?.origin?.pending) throw new Error('정리 실행 결과를 받아들이거나 버린 뒤 넘겨 주세요')
+    const ref = versionRef(ctx.asset, pixel)
+    const origin: DraftOrigin = { inputs: [ref], startedFrom: ref }
+    const next = draft ? await store(ctx).replaceDraft(pixel.document, 'human', origin, draft) : await store(ctx).createDraft(pixel.document, 'human', origin)
+    return documentHash(next.document)
+  })
+  return confirmStage(target, seen)
+}
+
+/**
  * M6a (2-3): the finishing values moved on the stage screen, as one undoable value edit on `['finish']`. `draftHash`
  * is the draft the person moved them on; a draft changed since is refused under the stage lock.
  */

@@ -43,14 +43,17 @@ async function stageTodos(asset: AssetHandle, def: StageDef): Promise<CharacterT
     const index = frames.findIndex(({ id }) => id === frameId)
     const point = check.cells[0] ?? check.areas?.[0]
     const checkKey = `${check.id}:${check.frameId ?? ''}`
+    // W66 L1: a row left without a value by an edit is fixed by 다시 검사, not by the editor.
+    const recheck = check.amount === '다시 검사 필요'
+    const legCheck = def.id === MANNEQUIN_STAGE && (MANNEQUIN_REASON_CHECKS as readonly string[]).includes(check.id)
     return [{
       id: `${def.id}:${checkKey}`, status: check.level, stageId: def.id, stage: def.label,
       ...(index >= 0 && { cut: String(index + 1) }),
       problem: confirmed ? `확정한 모형이 그림과 어긋납니다: ${check.text}` : `${check.label} · ${check.text}${check.amount ? ` (${check.amount})` : ''}`,
-      remedy: def.id === MANNEQUIN_STAGE && (MANNEQUIN_REASON_CHECKS as readonly string[]).includes(check.id) ? '단계에서 AI로 모형 맞추기' : def.editable ? '편집기에서 손질' : '단계에서 검사 결과 보기',
+      remedy: recheck ? '다시 검사' : legCheck ? '단계에서 AI로 모형 맞추기' : def.editable ? '편집기에서 손질' : '단계에서 검사 결과 보기',
       group: { key: `check:${check.id}`, label: check.label },
       // M50 리뷰 3: the leg checks are fixed on the stage (「AI로 모형 맞추기」), so their row opens the stage, not the editor.
-      focus: { kind: 'check', checkKey, frameId, editor: def.editable && !(def.id === MANNEQUIN_STAGE && (MANNEQUIN_REASON_CHECKS as readonly string[]).includes(check.id)),
+      focus: { kind: 'check', checkKey, frameId, editor: def.editable && !legCheck && !recheck, ...(recheck && { recheck }),
         ...(point && frameId && { cell: { frameId, x: point.x, y: point.y, partId: null } }) }
     }]
   })

@@ -346,28 +346,37 @@ export function Mini({ src, width, height, marks }: { src: string | null; width:
   )
 }
 
-/** Enlarged crop around one cell (고른 곳 확대). */
-export function Crop({ src, cell, cells = 16, px = 80 }: { src: string | null; cell: CellPoint | null; cells?: number; px?: number }): React.JSX.Element {
+/**
+ * Enlarged crop around one cell (고른 곳 확대). W66 U13 `whole`: a check with no cell shows the whole picture small in
+ * the same box, so the card keeps its size.
+ */
+export function Crop({ src, cell, cells = 16, px = 80, whole = false }: { src: string | null; cell: CellPoint | null; cells?: number; px?: number; whole?: boolean }): React.JSX.Element {
   const canvas = useRef<HTMLCanvasElement>(null)
   useEffect(() => {
     const ctx = canvas.current?.getContext('2d')
     if (!ctx) return
     ctx.clearRect(0, 0, px, px)
-    if (!src || !cell) return
+    if (!src || (!cell && !whole)) return
     const img = new Image()
     img.onload = () => {
+      ctx.imageSmoothingEnabled = false
+      ctx.clearRect(0, 0, px, px)
+      if (!cell) {
+        const fit = px / Math.max(img.naturalWidth, img.naturalHeight)
+        const w = img.naturalWidth * fit, h = img.naturalHeight * fit
+        ctx.drawImage(img, (px - w) / 2, (px - h) / 2, w, h)
+        return
+      }
       const scale = px / cells
       const sx = Math.max(0, Math.min(img.naturalWidth - cells, cell.x - Math.floor(cells / 2)))
       const sy = Math.max(0, Math.min(img.naturalHeight - cells, cell.y - Math.floor(cells / 2)))
-      ctx.imageSmoothingEnabled = false
-      ctx.clearRect(0, 0, px, px)
       ctx.drawImage(img, sx, sy, cells, cells, 0, 0, px, px)
       ctx.strokeStyle = '#f97316'
       ctx.lineWidth = 2
       ctx.strokeRect((cell.x - sx) * scale - 1, (cell.y - sy) * scale - 1, scale + 2, scale + 2)
     }
     img.src = src
-  }, [src, cell, cells, px])
+  }, [src, cell, cells, px, whole])
   return <canvas ref={canvas} className="crop" width={px} height={px} />
 }
 

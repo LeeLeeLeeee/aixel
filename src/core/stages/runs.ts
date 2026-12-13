@@ -21,7 +21,7 @@ import { wordJosa } from '../../shared/korean'
 import { agyDrawSteps } from './agyDraw'
 import { readAssetOutput, pinnedAssetInputs } from './assetInputs'
 import { KIND_JUDGED_STAGES, type RunScope } from '../../shared/kinds'
-import { PIXEL_LOGICAL_SIZE_MAX, type PixelLogicalSize, type RunStartRequest, type RunTask } from '../../shared/runs'
+import { PIXEL_LOGICAL_SIZE_MAX, readCleanCounts, type CleanCounts, type PixelLogicalSize, type RunStartRequest, type RunTask } from '../../shared/runs'
 import type { CellPoint, Proposal, StageCheck, StageTarget } from '../../shared/stages'
 import { exists, readJson, writeJsonAtomic } from '../fsx'
 import { hashJson } from '../hash'
@@ -529,6 +529,8 @@ export interface PixelStageResult {
   kind?: KindArtifacts
   /** M19: checks the script skipped because the asset turned them off. */
   skipped?: SkippedCheck[]
+  /** W66 U14: cells the 정리 script fixed, by fix; shown with its result. */
+  cleaned?: CleanCounts
 }
 
 export function parseScriptResult(raw: unknown): PixelStageResult {
@@ -538,8 +540,14 @@ export function parseScriptResult(raw: unknown): PixelStageResult {
     checks: asArray(data.checks, '저장한 픽셀 실행의 검사') as StageCheck[],
     proposals: asArray(data.proposals, '저장한 픽셀 실행의 제안') as Proposal[],
     ...(data.kind ? { kind: data.kind as KindArtifacts } : {}),
-    ...(Array.isArray(data.skipped) ? { skipped: data.skipped as SkippedCheck[] } : {})
+    ...(Array.isArray(data.skipped) ? { skipped: data.skipped as SkippedCheck[] } : {}),
+    ...cleanedField(data.cleaned)
   }
+}
+
+function cleanedField(raw: unknown): { cleaned?: CleanCounts } {
+  const cleaned = readCleanCounts(raw)
+  return cleaned ? { cleaned } : {}
 }
 
 async function replaceRunDraft(prepared: PreparedStageRun, document: PixelDocument, runId: string, guard?: () => void): Promise<void> {
@@ -742,7 +750,7 @@ export async function runPixelStage(prepared: PreparedStageRun, dir: string, opt
   }
   const report = await readJson(join(runDir, 'checks.json')).catch((error: unknown) => {
     throw pixelFailure('픽셀 스크립트의 검사 결과를 읽을 수 없습니다.', error)
-  }) as { palette: string[]; checks: StageCheck[]; proposals: Proposal[]; skipped?: SkippedCheck[] }
+  }) as { palette: string[]; checks: StageCheck[]; proposals: Proposal[]; skipped?: SkippedCheck[]; cleaned?: unknown }
   const skipped = Array.isArray(report?.skipped) ? report.skipped : []
   if (!Array.isArray(report?.palette) || !report.palette.length || !report.palette.every(isHexColor) ||
       !Array.isArray(report.checks) || !Array.isArray(report.proposals)) {
@@ -797,7 +805,7 @@ export async function runPixelStage(prepared: PreparedStageRun, dir: string, opt
       document.layers.push(...baseDocument.layers.filter((layer) => layer.kind === 'reference' && layer.id === 'swatch'))
     }
   }
-  return { document, checks: report.checks, proposals: report.proposals, skipped }
+  return { document, checks: report.checks, proposals: report.proposals, skipped, ...cleanedField(report.cleaned) }
 }
 
 export async function acceptPixelStage(prepared: PreparedStageRun, result: PixelStageResult, runId: string, guard?: () => void): Promise<void> {

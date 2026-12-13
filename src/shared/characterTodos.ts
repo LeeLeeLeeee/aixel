@@ -1,7 +1,8 @@
 import type { RigMotionIssueCell } from './motions'
 
 export type TodoFocus =
-  | { kind: 'check'; checkKey?: string; frameId?: string; cell?: RigMotionIssueCell; editor?: boolean }
+  /** W66 L1 `recheck`: the row is 「다시 검사 필요」; its button runs 다시 검사 on the stage instead of opening the editor. */
+  | { kind: 'check'; checkKey?: string; frameId?: string; cell?: RigMotionIssueCell; editor?: boolean; recheck?: boolean }
   | { kind: 'plan'; cut?: number }
   | { kind: 'conflict'; cutId: string }
   | { kind: 'shape'; key: string }

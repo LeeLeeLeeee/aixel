@@ -101,6 +101,7 @@ const stagesApi: AixelStagesApi = {
   openStage: (target) => ipcRenderer.invoke(STAGE_IPC.open, target),
   pickCandidate: (target, id) => ipcRenderer.invoke(STAGE_IPC.pickCandidate, target, id),
   confirmStage: (target, hash, note) => ipcRenderer.invoke(STAGE_IPC.confirm, target, hash, note),
+  skipClean: (target) => ipcRenderer.invoke(STAGE_IPC.skipClean, target),
   chooseUpstream: (target, id, choice, pick) => ipcRenderer.invoke(STAGE_IPC.chooseUpstream, target, id, choice, pick),
   addTileVariant: (target, side, hash) => ipcRenderer.invoke(STAGE_IPC.addTileVariant, target, side, hash),
   removeTileVariant: (target, side, cut, hash) => ipcRenderer.invoke(STAGE_IPC.removeTileVariant, target, side, cut, hash),

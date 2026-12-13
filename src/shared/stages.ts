@@ -466,6 +466,8 @@ export interface StageView {
   heldWhy?: string | null
   /** 흠 12: set when the previews are sheets of every cut (the draft's, else the latest version's layout). */
   frameSheet?: FrameSheet | null
+  /** W66 At1-8: a picture set's directions and cuts (all directions' cuts together). */
+  pictureSetSize?: { directions: number; cuts: number }
   /** 06 부위 only: the parts of the draft (else the latest version), by id, for 「가려진 곳 그리기」 to pick by name. */
   partIds?: string[]
   /** M19: keys turned off that apply to this stage (검사 목록 끝 줄, 확정 안내). Empty when none. */
@@ -498,6 +500,8 @@ export interface AixelStagesApi {
   pickCandidate(target: StageTarget, candidateId: string): Promise<StageResult>
   /** Locks the draft (or the picked candidate) as the next version. `documentHash` is what the person saw. */
   confirmStage(target: StageTarget, documentHash: string, note?: ConfirmNote | null): Promise<StageResult>
+  /** W66 U14 「정리 없이 넘기기」: the confirmed 픽셀 판 becomes the 정리 판 as it is. */
+  skipClean(target: StageTarget): Promise<StageResult>
   /** The answer to 앞이 바뀜 for one input stage. */
   chooseUpstream(target: StageTarget, inputStageId: StageId, choice: UpstreamChoice, pick?: PictureSetPick): Promise<StageResult>
   /**
@@ -582,6 +586,7 @@ export const STAGE_IPC = {
   open: 'stages:open',
   pickCandidate: 'stages:pick-candidate',
   confirm: 'stages:confirm',
+  skipClean: 'stages:skip-clean',
   chooseUpstream: 'stages:choose-upstream',
   setFinish: 'stages:set-finish',
   setTileMotion: 'stages:set-tile-motion',
