@@ -382,10 +382,16 @@ test('M11f 몸 틀 직접 편집: 네발에서 용, 05 → 06, 새 판 받기, �
               await button('받아들이기').click()
             }
             await expect(edit).toBeVisible()
-            const attach = page.getByRole('region', { name: '꺾여서 다시 그릴 부위' }).getByRole('button', { name: '모양 붙여 다시 짓기', exact: true })
-            if (await attach.count() && await attach.isEnabled()) {
-              await attach.click()
-              await expect(page.locator('.motion-status')).toContainText('새 모양을 붙여 그 컷들을 다시 지었습니다.', { timeout: 20000 })
+            const short = page.getByRole('region', { name: '꺾여서 다시 그릴 부위' })
+            if (await short.count()) {
+              const more = short.getByRole('button', { name: '더 보기' })
+              await more.click()
+              const attach = short.getByRole('button', { name: '모양 붙여 다시 짓기', exact: true })
+              if (await attach.isEnabled()) {
+                await attach.click()
+                await expect(page.locator('.motion-status')).toContainText('새 모양을 붙여 그 컷들을 다시 지었습니다.', { timeout: 20000 })
+              }
+              await more.click()
             }
             const review = page.locator('.motion-card').filter({ has: page.getByRole('heading', { name: '그림 검토', exact: true }) })
             const issues = review.locator('.hint-warn + .motion-rig-issues li')

@@ -60,12 +60,26 @@ test('맞는 부위가 없는 동작은 고르는 화면에서 짓기를 막고,
       ...motion, name: '앞발 들고 끄덕이기',
       keys: { c1: { ease: 'step', pose: { 'fl_l_up.raise': 45, 'neck.nod': 10, 'head.nod': 15 } } }
     }, true)
+    await addLibraryMotion(lib, 'quadruped-nod', {
+      ...motion, name: '네발 끄덕이기',
+      keys: { c1: { ease: 'step', pose: { 'neck.nod': 10, 'head.nod': 15 } } }
+    }, true)
+    const bin = join(temp, 'bin')
+    await mkdir(bin)
+    const codex = join(bin, 'codex')
+    const pose = JSON.stringify({ message: JSON.stringify({ ok: true, note: '끄덕이기로 읽힙니다.' }) })
+    await writeFile(codex, `#!/bin/sh
+${drawPoseSheet}
+FAKE_PLAN='${pose}' exec node "${resolve('tests/fixtures/fake-cli.mjs')}" "$@"
+`)
+    await chmod(codex, 0o755)
     const userData = join(temp, 'user')
     await mkdir(userData)
     await writeFile(join(userData, 'stage-settings.json'), JSON.stringify({ pythonPath, agyDraw: false }))
-    const app = await electron.launch({ args: ['.', `--user-data-dir=${userData}`], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
+    const app = await electron.launch({ args: ['.', `--user-data-dir=${userData}`], env: { ...process.env, AIXEL_LIBRARY: lib.root, PATH: `${bin}:${process.env.PATH ?? ''}` } })
     try {
       const page = await app.firstWindow()
+      await page.evaluate(() => localStorage.setItem('aixel.runTool', 'codex'))
       await page.getByRole('button', { name: '쿼터 두발', exact: true }).click()
       // M42: with 06 부위 confirmed, 동작 is at hand on every stage, 04 손질 too.
       await page.locator('.strip-box[title="손질"]').click()
@@ -74,16 +88,49 @@ test('맞는 부위가 없는 동작은 고르는 화면에서 짓기를 막고,
       const picker = page.getByRole('region', { name: '기본 동작으로 만들기' })
       const build = picker.getByRole('button', { name: '이 캐릭터에 짓기' })
       const partial = picker.getByRole('option', { name: /앞발 들고 끄덕이기/ })
-      await partial.click()
-      await expect(partial).toContainText('맞음 2/3 부위')
-      await expect(build).toBeEnabled()
-      // W65b: motions that do not fit this body are folded under 「다른 몸의 동작」, the reason said once above them.
-      await picker.locator('.pick-others > summary').click()
+      const more = picker.locator('.pick-others > summary', { hasText: '더 보기' })
+      const conversion = picker.getByText(/이 몸에 없는 부위 1개.*맞는 부위 2개만 움직입니다/)
       const unmatched = picker.getByRole('option', { name: /앞발 들기/ })
+      const fullMatch = picker.getByRole('option', { name: /네발 끄덕이기/ })
+      await expect(more).toContainText('다른 몸의 동작 3개')
+      await expect(partial).toBeHidden()
+      await expect(unmatched).toBeHidden()
+      await expect(fullMatch).toBeHidden()
+      const preview = picker.locator('.pick-main')
+      const boxes = () => Promise.all([preview.boundingBox(), build.boundingBox(), more.boundingBox()])
+      for (const width of [900, 1440]) {
+        await page.setViewportSize({ width, height: 850 })
+        await more.scrollIntoViewIfNeeded()
+        const before = await boxes()
+        await more.click()
+        await expect(partial).toBeVisible()
+        await expect(fullMatch).toContainText('맞음 2/2 부위')
+        await expect(unmatched).toBeVisible()
+        expect(await boxes()).toEqual(before)
+        await more.click()
+        await expect(partial).toBeHidden()
+        await expect(fullMatch).toBeHidden()
+        await expect(unmatched).toBeHidden()
+        expect(await boxes()).toEqual(before)
+      }
+      await more.click()
       await unmatched.click()
       await expect.soft(unmatched).toContainText('이 몸에는 적용할 수 없음', { timeout: 1200 })
       await expect.soft(picker.locator('.pick-other-group').filter({ has: page.getByRole('option', { name: /앞발 들기/ }) })).toContainText('이 캐릭터에는 이 동작과 맞는 부위가 없습니다.', { timeout: 1200 })
       await expect.soft(build).toBeDisabled({ timeout: 1200 })
+      await partial.click()
+      await expect(partial).toHaveAttribute('aria-selected', 'true')
+      await expect(partial).toContainText('맞음 2/3 부위')
+      await expect(conversion).toBeVisible()
+      await expect(build).toBeEnabled()
+      await more.click()
+      await expect(more).toContainText('다른 몸의 동작 3개 · 고름')
+      await expect(partial).toBeHidden()
+      await expect(conversion).toBeHidden()
+      await build.click()
+      const job = picker.locator('.pick-job').filter({ has: page.locator('strong', { hasText: /^앞발 들고 끄덕이기$/ }) })
+      await expect(job).toContainText('모든 방향 지음', { timeout: 90_000 })
+      await expect(job.getByRole('button', { name: /· 지음$/ })).toHaveText(['기준 방향 · 지음', '오른쪽 위 · 지음'])
     } finally {
       await app.close()
     }

@@ -18,7 +18,10 @@
 .pick-held { display: grid; gap: 4px; }
 .pick-held-line { block-size: 4lh; margin: 0; overflow: hidden; }
 
-/* W65: 기본 동작, 내 동작 · 이 몸에 맞음, and the folded 다른 몸의 동작 inside the fixed-height list. */
+/* Keep the cards in place when opening 더 보기 inside the fixed-height list. */
+.pick-cards { scrollbar-gutter: stable; overflow-anchor: none; }
 .pick-group-title { margin: 4px 0 0; font-weight: 600; font-size: 12px; }
 summary.pick-group-title { cursor: pointer; }
 .pick-others, .pick-other-group { display: grid; gap: 6px; }
+.pick-others > summary { margin: 0; padding-block: 4px 6px; }
+.pick-others > summary .hint { display: block; font-weight: normal; }

@@ -28,25 +28,30 @@ export function pickedName(base: string, motions: readonly { name: string }[]): 
   return freeName(base, motions.map((m) => m.name))
 }
 
-/** W65: the groups of 동작 고르기. 기본 동작 first, then the 내 동작 this body can take; the rest fold under 「다른 몸의 동작」. */
+/** W65: the groups of 동작 고르기. 기본 동작 first, then the 내 동작 made for this body; the rest fold under 「다른 몸의 동작」. */
 export interface PickGroups<T> {
   templates: T[]
   fits: T[]
-  /** Motions this body cannot take, grouped by their reason so each reason is said once. */
-  others: { reason: string; cards: T[] }[]
+  /** Motions from other bodies, grouped by their reason if they cannot be used. */
+  others: { reason: string | null; cards: T[] }[]
   otherCount: number
 }
 
-export function pickGroups<T extends { choice: { kind: 'template' | 'library' }; problem?: string }>(cards: readonly T[]): PickGroups<T> {
-  const templates = cards.filter(({ choice, problem }) => choice.kind === 'template' && !problem)
-  const fits = cards.filter(({ choice, problem }) => choice.kind === 'library' && !problem)
-  const others = new Map<string, T[]>()
-  for (const card of cards) if (card.problem) others.set(card.problem, [...others.get(card.problem) ?? [], card])
-  return {
-    templates, fits,
-    others: [...others].map(([reason, list]) => ({ reason, cards: list })),
-    otherCount: cards.filter(({ problem }) => problem).length
+export function pickGroups<T extends { choice: { kind: 'template' | 'library' }; otherBody: boolean; problem?: string }>(cards: readonly T[]): PickGroups<T> {
+  const templates: T[] = []
+  const fits: T[] = []
+  const others = new Map<string | null, T[]>()
+  let otherCount = 0
+  for (const card of cards) {
+    if (card.otherBody || card.problem) {
+      const reason = card.problem ?? null
+      others.set(reason, [...others.get(reason) ?? [], card])
+      otherCount++
+    } else {
+      (card.choice.kind === 'template' ? templates : fits).push(card)
+    }
   }
+  return { templates, fits, others: [...others].map(([reason, list]) => ({ reason, cards: list })), otherCount }
 }
 
 export const PICK_AI_LINE = '자세 그림은 앱이 짓고, 컷은 고른 모델이 그립니다.'

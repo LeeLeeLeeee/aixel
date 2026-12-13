@@ -5,7 +5,7 @@ import { join, resolve } from 'node:path'
 import { openAsset, saveAssetMeta } from '../../src/core/asset'
 import { hashJson } from '../../src/core/hash'
 import { createLibrary, openLibrary, type Library } from '../../src/core/library'
-import { actLibraryDoc, openLibraryDoc, startMotion } from '../../src/core/mannequinLibrary'
+import { actLibraryDoc, addLibraryMotion, openLibraryDoc, startMotion } from '../../src/core/mannequinLibrary'
 import { registerBuiltinMethods } from '../../src/core/methods'
 import type { PixelDocument, RigPartLayer } from '../../src/core/methods/pixel/document'
 import { rigDrawOrder } from '../../src/core/methods/pixel/render'
@@ -69,6 +69,70 @@ const rigIn = (doc: PixelDocument): { layer: RigPartLayer; index: number } => {
   const index = doc.layers.findIndex((l) => l.kind === 'rig-part')
   return { layer: doc.layers[index] as RigPartLayer, index }
 }
+
+test('W73b 짧은 모양과 할 일은 두 동작 방식에서 같은 자리에 열린다', async () => {
+  registerBuiltinMethods()
+  const temp = await mkdtemp(join(tmpdir(), 'aixel-e2e-w73b-shapes-'))
+  try {
+    const lib = await createLibrary(join(temp, 'lib'), '짧은 모양 시험')
+    const assetId = await character(lib)
+    const { id: motionId } = await addLibraryMotion(lib, 'reach', {
+      kind: 'motion', name: '팔 뻗기', template: 'humanoid', templateVersion: 1,
+      cuts: [{ id: 'c1', label: '팔 뻗기', ms: 100 }], loop: false, travel: 0, hit: null,
+      keys: { c1: { ease: 'step', pose: { ...STRIDE, 'arm_r_up.spread': 60, 'arm_l_up.spread': 60 } } }
+    }, true)
+    for (const [name, picture] of [['옛 동작', 'parts'], ['새 동작', 'drawn']] as const) {
+      await createModelMotion({ root: lib.root, assetId }, { name, motionId, picture }, { resourceRoot: process.cwd(), pythonPath })
+    }
+    const userData = join(temp, 'user')
+    await mkdir(userData)
+    await writeFile(join(userData, 'stage-settings.json'), JSON.stringify({ pythonPath, agyDraw: false }))
+    const app = await electron.launch({ args: ['.', `--user-data-dir=${userData}`], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
+    try {
+      const page = await app.firstWindow()
+      await page.getByRole('button', { name: '모형 두발', exact: true }).click()
+      await page.getByRole('button', { name: '동작', exact: true }).first().click()
+      const tabs = page.getByRole('navigation', { name: '동작 목록' })
+      const short = page.getByRole('region', { name: '꺾여서 다시 그릴 부위' })
+      const more = short.getByRole('button', { name: '더 보기' })
+      const attach = short.getByRole('button', { name: '모양 붙여 다시 짓기' })
+      const draw = short.getByRole('button', { name: 'AI가 먼저 그리기' })
+      const preview = page.locator('.motion-pictures').first()
+      const todo = page.getByRole('region', { name: '할 일' })
+        .getByRole('listitem').filter({ has: page.locator('.todo-group-title', { hasText: /^꺾여서 다시 그릴 부위$/ }) })
+        .getByRole('button', { name: /컷을 지은 뒤 새 모양 붙이기/ })
+      for (const [name, width] of [['옛 동작', 1440], ['새 동작', 900]] as const) {
+        await page.setViewportSize({ width, height: 850 })
+        await tabs.getByRole('button', { name: new RegExp(`^${name}(?: |$)`) }).click()
+        await expect(more).toBeVisible()
+        await expect(page.getByText('리그 자세 값 보기', { exact: true })).toHaveCount(0)
+        await expect(attach).toBeHidden()
+        await expect(draw).toBeHidden()
+        await more.scrollIntoViewIfNeeded()
+        const boxes = () => Promise.all([preview.boundingBox(), more.boundingBox()])
+        const before = await boxes()
+        await more.click()
+        await expect(attach).toBeVisible()
+        await expect(draw).toBeVisible()
+        expect(await boxes()).toEqual(before)
+        await page.keyboard.press('Escape')
+        await expect(attach).toBeHidden()
+        expect(await boxes()).toEqual(before)
+        for (const _ of [1, 2]) {
+          await todo.click()
+          await expect(short.locator('li[data-todo]:focus')).toBeVisible()
+          await expect(attach).toBeVisible()
+          await page.keyboard.press('Escape')
+          await expect(attach).toBeHidden()
+        }
+      }
+    } finally {
+      await app.close()
+    }
+  } finally {
+    await rm(temp, { recursive: true, force: true })
+  }
+})
 
 test('M10d 모형 동작: 계획, 짓기, 그림 검토, 새 판 여섯 가지, 손으로 놓은 컷', async () => {
   test.setTimeout(1_200_000)

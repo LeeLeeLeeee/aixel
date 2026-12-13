@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import type { CharacterTodo, TodoFocus } from '../../shared/characterTodos'
 import { CharacterTodos, useCharacterTodos } from './CharacterTodos'
 import { failureWords, rigPlanFailureWords } from './todoRows'
@@ -546,6 +546,12 @@ function MotionDetail({
       (kind === 'shape' ? anchors.find((anchor) => anchor.dataset.todo === 'plan') : undefined)
     if (!node) return
     handledTodo.current = todoFocus
+    const shortShapes = node.closest('.motion-short-pop')
+    if (shortShapes && !shortShapes.matches(':popover-open')) {
+      const more = shortShapes.parentElement?.querySelector<HTMLButtonElement>('button[popovertarget]')
+      more?.scrollIntoView({ block: 'nearest' })
+      more?.click()
+    }
     node.focus({ preventScroll: true })
     node.scrollIntoView({ block: 'nearest' })
   }, [todoFocus, view])
@@ -882,8 +888,7 @@ function MotionDetail({
                   </div>
                 ) : null}
                 {view.model ? <ModelPlanTable plan={currentPlan} notes={view.model.cutNotes} /> : <PlanTable plan={currentPlan} reference={view.planReference} onChange={setPlan} />}
-                {view.model ? <details><summary>리그 자세 값 보기</summary><pre className="motion-rig-json">{JSON.stringify(currentPlan.rig, null, 2)}</pre></details>
-                  : currentPlan.kind === 'rig' && currentPlan.rig ? <>
+                {!view.model && currentPlan.kind === 'rig' && currentPlan.rig ? <>
                     <RigPlanEditor rig={currentPlan.rig} bones={view.planBones ?? []} onChange={editRig} />
                     <details><summary>리그 자세 직접 입력</summary>
                       <label>리그 자세<textarea className="input" rows={8} spellCheck={false} value={rigText ?? JSON.stringify(currentPlan.rig, null, 2)} onChange={(e) => setRigText(e.target.value)} /></label>
@@ -1498,6 +1503,7 @@ function ShortShapesCard({ view, pick, why, onAttach, onDraw }: {
   onAttach: () => Promise<void>
   onDraw: (parts: string[]) => Promise<void>
 }) {
+  const moreId = useId()
   const shapes = view.model?.shapes ?? []
   const parts = [...new Set(shapes.map((shape) => shape.shapeId.split('.')[0]))]
   const attachWhy = why
@@ -1507,29 +1513,34 @@ function ShortShapesCard({ view, pick, why, onAttach, onDraw }: {
     !shape.made ? '아직 만들지 않음 · 처음 그림을 미리 보여 줍니다' : `${shape.touched ? '그림 손질함' : '처음 그림'} · ${shape.attached ? '모든 컷에 붙임' : '아직 붙이지 않은 컷이 있음'}`
   return (
     <section className="motion-card" aria-label="꺾여서 다시 그릴 부위">
-      <h2>꺾여서 다시 그릴 부위 {shapes.length}개</h2>
-      <p className="hint">모형에서 짧아 보이거나 다른 면이 보이는 부위입니다. 묶음마다 모양 하나를 기준 자세 방향으로 그리고, 그 묶음의 컷이 같이 씁니다. 짓기가 컷마다 뼈 각도만큼 돌리고 아래 부위를 짧아진 끝에 붙입니다.</p>
-      <ol className="motion-short-list">
-        {shapes.map((shape) => (
-          <li key={shape.key} data-todo={`shape:${shape.key}`} tabIndex={-1}>
-            <p><strong>{shape.label}</strong> · 컷 {shape.cuts.join(', ')} · {state(shape)}</p>
-            <div className="motion-short-pictures">
-              <figure><img src={shape.guide} alt={`${shape.label} 가이드 1배`} className="pixel" /><figcaption>가이드 1배</figcaption></figure>
-              <figure><img src={shape.guide4x} alt={`${shape.label} 가이드 4배`} className="pixel" /><figcaption>가이드 4배</figcaption></figure>
-              <figure><img src={shape.shape4x} alt={`${shape.label} 모양 4배`} className="pixel" /><figcaption>{shape.made ? '지금 모양 4배' : '처음 그림 4배'}</figcaption></figure>
-            </div>
-          </li>
-        ))}
-      </ol>
       <div className="motion-actions">
-        <button type="button" className="btn" disabled={attachWhy !== null} aria-describedby="motion-short-why" onClick={() => void onAttach()}>모양 붙여 다시 짓기</button>
+        <h2>꺾여서 다시 그릴 부위 {shapes.length}개</h2>
+        <button type="button" className="btn btn-sm" popoverTarget={moreId}>더 보기</button>
       </div>
-      <p className="hint">「AI가 먼저 그리기」는 고른 모델이 가이드 위에 모양을 칠합니다. 받아들이면 그 컷들을 다시 짓고, 그다음 편집기에서 손질합니다.</p>
-      <RunChoiceFields pick={pick} />
-      <div className="motion-actions">
-        <button type="button" className="btn" disabled={drawWhy !== null} aria-describedby="motion-short-why" onClick={() => void onDraw(parts)}>AI가 먼저 그리기</button>
+      <div id={moreId} className="motion-short-pop" popover="auto" role="group" aria-label="짧은 모양 보정">
+        <p className="hint">모형에서 짧아 보이거나 다른 면이 보이는 부위입니다. 묶음마다 모양 하나를 기준 자세 방향으로 그리고, 그 묶음의 컷이 같이 씁니다. 짓기가 컷마다 뼈 각도만큼 돌리고 아래 부위를 짧아진 끝에 붙입니다.</p>
+        <ol className="motion-short-list">
+          {shapes.map((shape) => (
+            <li key={shape.key} data-todo={`shape:${shape.key}`} tabIndex={-1}>
+              <p><strong>{shape.label}</strong> · 컷 {shape.cuts.join(', ')} · {state(shape)}</p>
+              <div className="motion-short-pictures">
+                <figure><img src={shape.guide} alt={`${shape.label} 가이드 1배`} className="pixel" /><figcaption>가이드 1배</figcaption></figure>
+                <figure><img src={shape.guide4x} alt={`${shape.label} 가이드 4배`} className="pixel" /><figcaption>가이드 4배</figcaption></figure>
+                <figure><img src={shape.shape4x} alt={`${shape.label} 모양 4배`} className="pixel" /><figcaption>{shape.made ? '지금 모양 4배' : '처음 그림 4배'}</figcaption></figure>
+              </div>
+            </li>
+          ))}
+        </ol>
+        <div className="motion-actions">
+          <button type="button" className="btn" disabled={attachWhy !== null} aria-describedby="motion-short-why" onClick={() => void onAttach()}>모양 붙여 다시 짓기</button>
+        </div>
+        <p className="hint">「AI가 먼저 그리기」는 고른 모델이 가이드 위에 모양을 칠합니다. 받아들이면 그 컷들을 다시 짓고, 그다음 편집기에서 손질합니다.</p>
+        <RunChoiceFields pick={pick} />
+        <div className="motion-actions">
+          <button type="button" className="btn" disabled={drawWhy !== null} aria-describedby="motion-short-why" onClick={() => void onDraw(parts)}>AI가 먼저 그리기</button>
+        </div>
+        <p id="motion-short-why" className="hint hint-warn why-slot">{drawWhy ?? ''}</p>
       </div>
-      <p id="motion-short-why" className="hint hint-warn why-slot">{drawWhy ?? ''}</p>
     </section>
   )
 }

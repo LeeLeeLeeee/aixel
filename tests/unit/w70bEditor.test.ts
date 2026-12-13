@@ -66,17 +66,30 @@ function motionView(): EditorView {
 }
 
 describe('W70b 28·29번: the cut strip', () => {
+  const cutActions = ['복제', '삭제', '← 앞으로', '뒤로 →', '빈 컷 추가']
   const markup = renderToStaticMarkup(createElement(Timeline, {
     view: motionView(), checked: [], onChecked: vi.fn(), act: vi.fn(), onNote: vi.fn(), onRedoCuts: vi.fn(), aiCuts: null
   }))
 
-  it('says the plan reason once for the five cut buttons, and the restore reason beside 이 컷 되돌리기', () => {
+  it('shows the fixed motion plan reason in place of the five cut buttons', () => {
+    for (const name of cutActions) expect(button(markup, name)).toBe('')
     const whys = [...markup.matchAll(/class="dim-text ed-tl-why"[^>]*>([^<]*)</g)].map((m) => m[1])
     expect(whys).toEqual([
-      '복제·삭제·옮기기·빈 컷 추가 · 캐릭터 동작의 컷 수와 순서는 동작 화면의 컷 계획을 따릅니다',
+      '캐릭터 동작의 컷 수와 순서는 동작 화면의 컷 계획을 따릅니다',
       '이 컷의 칸과 시간이 지은 그대로입니다',
       '컷 오른쪽 위 네모로 고르세요'
     ])
+    expect(button(markup, '이 컷 되돌리기')).toContain('disabled')
+  })
+
+  it('keeps the five cut buttons when the plan does not fix the motion cuts', () => {
+    const editable = renderToStaticMarkup(createElement(Timeline, {
+      view: { ...motionView(), rig: null }, checked: [], onChecked: vi.fn(), act: vi.fn(), onNote: vi.fn(), onRedoCuts: vi.fn(), aiCuts: null
+    }))
+    for (const name of cutActions) {
+      expect(button(editable, name)).toContain(`>${name}</button>`)
+      expect(button(editable, name)).not.toContain('disabled')
+    }
   })
 
   it('names the small picture’s play 1배 재생, apart from the bottom bar’s 재생', () => {

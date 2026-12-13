@@ -4,7 +4,7 @@
  * slide a template's values, try one cut, and build it on every drawn direction with one press.
  */
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { samePlan } from '../../shared/bodyPlan'
+import { sameBody } from '../../shared/bodyPlan'
 import { motionForBody, motionGround, motionPose } from '../../shared/bodyMotion'
 import { cameraFor, guideRgba, partMask, posedModel, toScreen, type PosedModel } from '../../shared/mannequinModel'
 import type { MannequinFit } from '../../shared/mannequin'
@@ -44,11 +44,10 @@ interface Card {
   kind: string
   doc: MotionDoc
   parts: ReturnType<typeof matchedParts>
+  otherBody: boolean
   problem?: string
   template: MotionTemplate | null
 }
-
-const fewPartsFit = ({ parts }: Card): boolean => parts.match * 2 < parts.total
 
 const messageOf = (error: unknown): string =>
   (error instanceof Error ? error.message : String(error)).replace(/^Error invoking remote method '[^']*': (?:\w*Error: )?/, '')
@@ -203,15 +202,16 @@ export function MotionPicker({ root, assetId, pick, motions, runs, onStage, onOp
     return [
       ...templates.map((template): Card => {
         const doc = templateMotion(template, values[template.id] ?? defaultValues(template, weapon), basis)
-        return { choice: { kind: 'template', id: template.id }, title: template.label, kind: `기본 동작 ${template.version}판`, doc, parts: matchedParts(doc, fit), template }
+        return { choice: { kind: 'template', id: template.id }, title: template.label, kind: `기본 동작 ${template.version}판`, doc, parts: matchedParts(doc, fit), otherBody: false, template }
       }),
       ...pick.options.map((option): Card => ({
         choice: { kind: 'library', id: option.id }, title: option.name, kind: libraryCardLine(option),
-        doc: option.doc, parts: matchedParts(option.doc, fit), problem: option.problem, template: null
+        doc: option.doc, parts: matchedParts(option.doc, fit), otherBody: !sameBody(option.doc, fit), problem: option.problem, template: null
       }))
     ]
   }, [fit, templates, values, pick.options, weapon])
-  const card = cards.find((c) => sameChoice(choice, c.choice)) ?? cards.find((c) => !c.problem && !fewPartsFit(c)) ?? null
+  const groups = pickGroups(cards)
+  const card = cards.find((c) => sameChoice(choice, c.choice)) ?? groups.templates[0] ?? groups.fits[0] ?? null
   const doc = card?.doc ?? null
   const count = doc?.cuts.length ?? 0
   const cut = Math.min(cutIndex, Math.max(0, count - 1))
@@ -336,7 +336,7 @@ export function MotionPicker({ root, assetId, pick, motions, runs, onStage, onOp
   }, [newestDraft, cards])
 
   const pickCard = (next: Card): void => {
-    if (next.problem || fewPartsFit(next)) setOthersOpen(true)
+    if (next.problem || next.otherBody) setOthersOpen(true)
     setChoice(next.choice)
     setNameOverride(null)
     setCutIndex(0)
@@ -361,7 +361,8 @@ export function MotionPicker({ root, assetId, pick, motions, runs, onStage, onOp
   }
 
   // M12d 이어서: a body with no 동작 틀 (게) gets its motions from the library's default motions; say where.
-  const none = '고를 동작이 없습니다. 라이브러리 「몸, 자세, 동작」에서 이 몸 틀의 기본 동작을 골라 「기본 동작에서 시작」을 누르고 판을 확정하면 여기에 나옵니다.'
+  const none = groups.otherCount ? '「더 보기」에서 동작을 골라 주세요.'
+    : '고를 동작이 없습니다. 라이브러리 「몸, 자세, 동작」에서 이 몸 틀의 기본 동작을 골라 「기본 동작에서 시작」을 누르고 판을 확정하면 여기에 나옵니다.'
   const buildWhy = pick.why ?? card?.problem ?? (busy ? `${busy} 중입니다…` : !card ? none
     : !name.trim() ? '만들 동작 이름을 적어 주세요.'
       : job?.running ? '이 동작을 짓는 중입니다.'
@@ -374,13 +375,10 @@ export function MotionPicker({ root, assetId, pick, motions, runs, onStage, onOp
   const travelCells = doc && fit ? Math.round(doc.travel * fit.scale * 10) / 10 : 0
   const total = doc ? motionLength(doc.cuts) : 0
 
-  const groups = pickGroups(cards)
-  const fitting = groups.fits.filter((c) => !fewPartsFit(c))
-  const partial = groups.fits.filter(fewPartsFit)
-  const otherCount = groups.otherCount + partial.length
-  const others = partial.length ? [...groups.others, { reason: '움직이는 부위의 절반 미만이 이 몸에 있습니다.', cards: partial }] : groups.others
+  const { fits, others, otherCount } = groups
   const triedGroups = groupIssues(tried?.issues ?? [], doc?.cuts ?? [])
   const missing = card && !card.problem ? card.parts.missing : []
+  const otherPicked = card && (card.problem || card.otherBody)
   const cardButton = (c: Card): React.JSX.Element => {
     const on = card ? sameChoice(card.choice, c.choice) : false
     const key = `${c.choice.kind}:${c.choice.id}`
@@ -393,7 +391,7 @@ export function MotionPicker({ root, assetId, pick, motions, runs, onStage, onOp
           <span className="hint">{c.kind}</span>
           <span className="hint">
             {/* The reason is said once above the folded group's cards. */}
-            {c.problem ? '이 몸에는 적용할 수 없음' : fit && samePlan(c.doc, fit) ? '이 몸의 동작' : `맞음 ${c.parts.match}/${c.parts.total} 부위`}
+            {c.problem ? '이 몸에는 적용할 수 없음' : !c.otherBody ? '이 몸의 동작' : `맞음 ${c.parts.match}/${c.parts.total} 부위`}
             {!c.problem && ` · ${c.doc.cuts.length}컷 · ${seconds(motionLength(c.doc.cuts))}`}
           </span>
           <span className={on ? 'motion-picked' : 'motion-picked motion-unpicked'} aria-hidden="true">고름</span>
@@ -422,15 +420,18 @@ export function MotionPicker({ root, assetId, pick, motions, runs, onStage, onOp
         <div className="pick-cards" role="listbox" aria-label="고를 동작">
           {groups.templates.length ? <p className="pick-group-title">기본 동작</p> : null}
           {groups.templates.map(cardButton)}
-          {fitting.length ? <p className="pick-group-title">내 동작 · 이 몸에 맞음</p> : null}
-          {fitting.map(cardButton)}
+          {fits.length ? <p className="pick-group-title">내 동작 · 이 몸에 맞음</p> : null}
+          {fits.map(cardButton)}
           {pick.options.length === 0 ? <p className="hint">라이브러리에서 확정한 내 동작이 여기에 함께 나옵니다.</p> : null}
-          {otherCount ? (
+          {otherCount || missing.length ? (
             <details className="pick-others" open={othersOpen} onToggle={(event) => setOthersOpen(event.currentTarget.open)}>
-              <summary className="pick-group-title">다른 몸의 동작 {otherCount}개 · {othersOpen ? '접기' : '보기'}</summary>
+              <summary className="pick-group-title">더 보기 <span className="hint">{otherCount ? `다른 몸의 동작 ${otherCount}개${otherPicked ? ' · 고름' : ''}` : '동작을 옮기는 규칙'}</span></summary>
+              {card && missing.length > 0 ? (
+                <p className="hint">이 몸에 없는 부위 {missing.length}개({missing.slice(0, 4).join(', ')}{missing.length > 4 ? ' 등' : ''})는 움직이지 않습니다. 맞는 부위 {card.parts.match}개만 움직입니다.</p>
+              ) : null}
               {others.map(({ reason, cards: list }) => (
-                <div key={reason} className="pick-other-group">
-                  <p className="hint">{reason}</p>
+                <div key={reason ?? 'transferable'} className="pick-other-group">
+                  {reason ? <p className="hint">{reason}</p> : null}
                   {list.map(cardButton)}
                 </div>
               ))}
@@ -512,9 +513,6 @@ export function MotionPicker({ root, assetId, pick, motions, runs, onStage, onOp
           </div>
         </div>
         <div className="pick-controls">
-          <p className="hint pick-slot">{card && missing.length > 0
-            ? `이 몸에 없는 부위 ${missing.length}개(${missing.slice(0, 4).join(', ')}${missing.length > 4 ? ' 등' : ''})는 움직이지 않습니다. 맞는 부위 ${card.parts.match}개만 움직입니다.`
-            : ''}</p>
           {card?.template ? (
             <fieldset className="pick-values" disabled={busy !== null}>
               <legend>고르는 값 · 그림의 점을 끌어도 바뀝니다</legend>

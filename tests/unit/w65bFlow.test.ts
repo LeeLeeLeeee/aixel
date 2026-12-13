@@ -63,13 +63,16 @@ describe('W65b 동작 고르기: 이 몸에 안 맞는 동작은 「다른 몸�
   })
 
   it('기본 동작, 이 몸에 맞는 내 동작, 다른 몸의 동작(까닭마다 한 번)으로 나눈다', () => {
-    const card = (kind: 'template' | 'library', id: string, problem?: string) => ({ choice: { kind, id }, problem })
+    const card = (kind: 'template' | 'library', id: string, otherBody = false, problem?: string) => ({ choice: { kind, id }, otherBody, problem })
     const why = '이 몸에는 두 마디 사슬 오른 팔이 없습니다'
-    const groups = pickGroups([card('template', 'walk'), card('library', 'a'), card('library', 'b', why), card('library', 'c', why), card('library', 'd', '다른 까닭')])
+    const groups = pickGroups([
+      card('template', 'walk'), card('library', 'a'), card('library', 'b', true, why),
+      card('library', 'c', true, why), card('library', 'd', true, '다른 까닭'), card('library', 'e', true)
+    ])
     expect(groups.templates.map(({ choice }) => choice.id)).toEqual(['walk'])
     expect(groups.fits.map(({ choice }) => choice.id)).toEqual(['a'])
-    expect(groups.otherCount).toBe(3)
-    expect(groups.others.map(({ reason, cards }) => [reason, cards.map(({ choice }) => choice.id)])).toEqual([[why, ['b', 'c']], ['다른 까닭', ['d']]])
+    expect(groups.otherCount).toBe(4)
+    expect(groups.others.map(({ reason, cards }) => [reason, cards.map(({ choice }) => choice.id)])).toEqual([[why, ['b', 'c']], ['다른 까닭', ['d']], [null, ['e']]])
   })
 })
 
