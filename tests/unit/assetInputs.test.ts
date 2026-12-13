@@ -138,6 +138,14 @@ async function convertTerrain(asset: AssetHandle, expectedColor: string, oldColo
 }
 
 describe('M6b 에셋 입력 연결 (약속 3-5절)', () => {
+  it('그림 세트 폴더에 set.json이 없으면 폴더 구성과 PNG 한 장 가져오기를 알려 준다', async () => {
+    const lib = await tempLibrary()
+    const folder = await tempDir()
+    await expect(importPictureSet(lib, folder, { kind: 'character' })).rejects.toThrow(
+      '고른 폴더에 set.json이 없습니다. 그림 세트 폴더는 set.json과 컷 PNG를 담아야 합니다. PNG 한 장이면 「PNG 한 장 고르기」를 쓰세요.'
+    )
+  })
+
   it('확정한 닫힌 문의 마무리 그림으로 열린 문 시안을 만들고 고른 판을 기록한다', async () => {
     const lib = await tempLibrary()
     const makeProp = (name: string, assetInputs: AssetInputChoice[] = [], propPalette?: InputVersionRef) => createKindAsset({

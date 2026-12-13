@@ -347,8 +347,8 @@ describe('runner: one run, one AI draft', () => {
     await runner.cancel(waiting.run.runId)
   })
 
-  it('runs two AI jobs and one app script independently, with FIFO waits for each', async () => {
-    const [first, second, third, script] = await Promise.all([setup(), setup(), setup(), setup()])
+  it('runs five AI jobs and one app script independently, with FIFO waits for each', async () => {
+    const [script, ...aiAssets] = await Promise.all(Array.from({ length: 7 }, () => setup()))
     const draft = (await script.stage.readDraft()).document
     const worker = { type: 'app', job: 'script', name: '시험 스크립트' } as const
     const bridge: StageBridge = {
@@ -378,9 +378,10 @@ describe('runner: one run, one AI draft', () => {
     }
     const check = (question: string) => start(request(script, 'codex', null, { kind: 'check', question }))
     try {
-      const ai1 = await start(request(first, 'claude', null))
-      const ai2 = await start(request(second, 'codex', null))
-      const ai3 = await start(request(third, 'codex', null))
+      const aiRuns = []
+      for (const [index, asset] of aiAssets.entries()) {
+        aiRuns.push(await start(request(asset, index === 0 ? 'claude' : 'codex', null)))
+      }
       const app1 = await check('hold')
       expect(app1).toMatchObject({ state: 'running', worker })
       const app2 = await check('next')
@@ -393,9 +394,8 @@ describe('runner: one run, one AI draft', () => {
       const started = changes.filter((run) => run.state === 'running').map((run) => run.runId)
       expect(started.indexOf(app2.runId)).toBeGreaterThan(-1)
       expect(started.indexOf(app2.runId)).toBeLessThan(started.indexOf(app3.runId))
-      expect(runner.get(ai1.runId)?.state).toBe('running')
-      expect(runner.get(ai2.runId)?.state).toBe('running')
-      expect(runner.get(ai3.runId)).toMatchObject({ state: 'queued', ahead: 0 })
+      expect(aiRuns.slice(0, 5).map(({ runId }) => runner.get(runId)?.state)).toEqual(Array(5).fill('running'))
+      expect(runner.get(aiRuns[5].runId)).toMatchObject({ state: 'queued', ahead: 0 })
     } finally {
       for (const id of ids.reverse()) {
         const state = runner.get(id)?.state

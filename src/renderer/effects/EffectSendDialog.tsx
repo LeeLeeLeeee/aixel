@@ -222,7 +222,7 @@ export function EffectSendDialog({ root, setId, title, entries, defaultGameId, s
     <h3>보낸 뒤 할 일</h3>
     {setId ? <p>game-workbench에서 묶음을 가져온 뒤 스킬 화면에서 「묶음 붙이기」를 누릅니다.</p> : <EffectSendNext showInstall={!Object.values(outcomes).some(({ state }) => state === 'sent')} again={!!rows?.length && rows.every((row) => row.sentBefore)} />}
     {Object.values(outcomes).some(({ state }) => state === 'sent') ? <p role="status">{SENT_SUCCESS}</p> : null}
-    {justSent ? <p role="status">묶음을 보냈습니다. {SENT_SUCCESS}</p>
+    {justSent ? <p role="status">묶음을 {SENT_SUCCESS}</p>
       : setId && setSent ? <p className="hint" data-testid="set-sent-before">묶음 {setSentText(setSent)} · 다시 보내면 {setSent.exportVersion + 1}번째가 됩니다.</p> : null}
     <div className="effect-send-actions">
       <button type="button" className="btn" disabled={busy} onClick={onClose}>{done || (rows && !sendCount) ? '닫기' : '취소'}</button>

@@ -4,13 +4,13 @@
  */
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { AssetRow } from '../../shared/api'
-import { PATH_USES, PATH_USE_LABELS, PATH_USE_MEANINGS, simplifyStroke, type PathRef, type PathUse, type TimedPoint } from '../../shared/effects/paths'
+import { PATH_USES, PATH_USE_LABELS, PATH_USE_MEANINGS, shapePointInside, simplifyStroke, type PathRef, type PathUse, type TimedPoint } from '../../shared/effects/paths'
 import type { PathAttached, PathEditorProps, PathTarget, TipTrack } from '../../shared/effectPaths'
 import type { EffectSetSummary } from '../../shared/effectSets'
 import type { StageCharacter, StageMotion } from '../../shared/effectStage'
 import { TopBar } from '../common/TopBar'
 import {
-  headAt, isTimed, motionCutAt, movePoint, nearestPoint, newWork, pathLength, retimeWork, reverseWork, SHAPE_SIZES, stampPoint,
+  clampShapePoint, headAt, isTimed, motionCutAt, movePoint, nearestPoint, newWork, pathLength, retimeWork, reverseWork, SHAPE_SIZES, stampPoint,
   stampTime, timingLine, workFromPath, workToDraft, type DrawMethod, type PathWork
 } from './pathDraft'
 import { cutStartMs } from './previewScene'
@@ -83,7 +83,7 @@ export function PathEditor({ root, open, use, target, backdrop, onAttached, onCl
   const [message, setMessage] = useState('')
   const canvas = useRef<HTMLCanvasElement>(null)
   const images = useRef(new Map<string, HTMLImageElement>())
-  const drag = useRef<{ kind: 'draw'; start: number; samples: TimedPoint[] } | { kind: 'move'; index: number } | null>(null)
+  const drag = useRef<{ kind: 'draw'; start: number; samples: TimedPoint[]; clipped: boolean } | { kind: 'move'; index: number } | null>(null)
 
   const timed = isTimed(work.use)
   const length = pathLength(work.points)
@@ -205,11 +205,17 @@ export function PathEditor({ root, open, use, target, backdrop, onAttached, onCl
   }, [timed, motion, work.canvas])
   const flip = timed && work.facing === 'left' ? -1 : 1
   const toScreen = (p: { x: number; y: number }): { x: number; y: number } => ({ x: view.ox + p.x * flip * view.zoom, y: view.oy + p.y * view.zoom })
-  const toCell = (event: React.PointerEvent<HTMLCanvasElement>): { x: number; y: number } => {
+  const toCell = (event: React.PointerEvent<HTMLCanvasElement>) => {
     const box = event.currentTarget.getBoundingClientRect()
     const sx = (event.clientX - box.left) * (VIEW_W / box.width)
     const sy = (event.clientY - box.top) * (VIEW_H / box.height)
-    return { x: Math.round((sx - view.ox) / view.zoom) * flip || 0, y: Math.round((sy - view.oy) / view.zoom) }
+    const x = (sx - view.ox) / view.zoom
+    const y = (sy - view.oy) / view.zoom
+    if (timed) return { at: { x: Math.round(x) * flip || 0, y: Math.round(y) }, clipped: false }
+    return {
+      at: clampShapePoint({ x: Math.round(x), y: Math.round(y) }, work.canvas),
+      clipped: !shapePointInside({ x, y }, work.canvas)
+    }
   }
 
   const shownT = Math.min(t, sceneLength)
@@ -275,9 +281,11 @@ export function PathEditor({ root, open, use, target, backdrop, onAttached, onCl
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [work, shownT, motion, under, view, flip, method, moving, timed, cut, playing])
 
+  const canvasHint = '캔버스 안에만 찍힙니다'
   const onDown = (event: React.PointerEvent<HTMLCanvasElement>): void => {
     if (busy) return
-    const at = toCell(event)
+    const { at, clipped } = toCell(event)
+    if (!timed) setMessage(clipped ? canvasHint : '')
     if (moving || (method === 'stamp' && timed)) {
       const index = nearestPoint(work.points, at, 4 / Math.min(1, view.zoom / 4))
       if (index !== null && (moving || work.points[index].tMs === stampTime(durations, work.startCut, shownT))) {
@@ -289,22 +297,28 @@ export function PathEditor({ root, open, use, target, backdrop, onAttached, onCl
     }
     if (moving) return
     if (method === 'stamp') {
-      if (!timed) return setWork(stampPoint(work, at, 0))
+      if (!timed) {
+        setWork(stampPoint(work, at, 0))
+        if (clipped) setMessage(canvasHint)
+        return
+      }
       const stamp = stampTime(durations, work.startCut, shownT)
       setWork(stampPoint(work, at, stamp))
       step(1)
       return
     }
     if (method !== 'drag') return
-    drag.current = { kind: 'draw', start: performance.now(), samples: [{ ...at, tMs: 0 }] }
+    drag.current = { kind: 'draw', start: performance.now(), samples: [{ ...at, tMs: 0 }], clipped }
     event.currentTarget.setPointerCapture(event.pointerId)
     if (timed) { setT(0); setPlaying(true) }
   }
   const onMove = (event: React.PointerEvent<HTMLCanvasElement>): void => {
     const d = drag.current
     if (!d) return
-    const at = toCell(event)
+    const { at, clipped } = toCell(event)
+    if (clipped) setMessage(canvasHint)
     if (d.kind === 'move') { setWorkState((w) => movePoint(w, d.index, at)); return }
+    d.clipped ||= clipped
     const tMs = Math.round((performance.now() - d.start) * (timed ? speed : 1))
     d.samples.push({ ...at, tMs })
     setT(timed ? tMs : 0)
@@ -315,8 +329,9 @@ export function PathEditor({ root, open, use, target, backdrop, onAttached, onCl
     if (!d || d.kind === 'move') return
     setPlaying(false)
     const result = simplifyStroke(d.samples)
-    if (!result.ok) { setMessage(result.message); setT(0); return }
+    if (!result.ok) { setMessage(d.clipped ? `${canvasHint} · ${result.message}` : result.message); setT(0); return }
     setWork({ ...work, points: timed ? result.value : result.value.map((p, i) => ({ ...p, tMs: i })) })
+    if (d.clipped) setMessage(canvasHint)
     setT(0)
   }
 
@@ -341,6 +356,13 @@ export function PathEditor({ root, open, use, target, backdrop, onAttached, onCl
     setWork({ ...work, use: next, meaning, points: keep ? work.points : [] })
     if (!isTimed(next) && method === 'tip') setMethod('drag')
   }
+  const resizeShape = (size: number): void => {
+    const canvas = { width: size, height: size }
+    const clipped = work.points.some((point) => !shapePointInside(point, canvas))
+    const points = clipped ? work.points.map((point) => ({ ...point, ...clampShapePoint(point, canvas) })) : work.points
+    setWork({ ...work, canvas, points })
+    if (clipped) setMessage('캔버스 밖의 점을 테두리로 옮겼습니다.')
+  }
   const followTip = (): void => {
     if (!tip?.ok) return
     const found = tip.tips.find((x) => x.boneId === tipBone) ?? tip.tips[0]
@@ -357,8 +379,8 @@ export function PathEditor({ root, open, use, target, backdrop, onAttached, onCl
 
   /** 저장할 것이 있으면 새 판으로 저장하고 그 판을 돌려줍니다. */
   async function ensureSaved(): Promise<PathRef | null> {
-    if (base && !dirty) return { pathId: base.pathId, revision: base.latest }
     if (!drafted.ok) { setMessage(drafted.why); return null }
+    if (base && !dirty) return { pathId: base.pathId, revision: base.latest }
     const r = await window.aixelEffectPath.save(root, base ? { pathId: base.pathId, latestRevision: base.latest } : null, drafted.draft)
     if (!r.ok) { setMessage(r.error); return null }
     setBase({ pathId: r.value.id, latest: r.value.revision, saved: JSON.stringify(work) })
@@ -453,7 +475,7 @@ export function PathEditor({ root, open, use, target, backdrop, onAttached, onCl
             <span className="hint">바탕</span>
             <label className="path-field"><span className="hint">캔버스</span>
               <select className="input input-sm" aria-label="캔버스" value={work.canvas.width}
-                onChange={(e) => setWork({ ...work, canvas: { width: Number(e.target.value), height: Number(e.target.value) } })}>
+                onChange={(e) => resizeShape(Number(e.target.value))}>
                 {SHAPE_SIZES.map((n) => <option key={n} value={n}>{`${n}×${n}px`}</option>)}
               </select>
             </label>
