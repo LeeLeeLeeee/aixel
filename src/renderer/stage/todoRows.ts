@@ -64,10 +64,11 @@ function stoppedRuns(runs: RunView[], view: CharacterTodosView): CharacterTodo[]
 }
 
 /** The rows to show: the open stage or motion first, then 막힘, 판단 대기, 알림 within each. */
-export function todoRows(view: CharacterTodosView, runs: RunView[], current: string | null): CharacterTodo[] {
+export function todoRows(view: CharacterTodosView, runs: RunView[], current: string | readonly string[] | null): CharacterTodo[] {
+  const here = new Set(typeof current === 'string' ? [current] : current ?? [])
   return [
     ...view.rows.filter((row) => !row.runId ||
       runs.find(({ target, task }) => target.stageId === row.stageId && task.kind === 'stage' && !task.rig)?.runId === row.runId),
     ...stoppedRuns(runs, view)
-  ].sort((a, b) => Number(b.stageId === current) - Number(a.stageId === current) || ORDER[a.status] - ORDER[b.status])
+  ].sort((a, b) => Number(here.has(b.stageId)) - Number(here.has(a.stageId)) || ORDER[a.status] - ORDER[b.status])
 }

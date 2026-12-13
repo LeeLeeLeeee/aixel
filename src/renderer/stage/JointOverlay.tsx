@@ -1,12 +1,25 @@
 import type { RunRigSnapshot } from '../../shared/runs'
 
-/** Bone ids whose joint the run placed somewhere else (or newly): every bone when there were none before. */
-export function movedJoints(before: RunRigSnapshot | null, after: RunRigSnapshot): Set<string> {
-  const old = new Map((before?.bones ?? []).map((bone) => [bone.id, bone.pivot]))
-  return new Set(after.bones.filter(({ id, pivot }) => {
+function rigPoints(rig: RunRigSnapshot | null) {
+  if (!rig) return []
+  return [
+    ...rig.bones.map(({ id, pivot, parent }) => ({ id, point: pivot, from: parent, end: false })),
+    ...(rig.ikEnds ?? []).map(({ id, boneId, point }) => ({ id: `ik:${id}`, point, from: boneId, end: true })),
+    ...Object.entries(rig.tips ?? {}).map(([id, point]) => ({ id: `tip:${id}`, point, from: id, end: true }))
+  ]
+}
+
+/** Pivots, limb endpoints and tips moved, added or removed between the two poses. */
+export function movedJoints(before: RunRigSnapshot | null, after: RunRigSnapshot | null): Set<string> {
+  const old = new Map(rigPoints(before).map(({ id, point }) => [id, point]))
+  const moved = new Set<string>()
+  for (const { id, point } of rigPoints(after)) {
     const was = old.get(id)
-    return !was || was.x !== pivot.x || was.y !== pivot.y
-  }).map(({ id }) => id))
+    if (!was || was.x !== point.x || was.y !== point.y) moved.add(id)
+    old.delete(id)
+  }
+  for (const id of old.keys()) moved.add(id)
+  return moved
 }
 
 /**
@@ -15,20 +28,21 @@ export function movedJoints(before: RunRigSnapshot | null, after: RunRigSnapshot
  */
 export function JointOverlay({ rig, moved, side, scale }: { rig: RunRigSnapshot; moved: Set<string>; side: 'before' | 'after'; scale: number }): React.JSX.Element {
   const at = new Map(rig.bones.map((bone) => [bone.id, bone.pivot]))
+  const points = rigPoints(rig)
   const c = (v: number): number => (v + 0.5) * scale
   // Dots stay readable at a small zoom without covering the picture.
   const big = Math.max(4, Math.min(7, scale * 2))
   const small = Math.max(2.5, Math.min(4, scale))
   return (
     <svg className="joint-overlay" width={rig.width * scale} height={rig.height * scale} aria-hidden="true">
-      {rig.bones.map(({ id, parent, pivot }) => {
-        const from = parent ? at.get(parent) : null
-        return from ? <line key={`b-${id}`} x1={c(from.x)} y1={c(from.y)} x2={c(pivot.x)} y2={c(pivot.y)} /> : null
+      {points.map(({ id, from: source, point, end }) => {
+        const from = source ? at.get(source) : null
+        return from ? <line key={id} className={end ? "joint-end-link" : undefined} x1={c(from.x)} y1={c(from.y)} x2={c(point.x)} y2={c(point.y)} /> : null
       })}
-      {rig.bones.map(({ id, pivot }) => {
+      {[...points.filter(({ id }) => !moved.has(id)), ...points.filter(({ id }) => moved.has(id))].map(({ id, point, end }) => {
         const on = moved.has(id)
-        if (side === 'before' && on) return <circle key={id} className="joint-was" cx={c(pivot.x)} cy={c(pivot.y)} r={big} />
-        return <circle key={id} className={side === 'after' && on ? 'joint-moved' : 'joint'} cx={c(pivot.x)} cy={c(pivot.y)} r={side === 'after' && on ? big : small} />
+        const className = on ? (side === 'before' ? 'joint-was' : 'joint-moved') : end ? 'joint-end' : 'joint'
+        return <circle key={id} className={className} cx={c(point.x)} cy={c(point.y)} r={on ? big : small} />
       })}
     </svg>
   )
