@@ -964,6 +964,8 @@ h3.checks-fold-line > .hint { flex: 1; }
 /* U2 (4): joints over a 관절 run's comparison. */
 .joint-overlay { position: absolute; inset: 0; pointer-events: none; overflow: visible; }
 .joint-overlay line { stroke: #7cc8ff; stroke-width: 2; }
+.joint-overlay .joint-end-link { stroke-dasharray: 3 2; }
+.joint-overlay .joint-end { fill: #7cc8ff; stroke: #163d58; stroke-width: 1.5; }
 .joint-overlay .joint { fill: #fff; stroke: #1b5d8a; stroke-width: 1.5; }
 .joint-overlay .joint-moved { fill: #ef7f55; stroke: #fff; stroke-width: 2; }
 .joint-overlay .joint-was { fill: none; stroke: #ef7f55; stroke-width: 3; }
@@ -1002,3 +1004,6 @@ h3.checks-fold-line > .hint { flex: 1; }
 
 /* W65 리뷰 6: 「마지막 보냄」 keeps two lines from the start; longer words are cut there (the whole line is its title). */
 .last-sent { min-block-size: 2.8em; max-block-size: 2.8em; line-height: 1.4; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; margin: 0; }
+
+.part-guide-dot { display: inline-block; width: 0.7em; height: 0.7em; border-radius: 50%; margin-right: 0.4em; }
+.part-guide-overlay { position: absolute; inset: 0; pointer-events: none; shape-rendering: crispEdges; }

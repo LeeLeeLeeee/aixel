@@ -209,7 +209,7 @@ export function CleanRulesCard({ rules, selected, onSelect, waiting, firstRun, s
   skippable: boolean
 }): React.JSX.Element {
   const skip = skippable ? '「정리 없이 넘기기」를 누르면 픽셀 판을 그대로 씁니다.' : ''
-  const recalculate = firstRun ? '「실행」을 눌러 다시 계산합니다.' : '「정리 다시 계산」을 누릅니다.'
+  const recalculate = firstRun ? '「실행」을 눌러 다시 계산합니다.' : '「정리 다시 계산 · 바로 실행」을 누릅니다.'
   const advice = selected?.setting
     ? `이 고침 때문에 그림이 나빠졌으면 검사 설정에서 「${selected.setting}」${wordJosa(selected.setting, '을', '를')} 끕니다. ${waiting ? '「버리기」를 누른 뒤 ' : ''}${recalculate} ${skip}`
     : selected ? `정리 중 바뀐 드문 색을 원래 색으로 되돌렸습니다. ${skip}`
@@ -416,9 +416,10 @@ export function ResultCard({ run, scope, result, error, onReload, keep, onKeep, 
 
 // ── 앞이 바뀜 ──────────────────────────────────────────────
 
-export function UpstreamCard({ stage, change, inputLabel, busy, onChoose }: {
+export function UpstreamCard({ stage, change, inputLabel, busy, onChoose, modelBehind = false }: {
   stage: StageView
   change: UpstreamChange
+  modelBehind?: boolean
   inputLabel: string
   busy: boolean
   onChoose: (choice: 'keep' | 'restart') => void
@@ -431,6 +432,7 @@ export function UpstreamCard({ stage, change, inputLabel, busy, onChoose }: {
   return (
     <section className="card">
       <h3>앞 단계가 바뀜 · 어떻게 할지 고르세요</h3>
+      {modelBehind ? <p className="hint">모형도 새 손질 판에 맞춰야 합니다. 모형부터 맞추려면 위 「할 일」에서 「뒤 단계 이어서 다시 만들기」를 누르세요. 여기서 다시 시작하면 관절 단계만 다시 시작합니다.</p> : null}
       <button type="button" className="choice" disabled={busy || !!stage.heldWhy} onClick={() => onChoose('keep')}>
         <span className="strong">{mine} 그대로 쓰기</span>
         <span className="hint">
@@ -638,7 +640,7 @@ export function StartCard({ stage, form, setForm, input, pickInput, scope, pick,
  * script works the stage out again by its rules (「관절 다시 계산」); 「앱에서 다시 만들기」 read as something else.
  */
 export function redoButtonText(worker: RunWorker, withAgy = false, stageLabel = ''): string {
-  if (worker.type === 'app') return stageLabel ? `${stageLabel} 다시 계산` : '다시 계산'
+  if (worker.type === 'app') return stageLabel === '정리' ? '정리 다시 계산 · 바로 실행' : stageLabel ? `${stageLabel} 다시 계산` : '다시 계산'
   const tool = RUN_TOOL_LABELS[worker.choice.tool]
   return withAgy && worker.choice.tool !== 'agy' ? `${tool}와 agy에 다시 요청` : `${tool}에 다시 요청`
 }

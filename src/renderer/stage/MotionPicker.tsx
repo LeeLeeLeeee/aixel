@@ -163,7 +163,7 @@ const HANDLE_WORDS: Record<string, string> = { stride: '발은 보폭', swing: '
 
 const STEP_WORDS: Record<PickStep['state'], string> = { built: '지음', waiting: '짓기 전', queued: '대기 중', running: '짓는 중', stopped: '멈춤' }
 
-export function MotionPicker({ root, assetId, pick, motions, runs, onStage, onOpen, onOpenDoc, onChanged }: {
+export function MotionPicker({ root, assetId, pick, motions, runs, onStage, onOpen, onOpenDoc, onChanged, onActiveBuild }: {
   root: string
   assetId: string
   pick: PickInfo
@@ -173,6 +173,7 @@ export function MotionPicker({ root, assetId, pick, motions, runs, onStage, onOp
   onOpen: (stageId: string) => void
   onOpenDoc: (id: string) => void
   onChanged: () => void
+  onActiveBuild: (name: string) => void
 }): React.JSX.Element {
   const { fit, canvas } = pick
   const weapon = !!pick.weapon
@@ -562,6 +563,7 @@ export function MotionPicker({ root, assetId, pick, motions, runs, onStage, onOp
               const option = pick.options.find(({ id }) => card!.choice.kind === 'library' && id === card!.choice.id)
               const request = card!.choice.kind === 'template' ? { name, motion: { kind: 'template' as const, doc: card!.doc } } : { name, motion: { kind: 'library' as const, id: card!.choice.id, version: option!.version } }
               const started = await window.aixelMotions.pick({ root, assetId }, { ...request, skipCutCleanup }, { type: 'cli', choice: runChoice.choice })
+              onActiveBuild(started.job.name)
               const pressed = started.job.name
               setStarted({ name: pressed, at, text: started.resumed ? `「${pressed}」${wordJosa(pressed, '을', '를')} 이어서 짓습니다. 지은 방향은 그대로 두고 남은 방향만 돌립니다.`
                 : `「${pressed}」${wordJosa(pressed, '을', '를')} 짓기 시작했습니다. ${card!.choice.kind === 'template' || option?.fromTemplate
@@ -591,6 +593,7 @@ export function MotionPicker({ root, assetId, pick, motions, runs, onStage, onOp
                   const at = Date.now()
                   saveTool(runChoice.choice.tool)
                   await window.aixelMotions.resumePick({ root, assetId }, j.name, { type: 'cli', choice: runChoice.choice })
+                  onActiveBuild(j.name)
                   setStarted({ name: j.name, at, text: `「${j.name}」${wordJosa(j.name, '을', '를')} 이어서 짓습니다. 지은 방향은 그대로 두고 남은 방향만 돌립니다.` })
                   onChanged()
                 })}>이어서 짓기</button>

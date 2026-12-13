@@ -219,7 +219,7 @@ describe('W66f 정리가 고친 칸', () => {
     expect(markup).toContain('aria-pressed="true">두 겹 외곽선 3칸')
     expect(markup).toContain('role="status">고른 규칙: 두 겹 외곽선 3칸')
     expect(markup).toContain('이 실행에는 칸 위치가 저장되지 않았습니다')
-    expect(markup).toContain('「정리 다시 계산」을 누릅니다')
+    expect(markup).toContain('「정리 다시 계산 · 바로 실행」을 누릅니다')
   })
 })
 

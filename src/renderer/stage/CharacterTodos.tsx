@@ -18,14 +18,15 @@ interface TodoGroup {
   rows: CharacterTodo[]
 }
 
-function groupRows(rows: CharacterTodo[], current: string | null): TodoGroup[] {
+function groupRows(rows: CharacterTodo[], current: string | readonly string[] | null): TodoGroup[] {
+  const here = new Set(typeof current === 'string' ? [current] : current ?? [])
   const groups = new Map<string, TodoGroup>()
   for (const row of rows) {
     const must = row.status !== 'notice'
     const key = `${row.stageId}|${must ? 'must' : 'look'}|${row.group?.key ?? row.id}`
     const group = groups.get(key)
     if (group) group.rows.push(row)
-    else groups.set(key, { key, must, here: row.stageId === current, label: row.group?.label ?? row.problem, rows: [row] })
+    else groups.set(key, { key, must, here: here.has(row.stageId), label: row.group?.label ?? row.problem, rows: [row] })
   }
   return [...groups.values()]
 }
@@ -49,7 +50,7 @@ export function useCharacterTodos({ root, assetId, current, runs, revision, enab
   root: string
   assetId: string
   /** The open stage or motion: its rows come first, in status order. */
-  current: string | null
+  current: string | readonly string[] | null
   runs: RunView[]
   revision?: number
   enabled?: boolean
@@ -85,7 +86,7 @@ export function useCharacterTodos({ root, assetId, current, runs, revision, enab
   return { groups: enabled ? groupRows(todoRows(view, runs, current), current) : [], error, loading }
 }
 
-export function CharacterTodos({ todos, runs, onOpen, onLook, about, next, nextPrimary = false, doneWords = '이 단계에서 할 일은 끝났습니다.' }: {
+export function CharacterTodos({ todos, runs, onOpen, onLook, about, next, nextPrimary = false, hereTitle, doneWords = '이 단계에서 할 일은 끝났습니다.' }: {
   todos: ReturnType<typeof useCharacterTodos>
   runs: RunView[]
   onOpen: (todo: CharacterTodo) => void
@@ -99,6 +100,7 @@ export function CharacterTodos({ todos, runs, onOpen, onLook, about, next, nextP
   nextPrimary?: boolean
   /** What the list says when nothing is left; 동작 고르기 has no step of its own to be finished. */
   doneWords?: string
+  hereTitle?: string
 }): React.JSX.Element {
   const { groups, error, loading } = todos
   const [otherOpen, setOtherOpen] = useState(false)
@@ -197,6 +199,7 @@ export function CharacterTodos({ todos, runs, onOpen, onLook, about, next, nextP
         {about ? <p className="hint todo-about">{about}</p> : null}
         {next ? <div className="todo-next">{next}</div> : null}
         {error ? <p role="status">할 일을 읽지 못했습니다.</p> : null}
+        {hereTitle && here.length ? <h3 className="todo-heading">{hereTitle}</h3> : null}
         {lists(here, true)}
         {other.length ? (
           <details className="todo-other" open={otherOpen} onToggle={(event) => setOtherOpen(event.currentTarget.open)}>
