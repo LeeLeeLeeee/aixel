@@ -50,6 +50,10 @@ interface Props {
   /** M18b 「그 칸 보기」: the canvas scrolls this area to the middle of what shows; a new `key` scrolls again. */
   spot?: { area: Rect; key: number } | null
   compareControls?: React.ReactNode
+  /** W70b 레이어 투명도: each layer's view opacity, 0–100. */
+  layerOpacity?: (layer: EditorLayer) => number
+  /** W70b: the stroke being drawn on a see-through layer, drawn whole on top while the pointer is down. */
+  strokeOnTop?: { x: number; y: number; after: string | null }[] | null
 }
 
 const tintedCanvases = new WeakMap<(string | null)[], Map<string, HTMLCanvasElement>>()
@@ -116,7 +120,8 @@ export function Canvas(props: Props): React.JSX.Element {
     const oneCtx = one.getContext('2d')
     if (!oneCtx) return
     drawComposite(oneCtx, view, layers, {
-      references: !props.compare, fadeAbove: props.fadeAbove, underlayView: props.underlayView, underlayOpacity: props.underlayOpacity
+      references: !props.compare, fadeAbove: props.fadeAbove, underlayView: props.underlayView, underlayOpacity: props.underlayOpacity,
+      opacity: props.layerOpacity
     })
     ctx.imageSmoothingEnabled = false
     ctx.clearRect(0, 0, width, height)
@@ -136,6 +141,11 @@ export function Canvas(props: Props): React.JSX.Element {
       ctx.drawImage(one, 0, 0, width, height)
     }
     ctx.globalAlpha = 1
+    for (const c of props.strokeOnTop ?? []) {
+      if (c.after === null) continue
+      ctx.fillStyle = c.after
+      ctx.fillRect(c.x * zoom, c.y * zoom, zoom, zoom)
+    }
     if (props.preview) {
       ctx.fillStyle = 'rgba(0, 0, 0, 0.6)'
       ctx.fillRect(0, 0, width, height)
@@ -167,7 +177,8 @@ export function Canvas(props: Props): React.JSX.Element {
       ctx.strokeRect(x + 1.5, y + 1.5, zoom - 3, zoom - 3)
     }
   }, [view, layers, zoom, width, height, props.grid, props.fadeAbove, props.onion?.[0]?.cells, props.onion?.[0]?.tint, props.onion?.[1]?.cells, props.onion?.[1]?.tint, props.onionOpacity, props.focus,
-    props.compare, props.underlayView, props.underlayOpacity, props.underlayDiff, props.preview, props.playCells])
+    props.compare, props.underlayView, props.underlayOpacity, props.underlayDiff, props.preview, props.playCells,
+    props.layerOpacity, props.strokeOnTop])
 
   // 「그 칸 보기」: after the zoom has taken effect (set in the same render), the area's middle goes to the middle of the
   // space above the drawer. Only a new press scrolls; zooming or panning afterwards stays where the person puts it.

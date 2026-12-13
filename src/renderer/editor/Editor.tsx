@@ -33,6 +33,7 @@ import { resolveEditorKey, TOOL_KEYS, type DrawingTool, type Popup } from './edi
 import { EditorRun, MotionEditorRun } from './EditorRun'
 import { compositeCells, colorSeenAt, effectLayerCells, gridOf } from './paint'
 import { HistoryPanel, LayersPanel, OneXPreview, PalettePanel, type PaletteNote } from './Panels'
+import { useLayerOpacity } from './layerOpacity'
 import { CursorPop, PalettePop, RegionBar, ToolPop, type RegionAction } from './QuickPanels'
 import { CheckPanel, checkWords, numbered, OthersRow, useEditorRecheck, useOtherCharacters, useTouchStage } from './StagePanels'
 import { wordJosa } from '../../shared/korean'
@@ -209,6 +210,7 @@ export function Editor({
   // M19: bumped after a check is turned off or back on, so the check list is read again.
   const [checksRevision, setChecksRevision] = useState(0)
   const [checkBusy, setCheckBusy] = useState(false)
+  const layerOpacity = useLayerOpacity(target.root, target.assetId)
   const touch = useTouchStage(target, view?.docHash ?? null, checksRevision)
   const runs = useAssetRuns(target.root, target.assetId)
   const others = useOtherCharacters(target)
@@ -1138,6 +1140,8 @@ export function Editor({
                 grid={grid}
                 look={look}
                 fadeAbove={hiddenView && !rigActive ? activeId : null}
+                layerOpacity={layerOpacity.of}
+                strokeOnTop={live && layerOpacity.of(layers.get(live.layerId) ?? { id: live.layerId, kind: 'pixel' }) < 100 ? live.cells : null}
                 focus={showUnderlay || played ? null : focus}
                 points={points}
                 compare={compare}
@@ -1348,6 +1352,9 @@ export function Editor({
           <LayersPanel
             compact={rig !== null}
             view={view}
+            opacity={layerOpacity}
+            fadeAbove={hiddenView && !rigActive}
+            wholeFade={showUnderlay}
             activeId={activeId}
             onActive={setActiveId}
             onVisible={(layer) => act({ type: 'setLayerVisible', layerId: layer.id, visible: !layer.visible })}

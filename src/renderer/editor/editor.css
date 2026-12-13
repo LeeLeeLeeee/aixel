@@ -1887,3 +1887,12 @@
   margin-right: 8px;
   white-space: nowrap;
 }
+/* W70b 레이어 투명도: the chosen layer's view opacity under the layer buttons. */
+.ed-layer-opacity {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.ed-layer-opacity p {
+  margin: 0;
+}

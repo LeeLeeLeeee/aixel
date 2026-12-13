@@ -1,5 +1,6 @@
 import { withEdits, type CellEdit, type Grid } from '../../core/methods/pixel/tools'
 import type { EditorLayer, EditorRigPart, EditorView } from '../../shared/editor'
+import { defaultLayerOpacity } from './layerOpacity'
 
 /** Drawing the document's cells onto canvases at 1×. The window scales them up with smoothing off. */
 
@@ -36,6 +37,8 @@ export interface CompositeOptions {
   fadeAbove: string | null
   underlayView: boolean
   underlayOpacity?: number
+  /** W70b 레이어 투명도: each layer's view opacity, 0–100; without it every layer is drawn at its default. */
+  opacity?: (layer: EditorLayer) => number
 }
 
 /** Draws the visible layers of the shown frame in drawing order. */
@@ -59,7 +62,9 @@ export function drawComposite(ctx: CanvasRenderingContext2D, view: EditorView, l
     if (id === opts.fadeAbove) above = true
     if (!layer.visible) continue
     if (layer.kind === 'reference' && !opts.references) continue
-    ctx.globalAlpha = layer.kind === 'reference' ? 0.45 : faded ? 0.25 : 1
+    // 가려진 곳 보기 fades the layers in front to a quarter of their own view opacity; references keep theirs.
+    const own = (opts.opacity?.(layer) ?? defaultLayerOpacity(layer.kind)) / 100
+    ctx.globalAlpha = faded && layer.kind !== 'reference' ? own * 0.25 : own
     ctx.drawImage(cellsCanvas(view.width, view.height, layer.cells), 0, 0)
   }
   ctx.globalAlpha = 1
