@@ -22,6 +22,9 @@ import { asInt, asRecord, asString } from './json'
 import { libraryPaths, type Library } from './library'
 import { withStageLock } from './stageLock'
 import { readStartShape } from './startShapes'
+import { exportedAs } from './sendToGame'
+import { StageStore } from './stage'
+import { exportStageOf } from './stages/kinds'
 
 const SET_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 /** How many undo steps a set keeps. */
@@ -142,9 +145,30 @@ export async function recordEffectSetSent(lib: Library, setId: string, exportVer
 }
 
 /**
- * The set's last sent bundle. `sent.json` says which phases went; a set sent before W65 has only the published
- * `export.json`, so it counts as current when nothing changed after it was sent.
+ * A set sent before W65 has no `sent.json`: its published bundle says which effect each phase held (`set.json`) and the
+ * bundle each member went out as (`effects/<id>/export.json`), which the member's stage maps back to a version. A preview
+ * change sends nothing, so it does not count. Null when the bundle cannot be read back.
  */
+async function legacySentCurrent(lib: Library, file: EffectSetFile): Promise<boolean | null> {
+  try {
+    const dir = libraryPaths.export(lib.root, file.setId)
+    const sentPhases = asRecord(asRecord(await readJson(join(dir, 'set.json')), 'set.json').phases, 'set.json phases')
+    for (const phase of SET_PHASES) {
+      const ref = file.phases[phase]
+      if ((ref?.assetId ?? null) !== (sentPhases[phase] ?? null)) return false
+      if (!ref) continue
+      const member = asRecord(await readJson(join(dir, 'effects', ref.assetId, 'export.json')), 'export.json')
+      const asset = await openAsset(lib, ref.assetId)
+      const sentAs = await exportedAs(new StageStore(asset, await exportStageOf(asset)), ref.version)
+      if (sentAs !== member.exportVersion) return false
+    }
+    return true
+  } catch {
+    return null
+  }
+}
+
+/** The set's last sent bundle: `sent.json` says which phases went (W65); an older set is read back from its bundle. */
 async function readSetSent(lib: Library, file: EffectSetFile): Promise<SetSent | null> {
   const manifestPath = join(libraryPaths.export(lib.root, file.setId), 'export.json')
   if (!(await exists(manifestPath))) return null
@@ -157,7 +181,7 @@ async function readSetSent(lib: Library, file: EffectSetFile): Promise<SetSent |
       const same = raw.exportVersion === exportVersion && JSON.stringify(raw.phases) === JSON.stringify(sentRefs(file.phases))
       return { exportVersion, current: same, sentAt: typeof raw.sentAt === 'string' ? raw.sentAt : exportedAt }
     }
-    return { exportVersion, current: exportedAt !== '' && exportedAt >= file.updatedAt, sentAt: exportedAt }
+    return { exportVersion, current: await legacySentCurrent(lib, file), sentAt: exportedAt }
   } catch {
     return null
   }

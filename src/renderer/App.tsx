@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { forgetBackForm } from './library/libraryModel'
 import { isLayerPaintStage, parseLayerPaintStage, TILE_MOTION_PAINT } from '../shared/layered/paint'
 import { TILESET_MOTION_STAGE } from '../shared/tileKinds'
 import type { CharacterTodo, TodoFocus } from '../shared/characterTodos'
@@ -232,6 +233,7 @@ function ScreenOf({ result, setResult, screen, setScreen, pathDirty }: {
       onDirty={(dirty) => { pathDirty.current = dirty }} onClose={() => setScreen(back)}
       onAttached={async (attached) => {
         if (attached.target.kind === 'valueLayer' && attached.target.assetId === null) {
+          forgetBackForm()
           readLibrary()
           const request = attached.target.newEffect?.request
           const note = request ? await startRequestedValueCandidates(library.root, attached.ownerId, request) : undefined

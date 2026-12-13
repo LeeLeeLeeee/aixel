@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { createEffectSet, effectSetView, listEffectSets, setPhaseEffect } from '../../src/core/effectSets'
+import { rm } from 'node:fs/promises'
+import { join } from 'node:path'
+import { createEffectSet, effectSetView, effectSetsDir, listEffectSets, saveSetPreview, setPhaseEffect } from '../../src/core/effectSets'
 import { sendEffectSet } from '../../src/core/sendEffects'
 import { assetIncludedIn, summarizeAssets } from '../../src/core/summary'
 import { setSentText } from '../../src/shared/effectSets'
@@ -33,6 +35,16 @@ describe('W65a 스킬 그림 묶음 보낸 기록', () => {
     expect(setSentText(changed.sent)).toBe('1번째 보냄 · 그 뒤 고친 것 있음')
   })
 
+  it('W65 전에 보낸 묶음(sent.json 없음)은 보낸 묶음 파일로 읽어, 미리 보기만 바꾸면 그대로 「보냄」', async () => {
+    const { lib, setId, entries } = await sentSet()
+    await sendEffectSet(lib, setId, entries, null)
+    await rm(join(effectSetsDir(lib), setId, 'sent.json'))
+    const view = await effectSetView(lib, setId)
+    const previewed = await saveSetPreview(lib, setId, { ...view.file.preview, travelMs: view.file.preview.travelMs + 100 })
+    expect(previewed.sent).toMatchObject({ exportVersion: 1, current: true })
+    expect((await setPhaseEffect(lib, setId, 'hit', null)).sent).toMatchObject({ exportVersion: 1, current: false })
+  })
+
   it('묶음 view는 구성품을 만든 게임을 알려 보내기 창이 미리 고르게 한다', async () => {
     const lib = await tempLibrary('belltower')
     const setId = await createEffectSet(lib, { template: 'fireball', name: '불덩이', gameId: 'belltower' })
@@ -47,20 +59,24 @@ describe('W65a 묶음·타일셋에 들어간 항목은 따로 보내지 않음'
     const rows = await summarizeAssets(lib)
     const row = rows.find((r) => r.assetId === member)!
     expect(row.includedIn).toEqual(['묶음 불덩이 안'])
+    expect(row.includedVersions).toEqual([1])
     expect(row.exportText).toBe('묶음 불덩이 안 · 따로 보낼 필요 없음')
     expect(await assetIncludedIn(lib, member)).toEqual(['묶음 불덩이 안'])
   })
 
-  it('「안 보낸 판 보내기」는 들어간 항목을 빼고 나머지만 보낸다', () => {
-    const row = (assetId: string, includedIn?: string[]): AssetRow => ({
+  it('「안 보낸 판 보내기」는 묶음·타일셋에 들어간 판만 빼고, 그 뒤 확정한 새 판은 보낸다', () => {
+    const row = (assetId: string, includedVersions?: number[]): AssetRow => ({
       assetId, name: assetId, kindLabel: '', methodLabel: '', stageLabel: '', migrationState: null, stateText: '', exportText: '',
-      exportDate: null, preview: null, previewSize: null, problem: null, ...(includedIn && { includedIn })
+      exportDate: null, preview: null, previewSize: null, problem: null,
+      ...(includedVersions && { includedIn: ['묶음 불덩이 안'], includedVersions })
     })
-    const library: LibraryView = { root: '/lib', name: '시험', libraryId: 'x', assets: [row('torch'), row('stone', ['타일셋 돌바닥에 들어감']), row('spark', ['묶음 불덩이 안'])] }
-    const stage = { def: { id: '04-touch' }, versions: [{ version: 1, exported: false }] } as unknown as StageView
-    const views = new Map(library.assets.map((a) => [a.assetId, [stage]]))
+    const library: LibraryView = {
+      root: '/lib', name: '시험', libraryId: 'x', assets: [row('torch'), row('stone', [1]), row('spark', [1]), row('spark2', [1])]
+    }
+    const latest = (version: number) => [{ def: { id: '04-touch' }, versions: [{ version, exported: false }] } as unknown as StageView]
+    const views = new Map([['torch', latest(1)], ['stone', latest(1)], ['spark', latest(1)], ['spark2', latest(2)]])
     const exportStages = new Map(library.assets.map((a) => [a.assetId, '04-touch']))
-    expect(unsentVersions(library, views, exportStages).map((u) => u.assetId)).toEqual(['torch'])
+    expect(unsentVersions(library, views, exportStages).map((u) => `${u.assetId}:${u.version}`)).toEqual(['torch:1', 'spark2:2'])
   })
 })
 

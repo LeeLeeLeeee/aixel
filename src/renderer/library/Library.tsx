@@ -4,7 +4,7 @@ import { MannequinCard } from './MannequinCard'
 import { PaletteCard } from './PaletteCard'
 import { PathCard } from '../effects/PathCard'
 import { EffectSetCard } from '../effects/EffectSetCard'
-import { switchPick, unsentVersions, type EffectMode } from './libraryModel'
+import { BACK_FORM_KEY, switchPick, unsentVersions, type EffectMode } from './libraryModel'
 import { setSentText, type EffectSetSummary } from '../../shared/effectSets'
 import type { BodyPlanList, MannequinDocKind } from '../../shared/mannequinLibrary'
 import type { AssetOutputChoice } from '../../shared/assetInputs'
@@ -324,7 +324,8 @@ function sentWhen(iso: string): string {
 function ExportCard({ library, views, exportStages, onSent }: { library: LibraryView; views: Map<string, StageView[]>; exportStages: Map<string, string>; onSent: () => void }): React.JSX.Element {
   const [busy, setBusy] = useState(false)
   const [said, setSaid] = useState<{ text: string; failed: boolean; done: number } | null>(null)
-  const sent = library.assets.filter((row) => row.exportVersion != null && !row.includedIn?.length)
+  // W65 리뷰 4: an asset sent on its own stays in the sent list, even once a tileset or set holds it.
+  const sent = library.assets.filter((row) => row.exportVersion != null)
   const unsent = unsentVersions(library, views, exportStages)
   // W65: sets go out from their own screen; the card lists them so an unsent set does not vanish with its members.
   const [sets, setSets] = useState<EffectSetSummary[]>([])
@@ -335,7 +336,7 @@ function ExportCard({ library, views, exportStages, onSent }: { library: Library
     return () => { live = false }
   }, [library, focus])
   const sentSets = sets.filter((set) => set.sent)
-  const unsentSets = sets.filter((set) => !set.sent?.current)
+  const unsentSets = sets.filter((set) => !set.sent || set.sent.current === false)
 
   const sendAll = async (): Promise<void> => {
     setBusy(true)
@@ -488,7 +489,6 @@ function profileText(p: StageDefaults, kind: KindId): string {
 }
 
 /** W65: the form the path editor's 「돌아가기」 comes back to (the editor replaces the library, so the form would reset). */
-const BACK_FORM_KEY = 'aixel.newAsset.backForm'
 interface BackForm { kind: KindId; effectMode: EffectMode; effectStart: 'direct' | 'template'; request: string; name: string }
 function takeBackForm(): BackForm | null {
   const raw = sessionStorage.getItem(BACK_FORM_KEY)
@@ -752,6 +752,8 @@ function NewAsset({ root, bodies, characters, names, onMade, initialDesign, init
   // M20 11: the default's keys this kind and method would show; the others stay in the default, not counted here.
   const defaultsOff = offForNewAsset(checkDefaults ?? [], kind, modeling)
   const moreWords = [
+    // W65 리뷰 7: the name the asset gets (typed, from the request, or the joined tileset's), first so the one line shows it.
+    madeName ? `이름 ${madeName}` : '이름은 요청 글에서',
     ...(painting ? [] : [paletteWhy ? '팔레트 확인 필요' : palette.short]),
     ...(kind === 'character' ? [directions ? DIRECTION_SET_LABELS[directions] : '방향 그림 없음',
       typed && typed !== 'partial' ? `${typed.width}×${typed.height}칸` : '크기는 기본'] : []),

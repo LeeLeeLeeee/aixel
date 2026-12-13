@@ -30,6 +30,8 @@ export interface AssetRow {
   oldMotions?: string[]
   /** W65. The tilesets and effect sets a material or effect goes out in; absent when none. They are not sent on their own. */
   includedIn?: string[]
+  /** W65 리뷰 1. The versions those tilesets and sets hold: only these are left out of 「안 보낸 판 보내기」. */
+  includedVersions?: number[]
 }
 
 export interface LibraryView {

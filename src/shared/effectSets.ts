@@ -85,14 +85,15 @@ export interface SetPhaseView {
  */
 export interface SetSent {
   exportVersion: number
-  /** 지금 묶음의 단계 칸(이펙트와 판)이 보낸 것과 같음. */
-  current: boolean
+  /** 지금 묶음의 단계 칸(이펙트와 판)이 보낸 것과 같음. null: W65 전에 보낸 묶음이라 보낸 묶음 파일로도 확인하지 못함. */
+  current: boolean | null
   sentAt: string
 }
 
 /** W65: a set's sent state in words, the same on the set screen, the library's set list and the export card. */
 export function setSentText(sent: SetSent | null): string {
   if (!sent) return '안 보냄'
+  if (sent.current === null) return `${sent.exportVersion}번째 보냄 · 지금과 같은지 확인 못 함`
   return sent.current ? `${sent.exportVersion}번째 보냄` : `${sent.exportVersion}번째 보냄 · 그 뒤 고친 것 있음`
 }
 
