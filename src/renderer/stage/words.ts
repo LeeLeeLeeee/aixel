@@ -10,6 +10,7 @@ import { DIRECTION_WORDS } from '../../shared/rig'
 import { isMotionStage } from '../../shared/motions'
 import { SCENE_STAGES } from '../../shared/scene'
 import type { CharacterTaskId, CharacterTaskVersion, CharacterTaskView } from '../../shared/characterTasks'
+import type { TaskActionKind } from './stageModel'
 
 /** State word on a colour chip. The word carries the meaning; the colour only helps find it. */
 export type ChipTone = 'mine' | 'work' | 'wait' | 'changed' | 'blocked'
@@ -500,4 +501,55 @@ export function taskChip(task: CharacterTaskView, stages: readonly StageView[], 
   if (latest?.stale) return { text: '앞의 일 바뀜 · 최신 아님', tone: 'changed' }
   if (!latest) return { text: '할 일', tone: 'mine' }
   return null
+}
+
+/** What each stage inside a task does, said before its name in 「안에 남은 기록」. */
+export const INNER_STAGE_WORDS: Record<string, string> = {
+  '01-design': '시안 고르기', '02-pixel': '게임 크기로 바꾸기', '03-clean': '바꿀 칸 고르기', '04-touch': '직접 칠하기',
+  mannequin: '모형 맞추기', '05-joints': '관절 채우기', '06-parts': '부위 자르기'
+}
+
+export function innerStageName(stageId: string, label: string): string {
+  const words = INNER_STAGE_WORDS[stageId]
+  return words ? `${words} (${label})` : label
+}
+
+/** The chip, headline and line of 「지금 할 일」 for each kind (taskActionKind). The buttons come from the task body. */
+export function taskActionWords(kind: TaskActionKind, c: {
+  task: CharacterTaskId
+  latest: number | null
+  viewing: number | null
+  confirmWhy: string | null
+  lockedWhy: string | null
+  saveError: string | null
+  runWhat: string | null
+}): { chip: Chip; title: string; text: string | null } {
+  const name = TASK_NAMES[c.task]
+  switch (kind) {
+    case 'old-version': return {
+      chip: { text: '옛 판 보는 중', tone: 'wait' }, title: `${name} ${c.viewing}판을 보는 중입니다`,
+      text: '보는 동안에는 고치거나 확정할 수 없습니다. 「작업본으로 돌아가기」는 아무것도 바꾸지 않습니다. 「이 판에서 다시 시작」은 지금 작업본을 기록에 보관하고 이 판을 새 작업본으로 엽니다.'
+    }
+    case 'queued': return { chip: chip('wait'), title: '실행 대기 중', text: c.runWhat }
+    case 'running': return { chip: chip('work'), title: c.runWhat ?? '실행 중', text: '다른 일로 갔다 와도 실행은 이어집니다.' }
+    case 'clash': return {
+      chip: { text: '확인 필요', tone: 'mine' }, title: '받은 결과가 직접 칠한 칸과 겹칩니다',
+      text: '정하기 전에는 확정할 수 없습니다. 겹친 칸마다 고르거나, 한 번에 받아들이거나 버립니다.'
+    }
+    case 'result': return { chip: { text: '확인 필요', tone: 'mine' }, title: '결과가 왔습니다', text: '그림에서 견주어 보고 받거나 버립니다.' }
+    case 'stopped': return { chip: chip('blocked'), title: '실행이 끝나지 못했습니다', text: c.runWhat }
+    case 'save-failed': return {
+      chip: chip('blocked'), title: '확정하지 못했습니다',
+      text: `${c.saveError ?? ''} 작업본은 그대로 있습니다. 다시 확정할 수 있습니다.`.trim()
+    }
+    case 'upstream': return {
+      chip: { text: '앞의 일 바뀜', tone: 'changed' }, title: '앞의 일이 바뀌었습니다',
+      text: '고친 것을 유지하며 다시 만들지, 처음부터 다시 할지, 이전 판을 그대로 쓸지 고릅니다.'
+    }
+    case 'locked': return { chip: chip('blocked'), title: c.lockedWhy ?? '아직 열 수 없습니다', text: null }
+    case 'blocked': return { chip: chip('blocked'), title: '검사가 확정을 막습니다', text: c.confirmWhy }
+    case 'confirm': return { chip: { text: '할 일', tone: 'mine' }, title: `${name}${wordJosa(name, '을', '를')} 확정할 차례입니다`, text: null }
+    case 'todo': return { chip: { text: '할 일', tone: 'mine' }, title: c.confirmWhy ?? `${name}${wordJosa(name, '을', '를')} 시작합니다`, text: null }
+    case 'done': return { chip: { text: '확정함', tone: 'wait' }, title: `${name} ${c.latest}판을 확정했습니다`, text: '다음 일로 가거나, 고칠 곳이 있으면 다시 고쳐 확정합니다.' }
+  }
 }

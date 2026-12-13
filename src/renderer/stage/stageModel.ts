@@ -1,7 +1,7 @@
 import { RESTART_RUN_STAGES, type RigChainStage } from '../../shared/rigChain'
 export { missingRequestedWeapon } from '../../shared/rigChain'
 import { settingByKey } from '../../shared/checkSettings'
-import type { CharacterTaskId, CharacterTasksView, CharacterTaskView } from '../../shared/characterTasks'
+import type { CharacterTaskId, CharacterTasksView, CharacterTaskVersion, CharacterTaskView } from '../../shared/characterTasks'
 import type { InputVersionRef, StageGraph, StageVersionRow, StageView, UpstreamChange } from '../../shared/stages'
 import { cleanCellSpans, type CleanCellPositions, type CleanCellSpan, type CleanCells, type CleanCounts, type CleanupOption, type CleanupPlan, type RunResult, type RunRigSnapshot, type RunView } from '../../shared/runs'
 import { DIRECTIONS_STAGE, RIG_STAGES } from '../../shared/rig'
@@ -596,4 +596,85 @@ export function taskEntryStage(task: CharacterTaskView, stages: readonly Pick<St
     return stage !== undefined && stage.state !== 'confirmed'
   })
   return open ?? task.representativeStageId
+}
+
+/** 「지금 할 일」 of a task: one card, the first of these that holds (계획 3.1). */
+export type TaskActionKind =
+  | 'old-version' | 'queued' | 'running' | 'clash' | 'result' | 'stopped' | 'save-failed' | 'upstream' | 'locked' | 'blocked' | 'confirm' | 'todo' | 'done'
+
+export interface TaskActionInput {
+  task: Pick<CharacterTaskView, 'versions' | 'lockedWhy' | 'hasDraft' | 'confirmHash'>
+  /** The representative version shown in place of the draft (옛 판 열람), or null. */
+  viewing: number | null
+  /** The run of the task's stages that belongs on screen now (stageRun), or null. */
+  run: Pick<RunView, 'state' | 'decision'> | null
+  /** The newest run of the task ended without a result (failed or canceled) and nothing came after it. */
+  stopped: boolean
+  /** A proposal (후보 적용, AI 추천, 다시 요청한 결과) overlaps cells the person painted. */
+  clash: boolean
+  /** The last 확정 failed and the draft stayed. */
+  saveError: string | null
+  /** A stage of the task asks which changed earlier version to use (앞 판 선택). */
+  upstream: boolean
+  /** Blocking checks fail on the draft to confirm (막힘). */
+  checksBlock: boolean
+}
+
+export function taskActionKind(i: TaskActionInput): TaskActionKind {
+  const latest = i.task.versions.at(-1)?.representative.version ?? null
+  if (i.viewing !== null && i.viewing !== latest) return 'old-version'
+  if (i.run?.state === 'queued') return 'queued'
+  if (i.run && !isEnded(i.run as RunView)) return 'running'
+  if (i.clash) return 'clash'
+  if (i.run?.state === 'done' && i.run.decision === 'waiting') return 'result'
+  if (i.stopped) return 'stopped'
+  if (i.saveError) return 'save-failed'
+  if (i.upstream) return 'upstream'
+  if (i.task.lockedWhy) return 'locked'
+  if (i.checksBlock) return 'blocked'
+  if (i.task.confirmHash) return 'confirm'
+  return latest === null || i.task.hasDraft ? 'todo' : 'done'
+}
+
+/** One row of 「안에 남은 기록」: a stage inside the task as the shown version used it, or its draft. */
+export interface TaskRecordRow {
+  stageId: string
+  /** The stage's version, or null for its draft (작업본). */
+  version: number | null
+  /** What it was made from: the version it started at or used, as 「정리 2판」; null for the first stage of the line. */
+  from: InputVersionRef | null
+  committedAt: string | null
+  runId: string | null
+  preview: string | null
+  /** Draft only: cells changed since it started. */
+  changedCells: number | null
+}
+
+/**
+ * The rows under a task. `shown` is a confirmed representative version: its own stage and the inner stages it used,
+ * at the versions it really used (계획 2.1, not each stage's newest). Without one, each inner stage's draft.
+ */
+export function taskRecordRows(task: Pick<CharacterTaskView, 'stageIds' | 'representativeStageId'>, stages: readonly StageView[], shown: CharacterTaskVersion | null): TaskRecordRow[] {
+  const rows: TaskRecordRow[] = []
+  for (const stageId of task.stageIds) {
+    const stage = stages.find(({ def }) => def.id === stageId)
+    if (!stage) continue
+    if (shown) {
+      const version = stageId === task.representativeStageId ? shown.representative.version
+        : shown.inputs.find((ref) => ref.stageId === stageId)?.version
+      if (version === undefined) continue
+      const row = stage.versions.find((v) => v.version === version) ?? (stageId === task.representativeStageId ? shown.representative : null)
+      rows.push({
+        stageId, version, from: row?.inputs.find((ref) => stage.def.inputs.includes(ref.stageId)) ?? null,
+        committedAt: row?.committedAt ?? null, runId: row?.runId ?? null, preview: row?.preview ?? null, changedCells: null
+      })
+      continue
+    }
+    if (!stage.draft) continue
+    rows.push({
+      stageId, version: null, from: stage.draft.startedFrom, committedAt: null, runId: null, preview: stage.draft.preview,
+      changedCells: stage.draft.changedCells
+    })
+  }
+  return rows
 }

@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest'
 import type { CharacterTaskVersion, CharacterTaskView } from '../../src/shared/characterTasks'
 import type { RunView } from '../../src/shared/runs'
 import type { StageDef, StageView } from '../../src/shared/stages'
-import { taskEntryStage, taskScreenFor } from '../../src/renderer/stage/stageModel'
-import { taskBasis, taskChip, taskSub } from '../../src/renderer/stage/words'
+import { taskActionKind, taskEntryStage, taskRecordRows, taskScreenFor, type TaskActionInput } from '../../src/renderer/stage/stageModel'
+import { innerStageName, taskActionWords, taskBasis, taskChip, taskSub } from '../../src/renderer/stage/words'
 
 const def = (id: string): StageDef => ({ id, label: id, branch: 'base', runner: 'ai', inputs: [], candidates: false, editable: false, autoNext: null })
 const stage = (id: string, state: StageView['state'] = 'empty'): StageView => ({
@@ -73,5 +73,78 @@ describe('task card words', () => {
     expect(taskChip(PIXEL, stages, [])?.text).toBe('할 일')
     expect(taskChip({ ...PIXEL, versions: [version(2)] }, stages, [])).toBeNull()
     expect(taskChip({ ...PIXEL, lockedWhy: '잠김' }, stages, [run({})])).toBeNull()
+  })
+})
+
+describe('「지금 할 일」 shows one card, in the plan order', () => {
+  const base: TaskActionInput = {
+    task: { versions: [], lockedWhy: null, hasDraft: false, confirmHash: null }, viewing: null, run: null, stopped: false, clash: false,
+    saveError: null, upstream: false, checksBlock: false
+  }
+  const everything: TaskActionInput = {
+    task: { versions: [version(1), version(2)], lockedWhy: '잠김', hasDraft: true, confirmHash: 'c' }, viewing: 1,
+    run: { state: 'running', decision: null }, stopped: true, clash: true, saveError: '쓰기 실패', upstream: true, checksBlock: true
+  }
+  it('walks from 옛 판 down to 할 일 as each earlier state goes away', () => {
+    const order: [Partial<TaskActionInput>, string][] = [
+      [{}, 'old-version'],
+      [{ viewing: null }, 'running'],
+      [{ run: { state: 'queued', decision: null } }, 'queued'],
+      [{ run: null }, 'clash'],
+      [{ clash: false, run: { state: 'done', decision: 'waiting' } }, 'result'],
+      [{ run: null }, 'stopped'],
+      [{ stopped: false }, 'save-failed'],
+      [{ saveError: null }, 'upstream'],
+      [{ upstream: false }, 'locked'],
+      [{ task: { ...everything.task, lockedWhy: null } }, 'blocked'],
+      [{ checksBlock: false }, 'confirm'],
+      [{ task: { ...everything.task, lockedWhy: null, confirmHash: null } }, 'todo'],
+      [{ task: { versions: [version(1), version(2)], lockedWhy: null, hasDraft: false, confirmHash: null } }, 'done']
+    ]
+    let input: TaskActionInput = { ...everything, viewing: 1 }
+    for (const [change, kind] of order) {
+      input = { ...input, ...change }
+      expect(taskActionKind(input)).toBe(kind)
+    }
+  })
+  it('treats the newest version as the draft, not as 옛 판', () => {
+    expect(taskActionKind({ ...base, task: { ...base.task, versions: [version(1), version(2)] }, viewing: 2 })).toBe('done')
+    expect(taskActionKind(base)).toBe('todo')
+  })
+  it('names the task and the viewed version in words', () => {
+    const c = { task: 'pixel' as const, latest: 4, viewing: 2, confirmWhy: null, lockedWhy: null, saveError: '디스크가 가득 찼습니다.', runWhat: null }
+    expect(taskActionWords('old-version', c).title).toBe('픽셀 손질 2판을 보는 중입니다')
+    expect(taskActionWords('confirm', c).title).toBe('픽셀 손질을 확정할 차례입니다')
+    expect(taskActionWords('save-failed', c).text).toBe('디스크가 가득 찼습니다. 작업본은 그대로 있습니다. 다시 확정할 수 있습니다.')
+    expect(taskActionWords('done', { ...c, task: 'design', latest: 1 }).title).toBe('디자인 고르기 1판을 확정했습니다')
+  })
+})
+
+describe('안에 남은 기록', () => {
+  const at = (n: number, inputs: StageView['versions'][number]['inputs'] = []): StageView['versions'][number] =>
+    ({ version: n, inputs, runId: null, committedAt: '2026-12-14T00:00:00Z', documentHash: `h${n}`, candidateId: null, exported: false, preview: `p${n}` })
+  const withDef = (id: string, inputs: string[], versions: StageView['versions'], extra: Partial<StageView> = {}): StageView =>
+    ({ ...stage(id), def: { ...def(id), inputs }, versions, ...extra })
+  const ref = (stageId: string, v: number) => ({ assetId: 'a1', stageId, version: v, hash: `h${v}` })
+  it('lists the inner versions the shown version really used, not each stage\'s newest', () => {
+    const stages = [
+      withDef('02-pixel', ['01-design'], [at(1, [ref('01-design', 1)]), at(3, [ref('01-design', 2)])]),
+      withDef('03-clean', ['02-pixel'], [at(2, [ref('02-pixel', 3)]), at(5, [ref('02-pixel', 3)])]),
+      withDef('04-touch', ['03-clean'], [at(4, [ref('03-clean', 2)])])
+    ]
+    const shown = version(4, [ref('03-clean', 2), ref('02-pixel', 3), ref('01-design', 2)])
+    const rows = taskRecordRows(PIXEL, stages, shown)
+    expect(rows.map(({ stageId, version, from }) => [stageId, version, from?.stageId, from?.version])).toEqual([
+      ['02-pixel', 3, '01-design', 2], ['03-clean', 2, '02-pixel', 3], ['04-touch', 4, '03-clean', 2]
+    ])
+  })
+  it('shows the drafts before the first 확정, and leaves out a stage with none', () => {
+    const draft = (n: number) => ({ documentHash: `d${n}`, startedFrom: null, changedCells: n, preview: null })
+    const rows = taskRecordRows(PIXEL, [withDef('02-pixel', [], [], { draft: draft(0) }), withDef('03-clean', [], []), withDef('04-touch', [], [], { draft: draft(4) })], null)
+    expect(rows.map(({ stageId, version, changedCells }) => [stageId, version, changedCells])).toEqual([['02-pixel', null, 0], ['04-touch', null, 4]])
+  })
+  it('says what each stage does before its name', () => {
+    expect(innerStageName('03-clean', '정리')).toBe('바꿀 칸 고르기 (정리)')
+    expect(innerStageName('07-directions', '방향')).toBe('방향')
   })
 })
