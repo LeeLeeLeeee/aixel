@@ -391,12 +391,11 @@ export function stagePurpose(traits: StageTraits, stageId: string, underlay = fa
   return STAGE_PURPOSE[stageId] ?? null
 }
 
-/** W60l (하 1), W66 L2: stages whose picture is drawn over (모형, 관절 lines, 부위 colours) count changed cells in the core, on the picture alone. */
 function countsInCore(stageId: string): boolean {
-  return stageId === MANNEQUIN_STAGE || (RIG_STAGES as readonly string[]).includes(stageId) || stageId.startsWith('08-parts-')
+  return (RIG_STAGES as readonly string[]).includes(stageId) || stageId.startsWith('08-parts-')
 }
 
-/** The 「다른 칸 N개」 under the picture: against the input the draft started from, a drawn-over stage takes the core's count. */
+/** Against the input, count only the base pixels for joints and parts. The model compares the composited pictures. */
 export function changedCellCount(stageId: string, compareKind: 'version' | 'input' | null, draftChanged: number | undefined, diffLength: number | undefined): number | undefined {
   if (compareKind === 'input' && draftChanged !== undefined && countsInCore(stageId)) return draftChanged
   return diffLength

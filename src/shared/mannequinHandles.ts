@@ -6,7 +6,7 @@ import { bodyPlanFor } from './bodyPlan'
 import { fitToBox, posedModel, screenBounds } from './mannequinModel'
 import {
   JOINT_SHIFT, ROOT_LABEL, ROOT_MOVE, numberText, partDef, poseKeys, poseValueProblem, rootAngles,
-  type MannequinEdit, type MannequinFit, type MannequinPose, type PartDef, type Vec3
+  type BodyValueDef, type MannequinEdit, type MannequinFit, type MannequinPose, type PartDef, type Vec3
 } from './mannequin'
 
 /** The opaque cells' box of a picture, or null for an empty one. */
@@ -168,6 +168,22 @@ export function fitEdits(from: MannequinFit, to: MannequinFit): MannequinEdit[] 
   return edits
 }
 
+/** M15a: 체형 steps around the plan's own value, worded by what the value measures (길이, 폭, 굵기 …). */
+const BODY_WORDS: [RegExp, string, string][] = [[/폭|너비/, '좁게', '넓게'], [/굵기/, '가늘게', '굵게'], [/두께/, '얇게', '두껍게'], [/높이/, '낮게', '높게'], [/길이|몸길이/, '짧게', '길게'], [/크기/, '작게', '크게']]
+export function bodySteps(b: BodyValueDef): { text: string; value: number }[] {
+  const [, less, more] = BODY_WORDS.find(([re]) => re.test(b.label)) ?? [null, '작게', '크게']
+  const at = (k: number): number => Math.round(Math.min(b.max, Math.max(b.min, b.value * k)) * 1000) / 1000
+  const steps = [
+    { text: `더 ${less}`, value: at(0.8) }, { text: less, value: at(0.9) }, { text: '기본', value: b.value },
+    { text: more, value: at(1.1) }, { text: `더 ${more}`, value: at(1.2) }
+  ]
+  return steps.filter((step, i) => steps.findIndex((other) => other.value === step.value) === i)
+}
+
+export function bodyPercent(b: BodyValueDef, value: number): string {
+  return `기본의 ${Math.round((value / b.value) * 100)}%`
+}
+
 /** History words for edits: `왼 정강이 굽히기 40°`, `배율 38 외 1개`. */
 export function editWords(fit: MannequinFit, edits: MannequinEdit[]): string {
   const template = bodyPlanFor(fit)
@@ -178,7 +194,16 @@ export function editWords(fit: MannequinFit, edits: MannequinEdit[]): string {
       const value = typeof edit.after === 'number' ? numberText(edit.after) : '0'
       return info ? `${info.partLabel} ${info.label} ${value}${info.unit === '°' ? '°' : ' 키'}` : `${key} ${value}`
     }
-    if (group === 'body') return `${template.body.find((b) => b.id === key)?.label ?? key} ${typeof edit.after === 'number' ? numberText(edit.after) : '기본값'}`
+    if (group === 'body') {
+      const field = template.body.find((b) => b.id === key)
+      if (!field) return '체형 값 변경'
+      const steps = bodySteps(field)
+      const name = (v: unknown): string => {
+        const value = typeof v === 'number' ? v : field.value
+        return steps.find((step) => step.value === value)?.text ?? bodyPercent(field, value)
+      }
+      return `${field.label} ${name(edit.before)} → ${name(edit.after)}`
+    }
     if (group === 'joints') return `${key ? partDef(template, key)?.label ?? key : ROOT_LABEL} 관절 위치`
     if (group === 'view') return '보는 방향'
     if (group === 'scale') return `배율 ${typeof edit.after === 'number' ? numberText(edit.after) : ''}`

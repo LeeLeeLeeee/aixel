@@ -90,7 +90,9 @@ test('M12c 부위 리그 없는 쿼터뷰 캐릭터: 몸 구조 고르기, 04에
       await page.locator('.strip-box[title="모형"]').click()
       await button('모형 맞추기').click()
       await expect(page.locator('h1')).toHaveText('모형 맞추기')
-      await expect(page.locator('.mq-elevation')).toHaveCount(4)
+      const angles = page.locator('summary', { hasText: '손질 그림을 보는 방향' })
+      await angles.click()
+      await expect(page.locator('.mq-elevation:visible')).toHaveCount(4)
       const first = await savedFit(lib, assetId)
       expect(first.view.elevation).toBe(30)
       // Under the feet (x 32), not the painted box's middle (39).
@@ -131,6 +133,8 @@ test('M12c 부위 리그 없는 쿼터뷰 캐릭터: 몸 구조 고르기, 04에
       // Pointing at a 체형 chip right after a wheel turn only previews it: the wheel's scale is saved, the chip is not.
       await page.mouse.move(overlay.x + overlay.width / 2, overlay.y + overlay.height / 2)
       await page.mouse.wheel(0, -100)
+      const bodySection = page.locator('summary', { hasText: '체형' })
+      await bodySection.click()
       await page.getByRole('group', { name: '머리 높이' }).getByRole('button').first().hover()
       await expect.poll(async () => (await savedFit(lib, assetId)).scale).toBeGreaterThan(first.scale)
       expect((await savedFit(lib, assetId)).body).toEqual(first.body)
@@ -191,6 +195,7 @@ test('M12c 부위 리그 없는 쿼터뷰 캐릭터: 몸 구조 고르기, 04에
       await button('되돌리기').click()
       await expect.poll(async () => (await savedFit(lib, assetId)).ground.y).toBe(first.ground.y)
       expect((await savedFit(lib, assetId)).ground.x).toBe(moved)
+      await bodySection.click()
       await page.locator('.mq-elevation', { hasText: '40°' }).click()
       await expect.poll(async () => (await savedFit(lib, assetId)).view.elevation).toBe(40)
       expect((await savedFit(lib, assetId)).ground.x).toBe(moved)
@@ -227,6 +232,7 @@ test('M12c 부위 리그 없는 쿼터뷰 캐릭터: 몸 구조 고르기, 04에
       // the 자리 맞춤 searches the place across for that view, so it lands within two cells of the first draft's.
       await button('손질 그림에 맞추기').click()
       await expect.poll(async () => Math.abs((await savedFit(lib, assetId)).ground.x - first.ground.x)).toBeLessThan(2)
+      await angles.click()
       await page.locator('.mq-elevation', { hasText: '30°' }).click()
       await expect.poll(async () => (await savedFit(lib, assetId)).view.elevation).toBe(30)
       await expect(button('판 확정')).toBeEnabled({ timeout: 10_000 })

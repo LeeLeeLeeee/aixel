@@ -95,14 +95,16 @@ export function ChecksCard({ stage, selected, onSelect, recheck, folded = false,
 }): React.JSX.Element {
   const [open, setOpen] = useState(false)
   const { failing, passing, notices } = numberChecks(stage.checks)
+  const model = stage.def.id === MANNEQUIN_STAGE
   const row = ({ n, check }: NumberedCheck): React.JSX.Element => {
     const offKey = off?.keyOf(check) ?? null
+    const modelNotice = model && check.level === 'notice'
     return (
       <li key={checkKey(check)} className="check-item">
-        <button type="button" className="check-row" aria-pressed={selected === checkKey(check)} onClick={() => onSelect(checkKey(check))}>
+        <button type="button" className={modelNotice ? 'check-row check-row-detail' : 'check-row'} aria-pressed={selected === checkKey(check)} onClick={() => onSelect(checkKey(check))}>
           <span className={check.level === 'block' ? 'num num-block' : 'num'}>{n}</span>
-          <span className="check-label">{check.level === 'block' ? `${check.label} · 확정 전 고쳐 주세요` : check.label}</span>
-          <span className="check-amount">{check.amount}</span>
+          <span className="check-label">{check.level === 'block' ? `${check.label} · 확정 전 고쳐 주세요` : check.label}{modelNotice ? <span className="check-detail"><strong>{checkStateWord(check)}</strong> · {check.text}</span> : null}</span>
+          {modelNotice ? null : <span className="check-amount">{check.amount}</span>}
         </button>
         {off && offKey ? (
           <button type="button" className="btn btn-sm" disabled={off.busy} aria-label={`${check.label} 이 검사 끄기`} onClick={() => off.onOff(check, offKey)}>
@@ -188,7 +190,7 @@ export function ChecksCard({ stage, selected, onSelect, recheck, folded = false,
       {stage.checks && failing.length > 0 && passing.length > 0 ? <p className="hint">나머지 막는 검사 {passing.length}개 통과 · {groupCuts(passing.map((check, i) => ({ n: i, check }))).map((r) => r.kind === 'one' ? r.item.check.label : r.label).join(' · ')}</p> : null}
       {notices.length > 0 ? (
         <>
-          <p className="hint">알리기만 하는 검사 {notices.length}개 · 칸이 있는 검사는 누르면 그 칸을 봅니다</p>
+          <p className="hint">알리기만 하는 검사 {notices.length}개{model ? '' : ' · 칸이 있는 검사는 누르면 그 칸을 봅니다'}</p>
           <ul className="check-list">{noticeRows}</ul>
         </>
       ) : null}

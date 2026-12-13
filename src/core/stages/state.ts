@@ -42,9 +42,10 @@ import { countPartEdits } from './partEdits'
 import { BROKEN_PARTS_CHECK, rigCheck } from './rigStages'
 import { stageCheckRule } from './stageCheckTable'
 import { partNamesIn } from '../methods/pixel/rigNames'
+import { renderPixelLayers } from '../methods/pixel/render'
 import { MANNEQUIN_STAGE, modelView } from '../../shared/mannequin'
 import { assetBodyPlan, isBuiltInBodyPlan } from '../../shared/bodyPlan'
-import { MANNEQUIN_CHECK_LABELS, MANNEQUIN_REASON_CHECKS, drawPoseFit, mannequinChecks, mannequinLayer } from '../methods/pixel/mannequin'
+import { MANNEQUIN_CHECK_LABELS, MANNEQUIN_REASON_CHECKS, drawPoseFit, guidePng, mannequinChecks, mannequinLayer, modelEditReason } from '../methods/pixel/mannequin'
 import { blockingChecks, staleChecks } from './recheck'
 import { holdWhy, readHold, refuseHeld } from '../migrationHold'
 import { readCharacterElevation, saveCharacterElevation } from '../library'
@@ -799,8 +800,16 @@ async function viewUnheld(ctx: StageContext): Promise<StageView> {
   }
   const directionPics = ctx.id === DIRECTIONS_STAGE && subject
     ? await directionPictures(ctx.asset, subject, setupRef ? (await readPinned(ctx.asset, setupRef)).document : null) : null
+  const fit = ctx.id === MANNEQUIN_STAGE && subject ? mannequinLayer(subject)?.layer.mannequin : null
+  const modelEditId = fit ? ready?.history.done.at(-1) : null
+  const model = fit && subject ? {
+    picture: pngUrl(encodePng(await renderPixelLayers(subject, { blobs: ctx.asset.blobs }, subject.frames[0].id))),
+    guide: pngUrl(guidePng(fit, fit.rest, subject.width, subject.height, { joints: true })),
+    lastEdit: modelEditId ? modelEditReason(fit, await stage.readEdit(modelEditId)) : null
+  } : undefined
   return {
     assetId: ctx.asset.meta.assetId, def: ctx.def, state, blocked,
+    ...(model ? { model } : {}),
     versions: await Promise.all(versions.map(async (version) => {
       const exportVersion = await bundleExportedAs(stage, version.version, version.version === latest?.version)
       return {
