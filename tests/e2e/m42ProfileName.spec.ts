@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { writeJsonAtomic } from '../../src/core/fsx'
 import { createLibrary, libraryPaths } from '../../src/core/library'
+import { openNewAsset } from './newAsset'
 
 // M42: a game added in game-workbench has a uuid ID; its profile carries the game name, and the new-asset profile list
 // shows that name instead of the ID.
@@ -19,6 +20,7 @@ test('M42: 게임 프로필 목록은 uuid 대신 게임 이름을 보인다', a
     const app = await electron.launch({ args: ['.', `--user-data-dir=${join(temp, 'user-data')}`], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
     try {
       const page = await app.firstWindow()
+      await openNewAsset(page)
       await expect(page.locator('#new-profile option').first()).toHaveText('잉걸 광부 1판 · 팔레트 2색 · 캐릭터 키 44px')
       await expect(page.locator('#new-profile')).toHaveValue(id)
     } finally {

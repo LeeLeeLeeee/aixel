@@ -14,6 +14,7 @@ import { createKindAsset } from '../../src/core/stages/kinds'
 import { pixelDocument } from '../../src/core/stages/pictures'
 import { createLibrary, type Library } from '../../src/core/library'
 import { registerBuiltinMethods } from '../../src/core/methods'
+import { openNewAsset } from './newAsset'
 
 type App = Awaited<ReturnType<typeof electron.launch>>
 
@@ -63,7 +64,8 @@ async function oldTileset(lib: Library): Promise<void> {
 
 test('7: 새 에셋 만들기에서 종류를 바꾸면 앞서 적은 이름은 비워짐', async () => {
   await withApp('name', async () => {}, async (page) => {
-    const side = page.locator('.lib-side')
+    await openNewAsset(page)
+    const side = page.locator('.new-screen')
     await side.locator('summary', { hasText: '더 정하기' }).click()
     await side.locator('#new-name').fill('불꽃 묶음')
     await expect(side.locator('#new-name')).toHaveValue('불꽃 묶음')

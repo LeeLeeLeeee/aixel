@@ -6,6 +6,7 @@ import { createLibrary, listAssetIds, openLibrary } from '../../src/core/library
 import { openAsset } from '../../src/core/asset'
 import { registerBuiltinMethods } from '../../src/core/methods'
 import { readCandidates } from '../../src/core/stages/state'
+import { openNewAsset } from './newAsset'
 
 // M12e: one 「시안 받기」 asks Codex and agy (stand-ins on PATH: tests/fixtures/fake-cli.mjs and fake-agy.mjs); each
 // candidate says which AI drew it, one side failing still lets the other's in, an agy without a login is stopped
@@ -47,6 +48,7 @@ test('M12e: 01 시안을 Codex와 agy 둘에게 받아 고르기', async () => {
     await page.setViewportSize({ width: 1440, height: 900 })
 
     // 둘 다 is the default; agy has no account or model fields.
+    await openNewAsset(page)
     await expect(page.locator('#new-tool')).toHaveValue('both')
     await expect(page.locator('#new-tool option')).toHaveText(['Codex와 agy 둘 다', 'Codex만', 'agy만', 'Claude'])
     await page.locator('#new-request').fill('칼과 방패를 든 기사. 옆모습')

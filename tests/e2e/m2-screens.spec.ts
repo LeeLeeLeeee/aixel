@@ -13,6 +13,7 @@ import { documentHash, StageStore } from '../../src/core/stage'
 import { appendDesignCandidates } from '../../src/core/stages'
 import type { AixelRunsApi } from '../../src/shared/runs'
 import { STAGE_IPC } from '../../src/shared/stages'
+import { openNewAsset } from './newAsset'
 
 // The M2 screens on a real app, from an empty library to 04 손질: new character, 01 candidates, 02 and 03 by the
 // Python scripts, an AI run whose cell the person also changed (overlap), a canceled run, 02 again (앞이 바뀜),
@@ -72,15 +73,16 @@ test('M2: a new character through 01–04, runs, overlap, cancel, upstream chang
       codex: { account, model: 'test-default-model' }
     })
     await settings.getByRole('button', { name: '닫기' }).click()
+    await openNewAsset(page)
     await page.locator('#new-tool').selectOption('claude')
     await expect(page.getByLabel('모델', { exact: true })).toHaveValue('test-claude-model')
     await page.locator('#new-tool').selectOption('codex')
     await expect(page.getByRole('combobox', { name: '계정', exact: true })).toHaveValue(account)
     await expect(page.getByLabel('모델', { exact: true })).toHaveValue('test-default-model')
-    expect(await page.locator('.lib-side').evaluate((side) => side.scrollWidth - side.clientWidth)).toBe(0)
+    expect(await page.locator('.new-screen-scroll').evaluate((side) => side.scrollWidth - side.clientWidth)).toBe(0)
 
     // 빈 라이브러리: 요청 글이 없으면 만들 수 없고, 까닭이 버튼 밑에 있습니다.
-    await expect(page.locator('h1')).toContainText('시험 라이브러리')
+    await expect(page.locator('.lib-main h1')).toContainText('시험 라이브러리')
     await expect(page.getByRole('button', { name: '에셋 만들기' })).toBeDisabled()
     await expect(page.getByText('요청 글을 적어야 만들 수 있습니다.')).toBeVisible()
     await shot(page, '1b-library-empty-request')

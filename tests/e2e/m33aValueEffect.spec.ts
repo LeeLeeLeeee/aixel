@@ -3,6 +3,7 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createLibrary } from '../../src/core/library'
+import { openNewAsset } from './newAsset'
 
 test('빈 값 이펙트에 층을 추가하고 값을 저장한 뒤 되돌린다', async () => {
   const temp = await mkdtemp(join(tmpdir(), 'aixel-values-'))
@@ -16,6 +17,7 @@ test('빈 값 이펙트에 층을 추가하고 값을 저장한 뒤 되돌린다
     try {
       const page = await app.firstWindow()
       await page.setViewportSize({ width: 1440, height: 900 })
+      await openNewAsset(page)
       await page.getByRole('button', { name: '이펙트', exact: true }).click()
       await page.getByRole('button', { name: '값으로 만들기', exact: true }).click()
       await page.getByRole('textbox', { name: '이름', exact: true }).fill(name)
@@ -68,6 +70,7 @@ test('빈 값 이펙트에 층을 추가하고 값을 저장한 뒤 되돌린다
       await expect(page.getByRole('button', { name: '3. 경로 선', exact: true })).toBeVisible()
 
       await page.getByRole('button', { name: '라이브러리', exact: true }).click()
+      await openNewAsset(page)
       await page.getByRole('button', { name: '이펙트', exact: true }).click()
       await page.getByRole('button', { name: '값으로 만들기', exact: true }).click()
       await page.getByRole('button', { name: '템플릿에서 시작', exact: true }).click()
@@ -98,6 +101,7 @@ test('선을 그려 새 값 이펙트의 첫 경로 선 층을 만든다', async
     try {
       const page = await app.firstWindow()
       await page.setViewportSize({ width: 1440, height: 900 })
+      await openNewAsset(page)
       await page.getByRole('button', { name: '이펙트', exact: true }).click()
       await page.getByRole('button', { name: '값으로 만들기', exact: true }).click()
       await page.getByRole('button', { name: '템플릿에서 시작', exact: true }).click()

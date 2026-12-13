@@ -9,6 +9,7 @@ import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { blankImage, encodePng, setPixel } from '../../src/core/png'
 import { StageStore } from '../../src/core/stage'
 import { pixelDocument } from '../../src/core/stages/pictures'
+import { openNewAsset } from './newAsset'
 
 // M37b: 새 소품 → 레이어로 만들기 → 템플릿에서 → 폭포. 템플릿이 소품 설정과 바탕 요청을 채우고, 기본 템플릿은 이름만
 // 바꾸며, 만든 소품은 04 손질 다음에 레이어 편집 단계가 열립니다. 시안 요청은 PATH의 가짜 codex(fake-cli.mjs)가 받습니다.
@@ -45,6 +46,7 @@ test('M37b: 폭포 템플릿으로 레이어 소품을 만들고 바탕 뒤 레�
     await page.setViewportSize({ width: 1440, height: 900 })
     const button = (name: string) => page.getByRole('button', { name, exact: true })
 
+    await openNewAsset(page)
     await button('소품').click()
     await expect(button('한 장 그림')).toHaveAttribute('aria-pressed', 'true')
     await button('레이어로 만들기').click()

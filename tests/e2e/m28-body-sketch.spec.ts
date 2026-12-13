@@ -233,6 +233,7 @@ test('몸 그림 후보를 읽고 폭을 고친 몸 틀로 캐릭터의 모형 �
       await button('새 캐릭터 만들기').click()
       await expect(body).toHaveValue('plan:' + planId + '@1')
       expect((await openBodyPlan(lib, planId)).version).toBe(1)
+      await button('그만두기').click()
       await page.locator('.lib-main').getByRole('button', { name: editedName, exact: true }).click()
       await page.locator('.strip-box[title="모형"]').click()
       await button('모형 맞추기').click()

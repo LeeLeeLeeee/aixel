@@ -21,6 +21,7 @@ import { addFrame } from '../../src/core/methods/pixel/frameChanges'
 import { blankImage, encodePng, setPixel } from '../../src/core/png'
 import { documentHash, StageStore } from '../../src/core/stage'
 import { quarterBiped } from '../fixtures/quarterBiped'
+import { openNewAsset } from './newAsset'
 
 const DARK = '#14121a'
 const RED = '#c0602e'
@@ -121,12 +122,14 @@ const button = (page: Page, name: string) => page.getByRole('button', { name, ex
 
 test('M47 5: 몸 틀을 고를 때와 몸 틀 카드에 틀마다 작은 그림', async () => {
   await withApp('body', async () => {}, async (page) => {
+    await openNewAsset(page)
     const thumbs = page.getByRole('group', { name: '몸 틀 모양' })
     await expect(thumbs.locator('.body-thumb-pick')).toHaveCount(4)
     expect(await painted(page, '.body-thumbs canvas[data-plan="quadruped@latest"]')).toBeGreaterThan(20)
     await thumbs.getByRole('button', { name: /네발짐승/ }).click()
     await expect(page.locator('#new-part-rig')).toHaveValue('quadruped')
     await expect(thumbs.getByRole('button', { name: /네발짐승/ })).toHaveAttribute('aria-pressed', 'true')
+    await button(page, '그만두기').click()
     await page.getByRole('tab', { name: '몸 틀', exact: true }).click()
     await expect(page.locator('.mannequin-plan-row canvas.body-thumb')).toHaveCount(4)
     expect(await painted(page, '.mannequin-plan-row canvas[data-plan^="humanoid@"]')).toBeGreaterThan(20)

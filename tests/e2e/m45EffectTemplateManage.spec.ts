@@ -6,6 +6,7 @@ import { saveEffectTemplateFrom } from '../../src/core/effectLayerTemplates'
 import { createLibrary, openLibrary } from '../../src/core/library'
 import { registerBuiltinMethods } from '../../src/core/methods'
 import { createKindAsset } from '../../src/core/stages/kinds'
+import { openNewAsset } from './newAsset'
 
 // M45: 새 이펙트 → 레이어로 만들기 → 템플릿 관리. 내가 만든 템플릿만 이름과 순서를 바꾸고, 기본 템플릿은 맨 위에 그대로입니다.
 // 이름을 바꿔도 적어 둔 캔버스 크기는 그대로입니다.
@@ -29,6 +30,7 @@ test('M45: 내가 만든 이펙트 템플릿의 이름과 순서를 바꿈', asy
     const button = (name: string) => page.getByRole('button', { name, exact: true })
     const names = () => page.getByLabel('이펙트 템플릿').getByRole('button').locator('strong')
 
+    await openNewAsset(page)
     await button('이펙트').click()
     await button('레이어로 만들기').click()
     await expect(names()).toHaveText(['마법진', '폭발', '큰 폭발', '작은 폭발'])

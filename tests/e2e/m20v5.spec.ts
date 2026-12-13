@@ -12,6 +12,7 @@ import { createCharacter, readCharacterSpec } from '../../src/core/stages/charac
 import type { AixelRunsApi } from '../../src/shared/runs'
 import { SCENE_STAGES, type SceneDocument } from '../../src/shared/scene'
 import { STAGE_IPC, type StageTarget } from '../../src/shared/stages'
+import { openNewAsset } from './newAsset'
 
 test('bring a GLB to a render with defaults and use the selected drawing with an empty request', async () => {
   registerBuiltinMethods()
@@ -36,6 +37,7 @@ test('bring a GLB to a render with defaults and use the selected drawing with an
         dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [path] })
       }, join(__dirname, '..', 'fixtures', 'm9-3d', 'Kenney-character-a.glb'))
 
+      await openNewAsset(page)
       await expect(page.getByRole('button', { name: /^에셋 만들기 · / })).toBeDisabled()
       await button('3D').click()
       await button('GLB 파일 고르기').click()
@@ -173,6 +175,7 @@ test('a render finish leaves the request being written in the library alone', as
       await shortcut.click()
       await expect(shortcut).toBeDisabled()
       await button('라이브러리').click()
+      await openNewAsset(page)
       const request = page.getByRole('textbox', { name: '요청 글', exact: true })
       const writing = '망토를 두른 고양이 정찰병'
       await request.fill(writing)
@@ -187,6 +190,7 @@ test('a render finish leaves the request being written in the library alone', as
       await expect(page.locator('.stage-title h1')).toHaveCount(0)
       await expect(request).toHaveValue(writing)
 
+      await button('그만두기').click()
       await button(asset.meta.name).click()
       await page.locator('.strip-box[title="렌더"]').click()
       await expect(button('받아들이기')).toBeEnabled()

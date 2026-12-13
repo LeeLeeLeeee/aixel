@@ -12,6 +12,7 @@ import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { addFrame } from '../../src/core/methods/pixel/frameChanges'
 import { blankImage, encodePng, setPixel } from '../../src/core/png'
 import { documentHash, StageStore } from '../../src/core/stage'
+import { openNewAsset } from './newAsset'
 
 const DARK = '#14121a'
 const LIGHT = '#f0c09a'
@@ -166,11 +167,13 @@ test('M19b: 검사 켜고 끄기 화면', async () => {
       // A new asset starts from the library default: the new-asset form says so, and its asset line too.
       await importPicture(lib, png, { name: '두번째', palette: [DARK, LIGHT] })
       await page.getByRole('button', { name: '라이브러리', exact: true }).first().click()
+      await openNewAsset(page)
       const more = page.locator('.new-more')
       await more.locator('summary').click()
       await expect(more).toContainText('검사: 라이브러리 기본으로 시작 · 캐릭터 키 외 7개 꺼 둠')
       await more.getByText('검사: 라이브러리 기본으로 시작', { exact: false }).scrollIntoViewIfNeeded()
       await shot(page, 'new-asset-defaults')
+      await page.getByRole('button', { name: '그만두기', exact: true }).click()
       await button('두번째').click()
       await expect(page.locator('.asset-checks > summary')).toHaveText('검사: 캐릭터 키 외 7개 꺼 둠')
     } finally {
