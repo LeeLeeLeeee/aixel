@@ -19,6 +19,8 @@ interface Props {
   fadeAbove: string | null
   compare: boolean
   compareOpacity?: number
+  poseWipeCells?: EditorLayer['cells']
+  poseWipeModel?: EditorLayer
   underlayView: boolean
   underlayOpacity?: number
   underlayDiff?: number[]
@@ -150,10 +152,12 @@ export function Canvas(props: Props): React.JSX.Element {
   const beforeRef = useRef<HTMLCanvasElement>(null)
   const [cursor, setCursor] = useState<Point | null>(null)
   const [pos, setPos] = useState(50)
+  const [posePos, setPosePos] = useState(50)
   const [space, setSpace] = useState(false)
   const pan = useRef<{ x: number; y: number; left: number; top: number } | null>(null)
   const width = view.width * zoom
   const height = view.height * zoom
+  const beforeCells = props.poseWipeCells ?? (props.compare ? view.compare?.cells : undefined)
 
   useEffect(() => {
     const canvas = artRef.current
@@ -251,11 +255,16 @@ export function Canvas(props: Props): React.JSX.Element {
   useEffect(() => {
     const canvas = beforeRef.current
     const ctx = canvas?.getContext('2d')
-    if (!canvas || !ctx || !view.compare) return
+    if (!ctx || !beforeCells) return
     ctx.imageSmoothingEnabled = false
     ctx.clearRect(0, 0, width, height)
-    ctx.drawImage(cellsCanvas(view.width, view.height, view.compare.cells), 0, 0, width, height)
-  }, [view, width, height, props.compare])
+    if (props.poseWipeModel) {
+      ctx.globalAlpha = props.underlayView ? 1 : (props.layerOpacity?.(props.poseWipeModel) ?? 100) / 100
+      ctx.drawImage(cellsCanvas(view.width, view.height, props.poseWipeModel.cells), 0, 0, width, height)
+      ctx.globalAlpha = 1
+    }
+    ctx.drawImage(cellsCanvas(view.width, view.height, beforeCells), 0, 0, width, height)
+  }, [beforeCells, view.width, view.height, width, height, props.poseWipeModel, props.layerOpacity, props.underlayView])
 
   useEffect(() => {
     const down = (e: KeyboardEvent): void => {
@@ -297,6 +306,14 @@ export function Canvas(props: Props): React.JSX.Element {
     return true
   }
 
+  const movePan = (e: React.PointerEvent): boolean => {
+    const box = scrollRef.current
+    if (!pan.current || !box) return false
+    box.scrollLeft = pan.current.left - (e.clientX - pan.current.x)
+    box.scrollTop = pan.current.top - (e.clientY - pan.current.y)
+    return true
+  }
+
   const onDown = (e: React.PointerEvent): void => {
     e.currentTarget.setPointerCapture(e.pointerId)
     if (startPan(e)) return
@@ -309,12 +326,7 @@ export function Canvas(props: Props): React.JSX.Element {
     const cell = cellOf(pointer)
     setCursor(cell)
     props.onHover?.(cell)
-    const box = scrollRef.current
-    if (pan.current && box) {
-      box.scrollLeft = pan.current.left - (e.clientX - pan.current.x)
-      box.scrollTop = pan.current.top - (e.clientY - pan.current.y)
-      return
-    }
+    if (movePan(e)) return
     if (e.buttons & 1) props.onCell('move', cell, pointer)
   }
   const onUp = (e: React.PointerEvent): void => {
@@ -337,7 +349,7 @@ export function Canvas(props: Props): React.JSX.Element {
   const transform = flip ? 'scaleX(-1)' : 'none'
   const filter = FILTERS[props.look]
   const sel = props.selection
-  const lineLeft = Math.round((width * pos) / 100)
+  const lineLeft = Math.round(width * (props.poseWipeCells ? posePos : pos) / 100)
   const comparing = props.compare && !!view.compare
   const overlaid = comparing && props.compareOpacity !== undefined
 
@@ -352,11 +364,11 @@ export function Canvas(props: Props): React.JSX.Element {
         }}
       >
         <div className="ed-art" style={{ width, height, cursor: space ? 'grab' : 'crosshair' }}>
-          {comparing ? <div className="ed-before" style={{ width: overlaid ? width : lineLeft, height }}>
+          {beforeCells ? <div className="ed-before" style={{ width: overlaid ? width : lineLeft, height }}>
             <canvas ref={beforeRef} width={width} height={height} className="ed-layer" style={{ transform, filter }} />
           </div> : null}
           <div className="ed-layer" style={{
-            clipPath: comparing && !overlaid ? `inset(0 0 0 ${lineLeft}px)` : undefined,
+            clipPath: beforeCells && !overlaid ? `inset(0 0 0 ${lineLeft}px)` : undefined,
             opacity: overlaid ? props.compareOpacity! / 100 : undefined
           }}>
             <canvas ref={artRef} width={width} height={height} className="ed-layer" style={{ transform, filter }} />
@@ -426,6 +438,40 @@ export function Canvas(props: Props): React.JSX.Element {
                 props.onHover?.(null)
               }} />
           )}
+          {props.poseWipeCells ? (
+            <>
+              <div className="pic-line ed-pose-line" style={{ left: lineLeft }}>
+                <button type="button" className="pic-grip" role="slider" aria-label="자세 그림 비교 선"
+                  aria-valuemin={0} aria-valuemax={100} aria-valuenow={posePos}
+                  onPointerDown={(e) => {
+                    if (startPan(e) || e.button === 0) e.currentTarget.setPointerCapture(e.pointerId)
+                  }}
+                  onPointerMove={(e) => {
+                    if (!e.currentTarget.hasPointerCapture(e.pointerId)) return
+                    if (movePan(e)) return
+                    const art = e.currentTarget.closest('.ed-art')
+                    if (!art) return
+                    setPosePos(Math.max(0, Math.min(100, Math.round(100 * canvasPoint(e, art).x / width))))
+                  }}
+                  onLostPointerCapture={() => { pan.current = null }}
+                  onKeyDown={(e) => {
+                    const positions: Partial<Record<string, number>> = {
+                      ArrowLeft: posePos - 2, ArrowRight: posePos + 2, ArrowDown: posePos - 2, ArrowUp: posePos + 2, Home: 0, End: 100
+                    }
+                    const next = positions[e.key]
+                    if (next === undefined) return
+                    e.preventDefault()
+                    setPosePos(Math.max(0, Math.min(100, next)))
+                  }}>
+                  <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14">
+                    <path d="M5 3 L1 7 L5 11 M9 3 L13 7 L9 11" />
+                  </svg>
+                </button>
+              </div>
+              <span className="ed-tag ed-pose-tag" style={{ left: 12 }}>자세 그림</span>
+              <span className="ed-tag ed-pose-tag" style={{ right: 12 }}>그린 컷</span>
+            </>
+          ) : null}
           {!props.compare ? props.overlay : null}
           {inside && props.paintSource && !props.compare ? (() => {
             const color = props.paintSource(inside.x, inside.y)

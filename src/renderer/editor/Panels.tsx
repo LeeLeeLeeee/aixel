@@ -143,6 +143,7 @@ export function PalettePanel({ view, color, note, onPick, onNote, onAdd, onEdit,
 interface LayerProps {
   view: EditorView
   activeId: string | null
+  editId?: string
   onActive: (id: string) => void
   onVisible: (layer: EditorLayer) => void
   onMove: (layer: EditorLayer, delta: 1 | -1) => void
@@ -186,7 +187,7 @@ function LayerOpacityRow({ layer, opacity, fadeAbove, wholeFade }: { layer: Edit
 }
 
 export function LayersPanel(props: LayerProps): React.JSX.Element {
-  const { view, activeId } = props
+  const { view, activeId, editId = activeId } = props
   const [renaming, setRenaming] = useState<string | null>(null)
   const [name, setName] = useState('')
   const inputRef = useRef<HTMLInputElement>(null)
@@ -255,7 +256,7 @@ export function LayersPanel(props: LayerProps): React.JSX.Element {
                   {layer.name}
                 </button>
               )}
-              <span className="ed-layer-note">{layerNote(layer, on, props.opacity.of(layer))}</span>
+              <span className="ed-layer-note">{layerNote(layer, layer.id === editId, props.opacity.of(layer))}</span>
             </li>
           )
         })}

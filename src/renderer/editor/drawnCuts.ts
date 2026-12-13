@@ -73,7 +73,7 @@ export function drawButtonsNote(left: DrawButton): string {
 }
 
 /**
- * 4-1: the layers the canvas draws. 「자세 그림 보기」 shows the hidden rig layer under the 「그린 컷」 (only on screen; the
+ * 4-1: the layers the canvas draws. 「겹쳐 보기」 shows the hidden rig layer under the 「그린 컷」 (only on screen; the
  * document keeps it hidden), and 「모형 보기」 the cut's 모형 under both, as a reference the picture readouts leave out.
  */
 export const MODEL_LAYER_ID = 'w71-model'
