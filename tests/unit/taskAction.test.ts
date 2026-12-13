@@ -3,6 +3,7 @@ import type { CharacterTaskVersion, CharacterTaskView } from '../../src/shared/c
 import type { RunView } from '../../src/shared/runs'
 import type { StageDef, StageView } from '../../src/shared/stages'
 import { taskActionKind, taskEntryStage, taskRecordRows, taskScreenFor, type TaskActionInput } from '../../src/renderer/stage/stageModel'
+import { compareLine, compareSides, nextCompareMode } from '../../src/renderer/stage/tasks/TaskCompare'
 import { innerStageName, taskActionWords, taskBasis, taskChip, taskSub } from '../../src/renderer/stage/words'
 
 const def = (id: string): StageDef => ({ id, label: id, branch: 'base', runner: 'ai', inputs: [], candidates: false, editable: false, autoNext: null })
@@ -146,5 +147,20 @@ describe('안에 남은 기록', () => {
   it('says what each stage does before its name', () => {
     expect(innerStageName('03-clean', '정리')).toBe('바꿀 칸 고르기 (정리)')
     expect(innerStageName('07-directions', '방향')).toBe('방향')
+  })
+})
+
+describe('task comparison row', () => {
+  it('turns the comparison off when the mode that is on is pressed again', () => {
+    expect(nextCompareMode('wipe', 'wipe')).toBeNull()
+    expect(nextCompareMode('wipe', 'overlay')).toBe('overlay')
+    expect(nextCompareMode(null, 'split')).toBe('split')
+  })
+  it('names the sides and what is compared with what', () => {
+    expect(compareSides('overlay')).toEqual(['아래', '위'])
+    expect(compareSides('wipe')).toEqual(['왼쪽', '오른쪽'])
+    expect(compareLine('wipe', '원본', '최종 작업본', 8)).toBe('비교: 원본 ↔ 최종 작업본 · 다른 칸 8개 · 가운데 선을 끌어 봅니다. 켠 방식을 다시 누르면 비교가 꺼집니다.')
+    expect(compareLine(null, '원본', '최종 작업본', 8)).toBe('비교가 꺼져 있습니다. 최종 작업본만 보입니다. 「다른 칸 보기」도 함께 꺼집니다.')
+    expect(compareLine('overlay', '원본', '최종 작업본', null)).toBe('비교: 원본 ↔ 최종 작업본 · 최종 작업본을 위에 겹쳤습니다. 줄 끝의 투명도 막대로 조절합니다.')
   })
 })

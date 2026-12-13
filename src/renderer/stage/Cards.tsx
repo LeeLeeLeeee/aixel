@@ -337,10 +337,13 @@ export function CleanupReviewCard({ review, groups, gaps, focus, onFocus, busy, 
 }
 
 /** 고른 곳 확대: always takes its place, so picking a row does not move the cards below. */
-export function ZoomCard({ src, title, text, cell, placeholder = false }: { src: string | null; title: string | null; text: string; cell: { x: number; y: number } | null; placeholder?: boolean }): React.JSX.Element {
+export function ZoomCard({ src, title, text, cell, placeholder = false, emptyWithoutCell = false }: { src: string | null; title: string | null; text: string; cell: { x: number; y: number } | null; placeholder?: boolean
+  /** W74 task screens: a pick with no cell clears the box and says why, instead of showing the whole picture. */
+  emptyWithoutCell?: boolean }): React.JSX.Element {
+  const clear = placeholder || (emptyWithoutCell && !cell)
   return (
     <section className={placeholder ? 'card zoom-card is-placeholder' : 'card zoom-card'}>
-      <Crop src={placeholder ? null : src} cell={cell} cells={12} px={60} whole={!!title && !cell} />
+      <Crop src={clear ? null : src} cell={cell} cells={12} px={60} whole={!emptyWithoutCell && !!title && !cell} />
       <div>
         <p className="strong">{title ? `고른 곳 확대 · ${title}` : '고른 곳 확대'}</p>
         <p className="zoom-text">{text}</p>

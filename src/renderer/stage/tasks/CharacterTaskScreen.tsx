@@ -4,7 +4,7 @@ import { TopBar, useAssetRuns } from '../../common/TopBar'
 import type { RunView } from '../../../shared/runs'
 import type { StageView } from '../../../shared/stages'
 import { CharacterTodos, useCharacterTodos } from '../CharacterTodos'
-import { Single } from '../Picture'
+import { compareLine, TaskCompareBar, TaskPicture, useTaskChecks, useTaskCompare, useTaskDiff } from './TaskCompare'
 import { motionButtonFor, taskActionKind, taskEntryStage, type TaskActionKind } from '../stageModel'
 import type { StageScreenProps } from '../StageScreen'
 import { lastStoppedRun, stageRun, TASK_NAMES, taskActionWords, taskSub, workerLabel } from '../words'
@@ -85,20 +85,8 @@ function taskStopped(task: CharacterTaskView, stages: readonly StageView[], runs
 export function CharacterTaskScreen(p: TaskScreenProps): React.JSX.Element {
   const { root, assetId, view, taskId } = p
   const runs = useAssetRuns(root, assetId)
-  // A message belongs to the task it was said on.
-  const [said, setSaid] = useState<{ taskId: CharacterTaskId; text: string | null }>({ taskId, text: p.note })
-  useEffect(() => setSaid({ taskId, text: p.note }), [p.note, taskId])
-  const setMessage = (text: string | null): void => setSaid({ taskId, text })
-  // 옛 판 열람 and a failed 확정 belong to the task they happened on.
-  const [viewing, setViewing] = useState<{ taskId: CharacterTaskId; version: number } | null>(null)
-  // Set by the task bodies' 확정 (B6).
-  const [saveError] = useState<{ taskId: CharacterTaskId; text: string } | null>(null)
-  const [restoreAsked, setRestoreAsked] = useState(false)
-  const [busy, setBusy] = useState(false)
-  const [picture, setPicture] = useState<{ taskId: CharacterTaskId; label: string; src: string | null } | null>(null)
   const labels = useMemo(() => new Map(view.stages.map((s) => [s.def.id, s.def.label])), [view.stages])
   const task = view.tasks.find(({ id }) => id === taskId) ?? null
-  const todos = useCharacterTodos({ root, assetId, current: task?.stageIds ?? null, runs })
   const last = view.tasks.at(-1) ?? null
   const exportStage = view.graph.exportStage ?? '04-touch'
   const exported = view.stages.find(({ def }) => def.id === exportStage)
@@ -126,14 +114,28 @@ export function CharacterTaskScreen(p: TaskScreenProps): React.JSX.Element {
     </>
   )
   if (!task) return <div className="app task-screen">{frame}<p className="note page">이 일을 읽지 못했습니다.</p></div>
+  // Keyed by task: 옛 판 열람, a failed 확정 and the message belong to the task they happened on.
+  return <TaskView key={taskId} {...p} task={task} frame={frame} runs={runs} labels={labels} />
+}
 
-  const viewed = viewing?.taskId === taskId ? viewing.version : null
+function TaskView(p: TaskScreenProps & { task: CharacterTaskView; frame: React.ReactNode; runs: RunView[]; labels: Map<string, string> }): React.JSX.Element {
+  const { root, assetId, view, taskId, task, frame, runs, labels } = p
+  const [message, setMessage] = useState<string | null>(p.note)
+  useEffect(() => setMessage(p.note), [p.note])
+  const [viewed, setViewed] = useState<number | null>(null)
+  // Set by the task bodies' 확정 (B6).
+  const [failed] = useState<string | null>(null)
+  const [restoreAsked, setRestoreAsked] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [recordPicture, setRecordPicture] = useState<{ label: string; src: string | null } | null>(null)
+  const todos = useCharacterTodos({ root, assetId, current: task.stageIds, runs })
+  const compare = useTaskCompare()
+
   const latest = task.versions.at(-1) ?? null
   const shown = (viewed !== null ? task.versions.find(({ representative }) => representative.version === viewed) : null) ?? latest
   const run = taskRun(task, view.stages, runs)
   const stopped = run ? null : taskStopped(task, view.stages, runs)
   const inTask = view.stages.filter(({ def }) => task.stageIds.includes(def.id))
-  const failed = saveError?.taskId === taskId ? saveError.text : null
   const kind: TaskActionKind = taskActionKind({
     task, viewing: viewed, run, stopped: stopped !== null, saveError: failed,
     clash: taskId === 'pixel' && !!view.pixel?.clash,
@@ -149,7 +151,7 @@ export function CharacterTaskScreen(p: TaskScreenProps): React.JSX.Element {
     try {
       const r = await window.aixelStages.restoreVersionAsDraft({ root, assetId, taskId }, { version, draftHash: task.draftHash })
       if (!r.ok) return setMessage(r.error)
-      setViewing(null)
+      setViewed(null)
       setMessage(`${TASK_NAMES[taskId]} ${version}판에서 다시 시작합니다. 전 작업본은 기록에 보관했습니다.`)
       p.reload()
     } catch (e) {
@@ -166,12 +168,19 @@ export function CharacterTaskScreen(p: TaskScreenProps): React.JSX.Element {
     </>
   ) : (
     <>
-      <button type="button" className="btn" onClick={() => setViewing(null)}>작업본으로 돌아가기</button>
+      <button type="button" className="btn" onClick={() => setViewed(null)}>작업본으로 돌아가기</button>
       <button type="button" className="btn" onClick={() => setRestoreAsked(true)}>이 판에서 다시 시작…</button>
     </>
   )) : null
-  const shownPicture = picture?.taskId === taskId ? picture
-    : { label: shown ? `${TASK_NAMES[taskId]} ${shown.representative.version}판` : '작업본', src: shown?.representative.preview ?? view.stages.find(({ def }) => def.id === task.representativeStageId)?.draft?.preview ?? null }
+  const representative = view.stages.find(({ def }) => def.id === task.representativeStageId) ?? null
+  // Before the task bodies (B5, B6) draw their own pictures: the draft against the newest version, or a picked record.
+  const viewingOld = viewed !== null && shown !== latest
+  const after = recordPicture ? { name: recordPicture.label, src: recordPicture.src }
+    : viewingOld || !representative?.draft ? { name: shown ? `${TASK_NAMES[taskId]} ${shown.representative.version}판` : '작업본', src: shown?.representative.preview ?? null }
+      : { name: '작업본', src: representative.draft.preview }
+  const before = !recordPicture && !viewingOld && representative?.draft && latest ? { name: `${TASK_NAMES[taskId]} ${latest.representative.version}판`, src: latest.representative.preview } : null
+  const diff = useTaskDiff(before?.src ?? null, after.src)
+  const checks = useTaskChecks({ root, stage: representative ?? view.stages[0], graph: view.graph, runs, setMessage, onSettingsSaved: p.reload })
   return (
     <div className="app task-screen" data-method={view.graph.method}>
       {frame}
@@ -181,14 +190,19 @@ export function CharacterTaskScreen(p: TaskScreenProps): React.JSX.Element {
             <h1>{TASK_NAMES[taskId]}</h1>
             <span className="hint">{taskSub(task)}</span>
           </div>
-          <p className="task-message" role="status">{said.taskId === taskId ? said.text : null}</p>
-          <div className="task-picture"><Single src={shownPicture.src} label={shownPicture.label} marks={[]} backdrop="dark" paint={null} /></div>
+          <p className="task-message" role="status">{message}</p>
+          <div className="task-picture">
+            <TaskPicture compare={compare} before={before?.src ?? null} after={after.src} beforeName={before?.name ?? ''} afterName={after.name} diff={diff} marks={checks.marks} />
+          </div>
+          <TaskCompareBar compare={compare} missing={before ? null : '비교할 그림이 없습니다. 확정한 판과 다른 작업본이 생기면 켜집니다.'} />
+          <p className="hint task-compare-line">{before ? compareLine(compare.mode, before.name, after.name, diff?.length ?? null) : ''}</p>
+          {checks.node}
           <TaskRecords task={task} stages={view.stages} labels={labels} shown={shown} viewing={viewed}
-            onView={(stageId, version, src) => setPicture({ taskId, src, label: `${labels.get(stageId) ?? stageId} ${version === null ? '작업본' : `${version}판`}` })}
+            onView={(stageId, version, src) => setRecordPicture({ src, label: `${labels.get(stageId) ?? stageId} ${version === null ? '작업본' : `${version}판`}` })}
             onViewVersion={(version) => {
-              setPicture(null)
+              setRecordPicture(null)
               setRestoreAsked(false)
-              setViewing(version === null ? null : { taskId, version })
+              setViewed(version)
             }} />
         </main>
         <aside className="task-side">

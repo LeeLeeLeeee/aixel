@@ -230,3 +230,37 @@
   border-radius: 10px;
   overflow: hidden;
 }
+.task-screen .seg {
+  height: 36px;
+  box-sizing: border-box;
+  align-items: center;
+}
+.task-screen .seg button {
+  height: 30px;
+}
+.task-compare {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+}
+.task-compare-now {
+  display: inline-block;
+  width: 84px;
+}
+.task-compare-line {
+  min-height: 36px;
+  margin: 0;
+}
+.task-checks {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 12px;
+  align-items: start;
+}
+@media (max-width: 1000px) {
+  .task-checks {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
