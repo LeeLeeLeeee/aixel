@@ -95,7 +95,7 @@ async function jobSteps(asset: AssetHandle, job: PickJob): Promise<PickStep[]> {
     // A refused pose review waits on a person (the motion's 「그래도 짓기」 or 「다시 검토」), not on 「이어서 짓기」.
     // W56a: a 기본 동작 is built by the app without one, so an old refusal of it does not stop the press.
     const refused = await templateMade(asset, settings.model) ? null : await currentRejection(stage, settings, draft)
-    if (refused) return { stageId, dir, label, state: 'stopped' as const, text: `${RUN_TOOL_LABELS[refused.tool]} 자세 검토가 짓기를 거절했습니다. 이 방향을 열어 까닭을 보고 「그래도 짓기」나 다시 검토를 골라 주세요. 까닭: ${refused.note}` }
+    if (refused) return { stageId, dir, label, state: 'stopped' as const, refused: true, text: `${RUN_TOOL_LABELS[refused.tool]} 자세 검토가 짓기를 거절했습니다. 이 방향을 열어 까닭을 보고 「그래도 짓기」나 다시 검토를 골라 주세요. 까닭: ${refused.note}` }
     // 리뷰 5: the direction where the press stopped says so (and why), not 「짓기 전」; pressing again runs it again.
     if (job.stop?.stageId === stageId) return { stageId, dir, label, state: 'stopped' as const, text: job.stop.text, retry: true }
     return { stageId, dir, label, state: 'waiting' as const, text: '짓기 전' }
@@ -256,7 +256,8 @@ export async function tryCut(target: AssetTarget, request: { doc: MotionDoc; cut
     ground: motionGround(doc), rootYCells: undefined, waves: undefined, hit: null, loop: false
   }
   const made = await planFromModel(asset, source.document, fit, one, options)
-  if (made.blocks.length) return { image: null, text: `계획 검사에서 막힘: ${made.blocks.join(' / ')}` }
+  // W70d 리뷰 2: a block is said with the tried cut's number too.
+  if (made.blocks.length) return { image: null, text: `계획 검사에서 막힘: ${made.blocks.map((block) => numberTried(block, request.cut + 1)).join(' / ')}` }
   const setup = source.document
   const document = pixelDocument(setup.width, setup.height, setup.palette)
   document.frames = [{ id: cut.id, durationMs: cut.ms }]
@@ -269,13 +270,25 @@ export async function tryCut(target: AssetTarget, request: { doc: MotionDoc; cut
   try {
     const built = await buildRigMotion({ asset, setup, document, plan: made.plan, cuts: [cut.id], notices: MODEL_MOTION_NOTICES, skipCutCleanup: request.skipCutCleanup }, folder, options)
     const image = pngUrl(encodePng(await renderFrame(built.document, { blobs: asset.blobs }, cut.id, PREVIEW_KINDS)))
-    const issues = built.failures.filter(({ notice }) => !notice)
+    const issues = numberTriedIssues(built.failures.filter(({ notice }) => !notice), request.cut + 1)
     const builtLayer = built.document.layers.find((item) => item.kind === 'rig-part')
     const cleanedCells = builtLayer?.kind === 'rig-part' ? builtLayer.cutCleanup?.[cut.id]?.cells.length : undefined
     return { image, cleanedCells, text: null, issues }
   } finally {
     await rm(folder, { recursive: true, force: true })
   }
+}
+
+/**
+ * W70d 25: the tried cut is built as a motion of one cut, so its checks say 「1번」 and 「컷 1」; they are said with the
+ * cut's own number (`cutNumber`, from 1) so they read as the cut that was tried.
+ */
+export function numberTried(text: string, cutNumber: number): string {
+  return text.replace(/^1번:/, `${cutNumber}번:`).replace(/^컷 1 ·/, `컷 ${cutNumber} ·`)
+}
+
+export function numberTriedIssues<T extends { text: string }>(issues: T[], cutNumber: number): T[] {
+  return issues.map((issue) => ({ ...issue, text: numberTried(issue.text, cutNumber) }))
 }
 
 /** 「키 편집으로 열기」: a template's motion as a library draft (not confirmed), its id to open in the key editor. */

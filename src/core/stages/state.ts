@@ -36,14 +36,16 @@ import { finishEdit, finishProblem } from '../kinds/finishChanges'
 import { propCanvasShift, propCanvasView, shiftedPropFinish } from '../kinds/propCanvas'
 import { effectFrameCount, effectFramesCheck, finishRunCheck, finishValuesCheck, kindPanelView, posesPointsCheck, readKindRequest, readTileRequest, stageGraph, type KindArtifacts } from './kinds'
 import { body, changedCells, directionPictures, FRAME_SHEET_STAGES, frameSheet, pixelDocument, pngUrl, preview, reference, sheetPreview } from './pictures'
-import { jointSnapshot, rigStagePicture } from '../methods/pixel/rigOverlay'
+import { jointSnapshot, rigPartPicture } from '../methods/pixel/rigOverlay'
 import { directionCheckWords, DIRECTIONS_STAGE, partsStageDirection, type Direction } from '../../shared/rig'
+import { countPartEdits } from './partEdits'
 import { BROKEN_PARTS_CHECK, rigCheck } from './rigStages'
 import { stageCheckRule } from './stageCheckTable'
 import { partNamesIn } from '../methods/pixel/rigNames'
+import { renderPixelLayers } from '../methods/pixel/render'
 import { MANNEQUIN_STAGE, modelView } from '../../shared/mannequin'
 import { assetBodyPlan, isBuiltInBodyPlan } from '../../shared/bodyPlan'
-import { MANNEQUIN_CHECK_LABELS, MANNEQUIN_REASON_CHECKS, drawPoseFit, mannequinChecks, mannequinLayer } from '../methods/pixel/mannequin'
+import { MANNEQUIN_CHECK_LABELS, MANNEQUIN_REASON_CHECKS, drawPoseFit, guidePng, mannequinChecks, mannequinLayer, modelEditReason } from '../methods/pixel/mannequin'
 import { blockingChecks, staleChecks } from './recheck'
 import { holdWhy, readHold, refuseHeld } from '../migrationHold'
 import { readCharacterElevation, saveCharacterElevation } from '../library'
@@ -657,18 +659,23 @@ async function needsFirstRun(ctx: StageContext, versions: number, draft: PixelDo
 /** M26 C 리뷰 2: draft start previews, by stage folder and draft creation (a new attempt gets a new time). */
 const startPreviews = new Map<string, string>()
 
-/** The draft as it started, before every edit in its history; null when the history cannot be walked back. */
+/** The draft as it started, before every edit in its history. */
+async function draftStart(stage: StageStore<PixelDocument>, draft: DraftFile<PixelDocument>): Promise<PixelDocument | null> {
+  let start = draft.document
+  let steps = 0
+  for await (const doc of stage.earlierDocuments(draft)) {
+    start = doc
+    steps++
+  }
+  return steps === draft.history.done.length ? start : null
+}
+
 async function startPreview(ctx: StageContext, draft: DraftFile<PixelDocument>): Promise<string | null> {
   const key = `${ctx.asset.dir}\0${ctx.id}\0${draft.createdAt}`
   const known = startPreviews.get(key)
   if (known) return known
-  let start: PixelDocument | null = null
-  let steps = 0
-  for await (const doc of store(ctx).earlierDocuments(draft)) {
-    start = doc
-    steps++
-  }
-  if (!start || steps !== draft.history.done.length) return null
+  const start = await draftStart(store(ctx), draft)
+  if (!start) return null
   const url = await preview(ctx.asset, start)
   startPreviews.set(key, url)
   return url
@@ -767,17 +774,42 @@ async function viewUnheld(ctx: StageContext): Promise<StageView> {
   const sheet = FRAME_SHEET_STAGES.includes(ctx.id)
   // 2판 2-1: 06 부위 shows its part colours on the picture. W66 리뷰 10: 05 관절 sends its joints (`rig`) for the
   // screen to draw over the picture as a 관절 run's result is drawn, so the picture itself stays plain.
-  const rigShow = ctx.id === PARTS ? 'parts' : null
+  const method = { blobs: ctx.asset.blobs }
+  const firstJoints = ctx.id === JOINTS && !latest && ready ? await draftStart(stage, ready) : null
+  const partPicture = ctx.id === PARTS && subject ? await rigPartPicture(subject, method, true) : null
+  const partEdits = ctx.id === PARTS && subject ? {
+    draft: null as Awaited<ReturnType<typeof countPartEdits>>,
+    versions: {} as NonNullable<StageView['partEdits']>['versions']
+  } : undefined
+  if (partEdits && subject) {
+    if (ready) {
+      const base = startedFrom?.stageId === PARTS ? (await readPinned(ctx.asset, startedFrom)).document : await draftStart(stage, ready)
+      if (base) partEdits.draft = await countPartEdits(base, ready.document, method)
+    }
+    await Promise.all(versions.slice(-3).map(async (version) => {
+      if (version.documentHash === (hash ?? latest?.documentHash)) return
+      const counts = await countPartEdits(version.document, subject, method)
+      if (counts) partEdits.versions[version.version] = counts
+    }))
+  }
   const jointRig = (doc: PixelDocument) => ctx.id === JOINTS ? { rig: jointSnapshot(doc) } : {}
   const picture = async (doc: PixelDocument): Promise<string> => {
-    if (sheet) return sheetPreview(doc, { blobs: ctx.asset.blobs })
-    const shown = rigShow ? await rigStagePicture(doc, { blobs: ctx.asset.blobs }, rigShow) : null
-    return shown ? pngUrl(encodePng(shown)) : preview(ctx.asset, doc)
+    if (sheet) return sheetPreview(doc, method)
+    const shown = doc === subject ? partPicture : ctx.id === PARTS ? await rigPartPicture(doc, method, false) : null
+    return shown ? pngUrl(encodePng(shown.image)) : preview(ctx.asset, doc)
   }
   const directionPics = ctx.id === DIRECTIONS_STAGE && subject
     ? await directionPictures(ctx.asset, subject, setupRef ? (await readPinned(ctx.asset, setupRef)).document : null) : null
+  const fit = ctx.id === MANNEQUIN_STAGE && subject ? mannequinLayer(subject)?.layer.mannequin : null
+  const modelEditId = fit ? ready?.history.done.at(-1) : null
+  const model = fit && subject ? {
+    picture: pngUrl(encodePng(await renderPixelLayers(subject, { blobs: ctx.asset.blobs }, subject.frames[0].id))),
+    guide: pngUrl(guidePng(fit, fit.rest, subject.width, subject.height, { joints: true })),
+    lastEdit: modelEditId ? modelEditReason(fit, await stage.readEdit(modelEditId)) : null
+  } : undefined
   return {
     assetId: ctx.asset.meta.assetId, def: ctx.def, state, blocked,
+    ...(model ? { model } : {}),
     versions: await Promise.all(versions.map(async (version) => {
       const exportVersion = await bundleExportedAs(stage, version.version, version.version === latest?.version)
       return {
@@ -795,11 +827,14 @@ async function viewUnheld(ctx: StageContext): Promise<StageView> {
     // confirm, not the confirmed one: the screen reads this, not the document hash alone.
     draft: ready && hash ? {
       documentHash: hash, matchesLatest: matchesLatest && !!latest && hashJson(latest.inputs) === hashJson(origin?.inputs ?? latest.inputs), startedFrom, changedCells: changed, preview: await picture(ready.document), ...jointRig(ready.document),
+      ...(firstJoints ? { startRig: jointSnapshot(firstJoints) } : {}),
       ...ctx.id === PIXEL && startedFrom?.stageId === DESIGN && ready.history.done.length ? { startPreview: await startPreview(ctx, ready) } : {}
     } : null,
     finish: await finishPreviewFor(ctx.asset, ctx.id, subject ?? null),
     directionPictures: directionPics,
     ...sheet ? { frameSheet: subject ? frameSheet(subject) : null } : {},
+    ...(partPicture ? { partGuide: partPicture.guide } : {}),
+    ...(partEdits ? { partEdits } : {}),
     // Only the parts a hidden-part run accepts (runs.ts refuses effect parts).
     checksOff: artifacts.offRows ?? [],
     ...ctx.id === PARTS ? { partIds: subject ? subject.layers.flatMap((layer) => layer.kind === 'rig-part' ? layer.parts.flatMap(({ id, role }) => role === 'fx' ? [] : [id]) : []) : [] } : {},

@@ -29,7 +29,9 @@ import icon from '../assets/icon-64.png'
 import { Canvas, typesText, type CanvasPreview, type Look } from './Canvas'
 import { CompareView, type CompareMode } from '../stage/Picture'
 import { OpacityControl } from '../common/OpacityControl'
-import { resolveEditorKey, TOOL_KEYS, type DrawingTool, type Popup } from './editorKeys'
+import { shortcutKey } from '../common/shortcutKey'
+import { resolveEditorKey, TOOL_KEYS, TOOL_LABELS, type DrawingTool, type Popup } from './editorKeys'
+import { ShortcutDialog } from './ShortcutDialog'
 import { EditorRun, MotionEditorRun } from './EditorRun'
 import { compositeCells, colorShownAt, effectLayerCells, gridOf } from './paint'
 import { HistoryPanel, LayersPanel, OneXPreview, PalettePanel, type PaletteNote } from './Panels'
@@ -39,10 +41,11 @@ import { CursorPop, PalettePop, RegionBar, ToolPop, type RegionAction } from './
 import { CheckPanel, checkWords, numbered, OthersRow, useEditorRecheck, useOtherCharacters, useTouchStage } from './StagePanels'
 import { wordJosa } from '../../shared/korean'
 import { turnCheck } from '../stage/CheckSettings'
+import { usePopClose } from '../stage/usePopClose'
 import { rowOffKey, settingByKey } from '../../shared/checkSettings'
 import { CONFIRM_REASON_LIMIT } from '../../shared/tileKinds'
 import { index as cutIndexOf, playRange, Timeline } from './Timeline'
-import { useAssetRuns } from '../common/TopBar'
+import { useAssetRuns, type Crumb } from '../common/TopBar'
 import { isEnded, stageRun, workerLabel } from '../stage/words'
 import { useRigTools, type RigTool } from './useRigTools'
 import { useAreaSelection } from './useAreaSelection'
@@ -64,20 +67,20 @@ const RIG_TOOLS: { id: RigTool; label: string; d: string; hint: string; stages: 
 ]
 
 const TOOLS: { id: Tool | 'finish'; label: string; key: string; d: string; hint: string }[] = [
-  { id: 'pencil', label: '연필', key: TOOL_KEYS.pencil, d: 'M3 17 L4 13 L13.5 3.5 L16.5 6.5 L7 16 Z M11.5 5.5 L14.5 8.5', hint: '연필 (B) · 한 칸씩, 끌면 한 칸 굵기 선' },
-  { id: 'eraser', label: '지우개', key: TOOL_KEYS.eraser, d: 'M8.5 16 L3.5 11 L11 3.5 L16.5 9 L9.5 16 Z M7 7.5 L12.5 13 M9.5 16 H17', hint: '지우개 (E) · 칸을 투명하게' },
-  { id: 'picker', label: '스포이트', key: TOOL_KEYS.picker, d: 'M13 3 L17 7 L15 9 L11 5 Z M12.5 6.5 L5 14 L4 16 L6 15 L13.5 7.5', hint: '스포이트 (I) · 보이는 색을 집음, 팔레트 밖 색은 거절' },
+  { id: 'pencil', label: TOOL_LABELS.pencil, key: TOOL_KEYS.pencil, d: 'M3 17 L4 13 L13.5 3.5 L16.5 6.5 L7 16 Z M11.5 5.5 L14.5 8.5', hint: '연필 (B) · 한 칸씩, 끌면 한 칸 굵기 선' },
+  { id: 'eraser', label: TOOL_LABELS.eraser, key: TOOL_KEYS.eraser, d: 'M8.5 16 L3.5 11 L11 3.5 L16.5 9 L9.5 16 Z M7 7.5 L12.5 13 M9.5 16 H17', hint: '지우개 (E) · 칸을 투명하게' },
+  { id: 'picker', label: TOOL_LABELS.picker, key: TOOL_KEYS.picker, d: 'M13 3 L17 7 L15 9 L11 5 Z M12.5 6.5 L5 14 L4 16 L6 15 L13.5 7.5', hint: '스포이트 (I) · 보이는 색을 집음, 팔레트 밖 색은 거절' },
   {
     id: 'fill',
-    label: '채우기',
+    label: TOOL_LABELS.fill,
     key: TOOL_KEYS.fill,
     d: 'M9 3.5 L15.5 10 L9.5 16 L3.5 10 L8 5.5 M3.5 10 H15.5 M17 12.5 C18 14 18 15.5 17 15.5 C16 15.5 16 14 17 12.5',
     hint: '채우기 (G) · 이어진 같은 색 칸을 칠함, 선택이 있으면 그 안만'
   },
-  { id: 'swap', label: '색 바꾸기', key: TOOL_KEYS.swap, d: 'M3 3 H9 V9 H3 Z M11 11 H17 V17 H11 Z M12 5 H15 V8.5 M13.5 7 L15 8.5 L16.5 7', hint: '색 바꾸기 (R) · 칸에 마우스를 올리면 함께 바뀔 칸이 밝게 보입니다. 사각형으로 고른 곳이 있으면 그 안만 바뀝니다' },
+  { id: 'swap', label: TOOL_LABELS.swap, key: TOOL_KEYS.swap, d: 'M3 3 H9 V9 H3 Z M11 11 H17 V17 H11 Z M12 5 H15 V8.5 M13.5 7 L15 8.5 L16.5 7', hint: '색 바꾸기 (R) · 칸에 마우스를 올리면 함께 바뀔 칸이 밝게 보입니다. 사각형으로 고른 곳이 있으면 그 안만 바뀝니다' },
   {
     id: 'select',
-    label: '사각형 선택',
+    label: TOOL_LABELS.select,
     key: TOOL_KEYS.select,
     d: 'M3.5 4.5 H6 M8.5 4.5 H11.5 M14 4.5 H16.5 V7 M16.5 9 V11 M16.5 13 V15.5 H14 M11.5 15.5 H8.5 M6 15.5 H3.5 V13 M3.5 11 V9 M3.5 7 V4.5',
     hint: '사각형 선택 (M) · 영역 안을 끌면 옮김, 화살표로 한 칸씩, 영역 옆 줄에 복사·뒤집기·채우기, Esc 풀기'
@@ -95,6 +98,7 @@ const POP_INTRO_KEY = 'aixel.editor.popKeysIntro'
 interface Note {
   text: string
   refused: boolean
+  scope?: 'swap' | 'finish' | 'dither' | 'underlay'
   /** M19: 되돌리기 beside the note (a check just turned off). */
   undo?: () => void
 }
@@ -150,6 +154,8 @@ export function Editor({
   } | null>(null)
   const [finishOpen, setFinishOpen] = useState(false)
   const [putting, setPutting] = useState(false)
+  const [pendingLayerAdds, setPendingLayerAdds] = useState(0)
+  const addingLayer = pendingLayerAdds > 0
   /** U4: what an open effect panel would change, drawn on the picture before anything changes. */
   const [fxPreview, setFxPreview] = useState<EffectPreview | null>(null)
   const currentFrameId = useRef<string | null>(null)
@@ -164,11 +170,11 @@ export function Editor({
   const [spot, setSpot] = useState<{ checkId: string; area: Rect; key: number } | null>(null)
   /** U4-4: the cell under the mouse while 색 바꾸기 is the tool. */
   const [swapAt, setSwapAt] = useState<Point | null>(null)
-  /** 24번: P and T told once, over the picture, on the first editor opened on this computer. */
+  /** Show the shortcut tip over the picture the first time the editor opens. */
   const [popIntro, setPopIntro] = useState(false)
+  const [shortcutsOpen, setShortcutsOpen] = useState(false)
   const [color, setColor] = useState<string | null>(null)
-  const [underlayHeld, setUnderlayHeld] = useState(false)
-  const [underlayToggle, setUnderlayToggle] = useState(false)
+  const [useUnderlay, setUseUnderlay] = useState(false)
   const [underlayView, setUnderlayView] = useState(false)
   const [highlightedUnderlay, setHighlightedUnderlay] = useState<{ layerId: string; frameId: string } | null>(null)
   const [activeId, setActiveId] = useState<string | null>(null)
@@ -184,11 +190,14 @@ export function Editor({
   const [compareOpacity, setCompareOpacity] = useState(50)
   const [underlayOpacity, setUnderlayOpacity] = useState(50)
   const [onionOpacity, setOnionOpacity] = useState(50)
-  const [hiddenView, setHiddenView] = useState(hiddenPartId !== undefined)
+  const [showHidden, setShowHidden] = useState(hiddenPartId !== undefined)
+  const [viewMore, setViewMore] = useState(false)
+  const viewMoreRef = useRef<HTMLDivElement>(null)
+  usePopClose(viewMore, viewMoreRef, () => setViewMore(false), true)
   const [onion, setOnion] = useState(false)
   const [onionNext, setOnionNext] = useState(false)
-  /** True from a press that stopped the play until its pointer comes up, so the whole press only stops it. */
-  const stopPress = useRef(false)
+  /** Ignore the rest of a press that started during playback or a layer save. */
+  const ignorePress = useRef(false)
   /** The key that stopped the play; its held-down repeats do nothing until it comes up or another key is pressed. */
   const stopKey = useRef<string | null>(null)
   /** Cuts ticked on the timeline for 「고른 컷만 다시 요청」. */
@@ -236,6 +245,9 @@ export function Editor({
       if (currentFrameId.current !== result.view.frameId) closeEffects()
       currentFrameId.current = result.view.frameId
       setView(result.view)
+      if (result.ok && result.addedLayerId && result.view.layers.some((layer) => layer.id === result.addedLayerId)) {
+        setActiveId(result.addedLayerId)
+      }
     }
     if (!result.ok) setNote({ text: result.error, refused: true })
     else if (result.message) setNote({ text: result.message, refused: false })
@@ -243,8 +255,16 @@ export function Editor({
 
   /** Sends one action. Calls run one after another; the draft answer replaces the optimistic picture. */
   const send = useCallback(
-    (call: () => Promise<EditorResult>) => {
-      queue.current = queue.current.then(async () => accept(await call()))
+    (call: () => Promise<EditorResult>, settled?: () => void) => {
+      queue.current = queue.current.then(async () => {
+        try {
+          accept(await call())
+        } catch (error) {
+          setNote({ text: error instanceof Error ? error.message : String(error), refused: true })
+        } finally {
+          settled?.()
+        }
+      })
     },
     [accept]
   )
@@ -260,7 +280,13 @@ export function Editor({
   const act = useCallback((action: EditorAction) => {
     if (((action.type === 'selectFrame' || action.type === 'moveFrame') && action.frameId !== currentFrameId.current) ||
         action.type === 'addFrame' || action.type === 'duplicateFrame' || action.type === 'deleteFrame') closeEffects()
-    send(() => window.aixelEditor.editorAct(target, action))
+    const call = () => window.aixelEditor.editorAct(target, action)
+    if (action.type === 'addLayer') {
+      closeEffects()
+      setPendingLayerAdds((count) => count + 1)
+      return send(call, () => setPendingLayerAdds((count) => count - 1))
+    }
+    send(call)
   }, [send, target, closeEffects])
 
   useEffect(() => {
@@ -331,6 +357,8 @@ export function Editor({
   }, [view, activeId, color])
   const { rig, part, setPartId, boneId, setBoneId, joined, splitPivot, joinPivot, rangeMode, setRange, rangeStrength, setRangeStrength, pointView, setPointView,
     orderScope, setOrderScope, jointDrag, onRigCell } = useRigTools({ view, zoom, flip, act, setNote, initialPartId: hiddenPartId })
+  const rigLayers = rig?.stage === 'parts' || rig?.stage === 'motion'
+  const multipleCuts = !!view && view.frames.length > 1
   const partToolWhy = rig?.parts.length === 0 ? '부위는 부위 단계에서 생깁니다' : null
   // A ticked cut that was deleted (or undone away) is no longer ticked.
   useEffect(() => {
@@ -433,6 +461,9 @@ export function Editor({
   }, [view, layers, live, fxLayer, fxPart, resultEdits])
   /** A hidden rig layer hides its marks too: points and the part focus are drawn over the canvas, not in the layer. */
   const rigHiddenWhy = rig && layers.get(rig.layerId)?.visible === false ? '리그 레이어를 숨겨 그리지 않습니다' : null
+  const hiddenWhy = rigActive ? rigHiddenWhy ?? (!rig?.parts.length ? '부위 단계에서 씁니다' : null) : null
+  const hiddenHelp = hiddenWhy ?? (!rigActive ? '고른 레이어 위의 그림을 흐리게 봅니다' : null)
+  const hiddenView = showHidden && !hiddenWhy
   // W70b 부위 범위 보기: the parts on the cell under the pointer, front first.
   const pointedParts = useMemo(() => {
     if (!view || !rig || rigHiddenWhy || (rig.stage !== 'parts' && rig.stage !== 'motion') || !pointerCell) return null
@@ -466,7 +497,6 @@ export function Editor({
     return layer?.kind === 'reference' && layer.visible && (layer.referenceFrameId === undefined || layer.referenceFrameId === view.frameId)
       ? [gridOf(view, layer)] : []
   }) : []
-  const useUnderlay = underlayHeld || underlayToggle
   const underlaySource = view && references.length ? underlayColors(references, view.palette) : null
   const otherUnderlay = underlaySource ? undefined : view?.layers.findLast((layer) =>
     layer.kind === 'reference' && layer.visible && layer.referenceFrameId !== undefined && layer.referenceFrameId !== view.frameId)
@@ -474,7 +504,26 @@ export function Editor({
   const scopeNote = !otherUnderlay ? null : otherCut === -1 ? '밑바탕을 받은 컷이 지워졌습니다' : `컷 ${otherCut + 1}의 밑바탕입니다`
   const missingUnderlay = scopeNote ?? '밑바탕이 없습니다'
   const underlayHelp = underlaySource ? '켜고 따라 칠하기' : scopeNote
-  const showUnderlay = underlayView && !!underlaySource && !compare
+  const underlayViewWhy = !underlaySource ? scopeNote ?? '보이는 밑바탕이 없습니다'
+    : compare ? '전후 비교를 끈 뒤 볼 수 있습니다'
+      : look !== 'plain' ? '그대로 보기에서 쓸 수 있습니다' : undefined
+  const showUnderlay = underlayView && !underlayViewWhy
+  const toggleUnderlay = (): void => {
+    if (!useUnderlay && !underlaySource) setNote({ text: missingUnderlay, refused: true, scope: 'underlay' })
+    setUseUnderlay(!useUnderlay)
+  }
+  const hasUnderlay = !!underlaySource
+  useEffect(() => {
+    setNote((current) => {
+      switch (current?.scope) {
+        case 'swap': return tool === 'swap' ? current : null
+        case 'finish': return finishOpen ? current : null
+        case 'dither': return dither ? current : null
+        case 'underlay': return useUnderlay && !hasUnderlay ? current : null
+        default: return current
+      }
+    })
+  }, [tool, finishOpen, dither, useUnderlay, hasUnderlay])
   // W70b 리뷰2 3·6·7: what of the part range is drawn now. The stroke, the eyedropper and the canvas go by the same.
   const focusShown = showUnderlay || played ? null : focus
   const pulledShown = showUnderlay || played || compare ? null : partRange?.pulled ?? null
@@ -482,7 +531,7 @@ export function Editor({
   const colorSource: ColorSource = useUnderlay ? underlaySource ?? (() => undefined) : () => paintColor ?? undefined
   const requirePaint = (): boolean => {
     if (useUnderlay && !underlaySource) {
-      setNote({ text: missingUnderlay, refused: true })
+      setNote({ text: missingUnderlay, refused: true, scope: 'underlay' })
       return false
     }
     if (!useUnderlay && !paintColor) {
@@ -518,7 +567,7 @@ export function Editor({
    * when that cut is shown; a part's shape (in this cut) changes when the save comes back.
    */
   const paintCells = (to: PaintTarget, cells: CellEdit[], how: { frameId?: string; reason?: string; dither?: true; finish?: true } = {}): void => {
-    if (!view || cells.length === 0) return
+    if (!view || addingLayer || cells.length === 0) return
     if (to.kind === 'part') return act({ type: 'rigPaint', shapeId: to.placed.shapeId, finish: how.finish, dither: how.dither, cells: toShape(to.placed, cells) })
     const { layer } = to
     const cut = how.frameId ?? view.frameId
@@ -537,6 +586,7 @@ export function Editor({
     return null
   }
 
+  const savingLayer = '새 레이어를 저장하고 있습니다'
   const finishBlocker = compare ? '전후 비교를 끄고 외곽선을 그려 주세요'
     : !active ? '그릴 레이어를 먼저 골라 주세요'
     : active.lockedWhy ?? (!active.visible ? '숨겨진 레이어입니다'
@@ -546,6 +596,7 @@ export function Editor({
   const selectTool = (id: Tool | 'finish'): void => {
     if (id === 'part' && partToolWhy) return setNote({ text: partToolWhy, refused: true })
     if (id !== 'finish') return setTool(id)
+    if (addingLayer) return
     if (finishBlocker) return setNote({ text: finishBlocker, refused: true })
     setFinishOpen(true)
   }
@@ -574,7 +625,7 @@ export function Editor({
     return { from, edits: replaceColor(g, from, colorSource, selection ?? undefined) }
   })()
   const openDither = (): void => {
-    if (compare || !selection) return
+    if (addingLayer || compare || !selection) return
     if (active && !active.visible) return setNote({ text: '숨겨진 레이어입니다', refused: true })
     const r = region()
     if (!r || !active) return
@@ -634,47 +685,53 @@ export function Editor({
     setSpot({ checkId: id, area, key: Date.now() })
   }
   const redo = (): void => send(() => window.aixelEditor.editorRedo(target))
+  const openShortcuts = (): void => {
+    setPop(null)
+    setPopIntro(false)
+    setViewMore(false)
+    setShortcutsOpen(true)
+  }
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
       // Typing boxes, lists (the motion range), radios and the motion dialog keep their own keys; arrows there never
       // move cells. A ticked cut box does not, so tool keys still work right after ticking a cut.
-      if (finishOpen || dither || typesText(e.target) || (e.target instanceof HTMLInputElement && e.target.type === 'radio')) return
-      // Option belongs to the part stack when editing a rig.
-      if (e.altKey && rig && (rig.stage === 'parts' || rig.stage === 'motion')) return
-      const key = e.key.toLowerCase()
+      if (e.defaultPrevented || e.altKey || shortcutsOpen || finishOpen || dither || typesText(e.target) || (e.target instanceof HTMLInputElement && e.target.type === 'radio')) return
       // The held-down key that stopped the play repeats into nothing; a fresh press acts as usual.
-      if (e.repeat && stopKey.current === key) {
+      if (e.repeat && stopKey.current === shortcutKey(e)) {
         e.preventDefault()
         return
       }
       if (!e.repeat) stopKey.current = null
-      const decision = resolveEditorKey({ key, mod: e.metaKey || e.ctrlKey, shift: e.shiftKey, alt: e.altKey }, {
+      const decision = resolveEditorKey({ key: e.key, code: e.code, mod: e.metaKey || e.ctrlKey, shift: e.shiftKey, altKey: e.altKey }, {
         popup: pop?.kind ?? null,
         playing: playAt !== null,
         comparing: compare,
         hasSelection: !!selection && !!view,
         draggingArea,
-        multipleCuts: !!view && view.frames.length > 1
+        multipleCuts
       })
       if (!decision) return
       if (decision.preventDefault) e.preventDefault()
       const { action } = decision
       switch (action.type) {
         case 'underlay':
-          if (!e.repeat && !underlaySource) setNote({ text: missingUnderlay, refused: true })
-          return setUnderlayHeld(true)
+          if (!e.repeat) toggleUnderlay()
+          return
         case 'togglePopup':
           setPopIntro(false)
           if (e.repeat) return
           return setPop(pop?.kind === action.popup ? null : { kind: action.popup, x: pointer.current.x, y: pointer.current.y })
+        case 'showShortcuts':
+          if (view && !e.repeat) openShortcuts()
+          return
         case 'closePopup': return setPop(null)
         case 'tool':
           selectTool(action.tool)
           if (pop) setPop(null)
           return
         case 'stopPlayback':
-          stopKey.current = key
+          stopKey.current = shortcutKey(e)
           setPlayAt(null)
           return setNote({ text: '재생을 멈췄습니다. 고치던 컷에서 다시 눌러 주세요', refused: false })
         case 'compareWarning':
@@ -710,12 +767,10 @@ export function Editor({
     }
     window.addEventListener('keydown', onKey)
     const onKeyUp = (e: KeyboardEvent): void => {
-      if (e.key.toLowerCase() === stopKey.current) stopKey.current = null
-      if (e.code === 'KeyU') setUnderlayHeld(false)
+      if (shortcutKey({ key: e.key, code: e.code }) === stopKey.current) stopKey.current = null
     }
     const onBlur = (): void => {
       stopKey.current = null
-      setUnderlayHeld(false)
     }
     window.addEventListener('keyup', onKeyUp)
     window.addEventListener('blur', onBlur)
@@ -819,9 +874,9 @@ export function Editor({
     const g = gridOf(view, to.layer)
     if (colorTool === 'fill') return paintCells(to, floodFill(g, cell.x, cell.y, colorSource, selection ?? undefined))
     const from = cellAt(g, cell.x, cell.y)
-    if (from === null) return setNote({ text: '투명한 칸은 색 바꾸기로 바꾸지 않습니다. 채우기를 써 주세요', refused: false })
+    if (from === null) return setNote({ text: '투명한 칸은 색 바꾸기로 바꾸지 않습니다. 채우기를 써 주세요', refused: false, scope: 'swap' })
     const edits = replaceColor(g, from, colorSource, selection ?? undefined)
-    if (edits.length > 0) setNote({ text: `${from} · ${edits.length}칸 ${selection ? '(선택 안)' : '(레이어 전체)'}`, refused: false })
+    if (edits.length > 0) setNote({ text: `${from} · ${edits.length}칸 ${selection ? '(선택 안)' : '(레이어 전체)'}`, refused: false, scope: 'swap' })
     paintCells(to, edits)
   }
 
@@ -847,16 +902,16 @@ export function Editor({
   }
 
   const onCell: CellHandler = (kind, cell, pointer) => {
-    // A press on the playing picture stops the play; the whole press, up to the pointer coming up, does nothing else
-    // with any tool, since the cut shown is not the one edited.
-    if (kind === 'down') stopPress.current = playAt !== null
-    if (stopPress.current) {
-      if (kind === 'down') setPlayAt(null)
-      if (kind === 'up') stopPress.current = false
+    if (kind === 'down') {
+      ignorePress.current = playAt !== null || addingLayer
+      if (playAt !== null) setPlayAt(null)
+    }
+    if (ignorePress.current) {
+      if (kind === 'up') ignorePress.current = false
       return
     }
     if (finishOpen || dither) {
-      if (kind === 'down') setNote({ text: `${finishOpen ? '외곽선 그리기' : '두 색 섞기'}를 닫은 뒤 그려 주세요`, refused: true })
+      if (kind === 'down') setNote({ text: `${finishOpen ? '외곽선 그리기' : '두 색 섞기'}를 닫은 뒤 그려 주세요`, refused: true, scope: finishOpen ? 'finish' : 'dither' })
       return
     }
     pointerHandlers[tool](kind, cell, pointer)
@@ -873,7 +928,7 @@ export function Editor({
   const wash = showUnderlay || played || compare ? null : partRange?.wash ?? null
   // W70b 부위 범위 보기: the parts under the pointer lead the line, so they are read before the tool's words.
   const pointerOwner = pointedParts ? `마우스 아래: ${partsAtWords(pointedParts)} · ` : ''
-  const hint = pointerOwner + (compare
+  const hint = pointerOwner + (addingLayer ? savingLayer : compare
     ? '전후 비교 중에는 그리지 않습니다'
     : finishOpen ? '외곽선 그리기 · 체크를 바꾸면 그림 위 미리 보기가 바로 바뀝니다. 그리기를 눌러야 그려집니다'
     : dither ? '두 색 섞기 · 조합이나 폭을 바꾸면 그림 위 미리 보기가 바로 바뀝니다. 섞기를 눌러야 칠해집니다'
@@ -910,7 +965,7 @@ export function Editor({
     { id: 'flipX', label: '좌우 뒤집기', keys: '⇧H', why: null, run: () => flipArea('x') },
     { id: 'flipY', label: '위아래 뒤집기', keys: '⇧V', why: null, run: () => flipArea('y') },
     { id: 'fill', label: '색 채우기', keys: '⇧F', why: useUnderlay ? (underlaySource ? null : missingUnderlay) : paintColor ? null : '팔레트에서 색을 고르세요', run: fillArea },
-    { id: 'dither', label: '섞기', keys: '⇧D', why: compare ? '전후 비교를 끄고 섞어 주세요' : active?.lockedWhy ?? null, run: openDither }
+    { id: 'dither', label: '섞기', keys: '⇧D', why: addingLayer ? savingLayer : compare ? '전후 비교를 끄고 섞어 주세요' : active?.lockedWhy ?? null, run: openDither }
   ]
   const toggles = [
     { label: '좌우 뒤집어 보기', shortLabel: '좌우 뒤집기', on: flip, set: () => setFlip(!flip) },
@@ -1040,7 +1095,12 @@ export function Editor({
             )}
           </>
         )}
+        <button type="button" className="ed-btn-sm" aria-haspopup="dialog" onClick={openShortcuts}>단축키</button>
       </EditorHeader>
+      {shortcutsOpen ? (
+        <ShortcutDialog multipleCuts={multipleCuts} rigLayers={rigLayers} mac={navigator.platform.startsWith('Mac')}
+          onClose={() => setShortcutsOpen(false)} />
+      ) : null}
       <div className="ed-body">
         <nav className="ed-tools" aria-label="도구">
           {/* 2판 2-9: on 05 관절 the person came to move joints, so the 관절 tool is the first in the bar. */}
@@ -1070,10 +1130,8 @@ export function Editor({
               {t.key ? <span aria-hidden="true" className="ed-tool-key">{t.key.toUpperCase()}</span> : null}
             </button>
           ))}
-          <button type="button" className="ed-tool ed-underlay-color" aria-label="밑바탕 색 (U)" aria-describedby={underlayHelp ? 'ed-underlay-help' : undefined} aria-pressed={!fxPanel && underlayToggle} onClick={() => {
-            if (!underlayToggle && !underlaySource) return setNote({ text: missingUnderlay, refused: true })
-            setUnderlayToggle(!underlayToggle)
-          }}>
+          <button type="button" className="ed-tool ed-underlay-color" aria-label="밑바탕 색 (U)" aria-keyshortcuts="U"
+            aria-describedby={underlayHelp ? 'ed-underlay-help' : undefined} aria-pressed={useUnderlay} onClick={toggleUnderlay}>
             <span>밑바탕 색 (U)</span>
             {underlayHelp ? <span id="ed-underlay-help" className="ed-underlay-help">{underlayHelp}</span> : null}
           </button>
@@ -1110,8 +1168,8 @@ export function Editor({
             {toggles.map((o) => (
               <ToggleButton key={o.label} {...o} />
             ))}
-            <ToggleButton label="밑바탕 보기" shortLabel="밑바탕" on={showUnderlay} set={() => setUnderlayView(!underlayView)}
-              disabledWhy={!underlaySource ? scopeNote ?? '보이는 밑바탕이 없습니다' : compare ? '전후 비교를 끈 뒤 볼 수 있습니다' : undefined} offWord="끔" />
+            <ToggleButton label="위 그림 옅게" on={showUnderlay} set={() => setUnderlayView(!underlayView)}
+              disabledWhy={underlayViewWhy} offWord="끔" />
             {rig && pointsFit ? <ToggleButton label={rig.stage === 'joints' ? '관절 보기' : '붙는 점 보기'} shortLabel={rig.stage === 'joints' ? '관절' : '붙는 점'} on={pointView && !rigHiddenWhy} set={() => setPointView(!pointView)} disabledWhy={rigHiddenWhy ?? undefined} offWord="숨김" /> : null}
             {view.timeline ? (
               <ToggleButton
@@ -1133,12 +1191,15 @@ export function Editor({
                 offWord="없음"
               />
             ) : null}
-            <details className="ed-view-more">
-              <summary className="ed-toggle">더 보기</summary>
-              <div className="ed-view-more-panel">
-                <ToggleButton label="가려진 곳 보기" on={hiddenView} set={() => setHiddenView(!hiddenView)} />
-              </div>
-            </details>
+            <div className="ed-view-more" ref={viewMoreRef}>
+              <button type="button" className="ed-toggle" aria-expanded={viewMore} onClick={() => setViewMore(!viewMore)}>더 보기</button>
+              {viewMore ? (
+                <div className="ed-view-more-panel">
+                  <ToggleButton label="가려진 곳 보기" on={hiddenView} set={() => setShowHidden(!showHidden)} disabledWhy={hiddenWhy ?? undefined} offWord="끔" />
+                  {hiddenHelp ? <span className="dim-text">{hiddenHelp}</span> : null}
+                </div>
+              ) : null}
+            </div>
             <div className="ed-zoom">
               <button type="button" aria-label="작게 보기" disabled={zoom <= 1} onClick={() => setManualZoom(Math.max(1, zoom - 1))}>
                 −
@@ -1173,7 +1234,7 @@ export function Editor({
                 compareOpacity={compareMode === 'overlay' ? compareOpacity : undefined}
                 underlayView={showUnderlay}
                 underlayOpacity={showUnderlay ? underlayOpacity : undefined}
-                underlayDiff={compare || showUnderlay ? undefined : underlayDiff}
+                underlayDiff={compare || showUnderlay || look !== 'plain' ? undefined : underlayDiff}
                 selection={played ? null : shownSel}
                 marks={compare || played ? [] : marks}
                 playCells={played?.cells ?? null}
@@ -1195,8 +1256,8 @@ export function Editor({
                   {/* W70b 37번: the handles show with the part tools only, so a stroke of the pencil is never under them. */}
                   {rig && (rig.stage === 'parts' || rig.stage === 'motion') && rigActive && part && rigTools.some((t) => t.id === tool) ? <RigHandles rig={rig} part={part} joined={joined(part)} bone={boneId} frameId={view.frameId} width={view.width} height={view.height} zoom={zoom} flip={flip} act={act} onNote={(text) => setNote({ text, refused: false })} /> : null}
                   {selection && !draggingArea && !selecting && !finishOpen && !dither ? <RegionBar sel={selection} zoom={zoom} flip={flip} width={view.width} height={view.height} cells={composite} actions={regionActions} /> : null}
-                  {rig && (rig.stage === 'parts' || rig.stage === 'motion') ? <RigLayers parts={rig.parts} width={view.width} height={view.height} zoom={zoom} flip={flip} selected={part?.id ?? null}
-                    blocked={draggingArea || selecting || !!pop || finishOpen}
+                  {rig && rigLayers ? <RigLayers parts={rig.parts} width={view.width} height={view.height} zoom={zoom} flip={flip} selected={part?.id ?? null}
+                    blocked={draggingArea || selecting || !!pop || finishOpen || shortcutsOpen}
                     onSelect={(id) => { setPartId(id); setActiveId(rig.layerId) }}
                     onMove={(id, to) => act({ type: 'rigReorder', frameId: view.frameId, partId: id, to, scope: orderScope })} /> : null}
                 </>}
@@ -1238,7 +1299,7 @@ export function Editor({
               : drawer && drawerH > 0 ? <span className="ed-drawer-note">펼친 칸에 가리지 않게 그림을 위로 올렸습니다</span> : null}
             {popIntro ? (
               <div className="ed-pop-intro" role="status">
-                <span><kbd>P</kbd> 마우스 옆에 팔레트 · <kbd>T</kbd> 마우스 옆에 도구. 그리던 자리에서 바로 고릅니다.</span>
+                <span><kbd>P</kbd> 마우스 옆에 팔레트 · <kbd>T</kbd> 마우스 옆에 도구 · <kbd>?</kbd> 단축키 전체 보기</span>
                 <button type="button" className="ed-btn-sm" onClick={() => setPopIntro(false)}>알겠어요</button>
               </div>
             ) : null}
@@ -1467,15 +1528,18 @@ export function ToggleButton(o: { label: string; shortLabel?: string; on: boolea
 }
 
 // 2판 2-7: every editor is called 「편집기」; a screen with its own job (모형 맞추기) passes its own title.
-export function EditorHeader({ name, stage, title, onBack, children }: { name: string; stage: string; title?: string; onBack: () => void; children?: React.ReactNode }): React.JSX.Element {
+// W70d 33: an editor opened from somewhere other than the library passes the way it came (`crumbs`) instead of 「라이브러리」.
+export function EditorHeader({ name, stage, title, onBack, crumbs, children }: { name: string; stage: string; title?: string; onBack: () => void; crumbs?: Crumb[]; children?: React.ReactNode }): React.JSX.Element {
   return (
     <header className="top">
       <img src={icon} alt="" width={24} height={24} />
       <span className="brand">aixel</span>
-      <span className="crumb-sep">/</span>
-      <button type="button" className="ed-crumb-link" onClick={onBack}>
-        라이브러리
-      </button>
+      {(crumbs ?? [{ label: '라이브러리', onClick: onBack }]).map((crumb, i) => (
+        <span key={`${crumb.label}-${i}`} className="crumb-wrap">
+          <span className="crumb-sep">/</span>
+          {crumb.onClick ? <button type="button" className="ed-crumb-link" onClick={crumb.onClick}>{crumb.label}</button> : <span className="ed-crumb-dim">{crumb.label}</span>}
+        </span>
+      ))}
       <span className="crumb-sep">/</span>
       <span className="ed-crumb-dim">{name}</span>
       <span className="crumb-sep">/</span>

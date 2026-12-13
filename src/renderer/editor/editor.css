@@ -35,6 +35,17 @@
   font-size: 13px;
   font-weight: 600;
 }
+/* W70d 33: the way to the editor (라이브러리 / 캐릭터 / 동작) stays on one line; a long name is cut with an ellipsis. */
+.top .crumb-wrap,
+.ed-title {
+  white-space: nowrap;
+}
+.top .ed-crumb-dim {
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .ed-head-right {
   margin-left: auto;
   display: flex;
@@ -209,13 +220,11 @@
 .ed-view-more {
   position: relative;
 }
-.ed-view-more summary {
-  display: flex;
-  align-items: center;
+.ed-view-more > button {
+  background: transparent;
   color: #a3a3a3;
-  list-style: none;
 }
-.ed-view-more[open] summary {
+.ed-view-more > button[aria-expanded="true"] {
   color: #fff;
 }
 .ed-view-more-panel {
@@ -1841,6 +1850,10 @@
   margin: 0;
   font-size: 16px;
 }
+.ed-fx-warning {
+  color: #fed7aa;
+  font-size: 12px;
+}
 .ed-fx-text {
   margin: 0;
   line-height: 1.6;
@@ -1942,4 +1955,85 @@
   align-items: center;
   gap: 6px;
   margin: 4px 0 0;
+}
+
+.ed-shortcuts {
+  width: min(750px, calc(100vw - 32px));
+  max-height: calc(100vh - 32px);
+  padding: 0;
+  border: 1px solid #525252;
+  border-radius: 12px;
+  background: #1c1c1c;
+  color: #f5f5f5;
+}
+.ed-shortcuts::backdrop {
+  background: #000a;
+}
+.ed-shortcuts-content {
+  display: flex;
+  flex-direction: column;
+  max-height: inherit;
+}
+.ed-shortcuts-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 18px;
+  border-bottom: 1px solid #404040;
+}
+.ed-shortcuts-head h2 {
+  margin: 0;
+  font-size: 16px;
+}
+.ed-shortcuts-body {
+  overflow: auto;
+  padding: 14px 18px;
+}
+.ed-shortcuts-groups {
+  columns: 2;
+  column-gap: 24px;
+}
+.ed-shortcuts-group {
+  break-inside: avoid;
+  margin-bottom: 14px;
+}
+.ed-shortcuts-group h3 {
+  margin: 0 0 6px;
+  color: #d4d4d4;
+  font-size: 12px;
+}
+.ed-shortcuts-group ul {
+  display: grid;
+  gap: 5px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ed-shortcuts-group li {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 12px;
+}
+.ed-shortcuts-group kbd {
+  padding: 2px 5px;
+  border: 1px solid #525252;
+  border-radius: 4px;
+  font: inherit;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.ed-shortcuts-group small {
+  display: block;
+  margin-top: 2px;
+  font-size: 11px;
+}
+.ed-shortcuts-unavailable {
+  color: #a3a3a3;
+}
+@media (max-width: 600px) {
+  .ed-shortcuts-groups {
+    columns: 1;
+  }
 }

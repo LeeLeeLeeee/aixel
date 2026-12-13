@@ -9,7 +9,7 @@ import { PIXEL_SCHEMA_VERSION, type PixelDocument } from '../../src/core/methods
 import type { RigFolderJson } from '../../src/core/methods/pixel/rigFolder'
 import { readRigFolder } from '../../src/core/methods/pixel/rigFolderIo'
 import { duplicateFrame } from '../../src/core/methods/pixel/frameChanges'
-import { reorderParts, resetFrameOrder, setPartOrder, setPartPoint } from '../../src/core/methods/pixel/rigChanges'
+import { moveCells, reorderParts, resetFrameOrder, setPartOrder, setPartPoint } from '../../src/core/methods/pixel/rigChanges'
 import { rigScope, scopeProblem } from '../../src/core/methods/pixel/rigScope'
 import { rigDrawOrder } from '../../src/core/methods/pixel/render'
 import { createAiDraft, openAiDraft, takeRun } from '../../src/core/aiDraft'
@@ -19,6 +19,7 @@ import { documentHash, StageStore } from '../../src/core/stage'
 import { EditorSession, type RigTurner } from '../../src/main/editorService'
 import { stageContext } from '../../src/core/stages/character'
 import { listCharacterTodos } from '../../src/core/stages/characterTodos'
+import { countPartEdits } from '../../src/core/stages/partEdits'
 import { confirmMotion, createMotion, openMotion, readMotion, readRigMotionChecks, recordMotionReview, recordRigMotionChecks, settingsPath } from '../../src/core/stages/motions'
 import { writeJsonAtomic } from '../../src/core/fsx'
 import { openStage, saveStageArtifacts, setOutline } from '../../src/core/stages/state'
@@ -119,6 +120,51 @@ describe('rig AI tools', () => {
     await expect(callTool(ctx, 'rig_shape_cells', { baseHash: base, reason: '보이는 칸', shapeId: 'torso.base', cells: [{ x: 0, y: 2, before: DARK, after: RED }] })).rejects.toThrow(/보이는 칸/)
     const out = await callTool(ctx, 'rig_shape_cells', { baseHash: base, reason: '가려진 칸', shapeId: 'torso.base', cells: [{ x: 1, y: 2, before: DARK, after: RED }] })
     expect(out.text).toContain('고쳤습니다')
+  })
+
+  it('reports ownership, hidden paint and attachment edits with the same composite', async () => {
+    const { lib, assetId, stage } = await rigAsset('06-parts', 'biped')
+    const keys = new KeyRing()
+    const key = keys.issue({ runId: 'r1', libraryRoot: lib.root, assets: [assetId], stageId: stage.stageId, permission: 'edit' })
+    await callTool({ key, isLive: () => keys.isLive(key.token) }, 'rig_shape_cells', {
+      baseHash: await hashOf(stage), reason: '가려진 칸', shapeId: 'torso.base', cells: [{ x: 1, y: 2, before: DARK, after: RED }]
+    })
+    const { document: doc } = await stage.readDraft()
+    const rig = await rigLayer(stage)
+    const moves = await moveCells(doc, { blobs: stage.asset.blobs }, rig.id, 'f1', 'torso', [{ x: 2, y: 3, from: 'arm_near_up' }])
+    await stage.saveEdit({ author: 'human', baseHash: documentHash(doc), changes: moves })
+    const edited = (await stage.readDraft()).document
+    const before = rig.parts[0].anchor
+    await stage.saveEdit({ author: 'human', baseHash: documentHash(edited), changes: setPartPoint(edited, rig.id, 'torso', 'anchor', {
+      before, after: { x: before.x + 1, y: before.y }
+    }) })
+
+    const opened = await openStage({ root: lib.root, assetId, stageId: '06-parts' })
+    expect(opened.partEdits?.draft).toEqual({ moved: 1, hidden: 1, points: 1 })
+
+    await stage.commitVersion('human')
+    const target = { root: lib.root, assetId, stageId: '06-parts' }
+    const confirmed = await openStage(target)
+    expect(confirmed.draft?.startedFrom?.version).toBe(1)
+    expect(confirmed.partEdits?.draft).toEqual({ moved: 0, hidden: 0, points: 0 })
+
+    const afterConfirm = (await stage.readDraft()).document
+    const nextMove = await moveCells(afterConfirm, { blobs: stage.asset.blobs }, rig.id, 'f1', 'torso', [{ x: 2, y: 2, from: 'arm_near_up' }])
+    await stage.saveEdit({ author: 'human', baseHash: documentHash(afterConfirm), changes: nextMove })
+    expect((await openStage(target)).partEdits?.draft).toEqual({ moved: 1, hidden: 0, points: 0 })
+  })
+
+  it('ignores front-to-back order at an overlapping cell with a recorded move', async () => {
+    const { stage } = await rigAsset('06-parts', 'biped')
+    const draft = (await stage.readDraft()).document
+    const rig = await rigLayer(stage)
+    // A legacy rectangular move includes this overlapping cell in its recorded box.
+    const withMove = { ...rig, moves: [{ part: 'torso', from: 'arm_near_up', box: [2, 2, 2, 3] as [number, number, number, number] }] }
+    const before = { ...draft, layers: [withMove] }
+    await stage.replaceDraft(before, 'human', { inputs: [], startedFrom: null }, await stage.readDraft())
+    await stage.saveEdit({ author: 'human', baseHash: documentHash(before), changes: reorderParts(before, rig.id, 'f1', 'arm_near_up', 0, 'all') })
+    const after = (await stage.readDraft()).document
+    expect(await countPartEdits(before, after, { blobs: stage.asset.blobs })).toEqual({ moved: 0, hidden: 0, points: 0 })
   })
 
   it('says rig_pose needs the rig build when the app has not given one', async () => {

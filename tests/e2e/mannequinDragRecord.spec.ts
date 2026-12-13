@@ -18,6 +18,7 @@ import { DIRECTION_AZIMUTH, MANNEQUIN_STAGE, type MannequinFit } from '../../src
 import { editWords } from '../../src/shared/mannequinHandles'
 import { angleFrame, cameraFor, parentFrame, posedModel } from '../../src/shared/mannequinModel'
 import { previewFit, type MotionDoc } from '../../src/shared/mannequinMotion'
+import { DRAG_ORBIT, orbitForHandles } from './mannequinOrbit'
 
 // M23 A pin: what dragging the 3D handles saves in the 모형 editor and the 모형 동작 editor, the words under the view,
 // and the 1x and zoomed pixel previews beside it, recorded before the refactor (mannequinDragRecord.json).
@@ -31,7 +32,6 @@ import { previewFit, type MotionDoc } from '../../src/shared/mannequinMotion'
 // the motion-* and floor-root* steps were recorded again after that fix, the plain-* steps hold as before it.
 
 const RECORD = resolve('tests/e2e/mannequinDragRecord.json')
-const ORBIT = { azimuth: 315, elevation: 15 }
 
 type Step = Record<string, unknown>
 type Record_ = { [step: string]: Step }
@@ -68,7 +68,7 @@ async function setRest(lib: Library, assetId: string, key: string, value: number
 async function screenOf(page: Page, p: Vector3): Promise<{ x: number; y: number }> {
   const box = await page.locator('.sc-live').boundingBox()
   if (!box) throw new Error('3D 보기가 없습니다')
-  const { r, u } = cameraFor(ORBIT)
+  const { r, u } = cameraFor(DRAG_ORBIT)
   const q = p.clone().sub(new Vector3(0, 0.5, 0))
   const half = 0.8
   return { x: box.x + box.width / 2 + (q.dot(r) / (half * box.width / box.height)) * box.width / 2, y: box.y + box.height / 2 - (q.dot(u) / half) * box.height / 2 }
@@ -181,6 +181,7 @@ test('3D 손잡이 끌기가 저장하는 값, 안내 글, 픽셀 미리 보기'
         }
       }
       await step('model-open', modelRead)
+      await orbitForHandles(page)
       const model = async () => {
         const fit = await savedFit(lib, assetId)
         return { fit, posed: posedModel(fit) }
@@ -207,7 +208,7 @@ test('3D 손잡이 끌기가 저장하는 값, 안내 글, 픽셀 미리 보기'
       await step('model-ring-outside-edit', modelRead)
       // 관절 옮기기 past ±0.15.
       await part('왼 정강이')
-      await button('옮기기').click()
+      await button('관절 자리 옮기기').click()
       ;({ fit, posed } = await model())
       await pointDrag(page, new Vector3().setFromMatrixPosition(posed.world.get('leg_l_lo')!), 160, 10, 8)
       await step('model-joint-end', modelRead)

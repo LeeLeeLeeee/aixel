@@ -108,9 +108,10 @@ describe('editor session', () => {
 
   it('adds, renames, hides and reorders layers; reference layers are locked', async () => {
     const { session } = await setup()
-    await session.act({ type: 'addLayer', kind: 'fx', name: '궤적' })
+    const addedLayerId = await session.act({ type: 'addLayer', kind: 'fx', name: '궤적' })
     let view = await session.view()
     const fx = view.layers[1]
+    expect(addedLayerId).toBe(fx.id)
     expect(fx).toMatchObject({ name: 'fx.궤적', kind: 'fx', lockedWhy: null })
     await expect(session.act({ type: 'renameLayer', layerId: fx.id, name: '궤적2' })).rejects.toThrow('fx.')
     await session.act({ type: 'renameLayer', layerId: fx.id, name: 'fx.불똥' })

@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react'
 import { MANNEQUIN_STAGE } from '../../shared/mannequin'
 import type { RigChainChoice, RigChainResult, RigChainStage } from '../../shared/rigChain'
+import type { StageView } from '../../shared/stages'
 import { NextAction } from './NextAction'
 import { useFocusCount } from '../useFocus'
 import { wordJosa } from '../../shared/korean'
@@ -38,12 +39,13 @@ export function rigChainAsked(root: string, assetId: string): string | null {
   return pendingAsks.get(askKey(root, assetId))?.asked.stageId ?? null
 }
 
-export function RigChainCard({ root, assetId, stageId, behind, busy, setBusy, onStage }: {
+export function RigChainCard({ root, assetId, stageId, behind, stages, busy, setBusy, onStage }: {
   root: string
   assetId: string
   /** The screen's stage: a question about another stage opens that stage's screen. */
   stageId: string
   behind: RigChainStage[]
+  stages: StageView[]
   busy: boolean
   setBusy: (busy: boolean) => void
   /** Opens the stage the chain ended on, with its message. */
@@ -54,7 +56,6 @@ export function RigChainCard({ root, assetId, stageId, behind, busy, setBusy, on
   const asked = pending?.asked ?? null
   const choices = pending?.choices ?? {}
   const [error, setError] = useState<string | null>(null)
-  const names = behind.map((id) => NAMES[id])
   const run = async (more: typeof choices, withoutWeapon = pending?.withoutWeapon): Promise<void> => {
     if (busy) return
     setBusy(true)
@@ -118,9 +119,22 @@ export function RigChainCard({ root, assetId, stageId, behind, busy, setBusy, on
       </NextAction>
     )
   }
+  const inputs = behind.map((id) => {
+    const current = stages.find(({ def }) => def.id === id)?.versions.at(-1)
+    if (!current) return `${NAMES[id]} 단계는 아직 확정한 판이 없습니다.`
+    const used = current.inputs.filter((ref) => ref.assetId === assetId).map((ref) => {
+      const stage = stages.find(({ def }) => def.id === ref.stageId)
+      if (!stage) return null
+      const newest = stage.versions.at(-1)?.version
+      const newer = newest && newest > ref.version ? `(새 판은 ${newest}판)` : ''
+      return `${stage.def.label} ${ref.version}판${newer}`
+    }).filter(Boolean)
+    return used.length ? `${NAMES[id]} ${current.version}판의 기준은 ${used.join(', ')}입니다.` : `${NAMES[id]} ${current.version}판을 다시 만들 차례입니다.`
+  })
+  const auto = behind.filter((id) => id !== '06-parts').map((id) => NAMES[id])
   return (
-    <NextAction title="뒤 단계를 새 손질 판으로 이어서 만들 차례입니다"
-      text={`${names.join(', ')} 단계가 옛 손질 판으로 만들어져 있습니다. 누르면 앱이 ${behind.includes(MANNEQUIN_STAGE) ? '맞춰 둔 모형을 새 그림에 옮겨 확정하고, ' : ''}관절과 부위를 스크립트로 다시 만듭니다. 관절까지 확정하고, 부위는 보고 확정하면 됩니다. 손으로 고친 단계가 있으면 그 단계에서 멈춰 묻습니다.`}>
+    <NextAction title="뒤 단계를 이어서 만들 차례입니다"
+      text={`${inputs.join(' ')} ${auto.length ? `앱이 ${auto.length === 2 ? '모형과 관절' : auto[0]} 단계의 새 판을 만들고 바로 확정합니다. ` : ''}부위는 앱이 작업본을 만들면 그림을 확인하고 직접 확정합니다. 손으로 고친 단계가 있으면 앱이 멈추고 어떻게 이어 갈지 묻습니다.`}>
       <div className="todo-next-buttons">
         <button type="button" className="btn-primary" disabled={busy} onClick={() => void run({})}>{busy ? '이어서 만드는 중…' : '뒤 단계 이어서 다시 만들기'}</button>
       </div>

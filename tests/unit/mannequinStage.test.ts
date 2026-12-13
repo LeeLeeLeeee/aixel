@@ -100,9 +100,10 @@ describe('모형 단계 (M10a)', () => {
     const resizedHead = { ...raised, body: { ...raised.body, head: 0.2 } }
     const bodyEdits = fitEdits(raised, resizedHead)
     expect(bodyEdits.map(({ path }) => path)).toEqual([['body', 'head']])
-    await store.applyEdit({ author: 'human', reason: '체형', baseHash: documentHash(raisedDoc), changes: mannequinChanges(raisedDoc, bodyEdits) })
+    await store.applyEdit({ author: 'human', reason: '머리 높이 0.2', baseHash: documentHash(raisedDoc), changes: mannequinChanges(raisedDoc, bodyEdits) })
     const resizedDoc = (await store.readDraft()).document
     expect(mannequinLayer(resizedDoc)!.layer.mannequin).toEqual(resizedHead)
+    expect((await openStage(target(MANNEQUIN_STAGE))).model?.lastEdit).toBe('머리 높이 기본의 122% → 기본의 111%')
     const [bodyEdit, rootEdit] = (await store.readDraft()).history.done.slice(-2).reverse()
     await store.undoEdit({ id: bodyEdit, baseHash: documentHash(resizedDoc), author: 'human' })
     await store.undoEdit({ id: rootEdit, baseHash: documentHash(raisedDoc), author: 'human' })

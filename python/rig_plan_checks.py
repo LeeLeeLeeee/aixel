@@ -817,12 +817,12 @@ def check_drawn(plan, frames, keep, palette, original, line, profile='repaint', 
             where = ' · '.join(t for t in (f"{'오른쪽' if shift[0] > 0 else '왼쪽'} {abs(shift[0])}칸" if shift[0] else '',
                                           f"{'아래' if shift[1] > 0 else '위'} {abs(shift[1])}칸" if shift[1] else '') if t)
             what = '디딘 ' + ', '.join(ko(n) for n in anchors) if f['touch'] else ko(anchors[0])
-            fail('placement', f"{ga(what)} 계획보다 {where}. 그림 전체를 계획 자리로")
+            fail('placement', f"{ga(what)} 계획보다 {where}. 그림 전체를 계획 자리로 옮깁니다")
         if ground and not f['air'] and bottom != plan.ground:
             fail('ground', f"가장 낮은 칸이 {bottom}행 (바닥 {plan.ground}행)")
         if height and top is not None and f['top'] is not None and abs(top - (f['top'] + shift[1])) > TOL['height']:
             d = top - (f['top'] + shift[1])
-            fail('height', f"키가 계획보다 {abs(d)}칸 {'작음' if d > 0 else '큼'} (맨 위 {top}행, 계획 {f['top'] + shift[1]}행). 부위 길이를 자세 그림대로")
+            fail('height', f"키가 계획보다 {abs(d)}칸 {'작음' if d > 0 else '큼'} (맨 위 {top}행, 계획 {f['top'] + shift[1]}행). 부위 길이를 자세 그림대로 맞춥니다")
         if top is None and f['top'] is not None:
             fail('shape', "계획에는 몸이 있지만 지은 그림이 비어 있습니다")
         if P['cells'] and outside > MAX['outside']:
