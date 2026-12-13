@@ -876,6 +876,8 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, onBack }: {
     <div className={`app ed-app sc-app mq-app pm-app ${motion ? 'pm-motion' : 'pm-poses'}`} onKeyDown={key}>
       <EditorHeader name={doc?.name ?? title} stage={title} onBack={onBack}>
         <span className="ed-state" role="status" title={saveState}>{saveState}</span>
+        <button type="button" className="ed-commit" disabled={confirmWhy !== null} title={confirmWhy ?? undefined}
+          onClick={() => view && act({ type: 'confirm', hash: view.hash })}>판 확정</button>
         <button type="button" className="ed-btn-sm" disabled={!!undoWhy} title={undoWhy ?? view?.undoReason ?? undefined} onClick={() => view && act({ type: 'undo', hash: view.hash })}>되돌리기</button>
         <button type="button" className="ed-btn-sm" disabled={!!redoWhy} title={redoWhy ?? view?.redoReason ?? undefined} onClick={() => view && act({ type: 'redo', hash: view.hash })}>다시 하기</button>
         <button ref={moreButton} type="button" className="ed-btn-sm" aria-expanded={more} aria-controls="pm-more"
@@ -906,15 +908,11 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, onBack }: {
           </section>
         </aside>
         <aside id="pm-more" className="pm-more-panel" aria-label="편집 옵션" hidden={!more}>
-          <section className="pm-more-section">
+          {view?.undoReason || motion?.from ? <section className="pm-more-section">
             <h2>작업본</h2>
-            <div className="pm-actions">
-              <button type="button" className="ed-commit" disabled={confirmWhy !== null} onClick={() => view && act({ type: 'confirm', hash: view.hash })}>판 확정</button>
-              {confirmWhy && view && !busy && !preview ? <span className="dim-text">{confirmWhy}</span> : null}
-            </div>
             {view?.undoReason ? <p className="dim-text pm-history">마지막 편집 · {view.undoReason}</p> : null}
             {motion?.from ? <TemplateNote doc={motion} disabled={busy || !!preview} onRemake={(next) => edit(next, '값으로 다시 만들기')} /> : null}
-          </section>
+          </section> : null}
           <section className="pm-more-section">
             <h2>손잡이와 위치</h2>
             {moreFields}
