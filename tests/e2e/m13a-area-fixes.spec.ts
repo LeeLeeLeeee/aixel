@@ -166,7 +166,7 @@ test('부위 영역 이동이 모양 그림 밖으로 나가면 통째로 거절
       await page.keyboard.up('Alt')
       await page.getByRole('button', { name: '사각형 선택', exact: true }).click()
       await page.keyboard.press('ArrowRight')
-      await expect(page.getByText(/모양 그림\(1×2칸\) 밖으로 2칸이 나가 아무것도 바꾸지 않았습니다/)).toBeVisible()
+      await expect(page.getByText(/모양 그림\(1×2px\) 밖으로 2칸이 나가 아무것도 바꾸지 않았습니다/)).toBeVisible()
       expect(await painted()).toBe(2)
       await selectArm()
       await page.keyboard.press('Control+x')

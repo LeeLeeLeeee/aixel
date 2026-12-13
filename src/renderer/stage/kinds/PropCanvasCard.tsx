@@ -62,7 +62,7 @@ export function PropCanvasCard({ target, view, draftHash, why, onOpen }: {
       const next = finish === 'moved' ? '마무리는 기준점, 부딪히는 영역, 빛 자리를 같은 만큼 옮겨 다시 시작했습니다. 검사를 보고 확정해 주세요.'
         : finish === 'again' ? '마무리를 새 그림판에서 다시 실행해 주세요.' : '이어서 마무리를 실행해 주세요.'
       close()
-      onOpen(PROP_FINISH_STAGE, `그림판을 ${to.width}×${to.height}칸으로 바꿔 손질 ${touchVersion}판을 확정했습니다. ${next}`)
+      onOpen(PROP_FINISH_STAGE, `그림판을 ${to.width}×${to.height}px로 바꿔 손질 ${touchVersion}판을 확정했습니다. ${next}`)
     } catch (cause) {
       if (live.current) setError(cause instanceof Error ? cause.message : String(cause))
     } finally {
@@ -77,7 +77,7 @@ export function PropCanvasCard({ target, view, draftHash, why, onOpen }: {
     <section className="card">
       <h3>그림판 크기</h3>
       <p className="hint">
-        그림 {view.width}×{view.height}칸 · 차지하는 칸 {view.size.cols}×{view.size.rows} · 위쪽 여유 {view.size.heightAllowance}
+        그림 {view.width}×{view.height}px · 차지하는 칸 {view.size.cols}×{view.size.rows} · 위쪽 여유 {view.size.heightAllowance}
       </p>
       {!open ? (
         <button type="button" className="btn" disabled={!!(why ?? view.why)} title={why ?? view.why ?? undefined}
@@ -107,9 +107,9 @@ export function PropCanvasCard({ target, view, draftHash, why, onOpen }: {
         ) : null}
         {change && !same ? (
           <p className="hint">
-            바꾼 뒤 그림 {change.to.width}×{change.to.height}칸. 그림은 발 자리 그대로 있고,
-            {rows > 0 ? ` 위에 빈 줄 ${rows}칸이 생깁니다.` : rows < 0 ? ` 위에서 ${-rows}칸을 잘라 냅니다.` : ''}
-            {wider > 0 ? ` 옆에 빈 칸 ${wider}칸이 생깁니다.` : wider < 0 ? ` 옆에서 ${-wider}칸을 잘라 냅니다.` : ''}
+            바꾼 뒤 그림 {change.to.width}×{change.to.height}px. 그림은 발 자리 그대로 있고,
+            {rows > 0 ? ` 위에 빈 줄 ${rows}px이 생깁니다.` : rows < 0 ? ` 위에서 ${-rows}px을 잘라 냅니다.` : ''}
+            {wider > 0 ? ` 옆에 빈 자리 ${wider}px이 생깁니다.` : wider < 0 ? ` 옆에서 ${-wider}px을 잘라 냅니다.` : ''}
           </p>
         ) : null}
         {cut !== null ? <p role="status">칠한 칸 {cut.toLocaleString()}개가 잘려 나갑니다.</p> : null}

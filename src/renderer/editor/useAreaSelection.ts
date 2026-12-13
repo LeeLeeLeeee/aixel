@@ -68,7 +68,7 @@ export function useAreaSelection({
       apply: (edits, dither) => {
         const off = edits.filter((c) => c.x < x0 || c.x > x1 || c.y < y0 || c.y > y1).length
         if (off > 0) {
-          setNote({ text: `${to.part.name} 모양 그림(${placed.width}×${placed.height}칸) 밖으로 ${off}칸이 나가 아무것도 바꾸지 않았습니다. 모양 그림 안에서 옮기거나 붙여 주세요`, refused: true })
+          setNote({ text: `${to.part.name} 모양 그림(${placed.width}×${placed.height}px) 밖으로 ${off}칸이 나가 아무것도 바꾸지 않았습니다. 모양 그림 안에서 옮기거나 붙여 주세요`, refused: true })
           return false
         }
         paintCells(to, edits, { dither })
@@ -170,7 +170,7 @@ export function useAreaSelection({
     // On the rig layer the chosen part's cells are copied, the same cells the area actions change.
     const rigPart = active.kind === 'rig-part' ? part : null
     setClip(copyRect(rigPart ? { width: view.width, height: view.height, cells: rigPart.cells } : gridOf(view, active), rect))
-    setNote({ text: `「${rigPart?.name ?? active.name}」의 ${rect.width}×${rect.height}칸을 복사했습니다`, refused: false })
+    setNote({ text: `「${rigPart?.name ?? active.name}」의 ${rect.width}×${rect.height}px을 복사했습니다`, refused: false })
     return true
   }
 
@@ -180,7 +180,7 @@ export function useAreaSelection({
     const r = region()
     if (!r || !copy()) return
     const edits = clearRect(r.grid, selection)
-    if (edits.length === 0) return setNote({ text: `${selection.width}×${selection.height}칸을 복사했습니다 · 지울 칸이 없습니다`, refused: false })
+    if (edits.length === 0) return setNote({ text: `${selection.width}×${selection.height}px을 복사했습니다 · 지울 칸이 없습니다`, refused: false })
     if (r.apply(edits)) setNote({ text: `${edits.length}칸을 잘라냈습니다`, refused: false })
   }
 

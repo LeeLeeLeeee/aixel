@@ -27,7 +27,7 @@ export function usePixelGridPick(target: StageTarget, on: boolean, gridVersion: 
   const gridFound = gridResult?.ok && !('skipped' in gridResult) ? gridResult : undefined
   const logicalSize = on && (logicalWidth || logicalHeight) ? { width: Number(logicalWidth), height: Number(logicalHeight) } : undefined
   const logicalWhy = logicalSize && ![logicalSize.width, logicalSize.height].every((n) => Number.isInteger(n) && n >= 1 && n <= PIXEL_LOGICAL_SIZE_MAX)
-    ? `논리 크기의 가로·세로를 각각 1~${PIXEL_LOGICAL_SIZE_MAX}칸으로 적어 주세요.`
+    ? `논리 크기의 가로·세로를 각각 1~${PIXEL_LOGICAL_SIZE_MAX}px로 적어 주세요.`
     : logicalSize && gridFound && (logicalSize.width > gridFound.source.width || logicalSize.height > gridFound.source.height)
       ? '논리 크기를 원본 PNG 이하로 적어 주세요.' : null
   const probeGrid = async (onlyFromScene = false): Promise<void> => {
@@ -40,22 +40,22 @@ export function usePixelGridPick(target: StageTarget, on: boolean, gridVersion: 
       setGrid({ version: gridVersion, result: { ok: false, error: error instanceof Error ? error.message : String(error) } })
     }
   }
-  const fitText = gridFound ? `기준 키 ${gridFound.characterHeight}px에 맞는 크기는 ${gridFound.suggested.width}×${gridFound.suggested.height}칸입니다.` : ''
+  const fitText = gridFound ? `기준 키 ${gridFound.characterHeight}px에 맞는 크기는 ${gridFound.suggested.width}×${gridFound.suggested.height}px입니다.` : ''
   const gridText = gridBusy ? '시안의 픽셀 격자를 검사합니다…'
     : !gridVersion ? '격자를 검사할 디자인 확정 판이 필요합니다.'
     : gridFound ? gridFound.fromScene
-      ? `${gridFound.coarse ? `찾은 ${gridFound.logical.width}×${gridFound.logical.height}칸 격자는 확신이 낮고 너무 거칠어 쓰지 않습니다. `
-          : gridFound.found ? `${gridFound.logical.width}×${gridFound.logical.height}칸 격자를 찾았습니다. 쓰려면 그림 칸 크기에서 고르세요. ` : ''}${
+      ? `${gridFound.coarse ? `찾은 ${gridFound.logical.width}×${gridFound.logical.height} 격자는 확신이 낮고 너무 거칠어 쓰지 않습니다. `
+          : gridFound.found ? `${gridFound.logical.width}×${gridFound.logical.height} 격자를 찾았습니다. 쓰려면 그림 칸 크기에서 고르세요. ` : ''}${
         gridFound.suggested.width === gridFound.source.width && gridFound.suggested.height === gridFound.source.height
           ? `${gridVersion}판은 3D 렌더라 격자 대신 기준 키로 맞춥니다. 본체가 기준 키 ${gridFound.characterHeight}px보다 작아, 「자동」이면 원본 ${gridFound.source.width}×${gridFound.source.height}px를 그대로 씁니다.`
-          : `${gridVersion}판은 3D 렌더라 격자 대신 기준 키로 맞춥니다. 「자동」이면 ${gridFound.suggested.width}×${gridFound.suggested.height}칸으로 줄여 기준 키 ${gridFound.characterHeight}px에 맞춥니다.`}`
+          : `${gridVersion}판은 3D 렌더라 격자 대신 기준 키로 맞춥니다. 「자동」이면 ${gridFound.suggested.width}×${gridFound.suggested.height}px로 줄여 기준 키 ${gridFound.characterHeight}px에 맞춥니다.`}`
       : gridFound.coarse
-        ? `${gridVersion}판에서 찾은 ${gridFound.logical.width}×${gridFound.logical.height}칸 격자는 확신이 낮고 거칩니다. 그대로 보내면 큰 블록이 될 수 있습니다. ${fitText}`
+        ? `${gridVersion}판에서 찾은 ${gridFound.logical.width}×${gridFound.logical.height} 격자는 확신이 낮고 거칩니다. 그대로 보내면 큰 블록이 될 수 있습니다. ${fitText}`
         : gridFound.found
-          ? `${gridVersion}판에서 ${gridFound.logical.width}×${gridFound.logical.height}칸 격자를 찾았습니다. ${fitText}`
+          ? `${gridVersion}판에서 ${gridFound.logical.width}×${gridFound.logical.height} 격자를 찾았습니다. ${fitText}`
           : `${gridVersion}판에서 격자를 찾지 못했습니다. 원본 ${gridFound.source.width}×${gridFound.source.height}px를 줄일 크기를 고를 수 있습니다. ${fitText}`
     : gridResult && !gridResult.ok ? gridResult.error : '칸을 복원하기 어렵다면 그림 칸 크기를 골라 줄일 수 있습니다.'
-  const currentText = current ? `지금 판은 ${current.width}×${current.height}칸입니다. ` : ''
+  const currentText = current ? `지금 판은 ${current.width}×${current.height}px입니다. ` : ''
   const swatchText = `「자동」은 시안에서 픽셀 격자를 찾습니다. 칸이 또렷하지 않아 실패하면 「재질 견본 ${swatch}×${swatch}」를 골라 시안을 그 크기로 줄이세요.`
   // A design taken from a 3D render is checked as soon as 02 offers it. Other designs wait for the button.
   useEffect(() => {

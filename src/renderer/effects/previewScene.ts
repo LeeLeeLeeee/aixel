@@ -102,7 +102,7 @@ export const mirrorX = (x: number, width: number): number => width - x
 /** 크기 줄. 극단적인 비율(3배 이상, 1/8 이하)에만 알림을 붙입니다. */
 export function sizeText(effect: { width: number; height: number }, heightCells: number | null): { line: string; notice: string | null } {
   const size = Math.max(effect.width, effect.height)
-  if (!heightCells || heightCells <= 0) return { line: `이펙트 ${effect.width}×${effect.height}칸 · 캐릭터를 고르면 키와 견줍니다`, notice: null }
+  if (!heightCells || heightCells <= 0) return { line: `이펙트 ${effect.width}×${effect.height}px · 캐릭터를 고르면 키와 견줍니다`, notice: null }
   const ratio = size / heightCells
   const shown = ratio >= 10 ? Math.round(ratio).toString() : ratio.toFixed(1).replace(/\.0$/, '')
   const line = `키 ${heightCells}px · 이펙트 ${size}px (${shown}배)`
