@@ -389,6 +389,10 @@ describe('rig edits', () => {
     const ok = await paintShape(doc, ctx, 'rig', 'torso.base', [{ x: 1, y: 2, before: DARK, after: RED }], { mode: 'setup' })
     expect(ok).toHaveLength(1)
     await expect(paintShape(doc, ctx, 'rig', 'torso.base', [{ x: 0, y: 2, before: DARK, after: RED }], { mode: 'setup' })).rejects.toThrow('보이는 칸')
+    // W70b 20번: the refusal names the cell as the picture (and the cell readout) does, not inside the shape.
+    const torso = (doc.layers[0] as RigPartLayer).frames.f1.find((p) => p.shapeId === 'torso.base')!
+    await expect(paintShape(doc, ctx, 'rig', 'torso.base', [{ x: 0, y: 2, before: DARK, after: RED }], { mode: 'setup' }))
+      .rejects.toThrow(`그림 칸 (${torso.x}, ${2 + torso.y})`)
     const moved = apply(doc, await moveCells(doc, ctx, 'rig', 'f1', 'arm_near_up', [{ x: 1, y: 3, from: 'torso' }]))
     expect((moved.layers[0] as RigPartLayer).moves?.at(-1)).toEqual({ part: 'arm_near_up', cells: [[1, 3]] })
   })

@@ -520,3 +520,39 @@ describe('M21 W3 cut order reset follows the motion plan', () => {
     }
   })
 })
+
+describe('W70b rebuild every marked cut, and 이 컷 되돌리기 before any version', () => {
+  it('rebuilds every cut still marked in one press, each with its own pose (35번)', async () => {
+    const { lib, assetId, stage } = await rigAsset('motion-walk', 'biped')
+    await edit(stage, () => [{ type: 'value', path: ['layers', 0, 'poses'], before: null, after: { f1: { ...POSE, rot: { neck: 5 } } } }])
+    const marked = await edit(stage, (d) => setPartPoint(d, 'rig', 'arm_near_up', 'anchor', { before: { x: 2, y: 2 }, after: { x: 2, y: 3 } }))
+    const copied = duplicateFrame(marked, 'f1')
+    await edit(stage, () => copied.changes)
+    const session = await EditorSession.open(lib.root, assetId, 'motion-walk')
+    expect((await session.view()).rig?.rebuildCuts).toEqual(['f1', copied.frameId])
+    const asked: { cuts: string[]; rot: Record<string, number>[] }[] = []
+    session.rigBuilder = async (req) => {
+      asked.push({ cuts: req.cuts, rot: req.cuts.map((id) => req.poses[id].rot) })
+      throw new Error('시험 멈춤')
+    }
+    await expect(session.act({ type: 'rigRebuildAll' })).rejects.toThrow('시험 멈춤')
+    expect(asked).toEqual([{ cuts: ['f1', copied.frameId], rot: [{ neck: 5 }, { neck: 5 }] }])
+  })
+
+  it('puts a cut back as last built when nothing is confirmed yet (36번)', async () => {
+    const { lib, assetId, stage } = await rigAsset('motion-walk', 'biped')
+    const session = await EditorSession.open(lib.root, assetId, 'motion-walk')
+    expect((await session.view()).restoreWhy).toBe('이 컷의 칸과 시간이 지은 그대로입니다')
+    // A run's edit is part of what was built; the person's edits after it are not.
+    const doc = (await stage.readDraft()).document
+    await stage.saveEdit({ author: 'run:r1', reason: '짓기', baseHash: documentHash(doc), changes: [{ type: 'value', path: ['frames', 0, 'durationMs'], before: 100, after: 150 }] })
+    await session.act({ type: 'setDuration', frameId: 'f1', ms: 300 })
+    await session.act({ type: 'setDuration', frameId: 'f1', ms: 400 })
+    expect((await session.view()).restoreWhy).toBeNull()
+    await session.act({ type: 'restoreFrame', frameId: 'f1' })
+    const view = await session.view()
+    expect(view.frames[0].durationMs).toBe(150)
+    expect(view.history[0].reason).toBe('컷 1을 지은 그대로 되돌림')
+    expect(view.restoreWhy).toBe('이 컷의 칸과 시간이 지은 그대로입니다')
+  })
+})

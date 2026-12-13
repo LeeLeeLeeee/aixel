@@ -372,6 +372,23 @@ export class StageStore<D = unknown> {
     }
   }
 
+  /**
+   * W70b 36번: the draft as last built, before a person's own edits: the newest edits by a person are undone back to
+   * the newest edit by an app or a run (or to the draft as made). Null when the record no longer matches the draft.
+   */
+  async builtDocument(draft: DraftFile<D>): Promise<D | null> {
+    let doc = draft.document
+    for (const id of [...draft.history.done].reverse()) {
+      const bundle = await this.readEdit(id)
+      if (bundle.author !== 'human') return doc
+      if (!this.matchesDocumentHash(doc, bundle.afterHash)) return null
+      for (const change of [...bundle.changes].reverse()) doc = (await this.applyOne(doc, change, 'backward')).doc
+      doc = this.method.parseDocument(doc)
+      if (!this.matchesDocumentHash(doc, bundle.beforeHash)) return null
+    }
+    return doc
+  }
+
   async readEdit(id: string): Promise<EditBundle> {
     return parseEditBundle(await readJson(this.editPath(id)))
   }

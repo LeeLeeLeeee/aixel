@@ -32,7 +32,7 @@ it('previews the hovered and focused part without changing the chosen part', () 
   const panel = RigPanel({
     rig: {
       layerId: 'rig', stage: 'parts', partRig: 'biped', parts: [head], owners: [], joints: [], ramps: [], pose: null,
-      bones: [], needsRebuild: null, rebuildWhy: null, turnWhy: null, structureWhy: null
+      bones: [], needsRebuild: null, rebuildCuts: [], rebuildWhy: null, turnWhy: null, structureWhy: null
     },
     frameId: 'f1', selected: null, onSelect, onHoverPart, onFocusPart, rigActive: true, bone: null, onBone: vi.fn(),
     turn: { images: null, text: null }, paintColor: null, scope: 'frame', onScope: vi.fn(), orderChanged: false, act: vi.fn(), onNote: vi.fn()
@@ -55,7 +55,7 @@ it('동작의 기준 자세에 두 점의 표시와 끌기 손잡이를 함께 �
   const panel = RigPanel({
     rig: {
       layerId: 'rig', stage: 'motion', partRig: 'biped', parts: [hand], owners: [], joints: [], ramps: [], pose: null,
-      bones: [], needsRebuild: null, rebuildWhy: null, turnWhy: null, structureWhy: null,
+      bones: [], needsRebuild: null, rebuildCuts: [], rebuildWhy: null, turnWhy: null, structureWhy: null,
       reference: { png: 'data:image/png;base64,aW1hZ2U=', width: 32, height: 64 }
     },
     frameId: 'f1', selected: hand, onSelect: vi.fn(), onHoverPart: vi.fn(), onFocusPart: vi.fn(), rigActive: true, bone: null, onBone: vi.fn(),

@@ -34,7 +34,7 @@ import { EditorRun, MotionEditorRun } from './EditorRun'
 import { compositeCells, colorSeenAt, effectLayerCells, gridOf } from './paint'
 import { HistoryPanel, LayersPanel, OneXPreview, PalettePanel, type PaletteNote } from './Panels'
 import { CursorPop, PalettePop, RegionBar, ToolPop, type RegionAction } from './QuickPanels'
-import { CheckPanel, checkWords, numbered, OthersRow, useOtherCharacters, useTouchStage } from './StagePanels'
+import { CheckPanel, checkWords, numbered, OthersRow, useEditorRecheck, useOtherCharacters, useTouchStage } from './StagePanels'
 import { wordJosa } from '../../shared/korean'
 import { turnCheck } from '../stage/CheckSettings'
 import { rowOffKey, settingByKey } from '../../shared/checkSettings'
@@ -84,6 +84,9 @@ const TOOLS: { id: Tool | 'finish'; label: string; key: string; d: string; hint:
 ]
 
 const POP_HINT = 'P 팔레트, T 도구'
+/** W70b 30번: the wash of the cut before and after under the picture. */
+const ONION_BEFORE = '#ff5a5a'
+const ONION_AFTER = '#4aa3ff'
 /** 24번: the first editor opened on this computer says once what P and T do. */
 const POP_INTRO_KEY = 'aixel.editor.popKeysIntro'
 
@@ -390,6 +393,7 @@ export function Editor({
     return chosen.check.cells.map((cell, i) => ({ cell, label: i === 0 ? `${chosen.n} ${chosen.check.label}` : null }))
   })()
   const touchRun = touch ? stageRun(touch, runs) : null
+  const recheck = useEditorRecheck(touch, runs, target)
   /** Cuts the stage's AI run may change (정한 컷만 다시) while it is not ended. */
   const aiCuts = touchRun && !isEnded(touchRun) && touchRun.task.kind === 'redo' && touchRun.task.redo.kind === 'cuts' ? touchRun.task.redo.frameIds : null
   const aiCutText = aiCuts && view ? ` · 컷 ${aiCuts.map((id) => view.frames.findIndex((f) => f.id === id) + 1).join(', ')}` : ''
@@ -432,11 +436,18 @@ export function Editor({
     const partCells = resultEdits && fxPart === shownPart
       ? withEdits({ width: view.width, height: view.height, cells: shownPart.cells }, resultEdits).cells
       : shownPart.cells
-    if (!inspected && hiddenView) return { cells: partCells, label: `가려진 곳 보기 · ${shownPart.name}만 진하게, 다른 부위는 흐리게` }
+    // W70b 19번: a part with no cell to show says so, instead of a picture that only goes faint.
+    const none = (what: string): string => `${shownPart.name}${wordJosa(shownPart.name, '은', '는')} ${what} 0칸입니다`
+    if (!inspected && hiddenView) {
+      return { cells: partCells, label: `가려진 곳 보기 · ${partCells.some((c) => c !== null) ? `${shownPart.name}만 진하게, 다른 부위는 흐리게` : none('이 컷에 그린 칸이')}` }
+    }
     const cells = resultEdits ? compositeCells(view, shown) : composite
+    const own = cells.map((c, i) => (rig.owners[i] === shownPart.id || (rig.owners[i] === null && partCells[i] !== null) ? c : null))
+    const empty = own.every((c) => c === null)
+      ? `${none('보이는 칸이')}${partCells.some((c) => c !== null) ? ' · 가려진 곳 보기를 켜면 다른 부위 밑 칸이 보입니다' : ''}` : null
     return {
-      cells: cells.map((c, i) => (rig.owners[i] === shownPart.id || (rig.owners[i] === null && partCells[i] !== null) ? c : null)),
-      label: inspected ? `${shownPart.name} · 올려 봄` : `부위 칸 보기 · ${shownPart.name}의 칸만 진하게`
+      cells: own,
+      label: inspected ? `${shownPart.name} · 올려 봄${empty ? ` · ${empty}` : ''}` : `부위 칸 보기 · ${empty ?? `${shownPart.name}의 칸만 진하게`}`
     }
   }, [view, rig, part, rigActive, rigHiddenWhy, hiddenView, ownerView, hoverPart, focusPart, resultEdits, fxPart, shown, composite])
   const turn = useTurnPreview(target, part?.id ?? null, part?.name ?? null, `${view?.docHash}:${view?.frameId}`, rig ? rig.turnWhy : '부위 리그가 없습니다')
@@ -836,13 +847,17 @@ export function Editor({
   const onionCells = at > 0 ? view.frames[at - 1].cells : null
   // M47: the cut after too (Aseprite's onion skin both ways), each with its own switch.
   const nextCells = at < view.frames.length - 1 ? view.frames[at + 1].cells : null
-  const onionShown = [onion ? onionCells : null, onionNext ? nextCells : null].filter((cells): cells is (string | null)[] => cells !== null)
+  // W70b 30번: the cut before is washed red and the cut after blue, so the two can be told apart.
+  const onionShown = [onion && onionCells ? { cells: onionCells, tint: ONION_BEFORE } : null, onionNext && nextCells ? { cells: nextCells, tint: ONION_AFTER } : null]
+    .filter((cut): cut is { cells: (string | null)[]; tint: string } => cut !== null)
   const rigTools = rig ? RIG_TOOLS.filter((t) => t.stages.includes(rig.stage)) : []
   const hint = compare
     ? '전후 비교 중에는 그리지 않습니다'
     : finishOpen ? '외곽선 그리기 · 체크를 바꾸면 그림 위 미리 보기가 바로 바뀝니다. 그리기를 눌러야 그려집니다'
     : dither ? '두 색 섞기 · 조합이나 폭을 바꾸면 그림 위 미리 보기가 바로 바뀝니다. 섞기를 눌러야 칠해집니다'
-    : `${TOOLS.find((t) => t.id === tool)?.hint ?? rigTools.find((t) => t.id === tool)?.hint ?? ''} · ${partToolWhy ?? POP_HINT}`
+    : `${TOOLS.find((t) => t.id === tool)?.hint ?? rigTools.find((t) => t.id === tool)?.hint ?? ''} · ${partToolWhy ?? (rig?.stage === 'parts' && rigActive && (tool === 'pencil' || tool === 'eraser')
+      // W70b 20번: said before the first refused stroke.
+      ? '부위 단계에서는 다른 부위에 가려진 칸만 칠합니다' : POP_HINT)}`
   // 앵커와 관절은 기준 자세의 칸 자리라 05·06 기준 그림에서만 그림과 맞습니다.
   const pointsFit = rig?.stage === 'joints' || rig?.stage === 'parts'
   const points = (() => {
@@ -1140,13 +1155,16 @@ export function Editor({
                 onionOpacity={onionShown.length && !showUnderlay && !compare ? onionOpacity : undefined}
                 compareControls={compare ? <CompareView pair={!!view.compare} mode={compareMode} setMode={setCompareMode}
                   opacity={compareOpacity} setOpacity={setCompareOpacity} />
-                  : !played && (showUnderlay || onionShown.length) ? <OpacityControl value={showUnderlay ? underlayOpacity : onionOpacity}
-                    onChange={showUnderlay ? setUnderlayOpacity : setOnionOpacity} /> : null}
+                  : !played && (showUnderlay || onionShown.length) ? <><OpacityControl value={showUnderlay ? underlayOpacity : onionOpacity}
+                    onChange={showUnderlay ? setUnderlayOpacity : setOnionOpacity} />
+                    {!showUnderlay ? <span className="ed-onion-key">{onion && onionCells ? <span style={{ color: ONION_BEFORE }}>앞 컷 빨강</span> : null}
+                      {onion && onionCells && onionNext && nextCells ? ' · ' : null}{onionNext && nextCells ? <span style={{ color: ONION_AFTER }}>뒤 컷 파랑</span> : null}</span> : null}</> : null}
                 preview={(preview?.mode === 'lit' ? preview.overlay : null) ?? swapPreview}
                 inset={drawer ? drawerH : 0}
                 overlay={played ? null : <>
                   {rig?.stage === 'joints' && points.length ? <JointBones joints={rig.joints} drag={jointDrag} width={view.width} height={view.height} zoom={zoom} flip={flip} /> : null}
-                  {rig && (rig.stage === 'parts' || rig.stage === 'motion') && rigActive && part && tool !== 'select' ? <RigHandles rig={rig} part={part} bone={boneId} frameId={view.frameId} width={view.width} height={view.height} zoom={zoom} flip={flip} act={act} onNote={(text) => setNote({ text, refused: false })} /> : null}
+                  {/* W70b 37번: the handles show with the part tools only, so a stroke of the pencil is never under them. */}
+                  {rig && (rig.stage === 'parts' || rig.stage === 'motion') && rigActive && part && rigTools.some((t) => t.id === tool) ? <RigHandles rig={rig} part={part} bone={boneId} frameId={view.frameId} width={view.width} height={view.height} zoom={zoom} flip={flip} act={act} onNote={(text) => setNote({ text, refused: false })} /> : null}
                   {selection && !draggingArea && !selecting && !finishOpen && !dither ? <RegionBar sel={selection} zoom={zoom} flip={flip} width={view.width} height={view.height} cells={composite} actions={regionActions} /> : null}
                   {rig && (rig.stage === 'parts' || rig.stage === 'motion') ? <RigLayers parts={rig.parts} width={view.width} height={view.height} zoom={zoom} flip={flip} selected={part?.id ?? null}
                     blocked={draggingArea || selecting || !!pop || finishOpen}
@@ -1227,6 +1245,7 @@ export function Editor({
                 {touch ? (
                   <CheckPanel
                     stage={touch}
+                    recheck={recheck}
                     selected={checkId}
                     onShow={showCell}
                     onCheckSetting={(key, on) => void turnCheckRow(key, on)}
@@ -1350,7 +1369,7 @@ export function Editor({
                 setActiveId(rig.layerId)
               }}
               bone={part?.turnBones.some((bone) => bone.id === boneId) ? boneId : part?.turnBones[0]?.id ?? null}
-              onBone={(id) => { const owner = rig.parts.find((p) => p.turnBones.some((bone) => bone.id === id)); if (owner) { setPartId(owner.id); setBoneId(id); setActiveId(rig.layerId) } }}
+              onBone={(id) => { const owner = rig.parts.find((p) => p.turnBones.some((bone) => bone.id === id)); if (owner) { setPartId(owner.id); setBoneId(id); setActiveId(rig.layerId); setTool('part') } }}
               rigActive={rigActive}
               turn={turn}
               paintColor={paintColor}

@@ -121,7 +121,7 @@ function PartMain(props: Props & { part: EditorRigPart }): React.JSX.Element {
         <dd>({part.pivot.x}, {part.pivot.y}) <span className="dim-text">{pivot ? `보통 ${pivot} 칸` : part.parentName ? '이 부위가 도는 자리' : '몸 전체가 도는 자리'}</span></dd>
       </dl>
       <div className="ed-turn-side">
-        <TurnRow state={props.turn} boxW={84} label="고른 부위 돌려 보기 · 1배" />
+        <TurnRow state={props.turn} boxW={84} label="고른 부위 돌려 보기" />
         <p className="dim-text ed-layer-why">돌렸을 때 이음새가 벌어지면 도는 점을 관절 쪽으로 옮깁니다</p>
       </div>
       {(rig.stage === 'parts' || rig.stage === 'motion') ? <dl className="ed-rig-facts">
@@ -287,7 +287,10 @@ function RampRow({ ramp, paintColor, act }: { ramp: { name: string; colors: stri
 function PoseSection(props: Props): React.JSX.Element {
   const { rig, frameId, act } = props
   const saved = rig.pose?.rot ?? {}
-  const why = rig.rebuildWhy ?? (!props.rigActive ? OTHER_LAYER_WHY : !rig.needsRebuild ? '다시 지을 변경이 없습니다' : null)
+  const locked = rig.rebuildWhy ?? (!props.rigActive ? OTHER_LAYER_WHY : null)
+  // W70b 31번: a turn handle builds the cut at once; these buttons are for after a 붙는 점 or 도는 점 moved.
+  const why = locked ?? (rig.rebuildCuts.length === 0 ? '다시 지을 컷이 없습니다' : !rig.rebuildCuts.includes(frameId) ? '이 컷은 다시 지을 것이 없습니다' : null)
+  const allWhy = locked ?? (rig.rebuildCuts.length === 0 ? '다시 지을 컷이 없습니다' : null)
   return (
     <section className="ed-side-sec">
       <div className="ed-side-head">
@@ -306,23 +309,18 @@ function PoseSection(props: Props): React.JSX.Element {
         ))}
       </dl>
       </fieldset>
+      <p className="dim-text ed-layer-why">부위 고르기 도구로 부위를 골라 그림의 회전 손잡이를 끌면 그 자리에서 바로 다시 지어집니다. Shift는 15°씩 돕니다.</p>
       <div className="ed-layer-actions">
-        <button
-          type="button"
-          className="ed-btn-sm"
-          disabled={why !== null}
-          onClick={() =>
-            act({
-              type: 'rigPose',
-              frameId,
-              rot: saved
-            })
-          }
-        >
+        <button type="button" className="ed-btn-sm" disabled={why !== null} title={why ?? undefined} onClick={() => act({ type: 'rigPose', frameId, rot: saved })}>
           이 자세로 다시 짓기
         </button>
+        <button type="button" className="ed-btn-sm" disabled={allWhy !== null} title={allWhy ?? undefined} onClick={() => act({ type: 'rigRebuildAll' })}>
+          {rig.rebuildCuts.length > 0 ? `남은 컷 모두 다시 짓기 · ${rig.rebuildCuts.length}컷` : '남은 컷 모두 다시 짓기'}
+        </button>
       </div>
-      <p className="dim-text ed-layer-why">{why ?? '누르면 이 컷의 부위 모양과 자리를 다시 짓습니다. 손수정한 모양은 바꾸지 않습니다'} · 부위를 골라 그림의 회전 손잡이를 끕니다. Shift는 15°씩 돕니다.</p>
+      <p className="dim-text ed-layer-why">
+        붙는 점이나 도는 점을 옮긴 뒤에 씁니다. 손수정한 모양은 바꾸지 않습니다 · {locked ?? (rig.needsRebuild ? `다시 지을 컷: ${rig.needsRebuild}` : '지금은 다시 지을 컷이 없습니다')}
+      </p>
     </section>
   )
 }

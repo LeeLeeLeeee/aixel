@@ -26,8 +26,8 @@ interface Props {
   marks: { cell: Point; label: string | null }[]
   /** Row under the feet (바닥선), or null when the picture is empty. */
   ground: number | null
-  /** The cuts drawn faint under the picture (앞 컷, M47 뒤 컷 겹쳐 보기), in order, or null. */
-  onion?: (string | null)[][] | null
+  /** The cuts drawn faint under the picture (앞 컷, M47 뒤 컷 겹쳐 보기), in order, each tinted (W70b 30번), or null. */
+  onion?: { cells: (string | null)[]; tint: string }[] | null
   onionOpacity?: number
   /** M5 rig: these cells drawn at full strength over a faint picture, with a label in the corner. */
   focus?: { cells: (string | null)[]; label: string } | null
@@ -50,6 +50,28 @@ interface Props {
   /** M18b 「그 칸 보기」: the canvas scrolls this area to the middle of what shows; a new `key` scrolls again. */
   spot?: { area: Rect; key: number } | null
   compareControls?: React.ReactNode
+}
+
+const tintedCanvases = new WeakMap<(string | null)[], Map<string, HTMLCanvasElement>>()
+
+/** W70b 30번: a cut washed with one colour (앞 컷 red, 뒤 컷 blue, as Aseprite's onion skin), so the two are told apart. */
+function tintedCanvas(width: number, height: number, cells: (string | null)[], tint: string): HTMLCanvasElement {
+  const byTint = tintedCanvases.get(cells) ?? new Map<string, HTMLCanvasElement>()
+  tintedCanvases.set(cells, byTint)
+  const cached = byTint.get(tint)
+  if (cached) return cached
+  const canvas = document.createElement('canvas')
+  canvas.width = width
+  canvas.height = height
+  const ctx = canvas.getContext('2d')
+  if (!ctx) return canvas
+  ctx.drawImage(cellsCanvas(width, height, cells), 0, 0)
+  ctx.globalCompositeOperation = 'source-atop'
+  ctx.globalAlpha = 0.6
+  ctx.fillStyle = tint
+  ctx.fillRect(0, 0, width, height)
+  byTint.set(tint, canvas)
+  return canvas
 }
 
 export interface CanvasPreview {
@@ -102,7 +124,7 @@ export function Canvas(props: Props): React.JSX.Element {
       ctx.drawImage(cellsCanvas(view.width, view.height, props.playCells), 0, 0, width, height)
       return
     }
-    for (const cells of props.onion ?? []) ctx.drawImage(cellsCanvas(view.width, view.height, cells), 0, 0, width, height)
+    for (const { cells, tint } of props.onion ?? []) ctx.drawImage(tintedCanvas(view.width, view.height, cells, tint), 0, 0, width, height)
     const opacity = props.onion?.length ? (props.onionOpacity ?? 50) / 100 : 1
     if (props.focus) {
       ctx.globalAlpha = opacity * 0.3
@@ -144,7 +166,7 @@ export function Canvas(props: Props): React.JSX.Element {
       ctx.strokeStyle = '#73f1ff'
       ctx.strokeRect(x + 1.5, y + 1.5, zoom - 3, zoom - 3)
     }
-  }, [view, layers, zoom, width, height, props.grid, props.fadeAbove, props.onion?.[0], props.onion?.[1], props.onionOpacity, props.focus,
+  }, [view, layers, zoom, width, height, props.grid, props.fadeAbove, props.onion?.[0]?.cells, props.onion?.[0]?.tint, props.onion?.[1]?.cells, props.onion?.[1]?.tint, props.onionOpacity, props.focus,
     props.compare, props.underlayView, props.underlayOpacity, props.underlayDiff, props.preview, props.playCells])
 
   // 「그 칸 보기」: after the zoom has taken effect (set in the same render), the area's middle goes to the middle of the

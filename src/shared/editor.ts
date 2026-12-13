@@ -165,6 +165,8 @@ export interface EditorRig {
   bones: string[]
   /** `컷 2, 4`, or null. */
   needsRebuild: string | null
+  /** W70b 35번: the cuts still marked to build again, in cut order. */
+  rebuildCuts: string[]
   /** Why 「이 자세로 다시 짓기」 is off, or null. */
   rebuildWhy: string | null
   /** M5. Why 「±15° 돌려 보기」 is off, or null. */
@@ -214,6 +216,7 @@ export type EditorAction =
   | { type: 'rigJoint'; kind: 'pivot' | 'end' | 'tip'; name: string; before: { x: number; y: number }; after: { x: number; y: number } }
   | { type: 'rigRamp'; name: string; before: string[] | null; after: string[] | null }
   | { type: 'rigPose'; frameId: string; rot: Record<string, number> }
+  | { type: 'rigRebuildAll' }
 
 export type EditorResult =
   /** `reasonFor` (M51): 「판 확정」 on a motion the picture review said 「아니요」 to; the review's words, and a reason is asked. */

@@ -296,6 +296,8 @@
   background: #111;
 }
 .ed-compare-controls:empty { display: none; }
+/* W70b 30번: which wash is the cut before and which the cut after. */
+.ed-onion-key { display: block; margin-top: 2px; font-size: 12px; font-weight: 700; }
 .ed-hit {
   position: absolute;
   inset: 0;
@@ -931,7 +933,9 @@
 .ed-timeline {
   position: relative;
   flex: none;
-  height: 160px;
+  /* W70b 24번: tall enough for the cut column (title, three button rows and their reasons), which no longer runs out
+     of the drawer over the note line under it. */
+  height: 180px;
   display: flex;
   align-items: stretch;
   gap: 12px;
@@ -1019,7 +1023,7 @@
   width: 28px;
 }
 .ed-tl-playbtn {
-  width: 52px;
+  width: 72px;
 }
 .ed-tl-playbtn[aria-pressed='true'] {
   background: #404040;
@@ -1167,7 +1171,10 @@
 }
 .ed-tl-cut {
   flex: none;
-  width: 232px;
+  width: 304px;
+  /* W70b 24번: anything longer is cut off inside the drawer, never drawn over the line under it. */
+  min-height: 0;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -1181,8 +1188,17 @@
   gap: 4px;
 }
 .ed-tl-actions .btn-sm {
+  flex: none;
   height: 22px;
   padding: 0 8px;
+}
+/* W70b 28번: 이 컷 되돌리기 with its own reason beside it. */
+.ed-tl-restore {
+  align-items: center;
+}
+.ed-tl-restore .ed-tl-why {
+  flex: 1;
+  min-width: 0;
 }
 .ed-tl-why {
   flex: none;
@@ -1696,6 +1712,14 @@
 }
 .ed-check-notices {
   margin-left: auto;
+}
+/* W70b 17번: 다시 검사 under the drawer head, as under the stage screen's checks. */
+.ed-check-recheck {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 26px;
+  font-size: 12px;
 }
 .ed-fx {
   flex: 1;

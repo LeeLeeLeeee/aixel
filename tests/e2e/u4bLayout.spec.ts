@@ -132,6 +132,10 @@ test('U4 배치: 접힌 아래 줄, 펼친 칸, 오른쪽 효과 칸과 그림 �
       const scroll = await page.locator('.ed-scroll').boundingBox()
       const room = scroll ? drawerBox.y - scroll.y : 0
       if (moved.height <= room) expect.soft(moved.y + moved.height).toBeLessThanOrEqual(drawerBox.y + 1)
+      // W70b 24번: the cut column (its buttons and their reason lines) stays inside the drawer, off the note line under it.
+      const lastWhy = await drawer.locator('.ed-tl-why').last().boundingBox()
+      if (!lastWhy) throw new Error('no reason line')
+      expect.soft(lastWhy.y + lastWhy.height).toBeLessThanOrEqual(drawerBox.y + drawerBox.height)
       await expect.soft(page.locator('.ed-drawer-note')).toBeVisible()
       await shot(page, 'U4-1-after-b')
 

@@ -252,7 +252,7 @@ export class EditorSession {
       frames,
       tags,
       timeline,
-      restoreWhy: this.restoreWhy(doc, frameId, latest?.document ?? null, latest?.version ?? 0),
+      restoreWhy: this.restoreWhy(doc, frameId, latest?.document ?? null, latest?.version ?? 0, latest ? null : await this.builtDoc(draft)),
       cutsWhy: this.stage.stageId === ITEM_POSES_STAGE ? POSE_CUTS_WHY : null,
       firstCutWhy: this.stage.stageId === EFFECT_FRAMES_STAGE ? EFFECT_FIRST_CUT_WHY : null,
       tagsWhy: this.stage.stageId === ITEM_POSES_STAGE ? POSE_TAGS_WHY : this.stage.stageId === EFFECT_FRAMES_STAGE ? EFFECT_TAGS_WHY : null,
@@ -335,6 +335,7 @@ export class EditorSession {
       ...(reference && { reference: { png: pngUrl(encodePng(reference)), width: reference.width, height: reference.height } }),
       bones: sk ? sk.bones.map((b) => b.id) : [],
       needsRebuild: layer.needsRebuild && layer.needsRebuild.length > 0 ? `컷 ${cutNumbers(doc, layer.needsRebuild)}` : null,
+      rebuildCuts: doc.frames.map((f) => f.id).filter((id) => layer.needsRebuild?.includes(id)),
       structureWhy: kind === 'motion' ? RIG_STRUCTURE_WHY : null,
       turnWhy: kind !== 'parts' && kind !== 'motion' ? '돌려 보기는 부위와 캐릭터 동작에서 봅니다' : !sk ? '관절이 없어 돌려 볼 수 없습니다' : this.rigTurner ? null : TURN_OFF,
       rebuildWhy: kind !== 'motion' ? '자세는 캐릭터 동작 단계에서 짓습니다' : !sk ? '관절이 없어 자세로 지을 수 없습니다' : this.rigBuilder ? null : '리그 짓기(Python)가 이 창에 아직 연결되지 않았습니다'
@@ -388,8 +389,21 @@ export class EditorSession {
     return out
   }
 
-  private restoreWhy(doc: PixelDocument, frameId: string, version: PixelDocument | null, n: number): string | null {
-    if (!version) return '확정한 판이 없어 되돌릴 곳이 없습니다'
+  /** W70b 36번: the draft as last built (StageStore.builtDocument), kept while the edit record stays the same. */
+  private built: { key: string; doc: PixelDocument | null } | null = null
+  private async builtDoc(draft: Awaited<ReturnType<StageStore<PixelDocument>['readDraft']>>): Promise<PixelDocument | null> {
+    const key = `${draft.history.done.length}:${draft.history.done.at(-1) ?? ''}:${draft.createdAt}`
+    if (this.built?.key !== key) this.built = { key, doc: await this.stage.builtDocument(draft) }
+    return this.built.doc
+  }
+
+  private restoreWhy(doc: PixelDocument, frameId: string, version: PixelDocument | null, n: number, built: PixelDocument | null): string | null {
+    // W70b 36번: before any version, a cut goes back as it was last built (the person's edits since undone).
+    if (!version) {
+      if (!built) return '확정한 판이 없고 지은 그대로를 기록에서 읽지 못해 되돌릴 곳이 없습니다'
+      if (!built.frames.some((f) => f.id === frameId)) return '지은 뒤에 생긴 새 컷이라 되돌릴 곳이 없습니다'
+      return changedCuts(built, doc).changed.includes(frameId) ? null : '이 컷의 칸과 시간이 지은 그대로입니다'
+    }
     if (!version.frames.some((f) => f.id === frameId)) return `확정한 ${n}판에 없는 새 컷입니다`
     // Only what each cut has of its own is compared: layer visibility or the palette can still differ.
     if (!changedCuts(version, doc).changed.includes(frameId)) return `이 컷의 칸과 시간이 확정한 ${n}판과 같습니다`
@@ -458,7 +472,11 @@ export class EditorSession {
       }
       case 'restoreFrame': {
         const latest = await this.stage.latestVersion()
-        if (!latest) throw new Error('확정한 판이 없어 되돌릴 곳이 없습니다')
+        if (!latest) {
+          const built = await this.stage.builtDocument(await this.stage.readDraft())
+          if (!built) throw new Error('확정한 판이 없고 지은 그대로를 기록에서 읽지 못해 되돌릴 곳이 없습니다')
+          return { changes: restoreCut(doc, built, action.frameId), reason: `${cutObj(action.frameId)} 지은 그대로 되돌림` }
+        }
         return { changes: restoreCut(doc, latest.document, action.frameId), reason: `${cutObj(action.frameId)} 확정한 ${latest.version}판대로 되돌림` }
       }
       case 'addTag':
@@ -551,6 +569,15 @@ export class EditorSession {
         const pose: RigPose = { ...(now ?? { world: {}, move: {}, ik: {}, attach: {}, order: {} }), rot: { ...action.rot } }
         const { plan, built } = await this.rigBuilder({ assetId: this.asset.meta.assetId, stageId: this.stage.stageId, document: doc, layerId: layer.id, cuts: [action.frameId], poses: { [action.frameId]: pose } })
         return { changes: await rebuildCuts(doc, this.ctx, { layerId: layer.id, cuts: [action.frameId], plan, built }), reason: `컷 ${cutIndex(doc, action.frameId) + 1} 자세를 다시 지음` }
+      }
+      case 'rigRebuildAll': {
+        // W70b 35번: every cut still marked after a 붙는 점 or 도는 점 moved, each with its own pose, as one edit.
+        if (!this.rigBuilder) throw new Error('리그 짓기(Python)가 이 창에 아직 연결되지 않았습니다')
+        const cuts = doc.frames.map((f) => f.id).filter((id) => layer.needsRebuild?.includes(id))
+        if (cuts.length === 0) throw new Error('다시 지을 컷이 없습니다')
+        const poses = Object.fromEntries(cuts.map((id): [string, RigPose] => [id, layer.poses?.[id] ?? { world: {}, move: {}, ik: {}, attach: {}, order: {}, rot: {} }]))
+        const { plan, built } = await this.rigBuilder({ assetId: this.asset.meta.assetId, stageId: this.stage.stageId, document: doc, layerId: layer.id, cuts, poses })
+        return { changes: await rebuildCuts(doc, this.ctx, { layerId: layer.id, cuts, plan, built }), reason: `컷 ${cutNumbers(doc, cuts)} 자세를 다시 지음` }
       }
     }
   }

@@ -106,8 +106,12 @@ export function Timeline({ view, checked, onChecked, act, onNote, onRedoCuts, ai
   const structureWhy = view.rig?.structureWhy ?? view.cutsWhy ?? null
   const deleteWhy = structureWhy ?? (view.frames.length === 1 ? '마지막 한 컷은 지울 수 없습니다' : null)
   const moveWhy = structureWhy ?? (view.frames.length === 1 ? '컷이 하나라 옮길 수 없습니다' : current === 0 ? '첫 컷이라 앞으로 옮길 수 없습니다' : current === view.frames.length - 1 ? '끝 컷이라 뒤로 옮길 수 없습니다' : null)
-  /** Each row of buttons has its own line of reasons under it, so no reason is cut off behind another. */
-  const rowWhy = [deleteWhy, view.restoreWhy].filter((w): w is string => w !== null).join(' · ')
+  /**
+   * W70b 28번: the reasons go with their buttons. The five cut-count and cut-order buttons share one line (one reason
+   * when the motion's plan holds them all); 이 컷 되돌리기 has its own beside it.
+   */
+  const structureLine = structureWhy ? `복제·삭제·옮기기·빈 컷 추가 · ${structureWhy}`
+    : [deleteWhy, moveWhy].filter((w): w is string => w !== null).join(' · ')
   const picked = checked.length > 0 && onRedoCuts ? `${checked.length}컷 고름 · ${numbers(checked)}` : ''
   const redoLine = `${[picked, redoWhy, view.tagsWhy].filter(Boolean).join(' · ')}${aiCuts ? ` · AI가 고치는 컷 ${numbers(aiCuts)}, 그 실행은 다른 컷을 못 고침` : ''}`
 
@@ -150,7 +154,8 @@ export function Timeline({ view, checked, onChecked, act, onNote, onRedoCuts, ai
               setPlaying(!playing)
             }}
           >
-            {playing ? '멈춤' : '재생'}
+            {/* W70b 29번: this plays the small 1× picture; the bottom bar's 재생 plays the big one. */}
+            {playing ? '1배 멈춤' : '1배 재생'}
           </button>
         </div>
         <span className="dim-text">한 바퀴 {loopMs}ms</span>
@@ -206,14 +211,6 @@ export function Timeline({ view, checked, onChecked, act, onNote, onRedoCuts, ai
           <button type="button" className="btn btn-sm" disabled={deleteWhy !== null} title={deleteWhy ?? undefined} onClick={() => act({ type: 'deleteFrame', frameId: view.frameId })}>
             삭제
           </button>
-          <button type="button" className="btn btn-sm" disabled={view.restoreWhy !== null} title={view.restoreWhy ?? '확정한 판대로 이 컷만 되돌립니다'} onClick={() => act({ type: 'restoreFrame', frameId: view.frameId })}>
-            이 컷 되돌리기
-          </button>
-        </div>
-        <span className="dim-text ed-tl-why" title={rowWhy}>
-          {rowWhy}
-        </span>
-        <div className="ed-tl-actions">
           <button type="button" className="btn btn-sm" disabled={structureWhy !== null || current === 0} title={structureWhy ?? (current === 0 ? '첫 컷입니다' : undefined)} onClick={() => act({ type: 'moveFrame', frameId: view.frameId, toIndex: current - 1 })}>
             ← 앞으로
           </button>
@@ -230,10 +227,17 @@ export function Timeline({ view, checked, onChecked, act, onNote, onRedoCuts, ai
             빈 컷 추가
           </button>
         </div>
-        {/* 2판 2-8: the structure reason is said once (on the row above), not again under 앞으로·뒤로. */}
-        <span className="dim-text ed-tl-why" title={moveWhy ?? ''}>
-          {moveWhy === structureWhy ? '' : moveWhy}
+        <span className="dim-text ed-tl-why" title={structureLine}>
+          {structureLine}
         </span>
+        <div className="ed-tl-actions ed-tl-restore">
+          <button type="button" className="btn btn-sm" disabled={view.restoreWhy !== null} title={view.restoreWhy ?? '확정한 판대로(확정 전이면 지은 그대로) 이 컷만 되돌립니다'} onClick={() => act({ type: 'restoreFrame', frameId: view.frameId })}>
+            이 컷 되돌리기
+          </button>
+          <span className="dim-text ed-tl-why" title={view.restoreWhy ?? ''}>
+            {view.restoreWhy ?? ''}
+          </span>
+        </div>
         <div className="ed-tl-actions">
           <button type="button" className="btn btn-sm" disabled={redoWhy !== null} onClick={() => onRedoCuts?.(checked)}>
             고른 컷만 다시 요청
