@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useId, useState } from 'react'
 import { RUN_TOOL_LABELS, type CleanCellSpan, type CleanupOption, type CleanupOverrides, type CleanupReview, type OverlapCell, type RunLog, type RunResult, type RunView, type RunWorker } from '../../shared/runs'
 import { MANNEQUIN_STAGE } from '../../shared/mannequin'
 import { checkStateWord, type CheckReport, type StageCheck, type StageView, type UpstreamChange } from '../../shared/stages'
@@ -236,7 +236,7 @@ function cleanupChoiceText(option: CleanupOption): string {
   return `${CLEANUP_RULE_LABELS[option.rule]} · ${option.color ? `${option.color} 색으로 바꿈` : '지움'}`
 }
 
-export function CleanupReviewCard({ review, groups, gaps, focus, onFocus, busy, error, onPreview }: {
+export function CleanupReviewCard({ review, groups, gaps, focus, onFocus, busy, error, onPreview, onOpenRedo }: {
   review: CleanupReview
   groups: ReturnType<typeof cleanupGroups>
   gaps: CleanCellSpan[][]
@@ -245,8 +245,10 @@ export function CleanupReviewCard({ review, groups, gaps, focus, onFocus, busy, 
   busy: boolean
   error: string | null
   onPreview: (overrides: CleanupOverrides) => void
+  onOpenRedo: () => void
 }): React.JSX.Element {
   const { plan, ai, selection, overrides } = review
+  const primaryDescriptionId = useId()
   const [group, setGroup] = useState<CleanupOption['rule'] | null>(null)
   const shown = groups.find(({ rule }) => rule === group) ?? groups[0]
   const picked = shown?.entries.find(({ candidate }) => focus?.kind === 'candidate' && candidate.id === focus.id)
@@ -293,6 +295,13 @@ export function CleanupReviewCard({ review, groups, gaps, focus, onFocus, busy, 
               </button>
             ))}
           </div>
+          {Object.keys(selection.options).length === 0 ? (
+            <p className="hint">지금은 모든 후보가 그대로입니다. 고르지 않고 받아들여도 됩니다.</p>
+          ) : null}
+          <p className="hint">AI 판단을 받으려면 「다시 요청」에서 「AI 판단 받기」를 고르고 「정리 다시 계산」을 누릅니다.</p>
+          <div className="run-actions">
+            <button type="button" className="btn btn-sm" onClick={onOpenRedo}>다시 요청으로 이동</button>
+          </div>
           <div className="cleanup-candidate-list" role="group" aria-label={`${shown.label} 후보`}>
             {shown.entries.map(({ candidate, number }) => (
               <button key={candidate.id} type="button" className="btn btn-sm" aria-pressed={candidate.id === picked?.candidate.id}
@@ -304,14 +313,17 @@ export function CleanupReviewCard({ review, groups, gaps, focus, onFocus, busy, 
           {picked && candidate && primary ? (
             <div className="cleanup-candidate">
               <h4>{shown.label} 후보 {picked.number}</h4>
-              <p className="hint">AI 추천 · {recommendation ? recommended ? cleanupChoiceText(recommended) : '그대로 둠' : '없음'}</p>
-              {recommendation ? <p className="hint">{recommendation.reason}</p> : null}
-              <p className="hint">지금 선택 · {current ? cleanupChoiceText(current) : '그대로 둠'}</p>
               <div className="run-actions" role="group" aria-label={`후보 ${picked.number} 선택`}>
-                <button type="button" className="btn btn-sm" aria-pressed={current?.id === primary.id}
+                <button type="button" className="btn btn-sm" aria-pressed={current?.id === primary.id} aria-describedby={primaryDescriptionId}
                   disabled={busy || primary.requiresOutline && !selection.outline} onClick={() => choose(primary.id)}>고침</button>
                 <button type="button" className="btn btn-sm" aria-pressed={!current}
                   disabled={busy} onClick={() => choose(null)}>그대로 둠</button>
+                <span id={primaryDescriptionId} className="hint cleanup-swatch">
+                  {primary.color ? <span style={{ backgroundColor: primary.color }} aria-hidden="true" /> : null}
+                  {cleanupChoiceText(primary)}
+                </span>
+              </div>
+              {alternatives.length || recommendation ? <div className="run-actions">
                 {alternatives.length ? (
                   <label className="run-pick">
                     <span className="hint">다르게 고침</span>
@@ -327,7 +339,10 @@ export function CleanupReviewCard({ review, groups, gaps, focus, onFocus, busy, 
                   <button type="button" className="btn btn-sm" disabled={busy || !Object.hasOwn(overrides.options, candidate.id)}
                     onClick={() => choose(undefined)}>AI 추천으로 되돌리기</button>
                 ) : null}
-              </div>
+              </div> : null}
+              <p className="hint">AI 추천 · {recommendation ? recommended ? cleanupChoiceText(recommended) : '그대로 둠' : '없음'}</p>
+              {recommendation ? <p className="hint">{recommendation.reason}</p> : null}
+              <p className="hint">지금 선택 · {current ? cleanupChoiceText(current) : '그대로 둠'}</p>
             </div>
           ) : null}
         </>
@@ -767,7 +782,7 @@ export function redoButtonText(worker: RunWorker, withAgy = false, stageLabel = 
   return withAgy && worker.choice.tool !== 'agy' ? `${tool}와 agy에 다시 요청` : `${tool}에 다시 요청`
 }
 
-export function RedoCard({ stage, form, setForm, input, scope, pick, why, onSend, before = null, worker, withAgy = false, cleanup }: {
+export function RedoCard({ stage, form, setForm, input, scope, pick, why, onSend, before = null, worker, withAgy = false, cleanup, cardRef }: {
   stage: StageView
   worker: RunWorker
   /** 시안 asked of Codex and agy together (둘 다). */
@@ -781,6 +796,7 @@ export function RedoCard({ stage, form, setForm, input, scope, pick, why, onSend
   before?: React.ReactNode
   why: string | null
   onSend: () => void
+  cardRef?: React.Ref<HTMLElement>
   cleanup?: {
     status: string | null
     aiStatus: string | null
@@ -804,7 +820,7 @@ export function RedoCard({ stage, form, setForm, input, scope, pick, why, onSend
   }, [offTab, form, setForm])
   const poses = poseCuts(stage)
   return (
-    <section className={cleanup ? 'card cleanup-redo' : 'card'}>
+    <section className={cleanup ? 'card cleanup-redo' : 'card'} ref={cardRef} tabIndex={cardRef ? -1 : undefined}>
       <h3>다시 요청</h3>
       {cleanup ? (
         <div className="cleanup-run-status" role="status">

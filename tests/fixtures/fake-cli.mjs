@@ -66,7 +66,7 @@ if (codex && plan.values) {
 
 // W72: resolve only the choices in the prompt, using the same JSON stream as Codex.
 if (codex && plan.cleanup) {
-  const { callsFile, mode } = plan.cleanup
+  const { callsFile, mode, reasons } = plan.cleanup
   strictEqual(args.includes('--ignore-user-config'), false)
   strictEqual(args[args.indexOf('-s') + 1], 'read-only')
   strictEqual(args.includes('approval_policy="never"'), true)
@@ -86,7 +86,7 @@ if (codex && plan.cleanup) {
     process.stderr.write('fake Codex exited after the first group\n')
     process.exit(1)
   }
-  const decisions = ids.map((id) => ({ id, choice: 'apply', reason: '몸에서 떨어진 점입니다.' }))
+  const decisions = ids.map((id) => ({ id, choice: 'apply', reason: reasons?.[id] ?? '몸에서 떨어진 점입니다.' }))
   if (mode === 'missing') decisions.pop()
   if (mode === 'duplicate' && decisions.length > 1) decisions[1].id = decisions[0].id
   if (mode === 'badOption' && decisions.length) Object.assign(decisions[0], { choice: 'alternative', optionId: 'o999' })

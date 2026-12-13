@@ -346,6 +346,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
   const [partShown, setPartShown] = useState<string | null>(null)
   const [compareWith, setCompareWith] = useState<CompareWith | null>(null)
   const checksPanel = useRef<HTMLDivElement>(null)
+  const cleanupRedoCard = useRef<HTMLElement>(null)
   const statusLine = useRef<HTMLParagraphElement>(null)
   // W66 리뷰 6: 「다시 검사」 pressed on another stage's 할 일 row runs here once the check can run.
   const recheckWanted = useRef(false)
@@ -1095,7 +1096,9 @@ export function StageBody(p: BodyProps): React.JSX.Element {
       ? `AI가 바꾼 칸 ${partCells.toLocaleString()}개 · 부위마다 따로 그림 · 지금 ${partName} ${partRun.cells.length.toLocaleString()}개`
       : `AI가 바꾼 칸 ${partRun.cells.length.toLocaleString()}개 · ${partName}만 따로 그림`
     if (waiting && result && jointsText) return result.rig?.blocked ? `${jointsText} · 칸만 받을 수 있습니다` : jointsText
-    if (cleanupResult?.cleaned && cleanup.length === 0) return cleanedWords(cleanupResult.cleaned) ?? ''
+    if (cleanupResult?.cleaned && cleanup.length === 0) {
+      return cleanedWords(cleanupResult.cleaned, cleanupResult.cleanupReview?.plan.source.from === 'draft') ?? ''
+    }
     if (waiting && result) return scriptWaiting || paintRefine ? '' : `AI가 받은 작업본과 다른 칸 ${result.aiCells.length + result.overlaps.length}개`
     if (going && run?.task.kind === 'redo' && run.task.redo.kind === 'painted') return `칠한 곳 ${run.task.redo.cells.length}칸을 보냈습니다 · 끝나면 AI 작업본과 비교합니다`
     if (stripShown && stage.directionPictures) return directionSummary(stage.directionPictures)
@@ -1724,9 +1727,10 @@ export function StageBody(p: BodyProps): React.JSX.Element {
             stage={stage}
             labels={p.labels}
             startedPreview={startedPreview}
-            compare={upstreamShown ? null : compare}
+            compare={upstreamShown || cleanupReview ? null : compare}
             onCompare={setCompareWith}
-            locked={upstreamShown ? '앞 판 두 개를 비교하는 동안에는 판을 고를 수 없습니다' : null}
+            locked={cleanupReview ? '정리 미리보기를 받아들이거나 버린 뒤에 판을 고를 수 있습니다.'
+              : upstreamShown ? '앞 판 두 개를 비교하는 동안에는 판을 고를 수 없습니다' : null}
             countCells={!scene && !traits.mannequin}
             draftWords={pictureSet ? pictureSetWords(stage) : null}
             draftChanges={draftChanges}
@@ -1739,7 +1743,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
           <div className="stage-side-cards">
           {cleanupStage ? (
             <RedoCard stage={stage} worker={worker} form={form} setForm={setForm} input={runInput} scope={cleanupScope} pick={null}
-              why={cleanupWhy} onSend={recalculateCleanup} cleanup={{
+              why={cleanupWhy} onSend={recalculateCleanup} cardRef={cleanupRedoCard} cleanup={{
                 status: cleanupStatus, aiStatus: cleanupAiStatus, waiting,
                 off: (checkSettings.view?.off ?? []).filter((key) => CLEANUP_SETTINGS.includes(key)).map((key) => settingByKey(key)?.label ?? key),
                 ai: cleanupAi, model: cleanupModel, setAi: setCleanupAi, setModel: setCleanupModel
@@ -1820,6 +1824,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
             <CleanupReviewCard key={result.runId} review={cleanupReview} groups={candidateGroups} gaps={manualGaps} focus={cleanupFocus}
               busy={p.busy || painting} error={previewError?.runId === result.runId ? previewError.reason : null}
               onFocus={(focus) => { checks.select(null); setFocusedCleanup({ runId: result.runId, focus }) }}
+              onOpenRedo={() => cleanupRedoCard.current?.focus()}
               onPreview={(overrides) => void previewCleanup(overrides)} />
           ) : null}
           {reserveCleanCards || cleanup.length ? (

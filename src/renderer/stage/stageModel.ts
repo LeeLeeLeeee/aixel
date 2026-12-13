@@ -533,10 +533,11 @@ export function cleanRules(counts?: CleanCounts | null, cells?: CleanCells, cand
   })
 }
 
-export function cleanedWords(counts: CleanCounts | null | undefined): string | null {
+export function cleanedWords(counts: CleanCounts | null | undefined, fromDraft = false): string | null {
   if (!counts) return null
   const parts = cleanRules(counts).map(({ label, count }) => `${label} ${count}`)
-  return parts.length ? `정리가 고친 칸: ${parts.join(' · ')}` : '정리가 고친 칸이 없습니다. 픽셀 판과 같습니다.'
+  if (parts.length) return `정리가 고친 칸: ${parts.join(' · ')}`
+  return `정리가 고친 칸이 없습니다. ${fromDraft ? '입력 그림' : '픽셀 판'}과 같습니다.`
 }
 
 /** Use the run that made the current cleanup draft. The runner checks its origin and hash before returning marks. */
