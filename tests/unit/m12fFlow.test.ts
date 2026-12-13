@@ -33,6 +33,9 @@ describe.skipIf(!pythonPath)('M12f: 나중 방향과 그림 지적을 남기는 
     const motions = await findMotions(asset)
     for (const name of ['작업본 걷기', '확정 걷기']) {
       const { stage, settings } = motions.find((entry) => entry.settings.request.name === name)!
+      // W71: the parts picture stands for built cuts only on a motion made by turning parts (made before W71).
+      const { picture: _drawn, ...turned } = settings
+      await writeJsonAtomic(settingsPath(stage), turned)
       await stage.createDraft(parts.document, 'human', { inputs: [settings.source], startedFrom: settings.source })
       if (name === '확정 걷기') await stage.commitVersion('human')
     }

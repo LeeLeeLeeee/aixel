@@ -507,7 +507,8 @@ with open('checks.json', 'w') as report:
       const edited = await store.readDraft()
       if (!prepared.baseDocument) throw new Error('실행에 사용할 기준 그림이 없습니다')
       const accept = result ? acceptPixelStage(prepared, result, 'late') : acceptFreshDocument(prepared, prepared.baseDocument, 'late')
-      await expect(accept).rejects.toThrow('현재 작업본을 확인하고 다시 실행해 주세요')
+      // W72: 03's run is a cleanup plan, which stops on its own words when the draft changed under it.
+      await expect(accept).rejects.toThrow(id === CLEAN ? '정리 입력 판, 작업본 또는 검사 설정이 바뀌었습니다' : '현재 작업본을 확인하고 다시 실행해 주세요')
       expect(await store.readDraft()).toEqual(edited)
     }
   }, 25_000)

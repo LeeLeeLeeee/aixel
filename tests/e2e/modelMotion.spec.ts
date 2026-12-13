@@ -19,6 +19,7 @@ import { directionPartsStage } from '../../src/shared/rig'
 import { pixelDocument } from '../../src/core/stages/pictures'
 import { MANNEQUIN_STAGE, type MannequinFit } from '../../src/shared/mannequin'
 import type { MotionDoc } from '../../src/shared/mannequinMotion'
+import { seedPartsPick } from '../fixtures/partsPick'
 
 // M10d: a rig motion made from a library 모형 동작: plan → the pose review (a stand-in Codex) says no, the person reads
 // why and presses 「그래도 짓기」 → accept → picture review (a stand-in Claude), then six new 판 of the motion taken one at a time (pose, ms, add,
@@ -99,6 +100,8 @@ FAKE_PLAN='${look}' exec node "${fake}" "$@"
     const lib = await openLibrary(created.root)
     const motionId = await startMotion(lib, 'humanoid-walk')
     await actLibraryDoc(lib, 'motion', motionId, { type: 'confirm', hash: (await openLibraryDoc(lib, 'motion', motionId)).hash })
+    await seedPartsPick({ root: lib.root, assetId }, { name: NAME, motion: { kind: 'library', id: motionId, version: 1 } },
+      { resourceRoot: process.cwd(), pythonPath })
     /** The next 판 of the library motion: `change` on the draft, then confirm. */
     const nextVersion = async (change: (doc: MotionDoc) => void): Promise<void> => {
       const view = await openLibraryDoc(lib, 'motion', motionId)
@@ -171,7 +174,7 @@ FAKE_PLAN='${look}' exec node "${fake}" "$@"
       await button('동작').first().click()
       const picker = page.getByRole('region', { name: '기본 동작으로 만들기' })
       await picker.getByRole('listbox', { name: '고를 동작' }).getByRole('option', { name: /^걷기/ }).click()
-      await expect(picker.getByLabel('만들 동작 이름', { exact: true })).toHaveValue('걷기')
+      await picker.getByLabel('만들 동작 이름', { exact: true }).fill(NAME)
       await picker.getByRole('button', { name: '이 캐릭터에 짓기' }).click()
       // 짓기: the pose review (stand-in Codex) says no and nothing is built; the press stops there and says why.
       await expect(picker.locator('.pick-stop')).toContainText('3번 컷의 다리가 겹쳐 걷기로 읽기 어렵습니다.', { timeout: 180_000 })
@@ -401,7 +404,7 @@ FAKE_PLAN='${look}' exec node "${fake}" "$@"
       const northeast = new StageStore<PixelDocument>(asset, directionPartsStage('ne'))
       await northeast.createDraft(parts.document, 'human', { inputs: parts.inputs, startedFrom: null })
       await northeast.commitVersion('human')
-      await createModelMotion({ root: lib.root, assetId }, { name: '옆걸음', motionId }, { resourceRoot: process.cwd(), pythonPath })
+      await createModelMotion({ root: lib.root, assetId }, { name: '옆걸음', motionId, picture: 'parts' }, { resourceRoot: process.cwd(), pythonPath })
       const directionalAsset = await openAsset(lib, assetId)
       const directionalStage = new StageStore<PixelDocument>(directionalAsset, motionStageId(directionalAsset.meta.motions['옆걸음-ne']))
       const directional = await readMotion(directionalStage)
@@ -572,7 +575,7 @@ FAKE_PLAN='${look}' exec node "${fake}" "$@"
       await expect(history).toHaveCount(count)
       expect(documentHash((await directionalStage.readDraft()).document)).toBe(beforeOutline)
       await button('단계 화면으로').click()
-      await expect(page.getByRole('heading', { name: /옆걸음 · 오른쪽 위/ })).toBeVisible()
+      await expect(page.getByRole('heading', { name: '옆걸음 · 오른쪽 위', exact: true })).toBeVisible()
       // The open motion's rows come first; the rest stay below it.
       await expect(todos.getByRole('listitem').first()).toContainText('옆걸음 (오른쪽 위)')
       console.log('할 일 줄 수', await todos.getByRole('listitem').count())

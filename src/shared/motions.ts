@@ -17,6 +17,50 @@ export const motionFileNameBad = (raw: string): boolean => {
 /** `rig` (M5): poses of the part rig, built into cuts (rig characters whose pose changes, RUNBOOK 판단 원칙). */
 export type MotionKind = 'hold' | 'draw' | 'rig'
 
+/**
+ * W71: how a rig motion's cut pictures are made. `drawn`: the app builds a pose picture per cut (the rig layer, kept
+ * hidden as a reference) and an AI draws each cut anew on the 「그린 컷」 layer. `parts`: the parts turned and pasted
+ * are the cuts (motions made before W71). A motion without the field is `parts`; new motions are `drawn`.
+ */
+export type MotionPicture = 'drawn' | 'parts'
+
+/** W71 4-2: a drawn motion's cut. `drawn`: an AI drew it; `base`: its pose picture is the 기준 그림 cell for cell, so
+ * the 기준 pixels are the cut; `missing`: nothing drawn yet (blocks confirming and the picture review). */
+export type DrawnCutState = 'drawn' | 'base' | 'missing'
+
+export interface DrawnCutView {
+  state: DrawnCutState
+  /** 손질함: the cut's 「그린 컷」 picture differs from the one the run (or 기준) put there. */
+  handEdited: boolean
+  /** 자세가 바뀜: the cut's pose picture differs from the one it was drawn from. */
+  poseChanged: boolean
+  /** The cut's pose picture (data URL), for 「자세 그림 ↔ 그린 컷」. */
+  pose: string
+}
+
+/** The words of a drawn cut's chip: 「그림 · 자세가 바뀜 · 손질함」. */
+export function drawnCutWords(cut: Pick<DrawnCutView, 'state' | 'handEdited' | 'poseChanged'>): string {
+  const base = cut.state === 'drawn' ? '그림' : cut.state === 'base' ? '기준 그대로' : '아직 안 그림'
+  return [base, cut.poseChanged && '자세가 바뀜', cut.handEdited && '손질함'].filter(Boolean).join(' · ')
+}
+
+/**
+ * W71 4-4: the cuts one press sends. `left` (「남은 컷 모두 다시 그리기」): not drawn yet or the pose changed; `all`
+ * (「모든 컷 다시 그리기」): every cut but those drawn from the 기준 as they are. Hand-edited cuts are left out and named.
+ */
+export function drawnCutsToSend(cuts: { id: string; drawn?: DrawnCutView }[], mode: 'left' | 'all'): { cuts: string[]; skippedHand: number[] } {
+  const send: string[] = []
+  const skippedHand: number[] = []
+  cuts.forEach(({ id, drawn }, i) => {
+    if (!drawn) return
+    const wanted = mode === 'all' ? drawn.state !== 'base' || drawn.poseChanged : drawn.state === 'missing' || drawn.poseChanged
+    if (!wanted) return
+    if (drawn.handEdited && drawn.state !== 'missing') skippedHand.push(i + 1)
+    else send.push(id)
+  })
+  return { cuts: send, skippedHand }
+}
+
 export interface MotionRequest {
   name: string
   description: string
@@ -31,6 +75,8 @@ export interface ModelMotionRequest {
   name: string
   /** The library motion 판 to build from (M11d-2 리뷰 4); the newest when left out. */
   version?: number
+  /** W71: `drawn` when left out (사용자 결정 3: a new motion is never made by turning parts). */
+  picture?: MotionPicture
 }
 
 /** A pinned stage version (`InputRef` in core), repeated here so the plain types need no core import. */
@@ -130,6 +176,11 @@ export interface ModelMotionConflict {
   cutId: string
   /** 1-based cut number in the draft. */
   number: number
+  /**
+   * W71: a drawn cut a person painted that the new 판 removes. `keep` saves its picture as a hidden 「지운 컷 그림」
+   * reference (and its record); not kept, the picture goes with the cut.
+   */
+  removed?: true
 }
 
 /** A confirmed library motion the request screen offers (same template as the character's 모형). */
@@ -263,8 +314,8 @@ export interface PickJob {
   /** Drawn directions without a confirmed 08 at the start. */
   later: Direction[]
   startedAt: string
-  /** Why the press stopped, or null. */
-  stop: { stageId: string | null; text: string; at: string; runId?: string } | null
+  /** Why the press stopped, or null. `person`: W71 「짓기 멈추기」. */
+  stop: { stageId: string | null; text: string; at: string; runId?: string; person?: true } | null
 }
 
 export interface PickStep {
@@ -273,6 +324,9 @@ export interface PickStep {
   label: string
   state: 'built' | 'waiting' | 'queued' | 'running' | 'stopped'
   text: string
+  /** W71: a drawn motion's cuts drawn so far. A direction with its pose pictures built and cuts left to draw is
+   * `stopped` with `retry` (「자세 그림만 지음」, 「일부 컷 비어 있음」): 「이어서 짓기」 draws the cuts left. */
+  drawn?: { done: number; total: number }
   /** Stopped by the press itself (a failed run), not by its files: 「이어서 짓기」 runs it again. */
   retry?: boolean
   /** W70d 리뷰 3: stopped because a pose review refused it; its motion screen offers 「그래도 짓기」 or a new review. */
@@ -380,7 +434,14 @@ export interface MotionView extends MotionSummary {
   sendVersion: number | null
   selectedSourceVersion: number
   draftHash: string | null
-  frames: { id: string; durationMs: number; preview: string; cleanedCells?: number }[]
+  /** W71: missing on a motion that is not a rig motion; `parts` on a rig motion made before W71. */
+  picture?: MotionPicture
+  /** W71: a drawn motion's reasons it cannot be confirmed yet (아직 안 그린 컷, 자세 그림 레이어가 켜짐); `canConfirm` is false. */
+  drawnBlocks?: string[]
+  /** W71: on a motion made by turning parts, why 「새로 그리기로 바꾸기」 cannot be used (absent: it can). */
+  switchBlocked?: string
+  /** `drawn` (W71): set on every cut of a drawn motion. */
+  frames: { id: string; durationMs: number; preview: string; cleanedCells?: number; drawn?: DrawnCutView }[]
   versions: number[]
   review: { tool: 'claude' | 'codex'; report: string; measurements: MotionMeasurement[] } | null
   producer: 'claude' | 'codex' | null
@@ -434,7 +495,8 @@ export const MOTIONS_IPC = {
   fromModel: 'motions:from-model', takeModel: 'motions:take-model', buildPastReview: 'motions:build-past-review',
   attachShort: 'motions:attach-short',
   pick: 'motions:pick', resumePick: 'motions:resume-pick', tryCut: 'motions:try-cut', keyEdit: 'motions:key-edit',
-  heldArm: 'motions:held-arm', chooseHand: 'motions:choose-hand', rebuildOld: 'motions:rebuild-old'
+  heldArm: 'motions:held-arm', chooseHand: 'motions:choose-hand', rebuildOld: 'motions:rebuild-old',
+  switchPicture: 'motions:switch-picture', stopPick: 'motions:stop-pick'
 } as const
 
 /** 「새 판 받기」: the conflicts left to choose (nothing changed then), or the changed view and what changed. */
@@ -474,11 +536,23 @@ export interface AixelMotionsApi {
    * one after another in the main process; review and confirm stay with the person. Returns at once.
    */
   rebuildOld(target: AssetTarget, worker: RunWorker): Promise<void>
+  /** W71 「새로 그리기로 바꾸기」: a motion made by turning parts becomes a drawn one (one edit; undo takes it back).
+   * Optional until 묶음 C wires the main and preload side. */
+  switchPicture(target: StageTarget, seenDraftHash: string | null): Promise<MotionView>
+  /** W71 「짓기 멈추기」: cancels the press's running run and starts no next direction. Optional until 묶음 C wires it. */
+  stopPick(target: AssetTarget, name: string): Promise<void>
 }
 
 /** W56a: the app's own build of a 기본 동작 (no AI before it: its 자세 검토 runs after the cuts are taken, as a note). */
 export const TEMPLATE_BUILD = { type: 'app', job: 'script', name: '기본 동작 짓기' } as const
 
-/** What 「고른 컷 다시 요청」 does for a rig motion (no reason: nothing draws, the plan's poses are rebuilt). */
-export const RIG_CUTS_TEXT = '캐릭터 동작은 그림을 새로 그리지 않습니다. 다른 모델이 계획의 자세 그림을 먼저 보고, 통과하면 고른 컷을 부위 모양으로 다시 짓습니다. ' +
+/** What 「고른 컷 다시 요청」 does for a rig motion made by turning parts (no reason: the plan's poses are rebuilt). */
+export const RIG_CUTS_TEXT = '부위 돌려 붙이기로 만든 동작은 그림을 새로 그리지 않습니다. 다른 모델이 계획의 자세 그림을 먼저 보고, 통과하면 고른 컷을 부위 모양으로 다시 짓습니다. ' +
   '같은 각도의 부위는 그대로 둔 컷과 같은 모양을 씁니다. 자세를 바꾸려면 컷 계획의 리그 자세 값을 고쳐 주세요.'
+
+/** W71: what 「고른 컷 다시 요청」 does for a drawn motion. */
+export const DRAWN_CUTS_TEXT = '고른 컷을 AI가 자세 그림을 보고 다시 그립니다. 다른 컷은 바뀌지 않습니다. 결과는 동작 화면에서 지금 그림과 견줘 보고 받아들입니다.'
+
+/** W71 4-4: said when hand-edited cuts are among the chosen ones. */
+export const handEditedWords = (numbers: number[]): string =>
+  `손질한 컷 ${numbers.map((n) => `${n}번`).join(', ')}이 들어 있습니다. 다시 그리면 손질이 새 그림으로 바뀝니다.`

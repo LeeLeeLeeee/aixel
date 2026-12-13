@@ -210,7 +210,7 @@ export type RedoBase = 'draft' | 'input'
 export type RedoRequest =
   | { kind: 'reason'; reason: string }
   | { kind: 'painted'; reason: string; cells: CellPoint[] }
-  | { kind: 'cuts'; reason: string; frameIds: string[] }
+  | { kind: 'cuts'; reason: string; frameIds: string[]; overwriteHand?: boolean }
   | { kind: 'restart'; reason: string | null }
 
 export const REDO_LABELS: Record<RedoRequest['kind'], string> = {

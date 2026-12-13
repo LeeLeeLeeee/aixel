@@ -31,9 +31,17 @@ export interface MotionSheet {
 }
 
 /** `fit.view` is the direction drawn; `canvas` is the character's 04 canvas when `fit` is its own 모형 in its view. */
-export function motionSheet(motion: MotionDoc, fit: MannequinFit, direction: string, canvas: { width: number; height: number } | null, options: { zoom: number; joints: boolean }): MotionSheet {
+export function motionSheet(motion: MotionDoc, fit: MannequinFit, direction: string, canvas: { width: number; height: number } | null, options: {
+  zoom: number
+  joints: boolean
+  /** W71: changes each cut's pose before it is drawn (a held arm kept at rest, `holdModelPose`). */
+  pose?: (pose: Record<string, number>, cut: number) => Record<string, number>
+}): MotionSheet {
   const onSheet = motionForSheet(motion, fit, canvas)
-  const poses = onSheet.cuts.map((_, i) => motionPose(fit, onSheet, i))
+  const poses = onSheet.cuts.map((_, i) => {
+    const pose = motionPose(fit, onSheet, i)
+    return options.pose ? options.pose(pose, i) : pose
+  })
   const ground = motionGround(motion)
   const frame = sheetFrame(fit, poses, canvas, ground)
   const { zoom } = options

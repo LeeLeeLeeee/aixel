@@ -13,7 +13,7 @@ import type { MannequinFit } from '../../shared/mannequin'
 import { motionGround, motionPose } from '../../shared/bodyMotion'
 import { previewFit, type MotionDoc } from '../../shared/mannequinMotion'
 import { followsValues } from '../../shared/motionTemplates'
-import { motionFileNameBad, type ModelMotionChoice, type ModelMotionConflict, type ModelMotionRequest, type ModelSource, type MotionPlan } from '../../shared/motions'
+import { motionFileNameBad, type ModelMotionChoice, type ModelMotionConflict, type ModelMotionRequest, type ModelSource, type MotionPicture, type MotionPlan } from '../../shared/motions'
 import { DIRECTION_WORDS, directionPartsLabel, type Direction, type RigMotionPlan } from '../../shared/rig'
 import type { EditChange } from '../edits'
 import { applyValueChange, isValueChange } from '../edits'
@@ -22,7 +22,7 @@ import { hashJson } from '../hash'
 import type { JsonValue } from '../json'
 import { libraryVersions, readLibraryVersion } from '../mannequinLibrary'
 import { motionFrames } from '../methods/pixel'
-import type { PixelDocument, RigPartLayer, RigShape } from '../methods/pixel/document'
+import type { PixelDocument, ReferenceLayer, RigPartLayer, RigShape } from '../methods/pixel/document'
 import { mannequinLayer } from '../methods/pixel/mannequin'
 import {
   dropToFeet, liftChain, lowerChain, modelPlan, nudgeChain, reachIk, roundPose, shiftCut, turnWeapon, weaponBoneOf, weaponOffNote, weaponTipsOff
@@ -38,7 +38,9 @@ import {
   type MotionSettings
 } from './motions'
 import { pixelDocument } from './pictures'
-import { buildRigMotion, inspectRigMotion, MODEL_MOTION_NOTICES, probeRigPlan, rigMotionSkip } from './rigMotion'
+import { buildRigMotion, MODEL_MOTION_NOTICES, probeRigPlan, rigMotionSkip } from './rigMotion'
+import { cutStatus, DRAWN_FILE, DRAWN_LAYER_ID, drawnLayer, ensureDrawnFile, fillBaseCuts, isDrawn, readDrawn, type DrawnRecord } from './drawnCuts'
+import { checkMotionCuts } from './motionCheck'
 import { graphLock, readPinned, versionRef } from './state'
 import { heldArmOf } from './heldArm'
 import { heldArmNote, heldBones, holdArm, holdsArmIn } from '../../shared/heldArm'
@@ -272,7 +274,7 @@ export function motionSourceLine(doc: Pick<MotionDoc, 'name' | 'from'>, version:
 type MadeMotion = { dir?: Direction; name: string; source: VersionFile<PixelDocument> }
 
 /** Writes one rig motion per item from library motion `doc` v`version`, all pinned to it; the first id. */
-async function writeModelMotions(asset: AssetHandle, base: string, motionId: string, doc: MotionDoc, version: number, made: MadeMotion[], later: string[], options: PythonOptions): Promise<string> {
+async function writeModelMotions(asset: AssetHandle, base: string, motionId: string, doc: MotionDoc, version: number, made: MadeMotion[], later: string[], options: PythonOptions, picture: MotionPicture): Promise<string> {
   let firstId = ''
   for (const item of made) {
     const { ref, fit } = await characterModel(asset, item.source)
@@ -287,9 +289,12 @@ async function writeModelMotions(asset: AssetHandle, base: string, motionId: str
     const settings: MotionSettings = {
       request: { name: item.name, description: `${motionSourceLine(doc, version, base)}${item.dir ? ` 「${base}」의 ${DIRECTION_WORDS[item.dir]} 방향 동작입니다.` : ''}`, frameCount: doc.cuts.length, loop: doc.loop },
       source: versionRef(asset, item.source), plan: built.plan, model,
-      ...(item.dir && { dir: item.dir, of: base })
+      ...(item.dir && { dir: item.dir, of: base }),
+      // W71 사용자 결정 3: a new motion is drawn; `parts` only when a caller asks (the old way, kept for tests).
+      ...(picture === 'drawn' && { picture })
     }
     await writeJsonAtomic(settingsPath(stage), settings)
+    if (picture === 'drawn') await ensureDrawnFile(stage)
   }
   await saveAssetMeta(asset)
   return firstId
@@ -320,7 +325,7 @@ export async function createModelMotion(target: { root: string; assetId: string 
       if (!turned) later.push(laterNote(dir))
       else made.push({ dir, name: `${name}-${dir}`, source: turned })
     }
-    return writeModelMotions(asset, name, input.motionId, doc, version, made, later, options)
+    return writeModelMotions(asset, name, input.motionId, doc, version, made, later, options, input.picture ?? 'drawn')
   }))
   return openMotion({ ...target, stageId })
 }
@@ -359,7 +364,7 @@ export async function addModelDirections(target: { root: string; assetId: string
         added.push({ dir, stageId })
         continue
       }
-      const stageId = await writeModelMotions(asset, settings.request.name, settings.model.motionId, doc, version, [{ dir, name, source: turned }], [], options)
+      const stageId = await writeModelMotions(asset, settings.request.name, settings.model.motionId, doc, version, [{ dir, name, source: turned }], [], options, settings.picture ?? 'parts')
       added.push({ dir, stageId })
     }
     if (added.length) {
@@ -438,12 +443,26 @@ export function handConflicts(doc: PixelDocument, diff: Pick<CutDiff, 'posed'>):
   })
 }
 
-export async function pendingHandConflicts(asset: AssetHandle, model: ModelSource, document: PixelDocument, newerVersion?: number): Promise<ModelMotionConflict[]> {
+/**
+ * W71 6: the painted cuts of a drawn motion that the new 판 poses again or removes (리뷰 3), asked like painted parts.
+ * Kept, a posed cut keeps its picture and a removed one stays as a hidden 「지운 컷 그림」 reference.
+ */
+function drawnConflicts(doc: PixelDocument, record: DrawnRecord | null, diff: Pick<CutDiff, 'posed' | 'removed'>): ModelMotionConflict[] {
+  if (!record) return []
+  return [...diff.posed, ...diff.removed].flatMap((id): ModelMotionConflict[] => {
+    const number = doc.frames.findIndex((frame) => frame.id === id) + 1
+    if (!number || !cutStatus(doc, record, id).handEdited) return []
+    return [{ cutId: id, number, ...(diff.removed.includes(id) && { removed: true as const }) }]
+  })
+}
+
+export async function pendingHandConflicts(asset: AssetHandle, model: ModelSource, document: PixelDocument, newerVersion?: number, record: DrawnRecord | null = null): Promise<ModelMotionConflict[]> {
   if (!findRigLayer(document)) return []
   const latest = newerVersion ?? (await libraryVersions(asset.lib, 'motion', model.motionId)).at(-1)
   if (latest === undefined || latest <= model.version) return []
   const [before, after] = await Promise.all([libraryMotion(asset, model.motionId, model.version), libraryMotion(asset, model.motionId, latest)])
-  return handConflicts(document, diffMotion(before.doc, after.doc))
+  const diff = diffMotion(before.doc, after.doc)
+  return [...handConflicts(document, diff), ...drawnConflicts(document, record, diff)].filter((c, i, all) => all.findIndex((o) => o.cutId === c.cutId) === i)
 }
 
 const wordsOf = (diff: CutDiff): string[] => [
@@ -498,7 +517,9 @@ export async function takeModelVersion(target: { root: string; assetId: string; 
       await writeJsonAtomic(settingsPath(stage), next)
       return { conflicts: [], changes: wordsOf(diff) }
     }
-    const conflicts = handConflicts(draft.document, diff)
+    const drawnRecord = isDrawn(settings) ? await readDrawn(stage) : null
+    // W71 6: a drawn cut a person painted whose pose the new 판 changes is chosen like painted parts (keep or rebuild).
+    const conflicts = [...handConflicts(draft.document, diff), ...drawnConflicts(draft.document, drawnRecord, diff)].filter((c, i, all) => all.findIndex((o) => o.cutId === c.cutId) === i)
     const undecided = conflicts.filter((c) => !choices.some((choice) => choice.cutId === c.cutId))
     if (undecided.length) return { conflicts: undecided, changes: wordsOf(diff) }
     const keepHand = new Set(choices.filter((c) => c.keep).map((c) => c.cutId))
@@ -527,8 +548,32 @@ export async function takeModelVersion(target: { root: string; assetId: string; 
         await rm(folder, { recursive: true, force: true })
       }
     }
+    // W71 6: a drawn motion drops the removed cuts' pictures, 「이전 그림」 and records, and fills new cuts that are the 기준.
+    let drawnRecordNext: DrawnRecord | null = null
+    if (drawnRecord) {
+      const keptRemoved = diff.removed.filter((id) => keepHand.has(id))
+      const kept = await Promise.all(keptRemoved.map(async (id): Promise<ReferenceLayer | null> => {
+        const cel = drawnLayer(before)?.cels[id]
+        if (!cel) return null
+        const number = before.frames.findIndex((frame) => frame.id === id) + 1
+        return { id: `removed-cut-${id}`, name: `지운 컷 그림 · ${number}번 컷`, visible: false, kind: 'reference', image: cel.image, x: cel.x, y: cel.y }
+      }))
+      const layers = [...kept.filter((item): item is ReferenceLayer => !!item), ...built.layers.flatMap((item) => {
+        if (item.kind === 'reference' && item.frameId && !newIds.includes(item.frameId)) return []
+        if (item.id === DRAWN_LAYER_ID && item.kind === 'pixel') return [{ ...item, cels: Object.fromEntries(Object.entries(item.cels).filter(([id]) => newIds.includes(id))) }]
+        return [item]
+      })]
+      const empty = rebuild.filter((id) => !drawnLayer(built)?.cels[id])
+      const filled = await fillBaseCuts(asset, setup, { ...built, layers }, empty)
+      built = filled.document
+      drawnRecordNext = { version: 1, cuts: { ...Object.fromEntries(Object.entries(drawnRecord.cuts).filter(([id]) => newIds.includes(id) || keptRemoved.includes(id))), ...filled.entries } }
+    }
     // One undo step: frames, tags and the rig layer, as a person's edit (the person asked for the new 판).
-    const changes: EditChange[] = [
+    const changes: EditChange[] = drawnRecordNext ? [
+      { type: 'value', path: ['frames'], before: before.frames as unknown as JsonValue, after: built.frames as unknown as JsonValue },
+      { type: 'value', path: ['tags'], before: before.tags as unknown as JsonValue, after: built.tags as unknown as JsonValue },
+      { type: 'value', path: ['layers'], before: before.layers as unknown as JsonValue, after: built.layers as unknown as JsonValue }
+    ].filter((change) => hashJson(change.before) !== hashJson(change.after)) as EditChange[] : [
       { type: 'value', path: ['frames'], before: before.frames as unknown as JsonValue, after: built.frames as unknown as JsonValue },
       { type: 'value', path: ['tags'], before: before.tags as unknown as JsonValue, after: built.tags as unknown as JsonValue },
       { type: 'value', path: ['layers', index], before: layer as unknown as JsonValue, after: built.layers[index] as unknown as JsonValue }
@@ -542,13 +587,22 @@ export async function takeModelVersion(target: { root: string; assetId: string; 
     // The draft and the settings (판 번호, 컷 id, plan) change as one edit: a failed save writes neither, and undo
     // puts both back so the same 판 can be taken again.
     const edited = changes.length
-      ? await stage.saveEdit({ author: 'human', reason: `모형 동작 ${version}판 받기`, baseHash: documentHash(before), changes, builds: true, linked: [{ name: basename(settingsPath(stage)), after: next as unknown as JsonValue }] })
+      ? await stage.saveEdit({
+        author: 'human', reason: `모형 동작 ${version}판 받기`, baseHash: documentHash(before), changes, builds: true,
+        linked: [
+          { name: basename(settingsPath(stage)), after: next as unknown as JsonValue },
+          ...(drawnRecordNext ? [{ name: DRAWN_FILE, after: drawnRecordNext as unknown as JsonValue }] : [])
+        ]
+      })
       : null
     if (!edited) await writeJsonAtomic(settingsPath(stage), next)
     const saved = (await stage.readDraft()).document
     const folder = await mkdtemp(join(tmpdir(), 'aixel-model-inspect-'))
     try {
-      const { failures, skipped } = await inspectRigMotion({ asset, setup, document: saved, plan: made.plan, cuts: newIds, notices: MODEL_MOTION_NOTICES, skip }, folder, options, confirmed)
+      const { failures, skipped } = await checkMotionCuts({
+        picture: settings.picture, ...(drawnRecord && { record: await readDrawn(stage) }),
+        asset, setup, document: saved, plan: made.plan, cuts: newIds, notices: MODEL_MOTION_NOTICES, skip
+      }, folder, options, confirmed)
       await recordRigMotionChecks(stage, saved, settings.source, failures, skipped)
     } finally {
       await rm(folder, { recursive: true, force: true })

@@ -96,7 +96,7 @@ export const PIXEL_LOGICAL_SIZE_MAX = 2048
 export const AGY_ONE_DIRECTION = 'agy는 방향을 한 번에 하나씩 그립니다. 방향을 하나만 골라 주세요.'
 
 export type RunTask =
-  | { kind: 'stage'; design?: { count: number }; rig?: RigRunJob; directions?: Direction[]; material?: { variants: number }; logicalSize?: PixelLogicalSize; skipCutCleanup?: boolean }
+  | { kind: 'stage'; design?: { count: number }; rig?: RigRunJob; directions?: Direction[]; material?: { variants: number }; logicalSize?: PixelLogicalSize; skipCutCleanup?: boolean; drawCuts?: DrawCutsJob }
   | { kind: 'redo'; redo: RedoRequest; design?: DesignRedo; directions?: Direction[]; tileCut?: string; logicalSize?: PixelLogicalSize; skipCutCleanup?: boolean; cleanupAi?: Omit<RunChoice, 'tool'> }
   | { kind: 'check'; question: string }
   /** M12d 「부위로 몸 틀 초안 만들기」 on 06 (design-m12d 3-3): the AI edits a library 몸 틀, never the 06 draft. */
@@ -123,6 +123,12 @@ export interface MethodRunTask {
  * - `draw-short` (M10e, a model motion): the AI draws those parts' 「새로 그릴 모양」 with `rig_shape_cells`.
  */
 export type RigRunJob = { job: 'draw-hidden' | 'fix-look' | 'draw-short'; parts: string[] }
+
+/**
+ * W71 「컷 그리기」 on a drawn motion: the AI draws `cuts` anew from their pose pictures. Kept apart from `rig` so the
+ * runner's `task.rig.parts` paths never see it. `overwriteHand`: hand-edited cuts among `cuts` may be drawn over.
+ */
+export interface DrawCutsJob { cuts: string[]; overwriteHand?: boolean }
 
 /** `RunStartRequest<BodySketchRunTarget>` is the runner's own record of a body sketch run (started by `startBodySketch`). */
 export interface RunStartRequest<T extends AnyRunTarget = RunTarget> {

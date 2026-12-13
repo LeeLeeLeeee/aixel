@@ -284,7 +284,7 @@ async function writeLocked(lib: Library, assetId: string, options: ExportOptions
       out.files.push({ path: `${name}.png`, bytes: encodePng(finished(asset, document, sheet, document)) })
       const cutIds = document.frames.map(({ id }) => id)
       layout[name] = {
-        ...await exportRigFields(document, cutIds, asset.blobs, held),
+        ...await exportRigFields(document, cutIds, asset.blobs, held, settings.picture === 'drawn'),
         frameWidth: document.width, frameHeight: document.height,
         frameCount: document.frames.length, durations: document.frames.map(({ durationMs }) => durationMs), loop,
         // M10f (design 10): the game picks this sheet for `of` when the character faces `dir`.

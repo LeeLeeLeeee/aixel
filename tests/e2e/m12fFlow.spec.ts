@@ -6,6 +6,8 @@ import { openAsset } from '../../src/core/asset'
 import { createLibrary, libraryPaths, openLibrary } from '../../src/core/library'
 import { registerBuiltinMethods } from '../../src/core/methods'
 import { findMotions, readRigMotionChecks, recordRigMotionChecks } from '../../src/core/stages/motions'
+import { basisOf, defaultValues, templateById, templateMotion } from '../../src/shared/motionTemplates'
+import { seedPartsPick } from '../fixtures/partsPick'
 import { quarterBiped } from '../fixtures/quarterBiped'
 
 const pythonPath = process.env.AIXEL_TEST_PYTHON
@@ -27,6 +29,10 @@ test('M12f 늦게 더한 세 방향을 짓고 그림 지적을 남겨 네 방향
     const created = await createLibrary(join(temp, 'lib'), 'M12f 시험')
     const made = await quarterBiped(created, pythonPath!, { late: true })
     const lib = await openLibrary(created.root)
+    const template = templateById('humanoid-walk')!
+    const doc = templateMotion(template, defaultValues(template), basisOf(made.fit))
+    await seedPartsPick({ root: lib.root, assetId: made.assetId }, { name: '걷기', motion: { kind: 'template', doc } },
+      { resourceRoot: process.cwd(), pythonPath })
     const userData = join(temp, 'user')
     await mkdir(userData)
     await writeFile(join(userData, 'stage-settings.json'), JSON.stringify({ pythonPath, agyDraw: false }))

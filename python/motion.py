@@ -129,13 +129,176 @@ def fit_effect(frames, source, palette):
     return output
 
 
+# ── W71: a drawn motion (the AI draws each cut anew from its pose picture) ──────────────────
+
+def zoomed(image, zoom):
+    return image.resize((image.width * zoom, image.height * zoom), Image.Resampling.NEAREST)
+
+
+def squared(image):
+    """`image` on a square canvas (its longer side), centred across and standing on the bottom row (리뷰 5)."""
+    side = max(image.width, image.height)
+    if image.width == image.height:
+        return image
+    out = Image.new("RGBA", (side, side))
+    out.paste(image, ((side - image.width) // 2, side - image.height))
+    return out
+
+
+def square_sheet(cells, size, cell_size):
+    """`size` x `size` cells, left to right then down; missing cells stay transparent."""
+    out = Image.new("RGBA", (cell_size[0] * size, cell_size[1] * size))
+    for i, cell in enumerate(cells):
+        if cell is not None:
+            out.paste(cell, (i % size * cell_size[0], i // size * cell_size[1]))
+    return out
+
+
+def drawn_zoom(width, height, size):
+    """The whole-number zoom of the reference sheets: about 1536 px across the sheet, at least 1."""
+    return max(1, (1536 // size) // max(width, height))
+
+
+def draw_sheet(folder):
+    """reference-01-base.png, -02-pose.png, -03-model.png and (redrawing some cuts) -04-now.png from the 1x files."""
+    spec = json.loads((folder / "motion.json").read_text())
+    base = opened(folder / "base.png")
+    size = spec["size"]
+    zoom = drawn_zoom(base.width, base.height, size)
+    # Square cells even on a canvas that is not square, so a square answer cuts into the same cells (리뷰 5).
+    side = max(base.width, base.height) * zoom
+    cell = (side, side)
+    zoomed(squared(base), zoom).save(folder / "reference-01-base.png")
+    cuts = spec["cuts"]
+    poses = [zoomed(squared(opened(folder / f"pose-{i}.png")), zoom) for i in range(1, len(cuts) + 1)]
+    square_sheet(poses, size, cell).save(folder / "reference-02-pose.png")
+    if any(cut.get("model") for cut in cuts):
+        models = [zoomed(squared(opened(folder / f"model-{i}.png")), zoom) if cut.get("model") else None
+                  for i, cut in enumerate(cuts, 1)]
+        square_sheet(models, size, cell).save(folder / "reference-03-model.png")
+    neighbours = spec.get("neighbours") or []
+    if neighbours:
+        out = Image.new("RGBA", (cell[0] * 3, cell[1] * len(neighbours)))
+        for row, pair in enumerate(neighbours):
+            for column, name in ((0, pair.get("before")), (2, pair.get("after"))):
+                if name:
+                    out.paste(zoomed(squared(opened(folder / name)), zoom), (column * cell[0], row * cell[1]))
+        out.save(folder / "reference-04-now.png")
+    spec["zoom"] = zoom
+    (folder / "motion.json").write_text(json.dumps(spec, ensure_ascii=False))
+    print(json.dumps({"zoom": zoom}))
+
+
+def solid(array):
+    array = array.copy()
+    array[array[..., 3] < 128] = 0
+    array[..., 3] = np.where(array[..., 3], 255, 0)
+    return array
+
+
+def box_of(alpha):
+    rows = np.nonzero(alpha.any(1))[0]
+    cols = np.nonzero(alpha.any(0))[0]
+    return (int(cols[0]), int(rows[0]), int(cols[-1]) + 1, int(rows[-1]) + 1) if len(rows) else None
+
+
+def placed(array, x, y, width, height):
+    """`array` pasted with its top-left at (x, y) on a width x height canvas, cut at the edges; and the cells cut."""
+    out = np.zeros((height, width, 4), np.uint8)
+    h, w = array.shape[:2]
+    x0, y0, x1, y1 = max(0, x), max(0, y), min(width, x + w), min(height, y + h)
+    if x0 < x1 and y0 < y1:
+        out[y0:y1, x0:x1] = array[y0 - y:y1 - y, x0 - x:x1 - x]
+    cut = int(np.count_nonzero(array[..., 3])) - int(np.count_nonzero(out[..., 3]))
+    return out, cut
+
+
+def overlap(alpha, pose):
+    both = np.count_nonzero(alpha & pose)
+    either = np.count_nonzero(alpha | pose)
+    return both / either if either else 0.0
+
+
+def draw_fit(folder):
+    """Cuts the AI's square sheet, scales each cut to its pose picture and places it where the pose picture is."""
+    spec = json.loads((folder / "motion.json").read_text())
+    cuts = spec["cuts"]
+    size = spec["size"]
+    base = opened(folder / "base.png")
+    width, height = base.size
+    with Image.open(folder / "out" / "candidate-1.png") as candidate:
+        if candidate.format != "PNG":
+            raise ValueError("칸 배열대로 놓인 PNG 시트를 저장해 주세요.")
+        picture = candidate.convert("RGBA")
+    xs = [round(i * picture.width / size) for i in range(size + 1)]
+    ys = [round(i * picture.height / size) for i in range(size + 1)]
+    cells, poses, ratios = [], [], []
+    for i, cut in enumerate(cuts):
+        crop = solid(np.array(picture.crop((xs[i % size], ys[i // size], xs[i % size + 1], ys[i // size + 1]))))
+        pose = np.array(opened(folder / f"pose-{i + 1}.png"))
+        drawn_h, pose_h = figure_height(crop), figure_height(pose)
+        cells.append(crop if drawn_h else None)
+        poses.append(pose)
+        ratios.append(drawn_h / pose_h if drawn_h and pose_h else None)
+    found = [r for r in ratios if r]
+    if not found:
+        raise ValueError("받은 시트의 모든 칸이 비었습니다.")
+    cell_step = (picture.width / size) / max(width, height)
+    step = float(np.median(found)) if len(found) >= 3 else cell_step
+    if step < 1:
+        raise ValueError("받은 그림의 캐릭터가 캔버스보다 작습니다.")
+    reach = max(4, round(width * 0.1))
+    report = []
+    for i, (cut, crop, pose, ratio) in enumerate(zip(cuts, cells, poses, ratios), 1):
+        if crop is None:
+            report.append({"number": i, "drawn": False})
+            continue
+        touches = False
+        box = box_of(crop[..., 3] > 0)
+        if box and (box[0] == 0 or box[1] == 0 or box[2] == crop.shape[1] or box[3] == crop.shape[0]):
+            touches = True
+        reduced = block_mode(crop, step, 0, step, 0)[0]
+        if spec.get("palette"):
+            reduced = to_palette(reduced, spec["palette"])
+        alpha = reduced[..., 3] > 0
+        own = box_of(alpha)
+        pose_alpha = pose[..., 3] > 0
+        target = box_of(pose_alpha)
+        if own is None or target is None:
+            report.append({"number": i, "drawn": False})
+            continue
+        x0 = round((target[0] + target[2]) / 2 - (own[0] + own[2]) / 2)
+        y0 = target[3] - own[3]
+        grounded = not cut.get("air") and spec.get("ground", "floor") == "floor"
+        best = None
+        for dy in ([0] if grounded else range(-reach, reach + 1)):
+            for dx in range(-reach, reach + 1):
+                frame, _ = placed(reduced, x0 + dx, y0 + dy, width, height)
+                score = overlap(frame[..., 3] > 0, pose_alpha)
+                key = (score, -(abs(dx) + abs(dy)))
+                if best is None or key > best[0]:
+                    best = (key, x0 + dx, y0 + dy)
+        (score, _), x, y = best
+        frame, cut_cells = placed(reduced, x, y, width, height)
+        Image.fromarray(frame).save(folder / f"frame-{i}.png")
+        report.append({"number": i, "drawn": True, "ratio": round(ratio, 3), "step": round(step, 3),
+                       "sizeOff": abs(ratio / step - 1) > 0.2 or abs(cell_step / step - 1) > 0.2,
+                       "x": x, "y": y, "overlap": round(score, 3), "clipped": cut_cells, "touches": touches})
+    (folder / "import.json").write_text(json.dumps({"step": step, "cellStep": cell_step, "cuts": report}, ensure_ascii=False))
+    print(json.dumps({"frames": sum(1 for r in report if r["drawn"])}))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=["hold", "guide", "import", "look", "review"])
+    parser.add_argument("mode", choices=["hold", "guide", "import", "look", "review", "draw-sheet", "draw-fit"])
     parser.add_argument("directory", type=Path)
     parser.add_argument("--fit", action="store_true")
     args = parser.parse_args()
     folder = args.directory
+    if args.mode == "draw-sheet":
+        return draw_sheet(folder)
+    if args.mode == "draw-fit":
+        return draw_fit(folder)
     source = opened(folder / "reference-01.png")
     if bounds(source) is None:
         raise ValueError("기준 그림이 비어 있습니다.")
