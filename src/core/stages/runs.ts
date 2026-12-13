@@ -21,13 +21,13 @@ import { wordJosa } from '../../shared/korean'
 import { agyDrawSteps } from './agyDraw'
 import { readAssetOutput, pinnedAssetInputs } from './assetInputs'
 import { KIND_JUDGED_STAGES, type RunScope } from '../../shared/kinds'
-import { PIXEL_LOGICAL_SIZE_MAX, readCleanFields, type RunResult, type PixelLogicalSize, type RunStartRequest, type RunTask } from '../../shared/runs'
+import { cleanCellSpans, PIXEL_LOGICAL_SIZE_MAX, readCleanFields, type CleanupPlan, type CleanupReview, type RunCleanupPreviewRequest, type RunResult, type PixelLogicalSize, type RunStartRequest, type RunTask } from '../../shared/runs'
 import type { CellPoint, Proposal, StageCheck, StageTarget } from '../../shared/stages'
 import { exists, readJson, writeJsonAtomic } from '../fsx'
-import { hashJson } from '../hash'
+import { hashJson, sha256 } from '../hash'
 import { asArray, asRecord, asString } from '../json'
 import { parsePixelDocument, type PixelDocument } from '../methods/pixel/document'
-import { blankImage, decodePng, encodePng, isHexColor, pixelAt, setPixel } from '../png'
+import { blankImage, decodePng, encodePng, isHexColor, pixelAt, setPixel, type Rgba } from '../png'
 import { documentHash, StageStore, StaleStageDraftError, type DraftOrigin, type InputRef } from '../stage'
 import { CLEAN, DESIGN, directionsModelWhy, isDirectionParts, JOINTS, PARTS, PIXEL, TOUCH, readCharacterSpec, stageContext, writeCharacterSpec, type CharacterSpec, type StageContext } from './character'
 import { directionInputChange, runDirectionParts } from './directionParts'
@@ -48,6 +48,7 @@ import { drawsCuts, PAINTED_REFUSED, stageRunFamily, type StageRunFamily } from 
 import type { KindRequestFile } from '../kinds/registry'
 import type { TileKindRequestFile } from '../kinds/tileRegistry'
 import { PYTHON_TOOLS_NEEDED, PYTHON_TOOLS_NEXT } from '../../shared/stageSetup'
+import { assertCleanupPlan, cleanupReviewStart, judgeCleanup, parseCleanupGeometry, parseCleanupReview, withCleanupSelection, type CleanupJudge } from './cleanupReview'
 
 type AiDraftSource = { from: 'draft' } | { from: 'document'; document: PixelDocument; inputs: InputRef[] } | null
 
@@ -532,7 +533,7 @@ export async function withStageAcceptance<T>(prepared: PreparedStageRun, runId: 
   })
 }
 
-export interface PixelStageResult extends Pick<RunResult, 'cleaned' | 'cleanedCells'> {
+export interface PixelStageResult extends Pick<RunResult, 'cleaned' | 'cleanedCells' | 'cleanupReview'> {
   methodScript?: false
   keptDraft?: boolean
   document: PixelDocument
@@ -551,6 +552,7 @@ export function parseScriptResult(raw: unknown): PixelStageResult {
     proposals: asArray(data.proposals, '저장한 픽셀 실행의 제안') as Proposal[],
     ...(data.kind ? { kind: data.kind as KindArtifacts } : {}),
     ...(Array.isArray(data.skipped) ? { skipped: data.skipped as SkippedCheck[] } : {}),
+    ...(data.cleanupReview === undefined ? {} : { cleanupReview: parseCleanupReview(data.cleanupReview) }),
     ...readCleanFields(data.cleaned, data.cleanedCells)
   }
 }
@@ -578,6 +580,9 @@ export interface PixelStageOptions {
   pythonPath?: string
   signal?: AbortSignal
   progress?: (line: string, done: number | null, total: number | null) => void
+  cleanupJudge?: CleanupJudge
+  cleanupDiagnostic?: (error: unknown) => void
+  cleanupPreview?: { review: CleanupReview; request: RunCleanupPreviewRequest }
 }
 
 const runProcess = promisify(execFile)
@@ -697,6 +702,10 @@ export async function runPixelStage(prepared: PreparedStageRun, dir: string, opt
   if (!probe.ok) throw pixelFailure(probe.error)
   options.signal?.throwIfAborted()
   const runDir = resolve(dir)
+  if (options.cleanupPreview) {
+    if (!isCleanupReviewStage(prepared)) throw new Error('이 실행의 정리 선택을 바꿀 수 없습니다.')
+    return changeCleanupPreview(prepared, runDir, python, options.cleanupPreview, options)
+  }
   await mkdir(runDir, { recursive: true })
   const fromDesign = ctx.id === PIXEL && prepared.aiDraft?.from === 'document'
   const dither = new Set<number>()
@@ -729,40 +738,42 @@ export async function runPixelStage(prepared: PreparedStageRun, dir: string, opt
   // A design taken from a 3D render is shrunk to the profile height, not searched for a pixel grid.
   const fromScene = fromDesign && !tile && await designFromScene(ctx, (await readPinned(ctx.asset, prepared.inputs[0])).candidateId)
   const redo = prepared.task.kind === 'redo' ? prepared.task.redo : null
-  await writeJsonAtomic(join(runDir, 'input.json'), {
+  const cleanupReview = isCleanupReviewStage(prepared) && !tile
+  const skip = skipPatterns(ctx.id, await readCheckSettings(ctx.asset), checkTrial())
+  const inputSpec = {
     stageId: ctx.id, width: baseDocument.width, height: baseDocument.height, characterHeight, maxColors, widen, check,
     palette: inputPalette, outline: outlineRule(ctx.asset.meta),
     dither: ditherCells.length ? ditherCells.map(({ x, y }) => [x, y]) : undefined,
     logicalSize: fromDesign && (prepared.task.kind === 'stage' || prepared.task.kind === 'redo') ? prepared.task.logicalSize : undefined,
     fromDesign, fromScene, cells: redo?.kind === 'painted' ? redo.cells : null, reason: redo?.reason ?? null,
     inputs: prepared.inputs, fit: tile?.fit ?? (await readKindRequest(ctx.asset))?.fit,
-    skip: skipPatterns(ctx.id, await readCheckSettings(ctx.asset), checkTrial()),
+    skip,
+    cleanupReview: cleanupReview || undefined,
     ...(tile && { kindSpec: tileStageSpec(tile.settings), requiredColors })
-  })
-  const failurePath = join(runDir, 'failure.json')
+  }
+  await writeJsonAtomic(join(runDir, 'input.json'), inputSpec)
   const swatchPath = join(runDir, 'swatch.png')
   const cleanedCellsPath = join(runDir, 'cleaned-cells.json')
-  await rm(failurePath, { force: true })
   if (ctx.id === CLEAN) await rm(cleanedCellsPath, { force: true })
   if (tile?.settings.kind === 'material' && fromDesign) await rm(swatchPath, { force: true })
-  options.progress?.('픽셀 스크립트를 실행합니다', 0, 1)
-  try {
-    const { stdout } = await runProcess(python, ['-B', join(prepared.resourceRoot, 'python', 'stage.py'), runDir], { cwd: runDir, signal: options.signal })
-    if (stdout.trim()) options.progress?.(stdout.trim().split('\n').at(-1)!, 1, 1)
-  } catch (error) {
-    if (options.signal?.aborted) options.signal.throwIfAborted()
-    const detail = error instanceof Error && 'stderr' in error && typeof error.stderr === 'string' ? error.stderr.trim().split('\n').at(-1) : null
-    const report = await readJson(failurePath).catch(() => undefined)
-    throw pixelFailure(detail || '픽셀 스크립트가 실패했습니다.', error, report)
+  await runPixelScript(prepared, python, runDir, cleanupReview ? {
+    ...options,
+    progress: (_line, done, total) => options.progress?.(done === 1 ? '정리 후보를 찾았습니다' : '정리 후보를 찾는 중', done, total)
+  } : options)
+  if (cleanupReview) {
+    const sourcePin: CleanupPlan['source'] = {
+      inputPngHash: sha256(source), inputSpecHash: hashJson(inputSpec), documentHash: documentHash(baseDocument),
+      inputs: prepared.inputs, from: redo?.kind === 'painted' || redo?.kind === 'reason' ? 'draft' : 'pinned',
+      marked: inputSpec.cells, dither: ditherCells, settings: { outline: inputSpec.outline, skip }
+    }
+    try {
+      return await startCleanupReview(prepared, runDir, python, source, sourcePin, options)
+    } finally {
+      await rm(cleanedCellsPath, { force: true })
+    }
   }
-  const report = await readJson(join(runDir, 'checks.json')).catch((error: unknown) => {
-    throw pixelFailure('픽셀 스크립트의 검사 결과를 읽을 수 없습니다.', error)
-  }) as { palette: string[]; checks: StageCheck[]; proposals: Proposal[]; skipped?: SkippedCheck[]; cleaned?: unknown; cleanedCells?: unknown }
-  const skipped = Array.isArray(report?.skipped) ? report.skipped : []
-  if (!Array.isArray(report?.palette) || !report.palette.length || !report.palette.every(isHexColor) ||
-      !Array.isArray(report.checks) || !Array.isArray(report.proposals)) {
-    throw pixelFailure('픽셀 스크립트의 검사 결과를 읽을 수 없습니다.')
-  }
+  const report = await readPixelReport(runDir)
+  const skipped = Array.isArray(report.skipped) ? report.skipped : []
   if (check) {
     // 다시 검사: the checks of the draft as it was sent, kept under its hash; the draft itself is not touched.
     await graphLock(ctx.asset, () => saveStageArtifacts(ctx, baseDocument, { checks: report.checks, proposals: report.proposals, skipped }))
@@ -823,11 +834,165 @@ export async function runPixelStage(prepared: PreparedStageRun, dir: string, opt
   return { document, checks: report.checks, proposals: report.proposals, skipped, ...readCleanFields(report.cleaned, cleanedCells) }
 }
 
+async function runPixelScript(prepared: PreparedStageRun, python: string, dir: string, options: PixelStageOptions): Promise<void> {
+  const failure = join(dir, 'failure.json')
+  await rm(failure, { force: true })
+  options.progress?.('픽셀 스크립트를 실행합니다', 0, 1)
+  try {
+    const { stdout } = await runProcess(python, ['-B', join(prepared.resourceRoot, 'python', 'stage.py'), dir], { cwd: dir, signal: options.signal })
+    if (stdout.trim()) options.progress?.(stdout.trim().split('\n').at(-1)!, 1, 1)
+  } catch (error) {
+    options.signal?.throwIfAborted()
+    const detail = error instanceof Error && 'stderr' in error && typeof error.stderr === 'string' ? error.stderr.trim().split('\n').at(-1) : null
+    throw pixelFailure(detail || '픽셀 스크립트가 실패했습니다.', error, await readJson(failure).catch(() => undefined))
+  }
+}
+
+async function readPixelReport(dir: string): Promise<{
+  palette: string[]; checks: StageCheck[]; proposals: Proposal[]; skipped?: SkippedCheck[]; cleaned?: unknown; cleanedCells?: unknown
+}> {
+  const report = await readJson(join(dir, 'checks.json')).catch((error: unknown) => {
+    throw pixelFailure('픽셀 스크립트의 검사 결과를 읽을 수 없습니다.', error)
+  }) as { palette: string[]; checks: StageCheck[]; proposals: Proposal[]; skipped?: SkippedCheck[]; cleaned?: unknown; cleanedCells?: unknown }
+  if (!Array.isArray(report?.palette) || !report.palette.length || !report.palette.every(isHexColor) ||
+    !Array.isArray(report.checks) || !Array.isArray(report.proposals)) {
+    throw pixelFailure('픽셀 스크립트의 검사 결과를 읽을 수 없습니다.')
+  }
+  return report
+}
+
+function isCleanupReviewStage({ ctx, task }: PreparedStageRun): boolean {
+  return ctx.id === CLEAN && ctx.asset.meta.kind === 'character' && ctx.asset.meta.method === 'pixel' && task.kind !== 'check'
+}
+
+async function assertCleanupInputs(prepared: PreparedStageRun, plan: CleanupPlan): Promise<void> {
+  const { asset, ctx, draft, baseDocument } = prepared
+  const current = await readDraft(ctx)
+  const latestAsset = await openAsset(asset.lib, asset.meta.assetId)
+  const settings = { outline: outlineRule(latestAsset.meta), skip: skipPatterns(ctx.id, await readCheckSettings(latestAsset), checkTrial()) }
+  if (!baseDocument || documentHash(baseDocument) !== plan.source.documentHash ||
+    hashJson(plan.source.inputs) !== hashJson(prepared.inputs) || hashJson(plan.source.settings) !== hashJson(settings) ||
+    (current ? documentHash(current.document) : '') !== (draft ? documentHash(draft.document) : '') ||
+    hashJson(current?.origin ?? null) !== hashJson(draft?.origin ?? null)) {
+    throw new Error('정리 입력 판, 작업본 또는 검사 설정이 바뀌었습니다. 다시 실행해 주세요.')
+  }
+}
+
+async function cleanupReference(prepared: PreparedStageRun): Promise<InputRef | undefined> {
+  const pixel = prepared.inputs.find(({ stageId }) => stageId === PIXEL)
+  if (!pixel) return undefined
+  const { inputs } = await readPinned(prepared.asset, pixel)
+  return inputs.find(({ stageId }) => stageId === DESIGN)
+}
+
+async function startCleanupReview(
+  prepared: PreparedStageRun, dir: string, python: string, source: Buffer, pin: CleanupPlan['source'], options: PixelStageOptions
+): Promise<PixelStageResult> {
+  const planFile = join(dir, 'cleanup-plan.json')
+  const reference = await cleanupReference(prepared).catch(() => undefined)
+  const plan = { ...parseCleanupGeometry(await readJson(planFile)), source: { ...pin, ...(reference && { reference }) } }
+  await writeJsonAtomic(planFile, plan)
+  const choice = prepared.task.kind === 'redo' ? prepared.task.cleanupAi : undefined
+  const initial = cleanupReviewStart(plan, choice)
+  const original = decodePng(source)
+  if (choice && plan.candidates.length && options.cleanupJudge) {
+    options.progress?.('AI 판단을 받는 중', null, null)
+    try {
+      const picture = reference ? await designPng(prepared.ctx, reference).catch(() => undefined) : undefined
+      const reviewed = await judgeCleanup(initial, original, join(dir, 'cleanup-ai'), options.cleanupJudge, picture)
+      options.signal?.throwIfAborted()
+      if (!Object.keys(reviewed.selection.options).length) return cleanupResult(prepared, dir, original, reviewed)
+      return await applyCleanupPreview(prepared, dir, python, source, reviewed, options)
+    } catch (error) {
+      options.signal?.throwIfAborted()
+      options.cleanupDiagnostic?.(error)
+    }
+  }
+  return cleanupResult(prepared, dir, original, initial)
+}
+
+async function changeCleanupPreview(
+  prepared: PreparedStageRun, dir: string, python: string,
+  { review, request }: NonNullable<PixelStageOptions['cleanupPreview']>, options: PixelStageOptions
+): Promise<PixelStageResult> {
+  if (request.previewRevision !== review.previewRevision) throw new Error('정리 미리보기가 바뀌었습니다. 다시 확인해 주세요.')
+  await assertCleanupInputs(prepared, review.plan)
+  const [source, plan] = await Promise.all([readFile(join(dir, 'input.png')), readJson(join(dir, 'cleanup-plan.json'))])
+  assertCleanupPlan(plan, review)
+  if (sha256(source) !== review.plan.source.inputPngHash) throw new Error('정리 원본이 바뀌었습니다. 다시 실행해 주세요.')
+  const next = withCleanupSelection({ ...review, previewRevision: review.previewRevision + 1 }, request.overrides)
+  const result = await applyCleanupPreview(prepared, dir, python, source, next, options)
+  await assertCleanupInputs(prepared, review.plan)
+  return result
+}
+
+async function applyCleanupPreview(
+  prepared: PreparedStageRun, dir: string, python: string, source: Buffer, review: CleanupReview, options: PixelStageOptions
+): Promise<PixelStageResult> {
+  const spec = await readJson(join(dir, 'input.json'))
+  if (hashJson(spec) !== review.plan.source.inputSpecHash) throw new Error('정리 설정 기록이 바뀌었습니다. 다시 실행해 주세요.')
+  const temp = await mkdtemp(join(dir, '.cleanup-preview-'))
+  try {
+    await Promise.all([
+      writeFile(join(temp, 'input.png'), source),
+      writeJsonAtomic(join(temp, 'input.json'), spec),
+      writeJsonAtomic(join(temp, 'cleanup-plan.json'), review.plan),
+      writeJsonAtomic(join(temp, 'cleanup-selection.json'), review.selection)
+    ])
+    await runPixelScript(prepared, python, temp, options)
+    await assertStageInputs(prepared)
+    await assertCleanupInputs(prepared, review.plan)
+    return await cleanupResult(prepared, temp, decodePng(source), review)
+  } finally {
+    await rm(temp, { recursive: true, force: true })
+  }
+}
+
+async function cleanupResult(prepared: PreparedStageRun, dir: string, original: Rgba, review: CleanupReview): Promise<PixelStageResult> {
+  const [report, bytes, cleanedCells] = await Promise.all([
+    readPixelReport(dir), readFile(join(dir, 'result.png')), readJson(join(dir, 'cleaned-cells.json'))
+  ])
+  const image = decodePng(bytes)
+  const { plan, selection } = review
+  const base = prepared.baseDocument!
+  if (image.width !== original.width || image.height !== original.height ||
+    image.width !== plan.width || image.height !== plan.height ||
+    hashJson(plan.palette) !== hashJson(base.palette) || hashJson(report.palette) !== hashJson(base.palette)) {
+    throw pixelFailure('정리 결과의 캔버스 또는 팔레트가 입력과 다릅니다.')
+  }
+  const expected = new Map<number, string | null>()
+  for (const candidate of plan.candidates) {
+    const option = candidate.options.find(({ id }) => id === selection.options[candidate.id])
+    if (!option) continue
+    for (const { x, y, width } of cleanCellSpans(option.cells)) {
+      for (let col = x; col < x + width; col++) expected.set(y * image.width + col, option.color)
+    }
+  }
+  const palette = new Set(base.palette)
+  for (let y = 0; y < image.height; y++) {
+    for (let x = 0; x < image.width; x++) {
+      const i = y * image.width + x
+      const before = pixelAt(original, x, y)
+      const after = pixelAt(image, x, y)
+      if ((before === null && after !== null) || (after !== null && !palette.has(after)) ||
+        after !== (expected.has(i) ? expected.get(i) : before)) {
+        throw pixelFailure('정리 결과가 고른 수정안이나 입력의 빈 칸과 다릅니다.')
+      }
+    }
+  }
+  await assertStageInputs(prepared)
+  const document = expected.size ? pixelDocument(image.width, image.height, report.palette, await prepared.asset.blobs.put(bytes, 'png')) : base
+  const layer = document.layers[0]
+  if (expected.size && plan.source.dither.length && layer.kind === 'pixel') layer.cels.f1.dither = plan.source.dither
+  return { document, checks: report.checks, proposals: report.proposals, skipped: report.skipped, ...readCleanFields(report.cleaned, cleanedCells), cleanupReview: review }
+}
+
 export async function acceptPixelStage(prepared: PreparedStageRun, result: PixelStageResult, runId: string, guard?: () => void): Promise<void> {
   await graphLock(prepared.asset, async () => {
     guard?.()
     await assertStageInputs(prepared)
     const { ctx } = prepared
+    if (result.cleanupReview) await assertCleanupInputs(prepared, result.cleanupReview.plan)
     await saveStageArtifacts(ctx, result.document, { checks: result.checks, proposals: result.proposals, kind: result.kind, skipped: result.skipped })
     await replaceRunDraft(prepared, result.document, runId, guard)
     if (ctx.id === PIXEL && prepared.aiDraft?.from === 'document' && !(await readKindRequest(ctx.asset)) && !(await readTileRequest(ctx.asset))) await recordCanvas(ctx, result.document)

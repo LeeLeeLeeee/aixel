@@ -97,7 +97,7 @@ export const AGY_ONE_DIRECTION = 'agy는 방향을 한 번에 하나씩 그립�
 
 export type RunTask =
   | { kind: 'stage'; design?: { count: number }; rig?: RigRunJob; directions?: Direction[]; material?: { variants: number }; logicalSize?: PixelLogicalSize; skipCutCleanup?: boolean }
-  | { kind: 'redo'; redo: RedoRequest; design?: DesignRedo; directions?: Direction[]; tileCut?: string; logicalSize?: PixelLogicalSize; skipCutCleanup?: boolean }
+  | { kind: 'redo'; redo: RedoRequest; design?: DesignRedo; directions?: Direction[]; tileCut?: string; logicalSize?: PixelLogicalSize; skipCutCleanup?: boolean; cleanupAi?: Omit<RunChoice, 'tool'> }
   | { kind: 'check'; question: string }
   /** M12d 「부위로 몸 틀 초안 만들기」 on 06 (design-m12d 3-3): the AI edits a library 몸 틀, never the 06 draft. */
   | { kind: 'body' }
@@ -292,7 +292,73 @@ export interface RunResult {
   cleaned?: CleanCounts
   /** Cells each cleanup rule changed, in picture coordinates. Older results may have counts only. */
   cleanedCells?: CleanCells
+  cleanupReview?: CleanupReview
 }
+
+export interface CleanupOption {
+  id: string
+  rule: 'dots' | 'outline' | 'stairs' | 'specks' | 'fragments' | 'closedInside'
+  cells: string
+  color: string | null
+  requiresOutline: boolean
+}
+
+export interface CleanupPlan {
+  schemaVersion: 1
+  width: number
+  height: number
+  palette: string[]
+  protected: string
+  manualGaps: string
+  outline: { color: string; darkest: string } | null
+  candidates: { id: string; cells: string; options: CleanupOption[] }[]
+  source: {
+    inputPngHash: string
+    inputSpecHash: string
+    documentHash: string
+    inputs: { assetId: string; stageId: string; version: number; hash: string }[]
+    reference?: { assetId: string; stageId: string; version: number; hash: string }
+    from: 'draft' | 'pinned'
+    marked: CellPoint[] | null
+    dither: CellPoint[]
+    settings: { outline: string | null; skip: string[] }
+  }
+}
+
+export interface CleanupSelection {
+  outline: boolean
+  options: Record<string, string>
+}
+
+/** Full replacement of the person's choices. Missing entries follow AI, null keeps the original. */
+export interface CleanupOverrides {
+  outline?: boolean
+  options: Record<string, string | null>
+}
+
+export interface CleanupReview {
+  schemaVersion: 1
+  plan: CleanupPlan
+  planHash: string
+  previewRevision: number
+  ai: {
+    requested: boolean
+    model: string | null
+    status: 'notRequested' | 'noCandidates' | 'completed' | 'unavailable'
+    outline: { use: boolean; reason: string } | null
+    recommendations: Record<string, { optionId: string | null; reason: string }>
+  }
+  overrides: CleanupOverrides
+  selection: CleanupSelection
+}
+
+export interface RunCleanupPreviewRequest {
+  runId: string
+  previewRevision: number
+  overrides: CleanupOverrides
+}
+
+export type RunCleanupPreviewResult = { ok: true; result: RunResult } | { ok: false; error: string }
 
 export type CleanCounts = Record<string, number>
 /** Comma-separated x, y, length triples in row order, or individual cells from older results. */
@@ -355,6 +421,8 @@ export interface RunAcceptRequest {
   /** `RunResult.aiHash` and `draftHash` the person looked at; anything changed since is refused. */
   aiHash: string
   draftHash: string
+  /** Required after a cleanup preview has been revised, even if its picture hash stayed the same. */
+  previewRevision?: number
   /** One pick per overlap cell; missing picks refuse the accept. */
   picks: OverlapPick[]
   /** Keep the AI picture as an editable-document reference instead of merging its cells. */
@@ -410,6 +478,7 @@ export interface AixelRunsApi {
   runResult(runId: string): Promise<{ ok: true; result: RunResult | null } | { ok: false; error: string }>
   /** The refreshed stage includes the accepted draft's hash for the next request. */
   acceptRun(request: RunAcceptRequest): Promise<RunAcceptResult>
+  previewCleanup(request: RunCleanupPreviewRequest): Promise<RunCleanupPreviewResult>
   discardRun(runId: string): Promise<RunActResult>
   /** Every run of the library (queue view). */
   runQueue(root: string): Promise<RunQueueView>
@@ -424,6 +493,7 @@ export const RUN_IPC = {
   retry: 'runs:retry',
   cancel: 'runs:cancel',
   result: 'runs:result',
+  cleanupPreview: 'runs:cleanup-preview',
   accept: 'runs:accept',
   discard: 'runs:discard',
   queue: 'runs:queue',
