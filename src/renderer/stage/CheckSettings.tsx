@@ -117,29 +117,37 @@ export function CheckSettingsMenu({ target, settings, open, onOpen, outline, onS
         {view?.groups.map((group) => {
           const allOff = group.rows.every(({ key }) => off.includes(key))
           return (
-            <section key={group.id} className="asset-checks-group" aria-label={group.label}>
-              <div className="asset-checks-head">
-                <span>{group.label}</span>
-                <button type="button" className="btn btn-sm" disabled={busy} aria-label={`${group.label} ${allOff ? '모두 켜기' : '모두 끄기'}`}
-                  onClick={() => void save(allOff ? off.filter((key) => !group.rows.some((row) => row.key === key)) : [...new Set([...off, ...group.rows.map(({ key }) => key)])])}>
-                  {allOff ? '모두 켜기' : '모두 끄기'}
-                </button>
-              </div>
-              <div className="asset-checks-rows">
-                {group.rows.map((row) => {
-                  const on = !off.includes(row.key)
-                  return (
-                    <label key={row.key} title={row.note}>
-                      <input type="checkbox" checked={on} disabled={busy}
-                        onChange={(e) => void save(e.currentTarget.checked ? off.filter((key) => key !== row.key) : [...off, row.key])} />
-                      <span>{row.label}{on ? '' : ' · 꺼 둠'}{row.note ? ` · ${row.note}` : ''}</span>
-                    </label>
-                  )
-                })}
-              </div>
-            </section>
+            <div key={group.id} className="asset-checks-head">
+              <span>{group.label}</span>
+              <button type="button" className="btn btn-sm" disabled={busy} aria-label={`${group.label} ${allOff ? '모두 켜기' : '모두 끄기'}`}
+                onClick={() => void save(allOff ? off.filter((key) => !group.rows.some((row) => row.key === key)) : [...new Set([...off, ...group.rows.map(({ key }) => key)])])}>
+                {allOff ? '모두 켜기' : '모두 끄기'}
+              </button>
+            </div>
           )
         })}
+        {view?.groups.length ? (
+          <details className="asset-checks-rules">
+            <summary>더 보기 <span className="hint">검사 규칙</span></summary>
+            {view.groups.map((group) => (
+              <section key={group.id} className="asset-checks-group" aria-label={group.label}>
+                <span>{group.label}</span>
+                <div className="asset-checks-rows">
+                  {group.rows.map((row) => {
+                    const on = !off.includes(row.key)
+                    return (
+                      <label key={row.key} title={row.note}>
+                        <input type="checkbox" checked={on} disabled={busy}
+                          onChange={(e) => void save(e.currentTarget.checked ? off.filter((key) => key !== row.key) : [...off, row.key])} />
+                        <span>{row.label}{on ? '' : ' · 꺼 둠'}{row.note ? ` · ${row.note}` : ''}</span>
+                      </label>
+                    )
+                  })}
+                </div>
+              </section>
+            ))}
+          </details>
+        ) : null}
         {outline ? <p className="hint">외곽선 검사(외곽선 끊김, 외곽선 뭉침, 외곽선 섞임, 두 칸 외곽선) · 이 줄의 「외곽선 검사」 체크 상자에서 정합니다</p> : null}
         {view?.locked.length ? (
           <details className="asset-checks-locked">

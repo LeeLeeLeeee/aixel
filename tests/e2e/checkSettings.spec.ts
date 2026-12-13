@@ -1,4 +1,4 @@
-// M19b 검사 켜고 끄기 화면: 에셋 줄 「검사」 펼침, 검사 줄 「이 검사 끄기」와 되돌리기, 꺼 둔 검사 끝 줄, 확정 안내와 판 기록,
+// M19b 검사 켜고 끄기 화면: 에셋 줄 「검사」 펼침, 편집기의 검사 설정과 되돌리기, 꺼 둔 검사 끝 줄, 확정 안내와 판 기록,
 // 새 에셋 기본. 라이브러리는 임시 폴더. AIXEL_E2E_BEFORE=1이면 이 기능이 없는 빌드에서 같은 장면만 찍고 끝냅니다(전후 캡처).
 import { _electron as electron, expect, test, type Page } from '@playwright/test'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
@@ -99,6 +99,12 @@ test('M19b: 검사 켜고 끄기 화면', async () => {
       await expect(pop).toBeVisible()
       await expect(pop.getByText('끌 수 없는 검사', { exact: false })).toBeVisible()
       await shot(page, 'settings-open')
+      const rules = pop.locator('.asset-checks-rules > summary')
+      const stageClusters = pop.getByRole('checkbox', { name: /^색 덩어리/ })
+      await expect(stageClusters).toHaveCount(0)
+      await rules.click()
+      await expect(stageClusters).toBeChecked()
+      await rules.click()
       // M20 10: a character's locked list has no tile checks, no 「시험을 마친 뒤」, and says what the game would get.
       const locked = pop.locator('.asset-checks-locked')
       await locked.locator('summary').click()
@@ -132,16 +138,22 @@ test('M19b: 검사 켜고 끄기 화면', async () => {
       await summary.click()
       await expect(checksCard.getByText('색 덩어리', { exact: true })).toBeVisible()
 
-      // 2. In the editor's check drawer: 「이 검사 끄기」 hides the row and says so with 되돌리기; a block row has no button.
+      // 2. In the editor, the checklist controls advisory rules and supports undo.
       await page.getByRole('button', { name: '직접 고치기' }).first().click()
       await expect(page.locator('.ed-hit')).toBeVisible()
       await page.getByRole('button', { name: /^검사/ }).click()
       const drawer = page.locator('.ed-drawer')
       await expect(drawer).toBeVisible()
-      await expect(drawer.getByRole('button', { name: '색 덩어리 이 검사 끄기' })).toBeVisible()
-      await expect(drawer.getByRole('button', { name: /투명 여백 이 검사 끄기/ })).toHaveCount(0)
+      await expect(drawer.getByRole('button', { name: /이 검사 끄기/ })).toHaveCount(0)
       await shot(page, 'editor-checks')
-      await drawer.getByRole('button', { name: '색 덩어리 이 검사 끄기' }).click()
+      const settings = drawer.locator('.ed-check-settings')
+      const clusters = settings.getByRole('checkbox', { name: '색 덩어리', exact: true })
+      await expect(clusters).toHaveCount(0)
+      await settings.locator('summary').click()
+      await expect(settings.getByRole('checkbox', { name: '바닥 닿음' })).toHaveCount(0)
+      await expect(clusters).toBeChecked()
+      await clusters.click()
+      await expect(clusters).not.toBeChecked()
       await expect(page.locator('.ed-msg')).toHaveText('색 덩어리를 껐습니다')
       await expect(drawer.locator('.ed-check-label', { hasText: '색 덩어리' })).toHaveCount(0)
       await expect(drawer.locator('.ed-check-off')).toContainText('꺼 둔 검사 1개 · 색 덩어리')
@@ -150,8 +162,16 @@ test('M19b: 검사 켜고 끄기 화면', async () => {
       await expect(page.locator('.ed-msg')).toHaveText('색 덩어리를 다시 켰습니다')
       await expect(drawer.locator('.ed-check-label', { hasText: '색 덩어리' })).toBeVisible()
       await expect(drawer.locator('.ed-check-off')).toHaveCount(0)
+      await expect(clusters).toBeChecked()
+      await clusters.click()
+      await expect(clusters).not.toBeChecked()
+      await expect(drawer.locator('.ed-check-off')).toContainText('색 덩어리')
+      await clusters.click()
+      await expect(clusters).toBeChecked()
+      await expect(drawer.locator('.ed-check-label', { hasText: '색 덩어리' })).toBeVisible()
       // Off again, to confirm v2 with it off.
-      await drawer.getByRole('button', { name: '색 덩어리 이 검사 끄기' }).click()
+      await clusters.click()
+      await expect(clusters).not.toBeChecked()
       await expect(page.locator('.ed-msg')).toHaveText('색 덩어리를 껐습니다')
       await page.getByRole('button', { name: '단계 화면으로' }).first().click()
 

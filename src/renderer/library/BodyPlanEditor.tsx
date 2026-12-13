@@ -124,6 +124,7 @@ export function BodyPlanEditor({ root, id, onBack, onChanged, onUsed, onSketch, 
   const [error, setError] = useState('')
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState(false)
+  const [structureOpen, setStructureOpen] = useState(false)
   const [selected, setSelected] = useState<string | null>(null)
   const [selectedAngle, setSelectedAngle] = useState<string | null>(null)
   const [poseId, setPoseId] = useState('stand')
@@ -323,7 +324,7 @@ export function BodyPlanEditor({ root, id, onBack, onChanged, onUsed, onSketch, 
   }
   const partWhy = !chosen ? '나무에서 부모 부위를 고르면 그 아래에 더합니다.' : null
   // M15c (원칙 1): the new part's 붙는 자리 is a point dragged along its parent on the 4× guide, 0.05 at a time.
-  const attachLine = plan && placed && chosen && picture === 'guide' ? (() => {
+  const attachLine = structureOpen && plan && placed && chosen && picture === 'guide' ? (() => {
     try {
       return partLine(plan, pose, placed, String(chosen.id))
     } catch {
@@ -438,146 +439,151 @@ export function BodyPlanEditor({ root, id, onBack, onChanged, onUsed, onSketch, 
             {document.geometry !== 'parts' ? ' · 앱이 계산해서 그리는 틀입니다. 부위, 사슬, 닿는 곳을 처음 고치면 모든 부위를 하나씩 적은 틀로 바꿉니다(모양은 그대로).' : ''}
           </p>
 
-          <h3>고른 부위</h3>
-          {chosen && chosenSize ? (
-            <div className="bp-group" role="group" aria-label="고른 부위">
-              <p className="hint">
-                {String(chosen.label)}{chosen.pair === true ? ' (좌우)' : ''} · {chosen.kind ? JOINT_WORDS[chosen.kind as keyof typeof JOINT_WORDS] : '앱이 적은 각도'} · 부모 {String(written.find((p) => p.id === chosen.parent)?.label ?? '없음(맨 위)')}
-              </p>
-              {shapeNow ? (
-                <label className="bp-line">모양
-                  <select aria-label={`${String(chosen.label)} 모양`} value={shapeNow} disabled={busy}
-                    onChange={(e) => edit({ type: 'shape', part: String(chosen.id), shape: e.target.value as PartShape })}>
-                    {PART_SHAPES.map((s) => <option key={s} value={s}>{SHAPE_WORDS[s]}</option>)}
-                  </select>
-                  <span className="dim-text">길이, 굵기, 붙는 자리는 그대로 · 상자와 납작 모양에는 폭이 있습니다</span>
-                </label>
-              ) : null}
-              <p className="hint">치수 배율 · ×1이 처음 크기 · 고르면 미리보기가 바로 바뀝니다</p>
-              {chips(`${chosenSize.label} 길이`, chosenSize.size.length, sizeSteps('짧게', '길게'), (n) => edit({ type: 'size', part: chosenSize.id, length: n, thick: chosenSize.size.thick }), { min: SIZE_RANGE[0], max: SIZE_RANGE[1] })}
-              {chips(`${chosenSize.label} 굵기`, chosenSize.size.thick, sizeSteps('가늘게', '굵게'), (n) => edit({ type: 'size', part: chosenSize.id, length: chosenSize.size.length, thick: n }), { min: SIZE_RANGE[0], max: SIZE_RANGE[1] })}
-              {placement?.depth ? chips(`${chosenSize.label} 폭`, 1, [{ value: 0.75, text: '좁게 ×0.75' }, { value: 1.25, text: '넓게 ×1.25' }],
-                (depth) => edit({ type: 'place', part: chosenSize.id, depth }), { min: 0.3, max: 3 }, '지금 폭 기준') : null}
-              {placement?.across ? chips(`${chosenSize.label} 벌림`, 1, [{ value: 0.75, text: '모으기 ×0.75' }, { value: 1.25, text: '벌리기 ×1.25' }],
-                (across) => edit({ type: 'place', part: chosenSize.id, across }), { min: 0, max: 2 }, '지금 벌림 기준') : null}
-              {placement?.attach != null ? chips(`${chosenSize.label} 붙는 자리`, placement.attach,
-                [{ value: 0, text: '부모 뿌리' }, { value: 0.5, text: '가운데' }, { value: 1, text: '끝' }],
-                (attach) => edit({ type: 'place', part: chosenSize.id, attach }), { min: 0, max: 1 }) : null}
-              <label className="bp-line">닿는 곳
-                <select aria-label="닿는 곳" value={contactOf(String(chosen.id))} disabled={busy}
-                  onChange={(e) => edit({ type: 'contact', part: String(chosen.id), way: (e.target.value || null) as ContactWay | null })}>
-                  <option value="">없음</option>
-                  {CONTACT_WAYS.map((w) => <option key={w} value={w}>{CONTACT_WORDS[w]}</option>)}
-                </select>
-              </label>
-              <p className="hint">{children.length ? `자식 ${children.length}개(${children.map((c) => String(written.find((p) => p.id === c)?.label ?? c)).join(', ')})도 함께 뺄까요?` : '빼면 이 부위를 쓰는 사슬, 닿는 곳, 조절값도 함께 고칩니다.'}</p>
-              <div className="bp-line">
-                <button type="button" className="ed-btn-sm" disabled={busy || !chosen.parent} onClick={() => edit({ type: 'removePart', part: String(chosen.id), children: true }, () => setSelected(null))}>{children.length ? '자식까지 함께 빼기' : '부위 빼기'}</button>
-                <button type="button" className="ed-btn-sm" disabled={busy || !chosen.parent || !children.length} onClick={() => edit({ type: 'removePart', part: String(chosen.id), children: false }, () => setSelected(null))}>이 부위만 빼기(자식은 위 부위에)</button>
-              </div>
-            </div>
-          ) : <p className="hint">나무에서 부위를 고르면 치수, 닿는 곳, 빼기가 나옵니다.</p>}
+          <details className="bp-structure" open={structureOpen} onToggle={(e) => setStructureOpen(e.currentTarget.open)}>
+            <summary>더 보기 <span className="hint">몸 틀 구조 편집</span></summary>
+            <div className="bp-structure-fields">
+              <h3>고른 부위</h3>
+              {chosen && chosenSize ? (
+                <div className="bp-group" role="group" aria-label="고른 부위">
+                  <p className="hint">
+                    {String(chosen.label)}{chosen.pair === true ? ' (좌우)' : ''} · {chosen.kind ? JOINT_WORDS[chosen.kind as keyof typeof JOINT_WORDS] : '앱이 적은 각도'} · 부모 {String(written.find((p) => p.id === chosen.parent)?.label ?? '없음(맨 위)')}
+                  </p>
+                  {shapeNow ? (
+                    <label className="bp-line">모양
+                      <select aria-label={`${String(chosen.label)} 모양`} value={shapeNow} disabled={busy}
+                        onChange={(e) => edit({ type: 'shape', part: String(chosen.id), shape: e.target.value as PartShape })}>
+                        {PART_SHAPES.map((s) => <option key={s} value={s}>{SHAPE_WORDS[s]}</option>)}
+                      </select>
+                      <span className="dim-text">길이, 굵기, 붙는 자리는 그대로 · 상자와 납작 모양에는 폭이 있습니다</span>
+                    </label>
+                  ) : null}
+                  <p className="hint">치수 배율 · ×1이 처음 크기 · 고르면 미리보기가 바로 바뀝니다</p>
+                  {chips(`${chosenSize.label} 길이`, chosenSize.size.length, sizeSteps('짧게', '길게'), (n) => edit({ type: 'size', part: chosenSize.id, length: n, thick: chosenSize.size.thick }), { min: SIZE_RANGE[0], max: SIZE_RANGE[1] })}
+                  {chips(`${chosenSize.label} 굵기`, chosenSize.size.thick, sizeSteps('가늘게', '굵게'), (n) => edit({ type: 'size', part: chosenSize.id, length: chosenSize.size.length, thick: n }), { min: SIZE_RANGE[0], max: SIZE_RANGE[1] })}
+                  {placement?.depth ? chips(`${chosenSize.label} 폭`, 1, [{ value: 0.75, text: '좁게 ×0.75' }, { value: 1.25, text: '넓게 ×1.25' }],
+                    (depth) => edit({ type: 'place', part: chosenSize.id, depth }), { min: 0.3, max: 3 }, '지금 폭 기준') : null}
+                  {placement?.across ? chips(`${chosenSize.label} 벌림`, 1, [{ value: 0.75, text: '모으기 ×0.75' }, { value: 1.25, text: '벌리기 ×1.25' }],
+                    (across) => edit({ type: 'place', part: chosenSize.id, across }), { min: 0, max: 2 }, '지금 벌림 기준') : null}
+                  {placement?.attach != null ? chips(`${chosenSize.label} 붙는 자리`, placement.attach,
+                    [{ value: 0, text: '부모 뿌리' }, { value: 0.5, text: '가운데' }, { value: 1, text: '끝' }],
+                    (attach) => edit({ type: 'place', part: chosenSize.id, attach }), { min: 0, max: 1 }) : null}
+                  <label className="bp-line">닿는 곳
+                    <select aria-label="닿는 곳" value={contactOf(String(chosen.id))} disabled={busy}
+                      onChange={(e) => edit({ type: 'contact', part: String(chosen.id), way: (e.target.value || null) as ContactWay | null })}>
+                      <option value="">없음</option>
+                      {CONTACT_WAYS.map((w) => <option key={w} value={w}>{CONTACT_WORDS[w]}</option>)}
+                    </select>
+                  </label>
+                  <p className="hint">{children.length ? `자식 ${children.length}개(${children.map((c) => String(written.find((p) => p.id === c)?.label ?? c)).join(', ')})도 함께 뺄까요?` : '빼면 이 부위를 쓰는 사슬, 닿는 곳, 조절값도 함께 고칩니다.'}</p>
+                  <div className="bp-line">
+                    <button type="button" className="ed-btn-sm" disabled={busy || !chosen.parent} onClick={() => edit({ type: 'removePart', part: String(chosen.id), children: true }, () => setSelected(null))}>{children.length ? '자식까지 함께 빼기' : '부위 빼기'}</button>
+                    <button type="button" className="ed-btn-sm" disabled={busy || !chosen.parent || !children.length} onClick={() => edit({ type: 'removePart', part: String(chosen.id), children: false }, () => setSelected(null))}>이 부위만 빼기(자식은 위 부위에)</button>
+                  </div>
+                </div>
+              ) : <p className="hint">나무에서 부위를 고르면 치수, 닿는 곳, 빼기가 나옵니다.</p>}
 
-          <h3>부위 더하기</h3>
-          <div className="bp-group" role="group" aria-label="부위 더하기">
-            <p className="hint">{partWhy ?? `붙일 부모: ${String(chosen?.label)}`}</p>
-            <div className="bp-grid">
-              <label>이름<input className="input" aria-label="새 부위 이름" value={newPart.label} onChange={(e) => setNewPart({ ...newPart, label: e.target.value })} /></label>
-              <details className="bp-ids"><summary className="hint">영문 이름 (적지 않으면 앱이 정함)</summary>
-                <label>영문 이름<input className="input" aria-label="새 부위 id" value={newPart.id} placeholder={nextId('part', writtenIds)} onChange={(e) => setNewPart({ ...newPart, id: e.target.value })} /></label>
-              </details>
-              <label>모양<select aria-label="새 부위 모양" value={newPart.shape} onChange={(e) => setNewPart({ ...newPart, shape: e.target.value as NewPart['shape'] })}>{PART_SHAPES.map((s) => <option key={s} value={s}>{SHAPE_WORDS[s]}</option>)}</select></label>
-              <label>관절<select aria-label="새 부위 관절 종류" value={newPart.kind} onChange={(e) => setNewPart({ ...newPart, kind: e.target.value as NewPart['kind'] })}>{JOINT_KINDS.map((k) => <option key={k} value={k}>{JOINT_WORDS[k]}</option>)}</select></label>
-              <label>뻗는 방향<select aria-label="새 부위 뻗는 방향" value={newPart.way} onChange={(e) => setNewPart({ ...newPart, way: e.target.value as Reach })}>{(Object.keys(REACH_WORDS) as Reach[]).map((w) => <option key={w} value={w}>{REACH_WORDS[w]}</option>)}</select></label>
-              <label>길이를 묶을 체형 값<select aria-label="새 부위 길이 묶기" value={newPart.bind ?? ''} onChange={(e) => setNewPart({ ...newPart, bind: e.target.value || null })}>
-                <option value="">묶지 않음</option>
-                {draft.body.map((b) => <option key={b.id} value={b.id}>{b.label}</option>)}
-              </select></label>
-              <label className="bp-check"><input type="checkbox" aria-label="새 부위 좌우 짝" checked={newPart.pair} onChange={(e) => setNewPart({ ...newPart, pair: e.target.checked })} />좌우 짝</label>
-            </div>
-            <StepChips label="새 부위 길이" value={newPart.length} steps={[[0.15, '짧게'], [0.3, '보통'], [0.45, '길게']].map(([v, w]) => ({ value: v as number, text: `${String(w)} ${String(v)}` }))}
-              onPick={(length) => setNewPart({ ...newPart, length })} now={`몸 키의 ${newPart.length}`}
-              typed={{ min: 0, open: true, max: 5, step: 0.01, onTyped: (length) => setNewPart((old) => ({ ...old, length })) }} />
-            <StepChips label="새 부위 굵기" value={newPart.thick} steps={[[0.05, '가늘게'], [0.08, '보통'], [0.12, '굵게']].map(([v, w]) => ({ value: v as number, text: `${String(w)} ${String(v)}` }))}
-              onPick={(thick) => setNewPart({ ...newPart, thick })} now={`몸 키의 ${newPart.thick}`}
-              typed={{ min: 0, open: true, max: 5, step: 0.01, onTyped: (thick) => setNewPart((old) => ({ ...old, thick })) }} />
-            <p className="hint">붙는 자리 · 부모 길이의 {newPart.attach} · {chosen ? '4배 그림에서 부모를 따라 점을 끄세요' : '부모를 고르면 4배 그림에 점이 나옵니다'}</p>
-            <button type="button" className="ed-btn-sm" disabled={busy || !!partWhy} title={partWhy ?? undefined}
-              onClick={() => chosen && edit({ type: 'addPart', part: { ...newPart, id: newPart.id || nextId('part', writtenIds), parent: String(chosen.id) } }, () => setNewPart({ ...newPart, id: '', label: '' }))}>부위 더하기</button>
-          </div>
+              <h3>부위 더하기</h3>
+              <div className="bp-group" role="group" aria-label="부위 더하기">
+                <p className="hint">{partWhy ?? `붙일 부모: ${String(chosen?.label)}`}</p>
+                <div className="bp-grid">
+                  <label>이름<input className="input" aria-label="새 부위 이름" value={newPart.label} onChange={(e) => setNewPart({ ...newPart, label: e.target.value })} /></label>
+                  <details className="bp-ids"><summary className="hint">영문 이름 (적지 않으면 앱이 정함)</summary>
+                    <label>영문 이름<input className="input" aria-label="새 부위 id" value={newPart.id} placeholder={nextId('part', writtenIds)} onChange={(e) => setNewPart({ ...newPart, id: e.target.value })} /></label>
+                  </details>
+                  <label>모양<select aria-label="새 부위 모양" value={newPart.shape} onChange={(e) => setNewPart({ ...newPart, shape: e.target.value as NewPart['shape'] })}>{PART_SHAPES.map((s) => <option key={s} value={s}>{SHAPE_WORDS[s]}</option>)}</select></label>
+                  <label>관절<select aria-label="새 부위 관절 종류" value={newPart.kind} onChange={(e) => setNewPart({ ...newPart, kind: e.target.value as NewPart['kind'] })}>{JOINT_KINDS.map((k) => <option key={k} value={k}>{JOINT_WORDS[k]}</option>)}</select></label>
+                  <label>뻗는 방향<select aria-label="새 부위 뻗는 방향" value={newPart.way} onChange={(e) => setNewPart({ ...newPart, way: e.target.value as Reach })}>{(Object.keys(REACH_WORDS) as Reach[]).map((w) => <option key={w} value={w}>{REACH_WORDS[w]}</option>)}</select></label>
+                  <label>길이를 묶을 체형 값<select aria-label="새 부위 길이 묶기" value={newPart.bind ?? ''} onChange={(e) => setNewPart({ ...newPart, bind: e.target.value || null })}>
+                    <option value="">묶지 않음</option>
+                    {draft.body.map((b) => <option key={b.id} value={b.id}>{b.label}</option>)}
+                  </select></label>
+                  <label className="bp-check"><input type="checkbox" aria-label="새 부위 좌우 짝" checked={newPart.pair} onChange={(e) => setNewPart({ ...newPart, pair: e.target.checked })} />좌우 짝</label>
+                </div>
+                <StepChips label="새 부위 길이" value={newPart.length} steps={[[0.15, '짧게'], [0.3, '보통'], [0.45, '길게']].map(([v, w]) => ({ value: v as number, text: `${String(w)} ${String(v)}` }))}
+                  onPick={(length) => setNewPart({ ...newPart, length })} now={`몸 키의 ${newPart.length}`}
+                  typed={{ min: 0, open: true, max: 5, step: 0.01, onTyped: (length) => setNewPart((old) => ({ ...old, length })) }} />
+                <StepChips label="새 부위 굵기" value={newPart.thick} steps={[[0.05, '가늘게'], [0.08, '보통'], [0.12, '굵게']].map(([v, w]) => ({ value: v as number, text: `${String(w)} ${String(v)}` }))}
+                  onPick={(thick) => setNewPart({ ...newPart, thick })} now={`몸 키의 ${newPart.thick}`}
+                  typed={{ min: 0, open: true, max: 5, step: 0.01, onTyped: (thick) => setNewPart((old) => ({ ...old, thick })) }} />
+                <p className="hint">붙는 자리 · 부모 길이의 {newPart.attach} · {chosen ? '4배 그림에서 부모를 따라 점을 끄세요' : '부모를 고르면 4배 그림에 점이 나옵니다'}</p>
+                <button type="button" className="ed-btn-sm" disabled={busy || !!partWhy} title={partWhy ?? undefined}
+                  onClick={() => chosen && edit({ type: 'addPart', part: { ...newPart, id: newPart.id || nextId('part', writtenIds), parent: String(chosen.id) } }, () => setNewPart({ ...newPart, id: '', label: '' }))}>부위 더하기</button>
+              </div>
 
-          <h3>사슬</h3>
-          <div className="bp-group" role="group" aria-label="사슬">
-            {chainRows.length ? chainRows.map(({ chain: name, label }) => (
-              <div key={name} className="bp-line">
-                <span>{label}</span>
-                <button type="button" className="ed-btn-sm" disabled={busy} aria-label={`사슬 ${label} 빼기`} onClick={() => edit({ type: 'removeChain', name })}>빼기</button>
+              <h3>사슬</h3>
+              <div className="bp-group" role="group" aria-label="사슬">
+                {chainRows.length ? chainRows.map(({ chain: name, label }) => (
+                  <div key={name} className="bp-line">
+                    <span>{label}</span>
+                    <button type="button" className="ed-btn-sm" disabled={busy} aria-label={`사슬 ${label} 빼기`} onClick={() => edit({ type: 'removeChain', name })}>빼기</button>
+                  </div>
+                )) : <p className="hint">사슬이 없습니다.</p>}
+                <div className="bp-grid">
+                  <label>종류<select aria-label="사슬 종류" value={chain.kind} onChange={(e) => setChain({ ...chain, kind: e.target.value as NewChain['kind'] })}>{CHAIN_KINDS.map((k) => <option key={k} value={k}>{CHAIN_WORDS[k]}</option>)}</select></label>
+                  <label>나누기<select aria-label="사슬 나누기" value={chain.spread} disabled={chain.kind !== 'segments'} onChange={(e) => setChain({ ...chain, spread: e.target.value as NewChain['spread'] })}><option value="even">고르게</option><option value="tip">끝으로 갈수록 크게</option></select></label>
+                  <label className="bp-check"><input type="checkbox" aria-label="사슬 좌우 짝" checked={chain.pair} onChange={(e) => setChain({ ...chain, pair: e.target.checked })} />좌우 짝</label>
+                  <details className="bp-ids"><summary className="hint">영문 이름 (적지 않으면 앱이 정함)</summary>
+                    <label>영문 이름<input className="input" aria-label="사슬 이름" value={chain.name} placeholder={nextId('chain', chainNames)} onChange={(e) => setChain({ ...chain, name: e.target.value })} /></label>
+                  </details>
+                </div>
+                <fieldset className="bp-pick" aria-label="사슬 부위">
+                  <legend className="hint">부위 (나무 순서로 들어갑니다)</legend>
+                  {rows.map((r) => <label key={r.id} className="bp-check"><input type="checkbox" aria-label={`사슬 부위 ${r.label}`} checked={chain.parts.includes(r.id)} onChange={() => setChain({ ...chain, parts: toggle(chain.parts, r.id) })} />{r.label}</label>)}
+                </fieldset>
+                <fieldset className="bp-pick" aria-label="날개 막" disabled={chain.kind !== 'wing'}>
+                  <legend className="hint">날개 막 (날개 사슬만)</legend>
+                  {rows.map((r) => <label key={r.id} className="bp-check"><input type="checkbox" aria-label={`날개 막 ${r.label}`} checked={chain.web.includes(r.id)} onChange={() => setChain({ ...chain, web: toggle(chain.web, r.id) })} />{r.label}</label>)}
+                </fieldset>
+                <button type="button" className="ed-btn-sm" disabled={busy}
+                  onClick={() => edit({ type: 'chain', chain: { ...chain, name: chain.name || nextId('chain', chainNames) } }, () => setChain(EMPTY_CHAIN))}>사슬 만들기</button>
               </div>
-            )) : <p className="hint">사슬이 없습니다.</p>}
-            <div className="bp-grid">
-              <label>종류<select aria-label="사슬 종류" value={chain.kind} onChange={(e) => setChain({ ...chain, kind: e.target.value as NewChain['kind'] })}>{CHAIN_KINDS.map((k) => <option key={k} value={k}>{CHAIN_WORDS[k]}</option>)}</select></label>
-              <label>나누기<select aria-label="사슬 나누기" value={chain.spread} disabled={chain.kind !== 'segments'} onChange={(e) => setChain({ ...chain, spread: e.target.value as NewChain['spread'] })}><option value="even">고르게</option><option value="tip">끝으로 갈수록 크게</option></select></label>
-              <label className="bp-check"><input type="checkbox" aria-label="사슬 좌우 짝" checked={chain.pair} onChange={(e) => setChain({ ...chain, pair: e.target.checked })} />좌우 짝</label>
-              <details className="bp-ids"><summary className="hint">영문 이름 (적지 않으면 앱이 정함)</summary>
-                <label>영문 이름<input className="input" aria-label="사슬 이름" value={chain.name} placeholder={nextId('chain', chainNames)} onChange={(e) => setChain({ ...chain, name: e.target.value })} /></label>
-              </details>
-            </div>
-            <fieldset className="bp-pick" aria-label="사슬 부위">
-              <legend className="hint">부위 (나무 순서로 들어갑니다)</legend>
-              {rows.map((r) => <label key={r.id} className="bp-check"><input type="checkbox" aria-label={`사슬 부위 ${r.label}`} checked={chain.parts.includes(r.id)} onChange={() => setChain({ ...chain, parts: toggle(chain.parts, r.id) })} />{r.label}</label>)}
-            </fieldset>
-            <fieldset className="bp-pick" aria-label="날개 막" disabled={chain.kind !== 'wing'}>
-              <legend className="hint">날개 막 (날개 사슬만)</legend>
-              {rows.map((r) => <label key={r.id} className="bp-check"><input type="checkbox" aria-label={`날개 막 ${r.label}`} checked={chain.web.includes(r.id)} onChange={() => setChain({ ...chain, web: toggle(chain.web, r.id) })} />{r.label}</label>)}
-            </fieldset>
-            <button type="button" className="ed-btn-sm" disabled={busy}
-              onClick={() => edit({ type: 'chain', chain: { ...chain, name: chain.name || nextId('chain', chainNames) } }, () => setChain(EMPTY_CHAIN))}>사슬 만들기</button>
-          </div>
 
-          <h3>조절값</h3>
-          <div className="bp-group" role="group" aria-label="조절값">
-            {controls.length ? controls.map((c) => (
-              <div key={String(c.id)} className="bp-line">
-                <span>{String(c.label)}{c.pair === true ? ' (좌우)' : ''} · {Object.entries(c.at as Record<string, number>).map(([k, d]) => `${angleText(k)} ${d}°`).join(', ')}</span>
-                <button type="button" className="ed-btn-sm" disabled={busy} aria-label={`조절값 ${String(c.label)} 빼기`} onClick={() => edit({ type: 'removeControl', id: String(c.id) })}>빼기</button>
+              <h3>조절값</h3>
+              <div className="bp-group" role="group" aria-label="조절값">
+                {controls.length ? controls.map((c) => (
+                  <div key={String(c.id)} className="bp-line">
+                    <span>{String(c.label)}{c.pair === true ? ' (좌우)' : ''} · {Object.entries(c.at as Record<string, number>).map(([k, d]) => `${angleText(k)} ${d}°`).join(', ')}</span>
+                    <button type="button" className="ed-btn-sm" disabled={busy} aria-label={`조절값 ${String(c.label)} 빼기`} onClick={() => edit({ type: 'removeControl', id: String(c.id) })}>빼기</button>
+                  </div>
+                )) : <p className="hint">조절값이 없습니다. 부위를 골라 각도를 돌린 뒤 「지금 자세를 조절값으로」를 누르면 그 자세가 값 1이 됩니다.</p>}
+                {(plan?.controls ?? []).filter((c) => c.chain).map((c) => (
+                  <div key={c.id} className="bp-line">
+                    <span>{c.label} −1–1 · 사슬 {chainName(c.chain ?? '')}의 나누기로 만듦 · {Object.entries(c.at).map(([k, d]) => `${angleText(k)} ${d}°`).join(', ')}</span>
+                  </div>
+                ))}
+                <p className="hint">{part ? `${part.label}의 각도 · 고른 각도를 4배 그림에서 끌어 돌립니다(화살표 키 1°, Shift 15°)` : '나무에서 부위를 고르면 그 부위의 각도를 돌립니다.'}</p>
+                {part?.angles.map((a) => (
+                  <div key={a.name} className="bp-line">
+                    <button type="button" className="ed-btn-sm" aria-pressed={angle?.name === a.name} onClick={() => setSelectedAngle(a.name)}>{a.label} 돌리기</button>
+                    <span className="bp-angle-value">{a.label} {pose[`${part.id}.${a.name}`] ?? 0}°</span>
+                    <span className="dim-text mq-range">{rangeText({ min: a.min, max: a.max, unit: '°' })}</span>
+                  </div>
+                ))}
+                <div className="bp-grid">
+                  <label>이름<input className="input" aria-label="조절값 이름" value={control.label} onChange={(e) => setControl({ ...control, label: e.target.value })} /></label>
+                  <label className="bp-check"><input type="checkbox" aria-label="조절값 좌우 짝" checked={control.pair} onChange={(e) => setControl({ ...control, pair: e.target.checked })} />좌우 짝(왼쪽 자세로)</label>
+                  <details className="bp-ids"><summary className="hint">영문 이름 (적지 않으면 앱이 정함)</summary>
+                    <label>영문 이름<input className="input" aria-label="조절값 id" value={control.id} placeholder={nextId('ctl', controlIds)} onChange={(e) => setControl({ ...control, id: e.target.value })} /></label>
+                  </details>
+                </div>
+                <button type="button" className="ed-btn-sm" disabled={busy}
+                  onClick={() => edit({ type: 'control', id: control.id || nextId('ctl', controlIds), label: control.label, pair: control.pair, pose }, () => { setControl({ id: '', label: '', pair: false }); setCustom(null) })}>지금 자세를 조절값으로</button>
               </div>
-            )) : <p className="hint">조절값이 없습니다. 부위를 골라 각도를 돌린 뒤 「지금 자세를 조절값으로」를 누르면 그 자세가 값 1이 됩니다.</p>}
-            {(plan?.controls ?? []).filter((c) => c.chain).map((c) => (
-              <div key={c.id} className="bp-line">
-                <span>{c.label} −1–1 · 사슬 {chainName(c.chain ?? '')}의 나누기로 만듦 · {Object.entries(c.at).map(([k, d]) => `${angleText(k)} ${d}°`).join(', ')}</span>
-              </div>
-            ))}
-            <p className="hint">{part ? `${part.label}의 각도 · 고른 각도를 4배 그림에서 끌어 돌립니다(화살표 키 1°, Shift 15°)` : '나무에서 부위를 고르면 그 부위의 각도를 돌립니다.'}</p>
-            {part?.angles.map((a) => (
-              <div key={a.name} className="bp-line">
-                <button type="button" className="ed-btn-sm" aria-pressed={angle?.name === a.name} onClick={() => setSelectedAngle(a.name)}>{a.label} 돌리기</button>
-                <span className="bp-angle-value">{a.label} {pose[`${part.id}.${a.name}`] ?? 0}°</span>
-                <span className="dim-text mq-range">{rangeText({ min: a.min, max: a.max, unit: '°' })}</span>
-              </div>
-            ))}
-            <div className="bp-grid">
-              <label>이름<input className="input" aria-label="조절값 이름" value={control.label} onChange={(e) => setControl({ ...control, label: e.target.value })} /></label>
-              <label className="bp-check"><input type="checkbox" aria-label="조절값 좌우 짝" checked={control.pair} onChange={(e) => setControl({ ...control, pair: e.target.checked })} />좌우 짝(왼쪽 자세로)</label>
-              <details className="bp-ids"><summary className="hint">영문 이름 (적지 않으면 앱이 정함)</summary>
-                <label>영문 이름<input className="input" aria-label="조절값 id" value={control.id} placeholder={nextId('ctl', controlIds)} onChange={(e) => setControl({ ...control, id: e.target.value })} /></label>
-              </details>
-            </div>
-            <button type="button" className="ed-btn-sm" disabled={busy}
-              onClick={() => edit({ type: 'control', id: control.id || nextId('ctl', controlIds), label: control.label, pair: control.pair, pose }, () => { setControl({ id: '', label: '', pair: false }); setCustom(null) })}>지금 자세를 조절값으로</button>
-          </div>
 
-          <h3>체형 값</h3>
-          {draft.body.map((b) => (
-            <div key={b.id} className="bp-group" role="group" aria-label={`체형 값 ${b.label}`}>
-              <p className="hint">{b.label} · {b.min}–{b.max} · 기본 {b.value}</p>
-              {chips(`${b.label} 최소`, b.min, [0.5, 0.75, 1].map((k) => ({ value: k === 1 ? b.value : nice(b.value * k, 0, b.value), text: k === 1 ? '기본과 같게' : `기본의 ${k}배` })),
-                (n) => edit({ type: 'body', id: b.id, min: n, max: b.max, value: b.value }), { min: 0, max: Infinity, open: true })}
-              {chips(`${b.label} 기본`, b.value, [{ value: b.min, text: '최소' }, { value: nice((b.min + b.max) / 2, b.min, b.max), text: '가운데' }, { value: b.max, text: '최대' }],
-                (n) => edit({ type: 'body', id: b.id, min: b.min, max: b.max, value: n }), { min: 0, max: Infinity, open: true })}
-              {chips(`${b.label} 최대`, b.max, [1, 1.5, 2].map((k) => ({ value: k === 1 ? b.value : nice(b.value * k, b.value, Infinity), text: k === 1 ? '기본과 같게' : `기본의 ${k}배` })),
-                (n) => edit({ type: 'body', id: b.id, min: b.min, max: n, value: b.value }), { min: 0, max: Infinity, open: true })}
+              <h3>체형 값</h3>
+              {draft.body.map((b) => (
+                <div key={b.id} className="bp-group" role="group" aria-label={`체형 값 ${b.label}`}>
+                  <p className="hint">{b.label} · {b.min}–{b.max} · 기본 {b.value}</p>
+                  {chips(`${b.label} 최소`, b.min, [0.5, 0.75, 1].map((k) => ({ value: k === 1 ? b.value : nice(b.value * k, 0, b.value), text: k === 1 ? '기본과 같게' : `기본의 ${k}배` })),
+                    (n) => edit({ type: 'body', id: b.id, min: n, max: b.max, value: b.value }), { min: 0, max: Infinity, open: true })}
+                  {chips(`${b.label} 기본`, b.value, [{ value: b.min, text: '최소' }, { value: nice((b.min + b.max) / 2, b.min, b.max), text: '가운데' }, { value: b.max, text: '최대' }],
+                    (n) => edit({ type: 'body', id: b.id, min: b.min, max: b.max, value: n }), { min: 0, max: Infinity, open: true })}
+                  {chips(`${b.label} 최대`, b.max, [1, 1.5, 2].map((k) => ({ value: k === 1 ? b.value : nice(b.value * k, b.value, Infinity), text: k === 1 ? '기본과 같게' : `기본의 ${k}배` })),
+                    (n) => edit({ type: 'body', id: b.id, min: b.min, max: n, value: b.value }), { min: 0, max: Infinity, open: true })}
+                </div>
+              ))}
             </div>
-          ))}
+          </details>
         </section>
         <section className="bp-previews" aria-label="미리보기">
           <p className={error ? 'hint hint-warn bp-message' : 'hint bp-message'} role="status">{error || note || ' '}</p>

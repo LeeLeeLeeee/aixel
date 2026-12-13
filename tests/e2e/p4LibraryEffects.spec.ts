@@ -86,6 +86,7 @@ test('4-2, 4-8: 선택지마다 한 줄 설명, 꺼진 것은 까닭, 값 이펙
     await openNewAsset(page)
     const side = page.locator('.new-screen')
     await expect(side).toContainText('픽셀은 정한 칸 수와 팔레트 색으로 그리는 도트 그림입니다.')
+    await expect(button(page, '2D 그림')).toHaveCount(0)
     await expect(side).toContainText('2D 그림 · 꺼짐: 2D 캐릭터 그림을 게임에 등록하는 방법이 아직 없습니다.')
     await button(page, '가져온 그림 세트').click()
     await expect(side).toContainText('이미 있는 PNG 한 장이나 컷 폴더를 그대로 에셋으로 들여옵니다.')
@@ -94,6 +95,7 @@ test('4-2, 4-8: 선택지마다 한 줄 설명, 꺼진 것은 까닭, 값 이펙
     await expect(side).not.toContainText('2D 에셋')
 
     await button(page, '소품').click()
+    await expect(button(page, '3D')).toHaveCount(0)
     await expect(side).toContainText('3D · 꺼짐: 3D는 지금 캐릭터만 만들 수 있습니다.')
 
     await button(page, '이펙트').click()

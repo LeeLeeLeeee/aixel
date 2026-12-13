@@ -1897,9 +1897,14 @@
   margin: 6px 0 0;
   font-size: 12px;
 }
-.ed-check-off-item {
-  margin-right: 8px;
-  white-space: nowrap;
+.ed-check-settings > summary {
+  cursor: pointer;
+  margin-top: 6px;
+}
+.ed-check-settings label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
 }
 /* W70b 레이어 투명도: the chosen layer's view opacity under the layer buttons. */
 .ed-layer-opacity {

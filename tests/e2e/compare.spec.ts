@@ -70,12 +70,18 @@ test('02 compares the 01 design on the pixel result’s floor, with a fixed tool
       expect(await bar.boundingBox()).toEqual(barBox)
       if (shots) await page.screenshot({ path: join(shots, `01-pixel-${value}.png`) })
     }
+    const more = bar.locator('.compare-more > summary')
+    await expect(button('나란히')).toHaveCount(0)
+    await more.click()
     for (const mode of ['나란히', '1배 나란히', '밀어 보기']) {
       await button(mode).click()
       await expect(slider).toBeHidden()
       expect(await bar.boundingBox()).toEqual(barBox)
       expect(await wipe.boundingBox()).toEqual(wipeBox)
     }
+    await wipe.click()
+    await expect(wipe).toHaveAttribute('aria-pressed', 'true')
+    await expect(crop).toBeVisible()
   } finally {
     await app?.close()
     await rm(temp, { recursive: true, force: true })

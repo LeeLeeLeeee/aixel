@@ -40,7 +40,6 @@ export function EffectLayeredFields({ root, choice, width, height, onChange, onT
 }): React.JSX.Element {
   const [list, setList] = useState<EffectTemplate[] | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const [manage, setManage] = useState(false)
   const [name, setName] = useState('')
   const [busy, setBusy] = useState(false)
   useEffect(() => {
@@ -87,10 +86,7 @@ export function EffectLayeredFields({ root, choice, width, height, onChange, onT
         ? '레이어 없이 시작합니다. 레이어 편집에서 하나씩 더하고 그림을 채웁니다.'
         : '레이어 이름, 종류, 앞뒤, 얼마나 트나가 채워진 채로 시작합니다. 그림 칸은 비어 있습니다.'}</p>
       {choice.start === 'template' ? <>
-        <div className="prop-template-head">
-          <div className="field-label">템플릿</div>
-          <button type="button" className="btn btn-sm" aria-expanded={manage} onClick={() => setManage(!manage)}>{manage ? '템플릿 관리 접기' : '템플릿 관리'}</button>
-        </div>
+        <div className="field-label">템플릿</div>
         <div className="prop-templates" aria-label="이펙트 템플릿">
           {list === null ? <p className="hint">{error ?? '읽는 중입니다…'}</p> : list.map((template) => (
             <button key={template.id} type="button" className="pill" aria-pressed={template.id === choice.templateId} onClick={() => pick(template)}>
@@ -103,24 +99,27 @@ export function EffectLayeredFields({ root, choice, width, height, onChange, onT
           <span className="hint">{picked.name} · 레이어 {picked.layers.length}개 · 위가 앞</span>
           <ol>{picked.layers.map((layer) => <li key={layer.id}><span className="chip chip-wait">{layerWords(layer)}</span> {layer.name}</li>)}</ol>
         </div> : <p className="hint">템플릿을 누르면 레이어 구성이 여기 나옵니다.</p>}
-        {manage ? <div className="prop-template-manage" aria-label="템플릿 관리">
-          <label className="hint">고른 템플릿 이름
-            <input className="input input-sm" aria-label="템플릿 이름" maxLength={40} disabled={!mine} value={name} onChange={(e) => setName(e.target.value)} />
-          </label>
-          <div className="pill-row">
-            <button type="button" className="btn btn-sm" disabled={busy || !mine || !name.trim() || name.trim() === picked?.name}
-              onClick={() => picked && void act(window.aixelEffectTemplates.rename(root, picked.id, name))}>이름 바꾸기</button>
-            <button type="button" className="btn btn-sm" disabled={busy || !mine}
-              onClick={() => picked && void act(window.aixelEffectTemplates.remove(root, picked.id))}>지우기</button>
-            <button type="button" className="btn btn-sm" disabled={busy || !mine || ownIndex <= 0}
-              onClick={() => picked && void act(window.aixelEffectTemplates.move(root, picked.id, -1))}>위로</button>
-            <button type="button" className="btn btn-sm" disabled={busy || !mine || ownIndex >= own.length - 1}
-              onClick={() => picked && void act(window.aixelEffectTemplates.move(root, picked.id, 1))}>아래로</button>
+        {list !== null && error ? <p className="hint hint-warn" role="status">{error}</p> : null}
+        {picked?.builtin ? <p className="hint">기본 템플릿은 이름과 순서를 바꾸지 않습니다. 내가 만든 템플릿을 고르면 바꿀 수 있습니다.</p> : null}
+        <details className="prop-template-more">
+          <summary>더 보기 <span className="hint">템플릿 관리</span></summary>
+          <div className="prop-template-manage" aria-label="템플릿 관리">
+            <label className="hint">고른 템플릿 이름
+              <input className="input input-sm" aria-label="템플릿 이름" maxLength={40} disabled={!mine} value={name} onChange={(e) => setName(e.target.value)} />
+            </label>
+            <div className="pill-row">
+              <button type="button" className="btn btn-sm" disabled={busy || !mine || !name.trim() || name.trim() === picked?.name}
+                onClick={() => picked && void act(window.aixelEffectTemplates.rename(root, picked.id, name))}>이름 바꾸기</button>
+              <button type="button" className="btn btn-sm" disabled={busy || !mine}
+                onClick={() => picked && void act(window.aixelEffectTemplates.remove(root, picked.id))}>지우기</button>
+              <button type="button" className="btn btn-sm" disabled={busy || !mine || ownIndex <= 0}
+                onClick={() => picked && void act(window.aixelEffectTemplates.move(root, picked.id, -1))}>위로</button>
+              <button type="button" className="btn btn-sm" disabled={busy || !mine || ownIndex >= own.length - 1}
+                onClick={() => picked && void act(window.aixelEffectTemplates.move(root, picked.id, 1))}>아래로</button>
+            </div>
+            {!picked?.builtin ? <p className="hint">내 이펙트를 템플릿으로: 레이어 편집의 [템플릿으로 저장]. 그림은 빼고 레이어 구성과 요청 글만 저장합니다.</p> : null}
           </div>
-          <p className="hint" role="status">{error ?? (picked?.builtin
-            ? '기본 템플릿은 이름과 순서를 바꾸지 않습니다. 내가 만든 템플릿을 고르면 바꿀 수 있습니다.'
-            : '내 이펙트를 템플릿으로: 레이어 편집의 [템플릿으로 저장]. 그림은 빼고 레이어 구성과 요청 글만 저장합니다.')}</p>
-        </div> : null}
+        </details>
       </> : null}
       <div className="field-label">캔버스</div>
       <div className="size-row">

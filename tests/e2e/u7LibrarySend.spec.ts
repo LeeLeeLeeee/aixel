@@ -103,12 +103,13 @@ test('U7: new character form, send and its next step, library rows that stay put
       expect(box && box.y + box.height).toBeLessThanOrEqual(900)
       await expect(side).not.toContainText('GLB')
       await expect(side).not.toContainText('2D 그림은 색과 투명도')
-      await expect(side.getByLabel('몸 틀', { exact: true })).toHaveValue('')
-      await expect(side.locator('#new-part-rig option').first()).toHaveText('몸 틀 없음 (나중에 더할 수 있음)')
+      const bodies = side.getByRole('group', { name: '몸 틀 모양' })
+      const noBody = bodies.getByRole('button', { name: '몸 틀 없음 (나중에 더할 수 있음)', exact: true })
+      await expect(noBody).toHaveAttribute('aria-pressed', 'true')
       await expect(side).toContainText('모형 단계 넣기 (몸 틀을 먼저 고르세요)')
-      await side.getByLabel('몸 틀', { exact: true }).selectOption({ label: '사람형 (두발)' })
+      await bodies.getByRole('button', { name: '사람형 (두발)', exact: true }).click()
       await expect(side).toContainText('손질 단계 다음에 3D 모형을 그림에 맞춥니다')
-      await side.getByLabel('몸 틀', { exact: true }).selectOption({ index: 0 })
+      await noBody.click()
       // 3D still says what it does once it is picked.
       await side.getByRole('button', { name: '3D', exact: true }).click()
       await expect(side).toContainText('3D는 GLB 모델을 방향마다 렌더해')
@@ -133,7 +134,7 @@ test('U7: new character form, send and its next step, library rows that stay put
     }
     // The same v1 again, after 보낼 때 외곽선 changed: the count, not a second version number.
     const effect = page.locator('.asset-finish')
-    if (!before) await expect(effect.locator('summary')).toHaveText('보낼 때 덧그리기: 꺼짐')
+    if (!before) await expect(effect.locator('summary')).toHaveText('더 보기')
     await effect.locator('summary').click()
     await effect.getByRole('checkbox', { name: '외곽선', exact: true }).check()
     await page.getByRole('button', { name: '게임에 보내기' }).click()

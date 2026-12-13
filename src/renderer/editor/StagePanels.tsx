@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import type { AssetRow } from '../../shared/api'
 import type { EditorTarget } from '../../shared/editor'
 import type { Proposal, StageCheck, StageView } from '../../shared/stages'
-import { rowOffKey } from '../../shared/checkSettings'
+import { rowOffKey, settingByKey } from '../../shared/checkSettings'
 import { CompareView, type CompareMode } from '../stage/Picture'
 import { isEnded } from '../stage/words'
 import { checksStale } from '../stage/useStageChecks'
@@ -176,6 +176,14 @@ export function CheckPanel({ stage, recheck, selected, onSelect, onShow, onCheck
   const passed = rows.filter(({ check }) => check.ok && check.id !== selected)
   const shown = all ? rows : rows.filter((row) => !passed.includes(row))
   const proposals = stage?.proposals.filter(({ cells }) => cells.length > 0) ?? []
+  const off = stage?.checksOff ?? []
+  const settings = stage ? [...new Set([
+    ...rows.flatMap(({ check }) => {
+      const key = rowOffKey(stage.def.id, check)
+      return key === null ? [] : [key]
+    }),
+    ...off.map(({ key }) => key)
+  ])] : []
   return (
     <section className="ed-checks">
       <div className="ed-history-head">
@@ -190,32 +198,23 @@ export function CheckPanel({ stage, recheck, selected, onSelect, onShow, onCheck
         </div>
       ) : null}
       <ol className="ed-check-list">
-        {shown.map(({ n, check }) => {
-          const offKey = stage ? rowOffKey(stage.def.id, check) : null
-          return (
-            <li key={check.id} className="ed-check-item">
-              <button type="button" className="ed-check-row" aria-pressed={selected === check.id} onClick={() => onSelect(check.id)}>
-                <span className={check.level === 'block' ? 'ed-num ed-num-block' : 'ed-num'}>{n}</span>
-                <span className="ed-check-label">
-                  {check.label}
-                  {check.proposalId ? ' · 정리 제안 있음' : ''}
-                </span>
-                <span className="dim-text">{selected === check.id ? `${check.amount} · 보는 중` : check.amount}</span>
+        {shown.map(({ n, check }) => (
+          <li key={check.id} className="ed-check-item">
+            <button type="button" className="ed-check-row" aria-pressed={selected === check.id} onClick={() => onSelect(check.id)}>
+              <span className={check.level === 'block' ? 'ed-num ed-num-block' : 'ed-num'}>{n}</span>
+              <span className="ed-check-label">
+                {check.label}
+                {check.proposalId ? ' · 정리 제안 있음' : ''}
+              </span>
+              <span className="dim-text">{selected === check.id ? `${check.amount} · 보는 중` : check.amount}</span>
+            </button>
+            {check.cells.length ? (
+              <button type="button" className="ed-btn-sm ed-check-show" aria-label={`${check.label} 그 칸 보기`} onClick={() => onShow(check.id)}>
+                그 칸 보기
               </button>
-              {check.cells.length ? (
-                <button type="button" className="ed-btn-sm ed-check-show" aria-label={`${check.label} 그 칸 보기`} onClick={() => onShow(check.id)}>
-                  그 칸 보기
-                </button>
-              ) : null}
-              {offKey ? (
-                <button type="button" className="ed-btn-sm ed-check-show" disabled={checkBusy} aria-label={`${check.label} 이 검사 끄기`}
-                  onClick={() => onCheckSetting(offKey, false)}>
-                  이 검사 끄기
-                </button>
-              ) : null}
-            </li>
-          )
-        })}
+            ) : null}
+          </li>
+        ))}
       </ol>
       {passed.length ? (
         <div className="ed-check-rest">
@@ -223,18 +222,23 @@ export function CheckPanel({ stage, recheck, selected, onSelect, onShow, onCheck
           <button type="button" className="ed-btn-sm" aria-expanded={all} onClick={() => setAll(!all)}>{all ? '접기' : '펼치기'}</button>
         </div>
       ) : null}
-      {stage?.checksOff?.length ? (
-        <p className="dim-text ed-check-off">
-          꺼 둔 검사 {stage.checksOff.length}개 ·{' '}
-          {stage.checksOff.map(({ key, label }) => (
-            <span key={key} className="ed-check-off-item">
-              {label}{' '}
-              <button type="button" className="ed-btn-sm" disabled={checkBusy} aria-label={`${label} 다시 켜기`} onClick={() => onCheckSetting(key, true)}>
-                다시 켜기
-              </button>
-            </span>
-          ))}
-        </p>
+      {settings.length ? (
+        <details className="ed-check-settings">
+          <summary>검사 설정</summary>
+          <div role="group" aria-label="검사 설정 · 이 에셋만">
+            <p className="dim-text">이 에셋에서 지금 단계의 검사를 켜고 끕니다.</p>
+            {settings.map((key) => (
+              <label key={key}>
+                <input type="checkbox" checked={!off.some((item) => item.key === key)} disabled={checkBusy}
+                  onChange={(event) => onCheckSetting(key, event.currentTarget.checked)} />
+                {settingByKey(key)?.label ?? key}
+              </label>
+            ))}
+          </div>
+        </details>
+      ) : null}
+      {off.length ? (
+        <p className="dim-text ed-check-off">꺼 둔 검사 {off.length}개 · {off.map(({ label }) => label).join(', ')}</p>
       ) : null}
       {staleProposal && (proposal || proposals.length || changedProposalCells) ? (
         <p className="dim-text">마지막 검사 때 제안입니다 · 다시 검사하면 새로 계산합니다</p>

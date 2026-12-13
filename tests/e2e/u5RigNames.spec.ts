@@ -209,6 +209,7 @@ test('U5: 관절 뼈 선과 이름, 부위 검사와 몸 틀의 부위 이름, �
       await card.getByLabel('새 몸 틀의 시작').selectOption({ label: '네발짐승 1판' })
       await card.getByRole('button', { name: '새 몸 틀', exact: true }).click()
       await expect(page.locator('h1:visible')).toHaveText('몸 틀 · 편집기')
+      await page.locator('.bp-structure > summary').click()
       const fields = page.locator('.bp-fields')
       await expect(fields).toContainText('사슬')
       await expect.soft(fields.getByText('두 마디 · 왼 앞다리 위, 왼 앞다리 아래')).toBeVisible()

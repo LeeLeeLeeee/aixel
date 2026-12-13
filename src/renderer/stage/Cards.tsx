@@ -2,7 +2,6 @@ import { useEffect, useId, useState } from 'react'
 import { RUN_TOOL_LABELS, type CleanCellSpan, type CleanupOption, type CleanupOverrides, type CleanupReview, type OverlapCell, type RunLog, type RunResult, type RunView, type RunWorker } from '../../shared/runs'
 import { MANNEQUIN_STAGE } from '../../shared/mannequin'
 import { checkStateWord, type CheckReport, type StageCheck, type StageView, type UpstreamChange } from '../../shared/stages'
-import type { CheckOffRow } from '../../shared/checkSettings'
 import { BROKEN_PARTS_CHECK } from '../../shared/rig'
 import { wordJosa } from '../../shared/korean'
 import { RunLoginHelp } from '../common/RunLoginHelp'
@@ -10,7 +9,7 @@ import { Crop } from './Picture'
 import { StateChip } from './StateChip'
 import { CLEANUP_RULE_LABELS, type CleanRule, type CleanupFocus, type cleanupGroups } from './stageModel'
 import { cellKey, CHIP_WORDS, elapsedText, frameTimeChange, josa, marksPoints, poseCuts, queueWaitText, ro, takesCuts, type RedoForm, type RedoKind } from './words'
-import { cutBase, groupCuts, type CutRow } from './cutChecks'
+import { groupCuts, type CutRow } from './cutChecks'
 
 const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'
 
@@ -57,32 +56,7 @@ export interface Recheck {
 
 export const checkKey = (check: StageCheck): string => `${check.id}:${check.frameId ?? ''}`
 
-/** M19: turning checks off from the list, and the line that says which are off. */
-export interface ChecksOff {
-  /** The key 「이 검사 끄기」 turns off for this row, or null when the row has none (blocks, checks that stay on). */
-  keyOf: (check: StageCheck) => string | null
-  onOff: (check: StageCheck, key: string) => void
-  /** Keys off on this stage (끝 줄). */
-  rows: CheckOffRow[]
-  /** The check just turned off from the list, for 되돌리기. */
-  undo: { label: string; onUndo: () => void } | null
-  onSettings: () => void
-  busy: boolean
-}
-
-/** M20 9: always there, so 「검사 설정」 can be found before any check is turned off. */
-function ChecksOffLine({ off }: { off: ChecksOff }): React.JSX.Element {
-  const list = off.rows.length ? `꺼 둔 검사 ${off.rows.length}개 · ${off.rows.map(({ label }) => label).join(', ')}` : ''
-  return (
-    <div className="checks-off-line">
-      <span className="hint" role="status">{off.undo ? `${off.undo.label}${wordJosa(off.undo.label, '을', '를')} 껐습니다${list ? ' · ' : ''}` : ''}{list}</span>
-      {off.undo ? <button type="button" className="btn btn-sm" disabled={off.busy} onClick={off.undo.onUndo}>되돌리기</button> : null}
-      <button type="button" className="btn btn-sm" onClick={off.onSettings}>검사 설정</button>
-    </div>
-  )
-}
-
-export function ChecksCard({ stage, selected, onSelect, recheck, folded = false, inTodo = true, off = null }: {
+export function ChecksCard({ stage, selected, onSelect, recheck, folded = false, inTodo = true, onSettings }: {
   stage: StageView
   selected: string | null
   onSelect: (id: string) => void
@@ -91,13 +65,12 @@ export function ChecksCard({ stage, selected, onSelect, recheck, folded = false,
   folded?: boolean
   /** M20 4: 「할 일」 holds this stage's findings; after confirming it holds none, and the folded line says how many. */
   inTodo?: boolean
-  off?: ChecksOff | null
+  onSettings?: () => void
 }): React.JSX.Element {
   const [open, setOpen] = useState(false)
   const { failing, passing, notices } = numberChecks(stage.checks)
   const model = stage.def.id === MANNEQUIN_STAGE
   const row = ({ n, check }: NumberedCheck): React.JSX.Element => {
-    const offKey = off?.keyOf(check) ?? null
     const modelNotice = model && check.level === 'notice'
     return (
       <li key={checkKey(check)} className="check-item">
@@ -106,18 +79,12 @@ export function ChecksCard({ stage, selected, onSelect, recheck, folded = false,
           <span className="check-label">{check.level === 'block' ? `${check.label} · 확정 전 고쳐 주세요` : check.label}{modelNotice ? <span className="check-detail"><strong>{checkStateWord(check)}</strong> · {check.text}</span> : null}</span>
           {modelNotice ? null : <span className="check-amount">{check.amount}</span>}
         </button>
-        {off && offKey ? (
-          <button type="button" className="btn btn-sm" disabled={off.busy} aria-label={`${check.label} 이 검사 끄기`} onClick={() => off.onOff(check, offKey)}>
-            이 검사 끄기
-          </button>
-        ) : null}
       </li>
     )
   }
-  // A cut group: one row that picks its first cut and turns the check off for all of them.
+  // A cut group picks its first cut.
   const groupRow = (row: Extract<CutRow, { kind: 'all' }>): React.JSX.Element => {
     const [{ n, check }] = row.items
-    const offKey = off?.keyOf(check) ?? null
     return (
       <li key={`all-${check.id}`} className="check-item">
         <button type="button" className="check-row" aria-pressed={row.items.some(({ check: c }) => selected === checkKey(c))} onClick={() => onSelect(checkKey(check))}>
@@ -125,16 +92,17 @@ export function ChecksCard({ stage, selected, onSelect, recheck, folded = false,
           <span className="check-label">{row.label}</span>
           <span className="check-amount">{row.amount}</span>
         </button>
-        {off && offKey ? (
-          <button type="button" className="btn btn-sm" disabled={off.busy} aria-label={`${cutBase(check)} 이 검사 끄기`} onClick={() => off.onOff(check, offKey)}>
-            이 검사 끄기
-          </button>
-        ) : null}
       </li>
     )
   }
   const noticeRows = groupCuts(notices).map((r) => r.kind === 'one' ? row(r.item) : groupRow(r))
-  const offLine = off ? <ChecksOffLine off={off} /> : null
+  const off = stage.checksOff ?? []
+  const offLine = onSettings ? (
+    <div className="checks-off-line">
+      <span className="hint" role="status">{off.length ? `꺼 둔 검사 ${off.length}개 · ${off.map(({ label }) => label).join(', ')}` : ''}</span>
+      <button type="button" className="btn btn-sm" onClick={onSettings}>검사 설정</button>
+    </div>
+  ) : null
   const total = failing.length + passing.length
   const noticeFindings = notices.filter(({ check }) => !check.ok).length
   const findings = failing.length + noticeFindings
