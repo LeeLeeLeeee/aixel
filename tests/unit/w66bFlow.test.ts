@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { blankImage, encodePng, setPixel } from '../../src/core/png'
 import { StageStore } from '../../src/core/stage'
+import type { CellsChange } from '../../src/core/methods/pixel/cells'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { pixelDocument } from '../../src/core/stages/pictures'
 import { stageAsset } from '../../src/core/stages/character'
@@ -210,7 +211,8 @@ describe('W66b 리뷰 4·5 정리를 건너뛰어도 손질의 막는 검사가 
     const touch = await openStage(target(TOUCH))
     expect(touch.checks?.checks.find(({ id }) => id === 'padding')).toMatchObject({ ok: true })
     const store = new StageStore<PixelDocument>(await stageAsset(target(TOUCH)), TOUCH)
-    await store.saveEdit({ author: 'human', reason: '가장자리', baseHash: hash(touch), changes: [{ type: 'cells', layerId: 'body', frameId: 'f1', cells: [{ x: 0, y: 0, before: null, after: RED }] }] })
+    const edge: CellsChange = { type: 'cells', layerId: 'body', frameId: 'f1', cells: [{ x: 0, y: 0, before: null, after: RED }] }
+    await store.saveEdit({ author: 'human', reason: '가장자리', baseHash: hash(touch), changes: [edge] })
     const edited = await openStage(target(TOUCH))
     expect(edited.checks?.checks.find(({ id }) => id === 'padding')).toMatchObject({ ok: false, level: 'block' })
     await expect(confirmStage(target(TOUCH), hash(edited))).rejects.toThrow()
