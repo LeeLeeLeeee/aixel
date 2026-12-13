@@ -797,7 +797,8 @@ export function StageBody(p: BodyProps): React.JSX.Element {
   const cellCount = changedCellCount(stage.def.id, compare?.kind ?? null, stage.draft?.changedCells, diff?.length)
   // W66 U18: the same picture as the compared one leaves nothing to slide or lay over; the buttons stay, turned off.
   // 리뷰 3: decided on the pictures as shown (part colours too); the count without them is only the number written.
-  const noDifference = nothingToCompare(traits.character && !traits.paint && !scene, diff?.length)
+  const noDifference = nothingToCompare(traits.character && !traits.paint && !scene, diff?.length,
+    (stage.draft ? stage.draft.rig : latest?.rig) ?? null, (compare?.kind === 'version' ? compareVersionRow?.rig : null) ?? null)
   // W66 리뷰 10: 05 관절 pictures come plain with their joints, drawn over as a 관절 run's result is.
   const jointsOver = (rig: RunRigSnapshot | null | undefined) => rig
     ? (scale: number) => <JointOverlay rig={rig} moved={NO_MOVES} side="after" scale={scale} /> : undefined
@@ -1610,7 +1611,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
         <aside className={stage.kindPanel?.layered ? 'stage-side stage-side-narrow' : 'stage-side'}>
           {/* M52 (4-9): the cards scroll in their own box, so the 확정 card below sits beside them, never over their buttons. */}
           <div className="stage-side-cards">
-          {traits.character ? <CharacterTodos todos={todos} runs={runs} about={stagePurpose(traits, stage.def.id)} onOpen={(todo) => {
+          {traits.character ? <CharacterTodos todos={todos} runs={runs} about={stagePurpose(traits, stage.def.id, step?.kind === 'underlay')} onOpen={(todo) => {
               // W66 L1: 「다시 검사」 on this stage's row runs the check here, as the button under the checks does.
               if (todo.focus.kind === 'check' && todo.focus.recheck && todo.stageId === stage.def.id && checks.recheck?.why === null) return void checks.runCheck()
               p.onTodo(todo)

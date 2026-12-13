@@ -35,6 +35,7 @@ import { buildTile, EMPTY_TILE, TileFields, tileKind } from './TileFields'
 import { nameFromRequest } from '../stage/words'
 import { useFocusCount, useProfileRefresh } from '../useFocus'
 import { SCENE_DIRECTIONS, SCENE_STAGES, type SceneDirectionId, type SceneView } from '../../shared/scene'
+import { SCENE_SEND_WHY } from '../../shared/sceneEditor'
 import { DIRECTION_WORDS } from '../scene/sceneValues'
 import type { PaletteListReply } from '../../shared/palettes'
 import { lastPaletteKey, paletteOptions, pickedPalette, propPaletteKey, type PaletteOption } from './paletteField'
@@ -818,7 +819,8 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
               })}
             </div>
             {/* 4-2: the picked method's words, then why each closed one is closed, in two lines kept so the sections below stay. */}
-            <p className="hint">{METHOD_HINTS[method]}</p>
+            {/* W67a 리뷰 2: the list row that said how a 3D render reaches the game is hidden under this screen; say it here. */}
+            <p className="hint">{METHOD_HINTS[method]}{method === '3D' ? ` ${SCENE_SEND_WHY}` : ''}</p>
             <div className="new-method-off">
               {METHODS.map((m) => {
                 const off = m === '2D 그림' ? paintWhy : m === '3D' ? sceneWhy : null

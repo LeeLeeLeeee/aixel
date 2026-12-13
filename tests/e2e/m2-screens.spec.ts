@@ -235,8 +235,11 @@ test('M2: a new character through 01–04, runs, overlap, cancel, upstream chang
     const tools = await tool.locator('option').evaluateAll((options) => options.map((o) => o.getAttribute('value') ?? ''))
     const otherTool = tools.find((v) => v !== firstTool) ?? firstTool
     await tool.selectOption(otherTool)
-    // W65: the button names the AI, so its width follows the name; where it stands does not move.
-    expect(await redoButton.boundingBox()).toMatchObject({ x: redoBox.x, y: redoBox.y })
+    // W65: the button names the AI, so its width follows the name; where it stands, its height (one line) does not
+    // change, and its right edge stays inside the window.
+    const otherBox = (await redoButton.boundingBox())!
+    expect(otherBox).toMatchObject({ x: redoBox.x, y: redoBox.y, height: redoBox.height })
+    expect(otherBox.x + otherBox.width).toBeLessThanOrEqual(page.viewportSize()!.width)
     await tool.selectOption(firstTool)
     await page.getByRole('tab', { name: '처음부터 다시' }).click()
     await expect(page.getByText(/^쓸 .+ 판$/)).toBeVisible()
