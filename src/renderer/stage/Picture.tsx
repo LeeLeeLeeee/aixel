@@ -251,13 +251,15 @@ function Half({ src, label, marks, side, oneToOne, overlay }: {
 }
 
 /** One picture with marks; while `paint` is set the person paints cells to redo on it. */
-export function Single({ src, label, marks, backdrop, paint, oneToOne }: {
+export function Single({ src, label, marks, backdrop, paint, oneToOne, overlay }: {
   src: string | null
   label: string
   marks: Mark[]
   backdrop: Backdrop
   paint: { cells: CellPoint[]; onCell: PaintHandler } | null
   oneToOne?: boolean
+  /** W66 리뷰 10: drawn over the picture at its scale (05 관절: the joints). */
+  overlay?: (scale: number) => React.ReactNode
 }): React.JSX.Element {
   const ref = useRef<HTMLDivElement>(null)
   const box = useBoxSize(ref)
@@ -265,7 +267,7 @@ export function Single({ src, label, marks, backdrop, paint, oneToOne }: {
   return (
     <div ref={ref} className={`pic pic-${backdrop}`}>
       <Layer src={src} size={size} box={box} marks={marks} oneToOne={oneToOne}>
-        {(scale) => (paint && size ? <PaintLayer size={size} scale={scale} cells={paint.cells} onCell={paint.onCell} /> : null)}
+        {(scale) => (paint && size ? <PaintLayer size={size} scale={scale} cells={paint.cells} onCell={paint.onCell} /> : overlay?.(scale) ?? null)}
       </Layer>
       <Tag side="left" text={label} />
       {!src ? <p className="pic-empty">아직 보여 줄 그림이 없습니다.</p> : null}

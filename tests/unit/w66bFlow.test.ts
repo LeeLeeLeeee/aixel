@@ -1,12 +1,17 @@
 import { describe, expect, it } from 'vitest'
 import { blankImage, encodePng, setPixel } from '../../src/core/png'
+import { StageStore } from '../../src/core/stage'
+import type { PixelDocument } from '../../src/core/methods/pixel/document'
+import { pixelDocument } from '../../src/core/stages/pictures'
+import { stageAsset } from '../../src/core/stages/character'
+import { latestBodyPlan } from '../../src/shared/bodyPlan'
 import {
-  acceptPixelStage, appendDesignCandidates, confirmStage, createCharacter, openStage, parseScriptResult, pickCandidate, prepareStageRun, runPixelStage, skipClean
+  acceptPixelStage, addMannequin, addPartRig, appendDesignCandidates, confirmStage, createCharacter, listStages, openStage, parseScriptResult, pickCandidate, prepareStageRun, runPixelStage, skipClean
 } from '../../src/core/stages'
 import type { RunResult, RunStartRequest, RunView } from '../../src/shared/runs'
 import { PIXEL_CHARACTER_BASE, type StageDef, type StageGraph, type StageTarget, type StageView } from '../../src/shared/stages'
 import {
-  changedCellCount, cleanedWords, designPickWords, directionsRowShown, messageLine, pictureSetWords, motionButton, nothingToCompare, showsJointComparison, stagePurpose, stageSituation, stageTraits
+  changedCellCount, cleanedWords, designPickWords, directionsRowShown, messageLine, motionButtonFor, pictureSetWords, motionButton, nothingToCompare, showsJointComparison, stagePurpose, stageSituation, stageTraits
 } from '../../src/renderer/stage/stageModel'
 import { DARK, RED, tempDir, tempLibrary } from './helpers'
 
@@ -166,6 +171,21 @@ describe('W66b T3-a 확정한 시안을 다시 고르면 확정으로 돌아간�
     expect(back.draft?.documentHash ?? back.versions[0].documentHash).toBe(back.versions[0].documentHash)
   })
 
+  it('리뷰 7: 확정 뒤 새로 받은 시안을 보고 확정한 시안으로 돌아와도 확정이 되고, 그 뒤 새 시안이 오면 다시 확인 필요', async () => {
+    const lib = await tempLibrary()
+    const { asset } = await createCharacter(lib.root, { name: '톨', request: '소년', gameId: null })
+    const design: StageTarget = { root: lib.root, assetId: asset.meta.assetId, stageId: DESIGN }
+    const [first] = await appendDesignCandidates(design, [{ bytes: figure(), runId: 'design-run', tool: 'codex' }])
+    await confirmStage(design, hash(await pickCandidate(design, first.id)))
+    const [second] = await appendDesignCandidates(design, [{ bytes: figure(), fromCandidate: first.id }])
+    expect((await pickCandidate(design, second.id)).state).toBe('review')
+    const back = await pickCandidate(design, first.id)
+    expect(back.state).toBe('confirmed')
+    expect(back.versions).toHaveLength(1)
+    await appendDesignCandidates(design, [{ bytes: figure(), fromCandidate: first.id }])
+    expect((await openStage(design)).state).toBe('review')
+  })
+
   it('확정과 다른 시안만 골라 둔 작업본은 무엇을 할지 글로 말한다', () => {
     expect(designPickWords(2, 1)).toBe('시안 2를 골라 두었습니다 · 확정하거나, 그대로 두려면 확정한 시안 1을 다시 고르세요')
     expect(designPickWords(1, 1)).toBeNull()
@@ -177,5 +197,53 @@ describe('W66b At1-8 가져온 그림 세트의 작업본 글', () => {
   it('빈 그림에서 시작 대신 가져온 방향과 컷 수를 말한다', () => {
     expect(pictureSetWords({ pictureSetSize: { directions: 1, cuts: 2 } })).toBe('가져온 그림 · 방향 1 · 컷 2장')
     expect(pictureSetWords({})).toBe('가져온 그림')
+  })
+})
+
+describe('W66b 리뷰 4·5 정리를 건너뛰어도 손질의 막는 검사가 남는다', () => {
+  it.skipIf(!pythonPath)('정리 결과를 기다리는 중 건너뛰고 손질에서 가장자리를 칠하면 투명 여백 검사가 확정을 막는다', async () => {
+    const { target } = await pixelConfirmed()
+    // The 정리 run is done and its result waits (not taken in), as after 픽셀 확정 queues it.
+    const clean = await prepareStageRun({ target: target(CLEAN), worker: script, task: { kind: 'stage' }, seenDraftHash: null }, { pythonPath })
+    await runPixelStage(clean, await tempDir())
+    await skipClean(target(CLEAN))
+    const touch = await openStage(target(TOUCH))
+    expect(touch.checks?.checks.find(({ id }) => id === 'padding')).toMatchObject({ ok: true })
+    const store = new StageStore<PixelDocument>(await stageAsset(target(TOUCH)), TOUCH)
+    await store.saveEdit({ author: 'human', reason: '가장자리', baseHash: hash(touch), changes: [{ type: 'cells', layerId: 'body', frameId: 'f1', cells: [{ x: 0, y: 0, before: null, after: RED }] }] })
+    const edited = await openStage(target(TOUCH))
+    expect(edited.checks?.checks.find(({ id }) => id === 'padding')).toMatchObject({ ok: false, level: 'block' })
+    await expect(confirmStage(target(TOUCH), hash(edited))).rejects.toThrow()
+  }, 25_000)
+
+  it.skipIf(!pythonPath)('같은 픽셀 판으로 한 번 더 건너뛰어도 오류 없이 확정 상태로 남는다', async () => {
+    const { target } = await pixelConfirmed()
+    const first = await skipClean(target(CLEAN))
+    const again = await skipClean(target(CLEAN))
+    expect(again.state).toBe('confirmed')
+    expect(again.versions).toEqual(first.versions)
+  }, 25_000)
+})
+
+describe('W66b 리뷰 2 손질 확정 뒤 부위 리그를 더하면 부위 확정 전까지 동작이 꺼진다', () => {
+  it('부위 리그가 생기면 동작은 부위 확정 판을 기다린다', async () => {
+    const lib = await tempLibrary()
+    const { asset } = await createCharacter(lib.root, { name: '톨', request: '오른쪽을 보는 소년', gameId: null })
+    const target = (stageId: string): StageTarget => ({ root: lib.root, assetId: asset.meta.assetId, stageId })
+    const touch = new StageStore<PixelDocument>(asset, TOUCH)
+    await touch.createDraft(pixelDocument(64, 64, [RED, DARK], await asset.blobs.put(figure(), 'png')), 'human', { inputs: [], startedFrom: null })
+    await touch.commitVersion('human')
+    const labelsOf = (stages: StageView[]) => new Map(stages.map(({ def }) => [def.id, def.label]))
+    const before = await listStages(target(TOUCH))
+    expect(motionButtonFor(before.stages, labelsOf(before.stages))).toEqual({ label: '동작', why: null })
+
+    const body = latestBodyPlan('humanoid')!
+    await addMannequin(target(TOUCH), { id: body.id, version: body.version })
+    await addPartRig(target(TOUCH))
+    const after = await listStages(target(TOUCH))
+    expect(after.graph.stages.map(({ id }) => id)).toContain('06-parts')
+    // The bundle still goes from 손질 until the first 부위 판, so the stage the game gets was not the right test.
+    expect(after.graph.exportStage ?? TOUCH).toBe(TOUCH)
+    expect(motionButtonFor(after.stages, labelsOf(after.stages))).toMatchObject({ label: '동작 · 부위 확정 뒤', why: expect.stringContaining('부위를 먼저 확정') })
   })
 })

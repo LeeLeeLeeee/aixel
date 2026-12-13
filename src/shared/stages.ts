@@ -14,6 +14,7 @@ import type { KindFinish, KindPanel, KindPanelView } from './kinds'
 import type { LayeredDoc } from './layered/types'
 import type { PropCanvasResult, PropCanvasSide, PropCanvasSize, PropCanvasView } from './propCanvas'
 import type { DirectionPicture, DirectionSetName } from './rig'
+import type { RunRigSnapshot } from './runs'
 import type { CheckOffRow, CheckSettingsView } from './checkSettings'
 import type { LayerPictureRequest, LayerPictureResize, LayerPictureResult, LayerPictureSelection } from './layered/pictureRequests'
 
@@ -121,6 +122,8 @@ export interface InputVersionRef {
 
 /** One confirmed version of a stage (`versions/v<N>.json`), as the screens list it. Versions are never removed. */
 export interface StageVersionRow {
+  /** W66 리뷰 10: 05 관절 only: the joints the screen draws over `preview`. */
+  rig?: RunRigSnapshot | null
   outputChange?: UpstreamChange['outputChange']
   propFinish?: Extract<KindFinish, { kind: 'prop' }>
   version: number
@@ -432,6 +435,8 @@ export interface StageView {
   /** The draft, if any: where it started and whether it differs from the latest version. */
   draft: {
     documentHash: string
+    /** W66 리뷰 10: 05 관절 only: the joints the screen draws over `preview`. */
+    rig?: RunRigSnapshot | null
     /** The version of this stage or the input version it started from (작업본 · 03 정리 v2에서 시작). */
     startedFrom: InputVersionRef | null
     matchesLatest?: boolean

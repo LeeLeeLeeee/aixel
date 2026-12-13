@@ -371,12 +371,18 @@ const STAGE_PURPOSE: Record<string, string> = {
   '03-clean': '앱이 떨어진 점, 두 겹 외곽선, 색 부스러기를 자동으로 고칩니다. 더 나빠졌으면 「정리 없이 넘기기」를 누릅니다. 칸을 직접 고치는 곳은 다음 손질 단계입니다.',
   '04-touch': '사람이 칸을 직접 고치는 단계입니다. 「직접 고치기」를 누릅니다.',
   [MANNEQUIN_STAGE]: '3D 모형을 그림에 겹쳐 키와 팔다리 자리를 맞춥니다. 모형의 팔다리가 그림의 팔다리 위에 있으면 확정합니다. 어긋나면 「모형 맞추기」에서 그 부위를 돌립니다.',
-  [RIG_STAGES[0]]: '모형의 관절을 그림 위에 점으로 옮깁니다. 점이 어깨, 팔꿈치, 무릎처럼 굽는 곳에 있으면 확정합니다. 어긋난 점은 「직접 고치기」에서 끌어 옮깁니다.',
+  [RIG_STAGES[0]]: '모형의 관절을 그림 위에 점으로 옮깁니다. 점이 어깨, 팔꿈치, 무릎처럼 굽는 곳에 있으면 확정합니다. 어긋난 점은 편집기에서 끌어 옮깁니다.',
   [RIG_STAGES[1]]: '관절을 따라 그림을 부위로 자릅니다. 색으로 칠한 조각이 제 몸 부분이면 확정합니다. 경계가 틀리면 편집기의 「칸 옮기기」로 칸을 넘깁니다.'
 }
 
+const JOINTS_CHECK = '점이 어깨, 팔꿈치, 무릎처럼 굽는 곳에 있으면 확정합니다. 어긋난 점은 편집기에서 끌어 옮깁니다.'
+
 export function stagePurpose(traits: StageTraits, stageId: string): string | null {
   if (!traits.character || traits.paint || traits.scene || traits.pictureSet) return null
+  // 리뷰 11: without a 모형 the joints are placed on the 손질 picture, by the app or (직접 구성 몸) by an AI or a person.
+  if (stageId === RIG_STAGES[0] && !traits.jointsFromModel) {
+    return `${traits.aiJoints ? 'AI나 사람이' : '앱이'} 손질 그림 위에 관절을 점으로 놓습니다. ${JOINTS_CHECK}`
+  }
   return STAGE_PURPOSE[stageId] ?? null
 }
 
@@ -445,4 +451,13 @@ export function pictureSetWords(stage: Pick<StageView, 'pictureSetSize'>): strin
 export function designPickWords(picked: number | null, confirmed: number | null): string | null {
   if (picked === null || confirmed === null || picked === confirmed) return null
   return `시안 ${picked}${josa(picked, '을', '를')} 골라 두었습니다 · 확정하거나, 그대로 두려면 확정한 시안 ${confirmed}${josa(confirmed, '을', '를')} 다시 고르세요`
+}
+
+/**
+ * W66 U22, 리뷰 2: 「동작」 needs a confirmed 판 of the stage motions are made from: 부위 when the character has a part
+ * rig (also one added after 손질 was confirmed), else 손질.
+ */
+export function motionButtonFor(stages: readonly Pick<StageView, 'def' | 'versions'>[], labels: ReadonlyMap<string, string>): { label: string; why: string | null } {
+  const from = stages.some(({ def }) => def.id === RIG_STAGES[1]) ? RIG_STAGES[1] : '04-touch'
+  return motionButton(labels.get(from) ?? (from === '04-touch' ? '손질' : '부위'), stages.some(({ def, versions }) => def.id === from && versions.length > 0))
 }

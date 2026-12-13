@@ -36,7 +36,7 @@ import { finishEdit, finishProblem } from '../kinds/finishChanges'
 import { propCanvasShift, propCanvasView, shiftedPropFinish } from '../kinds/propCanvas'
 import { effectFrameCount, effectFramesCheck, finishRunCheck, finishValuesCheck, kindPanelView, posesPointsCheck, readKindRequest, readTileRequest, stageGraph, type KindArtifacts } from './kinds'
 import { body, changedCells, directionPictures, FRAME_SHEET_STAGES, frameSheet, pixelDocument, pngUrl, preview, reference, sheetPreview } from './pictures'
-import { rigStagePicture } from '../methods/pixel/rigOverlay'
+import { jointSnapshot, rigStagePicture } from '../methods/pixel/rigOverlay'
 import { directionCheckWords, DIRECTIONS_STAGE, partsStageDirection, type Direction } from '../../shared/rig'
 import { BROKEN_PARTS_CHECK, rigCheck } from './rigStages'
 import { stageCheckRule } from './stageCheckTable'
@@ -335,6 +335,17 @@ export async function ensureDesign(ctx: StageContext): Promise<void> {
 /** Makes a candidate the 디자인 draft; the caller holds the graph lock. */
 async function pickInLock(ctx: StageContext, candidate: CandidateRecord): Promise<void> {
   const old = await readDraft(ctx)
+  // W66 리뷰 7: the confirmed 시안 picked again puts the confirmed 판 back as it was and marks the 시안 there are now as
+  // seen, so the stage is 확정 again, also after newer 시안 were looked at.
+  const latest = await store(ctx).latestVersion()
+  if (latest?.candidateId === candidate.id) {
+    const seen = (await readCandidates(ctx.asset)).at(-1)?.number ?? candidate.number
+    if (old && documentHash(old.document) === latest.documentHash && old.origin?.candidateId === candidate.id && old.origin.candidatesSeen === seen) return
+    await store(ctx).replaceDraft(latest.document, 'human', {
+      inputs: latest.inputs, startedFrom: null, candidateId: candidate.id, candidatesSeen: seen, ...(latest.runId ? { runId: latest.runId } : {})
+    }, old)
+    return
+  }
   if (old?.origin?.candidateId === candidate.id) return
   const doc = pixelDocument(candidate.width, candidate.height, [])
   doc.layers = [reference('design', `시안 ${candidate.number}`, { hash: candidate.blob, ext: 'png' })]
@@ -674,8 +685,10 @@ async function viewUnheld(ctx: StageContext): Promise<StageView> {
   const pickedId = origin?.candidateId ?? null
   const picked = candidates?.find(({ id }) => id === pickedId)
   const newestCandidate = candidates?.at(-1)
+  // W66 리뷰 7: picking the confirmed 시안 again after looking at newer ones marks those as seen (`candidatesSeen`).
   const newCandidate = !!latest && !!newestCandidate && (latest.candidateCount === undefined
-    ? newestCandidate.createdAt > latest.committedAt : newestCandidate.number > latest.candidateCount)
+    ? newestCandidate.createdAt > latest.committedAt : newestCandidate.number > latest.candidateCount) &&
+    !(origin?.candidatesSeen !== undefined && newestCandidate.number <= origin.candidatesSeen)
   const newest = await newestInputs(ctx)
   const restart = await selectedRestartInput(ctx, origin, newest)
   const inputOrigin = origin ?? { inputs: latest?.inputs ?? (ctx.id === DESIGN ? await initialDesignInputs(ctx) : []) }
@@ -740,8 +753,10 @@ async function viewUnheld(ctx: StageContext): Promise<StageView> {
   const setupRef = (ready ? origin?.inputs : latest?.inputs)?.find((input) => !isAssetInputRef(input) && ctx.def.inputs.includes(input.stageId))
   // 흠 12: an effect's 04 and 05 show every cut on one sheet.
   const sheet = FRAME_SHEET_STAGES.includes(ctx.id)
-  // 2판 2-1: 05 관절 shows its bones and 06 부위 its part colours on the picture.
-  const rigShow = ctx.id === JOINTS ? 'joints' : ctx.id === PARTS ? 'parts' : null
+  // 2판 2-1: 06 부위 shows its part colours on the picture. W66 리뷰 10: 05 관절 sends its joints (`rig`) for the
+  // screen to draw over the picture as a 관절 run's result is drawn, so the picture itself stays plain.
+  const rigShow = ctx.id === PARTS ? 'parts' : null
+  const jointRig = (doc: PixelDocument) => ctx.id === JOINTS ? { rig: jointSnapshot(doc) } : {}
   const picture = async (doc: PixelDocument): Promise<string> => {
     if (sheet) return sheetPreview(doc, { blobs: ctx.asset.blobs })
     const shown = rigShow ? await rigStagePicture(doc, { blobs: ctx.asset.blobs }, rigShow) : null
@@ -758,7 +773,7 @@ async function viewUnheld(ctx: StageContext): Promise<StageView> {
         documentHash: version.documentHash, confirmNote: version.confirmNote, candidateId: version.candidateId ?? null,
         ...(version.checksOff ? { checksOff: offRowsOf(version.checksOff) } : {}),
         exported: exportVersion !== null, exportVersion,
-        preview: await picture(version.document),
+        preview: await picture(version.document), ...jointRig(version.document),
         ...(version.document.finish?.kind === 'prop' ? { propFinish: version.document.finish } : {}),
         directionPictures: ctx.id === DIRECTIONS_STAGE
           ? await directionPictures(ctx.asset, version.document, version.inputs[0] ? (await readPinned(ctx.asset, version.inputs[0])).document : null) : null
@@ -767,7 +782,7 @@ async function viewUnheld(ctx: StageContext): Promise<StageView> {
     // M13e 리뷰 중간 1: the same document on other pinned inputs (06 cut again from a new 05) is a new version to
     // confirm, not the confirmed one: the screen reads this, not the document hash alone.
     draft: ready && hash ? {
-      documentHash: hash, matchesLatest: matchesLatest && !!latest && hashJson(latest.inputs) === hashJson(origin?.inputs ?? latest.inputs), startedFrom, changedCells: changed, preview: await picture(ready.document),
+      documentHash: hash, matchesLatest: matchesLatest && !!latest && hashJson(latest.inputs) === hashJson(origin?.inputs ?? latest.inputs), startedFrom, changedCells: changed, preview: await picture(ready.document), ...jointRig(ready.document),
       ...ctx.id === PIXEL && startedFrom?.stageId === DESIGN && ready.history.done.length ? { startPreview: await startPreview(ctx, ready) } : {}
     } : null,
     finish: await finishPreviewFor(ctx.asset, ctx.id, subject ?? null),
@@ -1055,11 +1070,22 @@ export async function skipClean(target: StageTarget): Promise<StageView> {
     const draft = await readDraft(ctx)
     if (draft?.origin?.pending) throw new Error('정리 실행 결과를 받아들이거나 버린 뒤 넘겨 주세요')
     const ref = versionRef(ctx.asset, pixel)
+    // W66 리뷰 4: the 정리 판 is judged by the 픽셀 script's checks of the same picture, so 손질 keeps its blocking
+    // checks (투명 여백 …) and 다시 검사 even when no 정리 run was taken in.
+    const checked = await readStageArtifacts(new StageStore<PixelDocument>(ctx.asset, PIXEL), pixel.documentHash)
+    if (!checked) throw new Error('픽셀 판의 검사 결과가 없어 넘길 수 없습니다. 정리를 실행해 주세요')
+    await saveStageArtifacts(ctx, pixel.document, checked)
+    // W66 리뷰 5: a 정리 판 already made from this 픽셀 판 stays; skipping again only puts it back as the draft.
+    const last = await store(ctx).latestVersion()
+    const already = last?.documentHash === pixel.documentHash && hashJson(last.inputs) === hashJson([ref])
     const origin: DraftOrigin = { inputs: [ref], startedFrom: ref }
+    if (draft && documentHash(draft.document) === pixel.documentHash && hashJson(draft.origin?.inputs ?? []) === hashJson(origin.inputs) && !draft.origin?.runId) {
+      return { hash: pixel.documentHash, already }
+    }
     const next = draft ? await store(ctx).replaceDraft(pixel.document, 'human', origin, draft) : await store(ctx).createDraft(pixel.document, 'human', origin)
-    return documentHash(next.document)
+    return { hash: documentHash(next.document), already }
   })
-  return confirmStage(target, seen)
+  return seen.already ? viewStage(ctx) : confirmStage(target, seen.hash)
 }
 
 /**

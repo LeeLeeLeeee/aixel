@@ -7,6 +7,7 @@ import { guideColor } from '../../../shared/mannequinModel'
 import { decodePng, type Rgba } from '../../png'
 import type { MethodContext } from '../../method'
 import type { PixelDocument, RigPartLayer, RigSkeleton } from './document'
+import type { RunRigSnapshot } from '../../../shared/runs'
 import { PREVIEW_KINDS, renderFrame, rigDrawOrder } from './render'
 
 /** The part index (in `layer.parts`) drawn on top at each cell of a cut, or -1. */
@@ -65,6 +66,23 @@ export function drawBones(picture: Rgba, skeleton: RigSkeleton): Rgba {
     if (p >= 0) out.data.set([...JOINT, 255], p)
   }
   return out
+}
+
+/**
+ * W66 리뷰 10: the joints of a 05 document as the stage screen draws them over its picture (`JointOverlay`, the
+ * outlined dots and lines a 관절 run's result shows), instead of baking them into the picture.
+ */
+export function jointSnapshot(doc: PixelDocument): RunRigSnapshot | null {
+  const layer = doc.layers.find((l): l is RigPartLayer => l.kind === 'rig-part')
+  const skeleton = layer?.skeleton
+  if (!layer || !skeleton?.bones.length) return null
+  return {
+    width: doc.width, height: doc.height,
+    bones: skeleton.bones.map(({ id, parent, pivot }) => ({ id, parent, pivot })),
+    ikEnds: Object.entries(skeleton.ik ?? {}).map(([id, { bones, end }]) => ({ id, boneId: bones[1], point: end })),
+    tips: skeleton.tips ?? {},
+    partCount: layer.parts.length
+  }
 }
 
 /** The stage picture of a 05 or 06 document: its first cut with the bones or the part colours, or null without a rig. */

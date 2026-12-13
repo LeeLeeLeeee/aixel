@@ -624,10 +624,12 @@ export function RedoCard({ stage, form, setForm, input, scope, pick, why, onSend
   why: string | null
   onSend: () => void
 }): React.JSX.Element {
-  // Stages with several cuts (06 자세, 04 프레임) pick cuts instead of painting one picture. W66 U12: the app's script
-  // takes no reason, so 「이유만 적고 다시」 is not offered there and 「처음부터 다시」 is the tab.
+  // Stages with several cuts (06 자세, 04 프레임) pick cuts instead of painting one picture. W66 U12: a stage only the
+  // app's script redoes takes no reason, so 「이유만 적고 다시」 is not offered there and 「처음부터 다시」 is the tab.
+  // 리뷰 8: a stage whose 이유 and 칠한 곳 redo go to an AI (`redoRunner`, 타일·재질 마무리) keeps the tab.
+  const scriptOnly = stage.def.runner === 'script' && stage.def.redoRunner !== 'ai'
   const tabs = REDO_TABS.filter((t) => (t.kind !== 'painted' || !(stage.def.candidates || takesCuts(stage))) && (t.kind !== 'cuts' || takesCuts(stage))
-    && (t.kind !== 'reason' || worker.type !== 'app'))
+    && (t.kind !== 'reason' || !scriptOnly))
   const offTab = !tabs.some((t) => t.kind === form.kind)
   useEffect(() => {
     if (offTab) setForm({ ...form, kind: 'restart' })
