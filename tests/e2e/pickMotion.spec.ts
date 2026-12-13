@@ -58,9 +58,12 @@ test('맞는 부위가 없는 동작은 고르는 화면에서 짓기를 막고,
       await partial.click()
       await expect(partial).toContainText('맞음 2/3 부위')
       await expect(build).toBeEnabled()
+      // W65b: motions that do not fit this body are folded under 「다른 몸의 동작」, the reason said once above them.
+      await picker.locator('.pick-others > summary').click()
       const unmatched = picker.getByRole('option', { name: /앞발 들기/ })
       await unmatched.click()
-      await expect.soft(unmatched).toContainText('적용할 수 없음 · 이 캐릭터에는 이 동작과 맞는 부위가 없습니다.', { timeout: 1200 })
+      await expect.soft(unmatched).toContainText('이 몸에는 적용할 수 없음', { timeout: 1200 })
+      await expect.soft(picker.locator('.pick-other-group').filter({ has: page.getByRole('option', { name: /앞발 들기/ }) })).toContainText('이 캐릭터에는 이 동작과 맞는 부위가 없습니다.', { timeout: 1200 })
       await expect.soft(build).toBeDisabled({ timeout: 1200 })
     } finally {
       await app.close()

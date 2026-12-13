@@ -32,7 +32,7 @@ test('palette card and editor: v2 after a color edit, same version on a rename, 
     await card.getByRole('button', { name: '만들기' }).click()
 
     // The editor: 「라이브러리 › 팔레트 › 숲」, the empty palette's two colors.
-    await expect(page.locator('h1')).toHaveText('숲')
+    await expect(page.locator('h1:visible')).toHaveText('숲')
     await expect(page.locator('.top')).toContainText('팔레트')
     await expect(page.locator('.sub')).toContainText('1판 · 2색')
     const first = await swatches(page)
@@ -67,7 +67,7 @@ test('palette card and editor: v2 after a color edit, same version on a rename, 
     await expect(save).toHaveText('저장')
     await save.click()
     await expect(note).toContainText('판은 2판 그대로')
-    await expect(page.locator('h1')).toHaveText('숲 팔레트')
+    await expect(page.locator('h1:visible')).toHaveText('숲 팔레트')
 
     // The card shows the new name and v2.
     await page.locator('.top').getByRole('button', { name: '라이브러리' }).click()

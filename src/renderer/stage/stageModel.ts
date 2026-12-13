@@ -2,7 +2,7 @@ import { RESTART_RUN_STAGES, type RigChainStage } from '../../shared/rigChain'
 export { missingRequestedWeapon } from '../../shared/rigChain'
 import { settingByKey } from '../../shared/checkSettings'
 import type { CellPoint, InputVersionRef, StageGraph, StageVersionRow, StageView, UpstreamChange } from '../../shared/stages'
-import type { CleanCells, CleanCounts, RunResult, RunView } from '../../shared/runs'
+import type { CleanCells, CleanCounts, RunResult, RunRigSnapshot, RunView } from '../../shared/runs'
 import { DIRECTIONS_STAGE, RIG_STAGES } from '../../shared/rig'
 import { MANNEQUIN_REASON_CHECKS, MANNEQUIN_STAGE } from '../../shared/mannequin'
 import { PAINT_EDITOR_STAGE } from '../../shared/paintEditor'
@@ -378,8 +378,12 @@ const STAGE_PURPOSE: Record<string, string> = {
 
 const JOINTS_CHECK = '점이 어깨, 팔꿈치, 무릎처럼 굽는 곳에 있으면 확정합니다. 어긋난 점은 편집기에서 끌어 옮깁니다.'
 
-export function stagePurpose(traits: StageTraits, stageId: string): string | null {
+/** W67a 리뷰 4: with an underlay taken, 할 일 holds 「편집기에서 따라 칠하기」, not 「직접 고치기」. */
+const TOUCH_UNDERLAY = '사람이 칸을 직접 고치는 단계입니다. 「편집기에서 따라 칠하기」를 눌러 밑바탕을 보며 칠합니다.'
+
+export function stagePurpose(traits: StageTraits, stageId: string, underlay = false): string | null {
   if (!traits.character || traits.paint || traits.scene || traits.pictureSet) return null
+  if (stageId === '04-touch' && underlay) return TOUCH_UNDERLAY
   // 리뷰 11: without a 모형 the joints are placed on the 손질 picture, by the app or (직접 구성 몸) by an AI or a person.
   if (stageId === RIG_STAGES[0] && !traits.jointsFromModel) {
     return `${traits.aiJoints ? 'AI나 사람이' : '앱이'} 손질 그림 위에 관절을 점으로 놓습니다. ${JOINTS_CHECK}`
@@ -412,9 +416,25 @@ export function motionButton(exportLabel: string, exportConfirmed: boolean): { l
   return { label: `동작 · ${exportLabel} 확정 뒤`, why: `동작은 ${exportLabel}${wordJosa(exportLabel, '을', '를')} 확정한 그림으로 만듭니다. ${exportLabel}${wordJosa(exportLabel, '을', '를')} 먼저 확정해 주세요.` }
 }
 
-/** W66 U18: a drawn character's picture the same as the one it is compared with leaves nothing for 밀어 보기 and the rest. */
-export function nothingToCompare(character: boolean, count: number | undefined): boolean {
-  return character && count === 0
+type ShownJoints = Pick<RunRigSnapshot, 'bones' | 'ikEnds' | 'tips'>
+
+/** The joints drawn over two 05 pictures look the same: no joints on either, or the same bones, ends and tips. */
+function sameJoints(a: ShownJoints | null | undefined, b: ShownJoints | null | undefined): boolean {
+  if (!a || !b) return !a && !b
+  const key = (rig: ShownJoints): string => JSON.stringify([
+    [...rig.bones].sort((x, y) => x.id.localeCompare(y.id)),
+    [...rig.ikEnds].sort((x, y) => x.id.localeCompare(y.id)),
+    Object.entries(rig.tips).sort(([x], [y]) => x.localeCompare(y))
+  ])
+  return key(a) === key(b)
+}
+
+/**
+ * W66 U18: a drawn character's picture the same as the one it is compared with leaves nothing for 밀어 보기 and the rest.
+ * W67a 리뷰 1: on 05 관절 the joints drawn over each picture count too, so moving a joint alone is still a difference.
+ */
+export function nothingToCompare(character: boolean, count: number | undefined, shownJoints: ShownJoints | null = null, comparedJoints: ShownJoints | null = null): boolean {
+  return character && count === 0 && sameJoints(shownJoints, comparedJoints)
 }
 
 /**

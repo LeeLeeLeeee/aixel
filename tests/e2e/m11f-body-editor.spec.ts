@@ -69,7 +69,7 @@ test('M11f 몸 틀 직접 편집: 네발에서 용, 05 → 06, 새 판 받기, �
       const card = page.locator('.mannequin-card')
       await card.getByLabel('새 몸 틀의 시작').selectOption({ label: '네발짐승 1판' })
       await card.getByRole('button', { name: '새 몸 틀', exact: true }).click()
-      await expect(page.locator('h1')).toHaveText('몸 틀 · 편집기')
+      await expect(page.locator('h1:visible')).toHaveText('몸 틀 · 편집기')
       await page.locator('#bp-label').fill('용')
       await page.locator('#bp-label').press('Enter')
       await expect(status).toHaveText('고침: 이름: 용')
@@ -280,7 +280,7 @@ test('M11f 몸 틀 직접 편집: 네발에서 용, 05 → 06, 새 판 받기, �
       await button('용 시험').click()
       await page.locator('.strip-box[title="모형"]').click()
       await button('모형 맞추기').click()
-      await expect(page.locator('h1')).toHaveText('모형 맞추기')
+      await expect(page.locator('h1:visible')).toHaveText('모형 맞추기')
       await expect(page.locator('.mq-parts')).toContainText('왼 날개 막')
       await expect(page.getByRole('group', { name: '몸 틀', exact: true })).toContainText('용 1판 · 이 틀의 최신 판')
       await expect(button('판 확정')).toBeEnabled({ timeout: 15_000 })
@@ -322,7 +322,7 @@ test('M11f 몸 틀 직접 편집: 네발에서 용, 05 → 06, 새 판 받기, �
         }
         await expect(button('1판으로 확정')).toBeEnabled({ timeout: 30_000 })
         await shot(page, `05-${title.replace(' ', '-')}`)
-        await button('v1로 확정').click()
+        await button('1판으로 확정').click()
         await expect(page.locator(`.strip-box[title="${title}"]`)).toContainText('1판 확정')
       }
 
@@ -415,7 +415,7 @@ test('M11f 몸 틀 직접 편집: 네발에서 용, 05 → 06, 새 판 받기, �
       // 몸 틀 v2: 꼬리 5 미끄러짐, confirmed; the character keeps v1 until 「새 판 받기」.
       await page.getByRole('tab', { name: '몸 틀', exact: true }).click()
       await card.locator('.mannequin-row', { hasText: '용' }).first().getByRole('button').click()
-      await expect(page.locator('h1')).toHaveText('몸 틀 · 편집기')
+      await expect(page.locator('h1:visible')).toHaveText('몸 틀 · 편집기')
       await expect(page.locator('.bp-previews')).toContainText('이 틀을 쓰는 캐릭터 1개는 확정해도 지금 읽는 판 그대로입니다: 용 시험 1판')
       await tree('꼬리 5').click()
       await page.getByLabel('닿는 곳').selectOption({ label: '미끄러짐' })
@@ -452,7 +452,7 @@ test('M11f 몸 틀 직접 편집: 네발에서 용, 05 → 06, 새 판 받기, �
       await shot(page, '07-model-own-plan')
       await more.click()
       await planGroup.getByRole('button', { name: '몸 틀 열기' }).click()
-      await expect(page.locator('h1')).toHaveText('몸 틀 · 편집기')
+      await expect(page.locator('h1:visible')).toHaveText('몸 틀 · 편집기')
       await expect(page.locator('.bp-previews')).toContainText('이 틀을 쓰는 캐릭터 1개는 확정해도 지금 읽는 판 그대로입니다: 용 시험 1판')
     } finally {
       await app.close()

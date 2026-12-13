@@ -203,7 +203,8 @@ test('몸 그림 후보를 읽고 폭을 고친 몸 틀로 캐릭터의 모형 �
       await expect(page.getByRole('checkbox', { name: /^모형 단계 넣기/ })).toBeChecked()
       await page.locator('.new-more > summary').click()
       await expect(page.locator('#new-name')).toHaveValue(editedName)
-      await button('에셋 만들기').click()
+      // W66 (U6b): the make button names the AI it asks for the first pictures.
+      await page.getByRole('button', { name: /^에셋 만들기 · / }).click()
       await expect(page.getByRole('heading', { name: '디자인', exact: true })).toBeVisible()
 
       const assets = await listAssetIds(lib)

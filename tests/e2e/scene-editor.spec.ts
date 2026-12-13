@@ -57,7 +57,8 @@ test('3D editor edits 01–03 in the pixel editor frame without moving its butto
       await openNewAsset(page)
       await button('3D').click()
       await expect(page.locator('#new-asset-why')).toHaveText('GLB 파일을 골라 주세요.')
-      await expect(page.getByText('3D 렌더는 픽셀이나 2D 에셋을 만들 때 시작할 그림으로 고른 뒤 그 에셋에서 게임에 보냅니다.')).toBeVisible()
+      // W67a 리뷰 2: the new-asset screen itself says how a render reaches the game (the list row is hidden under it).
+      await expect(page.locator('.new-screen').getByText('3D 렌더는 픽셀이나 2D 에셋을 만들 때 시작할 그림으로 고른 뒤 그 에셋에서 게임에 보냅니다.', { exact: false })).toBeVisible()
       await button('그만두기').click()
 
       await button('블록 캐릭터').click()
@@ -377,7 +378,7 @@ test('3D 04/05 render from the stage screen, play by direction and cut, open a c
       await expect(page.locator('.scene-player-why')).toHaveText('아직 렌더한 세트가 없습니다. 오른쪽에서 렌더를 실행해 주세요.')
       await expect(page.locator('.scene-render-cut-why')).toHaveText('전체 렌더는 모든 방향과 컷을 그립니다.')
       await expect(button('렌더 실행')).toBeEnabled()
-      await render('조명과 카메라 v1', /still · 정지/)
+      await render('조명과 카메라 1판', /still · 정지/)
 
       // One still set: four directions, one cut each; the bar keeps its buttons where they are.
       const tag = page.locator('.scene-player .pic-tag').first()
@@ -411,7 +412,7 @@ test('3D 04/05 render from the stage screen, play by direction and cut, open a c
       if (shots) await page.screenshot({ path: join(shots, 'scene-04-check-1280.png') })
 
       // 03 v2 fits: render again from it and confirm 04.
-      await render('조명과 카메라 v2', /still · 정지/)
+      await render('조명과 카메라 2판', /still · 정지/)
       await expect(page.locator('.check-row .num-block')).toHaveCount(0)
 
       // 고른 컷만 다시: refused up front for another 03 version, then one cut redrawn from the same one.
@@ -434,7 +435,7 @@ test('3D 04/05 render from the stage screen, play by direction and cut, open a c
 
       // 05 plays the motion plan's cuts.
       await page.getByRole('button', { name: /동작/ }).first().click()
-      await render('조명과 카메라 v2', /walk · 동작/)
+      await render('조명과 카메라 2판', /walk · 동작/)
       await expect(tag).toContainText('컷 1/3 · 120ms')
       await button('다음 컷').click()
       await expect(tag).toContainText('컷 2/3')
@@ -447,7 +448,7 @@ test('3D 04/05 render from the stage screen, play by direction and cut, open a c
       // Compare two motion sets at 1280px. Both players keep their full controls within their own width.
       await confirmNow.click()
       await expect(page.getByText('1판 확정 · 작업본이 확정 판과 같습니다')).toBeVisible()
-      await render('조명과 카메라 v2', /walk-slow · 동작/, 'walk-slow')
+      await render('조명과 카메라 2판', /walk-slow · 동작/, 'walk-slow')
       await page.locator('button.ver-card').filter({ hasText: /^1판(?:\s|$)/ }).click()
       const bars = page.locator('.scene-compare .scene-player-bar')
       await expect(bars).toHaveCount(2)
@@ -470,7 +471,7 @@ test('3D 04/05 render from the stage screen, play by direction and cut, open a c
       // U7: the starting picture is under 「더 정하기」.
       await page.locator('.new-more > summary').click()
       await page.locator('#new-design-source').selectOption({ label: '블록 캐릭터 · 1판' })
-      await expect(page.getByText('시작 그림 · e')).toBeVisible()
+      await expect(page.getByText('시안으로 넣을 컷 · 오른쪽')).toBeVisible()
       await page.getByLabel('요청 글', { exact: true }).fill('3D 렌더를 옮긴 블록 캐릭터')
       await page.getByLabel(/^이름/).fill('픽셀 블록')
       await page.getByRole('button', { name: '에셋 만들기' }).click()
@@ -502,7 +503,7 @@ test('3D 04/05 render from the stage screen, play by direction and cut, open a c
       await button('라이브러리').click()
       await button('블록 캐릭터').click()
       await page.getByRole('button', { name: /렌더/ }).first().click()
-      await render('조명과 카메라 v2', /still-again · 정지/, 'still-again')
+      await render('조명과 카메라 2판', /still-again · 정지/, 'still-again')
       await confirmNow.click()
       await expect(page.getByText('2판 확정 · 작업본이 확정 판과 같습니다')).toBeVisible()
       await page.locator('button.ver-card').filter({ has: page.getByText('1판', { exact: true }) }).click()

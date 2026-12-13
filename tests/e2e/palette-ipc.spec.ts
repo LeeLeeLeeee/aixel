@@ -83,7 +83,7 @@ test('the palette IPC lists healthy palettes and identifies an unreadable palett
         return api.list(root)
       }, lib.root)
       expect(result).toEqual({
-        ok: true, value: [{ ...good, assetCount: 0, profiles: [] }], unreadable: [broken.paletteId]
+        ok: true, value: [{ ...good, assetCount: 0, profiles: [], gamesUsing: {} }], unreadable: [broken.paletteId]
       })
     } finally {
       await app.close()

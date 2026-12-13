@@ -184,6 +184,17 @@ describe('W66b U18 같은 그림끼리면 비교 단추가 꺼진다', () => {
     expect(nothingToCompare(true, undefined)).toBe(false)
     expect(nothingToCompare(false, 0)).toBe(false)
   })
+
+  it('W67a 리뷰 1: 관절 그림은 그림이 같아도 관절이 다르면 견줄 수 있다', () => {
+    const joints = (x: number) => ({ bones: [{ id: 'hip', parent: null, pivot: { x: 10, y: 20 } }, { id: 'knee', parent: 'hip', pivot: { x, y: 30 } }], ikEnds: [], tips: { knee: { x, y: 40 } } })
+    expect(nothingToCompare(true, 0, joints(10), joints(10))).toBe(true)
+    expect(nothingToCompare(true, 0, joints(11), joints(10))).toBe(false)
+    // One side drawn with joints and the other without (작업본 against the 손질 input) is not the same picture.
+    expect(nothingToCompare(true, 0, joints(10), null)).toBe(false)
+    // The bones in another order are the same joints.
+    const turned = joints(10)
+    expect(nothingToCompare(true, 0, { ...turned, bones: [...turned.bones].reverse() }, joints(10))).toBe(true)
+  })
 })
 
 describe('W66b L2 부위와 관절은 표시색을 빼고 그림 칸만 센다', () => {
@@ -229,6 +240,13 @@ describe('W66b U17·U19 단계마다 할 일 맨 위에 목적과 넘어가는 �
     expect(purpose('03-clean')).toContain('「정리 없이 넘기기」')
     expect(purpose('mannequin')).toContain('확정합니다')
     expect(stagePurpose(stageTraits({ ...characterGraph, kind: 'item' }, def('02-pixel', '픽셀')), '02-pixel')).toBeNull()
+  })
+
+  it('W67a 리뷰 4: 밑바탕으로 받은 손질은 그때 있는 「편집기에서 따라 칠하기」를 가리킨다', () => {
+    const traits = stageTraits(characterGraph, def('04-touch', '손질'))
+    expect(stagePurpose(traits, '04-touch')).toContain('「직접 고치기」')
+    expect(stagePurpose(traits, '04-touch', true)).toContain('「편집기에서 따라 칠하기」')
+    expect(stagePurpose(traits, '04-touch', true)).not.toContain('「직접 고치기」')
   })
 })
 

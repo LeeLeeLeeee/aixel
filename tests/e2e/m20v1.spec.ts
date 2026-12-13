@@ -137,7 +137,7 @@ test('M20 V1: 렌더 실행 and 게임에 보내기 in 할 일, an item keeps it
       await expect(page.locator('.confirm-card')).toHaveCount(0)
       await expect(page.getByRole('button', { name: '게임에 보내기' })).toHaveCount(1)
       // 다시 요청 is not covered by anything fixed at the bottom: its button is the last thing in the column.
-      const redo = page.getByRole('button', { name: /^(\S+(와 agy)?에 다시 요청|앱에서 다시 만들기)$/ })
+      const redo = page.getByRole('button', { name: /^(\S+(와 agy)?에 다시 요청|\S+ 다시 계산)$/ })
       await redo.scrollIntoViewIfNeeded()
       await expect(redo).toBeInViewport({ ratio: 1 })
       await shot(page, 'm20-3-send-ready')
@@ -145,7 +145,6 @@ test('M20 V1: 렌더 실행 and 게임에 보내기 in 할 일, an item keeps it
       await send.click()
       await expect(next.getByRole('button', { name: '보냄', exact: true })).toBeDisabled({ timeout: 15_000 })
       await expect(next).toContainText('보냈습니다. game-workbench의 「aixel에서 가져오기」에서 설치하세요')
-      await expect(next).toContainText('game-workbench에서 「aixel에서 가져오기」')
       await expect(next.getByRole('button', { name: '폴더 열기' })).toBeVisible()
       await shot(page, 'm20-3-sent')
 

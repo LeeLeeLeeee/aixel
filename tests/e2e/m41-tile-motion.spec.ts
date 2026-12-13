@@ -102,7 +102,7 @@ test('움직임: 켜기 → 실행 → Codex 무늬 → 재생 → 확정 → �
     await button('받아들이기').click()
 
     const card = page.locator('section.tile-motion-card')
-    await expect(card).toContainText('움직임을 처음 확정할 때까지 게임에는 마무리 판')
+    await expect(card).toContainText('움직임을 처음 확정할 때까지 게임에는 마무리 1판')
     await expect(card).toContainText('무늬 없음')
     await card.getByRole('button', { name: 'Codex에 무늬 요청' }).click()
     const use = card.getByRole('button', { name: '후보 1 쓰기' })

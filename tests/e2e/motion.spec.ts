@@ -140,7 +140,7 @@ printf '%s\\n' '${reviewResult}'
       await accept.click()
       await expect(page.getByRole('button', { name: '동작 확정' })).toBeDisabled()
       await page.getByRole('button', { name: 'Claude에게 검토 요청' }).click()
-      await expect(page.getByText('두 번 모두 짚은 곳', { exact: false })).toBeVisible({ timeout: 20000 })
+      await expect(page.getByText('자동으로 묶은 같은 지적', { exact: false })).toBeVisible({ timeout: 20000 })
       expect(new Set((await readFile(reviewCalls, 'utf8')).trim().split('\n')).size).toBe(2)
       await expect(page.getByRole('button', { name: '동작 확정' })).toBeEnabled()
       await writeFile(reviewLoggedOut, '')

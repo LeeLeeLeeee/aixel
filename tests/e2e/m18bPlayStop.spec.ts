@@ -78,7 +78,7 @@ test('M18b 리뷰 1: 재생 중 그림 누르기는 칸 옮기기 도구여도 �
       page.setDefaultTimeout(8000)
       await page.setViewportSize({ width: 1440, height: 900 })
       await page.getByRole('button', { name: '리그 시험', exact: true }).click()
-      await page.getByRole('button', { name: /부위|부위 단계/ }).first().click()
+      await page.getByRole('button', { name: /^(?!동작 · ).*부위/ }).first().click()
       await page.getByRole('button', { name: /^(직접 고치기|편집기에서 손질)$/ }).first().click()
       await expect(page.locator('.ed-hit')).toBeVisible()
       const hit = page.locator('.ed-hit')

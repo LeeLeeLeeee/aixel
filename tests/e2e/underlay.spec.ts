@@ -168,7 +168,7 @@ test('AI 결과를 밑바탕으로 받고 U를 누른 동안만 그 색으로 �
     await page.mouse.click(area.x + (5.5 / 24) * area.width, area.y + (8.5 / 16) * area.height)
     await page.locator('.run-choice .run-pick select').first().selectOption('codex')
     await page.getByPlaceholder('무엇이 아쉬운지 적어 주세요').fill('칠한 칸 다시')
-    await page.getByRole('button', { name: '다시 요청', exact: true }).click()
+    await page.getByRole('button', { name: 'Codex에 다시 요청', exact: true }).click()
     const accept = page.getByRole('button', { name: '밑바탕으로 받기' })
     await expect(accept).toBeVisible({ timeout: 40_000 })
     // M20 5: the three ways sit side by side at the top of 「할 일」, each with what it does; the card below has none.
@@ -338,7 +338,7 @@ test('AI 결과를 밑바탕으로 받고 U를 누른 동안만 그 색으로 �
     // Reopen a fresh run record: the server refuses it as an underlay, so the button must stay hidden.
     await page.getByRole('tab', { name: '이유만 적고 다시' }).click()
     await page.getByPlaceholder('무엇이 아쉬운지 적어 주세요').fill('다시 열 결과')
-    await page.getByRole('button', { name: '다시 요청', exact: true }).click()
+    await page.getByRole('button', { name: 'Codex에 다시 요청', exact: true }).click()
     await expect(accept).toBeVisible({ timeout: 40_000 })
     await app.close()
     app = undefined
@@ -412,7 +412,7 @@ test('밑바탕 받기가 거절된 뒤 같은 결과를 일반 수락하면 밑
     await page.mouse.click(area.x + (5.5 / 24) * area.width, area.y + (8.5 / 16) * area.height)
     await page.locator('.run-choice .run-pick select').first().selectOption('codex')
     await page.getByPlaceholder('무엇이 아쉬운지 적어 주세요').fill('칠한 칸 다시')
-    await page.getByRole('button', { name: '다시 요청', exact: true }).click()
+    await page.getByRole('button', { name: 'Codex에 다시 요청', exact: true }).click()
     const next = page.locator('.todo-next')
     const take = next.getByRole('button', { name: '밑바탕으로 받기' })
     await expect(take).toBeVisible({ timeout: 40_000 })
