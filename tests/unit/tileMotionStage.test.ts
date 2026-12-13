@@ -32,12 +32,12 @@ const hash = (view: StageView): string => {
 function tilesetStages(lib: Library, asset: AssetHandle) {
   const assetTarget = { root: lib.root, assetId: asset.meta.assetId }
   const target = (stageId: string): StageTarget => ({ ...assetTarget, stageId })
-  const prepare = async (stageId: string, task: { kind: 'stage' } | { kind: 'check'; question: string }) => {
+  const prepare = async (stageId: string, task: { kind: 'stage' } | { kind: 'check'; question: string }, inputVersion?: number) => {
     const seen = (await openStage(target(stageId))).draft?.documentHash ?? null
-    return prepareStageRun({ target: target(stageId), worker: script, task, seenDraftHash: seen }, { pythonPath })
+    return prepareStageRun({ target: target(stageId), worker: script, task, seenDraftHash: seen, inputVersion }, { pythonPath })
   }
-  const run = async (stageId: string): Promise<StageView> => {
-    const prepared = await prepare(stageId, { kind: 'stage' })
+  const run = async (stageId: string, inputVersion?: number): Promise<StageView> => {
+    const prepared = await prepare(stageId, { kind: 'stage' }, inputVersion)
     await acceptPixelStage(prepared, await runPixelStage(prepared, await tempDir()), `${stageId}-run`)
     return openStage(target(stageId))
   }
@@ -92,6 +92,19 @@ describe.skipIf(!pythonPath)('움직임 단계', () => {
     const { lib, ids } = await copyBaseline()
     return tilesetStages(lib, await openAsset(lib, ids.assetId))
   }
+
+  it('첫 움직임 실행에서 직접 고른 마무리 1판을 사용함', async () => {
+    const t = await copyConfirmedTileset()
+    await setTilesetMotion(t.assetTarget, true)
+
+    const first = await t.run(TILESET_MOTION_STAGE, 1)
+    expect(first.draft?.startedFrom).toMatchObject({ stageId: '05-tileset', version: 1 })
+    expect(first.kindPanel?.tileMotion?.exportNote).toContain('마무리 1판')
+    await expect(t.prepare(TILESET_MOTION_STAGE, { kind: 'stage' }, 1)).resolves.toMatchObject({
+      inputs: [expect.objectContaining({ stageId: '05-tileset', version: 1 })]
+    })
+    await expect(t.prepare(TILESET_MOTION_STAGE, { kind: 'stage' }, 2)).rejects.toThrow('새 앞 판에서 다시 실행해 주세요')
+  }, 180_000)
 
   it('검사 실행을 준비한 뒤 Codex 무늬를 골라도 새 작업본을 검사함', async () => {
     const t = await copyConfirmedTileset()

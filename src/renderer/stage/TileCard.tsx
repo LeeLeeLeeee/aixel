@@ -79,7 +79,7 @@ function TileOrientation({ props, cut, label, notWhy, canRotate }: {
   const applyWhy = (busy ? '바꾼 타일을 검사하고 있습니다.' : props.why) ?? (result?.ok ? null : '먼저 돌리거나 뒤집어 바꾼 모습을 보세요.')
   const text = !result ? '단추를 누르면 바꾼 모습과 재질 자리 검사를 여기에 보입니다.'
     : !result.ok ? result.error
-      : result.checked ? wrong ? `바꾼 뒤 재질 자리가 어긋난 곳 ${wrong}칸 · 그림에 빨갛게 표시` : '바꾼 뒤 재질 자리가 맞습니다.'
+      : result.checked ? wrong ? `바꾼 뒤 재질 자리가 어긋난 곳 ${wrong}칸 · 그림에 빨갛게 표시` : '바꾼 뒤 재질 자리가 맞습니다 · 이웃 타일과의 경계는 적용한 뒤 검사합니다.'
         : '위·아래 재질의 색을 구별할 수 없어 자리를 검사하지 못했습니다.'
   return <div className="tile-orient-box">
     <p>돌리기와 뒤집기 · {label ? `${label} 고름` : '고른 타일 없음'}</p>
@@ -167,13 +167,16 @@ function TilesetCard(props: Props & { finish: TilesetFinish }) {
     {(['upper', 'lower'] as const).map((side) => {
       const variants = finish.variants[side]
       const full = variants.length >= TILESET_VARIANT_LIMIT
+      const picked = selected && variants.includes(selected) ? selected : null
+      const deleteWhy = why ?? (picked ? undefined : '지울 변형을 아래에서 고르세요')
+      const addNote = why ?? (full ? '한쪽에 변형을 네 장까지 둘 수 있습니다.' : '')
       return <div key={side}>
         <div className="run-actions">
           <button className="btn btn-sm" type="button" disabled={!!why || full} onClick={() => onVariant(side)}>{SIDES[side]} 변형 더하기</button>
-          {selected && variants.includes(selected) ? <button className="btn btn-sm" type="button" disabled={!!why}
-            onClick={() => onVariant(side, selected)}>{SIDES[side]} 변형 지우기</button> : null}
+          <button className="btn btn-sm" type="button" disabled={!!deleteWhy} title={deleteWhy}
+            onClick={() => { if (picked) onVariant(side, picked) }}>{SIDES[side]} 변형 지우기</button>
         </div>
-        <p className="hint why-slot">{why ?? (full ? '한쪽에 변형을 네 장까지 둘 수 있습니다.' : '')}</p>
+        <p className="hint why-slot">{addNote}{variants.length ? `${addNote ? ' ' : ''}더한 변형은 기본 타일을 복사한 것입니다. 「직접 고치기」에서 안쪽을 다르게 칠하면 검사를 통과합니다.` : ''}</p>
         <div className="tile-sheet">{variants.map((id, index) => cutButton(id, `${SIDES[side]} 변형 ${index + 1}`))}</div>
       </div>
     })}
@@ -183,10 +186,14 @@ function TilesetCard(props: Props & { finish: TilesetFinish }) {
 
 export function TileCard(props: Props) {
   const { view } = props
-  const title = view.panel === 'material' ? '재질 변형' : view.panel === 'tileset' ? '타일셋 조립' : '벽 조각과 견본 방'
+  if (view.panel === 'tile-motion') return <section className="card kind-card">
+    <h3>움직임</h3>
+    <p className="hint">마무리의 확정 판으로 움직일 쪽과 무늬를 만듭니다. 아래 「움직임 실행」을 누르세요.</p>
+  </section>
+  const title = view.panel === 'material' ? '재질 변형' : view.panel === 'tileset' ? '타일셋 조립' : view.panel === 'wall' ? '벽 조각과 견본 방' : null
   const review = view.panel === 'wall' ? view.review : view.review.filter(({ label }) => label !== '이어 붙인 섬')
   return <section className="card kind-card">
-    <h3>{title}</h3>
+    {title && <h3>{title}</h3>}
     {view.panel === 'material' ? <MaterialCard {...props} /> : null}
     {view.finish?.kind === 'tileset' ? <TilesetCard {...props} finish={view.finish} /> : null}
     {view.panel === 'wall' ? <p className="hint">그림과 이음새는 손질에서 고칩니다.</p> : null}
