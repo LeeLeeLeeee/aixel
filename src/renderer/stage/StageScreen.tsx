@@ -799,7 +799,6 @@ export function StageBody(p: BodyProps): React.JSX.Element {
   const comparedVersion = compare?.kind === 'version' ? stage.versions.find((v) => v.version === compare.version) : undefined
   const sameVersion = !stage.draft && comparedVersion?.version === latest?.version
   const comparedScene = comparedVersion && comparedVersion.documentHash !== (stage.draft?.documentHash ?? latest?.documentHash) ? comparedVersion : null
-  // W60l (하 1), W66 L2: 모형, 관절 and 부위 pictures are drawn over; against the input the core's count (the picture only) is the one.
   const cellCount = changedCellCount(stage.def.id, compare?.kind ?? null, stage.draft?.changedCells, diff?.length)
   const shownRig = (stage.draft ? stage.draft.rig : latest?.rig) ?? null
   const comparedRig = compare?.kind === 'input' ? stage.draft?.startRig ?? null : compareVersionRow?.rig ?? null

@@ -30,6 +30,8 @@
 .mq-section > summary { padding: 4px; cursor: pointer; color: #e5e5e5; font-size: 12px; }
 .mq-section[open] > summary { margin-bottom: 6px; }
 .mq-translate { min-width: 7.5rem; }
+.mq-tools-group { display: flex; flex: none; align-items: center; gap: 8px; }
+.mq-tools-view { margin-left: 8px; }
 .mq-group { display: flex; flex-direction: column; gap: 4px; }
 .mq-group-label { font-size: 11px; color: #8f8f8f; padding: 2px 4px; }
 .mq-row { display: grid; grid-template-columns: minmax(0, 1fr) 72px; align-items: center; gap: 6px; }
@@ -50,8 +52,11 @@
 .mq-fit-help { flex: none; box-sizing: content-box; block-size: 2lh; margin: 0; padding: 8px 16px; overflow: auto; }
 @media (max-width: 1279px) {
   .mq-body { grid-template-columns: 150px minmax(0, 1fr) 280px; }
-  .mq-center { grid-template-rows: minmax(0, 1fr) 220px 39px 39px 32px; }
+  .mq-center { grid-template-rows: minmax(0, 1fr) 220px 78px 39px 32px; }
   .mq-overlay { gap: 10px; padding: 8px; }
+  .mq-tools { flex-wrap: wrap; }
+  .mq-tools .sc-footer-why { flex: 1; }
+  .mq-tools-view { order: 1; flex-basis: 100%; margin-left: 0; }
 }
 .mq-elevations { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .mq-elevation { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 6px; background: transparent; border: 1px solid #333333; border-radius: 4px; color: #d4d4d4; font-size: 12px; cursor: pointer; }

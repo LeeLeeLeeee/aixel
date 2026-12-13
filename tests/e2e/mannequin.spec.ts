@@ -434,6 +434,7 @@ test('W70m 모형 단계의 겹쳐 보기, 검사 값과 체형 편집', async (
       await opacity.fill('100')
       await expect(guide).toHaveCSS('opacity', '1')
       await expect(guide.locator('..').locator('img').first()).toHaveAttribute('src', plain!)
+      await expect(page.locator('.pic-summary')).toContainText(/손질 1판과 다른 모형 그림 칸 [1-9][\d,]*개/)
 
       await page.locator('section', { has: page.getByRole('heading', { name: '검사', exact: true }) }).getByRole('button', { name: '펼치기' }).click()
       const notice = page.locator('.check-row', { hasText: '그림 위 모형' })
@@ -472,6 +473,16 @@ test('W70m 모형 단계의 겹쳐 보기, 검사 값과 체형 편집', async (
       await expect(page.locator('.sc-view-label')).toContainText('관절 옮기기')
       await button('자세 옮기기').click()
       await expect(page.locator('.sc-view-label')).toContainText('자세 옮기기')
+
+      await page.setViewportSize({ width: 900, height: 720 })
+      for (const name of ['손질 그림 방향', '앞', '왼옆', '위']) {
+        const preset = button(name)
+        await expect(preset).toBeInViewport({ ratio: 1 })
+        await preset.click()
+      }
+      await direction.click()
+      await expect(direction).toHaveAttribute('aria-pressed', 'true')
+      await page.setViewportSize({ width: 1440, height: 900 })
 
       await button('단계 화면으로').click()
       const draft = page.locator('.ver-static')

@@ -252,10 +252,10 @@ describe('W66b U18 같은 그림끼리면 비교 단추가 꺼진다', () => {
 })
 
 describe('W66b L2 부위와 관절은 표시색을 빼고 그림 칸만 센다', () => {
-  it('앞 단계와 견줄 때 부위, 관절, 모형은 코어가 센 수를 쓴다', () => {
+  it('앞 단계와 견줄 때 부위와 관절은 그림만, 모형은 합성 그림의 차이를 센다', () => {
     expect(changedCellCount('06-parts', 'input', 0, 562)).toBe(0)
     expect(changedCellCount('05-joints', 'input', 3, 80)).toBe(3)
-    expect(changedCellCount('mannequin', 'input', 0, 300)).toBe(0)
+    expect(changedCellCount('mannequin', 'input', 0, 300)).toBe(300)
     expect(changedCellCount('04-touch', 'input', 5, 5)).toBe(5)
     expect(changedCellCount('06-parts', 'version', 0, 7)).toBe(7)
   })

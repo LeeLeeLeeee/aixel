@@ -748,21 +748,25 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
               <p className="dim-text mq-handle-help">끌기는 놓을 때, 휠과 방향키는 멈추고 잠시 뒤 한 번의 편집으로 저장합니다.</p>
             </div>
           </div>
-          <footer className="sc-footer">
-            <span className="sc-footer-label">조작</span>
-            {(['rotate', 'translate', 'nudge'] as const).map((value) => (
-              <button key={value} type="button" className={value === 'translate' ? 'ed-btn-sm mq-translate' : 'ed-btn-sm'} aria-pressed={mode === value} onClick={() => setMode(value)}
-                style={{ background: mode === value ? '#404040' : 'transparent', color: mode === value ? '#ffffff' : '#a3a3a3' }}>
-                {value === 'rotate' ? '돌리기' : value === 'translate' ? part ? '관절 자리 옮기기' : '옮기기' : '자세 옮기기'}
-              </button>
-            ))}
-            <span className="sc-footer-label">보기</span>
-            <button type="button" className="ed-btn-sm" disabled={!fit}
-              aria-pressed={!!fit && orbit.azimuth === fit.view.azimuth && orbit.elevation === fit.view.elevation}
-              onClick={() => fit && setOrbit((o) => ({ ...o, ...fit.view }))}>손질 그림 방향</button>
-            <button type="button" className="ed-btn-sm" onClick={() => setOrbit((o) => ({ ...o, azimuth: 0, elevation: 0 }))}>앞</button>
-            <button type="button" className="ed-btn-sm" onClick={() => setOrbit((o) => ({ ...o, azimuth: 90, elevation: 0 }))}>왼옆</button>
-            <button type="button" className="ed-btn-sm" onClick={() => setOrbit((o) => ({ ...o, azimuth: 0, elevation: 89 }))}>위</button>
+          <footer className="sc-footer mq-tools">
+            <div className="mq-tools-group" role="group" aria-label="조작">
+              <span className="sc-footer-label">조작</span>
+              {(['rotate', 'translate', 'nudge'] as const).map((value) => (
+                <button key={value} type="button" className={value === 'translate' ? 'ed-btn-sm mq-translate' : 'ed-btn-sm'} aria-pressed={mode === value} onClick={() => setMode(value)}
+                  style={{ background: mode === value ? '#404040' : 'transparent', color: mode === value ? '#ffffff' : '#a3a3a3' }}>
+                  {value === 'rotate' ? '돌리기' : value === 'translate' ? part ? '관절 자리 옮기기' : '옮기기' : '자세 옮기기'}
+                </button>
+              ))}
+            </div>
+            <div className="mq-tools-group mq-tools-view" role="group" aria-label="보기">
+              <span className="sc-footer-label">보기</span>
+              <button type="button" className="ed-btn-sm" disabled={!fit}
+                aria-pressed={!!fit && orbit.azimuth === fit.view.azimuth && orbit.elevation === fit.view.elevation}
+                onClick={() => fit && setOrbit((o) => ({ ...o, ...fit.view }))}>손질 그림 방향</button>
+              <button type="button" className="ed-btn-sm" onClick={() => setOrbit((o) => ({ ...o, azimuth: 0, elevation: 0 }))}>앞</button>
+              <button type="button" className="ed-btn-sm" onClick={() => setOrbit((o) => ({ ...o, azimuth: 90, elevation: 0 }))}>왼옆</button>
+              <button type="button" className="ed-btn-sm" onClick={() => setOrbit((o) => ({ ...o, azimuth: 0, elevation: 89 }))}>위</button>
+            </div>
             <span className="sc-footer-why" title={moveWhy ?? modeWords}>{moveWhy ?? modeWords}</span>
           </footer>
           <footer className="sc-footer">
