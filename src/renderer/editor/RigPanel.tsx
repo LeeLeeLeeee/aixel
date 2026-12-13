@@ -7,6 +7,7 @@ import { TurnRow, type TurnState } from './TurnPreview'
 import { RigHandles } from './RigHandles'
 import { OpacityControl } from '../common/OpacityControl'
 import { partColor, partCounts, type RangeMode } from './partRange'
+import { drawButtonsNote, type DrawButton } from './drawnCuts'
 
 interface Props {
   rig: EditorRig
@@ -31,6 +32,8 @@ interface Props {
   range: { mode: RangeMode; setMode: (mode: RangeMode) => void; strength: number; setStrength: (value: number) => void }
   /** W70b 붙는 점 하나로: whether the chosen part's two points are one handle, and the buttons that split and join them. */
   points: { joined: boolean; onSplit: () => void; onJoin: () => void } | null
+  /** W71 새로 그리기 동작: 「이 자세로 다시 그리기」 and 「남은 컷 모두 다시 그리기」 in place of the two build buttons. */
+  draw?: { here: DrawButton; left: DrawButton; onDraw: (button: DrawButton) => void } | null
 }
 
 const RANGE_WORDS: { mode: RangeMode; text: string }[] = [
@@ -363,7 +366,8 @@ function PoseSection(props: Props): React.JSX.Element {
         <h2>이 컷의 자세</h2>
         <span className="dim-text">{rig.pose ? '관절마다 도는 각도(도)' : '이 컷에는 아직 자세가 없습니다'}</span>
       </div>
-      <fieldset className="ed-rig-lock" disabled={!props.rigActive}>
+      {/* W71: on a drawn motion the 「그린 컷」 is the layer usually chosen; a bone button chooses the 자세 그림 itself. */}
+      <fieldset className="ed-rig-lock" disabled={!props.rigActive && !props.draw}>
       <dl className="ed-rig-facts">
         {rig.bones.map((bone) => (
           <span key={bone} style={{ display: 'contents' }}>
@@ -376,6 +380,7 @@ function PoseSection(props: Props): React.JSX.Element {
       </dl>
       </fieldset>
       <p className="dim-text ed-layer-why">부위 고르기 도구로 부위를 골라 그림의 회전 손잡이를 끌면 그 자리에서 바로 다시 지어집니다. Shift는 15°씩 돕니다.</p>
+      {props.draw ? <DrawButtons {...props.draw} /> : <>
       <div className="ed-layer-actions">
         <button type="button" className="ed-btn-sm" disabled={why !== null} title={why ?? undefined} onClick={() => act({ type: 'rigPose', frameId, rot: saved })}>
           이 자세로 다시 짓기
@@ -387,6 +392,26 @@ function PoseSection(props: Props): React.JSX.Element {
       <p className="dim-text ed-layer-why">
         붙는 점이나 도는 점을 옮긴 뒤에 씁니다. 손수정한 모양은 바꾸지 않습니다 · {locked ?? (rig.needsRebuild ? `다시 지을 컷: ${rig.needsRebuild}` : '지금은 다시 지을 컷이 없습니다')}
       </p>
+      </>}
     </section>
+  )
+}
+
+/**
+ * W71 4-3: a drawn motion's cuts are drawn again by the AI from their pose pictures. Each button opens the send box with
+ * its cuts (the pose pictures built again first when a 붙는 점 or 도는 점 moved); nothing goes to the AI from here.
+ */
+function DrawButtons({ here, left, onDraw }: NonNullable<Props['draw']>): React.JSX.Element {
+  return (
+    <>
+      <div className="ed-layer-actions">
+        {[here, left].map((button) => (
+          <button key={button.label} type="button" className="ed-btn-sm" disabled={button.why !== null} title={button.why ?? undefined} onClick={() => onDraw(button)}>
+            {button.label}
+          </button>
+        ))}
+      </div>
+      <p className="dim-text ed-layer-why">{drawButtonsNote(left)}{here.why ?? left.why ? ` · ${here.why ?? left.why}` : ''}</p>
+    </>
   )
 }
