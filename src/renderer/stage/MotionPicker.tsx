@@ -13,7 +13,7 @@ import {
   basisOf, clampValue, defaultValues, followsValues, matchedParts, templateMotion, templatesFor, templateValues, type MotionTemplate, type TemplateValue
 } from '../../shared/motionTemplates'
 import { groupIssues } from './motionChecks'
-import { libraryCardLine, pickAiLine, pickedName, pickGroups } from './pickCards'
+import { libraryCardLine, pickAiLine, pickedName, pickGroups, startedLine, tryingLine } from './pickCards'
 import { HELD_ARMS, HELD_ARM_WORDS, heldArmLine, holdModelPose, holdsArmIn, type HeldArm } from '../../shared/heldArm'
 import type { MotionSummary, PickInfo, PickStep, PickTry } from '../../shared/motions'
 import { wordJosa } from '../../shared/korean'
@@ -187,6 +187,12 @@ export function MotionPicker({ root, assetId, pick, motions, runs, onStage, onOp
   const [dirIndex, setDirIndex] = useState(0)
   const [busy, setBusy] = useState<string | null>(null)
   const [status, setStatus] = useState<string | null>(null)
+  // W70d 26: the press 「이 캐릭터에 짓기」 (or 「이어서 짓기」) started, said from its job until it is built or stops.
+  const [started, setStarted] = useState<{ name: string; text: string; at: number } | null>(null)
+  // W70d 34: when the cut being tried started, and how long the last try took.
+  const [tryStart, setTryStart] = useState<number | null>(null)
+  const [lastTry, setLastTry] = useState<number | null>(null)
+  const [now, setNow] = useState(() => Date.now())
   const [tried, setTried] = useState<(PickTry & { label: string }) | null>(null)
   const [othersOpen, setOthersOpen] = useState(false)
   const runChoice = useRunChoice()
@@ -306,6 +312,11 @@ export function MotionPicker({ root, assetId, pick, motions, runs, onStage, onOp
     const timer = setInterval(() => changed.current(), 2000)
     return () => clearInterval(timer)
   }, [going])
+  useEffect(() => {
+    if (tryStart === null) return
+    const timer = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(timer)
+  }, [tryStart])
   const runKey = runs.map((run) => `${run.runId}:${run.state}:${run.decision}`).join(',')
   const firstRuns = useRef(true)
   useEffect(() => {
@@ -331,6 +342,7 @@ export function MotionPicker({ root, assetId, pick, motions, runs, onStage, onOp
     setCutIndex(0)
     setTried(null)
     setStatus(null)
+    setStarted(null)
     // M47: a picked motion plays at once in the large preview.
     setPlaying(!next.problem && next.doc.cuts.length > 1)
   }
@@ -342,6 +354,7 @@ export function MotionPicker({ root, assetId, pick, motions, runs, onStage, onOp
   const act = async (what: string, job: () => Promise<void>): Promise<void> => {
     setBusy(what)
     setStatus(null)
+    setStarted(null)
     try { await job() }
     catch (error) { setStatus(messageOf(error)) }
     finally { setBusy(null) }
@@ -353,8 +366,11 @@ export function MotionPicker({ root, assetId, pick, motions, runs, onStage, onOp
     : !name.trim() ? '만들 동작 이름을 적어 주세요.'
       : job?.running ? '이 동작을 짓는 중입니다.'
         : going ? '다른 동작을 짓는 중입니다. 끝난 뒤 눌러 주세요.' : runChoice.why)
-  const tryWhy = card?.problem ?? (busy ? `${busy} 중입니다…` : !card ? none
+  const tryWhy = card?.problem ?? (tryStart !== null ? tryingLine(Math.max(0, now - tryStart), lastTry) : busy ? `${busy} 중입니다…` : !card ? none
     : !dirReady(direction?.dir ?? null) ? `${direction?.label ?? '이 방향'}의 부위를 확정하면 지어 볼 수 있습니다.` : null)
+  // The same test as the 「이어서 짓기」 button beside each press.
+  const canResume = (j: PickInfo['jobs'][number]): boolean => !j.running && (!!j.steps?.some((s) => s.state === 'waiting' || (s.state === 'stopped' && s.retry)) || j.later.some(dirReady))
+  const startedNow = startedLine(started, pick.jobs, canResume)
   const travelCells = doc && fit ? Math.round(doc.travel * fit.scale * 10) / 10 : 0
   const total = doc ? motionLength(doc.cuts) : 0
 
@@ -471,8 +487,16 @@ export function MotionPicker({ root, assetId, pick, motions, runs, onStage, onOp
             <button type="button" className="btn btn-sm" disabled={tryWhy !== null} aria-describedby={pick.rigRefresh ? `pick-try-why ${RIG_REFRESH_ID}` : 'pick-try-why'} onClick={() => void act('컷 하나를 짓는', async () => {
               const label = `${direction?.label ?? ''} 컷 ${cut + 1}`
               setPlaying(false)
-              const answer = await window.aixelMotions.tryCut({ root, assetId }, doc!, cut, direction?.dir ?? null, skipCutCleanup)
-              setTried({ ...answer, label })
+              const at = Date.now()
+              setTryStart(at)
+              setNow(at)
+              try {
+                const answer = await window.aixelMotions.tryCut({ root, assetId }, doc!, cut, direction?.dir ?? null, skipCutCleanup)
+                setLastTry(Date.now() - at)
+                setTried({ ...answer, label })
+              } finally {
+                setTryStart(null)
+              }
             })}>이 컷만 지어 보기</button>
           </div>
           <p id="pick-try-why" className="hint why-slot pick-slot">{tryWhy ?? tried?.text ?? ''}</p>
@@ -532,14 +556,16 @@ export function MotionPicker({ root, assetId, pick, motions, runs, onStage, onOp
           <label className="check-line"><input type="checkbox" checked={skipCutCleanup} disabled={busy !== null || !!job} onChange={(e) => setSkipCutCleanup(e.currentTarget.checked)} /> 자동 정리 안 함</label>
           <div className="motion-actions">
             <button type="button" className="btn btn-primary motion-main-btn" disabled={buildWhy !== null} aria-describedby={pick.rigRefresh ? `pick-build-why ${RIG_REFRESH_ID}` : 'pick-build-why'} onClick={() => void act('짓기를 시작하는', async () => {
+              const at = Date.now()
               saveTool(runChoice.choice.tool)
               // 리뷰 4: a library motion is built from the 판 its card shows, not whatever is newest by then.
               const option = pick.options.find(({ id }) => card!.choice.kind === 'library' && id === card!.choice.id)
               const request = card!.choice.kind === 'template' ? { name, motion: { kind: 'template' as const, doc: card!.doc } } : { name, motion: { kind: 'library' as const, id: card!.choice.id, version: option!.version } }
               const started = await window.aixelMotions.pick({ root, assetId }, { ...request, skipCutCleanup }, { type: 'cli', choice: runChoice.choice })
-              setStatus(started.resumed ? `「${started.job.name}」${wordJosa(started.job.name, '을', '를')} 이어서 짓습니다. 지은 방향은 그대로 두고 남은 방향만 돌립니다.`
-                : `「${started.job.name}」${wordJosa(started.job.name, '을', '를')} 짓기 시작했습니다. ${card!.choice.kind === 'template' || option?.fromTemplate
-                  ? '방향마다 바로 짓고, 자세 검토는 지은 뒤에 돌려 알림으로 남깁니다.' : '방향마다 자세 검토와 짓기를 차례로 돌립니다.'}`)
+              const pressed = started.job.name
+              setStarted({ name: pressed, at, text: started.resumed ? `「${pressed}」${wordJosa(pressed, '을', '를')} 이어서 짓습니다. 지은 방향은 그대로 두고 남은 방향만 돌립니다.`
+                : `「${pressed}」${wordJosa(pressed, '을', '를')} 짓기 시작했습니다. ${card!.choice.kind === 'template' || option?.fromTemplate
+                  ? '방향마다 바로 짓고, 자세 검토는 지은 뒤에 돌려 알림으로 남깁니다.' : '방향마다 자세 검토와 짓기를 차례로 돌립니다.'}` })
               onChanged()
             })}>이 캐릭터에 짓기</button>
             <button type="button" className="btn" disabled={busy !== null || !card} onClick={() => void act('키 편집기를 여는', async () => {
@@ -547,7 +573,7 @@ export function MotionPicker({ root, assetId, pick, motions, runs, onStage, onOp
               onOpenDoc(id)
             })}>키 편집으로 열기</button>
           </div>
-          <p id="pick-build-why" className="hint hint-warn why-slot pick-slot" role="status">{status ?? buildWhy ?? (job ? '이미 시작한 동작입니다. 지은 방향은 그대로 두고 남은 방향만 짓습니다.'
+          <p id="pick-build-why" className={`hint${status === null && startedNow && !startedNow.warn ? '' : ' hint-warn'} why-slot pick-slot`} role="status">{status ?? startedNow?.text ?? buildWhy ?? (job ? '이미 시작한 동작입니다. 지은 방향은 그대로 두고 남은 방향만 짓습니다.'
             : unfinished ? `「${unfinished.name}」${wordJosa(unfinished.name, '이', '가')} 다 지어지지 않았습니다. 이 단추는 새 동작 「${name}」${wordJosa(name, '을', '를')} 만듭니다. 이어 지으려면 아래 「이어서 짓기」를 눌러 주세요.` : '')}</p>
           <ReadyList ready={pick.ready} onStage={onStage} />
         </div>
@@ -560,11 +586,12 @@ export function MotionPicker({ root, assetId, pick, motions, runs, onStage, onOp
               <span className="hint">{j.motion.template ? '기본 동작 값' : '내 동작'} {j.motion.version}판에서 · {j.running ? '짓는 중' : j.stop ? '멈춤' : j.later.length ? '남은 방향 있음' : j.steps?.every((s) => s.state === 'built') ? '모든 방향 지음' : '멈춤'}</span>
               {j.stop ? <span className="hint hint-warn pick-stop">{j.stop.text}</span> : null}
               {j.stop && !j.running && j.steps?.find(({ stageId }) => stageId === j.stop!.stageId)?.retry ? <StopHelp run={runs.find(({ runId }) => runId === j.stop!.runId) ?? null} /> : null}
-              {!j.running && (j.steps?.some((s) => s.state === 'waiting' || (s.state === 'stopped' && s.retry)) || j.later.some(dirReady)) ? (
+              {canResume(j) ? (
                 <button type="button" className="btn btn-sm" disabled={busy !== null || going || !!runChoice.why} onClick={() => void act('이어서 짓기를 시작하는', async () => {
+                  const at = Date.now()
                   saveTool(runChoice.choice.tool)
                   await window.aixelMotions.resumePick({ root, assetId }, j.name, { type: 'cli', choice: runChoice.choice })
-                  setStatus(`「${j.name}」${wordJosa(j.name, '을', '를')} 이어서 짓습니다. 지은 방향은 그대로 두고 남은 방향만 돌립니다.`)
+                  setStarted({ name: j.name, at, text: `「${j.name}」${wordJosa(j.name, '을', '를')} 이어서 짓습니다. 지은 방향은 그대로 두고 남은 방향만 돌립니다.` })
                   onChanged()
                 })}>이어서 짓기</button>
               ) : null}
