@@ -78,22 +78,60 @@ function Layer({ src, size, box, marks, children, style, oneToOne, sharedScale, 
 
 type PictureSize = { width: number; height: number }
 
-export function drawCellMarks(context: CanvasRenderingContext2D, { width, height }: PictureSize, spans: CleanCellSpan[]): void {
+export function drawCellMarks(context: CanvasRenderingContext2D, size: PictureSize, spans: CleanCellSpan[], scale: number): void {
+  const { width, height } = context.canvas
+  const dark = 'rgba(0, 0, 0, 0.8)'
+  const light = 'rgba(255, 255, 255, 0.8)'
   context.clearRect(0, 0, width, height)
-  context.fillStyle = 'rgba(249, 115, 22, 0.45)'
+  if (scale > 2) {
+    const edge = scale >= 4 ? 2 : 1
+    for (const [offset, color] of [[0, dark], [scale - edge, light]] as const) {
+      context.fillStyle = color
+      context.beginPath()
+      for (const span of spans) context.rect(span.x * scale, span.y * scale + offset, span.width * scale, edge)
+      context.fill()
+    }
+    return
+  }
+
+  // Repeat a two-tone pattern across all marked pixels, with a gap showing the picture or paint below.
+  const tile = context.canvas.ownerDocument.createElement('canvas')
+  tile.width = tile.height = 2
+  const tileContext = tile.getContext('2d')
+  if (!tileContext) return
+  tileContext.fillStyle = dark
+  tileContext.fillRect(0, 0, 1, 1)
+  tileContext.fillStyle = light
+  tileContext.fillRect(1, 0, 1, 1)
+  tileContext.fillRect(0, 1, 1, 1)
+  const pattern = context.createPattern(tile, 'repeat')
+  if (!pattern) return
+
+  const minSize = scale < 2 ? 3 : 2
+  context.fillStyle = pattern
   context.beginPath()
-  for (const span of spans) context.rect(span.x, span.y, span.width, 1)
+  for (const span of spans) {
+    if (span.x >= size.width || span.y >= size.height) continue
+    const left = Math.floor(span.x * scale)
+    const right = Math.ceil(Math.min(size.width, span.x + span.width) * scale)
+    const markWidth = Math.min(width, Math.max(minSize, right - left))
+    const x = Math.max(0, Math.min(width - markWidth, Math.floor((left + right - markWidth) / 2)))
+    const y = Math.max(0, Math.min(height - minSize, Math.floor(span.y * scale) - (scale < 2 ? 1 : 0)))
+    context.rect(x, y, markWidth, minSize)
+  }
   context.fill()
 }
 
 function CellMarks({ spans, size: { width, height }, scale }: { spans: CleanCellSpan[]; size: PictureSize; scale: number }): React.JSX.Element {
   const ref = useRef<HTMLCanvasElement>(null)
+  const minSize = scale < 2 ? 3 : 2
+  const displayWidth = Math.max(minSize, Math.round(width * scale))
+  const displayHeight = Math.max(minSize, Math.round(height * scale))
   useEffect(() => {
     const context = ref.current?.getContext('2d')
-    if (context) drawCellMarks(context, { width, height }, spans)
-  }, [width, height, spans])
-  return <canvas ref={ref} className="pic-cell-marks px" width={width} height={height}
-    style={{ width: width * scale, height: height * scale }} aria-hidden="true" />
+    if (context) drawCellMarks(context, { width, height }, spans, scale)
+  }, [width, height, scale, spans])
+  return <canvas ref={ref} className="pic-cell-marks px" width={displayWidth} height={displayHeight} aria-hidden="true" />
 }
 
 function MarkBox({ mark, size, scale }: { mark: Mark; size: PictureSize; scale: number }): React.JSX.Element {
@@ -316,7 +354,7 @@ function PaintLayer({ size, scale, cells, onCell }: {
     const ctx = canvas.current?.getContext('2d')
     if (!ctx) return
     ctx.clearRect(0, 0, size.width, size.height)
-    ctx.fillStyle = 'rgba(249, 115, 22, 0.55)'
+    ctx.fillStyle = 'rgba(14, 165, 233, 0.65)'
     for (const c of cells) ctx.fillRect(c.x, c.y, 1, 1)
   }, [cells, size])
   const at = (e: React.PointerEvent<HTMLCanvasElement>): CellPoint | null => {

@@ -107,7 +107,7 @@ it.each([
   const markup = renderStage(decision)
   expect(markup).toContain(picture)
   expect(markup.includes('<canvas class="pic-paint px"')).toBe(paint)
-  expect(markup).toContain('<canvas class="pic-cell-marks px" width="24" height="32" style="width:240px;height:320px"')
+  expect(markup).toContain('<canvas class="pic-cell-marks px" width="240" height="320"')
   expect(markup).toContain('style="left:38px;top:76px">외곽선 틈 메움')
 })
 
@@ -124,7 +124,7 @@ it.each([
   const markup = renderStage('waiting')
   const frame = `class="pic-frame" style="width:${24 * zoom}px;height:${32 * zoom}px"`
   const picture = `<img class="px" src="/after.png" alt="" width="${24 * zoom}" height="${32 * zoom}" draggable="false"/>`
-  const canvas = `<canvas class="pic-cell-marks px" width="24" height="32" style="width:${24 * zoom}px;height:${32 * zoom}px"`
+  const canvas = `<canvas class="pic-cell-marks px" width="${24 * zoom}" height="${32 * zoom}"`
   if (mode === 'split') {
     expect(markup).toContain(`${frame}>${picture}${canvas}`)
   } else {
@@ -135,12 +135,15 @@ it.each([
 })
 
 it('가로 구간과 옛 좌표를 그림의 정확한 칸에 그린다', () => {
-  const context = { clearRect: vi.fn(), fillStyle: '', beginPath: vi.fn(), rect: vi.fn(), fill: vi.fn() }
+  const context = { canvas: { width: 72, height: 96 }, clearRect: vi.fn(), fillStyle: '', beginPath: vi.fn(), rect: vi.fn(), fill: vi.fn() }
   const spans = [...cleanCellSpans('4,6,3,9,6,1,4,7,2'), ...cleanCellSpans([{ x: 7, y: 9 }])]
-  drawCellMarks(context as unknown as CanvasRenderingContext2D, { width: 24, height: 32 }, spans)
-  expect(context.clearRect).toHaveBeenCalledWith(0, 0, 24, 32)
-  expect(context.rect.mock.calls).toEqual([[4, 6, 3, 1], [9, 6, 1, 1], [4, 7, 2, 1], [7, 9, 1, 1]])
-  expect(context.fill).toHaveBeenCalledTimes(1)
+  drawCellMarks(context as unknown as CanvasRenderingContext2D, { width: 24, height: 32 }, spans, 3)
+  expect(context.clearRect).toHaveBeenCalledWith(0, 0, 72, 96)
+  expect(context.rect.mock.calls).toEqual([
+    [12, 18, 9, 1], [27, 18, 3, 1], [12, 21, 6, 1], [21, 27, 3, 1],
+    [12, 20, 9, 1], [27, 20, 3, 1], [12, 23, 6, 1], [21, 29, 3, 1]
+  ])
+  expect(context.fill).toHaveBeenCalledTimes(2)
 })
 
 it.each([
