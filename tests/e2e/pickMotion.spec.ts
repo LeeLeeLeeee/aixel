@@ -207,6 +207,7 @@ FAKE_PLAN='${pose}' exec node "${fake}" "$@"
       await expect(job.getByRole('button', { name: /·/ })).toHaveText(['기준 방향 · 지음', '오른쪽 위 · 지음'])
       await expect(job.getByRole('button', { name: '이어서 짓기' })).toHaveCount(0)
       for (const row of await job.locator('li').all()) await expect(row).toContainText('자세 검토 알림 있음', { timeout: 300_000 })
+      await expect(page.getByRole('region', { name: '할 일' }).getByRole('heading', { name: '걷기에서 고칠 것' })).toBeVisible()
       await shot(page, '03-built-noted')
       expect(await templateMotions()).toBe(1)
       const asset = await openAsset(lib, assetId)

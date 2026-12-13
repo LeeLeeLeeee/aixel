@@ -11,7 +11,7 @@ import { RigQualityCard } from './Cards'
 import type { useCheckSettings } from './CheckSettings'
 import type { StageTraits } from './stageModel'
 import type { StageChecks } from './useStageChecks'
-import { isEnded, workerLabel } from './words'
+import { isEnded, workerLabel, workerScope } from './words'
 
 /**
  * The rig stages' own actions beside the checks: the other model's review (06 부위, 07 방향, 06 자세) or, with it off,
@@ -20,7 +20,7 @@ import { isEnded, workerLabel } from './words'
  */
 export function useRigActions({
   stage, graph, traits, stages, runs, target, pickedWorker, once, busy, going, waiting, checks, checkSettings,
-  setMessage, applyStage, onGraphChanged, onStage, onOpenBody, onEditor = null
+  setMessage, applyStage, onGraphChanged, onStage, onOpenBody, onEditor = null, onPartHover
 }: {
   stage: StageView
   graph: StageGraph
@@ -40,11 +40,13 @@ export function useRigActions({
   onGraphChanged: () => void
   onStage: (stageId: string) => void
   onOpenBody: (id: string, stageId: string) => void
+  onPartHover: (id: string | null) => void
   /** Opens the editor showing the selected hidden part; null when the stage is not editable. */
   onEditor?: ((hiddenPartId: string | null) => void) | null
 }) {
   // U5 뒤 사용성 20: the parts to draw are picked by name; the run still gets their ids.
   const [hiddenParts, setHiddenParts] = useState<string[]>([])
+  const [request, setRequest] = useState<{ job: 'draw-hidden' | 'fix-look'; hash: string; checkId?: string } | null>(null)
   const [passReason, setPassReason] = useState('')
   // 06 자세: the model that drew the poses (the first run, or a later 정한 컷만 다시 or 처음부터 다시) may not review them.
   const posesStage = stage.kindPanel?.panel === 'poses'
@@ -75,7 +77,7 @@ export function useRigActions({
   const poseFinish = stage.kindPanel?.finish?.kind === 'poses' ? stage.kindPanel.finish : null
   const poseLookWhy = rigBusyWhy ?? (!poseFinish || WEAPON_POSES.some((pose) => !poseFinish.poses[pose].grip || !poseFinish.poses[pose].tip)
     ? '네 자세에 잡는 점과 끝점을 모두 찍은 뒤 검토를 요청할 수 있습니다' : null)
-  const drawWhy = rigBusyWhy ?? pickedWorker.why ?? (!partsToDraw.length ? '그릴 부위를 골라 주세요' : partsToDraw.length > 9 ? '한 번에 9개 부위까지 그릴 수 있습니다' : null)
+  const drawWhy = rigBusyWhy ?? (!partsToDraw.length ? '그릴 부위를 골라 주세요' : partsToDraw.length > 9 ? '한 번에 9개 부위까지 그릴 수 있습니다' : null)
   const lookPart = pickedLook?.text.split(' · ')[0] ?? ''
   // M19 (review 5): the AI review is what 「다른 모델의 검토」 and 「방향 그림」 turn off; the app's own checks still run.
   // Read from the asset's setting, not the stage's checksOff: that lists only rows the stage left out, none before a review.
@@ -86,7 +88,10 @@ export function useRigActions({
   const reviewReadWhy = reviewKey && !checkSettings.view
     ? checkSettings.error ? `검사 설정을 읽지 못해 요청하지 않습니다: ${checkSettings.error}` : '검사 설정 읽는 중입니다…' : null
   const reviewWhy = rigBusyWhy ?? reviewOffWhy ?? reviewReadWhy
-  const fixWhy = rigBusyWhy ?? reviewOffWhy ?? pickedWorker.why
+  const fixWhy = rigBusyWhy ?? reviewOffWhy ?? reviewReadWhy
+  const currentRequest = request && request.hash === stage.draft?.documentHash
+    && (request.job === 'draw-hidden' || pickedLook?.id === request.checkId && !reviewOffWhy) ? request : null
+  const requestWhy = pickedWorker.why ?? (currentRequest?.job === 'draw-hidden' ? drawWhy : fixWhy)
   // M19c review 1: 07 has no 다시 검사, so with its AI review off the review's place runs the app's own direction checks
   // (size, floor, palette) without a model.
   const directionRecheck = traits.directions && reviewOffWhy !== null
@@ -136,15 +141,20 @@ export function useRigActions({
     })
   }
   const runRigJob = async (rig: RigRunJob): Promise<void> => {
-    if (!stage.draft || pickedWorker.why) return
+    if (!stage.draft || requestWhy) return
     const seenDraftHash = stage.draft.documentHash
     await once(async () => {
       saveTool(pickedTool)
       const started = await window.aixelRuns.startRun({
         target, task: { kind: 'stage', rig }, worker: { type: 'cli', choice: pickedWorker.choice }, seenDraftHash
       })
+      if (started.ok) setRequest(null)
       setMessage(started.ok ? started.message : started.error)
     })
+  }
+  const chooseRequest = (job: 'draw-hidden' | 'fix-look'): void => {
+    if (!stage.draft) return
+    setRequest({ job, hash: stage.draft.documentHash, checkId: pickedLook?.id })
   }
   // W56b: 05's 「무기」 row (only on a character with a held item or one named in the request) and its one button.
   const weaponRow = traits.joints && stage.draft ? stage.checks?.checks.find(({ id }) => id === 'weapon') ?? null : null
@@ -219,11 +229,21 @@ export function useRigActions({
         <section className="card rig-actions">
           <div className="field-label" id="hidden-parts">가려진 곳을 그릴 부위</div>
           <div className="pill-row hidden-parts" role="group" aria-labelledby="hidden-parts">
-            {(stage.partIds ?? []).map((id) => <button key={id} type="button" className="pill" aria-pressed={hiddenParts.includes(id)}
-              onClick={() => setHiddenParts((list) => list.includes(id) ? list.filter((item) => item !== id) : [...list, id])}>{partLabel(id)}</button>)}
+            {(stage.partIds ?? []).map((id) => {
+              const color = stage.partGuide?.find((part) => part.id === id)?.color
+              return (
+                <button key={id} type="button" className="pill" aria-pressed={hiddenParts.includes(id)}
+                  onPointerEnter={() => onPartHover(id)} onPointerLeave={() => onPartHover(null)}
+                  onFocus={() => onPartHover(id)} onBlur={() => onPartHover(null)}
+                  onClick={() => setHiddenParts((list) => list.includes(id) ? list.filter((item) => item !== id) : [...list, id])}>
+                  {color ? <span aria-hidden="true" className="part-guide-dot" style={{ backgroundColor: color }} /> : null}
+                  {partLabel(id)}
+                </button>
+              )
+            })}
           </div>
           <button type="button" className="btn btn-sm" disabled={drawWhy !== null}
-            onClick={() => void runRigJob({ job: 'draw-hidden', parts: partsToDraw })}>가려진 곳 그리기</button>
+            aria-pressed={currentRequest?.job === 'draw-hidden'} onClick={() => chooseRequest('draw-hidden')}>가려진 곳 그리기</button>
           <p className="hint">{drawWhy ?? `부위 ${partsToDraw.length}개의 가려진 곳을 AI가 이어 그립니다`}</p>
           {/* W66 T2-b: the stage picture shows the parts together, so a hidden range is seen in the editor's 가려진 곳 보기. */}
           {onEditor ? (
@@ -234,13 +254,28 @@ export function useRigActions({
           {pickedLook ? (
             <>
               <button type="button" className="btn btn-sm" disabled={fixWhy !== null}
-                onClick={() => void runRigJob({ job: 'fix-look', parts: [lookPart] })}>이 부위만 다시</button>
+                aria-pressed={currentRequest?.job === 'fix-look'} onClick={() => chooseRequest('fix-look')}>이 부위만 다시</button>
               <p className="hint">{fixWhy ?? `「${partLabel(lookPart)}」 부위만 AI가 다시 그립니다`}</p>
               <label htmlFor="pass-rig-look">지적을 넘어가는 까닭</label>
               <input id="pass-rig-look" value={passReason} maxLength={400} onChange={(event) => setPassReason(event.target.value)} />
               <button type="button" className="btn btn-sm" disabled={passWhy !== null} onClick={() => void passLook()}>넘기기</button>
               <p className="hint">{passWhy ?? '지적과 까닭을 기록하고 넘어갑니다'}</p>
             </>
+          ) : null}
+          {currentRequest ? (
+            <fieldset aria-label="부위 AI 요청 확인">
+              <legend>{currentRequest.job === 'draw-hidden' ? '가려진 곳 그리기' : '검토 지적 고치기'} 요청 확인</legend>
+              <p className="hint">{(currentRequest.job === 'draw-hidden' ? partsToDraw : [lookPart]).map(partLabel).join(', ')}</p>
+              <RunChoiceFields pick={pickedWorker} />
+              <p className="hint">{workerScope({ type: 'cli', choice: pickedWorker.choice })}</p>
+              <div className="run-actions">
+                <button type="button" className="btn" disabled={requestWhy !== null}
+                  onClick={() => void runRigJob({ job: currentRequest.job, parts: currentRequest.job === 'draw-hidden' ? partsToDraw : [lookPart] })}>
+                  {workerLabel({ type: 'cli', choice: pickedWorker.choice })}에 요청 보내기
+                </button>
+              </div>
+              {requestWhy ? <p className="hint hint-warn">{requestWhy}</p> : null}
+            </fieldset>
           ) : null}
         </section>
       ) : null}
@@ -265,7 +300,10 @@ export function useRigActions({
     busyWhy: rigBusyWhy,
     jointsRun, jointsWhy, runJoints,
     /** Picking another check row starts the 넘기기 reason again. */
-    clearPass: () => setPassReason(''),
+    clearPass: () => {
+      setPassReason('')
+      setRequest((previous) => previous?.job === 'fix-look' ? null : previous)
+    },
     cards
   }
 }

@@ -80,12 +80,16 @@ export function MotionScreen(props: Props): React.JSX.Element {
   const { root, assetId, stageId, assetName, onLibrary, onBase, onOpen, onStage, onOpenDoc } = props
   const runs = useAssetRuns(root, assetId)
   const [list, setList] = useState<MotionList | null>(null)
+  const [activeBuildName, setActiveBuildName] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [revision, setRevision] = useState(0)
   const focus = useFocusCount()
   const refresh = (): void => setRevision((value) => value + 1)
   const next = useMotionNext({ root, assetId, runs, list, stageId, onOpen, onChanged: refresh })
-  const todos = useCharacterTodos({ root, assetId, current: stageId, runs, revision })
+  const activeBuild = !stageId && list?.pick?.jobs.find(({ name }) => name === activeBuildName)
+  const openMotion = list?.motions.find((motion) => motion.stageId === stageId)
+  const hereName = openMotion ? motionName(openMotion) : activeBuild ? activeBuild.name : null
+  const todos = useCharacterTodos({ root, assetId, current: stageId ?? (activeBuild ? activeBuild.stages.map(({ stageId }) => stageId) : null), runs, revision })
   // p2b 4: the cut plan's main button is the screen's orange one while it shows; the to-do buttons stay plain.
   const [planShown, setPlanShown] = useState(false)
   useEffect(() => {
@@ -122,7 +126,7 @@ export function MotionScreen(props: Props): React.JSX.Element {
           ) : list ? (
             <>
               {list.pick ? <MotionPicker root={root} assetId={assetId} pick={list.pick} motions={list.motions} runs={runs}
-                onStage={onStage} onOpen={onOpen} onOpenDoc={onOpenDoc} onChanged={refresh} />
+                onStage={onStage} onOpen={onOpen} onOpenDoc={onOpenDoc} onChanged={refresh} onActiveBuild={setActiveBuildName} />
                 : list.models ? <ModelMotion models={list.models} motions={list.motions} onAddModel={onBase} onAddBody={() => onStage(RIG_STAGES[1])} onCreate={async (request) => {
                   const created = await window.aixelMotions.fromModel({ root, assetId }, request)
                   onOpen(created.stageId)
@@ -136,6 +140,7 @@ export function MotionScreen(props: Props): React.JSX.Element {
           ) : error ? null : <p className="hint">동작을 읽는 중입니다…</p>}
         </div>
         <CharacterTodos todos={todos} runs={runs} onOpen={props.onTodo}
+          hereTitle={hereName ? `${hereName}에서 고칠 것` : undefined}
           next={next?.node} nextPrimary={!!next?.primary || (stageId !== null && planShown)} doneWords={stageId === null ? PICK_TODO_WORDS : undefined} />
       </div>
     </div>

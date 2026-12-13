@@ -7,8 +7,10 @@ import { createLibrary, type Library } from '../../src/core/library'
 import { actLibraryDoc, openLibraryDoc, startMotion } from '../../src/core/mannequinLibrary'
 import { registerBuiltinMethods } from '../../src/core/methods'
 import { paintDocumentFromPng } from '../../src/core/methods/paint/tiles'
+import type { CellsChange } from '../../src/core/methods/pixel/cells'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { guideImage, initialFit, mannequinLayer } from '../../src/core/methods/pixel/mannequin'
+import { setJoints } from '../../src/core/methods/pixel/rigChanges'
 import { blankImage, encodePng, setPixel } from '../../src/core/png'
 import { documentHash, StageStore } from '../../src/core/stage'
 import { acceptPixelStage, confirmStage, createCharacter, openStage, prepareStageRun, runPixelStage } from '../../src/core/stages'
@@ -18,6 +20,7 @@ import { readMotion, readRigMotionChecks, recordMotionReview, recordRigMotionChe
 import { pixelDocument } from '../../src/core/stages/pictures'
 import { MANNEQUIN_STAGE } from '../../src/shared/mannequin'
 import type { PaintDocument, PaintStageId } from '../../src/shared/paint'
+import { partLabel } from '../../src/shared/partNames'
 import type { AixelRunsApi } from '../../src/shared/runs'
 import type { AixelStagesApi } from '../../src/shared/stages'
 
@@ -140,6 +143,7 @@ test('C 검사 설정 · 그림 가장자리, 부위 검토, 모형 동작', asy
       const page = await app.firstWindow()
       page.setDefaultTimeout(10_000)
       await page.setViewportSize({ width: 1440, height: 900 })
+      await page.evaluate(() => localStorage.setItem('aixel.runTool', 'codex'))
       const btn = (name: string | RegExp) => page.getByRole('button', { name, exact: typeof name === 'string' })
       const partsStage = page.locator('button.strip-box[title^="부위"]')
       const summary = page.locator('.asset-checks > summary')
@@ -170,9 +174,31 @@ test('C 검사 설정 · 그림 가장자리, 부위 검토, 모형 동작', asy
         await expect(page.getByText('크기 맞춤에서 그림이 가장자리에 닿음', { exact: true })).toBeVisible()
       })
 
-      await test.step('부위 검토를 끄면 지난 지적을 숨기고 검토와 수정 요청을 막는다', async () => {
+      await test.step('손질의 한 칸을 나란히 보기와 겹쳐 보기에서 표시한다', async () => {
+        const touch = new StageStore<PixelDocument>(asset, '04-touch')
+        const { document } = await touch.readDraft()
+        const edit: CellsChange = {
+          type: 'cells', layerId: document.layers[0].id, frameId: document.frames[0].id,
+          cells: [{ x: 0, y: 0, before: null, after: document.palette[0].slice(0, 7) }]
+        }
+        await touch.saveEdit({ author: 'human', baseHash: documentHash(document), changes: [edit] })
         await btn('라이브러리').click()
         await btn(CHARACTER_NAME).click()
+        await page.locator('button.strip-box[title="손질"]').click()
+        await btn('나란히').click()
+        await expect(page.locator('.pic-summary')).toContainText('다른 칸 1개')
+        const show = btn('다른 칸 보기')
+        const marks = page.locator('canvas.pic-cell-marks')
+        await show.click()
+        await expect(marks).toBeVisible()
+        await btn('겹쳐 보기').click()
+        await expect(show).toHaveAttribute('aria-pressed', 'true')
+        await expect(marks).toBeVisible()
+        await show.click()
+        await expect(marks).toHaveCount(0)
+      })
+
+      await test.step('부위 검토를 끄면 지난 지적을 숨기고 검토와 수정 요청을 막는다', async () => {
         await partsStage.click()
         const review = btn(/^부위 검토 요청/)
         await expect(review).toBeEnabled()
@@ -182,10 +208,33 @@ test('C 검사 설정 · 그림 가장자리, 부위 검토, 모형 동작', asy
         await lookRow.click()
         const retry = btn('이 부위만 다시')
         await expect(retry).toBeVisible()
+        const runCount = () => page.evaluate(async ({ root, assetId }) => {
+          const { aixelRuns } = globalThis as unknown as { aixelRuns: AixelRunsApi }
+          return (await aixelRuns.assetRuns(root, assetId)).length
+        }, assetTarget)
+        const before = await runCount()
+        const hiddenParts = page.getByRole('group', { name: '가려진 곳을 그릴 부위' })
+        const guide = (await openStage(rigTarget)).partGuide!.find(({ spans }) => spans.length)!
+        const name = partLabel(guide.id)
+        const part = hiddenParts.getByRole('button', { name, exact: true })
+        await expect(part.locator('.part-guide-dot')).toBeVisible()
+        await part.hover()
+        const highlight = page.locator('.part-guide-overlay path')
+        await expect(highlight).toHaveAttribute('fill', guide.color)
+        await part.click()
+        await btn('가려진 곳 그리기').click()
+        const request = page.getByRole('group', { name: '부위 AI 요청 확인' })
+        await expect(request).toContainText(name)
+        await expect(request.getByRole('button', { name: /에 요청 보내기/ })).toBeVisible()
+        expect(await runCount()).toBe(before)
+        await retry.click()
+        await expect(request).toContainText('검토 지적 고치기')
+        expect(await runCount()).toBe(before)
         await turnOff(/^부위 검토/)
         await expect(review).toBeDisabled()
         await expect(retry).toHaveCount(0)
         await expect(lookRow).toHaveCount(0)
+        await expect(request).toHaveCount(0)
         await expect(btn('다시 검사')).toBeVisible()
 
         const attempt = await page.evaluate(async ({ target, partId, seenDraftHash }) => {
@@ -200,6 +249,11 @@ test('C 검사 설정 · 그림 가장자리, 부위 검토, 모형 동작', asy
         expect(attempt.check).toMatchObject({ ok: false, error: '다른 모델의 검토 꺼 둠', run: null })
         expect(attempt.fix).toMatchObject({ ok: false, error: '다른 모델의 검토 꺼 둠', run: null })
         expect(attempt.runsAfter).toBe(attempt.runsBefore)
+
+        await btn('가려진 곳 그리기').click()
+        expect(await runCount()).toBe(before)
+        await request.getByRole('button', { name: /^Codex에 요청 보내기$/ }).click()
+        await expect.poll(runCount).toBe(before + 1)
       })
 
       await test.step('동작에서 몸 중심 알림을 숨기고 확정한 판에 설정을 남긴다', async () => {
@@ -233,6 +287,30 @@ test('C 검사 설정 · 그림 가장자리, 부위 검토, 모형 동작', asy
         expect(await readRigMotionChecks(motion, doc, source, [])).toEqual([
           expect.objectContaining({ check: 'plan', recheck: true, notice: true })
         ])
+      })
+
+      await test.step('관절 끝 이동과 뒤 단계가 사용한 판을 표시한다', async () => {
+        const joints = new StageStore<PixelDocument>(asset, '05-joints')
+        const { document } = await joints.readDraft()
+        const rig = document.layers.find((layer) => layer.kind === 'rig-part')!
+        const [id, { end }] = Object.entries(rig.skeleton!.ik)[0]
+        const changes = setJoints(document, rig.id, { ends: { [id]: { before: end, after: { x: end.x + 1, y: end.y } } } })
+        await joints.saveEdit({ author: 'human', baseHash: documentHash(document), changes })
+        await btn(CHARACTER_NAME).click()
+        await page.locator('button.strip-box[title="관절"]').click()
+        await expect(page.locator('.pic-summary')).toContainText('옮긴 관절 1개')
+        await btn('나란히').click()
+        await expect(page.locator('.joint-was')).toHaveCount(1)
+        await expect(page.locator('.joint-moved')).toHaveCount(1)
+
+        await new StageStore<PixelDocument>(asset, '04-touch').commitVersion('human')
+        await page.locator('button.strip-box[title="손질"]').click()
+        const todos = page.getByRole('region', { name: '할 일' })
+        await expect(todos).toContainText('모형 1판의 기준은 손질 1판(새 판은 2판)입니다')
+        await expect(todos).toContainText('앱이 모형과 관절 단계의 새 판을 만들고 바로 확정합니다')
+        await expect(todos).toContainText('부위는 앱이 작업본을 만들면 그림을 확인하고 직접 확정합니다')
+        await page.locator('button.strip-box[title="관절"]').click()
+        await expect(page.getByText('여기서 다시 시작하면 관절 단계만 다시 시작합니다.', { exact: false })).toBeVisible()
       })
     } finally {
       await app.close()

@@ -36,8 +36,9 @@ import { finishEdit, finishProblem } from '../kinds/finishChanges'
 import { propCanvasShift, propCanvasView, shiftedPropFinish } from '../kinds/propCanvas'
 import { effectFrameCount, effectFramesCheck, finishRunCheck, finishValuesCheck, kindPanelView, posesPointsCheck, readKindRequest, readTileRequest, stageGraph, type KindArtifacts } from './kinds'
 import { body, changedCells, directionPictures, FRAME_SHEET_STAGES, frameSheet, pixelDocument, pngUrl, preview, reference, sheetPreview } from './pictures'
-import { jointSnapshot, rigStagePicture } from '../methods/pixel/rigOverlay'
+import { jointSnapshot, rigPartPicture } from '../methods/pixel/rigOverlay'
 import { directionCheckWords, DIRECTIONS_STAGE, partsStageDirection, type Direction } from '../../shared/rig'
+import { countPartEdits } from './partEdits'
 import { BROKEN_PARTS_CHECK, rigCheck } from './rigStages'
 import { stageCheckRule } from './stageCheckTable'
 import { partNamesIn } from '../methods/pixel/rigNames'
@@ -767,12 +768,30 @@ async function viewUnheld(ctx: StageContext): Promise<StageView> {
   const sheet = FRAME_SHEET_STAGES.includes(ctx.id)
   // 2판 2-1: 06 부위 shows its part colours on the picture. W66 리뷰 10: 05 관절 sends its joints (`rig`) for the
   // screen to draw over the picture as a 관절 run's result is drawn, so the picture itself stays plain.
-  const rigShow = ctx.id === PARTS ? 'parts' : null
+  const method = { blobs: ctx.asset.blobs }
+  const partPicture = ctx.id === PARTS && subject ? await rigPartPicture(subject, method, true) : null
+  const partEdits = ctx.id === PARTS && subject ? {
+    draft: null as Awaited<ReturnType<typeof countPartEdits>>,
+    versions: {} as NonNullable<StageView['partEdits']>['versions']
+  } : undefined
+  if (partEdits && subject) {
+    const pinned = origin?.startedFrom
+    let base = pinned?.stageId === PARTS ? (await readPinned(ctx.asset, pinned)).document : null
+    if (!base && ready?.history.done.length) {
+      for await (const doc of stage.earlierDocuments(ready)) base = doc
+    }
+    if (base) partEdits.draft = await countPartEdits(base, subject, method)
+    await Promise.all(versions.slice(-3).map(async (version) => {
+      if (version.documentHash === (hash ?? latest?.documentHash)) return
+      const counts = await countPartEdits(version.document, subject, method)
+      if (counts) partEdits.versions[version.version] = counts
+    }))
+  }
   const jointRig = (doc: PixelDocument) => ctx.id === JOINTS ? { rig: jointSnapshot(doc) } : {}
   const picture = async (doc: PixelDocument): Promise<string> => {
-    if (sheet) return sheetPreview(doc, { blobs: ctx.asset.blobs })
-    const shown = rigShow ? await rigStagePicture(doc, { blobs: ctx.asset.blobs }, rigShow) : null
-    return shown ? pngUrl(encodePng(shown)) : preview(ctx.asset, doc)
+    if (sheet) return sheetPreview(doc, method)
+    const shown = doc === subject ? partPicture : ctx.id === PARTS ? await rigPartPicture(doc, method, false) : null
+    return shown ? pngUrl(encodePng(shown.image)) : preview(ctx.asset, doc)
   }
   const directionPics = ctx.id === DIRECTIONS_STAGE && subject
     ? await directionPictures(ctx.asset, subject, setupRef ? (await readPinned(ctx.asset, setupRef)).document : null) : null
@@ -800,6 +819,8 @@ async function viewUnheld(ctx: StageContext): Promise<StageView> {
     finish: await finishPreviewFor(ctx.asset, ctx.id, subject ?? null),
     directionPictures: directionPics,
     ...sheet ? { frameSheet: subject ? frameSheet(subject) : null } : {},
+    ...(partPicture ? { partGuide: partPicture.guide } : {}),
+    ...(partEdits ? { partEdits } : {}),
     // Only the parts a hidden-part run accepts (runs.ts refuses effect parts).
     checksOff: artifacts.offRows ?? [],
     ...ctx.id === PARTS ? { partIds: subject ? subject.layers.flatMap((layer) => layer.kind === 'rig-part' ? layer.parts.flatMap(({ id, role }) => role === 'fx' ? [] : [id]) : []) : [] } : {},

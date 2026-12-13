@@ -14,6 +14,7 @@ export interface Mark {
   width?: number
   height?: number
   spans?: CleanCellSpan[]
+  outline?: boolean
   /** Short words beside the square (`1 살펴볼 곳`, `A 눈`), or null for a bare square. */
   label: string | null
   strong: boolean
@@ -78,12 +79,24 @@ function Layer({ src, size, box, marks, children, style, oneToOne, sharedScale, 
 
 type PictureSize = { width: number; height: number }
 
-export function drawCellMarks(context: CanvasRenderingContext2D, size: PictureSize, spans: CleanCellSpan[], scale: number): void {
+export function drawCellMarks(context: CanvasRenderingContext2D, size: PictureSize, spans: CleanCellSpan[], scale: number, outline = false): void {
   const { width, height } = context.canvas
   const dark = 'rgba(0, 0, 0, 0.8)'
   const light = 'rgba(255, 255, 255, 0.8)'
   context.clearRect(0, 0, width, height)
   if (scale > 2) {
+    if (outline) {
+      context.lineWidth = 1
+      for (const span of spans) {
+        const x = span.x * scale + 0.5
+        const y = span.y * scale + 0.5
+        context.strokeStyle = dark
+        context.strokeRect(x, y, span.width * scale - 1, scale - 1)
+        context.fillStyle = light
+        context.fillRect(x + 0.5, y + scale - 1.5, span.width * scale - 2, 1)
+      }
+      return
+    }
     const edge = scale >= 4 ? 2 : 1
     for (const [offset, color] of [[0, dark], [scale - edge, light]] as const) {
       context.fillStyle = color
@@ -122,15 +135,15 @@ export function drawCellMarks(context: CanvasRenderingContext2D, size: PictureSi
   context.fill()
 }
 
-function CellMarks({ spans, size: { width, height }, scale }: { spans: CleanCellSpan[]; size: PictureSize; scale: number }): React.JSX.Element {
+function CellMarks({ spans, size: { width, height }, scale, outline }: { spans: CleanCellSpan[]; size: PictureSize; scale: number; outline?: boolean }): React.JSX.Element {
   const ref = useRef<HTMLCanvasElement>(null)
   const minSize = scale < 2 ? 3 : 2
   const displayWidth = Math.max(minSize, Math.round(width * scale))
   const displayHeight = Math.max(minSize, Math.round(height * scale))
   useEffect(() => {
     const context = ref.current?.getContext('2d')
-    if (context) drawCellMarks(context, { width, height }, spans, scale)
-  }, [width, height, scale, spans])
+    if (context) drawCellMarks(context, { width, height }, spans, scale, outline)
+  }, [width, height, scale, spans, outline])
   return <canvas ref={ref} className="pic-cell-marks px" width={displayWidth} height={displayHeight} aria-hidden="true" />
 }
 
@@ -141,7 +154,7 @@ function MarkBox({ mark, size, scale }: { mark: Mark; size: PictureSize; scale: 
   const top = (mark.cell.y + (mark.height ?? 1) / 2) * scale - height / 2
   return (
     <>
-      {mark.spans ? <CellMarks spans={mark.spans} size={size} scale={scale} /> : (
+      {mark.spans ? <CellMarks spans={mark.spans} size={size} scale={scale} outline={mark.outline} /> : (
         <span className={mark.strong ? 'pic-mark pic-mark-strong' : 'pic-mark'} style={{ left: left - 2, top: top - 2, width: width + 4, height: height + 4 }} />
       )}
       {mark.label ? (
