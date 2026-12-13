@@ -131,6 +131,12 @@ export interface RigShape {
   angle?: number | null
   /** M5. Changed by hand (or an AI tool) after it was built: a rebuild never replaces it. */
   touched?: boolean
+  /**
+   * W70b: how far the picture moved inside this shape when the shape grew on its top or left (외곽선 그리기, 칸
+   * 옮기기), summed. Every cut's place moved back by as much then; a cut put back from before moves by the difference.
+   * Moving a point (pivot, anchors) never changes it.
+   */
+  grown?: Point
   /** M5. Hidden-cell completion. Only on setup shapes of body parts. */
   hidden?: HiddenFill
   /**
@@ -584,6 +590,7 @@ function parseRigShape(raw: Record<string, unknown>, partId: string, at: string)
   if (raw.anchors !== undefined) shape.anchors = pointRecord(raw.anchors, `${at}.anchors`)
   if (raw.angle !== undefined) shape.angle = raw.angle === null ? null : asNumber(raw.angle, `${at}.angle`)
   if (raw.touched !== undefined) shape.touched = asBool(raw.touched, `${at}.touched`)
+  if (raw.grown !== undefined) shape.grown = point(raw.grown, `${at}.grown`)
   if (raw.hidden !== undefined) {
     const hidden = asRecord(raw.hidden, `${at}.hidden`)
     const state = (['open', 'rule', 'drawn', 'hand'] as const).find((s) => s === hidden.state)

@@ -41,6 +41,7 @@ const runsApi: AixelRunsApi = {
   retryRun: (runId) => ipcRenderer.invoke(RUN_IPC.retry, runId) as Promise<RunActResult<AnyRunView>>,
   cancelRun: (runId) => ipcRenderer.invoke(RUN_IPC.cancel, runId) as Promise<RunActResult<AnyRunView>>,
   runResult: (runId) => ipcRenderer.invoke(RUN_IPC.result, runId) as Promise<{ ok: true; result: RunResult | null } | { ok: false; error: string }>,
+  previewCleanup: (request) => ipcRenderer.invoke(RUN_IPC.cleanupPreview, request),
   acceptRun: (request) => ipcRenderer.invoke(RUN_IPC.accept, request) as Promise<RunAcceptResult>,
   discardRun: (runId) => ipcRenderer.invoke(RUN_IPC.discard, runId) as Promise<RunActResult>,
   runQueue: (root) => ipcRenderer.invoke(RUN_IPC.queue, root) as Promise<RunQueueView>,

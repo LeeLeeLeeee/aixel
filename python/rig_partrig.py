@@ -319,11 +319,23 @@ def inspect(root, out, scratch, args):
     placed = args.get("placedCuts", [])
     request = {**pose_request(args, source), **earlier_pictures(args, root),
                "placedCuts": placed, "preserveTurnFill": bool(placed) and args.get("outline", "darkest") == "darkest"}
+    request["profile"] = args.get("profile", "repaint")
+    generated = request["profile"] == "generated"
+    if generated and "poseFrames" in args:
+        guides = args["poseFrames"]
+        if not isinstance(guides, list) or any(not isinstance(file, str) for file in guides):
+            raise ValueError("검사할 자세 그림 목록을 확인해 주세요.")
+        request["poseFrames"] = [str(root / file) for file in guides]
     rig_ops.rigbuild(request, source, built, known=known)
-    native = outline_rules.Rig(built, pristine=True)
-    inspect_outline = "drawn.outline" not in request["skip"]
-    registered = (outline_rules.registered_faults(native), native.drawn_joints) if inspect_outline and request["outline"] == "darkest" else None
-    motion = native.motion
+    inspect_outline = not generated and "drawn.outline" not in request["skip"]
+    registered = None
+    if generated:
+        motion = read_json(built / "motion.json")
+    else:
+        native = outline_rules.Rig(built, pristine=True)
+        motion = native.motion
+        if inspect_outline and request["outline"] == "darkest":
+            registered = outline_rules.registered_faults(native), native.drawn_joints
     bases = {layer["part"]: layer["base_variant"] for layer in header["layers"]}
     placements = read_json(root / "draft-placements.json")
     if len(placements) != len(motion["frames"]):
@@ -336,8 +348,8 @@ def inspect(root, out, scratch, args):
     for frame, parts in zip(motion["frames"], placements):
         frame["parts"] = parts
     write_json(built / "motion.json", motion)
-    images = [pixel.load_rgba(root / file) for file in args["frames"]]
     if inspect_outline:
+        images = [pixel.load_rgba(root / file) for file in args["frames"]]
         result = outline_rules.check(built, request["outline"], images=images, registered=registered)
         write_json(built / "outline-check.json", result)
     rig_ops.rigplan({**request, "frames": [str(root / file) for file in args["frames"]]}, source, out, built=built)

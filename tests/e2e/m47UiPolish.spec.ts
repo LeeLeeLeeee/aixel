@@ -190,6 +190,8 @@ test('M47 6: 편집기 「뒤 컷 겹쳐 보기」, 마지막 컷에서는 없�
     await next.click()
     await expect(next).toContainText('켬')
     await expect(page.getByRole('slider').first()).toBeVisible()
+    // W70b 30번: the wash says which cut it is.
+    await expect(page.locator('.ed-onion-key')).toHaveText('뒤 컷 파랑')
     await page.keyboard.press('.')
     await expect(page.locator('.ed-cut-chip')).toContainText('컷 2')
     await page.keyboard.press('.')

@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react'
-import { RUN_TOOL_LABELS, type OverlapCell, type RunLog, type RunResult, type RunView, type RunWorker } from '../../shared/runs'
+import { useEffect, useId, useState } from 'react'
+import { RUN_TOOL_LABELS, type CleanCellSpan, type CleanupOption, type CleanupOverrides, type CleanupReview, type OverlapCell, type RunLog, type RunResult, type RunView, type RunWorker } from '../../shared/runs'
 import { MANNEQUIN_STAGE } from '../../shared/mannequin'
 import { checkStateWord, type CheckReport, type StageCheck, type StageView, type UpstreamChange } from '../../shared/stages'
 import type { CheckOffRow } from '../../shared/checkSettings'
@@ -8,7 +8,7 @@ import { wordJosa } from '../../shared/korean'
 import { RunLoginHelp } from '../common/RunLoginHelp'
 import { Crop } from './Picture'
 import { StateChip } from './StateChip'
-import type { CleanRule } from './stageModel'
+import { CLEANUP_RULE_LABELS, type CleanRule, type CleanupFocus, type cleanupGroups } from './stageModel'
 import { cellKey, CHIP_WORDS, elapsedText, frameTimeChange, josa, marksPoints, poseCuts, queueWaitText, ro, takesCuts, type RedoForm, type RedoKind } from './words'
 import { cutBase, groupCuts, type CutRow } from './cutChecks'
 
@@ -200,17 +200,18 @@ export function ChecksCard({ stage, selected, onSelect, recheck, folded = false,
   )
 }
 
-export function CleanRulesCard({ rules, selected, onSelect, waiting, firstRun, skippable }: {
+export function CleanRulesCard({ rules, selected, onSelect, waiting, firstRun, skippable, candidateReview = false }: {
   rules: CleanRule[]
   selected: CleanRule | null
   onSelect: (key: string | null) => void
   waiting: boolean
   firstRun: boolean
   skippable: boolean
+  candidateReview?: boolean
 }): React.JSX.Element {
   const skip = skippable ? '「정리 없이 넘기기」를 누르면 픽셀 판을 그대로 씁니다.' : ''
   const recalculate = firstRun ? '「실행」을 눌러 다시 계산합니다.' : '「정리 다시 계산 · 바로 실행」을 누릅니다.'
-  const advice = selected?.setting
+  const advice = candidateReview ? '미리보기에서 실제로 바뀐 칸입니다. 고침을 바꾸려면 정리 후보에서 다시 고릅니다.' : selected?.setting
     ? `이 고침 때문에 그림이 나빠졌으면 검사 설정에서 「${selected.setting}」${wordJosa(selected.setting, '을', '를')} 끕니다. ${waiting ? '「버리기」를 누른 뒤 ' : ''}${recalculate} ${skip}`
     : selected ? `정리 중 바뀐 드문 색을 원래 색으로 되돌렸습니다. ${skip}`
     : '규칙을 고르면 바뀐 칸과 이 고침을 피하는 방법을 볼 수 있습니다.'
@@ -227,6 +228,142 @@ export function CleanRulesCard({ rules, selected, onSelect, waiting, firstRun, s
         {selected ? `${selected.cells.length ? '그림에 표시 중' : '고른 규칙'}: ${selected.label} ${selected.count.toLocaleString()}칸` : '고른 규칙 없음'}
       </p>
       <p className="hint clean-rule-hint">{selected && !selected.cells.length ? '이 실행에는 칸 위치가 저장되지 않았습니다. ' : ''}{advice}</p>
+    </section>
+  )
+}
+
+function cleanupChoiceText(option: CleanupOption): string {
+  return `${CLEANUP_RULE_LABELS[option.rule]} · ${option.color ? `${option.color} 색으로 바꿈` : '지움'}`
+}
+
+export function CleanupReviewCard({ review, groups, gaps, focus, onFocus, busy, error, onPreview, onOpenRedo }: {
+  review: CleanupReview
+  groups: ReturnType<typeof cleanupGroups>
+  gaps: CleanCellSpan[][]
+  focus: CleanupFocus | null
+  onFocus: (focus: CleanupFocus) => void
+  busy: boolean
+  error: string | null
+  onPreview: (overrides: CleanupOverrides) => void
+  onOpenRedo: () => void
+}): React.JSX.Element {
+  const { plan, ai, selection, overrides } = review
+  const primaryDescriptionId = useId()
+  const [group, setGroup] = useState<CleanupOption['rule'] | null>(null)
+  const shown = groups.find(({ rule }) => rule === group) ?? groups[0]
+  const picked = shown?.entries.find(({ candidate }) => focus?.kind === 'candidate' && candidate.id === focus.id)
+  const candidate = picked?.candidate
+  const recommendation = candidate ? ai.recommendations[candidate.id] : null
+  const current = candidate?.options.find(({ id }) => id === selection.options[candidate.id])
+  const recommended = candidate?.options.find(({ id }) => id === recommendation?.optionId)
+  const [primary, ...alternatives] = candidate?.options ?? []
+  const choose = (option: string | null | undefined): void => {
+    if (!candidate) return
+    const options = { ...overrides.options }
+    if (option === undefined) delete options[candidate.id]
+    else options[candidate.id] = option
+    onPreview({ ...overrides, options })
+  }
+  return (
+    <section className="card cleanup-review" aria-label="정리 후보">
+      <h3>정리 후보 {plan.candidates.length.toLocaleString()}개</h3>
+      {plan.outline ? (
+        <div className="cleanup-outline">
+          <div className="run-actions">
+            {([['외곽선 후보 색', plan.outline.color], ['가장 어두운 색', plan.outline.darkest]] as const).map(([label, color]) => (
+              <button key={label} type="button" className="btn btn-sm cleanup-swatch"
+                aria-pressed={focus?.kind === 'color' && focus.color === color} onClick={() => onFocus({ kind: 'color', color })}>
+                <span style={{ backgroundColor: color }} aria-hidden="true" />{label} {color}
+              </button>
+            ))}
+          </div>
+          <label className="cleanup-toggle">
+            <input type="checkbox" checked={selection.outline} disabled={busy} onChange={(e) => onPreview({ ...overrides, outline: e.target.checked })} />
+            이 색 쓰기
+          </label>
+          {ai.outline ? <p className="hint">AI 추천 · {ai.outline.use ? '이 색 쓰기' : '이 색 보류'} · {ai.outline.reason}</p> : null}
+          {!selection.outline ? <p className="hint">이 색이 필요한 고침은 잠겨 있습니다.</p> : null}
+        </div>
+      ) : null}
+      {shown ? (
+        <>
+          <div className="run-actions" role="group" aria-label="후보 규칙">
+            {groups.map(({ rule, label, entries }) => (
+              <button key={rule} type="button" className="btn btn-sm" aria-pressed={shown.rule === rule}
+                onClick={() => { setGroup(rule); onFocus({ kind: 'rule', rule }) }}>
+                {label} {entries.length.toLocaleString()}개
+              </button>
+            ))}
+          </div>
+          {Object.keys(selection.options).length === 0 ? (
+            <p className="hint">지금은 모든 후보가 그대로입니다. 고르지 않고 받아들여도 됩니다.</p>
+          ) : null}
+          <p className="hint">AI 판단을 받으려면 「다시 요청」에서 「AI 판단 받기」를 고르고 「정리 다시 계산」을 누릅니다.</p>
+          <div className="run-actions">
+            <button type="button" className="btn btn-sm" onClick={onOpenRedo}>다시 요청으로 이동</button>
+          </div>
+          <div className="cleanup-candidate-list" role="group" aria-label={`${shown.label} 후보`}>
+            {shown.entries.map(({ candidate, number }) => (
+              <button key={candidate.id} type="button" className="btn btn-sm" aria-pressed={candidate.id === picked?.candidate.id}
+                onClick={() => onFocus({ kind: 'candidate', id: candidate.id })}>
+                후보 {number}
+              </button>
+            ))}
+          </div>
+          {picked && candidate && primary ? (
+            <div className="cleanup-candidate">
+              <h4>{shown.label} 후보 {picked.number}</h4>
+              <div className="run-actions" role="group" aria-label={`후보 ${picked.number} 선택`}>
+                <button type="button" className="btn btn-sm" aria-pressed={current?.id === primary.id} aria-describedby={primaryDescriptionId}
+                  disabled={busy || primary.requiresOutline && !selection.outline} onClick={() => choose(primary.id)}>고침</button>
+                <button type="button" className="btn btn-sm" aria-pressed={!current}
+                  disabled={busy} onClick={() => choose(null)}>그대로 둠</button>
+                <span id={primaryDescriptionId} className="hint cleanup-swatch">
+                  {primary.color ? <span style={{ backgroundColor: primary.color }} aria-hidden="true" /> : null}
+                  {cleanupChoiceText(primary)}
+                </span>
+              </div>
+              {alternatives.length || recommendation ? <div className="run-actions">
+                {alternatives.length ? (
+                  <label className="run-pick">
+                    <span className="hint">다르게 고침</span>
+                    <select className="input input-sm" value={alternatives.some(({ id }) => current?.id === id) ? current?.id : ''}
+                      disabled={busy || alternatives.every(({ requiresOutline }) => requiresOutline && !selection.outline)}
+                      onChange={(e) => choose(e.target.value)}>
+                      <option value="" disabled>수정안 고르기</option>
+                      {alternatives.map((option) => <option key={option.id} value={option.id} disabled={option.requiresOutline && !selection.outline}>{cleanupChoiceText(option)}</option>)}
+                    </select>
+                  </label>
+                ) : null}
+                {recommendation ? (
+                  <button type="button" className="btn btn-sm" disabled={busy || !Object.hasOwn(overrides.options, candidate.id)}
+                    onClick={() => choose(undefined)}>AI 추천으로 되돌리기</button>
+                ) : null}
+              </div> : null}
+              <p className="hint">AI 추천 · {recommendation ? recommended ? cleanupChoiceText(recommended) : '그대로 둠' : '없음'}</p>
+              {recommendation ? <p className="hint">{recommendation.reason}</p> : null}
+              <p className="hint">지금 선택 · {current ? cleanupChoiceText(current) : '그대로 둠'}</p>
+            </div>
+          ) : null}
+        </>
+      ) : null}
+      {error ? <p className="hint hint-warn" role="alert">미리보기를 바꾸지 못했습니다. {error}</p> : null}
+      {gaps.length ? (
+        <div className="cleanup-gaps">
+          <h4>손질에서 확인</h4>
+          <p className="hint">빈 칸은 손질 단계에서 직접 칠할 수 있습니다.</p>
+          <ul className="cleanup-candidate-list">
+            {gaps.map((spans, index) => (
+              <li key={index}>
+                <button type="button" className="btn btn-sm" aria-pressed={focus?.kind === 'gap' && focus.index === index}
+                  onClick={() => onFocus({ kind: 'gap', index })}>
+                  빈 틈 {index + 1} · {spans.reduce((total, { width }) => total + width, 0).toLocaleString()}칸
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
     </section>
   )
 }
@@ -645,7 +782,7 @@ export function redoButtonText(worker: RunWorker, withAgy = false, stageLabel = 
   return withAgy && worker.choice.tool !== 'agy' ? `${tool}와 agy에 다시 요청` : `${tool}에 다시 요청`
 }
 
-export function RedoCard({ stage, form, setForm, input, scope, pick, why, onSend, before = null, worker, withAgy = false }: {
+export function RedoCard({ stage, form, setForm, input, scope, pick, why, onSend, before = null, worker, withAgy = false, cleanup, cardRef }: {
   stage: StageView
   worker: RunWorker
   /** 시안 asked of Codex and agy together (둘 다). */
@@ -659,6 +796,17 @@ export function RedoCard({ stage, form, setForm, input, scope, pick, why, onSend
   before?: React.ReactNode
   why: string | null
   onSend: () => void
+  cardRef?: React.Ref<HTMLElement>
+  cleanup?: {
+    status: string | null
+    aiStatus: string | null
+    waiting: boolean
+    off: string[]
+    ai: boolean
+    model: string
+    setAi: (ai: boolean) => void
+    setModel: (model: string) => void
+  }
 }): React.JSX.Element {
   // Stages with several cuts (06 자세, 04 프레임) pick cuts instead of painting one picture. W66 U12: a stage only the
   // app's script redoes takes no reason, so 「이유만 적고 다시」 is not offered there and 「처음부터 다시」 is the tab.
@@ -672,8 +820,14 @@ export function RedoCard({ stage, form, setForm, input, scope, pick, why, onSend
   }, [offTab, form, setForm])
   const poses = poseCuts(stage)
   return (
-    <section className="card">
+    <section className={cleanup ? 'card cleanup-redo' : 'card'} ref={cardRef} tabIndex={cardRef ? -1 : undefined}>
       <h3>다시 요청</h3>
+      {cleanup ? (
+        <div className="cleanup-run-status" role="status">
+          {cleanup.status ? <strong>{cleanup.status}</strong> : null}
+          {cleanup.aiStatus ? <span className="hint">{cleanup.aiStatus}</span> : null}
+        </div>
+      ) : null}
       <div className="tabs" role="tablist">
         {tabs.map((t) => (
           <button key={t.kind} type="button" role="tab" aria-selected={form.kind === t.kind} onClick={() => setForm({ ...form, kind: t.kind })}>
@@ -682,9 +836,13 @@ export function RedoCard({ stage, form, setForm, input, scope, pick, why, onSend
           </button>
         ))}
       </div>
-      <p className="hint tab-text">{tabText(stage, form, input)}</p>
+      <p className="hint tab-text">{cleanup
+        ? form.kind === 'painted' ? '지금 작업본에서 칠한 곳만 확인합니다. 칠하기 도구는 그림 아래에 있습니다.'
+          : '고른 픽셀 판에서 그림 전체의 정리 후보를 찾습니다.'
+        : tabText(stage, form, input)}</p>
       <textarea
         className="input textarea textarea-sm"
+        aria-label={cleanup ? '다시 계산할 이유' : undefined}
         placeholder={form.kind === 'restart' || marksPoints(stage, form) ? '이유 (적지 않아도 됩니다)' : '무엇이 아쉬운지 적어 주세요'}
         value={form.reason}
         onChange={(e) => setForm({ ...form, reason: e.target.value })}
@@ -712,12 +870,29 @@ export function RedoCard({ stage, form, setForm, input, scope, pick, why, onSend
       <p className="strong scope-line">범위: {scope}</p>
       {before}
       {pick}
+      {cleanup ? (
+        <div className="cleanup-ai-fields">
+          <label className="cleanup-toggle">
+            <input type="checkbox" checked={cleanup.ai} onChange={(e) => cleanup.setAi(e.target.checked)} /> AI 판단 받기
+          </label>
+          <label className="run-pick">
+            <span className="hint">모델</span>
+            <input className="input input-sm" value={cleanup.model} disabled={!cleanup.ai} placeholder="기본 모델"
+              onChange={(e) => cleanup.setModel(e.target.value)} />
+          </label>
+        </div>
+      ) : null}
       <div className="run-actions">
         <button type="button" className="btn" disabled={why !== null} onClick={onSend}>
-          {redoButtonText(worker, withAgy, stage.def.label)}
+          {cleanup ? '정리 다시 계산' : redoButtonText(worker, withAgy, stage.def.label)}
         </button>
       </div>
-      {worker.type === 'app' ? <p className="hint">AI를 쓰지 않고 앱이 같은 규칙으로 다시 만듭니다. 결과를 받아들여야 작업본이 바뀝니다.</p> : null}
+      {cleanup ? (
+        <>
+          <p className="hint cleanup-redo-note">{cleanup.waiting ? '지금 대기 중인 결과와 선택을 버리고 다시 계산합니다.' : '결과를 받아들여야 작업본이 바뀝니다.'}</p>
+          {cleanup.off.length ? <p className="hint">꺼진 규칙 · {cleanup.off.join(', ')} · 검사 설정에서 바꿀 수 있습니다.</p> : null}
+        </>
+      ) : worker.type === 'app' ? <p className="hint">AI를 쓰지 않고 앱이 같은 규칙으로 다시 만듭니다. 결과를 받아들여야 작업본이 바뀝니다.</p> : null}
       <p className="hint hint-warn why-slot">{why ?? ''}</p>
     </section>
   )

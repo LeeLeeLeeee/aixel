@@ -5,7 +5,7 @@
 // FAKE_PLAN: { edits: [[{x,y,before,after}], ...], waitAfterFirstMs?, message?, exitCode?, noEnd?, skipRead?, readError?, readRegion?, body?, sketch? }
 // rejectedEdits?: [{frame, layer, cells, error}] checks the scope errors before the valid edits.
 import { match, strictEqual } from 'node:assert'
-import { copyFile, realpath, writeFile } from 'node:fs/promises'
+import { appendFile, copyFile, realpath, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
@@ -13,6 +13,14 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 const args = process.argv.slice(2)
 const codex = args[0] === 'exec'
 const plan = JSON.parse(process.env.FAKE_PLAN ?? '{"edits":[]}')
+const reviewServers = plan.cleanup ? ['local_tools', 'remote-tools'] : []
+if (args[0] === 'mcp' && args[1] === 'list') {
+  strictEqual(args.includes('--json'), true)
+  strictEqual(args.includes('--ignore-user-config'), false)
+  strictEqual(process.env.AIXEL_RUN_KEY, undefined)
+  process.stdout.write(JSON.stringify(reviewServers.map((name) => ({ name, enabled: true }))))
+  process.exit(0)
+}
 if (plan.expectedModel) strictEqual(args[args.indexOf(codex ? '-m' : '--model') + 1], plan.expectedModel)
 if (plan.expectedAccount) strictEqual(process.env[codex ? 'CODEX_HOME' : 'CLAUDE_CONFIG_DIR'], plan.expectedAccount)
 const out = (event) => process.stdout.write(`${JSON.stringify(event)}\n`)
@@ -56,8 +64,40 @@ if (codex && plan.values) {
   process.exit(0)
 }
 
+// W72: resolve only the choices in the prompt, using the same JSON stream as Codex.
+if (codex && plan.cleanup) {
+  const { callsFile, mode, reasons } = plan.cleanup
+  strictEqual(args.includes('--ignore-user-config'), false)
+  strictEqual(args[args.indexOf('-s') + 1], 'read-only')
+  strictEqual(args.includes('approval_policy="never"'), true)
+  strictEqual(args.includes('web_search="disabled"'), true)
+  for (const feature of ['shell_tool', 'unified_exec', 'image_generation', 'plugins', 'apps', 'hooks']) {
+    strictEqual(args[args.indexOf(feature) - 1], '--disable')
+  }
+  strictEqual(args.filter((arg) => arg.startsWith('mcp_servers.')).join(','), reviewServers.map((name) => `mcp_servers.${name}.enabled=false`).join(','))
+  strictEqual(process.env.AIXEL_RUN_KEY, undefined)
+  const ids = [...args.at(-1).matchAll(/^(c\d+) \|/gm)].map((row) => row[1])
+  const images = args.flatMap((arg, i) => arg === '-i' ? [args[i + 1]] : [])
+  strictEqual(images.some((image) => image.endsWith('/original.png')), true)
+  for (const image of images) await realpath(image)
+  await appendFile(callsFile, `${JSON.stringify({ ids, images })}\n`)
+  if (ids.length && mode === 'wait') await sleep(30_000)
+  if (mode === 'failLater' && ids.some((id) => Number(id.slice(1)) > 12) && ids.length < 12) {
+    process.stderr.write('fake Codex exited after the first group\n')
+    process.exit(1)
+  }
+  const decisions = ids.map((id) => ({ id, choice: 'apply', reason: reasons?.[id] ?? '몸에서 떨어진 점입니다.' }))
+  if (mode === 'missing') decisions.pop()
+  if (mode === 'duplicate' && decisions.length > 1) decisions[1].id = decisions[0].id
+  if (mode === 'badOption' && decisions.length) Object.assign(decisions[0], { choice: 'alternative', optionId: 'o999' })
+  const answer = ids.length ? { decisions } : { use: true, reason: '같은 색의 외곽선이 이어집니다.' }
+  out({ type: 'item.completed', item: { type: 'agent_message', text: JSON.stringify(answer) } })
+  out({ type: 'turn.completed' })
+  process.exit(0)
+}
+
 // A stage run without the aixel server (motion drawing and review): the stage reads the run folder afterwards.
-const standalone = codex ? args.includes('--ignore-user-config') : !JSON.parse(args[args.indexOf('--mcp-config') + 1]).mcpServers.aixel
+const standalone = codex ? !args.some((arg) => arg.startsWith('mcp_servers.aixel.url=')) : !JSON.parse(args[args.indexOf('--mcp-config') + 1]).mcpServers.aixel
 if (standalone) {
   // A Claude picture-only review opens each picture it may read (Read(/<path>) rules), unless FAKE_PLAN.skipRead.
   const reads = codex || plan.skipRead ? [] : args.filter((a) => /^Read\(\/\/.+\)$/.test(a)).map((a) => a.slice('Read(/'.length, -1))

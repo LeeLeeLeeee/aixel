@@ -11,7 +11,7 @@ import { blankImage, encodePng, setPixel } from '../../src/core/png'
 import { documentHash, StageStore } from '../../src/core/stage'
 import { addReferenceLayer } from '../../src/core/methods/pixel/docChanges'
 import { layerGrid } from '../../src/core/methods/pixel/grid'
-import type { AixelEditorApi } from '../../src/shared/api'
+import { EDITOR_IPC, type AixelEditorApi } from '../../src/shared/api'
 
 const DARK = '#14121a'
 const RED = '#c0602e'
@@ -23,12 +23,14 @@ test('editor draws, undoes, refuses a clashing edit and shows outside edits', as
   registerBuiltinMethods()
   const temp = await mkdtemp(join(tmpdir(), 'aixel-e2e-ed-'))
   const shots = process.env.AIXEL_E2E_SHOTS
+  let app: Awaited<ReturnType<typeof electron.launch>> | undefined
   try {
     const lib = await createLibrary(join(temp, 'lib'), '시험')
     let png = process.env.AIXEL_E2E_PICTURE
     if (!png) {
       const image = blankImage(24, 16)
       for (let i = 4; i < 12; i++) setPixel(image, i, 8, DARK)
+      setPixel(image, 10, 14, RED)
       png = join(temp, '기준그림.png')
       await writeFile(png, encodePng(image))
     }
@@ -53,7 +55,7 @@ test('editor draws, undoes, refuses a clashing edit and shows outside edits', as
     await ai.applyEdit({ author: 'tool:test', reason: '밑그림', baseHash: documentHash(withRef.document), changes: addReferenceLayer(withRef.document, refBlob, '디자인 v2').changes })
     await ai.commitVersion('human')
 
-    const app = await electron.launch({ args: ['.', `--user-data-dir=${join(temp, 'user-data')}`], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
+    app = await electron.launch({ args: ['.', `--user-data-dir=${join(temp, 'user-data')}`], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
     const page = await app.firstWindow()
     await page.setViewportSize({ width: 1440, height: 900 })
     // The library opens the stage screen; 직접 고치기 opens the editor.
@@ -93,7 +95,54 @@ test('editor draws, undoes, refuses a clashing edit and shows outside edits', as
     const base = (extra.length > 0 ? 1 : 0) + 1
     await expect(page.locator('.ed-history-row')).toHaveCount(base)
 
-    // Pick red, draw one cell at (0, 0).
+    const pencil = page.getByRole('button', { name: '연필', exact: true })
+    await page.getByRole('button', { name: '지우개', exact: true }).click()
+    await page.locator('body').dispatchEvent('keydown', { key: 'ㅠ', code: 'KeyB', bubbles: true })
+    await expect(pencil).toHaveAttribute('aria-pressed', 'true')
+
+    await expect(page.getByRole('status').filter({ hasText: '? 단축키 전체 보기' })).toBeVisible()
+    const shortcuts = page.getByRole('dialog', { name: '단축키', exact: true })
+    const shortcutsButton = page.getByRole('button', { name: '단축키', exact: true })
+    await shortcutsButton.click()
+    await expect(shortcuts).toBeVisible()
+    await expect(shortcuts.getByRole('button', { name: '닫기' })).toBeFocused()
+    await expect(shortcuts.getByText('부위·동작 단계에서 씁니다.')).toBeVisible()
+    await shortcuts.getByRole('heading', { name: '도구', exact: true }).click()
+    await expect(shortcuts).toBeVisible()
+    await page.keyboard.press('e')
+    await page.keyboard.press('Escape')
+    await expect(shortcuts).toBeHidden()
+    await expect(shortcutsButton).toBeFocused()
+    await expect(pencil).toHaveAttribute('aria-pressed', 'true')
+
+    await page.locator('body').dispatchEvent('keydown', { key: 'Process', code: 'Slash', shiftKey: true, bubbles: true })
+    await expect(shortcuts).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(shortcuts).toBeHidden()
+
+    await shortcutsButton.click()
+    await expect(shortcuts).toBeVisible()
+    await page.mouse.click(8, 8)
+    await expect(shortcuts).toBeHidden()
+
+    // Escape dismisses the shortcuts dialog first and leaves the request open.
+    const requestButton = page.getByRole('button', { name: 'AI에게 다시 요청', exact: true })
+    const request = page.locator('.ed-run-form')
+    await requestButton.click()
+    await expect(request).toBeVisible()
+    await expect(requestButton).toBeFocused()
+    await page.keyboard.press('Shift+/')
+    await expect(shortcuts).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(shortcuts).toBeHidden()
+    await expect(request).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(request).toBeHidden()
+
+    const shortcutsPosition = await shortcutsButton.boundingBox()
+    const state = page.locator('.ed-state-short')
+    await expect(state).toContainText('작업본과 같음')
+    // Pick red, draw a line from (0, 0).
     await page.getByRole('button', { name: RED, exact: true }).click()
     const hit = page.locator('.ed-hit')
     const box = await hit.boundingBox()
@@ -107,6 +156,8 @@ test('editor draws, undoes, refuses a clashing edit and shows outside edits', as
     await page.mouse.up()
     await expect(page.locator('.ed-history-row')).toHaveCount(base + 1)
     await expect(page.locator('.ed-history-row').first()).toContainText('4칸')
+    await expect(state).toContainText('판 뒤로 고친 것 있음')
+    expect(await shortcutsButton.boundingBox()).toEqual(shortcutsPosition)
     await expect(page.locator('.ed-cursor')).toContainText('칸 (3, 0)')
 
     // The selected palette color outlines the new stroke as one undoable edit.
@@ -117,7 +168,15 @@ test('editor draws, undoes, refuses a clashing edit and shows outside edits', as
     await tools.getByRole('button', { name: '외곽선 그리기', exact: true }).click()
     await expect(tools).toBeHidden()
     const outlineDialog = page.getByRole('dialog', { name: '외곽선 그리기' })
+    const edgeWarning = outlineDialog.getByText(/투명 여백 검사에 걸릴 수 있습니다/)
+    if (!process.env.AIXEL_E2E_PICTURE) await expect(edgeWarning).toHaveText('그림판 끝줄에 3칸을 채웁니다. 투명 여백 검사에 걸릴 수 있습니다.')
+    await outlineDialog.getByRole('button', { name: '결과 그대로' }).click()
+    if (!process.env.AIXEL_E2E_PICTURE) await expect(edgeWarning).toBeVisible()
+    await outlineDialog.getByRole('button', { name: '바뀔 칸만 밝게' }).click()
+    await page.mouse.click(...at(0, 0))
+    await expect(page.locator('.ed-msg')).toContainText('외곽선 그리기를 닫은 뒤 그려 주세요')
     await outlineDialog.getByRole('checkbox', { name: '외곽선' }).uncheck()
+    await expect(edgeWarning).toHaveCount(0)
     await expect(outlineDialog.getByRole('button', { name: '그리기' })).toBeDisabled()
     await outlineDialog.getByRole('checkbox', { name: '그늘색' }).check()
     await outlineDialog.getByRole('group', { name: '빛 방향' }).getByRole('button', { name: '오른쪽 위' }).click()
@@ -130,9 +189,10 @@ test('editor draws, undoes, refuses a clashing edit and shows outside edits', as
     if (shots) await page.screenshot({ path: join(shots, 'editor-finish-dialog.png') })
     await outlineDialog.getByRole('button', { name: '그리기', exact: true }).click()
     await expect(page.locator('.ed-history-row')).toHaveCount(base + 2)
+    await expect.soft(page.locator('.ed-msg').filter({ hasText: '외곽선 그리기를 닫은 뒤 그려 주세요' })).toHaveCount(0, { timeout: 1500 })
     await expect(page.locator('.ed-history-row').first()).toContainText('외곽선 그리기')
     if (shots) await page.screenshot({ path: join(shots, 'editor-finish-after.png') })
-    await page.getByRole('button', { name: '되돌리기' }).click()
+    await page.locator('body').dispatchEvent('keydown', { key: 'ㅋ', code: 'KeyZ', metaKey: true, bubbles: true })
     await expect(page.locator('.ed-history-row')).toHaveCount(base + 1)
 
     // An AI run paints (1, 1) from outside: the window reads it again.
@@ -163,18 +223,23 @@ test('editor draws, undoes, refuses a clashing edit and shows outside edits', as
     await page.getByRole('button', { name: '다시 하기' }).click()
     await expect(page.locator('.ed-history-row')).toHaveCount(rows)
 
-    // Select the drawn line and move it one cell down with the arrow key: one more history entry.
+    // Option+Shift+F does not fill the red selection with green. Moving it is the only new edit.
+    await page.getByRole('button', { name: GREEN, exact: true }).click()
     await page.getByRole('button', { name: '사각형 선택' }).click()
     await page.mouse.move(...at(0, 0))
     await page.mouse.down()
     await page.mouse.move(...at(3, 0))
     await page.mouse.up()
     await expect(page.locator('.ed-sel')).toBeVisible()
+    await page.locator('body').dispatchEvent('keydown', { key: 'Ï', code: 'KeyF', altKey: true, shiftKey: true, bubbles: true })
+    await expect(page.locator('.ed-msg').filter({ hasText: '칸을 채웠습니다' })).toHaveCount(0)
     await page.keyboard.press('ArrowDown')
     await expect(page.locator('.ed-history-row')).toHaveCount(rows + 1)
     await expect(page.locator('.ed-history-row').first()).toContainText('손으로 고침')
     await page.keyboard.press('Escape')
     await page.getByRole('button', { name: '연필' }).click()
+
+    await page.getByRole('button', { name: palette.includes(DARK) ? DARK : GREEN, exact: true }).click()
 
     // A stroke keeps the cells it started on: an AI edit to one of them while the button is held is refused,
     // not painted over, even though the window re-read the AI edit before the button came up.
@@ -230,7 +295,10 @@ test('editor draws, undoes, refuses a clashing edit and shows outside edits', as
 
     // Add a colour that is not in the palette yet, then the picker refuses a reference colour and offers the nearest.
     await page.getByRole('button', { name: '색 추가' }).click()
-    await page.getByLabel('색 값').fill('#2a5a7b')
+    const colorInput = page.getByLabel('색 값')
+    await colorInput.fill('#2a5a7b')
+    await colorInput.dispatchEvent('keydown', { key: 'ㅠ', code: 'KeyB', bubbles: true })
+    await expect(pencil).toHaveAttribute('aria-pressed', 'false')
     await page.getByRole('button', { name: '넣기' }).click()
     await expect(page.getByRole('button', { name: '#2a5a7b', exact: true })).toBeVisible()
     if (shots) await page.screenshot({ path: join(shots, 'editor-touch.png') })
@@ -249,8 +317,80 @@ test('editor draws, undoes, refuses a clashing edit and shows outside edits', as
     await page.keyboard.press('ControlOrMeta+v')
     await expect(page.locator('.ed-msg')).toHaveText('붙여넣을 칸에 바뀔 내용이 없습니다')
     await expect(page.locator('.ed-history-row')).toHaveCount(beforePaste + 1)
-    await app.close()
+    await page.keyboard.press('Escape')
+    await page.getByRole('button', { name: GREEN, exact: true }).click()
+    await page.keyboard.press('r')
+    await page.mouse.click(...at(0, 1))
+    const swapNotice = page.locator('.ed-msg').filter({ hasText: '(레이어 전체)' })
+    await expect(swapNotice).toBeVisible()
+    await page.keyboard.press('m')
+    await expect.soft(swapNotice).toHaveCount(0, { timeout: 1500 })
+
+    await page.getByRole('button', { name: /^1배 미리 보기/ }).click()
+    await expect(page.getByText('미리 볼 그림이 있는 다른 캐릭터가 없습니다', { exact: true })).toBeVisible()
+    await page.getByRole('button', { name: /^1배 미리 보기/ }).click()
+
+    const addLayer = page.locator('.ed-layer-actions').getByRole('button', { name: '새 레이어', exact: true })
+    const newRows = page.locator('.ed-layer-row').filter({ has: page.getByRole('button', { name: '새 레이어', exact: true }) })
+    await page.keyboard.press('b')
+    await page.getByRole('button', { name: GREEN, exact: true }).click()
+    const beforeAdd = (await ai.readDraft()).document
+    const savedBodyCells = async (document: PixelDocument): Promise<(string | null)[]> => {
+      const layer = document.layers.find(({ id }) => id === 'body')
+      if (!layer) throw new Error('no body layer')
+      return (await layerGrid(document, { blobs: ai.asset.blobs }, layer, 'f1')).cells
+    }
+    const beforeCells = await savedBodyCells(beforeAdd)
+    await app.evaluate(({ ipcMain }, channel) => {
+      const handlers = (ipcMain as unknown as { _invokeHandlers: Map<string, (...args: unknown[]) => unknown> })._invokeHandlers
+      const original = handlers.get(channel)
+      if (!original) throw new Error('no editor action handler')
+      let firstAdd = true
+      ipcMain.removeHandler(channel)
+      ipcMain.handle(channel, async (...args) => {
+        const action = args[2] as { type: string }
+        if (!firstAdd || action.type !== 'addLayer') return original(...args)
+        firstAdd = false
+        const released = new Promise<void>((resolve) => ipcMain.once('test:layer-added', () => resolve()))
+        const result = await original(...args)
+        await released
+        return result
+      })
+    }, EDITOR_IPC.act)
+    await addLayer.click()
+    await expect.poll(async () => (await ai.readDraft()).document.layers.length).toBe(beforeAdd.layers.length + 1)
+    await expect(newRows).toHaveCount(0)
+    await expect(page.locator('.ed-hint')).toContainText('새 레이어를 저장하고 있습니다')
+    // Begin a stroke while the response is held, then end it after the new layer is selected.
+    await page.mouse.move(...at(0, 3))
+    await page.mouse.down()
+    await page.mouse.move(...at(1, 3))
+    await app.evaluate(({ ipcMain }) => { ipcMain.emit('test:layer-added') })
+    await expect(newRows).toHaveCount(1)
+    await expect(newRows.first()).toContainText('고치는 중')
+    await page.mouse.move(...at(2, 3))
+    await page.mouse.up()
+    await addLayer.click()
+    await expect(newRows).toHaveCount(2)
+    await expect(newRows.first()).toContainText('고치는 중')
+    await expect(newRows.last()).not.toContainText('고치는 중')
+    const added = (await ai.readDraft()).document.layers.at(-1)
+    if (!added) throw new Error('no new layer')
+    await page.mouse.click(...at(0, 3))
+    await expect.poll(async () => {
+      const { document } = await ai.readDraft()
+      const layer = document.layers.find(({ id }) => id === added.id)
+      return layer && (await layerGrid(document, { blobs: ai.asset.blobs }, layer, 'f1')).cells[3 * document.width]
+    }).toBe(GREEN)
+    const afterAdd = (await ai.readDraft()).document
+    const afterCells = await savedBodyCells(afterAdd)
+    const start = 3 * afterAdd.width
+    expect(afterCells.slice(start, start + 3)).toEqual(beforeCells.slice(start, start + 3))
+    await page.locator('.ed-layer-actions').getByRole('button', { name: '새 이펙트' }).click()
+    const activeLayer = page.locator('.ed-layer-row').filter({ hasText: '고치는 중' })
+    await expect(activeLayer.getByRole('button', { name: 'fx.이펙트', exact: true })).toBeVisible()
   } finally {
+    await app?.close()
     await rm(temp, { recursive: true, force: true })
   }
 })

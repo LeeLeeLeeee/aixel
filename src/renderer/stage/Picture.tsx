@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { DIRECTION_WORDS, type DirectionPicture } from '../../shared/rig'
 import type { CleanCellSpan } from '../../shared/runs'
 import type { CellPoint } from '../../shared/stages'
-import { fitScale, useImageSize } from '../common/images'
+import { fitScale, loadImage, pixels, useImageSize } from '../common/images'
 import { OpacityControl } from '../common/OpacityControl'
 import { useDesignPlacement, type Box } from './designPlacement'
 
@@ -15,6 +15,7 @@ export interface Mark {
   height?: number
   spans?: CleanCellSpan[]
   outline?: boolean
+  location?: boolean
   /** Short words beside the square (`1 살펴볼 곳`, `A 눈`), or null for a bare square. */
   label: string | null
   strong: boolean
@@ -79,10 +80,39 @@ function Layer({ src, size, box, marks, children, style, oneToOne, sharedScale, 
 
 type PictureSize = { width: number; height: number }
 
-export function drawCellMarks(context: CanvasRenderingContext2D, size: PictureSize, spans: CleanCellSpan[], scale: number, outline = false): void {
+export function useCleanupColorSpans(src: string | null, color: string | null): CleanCellSpan[] {
+  const [marked, setMarked] = useState<{ src: string; color: string; spans: CleanCellSpan[] } | null>(null)
+  useEffect(() => {
+    if (!src || !color) return
+    let live = true
+    void loadImage(src).then((image) => {
+      if (!live) return
+      const { data, width, height } = pixels(image)
+      const rgb = Number.parseInt(color.slice(1), 16)
+      const spans: CleanCellSpan[] = []
+      for (let y = 0; y < height; y++) {
+        let start = -1
+        for (let x = 0; x <= width; x++) {
+          const i = (y * width + x) * 4
+          const match = x < width && data[i + 3] > 0 && ((data[i] << 16) | (data[i + 1] << 8) | data[i + 2]) === rgb
+          if (match && start === -1) start = x
+          if (!match && start !== -1) {
+            spans.push({ x: start, y, width: x - start })
+            start = -1
+          }
+        }
+      }
+      setMarked({ src, color, spans })
+    }).catch(() => { if (live) setMarked(null) })
+    return () => { live = false }
+  }, [src, color])
+  return marked && marked.src === src && marked.color === color ? marked.spans : []
+}
+
+export function drawCellMarks(context: CanvasRenderingContext2D, size: PictureSize, spans: CleanCellSpan[], scale: number, outline = false, location = false): void {
   const { width, height } = context.canvas
   const dark = 'rgba(0, 0, 0, 0.8)'
-  const light = 'rgba(255, 255, 255, 0.8)'
+  const light = location ? '#fbbf24' : 'rgba(255, 255, 255, 0.8)'
   context.clearRect(0, 0, width, height)
   if (scale > 2) {
     if (outline) {
@@ -135,15 +165,17 @@ export function drawCellMarks(context: CanvasRenderingContext2D, size: PictureSi
   context.fill()
 }
 
-function CellMarks({ spans, size: { width, height }, scale, outline }: { spans: CleanCellSpan[]; size: PictureSize; scale: number; outline?: boolean }): React.JSX.Element {
+function CellMarks({ spans, size: { width, height }, scale, outline, location }: {
+  spans: CleanCellSpan[]; size: PictureSize; scale: number; outline?: boolean; location?: boolean
+}): React.JSX.Element {
   const ref = useRef<HTMLCanvasElement>(null)
   const minSize = scale < 2 ? 3 : 2
   const displayWidth = Math.max(minSize, Math.round(width * scale))
   const displayHeight = Math.max(minSize, Math.round(height * scale))
   useEffect(() => {
     const context = ref.current?.getContext('2d')
-    if (context) drawCellMarks(context, { width, height }, spans, scale, outline)
-  }, [width, height, scale, spans, outline])
+    if (context) drawCellMarks(context, { width, height }, spans, scale, outline, location)
+  }, [width, height, scale, spans, outline, location])
   return <canvas ref={ref} className="pic-cell-marks px" width={displayWidth} height={displayHeight} aria-hidden="true" />
 }
 
@@ -154,7 +186,7 @@ function MarkBox({ mark, size, scale }: { mark: Mark; size: PictureSize; scale: 
   const top = (mark.cell.y + (mark.height ?? 1) / 2) * scale - height / 2
   return (
     <>
-      {mark.spans ? <CellMarks spans={mark.spans} size={size} scale={scale} outline={mark.outline} /> : (
+      {mark.spans ? <CellMarks spans={mark.spans} size={size} scale={scale} outline={mark.outline} location={mark.location} /> : (
         <span className={mark.strong ? 'pic-mark pic-mark-strong' : 'pic-mark'} style={{ left: left - 2, top: top - 2, width: width + 4, height: height + 4 }} />
       )}
       {mark.label ? (
@@ -177,6 +209,7 @@ type Pair = {
   afterLabel: string
   marks: Mark[]
   marksAboveCompare?: boolean
+  locations?: Mark
   backdrop: Backdrop
   /** Drawn over each picture at its zoom (U2: the joints of a 관절 run). */
   beforeOverlay?: (scale: number) => React.ReactNode
@@ -186,7 +219,7 @@ type Pair = {
 }
 
 /** A wipe or an opacity overlay, using a common frame scale and origin. */
-export function Slider({ before, after, beforeLabel, afterLabel, marks, marksAboveCompare, backdrop, beforeOverlay, afterOverlay,
+export function Slider({ before, after, beforeLabel, afterLabel, marks, marksAboveCompare, locations, backdrop, beforeOverlay, afterOverlay,
   pixelPlacement, opacity, oneToOne, side }: Pair & {
   opacity?: number
   oneToOne?: boolean
@@ -230,7 +263,10 @@ export function Slider({ before, after, beforeLabel, afterLabel, marks, marksAbo
         style={overlay ? undefined : { clipPath: `inset(0 ${100 - pos}% 0 0)` }}>{beforeOverlay}</Layer>
       <Layer src={after} size={afterSize} box={box} marks={marksAboveCompare ? undefined : marks} sharedScale={scale} upper
         style={overlay ? { opacity: opacity / 100 } : { clipPath: `inset(0 0 0 ${pos}%)` }}>{afterOverlay}</Layer>
-      {marksAboveCompare ? <Layer src={null} size={afterSize} box={box} marks={marks} sharedScale={scale} style={{ pointerEvents: 'none' }} /> : null}
+      {marksAboveCompare || locations ? (
+        <Layer src={null} size={afterSize} box={box} marks={[...(marksAboveCompare ? marks : []), ...(locations ? [locations] : [])]}
+          sharedScale={scale} style={{ pointerEvents: 'none' }} />
+      ) : null}
       {overlay ? null : <div className="pic-line" style={{ left: `${pos}%` }}>
         <button
           type="button"
@@ -265,7 +301,8 @@ export function PicturePair({ mode, opacity, caption = null, changes, ...pair }:
   const oneToOne = mode === '1x'
   return <SideBySide left={pair.before} right={pair.after}
     leftLabel={`${pair.beforeLabel}${oneToOne ? ' · 1배' : ''}`} rightLabel={`${pair.afterLabel}${oneToOne ? ' · 1배' : ''}`}
-    leftMarks={changes ? [changes] : []} rightMarks={rightMarks} leftOverlay={pair.beforeOverlay} rightOverlay={pair.afterOverlay}
+    leftMarks={[...(changes ? [changes] : []), ...(pair.locations ? [pair.locations] : [])]}
+    rightMarks={pair.locations ? [...rightMarks, pair.locations] : rightMarks} leftOverlay={pair.beforeOverlay} rightOverlay={pair.afterOverlay}
     backdrop={pair.backdrop} caption={caption} oneToOne={oneToOne} />
 }
 

@@ -588,7 +588,7 @@ export async function takeModelVersion(target: { root: string; assetId: string; 
     // puts both back so the same 판 can be taken again.
     const edited = changes.length
       ? await stage.saveEdit({
-        author: 'human', reason: `모형 동작 ${version}판 받기`, baseHash: documentHash(before), changes,
+        author: 'human', reason: `모형 동작 ${version}판 받기`, baseHash: documentHash(before), changes, builds: true,
         linked: [
           { name: basename(settingsPath(stage)), after: next as unknown as JsonValue },
           ...(drawnRecordNext ? [{ name: DRAWN_FILE, after: drawnRecordNext as unknown as JsonValue }] : [])

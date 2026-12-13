@@ -7,8 +7,8 @@ import type { MotionPicture, RigMotionIssue } from '../../shared/motions'
 import type { PixelDocument } from '../methods/pixel/document'
 import { findRigLayer } from '../methods/pixel/rigChanges'
 import type { SkippedCheck } from './state'
-import { DRAWN_LAYER_ID, type DrawnRecord } from './drawnCuts'
-import { inspectRigMotion, type RigMotionBuild } from './rigMotion'
+import type { DrawnRecord } from './drawnCuts'
+import { inspectDrawnCuts, inspectRigMotion, type RigMotionBuild } from './rigMotion'
 
 type Options = Parameters<typeof inspectRigMotion>[2]
 type Result = { failures: RigMotionIssue[]; skipped: SkippedCheck[] }
@@ -19,23 +19,16 @@ export interface MotionCheckInput extends RigMotionBuild {
   record?: DrawnRecord
 }
 
-/** The pose pictures alone: the rig layer shown, the 「그린 컷」 layer and the references left out. */
-export function poseDocument(document: PixelDocument): PixelDocument {
-  const layers: PixelDocument['layers'] = document.layers.flatMap((layer): PixelDocument['layers'] =>
-    layer.kind === 'rig-part' ? [{ ...layer, visible: true }] : layer.id === DRAWN_LAYER_ID || layer.kind === 'reference' ? [] : [layer])
-  return { ...document, layers }
-}
-
 /**
- * Until 묶음 B's drawn check is joined here: the plan's rules on the pose pictures, as notices only (a pose a person
- * nudged must not stop confirming a cut whose picture is fine, 3-2 「동작 계획」).
+ * 묶음 B's check of the drawn cuts against their pose pictures (`inspectDrawnCuts`). The plan's own rules come back as
+ * notices only: a pose a person nudged must not stop confirming a cut whose picture is fine (3-2 「동작 계획」).
  */
-async function inspectDrawn(input: MotionCheckInput, folder: string, options: Options, confirmed?: PixelDocument | null): Promise<Result> {
+async function inspectDrawn(input: MotionCheckInput, folder: string, options: Options): Promise<Result> {
   if (!findRigLayer(input.document)) throw new Error('자세 그림을 지은 리그 레이어가 없습니다.')
-  const { failures, skipped } = await inspectRigMotion({ ...input, document: poseDocument(input.document) }, folder, options, confirmed && poseDocument(confirmed))
+  const { failures, skipped } = await inspectDrawnCuts(input, folder, options, input.document)
   return {
-    failures: failures.flatMap((issue): RigMotionIssue[] => 'check' in issue && issue.check === 'plan' ? [{ ...issue, notice: true }] : []),
-    skipped: skipped.filter(({ id }) => !id.startsWith('drawn.'))
+    failures: failures.map((issue): RigMotionIssue => 'check' in issue && issue.check === 'plan' ? { ...issue, notice: true } : issue),
+    skipped
   }
 }
 
@@ -49,6 +42,6 @@ function fitNotices(document: PixelDocument, record: DrawnRecord | undefined): R
 
 export async function checkMotionCuts(input: MotionCheckInput, folder: string, options: Options, confirmed?: PixelDocument | null): Promise<Result> {
   if (input.picture !== 'drawn') return inspectRigMotion(input, folder, options, confirmed)
-  const result = await inspectDrawn(input, folder, options, confirmed)
+  const result = await inspectDrawn(input, folder, options)
   return { ...result, failures: [...result.failures, ...fitNotices(input.document, input.record)] }
 }

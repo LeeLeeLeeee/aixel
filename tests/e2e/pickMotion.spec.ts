@@ -92,6 +92,9 @@ test('W70d 32, 33: 「키 편집으로 열기」의 위 길은 캐릭터 동작�
       const page = await app.firstWindow()
       const picker = page.getByRole('region', { name: '기본 동작으로 만들기' })
       const crumbs = page.locator('header.top .ed-crumb-link')
+      const back = page.getByRole('button', { name: '쿼터 두발 동작으로 돌아가기', exact: true })
+      const more = page.getByRole('button', { name: '더 보기', exact: true })
+      const options = page.getByRole('complementary', { name: '편집 옵션' })
       const openKeys = async (): Promise<void> => {
         await picker.getByRole('button', { name: '키 편집으로 열기', exact: true }).click()
         await expect(page.locator('h1')).toHaveText('내 동작 · 편집기')
@@ -100,9 +103,14 @@ test('W70d 32, 33: 「키 편집으로 열기」의 위 길은 캐릭터 동작�
       await page.getByRole('button', { name: '동작', exact: true }).first().click()
       await openKeys()
       await expect(crumbs).toHaveText(['라이브러리', '쿼터 두발', '동작'])
+      await expect(more).toHaveAttribute('aria-expanded', 'false')
+      await expect(back).toBeInViewport({ ratio: 1 })
       if (process.env.AIXEL_E2E_SHOTS) await page.screenshot({ path: join(process.env.AIXEL_E2E_SHOTS, 'w70d-key-edit.png') })
-      await expect(page.locator('.pm-from')).toHaveText('쿼터 두발의 동작 고르기에서 연 동작입니다. 고친 키는 「판 확정」 뒤 쿼터 두발에서 이 동작을 골라 다시 지어야 컷에 들어갑니다.')
-      await page.getByRole('button', { name: '쿼터 두발 동작으로 돌아가기', exact: true }).click()
+      await more.click()
+      const warning = options.getByText('쿼터 두발의 동작 고르기에서 연 동작입니다. 고친 키는 「판 확정」 뒤 쿼터 두발에서 이 동작을 골라 다시 지어야 컷에 들어갑니다.', { exact: true })
+      await expect(warning).toBeVisible()
+      await more.click()
+      await back.click()
       await expect(picker).toBeVisible()
       await openKeys()
       await crumbs.filter({ hasText: /^동작$/ }).click()
@@ -112,40 +120,23 @@ test('W70d 32, 33: 「키 편집으로 열기」의 위 길은 캐릭터 동작�
       await expect(picker).toHaveCount(0)
       await expect(page.getByRole('button', { name: '쿼터 두발', exact: true })).toBeVisible()
 
-      // 리뷰 1: at the narrowest window (900) and at 1280, 「동작으로 돌아가기」 and 「값으로 다시 만들기」 are reached with
-      // the mouse wheel alone and are the element under the pointer when pressed.
-      const side = page.locator('.pm-guide-side')
-      const reach = async (name: string): Promise<{ x: number; y: number }> => {
-        const target = side.getByRole('button', { name, exact: true })
-        for (let i = 0; i < 12; i++) {
-          const b = await target.boundingBox()
-          const s = await side.boundingBox()
-          if (!b || !s) break
-          if (b.y >= s.y && b.y + b.height <= s.y + s.height) break
-          await side.hover()
-          await page.mouse.wheel(0, b.y < s.y ? -60 : 60)
-          await page.waitForTimeout(50)
-        }
-        const b = (await target.boundingBox())!
-        const at = { x: b.x + b.width / 2, y: b.y + b.height / 2 }
-        if (process.env.AIXEL_E2E_SHOTS) await page.screenshot({ path: join(process.env.AIXEL_E2E_SHOTS, `w70d-reach-${page.viewportSize()?.width}-${name}.png`) })
-        expect(await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.closest('button')?.textContent ?? '', at)).toBe(name)
-        return at
-      }
+      // At both widths, the way back is visible on entry and the remake action is reachable from 「더 보기」.
       await page.getByRole('button', { name: '쿼터 두발', exact: true }).click()
       await page.getByRole('button', { name: '동작', exact: true }).first().click()
       for (const [width, height] of [[900, 700], [1280, 800]]) {
         await page.setViewportSize({ width, height })
         await picker.getByRole('option', { name: /팔 든 걷기/ }).click()
         await openKeys()
-        await expect(side.getByRole('button', { name: '값으로 다시 만들기', exact: true })).toHaveCount(1)
-        const remake = await reach('값으로 다시 만들기')
+        await expect(back).toBeInViewport({ ratio: 1 })
+        await more.click()
+        const remake = options.getByRole('button', { name: '값으로 다시 만들기', exact: true })
+        await expect(remake).toBeInViewport({ ratio: 1 })
         if (width === 1280) {
-          await page.mouse.click(remake.x, remake.y)
-          await expect(side.getByRole('button', { name: '값으로 다시 만들기', exact: true })).toHaveCount(0)
+          await remake.click()
+          await expect(remake).toHaveCount(0)
         }
-        const back = await reach('쿼터 두발 동작으로 돌아가기')
-        await page.mouse.click(back.x, back.y)
+        await more.click()
+        await back.click()
         await expect(picker).toBeVisible()
       }
     } finally {

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { EditorRigPart } from '../../shared/editor'
 import { typesText } from './Canvas'
+import { RIG_LAYERS_KEY } from './editorKeys'
 import { cellsCanvas } from './paint'
 import { fitLayerDrag, fitLayerSpacing, layerBounds, LAYER_WIDTH } from './rigLayersLayout'
 
@@ -37,7 +38,7 @@ export function RigLayers(props: Props): React.JSX.Element | null {
 
   useEffect(() => {
     const down = (e: KeyboardEvent): void => {
-      if (e.key !== 'Alt' || e.repeat || e.defaultPrevented || blocked.current) return
+      if (e.key !== RIG_LAYERS_KEY || e.repeat || e.defaultPrevented || blocked.current) return
       if (typesText(e.target) || e.target instanceof HTMLInputElement) return
       if (timer.current) clearTimeout(timer.current)
       setPhase('ready')
@@ -49,7 +50,7 @@ export function RigLayers(props: Props): React.JSX.Element | null {
       setPhase((p) => p === 'closed' ? p : 'closing')
       timer.current = setTimeout(() => { setPhase('closed'); setGap(0) }, 200)
     }
-    const up = (e: KeyboardEvent): void => { if (e.key === 'Alt') close() }
+    const up = (e: KeyboardEvent): void => { if (e.key === RIG_LAYERS_KEY) close() }
     window.addEventListener('keydown', down)
     window.addEventListener('keyup', up)
     window.addEventListener('blur', close)

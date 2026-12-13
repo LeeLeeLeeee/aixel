@@ -33,6 +33,22 @@ export interface EditBundle {
   beforeHash: string
   afterHash: string
   changes: EditChange[]
+  /**
+   * W70b 리뷰 1: cuts were built (지음) by this edit though a person asked for it (이 자세로 다시 짓기, 남은 컷 모두
+   * 다시 짓기, 새 판 받기). The cuts it changed are then as built, as with an edit by an app or a run.
+   */
+  builds?: true
+}
+
+/**
+ * W70b 리뷰2 4: builds a person asked for, saved before `builds` was recorded. The app wrote these reasons itself
+ * (이 자세로 다시 짓기, 남은 컷 모두 다시 짓기, 새 판 받기, 꺾인 부위 모양 붙여 다시 짓기), so they are read as builds.
+ */
+const UNMARKED_BUILDS = [/^컷 .+ 자세를 다시 지음$/, /^모형 동작 \d+판 받기$/, /^꺾여서 다시 그릴 부위 모양 붙여 다시 짓기$/]
+
+/** Whether an edit built cuts: by an app or a run, or asked by a person (marked `builds`, or an older unmarked one). */
+export function buildsCuts(bundle: Pick<EditBundle, 'author' | 'builds' | 'reason'>): boolean {
+  return bundle.author !== 'human' || bundle.builds === true || UNMARKED_BUILDS.some((re) => re.test(bundle.reason))
 }
 
 export function isAuthor(value: unknown): value is Author {
@@ -61,6 +77,7 @@ export function parseEditBundle(value: unknown): EditBundle {
     reason: asString(raw.reason, '편집 묶음 reason'),
     beforeHash: asString(raw.beforeHash, '편집 묶음 beforeHash'),
     afterHash: asString(raw.afterHash, '편집 묶음 afterHash'),
+    ...(raw.builds === true ? { builds: true as const } : {}),
     changes: asArray(raw.changes, '편집 묶음 changes').map((c, i) => {
       const change = asRecord(c, `changes[${i}]`)
       asString(change.type, `changes[${i}].type`)
