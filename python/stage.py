@@ -606,7 +606,8 @@ def main(run_dir):
     spec = json.loads((run_dir / "input.json").read_text(encoding="utf-8"))
     print("입력 그림을 읽습니다", flush=True)
     source = pixel.load_rgba(run_dir / "input.png")
-    colors, recovered, grid, counts = spec["palette"], None, None, None
+    colors, recovered, grid = spec["palette"], None, None
+    cleanup = {"cleaned": None}
     tile = spec.get("fit") in TILE_FITS
     dither = quality.pattern_mask(source.shape[:2], spec.get("dither"))
     skips = Skips(spec)
@@ -652,13 +653,18 @@ def main(run_dir):
                 protected = dither if protected is None else protected | dither
             # A check turned off also turns off the fix that changes the same cells, so the picture keeps what the person
             # chose to keep. Not recorded as skipped: the check itself records that (stray: the app works it out).
-            off = {fix for check, fix in (("stray", "dots"), ("strayPixels", "specks"), ("clusters", "fragments"))
+            off = {fix for check, fix in (("stray", "dots"), ("outlineCleanup", "outline"), ("strayPixels", "specks"), ("clusters", "fragments"))
                    if any(fnmatchcase(check, pattern) for pattern in skips.patterns)}
             if "specks" in off:  # the cells 둘레와 색이 다른 칸 points at also stay out of the fragment pass
                 strays = quality.stray_cells(source, pixel.darkest(colors) if rule == "darkest" else None, dither)
                 protected = strays if protected is None else protected | strays
-            image, counts = clean.clean(source, colors, rule, protected_cells=protected, skip=off)
-            print("외곽선과 떨어진 색을 정리했습니다" if rule == "darkest" else "떨어진 색을 정리했습니다", flush=True)
+            image, changed_cells = clean.clean(source, colors, rule, protected_cells=protected, skip=off)
+            cleanup = {
+                "cleaned": {rule: len(cells) for rule, cells in changed_cells.items()},
+                "cleanedCells": {rule: [{"x": int(x), "y": int(y)} for y, x in sorted(cells)]
+                                 for rule, cells in changed_cells.items() if cells},
+            }
+            print("외곽선과 떨어진 색을 정리했습니다" if rule == "darkest" and "outline" not in off else "떨어진 색을 정리했습니다", flush=True)
         else:
             image = pixel.to_palette(source, colors)
         if protected is not None:
@@ -670,7 +676,7 @@ def main(run_dir):
         proposals = inspect_proposals(image, colors, checks, spec.get("outline", "darkest"), dither, skips) if spec["stageId"] == "03-clean" and image[..., 3].any() else []
     Image.fromarray(image).save(run_dir / "result.png")
     (run_dir / "checks.json").write_text(json.dumps({
-        "palette": colors, "checks": checks, "proposals": proposals, "skipped": skips.skipped, "grid": grid, "cleaned": counts,
+        "palette": colors, "checks": checks, "proposals": proposals, "skipped": skips.skipped, "grid": grid, **cleanup,
         "canvas": {"width": int(image.shape[1]), "height": int(image.shape[0])}, "widenedFrom": spec.get("widenedFrom"),
     }, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 

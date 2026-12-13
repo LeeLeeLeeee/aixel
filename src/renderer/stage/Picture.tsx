@@ -101,6 +101,7 @@ type Pair = {
   beforeLabel: string
   afterLabel: string
   marks: Mark[]
+  marksAboveCompare?: boolean
   backdrop: Backdrop
   /** Drawn over each picture at its zoom (U2: the joints of a 관절 run). */
   beforeOverlay?: (scale: number) => React.ReactNode
@@ -110,7 +111,7 @@ type Pair = {
 }
 
 /** A wipe or an opacity overlay, using a common frame scale and origin. */
-export function Slider({ before, after, beforeLabel, afterLabel, marks, backdrop, beforeOverlay, afterOverlay,
+export function Slider({ before, after, beforeLabel, afterLabel, marks, marksAboveCompare, backdrop, beforeOverlay, afterOverlay,
   pixelPlacement, opacity, oneToOne, side }: Pair & {
   opacity?: number
   oneToOne?: boolean
@@ -152,8 +153,9 @@ export function Slider({ before, after, beforeLabel, afterLabel, marks, backdrop
     >
       <Layer src={before} size={beforeSize} box={box} sharedScale={scale} placement={design && afterSize ? { ...design, ...afterSize } : undefined}
         style={overlay ? undefined : { clipPath: `inset(0 ${100 - pos}% 0 0)` }}>{beforeOverlay}</Layer>
-      <Layer src={after} size={afterSize} box={box} marks={marks} sharedScale={scale} upper
+      <Layer src={after} size={afterSize} box={box} marks={marksAboveCompare ? undefined : marks} sharedScale={scale} upper
         style={overlay ? { opacity: opacity / 100 } : { clipPath: `inset(0 0 0 ${pos}%)` }}>{afterOverlay}</Layer>
+      {marksAboveCompare ? <Layer src={null} size={afterSize} box={box} marks={marks} sharedScale={scale} style={{ pointerEvents: 'none' }} /> : null}
       {overlay ? null : <div className="pic-line" style={{ left: `${pos}%` }}>
         <button
           type="button"

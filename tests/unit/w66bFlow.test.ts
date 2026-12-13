@@ -1,4 +1,7 @@
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
+import { KeyRing } from '../../src/core/ai/keys'
 import { blankImage, encodePng, setPixel } from '../../src/core/png'
 import { StageStore } from '../../src/core/stage'
 import type { CellsChange } from '../../src/core/methods/pixel/cells'
@@ -6,14 +9,18 @@ import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { pixelDocument } from '../../src/core/stages/pictures'
 import { stageAsset } from '../../src/core/stages/character'
 import { latestBodyPlan } from '../../src/shared/bodyPlan'
+import { createRunner } from '../../src/main/runner/runner'
+import { stagesBridge } from '../../src/main/runner/service'
 import {
   acceptPixelStage, addMannequin, addPartRig, appendDesignCandidates, confirmStage, createCharacter, listStages, openStage, parseScriptResult, pickCandidate, prepareStageRun, runPixelStage, skipClean
 } from '../../src/core/stages'
 import type { RunResult, RunStartRequest, RunView } from '../../src/shared/runs'
 import { PIXEL_CHARACTER_BASE, type StageDef, type StageGraph, type StageTarget, type StageView } from '../../src/shared/stages'
+import { CleanRulesCard } from '../../src/renderer/stage/Cards'
 import {
-  changedCellCount, cleanedWords, designPickWords, directionsRowShown, messageLine, motionButtonFor, pictureSetWords, motionButton, nothingToCompare, showsJointComparison, stagePurpose, stageSituation, stageTraits
+  changedCellCount, cleanRules, cleanedWords, designPickWords, directionsRowShown, messageLine, motionButtonFor, pictureSetWords, motionButton, nothingToCompare, showsJointComparison, stagePurpose, stageSituation, stageTraits
 } from '../../src/renderer/stage/stageModel'
+import { useStageChecks } from '../../src/renderer/stage/useStageChecks'
 import { DARK, RED, tempDir, tempLibrary } from './helpers'
 
 // W66b: the flows the person got stuck on while making 톨 (W66 user-findings, verify-v2).
@@ -33,14 +40,16 @@ function figure(): Buffer {
   return encodePng(image)
 }
 
-async function pixelConfirmed() {
+async function pixelConfirmed(pixels?: ReturnType<typeof blankImage>) {
   const lib = await tempLibrary()
   const { asset } = await createCharacter(lib.root, { name: '톨', request: '오른쪽을 보는 소년', gameId: null })
   const target = (stageId: string): StageTarget => ({ root: lib.root, assetId: asset.meta.assetId, stageId })
   const [candidate] = await appendDesignCandidates(target(DESIGN), [{ bytes: figure(), runId: 'design-run', tool: 'codex' }])
   await confirmStage(target(DESIGN), hash(await pickCandidate(target(DESIGN), candidate.id)))
   const prepared = await prepareStageRun({ target: target(PIXEL), worker: script, task: { kind: 'stage' }, seenDraftHash: null }, { pythonPath })
-  await acceptPixelStage(prepared, await runPixelStage(prepared, await tempDir()), 'pixel-1')
+  const result = await runPixelStage(prepared, await tempDir())
+  if (pixels) result.document = pixelDocument(pixels.width, pixels.height, [DARK, RED], await asset.blobs.put(encodePng(pixels), 'png'))
+  await acceptPixelStage(prepared, result, 'pixel-1')
   const pixel = await confirmStage(target(PIXEL), hash(await openStage(target(PIXEL))))
   return { target, pixel }
 }
@@ -74,6 +83,41 @@ describe('W66b U14 정리 없이 넘기기', () => {
   })
 })
 
+it.skipIf(!pythonPath)('W66f 정리에서 바꾼 칸을 비교하고 받아들인 뒤 다시 열어도 확인한다', async () => {
+  const pixels = blankImage(24, 32)
+  for (let y = 12; y < 30; y++) for (let x = 8; x < 16; x++) setPixel(pixels, x, y, RED)
+  setPixel(pixels, 4, 6, RED)
+  const { target } = await pixelConfirmed(pixels)
+  const clean = target(CLEAN)
+  const makeRunner = () => createRunner({
+    bridge: stagesBridge(async () => ({ pythonPath }), () => {}), keys: new KeyRing(), mcpUrl: async () => ''
+  })
+  const runner = makeRunner()
+  const reopened = makeRunner()
+  try {
+    const started = await runner.start({ target: clean, worker: script, task: { kind: 'stage' }, seenDraftHash: null })
+    if (!started.ok) throw new Error(started.error)
+    const { runId } = started.run
+    expect(await runner.settled(runId)).toMatchObject({ state: 'done', decision: 'waiting' })
+    const pending = await runner.result(runId)
+    if (!pending) throw new Error('결과가 없습니다')
+    expect(pending.cleanedCells?.dots).toEqual([{ x: 4, y: 6 }])
+    const { aiHash, draftHash, cleaned, cleanedCells } = pending
+    expect(await runner.accept({ runId, aiHash, draftHash, picks: [] })).toMatchObject({ ok: true })
+    const current = await openStage(clean)
+    await reopened.assetRuns(clean.root, clean.assetId)
+    expect(await reopened.result(runId)).toMatchObject({ aiHash: hash(current), draftHash: hash(current), cleaned, cleanedCells })
+
+    const asset = await stageAsset(clean)
+    const stage = new StageStore<PixelDocument>(asset, CLEAN)
+    const draft = await stage.readDraft()
+    await stage.replaceDraft(draft.document, 'human', { inputs: [], startedFrom: null }, draft)
+    expect((await reopened.result(runId))?.cleanedCells).toBeUndefined()
+  } finally {
+    await Promise.all([runner.stopAll('시험 끝'), reopened.stopAll('시험 끝')])
+  }
+}, 25_000)
+
 const def = (id: string, label: string, extra: Partial<StageDef> = {}): StageDef => ({
   id, label, branch: 'base', runner: 'script', inputs: [], candidates: false, editable: false, autoNext: null, ...extra
 })
@@ -81,6 +125,48 @@ const characterGraph: StageGraph = { kind: 'character', method: 'pixel', stages:
 const stageView = (d: StageDef, extra: Partial<StageView> = {}): StageView => ({
   assetId: 'a1', def: d, state: 'review', blocked: 0, versions: [], draft: null, upstream: [], design: null, checks: null, proposals: [],
   activeRunId: null, confirmWhy: null, redoWhy: null, ...extra
+})
+
+describe('W66f 정리가 고친 칸', () => {
+  it('고른 규칙의 칸만 표시하고 첫 칸을 확대한다', () => {
+    const dots = [{ x: 1, y: 1 }]
+    const closed = [{ x: 2, y: 2 }]
+    const closedInside = [{ x: 3, y: 3 }]
+    const rules = cleanRules({ dots: 1, closed: 1, closedInside: 1 }, { dots, closed, closedInside })
+    const stage = stageView(def(CLEAN, '정리'))
+    const traits = stageTraits(characterGraph, stage.def)
+    const target = { root: '/lib', assetId: stage.assetId, stageId: CLEAN }
+    function PickGap() {
+      const checks = useStageChecks({
+        stage, traits, firstRun: true, sameAsLatest: false, runs: [], target, busy: false,
+        once: (job) => job(), setMessage: () => {}, overlaps: [], cleanup: rules
+      })
+      if (!checks.selected) checks.select('clean:closed')
+      else {
+        expect(checks.marks.map(({ cell }) => cell)).toEqual([...closed, ...closedInside])
+        expect(checks.zoom.cell).toEqual(closed[0])
+        expect(checks.zoomable).toBe(true)
+      }
+      return createElement(CleanRulesCard, { rules, selected: checks.chosenCleanup, onSelect: checks.select, waiting: true, firstRun: true, skippable: true })
+    }
+    const markup = renderToStaticMarkup(createElement(PickGap))
+    expect(markup).toContain('aria-pressed="true">외곽선 틈 메움 2칸')
+    expect(markup).toContain('role="status">그림에 표시 중: 외곽선 틈 메움 2칸')
+    expect(markup).toContain('「외곽선 정리」를 끕니다')
+    expect(markup).toContain('「버리기」를 누른 뒤 「실행」을 눌러 다시 계산')
+    expect(markup).toContain('「정리 없이 넘기기」')
+  })
+
+  it('지난 실행의 수는 그대로 보이고 칸 위치가 없다고 안내한다', () => {
+    const rules = cleanRules({ outline: 3 })
+    const markup = renderToStaticMarkup(createElement(CleanRulesCard, {
+      rules, selected: rules[0], onSelect: () => {}, waiting: false, firstRun: false, skippable: true
+    }))
+    expect(markup).toContain('aria-pressed="true">두 겹 외곽선 3칸')
+    expect(markup).toContain('role="status">고른 규칙: 두 겹 외곽선 3칸')
+    expect(markup).toContain('이 실행에는 칸 위치가 저장되지 않았습니다')
+    expect(markup).toContain('「정리 다시 계산」을 누릅니다')
+  })
 })
 
 describe('W66b U22 부위 확정 전에는 「동작」이 꺼져 있고 이유가 보인다', () => {

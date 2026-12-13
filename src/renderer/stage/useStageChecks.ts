@@ -5,7 +5,7 @@ import type { CellPoint, StageTarget, StageView } from '../../shared/stages'
 import { TILESET_MOTION_DRAFT_CHANGED, TILESET_MOTION_STAGE } from '../../shared/tileKinds'
 import { checkKey, numberChecks, type NumberedCheck } from './Cards'
 import type { Mark } from './Picture'
-import type { StageTraits } from './stageModel'
+import type { CleanRule, StageTraits } from './stageModel'
 import { isEnded, sheetCell } from './words'
 
 /** 다시 검사 beside the check list: why it is off (or null), the last failed check run, and the press. */
@@ -19,6 +19,7 @@ export interface StageChecks {
   selected: string | null
   select: (key: string | null) => void
   chosen: NumberedCheck | null
+  chosenCleanup: CleanRule | null
   /** The picked row's cells or areas on the picture; with none picked, every row's areas. */
   marks: Mark[]
   /** 07: the picture of the picked row's direction, to zoom into. */
@@ -36,7 +37,7 @@ export interface StageChecks {
   zoomable: boolean
 }
 
-export function useStageChecks({ stage, traits, firstRun, sameAsLatest, runs, target, busy, once, setMessage, overlaps }: {
+export function useStageChecks({ stage, traits, firstRun, sameAsLatest, runs, target, busy, once, setMessage, overlaps, cleanup }: {
   stage: StageView
   traits: StageTraits
   firstRun: boolean
@@ -48,6 +49,7 @@ export function useStageChecks({ stage, traits, firstRun, sameAsLatest, runs, ta
   setMessage: (message: string | null) => void
   /** The waiting result's 겹친 칸: the first one is zoomed into while no row is picked. */
   overlaps: OverlapCell[]
+  cleanup: CleanRule[]
 }): StageChecks {
   const [selected, select] = useState<string | null>(null)
 
@@ -55,13 +57,16 @@ export function useStageChecks({ stage, traits, firstRun, sameAsLatest, runs, ta
   const numbered = numberChecks(stage.checks)
   const allNumbered = [...numbered.failing, ...numbered.notices]
   const chosen = allNumbered.find((n) => checkKey(n.check) === selected) ?? null
+  const chosenCleanup = cleanup.find(({ key }) => key === selected) ?? null
   // 07: a check names its direction's frame; zoom into that picture, not the document's first cut.
   const preview = chosen?.check.frameId ? stage.directionPictures?.find((d) => d.frameId === chosen.check.frameId)?.preview ?? null : null
   const areaRows = chosen ? [chosen] : allNumbered.filter(({ check }) => check.areas?.length)
   const areaMarks: Mark[] = areaRows.flatMap(({ check, n }) => (check.areas ?? []).slice(0, 40).map((area, i) => ({
     key: `area-${check.id}-${i}`, cell: area, width: area.width, height: area.height, label: i === 0 ? `${n} ${check.label}` : null, strong: true
   })))
-  const marks: Mark[] = areaMarks.length ? areaMarks : chosen
+  const marks: Mark[] = chosenCleanup
+    ? chosenCleanup.cells.map((cell, i) => ({ key: `clean${i}`, cell, label: i === 0 ? chosenCleanup.label : null, strong: true }))
+    : areaMarks.length ? areaMarks : chosen
     ? chosen.check.cells.slice(0, 40).flatMap((at, i) => {
       const cell = sheetCell(stage.frameSheet, chosen.check.frameId, at)
       return cell ? [{ key: `c${i}`, cell, label: i === 0 ? `${chosen.n} ${chosen.check.label}` : null, strong: true }] : []
@@ -122,6 +127,10 @@ export function useStageChecks({ stage, traits, firstRun, sameAsLatest, runs, ta
 
   // ── 고른 곳 확대 ──
   const zoom = (() => {
+    const cell = chosenCleanup?.cells[0]
+    if (chosenCleanup && cell) {
+      return { title: `${chosenCleanup.label} (${cell.x}, ${cell.y})`, text: `그림에 이 고침이 바꾼 칸 ${chosenCleanup.count}개를 표시합니다.`, cell }
+    }
     if (chosen) {
       const cell = chosen.check.cells[0] ?? chosen.check.areas?.[0] ?? null
       const where = cell ? ` (${cell.x}, ${cell.y})` : ''
@@ -137,11 +146,11 @@ export function useStageChecks({ stage, traits, firstRun, sameAsLatest, runs, ta
         cell: { x: firstOverlap.x, y: firstOverlap.y }
       }
     }
-    return { title: null, text: '칸이 있는 검사 줄을 누르면 그 칸을 크게 봅니다.', cell: null }
+    return { title: null, text: cleanup.some(({ cells }) => cells.length > 0) ? '정리 규칙을 고르면 바뀐 칸을 크게 봅니다.' : '칸이 있는 검사 줄을 누르면 그 칸을 크게 봅니다.', cell: null }
   })()
   // M20 17: 고른 곳 확대 only where something points at a cell; where it does, it keeps its place so picking moves nothing.
-  const zoomable = !!chosen || !!overlaps.length ||
+  const zoomable = !!chosen || !!overlaps.length || cleanup.some(({ cells }) => cells.length > 0) ||
     (stage.checks?.checks.some((check) => check.cells.length > 0 || (check.areas?.length ?? 0) > 0) ?? false)
 
-  return { selected, select, chosen, marks, preview, checkRun, checking, recheck, runCheck, checkSaved, zoom, zoomable }
+  return { selected, select, chosen, chosenCleanup, marks, preview, checkRun, checking, recheck, runCheck, checkSaved, zoom, zoomable }
 }

@@ -290,15 +290,34 @@ export interface RunResult {
   frameSheet?: FrameSheet | null
   /** W66 U14: cells the 정리 script fixed, by fix (`python/clean.py`: dots, outline, stairs, specks, fragments, closed …). */
   cleaned?: CleanCounts
+  /** Cells each cleanup rule changed, in picture coordinates. Older results may have counts only. */
+  cleanedCells?: CleanCells
 }
 
 export type CleanCounts = Record<string, number>
+export type CleanCells = Record<string, CellPoint[]>
 
 /** The 정리 counts of a script result as saved; anything else (another stage, an old result) is none. */
 export function readCleanCounts(raw: unknown): CleanCounts | null {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
   const entries = Object.entries(raw).filter((entry): entry is [string, number] => typeof entry[1] === 'number')
   return entries.length ? Object.fromEntries(entries) : null
+}
+
+export function readCleanFields(rawCounts: unknown, rawCells: unknown): Pick<RunResult, 'cleaned' | 'cleanedCells'> {
+  const cleaned = readCleanCounts(rawCounts)
+  if (!cleaned) return {}
+  if (!rawCells || typeof rawCells !== 'object' || Array.isArray(rawCells)) return { cleaned }
+  const cleanedCells = Object.fromEntries(Object.entries(rawCells).flatMap(([rule, value]) => {
+    if (!Object.hasOwn(cleaned, rule) || !Array.isArray(value)) return []
+    const cells = value.filter((cell: unknown): cell is CellPoint => {
+      if (!cell || typeof cell !== 'object' || !('x' in cell) || !('y' in cell)) return false
+      const { x, y } = cell
+      return typeof x === 'number' && Number.isInteger(x) && x >= 0 && typeof y === 'number' && Number.isInteger(y) && y >= 0
+    })
+    return [[rule, cells] as const]
+  }))
+  return { cleaned, cleanedCells }
 }
 
 // ── 받아들이기와 버리기 ────────────────────────────────────

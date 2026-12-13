@@ -112,8 +112,7 @@ export function CheckSettingsMenu({ target, settings, open, onOpen, outline, onS
           <p className="strong">검사 설정 · 이 에셋만</p>
           <button type="button" className="btn btn-sm" onClick={close}>닫기</button>
         </div>
-        {/* W66 At2-1: the 정리 script leaves out the fixes of these three checks when they are off (python/stage.py). */}
-        <p className="hint">끈 검사는 실행하지 않고 할 일에도 넣지 않습니다. 떨어진 점, 둘레와 색이 다른 칸, 색 덩어리를 끄면 정리 단계도 그 칸을 고치지 않습니다.</p>
+        <p className="hint">끈 검사는 실행하지 않고 할 일에도 넣지 않습니다. 떨어진 점, 둘레와 색이 다른 칸, 색 덩어리를 끄면 정리 단계도 그 칸을 고치지 않습니다. 「외곽선 정리」를 끄면 두 겹 외곽선, 계단 외곽선, 외곽선 틈 메우기를 건너뜁니다.</p>
         {error ? <p className="hint hint-warn">{error}</p> : null}
         {view?.groups.map((group) => {
           const allOff = group.rows.every(({ key }) => off.includes(key))

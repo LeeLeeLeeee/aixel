@@ -545,6 +545,36 @@
   height: 24px;
   padding: 0 8px;
 }
+.clean-rule-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  gap: 4px;
+  height: 86px;
+  overflow: auto;
+}
+.clean-rule-buttons .btn {
+  height: 26px;
+}
+.clean-rule-buttons [aria-pressed="true"] {
+  border-color: #f97316;
+}
+.clean-rule-selection {
+  height: 18px;
+  line-height: 18px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.clean-rules.is-placeholder,
+.zoom-card.is-placeholder {
+  visibility: hidden;
+}
+.clean-rule-hint {
+  line-height: 18px;
+  height: 54px;
+  overflow: auto;
+}
 .card.zoom-card {
   flex: none;
   flex-direction: row;
