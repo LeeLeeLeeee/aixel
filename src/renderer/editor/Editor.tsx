@@ -31,10 +31,10 @@ import { CompareView, type CompareMode } from '../stage/Picture'
 import { OpacityControl } from '../common/OpacityControl'
 import { resolveEditorKey, TOOL_KEYS, type DrawingTool, type Popup } from './editorKeys'
 import { EditorRun, MotionEditorRun } from './EditorRun'
-import { compositeCells, colorSeenAt, effectLayerCells, gridOf } from './paint'
+import { compositeCells, colorShownAt, effectLayerCells, gridOf } from './paint'
 import { HistoryPanel, LayersPanel, OneXPreview, PalettePanel, type PaletteNote } from './Panels'
 import { useLayerOpacity } from './layerOpacity'
-import { partRangeView, partsAt, partsAtWords } from './partRange'
+import { partRangeView, partsAt, partsAtWords, pointedOutline, strokeOwner } from './partRange'
 import { CursorPop, PalettePop, RegionBar, ToolPop, type RegionAction } from './QuickPanels'
 import { CheckPanel, checkWords, numbered, OthersRow, useEditorRecheck, useOtherCharacters, useTouchStage } from './StagePanels'
 import { wordJosa } from '../../shared/korean'
@@ -444,12 +444,19 @@ export function Editor({
     if (!view || !rig || rigHiddenWhy) return null
     return partRangeView({
       rig, chosen: rigActive ? part : null, rigActive, inspected: rig.parts.find((p) => p.id === (hoverPart ?? focusPart)) ?? null,
-      pointed: pointedParts?.[0] ?? null,
       cellsOf: (p) => (resultEdits && fxPart === p ? withEdits({ width: view.width, height: view.height, cells: p.cells }, resultEdits).cells : p.cells),
       picture: resultEdits ? compositeCells(view, shown) : composite,
       mode: rangeMode, strength: rangeStrength, hiddenView, paintTool: !RIG_TOOLS.some((t) => t.id === tool)
     })
-  }, [view, rig, part, rigActive, rigHiddenWhy, hiddenView, rangeMode, rangeStrength, tool, hoverPart, focusPart, pointedParts, resultEdits, fxPart, shown, composite])
+  }, [view, rig, part, rigActive, rigHiddenWhy, hiddenView, rangeMode, rangeStrength, tool, hoverPart, focusPart, resultEdits, fxPart, shown, composite])
+  // W70b 리뷰2 5: the pointer moves only the white rim, and only when the part under it changes; the range above is
+  // made again when the parts, the picture or the settings change.
+  const pointedId = pointedParts?.[0]?.id ?? null
+  const rangeOutlines = useMemo(() => {
+    if (!rig || !partRange) return null
+    const rim = pointedOutline(rig, pointedId, partRange.targetId)
+    return rim.length ? [...partRange.outlines, ...rim] : partRange.outlines
+  }, [rig, partRange, pointedId])
   const focus = partRange?.focus ?? null
   const turn = useTurnPreview(target, part?.id ?? null, part?.name ?? null, `${view?.docHash}:${view?.frameId}`, rig ? rig.turnWhy : '부위 리그가 없습니다')
   /** The chosen colour counts only while it is in the palette (an undo can take a colour away). */
@@ -468,6 +475,10 @@ export function Editor({
   const missingUnderlay = scopeNote ?? '밑바탕이 없습니다'
   const underlayHelp = underlaySource ? '켜고 따라 칠하기' : scopeNote
   const showUnderlay = underlayView && !!underlaySource && !compare
+  // W70b 리뷰2 3·6·7: what of the part range is drawn now. The stroke, the eyedropper and the canvas go by the same.
+  const focusShown = showUnderlay || played ? null : focus
+  const pulledShown = showUnderlay || played || compare ? null : partRange?.pulled ?? null
+  const rigOpacity = rig ? layerOpacity.of(layers.get(rig.layerId) ?? { id: rig.layerId, kind: 'rig-part' }) / 100 : 1
   const colorSource: ColorSource = useUnderlay ? underlaySource ?? (() => undefined) : () => paintColor ?? undefined
   const requirePaint = (): boolean => {
     if (useUnderlay && !underlaySource) {
@@ -733,7 +744,9 @@ export function Editor({
 
   const pickCell: CellHandler = (kind, cell) => {
     if (kind === 'move') return
-    const seen = colorSeenAt(view, layers, cell.x, cell.y, layerOpacity.of)
+    const seen = colorShownAt(view, layers, cell.x, cell.y, {
+      focus: compare ? null : focusShown, pulled: pulledShown, focusOpacity: rigOpacity, opacity: showUnderlay ? undefined : layerOpacity.of
+    })
     if (seen === null) {
       setNote({ text: '투명한 칸이라 집을 색이 없습니다', refused: false })
       return
@@ -782,9 +795,12 @@ export function Editor({
     // W60m (audit-w60k 중 4): in a motion a stroke that starts on a cell another part shows paints that part, picked
     // for the person, instead of refusing the cell as outside the chosen part's shape.
     const start = samples[0]
-    // W70b 부위 범위 보기: a cell of the chosen part drawn out over the part in front paints the chosen part.
-    const drawnOut = start && (partRange?.pulled?.cells[start.y * view.width + start.x] ?? null) !== null
-    const owner = rig?.stage === 'motion' && start && !hiddenView && !drawnOut ? rig.owners[start.y * view.width + start.x] ?? null : null
+    // W70b 부위 범위 보기: a cell of the chosen part drawn out over the part in front paints the chosen part; only
+    // where it is drawn out now (리뷰2 3: under 밑바탕 보기, or with the rig layer at 0 %, the part in front shows).
+    const owner = rig?.stage === 'motion' && start ? strokeOwner({
+      owners: rig.owners, index: start.y * view.width + start.x, chosenId: part?.id ?? null,
+      pulled: rigOpacity > 0 ? pulledShown?.cells ?? null : null, hiddenShown: hiddenView && !!focusShown
+    }) : null
     const shown = owner && owner !== part?.id ? rig?.parts.find(({ id }) => id === owner) ?? null : null
     if (shown) {
       setPartId(shown.id)
@@ -1145,10 +1161,11 @@ export function Editor({
                 fadeAbove={hiddenView && !rigActive ? activeId : null}
                 layerOpacity={layerOpacity.of}
                 strokeOnTop={live && (wash?.length || focus || layerOpacity.of(layers.get(live.layerId) ?? { id: live.layerId, kind: 'pixel' }) < 100) ? live.cells : null}
-                focus={showUnderlay || played ? null : focus}
+                focus={focusShown}
+                focusOpacity={rigOpacity}
                 wash={wash}
-                pulled={showUnderlay || played || compare ? null : partRange?.pulled}
-                outlines={showUnderlay || played || compare ? null : partRange?.outlines}
+                pulled={pulledShown}
+                outlines={showUnderlay || played || compare ? null : rangeOutlines}
                 pointerTag={pointedParts?.length && !played ? partsAtWords(pointedParts) : null}
                 partLine={showUnderlay || played ? null : partRange?.line}
                 points={points}

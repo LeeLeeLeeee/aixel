@@ -86,6 +86,24 @@ export function colorSeenAt(view: EditorView, layers: Map<string, EditorLayer>, 
   return null
 }
 
+/**
+ * W70b 리뷰2 6: the colour the eyedropper takes and the cursor readout says, by what is drawn there: a hidden cell of
+ * the chosen part drawn out over the part in front gives its own colour, then the chosen part drawn whole, then the
+ * layers (`opacity` skips 0 % layers; left out under 밑바탕 보기, which draws every visible layer whole). With the
+ * rig layer at 0 % (`focusOpacity` 0) the part drawn over is not seen either.
+ */
+export function colorShownAt(view: EditorView, layers: Map<string, EditorLayer>, x: number, y: number, over: {
+  focus?: { cells: (string | null)[] } | null
+  pulled?: { own: (string | null)[] } | null
+  focusOpacity?: number
+  opacity?: (layer: EditorLayer) => number
+}): string | null {
+  if (x < 0 || y < 0 || x >= view.width || y >= view.height) return null
+  const i = y * view.width + x
+  const drawn = over.focusOpacity === 0 ? null : over.pulled?.own[i] ?? over.focus?.cells[i] ?? null
+  return drawn ?? colorSeenAt(view, layers, x, y, over.opacity)
+}
+
 /** The body picture (no reference layers), as the 1× preview and the before/after count see it. */
 export function compositeCells(view: EditorView, layers: Map<string, EditorLayer>): (string | null)[] {
   const out = new Array<string | null>(view.width * view.height).fill(null)

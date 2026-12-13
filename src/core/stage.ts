@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto'
 import { mkdir, readdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { assetPaths, type AssetHandle } from './asset'
-import { applyValueChange, isAuthor, isValueChange, parseEditBundle, reasonFor, type Author, type EditBundle, type EditChange } from './edits'
+import { applyValueChange, buildsCuts, isAuthor, isValueChange, parseEditBundle, reasonFor, type Author, type EditBundle, type EditChange } from './edits'
 import { exists, readJson, writeJsonAtomic, type WriteHooks } from './fsx'
 import { hashJson } from './hash'
 import { asArray, asInt, asRecord, asString, type JsonValue } from './json'
@@ -391,7 +391,7 @@ export class StageStore<D = unknown> {
       for (const change of [...bundle.changes].reverse()) before = (await this.applyOne(before, change, 'backward')).doc
       before = this.method.parseDocument(before)
       if (!this.matchesDocumentHash(before, bundle.beforeHash)) return null
-      if ((bundle.author !== 'human' || bundle.builds) && touches(before, doc)) return doc
+      if (buildsCuts(bundle) && touches(before, doc)) return doc
       doc = before
     }
     return doc

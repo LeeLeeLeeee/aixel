@@ -151,8 +151,18 @@ export function setPartJoinedPoint(doc: PixelDocument, layerId: string, partId: 
   if (samePoint(edit.before, edit.after)) return []
   const anchored = movedPoint(layer, partId, 'anchor', edit)
   const pivot = partOf(anchored, partId).pivot
-  const both = samePoint(pivot, edit.after) ? anchored : movedPoint(anchored, partId, 'pivot', { before: pivot, after: edit.after })
-  return layerChange(doc, index, both)
+  if (!samePoint(pivot, edit.after)) return layerChange(doc, index, movedPoint(anchored, partId, 'pivot', { before: pivot, after: edit.after }))
+  // W70b 리뷰2 2: the anchor carried the pivot. Where the drawings stay (keepDrawn, a replayed motion) the pivot now
+  // sits on another cell of the drawing, so the part's shapes turn about that cell too, as a pivot move does. The
+  // parent's hang cell and this pivot then moved alike, so the places keep their offsets (no absorbing needed).
+  if (!edit.keepDrawn) return layerChange(doc, index, anchored)
+  const d = { x: edit.after.x - edit.before.x, y: edit.after.y - edit.before.y }
+  const shapes = anchored.shapes.map((sh) => {
+    if (sh.partId !== partId || !sh.pivot) return sh
+    const t = turnOffset(d, sh.angle)
+    return { ...sh, pivot: { x: sh.pivot.x + t.x, y: sh.pivot.y + t.y } }
+  })
+  return layerChange(doc, index, { ...anchored, shapes, frames: layer.frames })
 }
 
 function movedPoint(layer: RigPartLayer, partId: string, which: 'anchor' | 'pivot', edit: { before: Point; after: Point; keepDrawn?: boolean }): RigPartLayer {
@@ -506,6 +516,7 @@ export async function paintShape(
   else delete nextShape.dither
   let frames = layer.frames
   if (dx || dy) {
+    nextShape.grown = grownBy(shape, dx, dy)
     nextShape.pivot = shiftPoint(shape.pivot, dx, dy)
     if (shape.anchors) nextShape.anchors = Object.fromEntries(Object.entries(shape.anchors).map(([id, p]) => [id, { x: p.x + dx, y: p.y + dy }]))
     frames = Object.fromEntries(Object.entries(layer.frames).map(([id, placements]) =>
@@ -533,6 +544,8 @@ function grow(image: Rgba, minX: number, minY: number, maxX: number, maxY: numbe
 }
 
 const shiftPoint = (p: Point | undefined, dx: number, dy: number): Point | undefined => (p ? { x: p.x + dx, y: p.y + dy } : p)
+/** RigShape.grown after the picture moved (dx, dy) inside the shape. */
+const grownBy = (s: RigShape, dx: number, dy: number): Point => ({ x: (s.grown?.x ?? 0) + dx, y: (s.grown?.y ?? 0) + dy })
 
 /**
  * Gives canvas cells of the setup picture to another part (06). Each cell leaves its `from` part's shape and joins
@@ -601,6 +614,7 @@ export async function moveCells(
       if (dither) next.dither = dither
       else delete next.dither
       if (dx || dy) {
+        next.grown = grownBy(s, dx, dy)
         next.pivot = shiftPoint(s.pivot, dx, dy)
         if (s.anchors) next.anchors = Object.fromEntries(Object.entries(s.anchors).map(([k, v]) => [k, { x: v.x + dx, y: v.y + dy }]))
       }

@@ -331,8 +331,8 @@ export function restoreCut(doc: PixelDocument, source: PixelDocument, frameId: s
 /**
  * W70b 리뷰 2: placements from `source` moved onto the shapes as they are in `doc`. A shape that grew since (외곽선
  * 그리기 adds a row or column on its top or left) has its picture moved inside it, and every cut's place moved back
- * by as much; a place taken from before would put the part that much off. The shape's own pivot (or an anchor) says
- * how far it moved inside.
+ * by as much; a place taken from before would put the part that much off. `RigShape.grown` records that move apart
+ * from point edits (리뷰2 1번: a moved pivot must not move the picture).
  */
 function onShapesNow(doc: PixelDocument, source: PixelDocument, layerId: string, placements: RigPlacement[] | null): RigPlacement[] | null {
   if (!placements) return placements
@@ -347,10 +347,7 @@ function onShapesNow(doc: PixelDocument, source: PixelDocument, layerId: string,
 
 function shapeShift(then: RigShape | undefined, now: RigShape | undefined): Point {
   if (!then || !now) return { x: 0, y: 0 }
-  const key = Object.keys(then.anchors ?? {}).find((id) => now.anchors?.[id])
-  const a = then.pivot && now.pivot ? then.pivot : key ? then.anchors![key] : null
-  const b = then.pivot && now.pivot ? now.pivot : key ? now.anchors![key] : null
-  return a && b ? { x: b.x - a.x, y: b.y - a.y } : { x: 0, y: 0 }
+  return { x: (now.grown?.x ?? 0) - (then.grown?.x ?? 0), y: (now.grown?.y ?? 0) - (then.grown?.y ?? 0) }
 }
 
 /**

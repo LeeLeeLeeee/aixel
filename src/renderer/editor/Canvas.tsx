@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Point, Rect } from '../../core/methods/pixel/tools'
 import type { ColorSource } from '../../core/methods/pixel/tools'
 import type { EditorLayer, EditorView } from '../../shared/editor'
-import { cellsCanvas, colorSeenAt, compositeCells, drawComposite } from './paint'
+import { cellsCanvas, colorShownAt, compositeCells, drawComposite } from './paint'
 
 export type Look = 'plain' | 'shape' | 'grey'
 
@@ -32,7 +32,7 @@ interface Props {
   /** M5 rig: these cells drawn at full strength over a faint picture, with a label in the corner. */
   focus?: { cells: (string | null)[]; label: string; faint?: number } | null
   /** W70b 부위 범위 보기: the chosen part's cells under other parts, drawn out over them at `alpha`. */
-  pulled?: { cells: (string | null)[]; alpha: number } | null
+  pulled?: { cells: (string | null)[]; own: (string | null)[]; alpha: number } | null
   /** W70b: lines round cell groups (the chosen part solid, its hidden cells dashed, the part under the pointer white). */
   outlines?: { cells: number[]; color: string; dashed: boolean }[] | null
   /** W70b: the parts on the cell under the pointer, front first, shown beside the pointer. */
@@ -58,6 +58,8 @@ interface Props {
   compareControls?: React.ReactNode
   /** W70b 레이어 투명도: each layer's view opacity, 0–100. */
   layerOpacity?: (layer: EditorLayer) => number
+  /** W70b 리뷰2 7: the rig layer's view opacity (0–1) on the part drawn whole and its cells drawn out. */
+  focusOpacity?: number
   /** W70b 부위 범위 보기: part colours washed over cells, each at its own strength. */
   wash?: { index: number; color: string; alpha: number }[] | null
   /** W70b: 「지금 부위: 왼 위팔 · 보이는 칸 34 · 가려진 칸 12」 over the picture, in the part and motion editors. */
@@ -176,10 +178,10 @@ export function Canvas(props: Props): React.JSX.Element {
     if (props.focus) {
       ctx.globalAlpha = opacity * (props.focus.faint ?? 0.3)
       ctx.drawImage(one, 0, 0, width, height)
-      ctx.globalAlpha = opacity
+      ctx.globalAlpha = opacity * (props.focusOpacity ?? 1)
       ctx.drawImage(cellsCanvas(view.width, view.height, props.focus.cells), 0, 0, width, height)
       if (props.pulled) {
-        ctx.globalAlpha = opacity * props.pulled.alpha
+        ctx.globalAlpha = opacity * (props.focusOpacity ?? 1) * props.pulled.alpha
         ctx.drawImage(cellsCanvas(view.width, view.height, props.pulled.cells), 0, 0, width, height)
       }
     } else {
@@ -230,7 +232,7 @@ export function Canvas(props: Props): React.JSX.Element {
     }
   }, [view, layers, zoom, width, height, props.grid, props.fadeAbove, props.onion?.[0]?.cells, props.onion?.[0]?.tint, props.onion?.[1]?.cells, props.onion?.[1]?.tint, props.onionOpacity, props.focus,
     props.compare, props.underlayView, props.underlayOpacity, props.underlayDiff, props.preview, props.playCells,
-    props.layerOpacity, props.strokeOnTop, props.wash, props.pulled, props.outlines])
+    props.layerOpacity, props.strokeOnTop, props.wash, props.pulled, props.outlines, props.focusOpacity])
 
   // 「그 칸 보기」: after the zoom has taken effect (set in the same render), the area's middle goes to the middle of the
   // space above the drawer. Only a new press scrolls; zooming or panning afterwards stays where the person puts it.
@@ -326,7 +328,10 @@ export function Canvas(props: Props): React.JSX.Element {
 
   const inside = cursor && cursor.x >= 0 && cursor.y >= 0 && cursor.x < view.width && cursor.y < view.height ? cursor : null
   const seen = inside
-    ? (!props.compare ? props.focus?.cells[inside.y * view.width + inside.x] : null) ?? colorSeenAt(view, layers, inside.x, inside.y, props.layerOpacity)
+    ? colorShownAt(view, layers, inside.x, inside.y, {
+      focus: props.compare ? null : props.focus, pulled: props.compare ? null : props.pulled, focusOpacity: props.focusOpacity,
+      opacity: props.underlayView ? undefined : props.layerOpacity
+    })
     : null
   const transform = flip ? 'scaleX(-1)' : 'none'
   const filter = FILTERS[props.look]

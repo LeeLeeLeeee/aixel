@@ -333,7 +333,7 @@ export async function attachShortIn(asset: AssetHandle, stage: StageStore<PixelD
     }, before)
     if (documentHash(result) !== documentHash(built)) throw new Error('리그 레이어 밖의 작업본이 바뀌어 새 모양을 붙이지 않았습니다')
     by.guard?.()
-    await stage.saveEdit({ author: by.author, reason: by.reason, baseHash: documentHash(before), changes, linked: [{ name: basename(settingsPath(stage)), after: next as unknown as JsonValue }], guard: by.guard })
+    await stage.saveEdit({ author: by.author, reason: by.reason, baseHash: documentHash(before), changes, builds: true, linked: [{ name: basename(settingsPath(stage)), after: next as unknown as JsonValue }], guard: by.guard })
     const saved = (await stage.readDraft()).document
     const { failures, skipped } = await inspectRigMotion({ asset, setup, document: saved, plan: nextPlan, cuts: saved.frames.map((f) => f.id), notices: MODEL_MOTION_NOTICES, skip }, join(folder, 'inspect'), options, confirmed)
     await recordRigMotionChecks(stage, saved, settings.source, failures, skipped)

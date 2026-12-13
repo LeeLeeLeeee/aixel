@@ -643,6 +643,20 @@ describe('W70b 리뷰 반영: 이 컷 되돌리기 before any version', () => {
     expect([timeOf('f1')(await draft(stage)), timeOf(f2)(await draft(stage))]).toEqual([100, 200])
   })
 
+  it('reads a build saved before builds was recorded as built, by the reason the app wrote (리뷰2 4)', async () => {
+    const { stage, session, f2 } = await twoCuts()
+    const doc = await draft(stage)
+    await stage.saveEdit({ author: 'human', reason: '컷 2 자세를 다시 지음', baseHash: documentHash(doc), changes: retime(f2, 200)(doc) })
+    await session.act({ type: 'setDuration', frameId: f2, ms: 250 })
+    await session.act({ type: 'restoreFrame', frameId: f2 })
+    expect(timeOf(f2)(await draft(stage))).toBe(200)
+    // A person's own edit with any other reason is still not a build.
+    const now = await draft(stage)
+    await stage.saveEdit({ author: 'human', reason: '시험', baseHash: documentHash(now), changes: retime(f2, 300)(now) })
+    await session.act({ type: 'restoreFrame', frameId: f2 })
+    expect(timeOf(f2)(await draft(stage))).toBe(200)
+  })
+
   it('puts a cut back on a shape grown by 외곽선 그리기 without moving it, and ⌘Z moves no other cut (2)', async () => {
     const { stage, session, f2 } = await twoCuts()
     await session.act({ type: 'selectFrame', frameId: f2 })
@@ -658,13 +672,32 @@ describe('W70b 리뷰 반영: 이 컷 되돌리기 before any version', () => {
     await session.redo()
     expect([await armAt('f1'), await armAt(f2)]).toEqual([1, 1])
     // Only the grown shape is left: the press would change nothing, so it says why instead.
-    expect((await session.view()).restoreWhy).toBe('이 컷이 다른 컷과 함께 쓰는 모양(가까운 위팔 base)이 바뀌었습니다. 모양은 컷 되돌리기로 돌아가지 않으니 ⌘Z나 편집 기록으로 되돌립니다')
+    expect((await session.view()).restoreWhy).toBe('이 컷이 다른 컷과 함께 쓰는 가까운 위팔 모양이 바뀌었습니다. 모양은 컷 되돌리기로 돌아가지 않으니 ⌘Z나 편집 기록으로 되돌립니다')
+  })
+
+  it('does not move a cut put back after only a point moved (리뷰2 1)', async () => {
+    const { stage, session, f2 } = await twoCuts()
+    await session.act({ type: 'selectFrame', frameId: f2 })
+    await session.act({ type: 'setDuration', frameId: f2, ms: 300 })
+    await session.act({ type: 'rigPoint', partId: 'arm_near_up', which: 'pivot', before: { x: 2, y: 2 }, after: { x: 2, y: 3 } })
+    const arm = async (id: string) => (await rigLayer(stage)).frames[id].find((p) => p.partId === 'arm_near_up')
+    const before = [await arm('f1'), await arm(f2)]
+    expect((await rigLayer(stage)).shapes.find((s) => s.id === 'arm_near_up.base')?.grown).toBeUndefined()
+    await session.act({ type: 'restoreFrame', frameId: f2 })
+    expect([(await arm('f1'))?.x, (await arm('f1'))?.y, (await arm(f2))?.x, (await arm(f2))?.y]).toEqual([before[0]?.x, before[0]?.y, before[1]?.x, before[1]?.y])
+    expect(timeOf(f2)(await draft(stage))).toBe(100)
+  })
+
+  it('records how far a shape grew, apart from its points (리뷰2 1)', async () => {
+    const { stage, session } = await twoCuts()
+    await session.act({ type: 'rigPaint', shapeId: 'arm_near_up.base', cells: [{ x: -1, y: -1, before: null, after: DARK }], finish: true })
+    expect((await rigLayer(stage)).shapes.find((s) => s.id === 'arm_near_up.base')?.grown).toEqual({ x: 1, y: 1 })
   })
 
   it('says why when only the inside of a shared shape was painted (3)', async () => {
     const { session } = await twoCuts()
     await session.act({ type: 'rigPaint', shapeId: 'arm_near_up.base', cells: [{ x: 0, y: 0, before: LIGHT, after: RED }] })
-    expect((await session.view()).restoreWhy).toBe('이 컷이 다른 컷과 함께 쓰는 모양(가까운 위팔 base)이 바뀌었습니다. 모양은 컷 되돌리기로 돌아가지 않으니 ⌘Z나 편집 기록으로 되돌립니다')
+    expect((await session.view()).restoreWhy).toBe('이 컷이 다른 컷과 함께 쓰는 가까운 위팔 모양이 바뀌었습니다. 모양은 컷 되돌리기로 돌아가지 않으니 ⌘Z나 편집 기록으로 되돌립니다')
   })
 })
 

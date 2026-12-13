@@ -40,6 +40,17 @@ export interface EditBundle {
   builds?: true
 }
 
+/**
+ * W70b 리뷰2 4: builds a person asked for, saved before `builds` was recorded. The app wrote these reasons itself
+ * (이 자세로 다시 짓기, 남은 컷 모두 다시 짓기, 새 판 받기, 꺾인 부위 모양 붙여 다시 짓기), so they are read as builds.
+ */
+const UNMARKED_BUILDS = [/^컷 .+ 자세를 다시 지음$/, /^모형 동작 \d+판 받기$/, /^꺾여서 다시 그릴 부위 모양 붙여 다시 짓기$/]
+
+/** Whether an edit built cuts: by an app or a run, or asked by a person (marked `builds`, or an older unmarked one). */
+export function buildsCuts(bundle: Pick<EditBundle, 'author' | 'builds' | 'reason'>): boolean {
+  return bundle.author !== 'human' || bundle.builds === true || UNMARKED_BUILDS.some((re) => re.test(bundle.reason))
+}
+
 export function isAuthor(value: unknown): value is Author {
   if (value === 'human') return true
   return typeof value === 'string' && /^(run|tool):.+/.test(value)

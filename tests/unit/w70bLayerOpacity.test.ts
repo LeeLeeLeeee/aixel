@@ -2,7 +2,7 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { defaultLayerOpacity, parseLayerOpacity, withLayerOpacity, type LayerOpacity } from '../../src/renderer/editor/layerOpacity'
-import { colorSeenAt, drawComposite } from '../../src/renderer/editor/paint'
+import { colorSeenAt, colorShownAt, drawComposite } from '../../src/renderer/editor/paint'
 import { checksStale } from '../../src/renderer/stage/useStageChecks'
 import type { StageView } from '../../src/shared/stages'
 import { LayersPanel } from '../../src/renderer/editor/Panels'
@@ -115,5 +115,28 @@ describe('W70b 리뷰 4: 다시 검사 in the editor has work on the same terms 
   it('is stale when a row says 다시 검사 필요', () => {
     expect(checksStale(stage({}))).toBe(false)
     expect(checksStale(stage({ checks: { checks: [{ amount: '다시 검사 필요' }] } }))).toBe(true)
+  })
+})
+
+describe('W70b 리뷰2 6·7: the eyedropper and the readout take what is drawn', () => {
+  const blue = layer('blue', 'rig-part', { cells: ['#0000ff'] })
+  const ref = layer('ref', 'reference', { cells: ['#00ff00'] })
+  const v = view([ref, blue])
+  const map = new Map([ref, blue].map((l) => [l.id, l]))
+
+  it('takes the hidden red drawn out over the blue in front, as its own colour', () => {
+    expect(colorShownAt(v, map, 0, 0, { pulled: { own: ['#ff0000'] }, focus: { cells: [null] } })).toBe('#ff0000')
+  })
+
+  it('takes nothing of the part drawn over while the rig layer is at 0 %', () => {
+    const zero = (l: EditorLayer) => (l.kind === 'rig-part' ? 0 : 100)
+    expect(colorShownAt(v, map, 0, 0, { pulled: { own: ['#ff0000'] }, focusOpacity: 0, opacity: zero })).toBe('#00ff00')
+  })
+
+  it('takes a 0 % reference under 밑바탕 보기, which draws it whole', () => {
+    const v2 = view([ref])
+    const only = new Map([[ref.id, ref]])
+    expect(colorShownAt(v2, only, 0, 0, { opacity: () => 0 })).toBeNull()
+    expect(colorShownAt(v2, only, 0, 0, {})).toBe('#00ff00')
   })
 })

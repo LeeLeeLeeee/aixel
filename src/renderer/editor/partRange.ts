@@ -81,8 +81,6 @@ export interface PartRangeInput {
   rigActive: boolean
   /** The part under the pointer in the part list, or focused there. */
   inspected: EditorRigPart | null
-  /** The part shown on top at the cell under the pointer on the picture. */
-  pointed: EditorRigPart | null
   /** The part's cells to count and show (an effect preview's result where one is shown). */
   cellsOf: (part: EditorRigPart) => (string | null)[]
   /** The picture as seen. */
@@ -101,20 +99,45 @@ export interface PartRangeView {
   line: string | null
   /** Cells drawn whole over the picture drawn at `faint`. */
   focus: { cells: (string | null)[]; label: string; faint: number } | null
-  /** The chosen part's hidden cells, drawn out over the parts in front. */
-  pulled: { cells: (string | null)[]; alpha: number } | null
+  /** The chosen part's hidden cells, drawn out over the parts in front; `own` holds their own colours (the eyedropper). */
+  pulled: { cells: (string | null)[]; own: (string | null)[]; alpha: number } | null
   wash: WashCell[]
   outlines: Outline[]
+  /** The part the view is about (chosen, or looked at in the list), for pointedOutline. */
+  targetId: string | null
 }
 
 const POINTED = '#ffffff'
 
+const shownCells = (rig: EditorRig, partId: string): number[] => rig.owners.flatMap((owner, i) => (owner === partId ? [i] : []))
+
+/**
+ * W70b 리뷰2 5: the white rim round the part on top under the pointer, apart from partRangeView, so moving the
+ * pointer redoes only this when the part under it changes. None on the part the view is already about.
+ */
+export function pointedOutline(rig: EditorRig, pointedId: string | null, targetId: string | null): Outline[] {
+  if (!pointedId || pointedId === targetId) return []
+  return [{ cells: shownCells(rig, pointedId), color: POINTED, dashed: false }]
+}
+
+/**
+ * W70b 리뷰2 3: in a motion, the part a stroke starting on cell `index` paints when it is not the chosen part: the part
+ * shown there (W60m), unless the chosen part's own cell is drawn out over it right now (`pulled`, the drawn-out cells
+ * as the canvas draws them, null under 밑바탕 보기) or 가려진 곳 보기 shows (`hiddenShown`). Null keeps the chosen part.
+ */
+export function strokeOwner(input: { owners: (string | null)[]; index: number; chosenId: string | null; pulled: (string | null)[] | null; hiddenShown: boolean }): string | null {
+  if (input.hiddenShown || (input.pulled?.[input.index] ?? null) !== null) return null
+  const owner = input.owners[input.index] ?? null
+  return owner && owner !== input.chosenId ? owner : null
+}
+
+/** The range of parts as drawn over the picture. It does not depend on the pointer (pointedOutline does). */
 export function partRangeView(input: PartRangeInput): PartRangeView {
   const { rig, chosen, hiddenView, paintTool } = input
   const strong = input.strength / 100
   const inspected = input.inspected && input.inspected.id !== chosen?.id ? input.inspected : null
   const target = inspected ?? chosen
-  const none: PartRangeView = { line: null, focus: null, pulled: null, wash: [], outlines: [] }
+  const none: PartRangeView = { line: null, focus: null, pulled: null, wash: [], outlines: [], targetId: target?.id ?? null }
 
   if (rig.stage !== 'parts' && rig.stage !== 'motion') {
     // 관절 단계: only the list's hover shows a part, as before.
@@ -123,8 +146,6 @@ export function partRangeView(input: PartRangeInput): PartRangeView {
     return { ...none, focus: { cells: own, label: `${inspected.name} · 올려 봄`, faint: 0.3 } }
   }
 
-  const shownCells = (part: EditorRigPart): number[] => rig.owners.flatMap((owner, i) => (owner === part.id ? [i] : []))
-  const pointedLine: Outline[] = input.pointed && input.pointed.id !== target?.id ? [{ cells: shownCells(input.pointed), color: POINTED, dashed: false }] : []
   const washAll = (skip: string | null): WashCell[] => {
     const colors = new Map(rig.parts.map((p) => [p.id, partColor(p, rig)]))
     return rig.owners.flatMap((owner, index) => (owner === null || owner === skip ? [] : [{ index, color: colors.get(owner) ?? '#ffffff', alpha: strong }]))
@@ -132,30 +153,31 @@ export function partRangeView(input: PartRangeInput): PartRangeView {
 
   if (!target) {
     const line = input.rigActive ? '부위를 고르세요' : '지금 부위: 없음 · 다른 레이어를 고치는 중'
-    return { ...none, line, wash: input.mode === 'all' ? washAll(null) : [], outlines: pointedLine }
+    return { ...none, line, wash: input.mode === 'all' ? washAll(null) : [] }
   }
 
   const cells = input.cellsOf(target)
-  const shown = shownCells(target)
+  const shown = shownCells(rig, target.id)
   const hidden = rig.owners.flatMap((owner, i) => (owner !== target.id && cells[i] !== null ? [i] : []))
   const empty = shown.length + hidden.length === 0
   const line = `${inspected ? '올려 봄' : '지금 부위'}: ${target.name} · 보이는 칸 ${shown.length} · 가려진 칸 ${hidden.length}${empty ? ' · 이 컷에 칸이 없습니다' : ''}`
   const mode: RangeMode = inspected || hiddenView ? 'part' : input.mode
-  if (mode === 'none') return { ...none, line, outlines: pointedLine }
+  if (mode === 'none') return { ...none, line }
   const color = partColor(target, rig)
   const rims: Outline[] = [{ cells: shown, color, dashed: false }, { cells: hidden, color, dashed: true }]
   // With a colour tool the chosen part keeps its own colours under 모두 보기, so what is painted is seen as it is.
-  if (mode === 'all') return { ...none, line, wash: washAll(paintTool && !inspected ? target.id : null), outlines: [...rims, ...pointedLine] }
+  if (mode === 'all') return { ...none, line, wash: washAll(paintTool && !inspected ? target.id : null), outlines: rims }
   // A part with no cell in this cut: nothing to bring forward, so the picture is not made faint for nothing.
-  if (empty) return { ...none, line, outlines: pointedLine }
+  if (empty) return { ...none, line }
   const own = input.picture.map((c, i) => (rig.owners[i] === target.id ? c : null))
   // With a colour tool the drawn-out cells are their own colours, whole, so what is painted there is seen as it is.
   const out = cells.map((c, i) => (rig.owners[i] === target.id || c === null ? null : paintTool ? c : mixHex(c, color, HIDDEN_MIX)))
   return {
     line,
     focus: { cells: own, label: line, faint: strong },
-    pulled: hidden.length ? { cells: out, alpha: paintTool ? 1 : 0.85 } : null,
+    pulled: hidden.length ? { cells: out, own: cells.map((c, i) => (rig.owners[i] === target.id ? null : c)), alpha: paintTool ? 1 : 0.85 } : null,
     wash: [],
-    outlines: [...rims, ...pointedLine]
+    outlines: rims,
+    targetId: target.id
   }
 }

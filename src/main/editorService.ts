@@ -58,10 +58,11 @@ const builtCut = (frameId: string) => (before: PixelDocument, after: PixelDocume
 function shapesWhy(doc: PixelDocument, source: PixelDocument, frameId: string): string | null {
   const shapes = cutShapesChanged(doc, source, frameId)
   if (shapes.length === 0) return null
-  const names = shapes.map((s) => `${s.part} ${s.shape}`).join(', ')
+  // 리뷰2 8: by part names only; a shape's own name (base, p090_0) is internal.
+  const names = [...new Set(shapes.map((s) => s.part))].join(', ')
   return shapes.some((s) => s.shared)
-    ? `이 컷이 다른 컷과 함께 쓰는 모양(${names})이 바뀌었습니다. 모양은 컷 되돌리기로 돌아가지 않으니 ⌘Z나 편집 기록으로 되돌립니다`
-    : `이 컷의 모양(${names})이 바뀌었습니다. 모양은 컷 되돌리기로 돌아가지 않으니 ⌘Z나 편집 기록으로 되돌립니다`
+    ? `이 컷이 다른 컷과 함께 쓰는 ${names} 모양이 바뀌었습니다. 모양은 컷 되돌리기로 돌아가지 않으니 ⌘Z나 편집 기록으로 되돌립니다`
+    : `이 컷의 ${names} 모양이 바뀌었습니다. 모양은 컷 되돌리기로 돌아가지 않으니 ⌘Z나 편집 기록으로 되돌립니다`
 }
 
 const KIND_LABELS: Record<Layer['kind'], string> = { pixel: '그림', fx: '이펙트', reference: '밑바탕', 'rig-part': '부위' }
