@@ -3,12 +3,14 @@ import { afterEach, describe, expect, it } from 'vitest'
 import {
   checkSettingsPath, checkSettingsView, copyLibraryCheckDefaults, readCheckSettings, readLibraryCheckDefaults, writeCheckSettings, writeLibraryCheckDefaults
 } from '../../src/core/checkSettings'
+import { createPalette } from '../../src/core/palette'
 import { blankImage, encodePng, setPixel } from '../../src/core/png'
 import { StageStore } from '../../src/core/stage'
 import {
   acceptPixelStage, appendDesignCandidates, assetCheckSettings, confirmStage, createCharacter, openStage, pickCandidate,
   prepareStageRun, runPixelStage, setAssetCheckSettings, setAssetFinish
 } from '../../src/core/stages'
+import { createKindAsset } from '../../src/core/stages/kinds'
 import { CHECK_SETTINGS, checkIsOff, checkKeyOf, offForNewAsset, offSummary, rowOffKey, settingByKey, shownOff, skipPatterns, withShown } from '../../src/shared/checkSettings'
 import { SCENE_STAGES } from '../../src/shared/scene'
 import type { RunStartRequest } from '../../src/shared/runs'
@@ -193,6 +195,60 @@ function figure(): Buffer {
 }
 
 describe('끈 검사는 돌리지 않는다', () => {
+  it.skipIf(!pythonPath)('재질의 팔레트 맞춤 검사를 끄고 다시 켜도 검사 설정 형식이 같다', async () => {
+    const lib = await tempLibrary()
+    const { paletteId, version } = await createPalette(lib, '재질 팔레트', [DARK, RED])
+    const { asset } = await createKindAsset({
+      root: lib.root, name: '붉은 재질', request: '붉은 무늬', gameId: null, palette: { paletteId, version },
+      settings: { kind: 'material', material: { tileSize: 8, view: 'side', repeat: 'both', variants: 1 } }
+    })
+    const assetTarget = { root: lib.root, assetId: asset.meta.assetId }
+    const design = { ...assetTarget, stageId: DESIGN }
+    const pixel = { ...assetTarget, stageId: PIXEL }
+    const source = blankImage(32, 32)
+    for (let y = 0; y < source.height; y++) {
+      for (let x = 0; x < source.width; x++) setPixel(source, x, y, '#c1602e')
+    }
+    const [candidate] = await appendDesignCandidates(design, [{ bytes: encodePng(source), runId: 'design-run', tool: 'codex' }])
+    await confirmStage(design, hash(await pickCandidate(design, candidate.id)))
+
+    const run = async (runId: string) => {
+      const prepared = await prepareStageRun({
+        target: pixel, worker: script, task: { kind: 'stage', logicalSize: { width: 16, height: 16 } },
+        seenDraftHash: (await openStage(pixel)).draft?.documentHash ?? null
+      }, { pythonPath })
+      const result = await runPixelStage(prepared, await tempDir())
+      await acceptPixelStage(prepared, result, runId)
+      return result
+    }
+    const id = 'paletteMatch-c1602e-c0602e'
+    const skippedId = 'paletteMatch-all'
+    await run('palette-on')
+    expect(row(await openStage(pixel), id)).toMatchObject({ amount: '64칸', cellCount: 64 })
+    expect(rowOffKey(PIXEL, { id, level: 'notice' })).toBe('paletteMatch')
+
+    const path = checkSettingsPath(asset.dir)
+    await setAssetCheckSettings(assetTarget, ['paletteMatch'])
+    expect(JSON.parse(await readFile(path, 'utf8'))).toEqual({ schemaVersion: 1, off: ['paletteMatch'] })
+    expect(row(await openStage(pixel), id)).toBeUndefined()
+    const off = await run('palette-off')
+    expect(off.checks.some(({ id }) => id.startsWith('paletteMatch-'))).toBe(false)
+    expect(off.skipped).toEqual([{ id: skippedId, label: '팔레트 맞춤', level: 'notice' }])
+    const disabled = await openStage(pixel)
+    expect(row(disabled, skippedId)).toBeUndefined()
+    expect(disabled.checksOff?.map(({ key }) => key)).toContain('paletteMatch')
+
+    await setAssetCheckSettings(assetTarget, [])
+    expect(JSON.parse(await readFile(path, 'utf8'))).toEqual({ schemaVersion: 1, off: [] })
+    const waiting = await openStage(pixel)
+    expect(row(waiting, id)).toBeUndefined()
+    expect(row(waiting, skippedId)).toMatchObject({ label: '팔레트 맞춤', amount: '다음 실행 때 검사', ok: false })
+    await run('palette-on-again')
+    const rerun = await openStage(pixel)
+    expect(row(rerun, id)).toMatchObject({ amount: '64칸', cellCount: 64 })
+    expect(row(rerun, skippedId)).toBeUndefined()
+  }, 30_000)
+
   it.skipIf(!pythonPath)('정리 단계에서 건너뛴 검사는 손질 단계에서 다시 켜면 다시 검사로 채우고, 확정 판에 꺼 둔 키를 적는다', async () => {
     const lib = await tempLibrary()
     const { asset } = await createCharacter(lib.root, { name: '바람 정령', request: '빨간 정령', gameId: null })

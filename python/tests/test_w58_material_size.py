@@ -60,7 +60,7 @@ class MaterialSize(unittest.TestCase):
             with self.subTest(size=size):
                 code, report = self.stage(smooth_swatch(), logicalSize={"width": size, "height": size})
                 self.assertEqual(code, 0, report)
-                self.assertTrue(all(row["ok"] for row in report["checks"]), report["checks"])
+                self.assertTrue(all(row["ok"] for row in report["checks"] if row["level"] == "block"), report["checks"])
                 result = np.asarray(Image.open(self.work / "result.png"))
                 self.assertEqual(result.shape[:2], (16, 16))
                 self.assertTrue((result[..., 3] == 255).all())

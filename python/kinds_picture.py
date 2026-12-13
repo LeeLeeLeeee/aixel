@@ -59,17 +59,18 @@ def area_sample(figure, width, height):
     return pixel.block_mode(figure, w / cols, 0, h / rows, 0)[0]
 
 
-def place_design(figure, width, height, fit, line):
+def place_design(figure, design, width, height, fit, line):
     """Thin excess rows and columns, then centre or ground without enlarging."""
     limit_w = width - 2
     limit_h = height - (1 if fit == "floor" else 2)
     if min(limit_w, limit_h) <= 0:
         raise ValueError("캔버스에 투명 여백을 두고 그림을 넣을 수 없습니다.")
-    crop = trim(figure)
+    # The first RGBA decides which cells to keep. The same cuts carry the source RGBA along.
+    crop = trim(np.concatenate((figure, design), axis=-1))
     while crop is not None:
         h, w = crop.shape[:2]
         if w <= limit_w and h <= limit_h:
-            return place_crop(crop, width, height, fit)
+            return place_crop(crop[..., :4], width, height, fit), place_crop(crop[..., 4:], width, height, fit)
         sideways = w / limit_w >= h / limit_h
         upright = crop.transpose(1, 0, 2) if sideways else crop
         # Keep the outer rows while removing only non-adjacent rows in each pass.

@@ -97,6 +97,7 @@ def normalize(source, settings, colors):
     transparent = source.copy()
     transparent[~mask] = 0
     logical = np.zeros((h, w, 4), np.uint8)
+    design = np.zeros_like(logical)
     # Accept one logical pixel at a silhouette edge, but keep interior gaps visible to the check.
     padded = np.pad(solid, 1)
     nearby = [padded[dy:dy + ph, dx:dx + size] for dy, dx in ((0, 1), (1, 0), (1, 2), (2, 1))]
@@ -150,6 +151,7 @@ def normalize(source, settings, colors):
             outline_pieces.append(f"{label} ({bad}칸)")
         details.append({"role": role, "fit": round(fit, 4), "edgePixels": int(np.count_nonzero(seen ^ solid)),
                         "badPixels": bad})
+        design[y:y + ph, x:x + size] = np.where((solid & seen)[..., None], piece, 0)
         # Align small silhouette jitter. Diagnostic crops retain any larger interior gaps.
         opaque = np.argwhere(seen)
         if len(opaque):
@@ -174,7 +176,7 @@ def normalize(source, settings, colors):
     message = None if ok else guidance + " " + " ".join(check["detail"] for check in checks if not check["ok"])
     return {
         "grid": {"blockSize": [sx, sy], "logicalSize": [w, h], "pieces": details, "ok": ok, "problem": message},
-        "logical": logical, "failure": None, "placed": placed, "size": [w, h], "checks": checks,
+        "logical": logical, "failure": None, "placed": placed, "design": design, "size": [w, h], "checks": checks,
         "ok": ok, "message": message, "cause": None if ok else "design",
         "repairable": repairable, "outline": outline if marks.any() else None,
     }
