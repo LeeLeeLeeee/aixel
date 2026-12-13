@@ -1,12 +1,16 @@
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, expect, it, vi } from 'vitest'
-import type { RunResult, RunView } from '../../src/shared/runs'
+import { cleanCellSpans, type RunResult, type RunView } from '../../src/shared/runs'
 import type { StageDef, StageView } from '../../src/shared/stages'
 import { StageSettingsProvider } from '../../src/renderer/common/StageSettings'
+import { drawCellMarks, type CompareMode } from '../../src/renderer/stage/Picture'
 import { StageBody } from '../../src/renderer/stage/StageScreen'
 
-const review = vi.hoisted(() => ({ result: null as RunResult | null, paint: false }))
+const review = vi.hoisted(() => ({
+  result: null as RunResult | null, paint: false, size: null as number | null, rule: 'closed',
+  mode: 'wipe' as CompareMode, wipePosition: 50, box: { width: 304, height: 384 }
+}))
 
 // The server renderer skips layout effects. Supply measurements for a 24×32 picture at 10× zoom.
 vi.mock('react', async (importOriginal) => {
@@ -18,18 +22,20 @@ vi.mock('react', async (importOriginal) => {
     },
     useState<T>(initial: T | (() => T)) {
       if (initial && typeof initial === 'object' && 'width' in initial && 'height' in initial && initial.width === 0 && initial.height === 0) {
-        return react.useState({ ...initial, width: 304, height: 384 })
+        return react.useState({ ...initial, ...review.box })
       }
       if (review.paint && initial && typeof initial === 'object' && 'kind' in initial && 'painted' in initial) {
         return react.useState({ ...initial, kind: 'painted' })
       }
+      if (initial === 'wipe') return react.useState(review.mode as T)
+      if (initial === 50) return react.useState(review.wipePosition as T)
       return react.useState(initial)
     }
   }
 })
 vi.mock('../../src/renderer/common/images', async (importOriginal) => ({
   ...await importOriginal<typeof import('../../src/renderer/common/images')>(),
-  useImageSize: (src: string | null) => src ? { width: 24, height: 32 } : null
+  useImageSize: (src: string | null) => src ? { width: review.size ?? 24, height: review.size ?? 32 } : null
 }))
 vi.mock('../../src/renderer/stage/useRunReview', () => ({
   useRunReview: () => ({ result: review.result, error: null, keep: new Map(), picks: [], picksMissing: 0 })
@@ -39,7 +45,7 @@ vi.mock('../../src/renderer/stage/useStageChecks', async (importOriginal) => {
   return {
     useStageChecks(props: Parameters<typeof useStageChecks>[0]) {
       const checks = useStageChecks(props)
-      if (props.cleanup.length && !checks.selected) checks.select('clean:closed')
+      if (props.cleanup.length && !checks.selected) checks.select(`clean:${review.rule}`)
       return checks
     }
   }
@@ -83,6 +89,11 @@ function renderStage(decision: 'waiting' | 'accepted'): string {
 afterEach(() => {
   review.result = null
   review.paint = false
+  review.size = null
+  review.rule = 'closed'
+  review.mode = 'wipe'
+  review.wipePosition = 50
+  review.box = { width: 304, height: 384 }
   vi.unstubAllGlobals()
 })
 
@@ -96,10 +107,40 @@ it.each([
   const markup = renderStage(decision)
   expect(markup).toContain(picture)
   expect(markup.includes('<canvas class="pic-paint px"')).toBe(paint)
-  expect(markup.match(/class="pic-mark pic-mark-strong" style="[^"]+"/g)).toEqual([
-    'class="pic-mark pic-mark-strong" style="left:38px;top:58px;width:14px;height:14px"',
-    'class="pic-mark pic-mark-strong" style="left:68px;top:88px;width:14px;height:14px"'
-  ])
+  expect(markup).toContain('<canvas class="pic-cell-marks px" width="24" height="32" style="width:240px;height:320px"')
+  expect(markup).toContain('style="left:38px;top:76px">외곽선 틈 메움')
+})
+
+it.each([
+  { mode: 'wipe', wipePosition: 27, zoom: 10 },
+  { mode: 'wipe', wipePosition: 73, zoom: 5 },
+  { mode: 'split', wipePosition: 50, zoom: 5 },
+  { mode: 'overlay', wipePosition: 50, zoom: 10 }
+] as const)('비교 화면에서 표시 층은 결과 그림과 같은 자리에 놓인다 ($mode, $wipePosition%, $zoom 배)', ({ mode, wipePosition, zoom }) => {
+  review.result = { ...result, cleaned: { closed: 2 }, cleanedCells: { closed: '4,6,2' } }
+  review.mode = mode
+  review.wipePosition = wipePosition
+  review.box = { width: 24 * zoom + 64, height: 32 * zoom + 64 }
+  const markup = renderStage('waiting')
+  const frame = `class="pic-frame" style="width:${24 * zoom}px;height:${32 * zoom}px"`
+  const picture = `<img class="px" src="/after.png" alt="" width="${24 * zoom}" height="${32 * zoom}" draggable="false"/>`
+  const canvas = `<canvas class="pic-cell-marks px" width="24" height="32" style="width:${24 * zoom}px;height:${32 * zoom}px"`
+  if (mode === 'split') {
+    expect(markup).toContain(`${frame}>${picture}${canvas}`)
+  } else {
+    expect(markup).toContain(`${frame}>${picture}</div></div><div class="pic-layer" style="pointer-events:none"><div ${frame}>${canvas}`)
+  }
+  if (mode === 'wipe') expect(markup).toContain(`clip-path:inset(0 0 0 ${wipePosition}%)`)
+  if (mode === 'overlay') expect(markup).toContain('class="pic-layer pic-upper" style="opacity:0.5"')
+})
+
+it('가로 구간과 옛 좌표를 그림의 정확한 칸에 그린다', () => {
+  const context = { clearRect: vi.fn(), fillStyle: '', beginPath: vi.fn(), rect: vi.fn(), fill: vi.fn() }
+  const spans = [...cleanCellSpans('4,6,3,9,6,1,4,7,2'), ...cleanCellSpans([{ x: 7, y: 9 }])]
+  drawCellMarks(context as unknown as CanvasRenderingContext2D, { width: 24, height: 32 }, spans)
+  expect(context.clearRect).toHaveBeenCalledWith(0, 0, 24, 32)
+  expect(context.rect.mock.calls).toEqual([[4, 6, 3, 1], [9, 6, 1, 1], [4, 7, 2, 1], [7, 9, 1, 1]])
+  expect(context.fill).toHaveBeenCalledTimes(1)
 })
 
 it.each([
@@ -111,4 +152,15 @@ it.each([
   review.result = result
   const after = renderStage(decision)
   expect(after).toMatch(new RegExp(`class="card clean-rules".*class="card zoom-card".*${action}`))
+})
+
+it.each([512, 64])('%i px 정리 규칙을 골라도 표시하는 그림 층은 하나다', (size) => {
+  const cells = Array.from({ length: (size / 4) ** 2 }, (_, i) => ({ x: (i * 4) % size, y: Math.floor(i * 4 / size) * 4 }))
+  review.size = size
+  review.rule = 'dots'
+  review.result = { ...result, cleaned: { dots: cells.length }, cleanedCells: { dots: cells.map(({ x, y }) => `${x},${y},1`).join(',') } }
+  const markup = renderStage('waiting')
+  const elements = [...markup.matchAll(/class="pic-(?:mark pic-mark-strong|cell-marks px)"/g)].length
+  console.info(`${size} px · ${cells.length} dots · ${elements} overlay elements`)
+  expect(elements).toBe(1)
 })

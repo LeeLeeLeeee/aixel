@@ -14,6 +14,17 @@ SPECK_DE = 0.17       # one ramp step is about 0.08-0.16 in OKLab, two steps 0.2
 ACCENT_SHARE = 0.03
 
 
+def cell_spans(cells):
+    """Encode changed cells as comma-separated x, y, length triples in row order."""
+    spans = []
+    for y, x in sorted(cells):
+        if spans and y == spans[-1][1] and x == spans[-1][0] + spans[-1][2]:
+            spans[-1][2] += 1
+        else:
+            spans.append([x, y, 1])
+    return ",".join(str(value) for span in spans for value in span)
+
+
 def key(px):
     return tuple(int(v) for v in px[:3]) if px[3] else None
 

@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { DIRECTION_WORDS, type DirectionPicture } from '../../shared/rig'
+import type { CleanCellSpan } from '../../shared/runs'
 import type { CellPoint } from '../../shared/stages'
 import { fitScale, useImageSize } from '../common/images'
 import { OpacityControl } from '../common/OpacityControl'
@@ -12,6 +13,7 @@ export interface Mark {
   cell: CellPoint
   width?: number
   height?: number
+  spans?: CleanCellSpan[]
   /** Short words beside the square (`1 살펴볼 곳`, `A 눈`), or null for a bare square. */
   label: string | null
   strong: boolean
@@ -67,21 +69,43 @@ function Layer({ src, size, box, marks, children, style, oneToOne, sharedScale, 
         ) : src ? <img className="px" src={src} alt="" width={w} height={h} draggable={false} /> : null}
         {children?.(scale)}
         {(marks ?? []).map((m) => (
-          <MarkBox key={m.key} mark={m} scale={scale} />
+          <MarkBox key={m.key} mark={m} size={size} scale={scale} />
         ))}
       </div>
     </div>
   )
 }
 
-function MarkBox({ mark, scale }: { mark: Mark; scale: number }): React.JSX.Element {
+type PictureSize = { width: number; height: number }
+
+export function drawCellMarks(context: CanvasRenderingContext2D, { width, height }: PictureSize, spans: CleanCellSpan[]): void {
+  context.clearRect(0, 0, width, height)
+  context.fillStyle = 'rgba(249, 115, 22, 0.45)'
+  context.beginPath()
+  for (const span of spans) context.rect(span.x, span.y, span.width, 1)
+  context.fill()
+}
+
+function CellMarks({ spans, size: { width, height }, scale }: { spans: CleanCellSpan[]; size: PictureSize; scale: number }): React.JSX.Element {
+  const ref = useRef<HTMLCanvasElement>(null)
+  useEffect(() => {
+    const context = ref.current?.getContext('2d')
+    if (context) drawCellMarks(context, { width, height }, spans)
+  }, [width, height, spans])
+  return <canvas ref={ref} className="pic-cell-marks px" width={width} height={height}
+    style={{ width: width * scale, height: height * scale }} aria-hidden="true" />
+}
+
+function MarkBox({ mark, size, scale }: { mark: Mark; size: PictureSize; scale: number }): React.JSX.Element {
   const width = Math.max(6, (mark.width ?? 1) * scale)
   const height = Math.max(6, (mark.height ?? 1) * scale)
   const left = (mark.cell.x + (mark.width ?? 1) / 2) * scale - width / 2
   const top = (mark.cell.y + (mark.height ?? 1) / 2) * scale - height / 2
   return (
     <>
-      <span className={mark.strong ? 'pic-mark pic-mark-strong' : 'pic-mark'} style={{ left: left - 2, top: top - 2, width: width + 4, height: height + 4 }} />
+      {mark.spans ? <CellMarks spans={mark.spans} size={size} scale={scale} /> : (
+        <span className={mark.strong ? 'pic-mark pic-mark-strong' : 'pic-mark'} style={{ left: left - 2, top: top - 2, width: width + 4, height: height + 4 }} />
+      )}
       {mark.label ? (
         <span className="pic-mark-label" style={{ left: left - 2, top: top + height + 6 }}>
           {mark.label}
@@ -343,7 +367,7 @@ export function Mini({ src, width, height, marks }: { src: string | null; width:
       {marks?.length ? (
         <span className="mini-frame" style={{ width: size.width * scale, height: size.height * scale }}>
           {img}
-          {marks.map((m) => <MarkBox key={m.key} mark={m} scale={scale} />)}
+          {marks.map((m) => <MarkBox key={m.key} mark={m} size={size} scale={scale} />)}
         </span>
       ) : img}
     </span>

@@ -193,6 +193,12 @@
   top: 0;
   cursor: crosshair;
 }
+.pic-cell-marks {
+  position: absolute;
+  left: 0;
+  top: 0;
+  pointer-events: none;
+}
 .pic-mark {
   position: absolute;
   border: 2px solid #f97316;

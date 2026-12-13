@@ -365,7 +365,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
   const draftCleanup = !waiting && draftHash && review.result?.runId === reviewedRun?.runId &&
     review.result?.draftHash === draftHash && review.result.aiHash === draftHash ? review.result : null
   const cleanupResult = upstreamShown ? null : result ?? draftCleanup
-  const cleanup = cleanRules(cleanupResult?.cleaned, cleanupResult?.cleanedCells)
+  const cleanup = useMemo(() => cleanRules(cleanupResult?.cleaned, cleanupResult?.cleanedCells), [cleanupResult])
   const reserveCleanCards = stage.def.id === '03-clean' && !upstreamShown && (waiting || !!stage.draft)
   const checks = useStageChecks({ stage, traits, firstRun, sameAsLatest, runs, target, busy: p.busy, once, setMessage: p.setMessage, overlaps: result?.overlaps ?? [], cleanup })
   const { chosen, chosenCleanup, marks: checkMarks, recheck } = checks
