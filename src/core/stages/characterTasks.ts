@@ -64,8 +64,10 @@ export async function readCharacterTasks(target: Omit<StageTarget, 'stageId'>): 
 }
 
 async function readCharacterTasksInLock(target: Omit<StageTarget, 'stageId'>, asset: AssetHandle): Promise<CharacterTasksView> {
-  const { graph, stages } = await listStagesFromAsset(target, asset, await stageGraph(asset), true)
+  const graph = await stageGraph(asset)
   const ids = await characterTaskIds(asset, graph)
+  if (!ids.length) return { graph, stages: [], tasks: [], pixel: null }
+  const { stages } = await listStagesFromAsset(target, asset, graph, true)
   const tasks = await Promise.all(ids.map(async (id) => {
     const stageIds = taskStages[id]
     const representativeStageId = stageIds[stageIds.length - 1]
