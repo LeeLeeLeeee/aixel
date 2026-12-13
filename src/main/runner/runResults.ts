@@ -268,6 +268,7 @@ export function createRunResults<P extends PreparedRun, S extends ScriptResult, 
       aiCells: cmp.aiCells,
       mineCount: cmp.mineCount,
       overlaps: cmp.overlaps,
+      ...(cmp.problems.length ? { pixelClashBlockedWhy: cmp.problems.join('\n') } : {}),
       // Every cell the AI changed counts, also those the person changed too (overlaps).
       outsidePainted: painted ? outsidePainted([...cmp.aiCells, ...cmp.overlaps], painted) : [],
       edits,
