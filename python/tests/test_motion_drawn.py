@@ -14,6 +14,7 @@ INK = (40, 40, 40, 255)
 SKIN = (220, 180, 140, 255)
 PALETTE = ["#282828", "#dcb48c"]
 W, H = 16, 20
+S = max(W, H)  # the reference cells are square (리뷰 5)
 
 
 def figure(top, left, height=12, width=6):
@@ -43,12 +44,14 @@ def setup(folder, poses, *, air=(), size=None, neighbours=None):
 
 def ai_sheet(folder, cells, size, scale, shifts):
     """The AI's sheet: each pose picture scaled up `scale` times and moved `shift` (in output pixels) in its cell."""
-    cw, ch = W * scale, H * scale
+    cw = ch = S * scale
     sheet = Image.new("RGBA", (cw * size, ch * size))
     for i, (cell, (sx, sy)) in enumerate(zip(cells, shifts)):
         if cell is None:
             continue
-        big = Image.fromarray(cell).resize((cw, ch), Image.Resampling.NEAREST)
+        square = Image.new("RGBA", (S, S))
+        square.paste(Image.fromarray(cell), ((S - W) // 2, S - H))
+        big = square.resize((cw, ch), Image.Resampling.NEAREST)
         sheet.paste(big, (i % size * cw + sx, i // size * ch + sy), big)
     sheet.save(folder / "out" / "candidate-1.png")
 
@@ -61,10 +64,10 @@ def test_sheet_is_square_with_empty_cells_left_clear(tmp_path):
     spec = json.loads((tmp_path / "motion.json").read_text())
     zoom = spec["zoom"]
     with Image.open(tmp_path / "reference-02-pose.png") as sheet:
-        assert sheet.size == (W * zoom * 2, H * zoom * 2)
-        assert np.asarray(sheet.convert("RGBA"))[H * zoom:, :, 3].max() == 0
+        assert sheet.size == (S * zoom * 2, S * zoom * 2)
+        assert np.asarray(sheet.convert("RGBA"))[S * zoom:, :, 3].max() == 0
     with Image.open(tmp_path / "reference-04-now.png") as now:
-        assert now.size == (W * zoom * 3, H * zoom)
+        assert now.size == (S * zoom * 3, S * zoom)
     assert not (tmp_path / "reference-03-model.png").exists()
 
 
@@ -139,3 +142,17 @@ def test_cut_past_the_canvas_is_clipped_and_counted(tmp_path):
     draw_fit(tmp_path)
     report = json.loads((tmp_path / "import.json").read_text())
     assert report["cuts"][0]["touches"] is True
+
+
+def test_one_cut_on_a_canvas_that_is_not_square_keeps_its_size(tmp_path):
+    """리뷰 5: a 16x20 canvas, a square answer with one cut: the 6x12 figure comes back 6x12, not shrunk by the width."""
+    poses = [figure(H - 12, 5)]
+    size = setup(tmp_path, poses)
+    ai_sheet(tmp_path, poses, size, 4, [(0, 0)])
+    draw_fit(tmp_path)
+    report = json.loads((tmp_path / "import.json").read_text())
+    assert report["cuts"][0]["sizeOff"] is False
+    alpha = np.asarray(Image.open(tmp_path / "frame-1.png").convert("RGBA"))[..., 3] > 0
+    rows, cols = np.nonzero(alpha.any(1))[0], np.nonzero(alpha.any(0))[0]
+    assert (rows[-1] - rows[0] + 1, cols[-1] - cols[0] + 1) == (12, 6)
+    assert rows[-1] == H - 1

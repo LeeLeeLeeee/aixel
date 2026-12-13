@@ -39,7 +39,7 @@ import { pythonToolsError } from '../pythonTools'
 import { templateMade } from './modelMotion'
 import { carryHandPaint, handPaint, pendingHand, writeHandCarry } from './handCarry'
 import {
-  acceptDrawnRun, drawnJob, drawnPath, drawnPrompt, drawnReferences, isDrawn, missingCuts, newDrawnDraft, prepareDrawnRun, readDrawn,
+  acceptDrawnRun, cutKinds, drawnJob, drawnPath, drawnPrompt, drawnReferences, isDrawn, missingCuts, newDrawnDraft, prepareDrawnRun, readDrawn,
   readDrawnResult, writeDrawnFiles, type DrawnRun
 } from './drawnCuts'
 import { checkMotionCuts } from './motionCheck'
@@ -452,7 +452,7 @@ export async function prepareMotionCli(prepared: PreparedMotionRun, folder: stri
   if (prepared.task.kind === 'check') {
     const doc = prepared.draft!.document
     for (const [i, frame] of doc.frames.entries()) {
-      const png = encodePng(await renderFrame(doc, { blobs: prepared.asset.blobs }, frame.id, PREVIEW_KINDS))
+      const png = encodePng(await renderFrame(doc, { blobs: prepared.asset.blobs }, frame.id, cutKinds(prepared.settings)))
       await writeFile(join(folder, `frame-${String(i + 1).padStart(4, '0')}.png`), png)
     }
     await python(prepared, folder, 'look')

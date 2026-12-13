@@ -1,4 +1,4 @@
-import { copyFile, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
@@ -12,11 +12,11 @@ import { findRigLayer } from '../../src/core/methods/pixel/rigChanges'
 import { decodePng, encodePng } from '../../src/core/png'
 import { documentHash, type StageStore } from '../../src/core/stage'
 import {
-  celHash, cutStatus, DRAWN_LAYER_ID, drawnLayer, fillBaseCuts, posePicture, poseHash, readDrawn
+  celHash, cutStatus, DRAWN_LAYER_ID, drawnAfterDocument, drawnLayer, fillBaseCuts, posePicture, poseHash, readDrawn
 } from '../../src/core/stages/drawnCuts'
 import { readPick, startPick } from '../../src/core/stages/motionPick'
 import { acceptMotion, completeMotionCli, prepareMotionCli, prepareMotionRun, runHoldMotion } from '../../src/core/stages/motionRuns'
-import { confirmMotion, findMotions, openMotion, readMotion, recordMotionReview, recordRigMotionChecks, settingsPath, switchMotionPicture } from '../../src/core/stages/motions'
+import { confirmMotion, createMotion, findMotions, openMotion, readMotion, recordMotionReview, recordRigMotionChecks, settingsPath, switchMotionPicture } from '../../src/core/stages/motions'
 import { takeModelVersion } from '../../src/core/stages/modelMotion'
 import { exportRigFields } from '../../src/core/exportRig'
 import { PREVIEW_KINDS, renderFrame } from '../../src/core/methods/pixel/render'
@@ -143,7 +143,20 @@ describe.skipIf(!pythonPath)('W71 새로 그리기 동작', () => {
     expect(Buffer.from(sheetCut.data).equals(Buffer.from(decodePng(await asset.blobs.get(drawnLayer(drawn)!.cels[cut]!.image)).data))).toBe(true)
     const ids = drawn.frames.map(({ id }) => id)
     expect(await exportRigFields(drawn, ids, asset.blobs)).toEqual({})
-    expect(await exportRigFields(drawn, ids, asset.blobs, null, true)).toMatchObject({ partRig: { frames: expect.any(Array) } })
+    // 리뷰 8: the hidden rig sends the same hand grips and part places as the same rig shown would, cut by cut.
+    const shown: PixelDocument = { ...drawn, layers: drawn.layers.map((item) => item.kind === 'rig-part' ? { ...item, visible: true } : item) }
+    const expected = await exportRigFields(shown, ids, asset.blobs)
+    const sent = await exportRigFields(drawn, ids, asset.blobs, null, true)
+    expect(sent).toEqual(expected)
+    expect(sent.hand?.frames).toHaveLength(ids.length)
+    expect(sent.hand!.frames.every((grip) => grip && grip.at.length === 2)).toBe(true)
+    expect(sent.partRig?.frames).toHaveLength(ids.length)
+    for (const { parts } of sent.partRig!.frames) {
+      expect(parts.length).toBeGreaterThan(0)
+      expect(parts.every(({ box }) => box.width > 0 && box.height > 0)).toBe(true)
+    }
+    // A hand that moves between cuts: the grips follow the rig, not one fixed place.
+    expect(new Set(sent.hand!.frames.map((grip) => grip!.at.join(','))).size).toBeGreaterThan(1)
     // Confirmed like any motion once checked and reviewed.
     await recordRigMotionChecks(stage, drawn, (await readMotion(stage)).source, [])
     await recordMotionReview(stage, documentHash(drawn), (await readMotion(stage)).source, 'claude', '그림 검토', [])
@@ -265,7 +278,7 @@ describe.skipIf(!pythonPath)('W71 새로 그리기 동작', () => {
     expect(entries[shifted]).toBeUndefined()
   }, 600_000)
 
-  it('새 판 받기에서 지워진 컷의 그린 그림과 기록이 지워지고, 검사가 그린 컷을 본다', async () => {
+  it('새 판 받기에서 지워진 컷의 그린 그림과 기록이 지워지고, 손질한 컷이면 먼저 묻고 남기면 숨긴 참고 그림으로 둔다', async () => {
     const { stageId, stage } = await buildPoses('판 걷기')
     const view = await openMotion({ ...target(), stageId })
     await (await drawRun(stageId, stage, { kind: 'stage', drawCuts: { cuts: drawnCutsToSend(view.frames, 'left').cuts } })).accept()
@@ -279,16 +292,87 @@ describe.skipIf(!pythonPath)('W71 새로 그리기 동작', () => {
     const saved = await actLibraryDoc(lib, 'motion', motionId, { type: 'edit', hash: opened.hash, reason: '마지막 컷 빼기', document: edited })
     await actLibraryDoc(lib, 'motion', motionId, { type: 'confirm', hash: saved.hash })
     lib = await openLibrary(lib.root)
-    const result = await takeModelVersion({ ...target(), stageId }, [], options)
+    // 리뷰 3: the removed cut was painted, so the new 판 asks first and changes nothing yet.
+    await paint(stage, removed)
+    const paintedCel = drawnLayer(await draftOf(stage))!.cels[removed]!
+    const paintedRecord = (await readDrawn(stage)).cuts[removed]
+    const asked = await takeModelVersion({ ...target(), stageId }, [], options)
+    expect(asked.conflicts).toEqual([{ cutId: removed, number: doc.cuts.length, removed: true }])
+    expect((await openMotion({ ...target(), stageId })).model?.conflicts).toEqual(asked.conflicts)
+    expect((await draftOf(stage)).frames.map(({ id }) => id)).toContain(removed)
+    const result = await takeModelVersion({ ...target(), stageId }, [{ cutId: removed, keep: true }], options)
     expect(result.conflicts).toEqual([])
     const after = await draftOf(stage)
     expect(after.frames.map(({ id }) => id)).not.toContain(removed)
     expect(Object.keys(drawnLayer(after)!.cels)).not.toContain(removed)
-    expect(Object.keys((await readDrawn(stage)).cuts)).not.toContain(removed)
     expect(after.layers.some((item) => item.kind === 'reference' && item.frameId === removed)).toBe(false)
+    // Kept: its picture as a hidden 「지운 컷 그림」 reference, its record as it was.
+    expect(after.layers.find(({ id }) => id === `removed-cut-${removed}`)).toMatchObject({ kind: 'reference', visible: false, image: paintedCel.image, name: `지운 컷 그림 · ${doc.cuts.length}번 컷` })
+    expect((await readDrawn(stage)).cuts[removed]).toEqual(paintedRecord)
     expect(findRigLayer(after)!.visible).toBe(false)
     const reopened = await openMotion({ ...target(), stageId })
     expect(reopened.frames.every(({ drawn }) => drawn && drawn.state !== 'missing')).toBe(true)
+  }, 600_000)
+
+  it('직접 정하기로 만든 새 리그 동작도 새로 그리기 동작이다', async () => {
+    const view = await createMotion(target(), { name: '손 흔들기', description: '오른손을 들어 흔든다', frameCount: 3, loop: true })
+    const { stage } = await stageOf('손 흔들기')
+    expect(view.picture).toBe('drawn')
+    expect((await readMotion(stage)).picture).toBe('drawn')
+    expect(await exists(join(stage.dir, 'drawn.json'))).toBe(true)
+  }, 600_000)
+
+  it('리그 레이어를 다시 켜도 미리보기와 그림 검토 그림에는 돌려 붙인 그림이 안 나온다', async () => {
+    const { stageId, stage } = await stageOf('걷기')
+    const before = await openMotion({ ...target(), stageId })
+    const doc = await draftOf(stage)
+    const rig = findRigLayer(doc)!
+    const index = doc.layers.indexOf(rig)
+    await stage.saveEdit({ author: 'human', reason: '리그 켜기', baseHash: documentHash(doc), changes: [{ type: 'value', path: ['layers', index, 'visible'], before: false, after: true }] })
+    const shown = await openMotion({ ...target(), stageId })
+    expect(shown.frames.map(({ preview }) => preview)).toEqual(before.frames.map(({ preview }) => preview))
+    expect(shown.drawnBlocks?.some((text) => text.includes('자세 그림'))).toBe(true)
+    const check = await prepareMotionRun({ target: { ...target(), stageId }, task: { kind: 'check', question: '확인' }, worker: { ...codex, choice: { ...codex.choice, tool: 'claude' } }, seenDraftHash: shown.draftHash }, options)
+    const folder = join(temp, 'check-rig-on')
+    await mkdir(folder, { recursive: true })
+    await prepareMotionCli(check, folder)
+    const reviewed = decodePng(await readFile(join(folder, 'frame-0001.png')))
+    const drawnOnly = await renderFrame(await draftOf(stage), { blobs: stage.asset.blobs }, doc.frames[0].id, ['pixel', 'fx'])
+    expect(Buffer.from(reviewed.data).equals(Buffer.from(drawnOnly.data))).toBe(true)
+    await stage.undo()
+  }, 600_000)
+
+  it('여러 컷을 다시 그릴 때 빈 칸으로 온 손질한 컷은 그대로 두고, 결과 화면의 적용 후 그림은 최신 작업본 위에 만든다', async () => {
+    const { stageId, stage, asset } = await stageOf('걷기')
+    const frames = (await draftOf(stage)).frames
+    const [painted, other, meanwhile] = [frames[4].id, frames[5].id, frames[1].id]
+    await paint(stage, painted)
+    const paintedRecord = (await readDrawn(stage)).cuts[painted]
+    const paintedCel = celHash(await draftOf(stage), painted)
+    const run = await drawRun(stageId, stage, { kind: 'redo', redo: { kind: 'cuts', reason: '다리 다시', frameIds: [painted, other], overwriteHand: true } }, async (folder) => {
+      const sheet = decodePng(await readFile(join(folder, 'reference-02-pose.png')))
+      const spec = await readJson(join(folder, 'motion.json')) as { size: number; cuts: { cutId: string }[] }
+      const cell = sheet.width / spec.size
+      const k = spec.cuts.findIndex(({ cutId }) => cutId === painted)
+      const [cx, cy] = [k % spec.size * cell, Math.floor(k / spec.size) * cell]
+      for (let y = cy; y < cy + cell; y++) sheet.data.fill(0, (y * sheet.width + cx) * 4, (y * sheet.width + cx + cell) * 4)
+      await writeFile(join(folder, 'out', 'candidate-1.png'), encodePng(sheet))
+    })
+    const result = (await run.result())!
+    // 리뷰 6: a cut painted after the run ended shows in 「적용 후」 too, as accepting would keep it.
+    await paint(stage, meanwhile)
+    const after = await drawnAfterDocument(asset, stageId, run.runId, result)
+    expect(celHash(after, meanwhile)).toBe(celHash(await draftOf(stage), meanwhile))
+    expect(celHash(after, other)).toBe(celHash(result, other))
+    await acceptMotion(run.prepared, result, run.runId)
+    const record = await readDrawn(stage)
+    const accepted = await draftOf(stage)
+    // 리뷰 4: the empty cell took nothing; the painted cut keeps its picture, record and 「손질함」.
+    expect(record.cuts[painted]).toEqual(paintedRecord)
+    expect(celHash(accepted, painted)).toBe(paintedCel)
+    expect(cutStatus(accepted, record, painted).handEdited).toBe(true)
+    expect(accepted.layers.some(({ id }) => id === `previous-cut-${painted}`)).toBe(false)
+    expect(record.cuts[other]).toMatchObject({ by: 'ai', runId: run.runId })
   }, 600_000)
 
   it('옛 동작은 「새로 그리기로 바꾸기」로 바뀌고 되돌리기 한 번에 돌아간다', async () => {

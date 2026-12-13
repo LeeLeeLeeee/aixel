@@ -176,6 +176,11 @@ export interface ModelMotionConflict {
   cutId: string
   /** 1-based cut number in the draft. */
   number: number
+  /**
+   * W71: a drawn cut a person painted that the new 판 removes. `keep` saves its picture as a hidden 「지운 컷 그림」
+   * reference (and its record); not kept, the picture goes with the cut.
+   */
+  removed?: true
 }
 
 /** A confirmed library motion the request screen offers (same template as the character's 모형). */

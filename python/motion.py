@@ -135,6 +135,16 @@ def zoomed(image, zoom):
     return image.resize((image.width * zoom, image.height * zoom), Image.Resampling.NEAREST)
 
 
+def squared(image):
+    """`image` on a square canvas (its longer side), centred across and standing on the bottom row (리뷰 5)."""
+    side = max(image.width, image.height)
+    if image.width == image.height:
+        return image
+    out = Image.new("RGBA", (side, side))
+    out.paste(image, ((side - image.width) // 2, side - image.height))
+    return out
+
+
 def square_sheet(cells, size, cell_size):
     """`size` x `size` cells, left to right then down; missing cells stay transparent."""
     out = Image.new("RGBA", (cell_size[0] * size, cell_size[1] * size))
@@ -155,13 +165,15 @@ def draw_sheet(folder):
     base = opened(folder / "base.png")
     size = spec["size"]
     zoom = drawn_zoom(base.width, base.height, size)
-    cell = (base.width * zoom, base.height * zoom)
-    zoomed(base, zoom).save(folder / "reference-01-base.png")
+    # Square cells even on a canvas that is not square, so a square answer cuts into the same cells (리뷰 5).
+    side = max(base.width, base.height) * zoom
+    cell = (side, side)
+    zoomed(squared(base), zoom).save(folder / "reference-01-base.png")
     cuts = spec["cuts"]
-    poses = [zoomed(opened(folder / f"pose-{i}.png"), zoom) for i in range(1, len(cuts) + 1)]
+    poses = [zoomed(squared(opened(folder / f"pose-{i}.png")), zoom) for i in range(1, len(cuts) + 1)]
     square_sheet(poses, size, cell).save(folder / "reference-02-pose.png")
     if any(cut.get("model") for cut in cuts):
-        models = [zoomed(opened(folder / f"model-{i}.png"), zoom) if cut.get("model") else None
+        models = [zoomed(squared(opened(folder / f"model-{i}.png")), zoom) if cut.get("model") else None
                   for i, cut in enumerate(cuts, 1)]
         square_sheet(models, size, cell).save(folder / "reference-03-model.png")
     neighbours = spec.get("neighbours") or []
@@ -170,7 +182,7 @@ def draw_sheet(folder):
         for row, pair in enumerate(neighbours):
             for column, name in ((0, pair.get("before")), (2, pair.get("after"))):
                 if name:
-                    out.paste(zoomed(opened(folder / name), zoom), (column * cell[0], row * cell[1]))
+                    out.paste(zoomed(squared(opened(folder / name)), zoom), (column * cell[0], row * cell[1]))
         out.save(folder / "reference-04-now.png")
     spec["zoom"] = zoom
     (folder / "motion.json").write_text(json.dumps(spec, ensure_ascii=False))
@@ -231,7 +243,7 @@ def draw_fit(folder):
     found = [r for r in ratios if r]
     if not found:
         raise ValueError("받은 시트의 모든 칸이 비었습니다.")
-    cell_step = (picture.width / size) / width
+    cell_step = (picture.width / size) / max(width, height)
     step = float(np.median(found)) if len(found) >= 3 else cell_step
     if step < 1:
         raise ValueError("받은 그림의 캐릭터가 캔버스보다 작습니다.")

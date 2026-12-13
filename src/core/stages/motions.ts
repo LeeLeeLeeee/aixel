@@ -14,7 +14,7 @@ import { hashJson } from '../hash'
 import { BASE_PICTURE, motionFrames } from '../methods/pixel'
 import { parsePixelDocument, type PixelDocument } from '../methods/pixel/document'
 import { UNMAPPED_BONES_GUIDE } from '../methods/pixel/modelPose'
-import { BODY_KINDS, PREVIEW_KINDS, currentCutCleanup, renderFrame } from '../methods/pixel/render'
+import { BODY_KINDS, currentCutCleanup, renderFrame } from '../methods/pixel/render'
 import { findRigLayer } from '../methods/pixel/rigChanges'
 import { encodePng } from '../png'
 import { documentHash, StageStore, type DraftFile, type InputRef } from '../stage'
@@ -28,7 +28,7 @@ import { handCarryView, handConflictView, resolveHandConflicts } from './handCar
 import { modelOptions, modelUpdate, rigRefreshStage } from './modelOffer'
 import { pickInfo } from './motionPick'
 import { shortView } from './shortShapes'
-import { cutViews, drawnBlocks as drawnBlockWords, isDrawn, pictureOf, readDrawn, switchProblem, switchToDrawn } from './drawnCuts'
+import { cutKinds, cutViews, drawnBlocks as drawnBlockWords, ensureDrawnFile, isDrawn, pictureOf, readDrawn, switchProblem, switchToDrawn } from './drawnCuts'
 import { graphLock, readPinned, versionRef, type SkippedCheck } from './state'
 
 type AssetTarget = Omit<StageTarget, 'stageId'>
@@ -240,7 +240,7 @@ export async function openMotion(target: StageTarget, off?: readonly string[], o
   const frames = draft ? await Promise.all(draft.document.frames.map(async ({ id, durationMs }, i) => {
     const cleanedCells = layer ? currentCutCleanup(layer, id)?.cells.length : undefined
     return {
-      id, durationMs, preview: pngUrl(encodePng(await renderFrame(draft.document, { blobs: asset.blobs }, id, PREVIEW_KINDS))),
+      id, durationMs, preview: pngUrl(encodePng(await renderFrame(draft.document, { blobs: asset.blobs }, id, cutKinds(settings)))),
       ...(cleanedCells !== undefined && { cleanedCells }),
       ...(drawnViews && { drawn: drawnViews[i] })
     }
@@ -253,7 +253,7 @@ export async function openMotion(target: StageTarget, off?: readonly string[], o
     cutNotes: settings.model.cutIds.map((id) => settings.model!.cutNotes[id] ?? []),
     blocks: settings.model.blocks ?? [],
     shapes: await shortView(asset, settings, draft?.document ?? null).catch(() => []),
-    conflicts: newer && draft ? await pendingHandConflicts(asset, settings.model, draft.document, newer.latest).catch(() => []) : [],
+    conflicts: newer && draft ? await pendingHandConflicts(asset, settings.model, draft.document, newer.latest, drawnRecord).catch(() => []) : [],
     template: await templateMade(asset, settings.model)
   }
   const blockingIssues = rigFailures?.filter(({ notice }) => !notice) ?? []
@@ -360,7 +360,9 @@ export async function createMotion(target: AssetTarget, input: MotionRequest): P
       poses: rows.map(() => ({ rot: {}, world: {}, move: {}, ik: {}, attach: {}, order: {} })),
       cuts: rows.map(() => ({})), loop, ground: 'floor', travel: 0, hit: null
     }
-    await writeJsonAtomic(settingsPath(stage), { request: { name, description, frameCount, loop }, source: versionRef(asset, source), plan })
+    // W71 사용자 결정 3: every new rig motion is drawn (its turned parts are the pose pictures only).
+    await writeJsonAtomic(settingsPath(stage), { request: { name, description, frameCount, loop }, source: versionRef(asset, source), plan, ...(kind === 'rig' && { picture: 'drawn' }) })
+    if (kind === 'rig') await ensureDrawnFile(stage)
     await saveAssetMeta(asset)
     return id
   }))

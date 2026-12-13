@@ -22,7 +22,7 @@ import { hashJson } from '../hash'
 import type { JsonValue } from '../json'
 import { libraryVersions, readLibraryVersion } from '../mannequinLibrary'
 import { motionFrames } from '../methods/pixel'
-import type { PixelDocument, RigPartLayer, RigShape } from '../methods/pixel/document'
+import type { PixelDocument, ReferenceLayer, RigPartLayer, RigShape } from '../methods/pixel/document'
 import { mannequinLayer } from '../methods/pixel/mannequin'
 import {
   dropToFeet, liftChain, lowerChain, modelPlan, nudgeChain, reachIk, roundPose, shiftCut, turnWeapon, weaponBoneOf, weaponOffNote, weaponTipsOff
@@ -443,12 +443,26 @@ export function handConflicts(doc: PixelDocument, diff: Pick<CutDiff, 'posed'>):
   })
 }
 
-export async function pendingHandConflicts(asset: AssetHandle, model: ModelSource, document: PixelDocument, newerVersion?: number): Promise<ModelMotionConflict[]> {
+/**
+ * W71 6: the painted cuts of a drawn motion that the new 판 poses again or removes (리뷰 3), asked like painted parts.
+ * Kept, a posed cut keeps its picture and a removed one stays as a hidden 「지운 컷 그림」 reference.
+ */
+function drawnConflicts(doc: PixelDocument, record: DrawnRecord | null, diff: Pick<CutDiff, 'posed' | 'removed'>): ModelMotionConflict[] {
+  if (!record) return []
+  return [...diff.posed, ...diff.removed].flatMap((id): ModelMotionConflict[] => {
+    const number = doc.frames.findIndex((frame) => frame.id === id) + 1
+    if (!number || !cutStatus(doc, record, id).handEdited) return []
+    return [{ cutId: id, number, ...(diff.removed.includes(id) && { removed: true as const }) }]
+  })
+}
+
+export async function pendingHandConflicts(asset: AssetHandle, model: ModelSource, document: PixelDocument, newerVersion?: number, record: DrawnRecord | null = null): Promise<ModelMotionConflict[]> {
   if (!findRigLayer(document)) return []
   const latest = newerVersion ?? (await libraryVersions(asset.lib, 'motion', model.motionId)).at(-1)
   if (latest === undefined || latest <= model.version) return []
   const [before, after] = await Promise.all([libraryMotion(asset, model.motionId, model.version), libraryMotion(asset, model.motionId, latest)])
-  return handConflicts(document, diffMotion(before.doc, after.doc))
+  const diff = diffMotion(before.doc, after.doc)
+  return [...handConflicts(document, diff), ...drawnConflicts(document, record, diff)].filter((c, i, all) => all.findIndex((o) => o.cutId === c.cutId) === i)
 }
 
 const wordsOf = (diff: CutDiff): string[] => [
@@ -505,11 +519,7 @@ export async function takeModelVersion(target: { root: string; assetId: string; 
     }
     const drawnRecord = isDrawn(settings) ? await readDrawn(stage) : null
     // W71 6: a drawn cut a person painted whose pose the new 판 changes is chosen like painted parts (keep or rebuild).
-    const drawnHand = drawnRecord ? diff.posed.flatMap((id) => {
-      const number = draft.document.frames.findIndex((frame) => frame.id === id) + 1
-      return number && cutStatus(draft.document, drawnRecord, id).handEdited ? [{ cutId: id, number }] : []
-    }) : []
-    const conflicts = [...handConflicts(draft.document, diff), ...drawnHand].filter((c, i, all) => all.findIndex((o) => o.cutId === c.cutId) === i)
+    const conflicts = [...handConflicts(draft.document, diff), ...drawnConflicts(draft.document, drawnRecord, diff)].filter((c, i, all) => all.findIndex((o) => o.cutId === c.cutId) === i)
     const undecided = conflicts.filter((c) => !choices.some((choice) => choice.cutId === c.cutId))
     if (undecided.length) return { conflicts: undecided, changes: wordsOf(diff) }
     const keepHand = new Set(choices.filter((c) => c.keep).map((c) => c.cutId))
@@ -541,15 +551,22 @@ export async function takeModelVersion(target: { root: string; assetId: string; 
     // W71 6: a drawn motion drops the removed cuts' pictures, 「이전 그림」 and records, and fills new cuts that are the 기준.
     let drawnRecordNext: DrawnRecord | null = null
     if (drawnRecord) {
-      const layers = built.layers.flatMap((item) => {
+      const keptRemoved = diff.removed.filter((id) => keepHand.has(id))
+      const kept = await Promise.all(keptRemoved.map(async (id): Promise<ReferenceLayer | null> => {
+        const cel = drawnLayer(before)?.cels[id]
+        if (!cel) return null
+        const number = before.frames.findIndex((frame) => frame.id === id) + 1
+        return { id: `removed-cut-${id}`, name: `지운 컷 그림 · ${number}번 컷`, visible: false, kind: 'reference', image: cel.image, x: cel.x, y: cel.y }
+      }))
+      const layers = [...kept.filter((item): item is ReferenceLayer => !!item), ...built.layers.flatMap((item) => {
         if (item.kind === 'reference' && item.frameId && !newIds.includes(item.frameId)) return []
         if (item.id === DRAWN_LAYER_ID && item.kind === 'pixel') return [{ ...item, cels: Object.fromEntries(Object.entries(item.cels).filter(([id]) => newIds.includes(id))) }]
         return [item]
-      })
+      })]
       const empty = rebuild.filter((id) => !drawnLayer(built)?.cels[id])
       const filled = await fillBaseCuts(asset, setup, { ...built, layers }, empty)
       built = filled.document
-      drawnRecordNext = { version: 1, cuts: { ...Object.fromEntries(Object.entries(drawnRecord.cuts).filter(([id]) => newIds.includes(id))), ...filled.entries } }
+      drawnRecordNext = { version: 1, cuts: { ...Object.fromEntries(Object.entries(drawnRecord.cuts).filter(([id]) => newIds.includes(id) || keptRemoved.includes(id))), ...filled.entries } }
     }
     // One undo step: frames, tags and the rig layer, as a person's edit (the person asked for the new 판).
     const changes: EditChange[] = drawnRecordNext ? [

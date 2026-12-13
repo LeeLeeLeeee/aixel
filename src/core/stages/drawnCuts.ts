@@ -18,11 +18,11 @@ import { exists, readJson, writeJsonAtomic } from '../fsx'
 import { hashJson, sha256 } from '../hash'
 import type { JsonValue } from '../json'
 import { motionSheet } from '../mannequinSheet'
-import type { PixelDocument, PixelLayer, ReferenceLayer, RigPartLayer } from '../methods/pixel/document'
-import { renderFrame } from '../methods/pixel/render'
+import type { LayerKind, PixelDocument, PixelLayer, ReferenceLayer, RigPartLayer } from '../methods/pixel/document'
+import { PREVIEW_KINDS, renderFrame } from '../methods/pixel/render'
 import { findRigLayer } from '../methods/pixel/rigChanges'
 import { decodePng, encodePng, type Rgba } from '../png'
-import { documentHash, type DraftFile, type StageStore } from '../stage'
+import { documentHash, StageStore, type DraftFile } from '../stage'
 import { holdModelPose } from '../../shared/heldArm'
 import { heldArmOf } from './heldArm'
 import { motionReferenceImage, type MotionSettings } from './motions'
@@ -58,6 +58,12 @@ const EMPTY: DrawnRecord = { version: 1, cuts: {} }
 export const isDrawn = (settings: Pick<MotionSettings, 'picture'>): boolean => settings.picture === 'drawn'
 export const pictureOf = (settings: Pick<MotionSettings, 'picture' | 'plan'>): MotionPicture | undefined =>
   settings.plan.kind === 'rig' ? settings.picture ?? 'parts' : undefined
+/**
+ * The layer kinds a motion's cuts are shown and reviewed with: a drawn motion never shows its turned parts, even when a
+ * person turned the rig layer on again (W71 리뷰 2: confirming is stopped apart; this keeps them out of what is looked at).
+ */
+export const cutKinds = (settings: Pick<MotionSettings, 'picture'>): readonly LayerKind[] =>
+  isDrawn(settings) ? PREVIEW_KINDS.filter((kind) => kind !== 'rig-part') : PREVIEW_KINDS
 export const drawnPath = (stage: StageStore<PixelDocument>): string => join(stage.dir, DRAWN_FILE)
 
 export async function readDrawn(stage: StageStore<PixelDocument>): Promise<DrawnRecord> {
@@ -264,7 +270,7 @@ export async function writeDrawnFiles(asset: AssetHandle, settings: MotionSettin
       return { number: cutNumber(doc, cutId), cutId, air: !!rigPlan?.cuts[index]?.air, model: !!model }
     }))
   }
-  const neighbours = await writeNeighbours(asset, settings, doc, run, record, cells.map(({ cutId }) => cutId), folder)
+  const neighbours = await writeNeighbours(asset, settings, doc, run, cells.map(({ cutId }) => cutId), folder)
   if (neighbours.length) spec.neighbours = neighbours.map(({ before, after }) => ({ before, after }))
   await writeJsonAtomic(join(folder, 'motion.json'), spec as unknown as JsonValue)
   return { spec, cells, cellOf, neighbours }
@@ -282,12 +288,14 @@ async function modelPictures(asset: AssetHandle, settings: MotionSettings, held:
   return sheet.cuts
 }
 
-/** 2-1 앞뒤 컷: for a redraw of some cuts, the cut before and after each (looping around a loop) that an AI drew. */
-async function writeNeighbours(asset: AssetHandle, settings: MotionSettings, doc: PixelDocument, run: DrawnRun, record: DrawnRecord, drawn: string[], folder: string) {
+/**
+ * 2-1 앞뒤 컷: for a redraw of some cuts, the cut before and after each (looping around a loop) that has a picture and is
+ * not drawn this time: drawn by an AI, the 기준 그림, or painted by a person (리뷰 7).
+ */
+async function writeNeighbours(asset: AssetHandle, settings: MotionSettings, doc: PixelDocument, run: DrawnRun, drawn: string[], folder: string) {
   const ids = doc.frames.map(({ id }) => id)
   const layer = drawnLayer(doc)
-  const usable = (id: string | undefined): id is string => !!id && !run.cuts.includes(id) && !!layer?.cels[id] &&
-    (record.cuts[id]?.by === 'ai' || record.cuts[id]?.by === 'version')
+  const usable = (id: string | undefined): id is string => !!id && !run.cuts.includes(id) && !!layer?.cels[id]
   const at = (i: number): string | undefined => settings.request.loop ? ids[(i + ids.length) % ids.length] : ids[i]
   const rows: { cutId: string; before: string | null; after: string | null; numbers: [number | null, number | null] }[] = []
   for (const id of drawn) {
@@ -349,6 +357,7 @@ export async function drawnPrompt(asset: AssetHandle, settings: MotionSettings, 
     `- reference-02-pose.png와 같은 ${n}열 × ${n}행 배열의 투명 배경 PNG 시트 한 장. 남는 칸은 투명하게 비웁니다.`,
     '- 칸마다 그 칸의 자세 그림과 같은 자세, 같은 크기, 같은 자리로 캐릭터를 새로 그립니다. 발이 놓인 바닥 줄도 같습니다.',
     '- 자세 그림을 베끼지 않습니다. 관절이 끊기거나 각진 곳, 틈, 겹친 외곽선을 한 몸으로 이어 그립니다.',
+    '- 생성한 그림을 그대로 저장합니다. 크기, 칸, 팔레트를 맞추는 프로그램을 만들지 않습니다(앱이 맞춥니다). 실행 폴더 밖에는 쓰지 않습니다.',
     ...shortLines,
     ...(held ? ['- 물건을 든 팔은 모든 칸에서 자세 그림과 같은 자세입니다. 흔들지 않습니다.'] : []),
     '- 모든 칸에서 얼굴, 눈, 키, 옷, 든 물건과 그 손, 색은 기준 그림과 같습니다. 기준 그림에 없는 색, 무늬, 장식을 더하지 않습니다.',
@@ -383,6 +392,19 @@ function fitNotes(cut: FitReport['cuts'][number]): string[] {
 
 const runNotesPath = (stage: StageStore<PixelDocument>, runId: string): string => join(stage.dir, 'drawn-runs', `${runId}.json`)
 
+/** What a drawing run's sheet gave: the cuts that got a picture (리뷰 4: an empty cell takes nothing) and the fit notes. */
+interface DrawnRunNotes {
+  taken: string[]
+  notes: Record<string, string[]>
+}
+
+async function readRunNotes(stage: StageStore<PixelDocument>, runId: string): Promise<DrawnRunNotes | null> {
+  const path = runNotesPath(stage, runId)
+  if (!await exists(path)) return null
+  const saved = await readJson(path) as Partial<DrawnRunNotes>
+  return Array.isArray(saved.taken) ? { taken: saved.taken, notes: saved.notes ?? {} } : null
+}
+
 /**
  * After `python motion.py draw-fit`: the newest draft with the drawn cuts' pictures on the 「그린 컷」 layer (the cuts
  * sharing a pose picture get the same one). Cells left empty in the sheet stay undrawn. The notes go to the stage
@@ -403,6 +425,7 @@ export async function readDrawnResult(asset: AssetHandle, stage: StageStore<Pixe
     pictures.push(await asset.blobs.put(bytes, 'png'))
   }
   const notes: Record<string, string[]> = {}
+  const taken: string[] = []
   const cellOf = new Map(spec.cuts.map(({ cutId }, i) => [cutId, i]))
   const { cellOf: same } = await sheetCells(asset, current, run.cuts)
   for (const id of run.cuts) {
@@ -410,12 +433,28 @@ export async function readDrawnResult(asset: AssetHandle, stage: StageStore<Pixe
     const picture = cell === undefined ? null : pictures[cell]
     if (!picture) continue
     layer.cels[id] = { image: picture, x: 0, y: 0, z: 0 }
+    taken.push(id)
     const said = fitNotes(report.cuts[cell!])
     if (said.length) notes[id] = said
   }
   if (!pictures.some(Boolean)) throw new Error('받은 시트의 모든 칸이 비었습니다.')
-  if (runId) await writeJsonAtomic(runNotesPath(stage, runId), notes as unknown as JsonValue)
+  if (runId) await writeJsonAtomic(runNotesPath(stage, runId), { taken, notes } as unknown as JsonValue)
   return document
+}
+
+/**
+ * 리뷰 6: the result screen's 「적용 후」 picture, made like accepting: the newest draft with only the cuts the run drew.
+ * A result without its run notes (not a drawing run) is shown as it is.
+ */
+export async function drawnAfterDocument(asset: AssetHandle, stageId: string, runId: string, result: PixelDocument): Promise<PixelDocument> {
+  const stage = new StageStore<PixelDocument>(asset, stageId)
+  const saved = await readRunNotes(stage, runId)
+  const got = drawnLayer(result)
+  if (!saved || !got || !await stage.hasDraft()) return result
+  const next = asDrawnDocument((await stage.readDraft()).document)
+  const layer = drawnLayer(next)!
+  for (const id of saved.taken) if (got.cels[id] && next.frames.some((frame) => frame.id === id)) layer.cels[id] = got.cels[id]!
+  return next
 }
 
 /**
@@ -433,12 +472,15 @@ export async function acceptDrawnRun(asset: AssetHandle, stage: StageStore<Pixel
     throw new Error(`보낸 뒤 ${changed.map((id) => `${cutNumber(current, id)}번`).join(', ')} 컷을 고쳐 결과를 넣지 않았습니다. 다시 그려 주세요.`)
   }
   const got = drawnLayer(result)
-  const taken = run.cuts.filter((id) => got?.cels[id])
+  const saved = await readRunNotes(stage, runId)
+  // 리뷰 4: only the cuts that got a picture; a cut whose cell came back empty keeps its picture and record (and so a
+  // painted cut stays painted). Without the run notes, a cut counts when its picture is not the one sent.
+  const taken = run.cuts.filter((id) => got?.cels[id] && (saved ? saved.taken.includes(id) : celHash(result, id) !== run.sent[id]?.cel))
   if (!taken.length) return false
   const next = asDrawnDocument(current)
   const layer = drawnLayer(next)!
   const at = new Date().toISOString()
-  const notes = await exists(runNotesPath(stage, runId)) ? await readJson(runNotesPath(stage, runId)) as Record<string, string[]> : {}
+  const notes = saved?.notes ?? {}
   const record = await readDrawn(stage)
   const entries: Record<string, DrawnCut> = { ...record.cuts }
   const references: ReferenceLayer[] = []
