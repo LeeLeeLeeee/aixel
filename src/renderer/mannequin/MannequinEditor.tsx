@@ -161,17 +161,18 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
     refresh()
   }), [target, refresh])
   const seenHash = view?.hash ?? null
+  // W74 (계획 2.1): looking a stage up does not make or start its draft; the editor's own store holds the 모형 draft.
   useEffect(() => {
     if (!seenHash) return
     let active = true
-    void window.aixelStages.openStage(target).then((result) => {
+    void window.aixelStages.readStage(target).then((result) => {
       if (active && result.ok) setStage(result.stage)
     })
     return () => { active = false }
   }, [target, seenHash])
   useEffect(() => {
     let active = true
-    void window.aixelStages.openStage({ ...target, stageId: RIG_STAGES[1] }).then((result) => {
+    void window.aixelStages.readStage({ ...target, stageId: RIG_STAGES[1] }).then((result) => {
       if (active) setParts(result.ok ? result.stage : undefined)
     })
     return () => { active = false }
