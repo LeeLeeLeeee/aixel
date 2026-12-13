@@ -1,6 +1,9 @@
 // How each CLI runs (never through a shell). The run reaches the app's AI tool server (MCP over
 // HTTP on 127.0.0.1) with its one-time key. A design run can also save PNGs inside its run folder.
+import { execFile } from 'node:child_process'
 import { basename, join } from 'node:path'
+import { promisify } from 'node:util'
+import { z } from 'zod'
 import type { RunChoice, RunFailure, RunTool } from '../../shared/runs'
 import { oneLine } from './activity'
 import { agyArgs, agyBrain, collectAgyPictures } from './agy'
@@ -28,6 +31,7 @@ export interface LaunchSpec {
   /** M33c 값 후보: Codex writes effect value files from the request (no pictures, no aixel tools). */
   values?: boolean
   imagesOnly?: boolean
+  disabledMcpServers?: string[]
   images?: string[]
   /** W55b: the run reads only its prompt and answers in words (a JSON object): no pictures, files, tools or shell. */
   textOnly?: boolean
@@ -142,6 +146,23 @@ export function claudeArgs(spec: LaunchSpec): string[] {
 
 const toml = (value: string): string => JSON.stringify(value)
 
+const CODEX_NO_EXTERNAL_TOOLS = ['plugins', 'apps', 'hooks', 'skill_mcp_dependency_install']
+  .flatMap((feature) => ['--disable', feature])
+const mcpList = z.array(z.object({ name: z.string().regex(/^[a-zA-Z0-9_-]+$/) }))
+
+export async function codexReviewServers(path: string, cwd: string, env: NodeJS.ProcessEnv, signal: AbortSignal): Promise<string[]> {
+  try {
+    // Codex merges tables, so mcp_servers={} leaves configured servers in place.
+    const { stdout } = await promisify(execFile)(path, ['mcp', 'list', '--json', ...CODEX_NO_EXTERNAL_TOOLS], {
+      cwd, env, signal, timeout: 5000
+    })
+    return mcpList.parse(JSON.parse(stdout)).map(({ name }) => name)
+  } catch {
+    signal.throwIfAborted()
+    throw new Error('그림 검토에서 끌 Codex MCP 서버 목록을 읽을 수 없습니다.')
+  }
+}
+
 /**
  * `codex exec --json`: read-only sandbox, or workspace-write limited to the run folder when the run writes
  * pictures. The aixel server is approved up front: with `approval_policy = "never"` codex refuses a call that
@@ -156,12 +177,17 @@ export function codexArgs(spec: LaunchSpec): string[] {
     ...(spec.design ? ['--enable', 'image_generation'] : []),
     ...(model ? ['-m', model] : []),
     ...(effort ? ['-c', `model_reasoning_effort=${toml(effort)}`] : []),
-    ...(spec.standalone ? ['--ignore-user-config'] : [
+    ...(spec.standalone && spec.imagesOnly ? [
+      ...CODEX_NO_EXTERNAL_TOOLS,
+      '-c', 'approval_policy="never"',
+      ...(spec.disabledMcpServers ?? []).flatMap((server) => ['-c', `mcp_servers.${server}.enabled=false`])
+    ] : spec.standalone ? ['--ignore-user-config'] : [
       '-c', `mcp_servers.${MCP_NAME}.url=${toml(spec.mcpUrl)}`,
       '-c', `mcp_servers.${MCP_NAME}.bearer_token_env_var=${toml(KEY_ENV)}`,
       '-c', `mcp_servers.${MCP_NAME}.default_tools_approval_mode="approve"`
     ]),
     ...(spec.imagesOnly || spec.textOnly ? ['--disable', 'shell_tool', '--disable', 'image_generation', '-c', 'web_search="disabled"'] : []),
+    ...(spec.imagesOnly ? ['--disable', 'unified_exec'] : []),
     '-s',
     spec.write.length > 0 ? 'workspace-write' : 'read-only',
     '-C',
@@ -192,7 +218,8 @@ export const TOOL_SPECS: Record<RunTool, ToolSpec> = {
   codex: {
     args: codexArgs,
     prepare(spec, env) {
-      if (spec.token) env[KEY_ENV] = spec.token
+      if (spec.standalone && spec.imagesOnly) delete env[KEY_ENV]
+      else if (spec.token) env[KEY_ENV] = spec.token
     },
     emptyDesignReason: 'Codex가 그림을 만들지 않고 끝났습니다.'
   },

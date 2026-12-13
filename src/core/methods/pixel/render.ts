@@ -7,6 +7,7 @@ import type { BlobRef } from '../../blobs'
 import type { LayerKind, PixelDocument, RigPartLayer } from './document'
 
 interface Drawable {
+  layerIndex: number
   order: [number, number]
   image: BlobRef | Rgba
   x: number
@@ -127,21 +128,24 @@ async function blobImage(ctx: MethodContext, ref: BlobRef): Promise<Rgba> {
 }
 
 /** Composites one frame. Layers bottom first; inside a frame a cel's `z` moves it front or back. */
-export async function renderFrame(doc: PixelDocument, ctx: MethodContext, frameId: string, kinds: readonly LayerKind[], preserveAlpha = false, dither?: Set<number>): Promise<Rgba> {
+export async function renderFrame(
+  doc: PixelDocument, ctx: MethodContext, frameId: string, kinds: readonly LayerKind[], preserveAlpha = false,
+  dither?: Set<number>, onDraw?: (layerIndex: number, image: Rgba, x: number, y: number) => void
+): Promise<Rgba> {
   const drawables: Drawable[] = []
   for (const [index, layer] of doc.layers.entries()) {
     if (!layer.visible || !kinds.includes(layer.kind)) continue
     const slot = index + (layer.orderOffset ?? 0)
     if (layer.kind === 'reference') {
       if (layer.frameId !== undefined && layer.frameId !== frameId) continue
-      drawables.push({ order: celDrawOrder(slot, 0), image: layer.image, x: layer.x, y: layer.y })
+      drawables.push({ layerIndex: index, order: celDrawOrder(slot, 0), image: layer.image, x: layer.x, y: layer.y })
       continue
     }
     if (layer.kind === 'rig-part') {
       const local = dither && new Set<number>()
       const cleaned = await cleanedRig(doc, ctx, layer, frameId, preserveAlpha, local)
       if (cleaned) {
-        drawables.push({ order: [slot, 0], image: cleaned, x: 0, y: 0, dither: local && [...local].map((i) => ({ x: i % doc.width, y: Math.floor(i / doc.width) })) })
+        drawables.push({ layerIndex: index, order: [slot, 0], image: cleaned, x: 0, y: 0, dither: local && [...local].map((i) => ({ x: i % doc.width, y: Math.floor(i / doc.width) })) })
         continue
       }
       const shapes = new Map(layer.shapes.map((s) => [s.id, s]))
@@ -149,18 +153,19 @@ export async function renderFrame(doc: PixelDocument, ctx: MethodContext, frameI
       // Inside the layer's slot: the rig order maps to [0, 1), so the layer as a whole keeps its place.
       placements.forEach((p, rank) => {
         const shape = shapes.get(p.shapeId)
-        if (shape) drawables.push({ order: [slot, rank / (placements.length + 1)], image: shape.image, x: p.x, y: p.y, swap: p.swap, dither: shape.dither })
+        if (shape) drawables.push({ layerIndex: index, order: [slot, rank / (placements.length + 1)], image: shape.image, x: p.x, y: p.y, swap: p.swap, dither: shape.dither })
       })
       continue
     }
     const cel = layer.cels[frameId]
-    if (cel) drawables.push({ order: celDrawOrder(slot, cel.z), image: cel.image, x: cel.x, y: cel.y, dither: cel.dither })
+    if (cel) drawables.push({ layerIndex: index, order: celDrawOrder(slot, cel.z), image: cel.image, x: cel.x, y: cel.y, dither: cel.dither })
   }
   drawables.sort((a, b) => compareDrawOrder(a.order, b.order))
   const out = blankImage(doc.width, doc.height)
   for (const d of drawables) {
     const image = 'data' in d.image ? d.image : await blobImage(ctx, d.image)
     paste(out, image, d.x, d.y, d.swap, preserveAlpha)
+    onDraw?.(d.layerIndex, image, d.x, d.y)
     if (dither) drawDither(dither, out, image, d.x, d.y, d.dither)
   }
   return out

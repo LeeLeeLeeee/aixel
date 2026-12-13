@@ -36,6 +36,11 @@ vi.mock('../../src/main/runner/executable', async (original) => ({
   })
 }))
 
+vi.mock('../../src/main/runner/launch', async (original) => ({
+  ...await original<typeof import('../../src/main/runner/launch')>(),
+  codexReviewServers: async () => ['user_tools']
+}))
+
 class FakeChild extends ChildProcess {
   override readonly stdout = new PassThrough()
   override readonly stderr = new PassThrough()
@@ -172,6 +177,9 @@ describe('runner picture review groups', () => {
       const [, args, options] = spawned.mock.calls[index]
       const group = groups[Math.floor(index / 2)]
       expect(options?.cwd).toBe(cwd)
+      expect(args).not.toContain('--ignore-user-config')
+      expect(args).toContain('mcp_servers.user_tools.enabled=false')
+      expect(args).toContain('shell_tool')
       expect(args.slice(-4)).toEqual(['-i', group.images[0], '--', expect.stringContaining(`\n\n${group.prompt}`)])
       expect(runner.get(runId)?.progress).toMatchObject({ done: index, total: 4 })
       expect(completeStageCli).not.toHaveBeenCalled()

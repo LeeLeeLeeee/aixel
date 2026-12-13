@@ -104,9 +104,17 @@ it.skipIf(!pythonPath)('W66f 정리에서 바꾼 칸을 비교하고 받아들�
     expect(await runner.settled(runId)).toMatchObject({ state: 'done', decision: 'waiting' })
     const pending = await runner.result(runId)
     if (!pending) throw new Error('결과가 없습니다')
-    expect(pending.cleanedCells?.dots).toBe('4,6,1')
-    const { aiHash, draftHash, cleaned, cleanedCells } = pending
-    expect(await runner.accept({ runId, aiHash, draftHash, picks: [] })).toMatchObject({ ok: true })
+    const review = pending.cleanupReview
+    const candidate = review?.plan.candidates.find(({ cells }) => cells === '4,6,1')
+    if (!review || !candidate) throw new Error('정리 후보가 없습니다')
+    expect(pending.cleaned?.dots).toBe(0)
+    const preview = await runner.previewCleanup({
+      runId, previewRevision: review.previewRevision, overrides: { options: { [candidate.id]: candidate.options[0].id } }
+    })
+    if (!preview.ok) throw new Error(preview.error)
+    const { aiHash, draftHash, cleaned, cleanedCells, cleanupReview } = preview.result
+    expect(cleanedCells?.dots).toBe('4,6,1')
+    expect(await runner.accept({ runId, aiHash, draftHash, picks: [], previewRevision: cleanupReview?.previewRevision })).toMatchObject({ ok: true })
     const current = await openStage(clean)
     await reopened.assetRuns(clean.root, clean.assetId)
     expect(await reopened.result(runId)).toMatchObject({ aiHash: hash(current), draftHash: hash(current), cleaned, cleanedCells })
@@ -114,7 +122,7 @@ it.skipIf(!pythonPath)('W66f 정리에서 바꾼 칸을 비교하고 받아들�
     const resultPath = join(libraryPaths.asset(clean.root, clean.assetId), 'runs', runId, 'work', 'result.json')
     const saved = parseScriptResult(JSON.parse(await readFile(resultPath, 'utf8')))
     for (const legacyCells of [{ dots: [{ x: 4, y: 6 }] }, undefined]) {
-      const legacy = JSON.stringify({ ...saved, cleanedCells: legacyCells })
+      const legacy = JSON.stringify({ ...saved, cleanupReview: undefined, cleanedCells: legacyCells })
       await writeFile(resultPath, legacy)
       const legacyRunner = makeRunner()
       try {
@@ -138,9 +146,11 @@ it.skipIf(!pythonPath)('W66f 정리에서 바꾼 칸을 비교하고 받아들�
   }
 }, 25_000)
 
-it.skipIf(!pythonPath).each([512, 64])('%i px 정리 좌표는 한 결과 파일에 작게 저장한다', async (size) => {
+it.skipIf(!pythonPath).each([512, 64])('%i px 정리 후보와 변경 좌표를 줄 구간으로 저장한다', async (size) => {
   const pixels = blankImage(size, size)
   for (let y = 0; y < size; y += 4) for (let x = 0; x < size; x += 4) setPixel(pixels, x, y, RED)
+  // A connected body remains when the isolated dots are removed.
+  setPixel(pixels, 1, 0, RED)
   const { target } = await pixelConfirmed(pixels)
   const clean = target(CLEAN)
   const runner = createRunner({
@@ -151,7 +161,19 @@ it.skipIf(!pythonPath).each([512, 64])('%i px 정리 좌표는 한 결과 파일
     if (!started.ok) throw new Error(started.error)
     const { runId } = started.run
     expect(await runner.settled(runId)).toMatchObject({ state: 'done', decision: 'waiting' })
+    const pending = await runner.result(runId)
+    const review = pending?.cleanupReview
+    if (!pending || !review) throw new Error('정리 후보가 없습니다')
+    const count = (size / 4) ** 2 - 1
+    expect(pending.cleaned?.dots).toBe(0)
+    expect(review.plan.candidates).toHaveLength(count)
+    const options = Object.fromEntries(review.plan.candidates.map(({ id, options }) => [id, options[0].id]))
+    const preview = await runner.previewCleanup({ runId, previewRevision: review.previewRevision, overrides: { options } })
+    if (!preview.ok) throw new Error(preview.error)
     const work = join(libraryPaths.asset(clean.root, clean.assetId), 'runs', runId, 'work')
+    const plan = await readFile(join(work, 'cleanup-plan.json'))
+    const planCoordinates = review.plan.candidates.reduce((bytes, candidate) => bytes + candidate.cells.length +
+      candidate.options.reduce((sum, option) => sum + option.cells.length, 0), 0)
     const [checks, result] = await Promise.all(['checks.json', 'result.json'].map(async (file) => {
       const bytes = await readFile(join(work, file))
       const data = JSON.parse(bytes.toString()) as RunResult
@@ -159,12 +181,13 @@ it.skipIf(!pythonPath).each([512, 64])('%i px 정리 좌표는 한 결과 파일
         .split('\n').map((line, i) => i === 0 ? line : `  ${line}`).join('\n')) : 0
       return { bytes: bytes.length, cells, data }
     }))
-    expect(result.data.cleaned?.dots).toBe((size / 4) ** 2)
-    console.info(`${size} px · ${result.data.cleaned?.dots} dots · checks.json ${checks.bytes} B (${checks.cells} B coordinates) · result.json ${result.bytes} B (${result.cells} B coordinates)`)
+    expect(result.data.cleaned?.dots).toBe(count)
+    console.info(`${size} px · ${count} dots · cleanup-plan.json ${plan.length} B (${planCoordinates} B coordinates) · checks.json ${checks.bytes} B (${checks.cells} B coordinates) · result.json ${result.bytes} B (${result.cells} B changed coordinates)`)
+    expect(planCoordinates).toBeLessThan(count * 24)
     expect(checks.cells).toBe(0)
     expect(await readdir(work)).not.toContain('cleaned-cells.json')
     expect(result.cells).toBeGreaterThan(0)
-    expect(result.cells).toBeLessThan((size / 4) ** 2 * 12)
+    expect(result.cells).toBeLessThan(count * 12)
   } finally {
     await runner.stopAll('시험 끝')
   }

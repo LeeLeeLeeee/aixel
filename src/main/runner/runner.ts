@@ -14,6 +14,8 @@ import type {
   BodySketchRunTarget,
   ValueRequestRunTarget,
   RunAcceptRequest,
+  RunCleanupPreviewRequest,
+  RunCleanupPreviewResult,
   RunActResult,
   RunFailure,
   RunLog,
@@ -43,10 +45,11 @@ import { openAsset, type AssetHandle } from '../../core/asset'
 import { exists, readJson, writeFileAtomic, writeJsonAtomic } from '../../core/fsx'
 import { libraryPaths, openLibrary } from '../../core/library'
 import { documentHash, StageStore } from '../../core/stage'
+import { scriptCleanupReview, type CleanupJudge } from '../../core/stages/cleanupReview'
 import { withStageLock } from '../../core/stageLock'
 import { createLineReader, oneLine, type LineEvent } from './activity'
 import { ACCOUNT_ENV, findTool, toolEnv, withAccount } from './executable'
-import { TOOL_SPECS, unseenReason, type LaunchSpec, type Looking, type ToolState } from './launch'
+import { codexReviewServers, TOOL_SPECS, unseenReason, type LaunchSpec, type Looking, type ToolState } from './launch'
 import { methodContext, prepareMethod, registeredRuns, verifyMethodInputs, type MethodRecord } from './methodRun'
 import { newOwner, ownerAlive, parseOwner, type RunOwner } from './owner'
 import { createRunResults, type RunResultRecord, type RunResultSource } from './runResults'
@@ -87,6 +90,7 @@ export interface Runner {
   retry(runId: string): Promise<RunActResult<AnyRunView>>
   cancel(runId: string, reason?: string): Promise<RunActResult<AnyRunView>>
   result(runId: string): Promise<RunResult | null>
+  previewCleanup(request: RunCleanupPreviewRequest): Promise<RunCleanupPreviewResult>
   accept(request: RunAcceptRequest): Promise<RunActResult>
   discard(runId: string): Promise<RunActResult>
   queue(root: string): Promise<RunQueueView>
@@ -487,6 +491,16 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
 
   const startProblem = (request: RunStartRequest): string | null => {
     const { worker, task } = request
+    if (task.kind === 'redo' && task.cleanupAi !== undefined) {
+      const choice = task.cleanupAi
+      if (worker.type !== 'app' || request.target.stageId !== '03-clean') return '정리 다시 요청에서만 AI 판단을 받을 수 있습니다'
+      if (!choice || !['account', 'model', 'effort'].every((key) => {
+        const value = choice[key as keyof typeof choice]
+        return value === null || typeof value === 'string'
+      })) return 'AI 판단에 쓸 Codex 설정을 확인해 주세요'
+      const problem = modelProblem(choice.model) ?? modelProblem(choice.effort)
+      if (problem) return problem
+    }
     if (request.editorSelection && (worker.type !== 'cli' || task.kind !== 'redo' || task.redo.kind !== 'painted')) return '고른 칸을 다시 요청해 주세요'
     if (task.kind === 'redo' && task.redo.kind === 'cuts' && !((isMotionStage(request.target.stageId) || ['06-poses', '04-frames'].includes(request.target.stageId)) && opts.bridge.prepareStageCli)) return '정한 컷만 다시는 동작, 자세, 프레임에서 쓸 수 있습니다'
     if (task.kind === 'redo' && task.redo.kind === 'painted' && task.redo.cells.length === 0) return '칠한 곳이 없어 다시 요청할 수 없습니다'
@@ -580,6 +594,11 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
       return refuse(errorText(error))
     }
     if (prepared.workerOverride) request = { ...request, worker: prepared.workerOverride }
+    const cleaning = target.stageId === '03-clean' && request.worker.type === 'app' &&
+      prepared.asset.meta.kind === 'character' && prepared.asset.meta.method === 'pixel'
+    if (request.task.kind === 'redo' && request.task.cleanupAi && !cleaning) {
+      return refuse('픽셀 캐릭터 정리 다시 요청에서만 AI 판단을 받을 수 있습니다')
+    }
     const sourceRun = prepared.draft?.origin?.runId
     const producer = sourceRun ? runs.get(sourceRun)?.record.view : undefined
     if ((target.stageId === DIRECTIONS_STAGE || target.stageId === '06-parts') && request.task.kind === 'check' && request.worker.type === 'cli' &&
@@ -629,9 +648,24 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
             (o) => !o.foreign && !ended(o.record.view.state) && o.record.view.task.kind !== 'check' && sameTarget(o.record.view.target, target) && sameDrawer(o) &&
               sideKind(o.record.view.task) === sideKind(request.task)
           )
+    const waiting = cleaning && request.task.kind === 'redo'
+      ? libraryRuns(root).filter((old): old is AssetLive<P, S> =>
+          isAssetLive(old) && sameTarget(old.record.view.target, target) && old.record.view.decision === 'waiting')
+      : []
+    if (waiting.some((old) => old.busy)) {
+      await rm(folder, { recursive: true, force: true })
+      if (aiDraft) await removeAiDraft(prepared.asset, target.stageId, runId)
+      return refuse('이전 정리 결과를 처리하는 중입니다. 처리한 뒤 다시 실행해 주세요')
+    }
+    for (const old of waiting) old.busy = true
     runs.set(runId, l)
-    if (opts.bridge.serializePreparedRun) await writeJsonAtomic(join(folder, 'prepared.json'), opts.bridge.serializePreparedRun(prepared))
-    await save(l)
+    try {
+      if (opts.bridge.serializePreparedRun) await writeJsonAtomic(join(folder, 'prepared.json'), opts.bridge.serializePreparedRun(prepared))
+      await save(l)
+      for (const old of waiting) await decide(old, 'discarded', '정리를 다시 요청해 이전 결과와 선택을 버렸습니다.')
+    } finally {
+      for (const old of waiting) old.busy = false
+    }
     note(l, `실행 ${number}${josa(number, '을', '를')} 대기열에 넣었습니다.`)
     for (const o of before) await cancel(o.record.view.runId, REDO_CANCEL)
     const cut = before.map((o) => o.record.view.number)
@@ -907,6 +941,17 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     if (accountOverride) l.record.view = { ...l.record.view, accountOverride }
     const problem = tool.prepare(spec, env, toolState)
     if (problem) return finishFailed(l, problem, null)
+    if (choice.tool === 'codex' && spec.standalone && spec.imagesOnly && !l.cancelRequested) {
+      const abort = new AbortController()
+      process.abort = abort
+      try {
+        spec.disabledMcpServers = await codexReviewServers(located.path, spec.cwd, env, abort.signal)
+      } catch (error) {
+        if (!l.cancelRequested) return finishFailed(l, errorText(error), null)
+      } finally {
+        process.abort = null
+      }
+    }
     const groupReviews = stageCli?.reviewGroups?.flatMap((group) => [group, group])
     const answers: (string | null)[] = []
     const { agy } = toolState
@@ -1010,6 +1055,61 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     l.process.killTimer ??= setTimeout(() => signalGroup(child, 'SIGKILL'), grace)
   }
 
+  const cleanupJudge = (l: Live<P, S>, choice: Omit<RunChoice, 'tool'>, signal: AbortSignal): CleanupJudge => {
+    let disabledMcpServers: string[] | undefined
+    return async ({ prompt, images }) => {
+      signal.throwIfAborted()
+      const located = await findTool('codex', opts.toolPaths?.codex ?? null)
+      if ('problem' in located) throw new Error(located.problem)
+      const env = withAccount('codex', choice.account, await toolEnv(located.path))
+      if (env.CODEX_HOME) l.record.view = { ...l.record.view, accountOverride: env.CODEX_HOME }
+      const spec: LaunchSpec = {
+        prompt, images, cwd: l.workDir, choice: { tool: 'codex', ...choice },
+        standalone: true, imagesOnly: true, design: false, mcpUrl: '', token: '', write: [], commands: []
+      }
+      TOOL_SPECS.codex.prepare(spec, env, l.tool)
+      disabledMcpServers ??= await codexReviewServers(located.path, spec.cwd, env, signal)
+      spec.disabledMcpServers = disabledMcpServers
+      signal.throwIfAborted()
+      return new Promise<string>((resolve, reject) => {
+        const child = spawn(located.path, TOOL_SPECS.codex.args(spec), { cwd: l.workDir, env, detached: true, stdio: ['ignore', 'pipe', 'pipe'] })
+        l.process.child = child
+        const stop = (): void => terminate(l)
+        signal.addEventListener('abort', stop, { once: true })
+        let timedOut = false
+        const timeout = setTimeout(() => {
+          timedOut = true
+          stop()
+        }, 60_000)
+        const readLine = createLineReader('codex')
+        let end: LineEvent['end']
+        let problem: string | undefined
+        splitLines(child.stdout, (line) => {
+          writeOutput(l, line)
+          for (const event of readLine(line)) {
+            if (event.end) end = event.end
+            if (event.error) problem = event.error
+          }
+        })
+        splitLines(child.stderr, (line) => writeOutput(l, `[stderr] ${line}`))
+        child.on('error', (error) => { problem = error.message })
+        child.on('exit', stop)
+        child.on('close', (code) => {
+          clearTimeout(timeout)
+          clearTimeout(l.process.killTimer ?? undefined)
+          l.process.killTimer = null
+          l.process.child = null
+          signal.removeEventListener('abort', stop)
+          if (signal.aborted) reject(signal.reason)
+          else if (timedOut) reject(new Error('Codex 판단 시간이 초과됐습니다.'))
+          else if (problem || code !== 0 || !end?.ok || !end.message) {
+            reject(new Error(problem ?? end?.message ?? `Codex 응답을 받지 못했습니다 (종료 ${code}).`))
+          } else resolve(end.message)
+        })
+      })
+    }
+  }
+
   const runScript = async (l: Live<P, S>, prepared: P): Promise<void> => {
     const run = opts.bridge.runPixelStage
     if (!run) return finishFailed(l, '단계 스크립트를 돌릴 단계 정보가 없습니다', null)
@@ -1018,21 +1118,31 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     note(l, `단계 스크립트를 시작합니다: ${l.record.request.worker.type === 'app' ? l.record.request.worker.name : ''}`)
     emit(l)
     try {
-      const result = await run(prepared, l.workDir, {
+      const task = l.record.request.task
+      const options = {
         signal: abort.signal,
-        progress: (line, done, total) => {
+        cleanupJudge: task.kind === 'redo' && task.cleanupAi ? cleanupJudge(l, task.cleanupAi, abort.signal) : undefined,
+        cleanupDiagnostic: (error: unknown) => writeOutput(l, `[cleanup] ${errorText(error)}`),
+        progress: (line: string, done: number | null, total: number | null) => {
           note(l, line)
           l.record.view = { ...l.record.view, progress: { ...l.record.view.progress, done, total } }
           emit(l)
         }
-      })
+      }
+      const result = await run(prepared, l.workDir, options)
       if (l.cancelRequested) return finishCanceled(l, true)
       l.scriptResult = result
       await writeJsonAtomic(join(l.workDir, 'result.json'), result)
       // A check (다시 검사) makes no picture: nothing waits to be accepted.
       if (l.record.request.task.kind === 'check') await finishDone(l, '검사를 다시 했습니다.', 'accepted')
       else if (result.keptDraft) await finishFailed(l, '요청한 변형 수를 채우지 못해 작업본을 그대로 두었습니다.', null)
-      else await finishDone(l, '단계 스크립트가 끝났습니다.', 'waiting')
+      else {
+        const review = scriptCleanupReview(result)
+        const message = review?.ai.status === 'unavailable' ? 'AI 판단을 받지 못했습니다.'
+          : review ? (review.plan.candidates.length ? '확인할 후보가 있습니다.' : '확인할 후보가 없습니다.')
+          : '단계 스크립트가 끝났습니다.'
+        await finishDone(l, message, 'waiting')
+      }
     } catch (error) {
       if (l.cancelRequested) return finishCanceled(l)
       await finishFailed(l, '단계 스크립트가 실패했습니다.', errorText(error))
@@ -1303,6 +1413,37 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     return results.read(l, runId)
   }
 
+  const previewCleanup = async (request: RunCleanupPreviewRequest): Promise<RunCleanupPreviewResult> => {
+    const l = runs.get(request.runId)
+    if (!l || !isAssetLive(l) || l.record.view.state !== 'done' || l.record.view.decision !== 'waiting') {
+      return { ok: false, error: '정리 선택을 바꿀 수 있는 실행이 없습니다.' }
+    }
+    if (l.busy) return { ok: false, error: '이 실행의 결과를 처리하는 중입니다.' }
+    l.busy = true
+    try {
+      const script = await results.readScriptResult(l)
+      const review = script && scriptCleanupReview(script)
+      const run = opts.bridge.runPixelStage
+      if (!review || !run) return { ok: false, error: '이 실행에는 정리 후보가 없습니다.' }
+      const options = {
+        signal: new AbortController().signal,
+        progress: () => undefined,
+        cleanupPreview: { review, request }
+      }
+      const next = await run(await preparedOf(l), l.workDir, options)
+      const result = await results.read({ ...l, scriptResult: next }, request.runId)
+      if (!result) throw new Error('정리 미리보기를 읽지 못했습니다.')
+      await writeJsonAtomic(join(l.workDir, 'result.json'), next)
+      l.scriptResult = next
+      emit(l)
+      return { ok: true, result }
+    } catch (error) {
+      return { ok: false, error: errorText(error) }
+    } finally {
+      l.busy = false
+    }
+  }
+
   const accept = async (request: RunAcceptRequest): Promise<RunActResult> => {
     const l = runs.get(request.runId)
     if (!l || !isAssetLive(l)) return refuse('없는 실행입니다')
@@ -1409,6 +1550,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     retry,
     cancel,
     result,
+    previewCleanup,
     accept,
     discard,
     queue,
