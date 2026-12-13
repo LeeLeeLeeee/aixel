@@ -409,6 +409,23 @@ FAKE_PLAN='${pose}' exec node "${fake}" "$@"
       await expect(page.getByRole('region', { name: '만드는 방법' })).toContainText('새로 그리기')
       await expect(page.getByRole('region', { name: '자세 검토 알림' })).toHaveCount(0)
       await shot(page, '06-drawn')
+
+      const pickTab = page.getByRole('button', { name: '동작 고르기', exact: true })
+      await pickTab.click()
+      await picker.getByRole('option', { name: /팔 든 걷기/ }).click()
+      await picker.getByLabel('만들 동작 이름', { exact: true }).fill('검토 넘긴 걷기')
+      await writeFile(refuse, '')
+      await button('이 캐릭터에 짓기').click()
+      job = picker.locator('.pick-job', { hasText: '검토 넘긴 걷기' })
+      await expect(job.locator('.pick-stop')).toContainText('자세 검토가 짓기를 거절했습니다.', { timeout: 120_000 })
+      await job.getByRole('button', { name: '기준 방향 · 멈춤' }).click()
+      await rm(refuse)
+      await page.getByRole('button', { name: '그래도 짓기' }).click()
+      await expect(page.getByRole('list', { name: '자세 검토를 넘긴 기록' })).toBeVisible({ timeout: 120_000 })
+      await expect(page.getByRole('region', { name: '동작 상태' })).toContainText('빈 컷과 남은 방향을 이어서 짓습니다.')
+      await pickTab.click()
+      await expect(job).toContainText('모든 방향 지음', { timeout: 180_000 })
+      await expect(job.getByRole('button', { name: /·/ })).toHaveText(['기준 방향 · 지음', '오른쪽 위 · 지음'])
     } finally {
       await app.close()
     }
@@ -520,8 +537,16 @@ exit 1
       await expect(method).toContainText('손질함 1컷')
       await expect(method).toContainText(`손질한 컷 ${editedIndex + 1}번은 한꺼번에 다시 그릴 때 뺍니다.`)
 
+      await page.getByRole('button', { name: '편집기에서 손질' }).click()
+      await page.getByRole('checkbox', { name: '컷 1 고르기', exact: true }).check()
+      await page.getByRole('button', { name: '고른 컷만 다시 요청', exact: true }).click()
       const preview = page.getByRole('region', { name: '동작 미리보기' })
       const redraw = preview.getByRole('button', { name: '이 컷 다시 그리기' })
+      const chosen = page.locator('.motion-card').filter({ has: page.getByRole('heading', { name: '정한 컷만 다시' }) })
+      await expect(chosen).toContainText('고른 컷 1')
+      await preview.getByRole('button', { name: '컷 2 보기' }).click()
+      await redraw.click()
+      await expect(chosen).toContainText('고른 컷 2')
       const position = () => redraw.evaluate((el) => {
         const { x, y, width, height } = el.getBoundingClientRect()
         const card = el.closest('.motion-card')!.getBoundingClientRect()
@@ -553,15 +578,36 @@ exit 1
       await paintCut()
       const opened = await openLibraryDoc(lib, 'motion', legacyMotionId)
       const saved = await readLibraryVersion(lib, 'motion', legacyMotionId, 1) as MotionDoc
-      const { [cut.id]: _removed, ...keys } = saved.keys
+      const next: MotionDoc = { ...saved, keys: { ...saved.keys, [cut.id]: {
+        ...saved.keys[cut.id], ease: saved.keys[cut.id]?.ease ?? 'linear',
+        pose: { ...saved.keys[cut.id]?.pose, 'arm_r_up.raise': 25 }
+      } } }
       const edited = await actLibraryDoc(lib, 'motion', legacyMotionId, {
-        type: 'edit', hash: opened.hash, reason: '손질한 컷 빼기',
-        document: { ...saved, cuts: saved.cuts.filter(({ id }) => id !== cut.id), keys }
+        type: 'edit', hash: opened.hash, reason: '손질한 컷의 자세 바꾸기', document: next
       })
-      await actLibraryDoc(lib, 'motion', legacyMotionId, { type: 'confirm', hash: edited.hash })
-      await tabs.getByRole('button', { name: /^새 걷기(?: |$)/ }).first().click()
-      await tabs.getByRole('button', { name: /^옛 걷기(?: |$)/ }).first().click()
+      const changed = await actLibraryDoc(lib, 'motion', legacyMotionId, { type: 'confirm', hash: edited.hash })
+      const reopen = async (): Promise<void> => {
+        await tabs.getByRole('button', { name: /^새 걷기(?: |$)/ }).first().click()
+        await tabs.getByRole('button', { name: /^옛 걷기(?: |$)/ }).first().click()
+      }
+      await reopen()
       const update = page.getByRole('group', { name: '내 동작의 새 판' })
+      await update.getByRole('button', { name: '새 판 받기', exact: true }).click()
+      await expect(update.getByRole('radio', { name: '지금 자세 유지' })).toBeChecked()
+      await expect(update).toContainText('새 자세를 받아도 손질한 그림은 그대로 남습니다.')
+      await update.getByRole('radio', { name: '새 판의 자세 받기' }).check()
+      await update.getByRole('button', { name: '고른 대로 새 판 받기' }).click()
+      await expect(update).toBeHidden({ timeout: 120_000 })
+      const afterPose = await openMotion({ ...target, stageId: legacy.stageId })
+      expect(afterPose.frames.find(({ id }) => id === cut.id)?.drawn).toMatchObject({ handEdited: true, poseChanged: true })
+
+      const { [cut.id]: _removed, ...keys } = next.keys
+      const removed = await actLibraryDoc(lib, 'motion', legacyMotionId, {
+        type: 'edit', hash: changed.hash, reason: '손질한 컷 빼기',
+        document: { ...next, cuts: next.cuts.filter(({ id }) => id !== cut.id), keys }
+      })
+      await actLibraryDoc(lib, 'motion', legacyMotionId, { type: 'confirm', hash: removed.hash })
+      await reopen()
       await update.getByRole('button', { name: '새 판 받기', exact: true }).click()
       await expect(update).toContainText(`컷 ${editedIndex + 1} · 새 판에서 빠짐`)
       const keep = update.getByRole('radio', { name: '그림 남기기' })

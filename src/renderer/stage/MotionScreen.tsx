@@ -124,7 +124,7 @@ export function MotionScreen(props: Props): React.JSX.Element {
           <div className="motion-form-status" role="alert" tabIndex={error ? 0 : undefined}><ErrorWords text={error} /></div>
           {list?.oldBase ? <OldBaseRebuild root={root} assetId={assetId} oldBase={list.oldBase} onChanged={refresh} /> : null}
           {stageId ? (
-            <MotionDetail key={stageId} {...props} stageId={stageId} runs={runs} oldMotions={list?.oldBase?.names ?? []} onSummaryChange={refresh} onPlanShown={setPlanShown} />
+            <MotionDetail key={stageId} {...props} stageId={stageId} runs={runs} fromPick={jobs?.some(({ stages }) => stages.some((stage) => stage.stageId === stageId)) ?? false} oldMotions={list?.oldBase?.names ?? []} onSummaryChange={refresh} onPlanShown={setPlanShown} />
           ) : list ? (
             <>
               {list.pick ? <MotionPicker root={root} assetId={assetId} pick={list.pick} motions={list.motions} runs={runs}
@@ -411,6 +411,7 @@ function ModelUpdate({ view, disabled, showConflicts, onTake }: { view: MotionVi
   const [conflicts, setConflicts] = useState<ModelMotionConflict[] | null>(null)
   const choices = conflicts ?? (showConflicts ? view.model?.conflicts ?? [] : [])
   const [keep, setKeep] = useState<Record<string, boolean>>({})
+  const handPainted = new Set(view.frames.filter(({ drawn }) => drawn?.handEdited).map(({ id }) => id))
   const latest = view.model?.latest
   if (!view.model || !latest) return null
   const take = async (): Promise<void> => {
@@ -425,17 +426,22 @@ function ModelUpdate({ view, disabled, showConflicts, onTake }: { view: MotionVi
         : '새 판을 받으면 컷 ID로 견주어 바뀐 컷만 다시 짓고, 손질한 모양은 그대로 둡니다.'}</span>
       {choices.length ? (
         <fieldset className="motion-choices" disabled={disabled}>
-          <legend>{choices.some(({ removed }) => removed)
-            ? '새 판에서 바뀌거나 빠지는 컷이 있습니다. 컷마다 골라 주세요.'
+          <legend>{choices.some(({ removed, cutId }) => removed || handPainted.has(cutId))
+            ? '손질한 그림이 있는 컷이 새 판에서 바뀌거나 빠집니다. 컷마다 골라 주세요.'
             : '손으로 놓은 컷의 자세가 새 판에서 바뀝니다. 컷마다 골라 주세요.'}</legend>
-          {choices.map(({ cutId, number, removed }) => (
-            <div key={cutId} className="motion-actions" data-todo={`conflict:${cutId}`} tabIndex={-1}>
-              <span>컷 {number}{removed ? ' · 새 판에서 빠짐' : ''}</span>
-              <label className="check-line"><input type="radio" name={`keep-${cutId}`} checked={keep[cutId] ?? true} onChange={() => setKeep({ ...keep, [cutId]: true })} /> {removed ? '그림 남기기' : '손으로 놓은 컷 유지'}</label>
-              <label className="check-line"><input type="radio" name={`keep-${cutId}`} checked={keep[cutId] === false} onChange={() => setKeep({ ...keep, [cutId]: false })} /> {removed ? '그림도 함께 지우기' : '모형으로 다시 짓기'}</label>
-              {removed ? <span className="hint">남긴 그림은 숨긴 「지운 컷 그림」 참고 레이어에 들어갑니다.</span> : null}
-            </div>
-          ))}
+          {choices.map(({ cutId, number, removed }) => {
+            const painted = handPainted.has(cutId)
+            const hint = removed ? '남긴 그림은 숨긴 「지운 컷 그림」 참고 레이어에 들어갑니다.'
+              : painted ? '새 자세를 받아도 손질한 그림은 그대로 남습니다. 자세에 맞추려면 이 컷을 다시 그려 주세요.' : null
+            return (
+              <div key={cutId} className="motion-actions" data-todo={`conflict:${cutId}`} tabIndex={-1}>
+                <span>컷 {number}{removed ? ' · 새 판에서 빠짐' : painted ? ' · 손질한 그림 있음' : ''}</span>
+                <label className="check-line"><input type="radio" name={`keep-${cutId}`} checked={keep[cutId] ?? true} onChange={() => setKeep({ ...keep, [cutId]: true })} /> {removed ? '그림 남기기' : painted ? '지금 자세 유지' : '손으로 놓은 컷 유지'}</label>
+                <label className="check-line"><input type="radio" name={`keep-${cutId}`} checked={keep[cutId] === false} onChange={() => setKeep({ ...keep, [cutId]: false })} /> {removed ? '그림도 함께 지우기' : painted ? '새 판의 자세 받기' : '모형으로 다시 짓기'}</label>
+                {hint ? <span className="hint">{hint}</span> : null}
+              </div>
+            )
+          })}
         </fieldset>
       ) : null}
       <button type="button" className="btn" disabled={disabled} onClick={() => void take()}>{choices.length ? '고른 대로 새 판 받기' : '새 판 받기'}</button>
@@ -479,8 +485,8 @@ function HandCarry({ view, disabled, onChoose }: { view: MotionView; disabled: b
 }
 
 function MotionDetail({
-  root, assetId, stageId, frameIds, todoFocus, onOpen, onEditor, onStage, runs, oldMotions, onSummaryChange, onPlanShown
-}: Props & { stageId: string; runs: RunView[]; oldMotions: readonly string[]; onSummaryChange: () => void; onPlanShown: (shown: boolean) => void }) {
+  root, assetId, stageId, frameIds, todoFocus, onOpen, onEditor, onStage, runs, fromPick, oldMotions, onSummaryChange, onPlanShown
+}: Props & { stageId: string; runs: RunView[]; fromPick: boolean; oldMotions: readonly string[]; onSummaryChange: () => void; onPlanShown: (shown: boolean) => void }) {
   const target: StageTarget = { root, assetId, stageId }
   const [view, setView] = useState<MotionView | null>(null)
   const [plan, setPlan] = useState<MotionPlan | null>(null)
@@ -593,13 +599,14 @@ function MotionDetail({
   const drawn = view.picture === 'drawn'
   const drawing = drawn && pending && (run.task.kind === 'stage' ? !!run.task.drawCuts
     : run.task.kind === 'redo' && run.task.redo.kind === 'cuts')
+  const pendingText = run?.state === 'queued' ? '실행 대기 중' : drawing ? '컷 그리는 중' : '실행 중'
   const runWhy = busy ? '보내는 중입니다…'
-    : pending ? drawing ? '컷 그리는 중' : '지금 실행이 끝날 때까지 기다려 주세요.'
+    : pending ? run.state === 'queued' || drawing ? pendingText : '지금 실행이 끝날 때까지 기다려 주세요.'
       : waiting ? '먼저 실행 결과를 받아들이거나 버려 주세요.' : null
   const canRun = runWhy === null
   const chooseWhy = runWhy ?? (view.needsSourceChoice ? '동작에 쓸 기준 그림을 먼저 골라 주세요.'
     : needsFrames ? '지금 기준으로 컷을 먼저 만들어 주세요.' : null)
-  const chosen = frameIds?.length ? frameIds : localCut ? [localCut] : null
+  const chosen = localCut ? [localCut] : frameIds?.length ? frameIds : null
   const chosenKey = JSON.stringify(chosen)
   const overwriteHand = handAllowedFor === chosenKey
   const handCuts = drawn && chosen ? view.frames.flatMap((frame, i) =>
@@ -615,6 +622,7 @@ function MotionDetail({
   const emptyPose = view.model ? -1 : currentPlan.rows.findIndex(({ pose }) => !pose.trim())
   const drawWhy = planWhy ?? (view.model?.blocks.length ? '계획 검사에서 막힌 곳이 있어 컷을 만들 수 없습니다.' : null) ??
     (emptyPose >= 0 ? `컷 ${emptyPose + 1} 자세를 적어 주세요.` : null) ?? (currentPlan.kind !== 'hold' ? pick.why : null)
+  const continuePick = fromPick && drawn
   const overrideWhy = planWhy ?? (view.model?.blocks.length ? '계획 검사에서 막힌 곳은 넘길 수 없습니다.' : null)
   // W56a: the app built a 기본 동작 with no model; the picture review still goes to the other model than the one picked
   // (as when the picked model's pose review built it).
@@ -711,7 +719,10 @@ function MotionDetail({
                   </ul>
                   <button type="button" className="btn btn-sm" disabled={overrideWhy !== null} aria-describedby={view.rigRefresh ? 'motion-rig-refresh' : undefined} onClick={() => void act(async () => {
                     setView(await window.aixelMotions.buildPastReview(target, rejection.runId, view.draftHash, skipCutCleanup))
-                    setStatus('자세 검토를 넘기고 컷을 지었습니다. 그림 검토를 받은 뒤 확정해 주세요.')
+                    setStatus(continuePick
+                      ? '자세 검토를 넘겼습니다. 빈 컷과 남은 방향을 이어서 짓습니다. 「동작 고르기」에서 진행과 멈춘 까닭을 볼 수 있습니다.'
+                      : drawn ? '자세 그림을 지었습니다. 빈 컷을 그린 뒤 그림 검토를 받아 주세요.'
+                        : '자세 검토를 넘기고 컷을 지었습니다. 그림 검토를 받은 뒤 확정해 주세요.')
                     onSummaryChange()
                   })}>그래도 짓기</button>
                   <p className="hint" tabIndex={0}>{overrideWhy ?? '검토를 넘긴 기록이 이 동작에 남습니다.'}</p>
@@ -771,9 +782,9 @@ function MotionDetail({
           <MotionPreview view={view} index={cutIndex} onIndex={setCutIndex} todoFocus={todoFocus} skipCutCleanup={skipCutCleanup} onSkipCutCleanup={setSkipCutCleanup}
             onRedraw={drawn ? (id) => { setLocalCut(id); setHandAllowedFor(null); setReason('') } : undefined} redrawWhy={chooseWhy} />
           {pending ? (
-            <section className="motion-card" aria-label="실행 중">
+            <section className="motion-card" aria-label={run.state === 'queued' ? pendingText : '실행 중'}>
               <div className="motion-actions">
-                <strong>{drawing ? '컷 그리는 중' : run.state === 'queued' ? '실행 대기 중' : '실행 중'}</strong>
+                <strong>{pendingText}</strong>
                 <button type="button" className="btn btn-sm" disabled={busy || run.stopping} onClick={() => void act(async () => {
                   const answer = await window.aixelRuns.cancelRun(run.runId)
                   if (!answer.ok) throw new Error(answer.error)
@@ -807,7 +818,7 @@ function MotionDetail({
                 opacity={resultOpacity} setOpacity={setResultOpacity} />
               {!painted ? <div className="motion-actions">
                 <button type="button" className="btn" disabled={busy || !result} onClick={() => void act(() => decide('cells'))}>받아들이기</button>
-                <button type="button" className="btn" disabled={busy || !result} onClick={() => void act(() => decide('discard'))}>버리기</button>
+                <button type="button" className="btn" disabled={busy} onClick={() => void act(() => decide('discard'))}>버리기</button>
               </div> : null}
             </section>
           ) : null}

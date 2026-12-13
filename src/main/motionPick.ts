@@ -1,5 +1,6 @@
 /** Runs each direction through the queue and takes its first build. The press lives in main across screens. */
 import { notePickStop, readPick, resumePick, startPick } from '../core/stages/motionPick'
+import { buildPastPoseReview } from '../core/stages/motionRuns'
 import { openMotion } from '../core/stages/motions'
 import { TEMPLATE_BUILD, type MotionView, type PickJob, type PickRequest, type PickStep } from '../shared/motions'
 import type { RunTask, RunView, RunWorker } from '../shared/runs'
@@ -44,14 +45,14 @@ export function withRuns<J extends PickJob & { steps?: PickStep[] }>(target: Ass
     if (run && (run.state === 'queued' || run.state === 'running')) {
       const drawing = run.task.kind === 'stage' && run.task.drawCuts
       const poses = press?.stageId === step.stageId && press.drawn
-      const text = drawing ? '컷 그리는 중' : poses ? '자세 그림 짓는 중'
-        : run.worker.type === 'app' ? '기본 동작이라 바로 짓습니다'
-          : run.state === 'queued' ? '자세 검토 대기 중' : '자세 검토와 짓기 중'
+      const text = run.state === 'queued'
+        ? drawing ? '컷 그리기 대기 중' : poses ? '자세 그림 짓기 대기 중' : run.worker.type === 'app' ? '실행 대기 중' : '자세 검토 대기 중'
+        : drawing ? '컷 그리는 중' : poses ? '자세 그림 짓는 중' : run.worker.type === 'app' ? '기본 동작이라 바로 짓습니다' : '자세 검토와 짓기 중'
       return { ...step, state: run.state, text }
     }
     const note = noteRuns.get(stageKey(target, step.stageId))
     const noteState = note ? runs.get(note)?.state : undefined
-    if (step.state === 'built' && (noteState === 'queued' || noteState === 'running')) return { ...step, text: '자세 검토 중' }
+    if (step.state === 'built' && (noteState === 'queued' || noteState === 'running')) return { ...step, text: noteState === 'queued' ? '자세 검토 대기 중' : '자세 검토 중' }
     return step
   })
   return { ...job, ...(steps && { steps }), running: pickGoing(target, job.name) }
@@ -99,9 +100,16 @@ async function takeBuild(
       await runs.discard(ended.runId)
       return { text: PERSON_STOP }
     }
-    if (!result) return { text: '실행 결과를 읽지 못했습니다', runId: ended.runId }
-    const taken = await runs.accept({ runId: ended.runId, aiHash: result.aiHash, draftHash: result.draftHash, picks: [] })
-    return taken.ok ? null : { text: taken.error, runId: ended.runId }
+    const taken = result && await runs.accept({ runId: ended.runId, aiHash: result.aiHash, draftHash: result.draftHash, picks: [] })
+    if (taken?.ok) return null
+    const text = taken?.error ?? '실행 결과를 읽지 못했습니다.'
+    if (task.kind === 'stage' && task.drawCuts && !existing) {
+      const again = press ? '「이어서 짓기」로 빈 컷만 다시 보냅니다.' : '빈 컷을 다시 그려 주세요.'
+      const discarded = await runs.discard(ended.runId)
+      if (discarded.ok) return { text: `${text} 결과를 버렸습니다. ${again}` }
+      return { text: `${text} 이 방향을 열어 실행 결과에서 「버리기」를 눌러 주세요. ${again}`, runId: ended.runId }
+    }
+    return { text, runId: ended.runId }
   } finally {
     if (press) delete press.runId
   }
@@ -121,9 +129,11 @@ export async function buildDrawnMotion(
   const cuts = view.frames.filter(({ drawn }) => drawn?.state === 'missing').map(({ id }) => id)
   if (!cuts.length || press?.stopped) return null
   const why = await takeBuild(target, view, { kind: 'stage', drawCuts: { cuts } }, worker, press)
-  if (!why) return null
-  const status = view.frames.some(({ drawn }) => drawn?.state === 'drawn') ? '일부 컷 비어 있음' : '자세 그림만 지음'
-  return { ...why, text: `${status} · 컷 그리기 멈춤: ${why.text}` }
+  if (why) return { ...why, text: `컷 그리기 멈춤: ${why.text}` }
+  if (press?.stopped) return null
+  const left = (await openMotion(target)).frames.filter(({ drawn }) => drawn?.state === 'missing').length
+  const again = press ? '「이어서 짓기」로 빈 컷만 다시 보냅니다.' : '빈 컷을 다시 그려 주세요.'
+  return left ? { text: `빈 컷 ${left}개가 남았습니다. ${again}` } : null
 }
 
 async function buildOne(target: StageTarget, worker: RunWorker, skipCutCleanup: boolean, press: Press): Promise<Stopped | null> {
@@ -186,4 +196,23 @@ export function pickMotion(target: AssetTarget, request: PickRequest, worker: Ru
 /** 「이어서 짓기」 (리뷰 1): goes on with the press `name` as it was started. */
 export function resumePickMotion(target: AssetTarget, name: string, worker: RunWorker, options: PythonOptions): Promise<{ job: PickJob; resumed: boolean }> {
   return run(target, name, worker, () => resumePick(target, name, options))
+}
+
+/** After a person's override, a pick continues from the missing cuts in that direction. */
+export async function buildPastMotionReview(
+  target: StageTarget, input: Parameters<typeof buildPastPoseReview>[1], options: PythonOptions
+): Promise<MotionView> {
+  const view = await openMotion(target)
+  const job = view.picture === 'drawn' ? await readPick(target, view.direction?.of ?? view.name) : null
+  if (job?.stages.some(({ stageId }) => stageId === target.stageId)) {
+    const worker = runService().get(input.runId)?.worker
+    const drawingWorker: RunWorker = worker?.type === 'cli' ? worker : {
+      type: 'cli', choice: { tool: view.poseRejected?.tool ?? 'codex', account: null, model: null, effort: null }
+    }
+    await run(target, job.name, drawingWorker, async () => {
+      await buildPastPoseReview(target, input, options)
+      return resumePick(target, job.name, options)
+    })
+  } else await buildPastPoseReview(target, input, options)
+  return openMotion(target)
 }

@@ -2,7 +2,6 @@ import { app, ipcMain } from 'electron'
 import { createModelMotion, rebaseAnyMotion, takeModelVersion } from '../core/stages/modelMotion'
 import { attachShortShapes } from '../core/stages/shortShapes'
 import { chooseHandConflicts, confirmMotion, createMotion, keepMotionSource, listMotions, openMotion, saveMotionPlan, switchMotionPicture } from '../core/stages/motions'
-import { buildPastPoseReview } from '../core/stages/motionRuns'
 import { keyEditDraft, setHeldArm, tryCut } from '../core/stages/motionPick'
 import type { HeldArm } from '../shared/heldArm'
 import type { MotionDoc } from '../shared/mannequinMotion'
@@ -10,7 +9,7 @@ import { MOTIONS_IPC, type ModelMotionChoice, type ModelMotionRequest, type Moti
 import type { Direction } from '../shared/rig'
 import type { RunWorker } from '../shared/runs'
 import type { StageTarget } from '../shared/stages'
-import { pickMotion, resumePickMotion, stopPickMotion, withRuns } from './motionPick'
+import { buildPastMotionReview, pickMotion, resumePickMotion, stopPickMotion, withRuns } from './motionPick'
 import { rebuildableOldMotions, rebuildOldMotions, rebuildState } from './motionRebuild'
 import { getSettings } from './stages'
 
@@ -59,8 +58,6 @@ export function registerMotionsIpc(): void {
     return openMotion(target)
   })
   // 「그래도 짓기」 is a person's choice on the app screen: only this handler calls it (no AI tool, no CLI command).
-  ipcMain.handle(MOTIONS_IPC.buildPastReview, async (_event, target: StageTarget, runId: string, seenDraftHash: string | null, skipCutCleanup?: boolean) => {
-    await buildPastPoseReview(target, { runId, seenDraftHash, skipCutCleanup }, await python())
-    return openMotion(target)
-  })
+  ipcMain.handle(MOTIONS_IPC.buildPastReview, async (_event, target: StageTarget, runId: string, seenDraftHash: string | null, skipCutCleanup?: boolean) =>
+    buildPastMotionReview(target, { runId, seenDraftHash, skipCutCleanup }, await python()))
 }
