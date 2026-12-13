@@ -448,14 +448,11 @@ export function Editor({
   const active = activeId ? (layers.get(activeId) ?? null) : null
   /** The rig layer is the one being edited (not a plain or fx layer of the same picture). */
   const rigActive = rig !== null && activeId === rig.layerId
-  // W71 4-1: the pose tools work on the hidden 자세 그림, so choosing them shows it.
-  const drawnMotion = !!view?.drawn
-  useEffect(() => {
-    if (drawnMotion && rigActive) setPoseCompare('overlay')
-  }, [drawnMotion, rigActive])
   // W71 리뷰 2: a drawing tool always paints the 「그린 컷」. Choosing a part from the list keeps the tool, so the chosen
   // layer goes back to the 그린 컷 at once instead of painting the part shape every cut shares.
   const drawLayerId = view?.drawn?.drawLayerId ?? null
+  const paintLayer = drawLayerId ? layers.get(drawLayerId) ?? null : active
+  const paintRig = !drawLayerId && rigActive
   const poseTool = RIG_TOOLS.some((t) => t.id === tool)
   useEffect(() => {
     if (drawLayerId && rigActive && !poseTool) setActiveId(drawLayerId)
@@ -476,13 +473,13 @@ export function Editor({
     }, () => setRebuilding(false))
   }
   const finishInput = useMemo(() => {
-    if (!finishOpen || !view || !active) return null
-    const grid = rigActive && part ? { width: view.width, height: view.height, cells: part.cells } : gridOf(view, active)
-    const otherParts = rigActive && rig && part ? rig.owners.map((id) => id !== null && id !== part.id) : undefined
+    if (!finishOpen || !view || !paintLayer) return null
+    const grid = paintRig && part ? { width: view.width, height: view.height, cells: part.cells } : gridOf(view, paintLayer)
+    const otherParts = paintRig && rig && part ? rig.owners.map((id) => id !== null && id !== part.id) : undefined
     return { grid, otherParts }
-  }, [view, active, part, rig, rigActive, finishOpen])
-  const fxLayer = dither ? layers.get(dither.layerId) ?? null : active
-  const fxPart = dither ? rig?.parts.find((p) => p.id === dither.partId) ?? null : rigActive ? part : null
+  }, [view, paintLayer, part, rig, paintRig, finishOpen])
+  const fxLayer = dither ? layers.get(dither.layerId) ?? null : paintLayer
+  const fxPart = dither ? rig?.parts.find((p) => p.id === dither.partId) ?? null : paintRig ? part : null
   const preview = dither || finishOpen ? fxPreview : null
   const resultEdits = preview?.mode === 'result' ? preview.edits : null
   const shown = useMemo(() => {
@@ -496,10 +493,11 @@ export function Editor({
     return new Map(layers).set(layer.id, { ...layer, cells: withEdits(gridOf(view, layer), live.cells).cells })
   }, [view, layers, live, fxLayer, fxPart, resultEdits])
   // The version comparison uses the work itself, so it leaves out both display-only layers.
-  const poseShown = poseCompare === 'overlay' && !compare
+  const activePoseCompare = compare ? null : poseCompare
+  const poseShown = activePoseCompare === 'overlay'
   const canvasShown = useMemo(() => view ? drawnCanvas(view, shown, { pose: poseShown, model: modelShown && !compare }) : null, [view, shown, poseShown, modelShown, compare])
   const poseLayer = view?.drawn ? layers.get(view.drawn.poseLayerId) : null
-  const poseWipeCells = poseCompare === 'wipe' && !compare && !played ? poseLayer?.cells : undefined
+  const poseWipeCells = activePoseCompare === 'wipe' && !played ? poseLayer?.cells : undefined
   const canvasOpacity = useCallback((layer: Pick<EditorLayer, 'id' | 'kind'>): number => layer.id === MODEL_LAYER_ID ? modelOpacity
     : view?.drawn?.poseLayerId === layer.id ? poseOpacity : layerOpacity.of(layer), [view?.drawn?.poseLayerId, modelOpacity, poseOpacity, layerOpacity.of])
   /** A hidden rig layer hides its marks too: points and the part focus are drawn over the canvas, not in the layer. */
@@ -624,7 +622,7 @@ export function Editor({
 
   /** The chosen layer for a layer-wide edit, or null with the reason shown. */
   const drawable = (): LayerTarget | null => {
-    const to = layerTarget(active)
+    const to = layerTarget(paintLayer)
     if (to.kind === 'layer') return to
     setNote({ text: to.why, refused: true })
     return null
@@ -636,7 +634,7 @@ export function Editor({
     : layer.lockedWhy ?? (!layer.visible ? '숨겨진 레이어입니다'
       : onRig && rig?.stage !== 'motion' ? '기준 그림의 외곽선은 손질 단계에서 그려 주세요'
       : onRig && !part?.placed ? '이 컷에서 그릴 부위를 골라 주세요' : null)
-  const finishBlocker = finishBlockerOf(active, rigActive)
+  const finishBlocker = finishBlockerOf(paintLayer, paintRig)
 
   const selectTool = (id: Tool | 'finish'): void => {
     if (id === 'part' && partToolWhy) return setNote({ text: partToolWhy, refused: true })
@@ -644,6 +642,7 @@ export function Editor({
     const onPose = RIG_TOOLS.some((t) => t.id === id)
     const to = view?.drawn && rig ? (onPose ? rig.layerId : view.drawn.drawLayerId) : null
     if (to && to !== activeId) setActiveId(to)
+    if (to && onPose) setPoseCompare('overlay')
     if (id !== 'finish') return setTool(id)
     if (addingLayer) return
     // 리뷰 6: checked on the layer the outline goes on, which may be the one just chosen above.
@@ -654,9 +653,9 @@ export function Editor({
 
   const applyFinish = (edits: CellEdit[]): void => {
     setFinishOpen(false)
-    if (!view || !active || finishBlocker) return
+    if (!view || !paintLayer || finishBlocker) return
     // finishBlocker has already refused a rig layer with no part placed in this cut.
-    const to = rigActive ? partTarget(part) : { kind: 'layer' as const, layer: active }
+    const to = paintRig ? partTarget(part) : { kind: 'layer' as const, layer: paintLayer }
     if (to.kind === 'refused') return
     paintCells(to, edits, { frameId: view.frameId, reason: `외곽선 그리기 · ${edits.length}칸`, finish: true })
   }
@@ -664,26 +663,26 @@ export function Editor({
   const {
     selection, deselect, shownSel, selecting, draggingArea, hasClip, setPasteAt, cancelAreaDrag,
     region, onSelectCell, moveBy, copy, cut, paste, clearArea, clearOutsideArea, flipArea, fillArea
-  } = useAreaSelection({ view, active, part, stroke, setNote, setLive, setTool, paintCells, requirePaint, colorSource })
+  } = useAreaSelection({ view, active: paintLayer, part, stroke, setNote, setLive, setTool, paintCells, requirePaint, colorSource })
 
   /** U4-4: with 색 바꾸기 chosen, the cells a click under the mouse would change, shown before the click. */
   const swapView = (() => {
     if (tool !== 'swap' || !swapAt || !view || compare || finishOpen || dither) return null
-    if (!active || active.kind === 'rig-part' || active.lockedWhy || !active.visible) return null
-    const g = gridOf(view, active)
+    if (!paintLayer || paintLayer.kind === 'rig-part' || paintLayer.lockedWhy || !paintLayer.visible) return null
+    const g = gridOf(view, paintLayer)
     const from = cellAt(g, swapAt.x, swapAt.y)
     if (from === null) return null
     return { from, edits: replaceColor(g, from, colorSource, selection ?? undefined) }
   })()
   const openDither = (): void => {
     if (addingLayer || compare || !selection) return
-    if (active && !active.visible) return setNote({ text: '숨겨진 레이어입니다', refused: true })
+    if (paintLayer && !paintLayer.visible) return setNote({ text: '숨겨진 레이어입니다', refused: true })
     const r = region()
-    if (!r || !active) return
-    const editable = rigActive && rig?.stage === 'parts'
+    if (!r || !paintLayer) return
+    const editable = paintRig && rig?.stage === 'parts'
       ? (x: number, y: number) => rig.owners[y * r.grid.width + x] !== part?.id
       : undefined
-    setDither({ layerId: active.id, partId: rigActive ? part?.id ?? null : null, grid: r.grid, rect: selection, editable, apply: (edits) => r.apply(edits, true) })
+    setDither({ layerId: paintLayer.id, partId: paintRig ? part?.id ?? null : null, grid: r.grid, rect: selection, editable, apply: (edits) => r.apply(edits, true) })
   }
 
   const undo = (): void => send(() => window.aixelEditor.editorUndo(target))
@@ -850,9 +849,11 @@ export function Editor({
 
   const pickCell: CellHandler = (kind, cell) => {
     if (kind === 'move') return
-    const seen = colorShownAt(view, layers, cell.x, cell.y, {
-      focus: compare ? null : focusShown, pulled: pulledShown, focusOpacity: rigOpacity, opacity: showUnderlay ? undefined : layerOpacity.of
-    })
+    const seen = drawLayerId
+      ? (paintLayer ? cellAt(gridOf(view, paintLayer), cell.x, cell.y) : null)
+      : colorShownAt(view, layers, cell.x, cell.y, {
+          focus: compare ? null : focusShown, pulled: pulledShown, focusOpacity: rigOpacity, opacity: showUnderlay ? undefined : layerOpacity.of
+        })
     if (seen === null) {
       setNote({ text: '투명한 칸이라 집을 색이 없습니다', refused: false })
       return
@@ -862,7 +863,8 @@ export function Editor({
       setPalNote({ kind: 'none' })
       return
     }
-    const from = [...view.drawOrder].reverse().map((id) => layers.get(id)).find((l) => l?.visible && l.cells[cell.y * view.width + cell.x] === seen)
+    const from = drawLayerId ? paintLayer
+      : [...view.drawOrder].reverse().map((id) => layers.get(id)).find((l) => l?.visible && l.cells[cell.y * view.width + cell.x] === seen)
     setPalNote({ kind: 'refused', picked: seen, nearest: nearestColor(seen, view.palette), from: from ? `「${from.name}」` : '그림' })
   }
 
@@ -871,7 +873,7 @@ export function Editor({
       if (brush === 'pencil' && !requirePaint()) return
       const colors = new Map<string, string | null | undefined>()
       if (brush === 'pencil') colors.set(cellKey(cell), colorSource(cell.x, cell.y))
-      stroke.current = { samples: [cell], start: cell, layer: active ?? undefined, colors, paint: brush === 'pencil' ? (x, y) => colors.get(cellKey({ x, y })) : null, draw: brush, frameId: view.frameId }
+      stroke.current = { samples: [cell], start: cell, layer: paintLayer ?? undefined, colors, paint: brush === 'pencil' ? (x, y) => colors.get(cellKey({ x, y })) : null, draw: brush, frameId: view.frameId }
     } else if (stroke.current && stroke.current.frameId === view.frameId) {
       const previous = stroke.current.samples.at(-1)
       if (previous && (previous.x !== cell.x || previous.y !== cell.y)) {
@@ -965,10 +967,6 @@ export function Editor({
       if (kind === 'down') setNote({ text: `${finishOpen ? '외곽선 그리기' : '두 색 섞기'}를 닫은 뒤 그려 주세요`, refused: true, scope: finishOpen ? 'finish' : 'dither' })
       return
     }
-    if (drawLayerId && rigActive && !poseTool) {
-      setActiveId(drawLayerId)
-      return
-    }
     pointerHandlers[tool](kind, cell, pointer)
   }
 
@@ -1020,7 +1018,7 @@ export function Editor({
     { id: 'flipX', label: '좌우 뒤집기', keys: '⇧H', why: null, run: () => flipArea('x') },
     { id: 'flipY', label: '위아래 뒤집기', keys: '⇧V', why: null, run: () => flipArea('y') },
     { id: 'fill', label: '색 채우기', keys: '⇧F', why: useUnderlay ? (underlaySource ? null : missingUnderlay) : paintColor ? null : '팔레트에서 색을 고르세요', run: fillArea },
-    { id: 'dither', label: '섞기', keys: '⇧D', why: addingLayer ? savingLayer : compare ? '전후 비교를 끄고 섞어 주세요' : active?.lockedWhy ?? null, run: openDither }
+    { id: 'dither', label: '섞기', keys: '⇧D', why: addingLayer ? savingLayer : compare ? '전후 비교를 끄고 섞어 주세요' : paintLayer?.lockedWhy ?? null, run: openDither }
   ]
   const toggles = [
     { label: '좌우 뒤집어 보기', shortLabel: '좌우 뒤집기', on: flip, set: () => setFlip(!flip) },
@@ -1497,11 +1495,14 @@ export function Editor({
             <section className="ed-side-sec">
               <div className="ed-side-head">
                 <h2>자세 그림 비교</h2>
-                <span className="dim-text">화면에만 보이고 결과에는 안 들어갑니다</span>
+                <span className="dim-text ed-pose-status" role="status">{activePoseCompare === 'wipe' ? '밀어 보기 중' : activePoseCompare === 'overlay' ? '겹쳐 보기 중' : '비교 끔'}</span>
               </div>
               <div className="ed-pose-compare">
-                <CompareView pair mode={poseCompare}
-                  setMode={(mode) => setPoseCompare((active) => active === mode ? null : mode)}
+                <CompareView pair mode={activePoseCompare}
+                  setMode={(mode) => {
+                    setCompare(false)
+                    setPoseCompare(activePoseCompare === mode ? null : mode)
+                  }}
                   opacity={poseOpacity} setOpacity={setPoseOpacity} opacityLabel="자세 그림" />
                 <button type="button" className="ed-btn-sm" aria-pressed={modelShown} disabled={view.drawn.modelWhy !== null} title={view.drawn.modelWhy ?? undefined} onClick={() => setModelShown(!modelShown)}>모형 보기</button>
               </div>
@@ -1516,6 +1517,7 @@ export function Editor({
             fadeAbove={hiddenView && !rigActive}
             wholeFade={showUnderlay}
             activeId={activeId}
+            editId={poseTool ? undefined : drawLayerId ?? undefined}
             onActive={setActiveId}
             onVisible={(layer) => act({ type: 'setLayerVisible', layerId: layer.id, visible: !layer.visible })}
             onMove={(layer, delta) => act({ type: 'moveLayer', layerId: layer.id, delta })}
@@ -1538,7 +1540,14 @@ export function Editor({
                 setActiveId(rig.layerId)
               }}
               bone={part?.turnBones.some((bone) => bone.id === boneId) ? boneId : part?.turnBones[0]?.id ?? null}
-              onBone={(id) => { const owner = rig.parts.find((p) => p.turnBones.some((bone) => bone.id === id)); if (owner) { setPartId(owner.id); setBoneId(id); setActiveId(rig.layerId); setTool('part') } }}
+              onBone={(id) => {
+                const owner = rig.parts.find((p) => p.turnBones.some((bone) => bone.id === id))
+                if (!owner) return
+                setPartId(owner.id)
+                setBoneId(id)
+                setActiveId(rig.layerId)
+                selectTool('part')
+              }}
               rigActive={rigActive}
               turn={turn}
               paintColor={paintColor}

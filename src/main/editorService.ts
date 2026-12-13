@@ -148,7 +148,7 @@ const HIDDEN_WORDS = { open: '아직 채우지 않음', rule: '규칙으로 채�
 /** W71 4-1: a drawn motion's rig layer, as the editor names it. */
 const POSE_LAYER_NAME = '자세 그림'
 /** W71 4-1: the eye of the 자세 그림 layer stays shut on a drawn motion; the picture is looked at, never sent. */
-export const POSE_LAYER_ON_WHY = '자세 그림은 참고용이라 결과에 넣지 않습니다. 「자세 그림 보기」로 겹쳐 봅니다.'
+export const POSE_LAYER_ON_WHY = '자세 그림은 참고용이라 결과에 넣지 않습니다. 「겹쳐 보기」나 「밀어 보기」로 볼 수 있습니다.'
 
 /** The document `changes` (value changes, as a cut restore makes) lead to. */
 function afterChanges(doc: PixelDocument, changes: EditChange[]): PixelDocument {

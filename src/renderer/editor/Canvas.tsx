@@ -306,6 +306,14 @@ export function Canvas(props: Props): React.JSX.Element {
     return true
   }
 
+  const movePan = (e: React.PointerEvent): boolean => {
+    const box = scrollRef.current
+    if (!pan.current || !box) return false
+    box.scrollLeft = pan.current.left - (e.clientX - pan.current.x)
+    box.scrollTop = pan.current.top - (e.clientY - pan.current.y)
+    return true
+  }
+
   const onDown = (e: React.PointerEvent): void => {
     e.currentTarget.setPointerCapture(e.pointerId)
     if (startPan(e)) return
@@ -318,12 +326,7 @@ export function Canvas(props: Props): React.JSX.Element {
     const cell = cellOf(pointer)
     setCursor(cell)
     props.onHover?.(cell)
-    const box = scrollRef.current
-    if (pan.current && box) {
-      box.scrollLeft = pan.current.left - (e.clientX - pan.current.x)
-      box.scrollTop = pan.current.top - (e.clientY - pan.current.y)
-      return
-    }
+    if (movePan(e)) return
     if (e.buttons & 1) props.onCell('move', cell, pointer)
   }
   const onUp = (e: React.PointerEvent): void => {
@@ -441,14 +444,16 @@ export function Canvas(props: Props): React.JSX.Element {
                 <button type="button" className="pic-grip" role="slider" aria-label="자세 그림 비교 선"
                   aria-valuemin={0} aria-valuemax={100} aria-valuenow={posePos}
                   onPointerDown={(e) => {
-                    if (e.button === 0) e.currentTarget.setPointerCapture(e.pointerId)
+                    if (startPan(e) || e.button === 0) e.currentTarget.setPointerCapture(e.pointerId)
                   }}
                   onPointerMove={(e) => {
                     if (!e.currentTarget.hasPointerCapture(e.pointerId)) return
+                    if (movePan(e)) return
                     const art = e.currentTarget.closest('.ed-art')
                     if (!art) return
                     setPosePos(Math.max(0, Math.min(100, Math.round(100 * canvasPoint(e, art).x / width))))
                   }}
+                  onLostPointerCapture={() => { pan.current = null }}
                   onKeyDown={(e) => {
                     const positions: Partial<Record<string, number>> = {
                       ArrowLeft: posePos - 2, ArrowRight: posePos + 2, ArrowDown: posePos - 2, ArrowUp: posePos + 2, Home: 0, End: 100

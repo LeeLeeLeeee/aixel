@@ -373,6 +373,9 @@
 .ed-pose-tag {
   pointer-events: none;
 }
+.ed-pose-line {
+  z-index: 9;
+}
 .ed-pose-line .pic-grip {
   pointer-events: auto;
 }
@@ -756,6 +759,11 @@
 .ed-pose-compare .compare-opacity {
   grid-column: 1 / -1;
   grid-row: 2;
+}
+.ed-pose-status {
+  flex: 0 0 6em;
+  text-align: right;
+  white-space: nowrap;
 }
 .ed-layer-why {
   min-height: 18px;

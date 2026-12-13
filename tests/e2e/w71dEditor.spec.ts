@@ -1,5 +1,5 @@
 import { _electron as electron, expect, test } from '@playwright/test'
-import { chmod, copyFile, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { chmod, copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createLibrary } from '../../src/core/library'
@@ -15,7 +15,8 @@ import { openMotion } from '../../src/core/stages/motions'
 import { drawnCutsToSend, TEMPLATE_BUILD } from '../../src/shared/motions'
 import type { JsonValue } from '../../src/core/json'
 import { findRigLayer } from '../../src/core/methods/pixel/rigChanges'
-import { celHash, poseHash } from '../../src/core/stages/drawnCuts'
+import { celHash, drawnPath, DRAWN_LAYER_ID, poseHash } from '../../src/core/stages/drawnCuts'
+import { EditorSession } from '../../src/main/editorService'
 import type { RunWorker } from '../../src/shared/runs'
 import { basisOf, defaultValues, templateById, templateMotion } from '../../src/shared/motionTemplates'
 import { quarterBiped } from '../fixtures/quarterBiped'
@@ -70,6 +71,14 @@ test('W71 편집기: 자세 손잡이 → 「자세가 바뀜」 → 「이 자�
     await prepareMotionCli(draw, folder)
     await copyFile(join(folder, 'reference-02-pose.png'), join(folder, 'out', 'candidate-1.png'))
     await acceptMotion(draw, (await completeMotionCli(draw, folder, '', () => {}, undefined, 'draw'))!, 'draw')
+    // A visible layer above a transparent drawn cell, so the eyedropper has two different possible sources.
+    const opened = await EditorSession.open(lib.root, assetId, stageId)
+    const first = await opened.view()
+    const coverId = await opened.act({ type: 'addLayer', kind: 'pixel', name: '덮는 레이어' })
+    if (!coverId) throw new Error('no cover layer')
+    await opened.act({ type: 'cells', layerId: coverId, frameId: first.frameId, cells: [{ x: 1, y: 0, before: null, after: first.palette[1] }] })
+    expect(first.layers.find(({ id }) => id === DRAWN_LAYER_ID)?.cells[1]).toBeNull()
+    expect((await opened.view()).layers.find(({ id }) => id === coverId)?.cells[1]).toBe(first.palette[1])
     // A confirmed 판 for 전후 비교, then cut 2 marked to be built again (as a moved 붙는 점 leaves it).
     const drawnDoc = (await stage.readDraft()).document
     await stage.commitVersion('human', [], documentHash(drawnDoc))
@@ -119,17 +128,27 @@ test('W71 편집기: 자세 손잡이 → 「자세가 바뀜」 → 「이 자�
       await expect(layers).toContainText('자세 그림')
       await expect(layers).toContainText('그린 컷')
       const overlay = page.locator('section').filter({ has: page.getByRole('heading', { name: '자세 그림 비교' }) })
-      const wipe = page.getByRole('button', { name: '밀어 보기', exact: true })
+      const wipe = overlay.getByRole('button', { name: '밀어 보기', exact: true })
       await expect(wipe).toBeVisible()
       const poseOn = overlay.getByRole('button', { name: '겹쳐 보기', exact: true })
       await expect(poseOn).toHaveAttribute('aria-pressed', 'false')
       const row = (name: string) => layers.locator('.ed-layer-row').filter({ hasText: name })
       await expect(row('그린 컷')).toContainText('고치는 중')
       const tools = page.getByRole('navigation', { name: '도구' })
+      const compareState = overlay.getByRole('status')
+      const snapshot = async () => ({ draft: await stage.readDraft(), drawn: await readFile(drawnPath(stage), 'utf8') })
+      const beforeCompare = await snapshot()
+      const poseEye = row('자세 그림').getByRole('button', { name: '자세 그림 보이기' })
+      await poseEye.click()
+      await expect(page.locator('.ed-msg-refused')).toContainText('자세 그림은 참고용이라 결과에 넣지 않습니다. 「겹쳐 보기」나 「밀어 보기」로 볼 수 있습니다.')
+      await expect(compareState).toHaveText('비교 끔')
+      const stateBox = await compareState.boundingBox()
 
       // 리뷰 4: 「부위 고르기」 from the tool bar chooses the 자세 그림 and shows it at once.
       await tools.getByRole('button', { name: '부위 고르기' }).click()
       await expect(poseOn).toHaveAttribute('aria-pressed', 'true')
+      await expect(compareState).toHaveText('겹쳐 보기 중')
+      expect(await compareState.boundingBox()).toEqual(stateBox)
       const partsHead = page.locator('.ed-side-head').filter({ has: page.getByRole('heading', { name: /^부위 \d+$/ }) })
       await expect(partsHead).toContainText('자식 부위는 부모 아래에 들여 씀')
       // 리뷰 6: 외곽선 그리기 from there opens at the first press, on the 그린 컷.
@@ -155,12 +174,53 @@ test('W71 편집기: 자세 손잡이 → 「자세가 바뀜」 → 「이 자�
       await expect(opacity).toBeHidden()
       await wipe.click()
       await expect(wipe).toHaveAttribute('aria-pressed', 'true')
+      await expect(compareState).toHaveText('밀어 보기 중')
+      expect(await compareState.boundingBox()).toEqual(stateBox)
       const divider = page.getByRole('slider', { name: '자세 그림 비교 선' })
       await expect(divider).toHaveAttribute('aria-valuenow', '50')
       await wipe.click()
       await expect(divider).toHaveCount(0)
       await expect(wipe).toHaveAttribute('aria-pressed', 'false')
+      await expect(compareState).toHaveText('비교 끔')
       await wipe.click()
+      await page.locator('.ed-rig-tree .ed-rig-row').first().click()
+      await expect(wipe).toHaveAttribute('aria-pressed', 'true')
+
+      // Both pan gestures can start on the divider without moving the comparison line.
+      const scroll = page.locator('.ed-scroll')
+      const zoomLabel = page.locator('.ed-zoom span')
+      const zoom = Number.parseInt(await zoomLabel.innerText(), 10)
+      const changeZoom = (steps: number) => scroll.evaluate((element, steps) => {
+        for (let step = 0; step < Math.abs(steps); step += 1) {
+          element.dispatchEvent(new WheelEvent('wheel', { bubbles: true, ctrlKey: true, deltaY: -Math.sign(steps) }))
+        }
+      }, steps)
+      await changeZoom(48 - zoom)
+      await expect(zoomLabel).toHaveText('48배')
+      for (const button of ['left', 'middle'] as const) {
+        await divider.scrollIntoViewIfNeeded()
+        const scrollTop = await scroll.evaluate((element) => element.scrollTop)
+        const grip = await divider.boundingBox()
+        if (!grip) throw new Error('no comparison handle')
+        const x = grip.x + grip.width / 2, y = grip.y + grip.height / 2
+        if (button === 'left') await page.keyboard.down('Space')
+        await page.mouse.move(x, y)
+        await page.mouse.down({ button })
+        await page.mouse.move(x - 24, y - 32, { steps: 4 })
+        await page.mouse.up({ button })
+        if (button === 'left') await page.keyboard.up('Space')
+        await expect.poll(() => scroll.evaluate((element) => element.scrollTop)).toBeGreaterThan(scrollTop)
+        await expect(divider).toHaveAttribute('aria-valuenow', '50')
+      }
+      await changeZoom(zoom - 48)
+      await expect(zoomLabel).toHaveText(`${zoom}배`)
+      await expect(poseEye).toHaveAttribute('aria-pressed', 'false')
+      expect(await snapshot()).toEqual(beforeCompare)
+      await page.getByRole('button', { name: '새 레이어', exact: true }).click()
+      await expect(row('새 레이어')).toBeVisible()
+      await expect(row('그린 컷')).toContainText('고치는 중')
+      await row('덮는 레이어').getByRole('button', { name: '덮는 레이어', exact: true }).click()
+      await expect(row('그린 컷')).toContainText('고치는 중')
       const drawing = page.locator('.ed-hit')
       const hit = await drawing.boundingBox()
       if (!hit) throw new Error('no canvas')
@@ -178,7 +238,6 @@ test('W71 편집기: 자세 손잡이 → 「자세가 바뀜」 → 「이 자�
       await expect(divider).toHaveAttribute('aria-valuenow', '70')
 
       // Painting and picking on the pose side still use the drawn cut.
-      const zoom = Number.parseInt(await page.locator('.ed-zoom span').innerText(), 10)
       const paintPoint = { x: hit.x + 0.5 * zoom, y: hit.y + 0.5 * zoom }
       const color = await page.locator('.ed-swatch[aria-pressed="true"]').getAttribute('aria-label')
       if (!color) throw new Error('no paint colour')
@@ -187,11 +246,15 @@ test('W71 편집기: 자세 손잡이 → 「자세가 바뀜」 → 「이 자�
       const painted = (await stage.readDraft()).document
       expect(celHash(painted, cutOne)).not.toBe(celBefore)
       expect(poseHash(painted, cutOne)).toBe(poseBefore)
+      expect(painted.layers.filter(({ id }) => id !== DRAWN_LAYER_ID)).toEqual(draftBefore.document.layers.filter(({ id }) => id !== DRAWN_LAYER_ID))
       expect(await shapesOf()).toBe(shapes)
       await expect(chip).toContainText('손질함')
       await page.locator('.ed-swatch[aria-pressed="false"]').first().click()
       await tools.getByRole('button', { name: /^스포이트/ }).click()
       await page.mouse.click(paintPoint.x, paintPoint.y)
+      await expect(page.locator('.ed-swatch[aria-pressed="true"]')).toHaveAttribute('aria-label', color)
+      await page.mouse.click(paintPoint.x + zoom, paintPoint.y)
+      await expect(page.getByText('투명한 칸이라 집을 색이 없습니다', { exact: true })).toBeVisible()
       await expect(page.locator('.ed-swatch[aria-pressed="true"]')).toHaveAttribute('aria-label', color)
 
       // Switching cuts updates the pose at the same origin. Playback keeps the controls and drawing in place.
@@ -220,8 +283,10 @@ test('W71 편집기: 자세 손잡이 → 「자세가 바뀜」 → 「이 자�
       await page.getByRole('button', { name: /^전후 비교/ }).click()
       await expect(page.locator('.ed-tag').filter({ hasText: '지금 작업본' })).toHaveText('지금 작업본 · 1칸 다름')
       await expect(overlay).toContainText('전후 비교 중에는 확정한 판과 지금 작업본을 견줍니다')
-      await page.getByRole('button', { name: /^전후 비교/ }).click()
+      await expect(compareState).toHaveText('비교 끔')
+      await wipe.click()
       await expect(page.locator('.ed-tag').filter({ hasText: '지금 작업본' })).toHaveCount(0)
+      await expect(divider).toBeVisible()
 
       // Turning the head on cut 1 builds the 자세 그림 again and marks the cut; the AI is not asked.
       const before = (await stage.readDraft()).history.done.length
@@ -230,6 +295,28 @@ test('W71 편집기: 자세 손잡이 → 「자세가 바뀜」 → 「이 자�
       await expect(poseOn).toHaveAttribute('aria-pressed', 'true')
       const turn = page.locator('.ed-rig-handle-turn:enabled')
       await expect(turn).toBeVisible()
+      await wipe.click()
+      await divider.scrollIntoViewIfNeeded()
+      const overlap = await divider.boundingBox()
+      if (!overlap) throw new Error('no comparison handle')
+      const overlapPoint = { x: overlap.x + overlap.width / 2, y: overlap.y + overlap.height / 2 }
+      const turnStyle = await turn.evaluate((button, point) => {
+        const handles = button.parentElement?.getBoundingClientRect()
+        if (!handles) throw new Error('no rig handles')
+        const original = button.style.cssText
+        button.style.left = `${point.x - handles.left}px`
+        button.style.top = `${point.y - handles.top}px`
+        return original
+      }, overlapPoint)
+      const beforeOverlap = await snapshot()
+      await page.mouse.move(overlapPoint.x, overlapPoint.y)
+      await page.mouse.down()
+      await page.mouse.move(overlapPoint.x - 35, overlapPoint.y + 20, { steps: 4 })
+      await page.mouse.up()
+      await expect(divider).not.toHaveAttribute('aria-valuenow', '70')
+      expect(await snapshot()).toEqual(beforeOverlap)
+      await turn.evaluate((button, style) => { button.style.cssText = style }, turnStyle)
+      await poseOn.click()
       await turn.scrollIntoViewIfNeeded()
       const handle = await turn.boundingBox()
       const handles = await page.locator('.ed-rig-handles:not(.ed-rig-reference *)').boundingBox()
