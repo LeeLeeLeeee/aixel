@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Point, Rect } from '../../core/methods/pixel/tools'
 import type { ColorSource } from '../../core/methods/pixel/tools'
 import type { EditorLayer, EditorView } from '../../shared/editor'
+import { PAN_KEY } from './editorKeys'
 import { cellsCanvas, colorSeenAt, compositeCells, drawComposite } from './paint'
 
 export type Look = 'plain' | 'shape' | 'grey'
@@ -62,7 +63,7 @@ export interface CanvasPreview {
  */
 export function typesText(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false
-  if (target.isContentEditable || target.closest('textarea, select, [role="dialog"]')) return true
+  if (target.isContentEditable || target.closest('textarea, select, dialog, [role="dialog"]')) return true
   return target instanceof HTMLInputElement && target.type !== 'checkbox' && target.type !== 'radio'
 }
 
@@ -171,13 +172,13 @@ export function Canvas(props: Props): React.JSX.Element {
 
   useEffect(() => {
     const down = (e: KeyboardEvent): void => {
-      if (e.code !== 'Space' || e.defaultPrevented || typesText(e.target)) return
+      if (e.code !== PAN_KEY || e.defaultPrevented || typesText(e.target)) return
       // Space is reserved for panning here, even when a canvas toolbar button still has focus.
       e.preventDefault()
       setSpace(true)
     }
     const up = (e: KeyboardEvent): void => {
-      if (e.code !== 'Space') return
+      if (e.code !== PAN_KEY) return
       setSpace(false)
       // A focused checkbox or button acts on the key coming up; Space was the pan key here, so it does not.
       if (!typesText(e.target)) e.preventDefault()

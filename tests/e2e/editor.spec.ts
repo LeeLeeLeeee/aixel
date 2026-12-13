@@ -100,6 +100,31 @@ test('editor draws, undoes, refuses a clashing edit and shows outside edits', as
     await page.locator('body').dispatchEvent('keydown', { key: 'ㅠ', code: 'KeyB', bubbles: true })
     await expect(pencil).toHaveAttribute('aria-pressed', 'true')
 
+    await expect(page.getByRole('status').filter({ hasText: '? 단축키 전체 보기' })).toBeVisible()
+    const shortcuts = page.getByRole('dialog', { name: '단축키', exact: true })
+    const shortcutsButton = page.getByRole('button', { name: '단축키', exact: true })
+    await shortcutsButton.click()
+    await expect(shortcuts).toBeVisible()
+    await expect(shortcuts.getByRole('button', { name: '닫기' })).toBeFocused()
+    await expect(shortcuts.getByText('부위·동작 단계에서 씁니다.')).toBeVisible()
+    await shortcuts.getByRole('heading', { name: '도구', exact: true }).click()
+    await expect(shortcuts).toBeVisible()
+    await page.keyboard.press('e')
+    await page.keyboard.press('Escape')
+    await expect(shortcuts).toBeHidden()
+    await expect(shortcutsButton).toBeFocused()
+    await expect(pencil).toHaveAttribute('aria-pressed', 'true')
+
+    await page.locator('body').dispatchEvent('keydown', { key: 'Process', code: 'Slash', shiftKey: true, bubbles: true })
+    await expect(shortcuts).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(shortcuts).toBeHidden()
+
+    await shortcutsButton.click()
+    await expect(shortcuts).toBeVisible()
+    await page.mouse.click(8, 8)
+    await expect(shortcuts).toBeHidden()
+
     // Pick red, draw one cell at (0, 0).
     await page.getByRole('button', { name: RED, exact: true }).click()
     const hit = page.locator('.ed-hit')

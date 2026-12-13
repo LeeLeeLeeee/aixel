@@ -30,7 +30,8 @@ import { Canvas, typesText, type CanvasPreview, type Look } from './Canvas'
 import { CompareView, type CompareMode } from '../stage/Picture'
 import { OpacityControl } from '../common/OpacityControl'
 import { shortcutKey } from '../common/shortcutKey'
-import { resolveEditorKey, TOOL_KEYS, type DrawingTool, type Popup } from './editorKeys'
+import { resolveEditorKey, TOOL_KEYS, TOOL_LABELS, type DrawingTool, type Popup } from './editorKeys'
+import { ShortcutDialog } from './ShortcutDialog'
 import { EditorRun, MotionEditorRun } from './EditorRun'
 import { compositeCells, colorSeenAt, effectLayerCells, gridOf } from './paint'
 import { HistoryPanel, LayersPanel, OneXPreview, PalettePanel, type PaletteNote } from './Panels'
@@ -64,20 +65,20 @@ const RIG_TOOLS: { id: RigTool; label: string; d: string; hint: string; stages: 
 ]
 
 const TOOLS: { id: Tool | 'finish'; label: string; key: string; d: string; hint: string }[] = [
-  { id: 'pencil', label: '연필', key: TOOL_KEYS.pencil, d: 'M3 17 L4 13 L13.5 3.5 L16.5 6.5 L7 16 Z M11.5 5.5 L14.5 8.5', hint: '연필 (B) · 한 칸씩, 끌면 한 칸 굵기 선' },
-  { id: 'eraser', label: '지우개', key: TOOL_KEYS.eraser, d: 'M8.5 16 L3.5 11 L11 3.5 L16.5 9 L9.5 16 Z M7 7.5 L12.5 13 M9.5 16 H17', hint: '지우개 (E) · 칸을 투명하게' },
-  { id: 'picker', label: '스포이트', key: TOOL_KEYS.picker, d: 'M13 3 L17 7 L15 9 L11 5 Z M12.5 6.5 L5 14 L4 16 L6 15 L13.5 7.5', hint: '스포이트 (I) · 보이는 색을 집음, 팔레트 밖 색은 거절' },
+  { id: 'pencil', label: TOOL_LABELS.pencil, key: TOOL_KEYS.pencil, d: 'M3 17 L4 13 L13.5 3.5 L16.5 6.5 L7 16 Z M11.5 5.5 L14.5 8.5', hint: '연필 (B) · 한 칸씩, 끌면 한 칸 굵기 선' },
+  { id: 'eraser', label: TOOL_LABELS.eraser, key: TOOL_KEYS.eraser, d: 'M8.5 16 L3.5 11 L11 3.5 L16.5 9 L9.5 16 Z M7 7.5 L12.5 13 M9.5 16 H17', hint: '지우개 (E) · 칸을 투명하게' },
+  { id: 'picker', label: TOOL_LABELS.picker, key: TOOL_KEYS.picker, d: 'M13 3 L17 7 L15 9 L11 5 Z M12.5 6.5 L5 14 L4 16 L6 15 L13.5 7.5', hint: '스포이트 (I) · 보이는 색을 집음, 팔레트 밖 색은 거절' },
   {
     id: 'fill',
-    label: '채우기',
+    label: TOOL_LABELS.fill,
     key: TOOL_KEYS.fill,
     d: 'M9 3.5 L15.5 10 L9.5 16 L3.5 10 L8 5.5 M3.5 10 H15.5 M17 12.5 C18 14 18 15.5 17 15.5 C16 15.5 16 14 17 12.5',
     hint: '채우기 (G) · 이어진 같은 색 칸을 칠함, 선택이 있으면 그 안만'
   },
-  { id: 'swap', label: '색 바꾸기', key: TOOL_KEYS.swap, d: 'M3 3 H9 V9 H3 Z M11 11 H17 V17 H11 Z M12 5 H15 V8.5 M13.5 7 L15 8.5 L16.5 7', hint: '색 바꾸기 (R) · 칸에 마우스를 올리면 함께 바뀔 칸이 밝게 보입니다. 사각형으로 고른 곳이 있으면 그 안만 바뀝니다' },
+  { id: 'swap', label: TOOL_LABELS.swap, key: TOOL_KEYS.swap, d: 'M3 3 H9 V9 H3 Z M11 11 H17 V17 H11 Z M12 5 H15 V8.5 M13.5 7 L15 8.5 L16.5 7', hint: '색 바꾸기 (R) · 칸에 마우스를 올리면 함께 바뀔 칸이 밝게 보입니다. 사각형으로 고른 곳이 있으면 그 안만 바뀝니다' },
   {
     id: 'select',
-    label: '사각형 선택',
+    label: TOOL_LABELS.select,
     key: TOOL_KEYS.select,
     d: 'M3.5 4.5 H6 M8.5 4.5 H11.5 M14 4.5 H16.5 V7 M16.5 9 V11 M16.5 13 V15.5 H14 M11.5 15.5 H8.5 M6 15.5 H3.5 V13 M3.5 11 V9 M3.5 7 V4.5',
     hint: '사각형 선택 (M) · 영역 안을 끌면 옮김, 화살표로 한 칸씩, 영역 옆 줄에 복사·뒤집기·채우기, Esc 풀기'
@@ -164,8 +165,9 @@ export function Editor({
   const [spot, setSpot] = useState<{ checkId: string; area: Rect; key: number } | null>(null)
   /** U4-4: the cell under the mouse while 색 바꾸기 is the tool. */
   const [swapAt, setSwapAt] = useState<Point | null>(null)
-  /** 24번: P and T told once, over the picture, on the first editor opened on this computer. */
+  /** Show the shortcut tip over the picture the first time the editor opens. */
   const [popIntro, setPopIntro] = useState(false)
+  const [shortcutsOpen, setShortcutsOpen] = useState(false)
   const [color, setColor] = useState<string | null>(null)
   const [useUnderlay, setUseUnderlay] = useState(false)
   const [underlayView, setUnderlayView] = useState(false)
@@ -347,6 +349,8 @@ export function Editor({
   }, [view, activeId, color])
   const { rig, part, setPartId, boneId, setBoneId, ownerView, setOwnerView, pointView, setPointView,
     orderScope, setOrderScope, jointDrag, onRigCell } = useRigTools({ view, zoom, flip, act, setNote, initialPartId: hiddenPartId })
+  const rigLayers = rig?.stage === 'parts' || rig?.stage === 'motion'
+  const multipleCuts = !!view && view.frames.length > 1
   const partToolWhy = rig?.parts.length === 0 ? '부위는 부위 단계에서 생깁니다' : null
   // A ticked cut that was deleted (or undone away) is no longer ticked.
   useEffect(() => {
@@ -658,14 +662,20 @@ export function Editor({
     setSpot({ checkId: id, area, key: Date.now() })
   }
   const redo = (): void => send(() => window.aixelEditor.editorRedo(target))
+  const openShortcuts = (): void => {
+    setPop(null)
+    setPopIntro(false)
+    setViewMore(false)
+    setShortcutsOpen(true)
+  }
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
       // Typing boxes, lists (the motion range), radios and the motion dialog keep their own keys; arrows there never
       // move cells. A ticked cut box does not, so tool keys still work right after ticking a cut.
-      if (e.defaultPrevented || finishOpen || dither || typesText(e.target) || (e.target instanceof HTMLInputElement && e.target.type === 'radio')) return
+      if (e.defaultPrevented || shortcutsOpen || finishOpen || dither || typesText(e.target) || (e.target instanceof HTMLInputElement && e.target.type === 'radio')) return
       // Option belongs to the part stack when editing a rig.
-      if (e.altKey && rig && (rig.stage === 'parts' || rig.stage === 'motion')) return
+      if (e.altKey && rigLayers) return
       // The held-down key that stopped the play repeats into nothing; a fresh press acts as usual.
       if (e.repeat && stopKey.current === shortcutKey(e)) {
         e.preventDefault()
@@ -678,7 +688,7 @@ export function Editor({
         comparing: compare,
         hasSelection: !!selection && !!view,
         draggingArea,
-        multipleCuts: !!view && view.frames.length > 1
+        multipleCuts
       })
       if (!decision) return
       if (decision.preventDefault) e.preventDefault()
@@ -691,6 +701,9 @@ export function Editor({
           setPopIntro(false)
           if (e.repeat) return
           return setPop(pop?.kind === action.popup ? null : { kind: action.popup, x: pointer.current.x, y: pointer.current.y })
+        case 'showShortcuts':
+          if (view && !e.repeat) openShortcuts()
+          return
         case 'closePopup': return setPop(null)
         case 'tool':
           selectTool(action.tool)
@@ -1000,6 +1013,7 @@ export function Editor({
   return (
     <div className="app ed-app">
       <EditorHeader name={view.assetName} stage={view.stageLabel} onBack={onBack}>
+        <button type="button" className="ed-btn-sm" aria-haspopup="dialog" onClick={openShortcuts}>단축키</button>
         {onStage && isLayerPaintStage(target.stageId) ? (
           <>
             <span className="ed-state">고친 것은 [{putLabel}]를 눌러야 {tilePaint ? '움직임' : '레이어'}에 들어갑니다</span>
@@ -1048,6 +1062,10 @@ export function Editor({
           </>
         )}
       </EditorHeader>
+      {shortcutsOpen ? (
+        <ShortcutDialog multipleCuts={multipleCuts} rigLayers={rigLayers} mac={navigator.platform.startsWith('Mac')}
+          onClose={() => setShortcutsOpen(false)} />
+      ) : null}
       <div className="ed-body">
         <nav className="ed-tools" aria-label="도구">
           {/* 2판 2-9: on 05 관절 the person came to move joints, so the 관절 tool is the first in the bar. */}
@@ -1193,8 +1211,8 @@ export function Editor({
                   {rig?.stage === 'joints' && points.length ? <JointBones joints={rig.joints} drag={jointDrag} width={view.width} height={view.height} zoom={zoom} flip={flip} /> : null}
                   {rig && (rig.stage === 'parts' || rig.stage === 'motion') && rigActive && part && tool !== 'select' ? <RigHandles rig={rig} part={part} bone={boneId} frameId={view.frameId} width={view.width} height={view.height} zoom={zoom} flip={flip} act={act} onNote={(text) => setNote({ text, refused: false })} /> : null}
                   {selection && !draggingArea && !selecting && !finishOpen && !dither ? <RegionBar sel={selection} zoom={zoom} flip={flip} width={view.width} height={view.height} cells={composite} actions={regionActions} /> : null}
-                  {rig && (rig.stage === 'parts' || rig.stage === 'motion') ? <RigLayers parts={rig.parts} width={view.width} height={view.height} zoom={zoom} flip={flip} selected={part?.id ?? null}
-                    blocked={draggingArea || selecting || !!pop || finishOpen}
+                  {rig && rigLayers ? <RigLayers parts={rig.parts} width={view.width} height={view.height} zoom={zoom} flip={flip} selected={part?.id ?? null}
+                    blocked={draggingArea || selecting || !!pop || finishOpen || shortcutsOpen}
                     onSelect={(id) => { setPartId(id); setActiveId(rig.layerId) }}
                     onMove={(id, to) => act({ type: 'rigReorder', frameId: view.frameId, partId: id, to, scope: orderScope })} /> : null}
                 </>}
@@ -1235,7 +1253,7 @@ export function Editor({
               : drawer && drawerH > 0 ? <span className="ed-drawer-note">펼친 칸에 가리지 않게 그림을 위로 올렸습니다</span> : null}
             {popIntro ? (
               <div className="ed-pop-intro" role="status">
-                <span><kbd>P</kbd> 마우스 옆에 팔레트 · <kbd>T</kbd> 마우스 옆에 도구. 그리던 자리에서 바로 고릅니다.</span>
+                <span><kbd>P</kbd> 마우스 옆에 팔레트 · <kbd>T</kbd> 마우스 옆에 도구 · <kbd>?</kbd> 단축키 전체 보기</span>
                 <button type="button" className="ed-btn-sm" onClick={() => setPopIntro(false)}>알겠어요</button>
               </div>
             ) : null}

@@ -68,6 +68,15 @@ describe('editor shortcuts', () => {
     expect(press(key, modifiers)).toEqual(preventDefault ? { action, preventDefault: true } : { action })
   })
 
+  it('opens the help with the physical question mark key', () => {
+    const slash = { code: 'Slash', shift: true }
+    const show = { action: { type: 'showShortcuts' }, preventDefault: true }
+    expect(press('Process', slash)).toEqual(show)
+    expect(press('Process', slash, { popup: 'palette' })).toEqual(show)
+    expect(press('?', { ...slash, mod: true })).toBeNull()
+    expect(press('/', { code: 'Slash' })).toBeNull()
+  })
+
   it('gives the popup priority over playback and selection shortcuts', () => {
     const palette = { popup: 'palette', playing: true, hasSelection: true } as const
     const tools = { ...palette, popup: 'tools' } as const
