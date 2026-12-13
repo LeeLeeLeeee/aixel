@@ -82,8 +82,8 @@ def material_grid(source, settings, logical_size=None):
     return logical, grid
 
 
-def reduce_material_sample(figure, size):
-    """Use the palette colour covering most of each output cell, then the largest single overlap."""
+def reduce_material_sample(figure, design, size):
+    """Keep the majority palette colour and a changed source sample that contributed to it."""
     drawn = figure.shape[0]
     # On a shared integer grid, input cells are size units wide and output cells are drawn units wide.
     spans = []
@@ -92,17 +92,26 @@ def reduce_material_sample(figure, size):
         spans.append([(cell, min(end, (cell + 1) * size) - max(start, cell * size))
                       for cell in range(start // size, (end - 1) // size + 1)])
     reduced = np.empty((size, size, 4), dtype=figure.dtype)
+    reference = np.zeros_like(reduced)
+    changed = (figure != design).any(-1)
     for y, rows in enumerate(spans):
         for x, columns in enumerate(spans):
             scores = {}
+            samples = {}
             for row, height in rows:
                 for column, width in columns:
                     colour = tuple(figure[row, column])
                     area = height * width
                     total, largest = scores.get(colour, (0, 0))
                     scores[colour] = total + area, max(largest, area)
-            reduced[y, x] = max(scores, key=scores.__getitem__)
-    return reduced
+                    if changed[row, column] and area > samples.get(colour, (0, 0, 0))[0]:
+                        samples[colour] = area, row, column
+            winner = max(scores, key=scores.__getitem__)
+            reduced[y, x] = winner
+            if winner in samples:
+                _, row, column = samples[winner]
+                reference[y, x] = design[row, column]
+    return reduced, reference
 
 
 def sample_foreground(source):
@@ -354,8 +363,7 @@ def inspect_tileset_diamond(source, settings, recovered_bounds, needs_alignment,
         pixels[~mask] = 0
         pixels[..., 3] = np.asarray(mask_image)
         normalized = Image.fromarray(pixels).resize((w * scale, h * scale), Image.Resampling.NEAREST)
-        return (normalized, {"bounds": list(bounds), "filledCells": int(holes.sum()),
-                             "clippedCells": int((painted & ~mask).sum())}), None
+        return (normalized, holes, int((painted & ~mask).sum())), None
     return None, None
 
 
@@ -448,25 +456,26 @@ def tileset_alpha_issues(missing, settings):
     return [{"tile": index} for index in sorted(affected)]
 
 
-def material_tile(fig, settings):
+def material_tile_window(fig, settings):
     """game-workbench `material_pixels` without `--offset`: the tile window with the lowest seam score (blank corners
     skipped), or the picture itself when it already is one tile or a row of the variants."""
     size = settings["tileSize"]
     h, w = fig.shape[:2]
     if h == size and w in (size, size * settings["variants"]):
-        return fig, None
+        return np.s_[:, :], None
     if h < size or w < size:
         return None, "재질 무늬가 한 칸보다 작습니다. 디자인을 다시 요청하세요."
     target = contrast(fig)
-    candidates = [fig[y:y + size, x:x + size] for y in range(h - size + 1) for x in range(w - size + 1)]
+    candidates = [np.s_[y:y + size, x:x + size] for y in range(h - size + 1) for x in range(w - size + 1)]
     # A blank corner is not representative of a textured swatch, even with a perfect wrap score.
-    detailed = [tile for tile in candidates if contrast(tile) >= target * 0.5]
+    detailed = [window for window in candidates if contrast(fig[window]) >= target * 0.5]
 
-    def score(tile):
+    def score(window):
+        tile = fig[window]
         seam = max(edge["score"] for edge in seam_scores(tile, settings["repeat"]))
         return round(seam, 6), abs(contrast(tile) - target)
 
-    return min(detailed or candidates, key=score).copy(), None
+    return min(detailed or candidates, key=score), None
 
 
 def palette_picture(kind, image, settings):
@@ -495,7 +504,8 @@ def fit(kind, source, settings, colors, keep=None, logical_size=None):
 
     `logical_size` (W58): a material's 그림 칸 크기 picked in 02, {"width", "height"}; see `material_grid`.
 
-    Returns {"grid", "logical", "failure"} and, without a failure, {"placed", "checks", "ok", "message", "cause"},
+    Returns {"grid", "logical", "failure"} and, without a failure, {"placed", "design", "checks", "ok", "message", "cause"},
+    where "design" contains the pre-palette samples aligned with "placed",
     plus "swatch" for a material whose restored swatch is at least 2×2 tiles (the 02 reference layer `swatch`) and
     "snapped" for a tileset: the pixels its boundary snap changed (M44, `kinds_tileset.snap_island`).
     Checks are game-workbench rows ({"id", "ok", "detail"}); stage.py turns them into aixel check rows.
@@ -530,18 +540,23 @@ def fit(kind, source, settings, colors, keep=None, logical_size=None):
         return failed(grid["problem"], "design", [{"id": "grid", "ok": False, "detail": grid["problem"]}],
                       "픽셀 단계의 「그림 칸 크기」에서 크기를 골라 다시 실행하거나, 디자인 단계에서 다른 시안을 골라 주세요.")
     fig = to_palette(logical, colors)
+    design = logical
+    if postprocess:
+        _, filled, clipped = postprocess
+        design = np.where(filled[..., None], 0, design)
     if material:
         requested = settings["tileSize"] * 2
         width, height = grid["logicalSize"]
         if width == height and width > requested:
-            fig = reduce_material_sample(fig, requested)
+            fig, design = reduce_material_sample(fig, design, requested)
             result["logical"] = fig
             grid.update(logicalSize=[requested, requested], drawnSize=[width, height],
                         notice=f"고른 그림 칸 크기 {width}×{height}칸에서 {requested}×{requested}칸으로 줄였습니다" if logical_size
                         else f"견본이 {width}×{height}칸으로 그려져 {requested}×{requested}칸으로 줄였습니다")
-        placed, problem = material_tile(fig, settings)
+        window, problem = material_tile_window(fig, settings)
         if problem:
             return failed(problem, "design")
+        placed, design = fig[window].copy(), design[window]
         shape_check = material_fits(placed, settings)
         size = settings["tileSize"]
         if placed.shape[:2] == (size, size) and min(fig.shape[:2]) >= size * 2:
@@ -555,6 +570,8 @@ def fit(kind, source, settings, colors, keep=None, logical_size=None):
             result["restored"] = outside & (placed != island).any(-1)
             placed = placed.copy()
             placed[outside] = island[outside]
+            design = design.copy()
+            design[outside] = 0
     semi = int(((placed[..., 3] > 0) & (placed[..., 3] < 255)).sum())
     tile_alpha, alpha_detail = True, "빈 곳 없이 불투명하게 채움" if material else f"반투명 픽셀 {semi}개"
     if tileset:
@@ -566,8 +583,7 @@ def fit(kind, source, settings, colors, keep=None, logical_size=None):
                             f"참조의 면만 불투명하게 채워 주세요. ({quarter_counts(placed[..., 3], settings)})"
                             if settings["view"] == "quarter" else "견본 면에 빈 칸이 있습니다. 참조 프레임 전체를 불투명하게 채워 주세요.")
         elif postprocess:
-            adjustments = postprocess[1]
-            alpha_detail += f" (가장자리 {adjustments['filledCells']}칸 채움, {adjustments['clippedCells']}칸 잘라냄)"
+            alpha_detail += f" (가장자리 {int(filled.sum())}칸 채움, {clipped}칸 잘라냄)"
     if tileset and tile_alpha and shape_check["ok"]:
         from kinds_tileset import snap_island
         joined = keep is not None and placed.shape == keep[0].shape
@@ -590,7 +606,7 @@ def fit(kind, source, settings, colors, keep=None, logical_size=None):
         bad_ids = {c["id"] for c in checks if not c["ok"]}
         # A material or tileset sample has its size from the design's grid: its fits failing is the design's.
         cause = "design" if bad_ids & {"grid", "alpha", "fits"} else "tool"
-    return {**result, "placed": placed, "checks": checks, "ok": ok, "message": message, "cause": cause}
+    return {**result, "placed": placed, "design": design, "checks": checks, "ok": ok, "message": message, "cause": cause}
 
 
 LABELS = {

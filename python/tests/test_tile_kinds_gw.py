@@ -71,8 +71,12 @@ class StageTileFits(unittest.TestCase):
         code, report = self.stage(load_rgba(STONE / "01-design/design-v2.png"), width=16, height=16, palette=colors,
                                   fit="tile", kindSpec={"kind": "material", "material": material["material"]})
         self.assertEqual(code, 0, report)
-        self.assertEqual({row["id"] for row in report["checks"]}, {"body", "canvas", "palette", "alpha"})
-        self.assertTrue(all(row["ok"] for row in report["checks"]))
+        palette_matches = [row for row in report["checks"] if row["id"].startswith("paletteMatch-")]
+        self.assertTrue(palette_matches)
+        self.assertTrue(all(row["level"] == "notice" for row in palette_matches))
+        other_checks = [row for row in report["checks"] if row not in palette_matches]
+        self.assertEqual({row["id"] for row in other_checks}, {"body", "canvas", "palette", "alpha"})
+        self.assertTrue(all(row["ok"] for row in other_checks))
         self.assertEqual(load_rgba(self.work / "swatch.png").shape, (32, 32, 4))
 
     def test_03_maps_to_the_palette_only(self):

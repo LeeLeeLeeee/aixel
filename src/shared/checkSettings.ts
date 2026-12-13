@@ -81,6 +81,7 @@ export const CHECK_SETTINGS: readonly CheckSettingDef[] = [
   { key: 'height', label: '캐릭터 키', group: 'picture', offable: 'now', stages: PIXEL, ids: ['height'] },
   { key: 'clusters', label: '색 덩어리', group: 'picture', offable: 'now', stages: [...PIXEL, ...KIND], ids: ['clusters', '*.clusters'], note: '끄면 정리 단계의 자동 고침도 꺼집니다' },
   { key: 'density', label: '원본 격자', group: 'picture', offable: 'now', stages: PIXEL, ids: ['density'] },
+  { key: 'paletteMatch', label: '팔레트 맞춤', group: 'picture', offable: 'now', stages: ['02-pixel'], ids: ['paletteMatch-*'] },
   { key: 'stray', label: '떨어진 점', group: 'picture', offable: 'now', stages: ANY, ids: ['stray'], note: '끄면 정리 단계의 자동 고침도 꺼집니다' },
   { key: 'strayPixels', label: '둘레와 색이 다른 칸', group: 'picture', offable: 'now', stages: ['03-clean', '04-touch'], ids: ['strayPixels'], note: '끄면 정리 단계의 자동 고침도 꺼집니다' },
   { key: 'outlineCleanup', label: '외곽선 정리', group: 'picture', offable: 'now', stages: ['03-clean'], ids: ['outlineCleanup'], note: '끄면 정리 단계의 자동 고침도 꺼집니다' },

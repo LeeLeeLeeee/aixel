@@ -201,10 +201,7 @@ def pixelize(image, spec, run_dir):
             colors = spec["palette"] or suggested_palette(figure, spec["maxColors"])
             mapped = pixel.to_palette(figure, colors)
             line = pixel.darkest(colors)
-            placed = place_design(mapped, width, height, fit, line)
-            design = None
-            if figure.shape[1] <= limit_w and figure.shape[0] <= limit_h:
-                design = place_design(figure, width, height, fit, line)
+            placed, design = place_design(mapped, figure, width, height, fit, line)
             return placed, colors, grid, None, fit, width, design
         except ValueError as error:
             raise StageFailure("size", "픽셀 단계에서 그림을 넣지 못했습니다.", str(error),
@@ -302,6 +299,14 @@ def palette_matches(image, design, colors):
         yield f"#{before:06x}", f"#{after:06x}", changed & (original == before) & (final == after)
 
 
+def palette_match_checks(image, design, colors):
+    for before, after, mask in palette_matches(image, design, colors):
+        count = int(mask.sum())
+        yield check(f"paletteMatch-{before[1:]}-{after[1:]}", "팔레트 맞춤", False,
+                    f"디자인 {before} → 팔레트 {after} · {count}칸. 맞는 색이 없으면 팔레트 편집기에서 색을 더하고 픽셀을 다시 만듭니다.",
+                    f"{count}칸", mask=mask)
+
+
 def inspect(image, spec, colors, recovered=None, grid=None, skips=None, *, prefix="", design=None, design_height=None):
     skips = skips or Skips()
 
@@ -331,12 +336,7 @@ def inspect(image, spec, colors, recovered=None, grid=None, skips=None, *, prefi
     off = opaque & ~np.isin(quality.colour_keys(image), [int(color[1:], 16) for color in colors])
     checks.append(check("palette", "팔레트", not off.any(), "팔레트 밖 색을 바꿔 주세요." if off.any() else "팔레트에 있는 색만 사용했습니다.", f"{off.sum()}칸" if off.any() else f"{len(colors)}색", level="block", mask=off))
     if design is not None:
-        for before, after, mask in palette_matches(image, design, colors):
-            check_id = f"paletteMatch-{before[1:]}-{after[1:]}"
-            if wants(check_id, "팔레트 맞춤"):
-                checks.append(check(check_id, "팔레트 맞춤", False,
-                                    f"디자인 {before} → 팔레트 {after} · {mask.sum()}칸. 맞는 색이 없으면 팔레트 편집기에서 색을 더하고 픽셀을 다시 만듭니다.",
-                                    f"{mask.sum()}칸", mask=mask))
+        checks.extend(row for row in palette_match_checks(image, design, colors) if wants(row["id"], row["label"]))
     if fit == "stand" and wants("height", "캐릭터 키"):
         drawn = pixel.figure_height(image)
         checks.append(check("height", "캐릭터 키", want * (1 - pixel.SHORT_MAX) <= drawn <= want + pixel.HEIGHT_TOL, f"기준 키는 {want}칸입니다.", f"{drawn}칸"))
@@ -432,6 +432,7 @@ def tile_pixelize(image, spec, run_dir):
         notes.append(snap_note(snapped, spec["kindSpec"][kind]))
     if result.get("swatch") is not None:
         Image.fromarray(np.ascontiguousarray(result["swatch"])).save(run_dir / "swatch.png")
+    notes.extend(palette_match_checks(result["placed"], result["design"], colors))
     return result["placed"], colors, plain(result["grid"]), notes
 
 
