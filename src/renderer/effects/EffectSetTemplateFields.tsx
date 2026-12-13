@@ -35,7 +35,7 @@ export function EffectSetTemplateFields({ root, name, gameId }: { root: string; 
         ))}
       </div>
       <p className="hint" aria-label="만들어질 것">
-        만들어질 것: {summary.length ? summary.map((s) => `${SET_PHASE_LABELS[s.phase]} ${s.name}`).join(' · ') : '빈 칸 넷(시전 → 날아감 → 맞음 → 사라짐)'}
+        만들어질 것: {summary.length ? summary.map((s) => `${SET_PHASE_LABELS[s.phase]}: ${s.name}`).join(' · ') : '빈 칸 넷(시전 → 날아감 → 맞음 → 사라짐)'}
         <br />
         {summary.length ? `값 이펙트 ${summary.length}개와 묶음 1개` : '묶음 1개'} · 이름 「{setName}」
       </p>

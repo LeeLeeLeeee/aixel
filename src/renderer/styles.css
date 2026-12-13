@@ -781,6 +781,8 @@ input.step-chips-type {
 .new-more { margin-top: 14px; }
 .new-more > summary { cursor: pointer; }
 .new-more > summary .hint { display: block; margin-top: 2px; }
+/* W65: one line whatever the palette's name, so picking one never moves the fields below; the whole text on hover. */
+.new-more > summary .hint { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* M26 팔레트: the library card and 「라이브러리 › 팔레트 › 이름」 */
 .pal-card { margin-top: 16px; }

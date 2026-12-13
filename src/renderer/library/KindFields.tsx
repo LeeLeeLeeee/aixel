@@ -159,7 +159,7 @@ export function KindFields({ kind, form, onChange, profile, characters, effectSe
         <label className="check-line">
           <input type="checkbox" checked={form.exitFrame} disabled={layered || form.cols !== '1' || form.rows !== '1'} onChange={(e) => set({ exitFrame: e.target.checked })} /> 방 출구 문틀{layered ? ' (레이어 소품은 안 됨)' : ''}
         </label>
-        <p className="hint">{why ?? (canvas ? `그림은 ${canvas.width}×${canvas.height}칸입니다. 바닥 1×1칸 소품만 됩니다. 위쪽 여유는 됩니다.` : '')}</p>
+        <p className="hint">{why ?? (canvas ? `그림은 ${canvas.width}×${canvas.height}px입니다. 바닥 1×1칸 소품만 됩니다. 위쪽 여유는 됩니다.` : '')}</p>
       </div>
     )
   }

@@ -8,6 +8,7 @@
 .value-editor .value-size-strip .value-picture { height: 56px; object-fit: contain; }
 .value-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .value-row .input { width: auto; }
+.value-color { display: inline-flex; align-items: center; gap: 4px; }
 .value-row .btn, .value-row .btn-primary { margin: 0; }
 .value-notice { min-height: 1.5em; margin: 4px 0; }
 .value-editor-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: start; }

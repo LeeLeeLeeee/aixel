@@ -150,6 +150,8 @@ function SettingsPanel({ onClose }: { onClose: () => void }): React.JSX.Element 
             </label>
             <input id="python-path" className="input" value={draft.pythonPath} onChange={(e) => setEdited({ ...draft, pythonPath: e.target.value })} disabled={saving} />
             <p className="hint">{python === null ? 'Python을 확인하는 중입니다…' : python.ok ? `쓸 수 있음 · ${python.version}` : `쓸 수 없음 · ${python.error}`}</p>
+            {/* W65: where the account folders are looked for, once, here rather than under every tool. */}
+            <p className="hint">계정 폴더 찾는 곳 · Claude: ~/.claude, ~/.claude-* (CLAUDE_CONFIG_DIR) · Codex: ~/.codex, ~/.codex-* (CODEX_HOME)</p>
           </details>
           <label className="check-line">
             <input type="checkbox" checked={draft.agyDraw} onChange={(e) => setEdited({ ...draft, agyDraw: e.target.checked })} disabled={saving} />
@@ -172,7 +174,6 @@ function SettingsPanel({ onClose }: { onClose: () => void }): React.JSX.Element 
                     <input className="input input-sm" placeholder="CLI 기본 모델" value={defaults.model ?? ''} onChange={(e) => update({ model: e.target.value || null })} />
                   </label>
                 </div>
-                <p className="hint">{tool === 'claude' ? 'CLAUDE_CONFIG_DIR' : 'CODEX_HOME'} · {tool === 'claude' ? '~/.claude, ~/.claude-*' : '~/.codex, ~/.codex-*'}</p>
               </fieldset>
             )
           })}

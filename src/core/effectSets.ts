@@ -9,7 +9,7 @@ import { DEFAULT_PREVIEW, type EffectPreview } from '../shared/effectStage'
 import type { EffectFile } from '../shared/effects/types'
 import {
   SET_PHASES, SET_PHASE_LABELS, type ColorSwap, type EffectChoice, type EffectSetFile, type EffectSetSummary, type EffectSetView,
-  type PhaseRef, type SetPhase, type SetPhaseView, type SetPreview, type SetTemplateId
+  type PhaseRef, type SetPhase, type SetPhaseView, type SetPreview, type SetSent, type SetTemplateId
 } from '../shared/effectSets'
 import { effectColors, recolorEffect, SET_TEMPLATE_DATA, swapMap, templateEffect } from '../shared/effectTemplates'
 import { openAsset, type AssetHandle } from './asset'
@@ -19,9 +19,12 @@ import {
 } from './effectAssets'
 import { exists, readJson, writeJsonAtomic } from './fsx'
 import { asInt, asRecord, asString } from './json'
-import type { Library } from './library'
+import { libraryPaths, type Library } from './library'
 import { withStageLock } from './stageLock'
 import { readStartShape } from './startShapes'
+import { exportedAs } from './sendToGame'
+import { StageStore } from './stage'
+import { exportStageOf } from './stages/kinds'
 
 const SET_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 /** How many undo steps a set keeps. */
@@ -38,6 +41,8 @@ const setDir = (lib: Library, setId: string): string => {
 const setPath = (lib: Library, setId: string): string => join(setDir(lib, setId), 'set.json')
 const versionPath = (lib: Library, setId: string, n: number): string => join(setDir(lib, setId), 'versions', `${n}.json`)
 const historyPath = (lib: Library, setId: string): string => join(setDir(lib, setId), 'history.json')
+/** W65: what the last 「게임에 보내기」 of the set sent (written by `sendEffectSet`). */
+const sentPath = (lib: Library, setId: string): string => join(setDir(lib, setId), 'sent.json')
 
 // ── 읽기 ────────────────────────────────────────────────────
 
@@ -127,6 +132,72 @@ async function phaseView(lib: Library, phase: SetPhase, ref: PhaseRef | null): P
   }
 }
 
+/** The refs a set bundle carries: each phase's effect and version (the travel path stays in the preview). */
+const sentRefs = (phases: Phases): Record<SetPhase, { assetId: string; version: number } | null> =>
+  Object.fromEntries(SET_PHASES.map((phase) => {
+    const ref = phases[phase]
+    return [phase, ref ? { assetId: ref.assetId, version: ref.version } : null]
+  })) as Record<SetPhase, { assetId: string; version: number } | null>
+
+/** Records a sent set bundle, so the set screen, the library and the export card can say 「n판 보냄」. */
+export async function recordEffectSetSent(lib: Library, setId: string, exportVersion: number, phases: Phases): Promise<void> {
+  await writeJsonAtomic(sentPath(lib, setId), { exportVersion, phases: sentRefs(phases), sentAt: new Date().toISOString() })
+}
+
+/**
+ * A set sent before W65 has no `sent.json`: its published bundle says which effect each phase held (`set.json`) and the
+ * bundle each member went out as (`effects/<id>/export.json`), which the member's stage maps back to a version. A preview
+ * change sends nothing, so it does not count. Null when the bundle cannot be read back.
+ */
+async function legacySentCurrent(lib: Library, file: EffectSetFile): Promise<boolean | null> {
+  try {
+    const dir = libraryPaths.export(lib.root, file.setId)
+    const sentPhases = asRecord(asRecord(await readJson(join(dir, 'set.json')), 'set.json').phases, 'set.json phases')
+    for (const phase of SET_PHASES) {
+      const ref = file.phases[phase]
+      if ((ref?.assetId ?? null) !== (sentPhases[phase] ?? null)) return false
+      if (!ref) continue
+      const member = asRecord(await readJson(join(dir, 'effects', ref.assetId, 'export.json')), 'export.json')
+      const asset = await openAsset(lib, ref.assetId)
+      const sentAs = await exportedAs(new StageStore(asset, await exportStageOf(asset)), ref.version)
+      if (sentAs !== member.exportVersion) return false
+    }
+    return true
+  } catch {
+    return null
+  }
+}
+
+/** The set's last sent bundle: `sent.json` says which phases went (W65); an older set is read back from its bundle. */
+async function readSetSent(lib: Library, file: EffectSetFile): Promise<SetSent | null> {
+  const manifestPath = join(libraryPaths.export(lib.root, file.setId), 'export.json')
+  if (!(await exists(manifestPath))) return null
+  try {
+    const manifest = asRecord(await readJson(manifestPath), 'export.json')
+    const exportVersion = asInt(manifest.exportVersion, 'export.json exportVersion', 1)
+    const exportedAt = typeof manifest.exportedAt === 'string' ? manifest.exportedAt : ''
+    if (await exists(sentPath(lib, file.setId))) {
+      const raw = asRecord(await readJson(sentPath(lib, file.setId)), 'sent.json')
+      const same = raw.exportVersion === exportVersion && JSON.stringify(raw.phases) === JSON.stringify(sentRefs(file.phases))
+      return { exportVersion, current: same, sentAt: typeof raw.sentAt === 'string' ? raw.sentAt : exportedAt }
+    }
+    return { exportVersion, current: await legacySentCurrent(lib, file), sentAt: exportedAt }
+  } catch {
+    return null
+  }
+}
+
+/** The game the set's effects were made for: the first member with a game profile. */
+async function setGameId(lib: Library, phases: Phases): Promise<string | null> {
+  for (const phase of SET_PHASES) {
+    const ref = phases[phase]
+    if (!ref) continue
+    const gameId = await openAsset(lib, ref.assetId).then((asset) => asset.meta.profile?.gameId ?? null, () => null)
+    if (gameId) return gameId
+  }
+  return null
+}
+
 export async function effectSetView(lib: Library, setId: string): Promise<EffectSetView> {
   const file = await readEffectSetFile(lib, setId)
   const saved = file.version > 0 ? await readEffectSetVersion(lib, setId, file.version).catch(() => null) : null
@@ -134,6 +205,8 @@ export async function effectSetView(lib: Library, setId: string): Promise<Effect
   return {
     file,
     phases: await Promise.all(SET_PHASES.map((phase) => phaseView(lib, phase, file.phases[phase]))),
+    sent: await readSetSent(lib, file),
+    gameId: await setGameId(lib, file.phases),
     changed: !saved || !samePhases(saved.phases, file.phases) || saved.name !== file.name,
     canUndo: history.done.length > 0,
     canRedo: history.undone.length > 0
@@ -160,7 +233,8 @@ export async function listEffectSets(lib: Library): Promise<EffectSetSummary[]> 
         filled: view.phases.filter((p) => p.ref).length,
         newer: view.phases.filter((p) => p.newer !== null).length,
         variantOf: view.file.variantOf?.name ?? null,
-        updatedAt: view.file.updatedAt
+        updatedAt: view.file.updatedAt,
+        sent: view.sent
       })
     } catch {
       /* a broken set is skipped */

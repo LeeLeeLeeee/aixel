@@ -145,7 +145,7 @@ for (const failure of ['list', 'linked'] as const) {
       await page.locator('#new-tool').selectOption('codex')
       const reason = page.locator('#new-asset-why')
       await expect(reason).toContainText(failure === 'list' ? '팔레트 목록을 읽지 못했습니다' : '프로필에 연결된 팔레트 던전을 읽지 못했습니다')
-      await expect(page.getByRole('button', { name: '에셋 만들기', exact: true })).toBeDisabled()
+      await expect(page.getByRole('button', { name: '에셋 만들기 · Codex', exact: true })).toBeDisabled()
       const side = page.locator('.lib-side')
       await side.locator('details.new-more > summary').click()
       await expect(side.locator('#new-palette')).toBeDisabled()

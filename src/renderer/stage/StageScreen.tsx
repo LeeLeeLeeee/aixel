@@ -1386,7 +1386,8 @@ function StageBody(p: BodyProps): React.JSX.Element {
             checksChanged()
           }} setMessage={p.setMessage} />
         <span className="hint asset-export">
-          내보내기: {scene ? '다른 에셋을 거쳐 보냄' : gameError ? '읽지 못함' : game ? (game.exported ? sendCount(game.exported.exportVersion) : '아직 안 보냄') : '읽는 중'}
+          내보내기: {scene ? '다른 에셋을 거쳐 보냄' : gameError ? '읽지 못함' : game ? (game.exported ? sendCount(game.exported.exportVersion)
+            : game.includedIn?.length ? `${game.includedIn.join(' · ')} · 따로 안 보냄` : '아직 안 보냄') : '읽는 중'}
           {graph.finish?.sent ? <span title={graph.finish.sent}> · 보낼 때 외곽선이 지난번과 다름</span> : null}
           {gameError ? (
             <button type="button" className="btn btn-sm" title={gameError} onClick={readGameAgain}>

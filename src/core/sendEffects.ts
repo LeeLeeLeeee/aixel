@@ -11,7 +11,7 @@ import { effectSheetSizeIssue } from './effectBakeSheet'
 import { publish, publishedVersion, writeExportBundle, type ExportOptions } from './exportBundle'
 import { kindExporter } from './kinds/export'
 import { libraryPaths, type Library } from './library'
-import { readEffectSetFile } from './effectSets'
+import { readEffectSetFile, recordEffectSetSent } from './effectSets'
 import { SET_PHASES } from '../shared/effectSets'
 import { sha256 } from './hash'
 import { effectCheckProfile, inspectEffectValues } from './methods/effectValues/export'
@@ -269,6 +269,7 @@ export async function sendEffectSet(lib: Library, setId: string, entries: Effect
           profile: null, rig: { body: null, weaponPart: false, hasPartRig: false } }
         await writeFile(join(staging, 'export.json'), JSON.stringify(manifest, null, 2) + '\n')
         await publish(staging, final)
+        await recordEffectSetSent(lib, set.setId, exportVersion, set.phases)
         return { state: 'sent', exportVersion }
       } finally {
         await rm(staging, { recursive: true, force: true })
