@@ -204,7 +204,7 @@ function cleanupChoiceText(option: CleanupOption): string {
   return `${CLEANUP_RULE_LABELS[option.rule]} · ${option.color ? `${option.color} 색으로 바꿈` : '지움'}`
 }
 
-export function CleanupReviewCard({ review, groups, gaps, focus, onFocus, busy, error, onPreview, onOpenRedo }: {
+export function CleanupReviewCard({ review, groups, gaps, focus, onFocus, busy, error, onPreview, onOpenRedo, task }: {
   review: CleanupReview
   groups: ReturnType<typeof cleanupGroups>
   gaps: CleanCellSpan[][]
@@ -213,18 +213,23 @@ export function CleanupReviewCard({ review, groups, gaps, focus, onFocus, busy, 
   busy: boolean
   error: string | null
   onPreview: (overrides: CleanupOverrides) => void
-  onOpenRedo: () => void
+  onOpenRedo?: () => void
+  task?: {
+    clearFocus: () => void
+    describeOption: (option: CleanupOption) => React.ReactNode
+  }
 }): React.JSX.Element {
   const { plan, ai, selection, overrides } = review
   const primaryDescriptionId = useId()
   const [group, setGroup] = useState<CleanupOption['rule'] | null>(null)
-  const shown = groups.find(({ rule }) => rule === group) ?? groups[0]
+  const shown = groups.find(({ rule }) => rule === group) ?? (task ? undefined : groups[0])
   const picked = shown?.entries.find(({ candidate }) => focus?.kind === 'candidate' && candidate.id === focus.id)
   const candidate = picked?.candidate
   const recommendation = candidate ? ai.recommendations[candidate.id] : null
   const current = candidate?.options.find(({ id }) => id === selection.options[candidate.id])
   const recommended = candidate?.options.find(({ id }) => id === recommendation?.optionId)
   const [primary, ...alternatives] = candidate?.options ?? []
+  const controlSize = task ? { minHeight: 36 } : undefined
   const choose = (option: string | null | undefined): void => {
     if (!candidate) return
     const options = { ...overrides.options }
@@ -239,7 +244,7 @@ export function CleanupReviewCard({ review, groups, gaps, focus, onFocus, busy, 
         <div className="cleanup-outline">
           <div className="run-actions">
             {([['외곽선 후보 색', plan.outline.color], ['가장 어두운 색', plan.outline.darkest]] as const).map(([label, color]) => (
-              <button key={label} type="button" className="btn btn-sm cleanup-swatch"
+              <button key={label} type="button" className="btn btn-sm cleanup-swatch" style={controlSize}
                 aria-pressed={focus?.kind === 'color' && focus.color === color} onClick={() => onFocus({ kind: 'color', color })}>
                 <span style={{ backgroundColor: color }} aria-hidden="true" />{label} {color}
               </button>
@@ -253,26 +258,41 @@ export function CleanupReviewCard({ review, groups, gaps, focus, onFocus, busy, 
           {!selection.outline ? <p className="hint">이 색이 필요한 고침은 잠겨 있습니다.</p> : null}
         </div>
       ) : null}
-      {shown ? (
+      {groups.length ? (
         <>
           <div className="run-actions" role="group" aria-label="후보 규칙">
             {groups.map(({ rule, label, entries }) => (
-              <button key={rule} type="button" className="btn btn-sm" aria-pressed={shown.rule === rule}
-                onClick={() => { setGroup(rule); onFocus({ kind: 'rule', rule }) }}>
-                {label} {entries.length.toLocaleString()}개
+              <button key={rule} type="button" className="btn btn-sm" style={controlSize} aria-pressed={shown?.rule === rule}
+                aria-expanded={task ? shown?.rule === rule : undefined}
+                onClick={() => {
+                  if (task && shown?.rule === rule) {
+                    setGroup(null)
+                    task.clearFocus()
+                    return
+                  }
+                  setGroup(rule)
+                  onFocus({ kind: 'rule', rule })
+                }}>
+                {label} {entries.length.toLocaleString()}개{task && shown?.rule === rule ? ' · 펼침' : ''}
               </button>
             ))}
           </div>
           {Object.keys(selection.options).length === 0 ? (
-            <p className="hint">지금은 모든 후보가 그대로입니다. 고르지 않고 받아들여도 됩니다.</p>
+            <p className="hint">{task ? '지금은 모든 후보가 그대로입니다.' : '지금은 모든 후보가 그대로입니다. 고르지 않고 받아들여도 됩니다.'}</p>
           ) : null}
-          <p className="hint">AI 판단을 받으려면 「다시 요청」에서 「AI 판단 받기」를 고르고 「정리 다시 계산」을 누릅니다.</p>
-          <div className="run-actions">
-            <button type="button" className="btn btn-sm" onClick={onOpenRedo}>다시 요청으로 이동</button>
-          </div>
+          {onOpenRedo ? <>
+            <p className="hint">AI 판단을 받으려면 「다시 요청」에서 「AI 판단 받기」를 고르고 「정리 다시 계산」을 누릅니다.</p>
+            <div className="run-actions">
+              <button type="button" className="btn btn-sm" onClick={onOpenRedo}>다시 요청으로 이동</button>
+            </div>
+          </> : null}
+        </>
+      ) : null}
+      {shown ? (
+        <>
           <div className="cleanup-candidate-list" role="group" aria-label={`${shown.label} 후보`}>
             {shown.entries.map(({ candidate, number }) => (
-              <button key={candidate.id} type="button" className="btn btn-sm" aria-pressed={candidate.id === picked?.candidate.id}
+              <button key={candidate.id} type="button" className="btn btn-sm" style={controlSize} aria-pressed={candidate.id === picked?.candidate.id}
                 onClick={() => onFocus({ kind: 'candidate', id: candidate.id })}>
                 후보 {number}
               </button>
@@ -282,20 +302,21 @@ export function CleanupReviewCard({ review, groups, gaps, focus, onFocus, busy, 
             <div className="cleanup-candidate">
               <h4>{shown.label} 후보 {picked.number}</h4>
               <div className="run-actions" role="group" aria-label={`후보 ${picked.number} 선택`}>
-                <button type="button" className="btn btn-sm" aria-pressed={current?.id === primary.id} aria-describedby={primaryDescriptionId}
+                <button type="button" className="btn btn-sm" style={controlSize} aria-pressed={current?.id === primary.id} aria-describedby={primaryDescriptionId}
                   disabled={busy || primary.requiresOutline && !selection.outline} onClick={() => choose(primary.id)}>고침</button>
-                <button type="button" className="btn btn-sm" aria-pressed={!current}
+                <button type="button" className="btn btn-sm" style={controlSize} aria-pressed={!current}
                   disabled={busy} onClick={() => choose(null)}>그대로 둠</button>
                 <span id={primaryDescriptionId} className="hint cleanup-swatch">
                   {primary.color ? <span style={{ backgroundColor: primary.color }} aria-hidden="true" /> : null}
                   {cleanupChoiceText(primary)}
                 </span>
               </div>
-              {alternatives.length || recommendation ? <div className="run-actions">
+              {task ? task.describeOption(current ?? primary) : null}
+              {alternatives.length || (!task && recommendation) ? <div className="run-actions">
                 {alternatives.length ? (
                   <label className="run-pick">
                     <span className="hint">다르게 고침</span>
-                    <select className="input input-sm" value={alternatives.some(({ id }) => current?.id === id) ? current?.id : ''}
+                    <select className="input input-sm" style={controlSize} value={alternatives.some(({ id }) => current?.id === id) ? current?.id : ''}
                       disabled={busy || alternatives.every(({ requiresOutline }) => requiresOutline && !selection.outline)}
                       onChange={(e) => choose(e.target.value)}>
                       <option value="" disabled>수정안 고르기</option>
@@ -303,7 +324,7 @@ export function CleanupReviewCard({ review, groups, gaps, focus, onFocus, busy, 
                     </select>
                   </label>
                 ) : null}
-                {recommendation ? (
+                {!task && recommendation ? (
                   <button type="button" className="btn btn-sm" disabled={busy || !Object.hasOwn(overrides.options, candidate.id)}
                     onClick={() => choose(undefined)}>AI 추천으로 되돌리기</button>
                 ) : null}
@@ -319,11 +340,11 @@ export function CleanupReviewCard({ review, groups, gaps, focus, onFocus, busy, 
       {gaps.length ? (
         <div className="cleanup-gaps">
           <h4>손질에서 확인</h4>
-          <p className="hint">빈 칸은 손질 단계에서 직접 칠할 수 있습니다.</p>
+          <p className="hint">{task ? '빈 칸은 직접 칠할 수 있습니다.' : '빈 칸은 손질 단계에서 직접 칠할 수 있습니다.'}</p>
           <ul className="cleanup-candidate-list">
             {gaps.map((spans, index) => (
               <li key={index}>
-                <button type="button" className="btn btn-sm" aria-pressed={focus?.kind === 'gap' && focus.index === index}
+                <button type="button" className="btn btn-sm" style={controlSize} aria-pressed={focus?.kind === 'gap' && focus.index === index}
                   onClick={() => onFocus({ kind: 'gap', index })}>
                   빈 틈 {index + 1} · {spans.reduce((total, { width }) => total + width, 0).toLocaleString()}칸
                 </button>
