@@ -448,7 +448,7 @@ test('W70m 모형 단계의 겹쳐 보기, 검사 값과 체형 편집', async (
       await button('판 확정').click()
       await expect(page.locator('.ed-state')).toHaveText('이미 확정한 판입니다.')
       await button('단계 화면으로').click()
-      await expect(button('밀어 보기')).toBeDisabled()
+      await expect(page.getByRole('group', { name: '비교 방식' })).toBeHidden()
       await expect(opacity).toBeVisible()
       await button('모형 맞추기').click()
       await expect(direction).toHaveAttribute('aria-pressed', 'true')
@@ -492,7 +492,7 @@ test('W70m 모형 단계의 겹쳐 보기, 검사 값과 체형 편집', async (
       await expect(button('밀어 보기')).toHaveAttribute('aria-pressed', 'true')
       await button('겹쳐 보기').click()
       await expect(page.getByRole('slider', { name: '위 그림' })).toHaveValue('50')
-      await button('지금 그림').click()
+      await button('겹쳐 보기').click()
       await expect(opacity).toBeVisible()
     } finally {
       await app.close()

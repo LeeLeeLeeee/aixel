@@ -129,28 +129,31 @@ FAKE_PLAN='${reply}' exec node "${fake}" "$@"
 
       // 새 캐릭터: 「몸 구조」 lists the plans; a plan puts the 모형 stage in, 직접 구성 takes it out.
       await openNewAsset(page)
-      const structure = page.locator('#new-part-rig')
-      await expect(structure.locator('option', { hasText: '물고기' })).toHaveCount(1)
-      await expect(structure.locator('option', { hasText: '용 1판 (라이브러리)' })).toHaveCount(1)
+      const structure = page.getByRole('group', { name: '몸 틀 모양' })
+      const choice = (name: string) => structure.getByRole('button', { name, exact: true })
+      await expect(choice('물고기')).toBeVisible()
+      await expect(choice('용 1판 (라이브러리)')).toBeVisible()
       const modelBox = page.getByRole('checkbox', { name: /모형 단계 넣기/ })
       // 리뷰 6: no 몸 구조 moves the fields below it, in a wide and a narrow window.
       for (const width of [1440, 900]) {
         await page.setViewportSize({ width, height: 900 })
         const ys = new Set<number>()
-        for (const label of await structure.locator('option').allTextContents()) {
-          await structure.selectOption({ label })
+        for (const button of await structure.getByRole('button').all()) {
+          await button.click()
+          await expect(button).toHaveAttribute('aria-pressed', 'true')
           ys.add((await page.locator('#new-request').boundingBox())!.y)
         }
         expect([...ys], `${width} 창`).toHaveLength(1)
       }
       await page.setViewportSize({ width: 1440, height: 900 })
-      await structure.selectOption({ label: '물고기' })
+      await choice('물고기').focus()
+      await choice('물고기').press('Space')
       await expect(modelBox).toBeChecked()
       await modelBox.uncheck()
       await expect(modelBox).not.toBeChecked()
-      await structure.selectOption({ label: '직접 구성 (모형 없음)' })
+      await choice('직접 구성 (모형 없음)').press('Enter')
       await expect(modelBox).toBeDisabled()
-      await structure.selectOption({ label: '용 1판 (라이브러리)' })
+      await choice('용 1판 (라이브러리)').click()
       await expect(modelBox).toBeChecked()
       await shot(page, '02-new-character')
       await button('그만두기').click()
@@ -165,6 +168,9 @@ FAKE_PLAN='${reply}' exec node "${fake}" "$@"
       await page.locator('.bp-tree .mq-part', { hasText: '목 1' }).click()
       // M15c: 치수 is picked from named steps; one pick is one edit.
       const length = page.getByRole('group', { name: '목 1 길이' })
+      await expect(length).toHaveCount(0)
+      await expect(page.getByRole('slider', { name: '새 부위 붙는 자리' })).toHaveCount(0)
+      await page.locator('.bp-structure > summary').click()
       const box = await page.locator('.bp-preview').first().boundingBox()
       await length.getByRole('button', { name: '아주 길게 ×1.5' }).click()
       await expect(length).toContainText('지금 1.5')

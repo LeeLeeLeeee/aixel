@@ -806,16 +806,12 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
 
           {!specialEffect ? <Section title="그림 방식">
             <div className="pill-row">
-              {METHODS.map((m) => {
-                const blocked = (m === '3D' && sceneWhy !== null) || (m === '2D 그림' && paintWhy !== null)
-                const off = m === '2D 그림' ? paintWhy : m === '3D' ? sceneWhy : null
-                // The reason sits under the buttons, not in them, so the button's name stays the method's name.
-                return <button key={m} type="button" className="pill" aria-pressed={m === method} disabled={blocked}
-                  title={off ?? undefined} aria-describedby={off ? `new-method-off-${METHODS.indexOf(m)}` : undefined}
-                  onClick={() => { if (blocked) return; if (kind === 'prop' && m !== '픽셀') leavePropTemplate(); setMethod(m); setError(null) }}>
+              {METHODS.filter((m) => m === '2D 그림' ? !paintWhy : m === '3D' ? !sceneWhy : true).map((m) => (
+                <button key={m} type="button" className="pill" aria-pressed={m === method} disabled={busy}
+                  onClick={() => { if (kind === 'prop' && m !== '픽셀') leavePropTemplate(); setMethod(m); setError(null) }}>
                   {m}
                 </button>
-              })}
+              ))}
             </div>
             {/* 4-2: the picked method's words, then why each closed one is closed, in two lines kept so the sections below stay. */}
             {/* W67a 리뷰 2: the list row that said how a 3D render reaches the game is hidden under this screen; say it here. */}
@@ -823,7 +819,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
             <div className="new-method-off">
               {METHODS.map((m) => {
                 const off = m === '2D 그림' ? paintWhy : m === '3D' ? sceneWhy : null
-                return off ? <p key={m} className="hint">{m} · 꺼짐: <span id={`new-method-off-${METHODS.indexOf(m)}`}>{off}</span></p> : null
+                return off ? <p key={m} className="hint">{m} · 꺼짐: {off}</p> : null
               })}
             </div>
             {/* The method's own inputs stay where the side form had them: under the method. */}
@@ -1055,21 +1051,19 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
           {normal ? <Section title={`${kindLabel} 설정`} note={kind === 'character' ? '여러 개를 만들 때는 모든 줄에 같은 몸 틀이 들어갑니다. 체형이 다른 캐릭터는 따로 만드세요.'
             : kind === 'material' ? '예시 그림으로 결과가 어떻게 달라지는지 봅니다. 고르면 「지금」 글이 바뀝니다.' : '여러 개를 만들 때는 모든 줄에 같이 씁니다.'}>
             {kind === 'character' ? <>
-              <label className="field-label" htmlFor="new-part-rig">몸 틀</label>
-              <select id="new-part-rig" className="input new-body-select" value={body.value} aria-describedby="new-part-rig-hint new-sketch-hint"
-                onChange={(e) => pickBody(e.target.value)}>
-                {choices.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
-              </select>
-              {/* M47: each plan's shape, small; pressing one picks it as the list does. */}
-              <div className="body-thumbs" role="group" aria-label="몸 틀 모양">
-                {choices.flatMap((c) => {
+              <div className="field-label">몸 틀</div>
+              <div className="body-thumbs" role="group" aria-label="몸 틀 모양" aria-describedby="new-part-rig-hint new-sketch-hint">
+                {choices.map((c) => {
                   const plan = choicePlan(c)
-                  return plan ? [
-                    <button key={c.value} type="button" className="body-thumb-pick" aria-pressed={c.value === body.value} title={c.label} onClick={() => pickBody(c.value)}>
-                      <BodyPlanThumb id={plan.id} version={plan.version} label={c.label} />
-                      <span className="body-thumb-name">{c.label.replace(/ \(라이브러리\)$/, '')}</span>
+                  return (
+                    <button key={c.value} type="button" className="body-thumb-pick" aria-label={c.label} aria-pressed={c.value === body.value}
+                      title={c.label} disabled={busy} onClick={() => pickBody(c.value)}>
+                      {plan ? <BodyPlanThumb id={plan.id} version={plan.version} label={c.label} /> : null}
+                      <span className="body-thumb-name">{c.label.replace(c.bodyPlan ? / \d+판 \(라이브러리\)$/ : / \(.+\)$/, '')}</span>
+                      {c.label.endsWith(' (라이브러리)') && c.bodyPlan ? <span>{c.bodyPlan.version}판</span> : null}
+                      <span className="body-thumb-selected" aria-hidden="true">선택됨</span>
                     </button>
-                  ] : []
+                  )
                 })}
               </div>
               <p className="hint body-hint" id="new-part-rig-hint">{body.hint}</p>

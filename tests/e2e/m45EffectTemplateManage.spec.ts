@@ -34,14 +34,20 @@ test('M45: 내가 만든 이펙트 템플릿의 이름과 순서를 바꿈', asy
     await button('이펙트').click()
     await button('레이어로 만들기').click()
     await expect(names()).toHaveText(['마법진', '폭발', '큰 폭발', '작은 폭발'])
-    await button('템플릿 관리').click()
-    const manage = page.getByLabel('템플릿 관리')
+    const templateMore = page.locator('.prop-template-more > summary')
+    const manage = page.getByLabel('템플릿 관리', { exact: true })
+    await expect(manage).toBeHidden()
+    await templateMore.click()
+    await expect(manage).toBeVisible()
 
     // 기본 템플릿은 고르기만 하고 바꾸지 못합니다.
     await page.getByLabel('이펙트 템플릿').getByRole('button', { name: /^폭발/ }).click()
     await expect(manage.getByLabel('템플릿 이름')).toBeDisabled()
     for (const name of ['이름 바꾸기', '지우기', '위로', '아래로']) await expect(manage.getByRole('button', { name, exact: true })).toBeDisabled()
-    await expect(manage).toContainText('기본 템플릿은 이름과 순서를 바꾸지 않습니다')
+    await templateMore.click()
+    await expect(manage).toBeHidden()
+    await expect(page.getByText('기본 템플릿은 이름과 순서를 바꾸지 않습니다', { exact: false })).toBeVisible()
+    await templateMore.click()
 
     await page.getByLabel('이펙트 템플릿').getByRole('button', { name: /^작은 폭발/ }).click()
     await page.getByLabel('캔버스 가로').fill('120')

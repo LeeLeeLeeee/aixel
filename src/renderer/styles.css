@@ -394,7 +394,6 @@ option {
 .new-batch-why { min-height: 1lh; }
 .new-one { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 12px; }
 .new-one .field-label { margin-top: 0; }
-.new-body-select { max-width: 340px; }
 /* The bar: 「그만두기」 left, the words in the middle, the make button right at its least width. */
 .new-bar { flex: none; border-top: 1px solid #262626; background: #0a0a0a; scrollbar-gutter: stable; overflow: hidden; }
 .new-bar-in { max-width: 960px; margin: 0 auto; padding: 12px 24px; display: flex; align-items: center; gap: 12px; }
@@ -684,7 +683,8 @@ input.step-chips-type {
 .kind-fields .check-line { margin-top: 0; }
 /* M37b 새 소품: 한 장 그림 / 레이어로 만들기, 템플릿 */
 .prop-layered { display: flex; flex-direction: column; gap: 8px; margin-bottom: 8px; }
-.prop-template-head { display: flex; align-items: center; justify-content: space-between; }
+.prop-template-more > summary, .bp-structure > summary { cursor: pointer; padding: 4px 0; }
+.prop-template-more[open] > summary { margin-bottom: 4px; }
 .prop-templates { display: grid; gap: 6px; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); }
 .prop-templates button { display: grid; gap: 2px; justify-items: start; align-content: start; text-align: left; white-space: normal; height: auto; min-height: 56px; padding: 8px 10px; border-radius: 8px; }
 .prop-templates button[aria-pressed="true"] .hint { color: #333; }
@@ -782,6 +782,7 @@ input.step-chips-type {
 .bp-fields .input, .bp-fields select, .bp-fields input[type='number'] { min-width: 0; max-width: 100%; box-sizing: border-box; }
 .bp-grid label > .input, .bp-grid label > select { width: 100%; }
 .bp-fields h3 { margin: 12px 0 2px; }
+.bp-structure-fields { display: flex; flex-direction: column; gap: 6px; }
 .bp-note { padding: 16px 24px; }
 /* The 몸 틀 screen fits a 900 window (the pixel editor keeps its 1280). */
 .ed-app.bp-app { min-width: 0; }

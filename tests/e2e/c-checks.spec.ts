@@ -154,10 +154,13 @@ test('C 검사 설정 · 그림 가장자리, 부위 검토, 모형 동작', asy
       await page.evaluate(() => localStorage.setItem('aixel.runTool', 'codex'))
       const btn = (name: string | RegExp) => page.getByRole('button', { name, exact: typeof name === 'string' })
       const partsStage = page.locator('button.strip-box[title^="부위"]')
+      const compareMore = page.locator('.compare-more > summary')
+      const rules = page.locator('.asset-checks-rules > summary')
       const summary = page.locator('.asset-checks > summary')
       const turnOff = async (label: RegExp) => {
         await summary.click()
         const checkbox = page.getByRole('checkbox', { name: label })
+        if (!await checkbox.isVisible()) await rules.click()
         await expect(checkbox).toBeChecked()
         await checkbox.click()
         await expect(checkbox).not.toBeChecked()
@@ -169,7 +172,7 @@ test('C 검사 설정 · 그림 가장자리, 부위 검토, 모형 동작', asy
         await page.locator('button.strip-box[title="배경 지우기"]').click()
         const edgeRow = page.locator('.check-row').filter({ hasText: '그림 확인' })
         await expect(edgeRow).toBeVisible()
-        await expect(btn('그림 확인 이 검사 끄기')).toBeVisible()
+        await expect(btn('그림 확인 이 검사 끄기')).toHaveCount(0)
         await turnOff(/^그림이 가장자리에 닿음/)
         await expect(edgeRow).toHaveCount(0)
         await expect(page.getByRole('status').filter({ hasText: /꺼 둔 검사 .*그림이 가장자리에 닿음/ })).toBeVisible()
@@ -184,10 +187,13 @@ test('C 검사 설정 · 그림 가장자리, 부위 검토, 모형 동작', asy
 
       await test.step('판 비교의 두 그림에 달라진 칸을 표시하고 단추 자리를 유지한다', async () => {
         const touch = new StageStore<PixelDocument>(asset, '04-touch')
-        const { document } = await touch.readDraft()
+        const touchDraft = await touch.readDraft()
+        const { document } = touchDraft
         const pixel = new StageStore<PixelDocument>(asset, '02-pixel')
         await pixel.createDraft(document, 'human')
-        await pixel.commitVersion('human')
+        const pixelVersion = await pixel.commitVersion('human')
+        const pixelInput = { assetId: asset.meta.assetId, stageId: '02-pixel', version: 1, hash: pixelVersion.documentHash }
+        await touch.replaceDraft(document, 'human', { inputs: [pixelInput], startedFrom: pixelInput }, touchDraft)
         const edit: CellsChange = {
           type: 'cells', layerId: document.layers[0].id, frameId: document.frames[0].id,
           cells: [{ x: 0, y: 0, before: null, after: document.palette[0].slice(0, 7) }]
@@ -196,6 +202,12 @@ test('C 검사 설정 · 그림 가장자리, 부위 검토, 모형 동작', asy
           await store.saveEdit({ author: 'human', baseHash: documentHash(document), changes: [edit] })
         }
         await pixel.commitVersion('human')
+        for (const x of [1, 2]) {
+          const draft = await pixel.readDraft()
+          const nextEdit: CellsChange = { ...edit, cells: [{ ...edit.cells[0], x }] }
+          await pixel.saveEdit({ author: 'human', baseHash: documentHash(draft.document), changes: [nextEdit] })
+          await pixel.commitVersion('human')
+        }
         await setAssetFinish(assetTarget, { ...FINISH_OFF, outline: { neighbors: 4, color: document.palette.at(-1)! } })
         await btn('라이브러리').click()
         await btn(CHARACTER_NAME).click()
@@ -209,13 +221,18 @@ test('C 검사 설정 · 그림 가장자리, 부위 검토, 모형 동작', asy
           return background!.x - bar!.x
         }
         const unavailable = await backgroundLeft()
-        await page.getByRole('button', { name: /^1판 처음 판/ }).click()
+        const first = page.getByRole('button', { name: /^1판 처음 판/ })
+        await expect(first).toHaveCount(0)
+        await page.locator('.versions-more > summary').click()
+        await first.click()
+        await compareMore.click()
         await btn('1배 나란히').click()
         await expect(show).toBeEnabled()
         await show.click()
         await expect(marks).toHaveCount(2)
-        // The active comparison label can change with the version. Measure a return to the same label.
-        await btn('지금 그림').click()
+        await compareMore.click()
+        await expect(btn('1배 나란히')).toHaveAttribute('aria-pressed', 'true')
+        await btn('1배 나란히').click()
         await expect(show).toBeDisabled()
         expect(await backgroundLeft()).toBe(unavailable)
 
@@ -223,9 +240,21 @@ test('C 검사 설정 · 그림 가장자리, 부위 검토, 모형 동작', asy
         await btn('외곽선 입히기 전').click()
         await expect(show).toBeDisabled()
         const before = await backgroundLeft()
+        await compareMore.click()
         await btn('나란히').click()
         await expect(page.locator('.pic-summary')).toContainText('다른 칸 1개')
         expect(await backgroundLeft()).toBe(before)
+        const background = btn('밝은')
+        const target = toolbar.getByText(/^비교:/)
+        const targetControls = [btn('밀어 보기'), compareMore, show, background]
+        const previousLayout = await Promise.all(targetControls.map((control) => control.boundingBox()))
+        const inputVersion = page.getByRole('button', { name: /^픽셀 1판.*앞 단계의 판/ })
+        await inputVersion.click()
+        await expect(target).toHaveText('비교: 작업본과 픽셀 1판')
+        expect(await Promise.all(targetControls.map((control) => control.boundingBox()))).toEqual(previousLayout)
+        await page.getByRole('button', { name: /^1판 처음 판/ }).click()
+        await expect(target).toHaveText('비교: 작업본과 1판')
+        expect(await Promise.all(targetControls.map((control) => control.boundingBox()))).toEqual(previousLayout)
         await show.click()
         await expect(marks).toHaveCount(2)
         await btn('외곽선 입힌 뒤').click()
@@ -368,7 +397,8 @@ test('C 검사 설정 · 그림 가장자리, 부위 검토, 모형 동작', asy
         await btn(FIRST_JOINTS_NAME).click()
         await page.locator('button.strip-box[title="관절"]').click()
         await expect(page.locator('.versions .ver-static')).toContainText('옮긴 관절 1개')
-        await expect(btn('나란히')).toBeEnabled()
+        await expect(btn('나란히')).toHaveCount(0)
+        await compareMore.click()
         await btn('나란히').click()
         await expect(page.locator('.joint-was')).toHaveCount(1)
         await expect(page.locator('.joint-moved')).toHaveCount(1)
@@ -376,6 +406,7 @@ test('C 검사 설정 · 그림 가장자리, 부위 검토, 모형 동작', asy
         await btn(CHARACTER_NAME).click()
         await page.locator('button.strip-box[title="관절"]').click()
         await expect(page.locator('.pic-summary')).toContainText('옮긴 관절 1개')
+        await compareMore.click()
         await btn('나란히').click()
         await expect(page.locator('.joint-was')).toHaveCount(1)
         await expect(page.locator('.joint-moved')).toHaveCount(1)

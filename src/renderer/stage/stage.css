@@ -304,6 +304,38 @@
   min-height: 44px;
   flex-wrap: wrap;
 }
+.pic-compare-target {
+  flex: 0 0 156px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.compare-more, .versions-more { position: relative; flex: none; }
+.compare-more > summary, .versions-more > summary { cursor: pointer; white-space: nowrap; }
+.compare-more > summary { height: 26px; inline-size: 116px; padding: 5px 8px; }
+.compare-more > summary[data-active='true'] { background: #404040; color: #fff; }
+.stage-list-pop {
+  position: absolute;
+  z-index: 30;
+  bottom: calc(100% + 6px);
+  right: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: max-content;
+  max-width: min(320px, 90vw);
+  max-height: min(320px, 45vh);
+  overflow: auto;
+  padding: 6px;
+  background: #171717;
+  border: 1px solid #404040;
+  border-radius: 7px;
+}
+.stage-list-pop > .ver-card { flex: none; }
+.stage-history > summary { cursor: pointer; }
+.stage-history ul { margin: 6px 0 0; padding-left: 18px; }
+.stage-history li + li { margin-top: 6px; }
+.stage-history li p { margin: 2px 0 0; }
 .pic-summary {
   margin-left: auto;
   font-size: 12px;
@@ -986,7 +1018,8 @@
 .asset-checks-pop { width: 560px; max-height: calc(100vh - 140px); overflow: auto; }
 .pop-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .pop-head > p { margin: 0; }
-.asset-checks-group { display: flex; flex-direction: column; gap: 4px; }
+.asset-checks-rules > summary { cursor: pointer; }
+.asset-checks-group { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; }
 .asset-checks-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: #e5e5e5; }
 .asset-checks-rows { display: flex; flex-wrap: wrap; gap: 2px 14px; padding-left: 8px; }
 .asset-checks-rows label { white-space: nowrap; }
@@ -995,9 +1028,7 @@
 .asset-checks-defaults { display: flex; gap: 8px; flex-wrap: wrap; }
 .checks-off-line { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
 .checks-off-line > span { flex: 1; min-width: 0; }
-.check-item { display: flex; align-items: center; gap: 6px; }
-.check-item > .check-row { flex: 1; min-width: 0; }
-.check-item > .btn { flex: none; height: 22px; }
+.check-item > .check-row { width: 100%; }
 .finish-toggle button { height: 22px; }
 
 .paint-fit-edge { color: #a8e3ff; }

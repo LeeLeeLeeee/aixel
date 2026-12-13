@@ -433,10 +433,20 @@ test('3D 04/05 render from the stage screen, play by direction and cut, open a c
       await confirmNow.click()
       await expect(page.getByText('1판 확정 · 작업본이 확정 판과 같습니다')).toBeVisible()
 
+      const sendWhy = '3D 렌더는 픽셀이나 2D 에셋을 만들 때 시작할 그림으로 고른 뒤 그 에셋에서 게임에 보냅니다.'
+      await expect(page.getByText(sendWhy, { exact: true })).toBeVisible()
+      await expect(button('게임에 보내기')).toHaveCount(0)
+      const history = page.locator('.stage-history')
+      await expect(history.locator('ul')).toBeHidden()
+      await history.locator('summary').click()
+      await expect(history.getByRole('listitem').first()).toBeVisible()
+
       // 05 plays the motion plan's cuts.
       await page.getByRole('button', { name: /동작/ }).first().click()
       await render('조명과 카메라 2판', /walk · 동작/)
       await expect(tag).toContainText('컷 1/3 · 120ms')
+      await expect(page.getByText('동작 단계의 동작은 라이브러리에 보관하며 게임에 보내지 않습니다.', { exact: false })).toBeVisible()
+      await expect(button('게임에 보내기')).toHaveCount(0)
       await button('다음 컷').click()
       await expect(tag).toContainText('컷 2/3')
       await button('재생 끔').click()
@@ -489,6 +499,7 @@ test('3D 04/05 render from the stage screen, play by direction and cut, open a c
 
       // 02 at 1×: the 3D render (01 v1) beside the pixel result, as the game would show them.
       await expect(page.locator('.strip-box', { hasText: '픽셀' })).toContainText('작업본')
+      await page.locator('.compare-more > summary').click()
       await button('1배 나란히').click()
       await expect(page.locator('.pic-split .pic-tag').first()).toHaveText('디자인 1판 · 1배')
       await expect(page.locator('.pic-split .pic-tag').nth(1)).toHaveText('작업본 · 1배')

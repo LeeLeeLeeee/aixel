@@ -63,6 +63,10 @@ test('M26 P3: palette box in the new-asset form, warning on the asset row and th
     const row = page.locator('tr.asset-row', { hasText: '기사' })
     await expect(row.locator('.hint-warn')).toHaveText(warning)
     await shot(page, 'p3-asset-row-warning')
+    await page.getByRole('button', { name: '시작 그림', exact: true }).click()
+    await expect(page.getByText('그림 세트는 다른 에셋의 입력으로만 씁니다.', { exact: true })).toBeVisible()
+    await expect(page.getByRole('button', { name: '게임에 보내기', exact: true })).toHaveCount(0)
+    await page.locator('.top').getByRole('button', { name: '라이브러리' }).click()
 
     // ── 새 에셋 양식의 팔레트 칸 ──
     await openNewAsset(page)

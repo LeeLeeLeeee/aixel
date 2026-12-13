@@ -77,6 +77,7 @@ test('M11f 몸 틀 직접 편집: 네발에서 용, 05 → 06, 새 판 받기, �
 
       // M15c 리뷰 3: 직접 적기 takes what saving takes (a 체형 값 just above 0, new parts up to 5), and 「기본과 같게」
       // sends the value itself, not a rounded one. Six edits, then six undos put the value back.
+      await page.locator('.bp-structure > summary').click()
       const body = page.getByRole('group', { name: /^체형 값 / }).first()
       const name = (await body.getAttribute('aria-label'))!.replace('체형 값 ', '')
       const was = await body.locator('.hint').innerText()
@@ -418,6 +419,7 @@ test('M11f 몸 틀 직접 편집: 네발에서 용, 05 → 06, 새 판 받기, �
       await expect(page.locator('h1:visible')).toHaveText('몸 틀 · 편집기')
       await expect(page.locator('.bp-previews')).toContainText('이 틀을 쓰는 캐릭터 1개는 확정해도 지금 읽는 판 그대로입니다: 용 시험 1판')
       await tree('꼬리 5').click()
+      await page.locator('.bp-structure > summary').click()
       await page.getByLabel('닿는 곳').selectOption({ label: '미끄러짐' })
       await expect(status).toHaveText('고침: 닿는 곳: 꼬리 5 미끄러짐')
       await button('판 확정').click()

@@ -56,6 +56,7 @@ test('M20 V4: 꺼 둔 검사를 이름으로, 그 에셋에 있는 것만 센다
       await page.getByRole('button', { name: '픽셀 그림', exact: true }).click()
       await expect(summary).toHaveText('검사: 모두 켬')
       await summary.click()
+      await pop.locator('.asset-checks-rules > summary').click()
       await pop.locator('label', { hasText: '색 덩어리' }).getByRole('checkbox').click()
       await expect(summary).toHaveText('검사: 색 덩어리 꺼 둠')
       await pop.getByRole('button', { name: '이 설정을 새 에셋 기본으로' }).click()
@@ -85,6 +86,7 @@ test('M20 V4: 꺼 둔 검사를 이름으로, 그 에셋에 있는 것만 센다
       await expect(pop).toContainText('라이브러리 기본: 이 에셋의 검사는 모두 켬')
       await shot(page, 'm20-11-scene-all-on')
       // Off on the 3D asset and saved as the default: 색 덩어리 stays in the asset and in the default.
+      await pop.locator('.asset-checks-rules > summary').click()
       await pop.locator('label', { hasText: '떨어진 점' }).getByRole('checkbox').click()
       await expect(summary).toHaveText('검사: 떨어진 점 꺼 둠')
       expect((await offIn(join(foxDir, 'check-settings.json'))).sort()).toEqual(['clusters', 'stray'])
@@ -140,6 +142,7 @@ test('M20 V4: 오래된 3D 에셋에서 기본으로 저장해도 픽셀 검사 
       const pixelColours = async (on: boolean): Promise<void> => {
         await openAssetNamed('픽셀 그림')
         await summary.click()
+        await pop.locator('.asset-checks-rules > summary').click()
         await pop.locator('label', { hasText: '색 덩어리' }).getByRole('checkbox').click()
         await expect(summary).toHaveText(on ? '검사: 모두 켬' : '검사: 색 덩어리 꺼 둠')
         await pop.getByRole('button', { name: '이 설정을 새 에셋 기본으로' }).click()

@@ -92,15 +92,19 @@ test('M37b: 폭포 템플릿으로 레이어 소품을 만들고 바탕 뒤 레�
     }
 
     // 템플릿 관리: 기본은 이름만 바꾸고 지우지 못하며, 되살리기로 돌아옵니다.
-    await button('템플릿 관리').click()
-    const manage = page.getByLabel('템플릿 관리')
+    const templateMore = page.locator('.prop-template-more > summary')
+    const manage = page.getByLabel('템플릿 관리', { exact: true })
+    await expect(manage).toBeHidden()
+    await templateMore.click()
+    await expect(manage).toBeVisible()
     await expect(manage.getByRole('button', { name: '지우기' })).toBeDisabled()
     await page.getByLabel('템플릿 이름').fill('바위 폭포')
     await manage.getByRole('button', { name: '이름 바꾸기' }).click()
     await expect(templates.getByRole('button', { name: /바위 폭포/ })).toBeVisible()
     await manage.getByRole('button', { name: '기본 템플릿 되살리기' }).click()
     for (const name of [/^폭포/, /^분수/, /^깃발/]) await expect(templates.getByRole('button', { name })).toBeVisible()
-    await button('템플릿 관리 접기').click()
+    await templateMore.click()
+    await expect(manage).toBeHidden()
     await shot(page, 'm37b-2-manage')
 
     await page.locator('#new-tool').selectOption('codex')

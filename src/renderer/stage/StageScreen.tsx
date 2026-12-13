@@ -72,8 +72,8 @@ import { usePixelGridPick } from './PixelGridPick'
 import { useStageChecks } from './useStageChecks'
 import { useFinishEditing } from './useFinishEditing'
 import { useRigActions } from './RigActions'
-import { CheckSettingsMenu, confirmOffWords, turnCheck, useCheckSettings } from './CheckSettings'
-import { rowOffKey, settingByKey } from '../../shared/checkSettings'
+import { CheckSettingsMenu, confirmOffWords, useCheckSettings } from './CheckSettings'
+import { settingByKey } from '../../shared/checkSettings'
 
 export interface StageScreenProps {
   root: string
@@ -280,25 +280,14 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     `${stage.def.id}:${stage.state}:${stage.versions.length}:${stage.draft?.documentHash ?? ''}`)
   const target = useMemo(() => ({ root, assetId, stageId: stage.def.id }), [root, assetId, stage.def.id])
   const stagePage = useRef<HTMLDivElement>(null)
-  // M19 검사 켜고 끄기: the asset's settings (asset line), a row just turned off (되돌리기), and 할 일 read again after a change.
+  // Read 할 일 again after the asset's check settings change.
   const [checksOpen, setChecksOpen] = useState(false)
   const [checksRevision, setChecksRevision] = useState(0)
   const checkSettings = useCheckSettings({ root, assetId }, 0)
-  const [checkUndo, setCheckUndo] = useState<{ key: string; label: string } | null>(null)
-  const [checkBusy, setCheckBusy] = useState(false)
   const todos = useCharacterTodos({ root, assetId, current: stage.def.id, runs, revision: checksRevision, enabled: traits.character })
   const checksChanged = (): void => {
     setChecksRevision((n) => n + 1)
     p.onGraphChanged()
-  }
-  const turnCheckRow = async (key: string, on: boolean): Promise<void> => {
-    setCheckBusy(true)
-    const r = await turnCheck({ root, assetId }, key, on).catch((e: unknown) => ({ ok: false as const, error: String(e) }))
-    setCheckBusy(false)
-    if (!r.ok) return p.setMessage(`검사 설정을 저장하지 못했습니다: ${r.error}`)
-    checkSettings.set(r.view)
-    setCheckUndo(on ? null : { key, label: settingByKey(key)?.label ?? key })
-    checksChanged()
   }
   // 3D (M9): 01–03 show the off-screen preview stored per settings; 04 and 05 show the rendered set.
   const scenePreviewWords = useScenePreview(target, scene && SCENE_EDITOR_STAGES.includes(stage.def.id) ? stage.scene?.settingsHash ?? null : null,
@@ -442,6 +431,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
   const compareVersionRow = compare?.kind === 'version' ? stage.versions.find((v) => v.version === compare.version) : undefined
   const comparePreview = compare?.kind === 'version' ? compareVersionRow?.preview ?? null : startedPreview
   const compareLabel = compare?.kind === 'version' ? `${latest && compare.version === latest.version ? '이전 판 · ' : ''}${compare.version}판` : refText(startedFrom, labels) ?? ''
+  const compareTargetLabel = `비교: ${stage.draft ? '작업본' : `${latest?.version ?? ''}판`}과 ${compareLabel.replace(/^이전 판 · /, '')}`
   const activeTile = stage.kindPanel?.tileCuts?.find(({ id }) => id === tileCut)
     ?? (stage.kindPanel?.panel === 'material' ? stage.kindPanel.tileCuts?.[0] : undefined)
   const selectTile = (cut: string): void => {
@@ -910,6 +900,8 @@ export function StageBody(p: BodyProps): React.JSX.Element {
   const pairOptional = !inReview && !upstreamShown && !(waiting && stripShown)
   const pairWanted = !pairOptional || compareOn || compareWith !== null
   const sameDraft = sameAsLatest && compare?.kind === 'version' && compare.version === latest?.version
+  const versionComparison = hasPair && pairWanted && !painting && !upstreamShown && !cleanupReview
+    && (stripShown || scenePlayer || pairOptional && !sameDraft) ? compare : null
   const singleModel = !upstreamShown && !inReview && !picking && !painting
     && (!ordinaryPair || !pairWanted || sameDraft && pairOptional) ? stage.model : undefined
   const singleOverlay = singleModel ? () => (
@@ -922,6 +914,11 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     key: 'changed-cells', cell: { x: 0, y: 0 }, label: null, strong: true, spans: diffSpans, outline: true
   } : null
   const pickMode = (next: CompareMode): void => {
+    if (pairOptional && pairWanted && mode === next) {
+      setCompareOn(false)
+      setCompareWith(null)
+      return
+    }
     setCompareMode(next)
     setCompareOn(true)
   }
@@ -1589,10 +1586,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
         {graph.finish && <FinishSetting root={root} assetId={assetId} view={graph.finish} onSaved={p.onGraphChanged} setMessage={p.setMessage} />}
         {graph.finish?.settings ? <FinishToggle /> : null}
         <CheckSettingsMenu target={{ root, assetId }} settings={checkSettings} open={checksOpen} onOpen={setChecksOpen}
-          outline={graph.outline !== undefined} onSaved={() => {
-            setCheckUndo(null)
-            checksChanged()
-          }} setMessage={p.setMessage} />
+          outline={graph.outline !== undefined} onSaved={checksChanged} setMessage={p.setMessage} />
         <span className="hint asset-export">
           내보내기: {scene ? '다른 에셋을 거쳐 보냄' : gameError ? '읽지 못함' : game ? (game.exported ? sendCount(game.exported.exportVersion)
             : game.includedIn?.length ? `${game.includedIn.join(' · ')} · 따로 안 보냄` : '아직 안 보냄') : '읽는 중'}
@@ -1676,26 +1670,11 @@ export function StageBody(p: BodyProps): React.JSX.Element {
             ) : (
               <>
                 {/* W66 리뷰 13: what is compared with what, before the buttons; kept in place when there is no pair. */}
-                <span className="hint" style={ordinaryPair && compare ? undefined : { visibility: 'hidden' }}>
-                  비교: {stage.draft ? '작업본' : `${latest?.version ?? ''}판`}과 {compareLabel.replace(/^이전 판 · /, '')}
+                <span className="hint pic-compare-target" title={compareTargetLabel} style={ordinaryPair && compare ? undefined : { visibility: 'hidden' }}>
+                  {compareTargetLabel}
                 </span>
-                <div className="seg" style={(stripShown || scenePlayer || stage.def.candidates) && !hasPair ? { visibility: 'hidden' } : undefined}>
-                  <button type="button" aria-pressed={hasPair && !pairWanted} onClick={() => { setCompareOn(false); setCompareWith(null) }} disabled={!hasPair || !pairOptional}>
-                    지금 그림
-                  </button>
-                  <button type="button" hidden={stripShown || scenePlayer} aria-pressed={pairWanted && mode === 'wipe'} onClick={() => pickMode('wipe')} disabled={!hasPair || splitOnly}>
-                    밀어 보기
-                  </button>
-                  <button type="button" aria-pressed={pairWanted && mode === 'split'} onClick={() => pickMode('split')} disabled={!hasPair}>
-                    나란히
-                  </button>
-                  {pixel02 ? <button type="button" aria-pressed={pairWanted && mode === '1x'} onClick={() => pickMode('1x')} disabled={!hasPair || splitOnly}>
-                    1배 나란히
-                  </button> : null}
-                  <button type="button" aria-pressed={pairWanted && mode === 'overlay'} onClick={() => pickMode('overlay')} disabled={!hasPair}>
-                    겹쳐 보기
-                  </button>
-                </div>
+                <CompareControls available={hasPair} active={pairWanted ? mode : null} splitOnly={splitOnly}
+                  hideWipe={stripShown || scenePlayer} pixel={pixel02} onPick={pickMode} />
                 <button type="button" className="btn btn-sm" disabled={!canMarkDiff || !pairWanted} aria-pressed={canMarkDiff && pairWanted && showDiff}
                   onClick={() => setShowDiff((on) => !on)}>다른 칸 보기</button>
                 <span className="hint">배경</span>
@@ -1727,7 +1706,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
             stage={stage}
             labels={p.labels}
             startedPreview={startedPreview}
-            compare={upstreamShown || cleanupReview ? null : compare}
+            activeCompare={versionComparison}
             onCompare={setCompareWith}
             locked={cleanupReview ? '정리 미리보기를 받아들이거나 버린 뒤에 판을 고를 수 있습니다.'
               : upstreamShown ? '앞 판 두 개를 비교하는 동안에는 판을 고를 수 없습니다' : null}
@@ -1780,14 +1759,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
               setFocusedCleanup(null)
               checks.select(checks.selected === id ? null : id)
               rig.clearPass()
-            }} recheck={recheck} off={{
-              keyOf: (check) => rowOffKey(stage.def.id, check),
-              onOff: (_check, key) => void turnCheckRow(key, false),
-              rows: stage.checksOff ?? [],
-              undo: checkUndo ? { label: checkUndo.label, onUndo: () => void turnCheckRow(checkUndo.key, true) } : null,
-              onSettings: () => setChecksOpen(true),
-              busy: checkBusy
-            }} />
+            }} recheck={recheck} onSettings={() => setChecksOpen(true)} />
           </div>
           {stage.kindPanel?.tileMotion ? (
             <TileMotionCard target={target} view={stage.kindPanel.tileMotion} draftHash={stage.draft?.documentHash} why={rigBusyWhy}
@@ -1834,15 +1806,16 @@ export function StageBody(p: BodyProps): React.JSX.Element {
           {reserveCleanCards || checks.zoomable ? <ZoomCard src={waiting && merged && !chosen ? merged : checks.preview ?? shownPreview} title={checks.zoom.title} text={checks.zoom.text} cell={checks.zoom.cell} placeholder={!checks.zoomable} /> : null}
           {batch.length ? <DesignBatchCard runs={batch} /> : null}
           {action}
+          <PastRuns runs={runs.filter((entry) => entry.target.stageId === stage.def.id && isEnded(entry)
+            && entry.task?.kind !== 'motionDraft' && entry.task?.kind !== 'check'
+            && entry.runId !== run?.runId && entry.runId !== stopped?.runId && !batch.some(({ runId }) => runId === entry.runId))} />
           {pictureSet ? (
             <section className="card">
-              <button type="button" className="btn" disabled>게임에 보내기</button>
               <p className="hint">그림 세트는 다른 에셋의 입력으로만 씁니다.</p>
             </section>
           ) : null}
           {scene && (traits.exportStage || traits.sceneMotion) ? (
             <section className="card">
-              <button type="button" className="btn" disabled>게임에 보내기</button>
               <p className="hint">{traits.sceneMotion ? '동작 단계의 동작은 라이브러리에 보관하며 게임에 보내지 않습니다. ' : ''}{SCENE_SEND_WHY}</p>
             </section>
           ) : null}
@@ -2098,11 +2071,60 @@ function partEditWords(counts: PartEditCounts | null | undefined): string {
   return `옮긴 칸 ${counts.moved.toLocaleString()}개 · 가려진 칸 ${counts.hidden.toLocaleString()}개 · 옮긴 점 ${counts.points.toLocaleString()}개`
 }
 
-function VersionStrip({ stage, labels, startedPreview, compare, onCompare, locked, confirmedAs, countCells = true, draftWords = null, draftChanges = '' }: {
+function PastRuns({ runs }: { runs: RunView[] }): React.JSX.Element | null {
+  if (!runs.length) return null
+  return (
+    <details className="card stage-history">
+      <summary>더 보기 <span className="hint">지난 실행 {runs.length}개</span></summary>
+      <ul>
+        {runs.map((entry) => (
+          <li key={entry.runId}>
+            실행 {entry.number} · {workerLabel(entry.worker)} · {entry.state === 'failed' ? '실패' : entry.state === 'canceled' ? '취소함' : '끝남'}
+            {entry.failure ? <p className="hint">{entry.failure.reason}{entry.failure.detail ? ` · ${entry.failure.detail}` : ''}</p> : null}
+          </li>
+        ))}
+      </ul>
+    </details>
+  )
+}
+
+function CompareControls({ available, active, splitOnly, hideWipe, pixel, onPick }: {
+  available: boolean
+  active: CompareMode | null
+  splitOnly: boolean
+  hideWipe: boolean
+  pixel: boolean
+  onPick: (mode: CompareMode) => void
+}): React.JSX.Element {
+  const [open, setOpen] = useState(false)
+  const menu = useRef<HTMLDetailsElement>(null)
+  const close = useCallback(() => setOpen(false), [])
+  usePopClose(available && open, menu, close)
+  const moreMode = active === 'split' ? '나란히' : active === '1x' ? '1배 나란히' : null
+  return (
+    <div className="seg" role="group" aria-label="비교 방식" style={{ visibility: available ? 'visible' : 'hidden' }}>
+      <button type="button" hidden={hideWipe} aria-pressed={active === 'wipe'} disabled={!available || splitOnly} onClick={() => onPick('wipe')}>
+        밀어 보기
+      </button>
+      <button type="button" aria-pressed={active === 'overlay'} disabled={!available} onClick={() => onPick('overlay')}>
+        겹쳐 보기
+      </button>
+      <details className="compare-more" ref={menu} open={available && open} onToggle={(e) => setOpen(e.currentTarget.open)}>
+        <summary className="btn btn-sm" data-active={moreMode !== null}>더 보기{moreMode ? ` · ${moreMode}` : ''}</summary>
+        <div className="stage-list-pop" role="group" aria-label="나란히 보기 방식">
+          <button type="button" aria-pressed={active === 'split'} disabled={!available} onClick={() => onPick('split')}>나란히</button>
+          {pixel ? <button type="button" aria-pressed={active === '1x'} disabled={!available || splitOnly} onClick={() => onPick('1x')}>1배 나란히</button> : null}
+        </div>
+      </details>
+    </div>
+  )
+}
+
+function VersionStrip({ stage, labels, startedPreview, activeCompare, onCompare, locked, confirmedAs, countCells = true, draftWords = null, draftChanges = '' }: {
   stage: StageView
   labels: Map<string, string>
   startedPreview: string | null
-  compare: CompareWith | null
+  activeCompare: CompareWith | null
   onCompare: (c: CompareWith) => void
   /** Why the version buttons are off now (another comparison is on screen), or null. */
   locked: string | null
@@ -2117,6 +2139,17 @@ function VersionStrip({ stage, labels, startedPreview, compare, onCompare, locke
   const state = confirmedAs ? `${confirmedAs}판으로 확정함` : '확정 전'
   const startedFrom = stage.draft?.startedFrom ?? null
   const fromOther = startedFrom && startedFrom.stageId !== stage.def.id ? startedFrom : null
+  const versions = [...stage.versions].reverse()
+  const [moreOpen, setMoreOpen] = useState(false)
+  const menu = useRef<HTMLDetailsElement>(null)
+  const close = useCallback(() => setMoreOpen(false), [])
+  usePopClose(moreOpen, menu, close)
+  const moreVersions = (cards: React.ReactNode, count: number): React.JSX.Element => (
+    <details className="versions-more" ref={menu} open={moreOpen} onToggle={(e) => setMoreOpen(e.currentTarget.open)}>
+      <summary className="btn btn-sm" aria-label={`더 보기: 확정한 판 ${count}개`}>더 보기</summary>
+      <div className="stage-list-pop" role="group" aria-label="지난 판">{cards}</div>
+    </details>
+  )
   if (stage.def.candidates) {
     const picked = stage.design?.candidates.find((c) => c.id === stage.design?.pickedId) ?? null
     return (
@@ -2134,7 +2167,34 @@ function VersionStrip({ stage, labels, startedPreview, compare, onCompare, locke
             ? `아직 확정한 판이 없습니다. 고른 시안을 확정하면 ${stage.def.label} 1판이 됩니다.`
             : `확정한 판 ${stage.versions.length}개 · 최신 ${stage.versions.at(-1)?.version}판`}
         </p>
+        {versions.length ? moreVersions(versions.map((v) => (
+          <div className="ver-card ver-static" key={v.version}>
+            <Mini src={v.preview} width={56} height={60} />
+            <span><strong>{v.version}판</strong><span className="ver-line">{formatDay(v.committedAt)} 확정</span></span>
+          </div>
+        )), versions.length) : null}
       </div>
+    )
+  }
+  const versionButton = (v: StageView['versions'][number]): React.JSX.Element => {
+    const on = activeCompare?.kind === 'version' && activeCompare.version === v.version
+    return (
+      <button key={v.version} type="button" className="ver-card" aria-pressed={on} disabled={locked !== null} title={locked ?? undefined} onClick={() => onCompare({ kind: 'version', version: v.version })}>
+        <Mini src={v.preview} width={56} height={60} />
+        <span>
+          <span className="strong">
+            {v.version}판
+            {on ? ' · 비교 중' : ''}
+          </span>
+          <span className="ver-line">{v.inputs[0] ? `${refText(v.inputs[0], labels)}에서 만듦` : '처음 판'}</span>
+          {v.confirmNote ? <span className="ver-line">확정 까닭 「{v.confirmNote.reason}」</span> : null}
+          <span className="ver-line" title={v.checksOff?.length ? `확정할 때 꺼 둔 검사: ${v.checksOff.map(({ label }) => label).join(', ')}` : undefined}>
+            {v.exported ? '게임에 보냄' : `${formatDay(v.committedAt)} 확정`}{v.outputChange === 'same-settings-rerender' ? ' · 설정 같음, 다시 렌더함' : ''}
+            {/* M19: the checks turned off when it was confirmed; the card keeps its height, so on the same line. */}
+            {v.checksOff?.length ? ` · 꺼 둔 검사 ${v.checksOff.slice(0, 2).map(({ label }) => label).join(', ')}${v.checksOff.length > 2 ? ` 외 ${v.checksOff.length - 2}개` : ''}` : ''}
+          </span>
+        </span>
+      </button>
     )
   }
   return (
@@ -2150,40 +2210,21 @@ function VersionStrip({ stage, labels, startedPreview, compare, onCompare, locke
           </span>
         </div>
       ) : null}
-      {[...stage.versions].reverse().slice(0, 3).map((v) => {
-        const on = compare?.kind === 'version' && compare.version === v.version
-        return (
-          <button key={v.version} type="button" className="ver-card" aria-pressed={on} disabled={locked !== null} title={locked ?? undefined} onClick={() => onCompare({ kind: 'version', version: v.version })}>
-            <Mini src={v.preview} width={56} height={60} />
-            <span>
-              <span className="strong">
-                {v.version}판
-                {on ? ' · 비교 중' : ''}
-              </span>
-              <span className="ver-line">{v.inputs[0] ? `${refText(v.inputs[0], labels)}에서 만듦` : '처음 판'}</span>
-              {v.confirmNote ? <span className="ver-line">확정 까닭 「{v.confirmNote.reason}」</span> : null}
-              <span className="ver-line" title={v.checksOff?.length ? `확정할 때 꺼 둔 검사: ${v.checksOff.map(({ label }) => label).join(', ')}` : undefined}>
-                {v.exported ? '게임에 보냄' : `${formatDay(v.committedAt)} 확정`}{v.outputChange === 'same-settings-rerender' ? ' · 설정 같음, 다시 렌더함' : ''}
-                {/* M19: the checks turned off when it was confirmed; the card keeps its height, so on the same line. */}
-                {v.checksOff?.length ? ` · 꺼 둔 검사 ${v.checksOff.slice(0, 2).map(({ label }) => label).join(', ')}${v.checksOff.length > 2 ? ` 외 ${v.checksOff.length - 2}개` : ''}` : ''}
-              </span>
-            </span>
-          </button>
-        )
-      })}
+      {versions.slice(0, 3).map(versionButton)}
       {fromOther ? (
-        <button type="button" className="ver-card" aria-pressed={compare?.kind === 'input'} disabled={locked !== null} title={locked ?? undefined} onClick={() => onCompare({ kind: 'input' })}>
+        <button type="button" className="ver-card" aria-pressed={activeCompare?.kind === 'input'} disabled={locked !== null} title={locked ?? undefined} onClick={() => onCompare({ kind: 'input' })}>
           <Mini src={startedPreview} width={56} height={60} />
           <span>
             <span className="strong">
               {refText(fromOther, labels)}
-              {compare?.kind === 'input' ? ' · 비교 중' : ''}
+              {activeCompare?.kind === 'input' ? ' · 비교 중' : ''}
             </span>
             <span className="ver-line">앞 단계의 판</span>
             <span className="ver-line">이 작업본이 시작한 판</span>
           </span>
         </button>
       ) : null}
+      {versions.length > 3 ? moreVersions(versions.slice(3).map(versionButton), versions.length - 3) : null}
       {stage.versions.length === 0 && !stage.draft ? <p className="hint">아직 확정한 판이 없습니다.</p> : null}
       {locked ? <p className="hint">{locked}</p> : null}
     </div>
@@ -2310,10 +2351,10 @@ function FinishSetting({ root, assetId, view, onSaved, setMessage }: {
   usePopClose(open, box, close)
   return (
     <details className="asset-finish" ref={box} open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
-      <summary>보낼 때 덧그리기: {finishWords(now)}</summary>
+      <summary className="btn btn-sm" aria-label="더 보기: 보낼 때 덧그리기" title="보낼 때 덧그리기">더 보기</summary>
       <div className="asset-finish-pop">
         <div className="pop-head">
-          <p className="strong">보낼 때 덧그리기</p>
+          <p className="strong">보낼 때 덧그리기 · {finishWords(now)}</p>
           <button type="button" className="btn btn-sm" onClick={close}>닫기</button>
         </div>
         <p className="hint">게임에 보내는 그림에 마지막으로 그립니다. 확정한 그림은 그대로 두고, 검사와 다시 짓기도 외곽선을 입히기 전 그림으로 합니다.</p>
