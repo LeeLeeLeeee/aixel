@@ -55,23 +55,25 @@ export function useMannequinViewport(events: { dragStart: () => void; drag: (sta
 
 /**
  * The 3D view panel: dragging an empty spot turns the view, a click picks the part under it, the wheel zooms. The
- * chosen angle's name and value sit beside its ring; the editor's own words go under the view.
+ * chosen angle's value sits beside its ring. Each editor can supply more context under the view.
  */
-export function MannequinViewport({ viewport, setOrbit, onPick, ring, label, note }: {
+export function MannequinViewport({ viewport, setOrbit, onPick, ring, label, note, tabIndex }: {
   viewport: Viewport
   setOrbit: Dispatch<SetStateAction<Orbit>>
   onPick: (part: string) => void
   /** Where the ring's words go (the ring's point on screen), and the words; null shows none. */
   ring: { at: { x: number; y: number }; text: string } | null
-  label: string
-  note: string
+  label?: string
+  note?: string
+  tabIndex?: number
 }): React.JSX.Element {
   const { live, liveBox, viewer, viewSize } = viewport
   const turn = useRef<{ x: number; y: number; moved: boolean } | null>(null)
   return (
     <div className="sc-live" ref={liveBox}>
-      <canvas ref={live} className="sc-live-canvas" aria-label="3D 모형 보기"
+      <canvas ref={live} className="sc-live-canvas" aria-label="3D 모형 보기" tabIndex={tabIndex}
         onPointerDown={(e) => {
+          if (tabIndex !== undefined) e.currentTarget.focus({ preventScroll: true })
           if (viewer.current?.onHandle()) return
           turn.current = { x: e.clientX, y: e.clientY, moved: false }
         }}
@@ -98,8 +100,8 @@ export function MannequinViewport({ viewport, setOrbit, onPick, ring, label, not
       {ring ? <span className="mq-ring-label" style={{ left: Math.max(4, Math.min(viewSize.width - 150, ring.at.x + 18)), top: Math.max(4, Math.min(viewSize.height - 28, ring.at.y - 26)) }}>
         {ring.text}
       </span> : null}
-      <span className="sc-view-label">{label}</span>
-      <span className="sc-view-note">{note}</span>
+      {label ? <span className="sc-view-label">{label}</span> : null}
+      {note ? <span className="sc-view-note">{note}</span> : null}
     </div>
   )
 }

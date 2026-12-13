@@ -6,10 +6,10 @@ import { Vector3 } from 'three'
 import { createLibrary } from '../../src/core/library'
 import { addLibraryMotion, openLibraryDoc } from '../../src/core/mannequinLibrary'
 import { registerBuiltinMethods } from '../../src/core/methods'
-import { motionPose } from '../../src/shared/bodyMotion'
+import { motionGround, motionPose } from '../../src/shared/bodyMotion'
 import { bodyMotionDefaults } from '../../src/shared/bodyMotionDefaults'
 import { DIRECTION_AZIMUTH } from '../../src/shared/mannequin'
-import { cameraFor, parentFrame, posedModel } from '../../src/shared/mannequinModel'
+import { angleFrame, cameraFor, parentFrame, posedModel } from '../../src/shared/mannequinModel'
 import { previewFit, type MotionDoc } from '../../src/shared/mannequinMotion'
 
 // M23 fix review: a handle drag in the 모형 동작 editor saves only the values the person moved. An axis left alone keeps
@@ -73,7 +73,10 @@ test('동작 손잡이 끌기는 끈 값만 저장한다', async () => {
         await page.locator('.mannequin-card').getByRole('button', { name, exact: true }).click()
         await expect(page.locator('.ed-crumb-dim')).toHaveText(name)
         await page.locator('.mq-part', { hasText: '몸 전체' }).click()
+        const more = page.getByRole('button', { name: '더 보기', exact: true })
+        await more.click()
         await page.getByRole('button', { name: '옮기기', exact: true }).click()
+        await more.click()
       }
       const xDrag = async (id: string) => {
         const at = await rootAt(id)
@@ -105,6 +108,83 @@ test('동작 손잡이 끌기는 끈 값만 저장한다', async () => {
       const after = await keyPose(swimId)
       expect.soft(Object.keys(after).filter((key) => !key.startsWith('root.')).sort()).toEqual(Object.keys(before).filter((key) => !key.startsWith('root.')).sort())
       for (const key of Object.keys(before)) if (!key.startsWith('root.')) expect.soft(after[key], key).toBe(before[key])
+    } finally {
+      await app.close()
+    }
+  } finally {
+    await rm(temp, { recursive: true, force: true })
+  }
+})
+
+test('동작 고리의 Esc는 끌기를 취소하고, 끌기를 마친 뒤에는 되돌릴 수 있다', async () => {
+  registerBuiltinMethods()
+  const temp = await mkdtemp(join(tmpdir(), 'aixel-motion-ring-'))
+  try {
+    const lib = await createLibrary(join(temp, 'lib'), '고리 시험')
+    const angleKey = 'arm_l_up.raise'
+    const motion: MotionDoc = {
+      kind: 'motion', name: '팔 돌리기', template: 'humanoid', templateVersion: 1,
+      cuts: [{ id: 'c1', label: '1', ms: 100 }, { id: 'c2', label: '2', ms: 100 }],
+      keys: { c1: { pose: { [angleKey]: -22.5 }, ease: 'linear' } },
+      loop: false, travel: 0, hit: null
+    }
+    const { id } = await addLibraryMotion(lib, 'ring', motion, false)
+    const savedAngle = async () => ((await openLibraryDoc(lib, 'motion', id)).document as MotionDoc).keys.c1.pose[angleKey]
+    const app = await electron.launch({ args: ['.', '--user-data-dir=' + join(temp, 'electron')], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
+    try {
+      const page = await app.firstWindow()
+      await page.setViewportSize({ width: 1280, height: 800 })
+      await page.getByRole('tab', { name: '몸 틀', exact: true }).click()
+      await page.locator('.mannequin-card').getByRole('button', { name: motion.name, exact: true }).click()
+      await page.locator('.mq-part', { hasText: '왼 위팔' }).click()
+      const label = page.locator('.mq-ring-label')
+      const undo = page.getByRole('button', { name: '되돌리기', exact: true })
+      await expect(label).toHaveText('-22.5°')
+
+      const fit = previewFit({ template: motion.template, templateVersion: motion.templateVersion }, { azimuth: 270, elevation: 0 })
+      const pose = motionPose(fit, motion, 0)
+      const joint = angleFrame({ ...fit, rest: pose }, posedModel(fit, pose, motionGround(motion)), pose, 'arm_l_up', 'raise')
+      const point = new Vector3(0, 0.16 * Math.cos(0.7), 0.16 * Math.sin(0.7)).applyMatrix4(joint)
+      const towardNegative = new Vector3(1, 0, 0).transformDirection(joint).cross(cameraFor(ORBIT).d).normalize()
+      const start = await screenOf(page, point)
+      const end = await screenOf(page, point.clone().addScaledVector(towardNegative, 0.18))
+      const moveRing = async () => {
+        await page.mouse.move(start.x, start.y)
+        await page.mouse.down()
+        await page.mouse.move(end.x, end.y, { steps: 8 })
+        await expect(label).not.toHaveText('-22.5°')
+      }
+
+      await moveRing()
+      await page.keyboard.press('Escape')
+      await expect(label).toHaveText('-22.5°')
+      await page.mouse.move(start.x, start.y, { steps: 4 })
+      await page.mouse.up()
+      await expect(undo).toBeDisabled()
+      await expect(label).toHaveText('-22.5°')
+      expect(await savedAngle()).toBe(-22.5)
+
+      await moveRing()
+      await page.mouse.up()
+      await expect.poll(savedAngle).toBeLessThan(-22.5)
+      await expect(undo).toBeEnabled()
+      const canvas = page.getByLabel('3D 모형 보기')
+      await expect(canvas).toBeFocused()
+      await page.evaluate(`document.activeElement.dispatchEvent(new KeyboardEvent('keydown', {
+        key: 'ㅋ', code: 'KeyZ', metaKey: true, bubbles: true, cancelable: true
+      }))`)
+      await expect.poll(savedAngle).toBe(-22.5)
+      await expect(undo).toBeDisabled()
+
+      const input = page.getByRole('spinbutton', { name: '앞으로 들기' })
+      await input.fill('-40')
+      await input.press('Enter')
+      await expect.poll(savedAngle).toBe(-40)
+      const second = page.getByRole('listitem', { name: '컷 2' })
+      await second.click()
+      await undo.click()
+      await expect.poll(savedAngle).toBe(-22.5)
+      await expect(second).toHaveAttribute('aria-pressed', 'true')
     } finally {
       await app.close()
     }
