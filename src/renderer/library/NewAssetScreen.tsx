@@ -35,7 +35,6 @@ import { buildTile, EMPTY_TILE, TileFields, tileKind } from './TileFields'
 import { nameFromRequest } from '../stage/words'
 import { useFocusCount, useProfileRefresh } from '../useFocus'
 import { SCENE_DIRECTIONS, SCENE_STAGES, type SceneDirectionId, type SceneView } from '../../shared/scene'
-import { SCENE_SEND_WHY } from '../../shared/sceneEditor'
 import { DIRECTION_WORDS } from '../scene/sceneValues'
 import type { PaletteListReply } from '../../shared/palettes'
 import { lastPaletteKey, paletteOptions, pickedPalette, propPaletteKey, type PaletteOption } from './paletteField'
@@ -68,7 +67,7 @@ const METHOD_HINTS: Record<(typeof METHODS)[number], string> = {
   픽셀: '픽셀은 정한 칸 수와 팔레트 색으로 그리는 도트 그림입니다. AI 시안을 칸에 맞춰 줄인 뒤 손질합니다.',
   '가져온 그림 세트': '가져온 그림 세트는 이미 있는 PNG 한 장이나 컷 폴더를 그대로 에셋으로 들여옵니다. AI 시안은 받지 않습니다.',
   '2D 그림': '2D 그림은 색과 투명도를 자유롭게 씁니다.',
-  '3D': '3D는 GLB 모델을 방향마다 렌더해, 픽셀 에셋이 시작할 그림으로 씁니다.'
+  '3D': '3D는 GLB 모델을 방향마다 렌더해, 픽셀 에셋이 시작할 그림으로 씁니다. 3D 렌더를 시작할 그림으로 골라 픽셀 에셋을 만든 뒤, 그 에셋에서 게임에 보냅니다.'
 }
 /** 4-2: the effect ways, each with what it makes. */
 const EFFECT_MODES: readonly (readonly [EffectMode, string, string])[] = [
@@ -820,7 +819,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
             </div>
             {/* 4-2: the picked method's words, then why each closed one is closed, in two lines kept so the sections below stay. */}
             {/* W67a 리뷰 2: the list row that said how a 3D render reaches the game is hidden under this screen; say it here. */}
-            <p className="hint">{METHOD_HINTS[method]}{method === '3D' ? ` ${SCENE_SEND_WHY}` : ''}</p>
+            <p className="hint">{METHOD_HINTS[method]}</p>
             <div className="new-method-off">
               {METHODS.map((m) => {
                 const off = m === '2D 그림' ? paintWhy : m === '3D' ? sceneWhy : null

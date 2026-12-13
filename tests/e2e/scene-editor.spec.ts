@@ -58,7 +58,7 @@ test('3D editor edits 01–03 in the pixel editor frame without moving its butto
       await button('3D').click()
       await expect(page.locator('#new-asset-why')).toHaveText('GLB 파일을 골라 주세요.')
       // W67a 리뷰 2: the new-asset screen itself says how a render reaches the game (the list row is hidden under it).
-      await expect(page.locator('.new-screen').getByText('3D 렌더는 픽셀이나 2D 에셋을 만들 때 시작할 그림으로 고른 뒤 그 에셋에서 게임에 보냅니다.', { exact: false })).toBeVisible()
+      await expect(page.locator('.new-screen').getByText('3D 렌더를 시작할 그림으로 골라 픽셀 에셋을 만든 뒤, 그 에셋에서 게임에 보냅니다.', { exact: false })).toBeVisible()
       await button('그만두기').click()
 
       await button('블록 캐릭터').click()
