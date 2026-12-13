@@ -58,8 +58,8 @@ const seenUnderlays = new Set<string>()
 const RIG_TOOLS: { id: RigTool; label: string; d: string; hint: string; stages: EditorRig['stage'][] }[] = [
   { id: 'part', label: '부위 고르기', d: 'M4 3 L15 10 L10 11 L7.5 16 Z', hint: '부위 고르기 · 누른 칸을 보이는 부위를 고름', stages: ['joints', 'parts', 'directions', 'motion', 'other'] },
   { id: 'joint', label: '관절', d: 'M5 15 L10 10 L15 5 M10 10 m-2 0 a2 2 0 1 0 4 0 a2 2 0 1 0 -4 0', hint: '관절 · 관절 점 가까이를 눌러 새 자리로 끌어 놓음', stages: ['joints'] },
-  { id: 'anchor', label: '붙는 점', d: 'M10 3 V17 M3 10 H17 M10 10 m-2.5 0 a2.5 2.5 0 1 0 5 0 a2.5 2.5 0 1 0 -5 0', hint: '붙는 점 · 누른 칸이 고른 부위가 부모에 붙는 자리가 됨', stages: ['parts'] },
-  { id: 'pivot', label: '도는 점', d: 'M4 4 H16 V16 H4 Z M10 7 V13 M7 10 H13', hint: '도는 점 · 누른 칸이 고른 부위가 도는 자리가 됨', stages: ['parts'] },
+  { id: 'anchor', label: '붙는 점', d: 'M10 3 V17 M3 10 H17 M10 10 m-2.5 0 a2.5 2.5 0 1 0 5 0 a2.5 2.5 0 1 0 -5 0', hint: '붙는 점 · 누른 칸이 고른 부위가 부모에 붙는 자리가 됨, 도는 점을 나누지 않았으면 함께', stages: ['parts'] },
+  { id: 'pivot', label: '도는 점', d: 'M4 4 H16 V16 H4 Z M10 7 V13 M7 10 H13', hint: '도는 점 · 누른 칸이 고른 부위가 도는 자리가 됨, 붙는 점과 같은 칸이면 나눠서', stages: ['parts'] },
   { id: 'move', label: '칸 옮기기', d: 'M3 3 H8 V8 H3 Z M12 12 H17 V17 H12 Z M8 8 L12 12 M12 9 V12 H9', hint: '칸 옮기기 · 끈 칸을 고른 부위로 넘김, 합친 그림은 그대로', stages: ['parts'] }
 ]
 
@@ -329,7 +329,7 @@ export function Editor({
     if (!activeId || !view.layers.some((l) => l.id === activeId)) setActiveId(view.rig ? view.rig.layerId : firstEditable(view))
     if (color === null) setColor(view.palette[0] ?? null)
   }, [view, activeId, color])
-  const { rig, part, setPartId, boneId, setBoneId, rangeMode, setRange, rangeStrength, setRangeStrength, pointView, setPointView,
+  const { rig, part, setPartId, boneId, setBoneId, joined, splitPivot, joinPivot, rangeMode, setRange, rangeStrength, setRangeStrength, pointView, setPointView,
     orderScope, setOrderScope, jointDrag, onRigCell } = useRigTools({ view, zoom, flip, act, setNote, initialPartId: hiddenPartId })
   const partToolWhy = rig?.parts.length === 0 ? '부위는 부위 단계에서 생깁니다' : null
   // A ticked cut that was deleted (or undone away) is no longer ticked.
@@ -880,9 +880,9 @@ export function Editor({
     const others = pointView
       ? rig.parts.filter((p) => p.id !== part?.id).map((p) => ({ ...p.anchor, strong: false, label: null })) : []
     if (!part?.placed || !rigActive) return others
-    const same = part.pivot.x === part.anchor.x && part.pivot.y === part.anchor.y
-    const own = [{ ...part.anchor, strong: true, label: same ? '붙는 점 · 도는 점' : '붙는 점' }]
-    if (!same) own.push({ ...part.pivot, strong: true, label: '도는 점' })
+    // W70b 붙는 점 하나로: a joined point is one 붙는 점; a split one shows its 도는 점 too, even on the same cell.
+    const own = [{ ...part.anchor, strong: true, label: '붙는 점' }]
+    if (!joined(part)) own.push({ ...part.pivot, strong: true, label: '도는 점' })
     return [...others, ...own]
   })()
   const regionActions: RegionAction[] = [
@@ -1176,7 +1176,7 @@ export function Editor({
                 overlay={played ? null : <>
                   {rig?.stage === 'joints' && points.length ? <JointBones joints={rig.joints} drag={jointDrag} width={view.width} height={view.height} zoom={zoom} flip={flip} /> : null}
                   {/* W70b 37번: the handles show with the part tools only, so a stroke of the pencil is never under them. */}
-                  {rig && (rig.stage === 'parts' || rig.stage === 'motion') && rigActive && part && rigTools.some((t) => t.id === tool) ? <RigHandles rig={rig} part={part} bone={boneId} frameId={view.frameId} width={view.width} height={view.height} zoom={zoom} flip={flip} act={act} onNote={(text) => setNote({ text, refused: false })} /> : null}
+                  {rig && (rig.stage === 'parts' || rig.stage === 'motion') && rigActive && part && rigTools.some((t) => t.id === tool) ? <RigHandles rig={rig} part={part} joined={joined(part)} bone={boneId} frameId={view.frameId} width={view.width} height={view.height} zoom={zoom} flip={flip} act={act} onNote={(text) => setNote({ text, refused: false })} /> : null}
                   {selection && !draggingArea && !selecting && !finishOpen && !dither ? <RegionBar sel={selection} zoom={zoom} flip={flip} width={view.width} height={view.height} cells={composite} actions={regionActions} /> : null}
                   {rig && (rig.stage === 'parts' || rig.stage === 'motion') ? <RigLayers parts={rig.parts} width={view.width} height={view.height} zoom={zoom} flip={flip} selected={part?.id ?? null}
                     blocked={draggingArea || selecting || !!pop || finishOpen}
@@ -1377,6 +1377,7 @@ export function Editor({
             <RigPanel
               rig={rig}
               range={{ mode: rangeMode, setMode: setRange, strength: rangeStrength, setStrength: setRangeStrength }}
+              points={part ? { joined: joined(part), onSplit: () => splitPivot(part.id), onJoin: () => joinPivot(part) } : null}
               frameId={view.frameId}
               selected={part}
               onHoverPart={setHoverPart}

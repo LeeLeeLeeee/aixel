@@ -36,7 +36,7 @@ it('previews the hovered and focused part without changing the chosen part', () 
     },
     frameId: 'f1', selected: null, onSelect, onHoverPart, onFocusPart, rigActive: true, bone: null, onBone: vi.fn(),
     turn: { images: null, text: null }, paintColor: null, scope: 'frame', onScope: vi.fn(), orderChanged: false, act: vi.fn(), onNote: vi.fn(),
-    range: { mode: 'part', setMode: vi.fn(), strength: 50, setStrength: vi.fn() }
+    range: { mode: 'part', setMode: vi.fn(), strength: 50, setStrength: vi.fn() }, points: null
   })
   const [row] = rows(panel)
   row.onMouseEnter?.()
@@ -61,7 +61,7 @@ it('동작의 기준 자세에 두 점의 표시와 끌기 손잡이를 함께 �
     },
     frameId: 'f1', selected: hand, onSelect: vi.fn(), onHoverPart: vi.fn(), onFocusPart: vi.fn(), rigActive: true, bone: null, onBone: vi.fn(),
     turn: { images: null, text: null }, paintColor: null, scope: 'frame', onScope: vi.fn(), orderChanged: false, act: vi.fn(), onNote: vi.fn(),
-    range: { mode: 'part', setMode: vi.fn(), strength: 50, setStrength: vi.fn() }
+    range: { mode: 'part', setMode: vi.fn(), strength: 50, setStrength: vi.fn() }, points: null
   })
   const markup = renderToStaticMarkup(panel)
   expect(markup).toContain('alt="기준 자세"')

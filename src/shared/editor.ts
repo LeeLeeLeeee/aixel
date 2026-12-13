@@ -205,7 +205,9 @@ export type EditorAction =
   | { type: 'setLayerVisible'; layerId: string; visible: boolean }
   | { type: 'moveLayer'; layerId: string; delta: 1 | -1 }
   | { type: 'addLayer'; kind: 'pixel' | 'fx'; name: string }
-  | { type: 'rigPoint'; partId: string; which: 'anchor' | 'pivot'; before: { x: number; y: number }; after: { x: number; y: number } }
+  /** W70b 붙는 점 하나로: `both` moves a joined point (anchor and pivot on one cell); `join` puts the pivot back on the
+   * anchor (「도는 점 합치기」). */
+  | { type: 'rigPoint'; partId: string; which: 'anchor' | 'pivot' | 'both'; before: { x: number; y: number }; after: { x: number; y: number }; join?: true }
   | { type: 'rigOrder'; partId: string; before: number; after: number }
   | { type: 'rigReorder'; frameId: string; partId: string; to: number; scope: 'frame' | 'all' }
   | { type: 'rigResetOrder'; frameId: string }

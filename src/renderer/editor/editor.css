@@ -1934,3 +1934,11 @@
   white-space: nowrap;
   pointer-events: none;
 }
+/* W70b 붙는 점 하나로: 도는 점 나누기 / 합치기 under the chosen part's points. */
+.ed-rig-points {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 4px 0 0;
+}

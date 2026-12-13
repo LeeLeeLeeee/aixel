@@ -79,28 +79,34 @@ const seen = (page: Page, x: number, y: number): Promise<number[]> => page.locat
 
 const near = (got: number[], want: number[]): boolean => got.length === want.length && got.every((c, i) => Math.abs(c - want[i]) <= 2)
 
+/** The 네발 picture as a library with a 06 부위 draft, in a temp folder. */
+async function partsLibrary(temp: string) {
+  const lib = await createLibrary(join(temp, 'lib'), '시험')
+  const png = join(temp, 'base.png')
+  const picture = blankImage(W, H)
+  const colors: Record<string, string> = { '1': DARK, '2': RED, '3': LIGHT }
+  for (const { at, rows: lines } of Object.values(PARTS)) {
+    lines.forEach((line, y) => [...line].forEach((c, x) => { if (colors[c]) setPixel(picture, at[0] + x, at[1] + y, colors[c]) }))
+  }
+  await writeFile(png, encodePng(picture))
+  const { assetId } = await importPicture(lib, png, { name: '네발 시험', palette: [DARK, RED, LIGHT] })
+  const meta = join(lib.root, 'assets', assetId, 'meta.json')
+  await writeFile(meta, JSON.stringify({ ...JSON.parse(await readFile(meta, 'utf8')), partRig: 'quadruped' }))
+  const asset = await openAsset(lib, assetId)
+  const { layer } = await readRigFolder({ rig: rigJson(), parts: PARTS }, { blobs: asset.blobs }, { layerId: 'rig', frameId: 'f1' })
+  const base = { schemaVersion: PIXEL_SCHEMA_VERSION, width: W, height: H, palette: [DARK, RED, LIGHT], frames: [{ id: 'f1', durationMs: 100 }], tags: [] }
+  const parts = new StageStore<PixelDocument>(asset, '06-parts')
+  await parts.createDraft({ ...base, layers: [layer] } as PixelDocument, 'tool:test')
+  return { lib, layer, parts }
+}
+
 test('W70b 부위 범위 보기: 부위를 바꾸면 지금 부위 줄과 부위 색 범위가 바뀐다', async () => {
   test.setTimeout(120_000)
   registerBuiltinMethods()
   const temp = await mkdtemp(join(tmpdir(), 'aixel-w70b-range-'))
   const shots = process.env.AIXEL_E2E_SHOTS
   try {
-    const lib = await createLibrary(join(temp, 'lib'), '시험')
-    const png = join(temp, 'base.png')
-    const picture = blankImage(W, H)
-    const colors: Record<string, string> = { '1': DARK, '2': RED, '3': LIGHT }
-    for (const { at, rows: lines } of Object.values(PARTS)) {
-      lines.forEach((line, y) => [...line].forEach((c, x) => { if (colors[c]) setPixel(picture, at[0] + x, at[1] + y, colors[c]) }))
-    }
-    await writeFile(png, encodePng(picture))
-    const { assetId } = await importPicture(lib, png, { name: '네발 시험', palette: [DARK, RED, LIGHT] })
-    const meta = join(lib.root, 'assets', assetId, 'meta.json')
-    await writeFile(meta, JSON.stringify({ ...JSON.parse(await readFile(meta, 'utf8')), partRig: 'quadruped' }))
-    const asset = await openAsset(lib, assetId)
-    const { layer } = await readRigFolder({ rig: rigJson(), parts: PARTS }, { blobs: asset.blobs }, { layerId: 'rig', frameId: 'f1' })
-    const base = { schemaVersion: PIXEL_SCHEMA_VERSION, width: W, height: H, palette: [DARK, RED, LIGHT], frames: [{ id: 'f1', durationMs: 100 }], tags: [] }
-    const parts = new StageStore<PixelDocument>(asset, '06-parts')
-    await parts.createDraft({ ...base, layers: [layer] } as PixelDocument, 'tool:test')
+    const { lib, layer } = await partsLibrary(temp)
     const colorOf = (id: string): string => guideColor(layer.parts.findIndex((p) => p.id === id), layer.parts.length)
 
     const userData = join(temp, 'user')
@@ -166,6 +172,72 @@ test('W70b 부위 범위 보기: 부위를 바꾸면 지금 부위 줄과 부위
       await button('끔').click()
       await expect.poll(() => seen(page, 12, 10)).toEqual([...rgb(DARK), 255])
       await expect(line).toHaveText('지금 부위: 왼 뒷다리 허벅지 · 보이는 칸 8 · 가려진 칸 4')
+    } finally {
+      await app.close()
+    }
+  } finally {
+    await rm(temp, { recursive: true, force: true })
+  }
+})
+
+test('W70b 붙는 점 하나로: 같은 칸이면 손잡이 하나로 함께, 나누면 따로, 합치면 다시 같은 칸', async () => {
+  test.setTimeout(120_000)
+  registerBuiltinMethods()
+  const temp = await mkdtemp(join(tmpdir(), 'aixel-w70b-joined-'))
+  try {
+    const { lib, parts } = await partsLibrary(temp)
+    const points = async (id: string) => {
+      const rig = (await parts.readDraft()).document.layers.find((l) => l.kind === 'rig-part')
+      const part = rig?.kind === 'rig-part' ? rig.parts.find((p) => p.id === id) : undefined
+      return { anchor: part?.anchor, pivot: part?.pivot }
+    }
+    const start = await points('fl_l_up')
+    expect(start.anchor).toEqual(start.pivot)
+    const userData = join(temp, 'user')
+    await mkdir(userData)
+    const app = await electron.launch({ args: ['.', `--user-data-dir=${userData}`], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
+    try {
+      const page = await app.firstWindow()
+      page.setDefaultTimeout(8000)
+      await page.setViewportSize({ width: 1440, height: 900 })
+      const button = (name: string) => page.getByRole('button', { name, exact: true })
+      await button('네발 시험').click()
+      await page.getByRole('button', { name: /^(?!동작 · ).*부위/ }).first().click()
+      await page.getByRole('button', { name: /^(직접 고치기|편집기에서 손질)$/ }).first().click()
+      await expect(page.locator('h1:visible')).toContainText('편집기')
+      await page.locator('.ed-rig-row').filter({ has: page.getByText('왼 앞다리 위', { exact: true }) }).click()
+      const handles = page.locator('.ed-rig-handles:not(.ed-rig-reference *)').first()
+      const anchor = handles.getByRole('button', { name: '왼 앞다리 위 붙는 점 끌기' })
+      const pivot = handles.getByRole('button', { name: '왼 앞다리 위 도는 점 끌기' })
+      await expect(anchor).toBeVisible()
+      await expect(pivot).toHaveCount(0)
+      const zoom = Number.parseInt(await page.locator('.ed-zoom span').innerText(), 10)
+      const drag = async (handle: typeof anchor, dx: number, dy: number): Promise<void> => {
+        const box = await handle.boundingBox()
+        if (!box) throw new Error('손잡이가 보이지 않습니다')
+        const x = box.x + box.width / 2, y = box.y + box.height / 2
+        await page.mouse.move(x, y)
+        await page.mouse.down()
+        await page.mouse.move(x + dx * zoom, y + dy * zoom, { steps: 4 })
+        await page.mouse.up()
+      }
+      // 합친 손잡이를 끌면 붙는 점과 도는 점이 함께.
+      await drag(anchor, 0, 1)
+      const moved = { x: start.anchor!.x, y: start.anchor!.y + 1 }
+      await expect.poll(() => points('fl_l_up')).toEqual({ anchor: moved, pivot: moved })
+
+      // 도는 점 나누기: 도는 점 손잡이가 따로 생기고, 끌면 도는 점만.
+      await button('도는 점 나누기').click()
+      await expect(pivot).toBeVisible()
+      await drag(pivot, 1, 0)
+      await expect.poll(() => points('fl_l_up')).toEqual({ anchor: moved, pivot: { x: moved.x + 1, y: moved.y } })
+      await expect(page.locator('.ed-rig-facts dt', { hasText: '도는 점' })).toBeVisible()
+
+      // 도는 점 합치기: 다시 같은 칸, 손잡이 하나.
+      await button('도는 점 합치기').click()
+      await expect.poll(() => points('fl_l_up')).toEqual({ anchor: moved, pivot: moved })
+      await expect(pivot).toHaveCount(0)
+      await expect(button('도는 점 나누기')).toBeVisible()
     } finally {
       await app.close()
     }

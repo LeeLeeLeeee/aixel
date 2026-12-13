@@ -133,9 +133,32 @@ function markRebuild(layer: RigPartLayer, parts: Set<string>): RigPartLayer {
  */
 export function setPartPoint(doc: PixelDocument, layerId: string, partId: string, which: 'anchor' | 'pivot', edit: { before: Point; after: Point; keepDrawn?: boolean }): EditChange[] {
   const { index, layer } = rigLayerAt(doc, layerId)
+  if (samePoint(edit.before, edit.after)) {
+    movedPoint(layer, partId, which, edit)
+    return []
+  }
+  return layerChange(doc, index, movedPoint(layer, partId, which, edit))
+}
+
+/**
+ * W70b 붙는 점 하나로: a part whose pivot sits on its anchor shows one point; moving it moves both in one edit. The
+ * anchor moves first (which can carry the pivot along with the drawing), then the pivot goes to the same cell.
+ */
+export function setPartJoinedPoint(doc: PixelDocument, layerId: string, partId: string, edit: { before: Point; after: Point; keepDrawn?: boolean }): EditChange[] {
+  const { index, layer } = rigLayerAt(doc, layerId)
+  const part = partOf(layer, partId)
+  if (!samePoint(part.pivot, part.anchor)) throw new Error(`부위 ${part.name}의 도는 점이 붙는 점과 달라 함께 옮길 수 없습니다`)
+  if (samePoint(edit.before, edit.after)) return []
+  const anchored = movedPoint(layer, partId, 'anchor', edit)
+  const pivot = partOf(anchored, partId).pivot
+  const both = samePoint(pivot, edit.after) ? anchored : movedPoint(anchored, partId, 'pivot', { before: pivot, after: edit.after })
+  return layerChange(doc, index, both)
+}
+
+function movedPoint(layer: RigPartLayer, partId: string, which: 'anchor' | 'pivot', edit: { before: Point; after: Point; keepDrawn?: boolean }): RigPartLayer {
   const part = partOf(layer, partId)
   if (!samePoint(part[which], edit.before)) throw new Error(`부위 ${part.name}의 지금 ${which === 'anchor' ? '앵커가' : '기준점이'} before와 다릅니다 (지금 ${part[which].x}, ${part[which].y})`)
-  if (samePoint(edit.before, edit.after)) return []
+  if (samePoint(edit.before, edit.after)) return layer
   const d = { x: edit.after.x - edit.before.x, y: edit.after.y - edit.before.y }
   const owners = which === 'anchor' ? new Set(part.parent ? [part.parent] : []) : new Set([partId])
   const shapes = layer.shapes.map((s) => {
@@ -149,7 +172,7 @@ export function setPartPoint(doc: PixelDocument, layerId: string, partId: string
   const parts = layer.parts.map((p) => (p.id === partId ? { ...p, [which]: { ...edit.after } } : p))
   const placed = placeRelative({ ...layer, parts, shapes })
   const next = which === 'anchor' ? followHang(layer, placed, partId, d, edit.keepDrawn === true) : placed
-  return layerChange(doc, index, markRebuild(next, withChildren(layer, partId)))
+  return markRebuild(next, withChildren(layer, partId))
 }
 
 /**

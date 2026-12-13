@@ -29,6 +29,8 @@ interface Props {
   onNote: (text: string) => void
   /** W70b 부위 범위 보기: 끔, 고른 부위, 부위 색 모두 보기, and how strong the colour is. */
   range: { mode: RangeMode; setMode: (mode: RangeMode) => void; strength: number; setStrength: (value: number) => void }
+  /** W70b 붙는 점 하나로: whether the chosen part's two points are one handle, and the buttons that split and join them. */
+  points: { joined: boolean; onSplit: () => void; onJoin: () => void } | null
 }
 
 const RANGE_WORDS: { mode: RangeMode; text: string }[] = [
@@ -135,6 +137,7 @@ export function RigPanel(props: Props): React.JSX.Element {
 function PartMain(props: Props & { part: EditorRigPart }): React.JSX.Element {
   const { rig, part, act } = props
   const pivot = usualPivot(part.id)
+  const joined = props.points?.joined ?? false
   const reference = rig.reference
   const zoom = reference && reference.width <= 64 ? 2 : 1
   return (
@@ -148,13 +151,23 @@ function PartMain(props: Props & { part: EditorRigPart }): React.JSX.Element {
         <dt>부모</dt>
         <dd>{part.parentName ?? '없음 · 맨 위 부위'}</dd>
         <dt>붙는 점</dt>
-        <dd>({part.anchor.x}, {part.anchor.y}) <span className="dim-text">{part.parentName ? '부모에 붙는 자리' : '맨 위 부위의 자리'}</span></dd>
-        <dt>도는 점</dt>
-        <dd>({part.pivot.x}, {part.pivot.y}) <span className="dim-text">{pivot ? `보통 ${pivot} 칸` : part.parentName ? '이 부위가 도는 자리' : '몸 전체가 도는 자리'}</span></dd>
+        <dd>({part.anchor.x}, {part.anchor.y}) <span className="dim-text">{part.parentName ? '부모에 붙는 자리' : '맨 위 부위의 자리'}{joined ? ' · 도는 점도 여기' : ''}</span></dd>
+        {joined ? null : <>
+          <dt>도는 점</dt>
+          <dd>({part.pivot.x}, {part.pivot.y}) <span className="dim-text">{pivot ? `보통 ${pivot} 칸` : part.parentName ? '이 부위가 도는 자리' : '몸 전체가 도는 자리'}</span></dd>
+        </>}
       </dl>
+      {props.points ? <p className="ed-rig-points">
+        {joined
+          ? <button type="button" className="ed-btn-sm" onClick={props.points.onSplit}>도는 점 나누기</button>
+          : <button type="button" className="ed-btn-sm" onClick={props.points.onJoin}>도는 점 합치기</button>}
+        <span className="dim-text">{joined
+          ? '붙는 점 하나로 붙고 돕니다. 도는 자리를 따로 정할 때만 나눕니다'
+          : '이 부위만 도는 점이 따로 있습니다. 합치면 도는 점이 붙는 점 자리로 갑니다'}</span>
+      </p> : null}
       <div className="ed-turn-side">
         <TurnRow state={props.turn} boxW={84} label="고른 부위 돌려 보기" />
-        <p className="dim-text ed-layer-why">돌렸을 때 이음새가 벌어지면 도는 점을 관절 쪽으로 옮깁니다</p>
+        <p className="dim-text ed-layer-why">{joined ? '돌렸을 때 이음새가 벌어지면 「도는 점 나누기」 뒤 도는 점을 관절 쪽으로 옮깁니다' : '돌렸을 때 이음새가 벌어지면 도는 점을 관절 쪽으로 옮깁니다'}</p>
       </div>
       {(rig.stage === 'parts' || rig.stage === 'motion') ? <dl className="ed-rig-facts">
           <dt>이 컷 순서</dt>
@@ -171,12 +184,14 @@ function PartMain(props: Props & { part: EditorRigPart }): React.JSX.Element {
           <div className="ed-rig-reference-scroll">
             <div className="ed-rig-reference-image">
               <img src={reference.png} alt="기준 자세" width={reference.width * zoom} height={reference.height * zoom} />
-              <RigHandles key={part.id} reference rig={rig} part={part} bone={null} frameId={props.frameId}
+              <RigHandles key={part.id} reference rig={rig} part={part} joined={joined} bone={null} frameId={props.frameId}
                 width={reference.width} height={reference.height} zoom={zoom} flip={false} act={act} onNote={props.onNote} />
             </div>
           </div>
         </figure>
-      ) : <p className="dim-text ed-layer-why">선택 도구에서는 점이 움직이지 않습니다. 붙는 점이나 도는 점 도구로 바꿔 그림에서 옮깁니다</p>}
+      ) : <p className="dim-text ed-layer-why">{joined
+        ? '선택 도구에서는 점이 움직이지 않습니다. 붙는 점 도구로 바꿔 그림에서 옮기면 도는 점도 함께 옮겨집니다'
+        : '선택 도구에서는 점이 움직이지 않습니다. 붙는 점이나 도는 점 도구로 바꿔 그림에서 옮깁니다'}</p>}
       </fieldset>
     </section>
   )

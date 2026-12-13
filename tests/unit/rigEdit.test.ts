@@ -556,3 +556,32 @@ describe('W70b rebuild every marked cut, and 이 컷 되돌리기 before any ver
     expect(view.restoreWhy).toBe('이 컷의 칸과 시간이 지은 그대로입니다')
   })
 })
+
+describe('W70b 붙는 점 하나로: one point while anchor and pivot share a cell', () => {
+  const pointsOf = async (stage: StageStore<PixelDocument>) => {
+    const arm = (await rigLayer(stage)).parts.find((p) => p.id === 'arm_near_up')
+    return { anchor: arm?.anchor, pivot: arm?.pivot }
+  }
+
+  it('moves both points with the joined handle, keeps them apart after a split, and joins them again', async () => {
+    const { lib, assetId, stage } = await rigAsset('06-parts', 'biped')
+    const session = await EditorSession.open(lib.root, assetId, '06-parts')
+    expect(await pointsOf(stage)).toEqual({ anchor: { x: 2, y: 2 }, pivot: { x: 2, y: 2 } })
+
+    await session.act({ type: 'rigPoint', partId: 'arm_near_up', which: 'both', before: { x: 2, y: 2 }, after: { x: 2, y: 3 } })
+    expect(await pointsOf(stage)).toEqual({ anchor: { x: 2, y: 3 }, pivot: { x: 2, y: 3 } })
+    expect((await session.view()).history[0].reason).toBe('가까운 위팔 붙는 점(도는 점 함께) (2, 2)에서 (2, 3)로 옮김')
+    await session.undo()
+    expect(await pointsOf(stage)).toEqual({ anchor: { x: 2, y: 2 }, pivot: { x: 2, y: 2 } })
+
+    // 도는 점 나누기 then moving the pivot: only the pivot moves.
+    await session.act({ type: 'rigPoint', partId: 'arm_near_up', which: 'pivot', before: { x: 2, y: 2 }, after: { x: 3, y: 2 } })
+    expect(await pointsOf(stage)).toEqual({ anchor: { x: 2, y: 2 }, pivot: { x: 3, y: 2 } })
+    await expect(session.act({ type: 'rigPoint', partId: 'arm_near_up', which: 'both', before: { x: 2, y: 2 }, after: { x: 2, y: 3 } })).rejects.toThrow(/함께 옮길 수 없습니다/)
+
+    // 도는 점 합치기: the pivot goes back onto the anchor, as one edit.
+    await session.act({ type: 'rigPoint', partId: 'arm_near_up', which: 'pivot', before: { x: 3, y: 2 }, after: { x: 2, y: 2 }, join: true })
+    expect(await pointsOf(stage)).toEqual({ anchor: { x: 2, y: 2 }, pivot: { x: 2, y: 2 } })
+    expect((await session.view()).history[0].reason).toBe('가까운 위팔 도는 점을 붙는 점에 합침')
+  })
+})

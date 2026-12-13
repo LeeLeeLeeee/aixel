@@ -190,7 +190,8 @@ test('U5: 관절 뼈 선과 이름, 부위 검사와 몸 틀의 부위 이름, �
       await page.locator('.ed-rig-row').filter({ has: page.getByText('왼 앞다리 위', { exact: true }) }).click()
       const facts = page.locator('.ed-rig-facts').first()
       await expect(facts).toBeVisible()
-      for (const [i, word] of ['부모', '붙는 점', '도는 점', '이 컷 순서'].entries()) {
+      // W70b 붙는 점 하나로: this part's pivot shares the anchor's cell, so 붙는 점 is one row (도는 점 나누기 adds the other).
+      for (const [i, word] of ['부모', '붙는 점', '이 컷 순서'].entries()) {
         // W66c: the 「돌려 보기」 row splits the facts into two lists; read the rows of the whole section.
         const row = page.getByRole('region', { name: '고른 부위' }).locator('.ed-rig-facts dt').nth(i)
         await expect.soft(row).toHaveText(word)

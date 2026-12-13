@@ -99,7 +99,7 @@ describe('W70b 부위 범위 보기: the part list', () => {
     const markup = renderToStaticMarkup(createElement(RigPanel, {
       rig: rig('parts'), frameId: 'f1', selected: arm, onSelect: vi.fn(), onHoverPart: vi.fn(), onFocusPart: vi.fn(), rigActive: true, bone: null,
       onBone: vi.fn(), turn: { images: null, text: null }, paintColor: null, scope: 'frame', onScope: vi.fn(), orderChanged: false, act: vi.fn(),
-      onNote: vi.fn(), range: { mode: 'all', setMode: vi.fn(), strength: 50, setStrength: vi.fn() }
+      onNote: vi.fn(), range: { mode: 'all', setMode: vi.fn(), strength: 50, setStrength: vi.fn() }, points: null
     }))
     expect(markup).toContain(`class="ed-rig-dot" style="background:${guideColor(0, 2)}"`)
     expect(markup).toMatch(/aria-pressed="true"[^>]*>부위 색 모두 보기<\/button>/)

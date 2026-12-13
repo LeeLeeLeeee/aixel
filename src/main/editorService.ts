@@ -11,7 +11,7 @@ import { addLayer, addPaletteColor, addReferenceLayer, deleteReferenceLayer, edi
 import type { Cel, Layer, PixelDocument, RigPartLayer } from '../core/methods/pixel/document'
 import { placeDither } from '../core/methods/pixel/ditherMarks'
 import { setRamp } from '../core/methods/pixel/docChanges'
-import { cutNumbers, cutsUsingShape, deleteShape, duplicateShape, findRigLayer, moveCells, paintShape, plannedPlacements, rebuildCuts, reorderParts, resetFrameOrder, setJoints, setPartOrder, setPartPoint, shapeDeleteBlocker } from '../core/methods/pixel/rigChanges'
+import { cutNumbers, cutsUsingShape, deleteShape, duplicateShape, findRigLayer, moveCells, paintShape, plannedPlacements, rebuildCuts, reorderParts, resetFrameOrder, setJoints, setPartOrder, setPartJoinedPoint, setPartPoint, shapeDeleteBlocker } from '../core/methods/pixel/rigChanges'
 import { rigSlotIds } from '../core/methods/pixel/rigFolderIo'
 import { rigDrawOrder } from '../core/methods/pixel/render'
 import { solveSkeleton } from '../core/methods/pixel/rigSolve'
@@ -525,9 +525,14 @@ export class EditorSession {
     const kind = rigStageKind(this.stage.stageId)
     switch (action.type) {
       case 'rigPoint': {
-        const word = action.which === 'anchor' ? '붙는 점' : '도는 점'
-        const keepDrawn = action.which === 'anchor' && kind === 'motion' && (await readMotion(this.stage)).plan.rig?.reconstructed === true
-        return { changes: setPartPoint(doc, layer.id, action.partId, action.which, { ...action, keepDrawn }), reason: `${name(action.partId)} ${eul(word)} (${action.before.x}, ${action.before.y})에서 (${action.after.x}, ${action.after.y})로 옮김` }
+        const keepDrawn = action.which !== 'pivot' && kind === 'motion' && (await readMotion(this.stage)).plan.rig?.reconstructed === true
+        const moved = `(${action.before.x}, ${action.before.y})에서 (${action.after.x}, ${action.after.y})로 옮김`
+        if (action.which === 'both') {
+          return { changes: setPartJoinedPoint(doc, layer.id, action.partId, { ...action, keepDrawn }), reason: `${name(action.partId)} 붙는 점(도는 점 함께) ${moved}` }
+        }
+        const changes = setPartPoint(doc, layer.id, action.partId, action.which, { ...action, keepDrawn })
+        if (action.join) return { changes, reason: `${name(action.partId)} 도는 점을 붙는 점에 합침` }
+        return { changes, reason: `${name(action.partId)} ${eul(action.which === 'anchor' ? '붙는 점' : '도는 점')} ${moved}` }
       }
       case 'rigOrder':
         return { changes: setPartOrder(doc, layer.id, action.partId, action), reason: `${eul(name(action.partId))} ${action.after > action.before ? '앞으로' : '뒤로'}` }
