@@ -434,7 +434,10 @@ interface PromptParts {
   rigScope: string
 }
 
-/** W66: the view a request names; a profile's camera (쿼터뷰 included) wins over its older side/top view. */
+/**
+ * W66: the view a request names; a camera (쿼터뷰 included) wins over the older side/top view. A request saved before
+ * its defaults carried the camera takes the camera of the profile it was made with.
+ */
 const DEFAULTS_VIEW = { side: '옆모습', 'top-down': '탑다운', quarter: '쿼터뷰' } as const
 
 function stagePrompt(ctx: StageContext, { guide, spec, tile, design, task, reason, rigScope }: PromptParts): string {
@@ -444,7 +447,7 @@ function stagePrompt(ctx: StageContext, { guide, spec, tile, design, task, reaso
   // 흠 19: a design draws a large original; the cell size is where 02 shrinks it, so it must not filter the original.
   const designSize = design ? `\n이 크기는 02 픽셀이 시안을 줄여 맞출 최종 칸 수이고 참고만 합니다. 시안 원본은 크게 그리고 원본 크기로 거르지 않습니다. 원본의 가로세로 비율만 ${aspect(width, height)}에 가깝게 맞춥니다.` : ''
   return [guide, `에셋 요청 글\n${spec.request}`, spec.profile?.style ? `게임 그림체\n${spec.profile.style}` : '',
-    `기준 캔버스 ${width}×${height}${tile ? '' : ` · ${DEFAULTS_VIEW[spec.defaults.camera ?? (spec.defaults.view === 'side' ? 'side' : 'top-down')]} · 키 ${spec.defaults.characterHeight}px`}${designSize}`,
+    `기준 캔버스 ${width}×${height}${tile ? '' : ` · ${DEFAULTS_VIEW[spec.defaults.camera ?? spec.profile?.camera ?? (spec.defaults.view === 'side' ? 'side' : 'top-down')]} · 키 ${spec.defaults.characterHeight}px`}${designSize}`,
     ctx.id === DESIGN && tile?.settings.kind === 'tileset' ? '' :
       spec.defaults.palette ? `팔레트 ${spec.defaults.palette.join(' ')}` : `최대 ${spec.defaults.maxColors}색`, work, scope, rigScope].filter(Boolean).join('\n\n')
 }

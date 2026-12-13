@@ -22,8 +22,10 @@ export function paletteWords(item: PaletteListItem): string {
  * M26 팔레트: the library's palettes (name, vN, colors, who uses them), and making one: an empty palette, a .gpl or JSON
  * file, or the palette an asset was made with.
  */
-export function PaletteCard({ root, assets, onOpen }: {
+export function PaletteCard({ root, assets, onOpen, onChanged }: {
   root: string; assets: AssetRow[]; onOpen: (paletteId: string) => void
+  /** W66 리뷰 1: a palette was imported or removed, so the new-asset form reads its list again. */
+  onChanged: () => void
 }): React.JSX.Element {
   const [list, setList] = useState<PaletteListReply | null>(null)
   const [error, setError] = useState('')
@@ -66,6 +68,7 @@ export function PaletteCard({ root, assets, onOpen }: {
       if (!r.value) return
       setNote(`「${r.value.name}」${wordJosa(r.value.name, '을', '를')} 가져왔습니다 · ${r.value.colors.length}색. 이름을 누르면 색을 고칩니다.`)
       setReread((n) => n + 1)
+      onChanged()
     })
   }
   // W66 (U3): removing takes every version of the palette, so the first press asks and the second removes. A palette in use
@@ -75,7 +78,9 @@ export function PaletteCard({ root, assets, onOpen }: {
     setNote('')
     if (item.assetCount > 0 || item.profiles.length > 0) {
       setRemoving(null)
-      return setError(`「${item.name}」${wordJosa(item.name, '은', '는')} 지울 수 없습니다. ${[item.assetCount ? `에셋 ${item.assetCount}개` : '', item.profiles.length ? `게임 ${item.profiles.length}개` : ''].filter(Boolean).join(', ')}가 이 팔레트를 씁니다. 이름을 누르면 쓰는 곳이 보입니다.`)
+      // 리뷰 9: the games are named here; the editor lists only the assets.
+      const games = item.profiles.map((p) => `「${p.name ?? p.gameId}」`).join(', ')
+      return setError(`「${item.name}」${wordJosa(item.name, '은', '는')} 지울 수 없습니다. 이 팔레트를 쓰는 곳: ${[item.assetCount ? `에셋 ${item.assetCount}개` : '', games ? `게임 ${games}` : ''].filter(Boolean).join(', ')}.${item.assetCount ? ' 이름을 누르면 쓰는 에셋이 보입니다.' : ' game-workbench 게임 설정 › 게임 팔레트에서 연결을 바꾸면 지울 수 있습니다.'}`)
     }
     if (removing !== item.paletteId) {
       setRemoving(item.paletteId)
@@ -89,6 +94,7 @@ export function PaletteCard({ root, assets, onOpen }: {
       if (!r.value.deleted) return setError(deleteRefusal(r.value))
       setNote(`「${item.name}」${wordJosa(item.name, '을', '를')} 지웠습니다.`)
       setReread((n) => n + 1)
+      onChanged()
     })
   }
   return (

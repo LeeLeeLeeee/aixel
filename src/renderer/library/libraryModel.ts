@@ -37,7 +37,7 @@ export function switchPick(form: NewAssetPick, to: { kind?: KindId; effectMode?:
 /** W66 (At1-6): the name and request last typed for each kind (and effect way), by `pickKey`. */
 export type PickDrafts = Readonly<Record<string, { name: string; request: string }>>
 
-const pickKey = ({ kind, effectMode }: Pick<NewAssetPick, 'kind' | 'effectMode'>): string => kind === 'effect' ? `effect/${effectMode}` : kind
+export const pickKey = ({ kind, effectMode }: Pick<NewAssetPick, 'kind' | 'effectMode'>): string => kind === 'effect' ? `effect/${effectMode}` : kind
 
 /**
  * W66 (At1-6): `switchPick`, but what was typed for the kind left is kept, and the kind come back to gets its own back.
@@ -61,13 +61,25 @@ export function forgetBackForm(): void {
   sessionStorage.removeItem(BACK_FORM_KEY)
 }
 
-/** W66 (U6a): one line of 「여러 개 한꺼번에」: a name (may be empty) and a request. */
+/**
+ * W66 (U6a): one line of 「여러 개 한꺼번에」: a name (may be empty) and a request. `assetId` (리뷰 3): the asset was made but its
+ * design request did not go; making the line again only sends the design request.
+ */
 export interface BatchRow {
   name: string
   request: string
+  assetId?: string
 }
 
 export const EMPTY_BATCH_ROW: BatchRow = { name: '', request: '' }
+export const FRESH_BATCH: readonly BatchRow[] = [EMPTY_BATCH_ROW, EMPTY_BATCH_ROW, EMPTY_BATCH_ROW]
+
+/** What happened to one line after 「N개 만들기」: made with its design asked, not made, or made with no design request. */
+export interface BatchOutcome {
+  name: string
+  state: 'made' | 'failed' | 'noDesign'
+  text: string
+}
 
 /**
  * W66 (U6a): the assets the table makes, in order: a line with no request is skipped when its name is empty too, and is a
@@ -80,7 +92,67 @@ export function batchEntries(rows: readonly BatchRow[], nameOf: (request: string
     const name = row.name.trim()
     if (!request && !name) continue
     if (!request) return { entries: [], why: `${i + 1}번째 줄 「${name}」에 요청 글을 적어 주세요.` }
-    entries.push({ name: name || nameOf(request), request })
+    entries.push({ name: name || nameOf(request), request, ...(row.assetId ? { assetId: row.assetId } : {}) })
   }
   return { entries, why: entries.length ? null : '표에 요청 글을 한 줄 이상 적어 주세요.' }
+}
+
+type Reply<T> = ({ ok: true } & T) | { ok: false; error: string }
+
+/**
+ * W66 (U6a, 리뷰 3): makes the lines one after another: the asset, then its design request. A line whose asset could not be
+ * made stays as it was; a line whose asset was made but whose design request did not go stays with the asset, so the next
+ * press only asks for the design. `step` hears each outcome as it comes.
+ */
+export async function runBatch(entries: readonly BatchRow[], ops: {
+  create: (row: BatchRow) => Promise<Reply<{ assetId: string }>>
+  startDesign: (assetId: string) => Promise<Reply<object>>
+}, step: (outcomes: BatchOutcome[]) => void = () => {}): Promise<{ outcomes: BatchOutcome[]; left: BatchRow[]; made: number }> {
+  const outcomes: BatchOutcome[] = []
+  const left: BatchRow[] = []
+  let made = 0
+  for (const entry of entries) {
+    let assetId = entry.assetId
+    if (!assetId) {
+      const created = await ops.create(entry)
+      if (!created.ok) {
+        outcomes.push({ name: entry.name, state: 'failed', text: created.error })
+        left.push(entry)
+        step([...outcomes])
+        continue
+      }
+      assetId = created.assetId
+      made++
+    }
+    const started = await ops.startDesign(assetId)
+    if (started.ok) outcomes.push({ name: entry.name, state: 'made', text: entry.assetId ? '시안 요청을 다시 보냈습니다' : '시안 요청을 실행 순서에 넣었습니다' })
+    else {
+      outcomes.push({ name: entry.name, state: 'noDesign', text: `에셋은 만들었습니다. 시안 요청은 보내지 못했습니다: ${started.error}. 다시 누르면 시안 요청만 보냅니다.` })
+      left.push({ ...entry, assetId })
+    }
+    step([...outcomes])
+  }
+  return { outcomes, left, made }
+}
+
+/** W66 (리뷰 6): the 「여러 개 한꺼번에」 table and its outcomes, kept per kind (and effect way) like `PickDrafts`. */
+export type BatchDrafts = Readonly<Record<string, { rows: readonly BatchRow[]; outcomes: readonly BatchOutcome[] }>>
+
+/** W66 (리뷰 6): on a kind switch the table left is kept, and the kind come back to gets its own table (or a fresh one). */
+export function keepBatch(batches: BatchDrafts, from: string, into: string, now: { rows: readonly BatchRow[]; outcomes: readonly BatchOutcome[] }) {
+  if (from === into) return { batches, now }
+  const kept = { ...batches, [from]: now }
+  return { batches: kept, now: kept[into] ?? { rows: FRESH_BATCH, outcomes: [] } }
+}
+
+/**
+ * W66 (리뷰 7): what the new-asset form keeps for a library while other screens are open (it is made again on return):
+ * the text and table of every kind. Only the kind an asset was just made from is cleared.
+ */
+const keptForms = new Map<string, { drafts: PickDrafts; batches: BatchDrafts }>()
+export function keptForm(root: string): { drafts: PickDrafts; batches: BatchDrafts } {
+  return keptForms.get(root) ?? { drafts: {}, batches: {} }
+}
+export function keepForm(root: string, form: { drafts: PickDrafts; batches: BatchDrafts }): void {
+  keptForms.set(root, form)
 }

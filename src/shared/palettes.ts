@@ -36,6 +36,8 @@ export interface PaletteAssetUse {
   /** The version and colors kept in this asset's request. */
   version: number
   colors: string[]
+  /** W66: the game whose profile the asset was made with, when there was one. */
+  gameId?: string
 }
 
 export interface PaletteUsage {
@@ -51,6 +53,8 @@ export interface PaletteColorUsage extends PaletteUsage {
 export interface PaletteListItem extends LibraryPalette {
   assetCount: number
   profiles: PaletteProfileUse[]
+  /** W66 (U16): per game, how many assets made with its profile use this palette. */
+  gamesUsing: Record<string, number>
 }
 
 export interface PaletteEdit {

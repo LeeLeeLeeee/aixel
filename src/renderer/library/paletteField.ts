@@ -15,7 +15,7 @@ export interface PaletteOption {
   note: string | null
   /** The few words the 「더 정하기」 summary line shows. */
   short: string
-  /** W66 (U16): how many assets use a library palette, to pick the most used one when nothing else is picked. */
+  /** W66 (U16): how many assets made for the chosen game use a library palette, to pick when nothing else is picked. */
   uses?: number
 }
 
@@ -40,14 +40,17 @@ export function paletteOptions(profile: StageDefaults | null, palettes: PaletteL
   } else if (!linkedId && profile?.palette) {
     options.push({ value: PROFILE, label: `프로필 색 (${profile.palette.length}색)`, ref: undefined, colors: profile.palette, note: null, short: '프로필 색' })
   }
-  // W66 (At1-3): two palettes may share a name and version (an import keeps the file's name); those say their colors and use.
+  // W66 (At1-3): two palettes may share a name and version (an import keeps the file's name); those say their colors, use
+  // and their place among the same name in the 팔레트 tab, where each shows its colors.
   const named = (p: PaletteListItem): string => `${p.name} ${p.version}판`
-  const twice = new Set(palettes.filter((p, i) => palettes.findIndex((q) => named(q) === named(p)) !== i).map(named))
+  const same = (p: PaletteListItem): PaletteListItem[] => palettes.filter((q) => named(q) === named(p))
+  const game = profile?.gameId ?? null
   for (const p of palettes) {
     if (p === linked) continue
-    const label = twice.has(named(p)) ? `${named(p)} · ${p.colors.length}색 · 쓰는 에셋 ${p.assetCount}개` : named(p)
+    const twins = same(p)
+    const label = twins.length > 1 ? `${named(p)} · ${p.colors.length}색 · 쓰는 에셋 ${p.assetCount}개 · 같은 이름 중 ${twins.indexOf(p) + 1}번째` : named(p)
     options.push({ value: `lib:${p.paletteId}`, label, ref: { paletteId: p.paletteId, version: p.version },
-      colors: p.colors, note: null, short: `팔레트 ${label}`, uses: p.assetCount })
+      colors: p.colors, note: null, short: `팔레트 ${label}`, uses: game === null ? 0 : p.gamesUsing?.[game] ?? 0 })
   }
   for (const { name, version, propPalette } of props) {
     if (!version || !propPalette?.length) continue
@@ -64,12 +67,14 @@ export function paletteOptions(profile: StageDefaults | null, palettes: PaletteL
 
 /**
  * The picked option, or the default when the pick is gone (another profile, a removed palette): the profile's, else the
- * one last picked for this game (W66 U16, `remembered`), else (`library`) the library palette most assets use, else none.
+ * one last picked for this game (W66 U16, `remembered`), else (`library`) the library palette the game's assets use most,
+ * else none. A remembered palette that is gone goes back to none, as does a game none of whose assets use a palette.
  */
 export function pickedPalette(options: PaletteOption[], value: string | null, remembered: string | null = null, library = false): PaletteOption {
   const find = (wanted: string | null) => wanted === null ? undefined : options.find((o) => o.value === wanted)
-  const mostUsed = library ? options.filter((o) => o.uses !== undefined).sort((a, b) => b.uses! - a.uses!)[0] : undefined
-  return find(value) ?? find(PROFILE) ?? find(remembered) ?? mostUsed ?? options[options.length - 1]
+  const none = options[options.length - 1]
+  const mostUsed = library && remembered === null ? options.filter((o) => (o.uses ?? 0) > 0).sort((a, b) => b.uses! - a.uses!)[0] : undefined
+  return find(value) ?? find(PROFILE) ?? (remembered === null ? undefined : find(remembered) ?? none) ?? mostUsed ?? none
 }
 
 /** W66 (U16): where the palette last picked for a game is kept, so the next new asset for it starts on that palette. */

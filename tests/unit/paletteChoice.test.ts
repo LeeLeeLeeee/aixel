@@ -169,7 +169,7 @@ describe('새 에셋의 팔레트 (M26 P3)', () => {
 describe('새 에셋 만들기의 팔레트 칸 (D1)', () => {
   const base: StageDefaults = { ...NO_PROFILE_DEFAULTS, source: 'profile', gameId: 'game-1', palette: [DARK, BLUE] }
   const item = (paletteId: string, name: string, version: number, colors: string[]): PaletteListItem => ({
-    schemaVersion: 1, paletteId, name, version, colors, updatedAt: '', assetCount: 0, profiles: []
+    schemaVersion: 1, paletteId, name, version, colors, updatedAt: '', assetCount: 0, profiles: [], gamesUsing: {}
   })
   const dungeon = item('dungeon', '던전', 4, [DARK, RED])
   const forest = item('forest', '숲', 1, [WHITE])

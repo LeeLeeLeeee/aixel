@@ -1,21 +1,26 @@
 import { describe, expect, it } from 'vitest'
-import { batchEntries, keepPick } from '../../src/renderer/library/libraryModel'
+import { batchEntries, FRESH_BATCH, keepBatch, keepForm, keepPick, keptForm, runBatch, type BatchRow } from '../../src/renderer/library/libraryModel'
 import { paletteOptions, pickedPalette } from '../../src/renderer/library/paletteField'
 import { boardForHeight, characterSizeProblem } from '../../src/shared/stageSetup'
 import { withSize } from '../../src/core/stages/character'
 import type { PaletteListItem } from '../../src/shared/palettes'
 import { join } from 'node:path'
+import { readFile, writeFile } from 'node:fs/promises'
+import { createKindAsset } from '../../src/core/stages/kinds'
+import { createAsset } from '../../src/core/asset'
+import { createPalette, listPalettes } from '../../src/core/palette'
 import { writeJsonAtomic } from '../../src/core/fsx'
 import { libraryPaths } from '../../src/core/library'
 import { createCharacter, prepareDesignRun, prepareStageRun } from '../../src/core/stages'
-import { NO_PROFILE_DEFAULTS, PIXEL_CHARACTER_BASE } from '../../src/shared/stages'
+import { NO_PROFILE_DEFAULTS, PIXEL_CHARACTER_BASE, type StageDefaults } from '../../src/shared/stages'
 import type { RunStartRequest } from '../../src/shared/runs'
 import { tempDir, tempLibrary } from './helpers'
 
 const codex: RunStartRequest['worker'] = { type: 'cli', choice: { tool: 'codex', account: null, model: null, effort: null } }
 
-const palette = (paletteId: string, name: string, colors: string[], assetCount = 0): PaletteListItem =>
-  ({ paletteId, name, version: 1, colors, assetCount, profiles: [] }) as unknown as PaletteListItem
+const palette = (paletteId: string, name: string, colors: string[], assetCount = 0, gamesUsing: Record<string, number> = {}): PaletteListItem =>
+  ({ schemaVersion: 1, paletteId, name, version: 1, colors, updatedAt: '', assetCount, profiles: [], gamesUsing })
+const game = (gameId: string): StageDefaults => ({ ...NO_PROFILE_DEFAULTS, source: 'profile', gameId })
 
 describe('W66a 새 에셋: 종류를 바꿨다 돌아오면 그 종류의 글이 돌아옴 (At1-6)', () => {
   it('소품에서 쓴 이름과 글은 이펙트로 넘어가지 않고, 소품으로 돌아오면 되살아난다', () => {
@@ -41,24 +46,25 @@ describe('W66a 새 에셋: 종류를 바꿨다 돌아오면 그 종류의 글이
 })
 
 describe('W66a 새 에셋 팔레트 (U16, At1-3)', () => {
-  it('프로필 팔레트가 없으면 그 게임에서 마지막에 고른 팔레트를, 그것도 없으면 가장 많이 쓰는 팔레트를 골라 둔다', () => {
-    const options = paletteOptions(null, [palette('a', '녹슨종탑', ['#000000', '#ffffff'], 1), palette('b', '던전', ['#000000', '#ffffff'], 4)])
-    expect(pickedPalette(options, null, null, true).value).toBe('lib:b')
-    expect(pickedPalette(options, null, 'lib:a', true).value).toBe('lib:a')
-    expect(pickedPalette(options, null, 'lib:gone', true).value).toBe('lib:b')
-    expect(pickedPalette(options, 'none', 'lib:a', true).value).toBe('none')
-    expect(pickedPalette(options, null, null, false).value).toBe('none')
-    expect(pickedPalette(paletteOptions(null, []), null, null, true).value).toBe('none')
+  it('프로필 팔레트가 없으면 이 게임에서 마지막에 고른 팔레트를, 없으면 이 게임 에셋이 가장 많이 쓰는 팔레트를 (리뷰 4)', () => {
+    const list = [palette('a', '녹슨종탑', ['#000000', '#ffffff'], 1, { q: 1 }), palette('b', '던전', ['#000000', '#ffffff'], 9, { other: 9 })]
+    const forQ = paletteOptions(game('q'), list)
+    expect(pickedPalette(forQ, null, null, true).value).toBe('lib:a')
+    expect(pickedPalette(forQ, null, 'lib:b', true).value).toBe('lib:b')
+    expect(pickedPalette(forQ, 'none', 'lib:b', true).value).toBe('none')
+    // A remembered palette that was removed goes back to none, not to another palette.
+    expect(pickedPalette(forQ, null, 'lib:gone', true).value).toBe('none')
+    // Another game's most used palette is not picked for this one.
+    expect(pickedPalette(paletteOptions(game('new'), list), null, null, true).value).toBe('none')
+    expect(pickedPalette(paletteOptions(null, list), null, null, true).value).toBe('none')
+    expect(pickedPalette(forQ, null, null, false).value).toBe('none')
   })
 
-  it('이름과 판이 같은 팔레트는 색 수와 쓰는 에셋 수로 구별한다', () => {
-    const options = paletteOptions(null, [
-      palette('a', '녹슨종탑', Array.from({ length: 32 }, (_, i) => `#0000${i.toString(16).padStart(2, '0')}`), 5),
-      palette('b', '녹슨종탑', ['#000000', '#ffffff'])
-    ])
+  it('이름과 판이 같은 팔레트는 색 수, 쓰는 에셋 수, 같은 이름 중 순번으로 구별한다 (리뷰 11)', () => {
+    const thirtyTwo = (shift: number) => Array.from({ length: 32 }, (_, i) => `#00${shift}0${i.toString(16).padStart(2, '0')}`)
+    const options = paletteOptions(null, [palette('a', '녹슨종탑', thirtyTwo(1)), palette('b', '녹슨종탑', thirtyTwo(2))])
     const labels = options.filter((o) => o.value.startsWith('lib:')).map((o) => o.label)
-    expect(new Set(labels).size).toBe(2)
-    expect(labels).toEqual(['녹슨종탑 1판 · 32색 · 쓰는 에셋 5개', '녹슨종탑 1판 · 2색 · 쓰는 에셋 0개'])
+    expect(labels).toEqual(['녹슨종탑 1판 · 32색 · 쓰는 에셋 0개 · 같은 이름 중 1번째', '녹슨종탑 1판 · 32색 · 쓰는 에셋 0개 · 같은 이름 중 2번째'])
     const single = paletteOptions(null, [palette('c', '던전', ['#000000', '#ffffff'])])
     expect(single[0].label).toBe('던전 1판')
   })
@@ -109,6 +115,31 @@ describe('W66a 시안 요청 글의 시점 (runs.ts 덧붙임)', () => {
     expect(await promptFor('q')).toMatch(/ · 쿼터뷰 · 키 48px/)
     expect(await promptFor('s')).toMatch(/ · 옆모습 · 키 48px/)
   })
+
+  it('쿼터뷰 게임의 아이템과 프레임 이펙트도 「쿼터뷰」로, 시점 없이 저장된 옛 요청은 만든 때 프로필의 시점으로 (리뷰 5)', async () => {
+    const lib = await tempLibrary()
+    await writeJsonAtomic(join(libraryPaths.profiles(lib.root), 'q.json'), {
+      schemaVersion: 1, gameId: 'q', version: 1, view: 'top', camera: 'quarter', tileSize: null, palette: null,
+      style: null, referenceHeight: 48, characters: [], items: []
+    })
+    const promptOf = async (assetId: string): Promise<string> => {
+      const target = { root: lib.root, assetId, stageId: PIXEL_CHARACTER_BASE[0] }
+      const prepared = await prepareStageRun({ target, worker: codex, task: { kind: 'stage', design: { count: 1 } }, seenDraftHash: null })
+      return (await prepareDesignRun(prepared, await tempDir())).prompt
+    }
+    const item = await createKindAsset({ root: lib.root, name: '열쇠', request: '쇠 열쇠', gameId: 'q', settings: { kind: 'item', item: { size: 32, held: false, madeFor: null } } })
+    const effect = await createKindAsset({ root: lib.root, name: '불', request: '불꽃', gameId: 'q',
+      settings: { kind: 'effect', effect: { frameWidth: 48, frameHeight: 40, frameCount: 6, durationMs: 80, loop: true } } })
+    expect(item.defaults.camera).toBe('quarter')
+    expect(await promptOf(item.asset.meta.assetId)).toMatch(/ · 쿼터뷰 · /)
+    expect(await promptOf(effect.asset.meta.assetId)).toMatch(/ · 쿼터뷰 · /)
+
+    const file = join(item.asset.dir, 'kind-request.json')
+    const saved = JSON.parse(await readFile(file, 'utf8'))
+    delete saved.defaults.camera
+    await writeFile(file, JSON.stringify(saved))
+    expect(await promptOf(item.asset.meta.assetId)).toMatch(/ · 쿼터뷰 · /)
+  })
 })
 
 describe('W66a 여러 개 한꺼번에 (U6a)', () => {
@@ -120,5 +151,91 @@ describe('W66a 여러 개 한꺼번에 (U6a)', () => {
   it('이름만 있는 줄은 몇 번째 줄인지 말하고, 빈 표는 만들지 않는다', () => {
     expect(batchEntries([{ name: '', request: '쥐' }, { name: '태엽 쥐', request: '' }], nameOf).why).toBe('2번째 줄 「태엽 쥐」에 요청 글을 적어 주세요.')
     expect(batchEntries([{ name: '', request: ' ' }], nameOf)).toEqual({ entries: [], why: '표에 요청 글을 한 줄 이상 적어 주세요.' })
+  })
+})
+
+describe('W66a 여러 개 한꺼번에: 줄마다 만들고 시안을 요청함 (리뷰 3, 10)', () => {
+  type Reply = { ok: true; assetId: string } | { ok: false; error: string }
+  const fake = (createFails: string[], designFails: string[]) => {
+    const created: string[] = []
+    const asked: string[] = []
+    let n = 0
+    return {
+      created, asked, designFails,
+      ops: {
+        create: async (row: BatchRow): Promise<Reply> => {
+          if (createFails.includes(row.name)) return { ok: false, error: '이름을 쓸 수 없습니다' }
+          created.push(row.name)
+          return { ok: true, assetId: `a${++n}` }
+        },
+        startDesign: async (assetId: string): Promise<{ ok: true } | { ok: false; error: string }> => {
+          asked.push(assetId)
+          return designFails.includes(assetId) ? { ok: false, error: '실행 순서가 가득 찼습니다' } : { ok: true }
+        }
+      }
+    }
+  }
+  const rows: BatchRow[] = [{ name: '경비병', request: '마른 경비병' }, { name: '상인', request: '뚱뚱한 상인' }, { name: '마녀', request: '늙은 마녀' }]
+
+  it('만든 줄은 표에서 빠지고, 에셋을 못 만든 줄은 그대로 남는다', async () => {
+    const f = fake(['상인'], [])
+    const steps: number[] = []
+    const result = await runBatch(rows, f.ops, (outcomes) => steps.push(outcomes.length))
+    expect(f.created).toEqual(['경비병', '마녀'])
+    expect(f.asked).toEqual(['a1', 'a2'])
+    expect(result.made).toBe(2)
+    expect(result.left).toEqual([rows[1]])
+    expect(result.outcomes.map((o) => o.state)).toEqual(['made', 'failed', 'made'])
+    expect(steps).toEqual([1, 2, 3])
+  })
+
+  it('시안 요청만 못 보낸 줄은 에셋을 기억하고 남아, 다시 누르면 에셋을 또 만들지 않고 시안만 요청한다', async () => {
+    const f = fake([], ['a2'])
+    const first = await runBatch(rows, f.ops)
+    expect(first.outcomes[1]).toMatchObject({ name: '상인', state: 'noDesign' })
+    expect(first.outcomes[1].text).toContain('다시 누르면 시안 요청만 보냅니다')
+    expect(first.left).toEqual([{ ...rows[1], assetId: 'a2' }])
+
+    f.designFails.length = 0
+    const plan = batchEntries(first.left, (r) => r)
+    const again = await runBatch(plan.entries, f.ops)
+    expect(f.created).toEqual(['경비병', '상인', '마녀'])
+    expect(f.asked).toEqual(['a1', 'a2', 'a3', 'a2'])
+    expect(again).toMatchObject({ made: 0, left: [] })
+    expect(again.outcomes[0]).toMatchObject({ state: 'made', text: '시안 요청을 다시 보냈습니다' })
+  })
+})
+
+describe('W66a 여러 개 한꺼번에: 표와 글은 종류마다 따로, 화면을 떠나도 남음 (리뷰 6, 7)', () => {
+  it('캐릭터 표는 소품으로 넘어가지 않고, 캐릭터로 돌아오면 되살아난다', () => {
+    const characterRows: BatchRow[] = [{ name: '경비병', request: '마른 경비병' }]
+    const toProp = keepBatch({}, 'character', 'prop', { rows: characterRows, outcomes: [] })
+    expect(toProp.now.rows).toEqual(FRESH_BATCH)
+    const back = keepBatch(toProp.batches, 'prop', 'character', { rows: [{ name: '상자', request: '나무 상자' }], outcomes: [] })
+    expect(back.now.rows).toEqual(characterRows)
+    expect(back.batches.prop.rows).toEqual([{ name: '상자', request: '나무 상자' }])
+  })
+
+  it('라이브러리마다 보관하고, 다른 라이브러리는 빈 폼으로 시작한다', () => {
+    keepForm('/lib-a', { drafts: { character: { name: '경비병', request: '마른 경비병' } }, batches: {} })
+    expect(keptForm('/lib-a').drafts.character.request).toBe('마른 경비병')
+    expect(keptForm('/lib-b')).toEqual({ drafts: {}, batches: {} })
+  })
+})
+
+describe('W66a 팔레트 목록: 게임마다 쓰는 에셋 수 (리뷰 4)', () => {
+  it('에셋을 만든 게임 프로필별로 센다', async () => {
+    const lib = await tempLibrary()
+    const { paletteId, version, colors } = await createPalette(lib, '게임 색', ['#000000', '#ffffff'])
+    const made = async (name: string, profile: { gameId: string; version: number } | null) => {
+      const asset = await createAsset(lib, { kind: 'character', method: 'pixel', name, profile })
+      await writeJsonAtomic(join(asset.dir, 'character-request.json'), { palette: { paletteId, version, colors } })
+    }
+    await made('경비병', { gameId: 'q', version: 1 })
+    await made('상인', { gameId: 'q', version: 1 })
+    await made('마녀', { gameId: 'other', version: 1 })
+    await made('프로필 없음', null)
+    const [listed] = (await listPalettes(lib)).palettes
+    expect(listed).toMatchObject({ assetCount: 4, gamesUsing: { q: 2, other: 1 } })
   })
 })
