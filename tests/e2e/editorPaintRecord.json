@@ -127,91 +127,91 @@
   },
   "rig-torso-finish": {
     "msg": "영역에 바뀔 칸이 없습니다",
-    "hash": "496923f32f50fd6bd8228ac4e5ebcd4d9b58ee327fea02432089a80fa8a1f0ca",
+    "hash": "c03462fdd95ece22fcd6c59f38593f798785713b3846aa118b74eceac53083b2",
     "edits": 1,
     "reason": "외곽선 그리기 · 몸통 모양 2칸"
   },
   "rig-arm-pencil": {
     "msg": "가까운 위팔 고름",
-    "hash": "7c0dae0b781702835ab7d22b405048f72fc4216cbb9eb2d0c6543a5f5b47d28e",
+    "hash": "620cbd0cea9b4cc95aabca0cd6a8a5bb5b4d8b76162ccf6b69736df650ec5c1a",
     "edits": 2,
     "reason": "가까운 위팔 모양 1칸 칠함"
   },
   "rig-arm-eraser": {
     "msg": "가까운 위팔 고름",
-    "hash": "aacc9985e90ea9a73044461ed0fd083d59728a52a9ce7e868c9cb4efaaeca1fb",
+    "hash": "19642d78b75a34b7ddc9e2d0af84eb0fe3c6b55fbba6b4a16c9a0b8b777a9541",
     "edits": 3,
     "reason": "가까운 위팔 모양 1칸 지움"
   },
   "rig-arm-area-fill": {
     "msg": "영역의 2칸을 채웠습니다",
-    "hash": "d6e46a89f2d88599dd02d70a9ee8a6d54786b193d02834869769e2ea4935b6b5",
+    "hash": "8f4d8cb0e9465f53eb457291c5dda157453ebc6335ac383b42ddd17702c96a62",
     "edits": 4,
     "reason": "가까운 위팔 모양 2칸 칠함"
   },
   "rig-arm-area-off-shape": {
     "msg": "거절함 · 가까운 위팔 모양 그림(1×2px) 밖으로 2칸이 나가 아무것도 바꾸지 않았습니다. 모양 그림 안에서 옮기거나 붙여 주세요",
-    "hash": "d6e46a89f2d88599dd02d70a9ee8a6d54786b193d02834869769e2ea4935b6b5",
+    "hash": "8f4d8cb0e9465f53eb457291c5dda157453ebc6335ac383b42ddd17702c96a62",
     "edits": 4,
     "reason": "가까운 위팔 모양 2칸 칠함"
   },
   "rig-arm-cut": {
     "msg": "2칸을 잘라냈습니다",
-    "hash": "582f5652678c07aedbbb0e32d4c4de543d4347678413bfefa93311ae9ffbe31e",
+    "hash": "9a851e97c82813f07e41e1f5d53c01437380f76f97ee37090ef72529f17e969d",
     "edits": 5,
     "reason": "가까운 위팔 모양 2칸 지움"
   },
   "rig-arm-paste-in-place": {
     "msg": "2칸을 붙였습니다",
-    "hash": "d6e46a89f2d88599dd02d70a9ee8a6d54786b193d02834869769e2ea4935b6b5",
+    "hash": "8f4d8cb0e9465f53eb457291c5dda157453ebc6335ac383b42ddd17702c96a62",
     "edits": 6,
     "reason": "가까운 위팔 모양 2칸 칠함"
   },
   "rig-arm-whole-arrow": {
     "msg": "거절함 · 부위 모양은 연필, 지우개, 외곽선 그리기로 고칩니다",
-    "hash": "d6e46a89f2d88599dd02d70a9ee8a6d54786b193d02834869769e2ea4935b6b5",
+    "hash": "8f4d8cb0e9465f53eb457291c5dda157453ebc6335ac383b42ddd17702c96a62",
     "edits": 6,
     "reason": "가까운 위팔 모양 2칸 칠함"
   },
   "rig-arm-finish": {
     "msg": "거절함 · 부위 모양은 연필, 지우개, 외곽선 그리기로 고칩니다",
-    "hash": "852a7542233d89aa8a0384bf3051b3a7e070fcd70b4a95e78d30070c7b881b9a",
+    "hash": "f38b3a9b1954c052b4ef4e94e65db462d97f6ef2e5f255c6e0c11b55c5569151",
     "edits": 7,
     "reason": "외곽선 그리기 · 가까운 위팔 모양 2칸"
   },
   "rig-torso-area-drag": {
     "msg": "영역을 (+1, 0)칸 옮겼습니다",
-    "hash": "1fe0d147fbd1af7a4e86b0f34c8aee152f3b3061db0b0964351559ec3d88399b",
+    "hash": "b19ee77d53bddc9623e9016650df605a237fb017497d4a4934be0c4a77d34dab",
     "edits": 8,
     "reason": "몸통 모양 1칸 지움"
   },
   "rig-torso-area-arrow": {
     "msg": "영역을 (+1, 0)칸 옮겼습니다",
-    "hash": "edbd6458132946d755484c7380817bfd0284d4a25186f0e93977816286ce894e",
+    "hash": "9b7bf73b39cc2bd67cd481d59267eb85a59c885d001c7e59cf40c4392c9a0ea7",
     "edits": 9,
     "reason": "몸통 모양 2칸 칠함"
   },
   "rig-torso-whole-arrow": {
     "msg": "거절함 · 부위 모양은 연필, 지우개, 외곽선 그리기로 고칩니다",
-    "hash": "edbd6458132946d755484c7380817bfd0284d4a25186f0e93977816286ce894e",
+    "hash": "9b7bf73b39cc2bd67cd481d59267eb85a59c885d001c7e59cf40c4392c9a0ea7",
     "edits": 9,
     "reason": "몸통 모양 2칸 칠함"
   },
   "rig-arm-unplaced-pencil": {
     "msg": "거절함 · 이 컷에 가까운 위팔이 없습니다",
-    "hash": "edbd6458132946d755484c7380817bfd0284d4a25186f0e93977816286ce894e",
+    "hash": "9b7bf73b39cc2bd67cd481d59267eb85a59c885d001c7e59cf40c4392c9a0ea7",
     "edits": 9,
     "reason": "몸통 모양 2칸 칠함"
   },
   "rig-arm-unplaced-area": {
     "msg": "거절함 · 이 컷에 가까운 위팔이 없습니다",
-    "hash": "edbd6458132946d755484c7380817bfd0284d4a25186f0e93977816286ce894e",
+    "hash": "9b7bf73b39cc2bd67cd481d59267eb85a59c885d001c7e59cf40c4392c9a0ea7",
     "edits": 9,
     "reason": "몸통 모양 2칸 칠함"
   },
   "rig-arm-unplaced-finish": {
     "msg": "거절함 · 이 컷에서 그릴 부위를 골라 주세요",
-    "hash": "edbd6458132946d755484c7380817bfd0284d4a25186f0e93977816286ce894e",
+    "hash": "9b7bf73b39cc2bd67cd481d59267eb85a59c885d001c7e59cf40c4392c9a0ea7",
     "edits": 9,
     "reason": "몸통 모양 2칸 칠함"
   }
