@@ -187,10 +187,13 @@ test('C 검사 설정 · 그림 가장자리, 부위 검토, 모형 동작', asy
 
       await test.step('판 비교의 두 그림에 달라진 칸을 표시하고 단추 자리를 유지한다', async () => {
         const touch = new StageStore<PixelDocument>(asset, '04-touch')
-        const { document } = await touch.readDraft()
+        const touchDraft = await touch.readDraft()
+        const { document } = touchDraft
         const pixel = new StageStore<PixelDocument>(asset, '02-pixel')
         await pixel.createDraft(document, 'human')
-        await pixel.commitVersion('human')
+        const pixelVersion = await pixel.commitVersion('human')
+        const pixelInput = { assetId: asset.meta.assetId, stageId: '02-pixel', version: 1, hash: pixelVersion.documentHash }
+        await touch.replaceDraft(document, 'human', { inputs: [pixelInput], startedFrom: pixelInput }, touchDraft)
         const edit: CellsChange = {
           type: 'cells', layerId: document.layers[0].id, frameId: document.frames[0].id,
           cells: [{ x: 0, y: 0, before: null, after: document.palette[0].slice(0, 7) }]
@@ -227,7 +230,6 @@ test('C 검사 설정 · 그림 가장자리, 부위 검토, 모형 동작', asy
         await expect(show).toBeEnabled()
         await show.click()
         await expect(marks).toHaveCount(2)
-        // The active comparison label can change with the version. Measure a return to the same label.
         await compareMore.click()
         await expect(btn('1배 나란히')).toHaveAttribute('aria-pressed', 'true')
         await btn('1배 나란히').click()
@@ -242,6 +244,17 @@ test('C 검사 설정 · 그림 가장자리, 부위 검토, 모형 동작', asy
         await btn('나란히').click()
         await expect(page.locator('.pic-summary')).toContainText('다른 칸 1개')
         expect(await backgroundLeft()).toBe(before)
+        const background = btn('밝은')
+        const target = toolbar.getByText(/^비교:/)
+        const targetControls = [btn('밀어 보기'), compareMore, show, background]
+        const previousLayout = await Promise.all(targetControls.map((control) => control.boundingBox()))
+        const inputVersion = page.getByRole('button', { name: /^픽셀 1판.*앞 단계의 판/ })
+        await inputVersion.click()
+        await expect(target).toHaveText('비교: 작업본과 픽셀 1판')
+        expect(await Promise.all(targetControls.map((control) => control.boundingBox()))).toEqual(previousLayout)
+        await page.getByRole('button', { name: /^1판 처음 판/ }).click()
+        await expect(target).toHaveText('비교: 작업본과 1판')
+        expect(await Promise.all(targetControls.map((control) => control.boundingBox()))).toEqual(previousLayout)
         await show.click()
         await expect(marks).toHaveCount(2)
         await btn('외곽선 입힌 뒤').click()

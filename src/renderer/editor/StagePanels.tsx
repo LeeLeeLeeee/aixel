@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useId, useMemo, useState } from 'react'
 import type { AssetRow } from '../../shared/api'
 import type { EditorTarget } from '../../shared/editor'
 import type { Proposal, StageCheck, StageView } from '../../shared/stages'
@@ -170,6 +170,7 @@ export function CheckPanel({ stage, recheck, selected, onSelect, onShow, onCheck
   onSkip: () => void
 }): React.JSX.Element {
   const [all, setAll] = useState(false)
+  const settingsId = useId()
   const rows = numbered(stage)
   const { head, notices } = checkWords(stage)
   // 23번: checks that found nothing fold into one line; the picked one stays in view.
@@ -223,9 +224,9 @@ export function CheckPanel({ stage, recheck, selected, onSelect, onShow, onCheck
         </div>
       ) : null}
       {settings.length ? (
-        <details className="ed-check-settings">
-          <summary>검사 설정</summary>
-          <div role="group" aria-label="검사 설정 · 이 에셋만">
+        <div className="ed-check-settings">
+          <button type="button" className="ed-btn-sm" popoverTarget={settingsId}>검사 설정</button>
+          <div id={settingsId} className="ed-check-settings-pop" popover="auto" role="group" aria-label="검사 설정 · 이 에셋만">
             <p className="dim-text">이 에셋에서 지금 단계의 검사를 켜고 끕니다.</p>
             {settings.map((key) => (
               <label key={key}>
@@ -235,7 +236,7 @@ export function CheckPanel({ stage, recheck, selected, onSelect, onShow, onCheck
               </label>
             ))}
           </div>
-        </details>
+        </div>
       ) : null}
       {off.length ? (
         <p className="dim-text ed-check-off">꺼 둔 검사 {off.length}개 · {off.map(({ label }) => label).join(', ')}</p>

@@ -1897,11 +1897,23 @@
   margin: 6px 0 0;
   font-size: 12px;
 }
-.ed-check-settings > summary {
-  cursor: pointer;
-  margin-top: 6px;
+.ed-check-settings-pop {
+  position: fixed;
+  inset: auto;
+  position-area: block-start span-inline-end;
+  position-try-fallbacks: flip-block;
+  margin: 6px 0;
+  max-inline-size: min(330px, 90vw);
+  max-block-size: min(260px, 40vh);
+  overflow: auto;
+  padding: 10px 12px;
+  border: 1px solid #404040;
+  border-radius: 7px;
+  background: #171717;
+  color: inherit;
 }
-.ed-check-settings label {
+.ed-check-settings-pop p { margin: 0 0 6px; }
+.ed-check-settings-pop label {
   display: flex;
   align-items: center;
   gap: 6px;

@@ -1061,6 +1061,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
                       {plan ? <BodyPlanThumb id={plan.id} version={plan.version} label={c.label} /> : null}
                       <span className="body-thumb-name">{c.label.replace(c.bodyPlan ? / \d+판 \(라이브러리\)$/ : / \(.+\)$/, '')}</span>
                       {c.label.endsWith(' (라이브러리)') && c.bodyPlan ? <span>{c.bodyPlan.version}판</span> : null}
+                      <span className="body-thumb-selected" aria-hidden="true">선택됨</span>
                     </button>
                   )
                 })}

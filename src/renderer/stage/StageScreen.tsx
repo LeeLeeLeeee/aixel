@@ -431,6 +431,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
   const compareVersionRow = compare?.kind === 'version' ? stage.versions.find((v) => v.version === compare.version) : undefined
   const comparePreview = compare?.kind === 'version' ? compareVersionRow?.preview ?? null : startedPreview
   const compareLabel = compare?.kind === 'version' ? `${latest && compare.version === latest.version ? '이전 판 · ' : ''}${compare.version}판` : refText(startedFrom, labels) ?? ''
+  const compareTargetLabel = `비교: ${stage.draft ? '작업본' : `${latest?.version ?? ''}판`}과 ${compareLabel.replace(/^이전 판 · /, '')}`
   const activeTile = stage.kindPanel?.tileCuts?.find(({ id }) => id === tileCut)
     ?? (stage.kindPanel?.panel === 'material' ? stage.kindPanel.tileCuts?.[0] : undefined)
   const selectTile = (cut: string): void => {
@@ -899,6 +900,8 @@ export function StageBody(p: BodyProps): React.JSX.Element {
   const pairOptional = !inReview && !upstreamShown && !(waiting && stripShown)
   const pairWanted = !pairOptional || compareOn || compareWith !== null
   const sameDraft = sameAsLatest && compare?.kind === 'version' && compare.version === latest?.version
+  const versionComparison = hasPair && pairWanted && !painting && !upstreamShown && !cleanupReview
+    && (stripShown || scenePlayer || pairOptional && !sameDraft) ? compare : null
   const singleModel = !upstreamShown && !inReview && !picking && !painting
     && (!ordinaryPair || !pairWanted || sameDraft && pairOptional) ? stage.model : undefined
   const singleOverlay = singleModel ? () => (
@@ -1667,8 +1670,8 @@ export function StageBody(p: BodyProps): React.JSX.Element {
             ) : (
               <>
                 {/* W66 리뷰 13: what is compared with what, before the buttons; kept in place when there is no pair. */}
-                <span className="hint" style={ordinaryPair && compare ? undefined : { visibility: 'hidden' }}>
-                  비교: {stage.draft ? '작업본' : `${latest?.version ?? ''}판`}과 {compareLabel.replace(/^이전 판 · /, '')}
+                <span className="hint pic-compare-target" title={compareTargetLabel} style={ordinaryPair && compare ? undefined : { visibility: 'hidden' }}>
+                  {compareTargetLabel}
                 </span>
                 <CompareControls available={hasPair} active={pairWanted ? mode : null} splitOnly={splitOnly}
                   hideWipe={stripShown || scenePlayer} pixel={pixel02} onPick={pickMode} />
@@ -1703,7 +1706,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
             stage={stage}
             labels={p.labels}
             startedPreview={startedPreview}
-            compare={upstreamShown || cleanupReview ? null : compare}
+            activeCompare={versionComparison}
             onCompare={setCompareWith}
             locked={cleanupReview ? '정리 미리보기를 받아들이거나 버린 뒤에 판을 고를 수 있습니다.'
               : upstreamShown ? '앞 판 두 개를 비교하는 동안에는 판을 고를 수 없습니다' : null}
@@ -2097,6 +2100,7 @@ function CompareControls({ available, active, splitOnly, hideWipe, pixel, onPick
   const menu = useRef<HTMLDetailsElement>(null)
   const close = useCallback(() => setOpen(false), [])
   usePopClose(available && open, menu, close)
+  const moreMode = active === 'split' ? '나란히' : active === '1x' ? '1배 나란히' : null
   return (
     <div className="seg" role="group" aria-label="비교 방식" style={{ visibility: available ? 'visible' : 'hidden' }}>
       <button type="button" hidden={hideWipe} aria-pressed={active === 'wipe'} disabled={!available || splitOnly} onClick={() => onPick('wipe')}>
@@ -2106,7 +2110,7 @@ function CompareControls({ available, active, splitOnly, hideWipe, pixel, onPick
         겹쳐 보기
       </button>
       <details className="compare-more" ref={menu} open={available && open} onToggle={(e) => setOpen(e.currentTarget.open)}>
-        <summary className="btn btn-sm" data-active={active === 'split' || active === '1x'}>더 보기</summary>
+        <summary className="btn btn-sm" data-active={moreMode !== null}>더 보기{moreMode ? ` · ${moreMode}` : ''}</summary>
         <div className="stage-list-pop" role="group" aria-label="나란히 보기 방식">
           <button type="button" aria-pressed={active === 'split'} disabled={!available} onClick={() => onPick('split')}>나란히</button>
           {pixel ? <button type="button" aria-pressed={active === '1x'} disabled={!available || splitOnly} onClick={() => onPick('1x')}>1배 나란히</button> : null}
@@ -2116,11 +2120,11 @@ function CompareControls({ available, active, splitOnly, hideWipe, pixel, onPick
   )
 }
 
-function VersionStrip({ stage, labels, startedPreview, compare, onCompare, locked, confirmedAs, countCells = true, draftWords = null, draftChanges = '' }: {
+function VersionStrip({ stage, labels, startedPreview, activeCompare, onCompare, locked, confirmedAs, countCells = true, draftWords = null, draftChanges = '' }: {
   stage: StageView
   labels: Map<string, string>
   startedPreview: string | null
-  compare: CompareWith | null
+  activeCompare: CompareWith | null
   onCompare: (c: CompareWith) => void
   /** Why the version buttons are off now (another comparison is on screen), or null. */
   locked: string | null
@@ -2173,7 +2177,7 @@ function VersionStrip({ stage, labels, startedPreview, compare, onCompare, locke
     )
   }
   const versionButton = (v: StageView['versions'][number]): React.JSX.Element => {
-    const on = compare?.kind === 'version' && compare.version === v.version
+    const on = activeCompare?.kind === 'version' && activeCompare.version === v.version
     return (
       <button key={v.version} type="button" className="ver-card" aria-pressed={on} disabled={locked !== null} title={locked ?? undefined} onClick={() => onCompare({ kind: 'version', version: v.version })}>
         <Mini src={v.preview} width={56} height={60} />
@@ -2208,12 +2212,12 @@ function VersionStrip({ stage, labels, startedPreview, compare, onCompare, locke
       ) : null}
       {versions.slice(0, 3).map(versionButton)}
       {fromOther ? (
-        <button type="button" className="ver-card" aria-pressed={compare?.kind === 'input'} disabled={locked !== null} title={locked ?? undefined} onClick={() => onCompare({ kind: 'input' })}>
+        <button type="button" className="ver-card" aria-pressed={activeCompare?.kind === 'input'} disabled={locked !== null} title={locked ?? undefined} onClick={() => onCompare({ kind: 'input' })}>
           <Mini src={startedPreview} width={56} height={60} />
           <span>
             <span className="strong">
               {refText(fromOther, labels)}
-              {compare?.kind === 'input' ? ' · 비교 중' : ''}
+              {activeCompare?.kind === 'input' ? ' · 비교 중' : ''}
             </span>
             <span className="ver-line">앞 단계의 판</span>
             <span className="ver-line">이 작업본이 시작한 판</span>

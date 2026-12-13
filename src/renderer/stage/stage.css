@@ -304,9 +304,15 @@
   min-height: 44px;
   flex-wrap: wrap;
 }
+.pic-compare-target {
+  flex: 0 0 156px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .compare-more, .versions-more { position: relative; flex: none; }
 .compare-more > summary, .versions-more > summary { cursor: pointer; white-space: nowrap; }
-.compare-more > summary { height: 26px; padding: 5px 8px; }
+.compare-more > summary { height: 26px; inline-size: 116px; padding: 5px 8px; }
 .compare-more > summary[data-active='true'] { background: #404040; color: #fff; }
 .stage-list-pop {
   position: absolute;

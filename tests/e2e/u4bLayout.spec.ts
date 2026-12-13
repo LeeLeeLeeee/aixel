@@ -140,7 +140,8 @@ test('U4 배치: 접힌 아래 줄, 펼친 칸, 오른쪽 효과 칸과 그림 �
       await shot(page, 'U4-1-after-b')
 
       // 23번: the checks drawer shows the two that found cells and folds the rest into one line.
-      await page.getByRole('button', { name: /^검사/ }).click()
+      const checkDrawer = page.locator('.ed-bar-btn').filter({ hasText: /^검사/ })
+      await checkDrawer.click()
       // The app adds its own 04 checks to these; all of them passed.
       await expect.soft(page.locator('.ed-check-row')).toHaveCount(2)
       const rest = Number((await page.locator('.ed-check-rest').innerText()).match(/나머지 (\d+)개 통과/)?.[1] ?? 0)
@@ -149,7 +150,7 @@ test('U4 배치: 접힌 아래 줄, 펼친 칸, 오른쪽 효과 칸과 그림 �
       await shot(page, 'U4-1-after-c')
       await page.locator('.ed-check-rest').getByRole('button', { name: '펼치기' }).click()
       await expect.soft(page.locator('.ed-check-row')).toHaveCount(2 + rest)
-      await page.getByRole('button', { name: /^검사/ }).click()
+      await checkDrawer.click()
       await expect(drawer).toBeHidden()
 
       // A selection on the picture for the effects.
