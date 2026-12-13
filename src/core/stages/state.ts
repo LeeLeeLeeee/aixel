@@ -8,7 +8,7 @@ import { candidateAlphaRule, inputKey, isAssetInputRef, type AssetInputRef } fro
 import { composedIsland } from '../kinds/tileCompose'
 import { wordJosa } from '../../shared/korean'
 import { assetInputOutputChange, assetInputViews, tilesetMaterialUpdates, choiceRef, latestAssetInput, pinnedAssetInputs, readAssetInputs, readAssetOutput } from './assetInputs'
-import type { DesignCandidate, StageCheck, StageTarget, StageView, UpstreamChange, UpstreamChoice } from '../../shared/stages'
+import type { DesignCandidate, StageCheck, StageGraph, StageTarget, StageView, UpstreamChange, UpstreamChoice } from '../../shared/stages'
 import { outlineRule, saveAssetMeta, supportsOutline, type AssetHandle } from '../asset'
 import { assetFinishView, finishPreviewFor } from './finishStep'
 import { parseFinishSettings } from '../../shared/finish'
@@ -24,7 +24,7 @@ import { blankImage, decodePng, encodePng, pixelAt } from '../png'
 import { documentHash, StageStore, type DraftFile, type DraftOrigin, type InputRef, type VersionFile } from '../stage'
 import { bundleExportedAs } from '../sendToGame'
 import { directionsLink } from '../exportBundle'
-import { withStageLock } from '../stageLock'
+import { withTaskGraphLock } from './taskCommit'
 import { CLEAN, DESIGN, JOINTS, PARTS, PIXEL, TOUCH, directionChoices, directionsModelWhy, isDirectionParts, mannequinProblem, partRigProblem, directionDefaults, readCharacterSpec, stageAsset, stageContext, stageContextOf, type StageContext } from './character'
 import { directionInputChange } from './directionParts'
 import { EFFECT_FRAMES_STAGE, ITEM_FINISH_STAGE, ITEM_POSES_STAGE, KIND_DRAFT_FROM_INPUT, KIND_JUDGED_STAGES, PROP_FINISH_STAGE, PROP_LAYERS_STAGE, type KindFinish, type PropSettings } from '../../shared/kinds'
@@ -51,7 +51,7 @@ import { holdWhy, readHold, refuseHeld } from '../migrationHold'
 import { readCharacterElevation, saveCharacterElevation } from '../library'
 import { checkSettingsView, checkTrial, offRowsFor, offRowsOf, readCheckSettings, readLibraryCheckDefaults, writeCheckSettings } from '../checkSettings'
 import { checkIsOff, checkKeyOf, type CheckOffRow, type CheckSettingsView } from '../../shared/checkSettings'
-import { confirmWhy, stageState, type DraftFacts } from './stageStatus'
+import { confirmWhy, stageState, stageVersionMatch, type DraftFacts } from './stageStatus'
 
 export const isTileKindStage = (id: string): id is (typeof TILE_KIND_STAGE_IDS)[number] =>
   TILE_KIND_STAGE_IDS.some((stageId) => stageId === id)
@@ -83,7 +83,7 @@ export function store(ctx: StageContext): StageStore<PixelDocument> {
 }
 
 export function graphLock<T>(asset: AssetHandle, work: () => Promise<T>): Promise<T> {
-  return withStageLock(join(asset.dir, '.stage-graph-lock'), work)
+  return withTaskGraphLock(asset.dir, work)
 }
 
 export function versionRef(asset: AssetHandle, version: PixelVersion): InputRef {
@@ -750,13 +750,7 @@ async function viewUnheld(ctx: StageContext, reading: boolean): Promise<StageVie
     id: 'design-png', label: '시안 PNG', level: 'block', ok: true, text: '시안 그림을 읽었습니다.',
     amount: `${picked.width}×${picked.height}`, cells: [], cellCount: 0, frameId: null, candidateId: picked.id, proposalId: null
   })
-  const sameOrigin = !!latest && hashJson(latest.inputs) === hashJson(origin?.inputs ?? latest.inputs) &&
-    latest.candidateId === origin?.candidateId && latest.runId === origin?.runId
-  const matchesLatest = !!ready && latest?.documentHash === hash
-  // W60n (리뷰 1): the same picture made from a new 앞 판 is a new 판 (it records that input), not a repeat run.
-  const duplicateScript = matchesLatest && (ctx.id === PIXEL || ctx.id === CLEAN) &&
-    !!origin?.runId && origin.runId !== latest?.runId && hashJson(origin.inputs) === hashJson(latest?.inputs ?? [])
-  const sameDocument = matchesLatest && (sameOrigin || duplicateScript)
+  const { sameOrigin, matchesLatest, duplicateScript, sameDocument } = stageVersionMatch(ctx.id, latest ?? null, ready ? hash ?? undefined : undefined, origin)
   const facts: DraftFacts = {
     upstreamChanged: upstream.length > 0, restart: !!restart, ready: !!ready, draft: !!draft, confirmed: !!latest,
     candidates: candidates?.length ?? 0, newCandidate, sameDocument
@@ -933,13 +927,15 @@ export async function openStage(target: StageTarget): Promise<StageView> {
   const ctx = await stageContext(target)
   await ensureDesign(ctx)
   await ensureTouch(ctx)
+  if (ctx.asset.meta.kind === 'character') return graphLock(ctx.asset, async () => viewStage(await stageContext(target)))
   return viewStage(ctx)
 }
 
 export async function openStageReadOnly(target: StageTarget): Promise<StageView> {
   const owned = await ownMethodStage(target)
   if (owned) return viewMethodStage(owned.asset, owned.def)
-  return viewStage(await stageContext(target), true)
+  const ctx = await stageContext(target)
+  return graphLock(ctx.asset, async () => viewStage(await stageContext(target), true))
 }
 
 export async function setOutline(target: Pick<StageTarget, 'root' | 'assetId'>, required: boolean): Promise<void> {
@@ -968,20 +964,26 @@ export async function setAssetFinish(target: Pick<StageTarget, 'root' | 'assetId
 }
 
 export async function listStagesReadOnly(target: Pick<StageTarget, 'root' | 'assetId'>) {
-  return stageList(target, true)
+  const asset = await stageAsset(target)
+  const graph = await stageGraph(asset)
+  if (graph.kind !== 'character' || graph.method !== 'pixel') return listStages(target)
+  return graphLock(asset, async () => {
+    const current = await stageAsset(target)
+    return listStagesFromAsset(target, current, await stageGraph(current), true)
+  })
 }
 
 export async function listStages(target: Pick<StageTarget, 'root' | 'assetId'>) {
-  return stageList(target, false)
+  const asset = await stageAsset(target)
+  return listStagesFromAsset(target, asset, await stageGraph(asset), false)
 }
 
-async function stageList(target: Pick<StageTarget, 'root' | 'assetId'>, reading: boolean) {
-  const asset = await stageAsset(target)
-  const graph = await stageGraph(asset)
-  const readOnly = reading && graph.kind === 'character' && graph.method === 'pixel'
+/** Read-only callers hold the graph lock. */
+export async function listStagesFromAsset(target: Pick<StageTarget, 'root' | 'assetId'>, asset: AssetHandle, graph: StageGraph, readOnly: boolean) {
   const stages = await Promise.all(graph.stages.map((def) => {
     const context = readOnly && stageContextOf(asset, def)
-    return context ? viewStage(context, true) : openStage({ ...target, stageId: def.id })
+    if (context) return viewStage(context, true)
+    return readOnly ? viewMethodStage(asset, def) : openStage({ ...target, stageId: def.id })
   }))
   if (!graph.stages.length || asset.meta.method !== 'pixel') return { graph, stages }
   const { sets, blocked } = directionChoices(asset.meta, await directionDefaults(asset))

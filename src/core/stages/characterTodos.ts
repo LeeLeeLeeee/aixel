@@ -16,7 +16,7 @@ import { stageGraph } from './kinds'
 import { pendingHandConflicts } from './modelMotion'
 import { currentRejection, findMotions, modelMotionNotes, readMotionReview, readPoseRejections, readRigMotionChecks, sameSource } from './motions'
 import { shortShapeStatus } from './shortShapes'
-import { stageChecks } from './state'
+import { graphLock, stageChecks } from './state'
 
 /**
  * The checks the stage screen shows for the stage's draft (stageChecks, the same function), as rows. A stage whose
@@ -237,7 +237,12 @@ async function lastChange(stage: StageStore<PixelDocument>): Promise<string | nu
 
 export async function listCharacterTodos(target: Omit<StageTarget, 'stageId'>): Promise<CharacterTodosView> {
   const asset = await stageAsset(target)
-  if (asset.meta.kind !== 'character' || await readHold(asset.dir)) return { rows: [], stageLabels: {}, changedAt: {}, poseReviewRuns: [] }
+  if (asset.meta.kind !== 'character') return { rows: [], stageLabels: {}, changedAt: {}, poseReviewRuns: [] }
+  return graphLock(asset, async () => characterTodos(await stageAsset(target)))
+}
+
+async function characterTodos(asset: AssetHandle): Promise<CharacterTodosView> {
+  if (await readHold(asset.dir)) return { rows: [], stageLabels: {}, changedAt: {}, poseReviewRuns: [] }
   const [graph, motions] = await Promise.all([stageGraph(asset), findMotions(asset)])
   const stageIds = [...graph.stages.map(({ id }) => id), ...motions.map(({ stage }) => stage.stageId)]
   const [stages, motionItems, changes] = await Promise.all([

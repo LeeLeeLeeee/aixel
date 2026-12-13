@@ -1,3 +1,6 @@
+import { hashJson } from '../hash'
+import type { DraftOrigin, VersionFile } from '../stage'
+import { CLEAN, PIXEL } from './character'
 import type { StageState } from '../../shared/stages'
 
 /** What the stage screen's state and its 「확정」 button are worked out from (viewUnheld gathers these). */
@@ -46,4 +49,17 @@ export function confirmWhy(f: ConfirmFacts): string | null {
   if (f.duplicateScript) return '같은 결과라 새 판을 만들지 않았습니다.'
   if (f.sameDocument) return '이미 확정한 판입니다.'
   return f.rigBodyWhy ?? (f.blocked && !f.confirmReason ? '확정을 막는 검사 문제를 고쳐 주세요.' : null)
+}
+
+/** A script rerun with the same picture and pinned inputs can reuse its last version. */
+export function stageVersionMatch(
+  stageId: string, latest: Pick<VersionFile<unknown>, 'documentHash' | 'inputs' | 'candidateId' | 'runId'> | null,
+  hash: string | undefined, origin: DraftOrigin | undefined
+) {
+  const sameInputs = !!latest && hashJson(latest.inputs) === hashJson(origin?.inputs ?? latest.inputs)
+  const sameOrigin = sameInputs && latest.candidateId === origin?.candidateId && latest.runId === origin?.runId
+  const matchesLatest = hash !== undefined && latest?.documentHash === hash
+  const duplicateScript = matchesLatest && sameInputs && (stageId === PIXEL || stageId === CLEAN) &&
+    !!origin?.runId && origin.runId !== latest.runId
+  return { sameOrigin, matchesLatest, duplicateScript, sameDocument: matchesLatest && (sameOrigin || duplicateScript) }
 }

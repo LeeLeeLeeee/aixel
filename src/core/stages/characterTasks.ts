@@ -9,7 +9,7 @@ import type { StageGraph, StageTarget } from '../../shared/stages'
 import { CLEAN, DESIGN, JOINTS, PARTS, PIXEL, TOUCH, stageAsset, stageContextOf } from './character'
 import { stageGraph } from './kinds'
 import { designHandoff } from './designPreview'
-import { graphLock, listStagesReadOnly, readDraft, store, versionRef } from './state'
+import { graphLock, listStagesFromAsset, readDraft, store, versionRef } from './state'
 
 const taskStages = {
   design: [DESIGN],
@@ -38,6 +38,9 @@ async function traceInputs(asset: AssetHandle, graph: StageGraph, refs: InputRef
     inputs.push(ref)
     try {
       const owner = ref.assetId === asset.meta.assetId ? asset : await openAsset(asset.lib, ref.assetId)
+      if (!/^[a-z0-9][a-z0-9_-]*$/.test(ref.stageId) || !Number.isSafeInteger(ref.version) || ref.version < 1) {
+        throw new Error('기록한 단계나 판 번호가 올바르지 않습니다.')
+      }
       const stage = new StageStore(owner, ref.stageId)
       const used = await stage.readVersion(ref.version)
       if (used.version !== ref.version || ref.hash !== used.documentHash) throw new Error('해시나 판 번호가 바뀌었습니다.')
@@ -56,8 +59,12 @@ async function traceInputs(asset: AssetHandle, graph: StageGraph, refs: InputRef
 }
 
 export async function readCharacterTasks(target: Omit<StageTarget, 'stageId'>): Promise<CharacterTasksView> {
-  const asset = await stageAsset(target)
-  const { graph, stages } = await listStagesReadOnly(target)
+  const first = await stageAsset(target)
+  return graphLock(first, async () => readCharacterTasksInLock(target, await stageAsset(target)))
+}
+
+async function readCharacterTasksInLock(target: Omit<StageTarget, 'stageId'>, asset: AssetHandle): Promise<CharacterTasksView> {
+  const { graph, stages } = await listStagesFromAsset(target, asset, await stageGraph(asset), true)
   const ids = await characterTaskIds(asset, graph)
   const tasks = await Promise.all(ids.map(async (id) => {
     const stageIds = taskStages[id]

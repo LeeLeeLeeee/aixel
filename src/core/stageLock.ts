@@ -50,8 +50,8 @@ async function acquire(path: string, owner: string, tokenPath: string): Promise<
 
 async function clearStale(path: string): Promise<void> {
   try {
-    if (Date.now() - (await stat(path)).mtimeMs < STALE_MS) return
     const owners = await readdir(path)
+    if (!owners.length && Date.now() - (await stat(path)).mtimeMs < STALE_MS) return
     for (const owner of owners) {
       const match = /^(\d+)-[\da-f-]{36}$/.exec(owner)
       if (match && !processIsAlive(Number(match[1]))) await removeEmpty(join(path, owner))
@@ -86,12 +86,15 @@ function errorCode(error: unknown): string | undefined {
 
 /** Holds the asset's graph lock and every stage lock while `work` runs (the order the stage code takes them in). */
 export async function withAssetStageLocks<T>(dir: string, work: () => Promise<T>): Promise<T> {
-  return withStageLock(join(dir, '.stage-graph-lock'), async () => {
-    const stagesDir = join(dir, 'stages')
-    const stages = await exists(stagesDir)
-      ? (await readdir(stagesDir, { withFileTypes: true })).filter((e) => e.isDirectory()).map((e) => e.name).sort()
-      : []
-    const nested = stages.reduceRight<() => Promise<T>>((inner, id) => () => withStageLock(join(stagesDir, id, '.lock'), inner), work)
-    return nested()
-  })
+  return withStageLock(join(dir, '.stage-graph-lock'), () => withStageLocks(dir, work))
+}
+
+/** The caller holds the graph lock. */
+export async function withStageLocks<T>(dir: string, work: () => Promise<T>): Promise<T> {
+  const stagesDir = join(dir, 'stages')
+  const stages = await exists(stagesDir)
+    ? (await readdir(stagesDir, { withFileTypes: true })).filter((e) => e.isDirectory()).map((e) => e.name).sort()
+    : []
+  const nested = stages.reduceRight<() => Promise<T>>((inner, id) => () => withStageLock(join(stagesDir, id, '.lock'), inner), work)
+  return nested()
 }
