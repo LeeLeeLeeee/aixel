@@ -1,10 +1,12 @@
 import { createElement as h } from 'react'
+import { readFileSync } from 'node:fs'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { Library, MadeNoticeBar } from '../../src/renderer/library/Library'
 import { NewAssetScreen } from '../../src/renderer/library/NewAssetScreen'
 import { StageSettingsProvider } from '../../src/renderer/common/StageSettings'
-import { BACK_FORM_KEY, justMadeFirst, libraryPage, madeSummary, type LibraryPage, type MadeNotice } from '../../src/renderer/library/libraryModel'
+import { BACK_FORM_KEY, FRESH_BATCH, fixLeftPick, justMadeFirst, libraryPage, madeSummary, resentChange, routeTableChange, type BatchDrafts, type LibraryPage, type MadeNotice } from '../../src/renderer/library/libraryModel'
+import { TopBar } from '../../src/renderer/common/TopBar'
 import type { AssetRow, LibraryResult } from '../../src/shared/api'
 import type { DesignSelection } from '../../src/renderer/library/InputFields'
 
@@ -40,6 +42,7 @@ const renderLibrary = (): string => renderToStaticMarkup(h(StageSettingsProvider
   result, onResult: () => {}, onOpen: () => {}, onOpenDoc: () => {}, bodies: null, onOpenBody: () => {}, onBodiesChanged: () => {},
   onOpenPalette: () => {}, onSketch: () => {}
 })))
+const from = { kind: 'character', effectMode: 'frames', method: '픽셀' } as const
 const part = (html: string, from: string, to: string): string => html.slice(html.indexOf(from), html.indexOf(to, html.indexOf(from)) + to.length)
 
 describe('W66g 목록과 새 에셋 만들기 화면 나누기 (U6b)', () => {
@@ -65,7 +68,7 @@ describe('W66g 목록과 새 에셋 만들기 화면 나누기 (U6b)', () => {
 
   it('여러 개를 만들면 목록으로 돌아오고, 거르기는 「모두」, 새 줄이 맨 위다', () => {
     const notice: MadeNotice = {
-      kindLabel: '캐릭터',
+      kindLabel: '캐릭터', from,
       outcomes: [
         { name: '종지기', state: 'made', text: '시안 요청을 실행 순서에 넣었습니다', assetId: 'n1' },
         { name: '녹슨 기사', state: 'noDesign', text: '에셋은 만들었습니다.', assetId: 'n2' },
@@ -79,7 +82,7 @@ describe('W66g 목록과 새 에셋 만들기 화면 나누기 (U6b)', () => {
     expect(justMadeFirst(rows, (r) => r.id, ['n1', 'n2']).map((r) => r.id)).toEqual(['n1', 'n2', 'a', 'b'])
     // 「남은 줄 고치기」 opens the table again; a run that made nothing stays on the screen.
     expect(libraryPage(after, { type: 'fixLeft' }).making).toBe(true)
-    const none: MadeNotice = { kindLabel: '캐릭터', outcomes: [notice.outcomes[2]] }
+    const none: MadeNotice = { kindLabel: '캐릭터', from, outcomes: [notice.outcomes[2]] }
     expect(libraryPage({ making: true, filter: 'all', notice: null }, { type: 'madeMany', notice: none }).making).toBe(true)
   })
 })
@@ -87,7 +90,7 @@ describe('W66g 목록과 새 에셋 만들기 화면 나누기 (U6b)', () => {
 describe('W66g 만든 뒤 목록의 알림 줄', () => {
   it('줄마다 결과 칩과, 시안을 못 보낸 줄에 「시안 다시 보내기」, 못 만든 줄에 「남은 줄 고치기」가 붙는다', () => {
     const notice: MadeNotice = {
-      kindLabel: '캐릭터',
+      kindLabel: '캐릭터', from,
       outcomes: [
         { name: '종지기', state: 'made', text: '시안 요청을 실행 순서에 넣었습니다', assetId: 'n1' },
         { name: '녹슨 기사', state: 'noDesign', text: 'AI 계정 한도가 찼습니다.', assetId: 'n2' },
@@ -110,19 +113,42 @@ describe('W66g 만든 뒤 목록의 알림 줄', () => {
 describe('W66g 만들기 화면의 고정 줄', () => {
   const screen = (props: { design?: DesignSelection } = {}): string => renderToStaticMarkup(h(StageSettingsProvider, null, h(NewAssetScreen, {
     hidden: false, libraryName: '온보딩', onCancel: () => {}, root: '/lib', bodies: null, characters: [], names: [], onMade: () => {},
-    onMadeMany: () => {}, onBodiesTab: () => {}, askSet: 0, paletteRev: 0, initialDesign: props.design
+    onMadeMany: () => {}, onBodiesTab: () => {}, ask: null, paletteRev: 0, initialDesign: props.design, onBusy: () => {}
   })))
   const back = (kind: string, effectMode = 'frames', effectStart = 'direct'): void =>
     sessionStorage.setItem(BACK_FORM_KEY, JSON.stringify({ kind, effectMode, effectStart, request: '', name: '' }))
   /** The bar: what comes after the scrolling form. */
   const bar = (html: string): string => html.slice(html.indexOf('<div class="new-bar">'))
 
-  it('종류를 바꿔도 아래 줄에 「그만두기」가 왼쪽, 주 단추가 오른쪽에 그대로 있다', () => {
+  it('종류를 바꿔도 아래 줄에 「그만두기」가 왼쪽, 보이는 주 단추가 오른쪽에 그대로 있다', () => {
     const bars = (['character', 'item', 'prop', 'material', 'tileset', 'wall'] as const).map((kind) => { back(kind); return bar(screen()) })
     bars.push((back('effect', 'values'), bar(screen())), (back('effect', 'set'), bar(screen())), (back('effect', 'layers'), bar(screen())))
     for (const html of bars) {
       expect(html).toMatch(/^<div class="new-bar"><div class="new-bar-in"><button type="button" class="btn">그만두기<\/button><p id="new-asset-why"[^>]*>.*<\/p><button type="button" class="btn-primary new-bar-go"/)
+      // 리뷰 11: the button is shown (not hidden or made invisible) for every kind.
+      const go = html.slice(html.indexOf('<button type="button" class="btn-primary new-bar-go"'))
+      expect(go.slice(0, go.indexOf('>'))).not.toMatch(/style=|hidden/)
     }
+  })
+
+  it('스킬 그림 묶음은 아래 고정 줄의 주 단추 「묶음 만들기」로 만들고, 폼 안에는 따로 단추가 없다 (리뷰 7)', () => {
+    back('effect', 'set')
+    const html = screen()
+    const go = bar(html)
+    expect(go).toMatch(/<button type="button" class="btn-primary new-bar-go" aria-describedby="new-asset-why">묶음 만들기<\/button>/)
+    expect(go).toContain('만들면 묶음 화면을 엽니다.')
+    const form = html.slice(0, html.indexOf('<div class="new-bar">'))
+    expect(form).toContain('aria-label="템플릿"')
+    expect(form).not.toContain('묶음 만들기</button>')
+  })
+
+  it('접힌 「더 정하기」 줄에 AI, 계정, 캐릭터 키가 보이고 3D 기준 방향은 한글 이름만 (리뷰 9, 10)', () => {
+    back('character')
+    const summary = screen().match(/<summary>더 정하기 <span class="hint" title="([^"]*)"/)?.[1] ?? ''
+    expect(summary).toMatch(/ · Codex · 기본 계정 · /)
+    expect(summary).toContain('키는 기본 48px')
+    const source = readFileSync('src/renderer/library/NewAssetScreen.tsx', 'utf8')
+    expect(source).toContain('<option key={id} value={id}>{DIRECTION_WORDS[id]}</option>')
   })
 
   it('종류마다 「종류 → 그림 방식 → 공통 설정 → 만들 것 → 종류별 설정」 순서다', () => {
@@ -143,5 +169,43 @@ describe('W66g 만들기 화면의 고정 줄', () => {
     const html = screen({ design })
     expect(html).toMatch(/disabled=""[^>]*>여러 개 한꺼번에<\/button><span id="new-batch-why" class="hint new-batch-why">시작할 그림을 고르면 하나씩만 만듭니다<\/span>/)
     expect(screen()).toMatch(/<span id="new-batch-why" class="hint new-batch-why"><\/span>/)
+  })
+})
+
+describe('W66g 리뷰 반영: 누르면 어디로 가는지', () => {
+  it('「남은 줄 고치기」는 알림을 만든 종류와 그림 방식의 여러 개 표를 연다 (리뷰 2)', () => {
+    const notice: MadeNotice = { kindLabel: '아이템', from: { kind: 'item', effectMode: 'frames', method: '2D 그림' }, outcomes: [{ name: '열쇠', state: 'failed', text: '쓰지 못함' }] }
+    expect(fixLeftPick(notice)).toEqual({ kind: 'item', effectMode: 'frames', method: '2D 그림', batch: true })
+  })
+
+  it('「시안 다시 보내기」 결과는 지금 보이는 종류가 아니라 만든 종류의 표에 적는다 (리뷰 3, 6)', () => {
+    const line = { name: '녹슨 기사', request: '녹슨 기사', assetId: 'n2' }
+    const batches: BatchDrafts = {
+      'character': { rows: [line, { name: '종지기', request: '종지기' }], outcomes: [{ name: '녹슨 기사', state: 'noDesign', text: '못 보냄', assetId: 'n2' }] },
+      'item': { rows: FRESH_BATCH, outcomes: [] }
+    }
+    // The item table is on screen; the character line was made earlier.
+    const away = routeTableChange('item', 'character', resentChange('n2'))
+    expect(away.shown).toBeNull()
+    const kept = away.kept!(batches)
+    expect(kept['character'].rows.map((r) => r.name)).toEqual(['종지기'])
+    expect(kept['character'].outcomes[0]).toMatchObject({ state: 'made', text: '시안 요청을 다시 보냈습니다' })
+    expect(kept['item']).toBe(batches['item'])
+    // The kind on screen is changed in place.
+    const here = routeTableChange('character', 'character', resentChange('n2'))
+    expect(here.kept).toBeNull()
+    expect(here.shown!.rows!(batches['character'].rows).map((r) => r.name)).toEqual(['종지기'])
+  })
+
+  it('다른 라이브러리를 열면 앞 라이브러리의 알림이 사라진다 (리뷰 5)', () => {
+    const notice: MadeNotice = { kindLabel: '캐릭터', from, outcomes: [{ name: '톨', state: 'noDesign', text: '못 보냄', assetId: 'n1' }] }
+    expect(libraryPage({ making: false, filter: 'all', notice }, { type: 'otherLibrary' }).notice).toBeNull()
+  })
+
+  it('만드는 중에는 위 「라이브러리」가 자리를 지킨 채 꺼지고 이유를 말한다 (리뷰 1)', () => {
+    const html = renderToStaticMarkup(h(StageSettingsProvider, null, h(TopBar, {
+      root: null, crumbs: [{ label: '라이브러리', onClick: () => {}, disabledWhy: '만드는 중에는 목록으로 돌아갈 수 없습니다.' }, { label: '새 에셋 만들기' }]
+    })))
+    expect(html).toContain('<button type="button" class="crumb-link" disabled="" title="만드는 중에는 목록으로 돌아갈 수 없습니다.">라이브러리</button>')
   })
 })

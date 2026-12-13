@@ -4,9 +4,9 @@ import { MannequinCard } from './MannequinCard'
 import { PaletteCard } from './PaletteCard'
 import { PathCard } from '../effects/PathCard'
 import { EffectSetCard } from '../effects/EffectSetCard'
-import { justMadeFirst, libraryPage, madeIds, madeSummary, unsentVersions, type BatchOutcome, type LibraryPage, type MadeNotice } from './libraryModel'
+import { fixLeftPick, justMadeFirst, libraryPage, madeIds, madeSummary, unsentVersions, type BatchOutcome, type LibraryPage, type MadeNotice } from './libraryModel'
 import { OUTCOME_CHIPS } from './BatchRows'
-import { hasBackForm, NewAssetScreen, type SketchCharacterFields } from './NewAssetScreen'
+import { hasBackForm, NewAssetScreen, type AskPick, type SketchCharacterFields } from './NewAssetScreen'
 import { setSentText, type EffectSetSummary } from '../../shared/effectSets'
 import type { BodyPlanList, MannequinDocKind } from '../../shared/mannequinLibrary'
 import { SENT_SUCCESS, sendCount, type AssetRow, type LibraryResult, type LibraryView } from '../../shared/api'
@@ -107,8 +107,14 @@ export function Library({ result, onResult, onOpen, onOpenDoc, bodies, onOpenBod
   const [resend, setResend] = useState<((assetId: string) => Promise<{ ok: true } | { ok: false; error: string }>) | null>(null)
   const [resending, setResending] = useState<string | null>(null)
   const [search, setSearch] = useState('')
-  /** W65: the 스킬 그림 묶음 tab's 「새 묶음 만들기」 turns the new-asset form to a set. */
-  const [askSet, setAskSet] = useState(0)
+  /**
+   * W65, W66g: what the new-asset screen is asked to show: the 스킬 그림 묶음 tab's 「새 묶음 만들기」 turns it to a set, and
+   * 「남은 줄 고치기」 (리뷰 2) to the table of the kind the notice's lines were made as.
+   */
+  const [ask, setAsk] = useState<AskPick | null>(null)
+  const askFor = (pick: Omit<AskPick, 'n'>): void => setAsk((old) => ({ ...pick, n: (old?.n ?? 0) + 1 }))
+  /** W66g 리뷰 1: assets are being made; the way back to the list stays off meanwhile. */
+  const [screenBusy, setScreenBusy] = useState(false)
   // W66 리뷰 1: counts up when the 팔레트 tab imports or removes a palette, so the new-asset form reads its list again.
   const [paletteRev, setPaletteRev] = useState(0)
   const library = result?.ok ? result.library : null
@@ -144,12 +150,23 @@ export function Library({ result, onResult, onOpen, onOpenDoc, bodies, onOpenBod
   const counts = filterCounts(rows)
   const shown = sorted.filter((r) => (filter === 'all' || r.status?.chip?.tone === filter) && (!search.trim() || r.name.includes(search.trim())))
 
+  // W66g 리뷰 5: another library: the last one's notice, its 「시안 다시 보내기」 and its 「방금 만듦」 marks go.
+  const root = library?.root ?? null
+  useEffect(() => {
+    dispatch({ type: 'otherLibrary' })
+    setResend(null)
+    setResending(null)
+    setJustMade([])
+  }, [root])
+
   const madeMany = (notice: MadeNotice, again: (assetId: string) => Promise<{ ok: true } | { ok: false; error: string }>): void => {
     const ids = madeIds(notice)
     if (ids.length) {
       setJustMade((old) => [...ids, ...old.filter((id) => !ids.includes(id))])
       setResend(() => again)
       setSearch('')
+      // 리뷰 4: the new rows and the notice are on the 에셋 tab, whichever tab the screen was opened from.
+      setTab('assets')
       void window.aixel.currentLibrary().then(onResult)
     }
     dispatch({ type: 'madeMany', notice })
@@ -180,7 +197,8 @@ export function Library({ result, onResult, onOpen, onOpenDoc, bodies, onOpenBod
   const notice = page.notice
   return (
     <div className="app">
-      <TopBar crumbs={making ? [{ label: '라이브러리', onClick: () => dispatch({ type: 'cancel' }) }, { label: '새 에셋 만들기' }] : [{ label: '라이브러리' }]}
+      <TopBar crumbs={making ? [{ label: '라이브러리', onClick: () => dispatch({ type: 'cancel' }), disabledWhy: screenBusy ? '만드는 중에는 목록으로 돌아갈 수 없습니다.' : null },
+        { label: '새 에셋 만들기' }] : [{ label: '라이브러리' }]}
         root={library?.root ?? null} />
       <main className="page lib-main" hidden={making}>
         <div className="page-head">
@@ -207,7 +225,7 @@ export function Library({ result, onResult, onOpen, onOpenDoc, bodies, onOpenBod
           {tab === 'export' ? <ExportCard library={library} views={views} exportStages={exportStages} onSent={() => void window.aixel.currentLibrary().then(onResult)} /> : null}
           {tab === 'palettes' ? <PaletteCard root={library.root} assets={library.assets.filter((a) => !a.problem)} onOpen={onOpenPalette} onChanged={() => setPaletteRev((n) => n + 1)} /> : null}
           {tab === 'paths' ? <PathCard root={library.root} /> : null}
-          {tab === 'sets' ? <EffectSetCard root={library.root} onNew={() => { setAskSet((n) => n + 1); dispatch({ type: 'new' }) }} /> : null}
+          {tab === 'sets' ? <EffectSetCard root={library.root} onNew={() => { askFor({ kind: 'effect', effectMode: 'set' }); dispatch({ type: 'new' }) }} /> : null}
           {tab === 'bodies' ? <MannequinCard root={library.root} onOpen={onOpenDoc} bodies={bodies} onOpenBody={onOpenBody} onBodiesChanged={onBodiesChanged} sketchId={sketchId} onSketch={onSketch} /> : null}
           {tab === 'cleanup' ? <CleanupCard key={JSON.stringify([library.root, library.libraryId])} library={library} /> : null}
         </div> : null}
@@ -226,7 +244,7 @@ export function Library({ result, onResult, onOpen, onOpenDoc, bodies, onOpenBod
               <input className="input lib-search" placeholder="이름으로 찾기" value={search} onChange={(e) => setSearch(e.target.value)} />
             </div> : null}
             {notice ? <MadeNoticeBar notice={notice} resending={resending} canResend={resend !== null}
-              onResend={(o) => void resendDesign(o)} onFixLeft={() => dispatch({ type: 'fixLeft' })} onClose={() => dispatch({ type: 'closeNotice' })} /> : null}
+              onResend={(o) => void resendDesign(o)} onFixLeft={() => { askFor(fixLeftPick(notice)); dispatch({ type: 'fixLeft' }) }} onClose={() => dispatch({ type: 'closeNotice' })} /> : null}
             {library.assets.length === 0 ? <EmptyLibraryNote root={library.root} /> : null}
             {library.assets.length > 0 && shown.length === 0 ? <p className="note">이 거르기에 맞는 에셋이 없습니다.</p> : null}
             {shown.length > 0 ? <AssetTable rows={shown} onOpen={onOpen} justMade={justMade} /> : null}
@@ -234,9 +252,9 @@ export function Library({ result, onResult, onOpen, onOpenDoc, bodies, onOpenBod
         ) : null}
       </main>
       {library ? (
-        <NewAssetScreen key={library.root} hidden={!making} libraryName={library.name} onCancel={() => dispatch({ type: 'cancel' })}
+        <NewAssetScreen key={library.root} hidden={!making} libraryName={library.name} onCancel={() => dispatch({ type: 'cancel' })} onBusy={setScreenBusy}
           root={library.root} bodies={bodies} initialDesign={initialDesign} initialBody={initialBody} characters={library.assets.filter((a) => a.kind === 'character' && !a.problem)}
-          names={library.assets.filter((a) => !a.problem).map((a) => a.name)} askSet={askSet} paletteRev={paletteRev} onMade={(t) => {
+          names={library.assets.filter((a) => !a.problem).map((a) => a.name)} ask={ask} paletteRev={paletteRev} onMade={(t) => {
             onOpen(t)
             void window.aixel.currentLibrary().then(onResult)
           }} onMadeMany={madeMany} onBodiesTab={() => { setTab('bodies'); dispatch({ type: 'cancel' }) }} />

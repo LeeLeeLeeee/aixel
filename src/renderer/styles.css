@@ -160,6 +160,10 @@ h1 {
 .crumb-link:hover {
   color: #fff;
 }
+.crumb-link:disabled {
+  color: #5f5f5f;
+  cursor: default;
+}
 .top {
   position: relative;
 }
@@ -374,7 +378,6 @@ option {
 .new-sec-b { flex: 999 1 480px; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
 .new-sec-b .hint { margin: 0; }
 .new-sec-b .field-label { margin: 4px 0 0; }
-.new-sec-b .new-asset-actions { padding: 0; }
 /* 그림 방식: why 2D or 3D is off, in two lines kept whether or not they are. */
 .new-method-off { min-height: 2lh; display: flex; flex-direction: column; gap: 2px; }
 /* 공통 설정: 게임 프로필, 팔레트, 시안을 그릴 AI on one line. */
@@ -397,9 +400,6 @@ option {
 .new-bar-in { max-width: 960px; margin: 0 auto; padding: 12px 24px; display: flex; align-items: center; gap: 12px; }
 .new-bar-words { flex: 1; min-width: 0; margin: 0; min-height: 2lh; display: flex; align-items: center; }
 .new-bar-go { flex: none; width: auto; min-width: 260px; padding: 0 18px; }
-/* EffectSetTemplateFields keeps its own 「묶음 만들기」 under its fields. */
-.new-asset-actions { scrollbar-gutter: stable; flex: none; overflow: hidden; padding: 0 24px 20px; }
-.new-asset-actions .btn-primary { align-self: flex-start; }
 .new-design-preview {
   display: flex;
   align-items: center;
@@ -659,11 +659,25 @@ input.step-chips-type {
 .palette-strip:not(:empty) { outline: 1px solid rgba(255, 255, 255, 0.14); }
 .palette-strip span { flex: 1 1 0; min-width: 0; }
 .kind-fields { display: flex; flex-direction: column; gap: 8px; }
-.material-preview-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 10px; }
-/* W66 (U6b): a material's picks in two columns; the size (six chips and 「직접 적기」) spans both. */
-.material-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 20px; }
-.material-grid .material-wide { grid-column: 1 / -1; }
-.material-preview { display: block; border: 1px solid var(--border, #333); border-radius: 6px; background: var(--panel-2, #0d0d0d); }
+/* W66 (U6b), W66g 리뷰 8: a material's picks as cards with their example pictures; 시점 and 반복 방향 share a row.
+   (`.pick-cards` is the motion screen's, in motion.css.) */
+.material-grid { display: block; }
+.material-grid > * + * { margin-top: 16px; }
+.material-pair { display: flex; gap: 32px; }
+.material-preview { display: block; width: 100%; height: auto; }
+.mat-pick { display: block; min-width: 0; }
+.mat-pick > * + * { margin-top: 6px; }
+.mat-pick-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.mat-card {
+  width: 80px; display: flex; flex-direction: column; align-items: stretch; gap: 4px; padding: 4px 4px 6px;
+  border: 1px solid #333; border-radius: 6px; background: #0d0d0d; color: #e5e5e5; font: inherit; font-size: 12px; font-weight: 700;
+  text-align: center; cursor: pointer;
+}
+.mat-card[aria-pressed='true'], .mat-card.mat-card-on { background: #fff; color: #000; }
+.mat-card-picture { display: block; border-radius: 4px; overflow: hidden; background: #0d0d0d; }
+.mat-card-name { min-height: 2lh; display: flex; align-items: center; justify-content: center; gap: 2px; line-height: 1.25; }
+.mat-card-input { width: 30px; padding: 0 2px; text-align: center; }
+.mat-pick-now { min-height: 2lh; }
 /* 4-9: 「움직임」 of a new tileset is a field like the others, not a box with the system's light border. */
 .tile-motion-pick { margin: 0; padding: 0; border: 0; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
 .tile-motion-pick legend { padding: 0; margin-bottom: 6px; color: #a3a3a3; font-size: 12px; }

@@ -90,7 +90,7 @@ export function KindFields({ kind, form, onChange, profile, characters, effectSe
   onChange: (form: KindForm) => void
   profile: StageDefaults | null
   characters: { assetId: string; name: string }[]
-  effectSet?: { root: string; name: string; gameId: string | null }
+  effectSet?: Parameters<typeof EffectSetTemplateFields>[0]
   /** M37b: a layered prop cannot be a door frame. */
   layered?: boolean
 }): React.JSX.Element {

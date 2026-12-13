@@ -47,6 +47,8 @@ export function useAssetRuns(root: string, assetId: string): RunView[] {
 export interface Crumb {
   label: string
   onClick?: () => void
+  /** W66g 리뷰 1: the link stays in its place, off, with this reason on hover. */
+  disabledWhy?: string | null
 }
 
 export function TopBar({ crumbs, root, children }: { crumbs: Crumb[]; root: string | null; children?: React.ReactNode }): React.JSX.Element {
@@ -60,7 +62,7 @@ export function TopBar({ crumbs, root, children }: { crumbs: Crumb[]; root: stri
         <span key={`${crumb.label}-${i}`} className="crumb-wrap">
           <span className="crumb-sep">/</span>
           {crumb.onClick ? (
-            <button type="button" className="crumb-link" onClick={crumb.onClick}>
+            <button type="button" className="crumb-link" onClick={crumb.onClick} disabled={!!crumb.disabledWhy} title={crumb.disabledWhy ?? undefined}>
               {crumb.label}
             </button>
           ) : (

@@ -139,7 +139,30 @@ export async function runBatch(entries: readonly BatchRow[], ops: {
 }
 
 /** W66 (리뷰 6): the 「여러 개 한꺼번에」 table and its outcomes, kept per kind (and effect way) like `PickDrafts`. */
-export type BatchDrafts = Readonly<Record<string, { rows: readonly BatchRow[]; outcomes: readonly BatchOutcome[] }>>
+export interface BatchTable { rows: readonly BatchRow[]; outcomes: readonly BatchOutcome[] }
+export type BatchDrafts = Readonly<Record<string, BatchTable>>
+
+/**
+ * W66g 리뷰 3, 6: a change to one kind's table. A batch's results and a later 「시안 다시 보내기」 go to the table of the
+ * kind the lines were made as (`tableKey`), whichever kind the screen shows by then.
+ */
+export interface TableChange {
+  rows?: (rows: readonly BatchRow[]) => readonly BatchRow[]
+  outcomes?: (outcomes: readonly BatchOutcome[]) => readonly BatchOutcome[]
+}
+export function changeTable(table: BatchTable | undefined, change: TableChange): BatchTable {
+  const now = table ?? { rows: FRESH_BATCH, outcomes: [] }
+  return { rows: change.rows ? change.rows(now.rows) : now.rows, outcomes: change.outcomes ? change.outcomes(now.outcomes) : now.outcomes }
+}
+/** Where a change to `key`'s table goes: the table on screen (`shown`), or the kept table of a kind not shown now. */
+export function routeTableChange(shown: string, key: string, change: TableChange): { shown: TableChange | null; kept: ((all: BatchDrafts) => BatchDrafts) | null } {
+  return key === shown ? { shown: change, kept: null } : { shown: null, kept: (all) => ({ ...all, [key]: changeTable(all[key], change) }) }
+}
+/** 「시안 다시 보내기」 went: its line leaves the table and its outcome says so. */
+export const resentChange = (assetId: string): TableChange => ({
+  rows: (rows) => { const rest = rows.filter((row) => row.assetId !== assetId); return rest.length ? rest : FRESH_BATCH },
+  outcomes: (list) => list.map((o) => (o.assetId === assetId ? { ...o, state: 'made', text: '시안 요청을 다시 보냈습니다' } : o))
+})
 
 /** W66 (리뷰 6): on a kind switch the table left is kept, and the kind come back to gets its own table (or a fresh one). */
 export function keepBatch(batches: BatchDrafts, from: string, into: string, now: { rows: readonly BatchRow[]; outcomes: readonly BatchOutcome[] }) {
@@ -166,8 +189,13 @@ export function keepForm(root: string, form: { drafts: PickDrafts; batches: Batc
  */
 export interface MadeNotice {
   kindLabel: string
+  /** W66g 리뷰 2: the kind, effect way and 그림 방식 the lines were made as; 「남은 줄 고치기」 opens that table. */
+  from: MadeFrom
   outcomes: readonly BatchOutcome[]
 }
+export interface MadeFrom { kind: KindId; effectMode: EffectMode; method: string }
+/** 리뷰 2: 「남은 줄 고치기」 asks the screen for the notice's kind, effect way and 그림 방식, with its table on. */
+export const fixLeftPick = (notice: MadeNotice): MadeFrom & { batch: true } => ({ ...notice.from, batch: true })
 
 /** The asset ids a notice made, in the order they were made. */
 export const madeIds = (notice: MadeNotice | null): string[] => (notice?.outcomes ?? []).flatMap((o) => (o.assetId ? [o.assetId] : []))
@@ -192,7 +220,7 @@ export interface LibraryPage {
 }
 
 export type LibraryPageAction =
-  | { type: 'new' } | { type: 'cancel' } | { type: 'fixLeft' } | { type: 'closeNotice' }
+  | { type: 'new' } | { type: 'cancel' } | { type: 'fixLeft' } | { type: 'closeNotice' } | { type: 'otherLibrary' }
   | { type: 'filter'; filter: FilterKey }
   | { type: 'madeMany'; notice: MadeNotice }
   | { type: 'resent'; assetId: string; outcome: BatchOutcome }
@@ -202,6 +230,8 @@ export function libraryPage(page: LibraryPage, action: LibraryPageAction): Libra
     case 'new': case 'fixLeft': return { ...page, making: true }
     case 'cancel': return { ...page, making: false }
     case 'closeNotice': return { ...page, notice: null }
+    // W66g 리뷰 5: another library opened; the last one's notice (and its 「시안 다시 보내기」) does not carry over.
+    case 'otherLibrary': return { ...page, notice: null }
     case 'filter': return { ...page, filter: action.filter }
     // Nothing made (every line failed): the screen stays, its table showing why.
     case 'madeMany': return madeIds(action.notice).length ? { making: false, filter: 'all', notice: action.notice } : page

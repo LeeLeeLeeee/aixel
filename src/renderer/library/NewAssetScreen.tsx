@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { BACK_FORM_KEY, batchEntries, FRESH_BATCH, keepBatch, keepForm, keepPick, keptForm, pickKey, runBatch, type BatchDrafts, type BatchOutcome, type BatchRow, type EffectMode, type MadeNotice, type PickDrafts } from './libraryModel'
+import { BACK_FORM_KEY, batchEntries, FRESH_BATCH, keepBatch, keepForm, keepPick, keptForm, pickKey, resentChange, routeTableChange, runBatch, type BatchDrafts, type BatchOutcome, type BatchRow, type EffectMode, type MadeNotice, type PickDrafts, type TableChange } from './libraryModel'
 import { BatchRows } from './BatchRows'
 import type { OpenTarget } from './Library'
 import type { BodyPlanList } from '../../shared/mannequinLibrary'
@@ -26,6 +26,8 @@ import type { StartShape } from '../../shared/startShapes'
 import { EffectPicture } from '../effects/EffectPicture'
 import { openPathEditor } from '../effects/pathNav'
 import { useEffectSetNav } from '../effects/effectSetNav'
+import { setNameFor } from '../effects/EffectSetTemplateFields'
+import type { SetTemplateId } from '../../shared/effectSets'
 import { startRequestedValueCandidates } from '../effects/startRequestedValueCandidates'
 import { DesignInput, type DesignSelection } from './InputFields'
 import { BodyPlanThumb } from './BodyPlanThumb'
@@ -174,6 +176,15 @@ function sizeFrom(size: SizeForm, own: boolean): CharacterSize | null | 'missing
   }
 }
 
+/**
+ * W66g: what the list asks the screen to show when it opens it: the 스킬 그림 묶음 tab's 「새 묶음 만들기」, or 「남은 줄 고치기」
+ * (리뷰 2) with the kind, effect way and 그림 방식 the lines were made as and their table. `n` counts up per ask.
+ */
+export interface AskPick { n: number; kind: KindId; effectMode: EffectMode; method?: string; batch?: boolean }
+
+/** W66g 리뷰 1: what stays off while assets are being made, and why. */
+const BUSY_LOCK = '끝날 때까지 「그만두기」, 위 「라이브러리」, 종류 바꾸기는 꺼 둡니다.'
+
 /** A saved form to come back to (「시작 모양 관리」, 「선으로 모양 그리기」): the library opens on this screen to take it. */
 export const hasBackForm = (): boolean => sessionStorage.getItem(BACK_FORM_KEY) !== null
 
@@ -182,12 +193,14 @@ export const hasBackForm = (): boolean => sessionStorage.getItem(BACK_FORM_KEY) 
  * (종류 → 그림 방식 → 공통 설정 → 만들 것 → 종류별 설정) with 「그만두기」 and the make button in a bar that stays put.
  * The library keeps it mounted while the list shows (`hidden`), so what was picked stays as the side form's did.
  */
-export function NewAssetScreen({ hidden, libraryName, onCancel, root, bodies, characters, names, onMade, onMadeMany, initialDesign, initialBody, onBodiesTab, askSet, paletteRev }: {
+export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bodies, characters, names, onMade, onMadeMany, initialDesign, initialBody, onBodiesTab, ask, paletteRev }: {
   hidden: boolean
   /** The library's name, for 「… 라이브러리에 만듭니다」. */
   libraryName: string
   /** 「그만두기」: back to the list; what was typed stays for the next time. */
   onCancel: () => void
+  /** W66g 리뷰 1: true while assets are being made, so the list's way back (위 「라이브러리」) stays off too. */
+  onBusy: (busy: boolean) => void
   root: string; bodies: BodyPlanList | null; characters: AssetRow[]; onMade: (t: OpenTarget) => void
   /**
    * W66 (U6a, U6b): 「여러 개 한꺼번에」 ran: every line's outcome, and a way to ask again for the design of a line whose asset
@@ -197,8 +210,8 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, root, bodies, ch
   /** W65: the library's asset names, to say when the new name is already taken. */
   names: string[]
   initialDesign?: DesignSelection; initialBody?: SketchCharacterFields; onBodiesTab: () => void
-  /** W65: counts up when the 스킬 그림 묶음 tab asks for a new set: the form turns to 「이펙트 → 스킬 그림 묶음」. */
-  askSet: number
+  /** W65, W66g: the kind (and table) the list asks for: 「새 묶음 만들기」 or 「남은 줄 고치기」. */
+  ask: AskPick | null
   /** W66 리뷰 1: changes when a palette was imported or removed in the 팔레트 tab. */
   paletteRev: number
 }): React.JSX.Element {
@@ -265,6 +278,14 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, root, bodies, ch
   const [batchRows, setBatchRows] = useState<readonly BatchRow[]>(keptBatch?.rows ?? FRESH_BATCH)
   const [outcomes, setOutcomes] = useState<readonly BatchOutcome[]>(keptBatch?.outcomes ?? [])
   const effectNav = useEffectSetNav()
+  // W66g 리뷰 7: the 스킬 그림 묶음 template; 「묶음 만들기」 is the bar's button.
+  const [setTemplate, setSetTemplate] = useState<SetTemplateId>('fireball')
+  // W66g 리뷰 5: a run that ends after this screen went (another library opened) writes nothing and opens nothing.
+  const live = useRef(true)
+  useEffect(() => {
+    live.current = true
+    return () => { live.current = false }
+  }, [])
 
   useEffect(() => {
     if (!valueEffect || effectStart !== 'template') return
@@ -318,7 +339,17 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, root, bodies, ch
   useEffect(() => {
     keepForm(root, { drafts: { ...drafts, [hereKey]: { name, request } }, batches: { ...batches, [hereKey]: { rows: batchRows, outcomes } } })
   }, [root, drafts, batches, hereKey, name, request, batchRows, outcomes])
+  // W66g 리뷰 3, 6: a table change for the kind `key`; a kind not shown now gets it in its kept table.
+  const shownKey = useRef(hereKey)
+  shownKey.current = hereKey
+  const writeTable = (key: string, change: TableChange): void => {
+    const route = routeTableChange(shownKey.current, key, change)
+    if (route.kept) setBatches(route.kept)
+    if (route.shown?.rows) setBatchRows(route.shown.rows)
+    if (route.shown?.outcomes) setOutcomes(route.shown.outcomes)
+  }
   const madeOne = (target: OpenTarget): void => {
+    if (!live.current) return
     keepForm(root, { drafts: { ...drafts, [hereKey]: { name: '', request: '' } }, batches: { ...batches, [hereKey]: { rows: batchRows, outcomes } } })
     onMade(target)
   }
@@ -333,8 +364,12 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, root, bodies, ch
   }
   const pickEffectMode = (id: EffectMode): void => switchTo({ effectMode: id })
   useEffect(() => {
-    if (askSet > 0) switchTo({ kind: 'effect', effectMode: 'set' })
-  }, [askSet])
+    if (!ask) return
+    switchTo({ kind: ask.kind, effectMode: ask.effectMode })
+    const askedMethod = METHODS.find((m) => m === ask.method)
+    if (askedMethod) setMethod(askedMethod)
+    if (ask.batch !== undefined) setBatch(ask.batch)
+  }, [ask?.n])
   const chooseGame = (id: string): void => {
     localStorage.setItem(LAST_PROFILE_KEY, id)
     setGameId(id)
@@ -510,9 +545,14 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, root, bodies, ch
   const moreWords = [
     // W65 리뷰 7: the name the asset gets (typed, from the request, or the joined tileset's), first so the one line shows it.
     madeName ? `이름 ${madeName}` : '이름은 요청 글에서',
+    // W66g 리뷰 9: the AI and its account sit folded here, so the line says them.
+    ...(!specialEffect && !importing && !modeling && !design && !joined ? [pick.both ? 'Codex와 agy' : RUN_TOOL_LABELS[pick.choice.tool], pick.choice.account ?? '기본 계정'] : []),
+    ...(kind === 'character' ? [
+      typedHeight === null ? `키는 ${chosen && chosen.referenceHeight !== null ? '게임 기준' : '기본'} ${currentHeight}px`
+        : typedBoard ? `키 ${typedHeight}px · 그림판 ${typedBoard.width}×${typedBoard.height}px` : `키 ${typedHeight}px`,
+      directions ? DIRECTION_SET_LABELS[directions] : '방향 그림 없음'] : []),
+    // The palette is in its own box above; its long name comes after the folded values.
     ...(painting ? [] : [paletteWhy ? '팔레트 확인 필요' : palette.short]),
-    ...(kind === 'character' ? [directions ? DIRECTION_SET_LABELS[directions] : '방향 그림 없음',
-      typedHeight === null ? '크기는 기본' : typedBoard ? `키 ${typedHeight}px · 그림판 ${typedBoard.width}×${typedBoard.height}px` : `키 ${typedHeight}px`] : []),
     design ? `시작할 그림 ${design.choice.name ?? ''}`.trim() : '시작할 그림 없음',
     ...(defaultsOff.length ? [`검사 ${offSummary(defaultsOff)}`] : [])
   ].join(' · ')
@@ -520,7 +560,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, root, bodies, ch
   const batchable = !specialEffect && !importing && !modeling && !design && !joined && !renderCut
   const batchMode = batch && batchable
   const batchPlan = batchEntries(batchRows, nameFromRequest)
-  const why = layersEffect ? (busy ? '만드는 중입니다…' : paletteWhy ?? (
+  const why = effectSet ? (busy ? '만드는 중입니다…' : null) : layersEffect ? (busy ? '만드는 중입니다…' : paletteWhy ?? (
     [...madeName].length > 40 ? '이름을 40자까지 적어 주세요.'
       : [...request.trim()].length > 300 ? '요청을 300자까지 적어 주세요.'
       : effectPick.why ?? other?.why ?? null
@@ -647,12 +687,10 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, root, bodies, ch
   }
 
   /** W66 (U6b): the list's 「시안 다시 보내기」: the design request alone; a line it went for leaves the table. */
-  const resend = async (assetId: string): Promise<{ ok: true } | { ok: false; error: string }> => {
+  /** 리뷰 3: the line leaves the table of the kind it was made as (`tableKey`), not the one shown when it is sent again. */
+  const resendFor = (tableKey: string) => async (assetId: string): Promise<{ ok: true } | { ok: false; error: string }> => {
     const started = await startDesign(assetId)
-    if (started.ok) {
-      setBatchRows((rows) => { const rest = rows.filter((row) => row.assetId !== assetId); return rest.length ? rest : FRESH_BATCH })
-      setOutcomes((list) => list.map((o) => (o.assetId === assetId ? { ...o, state: 'made', text: '시안 요청을 다시 보냈습니다' } : o)))
-    }
+    if (started.ok && live.current) writeTable(tableKey, resentChange(assetId))
     return started
   }
 
@@ -663,17 +701,38 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, root, bodies, ch
    */
   const makeMany = async (): Promise<void> => {
     if (why || !batchMode) return
+    // 리뷰 6: the results go to this kind's table only (kind switching is off meanwhile).
+    const tableKey = hereKey
     setBusy(true)
     setError(null)
     try {
-      const { left, outcomes: done } = await runBatch(batchPlan.entries, { create: createOne, startDesign }, setOutcomes)
-      setBatchRows(left.length ? left : FRESH_BATCH)
+      const { left, outcomes: done } = await runBatch(batchPlan.entries, { create: createOne, startDesign },
+        (list) => live.current && writeTable(tableKey, { outcomes: () => list }))
+      if (!live.current) return
+      writeTable(tableKey, { rows: () => (left.length ? left : FRESH_BATCH) })
       if (left.length) void loadProfiles()
-      onMadeMany({ kindLabel, outcomes: done }, resend)
+      onMadeMany({ kindLabel, from: { kind, effectMode, method }, outcomes: done }, resendFor(tableKey))
     } finally {
-      setBusy(false)
+      if (live.current) setBusy(false)
     }
   }
+
+  /** W66g 리뷰 7: the bar's 「묶음 만들기」: the set from the picked template, then its screen. */
+  const makeSet = async (): Promise<void> => {
+    if (why) return
+    setBusy(true)
+    setError(null)
+    try {
+      const made = await window.aixelEffectSets.create(root, { template: setTemplate, name: setNameFor(name, setTemplate), gameId: chosen?.gameId ?? null })
+      if (!live.current) return
+      if (!made.ok) return setError(made.error)
+      effectNav?.openSet(made.value.file.setId)
+    } finally {
+      if (live.current) setBusy(false)
+    }
+  }
+  useEffect(() => { onBusy(busy) }, [busy])
+  useEffect(() => () => onBusy(false), [])
 
   const kindLabel = KIND_CARDS.find((card) => card.id === kind)?.label ?? '에셋'
   // The side form's last branch: a request made with the AI (or from a start picture), not a special effect or an import.
@@ -688,8 +747,8 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, root, bodies, ch
     setOutcomes([])
   }
   const valueDirect = valueEffect && effectStart === 'direct'
-  const barLabel = valueDirect ? (request.trim() ? '빈 편집기 · Codex 후보 3개 요청' : '빈 편집기') : makeLabel
-  const barWords = error ?? why ?? (effectSet ? '묶음은 위 「묶음 만들기」로 만듭니다.' : layersEffect ? '만들면 바로 레이어 편집으로 갑니다.' : valueDirect ? '빈 값 편집기를 엽니다. 선으로 모양을 그리려면 위 「선으로 모양 그리기」를 누릅니다.'
+  const barLabel = effectSet ? (busy ? '만드는 중…' : '묶음 만들기') : valueDirect ? (request.trim() ? '빈 편집기 · Codex 후보 3개 요청' : '빈 편집기') : makeLabel
+  const barWords = busy ? `${why ?? '만드는 중입니다…'} ${BUSY_LOCK}` : error ?? why ?? (effectSet ? '만들면 묶음 화면을 엽니다.' : layersEffect ? '만들면 바로 레이어 편집으로 갑니다.' : valueDirect ? '빈 값 편집기를 엽니다. 선으로 모양을 그리려면 위 「선으로 모양 그리기」를 누릅니다.'
     : valueEffect ? '' : modeling ? '가져온 뒤 모델 단계에서 앞, 위, 바닥을 맞춥니다.' : importing ? '가져온 뒤 첫 단계에서 그림을 확인하고 확정합니다.'
     : design ? '고른 그림을 디자인 단계의 시안으로 넣습니다.' : joined ? '두 재질을 섬 모양대로 합친 시안을 바로 만듭니다. 경계를 다듬고 싶으면 디자인 단계에서 AI에게 맡깁니다.'
     : batchMode ? `${kindLabel} ${batchPlan.entries.length}개를 만듭니다. 줄마다 시안 3장씩 요청하고, 실행은 차례로 돕니다.` : '만들면 디자인 단계의 시안 3장부터 받습니다.')
@@ -727,18 +786,18 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, root, bodies, ch
           <Section title="종류">
             <div className="pill-row">
               {KIND_CARDS.map((card) => (
-                <button key={card.id} type="button" className="pill" aria-pressed={kind === card.id} disabled={card.closedWhy !== null}
+                <button key={card.id} type="button" className="pill" aria-pressed={kind === card.id} disabled={busy || card.closedWhy !== null}
                   title={card.closedWhy ?? card.examples} onClick={() => pickKind(card.id)}>
                   {card.label}
                 </button>
               ))}
             </div>
-            <p className="hint">{`${KIND_CARDS.find((card) => card.id === kind)?.examples ?? ''} 같은 것.`}</p>
+            <p className="hint">{busy ? '만드는 중에는 종류를 바꿀 수 없습니다.' : `${KIND_CARDS.find((card) => card.id === kind)?.examples ?? ''} 같은 것.`}</p>
             {kind === 'effect' ? <>
               <div className="field-label">만드는 법</div>
               <div className="pill-row">
                 {EFFECT_MODES.map(([id, label]) =>
-                  <button key={id} type="button" className="pill" aria-pressed={effectMode === id}
+                  <button key={id} type="button" className="pill" aria-pressed={effectMode === id} disabled={busy}
                     onClick={() => pickEffectMode(id)}>{label}</button>)}
               </div>
               <p className="hint">{EFFECT_MODES.find(([id]) => id === effectMode)?.[2]}</p>
@@ -792,7 +851,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, root, bodies, ch
                   <p className="hint">{openedView === 'side' ? '옆모습은 오른쪽을 보는 한 방향만 그립니다.' : '게임의 탑다운·쿼터뷰 등록은 4방향을 씁니다. 8방향은 라이브러리 결과로 보관할 수 있습니다.'}</p>
                   <label className="field-label" htmlFor="new-3d-base">기준 방향</label>
                   <select id="new-3d-base" className="input" value={openedBase} disabled={openedSet.length < 2} onChange={(e) => setSceneBase(e.target.value as SceneDirectionId)}>
-                    {openedSet.map((id) => <option key={id} value={id}>{DIRECTION_WORDS[id]} ({id})</option>)}
+                    {openedSet.map((id) => <option key={id} value={id}>{DIRECTION_WORDS[id]}</option>)}
                   </select>
                   <p className="hint">{openedSet.length < 2 ? '한 방향이라 그 방향이 기준입니다.' : '다른 에셋의 시작할 그림으로 고를 정지 그림의 방향입니다.'}</p>
                 </div>
@@ -966,7 +1025,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, root, bodies, ch
               {effectStart === 'template' && shapeGone && !shapeId ? <p className="hint hint-warn">{`고른 시작 모양 「${shapeGone}」${wordJosa(shapeGone, '이', '가')} 지워져 선택을 풀었습니다. 다시 골라 주세요.`}</p> : null}
               {/* W66 (T1-b): the start shapes are managed where they are picked too (the 스킬 그림 묶음 tab keeps its way in). */}
               {effectStart === 'template' ? <div className="pill-row">
-                <button type="button" className="btn btn-sm" disabled={!effectNav} onClick={() => {
+                <button type="button" className="btn btn-sm" disabled={!effectNav || busy} onClick={() => {
                   saveBackForm()
                   effectNav?.openStartShapes()
                 }}>시작 모양 관리</button>
@@ -989,7 +1048,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, root, bodies, ch
             {layersEffect ? <EffectLayeredFields root={root} choice={effectChoice} width={kindForm.frameWidth} height={kindForm.frameHeight}
               onChange={setEffectChoice} onTemplate={pickEffectTemplate} onSize={({ width, height }) => setKindForm((form) => ({ ...form, frameWidth: width, frameHeight: height }))} /> : null}
             {effectSet ? <KindFields kind="effect" form={kindForm} onChange={setKindForm} profile={chosen} characters={characters}
-              effectSet={{ root, name, gameId: chosen?.gameId ?? null }} /> : null}
+              effectSet={{ name, template: setTemplate, onTemplate: setSetTemplate }} /> : null}
           </Section> : null}
 
           {normal ? <Section title={`${kindLabel} 설정`} note={kind === 'character' ? '여러 개를 만들 때는 모든 줄에 같은 몸 틀이 들어갑니다. 체형이 다른 캐릭터는 따로 만드세요.'
@@ -1018,7 +1077,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, root, bodies, ch
                 {modelable ? '모형 단계 넣기' : '모형 단계 넣기 (몸 틀을 먼저 고르세요)'}
                 <span className="hint body-check-hint">{modelable ? '손질 단계 다음에 3D 모형을 그림에 맞춥니다' : '3D 모형으로 자세를 잡아 동작을 만드는 단계입니다'}</span>
               </label>
-              <p className="hint" id="new-sketch-hint">원하는 몸이 없으면 라이브러리 「몸 틀」 탭의 「그림으로 새 몸 틀」로 만듭니다. <button type="button" className="link-btn" onClick={onBodiesTab}>몸 틀 탭 열기</button></p>
+              <p className="hint" id="new-sketch-hint">원하는 몸이 없으면 라이브러리 「몸 틀」 탭의 「그림으로 새 몸 틀」로 만듭니다. <button type="button" className="link-btn" disabled={busy} onClick={onBodiesTab}>몸 틀 탭 열기</button></p>
             </> : tileKind(kind) ? <TileFields kind={kind} form={tileForm} onChange={setTileForm} profile={chosen} outputs={outputs} /> : <>
               {layeredProp ? <PropLayeredFields root={root} choice={propChoice} onChange={choosePropLayered} onTemplate={pickPropTemplate} /> : null}
               <KindFields kind={kind as M6aKind} form={kindForm} onChange={setKindForm} profile={chosen} characters={characters} layered={layeredProp && propChoice.layered} />
@@ -1029,10 +1088,10 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, root, bodies, ch
       {/* W66 (U6b): 「그만두기」 left, why or what happens next in the middle, the one make button right; switching kind never moves them. */}
       <div className="new-bar">
         <div className="new-bar-in">
-          <button type="button" className="btn" onClick={onCancel}>그만두기</button>
+          <button type="button" className="btn" disabled={busy} onClick={onCancel}>그만두기</button>
           <p id="new-asset-why" className={error || (why && !busy) ? 'hint hint-warn new-bar-words' : 'hint new-bar-words'}>{barWords}</p>
-          <button type="button" className="btn-primary new-bar-go" aria-describedby="new-asset-why" disabled={why !== null || effectSet}
-            style={effectSet ? { visibility: 'hidden' } : undefined} onClick={() => void (batchMode ? makeMany() : make())}>
+          <button type="button" className="btn-primary new-bar-go" aria-describedby="new-asset-why" disabled={why !== null}
+            onClick={() => void (effectSet ? makeSet() : batchMode ? makeMany() : make())}>
             {barLabel}
           </button>
         </div>

@@ -74,6 +74,8 @@ test('M2: a new character through 01–04, runs, overlap, cancel, upstream chang
     })
     await settings.getByRole('button', { name: '닫기' }).click()
     await openNewAsset(page)
+    // W66g 리뷰 12: 계정과 모델은 접힌 「더 정하기」 안에 있습니다.
+    await page.locator('.new-screen details.new-more > summary', { hasText: '더 정하기' }).first().click()
     await page.locator('#new-tool').selectOption('claude')
     await expect(page.getByLabel('모델', { exact: true })).toHaveValue('test-claude-model')
     await page.locator('#new-tool').selectOption('codex')
