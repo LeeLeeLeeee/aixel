@@ -13,6 +13,14 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 const args = process.argv.slice(2)
 const codex = args[0] === 'exec'
 const plan = JSON.parse(process.env.FAKE_PLAN ?? '{"edits":[]}')
+const reviewServers = plan.cleanup ? ['local_tools', 'remote-tools'] : []
+if (args[0] === 'mcp' && args[1] === 'list') {
+  strictEqual(args.includes('--json'), true)
+  strictEqual(args.includes('--ignore-user-config'), false)
+  strictEqual(process.env.AIXEL_RUN_KEY, undefined)
+  process.stdout.write(JSON.stringify(reviewServers.map((name) => ({ name, enabled: true }))))
+  process.exit(0)
+}
 if (plan.expectedModel) strictEqual(args[args.indexOf(codex ? '-m' : '--model') + 1], plan.expectedModel)
 if (plan.expectedAccount) strictEqual(process.env[codex ? 'CODEX_HOME' : 'CLAUDE_CONFIG_DIR'], plan.expectedAccount)
 const out = (event) => process.stdout.write(`${JSON.stringify(event)}\n`)
@@ -59,9 +67,14 @@ if (codex && plan.values) {
 // W72: resolve only the choices in the prompt, using the same JSON stream as Codex.
 if (codex && plan.cleanup) {
   const { callsFile, mode } = plan.cleanup
-  strictEqual(args.includes('--ignore-user-config'), true)
+  strictEqual(args.includes('--ignore-user-config'), false)
   strictEqual(args[args.indexOf('-s') + 1], 'read-only')
-  strictEqual(args.some((arg) => arg.startsWith('mcp_servers.')), false)
+  strictEqual(args.includes('approval_policy="never"'), true)
+  strictEqual(args.includes('web_search="disabled"'), true)
+  for (const feature of ['shell_tool', 'unified_exec', 'image_generation', 'plugins', 'apps', 'hooks']) {
+    strictEqual(args[args.indexOf(feature) - 1], '--disable')
+  }
+  strictEqual(args.filter((arg) => arg.startsWith('mcp_servers.')).join(','), reviewServers.map((name) => `mcp_servers.${name}.enabled=false`).join(','))
   strictEqual(process.env.AIXEL_RUN_KEY, undefined)
   const ids = [...args.at(-1).matchAll(/^(c\d+) \|/gm)].map((row) => row[1])
   const images = args.flatMap((arg, i) => arg === '-i' ? [args[i + 1]] : [])
@@ -84,7 +97,7 @@ if (codex && plan.cleanup) {
 }
 
 // A stage run without the aixel server (motion drawing and review): the stage reads the run folder afterwards.
-const standalone = codex ? args.includes('--ignore-user-config') : !JSON.parse(args[args.indexOf('--mcp-config') + 1]).mcpServers.aixel
+const standalone = codex ? !args.some((arg) => arg.startsWith('mcp_servers.aixel.url=')) : !JSON.parse(args[args.indexOf('--mcp-config') + 1]).mcpServers.aixel
 if (standalone) {
   // A Claude picture-only review opens each picture it may read (Read(/<path>) rules), unless FAKE_PLAN.skipRead.
   const reads = codex || plan.skipRead ? [] : args.filter((a) => /^Read\(\/\/.+\)$/.test(a)).map((a) => a.slice('Read(/'.length, -1))

@@ -49,7 +49,7 @@ import { scriptCleanupReview, type CleanupJudge } from '../../core/stages/cleanu
 import { withStageLock } from '../../core/stageLock'
 import { createLineReader, oneLine, type LineEvent } from './activity'
 import { ACCOUNT_ENV, findTool, toolEnv, withAccount } from './executable'
-import { TOOL_SPECS, unseenReason, type LaunchSpec, type Looking, type ToolState } from './launch'
+import { codexReviewServers, TOOL_SPECS, unseenReason, type LaunchSpec, type Looking, type ToolState } from './launch'
 import { methodContext, prepareMethod, registeredRuns, verifyMethodInputs, type MethodRecord } from './methodRun'
 import { newOwner, ownerAlive, parseOwner, type RunOwner } from './owner'
 import { createRunResults, type RunResultRecord, type RunResultSource } from './runResults'
@@ -941,6 +941,17 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     if (accountOverride) l.record.view = { ...l.record.view, accountOverride }
     const problem = tool.prepare(spec, env, toolState)
     if (problem) return finishFailed(l, problem, null)
+    if (choice.tool === 'codex' && spec.standalone && spec.imagesOnly && !l.cancelRequested) {
+      const abort = new AbortController()
+      process.abort = abort
+      try {
+        spec.disabledMcpServers = await codexReviewServers(located.path, spec.cwd, env, abort.signal)
+      } catch (error) {
+        if (!l.cancelRequested) return finishFailed(l, errorText(error), null)
+      } finally {
+        process.abort = null
+      }
+    }
     const groupReviews = stageCli?.reviewGroups?.flatMap((group) => [group, group])
     const answers: (string | null)[] = []
     const { agy } = toolState
@@ -1044,18 +1055,21 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     l.process.killTimer ??= setTimeout(() => signalGroup(child, 'SIGKILL'), grace)
   }
 
-  const cleanupJudge = (l: Live<P, S>, choice: Omit<RunChoice, 'tool'>, signal: AbortSignal): CleanupJudge =>
-    async ({ prompt, images }) => {
+  const cleanupJudge = (l: Live<P, S>, choice: Omit<RunChoice, 'tool'>, signal: AbortSignal): CleanupJudge => {
+    let disabledMcpServers: string[] | undefined
+    return async ({ prompt, images }) => {
       signal.throwIfAborted()
       const located = await findTool('codex', opts.toolPaths?.codex ?? null)
       if ('problem' in located) throw new Error(located.problem)
       const env = withAccount('codex', choice.account, await toolEnv(located.path))
-      delete env.AIXEL_RUN_KEY
       if (env.CODEX_HOME) l.record.view = { ...l.record.view, accountOverride: env.CODEX_HOME }
       const spec: LaunchSpec = {
         prompt, images, cwd: l.workDir, choice: { tool: 'codex', ...choice },
         standalone: true, imagesOnly: true, design: false, mcpUrl: '', token: '', write: [], commands: []
       }
+      TOOL_SPECS.codex.prepare(spec, env, l.tool)
+      disabledMcpServers ??= await codexReviewServers(located.path, spec.cwd, env, signal)
+      spec.disabledMcpServers = disabledMcpServers
       signal.throwIfAborted()
       return new Promise<string>((resolve, reject) => {
         const child = spawn(located.path, TOOL_SPECS.codex.args(spec), { cwd: l.workDir, env, detached: true, stdio: ['ignore', 'pipe', 'pipe'] })
@@ -1094,6 +1108,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
         })
       })
     }
+  }
 
   const runScript = async (l: Live<P, S>, prepared: P): Promise<void> => {
     const run = opts.bridge.runPixelStage

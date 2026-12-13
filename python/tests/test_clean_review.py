@@ -95,3 +95,39 @@ def test_protected_ranges_and_disabled_rules(scene):
     with pytest.raises(ValueError):
         run({"outline": True, "options": {group: "forged"}})
     assert tuple(image[DOT]) == RED
+
+
+def test_apply_in_range_preserves_outside_and_dither(scene):
+    image, run = scene
+    marked = [{"x": x, "y": y} for y, x in (DOT, DOUBLE)]
+    dither = [[DOUBLE[1], DOUBLE[0]]]
+    _, plan, _ = run(cells=marked, dither=dither)
+    assert find_option(plan, "closedInside", GAP) is None
+    assert find_option(plan, "outline", DOUBLE) is None
+    group, option = find_option(plan, "dots", DOT)
+    after, _, checks = run({"outline": False, "options": {group: option}}, cells=marked, dither=dither)
+    assert checks["cleaned"]["dots"] == 1
+    assert after[DOT][3] == 0
+    assert np.argwhere(np.any(after != image, axis=2)).tolist() == [list(DOT)]
+    assert np.count_nonzero((image[..., 3] == 0) & (after[..., 3] > 0)) == 0
+
+
+def test_alternative_without_outline_does_not_fill_air(scene):
+    image, run = scene
+    light_red, dark_red = (225, 65, 65, 255), (176, 32, 32, 255)
+    speck = (16, 12)
+    image[8:11, 8:11] = light_red
+    image[17:20, 10:13] = dark_red
+    image[speck] = light_red
+    palette = [*PALETTE, "#e14141", "#b02020"]
+    _, plan, _ = run(palette=palette)
+    group, primary = find_option(plan, "specks", speck)
+    candidate = next(candidate for candidate in plan["candidates"] if candidate["id"] == group)
+    alternative = next(option for option in candidate["options"] if option["id"] != primary and option["rule"] == "specks")
+    assert not alternative["requiresOutline"]
+    assert alternative["color"] == "#b02020"
+    after, _, checks = run({"outline": False, "options": {group: alternative["id"]}}, palette=palette)
+    assert checks["cleaned"]["specks"] == 1
+    assert tuple(after[speck]) == dark_red
+    assert np.argwhere(np.any(after != image, axis=2)).tolist() == [list(speck)]
+    assert np.count_nonzero((image[..., 3] == 0) & (after[..., 3] > 0)) == 0

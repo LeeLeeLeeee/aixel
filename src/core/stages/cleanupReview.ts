@@ -7,6 +7,7 @@ import {
 import { hashJson } from '../hash'
 import { blankImage, encodePng, paste, pixelAt, setPixel, type Rgba } from '../png'
 import { magnify } from '../kinds/tileReferences'
+import { linePoints } from '../methods/pixel/tools/line'
 
 const color = z.string().regex(/^#[0-9a-f]{6}$/)
 const spans = z.string().regex(/^(?:\d+,\d+,[1-9]\d*(?:,\d+,\d+,[1-9]\d*)*)?$/)
@@ -142,18 +143,19 @@ function areaOf(positions: string): Area {
 const GLYPHS: Record<string, string> = {
   '0': '111101101101111', '1': '010110010010111', '2': '111001111100111', '3': '111001111001111',
   '4': '101101111001001', '5': '111100111001111', '6': '111100111101111', '7': '111001001001001',
-  '8': '111101111101111', '9': '111101111001111'
+  '8': '111101111101111', '9': '111101111001111', c: '000111100100111'
 }
 
+const LABEL_HEIGHT = 12
+const labelWidth = (text: string): number => text.length * 8 + 2
+
 function label(image: Rgba, x: number, y: number, text: string): void {
-  const startX = Math.min(x, Math.max(0, image.width - text.length * 8 - 2))
-  const startY = Math.min(y, Math.max(0, image.height - 12))
-  for (let row = 0; row < 12 && startY + row < image.height; row++) {
-    for (let col = 0; col < text.length * 8 + 2 && startX + col < image.width; col++) {
+  for (let row = 0; row < LABEL_HEIGHT; row++) {
+    for (let col = 0; col < labelWidth(text); col++) {
       const glyph = GLYPHS[text[Math.floor((col - 2) / 8)]]
       const bit = row > 0 && row < 11 && col >= 2 && ((col - 2) % 8) < 6 &&
         glyph?.[Math.floor((row - 1) / 2) * 3 + Math.floor(((col - 2) % 8) / 2)] === '1'
-      setPixel(image, startX + col, startY + row, bit ? '#ffffff' : '#20202a')
+      setPixel(image, x + col, y + row, bit ? '#ffffff' : '#20202a')
     }
   }
 }
@@ -163,7 +165,26 @@ function magnifiedCopy(image: Rgba, scale: number): Rgba {
 }
 
 function markGroup(image: Rgba, scale: number, group: Candidate[]): Rgba {
-  const marked = magnifiedCopy(image, scale)
+  const width = image.width * scale
+  const labelX = width + 16
+  const anchors = group.map((candidate) => {
+    const [span] = cleanCellSpans(candidate.cells)
+    return { id: candidate.id, x: (span.x + span.width) * scale - 1, y: span.y * scale }
+  }).sort((a, b) => a.y - b.y || a.x - b.x)
+  let bottom = 0
+  const labels = anchors.map((anchor) => {
+    const y = Math.max(bottom, anchor.y - LABEL_HEIGHT / 2)
+    bottom = y + LABEL_HEIGHT + 2
+    return { anchor, y }
+  })
+  const marked = blankImage(labelX + Math.max(...group.map(({ id }) => labelWidth(id))), Math.max(image.height * scale, bottom))
+  paste(marked, magnify(image, scale), 0, 0)
+  for (const { anchor, y } of labels) {
+    for (const point of linePoints(anchor, { x: labelX, y: y + LABEL_HEIGHT / 2 })) {
+      setPixel(marked, point.x, point.y, '#d262b3')
+    }
+    label(marked, labelX, y, anchor.id)
+  }
   for (const candidate of group) {
     for (const { x, y, width } of cleanCellSpans(candidate.cells)) {
       for (let col = x * scale; col < (x + width) * scale; col++) {
@@ -171,10 +192,6 @@ function markGroup(image: Rgba, scale: number, group: Candidate[]): Rgba {
         setPixel(marked, col, (y + 1) * scale - 1, '#ff46c7')
       }
     }
-  }
-  for (const candidate of group) {
-    const { left, top } = areaOf(candidate.cells)
-    label(marked, left * scale, Math.max(0, top * scale - 12), candidate.id.slice(1))
   }
   return marked
 }
@@ -217,11 +234,15 @@ async function candidatePictures(source: Rgba, candidate: Candidate, dir: string
     for (let start = 0; start < options.length; start += 5) {
       const panels = [cropPanel(source, area, new Map()), ...options.slice(start, start + 5).map((patch) => cropPanel(source, area, patch))]
       const { width, height } = panels[0]
-      const sheet = blankImage(panels.length * (width + 4), height + 14)
+      const badge = LABEL_HEIGHT + 2
+      const numbers = panels.map((_, index) => String(index === 0 ? 0 : start + index))
+      const stride = Math.max(width, ...numbers.map(labelWidth)) + 4
+      const sheet = blankImage(Math.max(panels.length * stride, labelWidth(candidate.id)), height + 2 * badge)
+      label(sheet, 0, 0, candidate.id)
       for (const [index, panel] of panels.entries()) {
-        const x = index * (width + 4)
-        paste(sheet, panel, x, 14)
-        label(sheet, x, 0, String(index === 0 ? 0 : start + index))
+        const x = index * stride
+        paste(sheet, panel, x, 2 * badge)
+        label(sheet, x, badge, numbers[index])
       }
       const path = join(dir, `${candidate.id}-${crop}-${start}.png`)
       await writeFile(path, encodePng(sheet))
@@ -275,8 +296,8 @@ export async function judgeCleanup(
     const raw = await judge({
       images: [...context, marker, ...pictures.flat()],
       prompt: [
-        guide, `외곽선 후보 사용: ${outline?.use === true}. marked 그림의 분홍 표시와 숫자가 후보 위치입니다.`,
-        '후보 그림의 0은 원래 모양, 1은 기본안, 2부터는 대안입니다. 큰 후보의 여러 그림에도 후보 번호는 하나입니다.',
+        guide, `외곽선 후보 사용: ${outline?.use === true}. marked 그림의 오른쪽 후보 번호에서 분홍 표시까지 선이 이어집니다.`,
+        '확대 그림 맨 위에는 후보 번호가 있습니다. 그 아래의 0은 원래 모양, 1은 기본안, 2부터는 대안입니다.',
         '모든 후보마다 keep(유지), apply(o1), alternative(표에 있는 o2 이상과 optionId) 중 하나를 답합니다. 선택 불가 수정안은 고르지 않습니다.',
         '{"decisions":[{"id":"c1","choice":"keep","reason":"장식으로 보입니다."}]}',
         ...rows

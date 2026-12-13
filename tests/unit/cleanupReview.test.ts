@@ -3,12 +3,16 @@ import { join, resolve } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { KeyRing } from '../../src/core/ai/keys'
 import { libraryPaths } from '../../src/core/library'
-import { blankImage, encodePng, setPixel } from '../../src/core/png'
+import type { AssetHandle } from '../../src/core/asset'
+import type { PixelDocument } from '../../src/core/methods/pixel/document'
+import { blankImage, decodePng, encodePng, pixelAt, setPixel } from '../../src/core/png'
+import { StageStore } from '../../src/core/stage'
 import { acceptPixelStage, appendDesignCandidates, confirmStage, createCharacter, openStage, pickCandidate, prepareStageRun } from '../../src/core/stages'
-import { pixelDocument } from '../../src/core/stages/pictures'
+import { cleanupReviewStart, judgeCleanup } from '../../src/core/stages/cleanupReview'
+import { body, pixelDocument } from '../../src/core/stages/pictures'
 import { createRunner, type Runner } from '../../src/main/runner/runner'
 import { stagesBridge } from '../../src/main/runner/service'
-import type { RunResult, RunStartRequest, RunTask } from '../../src/shared/runs'
+import type { CleanupPlan, RunResult, RunStartRequest, RunTask } from '../../src/shared/runs'
 import { PIXEL_CHARACTER_BASE, type StageView } from '../../src/shared/stages'
 import { RED, tempDir, tempLibrary } from './helpers'
 
@@ -28,7 +32,7 @@ const draftHash = (view: StageView): string => {
   return view.draft.documentHash
 }
 
-async function setup(dots = 1) {
+async function setup(dots = 1, prepareDocument?: (asset: AssetHandle, document: PixelDocument) => Promise<void>) {
   const lib = await tempLibrary()
   const { asset } = await createCharacter(lib.root, { name: '톨', request: '소년', gameId: null })
   const target = (stageId: string): RunStartRequest['target'] => ({ root: lib.root, assetId: asset.meta.assetId, stageId })
@@ -40,6 +44,7 @@ async function setup(dots = 1) {
   for (let i = 0; i < dots; i++) setPixel(image, 3 + i % 7 * 6, 3 + Math.floor(i / 7) * 6, RED)
   const prepared = await prepareStageRun({ target: target(PIXEL), worker, task: { kind: 'stage' }, seenDraftHash: null }, { pythonPath })
   const document = pixelDocument(image.width, image.height, [RED], await asset.blobs.put(encodePng(image), 'png'))
+  await prepareDocument?.(asset, document)
   await acceptPixelStage(prepared, { document, checks: [], proposals: [] }, 'pixel-run')
   const pixel = await confirmStage(target(PIXEL), draftHash(await openStage(target(PIXEL))))
   const clean = target(CLEAN)
@@ -59,11 +64,11 @@ async function setup(dots = 1) {
   const calls = async () => (await readFile(callsFile, 'utf8')).trim().split('\n').filter(Boolean)
     .map((row) => JSON.parse(row) as { ids: string[]; images: string[] })
   const work = (runId: string) => join(libraryPaths.asset(clean.root, clean.assetId), 'runs', runId, 'work')
-  return { clean, pixel, fake, makeRunner, calls, mcpUrl, work }
+  return { asset, clean, pixel, fake, makeRunner, calls, mcpUrl, work }
 }
 
-async function start(runner: Runner, target: RunStartRequest['target'], task: RunTask = { kind: 'stage' }) {
-  const started = await runner.start({ target, worker, task, seenDraftHash: null })
+async function start(runner: Runner, target: RunStartRequest['target'], task: RunTask = { kind: 'stage' }, seenDraftHash: string | null = null) {
+  const started = await runner.start({ target, worker, task, seenDraftHash })
   if (!started.ok) throw new Error(started.error)
   return started.run.runId
 }
@@ -79,7 +84,90 @@ function accept(runner: Runner, runId: string, result: RunResult) {
   return runner.accept({ runId, aiHash: result.aiHash, draftHash: result.draftHash, picks: [], previewRevision: result.cleanupReview?.previewRevision })
 }
 
+it('인접한 두 자리 후보 번호를 안 겹치게 표시하고 확대 그림에도 같은 번호를 넣는다', async () => {
+  const image = blankImage(64, 64)
+  const hash = '0'.repeat(64)
+  const plan: CleanupPlan = {
+    schemaVersion: 1, width: 64, height: 64, palette: [RED], protected: '', manualGaps: '', outline: null,
+    source: {
+      inputPngHash: hash, inputSpecHash: hash, documentHash: hash, inputs: [], from: 'pinned',
+      marked: null, dither: [], settings: { outline: null, skip: [] }
+    },
+    candidates: ['c10', 'c11'].map((id, i) => {
+      const x = 62 + i
+      setPixel(image, x, 63, RED)
+      const cells = `${x},63,1`
+      return { id, cells, options: [{ id: 'o1', rule: 'dots', cells, color: null, requiresOutline: false }] }
+    })
+  }
+  const dir = await tempDir()
+  await judgeCleanup(cleanupReviewStart(plan), image, dir, async () => JSON.stringify({
+    decisions: plan.candidates.map(({ id }) => ({ id, choice: 'keep', reason: '장식으로 보입니다.' }))
+  }))
+  const [marked, crop10, crop11] = await Promise.all(['marked-0.png', 'c10-1-0.png', 'c11-1-0.png']
+    .map(async (name) => decodePng(await readFile(join(dir, name)))))
+  const x = 656, y = 624
+  for (const [index, crop] of [crop10, crop11].entries()) {
+    for (let row = 0; row < 12; row++) {
+      for (let col = 0; col < 26; col++) {
+        expect(pixelAt(marked, x + col, y + index * 14 + row)).toBe(pixelAt(crop, col, row))
+      }
+    }
+  }
+  expect(pixelAt(marked, x, y + 12)).toBeNull()
+  expect(pixelAt(crop10, 18, 1)).toBe('#ffffff')
+  expect(pixelAt(crop11, 18, 1)).toBe('#20202a')
+})
+
 describe.skipIf(!pythonPath)('W72 정리 실행', () => {
+  it('칠한 곳의 수정안만 원래 레이어에 반영하고 나머지 그림을 보존한다', async () => {
+    const coveredColor = '#006030'
+    const { asset, clean, makeRunner } = await setup(0, async (asset, document) => {
+      const pixels = blankImage(8, 3)
+      setPixel(pixels, 0, 0, RED)
+      setPixel(pixels, 6, 0, RED)
+      setPixel(pixels, 7, 2, RED)
+      const image = await asset.blobs.put(encodePng(pixels), 'png')
+      const cel = { image, x: 3, y: 3, z: 3, dither: [{ x: 7, y: 2 }] }
+      const covered = blankImage(1, 1)
+      setPixel(covered, 0, 0, coveredColor)
+      const underneath = { image: await asset.blobs.put(encodePng(covered), 'png'), x: 3, y: 3, z: -3 }
+      document.palette.push(coveredColor)
+      document.frames.push({ id: 'f2', durationMs: 140 })
+      document.layers.push(
+        { kind: 'pixel', id: 'dots', name: '점', visible: true, cels: { f1: cel, f2: cel } },
+        { kind: 'pixel', id: 'under', name: '아래 그림', visible: true, cels: { f1: underneath } },
+        { kind: 'pixel', id: 'hidden', name: '숨긴 그림', visible: false, cels: { f1: cel } },
+        { kind: 'fx', id: 'fx.spark', name: 'fx.불꽃', visible: true, cels: { f1: cel } },
+        { kind: 'reference', id: 'ref', name: '참고', visible: true, image, x: 1, y: 1, source: 'user' }
+      )
+    })
+    const runner = makeRunner()
+    const initial = await start(runner, clean)
+    expect(await accept(runner, initial, (await pending(runner, initial)).result)).toMatchObject({ ok: true })
+    const stage = new StageStore<PixelDocument>(asset, CLEAN)
+    const before = (await stage.readDraft()).document
+    const runId = await start(runner, clean, {
+      kind: 'redo', redo: { kind: 'painted', reason: '고른 점을 확인합니다.', cells: [{ x: 3, y: 3 }] }
+    }, draftHash(await openStage(clean)))
+    const { review } = await pending(runner, runId)
+    expect(review.plan.candidates.map(({ cells }) => cells)).toEqual(['3,3,1'])
+    const [candidate] = review.plan.candidates
+    const change = await runner.previewCleanup({ runId, previewRevision: 0, overrides: { options: { [candidate.id]: candidate.options[0].id } } })
+    if (!change.ok) throw new Error(change.error)
+    expect(await accept(runner, runId, change.result)).toMatchObject({ ok: true })
+
+    const after = (await stage.readDraft()).document
+    const [oldLayer, newLayer] = [before, after].map(({ layers }) => layers[1])
+    if (oldLayer?.kind !== 'pixel' || newLayer?.kind !== 'pixel') throw new Error('원래 점 레이어가 없습니다.')
+    const expected = decodePng(await asset.blobs.get(oldLayer.cels.f1.image))
+    setPixel(expected, 0, 0, null)
+    expect(decodePng(await asset.blobs.get(newLayer.cels.f1.image))).toEqual(expected)
+    expect(pixelAt(await body(asset, after), 3, 3)).toBe(coveredColor)
+    oldLayer.cels.f1.image = newLayer.cels.f1.image
+    expect(after).toEqual(before)
+  }, 30_000)
+
   it('기본 실행은 원본을 보존하고 최신 미리보기만 반영하며 이전 결과도 그대로 읽는다', async () => {
     const { clean, pixel, calls, makeRunner, work } = await setup()
     const runner = makeRunner()

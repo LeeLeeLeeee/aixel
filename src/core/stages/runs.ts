@@ -27,6 +27,7 @@ import { exists, readJson, writeJsonAtomic } from '../fsx'
 import { hashJson, sha256 } from '../hash'
 import { asArray, asRecord, asString } from '../json'
 import { parsePixelDocument, type PixelDocument } from '../methods/pixel/document'
+import { BODY_KINDS, currentCutCleanup, cutCleanupSource, renderFrame } from '../methods/pixel/render'
 import { blankImage, decodePng, encodePng, isHexColor, pixelAt, setPixel, type Rgba } from '../png'
 import { documentHash, StageStore, StaleStageDraftError, type DraftOrigin, type InputRef } from '../stage'
 import { CLEAN, DESIGN, directionsModelWhy, isDirectionParts, JOINTS, PARTS, PIXEL, TOUCH, readCharacterSpec, stageContext, writeCharacterSpec, type CharacterSpec, type StageContext } from './character'
@@ -36,7 +37,7 @@ import { runTileMotion } from './tileMotion'
 import { readKindRequest, readTileRequest, type KindArtifacts } from './kinds'
 import { posesForFrames, runKindFinishing } from '../kinds/run'
 import { prepareKindDraft } from '../kinds/draw'
-import { body, pixelDocument, reference } from './pictures'
+import { body, changedCells, pixelDocument, reference } from './pictures'
 import { currentLookProblems, readRigLook } from './rigLook'
 import { runDirectionCheck, writeDirectionCheckInputs } from './rigStageCli'
 import { rigLayer, runRigStage } from './rigStages'
@@ -942,13 +943,68 @@ async function applyCleanupPreview(
     await runPixelScript(prepared, python, temp, options)
     await assertStageInputs(prepared)
     await assertCleanupInputs(prepared, review.plan)
-    return await cleanupResult(prepared, temp, decodePng(source), review)
+    return await cleanupResult(prepared, temp, decodePng(source), review, async (image, dither) => {
+      await Promise.all([
+        writeFile(join(temp, 'input.png'), encodePng(image)),
+        writeJsonAtomic(join(temp, 'input.json'), { ...asRecord(spec, '정리 설정 기록'), check: true, dither })
+      ])
+      await runPixelScript(prepared, python, temp, options)
+      return readPixelReport(temp)
+    })
   } finally {
     await rm(temp, { recursive: true, force: true })
   }
 }
 
-async function cleanupResult(prepared: PreparedStageRun, dir: string, original: Rgba, review: CleanupReview): Promise<PixelStageResult> {
+async function applyCleanupToLayers(
+  asset: AssetHandle, base: PixelDocument, changes: Map<number, string | null>
+): Promise<{ document: PixelDocument; erasedPixels: Set<number> }> {
+  const frameId = base.frames[0].id
+  const cells = [...changes].map(([i, after]) => ({ i, x: i % base.width, y: Math.floor(i / base.width), after, owner: -1 }))
+  const original = await renderFrame(base, { blobs: asset.blobs }, frameId, BODY_KINDS, false, undefined, (index, image, x, y) => {
+    for (const cell of cells) {
+      const dx = cell.x - x, dy = cell.y - y
+      if (dx >= 0 && dx < image.width && dy >= 0 && dy < image.height && pixelAt(image, dx, dy) !== null) cell.owner = index
+    }
+  })
+  if (cells.some(({ owner }) => owner < 0)) throw pixelFailure('정리할 칸의 원래 레이어를 찾을 수 없습니다.')
+  const layers = await Promise.all(base.layers.map(async (layer, index) => {
+    const selected = cells.filter(({ owner }) => owner === index)
+    if (!selected.length) return layer
+    if (layer.kind === 'pixel') {
+      const cel = layer.cels[frameId]
+      const image = decodePng(await asset.blobs.get(cel.image))
+      for (const { x, y, after } of selected) {
+        const dx = x - cel.x, dy = y - cel.y
+        const alphaAt = (dy * image.width + dx) * 4 + 3
+        const alpha = image.data[alphaAt]
+        setPixel(image, dx, dy, after)
+        if (after !== null) image.data[alphaAt] = alpha
+      }
+      const ref = await asset.blobs.put(encodePng(image), 'png')
+      return { ...layer, cels: { ...layer.cels, [frameId]: { ...cel, image: ref } } }
+    }
+    if (layer.kind === 'rig-part') {
+      const overrides = new Map(currentCutCleanup(layer, frameId)?.cells.map((cell) => [cell.y * base.width + cell.x, cell]))
+      // A per-cut patch keeps the shared rig shapes and all other cuts intact.
+      for (const { x, y, after } of selected) {
+        const i = y * base.width + x
+        const prior = overrides.get(i)
+        overrides.set(i, { x, y, before: prior ? prior.before : pixelAt(original, x, y), after })
+      }
+      const patch = { source: cutCleanupSource(layer, frameId), cells: [...overrides.values()] }
+      return { ...layer, cutCleanup: { ...layer.cutCleanup, [frameId]: patch } }
+    }
+    throw pixelFailure('정리할 칸의 원래 레이어를 찾을 수 없습니다.')
+  }))
+  const erasedPixels = new Set(cells.filter(({ owner, after }) => after === null && base.layers[owner].kind === 'pixel').map(({ i }) => i))
+  return { document: { ...base, layers }, erasedPixels }
+}
+
+async function cleanupResult(
+  prepared: PreparedStageRun, dir: string, original: Rgba, review: CleanupReview,
+  recheck?: (image: Rgba, dither: [number, number][]) => ReturnType<typeof readPixelReport>
+): Promise<PixelStageResult> {
   const [report, bytes, cleanedCells] = await Promise.all([
     readPixelReport(dir), readFile(join(dir, 'result.png')), readJson(join(dir, 'cleaned-cells.json'))
   ])
@@ -981,10 +1037,27 @@ async function cleanupResult(prepared: PreparedStageRun, dir: string, original: 
     }
   }
   await assertStageInputs(prepared)
-  const document = expected.size ? pixelDocument(image.width, image.height, report.palette, await prepared.asset.blobs.put(bytes, 'png')) : base
-  const layer = document.layers[0]
-  if (expected.size && plan.source.dither.length && layer.kind === 'pixel') layer.cels.f1.dither = plan.source.dither
-  return { document, checks: report.checks, proposals: report.proposals, skipped: report.skipped, ...readCleanFields(report.cleaned, cleanedCells), cleanupReview: review }
+  const fields = readCleanFields(report.cleaned, cleanedCells)
+  let document = base
+  let outputReport = report
+  if (expected.size) {
+    const applied = await applyCleanupToLayers(prepared.asset, base, expected)
+    document = applied.document
+    const dither = new Set<number>()
+    const composite = await body(prepared.asset, document, dither)
+    const differences = changedCells(image, composite)
+    if (differences.length) {
+      // Erasing a pixel cel can reveal an untouched layer below it. Check the picture the preview actually shows.
+      if (!recheck || differences.some(({ x, y }) => !applied.erasedPixels.has(y * image.width + x) ||
+        !palette.has(pixelAt(composite, x, y) ?? ''))) {
+        throw pixelFailure('정리한 레이어를 합친 그림이 고른 수정안과 다릅니다.')
+      }
+      const marks: [number, number][] = [...dither].map((i) => [i % image.width, Math.floor(i / image.width)])
+      outputReport = await recheck(composite, marks)
+    }
+  }
+  const { checks, proposals, skipped } = outputReport
+  return { document, checks, proposals, skipped, ...fields, cleanupReview: review }
 }
 
 export async function acceptPixelStage(prepared: PreparedStageRun, result: PixelStageResult, runId: string, guard?: () => void): Promise<void> {
