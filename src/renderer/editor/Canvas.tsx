@@ -109,11 +109,13 @@ function drawOutline(ctx: CanvasRenderingContext2D, rim: { cells: number[]; colo
   ctx.save()
   ctx.lineCap = 'square'
   ctx.setLineDash(dash)
+  // The hidden cells' dashed line is 2px at any zoom, so it is not lost on a dark figure.
+  const line = rim.dashed || zoom >= 8 ? 2 : 1.5
   ctx.strokeStyle = 'rgba(0, 0, 0, 0.8)'
-  ctx.lineWidth = zoom >= 8 ? 4 : 3
+  ctx.lineWidth = line + 2
   ctx.stroke(path)
   ctx.strokeStyle = rim.color
-  ctx.lineWidth = zoom >= 8 ? 2 : 1.5
+  ctx.lineWidth = line
   ctx.stroke(path)
   ctx.restore()
 }

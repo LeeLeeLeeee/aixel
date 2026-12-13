@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { partLabel } from '../../core/methods/pixel/rigNames'
 import type { EditorAction, EditorRig, EditorRigPart } from '../../shared/editor'
 import { usualPivot } from '../../shared/partNames'
@@ -6,7 +6,7 @@ import { shapeCopyName } from '../../shared/rig'
 import { TurnRow, type TurnState } from './TurnPreview'
 import { RigHandles } from './RigHandles'
 import { OpacityControl } from '../common/OpacityControl'
-import { partColor, type RangeMode } from './partRange'
+import { partColor, partCounts, type RangeMode } from './partRange'
 
 interface Props {
   rig: EditorRig
@@ -79,16 +79,26 @@ const STAGE_WORDS: Record<EditorRig['stage'], string> = {
 export function RigPanel(props: Props): React.JSX.Element {
   const { rig, selected } = props
   const facts = rig.stage !== 'joints' && selected ? selected : null
+  const treeRef = useRef<HTMLUListElement>(null)
+  // W70b: the chosen part stays in view in the list, however it was picked (on the picture, by a second press).
+  useEffect(() => {
+    const tree = treeRef.current
+    const row = tree?.querySelector<HTMLElement>('.ed-rig-row[aria-pressed="true"]')
+    if (!tree || !row) return
+    const top = row.getBoundingClientRect().top - tree.getBoundingClientRect().top + tree.scrollTop
+    if (top < tree.scrollTop) tree.scrollTop = top
+    else if (top + row.offsetHeight > tree.scrollTop + tree.clientHeight) tree.scrollTop = top + row.offsetHeight - tree.clientHeight
+  }, [selected?.id, props.rigActive])
   return (
     <>
       {facts ? <PartMain {...props} part={facts} /> : null}
-      <section className="ed-side-sec ed-side-grow" style={{ minHeight: 220 }}>
+      <section className="ed-side-sec ed-side-grow" style={{ minHeight: 'auto' }}>
         <div className="ed-side-head">
           <h2>부위 {rig.parts.length}</h2>
           <span className="dim-text">{STAGE_WORDS[rig.stage]} · {props.rigActive ? '자식 부위는 부모 아래에 들여 씀' : '다른 레이어를 고치는 중'}</span>
         </div>
         {rig.stage === 'parts' || rig.stage === 'motion' ? <RangeRow range={props.range} /> : null}
-        <ul className="ed-rig-tree">
+        <ul className="ed-rig-tree" ref={treeRef}>
           {rig.parts.map((part) => {
             const on = props.rigActive && part.id === selected?.id
             return (
@@ -131,6 +141,13 @@ export function RigPanel(props: Props): React.JSX.Element {
       {facts ? <PartMore {...props} part={facts} /> : null}
     </>
   )
+}
+
+/** 「가려진 칸 28 · 규칙으로 채움」: the cut's hidden cells, as on the line over the picture, and how they were filled. */
+export function hiddenFill(rig: Pick<EditorRig, 'owners'>, part: EditorRigPart): string {
+  const { hidden } = partCounts(rig, part, part.cells)
+  if (part.hiddenText) return `가려진 칸 ${hidden} · ${part.hiddenText}`
+  return hidden > 0 ? `가려진 칸 ${hidden} · 채운 기록 없음` : '가려진 칸 0'
 }
 
 /** The chosen part's name and main settings, above the tree. */
@@ -279,8 +296,9 @@ function PartMore(props: Props & { part: EditorRigPart }): React.JSX.Element {
           ))}
           {part.shapes.find((s) => s.deleteWhy) ? <span className="dim-text">지우기 · {part.shapes.find((s) => s.deleteWhy)?.deleteWhy}</span> : null}
         </dd>
-        <dt>가려진 곳</dt>
-        <dd>{part.hiddenText ?? '없음'}</dd>
+        {/* W70b: the same count as the line over the picture, then how those cells were filled. */}
+        <dt>가려진 칸 채움</dt>
+        <dd>{hiddenFill(rig, part)}</dd>
         <dt>램프</dt>
         <dd>{ramps.length === 0 ? '없음' : ramps.map((r) => <RampRow key={r.name} ramp={r} paintColor={props.paintColor} act={act} />)}</dd>
       </dl>

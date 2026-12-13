@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
 import { guideColor } from '../../src/shared/mannequinModel'
 import { nextPartAt, partColor, partRangeView, partsAt, partsAtWords, type PartRangeInput } from '../../src/renderer/editor/partRange'
-import { RigPanel } from '../../src/renderer/editor/RigPanel'
+import { hiddenFill, RigPanel } from '../../src/renderer/editor/RigPanel'
 import type { EditorRig, EditorRigPart } from '../../src/shared/editor'
 
 const A = '#aa0000'
@@ -44,13 +44,15 @@ describe('W70b 부위 범위 보기: 고른 부위 over the picture', () => {
     const color = guideColor(1, 2)
     expect(partColor(arm, rig('parts'))).toBe(color)
     expect(view.focus).toMatchObject({ cells: [null, null, B, null], faint: 0.4 })
-    expect(view.pulled).toEqual({ cells: [null, B, null, null], alpha: 0.8 })
+    // Drawn out half in the part colour, so the cells show even on a dark figure.
+    const mixed = `#${[1, 3, 5].map((at) => Math.round((Number.parseInt(B.slice(at, at + 2), 16) + Number.parseInt(color.slice(at, at + 2), 16)) / 2).toString(16).padStart(2, '0')).join('')}`
+    expect(view.pulled).toEqual({ cells: [null, mixed, null, null], alpha: 0.85 })
     expect(view.outlines).toEqual([{ cells: [2], color, dashed: false }, { cells: [1], color, dashed: true }])
     expect(view.wash).toEqual([])
   })
 
   it('draws the drawn-out cells whole while a colour tool is in hand', () => {
-    expect(partRangeView(input({ paintTool: true })).pulled?.alpha).toBe(1)
+    expect(partRangeView(input({ paintTool: true })).pulled).toEqual({ cells: [null, B, null, null], alpha: 1 })
   })
 
   it('does not only fade: a part with no cell in the cut says so and leaves the picture as it is', () => {
@@ -104,5 +106,13 @@ describe('W70b 부위 범위 보기: the part list', () => {
     expect(markup).toContain(`class="ed-rig-dot" style="background:${guideColor(0, 2)}"`)
     expect(markup).toMatch(/aria-pressed="true"[^>]*>부위 색 모두 보기<\/button>/)
     expect(markup).toContain('aria-label="부위 색 진하기"')
+  })
+})
+
+describe('W70b 부위 범위 보기: the panel row of hidden cells reads like the line over the picture', () => {
+  it('counts the hidden cells of the cut shown and says how they were filled', () => {
+    expect(hiddenFill(rig('parts'), arm)).toBe('가려진 칸 1 · 채운 기록 없음')
+    expect(hiddenFill(rig('parts'), { ...arm, hiddenText: '규칙으로 채움 · 아직 빈 칸 1' })).toBe('가려진 칸 1 · 규칙으로 채움 · 아직 빈 칸 1')
+    expect(hiddenFill(rig('parts'), body)).toBe('가려진 칸 0')
   })
 })

@@ -13,6 +13,13 @@ import type { EditorRig, EditorRigPart } from '../../shared/editor'
 export type RangeMode = 'none' | 'part' | 'all'
 
 export const RANGE_STRENGTH = 40
+/** W70b: the hidden cells drawn out are half their own colour, half the part colour, so a dark figure's still show. */
+export const HIDDEN_MIX = 0.5
+
+function mixHex(a: string, b: string, t: number): string {
+  const c = [1, 3, 5].map((at) => Math.round(Number.parseInt(a.slice(at, at + 2), 16) * (1 - t) + Number.parseInt(b.slice(at, at + 2), 16) * t))
+  return `#${c.map((v) => v.toString(16).padStart(2, '0')).join('')}`
+}
 
 /** The part's colour on the stage picture and next to its name: by its index in the document's part list. */
 export function partColor(part: Pick<EditorRigPart, 'order'>, rig: Pick<EditorRig, 'parts'>): string {
@@ -142,11 +149,12 @@ export function partRangeView(input: PartRangeInput): PartRangeView {
   // A part with no cell in this cut: nothing to bring forward, so the picture is not made faint for nothing.
   if (empty) return { ...none, line, outlines: pointedLine }
   const own = input.picture.map((c, i) => (rig.owners[i] === target.id ? c : null))
-  const out = cells.map((c, i) => (rig.owners[i] !== target.id ? c : null))
+  // With a colour tool the drawn-out cells are their own colours, whole, so what is painted there is seen as it is.
+  const out = cells.map((c, i) => (rig.owners[i] === target.id || c === null ? null : paintTool ? c : mixHex(c, color, HIDDEN_MIX)))
   return {
     line,
     focus: { cells: own, label: line, faint: strong },
-    pulled: hidden.length ? { cells: out, alpha: paintTool ? 1 : 0.8 } : null,
+    pulled: hidden.length ? { cells: out, alpha: paintTool ? 1 : 0.85 } : null,
     wash: [],
     outlines: [...rims, ...pointedLine]
   }

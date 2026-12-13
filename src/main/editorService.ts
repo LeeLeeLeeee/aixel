@@ -379,7 +379,8 @@ export class EditorSession {
               const used = cutsUsingShape(doc, layer, s.id)
               return { id: s.id, name: s.name, angle: s.angle ? `${s.angle > 0 ? '+' : ''}${s.angle}°` : null, touched: s.touched === true, usedIn: used.length > 0 ? `컷 ${cutNumbers(doc, used)}` : '', deleteWhy: shapeDeleteBlocker(doc, layer, s.id) }
             }),
-          hiddenText: hidden ? `${hidden.hiddenCells}칸 · ${HIDDEN_WORDS[hidden.state]}${hidden.emptyCells > 0 ? ` · 빈 칸 ${hidden.emptyCells}` : ''}` : null,
+          // W70b: how the hidden cells were filled; the count itself comes from the cut shown, as on the line over the picture.
+          hiddenText: hidden ? `${HIDDEN_WORDS[hidden.state]}${hidden.emptyCells > 0 ? ` · 아직 빈 칸 ${hidden.emptyCells}` : ''}` : null,
           ramps: part.ramps ?? []
         })
         visit(part.id, depth + 1)

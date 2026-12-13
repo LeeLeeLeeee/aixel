@@ -131,7 +131,7 @@ export interface EditorRigPart {
   cells: (string | null)[]
   dither?: number[]
   shapes: EditorRigShape[]
-  /** `61칸 · 규칙으로 채움`, or null when not a setup shape with hidden cells. */
+  /** W70b: how its hidden cells were filled (`규칙으로 채움 · 아직 빈 칸 3`), or null when the shape has no such record. */
   hiddenText: string | null
   ramps: string[]
 }

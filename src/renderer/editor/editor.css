@@ -1305,7 +1305,8 @@
   display: flex;
   flex-direction: column;
   overflow: auto;
-  min-height: 0;
+  /* W70b: at least eight parts in view (rows are 24px); the side panel scrolls when the screen is short. */
+  min-height: calc(8 * 24px);
   flex: 1;
 }
 .ed-rig-row {
