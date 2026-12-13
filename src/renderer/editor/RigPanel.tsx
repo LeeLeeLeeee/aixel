@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useState } from 'react'
 import { partLabel } from '../../core/methods/pixel/rigNames'
 import type { EditorAction, EditorRig, EditorRigPart } from '../../shared/editor'
 import { usualPivot } from '../../shared/partNames'
@@ -79,16 +79,6 @@ const STAGE_WORDS: Record<EditorRig['stage'], string> = {
 export function RigPanel(props: Props): React.JSX.Element {
   const { rig, selected } = props
   const facts = rig.stage !== 'joints' && selected ? selected : null
-  const treeRef = useRef<HTMLUListElement>(null)
-  // W70b: the chosen part stays in view in the list, however it was picked (on the picture, by a second press).
-  useEffect(() => {
-    const tree = treeRef.current
-    const row = tree?.querySelector<HTMLElement>('.ed-rig-row[aria-pressed="true"]')
-    if (!tree || !row) return
-    const top = row.getBoundingClientRect().top - tree.getBoundingClientRect().top + tree.scrollTop
-    if (top < tree.scrollTop) tree.scrollTop = top
-    else if (top + row.offsetHeight > tree.scrollTop + tree.clientHeight) tree.scrollTop = top + row.offsetHeight - tree.clientHeight
-  }, [selected?.id, props.rigActive])
   return (
     <>
       {facts ? <PartMain {...props} part={facts} /> : null}
@@ -98,7 +88,7 @@ export function RigPanel(props: Props): React.JSX.Element {
           <span className="dim-text">{STAGE_WORDS[rig.stage]} · {props.rigActive ? '자식 부위는 부모 아래에 들여 씀' : '다른 레이어를 고치는 중'}</span>
         </div>
         {rig.stage === 'parts' || rig.stage === 'motion' ? <RangeRow range={props.range} /> : null}
-        <ul className="ed-rig-tree" ref={treeRef}>
+        <ul className="ed-rig-tree" ref={(tree) => keepChosenInView(tree, selected?.id ?? null)}>
           {rig.parts.map((part) => {
             const on = props.rigActive && part.id === selected?.id
             return (
@@ -141,6 +131,17 @@ export function RigPanel(props: Props): React.JSX.Element {
       {facts ? <PartMore {...props} part={facts} /> : null}
     </>
   )
+}
+
+/**
+ * W70b: the chosen part comes into view in the list (and the side panel) when it changes, however it was picked (on
+ * the picture, by a second press). Only on a change, so reading lower in the panel is not pulled back up. A callback
+ * ref without a hook, because tests call the panel as a plain function.
+ */
+function keepChosenInView(tree: HTMLUListElement | null, chosenId: string | null): void {
+  if (!tree || tree.dataset.chosen === (chosenId ?? '')) return
+  tree.dataset.chosen = chosenId ?? ''
+  tree.querySelector<HTMLElement>('.ed-rig-row[aria-pressed="true"]')?.scrollIntoView({ block: 'nearest' })
 }
 
 /** 「가려진 칸 28 · 규칙으로 채움」: the cut's hidden cells, as on the line over the picture, and how they were filled. */
