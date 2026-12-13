@@ -600,6 +600,8 @@ input.step-chips-type {
 .palette-strip:not(:empty) { outline: 1px solid rgba(255, 255, 255, 0.14); }
 .palette-strip span { flex: 1 1 0; min-width: 0; }
 .kind-fields { display: flex; flex-direction: column; gap: 8px; }
+.material-preview-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 10px; }
+.material-preview { display: block; border: 1px solid var(--border, #333); border-radius: 6px; background: var(--panel-2, #0d0d0d); }
 /* 4-9: 「움직임」 of a new tileset is a field like the others, not a box with the system's light border. */
 .tile-motion-pick { margin: 0; padding: 0; border: 0; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
 .tile-motion-pick legend { padding: 0; margin-bottom: 6px; color: #a3a3a3; font-size: 12px; }

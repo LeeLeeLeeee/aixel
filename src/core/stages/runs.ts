@@ -271,17 +271,23 @@ async function pickInputs(ctx: StageContext, request: RunStartRequest, options: 
   const latestAtStart = await newestInputs(ctx)
   const redo = task.kind === 'redo' ? task.redo : null
   const upstreamStage = ctx.def.inputs[0]
-  const startsFromNewest = run.family === 'convert' || (run.tileFinish && !draft?.origin) || ((run.family === 'rig' || run.family === 'directions') && !draft)
-  const freshInput = (startsFromNewest && task.kind === 'stage') || redo?.kind === 'restart'
   const inputVersion = request.inputVersion ?? options.inputVersion
+  const tileMotionRun = ctx.def.kindPanel === 'tile-motion' && (task.kind === 'stage' || redo?.kind === 'restart')
+  const draftVersion = tileMotionRun ? old?.inputs.find(({ stageId }) => stageId === upstreamStage)?.version : undefined
+  const startsFromNewest = run.family === 'convert' || (run.tileFinish && !old) || ((run.family === 'rig' || run.family === 'directions') && !draft)
+  const freshInput = tileMotionRun
+    ? draftVersion === undefined || (inputVersion !== undefined && inputVersion !== draftVersion)
+    : (startsFromNewest && task.kind === 'stage') || redo?.kind === 'restart'
   let inputs = freshInput ? latestAtStart : old?.inputs ?? latestAtStart
   if (inputVersion !== undefined) {
-    if (!freshInput || !upstreamStage || !Number.isSafeInteger(inputVersion) || inputVersion < 1) {
+    if ((!freshInput && !tileMotionRun) || !upstreamStage || !Number.isSafeInteger(inputVersion) || inputVersion < 1) {
       throw new Error('새로 시작할 실행에서 앞 단계의 확정 판 번호를 골라 주세요')
     }
-    const upstream = new StageStore<PixelDocument>(ctx.asset, upstreamStage)
-    if (!(await upstream.listVersions()).includes(inputVersion)) throw new Error('고른 앞 단계의 확정 판을 찾을 수 없습니다')
-    inputs = [versionRef(ctx.asset, await upstream.readVersion(inputVersion)), ...latestAtStart.filter(({ stageId }) => stageId === MANNEQUIN_STAGE)]
+    if (freshInput) {
+      const upstream = new StageStore<PixelDocument>(ctx.asset, upstreamStage)
+      if (!(await upstream.listVersions()).includes(inputVersion)) throw new Error('고른 앞 단계의 확정 판을 찾을 수 없습니다')
+      inputs = [versionRef(ctx.asset, await upstream.readVersion(inputVersion)), ...latestAtStart.filter(({ stageId }) => stageId === MANNEQUIN_STAGE)]
+    }
   }
   if (ctx.id === JOINTS && freshInput) inputs = await withFittedModel(ctx, inputs)
   if (!freshInput && ctx.id !== DESIGN) {

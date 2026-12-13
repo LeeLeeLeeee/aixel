@@ -5,7 +5,7 @@
 import { randomUUID } from 'node:crypto'
 import { link, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { normalizeMeaning, parsePath, pathValue, PATH_ID, type PathDraft, type PathRef, type PathRevision } from '../shared/effects/paths'
+import { normalizeMeaning, parsePath, pathValue, PATH_ID, shapePointInside, SHAPE_BOUNDS_MESSAGE, type PathDraft, type PathRef, type PathRevision } from '../shared/effects/paths'
 import type { PathListItem } from '../shared/effectPaths'
 
 const FILE = /^([1-9][0-9]*)\.json$/
@@ -81,6 +81,7 @@ export async function savePath(root: string, base: { pathId: string; latestRevis
   const latest = base?.latestRevision ?? 0
   const revision = latest + 1
   const path = pathValue(parsePath({ ...draft, meaning: normalizeMeaning(draft.meaning), version: 1, id: pathId, revision, createdAt: new Date().toISOString() }))
+  if (path.kind === 'shape' && path.points.some((point) => !shapePointInside(point, path.backdrop))) throw new Error(SHAPE_BOUNDS_MESSAGE)
   const dir = pathDir(root, pathId)
   if (base) {
     if ((await pathRevisions(root, pathId))[0] !== latest) throw new Error(PATH_STALE)

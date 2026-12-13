@@ -1,7 +1,8 @@
 import type { AssetInputChoice, AssetOutputChoice } from '../../shared/assetInputs'
-import type { StageDefaults } from '../../shared/stages'
+import { NO_PROFILE_DEFAULTS, type StageDefaults } from '../../shared/stages'
 import { REPEAT_LABELS, tileKindSettingsProblem, tileMotionSettingsProblem, type TileKind, type TileKindSettings, type TileView } from '../../shared/tileKinds'
 import { StepChips } from '../common/StepChips'
+import { MaterialRepeatPreview, MaterialSizePreview, MaterialVariantsPreview, MaterialViewPreview } from './MaterialPreview'
 
 const VIEWS: Record<TileView, string> = { side: '옆모습', 'top-down': '탑다운', quarter: '쿼터뷰' }
 
@@ -27,11 +28,12 @@ interface TileForm {
 export const EMPTY_TILE: TileForm = { size: '', view: '', repeat: 'both', variants: 1, layout: 47, upper: '', lower: '', upperAsset: null, lowerAsset: null, height: 2, walls: 6, actor: '', motion: false }
 
 const defaultSize = (profile: StageDefaults | null) => profile?.tileSize?.width === profile?.tileSize?.height ? profile?.tileSize?.width ?? 16 : 16
+const profileView = (profile: StageDefaults | null): TileView => profile?.camera ?? (profile?.view === 'top' ? 'top-down' : 'side')
 
 /** `paletteColors`: the new-asset form's picked palette (M26 D3), which the run adds the materials' colours to. */
 export function buildTile(kind: TileKind, form: TileForm, profile: StageDefaults | null, paletteColors: string[] | null) {
   const tileSize = form.size ? Number(form.size) : defaultSize(profile)
-  const view = form.view || (profile?.camera === 'quarter' ? 'quarter' : profile?.view === 'top' ? 'top-down' : 'side')
+  const view = form.view || profileView(profile)
   const inputs: AssetInputChoice[] = []
   const palette = new Set(paletteColors ?? [])
   let inputWhy: string | null = null
@@ -63,25 +65,39 @@ export function TileFields({ kind, form, profile, outputs, onChange }: {
   const materials = outputs.filter(({ kind }) => kind === 'material')
   const usable = materials.filter(({ output, version }) => version && output?.shape === 'picture' && output.width === size && output.height === size)
   const unavailable = materials.filter((row) => !usable.includes(row))
-  const view = form.view || (profile?.camera === 'quarter' ? 'quarter' : profile?.view === 'top' ? 'top-down' : 'side')
+  const gameView = profileView(profile)
+  const view = form.view || gameView
   const motionWhy = tileMotionSettingsProblem({ tileSize: size, view })
+  const sizeField = <StepChips label="한 칸 크기" value={form.size} onPick={(v) => onChange({ ...form, size: v })}
+    steps={[{ value: '', text: `게임 기본 ${defaultSize(profile)}px` }, ...[16, 24, 32, 48, 64].map((n) => ({ value: String(n), text: `${n}px` }))]}
+    now={`한 칸 ${size}×${size}px`} typed={{ min: 8, max: 64, unit: 'px', onTyped: (n) => onChange({ ...form, size: String(n) }) }} />
+  const viewField = <label>시점
+    <select className="input" aria-label="시점" value={form.view} onChange={(e) => onChange({ ...form, view: e.target.value as TileForm['view'] })}>
+      <option value="">게임 시점 따르기</option>
+      {Object.entries(VIEWS).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+    </select>
+  </label>
   return <div className="kind-fields">
-    <StepChips label="한 칸 크기" value={form.size} onPick={(v) => onChange({ ...form, size: v })}
-      steps={[{ value: '', text: `게임 기본 ${defaultSize(profile)}px` }, ...[16, 24, 32, 48, 64].map((n) => ({ value: String(n), text: `${n}px` }))]}
-      now={`한 칸 ${size}×${size}px`} typed={{ min: 8, max: 64, unit: 'px', onTyped: (n) => onChange({ ...form, size: String(n) }) }} />
-    {kind === 'wall' ? <p className="hint">벽 세트는 쿼터뷰로 만듭니다.</p> : <label>시점
-      <select className="input" aria-label="시점" value={form.view} onChange={(e) => onChange({ ...form, view: e.target.value as TileForm['view'] })}>
-        <option value="">게임 시점 따르기</option>
-        {Object.entries(VIEWS).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
-      </select>
-    </label>}
+    {kind === 'material' ? <div className="material-preview-row">
+      {sizeField}<MaterialSizePreview size={size} characterHeight={profile?.characterHeight ?? NO_PROFILE_DEFAULTS.characterHeight} />
+    </div> : sizeField}
+    {kind === 'wall' ? <p className="hint">{!profile || gameView === 'quarter'
+      ? '벽 세트는 쿼터뷰로 만듭니다.'
+      : `벽 세트는 쿼터뷰 방에 쓰는 것입니다. 이 게임(${VIEWS[gameView]})의 벽과 바닥은 타일셋으로 만듭니다.`}</p> :
+      kind === 'material' ? <div className="material-preview-row">{viewField}<MaterialViewPreview view={view} /></div> : viewField}
     {kind === 'material' ? <>
-      <label>반복 방향<select className="input" value={form.repeat} onChange={(e) => onChange({ ...form, repeat: e.target.value as TileForm['repeat'] })}>
-        {Object.entries(REPEAT_LABELS).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
-      </select></label>
-      <label>변형 수<select className="input" value={form.variants} onChange={(e) => onChange({ ...form, variants: Number(e.target.value) })}>
-        {[1, 2, 3, 4].map((count) => <option key={count}>{count}</option>)}
-      </select></label>
+      <div className="material-preview-row">
+        <label>반복 방향<select className="input" value={form.repeat} onChange={(e) => onChange({ ...form, repeat: e.target.value as TileForm['repeat'] })}>
+          {Object.entries(REPEAT_LABELS).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+        </select></label>
+        <MaterialRepeatPreview repeat={form.repeat} />
+      </div>
+      <div className="material-preview-row">
+        <label>변형 수<select className="input" value={form.variants} onChange={(e) => onChange({ ...form, variants: Number(e.target.value) })}>
+          {[1, 2, 3, 4].map((count) => <option key={count}>{count}</option>)}
+        </select></label>
+        <MaterialVariantsPreview count={form.variants} />
+      </div>
     </> : null}
     {kind === 'tileset' ? <>
       <label>타일 구성<select className="input" aria-label="타일 구성" value={form.layout} onChange={(e) => onChange({ ...form, layout: e.target.value === '16' ? 16 : 47 })}>

@@ -231,7 +231,7 @@ function parseRecord(value: unknown): RunRecord | null {
 }
 
 export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts: RunnerOptions<P, S>): Runner {
-  const limits = { cli: opts.limit ?? 2, app: 1 }
+  const limits = { cli: opts.limit ?? 5, app: 1 }
   const grace = opts.stopGraceMs ?? 5000
   const termDelay = opts.termDelayMs ?? 0
   const runs = new Map<string, Live<P, S>>()

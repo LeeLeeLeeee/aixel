@@ -9,7 +9,7 @@ import { libraryPaths, openLibrary, type Library } from '../../src/core/library'
 import { blankImage, decodePng, encodePng } from '../../src/core/png'
 import { sendToGame } from '../../src/core/sendToGame'
 import {
-  acceptPixelStage, appendDesignCandidates, confirmStage, listStages, openStage, pickCandidate, prepareStageRun, runPixelStage, undoFinish
+  acceptPixelStage, appendDesignCandidates, chooseUpstream, confirmStage, listStages, openStage, pickCandidate, prepareStageRun, runPixelStage, setFinish, undoFinish
 } from '../../src/core/stages'
 import { createKindAsset, stageGraph } from '../../src/core/stages/kinds'
 import { pngUrl } from '../../src/core/stages/pictures'
@@ -32,12 +32,12 @@ const hash = (view: StageView): string => {
 function tilesetStages(lib: Library, asset: AssetHandle) {
   const assetTarget = { root: lib.root, assetId: asset.meta.assetId }
   const target = (stageId: string): StageTarget => ({ ...assetTarget, stageId })
-  const prepare = async (stageId: string, task: { kind: 'stage' } | { kind: 'check'; question: string }) => {
+  const prepare = async (stageId: string, task: RunStartRequest['task'], inputVersion?: number) => {
     const seen = (await openStage(target(stageId))).draft?.documentHash ?? null
-    return prepareStageRun({ target: target(stageId), worker: script, task, seenDraftHash: seen }, { pythonPath })
+    return prepareStageRun({ target: target(stageId), worker: script, task, seenDraftHash: seen, inputVersion }, { pythonPath })
   }
-  const run = async (stageId: string): Promise<StageView> => {
-    const prepared = await prepare(stageId, { kind: 'stage' })
+  const run = async (stageId: string, inputVersion?: number): Promise<StageView> => {
+    const prepared = await prepare(stageId, { kind: 'stage' }, inputVersion)
     await acceptPixelStage(prepared, await runPixelStage(prepared, await tempDir()), `${stageId}-run`)
     return openStage(target(stageId))
   }
@@ -92,6 +92,51 @@ describe.skipIf(!pythonPath)('움직임 단계', () => {
     const { lib, ids } = await copyBaseline()
     return tilesetStages(lib, await openAsset(lib, ids.assetId))
   }
+
+  it('첫 움직임 실행에서 직접 고른 마무리 1판을 사용함', async () => {
+    const t = await copyConfirmedTileset()
+    await setTilesetMotion(t.assetTarget, true)
+
+    const first = await t.run(TILESET_MOTION_STAGE, 1)
+    expect(first.draft?.startedFrom).toMatchObject({ stageId: '05-tileset', version: 1 })
+    expect(first.kindPanel?.tileMotion?.exportNote).toContain('마무리 1판')
+    await expect(t.prepare(TILESET_MOTION_STAGE, { kind: 'stage' }, 1)).resolves.toMatchObject({
+      inputs: [expect.objectContaining({ stageId: '05-tileset', version: 1 })]
+    })
+    await expect(t.prepare(TILESET_MOTION_STAGE, { kind: 'stage' }, 2)).rejects.toThrow('고른 앞 단계의 확정 판을 찾을 수 없습니다')
+  }, 180_000)
+
+  it('마무리 2판이 생겨도 움직임 작업본은 1판으로 이어 실행하고, 2판을 고르면 그 판에서 시작함', async () => {
+    const t = await copyConfirmedTileset()
+    await setTilesetMotion(t.assetTarget, true)
+    const motionTarget = t.target(TILESET_MOTION_STAGE)
+    const first = await t.run(TILESET_MOTION_STAGE, 1)
+    const drawn = await putTileMotionPattern(motionTarget, hash(first), fullPattern(tileMotionPatternSize(settings)), 'drawn')
+
+    const finishStage = await openStage(t.target('05-tileset'))
+    const finish = finishStage.kindPanel?.finish
+    if (finish?.kind !== 'tileset') throw new Error('타일셋 마무리가 없습니다')
+    const weights = { upper: [2], lower: [1] }
+    await setFinish(t.target('05-tileset'), { ...finish, weights }, hash(finishStage))
+    await t.recheck('05-tileset')
+    const second = await t.confirm('05-tileset')
+    expect(second.versions.map(({ version }) => version)).toEqual([1, 2])
+    expect(second.versions[0].documentHash).not.toBe(second.versions[1].documentHash)
+
+    await chooseUpstream(motionTarget, '05-tileset', 'keep')
+    const continuing = await t.prepare(TILESET_MOTION_STAGE, { kind: 'redo', redo: { kind: 'restart', reason: null } })
+    await acceptPixelStage(continuing, await runPixelStage(continuing, await tempDir()), 'motion-continued')
+    const kept = await openStage(motionTarget)
+    expect(kept.versions).toEqual([])
+    expect(kept.draft?.startedFrom).toMatchObject({ stageId: '05-tileset', version: 1 })
+    expect(kept.kindPanel?.tileMotion?.motion.pattern).toEqual(drawn.kindPanel?.tileMotion?.motion.pattern)
+    expect(kept.kindPanel?.tileMotion?.result?.fresh).toBe(true)
+
+    const restarted = await t.run(TILESET_MOTION_STAGE, 2)
+    expect(restarted.draft?.startedFrom).toMatchObject({ stageId: '05-tileset', version: 2 })
+    expect(restarted.kindPanel?.finish).toMatchObject({ kind: 'tileset', weights })
+    expect(restarted.kindPanel?.tileMotion?.result?.fresh).toBe(true)
+  }, 180_000)
 
   it('검사 실행을 준비한 뒤 Codex 무늬를 골라도 새 작업본을 검사함', async () => {
     const t = await copyConfirmedTileset()

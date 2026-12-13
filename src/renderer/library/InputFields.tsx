@@ -1,5 +1,6 @@
 import { PROP_FINISH_STAGE } from '../../shared/kinds'
 import type { AssetInputChoice, AssetOutputChoice, PictureSet, PictureSetDirection, PictureSetPick } from '../../shared/assetInputs'
+import { DIRECTION_WORDS } from '../../shared/rig'
 import type { InputVersionRef } from '../../shared/stages'
 
 export type PictureSetFields = Pick<PictureSet, 'baseDirection' | 'loop'> & {
@@ -23,16 +24,19 @@ export function allPictures(set: PictureSetFields, design: PictureSetPick['desig
   }
 }
 
+const directionWord = (id: PictureSetDirection) => id === 'single' ? '한 방향' : DIRECTION_WORDS[id]
+
 export function PicturePickFields({ set, pick, onPick }: { set: PictureSetFields; pick: PictureSetPick; onPick: (pick: PictureSetPick) => void }) {
   const start = set.directions.find(({ id }) => id === pick.design.direction)!
   return <div className="kind-fields">
-    <label>시작 그림 · {start.id}
+    <label>시안으로 넣을 컷 · {directionWord(start.id)}
       <select className="input" value={pick.design.frame} onChange={(event) => onPick({ ...pick, design: { direction: start.id, frame: Number(event.target.value) } })}>
         {start.frames.map(({ durationMs }, frame) => <option key={frame} value={frame}>{frame + 1}번째 컷 · {durationMs}ms</option>)}
       </select>
     </label>
+    <p>뒤 단계에서 참고할 컷 (방향 그림, 동작 시간)</p>
     {set.directions.map(({ id, frames }) => <fieldset key={id} className="kind-fields">
-      <legend>{id} 컷</legend>
+      <legend>{directionWord(id)} 컷</legend>
       <div className="pill-row">
         {frames.map(({ durationMs }, frame) => <label key={frame}>
           <input type="checkbox" checked={pick.directions.find((row) => row.id === id)?.frames.some((item) => item.frame === frame) ?? false}
@@ -50,6 +54,7 @@ export function PicturePickFields({ set, pick, onPick }: { set: PictureSetFields
         </label>)}
       </div>
     </fieldset>)}
+    <p className="hint">시안으로 넣을 컷은 하나, 참고할 컷은 여러 개 고를 수 있습니다.</p>
   </div>
 }
 

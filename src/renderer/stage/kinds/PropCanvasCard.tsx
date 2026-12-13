@@ -110,6 +110,7 @@ export function PropCanvasCard({ target, view, draftHash, why, onOpen }: {
             바꾼 뒤 그림 {change.to.width}×{change.to.height}px. 그림은 발 자리 그대로 있고,
             {rows > 0 ? ` 위에 빈 줄 ${rows}px이 생깁니다.` : rows < 0 ? ` 위에서 ${-rows}px을 잘라 냅니다.` : ''}
             {wider > 0 ? ` 옆에 빈 자리 ${wider}px이 생깁니다.` : wider < 0 ? ` 옆에서 ${-wider}px을 잘라 냅니다.` : ''}
+            {' '}바꾸면 지금 손질 작업본을 새 판으로 확정하고 마무리를 다시 시작합니다. 부딪히는 영역이 잘리거나 기준점·영역·빛 자리를 마무리에서 다시 정해야 할 수 있습니다.
           </p>
         ) : null}
         {cut !== null ? <p role="status">칠한 칸 {cut.toLocaleString()}개가 잘려 나갑니다.</p> : null}
@@ -117,7 +118,7 @@ export function PropCanvasCard({ target, view, draftHash, why, onOpen }: {
           <button type="button" className="btn" disabled={busy} onClick={close}>그만두기</button>
           <button type="button" className="btn" disabled={busy || !!stop || !draftHash} title={stop ?? undefined}
             onClick={() => void resize(cut !== null)}>
-            {busy ? '바꾸는 중…' : cut !== null ? '잘라 내고 바꾸기' : '바꾸기'}
+            {busy ? '바꾸는 중…' : cut !== null ? '잘라 내고 손질 확정' : '바꾸고 손질 확정'}
           </button>
         </div>
       </>}

@@ -3,7 +3,7 @@
  * 이펙트 모양은 캔버스 가운데가 0입니다. 왼쪽 보기는 화면에서만 뒤집습니다.
  */
 import {
-  PATH_USE_ANCHOR, PATH_USE_MEANINGS, pathPointAt, retimePath, reversePath,
+  PATH_USE_ANCHOR, PATH_USE_MEANINGS, pathPointAt, retimePath, reversePath, shapePointInside, SHAPE_BOUNDS_MESSAGE,
   type PathDraft, type PathPoint, type PathRevision, type PathUse, type TimedPoint
 } from '../../shared/effects/paths'
 import { cutAt, cutStartMs } from './previewScene'
@@ -37,6 +37,15 @@ export function newWork(use: PathUse, backdrop?: { characterAssetId?: string; mo
 
 export const isTimed = (use: PathUse): boolean => use !== 'effectShape'
 
+export function clampShapePoint(at: PathPoint, canvas: PathWork['canvas']): PathPoint {
+  const halfWidth = Math.floor(canvas.width / 2)
+  const halfHeight = Math.floor(canvas.height / 2)
+  return {
+    x: Math.max(-halfWidth, Math.min(halfWidth, at.x)),
+    y: Math.max(-halfHeight, Math.min(halfHeight, at.y))
+  }
+}
+
 export function workFromPath(path: PathRevision): PathWork {
   const b = path.backdrop
   return {
@@ -58,6 +67,7 @@ export function workToDraft(work: PathWork, motion: BackdropSize | null): { ok: 
   if (work.points.length < 2) return { ok: false, why: '길을 두 점 이상 그려 주세요' }
   const head = { name: work.name.trim(), meaning: work.meaning.trim() || PATH_USE_MEANINGS[work.use], view: 'side' as const, use: work.use, anchor: PATH_USE_ANCHOR[work.use] }
   if (!isTimed(work.use)) {
+    if (work.points.some((point) => !shapePointInside(point, work.canvas))) return { ok: false, why: SHAPE_BOUNDS_MESSAGE }
     return { ok: true, draft: { ...head, kind: 'shape', closed: work.closed, backdrop: { ...work.canvas }, points: work.points.map(({ x, y }) => ({ x, y })) } }
   }
   const backdrop = {
