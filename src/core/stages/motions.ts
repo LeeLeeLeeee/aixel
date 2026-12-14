@@ -1,4 +1,4 @@
-import { readdir } from 'node:fs/promises'
+import { readdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { assetBodyPlan } from '../../shared/bodyPlan'
 import { checkIsOff, checkKeyOf } from '../../shared/checkSettings'
@@ -327,9 +327,13 @@ export function modelMotionNotes(model: ModelSource): string[] {
     ? `${note}. ${UNMAPPED_BONES_GUIDE}` : note)
 }
 
-async function poseRejectedView(stage: StageStore<PixelDocument>, settings: MotionSettings, draft: DraftFile<PixelDocument> | null): Promise<PoseReview | null> {
+async function poseRejectedView(stage: StageStore<PixelDocument>, settings: MotionSettings, draft: DraftFile<PixelDocument> | null): Promise<MotionView['poseRejected']> {
   const found = await currentRejection(stage, settings, draft)
-  return found && { runId: found.runId, at: found.at, tool: found.tool, note: found.note }
+  if (!found) return null
+  const { runId, at, tool, note } = found
+  const path = join(stage.asset.dir, 'runs', runId, 'work', 'rig', 'out', 'sheet.png')
+  const sheet = /^[\w-]+$/.test(runId) && await exists(path) ? pngUrl(await readFile(path)) : undefined
+  return { runId, at, tool, note, ...(sheet && { sheet }) }
 }
 
 export async function createMotion(target: AssetTarget, input: MotionRequest): Promise<MotionView> {

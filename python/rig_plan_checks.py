@@ -817,7 +817,11 @@ def check_drawn(plan, frames, keep, palette, original, line, profile='repaint', 
                 weapon_near &= ~pc.shifted(body, shift[0], shift[1], False)
             _, bottom = rows_of(on & ~weapon_near)
         found = defects(a, line, plan_on, dither[k - 1] if dither is not None else None, clean=clean)
-        rec = {'frame': k, 'parts': rows, 'top': top, 'bottom': bottom, 'planTop': f['top'], 'shift': shift,
+        ref_top = f['top']
+        # A generated guide touching the upper edge gives no reliable top beyond the canvas.
+        if profile == 'generated' and ref_top == 0:
+            ref_top = None
+        rec = {'frame': k, 'parts': rows, 'top': top, 'bottom': bottom, 'planTop': ref_top, 'shift': shift,
                'anchors': anchors, 'outside': outside,
                'defects': {k: size(v) for k, v in found.items()},
                'planDefects': {k: size(v) for k, v in defects(f['img'], line, f['img'][..., 3] > 0, f.get('dither')).items()} if clean else {},
@@ -839,7 +843,6 @@ def check_drawn(plan, frames, keep, palette, original, line, profile='repaint', 
             issue('placement', f"{ga(what)} 계획보다 {where}. 그림 전체를 계획 자리로 옮깁니다")
         if ground and not f['air'] and bottom != plan.ground:
             issue('ground', f"가장 낮은 칸이 {bottom}행 (바닥 {plan.ground}행)")
-        ref_top = f['top']
         if ref_top is not None and profile == 'repaint':
             ref_top += shift[1]
         if height and top is not None and ref_top is not None and abs(top - ref_top) > TOL['height']:

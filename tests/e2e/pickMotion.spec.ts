@@ -15,7 +15,7 @@ import { decodePng, encodePng, pixelAt } from '../../src/core/png'
 import { documentHash, StageStore } from '../../src/core/stage'
 import { drawnLayer } from '../../src/core/stages/drawnCuts'
 import { createModelMotion } from '../../src/core/stages/modelMotion'
-import { acceptMotion, prepareMotionRun, runHoldMotion } from '../../src/core/stages/motionRuns'
+import { acceptMotion, motionPreview, prepareMotionRun, runHoldMotion } from '../../src/core/stages/motionRuns'
 import { findMotions, openMotion, readMotion } from '../../src/core/stages/motions'
 import { TEMPLATE_BUILD } from '../../src/shared/motions'
 import type { MotionDoc } from '../../src/shared/mannequinMotion'
@@ -535,7 +535,7 @@ test('M11d-2 동작 고르기: 값 고르기, 한 컷 짓기, 두 방향을 한 
 test('M01 보폭과 빠르기, 여덟 컷을 바꾸어 한 컷만 짓고 원본을 보존한다', () => templateMotionCase('한 컷'))
 test('M01 두 방향을 한 번에 짓고 각 방향의 기준과 컷을 확인한다', () => templateMotionCase('두 방향'))
 
-type DrawnCheck = '그림 보존' | '방향' | '전환' | '일부 받기' | '일부 버리기' | '빼고 짓기' | '포함' | '취소' | '막는 검사' | '셋째 컷'
+type DrawnCheck = '받기 멈춤' | '그림 보존' | '방향' | '전환' | '일부 받기' | '일부 버리기' | '빼고 짓기' | '포함' | '취소' | '막는 검사' | '셋째 컷'
 
 async function drawnMotionCase(check: DrawnCheck) {
   test.setTimeout(600_000)
@@ -566,6 +566,8 @@ async function drawnMotionCase(check: DrawnCheck) {
     const failOnce = join(temp, 'fail-once')
     const partialOnce = join(temp, 'partial-once')
     const recolorOnce = join(temp, 'recolor-once')
+    const edgeFlag = join(temp, 'edge-flag')
+    if (check === '받기 멈춤') await writeFile(edgeFlag, '')
     const requests = join(temp, 'draw-requests')
     const readRequests = async () => (await readFile(requests, 'utf8').catch(() => '')).trim().split('\n')
       .filter(Boolean).map((line) => JSON.parse(line) as { cuts: { number: number; cutId: string }[] })
@@ -590,6 +592,30 @@ first, second = sorted({pixel for pixel in image.getdata() if pixel[3]})[:2]
 image.putdata([second if pixel == first else first if pixel == second else pixel for pixel in image.getdata()])
 image.save(sys.argv[1])
 PY
+  fi
+  if [ -f "${edgeFlag}" ]; then
+    "${pythonPath}" - "$dir" <<'PYEDGE' || exit 1
+import json
+import sys
+from pathlib import Path
+from PIL import Image
+
+folder = Path(sys.argv[1])
+candidate = folder / "out" / "candidate-1.png"
+spec = json.loads((folder / "motion.json").read_text())
+size = spec["size"]
+sheet = Image.open(candidate).convert("RGBA")
+side = sheet.width // size
+padded = Image.new("RGBA", (2 * sheet.width, 2 * sheet.height))
+for i in range(len(spec["cuts"])):
+    x, y = i % size * side, i // size * side
+    cell = sheet.crop((x, y, x + side, y + side))
+    padded.paste(cell, (2 * x + side // 2, 2 * y + side // 2))
+# A stroke across the first cell is wider than the canvas at the other cuts' scale.
+middle = side - spec["zoom"]
+padded.paste((40, 40, 40, 255), (0, middle, 2 * side, middle + 2 * spec["zoom"]))
+padded.save(candidate)
+PYEDGE
   fi
   if [ -f "${partialOnce}" ]; then
     rm "${partialOnce}"
@@ -624,12 +650,53 @@ exit 1
       await page.getByRole('button', { name: '쿼터 두발', exact: true }).click()
       await page.getByRole('button', { name: '동작', exact: true }).first().click()
       const tabs = page.getByRole('navigation', { name: '동작 목록' })
-      if (check === '방향') {
+      if (check === '방향' || check === '받기 멈춤') {
         const picker = page.getByRole('region', { name: '기본 동작으로 만들기' })
         await picker.getByRole('option', { name: /사람형 걷기/ }).click()
         await picker.getByLabel('만들 동작 이름', { exact: true }).fill('새 걷기')
         await picker.getByRole('button', { name: '이 캐릭터에 짓기' }).click()
         const job = picker.locator('.pick-job').filter({ has: page.locator('strong', { hasText: /^새 걷기$/ }) })
+        if (check === '받기 멈춤') {
+          await expect(job.locator('.pick-stop')).toContainText('결과를 비교', { timeout: 120_000 })
+          expect((await readRequests()).length).toBe(1)
+          const { stage: built } = (await findMotions(await openAsset(lib, assetId))).find(({ settings }) => settings.request.name === '새 걷기')!
+          const before = await built.readDraft()
+          expect(Object.keys(drawnLayer(before.document)?.cels ?? {})).toEqual([])
+          await tabs.getByRole('button', { name: /^새 걷기(?: |$)/ }).first().click()
+          const result = page.locator('section.motion-result')
+          await expect(result).toContainText('받은 시트에서 그림이 칸 가장자리에 닿았습니다')
+          await expect(result.getByLabel('받기 전에 확인할 곳')).toContainText(/[1-9]\d*칸이 캔버스 밖으로 잘립니다/)
+          await expect(result.getByRole('button', { name: '밀어 보기' })).toBeVisible()
+          const poses = {
+            ...before.document,
+            layers: before.document.layers.filter((layer) => layer.kind === 'rig-part').map((layer) => ({ ...layer, visible: true }))
+          }
+          await expect(result.locator('.pic img').first()).toHaveAttribute('src', await motionPreview(poses, { blobs: built.asset.blobs }))
+          await result.getByRole('button', { name: '겹쳐 보기' }).click()
+          await expect(result.getByRole('slider', { name: '위 그림' })).toBeVisible()
+          if (process.env.AIXEL_E2E_SHOTS) {
+            await result.scrollIntoViewIfNeeded()
+            await page.screenshot({ path: join(process.env.AIXEL_E2E_SHOTS, 'w75-receive-waiting.png') })
+          }
+          await result.getByRole('button', { name: '버리기' }).click()
+          await expect(result).toHaveCount(0)
+          expect(documentHash((await built.readDraft()).document)).toBe(documentHash(before.document))
+
+          await tabs.getByRole('button', { name: '동작 더 짓기' }).click()
+          await job.getByRole('button', { name: '이어서 짓기' }).click()
+          await expect(job.locator('.pick-stop')).toContainText('결과를 비교', { timeout: 120_000 })
+          await tabs.getByRole('button', { name: /^새 걷기(?: |$)/ }).first().click()
+          await result.getByRole('button', { name: '받아들이기' }).click()
+          await expect(result).toHaveCount(0)
+          const accepted = (await built.readDraft()).document
+          const cels = Object.values(drawnLayer(accepted)?.cels ?? {})
+          expect(cels).toHaveLength(6)
+          for (const cel of cels) {
+            expect(cel).toMatchObject({ x: 0, y: 0 })
+            expect(decodePng(await built.asset.blobs.get(cel.image))).toMatchObject({ width: accepted.width, height: accepted.height })
+          }
+          return
+        }
         await expect(job.getByRole('button', { name: /기준 방향 · 컷 그리는 중/ })).toBeVisible({ timeout: 120_000 })
         await expect(job.locator('.pick-stop')).toContainText('컷 그리기 멈춤', { timeout: 120_000 })
         await expect(job.getByRole('button', { name: '기준 방향 · 자세 그림만 지음' })).toBeVisible()
@@ -939,3 +1006,5 @@ for (const action of ['일부 받기', '일부 버리기'] as const) {
 }
 test('M07 빈 컷을 다시 검사하면 확정이 막히고 편집기로 갈 수 있다', () => drawnMotionCase('막는 검사'))
 test('M09 편집기에서 고른 셋째 컷만 다시 요청한다', () => drawnMotionCase('셋째 컷'))
+
+test('W75 첫 그림이 잘리면 자세 그림과 비교하고 받기와 버리기를 고를 수 있다', () => drawnMotionCase('받기 멈춤'))

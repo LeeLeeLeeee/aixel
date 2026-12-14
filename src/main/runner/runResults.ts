@@ -17,6 +17,7 @@ import { encodePng, pixelAt, type Rgba } from '../../core/png'
 import { documentHash, StageStore, type DraftFile } from '../../core/stage'
 import { directionPictures, FRAME_SHEET_STAGES, frameSheet, sheetPreview } from '../../core/stages/pictures'
 import { assertCleanupPlan, scriptCleanupReview } from '../../core/stages/cleanupReview'
+import { drawnBeforeDocument, drawnJob } from '../../core/stages/drawnCuts'
 import { readJson } from '../../core/fsx'
 import { hashJson, sha256 } from '../../core/hash'
 import { compareRigRedraw, takeRigRedraw } from '../../core/stages/rigRedraw'
@@ -182,7 +183,7 @@ export function createRunResults<P extends PreparedRun, S extends ScriptResult, 
       beforePreview: null,
       afterPreview: null
     }
-    return { empty, ctx, preview, mineDraft, sheet, frameId }
+    return { empty, ctx, preview, mineDraft, sheet, frameId, stage }
   }
 
   async function prepareAcceptance(l: L, view: RunView, request: RunAcceptRequest): Promise<StageAcceptance<P>> {
@@ -267,7 +268,7 @@ export function createRunResults<P extends PreparedRun, S extends ScriptResult, 
 
   async function readAi(l: L, input: ResultRead): Promise<RunResult> {
     const { runId, view, asset } = input
-    const { empty, ctx, preview, mineDraft, sheet, frameId } = await readPixelComparison(l, input)
+    const { empty, ctx, preview, mineDraft, sheet, frameId, stage } = await readPixelComparison(l, input)
     if (view.decision !== 'waiting' || !l.record.aiDraft) return empty
     const aiStore = openAiDraft(asset, view.target.stageId, runId)
     const aiDraft = await aiStore.readDraft()
@@ -287,8 +288,13 @@ export function createRunResults<P extends PreparedRun, S extends ScriptResult, 
       })
     )
     const painted = view.task.kind === 'redo' && view.task.redo.kind === 'painted' ? view.task.redo.cells : null
+    const motion = isMotionStage(view.target.stageId)
+    const drawn = motion && drawnJob(view.task)
+    const fitWarnings = drawn ? await bridge.motionFitWarnings?.(stage, runId) : undefined
+    const before = motion && !frameId ? mineDraft?.document ?? base : base
     return {
       ...empty,
+      ...(fitWarnings?.length && { drawnFitWarnings: fitWarnings }),
       aiHash: documentHash(aiDraft.document),
       aiCells: cmp.aiCells,
       mineCount: cmp.mineCount,
@@ -299,8 +305,8 @@ export function createRunResults<P extends PreparedRun, S extends ScriptResult, 
       edits,
       rig,
       ...(finish ? { finish } : {}),
-      beforePreview: await preview(isMotionStage(view.target.stageId) && !frameId ? mineDraft?.document ?? base : base, ctx),
-      afterPreview: await preview(isMotionStage(view.target.stageId) && !frameId && bridge.motionAfterDocument
+      beforePreview: await preview(drawn ? drawnBeforeDocument(before) : before, ctx),
+      afterPreview: await preview(motion && !frameId && bridge.motionAfterDocument
         ? await bridge.motionAfterDocument(asset, view.target.stageId, runId, aiDraft.document) : aiDraft.document, ctx),
       ...(comparesJoints(view.target.stageId) ? { jointComparison: { before: rigSnapshot(base), after: rigSnapshot(aiDraft.document) } } : {}),
       ...(view.task.kind === 'stage' && view.task.rig ? { partPictures: await partPictures(base, aiDraft.document, view.task.rig.parts, ctx) } : {}),
