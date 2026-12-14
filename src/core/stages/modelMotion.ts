@@ -566,7 +566,7 @@ export async function takeModelVersion(target: { root: string; assetId: string; 
       const empty = rebuild.filter((id) => !drawnLayer(built)?.cels[id])
       const filled = await fillBaseCuts(asset, setup, { ...built, layers }, empty)
       built = filled.document
-      drawnRecordNext = { version: 1, cuts: { ...Object.fromEntries(Object.entries(drawnRecord.cuts).filter(([id]) => newIds.includes(id) || keptRemoved.includes(id))), ...filled.entries } }
+      drawnRecordNext = { ...drawnRecord, cuts: { ...Object.fromEntries(Object.entries(drawnRecord.cuts).filter(([id]) => newIds.includes(id) || keptRemoved.includes(id))), ...filled.entries } }
     }
     // One undo step: frames, tags and the rig layer, as a person's edit (the person asked for the new 판).
     const changes: EditChange[] = drawnRecordNext ? [

@@ -28,7 +28,7 @@ import { handCarryView, handConflictView, resolveHandConflicts } from './handCar
 import { modelOptions, modelUpdate, rigRefreshStage } from './modelOffer'
 import { pickInfo } from './motionPick'
 import { shortView } from './shortShapes'
-import { cutKinds, cutViews, drawnBlocks as drawnBlockWords, ensureDrawnFile, isDrawn, pictureOf, readDrawn, switchProblem, switchToDrawn } from './drawnCuts'
+import { cutKinds, cutViews, drawnBlocks as drawnBlockWords, drawnRunReceipts, ensureDrawnFile, isDrawn, pictureOf, readDrawn, switchProblem, switchToDrawn } from './drawnCuts'
 import { graphLock, readPinned, versionRef, type SkippedCheck } from './state'
 
 type AssetTarget = Omit<StageTarget, 'stageId'>
@@ -234,7 +234,11 @@ export async function openMotion(target: StageTarget, off?: readonly string[], o
   // W71: a drawn motion's cut states and pose pictures (4-2), and what stops confirming it (3-2).
   const picture = pictureOf(settings)
   const drawnRecord = draft && isDrawn(settings) ? await readDrawn(stage) : null
-  const drawnViews = draft && drawnRecord ? await cutViews(asset, stage, draft.document) : null
+  const drawnViews = draft && drawnRecord ? await cutViews(asset, draft.document, drawnRecord) : null
+  const drawnHistory = draft && drawnRecord ? {
+    since: drawnRecord.switchedAt ?? draft.createdAt,
+    received: await drawnRunReceipts(stage)
+  } : undefined
   const drawnBlocks = draft && drawnRecord ? drawnBlockWords(draft.document, drawnRecord) : []
   const switchBlocked = picture === 'parts' ? switchProblem(settings, draft?.document ?? null) : null
   const frames = draft ? await Promise.all(draft.document.frames.map(async ({ id, durationMs }, i) => {
@@ -289,6 +293,7 @@ export async function openMotion(target: StageTarget, off?: readonly string[], o
     ...(rigRefresh && { rigRefresh }),
     ...(settings.dir && settings.of && { direction: { dir: settings.dir, of: settings.of } }),
     ...(picture && { picture }),
+    ...(drawnHistory && { drawnHistory }),
     ...(drawnBlocks.length > 0 && { drawnBlocks }),
     ...(switchBlocked && { switchBlocked }),
     request: settings.request, plan: settings.plan, stageId: stage.stageId, name: settings.request.name, version: versions.at(-1) ?? null,

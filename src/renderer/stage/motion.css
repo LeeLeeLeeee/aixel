@@ -16,10 +16,11 @@
 .motion-rebuild > summary { cursor: pointer; }
 .motion-rebuild > button { margin-top: 6px; }
 .motion-send-guide { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.motion-tab-row .btn, .motion-rebuild .btn, .motion-send-guide .btn,
+.motion-tab-row .btn, .motion-rebuild .btn, .motion-send-guide .btn, .motion-run .btn,
 .motion-card[aria-label="만드는 방법"] .btn,
 .motion-card[aria-label="동작 검사"] .btn, .motion-card[aria-label="다시 그리기 확인"] .btn,
 [aria-label="동작 미리보기"] .motion-actions .btn { min-block-size: 36px; }
+.motion-result .compare-view .seg button { block-size: 30px; }
 .motion-cut-status { block-size: 2lh; overflow: auto; }
 .motion-card[aria-label="동작 검사"] h3 { margin: 0; font-size: 15px; }
 .motion-card[aria-label="동작 검사"] .zoom-text { overflow: auto; max-block-size: 2lh; }

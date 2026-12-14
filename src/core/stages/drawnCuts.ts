@@ -7,7 +7,7 @@
  * `drawn.json` beside the draft keeps, per cut, the pose and picture hashes the cut was drawn with: 「손질함」 and
  * 「자세가 바뀜」 are read by comparing them with the draft (4-2), and the file goes back and forth with undo (`linked`).
  */
-import { readFile, writeFile } from 'node:fs/promises'
+import { readdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { type DrawnCutState, type DrawnCutView, type MotionPicture } from '../../shared/motions'
 import type { DrawCutsJob, RunTask } from '../../shared/runs'
@@ -44,6 +44,7 @@ export interface DrawnCut {
   cel: string
   runId?: string
   at?: string
+  restoredAt?: string
   /** What fitting the AI's picture noticed (size, sheet cell edge, clipped cells, far from the pose). */
   notes?: string[]
 }
@@ -51,6 +52,8 @@ export interface DrawnCut {
 export interface DrawnRecord {
   version: 1
   cuts: Record<string, DrawnCut>
+  /** When this draft was switched from turned parts to drawn cuts. */
+  switchedAt?: string
 }
 
 const EMPTY: DrawnRecord = { version: 1, cuts: {} }
@@ -126,11 +129,11 @@ export function cutStatus(doc: PixelDocument, record: DrawnRecord, cutId: string
   }
 }
 
-export async function cutViews(asset: AssetHandle, stage: StageStore<PixelDocument>, doc: PixelDocument): Promise<DrawnCutView[]> {
-  const record = await readDrawn(stage)
+export async function cutViews(asset: AssetHandle, doc: PixelDocument, record: DrawnRecord): Promise<DrawnCutView[]> {
   return Promise.all(doc.frames.map(async ({ id }) => ({
     ...cutStatus(doc, record, id),
     runId: record.cuts[id]?.runId,
+    restoredAt: record.cuts[id]?.restoredAt,
     pose: pngUrl(encodePng(await posePicture(asset, doc, id)))
   })))
 }
@@ -394,7 +397,8 @@ export function fitNotes(cut: FitReport['cuts'][number]): string[] {
   ]
 }
 
-const runNotesPath = (stage: StageStore<PixelDocument>, runId: string): string => join(stage.dir, 'drawn-runs', `${runId}.json`)
+const runNotesDir = (stage: StageStore<PixelDocument>): string => join(stage.dir, 'drawn-runs')
+const runNotesPath = (stage: StageStore<PixelDocument>, runId: string): string => join(runNotesDir(stage), `${runId}.json`)
 
 /** What a drawing run's sheet gave: the cuts that got a picture (리뷰 4: an empty cell takes nothing) and the fit notes. */
 interface DrawnRunNotes {
@@ -407,6 +411,19 @@ async function readRunNotes(stage: StageStore<PixelDocument>, runId: string): Pr
   if (!await exists(path)) return null
   const saved = await readJson(path) as Partial<DrawnRunNotes>
   return Array.isArray(saved.taken) ? { taken: saved.taken, notes: saved.notes ?? {} } : null
+}
+
+/** A sheet's receipt survives edits to the cut that it supplied. Only accepted runs use these receipts for retry. */
+export async function drawnRunReceipts(stage: StageStore<PixelDocument>): Promise<Record<string, string[]>> {
+  const dir = runNotesDir(stage)
+  if (!await exists(dir)) return {}
+  const files = (await readdir(dir)).filter((name) => name.endsWith('.json'))
+  const receipts = await Promise.all(files.map(async (name) => {
+    const runId = name.slice(0, -5)
+    const receipt = await readRunNotes(stage, runId)
+    return receipt ? [[runId, receipt.taken] as const] : []
+  }))
+  return Object.fromEntries(receipts.flat())
 }
 
 /**
@@ -490,9 +507,13 @@ export async function acceptDrawnRun(asset: AssetHandle, stage: StageStore<Pixel
   const references: ReferenceLayer[] = []
   for (const id of taken) {
     const old = layer.cels[id]
+    const restoredAt = record.cuts[id]?.restoredAt
     if (old) references.push({ kind: 'reference', id: previousId(id), name: `이전 그림 · ${cutNumber(next, id)}번 컷`, visible: false, frameId: id, image: old.image, x: old.x, y: old.y })
     layer.cels[id] = got!.cels[id]!
-    entries[id] = { by: 'ai', pose: poseHash(next, id), cel: celHash(next, id)!, runId, at, ...(notes[id]?.length ? { notes: notes[id] } : {}) }
+    entries[id] = {
+      by: 'ai', pose: poseHash(next, id), cel: celHash(next, id)!, runId, at,
+      ...(restoredAt && { restoredAt }), ...(notes[id]?.length ? { notes: notes[id] } : {})
+    }
   }
   const replaced = new Set(references.map(({ id }) => id))
   next.layers = [...next.layers.filter((item) => !replaced.has(item.id)), ...references]
@@ -500,7 +521,7 @@ export async function acceptDrawnRun(asset: AssetHandle, stage: StageStore<Pixel
   await ensureDrawnFile(stage)
   await stage.saveEdit({
     author: `run:${runId}`, reason: '컷 그리기', baseHash: documentHash(current), changes, guard,
-    linked: [{ name: DRAWN_FILE, after: { version: 1, cuts: entries } as unknown as JsonValue }]
+    linked: [{ name: DRAWN_FILE, after: { ...record, cuts: entries } as unknown as JsonValue }]
   })
   return true
 }
@@ -532,7 +553,7 @@ export async function switchToDrawn(asset: AssetHandle, stage: StageStore<PixelD
     author: 'human', reason: '새로 그리기로 바꾸기', baseHash: documentHash(before), changes,
     linked: [
       { name: settingsFile, after: { ...settings, picture: 'drawn' } as unknown as JsonValue },
-      { name: DRAWN_FILE, after: { version: 1, cuts: entries } as unknown as JsonValue }
+      { name: DRAWN_FILE, after: { version: 1, cuts: entries, switchedAt: new Date().toISOString() } as unknown as JsonValue }
     ]
   })
 }

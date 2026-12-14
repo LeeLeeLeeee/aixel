@@ -231,6 +231,29 @@ function drawRequestCuts(task: RunTask): string[] | undefined {
   if (task.kind === 'redo' && task.redo.kind === 'cuts') return task.redo.frameIds
 }
 
+function drawingRetries(view: MotionView, runs: RunView[]): { cuts: string[]; partial: boolean } {
+  const history = view.drawnHistory
+  if (!history) return { cuts: [], partial: false }
+  const latest = new Map<string, { queuedAt: string; result: 'received' | 'empty' | 'failed' }>()
+  // The run list starts with the newest run. The next launch or an unrelated redraw leaves each older miss in place.
+  for (const run of runs) {
+    if (run.target.stageId !== view.stageId || run.queuedAt < history.since) continue
+    const received = run.decision === 'accepted' ? history.received[run.runId] : undefined
+    if (!received && run.state !== 'failed') continue
+    for (const id of drawRequestCuts(run.task) ?? []) {
+      if (latest.has(id)) continue
+      const result = !received ? 'failed' : received.includes(id) ? 'received' : 'empty'
+      latest.set(id, { queuedAt: run.queuedAt, result })
+    }
+  }
+  const cuts = view.frames.flatMap(({ id, drawn }) => {
+    const run = latest.get(id)
+    if (!run || !drawn || drawn.handEdited || run.result === 'received') return []
+    return drawn.restoredAt && drawn.restoredAt >= run.queuedAt ? [] : [id]
+  })
+  return { cuts, partial: cuts.some((id) => latest.get(id)?.result === 'empty') }
+}
+
 /** M20 (8): the two ways of a planned motion. 「틀」 read as 몸 틀, so the first is named by what it does. */
 const DRAW_WORDS = '컷마다 새로 그리기'
 const HOLD_WORDS = '기준 그림 한 장 움직이기'
@@ -550,7 +573,6 @@ function MotionDetail({
   const recheck = runs.find((item) => item.target.stageId === stageId && isRecheck(item))
   const checking = recheck?.state === 'queued' || recheck?.state === 'running'
   const run = runs.find((item) => item.target.stageId === stageId && item.task.kind !== 'poseNote' && !isRecheck(item))
-  const drawRun = runs.find((item) => item.target.stageId === stageId && drawRequestCuts(item.task))
   const noteRun = runs.find((item) => item.target.stageId === stageId && item.task.kind === 'poseNote')
   const noteGoing = noteRun?.state === 'queued' || noteRun?.state === 'running'
   const pending = run?.state === 'queued' || run?.state === 'running'
@@ -631,12 +653,8 @@ function MotionDetail({
   ) : view.request.description
   const needsFrames = !view.draftHash || view.sourceVersion !== view.selectedSourceVersion
   const drawn = view.picture === 'drawn'
-  const requestedCuts = drawn && drawRun ? drawRequestCuts(drawRun.task) : undefined
-  const drawing = !!requestedCuts && run === drawRun && pending
-  const drawFailed = drawRun?.state === 'failed'
-  const drawAccepted = drawRun?.decision === 'accepted' && view.frames.some(({ drawn }) => drawn?.runId === drawRun.runId)
-  const retryCuts = requestedCuts && (drawFailed || drawAccepted) ? view.frames.flatMap(({ id, drawn }) =>
-    drawn && !drawn.handEdited && requestedCuts.includes(id) && (drawFailed || drawn.runId !== drawRun?.runId) ? [id] : []) : []
+  const drawing = pending && drawn && !!drawRequestCuts(run.task)
+  const retry = drawingRetries(view, runs)
   const pendingText = run?.state === 'queued' ? '실행 대기 중' : drawing ? '컷 그리는 중' : '실행 중'
   const runWhy = busy ? '처리 중입니다…'
     : checking ? '동작 검사 중입니다.'
@@ -843,7 +861,7 @@ function MotionDetail({
             onRestore={view.draftHash ? (id) => editCuts(id) : undefined} editWhy={chooseWhy} cutStatus={cutStatus}
             onRebuild={view.draftHash && view.plan.kind === 'rig' ? () => editCuts() : undefined} />
           {pending ? (
-            <section className="motion-card" aria-label={run.state === 'queued' ? pendingText : '실행 중'}>
+            <section className="motion-card motion-run" aria-label={run.state === 'queued' ? pendingText : '실행 중'}>
               <div className="motion-actions">
                 <strong>{pendingText}</strong>
                 <button type="button" className="btn btn-sm" disabled={busy || run.stopping} onClick={() => void act(async () => {
@@ -865,7 +883,7 @@ function MotionDetail({
             />
           ) : null}
           {waiting && (!painted || result?.afterPreview) ? (
-            <section className="motion-card">
+            <section className="motion-card motion-result">
               <h2>{painted ? '고른 컷 비교' : '실행 결과'}</h2>
               {result?.afterPreview ? (
                 <div className="motion-pictures">
@@ -991,7 +1009,7 @@ function MotionDetail({
             </section>
           ) : null}
           {view.picture ? (
-            <PictureMethod view={view} pick={pick} why={chooseWhy ?? pick.why} retryCuts={retryCuts} drawFailed={drawFailed}
+            <PictureMethod view={view} pick={pick} why={chooseWhy ?? pick.why} retry={retry}
               switchWhy={runWhy ?? view.switchBlocked ?? null}
               onSwitch={() => act(async () => {
                 setView(await window.aixelMotions.switchPicture(target, view.draftHash))
@@ -1414,12 +1432,11 @@ function HoldPad({ reference, rows, onChange }: { reference: string; rows: Motio
   )
 }
 
-function PictureMethod({ view, pick, why, retryCuts, drawFailed, switchWhy, onSwitch, onDraw }: {
+function PictureMethod({ view, pick, why, retry, switchWhy, onSwitch, onDraw }: {
   view: MotionView
   pick: ReturnType<typeof useRunChoice>
   why: string | null
-  retryCuts: string[]
-  drawFailed: boolean
+  retry: ReturnType<typeof drawingRetries>
   switchWhy: string | null
   onSwitch: () => Promise<void>
   onDraw: (cuts: string[]) => Promise<void>
@@ -1432,7 +1449,10 @@ function PictureMethod({ view, pick, why, retryCuts, drawFailed, switchWhy, onSw
     tally[frame.drawn.state]++
     if (frame.drawn.handEdited) tally.hand++
   }
-  const left = drawnCutsToSend(view.frames, 'left')
+  const retryCuts = retry.cuts
+  const remaining = drawnCutsToSend(view.frames, 'left')
+  const leftIds = new Set([...remaining.cuts, ...retryCuts])
+  const left = { ...remaining, cuts: view.frames.flatMap(({ id }) => leftIds.has(id) ? [id] : []) }
   const all = drawnCutsToSend(view.frames, 'all')
   const skipped = [...new Set([...left.skippedHand, ...all.skippedHand])].sort((a, b) => a - b)
   const handNote = skipped.length
@@ -1450,7 +1470,7 @@ function PictureMethod({ view, pick, why, retryCuts, drawFailed, switchWhy, onSw
       {drawn ? <>
         <RunChoiceFields pick={pick} />
         {retryCuts.length > 0 ? <p className="hint hint-warn">
-          {drawFailed ? '컷 그리기가 멈췄습니다.' : '받은 결과에서 그림이 비어 있던 컷이 있습니다.'} {retryCuts.length}컷을 이어서 그릴 수 있습니다.
+          {retry.partial ? '받은 결과에서 그림이 비어 있던 컷이 있습니다.' : '컷 그리기가 멈췄습니다.'} {retryCuts.length}컷을 이어서 그릴 수 있습니다.
         </p> : null}
         <div className="motion-actions">
           {retryCuts.length > 0 ? <button type="button" className="btn" disabled={!!why}
