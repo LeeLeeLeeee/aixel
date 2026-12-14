@@ -1,6 +1,8 @@
 import { _electron as electron, expect, test } from '@playwright/test'
 import { createHash } from 'node:crypto'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { prepareFakeAi } from './taskFixture'
+import { toStageScreen } from './stageScreen'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { openAsset } from '../../src/core/asset'
@@ -22,7 +24,7 @@ const FIXTURES = join(__dirname, '..', 'fixtures', 'm50')
  * one). It opens as it was; 「할 일」 says the confirmed model does not fit, the 모형 stage offers 「AI로 모형 맞추기」 as
  * its one orange button with confirming blocked, and that button first puts the model back in its 그리기 자세.
  */
-test('M50 옛 자동 맞춤 모형: 할 일, AI로 모형 맞추기, 그리기 자세에서 다시, 확정 판은 그대로', async () => {
+test('R01b · M50 옛 자동 맞춤 모형: 할 일, AI로 모형 맞추기, 그리기 자세에서 다시, 확정 판은 그대로', async () => {
   registerBuiltinMethods()
   const temp = await mkdtemp(join(tmpdir(), 'aixel-e2e-m50-'))
   try {
@@ -47,13 +49,15 @@ test('M50 옛 자동 맞춤 모형: 할 일, AI로 모형 맞추기, 그리기 �
     const sha = async () => createHash('sha256').update(await readFile(versionFile)).digest('hex')
     const before = await sha()
 
-    const app = await electron.launch({ args: ['.', `--user-data-dir=${join(temp, 'electron')}`], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
+    const ai = await prepareFakeAi(temp)
+    await ai.setPlan({ modelPose: { values: { 'leg_l_up.raise': { before: 10, after: 11 } }, reason: '그리기 자세에서 왼다리 보정' } })
+    const app = await electron.launch({ args: ['.', `--user-data-dir=${join(temp, 'electron')}`], env: { ...process.env, AIXEL_LIBRARY: lib.root, ...ai.env } })
     try {
       const page = await app.firstWindow()
       await page.setViewportSize({ width: 1440, height: 900 })
       const button = (name: string) => page.getByRole('button', { name, exact: true })
       await button('고블린').click()
-      await page.locator('.strip-box[title="모형"]').click()
+      await toStageScreen(page, '모형')
       await expect(page.locator('.stage-title h1')).toHaveText('모형')
       // 할 일: the confirmed model fails the new leg check.
       await expect(page.getByRole('region', { name: '할 일' })).toContainText('확정한 모형이 그림과 어긋납니다: 왼다리가 오른다리 뒤에 숨어 안 보입니다')
@@ -75,6 +79,15 @@ test('M50 옛 자동 맞춤 모형: 할 일, AI로 모형 맞추기, 그리기 �
       // The confirmed version stays byte for byte; confirming the new draft is the person's choice.
       expect(await sha()).toBe(before)
       await expect(button('2판으로 확정')).toBeEnabled()
+
+      await page.getByPlaceholder('무엇을 맞출지 적어 주세요').fill('그리기 자세에서 왼다리를 조금 올려 주세요')
+      await button('AI에게 보내기').click()
+      await expect(button('받아들이기')).toBeVisible({ timeout: 60_000 })
+      expect(mannequinLayer((await model.readDraft()).document)?.layer.mannequin.rest['leg_l_up.raise']).toBe(10)
+      await button('받아들이기').click()
+      await expect.poll(async () => mannequinLayer((await model.readDraft()).document)?.layer.mannequin.rest['leg_l_up.raise']).toBe(11)
+      expect((await model.readDraft()).origin?.inputs).toContainEqual(versionRef(asset, touchV1))
+      expect(await sha()).toBe(before)
     } finally {
       await app.close()
     }

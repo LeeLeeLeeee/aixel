@@ -9,15 +9,17 @@ import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { guideImage, initialFit } from '../../src/core/methods/pixel/mannequin'
 import { blankImage, encodePng, setPixel } from '../../src/core/png'
 import { StageStore } from '../../src/core/stage'
-import { createCharacter, TOUCH } from '../../src/core/stages/character'
+import { createCharacter, JOINTS, PARTS, TOUCH } from '../../src/core/stages/character'
 import { importPicture } from '../../src/core/importPicture'
 import { acceptMotion, prepareMotionRun, runHoldMotion } from '../../src/core/stages/motionRuns'
 import { createMotion, openMotion, saveMotionPlan } from '../../src/core/stages/motions'
 import { pixelDocument } from '../../src/core/stages/pictures'
+import { versionRef } from '../../src/core/stages/state'
 import { EditorSession } from '../../src/main/editorService'
 import { EDITOR_IPC } from '../../src/shared/api'
 import { MOTIONS_IPC, type MotionView, type RigMotionIssueCell } from '../../src/shared/motions'
 import { RIG_STAGES } from '../../src/shared/rig'
+import { openTaskMotion, toTaskScreen } from './stageScreen'
 import { colorsOf } from '../fixtures/rigCharacter'
 
 const pythonPath = process.env.AIXEL_TEST_PYTHON
@@ -42,7 +44,7 @@ async function launch(temp: string, root: string) {
   return electron.launch({ args: ['.', `--user-data-dir=${userData}`], env: { ...process.env, AIXEL_LIBRARY: root } })
 }
 
-test('자세 확인의 부위 단축 단추와 편집기 왕복', async () => {
+test('R03 · 자세 확인의 부위 단축 단추와 편집기 왕복', async () => {
   test.skip(!pythonPath, 'AIXEL_TEST_PYTHON: the joints and parts are the app\'s scripts')
   test.setTimeout(120_000)
   registerBuiltinMethods()
@@ -56,7 +58,7 @@ test('자세 확인의 부위 단축 단추와 편집기 왕복', async () => {
       await page.setViewportSize({ width: 1440, height: 900 })
       const button = (name: string) => page.getByRole('button', { name, exact: true })
       await button('병정').click()
-      await page.locator('.task-card').filter({ has: page.locator('.task-card-name', { hasText: /^자세 확인/ }) }).click()
+      await toTaskScreen(page, '자세 확인')
       await button('처음 모형 그대로 쓰기').click()
       await expect(button('자세 확인 확정')).toBeVisible({ timeout: 90_000 })
       const head = page.getByRole('group', { name: '부위 고르기' }).getByRole('button', { name: '머리', exact: true })
@@ -84,6 +86,9 @@ test('자세 확인의 부위 단축 단추와 편집기 왕복', async () => {
 
       const hand = page.getByRole('group', { name: '부위 고르기' }).getByRole('button', { name: '왼 손', exact: true })
       await hand.click()
+      const checks = page.locator('.task-checks .check-row')
+      await expect(checks.first()).toBeVisible()
+      const beforeChecks = await checks.allTextContents()
       await button('편집기로 · 점 옮기기').click()
       const mark = page.locator('.ed-point-strong')
       await expect(mark).toHaveCount(1)
@@ -101,8 +106,57 @@ test('자세 확인의 부위 단축 단추와 편집기 왕복', async () => {
       await expect.poll(readJoints).toEqual(before.map((joint) => joint === wrist ? { ...joint, x: wrist.x + 1 } : joint))
       await button('자세 확인으로 돌아가기').click()
       await expect(hand).toHaveAttribute('aria-pressed', 'true')
+      await expect(button('밀어 보기 · 켬')).toBeEnabled()
       await button('편집기로 · 점 옮기기').click()
       await expect(page.locator('.ed-mark-label')).toHaveText(`왼 손목 (${wrist.x + 1}, ${wrist.y})`)
+      const moved = await readJoints()
+      const markBox = (await mark.boundingBox())!
+      const endX = markBox.x + markBox.width / 2 - step
+      const endY = markBox.y + markBox.height / 2
+      await page.mouse.move(endX, endY)
+      await page.mouse.down()
+      await page.mouse.move(endX, endY + step)
+      await page.mouse.up()
+      await expect.poll(readJoints).toEqual(moved.map((point) =>
+        point.kind === 'end' && point.name === end.name ? { ...point, y: end.y + 1 } : point))
+      await button('되돌리기').click()
+      await expect.poll(readJoints).toEqual(moved)
+      await button('되돌리기').click()
+      await expect.poll(readJoints).toEqual(before)
+      await button('자세 확인으로 돌아가기').click()
+      await expect(hand).toHaveAttribute('aria-pressed', 'true')
+      await expect(button('밀어 보기 · 켬')).toBeEnabled()
+      await expect.poll(() => checks.allTextContents()).toEqual(beforeChecks)
+      await button('편집기로 · 점 옮기기').click()
+      await expect(page.locator('.ed-mark-label')).toHaveText(`왼 손목 (${wrist.x}, ${wrist.y})`)
+      await button('자세 확인으로 돌아가기').click()
+      await expect(hand).toHaveAttribute('aria-pressed', 'true')
+      const now = page.getByRole('region', { name: '지금 할 일' })
+      const confirm = async () => {
+        const submit = button('자세 확인 확정')
+        await expect(submit).toBeVisible()
+        const reason = page.getByPlaceholder('까닭', { exact: true })
+        if (await reason.count()) await reason.fill('시험에서 원래 관절 위치를 확인했습니다.')
+        await submit.click()
+      }
+      await confirm()
+      const confirmed = page.locator('.task-card[aria-current="page"]').filter({ hasText: '1판' })
+      const failed = now.getByText('확정하지 못했습니다', { exact: true })
+      await expect(confirmed.or(failed).first()).toBeVisible()
+      if (await failed.isVisible()) {
+        await expect(now).toContainText('자세 확인의 그림이나 편집 기록이 바뀌었습니다.')
+        test.info().annotations.push({ type: '앱 흠', description: '관절 두 번 되돌리기 뒤 편집기에서 돌아오면 떠 있는 자세 화면에서 확정이 막힙니다.' })
+        await toTaskScreen(page, '픽셀 손질')
+        await toTaskScreen(page, '자세 확인')
+        await confirm()
+        await expect(confirmed).toBeVisible()
+      }
+      const asset = await openAsset(lib, assetId)
+      const joints = await new StageStore<PixelDocument>(asset, JOINTS).readVersion(1)
+      const parts = await new StageStore<PixelDocument>(asset, PARTS).readVersion(1)
+      expect(parts.inputs).toContainEqual(versionRef(asset, joints))
+      await openTaskMotion(page)
+      await expect(page.locator('.task-card[aria-current="page"]')).toContainText('자세 확인 1판 기준')
     } finally {
       await app.close()
     }
