@@ -34,10 +34,11 @@ async function fixDot(page: Page, n: number): Promise<void> {
   await page.getByRole('group', { name: `후보 ${n} 선택` }).getByRole('button', { name: '고침', exact: true }).click()
 }
 
-// P02a · t2-04 (회귀 W2-03): the pixel task's comparison. 밀어 보기 is on at first with the original on the left;
+// P02a · t2-04 (회귀 W2-03): the pixel task's comparison. It opens on the one picture (리드 결정, M47: 비교는 고를 때만);
+// 밀어 보기 puts the original on the left without moving the picture;
 // 겹쳐 보기 at 0 and 100%, 나란히 and 1배 나란히 with both pictures on one floor; pressing the mode that is on turns
 // the comparison off and 「다른 칸 보기」 with it. The row keeps its places and its 36px controls throughout.
-test('P02a 픽셀 손질 비교: 밀어 보기, 겹쳐 보기 0과 100%, 나란히, 끄기, 자리 고정과 36px', async () => {
+test('P02a 픽셀 손질 비교: 처음엔 그림 하나, 밀어 보기, 겹쳐 보기 0과 100%, 나란히, 끄기, 자리 고정과 36px', async () => {
   test.skip(!pythonPath, 'AIXEL_TEST_PYTHON: the candidates are the app\'s cleanup script')
   test.setTimeout(180_000)
   registerBuiltinMethods()
@@ -62,7 +63,17 @@ test('P02a 픽셀 손질 비교: 밀어 보기, 겹쳐 보기 0과 100%, 나란�
         return [Math.round(r.x), Math.round(r.y), Math.round(r.height)]
       }))
 
-      // At first: 밀어 보기, the original on the left and the final draft on the right; nothing fixed, nothing differs.
+      // At first: the final draft alone, the compare row in its places.
+      await expect(wipe).toHaveText('밀어 보기 · 끔')
+      await expect(line).toContainText('비교가 꺼져 있습니다. 최종 작업본만 보입니다.')
+      await expect(pic.locator('.pic-layer img')).toHaveCount(1)
+      await expect(diff).toBeDisabled()
+      const box = await pic.boundingBox()
+      const first = await places()
+
+      // 밀어 보기: the original on the left and the final draft on the right; nothing fixed, nothing differs. Neither
+      // the picture nor the row moves.
+      await wipe.click()
       await expect(wipe).toHaveText('밀어 보기 · 켬')
       await expect(wipe).toHaveAttribute('aria-pressed', 'true')
       await expect(pic.locator('.pic-line')).toBeVisible()
@@ -70,6 +81,8 @@ test('P02a 픽셀 손질 비교: 밀어 보기, 겹쳐 보기 0과 100%, 나란�
       await expect(pic.locator('.pic-tag-right')).toHaveText('오른쪽 · 최종 작업본')
       await expect(line).toContainText('비교: 원본 · 게임 크기로 바꾼 그대로 ↔ 최종 작업본 · 다른 칸 0개')
       const at = await places()
+      expect(at).toEqual(first)
+      expect(await pic.boundingBox()).toEqual(box)
       // 36px: the segments and 「더 보기」 (결정 8: a segment is 36px outside).
       expect(at.map(([, , height]) => height)).toEqual(at.map(() => 36))
 

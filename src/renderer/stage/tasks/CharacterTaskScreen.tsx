@@ -112,8 +112,8 @@ function TaskView(p: TaskScreenProps & { task: CharacterTaskView; frame: React.R
   const [busy, setBusy] = useState(false)
   const [recordPicture, setRecordPicture] = useState<{ label: string; src: string | null } | null>(null)
   const todos = useCharacterTodos({ root, assetId, current: task.stageIds, runs })
-  // 자세 확인 shows its one picture with the views first; its comparison with the 손질 그림 is turned on by hand.
-  const compare = useTaskCompare(taskId === 'pose' ? null : 'wipe')
+  // 픽셀 손질 and 자세 확인 open on their one picture (M47: 비교는 고를 때만); the comparison is turned on by hand.
+  const compare = useTaskCompare(taskId === 'pose' || taskId === 'pixel' ? null : 'wipe')
 
   const latest = task.versions.at(-1) ?? null
   const shown = (viewed !== null ? task.versions.find(({ representative }) => representative.version === viewed) : null) ?? latest
