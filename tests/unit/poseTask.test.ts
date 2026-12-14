@@ -9,8 +9,7 @@ import { RigRefreshNotice } from '../../src/renderer/stage/RigRefreshNotice'
 import { RigChainCard } from '../../src/renderer/stage/RigChainCard'
 import { aiFitReason, AiFitCard, prepareModelDraft, sendAiFit } from '../../src/renderer/stage/tasks/PoseFirst'
 import {
-  freshLoses, modelFitted, poseNow, poseStale, poseStepsAt, PoseRecutCard, PoseTask, recutWords, unseenEdits, upstreamRequest,
-  type PoseConnect
+  freshLoses, poseNow, PoseRecutCard, PoseTask, recutWords, unseenEdits, upstreamRequest
 } from '../../src/renderer/stage/tasks/PoseTask'
 import type { TaskCompare } from '../../src/renderer/stage/tasks/TaskCompare'
 
@@ -48,47 +47,42 @@ const compare: TaskCompare = {
   mode: null, pick: noop, diff: false, toggleDiff: noop, opacity: 60, setOpacity: noop, backdrop: 'dark', setBackdrop: noop
 }
 
-function screen(stages: StageView[], t: CharacterTaskView, connect?: PoseConnect, pose?: PoseTaskView): string {
-  const view = { graph: { stages: [] }, stages, tasks: [t], pixel: null, pose: pose ?? null } as unknown as CharacterTasksView
+const state = (over: Partial<PoseTaskView>): PoseTaskView => ({ status: 'review', recut: null, upstream: null, confirmReason: null, ...over })
+const ref = (version: number) => ({ assetId: 'a', stageId: '04-touch', version, hash: `t${version}` })
+
+function screen(stages: StageView[], t: CharacterTaskView, pose: PoseTaskView): string {
+  const view = { graph: { stages: [] }, stages, tasks: [t], pixel: null, pose } as unknown as CharacterTasksView
   return shown(h(StageSettingsProvider, null, h(PoseTask, {
     root: 'r', assetId: 'a', method: 'pixel', task: t, view, run: null, compare, busy: false, setBusy: noop, setMessage: noop,
     setFailed: noop, reload: noop, onEditor: noop, onClassic: noop, head: null, checks: null, records: null, side: null,
-    action: (buttons: React.ReactNode, text: string | null) => h('section', { 'data-action': '' }, h('p', null, text), buttons),
-    ...(connect && { connect })
+    action: (buttons: React.ReactNode, text: string | null) => h('section', { 'data-action': '' }, h('p', null, text), buttons)
   })))
 }
 
 let stages: Record<string, ReturnType<typeof vi.fn>>
 beforeEach(() => {
-  stages = { openStage: vi.fn(), chooseUpstream: vi.fn(), confirmTask: vi.fn() }
+  stages = { preparePose: vi.fn(), confirmTask: vi.fn() }
   vi.stubGlobal('localStorage', { getItem: () => null, setItem: noop })
   vi.stubGlobal('window', { aixelStages: stages, aixelRuns: { startRun: vi.fn() }, aixelMannequin: { act: vi.fn() } })
 })
 afterEach(() => vi.unstubAllGlobals())
 
 describe('첫 진입', () => {
-  it('손질만 있고 모형을 아직 맞추지 않았으면 맞춘 것으로 보지 않는다', () => {
-    expect(modelFitted(undefined)).toBe(false)
-    expect(modelFitted(stage('mannequin'))).toBe(false)
-    expect(modelFitted(unfittedModel)).toBe(false)
-    expect(modelFitted(fittedModel)).toBe(true)
-    expect(modelFitted(stage('mannequin', { versions: [version(1)] } as Partial<StageView>))).toBe(true)
-    // A draft that is the confirmed version counts as fitted; a fresh one from a new 손질 does not.
-    expect(modelFitted(stage('mannequin', { versions: [version(1)], draft: draft('m', { matchesLatest: true }), model: { picture: '', guide: '', lastEdit: null } } as Partial<StageView>))).toBe(true)
-    expect(modelFitted(stage('mannequin', { versions: [version(1)], draft: draft('m', { matchesLatest: false }), model: { picture: '', guide: '', lastEdit: null } } as Partial<StageView>))).toBe(false)
+  it('모형 작업본이 있어도 view.pose가 아직 맞추기 전이면 첫 진입이다', () => {
+    expect(poseNow({ touch, model: unfittedModel }, state({ status: 'fit' }), false).first).toBe(true)
+    expect(poseNow({ touch, model: fittedModel }, state({ status: 'calculate' }), false).first).toBe(false)
   })
 
   it('네 단계 중 지금 할 차례를 고른다', () => {
-    const s = { touch, model: unfittedModel }
-    expect(poseStepsAt(task(), s, false)).toBe('fit')
-    expect(poseStepsAt(task(), s, true)).toBe('fitting')
-    expect(poseStepsAt(task(), { touch, model: fittedModel }, false)).toBe('joints')
-    expect(poseStepsAt(task(), { touch, model: fittedModel, joints }, false)).toBe('parts')
-    expect(poseStepsAt(task(), { touch, model: fittedModel, joints, parts }, false)).toBe('look')
+    expect(poseNow({ touch, model: unfittedModel }, state({ status: 'fit' }), false).at).toBe('fit')
+    expect(poseNow({ touch, model: unfittedModel }, state({ status: 'fit' }), true).at).toBe('fitting')
+    expect(poseNow({ touch, model: fittedModel }, state({ status: 'calculate' }), false).at).toBe('joints')
+    expect(poseNow({ touch, model: fittedModel, joints }, state({ status: 'calculate' }), false).at).toBe('parts')
+    expect(poseNow({ touch, model: fittedModel, joints, parts }, state({ status: 'review' }), false).at).toBe('look')
   })
 
   it('첫 화면은 손질 그림과 두 맞추기 단추, 꺼진 보기와 꺼진 확정을 보이고 아무것도 보내지 않는다', () => {
-    const html = screen([touch, unfittedModel], task({ confirmHash: null, hasDraft: false }))
+    const html = screen([touch, unfittedModel], task({ confirmHash: null, hasDraft: false }), state({ status: 'fit' }))
     expect(html).toContain('손질 그림 · 픽셀 손질 2판 · 모형은 아직 없음')
     expect(html).toContain('>AI로 모형 맞추기</button>')
     expect(html).toContain('>모형 직접 맞추기</button>')
@@ -97,11 +91,11 @@ describe('첫 진입', () => {
     expect(html).toMatch(/<button type="button" class="btn btn-primary pose-wide" disabled="">자세 확인 확정<\/button>/)
     expect(html).toContain('지금 할 차례')
     expect(html).not.toContain('>보내기</button>')
-    expect(stages.openStage).not.toHaveBeenCalled()
+    expect(stages.preparePose).not.toHaveBeenCalled()
   })
 
   it('픽셀 손질 확정 전에는 까닭을 쓰고 두 단추를 끈다', () => {
-    const html = screen([stage('04-touch')], task({ lockedWhy: '픽셀 손질을 먼저 확정해 주세요.', confirmHash: null }))
+    const html = screen([stage('04-touch')], task({ lockedWhy: '픽셀 손질을 먼저 확정해 주세요.', confirmHash: null }), state({ status: 'fit' }))
     expect(html).toContain('픽셀 손질을 먼저 확정해 주세요.')
     expect(html).toContain('disabled="">AI로 모형 맞추기</button>')
     expect(html).toContain('disabled="">모형 직접 맞추기</button>')
@@ -126,12 +120,12 @@ describe('AI로 맞추기와 직접 맞추기', () => {
   })
 
   it('보내기는 없는 모형 작업본만 만들고 첫 맞춤 요청을 한 번 보낸다', async () => {
-    stages.openStage.mockResolvedValue({ ok: true, stage: unfittedModel })
+    stages.preparePose.mockResolvedValue({ ok: true, view: { stages: [unfittedModel] } })
     const startRun = vi.fn().mockResolvedValue({ ok: true, message: '보냄' })
     vi.stubGlobal('window', { aixelStages: stages, aixelRuns: { startRun }, aixelMannequin: { act: vi.fn() } })
     const choice = { tool: 'codex' as const, account: null, model: null, effort: null }
     expect(await sendAiFit({ root: 'r', assetId: 'a' }, choice)).toEqual({ ok: true, message: '보냄' })
-    expect(stages.openStage).toHaveBeenCalledWith({ root: 'r', assetId: 'a', stageId: 'mannequin' })
+    expect(stages.preparePose).toHaveBeenCalledWith({ root: 'r', assetId: 'a', taskId: 'pose' }, { kind: 'model' })
     expect(startRun).toHaveBeenCalledTimes(1)
     expect(startRun.mock.calls[0][0]).toEqual({
       target: { root: 'r', assetId: 'a', stageId: 'mannequin' },
@@ -142,7 +136,7 @@ describe('AI로 맞추기와 직접 맞추기', () => {
 
   it('다리가 가려진 모형은 그리기 자세로 다시 놓고, 그것으로 맞으면 보내지 않는다', async () => {
     const hidden = stage('mannequin', { draft: draft('m'), checks: { checks: [{ id: 'mannequin-legs-hidden', ok: false, level: 'block', text: '다리가 가려짐' }] } } as Partial<StageView>)
-    stages.openStage.mockResolvedValue({ ok: true, stage: hidden })
+    stages.preparePose.mockResolvedValue({ ok: true, view: { stages: [hidden] } })
     const startRun = vi.fn()
     const act = vi.fn().mockResolvedValue({ ok: true, value: { hash: 'm2', checks: [] } })
     vi.stubGlobal('window', { aixelStages: stages, aixelRuns: { startRun }, aixelMannequin: { act } })
@@ -152,24 +146,20 @@ describe('AI로 맞추기와 직접 맞추기', () => {
     expect(startRun).not.toHaveBeenCalled()
   })
 
-  it('직접 맞추기는 모형 작업본을 준비한다. A6b의 preparePose가 있으면 그것을 쓴다', async () => {
-    stages.openStage.mockResolvedValue({ ok: true, stage: stage('mannequin') })
+  it('직접 맞추기는 preparePose로 모형 작업본을 준비한다', async () => {
+    stages.preparePose.mockResolvedValue({ ok: true, view: { stages: [stage('mannequin')] } })
     expect(await prepareModelDraft({ root: 'r', assetId: 'a' })).toEqual({ ok: false, error: expect.stringContaining('모형 작업본을 만들지 못했습니다') })
-    stages.openStage.mockResolvedValue({ ok: false, error: '앞 단계를 먼저 확정해 주세요' })
+    stages.preparePose.mockResolvedValue({ ok: false, error: '앞 단계를 먼저 확정해 주세요' })
     expect(await prepareModelDraft({ root: 'r', assetId: 'a' })).toEqual({ ok: false, error: '앞 단계를 먼저 확정해 주세요' })
-
-    const preparePose = vi.fn().mockResolvedValue({ ok: true, view: { stages: [unfittedModel] } })
-    stages.preparePose = preparePose
-    stages.openStage.mockClear()
+    stages.preparePose.mockResolvedValue({ ok: true, view: { stages: [unfittedModel] } })
     expect(await prepareModelDraft({ root: 'r', assetId: 'a' })).toEqual({ ok: true, stage: unfittedModel })
-    expect(preparePose).toHaveBeenCalledWith({ root: 'r', assetId: 'a', taskId: 'pose' }, { kind: 'model' })
-    expect(stages.openStage).not.toHaveBeenCalled()
+    expect(stages.preparePose).toHaveBeenCalledWith({ root: 'r', assetId: 'a', taskId: 'pose' }, { kind: 'model' })
   })
 })
 
 describe('맞춘 뒤', () => {
   it('모형을 맞추면 네 보기가 켜지고, 가려진 칸은 까닭과 함께 꺼 둔다', () => {
-    const html = screen([touch, fittedModel, joints, parts], task())
+    const html = screen([touch, fittedModel, joints, parts], task(), state({}))
     expect(html).toContain('aria-pressed="true">모형 · 켬</button>')
     expect(html).toContain('aria-pressed="true">부위 색 · 켬</button>')
     expect(html).toContain('가려진 칸 5칸은 편집기의 「가려진 곳 보기」에서 봅니다.')
@@ -178,10 +168,11 @@ describe('맞춘 뒤', () => {
     expect(html).toContain('>모형 다시 맞추기</button>')
   })
 
-  it('모형만 맞췄으면 다음 준비를 묻고, preparePose가 있으면 앱이 관절과 부위를 준비한다', () => {
-    expect(screen([touch, fittedModel], task({ confirmHash: null }))).toContain('>관절 단계 화면에서 이어 하기</button>')
-    stages.preparePose = vi.fn()
-    expect(screen([touch, fittedModel], task({ confirmHash: null }))).toContain('>관절과 부위 준비</button>')
+  it('모형만 맞췄으면 앱이 관절과 부위를 준비하는 단추를 둔다', () => {
+    const html = screen([touch, fittedModel], task({ confirmHash: null }), state({ status: 'calculate' }))
+    expect(html).toContain('>관절과 부위 준비</button>')
+    expect(html).toContain('AI를 쓰지 않습니다.')
+    expect(stages.preparePose).not.toHaveBeenCalled()
   })
 
   it('그림 차이가 0칸이어도 안 보이는 변경을 따로 센다', () => {
@@ -192,23 +183,18 @@ describe('맞춘 뒤', () => {
 })
 
 describe('앞 판 바뀜 세 선택', () => {
-  const pose1 = { representative: { version: 1 }, inputs: [{ assetId: 'a', stageId: '04-touch', version: 1, hash: 'h' }], problems: [], stale: true }
-  const behindModel = stage('mannequin', {
-    state: 'upstream-changed', versions: [version(1)], draft: draft('m', { matchesLatest: true }),
-    model: { picture: '', guide: 'data:guide', lastEdit: '크기 맞춤' },
-    upstream: [{ stageId: '04-touch', used: { version: 1 }, latest: { version: 2 } }]
-  } as unknown as Partial<StageView>)
-  const staleTask = task({ versions: [pose1] as unknown as CharacterTaskView['versions'], hasDraft: false, confirmHash: null })
+  const up = { sourceHash: 'u', used: ref(1), latest: ref(2), asking: true }
+  const staleTask = task({ hasDraft: false, confirmHash: null })
 
-  it('쓴 손질 판과 지금 판, 물어볼 단계를 찾는다', () => {
-    expect(poseStale(task(), { touch, model: fittedModel })).toBeNull()
-    expect(poseStale(staleTask, { touch, model: behindModel })).toEqual({ used: 1, now: 2, asking: [{ stageId: 'mannequin', inputStageId: '04-touch' }] })
+  it('쓴 손질 판과 지금 판, 아직 묻는지를 view.pose.upstream에서 읽는다', () => {
+    expect(poseNow({ touch, model: fittedModel }, state({}), false).stale).toBeNull()
+    expect(poseNow({ touch, model: fittedModel }, state({ upstream: up }), false).stale).toEqual({ used: 1, now: 2, sourceHash: 'u', asking: true })
     // 「이전 판 그대로」로 답한 뒤에도 최신 아님은 남는다.
-    expect(poseStale(staleTask, { touch, model: fittedModel })).toEqual({ used: 1, now: 2, asking: [] })
+    expect(poseNow({ touch, model: fittedModel }, state({ upstream: { ...up, asking: false } }), false).stale).toEqual({ used: 1, now: 2, sourceHash: 'u', asking: false })
   })
 
   it('세 선택을 「지금 할 일」에 두고 판 번호를 적는다', () => {
-    const html = screen([touch, behindModel, joints, parts], staleTask)
+    const html = screen([touch, fittedModel, joints, parts], staleTask, state({ status: 'confirmed', upstream: up }))
     expect(html).toContain('자세 확인은 픽셀 손질 1판 기준인데 지금 픽셀 손질은 2판입니다.')
     expect(html).toContain('>유지하며 다시 만들기</button>')
     expect(html).toContain('>처음부터 다시…</button>')
@@ -217,7 +203,7 @@ describe('앞 판 바뀜 세 선택', () => {
   })
 
   it('답한 뒤에는 이전 판을 쓰는 중이라고 남긴다', () => {
-    const html = screen([touch, fittedModel, joints, parts], staleTask)
+    const html = screen([touch, fittedModel, joints, parts], staleTask, state({ status: 'confirmed', upstream: { ...up, asking: false } }))
     expect(html).not.toContain('>이전 판 그대로</button>')
     expect(html).toContain('이전 판 그대로 쓰는 중입니다. 픽셀 손질 1판 기준이라 최신 아님으로 남습니다.')
   })
@@ -242,9 +228,8 @@ describe('가려진 칸이 걸릴 때의 물음', () => {
     expect(words.buttons.map(({ kind }) => kind)).toEqual(['fresh', 'cancel'])
   })
 
-  it('물음이 있는 동안 확정을 끄고, 답은 받은 sourceHash와 함께 돌려준다', () => {
-    const decideRecut = vi.fn()
-    const html = screen([touch, fittedModel, joints, parts], task(), { recut: { kind: 'choice', sourceHash: 's', hidden: 5 }, decideRecut })
+  it('물음이 있는 동안 확정을 끄고, 고른 답을 돌려준다', () => {
+    const html = screen([touch, fittedModel, joints, parts], task(), state({ recut: { kind: 'choice', sourceHash: 's', hidden: 5 } }))
     expect(html).toContain('칠해 둔 가려진 칸 5칸이 걸립니다')
     expect(html).toMatch(/disabled=""[^>]*>자세 확인 확정<\/button>/)
     const onDecide = vi.fn()
@@ -269,44 +254,39 @@ describe('동작 화면의 리그 알림과 이어 만들기 카드', () => {
 })
 
 describe('A6b 계약(view.pose)으로 읽기', () => {
-  const ref = (version: number) => ({ assetId: 'a', stageId: '04-touch', version, hash: `t${version}` })
-  const state = (over: Partial<PoseTaskView>): PoseTaskView => ({ status: 'review', recut: null, upstream: null, confirmReason: null, ...over })
   const s = { touch, model: fittedModel, joints, parts }
 
   it('상태를 첫 진입, 관절·부위 준비, 확인, 확정함으로 옮긴다', () => {
-    expect(poseNow(task(), s, state({ status: 'fit' }), false)).toMatchObject({ first: true, at: 'fit' })
-    expect(poseNow(task(), s, state({ status: 'fit' }), true)).toMatchObject({ first: true, at: 'fitting' })
-    expect(poseNow(task(), { touch, model: fittedModel }, state({ status: 'calculate' }), false).at).toBe('joints')
-    expect(poseNow(task(), { touch, model: fittedModel, joints }, state({ status: 'calculate' }), false).at).toBe('parts')
-    expect(poseNow(task(), s, state({ status: 'review' }), false)).toMatchObject({ first: false, at: 'look' })
-    expect(poseNow(task(), s, state({ status: 'confirmed' }), false).at).toBe('done')
-    // 계약이 없으면 단계에서 읽는다.
-    expect(poseNow(task(), { touch, model: unfittedModel }, null, false)).toMatchObject({ first: true, at: 'fit', recut: null })
+    expect(poseNow(s, state({ status: 'fit' }), false)).toMatchObject({ first: true, at: 'fit' })
+    expect(poseNow(s, state({ status: 'fit' }), true)).toMatchObject({ first: true, at: 'fitting' })
+    expect(poseNow({ touch, model: fittedModel }, state({ status: 'calculate' }), false).at).toBe('joints')
+    expect(poseNow({ touch, model: fittedModel, joints }, state({ status: 'calculate' }), false).at).toBe('parts')
+    expect(poseNow(s, state({ status: 'review' }), false)).toMatchObject({ first: false, at: 'look' })
+    expect(poseNow(s, state({ status: 'confirmed' }), false).at).toBe('done')
   })
 
   it('앞 판 바뀜은 view.pose.upstream의 판과 sourceHash로 묻고, 답도 그것으로 보낸다', () => {
     const up = { sourceHash: 'u', used: ref(1), latest: ref(2), asking: true }
-    const now = poseNow(task(), s, state({ status: 'fit', upstream: up }), false)
+    const now = poseNow(s, state({ status: 'fit', upstream: up }), false)
     expect(now.first).toBe(false)
-    expect(now.stale).toEqual({ used: 1, now: 2, sourceHash: 'u', asking: [{ stageId: 'mannequin', inputStageId: '04-touch' }] })
-    expect(upstreamRequest(now.stale, 'previous', true)).toEqual({ kind: 'upstream', choice: 'previous', sourceHash: 'u' })
-    expect(upstreamRequest(now.stale, 'keep', false)).toBeNull()
-    expect(upstreamRequest(poseStale(task(), { touch, model: fittedModel }), 'fresh', true)).toBeNull()
-    const html = screen([touch, fittedModel, joints, parts], task(), undefined, state({ upstream: up }))
+    expect(now.stale).toEqual({ used: 1, now: 2, sourceHash: 'u', asking: true })
+    expect(upstreamRequest(now.stale, 'previous')).toEqual({ kind: 'upstream', choice: 'previous', sourceHash: 'u' })
+    expect(upstreamRequest(null, 'fresh')).toBeNull()
+    const html = screen([touch, fittedModel, joints, parts], task(), state({ upstream: up }))
     expect(html).toContain('자세 확인은 픽셀 손질 1판 기준인데 지금 픽셀 손질은 2판입니다.')
     expect(html).toContain('>이전 판 그대로</button>')
-    const answered = screen([touch, fittedModel, joints, parts], task(), undefined, state({ upstream: { ...up, asking: false } }))
+    const answered = screen([touch, fittedModel, joints, parts], task(), state({ upstream: { ...up, asking: false } }))
     expect(answered).toContain('이전 판 그대로 쓰는 중입니다.')
   })
 
   it('다시 자르기 물음은 view.pose.recut에서 읽는다', () => {
-    const html = screen([touch, fittedModel, joints, parts], task(), undefined, state({ recut: { kind: 'choice', sourceHash: 's', hidden: 3 } }))
+    const html = screen([touch, fittedModel, joints, parts], task(), state({ recut: { kind: 'choice', sourceHash: 's', hidden: 3 } }))
     expect(html).toContain('칠해 둔 가려진 칸 3칸이 걸립니다')
     expect(html).toMatch(/disabled=""[^>]*>자세 확인 확정<\/button>/)
   })
 
   it('까닭이 필요한 확정은 까닭을 적기 전까지 끈다', () => {
-    const html = screen([touch, fittedModel, joints, parts], task(), undefined, state({ confirmReason: { checks: ['look'], text: '부위 검토 지적 1개가 남았습니다.' } }))
+    const html = screen([touch, fittedModel, joints, parts], task(), state({ confirmReason: { checks: ['look'], text: '부위 검토 지적 1개가 남았습니다.' } }))
     expect(html).toContain('부위 검토 지적 1개가 남았습니다.')
     expect(html).toMatch(/disabled=""[^>]*title="넘어가는 까닭을 적어 주세요."[^>]*>자세 확인 확정<\/button>/)
   })

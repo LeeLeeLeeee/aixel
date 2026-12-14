@@ -6,9 +6,8 @@ import type { PartEditCounts, PartGuide, StageView } from '../../../shared/stage
 import { fitScale, useImageSize } from '../../common/images'
 import { useRunChoice } from '../../common/RunChoice'
 import { JointOverlay } from '../JointOverlay'
-import { RigChainQuestion, useRigChain } from '../RigChainCard'
 import { PartHighlight, PoseParts } from './PoseParts'
-import { AiFitCard, PoseFirst, posePrepareCall, PoseSteps, PoseViews, poseSteps, prepareModelDraft, sendAiFit, type PoseRecutKind, type PoseStepsAt, type PoseUpstreamChoice, type PoseView } from './PoseFirst'
+import { AiFitCard, PoseFirst, PoseSteps, PoseViews, poseSteps, prepareModelDraft, sendAiFit, type PoseRecutKind, type PoseStepsAt, type PoseUpstreamChoice, type PoseView } from './PoseFirst'
 export type { PoseRecutKind, PoseUpstreamChoice } from './PoseFirst'
 import { compareLine, TaskCompareBar, TaskPicture, useTaskDiff, type useTaskCompare } from './TaskCompare'
 import './pose.css'
@@ -38,73 +37,40 @@ export function poseStages(stages: readonly StageView[]): PoseStages {
 const made = (stage: StageView | undefined): boolean => !!stage && (stage.draft !== null || stage.versions.length > 0)
 
 /**
- * Whether the model has been fitted to the picture (계획 2: a 모형 draft alone does not say so — reading or opening the
- * task may have made it from the 손질 untouched). Fitted: an edit in the draft's history (by hand, or a taken AI
- * result), a draft that is the confirmed version, or a confirmed version and no draft.
- */
-export function modelFitted(model: StageView | undefined): boolean {
-  if (!model) return false
-  if (!model.draft) return model.versions.length > 0
-  return !!model.model?.lastEdit || model.draft.matchesLatest === true
-}
-
-/** Where the four steps inside 자세 확인 stand. */
-export function poseStepsAt(task: Pick<CharacterTaskView, 'versions' | 'hasDraft'>, s: PoseStages, fitting: boolean): PoseStepsAt {
-  if (!modelFitted(s.model)) return fitting ? 'fitting' : 'fit'
-  if (!made(s.joints)) return 'joints'
-  if (!made(s.parts)) return 'parts'
-  return task.versions.length && !task.hasDraft ? 'done' : 'look'
-}
-
-/**
- * 앞 판 변경 (시안 PoseStale, 계획 2.4): the 손질 version the shown 자세 확인 version used and the newest one, and the
- * stage that asks (its state is upstream-changed) with the input it asks about. null when the pose is not behind.
+ * 앞 판 변경 (시안 PoseStale, 계획 2.4), from view.pose.upstream: the 손질 version 자세 확인 used and the newest one, and
+ * whether the three choices are still asked (「이전 판 그대로」 answered keeps 최신 아님 without asking again).
  */
 export interface PoseStale {
   used: number | null
   now: number | null
-  /** The 자세 stages that still ask which input to use, each with the input that changed. Empty once answered. */
-  asking: { stageId: string; inputStageId: string }[]
-  /** A6b: the answer goes back with this (preparePose upstream). Absent on the stage paths. */
-  sourceHash?: string
+  asking: boolean
+  /** The answer goes back with this (preparePose upstream). */
+  sourceHash: string
 }
 
-/** The answer to 앞 판 바뀜 as A6b takes it, or null on the stage paths (no preparePose or no sourceHash). */
-export function upstreamRequest(stale: PoseStale | null, choice: PoseUpstreamChoice, hasPrepare: boolean): PosePrepareRequest | null {
-  return hasPrepare && stale?.sourceHash ? { kind: 'upstream', choice, sourceHash: stale.sourceHash } : null
+/** The answer to 앞 판 바뀜 (preparePose upstream), or null when the pose is not behind. */
+export function upstreamRequest(stale: PoseStale | null, choice: PoseUpstreamChoice): PosePrepareRequest | null {
+  return stale ? { kind: 'upstream', choice, sourceHash: stale.sourceHash } : null
 }
 
-/** Where the screen stands: from view.pose when A6b sends it, else from the stages. */
-export function poseNow(task: Pick<CharacterTaskView, 'versions' | 'hasDraft'>, s: PoseStages, pose: PoseTaskView | null, fitting: boolean): {
+/** Where the screen stands, from view.pose (A6b). `fitting`: an AI fit of the 모형 is running. */
+export function poseNow(s: PoseStages, pose: PoseTaskView, fitting: boolean): {
   first: boolean
   at: PoseStepsAt
   stale: PoseStale | null
   recut: PoseRecutAsk | null
   confirmReason: PoseTaskView['confirmReason']
 } {
-  if (!pose) {
-    const stale = poseStale(task, s)
-    return { first: !modelFitted(s.model) && !stale?.asking.length, at: poseStepsAt(task, s, fitting), stale, recut: null, confirmReason: null }
-  }
   const up = pose.upstream
-  const stale: PoseStale | null = up ? {
-    used: up.used.version, now: up.latest.version, sourceHash: up.sourceHash,
-    asking: up.asking ? [{ stageId: MANNEQUIN_STAGE, inputStageId: up.used.stageId }] : []
-  } : null
+  const stale: PoseStale | null = up ? { used: up.used.version, now: up.latest.version, sourceHash: up.sourceHash, asking: up.asking } : null
   const at: PoseStepsAt = pose.status === 'fit' ? fitting ? 'fitting' : 'fit'
     : pose.status === 'calculate' ? made(s.joints) ? 'parts' : 'joints'
       : pose.status === 'review' ? 'look' : 'done'
   return { first: pose.status === 'fit' && !up?.asking, at, stale, recut: pose.recut, confirmReason: pose.confirmReason }
 }
 
-export function poseStale(task: Pick<CharacterTaskView, 'versions'>, s: PoseStages): PoseStale | null {
-  const latest = task.versions.at(-1)
-  const asking = [s.model, s.joints, s.parts].filter((stage): stage is StageView => stage?.state === 'upstream-changed')
-    .flatMap((stage) => stage.upstream.map(({ stageId }) => ({ stageId: stage.def.id, inputStageId: stageId })))
-  if (!latest?.stale && !asking.length) return null
-  const used = latest?.inputs.find(({ stageId }) => stageId === TOUCH)?.version ?? null
-  return { used, now: s.touch?.versions.at(-1)?.version ?? null, asking }
-}
+/** No pose view only on an asset without 자세 확인; the screen then shows its first step. */
+const NO_POSE: PoseTaskView = { status: 'fit', recut: null, upstream: null, confirmReason: null }
 
 /** What 「처음부터 다시」 loses, said before it starts again (계획 2.4). */
 export function freshLoses(s: PoseStages): string[] {
@@ -185,17 +151,6 @@ export function PoseRecutCard({ ask, busy, onDecide }: { ask: PoseRecutAsk; busy
   )
 }
 
-/**
- * What A6b connects (계획 2차 A6b 자세 연결): working out 관절 and 부위 from the fitted model (C1), and the recut
- * question read from its view. `prepare` and `decideRecut` default to preparePose({ kind: 'calculate' }) when the
- * build has it; without it the screen opens the stage screens for those steps, as before.
- */
-export interface PoseConnect {
-  prepare?: () => Promise<{ ok: true; message: string } | { ok: false; error: string }>
-  recut?: PoseRecutAsk | null
-  decideRecut?: (kind: PoseRecutKind, sourceHash: string) => Promise<{ ok: true; message: string } | { ok: false; error: string }>
-}
-
 /** The picture with its four views on top; the layers keep one place and one size. */
 export function PoseLayers({ touch, guide, parts, rig, views, label, mark = null, focus = null }: {
   touch: string | null
@@ -251,7 +206,6 @@ export function PoseTask(p: {
   records: React.ReactNode
   side: React.ReactNode
   action: (buttons: React.ReactNode, text: string | null) => React.ReactNode
-  connect?: PoseConnect
 }): React.JSX.Element {
   const { root, assetId, task, view, run, busy, setBusy, setMessage } = p
   const target: CharacterTaskTarget = { root, assetId, taskId: 'pose' }
@@ -264,28 +218,7 @@ export function PoseTask(p: {
   const [views, setViews] = useState<Record<PoseView, boolean>>({ model: true, joints: true, parts: true, hidden: false })
   const [picked, setPicked] = useState<string | null>(null)
   const [hovered, setHovered] = useState<string | null>(null)
-  const calculate = posePrepareCall()
-  const connect: PoseConnect = {
-    ...(calculate && {
-      prepare: async () => {
-        const r = await calculate(target, { kind: 'calculate' })
-        return r.ok ? { ok: true as const, message: r.message ?? '모형에서 관절과 부위를 준비했습니다.' } : r
-      },
-      decideRecut: async (kind: PoseRecutKind, sourceHash: string) => {
-        const r = await calculate(target, { kind: 'calculate', decision: { kind, sourceHash } })
-        return r.ok ? { ok: true as const, message: r.message ?? (kind === 'cancel' ? '다시 자르지 않고 지금 부위를 그대로 둡니다.' : '부위를 다시 잘랐습니다.') } : r
-      }
-    }),
-    ...p.connect
-  }
-  const chain = useRigChain({
-    root, assetId, busy, setBusy,
-    // All three stages are on this screen: a question about another stage stays here, an end says what happened.
-    onStage: (_stageId, note) => {
-      if (note) setMessage(note)
-      p.reload()
-    }
-  })
+  const preparePose = (request: PosePrepareRequest) => window.aixelStages.preparePose(target, request)
 
   const going = run !== null
   const runWhy = going ? '이 일의 실행이 끝난 뒤 할 수 있습니다.' : null
@@ -328,10 +261,9 @@ export function PoseTask(p: {
   const errorLine = error ? <p className="hint hint-warn" role="alert">{error}</p> : null
 
   // Hooks first: the picture pair (a recut conflict, else 손질 ↔ the confirmed 부위) is worked out on every render.
-  const pose = view.pose
-  const now = poseNow(task, s, pose, fitting)
+  const now = poseNow(s, view.pose ?? NO_POSE, fitting)
   const { stale, at } = now
-  const recut = connect.recut ?? now.recut
+  const recut = now.recut
   const [reason, setReason] = useState('')
   const conflict = recut?.kind === 'conflict' ? recut : null
   const before = conflict ? { name: '지금 부위', src: conflict.previousPreview } : { name: '손질 그림', src: touchPreview }
@@ -370,63 +302,37 @@ export function PoseTask(p: {
     p.reload()
   })
   const prepare = (): Promise<void> => once(async () => {
-    if (!connect.prepare) return
-    const r = await connect.prepare()
+    const r = await preparePose({ kind: 'calculate' })
     if (!r.ok) return setError(r.error)
-    setMessage(r.message)
+    setMessage(r.message ?? '모형에서 관절과 부위를 준비했습니다.')
     p.reload()
   })
   const decide = (kind: PoseRecutKind): Promise<void> => once(async () => {
-    if (!recut || !connect.decideRecut) return
-    const r = await connect.decideRecut(kind, recut.sourceHash)
+    if (!recut) return
+    const r = await preparePose({ kind: 'calculate', decision: { kind, sourceHash: recut.sourceHash } })
     if (!r.ok) return setError(r.error)
-    setMessage(r.message)
+    setMessage(r.message ?? (kind === 'cancel' ? '다시 자르지 않고 지금 부위를 그대로 둡니다.' : '부위를 다시 잘랐습니다.'))
     p.reload()
   })
-  // A6b: the three answers go back with the upstream's sourceHash (preparePose upstream).
-  const answerUpstream = async (choice: PoseUpstreamChoice, done: string): Promise<boolean> => {
-    const request = upstreamRequest(stale, choice, calculate !== null)
-    if (!calculate || !request) return false
-    const r = await calculate(target, request)
-    if (!r.ok) setError(r.error)
-    else {
-      setFreshAsked(false)
-      setMessage(r.message ?? done)
-      p.reload()
-    }
-    return true
-  }
-  const keepEdits = (): Promise<void> => once(async () => {
-    if (await answerUpstream('keep', '고친 것을 유지하며 새 손질 그림으로 다시 만들었습니다.')) return
-    await chain.run({})
-  })
-  // 「이전 판 그대로」 answers this change only: the version keeps its 기준 판 and 최신 아님 (계획 2.4).
-  const keepOld = (): Promise<void> => once(async () => {
-    if (await answerUpstream('previous', `자세 확인을 이전 판 그대로 씁니다. 픽셀 손질 ${stale?.used ?? ''}판 기준이라 최신 아님으로 남습니다.`)) return
-    for (const { stageId, inputStageId } of stale?.asking ?? []) {
-      const r = await window.aixelStages.chooseUpstream({ root, assetId, stageId }, inputStageId, 'keep')
-      if (!r.ok) return setError(r.error)
-    }
-    setMessage(`자세 확인 ${task.versions.at(-1)?.representative.version ?? ''}판을 그대로 씁니다. 픽셀 손질 ${stale?.used ?? ''}판 기준이라 최신 아님으로 남습니다.`)
-    p.reload()
-  })
-  // 「처음부터 다시」: what is lost is said first; then the 모형 starts again from the new 손질 and is fitted anew.
-  const restart = (): Promise<void> => once(async () => {
-    if (await answerUpstream('fresh', '새 손질 그림으로 모형부터 다시 시작합니다. 모형을 맞춰 주세요.')) return
-    const r = await window.aixelStages.chooseUpstream({ root, assetId, stageId: MANNEQUIN_STAGE }, TOUCH, 'restart')
+  // 앞 판 바뀜: the three answers go back with the upstream's sourceHash (preparePose upstream).
+  const answerUpstream = (choice: PoseUpstreamChoice, done: string): Promise<void> => once(async () => {
+    const request = upstreamRequest(stale, choice)
+    if (!request) return
+    const r = await preparePose(request)
     if (!r.ok) return setError(r.error)
     setFreshAsked(false)
-    setMessage('새 손질 그림으로 모형부터 다시 시작합니다. 모형을 맞춰 주세요.')
+    setMessage(r.message ?? done)
     p.reload()
   })
+  const keepEdits = (): Promise<void> => answerUpstream('keep', '고친 것을 유지하며 새 손질 그림으로 다시 만들었습니다.')
+  // 「이전 판 그대로」 answers this change only: the version keeps its 기준 판 and 최신 아님 (계획 2.4).
+  const keepOld = (): Promise<void> => answerUpstream('previous', `자세 확인을 이전 판 그대로 씁니다. 픽셀 손질 ${stale?.used ?? ''}판 기준이라 최신 아님으로 남습니다.`)
+  // 「처음부터 다시」: what is lost is said first; then the 모형 starts again from the new 손질 and is fitted anew.
+  const restart = (): Promise<void> => answerUpstream('fresh', '새 손질 그림으로 모형부터 다시 시작합니다. 모형을 맞춰 주세요.')
 
   let buttons: React.ReactNode
   let text: string | null = null
-  const question = <RigChainQuestion chain={chain} stageId={chain.asked?.stageId ?? PARTS} busy={busy} onStage={() => {}} />
-  if (chain.asked) {
-    buttons = null
-    text = '이어서 만들다가 손으로 고친 곳에서 멈췄습니다. 아래 물음에 답하면 이어 갑니다.'
-  } else if (stale?.asking.length) {
+  if (stale?.asking) {
     const lost = freshLoses(s)
     buttons = freshAsked ? (
       <>
@@ -444,9 +350,7 @@ export function PoseTask(p: {
       ? `처음부터 다시 하면 잃는 것: ${lost.length ? lost.join(', ') : '손으로 고친 것 없음'}. 지금 작업본은 기록에 남습니다.`
       : `자세 확인은 픽셀 손질 ${stale.used ?? '?'}판 기준인데 지금 픽셀 손질은 ${stale.now ?? '?'}판입니다. 유지하며 다시 만들기: 맞춘 모형과 옮긴 점, 칠한 칸을 새 그림에 옮깁니다. 옮기지 못한 것은 멈추고 묻습니다. 처음부터 다시: 모형부터 새로 맞춥니다. 이전 판 그대로: 지금 판을 그대로 쓰고 이 알림만 남깁니다.`
   } else if (at === 'joints' || at === 'parts') {
-    buttons = connect.prepare
-      ? <button type="button" className="btn btn-primary" disabled={busy || why !== null} onClick={() => void prepare()}>관절과 부위 준비</button>
-      : p.onClassic ? <button type="button" className="btn btn-primary" onClick={() => p.onClassic?.(at === 'joints' ? JOINTS : PARTS)}>{at === 'joints' ? '관절 단계 화면에서 이어 하기' : '부위 단계 화면에서 이어 하기'}</button> : null
+    buttons = <button type="button" className="btn btn-primary" disabled={busy || why !== null} onClick={() => void prepare()}>관절과 부위 준비</button>
     text = `모형을 맞췄습니다. 다음은 앱이 모형에서 관절 점을 채우고 부위를 자릅니다. AI를 쓰지 않습니다.${stale ? ` 이전 판 그대로 쓰는 중 · 픽셀 손질 ${stale.used ?? '?'}판 기준.` : ''}`
   } else {
     const reasonWhy = now.confirmReason && !reason.trim() ? '넘어가는 까닭을 적어 주세요.' : null
@@ -490,8 +394,7 @@ export function PoseTask(p: {
       <aside className="task-side">
         {p.action(<>{buttons}{resultButton}</>, text)}
         {errorLine}
-        {question}
-        {recut ? <PoseRecutCard ask={recut} busy={busy || !connect.decideRecut} onDecide={(kind) => void decide(kind)} /> : null}
+        {recut ? <PoseRecutCard ask={recut} busy={busy} onDecide={(kind) => void decide(kind)} /> : null}
         <section className="card" aria-label="모형">
           <h2>모형 <span className="hint">· 크기, 바닥, 체형, 방향</span></h2>
           <div className="task-action-buttons">

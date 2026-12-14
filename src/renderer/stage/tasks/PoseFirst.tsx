@@ -1,6 +1,6 @@
 import { MANNEQUIN_STAGE } from '../../../shared/mannequin'
 import { RUN_TOOL_LABELS, type RunChoice } from '../../../shared/runs'
-import type { CharacterTasksResult, CharacterTaskTarget, PosePrepareRequest, PoseRecutDecision } from '../../../shared/characterTasks'
+import type { PosePrepareRequest, PoseRecutDecision } from '../../../shared/characterTasks'
 import type { StageTarget, StageView } from '../../../shared/stages'
 import { RunChoiceFields, saveTool, type useRunChoice } from '../../common/RunChoice'
 import { StateChip } from '../StateChip'
@@ -20,33 +20,18 @@ type Answer = { ok: true; message: string } | { ok: false; error: string }
 /** A6b 자세 연결 (src/shared/characterTasks.ts): the answer to a recut question and to 앞 판 바뀜. */
 export type PoseRecutKind = PoseRecutDecision['kind']
 export type PoseUpstreamChoice = Extract<PosePrepareRequest, { kind: 'upstream' }>['choice']
-type PosePrepare = (target: CharacterTaskTarget, request: PosePrepareRequest) => Promise<CharacterTasksResult>
-
-/** window.aixelStages.preparePose; null only where it is missing (unit tests stub the window), and the stage paths run. */
-export function posePrepareCall(): PosePrepare | null {
-  const api = window.aixelStages
-  return typeof api.preparePose === 'function' ? (target, request) => api.preparePose(target, request) : null
-}
 
 /**
  * 「모형 직접 맞추기」 and 「AI로 모형 맞추기」 both need the 모형 draft first: the editor's store and a 다시 요청 run work on
- * a draft. Reading the task makes none (계획 2.1), so this makes the missing one only and keeps one that is there:
- * preparePose({ kind: 'model' }) (A6b: registers the draft for the task and keeps one that is there; 「AI로 모형 맞추기」
- * goes through it too), or before it openStage → ensureTouch → inputDraft → mannequinDraft.
+ * a draft. Reading the task makes none (계획 2.1), so preparePose({ kind: 'model' }) registers the draft for the task,
+ * making it only when it is missing.
  */
 export async function prepareModelDraft(target: Omit<StageTarget, 'stageId'>): Promise<{ ok: true; stage: StageView } | { ok: false; error: string }> {
-  const prepare = posePrepareCall()
-  if (prepare) {
-    const r = await prepare({ ...target, taskId: 'pose' }, { kind: 'model' })
-    if (!r.ok) return { ok: false, error: r.error }
-    const stage = r.view.stages.find(({ def }) => def.id === MANNEQUIN_STAGE)
-    if (!stage?.draft) return { ok: false, error: '모형 작업본을 만들지 못했습니다. 픽셀 손질을 확정했는지 확인해 주세요.' }
-    return { ok: true, stage }
-  }
-  const opened = await window.aixelStages.openStage({ ...target, stageId: MANNEQUIN_STAGE })
-  if (!opened.ok) return { ok: false, error: opened.error }
-  if (!opened.stage.draft) return { ok: false, error: '모형 작업본을 만들지 못했습니다. 픽셀 손질을 확정했는지 확인해 주세요.' }
-  return { ok: true, stage: opened.stage }
+  const r = await window.aixelStages.preparePose({ ...target, taskId: 'pose' }, { kind: 'model' })
+  if (!r.ok) return { ok: false, error: r.error }
+  const stage = r.view.stages.find(({ def }) => def.id === MANNEQUIN_STAGE)
+  if (!stage?.draft) return { ok: false, error: '모형 작업본을 만들지 못했습니다. 픽셀 손질을 확정했는지 확인해 주세요.' }
+  return { ok: true, stage }
 }
 
 /**
