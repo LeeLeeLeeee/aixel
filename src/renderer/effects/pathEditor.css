@@ -2,7 +2,7 @@
 /* W74 e2eA: the page fills the window, and a grid may shrink a row down to its min-height (34px) when the rows do not fit.
    So when the drawing area grew after loading, the rows above it shrank below their 36px buttons and the canvas moved up
    (19px to 52px). Each row keeps its content's height; the page scrolls if the whole does not fit. */
-.path-page { display: grid; gap: 10px; grid-auto-rows: max-content; }
+.path-page { display: grid; gap: 10px; grid-auto-rows: max-content; scrollbar-gutter: stable; }
 .path-rows { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; min-height: 34px; }
 .path-pills { display: inline-flex; align-items: center; gap: 4px; }
 .path-field { display: grid; gap: 2px; }

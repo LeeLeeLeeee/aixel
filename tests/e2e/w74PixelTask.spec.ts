@@ -1168,7 +1168,7 @@ const pictureCell = (page: Page, label: string, x: number, y: number) =>
 test('fix11 손질 실행 결과 그림이 겹친 칸 선택을 따른다', async () => {
   await confirmedSpirit('fix11-picture', async (page, asset, account, root) => {
     const run = await startTouchRun(page, root, asset, account, 'reason')
-    await button(page, '일 화면으로 돌아가기').click()
+    await button(page, '픽셀 손질로 돌아가기').click()
     await pixelReady(page)
     const back = await paintInEditor(page, asset, [[20, 25]], 'task')
     await back.click()
