@@ -232,7 +232,7 @@ async function checkSettingsCase(check: '설정' | '알림' | '가장자리' | '
         }
         await setAssetFinish(assetTarget, { ...FINISH_OFF, outline: { neighbors: 4, color: document.palette.at(-1)! } })
         await btn(CHARACTER_NAME).click()
-        const show = btn('다른 칸 보기')
+        const show = btn('다른 픽셀 보기')
         const marks = page.locator('canvas.pic-cell-marks')
         await toStageScreen(page, '픽셀')
         await expect(show).toBeDisabled()
