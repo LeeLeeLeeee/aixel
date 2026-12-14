@@ -2,8 +2,7 @@
 // character are brought onto it in one go: 모형 starts again from the new 손질 with its fit carried over and is
 // confirmed, 관절 and 부위 are run by the app's script and taken in, 관절 is confirmed. Only 부위 is left for the person
 // to look at and confirm. A stage the person changed by hand (관절 points, 무기, 부위 cells) stops the chain once and asks.
-import { mkdtemp, readFile, rm } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import type { PixelDocument } from '../methods/pixel/document'
@@ -18,7 +17,7 @@ import type { StageTarget, StageView } from '../../shared/stages'
 import type { RunStartRequest } from '../../shared/runs'
 import { JOINTS, PARTS, TOUCH, stageAsset, stageContext } from './character'
 import { stageGraph } from './kinds'
-import { rigLayer } from './rigStages'
+import { rigLayer, withRigWorkFolder } from './rigStages'
 import { acceptPixelStage, prepareStageRun, runPixelStage, withFittedModel, type PrepareStageOptions } from './runs'
 import { chooseUpstream, confirmStage, newestInputs, openStage, readPinned, store } from './state'
 
@@ -101,12 +100,8 @@ function stopWhy(view: StageView): string | null {
 
 async function runScript(target: StageTarget, task: RunStartRequest['task'], seen: string | null, options: PrepareStageOptions): Promise<void> {
   const prepared = await prepareStageRun({ target, worker: script(target.stageId === JOINTS ? '관절' : '부위'), task, seenDraftHash: seen }, options)
-  const dir = await mkdtemp(join(tmpdir(), 'aixel-chain-'))
-  try {
-    await acceptPixelStage(prepared, await runPixelStage(prepared, dir, { pythonPath: options.pythonPath }), `chain-${randomUUID()}`)
-  } finally {
-    await rm(dir, { recursive: true, force: true })
-  }
+  const result = await withRigWorkFolder((dir) => runPixelStage(prepared, dir, { pythonPath: options.pythonPath }))
+  await acceptPixelStage(prepared, result, `chain-${randomUUID()}`)
 }
 
 /** 모형: start again from the newest 손질 (the fit goes on, chooseUpstream), then confirm when its checks let it. */
