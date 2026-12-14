@@ -17,6 +17,7 @@ import { partOwners } from '../methods/pixel/rigOverlay'
 import { MANNEQUIN_STAGE, type MannequinFit } from '../../shared/mannequin'
 import { mannequinLayer, ON_PICTURE_MIN } from '../methods/pixel/mannequin'
 import { partNamesIn } from '../methods/pixel/rigNames'
+import type { PartNames } from '../../shared/partNames'
 import { MODEL_JOINT_GAP, modelJointGaps, modelOverlap, rigCutModel, skeletonFromModel, usesDrawnSideLegs } from '../methods/pixel/mannequinRig'
 import { documentHash } from '../stage'
 import { JOINTS, PARTS, TOUCH, type StageContext } from './character'
@@ -84,7 +85,7 @@ export { BROKEN_PARTS_CHECK }
  * with a hole or a missing limb. A single small part (발, 손) left empty stays the 빈 부위 notice; a far limb hidden
  * behind the body still has cells, so it is not counted. An empty tail or fin is not counted either (M51).
  */
-export function brokenPartsCheck(layer: RigPartLayer, frameId: string, sizes: ReadonlyMap<string, Rgba>, width: number, height: number): StageCheck | null {
+export function brokenPartsCheck(layer: RigPartLayer, frameId: string, sizes: ReadonlyMap<string, Rgba>, width: number, height: number, names?: PartNames): StageCheck | null {
   const body = layer.parts.filter(({ role }) => role !== 'equip' && role !== 'fx')
   const root = body.find(({ parent }) => parent === null)
   if (!root) return null
@@ -105,7 +106,9 @@ export function brokenPartsCheck(layer: RigPartLayer, frameId: string, sizes: Re
   // M51: a tail or fin with no cell is a body drawn without one (네발 몸 틀 always has 꼬리), not a missing limb.
   const optional = ({ id, name }: { id: string; name: string }): boolean => /^(tail|fin)(_|$)/.test(id) || /꼬리|지느러미/.test(name)
   const lost = body.filter(({ parent }) => parent === root.id).filter((p) => !optional(p)).filter(({ id }) => under(id).every((part) => !own.get(part)))
-  const words = [...(rootShown === 0 ? [`${root.name} 보이는 칸 0칸`] : []), ...lost.map(({ name }) => `${name}부터 끝까지 0칸`)]
+  // W75: a plan made of parts names its parts itself (the stored name of 물고기 `fin_l` is 「fin l」).
+  const named = ({ id, name }: { id: string; name: string }): string => names?.[id] ?? name
+  const words = [...(rootShown === 0 ? [`${named(root)} 보이는 칸 0칸`] : []), ...lost.map((part) => `${named(part)}부터 끝까지 0칸`)]
   return {
     ...rigCheck(BROKEN_PARTS_CHECK, words.length === 0, words.length === 0 ? '몸통과 팔다리에 모두 칸이 있습니다.'
       : `${words.join(', ')}: 그림의 칸이 모두 다른 부위에 들어갔습니다. 움직이면 몸에 구멍이 나거나 팔다리가 사라집니다. 편집기에서 칸을 이 부위로 옮기거나, 그대로 확정하려면 까닭을 적어 주세요.`, 'block'),

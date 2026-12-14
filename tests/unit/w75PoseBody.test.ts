@@ -1,0 +1,141 @@
+import { createElement as h } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { beforeAll, describe, expect, it } from 'vitest'
+import { legChecks } from '../../src/core/methods/pixel/mannequin'
+import { brokenPartsCheck } from '../../src/core/stages/rigStages'
+import { bodyCheckRows } from '../../src/core/stages/state'
+import { flexSheetHint } from '../../src/renderer/stage/Cards'
+import { firstBlockLine } from '../../src/renderer/stage/tasks/PoseFirst'
+import { JointNames, lookText, poseJointPoints, posePartList } from '../../src/renderer/stage/tasks/PoseParts'
+import { BODY_EXAMPLES, latestBodyPlan, readBodyPlan, registerBodyPlans } from '../../src/shared/bodyPlan'
+import { bodyPartNames, limbWords, stageBody } from '../../src/shared/bodyWords'
+import { drawPose } from '../../src/shared/drawPose'
+import { defaultView, type MannequinFit } from '../../src/shared/mannequin'
+import { partMask, posedModel } from '../../src/shared/mannequinModel'
+import { partNamesIn } from '../../src/shared/partNames'
+import type { RunRigSnapshot } from '../../src/shared/runs'
+import type { StageCheck, StageView } from '../../src/shared/stages'
+import type { RigPartLayer } from '../../src/core/methods/pixel/document'
+import type { Rgba } from '../../src/core/png'
+
+// W75 고침 pose: 자세 확인의 부위·관절 이름과 검사 글을 몸 틀(물고기, 탈것, 물개)에 맞춤. 사람형·네발은 그대로.
+
+beforeAll(() => registerBodyPlans(BODY_EXAMPLES.map((e) => readBodyPlan({ ...e.plan, id: `ex-${e.id}`, version: 1 }, e.id))))
+
+const meta = (id: string) => ({ partRig: 'custom', bodyPlan: { id, version: latestBodyPlan(id)!.version } })
+const fish = () => stageBody(meta('fish'))!
+const humanoid = () => stageBody(meta('humanoid'))!
+
+function check(id: string, label: string, text: string): StageCheck {
+  return { id, label, level: 'notice', ok: false, text, amount: '', cells: [], cellCount: 0, frameId: null, candidateId: null, proposalId: null }
+}
+
+describe('몸 틀의 부위 이름 (W75plans-2)', () => {
+  it('부위로 짠 틀은 제 부위 이름을, 사람형은 공통 이름을 쓴다', () => {
+    expect(fish()).toMatchObject({ limbs: false, plants: 0 })
+    expect(fish().labels).toMatchObject({ fin_l: '왼 가슴지느러미', fin_r: '오른 가슴지느러미', tail_fin: '꼬리 지느러미', body_1: '몸 앞' })
+    expect(stageBody(meta('vehicle'))!.labels).toMatchObject({ wheel_l_f: '왼 바퀴 앞', chassis: '차체' })
+    expect(humanoid()).toMatchObject({ limbs: true })
+    // 사람형은 지금 이름 그대로(공통 이름이 이 틀에서 나왔다).
+    expect(bodyPartNames(humanoid())).toBeUndefined()
+    expect(stageBody({})).toBeNull()
+  })
+
+  it('자세 확인 부위 목록과 검토 지적, 검사 글이 부위 ID 대신 몸 틀 이름을 쓴다', () => {
+    const parts = { partIds: ['fin_l', 'tail_fin', 'body_1'], partGuide: [], body: fish() } as unknown as StageView
+    expect(posePartList(parts, null).map(({ label }) => label)).toEqual(['왼 가슴지느러미', '꼬리 지느러미', '몸 앞'])
+    expect(lookText('fin_l · 끝이 뭉개짐', bodyPartNames(fish()))).toBe('왼 가슴지느러미 · 끝이 뭉개짐')
+    expect(partNamesIn('작은 조각: fin_l 0칸 0줄, body_2 3칸', bodyPartNames(fish()))).toBe('작은 조각: 왼 가슴지느러미 0칸 0줄, 몸 가운데 3칸')
+    // 몸 틀이 없으면 지금처럼.
+    expect(posePartList({ partIds: ['fin_l', 'hand_r'] } as unknown as StageView, null).map(({ label }) => label)).toEqual(['fin l', '오른 손'])
+  })
+
+  it('빈 몸통과 부위 검사는 저장된 영어 이름 대신 몸 틀 이름을 쓴다', () => {
+    const layer = {
+      kind: 'rig-part', id: 'rig', name: '관절', visible: true, shapes: [], frames: { f1: [] },
+      parts: [{ id: 'body_1', name: 'body 1', parent: null, anchor: { x: 0, y: 0 }, pivot: { x: 0, y: 0 } },
+        { id: 'head', name: '머리', parent: 'body_1', anchor: { x: 0, y: 0 }, pivot: { x: 0, y: 0 } }]
+    } as unknown as RigPartLayer
+    const text = brokenPartsCheck(layer, 'f1', new Map<string, Rgba>(), 8, 8, bodyPartNames(fish()))!.text
+    expect(text).toContain('몸 앞 보이는 칸 0칸')
+    expect(brokenPartsCheck(layer, 'f1', new Map<string, Rgba>(), 8, 8)!.text).toContain('body 1 보이는 칸 0칸')
+  })
+})
+
+describe('관절 점 이름 (W75plans-3)', () => {
+  const fishRig: RunRigSnapshot = {
+    width: 16, height: 16, partCount: 3,
+    bones: [{ id: 'body_1', parent: null, pivot: { x: 8, y: 8 } }, { id: 'fin_r', parent: 'body_1', pivot: { x: 6, y: 10 } }],
+    ikEnds: [], tips: { fin_r: { x: 4, y: 12 } }
+  }
+
+  it('편집기와 같은 이름: 몸 틀 부위 이름에 뿌리와 끝을 붙인다', () => {
+    expect(poseJointPoints(fishRig, fish()).map(({ label }) => label)).toEqual(['몸 앞 뿌리', '오른 가슴지느러미 뿌리', '오른 가슴지느러미 끝'])
+    const human: RunRigSnapshot = {
+      width: 16, height: 16, partCount: 2, tips: {},
+      bones: [{ id: 'pelvis', parent: null, pivot: { x: 8, y: 8 } }, { id: 'leg_l_lo', parent: 'pelvis', pivot: { x: 8, y: 12 } }],
+      ikEnds: [{ id: 'leg_l', boneId: 'leg_l_lo', point: { x: 8, y: 15 } }]
+    }
+    expect(poseJointPoints(human, humanoid()).map(({ label }) => label)).toEqual(['골반', '왼 무릎', '왼 발목'])
+  })
+
+  it('점마다 마우스와 키보드 초점을 받는 자리를 두고, 이름은 올리기 전에는 그리지 않는다', () => {
+    const html = renderToStaticMarkup(h(JointNames, { rig: fishRig, body: fish(), scale: 10 }))
+    expect(html).toContain('aria-label="관절 점 이름"')
+    expect(html).toContain('tabindex="0" role="img" aria-label="오른 가슴지느러미 끝" style="left:45px;top:125px"')
+    expect(html).not.toContain('class="pose-joint-name"')
+  })
+})
+
+describe('몸 틀에 맞는 검사와 안내 (W75plans-4)', () => {
+  it('부위로 짠 몸의 관절·부위 검사는 팔다리 대신 부위라고 쓰고, 사람형은 그대로 둔다', () => {
+    const rows = [
+      check('sharedLine', '팔다리 구분', '두 뼈가 한 팔다리 위(그림의 한 팔다리에 두 뼈를 붙였는지 봅니다): 왼 가슴지느러미·몸 앞 80%'),
+      check('flex', '팔다리 굽힘', '크게 꺾어도 몸이 끊기거나 뚫리지 않음')
+    ]
+    expect(bodyCheckRows('05-joints', rows, fish())[0]).toMatchObject({
+      label: '부위 구분', text: '두 뼈가 한 부위 위(그림의 한 부위에 두 뼈를 붙였는지 봅니다): 왼 가슴지느러미·몸 앞 80%'
+    })
+    expect(bodyCheckRows('06-parts', rows, fish())[1].label).toBe('부위 굽힘')
+    expect(bodyCheckRows('06-parts', rows, humanoid())).toEqual(rows)
+    expect(bodyCheckRows('06-parts', rows, null)).toEqual(rows)
+    // 관절·부위가 아닌 단계는 건드리지 않는다.
+    expect(bodyCheckRows('04-touch', rows, fish())).toEqual(rows)
+    expect(limbWords('빈 몸통과 팔다리', stageBody(meta('vehicle')))).toBe('빈 몸통과 부위')
+  })
+
+  it('굽힘 그림 안내는 다섯 자세를 단정하지 않고, 사람형·네발은 그대로 둔다', () => {
+    const old = '한 줄이 팔다리 하나입니다. 왼쪽부터 원래 자세, 앞으로 60°, 뒤로 45°, 가운데 관절 60° 굽힘, 위로 들기입니다.'
+    expect(flexSheetHint(humanoid())).toBe(old)
+    expect(flexSheetHint(null)).toBe(old)
+    const hint = flexSheetHint(fish())
+    expect(hint).toContain('한 줄이 움직이는 부위 하나입니다. 왼쪽부터 원래 자세, 앞으로 60°, 뒤로 45°, 위로 들기입니다.')
+    expect(hint).toContain('마디가 둘 이상 이어진 부위는')
+    expect(hint).not.toContain('팔다리')
+  })
+
+  it('첫 화면의 막는 검사: 디딤 부위가 없는 몸은 모형 다리 검사를 말하지 않는다', () => {
+    expect(firstBlockLine(humanoid())).toBe('확정을 막는 검사는 지금 앱과 같습니다: 꼭 있어야 하는 관절 점, 모형 다리가 그림에서 벗어나거나 가려짐, 부위를 합친 그림이 손질 그림과 다름.')
+    expect(firstBlockLine(fish())).toBe('확정을 막는 검사는 지금 앱과 같습니다: 꼭 있어야 하는 관절 점, 부위를 합친 그림이 손질 그림과 다름.')
+    expect(firstBlockLine(stageBody(meta('vehicle')))).not.toContain('다리')
+    expect(firstBlockLine(stageBody(meta('ex-seal')))).toContain('모형의 디딤 부위가 그림에서 벗어나거나 가려짐')
+  })
+
+  it('물개 모형의 디딤 검사는 다리 대신 디딤 부위라고 쓰고, 사람형은 그대로 둔다', () => {
+    const painted = (fit: MannequinFit): Rgba => {
+      const mask = partMask(fit, posedModel(fit), 48, 48)
+      const data = new Uint8Array(48 * 48 * 4)
+      mask.cells.forEach((c, i) => { if (c) data.set([90, 60, 40, 255], i * 4) })
+      return { width: 48, height: 48, data }
+    }
+    const view = defaultView('side', undefined)
+    const sealPlan = latestBodyPlan('ex-seal')!
+    const seal: MannequinFit = { template: 'ex-seal', templateVersion: 1, body: {}, joints: {}, extras: [], rest: drawPose(sealPlan, view), view, scale: 30, ground: { x: 24, y: 44 } }
+    const sealTexts = legChecks(seal, painted(seal)).map(({ text }) => text).join(' ')
+    expect(sealTexts).toContain('디딤 부위가')
+    expect(sealTexts).not.toMatch(/다리[가를]/)
+    const human = latestBodyPlan('humanoid')!
+    const person: MannequinFit = { template: 'humanoid', templateVersion: human.version, body: {}, joints: {}, extras: [], rest: drawPose(human, view), view, scale: 40, ground: { x: 24, y: 46 } }
+    expect(legChecks(person, painted(person)).map(({ text }) => text)).toContain('두 다리가 모두 보입니다')
+  })
+})

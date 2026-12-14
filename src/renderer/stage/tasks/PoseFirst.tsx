@@ -1,7 +1,7 @@
 import { MANNEQUIN_STAGE } from '../../../shared/mannequin'
 import { RUN_TOOL_LABELS, type RunChoice } from '../../../shared/runs'
 import type { PosePrepareRequest, PoseRecutDecision } from '../../../shared/characterTasks'
-import type { StageTarget, StageView } from '../../../shared/stages'
+import type { StageBody, StageTarget, StageView } from '../../../shared/stages'
 import { RunChoiceFields, saveTool, type useRunChoice } from '../../common/RunChoice'
 import { StateChip } from '../StateChip'
 import { modelLegProblems } from '../stageModel'
@@ -148,7 +148,18 @@ export function AiFitCard({ pick, open, why, busy, onSend, onClose }: {
  * 자세 확인 첫 진입 (시안 PoseFirst): the 손질 그림 alone, the views off until a model is fitted, and the two ways to fit
  * it. 「모형 직접 맞추기」 makes the missing 모형 draft and opens the 모형 맞추기 editor, which comes back here.
  */
+/**
+ * W75: the first screen's list of the checks that block 확정. The 모형 다리 check blocks on a body standing on two or more
+ * 디딤 parts; a plan made of parts (물개) names them 디딤 부위, and a body without them (물고기, 탈것) has no such check.
+ */
+export function firstBlockLine(body: StageBody | null | undefined): string {
+  const legs = !body || body.limbs ? '모형 다리가 그림에서 벗어나거나 가려짐' : body.plants >= 2 ? '모형의 디딤 부위가 그림에서 벗어나거나 가려짐' : null
+  return `확정을 막는 검사는 지금 앱과 같습니다: ${['꼭 있어야 하는 관절 점', legs, '부위를 합친 그림이 손질 그림과 다름'].filter(Boolean).join(', ')}.`
+}
+
 export function PoseFirst(p: {
+  /** W75: the character's body plan (the stage views' `body`), for the words of the checks. */
+  body?: StageBody | null
   touchName: string
   touchPreview: string | null
   ai: string
@@ -186,7 +197,7 @@ export function PoseFirst(p: {
         <PoseViews views={null} onToggle={() => {}} offWhy="모형을 맞추면 켤 수 있습니다." />
         <section className="card" aria-label="검사">
           <h2>검사 <span className="hint">· 모형을 맞춘 뒤에 검사합니다</span></h2>
-          <p className="hint">확정을 막는 검사는 지금 앱과 같습니다: 꼭 있어야 하는 관절 점, 모형 다리가 그림에서 벗어나거나 가려짐, 부위를 합친 그림이 손질 그림과 다름.</p>
+          <p className="hint">{firstBlockLine(p.body)}</p>
         </section>
         {p.checks}
         {p.records}

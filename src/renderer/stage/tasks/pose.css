@@ -126,6 +126,37 @@
   fill: #9a96a6;
   fill-opacity: 0.6;
 }
+/* W75plans-3: the joint dots take the mouse and focus; the name sits over the picture, so nothing moves. */
+.pose-joint-names {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.pose-joint-hit {
+  position: absolute;
+  width: 14px;
+  height: 14px;
+  margin: -7px 0 0 -7px;
+  border-radius: 50%;
+  pointer-events: auto;
+  cursor: default;
+}
+.pose-joint-hit:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 1px;
+}
+.pose-joint-name {
+  position: absolute;
+  transform: translate(10px, -50%);
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: rgba(20, 18, 26, 0.92);
+  color: #fff;
+  font-size: 12px;
+  white-space: nowrap;
+  pointer-events: none;
+  z-index: 2;
+}
 .joint-overlay .joint-focus {
   fill: #fb794d;
   stroke: #14121a;

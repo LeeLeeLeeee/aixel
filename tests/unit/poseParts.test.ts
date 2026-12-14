@@ -170,6 +170,10 @@ describe('무기 뼈와 부위 검토', () => {
     expect(confirmed).toContain('disabled="">무기 뼈 빼기</button>')
     expect(confirmed).toContain('관절 작업본이 있을 때 바꿀 수 있습니다.')
     expect(partsCard()).not.toContain('무기 뼈')
+    // W75plans-4: 무기 줄이 없는 몸(물고기, 탈것)은 카드 제목에도 무기를 쓰지 않는다.
+    expect(withDraft).toContain('<h2>관절, 무기, 부위 검토</h2>')
+    expect(partsCard()).toContain('<h2>관절, 부위 검토</h2>')
+    expect(partsCard()).not.toContain('무기')
   })
 
   it('검토 전에는 아직 안 받음, 지적이 있으면 지적을 골라 고치거나 넘기게 한다', () => {

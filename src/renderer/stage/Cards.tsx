@@ -1,7 +1,8 @@
 import { useEffect, useId, useState } from 'react'
 import { RUN_TOOL_LABELS, type CleanCellSpan, type CleanupOption, type CleanupOverrides, type CleanupReview, type OverlapCell, type RunLog, type RunResult, type RunView, type RunWorker } from '../../shared/runs'
 import { MANNEQUIN_STAGE } from '../../shared/mannequin'
-import { checkStateWord, type CheckReport, type StageCheck, type StageView, type UpstreamChange } from '../../shared/stages'
+import { checkStateWord, type CheckReport, type StageBody, type StageCheck, type StageView, type UpstreamChange } from '../../shared/stages'
+import { limbWords } from '../../shared/bodyWords'
 import { BROKEN_PARTS_CHECK } from '../../shared/rig'
 import { wordJosa } from '../../shared/korean'
 import { RunLoginHelp } from '../common/RunLoginHelp'
@@ -616,8 +617,8 @@ export function RigQualityCard({ stage, model, onModel }: { stage: StageView; mo
           </li>
         ))}
       </ul>
-      {flex?.pictureUrl ? <img className="rig-quality-picture" src={flex.pictureUrl} alt="팔다리를 크게 꺾어 본 전신" /> : null}
-      {flex?.pictureUrl ? <p className="hint">한 줄이 팔다리 하나입니다. 왼쪽부터 원래 자세, 앞으로 60°, 뒤로 45°, 가운데 관절 60° 굽힘, 위로 들기입니다.</p> : null}
+      {flex?.pictureUrl ? <img className="rig-quality-picture" src={flex.pictureUrl} alt={limbWords('팔다리를 크게 꺾어 본 전신', stage.body)} /> : null}
+      {flex?.pictureUrl ? <p className="hint">{flexSheetHint(stage.body)}</p> : null}
       {model ? (
         <>
           <button type="button" className="btn btn-sm" onClick={onModel}>모형 단계에서 다시 맞추기</button>
@@ -626,6 +627,16 @@ export function RigQualityCard({ stage, model, onModel }: { stage: StageView; mo
       ) : null}
     </section>
   )
+}
+
+/**
+ * Under the 굽힘 sheet (flex_review.flex): a row per moving limb, the setup pose, 60° forward, 45° back, the middle joint
+ * bent 60° when the limb has two bones, raised straight up. Every 사람형 and 네발 limb has two bones (five poses); a fin,
+ * wheel or door of a body made of parts may have one (four poses), so that hint says which rows have the bend.
+ */
+export function flexSheetHint(body: StageBody | null | undefined): string {
+  if (!body || body.limbs) return '한 줄이 팔다리 하나입니다. 왼쪽부터 원래 자세, 앞으로 60°, 뒤로 45°, 가운데 관절 60° 굽힘, 위로 들기입니다.'
+  return '한 줄이 움직이는 부위 하나입니다. 왼쪽부터 원래 자세, 앞으로 60°, 뒤로 45°, 위로 들기입니다. 마디가 둘 이상 이어진 부위는 위로 들기 앞에 가운데 관절 60° 굽힘이 하나 더 있습니다.'
 }
 
 /** Takes the person to the 확정 card's reason box, the one place a reason is typed. */

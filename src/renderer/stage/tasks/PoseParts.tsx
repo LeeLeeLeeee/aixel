@@ -1,11 +1,13 @@
 import { useState } from 'react'
 import type { EditorStart } from '../../editor/editorEntry'
 import { partLabel } from '../../../core/methods/pixel/rigNames'
+import { bodyJointLabel, bodyPartNames } from '../../../shared/bodyWords'
+import type { PartNames } from '../../../shared/partNames'
 import { wordJosa } from '../../../shared/korean'
 import type { PoseHiddenPart } from '../../../shared/characterTasks'
 import { MANNEQUIN_STAGE } from '../../../shared/mannequin'
 import { RUN_TOOL_LABELS, type RunChoice, type RunRigSnapshot, type RunStartRequest } from '../../../shared/runs'
-import type { CellPoint, PartGuide, StageGraph, StageResult, StageTarget, StageView } from '../../../shared/stages'
+import type { CellPoint, PartGuide, StageBody, StageGraph, StageResult, StageTarget, StageView } from '../../../shared/stages'
 import { RunChoiceFields, saveTool, useRunChoice } from '../../common/RunChoice'
 import { useAssetRuns } from '../../common/TopBar'
 import { checkKey } from '../Cards'
@@ -30,10 +32,11 @@ export interface PosePart {
 }
 
 export function posePartList(parts: StageView | undefined, rig: RunRigSnapshot | null): PosePart[] {
+  const names = bodyPartNames(parts?.body)
   return (parts?.partIds ?? []).map((id) => {
     const guide = parts?.partGuide?.find((part) => part.id === id)
     return {
-      id, label: partLabel(id), color: guide?.color ?? null, seen: !!guide?.spans.length,
+      id, label: partLabel(id, names), color: guide?.color ?? null, seen: !!guide?.spans.length,
       point: rig?.bones.find((bone) => bone.id === id)?.pivot ?? null
     }
   })
@@ -59,10 +62,10 @@ export function redrawPartRequest(target: StageTarget, partId: string, choice: R
   return { target, task: { kind: 'stage', rig: { job: 'redraw-part', parts: [partId] } }, worker: { type: 'cli', choice }, seenDraftHash }
 }
 
-/** A 부위 검토 지적 reads 「<part id> · what」: the part is named for the screen. */
-export function lookText(text: string): string {
+/** A 부위 검토 지적 reads 「<part id> · what」: the part is named for the screen (W75: by the plan's own name). */
+export function lookText(text: string, names?: PartNames): string {
   const [part, ...rest] = text.split(' · ')
-  return rest.length ? [partLabel(part), ...rest].join(' · ') : text
+  return rest.length ? [partLabel(part, names), ...rest].join(' · ') : text
 }
 
 /** 「이 부위만 다시 받기…」 opened: what goes and to which AI, then 보내기 (공통 규칙: AI 실행은 고른 뒤 보내기). */
@@ -112,6 +115,36 @@ export function HiddenCells({ parts, colors, width, height, scale }: {
           fill={painted ? colors[id] : undefined} className={painted ? undefined : 'pose-hidden-empty'} />
       )))}
     </svg>
+  )
+}
+
+/** W75plans-3: every joint point of the 관절 작업본 with its name, as the 관절 편집기 names it (editorService.rigView). */
+export function poseJointPoints(rig: RunRigSnapshot, body: StageBody | null | undefined): { key: string; label: string; point: CellPoint }[] {
+  return [
+    ...rig.bones.map(({ id, pivot }) => ({ key: id, label: bodyJointLabel('pivot', id, id, body), point: pivot })),
+    ...(rig.ikEnds ?? []).map(({ id, boneId, point }) => ({ key: `ik:${id}`, label: bodyJointLabel('end', id, boneId, body), point })),
+    ...Object.entries(rig.tips ?? {}).map(([id, point]) => ({ key: `tip:${id}`, label: bodyJointLabel('tip', id, id, body), point }))
+  ]
+}
+
+/**
+ * W75plans-3: the joint dots (JointOverlay) take the mouse and keyboard focus here and show their name beside the dot.
+ * The name is laid over the picture, so neither the picture nor the buttons under it move when it comes and goes.
+ */
+export function JointNames({ rig, body, scale }: { rig: RunRigSnapshot; body: StageBody | null | undefined; scale: number }): React.JSX.Element {
+  const [at, setAt] = useState<string | null>(null)
+  const points = poseJointPoints(rig, body)
+  const shown = points.find(({ key }) => key === at) ?? null
+  const c = (v: number): number => (v + 0.5) * scale
+  const leave = (key: string) => (): void => setAt((now) => (now === key ? null : now))
+  return (
+    <div className="pose-joint-names" role="group" aria-label="관절 점 이름">
+      {points.map(({ key, label, point }) => (
+        <span key={key} className="pose-joint-hit" tabIndex={0} role="img" aria-label={label} style={{ left: c(point.x), top: c(point.y) }}
+          onPointerEnter={() => setAt(key)} onPointerLeave={leave(key)} onFocus={() => setAt(key)} onBlur={leave(key)} />
+      ))}
+      {shown ? <span className="pose-joint-name" aria-hidden="true" style={{ left: c(shown.point.x), top: c(shown.point.y) }}>{shown.label}</span> : null}
+    </div>
   )
 }
 
@@ -252,8 +285,10 @@ export function PoseParts(p: {
     p.reload()
   })
 
-  // 무기 뼈 (W56b): the 관절 draft's 「무기」 row and its one button.
+  // 무기 뼈 (W56b): the 관절 draft's 「무기」 row and its one button. W75: a body with no 무기 row (물고기, 탈것) has no
+  // 무기 in the card's title either.
   const weaponRow = p.joints?.checks?.checks.find(({ id }) => id === 'weapon') ?? null
+  const reviewTitle = weaponRow ? '관절, 무기, 부위 검토' : '관절, 부위 검토'
   const weaponWhy = busyWhy ?? (!p.joints?.draft ? '관절 작업본이 있을 때 바꿀 수 있습니다.' : null)
   const setWeapon = (add: boolean): Promise<void> => once(async () => {
     const draft = p.joints?.draft
@@ -291,8 +326,8 @@ export function PoseParts(p: {
           </>
         ) : <p className="hint">위에서 부위를 고르면 그 부위의 관절 점과 편집기 단추가 나옵니다.</p>}
       </section>
-      <section className="card pose-review" aria-label="관절, 무기, 부위 검토">
-        <h2>관절, 무기, 부위 검토</h2>
+      <section className="card pose-review" aria-label={reviewTitle}>
+        <h2>{reviewTitle}</h2>
         <div className="task-action-buttons">
           <button type="button" className="btn" disabled={editWhy !== null} onClick={() => p.onEditor(PARTS, p.method, undefined, { partId: part?.id })}>편집기에서 관절·부위 고치기</button>
         </div>
@@ -309,7 +344,7 @@ export function PoseParts(p: {
           <div className="pill-row" role="group" aria-label="검토 지적 고르기">
             {looks.map((check) => (
               <button key={checkKey(check)} type="button" className="pill" aria-pressed={checks.selected === checkKey(check)}
-                onClick={() => { rigActions.clearPass(); checks.select(checks.selected === checkKey(check) ? null : checkKey(check)) }}>{lookText(check.text)}</button>
+                onClick={() => { rigActions.clearPass(); checks.select(checks.selected === checkKey(check) ? null : checkKey(check)) }}>{lookText(check.text, bodyPartNames(parts.body))}</button>
             ))}
           </div>
         ) : null}

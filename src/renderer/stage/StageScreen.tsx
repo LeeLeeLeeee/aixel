@@ -16,6 +16,7 @@ import { DIRECTION_WORDS as RIG_DIRECTION_WORDS, DIRECTION_SET_LABELS, DIRECTION
 import type { CellPoint, InputVersionRef, PartEditCounts, StageGraph, StageResult, StageVersionRow, StageView } from '../../shared/stages'
 import { ModelNextActions } from '../mannequin/ModelNextActions'
 import { partLabel } from '../../core/methods/pixel/rigNames'
+import { bodyPartNames } from '../../shared/bodyWords'
 import { RunChoiceFields, saveTool, useRunChoice } from '../common/RunChoice'
 import { useDiffCells, useImageSize, usePaintedPreview, type PaintCell } from '../common/images'
 import { OpacityControl } from '../common/OpacityControl'
@@ -905,8 +906,9 @@ export function StageBody(p: BodyProps): React.JSX.Element {
   const partResult = waiting && result?.partPictures && !scriptWaiting ? result.partPictures : null
   const partRun = partResult ? partResult.pictures.find(({ part }) => part === partShown)
     ?? [...partResult.pictures].sort((a, b) => b.cells.length - a.cells.length)[0] ?? null : null
-  const partNames = partResult ? partResult.parts.map(partLabel).join(', ') : ''
-  const partName = partRun ? partLabel(partRun.part) : ''
+  const bodyNames = bodyPartNames(stage.body)
+  const partNames = partResult ? partResult.parts.map((id) => partLabel(id, bodyNames)).join(', ') : ''
+  const partName = partRun ? partLabel(partRun.part, bodyNames) : ''
   const manyParts = !!partResult && partResult.pictures.length > 1
   const partCells = partResult ? partResult.pictures.reduce((sum, { cells }) => sum + cells.length, 0) : 0
   // W66 U20: the app's 관절 run shows its joints too (it was the AI run alone).
@@ -1749,7 +1751,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
                   <label className="hint">
                     견줄 부위{' '}
                     <select value={partRun.part} onChange={(e) => setPartShown(e.target.value)}>
-                      {partResult.pictures.map(({ part, cells }) => <option key={part} value={part}>{partLabel(part)} · 바뀐 칸 {cells.length}개</option>)}
+                      {partResult.pictures.map(({ part, cells }) => <option key={part} value={part}>{partLabel(part, bodyNames)} · 바뀐 칸 {cells.length}개</option>)}
                     </select>
                   </label>
                 ) : null}
