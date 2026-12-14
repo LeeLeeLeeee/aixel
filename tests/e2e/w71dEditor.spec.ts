@@ -151,7 +151,7 @@ test('W71 편집기: 자세 손잡이 → 「자세가 바뀜」 → 「이 자�
       const beforeCompare = await snapshot()
       const poseEye = row('자세 그림').getByRole('button', { name: '자세 그림 보이기' })
       await poseEye.click()
-      await expect(page.locator('.ed-msg-refused')).toContainText('자세 그림은 참고용이라 결과에 넣지 않습니다. 「겹쳐 보기」나 「밀어 보기」로 볼 수 있습니다.')
+      await expect(page.locator('.ed-msg-refused')).toContainText('자세 그림은 참고용 · 「겹쳐 보기」나 「밀어 보기」')
       await expect(compareState).toHaveText('비교 끔')
       const stateBox = await compareState.boundingBox()
 
@@ -303,7 +303,7 @@ test('W71 편집기: 자세 손잡이 → 「자세가 바뀜」 → 「이 자�
       const draftBeforeTurn = await stage.readDraft()
       const before = draftBeforeTurn.history.done.length
       const posePanel = page.locator('section').filter({ has: page.getByRole('heading', { name: '이 컷의 자세' }) })
-      const head = posePanel.locator('dt[title="head"] + dd button')
+      const head = posePanel.locator('dt[data-bone="head"] + dd button')
       const next = posePanel.locator('.ed-pose-next')
       const redraw = next.getByRole('button', { name: '이 자세로 다시 그리기' })
       const poseChange = page.locator('canvas.ed-pose-change')

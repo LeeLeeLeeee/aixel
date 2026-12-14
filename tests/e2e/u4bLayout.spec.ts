@@ -222,7 +222,7 @@ test('U4 배치: 접힌 아래 줄, 펼친 칸, 오른쪽 효과 칸과 그림 �
       await page.getByRole('button', { name: /^#[0-9a-f]{6}$/ }).last().click()
       await tools.getByRole('button', { name: '색 바꾸기', exact: true }).click()
       const chip = page.locator('.ed-swap-chip')
-      await expect.soft(chip).toContainText('바뀔 픽셀 없음')
+      await expect.soft(chip).toContainText('바꿀 색의 픽셀에 마우스 올리기')
       let shown = ''
       for (const [fx, fy] of [[0.5, 0.5], [0.45, 0.55], [0.55, 0.45], [0.3, 0.6], [0.6, 0.3]]) {
         await page.mouse.move(...at(Math.floor(w * fx), Math.floor(h * fy)))

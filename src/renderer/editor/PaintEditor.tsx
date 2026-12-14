@@ -589,6 +589,7 @@ function DraftEditor({ target, onBack, onStage }: DraftEditorProps): React.JSX.E
               <p className="dim-text pe-line">{clearWhy}</p>
             </div>}
             {tool === 'transform' && <div className="pe-fields">
+              <p className="dim-text pe-line">↻ 회전 · ↘ 크기</p>
               <div className="pe-actions">
                 <button className="ed-btn-sm" type="button" onClick={() => { setValues(INITIAL); setTransformLimit(null) }}>변형 취소</button>
                 <button className="ed-btn-sm" type="button" disabled={!!applyWhy} onClick={() => void saveTransform(values)}>변형 적용</button>

@@ -296,6 +296,9 @@ function when(iso: string, now: number): string {
   return `${d.getMonth() + 1}월 ${d.getDate()}일`
 }
 
+/** W77: the main process and saved reasons count picture dots as 「N칸」; the history shows them as 「N픽셀」, the saved value unchanged. */
+export const pixelWords = (text: string): string => text.replace(/(\d[\d,]*)칸/g, '$1픽셀')
+
 /** The edit history list; 되돌리기 and 다시 하기 sit in the editor's bottom bar, out of this folded drawer (U4-1). */
 export function HistoryPanel({ rows }: { rows: EditorHistoryRow[] }): React.JSX.Element {
   const [now, setNow] = useState(Date.now())
@@ -324,12 +327,12 @@ export function HistoryPanel({ rows }: { rows: EditorHistoryRow[] }): React.JSX.
             <span className="dim-text">{rows.length - i}</span>
             <span className="strong nowrap">{row.who}</span>
             <span className="ed-why">
-              <span title={row.reason} className="ed-why-text">
-                {row.reason}
+              <span title={pixelWords(row.reason)} className="ed-why-text">
+                {pixelWords(row.reason)}
               </span>
               {i === 0 ? <span className="ed-why-note">← 되돌리기 대상</span> : null}
             </span>
-            <span className="dim-text right">{row.amount}</span>
+            <span className="dim-text right">{pixelWords(row.amount)}</span>
             <span className="dim-text right nowrap">{when(row.at, now)}</span>
           </li>
         ))}

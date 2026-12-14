@@ -157,7 +157,7 @@ test('editor draws, undoes, refuses a clashing edit and shows outside edits', as
     await page.mouse.move(...at(3, 0))
     await page.mouse.up()
     await expect(page.locator('.ed-history-row')).toHaveCount(base + 1)
-    await expect(page.locator('.ed-history-row').first()).toContainText('4칸')
+    await expect(page.locator('.ed-history-row').first()).toContainText('4픽셀')
     await expect(state).toContainText('판 뒤로 고친 것 있음')
     expect(await shortcutsButton.boundingBox()).toEqual(shortcutsPosition)
     await expect(page.locator('.ed-cursor')).toContainText('픽셀 (3, 0)')
@@ -215,7 +215,8 @@ test('editor draws, undoes, refuses a clashing edit and shows outside edits', as
       target
     )
     expect(clash.ok).toBe(false)
-    if (!clash.ok) expect(clash.error).toContain('같은 칸을 먼저 고쳐서 이 편집은 넣지 않았습니다')
+    if (!clash.ok) expect(clash.error).toBe('편집 충돌 · 다른 창이나 AI가 같은 픽셀을 먼저 고침')
+    if (!clash.ok) expect(clash.errorDetail).toContain('before와 달라')
     if (shots) await page.screenshot({ path: join(shots, 'editor-outside-change.png') })
 
     // Undo takes back the newest entry, whoever made it.
@@ -255,7 +256,10 @@ test('editor draws, undoes, refuses a clashing edit and shows outside edits', as
     await ai.applyEdit({ author: 'run:r7-codex', reason: '획 도중', baseHash: documentHash(d.document), changes: [{ type: 'cells', layerId: 'body', frameId: 'f1', cells: [{ x: 6, y: 0, before: was, after: was === GREEN ? DARK : GREEN }] } as never] })
     await expect(page.locator('.ed-history-row')).toHaveCount(rows + 2)
     await page.mouse.up()
-    await expect(page.locator('.ed-msg')).toContainText('같은 칸을 먼저 고쳐서 이 편집은 넣지 않았습니다')
+    await expect(page.locator('.ed-msg')).toContainText('같은 픽셀을 먼저 고침')
+    // W77 Z4: the short line in the bar, the main process's own words folded under 자세한 오류.
+    await expect(page.locator('.ed-msg-detail summary')).toHaveText('자세한 오류')
+    await expect(page.locator('.ed-msg-detail pre')).toContainText('before와 달라')
     await expect(page.locator('.ed-history-row')).toHaveCount(rows + 2)
 
     // Grid off, flip on (design 3-1e).
@@ -290,7 +294,7 @@ test('editor draws, undoes, refuses a clashing edit and shows outside edits', as
     await page.getByRole('button', { name: /전후 비교/ }).click()
     await page.keyboard.press('ArrowDown')
     await page.keyboard.press('Delete')
-    await expect(page.locator('.ed-msg')).toContainText('비교 중 · 고치기 잠김')
+    await expect(page.locator('.ed-msg')).toContainText('비교 중 · 고치기 잠김 · 「전후 비교」 끄기')
     await expect(page.locator('.ed-history-row')).toHaveCount(kept)
     await page.getByRole('button', { name: /전후 비교/ }).click()
     await page.keyboard.press('Escape')
@@ -501,7 +505,10 @@ test('W74 E03 · 선택 편집의 범위와 외부 저장 뒤 다시 연 작업�
     await expect(history).toContainText('획 도중 한 칸')
     const outsideHash = await hash()
     await page.mouse.up()
-    await expect(page.locator('.ed-msg')).toContainText('같은 칸을 먼저 고쳐서 이 편집은 넣지 않았습니다')
+    await expect(page.locator('.ed-msg')).toContainText('같은 픽셀을 먼저 고침')
+    // W77 Z4: the short line in the bar, the main process's own words folded under 자세한 오류.
+    await expect(page.locator('.ed-msg-detail summary')).toHaveText('자세한 오류')
+    await expect(page.locator('.ed-msg-detail pre')).toContainText('before와 달라')
     expected[cell(20, 13)] = GREEN
     expect(await readGrid()).toEqual(expected)
     expect(await hash()).toBe(outsideHash)

@@ -53,12 +53,13 @@ function RangeRow({ range }: { range: Props['range'] }): React.JSX.Element {
       <div className="ed-rig-range-seg" role="group" aria-label="부위 색">
         <span className="dim-text">부위 색</span>
         {RANGE_WORDS.map(({ mode, text }) => (
-          <button key={mode} type="button" className="ed-btn-sm" aria-pressed={range.mode === mode} onClick={() => range.setMode(mode)}>{text}</button>
+          <button key={mode} type="button" className="ed-btn-sm" aria-pressed={range.mode === mode} onClick={() => range.setMode(mode)}>{text}<span className="ed-picked" aria-hidden="true"> · 선택</span></button>
         ))}
       </div>
       <OpacityControl label={range.mode === 'all' ? '부위 색 진하기' : '다른 부위 진하기'} value={range.strength} onChange={range.setStrength} visible={range.mode !== 'none'} />
-      {/* W77: the marks' meaning stays as a legend (the sentence that said it went in W76). */}
-      <p className="dim-text ed-rig-legend" hidden={range.mode === 'none'}>실선 고른 부위 · 점선 가려진 픽셀</p>
+      {/* W77: the marks' meaning stays as a legend (the sentence that said it went in W76). It stays put whatever the mode,
+          since a part under the pointer is outlined even with 끔. */}
+      <p className="dim-text ed-rig-legend">실선 고르거나 마우스 올린 부위 · 점선 가려진 픽셀</p>
     </div>
   )
 }
@@ -183,8 +184,8 @@ function PartMain(props: Props & { part: EditorRigPart }): React.JSX.Element {
           ? <button type="button" className="ed-btn-sm" onClick={props.points.onSplit}>도는 점 나누기</button>
           : <button type="button" className="ed-btn-sm" onClick={props.points.onJoin}>도는 점 합치기</button>}
         <span className="dim-text">{joined
-          ? '붙는 점 하나'
-          : '도는 점 따로 · 합치면 붙는 점 자리로'}</span>
+          ? '붙는 점 하나 · 돌려서 이음새가 벌어지면 나눈 뒤 도는 점을 관절 쪽으로'
+          : '도는 점 따로 · 이음새가 벌어지면 도는 점을 관절 쪽으로 · 합치면 붙는 점 자리로'}</span>
       </p> : null}
       <div className="ed-turn-side">
         <TurnRow state={props.turn} boxW={84} label="고른 부위 돌려 보기" />
@@ -272,7 +273,7 @@ function PartMore(props: Props & { part: EditorRigPart }): React.JSX.Element {
         <dd>
           {part.shapes.map((s) => (
             <span key={s.id} className="ed-rig-shape">
-              <span title={s.id}>
+              <span>
                 {s.name}
                 {s.angle ? ` ${s.angle}` : ''}
                 {s.id === part.placed?.shapeId ? ' · 이 컷' : ''}
@@ -376,7 +377,7 @@ function PoseSection(props: Props): React.JSX.Element {
       <dl className="ed-rig-facts">
         {rig.bones.map((bone) => (
           <span key={bone} style={{ display: 'contents' }}>
-            <dt title={bone}>{partLabel(bone, rig.partNames)}</dt>
+            <dt data-bone={bone}>{partLabel(bone, rig.partNames)}</dt>
             <dd>
               <button type="button" className="ed-btn-sm" aria-pressed={props.bone === bone} disabled={!rig.parts.some((part) => part.turnBones.some((item) => item.id === bone))} onClick={() => props.onBone(bone)}>{saved[bone] ?? 0}° · {props.bone === bone ? '고름' : '돌리기'}</button>
             </dd>

@@ -104,7 +104,7 @@ export function Timeline({ view, checked, onChecked, act, onNote, onRedoCuts, ai
   const select = (id: string): void => act({ type: 'selectFrame', frameId: id })
   const toggle = (id: string): void => onChecked(checked.includes(id) ? checked.filter((c) => c !== id) : view.frames.map((f) => f.id).filter((f) => f === id || checked.includes(f)))
   const numbers = (ids: string[]): string => ids.map((id) => view.frames.findIndex((f) => f.id === id) + 1).join(', ')
-  const redoWhy = !onRedoCuts ? '고른 컷만 다시 요청은 동작, 자세, 컷 단계에서만' : checked.length === 0 ? '컷 오른쪽 위 네모로 고르기 먼저'
+  const redoWhy = !onRedoCuts ? '고른 컷만 다시 요청은 동작, 자세, 프레임 단계에서만' : checked.length === 0 ? '컷 오른쪽 위 네모로 고르기 먼저'
     : view.firstCutWhy && checked.includes(view.frames[0]?.id) ? view.firstCutWhy : null
   const motionStructureWhy = view.rig?.structureWhy ?? null
   const structureWhy = motionStructureWhy ?? view.cutsWhy
@@ -241,7 +241,7 @@ export function Timeline({ view, checked, onChecked, act, onNote, onRedoCuts, ai
             이 컷 되돌리기
           </button>
           <span className="dim-text ed-tl-why" title={view.restoreWhy ?? ''}>
-            {view.restoreWhy ?? ''}
+            {view.restoreWhy ?? (view.drawn ? '그림과 자세 함께 되돌림' : '')}
           </span>
         </div>
         <div className="ed-tl-actions">
@@ -445,6 +445,7 @@ function TagEditor(props: { view: EditorView; editing: string | null; initial: T
         {[true, false].map((loop) => (
           <button key={String(loop)} type="button" aria-pressed={draft.loop === loop} style={{ background: draft.loop === loop ? '#404040' : 'transparent', color: draft.loop === loop ? '#ffffff' : '#a3a3a3' }} onClick={() => setDraft({ ...draft, loop })}>
             {loop ? '끝없이 반복' : '한 번'}
+            <span className="ed-picked" aria-hidden="true"> · 선택</span>
           </button>
         ))}
       </div>

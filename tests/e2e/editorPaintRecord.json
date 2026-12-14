@@ -9,7 +9,7 @@
     "msg": "",
     "hash": "65bb87d83a913274bd3651d978661b11f0e3947c2b08dbb6de3fa9611bf7ff5a",
     "edits": 3,
-    "reason": "외곽선 그리기 · 7픽셀"
+    "reason": "외곽선 그리기 · 7칸"
   },
   "plain-area-fill": {
     "msg": "4픽셀 채움",
@@ -114,7 +114,7 @@
     "reason": "섞기"
   },
   "rig-torso-pencil-off-shape": {
-    "msg": "거절함 · 넣지 못했습니다: 모양 그림 밖 칸입니다: (3, 1), (3, 2)",
+    "msg": "거절함 · 부위 모양 밖 픽셀",
     "hash": "eba76889d943714e7b3be35853f0df271ad0c8b554d704ba1c410f0e3ace3745",
     "edits": 0,
     "reason": null

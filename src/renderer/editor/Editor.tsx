@@ -78,9 +78,9 @@ const TOOLS: { id: Tool | 'finish'; label: string; key: string; d: string; hint:
     label: TOOL_LABELS.fill,
     key: TOOL_KEYS.fill,
     d: 'M9 3.5 L15.5 10 L9.5 16 L3.5 10 L8 5.5 M3.5 10 H15.5 M17 12.5 C18 14 18 15.5 17 15.5 C16 15.5 16 14 17 12.5',
-    hint: '채우기 (G) · 이어진 같은 색 · 선택 안만'
+    hint: '채우기 (G) · 이어진 같은 색 · 선택이 있으면 그 안만'
   },
-  { id: 'swap', label: TOOL_LABELS.swap, key: TOOL_KEYS.swap, d: 'M3 3 H9 V9 H3 Z M11 11 H17 V17 H11 Z M12 5 H15 V8.5 M13.5 7 L15 8.5 L16.5 7', hint: '색 바꾸기 (R) · 같은 색 모두 · 선택 안만' },
+  { id: 'swap', label: TOOL_LABELS.swap, key: TOOL_KEYS.swap, d: 'M3 3 H9 V9 H3 Z M11 11 H17 V17 H11 Z M12 5 H15 V8.5 M13.5 7 L15 8.5 L16.5 7', hint: '색 바꾸기 (R) · 레이어의 같은 색 모두 · 선택이 있으면 그 안만' },
   {
     id: 'select',
     label: TOOL_LABELS.select,
@@ -695,7 +695,7 @@ export function Editor({
     // finishBlocker has already refused a rig layer with no part placed in this cut.
     const to = paintRig ? partTarget(part) : { kind: 'layer' as const, layer: paintLayer }
     if (to.kind === 'refused') return
-    paintCells(to, edits, { frameId: view.frameId, reason: `외곽선 그리기 · ${edits.length}픽셀`, finish: true })
+    paintCells(to, edits, { frameId: view.frameId, reason: `외곽선 그리기 · ${edits.length}칸`, finish: true })
   }
 
   const {
@@ -712,6 +712,9 @@ export function Editor({
     if (from === null) return null
     return { from, edits: replaceColor(g, from, colorSource, selection ?? undefined) }
   })()
+  const swapIdle = !swapAt ? '바꿀 색의 픽셀에 마우스 올리기'
+    : paintLayer?.kind === 'rig-part' ? '부위 모양은 연필, 지우개, 외곽선 그리기로'
+    : paintLayer?.lockedWhy ?? (paintLayer && !paintLayer.visible ? '숨긴 레이어' : '투명 픽셀 · 바꿀 색 없음')
   const openDither = (): void => {
     if (addingLayer || guidesChanged || compare || !selection) return
     if (paintLayer && !paintLayer.visible) return setNote({ text: '숨긴 레이어', refused: true })
@@ -827,7 +830,7 @@ export function Editor({
           setPlayAt(null)
           return setNote({ text: '재생 멈춤 · 다시 눌러 고치기', refused: false })
         case 'compareWarning':
-          return setNote({ text: '비교 중 · 고치기 잠김', refused: true })
+          return setNote({ text: '비교 중 · 고치기 잠김 · 「전후 비교」 끄기', refused: true })
         case 'undo': return undo()
         case 'redo': return redo()
         case 'copy': return void copy()
@@ -1028,7 +1031,7 @@ export function Editor({
     .map((t) => t.id === 'move' && rig.guidesEditable ? { ...t, label: '픽셀 옮기기', hint: undefined } : t) : []
   const wash = showUnderlay || played || compare ? null : partRange?.wash ?? null
   const hint = addingLayer ? savingLayer : compare
-    ? '비교 중 · 그리기 잠김'
+    ? '비교 중 · 그리기 잠김 · 「전후 비교」 끄기'
     : finishOpen ? '외곽선 그리기 · 미리 보기 중'
     : dither ? '두 색 섞기 · 미리 보기 중'
     : tool === 'part' ? partToolWhy ?? ''
@@ -1141,7 +1144,7 @@ export function Editor({
       await queue.current
       const result = await window.aixelEditor.applyLayerPaint(target)
       if (result.ok) onLayerPainted?.(result.message)
-      else setNote({ text: result.error, refused: true, detail: errorDetailOf(result) })
+      else setNote({ text: result.error, refused: true })
     } finally {
       setPutting(false)
     }
@@ -1274,6 +1277,7 @@ export function Editor({
                   onClick={() => setLook(id)}
                 >
                   {label}
+                  <span className="ed-picked" aria-hidden="true"> · 선택</span>
                 </button>
               ))}
             </div>
@@ -1428,7 +1432,7 @@ export function Editor({
                     <strong>{swapView.edits.length.toLocaleString()}픽셀</strong>
                     <span className="dim-text">{selection ? '사각형 선택 안' : '레이어 전체'}{useUnderlay ? ' · 밑바탕 색으로' : ''}</span>
                   </>
-                ) : <span className="dim-text">바뀔 픽셀 없음</span>}
+                ) : <span className="dim-text">{swapIdle}</span>}
               </span>
             ) : drawer === 'checks' && spot && spot.checkId === checkId ? <span className="ed-drawer-note">검사 픽셀 확대</span> : null}
             {popIntro ? (

@@ -34,6 +34,7 @@ export function Seg<T extends string | number>({ label, value, options, onPick, 
         {options.map((o) => (
           <button key={String(o.value)} type="button" aria-label={o.name} aria-pressed={o.value === value} disabled={disabled} onClick={() => onPick(o.value)}>
             {o.text}
+            <span className="ed-picked" aria-hidden="true"> · 선택</span>
           </button>
         ))}
       </div>

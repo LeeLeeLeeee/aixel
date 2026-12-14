@@ -679,7 +679,7 @@ FAKE_PLAN='${look}' exec node "${fake}" "$@"
 
       // The rotation handle changes the chosen bone in one edit; Shift snaps to 15°.
       const posePanel = page.locator('section').filter({ has: page.getByRole('heading', { name: '이 컷의 자세' }) })
-      await posePanel.locator('dt[title="head"] + dd button').click()
+      await posePanel.locator('dt[data-bone="head"] + dd button').click()
       const turn = page.locator('.ed-rig-handle-turn:enabled')
       await expect(turn).toBeVisible()
       await turn.scrollIntoViewIfNeeded()

@@ -226,8 +226,8 @@
   border-radius: 6px;
 }
 .ed-seg button {
-  /* W74 wfix-d: 36px outside, 30px inside, as the app's other segmented groups. */
-  height: 30px;
+  /* W77: 36px buttons (W74 wfix-d had 30px inside a 36px group). */
+  height: 36px;
   padding: 0 8px;
   border: 0;
   border-radius: 4px;
@@ -690,14 +690,14 @@
 }
 .ed-swatches {
   display: grid;
-  grid-template-columns: repeat(13, 20px);
+  grid-template-columns: repeat(7, 36px);
   gap: 2px;
   min-height: 42px;
   align-content: start;
 }
 .ed-swatch {
-  width: 20px;
-  height: 20px;
+  width: 36px;
+  height: 36px;
   padding: 0;
   border: 0;
   border-radius: 2px;
@@ -1171,19 +1171,19 @@
 .ed-tl-tags {
   position: relative;
   flex: none;
-  height: 20px;
+  height: 36px;
 }
 .ed-tl-tagrow {
   position: absolute;
   top: 0;
-  height: 20px;
+  height: 36px;
   display: flex;
   gap: 2px;
 }
 .ed-tl-tag {
   flex: 1 1 0;
   min-width: 0;
-  height: 20px;
+  height: 36px;
   padding: 0 6px;
   border-radius: 4px;
   font: inherit;
@@ -1538,8 +1538,8 @@
   flex: none;
 }
 .ed-ramp-step {
-  width: 18px;
-  height: 18px;
+  width: 36px;
+  height: 36px;
   padding: 0;
   border: 0;
   border-radius: 2px;
@@ -2308,4 +2308,9 @@
 .ed-guide-shapes button {
   flex: none;
   white-space: nowrap;
+}
+
+/* W77: a pressed choice says so in words; the words keep their room when not pressed, so nothing moves. */
+[aria-pressed='false'] > .ed-picked {
+  visibility: hidden;
 }

@@ -298,7 +298,8 @@ test('G3 리뷰 · 영역 채우기는 울타리 안에서 가려진 모양 바�
       await page.mouse.move(...at(6, 12))
       await page.mouse.up()
       await page.getByRole('button', { name: /^색 채우기/ }).click()
-      await expect(page.locator('.ed-msg')).toContainText('픽셀 (6, 12)')
+      await expect(page.locator('.ed-msg')).toContainText('울타리 안의 가려진 픽셀만 편집 가능')
+      await expect(page.locator('.ed-msg-detail pre')).toContainText('(6, 12)')
       expect((await placement()).x).toBe(7)
     } finally {
       await app.close()
