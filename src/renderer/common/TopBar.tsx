@@ -99,7 +99,7 @@ function PythonNotice(): React.JSX.Element | null {
   if (!python || python.ok) return null
   return (
     <button type="button" className="btn btn-sm top-python" title={python.error} onClick={() => setSettingsOpen(true)}>
-      {PYTHON_TOOLS_NEEDED} · 설정 열기
+      <span>{PYTHON_TOOLS_NEEDED} · 설정 열기</span>
     </button>
   )
 }

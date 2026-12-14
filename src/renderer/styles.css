@@ -179,11 +179,26 @@ h1 {
   display: flex;
   align-items: center;
   gap: 14px;
+  min-width: 0;
 }
-.top-right .top-python { color: #f2c94c; white-space: nowrap; }
+.top-right .top-python {
+  color: #f2c94c;
+  min-width: 0;
+  padding-block: 3px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.top-python > span {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-height: 14px;
+  overflow: hidden;
+}
 .top-runs {
   color: #a3a3a3;
   font-size: 12px;
+  flex: none;
   min-width: 190px;
   text-align: right;
 }

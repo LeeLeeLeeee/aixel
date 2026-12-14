@@ -10,6 +10,8 @@ import { documentHash, StageStore } from '../../src/core/stage'
 import { acceptPixelStage, confirmStage, createCharacter, listStages, openStage, prepareStageRun, runPixelStage } from '../../src/core/stages'
 import { pixelDocument } from '../../src/core/stages/pictures'
 import { modelOverlapCheck, rigLayer } from '../../src/core/stages/rigStages'
+import { versionRef } from '../../src/core/stages/state'
+import { EditorSession } from '../../src/main/editorService'
 import { MANNEQUIN_STAGE, type MannequinFit } from '../../src/shared/mannequin'
 import type { RunStartRequest } from '../../src/shared/runs'
 import { PIXEL_CHARACTER_BASE, type StageTarget, type StageView } from '../../src/shared/stages'
@@ -73,6 +75,39 @@ describe('모형에서 05·06 (M10c)', () => {
     expect(sk.bones.find((b) => b.id === 'hl_r_thigh')?.side).toBe('near')
     const front = skeletonFromModel({ ...fit, view: { azimuth: 0, elevation: 0 } }, 'quadruped', modelPicture(fit))
     expect(front.bones.find((b) => b.id === 'fl_l_up')?.side).toBe('centre')
+  })
+
+  it('물고기 관절의 좌우 뿌리와 끝 이름을 작업본과 확정 판의 모형에서 읽는다', async () => {
+    const lib = await tempLibrary()
+    const { asset } = await createCharacter(lib.root, { name: '물고기', request: '물고기', gameId: null, mannequin: true, bodyPlan: { id: 'fish', version: 1 } })
+    const picture = box()
+    const fit = initialFit('fish', SIDE, picture)
+    const document = pixelDocument(64, 64, ['#c0602e'], await asset.blobs.put(encodePng(picture), 'png'))
+    const touch = new StageStore<PixelDocument>(asset, TOUCH)
+    const model = new StageStore<PixelDocument>(asset, MANNEQUIN_STAGE)
+    const joints = new StageStore<PixelDocument>(asset, '05-joints')
+    const layer = { id: 'rig', name: '부위', kind: 'rig-part' as const, visible: true, parts: [], shapes: [], frames: {} }
+    await touch.createDraft(document, 'human')
+    const touchRef = versionRef(asset, await touch.commitVersion('human'))
+    const modelDraft = await model.createDraft({ ...document, layers: [...document.layers, { ...layer, mannequin: fit }] },
+      'human', { inputs: [touchRef], startedFrom: touchRef })
+    const skeleton = skeletonFromModel(fit, 'custom', picture)
+    await joints.createDraft({ ...document, layers: [...document.layers, { ...layer, skeleton }] }, 'human', {
+      inputs: [touchRef], startedFrom: touchRef,
+      pose: { touch: touchRef, drafts: [{ stageId: MANNEQUIN_STAGE, hash: documentHash(modelDraft.document) }] }
+    })
+    const checkNames = async () => {
+      const editor = await EditorSession.open(lib.root, asset.meta.assetId, '05-joints')
+      expect((await editor.view()).rig?.joints).toEqual(expect.arrayContaining([
+        expect.objectContaining({ kind: 'pivot', name: 'fin_l', label: '왼 가슴지느러미 뿌리' }),
+        expect.objectContaining({ kind: 'tip', name: 'fin_r', label: '오른 가슴지느러미 끝' })
+      ]))
+    }
+    await checkNames()
+    const modelRef = versionRef(asset, await model.commitVersion('human'))
+    await joints.commitVersion('human', [touchRef, modelRef])
+    await joints.archiveDraft(await joints.readDraft())
+    await checkNames()
   })
 
   it('l, r 부위 이름을 왼, 오른으로 읽고, side가 있는 뼈대는 형식 판 4로 저장한다', () => {

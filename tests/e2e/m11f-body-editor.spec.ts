@@ -316,10 +316,8 @@ test('L13 몸 틀 직접 편집: 네발에서 용, 05 → 06, 새 판 받기, �
           const zoom = Number.parseInt(await page.locator('.ed-zoom span').innerText(), 10)
           await page.mouse.move(box.x + (pivot.x + 0.5) * zoom, box.y + (pivot.y + 0.5) * zoom)
           const jointName = page.locator('.ed-joint-name')
-          await expect(jointName).toHaveText(/^(왼 날개 막|wing l web) 뿌리$/)
-          if (await jointName.textContent() === 'wing l web 뿌리') {
-            test.info().annotations.push({ type: 'known-issue', description: '관절 편집기가 왼 날개 막의 틀 이름 대신 내부 이름을 표시합니다.' })
-          }
+          await expect(jointName).toHaveText('왼 날개 막 뿌리')
+          await shot(page, '05-wing-web-joint')
           await button('단계 화면으로').click()
         }
         if (title === '부위') {
