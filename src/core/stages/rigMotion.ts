@@ -353,7 +353,8 @@ export async function inspectRigMotion(input: RigMotionBuild, folder: string, op
 }
 
 /** Inspect the drawn layer against the exact pose guide, including edits to the hidden rig. */
-export async function inspectDrawnCuts(input: RigMotionBuild, folder: string, options: PythonOptions, drawn: PixelDocument) {
+/** `undrawn`: the numbers of the cuts not drawn yet (W74f), left out of the check and of what is compared between cuts. */
+export async function inspectDrawnCuts(input: RigMotionBuild, folder: string, options: PythonOptions, drawn: PixelDocument, undrawn: number[] = []) {
   const { asset, document } = input
   const body = bodyOnly(document, true)
   const guide = { ...body, layers: [hasRig(body)] }
@@ -372,8 +373,8 @@ export async function inspectDrawnCuts(input: RigMotionBuild, folder: string, op
     return { pose, cut }
   }))
   const keep = characterKeepColors(await readCharacterSpec(asset))
-  const report = await runRigPython(folder, 'inspect', hashJson({ pose: sourceHash(input, keep), drawn }), options, {
-    profile: 'generated', keep, outline: outlineRule(asset.meta), frames: frames.map(({ cut }) => cut),
+  const report = await runRigPython(folder, 'inspect', hashJson({ pose: sourceHash(input, keep), drawn, undrawn }), options, {
+    profile: 'generated', keep, undrawn: undrawn.map(String), outline: outlineRule(asset.meta), frames: frames.map(({ cut }) => cut),
     poseFrames: frames.map(({ pose }) => pose), ...checkArgs(input)
   })
   return readRigMotionReport(report, input, true)

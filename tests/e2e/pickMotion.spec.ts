@@ -543,9 +543,28 @@ exit 1
       const result = page.locator('section.motion-card').filter({ has: page.getByRole('heading', { name: '실행 결과', exact: true }) })
       const accept = result.getByRole('button', { name: '받아들이기' })
       await expect(accept).toBeEnabled({ timeout: 120_000 })
+      // W74f: where the comparison and its buttons sit in the card, and the size of the picture compared.
+      const compared = async () => {
+        await expect(result.locator('.pic img').last()).toHaveJSProperty('complete', true)
+        return result.evaluate((el) => {
+          const card = el.getBoundingClientRect()
+          const imgs = el.querySelectorAll<HTMLImageElement>('.pic img')
+          const img = imgs[imgs.length - 1]
+          return {
+            places: [el.querySelector('.pic')!, ...Array.from(el.querySelectorAll('button'))].map((item) => {
+              const r = item.getBoundingClientRect()
+              return [r.x - card.x, r.y - card.y, r.width, r.height]
+            }),
+            size: [img.naturalWidth, img.naturalHeight]
+          }
+        })
+      }
+      const whole = await compared()
       await accept.click()
       await expect(result).toHaveCount(0)
       await expect(method).toContainText('아직 안 그림 0컷')
+      // W74f: the drawn cuts are checked once taken, so what they show is listed before any 그림 검토.
+      await expect(page.locator('.motion-issue-list').first()).toBeVisible()
 
       const asset = await openAsset(lib, assetId)
       const stage = new StageStore<PixelDocument>(asset, legacy.stageId)
@@ -607,6 +626,12 @@ exit 1
       await expect(send).toBeEnabled()
       await send.click()
       await expect(accept).toBeEnabled({ timeout: 120_000 })
+      // W74f: one cut drawn again: that cut alone fills the comparison, which stays where it was, with its buttons.
+      const { document: canvas } = await stage.readDraft()
+      const one = await compared()
+      expect(one.size).toEqual([canvas.width, canvas.height])
+      expect(whole.size[0]).toBeGreaterThan(canvas.width)
+      expect(one.places).toEqual(whole.places)
       const overlay = result.getByRole('button', { name: '겹쳐 보기', exact: true })
       await overlay.click()
       await expect(overlay).toHaveAttribute('aria-pressed', 'true')

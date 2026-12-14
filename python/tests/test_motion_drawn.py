@@ -156,3 +156,36 @@ def test_one_cut_on_a_canvas_that_is_not_square_keeps_its_size(tmp_path):
     rows, cols = np.nonzero(alpha.any(1))[0], np.nonzero(alpha.any(0))[0]
     assert (rows[-1] - rows[0] + 1, cols[-1] - cols[0] + 1) == (12, 6)
     assert rows[-1] == H - 1
+
+
+def test_wide_canvas_leaves_room_below_the_feet(tmp_path):
+    """W74f: a 28x12 canvas (a quadruped's) sits in the middle of its square cell, not on its bottom edge, so feet the AI
+    draws a little lower still fit in the cell; all cells keep the same floor row and the fit comes back as before."""
+    wide_w, wide_h = 28, 12
+    side = max(wide_w, wide_h)
+    body = np.zeros((wide_h, wide_w, 4), np.uint8)
+    body[4:wide_h, 6:22] = SKIN
+    body[4:6, 6:22] = INK
+    save(tmp_path, "base.png", body)
+    save(tmp_path, "pose-1.png", body)
+    save(tmp_path, "pose-2.png", body)
+    cuts = [{"number": i, "cutId": f"cut-{i}", "air": False, "model": False} for i in (1, 2)]
+    (tmp_path / "motion.json").write_text(json.dumps({"size": 2, "palette": PALETTE, "ground": "floor", "cuts": cuts}))
+    (tmp_path / "out").mkdir()
+    draw_sheet(tmp_path)
+    zoom = json.loads((tmp_path / "motion.json").read_text())["zoom"]
+    with Image.open(tmp_path / "reference-02-pose.png") as sheet:
+        alpha = np.asarray(sheet.convert("RGBA"))[..., 3] > 0
+    cell = side * zoom
+    for k in (0, 1):
+        rows = np.nonzero(alpha[:cell, k * cell:(k + 1) * cell].any(1))[0]
+        below = cell - 1 - rows[-1]
+        assert below == (side - wide_h) // 2 * zoom, k
+    # The AI answers with the reference as it is: each cut comes back where its pose is.
+    (tmp_path / "out" / "candidate-1.png").write_bytes((tmp_path / "reference-02-pose.png").read_bytes())
+    draw_fit(tmp_path)
+    report = json.loads((tmp_path / "import.json").read_text())
+    for i in (1, 2):
+        assert report["cuts"][i - 1]["touches"] is False
+        frame = np.asarray(Image.open(tmp_path / f"frame-{i}.png").convert("RGBA"))
+        assert (frame[..., 3] > 0).tolist() == (body[..., 3] > 0).tolist(), i

@@ -118,6 +118,7 @@ def plan_report(plan, data, request, root, out, *, drawn=None, built=None, guide
         failures_drawn, warnings_drawn, details, original_quality = plan_checks.check_drawn(
             reference, drawn, keep, palette, original, line, profile=profile,
             outline_counts=(generated or built is None) and line is not None, dither=masks, skips=skips,
+            undrawn={int(n) for n in request.get("undrawn", ())},
         )
         fixed_drawn = fixed if data.get("reconstructed") else set()
         if generated:

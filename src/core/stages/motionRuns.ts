@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
-import type { MotionKind, MotionMeasurement, MotionPose } from '../../shared/motions'
+import type { MotionKind, MotionMeasurement, MotionPose, RigMotionIssue } from '../../shared/motions'
 import type { RigMotionPlan, RigPose } from '../../shared/rig'
 import { frontHeldArm } from '../../shared/heldArm'
 import { PoseRefusedError, type RunStartRequest, type RunTask } from '../../shared/runs'
@@ -33,7 +33,7 @@ import { pixelDocument, pngUrl } from './pictures'
 import { acceptShortDraw, drawableGroups, prepareShortDraw } from './shortShapes'
 import { buildRigMotion, MODEL_MOTION_NOTICES, planRigMotion, rigMotionSkip } from './rigMotion'
 import { validatePainted, type PixelStageResult, type PixelStageOptions, type PrepareStageOptions } from './runs'
-import { graphLock, readPinned, versionRef } from './state'
+import { graphLock, readPinned, versionRef, type SkippedCheck } from './state'
 import { heldArmOf } from './heldArm'
 import { pythonToolsError } from '../pythonTools'
 import { templateMade } from './modelMotion'
@@ -294,6 +294,32 @@ async function checkRigDraft(prepared: PreparedMotionRun, document: PixelDocumen
   }, folder, prepared, (await stage.latestVersion())?.document)
 }
 
+/**
+ * W71 3-2: a drawn motion's pose pictures are not its result, so the checks of their build are not written; the drawn
+ * cuts are checked when they are taken (`recordDrawnChecks`).
+ */
+async function recordPoseChecks(prepared: PreparedMotionRun, document: PixelDocument, failures: RigMotionIssue[], skipped: SkippedCheck[]): Promise<void> {
+  if (isDrawn(prepared.settings)) return
+  await recordRigMotionChecks(prepared.stage, document, prepared.inputs[0], failures, skipped)
+}
+
+/**
+ * W71 3-2 (W74f): the cuts a drawing run gave are checked as soon as they are taken, so 「할 일」 shows what to fix
+ * before the 그림 검토. A check that cannot run leaves nothing written: the 그림 검토 runs it again and says why.
+ */
+async function recordDrawnChecks(prepared: PreparedMotionRun): Promise<void> {
+  const { document } = await prepared.stage.readDraft()
+  const folder = await mkdtemp(join(tmpdir(), 'aixel-drawn-check-'))
+  try {
+    const { failures, skipped } = await checkRigDraft(prepared, document, folder)
+    await recordRigMotionChecks(prepared.stage, document, prepared.inputs[0], failures, skipped)
+  } catch {
+    // Left to the 그림 검토 (see above).
+  } finally {
+    await rm(folder, { recursive: true, force: true })
+  }
+}
+
 async function preparePngs(prepared: PreparedMotionRun, folder: string) {
   const source = (await readPinned(prepared.asset, prepared.inputs[0])).document
   await mkdir(folder, { recursive: true })
@@ -364,7 +390,7 @@ async function buildTemplateMotion(prepared: PreparedMotionRun, folder: string, 
   options.progress?.('부위 모양으로 컷을 짓는 중', 0, total)
   const { document, failures, skipped } = await buildRigMotion(build, join(folder, 'rig'), prepared, (await prepared.stage.latestVersion())?.document)
   await assertMotionStart(prepared)
-  await recordRigMotionChecks(prepared.stage, document, prepared.inputs[0], failures, skipped)
+  await recordPoseChecks(prepared, document, failures, skipped)
   options.progress?.('동작 컷을 지었습니다', document.frames.length, document.frames.length)
   return { document, checks: [], proposals: [] }
 }
@@ -551,7 +577,7 @@ export async function completeMotionCli(
     guard()
     const { document, failures, skipped } = await buildRigMotion(await rigBuildInput(prepared), join(folder, 'rig'), prepared, (await prepared.stage.latestVersion())?.document)
     guard()
-    await recordRigMotionChecks(prepared.stage, document, prepared.inputs[0], failures, skipped)
+    await recordPoseChecks(prepared, document, failures, skipped)
     return document
   }
   if (cutIds(prepared.task).length && !prepared.selectedRows) return null
@@ -662,6 +688,7 @@ export async function withMotionAcceptance<T>(prepared: PreparedMotionRun, accep
 export async function acceptMotion(
   prepared: PreparedMotionRun, document: PixelDocument, runId: string, guard?: () => void
 ): Promise<void> {
+  let drew = false
   await graphLock(prepared.asset, async () => {
     guard?.()
     if (prepared.drawn) {
@@ -670,7 +697,7 @@ export async function acceptMotion(
       const current = await prepared.stage.hasDraft() ? await prepared.stage.readDraft() : null
       if (hashJson(current?.origin ?? null) !== hashJson(prepared.draft?.origin ?? null)) throw new Error('작업본의 시작 판이 바뀌었습니다. 다시 그려 주세요.')
       await writeJsonAtomic(producerPath(prepared.stage, runId), { tool: drawnTool(prepared.worker) })
-      await acceptDrawnRun(prepared.asset, prepared.stage, prepared.drawn, document, runId, guard)
+      drew = await acceptDrawnRun(prepared.asset, prepared.stage, prepared.drawn, document, runId, guard)
       return
     }
     await assertMotionStart(prepared)
@@ -752,6 +779,7 @@ export async function acceptMotion(
     }
     await writeHandCarry(stage, made, carry)
   })
+  if (drew) await recordDrawnChecks(prepared)
 }
 
 /**
@@ -783,7 +811,7 @@ export async function buildPastPoseReview(
     const result = await buildRigMotion(build, join(folder, 'rig'), prepared, (await prepared.stage.latestVersion())?.document)
     const { document, failures, skipped } = result
     cutCleanup = result.cutCleanup
-    await recordRigMotionChecks(prepared.stage, document, prepared.inputs[0], failures, skipped)
+    await recordPoseChecks(prepared, document, failures, skipped)
     await acceptMotion(prepared, document, rejection.runId)
   } finally {
     await rm(folder, { recursive: true, force: true })
