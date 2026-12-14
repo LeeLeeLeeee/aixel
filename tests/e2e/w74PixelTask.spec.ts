@@ -1,4 +1,4 @@
-import { expect, test, type ElectronApplication, type Page } from '@playwright/test'
+import { expect, test, type ElectronApplication, type Locator, type Page } from '@playwright/test'
 import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { registerBuiltinMethods } from '../../src/core/methods'
@@ -10,6 +10,7 @@ import { blankImage, encodePng, pixelAt, setPixel } from '../../src/core/png'
 import { documentHash, StageStore } from '../../src/core/stage'
 import { appendDesignCandidates, confirmStage, createCharacter, pickCandidate } from '../../src/core/stages'
 import { body, pixelDocument } from '../../src/core/stages/pictures'
+import { CHARACTER_TASK_IPC } from '../../src/shared/characterTasks'
 import { MANNEQUIN_STAGE } from '../../src/shared/mannequin'
 import type { AixelRunsApi } from '../../src/shared/runs'
 import { RIG_STAGES } from '../../src/shared/rig'
@@ -18,7 +19,7 @@ import { colorsOf } from '../fixtures/rigCharacter'
 import { savePixelHandoff } from '../../src/core/stages/pixelHandoff'
 import { versionRef } from '../../src/core/stages/state'
 import { toStageScreen, toTaskScreen } from './stageScreen'
-import { prepareFakeAi, prepareTaskFixture } from './taskFixture'
+import { pauseIpc, prepareFakeAi, prepareTaskFixture } from './taskFixture'
 import { action, BLUE, button, cellOf, compareOn, DESIGN_PICTURES, launchTaskApp, openPage, pixelReady, pythonPath, RED, shot, spirit, taskCard, workDir } from './w74Tasks'
 
 const [DESIGN, PIXEL, CLEAN, TOUCH] = PIXEL_CHARACTER_BASE
@@ -417,15 +418,15 @@ test('P03b AI 추천: 빠진 답, 다시 보내기, 적용 전엔 그대로, 적
 const PAINTED: [number, number][] = [[3, 3], [6, 6], [9, 9]]
 
 /**
- * 직접 칠하기: `cells` blue with the editor's pencil, saved to the 손질 작업본, then back to 픽셀 손질. `from`: the
- * 손질 단계 화면's own way in and out instead.
+ * Paint `cells` blue, wait for the save, and return the editor's back button. `from` selects 픽셀 손질 or the 손질 단계 화면.
  */
-async function paintInEditor(page: Page, asset: AssetHandle, cells: [number, number][], from: 'task' | 'stage' = 'task'): Promise<void> {
-  const [open, back] = from === 'task' ? ['직접 칠하기 · 편집기 열기', '픽셀 손질로 돌아가기'] : ['직접 고치기', '단계 화면으로']
+async function paintInEditor(page: Page, asset: AssetHandle, cells: [number, number][], from: 'task' | 'stage' = 'task'): Promise<Locator> {
+  const [open, backName] = from === 'task' ? ['직접 칠하기 · 편집기 열기', '픽셀 손질로 돌아가기'] : ['직접 고치기', '단계 화면으로']
+  const back = button(page, backName)
   const touch = new StageStore<PixelDocument>(asset, TOUCH)
   const touchCell = async (x: number, y: number) => cellOf(asset, (await touch.readDraft()).document, x, y)
   await button(page, open).click()
-  await expect(button(page, back)).toBeVisible()
+  await expect(back).toBeVisible()
   const edits = await page.locator('.ed-history-row').count()
   const box = await page.locator('.ed-hit').boundingBox()
   if (!box) throw new Error('편집기 그림판이 없습니다.')
@@ -438,9 +439,7 @@ async function paintInEditor(page: Page, asset: AssetHandle, cells: [number, num
   for (const [x, y] of cells) await page.mouse.click(...at(x, y))
   await expect(page.locator('.ed-history-row')).toHaveCount(edits + cells.length)
   await expect.poll(async () => Promise.all(cells.map(([x, y]) => touchCell(x, y)))).toEqual(cells.map(() => BLUE))
-  await button(page, back).click()
-  if (from === 'task') await pixelReady(page)
-  else await expect(page.locator('.stage-title h1')).toHaveText('손질')
+  return back
 }
 
 type ClashChoice = '버리기' | '칸별' | '받아들이기' | '밑바탕으로 받기'
@@ -470,7 +469,9 @@ async function clashCase(name: string, choice: ClashChoice) {
       await button(page, '정령').click()
       await pixelReady(page)
 
-      await paintInEditor(page, asset, PAINTED)
+      const back = await paintInEditor(page, asset, PAINTED)
+      await back.click()
+      await pixelReady(page)
       await compareOn(page)
       await expect(page.locator('.task-compare-line')).toContainText('다른 칸 3개', { timeout: 30_000 })
 
@@ -546,13 +547,22 @@ async function behindDesign(name: string, run: (page: Page, asset: AssetHandle) 
       const page = await openPage(app)
       await button(page, '정령').click()
       await pixelReady(page)
-      await paintInEditor(page, asset, [[6, 6]])
-      // 확정 is open before the screen has the painted draft; pressed then, it says the picture changed (보고서 흠 2).
-      await compareOn(page)
-      await expect(page.locator('.task-compare-line')).toContainText('다른 칸 1개', { timeout: 30_000 })
-      await button(page, '픽셀 손질 확정').click()
+      const confirm = button(page, '픽셀 손질 확정')
+      await expect(confirm).toBeEnabled()
+      const back = await paintInEditor(page, asset, [[6, 6]])
+      const reading = await pauseIpc(app, CHARACTER_TASK_IPC.read)
+      try {
+        await back.click()
+        await reading.wait()
+        await expect(confirm).toBeDisabled()
+      } finally {
+        await reading.resume()
+      }
+      await confirm.click()
       await expect(taskCard(page, '픽셀 손질')).toContainText('확정함 · 1판', { timeout: 60_000 })
       await expect(taskCard(page, '픽셀 손질')).not.toContainText('최신 아님')
+      const touch = await new StageStore<PixelDocument>(asset, TOUCH).readVersion(1)
+      expect(await cellOf(asset, touch.document, 6, 6)).toBe(BLUE)
 
       const design = versionRef(asset, await new StageStore<PixelDocument>(asset, DESIGN).commitVersion('human'))
       setPixel(image, 3, 3, null)
@@ -905,7 +915,9 @@ async function touchRun(name: string, finish: 'cancel' | 'done') {
       await button(page, '일 화면으로 돌아가기').click()
       await expect(page.locator('.task-head h1')).toHaveText('픽셀 손질')
       await expect(action(page)).toContainText('Codex · 실행 1')
-      await paintInEditor(page, asset, [[9, 9]], 'task')
+      const back = await paintInEditor(page, asset, [[9, 9]], 'task')
+      await back.click()
+      await pixelReady(page)
       await expect(action(page)).toContainText('Codex · 실행 1')
       await shot(page, `p08-${finish}-running`)
 

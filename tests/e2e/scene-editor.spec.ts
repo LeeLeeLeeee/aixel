@@ -1,5 +1,5 @@
 import { _electron as electron, expect, test, type Locator, type Page } from '@playwright/test'
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { importPicture } from '../../src/core/importPicture'
@@ -182,8 +182,29 @@ test('3D editor edits 01–03 in the pixel editor frame without moving its butto
         expect(await y(page, '되돌리기')).toBe(undo03)
         expect(await y(page, '판 확정')).toBe(commit03)
         expect((await page.getByRole('heading', { name: '검사' }).boundingBox())!.y).toBe(checks03)
-        expect(await page.locator('.sc-props').evaluate((el) => el.scrollHeight <= el.clientHeight), name).toBe(true)
         if (shots) await page.screenshot({ path: join(shots, `scene-editor-03-${name}-1280.png`) })
+        const panel = page.locator('.sc-props')
+        expect(await panel.evaluate((el) => el.scrollWidth <= el.clientWidth), name).toBe(true)
+        if (name !== '캔버스') {
+          expect(await panel.evaluate((el) => el.scrollHeight <= el.clientHeight), name).toBe(true)
+          continue
+        }
+        // Expanded size controls put the last setting below the fold.
+        const directSizes = panel.getByText('직접 적기', { exact: true })
+        const toon = panel.getByRole('button', { name: /^툰 셰이딩/ })
+        await directSizes.first().click()
+        await directSizes.last().click()
+        await expect(toon).not.toBeInViewport({ ratio: 1 })
+        const scrollStart = await panel.evaluate((el) => el.scrollTop)
+        await panel.hover({ position: { x: 20, y: 150 } })
+        await page.mouse.wheel(0, 400)
+        await expect.poll(() => panel.evaluate((el) => el.scrollTop)).toBeGreaterThan(scrollStart)
+        await expect(toon).toBeInViewport({ ratio: 1 })
+        expect(await y(page, '되돌리기')).toBe(undo03)
+        expect(await y(page, '판 확정')).toBe(commit03)
+        expect((await page.getByRole('heading', { name: '검사' }).boundingBox())!.y).toBe(checks03)
+        await directSizes.last().click()
+        await directSizes.first().click()
       }
       const cameraDraft = new StageStore<SceneDocument>(asset, SCENE_STAGES.camera)
       await button('조명').click()
@@ -349,208 +370,8 @@ async function sceneWithPlans(lib: Library) {
   return asset
 }
 
-test('3D 04/05 render from the stage screen, play by direction and cut, open a check\'s cut, then feed a pixel 01', async () => {
-  registerBuiltinMethods()
-  const temp = await mkdtemp(join(tmpdir(), 'aixel-e2e-scene-sets-'))
-  const shots = process.env.AIXEL_E2E_SHOTS
-  try {
-    const lib = await createLibrary(join(temp, 'lib'), '3D 시험')
-    await sceneWithPlans(lib)
-
-    const userData = join(temp, 'electron')
-    await mkdir(userData, { recursive: true })
-    await writeFile(join(userData, 'stage-settings.json'), JSON.stringify({ pythonPath: process.env.AIXEL_TEST_PYTHON ?? 'python3', agyDraw: false }))
-    const app = await electron.launch({
-      args: ['.', '--user-data-dir=' + userData], env: { ...process.env, AIXEL_LIBRARY: lib.root }
-    })
-    try {
-      const page = await app.firstWindow()
-      const button = (name: string) => page.getByRole('button', { name, exact: true })
-      await page.setViewportSize({ width: 1280, height: 800 })
-      await button('블록 캐릭터').click()
-      await button('단계 화면으로').click().catch(() => undefined)
-      await page.getByRole('button', { name: /렌더/ }).first().click()
-
-      const render = async (version: string, take: RegExp, takeId?: string): Promise<void> => {
-        await page.getByLabel('입력 판').selectOption({ label: version })
-        await expect(page.getByLabel('계획')).toContainText(take)
-        if (takeId) await page.getByLabel('계획').selectOption(takeId)
-        await page.getByLabel('범위').selectOption('all')
-        await page.getByLabel('까닭').fill('시험 렌더')
-        await button('렌더 실행').click()
-        await expect(button('받아들이기')).toBeEnabled({ timeout: 60_000 })
-        await button('받아들이기').click()
-        await expect(page.locator('.scene-player .pic-tag').last()).toContainText('작업본 · ', { timeout: 10_000 })
-      }
-      await expect(page.locator('.scene-player-why')).toHaveText('아직 렌더한 세트가 없습니다. 오른쪽에서 렌더를 실행해 주세요.')
-      await expect(page.locator('.scene-render-cut-why')).toHaveText('전체 렌더는 모든 방향과 컷을 그립니다.')
-      await expect(button('렌더 실행')).toBeEnabled()
-      await render('조명과 카메라 1판', /still · 정지/)
-
-      // One still set: four directions, one cut each; the bar keeps its buttons where they are.
-      const tag = page.locator('.scene-player .pic-tag').first()
-      await expect(tag).toContainText('동 e · 컷 1/1')
-      await expect(button('다음 컷')).toBeDisabled()
-      await expect(page.locator('.scene-player-why')).toHaveText('정지 세트는 컷이 하나입니다.')
-      const barY = (await page.locator('.scene-player-bar').boundingBox())!.y
-      const picBox = await page.locator('.scene-player .pic').boundingBox()
-      for (const name of ['남', '북', '서']) {
-        await button(name).click()
-        await expect(tag).toContainText(`${name} `)
-        expect((await page.locator('.scene-player-bar').boundingBox())!.y).toBe(barY)
-        expect(await page.locator('.scene-player .pic').boundingBox()).toEqual(picBox)
-      }
-      await button('1배 보기 끔').click()
-      await expect(tag).toContainText('· 1배')
-      expect(await page.locator('.scene-player .pic').boundingBox()).toEqual(picBox)
-      await button('1배 보기 켬').click()
-
-      // The head leaves the margin: pressing that check opens its direction and cut with the mark.
-      await button('서').click()
-      // U2 (27): a character's checks card is folded to a line; 펼치기 shows the rows.
-      await page.locator('.checks-folded').getByRole('button', { name: '펼치기' }).first().click()
-      await page.locator('.check-row').first().click()
-      const text = (await page.locator('.zoom-text').textContent()) ?? ''
-      expect(text).toContain('투명 여백')
-      const direction = /^(e|s|n|w) 1번째 컷/.exec(text)?.[1]
-      expect(direction).toBeTruthy()
-      await expect(tag).toContainText(` ${direction} · 컷 1/1`)
-      await expect(page.locator('.scene-player .pic-mark').first()).toBeVisible()
-      if (shots) await page.screenshot({ path: join(shots, 'scene-04-check-1280.png') })
-
-      // 03 v2 fits: render again from it and confirm 04.
-      await render('조명과 카메라 2판', /still · 정지/)
-      await expect(page.locator('.check-row .num-block')).toHaveCount(0)
-
-      // 고른 컷만 다시: refused up front for another 03 version, then one cut redrawn from the same one.
-      await page.getByLabel('범위').selectOption('cuts')
-      await page.getByLabel('입력 판').selectOption({ label: '조명과 카메라 1판' })
-      await expect(page.locator('.card .why-slot').filter({ hasText: '같은 판에서만' })).toBeVisible()
-      await page.getByLabel('입력 판').selectOption({ label: '조명과 카메라 2판' })
-      await expect(page.locator('.scene-render-cut-why')).toHaveText('이 방향에는 컷이 하나입니다.')
-      await page.locator('.scene-render-cut select').first().selectOption('s')
-      await page.getByLabel('까닭').fill('남쪽 컷만 다시')
-      await button('고른 컷 다시 렌더').click()
-      await expect(button('받아들이기')).toBeEnabled({ timeout: 60_000 })
-      await button('받아들이기').click()
-      await expect(page.locator('.check-row .num-block')).toHaveCount(0)
-      // U2 (30): the confirm button moves up into 「할 일」 when confirming is the next step.
-      const confirmNow = page.getByRole('region', { name: '할 일' }).locator('.todo-next .btn-primary')
-      await expect(confirmNow).toBeEnabled()
-      await confirmNow.click()
-      await expect(page.getByText('1판 확정 · 작업본이 확정 판과 같습니다')).toBeVisible()
-
-      const sendWhy = '3D 렌더는 픽셀이나 2D 에셋을 만들 때 시작할 그림으로 고른 뒤 그 에셋에서 게임에 보냅니다.'
-      await expect(page.getByText(sendWhy, { exact: true })).toBeVisible()
-      await expect(button('게임에 보내기')).toHaveCount(0)
-      const history = page.locator('.stage-history')
-      await expect(history.locator('ul')).toBeHidden()
-      await history.locator('summary').click()
-      await expect(history.getByRole('listitem').first()).toBeVisible()
-
-      // 05 plays the motion plan's cuts.
-      await page.getByRole('button', { name: /동작/ }).first().click()
-      await render('조명과 카메라 2판', /walk · 동작/)
-      await expect(tag).toContainText('컷 1/3 · 120ms')
-      await expect(page.getByText('동작 단계의 동작은 라이브러리에 보관하며 게임에 보내지 않습니다.', { exact: false })).toBeVisible()
-      await expect(button('게임에 보내기')).toHaveCount(0)
-      await button('다음 컷').click()
-      await expect(tag).toContainText('컷 2/3')
-      await button('재생 끔').click()
-      await expect(button('재생 켬')).toBeVisible()
-      await expect(tag).toContainText('컷 1/3', { timeout: 2_000 })
-      await button('재생 켬').click()
-      if (shots) await page.screenshot({ path: join(shots, 'scene-05-play-1280.png') })
-
-      // Compare two motion sets at 1280px. Both players keep their full controls within their own width.
-      await confirmNow.click()
-      await expect(page.getByText('1판 확정 · 작업본이 확정 판과 같습니다')).toBeVisible()
-      await render('조명과 카메라 2판', /walk-slow · 동작/, 'walk-slow')
-      await page.locator('button.ver-card').filter({ has: page.getByText('1판', { exact: true }) }).click()
-      const bars = page.locator('.scene-compare .scene-player-bar')
-      await expect(bars).toHaveCount(2)
-      await expect(button('밀어 보기')).toBeHidden()
-      await expect(bars.locator('.scene-player-dir')).toHaveCount(8)
-      for (const bar of await bars.all()) {
-        const bounds = (await bar.boundingBox())!
-        for (const control of await bar.getByRole('button').all()) {
-          const box = (await control.boundingBox())!
-          expect(box.x).toBeGreaterThanOrEqual(bounds.x)
-          expect(box.x + box.width).toBeLessThanOrEqual(bounds.x + bounds.width)
-        }
-      }
-      await bars.last().getByRole('button', { name: '다음 컷' }).click()
-      await expect(page.locator('.scene-compare .pic-tag').last()).toContainText('컷 2/3 · 180ms')
-
-      // A pixel character takes the confirmed 04 set as its design input; 01 starts from the base PNG.
-      await page.getByRole('button', { name: '라이브러리' }).first().click()
-      await openNewAsset(page)
-      // U7: the starting picture is under 「더 정하기」.
-      await page.locator('.new-more > summary').click()
-      await page.locator('#new-design-source').selectOption({ label: '블록 캐릭터 · 1판' })
-      await expect(page.getByText('시안으로 넣을 컷 · 오른쪽')).toBeVisible()
-      await page.getByLabel('요청 글', { exact: true }).fill('3D 렌더를 옮긴 블록 캐릭터')
-      await page.getByLabel(/^이름/).fill('픽셀 블록')
-      await page.getByRole('button', { name: '에셋 만들기' }).click()
-      await toStageScreen(page, '디자인')
-      await expect(page.locator('.cand')).toHaveCount(1, { timeout: 15_000 })
-      await expect(page.locator('.cand').first()).toContainText('그림 세트 「블록 캐릭터」 1판 · e · 1번째 컷')
-      if (shots) await page.screenshot({ path: join(shots, 'scene-01-pick-1280.png') })
-      await page.locator('.cand').first().click()
-      await page.getByRole('button', { name: '시안 1로 확정' }).click()
-      await toStageScreen(page, '픽셀')
-      await button('실행').click()
-      await expect(button('받아들이기')).toBeEnabled({ timeout: 180_000 })
-      await button('받아들이기').click()
-
-      // 02 at 1×: the 3D render (01 v1) beside the pixel result, as the game would show them.
-      await expect(page.locator('.strip-box', { hasText: '픽셀' })).toContainText('작업본')
-      await page.locator('.compare-more > summary').click()
-      await button('1배 나란히').click()
-      await expect(page.locator('.pic-split .pic-tag').first()).toHaveText('디자인 1판 · 1배')
-      await expect(page.locator('.pic-split .pic-tag').nth(1)).toHaveText('작업본 · 1배')
-      const sizes = await page.locator('.pic-split img').evaluateAll((imgs) => imgs.map((img) => {
-        const el = img as unknown as { width: number; height: number; naturalWidth: number; naturalHeight: number }
-        return [el.width === el.naturalWidth, el.height === el.naturalHeight]
-      }))
-      expect(sizes).toEqual([[true, true], [true, true]])
-      if (shots) await page.screenshot({ path: join(shots, 'scene-02-one-to-one-1280.png') })
-
-      // Start another pixel character from the previous 04 version's selected direction.
-      await button('라이브러리').click()
-      await button('블록 캐릭터').click()
-      await toStageScreen(page, '렌더')
-      await render('조명과 카메라 2판', /still-again · 정지/, 'still-again')
-      await confirmNow.click()
-      await expect(page.getByText('2판 확정 · 작업본이 확정 판과 같습니다')).toBeVisible()
-      await page.locator('button.ver-card').filter({ has: page.getByText('1판', { exact: true }) }).click()
-      const comparedPlayers = page.locator('.scene-compare .scene-player')
-      await expect(comparedPlayers).toHaveCount(2)
-      const previousPlayer = comparedPlayers.first()
-      await previousPlayer.getByRole('button', { name: '서', exact: true }).click()
-      await expect(previousPlayer.locator('.pic-tag')).toContainText('서 w · 컷 1/1')
-      const previousPng = (await previousPlayer.locator('.pic img').getAttribute('src'))!
-      const makeButton = '이 그림으로 픽셀 캐릭터 만들기'
-      await expect(comparedPlayers.last().getByRole('button', { name: makeButton })).toBeEnabled()
-      await previousPlayer.getByRole('button', { name: makeButton }).click()
-      await expect(page.locator('.new-more')).toHaveJSProperty('open', false)
-      await expect(page.getByAltText('고른 렌더 그림')).toHaveAttribute('src', previousPng)
-      await expect(page.locator('.new-design-preview')).toContainText('블록 캐릭터 · 1판 · 서 · 컷 1')
-      await expect(page.getByLabel('요청 글', { exact: true })).toHaveValue('')
-      await expect(button('에셋 만들기')).toBeEnabled()
-      await button('에셋 만들기').click()
-      await toStageScreen(page, '디자인')
-      await expect(page.locator('.cand').first()).toContainText('그림 세트 「블록 캐릭터」 1판 · w · 1번째 컷', { timeout: 15_000 })
-    } finally {
-      await app.close()
-    }
-  } finally {
-    await rm(temp, { recursive: true, force: true })
-  }
-})
-
-test('W74 X02 · 실제 3D 렌더의 방향·재생 컷과 검사에서 연 그림 일치', async () => {
-  test.setTimeout(120_000)
+test('W74 X02 · 실제 3D 렌더의 검사·재생 컷과 이전 판에서 새 그림 만들기', async () => {
+  test.setTimeout(180_000)
   registerBuiltinMethods()
   const fixture = await prepareTaskFixture('3D 렌더 컷 시험')
   let app: Awaited<ReturnType<typeof electron.launch>> | undefined
@@ -621,6 +442,65 @@ test('W74 X02 · 실제 3D 렌더의 방향·재생 컷과 검사에서 연 그�
       await button('재생 켬').click()
       await expect(button('재생 끔')).toBeVisible()
       expect(await position()).toEqual(origin)
+    })
+    await test.step('두 동작 판을 나란히 볼 때 각 재생 단추가 자기 줄 안에 놓임', async () => {
+      await page.getByRole('region', { name: '할 일' }).locator('.todo-next .btn-primary').click()
+      await expect(page.getByText('1판 확정 · 작업본이 확정 판과 같습니다')).toBeVisible()
+      await render(2, 'walk-slow')
+      await page.locator('button.ver-card').filter({ has: page.getByText('1판', { exact: true }) }).click()
+      const bars = page.locator('.scene-compare .scene-player-bar')
+      await expect(bars).toHaveCount(2)
+      await expect(bars.locator('.scene-player-dir')).toHaveCount(8)
+      for (const row of await bars.all()) {
+        const bounds = await row.boundingBox()
+        if (!bounds) throw new Error('재생 단추 줄이 보이지 않습니다')
+        for (const control of await row.getByRole('button').all()) {
+          const box = await control.boundingBox()
+          if (!box) throw new Error('재생 단추가 보이지 않습니다')
+          expect(box.x).toBeGreaterThanOrEqual(bounds.x)
+          expect(box.x + box.width).toBeLessThanOrEqual(bounds.x + bounds.width)
+        }
+      }
+      await bars.last().getByRole('button', { name: '다음 컷' }).click()
+      await expect(page.locator('.scene-compare .pic-tag').last()).toContainText('컷 2/3 · 180ms')
+    })
+    await test.step('렌더 2판이 있어도 비교에서 고른 1판 서쪽 컷으로 새 시안 만들기', async () => {
+      await toStageScreen(page, '렌더')
+      await render(2)
+      await page.getByLabel('범위').selectOption('cuts')
+      await page.getByLabel('입력 판').selectOption({ label: '조명과 카메라 1판' })
+      await expect(page.locator('.card .why-slot').filter({ hasText: '같은 판에서만' })).toBeVisible()
+      await page.getByLabel('입력 판').selectOption({ label: '조명과 카메라 2판' })
+      await page.locator('.scene-render-cut select').first().selectOption('s')
+      await page.getByLabel('까닭').fill('남쪽 컷만 다시')
+      await button('고른 컷 다시 렌더').click()
+      await expect(button('받아들이기')).toBeEnabled({ timeout: 60_000 })
+      await button('받아들이기').click()
+      const confirm = page.getByRole('region', { name: '할 일' }).locator('.todo-next .btn-primary')
+      await confirm.click()
+      await expect(page.getByText('1판 확정 · 작업본이 확정 판과 같습니다')).toBeVisible()
+      await render(2, 'still-again')
+      await confirm.click()
+      await expect(page.getByText('2판 확정 · 작업본이 확정 판과 같습니다')).toBeVisible()
+
+      await page.locator('button.ver-card').filter({ has: page.getByText('1판', { exact: true }) }).click()
+      const players = page.locator('.scene-compare .scene-player')
+      await expect(players).toHaveCount(2)
+      const previous = players.first()
+      await previous.getByRole('button', { name: '서', exact: true }).click()
+      await expect(previous.locator('.pic-tag')).toContainText('서 w · 컷 1/1')
+      const { document } = await new StageStore<SceneDocument>(asset, SCENE_STAGES.render).readVersion(1)
+      const picture = document.render?.pictureSet.directions.find((row) => row.id === 'w')?.frames[0]
+      if (!picture) throw new Error('렌더 1판에 서쪽 컷이 없습니다')
+      const png = await asset.blobs.get(picture.blob)
+      const src = `data:image/png;base64,${png.toString('base64')}`
+      await expect(previous.locator('.pic img')).toHaveAttribute('src', src)
+      await previous.getByRole('button', { name: '이 그림으로 픽셀 캐릭터 만들기', exact: true }).click()
+      await expect(page.getByAltText('고른 렌더 그림')).toHaveAttribute('src', src)
+      await expect(page.locator('.new-design-preview')).toContainText('블록 캐릭터 · 1판 · 서 · 컷 1')
+      await button('에셋 만들기').click()
+      await toStageScreen(page, '디자인')
+      await expect(page.locator('.cand').first()).toContainText('그림 세트 「블록 캐릭터」 1판 · w · 1번째 컷')
     })
   } finally {
     await app?.close()

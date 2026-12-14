@@ -438,6 +438,7 @@ for (const kind of ['character', 'prop'] as const) {
         const bundleDir = fixture.bundleDir(id)
         await button('라이브러리').click()
         await button('보낼 것').click()
+        if (kind === 'character') await toStageScreen(page, '손질')
         await button('게임에 보내기').click()
         const sent = button('보냄')
         await expect(sent).toBeDisabled()
@@ -458,9 +459,24 @@ for (const kind of ['character', 'prop'] as const) {
         await expect.poll(() => app.evaluate(() => (globalThis as unknown as { w74Opened: string[] }).w74Opened)).toEqual([bundleDir])
         expect(JSON.parse(await readFile(join(bundleDir, 'export.json'), 'utf8'))).toMatchObject({ name: '보낼 것', kind, exportVersion: 1, profile: { gameId: 'game-2', version: 1 } })
         await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1))
+        await page.setViewportSize({ width: 1440, height: 900 })
+        if (kind === 'character') {
+          await expect(page.locator('button.ver-card', { hasText: '1판' })).toContainText('게임에 보냄')
+        }
+        const finish = page.locator('.asset-finish')
+        await finish.locator('summary').click()
+        await finish.getByRole('checkbox', { name: '외곽선', exact: true }).check()
+        await expect(finish).toContainText('보낼 때 외곽선 설정이 지난번에 보낸 것과 다릅니다')
+        await expect(button('게임에 보내기')).toBeEnabled()
+        await button('게임에 보내기').click()
+        await expect(sent).toBeDisabled()
+        expect(JSON.parse(await readFile(join(bundleDir, 'export.json'), 'utf8'))).toMatchObject({
+          exportVersion: 2, finish: { outline: { neighbors: 4, color: 'auto' } }
+        })
+        expect(await stage.listVersions()).toEqual([1])
         await page.setViewportSize({ width: 850, height: 900 })
         await button('라이브러리').click()
-        await expect(page.locator('tr.asset-row', { hasText: '보낼 것' })).toContainText('1번째 보냄')
+        await expect(page.locator('tr.asset-row', { hasText: '보낼 것' })).toContainText('2번째 보냄')
         await button('다른 라이브러리 열기').click()
         await expect(page.getByRole('heading', { name: '다른 라이브러리' })).toBeVisible()
         await page.getByRole('tab', { name: '내보내기' }).click()

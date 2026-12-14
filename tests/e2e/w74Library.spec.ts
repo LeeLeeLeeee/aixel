@@ -219,7 +219,7 @@ test('L05 그림 도구 없는 Python 안내에서 설정을 복원하고 원본
     const python = process.env.AIXEL_TEST_PYTHON
     if (!python) throw new Error('AIXEL_TEST_PYTHON에 Pillow와 NumPy가 있는 Python 경로가 필요합니다')
     await fixture.run(async (page) => {
-      const notice = button(page, /그림 도구\(Pillow, NumPy\)가 있는 Python이 필요합니다/)
+      const notice = button(page, 'Python 도구 필요 · 설정 열기')
       await expect(notice).toBeVisible({ timeout: 15_000 })
       await notice.click()
       const dialog = page.getByRole('dialog', { name: '설정' })

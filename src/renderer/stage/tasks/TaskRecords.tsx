@@ -3,7 +3,7 @@ import type { StageView } from '../../../shared/stages'
 import type { RunView } from '../../../shared/runs'
 import { recordWho, refText, taskRecordRows } from '../stageModel'
 import { innerStageName, TASK_NAMES } from '../words'
-import { formatDay } from './TaskPieces'
+import { formatDay, versionSource } from './TaskPieces'
 
 /**
  * 「안에 남은 기록」: the stages inside the task, at the versions the shown representative version really used, or
@@ -39,7 +39,9 @@ export function TaskRecords({ task, stages, runs, labels, shown, viewing, onView
             <tr key={`${row.stageId}/${row.version ?? 'draft'}`}>
               <th scope="row">{innerStageName(row.stageId, labels.get(row.stageId) ?? row.stageId)}</th>
               <td>{row.version === null ? `작업본${row.changedCells ? ` · 고친 칸 ${row.changedCells.toLocaleString()}개` : ''}` : `${row.version}판`}</td>
-              <td>{refText(row.from, labels) ?? '처음'}</td>
+              <td>{row.version !== null && row.version > 1 && row.inputs?.length === 0
+                ? versionSource({ version: row.version, inputs: row.inputs }, labels)
+                : refText(row.from, labels) ?? '처음'}</td>
               <td>{row.version === null ? '지금 작업본 · 확정 전' : recordWho(row, runs, formatDay)}</td>
               <td>
                 <button type="button" className="btn" disabled={!row.preview} onClick={() => onView(row.stageId, row.version, row.preview)}>이 그림 보기</button>

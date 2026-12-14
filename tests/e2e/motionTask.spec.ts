@@ -28,7 +28,7 @@ const worker = { type: 'cli', choice: { tool: 'codex', account: null, model: nul
 type Fixture = Awaited<ReturnType<typeof prepareTaskFixture>>
 type MotionCase = { page: Page; fixture: Fixture; ai: Awaited<ReturnType<typeof prepareFakeAi>>; stage: StageStore<PixelDocument> }
 
-async function seedPlainMotion(fixture: Fixture, count: number) {
+async function seedPlainMotion(fixture: Fixture, count: number, built: boolean) {
   const { library } = fixture
   const png = join(library.root, 'reference.png')
   const image = blankImage(32, 32)
@@ -43,17 +43,18 @@ async function seedPlainMotion(fixture: Fixture, count: number) {
   const motion = { ...target, stageId }
   const settings = await readMotion(stage)
   await saveMotionPlan(motion, { kind: 'hold', rows: settings.plan.rows.map((row, index) => ({ ...row, pose: `자세 ${index + 1}` })) })
+  if (!built) return stage
   const prepared = await prepareMotionRun({ target: motion, task: { kind: 'stage' }, worker: { type: 'app', job: 'script', name: '한 장 움직이기' }, seenDraftHash: null }, { resourceRoot: process.cwd(), pythonPath })
   const { document } = await runHoldMotion(prepared, join(library.root, 'hold'), {})
   await acceptMotion(prepared, document, 'initial-hold')
   return stage
 }
 
-async function motionCase(name: string, count: number, run: (data: MotionCase) => Promise<void>, tool: 'codex' | 'claude' = 'codex') {
+async function motionCase(name: string, count: number, run: (data: MotionCase) => Promise<void>, { tool = 'codex', built = true }: { tool?: 'codex' | 'claude'; built?: boolean } = {}) {
   registerBuiltinMethods()
   const fixture = await prepareTaskFixture(name)
   try {
-    const stage = await seedPlainMotion(fixture, count)
+    const stage = await seedPlainMotion(fixture, count, built)
     const ai = await prepareFakeAi(dirname(fixture.library.root))
     const userData = join(dirname(fixture.library.root), 'user')
     await mkdir(userData)
@@ -125,6 +126,81 @@ for (const action of ['계획 저장', '계획 승인하고 컷 만들기']) {
   })
 }
 
+test('M02 한 장 움직이기에서 컷의 행을 끌고 바닥에서 멈춘 뒤 제자리로 돌린다', () =>
+  motionCase('컷 행 옮기기', 3, async ({ page }) => {
+    const hold = page.getByRole('group', { name: '컷 옮기기' })
+    await hold.getByRole('group', { name: '맞출 컷' }).getByRole('button', { name: '컷 2' }).click()
+    const pad = hold.getByLabel('컷 2 옮기기 그림')
+    await pad.focus()
+    await page.keyboard.press('ArrowUp')
+    await page.keyboard.press('ArrowUp')
+    const padBox = await pad.boundingBox()
+    if (!padBox) throw new Error('no pad')
+    const zoom = Number(await pad.getAttribute('data-zoom'))
+    const last = Number(await pad.getAttribute('data-last'))
+    const lineX = padBox.x + padBox.width / 2
+    await page.mouse.move(lineX, padBox.y + (last + 1) * zoom)
+    await page.mouse.down()
+    await page.mouse.move(lineX, padBox.y + 17 * zoom, { steps: 4 })
+    await page.mouse.up()
+    await expect(page.locator('.motion-plan tbody tr').nth(1)).toContainText('위 2칸 · 0행부터 16행까지')
+    // M15c 리뷰 2: with cut 3 moved down, the 아래 행 line stops before the moved rows would cover the floor, and one
+    // press takes the whole drag back.
+    await hold.getByRole('group', { name: '맞출 컷' }).getByRole('button', { name: '컷 3' }).click()
+    const pad3 = hold.getByLabel('컷 3 옮기기 그림')
+    await pad3.focus()
+    await page.keyboard.press('ArrowDown')
+    await page.keyboard.press('ArrowDown')
+    const floor = Number(await pad3.getAttribute('data-floor'))
+    const last3 = Number(await pad3.getAttribute('data-last'))
+    await page.mouse.move(lineX, padBox.y + (last3 + 1) * zoom)
+    await page.mouse.down()
+    await page.mouse.move(lineX, padBox.y + floor * zoom, { steps: 6 })
+    await page.mouse.up()
+    await expect(hold.locator('.why-slot')).toHaveText('이 행까지 옮기면 바닥 줄을 덮어 여기서 멈춥니다')
+    const stopped = Number(await pad3.getAttribute('data-last'))
+    expect(stopped).toBeGreaterThan(last3)
+    expect(stopped).toBeLessThan(floor - 1)
+    // An arrow move after the drag is not taken back with it: the button waits until the cut is as the drag left it.
+    const undoDrag = hold.getByRole('button', { name: '방금 끌기 되돌리기' })
+    await expect(undoDrag).toBeEnabled()
+    await pad3.focus()
+    await page.keyboard.press('ArrowLeft')
+    await expect(undoDrag).toBeDisabled()
+    await page.keyboard.press('ArrowRight')
+    await expect(undoDrag).toBeEnabled()
+    await undoDrag.click()
+    await expect(page.locator('.motion-plan tbody tr').nth(2)).toContainText('아래 2칸 · 0행부터 허리까지(기본)')
+    await hold.getByRole('button', { name: '제자리로' }).click()
+    await expect(page.locator('.motion-plan tbody tr').nth(2)).toContainText('그대로 · 0행부터 허리까지(기본)')
+  }, { built: false }))
+
+test('M06b 처음 만든 컷을 버린 뒤 같은 계획을 다시 승인해 받는다', () =>
+  motionCase('첫 동작 받기', 2, async ({ page, stage }) => {
+    const button = (name: string) => page.getByRole('button', { name, exact: true })
+    const approve = button('계획 승인하고 컷 만들기')
+    const accept = button('받아들이기')
+    const discard = button('버리기')
+    await approve.click()
+    await expect(accept).toBeEnabled({ timeout: 30_000 })
+    await discard.click()
+    await expect(accept).toHaveCount(0)
+    await expect(discard).toHaveCount(0)
+    expect(await stage.hasDraft()).toBe(false)
+    await expect(approve).toBeEnabled()
+    await approve.click()
+    await expect(accept).toBeEnabled({ timeout: 30_000 })
+    await accept.click()
+    await expect(accept).toHaveCount(0)
+    await expect.poll(async () => (await stage.readDraft()).document.frames.length).toBe(2)
+    const { document } = await stage.readDraft()
+    const body = document.layers.find((layer) => layer.kind === 'pixel')!
+    for (const frame of document.frames) {
+      const grid = await layerGrid(document, { blobs: stage.asset.blobs }, body, frame.id)
+      expect(grid.cells).toContain(SKIN)
+    }
+  }, { built: false }))
+
 async function runCells({ page, fixture, ai, stage }: MotionCase, conflict: boolean, frameIndex = 0) {
   const { document } = await stage.readDraft()
   const layer = document.layers.find((item) => item.kind === 'pixel')!
@@ -167,6 +243,8 @@ for (const [choice, expected] of [['모두 내 것', PALE], ['모두 AI 것', BL
   test(`M06a 2번 컷을 보면서 1번 컷의 겹친 두 칸에 ${choice}을 저장한다`, async () => {
     await motionCase('겹친 칸 고르기', 2, async (data) => {
       const { result, cells, colors, others } = await runCells(data, true)
+      const accept = result.getByRole('button', { name: '받아들이기', exact: true })
+      await expect(accept).toBeDisabled()
       const otherBefore = await others()
       const preview = data.page.getByRole('region', { name: '동작 미리보기' })
       const jump = data.page.getByRole('button', { name: '1번 컷 보기' })
@@ -177,7 +255,8 @@ for (const [choice, expected] of [['모두 내 것', PALE], ['모두 AI 것', BL
       await expect(preview.getByRole('button', { name: '컷 1 보기' })).toHaveAttribute('aria-pressed', 'true')
       for (const { x, y } of cells) await expect(result.getByText(new RegExp(`\\(${x}, ?${y}\\)`))).toBeVisible()
       await result.getByRole('button', { name: choice }).click()
-      await result.getByRole('button', { name: '받아들이기' }).click()
+      await expect(accept).toBeEnabled()
+      await accept.click()
       await expect(result).toHaveCount(0)
       expect(await colors()).toEqual([expected, expected])
       expect(await others()).toEqual(otherBefore)
@@ -221,5 +300,5 @@ test('M13 Claude 그림 검토를 받고 입력 판과 여섯 컷을 1판으로 
     await confirm.click()
     await expect.poll(() => stage.latestVersion()).toMatchObject({ version: 1, documentHash: hash, inputs: [source] })
     expect((await stage.latestVersion())?.document.frames).toHaveLength(6)
-  }, 'claude')
+  }, { tool: 'claude' })
 })
