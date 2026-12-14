@@ -12,6 +12,7 @@ import { cellsCanvas } from './paint'
 
 const THUMB_W = 64
 const THUMB_H = 52
+const CUT_W = 104
 /** M15c: dragging a cut's right end by one pixel changes its time by this much, before the 10ms step. */
 const DRAG_MS_PER_PX = 5
 
@@ -163,7 +164,7 @@ export function Timeline({ view, checked, onChecked, act, onNote, onRedoCuts, ai
       <div className="ed-tl-strip">
         <div className="ed-tl-tags">
           {tagGroups(view.tags).map((group) => (
-            <div key={group.tags[0].name} className="ed-tl-tagrow" style={{ left: group.fromIndex * (THUMB_W + 4), width: (group.toIndex - group.fromIndex + 1) * (THUMB_W + 4) - 4 }}>
+            <div key={group.tags[0].name} className="ed-tl-tagrow" style={{ left: group.fromIndex * (CUT_W + 4), width: (group.toIndex - group.fromIndex + 1) * (CUT_W + 4) - 4 }}>
               {group.tags.map((tag) => (
                 <button
                   key={tag.name}
@@ -328,23 +329,24 @@ function Cut(props: {
     setText(String(frame.durationMs))
   }
   return (
-    <div className="ed-tl-cutbox" ref={box}>
+    <div className="ed-tl-cutbox" ref={box} style={{ width: CUT_W }}>
       <button
         type="button"
         className="ed-tl-thumb"
         aria-pressed={editing}
         aria-label={`컷 ${n}${editing ? ' · 편집 중' : ''}${frame.rigOrderChanged ? ' · 순서 바꿈' : ''}${props.ai ? ' · AI가 고치는 중' : ''}${props.drawn ? ` · ${drawnCutWords(props.drawn)}` : ''}`}
-        style={{ background: editing ? '#404040' : '#171717' }}
         onClick={props.onSelect}
       >
-        <span className="ed-tl-n" style={{ color: editing ? '#ffffff' : '#a3a3a3' }}>
+        <span className="ed-tl-n">
           {n}
           {frame.rigOrderChanged ? ' · 순서 바꿈' : ''}
           {props.ai ? ' AI' : ''}
         </span>
         <canvas ref={ref} />
       </button>
-      <input type="checkbox" className="ed-tl-check" aria-label={`컷 ${n} 고르기`} checked={props.checked} onChange={props.onCheck} />
+      <label className="ed-tl-check-target">
+        <input type="checkbox" className="ed-tl-check" aria-label={`컷 ${n} 고르기`} checked={props.checked} onChange={props.onCheck} />
+      </label>
       {props.drawn ? (
         // W71 4-2: a fixed box of up to three lines, so the words changing never moves the cuts or the buttons.
         <span className={`ed-tl-chip ed-tl-chip-${props.drawn.state}`} title={drawnCutWords(props.drawn)}>
