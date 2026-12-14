@@ -35,6 +35,7 @@ import { heldArmOf, saveHeldArm } from './heldArm'
 import { readMotionDrafts } from './motionDraft'
 import { rigLayer } from './rigStages'
 import { weaponBoneOf } from '../methods/pixel/modelPose'
+import { makeShortShape } from './shortShapes'
 import { graphLock } from './state'
 
 type PythonOptions = { resourceRoot: string; pythonPath?: string }
@@ -289,8 +290,16 @@ export async function tryCut(target: AssetTarget, request: { doc: MotionDoc; cut
   const document = pixelDocument(setup.width, setup.height, setup.palette)
   document.frames = [{ id: cut.id, durationMs: cut.ms }]
   const layer = setup.layers.find((item) => item.kind === 'rig-part' && 'skeleton' in item && item.skeleton)
-  if (!layer || layer.kind !== 'rig-part') throw new Error('부위에 확정한 뼈대와 부위 그림이 없습니다')
-  document.layers = [{ ...structuredClone(layer), frames: {}, poses: {} }]
+  if (!layer || layer.kind !== 'rig-part' || !layer.skeleton) throw new Error('부위에 확정한 뼈대와 부위 그림이 없습니다')
+  const previewLayer = { ...structuredClone(layer), frames: {}, poses: {} }
+  const shapeContext = { fit, motion: one, skeleton: layer.skeleton, width: setup.width, height: setup.height }
+  for (const group of made.shapes) {
+    if (!group.wheel) continue
+    const shape = await makeShortShape(asset, shapeContext, previewLayer, group)
+    previewLayer.shapes.push(shape)
+    made.plan.rig.poses[0].attach[group.part] = shape.id
+  }
+  document.layers = [previewLayer]
   document.ramps = setup.ramps
   document.tags = [{ name: doc.name, from: cut.id, to: cut.id, direction: 'forward', repeat: 1 }]
   const folder = await mkdtemp(join(tmpdir(), 'aixel-try-cut-'))

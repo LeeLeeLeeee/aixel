@@ -342,15 +342,15 @@ export function withDefaultMotionBuild<T>(lib: Library, id: string, work: () => 
 }
 
 /**
- * W60m (audit-w60k 하 2): a confirmed library motion of the same template whose newest 판 is this very motion (its name
- * aside), so building a 기본 동작 again points at it instead of saving one more copy (「공격 2」, 「공격 3」).
+ * Find a confirmed 판 of the same motion (its name aside), even if later edits were confirmed, so building a 기본 동작
+ * again points at its existing 판.
  */
 export async function sameLibraryMotion(lib: Library, base: string, document: MotionDoc): Promise<{ id: string; version: number } | null> {
   for (const id of (await ids(lib, 'motion')).filter((other) => other.startsWith(`${base}-`)).sort()) {
-    const version = (await libraryVersions(lib, 'motion', id)).at(-1)
-    if (version === undefined) continue
-    const saved = await readLibraryVersion(lib, 'motion', id, version) as MotionDoc
-    if (hashJson(parseLibraryDoc({ ...document, name: saved.name }, '새 동작')) === hashJson(saved)) return { id, version }
+    for (const version of (await libraryVersions(lib, 'motion', id)).reverse()) {
+      const saved = await readLibraryVersion(lib, 'motion', id, version) as MotionDoc
+      if (hashJson(parseLibraryDoc({ ...document, name: saved.name }, '새 동작')) === hashJson(saved)) return { id, version }
+    }
   }
   return null
 }
