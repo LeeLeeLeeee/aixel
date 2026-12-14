@@ -20,6 +20,10 @@ const openedLibrary = new AsyncLocalStorage<string>()
 let lastOpened: string | null = null
 setBodyPlanScope(() => openedLibrary.getStore() ?? lastOpened)
 
+export function withLibraryScope<T>(root: string, run: () => T): T {
+  return openedLibrary.run(root, run)
+}
+
 export const LIBRARY_SCHEMA_VERSION = 1
 
 /** `library.json`: the library's fixed ID and format version. */

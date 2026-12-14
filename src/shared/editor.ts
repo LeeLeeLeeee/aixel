@@ -166,6 +166,7 @@ export interface EditorRigPart {
 export interface EditorRigJoint {
   kind: 'pivot' | 'end' | 'tip'
   name: string
+  label: string
   x: number
   y: number
   /** U5: the bone whose pivot this point is joined to by a bone line (a pivot's parent, a chain's last bone, a tip's

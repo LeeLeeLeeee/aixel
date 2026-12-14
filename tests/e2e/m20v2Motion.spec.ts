@@ -28,7 +28,7 @@ const shot = async (page: Page, name: string): Promise<void> => {
 
 const RAW = "FileNotFoundError: [Errno 2] No such file or directory: '/private/tmp/aixel-test/work/out/candidate-1.png'"
 
-async function riglessMotionCase(check: '전체' | '단계' | '실패') {
+async function riglessMotionCase(check: '단계' | '실패') {
   registerBuiltinMethods()
   const temp = await mkdtemp(join(tmpdir(), 'aixel-m20v2-'))
   try {
@@ -67,13 +67,12 @@ async function riglessMotionCase(check: '전체' | '단계' | '실패') {
       const ownBox = await page.getByRole('form', { name: '동작 직접 설계하기' }).boundingBox()
       expect(baseBox && ownBox && baseBox.y < ownBox.y).toBe(true)
       await shot(page, '6-no-rig')
-      if (check !== '실패') {
+      if (check === '단계') {
         await base.getByRole('button', { name: '손질 단계로 가기' }).click()
         await expect(page.getByRole('button', { name: '모형 단계 더하기' })).toBeVisible()
         await expect(page.getByRole('button', { name: /부위 리그 더하기/ })).toBeVisible()
         await shot(page, '6-touch')
-        if (check === '단계') return
-        await page.getByRole('button', { name: '동작', exact: true }).click()
+        return
       }
 
       // 8: a 자세 left empty is named by the app; the orange button shows without scrolling.
@@ -138,7 +137,6 @@ async function riglessMotionCase(check: '전체' | '단계' | '실패') {
   }
 }
 
-test('M20 V2: 리그 없는 캐릭터의 동작 화면, 빈 자세 칸, 접힌 오류 원문과 밀린 일', () => riglessMotionCase('전체'))
 test('M14 리그 없는 동작에서 손질 단계의 모형과 부위 리그 추가로 간다', () => riglessMotionCase('단계'))
 test('M14 빈 자세 안내와 접힌 오류를 보고 밀린 일의 같은 요청을 다시 보낸다', () => riglessMotionCase('실패'))
 

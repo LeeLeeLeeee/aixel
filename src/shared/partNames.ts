@@ -105,11 +105,11 @@ const END_WORDS = new Map(Object.entries({ arm: '손목', leg: '발목', fl: '�
  * U5: the name of a joint point in the 관절 단계 (pivot of a bone, end of a two-bone chain, tip of a bone):
  * `pivot leg_l_lo` → 왼 무릎, `end arm_l` → 왼 손목, `tip head` → 머리 끝. Unknown bones say whose joint it is.
  */
-export function jointLabel(kind: 'pivot' | 'end' | 'tip', name: string): string {
+export function jointLabel(kind: 'pivot' | 'end' | 'tip', name: string, modelPartLabel?: string): string {
   const { side, stem, numbers } = split(name)
   const word = kind === 'pivot' ? PIVOT_WORDS.get(stem) : kind === 'end' ? END_WORDS.get(stem) : undefined
   if (word !== undefined && !numbers) return `${side}${word}`
-  return `${partLabel(name)} ${kind === 'pivot' ? '뿌리' : '끝'}`
+  return `${modelPartLabel ?? partLabel(name)} ${kind === 'pivot' ? '뿌리' : '끝'}`
 }
 
 /** U5: part ids in a check's words written as part names (`arm_l_lo (29, 37)` → `왼 아래팔 (29, 37)`); other words stay. */

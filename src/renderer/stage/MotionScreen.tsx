@@ -1038,7 +1038,6 @@ function MotionDetail({
           {waiting && (!painted || result?.afterPreview) ? (
             <section className="motion-card motion-result">
               <h2>{painted ? '고른 컷 비교' : '실행 결과'}</h2>
-              {receipt ? <DrawingReceiptLine frames={view.frames} receipt={receipt} /> : null}
               {result?.afterPreview ? (
                 <div className="motion-pictures">
                   {result.beforePreview && view.draftHash
@@ -1053,6 +1052,7 @@ function MotionDetail({
                 <button type="button" className="btn" disabled={busy || !result} onClick={() => void act(() => decide('cells'))}>받아들이기</button>
                 <button type="button" className="btn" disabled={busy} onClick={() => void act(() => decide('discard'))}>버리기</button>
               </div> : null}
+              {receipt ? <DrawingReceiptLine frames={view.frames} receipt={receipt} /> : null}
             </section>
           ) : null}
         </div>

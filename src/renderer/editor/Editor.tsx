@@ -18,7 +18,6 @@ import {
   type Rect
 } from '../../core/methods/pixel/tools'
 import type { EditorAction, EditorLayer, EditorResult, EditorRig, EditorTarget, EditorView } from '../../shared/editor'
-import { jointLabel } from '../../core/methods/pixel/rigNames'
 import { DitherPanel } from './DitherDialog'
 import { FinishPanel, type EffectPreview } from './FinishDialog'
 import { RigPanel } from './RigPanel'
@@ -999,7 +998,7 @@ export function Editor({
         const drag = jointDrag && jointDrag.kind === j.kind && jointDrag.name === j.name ? jointDrag : null
         const at = drag ?? j
         const strong = jointDrag ? drag !== null : j.kind === 'pivot' && j.name === focusedJointId
-        return { x: at.x, y: at.y, strong, label: strong ? `${jointLabel(j.kind, j.name)} (${at.x}, ${at.y})` : null }
+        return { x: at.x, y: at.y, strong, label: strong ? `${j.label} (${at.x}, ${at.y})` : null }
       })
     }
     if (rig.stage !== 'parts') return []

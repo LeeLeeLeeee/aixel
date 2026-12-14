@@ -1,5 +1,4 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { jointLabel } from '../../core/methods/pixel/rigNames'
 import type { EditorAction, EditorRig, EditorRigJoint, EditorRigPart } from '../../shared/editor'
 import { canvasPoint } from './Canvas'
 import { cellsCanvas } from './paint'
@@ -206,7 +205,7 @@ export function JointBones(props: { joints: EditorRigJoint[]; drag: { kind: Edit
   return (
     <div ref={ref} className="ed-joint-bones">
       <svg width={props.width * zoom} height={props.height * zoom} aria-hidden="true">{lines}</svg>
-      {shown && at ? <span className="ed-joint-name" role="status" style={{ left: at.x + 10, top: at.y - 22 }}>{jointLabel(shown.kind, shown.name)}</span> : null}
+      {shown && at ? <span className="ed-joint-name" role="status" style={{ left: at.x + 10, top: at.y - 22 }}>{shown.label}</span> : null}
     </div>
   )
 }

@@ -76,8 +76,8 @@ async function picture(path: string, colour: string): Promise<void> {
   await writeFile(path, encodePng(image))
 }
 
-/** A picture at 04 confirmed as v1, with `cuts` cuts; `differ` leaves a draft that is not v1. */
-async function confirmedPicture(lib: Library, temp: string, name: string, { cuts = 1, differ = false } = {}): Promise<string> {
+/** A picture at 04 confirmed as v1, with `cuts` cuts. */
+async function confirmedPicture(lib: Library, temp: string, name: string, { cuts = 1 } = {}): Promise<string> {
   const png = join(temp, `${name}.png`)
   await picture(png, RED)
   const { assetId } = await importPicture(lib, png, { name, palette: [DARK, RED] })
@@ -92,8 +92,6 @@ async function confirmedPicture(lib: Library, temp: string, name: string, { cuts
   if (!cel) throw new Error('no picture')
   for (let i = 1; i < cuts; i++) await save(`${i + 1}컷`, (doc) => addFrame(doc, { durationMs: 100, cels: { [layerId]: { image: cel.image, x: cel.x, y: cel.y } } }).changes)
   await stage.commitVersion('human')
-  // W66 U18: the stage compares the cut it shows (the first), so the moved cut goes first to make a picture that differs.
-  if (differ) await save('한 칸', (doc) => addFrame(doc, { at: 0, durationMs: 100, cels: { [layerId]: { image: cel.image, x: cel.x + 1, y: cel.y } } }).changes)
   return assetId
 }
 
@@ -144,55 +142,6 @@ test('M47 5: 몸 틀을 고를 때와 몸 틀 카드에 틀마다 작은 그림'
     await page.getByRole('tab', { name: '몸 틀', exact: true }).click()
     await expect(page.locator('.mannequin-plan-row canvas.body-thumb')).toHaveCount(4)
     expect(await painted(page, '.mannequin-plan-row canvas[data-plan^="humanoid@"]')).toBeGreaterThan(20)
-  })
-})
-
-test('M47 3: 단계 화면은 지금 그림 하나로 열리고 비교는 고를 때만, 확정 판과 같으면 「같음」', async () => {
-  await withApp('compare', async (lib, temp) => {
-    await confirmedPicture(lib, temp, '같은 판')
-    await confirmedPicture(lib, temp, '다른 판', { differ: true })
-  }, async (page) => {
-    // A draft that differs from v1 opens on the draft alone; the slide line comes when asked for, and goes.
-    await button(page, '다른 판').click()
-    await expect(page.locator('.pic-area')).toBeVisible()
-    const wipe = button(page, '밀어 보기')
-    const version = page.locator('button.ver-card').filter({ hasText: '1판' })
-    await expect(page.locator('.pic-line')).toHaveCount(0)
-    await expect(wipe).toHaveAttribute('aria-pressed', 'false')
-    await expect(version).toHaveAttribute('aria-pressed', 'false')
-    await expect(version).not.toContainText('비교 중')
-    await expect(button(page, '지금 그림')).toHaveCount(0)
-    await wipe.click()
-    await expect(page.locator('.pic-line')).toBeVisible()
-    await expect(wipe).toHaveAttribute('aria-pressed', 'true')
-    await expect(version).toContainText('비교 중')
-    await wipe.click()
-    await expect(page.locator('.pic-line')).toHaveCount(0)
-    await expect(version).toHaveAttribute('aria-pressed', 'false')
-    await expect(version).not.toContainText('비교 중')
-    await button(page, '라이브러리').click()
-    // Right after confirming (the draft is v1): no line, and 「같음」 in words. W66 U18: with nothing to compare the
-    // compare controls keep their space, hidden.
-    await button(page, '같은 판').click()
-    await expect(page.locator('.pic-area')).toBeVisible()
-    await expect(page.locator('.pic-line')).toHaveCount(0)
-    await expect(page.locator('.pic-bar [aria-label="비교 방식"]')).toHaveCSS('visibility', 'hidden')
-    await expect(button(page, '어두운')).toBeVisible()
-    await expect(page.getByText('1판과 같음 · 비교할 차이 없음')).toBeVisible()
-    await expect(page.locator('.pic-line')).toHaveCount(0)
-  })
-})
-
-test('M47 2: 게임에 보낸 뒤 「보냄」과 「폴더 열기」가 한 줄', async () => {
-  await withApp('send', async (lib, temp) => { await confirmedPicture(lib, temp, '같은 판') }, async (page) => {
-    await button(page, '같은 판').click()
-    await button(page, '게임에 보내기').click()
-    const sent = button(page, '보냄')
-    await expect(sent).toBeDisabled({ timeout: 15_000 })
-    const folder = page.locator('.todo-next').getByRole('button', { name: '폴더 열기', exact: true })
-    const [a, b] = [await sent.boundingBox(), await folder.boundingBox()]
-    expect(Math.abs(a!.y + a!.height / 2 - (b!.y + b!.height / 2))).toBeLessThan(4)
-    expect(await page.locator('.todo-next .btn-primary').count()).toBeLessThanOrEqual(1)
   })
 })
 
