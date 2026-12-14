@@ -1,6 +1,8 @@
 import { rename, rm } from 'node:fs/promises'
 import { join } from 'node:path'
-import type { AssetHandle } from '../asset'
+import { openAsset, type AssetHandle } from '../asset'
+import type { PixelDocument } from '../methods/pixel/document'
+import { MANNEQUIN_STAGE } from '../../shared/mannequin'
 import { exists, readJson, writeJsonAtomic } from '../fsx'
 import { hashJson } from '../hash'
 import { asRecord } from '../json'
@@ -22,7 +24,7 @@ export interface TaskStageDraft {
 interface CommitFile { path: string; hash: string }
 interface DraftAlignment { stageId: string; createdAt: string; before: string; origin: DraftOrigin }
 interface Journal { schemaVersion: 1; files: CommitFile[]; end: string; alignments: DraftAlignment[] }
-interface CommitHooks {
+export interface CommitHooks {
   checkpoint?: (point: 'prepared' | 'verified' | 'journal' | 'published', file?: string) => Promise<void>
 }
 
@@ -67,6 +69,15 @@ async function finishCommit(asset: AssetHandle, journal: Journal): Promise<void>
     if (!await stage.hasDraft()) continue
     const draft = await stage.readDraft()
     if (draft.createdAt === createdAt && hashJson(draft.origin ?? null) === before) await stage.alignOriginInLock(draft, origin)
+  }
+  const modelFile = journal.files.find(({ path }) => path.startsWith(`stages/${MANNEQUIN_STAGE}/`))
+  if (modelFile) {
+    const version = Number(modelFile.path.match(/v(\d+)\.json$/)?.[1])
+    const model = await new StageStore<PixelDocument>(asset, MANNEQUIN_STAGE).readVersion(version)
+    const current = await openAsset(asset.lib, asset.meta.assetId)
+    const { saveConfirmedModelSettings } = await import('./state')
+    await saveConfirmedModelSettings(current, model.document)
+    asset.meta.bodyPlan = current.meta.bodyPlan
   }
   await rm(journalPath(asset.dir))
 }

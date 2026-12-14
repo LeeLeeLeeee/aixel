@@ -93,7 +93,8 @@ export interface StageScreenProps {
   onCreateFromRender: (source: { version: InputVersionRef; set: SceneSetView; cut: SceneCutKey }) => void
   onStage: (stageId: string, note?: string, todoFocus?: TodoFocus) => void
   /** Opens the editor on a stage's draft: 04 손질, 04 프레임 and 06 자세 of the M6a kinds, or 05–07 of a rig character (04 until they have one). */
-  onEditor: (stageId: string, method: string, note?: string, hiddenPartId?: string | null) => void
+  /** `fromTask`: opened from 자세 확인, so the 모형 editor goes back there instead of confirming the 모형 alone. */
+  onEditor: (stageId: string, method: string, note?: string, hiddenPartId?: string | null, fromTask?: boolean) => void
   onMotions: () => void
   /** M12d: opens the 몸 틀 drafted from this character's 06 (「몸 틀 열기」), coming back to this stage. */
   onOpenBody: (id: string, stageId: string) => void
@@ -147,8 +148,8 @@ function useGameInfo(root: string, assetId: string, key: string): { info: AssetG
 }
 
 /**
- * W74: a pixel character's 디자인 고르기 and 픽셀 손질 open the task screen; everything else (other kinds, 과도기
- * graphs, 자세 확인 in 1차, a stage asked for as 「단계 화면」) opens the stage screen as before. If the tasks cannot be
+ * W74: a pixel character's 디자인 고르기, 픽셀 손질 and 자세 확인 open the task screen; everything else (other kinds,
+ * 과도기 graphs, directions and motions, a stage asked for as 「단계 화면」) opens the stage screen as before. If the tasks cannot be
  * read the stage screen opens, saying why.
  */
 export function StageScreen(props: StageScreenProps): React.JSX.Element {

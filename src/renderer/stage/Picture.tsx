@@ -179,7 +179,7 @@ function CellMarks({ spans, size: { width, height }, scale, outline, location }:
   return <canvas ref={ref} className="pic-cell-marks px" width={displayWidth} height={displayHeight} aria-hidden="true" />
 }
 
-function MarkBox({ mark, size, scale }: { mark: Mark; size: PictureSize; scale: number }): React.JSX.Element {
+export function MarkBox({ mark, size, scale }: { mark: Mark; size: PictureSize; scale: number }): React.JSX.Element {
   const width = Math.max(6, (mark.width ?? 1) * scale)
   const height = Math.max(6, (mark.height ?? 1) * scale)
   const left = (mark.cell.x + (mark.width ?? 1) / 2) * scale - width / 2

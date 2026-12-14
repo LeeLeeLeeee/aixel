@@ -1,3 +1,4 @@
+import { activePoseInputs, resolveStageSource, samePoseInput } from './taskInputs'
 import { pixelTaskRunHash } from './taskCleanup'
 import { execFile } from 'node:child_process'
 import { openBodyPlan, startBodyPlan } from '../bodyPlanLibrary'
@@ -30,7 +31,7 @@ import { asArray, asRecord, asString } from '../json'
 import { parsePixelDocument, type PixelDocument } from '../methods/pixel/document'
 import { BODY_KINDS, currentCutCleanup, cutCleanupSource, renderFrame } from '../methods/pixel/render'
 import { blankImage, decodePng, encodePng, isHexColor, pixelAt, setPixel, type Rgba } from '../png'
-import { documentHash, StageStore, StaleStageDraftError, type DraftOrigin, type InputRef } from '../stage'
+import { documentHash, StageStore, StaleStageDraftError, type DraftOrigin, type InputRef, type PoseDraftInputs } from '../stage'
 import { CLEAN, DESIGN, directionsModelWhy, isDirectionParts, JOINTS, PARTS, PIXEL, TOUCH, readCharacterSpec, stageContext, writeCharacterSpec, type CharacterSpec, type StageContext } from './character'
 import { directionInputChange, runDirectionParts } from './directionParts'
 import { runTileFinishing } from './tileFinish'
@@ -65,6 +66,7 @@ export interface PreparedStageRun {
   inputs: InputRef[]
   latestAtStart: InputRef[]
   pixelSelectionHash?: string
+  pose?: { source: PoseDraftInputs; latestTouch: InputRef }
   spec: CharacterSpec
   prompt: string
   resourceRoot: string
@@ -166,8 +168,8 @@ export async function prepareStageRun(request: RunStartRequest, options: Prepare
     const draft = await readDraft(ctx)
     const redo = task.kind === 'redo' ? task.redo : null
     const pixelSelectionHash = redo?.kind === 'painted' && draft ? await pixelTaskRunHash(ctx, draft) : null
-    const { inputs, latestAtStart } = pixelSelectionHash
-      ? { inputs: draft?.origin?.inputs ?? [], latestAtStart: await newestInputs(ctx) }
+    const { inputs, latestAtStart, pose } = pixelSelectionHash
+      ? { inputs: draft?.origin?.inputs ?? [], latestAtStart: await newestInputs(ctx), pose: undefined }
       : await pickInputs(ctx, request, options, draft, run)
     const reason = redo?.reason?.trim() ?? ''
     if (redo && redo.kind !== 'restart' && !reason) throw new Error('다시 요청할 이유를 적어 주세요')
@@ -180,7 +182,7 @@ export async function prepareStageRun(request: RunStartRequest, options: Prepare
     const prompt = stagePrompt(ctx, { guide, spec, tile, design: start.design, task, reason, rigScope })
     return {
       asset: ctx.asset, ctx, target: request.target, task, worker: run.worker, draft, baseDocument: start.baseDocument, aiDraft: start.aiDraft,
-      inputs: start.inputs, latestAtStart, ...(pixelSelectionHash && { pixelSelectionHash }), spec, prompt, resourceRoot, design: start.design, pythonPath: options.pythonPath, scope, editableCuts,
+      inputs: start.inputs, latestAtStart, ...(pose && { pose }), ...(pixelSelectionHash && { pixelSelectionHash }), spec, prompt, resourceRoot, design: start.design, pythonPath: options.pythonPath, scope, editableCuts,
       workerOverride: run.workerOverride
     }
   })
@@ -277,6 +279,16 @@ async function pickInputs(ctx: StageContext, request: RunStartRequest, options: 
   const old = draft?.origin
   const latestAtStart = await newestInputs(ctx)
   const redo = task.kind === 'redo' ? task.redo : null
+  const pose = old && activePoseInputs(ctx.id, old)
+  if (old && pose) {
+    if (redo?.kind === 'restart' || request.inputVersion !== undefined || options.inputVersion !== undefined) {
+      throw new Error('자세 확인 일에서 쓸 손질 판을 골라 다시 계산해 주세요.')
+    }
+    await resolveStageSource(ctx.asset, ctx.id, pose)
+    const latestTouch = await new StageStore<PixelDocument>(ctx.asset, TOUCH).latestVersion()
+    if (!latestTouch) throw new Error('픽셀 손질을 먼저 확정해 주세요.')
+    return { inputs: old.inputs, latestAtStart, pose: { source: pose, latestTouch: versionRef(ctx.asset, latestTouch) } }
+  }
   const upstreamStage = ctx.def.inputs[0]
   const inputVersion = request.inputVersion ?? options.inputVersion
   const tileMotionRun = ctx.def.kindPanel === 'tile-motion' && (task.kind === 'stage' || redo?.kind === 'restart')
@@ -312,7 +324,7 @@ async function pickInputs(ctx: StageContext, request: RunStartRequest, options: 
   return { inputs, latestAtStart }
 }
 
-/** 06 부위 「가려진 곳 그리기」 and 「지적 고치기」: the parts the run may change, as a prompt section; empty for other runs. */
+/** 06 부위 그림 요청: the parts the run may change, as a prompt section; empty for other runs. */
 async function rigJobScope(ctx: StageContext, request: RunStartRequest, draft: PixelDraft | null): Promise<string> {
   const rigJob = request.task.kind === 'stage' ? request.task.rig : undefined
   if (!rigJob) return ''
@@ -324,6 +336,14 @@ async function rigJobScope(ctx: StageContext, request: RunStartRequest, draft: P
     throw new Error('작업본에 있는 서로 다른 부위를 골라 주세요')
   }
   const scope = `고칠 부위 ID · ${parts.join(', ')}`
+  if (job === 'redraw-part') {
+    const frameId = draft?.document.frames[0]?.id
+    const shapeId = frameId && layer.frames[frameId]?.find(({ partId }) => partId === parts[0])?.shapeId
+    if (parts.length !== 1 || !layer.shapes.some(({ id, partId }) => id === shapeId && partId === parts[0])) {
+      throw new Error('기준 자세에서 다시 그릴 부위 하나를 골라 주세요')
+    }
+    return scope
+  }
   if (job === 'fix-look') {
     const look = await readRigLook(store(ctx).dir)
     const findings = look ? currentLookProblems(look, layer).filter(({ part }) => parts.includes(part)) : []
@@ -507,6 +527,13 @@ async function assertPinned(asset: PreparedStageRun['asset'], inputs: InputRef[]
 
 export async function assertStageInputs(prepared: PreparedStageRun): Promise<void> {
   await assertPinned(prepared.asset, prepared.inputs)
+  if (prepared.pose) {
+    await resolveStageSource(prepared.asset, prepared.ctx.id, prepared.pose.source)
+    const current = await new StageStore<PixelDocument>(prepared.asset, TOUCH).latestVersion()
+    if (!current || !samePoseInput(versionRef(prepared.asset, current), prepared.pose.latestTouch)) {
+      throw new Error('실행하는 사이 손질 판이 바뀌었습니다. 자세 확인에서 다시 계산해 주세요.')
+    }
+  }
   if (prepared.pixelSelectionHash) {
     const draft = await readDraft(prepared.ctx)
     if (!draft || await pixelTaskRunHash(prepared.ctx, draft) !== prepared.pixelSelectionHash) {
@@ -526,6 +553,7 @@ function acceptedOrigin(prepared: PreparedStageRun, runId: string): DraftOrigin 
     inputs: prepared.inputs,
     startedFrom: prepared.aiDraft?.from === 'draft' ? prepared.draft?.origin?.startedFrom ?? null : prepared.inputs[0] ?? null,
     runId,
+    ...(prepared.pose && { pose: prepared.pose.source }),
     ...(kept.length ? { kept } : {})
   }
 }

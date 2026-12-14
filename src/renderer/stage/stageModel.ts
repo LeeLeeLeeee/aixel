@@ -569,21 +569,26 @@ export function designPickWords(picked: number | null, confirmed: number | null)
  * W66 U22, 리뷰 2: 「동작」 needs a confirmed 판 of the stage motions are made from: 부위 when the character has a part
  * rig (also one added after 손질 was confirmed), else 손질.
  */
+/** The stage motions are made from: 부위 on a character with a part rig, else 손질. */
+export function motionFromStage(stages: readonly Pick<StageView, 'def'>[]): string {
+  return stages.some(({ def }) => def.id === RIG_STAGES[1]) ? RIG_STAGES[1] : '04-touch'
+}
+
 export function motionButtonFor(stages: readonly Pick<StageView, 'def' | 'versions'>[], labels: ReadonlyMap<string, string>): { label: string; why: string | null } {
-  const from = stages.some(({ def }) => def.id === RIG_STAGES[1]) ? RIG_STAGES[1] : '04-touch'
+  const from = motionFromStage(stages)
   return motionButton(labels.get(from) ?? (from === '04-touch' ? '손질' : '부위'), stages.some(({ def, versions }) => def.id === from && versions.length > 0))
 }
 
 // ── W74 캐릭터의 세 가지 일: 어느 화면으로 여는가 ─────────────────
 
-/** 1차: the tasks the new task screen shows; 자세 확인 still opens the stage screen (2차). */
-export const TASK_SCREEN_TASKS: readonly CharacterTaskId[] = ['design', 'pixel']
+/** The tasks the task screen shows (자세 확인 from 2차 B6p). */
+export const TASK_SCREEN_TASKS: readonly CharacterTaskId[] = ['design', 'pixel', 'pose']
 
 export function taskOfStage(tasks: readonly CharacterTaskView[], stageId: string): CharacterTaskView | null {
   return tasks.find(({ stageIds }) => stageIds.includes(stageId)) ?? null
 }
 
-/** The task screen to open for a stage, or null for the stage screen (other kinds, 과도기 graphs, 자세 in 1차). */
+/** The task screen to open for a stage, or null for the stage screen (other kinds, 과도기 graphs, directions and motions). */
 export function taskScreenFor(view: Pick<CharacterTasksView, 'tasks'> | null, stageId: string): CharacterTaskId | null {
   const task = view ? taskOfStage(view.tasks, stageId) : null
   return task && TASK_SCREEN_TASKS.includes(task.id) ? task.id : null
@@ -618,6 +623,21 @@ export interface TaskActionInput {
   upstream: boolean
   /** Blocking checks fail on the draft to confirm (막힘). */
   checksBlock: boolean
+}
+
+/**
+ * The task's own inputs of 「지금 할 일」. 픽셀 손질 reads its clash and 앞 판 from view.pixel; 자세 확인 reads 앞 판 from
+ * view.pose.upstream (asking only) and is never 막힘: a 모형 before fitting is its first step, and a failing check is
+ * passed with a reason (view.pose.confirmReason). Other tasks read their stages.
+ */
+export function taskActionFlags(taskId: CharacterTaskId, view: Pick<CharacterTasksView, 'pixel' | 'pixelUpstream' | 'pose'>,
+  inTask: readonly Pick<StageView, 'draft' | 'blocked' | 'state'>[]): Pick<TaskActionInput, 'clash' | 'upstream' | 'checksBlock'> {
+  if (taskId === 'pose') return { clash: false, upstream: view.pose?.upstream?.asking === true, checksBlock: false }
+  return {
+    clash: taskId === 'pixel' && !!view.pixel?.clash && !view.pixelUpstream,
+    upstream: (taskId === 'pixel' && !!view.pixelUpstream) || inTask.some(({ state }) => state === 'upstream-changed'),
+    checksBlock: inTask.some(({ draft, blocked, state }) => draft !== null && blocked > 0 && state !== 'confirmed')
+  }
 }
 
 export function taskActionKind(i: TaskActionInput): TaskActionKind {

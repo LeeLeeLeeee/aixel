@@ -1,3 +1,5 @@
+import { activePoseInputs, readPoseBaseline, resolveStageSource } from './taskInputs'
+import type { PoseDraftInputs } from '../stage'
 import { randomUUID } from 'node:crypto'
 import { partsBodyStatus } from '../bodyPlanLibrary'
 import { readdir, readFile, rm } from 'node:fs/promises'
@@ -516,8 +518,8 @@ async function readStageArtifacts(stage: StageStore<PixelDocument>, hash: string
   return saved
 }
 
-async function stageArtifacts(ctx: StageContext, doc: PixelDocument, inputs: InputRef[], base?: PixelDocument): Promise<StageArtifacts> {
-  const artifacts = await stageChecks(ctx, doc, inputs, base)
+async function stageArtifacts(ctx: StageContext, doc: PixelDocument, inputs: InputRef[], base?: PixelDocument, pose?: PoseDraftInputs): Promise<StageArtifacts> {
+  const artifacts = await stageChecks(ctx, doc, inputs, base, pose)
   const checks = await Promise.all(artifacts.checks.map(async (check) => {
     if (!check.picture) return check
     const bytes = await ctx.asset.blobs.get({ hash: check.picture, ext: 'png' }).catch(() => null)
@@ -531,9 +533,9 @@ async function stageArtifacts(ctx: StageContext, doc: PixelDocument, inputs: Inp
  * documents here (관절 검사 필요, 04·07 기준 그림과 다른 칸, 부스러기 다시 검사, 팔레트, …). It runs no Python or AI and
  * writes nothing, so the 할 일 list reads the very same checks.
  */
-export async function stageChecks(ctx: StageContext, doc: PixelDocument, inputs: InputRef[], base?: PixelDocument): Promise<StageArtifacts> {
+export async function stageChecks(ctx: StageContext, doc: PixelDocument, inputs: InputRef[], base?: PixelDocument, pose?: PoseDraftInputs): Promise<StageArtifacts> {
   if (ctx.id === DESIGN) return { checks: [], proposals: [] }
-  return withoutChecksOff(ctx, await allStageChecks(ctx, doc, inputs, base), await readCheckSettings(ctx.asset))
+  return withoutChecksOff(ctx, await allStageChecks(ctx, doc, inputs, base, pose), await readCheckSettings(ctx.asset))
 }
 
 /**
@@ -557,14 +559,14 @@ function withoutChecksOff(ctx: StageContext, artifacts: StageArtifacts, off: rea
   return { ...artifacts, checks, proposals: artifacts.proposals.filter(({ id }) => !dropped.has(id)), offRows }
 }
 
-async function allStageChecks(ctx: StageContext, doc: PixelDocument, inputs: InputRef[], base?: PixelDocument): Promise<StageArtifacts> {
+async function allStageChecks(ctx: StageContext, doc: PixelDocument, inputs: InputRef[], base?: PixelDocument, pose?: PoseDraftInputs): Promise<StageArtifacts> {
   if (ctx.id === MANNEQUIN_STAGE) return { checks: await modelChecks(ctx, doc), proposals: [] }
   const { found, own } = await savedChecks(ctx, doc, inputs, base)
   const rule = stageCheckRule(ctx.id)
   const saved = rule.redo ? { ...found, checks: found.checks.filter(({ id }) => id !== rule.redo) } : found
   const strayOff = checkIsOff(ctx.id, { id: 'stray', level: 'notice' }, await readCheckSettings(ctx.asset), checkTrial())
   const checks = [
-    ...await rule.before?.(ctx, doc, inputs, saved, own) ?? [],
+    ...await rule.before?.(ctx, doc, inputs, saved, own, pose) ?? [],
     ...cutChecks(doc, await checkPixelDocument(doc, { blobs: ctx.asset.blobs }, undefined, { stray: !strayOff }), saved.checks),
     ...await rule.after?.(ctx, doc, saved) ?? [],
     ...finishRunCheck(ctx.def, own, !own && await judgedOnce(ctx), doc.frames[0].id),
@@ -688,7 +690,7 @@ async function needsFirstRun(ctx: StageContext, versions: number, draft: PixelDo
 const startPreviews = new Map<string, string>()
 
 /** The draft as it started, before every edit in its history. */
-async function draftStart(stage: StageStore<PixelDocument>, draft: DraftFile<PixelDocument>): Promise<PixelDocument | null> {
+export async function draftStart(stage: StageStore<PixelDocument>, draft: DraftFile<PixelDocument>): Promise<PixelDocument | null> {
   let start = draft.document
   let steps = 0
   for await (const doc of stage.earlierDocuments(draft)) {
@@ -709,8 +711,8 @@ async function startPreview(ctx: StageContext, draft: DraftFile<PixelDocument>):
   return url
 }
 
-export async function viewStage(ctx: StageContext, reading = false): Promise<StageView> {
-  const view = await viewUnheld(ctx, reading)
+export async function viewStage(ctx: StageContext, reading = false, poseKeptTouch?: InputRef): Promise<StageView> {
+  const view = await viewUnheld(ctx, reading, poseKeptTouch)
   if (ctx.id === DESIGN && ctx.asset.meta.kind === 'tileset') view.tilesetUpdates = await tilesetMaterialUpdates(ctx.asset)
   if (ctx.id === TOUCH && ctx.asset.meta.kind === 'prop') {
     view.propCanvas = propCanvasView(await readKindRequest(ctx.asset), await store(ctx).latestVersion(), view.draft?.documentHash ?? null)
@@ -720,7 +722,7 @@ export async function viewStage(ctx: StageContext, reading = false): Promise<Sta
   return heldWhy ? { ...view, heldWhy, confirmWhy: heldWhy, redoWhy: heldWhy } : view
 }
 
-async function viewUnheld(ctx: StageContext, reading: boolean): Promise<StageView> {
+async function viewUnheld(ctx: StageContext, reading: boolean, poseKeptTouch?: InputRef): Promise<StageView> {
   let lostInput: string | undefined
   const readInput = <T>(work: Promise<T>, fallback: T): Promise<T> => reading ? work.catch(() => {
     lostInput = '이 그림에 연결된 앞 판을 읽을 수 없습니다.'
@@ -743,19 +745,22 @@ async function viewUnheld(ctx: StageContext, reading: boolean): Promise<StageVie
     ? newestCandidate.createdAt > latest.committedAt : newestCandidate.number > latest.candidateCount) &&
     !(origin?.candidatesSeen !== undefined && newestCandidate.number <= origin.candidatesSeen)
   const newest = await newestInputs(ctx)
-  const restart = await selectedRestartInput(ctx, origin, newest)
+  const pose = activePoseInputs(ctx.id, ready?.origin)
+  const restart = pose ? null : await selectedRestartInput(ctx, origin, newest)
   const inputOrigin = origin ?? { inputs: latest?.inputs ?? (ctx.id === DESIGN ? await initialDesignInputs(ctx) : []) }
   const decisions = ctx.id === DESIGN ? (await designChoices(ctx)).map(({ latest }) => latest) : []
   const upstream = await readInput(upstreamChanges(ctx, {
-    ...inputOrigin, kept: [...(origin?.kept ?? []), ...decisions, ...(restart ? [restart] : [])]
-  }), [])
+    ...inputOrigin, kept: [...(origin?.kept ?? []), ...decisions, ...(restart ? [restart] : []), ...(poseKeptTouch ? [poseKeptTouch] : [])]
+  }), []).then((changes) => pose ? changes.filter(({ stageId }) => stageId === TOUCH) : changes)
   const pinned = ctx.id === DESIGN ? inputOrigin.inputs : await readInput(pinnedAssetInputs(ctx.asset, inputOrigin), [])
   const assetInputs = await assetInputViews(ctx.asset, pinned)
   const inputProblem = assetInputs.find(({ problem, used }) => problem && (ctx.id === DESIGN || used))?.problem
   const subject = ready?.document ?? latest?.document
   const emptyArtifacts: StageArtifacts = { checks: [], proposals: [] }
   const activeTaskBase = ready && ctx.id === TOUCH ? await readInput(pixelTaskBase(ctx, ready), null) : null
-  const artifacts = subject ? await readInput(stageArtifacts(ctx, subject, origin?.inputs ?? latest?.inputs ?? [], activeTaskBase ?? undefined), emptyArtifacts) : emptyArtifacts
+  const poseSource = pose ? await resolveStageSource(ctx.asset, ctx.id, pose).catch(() => null) : null
+  const poseWhy = pose && !poseSource ? '자세 확인의 앞 작업본이 바뀌었습니다. 다시 계산해 주세요.' : null
+  const artifacts = subject ? await readInput(stageArtifacts(ctx, subject, origin?.inputs ?? latest?.inputs ?? [], activeTaskBase ?? undefined, poseSource ? pose : undefined), emptyArtifacts) : emptyArtifacts
   if (picked) artifacts.checks.push({
     id: 'design-png', label: '시안 PNG', level: 'block', ok: true, text: '시안 그림을 읽었습니다.',
     amount: `${picked.width}×${picked.height}`, cells: [], cellCount: 0, frameId: null, candidateId: picked.id, proposalId: null
@@ -794,7 +799,7 @@ async function viewUnheld(ctx: StageContext, reading: boolean): Promise<StageVie
   let changed = 0
   if (ready && ctx.id !== DESIGN) {
     const image = await body(ctx.asset, ready.document)
-    const base = activeTaskBase ?? (startedFrom && startedFrom.stageId !== DESIGN ? await pinnedDocument(startedFrom) : null)
+    const base = activeTaskBase ?? poseSource?.touch.document ?? (startedFrom && startedFrom.stageId !== DESIGN ? await pinnedDocument(startedFrom) : null)
     const start = base ? await body(ctx.asset, base) : blankImage(image.width, image.height)
     changed = lostInput && !base ? 0 : changedCells(start, image).length
   }
@@ -815,7 +820,8 @@ async function viewUnheld(ctx: StageContext, reading: boolean): Promise<StageVie
   } : undefined
   if (partEdits && subject) {
     if (ready) {
-      const base = startedFrom?.stageId === PARTS ? await pinnedDocument(startedFrom) : await draftStart(stage, ready)
+      const base = await readInput(readPoseBaseline(ctx.asset, origin?.pose), null) ??
+        (startedFrom?.stageId === PARTS ? await pinnedDocument(startedFrom) : await draftStart(stage, ready))
       if (base) partEdits.draft = await countPartEdits(base, ready.document, method)
     }
     await Promise.all(versions.slice(-3).map(async (version) => {
@@ -881,11 +887,11 @@ async function viewUnheld(ctx: StageContext, reading: boolean): Promise<StageVie
     proposals: artifacts.proposals, activeRunId: null,
     confirmReason,
     sendWhy: ctx.id === PARTS && latest && ctx.asset.meta.directionSet ? (await directionsLink(ctx.asset, latest)).stale : null,
-    confirmWhy: lostInput ?? taskConfirmWhy ?? confirmWhy({
+    confirmWhy: lostInput ?? poseWhy ?? taskConfirmWhy ?? confirmWhy({
       ...facts, design: ctx.id === DESIGN, duplicateScript, blocked, confirmReason: !!confirmReason,
       rigBodyWhy: artifacts.checks.find(({ id, ok }) => id === 'rigBody' && !ok)?.text ?? null
     }),
-    redoWhy: lostInput ?? inputProblem ?? await directionsModelWhy(ctx) ?? (upstream.length ? '바뀐 앞 판을 어떻게 쓸지 골라 주세요.' :
+    redoWhy: lostInput ?? poseWhy ?? inputProblem ?? await directionsModelWhy(ctx) ?? (upstream.length ? '바뀐 앞 판을 어떻게 쓸지 골라 주세요.' :
       missingInput && !ready ? '앞 단계를 먼저 확정해 주세요.' : null),
     kindPanel: await kindPanelView(ctx.asset, ctx.def, 'kind' in artifacts ? artifacts.kind : undefined, await needsFirstRun(ctx, versions.length, ready?.document ?? null),
       (draft ?? latest)?.document.finish ?? null, {
@@ -1008,7 +1014,7 @@ export async function listStagesFromAsset(target: Pick<StageTarget, 'root' | 'as
     ...(tile?.kind === 'material' && tile.material && { materialSwatch: tile.material.tileSize * 2 }) }, stages }
 }
 
-function confirmNote(view: StageView, note?: ConfirmNote | null): ConfirmNote | undefined {
+export function confirmNote(view: Pick<StageView, 'confirmReason'>, note?: ConfirmNote | null): ConfirmNote | undefined {
   const reason = typeof note?.reason === 'string' ? note.reason.trim() : ''
   if (view.confirmReason) {
     if (!reason || Array.from(reason).length > CONFIRM_REASON_LIMIT) throw new Error('확정 까닭을 1–200자로 적어 주세요.')
@@ -1047,6 +1053,7 @@ export async function confirmPixelStageInLock(ctx: StageContext, seenHash: strin
   if (!draft || draft.origin?.pending || documentHash(draft.document) !== seenHash) {
     throw new Error('확정하려던 사이 작업본이 바뀌었습니다. 바뀐 작업본을 보고 다시 확정해 주세요.')
   }
+  if (activePoseInputs(ctx.id, draft.origin)) throw new Error('자세 확인 일에서 모형, 관절, 부위를 함께 확정해 주세요.')
   const view = await viewStage(ctx)
   if (view.confirmWhy) throw new Error(view.confirmWhy)
   const checked = confirmNote(view, note)
@@ -1061,18 +1068,22 @@ export async function confirmPixelStageInLock(ctx: StageContext, seenHash: strin
     ctx.asset.meta.directionParts = [...new Set([...(ctx.asset.meta.directionParts ?? []), ...drawn])]
     await saveAssetMeta(ctx.asset)
   }
+  if (ctx.id === MANNEQUIN_STAGE) await saveConfirmedModelSettings(ctx.asset, draft.document)
+}
+
+export async function saveConfirmedModelSettings(asset: AssetHandle, document: PixelDocument): Promise<void> {
   // M10f: the height angle of a confirmed 모형 that draws directions becomes the game's default for the next one.
-  const gameId = ctx.asset.meta.profile?.gameId
-  const model = ctx.id === MANNEQUIN_STAGE && ctx.asset.meta.directionSet && gameId ? mannequinLayer(draft.document) : null
-  if (model && gameId) await saveCharacterElevation(ctx.asset.lib, gameId, model.layer.mannequin.view.elevation)
+  const gameId = asset.meta.profile?.gameId
+  const model = asset.meta.directionSet && gameId ? mannequinLayer(document) : null
+  if (model && gameId) await saveCharacterElevation(asset.lib, gameId, model.layer.mannequin.view.elevation)
   // M11f: a custom character names the plan of its confirmed 모형 (「새 판 받기」 and the character's own copy move the
   // draft only, so undoing them before confirming leaves the character where it was). M12d (리뷰 중간 1): so does a
   // 두발 or 네발 whose 모형 is on a plan of its own (「확정하고 캐릭터에 쓰기」 moves the draft only too).
-  const ownFit = ctx.id === MANNEQUIN_STAGE ? mannequinLayer(draft.document)?.layer.mannequin : null
-  const confirmed = ownFit && (ctx.asset.meta.bodyPlan || !isBuiltInBodyPlan(ownFit.template)) ? ownFit : null
-  if (confirmed && (confirmed.template !== ctx.asset.meta.bodyPlan?.id || confirmed.templateVersion !== ctx.asset.meta.bodyPlan.version)) {
-    ctx.asset.meta.bodyPlan = { id: confirmed.template, version: confirmed.templateVersion }
-    await saveAssetMeta(ctx.asset)
+  const ownFit = mannequinLayer(document)?.layer.mannequin
+  const confirmed = ownFit && (asset.meta.bodyPlan || !isBuiltInBodyPlan(ownFit.template)) ? ownFit : null
+  if (confirmed && (confirmed.template !== asset.meta.bodyPlan?.id || confirmed.templateVersion !== asset.meta.bodyPlan.version)) {
+    asset.meta.bodyPlan = { id: confirmed.template, version: confirmed.templateVersion }
+    await saveAssetMeta(asset)
   }
 }
 

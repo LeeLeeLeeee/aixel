@@ -1,3 +1,4 @@
+import { resolvePoseRigInputs } from './taskInputs'
 import { lstat, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -23,7 +24,7 @@ async function drawingInputs(prepared: PreparedStageRun, folder: string) {
   const frameId = baseDocument.frames[0].id
   const ctx = { blobs: asset.blobs }
   const files = await writeRigFolder(baseDocument, layer, ctx, { char: asset.meta.name, frameId, moves: layer.moves ?? [] })
-  const { setup, model } = await setupInputs(prepared)
+  const { setup, model } = await (prepared.pose ? resolvePoseRigInputs(asset, prepared.ctx.id, prepared.pose.source) : setupInputs(prepared))
   const picture = await body(asset, setup)
   await writeRigInputs(folder, files)
   await writeFile(join(folder, 'base.png'), encodePng(picture))

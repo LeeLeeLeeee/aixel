@@ -1,0 +1,381 @@
+import { mkdir } from 'node:fs/promises'
+import { join } from 'node:path'
+import { assetBodyPlan } from '../../shared/bodyPlan'
+import type { CharacterTaskTarget, ConfirmTaskRequest, PosePrepareRequest, PoseRecutAsk, PoseTaskView, RestoreTaskRequest } from '../../shared/characterTasks'
+import { MANNEQUIN_STAGE } from '../../shared/mannequin'
+import type { StageView } from '../../shared/stages'
+import type { AssetHandle } from '../asset'
+import { readCheckSettings } from '../checkSettings'
+import { exists, readJson, writeJsonAtomic } from '../fsx'
+import { hashJson } from '../hash'
+import { refuseHeld } from '../migrationHold'
+import { parsePixelDocument, type PixelDocument } from '../methods/pixel/document'
+import { mannequinLayer } from '../methods/pixel/mannequin'
+import { documentHash, StageStore, type DraftOrigin, type InputRef, type PoseDraftInputs, type VersionFile } from '../stage'
+import { withStageLocks } from '../stageLock'
+import { JOINTS, PARTS, TOUCH, stageAsset, stageContextOf } from './character'
+import { stageGraph } from './kinds'
+import { preview } from './pictures'
+import { handEdits, markKept } from './rigChain'
+import { calculateRigStage, modelFit, rigLayer, withRigWorkFolder, type RigCalculationOptions } from './rigStages'
+import { confirmNote, draftStart, graphLock, inputDraft, readPinned, saveStageArtifacts, stageArtifactsOf, versionRef, viewStage } from './state'
+import { stageVersionMatch } from './stageStatus'
+import { commitTaskVersions, type CommitHooks, type TaskStageDraft } from './taskCommit'
+import { activePoseInputs, readPoseBaseline, readPoseDraft, resolveStageSource, samePoseInput } from './taskInputs'
+import { calculatePoseJoints, calculatePoseParts } from './taskPose'
+
+export const poseStages = [MANNEQUIN_STAGE, JOINTS, PARTS] as const
+type PoseStage = typeof poseStages[number]
+type Options = Partial<RigCalculationOptions>
+const changed = '자세 확인의 그림이나 편집 기록이 바뀌었습니다. 작업본을 다시 확인해 주세요.'
+const pending = '실행 결과를 처리한 뒤 자세 확인을 계속해 주세요.'
+
+interface PoseChoices {
+  previous?: InputRef
+  previousUsed?: InputRef
+  mode?: { touch: InputRef; kind: 'keep' | 'fresh' }
+  initialModel?: string
+  recut?: { snapshot: string; ask: PoseRecutAsk }
+}
+const choicesPath = (asset: AssetHandle) => join(asset.dir, '.pose-choices.json')
+const store = (asset: AssetHandle, id: string) => new StageStore<PixelDocument>(asset, id)
+
+export async function hasPoseTask(asset: AssetHandle): Promise<boolean> {
+  const { kind, method, mannequin, partRig, partRigAdded } = asset.meta
+  return kind === 'character' && method === 'pixel' && !!mannequin && !!partRig && !!assetBodyPlan(asset.meta) &&
+    (!partRigAdded || (await store(asset, PARTS).listVersions()).length > 0)
+}
+
+async function snapshot(asset: AssetHandle) {
+  const [model, joints, parts, touch, modelVersion, jointVersion, partVersion, checksOff, choices] = await Promise.all([
+    readPoseDraft(asset, MANNEQUIN_STAGE), readPoseDraft(asset, JOINTS), readPoseDraft(asset, PARTS),
+    store(asset, TOUCH).latestVersion(),
+    store(asset, MANNEQUIN_STAGE).latestVersion(), store(asset, JOINTS).latestVersion(), store(asset, PARTS).latestVersion(),
+    readCheckSettings(asset),
+    exists(choicesPath(asset)).then(async (has): Promise<PoseChoices> => has ? await readJson(choicesPath(asset)) as PoseChoices : {})
+  ])
+  const touchRef = touch ? versionRef(asset, touch) : null
+  const used = model?.origin?.inputs.find(({ stageId }) => stageId === TOUCH) ?? modelVersion?.inputs.find(({ stageId }) => stageId === TOUCH)
+  const sourceHash = hashJson([model, joints, parts, touchRef, modelVersion, jointVersion, partVersion, checksOff, asset.meta.partRig, asset.meta.bodyPlan])
+  const keepPrevious = !!(used && touchRef && (
+    (samePoseInput(choices.previous, touchRef) && (!choices.previousUsed || samePoseInput(choices.previousUsed, used))) ||
+    samePoseInput(model?.origin?.pose?.restoredAgainst, touchRef)
+  ))
+  const selectedTouch = keepPrevious ? used : touchRef
+  const modelPose = model?.origin?.pose
+  const initialModel = modelPose?.initialModel
+  const fresh = initialModel !== undefined
+    ? modelPose?.fresh === true
+    : !!(used && choices.mode?.kind === 'fresh' && samePoseInput(choices.mode.touch, used))
+  return {
+    model, joints, parts, touchRef, used, modelVersion, jointVersion, partVersion, choices, sourceHash,
+    keepPrevious, selectedTouch, fresh, initialModel: initialModel === undefined ? choices.initialModel : initialModel
+  }
+}
+type Snapshot = Awaited<ReturnType<typeof snapshot>>
+
+function poseDraftHash({ model, joints, parts }: Snapshot): string | null {
+  return model || joints || parts ? hashJson([model, joints, parts]) : null
+}
+
+function dependencies(touch: InputRef, model: PixelDocument, joints?: PixelDocument): PoseDraftInputs {
+  return { touch, drafts: [{ stageId: MANNEQUIN_STAGE, hash: documentHash(model) },
+    ...(joints ? [{ stageId: JOINTS, hash: documentHash(joints) }] : [])] }
+}
+function poseOrigin(pose: PoseDraftInputs): DraftOrigin {
+  return { inputs: [pose.touch], startedFrom: pose.touch, pose }
+}
+function usesSource(origin: DraftOrigin | undefined, pose: PoseDraftInputs): boolean {
+  return samePoseInput(origin?.pose?.touch, pose.touch) && hashJson(origin?.pose?.drafts) === hashJson(pose.drafts)
+}
+
+async function poseContext(asset: AssetHandle, id: PoseStage) {
+  const def = (await stageGraph(asset)).stages.find((stage) => stage.id === id)
+  const ctx = def && stageContextOf(asset, def)
+  if (!ctx) throw new Error('이 캐릭터에는 해당 단계가 없습니다.')
+  return ctx
+}
+
+export async function inspectPose(asset: AssetHandle, stages: StageView[], current?: Snapshot) {
+  const s = current ?? await snapshot(asset)
+  const { model, joints, parts, touchRef, used, modelVersion, jointVersion, partVersion, choices, sourceHash, selectedTouch } = s
+  const recut = choices.recut?.snapshot === sourceHash ? choices.recut.ask : null
+  const upstream = used && touchRef && !samePoseInput(used, touchRef)
+    ? { sourceHash, used, latest: touchRef, asking: !s.keepPrevious } : null
+  const reviewed = !!(model && joints && parts && selectedTouch && samePoseInput(used, selectedTouch) &&
+    usesSource(joints.origin, dependencies(selectedTouch, model.document)) &&
+    usesSource(parts.origin, dependencies(selectedTouch, model.document, joints.document)))
+  // A completed publication is visible even if the app stopped before aligning its drafts.
+  const match = (id: PoseStage, version: Snapshot['modelVersion'], draft: Snapshot['model'], inputs: InputRef[]) =>
+    !!version && (!draft || stageVersionMatch(id, version, documentHash(draft.document), { ...draft.origin, inputs, startedFrom: null }).sameDocument)
+  const modelRef = modelVersion && versionRef(asset, modelVersion)
+  const jointRef = jointVersion && versionRef(asset, jointVersion)
+  const chain = used && modelRef && jointRef && modelVersion && jointVersion && partVersion &&
+    samePoseInput(modelVersion.inputs[0], used) && samePoseInput(jointVersion.inputs[0], used) &&
+    samePoseInput(jointVersion.inputs[1], modelRef) && samePoseInput(partVersion.inputs[0], jointRef)
+  const confirmed = !!(chain && used && modelRef && jointRef &&
+    match(MANNEQUIN_STAGE, modelVersion, model, [used]) && match(JOINTS, jointVersion, joints, [used, modelRef]) &&
+    match(PARTS, partVersion, parts, [jointRef]))
+  // The pose can keep its older touch while the separate stage screens still show their ordinary upstream choices.
+  const rows = upstream && s.keepPrevious && reviewed && !confirmed
+    ? await Promise.all(poseStages.map(async (id) => viewStage(await poseContext(asset, id), true, upstream.latest)))
+    : stages.filter(({ def }) => poseStages.some((id) => id === def.id))
+  const held = rows.find(({ heldWhy }) => heldWhy)?.heldWhy
+  const waiting = [model, joints, parts].some((draft) => draft?.origin?.pending)
+  const blockers = rows.find(({ confirmWhy }) => confirmWhy && confirmWhy !== '이미 확정한 판입니다.')?.confirmWhy
+  const reasons = rows.flatMap(({ confirmReason }) => confirmReason ? [confirmReason] : [])
+  const confirmReason = reasons.length ? {
+    checks: [...new Set(reasons.flatMap(({ checks }) => checks))], text: reasons.map(({ text }) => text).join(' ')
+  } : null
+  const lockedWhy = held ?? (!touchRef ? '픽셀 손질을 먼저 확정해 주세요.' : null)
+  const confirmWhy = lockedWhy ?? (waiting ? pending : recut ? '다시 자르기 전에 이전 편집을 어떻게 쓸지 골라 주세요.'
+    : upstream?.asking ? '새 손질 판을 어떻게 쓸지 골라 주세요.'
+    : confirmed ? '이미 확정한 판입니다.'
+    : !reviewed ? '모형에 맞춰 관절과 부위를 계산해 주세요.' : blockers ?? null)
+  const fitted = model ? documentHash(model.document) !== s.initialModel : !!modelVersion
+  const status: PoseTaskView['status'] = confirmed ? 'confirmed' : reviewed ? 'review' : fitted ? 'calculate' : 'fit'
+  const view: PoseTaskView = { status, recut, upstream, confirmReason: confirmWhy ? null : confirmReason }
+  const confirmHash = confirmWhy ? null : hashJson([
+    sourceHash, selectedTouch, rows.map(({ checks, checksOff, confirmReason }) => [checks?.checks, checksOff, confirmReason])
+  ])
+  return {
+    view, rows, lockedWhy, confirmWhy, confirmHash, draftHash: poseDraftHash(s), hasDraft: [model, joints, parts].some(Boolean) && !confirmed,
+    partsDocument: parts?.document ?? partVersion?.document
+  }
+}
+
+export async function preparePose(target: CharacterTaskTarget, request: PosePrepareRequest, options: Options = {}, idle = () => {}): Promise<string> {
+  const initial = await stageAsset(target)
+  const inLock = <T>(work: (asset: AssetHandle, s: Snapshot) => Promise<T>) => graphLock(initial, async () => {
+    const asset = await stageAsset(target)
+    if (target.taskId !== 'pose' || !await hasPoseTask(asset)) throw new Error('이 캐릭터에는 자세 확인 일이 없습니다.')
+    await refuseHeld(asset.dir, 'edit')
+    await Promise.all(poseStages.map((id) => mkdir(store(asset, id).dir, { recursive: true })))
+    return withStageLocks(asset.dir, async () => {
+      idle()
+      options.signal?.throwIfAborted()
+      const s = await snapshot(asset)
+      if (!s.touchRef) throw new Error('픽셀 손질을 먼저 확정해 주세요.')
+      if ([s.model, s.joints, s.parts].some((draft) => draft?.origin?.pending)) throw new Error(pending)
+      return work(asset, s)
+    })
+  })
+  const verify = (s: Snapshot, expected: Snapshot) => {
+    if (s.sourceHash !== expected.sourceHash || hashJson(s.choices) !== hashJson(expected.choices)) throw new Error(changed)
+  }
+
+  if (request.kind === 'model' || request.kind === 'upstream') return inLock(async (asset, s) => {
+    const touch = s.touchRef!
+    const { model, modelVersion, choices, used } = s
+    const stage = store(asset, MANNEQUIN_STAGE)
+    if (request.kind === 'upstream') {
+      if (request.sourceHash !== s.sourceHash || !used || samePoseInput(used, touch)) throw new Error(changed)
+      if (request.choice === 'previous') {
+        await writeJsonAtomic(choicesPath(asset), { ...choices, previous: touch, previousUsed: used })
+        return '이전 판을 그대로 씁니다.'
+      }
+      if (request.choice !== 'keep' && request.choice !== 'fresh') throw new Error('새 손질 판을 쓰는 방법을 골라 주세요.')
+    } else if (model && used) {
+      await readPinned(asset, used)
+      if (!model.origin?.pose) await stage.alignOriginInLock(model, {
+        ...model.origin, ...poseOrigin({ touch: used, drafts: [] })
+      })
+      return '모형 작업본을 열 수 있습니다.'
+    }
+    if (request.kind === 'model' && modelVersion && used) {
+      await readPinned(asset, used)
+      await stage.replaceDraftInLock(modelVersion.document, 'human', {
+        ...poseOrigin({ touch: used, drafts: [], initialModel: null }),
+        candidateId: modelVersion.candidateId, runId: modelVersion.runId
+      }, model)
+      return '확정한 모형에서 작업본을 준비했습니다.'
+    }
+    const ctx = await poseContext(asset, MANNEQUIN_STAGE)
+    let document = await inputDraft(ctx, [touch])
+    const keep = request.kind === 'upstream' && request.choice === 'keep'
+    const old = model?.document ?? modelVersion?.document
+    const fit = old && mannequinLayer(old)?.layer.mannequin
+    if (keep && old && (old.width !== document.width || old.height !== document.height)) {
+      throw new Error('손질 그림의 크기가 달라 모형과 관절 좌표를 옮길 수 없습니다. 이전 작업본을 보관한 채 처음부터 시작할 수 있습니다.')
+    }
+    if (keep && fit) document = { ...document, layers: document.layers.map((layer) =>
+      layer.kind === 'rig-part' && layer.mannequin ? { ...layer, mannequin: fit } : layer) }
+    const pose: PoseDraftInputs = {
+      touch, drafts: [], initialModel: keep ? null : documentHash(parsePixelDocument(document)),
+      ...(request.kind === 'upstream' && request.choice === 'fresh' && { fresh: true })
+    }
+    await stage.replaceDraftInLock(document, 'human', poseOrigin(pose), model)
+    return keep ? '새 손질에 모형을 옮겼습니다.' : '모형 작업본을 준비했습니다.'
+  })
+
+  if (request.kind !== 'calculate' || (request.decision && !['keep', 'fresh', 'cancel'].includes(request.decision.kind))) {
+    throw new Error('자세 확인에서 할 일을 골라 주세요.')
+  }
+  const start = await inLock(async (asset, s) => {
+    const useInitial = request.useInitialModel === true && !request.decision
+    if (useInitial && !s.model && !s.modelVersion) {
+      const touch = s.touchRef!
+      const document = await inputDraft(await poseContext(asset, MANNEQUIN_STAGE), [touch])
+      await store(asset, MANNEQUIN_STAGE).replaceDraftInLock(document, 'human', poseOrigin({ touch, drafts: [], initialModel: null }), null)
+      s = await snapshot(asset)
+    }
+    const touch = s.selectedTouch
+    if (!s.model || !touch || !samePoseInput(s.used, touch)) throw new Error('사용할 손질에 모형을 맞춘 뒤 계산해 주세요.')
+    const initialModel = documentHash(s.model.document) === s.initialModel
+    if (initialModel && !useInitial) throw new Error('처음 모형을 그대로 쓰거나 편집기에서 맞춘 모형을 적용해 주세요.')
+    if (!s.model.origin?.pose) {
+      await store(asset, MANNEQUIN_STAGE).alignOriginInLock(s.model, {
+        ...s.model.origin, ...poseOrigin({ touch, drafts: [] })
+      })
+      s = await snapshot(asset)
+    }
+    const pose = dependencies(touch, s.model!.document)
+    const source = await resolveStageSource(asset, JOINTS, pose)
+    if (initialModel) {
+      const draft = s.model!
+      await store(asset, MANNEQUIN_STAGE).alignOriginInLock(draft, {
+        ...draft.origin!, pose: { ...draft.origin!.pose!, initialModel: null, ...(s.fresh && { fresh: true }) }
+      })
+      s = await snapshot(asset)
+    }
+    return { asset, s, pose, document: source.touch.document, model: source.model!.document }
+  })
+  const { asset, pose, document, model } = start
+  let s = start.s
+  const jointsStore = store(asset, JOINTS)
+  let joints = s.joints
+  const fresh = s.fresh && !samePoseInput(s.parts?.origin?.pose?.touch, pose.touch)
+  if (!joints || !usesSource(joints.origin, pose)) {
+    if (request.decision) throw new Error(changed)
+    const old = joints?.document ?? s.jointVersion?.document
+    const oldRig = old && rigLayer(old)
+    const replaceJoints = fresh && !samePoseInput(joints?.origin?.pose?.touch, pose.touch)
+    const restored = joints?.origin?.startedFrom?.stageId === JOINTS && activePoseInputs(JOINTS, joints.origin)
+    const canKeep = !replaceJoints && old && oldRig && (restored || await handEdits(jointsStore))
+    if (canKeep && (old.width !== document.width || old.height !== document.height)) {
+      throw new Error('손질 그림의 크기가 달라 고친 관절을 옮길 수 없습니다. 처음부터 다시 시작해 주세요.')
+    }
+    const ctx = await poseContext(asset, JOINTS)
+    const result = canKeep
+      ? await withRigWorkFolder((dir) => calculateRigStage({
+        ctx, setup: document, model: modelFit(model), joints: null, check: true,
+        baseDocument: { ...document, layers: [...document.layers, oldRig] }
+      }, dir, { ...options, resourceRoot: options.resourceRoot ?? process.cwd() }))
+      : await calculatePoseJoints({ asset, touch: document, model }, options)
+    s = await inLock(async (owner, current) => {
+      verify(current, s)
+      await resolveStageSource(owner, JOINTS, pose)
+      await saveStageArtifacts(ctx, result.document, { checks: result.checks, proposals: result.proposals, skipped: result.skipped })
+      if (canKeep) await markKept(jointsStore, result.document)
+      await jointsStore.replaceDraftInLock(result.document, 'tool:stage', poseOrigin(pose), current.joints)
+      return snapshot(owner)
+    })
+    joints = s.joints!
+  }
+  if (!await stageArtifactsOf(asset, JOINTS, joints.document)) {
+    const ctx = await poseContext(asset, JOINTS)
+    const baseDocument = joints.document
+    const { checks, proposals, skipped } = await withRigWorkFolder((dir) => calculateRigStage({
+      ctx, setup: document, model: modelFit(model), joints: null, check: true, baseDocument
+    }, dir, { ...options, resourceRoot: options.resourceRoot ?? process.cwd() }))
+    await inLock(async (owner, current) => {
+      verify(current, s)
+      await resolveStageSource(owner, JOINTS, pose)
+      await saveStageArtifacts(ctx, baseDocument, { checks, proposals, skipped })
+    })
+  }
+  const partsSource = dependencies(pose.touch, model, joints.document)
+  if (s.parts && usesSource(s.parts.origin, partsSource)) return '현재 관절과 부위 작업본을 그대로 씁니다.'
+  const oldParts = s.parts?.document ?? s.partVersion?.document
+  const baseline = oldParts && !fresh
+    ? await readPoseBaseline(asset, s.parts?.origin?.pose) ?? (s.parts?.history.done.length && !s.parts.origin?.runId
+        ? await draftStart(store(asset, PARTS), s.parts) : null)
+    : null
+  const prior = oldParts && !fresh ? { document: oldParts, baseline } : undefined
+  const result = await calculatePoseParts({ asset, touch: document, model, joints: joints.document, prior }, options, request.decision)
+  return inLock(async (owner, current) => {
+    verify(current, s)
+    await resolveStageSource(owner, PARTS, partsSource)
+    const { recut: _recut, ...choices } = current.choices
+    if (result.kind === 'cancelled') {
+      await writeJsonAtomic(choicesPath(owner), choices)
+      return '현재 부위 작업본을 그대로 둡니다.'
+    }
+    if (result.kind === 'choice' || result.kind === 'conflict') {
+      const ask: PoseRecutAsk = result.kind === 'choice'
+        ? { kind: 'choice', sourceHash: result.sourceHash, hidden: result.hidden?.length ?? null }
+        : { kind: 'conflict', sourceHash: result.sourceHash, unkept: result.unkept?.length ?? null,
+          unkeptPoints: result.unkeptPoints.length, unkeptMoves: result.unkeptMoves.length, unkeptFx: result.unkeptFx.length,
+          previousPreview: await preview(owner, result.previous), cutPreview: await preview(owner, result.cut) }
+      await writeJsonAtomic(choicesPath(owner), { ...choices, recut: { snapshot: current.sourceHash, ask } })
+      return '이전 부위 편집을 어떻게 쓸지 골라 주세요.'
+    }
+    const ctx = await poseContext(owner, PARTS)
+    const raw = await owner.blobs.put(Buffer.from(JSON.stringify(result.baseline)), 'json')
+    const { checks, proposals, skipped } = result.result
+    await saveStageArtifacts(ctx, result.result.document, { checks, proposals, skipped })
+    await store(owner, PARTS).replaceDraftInLock(result.result.document, 'tool:stage',
+      poseOrigin({ ...partsSource, baseline: raw.hash }), current.parts)
+    if (current.choices.recut || current.choices.mode) await writeJsonAtomic(choicesPath(owner), { ...choices, mode: undefined })
+    return '관절과 부위 작업본을 준비했습니다.'
+  })
+}
+
+/** The caller holds the graph lock and has verified the version's input history. */
+export async function restorePoseVersion(asset: AssetHandle, version: VersionFile<PixelDocument>, request: RestoreTaskRequest) {
+  await refuseHeld(asset.dir, 'edit')
+  const ownInput = (from: VersionFile<PixelDocument>, stageId: string) => {
+    const ref = from.inputs.find((input) => input.stageId === stageId && input.assetId === asset.meta.assetId)
+    if (!ref) throw new Error('이 자세에서 사용한 모형, 관절 또는 손질 판의 기록을 찾을 수 없습니다.')
+    return ref
+  }
+  const joint = await readPinned(asset, ownInput(version, JOINTS))
+  const model = await readPinned(asset, ownInput(joint, MANNEQUIN_STAGE))
+  const touch = ownInput(joint, TOUCH)
+  if (!samePoseInput(ownInput(model, TOUCH), touch)) throw new Error('이 자세의 관절과 모형이 서로 다른 손질 판을 사용합니다.')
+  await withStageLocks(asset.dir, async () => {
+    const s = await snapshot(asset)
+    if (poseDraftHash(s) !== request.draftHash || [s.model, s.joints, s.parts].some((draft) => draft?.origin?.pending)) {
+      throw new Error('보관할 작업본이 바뀌었습니다. 현재 작업본을 확인해 주세요.')
+    }
+    const restoredAgainst = s.touchRef && !samePoseInput(touch, s.touchRef) ? s.touchRef : undefined
+    const origins = [
+      poseOrigin({ touch, drafts: [], initialModel: null, restoredAgainst }),
+      { ...poseOrigin(dependencies(touch, model.document)), startedFrom: versionRef(asset, joint) },
+      { ...poseOrigin(dependencies(touch, model.document, joint.document)), startedFrom: versionRef(asset, version) }
+    ]
+    const versions = [model, joint, version]
+    const drafts = [s.model, s.joints, s.parts]
+    for (const [i, stageId] of poseStages.entries()) {
+      const { document, candidateId, runId } = versions[i]
+      await store(asset, stageId).replaceDraftInLock(document, 'human', { ...origins[i], candidateId, runId }, drafts[i])
+    }
+  })
+}
+
+export async function confirmPoseTask(target: CharacterTaskTarget, request: ConfirmTaskRequest, idle = () => {}, checkpoint?: CommitHooks['checkpoint']) {
+  const initial = await stageAsset(target)
+  return commitTaskVersions(initial, async () => {
+    idle()
+    const asset = await stageAsset(target)
+    if (target.taskId !== 'pose' || !await hasPoseTask(asset)) throw new Error('이 캐릭터에는 자세 확인 일이 없습니다.')
+    const s = await snapshot(asset)
+    const stages = await Promise.all(poseStages.map(async (id) => viewStage(await poseContext(asset, id), true)))
+    const { view, rows, confirmWhy, confirmHash } = await inspectPose(asset, stages, s)
+    if (confirmWhy) throw new Error(confirmWhy)
+    if (confirmHash !== request.confirmHash) throw new Error(changed)
+    const note = confirmNote({ confirmReason: view.confirmReason ?? undefined }, request.note)
+    const touch = s.selectedTouch!
+    const drafts = [s.model!, s.joints!, s.parts!]
+    await resolveStageSource(asset, PARTS, s.parts!.origin!.pose!)
+    const inputs: TaskStageDraft['inputs'][] = [() => [touch], ([model]) => [touch, model], ([, joints]) => [joints]]
+    return poseStages.map((stageId, i): TaskStageDraft => {
+      const row = rows.find(({ def }) => def.id === stageId)!
+      return {
+        stageId, draft: drafts[i], inputs: inputs[i], checksOff: row.checksOff?.map(({ key }) => key),
+        align: { draft: drafts[i], origin: (refs) => ({ ...drafts[i].origin, inputs: inputs[i](refs), startedFrom: refs[i] }) },
+        ...(note && row.confirmReason && { note: { reason: note.reason, checks: row.confirmReason.checks } })
+      }
+    })
+  }, { checkpoint })
+}

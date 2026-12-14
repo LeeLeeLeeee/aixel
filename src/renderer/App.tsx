@@ -55,7 +55,8 @@ type Screen =
   /** `fromSet`: opened by a skill effect set's [편집] (M33c), so 「라이브러리」 goes back to the set. */
   /** `classic` (W74): the stage screen even where a character task screen would open. */
   | { kind: 'stage'; assetId: string; stageId: string; note: string | null; cuts?: string[]; todoFocus?: TodoFocus; fromSet?: string; classic?: boolean }
-  | { kind: 'editor'; assetId: string; stageId: string | null; method?: string; issueCell?: RigMotionIssueCell; frameId?: string; note?: string; hiddenPartId?: string | null; classic?: boolean }
+  /** `fromTask` (W74 B6p): opened from 자세 확인; the 모형 editor goes back there. */
+  | { kind: 'editor'; assetId: string; stageId: string | null; method?: string; issueCell?: RigMotionIssueCell; frameId?: string; note?: string; hiddenPartId?: string | null; classic?: boolean; fromTask?: boolean }
   | { kind: 'motion'; assetId: string; stageId: string | null; frameIds?: string[]; todoFocus?: TodoFocus }
   | { kind: 'mannequinDoc'; docKind: MannequinDocKind; id: string; from?: { assetId: string } }
   /** `from`: opened from a character's 06 (M12d), so 「뒤로」 goes back there. */
@@ -303,8 +304,10 @@ function ScreenOf({ result, setResult, screen, setScreen, pathDirty }: {
   }
   if (library && screen.kind === 'editor') {
     const { assetId, stageId } = screen
+    // From 자세 확인 the head goes back to the task; 「단계 화면으로」 then means the 모형 stage screen.
     if (stageId === MANNEQUIN_STAGE) return <MannequinEditor target={{ root: library.root, assetId, stageId }}
-      onBack={toLibrary} onStage={() => setScreen({ kind: 'stage', assetId, stageId, note: null })}
+      onBack={toLibrary} onStage={() => setScreen({ kind: 'stage', assetId, stageId, note: null, classic: screen.classic || screen.fromTask })}
+      onTask={screen.fromTask ? () => setScreen({ kind: 'stage', assetId, stageId, note: null }) : undefined}
       onNextStage={(nextStageId) => setScreen({ kind: 'stage', assetId, stageId: nextStageId, note: null })}
       onMotions={() => setScreen({ kind: 'motion', assetId, stageId: null })} note={screen.note ?? null}
       onOpenBody={(id) => setScreen({ kind: 'bodyPlan', id })} onPlansChanged={bodies.reload} />
@@ -379,7 +382,7 @@ function ScreenOf({ result, setResult, screen, setScreen, pathDirty }: {
           }
         })}
         // W74: the editor goes back to the screen it was opened from (a stage screen opened from 「더 보기」 stays one).
-        onEditor={(stageId, method, note, hiddenPartId) => setScreen({ kind: 'editor', assetId, stageId, method, ...(note ? { note } : {}), hiddenPartId, classic: screen.classic })}
+        onEditor={(stageId, method, note, hiddenPartId, fromTask) => setScreen({ kind: 'editor', assetId, stageId, method, ...(note ? { note } : {}), hiddenPartId, classic: screen.classic, ...(fromTask ? { fromTask } : {}) })}
         onMotions={() => setScreen({ kind: 'motion', assetId, stageId: null })}
         onOpenBody={(id, stageId) => setScreen({ kind: 'bodyPlan', id, from: { assetId, stageId } })}
       />

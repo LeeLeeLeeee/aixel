@@ -9,9 +9,9 @@ import { PIXEL_SCHEMA_VERSION, type PixelDocument } from '../../src/core/methods
 import type { RigFolderJson } from '../../src/core/methods/pixel/rigFolder'
 import { readRigFolder } from '../../src/core/methods/pixel/rigFolderIo'
 import { duplicateFrame } from '../../src/core/methods/pixel/frameChanges'
-import { moveCells, reorderParts, resetFrameOrder, setPartOrder, setPartPoint } from '../../src/core/methods/pixel/rigChanges'
+import { moveCells, paintShape, reorderParts, resetFrameOrder, setPartOrder, setPartPoint } from '../../src/core/methods/pixel/rigChanges'
 import { rigScope, scopeProblem } from '../../src/core/methods/pixel/rigScope'
-import { rigDrawOrder } from '../../src/core/methods/pixel/render'
+import { BODY_KINDS, renderFrame, rigDrawOrder } from '../../src/core/methods/pixel/render'
 import { createAiDraft, openAiDraft, takeRun } from '../../src/core/aiDraft'
 import type { EditChange } from '../../src/core/edits'
 import { blankImage, decodePng, encodePng, pixelAt, setPixel } from '../../src/core/png'
@@ -19,7 +19,8 @@ import { documentHash, StageStore } from '../../src/core/stage'
 import { EditorSession, type RigTurner } from '../../src/main/editorService'
 import { stageContext } from '../../src/core/stages/character'
 import { listCharacterTodos } from '../../src/core/stages/characterTodos'
-import { countPartEdits } from '../../src/core/stages/partEdits'
+import { compareRigRedraw, redrawRigPicture, takeRigRedraw } from '../../src/core/stages/rigRedraw'
+import { countPartEdits, keepHiddenPartEdits } from '../../src/core/stages/partEdits'
 import { inspectDrawnCuts, type RigMotionBuild } from '../../src/core/stages/rigMotion'
 import { confirmMotion, createMotion, openMotion, readMotion, readRigMotionChecks, recordMotionReview, recordRigMotionChecks, settingsPath } from '../../src/core/stages/motions'
 import { writeJsonAtomic } from '../../src/core/fsx'
@@ -61,6 +62,26 @@ const PARTS = {
   arm_near_up: { at: [2, 2] as [number, number], rows: ['3', '3'] }
 }
 
+it('옮겨진 부위 자르기 상자에서도 같은 그림 칸을 쓰고, 드러난 칸이 있으면 유지 결과를 돌려주지 않는다', async () => {
+  const { stage } = await rigAsset('06-parts', 'biped')
+  const { document } = await stage.readDraft()
+  const context = { blobs: stage.asset.blobs }
+  const torso = { at: [0, 0] as [number, number], rows: PARTS.torso.rows.map((row) => `.${row}`) }
+  const parts = { ...PARTS, torso, arm_near_up: { ...PARTS.arm_near_up, rows: ['3', '.'] } }
+  const { layer } = await readRigFolder({ rig: rigJson(), parts }, context, { layerId: 'rig', frameId: 'f1' })
+  const cut = { ...document, layers: [layer] }
+  const hidden = { partId: 'torso', x: 2, y: 2, before: DARK, after: RED }
+  const exposed = { ...hidden, y: 3 }
+  expect(await keepHiddenPartEdits(cut, [hidden, exposed], context)).toEqual({ document: null, unkept: [exposed] })
+  const kept = await keepHiddenPartEdits(cut, [hidden], context)
+  const keptLayer = kept.document?.layers[0]
+  if (keptLayer?.kind !== 'rig-part') throw new Error('가려진 칸을 유지하지 못했습니다')
+  const shape = keptLayer.shapes.find(({ partId }) => partId === 'torso')!
+  const image = decodePng(await context.blobs.get(shape.image))
+  expect(pixelAt(image, 2, 2)).toBe(RED)
+  expect(pixelAt(image, 1, 2)).toBe(DARK)
+})
+
 /** An asset whose `stageId` draft holds only the rig layer; `partRig` goes into meta.json when given. */
 async function rigAsset(stageId: string, partRig: string | null, rig = rigJson()) {
   const lib = await tempLibrary()
@@ -77,6 +98,69 @@ async function rigAsset(stageId: string, partRig: string | null, rig = rigJson()
   await stage.createDraft(doc, 'tool:test')
   return { lib, assetId, stage }
 }
+
+it('한 부위의 가려진 칸만 받고 실행 전후의 손칠은 고르게 한다', async () => {
+  const { stage } = await rigAsset('06-parts', 'biped')
+  const ctx = { blobs: stage.asset.blobs }
+  const initial = (await stage.readDraft()).document
+  const layer = initial.layers[0]
+  if (layer.kind !== 'rig-part') throw new Error('부위 레이어가 없습니다')
+  const torso = layer.shapes.find(({ partId }) => partId === 'torso')!
+  const paint = async (y: number) => {
+    const { document } = await stage.readDraft()
+    await stage.applyEdit({ author: 'human', baseHash: documentHash(document), changes:
+      await paintShape(document, ctx, layer.id, torso.id, [{ x: 1, y, before: DARK, after: RED }], { mode: 'setup' }) })
+  }
+  await paint(2)
+  const base = (await stage.readDraft()).document
+  const picture = decodePng(await ctx.blobs.get(torso.image))
+  setPixel(picture, 0, 0, LIGHT) // A visible suggestion cannot become an edit.
+  setPixel(picture, 1, 2, LIGHT)
+  setPixel(picture, 1, 3, LIGHT)
+  const ai = await redrawRigPicture(stage.asset, base, 'torso', picture)
+  expect(await renderFrame(ai, ctx, 'f1', BODY_KINDS)).toEqual(await renderFrame(initial, ctx, 'f1', BODY_KINDS))
+  await paint(3)
+  const draft = await stage.readDraft()
+  const cmp = await compareRigRedraw(stage, 'torso', base, ai, draft)
+  expect(cmp.problems).toEqual([])
+  expect(cmp.overlaps.map(({ x, y, mine }) => [x, y, mine])).toEqual([[2, 2, RED], [2, 3, RED]])
+  const request = { draftHash: documentHash(draft.document), picks: [] }
+  const guard = () => {}
+  await expect(takeRigRedraw(stage, 'torso', base, ai, request, 'test', '시험', guard)).rejects.toThrow('겹친 칸')
+  const forged: PixelDocument = { ...ai, tags: [{ name: '바꾼 태그', from: 'f1', to: 'f1', direction: 'forward', repeat: 1 }] }
+  expect((await compareRigRedraw(stage, 'torso', base, forged, draft)).problems).toHaveLength(1)
+  const kept = await takeRigRedraw(stage, 'torso', base, ai, { ...request,
+    picks: cmp.overlaps.map(({ layerId, frameId, x, y }) => ({ layerId, frameId, x, y, keep: y === 2 ? 'mine' : 'ai' }))
+  }, 'test', '시험', guard)
+  expect(kept).toBeTruthy()
+  const out = (await stage.readDraft()).document
+  expect(await renderFrame(out, ctx, 'f1', BODY_KINDS)).toEqual(await renderFrame(initial, ctx, 'f1', BODY_KINDS))
+  const nextLayer = out.layers[0]
+  if (nextLayer.kind !== 'rig-part') throw new Error('부위 레이어가 없습니다')
+  const next = nextLayer.shapes.find(({ id }) => id === torso.id)!
+  const nextPicture = decodePng(await ctx.blobs.get(next.image))
+  expect(nextLayer.shapes.filter(({ id }) => id !== torso.id)).toEqual(layer.shapes.filter(({ id }) => id !== torso.id))
+  expect([pixelAt(nextPicture, 1, 2), pixelAt(nextPicture, 1, 3)]).toEqual([RED, LIGHT])
+})
+
+it('칠 기록을 알 수 없는 복원 판에는 다시 그린 가려진 칸을 받기 전에 확인을 받는다', async () => {
+  const { stage } = await rigAsset('06-parts', 'biped')
+  const { document } = await stage.readDraft()
+  const layer = document.layers[0]
+  if (layer.kind !== 'rig-part') throw new Error('부위 레이어가 없습니다')
+  const torso = layer.shapes.find(({ partId }) => partId === 'torso')!
+  const version = await stage.commitVersion('human')
+  await stage.replaceDraft(document, 'human', {
+    inputs: version.inputs,
+    startedFrom: { assetId: stage.asset.meta.assetId, stageId: stage.stageId, version: version.version, hash: version.documentHash }
+  }, await stage.readDraft())
+  const picture = decodePng(await stage.asset.blobs.get(torso.image))
+  setPixel(picture, 1, 2, LIGHT)
+  const ai = await redrawRigPicture(stage.asset, document, 'torso', picture)
+  const comparison = await compareRigRedraw(stage, 'torso', document, ai, await stage.readDraft())
+  expect(comparison.problems).toEqual([])
+  expect(comparison.overlaps.map(({ x, y }) => [x, y])).toEqual([[2, 2]])
+})
 
 it.skipIf(!process.env.AIXEL_TEST_PYTHON)('그린 컷 검사에서 숨긴 자세를 비교하고 검사 통과와 관계없이 알림을 돌려준다', async () => {
   const { stage } = await rigAsset('06-parts', 'biped')

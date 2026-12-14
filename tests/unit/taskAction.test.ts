@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { CharacterTaskVersion, CharacterTaskView } from '../../src/shared/characterTasks'
 import type { RunView } from '../../src/shared/runs'
 import type { StageDef, StageView } from '../../src/shared/stages'
-import { recordWho, taskActionKind, taskEntryStage, taskRecordRows, taskScreenFor, type TaskActionInput } from '../../src/renderer/stage/stageModel'
+import { recordWho, taskActionFlags, taskActionKind, taskEntryStage, taskRecordRows, taskScreenFor, type TaskActionInput } from '../../src/renderer/stage/stageModel'
 import { compareLine, compareSides, nextCompareMode } from '../../src/renderer/stage/tasks/TaskCompare'
 import { innerStageName, taskActionWords, taskBasis, taskChip, taskSub } from '../../src/renderer/stage/words'
 
@@ -38,8 +38,12 @@ describe('which screen a stage opens', () => {
     expect(taskScreenFor(view, '03-clean')).toBe('pixel')
     expect(taskScreenFor(view, '04-touch')).toBe('pixel')
   })
-  it('keeps 자세 확인, directions, motions and assets without tasks on the stage screen in 1차', () => {
-    expect(taskScreenFor(view, '05-joints')).toBeNull()
+  it('opens 자세 확인 on the task screen from 모형, 관절 and 부위 (2차 B6p)', () => {
+    expect(taskScreenFor(view, 'mannequin')).toBe('pose')
+    expect(taskScreenFor(view, '05-joints')).toBe('pose')
+    expect(taskScreenFor(view, '06-parts')).toBe('pose')
+  })
+  it('keeps directions, motions and assets without tasks (과도기 graphs) on the stage screen', () => {
     expect(taskScreenFor(view, '07-directions')).toBeNull()
     expect(taskScreenFor({ tasks: [] }, '04-touch')).toBeNull()
     expect(taskScreenFor(null, '01-design')).toBeNull()
@@ -107,6 +111,19 @@ describe('「지금 할 일」 shows one card, in the plan order', () => {
       input = { ...input, ...change }
       expect(taskActionKind(input)).toBe(kind)
     }
+  })
+  it('자세 확인은 막힘과 앞 판 바뀜을 view.pose로 판단한다(B6p)', () => {
+    const blocked = { ...stage('mannequin', 'review'), draft: {} as StageView['draft'], blocked: 1 }
+    const changed = stage('05-joints', 'upstream-changed')
+    const pose = { status: 'fit', recut: null, upstream: null, confirmReason: null } as const
+    // The 모형 before fitting fails its checks: still the first step, and a reason passes a check later (confirmReason).
+    expect(taskActionFlags('pose', { pixel: null, pixelUpstream: null, pose }, [blocked, changed])).toEqual({ clash: false, upstream: false, checksBlock: false })
+    const used = { assetId: 'a1', stageId: '04-touch', version: 1, hash: 'h1' }
+    const asking = { ...pose, upstream: { sourceHash: 's', used, latest: { ...used, version: 2 }, asking: true } }
+    expect(taskActionFlags('pose', { pixel: null, pixelUpstream: null, pose: asking }, [blocked]).upstream).toBe(true)
+    // 「이전 판 그대로」 answered: the stage may still say upstream-changed, the task no longer asks.
+    expect(taskActionFlags('pose', { pixel: null, pixelUpstream: null, pose: { ...asking, upstream: { ...asking.upstream, asking: false } } }, [changed]).upstream).toBe(false)
+    expect(taskActionFlags('design', { pixel: null, pixelUpstream: null, pose: null }, [blocked, changed])).toEqual({ clash: false, upstream: true, checksBlock: true })
   })
   it('treats the newest version as the draft, not as 옛 판', () => {
     expect(taskActionKind({ ...base, task: { ...base.task, versions: [version(1), version(2)] }, viewing: 2 })).toBe('done')

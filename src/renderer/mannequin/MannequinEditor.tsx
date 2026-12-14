@@ -81,12 +81,17 @@ function registerPlans(view: MannequinEditorView): void {
   if (plans.length) registerBodyPlans(plans)
 }
 
-export function MannequinEditor({ target: given, onBack, onStage, onNextStage, onMotions, onOpenBody, onPlansChanged, note }: MethodEditorProps & {
+export function MannequinEditor({ target: given, onBack, onStage, onNextStage, onMotions, onOpenBody, onPlansChanged, note, onTask }: MethodEditorProps & {
   onNextStage: (stageId: string) => void; onMotions: () => void
   /** M11f: open a library body plan (the character's own copy), and read the library's plans again after one is made. */
   onOpenBody?: (id: string) => void; onPlansChanged?: () => void
   /** M11d-2 (design v4 6-4): why the editor opened by itself after 04 (the fitting check did not pass). */
   note?: string | null
+  /**
+   * W74 C2 (계획 3.4 1): opened from 자세 확인. Every edit is already saved in the 모형 draft; the head goes back to the
+   * task, which confirms 모형, 관절 and 부위 together, so this model is not confirmed alone here.
+   */
+  onTask?: () => void
 }): React.JSX.Element {
   const { root, assetId } = given
   const target = useMemo((): EditorTarget & { stageId: string } => ({ root, assetId, stageId: MANNEQUIN_STAGE }), [root, assetId])
@@ -613,6 +618,8 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
   const confirmWhy = busy ? '작업본 저장 중입니다.' : !view || !stage ? '단계 상태를 읽는 중입니다.' :
     preview ? '고치던 값을 저장하거나 Esc로 되돌려 주세요.' :
       stage.draft?.documentHash !== view.hash ? '단계 상태를 다시 읽는 중입니다.' : stage.confirmWhy
+  // Going back to the task waits for a drag or a typed value to be saved (or dropped with Esc), like 판 확정.
+  const taskWhy = busy ? '작업본 저장 중입니다.' : !view ? '작업본을 읽는 중입니다.' : preview ? '고치던 값을 저장하거나 Esc로 되돌려 주세요.' : null
   const confirm = (): void => {
     if (confirmWhy || !view) return
     void perform(async () => {
@@ -693,9 +700,14 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
             <p className="dim-text pm-why">{planNote ?? (plan.copyWhy ? plan.copyWhy : '몸 틀은 라이브러리에서 고칩니다. 새 판은 「새 판 받기」를 눌러야 이 캐릭터에 들어옵니다.')}</p>
           </section> : null}
         </MoreMenu>
-        {stage?.state === 'confirmed' && <ModelNextActions rigged={!!view?.partRig} parts={parts} onStage={(id) => leave(() => onNextStage(id))()} onMotions={leave(onMotions)} />}
-        <span className="ed-state">{confirmWhy ?? `${versionWords} · 지금 작업본을 확정할 수 있습니다`}</span>
-        <button type="button" className="ed-commit" disabled={confirmWhy !== null} onClick={confirm}>판 확정</button>
+        {onTask ? <>
+          <span className="ed-state">{taskWhy ?? '고친 값은 작업본에 저장했습니다 · 확정은 자세 확인에서 한 번에 합니다'}</span>
+          <button type="button" className="ed-commit" disabled={taskWhy !== null} onClick={leave(onTask)}>자세 확인으로 돌아가기</button>
+        </> : <>
+          {stage?.state === 'confirmed' && <ModelNextActions rigged={!!view?.partRig} parts={parts} onStage={(id) => leave(() => onNextStage(id))()} onMotions={leave(onMotions)} />}
+          <span className="ed-state">{confirmWhy ?? `${versionWords} · 지금 작업본을 확정할 수 있습니다`}</span>
+          <button type="button" className="ed-commit" disabled={confirmWhy !== null} onClick={confirm}>판 확정</button>
+        </>}
       </EditorHeader>
       <div className="ed-body mq-body">
         <nav className="mq-parts" aria-label="부위">

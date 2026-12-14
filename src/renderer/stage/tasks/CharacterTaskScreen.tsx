@@ -5,15 +5,16 @@ import type { RunView } from '../../../shared/runs'
 import type { StageView } from '../../../shared/stages'
 import { CharacterTodos, useCharacterTodos } from '../CharacterTodos'
 import { compareLine, TaskCompareBar, TaskPicture, useTaskChecks, useTaskCompare, useTaskDiff } from './TaskCompare'
-import { motionButtonFor, taskActionKind, taskEntryStage, type TaskActionKind } from '../stageModel'
+import { taskActionFlags, taskActionKind, taskEntryStage, type TaskActionKind } from '../stageModel'
 import type { StageScreenProps } from '../StageScreen'
 import { designBatch, isEnded, lastStoppedRun, stageRun, TASK_NAMES, taskActionWords, taskSub, workerLabel } from '../words'
 import { TaskAction } from './TaskAction'
 import { wordRo } from '../../../shared/korean'
 import { DesignTask } from './DesignTask'
 import { PixelTask } from './PixelTask'
+import { PoseTask } from './PoseTask'
 import { TaskRecords } from './TaskRecords'
-import { opensAfter, TaskStrip, type LaterCard } from './TaskStrip'
+import { laterWords, TaskStrip, type LaterCard } from './TaskStrip'
 import '../stage.css'
 import './tasks.css'
 
@@ -90,22 +91,14 @@ export function CharacterTaskScreen(p: TaskScreenProps): React.JSX.Element {
   const runs = useAssetRuns(root, assetId)
   const labels = useMemo(() => new Map(view.stages.map((s) => [s.def.id, s.def.label])), [view.stages])
   const task = view.tasks.find(({ id }) => id === taskId) ?? null
-  const last = view.tasks.at(-1) ?? null
   const exportStage = view.graph.exportStage ?? '04-touch'
-  const exported = view.stages.find(({ def }) => def.id === exportStage)
-  const motion = motionButtonFor(view.stages, labels)
-  // A task the task screen does not show yet (자세 확인 in 1차) lands on the stage screen: StageScreen routes it.
+  // StageScreen routes the stage to its task screen.
   const openTask = (next: CharacterTaskView): void => p.onStage(taskEntryStage(next, view.stages))
+  const words = laterWords(view, labels)
   const later: LaterCard[] = [
-    {
-      name: '게임에 보내기',
-      // The task screen does not read the export record: it says what can be sent, not what was.
-      sub: exported?.versions.length ? `${exported.def.label} ${exported.versions.at(-1)?.version}판을 보낼 수 있음` : '아직 보낼 판 없음',
-      lockedWhy: exported?.versions.length ? null : last ? opensAfter(last.id) : '확정한 판이 없음',
-      // 1차: sending stays on the stage screen of the stage the game gets.
-      onOpen: () => p.onClassic?.(exportStage)
-    },
-    { name: '동작 만들기 · 선택', sub: '지은 동작과 새 동작', lockedWhy: motion.why, onOpen: p.onMotions }
+    // 1차: sending stays on the stage screen of the stage the game gets.
+    { name: '게임에 보내기', ...words.send, onOpen: () => p.onClassic?.(exportStage) },
+    { name: '동작 만들기 · 선택', ...words.motion, onOpen: p.onMotions }
   ]
   const frame = (
     <>
@@ -133,7 +126,8 @@ function TaskView(p: TaskScreenProps & { task: CharacterTaskView; frame: React.R
   const [busy, setBusy] = useState(false)
   const [recordPicture, setRecordPicture] = useState<{ label: string; src: string | null } | null>(null)
   const todos = useCharacterTodos({ root, assetId, current: task.stageIds, runs })
-  const compare = useTaskCompare()
+  // 자세 확인 shows its one picture with the views first; its comparison with the 손질 그림 is turned on by hand.
+  const compare = useTaskCompare(taskId === 'pose' ? null : 'wipe')
 
   const latest = task.versions.at(-1) ?? null
   const shown = (viewed !== null ? task.versions.find(({ representative }) => representative.version === viewed) : null) ?? latest
@@ -141,10 +135,7 @@ function TaskView(p: TaskScreenProps & { task: CharacterTaskView; frame: React.R
   const stopped = run ? null : taskStopped(task, view.stages, runs)
   const inTask = view.stages.filter(({ def }) => task.stageIds.includes(def.id))
   const kind: TaskActionKind = taskActionKind({
-    task, viewing: viewed, run, stopped: stopped !== null, saveError: failed,
-    clash: taskId === 'pixel' && !!view.pixel?.clash && !view.pixelUpstream,
-    upstream: (taskId === 'pixel' && !!view.pixelUpstream) || inTask.some(({ state }) => state === 'upstream-changed'),
-    checksBlock: inTask.some(({ draft, blocked, state }) => draft !== null && blocked > 0 && state !== 'confirmed')
+    task, viewing: viewed, run, stopped: stopped !== null, saveError: failed, ...taskActionFlags(taskId, view, inTask)
   })
   const words = taskActionWords(kind, {
     task: taskId, latest: latest?.representative.version ?? null, viewing: viewed, confirmWhy: task.confirmWhy, lockedWhy: task.lockedWhy,
@@ -262,6 +253,18 @@ function TaskView(p: TaskScreenProps & { task: CharacterTaskView; frame: React.R
         <PixelTask root={root} assetId={assetId} method={view.graph.method} task={task} view={view} run={run} compare={compare}
           checkMarks={checks.marks} busy={busy} setBusy={setBusy} setMessage={setMessage} setFailed={setFailed} reload={p.reload}
           onEditor={(stageId, method) => p.onEditor(stageId, method)} onClassic={p.onClassic}
+          head={head} checks={checks.node} records={records} side={side} action={action} />
+      </div>
+    )
+  }
+  if (taskId === 'pose' && !viewingOld && !recordPicture) {
+    return (
+      <div className="app task-screen" data-method={view.graph.method} data-stage={p.stageId}>
+        {frame}
+        <PoseTask root={root} assetId={assetId} method={view.graph.method} task={task} view={view} run={run} compare={compare}
+          checkMarks={checks.marks} busy={busy} setBusy={setBusy} setMessage={setMessage} setFailed={setFailed} reload={p.reload}
+          onEditor={(stageId, method, note, hiddenPartId) => p.onEditor(stageId, method, note, hiddenPartId, true)} onClassic={p.onClassic}
+          onOpenBody={p.onOpenBody}
           head={head} checks={checks.node} records={records} side={side} action={action} />
       </div>
     )
