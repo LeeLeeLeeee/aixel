@@ -1,3 +1,6 @@
+import { readdir } from 'node:fs/promises'
+import { join } from 'node:path'
+import { hashJson } from '../../src/core/hash'
 import { describe, expect, it } from 'vitest'
 import type { CellsChange } from '../../src/core/methods/pixel/cells'
 import { layerGrid } from '../../src/core/methods/pixel/grid'
@@ -6,6 +9,7 @@ import { blankImage, encodePng, setPixel } from '../../src/core/png'
 import { documentHash, StageStore, type DraftOrigin } from '../../src/core/stage'
 import { appendDesignCandidates, confirmStage, createCharacter, pickCandidate } from '../../src/core/stages'
 import { readCharacterTasks } from '../../src/core/stages/characterTasks'
+import { savePixelHandoff } from '../../src/core/stages/pixelHandoff'
 import { pixelDocument } from '../../src/core/stages/pictures'
 import { assertStageInputs, prepareStageRun } from '../../src/core/stages/runs'
 import { versionRef } from '../../src/core/stages/state'
@@ -157,4 +161,35 @@ describe.skipIf(!pythonPath)('픽셀 손질 일', () => {
     await expect(action({ kind: 'accept', proposalHash: clash.proposalHash, draftHash: clash.draftHash, picks: [] })).rejects.toThrow(clash.blockedWhy!)
     expect(await stage(TOUCH).readDraft()).toEqual(hand)
   })
+  it('새 원본에 손칠한 색을 다시 얹고 이전 작업본을 보관한다', async () => {
+    const { asset, stage, read, action, image, confirm, grid } = await setup()
+    await action({ kind: 'prepare' })
+    const initial = (await read()).pixel!
+    await action({ kind: 'edit', finalHash: initial.finalHash })
+    const touch = stage(TOUCH)
+    const first = await touch.readDraft()
+    const layerId = first.document.layers[0].id
+    const frameId = first.document.frames[0].id
+    const change: CellsChange = { type: 'cells', layerId, frameId, cells: [{ x: 3, y: 3, before: RED, after: BLUE }] }
+    await touch.applyEdit({ author: 'human', baseHash: initial.finalHash, changes: [change] })
+    const hand = await touch.readDraft()
+    const design = versionRef(asset, await stage(DESIGN).commitVersion('human'))
+    setPixel(image, 3, 3, null)
+    setPixel(image, 6, 6, null)
+    const replacement = pixelDocument(48, 48, [RED, BLUE], await asset.blobs.put(encodePng(image), 'png'))
+    await savePixelHandoff(asset, { design, document: replacement, before: await stage(PIXEL).readDraft() })
+    const next = (await read()).pixelUpstream!
+    expect(next).toMatchObject({ keepBlockedWhy: null, modifiedCells: 1 })
+    await action({ kind: 'upstream', choice: 'keep', sourceHash: next.sourceHash })
+    await action({ kind: 'prepare' })
+    const ready = await read()
+    expect(ready.pixelUpstream).toBeNull()
+    const cells = (await grid((await touch.readDraft()).document)).cells
+    expect(cells[3 * 48 + 3]).toBe(BLUE)
+    expect(cells[6 * 48 + 6]).toBeNull()
+    expect(await readdir(join(touch.dir, 'attempts'))).toContain(hashJson(hand) + '.json')
+    await confirm(ready.tasks[1].confirmHash!)
+    expect((await touch.latestVersion())?.inputs[0].stageId).toBe(CLEAN)
+  })
+
 })

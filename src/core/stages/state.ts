@@ -86,7 +86,7 @@ export function store(ctx: StageContext): StageStore<PixelDocument> {
 }
 
 export function graphLock<T>(asset: AssetHandle, work: () => Promise<T>): Promise<T> {
-  return withTaskGraphLock(asset.dir, work)
+  return withTaskGraphLock(asset, work)
 }
 
 export function versionRef(asset: AssetHandle, version: PixelVersion): InputRef {

@@ -1,11 +1,13 @@
 import { rename, rm } from 'node:fs/promises'
 import { join } from 'node:path'
-import type { AssetHandle } from '../asset'
+import { openAsset, type AssetHandle } from '../asset'
+import type { PixelDocument } from '../methods/pixel/document'
+import { MANNEQUIN_STAGE } from '../../shared/mannequin'
 import { exists, readJson, writeJsonAtomic } from '../fsx'
 import { hashJson } from '../hash'
 import { asRecord } from '../json'
 import { refuseHeld } from '../migrationHold'
-import { documentHash, StageStore, type DraftFile, type InputRef } from '../stage'
+import { documentHash, StageStore, type DraftFile, type DraftOrigin, type InputRef } from '../stage'
 import { withAssetStageLocks, withStageLock, withStageLocks } from '../stageLock'
 import type { ConfirmNote } from '../../shared/assetInputs'
 import { stageVersionMatch } from './stageStatus'
@@ -16,13 +18,14 @@ export interface TaskStageDraft {
   inputs: (prior: readonly InputRef[]) => InputRef[]
   note?: ConfirmNote
   checksOff?: readonly string[]
+  align?: { draft: DraftFile<unknown>; origin: (refs: readonly InputRef[]) => DraftOrigin }
 }
 
 interface CommitFile { path: string; hash: string }
-interface Journal { schemaVersion: 1; files: CommitFile[]; end: string }
+interface DraftAlignment { stageId: string; createdAt: string; before: string; origin: DraftOrigin }
+interface Journal { schemaVersion: 1; files: CommitFile[]; end: string; alignments: DraftAlignment[] }
 export interface CommitHooks {
   checkpoint?: (point: 'prepared' | 'verified' | 'journal' | 'published', file?: string) => Promise<void>
-  align?: (refs: readonly InputRef[]) => Promise<void>
 }
 
 const journalPath = (dir: string) => join(dir, '.pending-commit.json')
@@ -42,7 +45,14 @@ async function readJournal(dir: string): Promise<Journal> {
   if (new Set(files.map(({ path }) => path)).size !== files.length || files.at(-1)?.path !== raw.end) {
     throw new Error('확정 복구 기록의 파일 순서를 확인해 주세요.')
   }
-  return { schemaVersion: 1, files, end: raw.end }
+  if (raw.alignments !== undefined && !Array.isArray(raw.alignments)) throw new Error('확정 복구 기록의 입력 연결을 읽을 수 없습니다.')
+  const alignments = (raw.alignments ?? []).map((value: unknown): DraftAlignment => {
+    const { stageId, createdAt, before, origin } = asRecord(value, '확정 복구 입력 연결')
+    if (typeof stageId !== 'string' || !stageIdPattern.test(stageId) || typeof createdAt !== 'string' ||
+        typeof before !== 'string' || !/^[a-f0-9]{64}$/.test(before)) throw new Error('확정 복구 입력 연결을 읽을 수 없습니다.')
+    return { stageId, createdAt, before, origin: asRecord(origin, '확정 복구 입력 출처') as unknown as DraftOrigin }
+  })
+  return { schemaVersion: 1, files, end: raw.end, alignments }
 }
 
 async function fileMatches(path: string, hash: string): Promise<boolean> {
@@ -53,7 +63,27 @@ async function fileMatches(path: string, hash: string): Promise<boolean> {
   }
 }
 
-async function recoverInLock(dir: string, published?: ReadonlySet<string>): Promise<void> {
+async function finishCommit(asset: AssetHandle, journal: Journal): Promise<void> {
+  for (const { stageId, createdAt, before, origin } of journal.alignments) {
+    const stage = new StageStore(asset, stageId)
+    if (!await stage.hasDraft()) continue
+    const draft = await stage.readDraft()
+    if (draft.createdAt === createdAt && hashJson(draft.origin ?? null) === before) await stage.alignOriginInLock(draft, origin)
+  }
+  const modelFile = journal.files.find(({ path }) => path.startsWith(`stages/${MANNEQUIN_STAGE}/`))
+  if (modelFile) {
+    const version = Number(modelFile.path.match(/v(\d+)\.json$/)?.[1])
+    const model = await new StageStore<PixelDocument>(asset, MANNEQUIN_STAGE).readVersion(version)
+    const current = await openAsset(asset.lib, asset.meta.assetId)
+    const { saveConfirmedModelSettings } = await import('./state')
+    await saveConfirmedModelSettings(current, model.document)
+    asset.meta.bodyPlan = current.meta.bodyPlan
+  }
+  await rm(journalPath(asset.dir))
+}
+
+async function recoverInLock(asset: AssetHandle, published?: ReadonlySet<string>): Promise<void> {
+  const { dir } = asset
   if (!(await exists(journalPath(dir)))) return
   const journal = await readJournal(dir)
   const completed = await exists(join(dir, journal.end))
@@ -69,18 +99,20 @@ async function recoverInLock(dir: string, published?: ReadonlySet<string>): Prom
     await rm(tempPath(dir, file), { force: true })
   }
   if (conflicts.length) throw new Error(`확정 복구 중 파일이 충돌했습니다. ${conflicts.join(', ')}`)
-  await rm(journalPath(dir))
+  if (completed) await finishCommit(asset, journal)
+  else await rm(journalPath(dir))
 }
 
-export function withTaskGraphLock<T>(dir: string, work: () => Promise<T>): Promise<T> {
+export function withTaskGraphLock<T>(asset: AssetHandle, work: () => Promise<T>): Promise<T> {
+  const { dir } = asset
   return withStageLock(join(dir, '.stage-graph-lock'), async () => {
-    if (await exists(journalPath(dir))) await withStageLocks(dir, () => recoverInLock(dir))
+    if (await exists(journalPath(dir))) await withStageLocks(dir, () => recoverInLock(asset))
     return work()
   })
 }
 
 export function recoverTaskCommit(asset: AssetHandle): Promise<void> {
-  return withTaskGraphLock(asset.dir, async () => {})
+  return withTaskGraphLock(asset, async () => {})
 }
 
 async function planVersions(asset: AssetHandle, entries: readonly TaskStageDraft[]) {
@@ -118,10 +150,14 @@ async function planVersions(asset: AssetHandle, entries: readonly TaskStageDraft
 export function commitTaskVersions(asset: AssetHandle, build: () => Promise<readonly TaskStageDraft[]>, hooks: CommitHooks = {}) {
   const { dir } = asset
   return withAssetStageLocks(dir, async () => {
-    await recoverInLock(dir)
+    await recoverInLock(asset)
     await refuseHeld(dir, 'edit')
-    const { refs, files, end } = await planVersions(asset, await build())
-    const journal: Journal = { schemaVersion: 1, files: files.map(({ path, hash }) => ({ path, hash })), end: end.path }
+    const entries = await build()
+    const { refs, files, end } = await planVersions(asset, entries)
+    const alignments = entries.flatMap(({ stageId, align }) => align ? [{
+      stageId, createdAt: align.draft.createdAt, before: hashJson(align.draft.origin ?? null), origin: align.origin(refs)
+    }] : [])
+    const journal: Journal = { schemaVersion: 1, files: files.map(({ path, hash }) => ({ path, hash })), end: end.path, alignments }
     const attempted: CommitFile[] = []
     const published = new Set<string>()
     let journalWritten = false
@@ -148,15 +184,14 @@ export function commitTaskVersions(asset: AssetHandle, build: () => Promise<read
         publishedEnd = file === end
         await hooks.checkpoint?.('published', file.path)
       }
-      await hooks.align?.(refs)
-      await rm(journalPath(dir))
+      await finishCommit(asset, journal)
       return { versions: refs, message: null }
     } catch (error) {
       if (publishedEnd) {
         const why = error instanceof Error ? error.message : String(error)
         return { versions: refs, message: `판을 저장했습니다. 마무리 중 문제가 생겼습니다. ${why}` }
       }
-      if (journalWritten) await recoverInLock(dir, published)
+      if (journalWritten) await recoverInLock(asset, published)
       else for (const file of attempted) await rm(tempPath(dir, file), { force: true })
       throw error
     }

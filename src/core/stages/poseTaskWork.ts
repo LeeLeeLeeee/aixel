@@ -18,7 +18,7 @@ import { stageGraph } from './kinds'
 import { preview } from './pictures'
 import { handEdits, markKept } from './rigChain'
 import { calculateRigStage, modelFit, rigLayer, withRigWorkFolder, type RigCalculationOptions } from './rigStages'
-import { confirmNote, draftStart, graphLock, inputDraft, readPinned, saveConfirmedModelSettings, saveStageArtifacts, stageArtifactsOf, versionRef, viewStage } from './state'
+import { confirmNote, draftStart, graphLock, inputDraft, readPinned, saveStageArtifacts, stageArtifactsOf, versionRef, viewStage } from './state'
 import { stageVersionMatch } from './stageStatus'
 import { commitTaskVersions, type CommitHooks, type TaskStageDraft } from './taskCommit'
 import { readPoseBaseline, readPoseDraft, resolveStageSource, samePoseInput } from './taskInputs'
@@ -280,7 +280,6 @@ export async function preparePose(target: CharacterTaskTarget, request: PosePrep
 
 export async function confirmPoseTask(target: CharacterTaskTarget, request: ConfirmTaskRequest, idle = () => {}, checkpoint?: CommitHooks['checkpoint']) {
   const initial = await stageAsset(target)
-  let published: { asset: AssetHandle; entries: TaskStageDraft[] } | undefined
   return commitTaskVersions(initial, async () => {
     idle()
     const asset = await stageAsset(target)
@@ -295,22 +294,10 @@ export async function confirmPoseTask(target: CharacterTaskTarget, request: Conf
     const drafts = [s.model!, s.joints!, s.parts!]
     await resolveStageSource(asset, PARTS, s.parts!.origin!.pose!)
     const inputs: TaskStageDraft['inputs'][] = [() => [touch], ([model]) => [touch, model], ([, joints]) => [joints]]
-    const entries = poseStages.map((stageId, i): TaskStageDraft => ({
+    return poseStages.map((stageId, i): TaskStageDraft => ({
       stageId, draft: drafts[i], inputs: inputs[i], checksOff: stages[i].checksOff?.map(({ key }) => key),
+      align: { draft: drafts[i], origin: (refs) => ({ ...drafts[i].origin, inputs: inputs[i](refs), startedFrom: refs[i] }) },
       ...(note && stages[i].confirmReason && { note: { reason: note.reason, checks: stages[i].confirmReason!.checks } })
     }))
-    published = { asset, entries }
-    return entries
-  }, {
-    checkpoint,
-    align: async (refs) => {
-      const { asset, entries } = published!
-      for (const [i, { stageId, draft, inputs }] of entries.entries()) {
-        await store(asset, stageId).alignOriginInLock(draft as NonNullable<Snapshot['model']>, {
-          ...draft.origin, inputs: inputs(refs), startedFrom: refs[i]
-        })
-      }
-      await saveConfirmedModelSettings(asset, (entries[0].draft as NonNullable<Snapshot['model']>).document)
-    }
-  })
+  }, { checkpoint })
 }
