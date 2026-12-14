@@ -550,7 +550,7 @@ async function behindDesign(name: string, run: (page: Page, asset: AssetHandle) 
       const confirm = button(page, '픽셀 손질 확정')
       await expect(confirm).toBeEnabled()
       const back = await paintInEditor(page, asset, [[6, 6]])
-      const reading = await pauseIpc(app, CHARACTER_TASK_IPC.read)
+      const reading = await pauseIpc(app, CHARACTER_TASK_IPC.read, { all: true })
       try {
         await back.click()
         await reading.wait()
