@@ -407,6 +407,8 @@ option {
 /* 공통 설정: 게임 프로필, 팔레트, 시안을 그릴 AI on one line. */
 .new-common { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; align-items: start; }
 .new-common-cell { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.new-profile-error > summary { min-block-size: 36px; cursor: pointer; }
+.new-profile-error > p { overflow-wrap: anywhere; }
 .new-common-cell .field-label { margin: 0; }
 .new-common-cell .run-pick { display: grid; gap: 6px; }
 .new-common-cell .run-pick .hint { font-size: 12px; }
@@ -426,6 +428,7 @@ option {
 .new-design-preview {
   display: flex;
   align-items: center;
+  min-height: 64px;
   gap: 10px;
   color: #d4d4d4;
   overflow-wrap: anywhere;
@@ -684,6 +687,7 @@ input.step-chips-type {
 .palette-strip:not(:empty) { outline: 1px solid rgba(255, 255, 255, 0.14); }
 .palette-strip span { flex: 1 1 0; min-width: 0; }
 .kind-fields { display: flex; flex-direction: column; gap: 8px; }
+.new-effect-name-status { min-block-size: 1lh; }
 /* W66 (U6b), W66g 리뷰 8: a material's picks as cards with their example pictures; 시점 and 반복 방향 share a row.
    (`.pick-cards` is the motion screen's, in motion.css.) */
 .material-grid { display: block; }
@@ -706,6 +710,9 @@ input.step-chips-type {
 /* 4-9: 「움직임」 of a new tileset is a field like the others, not a box with the system's light border. */
 .tile-motion-pick { margin: 0; padding: 0; border: 0; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
 .tile-motion-pick legend { padding: 0; margin-bottom: 6px; color: #a3a3a3; font-size: 12px; }
+.tile-motion-pick .seg button { min-block-size: 36px; }
+.tile-motion-chosen { font-size: 11px; }
+.tile-motion-pick [aria-pressed="false"] .tile-motion-chosen { visibility: hidden; }
 .kind-fields .check-line { margin-top: 0; }
 /* M37b 새 소품: 한 장 그림 / 레이어로 만들기, 템플릿 */
 .prop-layered { display: flex; flex-direction: column; gap: 8px; margin-bottom: 8px; }
@@ -714,6 +721,7 @@ input.step-chips-type {
 .prop-templates { display: grid; gap: 6px; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); }
 .prop-templates button { display: grid; gap: 2px; justify-items: start; align-content: start; text-align: left; white-space: normal; height: auto; min-height: 56px; padding: 8px 10px; border-radius: 8px; }
 .prop-templates button[aria-pressed="true"] .hint { color: #333; }
+.prop-template-layers { block-size: 112px; overflow: auto; }
 .prop-template-layers ol { margin: 4px 0 0; padding-left: 18px; display: grid; gap: 2px; }
 .prop-template-manage { display: flex; flex-direction: column; gap: 6px; padding: 8px; border-radius: 6px; background: var(--panel-2, #0d0d0d); }
 /* M37b 레이어 편집 자리 (A3가 채움) */

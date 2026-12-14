@@ -312,7 +312,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
   const [ownHeight, setOwnHeight] = useState(false)
   const [timesTyped, setTimesTyped] = useState('')
   const [setupRetry, setSetupRetry] = useState(0)
-  const [profileError, setProfileError] = useState(false)
+  const [profileError, setProfileError] = useState<string | null>(null)
   const retrySetup = (): void => {
     setPaletteRead(null)
     setSetupRetry((n) => n + 1)
@@ -362,7 +362,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
   const loadProfiles = useCallback(async (active: () => boolean = () => true): Promise<void> => {
     const r = await window.aixelStageSetup.listProfiles(root)
     if (!active()) return
-    setProfileError(!r.ok)
+    setProfileError(r.ok ? null : r.error)
     if (!r.ok) return
     setProfiles(r.profiles)
     // 1-2: the profile picked last time, so an asset made without opening 「더 정하기」 goes to the same game.
@@ -443,7 +443,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
     // The default depends on both lists. Wait for the current profile before enabling the request.
     void Promise.allSettled([window.aixelPalettes.list(root), loadProfiles(() => active)]).then(([palettes, profiles]) => {
       if (!active) return
-      if (profiles.status === 'rejected') setProfileError(true)
+      if (profiles.status === 'rejected') setProfileError(String(profiles.reason))
       setPaletteRead({
         focus,
         reply: palettes.status === 'fulfilled' ? palettes.value : { ok: false, error: '팔레트 목록을 읽지 못했습니다.' }
@@ -939,10 +939,16 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
                   {profiles.map((p) => <option key={p.gameId} value={p.gameId ?? ''}>{profileText(p, kind)}</option>)}
                   <option value="">고르지 않음</option>
                 </select>
-                {profileError ? <div className="pill-row">
-                  <span className="hint hint-warn" role="status">게임 프로필 읽기 실패</span>
-                  <button type="button" className="btn" onClick={retrySetup}>다시 시도</button>
-                </div> : <p className="hint">{[
+                {profileError !== null ? <>
+                  <div className="pill-row">
+                    <span className="hint hint-warn" role="status">게임 프로필 읽기 실패</span>
+                    <button type="button" className="btn" onClick={retrySetup}>다시 시도</button>
+                  </div>
+                  <details className="new-profile-error">
+                    <summary>오류 상세</summary>
+                    <p className="hint">{profileError}</p>
+                  </details>
+                </> : <p className="hint">{[
                   profiles.length === 0 ? '연결된 게임 없음' : null,
                   kind === 'character' && !modeling ? heightHint : null,
                   kind === 'character' && chosen && normal ? VIEW_WORDS[chosenCamera] : null
@@ -1048,7 +1054,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
           {specialEffect ? <Section title="만들 것">
             <div className="kind-fields">
               <label>이름 <input className="input" maxLength={40} value={name} placeholder={valueEffect || layersEffect ? defaultName : '템플릿 이름'} onChange={(event) => setName(event.target.value)} /></label>
-              {sameName ? <p className="hint hint-warn">{sameName}</p> : null}
+              <p className="hint hint-warn new-effect-name-status" role="status">{sameName}</p>
               {valueEffect || layersEffect ? <>
                 <label>{layersEffect ? '요청 글 (선택)' : '말로 요청 (선택)'} <textarea className="input textarea" maxLength={300} value={request}
                   placeholder={layersEffect ? '예: 발밑에 푸른 마법진이 돌고 빛 가루가 오른다' : '예: 푸른 불꽃이 튀는 맞은 자리'} onChange={(event) => setRequest(event.target.value)} /></label>

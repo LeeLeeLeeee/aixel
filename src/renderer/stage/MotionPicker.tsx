@@ -281,7 +281,7 @@ export function MotionPicker({ root, assetId, pick, motions, runs, onStage, onOp
     }
     const spread = (axis: 'x' | 'y'): number => Math.max(...points.map((p) => p[axis])) - Math.min(...points.map((p) => p[axis]))
     if (!points.length || Math.max(spread('x'), spread('y')) < 1) {
-      setGrabNote(`컷 ${cut + 1} · ${def.label} 이동 없음`)
+      setGrabNote(`컷 ${cut + 1} · ${def.label} 이동 없음 · 앞뒤 컷에서 다시 시도`)
       return
     }
     event.currentTarget.setPointerCapture(event.pointerId)

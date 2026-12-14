@@ -1,6 +1,7 @@
 import { MANNEQUIN_STAGE } from '../../shared/mannequin'
 import type { AssetHandle } from '../asset'
 import { parsePixelDocument, type PixelDocument } from '../methods/pixel/document'
+import { findRigLayer, rigGuideHash } from '../methods/pixel/rigChanges'
 import { mannequinLayer } from '../methods/pixel/mannequin'
 import { documentHash, StageStore, type DraftFile, type DraftOrigin, type InputRef, type PoseDraftInputs } from '../stage'
 import { JOINTS, PARTS, TOUCH } from './character'
@@ -12,6 +13,18 @@ export function samePoseInput(a: InputRef | undefined, b: InputRef): boolean {
 
 /** Bundle publication leaves pose provenance on the draft and replaces its inputs with confirmed version pins. */
 export { POSE_TASK_CONFIRM_WHY } from '../../shared/characterTasks'
+
+export const PART_GUIDE_RULE = 1
+export const POSE_GUIDE_RECUT = '울타리로 다시 자르기'
+
+export function poseGuideHash(document: PixelDocument | undefined): string | null {
+  const layer = document && findRigLayer(document)
+  return layer ? rigGuideHash(layer) : null
+}
+
+export function poseGuidesChanged(document: PixelDocument | undefined, provenance?: { appliedGuideHash?: string | null }): boolean {
+  return poseGuideHash(document) !== (provenance?.appliedGuideHash ?? null)
+}
 
 export function activePoseInputs(stageId: string, origin: DraftOrigin | undefined): PoseDraftInputs | undefined {
   if (!origin?.pose || origin.startedFrom?.stageId !== stageId) return origin?.pose
@@ -67,7 +80,7 @@ export async function resolvePoseRigInputs(asset: AssetHandle, stageId: string, 
   return { setup: touch.document, model: fit ?? null, joints: joints?.document ?? null }
 }
 
-export async function readPoseBaseline(asset: AssetHandle, pose: PoseDraftInputs | undefined): Promise<PixelDocument | null> {
+export async function readPoseBaseline(asset: AssetHandle, pose: Pick<PoseDraftInputs, 'baseline'> | undefined): Promise<PixelDocument | null> {
   if (!pose?.baseline) return null
   return parsePixelDocument(JSON.parse((await asset.blobs.get({ hash: pose.baseline, ext: 'json' })).toString('utf8')))
 }

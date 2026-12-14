@@ -1,4 +1,4 @@
-import { resolvePoseRigInputs } from './taskInputs'
+import { POSE_GUIDE_RECUT, poseGuidesChanged, resolvePoseRigInputs } from './taskInputs'
 import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { RigLookAccepted, RigLookProblem } from '../../shared/rig'
@@ -31,6 +31,9 @@ export async function prepareRigLook(prepared: PreparedStageRun, dir: string) {
   const skip = skipPatterns(PARTS, off, trial)
   const layer = baseDocument && rigLayer(baseDocument)
   if (!baseDocument || !layer?.parts.length) throw new Error('검토할 부위 작업본을 먼저 만들어 주세요')
+  if (prepared.ctx.id === PARTS && prepared.draft && poseGuidesChanged(baseDocument, prepared.draft.origin?.pose)) {
+    throw new Error(POSE_GUIDE_RECUT)
+  }
   const { setup, model } = await (prepared.pose ? resolvePoseRigInputs(asset, prepared.ctx.id, prepared.pose.source) : setupInputs(prepared))
   const picture = await body(asset, setup)
   const files = await writeRigFolder(baseDocument, layer, { blobs: asset.blobs }, {
@@ -45,7 +48,7 @@ export async function prepareRigLook(prepared: PreparedStageRun, dir: string) {
   const reviewGroups = []
   for (const [i, group] of groups.entries()) {
     const folder = join(dir, `review-${i + 1}`)
-    await writeRigInputs(folder, files)
+    await writeRigInputs(folder, files, prepared.ctx.id === PARTS ? files.guides : undefined)
     await writeFile(join(folder, 'base.png'), encodePng(picture))
     // W75 리뷰: these checks replace the stage's, so 「모형보다 넓은 부위」 needs the model here too.
     if (model) await writeJsonAtomic(join(folder, 'model.json'), rigCutModel(model, picture, layer.skeleton))

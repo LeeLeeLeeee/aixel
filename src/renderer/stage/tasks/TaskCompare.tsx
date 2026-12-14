@@ -67,11 +67,12 @@ export function taskCompareLine(mode: CompareMode | null, before: string, after:
 }
 
 /** The toolbar keeps each control in place when the comparison is off or a picture is missing. */
-export function TaskCompareBar({ compare, missing, pixel = true, line }: {
+export function TaskCompareBar({ compare, missing, pixel = true, line, diffLabel }: {
   compare: TaskCompare
   missing: string | null
   pixel?: boolean
   line?: string | null
+  diffLabel?: string
 }): React.JSX.Element {
   const { pick, toggleDiff, opacity, setOpacity, backdrop, setBackdrop } = compare
   const available = missing === null
@@ -95,7 +96,9 @@ export function TaskCompareBar({ compare, missing, pixel = true, line }: {
           <button type="button" aria-pressed={mode === 'overlay'} disabled={!available} onClick={() => pick('overlay')}>겹쳐 보기 · {mode === 'overlay' ? '켬' : '끔'}</button>
         </div>
         <div className="seg">
-          <button type="button" aria-pressed={diff} disabled={mode === null} onClick={toggleDiff}>다른 픽셀 보기</button>
+          <button type="button" aria-pressed={diff} disabled={mode === null} onClick={toggleDiff}>
+            {diffLabel ?? '다른 픽셀 보기'}<span aria-hidden={diffLabel === undefined}> · {diff ? '켬' : '끔'}</span>
+          </button>
         </div>
         <details className="compare-more" ref={menu} open={available && open} onToggle={(e) => setOpen(available && e.currentTarget.open)}>
           <summary className={mode === 'split' || mode === '1x' ? 'btn btn-sm btn-primary' : 'btn btn-sm'}

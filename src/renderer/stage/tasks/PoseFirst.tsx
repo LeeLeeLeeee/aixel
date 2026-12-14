@@ -3,9 +3,7 @@ import { RUN_TOOL_LABELS, type RunChoice } from '../../../shared/runs'
 import type { PosePrepareRequest, PoseRecutDecision } from '../../../shared/characterTasks'
 import type { StageBody, StageTarget, StageView } from '../../../shared/stages'
 import { RunChoiceFields, saveTool, type useRunChoice } from '../../common/RunChoice'
-import { StateChip } from '../StateChip'
 import { modelLegProblems } from '../stageModel'
-import type { Chip } from '../words'
 import { wordJosa } from '../../../shared/korean'
 
 /** The words sent with 「AI로 모형 맞추기」: the failing model checks, or the first fit's request when none fail. */
@@ -67,45 +65,6 @@ export async function sendAiFit(target: Omit<StageTarget, 'stageId'>, choice: Ru
     worker: { type: 'cli', choice }, seenDraftHash: hash
   })
   return started.ok ? { ok: true, message: started.message ?? 'AI에 모형 맞추기를 보냈습니다.' } : { ok: false, error: started.error }
-}
-
-/** The four steps inside 자세 확인, with the state of each (시안 PoseFirst 「자세 확인 안에서 일어나는 일」). */
-export interface PoseStep {
-  name: string
-  who: string
-  chip: Chip
-}
-
-export type PoseStepsAt = 'fit' | 'fitting' | 'joints' | 'parts' | 'look' | 'done'
-
-export function poseSteps(at: PoseStepsAt, ai: string): PoseStep[] {
-  const order: PoseStepsAt[] = ['fit', 'joints', 'parts', 'look']
-  const now = at === 'fitting' ? 0 : at === 'done' ? order.length : order.indexOf(at)
-  const state = (i: number): Chip => i < now ? { text: '끝남', tone: 'wait' }
-    : i > now ? { text: '기다림', tone: 'wait' }
-      : at === 'fitting' ? { text: 'AI가 맞추는 중', tone: 'work' } : { text: '지금 할 차례', tone: 'mine' }
-  return [
-    { name: '모형을 그림에 맞추기', who: '사람이 고릅니다: AI에 맡기거나 직접 맞춥니다. 크기, 바닥, 체형, 방향을 맞춥니다.', chip: state(0) },
-    { name: '관절 점 놓기', who: '모형이 맞으면 앱이 모형에서 채웁니다. AI를 쓰지 않습니다.', chip: state(1) },
-    { name: '부위 나누기', who: `앱이 관절에서 부위를 자릅니다. ${ai}에는 「가려진 칸 다시 받기」나 「가려진 곳 그리기」에서 부위와 AI를 확인하고 보낼 때만 요청합니다.`, chip: state(2) },
-    { name: '한 그림에서 보고 확정', who: '모형, 관절, 부위를 겹쳐 보고 고칠 부위만 고친 뒤 한 번 확정합니다.', chip: state(3) }
-  ]
-}
-
-export function PoseSteps({ steps }: { steps: PoseStep[] }): React.JSX.Element {
-  return (
-    <section className="card pose-steps" aria-label="자세 확인 안에서 일어나는 일">
-      <h2>자세 확인 안에서 일어나는 일 <span className="hint">· 사람의 확정은 맨 끝에 한 번입니다</span></h2>
-      <ol>
-        {steps.map((step) => (
-          <li key={step.name} className="pose-step">
-            <div><div className="pose-step-name">{step.name}</div><div className="hint">{step.who}</div></div>
-            <StateChip chip={step.chip} />
-          </li>
-        ))}
-      </ol>
-    </section>
-  )
 }
 
 /**
@@ -172,7 +131,6 @@ export function PoseFirst(p: {
   records: React.ReactNode
   side: React.ReactNode
   aiCard: React.ReactNode
-  fitting: boolean
   action: (buttons: React.ReactNode, text: string | null) => React.ReactNode
   onAi: () => void
   onDirect: () => void
@@ -194,7 +152,7 @@ export function PoseFirst(p: {
           {p.touchPreview ? <img className="pose-layer" src={p.touchPreview} alt="픽셀 손질을 마친 그림" /> : <p className="hint pose-empty">손질 그림이 없습니다.</p>}
           <span className="pose-label">손질 그림 · {p.touchName} · 모형은 아직 없음</span>
         </div>
-        <PoseViews views={null} onToggle={() => {}} offWhy="모형을 맞추면 켤 수 있습니다." />
+        <PoseViews views={null} onToggle={() => {}} />
         <section className="card" aria-label="검사">
           <h2>검사 <span className="hint">· 모형을 맞춘 뒤에 검사합니다</span></h2>
           <p className="hint">{firstBlockLine(p.body)}</p>
@@ -209,7 +167,6 @@ export function PoseFirst(p: {
           <button type="button" className="btn btn-primary pose-wide" disabled>자세 확인 확정</button>
           <p className="hint">부위까지 준비되면 확정이 켜지고, 이 단추는 「지금 할 일」로 올라갑니다.</p>
         </section>
-        <PoseSteps steps={poseSteps(p.fitting ? 'fitting' : 'fit', p.ai)} />
         {p.side}
       </aside>
     </div>
@@ -218,18 +175,17 @@ export function PoseFirst(p: {
 
 /** The four views over the picture. Turning one on or off never moves the picture. */
 export type PoseView = 'model' | 'joints' | 'parts' | 'hidden'
-export const POSE_VIEW_NAMES: Record<PoseView, string> = { model: '모형', joints: '관절 점', parts: '부위 색', hidden: '가려진 칸' }
+export const POSE_VIEW_NAMES: Record<PoseView, string> = { model: '모형', joints: '관절 점', parts: '부위 색', hidden: '가려진 픽셀' }
 
-export function PoseViews({ views, onToggle, offWhy, why = {} }: {
+export function PoseViews({ views, onToggle, why = {}, guide }: {
   /** null: all off and disabled (no model yet). */
   views: Record<PoseView, boolean> | null
   onToggle: (view: PoseView) => void
-  offWhy: string
+  guide?: { on: boolean; disabled: boolean; toggle: () => void }
   /** Per view: why it cannot be shown now. */
   why?: Partial<Record<PoseView, string>>
 }): React.JSX.Element {
   const names = Object.keys(POSE_VIEW_NAMES) as PoseView[]
-  const line = views ? names.map((name) => why[name]).find(Boolean) ?? '켜고 꺼도 그림 자리는 그대로입니다.' : offWhy
   return (
     <div className="pose-views" role="group" aria-label="보이는 것">
       <span className="hint">보이는 것</span>
@@ -242,8 +198,9 @@ export function PoseViews({ views, onToggle, offWhy, why = {} }: {
             </button>
           )
         })}
+        {guide ? <button type="button" aria-pressed={guide.on && !guide.disabled} disabled={guide.disabled}
+          onClick={guide.toggle}>울타리 · {guide.on && !guide.disabled ? '켬' : '끔'}</button> : null}
       </div>
-      <span className="hint">{line}</span>
     </div>
   )
 }

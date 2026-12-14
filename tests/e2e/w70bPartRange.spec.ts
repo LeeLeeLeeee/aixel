@@ -10,9 +10,11 @@ import { createLibrary } from '../../src/core/library'
 import { registerBuiltinMethods } from '../../src/core/methods'
 import { PIXEL_SCHEMA_VERSION, type PixelDocument } from '../../src/core/methods/pixel/document'
 import type { RigFolderJson } from '../../src/core/methods/pixel/rigFolder'
+import { findRigLayer, rigGuideHash } from '../../src/core/methods/pixel/rigChanges'
 import { readRigFolder } from '../../src/core/methods/pixel/rigFolderIo'
-import { blankImage, decodePng, encodePng, setPixel } from '../../src/core/png'
+import { blankImage, decodePng, encodePng, pixelAt, setPixel } from '../../src/core/png'
 import { StageStore } from '../../src/core/stage'
+import { versionRef } from '../../src/core/stages/state'
 import { guideColor } from '../../src/shared/mannequinModel'
 
 const DARK = '#000000'
@@ -238,6 +240,66 @@ test('W70b 부위 범위 보기: 부위를 바꾸면 지금 부위 줄과 부위
       await expect(background).toHaveValue('black')
       await background.selectOption('checker')
       await expect(art).toHaveCSS('background-image', /repeating-conic-gradient/)
+    } finally {
+      await app.close()
+    }
+  } finally {
+    await rm(temp, { recursive: true, force: true })
+  }
+})
+
+test('G3 리뷰 · 영역 채우기는 울타리 안에서 가려진 모양 바깥 픽셀을 채운다', async () => {
+  registerBuiltinMethods()
+  const temp = await mkdtemp(join(tmpdir(), 'aixel-w76-guide-fill-'))
+  try {
+    const { lib, layer, parts } = await partsLibrary(temp)
+    const draft = await parts.readDraft()
+    const touchStore = new StageStore<PixelDocument>(parts.asset, '04-touch')
+    const touch = versionRef(parts.asset, await touchStore.commitVersion('human'))
+    const guided = { ...layer, guides: {
+      v: 1 as const, width: W, height: H, direction: 'e' as const, bodyPlan: null, touch,
+      groups: [{ id: 'hl_l_thigh', parts: ['hl_l_thigh'], shapes: [{ kind: 'rect' as const, center: { x: 6, y: 11 }, width: 1, height: 1 }] }]
+    } }
+    const pose = { touch, drafts: [], appliedGuideHash: rigGuideHash(guided) }
+    await parts.replaceDraft({ ...draft.document, layers: [guided] }, 'human', { inputs: [touch], startedFrom: null, pose }, draft)
+    const placement = async () => findRigLayer((await parts.readDraft()).document)!.frames.f1.find(({ partId }) => partId === 'hl_l_thigh')!
+    expect((await placement()).x).toBe(7)
+
+    const app = await electron.launch({ args: ['.', `--user-data-dir=${join(temp, 'user')}`], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
+    try {
+      const page = await app.firstWindow()
+      page.setDefaultTimeout(8000)
+      await page.setViewportSize({ width: 1440, height: 900 })
+      const button = (name: string) => page.getByRole('button', { name, exact: true })
+      await button('네발 시험').click()
+      await page.getByRole('button', { name: /^(?!동작 · ).*부위/ }).first().click()
+      await page.getByRole('button', { name: /^(직접 고치기|편집기에서 손질)$/ }).first().click()
+      await page.locator('.ed-rig-row').filter({ has: page.getByText('왼 뒷다리 허벅지', { exact: true }) }).click()
+      await expect.soft(page.getByText(/고른 부위는 제 색에 둘레 선/)).toHaveCount(0, { timeout: 1000 })
+      await button(RED).click()
+      await button('사각형 선택').click()
+      const hit = page.locator('.ed-hit')
+      const box = (await hit.boundingBox())!
+      const zoom = box.width / W
+      const at = (x: number, y: number): [number, number] => [box.x + (x + 0.5) * zoom, box.y + (y + 0.5) * zoom]
+      await page.mouse.click(...at(6, 11))
+      await page.getByRole('button', { name: /^색 채우기/ }).click()
+      await expect(page.locator('.ed-msg')).toContainText('1픽셀을 채웠습니다')
+      await expect.poll(async () => (await placement()).x).toBe(6)
+      const saved = findRigLayer((await parts.readDraft()).document)!
+      const shape = saved.shapes.find(({ id }) => id === saved.frames.f1.find(({ partId }) => partId === 'hl_l_thigh')?.shapeId)!
+      expect(pixelAt(decodePng(await parts.asset.blobs.get(shape.image)), 0, 0)).toBe(RED)
+      await page.keyboard.press('ControlOrMeta+z')
+      await expect.poll(async () => (await placement()).x).toBe(7)
+
+      await page.keyboard.press('Escape')
+      await page.mouse.move(...at(6, 11))
+      await page.mouse.down()
+      await page.mouse.move(...at(6, 12))
+      await page.mouse.up()
+      await page.getByRole('button', { name: /^색 채우기/ }).click()
+      await expect(page.locator('.ed-msg')).toContainText('픽셀 (6, 12)')
+      expect((await placement()).x).toBe(7)
     } finally {
       await app.close()
     }

@@ -232,7 +232,7 @@ test('R02 · 두발과 네발에서 부위 고르기, 표시 전환과 비교', 
         await button(page, '처음 모형 그대로 쓰기').click()
         const pick = page.getByRole('group', { name: '부위 고르기' })
         // W76hover: a part covered all over says 「가려짐」 in its chip.
-        const chip = pick.getByRole('button', { name: new RegExp(`^${part}( · 가려짐)?$`) })
+        const chip = pick.getByRole('button', { name: new RegExp(`^${part}( · (가려짐|비어 있음))?$`) })
         await chip.click({ timeout: 60_000 })
         await expectHitHeight(chip)
         await expect(chip).toHaveAttribute('aria-pressed', 'true')
@@ -262,7 +262,7 @@ test('R02 · 두발과 네발에서 부위 고르기, 표시 전환과 비교', 
         await viewButton.click()
         await chip.click()
         await expect(chip).toHaveAttribute('aria-pressed', 'false')
-        const underChip = pick.getByRole('button').filter({ hasNotText: '가려짐' }).first()
+        const underChip = pick.getByRole('button').filter({ hasNotText: /가려짐|비어 있음/ }).first()
         await underChip.hover()
         const cell = (await stack.locator('.pose-part-mark rect').first().boundingBox())!
         await page.mouse.move(0, 0)
@@ -285,6 +285,8 @@ test('R02 · 두발과 네발에서 부위 고르기, 표시 전환과 비교', 
         await underChip.click()
         await underChip.click()
         await expect(underChip).toHaveAttribute('aria-pressed', 'true')
+        await page.mouse.move(on.x, on.y)
+        await expect(partName).toHaveText((await underChip.textContent())!)
         await page.mouse.click(on.x, on.y)
         await expect(underChip).toHaveAttribute('aria-pressed', 'false')
         await expect(partName).toHaveText((await underChip.textContent())!)
@@ -567,9 +569,9 @@ test('R04 · 톨에서 옮기지 못한 가려진 칸을 보고 취소하거나 
       const action = (name: string) => now.getByRole('button', { name, exact: true })
       const seeConflict = async () => {
         await action('관절과 부위 준비').click()
-        await expect(warning).toContainText('칠해 둔 가려진 칸 1칸이 걸립니다', { timeout: 60_000 })
+        await expect(warning).toContainText('칠해 둔 가려진 픽셀 1픽셀이 걸립니다', { timeout: 60_000 })
         await action('유지하며 자르기').click()
-        await expect(warning).toContainText('옮기지 못한 것: 가려진 칸 1칸', { timeout: 60_000 })
+        await expect(warning).toContainText('옮기지 못한 것: 가려진 픽셀 1픽셀', { timeout: 60_000 })
         await expect(action('관절과 부위 준비')).toHaveCount(0)
         await expectHitHeight(action('새로 자르기'))
         await expectHitHeight(action('취소'))

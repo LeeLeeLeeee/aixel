@@ -30,6 +30,7 @@ export function rigScope(before: PixelDocument, after: PixelDocument): { parts: 
     }
     if (!same(a.parts.map((p) => p.id), b.parts.map((p) => p.id))) whole = true
     if (!same(a.skeleton ?? null, b.skeleton ?? null)) whole = true
+    if (!same(a.guides ?? null, b.guides ?? null)) whole = true
     if (a.mannequin && b.mannequin) mannequin.push(...mannequinWords(a.mannequin, b.mannequin))
     else if (!same(a.mannequin ?? null, b.mannequin ?? null)) mannequin.push('모형')
     for (const part of b.parts) {
@@ -107,7 +108,7 @@ function poseParts(layer: RigPartLayer, a: RigPose | null, b: RigPose | null, pa
 /** Why an edit falls outside a run key's parts and cuts, or null when it fits. */
 export function scopeProblem(doc: PixelDocument, scope: ReturnType<typeof rigScope>, grant: { parts?: string[]; cuts?: string[] }): string | null {
   if (!grant.parts && !grant.cuts) return null
-  if (scope.whole) return '이 편집은 문서 전체(램프, 팔레트, 부위 목록, 관절)를 바꿔 이 실행의 범위 안에서 할 수 없습니다'
+  if (scope.whole) return '이 편집은 문서 전체(램프, 팔레트, 부위 목록, 관절, 울타리)를 바꿔 이 실행의 범위 안에서 할 수 없습니다'
   if (grant.parts && scope.unknown.size > 0) return `자세의 ${[...scope.unknown].join(', ')}이(가) 어느 부위를 움직이는지 알 수 없어 부위가 정해진 실행에서는 저장하지 않습니다`
   const parts = grant.parts ? [...scope.parts].filter((p) => !grant.parts?.includes(p)) : []
   if (parts.length > 0) return `범위 밖 부위가 바뀝니다: ${parts.join(', ')}`

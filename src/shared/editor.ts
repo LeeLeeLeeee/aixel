@@ -1,7 +1,7 @@
 /** Editor window ↔ main process data. Plain data only. */
 
 import type { DrawnCutState } from './motions'
-import type { GuideChoices, GuideContext, PartGuideEdit, PartGuides } from './partGuides'
+import type { GuideChoices, GuideContext, GuideShape, PartGuideEdit, PartGuides } from './partGuides'
 
 export type EditorLayerKind = 'pixel' | 'fx' | 'reference' | 'rig-part'
 
@@ -190,6 +190,10 @@ export interface EditorRig {
   /** Source for the first guide before a guide set exists. */
   guideContext?: GuideContext
   guidesChanged?: boolean
+  guideSlots?: string[]
+  guideJoints?: Record<string, { x: number; y: number }[]>
+  editedGuideHash?: string | null
+  appliedGuideHash?: string | null
   /** Canvas-sized: the part that shows each cell in the shown cut. */
   owners: (string | null)[]
   joints: EditorRigJoint[]
@@ -223,7 +227,10 @@ export interface EditorTurnImage {
 
 export type EditorTurnResult = { ok: true; images: EditorTurnImage[] } | { ok: false; error: string }
 
-export type EditorGuideAction = { type: 'rigGuide'; edit: PartGuideEdit }
+export type EditorGuideAction = { type: 'rigGuide' } & (
+  | { edit: PartGuideEdit; shape?: GuideShape }
+  | { edit: { kind: 'order'; id: string; delta: 1 | -1 }; shape?: never }
+)
 
 export type EditorAction =
   | { type: 'cells'; layerId: string; cells: EditorCell[]; reason?: string; frameId?: string; dither?: true }
@@ -258,6 +265,7 @@ export type EditorAction =
   | { type: 'rigRamp'; name: string; before: string[] | null; after: string[] | null }
   | { type: 'rigPose'; frameId: string; rot: Record<string, number> }
   | { type: 'rigRebuildAll' }
+  | EditorGuideAction
 
 export type EditorResult =
   /** `reasonFor` (M51): 「판 확정」 on a motion the picture review said 「아니요」 to; the review's words, and a reason is asked. */

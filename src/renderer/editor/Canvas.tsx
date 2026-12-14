@@ -49,6 +49,7 @@ interface Props {
   overlay?: React.ReactNode
   /** Space held or middle button: drag moves the view instead of drawing. */
   onCell: (kind: 'down' | 'move' | 'up', cell: Point, pointer: Point) => void
+  onCellCancel?: () => void
   onWheelZoom: (delta: 1 | -1) => void
   /** M13a: the cell under the pointer, or null when it leaves the picture. */
   onHover?: (cell: Point | null) => void
@@ -465,7 +466,8 @@ export function Canvas(props: Props): React.JSX.Element {
               <span className="ed-tag" style={{ right: 12 }}>지금 작업본 · {diffCount}칸 다름</span>
             </>
           ) : (
-            <div className="ed-hit" onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerLeave={() => {
+            <div className="ed-hit" onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp}
+              onLostPointerCapture={() => { pan.current = null; props.onCellCancel?.() }} onPointerLeave={() => {
                 setCursor(null)
                 props.onHover?.(null)
               }} />

@@ -8,10 +8,9 @@ import { taskEntryStage } from './stageModel'
 import { failureWords, rigPlanFailureWords } from './todoRows'
 import { useMotionNext } from './MotionNext'
 import type { PictureSetPick } from '../../shared/assetInputs'
-import { drawnCutsToSend, drawnCutWords, DRAWN_CUTS_TEXT, handEditedWords, isPictureRigIssue, motionFileNameBad, RIG_CUTS_TEXT, TEMPLATE_BUILD, type MotionDraftRecord, type MotionSummary, type ModelMotionConflict, type ModelMotionRequest, type MotionList, type MotionPlan, type MotionPose, type MotionRequest, type MotionView, type PickInfo, type RigMotionIssue } from '../../shared/motions'
+import { drawnCutsToSend, drawnCutWords, DRAWN_CUTS_TEXT, handEditedWords, isPictureRigIssue, motionFileNameBad, RIG_CUTS_TEXT, TEMPLATE_BUILD, type MotionDraftRecord, type MotionSummary, type ModelMotionConflict, type ModelMotionRequest, type MotionList, type MotionPlan, type MotionPose, type MotionRequest, type MotionView, type PickInfo, type RigMotionIssue, type RigPlanBone } from '../../shared/motions'
 import { runNeedsLogin, RUN_TOOL_LABELS, type RunTask, type RunTool, type RunView, type RunWorker } from '../../shared/runs'
 import { DIRECTION_WORDS, directionPartsLabel, RIG_STAGES, type Direction, type RigMotionPlan, type RigPose } from '../../shared/rig'
-import { partLabel } from '../../shared/partNames'
 import { oldMotionsWords } from './OldMotionsAsk'
 import { PIXEL_CHARACTER_BASE, type StageTarget } from '../../shared/stages'
 import { RunLoginHelp } from '../common/RunLoginHelp'
@@ -604,7 +603,7 @@ function ModelMotion({ models, motions, onAddModel, onAddBody, onCreate }: { mod
       </fieldset>
       {models.addBody ? (
         <div className="motion-actions">
-          <p id="model-motion-why" className="hint hint-warn">모형에 쓸 몸 틀 없음</p>
+          <p id="model-motion-why" className="hint hint-warn">모형에 쓸 몸 틀 없음 · 「부위로 몸 틀 초안 만들기」 → 「확정하고 캐릭터에 쓰기」 → 모형 확정</p>
           <button type="button" className="btn btn-sm" onClick={onAddBody}>부위 단계 열기</button>
         </div>
       ) : models.addModel ? (
@@ -619,12 +618,27 @@ function ModelMotion({ models, motions, onAddModel, onAddBody, onCreate }: { mod
 }
 
 /** The model's newer 판 (「앞이 바뀜」) and, when hand-placed cuts change, the person's choice per cut. */
-function ModelUpdate({ view, disabled, showConflicts, onTake }: { view: MotionView; disabled: boolean; showConflicts: boolean; onTake: (choices: { cutId: string; keep: boolean }[]) => Promise<ModelMotionConflict[]> }) {
+function ModelUpdate({ target, view, disabled, showConflicts, onTake, reload }: {
+  target: StageTarget; view: MotionView; disabled: boolean; showConflicts: boolean
+  onTake: (choices: { cutId: string; keep: boolean }[]) => Promise<ModelMotionConflict[]>; reload: () => void
+}) {
+  const { root, assetId, stageId } = target
+  const version = view.model?.version
+  const latest = view.model?.latest
+  const latestVersion = latest?.version
+  const [removed, setRemoved] = useState<number | 'error' | null>(null)
+  const warningId = useId()
+  useEffect(() => {
+    if (version === undefined || latestVersion === undefined) return
+    let active = true
+    void window.aixelMotions.removedModelCuts({ root, assetId, stageId }, version, latestVersion)
+      .then((count) => { if (active) setRemoved(count) }, () => { if (active) setRemoved('error') })
+    return () => { active = false }
+  }, [root, assetId, stageId, version, latestVersion])
   const [conflicts, setConflicts] = useState<ModelMotionConflict[] | null>(null)
   const choices = conflicts ?? (showConflicts ? view.model?.conflicts ?? [] : [])
   const [keep, setKeep] = useState<Record<string, boolean>>({})
   const handPainted = new Set(view.frames.filter(({ drawn }) => drawn?.handEdited).map(({ id }) => id))
-  const latest = view.model?.latest
   if (!view.model || !latest) return null
   const take = async (): Promise<void> => {
     const left = await onTake(choices.map(({ cutId }) => ({ cutId, keep: keep[cutId] ?? true })))
@@ -634,6 +648,13 @@ function ModelUpdate({ view, disabled, showConflicts, onTake }: { view: MotionVi
     <div className="motion-banner" role="group" aria-label="내 동작의 새 판">
       <strong>앞이 바뀜</strong>
       <span>내 동작 「{latest.name}」 · {view.model.version}판 → {latest.version}판</span>
+      {typeof removed === 'number' && removed > 0 ? <span id={warningId} className="hint hint-warn">
+        새 판에서 컷 {removed}개 빠짐{view.draftHash ? ' · 작업본에서 해당 컷과 그림 삭제' : ''}
+      </span> : null}
+      {removed === 'error' ? <div className="motion-actions">
+        <span className="hint hint-warn">새 판에서 빠지는 컷을 읽지 못했습니다</span>
+        <button type="button" className="btn" onClick={reload}>다시 읽기</button>
+      </div> : null}
       {choices.length ? (
         <fieldset className="motion-choices" disabled={disabled}>
           <legend>{choices.some(({ removed, cutId }) => removed || handPainted.has(cutId))
@@ -654,7 +675,7 @@ function ModelUpdate({ view, disabled, showConflicts, onTake }: { view: MotionVi
           })}
         </fieldset>
       ) : null}
-      <button type="button" className="btn" disabled={disabled} onClick={() => void take()}>{choices.length ? '고른 대로 새 판 받기' : '새 판 받기'}</button>
+      <button type="button" className="btn" disabled={disabled || typeof removed !== 'number'} aria-describedby={typeof removed === 'number' && removed > 0 ? warningId : undefined} onClick={() => void take()}>{choices.length ? '고른 대로 새 판 받기' : '새 판 받기'}</button>
     </div>
   )
 }
@@ -1060,7 +1081,7 @@ function MotionDetail({
           onSummaryChange()
         })} />
       ) : null}
-      <ModelUpdate key={`${view.model?.version}:${view.model?.latest?.version}`} view={view} showConflicts={todoFocus?.kind === 'conflict'} disabled={!canRun} onTake={async (choices) => {
+      <ModelUpdate key={`${target.assetId}/${target.stageId}/${view.model?.version}:${view.model?.latest?.version}`} target={target} view={view} reload={reload} showConflicts={todoFocus?.kind === 'conflict'} disabled={!canRun} onTake={async (choices) => {
         let left: ModelMotionConflict[] = []
         await act(async () => {
           const answer = await window.aixelMotions.takeModel(target, choices, skipCutCleanup)
@@ -1205,12 +1226,14 @@ function MotionDetail({
                 {view.model?.blocks.length ? (
                   <div>
                     <p className="hint hint-warn">부위 또는 내 동작에 맞지 않는 계획</p>
+                    <p className="hint">부위를 고친 뒤 「새 기준 고르기」 · 라이브러리에서 내 동작을 고쳐 확정한 뒤 「새 판 받기」</p>
                     <ul className="motion-rig-issues" aria-label="계획 검사에서 막힌 곳">{view.model.blocks.map((text) => <li key={text}>{text}</li>)}</ul>
                   </div>
                 ) : null}
                 {view.model ? <ModelPlanTable plan={currentPlan} notes={view.model.cutNotes} /> : <PlanTable plan={currentPlan} reference={view.planReference} onChange={setPlan} />}
                 {!view.model && currentPlan.kind === 'rig' && currentPlan.rig ? <>
-                    <RigPlanEditor rig={currentPlan.rig} savedPoses={view.plan.rig?.poses ?? []} bones={view.planBones ?? []} onChange={editRig} />
+                    <RigPlanEditor key={`${target.assetId}/${target.stageId}/${view.selectedSourceVersion}`}
+                      target={target} sourceVersion={view.selectedSourceVersion} rig={currentPlan.rig} onChange={editRig} reload={reload} />
                     <details><summary>고급 · 자세 JSON</summary>
                       <label>자세 JSON<textarea className="input" rows={8} spellCheck={false} value={rigText ?? JSON.stringify(currentPlan.rig, null, 2)} onChange={(e) => setRigText(e.target.value)} /></label>
                       <details><summary>형식 예시</summary><p className="hint">{RIG_POSE_HINT}</p></details>
@@ -1358,7 +1381,7 @@ function MotionDetail({
               <h2>자세 검토를 넘긴 기록</h2>
               <ul className="motion-rig-issues" aria-label="자세 검토를 넘긴 기록">
                 {view.poseOverrides.map(({ runId, builtAt, tool, note }) => (
-                  <li key={`${runId}-${builtAt}`}>{new Date(builtAt).toLocaleString('ko-KR')} · 사람이 {RUN_TOOL_LABELS[tool]} 자세 검토의 거절을 넘기고 지음. 검토 까닭: {note}</li>
+                  <li key={`${runId}-${builtAt}`}>{new Date(builtAt).toLocaleString('ko-KR')} · 사람이 {RUN_TOOL_LABELS[tool]} 자세 검토의 거절을 넘기고 만듦. 검토 까닭: {note}</li>
                 ))}
               </ul>
             </section>
@@ -1424,10 +1447,10 @@ function ModelPlanTable({ plan, notes }: { plan: MotionPlan; notes: string[][] }
 }
 
 /** Keep incomplete typed numbers in the field until the person finishes entering them. */
-function RigNumber({ label, value, onChange }: { label: string; value: number; onChange: (value: number) => void }) {
+function RigNumber({ label, value, disabled, onChange }: { label: string; value: number; disabled?: boolean; onChange: (value: number) => void }) {
   const [text, setText] = useState(String(value))
   useEffect(() => { setText(String(value)) }, [value])
-  return <input className="input" type="text" inputMode="decimal" aria-label={label} value={text}
+  return <input className="input" type="text" inputMode="decimal" aria-label={label} value={text} disabled={disabled}
     onChange={(e) => {
       const next = e.target.value
       setText(next)
@@ -1435,10 +1458,24 @@ function RigNumber({ label, value, onChange }: { label: string; value: number; o
     }} onBlur={() => { if (!text.trim() || !Number.isFinite(Number(text))) setText(String(value)) }} />
 }
 
-function RigPlanEditor({ rig, savedPoses, bones, onChange }: {
-  rig: RigMotionPlan; savedPoses: RigPose[]; bones: NonNullable<MotionView['planBones']>; onChange: (edit: (rig: RigMotionPlan) => RigMotionPlan) => void
+function RigPlanEditor({ target, sourceVersion, rig, onChange, reload }: {
+  target: StageTarget; sourceVersion: number; rig: RigMotionPlan
+  onChange: (edit: (rig: RigMotionPlan) => RigMotionPlan) => void; reload: () => void
 }) {
+  const { root: libraryRoot, assetId, stageId } = target
+  const [bones, setBones] = useState<RigPlanBone[] | 'error' | null>(null)
   const [selected, setSelected] = useState<Record<number, string>>({})
+  useEffect(() => {
+    let active = true
+    void window.aixelMotions.rigPlanBones({ root: libraryRoot, assetId, stageId }, sourceVersion)
+      .then((rows) => { if (active) setBones(rows) }, () => { if (active) setBones('error') })
+    return () => { active = false }
+  }, [libraryRoot, assetId, stageId, sourceVersion])
+  if (bones === null) return <p className="hint" role="status">뼈와 부위 읽는 중</p>
+  if (bones === 'error') return <div className="motion-actions">
+    <p className="hint hint-warn">뼈와 부위를 읽지 못했습니다</p>
+    <button type="button" className="btn" onClick={reload}>다시 읽기</button>
+  </div>
   const root = bones.find((bone) => bone.parent === null)
   if (!root) return <p className="hint hint-warn">기준 부위의 뼈대 없음</p>
   const updatePose = (index: number, edit: (pose: RigPose) => RigPose): void => onChange((plan) => ({
@@ -1449,40 +1486,44 @@ function RigPlanEditor({ rig, savedPoses, bones, onChange }: {
     {rig.poses.map((pose, i) => {
       const angleOf = (id: string): number => pose.world[id] ?? pose.rot[id] ?? 0
       const changed = bones.filter(({ id }) => Object.hasOwn(pose.world, id) || angleOf(id) !== 0)
-      const bone = selected[i] ?? changed[0]?.id ?? bones.find((item) => item.id !== root.id)?.id ?? root.id
+      const { id: bone, part } = bones.find(({ id }) => id === selected[i])
+        ?? changed[0] ?? bones.find((item) => item.id !== root.id) ?? root
       const move = pose.move[bone] ?? { x: 0, y: 0 }
-      const shapes = [...new Set([...savedPoses, ...rig.poses].map((item) => item.attach[bone]).filter((shape): shape is string => typeof shape === 'string'))]
+      const attachment = part ? pose.attach[part.id] : undefined
       return <div className="motion-rig-cut" key={i}>
         <strong>컷 {i + 1}</strong>
-        <p className="hint" style={{ minBlockSize: '1lh' }}>{changed.map(({ id }) => `${partLabel(id)} ${angleOf(id)}°`).join(' · ')}</p>
+        <p className="hint" style={{ minBlockSize: '1lh' }}>{changed.map(({ id, label }) => `${label} ${angleOf(id)}°`).join(' · ')}</p>
         <label>몸 높이 · 픽셀<RigNumber label={`컷 ${i + 1} 몸 높이`} value={-(pose.move[root.id]?.y ?? 0)} onChange={(height) => onChange((plan) => ({
           ...plan,
           poses: plan.poses.map((item, index) => index === i ? { ...item, move: { ...item.move, [root.id]: { x: item.move[root.id]?.x ?? 0, y: -height } } } : item),
           cuts: plan.cuts.map((cut, index) => index === i ? { ...cut, air: height > 0 } : cut)
         }))} /></label>
         <label>움직일 부위<select className="input" aria-label={`컷 ${i + 1} 움직일 부위`} value={bone} onChange={(e) => setSelected({ ...selected, [i]: e.target.value })}>
-          {bones.map((item) => <option key={item.id} value={item.id}>{partLabel(item.id)}</option>)}
+          {bones.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
         </select></label>
         <label>부위 각도 · {Object.hasOwn(pose.world, bone) ? '화면' : '부모 부위'} 기준(°)<RigNumber key={bone} label={`컷 ${i + 1} 부위 각도`} value={angleOf(bone)} onChange={(angle) =>
           updatePose(i, (item) => Object.hasOwn(item.world, bone) ? { ...item, world: { ...item.world, [bone]: angle } } : { ...item, rot: { ...item.rot, [bone]: angle } })} /></label>
         <label>이동 · 좌우(픽셀)<RigNumber key={bone} label={`컷 ${i + 1} 좌우 이동`} value={move.x}
           onChange={(x) => updatePose(i, (item) => ({ ...item, move: { ...item.move, [bone]: { x, y: item.move[bone]?.y ?? 0 } } }))} /></label>
-        {bone === root.id ? null : <label>이동 · 위아래(픽셀)<RigNumber key={bone} label={`컷 ${i + 1} 위아래 이동`} value={move.y}
-          onChange={(y) => updatePose(i, (item) => ({ ...item, move: { ...item.move, [bone]: { x: item.move[bone]?.x ?? 0, y } } }))} /></label>}
-        <label>붙이기<select className="input" aria-label={`컷 ${i + 1} 붙이기`}
-          value={pose.attach[bone] === null ? 'hide' : pose.attach[bone] === undefined ? 'default' : `shape-${shapes.indexOf(pose.attach[bone])}`}
+        <label>이동 · 위아래(픽셀)<RigNumber key={bone} label={`컷 ${i + 1} 위아래 이동`} value={move.y} disabled={bone === root.id}
+          onChange={(y) => updatePose(i, (item) => ({ ...item, move: { ...item.move, [bone]: { x: item.move[bone]?.x ?? 0, y } } }))} /></label>
+        <label>붙이기<select className="input" aria-label={`컷 ${i + 1} 붙이기`} disabled={!part}
+          value={attachment === null ? 'hide' : attachment === undefined ? 'default' : `shape-${attachment}`}
           onChange={(event) => {
+            if (!part) return
             const choice = event.target.value
             updatePose(i, (item) => {
               const attach = { ...item.attach }
-              if (choice === 'default') delete attach[bone]
-              else attach[bone] = choice === 'hide' ? null : shapes[Number(choice.slice('shape-'.length))]
+              if (choice === 'default') delete attach[part.id]
+              else attach[part.id] = choice === 'hide' ? null : choice.slice('shape-'.length)
               return { ...item, attach }
             })
           }}>
-          <option value="default">기준 모양</option>
+          <option value="default">{part ? '기준 모양' : '붙일 부위 없음'}</option>
           <option value="hide">숨기기</option>
-          {shapes.map((shape, index) => <option key={shape} value={`shape-${index}`}>저장한 모양 {index + 1}</option>)}
+          {part?.shapes.map(({ id, name }) => <option key={id} value={`shape-${id}`}>{name}</option>)}
+          {typeof attachment === 'string' && !part?.shapes.some(({ id }) => id === attachment)
+            ? <option value={`shape-${attachment}`} disabled>저장한 모양 없음</option> : null}
         </select></label>
         <label className="check-line"><input type="checkbox" aria-label={`컷 ${i + 1} 공중`} checked={rig.cuts[i]?.air ?? false} onChange={(e) => {
           const air = e.target.checked

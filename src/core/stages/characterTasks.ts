@@ -1,16 +1,21 @@
 import { openAsset, type AssetHandle } from '../asset'
 import { hashJson } from '../hash'
 import { StageStore, type InputRef } from '../stage'
-import type { PixelDocument } from '../methods/pixel/document'
-import { hiddenPartGuides } from '../methods/pixel/rigOverlay'
+import type { PixelDocument, RigPartLayer } from '../methods/pixel/document'
+import { rigDrawOrder } from '../methods/pixel/render'
+import { rigSlotIds } from '../methods/pixel/rigFolderIo'
+import { hiddenPartGuides, partOwners } from '../methods/pixel/rigOverlay'
+import { decodePng } from '../png'
 import { MANNEQUIN_STAGE } from '../../shared/mannequin'
-import type { CharacterTaskId, CharacterTaskTarget, CharacterTasksView, RestoreTaskRequest } from '../../shared/characterTasks'
+import { buildGuideCutInput, cellInGuideSpans } from '../../shared/partGuides'
+import type { CharacterTaskId, CharacterTaskTarget, CharacterTasksView, PoseTaskView, RestoreTaskRequest } from '../../shared/characterTasks'
 import type { StageGraph, StageTarget } from '../../shared/stages'
 import { CLEAN, DESIGN, JOINTS, PARTS, PIXEL, TOUCH, stageAsset, stageContextOf } from './character'
 import { characterTaskIds, startedAtTouch } from './characterTaskKinds'
 import { stageGraph } from './kinds'
 import { preview } from './pictures'
-import { inspectPose, restorePoseVersion } from './poseTaskWork'
+import { inspectPose, restorePoseVersion, type PoseGuideView } from './poseTaskWork'
+import { rigLayer, type GuideJointFinding } from './rigStages'
 import { readPixelTask } from './taskCleanup'
 import { designHandoff } from './designPreview'
 import { graphLock, listStagesFromAsset, readDraft, store, versionRef } from './state'
@@ -22,6 +27,61 @@ const taskStages = {
 } satisfies Record<CharacterTaskId, string[]>
 
 const PIXEL_FROM_ONE_PICTURE = '그림 한 장으로 만든 캐릭터라 픽셀 원본이 없습니다.'
+
+interface GuideCount {
+  id: string
+  order: number
+  losingPixels: number
+  hiddenArea: number
+}
+
+export type CharacterTasksWithGuides = Omit<CharacterTasksView, 'pose'> & {
+  pose: (PoseTaskView & PoseGuideView & {
+    guideCounts: GuideCount[]
+    guideJoints: GuideJointFinding[]
+    guideLoss: string | null
+  }) | null
+}
+
+async function guideCounts(asset: AssetHandle, document: PixelDocument, layer: RigPartLayer): Promise<GuideCount[]> {
+  const input = buildGuideCutInput(layer.guides, rigSlotIds(layer))
+  const frame = document.frames[0]?.id
+  if (!input || !frame) return []
+  const { width, height } = document
+  const slots = layer.parts.map(({ id }) => id)
+  const placements = rigDrawOrder(slots, layer.frames[frame] ?? [])
+  const order = new Map(placements.map(({ partId }, i) => [partId, i]))
+  const shapes = new Map(layer.shapes.map(({ id, image }) => [id, image]))
+  const blobs = new Map(placements.flatMap(({ shapeId }) => {
+    const blob = shapes.get(shapeId)
+    return blob ? [[blob.hash, blob] as const] : []
+  }))
+  const images = new Map(await Promise.all([...blobs].map(async ([hash, blob]) =>
+    [hash, decodePng(await asset.blobs.get(blob))] as const)))
+  const owners = partOwners(layer, frame, images, width, height)
+  return input.groups.map(({ id, parts, spans }) => {
+    const members = new Set(parts)
+    const places = placements.filter(({ partId }) => members.has(partId))
+    const back = places.length ? order.get(places[0].partId)! : -1
+    const outside = new Set<string>()
+    for (const place of places) {
+      const blob = shapes.get(place.shapeId)
+      const image = blob && images.get(blob.hash)
+      if (!image) continue
+      for (let y = 0; y < image.height; y++) for (let x = 0; x < image.width; x++) {
+        if (!image.data[(y * image.width + x) * 4 + 3]) continue
+        const cx = place.x + x, cy = place.y + y
+        if (!cellInGuideSpans(spans, cx, cy)) outside.add(`${cx},${cy}`)
+      }
+    }
+    let hiddenArea = 0
+    if (back >= 0) for (const [y, x0, x1] of spans) for (let x = x0; x <= x1; x++) {
+      const owner = slots[owners[y * width + x]]
+      if (!members.has(owner) && (order.get(owner) ?? -1) > back) hiddenArea++
+    }
+    return { id, order: back + 1, losingPixels: outside.size, hiddenArea }
+  })
+}
 
 async function traceInputs(asset: AssetHandle, graph: StageGraph, refs: InputRef[]) {
   const visited = new Set<string>()
@@ -55,12 +115,12 @@ async function traceInputs(asset: AssetHandle, graph: StageGraph, refs: InputRef
   return { inputs, problems, stale }
 }
 
-export async function readCharacterTasks(target: Omit<StageTarget, 'stageId'>): Promise<CharacterTasksView> {
+export async function readCharacterTasks(target: Omit<StageTarget, 'stageId'>): Promise<CharacterTasksWithGuides> {
   const first = await stageAsset(target)
   return graphLock(first, async () => readCharacterTasksInLock(target, await stageAsset(target)))
 }
 
-async function readCharacterTasksInLock(target: Omit<StageTarget, 'stageId'>, asset: AssetHandle): Promise<CharacterTasksView> {
+async function readCharacterTasksInLock(target: Omit<StageTarget, 'stageId'>, asset: AssetHandle): Promise<CharacterTasksWithGuides> {
   const graph = await stageGraph(asset)
   const ids = await characterTaskIds(asset)
   if (!ids.length) return { graph, stages: [], tasks: [], pixel: null, pixelUpstream: null, pose: null }
@@ -112,16 +172,24 @@ async function readCharacterTasksInLock(target: Omit<StageTarget, 'stageId'>, as
       confirmHash: resumeDesign || !stage.confirmWhy ? draftHash : null
     }
   }))
-  const [partsPreview, hiddenParts] = pose?.partsDocument
-    ? await Promise.all([preview(asset, pose.partsDocument), hiddenPartGuides(pose.partsDocument, { blobs: asset.blobs })])
-    : [null, []]
+  const document = pose?.partsDocument
+  const layer = document && rigLayer(document)
+  const [partsPreview, hiddenParts, counts] = document
+    ? await Promise.all([preview(asset, document), hiddenPartGuides(document, { blobs: asset.blobs }),
+      layer?.guides ? guideCounts(asset, document, layer) : []])
+    : [null, [], []]
+  const jointCheck = !pose?.view.guidesChanged
+    ? pose?.rows.find(({ def }) => def.id === PARTS)?.checks?.checks.find(({ id }) => id === 'guideJoints')
+    : undefined
+  const guideJoints = (jointCheck as { guideJoints?: GuideJointFinding[] } | undefined)?.guideJoints ?? []
+  const count = pose?.view.guides?.groups.length
   return {
     graph, stages, tasks, pixel: pixel?.pixel ?? null, pixelUpstream: pixel?.upstream ?? null,
-    pose: pose ? { ...pose.view, partsPreview, hiddenParts } : null
+    pose: pose ? { ...pose.view, partsPreview, hiddenParts, guideCounts: counts, guideJoints, guideLoss: count ? `울타리 ${count}개` : null } : null
   }
 }
 
-export async function restoreVersionAsDraft(target: CharacterTaskTarget, request: RestoreTaskRequest): Promise<CharacterTasksView> {
+export async function restoreVersionAsDraft(target: CharacterTaskTarget, request: RestoreTaskRequest): Promise<CharacterTasksWithGuides> {
   const asset = await stageAsset(target)
   await graphLock(asset, async () => {
     const current = await stageAsset(target)
