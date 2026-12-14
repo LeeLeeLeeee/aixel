@@ -106,11 +106,17 @@ function withoutGuides(document: PixelDocument): PixelDocument {
   }) })
 }
 
-/** Whether a parts draft differs from the raw cut it was made from (moved boundaries, points, painted cells). */
+async function partsBaseline(asset: AssetHandle, parts: DraftFile<PixelDocument> | null, version: VersionFile<PixelDocument> | null) {
+  const baseline = await readPoseBaseline(asset, parts ? parts.origin?.pose : version ?? undefined)
+  // Undoing from a confirmed version can only recover that version, including its edits.
+  if (baseline || !parts?.history.done.length || parts.origin?.runId || parts.origin?.startedFrom?.stageId === PARTS) return baseline
+  return draftStart(store(asset, PARTS), parts)
+}
+
+/** Whether hand edits are present or the original cut is unavailable for comparison. */
 async function handEdited(asset: AssetHandle, parts: DraftFile<PixelDocument>): Promise<boolean> {
-  const baseline = await readPoseBaseline(asset, parts.origin?.pose) ??
-    (parts.history.done.length ? await draftStart(store(asset, PARTS), parts) : null)
-  return baseline ? documentHash(withoutGuides(baseline)) !== documentHash(withoutGuides(parts.document)) : parts.history.done.length > 0
+  const baseline = await partsBaseline(asset, parts, null)
+  return !baseline || documentHash(withoutGuides(baseline)) !== documentHash(withoutGuides(parts.document))
 }
 
 /** W75 리뷰: parts cut by an older rule (PART_CUT_RULE) stay as they are until the person asks for the new cut. */
@@ -353,15 +359,10 @@ export async function preparePose(target: CharacterTaskTarget, request: PosePrep
   const direction = document.directions?.base ?? (directionSet ? DIRECTION_SETS[directionSet].bases[0] : 'e')
   const incompatible = guides && (guides.width !== document.width || guides.height !== document.height ||
     (guides.bodyPlan && !samePlan(guides.bodyPlan, fit)) || guides.direction !== direction)
-  const baseline = oldParts && !fresh
-    ? await readPoseBaseline(asset, oldSource) ?? (s.parts?.history.done.length && !s.parts.origin?.runId
-        ? await draftStart(store(asset, PARTS), s.parts) : null) ??
-      (s.partVersion && documentHash(withoutGuides(oldParts)) === documentHash(withoutGuides(s.partVersion.document))
-        ? s.partVersion.document : null)
-    : null
+  const baseline = oldParts && !fresh ? await partsBaseline(asset, s.parts, s.partVersion) : null
   const prior = oldParts && !fresh ? { document: oldParts, baseline } : undefined
-  let guideOrder: string[] | undefined
-  if (guides && oldLayer) {
+  let slotOrder: string[] | undefined
+  if ((guides || guideRecut) && oldLayer) {
     const usedJoint = s.parts?.origin?.pose?.drafts.find(({ stageId }) => stageId === JOINTS)?.hash ??
       s.partVersion?.inputs.find(({ stageId }) => stageId === JOINTS)?.hash
     const previousJoint = [start.s.joints?.document, s.jointVersion?.document]
@@ -369,12 +370,12 @@ export async function preparePose(target: CharacterTaskTarget, request: PosePrep
     const automatic = previousJoint && rigLayer(previousJoint)
     const order = rigSlotIds(oldLayer)
     // A depth order that still matches its input joints can follow the new joints' order.
-    if (!automatic || hashJson(rigSlotIds(automatic)) !== hashJson(order)) guideOrder = order
+    if (!automatic || hashJson(rigSlotIds(automatic)) !== hashJson(order)) slotOrder = order
   }
   const result = incompatible
     ? { kind: 'failed' as const, error: '울타리의 그림 크기, 몸 틀 또는 방향이 달라 이어 쓸 수 없습니다.' }
     : await calculatePoseParts({
-      asset, touch: document, model, joints: joints.document, prior, guides, guideRecut, guideOrder
+      asset, touch: document, model, joints: joints.document, prior, guides, guideRecut, slotOrder
     }, options, request.decision)
   return inLock(async (owner, current) => {
     verify(current, s)

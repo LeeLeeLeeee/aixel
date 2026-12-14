@@ -22,7 +22,7 @@ interface PosePartsSource extends Omit<PoseSource, 'model'> {
   model?: PixelDocument
   joints: PixelDocument
   guides?: PartGuides
-  guideOrder?: string[]
+  slotOrder?: string[]
   guideRecut?: boolean
   prior?: {
     /** The cut before manual edits. Pass null if no baseline could be recovered. */
@@ -96,7 +96,7 @@ export async function calculatePoseJoints({ asset, touch, model }: PoseSource, o
 
 /** Prepares replacement parts without writing any stage state. Keep the raw baseline for future comparisons. */
 export async function calculatePoseParts(
-  { asset, touch, model, joints, prior, guides, guideOrder, guideRecut }: PosePartsSource,
+  { asset, touch, model, joints, prior, guides, slotOrder, guideRecut }: PosePartsSource,
   options: PoseCalculationOptions = {},
   decision?: PoseRecutDecision
 ): Promise<PosePartsOutcome> {
@@ -105,7 +105,8 @@ export async function calculatePoseParts(
   const sourceHash = hashJson([
     asset.meta.assetId, asset.meta.partRig ?? null,
     ...[touch, model, joints, prior?.baseline, prior?.document].map((doc) => doc ? documentHash(doc) : null),
-    ...(guides ? [guides, guideOrder ?? null] : []),
+    ...(guides ? [guides] : []),
+    ...(guides || slotOrder ? [slotOrder ?? null] : []),
     ...(guideRecut ? ['guide-recut'] : [])
   ])
   // 리뷰 1: the conflict is its own question, so its answer comes back with its own hash: 「새로 자르기」 there keeps the
@@ -127,7 +128,7 @@ export async function calculatePoseParts(
     if (!decision && (hidden === null || hidden.length)) return { kind: 'choice', sourceHash, hidden }
 
     const priorParts = await preparePriorParts(asset, touch, joints, prior?.document)
-    const input = { ctx: { asset, id: PARTS }, setup: touch, model: model ? modelFit(model) : null, joints, baseDocument: joints, guides, guideOrder }
+    const input = { ctx: { asset, id: PARTS }, setup: touch, model: model ? modelFit(model) : null, joints, baseDocument: joints, guides, slotOrder }
     let result = await calculate({ ...input, previousParts: priorParts.previousParts?.([]) }, options)
     const baseline = result.document
     if (prior) {

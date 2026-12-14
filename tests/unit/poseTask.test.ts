@@ -299,6 +299,14 @@ describe('가려진 칸이 걸릴 때의 물음', () => {
     expect(recutWords({ kind: 'choice', sourceHash: 's', hidden: null }).text).toContain('처음 자른 부위를 찾지 못해')
   })
 
+  it('기준을 찾지 못한 경우 잃을 수 있는 부위 편집을 보여 주고 취소를 먼저 둔다', () => {
+    const words = recutWords({ kind: 'choice', sourceHash: 's', hidden: null })
+    expect(words.text).toContain('부위 경계')
+    expect(words.text).toContain('붙는 점과 도는 점')
+    expect(words.text).toContain('가려진 칸에 칠한 색')
+    expect(words.buttons.map(({ kind }) => kind)).toEqual(['cancel', 'fresh'])
+  })
+
   it('옮기지 못한 편집은 종류별로 세고 유지는 묻지 않는다', () => {
     const words = recutWords({ kind: 'conflict', sourceHash: 's', unkept: 2, unkeptPoints: 1, unkeptMoves: 0, unkeptFx: 1, previousPreview: null, cutPreview: null })
     expect(words.text).toContain('옮기지 못한 것: 가려진 칸 2칸, 관절 점 1개, 이펙트 부위 1개(새 팔레트에 없는 색)')

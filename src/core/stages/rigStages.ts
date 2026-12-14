@@ -338,7 +338,7 @@ interface RigCalculation {
   baseDocument: PixelDocument
   previousParts?: PixelDocument
   guides?: PartGuides
-  guideOrder?: string[]
+  slotOrder?: string[]
   check?: boolean
 }
 
@@ -418,15 +418,15 @@ export async function calculateRigStage(input: RigCalculation, dir: string, opti
         })
       }
     }
+    if (!check && input.slotOrder) {
+      const positions = new Map(input.slotOrder.map((id, index) => [id, index]))
+      const ordered = files.rig.slots.filter(({ name }) => positions.has(name))
+        .sort((a, b) => positions.get(a.name)! - positions.get(b.name)!)
+      let next = 0
+      files.rig.slots = files.rig.slots.map((slot) => positions.has(slot.name) ? ordered[next++] : slot)
+    }
     if (guides) {
       if (guides.width !== setup.width || guides.height !== setup.height) throw new Error('울타리와 손질 그림의 크기가 다릅니다')
-      if (!check && input.guideOrder) {
-        const positions = new Map(input.guideOrder.map((id, index) => [id, index]))
-        const ordered = files.rig.slots.filter(({ name }) => positions.has(name))
-          .sort((a, b) => positions.get(a.name)! - positions.get(b.name)!)
-        let next = 0
-        files.rig.slots = files.rig.slots.map((slot) => positions.has(slot.name) ? ordered[next++] : slot)
-      }
       source = hashJson([source, partGuideHash(guides, files.rig.slots.map(({ name }) => name))])
     }
     await writeRigInputs(dir, files, guides)
@@ -445,7 +445,13 @@ export async function calculateRigStage(input: RigCalculation, dir: string, opti
       checks = checks.map((c) => (c.id === 'flex' ? { ...c, picture } : c))
     }
     if (!check) {
-      const result = await readRigFolder({ ...await output.rigFolder(), guides }, method, { layerId: 'rig', frameId: setup.frames[0].id, dither })
+      const frameId = setup.frames[0].id
+      const result = await readRigFolder({ ...await output.rigFolder(), guides }, method, { layerId: 'rig', frameId, dither })
+      const oldPlacements = ctx.id === PARTS && old && oldParts?.frames[old.frames[0].id]
+      if (oldPlacements) {
+        const depth = new Map(oldPlacements.map(({ partId, z }) => [partId, z]))
+        result.layer.frames[frameId] = result.layer.frames[frameId].map((place) => ({ ...place, z: depth.get(place.partId) ?? place.z }))
+      }
       const original = reference('base-reference', '손질 그림', await asset.blobs.put(base, 'png'), false)
       // These effects get new slots in the rebuilt document, so old reference offsets no longer apply.
       const effects = (old ?? setup).layers.filter(({ kind }) => kind === 'fx').map(({ orderOffset: _offset, ...layer }) => layer)
