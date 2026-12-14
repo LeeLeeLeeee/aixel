@@ -130,6 +130,7 @@ export async function cutViews(asset: AssetHandle, stage: StageStore<PixelDocume
   const record = await readDrawn(stage)
   return Promise.all(doc.frames.map(async ({ id }) => ({
     ...cutStatus(doc, record, id),
+    runId: record.cuts[id]?.runId,
     pose: pngUrl(encodePng(await posePicture(asset, doc, id)))
   })))
 }

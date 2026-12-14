@@ -6,8 +6,24 @@
 }
 .motion-workspace > .character-todos { border-left: 1px solid var(--line); padding: 18px 12px; }
 .motion-page { min-width: 0; overflow: auto; scrollbar-gutter: stable; padding: 18px 24px 32px; }
-.motion-tabs, .motion-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.motion-tabs { margin-bottom: 16px; }
+.motion-tab-row, .motion-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.motion-tabs { display: grid; gap: 6px; margin-bottom: 16px; }
+.motion-tab-row { flex-wrap: nowrap; overflow-x: auto; }
+.motion-directions { min-block-size: 36px; }
+.motion-redraw-confirm { display: grid; gap: 8px; }
+.motion-card .motion-redraw-cuts { grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr)); }
+.motion-redraw-cuts legend { margin-bottom: 6px; }
+.motion-rebuild > summary { cursor: pointer; }
+.motion-rebuild > button { margin-top: 6px; }
+.motion-send-guide { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.motion-tab-row .btn, .motion-rebuild .btn, .motion-send-guide .btn,
+.motion-card[aria-label="만드는 방법"] .btn,
+.motion-card[aria-label="동작 검사"] .btn, .motion-card[aria-label="다시 그리기 확인"] .btn,
+[aria-label="동작 미리보기"] .motion-actions .btn { min-block-size: 36px; }
+.motion-cut-status { block-size: 2lh; overflow: auto; }
+.motion-card[aria-label="동작 검사"] h3 { margin: 0; font-size: 15px; }
+.motion-card[aria-label="동작 검사"] .zoom-text { overflow: auto; max-block-size: 2lh; }
+.motion-card[aria-label="동작 검사"] .why-slot { block-size: 2lh; overflow: auto; }
 .motion-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 12px; }
 .motion-heading h1, .motion-card h1, .motion-card h2, .motion-card p, .motion-heading p { margin: 0; }
 .motion-heading h1, .motion-card h1 { font-size: 23px; }
@@ -119,7 +135,6 @@
 .motion-cut-notes { block-size: 3lh; margin-bottom: 0; }
 
 /* M11d-2 「동작 고르기」: every box has a fixed size, so picking, playing, an error or a built cut never moves the page. */
-.motion-tabs { flex-wrap: nowrap; overflow-x: auto; }
 .motion-pick { margin-bottom: 16px; }
 .pick-intro { font-size: 12px; line-height: 1.5; block-size: 2lh; overflow: auto; }
 .pick-layout { display: grid; grid-template-columns: 220px 344px minmax(240px, 1fr); gap: 16px; align-items: start; }

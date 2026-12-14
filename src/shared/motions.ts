@@ -34,6 +34,8 @@ export interface DrawnCutView {
   handEdited: boolean
   /** 자세가 바뀜: the cut's pose picture differs from the one it was drawn from. */
   poseChanged: boolean
+  /** The drawing run that last supplied this cut's picture. */
+  runId?: string
   /** The cut's pose picture (data URL), for 「자세 그림 ↔ 그린 컷」. */
   pose: string
 }
