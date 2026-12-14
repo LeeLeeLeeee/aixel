@@ -12,7 +12,7 @@ from pixel import darkest, load_rgba
 from rig_io import part_name, read_json, run_tool, write_json
 from split_pkg.flex_review import crumb_clusters, crumbs, review_parts
 from split_pkg.geometry import fitted, on_canvas
-from split_pkg.guides import load_guides
+from split_pkg.guides import bounds_status, load_guides
 from split_pkg.hidden_fill import DRAW_MIN, complete, draw_inputs, limbs, take_drawn
 from split_pkg.joints import joint_checks, joints_image, propose
 from split_pkg.moves import stage_moves
@@ -165,7 +165,7 @@ def split_to(request, root, out, base, rig, colors, line, mats, edits, guides):
             return {"guide_problems": problems}
         bounds = guides.bounds(slots, parts)
         if bounds:
-            raise ValueError("울타리 밖에 색 있는 칸이 있습니다. 울타리를 고쳐 주세요.")
+            raise ValueError(bounds_status(bounds))
     save_base(base, out, rig)
     return {"rig": "rig.json", "parts": [s["part"] for s in slots]}
 
@@ -261,7 +261,8 @@ def parts_draw(request, root, out):
     if only is not None and set(only) - {s["part"] for s in slots}:
         raise ValueError("리그에 없는 부위는 채울 수 없습니다.")
     return {"draw": draw_inputs(out, rig, slots, images, base, request.get("description", rig["char"]),
-                                request.get("minimum", DRAW_MIN) if only is None else 1, only)}
+                                request.get("minimum", DRAW_MIN) if only is None else 1, only,
+                                guides=load_guides(root, rig))}
 
 
 def parts_take(request, root, out):
@@ -276,7 +277,7 @@ def parts_take(request, root, out):
     name = part_name(request["name"])
     shutil.copyfile(root / request["metadata"], draw / f"{name}.in.json")
     shutil.copyfile(root / request["candidate"], draw / f"{name}.png")
-    taken = take_drawn(out, rig, *layout(rig, parts), name, line)
+    taken = take_drawn(out, rig, *layout(rig, parts), name, line, guides=load_guides(root, rig))
     assert_composite(before, composite(*rig2d.load(out)))
     return {"rig": "rig.json", "take": taken}
 

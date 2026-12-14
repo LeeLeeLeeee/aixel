@@ -16,8 +16,9 @@ from rig_io import read_json, write_json
 import split
 from split_pkg import segment
 from split_pkg.flex_review import flex
-from split_pkg.guides import load_guides
-from split_pkg.hidden_fill import complete, hidden_of, whole
+from split_pkg.geometry import part_text
+from split_pkg.guides import GuideStop, load_guides
+from split_pkg.hidden_fill import DRAW_KEYS, complete, hidden_of, whole
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
 REQUEST = {"base": "base.png", "skeleton": "rig.json"}
@@ -144,6 +145,7 @@ def test_rust_soldier_hand_can_stop_the_cut_and_return_with_a_wider_guide(tmp_pa
     upper = capsule(old_top.shape, (30, 29), (31, 34), 4)
     lower = capsule(old_top.shape, (31, 35), (32, 39), 3)
     hand = (xx - 34) ** 2 + (yy - 41) ** 2 <= 1.5 ** 2
+    hand &= ~body_base(root)
     write_guides(root, ("upper", ARM[:1], upper), ("lower", ARM[1:2], lower), ("hand", ARM[2:], hand))
     out = tmp_path / "stop"
     out.mkdir()
@@ -202,6 +204,7 @@ def test_no_owner_reports_only_painted_cells_in_the_cli(tmp_path):
     out = tmp_path / "out"
     result = read_json(out / "result.json")
     assert result["guide_problems"] == [{"kind": "no-owner", "group": "", "cells": [[3, 4]]}]
+    assert result["error"] == "받을 부위 없는 픽셀 1"
     assert result["sourceHash"] == "test"
     assert sorted(p.name for p in out.iterdir()) == ["result.json"]
     allowed[4, 3] = True
@@ -269,7 +272,7 @@ def test_votes_and_outline_can_fall_back_to_the_next_part():
     assert owner[3, 2:4].tolist() == [0, 1]
 
 
-def test_guided_hidden_fill_needs_own_or_twin_colour(tmp_path):
+def test_guided_hidden_fill_uses_twin_or_cover_colour(tmp_path):
     skeleton = quadruped()
     write_json(tmp_path / "rig.json", skeleton)
     slots = skeleton["slots"]
@@ -285,12 +288,161 @@ def test_guided_hidden_fill_needs_own_or_twin_colour(tmp_path):
         write_json(tmp_path / f"{slot['part']}.json", {"at": [0, 0], "rows": ["."]})
     far = tmp_path / "fl_far.json"
     assert np.array_equal(whole(skeleton, slots, images, guides)[0], limit)
-    assert "fl_far" not in complete(skeleton, slots, images, None, tmp_path, guides)
-    assert read_json(far)["rows"] == ["."]
+    assert complete(skeleton, slots, images, None, tmp_path, guides)["fl_far"] == 9
+    assert read_json(far) == {"at": [9, 7], "rows": ["222"] * 3}
 
     images[3][11:14, 12:15] = COLOUR
     assert complete(skeleton, slots, images, None, tmp_path, guides)["fl_far"] == 9
     assert read_json(far) == {"at": [9, 7], "rows": ["111"] * 3}
+
+
+@pytest.mark.parametrize("has_model", [False, True])
+def test_covered_group_survives_without_visible_pixels(tmp_path, has_model):
+    skeleton = quadruped()
+    write_json(tmp_path / "rig.json", skeleton)
+    base = np.zeros((16, 20, 4), np.uint8)
+    base[4:10, 3:16] = FRONT
+    Image.fromarray(base).save(tmp_path / "base.png")
+    limit = np.zeros(base.shape[:2], bool)
+    limit[6:9, 8:11] = True
+    write_guides(tmp_path, ("먼 앞다리", ["fl_far"], limit),
+                 ("몸통", ["torso"], base[..., 3] > 0))
+    write_json(tmp_path / "moves.json", [{"part": "torso",
+                                        "cells": [[x, y] for y in range(4, 10) for x in range(3, 16)]}])
+    if has_model:
+        write_json(tmp_path / "model.json", {"parts": ["fl_far"],
+                                           "silhouettes": {"fl_far": [[x, y] for y in range(6, 9) for x in range(8, 11)]}})
+    write_json(tmp_path / "in.json", {"mode": "recut", "sourceHash": "test", "args": {}})
+
+    out = tmp_path / "out"
+    assert rig.run("recut", tmp_path) == 0, read_json(out / "result.json")
+    saved, parts = rig2d.load(out)
+    _, images = split.layout(saved, parts)
+    covered = images[0][..., 3] > 0
+    np.testing.assert_array_equal(covered, limit if has_model else np.zeros_like(limit))
+    np.testing.assert_array_equal(split.composite(saved, parts), base)
+    checks = {check["id"]: check for check in read_json(out / "checks.json")}
+    assert "fl_far" not in checks["emptyParts"]["parts"]
+    assert "fl_far 가려짐" in checks["tinyParts"]["detail"]
+
+
+def test_joint_caps_are_not_samples_for_continued_colour(tmp_path):
+    skeleton = quadruped()
+    for bone in skeleton["bones"]:
+        if bone["name"] == "fl_far":
+            bone["pivot"] = [4, 7]
+        if bone["name"] == "fl_near":
+            bone.update(parent="fl_far", pivot=[9, 7])
+    skeleton["tips"] = {"fl_near": [15, 7]}
+    skeleton["thickness"] = {"fl_far": 3, "fl_near": 3}
+    skeleton["model"] = {"parts": ["fl_near"], "silhouettes": {
+        "fl_near": [[x, y] for y in range(5, 10) for x in range(9, 16)]}}
+    write_json(tmp_path / "rig.json", skeleton)
+    slots = skeleton["slots"]
+    images = [np.zeros((16, 20, 4), np.uint8) for _ in slots]
+    images[0][5:10, 4:9] = COLOUR
+    images[3][6:9, 9:15] = FRONT
+    images[4][5:10, 11:17] = COLOUR
+    write_guides(tmp_path, ("앞다리", ["fl_near"], np.ones((16, 20), bool)))
+    (tmp_path / "parts").mkdir()
+    for slot, image in zip(slots, images):
+        (tmp_path / "parts" / f"{slot['part']}.json").write_text(
+            part_text(image, {v: k for k, v in skeleton["symbols"].items() if v}), encoding="utf-8")
+    complete(skeleton, slots, images, None, tmp_path / "parts", load_guides(tmp_path, skeleton))
+    _, parts = rig2d.load(tmp_path)
+    _, filled = split.layout(skeleton, parts)
+    assert (filled[3][..., 3] & images[0][..., 3]).any()
+    added = (filled[3][..., 3] > 0) & (images[3][..., 3] == 0) & (images[4][..., 3] > 0)
+    assert added.any()
+    assert (filled[3][added] == FRONT).all()
+
+
+def test_vote_skips_joint_neighbour_after_a_fence_rejects_the_first_candidate():
+    owner = np.full((15, 16), -1)
+    owner[1:4, 1:8] = owner[4:7, 1:4] = 0
+    owner[4:7, 7:12] = 1
+    owner[7:11, 3:8] = 2
+    owner[4:7, 4:7] = owner[7:15, 8:16] = 3
+    allow = np.ones((4, *owner.shape), bool)
+    allow[0, 4:7, 4:7] = False
+    segment.vote(owner, np.zeros_like(owner), np.zeros_like(owner, bool),
+                 {frozenset((1, 3))}, np.zeros_like(allow), allow)
+    assert (owner[4:7, 4:7] == 2).all()
+
+
+def test_held_piece_uses_the_next_touching_hand_for_pixels_outside_first_guide():
+    names = ["torso", "hand_l", "hand_r"]
+    slots = [{"part": n, "bone": n} for n in names]
+    skeleton = {"bones": [{"name": f"hand_{side}", "parent": f"arm_{side}_lo"} for side in "lr"],
+                "ik": {f"arm_{side}": {"bones": [f"arm_{side}_lo"]} for side in "lr"}}
+    owner = np.full((14, 18), -1)
+    owner[4:7, 6:10] = owner[:3, 10:14] = 0
+    owner[7, 9:11] = 1
+    owner[4:7, 5] = 2
+    allow = np.ones((3, *owner.shape), bool)
+    allow[2, 4:7, 8:10] = False
+    segment.held_pieces(owner, skeleton, slots, np.zeros_like(owner, bool), np.zeros_like(allow), allow)
+    assert (owner[4:7, 6:8] == 2).all()
+    assert (owner[4:7, 8:10] == 1).all()
+
+
+@pytest.mark.parametrize("change", ["guide", "order"])
+def test_draw_and_take_limit_hidden_pixels_and_reject_a_stale_recipe(tmp_path, change):
+    skeleton = quadruped()
+    write_json(tmp_path / "rig.json", skeleton)
+    images = [np.zeros((16, 20, 4), np.uint8) for _ in skeleton["slots"]]
+    images[2][4:10, 3:12] = COLOUR
+    images[2][4, 3] = FRONT
+    images[3][6, 7:9] = FRONT
+    (tmp_path / "parts").mkdir()
+    for slot, image in zip(skeleton["slots"], images):
+        (tmp_path / "parts" / f"{slot['part']}.json").write_text(
+            part_text(image, {v: k for k, v in skeleton["symbols"].items() if v}), encoding="utf-8")
+    base = images[2].copy()
+    base[6, 7:9] = FRONT
+    Image.fromarray(base).save(tmp_path / "base.png")
+    limit = np.ones(base.shape[:2], bool)
+    limit[6, 8] = False
+    write_guides(tmp_path, ("몸통", ["torso"], limit))
+    recipe = tmp_path / "recipe"
+    recipe.mkdir()
+    request = {"base": "base.png", "rig": ".", "parts": ["torso"]}
+    rows = split.parts_draw(request, tmp_path, recipe)["draw"]
+    name = rows[0]["name"]
+    meta = f"recipe/draw/{name}.in.json"
+    key = (*DRAW_KEYS[read_json(tmp_path / meta)["key"]], 255)
+    with Image.open(recipe / f"draw/{name}.in.png") as image:
+        pixels = np.array(image)
+    assert rows[0]["hidden"] == 1
+    assert (pixels == key).all(-1).sum() == 64
+    # Simulate the image model also repainting the stale hidden pixel beyond the fence.
+    pixels[32:40, 48:64] = FRONT
+    Image.fromarray(pixels).save(tmp_path / "candidate.png")
+    apply = {**request, "name": name, "metadata": meta, "candidate": "candidate.png"}
+    out = tmp_path / "filled"
+    out.mkdir()
+    report = split.parts_take(apply, tmp_path, out)["take"]
+    assert report["ok"] and report["cells"] == 1
+    _, parts = rig2d.load(out)
+    _, filled = split.layout(skeleton, parts)
+    assert filled[2][6, 7:9].tolist() == [list(FRONT), list(COLOUR)]
+    # Keep the image and its editable mask identical while changing the recipe's inputs.
+    if change == "guide":
+        limit[0, 0] = False
+        write_guides(tmp_path, ("몸통", ["torso"], limit))
+    else:
+        skeleton["slots"][:2] = reversed(skeleton["slots"][:2])
+        write_json(tmp_path / "rig.json", skeleton)
+    stale = tmp_path / "stale"
+    stale.mkdir()
+    with pytest.raises(ValueError, match="바뀌었습니다"):
+        split.parts_take(apply, tmp_path, stale)
+
+
+def test_guide_stop_lists_each_short_status():
+    error = GuideStop([{"kind": "no-owner", "group": "", "cells": [[1, 2], [2, 3]]},
+                       {"kind": "empty-group", "group": "오른손", "cells": []}])
+    assert str(error).splitlines() == ["받을 부위 없는 픽셀 2", "오른손 울타리 · 비어 있음"]
 
 
 def test_crumb_recut_respects_the_guide_and_manual_claim(tmp_path, monkeypatch):
@@ -350,4 +502,5 @@ def test_recut_and_review_report_guide_cells_and_joint_positions(tmp_path):
     report = split.parts_review({"base": "base.png", "rig": "."}, out, reviewed)
     checks = {c["id"]: c for c in report["checks"]}
     assert not checks["guideBounds"]["ok"]
+    assert checks["guideBounds"]["detail"] == "울타리 밖 픽셀 1"
     assert checks["guideBounds"]["parts"] == [{"group": "arm", "part": "arm_r_up", "cells": [[-1, 0]]}]

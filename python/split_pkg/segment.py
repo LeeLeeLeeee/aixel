@@ -199,9 +199,11 @@ def vote(owner, mat, is_line, pairs, keep, allow=None):
                     if size > SLIVER_PX and not may_merge:
                         continue
                     ranked = around[np.argsort(-count, kind="stable")]
+                    if size > SLIVER_PX:
+                        candidates = ranked[:1] if allow is None else ranked
+                        ranked = [to for to in candidates if frozenset((int(i), int(to))) not in pairs]
                     for to, accepted in destinations(piece, ranked, allow):
-                        if size <= SLIVER_PX or (may_merge and frozenset((int(i), int(to))) not in pairs):
-                            owner[accepted] = to
+                        owner[accepted] = to
 
 
 def claim(owner, edits, slots, step="06-parts", allow=None):
@@ -277,7 +279,8 @@ def held_pieces(owner, skeleton, slots, locked, keep, allow=None):
     """Step 5, held items: the nearest bone gave a wooden sword's blade to the shin beside it, which stayed put while
     the arm swung (W55a). A piece goes to a hand only when it is cut off from its part's main body, holds no bone line
     and no cell the person set, stays off the ground, and more than half of the parts beside it along an edge are
-    that one hand. Every piece is judged on the split as it stands before any move, so a moved piece pulls no other."""
+    that one hand. With guides, pixels it cannot take can go to the next touching hand in contact order.
+    Every piece is judged on the split as it stands before any move, so a moved piece pulls no other."""
     hands = hand_parts(skeleton, slots)
     ground = skeleton.get("ground_y")
     before = owner.copy()
@@ -301,11 +304,11 @@ def held_pieces(owner, skeleton, slots, locked, keep, allow=None):
                 continue
             best = np.argmax(count)
             if int(ids[best]) in hands and count[best] * 2 > count.sum() and (count == count[best]).sum() == 1:
-                moves.append((piece, int(ids[best])))
-    for piece, hand in moves:
-        if allow is not None:
-            piece &= allow[hand]
-        owner[piece] = hand
+                ranked = [i for i in ids[np.argsort(-count, kind="stable")] if i in hands]
+                moves.append((piece, ranked))
+    for piece, ranked in moves:
+        for hand, accepted in destinations(piece, ranked, allow):
+            owner[accepted] = hand
 
 
 def underfill(base, owner, skeleton, slots, line, allow=None, cleared=None):
