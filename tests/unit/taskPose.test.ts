@@ -11,7 +11,7 @@ import { MANNEQUIN_STAGE } from '../../src/shared/mannequin'
 import { documentHash, StageStore } from '../../src/core/stage'
 import { createCharacter, JOINTS, PARTS, TOUCH } from '../../src/core/stages/character'
 import { readCharacterTasks, restoreVersionAsDraft } from '../../src/core/stages/characterTasks'
-import { changedCells, partColorPreview, pixelDocument, preview } from '../../src/core/stages/pictures'
+import { changedCells, partColorIds, partColorPreview, pixelDocument, preview } from '../../src/core/stages/pictures'
 import { preparePose, confirmPoseTask } from '../../src/core/stages/poseTaskWork'
 import { rigLayer, setupInputs } from '../../src/core/stages/rigStages'
 import { prepareStageRun, runPixelStage } from '../../src/core/stages/runs'
@@ -492,6 +492,21 @@ describe.skipIf(!pythonPath)('자세 확인 일', { timeout: 60_000 }, () => {
     expect(await differ(await partColorPreview(asset, document), await partColorPreview(asset, moved))).toBeGreaterThan(0)
   })
 
+  it('W75recut2 리뷰 3: 비교 그림의 부위 색은 부위 순서나 개수가 아니라 부위 ID로 정한다', async () => {
+    const { asset, parts } = await preparedPose()
+    const { document } = await parts.readDraft()
+    const layer = rigLayer(document)!
+    // The same cut listing more parts with no cells (effect parts the other cut left out), past the guide palette where a
+    // part's colour follows the part count: no cell changes part.
+    const extra = Array.from({ length: 12 }, (_, i) => ({ ...layer.parts[0], id: `spark_${i}`, name: `불꽃 ${i}` }))
+    const reordered = withRig(document, { ...layer, parts: [...layer.parts, ...extra] })
+    const picture = async (url: string) => decodePng(Buffer.from(url.replace(/^data:image\/png;base64,/, ''), 'base64'))
+    const differ = async (a: string, b: string) => changedCells(await picture(a), await picture(b)).length
+    expect(await differ(await preview(asset, document), await preview(asset, reordered))).toBe(0)
+    const ids = partColorIds(document, reordered)
+    expect(await differ(await partColorPreview(asset, document, ids), await partColorPreview(asset, reordered, ids))).toBe(0)
+  })
+
   /** A confirmed pose whose parts were cut before the rule changed, as the first 다시 써 보기's 물개 and 쥐. */
   async function confirmedOldCut() {
     const prepared = await preparedPose()
@@ -608,6 +623,34 @@ describe.skipIf(!pythonPath)('자세 확인 일', { timeout: 60_000 }, () => {
     }
     expect((await readCharacterTasks(target)).pose?.upstream).toMatchObject({ used: ref, asking: false, latest: { version: 2 } })
     expect((await current()).confirmWhy).toBeNull()
+  })
+
+  it('W75recut2 리뷰 2: 기록에서 복원한 판은 그 판의 자르기 규칙을 이어받는다', async () => {
+    const { target, parts, current, confirm, newerTouch } = await preparedPose()
+    // 1판: 옛 규칙으로 자른 부위(규칙 기록 없음).
+    const draft = await parts.readDraft()
+    const { cut: _cut, ...older } = draft.origin!.pose!
+    await parts.alignOriginInLock(draft, { ...draft.origin!, pose: older })
+    await confirm()
+    expect((await parts.readVersion(1)).partCut).toBeUndefined()
+    // 2판: 새 손질에서 새 규칙으로 자른 부위.
+    await newerTouch()
+    const upstream = (await readCharacterTasks(target)).pose!.upstream!
+    await preparePose(target, { kind: 'upstream', choice: 'keep', sourceHash: upstream.sourceHash }, options)
+    await preparePose(target, { kind: 'calculate' }, options)
+    await confirm()
+    expect((await parts.readVersion(2)).partCut).toBeGreaterThan(0)
+    await restoreVersionAsDraft(target, { version: 1, draftHash: (await current()).draftHash })
+    expect((await parts.readDraft()).origin?.pose?.cut).toBeUndefined()
+    expect((await readCharacterTasks(target)).pose?.cutRule).toBeDefined()
+    // The restored version has no first cut on record, so the new cut asks first how to use its edits.
+    expect(await preparePose(target, { kind: 'calculate', newCut: true }, options)).toBe('이전 부위 편집을 어떻게 쓸지 골라 주세요.')
+    const ask = (await readCharacterTasks(target)).pose!.recut!
+    await preparePose(target, { kind: 'calculate', decision: { kind: 'fresh', sourceHash: ask.sourceHash } }, options)
+    expect((await parts.readDraft()).origin?.pose?.cut).toBeGreaterThan(0)
+    await restoreVersionAsDraft(target, { version: 2, draftHash: (await current()).draftHash })
+    expect((await parts.readDraft()).origin?.pose?.cut).toBeGreaterThan(0)
+    expect((await readCharacterTasks(target)).pose?.cutRule).toBeUndefined()
   })
 
   it.each([false, true])('편집기를 열었는지(%s)와 관계없이 처음 모형을 그대로 쓰고 계산을 다시 시도한다', async (opened) => {

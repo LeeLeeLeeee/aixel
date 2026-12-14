@@ -119,8 +119,11 @@ export function jointSnapshot(doc: PixelDocument): RunRigSnapshot | null {
   }
 }
 
-/** The first cut with its part colours and, for the main picture, the cells under each legend entry. */
-export async function rigPartPicture(doc: PixelDocument, ctx: MethodContext, withGuide: boolean): Promise<{ image: Rgba; guide: PartGuide[] } | null> {
+/**
+ * The first cut with its part colours and, for the main picture, the cells under each legend entry. `ids` (W75recut2
+ * 리뷰 3): colour each part by its place in this list instead of in the document, so two cuts share colours by part.
+ */
+export async function rigPartPicture(doc: PixelDocument, ctx: MethodContext, withGuide: boolean, ids?: readonly string[]): Promise<{ image: Rgba; guide: PartGuide[] } | null> {
   const layer = doc.layers.find((l): l is RigPartLayer => l.kind === 'rig-part')
   const frameId = doc.frames[0]?.id
   if (!layer?.parts.length || !frameId) return null
@@ -146,6 +149,10 @@ export async function rigPartPicture(doc: PixelDocument, ctx: MethodContext, wit
         guide[index]?.spans.push({ x: start, y, width: x - start })
       }
     }
+  }
+  if (ids) {
+    const place = layer.parts.map(({ id }) => ids.indexOf(id))
+    return { image: tintParts(picture, owners.map((index) => index < 0 ? index : place[index] ?? -1), ids.length), guide }
   }
   return { image: tintParts(picture, owners, layer.parts.length), guide }
 }

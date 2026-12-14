@@ -16,7 +16,7 @@ import { withStageLocks } from '../stageLock'
 import { JOINTS, PARTS, TOUCH, stageAsset, stageContextOf } from './character'
 import { hasPoseTask } from './characterTaskKinds'
 import { stageGraph } from './kinds'
-import { partColorPreview } from './pictures'
+import { partColorIds, partColorPreview } from './pictures'
 import { handEdits, markKept } from './rigChain'
 import { calculateRigStage, modelFit, rigLayer, withRigWorkFolder, type RigCalculationOptions } from './rigStages'
 import { confirmNote, draftStart, graphLock, inputDraft, readPinned, saveStageArtifacts, stageArtifactsOf, versionRef, viewStage } from './state'
@@ -321,7 +321,8 @@ export async function preparePose(target: CharacterTaskTarget, request: PosePrep
         ? { kind: 'choice', sourceHash: result.sourceHash, hidden: result.hidden?.length ?? null }
         : { kind: 'conflict', sourceHash: result.sourceHash, unkept: result.unkept?.length ?? null,
           unkeptPoints: result.unkeptPoints.length, unkeptMoves: result.unkeptMoves.length, unkeptFx: result.unkeptFx.length,
-          previousPreview: await partColorPreview(owner, result.previous), cutPreview: await partColorPreview(owner, result.cut) }
+          previousPreview: await partColorPreview(owner, result.previous, partColorIds(result.previous, result.cut)),
+          cutPreview: await partColorPreview(owner, result.cut, partColorIds(result.previous, result.cut)) }
       await writeJsonAtomic(choicesPath(owner), { ...choices, recut: { snapshot: current.sourceHash, ask } })
       return '이전 부위 편집을 어떻게 쓸지 골라 주세요.'
     }
@@ -354,10 +355,14 @@ export async function restorePoseVersion(asset: AssetHandle, version: VersionFil
       throw new Error('보관할 작업본이 바뀌었습니다. 현재 작업본을 확인해 주세요.')
     }
     const restoredAgainst = s.touchRef && !samePoseInput(touch, s.touchRef) ? s.touchRef : undefined
+    // W75recut2 리뷰 2: the restored parts keep the rule they were cut with: the version's own record, else the draft
+    // of that very document (versions confirmed before the record was written); none means the older rule.
+    const cut = version.partCut ?? (s.parts && documentHash(s.parts.document) === version.documentHash ? s.parts.origin?.pose?.cut : undefined)
+    const { cut: _current, ...partsPose } = dependencies(touch, model.document, joint.document)
     const origins = [
       poseOrigin({ touch, drafts: [], initialModel: null, restoredAgainst }),
       { ...poseOrigin(dependencies(touch, model.document)), startedFrom: versionRef(asset, joint) },
-      { ...poseOrigin(dependencies(touch, model.document, joint.document)), startedFrom: versionRef(asset, version) }
+      { ...poseOrigin({ ...partsPose, ...(cut !== undefined && { cut }) }), startedFrom: versionRef(asset, version) }
     ]
     const versions = [model, joint, version]
     const drafts = [s.model, s.joints, s.parts]
@@ -388,6 +393,7 @@ export async function confirmPoseTask(target: CharacterTaskTarget, request: Conf
       const row = rows.find(({ def }) => def.id === stageId)!
       return {
         stageId, draft: drafts[i], inputs: inputs[i], checksOff: row.checksOff?.map(({ key }) => key),
+        ...(stageId === PARTS && drafts[i].origin?.pose?.cut !== undefined && { partCut: drafts[i].origin!.pose!.cut }),
         align: { draft: drafts[i], origin: (refs) => ({ ...drafts[i].origin, inputs: inputs[i](refs), startedFrom: refs[i] }) },
         ...(note && row.confirmReason && { note: { reason: note.reason, checks: row.confirmReason.checks } })
       }
