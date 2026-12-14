@@ -27,26 +27,33 @@ test('M51 동작 고르기에서 들고 있는 팔을 고르면 캐릭터에 남
     const app = await electron.launch({ args: ['.', `--user-data-dir=${userData}`], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
     try {
       const page = await app.firstWindow()
-      await page.setViewportSize({ width: 1440, height: 900 })
-      await page.getByRole('button', { name: '쿼터 두발', exact: true }).click()
-      const motion = page.getByRole('button', { name: '동작', exact: true }).first()
-      await expect(motion).toBeVisible()
       const picker = page.getByRole('region', { name: '기본 동작으로 만들기' })
       const build = picker.getByRole('button', { name: '이 캐릭터에 만들기' })
       const strip = page.getByRole('navigation', { name: '하는 일', exact: true })
-      const reading = await pauseIpc(app, CHARACTER_TASK_IPC.read, { all: true })
-      let firstY: number
-      try {
-        await motion.click()
-        await reading.wait()
-        await expect(build).toBeVisible()
-        await expect(strip).toBeHidden()
-        firstY = await build.evaluate((button) => button.getBoundingClientRect().y)
-      } finally {
-        await reading.resume()
+      for (const width of [900, 1440]) {
+        await page.setViewportSize({ width, height: 900 })
+        await page.getByRole('button', { name: '쿼터 두발', exact: true }).click()
+        const motion = page.getByRole('button', { name: '동작', exact: true }).first()
+        await expect(motion).toBeVisible()
+        const reading = await pauseIpc(app, CHARACTER_TASK_IPC.read, { all: true })
+        let firstY: number
+        try {
+          await motion.click()
+          await reading.wait()
+          await expect(build).toBeVisible()
+          await expect(strip).toBeHidden()
+          firstY = await build.evaluate((button) => button.getBoundingClientRect().y)
+        } finally {
+          await reading.resume()
+        }
+        await expect(strip).toBeVisible()
+        expect(await build.evaluate((button) => button.getBoundingClientRect().y), `${width}px`).toBe(firstY)
+        if (width === 900) {
+          const rows = await strip.locator('.task-card').evaluateAll((cards) => new Set(cards.map((card) => card.getBoundingClientRect().y)).size)
+          expect(rows).toBeGreaterThan(1)
+          await page.locator('.crumb-link', { hasText: '라이브러리' }).first().click()
+        }
       }
-      await expect(strip).toBeVisible()
-      expect(await build.evaluate((button) => button.getBoundingClientRect().y)).toBe(firstY)
 
       const arms = picker.getByRole('group', { name: '들고 있는 팔' })
       await expect(arms.getByRole('button', { name: '없음' })).toHaveAttribute('aria-pressed', 'true')
@@ -59,51 +66,6 @@ test('M51 동작 고르기에서 들고 있는 팔을 고르면 캐릭터에 남
       const meta = JSON.parse(await readFile(join(lib.root, 'assets', assetId, 'meta.json'), 'utf8'))
       expect(meta.heldArm).toBe('right')
       if (process.env.AIXEL_E2E_SHOTS) await page.screenshot({ path: join(process.env.AIXEL_E2E_SHOTS, 'm51-held-arm.png') })
-    } finally {
-      await app.close()
-    }
-  } finally {
-    await rm(temp, { recursive: true, force: true })
-  }
-})
-
-// W75final: in a 900px window the strip wraps to two rows; the space kept while it is read must be as tall, or the
-// motion screen jumps down when the strip arrives (pickMotion 「옛 기준 동작을 다시 지을 때…」 caught it under load).
-test('W75final 좁은 창에서도 일 줄을 읽는 동안 동작 화면이 움직이지 않는다', async () => {
-  test.setTimeout(300_000)
-  registerBuiltinMethods()
-  const temp = await mkdtemp(join(tmpdir(), 'aixel-e2e-strip-space-'))
-  try {
-    const lib = await createLibrary(join(temp, 'lib'), '일 줄 자리 시험')
-    await quarterBiped(lib, pythonPath!)
-    const userData = join(temp, 'user')
-    await mkdir(userData)
-    await writeFile(join(userData, 'stage-settings.json'), JSON.stringify({ pythonPath, agyDraw: false }))
-    const app = await electron.launch({ args: ['.', `--user-data-dir=${userData}`], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
-    try {
-      const page = await app.firstWindow()
-      await page.setViewportSize({ width: 900, height: 900 })
-      await page.getByRole('button', { name: '쿼터 두발', exact: true }).click()
-      const motion = page.getByRole('button', { name: '동작', exact: true }).first()
-      await expect(motion).toBeVisible()
-      const build = page.getByRole('region', { name: '기본 동작으로 만들기' }).getByRole('button', { name: '이 캐릭터에 만들기' })
-      const strip = page.getByRole('navigation', { name: '하는 일', exact: true })
-      const reading = await pauseIpc(app, CHARACTER_TASK_IPC.read, { all: true })
-      let firstY: number
-      try {
-        await motion.click()
-        await reading.wait()
-        await expect(build).toBeVisible()
-        await expect(strip).toBeHidden()
-        firstY = await build.evaluate((button) => button.getBoundingClientRect().y)
-      } finally {
-        await reading.resume()
-      }
-      await expect(strip).toBeVisible()
-      // The strip really wraps here (two rows of cards), so the check is not passed by a one-row strip.
-      const rows = await strip.locator('.task-card').evaluateAll((cards) => new Set(cards.map((card) => card.getBoundingClientRect().y)).size)
-      expect(rows).toBeGreaterThan(1)
-      expect(await build.evaluate((button) => button.getBoundingClientRect().y)).toBe(firstY)
     } finally {
       await app.close()
     }

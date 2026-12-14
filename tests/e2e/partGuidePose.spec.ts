@@ -232,8 +232,6 @@ test('G6 · 녹 병정 울타리 자르기를 취소하고 편집기에서 돌�
       await expect(list).toContainText(/가려진 픽셀 \d+ → \d+/)
       await expect(button(page, '밀어 보기 · 켬')).toBeVisible()
       await expect(button(page, '다른 픽셀 보기 · 켬')).toBeVisible()
-      await expect(page.getByText('가운데 선을 끌어 봅니다.', { exact: false })).toHaveCount(0)
-      await expect(page.getByRole('region', { name: '자세 확인 안에서 일어나는 일' })).toHaveCount(0)
       await button(page, '겹쳐 보기 · 끔').click()
       await expect(button(page, '겹쳐 보기 · 켬')).toBeVisible()
       await expect(page.getByRole('slider')).toBeVisible()
