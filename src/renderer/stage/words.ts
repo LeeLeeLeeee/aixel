@@ -279,6 +279,17 @@ export function poseCuts(stage: StageView): { frameId: string; label: string }[]
 }
 
 /** Why the redo cannot be sent yet (shown beside the button), or null. */
+/**
+ * W74 fix9 리뷰 2: 처음부터 다시 replaces the draft with a new picture, and cells painted while it works cannot go into
+ * it; painting (직접 칠하기, 직접 고치기) waits until its result is taken or thrown away. Other runs leave painting open:
+ * what the person paints meanwhile comes back as 겹친 칸.
+ */
+export function paintWaitsFor(run: RunView | null): string | null {
+  if (!run || run.worker.type !== 'cli' || run.task.kind !== 'redo' || run.task.redo.kind !== 'restart') return null
+  if (isEnded(run) && !(run.state === 'done' && run.decision === 'waiting')) return null
+  return '처음부터 다시 그리는 동안에는 직접 칠할 수 없습니다. 칠한 칸을 새 그림에 합칠 수 없어서, 결과를 받거나 버린 뒤에 칠합니다.'
+}
+
 export function redoBlock(stage: StageView, form: RedoForm, run: RunView | null): string | null {
   if (run && !isEnded(run)) return '이 단계의 실행이 끝난 뒤 다시 요청할 수 있습니다.'
   if (run?.state === 'done' && run.decision === 'waiting') return '실행 결과를 받아들이거나 버린 뒤 다시 요청할 수 있습니다.'

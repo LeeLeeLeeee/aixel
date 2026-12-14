@@ -5,7 +5,7 @@ import type { OverlapCell, RunView } from '../../src/shared/runs'
 import type { StageDef, StageView } from '../../src/shared/stages'
 import type { KindPanelView } from '../../src/shared/kinds'
 import {
-  assetStatus, brushCells, filterCounts, frameTimeChange, josa, motionConfirmedText, nameFromRequest, overlapPicks, poseCuts, queueText, redoBlock, redoTask, ro, scopeText, stageChip, takesCuts, takesInputVersion,
+  assetStatus, brushCells, filterCounts, frameTimeChange, josa, motionConfirmedText, nameFromRequest, overlapPicks, paintWaitsFor, poseCuts, queueText, redoBlock, redoTask, ro, scopeText, stageChip, takesCuts, takesInputVersion,
   todoOrder, workerFor, type RedoForm
 } from '../../src/renderer/stage/words'
 
@@ -228,6 +228,21 @@ describe('redo requests', () => {
     expect(redoBlock(touch, form({ kind: 'restart' }), null)).toBeNull()
     expect(redoBlock(touch, form({ reason: '눈' }), run())).toBe('이 단계의 실행이 끝난 뒤 다시 요청할 수 있습니다.')
     expect(redoBlock(touch, form({ reason: '눈' }), run({ state: 'done', decision: 'waiting' }))).toBe('실행 결과를 받아들이거나 버린 뒤 다시 요청할 수 있습니다.')
+  })
+
+  // W74 fix9 리뷰 2: cells painted while 처음부터 다시 works cannot go into its new picture; painting waits until its
+  // result is taken or thrown away. Other runs leave painting open (겹친 칸 sorts them out).
+  it('keeps painting off while 처음부터 다시 runs or waits', () => {
+    const restart = { kind: 'redo' as const, redo: { kind: 'restart' as const, reason: null } }
+    const why = paintWaitsFor(run({ task: restart }))
+    expect(why).toBe('처음부터 다시 그리는 동안에는 직접 칠할 수 없습니다. 칠한 칸을 새 그림에 합칠 수 없어서, 결과를 받거나 버린 뒤에 칠합니다.')
+    expect(paintWaitsFor(run({ task: restart, state: 'queued' }))).toBe(why)
+    expect(paintWaitsFor(run({ task: restart, state: 'done', decision: 'waiting' }))).toBe(why)
+    expect(paintWaitsFor(run({ task: restart, state: 'done', decision: 'accepted' }))).toBeNull()
+    expect(paintWaitsFor(run({ task: restart, state: 'canceled' }))).toBeNull()
+    expect(paintWaitsFor(run({ task: { kind: 'redo', redo: { kind: 'reason', reason: '눈' } } }))).toBeNull()
+    expect(paintWaitsFor(run({ task: restart, worker: { type: 'app', job: 'script', name: '정리' } }))).toBeNull()
+    expect(paintWaitsFor(null)).toBeNull()
   })
 
   // W74 t-dp 흠 4: a redo that goes on from the draft waits until the screen has read it; 처음부터 다시 does not.
