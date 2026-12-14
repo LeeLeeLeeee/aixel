@@ -690,7 +690,7 @@ async function needsFirstRun(ctx: StageContext, versions: number, draft: PixelDo
 const startPreviews = new Map<string, string>()
 
 /** The draft as it started, before every edit in its history. */
-async function draftStart(stage: StageStore<PixelDocument>, draft: DraftFile<PixelDocument>): Promise<PixelDocument | null> {
+export async function draftStart(stage: StageStore<PixelDocument>, draft: DraftFile<PixelDocument>): Promise<PixelDocument | null> {
   let start = draft.document
   let steps = 0
   for await (const doc of stage.earlierDocuments(draft)) {
@@ -750,7 +750,7 @@ async function viewUnheld(ctx: StageContext, reading: boolean): Promise<StageVie
   const decisions = ctx.id === DESIGN ? (await designChoices(ctx)).map(({ latest }) => latest) : []
   const upstream = await readInput(upstreamChanges(ctx, {
     ...inputOrigin, kept: [...(origin?.kept ?? []), ...decisions, ...(restart ? [restart] : [])]
-  }), [])
+  }), []).then((changes) => origin?.pose ? changes.filter(({ stageId }) => stageId === TOUCH) : changes)
   const pinned = ctx.id === DESIGN ? inputOrigin.inputs : await readInput(pinnedAssetInputs(ctx.asset, inputOrigin), [])
   const assetInputs = await assetInputViews(ctx.asset, pinned)
   const inputProblem = assetInputs.find(({ problem, used }) => problem && (ctx.id === DESIGN || used))?.problem
@@ -1014,7 +1014,7 @@ export async function listStagesFromAsset(target: Pick<StageTarget, 'root' | 'as
     ...(tile?.kind === 'material' && tile.material && { materialSwatch: tile.material.tileSize * 2 }) }, stages }
 }
 
-function confirmNote(view: StageView, note?: ConfirmNote | null): ConfirmNote | undefined {
+export function confirmNote(view: Pick<StageView, 'confirmReason'>, note?: ConfirmNote | null): ConfirmNote | undefined {
   const reason = typeof note?.reason === 'string' ? note.reason.trim() : ''
   if (view.confirmReason) {
     if (!reason || Array.from(reason).length > CONFIRM_REASON_LIMIT) throw new Error('확정 까닭을 1–200자로 적어 주세요.')
@@ -1053,6 +1053,7 @@ export async function confirmPixelStageInLock(ctx: StageContext, seenHash: strin
   if (!draft || draft.origin?.pending || documentHash(draft.document) !== seenHash) {
     throw new Error('확정하려던 사이 작업본이 바뀌었습니다. 바뀐 작업본을 보고 다시 확정해 주세요.')
   }
+  if (draft.origin?.pose) throw new Error('자세 확인 일에서 모형, 관절, 부위를 함께 확정해 주세요.')
   const view = await viewStage(ctx)
   if (view.confirmWhy) throw new Error(view.confirmWhy)
   const checked = confirmNote(view, note)
@@ -1067,18 +1068,22 @@ export async function confirmPixelStageInLock(ctx: StageContext, seenHash: strin
     ctx.asset.meta.directionParts = [...new Set([...(ctx.asset.meta.directionParts ?? []), ...drawn])]
     await saveAssetMeta(ctx.asset)
   }
+  if (ctx.id === MANNEQUIN_STAGE) await saveConfirmedModelSettings(ctx.asset, draft.document)
+}
+
+export async function saveConfirmedModelSettings(asset: AssetHandle, document: PixelDocument): Promise<void> {
   // M10f: the height angle of a confirmed 모형 that draws directions becomes the game's default for the next one.
-  const gameId = ctx.asset.meta.profile?.gameId
-  const model = ctx.id === MANNEQUIN_STAGE && ctx.asset.meta.directionSet && gameId ? mannequinLayer(draft.document) : null
-  if (model && gameId) await saveCharacterElevation(ctx.asset.lib, gameId, model.layer.mannequin.view.elevation)
+  const gameId = asset.meta.profile?.gameId
+  const model = asset.meta.directionSet && gameId ? mannequinLayer(document) : null
+  if (model && gameId) await saveCharacterElevation(asset.lib, gameId, model.layer.mannequin.view.elevation)
   // M11f: a custom character names the plan of its confirmed 모형 (「새 판 받기」 and the character's own copy move the
   // draft only, so undoing them before confirming leaves the character where it was). M12d (리뷰 중간 1): so does a
   // 두발 or 네발 whose 모형 is on a plan of its own (「확정하고 캐릭터에 쓰기」 moves the draft only too).
-  const ownFit = ctx.id === MANNEQUIN_STAGE ? mannequinLayer(draft.document)?.layer.mannequin : null
-  const confirmed = ownFit && (ctx.asset.meta.bodyPlan || !isBuiltInBodyPlan(ownFit.template)) ? ownFit : null
-  if (confirmed && (confirmed.template !== ctx.asset.meta.bodyPlan?.id || confirmed.templateVersion !== ctx.asset.meta.bodyPlan.version)) {
-    ctx.asset.meta.bodyPlan = { id: confirmed.template, version: confirmed.templateVersion }
-    await saveAssetMeta(ctx.asset)
+  const ownFit = mannequinLayer(document)?.layer.mannequin
+  const confirmed = ownFit && (asset.meta.bodyPlan || !isBuiltInBodyPlan(ownFit.template)) ? ownFit : null
+  if (confirmed && (confirmed.template !== asset.meta.bodyPlan?.id || confirmed.templateVersion !== asset.meta.bodyPlan.version)) {
+    asset.meta.bodyPlan = { id: confirmed.template, version: confirmed.templateVersion }
+    await saveAssetMeta(asset)
   }
 }
 

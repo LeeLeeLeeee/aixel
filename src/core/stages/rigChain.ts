@@ -52,7 +52,7 @@ async function keptSkeletons(stage: StageStore<PixelDocument>): Promise<string[]
   }
 }
 
-async function markKept(stage: StageStore<PixelDocument>, doc: PixelDocument): Promise<void> {
+export async function markKept(stage: StageStore<PixelDocument>, doc: PixelDocument): Promise<void> {
   const key = skeletonKey(doc)
   const kept = await keptSkeletons(stage)
   if (key && !kept.includes(key)) await writeJsonAtomic(join(stage.dir, KEPT_FILE), { skeletons: [...kept, key] })
@@ -62,7 +62,7 @@ async function markKept(stage: StageStore<PixelDocument>, doc: PixelDocument): P
  * The person's work the chain would lose: a human edit in the draft's history, confirmed or not (리뷰 1), 부위 cell
  * moves, or a 관절 skeleton kept for the person before, in the draft or the newest version (리뷰 2, 3).
  */
-async function handEdits(stage: StageStore<PixelDocument>): Promise<boolean> {
+export async function handEdits(stage: StageStore<PixelDocument>): Promise<boolean> {
   if (!(await stage.hasDraft())) return false
   const draft = await stage.readDraft()
   if (stage.stageId === PARTS && (rigLayer(draft.document)?.moves?.length ?? 0) > 0) return true

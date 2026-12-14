@@ -201,25 +201,28 @@ export class StageStore<D = unknown> {
   /** Installs a new attempt only if the entire current draft still matches. The old attempt stays readable. */
   async replaceDraft(document: D, createdBy: Author, origin: DraftOrigin, expected: DraftFile<D> | null, guard?: () => void): Promise<DraftFile<D>> {
     await mkdir(this.dir, { recursive: true })
-    return this.withLock(async () => {
-      guard?.()
-      const current = await this.hasDraft() ? await this.readDraft() : null
-      if (hashJson(current) !== hashJson(expected)) throw new StaleStageDraftError(STALE_DRAFT)
-      const replacement: DraftFile<D> = {
-        schemaVersion: 1,
-        method: this.method.id,
-        stageId: this.stageId,
-        createdAt: new Date().toISOString(),
-        createdBy,
-        document: this.method.parseDocument(document),
-        history: { done: [], undone: [] },
-        origin
-      }
-      if (current && !current.origin?.pending) await this.saveAttempt(current)
-      guard?.()
-      await this.writeDraft(replacement)
-      return replacement
-    })
+    return this.withLock(() => this.replaceDraftInLock(document, createdBy, origin, expected, guard))
+  }
+
+  /** The caller holds this stage's lock. */
+  async replaceDraftInLock(document: D, createdBy: Author, origin: DraftOrigin, expected: DraftFile<D> | null, guard?: () => void): Promise<DraftFile<D>> {
+    guard?.()
+    const current = await this.hasDraft() ? await this.readDraft() : null
+    if (hashJson(current) !== hashJson(expected)) throw new StaleStageDraftError(STALE_DRAFT)
+    const replacement: DraftFile<D> = {
+      schemaVersion: 1,
+      method: this.method.id,
+      stageId: this.stageId,
+      createdAt: new Date().toISOString(),
+      createdBy,
+      document: this.method.parseDocument(document),
+      history: { done: [], undone: [] },
+      origin
+    }
+    if (current && !current.origin?.pending) await this.saveAttempt(current)
+    guard?.()
+    await this.writeDraft(replacement)
+    return replacement
   }
 
   async archiveDraft(expected: DraftFile<D>): Promise<void> {
