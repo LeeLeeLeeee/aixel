@@ -3,7 +3,7 @@ import type { EditorStart } from '../editor/editorEntry'
 import type { CharacterTodo, TodoFocus } from '../../shared/characterTodos'
 import { CharacterTodos, cutsText, useCharacterTodos } from './CharacterTodos'
 import { useCharacterTasks } from './tasks/CharacterTaskScreen'
-import { AssetTaskStrip, CharacterTaskAssetLine } from './tasks/TaskStrip'
+import { AssetTaskStrip, CharacterTaskAssetLine, TaskStripSpace } from './tasks/TaskStrip'
 import { taskEntryStage } from './stageModel'
 import { failureWords, rigPlanFailureWords } from './todoRows'
 import { useMotionNext } from './MotionNext'
@@ -207,12 +207,7 @@ export function MotionScreen(props: Props): React.JSX.Element {
         localWork={activePress?.progress?.phase ?? (overrideWork && overrideWork.endedAt === undefined ? overrideWork.phase : starting ? '동작 짓기 준비 중' : undefined)} />
       {taskEntry || reserveTaskStrip ? <CharacterTaskAssetLine name={assetName} /> : null}
       {taskEntry && taskView && onTask && onSend ? <AssetTaskStrip view={taskView} runs={runs} place="motion" onTask={onTask}
-        onSend={() => onSend(taskEntry)} onMotions={openPicker} /> : reserveTaskStrip ? (
-        <div className="task-strip motion-task-space" aria-hidden="true">
-          <span className="hint task-strip-lead">&nbsp;</span>
-          <span className="task-card" />
-        </div>
-      ) : null}
+        onSend={() => onSend(taskEntry)} onMotions={openPicker} /> : reserveTaskStrip ? <TaskStripSpace className="motion-task-space" /> : null}
       <div className="motion-workspace" inert={readingTaskLayout}>
         <div className="motion-page">
           <nav className="motion-tabs" aria-label="동작 목록">
