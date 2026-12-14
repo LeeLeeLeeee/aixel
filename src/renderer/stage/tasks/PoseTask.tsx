@@ -6,6 +6,7 @@ import type { PartEditCounts, PartGuide, StageView } from '../../../shared/stage
 import { fitScale, useImageSize } from '../../common/images'
 import { useRunChoice } from '../../common/RunChoice'
 import { JointOverlay } from '../JointOverlay'
+import { MarkBox, type Backdrop, type Mark } from '../Picture'
 import { HiddenCells, hiddenLine, PartHighlight, PoseParts } from './PoseParts'
 import { AiFitCard, calculateWithInitialModel, PoseFirst, PoseSteps, PoseViews, poseSteps, prepareModelDraft, sendAiFit, type PoseRecutKind, type PoseStepsAt, type PoseUpstreamChoice, type PoseView } from './PoseFirst'
 export type { PoseRecutKind, PoseUpstreamChoice } from './PoseFirst'
@@ -84,6 +85,17 @@ export function poseBlocks(s: PoseStages): string | null {
     .flatMap(([name, stage]) => blockingChecks(stage).map((text) => `${name} 검사 · ${text}`))
   return named.length ? named.join(' / ') : null
 }
+
+/**
+ * 2차 화면 리뷰 9: the 모형 다리 reason from the core names the 모형 stage screen's buttons; 자세 확인 has 「AI로 다시」 and
+ * 「모형 다시 맞추기」 for the same jobs.
+ */
+export function poseReasonText(reason: { text: string }): string {
+  return reason.text.replace('「AI로 모형 맞추기」나 「모형 맞추기」로', '「AI로 다시」나 「모형 다시 맞추기」로')
+}
+
+/** 리뷰 4: a comparison replaces the layered picture, so the views over it are off while it is on. */
+const COMPARING_WHY = '비교하는 동안은 그림 위 표시를 끕니다. 비교를 끄면 다시 보입니다.'
 
 /** What 「처음부터 다시」 loses, said before it starts again (계획 2.4). */
 export function freshLoses(s: PoseStages): string[] {
@@ -165,7 +177,7 @@ export function PoseRecutCard({ ask, busy, onDecide }: { ask: PoseRecutAsk; busy
 }
 
 /** The picture with its four views on top; the layers keep one place and one size. */
-export function PoseLayers({ touch, guide, parts, rig, views, label, mark = null, focus = null, hidden = null, colors = {} }: {
+export function PoseLayers({ touch, guide, parts, rig, views, label, mark = null, focus = null, hidden = null, colors = {}, marks = [], backdrop = 'dark' }: {
   touch: string | null
   guide: string | null
   parts: string | null
@@ -179,12 +191,16 @@ export function PoseLayers({ touch, guide, parts, rig, views, label, mark = null
   /** 리뷰 11: the hidden cells to draw (the 「가려진 칸」 view on), with the part colours. */
   hidden?: PoseHiddenPart[] | null
   colors?: Record<string, string>
+  /** 리뷰 6: the picked check row's cells, as the task picture marks them. */
+  marks?: Mark[]
+  /** 리뷰 5: the background picked under the picture. */
+  backdrop?: Backdrop
 }): React.JSX.Element {
   const size = useImageSize(touch)
   const scale = size ? fitScale(size, BOX) : 1
   const box = size ? { width: size.width * scale, height: size.height * scale } : BOX
   return (
-    <div className="task-picture pose-picture">
+    <div className={`task-picture pose-picture pose-bg-${backdrop}`}>
       <div className="pose-stack" style={box}>
         {touch ? <img className="pose-layer" src={touch} alt="손질 그림" /> : null}
         {parts ? <img className="pose-layer pose-parts" src={parts} alt="부위마다 다른 색으로 칠한 그림" hidden={!views.parts} /> : null}
@@ -192,6 +208,7 @@ export function PoseLayers({ touch, guide, parts, rig, views, label, mark = null
         {hidden && size ? <HiddenCells parts={hidden} colors={colors} width={size.width} height={size.height} scale={scale} /> : null}
         {mark && size ? <PartHighlight guide={mark} width={size.width} height={size.height} scale={scale} /> : null}
         {rig && views.joints && size ? <JointOverlay rig={rig} moved={new Set()} side="after" scale={scale} focus={focus} /> : null}
+        {size ? marks.map((m) => <MarkBox key={m.key} mark={m} size={size} scale={scale} />) : null}
       </div>
       <span className="pose-label">{label}</span>
     </div>
@@ -218,6 +235,10 @@ export function PoseTask(p: {
   /** `note` and `hiddenPartId` as App's editor screen takes them (C3: 가려진 칸 칠하기 opens on its part). */
   onEditor: (stageId: string, method: string, note?: string, hiddenPartId?: string | null) => void
   onClassic?: (stageId: string) => void
+  /** 리뷰 7: 「몸 틀 열기」 opens the 몸 틀 editor, which comes back to this stage. */
+  onOpenBody: (id: string, stageId: string) => void
+  /** 리뷰 6: the marks of the picked check row (useTaskChecks). */
+  checkMarks?: Mark[]
   head: React.ReactNode
   checks: React.ReactNode
   records: React.ReactNode
@@ -392,7 +413,7 @@ export function PoseTask(p: {
       <>
         {now.confirmReason ? (
           <label className="pose-reason">
-            <span className="hint">{now.confirmReason.text}</span>
+            <span className="hint">{poseReasonText(now.confirmReason)}</span>
             <input className="input" value={reason} placeholder="까닭" onChange={(e) => setReason(e.target.value)} disabled={busy} />
           </label>
         ) : null}
@@ -408,6 +429,7 @@ export function PoseTask(p: {
   }
 
   const comparing = p.compare.mode !== null && !!before.src && !!after.src
+  const shownWhy = comparing || conflict ? Object.fromEntries(Object.keys(views).map((v) => [v, COMPARING_WHY])) as Record<PoseView, string> : viewWhy
   // The hovered part, else the picked one, is lit on the picture with its joint.
   const lit = hovered ?? picked
   const mark = lit ? s.parts?.partGuide?.find(({ id }) => id === lit) ?? null : null
@@ -421,10 +443,11 @@ export function PoseTask(p: {
       <main className="task-main">
         {p.head}
         {comparing || conflict
-          ? <div className="task-picture"><TaskPicture compare={p.compare} before={before.src} after={after.src} beforeName={before.name} afterName={after.name} diff={diff} /></div>
+          ? <div className="task-picture"><TaskPicture compare={p.compare} before={before.src} after={after.src} beforeName={before.name} afterName={after.name} diff={diff} marks={p.checkMarks} /></div>
           : <PoseLayers touch={touchPreview} guide={s.model?.model?.guide ?? null} parts={partsPicture} rig={rig} views={views}
-            label={`자세 미리보기 · ${touchName} · ${hidden ? hiddenLine(hidden) : sub}`} mark={mark} focus={lit} hidden={hidden} colors={colors} />}
-        <PoseViews views={views} why={viewWhy} offWhy="" onToggle={(v) => setViews((now) => ({ ...now, [v]: !now[v] }))} />
+            label={`자세 미리보기 · ${touchName} · ${hidden ? hiddenLine(hidden) : sub}`} mark={mark} focus={lit} hidden={hidden} colors={colors}
+            marks={p.checkMarks} backdrop={p.compare.backdrop} />}
+        <PoseViews views={views} why={shownWhy} offWhy="" onToggle={(v) => setViews((now) => ({ ...now, [v]: !now[v] }))} />
         <TaskCompareBar compare={p.compare} missing={missing} />
         <p className="hint task-compare-line">{poseCompareLine(p.compare.mode, before.src && after.src ? before.name : null, after.name, diff?.length ?? null, counts)}</p>
         {p.checks}
@@ -446,7 +469,7 @@ export function PoseTask(p: {
         {s.parts && made(s.parts) ? (
           <PoseParts root={root} assetId={assetId} method={p.method} graph={view.graph} stages={view.stages} parts={s.parts} joints={s.joints}
             rig={rig} picked={picked} onPick={setPicked} onHover={setHovered} busy={busy} setBusy={setBusy} setMessage={setMessage}
-            reload={p.reload} onEditor={p.onEditor} onClassic={p.onClassic} />
+            reload={p.reload} onEditor={p.onEditor} onClassic={p.onClassic} onOpenBody={p.onOpenBody} />
         ) : null}
         <PoseSteps steps={poseSteps(at, ai)} />
         {p.side}

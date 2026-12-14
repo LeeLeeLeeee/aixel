@@ -5,6 +5,19 @@
   justify-content: center;
   background: #0a0a0a;
 }
+/* 2차 화면 리뷰 5: the background picked under the picture (TaskCompareBar), as on .pic-dark and .pic-light. */
+.pose-picture.pose-bg-dark {
+  background: repeating-conic-gradient(#161616 0% 25%, #0e0e0e 0% 50%) 0 0 / 32px 32px;
+}
+.pose-picture.pose-bg-light {
+  background: repeating-conic-gradient(#e5e5e5 0% 25%, #d4d4d4 0% 50%) 0 0 / 32px 32px;
+}
+/* 리뷰 3: the part and 검토 지적 chips are buttons, so they keep the 36px button height. */
+.pose-part-list .pill,
+.pose-review .pill {
+  height: auto;
+  min-height: 36px;
+}
 .pose-stack {
   position: relative;
   flex: none;

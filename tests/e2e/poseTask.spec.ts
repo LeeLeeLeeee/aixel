@@ -81,12 +81,27 @@ test('W74: 자세 확인 · 첫 진입, 모형 편집기 왕복, 처음 모형 �
       await expect(page.locator('.pose-stack')).toBeVisible()
       await expect(button('밀어 보기 · 끔')).toBeVisible()
       await shot(page, '2-review')
+      // 2차 화면 리뷰 3: the part chips are buttons, 36px high at least.
+      const chip = page.getByRole('group', { name: '부위 고르기' }).getByRole('button').first()
+      expect((await chip.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(36)
+      // 리뷰 5: the picked background is the pose picture's too.
+      await button('밝은').click()
+      await expect(page.locator('.pose-picture')).toHaveClass(/pose-bg-light/)
+      await button('어두운').click()
+      // 리뷰 4: while comparing, the views over the picture say 끔 and cannot be pressed.
+      await button('밀어 보기 · 끔').click()
+      await expect(button('모형 · 끔')).toBeDisabled()
+      await button('밀어 보기 · 켬').click()
+      await expect(button('모형 · 켬')).toBeEnabled()
       const reason = page.locator('.pose-reason input')
       if (await reason.count()) await reason.fill('시험 그림이라 넘어갑니다')
       await expect(button('자세 확인 확정')).toBeEnabled()
       await button('자세 확인 확정').click()
       await expect(card('자세 확인')).toContainText('확정함 · 1판', { timeout: 30_000 })
       await shot(page, '3-confirmed')
+      // 리뷰 2: 게임에 보내기 and 동작 say which 손질 and 자세 versions they stand on.
+      await expect(card('게임에 보내기')).toContainText('픽셀 손질 1판 기준')
+      await expect(card('동작 만들기')).toContainText('자세 확인 1판 기준')
     } finally {
       await app.close()
     }

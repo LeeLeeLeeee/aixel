@@ -157,6 +157,22 @@ export function PosePartChips({ parts, picked, onPick, onHover }: {
 }
 
 /**
+ * Where the parts stage's own actions (useRigActions) go from 자세 확인: 모형 opens its editor, which comes back here,
+ * another stage its stage screen, and 「몸 틀 열기」 the 몸 틀 editor (2차 화면 리뷰 7), which comes back to 부위.
+ */
+export function poseRigLinks(p: {
+  method: string
+  onEditor: (stageId: string, method: string) => void
+  onClassic?: (stageId: string) => void
+  onOpenBody: (id: string, stageId: string) => void
+}): { onStage: (stageId: string) => void; onOpenBody: (id: string, stageId: string) => void } {
+  return {
+    onStage: (stageId) => stageId === MANNEQUIN_STAGE ? p.onEditor(MANNEQUIN_STAGE, p.method) : p.onClassic?.(stageId),
+    onOpenBody: (id, stageId) => p.onOpenBody(id, stageId)
+  }
+}
+
+/**
  * The rest of 자세 확인 after the parts are cut (시안 Pose 오른쪽): 부위 칩, 고른 부위 with its editor shortcuts and
  * 「이 부위만 다시 받기…」, then 관절·부위 편집기, 무기 뼈 and 부위 검토. The review, 지적 고치기, 넘기기, 가려진 곳 그리기
  * and 부위로 몸 틀 come from the parts stage's own `useRigActions`, as on its stage screen.
@@ -179,6 +195,7 @@ export function PoseParts(p: {
   reload: () => void
   onEditor: (stageId: string, method: string, note?: string, hiddenPartId?: string | null) => void
   onClassic?: (stageId: string) => void
+  onOpenBody: (id: string, stageId: string) => void
 }): React.JSX.Element {
   const { root, assetId, parts, busy, setBusy, setMessage } = p
   const target: StageTarget = { root, assetId, stageId: PARTS }
@@ -213,10 +230,7 @@ export function PoseParts(p: {
   }
   const rigActions = useRigActions({
     stage: parts, graph: p.graph, traits, stages: p.stages, runs, target, pickedWorker: pick, once, busy, going, waiting, checks, checkSettings,
-    setMessage, applyStage, onGraphChanged: p.reload, onPartHover: p.onHover,
-    // 모형 opens its editor, which comes back to 자세 확인; another stage opens its stage screen.
-    onStage: (stageId) => stageId === MANNEQUIN_STAGE ? p.onEditor(MANNEQUIN_STAGE, p.method) : p.onClassic?.(stageId),
-    onOpenBody: (_id, stageId) => p.onClassic?.(stageId),
+    setMessage, applyStage, onGraphChanged: p.reload, onPartHover: p.onHover, ...poseRigLinks(p),
     onEditor: parts.def.editable ? (hiddenPartId) => p.onEditor(PARTS, p.method, undefined, hiddenPartId) : null
   })
   const busyWhy = rigActions.busyWhy

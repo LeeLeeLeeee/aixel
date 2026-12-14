@@ -1,16 +1,55 @@
-import type { CharacterTaskId, CharacterTaskView } from '../../../shared/characterTasks'
+import type { CharacterTaskId, CharacterTasksView, CharacterTaskView } from '../../../shared/characterTasks'
 import type { RunView } from '../../../shared/runs'
 import type { StageView } from '../../../shared/stages'
 import { wordJosa } from '../../../shared/korean'
 import { StateChip } from '../StateChip'
-import { TASK_NAMES, taskBasis, taskChip, taskSub, type Chip } from '../words'
+import { motionButtonFor, motionFromStage } from '../stageModel'
+import { TASK_NAMES, taskBasis, taskChip, taskLatest, taskSub, type Chip } from '../words'
 
 /** A card after the tasks (게임에 보내기, 동작 만들기): opens elsewhere, or says what opens it. */
 export interface LaterCard {
   name: string
   sub: string
   lockedWhy: string | null
+  /** 2차 화면 리뷰 2: 「최신 아님」 when the version it uses is behind an earlier task. */
+  chip?: Chip | null
   onOpen: () => void
+}
+
+type LaterWords = Pick<LaterCard, 'sub' | 'lockedWhy'> & { chip: Chip | null }
+
+/**
+ * 게임에 보내기 and 동작 만들기 (2차 화면 리뷰 2): each uses the newest version of the task ending at its stage (부위 for
+ * a character with a part rig, else 손질), so each says that version's basis and 「최신 아님」 when it is behind. The
+ * task screen does not read the export record: it says what can be sent, not what was.
+ */
+export function laterWords(view: Pick<CharacterTasksView, 'graph' | 'stages' | 'tasks'>, labels: ReadonlyMap<string, string>): { send: LaterWords; motion: LaterWords } {
+  const behind: Chip = { text: '최신 아님', tone: 'changed' }
+  const usedBy = (stageId: string) => {
+    const task = view.tasks.find(({ representativeStageId }) => representativeStageId === stageId) ?? null
+    const latest = task ? taskLatest(task) : null
+    return task && latest ? { task, latest } : null
+  }
+  const exportStage = view.graph.exportStage ?? '04-touch'
+  const exported = view.stages.find(({ def }) => def.id === exportStage)
+  const sentVersion = exported?.versions.at(-1)?.version
+  const sent = usedBy(exportStage)
+  const sentBasis = sent ? taskBasis(sent.task, view.tasks) : null
+  const last = view.tasks.at(-1) ?? null
+  const motion = motionButtonFor(view.stages, labels)
+  const made = usedBy(motionFromStage(view.stages))
+  return {
+    send: {
+      sub: sentVersion ? `${labels.get(exportStage) ?? exportStage} ${sentVersion}판을 보낼 수 있음${sentBasis ? ` · ${sentBasis}` : ''}` : '아직 보낼 판 없음',
+      lockedWhy: sentVersion ? null : last ? opensAfter(last.id) : '확정한 판이 없음',
+      chip: sentVersion && sent?.latest.stale ? behind : null
+    },
+    motion: {
+      sub: `지은 동작과 새 동작${made ? ` · ${TASK_NAMES[made.task.id]} ${made.latest.representative.version}판 기준` : ''}`,
+      lockedWhy: motion.why,
+      chip: made?.latest.stale ? behind : null
+    }
+  }
 }
 
 /**
@@ -40,7 +79,7 @@ export function TaskStrip({ tasks, stages, runs, current, onTask, later }: {
       })}
       <span className="task-strip-gap" aria-hidden="true" />
       {last ? <span className="hint task-strip-after">{TASK_NAMES[last.id]} 뒤</span> : null}
-      {later.map((card) => <TaskCard key={card.name} name={card.name} on={false} arrow={false} sub={card.lockedWhy ?? card.sub} chip={null}
+      {later.map((card) => <TaskCard key={card.name} name={card.name} on={false} arrow={false} sub={card.lockedWhy ?? card.sub} chip={card.lockedWhy ? null : card.chip ?? null}
         lockedWhy={card.lockedWhy} onOpen={card.onOpen} />)}
     </nav>
   )
@@ -59,7 +98,7 @@ function TaskCard({ name, on, arrow, sub, chip, lockedWhy, onOpen }: {
     <>
       {arrow ? <span className="task-strip-arrow" aria-hidden="true">›</span> : null}
       <button type="button" className="task-card" aria-current={on ? 'page' : undefined} disabled={lockedWhy !== null}
-        title={lockedWhy ?? undefined} onClick={onOpen}>
+        title={lockedWhy ?? sub} onClick={onOpen}>
         <span className="task-card-name">{name}{on ? ' · 보는 중' : ''}</span>
         <span className="task-card-sub"><span>{sub}</span>{chip ? <StateChip chip={chip} /> : null}</span>
       </button>
