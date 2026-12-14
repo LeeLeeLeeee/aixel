@@ -83,6 +83,17 @@ describe('할 일 목록 (M11e 리뷰 고침)', () => {
     expect(runLoginDetails(failed)).toContain('codex login')
   })
 
+  it('지정 계정은 폴더 이름만 첫 줄에 쓰고 전체 경로는 자세히에 둔다', () => {
+    const account = '/private/tmp/qa-codex/'
+    const failed = {
+      ...run('2026-11-02T00:00:00Z'),
+      worker: { type: 'cli', choice: { tool: 'codex', account, model: null, effort: null } } as const,
+      failure: { reason: '실행이 멈췄습니다.', detail: 'Please run codex login' }
+    }
+    expect(runLoginText(failed)).toBe('Codex 계정 qa-codex에 다시 로그인해야 합니다.')
+    expect(runLoginDetails(failed)).toContain(account)
+  })
+
   it('지금 연 단계의 줄이 맨 위, 그 안에서는 막힘, 판단 대기, 알림 순', () => {
     const row = (id: string, stageId: string, status: 'block' | 'decision' | 'notice') =>
       ({ id, stageId, stage: stageId, status, problem: '', remedy: '', focus: { kind: 'status' as const } })

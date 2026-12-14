@@ -150,7 +150,7 @@ export function CharacterTodos({ todos, runs, onOpen, onOpenMotion, onLook, canO
         {run ? <RunLoginHelp run={run} actionsOnly /> : null}
       </>
     )
-    const motionButton = openMotion ? <button type="button" className="btn btn-sm"
+    const motionButton = openMotion ? <button type="button" className="btn"
       onClick={() => openMotion(first.stageId)}>동작 열기</button> : null
     if (kind !== 'notice') return (
       <li key={key} className="todo-group">

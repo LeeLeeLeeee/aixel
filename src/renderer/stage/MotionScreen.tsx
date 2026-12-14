@@ -127,7 +127,7 @@ export function MotionScreen(props: Props): React.JSX.Element {
   const next = useMotionNext({ root, assetId, runs, list, stageId, onOpen, onChanged: refresh })
   const jobs = list?.pick?.jobs
   const activeBuild = stageId === null ? activeMotionBuild(jobs ?? [], activeBuildName) : null
-  const openPicker = (): void => { setActiveBuildName(null); onOpen(null) }
+  const openPicker = (): void => onOpen(null)
   const motions = list?.motions ?? []
   const openMotion = motions.find((motion) => motion.stageId === stageId)
   const groupOf = (motion: MotionSummary): string => motion.direction?.of ?? motion.name
@@ -277,7 +277,11 @@ const PICK_TAB = '동작 더 짓기'
 export function activeMotionBuild(jobs: PickInfo['jobs'], name: string | null): PickInfo['jobs'][number] | null {
   const chosen = jobs.find((job) => job.name === name)
   if (chosen) return chosen
-  const latest = jobs.reduce<PickInfo['jobs'][number] | null>((last, job) => !last || job.startedAt > last.startedAt ? job : last, null)
+  const latest = jobs.reduce<PickInfo['jobs'][number] | null>((last, job) => {
+    if (!last) return job
+    if (!!job.running !== !!last.running) return job.running ? job : last
+    return job.startedAt > last.startedAt ? job : last
+  }, null)
   if (!latest || (!latest.running && !latest.stop && !latest.later.length && latest.steps?.every(({ state }) => state === 'built'))) return null
   return latest
 }
@@ -448,8 +452,9 @@ function NewMotion({ sourceVersion, design, folded, title, ai, onCreate }: { sou
     }
   }
   const record = draftRun?.state === 'done' ? ai?.drafts.find((d) => d.runId === draftRun.runId) ?? null : null
+  const loginFailed = runNeedsLogin(draftRun)
   const draftStatus = !draftRun ? null : going ? `실행 ${draftRun.number} · AI가 자세 초안을 쓰는 중입니다…`
-    : draftRun.state === 'failed' ? `실행 ${draftRun.number} 실패 · ${draftRun.failure?.reason ?? '까닭을 남기지 않았습니다.'}`
+    : draftRun.state === 'failed' ? `실행 ${draftRun.number} 실패${loginFailed ? '' : ` · ${draftRun.failure?.reason ?? '까닭을 남기지 않았습니다.'}`}`
       : draftRun.state === 'canceled' ? `실행 ${draftRun.number} 취소`
         : record ? `「${record.name}」 초안을 위 동작 목록에 넣었습니다. 미리 보고 「이 캐릭터에 짓기」를 눌러 주세요.` : null
   const form = (
@@ -489,9 +494,13 @@ function NewMotion({ sourceVersion, design, folded, title, ai, onCreate }: { sou
           <p className="hint why-slot" id="motion-draft-why">{draftWhy ?? ''}</p>
           {draftStatus ? <p className="hint" role="status">{draftStatus}</p> : null}
           {draftRun?.state === 'failed' ? <>
-            {/* The check's own words (「초안이 거의 움직이지 않습니다」) are in the detail; they say what to ask differently. */}
-            {draftRun.failure?.detail ? <p className="hint">{draftRun.failure.detail}</p> : null}
-            <RunLoginHelp run={draftRun} />
+            {loginFailed ? <>
+              <RunLoginHelp key={draftRun.runId} run={draftRun} />
+              <details key={`${draftRun.runId}:log`} className="motion-error-detail">
+                <summary>실행 기록</summary>
+                <span>{[draftRun.failure?.reason, draftRun.failure?.detail].filter(Boolean).join('\n')}</span>
+              </details>
+            </> : draftRun.failure?.detail ? <p className="hint">{draftRun.failure.detail}</p> : null}
             <p className="hint">고칠 점을 적고 「AI 초안 받기」를 다시 누르면 실패한 까닭도 함께 보냅니다.</p>
           </> : null}
         </> : <button className="btn" type="submit">계획 작성</button>}
@@ -1006,7 +1015,7 @@ function MotionDetail({
           ) : null}
           {waiting && painted ? <>
             {paintedIndex >= 0 ? <div className="motion-actions">
-              <button type="button" className="btn btn-sm" aria-pressed={paintedIndex === cutIndex}
+              <button type="button" className="btn" aria-pressed={paintedIndex === cutIndex}
                 onClick={() => {
                   setPlaying(false)
                   selectCut(paintedIndex)
@@ -1615,17 +1624,19 @@ function PictureMethod({ view, pick, why, retry, switchWhy, onSwitch, onDraw }: 
       <p className="hint">그림 {tally.drawn}컷 · 기준 그대로 {tally.base}컷 · 아직 안 그림 {tally.missing}컷 · 손질함 {tally.hand}컷</p>
       {drawn ? <>
         <RunChoiceFields pick={pick} />
-        {retry.latestReceipt ? <DrawingReceiptLine frames={view.frames} receipt={retry.latestReceipt} accepted /> : null}
-        {retry.empty.length ? <p className="hint hint-warn">{receiptCutsText(view.frames, retry.empty)} 컷이 비어 왔습니다.</p> : null}
-        {retry.failed.length ? <p className="hint hint-warn">{receiptCutsText(view.frames, retry.failed)} 컷은 그리기가 멈췄습니다.</p> : null}
-        {retryCuts.length ? <p className="hint">이어서 짓기로 {receiptCutsText(view.frames, retryCuts)} 컷만 다시 그립니다.</p> : null}
+        <div className="motion-redraw-status hint" role="status" tabIndex={retry.latestReceipt?.empty.length || retryCuts.length ? 0 : undefined}>
+          {retry.latestReceipt ? <DrawingReceiptLine frames={view.frames} receipt={retry.latestReceipt} accepted /> : null}
+          {retry.empty.length ? <p className="hint hint-warn">{receiptCutsText(view.frames, retry.empty)} 컷이 비어 왔습니다.</p> : null}
+          {retry.failed.length ? <p className="hint hint-warn">{receiptCutsText(view.frames, retry.failed)} 컷은 그리기가 멈췄습니다.</p> : null}
+          {retryCuts.length ? <p className="hint">이어서 짓기로 {receiptCutsText(view.frames, retryCuts)} 컷만 다시 그립니다.</p> : null}
+        </div>
         <div className="motion-actions">
-          {retryCuts.length > 0 ? <button type="button" className="btn" disabled={!!why}
-            aria-pressed={scope === 'retry'} onClick={() => setScope('retry')}>이어서 짓기</button> : null}
           <button type="button" className="btn" disabled={!!leftWhy} title={leftWhy ?? undefined} aria-describedby="motion-method-why"
-            aria-pressed={scope === 'left'} onClick={() => setScope('left')}>남은 컷 모두 다시 그리기 · {left.cuts.length}컷</button>
+            aria-pressed={scope === 'left'} onClick={() => setScope('left')}>남은 컷 모두 다시 그리기 · <span className="motion-redraw-count">{left.cuts.length}</span>컷</button>
           <button type="button" className="btn" disabled={!!allWhy} title={allWhy ?? undefined} aria-describedby="motion-method-why"
             aria-pressed={scope === 'all'} onClick={() => setScope('all')}>모든 컷 다시 그리기</button>
+          <button type="button" className="btn motion-redraw-retry" disabled={!retryCuts.length || !!why}
+            data-empty={!retryCuts.length || undefined} aria-pressed={scope === 'retry'} onClick={() => setScope('retry')}>이어서 짓기</button>
         </div>
         {scope ? <section className="motion-redraw-confirm" aria-label="여러 컷 다시 그리기 확인">
           <p className="hint">{RUN_TOOL_LABELS[pick.choice.tool]} · {pick.choice.model ?? '기본 모델'} · 보낼 컷 {numbers.join(', ') || '없음'}</p>

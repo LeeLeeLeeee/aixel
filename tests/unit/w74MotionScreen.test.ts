@@ -54,4 +54,15 @@ describe('W74 써 보기 · 동작', () => {
     expect(activeMotionBuild([stopped], null)).toBe(stopped)
     expect(activeMotionBuild([stopped, old], old.name)).toBe(old)
   })
+
+  it('이어서 짓는 작업은 더 최근에 완료된 작업보다 먼저 자동 선택한다', () => {
+    const completed: PickInfo['jobs'][number] = {
+      name: '걷기', motion: { id: 'walk', version: 1, template: null, values: null }, stages: [{ stageId, dir: null }],
+      later: [], startedAt: '2026-11-03', stop: null, steps: [{ stageId, dir: null, label: '기본', text: '', state: 'built' }]
+    }
+    const running = { ...completed, name: '달리기', startedAt: '2026-11-02', running: true }
+    expect(activeMotionBuild([running, completed], null)).toBe(running)
+    expect(activeMotionBuild([completed, running], null)).toBe(running)
+    expect(activeMotionBuild([running, completed], completed.name)).toBe(completed)
+  })
 })
