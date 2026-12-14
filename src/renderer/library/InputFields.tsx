@@ -1,6 +1,9 @@
+import { useEffect, useState } from 'react'
+import { SCENE_STAGES } from '../../shared/scene'
 import { PROP_FINISH_STAGE } from '../../shared/kinds'
 import type { AssetInputChoice, AssetOutputChoice, PictureSet, PictureSetDirection, PictureSetPick } from '../../shared/assetInputs'
 import { DIRECTION_WORDS } from '../../shared/rig'
+import type { SceneSetView } from '../../shared/sceneEditor'
 import type { InputVersionRef } from '../../shared/stages'
 
 export type PictureSetFields = Pick<PictureSet, 'baseDirection' | 'loop'> & {
@@ -34,7 +37,7 @@ export function PicturePickFields({ set, pick, onPick }: { set: PictureSetFields
         {start.frames.map(({ durationMs }, frame) => <option key={frame} value={frame}>{frame + 1}번째 컷 · {durationMs}ms</option>)}
       </select>
     </label>
-    <p>뒤 단계에서 참고할 컷 (방향 그림, 동작 시간)</p>
+    <p>참고할 컷 · 방향 그림과 동작 시간</p>
     {set.directions.map(({ id, frames }) => <fieldset key={id} className="kind-fields">
       <legend>{directionWord(id)} 컷</legend>
       <div className="pill-row">
@@ -54,7 +57,6 @@ export function PicturePickFields({ set, pick, onPick }: { set: PictureSetFields
         </label>)}
       </div>
     </fieldset>)}
-    <p className="hint">시안으로 넣을 컷은 하나, 참고할 컷은 여러 개 고를 수 있습니다.</p>
   </div>
 }
 
@@ -62,7 +64,7 @@ function versionKey(ref: InputVersionRef): string {
   return `${ref.assetId}/${ref.stageId}/${ref.version}/${ref.hash}`
 }
 
-export function DesignInput({ outputs, selected, onChange }: { outputs: AssetOutputChoice[]; selected: DesignSelection | null; onChange: (value: DesignSelection | null) => void }) {
+export function DesignInput({ root, outputs, selected, onChange }: { root: string; outputs: AssetOutputChoice[]; selected: DesignSelection | null; onChange: (value: DesignSelection | null) => void }) {
   const choice = selected?.choice
   const value = choice ? versionKey(choice.version) : ''
   const sets = outputs.flatMap(({ assetId, name, output, version, kind, propPalette }) =>
@@ -77,11 +79,42 @@ export function DesignInput({ outputs, selected, onChange }: { outputs: AssetOut
       onChange({ choice: { slot: 'design', assetId: row.assetId, name: row.name, version: row.version, pick: allPictures(row.set) }, set: row.set, propPicture: row.propPicture, propPalette: row.propPalette })
     }}>
       <option value="">고르지 않음</option>
-      {pinned ? <option value={value}>{pinned.name ?? pinned.assetId} · {pinned.version.version}판</option> : null}
+      {pinned ? <option value={value}>{pinned.name ?? '선택한 그림'} · {pinned.version.version}판</option> : null}
       {sets.map(({ key, name, version }) => <option key={key} value={key}>{name} · {version.version}판</option>)}
     </select>
+    {selected ? <DesignPreview key={value} root={root} selected={selected} /> : null}
     {selected && !selected.propPicture && selected.choice.pick ? <PicturePickFields set={selected.set} pick={selected.choice.pick}
       onPick={(pick) => onChange({ ...selected, choice: { ...selected.choice, pick } })} /> : null}
-    {sets.length === 0 && !pinned ? <p className="hint">확정한 그림 세트가 있으면 여기서 고를 수 있습니다.</p> : null}
+
+  </div>
+}
+
+function DesignPreview({ root, selected }: { root: string; selected: DesignSelection }): React.JSX.Element {
+  const { assetId, stageId, version, hash } = selected.choice.version
+  const cut = selected.choice.pick?.design ?? { direction: selected.set.baseDirection, frame: 0 }
+  const pinnedPng = selected.set.directions.find(({ id }) => id === cut.direction)?.frames[cut.frame]?.png
+  const isRender = stageId === SCENE_STAGES.render
+  const [preview, setPreview] = useState<SceneSetView | string | null>()
+  useEffect(() => {
+    if (pinnedPng) return
+    let active = true
+    const target = { root, assetId, stageId }
+    const read = isRender
+      ? window.aixelScene.renderSet(target, version).then((result) => result.ok ? result.value : null)
+      : window.aixelStages.readStage(target).then((result) => result.ok
+        ? result.stage.versions.find((row) => row.version === version && row.documentHash === hash)?.preview ?? null
+        : null)
+    void read.then((image) => { if (active) setPreview(image) }, () => { if (active) setPreview(null) })
+    return () => { active = false }
+  }, [root, assetId, stageId, version, hash, isRender, pinnedPng])
+
+  const png = pinnedPng ?? (typeof preview === 'string' ? preview
+    : preview?.directions.find(({ id }) => id === cut.direction)?.frames[cut.frame]?.png)
+  const caption = png
+    ? isRender ? `${directionWord(cut.direction)} · 컷 ${cut.frame + 1}` : '기준 그림'
+    : preview === undefined ? '그림 읽는 중' : '미리 보기 없음'
+  return <div className="new-design-preview">
+    {png ? <img src={png} alt={isRender ? '고른 렌더 그림' : '시작할 그림 미리 보기'} /> : null}
+    <span>{caption}</span>
   </div>
 }

@@ -114,7 +114,7 @@ describe('W66g 만든 뒤 목록의 알림 줄', () => {
 describe('W66g 만들기 화면의 고정 줄', () => {
   const screen = (props: { design?: DesignSelection } = {}): string => renderToStaticMarkup(h(StageSettingsProvider, null, h(NewAssetScreen, {
     hidden: false, libraryName: '온보딩', onCancel: () => {}, root: '/lib', bodies: null, characters: [], names: [], onMade: () => {},
-    onMadeMany: () => {}, onBodiesTab: () => {}, ask: null, paletteRev: 0, initialDesign: props.design, onBusy: () => {}
+    onMadeMany: () => {}, onNewBodySketch: () => {}, ask: null, paletteRev: 0, initialDesign: props.design, onBusy: () => {}
   })))
   const back = (kind: string, effectMode = 'frames', effectStart = 'direct'): void =>
     sessionStorage.setItem(BACK_FORM_KEY, JSON.stringify({ kind, effectMode, effectStart, request: '', name: '' }))
@@ -132,15 +132,14 @@ describe('W66g 만들기 화면의 고정 줄', () => {
     }
   })
 
-  it('스킬 그림 묶음은 아래 고정 줄의 주 단추 「묶음 만들기」로 만들고, 폼 안에는 따로 단추가 없다 (리뷰 7)', () => {
+  it('스킬 그림 묶음은 아래 고정 줄의 주 단추 「만들고 묶음 열기」로 만들고, 폼 안에는 따로 단추가 없다 (리뷰 7)', () => {
     back('effect', 'set')
     const html = screen()
     const go = bar(html)
-    expect(go).toMatch(/<button type="button" class="btn-primary new-bar-go" aria-describedby="new-asset-why">묶음 만들기<\/button>/)
-    expect(go).toContain('만들면 묶음 화면을 엽니다.')
+    expect(go).toMatch(/<button type="button" class="btn-primary new-bar-go" aria-describedby="new-asset-why">만들고 묶음 열기<\/button>/)
     const form = html.slice(0, html.indexOf('<div class="new-bar">'))
     expect(form).toContain('aria-label="템플릿"')
-    expect(form).not.toContain('묶음 만들기</button>')
+    expect(form).not.toContain('만들고 묶음 열기</button>')
     expect(form).not.toContain('이펙트 하나.')
   })
 
@@ -169,7 +168,7 @@ describe('W66g 만들기 화면의 고정 줄', () => {
       set: { baseDirection: 'single', loop: false, directions: [] }
     } as unknown as DesignSelection
     const html = screen({ design })
-    expect(html).toMatch(/disabled=""[^>]*>여러 개 한꺼번에<\/button><span id="new-batch-why" class="hint new-batch-why">시작할 그림을 고르면 하나씩만 만듭니다<\/span>/)
+    expect(html).toMatch(/disabled=""[^>]*>여러 개 한꺼번에<\/button><span id="new-batch-why" class="hint new-batch-why">시작할 그림 · 하나씩<\/span>/)
     expect(screen()).toMatch(/<span id="new-batch-why" class="hint new-batch-why"><\/span>/)
   })
 })

@@ -76,22 +76,23 @@ test('4-5: 오른쪽은 새 에셋 양식만, 내보내기·팔레트·경로·�
     // The new-asset form points at the 몸 틀 tab and opens it.
     await tab(page, /^에셋/).click()
     await openNewAsset(page)
-    await side.getByRole('button', { name: '몸 틀 탭 열기' }).click()
-    await expect(page.locator('.lib-main .mannequin-card')).toBeVisible()
+    await side.getByRole('button', { name: '그림으로 새 몸 틀' }).click()
+    await expect(page.locator('.lib-main').getByRole('form', { name: '몸 그림 요청' })).toBeVisible()
+    await expect(page.getByLabel('몸 틀 이름')).toBeFocused()
   })
 })
 
-test('4-2, 4-8: 선택지마다 한 줄 설명, 꺼진 것은 까닭, 값 이펙트 팔레트는 층 색', async () => {
+test('4-2, 4-8: 그림 방식과 이펙트 시작 방식 선택, 값 이펙트 팔레트는 레이어 색', async () => {
   await withApp('words', async () => {}, async (page) => {
     await openNewAsset(page)
     const side = page.locator('.new-screen')
-    await expect(side).toContainText('픽셀은 정한 칸 수와 팔레트 색으로 그리는 도트 그림입니다.')
+    await expect(button(page, '픽셀')).toHaveAttribute('aria-pressed', 'true')
     await expect(button(page, '2D 그림')).toHaveCount(0)
     await expect(side).toContainText('2D 그림 · 꺼짐: 2D 캐릭터 그림을 게임에 등록하는 방법이 아직 없습니다.')
     await button(page, '가져온 그림 세트').click()
-    await expect(side).toContainText('이미 있는 PNG 한 장이나 컷 폴더를 그대로 에셋으로 들여옵니다.')
+    await expect(button(page, '그림 세트 가져오기')).toBeDisabled()
     await button(page, '3D').click()
-    await expect(side).toContainText('3D는 GLB 모델을 방향마다 렌더해, 픽셀 에셋이 시작할 그림으로 씁니다.')
+    await expect(button(page, 'GLB 파일 고르기')).toBeVisible()
     await expect(side).not.toContainText('2D 에셋')
 
     await button(page, '소품').click()
@@ -99,13 +100,12 @@ test('4-2, 4-8: 선택지마다 한 줄 설명, 꺼진 것은 까닭, 값 이펙
     await expect(side).toContainText('3D · 꺼짐: 3D는 지금 캐릭터만 만들 수 있습니다.')
 
     await button(page, '이펙트').click()
-    for (const [mode, words] of [['값으로 만들기', '크기와 시간 값으로 만듭니다'], ['그림으로 만들기', '컷마다 그림으로 그립니다'],
-      ['레이어로 만들기', '층으로 겹치고'], ['스킬 그림 묶음', '한 스킬로 묶어 이어 봅니다']] as const) {
+    for (const mode of ['값으로 만들기', '그림으로 만들기', '레이어로 만들기', '스킬 그림 묶음']) {
       await button(page, mode).click()
-      await expect(side).toContainText(words)
+      await expect(button(page, mode)).toHaveAttribute('aria-pressed', 'true')
     }
     await button(page, '값으로 만들기').click()
-    await expect(side.getByRole('combobox', { name: /^팔레트/ }).locator('option').last()).toHaveText('고르지 않음 (층에 정한 색 그대로)')
+    await expect(side.getByRole('combobox', { name: /^팔레트/ }).locator('option').last()).toHaveText('고르지 않음 (레이어 색 그대로)')
     await expect(side).not.toContainText('시안에서 제안')
 
     await button(page, '타일셋').click()

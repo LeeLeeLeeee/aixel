@@ -37,9 +37,10 @@ test('N01 캐릭터 키와 몸 틀, 아이템, 소품의 입력과 취소', asyn
       await expect(make(page)).toBeInViewport({ ratio: 1 })
       await expectHitHeight(make(page))
       const footer = await make(page).boundingBox()
-      await expect(form).toContainText('모형 단계 넣기 (몸 틀을 먼저 고르세요)')
+      await expect(page.getByLabel(/모형 단계 넣기/)).toBeDisabled()
       await button(page, '사람형 (두발)').click()
-      await expect(form).toContainText('손질 단계 다음에 3D 모형을 그림에 맞춥니다')
+      await expect(page.getByLabel(/모형 단계 넣기/)).toBeChecked()
+      await expect(page.getByRole('group', { name: '몸 틀 모양' }).getByRole('img').first()).toBeVisible()
       await more(page).click()
       await page.locator('#new-name').fill('키 시험')
       await page.getByLabel('이 캐릭터만 키 따로 정하기').check()
@@ -271,9 +272,9 @@ test('N03b 확정 PNG와 세트의 선택 컷으로 빈 요청과 글 있는 요
             const blob = version.document.directions.find(({ id }) => id === direction)!.frames[frame].blob.hash
             await openNewAsset(page)
             await button(page, '픽셀').click()
-            await more(page).click()
             await page.locator('#new-name').fill(name)
             await page.getByLabel('시작할 그림', { exact: true }).selectOption({ label: asset.meta.name + ' · 1판' })
+            await expect(page.getByAltText('시작할 그림 미리 보기')).toHaveAttribute('src', /^data:image\/png;/)
             const directionName = direction === 'single' ? '한 방향' : DIRECTION_WORDS[direction]
             await page.getByLabel(`시안으로 넣을 컷 · ${directionName}`).selectOption(String(frame))
             await request(page).fill(words)

@@ -2,17 +2,19 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { BODY_SKETCH_COUNT, type BodySketchCandidate, type BodySketchRunView, type BodySketchSummary, type BodySketchView } from '../../shared/bodySketchRuns'
 import { useFocusCount } from '../useFocus'
 
-const RUN_WORDS = { queued: '기다리는 중', running: '그리는 중', done: '끝남', failed: '실패', canceled: '중단됨' } as const
+const RUN_WORDS = { queued: '대기 중', running: '그리는 중', done: '완료', failed: '실패', canceled: '중단됨' } as const
 const going = (run: BodySketchRunView): boolean => run.state === 'queued' || run.state === 'running'
 const errorText = (error: unknown): string => error instanceof Error ? error.message : String(error)
 
-export function BodySketchPanel({ root, sketchId, onSketch, onDraft }: {
+export function BodySketchPanel({ root, sketchId, startRequest, onSketch, onDraft }: {
   root: string
   sketchId?: string
+  startRequest: boolean
   onSketch: (id?: string) => void
   onDraft: (id: string) => void
 }): React.JSX.Element {
-  const [adding, setAdding] = useState(false)
+  const [adding, setAdding] = useState(startRequest)
+  useEffect(() => { if (startRequest) setAdding(true) }, [startRequest])
   const [items, setItems] = useState<BodySketchSummary[]>([])
   const [error, setError] = useState('')
   const panel = useRef<HTMLElement>(null)
@@ -50,14 +52,13 @@ export function BodySketchPanel({ root, sketchId, onSketch, onDraft }: {
       <button type="button" className="btn" aria-expanded={adding && !sketchId} onClick={() => { onSketch(); setAdding(true) }}>
         그림으로 새 몸 틀
       </button>
-      <p className="hint">몸을 글로 설명하면 Codex가 마네킹 그림을 그립니다. 마음에 드는 그림에서 몸 틀 초안을 만듭니다.</p>
       {recent.length ? <ul className="body-sketch-recent" aria-label="최근 몸 그림">
         {recent.map((item) => <li key={item.sketchId}>
-          <button type="button" className="name name-link" aria-current={sketchId === item.sketchId ? 'true' : undefined} onClick={() => { setAdding(false); onSketch(item.sketchId) }}>{item.label}</button>
-          <span className="hint">{item.going ? '그림 요청 진행 중' : item.candidateCount ? `후보 ${item.candidateCount}장` : item.latestRun ? RUN_WORDS[item.latestRun.state] : '후보 없음'}</span>
+          <button type="button" className="name name-link" style={{ minHeight: 36 }} aria-current={sketchId === item.sketchId ? 'true' : undefined} onClick={() => { setAdding(false); onSketch(item.sketchId) }}>{item.label}</button>
+          <span className="hint">{item.going ? '그림 요청 중' : item.candidateCount ? `후보 ${item.candidateCount}장` : item.latestRun ? RUN_WORDS[item.latestRun.state] : '후보 없음'}</span>
         </li>)}
       </ul> : null}
-      {error ? <p className="hint hint-warn" role="status">몸 그림 목록을 읽지 못했습니다. {error}</p> : null}
+      {error ? <SketchError error={error}>몸 그림 목록 읽기 실패</SketchError> : null}
       <div ref={content}>
         {adding && !sketchId ? <SketchRequest root={root} onStarted={onSketch} onClose={() => setAdding(false)} /> : null}
         {sketchId ? <SketchChoices key={sketchId} root={root} sketchId={sketchId} onDraft={onDraft} onClose={() => onSketch()} /> : null}
@@ -95,7 +96,7 @@ function SketchRequest({ root, onStarted, onClose }: {
   return (
     <form ref={form} className="body-sketch-content" aria-label="몸 그림 요청" onSubmit={(event) => void start(event)}>
       <label className="field-label" htmlFor="body-sketch-name">몸 틀 이름</label>
-      <input id="body-sketch-name" className="input" value={label} onChange={(event) => setLabel(event.target.value)} />
+      <input id="body-sketch-name" className="input" autoFocus value={label} onChange={(event) => setLabel(event.target.value)} />
       <label className="field-label" htmlFor="body-sketch-request">몸 설명</label>
       <textarea id="body-sketch-request" className="input textarea" rows={3} value={request} onChange={(event) => setRequest(event.target.value)}
         placeholder="예: 다리가 여섯 개인 거미 로봇. 몸통은 납작한 원반." />
@@ -104,16 +105,23 @@ function SketchRequest({ root, onStarted, onClose }: {
           <span className="field-label">후보</span>
           {[1, 2, 3].map((n) => <button key={n} type="button" className="pill pill-sm" aria-pressed={count === n} onClick={() => setCount(n)}>{n}장</button>)}
         </div>
-        <span className="hint">그리는 AI · Codex</span>
+        <span className="hint">옆모습 · Codex</span>
       </div>
       <div className="pill-row">
-        <button type="submit" className="btn-primary" disabled={!ready}>Codex로 그리기</button>
+        <button type="submit" className="btn-primary" disabled={!ready}>몸 그림 요청</button>
         <button type="button" className="btn" onClick={onClose}>그만두기</button>
       </div>
-      <p className="hint">옆모습을 그립니다. 반대쪽 다리는 같은 모양으로 만들고, 몸의 폭은 편집기에서 고칠 수 있습니다.</p>
-      <p className="hint body-sketch-status" role="status">{error || (busy ? '그림 요청을 보내는 중입니다…' : '')}</p>
+      <p className="hint body-sketch-status" role="status">{busy ? '요청 중' : ''}</p>
+      {error ? <SketchError error={error}>몸 그림 요청 실패</SketchError> : null}
     </form>
   )
+}
+
+function SketchError({ error, children }: { error: string; children: string }): React.JSX.Element {
+  return <details className="hint hint-warn">
+    <summary>{children}</summary>
+    <p>{error}</p>
+  </details>
 }
 
 function SketchChoices({ root, sketchId, onDraft, onClose }: {
@@ -208,12 +216,11 @@ function SketchChoices({ root, sketchId, onDraft, onClose }: {
               {going(run) && <button type="button" className="btn" disabled={run.stopping} onClick={() => void cancel(run.runId)}>실행 중단</button>}
             </div>
             {run.task.kind === 'bodySketch' && run.task.reason ? <p className="hint">다시 요청한 이유 · {run.task.reason}</p> : null}
-            {run.failure?.reason ? <p className="hint hint-warn">{run.failure.reason}</p> : null}
-            {going(run) ? <p className="hint body-sketch-status">{run.progress.lastLine}</p> : null}
+            {run.failure?.reason ? <SketchError error={run.failure.reason}>그림 요청 실패</SketchError> : null}
             {candidates.length ? <div className="body-sketch-candidates">
               {candidates.map((candidate) => <Candidate key={candidate.id} candidate={candidate} chosen={selected === candidate.id}
                 onChoose={() => setSelected(candidate.id)} />)}
-            </div> : run.state === 'done' && view?.runs.some((item) => item.runId === run.runId && item.state === 'done') ? <p className="hint">남은 후보가 없습니다.</p> : null}
+            </div> : run.state === 'done' && view?.runs.some((item) => item.runId === run.runId && item.state === 'done') ? <p className="hint">후보 없음</p> : null}
           </div>
         )
       })}
@@ -221,12 +228,13 @@ function SketchChoices({ root, sketchId, onDraft, onClose }: {
         <button type="button" className="btn-primary" disabled={busy || !chosen} onClick={() => void draft()}>이 그림으로 몸 틀 초안</button>
         <form className="body-sketch-content" aria-label="몸 그림 다시 요청" onSubmit={(event) => void rerun(event)}>
           <label className="field-label" htmlFor="body-sketch-reason">다시 요청 이유</label>
-          {allUnreadable ? <p className="hint">고를 수 있는 후보가 없습니다. 이유를 적고 다시 요청해 주세요.</p> : null}
+          {allUnreadable ? <p className="hint">고를 후보 없음</p> : null}
           <input id="body-sketch-reason" className="input" value={reason} onChange={(event) => setReason(event.target.value)} />
           <button type="submit" className="btn" disabled={busy || runs.some(going) || !reason.trim()}>다시 요청</button>
         </form>
       </> : null}
-      <p className="hint body-sketch-status" role="status">{error || (!view ? '그림 후보를 읽는 중입니다…' : '')}</p>
+      <p className="hint body-sketch-status" role="status">{!view && !error ? '후보 읽는 중' : ''}</p>
+      {error ? <SketchError error={error}>{view ? '작업 실패' : '후보 읽기 실패'}</SketchError> : null}
     </section>
   )
 }

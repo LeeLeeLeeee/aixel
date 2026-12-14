@@ -93,6 +93,8 @@ export function Library({ result, onResult, onOpen, onOpenDoc, bodies, onOpenBod
 }): React.JSX.Element {
   const [opening, setOpening] = useState(false)
   // The library opens on its assets; a body sketch in progress opens on 몸 틀, where its panel is.
+  const [newSketch, setNewSketch] = useState(false)
+  useEffect(() => { if (newSketch) setNewSketch(false) }, [newSketch])
   const [tab, setTab] = useState<LibTab>(sketchId ? 'bodies' : initialTab ?? 'assets')
   // W66 (U6b): the list or the new-asset screen, the list's filter, and what 「N개 만들기」 just did. A form left for another
   // screen (a body plan, a render, 「시작 모양 관리」, 「선으로 모양 그리기」) comes back on the new-asset screen.
@@ -234,7 +236,7 @@ export function Library({ result, onResult, onOpen, onOpenDoc, bodies, onOpenBod
           {tab === 'palettes' ? <PaletteCard root={library.root} assets={library.assets.filter((a) => !a.problem)} onOpen={onOpenPalette} onChanged={() => setPaletteRev((n) => n + 1)} /> : null}
           {tab === 'paths' ? <PathCard root={library.root} /> : null}
           {tab === 'sets' ? <EffectSetCard root={library.root} onNew={() => { askFor({ kind: 'effect', effectMode: 'set' }); dispatch({ type: 'new' }) }} /> : null}
-          {tab === 'bodies' ? <MannequinCard root={library.root} onOpen={onOpenDoc} bodies={bodies} onOpenBody={onOpenBody} onBodiesChanged={onBodiesChanged} sketchId={sketchId} onSketch={onSketch} /> : null}
+          {tab === 'bodies' ? <MannequinCard root={library.root} onOpen={onOpenDoc} bodies={bodies} onOpenBody={onOpenBody} onBodiesChanged={onBodiesChanged} sketchId={sketchId} newSketch={newSketch} onSketch={onSketch} /> : null}
           {tab === 'cleanup' ? <CleanupCard key={JSON.stringify([library.root, library.libraryId])} library={library} /> : null}
         </div> : null}
         {library && tab === 'assets' ? (
@@ -266,7 +268,7 @@ export function Library({ result, onResult, onOpen, onOpenDoc, bodies, onOpenBod
             onBodiesChanged()
             onOpen(t)
             void window.aixel.currentLibrary().then(onResult)
-          }} onMadeMany={(notice, again) => { onBodiesChanged(); madeMany(notice, again) }} onBodiesTab={() => { setTab('bodies'); dispatch({ type: 'cancel' }) }} />
+          }} onMadeMany={(notice, again) => { onBodiesChanged(); madeMany(notice, again) }} onNewBodySketch={() => { onSketch(); setNewSketch(true); setTab('bodies'); dispatch({ type: 'cancel' }) }} />
       ) : null}
     </div>
   )

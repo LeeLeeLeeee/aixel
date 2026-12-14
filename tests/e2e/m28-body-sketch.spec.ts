@@ -91,7 +91,7 @@ test('L12 몸 그림 후보를 읽고 폭을 고친 몸 틀로 캐릭터의 모�
       await form.getByLabel('몸 설명').fill(request)
       await expect(button('2장')).toHaveAttribute('aria-pressed', 'true')
       await shot('4-2-request')
-      await button('Codex로 그리기').click()
+      await button('몸 그림 요청').click()
 
       const choices = page.getByRole('region', { name: '몸 그림 후보' })
       await expect(choices.getByRole('heading')).toHaveText(label + ' · 그림 후보')
