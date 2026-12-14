@@ -39,12 +39,20 @@ export interface DraftFile<D> {
   origin?: DraftOrigin
 }
 
+export interface PoseDraftInputs {
+  touch: InputRef
+  drafts: { stageId: string; hash: string }[]
+  /** Raw part cut before manual work was restored or added. */
+  baseline?: string
+}
+
 export interface DraftOrigin {
   inputs: InputRef[]
   startedFrom: InputRef | null
   runId?: string
   candidateId?: string
   pending?: boolean
+  pose?: PoseDraftInputs
   kept?: InputRef[]
   inputCopyWarnings?: string[]
   /** W66: the newest 시안 number when the confirmed 시안 was picked again; newer 시안 than this are new again. */
