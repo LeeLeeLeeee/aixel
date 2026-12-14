@@ -19,8 +19,9 @@ import { directionPartsStage } from '../../src/shared/rig'
 import { pixelDocument } from '../../src/core/stages/pictures'
 import { MANNEQUIN_STAGE, type MannequinFit } from '../../src/shared/mannequin'
 import type { MotionDoc } from '../../src/shared/mannequinMotion'
+import type { AixelRunsApi } from '../../src/shared/runs'
 import { seedPartsPick } from '../fixtures/partsPick'
-import { openTaskMotion } from './stageScreen'
+import { openTaskMotion, toStageScreen } from './stageScreen'
 
 // M10d: a rig motion made from a library 모형 동작: plan → the pose review (a stand-in Codex) says no, the person reads
 // why and presses 「그래도 짓기」 → accept → picture review (a stand-in Claude), then six new 판 of the motion taken one at a time (pose, ms, add,
@@ -135,11 +136,13 @@ test('W73b 짧은 모양과 할 일은 두 동작 방식에서 같은 자리에 
   }
 })
 
-test('M10d 모형 동작: 계획, 짓기, 그림 검토, 새 판 여섯 가지, 손으로 놓은 컷', async () => {
+type ModelCase = '전체' | '왕복' | '건너뛰기' | '검토 다시 하기' | '자세 검토' | '자세' | '길이' | '추가' | '삭제' | '순서' | '타격' | '수동 유지' | '수동 교체'
+
+async function modelMotionCase(check: ModelCase) {
   test.setTimeout(1_200_000)
   registerBuiltinMethods()
   const temp = await mkdtemp(join(tmpdir(), 'aixel-e2e-m10d-'))
-  const shots = process.env.AIXEL_E2E_SHOTS
+  const shots = check === '전체' ? process.env.AIXEL_E2E_SHOTS : undefined
   const shot = async (page: Page, name: string): Promise<void> => {
     if (shots) await page.screenshot({ path: join(shots, `m10d-${name}.png`) })
   }
@@ -153,7 +156,10 @@ test('M10d 모형 동작: 계획, 짓기, 그림 검토, 새 판 여섯 가지, 
     await writeFile(join(bin, 'codex'), `#!/bin/sh\nFAKE_PLAN='${pose}' exec node "${fake}" "$@"\n`)
     const login = join(temp, 'claude-login')
     const loggedOut = JSON.stringify({ loginRequired: true })
+    const reviewCalls = join(temp, 'review-calls')
     await writeFile(join(bin, 'claude'), `#!/bin/sh
+if [ "$1" != "-p" ]; then exec node "${fake}" "$@"; fi
+printf '%s\\n' "$PWD" >> "${reviewCalls}"
 if [ ! -f "${login}" ]; then FAKE_PLAN='${loggedOut}' exec node "${fake}" "$@"; fi
 FAKE_PLAN='${look}' exec node "${fake}" "$@"
 `)
@@ -232,6 +238,7 @@ FAKE_PLAN='${look}' exec node "${fake}" "$@"
 
       // 고르기: 「동작 고르기」 the confirmed 걷기 v1 (내 동작) and 「이 캐릭터에 짓기」 (M11d-2).
       await button('모형 두발').click()
+      await toStageScreen(page)
       // p2b 3: the stage the library row opens; 「단계 화면으로」 from the motion screen comes back here, not to 손질.
       await expect(page.locator('.stage-title h1')).toBeVisible()
       await expect(page.locator('.stage-title h1')).not.toHaveText('손질')
@@ -257,15 +264,24 @@ FAKE_PLAN='${look}' exec node "${fake}" "$@"
       await expect(page.locator('.motion-page .btn-primary')).toHaveCount(1)
       // p2b 4: the to-do's button stays plain while the plan's button is the orange one.
       await expect(page.locator('.btn.todo-go')).toHaveCount(0)
-      await button('단계 화면으로').click()
-      await expect(page.locator('.stage-title h1')).toHaveText(opened)
-      await button('동작').first().click()
-      await tab().click()
-      await expect(rejected).toBeVisible({ timeout: 60_000 })
       const rejectionTodo = todo('확인 필요 · 걷기 · 컷 3', '자세 검토가 짓기를 거절')
-      await rejectionTodo.click()
-      await expect(page.locator('.motion-status')).toBeFocused()
-      await shot(page, '02-pose-rejected')
+      if (check === '자세 검토') {
+        expect(await readMotion(await stage())).toMatchObject({ source: expect.objectContaining({ version: 1 }) })
+        await expect(rejectionTodo).toBeVisible()
+        return
+      }
+      if (check === '왕복' || check === '전체') {
+        await page.locator('.motion-back').click()
+        await toStageScreen(page)
+        await expect(page.locator('.stage-title h1')).toHaveText(opened)
+        await button('동작').first().click()
+        await tab().click()
+        await expect(rejected).toBeVisible({ timeout: 60_000 })
+        await rejectionTodo.click()
+        await expect(page.locator('.motion-status')).toBeFocused()
+        await shot(page, '02-pose-rejected')
+        if (check === '왕복') return
+      }
       // The person builds anyway: the cuts are built from the plan and the choice is kept with the motion.
       const cleanup = page.getByRole('checkbox', { name: '새로 짓는 컷 자동 정리 안 함' })
       const previewBefore = await page.locator('.motion-pictures').first().boundingBox()
@@ -284,46 +300,64 @@ FAKE_PLAN='${look}' exec node "${fake}" "$@"
       expect(cleanupCounts).toHaveLength(6)
       expect(cleanupCounts.every((text) => /^자동 정리 \d+칸$/.test(text))).toBe(true)
       await shot(page, '02-built')
-      await expect(button('Claude에게 검토 요청')).toBeEnabled({ timeout: 30_000 })
-      const heading = page.locator('.motion-pictures').first()
-      const pictureY = async (width: number): Promise<number | undefined> => {
-        await page.setViewportSize({ width, height: width === 900 ? 700 : 900 })
-        // Clicking the review button can scroll the page. Measure the diagram within the scroll area.
-        return heading.evaluate((element) => {
-          const scroll = element.closest('.motion-page')!
-          return element.getBoundingClientRect().top - scroll.getBoundingClientRect().top + scroll.scrollTop
-        })
+      const built = await snap()
+      expect(built.ids).toEqual(['c1', 'c2', 'c3', 'c4', 'c5', 'c6'])
+      if (check === '건너뛰기') return
+      if (check === '검토 다시 하기' || check === '전체') {
+        await expect(button('Claude에게 검토 요청')).toBeEnabled({ timeout: 30_000 })
+        const heading = page.locator('.motion-pictures').first()
+        const pictureY = async (width: number): Promise<number | undefined> => {
+          await page.setViewportSize({ width, height: width === 900 ? 700 : 900 })
+          // Clicking the review button can scroll the page. Measure the diagram within the scroll area.
+          return heading.evaluate((element) => {
+            const scroll = element.closest('.motion-page')!
+            return element.getBoundingClientRect().top - scroll.getBoundingClientRect().top + scroll.scrollTop
+          })
+        }
+        const beforeNarrow = await pictureY(900)
+        const beforeWide = await pictureY(1440)
+        expect(beforeNarrow).toBeDefined()
+        expect(beforeWide).toBeDefined()
+        const reviewFolders = async () => new Set((await readFile(reviewCalls, 'utf8').catch(() => '')).split('\n').filter(Boolean))
+        const reviewRuns = () => page.evaluate(async ({ root, assetId }) => {
+          const { aixelRuns } = globalThis as unknown as { aixelRuns: AixelRunsApi }
+          return (await aixelRuns.assetRuns(root, assetId)).filter(({ task, worker }) =>
+            task.kind === 'check' && worker.type === 'cli' && worker.choice.tool === 'claude')
+        }, { root: lib.root, assetId })
+        const foldersBefore = await reviewFolders()
+        const runsBefore = new Set((await reviewRuns()).map(({ runId }) => runId))
+        await button('Claude에게 검토 요청').click()
+        const status = page.getByRole('region', { name: '동작 상태' })
+        await expect(status).toContainText('Not logged in', { timeout: 120_000 })
+        await expect(status).toContainText('Claude 기본 계정에 다시 로그인해야 합니다.')
+        await expect(status).toContainText('터미널에서 claude를 열어 /login을 실행하세요.')
+        await expect(status).not.toContainText('CLAUDE_CONFIG_DIR')
+        const loginRow = todos.getByRole('listitem').filter({ hasText: /그림 검토 중 멈췄습니다/ })
+        await expect(loginRow.getByRole('button', { name: '설정 열기' })).toBeVisible()
+        await expect(loginRow).toContainText('터미널에서 claude를 열어 /login을 실행하세요.')
+        await expect(loginRow).not.toContainText('CLAUDE_CONFIG_DIR')
+        await expect(status.getByRole('button', { name: '설정 열기' })).toBeVisible()
+        const confirm = page.getByRole('button', { name: '동작 확정', exact: true })
+        await expect(confirm).toBeDisabled()
+        expect((await status.getByRole('button', { name: '다시 하기' }).boundingBox())?.height).toBe(36)
+        expect(await pictureY(900)).toBe(beforeNarrow)
+        expect(await pictureY(1440)).toBe(beforeWide)
+        await writeFile(login, '')
+        await loginRow.getByRole('button', { name: '다시 하기' }).click()
+        await expect(loginRow).toHaveCount(0)
+        await expect(page.locator('.motion-review')).toContainText('요청대로 보입니다', { timeout: 120_000 })
+        // 디딤 and 무게 are notices; what still stops 「동작 확정」 here are the drawn checks of the built cuts.
+        await expect(page.getByText('알림 · 확정을 막지 않음 (디딤과 무게는 그림 검토로 판단합니다)')).toBeVisible()
+        await expect(button('동작 확정')).toBeDisabled()
+        await shot(page, '03-reviewed')
+        expect([...await reviewFolders()].filter((folder) => !foldersBefore.has(folder))).toHaveLength(2)
+        const attempts = (await reviewRuns()).filter(({ runId }) => !runsBefore.has(runId))
+        expect(attempts.map(({ state }) => state).sort()).toEqual(['done', 'failed'])
+        expect(attempts[0].task).toEqual(attempts[1].task)
+        expect(attempts[0].target).toEqual(attempts[1].target)
+        expect(await snap()).toEqual(built)
+        if (check === '검토 다시 하기') return
       }
-      const beforeNarrow = await pictureY(900)
-      const beforeWide = await pictureY(1440)
-      expect(beforeNarrow).toBeDefined()
-      expect(beforeWide).toBeDefined()
-      await button('Claude에게 검토 요청').click()
-      const status = page.getByRole('region', { name: '동작 상태' })
-      await expect(status).toContainText('Not logged in', { timeout: 120_000 })
-      await expect(status).toContainText('Claude · 계정')
-      await expect(status).toContainText('터미널에서 claude를 열어 /login을 실행하세요.')
-      await expect(status).not.toContainText('CLAUDE_CONFIG_DIR')
-      const loginRow = todos.getByRole('listitem').filter({ hasText: /그림 검토 중 멈췄습니다.*계정 CLI 기본/ })
-      await expect(loginRow.getByRole('button', { name: '설정 열기' })).toBeVisible()
-      await expect(loginRow).toContainText('터미널에서 claude를 열어 /login을 실행하세요.')
-      await expect(loginRow).not.toContainText('CLAUDE_CONFIG_DIR')
-      await expect(status.getByRole('button', { name: '설정 열기' })).toBeVisible()
-      const confirm = page.getByRole('button', { name: '동작 확정', exact: true })
-      await expect(confirm).toBeDisabled()
-      const confirmHelp = page.locator('.motion-confirm-help')
-      await expect(confirmHelp.getByRole('button', { name: '다시 하기' })).toBeVisible()
-      await expect(confirmHelp).toContainText('위 동작 상태의 안내에 따라 로그인하세요.')
-      expect(await pictureY(900)).toBe(beforeNarrow)
-      expect(await pictureY(1440)).toBe(beforeWide)
-      await writeFile(login, '')
-      await loginRow.getByRole('button', { name: '다시 하기' }).click()
-      await expect(loginRow).toHaveCount(0)
-      await expect(page.locator('.motion-review')).toContainText('요청대로 보입니다', { timeout: 120_000 })
-      // 디딤 and 무게 are notices; what still stops 「동작 확정」 here are the drawn checks of the built cuts.
-      await expect(page.getByText('알림 · 확정을 막지 않음 (디딤과 무게는 그림 검토로 판단합니다)')).toBeVisible()
-      await expect(button('동작 확정')).toBeDisabled()
-      await shot(page, '03-reviewed')
       const v1 = await snap()
       expect(v1.ids).toEqual(['c1', 'c2', 'c3', 'c4', 'c5', 'c6'])
       expect(Object.keys(v1.poses).sort()).toEqual(v1.ids)
@@ -345,74 +379,98 @@ FAKE_PLAN='${look}' exec node "${fake}" "$@"
         expect(s.frames.c1.some((p) => p.shapeId === touchedId)).toBe(true)
       }
       let before = await snap()
+      let after = before
 
-      // 1. 자세: cut 2 bends; only cut 2 is built again.
-      await nextVersion((doc) => { doc.keys.c2 = { ...doc.keys.c2, pose: { ...doc.keys.c2.pose, 'torso.bend': 12 } } })
-      await take(/자세 바뀜 1컷/)
-      await shot(page, '04-take-pose')
-      let after = await snap()
-      expect(after.ids).toEqual(before.ids)
-      expect(rebuilt(before, after)).toEqual(['c2'])
-      keepsTouch(after)
-      expect((await settings()).model.version).toBe(2)
+      if (check === '전체' || check === '자세') {
+        // 1. 자세: cut 2 bends; only cut 2 is built again.
+        await nextVersion((doc) => { doc.keys.c2 = { ...doc.keys.c2, pose: { ...doc.keys.c2.pose, 'torso.bend': 12 } } })
+        await take(/자세 바뀜 1컷/)
+        await shot(page, '04-take-pose')
+        after = await snap()
+        expect(after.ids).toEqual(before.ids)
+        expect(rebuilt(before, after)).toEqual(['c2'])
+        keepsTouch(after)
+        expect((await settings()).model.version).toBe(2)
 
-      // 2. ms: cut 3 takes 200ms; nothing is built again.
-      before = after
-      await nextVersion((doc) => { doc.cuts[2].ms = 200 })
-      await take(/시간만 바뀜 1컷/)
-      after = await snap()
-      expect(after.ms[2]).toBe(200)
-      expect(rebuilt(before, after)).toEqual([])
-      keepsTouch(after)
+        if (check === '자세') return
+      }
 
-      // 3. 컷 더하기: c7 after cut 3; only c7 is built.
-      before = after
-      await nextVersion((doc) => {
-        doc.cuts.splice(3, 0, { id: 'c7', label: '멈칫', ms: 80 })
-        doc.keys.c7 = { ...doc.keys.c3 }
-      })
-      await take(/새 컷 1개/)
-      after = await snap()
-      expect(after.ids).toEqual(['c1', 'c2', 'c3', 'c7', 'c4', 'c5', 'c6'])
-      expect(after.poses.c7).toBeDefined()
-      expect(rebuilt(before, after)).toEqual([])
-      keepsTouch(after)
+      if (check === '전체' || check === '길이') {
+        // 2. ms: cut 3 takes 200ms; nothing is built again.
+        before = after
+        await nextVersion((doc) => { doc.cuts[2].ms = 200 })
+        await take(/시간만 바뀜 1컷/)
+        after = await snap()
+        expect(after.ms[2]).toBe(200)
+        expect(rebuilt(before, after)).toEqual([])
+        keepsTouch(after)
 
-      // 4. 컷 지우기: c5 goes; the rest stay as they were.
-      before = after
-      await nextVersion((doc) => {
-        doc.cuts = doc.cuts.filter((c) => c.id !== 'c5')
-        delete doc.keys.c5
-      })
-      await take(/지운 컷 1개/)
-      after = await snap()
-      expect(after.ids).toEqual(['c1', 'c2', 'c3', 'c7', 'c4', 'c6'])
-      expect(after.frames.c5).toBeUndefined()
-      expect(rebuilt(before, after)).toEqual([])
-      keepsTouch(after)
+        if (check === '길이') return
+      }
 
-      // 5. 순서: c2 and c3 swap; nothing is built again.
-      before = after
-      await nextVersion((doc) => {
-        const [a, b] = [doc.cuts.findIndex((c) => c.id === 'c2'), doc.cuts.findIndex((c) => c.id === 'c3')]
-        ;[doc.cuts[a], doc.cuts[b]] = [doc.cuts[b], doc.cuts[a]]
-      })
-      await take(/순서 바뀜/)
-      after = await snap()
-      expect(after.ids).toEqual(['c1', 'c3', 'c2', 'c7', 'c4', 'c6'])
-      expect(rebuilt(before, after)).toEqual([])
-      keepsTouch(after)
+      if (check === '전체' || check === '추가') {
+        // 3. 컷 더하기: c7 after cut 3; only c7 is built.
+        before = after
+        await nextVersion((doc) => {
+          doc.cuts.splice(3, 0, { id: 'c7', label: '멈칫', ms: 80 })
+          doc.keys.c7 = { ...doc.keys.c3 }
+        })
+        await take(/새 컷 1개/)
+        after = await snap()
+        expect(after.ids).toEqual(['c1', 'c2', 'c3', 'c7', 'c4', 'c5', 'c6'])
+        expect(after.poses.c7).toBeDefined()
+        expect(rebuilt(before, after)).toEqual([])
+        keepsTouch(after)
 
-      // 6. 타격: the near arm hits in cut 3; cut 3 is built again with its arm reaching.
-      before = after
-      await nextVersion((doc) => { doc.hit = { cutId: 'c3', chain: 'arm_r' } })
-      await take(/자세 바뀜 1컷/)
-      after = await snap()
-      expect(rebuilt(before, after)).toEqual(['c3'])
-      expect(Object.keys(after.poses.c3.ik)).toContain('arm_r')
-      expect((await settings()).plan.rig.hit).toEqual({ cutId: 'c3', chain: 'arm_r' })
-      keepsTouch(after)
-      await shot(page, '05-take-hit')
+        if (check === '추가') return
+      }
+
+      if (check === '전체' || check === '삭제') {
+        // 4. 컷 지우기: c5 goes; the rest stay as they were.
+        before = after
+        await nextVersion((doc) => {
+          doc.cuts = doc.cuts.filter((c) => c.id !== 'c5')
+          delete doc.keys.c5
+        })
+        await take(/지운 컷 1개/)
+        after = await snap()
+        expect(after.ids).toEqual(before.ids.filter((id) => id !== 'c5'))
+        expect(after.frames.c5).toBeUndefined()
+        expect(rebuilt(before, after)).toEqual([])
+        keepsTouch(after)
+
+        if (check === '삭제') return
+      }
+
+      if (check === '전체' || check === '순서') {
+        // 5. 순서: c2 and c3 swap; nothing is built again.
+        before = after
+        await nextVersion((doc) => {
+          const [a, b] = [doc.cuts.findIndex((c) => c.id === 'c2'), doc.cuts.findIndex((c) => c.id === 'c3')]
+          ;[doc.cuts[a], doc.cuts[b]] = [doc.cuts[b], doc.cuts[a]]
+        })
+        await take(/순서 바뀜/)
+        after = await snap()
+        expect(after.ids).toEqual([before.ids[0], before.ids[2], before.ids[1], ...before.ids.slice(3)])
+        expect(rebuilt(before, after)).toEqual([])
+        keepsTouch(after)
+
+        if (check === '순서') return
+      }
+
+      if (check === '전체' || check === '타격') {
+        // 6. 타격: the near arm hits in cut 3; cut 3 is built again with its arm reaching.
+        before = after
+        await nextVersion((doc) => { doc.hit = { cutId: 'c3', chain: 'arm_r' } })
+        await take(/자세 바뀜 1컷/)
+        after = await snap()
+        expect(rebuilt(before, after)).toEqual(['c3'])
+        expect(Object.keys(after.poses.c3.ik)).toContain('arm_r')
+        expect((await settings()).plan.rig.hit).toEqual({ cutId: 'c3', chain: 'arm_r' })
+        keepsTouch(after)
+        await shot(page, '05-take-hit')
+        if (check === '타격') return
+      }
 
       // 손으로 놓은 컷: a part of cut 4 moved by hand, then a 판 that changes cut 4's pose: the person chooses.
       await editRig('컷 4 손으로 놓기', (layer) => {
@@ -425,45 +483,54 @@ FAKE_PLAN='${look}' exec node "${fake}" "$@"
       before = await snap()
       await nextVersion((doc) => { doc.keys.c4 = { ...doc.keys.c4, pose: { ...doc.keys.c4.pose, 'head.nod': 10 } } })
       await reopen()
-      const handTodo = todo('확인 필요 · 걷기 · 컷 5', '손으로 놓은 컷의 자세가 새 판에서 바뀌었습니다')
+      const handNumber = before.ids.indexOf('c4') + 1
+      const previousVersion = (await settings()).model.version
+      const handTodo = todo(`확인 필요 · 걷기 · 컷 ${handNumber}`, '손으로 놓은 컷의 자세가 새 판에서 바뀌었습니다')
       await handTodo.click()
-      await expect(banner.locator('[data-todo="conflict:c4"]')).toBeFocused()
+      if (check === '전체') await expect(banner.locator('[data-todo="conflict:c4"]')).toBeFocused()
       await expect(banner.getByRole('group', { name: '손으로 놓은 컷의 자세가 새 판에서 바뀝니다. 컷마다 골라 주세요.' })).toBeVisible({ timeout: 120_000 })
-      await expect(banner).toContainText('컷 5')
+      await expect(banner).toContainText(`컷 ${handNumber}`)
       await shot(page, '06-hand-choice')
       expect((await snap()).hash).toBe(before.hash)
-      // Rebuild from the model: only cut 4 is built again.
-      await banner.getByLabel('모형으로 다시 짓기').check()
-      await banner.getByRole('button', { name: '고른 대로 새 판 받기' }).click()
-      await expect(page.locator('.motion-status')).toContainText(/새 판을 받았습니다/, { timeout: 180_000 })
-      after = await snap()
-      expect(rebuilt(before, after)).toEqual(['c4'])
-      expect((await settings()).model.version).toBe(8)
-      keepsTouch(after)
-      await shot(page, '07-hand-rebuilt')
+      if (check !== '수동 유지') {
+        // Rebuild from the model: only cut 4 is built again.
+        await banner.getByLabel('모형으로 다시 짓기').check()
+        await banner.getByRole('button', { name: '고른 대로 새 판 받기' }).click()
+        await expect(page.locator('.motion-status')).toContainText(/새 판을 받았습니다/, { timeout: 180_000 })
+        after = await snap()
+        expect(rebuilt(before, after)).toEqual(['c4'])
+        expect((await settings()).model.version).toBe(previousVersion + 1)
+        keepsTouch(after)
+        await shot(page, '07-hand-rebuilt')
 
-      // Undo of the 판 (the editor's 되돌리기): the draft and the 판 settings both go back, so the 판 can be taken
-      // again; redo takes both forward.
-      const taken = after.hash
-      await (await stage()).undo()
-      expect((await snap()).hash).toBe(before.hash)
-      expect((await settings()).model.version).toBe(7)
-      await (await stage()).redo()
-      expect((await snap()).hash).toBe(taken)
-      expect((await settings()).model.version).toBe(8)
-      await (await stage()).undo()
+        // Undo of the 판 (the editor's 되돌리기): the draft and the 판 settings both go back, so the 판 can be taken
+        // again; redo takes both forward.
+        if (check === '수동 교체') return
+        const taken = after.hash
+        await (await stage()).undo()
+        expect((await snap()).hash).toBe(before.hash)
+        expect((await settings()).model.version).toBe(previousVersion)
+        await (await stage()).redo()
+        expect((await snap()).hash).toBe(taken)
+        expect((await settings()).model.version).toBe(previousVersion + 1)
+        await (await stage()).undo()
+      }
 
       // Keep this time: the draft does not change (no undo step) and only the 판 settings move on.
-      await reopen()
-      await banner.getByRole('button', { name: '새 판 받기', exact: true }).click()
+      if (check === '전체') {
+        await reopen()
+        await banner.getByRole('button', { name: '새 판 받기', exact: true }).click()
+      }
       await banner.getByLabel('손으로 놓은 컷 유지').check()
       await banner.getByRole('button', { name: '고른 대로 새 판 받기' }).click()
       await expect(page.locator('.motion-status')).toContainText(/새 판을 받았습니다/, { timeout: 180_000 })
       after = await snap()
       expect(after.hash).toBe(before.hash)
-      expect((await settings()).model.version).toBe(8)
+      expect((await settings()).model.version).toBe(previousVersion + 1)
       await expect(banner).toBeHidden()
       await shot(page, '08-hand-kept')
+
+      if (check === '수동 유지') return
 
       // A confirmed directional source on the disposable library, plus the built cuts saved on its own draft.
       const asset = await openAsset(lib, assetId)
@@ -691,4 +758,18 @@ FAKE_PLAN='${look}' exec node "${fake}" "$@"
   } finally {
     await rm(temp, { recursive: true, force: true })
   }
-})
+}
+
+test('M10d 모형 동작: 계획, 짓기, 그림 검토, 새 판 여섯 가지, 손으로 놓은 컷', () => modelMotionCase('전체'))
+
+for (const change of ['자세', '길이', '추가', '삭제', '순서', '타격'] as const) {
+  test(`M11a 새 판에서 ${change}만 달라진 걷기`, () => modelMotionCase(change))
+}
+for (const choice of ['수동 유지', '수동 교체'] as const) {
+  test(`M11b 새 자세와 손으로 놓은 컷이 겹칠 때 ${choice}`, () => modelMotionCase(choice))
+}
+test('M15a 자세 검토에서 거절된 일을 다시 열어 설명에 초점을 둔다', () => modelMotionCase('왕복'))
+test('M15a 자세 검토에서 거절된 계획을 건너뛰고 여섯 컷을 짓는다', () => modelMotionCase('건너뛰기'))
+test('M15b 같은 그림 검토를 다시 하면 로그인 오류가 사라진다', () => modelMotionCase('검토 다시 하기'))
+
+test('M13 자세 검토가 짓기를 거절하면 입력 판과 거절한 일이 남는다', () => modelMotionCase('자세 검토'))
