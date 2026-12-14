@@ -41,7 +41,7 @@ import { AiNote } from './AiNote'
 import { MANNEQUIN_STAGE } from '../../shared/mannequin'
 import {
   acceptedCleanRun, changedCellCount, cleanRules, cleanedWords, confirmText, messageLine, missingRequestedWeapon, modelLegProblems, motionButtonFor, nextStep, nothingToCompare, refText, sendCardTitle,
-  CLEANUP_SETTINGS, cleanupGaps, cleanupGroups, directionsRowShown, pictureSetWords, type CleanupFocus, showsJointComparison, stageSituation, taskScreenFor, titleLine
+  CLEANUP_SETTINGS, cleanupGaps, cleanupGroups, directionsRowShown, pictureSetWords, type CleanupFocus, showsJointComparison, stagePurpose, stageSituation, taskScreenFor, titleLine
 } from './stageModel'
 import type { BodyPlanItem } from '../../shared/mannequinLibrary'
 import { DIRECTION_WORDS } from '../scene/sceneValues'
@@ -1228,6 +1228,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
   const underlaid = underlayRun && !run ? runs.find((item) => item.runId === underlayRun && item.state === 'done' && item.decision === 'accepted') ?? null : null
   const step = nextStep(situation, { result, resultError, jointsRun, renderEmpty: sceneRender.empty, underlaid, canEdit: !!onEditor, hasMotion, rigChain, rigChainAsked: rigChainAsked(root, assetId), oldMotions: motionState.old })
   const { following } = situation
+  const purpose = stagePurpose(traits, stage.def.id, step?.kind === 'underlay')
   // The words and buttons of the step; which step it is (and whether its button is orange) comes from nextStep.
   const nextNode = ((): React.ReactNode => {
     switch (step?.kind) {
@@ -1780,7 +1781,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
               if (todo.focus.kind === 'check' && todo.focus.recheck && todo.stageId === stage.def.id && checks.recheck?.why === null) return void checks.runCheck()
               p.onTodo(todo)
             }}
-            next={nextNode || skipCleanRow(step?.kind) ? <>{nextNode}{skipCleanRow(step?.kind)}</> : null} nextPrimary={!!step?.primary} onLook={(todo) => {
+            about={purpose} next={nextNode || skipCleanRow(step?.kind) ? <>{nextNode}{skipCleanRow(step?.kind)}</> : null} nextPrimary={!!step?.primary} onLook={(todo) => {
               if (todo.focus.kind !== 'check' || !todo.focus.checkKey) return
               if (todo.stageId !== stage.def.id) return p.onStage(todo.stageId, undefined, todo.focus)
               setFocusedCleanup(null)

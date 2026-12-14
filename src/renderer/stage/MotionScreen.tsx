@@ -986,11 +986,11 @@ function MotionDetail({
                 {loginLog ? <details className="motion-error-detail"><summary>실행 기록</summary>{loginLog}</details> : null}
               </> : rejection ? (
                 <div className="motion-rejection" role="group" aria-label="자세 검토 거절">
-                  <button type="button" className="btn btn-sm" onClick={() => {
+                  {!view.model && <button type="button" className="btn btn-sm" onClick={() => {
                     const planForm = detail.current?.querySelector<HTMLElement>('[data-todo="plan"]')
                     planForm?.focus({ preventScroll: true })
                     planForm?.scrollIntoView({ block: 'nearest' })
-                  }}>컷 계획 고치기</button>
+                  }}>컷 계획 고치기</button>}
                   <button type="button" className="btn btn-sm" disabled={overrideWhy !== null} aria-describedby={view.rigRefresh ? 'motion-rig-refresh' : undefined} onClick={() => void act(async () => {
                     const work = { stageId, startedAt: new Date().toISOString(), phase: drawn ? '자세 그림 만드는 중' : '컷 만드는 중' }
                     onOverrideWork(work)

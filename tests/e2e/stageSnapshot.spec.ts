@@ -157,13 +157,14 @@ async function foxes(lib: Library): Promise<AssetHandle> {
 }
 
 /** A character whose 01 design is confirmed, so its 02 offers the grid check before the first run. */
-async function designedCharacter(lib: Library): Promise<void> {
-  const { asset } = await createCharacter(lib.root, { name: '격자 기사', request: '작은 기사', gameId: null })
+async function designedCharacter(lib: Library, name = '격자 기사'): Promise<AssetHandle> {
+  const { asset } = await createCharacter(lib.root, { name, request: '작은 기사', gameId: null })
   const target = { root: lib.root, assetId: asset.meta.assetId, stageId: '01-design' }
   const [candidate] = await appendDesignCandidates(target, [{ bytes: crate(96), runId: 'design-grid', tool: 'codex' }])
   const picked = (await pickCandidate(target, candidate.id)).draft
   if (!picked) throw new Error('시안을 고르지 못했습니다')
   await confirmStage(target, picked.documentHash)
+  return asset
 }
 
 /** A pixel prop made up to its 05 draft by the app's scripts (05 not confirmed). */
@@ -502,6 +503,7 @@ test('W74 X03 · 옛 손질에서 확인 판, 검사 중 확정과 AI 밑바탕'
 
     await startRun(assetId, '04-touch', { kind: 'check', question: '지금 작업본의 그림을 검토합니다' }, hold)
     await expect.poll(async () => (await openedRuns(page, asset)).map(({ task, state }) => [task.kind, state])).toEqual([['check', 'running']])
+    await expect(next.getByRole('button', { name: '직접 고치기', exact: true })).toBeEnabled()
     await expect(confirm).toBeEnabled()
     await confirm.click()
     await expect.poll(() => touch.listVersions()).toEqual([1])
@@ -517,6 +519,8 @@ test('W74 X03 · 옛 손질에서 확인 판, 검사 중 확정과 AI 밑바탕'
     await expect(next).toContainText('AI 결과가 나왔습니다', { timeout: 40_000 })
     await next.getByRole('button', { name: '밑바탕으로 받기', exact: true }).click()
     await expect(next).toContainText('밑바탕으로 받음')
+    await expect(page.getByRole('region', { name: '할 일' })).toContainText('「편집기에서 따라 칠하기」')
+    await expect(next.getByRole('button', { name: '직접 고치기', exact: true })).toHaveCount(0)
     await expect(next.getByRole('button', { name: '편집기에서 따라 칠하기', exact: true })).toBeEnabled()
     const { document } = await touch.readDraft()
     const references = document.layers.filter((layer) => layer.kind === 'reference')
@@ -541,6 +545,12 @@ test('W74 X03 · 일과 옛 단계 복귀, 편집·확정·실행·전송, 마�
     const dir = resolve(fixture.userData, '..')
     await designedCharacter(lib)
     await rigCharacter(lib, dir)
+    const guidance = await designedCharacter(lib, '픽셀 안내 기사')
+    const guidanceId = guidance.meta.assetId
+    await scriptRun(lib.root, guidanceId, '02-pixel', join(dir, 'guidance-pixel'))
+    await confirmDraft(lib.root, guidanceId, '02-pixel')
+    await scriptRun(lib.root, guidanceId, '03-clean', join(dir, 'guidance-clean'))
+    await confirmDraft(lib.root, guidanceId, '03-clean')
     const { assetId } = await importPicture(lib, await picture(dir, '옛 기사'), { name: '옛 기사', palette: [DARK, RED] })
     const touch = new StageStore<PixelDocument>(await openAsset(lib, assetId), '04-touch')
     const prop = await paintProp(lib)
@@ -566,6 +576,18 @@ test('W74 X03 · 일과 옛 단계 복귀, 편집·확정·실행·전송, 마�
       await expect(button('시안 격자 검사')).toBeEnabled()
       await backToTaskScreen(page, '픽셀 손질')
     })
+    await test.step('확정한 픽셀과 정리에서 안내와 다음 단계 확인', async () => {
+      for (const [stage, next, guidance] of [
+        ['픽셀', '손질', '픽셀은 손질에서 직접 고칩니다.'],
+        ['정리', '손질', '정리 없이 넘기기 → 최신 픽셀 판 사용']
+      ]) {
+        await open('픽셀 안내 기사', stage)
+        const todo = page.getByRole('region', { name: '할 일' })
+        await expect(title).toContainText('1판 확정')
+        await expect(todo.getByText(guidance, { exact: false })).toBeVisible()
+        await expect(todo.getByRole('button', { name: `다음 단계로 · ${next}`, exact: true })).toBeEnabled()
+      }
+    })
     await test.step('과도기 캐릭터의 손질 작업본 확정', async () => {
       await open('옛 기사', '손질')
       const draft = await touch.readDraft()
@@ -573,16 +595,24 @@ test('W74 X03 · 일과 옛 단계 복귀, 편집·확정·실행·전송, 마�
       await page.getByRole('region', { name: '할 일' }).getByRole('button', { name: '1판으로 확정', exact: true }).click()
       await expect(title).toContainText('1판 확정')
       expect((await touch.readVersion(1)).document).toEqual(draft.document)
+      const todo = page.getByRole('region', { name: '할 일' })
+      await expect(todo.getByText('「직접 고치기」에서 픽셀 편집', { exact: true })).toBeVisible()
+      await expect(todo.getByRole('button', { name: '동작 만들기', exact: true })).toBeEnabled()
     })
     await test.step('옛 모형과 관절에서 부위로, 부위에서 동작으로 이어지기', async () => {
       await button('라이브러리').first().click()
       await button('관절 사람').click()
       await toStageScreen(page)
       const next = page.getByRole('region', { name: '할 일' }).locator('.todo-next .btn-primary')
-      for (const [stage, action] of [['관절', '부위 단계로'], ['모형', '부위 단계로'], ['부위', '동작 만들기']]) {
+      for (const [stage, action, guidance] of [
+        ['관절', '부위 단계로', '굽는 곳에 관절 점'],
+        ['모형', '부위 단계로', '팔다리가 그림과 맞으면 확정'],
+        ['부위', '동작 만들기', '경계가 어긋나면 편집기에서 픽셀 옮기기']
+      ]) {
         await page.locator(`.strip-box[title="${stage}"]`).click()
         await expect(page.locator('.stage-title h1')).toHaveText(stage)
         await expect(title).toContainText('1판 확정')
+        await expect(page.getByRole('region', { name: '할 일' })).toContainText(guidance)
         await expect(next).toHaveText(action)
         await expect(next).toBeEnabled()
       }

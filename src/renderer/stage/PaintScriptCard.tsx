@@ -205,11 +205,11 @@ function FitFields({ panel, preview, busy, run }: {
   })
   const clipped = x < 0 || y < 0 || x + width > canvas.width || y + height > canvas.height
   const collisionHandles = collision ? ([
-    ['collision', '부딪히는 영역 옮기기', '✥', collision.x + collision.width / 2, collision.y + collision.height / 2, 0, 0],
-    ['left', '부딪히는 영역 왼쪽 가장자리', '‹', collision.x, collision.y + collision.height * 0.25, 0, -15],
-    ['right', '부딪히는 영역 오른쪽 가장자리', '›', collision.x + collision.width, collision.y + collision.height * 0.75, 0, 15],
-    ['top', '부딪히는 영역 위 가장자리', '⌃', collision.x + collision.width * 0.75, collision.y, 15, 0],
-    ['bottom', '부딪히는 영역 아래 가장자리', '⌄', collision.x + collision.width * 0.25, collision.y + collision.height, -15, 0],
+    ['collision', '부딪히는 영역 옮기기', '✥', pointStyle(collision.x + collision.width / 2, collision.y + collision.height / 2)],
+    ['left', '부딪히는 영역 왼쪽 가장자리', '‹', { ...pointStyle(0, collision.y + collision.height / 2), left: -18 }],
+    ['right', '부딪히는 영역 오른쪽 가장자리', '›', { ...pointStyle(0, collision.y + collision.height / 2), left: 'calc(100% + 18px)' }],
+    ['top', '부딪히는 영역 위 가장자리', '⌃', { ...pointStyle(collision.x + collision.width / 2, 0), top: -18 }],
+    ['bottom', '부딪히는 영역 아래 가장자리', '⌄', { ...pointStyle(collision.x + collision.width / 2, 0), top: 'calc(100% + 18px)' }]
   ] as const) : []
   const layoutValues = [...(anchor ?? []), ...(lightAt ?? []), ...Object.values(collision ?? {})]
   const submitWhy = busy ? '보내는 중' :
@@ -224,23 +224,27 @@ function FitFields({ panel, preview, busy, run }: {
         .filter(([, , available]) => available).map(([kind, label]) => <button key={kind} type="button" className="btn btn-sm"
           disabled={busy} aria-pressed={editing === kind} onClick={() => { setEditing(kind); setDragWhy(null) }}>{label}<span aria-hidden="true" className="stage-picked">선택됨</span></button>)}
     </div>}
-    <div ref={previewRef} className="paint-fit-preview" role="group" aria-label="출력 캔버스에서 그림과 기준점 미리보기"
-      style={{ aspectRatio: `${canvas.width} / ${canvas.height}`, width: `min(100%, ${200 * canvas.width / canvas.height}px)` }}>
-      <DragHandle className="paint-fit-image" aria-label="그림 배치 끌기" style={position(destination)} {...handle('image')} disabled={busy || editing !== 'image'} tabIndex={editing === 'image' ? 0 : -1}>
-        {preview && previewSize && <img src={preview} alt="" draggable={false} style={{
-          left: `${-source.x / source.width * 100}%`, top: `${-source.y / source.height * 100}%`,
-          width: `${previewSize.width / source.width * 100}%`, height: `${previewSize.height / source.height * 100}%`
-        }} />}
-      </DragHandle>
-      {collision && <span className="paint-fit-collision" style={position(collision)} />}
-      {editing === 'image' && <DragHandle className="sc-handle" aria-label="배치 그림 크기" style={pointStyle(x + width, y + height)} {...handle('size')}>↘</DragHandle>}
-      {clipped && editing === 'image' && <DragHandle className="sc-handle" aria-label="잘린 그림 옮기기" style={pointStyle(x + width / 2, y + height / 2, -20, -20)} {...handle('image')}>↔</DragHandle>}
-      {editing === 'collision' && collisionHandles.map(([kind, label, icon, x, y, offsetX, offsetY]) => <DragHandle key={kind} className="sc-handle paint-fit-edge" data-kind={kind}
-        aria-label={label} style={pointStyle(x, y, offsetX, offsetY)} {...handle(kind)}>{icon}</DragHandle>)}
-      {([['anchor', anchor], ['light', lightAt]] as const).map(([kind, point]) =>
-        point && <DragHandle key={kind} className="paint-fit-point" data-kind={kind} style={pointStyle(point[0], point[1])}
-          aria-label={kind === 'anchor' ? '기준점 끌기' : '빛 자리 끌기'} {...handle(kind)} disabled={busy || editing !== kind}
-          tabIndex={editing === kind ? 0 : -1} />)}
+    <div className="paint-fit-frame" data-collision={!!collision}
+      style={{ maxWidth: Math.max(collision ? 36 : 0, 200 * canvas.width / canvas.height) }}>
+      <div ref={previewRef} className="paint-fit-preview" role="group" aria-label="출력 캔버스에서 그림과 기준점 미리보기"
+        style={{ aspectRatio: `${canvas.width} / ${canvas.height}`, minHeight: collision ? 36 : undefined }}>
+        <DragHandle className="paint-fit-image" aria-label="그림 배치 끌기" style={position(destination)} {...handle('image')} disabled={busy || editing !== 'image'} tabIndex={editing === 'image' ? 0 : -1}>
+          {preview && previewSize && <img src={preview} alt="" draggable={false} style={{
+            left: `${-source.x / source.width * 100}%`, top: `${-source.y / source.height * 100}%`,
+            width: `${previewSize.width / source.width * 100}%`, height: `${previewSize.height / source.height * 100}%`
+          }} />}
+        </DragHandle>
+        {collision && <span className="paint-fit-collision" style={position(collision)} />}
+        {editing === 'image' && <DragHandle className="sc-handle" aria-label="배치 그림 크기" style={pointStyle(x + width, y + height)} {...handle('size')}>↘</DragHandle>}
+        {clipped && editing === 'image' && <DragHandle className="sc-handle" aria-label="잘린 그림 옮기기" style={pointStyle(x + width / 2, y + height / 2, -20, -20)} {...handle('image')}>↔</DragHandle>}
+        {([['anchor', anchor], ['light', lightAt]] as const).map(([kind, point]) =>
+          point && <DragHandle key={kind} className="paint-fit-point" data-kind={kind} style={pointStyle(point[0], point[1])}
+            aria-label={kind === 'anchor' ? '기준점 끌기' : '빛 자리 끌기'} {...handle(kind)} disabled={busy || editing !== kind}
+            tabIndex={editing === kind ? 0 : -1} />)}
+      </div>
+      {editing === 'collision' && collisionHandles.map(([kind, label, icon, style]) => <DragHandle key={kind}
+        className="sc-handle paint-fit-edge" data-kind={kind} aria-label={label}
+        style={style} {...handle(kind)}>{icon}</DragHandle>)}
     </div>
     <p className="hint why-slot">{[
       dragWhy, clipped && '캔버스 밖에서 잘림', anchor && '노란 점 기준점',

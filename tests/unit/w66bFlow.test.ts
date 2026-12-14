@@ -21,7 +21,7 @@ import type { RunResult, RunStartRequest, RunView } from '../../src/shared/runs'
 import { PIXEL_CHARACTER_BASE, type StageDef, type StageGraph, type StageTarget, type StageView } from '../../src/shared/stages'
 import { CleanRulesCard } from '../../src/renderer/stage/Cards'
 import {
-  changedCellCount, cleanRules, cleanedWords, designPickWords, directionsRowShown, messageLine, motionButtonFor, nextStep, pictureSetWords, motionButton, nothingToCompare, showsJointComparison, stageSituation, stageTraits
+  changedCellCount, cleanRules, cleanedWords, designPickWords, directionsRowShown, messageLine, motionButtonFor, nextStep, pictureSetWords, motionButton, nothingToCompare, showsJointComparison, stagePurpose, stageSituation, stageTraits
 } from '../../src/renderer/stage/stageModel'
 import { useStageChecks } from '../../src/renderer/stage/useStageChecks'
 import { DARK, RED, tempDir, tempLibrary } from './helpers'
@@ -308,6 +308,24 @@ describe('W66b At2-3 스크립트 실행 취소는 AI 작업본을 말하지 않
     } as unknown as RunView
     const s = stageSituation(stage, characterGraph, [stage], [canceled], new Map())
     expect(messageLine(s, null, [canceled])).toBe('실행 26을 취소했습니다. 작업본은 그대로입니다.')
+  })
+})
+
+describe('W66b U17·U19 단계마다 할 일 맨 위에 목적과 넘어가는 조건이 있다', () => {
+  it('픽셀부터 부위까지 한 문장씩, 픽셀과 정리는 직접 고치는 곳이 손질이라고 말한다', () => {
+    const purpose = (id: string) => stagePurpose(stageTraits(characterGraph, def(id, id)), id)
+    for (const id of ['02-pixel', '03-clean', '04-touch', 'mannequin', '05-joints', '06-parts']) expect(purpose(id)).toBeTruthy()
+    expect(purpose('02-pixel')).toContain('픽셀은 손질에서 직접 고칩니다')
+    expect(purpose('03-clean')).toContain('정리 없이 넘기기')
+    expect(purpose('mannequin')).toContain('맞으면 확정')
+    expect(stagePurpose(stageTraits({ ...characterGraph, kind: 'item' }, def('02-pixel', '픽셀')), '02-pixel')).toBeNull()
+  })
+
+  it('W67a 리뷰 4: 밑바탕으로 받은 손질은 그때 있는 「편집기에서 따라 칠하기」를 가리킨다', () => {
+    const traits = stageTraits(characterGraph, def('04-touch', '손질'))
+    expect(stagePurpose(traits, '04-touch')).toContain('「직접 고치기」')
+    expect(stagePurpose(traits, '04-touch', true)).toContain('「편집기에서 따라 칠하기」')
+    expect(stagePurpose(traits, '04-touch', true)).not.toContain('「직접 고치기」')
   })
 })
 
