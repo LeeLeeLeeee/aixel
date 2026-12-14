@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path'
 import { motionIdFor, openAsset, saveAssetMeta, type AssetHandle, type AssetKind } from './asset'
 import { exists, readJson, writeJsonAtomic } from './fsx'
 import { exportRigFields } from './exportRig'
-import { sha256 } from './hash'
+import { hashJson, sha256 } from './hash'
 import { asInt, asRecord, asString } from './json'
 import { kindExporter } from './kinds/export'
 import { libraryPaths, type Library } from './library'
@@ -17,13 +17,13 @@ import { blankImage, encodePng, paste, type Rgba } from './png'
 import { finishImage } from './methods/pixel/finishImage'
 import { finishOn, sameFinish, type FinishSettings } from '../shared/finish'
 import { exportStageOf } from './stages/kinds'
-import { findMotions, sameSource } from './stages/motions'
+import { findMotions, sameSource, type MotionSettings } from './stages/motions'
 import { heldArmOf } from './stages/heldArm'
-import { StageStore, type VersionFile } from './stage'
+import { StageStore, type InputRef, type VersionFile } from './stage'
 import { body, changedCells } from './stages/pictures'
 import { withStageLock } from './stageLock'
 import { refuseHeld } from './migrationHold'
-import type { ExpectedExportVersions, ExportHistoryEntry, ExportPreviewExclusion } from '../shared/exportPreview'
+import type { ExpectedExportVersions, ExportHistoryEntry, ExportPreviewExclusion, ExportPreviewRow } from '../shared/exportPreview'
 import type { KindExportFields } from '../shared/kinds'
 import type { TilesetExportFields } from '../shared/tileKinds'
 
@@ -173,10 +173,14 @@ async function bundleBase(asset: AssetHandle, version: VersionFile<unknown>): Pr
   return base
 }
 
-type BundleMotion = Awaited<ReturnType<typeof findMotions>>[number] & {
-  source?: VersionFile<unknown>
-  olderSource?: boolean
+type SourceStatus = Pick<ExportPreviewRow, 'source' | 'latestSource' | 'olderSource'>
+
+type BundleMotion = Awaited<ReturnType<typeof findMotions>>[number] & SourceStatus & {
   exclusion?: ExportPreviewExclusion
+}
+
+function motionLayoutSettings({ request: { loop }, dir, of }: MotionSettings) {
+  return { loop, ...(dir && of && { of, dir }) }
 }
 
 /** The pixel writer and the send screen pick their stages through the same read-only path. */
@@ -189,8 +193,29 @@ async function selectPixelBundle(asset: AssetHandle, version: VersionFile<unknow
   const names = new Set([BASE_PICTURE, ...tagged.map(({ name }) => name)])
   const foldedNames = new Set([...names].map((name) => name.toLowerCase()))
   const motions: BundleMotion[] = []
-  const expectedVersions: ExpectedExportVersions = {}
-  if (directions) expectedVersions[directions.stageId] = directions.version
+  const stages: ExpectedExportVersions['stages'] = {}
+  if (directions) stages[directions.stageId] = directions.version
+  const latestByStage = new Map<string, VersionFile<unknown> | null>([[version.stageId, version]])
+  const latestOf = async (stageId: string) => {
+    if (!latestByStage.has(stageId)) latestByStage.set(stageId, await new StageStore(asset, stageId).latestVersion())
+    return latestByStage.get(stageId) ?? null
+  }
+  const ref = ({ stageId, version, documentHash }: VersionFile<unknown>): InputRef =>
+    ({ assetId: asset.meta.assetId, stageId, version, hash: documentHash })
+  const olderInput = async (used: VersionFile<unknown>, seen = new Set<string>()): Promise<SourceStatus | undefined> => {
+    const key = `${used.stageId}/${used.version}`
+    if (seen.has(key)) return
+    seen.add(key)
+    for (const input of used.inputs) {
+      if (input.assetId !== asset.meta.assetId || input.stageId === used.stageId) continue
+      const current = await latestOf(input.stageId)
+      if (!current) continue
+      if (!sameSource(input, ref(current))) return { source: input, latestSource: ref(current), olderSource: true }
+      const older = await olderInput(current, seen)
+      if (older) return older
+    }
+  }
+  const baseChange = await olderInput(version)
   const blockers = stale ? [stale] : []
   const found = (await findMotions(asset)).sort((a, b) => Number(!!a.settings.dir) - Number(!!b.settings.dir))
   for (const item of found) {
@@ -209,16 +234,29 @@ async function selectPixelBundle(asset: AssetHandle, version: VersionFile<unknow
       motions.push({ ...item, exclusion: { kind: 'missing-direction', reason: '함께 보낼 방향 그림이 없습니다.' } })
       continue
     }
-    const source = settings.plan.kind !== 'rig' ? baseSource : dir
-      ? await new StageStore<PixelDocument>(asset, directionPartsStage(dir)).latestVersion() ?? version : version
-    const olderSource = !sameSource(latest.inputs[0], { assetId: asset.meta.assetId, stageId: source.stageId, version: source.version, hash: source.documentHash })
+    const source = settings.plan.kind !== 'rig' ? await latestOf(baseSource.stageId) ?? baseSource
+      : dir ? await latestOf(directionPartsStage(dir)) ?? version : version
+    const direct = { source: latest.inputs[0], latestSource: ref(source), olderSource: !sameSource(latest.inputs[0], ref(source)) }
     if (foldedNames.has(name.toLowerCase())) blockers.push(`같은 이름의 동작이 있습니다: ${name}`)
     names.add(name)
     foldedNames.add(name.toLowerCase())
-    expectedVersions[stage.stageId] = latest.version
-    motions.push({ ...item, source, olderSource })
+    stages[stage.stageId] = latest.version
+    motions.push({ ...item, ...(direct.olderSource ? direct : await olderInput(latest) ?? direct) })
   }
-  return { doc, rigDoc, baseId, tagged, directions, motions, expectedVersions, blockers }
+  // W56b: without a weapon part the grip falls back to the hand of the 「들고 있는 팔」.
+  const rig = (rigDoc ?? doc).layers.find((layer): layer is RigPartLayer => layer.kind === 'rig-part')
+  const held = (await heldArmOf(asset, rig))?.arm ?? null
+  const finish = finishOn(asset.meta.finish) ? asset.meta.finish : null
+  const motionSettings = motions.filter(({ exclusion }) => !exclusion).map(({ stage, settings }) => [stage.stageId, {
+    name: settings.request.name, drawn: settings.picture === 'drawn', ...motionLayoutSettings(settings)
+  }])
+  const expectedVersions: ExpectedExportVersions = {
+    baseStageId: version.stageId, stages,
+    sources: Object.fromEntries([...latestByStage].filter(([id]) => id !== version.stageId)
+      .map(([id, source]) => [id, source?.version ?? null])),
+    settingsHash: hashJson({ finish, held, motions: Object.fromEntries(motionSettings) })
+  }
+  return { doc, rigDoc, baseId, tagged, directions, motions, expectedVersions, blockers, baseChange, held }
 }
 
 export async function selectExportPreview(asset: AssetHandle, version: VersionFile<unknown>) {
@@ -238,6 +276,14 @@ export async function readPublishedBundle(asset: AssetHandle): Promise<Published
   if (!(await exists(path))) return null
   const exportJson = await readJson(path) as ExportJson
   return { dir, exportJson, at: exportJson.exportedAt ?? (await stat(path)).mtime.toISOString() }
+}
+
+export async function publishedFile(published: PublishedBundle, path: string): Promise<Buffer> {
+  const name = path.normalize('NFC')
+  if (!Object.hasOwn(published.exportJson.files, name)) throw new Error('보낸 묶음에 파일 기록이 없습니다.')
+  const bytes = await readFile(join(published.dir, name))
+  if (sha256(bytes) !== published.exportJson.files[name]) throw new Error('보낸 묶음의 파일이 바뀌었습니다.')
+  return bytes
 }
 
 /** Each stage version can retain just one mark. A published pending note supersedes older marks of the same versions. */
@@ -279,19 +325,33 @@ export async function bundleHistory(asset: AssetHandle, published: PublishedBund
   return [...groups.values()].sort((a, b) => b.exportVersion - a.exportVersion)
 }
 
-function sameVersions(seen: ExpectedExportVersions, actual: ExpectedExportVersions): boolean {
+function sameVersions(seen: Record<string, number>, actual: Record<string, number>): boolean {
   return Object.keys(seen).length === Object.keys(actual).length &&
     Object.entries(actual).every(([id, version]) => Object.hasOwn(seen, id) && seen[id] === version)
 }
 
-export function samePublishedBundle(asset: AssetHandle, version: VersionFile<unknown>, selection: Awaited<ReturnType<typeof selectPixelBundle>>,
-  published: PublishedBundle | null, history: ExportHistoryEntry[]): number | null {
+export async function samePublishedBundle(asset: AssetHandle, version: VersionFile<unknown>, selection: Awaited<ReturnType<typeof selectPixelBundle>>,
+  published: PublishedBundle | null, history: ExportHistoryEntry[]): Promise<number | null> {
   if (!published) return null
   const { exportVersion, finish } = published.exportJson
   if (!sameFinish(finish, asset.meta.finish)) return null
-  const current = { ...selection.expectedVersions, [version.stageId]: version.version }
+  const current = { ...selection.expectedVersions.stages, [version.stageId]: version.version }
   const previous = history.find((item) => item.exportVersion === exportVersion)?.stages ?? []
-  return sameVersions(current, Object.fromEntries(previous.map(({ stageId, version }) => [stageId, version]))) ? exportVersion : null
+  if (!sameVersions(current, Object.fromEntries(previous.map(({ stageId, version }) => [stageId, version])))) return null
+  const motions = selection.motions.filter(({ exclusion }) => !exclusion)
+  if (!motions.length) return exportVersion
+  try {
+    const bytes = await publishedFile(published, 'asset.json')
+    const layout = asRecord(asRecord(JSON.parse(bytes.toString()), 'asset.json').motions, 'asset.json motions')
+    for (const { settings } of motions) {
+      const { loop, dir, of } = asRecord(layout[settings.request.name], 'asset.json motion')
+      const expected = motionLayoutSettings(settings)
+      if (loop !== expected.loop || dir !== expected.dir || of !== expected.of) return null
+    }
+    return exportVersion
+  } catch {
+    return null
+  }
 }
 
 export const alreadySent = (version: number, sent: number): string => `${version}판은 이미 게임에 보냈습니다 (${sent}번째 보냄).`
@@ -343,6 +403,10 @@ async function writeLocked(lib: Library, assetId: string, options: ExportOptions
   const asset = await openAsset(lib, assetId)
   const method = getMethod(asset.meta.method)
   const stage = new StageStore(asset, await exportStageOf(asset))
+  const expected = options?.expectedVersions
+  if (expected && expected.baseStageId !== stage.stageId) {
+    throw new Error('보내려던 사이 기준 그림 단계가 바뀌었습니다. 화면을 보고 다시 보내 주세요.')
+  }
   if (stage.stageId === PARTS) await finishPending(lib, asset, new StageStore(asset, method.exportStage).dir)
   await finishPending(lib, asset, stage.dir)
   const version = only === undefined ? await stage.latestVersion() : await stage.readVersion(only)
@@ -353,15 +417,13 @@ async function writeLocked(lib: Library, assetId: string, options: ExportOptions
   const exportKind = method.id === 'pixel' ? kindExporter(asset, options) : undefined
   const kindOut = exportKind && await exportKind(asset, version as VersionFile<PixelDocument>)
   const selection = !kindOut && method.id === 'pixel' ? await selectPixelBundle(asset, version, baseSource) : null
-  if (options?.expectedVersions !== undefined) {
-    if (!sameVersions(options.expectedVersions, selection?.expectedVersions ?? {})) {
-      throw new Error('보내려던 사이 방향이나 동작의 보낼 판이 바뀌었습니다. 화면을 보고 다시 보내 주세요.')
+  if (expected) {
+    if (!selection || hashJson(expected) !== hashJson(selection.expectedVersions)) {
+      throw new Error('보내려던 사이 보낼 판, 기준 판 또는 설정이 바뀌었습니다. 화면을 보고 다시 보내 주세요.')
     }
-    if (selection) {
-      const published = await readPublishedBundle(asset)
-      const sent = samePublishedBundle(asset, version, selection, published, await bundleHistory(asset, published))
-      if (sent !== null) throw new Error(alreadySent(version.version, sent))
-    }
+    const published = await readPublishedBundle(asset)
+    const sent = await samePublishedBundle(asset, version, selection, published, await bundleHistory(asset, published))
+    if (sent !== null) throw new Error(alreadySent(version.version, sent))
   }
   if (selection?.blockers.length) throw new Error(selection.blockers[0])
   const out = kindOut ?? await method.exportFiles(baseSource.document, ctx, asset.meta)
@@ -376,7 +438,7 @@ async function writeLocked(lib: Library, assetId: string, options: ExportOptions
   if (directions) motionVersions[DIRECTIONS_STAGE] = { version: directions.version, documentHash: directions.documentHash }
   const olderSourceMotions: string[] = []
   if (selection) {
-    const { doc, tagged, baseId } = selection
+    const { doc, tagged, baseId, held } = selection
     const layout = asRecord(out.assetJson.motions, 'asset.json motions')
     if (rigDoc) {
       const base = asRecord(layout[BASE_PICTURE], 'asset.json motion')
@@ -386,9 +448,6 @@ async function writeLocked(lib: Library, assetId: string, options: ExportOptions
       motions[name] = { motionId: motionIdFor(asset.meta, name), cutIds: name === BASE_PICTURE ? [baseId] : frames.map(({ id }) => id) }
     }
     motions[BASE_PICTURE] ??= { motionId: motionIdFor(asset.meta, BASE_PICTURE), cutIds: [baseId] }
-    // W56b: without a weapon part the grip falls back to the hand of the 「들고 있는 팔」.
-    const rigOf = (d: PixelDocument) => d.layers.find((l): l is RigPartLayer => l.kind === 'rig-part')
-    const held = (await heldArmOf(asset, rigOf(rigDoc ?? doc)))?.arm ?? null
     for (const [name, { cutIds }] of Object.entries(motions)) {
       const picture = name === BASE_PICTURE && rigDoc ? rigDoc : doc
       const fields = asRecord(layout[name], 'asset.json motion')
@@ -398,7 +457,7 @@ async function writeLocked(lib: Library, assetId: string, options: ExportOptions
     }
     for (const { stage, settings, latest, exclusion, olderSource } of selection.motions) {
       if (!latest || exclusion) continue
-      const { name, loop } = settings.request
+      const { name } = settings.request
       if (olderSource) olderSourceMotions.push(name)
       const { document } = latest
       const sheet = blankImage(document.width * document.frames.length, document.height)
@@ -410,9 +469,9 @@ async function writeLocked(lib: Library, assetId: string, options: ExportOptions
       layout[name] = {
         ...await exportRigFields(document, cutIds, asset.blobs, held, settings.picture === 'drawn'),
         frameWidth: document.width, frameHeight: document.height,
-        frameCount: document.frames.length, durations: document.frames.map(({ durationMs }) => durationMs), loop,
+        frameCount: document.frames.length, durations: document.frames.map(({ durationMs }) => durationMs),
         // M10f (design 10): the game picks this sheet for `of` when the character faces `dir`.
-        ...(settings.dir && settings.of && { of: settings.of, dir: settings.dir })
+        ...motionLayoutSettings(settings)
       }
       motions[name] = { motionId: asset.meta.motions[name], cutIds }
       motionVersions[stage.stageId] = { version: latest.version, documentHash: latest.documentHash }

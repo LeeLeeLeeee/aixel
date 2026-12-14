@@ -1,4 +1,4 @@
-import { readFile, stat } from 'node:fs/promises'
+import { stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { sameFinish } from '../shared/finish'
 import { EFFECT_VALUES_METHOD } from '../shared/effects/editor'
@@ -6,12 +6,11 @@ import type { AssetGameInfo } from '../shared/api'
 import { roomCompatibilityWarning } from '../shared/profileCompatibility'
 import { openAsset, type AssetHandle } from './asset'
 import {
-  alreadySent, bundleDirections, bundleHistory, pendingExport, publishedVersion, readPublishedBundle, samePublishedBundle,
+  alreadySent, bundleDirections, bundleHistory, pendingExport, publishedFile, publishedVersion, readPublishedBundle, samePublishedBundle,
   selectExportPreview, writeExportBundle, type ExportOptions, type PublishedBundle
 } from './exportBundle'
 import { sentFinish } from './exportFinish'
 import { exportRigFields } from './exportRig'
-import { sha256 } from './hash'
 import { asInt, asRecord } from './json'
 import { exists, readJson } from './fsx'
 import { bakeLayeredProp } from './layeredBake'
@@ -150,14 +149,6 @@ async function currentCut(asset: AssetHandle, row: ExportPreviewRow, cut: Previe
   return cut.flip ? flipPicture(finished) : finished
 }
 
-async function publishedFile(published: PublishedBundle, path: string): Promise<Buffer> {
-  const name = path.normalize('NFC')
-  if (!Object.hasOwn(published.exportJson.files, name)) throw new Error('보낸 묶음에 파일 기록이 없습니다.')
-  const bytes = await readFile(join(published.dir, name))
-  if (sha256(bytes) !== published.exportJson.files[name]) throw new Error('보낸 묶음의 파일이 바뀌었습니다.')
-  return bytes
-}
-
 function priorDirection(layout: PublishedLayout | null, direction: Direction) {
   const set = layout?.directions
   if (!set) return null
@@ -222,13 +213,13 @@ async function compareCut(asset: AssetHandle, row: ExportPreviewRow, cut: Previe
 
 async function previewRows(asset: AssetHandle, version: VersionFile<unknown>, selection: Awaited<ReturnType<typeof selectExportPreview>>,
   published: PublishedBundle | null, last: ExportHistoryEntry['stages'], blockers: string[]): Promise<ExportPreviewRow[]> {
-  const { baseId, doc, rigDoc, directions, tagged, motions } = selection
+  const { baseId, doc, rigDoc, directions, tagged, motions, baseChange } = selection
   const rows: { row: ExportPreviewRow; cut?: PreviewCut }[] = []
   const set = directions?.document.directions
   const base = { doc: rigDoc ?? doc, frameId: baseId }
   rows.push({ row: {
     id: 'base', stageId: version.stageId, version: version.version, name: BASE_PICTURE, label: '기준 그림',
-    kind: 'base', frameCount: 1, direction: set?.base
+    kind: 'base', frameCount: 1, direction: set?.base, ...baseChange
   }, cut: base })
   if (directions && set) {
     for (const direction of DIRECTION_SETS[set.set].allowed) {
@@ -249,14 +240,13 @@ async function previewRows(asset: AssetHandle, version: VersionFile<unknown>, se
       id: `tag:${name}`, stageId: version.stageId, version: version.version, name, label: name, kind: 'motion', frameCount: frames.length
     }, cut: { doc, frameId: frames[0].id } })
   }
-  for (const { stage, settings, latest, exclusion, olderSource, source } of motions) {
+  for (const { stage, settings, latest, exclusion, olderSource, source, latestSource } of motions) {
     const { name } = settings.request
     const { dir, of } = settings
     rows.push({ row: {
       id: stage.stageId, stageId: stage.stageId, kind: 'motion', name,
       label: dir && of ? `${of} · ${DIRECTION_WORDS[dir]}` : name, direction: dir, version: latest?.version ?? null,
-      frameCount: latest?.document.frames.length ?? 0, exclusion, olderSource, source: latest?.inputs[0],
-      latestSource: source && { stageId: source.stageId, version: source.version }
+      frameCount: latest?.document.frames.length ?? 0, exclusion, olderSource, source: source ?? latest?.inputs[0], latestSource
     }, cut: latest && !exclusion ? { doc: latest.document, frameId: latest.document.frames[0].id, hiddenRig: settings.picture === 'drawn' } : undefined })
   }
   const layout = published ? await publishedFile(published, 'asset.json').then((bytes) => JSON.parse(bytes.toString()) as PublishedLayout).catch(() => null) : null
@@ -285,7 +275,7 @@ export async function readExportPreview(lib: Library, assetId: string): Promise<
     const lastExport = published ? { exportVersion: published.exportJson.exportVersion, at: published.at } : null
     const overview = {
       baseStageId, baseVersion: version?.version ?? null, lastExport, history, historyNote: HISTORY_NOTE,
-      rows: [], expectedVersions: {}, olderSourceMotions: []
+      rows: [], expectedVersions: { baseStageId, stages: {}, sources: {}, settingsHash: '' }, olderSourceMotions: []
     }
     if (!version) return { ...overview, blockers: [NO_BASE] }
     let selection
@@ -295,11 +285,11 @@ export async function readExportPreview(lib: Library, assetId: string): Promise<
       return { ...overview, blockers: [error instanceof Error ? error.message : String(error)] }
     }
     const { blockers, expectedVersions } = selection
-    const sent = samePublishedBundle(asset, version, selection, published, history)
+    const sent = await samePublishedBundle(asset, version, selection, published, history)
     if (sent !== null) blockers.push(alreadySent(version.version, sent))
     const last = history.find((entry) => entry.exportVersion === lastExport?.exportVersion)?.stages ?? []
     const rows = await previewRows(asset, version, selection, published, last, blockers)
-    const olderSourceMotions = rows.filter(({ olderSource }) => olderSource).map(({ name }) => name)
+    const olderSourceMotions = rows.filter(({ kind, olderSource }) => kind === 'motion' && olderSource).map(({ name }) => name)
     return { ...overview, rows, blockers, expectedVersions, olderSourceMotions }
   }))
 }

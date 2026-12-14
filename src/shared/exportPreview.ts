@@ -1,7 +1,12 @@
 import type { Direction } from './rig'
 
-/** Confirmed direction and motion stage versions included in the send. The base version is checked separately. */
-export type ExpectedExportVersions = Record<string, number>
+/** The send selection and the versions used to decide its warnings. The base number is passed separately. */
+export interface ExpectedExportVersions {
+  baseStageId: string
+  stages: Record<string, number>
+  sources: Record<string, number | null>
+  settingsHash: string
+}
 
 export type ExportPreviewExclusion = {
   kind: 'unconfirmed' | 'missing-original' | 'missing-direction'

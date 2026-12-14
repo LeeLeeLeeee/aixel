@@ -154,7 +154,7 @@ export const SENT_NEXT = '게임에 넣으려면 game-workbench에서 「aixel�
 export interface CharacterSendRequest {
   version: number
   gameId: string | null
-  /** The direction and motion stages the person saw, by stage ID. */
+  /** The bundle selection and settings returned by the preview. */
   expectedVersions: ExpectedExportVersions
 }
 
