@@ -74,7 +74,7 @@ export type PoseRecutDecision = { kind: 'keep' | 'fresh' | 'cancel'; sourceHash:
 export type PoseRecutAsk =
   | { kind: 'choice'; sourceHash: string; hidden: number | null }
   | { kind: 'conflict'; sourceHash: string; unkept: number | null; unkeptPoints: number; unkeptMoves: number;
-      unkeptFx: number; previousPreview: string | null; cutPreview: string | null }
+      unkeptFx: number; previousPreview: string | null; cutPreview: string | null; discardHidden?: true }
 
 export interface PoseHiddenPart {
   id: string

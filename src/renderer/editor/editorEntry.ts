@@ -12,6 +12,7 @@ export interface EditorStart {
   partId?: string
   guideGroupId?: string
   guideProblemCells?: GuideProblem['cells']
+  retryGuideCut?: true
   tool?: RigTool | 'pencil'
   showHidden?: boolean
   frameId?: string

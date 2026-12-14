@@ -143,7 +143,7 @@ export function Editor({
   returnLabel?: string
   start?: EditorStart
 }): React.JSX.Element {
-  const { issueCell, frameId, partId: initialPartId, guideGroupId, guideProblemCells, tool: initialTool, showHidden: initialShowHidden } = start ?? {}
+  const { issueCell, frameId, partId: initialPartId, guideGroupId, guideProblemCells, retryGuideCut, tool: initialTool, showHidden: initialShowHidden } = start ?? {}
   const [view, setView] = useState<EditorView | null>(null)
   const [openError, setOpenError] = useState<string | null>(null)
   const [note, setNote] = useState<Note | null>(null)
@@ -388,7 +388,7 @@ export function Editor({
     void queue.current.then(() => {
       if (!onStage) return
       if (!recut) onStage()
-      else if (guidesChangedRef.current) onStage({ recutGuides: true })
+      else if (guidesChangedRef.current || retryGuideCut) onStage({ recutGuides: true })
     })
   }
   const rigLayers = rig?.stage === 'parts' || rig?.stage === 'motion'
@@ -1158,7 +1158,7 @@ export function Editor({
             <span className="ed-state ed-state-short">{view.stateText}</span>
             <span className="ed-state ed-guide-state" role="status">{guidesChanged ? '울타리 바뀜' : rig.appliedGuideHash ? '울타리 적용됨' : ''}</span>
             {guideProblemCells?.length ? <span className="ed-state ed-state-short" role="status">받을 부위 없는 픽셀 {guideProblemCells.length}</span> : null}
-            {guidesChanged ? <button type="button" className="ed-commit" onClick={() => returnFromGuides(true)}>돌아가서 다시 자르기</button> : null}
+            {guidesChanged || retryGuideCut ? <button type="button" className="ed-commit" onClick={() => returnFromGuides(true)}>돌아가서 다시 자르기</button> : null}
             <button type="button" className="ed-commit ed-commit-quiet" onClick={() => returnFromGuides()}>{returnLabel}</button>
           </>
         ) : onStage ? (

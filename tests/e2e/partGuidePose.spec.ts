@@ -97,9 +97,17 @@ test('G6 · 녹 병정 울타리 자르기를 취소하고 편집기에서 돌�
     const hold = join(f.dir, 'hold-cut')
     const started = join(f.dir, 'cut-started')
     const fail = join(f.dir, 'fail-cut')
+    const problems = join(f.dir, 'cut-problems.json')
     await writeFile(wrapper, [
       `#!${pythonPath}`,
-      'import os, pathlib, sys, time',
+      'import json, os, pathlib, sys, time',
+      `if len(sys.argv) > 4 and sys.argv[-2] == 'recut' and pathlib.Path(${JSON.stringify(problems)}).exists():`,
+      '    folder = pathlib.Path(sys.argv[-1])',
+      '    request = json.loads((folder / "in.json").read_text())',
+      `    problems = json.loads(pathlib.Path(${JSON.stringify(problems)}).read_text())`,
+      '    (folder / "out").mkdir(exist_ok=True)',
+      '    (folder / "out" / "result.json").write_text(json.dumps(dict(ok=False, sourceHash=request["sourceHash"], guide_problems=problems)))',
+      '    sys.exit(1)',
       `if len(sys.argv) > 4 and sys.argv[-2] == 'recut' and pathlib.Path(${JSON.stringify(hold)}).exists():`,
       `    pathlib.Path(${JSON.stringify(started)}).write_text(str(os.getpid()))`,
       '    time.sleep(45)',
@@ -241,9 +249,15 @@ test('G6 · 녹 병정 울타리 자르기를 취소하고 편집기에서 돌�
         await mock.show({ guidesChanged: true, guideStatus: '울타리 바뀜', guideAction: '울타리로 다시 자르기', ...patch })
         await returnNormally.click()
       }
+      const noOwnerProblem = { kind: 'no-owner', group: '', cells: [[cells[0].x, cells[0].y]] }
       await test.step('멈춤 안내는 울타리 고치기 옆에 있고 다시 자르기 제목을 가린다', async () => {
-        await returnWith({ guideStatus: '멈춤', guideAction: '울타리 고치기',
-          guideProblems: [{ kind: 'no-owner', group: '', cells: [[cells[0].x, cells[0].y]] }] })
+        await button(page, '울타리 그리기').click()
+        await panel.getByRole('button', { name: '1 · 사각형' }).click()
+        await panel.getByRole('button', { name: '너비 늘리기' }).click()
+        await writeFile(problems, JSON.stringify([noOwnerProblem]))
+        await button(page, '돌아가서 다시 자르기').click()
+        await expect.poll(async () => (await readPose())?.guideStatus, { timeout: 60_000 }).toBe('멈춤')
+        await rm(problems)
         const fix = action('울타리 고치기')
         const stopNotice = task.getByText('멈춤 · 받을 부위 없는 픽셀 1', { exact: true })
         await expect(stopNotice).toBeVisible()
@@ -275,8 +289,30 @@ test('G6 · 녹 병정 울타리 자르기를 취소하고 편집기에서 돌�
         await expect.soft(editorNotice).toBeVisible({ timeout: 1_000 })
         await expect.soft(editorMark).toHaveAttribute('d', posePath!, { timeout: 1_000 })
 
+        await returnNormally.click()
+        await expect.poll(async () => (await readPose())?.guideProblems).toEqual([noOwnerProblem])
+        await expect(task.getByText('멈춤 · 받을 부위 없는 픽셀 1', { exact: true })).toBeVisible()
+        await expect(poseMark).toHaveAttribute('d', posePath!)
+        await fix.click()
+        await expect(editorNotice).toBeVisible()
+        await expect(editorMark).toHaveAttribute('d', posePath!)
+        // The previous edit restored the applied width. The stopped draft can still be recut.
+        await expect(button(page, '돌아가서 다시 자르기')).toBeVisible()
+        const deleteFence = panel.getByRole('button', { name: '머리 울타리 지우기' })
+        await deleteFence.click()
+        await expect(deleteFence).toHaveCount(0)
+        await returnNormally.click()
+        await expect.poll(async () => (await readPose())?.guides).toBeUndefined()
+        await expect(task.getByText('멈춤 · 받을 부위 없는 픽셀 1', { exact: true })).toBeVisible()
+        await expect(page.getByRole('group', { name: '보이는 것' }).getByRole('button', { name: /^울타리 ·/ })).toHaveCount(0)
+        await expect(poseMark).toHaveAttribute('d', posePath!, { timeout: 3_000 })
+        await button(page, '울타리 그리기').click()
+        await expect(editorNotice).toBeVisible()
+        await expect(editorMark).toHaveAttribute('d', posePath!)
+        await button(page, '되돌리기').click()
+        await panel.getByRole('button', { name: '머리 · 도형 1' }).click()
+        await panel.getByRole('button', { name: '1 · 사각형' }).click()
         await panel.getByRole('button', { name: '도형 지우기' }).click()
-        await mock.show({})
         await button(page, '돌아가서 다시 자르기').click()
         await expect(task.getByText('멈춤 · 머리 울타리 · 비어 있음', { exact: true })).toBeVisible({ timeout: 60_000 })
         await expect(page.locator('.pose-guide-cells')).toHaveCount(0)
@@ -361,7 +397,7 @@ test('walkfix · 옛 규칙 안내와 보내기·동작 단추가 1440×900에�
       await expect(action('새 규칙으로 다시 자르기')).toBeVisible()
       const text = task.getByText(/확정한 판/)
       await expect(text).toBeVisible()
-      await expect.soft(text).toHaveText('확정한 판 유지 · 「새로 자르기」는 못 옮긴 손수정만 버림')
+      await expect.soft(text).toHaveText('확정한 판 유지 · 「새로 자르기」는 가려진 칠이나 못 옮긴 편집을 버림')
       const lineCount = await text.evaluate((el) => {
         const range = document.createRange()
         range.selectNodeContents(el)
