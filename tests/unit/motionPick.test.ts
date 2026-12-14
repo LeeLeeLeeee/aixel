@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { openAsset } from '../../src/core/asset'
 import { actBodyPlan, openBodyPlan, startBodyPlan } from '../../src/core/bodyPlanLibrary'
 import { openLibrary, type Library } from '../../src/core/library'
-import { actLibraryDoc, addLibraryMotion, libraryVersions, listMannequinLibrary, openLibraryDoc } from '../../src/core/mannequinLibrary'
+import { actLibraryDoc, addLibraryMotion, libraryVersions, listMannequinLibrary, openLibraryDoc, startMotion } from '../../src/core/mannequinLibrary'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { StageStore } from '../../src/core/stage'
 import { createCharacter, PARTS } from '../../src/core/stages/character'
@@ -194,6 +194,26 @@ describe.skipIf(!pythonPath)('W75 몸에 맞는 기본 동작', () => {
     expect(await templateMade(asset, { motionId: first.job.motion.id, version: first.job.motion.version })).toBe(true)
     expect((await findMotions(await openAsset(lib, assetId))).map(({ settings }) => settings.model?.motionId))
       .toEqual([first.job.motion.id, first.job.motion.id])
+  }, 600_000)
+
+  it('같은 굴러가기는 한 번만 보이고 같은 이름으로 손질한 판은 따로 고를 수 있다', async () => {
+    const { lib, ids: assetId } = await copyVehicle()
+    const asset = await openAsset(lib, assetId)
+    const roll = (await pickInfo(asset))!.defaults![0]
+    const id = await startMotion(lib, roll.id)
+    const { hash, document } = await openLibraryDoc(lib, 'motion', id)
+    if (document.kind !== 'motion') throw new Error('라이브러리 동작이 없습니다')
+    await actLibraryDoc(lib, 'motion', id, { type: 'confirm', hash })
+    const same = (await pickInfo(asset))!
+    expect(same.defaults).toEqual([roll])
+    expect(same.options).toEqual([])
+
+    const slower = { ...document, cuts: document.cuts.map((cut) => ({ ...cut, ms: cut.ms + 20 })) }
+    const edited = await actLibraryDoc(lib, 'motion', id, { type: 'edit', hash, reason: '느리게', document: slower })
+    await actLibraryDoc(lib, 'motion', id, { type: 'confirm', hash: edited.hash })
+    const changed = (await pickInfo(asset))!
+    expect(changed.defaults).toEqual([roll])
+    expect(changed.options).toMatchObject([{ id, name: roll.doc.name, version: 2, totalMs: 720 }])
   }, 600_000)
 
   it('라이브러리에서 2판을 확정한 뒤에도 원래 기본 동작과 같은 1판을 쓴다', async () => {

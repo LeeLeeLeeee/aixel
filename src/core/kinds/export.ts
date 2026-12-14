@@ -17,7 +17,7 @@ import type { TileKindEntry } from './tileRegistry'
 import { readKindRequest, readTileRequest } from '../stages/kinds'
 import { checkEffect, insidePoint } from './effectChecks'
 import { propFinishBeforeCanvasChange } from './propCanvas'
-import { isM6aKind, KIND_STAGES, type KindEntry } from './registry'
+import type { KindEntry } from './registry'
 
 type Files = MethodExport['files']
 
@@ -150,12 +150,6 @@ async function exportEffect(asset: AssetHandle, { document: doc }: VersionFile<P
   return bundle(doc, 'effect', [{ path: names.sheet, bytes: encodePng(sheet) }, json(names.json, value)], {}, frames.length === 1)
 }
 
-const KIND_EXPORTS: Readonly<Record<M6aKind, KindEntry>> = {
-  item: { ...KIND_STAGES.item, exportFiles: exportItem },
-  prop: { ...KIND_STAGES.prop, exportFiles: exportProp },
-  effect: { ...KIND_STAGES.effect, exportFiles: (asset, version) => exportEffect(asset, version) }
-}
-
 function tileExporter(options: { resourceRoot?: string; pythonPath?: string }): TileKindEntry['exportFiles'] {
   return async (asset, version) => {
     const request = await readTileRequest(asset)
@@ -169,8 +163,9 @@ function tileExporter(options: { resourceRoot?: string; pythonPath?: string }): 
 }
 
 export function kindExporter(asset: AssetHandle, options: { resourceRoot?: string; pythonPath?: string; exportGameId?: string | null } = {}): KindEntry['exportFiles'] | TileKindEntry['exportFiles'] | null {
-  if (asset.meta.method === 'pixel' && isTileKind(asset.meta.kind)) return tileExporter(options)
-  if (asset.meta.method === 'pixel' && asset.meta.kind === 'prop') return (asset, version) => exportProp(asset, version, options.exportGameId)
-  if (asset.meta.method === 'pixel' && asset.meta.kind === 'effect') return (asset, version) => exportEffect(asset, version, options.exportGameId)
-  return asset.meta.method === 'pixel' && isM6aKind(asset.meta.kind) ? KIND_EXPORTS[asset.meta.kind].exportFiles : null
+  if (asset.meta.method !== 'pixel') return null
+  if (isTileKind(asset.meta.kind)) return tileExporter(options)
+  if (asset.meta.kind === 'prop') return (asset, version) => exportProp(asset, version, options.exportGameId)
+  if (asset.meta.kind === 'effect') return (asset, version) => exportEffect(asset, version, options.exportGameId)
+  return asset.meta.kind === 'item' ? exportItem : null
 }

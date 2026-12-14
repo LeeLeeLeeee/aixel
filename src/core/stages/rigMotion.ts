@@ -2,6 +2,8 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { RIG_PLAN_FAILURE, type MotionPlan, type RigMotionIssue } from '../../shared/motions'
+import { assetBodyTemplate, bodySlides, motionBodyNames } from '../../shared/bodyWords'
+import { chainLabel, partLabel } from '../../shared/partNames'
 import type { RigMotionPlan, RigPose } from '../../shared/rig'
 import type { RigBuilder } from '../ai/rigTools'
 import { outlineRule, type AssetHandle } from '../asset'
@@ -158,7 +160,16 @@ async function readRigMotionReport(result: Awaited<ReturnType<typeof runRigPytho
 }
 
 function checkArgs(input: RigMotionBuild) {
-  return { skip: input.skip ?? [], notices: [...(input.notices ?? [])] }
+  const args = { skip: input.skip ?? [], notices: [...(input.notices ?? [])] }
+  const template = assetBodyTemplate(input.asset.meta)
+  const labels = motionBodyNames(template)
+  if (!labels) return args
+  const layer = findRigLayer(input.document) ?? findRigLayer(input.setup)
+  const parts = (layer?.parts ?? []).map(({ id }) => [id, partLabel(id, labels)] as const)
+  const bones = (layer?.skeleton?.bones ?? []).map(({ id, partId }) => [id, labels[id] ?? labels[partId] ?? partLabel(id)] as const)
+  const chains = Object.entries(layer?.skeleton?.ik ?? {}).map(([id, { bones }]) =>
+    [id, chainLabel(id, bones.map((bone) => partLabel(bone, labels)))] as const)
+  return { ...args, checkBody: { names: { ...Object.fromEntries([...parts, ...bones, ...chains]), ...labels }, slides: bodySlides(template) } }
 }
 
 export async function planRigMotion(input: RigMotionBuild, folder: string, options: PythonOptions) {

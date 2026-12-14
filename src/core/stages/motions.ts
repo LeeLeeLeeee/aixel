@@ -1,5 +1,7 @@
 import { readdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { assetBodyTemplate, bodySlides, motionBodyNames, motionPartText } from '../../shared/bodyWords'
+import type { MannequinTemplate } from '../../shared/mannequin'
 import { assetBodyPlan } from '../../shared/bodyPlan'
 import { checkIsOff, checkKeyOf } from '../../shared/checkSettings'
 import { isMotionStage, isPictureRigIssue, MOTION_REVIEW_CHECK, reviewNoWords, type ModelSource, type MotionKind, type MotionList, type MotionMeasurement, type MotionPicture, type MotionPlan, type MotionRequest, type MotionView, type PoseOverride, type PoseReview, type RigMotionIssue } from '../../shared/motions'
@@ -253,12 +255,14 @@ export async function openMotion(target: StageTarget, off?: readonly string[], o
     }
   })) : []
   const newer = settings.model ? await modelUpdate(asset, settings.model) : null
+  const template = settings.model ? assetBodyTemplate(asset.meta) : null
+  const names = motionBodyNames(template)
   const model = settings.model && {
     motionId: settings.model.motionId, version: settings.model.version,
     latest: newer && { name: newer.name, version: newer.latest },
-    notes: modelMotionNotes(settings.model),
-    cutNotes: settings.model.cutIds.map((id) => settings.model!.cutNotes[id] ?? []),
-    blocks: settings.model.blocks ?? [],
+    notes: modelMotionNotes(settings.model, template),
+    cutNotes: settings.model.cutIds.map((id) => (settings.model!.cutNotes[id] ?? []).map((note) => motionPartText(note, names))),
+    blocks: (settings.model.blocks ?? []).map((note) => motionPartText(note, names)),
     shapes: await shortView(asset, settings, draft?.document ?? null).catch(() => []),
     conflicts: newer && draft ? await pendingHandConflicts(asset, settings.model, draft.document, newer.latest, drawnRecord).catch(() => []) : [],
     template: await templateMade(asset, settings.model)
@@ -321,10 +325,12 @@ export async function openMotion(target: StageTarget, off?: readonly string[], o
   }
 }
 
-export function modelMotionNotes(model: ModelSource): string[] {
+export function modelMotionNotes(model: ModelSource, template: MannequinTemplate | null = null): string[] {
+  const slides = bodySlides(template)
+  const names = motionBodyNames(template)
   // Earlier motion.json files saved just the first sentence of this notice.
-  return model.notes.map((note) => /^모형에 없는 뼈 \d+개\(.+\)는 기준 각도로 두고 부모를 따릅니다$/.test(note)
-    ? `${note}. ${UNMAPPED_BONES_GUIDE}` : note)
+  return model.notes.filter((note) => !(slides && note.startsWith('모형의 디딘 발은 컷마다 '))).map((note) => /^모형에 없는 뼈 \d+개\(.+\)는 기준 각도로 두고 부모를 따릅니다$/.test(note)
+    ? `${motionPartText(note, names)}. ${UNMAPPED_BONES_GUIDE}` : motionPartText(note, names))
 }
 
 async function poseRejectedView(stage: StageStore<PixelDocument>, settings: MotionSettings, draft: DraftFile<PixelDocument> | null): Promise<MotionView['poseRejected']> {
@@ -482,9 +488,14 @@ export async function readRigMotionChecks(stage: StageStore<PixelDocument>, docu
     file = rigCheckPath(stage, document, source, true)
     if (!await exists(file)) return undefined
   }
-  const { failures, skipped } = await readJson(file).then((saved) => Array.isArray(saved)
-    ? { failures: saved as (RigMotionIssue | string)[], skipped: [] }
-    : saved as { failures: RigMotionIssue[]; skipped: SkippedCheck[] })
+  const { failures, skipped, weightIncludesSlide } = await readJson(file).then((saved) => Array.isArray(saved)
+    ? { failures: saved as (RigMotionIssue | string)[], skipped: [], weightIncludesSlide: false }
+    : saved as { failures: RigMotionIssue[]; skipped: SkippedCheck[]; weightIncludesSlide?: boolean })
+  const template = assetBodyTemplate(stage.asset.meta)
+  const names = motionBodyNames(template)
+  const slides = bodySlides(template)
+  // Old weight results may have ignored the sliding parts holding up the body.
+  const oldSlidingWeight = slides && !weightIncludesSlide
   const checksOff = off ?? await readCheckSettings(stage.asset)
   const trial = checkTrial()
   const isOff = (entry: Pick<SkippedCheck, 'id' | 'level'>) => {
@@ -499,10 +510,14 @@ export async function readRigMotionChecks(stage: StageStore<PixelDocument>, docu
     const { rule, cell, text, notice } = issue
     if (!outline && (rule ? rule === 'outline' : cell || /^\d+번: 외곽선 기준 /.test(text))) return false
     const origin = issue.check ?? (isPictureRigIssue(issue) ? 'drawn' : 'plan')
+    if (origin === 'plan' && slides && rule === 'swap') return false
+    if (origin === 'plan' && oldSlidingWeight && (rule === 'weight' ||
+      (!rule && /^\d+번(?:\(마지막\))?: 몸의 중심\([^)]*열\)이 디딘 곳\(/.test(text)))) return false
     const id = `${origin}.${rule ?? (cell ? 'outline' : '')}`
     return !isOff({ id, level: notice ? 'notice' : 'block' })
   })
   for (const entry of skipped) {
+    if ((oldSlidingWeight && entry.id === 'plan.weight') || (slides && entry.id === 'plan.swap')) continue
     if ((!outline && entry.id === 'drawn.outline') || isOff(entry)) continue
     visible.push({
       text: `${entry.label} 검사가 꺼져 있을 때 실행했습니다. 다시 검토해 주세요.`,
@@ -510,16 +525,27 @@ export async function readRigMotionChecks(stage: StageStore<PixelDocument>, docu
       ...(entry.level === 'notice' && { notice: true })
     })
   }
-  return visible
+  return names ? visible.map((issue) => ({
+    ...issue,
+    text: motionPartText(issue.text, names)
+      .replace('일부(팔꿈치·주먹)', '부위의 일부')
+      .replace('팔다리·끝(주먹·손·발)', '부위와 부위 끝')
+      .replaceAll('끝(주먹·손·발)', '부위 끝')
+      .replace('팔이 몸 뒤로 돌아가는 것처럼 의도한 것인지', '부위가 몸 뒤로 돌아가도록 그린 것인지')
+      .replaceAll('팔다리가', '부위가')
+  })) : visible
 }
 
 export async function recordRigMotionChecks(stage: StageStore<PixelDocument>, document: PixelDocument, source: InputRef, failures: RigMotionIssue[], skipped: SkippedCheck[] = []): Promise<void> {
-  await writeJsonAtomic(rigCheckPath(stage, document, source), skipped.length ? { failures, skipped } : failures)
+  await writeJsonAtomic(rigCheckPath(stage, document, source), { failures, skipped, weightIncludesSlide: true })
 }
 
 export async function readMotionReview(stage: StageStore<PixelDocument>, hash: string, source: InputRef): Promise<MotionView['review']> {
   const path = reviewPath(stage, reviewKey(hash, source))
-  return await exists(path) ? await readJson(path) as MotionView['review'] : null
+  if (!await exists(path)) return null
+  const review = await readJson(path) as MotionView['review']
+  const names = motionBodyNames(assetBodyTemplate(stage.asset.meta))
+  return review && names ? { ...review, report: motionPartText(review.report, names) } : review
 }
 
 export async function recordMotionReview(stage: StageStore<PixelDocument>, hash: string, source: InputRef, tool: MotionTool, report: string, measurements: MotionMeasurement[]): Promise<void> {

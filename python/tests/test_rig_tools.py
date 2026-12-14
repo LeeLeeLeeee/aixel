@@ -496,6 +496,36 @@ class RigToolsTest(unittest.TestCase):
                 run_rig(self, self.root, "plan")
                 self.assertEqual(set(self.read("out/check.json")["failRules"]) & {"contact", "weight"}, expected)
 
+    def test_weight_counts_sliding_contacts_only_on_the_floor(self):
+        for raised_first, raised_next, unsupported in [(False, False, False), (True, False, False), (True, True, True)]:
+            with self.subTest(raised_first=raised_first, raised_next=raised_next):
+                self.write("poses.json", {"tag": "motion", "support": ["hand"], "slide": ["torso"], "poses": [
+                    {"frame": 1, "ms": 75, "move": {"torso": [0, -int(raised_first)], "hand": [1, 2 + int(raised_first)]}},
+                    {"frame": 2, "ms": 75, "move": {"torso": [0, -int(raised_next)], "hand": [3, 2 + int(raised_next)]}},
+                ]})
+                run_rig(self, self.root, "plan")
+                report = self.read("out/check.json")
+                self.assertIn("contact", report["failRules"])
+                self.assertEqual("weight" in report["failRules"], unsupported)
+
+    def test_weight_checks_the_balance_of_a_body_with_only_sliding_contacts(self):
+        self.write("poses.json", {"tag": "motion", "slide": ["hand"], "support": ["hand"], "poses": [
+            {"frame": 1, "ms": 75, "move": {"hand": [1, 2]}},
+            {"frame": 2, "ms": 75, "move": {"hand": [3, 2]}},
+        ]})
+        run_rig(self, self.root, "plan", checkBody={"names": {"hand": "배"}, "slides": True})
+        self.assertEqual(set(self.read("out/check.json")["failRules"]) & {"contact", "weight"}, {"weight"})
+
+    def test_sliding_body_uses_part_labels_and_keeps_its_planted_contact_check(self):
+        self.write("poses.json", {"tag": "motion", "support": ["hand"], "slide": ["torso"], "poses": [
+            {"frame": 1, "ms": 75, "move": {"hand": [1, 2]}},
+            {"frame": 2, "ms": 75, "move": {"hand": [3, 2]}},
+        ]})
+        run_rig(self, self.root, "plan", checkBody={"names": {"hand": "앞 지느러미", "torso": "몸통"}, "slides": True})
+        report = self.read("out/check.json")
+        self.assertNotIn("weight", report["failRules"])
+        self.assertTrue(any("앞 지느러미" in entry["text"] for entry in report["failures"] if entry["rule"] == "contact"))
+
 
 class RebuildShapeTest(unittest.TestCase):
     """흠 24: rebuilding one cut takes the turned drawing a kept cut already shows at that angle."""

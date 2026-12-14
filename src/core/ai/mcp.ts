@@ -23,7 +23,7 @@ const INSTRUCTIONS = [
 ].join('\n')
 
 const MANNEQUIN_INSTRUCTIONS = [
-  'aixel 캐릭터의 3D 모형(마네킹)을 04 그림에 맞추는 도구입니다. 이 실행의 열쇠가 허용한 에셋의 모형 작업본만 읽고 고칩니다.',
+  'aixel 캐릭터의 3D 모형(마네킹)을 손질 그림에 맞추는 도구입니다. 이 실행의 열쇠가 허용한 에셋의 모형 작업본만 읽고 고칩니다.',
   '1) mannequin_read로 문서 해시(baseHash), 값 이름과 범위, 지금 값, 04 위 모형 그림을 받습니다.',
   '2) mannequin_pose로 기준 자세의 각도와 위치를, mannequin_set_body로 체형, 관절 위치 보정, 배율, 바닥 기준점을 이름으로 고칩니다. 값마다 지금 값(before)이 필요하고, 범위 밖 값이나 맞지 않는 before가 하나라도 있으면 아무것도 바뀌지 않습니다.',
   '3) mannequin_preview로 고치기 전에 값이 어떻게 보일지 봅니다. 결과의 전후 그림을 보고, 잘못 고쳤으면 pixel_undo로 이 실행의 최근 편집을 되돌립니다.',

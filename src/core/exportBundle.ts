@@ -4,6 +4,7 @@ import { mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/p
 import { dirname, join } from 'node:path'
 import { motionIdFor, openAsset, saveAssetMeta, type AssetHandle, type AssetKind } from './asset'
 import { exists, readJson, writeJsonAtomic } from './fsx'
+import { assetBodyTemplate, motionBodyNames } from '../shared/bodyWords'
 import { exportRigFields } from './exportRig'
 import { hashJson, sha256 } from './hash'
 import { asInt, asRecord, asString } from './json'
@@ -439,6 +440,7 @@ async function writeLocked(lib: Library, assetId: string, options: ExportOptions
   const olderSourceMotions: string[] = []
   if (selection) {
     const { doc, tagged, baseId, held } = selection
+    const partNames = motionBodyNames(assetBodyTemplate(asset.meta))
     const layout = asRecord(out.assetJson.motions, 'asset.json motions')
     if (rigDoc) {
       const base = asRecord(layout[BASE_PICTURE], 'asset.json motion')
@@ -451,7 +453,7 @@ async function writeLocked(lib: Library, assetId: string, options: ExportOptions
     for (const [name, { cutIds }] of Object.entries(motions)) {
       const picture = name === BASE_PICTURE && rigDoc ? rigDoc : doc
       const fields = asRecord(layout[name], 'asset.json motion')
-      const { hand, partRig } = await exportRigFields(picture, cutIds ?? [], asset.blobs, held)
+      const { hand, partRig } = await exportRigFields(picture, cutIds ?? [], asset.blobs, held, false, partNames)
       if (partRig) fields.partRig = partRig
       if (hand && !Object.hasOwn(fields, 'hand')) fields.hand = hand
     }
@@ -467,7 +469,7 @@ async function writeLocked(lib: Library, assetId: string, options: ExportOptions
       out.files.push({ path: `${name}.png`, bytes: encodePng(finished(asset, document, sheet, document)) })
       const cutIds = document.frames.map(({ id }) => id)
       layout[name] = {
-        ...await exportRigFields(document, cutIds, asset.blobs, held, settings.picture === 'drawn'),
+        ...await exportRigFields(document, cutIds, asset.blobs, held, settings.picture === 'drawn', partNames),
         frameWidth: document.width, frameHeight: document.height,
         frameCount: document.frames.length, durations: document.frames.map(({ durationMs }) => durationMs),
         // M10f (design 10): the game picks this sheet for `of` when the character faces `dir`.
