@@ -99,6 +99,9 @@ describe('일 읽기: 그림 한 장으로 만든 캐릭터', () => {
     asset.meta = { ...asset.meta, mannequin: true, partRig: 'biped' }
     await saveAssetMeta(asset)
     await new StageStore(asset, '04-touch').commitVersion('human')
-    expect((await readCharacterTasks({ root: lib.root, assetId })).tasks.map(({ id }) => id)).toEqual(['design', 'pixel', 'pose'])
+    const tasks = (await readCharacterTasks({ root: lib.root, assetId })).tasks
+    expect(tasks.map(({ id }) => id)).toEqual(['design', 'pixel', 'pose'])
+    // fix3: the 픽셀 손질 task says why it is locked; the screen shows the 손질 picture beside it.
+    expect(tasks[1].lockedWhy).toBe('그림 한 장으로 만든 캐릭터라 픽셀 원본이 없습니다.')
   })
 })
