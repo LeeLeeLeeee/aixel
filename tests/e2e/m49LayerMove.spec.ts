@@ -62,7 +62,7 @@ test('M49: 레이어를 무대에서 끌고 화살표 키로 옮기며, 오른�
     const page = await app.firstWindow()
     await page.setViewportSize({ width: 1440, height: 900 })
     const button = (name: string) => page.getByRole('button', { name, exact: true })
-    const undo = button('되돌리기')
+    const undo = page.getByRole('button', { name: /^되돌리기 · / })
     const state = page.getByTestId('layer-move-state')
 
     await button('바위 폭포').click()
@@ -81,7 +81,7 @@ test('M49: 레이어를 무대에서 끌고 화살표 키로 옮기며, 오른�
       await expect(state).toHaveText(`위치 ${start.x},${start.y} → ${start.x + 5},${start.y + 3} · 놓으면 저장`)
       expect(await box(stage)).toEqual(before)
     })
-    await expect(undo).toHaveAttribute('title', `「물보라 위치 ${start.x},${start.y} → ${start.x + 5},${start.y + 3}」 전으로 돌아갑니다.`)
+    await expect(undo).toHaveAccessibleName(`되돌리기 · 물보라 위치 ${start.x},${start.y} → ${start.x + 5},${start.y + 3}`)
     expect(await position(page)).toEqual({ x: start.x + 5, y: start.y + 3 })
     await undo.click()
     await expect(page.getByLabel('위치 x')).toHaveValue(String(start.x))
@@ -92,7 +92,7 @@ test('M49: 레이어를 무대에서 끌고 화살표 키로 옮기며, 오른�
     for (let i = 0; i < 3; i++) await page.keyboard.down('ArrowRight')
     await expect(state).toContainText(`→ ${start.x + 3},${start.y} · 키를 떼면 저장`)
     await page.keyboard.up('ArrowRight')
-    await expect(undo).toHaveAttribute('title', `「물보라 위치 ${start.x},${start.y} → ${start.x + 3},${start.y}」 전으로 돌아갑니다.`)
+    await expect(undo).toHaveAccessibleName(`되돌리기 · 물보라 위치 ${start.x},${start.y} → ${start.x + 3},${start.y}`)
     await undo.click()
     await expect(page.getByLabel('위치 x')).toHaveValue(String(start.x))
     // Shift는 8칸, 레이어 목록에 초점이 있을 때도 옮깁니다.
@@ -100,7 +100,7 @@ test('M49: 레이어를 무대에서 끌고 화살표 키로 옮기며, 오른�
     await page.keyboard.press('Shift+ArrowDown')
     await expect(page.getByLabel('위치 y')).toHaveValue(String(start.y + 8))
     // 위치 x 칸에서는 ←→도 값을 바꿉니다.
-    await expect(undo).toHaveAttribute('title', `「물보라 위치 ${start.x},${start.y} → ${start.x},${start.y + 8}」 전으로 돌아갑니다.`)
+    await expect(undo).toHaveAccessibleName(`되돌리기 · 물보라 위치 ${start.x},${start.y} → ${start.x},${start.y + 8}`)
     await expect(page.getByLabel('위치 x')).toBeEnabled()
     await page.getByLabel('위치 x').focus()
     await page.keyboard.press('ArrowRight')
@@ -136,7 +136,7 @@ test('M49: 레이어를 무대에서 끌고 화살표 키로 옮기며, 오른�
     await drag(page, canvas, per * 4, per * -2, async () => {
       await expect(state).toContainText(`→ ${rune.x + 4},${rune.y - 2} · 놓으면 저장`)
     })
-    await expect(undo).toHaveAttribute('title', `「원 문양 위치 ${rune.x},${rune.y} → ${rune.x + 4},${rune.y - 2}」 전으로 돌아갑니다.`)
+    await expect(undo).toHaveAccessibleName(`되돌리기 · 원 문양 위치 ${rune.x},${rune.y} → ${rune.x + 4},${rune.y - 2}`)
     // W74 e2eA: an effect layer has a fourth tab, 「게임에서」.
     for (const tab of ['재생', '게임에서', '위치와 크기', '움직임']) {
       await page.getByRole('tab', { name: tab }).click()

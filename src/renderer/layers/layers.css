@@ -64,6 +64,7 @@
 .repeat-head { display: flex; justify-content: space-between; gap: 8px; align-items: center; }
 .repeat-head h3 { margin: 0; font-size: 13px; }
 .repeat-grid { max-height: 136px; overflow-y: auto; display: grid; grid-template-columns: 110px minmax(0, 1fr) 140px; gap: 3px 8px; margin-top: 4px; align-items: center; }
+.repeat-bar-effect .repeat-grid { max-height: 84px; }
 .repeat-ruler { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; position: sticky; top: 0; z-index: 1; background: #171717; }
 .repeat-row { display: contents; }
 .repeat-ticks { position: relative; height: 16px; font-size: 11px; color: #a3a3a3; }
@@ -114,9 +115,9 @@
 .effect-layer-stage .layer-head { gap: 10px; }
 .effect-layer-stage .layer-head h3 { white-space: nowrap; }
 .effect-layer-stage .layer-head > .hint { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.effect-anchor { flex: 1; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 6px; max-width: 280px; }
+.effect-anchor { min-width: 0; display: grid; grid-template-columns: auto repeat(2, minmax(66px, 1fr)); align-items: center; gap: 6px; }
 .effect-layer-stage > p { margin: 0; }
-.effect-anchor { flex: none; }
+.effect-anchor > .hint { white-space: nowrap; }
 .layer-row-character { grid-template-columns: minmax(0, 1fr); background: #1d2a3a; height: 40px; }
 .layer-row-character .layer-state { color: #9fb3c8; }
 /* W74 e2eA: 「게임에서」 is its own tab now, so no rule separates it from 「재생」. */

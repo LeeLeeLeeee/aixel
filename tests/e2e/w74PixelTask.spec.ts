@@ -338,7 +338,7 @@ test('P03a 정리 후보와 외곽선 색 고르기, 모두 그대로 두기, �
       await button(page, '정령').click()
       await pixelReady(page)
       await expect(status).toHaveText('0개 후보 고침 · 바뀐 픽셀 0개')
-      await expect(review).toContainText('지금은 모든 후보가 그대로입니다.')
+      await expect(review.getByLabel('이 색 쓰기')).not.toBeChecked()
 
       // The outline colour: looked at, then used; the fixes that need it open.
       const swatch = review.getByRole('button', { name: `외곽선 후보 색 ${DARK}` })
@@ -766,9 +766,9 @@ async function confirmAfterFailure(page: Page, app: ElectronApplication, asset: 
   const before = await savedState(asset, stageIds)
   await failNextConfirm(app)
   await confirm.click()
-  await expect(action(page)).toContainText('확정하지 못했습니다')
+  await expect(action(page)).toContainText('확정 실패')
   await expect(action(page)).toContainText('시험: 저장 중에 멈췄습니다.')
-  await expect(action(page)).toContainText('작업본은 그대로 있습니다')
+  await expect(action(page)).toContainText('작업본 보관됨')
   await shot(page, `p06-${task}-failed`)
   expect(await savedState(asset, stageIds)).toEqual(before)
   await expect(confirm).toBeEnabled()
@@ -913,11 +913,11 @@ test('P07 픽셀 손질 옛 판 보기·돌아가기·다시 시작 그만두기
       // 1판 is looked at: the picks and 확정 step aside, and 작업본으로 돌아가기 brings the draft back.
       await page.locator('summary', { hasText: '안에 남은 기록' }).click()
       await records.getByRole('button', { name: /^1판/ }).click()
-      await expect(action(page)).toContainText('픽셀 손질 1판을 보는 중입니다')
+      await expect(button(page, '작업본으로 돌아가기')).toBeEnabled()
       await expect(button(page, '픽셀 손질 확정')).toHaveCount(0)
       await shot(page, 'p07-old')
       await button(page, '작업본으로 돌아가기').click()
-      await expect(action(page)).not.toContainText('보는 중입니다')
+      await expect(button(page, '픽셀 손질 확정')).toBeEnabled()
       await expect(status).toHaveText('2개 후보 고침 · 바뀐 픽셀 2개')
 
       // Again, with 다시 시작 asked and called off (the records fold up again on the way back).
@@ -926,7 +926,7 @@ test('P07 픽셀 손질 옛 판 보기·돌아가기·다시 시작 그만두기
       await button(page, '이 판에서 다시 시작…').click()
       await expect(button(page, '보관하고 1판에서 다시 시작')).toBeVisible()
       await button(page, '그만두기').click()
-      await expect(action(page)).toContainText('픽셀 손질 1판을 보는 중입니다')
+      await expect(button(page, '작업본으로 돌아가기')).toBeEnabled()
       expect(await savedState(asset, stages)).toEqual(saved)
 
       // Reopened from the library: the newest draft and its picks, versions untouched.
@@ -934,7 +934,7 @@ test('P07 픽셀 손질 옛 판 보기·돌아가기·다시 시작 그만두기
       await button(page, '정령').click()
       await toTaskScreen(page, '픽셀 손질')
       await pixelReady(page)
-      await expect(action(page)).not.toContainText('보는 중입니다')
+      await expect(button(page, '픽셀 손질 확정')).toBeEnabled()
       await expect(status).toHaveText('2개 후보 고침 · 바뀐 픽셀 2개')
       // An unconfirmed draft after 2판: the card says so.
       await expect(card).toContainText('2판 · 작업본 있음')

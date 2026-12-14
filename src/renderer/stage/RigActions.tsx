@@ -296,7 +296,7 @@ export function useRigActions({
             <button type="button" className="btn btn-sm" disabled={!partsBody.plan || bodyGoing}
               onClick={() => partsBody.plan && onOpenBody(partsBody.plan.id, stage.def.id)}>몸 틀 열기</button>
           </div>
-          <p className={!bodyWhy && bodyFailed ? 'hint hint-warn' : 'hint'} role="status">{bodyWhy ?? bodyFailed}</p>
+          <p className={`hint why-slot${!bodyWhy && bodyFailed ? ' hint-warn' : ''}`} role="status">{bodyWhy ?? bodyFailed}</p>
           <p className="hint">{partsBody.plan ? `${partsBody.plan.label} · ${partsBody.plan.summary}` : '몸 틀 초안 없음'}</p>
         </section>
       ) : null}

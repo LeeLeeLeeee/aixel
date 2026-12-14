@@ -78,12 +78,12 @@ test('M12 거미 걷기는 관절과 부위 갱신 뒤 같은 컷으로 새 기�
       await toStageScreen(page)
       await openMotions()
       const picker = page.getByRole('region', { name: '기본 동작으로 만들기' })
-      const guide = /자세 확인에서 모형을 다시 맞춰 관절과 부위를 다시 준비하고 확정/
+      const pickerNotice = picker.locator('#pick-rig-refresh')
       const poseButton = { name: '자세 확인 열기', exact: true }
       const build = picker.getByRole('button', { name: '이 캐릭터에 만들기' })
-      await expect(picker.getByText(guide)).toBeVisible()
-      await expect(picker.getByRole('button', poseButton)).toBeVisible()
-      await expect(build).toHaveAccessibleDescription(guide)
+      await expect(pickerNotice).toBeVisible()
+      await expect(picker.getByRole('button', poseButton)).toBeEnabled()
+      await expect(build).toHaveAttribute('aria-describedby', /\bpick-rig-refresh\b/)
       const buildOffset = async () => (await build.boundingBox())!.y - (await picker.boundingBox())!.y
       const offsets = new Map<number, number>()
       for (const width of [1440, 900]) {
@@ -95,8 +95,9 @@ test('M12 거미 걷기는 관절과 부위 갱신 뒤 같은 컷으로 새 기�
       const tab = () => page.getByRole('navigation', { name: '동작 목록' }).getByRole('button', { name: /^옛 걷기/ })
       await tab().click()
       const status = page.getByRole('region', { name: '동작 상태' })
-      await expect(status.getByText(guide)).toBeVisible()
-      await expect(page.getByRole('button', { name: '동작 만들기', exact: true })).toHaveAccessibleDescription(guide)
+      const motionNotice = status.locator('#motion-rig-refresh')
+      await expect(motionNotice).toBeVisible()
+      await expect(page.getByRole('button', { name: '동작 만들기', exact: true })).toHaveAttribute('aria-describedby', /\bmotion-rig-refresh\b/)
       await status.getByRole('button', poseButton).click()
       await toStageScreen(page, RIG_STAGE_LABELS[JOINTS])
       await expect(page.getByRole('tab', { name: '모형으로 다시 채우기', exact: true })).toBeVisible()
@@ -110,16 +111,16 @@ test('M12 거미 걷기는 관절과 부위 갱신 뒤 같은 컷으로 새 기�
       await run(parts, true)
       await openMotions(true)
       await expect(picker.getByRole('list', { name: '준비 상태' })).toContainText('부위 · 2판 확정')
-      await expect(picker.getByText(guide)).toHaveCount(0)
+      await expect(pickerNotice).toHaveCount(0)
       await expect(picker.getByRole('button', poseButton)).toHaveCount(0)
       for (const width of [900, 1440]) {
         await page.setViewportSize({ width, height: 900 })
         expect(await buildOffset()).toBeCloseTo(offsets.get(width)!, 0)
       }
       await tab().click()
-      await expect(status.getByText(/새 기준 고르기/)).toBeVisible()
       expect(await Promise.all(saved.map((path) => readFile(path, 'utf8')))).toEqual(before)
       const chooseSource = page.getByRole('button', { name: '새 기준 고르기', exact: true })
+      await expect(chooseSource).toBeEnabled()
       await chooseSource.click()
       await expect.poll(async () => (await readMotion(motionStage)).source, { timeout: 90_000 })
         .toEqual(versionRef(asset, (await parts.latestVersion())!))

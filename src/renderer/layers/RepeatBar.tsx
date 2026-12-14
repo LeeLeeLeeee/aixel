@@ -22,7 +22,7 @@ export function RepeatBar({ doc, t, picked, onPick, onSeek, effect = null }: {
   const now = ((t % span) + span) % span
   const ticks = Array.from({ length: Math.floor(span / 600) + 1 }, (_, i) => i * 600)
   return (
-    <section className="repeat-bar" aria-label="반복 막대">
+    <section className={effect ? "repeat-bar repeat-bar-effect" : "repeat-bar"} aria-label="반복 막대">
       <div className="repeat-head">
         <h3>반복 막대</h3>
         <div className="side-row" aria-label="반복 막대 범례">

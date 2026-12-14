@@ -643,7 +643,7 @@ test('W74 X03 · 일과 옛 단계 복귀, 편집·확정·실행·전송, 마�
       await button('렌더 실행').click()
       await expect(button('받기')).toBeEnabled({ timeout: 60_000 })
       await button('받기').click()
-      await expect(page.locator('.scene-player .pic-tag').first()).toContainText('작업본 · 확정 전 · 동 e · 컷 1/1')
+      await expect(page.locator('.scene-player .pic-tag').first()).toContainText('작업본 · 확정 전 · 동 · 컷 1/1 · 100ms')
       const store = new StageStore<SceneDocument>(fox, SCENE_STAGES.render)
       expect((await store.readDraft()).document.render?.cuts).toHaveLength(4)
     })

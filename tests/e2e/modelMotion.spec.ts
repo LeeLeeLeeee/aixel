@@ -276,15 +276,15 @@ FAKE_PLAN='${look}' exec node "${fake}" "$@"
       expect(await sentSheet.getAttribute('src')).toBe(`data:image/png;base64,${attached.toString('base64')}`)
       await shot(page, '01-plan')
       expect(await motionStage.hasDraft()).toBe(false)
-      // 2판 2-5: the refusal names its two ways; the plan's orange button re-reviews a changed plan.
-      await rejected.getByRole('button', { name: '컷 계획 고치기' }).click()
-      await expect(page.locator('[data-todo="plan"]')).toBeFocused()
+      // The model supplies a read-only cut plan. Its form can request another review.
+      const plan = page.locator('form[data-todo="plan"]')
+      await expect(plan.getByRole('spinbutton')).toHaveCount(0)
       await expect(rejected.getByRole('button', { name: '그래도 만들기' })).toBeEnabled()
-      await expect(page.getByRole('button', { name: '고친 계획 검토 요청', exact: true })).toBeVisible()
+      await expect(plan.getByRole('button', { name: '고친 계획 검토 요청', exact: true })).toBeEnabled()
       await expect(page.locator('.motion-page .btn-primary')).toHaveCount(1)
       // p2b 4: the to-do's button stays plain while the plan's button is the orange one.
       await expect(page.locator('.btn.todo-go')).toHaveCount(0)
-      const rejectionTodo = todo('확인 필요 · 걷기 · 컷 3', '자세 검토가 짓기를 거절')
+      const rejectionTodo = todo('확인 필요 · 걷기 · 컷 3', review.note)
       if (check === '자세 검토') {
         expect(await readMotion(await stage())).toMatchObject({ source: expect.objectContaining({ version: 1 }) })
         await expect(rejectionTodo).toBeVisible()
@@ -364,7 +364,9 @@ FAKE_PLAN='${look}' exec node "${fake}" "$@"
         await expect(status).toContainText('Claude · 기본 계정 · 다시 로그인 필요')
         await expect(status).toContainText('터미널에서 claude를 열어 /login을 실행하세요.')
         await expect(status).not.toContainText('CLAUDE_CONFIG_DIR')
-        const loginRow = todos.getByRole('listitem').filter({ hasText: /그림 검토 중 멈췄습니다/ })
+        const loginRow = todos.getByRole('listitem').filter({
+          has: page.getByRole('button', { name: 'Claude · 기본 계정 · 다시 로그인 필요', exact: true }),
+        })
         await expect(loginRow.getByRole('button', { name: '설정 열기' })).toBeVisible()
         await expect(loginRow).toContainText('터미널에서 claude를 열어 /login을 실행하세요.')
         await expect(loginRow).not.toContainText('CLAUDE_CONFIG_DIR')

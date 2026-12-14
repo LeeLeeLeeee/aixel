@@ -356,9 +356,16 @@ FAKE_PLAN='${pose}' exec node "${fake}" "$@"
         while (await button('한 컷 뒤').isEnabled()) await button('한 컷 뒤').click()
         await button('한 컷 앞').click()
         await expect(picker.locator('.pick-cut-word')).toContainText('컷 2/')
-        await button('이 컷만 만들기').click()
-        // W70d 34: while the cut is built, the seconds gone by and about how long it takes.
-        await expect(picker.locator('#pick-try-why')).toContainText('초 지남')
+        // W70d 34: hold the reply so a fast build still exposes its elapsed time and estimate.
+        const buildingCut = await pauseIpc(app, MOTIONS_IPC.tryCut, { before: true })
+        try {
+          await button('이 컷만 만들기').click()
+          await buildingCut.wait()
+          await expect(button('이 컷만 만들기')).toBeDisabled()
+          await expect(picker.locator('#pick-try-why')).toHaveText(/\d+초 · (?:30초쯤|지난번 \d+초)/)
+        } finally {
+          await buildingCut.resume()
+        }
         const cutPreview = picker.getByRole('img', { name: '기준 방향 컷 2 자세 그림 미리보기' })
         await expect(cutPreview).toBeVisible({ timeout: 180_000 })
         await expect(cutPreview).toHaveAttribute('src', /^data:image/)
