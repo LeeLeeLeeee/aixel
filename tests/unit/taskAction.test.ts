@@ -125,6 +125,14 @@ describe('「지금 할 일」 shows one card, in the plan order', () => {
     expect(taskActionFlags('pose', { pixel: null, pixelUpstream: null, pose: { ...asking, upstream: { ...asking.upstream, asking: false } } }, [changed]).upstream).toBe(false)
     expect(taskActionFlags('design', { pixel: null, pixelUpstream: null, pose: null }, [blocked, changed])).toEqual({ clash: false, upstream: true, checksBlock: true })
   })
+  // fix5 (W2-01): 확정한 디자인 판만 있고 픽셀 원본이 없을 때는 막힘이 아니라 할 일(픽셀 원본 만들기)이다.
+  it('픽셀 원본을 만들 디자인 판이 있으면 막힘 대신 할 일로 보이고 카드도 열린다', () => {
+    const waiting = { ...base, task: { ...base.task, lockedWhy: '확정한 디자인 1판으로 픽셀 원본을 만들어 주세요.', fromDesign: 1 } }
+    expect(taskActionKind(waiting)).toBe('todo')
+    expect(taskActionKind({ ...waiting, task: { ...waiting.task, fromDesign: null } })).toBe('locked')
+    const pixel = { ...PIXEL, lockedWhy: '확정한 디자인 1판으로 픽셀 원본을 만들어 주세요.', fromDesign: 1 }
+    expect(taskChip(pixel, [stage('02-pixel')], [])).toEqual({ text: '할 일', tone: 'mine' })
+  })
   it('treats the newest version as the draft, not as 옛 판', () => {
     expect(taskActionKind({ ...base, task: { ...base.task, versions: [version(1), version(2)] }, viewing: 2 })).toBe('done')
     expect(taskActionKind(base)).toBe('todo')

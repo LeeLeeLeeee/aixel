@@ -10,7 +10,7 @@ import { prepareStageRun, probePixelGrid, runPixelStage } from '../../src/core/s
 import { StageStore, documentHash } from '../../src/core/stage'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { actPixelTask, confirmPixelTask } from '../../src/core/stages/taskCleanup'
-import { unpickCandidate } from '../../src/core/stages/state'
+import { confirmStage, unpickCandidate } from '../../src/core/stages/state'
 import { PIXEL_CHARACTER_BASE } from '../../src/shared/stages'
 import { tempDir, tempLibrary } from './helpers'
 
@@ -145,5 +145,30 @@ describe('고른 시안 픽셀 변환', () => {
     expect(versions.find(({ representative }) => representative.version === 2)?.inputs)
       .toContainEqual(expect.objectContaining({ stageId: DESIGN, version: 3 }))
   }, 30_000)
+
+  // fix5 (W2-01): 녹 병정처럼 디자인 판만 확정되고 픽셀 원본이 없으면, 같은 시안은 다시 확정할 수 없어 막다른 길이었다.
+  it('확정한 디자인 판만 있고 픽셀 원본이 없으면 그 판으로 픽셀 원본을 만든다', async () => {
+    const { target, design, candidate } = await fixture()
+    const pixelTask = { ...target, taskId: 'pixel' as const }
+    await pickCandidate(design, candidate.id)
+    const draft = (await readCharacterTasks(target)).stages[0].draft!
+    await confirmStage(design, draft.documentHash)
+    const stuck = await readCharacterTasks(target)
+    expect(stuck.stages[1].draft).toBeNull()
+    expect(stuck.tasks[1]).toMatchObject({ fromDesign: 1, lockedWhy: expect.stringContaining('디자인 1판') })
+    await actPixelTask(pixelTask, { kind: 'fromDesign' }, options)
+    const made = await readCharacterTasks(target)
+    expect(made.stages[0].versions).toHaveLength(1)
+    expect(made.stages[1].draft?.documentHash).toBe((await previewDesign(design, { candidateId: candidate.id }, options)).checks?.documentHash)
+    expect(made.tasks[1]).toMatchObject({ fromDesign: null, lockedWhy: null })
+    await actPixelTask(pixelTask, { kind: 'prepare' }, options)
+    expect((await readCharacterTasks(target)).pixel).not.toBeNull()
+  }, 30_000)
+
+  it('확정한 디자인 판이 없으면 픽셀 원본을 만들지 않는다', async () => {
+    const { target } = await fixture()
+    expect((await readCharacterTasks(target)).tasks[1].fromDesign).toBeNull()
+    await expect(actPixelTask({ ...target, taskId: 'pixel' }, { kind: 'fromDesign' }, options)).rejects.toThrow('디자인 고르기를 먼저 확정')
+  })
 
 })

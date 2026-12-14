@@ -84,7 +84,7 @@ export function TaskStrip({ tasks, stages, runs, current, onTask, later }: {
         return (
           <TaskCard key={task.id} name={TASK_NAMES[task.id]} on={task.id === current} arrow={i > 0}
             sub={basis ? `${taskSub(task)} · ${basis}` : taskSub(task)} chip={taskChip(task, stages, runs)}
-            lockedWhy={task.lockedWhy} open={touchOnlyPicture(task, stages) !== null} onOpen={() => onTask(task)} />
+            lockedWhy={task.lockedWhy} open={touchOnlyPicture(task, stages) !== null || !!task.fromDesign} onOpen={() => onTask(task)} />
         )
       })}
       <span className="task-strip-gap" aria-hidden="true" />

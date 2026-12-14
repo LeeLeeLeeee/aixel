@@ -8,12 +8,12 @@ import { exists, readJson, writeJsonAtomic } from '../fsx'
 import { hashJson, sha256 } from '../hash'
 import { refuseHeld } from '../migrationHold'
 import { readPalette } from '../palette'
-import { documentHash, StageStore } from '../stage'
-import { DESIGN, PIXEL, TOUCH, stageContext } from './character'
+import { documentHash, StageStore, type InputRef } from '../stage'
+import { DESIGN, PIXEL, TOUCH, stageContext, type StageContext } from './character'
 import { pixelDocument, pngUrl } from './pictures'
 import { savePixelHandoff } from './pixelHandoff'
 import { candidateConversion, checkPython, convertCharacterDesign, recordCanvas, type PrepareStageOptions } from './runs'
-import { confirmPixelStageInLock, graphLock, readDraft, saveStageArtifacts, store, versionRef } from './state'
+import { confirmPixelStageInLock, graphLock, readDraft, saveStageArtifacts, store, versionRef, type PixelDraft } from './state'
 
 async function conversion(target: StageTarget, request: DesignPreviewRequest, options: PrepareStageOptions) {
   const ctx = await stageContext({ ...target, stageId: PIXEL })
@@ -134,25 +134,57 @@ export async function confirmDesignTask(
     if (!saved) throw new Error('확정된 디자인 판을 읽지 못했습니다.')
     const ref = versionRef(ctx.asset, saved)
     try {
-      if (pixel?.origin?.inputs.some((existing) => hashJson(existing) === hashJson(ref))) {
-        await recordCanvas(ctx, pixel.document)
-        await rm(path, { force: true })
-        return
-      }
-      const { bytes, image, palette, checks, proposals, skipped } = cachedResult.converted
-      const doc = pixelDocument(image.width, image.height, palette, await ctx.asset.blobs.put(bytes, 'png'))
-      await saveStageArtifacts(ctx, doc, { checks, proposals, skipped })
-      const touch = new StageStore(ctx.asset, TOUCH)
-      if (await touch.hasDraft() || await touch.latestVersion()) {
-        await savePixelHandoff(ctx.asset, { design: ref, document: doc, before: pixel ?? null })
-        await rm(path, { force: true })
-        return
-      }
-      await store(ctx).replaceDraft(doc, 'tool:stage', { inputs: [ref], startedFrom: ref }, pixel, guard)
-      await recordCanvas(ctx, doc)
+      await handPixel(ctx, ref, cachedResult.converted, pixel, guard)
       await rm(path, { force: true })
     } catch {
       return '디자인 판을 저장했습니다. 픽셀 작업본 인계를 다시 시도해 주세요.'
     }
+  })
+}
+
+/** The pixel draft made from a confirmed design version; once 손질 has started it waits as a new design to choose. */
+async function handPixel(ctx: StageContext, ref: InputRef, converted: Converted, pixel: PixelDraft | null, guard: () => void): Promise<void> {
+  if (pixel?.origin?.inputs.some((existing) => hashJson(existing) === hashJson(ref))) {
+    await recordCanvas(ctx, pixel.document)
+    return
+  }
+  const { bytes, image, palette, checks, proposals, skipped } = converted
+  const doc = pixelDocument(image.width, image.height, palette, await ctx.asset.blobs.put(bytes, 'png'))
+  await saveStageArtifacts(ctx, doc, { checks, proposals, skipped })
+  const touch = new StageStore(ctx.asset, TOUCH)
+  if (await touch.hasDraft() || await touch.latestVersion()) {
+    await savePixelHandoff(ctx.asset, { design: ref, document: doc, before: pixel ?? null })
+    return
+  }
+  await store(ctx).replaceDraft(doc, 'tool:stage', { inputs: [ref], startedFrom: ref }, pixel, guard)
+  await recordCanvas(ctx, doc)
+}
+
+/**
+ * fix5 (W2-01): a character whose design version was confirmed without a pixel draft (older libraries) makes its pixel
+ * draft from that confirmed version, converted with the confirmed candidate and the remembered grid if it is the same one.
+ */
+export async function pixelFromDesign(target: CharacterTaskTarget, options: PrepareStageOptions, guard: () => void): Promise<void> {
+  const design = await stageContext({ ...target, stageId: DESIGN })
+  const confirmed = await store(design).latestVersion()
+  if (!confirmed?.candidateId) throw new Error('디자인 고르기를 먼저 확정해 주세요.')
+  const handoff = await designHandoff(design.asset.dir)
+  const request = handoff?.request.candidateId === confirmed.candidateId ? handoff.request : { candidateId: confirmed.candidateId }
+  const { previewKey } = await previewDesign({ ...target, stageId: DESIGN }, request, options)
+  const cached = previews.get(previewKey)
+  if (!cached) throw new Error('디자인 판을 게임 크기로 바꾸지 못했습니다. 다시 시도해 주세요.')
+  const { converted } = await cached
+  await graphLock(design.asset, async () => {
+    const ctx = await stageContext({ ...target, stageId: PIXEL })
+    await refuseHeld(ctx.asset.dir, 'edit')
+    const saved = await store({ ...design, asset: ctx.asset }).latestVersion()
+    if (saved?.version !== confirmed.version || saved.documentHash !== confirmed.documentHash) {
+      throw new Error('확정한 디자인 판이 바뀌었습니다. 다시 확인해 주세요.')
+    }
+    const pixel = await readDraft(ctx)
+    if (pixel?.origin?.pending) throw new Error('픽셀 실행 결과를 먼저 처리해 주세요.')
+    if (pixel) throw new Error('픽셀 원본이 이미 있습니다.')
+    guard()
+    await handPixel(ctx, versionRef(ctx.asset, saved), converted, null, guard)
   })
 }

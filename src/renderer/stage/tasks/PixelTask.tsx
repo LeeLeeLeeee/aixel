@@ -199,10 +199,15 @@ export function PixelTask(p: {
   }
 
   const waitingRun = run && run.state === 'done' && run.decision === 'waiting' && !touchRun ? run : null
-  const toTouch = touchOnly && p.onClassic
-    ? <button type="button" className="btn btn-primary" onClick={() => p.onClassic?.(TOUCH)}>손질 단계 화면에서 이어 하기</button>
+  // fix5 (W2-01): a confirmed design with no pixel draft yet; the design task cannot hand it over again (같은 시안).
+  const fromDesign = task.fromDesign && !pixel && !upstream ? task.fromDesign : null
+  const make = fromDesign
+    ? <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void act({ kind: 'fromDesign' })}>디자인 {fromDesign}판으로 픽셀 원본 만들기</button>
     : null
-  const buttons = upstream ? pick.buttons : toTouch ?? (clash
+  const toTouch = touchOnly && p.onClassic
+    ? <button type="button" className={make ? 'btn' : 'btn btn-primary'} onClick={() => p.onClassic?.(TOUCH)}>손질 단계 화면에서 이어 하기</button>
+    : null
+  const buttons = upstream ? pick.buttons : make ? <>{make}{toTouch}</> : toTouch ?? (clash
     ? <PixelClashActions clash={clash} choices={clashPick.choices} busy={busy || review.reading} onAction={(a) => void onClash(a)} />
     : (
       <>
@@ -212,7 +217,7 @@ export function PixelTask(p: {
         {waitingRun && p.onClassic ? <button type="button" className="btn" onClick={() => p.onClassic?.(waitingRun.target.stageId)}>결과 보기 · 단계 화면</button> : null}
       </>
     ))
-  const text = upstream ? pick.text : clash
+  const text = upstream ? pick.text : make ? `디자인 고르기에서 확정한 ${fromDesign}판을 게임 크기로 바꿔 픽셀 원본을 만듭니다. 만든 뒤 바꿀 만한 칸을 찾습니다.` : clash
     ? '밑바탕으로 받기: 결과를 받고, 내가 칠한 칸은 그 위에 남깁니다. 받아들이기: 겹친 칸도 받은 그림으로 바꿉니다. 버리기: 결과를 지우고 내 작업본 그대로 둡니다. 정하기 전에는 확정이 꺼져 있습니다.'
     : pixel ? '후보는 처음에 모두 「그대로 둠」입니다. 묶음을 펼쳐 고칠 후보만 고르고, 최종 작업본을 확인한 뒤 확정합니다.' : null
   const preparing = prepareKey !== null && prepare?.key === prepareKey && prepare.error === null

@@ -109,13 +109,20 @@ async function readCharacterTasksInLock(target: Omit<StageTarget, 'stageId'>, as
     if (id === 'pixel') {
       // fix3: a one-picture character with a 자세 확인 task gets here with only its 손질 picture; say why it is locked.
       const noSource = !pixel?.available && await startedAtTouch(asset)
+      // fix5 (W2-01): a confirmed design without a pixel draft (older libraries) can make one here; the design task
+      // cannot, since its 같은 시안 확정 is off.
+      const confirmedDesign = stages.find(({ def }) => def.id === DESIGN)?.versions.at(-1)
+      const pixelStage = stages.find(({ def }) => def.id === PIXEL)
+      const fromDesign = !stage.heldWhy && !noSource && !pixel?.available && confirmedDesign && !pixelStage?.draft
+        ? confirmedDesign.version : null
       const lockedWhy = stage.heldWhy ?? (noSource ? PIXEL_FROM_ONE_PICTURE
-        : !pixel?.available ? '디자인을 확정하고 픽셀 원본을 준비해 주세요.' : null)
+        : fromDesign ? `확정한 디자인 ${fromDesign}판으로 픽셀 원본을 만들어 주세요.`
+          : !pixel?.available ? '디자인을 확정하고 픽셀 원본을 준비해 주세요.' : null)
       const confirmWhy = lockedWhy ?? pixel?.confirmWhy ?? (!pixel?.pixel ? '픽셀 원본의 정리 후보를 먼저 준비해 주세요.' : null)
       return {
         id, stageIds, representativeStageId, versions: records, draftHash,
         hasDraft: pixel?.pixel ? confirmWhy !== '이미 확정한 판입니다.' : stages.some(({ def, draft, state }) => stageIds.some((stageId) => stageId === def.id) && draft && state !== 'confirmed'),
-        lockedWhy, confirmWhy, confirmHash: confirmWhy ? null : pixel?.confirmHash ?? null
+        lockedWhy, confirmWhy, confirmHash: confirmWhy ? null : pixel?.confirmHash ?? null, fromDesign
       }
     }
     return {
