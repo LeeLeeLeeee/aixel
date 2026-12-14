@@ -89,7 +89,7 @@ export function GameSizeField({ size, busy, onChange, onWhy }: {
           onChange={(e) => setTimes(e.target.value.replace(/[^0-9.]/g, ''))}
           onBlur={() => { if (size && ok) send(size.measure, typed) }}
           onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur() }} />
-        <span>배</span>
+        <span>배 · 게임 설정의 사람 기준 키</span>
       </label>
       <p className={size && !ok ? 'hint hint-warn' : 'hint'}>
         {size && why ? why

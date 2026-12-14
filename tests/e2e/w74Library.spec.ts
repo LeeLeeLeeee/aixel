@@ -4,10 +4,11 @@ import { basename, join } from 'node:path'
 import { openAsset } from '../../src/core/asset'
 import { readCheckSettings, readLibraryCheckDefaults } from '../../src/core/checkSettings'
 import { previewCleanup } from '../../src/core/cleanup'
+import { writeJsonAtomic } from '../../src/core/fsx'
 import { importPicture } from '../../src/core/importPicture'
 import { libraryPaths, listAssetIds } from '../../src/core/library'
 import { paintDocumentFromPng } from '../../src/core/methods/paint/tiles'
-import { readPaletteFile } from '../../src/core/palette'
+import { createPalette, readPalette, readPaletteFile } from '../../src/core/palette'
 import { blankImage, encodePng, setPixel } from '../../src/core/png'
 import { sendToGame } from '../../src/core/sendToGame'
 import { StageStore } from '../../src/core/stage'
@@ -365,9 +366,20 @@ test('L07 그림과 빈 팔레트에서 시작하고 끌어서 고친 판을 보
       expect(initial).toEqual(['#000000', '#ffffff'])
       await button(page, '색 더하기').click()
       await page.getByLabel('색 값').fill('#3a7a3a')
+      const earlier = button(page, '앞으로')
+      const later = button(page, '뒤로')
+      await expectHitHeight(earlier)
+      await expectHitHeight(later)
+      await expect(later).toBeDisabled()
+      await earlier.click()
+      await expect.poll(() => swatchNames(page)).toEqual(['#000000', '#3a7a3a', '#ffffff'])
+      await expect(button(page, '#3a7a3a')).toHaveAttribute('aria-pressed', 'true')
+      await later.click()
+      await expect.poll(() => swatchNames(page)).toEqual([...initial, '#3a7a3a'])
       await button(page, '#3a7a3a').dragTo(button(page, '#000000'))
       const edited = ['#3a7a3a', ...initial]
       await expect.poll(() => swatchNames(page)).toEqual(edited)
+      await expect(earlier).toBeDisabled()
       const save = button(page, '2판 저장')
       await save.click()
       await expect(page.locator('.pal-note')).toContainText('1판 → 2판')
@@ -430,12 +442,69 @@ test('L08 GPL 왕복에서 색 순서를 보존하고 독립 사본만 지운다
       await button(page, '취소').click()
       await tab(page, '팔레트').click()
       await expect(copy).toHaveCount(1)
-      await copy.getByRole('button', { name: '독립 사본', exact: true }).click()
-      await button(page, '팔레트 지우기').click()
-      await button(page, '모든 판 지우기').click()
-      await tab(page, '팔레트').click()
+      await copy.getByRole('button', { name: '지우기', exact: true }).click()
+      await expect(copy).toHaveCount(1)
+      await expect(paletteCard(page)).toContainText('되돌릴 수 없음')
+      await expect(readPalette(fixture.library, '독립-사본')).resolves.toMatchObject({ colors: expected })
+      await copy.getByRole('button', { name: '모든 판 지우기', exact: true }).click()
       await expect(copy).toHaveCount(0)
       await expect(original).toHaveCount(1)
+    })
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+test('팔레트를 쓰는 게임을 구분하고 편집기를 연 채 다시 읽어 지운다', async () => {
+  const fixture = await lnFixture('팔레트 사용처 다시 읽기')
+  try {
+    const { paletteId, version } = await createPalette(fixture.library, '게임 색')
+    const profiles = [
+      { gameId: 'a1b2c3d4-1111-4111-8111-111111111111' },
+      { gameId: 'd4e5f6ab-2222-4222-8222-222222222222' },
+      { gameId: 'abcdef12-3333-4333-8333-333333333333', name: '달빛 게임' }
+    ].map((game) => ({
+      ...game, schemaVersion: 1, version: 1, view: 'side', tileSize: null,
+      palette: null, style: null, referenceHeight: null, characters: [], items: []
+    }))
+    const profilePath = (id: string) => join(libraryPaths.profiles(fixture.library.root), `${id}.json`)
+    for (const profile of profiles) await writeJsonAtomic(profilePath(profile.gameId), { ...profile, paletteRef: { paletteId, version } })
+
+    await fixture.run(async (page) => {
+      await tab(page, '팔레트').click()
+      await paletteCard(page).getByRole('button', { name: '지우기', exact: true }).click()
+      const names = ['「이름 없는 게임 · a1b2c3」', '「이름 없는 게임 · d4e5f6」', '「달빛 게임」']
+      for (const name of names) await expect(paletteCard(page).getByRole('status')).toContainText(name)
+      await button(page, '게임 색').click()
+      const title = page.getByRole('heading', { name: '게임 색', exact: true })
+      const summary = page.locator('.page-head .sub')
+      const note = page.locator('.pal-note')
+      const refresh = button(page, '쓰는 곳 다시 읽기')
+      await expect(refresh).toBeEnabled()
+      await expect(summary).toContainText('게임 3')
+      await button(page, '팔레트 지우기').click()
+      for (const name of names) await expect(note).toContainText(name)
+
+      const [first, ...remaining] = profiles
+      await writeJsonAtomic(profilePath(first.gameId), { ...first, paletteRef: null })
+      await expect(summary).toContainText('게임 2')
+      await expect(note).not.toContainText(names[0])
+      // Exercise the explicit refresh even when profile change events are unavailable.
+      await page.evaluate(() => window.aixelStageSetup.watchProfiles(null))
+      const name = page.getByLabel('팔레트 이름')
+      await name.fill('아직 저장하지 않은 이름')
+      for (const profile of remaining) await writeJsonAtomic(profilePath(profile.gameId), { ...profile, paletteRef: null })
+      await expect(summary).toContainText('게임 2')
+      await refresh.click()
+      await expect(summary).toContainText('게임 0')
+      await expect(note).not.toContainText('지울 수 없음')
+      await expect(title).toBeVisible()
+      await expect(name).toHaveValue('아직 저장하지 않은 이름')
+      await button(page, '팔레트 지우기').click()
+      await expect(note).toContainText('되돌릴 수 없음')
+      await button(page, '모든 판 지우기').click()
+      await expect(paletteCard(page)).toBeVisible()
+      await expect(button(page, '게임 색')).toHaveCount(0)
     })
   } finally {
     await fixture.dispose()

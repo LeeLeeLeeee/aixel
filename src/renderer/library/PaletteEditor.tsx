@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react'
 import type { AssetRow } from '../../shared/api'
-import type { LibraryPalette, PaletteDeleteResult, PaletteColorUsage, PaletteSavePreview } from '../../shared/palettes'
+import type { LibraryPalette, PaletteColorUsage, PaletteProfileUse, PaletteSavePreview, PaletteUsage } from '../../shared/palettes'
 import { TopBar } from '../common/TopBar'
 import { fitScale } from '../common/images'
+import { useProfileRefresh } from '../useFocus'
 
 const MAX_COLORS = 256
 const MIN_COLORS = 2
@@ -26,9 +27,13 @@ function freshColor(colors: string[]): string {
   return '#000000'
 }
 
-export function deleteRefusal(result: Extract<PaletteDeleteResult, { deleted: false }>): string {
+export function paletteGameName({ name, gameId }: PaletteProfileUse): string {
+  return name ?? `이름 없는 게임 · ${gameId.slice(0, 6)}`
+}
+
+export function deleteRefusal(result: PaletteUsage): string {
   const assets = result.assets.map((a) => `${a.name} ${a.version}판`).join(', ')
-  const games = result.profiles.map((p) => `${p.name ?? '이름 없는 게임'} ${p.version}판`).join(', ')
+  const games = result.profiles.map((p) => `「${paletteGameName(p)}」 ${p.version}판`).join(', ')
   return `팔레트 사용 중 · 지울 수 없음 · ${[assets && `쓰는 에셋 · ${assets}`, games && `쓰는 게임 · ${games} · game-workbench › 게임 설정 › 게임 팔레트`].filter(Boolean).join(' · ')}`
 }
 
@@ -52,9 +57,13 @@ export function PaletteEditor({ root, paletteId, assets, onBack, onLibrary }: {
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
   const [usageError, setUsageError] = useState('')
+  const [blockedUsage, setBlockedUsage] = useState<PaletteUsage | null>(null)
   const [busy, setBusy] = useState(false)
   const [removing, setRemoving] = useState(false)
   const [reread, setReread] = useState(0)
+  const [usageReads, setUsageReads] = useState(0)
+  const [readingUsage, setReadingUsage] = useState(true)
+  const profileRefresh = useProfileRefresh(root)
 
   const take = (palette: LibraryPalette): void => {
     setSaved(palette)
@@ -63,17 +72,23 @@ export function PaletteEditor({ root, paletteId, assets, onBack, onLibrary }: {
     setPicked(0)
     setText(palette.colors[0] ?? '')
   }
-  const readUsage = (): void => {
-    setUsageError('')
-    void window.aixelPalettes.usage(root, paletteId).then((r) => {
-      if (r.ok) setUsage(r.value)
-      else setUsageError(r.error)
-    })
-  }
   useEffect(() => {
     void window.aixelPalettes.read(root, paletteId).then((r) => r.ok ? take(r.value) : setError(r.error))
-    readUsage()
   }, [root, paletteId, reread])
+  useEffect(() => {
+    let live = true
+    setReadingUsage(true)
+    setUsageError('')
+    void window.aixelPalettes.usage(root, paletteId).then((r) => {
+      if (!live) return
+      setReadingUsage(false)
+      setUsage(r.ok ? r.value : null)
+      if (!r.ok) return setUsageError(r.error)
+      const latest = r.value
+      setBlockedUsage((blocked) => blocked && (latest.assets.length || latest.profiles.length) ? latest : null)
+    })
+    return () => { live = false }
+  }, [root, paletteId, reread, usageReads, profileRefresh])
 
   if (!saved) {
     return (
@@ -133,6 +148,7 @@ export function PaletteEditor({ root, paletteId, assets, onBack, onLibrary }: {
   const save = async (): Promise<void> => {
     const draft = { name: name.trim(), colors }
     setError('')
+    setBlockedUsage(null)
     setRemoving(false)
     // A changed color list shows who is told before it saves as the next version; the second press saves.
     if (colorsChanged && !preview) {
@@ -153,10 +169,11 @@ export function PaletteEditor({ root, paletteId, assets, onBack, onLibrary }: {
     setText(r.value.colors[keep])
     setPreview(null)
     setMessage(`${r.value.version}판 저장`)
-    readUsage()
+    setUsageReads((n) => n + 1)
   }
   const exportGpl = async (): Promise<void> => {
     setError('')
+    setBlockedUsage(null)
     // The .gpl is made from the saved version; with edits on screen it would hold other colors (리뷰 3).
     if (dirty) return
     const r = await window.aixelPalettes.exportGpl(root, paletteId)
@@ -165,13 +182,13 @@ export function PaletteEditor({ root, paletteId, assets, onBack, onLibrary }: {
   }
   const removePalette = async (): Promise<void> => {
     setError('')
+    setBlockedUsage(null)
     setMessage('')
-    if (usage && (usage.assets.length || usage.profiles.length)) {
-      setRemoving(false)
-      setError(deleteRefusal({ deleted: false, ...usage }))
-      return
-    }
     if (!removing) {
+      if (usage && (usage.assets.length || usage.profiles.length)) {
+        setBlockedUsage(usage)
+        return
+      }
       setRemoving(true)
       return
     }
@@ -181,11 +198,12 @@ export function PaletteEditor({ root, paletteId, assets, onBack, onLibrary }: {
     setBusy(false)
     if (!r.ok) return setError(r.error)
     if (r.value.deleted) return onBack()
-    setError(deleteRefusal(r.value))
+    setBlockedUsage(r.value)
   }
 
   const saveLabel = colorsChanged ? (preview ? `확정 · ${preview.toVersion}판` : `${saved.version + 1}판 저장`) : '저장'
-  const note = error || (removing
+  const problem = error || (blockedUsage ? deleteRefusal(blockedUsage) : '')
+  const note = problem || (removing
     ? `「${saved.name}」 ${saved.version}판까지 모두 지움 · 되돌릴 수 없음`
     : preview
       ? `${preview.fromVersion}판 → ${preview.toVersion}판 · 바뀐 색 ${preview.changedColors}개 · 에셋 ${preview.assetCount}개에 알림 · 그림 그대로`
@@ -239,7 +257,11 @@ export function PaletteEditor({ root, paletteId, assets, onBack, onLibrary }: {
               <input className="input mono" aria-label="색 값" placeholder="#rrggbb" value={text} onChange={(e) => changeText(e.target.value)} />
             </div>
             <p className="hint why-slot">{text && textWhy ? textWhy : `쓰는 에셋 ${usingPicked}개`}</p>
-            <button type="button" className="btn" disabled={colors.length <= MIN_COLORS} onClick={remove}>이 색 빼기</button>
+            <div className="pal-picked-row">
+              <button type="button" className="btn btn-sm" disabled={picked === 0} onClick={() => move(picked, picked - 1)}>앞으로</button>
+              <button type="button" className="btn btn-sm" disabled={picked === colors.length - 1} onClick={() => move(picked, picked + 1)}>뒤로</button>
+              <button type="button" className="btn btn-sm" disabled={colors.length <= MIN_COLORS} onClick={remove}>이 색 빼기</button>
+            </div>
             <p className="hint why-slot">{colors.length <= MIN_COLORS ? `최소 ${MIN_COLORS}색` : ' '}</p>
           </section>
         </div>
@@ -264,16 +286,16 @@ export function PaletteEditor({ root, paletteId, assets, onBack, onLibrary }: {
         <div className="pal-actions">
           <button type="button" className="btn" disabled={busy || dirty} onClick={() => void exportGpl()}>.gpl 내보내기</button>
           <span className="hint pal-export-why">{dirty ? '저장 먼저' : ''}</span>
-          <button type="button" className="btn pal-remove" disabled={busy} onClick={() => void removePalette()}>{removing ? '모든 판 지우기' : '팔레트 지우기'}</button>
+          <button type="button" className="btn pal-remove" disabled={busy || readingUsage} onClick={() => void removePalette()}>{removing ? '모든 판 지우기' : '팔레트 지우기'}</button>
           <span className="pal-spacer" />
           <button type="button" className="btn" onClick={onBack}>취소</button>
           <button type="button" className="btn-primary pal-save" disabled={saveWhy !== null} onClick={() => void save()}>{saveLabel}</button>
         </div>
-        {usageError ? <div className="pal-retry">
-          <button type="button" className="btn" onClick={readUsage}>쓰는 곳 다시 읽기</button>
-          <details><summary>오류 상세</summary><p className="hint">{usageError}</p></details>
-        </div> : null}
-        <p className={error ? 'hint hint-warn pal-note' : 'hint pal-note'} role="status">{note}</p>
+        <div className="pal-retry">
+          <button type="button" className="btn" disabled={busy || readingUsage} onClick={() => { setRemoving(false); setUsageReads((n) => n + 1) }}>쓰는 곳 다시 읽기</button>
+          {usageError ? <details><summary>오류 상세</summary><p className="hint">{usageError}</p></details> : null}
+        </div>
+        <p className={problem ? 'hint hint-warn pal-note' : 'hint pal-note'} role="status">{note}</p>
       </main>
     </div>
   )
