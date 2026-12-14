@@ -120,8 +120,17 @@ export async function planForAsset(lib: Library, assetId: string): Promise<strin
  * at its default. Pressed again for the same character, the draft goes onto that plan as one more undo step.
  */
 /** W75 size 리뷰 6: a plan built again from parts keeps the game size it had or the character's. */
-export function withGameSize(size: BodyGameSize | null | undefined): { gameSize?: BodyGameSize } {
+export function withGameSize(size: BodyGameSize | null | undefined): { gameSize?: BodyGameSize | null } {
+  if (size === null) return { gameSize: null }
   return size ? { gameSize: { measure: size.measure, times: size.times } } : {}
+}
+
+/**
+ * The game size a plan built again keeps: its own, set or removed on purpose (두 번째 리뷰 6: `null` stays removed),
+ * else the character's. A plan that never had the field takes the character's.
+ */
+export function keptGameSize(document: Raw, character: BodyGameSize | null): BodyGameSize | null | undefined {
+  return Object.hasOwn(document, 'gameSize') ? (document.gameSize as BodyGameSize | null) : character ?? undefined
 }
 
 async function startFromParts(lib: Library, assetId: string, label: string): Promise<string> {
@@ -130,11 +139,11 @@ async function startFromParts(lib: Library, assetId: string, label: string): Pro
   const name = label.trim() || `${asset.meta.name} 몸`
   const existing = await planForAsset(lib, assetId)
   const id = existing ?? freeId(source.start?.template ?? 'body', new Set([...await planIds(lib), ...bodyPlanIds()]))
-  const document: Raw = { ...buildBodyPlan(source.input, { label: name }, source.start, id), id, version: 1, label: name, ...withGameSize(source.gameSize) }
+  const document: Raw = { ...buildBodyPlan(source.input, { label: name }, source.start, id), id, version: 1, label: name, ...withGameSize(source.gameSize ?? undefined) }
   readBodyPlan(document, name)
   if (existing) {
     const view = await openBodyPlan(lib, existing)
-    const kept = { ...document, label: String(view.document.label), ...withGameSize((view.document.gameSize as BodyGameSize | undefined) ?? source.gameSize) }
+    const kept = { ...document, label: String(view.document.label), ...withGameSize(keptGameSize(view.document, source.gameSize)) }
     await actBodyPlan(lib, existing, { type: 'replace', hash: view.hash, document: kept, reason: '규칙 초안(부위에서 다시)' })
     return existing
   }
@@ -422,7 +431,8 @@ function valueEdited(document: Raw, edit: Extract<BodyPlanEdit, { type: 'label' 
   switch (edit.type) {
     case 'gameSize': {
       if (!edit.size) {
-        delete out.gameSize
+        // 두 번째 리뷰 6: null, not left out, so a draft built again from parts or by AI keeps it unset.
+        out.gameSize = null
         return out
       }
       const why = gameSizeProblem(edit.size)

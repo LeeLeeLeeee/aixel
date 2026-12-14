@@ -365,6 +365,21 @@ describe('W75 size 리뷰 6: 부위에서 만든 몸 틀과 AI 초안에 게임 
     expect((await openBodyPlan(lib, id)).document.gameSize).toEqual({ measure: 'length', times: 0.8 })
   })
 
+  it('두 번째 리뷰 6: 몸 틀에서 지운 게임 크기는 AI 초안이나 부위에서 다시 짓기로 되살아나지 않는다', async () => {
+    const lib = await tempLibrary()
+    const assetId = await mouse(lib)
+    const request = join(lib.root, 'assets', assetId, 'character-request.json')
+    await writeFile(request, JSON.stringify({ request: '생쥐', profile: null, references: [], defaults: { ...NO_PROFILE_DEFAULTS, bodySize: { measure: 'length', times: 0.5, cells: 24, personHeight: 48 } } }))
+    const id = await startBodyPlan(lib, { parts: assetId }, '')
+    await actBodyPlan(lib, id, { type: 'edit', hash: (await openBodyPlan(lib, id)).hash, edit: { type: 'gameSize', size: null } })
+    const ring = new KeyRing()
+    const key = ring.issue({ runId: 'r1', libraryRoot: lib.root, assets: [assetId], stageId: PARTS, permission: 'edit', bodyPlan: { id, assetId } })
+    await callTool({ key, isLive: () => ring.isLive(key.token) }, 'body_propose', { baseHash: (await openBodyPlan(lib, id)).hash, choices: { label: '생쥐 몸' }, reason: '초안' })
+    expect((await openBodyPlan(lib, id)).document.gameSize ?? null).toBeNull()
+    expect(await startBodyPlan(lib, { parts: assetId }, '')).toBe(id)
+    expect((await openBodyPlan(lib, id)).document.gameSize ?? null).toBeNull()
+  })
+
   it('게임 크기가 없는 캐릭터의 부위에서 만든 몸 틀에는 게임 크기가 없다', async () => {
     const lib = await tempLibrary()
     const id = await startBodyPlan(lib, { parts: await mouse(lib) }, '')

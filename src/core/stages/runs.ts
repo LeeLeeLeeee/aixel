@@ -805,15 +805,19 @@ export async function convertCharacterDesign(
     throw pixelFailure('픽셀 스크립트의 결과 PNG를 읽을 수 없습니다.', error)
   })
   const image = decodePng(bytes)
-  const colors = validatePixelOutput(image, report.palette, settings.palette, settings, settings.maxColors, settings.widen)
+  const colors = validatePixelOutput(image, report.palette, settings.palette, settings, settings.maxColors, settings.widen, settings.widen && settings.bodyLength !== undefined)
   return { bytes, image, colors, palette: report.palette, checks: report.checks, proposals: report.proposals, skipped: report.skipped ?? [] }
 }
 
-function validatePixelOutput(image: Rgba, palette: string[], inputPalette: string[] | null, canvas: PixelLogicalSize, maxColors: number, widen: boolean) {
+/**
+ * `taller`: a body fitted by its length (W75 size 두 번째 리뷰 1) may also grow the canvas's height, a multiple of 8,
+ * as `stage.py` does for a whale taller than the default canvas.
+ */
+function validatePixelOutput(image: Rgba, palette: string[], inputPalette: string[] | null, canvas: PixelLogicalSize, maxColors: number, widen: boolean, taller = false) {
   const colors = new Set(palette)
   if ((inputPalette && hashJson(palette) !== hashJson(inputPalette)) ||
       (!inputPalette && colors.size > maxColors) ||
-      image.height !== canvas.height || !(image.width === canvas.width ||
+      !(image.height === canvas.height || (taller && image.height > canvas.height && image.height % 8 === 0)) || !(image.width === canvas.width ||
         (widen && image.width > canvas.width && image.width % 8 === 0))) {
     throw pixelFailure('픽셀 결과의 캔버스 또는 팔레트가 설정과 다릅니다.')
   }
@@ -955,7 +959,7 @@ export async function runPixelStage(prepared: PreparedStageRun, dir: string, opt
     throw pixelFailure('픽셀 스크립트의 결과 PNG를 읽을 수 없습니다.', error)
   })
   const image = decodePng(bytes)
-  validatePixelOutput(image, report.palette, inputPalette, baseDocument, requiredColors.length ? 64 : maxColors, widen)
+  validatePixelOutput(image, report.palette, inputPalette, baseDocument, requiredColors.length ? 64 : maxColors, widen, widen && prepared.spec.defaults.bodySize?.measure === 'length')
   if (redo?.kind === 'painted') {
     const marked = new Set(redo.cells.map(({ x, y }) => `${x},${y}`))
     const original = decodePng(source)

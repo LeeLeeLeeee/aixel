@@ -7,8 +7,7 @@
  */
 import { z } from 'zod'
 import { openAsset } from '../asset'
-import { actBodyPlan, openBodyPlan, withGameSize } from '../bodyPlanLibrary'
-import type { BodyGameSize } from '../../shared/bodySize'
+import { actBodyPlan, keptGameSize, openBodyPlan, withGameSize } from '../bodyPlanLibrary'
 import { openLibrary } from '../library'
 import { guideImage } from '../methods/pixel/mannequin'
 import { blankImage, type Rgba } from '../png'
@@ -147,7 +146,7 @@ const proposeTool = defineTool({
     const choices = args.choices as BodyChoices
     // W75 size 리뷰 6: the draft keeps the plan's game size (or the character's); body_edit gameSize changes it.
     const document = { ...buildBodyPlan(source.input, choices, source.start, view.id), id: view.id,
-      ...withGameSize((view.document.gameSize as BodyGameSize | undefined) ?? source.gameSize) }
+      ...withGameSize(keptGameSize(view.document, source.gameSize)) }
     await save(ctx, async () => actBodyPlan(await openLibrary(root), view.id, { type: 'replace', hash: args.baseHash, document, reason: `AI 초안: ${args.reason}`, run: ctx.key.runId }))
     return answer(root, view.id, source, [`초안을 지었습니다: ${choices.label}`])
   }

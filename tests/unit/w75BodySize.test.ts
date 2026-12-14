@@ -7,13 +7,13 @@ import { actBodyPlan, openBodyPlan, startBodyPlan } from '../../src/core/bodyPla
 import { blankImage, decodePng, encodePng, setPixel } from '../../src/core/png'
 import { assetCheckSettings, createCharacter } from '../../src/core/stages'
 import { withBodySize } from '../../src/core/stages/character'
-import { promptSize } from '../../src/core/stages/runs'
+import { convertCharacterDesign, promptSize } from '../../src/core/stages/runs'
 import { BODY_EXAMPLES, bodyPlan, readBodyPlan } from '../../src/shared/bodyPlan'
 import { bodySizeLine } from '../../src/shared/bodySize'
 import { NO_PROFILE_DEFAULTS, type StageDefaults } from '../../src/shared/stages'
 import { designSizeWords } from '../../src/renderer/stage/tasks/DesignTask'
 import { choiceGameSize, typedTimes } from '../../src/renderer/library/NewAssetScreen'
-import { bodyPlanConfirmWhy, gameSizeTypedWhy } from '../../src/renderer/library/BodyPlanEditor'
+import { bodyPlanConfirmWhy, bodyPlanLocks, gameSizeTypedWhy } from '../../src/renderer/library/BodyPlanEditor'
 import { DARK, RED, tempDir, tempLibrary, writeSamplePng } from './helpers'
 import { openAsset } from '../../src/core/asset'
 import { writeExportBundle } from '../../src/core/exportBundle'
@@ -124,7 +124,7 @@ describe('몸 틀 편집기의 게임 크기', () => {
     const edit = async (size: { measure: 'height' | 'length'; times: number } | null) =>
       actBodyPlan(lib, id, { type: 'edit', hash: (await openBodyPlan(lib, id)).hash, edit: { type: 'gameSize', size } })
     expect((await edit({ measure: 'height', times: 1.5 })).document.gameSize).toEqual({ measure: 'height', times: 1.5 })
-    expect((await edit(null)).document.gameSize).toBeUndefined()
+    expect((await edit(null)).document.gameSize).toBeNull()
     await expect(edit({ measure: 'length', times: 0 })).rejects.toThrow('사람 키의 배수')
   })
 })
@@ -191,6 +191,18 @@ describe('리뷰 고침', () => {
     expect(designSizeWords({ characterHeight: 24, bodySize: defaults.bodySize, bodyPlan: null }).line).toBe('24칸 · 사람 키 48칸의 0.5배 기준')
   })
 
+  it('두 번째 리뷰 5: 범위 밖 배수면 확정하는 단추 셋이 모두 잠긴다', () => {
+    const why = '사람 키의 배수는 0.1–8입니다.'
+    const locked = bodyPlanLocks(null, why, false)
+    expect(locked.confirm).toBe(bodyPlanConfirmWhy(null, why))
+    expect(locked.useOnCharacter).toBe(bodyPlanConfirmWhy(null, why))
+    expect(locked.newCharacter).toBe(bodyPlanConfirmWhy(null, why))
+    expect(bodyPlanLocks(null, null, false)).toEqual({ confirm: null, useOnCharacter: null, newCharacter: null })
+    // An already confirmed draft opens a new character; a draft that cannot be confirmed for another reason cannot.
+    expect(bodyPlanLocks('바뀐 것이 없습니다', null, true)).toEqual({ confirm: '바뀐 것이 없습니다', useOnCharacter: null, newCharacter: null })
+    expect(bodyPlanLocks('검사 문제', null, false).newCharacter).toBe('검사 문제')
+  })
+
   it('리뷰 7: 범위 밖 배수를 적어 두면 「판 확정」을 잠그고 까닭을 말한다', () => {
     const size = { measure: 'length' as const, times: 1 }
     expect(gameSizeTypedWhy('9', size)).toBe('사람 키의 배수는 0.1–8입니다.')
@@ -213,5 +225,18 @@ describe('리뷰 고침', () => {
     }
     expect((await send({ measure: 'length', times: 1, cells: 48, personHeight: 48 })).bodySize).toEqual({ measure: 'length', times: 1, cells: 48, personHeight: 48 })
     expect(await send(null)).not.toHaveProperty('bodySize')
+  })
+
+  it('두 번째 리뷰 1: 그림판 높이를 늘린 긴 몸 결과를 앱이 받아들인다', async () => {
+    const dir = await tempDir()
+    const image = blankImage(420, 220)
+    for (let y = 10; y < 210; y++) for (let x = 10; x < 410; x++) setPixel(image, x, y, DARK)
+    const settings = {
+      stageId: '02-pixel', width: 64, height: 64, characterHeight: 48, bodyLength: 192, maxColors: 12, palette: [DARK],
+      widen: true, outline: 'darkest', check: false, fromDesign: true, fromScene: false, skip: []
+    } as unknown as Parameters<typeof convertCharacterDesign>[1]
+    const out = await convertCharacterDesign(encodePng(image), settings, dir, process.cwd(), pythonPath!, {})
+    expect(out.image.height).toBeGreaterThan(64)
+    expect(out.image.height % 8).toBe(0)
   })
 })

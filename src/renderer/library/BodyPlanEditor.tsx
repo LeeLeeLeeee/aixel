@@ -48,6 +48,21 @@ export function bodyPlanConfirmWhy(viewWhy: string | null, gameSizeWhy: string |
 }
 
 /**
+ * W75 size 두 번째 리뷰 5: why each button that confirms the draft is locked. A wrong multiple locks all three, else
+ * each would confirm the old one. 「확정하고 캐릭터에 쓰기」 otherwise stays on as before (it uses a confirmed plan as is).
+ */
+export function bodyPlanLocks(viewWhy: string | null, gameSizeWhy: string | null, alreadyConfirmed: boolean): {
+  confirm: string | null; useOnCharacter: string | null; newCharacter: string | null
+} {
+  const sized = gameSizeWhy ? bodyPlanConfirmWhy(null, gameSizeWhy) : null
+  return {
+    confirm: bodyPlanConfirmWhy(viewWhy, gameSizeWhy),
+    useOnCharacter: sized,
+    newCharacter: sized ?? (alreadyConfirmed ? null : viewWhy)
+  }
+}
+
+/**
  * W75 size: the plan's game size — which side measure is how many times the game's person height. Not set: 키 ×1,
  * as 사람형 and 네발. A character takes it when it is made, so changing it here never resizes one already made.
  */
@@ -301,7 +316,8 @@ export function BodyPlanEditor({ root, id, onBack, onChanged, onUsed, onSketch, 
     onNewCharacter({ bodyPlan: { id, version: confirmed.version }, name: confirmed.draft.label, request: source?.request || confirmed.draft.label })
   }
   const alreadyConfirmed = view.version !== null && view.confirmWhy !== null
-  const confirmWhy = bodyPlanConfirmWhy(view.confirmWhy, gameSizeWhy)
+  const locks = bodyPlanLocks(view.confirmWhy, gameSizeWhy, alreadyConfirmed)
+  const confirmWhy = locks.confirm
   const toggleOverlay = (): void => {
     if (picture === 'overlay') return setPicture('guide')
     setPicture('overlay')
@@ -447,8 +463,8 @@ export function BodyPlanEditor({ root, id, onBack, onChanged, onUsed, onSketch, 
         <button type="button" className="ed-btn-sm" disabled={busy || !view.redoReason} title={view.redoReason ? `다시 하기: ${view.redoReason}` : '다시 할 편집이 없습니다.'} onClick={() => send({ type: 'redo' })}>다시 하기</button>
         <span className="ed-state">{state}</span>
         <button type="button" className={view.forAsset || sketchId ? 'ed-btn-sm' : 'ed-commit'} disabled={busy || confirmWhy !== null} title={confirmWhy ?? undefined} onClick={() => send({ type: 'confirm' })}>판 확정</button>
-        {view.forAsset ? <button type="button" className="ed-commit" disabled={busy} onClick={() => use(view.forAsset!.assetId)}>확정하고 캐릭터에 쓰기</button> : null}
-        {sketchId ? <button type="button" className="ed-commit" disabled={busy || source === undefined || gameSizeWhy !== null || (view.confirmWhy !== null && !alreadyConfirmed)}
+        {view.forAsset ? <button type="button" className="ed-commit" disabled={busy || locks.useOnCharacter !== null} title={locks.useOnCharacter ?? undefined} onClick={() => use(view.forAsset!.assetId)}>확정하고 캐릭터에 쓰기</button> : null}
+        {sketchId ? <button type="button" className="ed-commit" disabled={busy || source === undefined || locks.newCharacter !== null} title={locks.newCharacter ?? undefined}
           onClick={() => alreadyConfirmed ? openCharacter(view) : send({ type: 'confirm' }, openCharacter)}>
           {alreadyConfirmed ? '새 캐릭터 만들기' : '확정하고 새 캐릭터 만들기'}
         </button> : null}
