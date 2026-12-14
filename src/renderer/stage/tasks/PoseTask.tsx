@@ -267,7 +267,10 @@ export function PoseTask(p: {
   const [reason, setReason] = useState('')
   const conflict = recut?.kind === 'conflict' ? recut : null
   const before = conflict ? { name: '지금 부위', src: conflict.previousPreview } : { name: '손질 그림', src: touchPreview }
-  const after = conflict ? { name: '새로 자른 부위', src: conflict.cutPreview } : { name: '부위를 합친 그림', src: s.parts && !s.parts.draft ? s.parts.versions.at(-1)?.preview ?? null : null }
+  // 리뷰 10: the 부위 stage's previews (draft and versions) are the part-colour picture, not the parts put together, so
+  // they are not compared with the 손질 그림; the merged picture comes with view.pose (asked of A). A recut conflict
+  // compares two merged pictures.
+  const after = conflict ? { name: '새로 자른 부위', src: conflict.cutPreview } : { name: '부위를 합친 그림', src: null }
   const diff = useTaskDiff(before.src, after.src)
 
   // A fresh 모형 (first time, or 처음부터 다시 from a newer 손질) is fitted first; a stage still asking keeps its choices.
@@ -378,7 +381,7 @@ export function PoseTask(p: {
   const sub = stale ? `확정한 판은 픽셀 손질 ${stale.used ?? '?'}판 기준이라 최신이 아닙니다` : '모형, 관절, 부위를 한 그림에서 봅니다'
 
   return (
-    <div className="task-body">
+    <div className="task-body pose-body">
       <main className="task-main">
         {p.head}
         {comparing || conflict
@@ -386,7 +389,7 @@ export function PoseTask(p: {
           : <PoseLayers touch={touchPreview} guide={s.model?.model?.guide ?? null} parts={partsPicture} rig={rig} views={views}
             label={`자세 미리보기 · ${touchName} · ${sub}`} mark={mark} focus={lit} />}
         <PoseViews views={views} why={viewWhy} offWhy="" onToggle={(v) => setViews((now) => ({ ...now, [v]: !now[v] }))} />
-        <TaskCompareBar compare={p.compare} missing={before.src && after.src ? null : '부위를 합친 그림은 확정한 부위가 있을 때 손질 그림과 견줍니다.'} />
+        <TaskCompareBar compare={p.compare} missing={before.src && after.src ? null : '부위를 합친 그림을 아직 받지 못해 손질 그림과 견주지 못합니다.'} />
         <p className="hint task-compare-line">{poseCompareLine(p.compare.mode, before.src && after.src ? before.name : null, after.name, diff?.length ?? null, counts)}</p>
         {p.checks}
         {p.records}

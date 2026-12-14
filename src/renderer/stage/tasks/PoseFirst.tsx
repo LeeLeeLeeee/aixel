@@ -166,7 +166,7 @@ export function PoseFirst(p: {
   )
   const text = p.why ?? `AI로 맞추기: ${p.ai}${wordJosa(p.ai, '이', '가')} 그림을 보고 모형의 크기, 바닥, 체형, 방향을 맞춘 초안을 줍니다. 직접 맞추기: 모형 맞추기 화면에서 손으로 맞추고, 저장하면 이 화면으로 돌아옵니다. 어느 쪽이든 뒤에 고칠 수 있습니다.`
   return (
-    <div className="task-body">
+    <div className="task-body pose-body">
       <main className="task-main">
         {p.head}
         <div className="task-picture pose-picture">

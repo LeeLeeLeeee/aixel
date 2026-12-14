@@ -175,6 +175,13 @@ describe('맞춘 뒤', () => {
     expect(stages.preparePose).not.toHaveBeenCalled()
   })
 
+  it('부위 단계의 미리보기는 부위 색 그림이라 손질 그림과 견주지 않는다(리뷰 10)', () => {
+    const confirmedParts = stage('06-parts', { versions: [version(1)], partEdits: { draft: null, versions: {} } } as Partial<StageView>)
+    const html = screen([touch, fittedModel, joints, confirmedParts], task(), state({ status: 'confirmed' }))
+    expect(html).toContain('부위를 합친 그림을 아직 받지 못해 손질 그림과 견주지 못합니다.')
+    expect(html).not.toContain('비교: 손질 그림 ↔ 부위를 합친 그림')
+  })
+
   it('그림 차이가 0칸이어도 안 보이는 변경을 따로 센다', () => {
     expect(unseenEdits(null)).toBe('그림에 안 보이는 변경: 아직 셀 부위가 없습니다.')
     expect(unseenEdits({ moved: 0, hidden: 0, points: 0 })).toBe('그림에 안 보이는 변경: 없음')

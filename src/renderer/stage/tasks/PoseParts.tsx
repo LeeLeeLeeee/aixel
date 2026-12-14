@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { partLabel } from '../../../core/methods/pixel/rigNames'
 import { MANNEQUIN_STAGE } from '../../../shared/mannequin'
-import { RUN_TOOL_LABELS, type RigRunJob, type RunChoice, type RunRigSnapshot, type RunStartRequest } from '../../../shared/runs'
+import { RUN_TOOL_LABELS, type RunChoice, type RunRigSnapshot, type RunStartRequest } from '../../../shared/runs'
 import type { CellPoint, PartGuide, StageGraph, StageResult, StageTarget, StageView } from '../../../shared/stages'
 import { RunChoiceFields, saveTool, useRunChoice } from '../../common/RunChoice'
 import { useAssetRuns } from '../../common/TopBar'
@@ -56,9 +56,7 @@ export function partEditorShortcuts(part: PosePart): { key: PartEditorKey; label
  * back as the run's partPictures and overlaps and is taken on the result screen; only that part's hidden cells change.
  */
 export function redrawPartRequest(target: StageTarget, partId: string, choice: RunChoice, seenDraftHash: string): RunStartRequest {
-  // A7 adds 'redraw-part' to RigRunJob; until that type comes the job is sent by its agreed shape.
-  const rig = { job: 'redraw-part', parts: [partId] } as unknown as RigRunJob
-  return { target, task: { kind: 'stage', rig }, worker: { type: 'cli', choice }, seenDraftHash }
+  return { target, task: { kind: 'stage', rig: { job: 'redraw-part', parts: [partId] } }, worker: { type: 'cli', choice }, seenDraftHash }
 }
 
 /** A 부위 검토 지적 reads 「<part id> · what」: the part is named for the screen. */
