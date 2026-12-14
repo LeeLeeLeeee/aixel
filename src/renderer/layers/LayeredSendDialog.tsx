@@ -1,8 +1,9 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { gameLabel } from '../../shared/stages'
-import type { LayeredSendPreview, LoopLayerKind } from '../../shared/layered/types'
+import type { LayeredSendPreview } from '../../shared/layered/types'
 import type { SendResult } from '../../shared/api'
 import { useProfileRefresh } from '../useFocus'
+import { KIND_LABELS, layerDisplayName } from './layerModel'
 import '../effects/effectSend.css'
 import './layeredSend.css'
 
@@ -16,7 +17,6 @@ interface Props {
   onSent: (message: string) => void
 }
 
-const labels: Record<LoopLayerKind, string> = { still: '정지', scroll: '흐르는 그림', frames: '프레임', values: '값' }
 const messageOf = (error: unknown) => error instanceof Error ? error.message : String(error)
 
 export function LayeredSendDialog({ root, assetId, version, title, defaultGameId, onClose, onSent }: Props): React.JSX.Element {
@@ -75,8 +75,8 @@ export function LayeredSendDialog({ root, assetId, version, title, defaultGameId
     onSent(result.message)
   }
 
-  const rows = preview?.rows ?? []
-  const parts = Object.entries(labels).flatMap(([kind, label]) => {
+  const rows = (preview?.rows ?? []).map((row) => ({ ...row, name: layerDisplayName(row.name, row.kind) }))
+  const parts = Object.entries(KIND_LABELS).flatMap(([kind, label]) => {
     const count = rows.filter((row) => row.kind === kind).length
     return count ? [`${label} ${count}`] : []
   })
@@ -135,7 +135,7 @@ export function LayeredSendDialog({ root, assetId, version, title, defaultGameId
       {checked.length ? <li>계산으로 이어짐을 확인한 레이어 · {checked.join(', ')}</li> : null}
       {rows.filter(({ edgeDifferences }) => !!edgeDifferences).map(({ id, name, edgeDifferences }) =>
         <li className="hint hint-warn" key={id}>{name} 무늬 가장자리 · 다른 픽셀 {edgeDifferences} · 이음새 가능</li>)}
-      {frames.length ? <li>눈으로 확인할 프레임 이음새 · {frames.join(', ')}</li> : null}
+      {frames.length ? <li>눈으로 확인할 컷 이음새 · {frames.join(', ')}</li> : null}
     </ul> : null}
     {!sent && preview?.roomWarning ? <p className="hint hint-warn">{preview.roomWarning}</p> : null}
     <div className="effect-send-actions">

@@ -126,6 +126,11 @@ function SettingsPanel({ onClose }: { onClose: () => void }): React.JSX.Element 
     ACCOUNT_TOOLS.some((tool) => edited.runDefaults[tool].account !== settings.runDefaults[tool].account ||
       edited.runDefaults[tool].model !== settings.runDefaults[tool].model)
   )
+  const shownPython = saving && draft?.pythonPath !== settings?.pythonPath ? null : python
+  const checkPython = (): void => {
+    setPython(null)
+    setPythonChecks((n) => n + 1)
+  }
   const save = async (): Promise<void> => {
     if (!draft) return
     setSaving(true)
@@ -133,7 +138,7 @@ function SettingsPanel({ onClose }: { onClose: () => void }): React.JSX.Element 
     try {
       await saveSettings(draft)
       setEdited(null)
-      setPythonChecks((n) => n + 1)
+      checkPython()
     } catch (err) {
       setSaveError(err instanceof Error ? err.message : String(err))
     } finally {
@@ -150,15 +155,15 @@ function SettingsPanel({ onClose }: { onClose: () => void }): React.JSX.Element 
       </div>
       {draft && settings ? (
         <>
-          <details key={python?.ok === true ? 'ready' : 'check'} open={python?.ok === false}>
+          <details key={shownPython?.ok === true ? 'ready' : 'check'} open={shownPython?.ok !== true}>
             <summary>Python 도구</summary>
             <p className="hint">픽셀·정리 스크립트</p>
             <label className="field-label" htmlFor="python-path">
               Python 파일 위치
             </label>
             <input id="python-path" className="input" value={draft.pythonPath} onChange={(e) => setEdited({ ...draft, pythonPath: e.target.value })} disabled={saving} />
-            <p className="hint" role="status">{python === null ? 'Python 검사 중' : python.ok ? `사용 가능 · ${python.version}` : `사용 불가 · ${python.error}`}</p>
-            {python?.ok === false && !changed && <button type="button" className="btn btn-sm" disabled={saving} onClick={() => setPythonChecks((n) => n + 1)}>다시 검사</button>}
+            <p className="hint" role="status">{shownPython === null ? 'Python 검사 중' : shownPython.ok ? `사용 가능 · ${shownPython.version}` : `사용 불가 · ${shownPython.error}`}</p>
+            {shownPython?.ok === false && !changed && <button type="button" className="btn btn-sm" disabled={saving} onClick={checkPython}>다시 검사</button>}
           </details>
           <label className="check-line">
             <input type="checkbox" checked={draft.agyDraw} onChange={(e) => setEdited({ ...draft, agyDraw: e.target.checked })} disabled={saving} />

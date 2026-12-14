@@ -609,25 +609,26 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
           <ReadRow key={axis} label={{ x: '왼쪽으로', y: '위로', z: '앞으로' }[axis]} value={heightText(shift[axis])} range={`±${JOINT_SHIFT}배`} />
         ))}
       </div> : null}
-      {!part ? <>
-        <div className="mq-group">
-          <ReadRow label="크기" value={`몸 높이 1 = ${numberText(fit.scale)}픽셀`} range="큰 그림의 ↕" />
-          <ReadRow label="바닥 기준점" value={`${numberText(fit.ground.x)}, ${numberText(fit.ground.y)}픽셀`} range="큰 그림의 십자" />
+      {!part ? <div className="mq-group">
+        <ReadRow label="크기" value={`몸 높이 1 = ${numberText(fit.scale)}픽셀`} range="큰 그림의 ↕" />
+        <ReadRow label="바닥 기준점" value={`${numberText(fit.ground.x)}, ${numberText(fit.ground.y)}픽셀`} range="큰 그림의 십자" />
+      </div> : null}
+      {plan ? <div className="mq-group" role="group" aria-label="몸 틀">
+        <span className="mq-group-label">몸 틀</span>
+        <div className="sc-actions">
+          <span className="dim-text">{plan.name} · {plan.newer ? `몸 틀 ${plan.newer}판 있음` : '최신 판'}</span>
+          <button type="button" className="ed-btn-sm" disabled={!!editWhy || !plan.newer} onClick={() => planAct('takePlan')}>새 판 받기</button>
         </div>
-        {plan ? <div className="mq-group" role="group" aria-label="몸 틀">
-          <span className="mq-group-label">몸 틀</span>
-          <div className="sc-actions">
-            <span className="dim-text">{plan.name} · {plan.newer ? `몸 틀 ${plan.newer}판 있음` : '최신 판'}</span>
-            <button type="button" className="ed-btn-sm" disabled={!!editWhy || !plan.newer} onClick={() => planAct('takePlan')}>새 판 받기</button>
-          </div>
-          {planNote ? <p className="dim-text pm-why">{planNote}</p> : null}
-        </div> : null}
-      </> : null}
+        {planNote ? <p className="dim-text pm-why" role="status">{planNote}</p> : null}
+      </div> : null}
     </>
   )
 
   // ── 머리글, 아래 줄 ──
 
+  const modeDetail = mode === 'rotate' && ringAngle ? ringAngle.label
+    : part && mode === 'nudge' ? '관절 자리는 그대로'
+    : part && mode === 'translate' ? '관절 기준 위치와 몸 비율 변경' : null
   const versionWords = view?.version ? `확정한 ${view.version}판` : '확정한 판 없음'
   const confirmWhy = busy ? '저장 중' : !view || !stage ? '단계 상태 읽는 중' :
     preview ? '저장 또는 Esc 먼저' :
@@ -693,10 +694,11 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
           {plan ? <section className="mq-more-sec" role="group" aria-label="몸 틀 바꾸기">
             <span className="mq-group-label">몸 틀 · {plan.name} · {plan.newer ? `몸 틀 ${plan.newer}판 있음` : '최신 판'}</span>
             <div className="sc-actions">
+              {plan.newer ? <button type="button" className="ed-btn-sm" disabled={!!editWhy} onClick={() => planAct('takePlan')}>새 판 받기</button> : null}
               <button type="button" className="ed-btn-sm" disabled={!!editWhy || !!plan.copyWhy} title={plan.copyWhy ?? undefined} onClick={() => planAct('copyPlan')}>이 캐릭터용 몸 틀 만들기</button>
               {onOpenBody && !plan.copyWhy ? <button type="button" className="ed-btn-sm" onClick={leave(() => onOpenBody(plan.id))}>몸 틀 열기</button> : null}
             </div>
-            {plan.copyWhy ? <p className="dim-text pm-why">{plan.copyWhy}</p> : null}
+            {planNote || plan.copyWhy ? <p className="dim-text pm-why">{planNote ?? plan.copyWhy}</p> : null}
           </section> : null}
         </MoreMenu>
         {onTask ? <>
@@ -717,14 +719,14 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
               background: row.id === selected ? '#262626' : 'transparent', color: row.id === selected ? '#ffffff' : '#a3a3a3' }}
               onClick={() => { setSelected(row.id); setProblem(null) }}>
               <span>{row.label}</span>
-              <span className="mq-part-state">{row.id === selected ? '고름' : ''}</span>
+              <span className="mq-part-state" aria-hidden="true">{row.id === selected ? '고름' : ''}</span>
             </button>
           ))}
         </nav>
         <section className="mq-center">
           <MannequinViewport viewport={viewport} setOrbit={setOrbit} onPick={(hit) => { setSelected(hit); setProblem(null) }}
             ring={ringLabel && ringAngle && fit ? { at: ringLabel, text: `${ringAngle.label} ${numberText(fit.rest[`${part?.id ?? ROOT}.${ringAngle.name}`] ?? 0)}°` } : null}
-            label={`${partLabel} · ${modeWords}${mode === 'rotate' && ringAngle ? ` · ${ringAngle.label}` : ''}`} />
+            label={`${partLabel} · ${modeWords}${modeDetail ? ` · ${modeDetail}` : ''}`} />
           <div className="mq-overlay">
             <div className="mq-overlay-one">
               <div className="mq-box" style={{ width: drawn.width, height: drawn.height }}>

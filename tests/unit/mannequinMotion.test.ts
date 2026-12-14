@@ -168,11 +168,15 @@ describe('PNG 시트와 라이브러리 문서 (M10b)', () => {
     const folder = await mkdtemp(join(tmpdir(), 'aixel-sheet-'))
     const human = motionSheet(walk('humanoid'), fitFor('humanoid', VIEWS.side), 'e', null, { zoom: 1, joints: true })
     const quad = motionSheet(walk('quadruped'), fitFor('quadruped', VIEWS.side), 'e', null, { zoom: 1, joints: true })
-    expect(await sheetClashes(folder, human)).toEqual([])
+    expect(await sheetClashes(folder, human)).toEqual({ overwrite: [], remove: [] })
     await writeMotionSheet(folder, human)
     await writeFile(join(folder, '걷기-e', 'memo.txt'), 'mine')
     // Both default walks are named 「걷기」: the 4-cut sheet would land on the 6-cut one.
-    expect(await sheetClashes(folder, quad)).toEqual(['걷기-e.png', '걷기-e.json', ...[1, 2, 3, 4, 5, 6].map((n) => `걷기-e/${n}.png`)])
+    await writeFile(join(folder, '걷기-e', '01.png'), human.cuts[0])
+    expect(await sheetClashes(folder, quad)).toEqual({
+      overwrite: ['걷기-e.png', '걷기-e.json', ...[1, 2, 3, 4].map((n) => `걷기-e/${n}.png`)],
+      remove: ['걷기-e/01.png', '걷기-e/5.png', '걷기-e/6.png']
+    })
     await writeMotionSheet(folder, quad)
     expect((await readdir(join(folder, '걷기-e'))).sort()).toEqual(['1.png', '2.png', '3.png', '4.png', 'memo.txt'])
     expect((await readdir(folder)).sort()).toEqual(['걷기-e', '걷기-e.json', '걷기-e.png'])

@@ -21,6 +21,9 @@
 .layer-pick { display: flex; align-items: center; gap: 6px; background: none; border: 0; color: inherit; text-align: left; cursor: pointer; min-width: 0; padding: 0; }
 .layer-grip { color: #777; cursor: grab; }
 .layer-text { display: flex; flex-direction: column; min-width: 0; }
+.layer-title { display: flex; gap: 4px; min-width: 0; align-items: center; }
+.layer-picked { flex: none; visibility: hidden; font-size: 10px; }
+.layer-pick[aria-pressed="true"] .layer-picked { visibility: visible; }
 .layer-name { font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .layer-state .chip { font-size: 10px; line-height: 14px; padding: 0 5px; }
 .layer-state { font-size: 11px; color: #a3a3a3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -60,13 +63,14 @@
 .repeat-bar { background: #171717; border-radius: 10px; padding: 8px 12px; }
 .repeat-head { display: flex; justify-content: space-between; gap: 8px; align-items: center; }
 .repeat-head h3 { margin: 0; font-size: 13px; }
-.repeat-grid { display: grid; grid-template-columns: 110px minmax(0, 1fr) 140px; gap: 3px 8px; margin-top: 4px; align-items: center; }
+.repeat-grid { max-height: 136px; overflow-y: auto; display: grid; grid-template-columns: 110px minmax(0, 1fr) 140px; gap: 3px 8px; margin-top: 4px; align-items: center; }
+.repeat-ruler { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; position: sticky; top: 0; z-index: 1; background: #171717; }
 .repeat-row { display: contents; }
 .repeat-ticks { position: relative; height: 16px; font-size: 11px; color: #a3a3a3; }
 .repeat-ticks span { position: absolute; transform: translateX(-50%); }
 .repeat-ticks span:first-child { transform: none; }
 .repeat-ticks span:last-child { transform: translateX(-100%); }
-.repeat-name { background: none; border: 0; color: #d4d4d4; text-align: left; cursor: pointer; padding: 0; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.repeat-name { min-height: 36px; background: none; border: 0; color: #d4d4d4; text-align: left; cursor: pointer; padding: 0; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .repeat-name-picked { color: #fff; font-weight: 700; }
 .repeat-track { position: relative; height: 14px; background: #0a0a0a; cursor: pointer; }
 .repeat-seg { position: absolute; top: 1px; bottom: 1px; border-right: 1px solid #171717; box-sizing: border-box; }

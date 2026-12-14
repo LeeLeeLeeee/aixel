@@ -4,7 +4,7 @@ import { layeredFromTemplate } from '../../src/shared/layered/templates'
 import type { LayerBlob, LayeredDoc, LoopLayer } from '../../src/shared/layered/types'
 import { parseLayered, layeredProblems } from '../../src/shared/layered/validate'
 import {
-  NUDGE_BIG, addLayer, arrowStep, barSegments, movedTo, placeLayer, unmovableWhy, barSpan, duplicateLayer, farOutside, kindChip, layerNow, layerState, moveLayer, removeLayer, removeWhy,
+  NUDGE_BIG, addLayer, arrowStep, barSegments, movedTo, placeLayer, unmovableWhy, barSpan, duplicateLayer, farOutside, kindChip, layerDisplayName, layerNow, layerState, moveLayer, removeLayer, removeWhy,
   renameLayer, scrollEdgeDiff, setLayerFields, stageBox, toggleHidden
 } from '../../src/renderer/layers/layerModel'
 
@@ -59,6 +59,17 @@ describe('M37 레이어 편집: 순서, 보이기, 혼자 보기가 그림에 �
   })
 })
 
+it('컷 그림은 저장 이름과 고침 기록의 프레임 값을 유지한다', () => {
+  const edit = addLayer(doc, 'frames')
+  const layer = edit.doc.layers[0]
+  expect(layer.name).toBe('새 프레임')
+  expect(edit.reason).toBe('프레임 레이어 더하기')
+  expect(layerDisplayName(layer.name, layer.body.kind)).toBe('새 컷 그림')
+  expect(layerDisplayName('프레임', 'frames')).toBe('컷 그림')
+  expect(layerDisplayName('내 프레임', 'frames')).toBe('내 프레임')
+  expect(kindChip(layer)).toBe('컷 그림')
+})
+
 describe('M37 레이어 편집: 칸 크기', () => {
   it('무대 크기는 캔버스로만 정해져 재생, 고르기, 혼자 보기에 따라 바뀌지 않음', () => {
     const box = stageBox(doc.canvas)
@@ -77,7 +88,7 @@ describe('M37 레이어 편집: 칸 크기', () => {
 describe('M37 레이어 편집: 글자', () => {
   it('종류 칩과 상태 글', () => {
     const waterfall = layeredFromTemplate('waterfall', { width: 80, height: 104 })
-    expect(waterfall.layers.map(kindChip)).toEqual(['값', '값 · 더하기', '프레임', '프레임', '흐르는 그림', '정지'])
+    expect(waterfall.layers.map(kindChip)).toEqual(['값', '값 · 더하기', '컷 그림', '컷 그림', '흐르는 그림', '정지'])
     expect(layerState(waterfall.layers[2])).toBe('비어 있음 · 그림 요청이나 파일로 채움')
     expect(layerState(waterfall.layers[5])).toBe('바탕 · 손질 그림')
     expect(layerState(waterfall.layers[1])).toBe('800ms · 저절로 이어짐')

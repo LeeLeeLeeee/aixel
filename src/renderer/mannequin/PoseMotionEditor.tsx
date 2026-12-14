@@ -824,6 +824,11 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, from, onBack 
     const named = files.filter((f) => !f.includes('/'))
     return [...named, ...(cutFiles.length ? [`${cutFiles[0].split('/')[0]}/ 안 컷 PNG ${cutFiles.length}장`] : [])].join(', ')
   }
+  const clashNote = clash ? [
+    `「${clash.folder.split(/[\\/]/).filter(Boolean).at(-1) ?? clash.folder}」 · 같은 이름 있음`,
+    clash.overwrite.length ? `덮어쓸 파일 ${clash.overwrite.length}개 · ${clashFiles(clash.overwrite)}` : null,
+    clash.remove.length ? `삭제할 PNG ${clash.remove.length}장 · ${clash.remove.join(', ')}` : null
+  ].filter(Boolean).join(' · ') : null
   const outsideWords = outsideCuts.length && previewModel
     ? `PNG 미리보기에서 컷 ${outsideCuts.join(', ')} 잘림` : null
   const resultWarning = saved?.outside.length ? `저장한 PNG에서 컷 ${saved.outside.join(', ')} 잘림` : null
@@ -852,14 +857,14 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, from, onBack 
   const sheetRow = motion ? (
     <div className="pm-actions">
       {([1, 2, 4] as const).map((k) => (
-        <button key={k} type="button" className="ed-btn-sm" aria-pressed={zoom === k} style={{ background: zoom === k ? '#404040' : 'transparent' }} onClick={() => setZoom(k)}>{k}배</button>
+        <button key={k} type="button" className="ed-btn-sm" aria-pressed={zoom === k} style={{ background: zoom === k ? '#404040' : 'transparent' }} onClick={() => setZoom(k)}>{k}배<span aria-hidden="true" style={{ visibility: zoom === k ? 'visible' : 'hidden' }}> ✓</span></button>
       ))}
       <OnOff label="관절 점" on={joints} set={setJoints} />
       <button type="button" className="ed-btn-sm" disabled={!!sheetWhy} onClick={() => saveSheet()}>{clash ? '다른 폴더에 저장' : 'PNG로 저장'}</button>
-      {clash ? <button type="button" className="ed-btn-sm" disabled={!!sheetWhy} onClick={() => saveSheet(clash.folder)}>덮어쓰기</button> : null}
+      {clash ? <button type="button" className="ed-btn-sm" disabled={!!sheetWhy} onClick={() => saveSheet(clash.folder)}>{clash.remove.length ? (clash.overwrite.length ? '덮어쓰기·삭제' : '삭제하고 저장') : '덮어쓰기'}</button> : null}
       {outsideWords || resultWarning ? <span className="pm-sheet-warning" role="status">{resultWarning ?? outsideWords}</span> : null}
       <span className="dim-text pm-saved" title={clash?.folder ?? saved?.folder}>{sheetWhy ?? saveNote
-        ?? (clash ? `「${clash.folder.split(/[\\/]/).filter(Boolean).at(-1) ?? clash.folder}」 · 같은 이름 있음 · 덮어쓸 파일 ${clash.files.length}개 · ${clashFiles(clash.files)}` : null)
+        ?? clashNote
         ?? (saved ? `저장함 · ${saved.files.length}개 파일 · ${saved.folder}` : null)}</span>
     </div>
   ) : null
@@ -911,7 +916,7 @@ export function PoseMotionEditor({ root, kind, id, previewAssetId, from, onBack 
               background: row.id === selected ? '#262626' : 'transparent', color: row.id === selected ? '#ffffff' : '#a3a3a3' }}
               onClick={() => { setSelected(row.id); setProblem(null) }}>
               <span>{row.label}</span>
-              <span className="mq-part-state">{row.id === selected ? '고름' : ''}</span>
+              <span className="mq-part-state" aria-hidden="true">{row.id === selected ? '고름' : ''}</span>
             </button>
           ))}
         </nav>

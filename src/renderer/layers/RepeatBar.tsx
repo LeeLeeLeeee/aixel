@@ -1,6 +1,6 @@
 import type { LayeredDoc } from '../../shared/layered/types'
 import { effectLength } from '../../shared/layered/sample'
-import { barSegments, barSpan, layerNow } from './layerModel'
+import { barSegments, barSpan, layerDisplayName, layerNow } from './layerModel'
 import { effectBarSegments, effectBarSpan, effectLayerState } from './effectLayerModel'
 
 /**
@@ -38,13 +38,15 @@ export function RepeatBar({ doc, t, picked, onPick, onSeek, effect = null }: {
           <span className="chip chip-wait">주황 선 · 지금</span>
         </div>
       </div>
-      <div className="repeat-grid" style={{ maxHeight: 68, overflowY: 'auto' }}>
-        <span />
-        <div className="repeat-ticks">{ticks.map((tick) => <span key={tick} style={{ left: `${(tick / span) * 100}%` }}>{tick}</span>)}</div>
-        <span className="hint">한 바퀴 · 지금</span>
+      <div className="repeat-grid">
+        <div className="repeat-ruler">
+          <span />
+          <div className="repeat-ticks">{ticks.map((tick) => <span key={tick} style={{ left: `${(tick / span) * 100}%` }}>{tick}</span>)}</div>
+          <span className="hint">한 바퀴 · 지금</span>
+        </div>
         {doc.layers.map((layer) => (
           <div className="repeat-row" key={layer.id} data-testid={`repeat-${layer.id}`}>
-            <button type="button" aria-pressed={layer.id === picked} className={layer.id === picked ? 'repeat-name repeat-name-picked' : 'repeat-name'} style={{ minHeight: 36 }} onClick={() => onPick(layer.id)}>{layer.name}</button>
+            <button type="button" aria-pressed={layer.id === picked} className={layer.id === picked ? 'repeat-name repeat-name-picked' : 'repeat-name'} onClick={() => onPick(layer.id)}>{layerDisplayName(layer.name, layer.body.kind)}</button>
             <div className="repeat-track" onClick={(event) => {
               const box = event.currentTarget.getBoundingClientRect()
               onSeek(Math.round(((event.clientX - box.left) / box.width) * span))

@@ -62,7 +62,7 @@ test('M36a 리뷰: 열기 요청은 저장 안 한 경로를 묻고, 실패하�
 
     // B 라이브러리에 없는 에셋: 글로 알리고, 그리던 경로와 마지막 라이브러리는 그대로(막힘 2, 5).
     expect(await handOff(userData, { library: b.root, screen: 'asset', assetId: a.assetId })).toBe(0)
-    await expect(page.getByRole('status').filter({ hasText: '에셋을 찾을 수 없음' })).toBeVisible()
+    await expect(page.getByRole('status').filter({ hasText: `이 라이브러리에 그 에셋이 없습니다 (aixel ID ${a.assetId}).` })).toBeVisible()
     await expect(pathName(page)).toHaveValue('첫 경로')
     expect(await lastLibrary(userData)).toBe(a.root)
 

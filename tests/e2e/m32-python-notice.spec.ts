@@ -49,6 +49,15 @@ test('그림 도구가 없는 Python이면 안내를 보이고 설정을 연다'
       await expect(path).toBeVisible()
       await settings.getByRole('button', { name: '닫기' }).click()
       await expect(notice).toHaveCount(0, { timeout: 15_000 })
+
+      const slowPython = join(temp, 'python-slow-no-pil')
+      await writeFile(slowPython, '#!/bin/sh\nsleep 3\necho "Pillow unavailable" >&2\nexit 1\n', { mode: 0o755 })
+      await page.getByRole('button', { name: '설정', exact: true }).click()
+      await settings.locator('summary').filter({ hasText: 'Python 도구' }).click()
+      await path.fill(slowPython)
+      await settings.getByRole('button', { name: '저장' }).click()
+      await expect(settings.getByRole('status')).toHaveText('Python 검사 중')
+      await expect(settings.getByRole('status')).toContainText('사용 불가', { timeout: 15_000 })
     } finally {
       await app.close()
     }

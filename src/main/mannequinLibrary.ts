@@ -76,7 +76,7 @@ async function saveSheet(lib: Library, id: string, request: SheetRequest): Promi
     if (chosen.canceled || !folder) return null
   }
   const clashes = await sheetClashes(folder, result)
-  if (clashes.length && !request.replace) return { kind: 'clash', folder, files: clashes }
+  if ((clashes.overwrite.length || clashes.remove.length) && !request.replace) return { kind: 'clash', folder, ...clashes }
   return { kind: 'saved', folder, files: await writeMotionSheet(folder, result), json: result.json, outside: result.outside.map((i) => i + 1) }
 }
 

@@ -410,6 +410,12 @@ test('W74 X02 · 실제 3D 렌더의 검사·재생 컷과 이전 판에서 새 
       await expect.poll(() => image.evaluate((element: HTMLImageElement) => element.naturalWidth)).toBe(document.render?.pictureSet.canvas.width)
     }
 
+    const expectConfirmed = async (stageId: string, version: number) => {
+      await expect(page.locator('.stage-title .hint')).toHaveText(`${version}판 확정`)
+      const store = new StageStore<SceneDocument>(asset, stageId)
+      expect((await store.readDraft()).document).toEqual((await store.readVersion(version)).document)
+    }
+
     await test.step('정지 렌더에서 검사 지적이 가리키는 방향과 컷 열기', async () => {
       await button('블록 캐릭터').click()
       await toStageScreen(page, '렌더')
@@ -447,7 +453,7 @@ test('W74 X02 · 실제 3D 렌더의 검사·재생 컷과 이전 판에서 새 
     })
     await test.step('두 동작 판을 나란히 볼 때 각 재생 단추가 자기 줄 안에 놓임', async () => {
       await page.getByRole('region', { name: '할 일' }).locator('.todo-next .btn-primary').click()
-      await expect(page.locator('.stage-title .hint')).toHaveText('1판 확정')
+      await expectConfirmed(SCENE_STAGES.motion, 1)
       await render(2, 'walk-slow')
       await page.locator('button.ver-card').filter({ has: page.getByText('1판', { exact: true }) }).click()
       const bars = page.locator('.scene-compare .scene-player-bar')
@@ -480,10 +486,10 @@ test('W74 X02 · 실제 3D 렌더의 검사·재생 컷과 이전 판에서 새 
       await button('받기').click()
       const confirm = page.getByRole('region', { name: '할 일' }).locator('.todo-next .btn-primary')
       await confirm.click()
-      await expect(page.locator('.stage-title .hint')).toHaveText('1판 확정')
+      await expectConfirmed(SCENE_STAGES.render, 1)
       await render(2, 'still-again')
       await confirm.click()
-      await expect(page.locator('.stage-title .hint')).toHaveText('2판 확정')
+      await expectConfirmed(SCENE_STAGES.render, 2)
 
       await page.locator('button.ver-card').filter({ has: page.getByText('1판', { exact: true }) }).click()
       const players = page.locator('.scene-compare .scene-player')

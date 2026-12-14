@@ -110,7 +110,7 @@ function Screens(): React.JSX.Element {
     const take = (): void => {
       void window.aixelOpen.takeOpenRequest().then((delivery) => {
         if (!delivery) return
-        if (delivery.error) return setOpenNote(delivery.error.startsWith('이 라이브러리에 그 에셋이 없습니다') ? '에셋을 찾을 수 없음' : delivery.error)
+        if (delivery.error) return setOpenNote(delivery.error)
         if (pathDirty.current) return setAsking(delivery)
         void go(delivery)
       })

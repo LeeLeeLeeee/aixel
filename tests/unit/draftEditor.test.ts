@@ -18,7 +18,7 @@ describe('draft confirmation', () => {
     ['shows a pending scene edit before a stale stage', false, 'current', older, true, '저장 또는 Esc 먼저'],
     ['checks the stage hash before asking for a reason', false, 'current', older, false, '상태 읽는 중'],
     ['waits for a stage view with a draft', false, 'current', noDraft, false, '상태 읽는 중'],
-    ['shows the notice about writing a reason before the stage blocker', false, 'current', needsReason, false, '단계 화면에서 확정 필요'],
+    ['shows the notice about writing a reason before the stage blocker', false, 'current', needsReason, false, '검사 알림 · 단계 화면에서 까닭을 적고 확정'],
     ['relays the stage blocker', false, 'current', blocked, false, '검사에서 막혔습니다.'],
     ['allows a matching draft without a blocker', false, 'current', matching, false, null]
   ] as const)('%s', (_title, busy, hash, stage, pending, why) => {

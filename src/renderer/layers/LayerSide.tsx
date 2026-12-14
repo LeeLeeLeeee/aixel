@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import type { LayerPictureResize } from '../../shared/layered/pictureRequests'
 import type { LayerPaintPart } from '../../shared/layered/paint'
 import { ValueFields, ValueNumber, type ValueFieldsPart } from '../effects/ValueFields'
@@ -6,7 +6,7 @@ import { drawLayerAt, sentAsValues, type Rgba, type SampleSources } from '../../
 import { LAYERED_LIMITS } from '../../shared/layered/validate'
 import type { LayeredDoc, LoopLayer, ScrollDirection } from '../../shared/layered/types'
 import { DEFAULT_PLAY, actualLine, setBehind, setPlay } from './effectLayerModel'
-import { kindChip, scrollEdgeDiff, scrollLoopText, setLayerBody, setLayerFields, type Edit } from './layerModel'
+import { kindChip, layerDisplayName, scrollEdgeDiff, scrollLoopText, setLayerBody, setLayerFields, type Edit } from './layerModel'
 
 const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2] as const
 const ARROWS: Readonly<Record<ScrollDirection, string>> = { down: '↓', up: '↑', left: '←', right: '→' }
@@ -47,7 +47,7 @@ function LayerAlone({ doc, layer, sources, t }: { doc: LayeredDoc; layer: LoopLa
     const drawn = drawLayerAt(layer, t, sources)
     if (drawn) paint(ctx, drawn.image, drawn.x, drawn.y, 1, scale)
   })
-  return <canvas ref={ref} className="layer-alone" width={doc.canvas.width * scale} height={doc.canvas.height * scale} role="img" aria-label={`${layer.name}만 보기`} />
+  return <canvas ref={ref} className="layer-alone" width={doc.canvas.width * scale} height={doc.canvas.height * scale} role="img" aria-label={`${layerDisplayName(layer.name, layer.body.kind)}만 보기`} />
 }
 
 /** 3 × 3 tiling of a scroll pattern, to see its seams; about 96 px, beside the edge check. */
@@ -101,6 +101,7 @@ function PictureSize({ width, height, label, busy, onResize }: {
   const valid = (n: string) => /^\d+$/.test(n) && Number(n) >= 1 && Number(n) <= LAYERED_LIMITS.box
   const changed = Number(w) !== width || Number(h) !== height
   const disabled = busy || !changed || !valid(w) || !valid(h)
+  const cropWarning = useId()
   const clips = !disabled && (Number(w) < width || Number(h) < height)
   const apply = (mode: LayerPictureResize['mode']) => onResize({ mode, width: Number(w), height: Number(h) })
   return (
@@ -114,10 +115,10 @@ function PictureSize({ width, height, label, busy, onResize }: {
           onChange={(event) => setHeight(event.target.value)} />
       </label>
       <div className="side-row side-wide">
-        <button className="btn btn-sm" type="button" disabled={disabled} onClick={() => apply('canvas')}>판 크기 바꾸기</button>
+        <button className="btn btn-sm" type="button" disabled={disabled} aria-describedby={clips ? cropWarning : undefined} onClick={() => apply('canvas')}>판 크기 바꾸기</button>
         <button className="btn btn-sm" type="button" disabled={disabled} onClick={() => apply('scale')}>늘이기·줄이기</button>
       </div>
-      {clips && <p className="hint hint-warn side-wide" role="status">판 크기 줄이면 밖의 픽셀 잘림</p>}
+      {clips && <p id={cropWarning} className="hint hint-warn side-wide" role="status">판 크기를 줄이면 왼쪽 위를 기준으로 오른쪽·아래 픽셀이 잘립니다.</p>}
     </div>
   )
 }
@@ -162,7 +163,7 @@ export function LayerSide({ doc, layer, sources, t, busy, palette, onEdit, onReq
   return (
     <section className="layer-side" aria-label="고른 레이어">
       <div className="layer-head">
-        <h3>{layer.name}</h3>
+        <h3>{layerDisplayName(layer.name, layer.body.kind)}</h3>
         <span className="chip chip-wait">{kindChip(layer)}</span>
       </div>
       <LayerAlone doc={doc} layer={layer} sources={sources} t={t} />
@@ -191,7 +192,7 @@ export function LayerSide({ doc, layer, sources, t, busy, palette, onEdit, onReq
           <div className="side-row"><span>따라가기</span>
             {([['world', '시작한 자리에 남음'], ['anchor', '붙는 곳을 따라감']] as const).map(([follow, label]) => (
               <button key={follow} type="button" className={play.follow === follow ? 'btn btn-sm btn-on' : 'btn btn-sm'} aria-pressed={play.follow === follow} disabled={busy}
-                onClick={() => playEdit({ follow }, `따라가기 → ${label}`)}>{label}</button>
+                onClick={() => playEdit({ follow }, `따라가기 → ${label}`)}>{label}<span aria-hidden="true" style={{ visibility: play.follow === follow ? 'visible' : 'hidden' }}> ✓</span></button>
             ))}
           </div>
           <div className="side-row"><span>앞뒤</span>
@@ -316,7 +317,7 @@ export function LayerSide({ doc, layer, sources, t, busy, palette, onEdit, onReq
           : body.kind !== 'values' ? <button className="btn btn-sm" type="button" disabled={busy || !onRequest} onClick={() => onRequest?.()}>그림 요청</button> : null}
         {!layer.base && body.kind === 'scroll' ? <>
           <button className="btn btn-sm" type="button" disabled={busy || !onPaint} onClick={() => onPaint?.('pattern')}>무늬 직접 그리기</button>
-          <button className="btn btn-sm" type="button" disabled={busy || !onPaint} onClick={() => onPaint?.('mask')}>모양 직접 그리기</button>
+          <button className="btn btn-sm" type="button" disabled={busy || !onPaint} onClick={() => onPaint?.('mask')}>마스크 직접 그리기</button>
         </> : !layer.base && (body.kind === 'frames' || body.kind === 'still')
           ? <button className="btn btn-sm" type="button" disabled={busy || !onPaint} onClick={() => onPaint?.(body.kind === 'frames' ? 'cuts' : 'still')}>직접 그리기</button> : null}
         {onSeam ? <button className="btn btn-sm" type="button" onClick={onSeam}>이음새 보기</button> : null}

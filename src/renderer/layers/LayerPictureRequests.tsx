@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState, type KeyboardEvent, type PointerEve
 import type { LayerPictureCandidate, LayerPicturePart } from '../../shared/layered/pictureRequests'
 import type { LayeredStageView, LoopLayer } from '../../shared/layered/types'
 import type { StageTarget, StageView } from '../../shared/stages'
+import { layerDisplayName } from './layerModel'
 import './layerPictures.css'
 
 interface LayerPictureRequestsProps {
@@ -136,6 +137,9 @@ function RequestPart({ layer, part, target, seenHash, view, onApplied, onBusy }:
   const { body } = layer
   const current = body.kind === 'frames' ? body.cuts.map(({ image }) => image)
     : body.kind === 'still' ? [body.image] : body.kind === 'scroll' ? [part === 'mask' ? body.mask : body.pattern] : []
+  const removed = body.kind === 'frames' && selected ? body.cuts.slice(selected.cuts.length) : []
+  const removedMs = removed.reduce((sum, { durationMs }) => sum + durationMs, 0)
+  const replaced = selected ? current.slice(0, selected.cuts.length).filter(Boolean).length : 0
   const existingUrls = current.flatMap((image) => image && view.images[image.hash] ? [view.images[image.hash]] : [])
   const x = layer.x + offset.x
   const y = layer.y + offset.y
@@ -269,8 +273,11 @@ function RequestPart({ layer, part, target, seenHash, view, onApplied, onBusy }:
       </div>}
     </section>
     <footer>
-      {selected && !stale && current.some(Boolean) && <span className="hint">기존 그림 {current.filter(Boolean).length}장 교체</span>}
-      <button type="button" className="btn-sm primary" disabled={!selected || stale || Boolean(busy)} onClick={() => void apply()}>고른 후보 넣기</button>
+      {selected && !stale && body.kind === 'frames' && <span className={removed.length ? 'hint hint-warn' : 'hint'}>
+        적용하면 {selected.cuts.length}컷{removed.length ? ` · 끝 ${removed.length}컷 삭제 · ${removedMs}ms` : ''}
+      </span>}
+      {selected && !stale && replaced > 0 && <span className="hint">기존 그림 {replaced}장 교체</span>}
+      <button type="button" className="btn-sm primary" disabled={!selected || stale || Boolean(busy)} onClick={() => void apply()}>받기</button>
     </footer>
   </div>
 }
@@ -292,10 +299,10 @@ export function LayerPictureRequests(props: LayerPictureRequestsProps): React.JS
 
   if (!layer || layer.base || layer.body.kind === 'values') return null
   return <dialog ref={dialog} className="layer-picture-requests" aria-labelledby={title} onCancel={(event) => { event.preventDefault(); if (!busy) onClose() }}>
-    <header><h2 id={title}>{layer.name} 그림 요청</h2><button type="button" className="btn-sm" disabled={busy} onClick={onClose}>닫기</button></header>
+    <header><h2 id={title}>{layerDisplayName(layer.name, layer.body.kind)} 그림 요청</h2><button type="button" className="btn-sm" disabled={busy} onClick={onClose}>닫기</button></header>
     {scroll && <nav aria-label="흐르는 그림의 요청">
       {(['pattern', 'mask'] as const).map((entry) => <button type="button" className="btn-sm" key={entry} disabled={busy}
-        aria-pressed={part === entry} onClick={() => setPart(entry)}>{partName[entry]}</button>)}
+        aria-pressed={part === entry} onClick={() => setPart(entry)}>{partName[entry]}<span aria-hidden="true" style={{ visibility: part === entry ? 'visible' : 'hidden' }}> ✓</span></button>)}
     </nav>}
     <RequestPart key={`${layerId}:${part}`} {...props} layer={layer} part={part} onBusy={setBusy} />
   </dialog>
