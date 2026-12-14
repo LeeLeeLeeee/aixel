@@ -1,3 +1,5 @@
+import { access } from 'node:fs/promises'
+import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { applyValueChange, isValueChange } from '../../src/core/edits'
 import type { PixelDocument, RigBone, RigPartLayer } from '../../src/core/methods/pixel/document'
@@ -8,14 +10,15 @@ import { blankImage, decodePng, encodePng, pixelAt, setPixel } from '../../src/c
 import { MANNEQUIN_STAGE } from '../../src/shared/mannequin'
 import { documentHash, StageStore } from '../../src/core/stage'
 import { createCharacter, JOINTS, PARTS, TOUCH } from '../../src/core/stages/character'
-import { readCharacterTasks } from '../../src/core/stages/characterTasks'
+import { readCharacterTasks, restoreVersionAsDraft } from '../../src/core/stages/characterTasks'
 import { pixelDocument, preview } from '../../src/core/stages/pictures'
 import { preparePose, confirmPoseTask } from '../../src/core/stages/poseTaskWork'
-import { rigLayer } from '../../src/core/stages/rigStages'
+import { rigLayer, setupInputs } from '../../src/core/stages/rigStages'
+import { prepareStageRun, runPixelStage } from '../../src/core/stages/runs'
 import { confirmStage, versionRef } from '../../src/core/stages/state'
 import { calculatePoseJoints, calculatePoseParts } from '../../src/core/stages/taskPose'
 import { colorsOf } from '../fixtures/rigCharacter'
-import { tempLibrary } from './helpers'
+import { tempDir, tempLibrary } from './helpers'
 
 const pythonPath = process.env.AIXEL_TEST_PYTHON
 const options = { pythonPath }
@@ -365,6 +368,130 @@ it('부위를 합친 그림과 가려진 칸은 작업본을 우선하고, 작�
 })
 
 describe.skipIf(!pythonPath)('자세 확인 일', { timeout: 60_000 }, () => {
+  async function preparedPose() {
+    const { asset, model, touch } = await poseInputs()
+    const target = { root: asset.lib.root, assetId: asset.meta.assetId, taskId: 'pose' as const }
+    const source = new StageStore<PixelDocument>(asset, TOUCH)
+    const modelStage = new StageStore<PixelDocument>(asset, MANNEQUIN_STAGE)
+    const joints = new StageStore<PixelDocument>(asset, JOINTS)
+    const parts = new StageStore<PixelDocument>(asset, PARTS)
+    await source.createDraft(touch, 'human')
+    const ref = versionRef(asset, await source.commitVersion('human'))
+    await modelStage.createDraft(model, 'human', { inputs: [ref], startedFrom: ref })
+    await preparePose(target, { kind: 'model' }, options)
+    await preparePose(target, { kind: 'calculate' }, options)
+    const current = async () => (await readCharacterTasks(target)).tasks.find(({ id }) => id === 'pose')!
+    const confirm = async () => confirmPoseTask(target, { confirmHash: (await current()).confirmHash! })
+    const newerTouch = async () => {
+      await source.replaceDraft({ ...touch, palette: touch.palette.filter((color) => color !== '#ff00ff') }, 'human',
+        { inputs: [], startedFrom: ref }, await source.readDraft())
+      return source.commitVersion('human')
+    }
+    const checkRun = async (stage: StageStore<PixelDocument>) => prepareStageRun({
+      target: { ...target, stageId: stage.stageId }, worker: { type: 'app', job: 'script', name: '다시 검사' },
+      task: { kind: 'check', question: '다시 검사' }, seenDraftHash: documentHash((await stage.readDraft()).document)
+    }, options)
+    return { asset, target, modelStage, joints, parts, ref, current, confirm, newerTouch, checkRun }
+  }
+
+  it.each(['모형 편집', '새 손질에 모형 유지'])('%s 뒤 계산해도 직접 옮긴 관절을 유지한다', async (action) => {
+    const { asset, target, modelStage, joints, newerTouch } = await preparedPose()
+    const { document } = await joints.readDraft()
+    const layer = rigLayer(document)!
+    const skeleton = rigLayer(moveJoint(document, 'arm_l_lo', 1))!.skeleton!
+    expect(skeleton).not.toEqual(layer.skeleton)
+    const i = skeleton.bones.findIndex(({ id }) => id === 'arm_l_lo')
+    await joints.saveEdit({ author: 'human', baseHash: documentHash(document), changes: [{
+      type: 'value', path: ['layers', document.layers.indexOf(layer), 'skeleton', 'bones', i, 'pivot', 'x'],
+      before: layer.skeleton!.bones[i].pivot.x, after: skeleton.bones[i].pivot.x
+    }] })
+    if (action === '새 손질에 모형 유지') {
+      await newerTouch()
+      const upstream = (await readCharacterTasks(target)).pose!.upstream!
+      await preparePose(target, { kind: 'upstream', choice: 'keep', sourceHash: upstream.sourceHash }, options)
+      await expect(access(join(asset.dir, '.pose-choices.json'))).rejects.toMatchObject({ code: 'ENOENT' })
+      expect((await modelStage.readDraft()).origin?.pose).toMatchObject({ touch: upstream.latest, initialModel: null })
+      const abort = new AbortController()
+      await expect(preparePose(target, { kind: 'calculate' }, { ...options, signal: abort.signal, progress: (message) => {
+        if (message === '부위 계산을 마쳤습니다') abort.abort(new Error('부위 계산 중단'))
+      } })).rejects.toThrow('부위 계산 중단')
+    } else {
+      const model = await modelStage.readDraft()
+      await modelStage.replaceDraft({ ...model.document, layers: model.document.layers.map((item) => ({ ...item, name: '다시 맞춘 모형' })) },
+        'human', model.origin!, model)
+    }
+    await preparePose(target, { kind: 'calculate' }, options)
+    expect(rigLayer((await joints.readDraft()).document)?.skeleton).toEqual(skeleton)
+  })
+
+  it('자세 일을 확정하기 전에 편집한 부위를 다시 검사한다', async () => {
+    const { parts, current, confirm, checkRun } = await preparedPose()
+    const draft = await parts.readDraft()
+    await parts.replaceDraft(withRig(draft.document, { ...rigLayer(draft.document)!, name: '직접 고친 부위' }), 'human', draft.origin!, draft)
+    expect((await current()).confirmHash).toBeNull()
+    await runPixelStage(await checkRun(parts), await tempDir())
+    expect((await current()).confirmWhy).toBeNull()
+    await confirm()
+  })
+
+  it('확정 뒤 부위를 검사할 때 앞 작업본을 참조하지 않고 기존 화면에서 확정할 수 있다', async () => {
+    const { target, modelStage, parts, confirm, checkRun } = await preparedPose()
+    const committed = await confirm()
+    const model = await modelStage.readDraft()
+    const edited = { ...model.document, layers: model.document.layers.map((layer) => ({ ...layer, name: '다른 모형 작업' })) }
+    await modelStage.replaceDraft(edited, 'human', model.origin!, model)
+    const check = await checkRun(parts)
+    expect(check.pose).toBeUndefined()
+    expect(check.inputs).toEqual([committed.versions[1]])
+    const draft = await parts.readDraft()
+    const draw = await prepareStageRun({
+      target: { ...target, stageId: PARTS }, worker: { type: 'cli', choice: { tool: 'codex', account: null, model: null, effort: null } },
+      task: { kind: 'stage', rig: { job: 'draw-hidden', parts: [rigLayer(draft.document)!.parts[0].id] } },
+      seenDraftHash: documentHash(draft.document)
+    }, options)
+    expect(draw.pose).toBeUndefined()
+    expect(draw.inputs).toEqual([committed.versions[1]])
+    expect((await setupInputs(draw)).joints).toEqual((await new StageStore<PixelDocument>(parts.asset, JOINTS).readVersion(1)).document)
+    await confirmStage({ ...target, stageId: MANNEQUIN_STAGE }, documentHash((await modelStage.readDraft()).document))
+    expect(await modelStage.listVersions()).toEqual([1, 2])
+  })
+
+  it('최신이 아님을 알리며 이전 손질 판으로 자세 작업을 계산하고 확정한다', async () => {
+    const { target, modelStage, ref, current, confirm, newerTouch } = await preparedPose()
+    const model = await modelStage.readDraft()
+    await modelStage.replaceDraft({ ...model.document, layers: model.document.layers.map((layer) => ({ ...layer, name: '이전 손질 작업' })) },
+      'human', model.origin!, model)
+    await newerTouch()
+    const ask = (await readCharacterTasks(target)).pose!.upstream!
+    await preparePose(target, { kind: 'upstream', choice: 'previous', sourceHash: ask.sourceHash }, options)
+    await preparePose(target, { kind: 'calculate' }, options)
+    expect((await current()).confirmWhy).toBeNull()
+    await confirm()
+    expect((await modelStage.latestVersion())?.inputs).toEqual([ref])
+    expect((await readCharacterTasks(target)).pose?.upstream).toMatchObject({ used: ref, asking: false, latest: { version: 2 } })
+  })
+
+  it('이전 자세를 복원할 때 함께 작업 중이던 관절도 확인하고 당시의 모형과 관절을 가져온다', async () => {
+    const { target, modelStage, joints, parts, ref, current, confirm, newerTouch } = await preparedPose()
+    await confirm()
+    const old = await Promise.all([modelStage, joints, parts].map((stage) => stage.readVersion(1)))
+    await newerTouch()
+    const upstream = (await readCharacterTasks(target)).pose!.upstream!
+    await preparePose(target, { kind: 'upstream', choice: 'keep', sourceHash: upstream.sourceHash }, options)
+    await preparePose(target, { kind: 'calculate' }, options)
+    await confirm()
+    const before = await current()
+    const draft = await joints.readDraft()
+    await joints.replaceDraft(withRig(draft.document, { ...rigLayer(draft.document)!, name: '다른 관절 작업' }), 'human', draft.origin!, draft)
+    await expect(restoreVersionAsDraft(target, { version: 1, draftHash: before.draftHash })).rejects.toThrow('작업본이 바뀌었습니다')
+    await restoreVersionAsDraft(target, { version: 1, draftHash: (await current()).draftHash })
+    for (const [i, stage] of [modelStage, joints, parts].entries()) {
+      expect((await stage.readDraft()).document).toEqual(old[i].document)
+    }
+    expect((await readCharacterTasks(target)).pose?.upstream).toMatchObject({ used: ref, asking: false, latest: { version: 2 } })
+    expect((await current()).confirmWhy).toBeNull()
+  })
+
   it.each([false, true])('편집기를 열었는지(%s)와 관계없이 처음 모형을 그대로 쓰고 계산을 다시 시도한다', async (opened) => {
     const { asset, touch } = await poseInputs()
     const target = { root: asset.lib.root, assetId: asset.meta.assetId, taskId: 'pose' as const }

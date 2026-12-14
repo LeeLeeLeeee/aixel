@@ -1,4 +1,4 @@
-import { resolveStageSource, samePoseInput } from './taskInputs'
+import { activePoseInputs, resolveStageSource, samePoseInput } from './taskInputs'
 import { pixelTaskRunHash } from './taskCleanup'
 import { execFile } from 'node:child_process'
 import { openBodyPlan, startBodyPlan } from '../bodyPlanLibrary'
@@ -279,14 +279,15 @@ async function pickInputs(ctx: StageContext, request: RunStartRequest, options: 
   const old = draft?.origin
   const latestAtStart = await newestInputs(ctx)
   const redo = task.kind === 'redo' ? task.redo : null
-  if (old?.pose && [MANNEQUIN_STAGE, JOINTS, PARTS].includes(ctx.id)) {
+  const pose = old && activePoseInputs(ctx.id, old)
+  if (old && pose) {
     if (redo?.kind === 'restart' || request.inputVersion !== undefined || options.inputVersion !== undefined) {
       throw new Error('자세 확인 일에서 쓸 손질 판을 골라 다시 계산해 주세요.')
     }
-    await resolveStageSource(ctx.asset, ctx.id, old.pose)
+    await resolveStageSource(ctx.asset, ctx.id, pose)
     const latestTouch = await new StageStore<PixelDocument>(ctx.asset, TOUCH).latestVersion()
     if (!latestTouch) throw new Error('픽셀 손질을 먼저 확정해 주세요.')
-    return { inputs: old.inputs, latestAtStart, pose: { source: old.pose, latestTouch: versionRef(ctx.asset, latestTouch) } }
+    return { inputs: old.inputs, latestAtStart, pose: { source: pose, latestTouch: versionRef(ctx.asset, latestTouch) } }
   }
   const upstreamStage = ctx.def.inputs[0]
   const inputVersion = request.inputVersion ?? options.inputVersion

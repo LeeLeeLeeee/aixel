@@ -44,6 +44,12 @@ export interface PoseDraftInputs {
   drafts: { stageId: string; hash: string }[]
   /** Raw part cut before manual work was restored or added. */
   baseline?: string
+  /** Model setup accepted or awaiting review, written with the model draft itself. */
+  initialModel?: string | null
+  /** The user explicitly chose to rebuild from the new touch. */
+  fresh?: true
+  /** An older touch selected together with this restored pose. */
+  restoredAgainst?: InputRef
 }
 
 export interface DraftOrigin {

@@ -9,7 +9,7 @@ import type { StageGraph, StageTarget } from '../../shared/stages'
 import { CLEAN, DESIGN, JOINTS, PARTS, PIXEL, TOUCH, stageAsset, stageContextOf } from './character'
 import { stageGraph } from './kinds'
 import { preview } from './pictures'
-import { hasPoseTask, inspectPose } from './poseTaskWork'
+import { hasPoseTask, inspectPose, restorePoseVersion } from './poseTaskWork'
 import { readPixelTask } from './taskCleanup'
 import { designHandoff } from './designPreview'
 import { graphLock, listStagesFromAsset, readDraft, store, versionRef } from './state'
@@ -80,15 +80,15 @@ async function readCharacterTasksInLock(target: Omit<StageTarget, 'stageId'>, as
     const records = await Promise.all(stage.versions.map(async (representative) => ({
       representative, ...await traceInputs(asset, graph, representative.inputs)
     })))
+    if (id === 'pose' && pose) {
+      const { lockedWhy, confirmWhy, confirmHash, draftHash, hasDraft } = pose
+      return { id, stageIds, representativeStageId, versions: records, draftHash, lockedWhy, confirmWhy, confirmHash, hasDraft }
+    }
     const stageStore = new StageStore<PixelDocument>(asset, representativeStageId)
     const draft = await stageStore.hasDraft() ? await stageStore.readDraft() : null
     const draftHash = draft ? hashJson(draft) : null
     const resumeDesign = id === 'design' && !stage.heldWhy && draftHash !== null &&
       (await designHandoff(asset.dir))?.draftHash === draftHash && stage.state === 'confirmed'
-    if (id === 'pose' && pose) {
-      const { lockedWhy, confirmWhy, confirmHash, hasDraft } = pose
-      return { id, stageIds, representativeStageId, versions: records, draftHash, lockedWhy, confirmWhy, confirmHash, hasDraft }
-    }
     if (id === 'pixel') {
       const lockedWhy = stage.heldWhy ?? (!pixel?.available ? '디자인을 확정하고 픽셀 원본을 준비해 주세요.' : null)
       const confirmWhy = lockedWhy ?? pixel?.confirmWhy ?? (!pixel?.pixel ? '픽셀 원본의 정리 후보를 먼저 준비해 주세요.' : null)
@@ -129,6 +129,7 @@ export async function restoreVersionAsDraft(target: CharacterTaskTarget, request
     if (version.version !== request.version) throw new Error('기록한 판 번호가 다릅니다.')
     const { problems } = await traceInputs(current, graph, version.inputs)
     if (problems.length) throw new Error(problems.join(' '))
+    if (target.taskId === 'pose') return restorePoseVersion(current, version, request)
     const draft = await readDraft(ctx)
     if (draft?.origin?.pending || (draft ? hashJson(draft) : null) !== request.draftHash) {
       throw new Error('보관할 작업본이 바뀌었습니다. 현재 작업본을 확인해 주세요.')

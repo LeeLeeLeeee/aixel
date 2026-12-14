@@ -2,12 +2,19 @@ import { MANNEQUIN_STAGE } from '../../shared/mannequin'
 import type { AssetHandle } from '../asset'
 import { parsePixelDocument, type PixelDocument } from '../methods/pixel/document'
 import { mannequinLayer } from '../methods/pixel/mannequin'
-import { documentHash, StageStore, type DraftFile, type InputRef, type PoseDraftInputs } from '../stage'
+import { documentHash, StageStore, type DraftFile, type DraftOrigin, type InputRef, type PoseDraftInputs } from '../stage'
 import { JOINTS, PARTS, TOUCH } from './character'
 import { readPinned, versionRef } from './state'
 
 export function samePoseInput(a: InputRef | undefined, b: InputRef): boolean {
   return a?.assetId === b.assetId && a.stageId === b.stageId && a.version === b.version && a.hash === b.hash
+}
+
+/** Bundle publication leaves pose provenance on the draft and replaces its inputs with confirmed version pins. */
+export function activePoseInputs(stageId: string, origin: DraftOrigin | undefined): PoseDraftInputs | undefined {
+  if (!origin?.pose || origin.startedFrom?.stageId !== stageId) return origin?.pose
+  const confirmedInput = stageId === JOINTS ? MANNEQUIN_STAGE : stageId === PARTS ? JOINTS : TOUCH
+  return origin.inputs.some(({ stageId: id }) => id === confirmedInput) ? undefined : origin.pose
 }
 
 export async function readPoseDraft(asset: AssetHandle, stageId: string): Promise<DraftFile<PixelDocument> | null> {
