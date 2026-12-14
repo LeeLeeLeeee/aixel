@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { CharacterTodo, CharacterTodosView } from '../../shared/characterTodos'
+import { isMotionStage } from '../../shared/motions'
 import { todoRows } from './todoRows'
 import type { RunView } from '../../shared/runs'
 import { RunLoginHelp } from '../common/RunLoginHelp'
@@ -11,7 +12,7 @@ const EMPTY: CharacterTodosView = { rows: [], stageLabels: {}, changedAt: {}, po
 /** U2 (12): rows of one kind on one stage, shown as one group with one button. */
 interface TodoGroup {
   key: string
-  must: boolean
+  kind: 'must' | 'waivable' | 'notice'
   /** M20 (7): a group of the open stage or motion; the others fold under one line. */
   here: boolean
   label: string
@@ -22,11 +23,11 @@ function groupRows(rows: CharacterTodo[], current: string | readonly string[] | 
   const here = new Set(typeof current === 'string' ? [current] : current ?? [])
   const groups = new Map<string, TodoGroup>()
   for (const row of rows) {
-    const must = row.status !== 'notice'
-    const key = `${row.stageId}|${must ? 'must' : 'look'}|${row.group?.key ?? row.id}`
+    const kind = row.status === 'block' || row.status === 'decision' ? 'must' : row.status
+    const key = `${row.stageId}|${kind}|${row.group?.key ?? row.id}`
     const group = groups.get(key)
     if (group) group.rows.push(row)
-    else groups.set(key, { key, must, here: here.has(row.stageId), label: row.group?.label ?? row.problem, rows: [row] })
+    else groups.set(key, { key, kind, here: here.has(row.stageId), label: row.group?.label ?? row.problem, rows: [row] })
   }
   return [...groups.values()]
 }
@@ -86,10 +87,11 @@ export function useCharacterTodos({ root, assetId, current, runs, revision, enab
   return { groups: enabled ? groupRows(todoRows(view, runs, current), current) : [], error, loading }
 }
 
-export function CharacterTodos({ todos, runs, onOpen, onLook, canOpen, about, next, nextPrimary = false, hereTitle, doneWords = '이 단계에서 할 일은 끝났습니다.' }: {
+export function CharacterTodos({ todos, runs, onOpen, onOpenMotion, onLook, canOpen, about, next, nextPrimary = false, hereTitle, doneWords = '이 단계에서 할 일은 끝났습니다.' }: {
   todos: ReturnType<typeof useCharacterTodos>
   runs: RunView[]
   onOpen: (todo: CharacterTodo) => void
+  onOpenMotion?: (stageId: string) => void
   canOpen?: (todo: CharacterTodo) => boolean
   /** The stage screen: 「칸 (x, y) 보기」 points at a check's cell on the picture there, without opening the editor. */
   onLook?: (todo: CharacterTodo) => void
@@ -107,10 +109,13 @@ export function CharacterTodos({ todos, runs, onOpen, onLook, canOpen, about, ne
   const [otherOpen, setOtherOpen] = useState(false)
   const byRun = new Map(runs.map((run) => [run.runId, run]))
   const here = groups.filter((group) => group.here)
-  const other = groups.filter((group) => !group.here)
+  const listedMotion = (group: TodoGroup): boolean => !!onOpenMotion && !group.here && isMotionStage(group.rows[0].stageId)
+  const built = groups.filter(listedMotion)
+  const other = groups.filter((group) => !group.here && !listedMotion(group))
 
   const show = (item: TodoGroup, index: number, lead: boolean, onLook?: (todo: CharacterTodo) => void): React.JSX.Element => {
-    const { key, must: open, label, rows } = item
+    const { key, kind, label, rows } = item
+    const openMotion = listedMotion(item) ? onOpenMotion : undefined
     const first = rows[0]
     const cuts = cutNumbers(rows)
     // W65: under 「다른 동작과 단계에 밀린 일」 the title starts with the motion or stage, so a folded row says whose it is.
@@ -139,16 +144,19 @@ export function CharacterTodos({ todos, runs, onOpen, onLook, canOpen, about, ne
           </div>
         ) : null}
         <div>
-          <button type="button" className={lead && open && index === 0 && !nextPrimary ? 'btn btn-sm todo-go' : 'btn btn-sm'}
+          <button type="button" className={lead && kind === 'must' && index === 0 && !nextPrimary ? 'btn btn-sm todo-go' : 'btn btn-sm'}
             disabled={canOpen?.(first) === false} onClick={() => onOpen(first)}>{groupAction(item)}</button>
         </div>
         {run ? <RunLoginHelp run={run} actionsOnly /> : null}
       </>
     )
-    if (open) return (
+    const motionButton = openMotion ? <button type="button" className="btn btn-sm"
+      onClick={() => openMotion(first.stageId)}>동작 열기</button> : null
+    if (kind !== 'notice') return (
       <li key={key} className="todo-group">
         <p className="todo-group-title">{title}</p>
         <p className="hint">{sub}</p>
+        {motionButton}
         {body}
       </li>
     )
@@ -160,6 +168,7 @@ export function CharacterTodos({ todos, runs, onOpen, onLook, canOpen, about, ne
             <span className="btn btn-sm todo-fold" aria-hidden="true" />
           </summary>
           <p className="hint">{sub}</p>
+          {motionButton}
           {body}
         </details>
       </li>
@@ -168,8 +177,9 @@ export function CharacterTodos({ todos, runs, onOpen, onLook, canOpen, about, ne
 
   /** The must and look lists of some groups; only the open stage's or motion's first must group takes the orange button. */
   const lists = (items: TodoGroup[], lead: boolean): React.JSX.Element => {
-    const must = items.filter((group) => group.must)
-    const look = items.filter((group) => !group.must)
+    const must = items.filter(({ kind }) => kind === 'must')
+    const waivable = items.filter(({ kind }) => kind === 'waivable')
+    const look = items.filter(({ kind }) => kind === 'notice')
     const mustCuts = new Set(must.flatMap(({ rows }) => rows.flatMap((row) => cutNumbers([row]).map((cut) => `${row.stageId}:${cut}`))))
     const lookCount = look.reduce((sum, { rows }) => sum + rows.length, 0)
     // 「칸 보기」 points at the picture on this screen, so only the open stage's rows have it.
@@ -183,6 +193,12 @@ export function CharacterTodos({ todos, runs, onOpen, onLook, canOpen, about, ne
             {must.some(({ rows }) => rows.length > 1) ? <p className="hint">작은 컷 버튼은 그 컷 하나를 엽니다. 묶음 아래 버튼은 묶음의 첫 컷부터 엽니다.</p> : null}
             {must.some(({ rows }) => rows.some(({ focus }) => focus.kind === 'check' && focus.checkKey && focus.cell)) && pointer
               ? <p className="hint">칸 버튼을 누르면 왼쪽 그림과 아래 「고른 곳 확대」에서 그 칸을 가리킵니다. 편집기는 열리지 않습니다.</p> : null}
+          </>
+        ) : null}
+        {waivable.length ? (
+          <>
+            <p className="todo-heading"><span className="chip chip-wait">고치거나 지적을 남기고 확정할 것 {waivable.length}묶음</span></p>
+            <ul className="character-todos-list">{waivable.map((group, index) => show(group, index, lead, pointer))}</ul>
           </>
         ) : null}
         {look.length ? (
@@ -204,6 +220,7 @@ export function CharacterTodos({ todos, runs, onOpen, onLook, canOpen, about, ne
         {error ? <p role="status">할 일을 읽지 못했습니다.</p> : null}
         {hereTitle && here.length ? <h3 className="todo-heading">{hereTitle}</h3> : null}
         {lists(here, true)}
+        {built.length ? <><h3 className="todo-heading">지어 둔 동작에서 고칠 것</h3>{lists(built, false)}</> : null}
         {other.length ? (
           <details className="todo-other" open={otherOpen} onToggle={(event) => setOtherOpen(event.currentTarget.open)}>
             <summary>다른 동작과 단계에 밀린 일 {other.length}묶음 · {otherOpen ? '접기' : '보기'}</summary>

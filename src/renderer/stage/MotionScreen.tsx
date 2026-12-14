@@ -1,14 +1,14 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import type { EditorStart } from '../editor/editorEntry'
 import type { CharacterTodo, TodoFocus } from '../../shared/characterTodos'
-import { CharacterTodos, useCharacterTodos } from './CharacterTodos'
+import { CharacterTodos, cutsText, useCharacterTodos } from './CharacterTodos'
 import { useCharacterTasks } from './tasks/CharacterTaskScreen'
 import { AssetTaskStrip } from './tasks/TaskStrip'
 import { taskEntryStage } from './stageModel'
 import { failureWords, rigPlanFailureWords } from './todoRows'
 import { useMotionNext } from './MotionNext'
 import type { PictureSetPick } from '../../shared/assetInputs'
-import { drawnCutsToSend, drawnCutWords, DRAWN_CUTS_TEXT, handEditedWords, isPictureRigIssue, motionFileNameBad, RIG_CUTS_TEXT, TEMPLATE_BUILD, type MotionDraftRecord, type MotionSummary, type ModelMotionConflict, type ModelMotionRequest, type MotionList, type MotionPlan, type MotionPose, type MotionRequest, type MotionView, type PickJob, type RigMotionIssue } from '../../shared/motions'
+import { drawnCutsToSend, drawnCutWords, DRAWN_CUTS_TEXT, handEditedWords, isPictureRigIssue, motionFileNameBad, RIG_CUTS_TEXT, TEMPLATE_BUILD, type MotionDraftRecord, type MotionSummary, type ModelMotionConflict, type ModelMotionRequest, type MotionList, type MotionPlan, type MotionPose, type MotionRequest, type MotionView, type PickInfo, type RigMotionIssue } from '../../shared/motions'
 import { runNeedsLogin, RUN_TOOL_LABELS, type RunTask, type RunTool, type RunView, type RunWorker } from '../../shared/runs'
 import { DIRECTION_WORDS, directionPartsLabel, RIG_STAGES, type Direction, type RigMotionPlan, type RigPose } from '../../shared/rig'
 import { partLabel } from '../../shared/partNames'
@@ -126,8 +126,8 @@ export function MotionScreen(props: Props): React.JSX.Element {
   const refresh = (): void => setRevision((value) => value + 1)
   const next = useMotionNext({ root, assetId, runs, list, stageId, onOpen, onChanged: refresh })
   const jobs = list?.pick?.jobs
-  const activeBuild = !stageId && (jobs?.find(({ name }) => name === activeBuildName) ??
-    jobs?.reduce<PickJob | null>((last, job) => !last || job.startedAt > last.startedAt ? job : last, null))
+  const activeBuild = stageId === null ? activeMotionBuild(jobs ?? [], activeBuildName) : null
+  const openPicker = (): void => { setActiveBuildName(null); onOpen(null) }
   const motions = list?.motions ?? []
   const openMotion = motions.find((motion) => motion.stageId === stageId)
   const groupOf = (motion: MotionSummary): string => motion.direction?.of ?? motion.name
@@ -163,7 +163,7 @@ export function MotionScreen(props: Props): React.JSX.Element {
     <div className="app">
       <TopBar crumbs={[{ label: '라이브러리', onClick: onLibrary }, { label: assetName, onClick: onBase }, { label: '동작' }]} root={root} />
       {taskEntry && taskView && onTask && onSend ? <AssetTaskStrip view={taskView} runs={runs} place="motion" onTask={onTask}
-        onSend={() => onSend(taskEntry)} onMotions={() => onOpen(null)} /> : null}
+        onSend={() => onSend(taskEntry)} onMotions={openPicker} /> : null}
       <div className="motion-workspace">
         <div className="motion-page">
           <nav className="motion-tabs" aria-label="동작 목록">
@@ -179,7 +179,7 @@ export function MotionScreen(props: Props): React.JSX.Element {
                 </button>
               })}
               <button type="button" className="btn" aria-expanded={stageId === null} disabled={stageId === null && !backToMotion} onClick={() => {
-                if (stageId !== null) onOpen(null)
+                if (stageId !== null) openPicker()
                 else if (backToMotion) onOpen(backToMotion.stageId)
               }}>{PICK_TAB}</button>
             </div>
@@ -219,7 +219,7 @@ export function MotionScreen(props: Props): React.JSX.Element {
             </section>
           ) : error ? null : <p className="hint">동작을 읽는 중입니다…</p>}
         </div>
-        <CharacterTodos todos={todos} runs={runs} onOpen={props.onTodo}
+        <CharacterTodos todos={todos} runs={runs} onOpen={props.onTodo} onOpenMotion={stageId === null && !activeBuild ? onOpen : undefined}
           canOpen={({ focus }) => !stageId || editorAvailable || focus.kind !== 'check' || !focus.editor}
           hereTitle={hereName ? `${hereName}에서 고칠 것` : undefined}
           next={next?.node} nextPrimary={!!next?.primary || (stageId !== null && planShown)} doneWords={stageId === null ? PICK_TODO_WORDS : undefined} />
@@ -274,32 +274,78 @@ const RE_REVIEW = '고친 계획으로 다시 검토받기'
 
 const PICK_TAB = '동작 더 짓기'
 
+export function activeMotionBuild(jobs: PickInfo['jobs'], name: string | null): PickInfo['jobs'][number] | null {
+  const chosen = jobs.find((job) => job.name === name)
+  if (chosen) return chosen
+  const latest = jobs.reduce<PickInfo['jobs'][number] | null>((last, job) => !last || job.startedAt > last.startedAt ? job : last, null)
+  if (!latest || (!latest.running && !latest.stop && !latest.later.length && latest.steps?.every(({ state }) => state === 'built'))) return null
+  return latest
+}
+
+export function paintedCutIndex(frames: MotionView['frames'], frameId: string | undefined): number {
+  return frames.findIndex(({ id }) => id === frameId)
+}
+
 function drawRequestCuts(task: RunTask): string[] | undefined {
   if (task.kind === 'stage') return task.drawCuts?.cuts
   if (task.kind === 'redo' && task.redo.kind === 'cuts') return task.redo.frameIds
 }
 
-function drawingRetries(view: MotionView, runs: RunView[]): { cuts: string[]; partial: boolean } {
+type DrawingReceipt = { received: string[]; empty: string[] }
+
+export function drawingReceipt({ drawnHistory }: Pick<MotionView, 'drawnHistory'>, run: RunView): DrawingReceipt | null {
+  const requested = drawRequestCuts(run.task)
+  const taken = drawnHistory?.received[run.runId]
+  if (!requested || !taken) return null
+  return {
+    received: requested.filter((id) => taken.includes(id)),
+    empty: requested.filter((id) => !taken.includes(id))
+  }
+}
+
+export function drawingRetries(view: Pick<MotionView, 'stageId' | 'frames' | 'drawnHistory'>, runs: RunView[]) {
   const history = view.drawnHistory
-  if (!history) return { cuts: [], partial: false }
+  const cuts: string[] = []
+  const empty: string[] = []
+  const failed: string[] = []
+  let latestReceipt: DrawingReceipt | null = null
+  if (!history) return { cuts, empty, failed, latestReceipt }
   const latest = new Map<string, { queuedAt: string; result: 'received' | 'empty' | 'failed' }>()
-  // The run list starts with the newest run. The next launch or an unrelated redraw leaves each older miss in place.
+  // An unrelated redraw leaves each older miss in place.
   for (const run of runs) {
     if (run.target.stageId !== view.stageId || run.queuedAt < history.since) continue
-    const received = run.decision === 'accepted' ? history.received[run.runId] : undefined
-    if (!received && run.state !== 'failed') continue
+    const receipt = run.decision === 'accepted' ? drawingReceipt(view, run) : null
+    latestReceipt ??= receipt
+    if (!receipt && run.state !== 'failed') continue
     for (const id of drawRequestCuts(run.task) ?? []) {
       if (latest.has(id)) continue
-      const result = !received ? 'failed' : received.includes(id) ? 'received' : 'empty'
+      const result = !receipt ? 'failed' : receipt.received.includes(id) ? 'received' : 'empty'
       latest.set(id, { queuedAt: run.queuedAt, result })
     }
   }
-  const cuts = view.frames.flatMap(({ id, drawn }) => {
+  for (const { id, drawn } of view.frames) {
     const run = latest.get(id)
-    if (!run || !drawn || drawn.handEdited || run.result === 'received') return []
-    return drawn.restoredAt && drawn.restoredAt >= run.queuedAt ? [] : [id]
-  })
-  return { cuts, partial: cuts.some((id) => latest.get(id)?.result === 'empty') }
+    if (!run || !drawn || drawn.handEdited || run.result === 'received' || (drawn.restoredAt && drawn.restoredAt >= run.queuedAt)) continue
+    cuts.push(id)
+    if (run.result === 'empty') empty.push(id)
+    else failed.push(id)
+  }
+  return { cuts, empty, failed, latestReceipt }
+}
+
+function receiptCutsText(frames: MotionView['frames'], ids: string[]): string {
+  const numbers = frames.flatMap(({ id }, i) => ids.includes(id) ? [i + 1] : [])
+  return numbers.length ? `${cutsText(numbers)}번` : ''
+}
+
+function DrawingReceiptLine({ frames, receipt, accepted = false }: {
+  frames: MotionView['frames']; receipt: DrawingReceipt; accepted?: boolean
+}) {
+  const received = receiptCutsText(frames, receipt.received)
+  const empty = receiptCutsText(frames, receipt.empty)
+  if (!empty) return null
+  return <p className="hint">{accepted ? '지난 결과 · ' : ''}{received ? `새로 받은 컷 ${received} · ` : ''}
+    비어 온 컷 {empty} ({accepted ? '받기 전 상태 유지' : '지금 상태 유지'})</p>
 }
 
 /** M20 (8): the two ways of a planned motion. 「틀」 read as 몸 틀, so the first is named by what it does. */
@@ -621,6 +667,7 @@ function MotionDetail({
   const [resultMode, setResultMode] = useState<CompareMode>('wipe')
   const [resultOpacity, setResultOpacity] = useState(50)
   const [cutId, setCutId] = useState<string | null>(null)
+  const [playing, setPlaying] = useState(false)
   const frames = view?.frames
   const cutIndex = Math.max(0, frames?.findIndex(({ id }) => id === cutId) ?? -1)
   const selectCut = useCallback((index: number) => setCutId(frames?.[index]?.id ?? null), [frames])
@@ -727,6 +774,10 @@ function MotionDetail({
   const drawn = view.picture === 'drawn'
   const drawing = pending && drawn && !!drawRequestCuts(run.task)
   const retry = drawingRetries(view, runs)
+  const receipt = waiting && drawn ? drawingReceipt(view, run) : null
+  const paintedIndex = paintedCutIndex(view.frames, result?.frameId)
+  const paintedCutWords = paintedIndex >= 0 ? `${paintedIndex + 1}번 컷`
+    : result?.frameId ? '대상 컷이 작업본에서 빠짐' : null
   const pendingText = run?.state === 'queued' ? '실행 대기 중' : drawing ? '컷 그리는 중' : '실행 중'
   const runWhy = busy ? '처리 중입니다…'
     : checking ? '동작 검사 중입니다.'
@@ -822,7 +873,8 @@ function MotionDetail({
   const rejection = needsFrames && !pending && !loginRun && !planFailure ? poseRejected : null
   // W55a: a refusal passed with 「그래도 짓기」 is kept under 「자세 검토를 넘긴 기록」, not as this run's failure.
   const passed = !!run && !!view.poseOverrides?.some(({ runId }) => runId === run.runId)
-  const failure = run?.failure && !passed ? failureWords(run.failure.reason, run.failure.detail, '동작 실행이 멈췄습니다.') : null
+  const loginLog = loginRun?.failure && [loginRun.failure.reason, loginRun.failure.detail].filter(Boolean).join('\n')
+  const failure = run?.failure && !passed && !loginRun ? failureWords(run.failure.reason, run.failure.detail, '동작 실행이 멈췄습니다.') : null
   const runStatus = failure ? <FailureWords reason={failure.reason} detail={failure.detail} /> : run?.cancelReason
   const statusText = status ? <ErrorWords text={status} /> : planFailure ? <span>{planFailure}</span> : runStatus
   const confirmWhy = view.reviewNo && view.canConfirm && canRun && !reasonText.trim()
@@ -861,7 +913,10 @@ function MotionDetail({
               <div className={`motion-status motion-status-copy${planFailure && !status ? ' motion-plan-failure' : ''}`} role="status" data-todo="status" tabIndex={statusText || rejection ? 0 : -1}>
                 {rejection ? <><strong>{RUN_TOOL_LABELS[rejection.tool]} 자세 검토가 짓기를 거절했습니다.</strong> {rejection.note}{status ? <><br /><ErrorWords text={status} /></> : null}</> : statusText}
               </div>
-              {loginRun ? <RunLoginHelp key={loginRun.runId} run={loginRun} /> : rejection ? (
+              {loginRun ? <>
+                <RunLoginHelp key={loginRun.runId} run={loginRun} />
+                {loginLog ? <details className="motion-error-detail"><summary>실행 기록</summary>{loginLog}</details> : null}
+              </> : rejection ? (
                 <div className="motion-rejection" role="group" aria-label="자세 검토 거절">
                   {/* 2판 2-5: the two ways on from a refusal, one line each; the orange button stays the plan's own. */}
                   <ul className="motion-ways-on">
@@ -933,7 +988,7 @@ function MotionDetail({
       ))}</ul> : null}
       <div className="motion-layout">
         <div className="motion-column">
-          <MotionPreview view={view} index={cutIndex} onIndex={selectCut} todoFocus={todoFocus} skipCutCleanup={skipCutCleanup} onSkipCutCleanup={setSkipCutCleanup}
+          <MotionPreview view={view} index={cutIndex} onIndex={selectCut} playing={playing} setPlaying={setPlaying} todoFocus={todoFocus} skipCutCleanup={skipCutCleanup} onSkipCutCleanup={setSkipCutCleanup}
             onRedraw={drawn ? (id) => { setLocalCuts([id]); setMoreCuts(false); setHandAllowedFor(null); setReason('') } : undefined}
             onRestore={view.draftHash ? (id) => editCuts(id) : undefined} editWhy={chooseWhy} cutStatus={cutStatus}
             onRebuild={view.draftHash && view.plan.kind === 'rig' ? () => editCuts() : undefined} />
@@ -949,8 +1004,20 @@ function MotionDetail({
               <p className="hint">{run.progress.lastLine}</p>
             </section>
           ) : null}
-          {waiting && painted ? (
-            <ResultCard run={run} scope={`고른 곳 ${painted.length}칸 · 고른 컷과 레이어`}
+          {waiting && painted ? <>
+            {paintedIndex >= 0 ? <div className="motion-actions">
+              <button type="button" className="btn btn-sm" aria-pressed={paintedIndex === cutIndex}
+                onClick={() => {
+                  setPlaying(false)
+                  selectCut(paintedIndex)
+                  const preview = detail.current?.querySelector<HTMLElement>('[aria-label="동작 미리보기"]')
+                  preview?.focus({ preventScroll: true })
+                  preview?.scrollIntoView({ block: 'nearest' })
+                }}>
+                {paintedIndex + 1}번 컷 보기
+              </button>
+            </div> : null}
+            <ResultCard run={run} scope={[paintedCutWords, `고른 곳 ${painted.length}칸`].filter(Boolean).join(' · ')}
               result={result} error={review.error} onReload={review.reload}
               keep={review.keep} onKeep={review.onKeep} onKeepAll={review.onKeepAll} picksMissing={review.picksMissing}
               busy={busy} painted
@@ -958,10 +1025,11 @@ function MotionDetail({
               onUnderlay={() => void act(() => decide('underlay'))}
               onDiscard={() => void act(() => decide('discard'))}
             />
-          ) : null}
+          </> : null}
           {waiting && (!painted || result?.afterPreview) ? (
             <section className="motion-card motion-result">
               <h2>{painted ? '고른 컷 비교' : '실행 결과'}</h2>
+              {receipt ? <DrawingReceiptLine frames={view.frames} receipt={receipt} /> : null}
               {result?.afterPreview ? (
                 <div className="motion-pictures">
                   {result.beforePreview && view.draftHash
@@ -1306,7 +1374,7 @@ function RigPlanEditor({ rig, bones, onChange }: {
           cuts: plan.cuts.map((cut, index) => index === i ? { ...cut, air: height > 0 } : cut)
         }))} /></label>
         <label>움직일 부위<select className="input" aria-label={`컷 ${i + 1} 움직일 부위`} value={bone} onChange={(e) => setSelected({ ...selected, [i]: e.target.value })}>
-          {bones.map((item) => <option key={item.id} value={item.id}>{partLabel(item.id)} ({item.id})</option>)}
+          {bones.map((item) => <option key={item.id} value={item.id}>{partLabel(item.id)}</option>)}
         </select></label>
         <label>부위 각도 · 도<RigNumber key={bone} label={`컷 ${i + 1} 부위 각도`} value={angleOf(bone)} onChange={(angle) =>
           updatePose(i, (item) => Object.hasOwn(item.world, bone) ? { ...item, world: { ...item.world, [bone]: angle } } : { ...item, rot: { ...item.rot, [bone]: angle } })} /></label>
@@ -1547,9 +1615,10 @@ function PictureMethod({ view, pick, why, retry, switchWhy, onSwitch, onDraw }: 
       <p className="hint">그림 {tally.drawn}컷 · 기준 그대로 {tally.base}컷 · 아직 안 그림 {tally.missing}컷 · 손질함 {tally.hand}컷</p>
       {drawn ? <>
         <RunChoiceFields pick={pick} />
-        {retryCuts.length > 0 ? <p className="hint hint-warn">
-          {retry.partial ? '받은 결과에서 그림이 비어 있던 컷이 있습니다.' : '컷 그리기가 멈췄습니다.'} {retryCuts.length}컷을 이어서 그릴 수 있습니다.
-        </p> : null}
+        {retry.latestReceipt ? <DrawingReceiptLine frames={view.frames} receipt={retry.latestReceipt} accepted /> : null}
+        {retry.empty.length ? <p className="hint hint-warn">{receiptCutsText(view.frames, retry.empty)} 컷이 비어 왔습니다.</p> : null}
+        {retry.failed.length ? <p className="hint hint-warn">{receiptCutsText(view.frames, retry.failed)} 컷은 그리기가 멈췄습니다.</p> : null}
+        {retryCuts.length ? <p className="hint">이어서 짓기로 {receiptCutsText(view.frames, retryCuts)} 컷만 다시 그립니다.</p> : null}
         <div className="motion-actions">
           {retryCuts.length > 0 ? <button type="button" className="btn" disabled={!!why}
             aria-pressed={scope === 'retry'} onClick={() => setScope('retry')}>이어서 짓기</button> : null}
@@ -1582,7 +1651,8 @@ function PictureMethod({ view, pick, why, retry, switchWhy, onSwitch, onDraw }: 
   )
 }
 
-function MotionPreview({ view, index, onIndex: setIndex, todoFocus, skipCutCleanup, onSkipCutCleanup, onRedraw, onRestore, onRebuild, editWhy, cutStatus }: {
+function MotionPreview({ view, index, onIndex: setIndex, playing, setPlaying, todoFocus, skipCutCleanup, onSkipCutCleanup, onRedraw, onRestore, onRebuild, editWhy, cutStatus }: {
+  playing: boolean; setPlaying: (playing: boolean) => void
   view: MotionView; index: number; onIndex: (index: number) => void; todoFocus?: TodoFocus; skipCutCleanup: boolean; onSkipCutCleanup: (skip: boolean) => void
   onRedraw?: (cutId: string) => void
   onRestore?: (cutId: string) => void
@@ -1590,7 +1660,6 @@ function MotionPreview({ view, index, onIndex: setIndex, todoFocus, skipCutClean
   editWhy: string | null
   cutStatus: string
 }) {
-  const [playing, setPlaying] = useState(false)
   const [mode, setMode] = useState<CompareMode>('split')
   const [opacity, setOpacity] = useState(50)
   const selected = Math.min(index, Math.max(0, view.frames.length - 1))
@@ -1611,7 +1680,7 @@ function MotionPreview({ view, index, onIndex: setIndex, todoFocus, skipCutClean
     handledTodo.current = todoFocus
     setPlaying(false)
     setIndex(todoFocus.cut - 1)
-  }, [todoFocus, setIndex])
+  }, [todoFocus, setIndex, setPlaying])
   useEffect(() => {
     if (!playing || !duration) return
     const timer = setTimeout(() => {
@@ -1619,7 +1688,7 @@ function MotionPreview({ view, index, onIndex: setIndex, todoFocus, skipCutClean
       else setIndex((selected + 1) % count)
     }, duration)
     return () => clearTimeout(timer)
-  }, [playing, duration, selected, count, loop, setIndex])
+  }, [playing, duration, selected, count, loop, setIndex, setPlaying])
   return (
     <section className="motion-card" aria-label="동작 미리보기" tabIndex={-1}>
       {view.model ? <label className="motion-cleanup-option">
