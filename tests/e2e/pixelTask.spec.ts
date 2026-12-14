@@ -116,7 +116,7 @@ test('W74: 픽셀 손질 · 후보 고르기, 직접 칠하기 왕복, 겹친 �
 
       // 직접 칠하기 opens the 손질 editor: the person paints (6, 6) blue with the pencil and comes back to this task (리뷰 10).
       await button('직접 칠하기 · 편집기 열기').click()
-      await expect(button('단계 화면으로')).toBeVisible()
+      await expect(button('픽셀 손질로 돌아가기')).toBeVisible()
       const touch = new StageStore<PixelDocument>(asset, '04-touch')
       const edits = await page.locator('.ed-history-row').count()
       const box = await page.locator('.ed-hit').boundingBox()
@@ -130,14 +130,15 @@ test('W74: 픽셀 손질 · 후보 고르기, 직접 칠하기 왕복, 겹친 �
       await page.mouse.click(...at(6, 6))
       await expect(page.locator('.ed-history-row')).toHaveCount(edits + 1)
       await expect.poll(async () => cellOf(asset, (await touch.readDraft()).document, 6, 6)).toBe(BLUE)
-      await button('단계 화면으로').click()
+      await button('픽셀 손질로 돌아가기').click()
       await expect(page.locator('.task-head h1')).toHaveText('픽셀 손질')
       await expect(line).toContainText('다른 칸 1개', { timeout: 30_000 })
 
       // Fixing the dot the person painted asks first: 겹친 칸, and 확정 waits.
-      await button(/^떨어진 점 2개/).click()
-      const painted = await page.getByRole('group', { name: '떨어진 점 후보' }).getByRole('button').count()
-      for (let n = 1; n <= painted; n++) {
+      const dots = button(/^떨어진 점 2개/)
+      if (await dots.getAttribute('aria-expanded') === 'false') await dots.click()
+      await expect(page.getByRole('group', { name: '떨어진 점 후보' }).getByRole('button')).toHaveCount(2)
+      for (let n = 1; n <= 2; n++) {
         await fix(n)
         if (await page.getByRole('region', { name: '겹친 칸' }).count()) break
       }
@@ -193,9 +194,9 @@ test('W74: 픽셀 손질 · 새 디자인이 오면 앞 판 선택', async () =>
       await button('정령').click()
       await expect(page.getByRole('region', { name: '정리 선택과 AI 추천' })).toBeVisible({ timeout: 60_000 })
       await button('직접 칠하기 · 편집기 열기').click()
-      await expect(button('단계 화면으로')).toBeVisible()
+      await expect(button('픽셀 손질로 돌아가기')).toBeVisible()
       const touch = await paintBlue(asset)
-      await button('단계 화면으로').click()
+      await button('픽셀 손질로 돌아가기').click()
       await expect(line).toContainText('다른 칸 1개', { timeout: 30_000 })
 
       // A new design version carries a new pixel picture without the two dots (as 디자인 확정 would hand it over).

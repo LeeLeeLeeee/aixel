@@ -180,7 +180,7 @@ export function StageScreen(props: StageScreenProps): React.JSX.Element {
       onSend={onSend} onSaved={tasks.reload} />
   }
   return <CharacterTaskScreen {...props} key={props.assetId} taskId={taskId} view={tasks.read.view} reload={tasks.reload}
-    onSend={onSend} />
+    refreshing={tasks.refreshing} onSend={onSend} />
 }
 
 function StagesScreen(props: StageScreenProps): React.JSX.Element {

@@ -18,6 +18,7 @@ import { currentRejection, findMotions, modelMotionNotes, readMotionReview, read
 import { shortShapeStatus } from './shortShapes'
 import { graphLock, stageChecks } from './state'
 import { pixelTaskBase } from './taskCleanup'
+import { activePoseInputs, resolveStageSource } from './taskInputs'
 
 /**
  * The checks the stage screen shows for the stage's draft (stageChecks, the same function), as rows. A stage whose
@@ -34,7 +35,9 @@ async function stageTodos(asset: AssetHandle, def: StageDef): Promise<CharacterT
   // M50: a 모형 confirmed by the old 자동 맞춤 (차렷, the far leg hidden) still shows when it fails the leg checks.
   if (confirmed && def.id !== MANNEQUIN_STAGE) return []
   const base = await pixelTaskBase(ctx, draft).catch(() => null)
-  const all = (await stageChecks(ctx, draft.document, draft.origin?.inputs ?? latest?.inputs ?? [], base ?? undefined)).checks
+  const pose = activePoseInputs(ctx.id, draft.origin)
+  const poseSource = pose ? await resolveStageSource(asset, ctx.id, pose).catch(() => null) : null
+  const all = (await stageChecks(ctx, draft.document, draft.origin?.inputs ?? latest?.inputs ?? [], base ?? undefined, poseSource ? pose : undefined)).checks
   // M50 리뷰 2: a 모형 confirmed past its leg checks with a reason (`confirmNote`) has nothing left to fix.
   const noted = confirmed ? latest?.confirmNote?.checks ?? [] : []
   const checks = confirmed ? all.filter(({ id }) => (MANNEQUIN_REASON_CHECKS as readonly string[]).includes(id) && !noted.includes(id)) : all

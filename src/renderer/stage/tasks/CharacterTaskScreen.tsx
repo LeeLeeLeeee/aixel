@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { CharacterTaskId, CharacterTasksView, CharacterTaskView } from '../../../shared/characterTasks'
 import { TopBar, useAssetRuns } from '../../common/TopBar'
 import type { RunView } from '../../../shared/runs'
@@ -29,13 +29,16 @@ export type CharacterTasksRead =
  * Only the newest read is kept. An asset with no tasks (another kind, a 과도기 graph) is not watched: the stage screen
  * watches its own stages.
  */
-export function useCharacterTasks(root: string, assetId: string, wanted: boolean): { read: CharacterTasksRead; reload: () => void } {
+export function useCharacterTasks(root: string, assetId: string, wanted: boolean): { read: CharacterTasksRead; refreshing: boolean; reload: () => void } {
   const key = `${root}|${assetId}`
   const [held, setHeld] = useState<{ key: string; read: CharacterTasksRead }>({ key, read: { state: 'reading' } })
+  const [refreshing, setRefreshing] = useState(false)
   const [tries, setTries] = useState(0)
   const seq = useRef(0)
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!wanted) return
+    // Activity reconnects on editor return. Gate actions on the retained view before it paints.
+    setRefreshing(true)
     let live = true
     let watching = true
     const read = (): void => {
@@ -43,12 +46,15 @@ export function useCharacterTasks(root: string, assetId: string, wanted: boolean
       void window.aixelStages.readCharacterTasks({ root, assetId }).then(
         (r) => {
           if (!live || mine !== seq.current) return
+          setRefreshing(false)
           if (!r.ok) return setHeld({ key, read: { state: 'failed', error: r.error } })
           watching = r.view.tasks.length > 0
           setHeld({ key, read: { state: 'read', view: r.view } })
         },
         (e: unknown) => {
-          if (live && mine === seq.current) setHeld({ key, read: { state: 'failed', error: e instanceof Error ? e.message : String(e) } })
+          if (!live || mine !== seq.current) return
+          setRefreshing(false)
+          setHeld({ key, read: { state: 'failed', error: e instanceof Error ? e.message : String(e) } })
         })
     }
     read()
@@ -60,12 +66,13 @@ export function useCharacterTasks(root: string, assetId: string, wanted: boolean
       off()
     }
   }, [root, assetId, key, wanted, tries])
-  return { read: held.key === key ? held.read : { state: 'reading' }, reload: () => setTries((n) => n + 1) }
+  return { read: held.key === key ? held.read : { state: 'reading' }, refreshing, reload: () => setTries((n) => n + 1) }
 }
 
 interface TaskScreenProps extends StageScreenProps {
   taskId: CharacterTaskId
   view: CharacterTasksView
+  refreshing: boolean
   reload: () => void
   onSend: () => void
 }
@@ -264,7 +271,7 @@ function TaskView(p: TaskScreenProps & { task: CharacterTaskView; frame: React.R
       <div className="app task-screen" data-method={view.graph.method} data-stage={p.stageId}>
         {frame}
         <PoseTask root={root} assetId={assetId} method={view.graph.method} task={task} view={view} run={run} compare={compare}
-          checkMarks={checks.marks} busy={busy} setBusy={setBusy} setMessage={setMessage} setFailed={setFailed} reload={p.reload}
+          checkMarks={checks.marks} busy={busy || p.refreshing} setBusy={setBusy} setMessage={setMessage} setFailed={setFailed} reload={p.reload}
           onEditor={(stageId, method, note, start) => p.onEditor(stageId, method, note, start, true)} onClassic={p.onClassic}
           onOpenBody={p.onOpenBody}
           head={head} checks={checks.node} records={records} side={side} action={action} />

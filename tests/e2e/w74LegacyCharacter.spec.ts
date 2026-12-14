@@ -100,6 +100,7 @@ test('K01b · 픽셀 원본 없는 쿼터 두발의 손질 2판과 출처', asyn
       await button(page, '2판으로 확정').click()
       await expect(page.locator('.strip-box[title="손질"]')).toContainText('2판 확정')
       const second = await touch.readVersion(2)
+      expect(second.inputs).toEqual([])
       const cells = (doc: PixelDocument) => layerGrid(doc, { blobs: quarter.blobs }, doc.layers[0], doc.frames[0].id)
       const before = await cells(first.document)
       const after = await cells(second.document)
@@ -115,10 +116,7 @@ test('K01b · 픽셀 원본 없는 쿼터 두발의 손질 2판과 출처', asyn
       const records = page.locator('details', { has: page.locator('summary', { hasText: '안에 남은 기록' }) })
       await records.locator('summary').click()
       const row = records.getByRole('row', { name: /직접 칠하기 \(손질\) 2판/ })
-      await expect(row).toBeVisible()
-      if (await row.getByRole('cell', { name: '처음', exact: true }).count()) {
-        test.info().annotations.push({ type: '앱 흠', description: '픽셀 손질 2판의 기록 표에 출처가 처음으로 표시됩니다.' })
-      }
+      await expect(row.getByRole('cell', { name: '앞 판을 직접 고침', exact: true })).toBeVisible()
       await button(page, '손질 단계 화면에서 이어 하기').click()
       await expect(page.getByRole('button', { name: /^2판 앞 판을 직접 고침/ })).toBeVisible()
     })
