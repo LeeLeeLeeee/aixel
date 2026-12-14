@@ -285,25 +285,29 @@ def complete(rig, slots, images, line, parts_dir, guides=None):
     cut_images = images
     images = [img.copy() for img in images]
     made = caps(rig, slots, images, locked_cells(rig, slots, images), guides)
+    # Caps keep the colours of the pixels they copy. Only the original layers supply colour samples for guided fills.
+    sources = images if guides is None else cut_images
     for i, (s, img, add, hid) in enumerate(zip(slots, images, whole(rig, slots, images, guides), hidden_of(images))):
         if add is None or not add.any():
             continue
         own = img[..., 3] > 0
-        colours = continued(img, add, own & ~hid, line)
-        if not own.any():   # a part hidden whole takes the twin's surface colour if available
-            guided = guides is not None and i in guides.guarded
-            sources = cut_images if guided else images
+        original = sources[i][..., 3] > 0
+        colours = continued(img, add, original & ~hid, line)
+        if not original.any():   # a part hidden whole takes the twin's surface colour if available
             twin = twin_name(s["part"])
             source = next((o for t, o in zip(slots, sources) if t["part"] == twin and o[..., 3].any()), None)
-            if source is None and guided:
-                continue
             if source is None:
                 source = np.zeros_like(img)
-                for o in images:
-                    source[add & (o[..., 3] > 0)] = o[add & (o[..., 3] > 0)]
+                for o in sources if guides is None else sources[i + 1:]:
+                    at = add & (o[..., 3] > 0)
+                    source[at] = o[at]
+                if guides is not None and not source[..., 3].any():
+                    # If only a cap covers the fill, take the covering part's own surface colour elsewhere.
+                    source = next(sources[j] for j in reversed(range(i + 1, len(images)))
+                                  if (add & (images[j][..., 3] > 0)).any())
             img[add] = surface(source, line)
         else:
-            img[add] = surface(img, line) if colours is None else colours
+            img[add] = surface(sources[i], line) if colours is None else colours
         # A thin part filled from the model keeps its plain colour to the edge: an outline ring left only a 2-cell
         # core that showed as crumbs once the head over a neck was hidden (2026-12-08 miner).
         if line is not None and own.any():
@@ -360,11 +364,14 @@ def hidden_of(images):
     return [(img[..., 3] > 0) & (top != i) for i, img in enumerate(images)]
 
 
-def drawing_digest(image, hidden):
-    return sha256(image.tobytes() + hidden.tobytes()).hexdigest()
+def drawing_digest(image, hidden, guides=None):
+    digest = sha256(image.tobytes() + hidden.tobytes())
+    if guides is not None:
+        digest.update(guides.signature)
+    return digest.hexdigest()
 
 
-def draw_inputs(out, rig, slots, images, base, what, least, only=None):
+def draw_inputs(out, rig, slots, images, base, what, least, only=None, guides=None):
     """Write a keyed PNG and JSON with the prompt and placement for each selected part."""
     draw = out / "draw"
     draw.mkdir(exist_ok=True)
@@ -377,7 +384,12 @@ def draw_inputs(out, rig, slots, images, base, what, least, only=None):
     h, w = base.shape[:2]
     alone = model_silhouettes(rig, slots, (h, w))
     made = []
-    for slot, img, hid, outline in zip(slots, images, hidden_of(images), alone):
+    for i, (slot, img, hid, outline) in enumerate(zip(slots, images, hidden_of(images), alone)):
+        if guides is not None:
+            if not ((img[..., 3] > 0) & ~hid).any():
+                continue
+            hid = hid & guides.allowed[i]
+            outline = outline & guides.allowed[i]
         if hid.sum() < max(1, least) or (only is not None and slot["part"] not in only) or slot["part"] in [slots[i]["part"] for i in held(rig, slots)]:
             continue
         n = 1 + max([int(f.name[len(slot["part"]) + 2:-len(".in.png")]) for f in draw.glob(f"{slot['part']}-v*.in.png")
@@ -400,7 +412,7 @@ def draw_inputs(out, rig, slots, images, base, what, least, only=None):
             prompt += DRAW_SHAPE_PROMPT.format(part=slot["part"], s=s, key=key)
         write_json(draw / f"{name}.in.json", {
             "part": slot["part"], "scale": s, "key": key, "cells": [int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1],
-            "hidden": int(hid.sum()), "shapeSha256": drawing_digest(img, hid), "prompt": prompt})
+            "hidden": int(hid.sum()), "shapeSha256": drawing_digest(img, hid, guides), "prompt": prompt})
         made.append({"part": slot["part"], "name": name, "hidden": int(hid.sum())})
     return made
 
@@ -433,7 +445,7 @@ def drawn_cells(gen, cells, at, key):
     return at_cell
 
 
-def take_drawn(out, rig, slots, images, name, line):
+def take_drawn(out, rig, slots, images, name, line, guides=None):
     """--take-drawn NAME: the image model's draw/NAME.png laid back on the grid (the best of small shifts), each cell
     snapped to the nearest colour the part shows; kept only when DRAW_MATCH of the part's shown cells come back as
     they are, and then only its hidden cells change, so the picture stays. Writes parts/<part>.json and
@@ -445,9 +457,12 @@ def take_drawn(out, rig, slots, images, name, line):
     i = [s["part"] for s in slots].index(meta["part"])
     img = images[i]
     hid = hidden_of(images)[i]
-    if drawing_digest(img, hid) != meta.get("shapeSha256"):
-        raise ValueError(f"{meta['part']}의 모양이 {name}을 준비한 뒤 바뀌었습니다. draw-hidden을 다시 실행해 주세요.")
     shown = (img[..., 3] > 0) & ~hid
+    if guides is not None:
+        hid &= guides.allowed[i]
+    if drawing_digest(img, hid, guides) != meta.get("shapeSha256"):
+        changed = "모양, 울타리 또는 부위 순서가" if guides is not None else "모양이"
+        raise ValueError(f"{meta['part']}의 {changed} {name}을 준비한 뒤 바뀌었습니다. draw-hidden을 다시 실행해 주세요.")
     if not shown.any():
         raise ValueError(f"{meta['part']}에서 드러난 칸을 찾을 수 없습니다.")
     pal = np.unique(img[shown][:, :3], axis=0).astype(int)
