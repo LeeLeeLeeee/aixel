@@ -65,6 +65,7 @@ interface TaskScreenProps extends StageScreenProps {
   taskId: CharacterTaskId
   view: CharacterTasksView
   reload: () => void
+  onSend: () => void
 }
 
 /** The run that belongs on a task now: going, or done with a result that waits, in any of its stages. */
@@ -102,8 +103,7 @@ export function CharacterTaskScreen(p: TaskScreenProps): React.JSX.Element {
       // The task screen does not read the export record: it says what can be sent, not what was.
       sub: exported?.versions.length ? `${exported.def.label} ${exported.versions.at(-1)?.version}판을 보낼 수 있음` : '아직 보낼 판 없음',
       lockedWhy: exported?.versions.length ? null : last ? opensAfter(last.id) : '확정한 판이 없음',
-      // 1차: sending stays on the stage screen of the stage the game gets.
-      onOpen: () => p.onClassic?.(exportStage)
+      onOpen: p.onSend
     },
     { name: '동작 만들기 · 선택', sub: '지은 동작과 새 동작', lockedWhy: motion.why, onOpen: p.onMotions }
   ]
