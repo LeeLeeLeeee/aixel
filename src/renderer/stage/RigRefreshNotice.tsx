@@ -6,11 +6,28 @@ const text = {
   source: '이 동작은 이전 부위 판을 씁니다. 「새 기준 고르기」로 새 부위를 받은 뒤 걷기를 지으세요.'
 }
 
-export function RigRefreshNotice({ id, step, onStage }: {
+/** W74 C2: a character on the task screens fixes 관절 and 부위 in 자세 확인, confirmed once (계획 3.4). */
+const poseText = {
+  '05-joints': '다리 관절이 겹쳐 있습니다. 자세 확인에서 모형을 다시 맞춰 관절과 부위를 다시 준비하고 확정한 뒤 걷기를 지으세요.',
+  '06-parts': '자세 확인의 관절이 바뀌었습니다. 자세 확인에서 부위를 다시 준비하고 확정한 뒤 걷기를 지으세요.',
+  source: text.source
+}
+
+export function RigRefreshNotice({ id, step, onStage, onPose }: {
   id: string
   step: NonNullable<MotionView['rigRefresh']>
   onStage: (stageId: string) => void
+  /** Set for a character on the task screens: the button opens 자세 확인 instead of the 관절 or 부위 stage. */
+  onPose?: () => void
 }) {
+  if (onPose) {
+    return (
+      <div className="rig-refresh-notice">
+        <p className="hint hint-warn" id={id}>{poseText[step]}</p>
+        {step !== 'source' ? <button type="button" className="btn btn-sm" onClick={onPose}>자세 확인 열기</button> : null}
+      </div>
+    )
+  }
   return (
     <div className="rig-refresh-notice">
       <p className="hint hint-warn" id={id}>{text[step]}</p>

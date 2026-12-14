@@ -39,18 +39,18 @@ export function rigChainAsked(root: string, assetId: string): string | null {
   return pendingAsks.get(askKey(root, assetId))?.asked.stageId ?? null
 }
 
-export function RigChainCard({ root, assetId, stageId, behind, stages, busy, setBusy, onStage }: {
+/**
+ * The chain's run and the question it waits on, kept per asset (pendingAsks). The 자세 확인 task uses it for
+ * 「유지하며 다시 만들기」; the stage screens through RigChainCard.
+ */
+export function useRigChain({ root, assetId, busy, setBusy, onStage }: {
   root: string
   assetId: string
-  /** The screen's stage: a question about another stage opens that stage's screen. */
-  stageId: string
-  behind: RigChainStage[]
-  stages: StageView[]
   busy: boolean
   setBusy: (busy: boolean) => void
-  /** Opens the stage the chain ended on, with its message. */
+  /** Called with the stage the chain asks about (no note) or ended on (with its message). */
   onStage: (stageId: string, note?: string) => void
-}): React.JSX.Element {
+}) {
   const key = askKey(root, assetId)
   const [pending, setPending] = useState<Asked | null>(() => pendingAsks.get(key) ?? null)
   const asked = pending?.asked ?? null
@@ -69,7 +69,7 @@ export function RigChainCard({ root, assetId, stageId, behind, stages, busy, set
         const next = { asked: result, choices: more, ...(withoutWeapon && { withoutWeapon }) }
         pendingAsks.set(key, next)
         setPending(next)
-        if (result.stageId !== stageId) onStage(result.stageId)
+        onStage(result.stageId)
         return
       }
       pendingAsks.delete(key)
@@ -79,23 +79,36 @@ export function RigChainCard({ root, assetId, stageId, behind, stages, busy, set
       setBusy(false)
     }
   }
-  const { weapon } = asked ?? {}
-  if (asked && weapon) {
-    // 끝 확인 1: the weapon bone goes on the 관절 draft the chain made, and the person places it on that stage.
-    const addWeapon = async (): Promise<void> => {
-      if (busy) return
-      setBusy(true)
-      setError(null)
-      try {
-        const r = await window.aixelStages.setRigWeapon({ root, assetId, stageId: asked.stageId }, { documentHash: weapon.draftHash, add: true })
-        if (!r.ok) return setError(r.error)
-        pendingAsks.delete(key)
-        setPending(null)
-        onStage(asked.stageId, '무기 뼈를 더했습니다. 아래 「무기」 칸에서 두 점을 끌어 맞춘 뒤 확정하고, 부위는 다시 「뒤 단계 이어서 다시 만들기」로 만듭니다.')
-      } finally {
-        setBusy(false)
-      }
+  // 끝 확인 1: the weapon bone goes on the 관절 draft the chain made, and the person places it on that stage.
+  const addWeapon = async (): Promise<void> => {
+    const weapon = asked?.weapon
+    if (busy || !asked || !weapon) return
+    setBusy(true)
+    setError(null)
+    try {
+      const r = await window.aixelStages.setRigWeapon({ root, assetId, stageId: asked.stageId }, { documentHash: weapon.draftHash, add: true })
+      if (!r.ok) return setError(r.error)
+      pendingAsks.delete(key)
+      setPending(null)
+      onStage(asked.stageId, '무기 뼈를 더했습니다. 아래 「무기」 칸에서 두 점을 끌어 맞춘 뒤 확정하고, 부위는 다시 「뒤 단계 이어서 다시 만들기」로 만듭니다.')
+    } finally {
+      setBusy(false)
     }
+  }
+  return { asked, choices, withoutWeapon: pending?.withoutWeapon, error, run, addWeapon }
+}
+
+/** The question the chain waits on (무기, or keep/fresh on a hand-edited stage), or null when none waits. */
+export function RigChainQuestion({ chain, stageId, busy, onStage }: {
+  chain: ReturnType<typeof useRigChain>
+  /** The screen's stage: a question about another stage offers to open it when it has no 「새로」 answer. */
+  stageId: string
+  busy: boolean
+  onStage: (stageId: string) => void
+}): React.JSX.Element | null {
+  const { asked, choices, error, run, addWeapon } = chain
+  const weapon = asked?.weapon
+  if (asked && weapon) {
     return (
       <NextAction title={`${weapon.name}${wordJosa(weapon.name, '을', '를')} 찾지 못했습니다`} text={asked.text}>
         <div className="todo-next-buttons">
@@ -106,19 +119,39 @@ export function RigChainCard({ root, assetId, stageId, behind, stages, busy, set
       </NextAction>
     )
   }
-  if (asked) {
-    const answer = (choice: RigChainChoice) => void run({ ...choices, [asked.stageId]: choice })
-    return (
-      <NextAction title={`${NAMES[asked.stageId]} 단계에서 멈췄습니다`} text={asked.text}>
-        <div className="todo-next-buttons">
-          <button type="button" className="btn-primary" disabled={busy} onClick={() => answer('keep')}>{asked.keep}</button>
-          {asked.fresh ? <button type="button" className="btn" disabled={busy} onClick={() => answer('fresh')}>{asked.fresh}</button>
-            : asked.stageId !== stageId ? <button type="button" className="btn" disabled={busy} onClick={() => onStage(asked.stageId)}>{NAMES[asked.stageId]} 단계 열기</button> : null}
-        </div>
-        {error ? <p className="hint hint-warn" role="alert">{error}</p> : null}
-      </NextAction>
-    )
-  }
+  if (!asked) return null
+  const answer = (choice: RigChainChoice) => void run({ ...choices, [asked.stageId]: choice })
+  return (
+    <NextAction title={`${NAMES[asked.stageId]} 단계에서 멈췄습니다`} text={asked.text}>
+      <div className="todo-next-buttons">
+        <button type="button" className="btn-primary" disabled={busy} onClick={() => answer('keep')}>{asked.keep}</button>
+        {asked.fresh ? <button type="button" className="btn" disabled={busy} onClick={() => answer('fresh')}>{asked.fresh}</button>
+          : asked.stageId !== stageId ? <button type="button" className="btn" disabled={busy} onClick={() => onStage(asked.stageId)}>{NAMES[asked.stageId]} 단계 열기</button> : null}
+      </div>
+      {error ? <p className="hint hint-warn" role="alert">{error}</p> : null}
+    </NextAction>
+  )
+}
+
+export function RigChainCard({ root, assetId, stageId, behind, stages, busy, setBusy, onStage }: {
+  root: string
+  assetId: string
+  /** The screen's stage: a question about another stage opens that stage's screen. */
+  stageId: string
+  behind: RigChainStage[]
+  stages: StageView[]
+  busy: boolean
+  setBusy: (busy: boolean) => void
+  /** Opens the stage the chain ended on, with its message. */
+  onStage: (stageId: string, note?: string) => void
+}): React.JSX.Element {
+  const chain = useRigChain({
+    root, assetId, busy, setBusy,
+    onStage: (id, note) => { if (note !== undefined || id !== stageId) onStage(id, note) }
+  })
+  const { run, error } = chain
+  const question = RigChainQuestion({ chain, stageId, busy, onStage })
+  if (question) return question
   const inputs = behind.map((id) => {
     const current = stages.find(({ def }) => def.id === id)?.versions.at(-1)
     if (!current) return `${NAMES[id]} 단계는 아직 확정한 판이 없습니다.`
