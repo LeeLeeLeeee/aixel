@@ -80,6 +80,7 @@ export function PixelTask(p: {
   busy: boolean
   setBusy: (busy: boolean) => void
   setMessage: (text: string | null) => void
+  setPixelStartedAt: (startedAt: string | null) => void
   setFailed: (text: string | null) => void
   reload: () => void
   onEditor: (stageId: string, method: string) => void
@@ -126,6 +127,8 @@ export function PixelTask(p: {
 
   const touchDraft = view.stages.find(({ def }) => def.id === TOUCH)?.draft ?? null
   const act = async (action: PixelTaskAction): Promise<boolean> => {
+    const making = action.kind === 'fromDesign'
+    if (making) p.setPixelStartedAt(new Date().toISOString())
     setBusy(true)
     try {
       const r = await window.aixelStages.pixelTaskAction(target, action)
@@ -142,6 +145,7 @@ export function PixelTask(p: {
       setActionError(errorText(e))
       return false
     } finally {
+      if (making) p.setPixelStartedAt(null)
       setBusy(false)
     }
   }

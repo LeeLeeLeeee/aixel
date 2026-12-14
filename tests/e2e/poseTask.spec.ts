@@ -53,6 +53,7 @@ test('녹 병정 · 디자인을 다시 골라 손질한 뒤 자세 확인 검�
       await button(page, 'AI로 모형 맞추기').click()
       const aiCard = page.getByRole('region', { name: 'AI로 모형 맞추기' })
       await expect(aiCard.getByRole('button', { name: '보내기', exact: true })).toBeVisible()
+      await expect(aiCard).toContainText('6분 넘게 걸릴 수 있습니다.')
       await button(page, '처음 모형 그대로 쓰기').click()
       await expect(aiCard).toBeHidden()
       expect(await f.calls()).toHaveLength(0)

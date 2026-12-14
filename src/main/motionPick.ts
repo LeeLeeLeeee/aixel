@@ -28,7 +28,7 @@ export async function startPoseNote(target: AssetTarget, stageId: string, worker
 }
 
 /** Presses going on now, by asset and name. */
-type Press = { stopped: boolean; stageId?: string; runId?: string; drawn?: boolean }
+type Press = { stopped: boolean; startedAt: string; phase: string; stageId?: string; runId?: string; drawn?: boolean }
 const going = new Map<string, Press>()
 const keyOf = (target: AssetTarget, name: string): string => `${target.root}\n${target.assetId}\n${name.toLowerCase()}`
 
@@ -37,9 +37,10 @@ export function pickGoing(target: AssetTarget, name: string): boolean {
 }
 
 /** The press's steps with the queue's state of each (queued, running) on top of what the files say. */
-export function withRuns<J extends PickJob & { steps?: PickStep[] }>(target: AssetTarget, job: J): J & { running: boolean } {
+export function withRuns<J extends PickJob & { steps?: PickStep[] }>(target: AssetTarget, job: J): J & { running: boolean; progress?: { startedAt: string; phase: string } } {
   const runs = runService()
   const press = going.get(keyOf(target, job.name))
+  let phase = press?.phase ?? ''
   const steps = job.steps?.map((step) => {
     const run = runs.active({ ...target, stageId: step.stageId })
     if (run && (run.state === 'queued' || run.state === 'running')) {
@@ -48,6 +49,10 @@ export function withRuns<J extends PickJob & { steps?: PickStep[] }>(target: Ass
       const text = run.state === 'queued'
         ? drawing ? '컷 그리기 대기 중' : poses ? '자세 그림 짓기 대기 중' : run.worker.type === 'app' ? '실행 대기 중' : '자세 검토 대기 중'
         : drawing ? '컷 그리는 중' : poses ? '자세 그림 짓는 중' : run.worker.type === 'app' ? '기본 동작이라 바로 짓습니다' : '자세 검토와 짓기 중'
+      const counts = run.progress
+      const amount = counts.done !== null && counts.total !== null ? `(${counts.done}/${counts.total}컷)`
+        : drawing ? `(${drawing.cuts.length}컷)` : ''
+      if (press?.stageId === step.stageId) phase = text + amount
       return { ...step, state: run.state, text }
     }
     const note = noteRuns.get(stageKey(target, step.stageId))
@@ -55,7 +60,7 @@ export function withRuns<J extends PickJob & { steps?: PickStep[] }>(target: Ass
     if (step.state === 'built' && (noteState === 'queued' || noteState === 'running')) return { ...step, text: noteState === 'queued' ? '자세 검토 대기 중' : '자세 검토 중' }
     return step
   })
-  return { ...job, ...(steps && { steps }), running: pickGoing(target, job.name) }
+  return { ...job, ...(steps && { steps }), running: pickGoing(target, job.name), ...(press && { progress: { startedAt: press.startedAt, phase } }) }
 }
 
 const PERSON_STOP = '사람이 멈춤'
@@ -74,6 +79,11 @@ async function takeBuild(
 ): Promise<Stopped | null> {
   if (press?.stopped) return { text: PERSON_STOP }
   const runs = runService()
+  if (press) {
+    const draw = task.kind === 'stage' && task.drawCuts
+    press.phase = draw ? `컷 그리는 중(${draw.cuts.length}컷)` : press.drawn && worker.type === 'app'
+      ? '자세 그림 짓는 중' : worker.type === 'app' ? '기본 동작 짓는 중' : '자세 검토와 짓기 중'
+  }
   let run = existing
   if (!run) {
     const started = await runs.start({ target, task, worker, seenDraftHash: view.draftHash })
@@ -164,6 +174,7 @@ async function go(target: AssetTarget, name: string, worker: RunWorker, press: P
       if (press.stopped) return
       if (step.state === 'built') continue
       press.stageId = step.stageId
+      press.phase = '동작 짓기 준비 중'
       if (step.state === 'stopped' && !step.retry) return await record(step.stageId, `${step.label} · ${step.text}`)
       const why = await buildOne({ ...target, stageId: step.stageId }, worker, job?.skipCutCleanup === true, press)
       if (press.stopped) return
@@ -182,12 +193,12 @@ async function go(target: AssetTarget, name: string, worker: RunWorker, press: P
 }
 
 /** Runs a press's directions in the background once `started` has written it. */
-function run(target: AssetTarget, name: string, worker: RunWorker, started: () => Promise<{ job: PickJob; resumed: boolean }>): Promise<{ job: PickJob; resumed: boolean }> {
+function run(target: AssetTarget, name: string, worker: RunWorker, started: (press: Press) => Promise<{ job: PickJob; resumed: boolean }>, phase = '동작 짓기 준비 중'): Promise<{ job: PickJob; resumed: boolean }> {
   const key = keyOf(target, name.trim().normalize('NFC'))
   if (going.has(key)) throw new Error('이 동작을 짓는 중입니다. 끝날 때까지 기다려 주세요')
-  const press: Press = { stopped: false }
+  const press: Press = { stopped: false, startedAt: new Date().toISOString(), phase }
   going.set(key, press)
-  const answer = started()
+  const answer = started(press)
   void answer.then(({ job }) => go(target, job.name, worker, press))
     .catch(() => undefined)
     .finally(() => going.delete(key))
@@ -215,10 +226,10 @@ export async function buildPastMotionReview(
     const drawingWorker: RunWorker = worker?.type === 'cli' ? worker : {
       type: 'cli', choice: { tool: view.poseRejected?.tool ?? 'codex', account: null, model: null, effort: null }
     }
-    await run(target, job.name, drawingWorker, async () => {
-      await buildPastPoseReview(target, input, options)
+    await run(target, job.name, drawingWorker, async (press) => {
+      await buildPastPoseReview(target, input, options, (phase) => { press.phase = phase })
       return resumePick(target, job.name, options)
-    })
+    }, '자세 그림 짓는 중')
   } else await buildPastPoseReview(target, input, options)
   return openMotion(target)
 }

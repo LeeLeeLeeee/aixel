@@ -17,11 +17,12 @@ import { drawnLayer } from '../../src/core/stages/drawnCuts'
 import { createModelMotion } from '../../src/core/stages/modelMotion'
 import { acceptMotion, prepareMotionRun, runHoldMotion } from '../../src/core/stages/motionRuns'
 import { findMotions, openMotion, readMotion } from '../../src/core/stages/motions'
-import { TEMPLATE_BUILD } from '../../src/shared/motions'
+import { MOTIONS_IPC, TEMPLATE_BUILD } from '../../src/shared/motions'
 import type { MotionDoc } from '../../src/shared/mannequinMotion'
 import { basisOf, clampValue, defaultValues, TEMPLATE_VERSION, templateById, templateMotion } from '../../src/shared/motionTemplates'
 import { quarterBiped } from '../fixtures/quarterBiped'
 import { toStageScreen } from './stageScreen'
+import { pauseIpc } from './taskFixture'
 
 // M11d-2 「동작 고르기」 on a quarter-view biped drawn in two directions (se, ne): pick a 동작 틀, slide 보폭, try one
 // cut, then 「이 캐릭터에 짓기」 builds both directions in one press. The preview and the main buttons stay where they
@@ -517,7 +518,16 @@ FAKE_PLAN='${pose}' exec node "${fake}" "$@"
       await expect(job.locator('.pick-stop')).toContainText('자세 검토가 짓기를 거절했습니다.', { timeout: 120_000 })
       await job.getByRole('button', { name: '기준 방향 · 멈춤' }).click()
       await rm(refuse)
-      await page.getByRole('region', { name: '동작 상태' }).getByRole('button', { name: '그래도 짓기', exact: true }).click()
+      const motionStatus = page.getByRole('region', { name: '동작 상태' })
+      const building = await pauseIpc(app, MOTIONS_IPC.buildPastReview, { before: true })
+      try {
+        await motionStatus.getByRole('button', { name: '그래도 짓기', exact: true }).click()
+        await building.wait()
+        await expect(motionStatus).toContainText(/자세 그림 짓는 중.*[1-9]\d*초/)
+        await expect(page.getByText('실행 없음', { exact: true })).toHaveCount(0)
+      } finally {
+        await building.resume()
+      }
       await expect(page.getByRole('region', { name: '동작 상태' })).toContainText('빈 컷과 남은 방향을 이어서 짓습니다.', { timeout: 60_000 })
       await expect(page.getByRole('list', { name: '자세 검토를 넘긴 기록' })).toBeVisible()
       await pickTab.click()

@@ -805,7 +805,8 @@ export async function acceptMotion(
  * Called from the app screen only (not an AI tool or the CLI). The person's choice is kept in `pose-overrides.json`.
  */
 export async function buildPastPoseReview(
-  target: RunStartRequest['target'], input: { runId: string; seenDraftHash: string | null; skipCutCleanup?: boolean }, options: PrepareStageOptions
+  target: RunStartRequest['target'], input: { runId: string; seenDraftHash: string | null; skipCutCleanup?: boolean },
+  options: PrepareStageOptions, onProgress?: (phase: string) => void
 ): Promise<void> {
   const { stage } = await motionContext(target)
   if (!/^[\w-]+$/.test(input.runId) || !(await exists(poseReviewPath(stage, input.runId)))) throw new Error('넘길 자세 검토 거절이 없습니다.')
@@ -824,7 +825,9 @@ export async function buildPastPoseReview(
   let cutCleanup: { id: string; cells: number }[] | undefined
   try {
     const build = await rigBuildInput(prepared)
+    onProgress?.('자세 그림 검사 중')
     await planRigMotion(build, join(folder, 'plan'), prepared)
+    onProgress?.(`자세 그림 짓는 중(${build.cuts.length}컷)`)
     const result = await buildRigMotion(build, join(folder, 'rig'), prepared, (await prepared.stage.latestVersion())?.document)
     const { document, failures, skipped } = result
     cutCleanup = result.cutCleanup

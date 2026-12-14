@@ -1,6 +1,8 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { WorkProgress } from '../WorkProgress'
 import type { CharacterTaskId, CharacterTasksView, CharacterTaskView } from '../../../shared/characterTasks'
 import { TopBar, useAssetRuns } from '../../common/TopBar'
+import { MANNEQUIN_STAGE } from '../../../shared/mannequin'
 import type { RunView } from '../../../shared/runs'
 import type { StageView } from '../../../shared/stages'
 import { CharacterTodos, useCharacterTodos } from '../CharacterTodos'
@@ -114,6 +116,7 @@ function TaskView(p: TaskScreenProps & { task: CharacterTaskView; frame: React.R
   const [failed, setFailed] = useState<string | null>(null)
   const [restoreAsked, setRestoreAsked] = useState(false)
   const [busy, setBusy] = useState<boolean | 'sending'>(false)
+  const [pixelStartedAt, setPixelStartedAt] = useState<string | null>(null)
   const taskBusy = !!busy || p.refreshing
   const [recordPicture, setRecordPicture] = useState<{ label: string; src: string | null } | null>(null)
   const todos = useCharacterTodos({ root, assetId, current: task.stageIds, runs })
@@ -184,7 +187,11 @@ function TaskView(p: TaskScreenProps & { task: CharacterTaskView; frame: React.R
         <h1>{TASK_NAMES[taskId]}</h1>
         <span className="hint">{taskSub(task)}</span>
       </div>
-      <p className="task-message" role="status">{message}</p>
+      <p className="task-message" role="status">{pixelStartedAt
+        ? <WorkProgress phase="픽셀 원본을 만드는 중" startedAt={pixelStartedAt} />
+        : taskId === 'pose' && run?.target.stageId === MANNEQUIN_STAGE && (run.state === 'running' || run.state === 'queued')
+          ? <WorkProgress phase={run.state === 'queued' ? '모형 맞추기 대기 중' : '모형 맞추는 중'} startedAt={run.queuedAt} />
+          : message}</p>
     </>
   )
   const records = (
@@ -237,7 +244,7 @@ function TaskView(p: TaskScreenProps & { task: CharacterTaskView; frame: React.R
   )
   const side = (
     <>
-      <CharacterTodos todos={todos} runs={runs} hereTitle="이 일에서 할 일" doneWords="이 일에서 할 일은 끝났습니다." onOpen={(todo) => {
+      <CharacterTodos todos={todos} runs={runs} hereTitle="이 일에서 할 일" doneWords={taskId === 'pixel' && task.fromDesign ? '픽셀 원본을 만들면 손질할 항목을 보여 줍니다.' : '이 일에서 할 일은 끝났습니다.'} onOpen={(todo) => {
         // W74 wfix-d review 3: 「편집기에서 손질」 opens the editor from this task screen, which it goes back to and names.
         const start = todoEditorStart(todo.focus)
         if (start) return p.onEditor(todo.stageId, undefined, undefined, start, true)
@@ -264,7 +271,7 @@ function TaskView(p: TaskScreenProps & { task: CharacterTaskView; frame: React.R
       <div className="app task-screen" data-method={view.graph.method} data-stage={p.stageId}>
         {frame}
         <PixelTask root={root} assetId={assetId} method={view.graph.method} task={task} view={view} run={run} compare={compare}
-          checkMarks={checks.marks} busy={taskBusy} setBusy={setBusy} setMessage={setMessage} setFailed={setFailed} reload={p.reload}
+          checkMarks={checks.marks} busy={taskBusy} setBusy={setBusy} setMessage={setMessage} setPixelStartedAt={setPixelStartedAt} setFailed={setFailed} reload={p.reload}
           // W74 wfix-d (W4-05): like 자세 확인, the editor goes back to this task screen and names it.
           onEditor={(stageId, method) => p.onEditor(stageId, method, undefined, undefined, true)} onClassic={p.onClassic}
           head={head} checks={checks.node} records={records} side={side} action={action} />

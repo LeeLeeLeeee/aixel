@@ -133,7 +133,7 @@ export function AiFitCard({ pick, open, why, busy, onSend, onClose }: {
   return (
     <section className="card pose-send" aria-label="AI로 모형 맞추기">
       <h2>AI로 모형 맞추기 <span className="hint">· 보내기 전 확인</span></h2>
-      <p className="hint">보내는 것: 확정한 손질 그림과 모형 작업본. {tool}{wordJosa(tool, '이', '가')} 그림을 보고 모형의 크기, 바닥, 체형, 방향을 맞춘 초안을 줍니다. 보통 1~2분 걸립니다.</p>
+      <p className="hint">보내는 것: 확정한 손질 그림과 모형 작업본. {tool}{wordJosa(tool, '이', '가')} 그림을 보고 모형의 크기, 바닥, 체형, 방향을 맞춘 초안을 줍니다. 그림에 따라 6분 넘게 걸릴 수 있습니다.</p>
       <RunChoiceFields pick={pick} toolLabel="맞출 AI" />
       <div className="task-action-buttons">
         <button type="button" className="btn btn-primary" disabled={busy || off !== null} onClick={onSend}>보내기</button>

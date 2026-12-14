@@ -23,6 +23,7 @@ import { RunChoiceFields, saveTool, useRunChoice } from '../common/RunChoice'
 import { runAccountText, runLoginText } from '../common/runLogin'
 import { RunLoginDetails } from '../common/RunLoginHelp'
 import { failureWords } from './todoRows'
+import { WorkProgress } from './WorkProgress'
 import { useStageSettings } from '../common/StageSettings'
 import { StepChips, uniqueSteps, type Step } from '../common/StepChips'
 import { RigRefreshNotice, usePoseTask } from './RigRefreshNotice'
@@ -163,7 +164,7 @@ function previewHandles(fit: MannequinFit, model: PosedModel, ids: Set<string>):
 const HANDLE_WORDS: Record<string, string> = { stride: '발은 보폭', swing: '손은 팔 흔들기', bob: '몸 가운데는 위아래로 오르내림', bounce: '몸 가운데는 위아래로 튀는 높이' }
 
 
-export function MotionPicker({ root, assetId, pick, motions, runs, onStage, onOpen, onOpenDoc, onChanged, onActiveBuild, onDesign }: {
+export function MotionPicker({ root, assetId, pick, motions, runs, onStage, onOpen, onOpenDoc, onChanged, onActiveBuild, onStarting, onDesign }: {
   root: string
   assetId: string
   pick: PickInfo
@@ -174,6 +175,7 @@ export function MotionPicker({ root, assetId, pick, motions, runs, onStage, onOp
   onOpenDoc: (id: string) => void
   onChanged: () => void
   onActiveBuild: (name: string) => void
+  onStarting: (starting: boolean) => void
   onDesign: () => void
 }): React.JSX.Element {
   const { fit, canvas } = pick
@@ -190,6 +192,7 @@ export function MotionPicker({ root, assetId, pick, motions, runs, onStage, onOp
   const [skipCutCleanup, setSkipCutCleanup] = useState(false)
   const [dirIndex, setDirIndex] = useState(0)
   const [busy, setBusy] = useState<string | null>(null)
+  const [pressingAt, setPressingAt] = useState<number | null>(null)
   const [status, setStatus] = useState<string | null>(null)
   // W70d 26: the press 「이 캐릭터에 짓기」 (or 「이어서 짓기」) started, said from its job until it is built or stops.
   const [started, setStarted] = useState<{ name: string; text: string; at: number } | null>(null)
@@ -229,7 +232,8 @@ export function MotionPicker({ root, assetId, pick, motions, runs, onStage, onOp
   const asked = card?.choice.kind === 'library' ? pick.drafts?.findLast((d) => d.libraryId === card.choice.id)?.name : undefined
   const name = nameOverride ?? (card ? pickedName(asked ?? card.doc.name, motions) : '')
   const job = pick.jobs.find((j) => j.name.toLowerCase() === name.trim().toLowerCase()) ?? null
-  const going = pick.jobs.some((j) => j.running)
+  const activePress = pick.jobs.find((j) => j.running)
+  const going = !!activePress
   // 리뷰 1: a press of this card's motion that did not finish is gone on with by its own 「이어서 짓기」, not by this name.
   const unfinished = card ? pick.jobs.find((j) => !j.running && j.name.toLowerCase() === card.doc.name.toLowerCase() && (j.stop || j.later.length || j.steps?.some((st) => st.state !== 'built'))) ?? null : null
   const direction = pick.directions[Math.min(dirIndex, pick.directions.length - 1)] ?? null
@@ -313,14 +317,8 @@ export function MotionPicker({ root, assetId, pick, motions, runs, onStage, onOp
     setGrabNote(null)
   }
 
-  // While a press goes on, its steps are read again now and then (a step can end without a run change).
   const changed = useRef(onChanged)
   changed.current = onChanged
-  useEffect(() => {
-    if (!going) return
-    const timer = setInterval(() => changed.current(), 2000)
-    return () => clearInterval(timer)
-  }, [going])
   useEffect(() => {
     if (tryStart === null) return
     const timer = setInterval(() => setNow(Date.now()), 1000)
@@ -368,6 +366,20 @@ export function MotionPicker({ root, assetId, pick, motions, runs, onStage, onOp
     catch (error) { setStatus(messageOf(error)) }
     finally { setBusy(null) }
   }
+
+  const startBuild = (what: string, job: (at: number) => Promise<void>): Promise<void> => act(what, async () => {
+    const at = Date.now()
+    setPressingAt(at)
+    onStarting(true)
+    try { await job(at) }
+    finally {
+      setPressingAt(null)
+      onStarting(false)
+    }
+  })
+  const progress = activePress?.progress
+  const localStart = pressingAt ?? (started && (started.name === activePress?.name || !pick.jobs.some((entry) => entry.name === started.name)) ? started.at : null)
+  const startTime = localStart === null ? progress?.startedAt : new Date(localStart).toISOString()
 
   const none = '고른 동작이 없습니다.'
   const buildWhy = pick.why ?? card?.problem ?? (busy ? `${busy} 중입니다…` : !card ? none
@@ -568,8 +580,7 @@ export function MotionPicker({ root, assetId, pick, motions, runs, onStage, onOp
           <RunChoiceFields pick={runChoice} />
           <label className="check-line"><input type="checkbox" checked={skipCutCleanup} disabled={busy !== null || !!job} onChange={(e) => setSkipCutCleanup(e.currentTarget.checked)} /> 자동 정리 안 함</label>
           <div className="motion-actions">
-            <button type="button" className="btn btn-primary motion-main-btn" disabled={buildWhy !== null} aria-describedby={pick.rigRefresh ? `pick-build-why ${RIG_REFRESH_ID}` : 'pick-build-why'} onClick={() => void act('짓기를 시작하는', async () => {
-              const at = Date.now()
+            <button type="button" className="btn btn-primary motion-main-btn" disabled={buildWhy !== null} aria-describedby={pick.rigRefresh ? `pick-build-why ${RIG_REFRESH_ID}` : 'pick-build-why'} onClick={() => void startBuild('짓기를 시작하는', async (at) => {
               saveTool(runChoice.choice.tool)
               // 리뷰 4: a library motion is built from the 판 its card shows, not whatever is newest by then.
               const { id, kind } = card!.choice
@@ -590,7 +601,7 @@ export function MotionPicker({ root, assetId, pick, motions, runs, onStage, onOp
               onOpenDoc(id)
             })}>키 편집으로 열기</button>
           </div>
-          <p id="pick-build-why" className={`hint${status === null && (startedNow ? !startedNow.warn : buildWhy === null) ? '' : ' hint-warn'} why-slot pick-slot`} role="status">{status ?? startedNow?.text ?? buildWhy ?? (job ? '이미 시작한 동작입니다. 지은 방향은 그대로 두고 남은 방향만 짓습니다.'
+          <p id="pick-build-why" className={`hint${status === null && (startTime || (startedNow ? !startedNow.warn : buildWhy === null)) ? '' : ' hint-warn'} why-slot pick-slot`} role="status">{status ?? (startTime ? <WorkProgress phase={progress?.phase ?? '동작 짓기 준비 중'} startedAt={startTime} /> : null) ?? startedNow?.text ?? buildWhy ?? (job ? '이미 시작한 동작입니다. 지은 방향은 그대로 두고 남은 방향만 짓습니다.'
             : unfinished ? `「${unfinished.name}」${wordJosa(unfinished.name, '이', '가')} 다 지어지지 않았습니다. 이 단추는 새 동작 「${name}」${wordJosa(name, '을', '를')} 만듭니다. 이어 지으려면 아래 「이어서 짓기」를 눌러 주세요.` : PICK_BUILD_LINE)}</p>
           <ReadyList ready={pick.ready} onStage={onStage} />
         </div>
@@ -611,8 +622,7 @@ export function MotionPicker({ root, assetId, pick, motions, runs, onStage, onOp
                 })}>짓기 멈추기</button>
               ) : null}
               {canResume(j) ? (
-                <button type="button" className="btn btn-sm" disabled={busy !== null || going || !!runChoice.why} onClick={() => void act('이어서 짓기를 시작하는', async () => {
-                  const at = Date.now()
+                <button type="button" className="btn btn-sm" disabled={busy !== null || going || !!runChoice.why} onClick={() => void startBuild('이어서 짓기를 시작하는', async (at) => {
                   saveTool(runChoice.choice.tool)
                   await window.aixelMotions.resumePick({ root, assetId }, j.name, { type: 'cli', choice: runChoice.choice })
                   onActiveBuild(j.name)

@@ -294,7 +294,7 @@ export interface PickInfo {
   options: PickOption[]
   defaults?: DefaultMotion[]
   why: string | null
-  jobs: (PickJob & { steps?: PickStep[]; running?: boolean })[]
+  jobs: (PickJob & { steps?: PickStep[]; running?: boolean; progress?: { startedAt: string; phase: string } })[]
   /** M51 「들고 있는 팔」 on the latest 06: chosen or guessed; absent for a body without two arms. */
   held?: HeldArmChoice
   /** W56b: the latest 06 has a weapon part, so the 공격 틀 offers 「무기 휘두름」. */
