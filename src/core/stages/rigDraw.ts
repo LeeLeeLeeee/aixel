@@ -55,7 +55,7 @@ async function drawingInputs(prepared: PreparedStageRun, folder: string) {
   }
   const { setup, model } = await (prepared.pose ? resolvePoseRigInputs(asset, prepared.ctx.id, prepared.pose.source) : setupInputs(prepared))
   const picture = await body(asset, setup)
-  await writeRigInputs(folder, files)
+  await writeRigInputs(folder, files, guideHash ? layer.guides : undefined)
   await writeFile(join(folder, 'base.png'), encodePng(picture))
   if (model) await writeJsonAtomic(join(folder, 'model.json'), rigCutModel(model, picture, layer.skeleton))
   const hash = documentHash(baseDocument)

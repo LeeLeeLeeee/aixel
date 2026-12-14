@@ -9,6 +9,7 @@ from rig_io import replace_bytes, write_json
 from image_ops import dilate, label_components as label, N4, N8
 
 from .geometry import along, half_thickness, joints_of, part_text, segments, sides
+from .guides import cells as pixel_cells
 
 
 SYMBOLS = string.digits[1:] + string.ascii_lowercase + string.ascii_uppercase + "0+*"   # 64; '.' = transparent
@@ -72,7 +73,7 @@ def held(skeleton, slots):
     return [i for i, bs in enumerate(part_bones(slots)) if all(radius[n] == 0 for n in bs)]
 
 
-def nearest_bone(base, skeleton, slots):
+def nearest_bone(base, skeleton, slots, allow=None):
     """Step 1: part index per pixel (-1 = transparent)."""
     seg = segments(skeleton)
     ys, xs = np.nonzero(base[..., 3])
@@ -84,6 +85,10 @@ def nearest_bone(base, skeleton, slots):
             d, inside = along(p, *seg[n])
             dist[k] = np.minimum(dist[k], d)
             cost[k] = np.minimum(cost[k], np.where(inside, d, np.inf))
+    if allow is not None:
+        eligible = allow[:, ys, xs]
+        cost[~eligible] = np.inf
+        dist[~eligible] = np.inf
     none = ~np.isfinite(cost).any(0)
     cost[:, none] = dist[:, none]
     owner = np.full(base.shape[:2], -1)
@@ -91,7 +96,7 @@ def nearest_bone(base, skeleton, slots):
     return owner
 
 
-def front_wins(base, owner, skeleton, slots):
+def front_wins(base, owner, skeleton, slots, allow=None):
     """Step 2. A limb drawn in front of the root part (torso) also takes the root part's pixels within its half
     thickness of the joint where it hangs from it: the user put the shoulder stone on the arm and the thigh from the
     hip down (2026-11-21 rock golem, decisions d20, d22-d23), which the hand edits had to move."""
@@ -110,7 +115,7 @@ def front_wins(base, owner, skeleton, slots):
     for k, bones in enumerate(part_bones(slots)):
         lines = [(seg[n][0], seg[n][1], False) for n in bones]
         on = [(x, y) for a, b, _ in lines for x, y in np.rint([a + t * (b - a) for t in np.linspace(0, 1, 9)]).astype(int)
-              if 0 <= x < w and 0 <= y < h and opaque[y, x]]
+              if 0 <= x < w and 0 <= y < h and opaque[y, x] and (allow is None or allow[k, y, x])]
         thick = [np.hypot(tx - 1 - x, ty - 1 - y).min() for x, y in on]
         r = float(np.percentile(thick, DEPTH_Q)) if thick else max(radius[n] for n in bones)
         cover = np.zeros(len(p), bool)
@@ -128,6 +133,8 @@ def front_wins(base, owner, skeleton, slots):
                     local_radius = max(r, radius[n])
                     joint_radius = local_radius if half > 3.75 * local_radius else half
                     cover |= (np.hypot(*(p - seg[n][0]).T) <= joint_radius) & (cur == trunk)
+        if allow is not None:
+            cover &= allow[k, ys, xs]
         cur = np.where(cover & (k > cur), k, cur)
     owner[ys, xs] = cur
 
@@ -151,7 +158,24 @@ def core(skeleton, slots, shape):
     return out
 
 
-def vote(owner, mat, is_line, pairs, keep):
+def destinations(piece, ranked, allow):
+    """Give each cell the first eligible destination, in vote order."""
+    if allow is None:
+        for dest in ranked:
+            yield dest, piece
+            return
+    pending = piece.copy()
+    for dest in ranked:
+        accepted = pending & allow[dest]
+        if not accepted.any():
+            continue
+        yield dest, accepted
+        pending &= ~accepted
+        if not pending.any():
+            return
+
+
+def vote(owner, mat, is_line, pairs, keep, allow=None):
     """Step 3. keep: core(). A small piece is also at most VOTE_SHARE of its own part."""
     total = np.bincount(owner[owner >= 0], minlength=len(keep))
     for m in sorted(set(mat[(owner >= 0) & ~is_line].tolist())):
@@ -169,13 +193,20 @@ def vote(owner, mat, is_line, pairs, keep):
                     if not ring.any():
                         continue
                     around, count = np.unique(owner[ring], return_counts=True)
-                    to, size = int(around[np.argmax(count)]), int(piece.sum())
+                    size = int(piece.sum())
                     small = size <= min(VOTE_PX, VOTE_SHARE * reg.sum(), VOTE_SHARE * total[i])
-                    if size <= SLIVER_PX or (small and frozenset((int(i), to)) not in pairs and not (piece & keep[i]).any()):
-                        owner[piece] = to
+                    may_merge = small and not (piece & keep[i]).any()
+                    if size > SLIVER_PX and not may_merge:
+                        continue
+                    ranked = around[np.argsort(-count, kind="stable")]
+                    if size > SLIVER_PX:
+                        candidates = ranked[:1] if allow is None else ranked
+                        ranked = [to for to in candidates if frozenset((int(i), int(to))) not in pairs]
+                    for to, accepted in destinations(piece, ranked, allow):
+                        owner[accepted] = to
 
 
-def claim(owner, edits, slots, step="06-parts"):
+def claim(owner, edits, slots, step="06-parts", allow=None):
     """Step 4: the claimed pixels."""
     index = {s["part"]: i for i, s in enumerate(slots)}
     h, w = owner.shape
@@ -194,12 +225,17 @@ def claim(owner, edits, slots, step="06-parts"):
             if not (0 <= x < w and 0 <= y < h) or owner[y, x] < 0:
                 raise ValueError(f"{step}/edits.json: ({x}, {y}) is not on the drawing")
             cells[y, x] = True
-        owner[cells] = index[e["part"]]
+        target = index[e["part"]]
+        if allow is not None:
+            outside = cells & ~allow[target]
+            if outside.any():
+                raise ValueError(f"{e['part']} 부위의 옮긴 경계가 울타리 밖에 있습니다. {pixel_cells(outside)}")
+        owner[cells] = target
         locked |= cells
     return locked
 
 
-def outline_follows(owner, is_line, locked):
+def outline_follows(owner, is_line, locked, allow=None):
     """Step 5, outline."""
     fill = (owner >= 0) & ~is_line
     h, w = owner.shape
@@ -207,13 +243,15 @@ def outline_follows(owner, is_line, locked):
     for y, x in zip(*np.nonzero(is_line & ~locked)):
         for conn in (N4, DIAG):
             parts = [owner[y + dy, x + dx] for dy, dx in conn if 0 <= y + dy < h and 0 <= x + dx < w and fill[y + dy, x + dx]]
+            if allow is not None:
+                parts = [i for i in parts if allow[i, y, x]]
             if parts:
                 new[y, x] = max(parts)
                 break
     owner[:] = new
 
 
-def islands(owner, n, locked, keep):
+def islands(owner, n, locked, keep, allow=None):
     """Step 5, islands. keep: core()."""
     for i in range(n):
         lab, k = label(owner == i, N8)
@@ -226,7 +264,8 @@ def islands(owner, n, locked, keep):
             if j == np.argmax(sizes) or sizes[j] > ISLAND_PX or not ring.any() or (piece & keep[i]).any():
                 continue
             ids, count = np.unique(owner[ring], return_counts=True)
-            owner[piece] = ids[np.argmax(count)]
+            for to, accepted in destinations(piece, ids[np.argsort(-count, kind="stable")], allow):
+                owner[accepted] = to
 
 
 def hand_parts(skeleton, slots):
@@ -236,11 +275,12 @@ def hand_parts(skeleton, slots):
     return {of[b["name"]] for b in skeleton["bones"] if b["parent"] in lows and b["name"] in of}
 
 
-def held_pieces(owner, skeleton, slots, locked, keep):
+def held_pieces(owner, skeleton, slots, locked, keep, allow=None):
     """Step 5, held items: the nearest bone gave a wooden sword's blade to the shin beside it, which stayed put while
     the arm swung (W55a). A piece goes to a hand only when it is cut off from its part's main body, holds no bone line
     and no cell the person set, stays off the ground, and more than half of the parts beside it along an edge are
-    that one hand. Every piece is judged on the split as it stands before any move, so a moved piece pulls no other."""
+    that one hand. With guides, pixels it cannot take can go to the next touching hand in contact order.
+    Every piece is judged on the split as it stands before any move, so a moved piece pulls no other."""
     hands = hand_parts(skeleton, slots)
     ground = skeleton.get("ground_y")
     before = owner.copy()
@@ -264,12 +304,14 @@ def held_pieces(owner, skeleton, slots, locked, keep):
                 continue
             best = np.argmax(count)
             if int(ids[best]) in hands and count[best] * 2 > count.sum() and (count == count[best]).sum() == 1:
-                moves.append((piece, int(ids[best])))
-    for piece, hand in moves:
-        owner[piece] = hand
+                ranked = [i for i in ids[np.argsort(-count, kind="stable")] if i in hands]
+                moves.append((piece, ranked))
+    for piece, ranked in moves:
+        for hand, accepted in destinations(piece, ranked, allow):
+            owner[accepted] = hand
 
 
-def underfill(base, owner, skeleton, slots, line):
+def underfill(base, owner, skeleton, slots, line, allow=None, cleared=None):
     """Step 6: {part index: [(y, x, rgb)]}, in the part's plain surface colour: the nearest own pixel's colour filled
     the golem's hip with a crack's dark brown, a dark lump under the waist when the leg lifts (2026-11-22)."""
     h, w = owner.shape
@@ -283,6 +325,12 @@ def underfill(base, owner, skeleton, slots, line):
         zone = np.zeros((h, w), bool)
         for jx, jy in (p for n in bones for p in joints_of(skeleton, n)):
             zone |= np.hypot(xx - jx, yy - jy) <= UNDERFILL_R
+        if allow is not None:
+            zone &= allow[i]
+            if cleared is not None:
+                for x, y in cleared.get(slots[i]["part"], ()):
+                    if 0 <= x < w and 0 <= y < h:
+                        zone[y, x] = False
         grown = mask.copy()
         for _ in range(UNDERFILL_PX):
             grown |= grow(grown) & (owner > i) & free & zone
@@ -298,7 +346,7 @@ def model_slots(skeleton, slots):
     return {p: of[p] for p in model.get("parts", []) if p in of}
 
 
-def model_owner(base, skeleton, slots):
+def model_owner(base, skeleton, slots, allow=None):
     """Step 1b (M10c): the 3D model's part mask as the first cut, slot index per pixel where the model covers a
     painted pixel (-1 elsewhere), or None without a model. Cells the model does not cover keep the nearest bone."""
     model = skeleton.get("model")
@@ -311,10 +359,13 @@ def model_owner(base, skeleton, slots):
     lookup = np.array([to.get(p, -1) for p in model["parts"]] + [-1])
     owner = lookup[np.where(mask >= 0, mask, len(model["parts"]))]
     owner[base[..., 3] == 0] = -1
+    if allow is not None:
+        y, x = np.nonzero(owner >= 0)
+        owner[y, x] = np.where(allow[owner[y, x], y, x], owner[y, x], -1)
     return owner
 
 
-def spread(model, opaque):
+def spread(model, opaque, allow=None):
     """The parts in `model` spread from the cells that have one over the other painted cells, one ring of neighbours at
     a time through the drawing (each cell the part most of its 8 neighbours already have, 4 neighbours counting twice,
     a tie to the part drawn in front); -1 where no painted path reaches a cell with a part."""
@@ -334,6 +385,8 @@ def spread(model, opaque):
             weight = 2.0 if (dy, dx) in N4 else 1.0
             for k in range(n):
                 votes[k] += weight * (near == k)
+        if allow is not None:
+            votes *= allow[:n]
         reached = todo & (votes.max(0) > 0)
         if not reached.any():
             return out
@@ -356,7 +409,7 @@ def model_silhouettes(skeleton, slots, shape):
     return out
 
 
-def astray(owner, model, opaque, skeleton, slots):
+def astray(owner, model, opaque, skeleton, slots, allow=None):
     """Step 1c (W75), the painted cells the model does not cover (an outline, hair, a nose past the model's head): each
     keeps the part its nearest bone gives it when that part's model outline is within MODEL_REACH of it, and a held
     item (no flesh, so not in the model) keeps its cells; the rest take the model's part nearest through the drawing
@@ -367,17 +420,19 @@ def astray(owner, model, opaque, skeleton, slots):
     alone = model_silhouettes(skeleton, slots, shape)
     near = np.zeros(shape, bool)
     for i, cells in enumerate(alone):
+        if allow is not None:
+            cells &= allow[i]
         reach = dilate(cells | (model == i), MODEL_REACH) if (cells.any() or (model == i).any()) else cells
         near |= reach & (owner == i)
     grip = np.isin(owner, held(skeleton, slots))
     # Only the model's parts and a held item spread: a cell the nearest bone keeps keeps it but passes it on to no
     # other. A long blade held in the hand (no weapon bone) lay within reach of the shin beside it, and the shin
     # spread from those cells over the whole blade (W75 리뷰).
-    found = spread(np.where(model >= 0, model, np.where(grip, owner, -1)), opaque)
+    found = spread(np.where(model >= 0, model, np.where(grip, owner, -1)), opaque, allow)
     return np.where(near | grip | (found < 0), owner, found)
 
 
-def far_accents(owner, mat, is_line, skeleton, slots):
+def far_accents(owner, mat, is_line, skeleton, slots, allow=None):
     """Step 3b (W75real2-04), on a model cut: a patch of one material shared by a far side part and a middle part (head,
     body), in a material its near side twin (flip_l_up and flip_r_up) does not have, goes to the middle part that has
     most of the patch, when that part has more of it than the far part. The seal's collar bell hangs under the neck where
@@ -408,33 +463,39 @@ def far_accents(owner, mat, is_line, skeleton, slots):
             mids = [(int(c), int(i)) for i, c in zip(ids, counts) if i in middle]
             if not mids:
                 continue
-            most, to = max(mids)
+            mids.sort(reverse=True)
             for i, c in zip(ids, counts):
-                if int(i) in twin and m not in twin[int(i)] and most > c:
-                    owner[reg & (owner == i)] = to
+                if int(i) in twin and m not in twin[int(i)]:
+                    ranked = (to for size, to in mids if size > c)
+                    for to, accepted in destinations(reg & (owner == i), ranked, allow):
+                        owner[accepted] = to
 
 
-def assign(base, skeleton, slots, line, mats, edits, step="06-parts"):
+def assign(base, skeleton, slots, line, mats, edits, step="06-parts", *, allow=None, auto=(), manual_locks=None):
     """Steps 1-5: part index per pixel (-1 = transparent). bench_parts.py measures this against the confirmed parts.
     With the 3D model's mask (M10c) the cells it covers take its part, and the votes keep them; the painted cells it
     does not cover keep the nearest bone only near that part's model outline (astray())."""
     is_line = line_mask(base, line)
-    owner = nearest_bone(base, skeleton, slots)
-    front_wins(base, owner, skeleton, slots)
+    owner = nearest_bone(base, skeleton, slots, allow)
+    front_wins(base, owner, skeleton, slots, allow)
     keep = core(skeleton, slots, owner.shape)
-    model = model_owner(base, skeleton, slots)
+    model = model_owner(base, skeleton, slots, allow)
     if model is not None:
-        owner = np.where(model >= 0, model, astray(owner, model, base[..., 3] > 0, skeleton, slots))
+        owner = np.where(model >= 0, model, astray(owner, model, base[..., 3] > 0, skeleton, slots, allow))
         for i in range(len(slots)):
             keep[i] |= model == i
     mat = materials(base, mats)
-    vote(owner, mat, is_line, joined(skeleton, slots), keep)
+    vote(owner, mat, is_line, joined(skeleton, slots), keep, allow)
     if model is not None:
-        far_accents(owner, mat, is_line, skeleton, slots)
-    locked = claim(owner, edits, slots, step)
-    outline_follows(owner, is_line, locked)
-    islands(owner, len(slots), locked, keep)
-    held_pieces(owner, skeleton, slots, locked, keep)
+        far_accents(owner, mat, is_line, skeleton, slots, allow)
+    locked = claim(owner, edits, slots, step, allow)
+    if manual_locks is not None:
+        manual_locks[:] = locked
+    if auto:
+        locked |= claim(owner, auto, slots, step, allow)
+    outline_follows(owner, is_line, locked, allow)
+    islands(owner, len(slots), locked, keep, allow)
+    held_pieces(owner, skeleton, slots, locked, keep, allow)
     return owner
 
 
@@ -446,7 +507,7 @@ def cleared_hidden(edits):
     return cleared
 
 
-def cut(base, out, skeleton, colors, line, mats, edits, base_name, auto=()):
+def cut(base, out, skeleton, colors, line, mats, edits, base_name, auto=(), *, allow=None):
     if len(colors) > len(SYMBOLS):
         raise ValueError(f"팔레트에 색을 {len(SYMBOLS)}개까지 넣을 수 있습니다.")
     sym = {color.lower(): symbol for symbol, color in skeleton.get("symbols", {}).items() if color is not None}
@@ -458,9 +519,10 @@ def cut(base, out, skeleton, colors, line, mats, edits, base_name, auto=()):
     slots = [s for s in skeleton["slots"] if s["part"] and not s.get("fx")]
     for slot in slots:
         part_name(slot["part"])
-    owner = assign(base, skeleton, slots, line, mats, [*edits, *auto])
-    extra = underfill(base, owner, skeleton, slots, line)
+    manual_locks = np.zeros(base.shape[:2], bool) if allow is not None else None
+    owner = assign(base, skeleton, slots, line, mats, edits, allow=allow, auto=auto, manual_locks=manual_locks)
     cleared = cleared_hidden([*edits, *auto])
+    extra = underfill(base, owner, skeleton, slots, line, allow, cleared)
     parts = out / "parts"
     parts.mkdir(parents=True, exist_ok=True)
     for i, slot in enumerate(slots):
@@ -473,6 +535,7 @@ def cut(base, out, skeleton, colors, line, mats, edits, base_name, auto=()):
     rig = {**skeleton, "edits": edits, "base": base_name,
            "symbols": {".": None, **{v: k for k, v in sym.items()}}}
     write_json(out / "rig.json", rig)
+    return manual_locks
 
 
 def surface(img, line):

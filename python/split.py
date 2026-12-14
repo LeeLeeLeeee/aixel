@@ -1,5 +1,7 @@
 """Fit joints, split the base sprite, and inspect or complete its parts."""
 import shutil
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
 import numpy as np
 from PIL import Image
@@ -10,6 +12,7 @@ from pixel import darkest, load_rgba
 from rig_io import part_name, read_json, run_tool, write_json
 from split_pkg.flex_review import crumb_clusters, crumbs, review_parts
 from split_pkg.geometry import fitted, on_canvas
+from split_pkg.guides import bounds_status, load_guides
 from split_pkg.hidden_fill import DRAW_MIN, complete, draw_inputs, limbs, take_drawn
 from split_pkg.joints import joint_checks, joints_image, propose
 from split_pkg.moves import stage_moves
@@ -111,7 +114,24 @@ def parts_split(request, root, out):
         raise ValueError("기준 그림을 나눌 부위가 없습니다.")
     edits = read_json(root / request["edits"]) if "edits" in request else rig.get("edits", [])
     rig = with_model(rig, root)
-    cut_parts(request, root, out, base, rig, colors, line, mats, edits)
+    guides = load_guides(root, rig)
+    if guides is None:
+        return split_to(request, root, out, base, rig, colors, line, mats, edits, guides)
+    problems = guides.unowned(base)
+    if problems:
+        return {"guide_problems": problems}
+    with TemporaryDirectory(dir=out.parent) as temp:
+        # Keep intermediate cuts private until the last fill and composite checks pass.
+        staged = Path(temp) / "cut"
+        staged.mkdir()
+        result = split_to(request, root, staged, base, rig, colors, line, mats, edits, guides)
+        if "guide_problems" not in result:
+            staged.replace(out)
+        return result
+
+
+def split_to(request, root, out, base, rig, colors, line, mats, edits, guides):
+    locked = cut_parts(request, root, out, base, rig, colors, line, mats, edits, guides=guides)
     if "mask" in (rig.get("model") or {}) or rig.get("body") == "custom":
         # M11b: a model cut leaves single outline cells of a thin part (a wing's edge on the chest) that only another
         # part's fill held; hiding that part left them as crumbs and blocked 06 (dragon at rest). Each such cell goes
@@ -125,25 +145,36 @@ def parts_split(request, root, out):
             names = [s["part"] for s in slots]
             claims = []
             for c in crumb_clusters(names, crumbs(images, line)):
-                cells = [[x, y] for x, y in c["cells"] if base[y, x, 3]]
+                target = c["hidden"]
+                allowed = guides.allowed[names.index(target)] if guides is not None else None
+                cells = [[x, y] for x, y in c["cells"]
+                         if base[y, x, 3] and (allowed is None or (allowed[y, x] and not locked[y, x]))]
                 if cells:   # and no other part's hidden fill left under them
-                    claims.append({"part": c["hidden"], "cells": cells,
-                                   "clearHidden": [{"part": n, "cells": cells} for n in names if n != c["hidden"]]})
+                    claims.append({"part": target, "cells": cells,
+                                   "clearHidden": [{"part": n, "cells": cells} for n in names if n != target]})
             if not claims:
                 break
             auto += claims
-            cut_parts(request, root, out, base, rig, colors, line, mats, edits, auto)
+            locked = cut_parts(request, root, out, base, rig, colors, line, mats, edits, auto, guides=guides)
     rig, parts = rig2d.load(out)
     slots, images = layout(rig, parts)
     assert_composite(base, composite(rig, parts))
+    if guides is not None:
+        problems = guides.empty(images)
+        if problems:
+            return {"guide_problems": problems}
+        bounds = guides.bounds(slots, parts)
+        if bounds:
+            raise ValueError(bounds_status(bounds))
     save_base(base, out, rig)
     return {"rig": "rig.json", "parts": [s["part"] for s in slots]}
 
 
-def cut_parts(request, root, out, base, rig, colors, line, mats, edits, auto=()):
+def cut_parts(request, root, out, base, rig, colors, line, mats, edits, auto=(), *, guides=None):
     """The cut, the app's fallback parts, the effect slots and (with fill) the hidden cells filled. `auto` claims cells
     and clears hidden fill like a person's move, without being written to the rig's edits."""
-    cut(base, out, rig, colors, line, mats, edits, "base.png", auto)
+    locked = cut(base, out, rig, colors, line, mats, edits, "base.png", auto,
+                 allow=guides.allowed if guides is not None else None)
     source = root / "parts"
     for path in sorted(source.glob("*.json")):
         target = out / "parts" / path.name
@@ -160,7 +191,8 @@ def cut_parts(request, root, out, base, rig, colors, line, mats, edits, auto=())
                         limbs({**rig, "thickness": {}}, slots, images).items()}
     write_json(out / "rig.json", rig)
     if request.get("fill", True):
-        complete({**rig, "edits": [*edits, *auto]}, slots, images, line, out / "parts")
+        complete({**rig, "edits": [*edits, *auto]}, slots, images, line, out / "parts", guides)
+    return locked
 
 
 def parts_review(request, root, out, *, skips=None, look=False):
@@ -168,7 +200,8 @@ def parts_review(request, root, out, *, skips=None, look=False):
     base, _, line, mats = inputs(request, root, rig)
     sent = read_json(root / request["skeleton"]) if "skeleton" in request else rig
     model = read_json(root / "model.json") if (root / "model.json").is_file() else None
-    checks = review_parts(out, sent, rig, parts, base, line, mats, skips=skips, look=look, model=model)
+    checks = review_parts(out, sent, rig, parts, base, line, mats, skips=skips, look=look, model=model,
+                          guides=load_guides(root, rig))
     return {"checks": checks, "wholeReview": model_review_inputs(out, *layout(rig, parts))}
 
 
@@ -214,7 +247,7 @@ def parts_fill(request, root, out):
     if "thickness" not in rig:
         rig["thickness"] = {slots[i]["part"]: round(half, 2) for i, (_, half) in limbs(rig, slots, images).items()}
     save_base(base, out, rig)
-    changed = complete(rig, slots, images, line, out / "parts")
+    changed = complete(rig, slots, images, line, out / "parts", load_guides(root, rig))
     assert_composite(before, composite(*rig2d.load(out)))
     return {"rig": "rig.json", "changed": changed}
 
@@ -228,7 +261,8 @@ def parts_draw(request, root, out):
     if only is not None and set(only) - {s["part"] for s in slots}:
         raise ValueError("리그에 없는 부위는 채울 수 없습니다.")
     return {"draw": draw_inputs(out, rig, slots, images, base, request.get("description", rig["char"]),
-                                request.get("minimum", DRAW_MIN) if only is None else 1, only)}
+                                request.get("minimum", DRAW_MIN) if only is None else 1, only,
+                                guides=load_guides(root, rig))}
 
 
 def parts_take(request, root, out):
@@ -243,7 +277,7 @@ def parts_take(request, root, out):
     name = part_name(request["name"])
     shutil.copyfile(root / request["metadata"], draw / f"{name}.in.json")
     shutil.copyfile(root / request["candidate"], draw / f"{name}.png")
-    taken = take_drawn(out, rig, *layout(rig, parts), name, line)
+    taken = take_drawn(out, rig, *layout(rig, parts), name, line, guides=load_guides(root, rig))
     assert_composite(before, composite(*rig2d.load(out)))
     return {"rig": "rig.json", "take": taken}
 

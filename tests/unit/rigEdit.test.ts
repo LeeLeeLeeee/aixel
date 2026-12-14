@@ -26,7 +26,7 @@ import { completeRigDraw, prepareRigDraw } from '../../src/core/stages/rigDraw'
 import { compareRigRedraw, completeRigRedraw, prepareRigRedraw, redrawRigPicture, takeRigRedraw } from '../../src/core/stages/rigRedraw'
 import { pixelDocument } from '../../src/core/stages/pictures'
 import type { PreparedStageRun } from '../../src/core/stages/runs'
-import { countPartEdits, keepHiddenPartEdits } from '../../src/core/stages/partEdits'
+import { countPartEdits, keepHiddenPartEdits, keepSomeHiddenPartEdits } from '../../src/core/stages/partEdits'
 import { inspectDrawnCuts, type RigMotionBuild } from '../../src/core/stages/rigMotion'
 import { confirmMotion, createMotion, openMotion, readMotion, readRigMotionChecks, recordMotionReview, recordRigMotionChecks, settingsPath } from '../../src/core/stages/motions'
 import { writeJsonAtomic } from '../../src/core/fsx'
@@ -140,6 +140,21 @@ it('울타리 안의 실제 가림만 파츠 원점 밖에서도 칠하고 지�
   const erased = await paint(painted, 0, RED, null)
   expect(await hiddenPartGuides(erased, ctx)).toEqual(await hiddenPartGuides(base, ctx))
   expect(await paint(erased, 0, null, RED)).toEqual(painted)
+})
+
+it('다시 자른 울타리 안에서만 상자 밖 손칠과 점무늬를 복원한다', async () => {
+  const { ctx, base, shape } = await guidedAsset({ ...PARTS.torso, at: [3, 0] })
+  const inside = { partId: 'torso', x: 2, y: 2, before: null, after: RED, dither: true as const }
+  const outside = { ...inside, y: 3 }
+  const result = await keepSomeHiddenPartEdits(base, [inside, outside], ctx)
+  expect(result.unkept).toEqual([outside])
+  const layer = result.document?.layers[0]
+  if (layer?.kind !== 'rig-part') throw new Error('가려진 칸을 유지하지 못했습니다')
+  const kept = layer.shapes.find(({ id }) => id === shape.id)!
+  const image = decodePng(await ctx.blobs.get(kept.image))
+  expect(pixelAt(image, 0, 2)).toBe(RED)
+  expect(pixelAt(image, 0, 3)).toBeNull()
+  expect(kept.dither).toEqual([{ x: 0, y: 2 }])
 })
 
 it('울타리가 칸의 수신 범위를 제한하고 적용 전에는 그리기와 옮기기를 잠근다', async () => {
@@ -321,10 +336,23 @@ it('그림 AI 요청과 반영은 같은 가림을 쓰고 요청 뒤 울타리 �
   await stage.replaceDraft(base, 'human', { inputs, startedFrom: null, pose }, await stage.readDraft())
   const target = { root: asset.lib.root, assetId: asset.meta.assetId, stageId: stage.stageId }
   const ctx = await stageContext(target)
+  const resourceRoot = await tempDir()
+  const python = join(process.cwd(), 'python')
+  await mkdir(join(resourceRoot, 'python'))
+  await writeFile(join(resourceRoot, 'python', 'rig.py'), `
+import runpy, sys
+from pathlib import Path
+
+work = Path(sys.argv[2])
+root = Path(${JSON.stringify(resourceRoot)})
+root.joinpath(sys.argv[1] + '.guides.json').write_bytes(work.joinpath('guides.json').read_bytes())
+sys.path.insert(0, ${JSON.stringify(python)})
+runpy.run_path(${JSON.stringify(join(python, 'rig.py'))}, run_name='__main__')
+`)
   const draw: PreparedStageRun = {
     target, asset, ctx, task: { kind: 'stage', rig: { job: 'draw-hidden', parts: ['torso'] } },
     draft: await stage.readDraft(), baseDocument: base, inputs, latestAtStart: await newestInputs(ctx), aiDraft: null,
-    spec: await readCharacterSpec(asset), prompt: '', design: null, resourceRoot: process.cwd(),
+    spec: await readCharacterSpec(asset), prompt: '', design: null, resourceRoot,
     worker: { type: 'app', job: 'script', name: '시험' }, pythonPath: process.env.AIXEL_TEST_PYTHON
   }
   const redraw: PreparedStageRun = { ...draw, task: { kind: 'stage', rig: { job: 'redraw-part', parts: ['torso'] } } }
@@ -341,6 +369,9 @@ it('그림 AI 요청과 반영은 같은 가림을 쓰고 요청 뒤 울타리 �
   for (let y = 16; y < 32; y++) for (let x = 16; x < 24; x++) setPixel(reference, x, y, RED)
   await writeFile(join(drawDir, 'out', 'candidate-1.png'), encodePng(reference))
   const result = await completeRigDraw(draw, drawDir, () => {})
+  const drawGuides = await readFile(join(resourceRoot, 'draw-hidden.guides.json'), 'utf8')
+  expect(JSON.parse(drawGuides)).toMatchObject({ groups: [{ parts: ['torso'], spans: [[2, 2, 2]] }] })
+  expect(await readFile(join(resourceRoot, 'take-drawn.guides.json'), 'utf8')).toBe(drawGuides)
   const updated = result.layers[0]
   if (updated.kind !== 'rig-part') throw new Error('부위 레이어가 없습니다')
   const image = decodePng(await asset.blobs.get(updated.shapes.find(({ id }) => id === shape.id)!.image))
