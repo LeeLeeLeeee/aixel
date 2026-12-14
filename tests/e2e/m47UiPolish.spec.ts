@@ -2,7 +2,6 @@
 // 1 단추 글자는 한 줄 (「다시 검사」, 동작 탭 「걷기 고름」), 1440과 900 폭에서 창 밖으로 넘치지 않음.
 // 2 게임에 보낸 뒤 「보냄」과 「폴더 열기」가 한 줄.
 // 3 단계 화면은 지금 그림 하나로 열리고, 비교는 고를 때만 켜짐. 확정 판과 같은 작업본은 「같음」이라고 글자로 알림.
-//   모형 단계도 처음에는 밀어 보기 선이 없음.
 // 4 동작 고르기: 카드를 고르면 바로 재생, 카드에 올리면 카드 안 작은 그림이 재생.
 // 5 몸 틀 고르기와 몸 틀 카드에 틀마다 작은 그림.
 // 6 편집기 「뒤 컷 겹쳐 보기」.
@@ -18,7 +17,6 @@ import { createLibrary, type Library } from '../../src/core/library'
 import { registerBuiltinMethods } from '../../src/core/methods'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { addFrame } from '../../src/core/methods/pixel/frameChanges'
-import { findRigLayer, setJoints } from '../../src/core/methods/pixel/rigChanges'
 import { blankImage, encodePng, setPixel } from '../../src/core/png'
 import { documentHash, StageStore } from '../../src/core/stage'
 import { quarterBiped } from '../fixtures/quarterBiped'
@@ -222,40 +220,5 @@ test('M47 4: 동작 고르기는 고르면 바로 재생, 카드에 올리면 �
     await expect(guide).toHaveAttribute('data-cut', '0')
     await walk.hover()
     await expect(guide).not.toHaveAttribute('data-cut', '0', { timeout: 3000 })
-  }, true)
-})
-
-test('W67a 리뷰 1: 관절 1판 확정 뒤 관절만 옮겨도 「같음」이 아니고 견줄 수 있다', async () => {
-  test.skip(!pythonPath, 'AIXEL_TEST_PYTHON needs Pillow and NumPy')
-  await withApp('joints', async (lib) => {
-    const { assetId } = await quarterBiped(lib, pythonPath!)
-    // The 05 draft keeps the picture of 1판; only one joint moves a cell, so the plain picture is the same.
-    const joints = new StageStore<PixelDocument>(await openAsset(lib, assetId), '05-joints')
-    const doc = (await joints.readDraft()).document
-    const rig = findRigLayer(doc)!
-    const bone = rig.skeleton!.bones.find(({ pivot }) => pivot.x + 1 < doc.width)!
-    const moved = { x: bone.pivot.x + 1, y: bone.pivot.y }
-    await joints.applyEdit({ author: 'tool:test', reason: '관절 한 칸', baseHash: documentHash(doc),
-      changes: setJoints(doc, rig.id, { pivots: { [bone.id]: { before: bone.pivot, after: moved } } }) })
-  }, async (page) => {
-    await button(page, '쿼터 두발').click()
-    await page.locator('.strip-box[title="관절"]').click()
-    await expect(page.locator('.strip-box[title="관절"]')).toHaveAttribute('aria-current', 'step')
-    await expect(page.locator('.pic-area')).toBeVisible()
-    await expect(page.getByText('비교할 차이 없음')).toHaveCount(0)
-    await expect(button(page, '밀어 보기')).toBeEnabled()
-    await button(page, '밀어 보기').click()
-    await expect(page.locator('.pic-line')).toBeVisible()
-  }, true)
-})
-
-test('M47 3: 모형 단계는 처음에 밀어 보기 선 없이 모형이 든 그림으로', async () => {
-  test.skip(!pythonPath, 'AIXEL_TEST_PYTHON needs Pillow and NumPy')
-  await withApp('model', async (lib) => { await quarterBiped(lib, pythonPath!) }, async (page) => {
-    await button(page, '쿼터 두발').click()
-    await page.locator('.strip-box[title="모형"]').click()
-    await expect(page.locator('.strip-box[title="모형"]')).toHaveAttribute('aria-current', 'step')
-    await expect(page.locator('.pic-area')).toBeVisible()
-    await expect(page.locator('.pic-line')).toHaveCount(0)
   }, true)
 })

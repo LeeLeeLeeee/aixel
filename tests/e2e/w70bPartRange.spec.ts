@@ -1,5 +1,5 @@
 // W70b 부위 범위 보기: 부위 단계 편집기에서 지금 부위 줄, 부위 색(단계 화면과 같은 색), 마우스 아래 부위, 목록에 올린 부위,
-// 부위 색 모두 보기, 칠하는 도구를 쥐면 고른 부위는 제 색. 라이브러리는 임시 폴더. 부위 설정은 u5RigNames.spec.ts와 같다.
+// 부위 색 모두 보기, 칠하는 도구를 쥐면 고른 부위는 제 색. 라이브러리는 임시 폴더. 부위 설정은 poseTask.spec.ts의 옛 네발 리그 시험과 같다.
 import { _electron as electron, expect, test, type Page } from '@playwright/test'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'

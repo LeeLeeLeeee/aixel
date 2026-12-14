@@ -108,15 +108,17 @@ async function createPaintProp(lib: Library) {
   }, 'human', { inputs: [fitSource], startedFrom: fitSource })
 }
 
-async function checkSettingsCase(check: '전체' | '설정' | '알림') {
-  const motionOnly = check !== '전체'
+async function checkSettingsCase(check: '설정' | '알림' | '가장자리' | '비교' | '부위 검토' | '관절 비교') {
+  const motionOnly = check === '설정' || check === '알림'
   registerBuiltinMethods()
   const temp = await mkdtemp(join(tmpdir(), 'aixel-e2e-m19c-'))
   try {
     const lib = await createLibrary(join(temp, 'lib'), '검사 설정 C 시험')
-    if (!motionOnly) await createPaintProp(lib)
+    if (check === '가장자리') await createPaintProp(lib)
     const asset = await createRigCharacter(lib, temp)
-    const firstJointsAsset = motionOnly ? null : await createRigCharacter(lib, join(temp, 'first'), { name: FIRST_JOINTS_NAME, confirmJoints: false })
+    const firstJointsAsset = check === '관절 비교'
+      ? await createRigCharacter(lib, join(temp, 'first'), { name: FIRST_JOINTS_NAME, confirmJoints: false })
+      : null
     const assetTarget = { root: lib.root, assetId: asset.meta.assetId }
     const rigTarget = { ...assetTarget, stageId: '06-parts' }
     const parts = new StageStore<PixelDocument>(asset, rigTarget.stageId)
@@ -187,7 +189,7 @@ async function checkSettingsCase(check: '전체' | '설정' | '알림') {
         await toStageScreen(page)
         await partsStage.click()
       }
-      if (!motionOnly) await test.step('배경 지우기에서 가장자리 알림을 끄고 크기 맞춤에서는 유지한다', async () => {
+      if (check === '가장자리') await test.step('배경 지우기에서 가장자리 알림을 끄고 크기 맞춤에서는 유지한다', async () => {
         await btn(PROP_NAME).click()
         await page.locator('button.strip-box[title="배경 지우기"]').click()
         const edgeRow = page.locator('.check-row').filter({ hasText: '그림 확인' })
@@ -205,7 +207,7 @@ async function checkSettingsCase(check: '전체' | '설정' | '알림') {
         await expect(page.getByText('크기 맞춤에서 그림이 가장자리에 닿음', { exact: true })).toBeVisible()
       })
 
-      if (!motionOnly) await test.step('판 비교의 두 그림에 달라진 칸을 표시하고 단추 자리를 유지한다', async () => {
+      if (check === '비교') await test.step('판 비교의 두 그림에 달라진 칸을 표시하고 단추 자리를 유지한다', async () => {
         const touch = new StageStore<PixelDocument>(asset, '04-touch')
         const touchDraft = await touch.readDraft()
         const { document } = touchDraft
@@ -229,7 +231,6 @@ async function checkSettingsCase(check: '전체' | '설정' | '알림') {
           await pixel.commitVersion('human')
         }
         await setAssetFinish(assetTarget, { ...FINISH_OFF, outline: { neighbors: 4, color: document.palette.at(-1)! } })
-        await btn('라이브러리').click()
         await btn(CHARACTER_NAME).click()
         const show = btn('다른 칸 보기')
         const marks = page.locator('canvas.pic-cell-marks')
@@ -286,7 +287,9 @@ async function checkSettingsCase(check: '전체' | '설정' | '알림') {
         await expect(marks).toHaveCount(0)
       })
 
-      if (!motionOnly) await test.step('부위 검토를 끄면 지난 지적을 숨기고 검토와 수정 요청을 막는다', async () => {
+      if (check === '부위 검토') await test.step('부위 검토를 끄면 지난 지적을 숨기고 검토와 수정 요청을 막는다', async () => {
+        await btn(CHARACTER_NAME).click()
+        await toStageScreen(page)
         await partsStage.click()
         const review = btn(/^부위 검토 요청/)
         await expect(review).toBeEnabled()
@@ -371,7 +374,7 @@ async function checkSettingsCase(check: '전체' | '설정' | '알림') {
         }))
       })
 
-      await test.step('동작에서 몸 중심 알림을 숨기고 확정한 판에 설정을 남긴다', async () => {
+      if (motionOnly) await test.step('동작에서 몸 중심 알림을 숨기고 확정한 판에 설정을 남긴다', async () => {
         const openMotion = async () => {
           await btn('동작').click()
           await page.getByRole('navigation', { name: '동작 목록' })
@@ -438,7 +441,6 @@ async function checkSettingsCase(check: '전체' | '설정' | '알림') {
           const changes = setJoints(document, rig.id, { ends: { [id]: { before: end, after: { x: end.x + 1, y: end.y } } } })
           await joints.saveEdit({ author: 'human', baseHash: documentHash(document), changes })
         }
-        await btn('라이브러리').click()
         await btn(FIRST_JOINTS_NAME).click()
         await toStageScreen(page)
         await page.locator('button.strip-box[title="관절"]').click()
@@ -475,7 +477,11 @@ async function checkSettingsCase(check: '전체' | '설정' | '알림') {
   }
 }
 
-test('C 검사 설정 · 그림 가장자리, 부위 검토, 모형 동작', () => checkSettingsCase('전체'))
 test('M13 몸 중심 알림을 끄면 확정한 동작 판에 기준과 검사 설정이 남는다', () => checkSettingsCase('설정'))
 
 test('M07 알림이 가리킨 둘째 컷을 확대해도 여섯 컷을 1판으로 확정할 수 있다', () => checkSettingsCase('알림'))
+
+test('L06 그림 소품 가장자리는 배경 지우기에서만 검사를 끌 수 있다', () => checkSettingsCase('가장자리'))
+test('P02a 픽셀 작업본과 앞 단계·확정 판의 다른 칸을 양쪽에 표시한다', () => checkSettingsCase('비교'))
+test('R07 부위 검토를 끄면 지난 지적과 요청을 감추고 켜면 복원한다', () => checkSettingsCase('부위 검토'))
+test('R03 옛 관절 끝 이동을 비교하고 뒤 단계가 사용한 판을 가리킨다', () => checkSettingsCase('관절 비교'))

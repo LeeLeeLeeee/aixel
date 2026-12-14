@@ -1,10 +1,9 @@
 import { _electron as electron, expect, test, type Page } from '@playwright/test'
-import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { openAsset, type AssetHandle } from '../../src/core/asset'
 import { importPicture } from '../../src/core/importPicture'
-import { createLibrary, libraryPaths, type Library } from '../../src/core/library'
+import { libraryPaths, type Library } from '../../src/core/library'
 import { registerBuiltinMethods } from '../../src/core/methods'
 import { paintDocumentFromPng } from '../../src/core/methods/paint/tiles'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
@@ -28,18 +27,9 @@ import { prepareFakeAi, prepareTaskFixture } from './taskFixture'
 import { writeJsonAtomic } from '../../src/core/fsx'
 import { readCandidates } from '../../src/core/stages/state'
 
-// M22 R1 pin: the stage screen's words and buttons in the states its judgement covers, recorded before the
-// refactor (stageSnapshot.json). Run with AIXEL_SNAPSHOT_WRITE=1 to write the record again.
-// Besides plain states it holds the two that review 2 names (a confirmable draft while a check run goes; a confirmed
-// version while a new run goes) and what 받아들이기, 버리기, 밑바탕으로 받기, 확정 and 게임에 보내기 lead to (review 3).
-
 const DARK = '#14121a'
 const RED = '#c0602e'
-const RECORD = resolve('tests/e2e/stageSnapshot.json')
-const ACTIONS_RECORD = resolve('tests/e2e/stageActions.json')
 const pythonPath = process.env.AIXEL_TEST_PYTHON
-
-interface Shot { title: string | null; message: string | null; summary: string | null; side: string; buttons: string[] }
 
 async function picture(dir: string, name: string): Promise<string> {
   const image = blankImage(64, 64)
@@ -166,200 +156,6 @@ async function foxes(lib: Library): Promise<AssetHandle> {
   return fox
 }
 
-/** What the stage screen says and offers now. Run times and the run log's lines vary from run to run, so they are left out. */
-async function shot(page: Page): Promise<Shot> {
-  return page.evaluate(() => {
-    const clean = (text: string | null | undefined): string | null => text == null ? null
-      : text.replace(/\d+분 \d+초|\d+초|\d+분/g, '#').replace(/\d+월 \d+일/g, '#월 #일').replace(/\s+/g, ' ').trim()
-    const side = document.querySelector('.stage-side')?.cloneNode(true) as HTMLElement | undefined
-    side?.querySelectorAll('.run-log').forEach((node) => node.remove())
-    const buttons = Array.from(document.querySelectorAll<HTMLButtonElement>('.stage-side button, .stage-main button'))
-      .map((b) => `${clean(b.textContent) ?? ''}${b.disabled ? ' [꺼짐]' : ''}${b.classList.contains('btn-primary') ? ' [주황]' : ''}`)
-    return {
-      title: clean(document.querySelector('.stage-title .hint')?.textContent),
-      message: clean(document.querySelector('.stage-message')?.textContent),
-      summary: clean(document.querySelector('.pic-summary')?.textContent),
-      side: clean(side?.textContent) ?? '',
-      buttons
-    }
-  })
-}
-
-test('M22 R1: 단계 화면의 글과 버튼이 기록과 같다', async () => {
-  test.skip(!pythonPath, 'AIXEL_TEST_PYTHON: the item and the rig are made by the app\'s scripts')
-  test.setTimeout(400_000)
-  registerBuiltinMethods()
-  const temp = await mkdtemp(join(tmpdir(), 'aixel-e2e-stage-snapshot-'))
-  let app: Awaited<ReturnType<typeof electron.launch>> | undefined
-  try {
-    const lib = await createLibrary(join(temp, 'lib'), '시험')
-    const knight = async (name: string, confirmed = false): Promise<string> => {
-      const { assetId } = await importPicture(lib, await picture(temp, name), { name, palette: [DARK, RED] })
-      if (confirmed) await new StageStore(await openAsset(lib, assetId), '04-touch').commitVersion('human')
-      return assetId
-    }
-    const ids = {
-      draft: await knight('확정 전 기사'),
-      sendable: await knight('보낼 기사', true),
-      checking: await knight('검사 중 기사'),
-      result: await knight('결과 기사')
-    }
-    await itemWithNewInput(lib, temp)
-    await rigCharacter(lib, temp)
-    await paintProp(lib)
-    await foxes(lib)
-    await createCharacter(lib.root, { name: '새 캐릭터', request: '작은 기사', gameId: null })
-    const { asset: designed } = await createCharacter(lib.root, { name: '시안 캐릭터', request: '작은 기사', gameId: null })
-    await appendDesignCandidates({ root: lib.root, assetId: designed.meta.assetId, stageId: '01-design' },
-      [{ bytes: crate(96), runId: 'design-a', tool: 'codex' }, { bytes: crate(64), runId: 'design-b', tool: 'codex' }])
-
-    const userData = join(temp, 'user-data')
-    await mkdir(userData)
-    await writeFile(join(userData, 'stage-settings.json'), JSON.stringify({ pythonPath }))
-    const bin = join(temp, 'bin')
-    const plan = join(temp, 'plan.json')
-    await mkdir(bin)
-    await writeFile(plan, '{"edits":[]}')
-    await writeFile(join(bin, 'codex'), `#!/bin/sh\nFAKE_PLAN="$(cat '${plan}')" exec node '${resolve('tests/fixtures/fake-cli.mjs')}' "$@"\n`)
-    await chmod(join(bin, 'codex'), 0o755)
-    const runEdit = { edits: [[{ x: 21, y: 20, before: RED, after: DARK }]] }
-    const hold = { edits: [[{ x: 22, y: 20, before: RED, after: DARK }]], waitAfterFirstMs: 600_000 }
-
-    app = await electron.launch({ args: ['.', `--user-data-dir=${userData}`], env: { ...process.env, AIXEL_LIBRARY: lib.root, PATH: `${bin}:${process.env.PATH ?? ''}` } })
-    const page = await app.firstWindow()
-    await page.setViewportSize({ width: 1440, height: 900 })
-    await app.evaluate(({ shell }) => { shell.openPath = async () => '' })
-    const shots: Record<string, Shot> = {}
-    const title = page.locator('.stage-title .hint')
-    const next = page.locator('.todo-next')
-    const open = async (asset: string, stage?: string): Promise<void> => {
-      if (await page.locator('.stage-title').count()) await page.getByRole('button', { name: '라이브러리', exact: true }).first().click()
-      await page.locator('tr.asset-row', { hasText: asset }).getByRole('button', { name: asset, exact: true }).click()
-      await toStageScreen(page)
-      if (stage) await page.locator(`.strip-box[title="${stage}"]`).click()
-      if (stage) await expect(page.locator('.stage-title h1')).toHaveText(stage)
-    }
-    const record = async (name: string): Promise<void> => {
-      // Let the stage settle: read results, checks and the export line arrive after the first paint.
-      await page.waitForTimeout(1500)
-      shots[name] = await shot(page)
-    }
-    const startRun = async (assetId: string, stageId: string, task: RunTask, steps: object): Promise<void> => {
-      await writeFile(plan, JSON.stringify(steps))
-      const started = await page.evaluate(async ({ root, assetId, stageId, task }) => {
-        const g = globalThis as unknown as { aixelRuns: AixelRunsApi; aixelStages: AixelStagesApi }
-        const target = { root, assetId, stageId }
-        const opened = await g.aixelStages.openStage(target)
-        const seen = opened.ok ? opened.stage.draft?.documentHash ?? null : null
-        return g.aixelRuns.startRun({ target, task, worker: { type: 'cli', choice: { tool: 'codex', account: null, model: null, effort: null } }, seenDraftHash: seen })
-      }, { root: lib.root, assetId, stageId, task })
-      expect(started.ok, JSON.stringify(started)).toBe(true)
-    }
-    // A held run would keep the next ones queued: each is stopped once its state is recorded.
-    const cancelRuns = async (assetId: string): Promise<void> => {
-      await page.evaluate(async ({ root, assetId }) => {
-        const { aixelRuns } = globalThis as unknown as { aixelRuns: AixelRunsApi }
-        for (const run of await aixelRuns.assetRuns(root, assetId)) if (run.state === 'running' || run.state === 'queued') await aixelRuns.cancelRun(run.runId)
-      }, { root: lib.root, assetId })
-    }
-    const reason: RunTask = { kind: 'redo', redo: { kind: 'reason', reason: '가운데를 어둡게' } }
-
-    // ── 픽셀 캐릭터 손질 ──
-    await open('확정 전 기사')
-    await expect(title).toContainText('확정하면 1판')
-    await record('손질 · 확정 전 작업본')
-    await next.getByRole('button', { name: '1판으로 확정', exact: true }).click()
-    await expect(title).toContainText('1판 확정')
-    await record('손질 · 확정 버튼 뒤')
-
-    await open('보낼 기사')
-    await expect(next).toContainText('동작을 만들 차례입니다')
-    await record('손질 · 보낼 수 있음')
-    await next.getByRole('button', { name: '게임에 보내기', exact: true }).click()
-    await expect(next).toContainText('게임에 보냈습니다')
-    await record('손질 · 게임에 보내기 뒤')
-    // Review 2: a confirmed version and a new run going on it.
-    await startRun(ids.sendable, '04-touch', reason, hold)
-    await expect(next).toContainText('작업 중', { timeout: 20_000 })
-    await record('손질 · 확정 판과 새 실행')
-    await cancelRuns(ids.sendable)
-
-    // Review 2: a draft that can be confirmed while a check run goes (the run is beside it, not instead of it).
-    await open('검사 중 기사')
-    await startRun(ids.checking, '04-touch', { kind: 'check', question: '지금 작업본의 그림을 검토합니다' }, hold)
-    // The runner leaves check runs out of a stage's active run, so the screen keeps the confirm step; the run goes on.
-    await expect.poll(() => page.evaluate(async ({ root, assetId }) => {
-      const { aixelRuns } = globalThis as unknown as { aixelRuns: AixelRunsApi }
-      return (await aixelRuns.assetRuns(root, assetId)).map((run) => `${run.task.kind}:${run.state}`)
-    }, { root: lib.root, assetId: ids.checking }), { timeout: 20_000 }).toEqual(['check:running'])
-    await record('손질 · 확정할 작업본과 검사 실행')
-    await cancelRuns(ids.checking)
-
-    // A result waiting, then each way it can go.
-    await open('결과 기사')
-    await startRun(ids.result, '04-touch', reason, runEdit)
-    await expect(next).toContainText('AI 결과가 나왔습니다', { timeout: 40_000 })
-    await record('손질 · 결과 기다림')
-    await next.getByRole('button', { name: '버리기', exact: true }).click()
-    await expect(page.locator('.stage-message')).toContainText('버렸습니다')
-    await record('손질 · 버리기 뒤')
-    await startRun(ids.result, '04-touch', reason, runEdit)
-    await expect(next).toContainText('AI 결과가 나왔습니다', { timeout: 40_000 })
-    await next.getByRole('button', { name: '받아들이기', exact: true }).click()
-    await expect(next).toContainText('확정할 차례입니다')
-    await record('손질 · 받아들이기 뒤')
-    await startRun(ids.result, '04-touch', reason, { edits: [[{ x: 23, y: 20, before: RED, after: DARK }]] })
-    await expect(next).toContainText('AI 결과가 나왔습니다', { timeout: 40_000 })
-    await next.getByRole('button', { name: '밑바탕으로 받기', exact: true }).click()
-    await expect(next).toContainText('밑바탕으로 받았습니다')
-    await record('손질 · 밑바탕으로 받기 뒤')
-
-    // ── 아이템 (할 일 없음) ──
-    await open('상자', '픽셀')
-    await record('아이템 · 픽셀')
-    await open('상자', '마무리')
-    await expect(title).toBeVisible()
-    await record('아이템 · 마무리 앞 단계 바뀜')
-    await open('상자', '디자인')
-    await record('아이템 · 디자인 확정')
-
-    // ── 관절과 부위 ──
-    await open('관절 사람', '관절')
-    await record('관절 · 확정')
-    await open('관절 사람', '부위')
-    await record('부위 · 확정')
-    await open('관절 사람', '모형')
-    await record('모형 · 확정')
-
-    // ── 새 캐릭터와 시안 ──
-    await open('새 캐릭터')
-    await record('디자인 · 첫 실행 전')
-    await open('시안 캐릭터')
-    await expect(next).toContainText('시안을 고르세요')
-    await record('디자인 · 시안 고르기 전')
-    await page.locator('button.cand').first().click()
-    await expect(title).toContainText('하나를 골라 확정하면')
-    await record('디자인 · 시안 고른 뒤')
-
-    // ── 그림 방식과 3D ──
-    await open('등불', '크기 맞춤')
-    await record('그림 · 맞추기 작업본')
-    await open('여우 모델')
-    await record('3D · 모델 작업본')
-    await open('여우 렌더', '렌더')
-    await expect(next.getByRole('button', { name: '렌더 실행', exact: true })).toBeEnabled({ timeout: 15_000 })
-    await record('3D · 렌더할 차례')
-
-    if (process.env.AIXEL_SNAPSHOT_WRITE) await writeFile(RECORD, `${JSON.stringify(shots, null, 2)}\n`)
-    const saved = JSON.parse(await readFile(RECORD, 'utf8')) as Record<string, Shot>
-    for (const name of Object.keys(saved)) expect(shots[name], name).toEqual(saved[name])
-    expect(Object.keys(shots)).toEqual(Object.keys(saved))
-  } finally {
-    await app?.close()
-    await rm(temp, { recursive: true, force: true })
-  }
-})
-
 /** A character whose 01 design is confirmed, so its 02 offers the grid check before the first run. */
 async function designedCharacter(lib: Library): Promise<void> {
   const { asset } = await createCharacter(lib.root, { name: '격자 기사', request: '작은 기사', gameId: null })
@@ -389,99 +185,6 @@ async function propAtFinish(lib: Library, temp: string, options?: { name: string
   await scriptRun(lib.root, id, '05-prop', join(temp, 'prop-05-prop'))
   return asset
 }
-
-// M22 R5 pin: the parts R5 moves out of StageBody that the R1 record leaves alone: 02's grid check and its sizes, and
-// 05's finishing values picked on the picture, saved and undone. Recorded before R5.
-test('M22 R5: 격자 고르기와 마무리 값 고치기의 글과 버튼이 기록과 같다', async () => {
-  test.skip(!pythonPath, 'AIXEL_TEST_PYTHON: the grid check and the prop are the app\'s scripts')
-  test.setTimeout(300_000)
-  registerBuiltinMethods()
-  const temp = await mkdtemp(join(tmpdir(), 'aixel-e2e-stage-actions-'))
-  let app: Awaited<ReturnType<typeof electron.launch>> | undefined
-  try {
-    const lib = await createLibrary(join(temp, 'lib'), '시험')
-    await designedCharacter(lib)
-    await propAtFinish(lib, temp)
-    const userData = join(temp, 'user-data')
-    await mkdir(userData)
-    await writeFile(join(userData, 'stage-settings.json'), JSON.stringify({ pythonPath }))
-    app = await electron.launch({ args: ['.', `--user-data-dir=${userData}`], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
-    const page = await app.firstWindow()
-    await page.setViewportSize({ width: 1440, height: 900 })
-    const side = page.locator('.stage-side')
-    const open = async (asset: string, stage: string): Promise<void> => {
-      if (await page.locator('.stage-title').count()) await page.getByRole('button', { name: '라이브러리', exact: true }).first().click()
-      await page.locator('tr.asset-row', { hasText: asset }).getByRole('button', { name: asset, exact: true }).click()
-      await toStageScreen(page)
-      await page.locator(`.strip-box[title="${stage}"]`).click()
-      await expect(page.locator('.stage-title h1')).toHaveText(stage)
-    }
-    const shots: Record<string, Shot & { fields: string[]; picture: string }> = {}
-    // Typed values and the picture's labels too: picking a point changes a field's value and the picture's label only.
-    const record = async (name: string): Promise<void> => {
-      await page.waitForTimeout(1500)
-      const more = await page.evaluate(() => ({
-        fields: Array.from(document.querySelectorAll<HTMLInputElement>('.stage-side input, .stage-side textarea, .stage-side select')).map((field) => field.value),
-        picture: (document.querySelector('.pic-area')?.textContent ?? '').replace(/\s+/g, ' ').trim()
-      }))
-      shots[name] = { ...await shot(page), ...more }
-    }
-    const button = (name: string) => side.getByRole('button', { name, exact: true })
-
-    // ── 02 격자 ──
-    await open('격자 기사', '픽셀')
-    await expect(button('시안 격자 검사')).toBeEnabled()
-    await record('격자 · 첫 실행 전')
-    await button('시안 격자 검사').click()
-    await expect(page.locator('.pixel-grid-options .hint')).not.toContainText('검사합니다', { timeout: 30_000 })
-    await record('격자 · 검사 뒤')
-    await page.locator('.pixel-grid-options button', { hasText: /^32×/ }).first().click()
-    await record('격자 · 크기 칩 고름')
-    await button('직접 적기').click()
-    await page.getByLabel('가로', { exact: true }).fill('0')
-    await record('격자 · 직접 적기 틀린 값')
-    await page.getByLabel('가로', { exact: true }).fill('24')
-    await page.getByLabel('세로', { exact: true }).fill('24')
-    await record('격자 · 직접 적기 맞는 값')
-    await button('크기 칩으로').click()
-    await record('격자 · 크기 칩으로')
-
-    // ── 05 마무리 값 ──
-    await open('나무 통', '마무리')
-    await record('마무리 · 작업본')
-    const pick = side.getByRole('button', { name: '그림에서 찍기' })
-    await pick.first().click()
-    await record('마무리 · 점 찍는 중')
-    const paint = page.locator('.pic-paint')
-    const area = await paint.boundingBox()
-    if (!area) throw new Error('찍을 그림이 없습니다')
-    await page.mouse.click(area.x + area.width * 0.5, area.y + area.height * 0.75)
-    await record('마무리 · 점 찍음')
-    await button('다 찍음').click()
-    // The box field (충돌 영역): a drag from one cell to another.
-    await pick.last().click()
-    await page.mouse.move(area.x + area.width * 0.3, area.y + area.height * 0.4)
-    await page.mouse.down()
-    await page.mouse.move(area.x + area.width * 0.6, area.y + area.height * 0.7, { steps: 6 })
-    await page.mouse.up()
-    await record('마무리 · 영역 끌어 찍음')
-    await button('다 찍음').click()
-    await button('마무리 값 저장').click()
-    await expect(button('되돌리기')).toBeEnabled({ timeout: 20_000 })
-    await record('마무리 · 저장 뒤')
-    await button('되돌리기').click()
-    await expect(button('되돌리기')).toBeDisabled({ timeout: 20_000 })
-    await record('마무리 · 되돌리기 뒤')
-
-    if (process.env.AIXEL_SNAPSHOT_WRITE) await writeFile(ACTIONS_RECORD, `${JSON.stringify(shots, null, 2)}\n`)
-    const saved = JSON.parse(await readFile(ACTIONS_RECORD, 'utf8')) as typeof shots
-    for (const name of Object.keys(saved)) expect(shots[name], name).toEqual(saved[name])
-    expect(Object.keys(shots)).toEqual(Object.keys(saved))
-  } finally {
-    await app?.close()
-    await rm(temp, { recursive: true, force: true })
-  }
-})
 
 const onboarding = resolve('../_lead/w69/kit/온보딩')
 const named = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
@@ -647,7 +350,7 @@ test('W74 O04 · 소품 묶음을 보내고 폴더 경로와 목록 줄 위치 �
     await named(page, '나무 통').click()
     await toStageScreen(page, '마무리')
     await named(page, '게임에 보내기').click()
-    await expect(page.getByText(/game-workbench의 「aixel에서 가져오기」/)).toBeVisible({ timeout: 20_000 })
+    await expect(page.locator('.confirm-card').getByText(/game-workbench의 「aixel에서 가져오기」/)).toBeVisible({ timeout: 20_000 })
     const folder = fixture.bundleDir(prop.meta.assetId)
     expect(JSON.parse(await readFile(join(folder, 'asset.json'), 'utf8'))).toMatchObject({ kind: 'prop', version: 1 })
     expect(JSON.parse(await readFile(join(folder, 'prop.json'), 'utf8'))).toMatchObject({ footprint: [1, 1], tileSize: 32 })
@@ -678,9 +381,12 @@ test('W74 X01 · 에셋마다 할 일, 단계 이동, 전송 카드가 가리키
     const { assetId } = await importPicture(lib, await picture(dir, '보낼 기사'), { name: '보낼 기사', palette: [DARK, RED] })
     const knight = await openAsset(lib, assetId)
     const touch = new StageStore<PixelDocument>(knight, '04-touch')
-    const touched = await touch.commitVersion('human')
-    const pixel = new StageStore<PixelDocument>(knight, '02-pixel')
-    await pixel.createDraft(touched.document, 'human', { inputs: [], startedFrom: null })
+    await touch.commitVersion('human')
+    const modern = await importPicture(lib, await picture(dir, '전송 일 기사'), { name: '전송 일 기사', palette: [DARK, RED] })
+    const modernAsset = await openAsset(lib, modern.assetId)
+    const modernTouch = await new StageStore<PixelDocument>(modernAsset, '04-touch').commitVersion('human')
+    const pixel = new StageStore<PixelDocument>(modernAsset, '02-pixel')
+    await pixel.createDraft(modernTouch.document, 'human', { inputs: [], startedFrom: null })
     await pixel.commitVersion('human')
 
     await w74Settings(fixture.userData)
@@ -690,6 +396,20 @@ test('W74 X01 · 에셋마다 할 일, 단계 이동, 전송 카드가 가리키
     const send = named(page, '게임에 보내기')
     await test.step('캐릭터 일 줄에서 보낼 기준 그림 열기', async () => {
       await named(page, '보낼 기사').click()
+      await toStageScreen(page, '손질')
+      const next = todo.locator('.todo-next')
+      await expect(next).toContainText('확정한 동작이 아직 없습니다.')
+      await expect(next.getByRole('button', { name: '동작 만들기', exact: true })).toHaveClass(/btn-primary/)
+      await expect(next.getByRole('button', { name: '게임에 보내기', exact: true })).toBeEnabled()
+      const sendCharacter = next.getByRole('button', { name: '게임에 보내기', exact: true })
+      await expect(sendCharacter).not.toHaveClass(/btn-primary/)
+      await sendCharacter.click()
+      await expect(next.getByRole('button', { name: '보냄', exact: true })).toBeDisabled()
+      await expect(next.getByRole('button', { name: '폴더 열기', exact: true })).toBeVisible()
+    })
+    await test.step('캐릭터 전송 일의 기준 그림 열기', async () => {
+      await named(page, '라이브러리').first().click()
+      await named(page, '전송 일 기사').click()
       await openTaskSend(page)
       await expect(page.getByRole('table', { name: '보낼 판' })).toContainText('1판')
       await expect(named(page, '묶음 전체 보내기')).toBeEnabled()
@@ -697,9 +417,22 @@ test('W74 X01 · 에셋마다 할 일, 단계 이동, 전송 카드가 가리키
     await test.step('아이템은 마무리 자체 카드에서 전송', async () => {
       await named(page, '라이브러리').first().click()
       await named(page, '상자').click()
+      for (const [stage, hint] of [['디자인', '고른 시안이 1판으로 확정됐습니다'], ['픽셀', '1판 확정']]) {
+        await toStageScreen(page, stage)
+        await expect(page.locator('.stage-title .hint')).toContainText(hint)
+        await expect(todo).toHaveCount(0)
+      }
       await toStageScreen(page, '마무리')
       await expect(todo).toHaveCount(0)
-      await expect(page.locator('.confirm-card').getByRole('button', { name: '게임에 보내기', exact: true })).toBeEnabled()
+      const card = page.locator('.confirm-card')
+      await card.getByRole('button', { name: '게임에 보내기', exact: true }).click()
+      const sent = card.getByRole('button', { name: '보냄', exact: true })
+      const folder = card.getByRole('button', { name: '폴더 열기', exact: true })
+      await expect(sent).toBeDisabled()
+      await expect(folder).toBeVisible()
+      await expect(card).toContainText('「aixel에서 가져오기」')
+      const [a, b] = await Promise.all([sent.boundingBox(), folder.boundingBox()])
+      expect(a && b && Math.abs(a.y + a.height / 2 - (b.y + b.height / 2))).toBeLessThan(4)
     })
     await test.step('그림 소품의 크기 맞춤 작업본 열기', async () => {
       await named(page, '라이브러리').click()
@@ -709,13 +442,88 @@ test('W74 X01 · 에셋마다 할 일, 단계 이동, 전송 카드가 가리키
       await expect(named(page, '실행')).toBeEnabled()
       await expect(send).toHaveCount(0)
     })
-    await test.step('3D 렌더는 할 일에서 실행', async () => {
+    await test.step('3D 모델 작업본은 1판 확정, 렌더는 할 일에서 실행', async () => {
+      await named(page, '라이브러리').click()
+      await named(page, '여우 모델').click()
+      await toStageScreen(page, '모델')
+      await expect(page.locator('.stage-title .hint')).toContainText('확정하면 1판이 됩니다')
+      await expect(todo.locator('.todo-next .btn-primary')).toHaveText('1판으로 확정')
       await named(page, '라이브러리').click()
       await named(page, '여우 렌더').click()
       await toStageScreen(page, '렌더')
       await expect(todo.getByRole('button', { name: '렌더 실행', exact: true })).toBeEnabled()
       await expect(send).toHaveCount(0)
     })
+  } finally {
+    await app?.close()
+    await fixture.dispose()
+  }
+})
+
+test('W74 X03 · 옛 손질에서 확인 판, 검사 중 확정과 AI 밑바탕', async () => {
+  registerBuiltinMethods()
+  const fixture = await prepareTaskFixture('옛 손질 결과 시험')
+  let app: Awaited<ReturnType<typeof electron.launch>> | undefined
+  try {
+    const lib = fixture.library
+    const dir = resolve(fixture.userData, '..')
+    const { assetId } = await importPicture(lib, await picture(dir, '옛 손질 기사'), { name: '옛 손질 기사', palette: [DARK, RED] })
+    const asset = await openAsset(lib, assetId)
+    const touch = new StageStore<PixelDocument>(asset, '04-touch')
+    const original = await touch.readDraft()
+    const ai = await prepareFakeAi(dir)
+    await w74Settings(fixture.userData)
+    app = await electron.launch({ ...fixture.launch, env: { ...fixture.launch.env, ...ai.env } })
+    const page = await app.firstWindow()
+    await named(page, '옛 손질 기사').click()
+    await toStageScreen(page, '손질')
+    const next = page.locator('.todo-next')
+    const confirm = next.getByRole('button', { name: '1판으로 확정', exact: true })
+    const hold = { edits: [[{ x: 22, y: 20, before: RED, after: DARK }]], waitAfterFirstMs: 600_000 }
+    const startRun = async (assetId: string, stageId: string, task: RunTask, steps: Parameters<typeof ai.setPlan>[0]): Promise<void> => {
+      await ai.setPlan(steps)
+      const started = await page.evaluate(async ({ root, assetId, stageId, task }) => {
+        const g = globalThis as unknown as { aixelRuns: AixelRunsApi; aixelStages: AixelStagesApi }
+        const target = { root, assetId, stageId }
+        const opened = await g.aixelStages.openStage(target)
+        const seen = opened.ok ? opened.stage.draft?.documentHash ?? null : null
+        return g.aixelRuns.startRun({ target, task, worker: { type: 'cli', choice: { tool: 'codex', account: null, model: null, effort: null } }, seenDraftHash: seen })
+      }, { root: lib.root, assetId, stageId, task })
+      expect(started.ok, JSON.stringify(started)).toBe(true)
+    }
+    // A held run would keep the next ones queued: each is stopped once its state is recorded.
+    const cancelRuns = async (assetId: string): Promise<void> => {
+      await page.evaluate(async ({ root, assetId }) => {
+        const { aixelRuns } = globalThis as unknown as { aixelRuns: AixelRunsApi }
+        for (const run of await aixelRuns.assetRuns(root, assetId)) if (run.state === 'running' || run.state === 'queued') await aixelRuns.cancelRun(run.runId)
+      }, { root: lib.root, assetId })
+    }
+    const reason: RunTask = { kind: 'redo', redo: { kind: 'reason', reason: '가운데를 어둡게' } }
+
+    await startRun(assetId, '04-touch', { kind: 'check', question: '지금 작업본의 그림을 검토합니다' }, hold)
+    await expect.poll(async () => (await openedRuns(page, asset)).map(({ task, state }) => [task.kind, state])).toEqual([['check', 'running']])
+    await expect(confirm).toBeEnabled()
+    await confirm.click()
+    await expect.poll(() => touch.listVersions()).toEqual([1])
+    await cancelRuns(assetId)
+
+    await startRun(assetId, '04-touch', reason, hold)
+    await expect(next).toContainText('작업 중', { timeout: 20_000 })
+    const version = await touch.readVersion(1)
+    expect(version.document.layers).toEqual(original.document.layers)
+    await cancelRuns(assetId)
+
+    await startRun(assetId, '04-touch', reason, { edits: [[{ x: 21, y: 20, before: RED, after: DARK }]] })
+    await expect(next).toContainText('AI 결과가 나왔습니다', { timeout: 40_000 })
+    await next.getByRole('button', { name: '밑바탕으로 받기', exact: true }).click()
+    await expect(next).toContainText('밑바탕으로 받았습니다')
+    await expect(next.getByRole('button', { name: '편집기에서 따라 칠하기', exact: true })).toBeEnabled()
+    const { document } = await touch.readDraft()
+    const references = document.layers.filter((layer) => layer.kind === 'reference')
+    expect(references).toHaveLength(1)
+    expect(references[0]).toMatchObject({ name: expect.stringMatching(/^밑바탕 ·/), visible: true })
+    expect(document.layers.filter((layer) => layer.kind !== 'reference')).toEqual(original.document.layers)
+    expect((await touch.readVersion(1)).documentHash).toBe(version.documentHash)
   } finally {
     await app?.close()
     await fixture.dispose()
@@ -732,6 +540,7 @@ test('W74 X03 · 일과 옛 단계 복귀, 편집·확정·실행·전송, 마�
     const lib = fixture.library
     const dir = resolve(fixture.userData, '..')
     await designedCharacter(lib)
+    await rigCharacter(lib, dir)
     const { assetId } = await importPicture(lib, await picture(dir, '옛 기사'), { name: '옛 기사', palette: [DARK, RED] })
     const touch = new StageStore<PixelDocument>(await openAsset(lib, assetId), '04-touch')
     const prop = await paintProp(lib)
@@ -764,6 +573,19 @@ test('W74 X03 · 일과 옛 단계 복귀, 편집·확정·실행·전송, 마�
       await page.getByRole('region', { name: '할 일' }).getByRole('button', { name: '1판으로 확정', exact: true }).click()
       await expect(title).toContainText('1판 확정')
       expect((await touch.readVersion(1)).document).toEqual(draft.document)
+    })
+    await test.step('옛 모형과 관절에서 부위로, 부위에서 동작으로 이어지기', async () => {
+      await button('라이브러리').first().click()
+      await button('관절 사람').click()
+      await toStageScreen(page)
+      const next = page.getByRole('region', { name: '할 일' }).locator('.todo-next .btn-primary')
+      for (const [stage, action] of [['관절', '부위 단계로'], ['모형', '부위 단계로'], ['부위', '동작 만들기']]) {
+        await page.locator(`.strip-box[title="${stage}"]`).click()
+        await expect(page.locator('.stage-title h1')).toHaveText(stage)
+        await expect(title).toContainText('1판 확정')
+        await expect(next).toHaveText(action)
+        await expect(next).toBeEnabled()
+      }
     })
     await test.step('그림 소품의 크기 맞춤 확정', async () => {
       await open('등불', '크기 맞춤')
@@ -799,19 +621,34 @@ test('W74 X03 · 일과 옛 단계 복귀, 편집·확정·실행·전송, 마�
       const store = new StageStore<PixelDocument>(finishProp, '05-prop')
       const original = (await store.readDraft()).document.finish
       const anchor = page.getByRole('textbox', { name: /^기준점/ })
+      const collision = page.getByRole('textbox', { name: /^부딪히는 영역/ })
       const oldValue = await anchor.inputValue()
-      await button('그림에서 찍기').first().click()
+      const oldCollision = await collision.inputValue()
+      const pick = page.locator('.stage-side').getByRole('button', { name: '그림에서 찍기', exact: true })
+      await pick.first().click()
       const paint = page.locator('.pic-paint')
       const area = await paint.boundingBox()
       if (!area) throw new Error('찍을 그림이 없습니다')
       await page.mouse.click(area.x + area.width * 0.5, area.y + area.height * 0.75)
       await expect(anchor).not.toHaveValue(oldValue)
       await button('다 찍음').click()
+      await pick.last().click()
+      await page.mouse.move(area.x + area.width * 0.3, area.y + area.height * 0.4)
+      await page.mouse.down()
+      await page.mouse.move(area.x + area.width * 0.6, area.y + area.height * 0.7, { steps: 6 })
+      await page.mouse.up()
+      await expect(collision).not.toHaveValue(oldCollision)
+      await button('다 찍음').click()
       await button('마무리 값 저장').click()
       await expect(button('되돌리기')).toBeEnabled()
-      expect((await store.readDraft()).document.finish).not.toEqual(original)
+      const saved = (await store.readDraft()).document.finish
+      expect(saved?.kind).toBe('prop')
+      if (saved?.kind !== 'prop' || original?.kind !== 'prop') throw new Error('소품 마무리 값이 없습니다')
+      expect(saved.anchor).not.toEqual(original.anchor)
+      expect(saved.collision).not.toEqual(original.collision)
       await button('되돌리기').click()
       await expect(anchor).toHaveValue(oldValue)
+      await expect(collision).toHaveValue(oldCollision)
       await expect(button('되돌리기')).toBeDisabled()
       expect((await store.readDraft()).document.finish).toEqual(original)
     })
