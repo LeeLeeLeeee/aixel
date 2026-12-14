@@ -220,6 +220,9 @@
 .ed-viewbar .ed-toggle {
   padding: 0 5px;
 }
+.ed-viewbar .ed-seg button {
+  height: 36px;
+}
 .ed-viewbar .ed-background {
   width: 88px;
   background: #171717;
@@ -2240,6 +2243,7 @@
 }
 .ed-guide-row { justify-content: space-between; }
 .ed-guide-buttons { flex-wrap: wrap; }
+.ed-guide-size { min-height: 36px; }
 .ed-guide-size span { flex: 1; }
 .ed-guide-scroll {
   max-height: 180px;
@@ -2260,6 +2264,12 @@
 .ed-guide-list li + li { border-top: 1px solid #3c3c3c; }
 .ed-guide-options span { color: #a3a3a3; }
 .ed-guide-shapes {
-  max-height: 90px;
-  overflow-y: auto;
+  height: 44px;
+  align-items: flex-start;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+}
+.ed-guide-shapes button {
+  flex: none;
+  white-space: nowrap;
 }

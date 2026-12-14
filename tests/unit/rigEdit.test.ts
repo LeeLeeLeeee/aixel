@@ -30,7 +30,8 @@ import { countPartEdits, keepHiddenPartEdits } from '../../src/core/stages/partE
 import { inspectDrawnCuts, type RigMotionBuild } from '../../src/core/stages/rigMotion'
 import { confirmMotion, createMotion, openMotion, readMotion, readRigMotionChecks, recordMotionReview, recordRigMotionChecks, settingsPath } from '../../src/core/stages/motions'
 import { writeJsonAtomic } from '../../src/core/fsx'
-import { newestInputs, openStage, saveStageArtifacts, setOutline, versionRef } from '../../src/core/stages/state'
+import { confirmStage, newestInputs, openStage, saveStageArtifacts, setOutline, versionRef } from '../../src/core/stages/state'
+import { activePoseInputs, POSE_TASK_CONFIRM_WHY, resolvePoseRigInputs } from '../../src/core/stages/taskInputs'
 import { BODY_EXAMPLES } from '../../src/shared/bodyPlan'
 import { MANNEQUIN_STAGE } from '../../src/shared/mannequin'
 import { DARK, RED, tempDir, tempLibrary, writeSamplePng } from './helpers'
@@ -239,13 +240,22 @@ it('확정 판에서 부위 편집기를 열면 손질 출처와 울타리 적�
   const laterModel = await confirmed(MANNEQUIN_STAGE, newer, [laterTouch])
   await confirmed('05-joints', newer, [laterTouch, laterModel])
   const session = await EditorSession.open(stage.asset.lib.root, stage.asset.meta.assetId, '06-parts')
-  expect((await stage.readDraft()).origin).toMatchObject({ inputs: [joints], startedFrom: versionRef(asset, version),
+  expect((await stage.readDraft()).origin).toMatchObject({ inputs: [touch], startedFrom: versionRef(asset, version),
     pose: { touch, drafts: [{ stageId: model.stageId, hash: model.hash }, { stageId: joints.stageId, hash: joints.hash }],
       cut: 7, guideRule: 1, appliedGuideHash, baseline } })
   expect((await session.view()).rig).toMatchObject({ guidesEditable: true, guidesChanged: false })
   const shape = layer.shapes.find(({ partId }) => partId === 'torso')!
   await session.act({ type: 'rigPaint', shapeId: shape.id, cells: [{ x: -1, y: 2, before: null, after: RED }] })
   expect((await session.view()).history).toHaveLength(1)
+  const edited = await stage.readDraft()
+  const pose = activePoseInputs(stage.stageId, edited.origin)
+  expect(pose).toEqual(edited.origin?.pose)
+  if (!pose) throw new Error('자세 확인 입력을 사용할 수 없습니다')
+  await expect(resolvePoseRigInputs(asset, stage.stageId, pose)).rejects.toThrow('모형 작업본이 바뀌었습니다')
+  await new StageStore<PixelDocument>(asset, MANNEQUIN_STAGE).replaceDraft(base, 'human', { inputs: [touch], startedFrom: model }, null)
+  await expect(resolvePoseRigInputs(asset, stage.stageId, pose)).rejects.toThrow('관절 작업본이 바뀌었습니다')
+  await expect(confirmStage({ root: asset.lib.root, assetId: asset.meta.assetId, stageId: stage.stageId },
+    documentHash(edited.document))).rejects.toThrow(POSE_TASK_CONFIRM_WHY)
 
   await session.act({ type: 'rigGuide', edit: { kind: 'deleteGroup', id: 'torso' } })
   expect((await session.view()).rig).toMatchObject({ guidesChanged: true, appliedGuideHash, editedGuideHash: null })

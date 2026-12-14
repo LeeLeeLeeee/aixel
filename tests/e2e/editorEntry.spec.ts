@@ -19,6 +19,7 @@ import { EditorSession } from '../../src/main/editorService'
 import { EDITOR_IPC } from '../../src/shared/api'
 import { CHARACTER_TASK_IPC } from '../../src/shared/characterTasks'
 import { MOTIONS_IPC, type MotionView, type RigMotionIssueCell } from '../../src/shared/motions'
+import { guideSpans } from '../../src/shared/partGuides'
 import { DIRECTIONS_STAGE, directionPartsLabel, directionPartsStage, RIG_STAGES, withFlips } from '../../src/shared/rig'
 import { openTaskMotion, toStageScreen, toTaskScreen } from './stageScreen'
 import { pauseIpc } from './taskFixture'
@@ -302,9 +303,17 @@ test('G5 · 울타리 도형을 미리 보고 저장하며 한 번에 되돌린�
       await expect(button('자세 확인 확정')).toBeVisible({ timeout: 90_000 })
       await page.getByRole('group', { name: '부위 고르기' }).getByRole('button', { name: /^머리( · 가려짐)?$/ }).click()
       await button('편집기로 · 가려진 칸 칠하기').click()
+      for (const name of ['그대로', '실루엣', '흑백']) {
+        expect.soft((await page.locator('.ed-viewbar').getByRole('button', { name, exact: true }).boundingBox())?.height).toBe(36)
+      }
       await tools.getByRole('button', { name: '울타리', exact: true }).click()
       const panel = page.getByRole('region', { name: '울타리' })
       await expect(panel.getByText('머리', { exact: true })).toBeVisible()
+      const listOffset = () => panel.getByRole('heading', { name: '울타리 목록' }).evaluate((heading) =>
+        heading.getBoundingClientRect().top - heading.closest('.ed-guide-panel')!.getBoundingClientRect().top)
+      const listTop = await listOffset()
+      await expect.soft(panel.getByText('그릴 도형 · 원통', { exact: true })).toBeVisible({ timeout: 1000 })
+      await expect.soft(panel.getByRole('button', { name: '도형 지우기' })).toBeDisabled({ timeout: 1000 })
       const canvas = page.locator('.ed-hit')
       const dragFrom = async (x: number, y: number) => {
         const box = (await canvas.boundingBox())!
@@ -321,6 +330,7 @@ test('G5 · 울타리 도형을 미리 보고 저장하며 한 번에 되돌린�
       await dragFrom(20, 18)
       await page.mouse.up()
       await expect(panel.getByRole('button', { name: '1 · 원통' })).toBeVisible()
+      expect.soft(await listOffset()).toBe(listTop)
       await expect(button('돌아가서 다시 자르기')).toBeVisible()
       for (const name of ['연필', '지우개', '채우기', '픽셀 옮기기']) {
         await expect(tools.getByRole('button', { name, exact: true })).toBeDisabled()
@@ -338,6 +348,7 @@ test('G5 · 울타리 도형을 미리 보고 저장하며 한 번에 되돌린�
       await dragFrom(31, 24)
       await page.mouse.up()
       await expect(panel.getByRole('button', { name: '2 · 원' })).toBeVisible()
+      expect.soft(await listOffset()).toBe(listTop)
       await panel.getByRole('button', { name: '사각형', exact: true }).click()
       await page.getByRole('button', { name: '좌우 뒤집어 보기 끔' }).click()
       const beforeZoom = (await canvas.boundingBox())!.width
@@ -346,6 +357,11 @@ test('G5 · 울타리 도형을 미리 보고 저장하며 한 번에 되돌린�
       await dragFrom(40, 32)
       await page.mouse.up()
       await expect(panel.getByRole('button', { name: '3 · 사각형' })).toBeVisible()
+      for (const [chip, name] of [['1 · 원통', '원통'], ['2 · 원', '원'], ['3 · 사각형', '사각형']]) {
+        await panel.getByRole('button', { name: chip, exact: true }).click()
+        await expect(panel.getByText(`고른 도형 · ${name}`, { exact: true })).toBeVisible()
+        expect(await listOffset()).toBe(listTop)
+      }
       const headShapes = async () => (await readRig()).guides?.groups[0].shapes
       const rect = { kind: 'rect', center: { x: 20.5, y: 33.5 }, width: 6, height: 4 }
       expect((await headShapes())?.[2]).toEqual(rect)
@@ -359,10 +375,27 @@ test('G5 · 울타리 도형을 미리 보고 저장하며 한 번에 되돌린�
       await page.mouse.move(x + zoom, y + 2 * zoom, { steps: 3 })
       await page.mouse.up()
       await expect.poll(async () => (await headShapes())?.[2]).toEqual({ ...rect, center: { x: 19.5, y: 35.5 } })
-      await panel.getByRole('button', { name: '너비 늘리기' }).click()
-      await expect(panel.getByText('너비 6.5픽셀')).toBeVisible()
+      const rectangleSize = async () => {
+        const drawn = (await headShapes())?.[2]
+        if (!drawn) return null
+        const spans = guideSpans([drawn], 64, 64)
+        return [spans[0][2] - spans[0][1] + 1, spans.length]
+      }
+      for (const [buttonName, label, width, height] of [
+        ['너비 늘리기', '너비 7픽셀', 7, 4],
+        ['너비 늘리기', '너비 8픽셀', 8, 4],
+        ['너비 줄이기', '너비 7픽셀', 7, 4],
+        ['높이 줄이기', '높이 3픽셀', 7, 3]
+      ] as const) {
+        await panel.getByRole('button', { name: buttonName }).click()
+        await expect(panel.getByText(label, { exact: true })).toBeVisible()
+        await expect.poll(rectangleSize).toEqual([width, height])
+      }
 
-      await page.keyboard.press('ControlOrMeta+z')
+      for (const [width, height] of [[7, 4], [8, 4], [7, 4], [6, 4]]) {
+        await page.keyboard.press('ControlOrMeta+z')
+        await expect.poll(rectangleSize).toEqual([width, height])
+      }
       await expect(panel.getByText('너비 6픽셀')).toBeVisible()
       await page.keyboard.press('ControlOrMeta+z')
       await expect.poll(async () => (await headShapes())?.[2]).toEqual(rect)
@@ -387,12 +420,15 @@ test('G5 · 울타리 도형을 미리 보고 저장하며 한 번에 되돌린�
       const [headGroup, torsoGroup] = (await readRig()).guides!.groups
       const headSlot = headGroup.parts[0]
       const at = beforeOrder.indexOf(headSlot)
+      const headRow = panel.getByRole('button', { name: /^머리 · 도형 2/ })
+      await expect.soft(headRow).toHaveText(`머리 · 도형 2 · 뒤에서 ${at + 1}번째`, { timeout: 1000 })
       const direction = at > 0 ? -1 : 1
       const afterOrder = [...beforeOrder]
       afterOrder[at] = beforeOrder[at + direction]
       afterOrder[at + direction] = headSlot
       await panel.getByRole('button', { name: direction === -1 ? '머리 뒤로' : '머리 앞으로' }).click()
       await expect.poll(async () => rigSlotIds(await readRig())).toEqual(afterOrder)
+      await expect.soft(headRow).toHaveText(`머리 · 도형 2 · 뒤에서 ${at + direction + 1}번째`, { timeout: 1000 })
       await panel.getByRole('button', { name: direction === -1 ? '머리 앞으로' : '머리 뒤로' }).click()
       await expect.poll(async () => rigSlotIds(await readRig())).toEqual(beforeOrder)
 

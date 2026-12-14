@@ -98,7 +98,7 @@ export function useAreaSelection({
   }
   const fillArea = (): void => {
     if (!requirePaint()) return
-    onArea((g, rect) => fillRect(g, rect, colorSource), '영역에 바뀔 칸이 없습니다', (n) => `영역의 ${n}칸을 채웠습니다`, 'fill')
+    onArea((g, rect) => fillRect(g, rect, colorSource), '영역에 바뀔 픽셀이 없습니다', (n) => `${n}픽셀을 채웠습니다`, 'fill')
   }
 
   const onSelectCell = (kind: 'down' | 'move' | 'up', cell: Point): void => {
