@@ -241,6 +241,11 @@ export interface RunCell {
    * person changed cells meanwhile. The preview paints it on the draft picture.
    */
   shown?: string | null
+  /**
+   * fix11 리뷰 1: the AI's side at this place has a colour the stage draft's palette lacks. Without the AI's palette
+   * edit nothing of the AI's goes in at the place (every layer stays as the draft has it).
+   */
+  outside?: true
 }
 
 /** One layer of a 겹친 칸 whose cell differs between the two sides. */
@@ -313,6 +318,12 @@ export interface RunResult {
   finish?: FinishChange
   /** M5: the AI's rig edits (parts, shapes, places, poses, ramps). Taken whole; `blocked` says why not now. */
   rig?: { summary: string; blocked: string | null } | null
+  /**
+   * fix11 리뷰 2: the stage draft's picture of the cut the result picture shows, when the person changed it meanwhile
+   * (the picture accepting would leave is this with the AI's cells and the picked 겹친 칸 painted on). Absent when the
+   * result picture is not one cut at its size.
+   */
+  merge?: { picture: string; frameId: string }
   /** 07 방향: the AI draft's directions one by one, the base first (the slider shows only the first cut). */
   directionPictures?: DirectionPicture[] | null
   /** Comparison data owned by the drawing method. */

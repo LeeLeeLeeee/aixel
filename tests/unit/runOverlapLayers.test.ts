@@ -27,8 +27,8 @@ async function fixture() {
     for (const [x, y, color] of cells) setPixel(image, x, y, color)
     return asset.blobs.put(encodePng(image), 'png')
   }
-  const doc = async (layers: Layers, hidden: string[] = []): Promise<PixelDocument> => ({
-    schemaVersion: PIXEL_SCHEMA_VERSION, width: 2, height: 2, palette: [RED, BLUE, GREEN],
+  const doc = async (layers: Layers, hidden: string[] = [], palette = [RED, BLUE, GREEN]): Promise<PixelDocument> => ({
+    schemaVersion: PIXEL_SCHEMA_VERSION, width: 2, height: 2, palette,
     frames: [{ id: 'f1', durationMs: 100 }], tags: [],
     layers: await Promise.all((['low', 'mid', 'high'] as const).map(async (id) => ({
       id, name: id, visible: !hidden.includes(id), kind: 'pixel' as const, cels: { f1: { image: await picture(layers[id]), x: 0, y: 0, z: 0 } }
@@ -51,7 +51,7 @@ async function fixture() {
     })
     return { cmp, saved: (await stage.readDraft()).document }
   }
-  return { ctx, base, doc, shown, column, take }
+  return { asset, ctx, base, doc, shown, column, take }
 }
 
 describe('겹친 칸 · 칸 전체를 한 덩어리로', () => {
@@ -128,5 +128,24 @@ describe('겹친 칸 · 칸 전체를 한 덩어리로', () => {
     const cmp = await compareRun(start, ai, mine, ctx)
     expect(cmp.aiCells).toEqual([expect.objectContaining({ layerId: 'low', x: 1, y: 1, ai: BLUE, shown: GREEN })])
     expect(await shown(ai, 1, 1)).toBe(GREEN)
+  })
+
+  // fix11 리뷰 1: the AI clears the upper cell and paints the lower one blue at one place; the person drops blue from
+  // the palette meanwhile. The blue cannot go in, so nothing of the AI's goes in there: the place stays as it is.
+  it('leaves a place as the draft has it when one of the AI cells there cannot go in', async () => {
+    const { asset, ctx, doc, column } = await fixture()
+    const start = await doc({ low: [[0, 0, RED]], high: [[1, 1, RED]] })
+    const ai = await doc({ low: [[0, 0, RED], [1, 1, BLUE]], high: [[0, 1, GREEN]] })
+    const mine = await doc({ low: [[0, 0, RED]], high: [[1, 1, RED]] }, [], [RED, GREEN])
+    const cmp = await compareRun(start, ai, mine, ctx)
+    expect(cmp.aiCells.filter(({ x, y }) => x === 1 && y === 1).map(({ outside }) => outside)).toEqual([true, true])
+    expect(cmp.aiCells.find(({ x, y }) => x === 0 && y === 1)?.outside).toBeUndefined()
+    const stage = new StageStore<PixelDocument>(asset, '04-touch')
+    await stage.createDraft(mine, 'human')
+    const taken = await takeRun({ stage, base: start, ai, ctx, runId: 'r1', draftHash: documentHash(mine), reason: '받기', picks: [], cellsOnly: true })
+    const saved = (await stage.readDraft()).document
+    expect(await column(saved, 1, 1)).toEqual(await column(mine, 1, 1))
+    expect(await column(saved, 0, 1)).toEqual([null, null, GREEN])
+    expect(taken.skipped).toBe(2)
   })
 })
