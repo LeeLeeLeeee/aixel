@@ -31,13 +31,14 @@ function MaterialCard({ view, checks, selected, startWhy, onSelect, onEdge, onFo
   if (settings?.kind !== 'material') return null
   const { variants, repeat, tileSize } = settings.material
   const tiles = view.tileCuts ?? []
-  const current = tiles.find(({ id }) => id === selected) ?? tiles[0]
+  const currentIndex = Math.max(0, tiles.findIndex(({ id }) => id === selected))
+  const current = tiles[currentIndex]
   const horizontal = repeat !== 'vertical'
   const vertical = repeat !== 'horizontal'
   const edges: MaterialEdge[] = [...(horizontal ? ['left', 'right'] as const : []), ...(vertical ? ['top', 'bottom'] as const : [])]
   const found = view.found && view.found < variants ? view.found : null
   return <>
-    <p>요청 {variants}장 · 만든 {view.finish ? tiles.length : 0}장</p>
+    <p>요청 {variants}장 · 만든 {view.finish ? tiles.length : 0}장{current ? ` · 변형 ${currentIndex + 1} 선택` : ''}</p>
     <div className="seg">
       {tiles.map(({ id }, index) => <button key={id} type="button" aria-pressed={id === current?.id} onClick={() => onSelect(id)}>변형 {index + 1}</button>)}
     </div>
@@ -153,6 +154,8 @@ function TilesetCard(props: Props & { finish: TilesetFinish }) {
     aria-pressed={selected === id} onClick={() => onSelect(id)}><img src={image(id)} alt="" /></button>
   const tileIndex = selected ? finish.tiles.indexOf(selected) : -1
   const orientCut = tileIndex >= 0 ? selected! : null
+  const variantSide = selected ? (['upper', 'lower'] as const).find((side) => finish.variants[side].includes(selected)) : undefined
+  const variantLabel = variantSide && selected ? `${SIDES[variantSide]} 변형 ${finish.variants[variantSide].indexOf(selected) + 1}` : null
   const orientWhy = orientCut ? null : selected ? '경계 타일만'
     : '경계 타일 먼저'
   return <>
@@ -164,13 +167,13 @@ function TilesetCard(props: Props & { finish: TilesetFinish }) {
       {finish.lower ? sheetTile(finish.lower, '아래 바탕') : null}
     </div>
     <TileOrientation key={`${orientCut}/${props.draftHash}`} props={props} cut={orientCut}
-      label={orientCut ? `타일 ${tileIndex}` : selected === finish.lower ? '아래 바탕' : selected ? '변형' : null} notWhy={orientWhy}
+      label={orientCut ? `타일 ${tileIndex}` : selected === finish.lower ? '아래 바탕' : variantLabel} notWhy={orientWhy}
       canRotate={view.tileSettings?.kind === 'tileset' && view.tileSettings.tileset.view !== 'quarter'} />
     {(['upper', 'lower'] as const).map((side) => {
       const variants = finish.variants[side]
       const full = variants.length >= TILESET_VARIANT_LIMIT
-      const picked = selected && variants.includes(selected) ? selected : null
-      const pickNote = picked ? '' : '지울 변형 먼저 고르기'
+      const picked = variantSide === side ? selected : null
+      const pickNote = picked ? `지울 변형 · ${variantLabel}` : '지울 변형 먼저 고르기'
       const addNote = why ?? (full ? '한쪽 4장까지' : '')
       return <div key={side}>
         <div className="run-actions">
@@ -195,7 +198,7 @@ export function TileCard(props: Props) {
   </section>
   const title = view.panel === 'material' ? '재질 변형' : view.panel === 'tileset' ? '타일셋 조립' : view.panel === 'wall' ? '벽 조각과 견본 방' : null
   const review = view.panel === 'wall' ? view.review : view.review.filter(({ label }) => label !== '이어 붙인 섬')
-  return <section className="card kind-card">
+  return <section className="card kind-card tile-kind-card">
     {title && <h3>{title}</h3>}
     {view.panel === 'material' ? <MaterialCard {...props} /> : null}
     {view.finish?.kind === 'tileset' ? <TilesetCard {...props} finish={view.finish} /> : null}

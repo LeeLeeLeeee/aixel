@@ -109,6 +109,9 @@ test('프레임 단계: 시간 막대와 이음새, 캐릭터 위 무대에서 �
       const places = async () => Promise.all([canvas, dialog.locator('.fxs-play'), dialog.locator('.fxs-row'), dialog.getByTestId('fxs-size'), dialog.locator('.fxs-strip')].map(box))
       const before = await places()
       await dialog.getByRole('button', { name: '0.25×', exact: true }).click()
+      await expect(dialog.getByText('속도 · 0.25×', { exact: true })).toBeVisible()
+      await dialog.getByRole('group', { name: '바닥', exact: true }).getByRole('button', { name: '밝게' }).click()
+      await expect(dialog.getByText('바닥 · 밝게', { exact: true })).toBeVisible()
       await dialog.getByRole('button', { name: '멈춤', exact: true }).click()
       // 멈춘 자리에서 처음으로 돌린 뒤 한 컷씩: 0 → 120ms(동작 컷 2, 시작 컷) → 220ms(이펙트 컷 2).
       await dialog.getByLabel('시간').fill('0')
@@ -118,6 +121,7 @@ test('프레임 단계: 시간 막대와 이음새, 캐릭터 위 무대에서 �
       await expect(dialog.getByTestId('fxs-where')).toHaveText('동작 컷 2 · 이펙트 컷 2 · 220 / 620ms')
       await dialog.getByRole('button', { name: '◀ 컷', exact: true }).click()
       await dialog.getByRole('button', { name: '왼쪽', exact: true }).click()
+      await expect(dialog.getByText('보는 쪽 · 왼쪽', { exact: true })).toBeVisible()
       await dialog.getByRole('button', { name: '3×', exact: true }).click()
       await dialog.getByRole('button', { name: '재생', exact: true }).click()
       await page.waitForTimeout(400)

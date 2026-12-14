@@ -12,9 +12,10 @@ export const UPSTREAM_AFTER = '새 디자인 · 게임 크기로 바꾼 그대�
 /** What 「지금 할 일」 says while the choice is open, and before 처음부터 다시 is sent. */
 export function upstreamText(upstream: PixelUpstreamPick, freshAsked: boolean): string {
   const n = upstream.modifiedCells
-  const cells = n === null ? '직접 칠한 픽셀 수를 세지 못함' : `직접 칠한 픽셀 ${n}개`
-  if (freshAsked) return `새 작업본에는 이전 칠이 사라집니다. ${cells}`
-  return [cells, upstream.keepBlockedWhy ?? '고친 것 유지 · 새 디자인에 기존 칠을 얹음'].filter(Boolean).join(' · ')
+  const pixels = n === null ? '직접 칠한 픽셀 수를 세지 못함' : `직접 칠한 픽셀 ${n}개`
+  if (freshAsked) return `새 작업본에는 이전 칠이 사라집니다. ${pixels}`
+  return [pixels, upstream.keepBlockedWhy ?? '고친 것 유지 · 새 디자인에 기존 칠을 얹음',
+    '이전 판 그대로 · 새 디자인 적용 없이 손질 이어가기'].join(' · ')
 }
 
 /** 앞 판 선택: three buttons, and 처음부터 다시 asks once before it drops the painted cells. */
@@ -32,7 +33,7 @@ export function usePixelUpstream(upstream: PixelUpstreamPick | null, busy: boole
   const buttons = asked ? (
     <>
       <button type="button" className="btn btn-primary" disabled={busy} onClick={() => choose('fresh')}>
-        {upstream.modifiedCells === null ? '고친 칸 버리고 처음부터 다시' : `고친 ${upstream.modifiedCells}칸 버리고 처음부터 다시`}
+        {upstream.modifiedCells === null ? '고친 픽셀 버리고 처음부터 다시' : `고친 픽셀 ${upstream.modifiedCells}개 버리고 처음부터 다시`}
       </button>
       <button type="button" className="btn" disabled={busy} onClick={() => setFreshAsked(null)}>그만두기</button>
     </>

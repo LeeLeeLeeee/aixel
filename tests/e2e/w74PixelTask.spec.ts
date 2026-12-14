@@ -171,6 +171,9 @@ test('P02a 픽셀 손질 비교: 처음엔 그림 하나, 밀어 보기, 겹쳐 
         const option = bar.getByRole('button', { name: mode, exact: true })
         await option.click()
         await expect(option).toHaveAttribute('aria-pressed', 'true')
+        await expect(option.getByText('· 선택')).toBeVisible()
+        await expect(more).toHaveText(mode)
+        await expect(line).toContainText(`${mode} · 비교`)
         await expect(pic.locator('.pic-half')).toHaveCount(2)
         await expect(pic.locator('.pic-line')).toHaveCount(0)
         await expect(slider).toBeHidden()
@@ -181,6 +184,11 @@ test('P02a 픽셀 손질 비교: 처음엔 그림 하나, 밀어 보기, 겹쳐 
         expect(await places()).toEqual(at)
       }
       await shot(page, 'p02a-split')
+      await more.click()
+      await bar.getByRole('button', { name: '1배 나란히', exact: true }).click()
+      await expect(line).toContainText('비교 끔')
+      await expect(pic.locator('.pic-layer img')).toHaveCount(1)
+      await more.click()
 
       // Back to 밀어 보기, then pressed again: off. One picture, no marks of the differences, 「다른 픽셀 보기」 off.
       await wipe.click()
@@ -676,10 +684,13 @@ test('P05 확정 뒤 새 디자인: 처음부터 다시 그만두기, 이전 판
     const before = { touch: await touchHash(asset), basis: await pixelBasis(asset) }
     expect(before.basis).toEqual([1])
     await button(page, '처음부터 다시…').click()
-    await expect(button(page, '고친 1칸 버리고 처음부터 다시')).toBeEnabled()
+    await expect(button(page, '고친 픽셀 1개 버리고 처음부터 다시')).toBeEnabled()
+    await expect(page.getByText(/새 작업본에는 이전 칠이 사라집니다.*직접 칠한 픽셀 1개/)).toBeVisible()
     await button(page, '그만두기').click()
     await expect(button(page, '고친 것 유지하며 다시 만들기')).toBeVisible()
     expect(await touchHash(asset)).toBe(before.touch)
+
+    await expect(page.getByText(/이전 판 그대로 · 새 디자인 적용 없이 손질 이어가기/)).toBeVisible()
 
     // Answered: the notice stays, the question goes, and painting and 확정 come back.
     await button(page, '이전 판 그대로').click()
@@ -706,7 +717,7 @@ test('P05 확정 뒤 새 디자인: 처음부터 다시 그만두기, 이전 판
 test('P05 확정 뒤 새 디자인: 고친 칸 버리고 처음부터 다시 → 새 디자인 기준, 칠한 칸 없음', async () => {
   await behindDesign('P05-fresh', async (page, asset) => {
     await button(page, '처음부터 다시…').click()
-    await button(page, '고친 1칸 버리고 처음부터 다시').click()
+    await button(page, '고친 픽셀 1개 버리고 처음부터 다시').click()
     await pixelReady(page)
     await expect(button(page, '이전 판 그대로')).toHaveCount(0)
     expect(await pixelBasis(asset)).toEqual([2])
