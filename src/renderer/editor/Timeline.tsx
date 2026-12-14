@@ -334,17 +334,20 @@ function Cut(props: {
         className="ed-tl-thumb"
         aria-pressed={editing}
         aria-label={`컷 ${n}${editing ? ' · 편집 중' : ''}${frame.rigOrderChanged ? ' · 순서 바꿈' : ''}${props.ai ? ' · AI가 고치는 중' : ''}${props.drawn ? ` · ${drawnCutWords(props.drawn)}` : ''}`}
-        style={{ background: editing ? '#404040' : '#171717' }}
         onClick={props.onSelect}
       >
-        <span className="ed-tl-n" style={{ color: editing ? '#ffffff' : '#a3a3a3' }}>
-          {n}
-          {frame.rigOrderChanged ? ' · 순서 바꿈' : ''}
-          {props.ai ? ' AI' : ''}
+        <span className="ed-tl-thumb-picture">
+          <span className="ed-tl-n">
+            {n}
+            {frame.rigOrderChanged ? ' · 순서 바꿈' : ''}
+            {props.ai ? ' AI' : ''}
+          </span>
+          <canvas ref={ref} />
         </span>
-        <canvas ref={ref} />
       </button>
-      <input type="checkbox" className="ed-tl-check" aria-label={`컷 ${n} 고르기`} checked={props.checked} onChange={props.onCheck} />
+      <label className="ed-tl-check-target">
+        <input type="checkbox" className="ed-tl-check" aria-label={`컷 ${n} 고르기`} checked={props.checked} onChange={props.onCheck} />
+      </label>
       {props.drawn ? (
         // W71 4-2: a fixed box of up to three lines, so the words changing never moves the cuts or the buttons.
         <span className={`ed-tl-chip ed-tl-chip-${props.drawn.state}`} title={drawnCutWords(props.drawn)}>

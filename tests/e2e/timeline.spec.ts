@@ -1,4 +1,4 @@
-import { _electron as electron, expect, test, type Page } from '@playwright/test'
+import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
 import { copyFile, mkdtemp, readFile, rm } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -70,13 +70,75 @@ async function drawAt(page: Page, x: number, y: number): Promise<void> {
   await page.mouse.click(box.x + x * zoom + zoom / 2, box.y + y * zoom + zoom / 2)
 }
 
+test('timeline and layer controls have 36px targets without moving the cuts', async () => {
+  const temp = await mkdtemp(join(tmpdir(), 'aixel-e2e-tl-targets-'))
+  try {
+    const { root, stage } = await build(temp)
+    const doc = (await stage.readDraft()).document
+    await stage.applyEdit({ author: 'tool:test', reason: '다른 재생 구간', baseHash: documentHash(doc),
+      changes: addTag(doc, { name: '짧게 걷기', from: doc.frames[0].id, to: doc.frames[2].id }) })
+    await stage.commitVersion('human')
+    const app = await electron.launch({ args: ['.', `--user-data-dir=${join(temp, 'user-data')}`], env: { ...process.env, AIXEL_LIBRARY: root } })
+    try {
+      const page = await app.firstWindow()
+      await page.setViewportSize({ width: 1024, height: 768 })
+      await page.getByRole('button', { name: '용암 주술사' }).click()
+      await page.getByRole('button', { name: '직접 고치기' }).click()
+
+      const eye = page.locator('.ed-eye').first()
+      const bg = page.locator('.ed-tl-bg')
+      const play = page.locator('.ed-tl-playbtn')
+      const pick = page.getByRole('combobox', { name: '재생할 구간' })
+      const timeline = page.locator('.ed-timeline')
+      const cuts = page.locator('.ed-tl-cutbox')
+      const target = cuts.nth(1).locator('.ed-tl-check-target')
+      for (const control of [eye, bg, play, pick, target]) {
+        await expect(control).toBeVisible()
+        const box = await control.boundingBox()
+        expect(box?.width).toBeGreaterThanOrEqual(36)
+        expect(box?.height).toBeGreaterThanOrEqual(36)
+      }
+      const timelineBox = await timeline.boundingBox()
+      const cutBoxes = await cuts.evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect().toJSON()))
+      expect(timelineBox?.height).toBe(180)
+      expect(new Set(cutBoxes.map(({ y }) => y)).size).toBe(1)
+
+      await eye.click()
+      await expect(eye).toHaveAttribute('aria-pressed', 'false')
+      await bg.click()
+      await expect(bg).toHaveAttribute('aria-pressed', 'true')
+      await pick.selectOption('짧게 걷기')
+      await expect(page.getByText('한 바퀴 280ms')).toBeVisible()
+      await play.click()
+      await expect(play).toHaveAttribute('aria-pressed', 'true')
+      await play.click()
+
+      const check = page.getByRole('checkbox', { name: '컷 2 고르기' })
+      await target.click({ position: { x: 2, y: 34 } })
+      await expect(check).toBeChecked()
+      await expect(page.locator('.ed-cut-chip')).toHaveText('컷 1 · 130ms')
+      const thumb = page.getByRole('button', { name: '컷 2', exact: true })
+      await thumb.click()
+      await expect(page.locator('.ed-cut-chip')).toHaveText('컷 2 · 60ms')
+      await expect(check).toBeChecked()
+      expect(await timeline.boundingBox()).toEqual(timelineBox)
+      expect(await cuts.evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect().toJSON()))).toEqual(cutBoxes)
+    } finally {
+      await app.close()
+    }
+  } finally {
+    await rm(temp, { recursive: true, force: true })
+  }
+})
+
 test('timeline picks, draws, puts back, times, duplicates, moves, deletes, plays and names motions', async () => {
   const temp = await mkdtemp(join(tmpdir(), 'aixel-e2e-tl-'))
   const shots = process.env.AIXEL_E2E_SHOTS
+  let app: ElectronApplication | undefined
   try {
     const { root, stage } = await build(temp)
     const start = await ids(stage)
-    const app = await electron.launch({ args: ['.', `--user-data-dir=${join(temp, 'user-data')}`], env: { ...process.env, AIXEL_LIBRARY: root } })
+    app = await electron.launch({ args: ['.', `--user-data-dir=${join(temp, 'user-data')}`], env: { ...process.env, AIXEL_LIBRARY: root } })
     const page = await app.firstWindow()
     await page.setViewportSize({ width: 1440, height: 900 })
     await page.getByRole('button', { name: '용암 주술사' }).click()
@@ -341,8 +403,8 @@ test('timeline picks, draws, puts back, times, duplicates, moves, deletes, plays
     await expect(page.locator('.ed-tl-tag')).toHaveText(['걷기 · 한 번'])
     await undo.click()
     await expect(page.locator('.ed-tl-tag')).toHaveText('걷기 · 반복')
-    await app.close()
   } finally {
+    await app?.close()
     await rm(temp, { recursive: true, force: true })
   }
 })

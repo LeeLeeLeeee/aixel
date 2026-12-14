@@ -784,6 +784,7 @@
   width: 84px;
 }
 .ed-layers {
+  --ed-layer-row-height: 36px;
   list-style: none;
   margin: 0;
   padding: 0;
@@ -791,19 +792,23 @@
   flex-direction: column;
   overflow: auto;
 }
+.ed-layers-compact {
+  max-height: calc(4 * var(--ed-layer-row-height));
+}
 .ed-layer-row {
+  flex: none;
   display: flex;
   align-items: center;
   gap: 6px;
-  height: 28px;
+  height: var(--ed-layer-row-height);
   padding: 0 6px;
   border-radius: 6px;
   font-size: 12px;
 }
 .ed-eye {
   flex: none;
-  width: 22px;
-  height: 22px;
+  width: 36px;
+  height: 36px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1107,7 +1112,7 @@
 }
 .ed-tl-bg {
   width: 72px;
-  height: 22px;
+  height: 36px;
   padding: 0;
   border: 1px solid #404040;
   border-radius: 5px;
@@ -1128,6 +1133,8 @@
   font-size: 12px;
 }
 .ed-tl-title {
+  height: 36px;
+  line-height: 36px;
   font-size: 13px;
   white-space: nowrap;
   overflow: hidden;
@@ -1135,7 +1142,6 @@
 }
 .ed-tl-pick {
   width: 100%;
-  height: 18px;
   padding: 0;
   border: 0;
   background: transparent;
@@ -1165,6 +1171,7 @@
 }
 .ed-tl-playbtn {
   width: 72px;
+  height: 36px;
 }
 .ed-tl-playbtn[aria-pressed='true'] {
   background: #404040;
@@ -1226,14 +1233,28 @@
 .ed-tl-thumb {
   position: relative;
   width: 64px;
-  height: 58px;
+  height: 36px;
+  margin-top: 22px;
   padding: 0;
   border: 0;
   border-radius: 6px;
+  background: transparent;
+  cursor: pointer;
+}
+/* Keep the 58px preview while leaving the center of its button clear of the checkbox. */
+.ed-tl-thumb-picture {
+  position: absolute;
+  inset: -22px 0 0;
+  border-radius: inherit;
   display: flex;
   align-items: center;
   justify-content: center;
-  cursor: pointer;
+  background: #171717;
+  color: #a3a3a3;
+}
+.ed-tl-thumb[aria-pressed='true'] .ed-tl-thumb-picture {
+  background: #404040;
+  color: #ffffff;
 }
 .ed-tl-n {
   position: absolute;
@@ -1242,14 +1263,24 @@
   font-size: 11px;
   font-weight: 700;
 }
-.ed-tl-check {
+.ed-tl-check-target {
   position: absolute;
-  top: 3px;
-  right: 3px;
+  top: 0;
+  right: 4px;
+  width: 36px;
+  height: 36px;
+  padding-top: 3px;
+  display: flex;
+  justify-content: flex-end;
+  align-items: flex-start;
+  cursor: pointer;
+}
+.ed-tl-check {
   width: 15px;
   height: 15px;
   margin: 0;
   accent-color: #ffffff;
+  cursor: inherit;
 }
 .ed-tl-ms {
   height: 22px;

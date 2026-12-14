@@ -211,7 +211,7 @@ export function LayersPanel(props: LayerProps): React.JSX.Element {
         <h2>레이어</h2>
         <span className="dim-text">위가 앞 · 두 번 누르면 이름 바꾸기</span>
       </div>
-      <ul className="ed-layers" style={props.compact ? { maxHeight: 4 * 28 } : undefined}>
+      <ul className={props.compact ? 'ed-layers ed-layers-compact' : 'ed-layers'}>
         {top.map((layer) => {
           const on = layer.id === activeId
           return (
