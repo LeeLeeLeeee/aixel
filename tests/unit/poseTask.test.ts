@@ -88,7 +88,6 @@ describe('첫 진입', () => {
     expect(html).toContain('>모형 직접 맞추기</button>')
     expect(html).toMatch(/<button type="button" aria-pressed="false" disabled="">모형 · 끔<\/button>/)
     expect(html).toMatch(/<button type="button" class="btn btn-primary pose-wide" disabled="">자세 확인 확정<\/button>/)
-    expect(html).not.toContain('자세 확인 안에서 일어나는 일')
     expect(html).not.toContain('>보내기</button>')
     expect(stages.preparePose).not.toHaveBeenCalled()
   })

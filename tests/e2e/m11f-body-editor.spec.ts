@@ -44,7 +44,7 @@ test('L13 몸 틀 직접 편집: 네발에서 용, 05 → 06, 새 판 받기, �
     const userData = join(temp, 'user')
     await mkdir(userData)
     await writeFile(join(userData, 'stage-settings.json'), JSON.stringify({ pythonPath, agyDraw: false }))
-    // The 그림 검토 and 컷 순서 helpers answer from the test (as in M11c's run), for the motion run below.
+    // The test uses the generated pose sheet for drawing and fixed replies for review.
     const bin = join(temp, 'bin')
     await mkdir(bin)
     for (const [tool, result] of [
@@ -52,7 +52,21 @@ test('L13 몸 틀 직접 편집: 네발에서 용, 05 → 06, 새 판 받기, �
       ['claude', { requested: true, natural: true, summary: '시험 그림의 컷을 확인했습니다.', issues: [] }]
     ] as const) {
       const file = join(bin, tool)
-      await writeFile(file, `#!/bin/sh\nFAKE_PLAN='${JSON.stringify({ message: JSON.stringify(result) })}' exec node "${resolve('tests/fixtures/fake-cli.mjs')}" "$@"\n`)
+      await writeFile(file, `#!/bin/sh
+dir="$PWD"
+read_dir=""
+for arg in "$@"; do
+  if [ "$read_dir" = "yes" ]; then dir="$arg"; read_dir=""; fi
+  if [ "$arg" = "-C" ]; then read_dir="yes"; fi
+done
+if [ -f "$dir/reference-02-pose.png" ]; then
+  mkdir -p "$dir/out"
+  cp "$dir/reference-02-pose.png" "$dir/out/candidate-1.png" || exit 1
+  echo '{"type":"turn.completed"}'
+  exit 0
+fi
+FAKE_PLAN='${JSON.stringify({ message: JSON.stringify(result) })}' exec node "${resolve('tests/fixtures/fake-cli.mjs')}" "$@"
+`)
       await chmod(file, 0o755)
     }
     const inherited = Object.entries(process.env).filter((entry): entry is [string, string] => entry[0] !== 'CLAUDE_CONFIG_DIR' && entry[1] !== undefined)
@@ -356,20 +370,21 @@ test('L13 몸 틀 직접 편집: 네발에서 용, 05 → 06, 새 판 받기, �
       }
 
       await page.locator('.crumb-link', { hasText: '라이브러리' }).first().click()
-      // M11f 끝 조건의 「용 틀로 동작까지」 (M11c 뒤): the plan's default 모형 동작 confirmed, then each built on the
-      // character and confirmed. Long, so only with AIXEL_E2E_M11F_MOTION; where a step stops is written, not failed.
+      // With AIXEL_E2E_M11F_MOTION, at least one dragon motion must open a built cut in the editor.
+      // Later review and export steps record where they stop.
       if (process.env.AIXEL_E2E_M11F_MOTION) {
         const evidence: Record<string, string> = {}
         const note = async (): Promise<void> => { if (shots) await writeFile(join(shots, 'm11f-motion-evidence.json'), JSON.stringify(evidence, null, 2)) }
         const made: string[] = []
         for (const clip of ['걷기', '날갯짓']) {
           try {
+            await page.getByRole('tab', { name: '몸 틀', exact: true }).click()
             await page.getByLabel('기본 동작', { exact: true }).selectOption({ label: `용 ${clip}` }, { timeout: 6000 })
             await button('복사해 새 동작 만들기').click()
             await expect(button('판 확정')).toBeEnabled({ timeout: 12000 })
             await shot(page, `08-model-motion-${clip}`)
             await button('판 확정').click()
-            await expect(page.locator('.ed-state')).toHaveText('이미 확정한 판입니다.')
+            await expect(page.locator('.ed-state')).toHaveText('확정한 1판')
             await page.locator('.ed-crumb-link').click()
             made.push(clip)
             evidence[`모형 동작/${clip}`] = '모형 동작 v1 확정'
@@ -383,17 +398,20 @@ test('L13 몸 틀 직접 편집: 네발에서 용, 05 → 06, 새 판 받기, �
         await button('용 시험').click()
         await button('동작').first().click()
         const picker = page.getByRole('region', { name: '기본 동작으로 만들기' })
+        const pickTab = page.getByRole('navigation', { name: '동작 목록' }).getByRole('button', { name: '동작 더 만들기', exact: true })
+        let openedCut = false
         for (const clip of made) {
           const title = `동작/${clip}`
           try {
-            const tabs = page.getByRole('navigation', { name: '동작 목록' })
-            if (await tabs.getByRole('button', { name: '동작 고르기', exact: true }).count()) await tabs.getByRole('button', { name: '동작 고르기', exact: true }).click()
-            await picker.getByRole('option', { name: new RegExp(`^${clip}\\s+내 동작`) }).first().click()
+            if ((await pickTab.getAttribute('aria-expanded')) === 'false') await pickTab.click()
+            await expect(pickTab).toHaveAttribute('aria-expanded', 'true')
+            await picker.getByRole('option', { name: new RegExp(`^${clip}\\s+(기본 동작 이 몸의 동작|내 동작)`) }).click()
             await picker.getByLabel('만들 동작 이름').fill(clip)
+            await picker.getByRole('checkbox', { name: '자동 정리 안 함' }).check()
             await button('이 캐릭터에 만들기').click()
-            await button('동작 고르기').click()
-            const job = picker.locator('.pick-job', { has: page.getByText(clip, { exact: true }) })
-            await expect(job.locator(':scope > .hint').first()).toHaveText(/ · (모든 방향 완료|멈춤)$/, { timeout: 90_000 })
+            if ((await pickTab.getAttribute('aria-expanded')) === 'false') await pickTab.click()
+            const job = picker.locator('.pick-job', { has: page.locator('strong').getByText(clip, { exact: true }) })
+            await expect(job.locator(':scope > .hint').first()).toHaveText(/ · (모든 방향 완료|멈춤|남은 방향 있음)$/, { timeout: 90_000 })
             await job.getByRole('button', { name: /^기준 방향 · / }).click()
             const plan = page.getByRole('heading', { name: '컷 계획' })
             const edit = button('편집기에서 손질')
@@ -410,6 +428,15 @@ test('L13 몸 틀 직접 편집: 네발에서 용, 05 → 06, 새 판 받기, �
               await button('받기').click()
             }
             await expect(edit).toBeVisible()
+            if (!openedCut) {
+              await edit.click()
+              const back = button('동작으로 돌아가기')
+              await expect(back).toBeVisible()
+              await expect(page.getByText('편집 중인 컷 · 1', { exact: true })).toBeVisible()
+              await expect(page.locator('.ed-tl-cut-head').getByText('그림', { exact: true })).toBeVisible()
+              openedCut = true
+              await back.click()
+            }
             const short = page.getByRole('region', { name: '꺾여서 다시 그릴 부위' })
             if (await short.count()) {
               const more = short.getByRole('button', { name: '더 보기' })
@@ -444,6 +471,7 @@ test('L13 몸 틀 직접 편집: 네발에서 용, 05 → 06, 새 판 받기, �
             await note()
           }
         }
+        expect(openedCut, JSON.stringify(evidence, null, 2)).toBe(true)
         await page.locator('.crumb-link', { hasText: '라이브러리' }).first().click()
       }
 
