@@ -47,10 +47,26 @@ test('녹 병정 · 디자인을 다시 골라 손질한 뒤 자세 확인 검�
       if (await reason.count()) await reason.fill('시험 그림의 자세를 확인했습니다.')
       await expect(confirm).toBeEnabled()
       const todos = page.getByRole('region', { name: '할 일', exact: true })
-      const rows = await page.evaluate(({ root, assetId }) => window.aixelStages.characterTodos({ root, assetId }),
+      const readTodos = () => page.evaluate(({ root, assetId }) => window.aixelStages.characterTodos({ root, assetId }),
         { root: f.library.root, assetId: 'b5a4151c-9944-4dde-be3b-ee7cdc84c614' })
-      expect(rows.rows.filter((row) => row.stageId === PARTS && row.group?.key === 'check:recompose')).toEqual([])
+      expect((await readTodos()).rows.filter((row) => row.stageId === PARTS && row.group?.key === 'check:recompose')).toEqual([])
       await expect(todos).not.toContainText('관절 판에서 사용한 손질 기준 그림이 없습니다.')
+
+      await button(page, '모형 다시 맞추기').click()
+      await button(page, '바닥 기준점').press('ArrowRight')
+      await expect(page.locator('.mq-history')).toContainText('바닥 기준점')
+      await button(page, '자세 확인으로 돌아가기').click()
+      const prepareAgain = button(page, '관절과 부위 준비')
+      await expect(prepareAgain).toBeEnabled()
+      await expect(confirm).toHaveCount(0)
+      expect((await readTodos()).rows.map(({ problem }) => problem)).not.toEqual(
+        expect.arrayContaining([expect.stringContaining('손질 기준 그림이 없습니다.')])
+      )
+      await expect(todos).not.toContainText('관절 판에서 사용한 손질 기준 그림이 없습니다.')
+      await prepareAgain.click()
+      await expect(confirm).toBeVisible({ timeout: 90_000 })
+      if (await reason.count()) await reason.fill('시험 그림의 자세를 확인했습니다.')
+      await expect(confirm).toBeEnabled()
       await confirm.click()
       await expect(page.locator('.task-card[aria-current="page"]')).toContainText('확정함 · 1판')
     })

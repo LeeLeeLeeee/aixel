@@ -97,7 +97,7 @@ function errorText(e: unknown): string {
  * conversion 픽셀 손질 starts from; picking one, 다시 요청, and the summary of the picked one. 확정 goes through
  * confirmTask with the preview the person saw, so 픽셀 손질 continues from that very result.
  */
-export function useDesignTask({ root, assetId, stage, task, runs, setMessage, setFailed, reload, busy, setBusy }: {
+export function useDesignTask({ root, assetId, stage, task, runs, setMessage, setFailed, reload, busy, refreshing, setBusy }: {
   root: string
   assetId: string
   stage: StageView
@@ -106,9 +106,11 @@ export function useDesignTask({ root, assetId, stage, task, runs, setMessage, se
   setMessage: (text: string | null) => void
   setFailed: (text: string | null) => void
   reload: () => void
-  busy: boolean
-  setBusy: (busy: boolean) => void
+  busy: boolean | 'sending'
+  refreshing: boolean
+  setBusy: (busy: boolean | 'sending') => void
 }) {
+  const locked = !!busy || refreshing
   const target: StageTarget = { root, assetId, stageId: stage.def.id }
   const candidates = stage.design?.candidates ?? []
   const picked = stage.design?.pickedId ?? null
@@ -210,12 +212,13 @@ export function useDesignTask({ root, assetId, stage, task, runs, setMessage, se
   const runTask = firstRun ? firstTask(stage, form.count) : redoTask(stage, form)
   const worker = workerFor(stage.def, pickedWorker.choice)
   const scope = scopeText(stage, runTask, null, workerLabel(worker))
-  const sendWhy = busy ? '보내는 중입니다…' : going ? '이 일의 실행이 끝난 뒤 요청할 수 있습니다.'
+  const sendWhy = busy === 'sending' ? '보내는 중입니다…' : refreshing ? '작업본을 읽는 중입니다…'
+    : busy ? '작업 중입니다…' : going ? '이 일의 실행이 끝난 뒤 요청할 수 있습니다.'
     : (firstRun ? stage.redoWhy : redoBlock(stage, form, run)) ?? (worker.type === 'cli' ? pickedWorker.why : null)
   const redoCard = useRef<HTMLElement>(null)
   const send = async (): Promise<void> => {
     if (sendWhy) return
-    setBusy(true)
+    setBusy('sending')
     try {
       if (worker.type === 'cli') saveTool(worker.choice.tool, pickedWorker.offerBoth ? pickedWorker.both : undefined)
       const started = await window.aixelRuns.startRun({
@@ -273,7 +276,7 @@ export function useDesignTask({ root, assetId, stage, task, runs, setMessage, se
                 : '픽셀 변환과 같은 설정으로 계산합니다.'}</span>
               <button type="button" className="btn" disabled={!entry || entry.state === 'busy'} onClick={() => ask(c.id, on ? grid.logicalSize : undefined)}>다시 계산</button>
             </div>
-            <button type="button" className={on ? 'btn btn-on-pick' : 'btn'} aria-pressed={on} disabled={busy || going} onClick={() => void choose(c.id)}>
+            <button type="button" className={on ? 'btn btn-on-pick' : 'btn'} aria-pressed={on} disabled={locked || going} onClick={() => void choose(c.id)}>
               {on ? '선택됨 · 다시 누르면 취소' : '이 시안 고르기'}
             </button>
           </section>
@@ -305,7 +308,7 @@ export function useDesignTask({ root, assetId, stage, task, runs, setMessage, se
 
   const buttons = (
     <>
-      <button type="button" className="btn btn-primary" disabled={busy || confirmWhy !== null || !task.confirmHash} title={confirmWhy ?? undefined} onClick={() => void confirm()}>
+      <button type="button" className="btn btn-primary" disabled={locked || confirmWhy !== null || !task.confirmHash} title={confirmWhy ?? undefined} onClick={() => void confirm()}>
         {resume ? '픽셀 작업본 인계 다시 시도' : !pickedCandidate ? '시안을 고른 뒤 확정'
           : stage.state === 'confirmed' ? `시안 ${pickedCandidate.number} 확정함`
             : `시안 ${pickedCandidate.number}${wordRo(String(pickedCandidate.number))} 확정`}

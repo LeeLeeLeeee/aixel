@@ -116,8 +116,8 @@ function TaskView(p: TaskScreenProps & { task: CharacterTaskView; frame: React.R
   // A 확정 that failed: the draft stays, and 「지금 할 일」 says so until the next try.
   const [failed, setFailed] = useState<string | null>(null)
   const [restoreAsked, setRestoreAsked] = useState(false)
-  const [busy, setBusy] = useState(false)
-  const taskBusy = busy || p.refreshing
+  const [busy, setBusy] = useState<boolean | 'sending'>(false)
+  const taskBusy = !!busy || p.refreshing
   const [recordPicture, setRecordPicture] = useState<{ label: string; src: string | null } | null>(null)
   const todos = useCharacterTodos({ root, assetId, current: task.stageIds, runs })
   // 자세 확인 shows its one picture with the views first; its comparison with the 손질 그림 is turned on by hand.
@@ -153,8 +153,8 @@ function TaskView(p: TaskScreenProps & { task: CharacterTaskView; frame: React.R
   }
   const buttons = kind === 'old-version' && viewed !== null ? (restoreAsked ? (
     <>
-      <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void restore(viewed)}>보관하고 {viewed}판에서 다시 시작</button>
-      <button type="button" className="btn" disabled={busy} onClick={() => setRestoreAsked(false)}>그만두기</button>
+      <button type="button" className="btn btn-primary" disabled={!!busy} onClick={() => void restore(viewed)}>보관하고 {viewed}판에서 다시 시작</button>
+      <button type="button" className="btn" disabled={!!busy} onClick={() => setRestoreAsked(false)}>그만두기</button>
     </>
   ) : (
     <>
@@ -251,7 +251,7 @@ function TaskView(p: TaskScreenProps & { task: CharacterTaskView; frame: React.R
       <div className="app task-screen" data-method={view.graph.method} data-stage={p.stageId}>
         {frame}
         <DesignTask root={root} assetId={assetId} stage={representative} task={task} runs={runs} setMessage={setMessage}
-          setFailed={setFailed} reload={p.reload} busy={taskBusy} setBusy={setBusy} head={head} action={action} records={records} side={side} />
+          setFailed={setFailed} reload={p.reload} busy={busy} refreshing={p.refreshing} setBusy={setBusy} head={head} action={action} records={records} side={side} />
       </div>
     )
   }

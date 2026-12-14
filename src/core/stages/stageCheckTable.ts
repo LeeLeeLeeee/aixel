@@ -1,4 +1,4 @@
-import { resolveStageSource } from './taskInputs'
+import { readPoseTouch } from './taskInputs'
 import type { StageCheck } from '../../shared/stages'
 import type { PixelDocument } from '../methods/pixel/document'
 import { decodePng, type Rgba } from '../png'
@@ -72,9 +72,9 @@ const JOINTS_RULE: StageCheckRule = {
 const PARTS_RULE: StageCheckRule = {
   redo: 'recompose',
   async before(ctx, doc, inputs, saved, _own, pose) {
-    const joints = inputs.find(({ stageId }) => stageId === JOINTS)
+    const joints = !pose && inputs.find(({ stageId }) => stageId === JOINTS)
     const touch = joints && (await readPinned(ctx.asset, joints)).inputs.find(({ stageId }) => stageId === TOUCH)
-    const setup = pose ? (await resolveStageSource(ctx.asset, ctx.id, pose)).touch.document
+    const setup = pose ? (await readPoseTouch(ctx.asset, pose).catch(() => null))?.document
       : touch ? (await readPinned(ctx.asset, touch)).document : null
     const picture = setup ? await body(ctx.asset, setup) : null
     const layer = rigLayer(doc)

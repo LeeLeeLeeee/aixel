@@ -5,25 +5,34 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { createLibrary, libraryPaths, openLibrary } from '../../src/core/library'
 
-/** Hold the next IPC reply until the test has checked the UI during the read. */
-export async function pauseIpc(app: ElectronApplication, channel: string, { before = false, error }: { before?: boolean; error?: string } = {}) {
+/** Hold one IPC reply, or all overlapping replies, while the test checks the UI. */
+export async function pauseIpc(app: ElectronApplication, channel: string, { before = false, error, all = false }: {
+  before?: boolean; error?: string; all?: boolean
+} = {}) {
   const release = `test:resume:${channel}`
-  await app.evaluate(({ ipcMain }, { channel, release, before, error }) => {
+  await app.evaluate(({ ipcMain }, { channel, release, before, error, all }) => {
     const handlers = (ipcMain as unknown as { _invokeHandlers: Map<string, (...args: unknown[]) => unknown> })._invokeHandlers
     const original = handlers.get(channel)
     if (!original) throw new Error(`Missing IPC handler: ${channel}`)
-    const hold = () => new Promise<void>((resolve) => ipcMain.once(release, () => resolve()))
-    ipcMain.removeHandler(channel)
-    ipcMain.handle(channel, async (...args) => {
+    const restore = () => {
       ipcMain.removeHandler(channel)
       ipcMain.handle(channel, original)
+    }
+    let pending: Promise<void> | undefined
+    const hold = () => pending ??= new Promise<void>((resolve) => ipcMain.once(release, () => {
+      if (all) restore()
+      resolve()
+    }))
+    ipcMain.removeHandler(channel)
+    ipcMain.handle(channel, async (...args) => {
+      if (!all) restore()
       if (before) await hold()
       const reply = await original(...args)
       if (!before) await hold()
       if (error) throw new Error(error)
       return reply
     })
-  }, { channel, release, before, error })
+  }, { channel, release, before, error, all })
   return {
     wait: () => expect.poll(() => app.evaluate(({ ipcMain }, event) => ipcMain.listenerCount(event), release)).toBe(1),
     resume: () => app.evaluate(({ ipcMain }, event) => { ipcMain.emit(event) }, release)

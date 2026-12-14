@@ -109,7 +109,7 @@ test('R03 · 자세 확인의 부위 단축 단추와 편집기 왕복', async (
       await page.mouse.move(x + width / 2 + step, y + height / 2)
       await page.mouse.up()
       await expect.poll(readJoints).toEqual(before.map((joint) => joint === wrist ? { ...joint, x: wrist.x + 1 } : joint))
-      const reading = await pauseIpc(app, CHARACTER_TASK_IPC.read)
+      const reading = await pauseIpc(app, CHARACTER_TASK_IPC.read, { all: true })
       await button('자세 확인으로 돌아가기').click()
       try {
         await reading.wait()

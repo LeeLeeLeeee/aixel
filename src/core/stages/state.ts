@@ -771,7 +771,8 @@ async function viewUnheld(ctx: StageContext, reading: boolean, poseKeptTouch?: I
   const activeTaskBase = ready && ctx.id === TOUCH ? await readInput(pixelTaskBase(ctx, ready), null) : null
   const poseSource = pose ? await resolveStageSource(ctx.asset, ctx.id, pose).catch(() => null) : null
   const poseWhy = pose && !poseSource ? '자세 확인의 앞 작업본이 바뀌었습니다. 다시 계산해 주세요.' : null
-  const artifacts = subject ? await readInput(stageArtifacts(ctx, subject, origin?.inputs ?? latest?.inputs ?? [], activeTaskBase ?? undefined, poseSource ? pose : undefined), emptyArtifacts) : emptyArtifacts
+  const checkPose = ctx.id === PARTS || poseSource ? pose : undefined
+  const artifacts = subject ? await readInput(stageArtifacts(ctx, subject, origin?.inputs ?? latest?.inputs ?? [], activeTaskBase ?? undefined, checkPose), emptyArtifacts) : emptyArtifacts
   if (picked) artifacts.checks.push({
     id: 'design-png', label: '시안 PNG', level: 'block', ok: true, text: '시안 그림을 읽었습니다.',
     amount: `${picked.width}×${picked.height}`, cells: [], cellCount: 0, frameId: null, candidateId: picked.id, proposalId: null

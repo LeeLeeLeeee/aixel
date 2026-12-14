@@ -11,7 +11,7 @@ import { exists } from '../fsx'
 import { findRigLayer } from '../methods/pixel/rigChanges'
 import { readHold } from '../migrationHold'
 import { documentHash, StageStore, type DraftFile, type InputRef } from '../stage'
-import { stageAsset, stageContextOf } from './character'
+import { PARTS, stageAsset, stageContextOf } from './character'
 import { stageGraph } from './kinds'
 import { pendingHandConflicts } from './modelMotion'
 import { currentRejection, findMotions, modelMotionNotes, readMotionReview, readPoseRejections, readRigMotionChecks, sameSource } from './motions'
@@ -36,8 +36,8 @@ async function stageTodos(asset: AssetHandle, def: StageDef): Promise<CharacterT
   if (confirmed && def.id !== MANNEQUIN_STAGE) return []
   const base = await pixelTaskBase(ctx, draft).catch(() => null)
   const pose = activePoseInputs(ctx.id, draft.origin)
-  const poseSource = pose ? await resolveStageSource(asset, ctx.id, pose).catch(() => null) : null
-  const all = (await stageChecks(ctx, draft.document, draft.origin?.inputs ?? latest?.inputs ?? [], base ?? undefined, poseSource ? pose : undefined)).checks
+  const checkPose = pose && (ctx.id === PARTS || await resolveStageSource(asset, ctx.id, pose).catch(() => null)) ? pose : undefined
+  const all = (await stageChecks(ctx, draft.document, draft.origin?.inputs ?? latest?.inputs ?? [], base ?? undefined, checkPose)).checks
   // M50 리뷰 2: a 모형 confirmed past its leg checks with a reason (`confirmNote`) has nothing left to fix.
   const noted = confirmed ? latest?.confirmNote?.checks ?? [] : []
   const checks = confirmed ? all.filter(({ id }) => (MANNEQUIN_REASON_CHECKS as readonly string[]).includes(id) && !noted.includes(id)) : all
