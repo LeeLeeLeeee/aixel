@@ -415,7 +415,7 @@ FAKE_PLAN='${pose}' exec node "${fake}" "$@"
       if (check === '전체') {
         await picker.getByRole('listbox', { name: '고를 동작' }).getByRole('option', { name: /사람형 뛰기/ }).click()
         await expect(walkTodos).toBeVisible()
-        await page.getByRole('navigation', { name: '동작 목록' }).getByRole('button', { name: /^(단계|일) 화면으로$/ }).click()
+        await page.getByRole('navigation', { name: '동작 목록' }).getByRole('button', { name: '자세 확인으로 돌아가기', exact: true }).click()
         await toStageScreen(page, '부위')
         await page.getByRole('button', { name: '동작', exact: true }).first().click()
         await expect(todos.getByRole('heading', { name: '지어 둔 동작에서 고칠 것' })).toBeVisible()
