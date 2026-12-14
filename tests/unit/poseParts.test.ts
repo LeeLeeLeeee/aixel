@@ -229,6 +229,8 @@ describe('무기 관절과 부위 검토', () => {
     const withDraft = partsCard({ joints: stage('05-joints', { draft: draft('j'), checks: weapon } as unknown as Partial<StageView>) })
     expect(withDraft).toContain('오른 손에 붙음')
     expect(withDraft).toMatch(/<button type="button" class="btn">무기 관절 지우기<\/button>/)
+    expect(withDraft).toContain('지우면 손 끝 복원 · 부위의 픽셀 배치 유지')
+    expect(withDraft).not.toContain('든 물건은 손 부위에 붙음')
     const confirmed = partsCard({ joints: stage('05-joints', { checks: weapon } as unknown as Partial<StageView>) })
     expect(confirmed).toContain('disabled="" title="관절 작업본 필요">무기 관절 지우기</button>')
     expect(confirmed).toContain('관절 작업본 필요')

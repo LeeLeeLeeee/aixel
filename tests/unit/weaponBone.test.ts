@@ -65,8 +65,11 @@ describe('무기 뼈 (W56b)', () => {
 
   it('says what it found in the 무기 row, and has no row for a character without a weapon', async () => {
     const { skeleton } = await hero()
-    expect(weaponCheck(facts({}), addWeaponBone(skeleton, SWORD))).toMatchObject({ id: 'weapon', label: '무기', ok: true, level: 'notice',
-      text: '오른손에 든 물건 40픽셀 · 무기 관절 있음' })
+    const armed = addWeaponBone(skeleton, SWORD)
+    const adjust = '관절 편집기에서 「무기 쥐는 곳」과 「무기 끝」을 끌어 맞추기'
+    expect(weaponCheck(facts({}), armed)).toMatchObject({ id: 'weapon', label: '무기', ok: true, level: 'notice',
+      text: `오른손에 든 물건 40픽셀 · 무기 관절 있음 · ${adjust}` })
+    expect(weaponCheck(facts({ items: [] }), armed)).toMatchObject({ ok: true, text: `오른손 · 무기 관절 있음 · ${adjust}` })
     expect(weaponCheck(facts({ heldArm: 'both' }), skeleton)).toMatchObject({ ok: false,
       text: '오른손에 붙은 그림 40픽셀 · 드는 팔 둘 다 · 무기 관절 없음' })
     expect(weaponCheck(facts({ items: [] }), skeleton)).toMatchObject({ ok: false,

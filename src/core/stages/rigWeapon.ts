@@ -84,8 +84,9 @@ export function weaponCheck(facts: WeaponFacts, skeleton: RigSkeleton): StageChe
     const arm = armHands(skeleton).find(({ hand }) => hand === weapon.parent)?.arm
     const hand = arm ? HAND_WORDS[arm] : '손'
     const item = facts.items.find((found) => found.hand === weapon.parent)
+    const held = item ? `${hand}에 든 물건 ${item.cells}픽셀` : hand
     return {
-      ...rigCheck(WEAPON_CHECK, true, item ? `${hand}에 든 물건 ${item.cells}픽셀 · 무기 관절 있음` : `${hand} · 무기 관절 있음`),
+      ...rigCheck(WEAPON_CHECK, true, `${held} · 무기 관절 있음 · 관절 편집기에서 「무기 쥐는 곳」과 「무기 끝」을 끌어 맞추기`),
       amount: item ? `${item.cells}픽셀` : ''
     }
   }

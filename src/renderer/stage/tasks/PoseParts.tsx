@@ -403,7 +403,7 @@ export function PoseParts(p: {
         {weaponRow ? (
           <>
             <p className="hint">{weaponRow.text}</p>
-            <p className="hint">{weaponRow.ok ? '지우면 손 끝 복원 · 든 물건은 손 부위에 붙음' : '만든 뒤 관절 편집기에서 쥐는 곳과 끝 맞추기'}</p>
+            <p className="hint">{weaponRow.ok ? '지우면 손 끝 복원 · 부위의 픽셀 배치 유지' : '만든 뒤 관절 편집기에서 쥐는 곳과 끝 맞추기'}</p>
             <button type="button" className="btn" disabled={weaponWhy !== null} title={weaponWhy ?? undefined} onClick={() => void setWeapon(!weaponRow.ok)}>{weaponRow.ok ? '무기 관절 지우기' : '무기 관절 만들기'}</button>
           </>
         ) : null}
