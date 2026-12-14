@@ -456,7 +456,7 @@ export function ResultCard({ run, scope, result, error, onReload, keep, onKeep, 
   const acceptText = script ? '받아들이면 스크립트가 만든 그림이 작업본에 들어갑니다.'
     : model ? '받아들이면 AI가 고친 모형 값이 편집 한 번으로 작업본에 들어갑니다. 되돌리기로 한 번에 뺄 수 있고, 버려도 기록은 남습니다.'
     : directionCount !== null ? '받아들이면 이 방향 그림들이 작업본에 들어갑니다. 버려도 기록은 남습니다.'
-    : rigBlocked ? '칸만 받으면 AI의 리그 편집은 넣지 않습니다. 팔레트에 없는 색의 칸도 넣지 않습니다.'
+    : rigBlocked ? '칸만 받으면 AI의 관절과 부위 편집은 넣지 않습니다. 팔레트에 없는 색의 칸도 넣지 않습니다.'
       : finishBlocked ? '칸만 받으면 AI가 정한 마무리 값은 넣지 않습니다.' : '받아들이면 바뀐 칸이 작업본에 들어갑니다. 버려도 기록은 남습니다.'
   return (
     <section className="card">
@@ -523,7 +523,7 @@ export function ResultCard({ run, scope, result, error, onReload, keep, onKeep, 
           </ul>
         </>
       ) : null}
-      {result?.rig ? <p className={rigBlocked ? 'hint hint-warn' : 'hint'}>{model ? '바뀐 값' : '리그'}: {result.rig.summary}{rigBlocked ? ` · ${rigBlocked.split('.')[0]}` : ' · 받아들이면 통째로 들어갑니다'}</p> : null}
+      {result?.rig ? <p className={rigBlocked ? 'hint hint-warn' : 'hint'}>{model ? '바뀐 값' : '관절과 부위'}: {result.rig.summary}{rigBlocked ? ` · ${rigBlocked.split('.')[0]}` : ' · 받아들이면 통째로 들어갑니다'}</p> : null}
       {result?.finish ? <p className={finishBlocked ? 'hint hint-warn' : 'hint'}>마무리 값: {result.finish.text}{finishBlocked ? ` · ${finishBlocked.split('.')[0]}` : ' · 받아들이면 함께 들어갑니다'}</p> : null}
       {!script && result && result.overlaps.length === 0 && directionCount === null && !model ? (
         <p className="hint">겹친 칸 없음{result.mineCount > 0 ? ` · 실행 중에 내가 고친 칸 ${result.mineCount}개는 그대로 남습니다` : ''}</p>

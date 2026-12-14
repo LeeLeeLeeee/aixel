@@ -106,6 +106,9 @@ async function takeBuild(
       await runs.discard(ended.runId)
       return { text: PERSON_STOP }
     }
+    if (ownDrawing && result?.drawnFitWarnings?.length) {
+      return { text: '그림 크기나 잘림을 확인해 주세요. 이 방향을 열어 결과를 비교한 뒤 받아들이거나 버려 주세요.', runId: ended.runId }
+    }
     const taken = result && await runs.accept({ runId: ended.runId, aiHash: result.aiHash, draftHash: result.draftHash, picks: [] })
     if (taken?.ok) return null
     const text = taken?.error ?? readError ?? '실행 결과를 읽지 못했습니다.'

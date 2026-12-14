@@ -222,36 +222,50 @@ def overlap(alpha, pose):
 
 
 def draw_fit(folder):
-    """Cuts the AI's square sheet, scales each cut to its pose picture and places it where the pose picture is."""
+    """Scale the drawn sheet and align its cuts with the pose pictures."""
     spec = json.loads((folder / "motion.json").read_text())
     cuts = spec["cuts"]
     size = spec["size"]
     base = opened(folder / "base.png")
     width, height = base.size
+    base_box = box_of(drop_specks(np.array(base))[..., 3] > 0)
+    base_w, base_h = (base_box[2] - base_box[0], base_box[3] - base_box[1]) if base_box else (0, 0)
+    wide_body = base_w > base_h
     with Image.open(folder / "out" / "candidate-1.png") as candidate:
         if candidate.format != "PNG":
             raise ValueError("칸 배열대로 놓인 PNG 시트를 저장해 주세요.")
         picture = candidate.convert("RGBA")
     xs = [round(i * picture.width / size) for i in range(size + 1)]
     ys = [round(i * picture.height / size) for i in range(size + 1)]
-    cells, poses, ratios = [], [], []
+    cells, poses, ratios, heights = [], [], [], []
     for i, cut in enumerate(cuts):
         crop = solid(np.array(picture.crop((xs[i % size], ys[i // size], xs[i % size + 1], ys[i // size + 1]))))
         pose = np.array(opened(folder / f"pose-{i + 1}.png"))
-        drawn_h, pose_h = figure_height(crop), figure_height(pose)
-        cells.append(crop if drawn_h else None)
+        drawn_box = box_of(drop_specks(crop)[..., 3] > 0)
+        cells.append(crop if drawn_box else None)
         poses.append(pose)
-        ratios.append(drawn_h / pose_h if drawn_h and pose_h else None)
+        if drawn_box is None:
+            ratios.append(None)
+            heights.append(None)
+            continue
+        drawn_h = drawn_box[3] - drawn_box[1]
+        heights.append(drawn_h / base_h if wide_body else None)
+        # A wide body's pose can stretch upward while the body still needs its registered width.
+        if wide_body:
+            ratios.append((drawn_box[2] - drawn_box[0]) / base_w)
+        else:
+            pose_h = figure_height(pose)
+            ratios.append(drawn_h / pose_h if pose_h else None)
     found = [r for r in ratios if r]
     if not found:
         raise ValueError("받은 시트의 모든 칸이 비었습니다.")
     cell_step = (picture.width / size) / max(width, height)
-    step = float(np.median(found)) if len(found) >= 3 else cell_step
+    step = float(np.median(found)) if wide_body or len(found) >= 3 else cell_step
     if step < 1:
         raise ValueError("받은 그림의 캐릭터가 캔버스보다 작습니다.")
     reach = max(4, round(width * 0.1))
     report = []
-    for i, (cut, crop, pose, ratio) in enumerate(zip(cuts, cells, poses, ratios), 1):
+    for i, (cut, crop, pose, ratio, tall_ratio) in enumerate(zip(cuts, cells, poses, ratios, heights), 1):
         if crop is None:
             report.append({"number": i, "drawn": False})
             continue
@@ -271,21 +285,25 @@ def draw_fit(folder):
             continue
         x0 = round((target[0] + target[2]) / 2 - (own[0] + own[2]) / 2)
         y0 = target[3] - own[3]
+        starts_outside = x0 + own[0] < 0 or x0 + own[2] > width or y0 + own[1] < 0 or y0 + own[3] > height
+        # Keep the original overlap ranking for a tall figure when its starting position fits.
+        prefer_inside = wide_body or starts_outside
         grounded = not cut.get("air") and spec.get("ground", "floor") == "floor"
         best = None
         for dy in ([0] if grounded else range(-reach, reach + 1)):
             for dx in range(-reach, reach + 1):
-                frame, _ = placed(reduced, x0 + dx, y0 + dy, width, height)
+                frame, outside = placed(reduced, x0 + dx, y0 + dy, width, height)
                 score = overlap(frame[..., 3] > 0, pose_alpha)
-                key = (score, -(abs(dx) + abs(dy)))
+                key = (-outside if prefer_inside else 0, score, -(abs(dx) + abs(dy)))
                 if best is None or key > best[0]:
                     best = (key, x0 + dx, y0 + dy)
-        (score, _), x, y = best
+        (_, score, _), x, y = best
         frame, cut_cells = placed(reduced, x, y, width, height)
+        row = {"number": i, "drawn": True, "ratio": round(ratio, 3) if ratio is not None else None, "step": round(step, 3),
+               "sizeOff": any(abs(value / step - 1) > 0.2 for value in (ratio, tall_ratio, cell_step) if value is not None),
+               "x": x, "y": y, "overlap": round(score, 3), "clipped": cut_cells, "touches": touches}
         Image.fromarray(frame).save(folder / f"frame-{i}.png")
-        report.append({"number": i, "drawn": True, "ratio": round(ratio, 3), "step": round(step, 3),
-                       "sizeOff": abs(ratio / step - 1) > 0.2 or abs(cell_step / step - 1) > 0.2,
-                       "x": x, "y": y, "overlap": round(score, 3), "clipped": cut_cells, "touches": touches})
+        report.append(row)
     (folder / "import.json").write_text(json.dumps({"step": step, "cellStep": cell_step, "cuts": report}, ensure_ascii=False))
     print(json.dumps({"frames": sum(1 for r in report if r["drawn"])}))
 

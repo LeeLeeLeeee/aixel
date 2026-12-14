@@ -278,7 +278,7 @@ function TaskView(p: TaskScreenProps & { task: CharacterTaskView; frame: React.R
         <PoseTask root={root} assetId={assetId} method={view.graph.method} task={task} view={view} run={run} compare={compare}
           checkMarks={checks.marks} busy={taskBusy} setBusy={setBusy} setMessage={setMessage} setFailed={setFailed} reload={p.reload}
           onEditor={(stageId, method, note, start) => p.onEditor(stageId, method, note, start, true)} onClassic={p.onClassic}
-          onOpenBody={p.onOpenBody}
+          onOpenBody={p.onOpenBody} recheck={{ stageId: checkStage.def.id, ready: checks.recheckReady, run: checks.runCheck }}
           head={head} checks={checks.node} records={records} side={side} action={action} />
       </div>
     )

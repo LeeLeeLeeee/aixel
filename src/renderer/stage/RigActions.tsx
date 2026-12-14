@@ -13,7 +13,7 @@ import { RigQualityCard } from './Cards'
 import type { useCheckSettings } from './CheckSettings'
 import type { StageTraits } from './stageModel'
 import type { StageChecks } from './useStageChecks'
-import { isEnded, workerLabel, workerScope } from './words'
+import { isEnded, runLockWhy, workerLabel, workerScope } from './words'
 
 /**
  * The rig stages' own actions beside the checks: the other model's review (06 부위, 07 방향, 06 자세) or, with it off,
@@ -76,7 +76,7 @@ export function useRigActions({
   const pickedLook = checks.chosen?.check.id.startsWith('look-') && checks.chosen.check.amount !== '지난 결과' ? checks.chosen.check : null
   const partsToDraw = hiddenParts.filter((id) => stage.partIds?.includes(id))
   // Each 06 action keeps one line under it: why it is off, otherwise what it does (the line never comes and goes).
-  const rigBusyWhy = going || waiting ? '이 단계의 실행이 끝난 뒤 할 수 있습니다' : busy ? '처리하는 중입니다…' : null
+  const rigBusyWhy = runLockWhy(going, waiting, '단계') ?? (busy ? '처리하는 중입니다…' : null)
   const poseFinish = stage.kindPanel?.finish?.kind === 'poses' ? stage.kindPanel.finish : null
   const poseLookWhy = rigBusyWhy ?? (!poseFinish || WEAPON_POSES.some((pose) => !poseFinish.poses[pose].grip || !poseFinish.poses[pose].tip)
     ? '네 자세에 잡는 점과 끝점을 모두 찍은 뒤 검토를 요청할 수 있습니다' : null)

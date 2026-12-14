@@ -25,7 +25,7 @@ import {
   ChecksCard, CleanRulesCard, CleanupReviewCard, ConfirmCard, confirmLabel, DesignBatchCard, RedoCard, redoButtonText, ResultCard, RunCard, StartCard, StoppedCard, UpstreamCard, ZoomCard,
   type InputChoice
 } from './Cards'
-import { DirectionStrip, PicturePair, Single, useCleanupColorSpans, type Backdrop, type CompareMode, type Mark } from './Picture'
+import { DirectionStrip, partRunMarks, PicturePair, Single, useCleanupColorSpans, type Backdrop, type CompareMode, type Mark } from './Picture'
 import { KindCard } from './kinds/KindCard'
 import { Candidates, CompareControls, PastRuns, VersionStrip, type CompareWith } from './tasks/TaskPieces'
 import { CharacterTaskScreen, useCharacterTasks } from './tasks/CharacterTaskScreen'
@@ -75,7 +75,7 @@ import { runMergePaints } from './runMerge'
 import { useRunReview } from './useRunReview'
 import { useSendOnce } from './useSendOnce'
 import { usePixelGridPick } from './PixelGridPick'
-import { useStageChecks } from './useStageChecks'
+import { recheckAfterAccept, useStageChecks } from './useStageChecks'
 import { useFinishEditing } from './useFinishEditing'
 import { useRigActions } from './RigActions'
 import { CheckSettingsMenu, confirmOffWords, useCheckSettings } from './CheckSettings'
@@ -712,6 +712,8 @@ export function StageBody(p: BodyProps): React.JSX.Element {
       const message = r.message ?? `실행 ${run.number} 결과를 작업본에 넣었습니다.`
       if (r.stage) p.applyStage({ ok: true, stage: r.stage, message }, stage.def.id)
       else p.setMessage(message)
+      const recheck = r.stage ? recheckAfterAccept(r.stage, traits.parts || traits.directionParts || traits.joints) : null
+      if (recheck) checks.checkSaved(recheck)
       return true
     } finally {
       p.setBusy(false)
@@ -1004,7 +1006,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     }
     if (partRun) {
       // Squares would cover the colours drawn: marked only when a few cells changed, the slider shows the rest.
-      const marks = partRun.cells.length > PART_MARKS ? [] : partRun.cells.map((cell, i) => ({ key: `r${i}`, cell, label: i === 0 ? 'AI가 바꾼 칸' : null, strong: true }))
+      const marks = partRunMarks(partRun.cells, PART_MARKS)
       const leftLabel = `실행 전 · ${partName}만`
       const rightLabel = `AI 결과 · ${partName}만`
       return pair({ before: partRun.before, after: partRun.after, beforeLabel: leftLabel, afterLabel: rightLabel, marks })

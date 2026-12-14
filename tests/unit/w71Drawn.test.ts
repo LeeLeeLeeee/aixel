@@ -12,7 +12,7 @@ import { findRigLayer } from '../../src/core/methods/pixel/rigChanges'
 import { decodePng, encodePng } from '../../src/core/png'
 import { documentHash, type StageStore } from '../../src/core/stage'
 import {
-  celHash, cutStatus, DRAWN_LAYER_ID, drawnAfterDocument, drawnLayer, fillBaseCuts, posePicture, poseHash, readDrawn
+  celHash, cutStatus, DRAWN_LAYER_ID, drawnAfterDocument, drawnLayer, fillBaseCuts, fitNotes, posePicture, poseHash, readDrawn, readDrawnResult
 } from '../../src/core/stages/drawnCuts'
 import { readPick, startPick } from '../../src/core/stages/motionPick'
 import { acceptMotion, completeMotionCli, prepareMotionCli, prepareMotionRun, runHoldMotion } from '../../src/core/stages/motionRuns'
@@ -90,6 +90,22 @@ describe.skipIf(!pythonPath)('W71 새로 그리기 동작', () => {
     }
   }
   const copyPoseSheet = (folder: string) => copyFile(join(folder, 'reference-02-pose.png'), join(folder, 'out', 'candidate-1.png'))
+
+  it('오래된 오프셋이 들어 있어도 캔버스보다 큰 그림은 컷에 넣지 않는다', async () => {
+    const { asset, stageId, stage } = await buildPoses('넘치는 컷')
+    const doc = await draftOf(stage)
+    const id = doc.frames[0].id
+    const run = await drawRun(stageId, stage, { kind: 'stage', drawCuts: { cuts: [id] } })
+    const { width, height } = doc
+    await writeFile(join(run.folder, 'frame-1.png'), encodePng({ width: width + 1, height, data: new Uint8Array((width + 1) * height * 4) }))
+    await writeFile(join(run.folder, 'import.json'), JSON.stringify({ cuts: [{ number: 1, drawn: true, clipped: 1, celAt: [-1, 0] }] }))
+    await expect(readDrawnResult(asset, stage, { cuts: [id], sent: {}, reason: null }, run.folder, run.runId))
+      .rejects.toThrow('1번 칸이 캔버스 크기와 다릅니다.')
+  }, 60_000)
+
+  it('받기 전에 캔버스 밖으로 잘리는 칸 수를 알린다', () => {
+    expect(fitNotes({ number: 1, drawn: true, clipped: 24 })).toEqual(['24칸이 캔버스 밖으로 잘립니다'])
+  })
 
   /** A person paints one cell of a cut's 「그린 컷」 picture. */
   async function paint(stage: StageStore<PixelDocument>, cutId: string) {

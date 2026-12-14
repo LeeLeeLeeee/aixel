@@ -10,7 +10,7 @@ import {
   hiddenLine, HiddenCells, lookText, PartHighlight, partEditorShortcuts, PartRedrawConfirm, PoseParts, posePartList, redrawPartRequest
 } from '../../src/renderer/stage/tasks/PoseParts'
 
-// W74 C3 자세 확인의 부위: 칩과 그림 강조, 고른 부위의 편집기 단축 단추, 이 부위만 다시 받기(A7 계약), 무기 뼈, 부위 검토.
+// W74 C3 자세 확인의 부위: 칩과 그림 강조, 고른 부위의 편집기 단축 단추, 가려진 칸 다시 받기(A7 계약, W75 전 이름 「이 부위만 다시 받기」), 무기 뼈, 부위 검토.
 
 const shown = (element: ReactElement): string => renderToStaticMarkup(element).replaceAll('<!-- -->', '')
 const noop = (): void => {}
@@ -132,12 +132,12 @@ describe('고른 부위와 편집기', () => {
   })
 })
 
-describe('이 부위만 다시 받기', () => {
+describe('가려진 칸 다시 받기', () => {
   const pick = { choice: { tool: 'codex' as const, account: null, model: null, effort: null }, tools: ['claude', 'codex'] as RunTool[], accounts: [], model: '', why: null, ready: true, setTool: noop, change: noop, both: false, offerBoth: false }
 
   it('단추를 눌러도 보내지 않고, 확인 창에서 부위와 AI를 본 뒤 보내기를 누른다', () => {
     const html = partsCard({ picked: 'hand_r' })
-    expect(html).toContain('>이 부위만 다시 받기…</button>')
+    expect(html).toContain('>가려진 칸 다시 받기…</button>')
     expect(html).not.toContain('>보내기</button>')
     expect(startRun).not.toHaveBeenCalled()
     const [hand] = posePartList(parts, rig).filter(({ id }) => id === 'hand_r')
