@@ -5,6 +5,7 @@ import { usualPivot } from '../../shared/partNames'
 import { shapeCopyName } from '../../shared/rig'
 import { TurnRow, type TurnState } from './TurnPreview'
 import { RigHandles } from './RigHandles'
+import { GUIDE_SHAPES, type useGuideTools } from './useRigTools'
 import { OpacityControl } from '../common/OpacityControl'
 import { partColor, partCounts, type RangeMode } from './partRange'
 import { drawButtonsNote, type DrawButton } from './drawnCuts'
@@ -423,4 +424,77 @@ function DrawButtons({ here, left, poseChanged, onDraw }: NonNullable<Props['dra
 function RedrawButton({ button, onDraw, placeholder }: { button: DrawButton; onDraw: (button: DrawButton) => void; placeholder?: boolean }): React.JSX.Element {
   return <button type="button" className="ed-btn-sm" disabled={placeholder || button.why !== null} title={button.why ?? undefined}
     style={placeholder ? { visibility: 'hidden' } : undefined} onClick={() => onDraw(button)}>{button.label}</button>
+}
+
+export function GuidePanel({ guides, locked }: {
+  guides: ReturnType<typeof useGuideTools>
+  locked: boolean
+}): React.JSX.Element {
+  const { selected, shape, choosing, choices } = guides
+  const size = (key: 'thickness' | 'radius' | 'width' | 'height', label: string, value: number) => (
+    <div className="ed-guide-size">
+      <span>{label} {value}픽셀</span>
+      <button type="button" disabled={locked || value <= .5} aria-label={`${label} 줄이기`} onClick={() => guides.size(key, value - .5)}>−</button>
+      <button type="button" disabled={locked} aria-label={`${label} 늘리기`} onClick={() => guides.size(key, value + .5)}>+</button>
+    </div>
+  )
+  return (
+    <section className="ed-side-sec ed-guide-panel" aria-label="울타리">
+      <h2>울타리</h2>
+      <div className="ed-guide-row">
+        <strong>{guides.title}</strong>
+        <button type="button" disabled={locked} aria-expanded={choosing === 'change'} onClick={() => guides.setChoosing(choosing === 'change' ? null : 'change')}>부위 다시 고르기</button>
+      </div>
+      {choosing ? (
+        <div className="ed-guide-scroll" aria-label="울타리 부위">
+          {([['묶음', choices.groups], ['부위 하나', choices.singles]] as const).map(([label, list]) => (
+            <div className="ed-guide-options" role="group" aria-label={label} key={label}>
+              <h3>{label}</h3>
+              {list.map((choice) => {
+                const owner = guides.rows.find(({ group }) => choice.parts.some((part) => group.parts.includes(part)))
+                const current = choice.parts.length === guides.parts.length && choice.parts.every((id) => guides.parts.includes(id))
+                return <div key={choice.id} className="ed-guide-row">
+                  <button type="button" aria-pressed={current} disabled={locked} onClick={() => guides.choose(choice)}>{choice.label}</button>
+                  <span>{current && choosing === 'change' ? '고름' : owner ? `${owner.name} 울타리` : ''}</span>
+                </div>
+              })}
+            </div>
+          ))}
+        </div>
+      ) : null}
+      <div className="ed-guide-buttons" role="group" aria-label="그릴 도형">
+        {Object.entries(GUIDE_SHAPES).map(([id, label]) => (
+          <button key={id} type="button" aria-pressed={guides.kind === id} disabled={locked} onClick={() => guides.setKind(id as keyof typeof GUIDE_SHAPES)}>{label}</button>
+        ))}
+      </div>
+      {selected?.shapes.length ? (
+        <div className="ed-guide-buttons ed-guide-shapes" role="group" aria-label="그린 도형">
+          {selected.shapes.map((item, index) => <button key={index} type="button" disabled={locked} aria-pressed={guides.at === index} onClick={() => guides.selectShape(index)}>{index + 1} · {GUIDE_SHAPES[item.kind]}</button>)}
+        </div>
+      ) : null}
+      {shape ? <>
+        {shape.kind === 'capsule' ? size('thickness', '굵기', shape.thickness) : null}
+        {shape.kind === 'circle' ? size('radius', '반지름', shape.radius) : null}
+        {shape.kind === 'rect' ? <>{size('width', '너비', shape.width)}{size('height', '높이', shape.height)}</> : null}
+        <button type="button" disabled={locked} onClick={guides.deleteShape}>도형 지우기</button>
+      </> : null}
+      <div className="ed-guide-row">
+        <h3>울타리 목록</h3>
+        <button type="button" disabled={locked} aria-expanded={choosing === 'new'} onClick={() => guides.setChoosing(choosing === 'new' ? null : 'new')}>울타리 추가</button>
+      </div>
+      <ul className="ed-guide-scroll ed-guide-list">
+        {guides.rows.map(({ group, name, outside, back, front }) => (
+          <li key={group.id}>
+            <button type="button" disabled={locked} aria-pressed={selected?.id === group.id} onClick={() => guides.selectGroup(group)}>{name} · 도형 {group.shapes.length}</button>
+            <div className="ed-guide-buttons">
+              <button type="button" aria-label={`${name} 뒤로`} disabled={locked || !back} onClick={() => guides.order(group.id, -1)}>뒤로</button>
+              <button type="button" aria-label={`${name} 앞으로`} disabled={locked || !front} onClick={() => guides.order(group.id, 1)}>앞으로</button>
+              {outside.length ? <button type="button" disabled={locked} aria-pressed={guides.outsideId === group.id} onClick={() => guides.selectGroup(group, true)}>관절 밖</button> : null}
+              <button type="button" aria-label={`${name} 울타리 지우기`} disabled={locked} onClick={() => guides.deleteGroup(group)}>지우기</button>
+            </div>
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
 }

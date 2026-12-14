@@ -1,5 +1,7 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import type { EditorAction, EditorRig, EditorRigJoint, EditorRigPart } from '../../shared/editor'
+import { guideSpans, type GuideShape } from '../../shared/partGuides'
+import type { useGuideTools } from './useRigTools'
 import { canvasPoint, POSE_CHANGE_TINT, tintedCanvas } from './Canvas'
 import { cellsCanvas } from './paint'
 import './rigMarks.css'
@@ -231,5 +233,84 @@ export function JointBones(props: { joints: EditorRigJoint[]; drag: { kind: Edit
       </svg>
       {shown && at ? <span className="ed-joint-name" role="status" style={{ left: at.x + 10, top: at.y - 22 }}>{shown.label}</span> : null}
     </div>
+  )
+}
+
+export type GuideHandle = 'from' | 'to' | 'thickness' | 'center' | 'radius' | 'width' | 'height'
+
+export function guideHandles(shape: GuideShape): { id: GuideHandle; point: Point }[] {
+  if (shape.kind === 'circle') return [
+    { id: 'center', point: shape.center },
+    { id: 'radius', point: { x: shape.center.x + shape.radius, y: shape.center.y } }
+  ]
+  if (shape.kind === 'rect') return [
+    { id: 'center', point: shape.center },
+    { id: 'width', point: { x: shape.center.x + shape.width / 2, y: shape.center.y } },
+    { id: 'height', point: { x: shape.center.x, y: shape.center.y + shape.height / 2 } }
+  ]
+  const dx = shape.to.x - shape.from.x, dy = shape.to.y - shape.from.y
+  const span = Math.hypot(dx, dy)
+  const center = { x: (shape.from.x + shape.to.x) / 2, y: (shape.from.y + shape.to.y) / 2 }
+  const radius = shape.thickness / 2
+  return [
+    { id: 'from', point: shape.from },
+    { id: 'to', point: shape.to },
+    { id: 'center', point: center },
+    { id: 'thickness', point: { x: center.x - (span ? dy / span * radius : 0), y: center.y + (span ? dx / span * radius : radius) } }
+  ]
+}
+
+function guidePath(shape: GuideShape): string {
+  if (shape.kind === 'circle') {
+    const { center: { x, y }, radius: r } = shape
+    return `M ${x - r} ${y} a ${r} ${r} 0 1 0 ${2 * r} 0 a ${r} ${r} 0 1 0 ${-2 * r} 0 Z`
+  }
+  if (shape.kind === 'rect') {
+    const { center: { x, y }, width, height } = shape
+    return `M ${x - width / 2} ${y - height / 2} h ${width} v ${height} h ${-width} Z`
+  }
+  const { from, to, thickness } = shape
+  const radius = thickness / 2
+  const dx = to.x - from.x, dy = to.y - from.y
+  const span = Math.hypot(dx, dy)
+  if (!span) return guidePath({ kind: 'circle', center: from, radius })
+  const x = dy / span * radius, y = -dx / span * radius
+  return `M ${from.x + x} ${from.y + y} L ${to.x + x} ${to.y + y} A ${radius} ${radius} 0 0 1 ${to.x - x} ${to.y - y} L ${from.x - x} ${from.y - y} A ${radius} ${radius} 0 0 1 ${from.x + x} ${from.y + y} Z`
+}
+
+export function GuideOverlay({ guides, width, height, zoom, flip }: {
+  guides: ReturnType<typeof useGuideTools>
+  width: number
+  height: number
+  zoom: number
+  flip: boolean
+}): React.JSX.Element {
+  const { rows, selected, preview, shape, outsideId } = guides
+  const handles = preview ?? shape
+  const spans = preview ? guideSpans([preview], width, height) : []
+  const warning = rows.find(({ group }) => group.id === outsideId)
+  const outline = (id: string, shapes: GuideShape[], mode: string) => (
+    <g key={id} className={`ed-guide-line ${mode}`}>
+      {shapes.map((item, i) => {
+        const path = guidePath(item)
+        return <g key={i}><path d={path} vectorEffect="non-scaling-stroke" /><path d={path} vectorEffect="non-scaling-stroke" /></g>
+      })}
+    </g>
+  )
+  return (
+    <svg className="ed-guide-overlay" aria-hidden="true" width={width * zoom} height={height * zoom} viewBox={`-.5 -.5 ${width} ${height}`}>
+      <g transform={flip ? `translate(${width - 1} 0) scale(-1 1)` : undefined}>
+        {rows.filter(({ group }) => group.id !== selected?.id).map(({ group }) => outline(group.id, group.shapes, ''))}
+        {selected ? outline(selected.id, selected.shapes, 'ed-guide-line-selected') : null}
+        {preview ? <>
+          <g className="ed-guide-preview">{spans.map(([y, x0, x1]) => <rect key={`${y}/${x0}`} x={x0 - .5} y={y - .5} width={x1 - x0 + 1} height={1} />)}</g>
+          {outline('preview', [preview], 'ed-guide-line-selected')}
+        </> : null}
+        {handles ? guideHandles(handles).map(({ id, point: { x, y } }) => (
+          <circle key={id} className="ed-guide-handle" cx={x} cy={y} r={(id === 'center' ? 3 : 4) / zoom} vectorEffect="non-scaling-stroke" />
+        )) : null}
+        {warning?.outside.map(({ x, y }, i) => <circle key={i} className="ed-guide-outside" cx={x} cy={y} r={7 / zoom} vectorEffect="non-scaling-stroke" />)}
+      </g>
+    </svg>
   )
 }

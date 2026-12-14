@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises'
 import { basename, extname, join } from 'node:path'
 import { openAsset, type AssetHandle } from '../core/asset'
 import { applyValueChange, isValueChange, type EditChange, type Author } from '../core/edits'
+import { guideChanges } from '../core/methods/pixel/guideEdits'
 import { exists, readJson } from '../core/fsx'
 import { openLibrary, withLibraryScope } from '../core/library'
 import type { MethodContext } from '../core/method'
@@ -12,7 +13,7 @@ import type { Cel, Layer, PixelDocument, RigPartLayer } from '../core/methods/pi
 import { placeDither } from '../core/methods/pixel/ditherMarks'
 import { mannequinLayer } from '../core/methods/pixel/mannequin'
 import { setRamp } from '../core/methods/pixel/docChanges'
-import { cutNumbers, cutsUsingShape, deleteShape, duplicateShape, findRigLayer, moveCells, paintShape, plannedPlacements, rebuildCuts, reorderParts, resetFrameOrder, setJoints, setPartOrder, setPartJoinedPoint, setPartPoint, shapeDeleteBlocker } from '../core/methods/pixel/rigChanges'
+import { assertAppliedRigGuides, rigGuideHash, setupGuideState, cutNumbers, cutsUsingShape, deleteShape, duplicateShape, findRigLayer, moveCells, paintShape, plannedPlacements, rebuildCuts, reorderParts, resetFrameOrder, rigLayerAt, setJoints, setPartOrder, setPartJoinedPoint, setPartPoint, shapeDeleteBlocker } from '../core/methods/pixel/rigChanges'
 import { rigSlotIds } from '../core/methods/pixel/rigFolderIo'
 import { rigDrawOrder } from '../core/methods/pixel/render'
 import { solveSkeleton } from '../core/methods/pixel/rigSolve'
@@ -25,10 +26,11 @@ import type { JsonValue } from '../core/json'
 import { pngUrl } from '../core/stages/pictures'
 import { readPinned, versionRef } from '../core/stages/state'
 import { activePoseInputs, resolvePoseRigInputs } from '../core/stages/taskInputs'
-import { bodyPlanFor } from '../shared/bodyPlan'
+import { assetBodyPlan, bodyPlan, bodyPlanFor } from '../shared/bodyPlan'
 import { bodyPartNames, stageBody } from '../shared/bodyWords'
 import { MANNEQUIN_STAGE, type MannequinFit } from '../shared/mannequin'
-import { RIG_STAGE_LABELS, type RigPose } from '../shared/rig'
+import { guideChoices, type GuideContext, type PartGuideEdit } from '../shared/partGuides'
+import { DIRECTION_SETS, RIG_STAGE_LABELS, type RigPose } from '../shared/rig'
 import { jointLabel, partLabel } from '../core/methods/pixel/rigNames'
 import { addFrame, addTag, changedCuts, cutIndex, cutShapesChanged, deleteFrame, deleteTag, duplicateFrame, editTag, moveFrame, restoreCut, setFrameDuration, tagsOf } from '../core/methods/pixel/frameChanges'
 import { drawOrder, gridFromRgba, layerGrid } from '../core/methods/pixel/grid'
@@ -36,8 +38,8 @@ import { PREVIEW_KINDS, renderFrame } from '../core/methods/pixel/render'
 import { decodePng, encodePng } from '../core/png'
 import { josa } from '../shared/korean'
 import { EFFECT_FRAMES_STAGE, ITEM_POSES_STAGE, KIND_STAGE_LABELS } from '../shared/kinds'
-import { COMMIT_BLOCKED, documentHash, StageStore, type DraftOrigin } from '../core/stage'
-import type { EditorAction, EditorDrawn, EditorFrame, EditorHistoryRow, EditorLayer, EditorRig, EditorRigPart, EditorTag, EditorTurnImage, EditorView } from '../shared/editor'
+import { COMMIT_BLOCKED, documentHash, StageStore, type DraftOrigin, type InputRef, type PoseDraftInputs, type VersionFile } from '../core/stage'
+import type { EditorAction, EditorDrawn, EditorFrame, EditorGuideAction, EditorHistoryRow, EditorLayer, EditorRig, EditorRigPart, EditorTag, EditorTurnImage, EditorView } from '../shared/editor'
 import type { RunView } from '../shared/runs'
 import { LAYER_PAINT_LAYER, LAYER_PAINT_MIN_MS, LAYER_PAINT_MIN_MS_WHY, MASK_PALETTE_WHY, TILE_MOTION_PAINT, parseLayerPaintStage } from '../shared/layered/paint'
 
@@ -169,6 +171,36 @@ const whyOf = (restore: DrawnRestore): string | null => 'why' in restore ? resto
 type Draft = Awaited<ReturnType<StageStore<PixelDocument>['readDraft']>>
 type Latest = Awaited<ReturnType<StageStore<PixelDocument>['latestVersion']>>
 
+async function partsSource(asset: AssetHandle, inputs: InputRef[]) {
+  const pinned = (ref?: InputRef) => ref && readPinned(asset, ref).catch((error: NodeJS.ErrnoException) => {
+    if (error.code !== 'ENOENT') throw error
+    return null
+  })
+  const joints = await pinned(inputs.find(({ stageId }) => stageId === '05-joints'))
+  const model = await pinned([...(joints?.inputs ?? []), ...inputs].find(({ stageId }) => stageId === MANNEQUIN_STAGE))
+  const touch = [...inputs, ...(joints?.inputs ?? []), ...(model?.inputs ?? [])].find(({ stageId }) => stageId === DEFAULT_STAGE)
+  return { touch, model, joints }
+}
+
+async function confirmedPartsOrigin(stage: StageStore<PixelDocument>, latest: VersionFile<PixelDocument>): Promise<DraftOrigin> {
+  const origin: DraftOrigin = { inputs: latest.inputs, startedFrom: versionRef(stage.asset, latest) }
+  const source = await partsSource(stage.asset, latest.inputs)
+  const touch = source.touch ?? findRigLayer(latest.document)?.guides?.touch
+  if (!touch) return origin
+
+  // The part-cut metadata is stored beside the confirmed document by the pose task.
+  const raw = await readJson(join(stage.dir, 'versions', `v${latest.version}.json`)) as Record<string, unknown>
+  const pose: PoseDraftInputs = {
+    touch,
+    drafts: [source.model, source.joints].flatMap((version) => version ? [{ stageId: version.stageId, hash: version.documentHash }] : []),
+    ...(latest.partCut !== undefined && { cut: latest.partCut }),
+    ...(typeof raw.guideRule === 'number' && { guideRule: raw.guideRule }),
+    ...((typeof raw.appliedGuideHash === 'string' || raw.appliedGuideHash === null) && { appliedGuideHash: raw.appliedGuideHash }),
+    ...(typeof raw.baseline === 'string' && { baseline: raw.baseline })
+  }
+  return { ...origin, pose }
+}
+
 /**
  * One open editor: an asset's 04 손질 draft. People's edits are applied on top of whatever the draft is now, so
  * an AI edit elsewhere on the picture does not block them; only edits to the same cells are refused (their
@@ -201,7 +233,7 @@ export class EditorSession {
     if (!(await stage.hasDraft())) {
       const latest = await stage.latestVersion()
       if (!latest) throw new Error('작업본도 확정한 판도 없는 빈 에셋이라 열 그림이 없습니다')
-      const origin = rigStageKind(stageId) === 'joints' ? { inputs: latest.inputs, startedFrom: versionRef(asset, latest) } : undefined
+      const origin = stageId === '06-parts' ? await confirmedPartsOrigin(stage, latest) : rigStageKind(stageId) === 'joints' ? { inputs: latest.inputs, startedFrom: versionRef(asset, latest) } : undefined
       await stage.createDraft(latest.document, 'human', origin)
     }
     const session = new EditorSession(lib.root, asset, stage)
@@ -432,6 +464,45 @@ export class EditorSession {
     return mannequinLayer((await readPinned(this.asset, ref)).document)?.layer.mannequin ?? null
   }
 
+  private async guideContext(doc: PixelDocument, layer: RigPartLayer, origin?: DraftOrigin): Promise<GuideContext | undefined> {
+    if (layer.guides) {
+      const { touch, width, height, bodyPlan, direction } = layer.guides
+      return { touch, width, height, bodyPlan, direction }
+    }
+    const touch = origin?.pose?.touch ?? origin?.inputs.find(({ stageId }) => stageId === DEFAULT_STAGE)
+      ?? (origin && (await partsSource(this.asset, origin.inputs)).touch)
+    if (!touch) return
+    const directionSet = this.asset.meta.directionSet
+    const direction = doc.directions?.base ?? (directionSet ? DIRECTION_SETS[directionSet].bases[0] : 'e')
+    return { touch, width: doc.width, height: doc.height, bodyPlan: assetBodyPlan(this.asset.meta), direction }
+  }
+
+  private async rigGuideView(doc: PixelDocument, layer: RigPartLayer, joints: EditorRig['joints'], origin?: DraftOrigin): Promise<Partial<EditorRig>> {
+    if (this.stage.stageId !== '06-parts') return { guidesEditable: false }
+    const context = await this.guideContext(doc, layer, origin)
+    const plan = context?.bodyPlan
+    const appliedGuideHash = setupGuideState(this.stage.stageId, origin?.pose).appliedGuideHash
+    const editedGuideHash = rigGuideHash(layer)
+    const choices = await withLibraryScope(this.root, async () => plan
+      ? guideChoices(layer, bodyPlan(plan.template, plan.templateVersion))
+      : guideChoices(layer))
+    const guideSlots = rigSlotIds(layer)
+    const slotBones = new Map(layer.skeleton?.slots?.map(({ id, bones }) => [id, bones]))
+    for (const part of layer.parts) slotBones.set(part.id, part.bones ?? [part.joint ?? part.id])
+    const guideJoints = Object.fromEntries(guideSlots.map((id) => {
+      const bones = slotBones.get(id) ?? []
+      // Match the cut check: the slot's pivots, child pivots and IK ends in the setup pose.
+      const points = joints.filter(({ kind, name, from }) => kind !== 'tip' &&
+        ((kind === 'pivot' && bones.includes(name)) || (from !== null && bones.includes(from))))
+      const unique = new Map(points.map(({ x, y }) => [`${x},${y}`, { x, y }]))
+      return [id, [...unique.values()]]
+    }))
+    return {
+      guidesEditable: true, guides: layer.guides, guideChoices: choices, guideContext: context,
+      guideSlots, guideJoints, appliedGuideHash, editedGuideHash, guidesChanged: appliedGuideHash !== editedGuideHash
+    }
+  }
+
   private async rigView(doc: PixelDocument, frameId: string, origin?: DraftOrigin): Promise<EditorRig | null> {
     const partRig = this.partRig()
     const layer = findRigLayer(doc)
@@ -491,6 +562,7 @@ export class EditorSession {
       layerId: layer.id,
       stage: kind,
       partRig: partRig,
+      ...await this.rigGuideView(doc, layer, joints, origin),
       parts,
       owners,
       joints,
@@ -587,7 +659,7 @@ export class EditorSession {
       this.selected = action.frameId
       return
     }
-    return this.applyHuman((doc) => this.changesFor(doc, action))
+    return this.applyHuman((doc, origin) => this.changesFor(doc, action, origin))
   }
 
   async addReference(pngPath: string): Promise<void> {
@@ -598,7 +670,7 @@ export class EditorSession {
     await this.applyHuman(async (doc) => ({ changes: addReferenceLayer(doc, ref, name).changes, reason: `밑바탕 깔기 · ${name}` }))
   }
 
-  private async changesFor(doc: PixelDocument, action: Exclude<EditorAction, { type: 'selectFrame' }>): Promise<Built> {
+  private async changesFor(doc: PixelDocument, action: Exclude<EditorAction, { type: 'selectFrame' }>, origin?: DraftOrigin): Promise<Built> {
     const cut = (id: string): string => `컷 ${cutIndex(doc, id) + 1}`
     const structure = ['addFrame', 'duplicateFrame', 'deleteFrame', 'moveFrame'].includes(action.type)
     if (structure && this.partRig() && findRigLayer(doc) && rigStageKind(this.stage.stageId) === 'motion') throw new Error(RIG_STRUCTURE_WHY)
@@ -609,6 +681,8 @@ export class EditorSession {
     if (paint && action.type === 'setDuration' && action.ms < LAYER_PAINT_MIN_MS) throw new Error(LAYER_PAINT_MIN_MS_WHY)
     switch (action.type) {
       case 'cells': {
+        const rig = this.stage.stageId === '06-parts' ? findRigLayer(doc) : null
+        if (rig) assertAppliedRigGuides(rig, setupGuideState(this.stage.stageId, origin?.pose))
         const frameId = action.frameId ?? this.shownFrame(doc)
         if (action.dither) {
           const layer = doc.layers.find(({ id }) => id === action.layerId)
@@ -685,7 +759,7 @@ export class EditorSession {
         return { changes, addedLayerId: layerId, reason: action.kind === 'fx' ? '이펙트 레이어 추가' : '레이어 추가' }
       }
       default:
-        return this.rigChangesFor(doc, action)
+        return this.rigChangesFor(doc, action, origin)
     }
   }
 
@@ -702,12 +776,15 @@ export class EditorSession {
     return layer
   }
 
-  private async rigChangesFor(doc: PixelDocument, action: Extract<EditorAction, { type: `rig${string}` }>): Promise<Built> {
+  private async rigChangesFor(doc: PixelDocument, action: Extract<EditorAction, { type: `rig${string}` }>, origin?: DraftOrigin): Promise<Built> {
     const layer = this.rigLayerOf(doc)
     const planNames = bodyPartNames(stageBody(this.asset.meta))
     const name = (partId: string): string => planNames?.[partId] ?? layer.parts.find((p) => p.id === partId)?.name ?? partId
     const kind = rigStageKind(this.stage.stageId)
+    const guideState = setupGuideState(this.stage.stageId, origin?.pose)
     switch (action.type) {
+      case 'rigGuide':
+        return this.changeGuide(doc, layer, action, origin)
       case 'rigPoint': {
         const keepDrawn = action.which !== 'pivot' && kind === 'motion' && (await readMotion(this.stage)).plan.rig?.reconstructed === true
         const moved = `(${action.before.x}, ${action.before.y})에서 (${action.after.x}, ${action.after.y})로 옮김`
@@ -733,12 +810,12 @@ export class EditorSession {
         if (action.dither && !layer.visible) throw new Error('보이는 레이어를 먼저 고르세요')
         const shape = layer.shapes.find((s) => s.id === action.shapeId)
         if (action.finish && kind !== 'motion') throw new Error('기준 그림의 외곽선은 손질 단계에서 그려 주세요')
-        const changes = await paintShape(doc, this.ctx, layer.id, action.shapeId, action.cells, { mode: kind === 'parts' ? 'setup' : 'motion', setupFrameId: this.shownFrame(doc), growOutline: action.finish, dither: action.dither })
+        const changes = await paintShape(doc, this.ctx, layer.id, action.shapeId, action.cells, { mode: kind === 'parts' ? 'setup' : 'motion', setupFrameId: this.shownFrame(doc), growOutline: action.finish, dither: action.dither, guideState })
         const nameAndCount = `${name(shape?.partId ?? '')} 모양 ${action.cells.length}칸`
         return { changes, reason: action.dither ? `섞기 · ${name(shape?.partId ?? '')} 모양` : action.finish ? `외곽선 그리기 · ${nameAndCount}` : `${nameAndCount} ${action.cells.every(({ after }) => after === null) ? '지움' : '칠함'}` }
       }
       case 'rigMoveCells':
-        return { changes: await moveCells(doc, this.ctx, layer.id, this.shownFrame(doc), action.to, action.cells), reason: `칸 ${action.cells.length}개를 ${euro(name(action.to))} 옮김` }
+        return { changes: await moveCells(doc, this.ctx, layer.id, this.shownFrame(doc), action.to, action.cells, guideState), reason: `칸 ${action.cells.length}개를 ${euro(name(action.to))} 옮김` }
       case 'rigDuplicateShape': {
         const made = duplicateShape(doc, layer.id, action.shapeId, action.name)
         return { changes: made.changes, reason: `모양 ${action.shapeId} 복제 → ${made.shapeId}` }
@@ -771,20 +848,79 @@ export class EditorSession {
     }
   }
 
+  private async changeGuide(doc: PixelDocument, layer: RigPartLayer, { edit, shape }: EditorGuideAction, origin?: DraftOrigin): Promise<Built> {
+    if (this.stage.stageId !== '06-parts') throw new Error('울타리는 기본 자세에서만 고칠 수 있습니다')
+    if (edit.kind === 'order') {
+      const parts = layer.guides?.groups.find(({ id }) => id === edit.id)?.parts
+      if (!parts) throw new Error('고른 울타리가 없습니다')
+      const slots = rigSlotIds(layer)
+      const members = slots.filter((id) => parts.includes(id))
+      if (!members.length) return { changes: [] }
+      const edge = edit.delta === 1 ? members.at(-1) : members[0]
+      const neighbor = slots[slots.findIndex((id) => id === edge) + edit.delta]
+      if (!neighbor) return { changes: [] }
+      const order = slots.filter((id) => !parts.includes(id))
+      order.splice(order.indexOf(neighbor) + (edit.delta === 1 ? 1 : 0), 0, ...members)
+
+      const ids = layer.parts.map(({ id }) => id)
+      const shown = order.filter((id) => ids.includes(id))
+      let current = doc
+      const changes: EditChange[] = []
+      for (const id of edit.delta === 1 ? members.toReversed() : members) {
+        const before = ids.indexOf(id)
+        const after = shown.indexOf(id)
+        if (before < 0 || before === after) continue
+        const step = setPartOrder(current, layer.id, id, { before, after })
+        ids.splice(before, 1)
+        ids.splice(after, 0, id)
+        current = afterChanges(current, step)
+        changes.push(...step)
+      }
+      const { index, layer: reordered } = rigLayerAt(current, layer.id)
+      const skeletonSlots = reordered.skeleton?.slots
+      if (skeletonSlots && rigSlotIds(reordered).some((id, rank) => id !== order[rank])) {
+        const ranks = new Map(order.map((id, index) => [id, index]))
+        const next = skeletonSlots.toSorted((a, b) => ranks.get(a.id)! - ranks.get(b.id)!)
+        changes.push({ type: 'value', path: ['layers', index, 'skeleton', 'slots'], before: skeletonSlots as unknown as JsonValue, after: next as unknown as JsonValue })
+      }
+      return { changes, reason: edit.delta === 1 ? '울타리 부위를 앞으로' : '울타리 부위를 뒤로' }
+    }
+
+    const edits: PartGuideEdit[] = []
+    if (edit.kind === 'addGroup' || edit.kind === 'setParts') {
+      for (const group of layer.guides?.groups ?? []) {
+        if (group.id === edit.id) continue
+        const parts = group.parts.filter((id) => !edit.parts.includes(id))
+        if (parts.length === group.parts.length) continue
+        edits.push(parts.length ? { kind: 'setParts', id: group.id, parts } : { kind: 'deleteGroup', id: group.id })
+      }
+    }
+    edits.push(edit.kind === 'addGroup' ? { ...edit, context: await this.guideContext(doc, layer, origin) } : edit)
+    if (shape && edit.kind === 'addGroup') edits.push({ kind: 'addShape', id: edit.id, shape })
+    let current = doc
+    const changes = edits.flatMap((step) => {
+      const changes = guideChanges(current, layer.id, step)
+      current = afterChanges(current, changes)
+      return changes
+    })
+    const first = changes[0], last = changes.at(-1)
+    return { changes: first && last ? [{ ...first, after: last.after }] : [], reason: '울타리 고침' }
+  }
+
   /**
    * People's edits are worked out on the draft as it is now and saved against that draft's hash. If another
    * writer saves in between, they are worked out again on the new draft, once: layer and palette changes then
    * point at the right layers and colours. Cell edits carry the `before` the person saw, so cells someone else
    * changed first fail that check and are refused as a conflict.
    */
-  private async applyHuman(build: (doc: PixelDocument) => Promise<Built>): Promise<string | undefined> {
+  private async applyHuman(build: (doc: PixelDocument, origin?: DraftOrigin) => Promise<Built>): Promise<string | undefined> {
     return this.own(this.applyHumanOnce(build))
   }
 
-  private async applyHumanOnce(build: (doc: PixelDocument) => Promise<Built>): Promise<string | undefined> {
+  private async applyHumanOnce(build: (doc: PixelDocument, origin?: DraftOrigin) => Promise<Built>): Promise<string | undefined> {
     for (let attempt = 0; ; attempt++) {
-      const doc = await this.document()
-      const { changes, reason, select, builds, addedLayerId, linked } = await build(doc)
+      const { document: doc, origin } = await this.stage.readDraft()
+      const { changes, reason, select, builds, addedLayerId, linked } = await build(doc, origin)
       if (changes.length === 0) return
       try {
         const bundle = (await this.stage.saveEdit({ author: 'human', reason, baseHash: documentHash(doc), changes, builds, linked }))?.bundle ?? null

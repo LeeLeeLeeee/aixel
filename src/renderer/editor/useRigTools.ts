@@ -1,10 +1,12 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { roundHalfEven } from '../../core/methods/pixel/rigSolve'
 import type { Point } from '../../core/methods/pixel/tools'
 import type { EditorAction, EditorRigJoint, EditorRigPart, EditorView } from '../../shared/editor'
-import { jointIndexAt } from './RigHandles'
+import { cellInGuideSpans, guideSpans, type GuideChoice, type GuideGroup, type GuideShape } from '../../shared/partGuides'
+import { guideHandles, jointIndexAt, type GuideHandle } from './RigHandles'
 import { nextPartAt, partsAt, RANGE_STRENGTH, type RangeMode } from './partRange'
 
-export type RigTool = 'part' | 'anchor' | 'pivot' | 'move' | 'joint'
+export type RigTool = 'part' | 'anchor' | 'pivot' | 'move' | 'joint' | 'guide'
 
 export function useRigTools({ view, zoom, flip, act, setNote, initialPartId, initialJointId }: {
   view: EditorView | null
@@ -48,7 +50,7 @@ export function useRigTools({ view, zoom, flip, act, setNote, initialPartId, ini
     act({ type: 'rigPoint', partId: p.id, which: 'pivot', before: p.pivot, after: p.anchor, join: true })
   }
 
-  const onRigCell = (kind: 'down' | 'move' | 'up', cell: Point, pointer: Point, tool: RigTool): void => {
+  const onRigCell = (kind: 'down' | 'move' | 'up', cell: Point, pointer: Point, tool: Exclude<RigTool, 'guide'>): void => {
     if (!view || !rig) return
     const owner = rig.owners[cell.y * view.width + cell.x] ?? null
     if (tool === 'part') {
@@ -100,5 +102,189 @@ export function useRigTools({ view, zoom, flip, act, setNote, initialPartId, ini
   return {
     rig, part, setPartId, boneId, setBoneId, joined, splitPivot, joinPivot, rangeMode, setRange, rangeStrength, setRangeStrength, pointView, setPointView,
     orderScope, setOrderScope, jointDrag, focusedJointId, onRigCell
+  }
+}
+
+const NO_CHOICES = { singles: [], groups: [] }
+const NO_GUIDES: GuideGroup[] = []
+export const GUIDE_SHAPES = { capsule: '원통', circle: '원', rect: '사각형' } as const
+
+const half = (value: number): number => Math.round(value * 2) / 2
+const length = (value: number): number => Math.max(.5, half(value))
+const shift = (point: Point, delta: Point): Point => ({ x: point.x + delta.x, y: point.y + delta.y })
+const sameParts = (a: string[], b: string[]): boolean => a.length === b.length && a.every((id) => b.includes(id))
+
+function newGuideShape(kind: GuideShape['kind'], start: Point, end: Point): GuideShape {
+  if (kind === 'capsule') return { kind, from: start, to: end, thickness: 5 }
+  if (kind === 'circle') return { kind, center: start, radius: length(Math.hypot(end.x - start.x, end.y - start.y)) }
+  const x = Math.round(start.x), y = Math.round(start.y)
+  const dx = Math.round(end.x) - x, dy = Math.round(end.y) - y
+  return { kind, center: { x: x + dx / 2, y: y + dy / 2 }, width: Math.abs(dx) + 1, height: Math.abs(dy) + 1 }
+}
+
+type GuideDimension = 'thickness' | 'radius' | 'width' | 'height'
+
+function sizeGuide(shape: GuideShape, key: GuideDimension, value: number): GuideShape {
+  return key in shape ? { ...shape, [key]: length(value) } : shape
+}
+
+function dragGuide(shape: GuideShape, handle: GuideHandle, point: Point, delta: Point): GuideShape {
+  if (handle === 'center') return shape.kind === 'capsule'
+    ? { ...shape, from: shift(shape.from, delta), to: shift(shape.to, delta) }
+    : { ...shape, center: shift(shape.center, delta) }
+  if (shape.kind === 'circle') return sizeGuide(shape, 'radius', Math.hypot(point.x - shape.center.x, point.y - shape.center.y))
+  if (shape.kind === 'rect') return handle === 'width' ? sizeGuide(shape, 'width', 2 * Math.abs(point.x - shape.center.x))
+    : sizeGuide(shape, 'height', 2 * Math.abs(point.y - shape.center.y))
+  if (handle === 'from' || handle === 'to') return { ...shape, [handle]: point }
+  const dx = shape.to.x - shape.from.x, dy = shape.to.y - shape.from.y
+  const span = Math.hypot(dx, dy)
+  const x = point.x - (shape.from.x + shape.to.x) / 2
+  const y = point.y - (shape.from.y + shape.to.y) / 2
+  return sizeGuide(shape, 'thickness', 2 * Math.abs(span ? (y * dx - x * dy) / span : y))
+}
+
+type GuideDrag = { id: string; start: Point; shape: GuideShape; index: number; handle: GuideHandle | null }
+
+export function useGuideTools({ view, zoom, flip, enabled, act, partId, groupId }: {
+  view: EditorView | null
+  zoom: number
+  flip: boolean
+  enabled: boolean
+  act: (action: EditorAction, settled?: () => void) => void
+  partId?: string
+  groupId?: string
+}) {
+  const rig = view?.rig
+  const groups = rig?.guides?.groups ?? NO_GUIDES
+  const choices = rig?.guideChoices ?? NO_CHOICES
+  const presets = [...choices.groups, ...choices.singles]
+  const [target, setTarget] = useState<{ id: string; parts?: string[] } | null>(null)
+  const [index, setIndex] = useState<number | null>(null)
+  const [kind, setKind] = useState<GuideShape['kind']>('capsule')
+  const [choosing, setChoosing] = useState<'new' | 'change' | null>(null)
+  const [outsideId, setOutsideId] = useState<string | null>(null)
+  const [preview, setPreview] = useState<GuideShape | null>(null)
+  const [saving, setSaving] = useState(false)
+  const savingRef = useRef(false)
+  const drag = useRef<GuideDrag | null>(null)
+
+  const preset = presets.find(({ id }) => id === groupId)
+  const initial = groups.find(({ id }) => id === groupId)
+    ?? (preset ? groups.find(({ parts }) => sameParts(parts, preset.parts)) : groups.find(({ parts }) => partId && parts.includes(partId)))
+  const preferred = preset ?? choices.singles.find(({ id }) => id === partId)
+  const pickedParts = target?.parts
+  const selected = target ? groups.find(({ id }) => id === target.id)
+    ?? (pickedParts ? groups.find(({ parts }) => sameParts(parts, pickedParts)) : undefined)
+    : initial ?? (preferred ? undefined : groups[0])
+  const parts = selected?.parts ?? pickedParts ?? preferred?.parts ?? presets[0]?.parts ?? []
+  const titleOf = (parts: string[]): string => presets.find((choice) => sameParts(choice.parts, parts))?.label
+    ?? parts.map((id) => rig?.partNames?.[id] ?? rig?.parts.find((part) => part.id === id)?.name ?? id).join(' · ')
+  const at = selected ? Math.min(index ?? selected.shapes.length - 1, selected.shapes.length - 1) : -1
+  const shape = selected?.shapes[at]
+  const cancel = (): boolean => {
+    if (!drag.current) return false
+    drag.current = null
+    setPreview(null)
+    return true
+  }
+  useEffect(() => {
+    drag.current = null
+    setPreview(null)
+  }, [enabled, flip, zoom])
+
+  const apply = (edit: Extract<EditorAction, { type: 'rigGuide' }>['edit'], shape?: GuideShape): void => {
+    if (savingRef.current) return
+    savingRef.current = true
+    setSaving(true)
+    const action: EditorAction = edit.kind === 'order' ? { type: 'rigGuide', edit } : { type: 'rigGuide', edit, shape }
+    act(action, () => {
+      savingRef.current = false
+      setSaving(false)
+    })
+  }
+
+  const choose = (choice: GuideChoice): void => {
+    cancel()
+    setChoosing(null)
+    setOutsideId(null)
+    setIndex(null)
+    if (selected && choosing === 'change') {
+      setTarget({ id: selected.id })
+      if (!sameParts(selected.parts, choice.parts)) apply({ kind: 'setParts', id: selected.id, parts: choice.parts })
+      return
+    }
+    setTarget({ id: choice.id, parts: choice.parts })
+  }
+
+  const selectGroup = (group: GuideGroup, outside = false): void => {
+    cancel()
+    setTarget({ id: group.id })
+    setIndex(null)
+    setChoosing(null)
+    setOutsideId(outside && outsideId !== group.id ? group.id : null)
+  }
+
+  const onCell = (event: 'down' | 'move' | 'up', _cell: Point, raw: Point): void => {
+    if (!enabled || savingRef.current || !view || !parts.length || !rig?.guideContext) return
+    const x = raw.x / zoom - .5
+    const pointer = { x: flip ? view.width - 1 - x : x, y: raw.y / zoom - .5 }
+    const point = { x: half(pointer.x), y: half(pointer.y) }
+    if (event === 'down') {
+      const handle = shape && guideHandles(shape)
+        .map(({ id, point }) => ({ id, distance: Math.hypot(point.x - pointer.x, point.y - pointer.y) * zoom }))
+        .filter(({ distance }) => distance <= 7)
+        .sort((a, b) => a.distance - b.distance)[0]?.id
+      const initial = handle && shape ? shape : newGuideShape(kind, point, point)
+      drag.current = { id: selected?.id ?? crypto.randomUUID(), start: point, shape: initial, index: handle ? at : -1, handle: handle ?? null }
+      setPreview(initial)
+      return
+    }
+    const active = drag.current
+    if (!active) return
+    const delta = { x: point.x - active.start.x, y: point.y - active.start.y }
+    const next = active.handle ? dragGuide(active.shape, active.handle, point, delta) : newGuideShape(active.shape.kind, active.start, point)
+    if (event === 'move') return setPreview(next)
+    cancel()
+    if (active.handle) {
+      if (delta.x === 0 && delta.y === 0) return
+      if (active.handle === 'center') return apply({ kind: 'moveShape', id: active.id, index: active.index, delta })
+      return apply({ kind: 'resizeShape', id: active.id, index: active.index, shape: next })
+    }
+    setTarget({ id: active.id, parts })
+    setIndex(null)
+    if (selected) return apply({ kind: 'addShape', id: active.id, shape: next })
+    return apply({ kind: 'addGroup', id: active.id, parts }, next)
+  }
+
+  const rows = useMemo(() => view && enabled ? groups.map((group) => {
+    const spans = guideSpans(group.shapes, view.width, view.height)
+    const points = group.parts.flatMap((id) => rig?.guideJoints?.[id] ?? [])
+    const outside = points.filter(({ x, y }) => !cellInGuideSpans(spans, roundHalfEven(x), roundHalfEven(y)))
+    const slots = rig?.guideSlots ?? []
+    const ranks = slots.flatMap((id, rank) => group.parts.includes(id) ? [rank] : [])
+    return { group, name: titleOf(group.parts), outside, back: (ranks[0] ?? 0) > 0,
+      front: (ranks.at(-1) ?? slots.length - 1) < slots.length - 1 }
+  }) : [], [view, rig, enabled, choices, groups])
+
+  return {
+    rows, choices, selected, parts, title: titleOf(parts), kind, at, shape, preview, choosing, outsideId,
+    available: !!rig?.guideContext, saving, onCell, cancel, choose, selectGroup, setChoosing,
+    setKind: (kind: GuideShape['kind']) => { cancel(); setKind(kind) },
+    selectShape: (index: number) => { cancel(); setIndex(index) },
+    size: (key: GuideDimension, value: number) => {
+      if (selected && shape) apply({ kind: 'resizeShape', id: selected.id, index: at, shape: sizeGuide(shape, key, value) })
+    },
+    deleteShape: () => {
+      if (selected && shape) apply({ kind: 'deleteShape', id: selected.id, index: at })
+    },
+    deleteGroup: (group: GuideGroup) => {
+      if (selected?.id === group.id) {
+        cancel()
+        setTarget(null)
+        setIndex(null)
+      }
+      apply({ kind: 'deleteGroup', id: group.id })
+    },
+    order: (id: string, delta: -1 | 1) => apply({ kind: 'order', id, delta })
   }
 }

@@ -1,4 +1,4 @@
-import type { EditorStart } from './editorEntry'
+import type { EditorStageReturn, EditorStart } from './editorEntry'
 import { isLayerPaintStage, MASK_PALETTE_WHY, parseLayerPaintStage, TILE_MOTION_PAINT } from '../../shared/layered/paint'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps } from 'react'
 import {
@@ -20,8 +20,8 @@ import {
 import type { EditorAction, EditorLayer, EditorResult, EditorRig, EditorTarget, EditorView } from '../../shared/editor'
 import { DitherPanel } from './DitherDialog'
 import { FinishPanel, type EffectPreview } from './FinishDialog'
-import { RigPanel } from './RigPanel'
-import { JointBones, RigHandles } from './RigHandles'
+import { GuidePanel, RigPanel } from './RigPanel'
+import { GuideOverlay, JointBones, RigHandles } from './RigHandles'
 import { RigLayers } from './RigLayers'
 import { useTurnPreview } from './TurnPreview'
 import icon from '../assets/icon-64.png'
@@ -48,7 +48,7 @@ import { CONFIRM_REASON_LIMIT } from '../../shared/tileKinds'
 import { index as cutIndexOf, playRange, Timeline } from './Timeline'
 import { useAssetRuns, type Crumb } from '../common/TopBar'
 import { isEnded, stageRun, workerLabel } from '../stage/words'
-import { useRigTools, type RigTool } from './useRigTools'
+import { useGuideTools, useRigTools, type RigTool } from './useRigTools'
 import { useAreaSelection } from './useAreaSelection'
 import { layerTarget, partTarget, toShape, type LayerTarget, type PaintTarget } from './paintTarget'
 import './editor.css'
@@ -64,6 +64,7 @@ const RIG_TOOLS: { id: RigTool; label: string; d: string; hint?: string; stages:
   { id: 'joint', label: '관절', d: 'M5 15 L10 10 L15 5 M10 10 m-2 0 a2 2 0 1 0 4 0 a2 2 0 1 0 -4 0', hint: '관절 · 관절 점 가까이를 눌러 새 자리로 끌어 놓음', stages: ['joints'] },
   { id: 'anchor', label: '붙는 점', d: 'M10 3 V17 M3 10 H17 M10 10 m-2.5 0 a2.5 2.5 0 1 0 5 0 a2.5 2.5 0 1 0 -5 0', hint: '붙는 점 · 누른 칸이 고른 부위가 부모에 붙는 자리가 됨, 도는 점을 나누지 않았으면 함께', stages: ['parts'] },
   { id: 'pivot', label: '도는 점', d: 'M4 4 H16 V16 H4 Z M10 7 V13 M7 10 H13', hint: '도는 점 · 누른 칸이 고른 부위가 도는 자리가 됨, 붙는 점과 같은 칸이면 나눠서', stages: ['parts'] },
+  { id: 'guide', label: '울타리', d: 'M4 6 H16 V14 H4 Z M4 4 V16 M16 4 V16 M8 6 V14 M12 6 V14', stages: ['parts'] },
   { id: 'move', label: '칸 옮기기', d: 'M3 3 H8 V8 H3 Z M12 12 H17 V17 H12 Z M8 8 L12 12 M12 9 V12 H9', hint: '칸 옮기기 · 끈 칸을 고른 부위로 넘김, 합친 그림은 그대로', stages: ['parts'] }
 ]
 
@@ -89,6 +90,8 @@ const TOOLS: { id: Tool | 'finish'; label: string; key: string; d: string; hint:
   { id: 'finish', label: '외곽선 그리기', key: TOOL_KEYS.finish, d: 'M4 4 H16 V16 H4 Z M7 7 H13 V13 H7 Z', hint: '외곽선 그리기 · 외곽선, 그늘색, 안티에일리어싱' }
 ]
 
+const GUIDE_LOCK = '울타리 바뀜 · 먼저 다시 잘라 주세요'
+const GUIDE_LOCKED_TOOLS = new Set<Tool | 'finish'>(['pencil', 'eraser', 'fill', 'swap', 'move', 'finish'])
 const POP_HINT = 'P 팔레트, T 도구'
 /** W70b 30번: the wash of the cut before and after under the picture. */
 const ONION_BEFORE = '#ff5a5a'
@@ -131,7 +134,7 @@ export function Editor({
 }: {
   target: EditorTarget
   onBack: () => void
-  onStage: (() => void) | null
+  onStage: ((request?: EditorStageReturn) => void) | null
   /** M37f: a layer picture (`layerpaint-…` stage) was put into the layer; the app goes back to 레이어 편집 with these words. */
   onLayerPainted?: (message: string) => void
   /** 「고른 컷만 다시 요청」: the motion stage screen takes the checked cut IDs. Left out: the button is off with its reason. */
@@ -139,7 +142,7 @@ export function Editor({
   returnLabel?: string
   start?: EditorStart
 }): React.JSX.Element {
-  const { issueCell, frameId, partId: initialPartId, tool: initialTool, showHidden: initialShowHidden } = start ?? {}
+  const { issueCell, frameId, partId: initialPartId, guideGroupId, tool: initialTool, showHidden: initialShowHidden } = start ?? {}
   const [view, setView] = useState<EditorView | null>(null)
   const [openError, setOpenError] = useState<string | null>(null)
   const [note, setNote] = useState<Note | null>(null)
@@ -247,10 +250,12 @@ export function Editor({
     setFxPreview(null)
   }, [])
 
+  const guidesChangedRef = useRef(false)
   const accept = useCallback((result: EditorResult) => {
     if (result.view) {
       if (currentFrameId.current !== result.view.frameId) closeEffects()
       currentFrameId.current = result.view.frameId
+      guidesChangedRef.current = result.view.rig?.guidesChanged === true
       setView(result.view)
       if (result.ok && result.addedLayerId && result.view.layers.some((layer) => layer.id === result.addedLayerId)) {
         setActiveId(result.addedLayerId)
@@ -307,7 +312,9 @@ export function Editor({
       if (!opened) return
       const stage = opened.rig?.stage
       const requested = initialTool === 'pencil' || (stage && RIG_TOOLS.some(({ id, stages }) => id === initialTool && stages.includes(stage)))
-      setTool(requested && initialTool ? initialTool : stage === 'joints' ? 'joint' : stage === 'parts' ? 'part' : 'pencil')
+      const nextTool = requested && initialTool ? initialTool : stage === 'joints' ? 'joint' : stage === 'parts' ? 'part' : 'pencil'
+      setTool(nextTool === 'guide' && !opened.rig?.guidesEditable ? 'part'
+        : opened.rig?.guidesChanged && GUIDE_LOCKED_TOOLS.has(nextTool) ? 'guide' : nextTool)
       // 2판 2-8: a picture of several cuts opens with its timeline out, so the cuts are in sight from the start.
       if (opened.timeline && opened.frames.length > 1) setDrawer((open) => open ?? 'timeline')
       if (!localStorage.getItem(POP_INTRO_KEY)) {
@@ -367,6 +374,22 @@ export function Editor({
   }, [view, activeId, color])
   const { rig, part, setPartId, boneId, setBoneId, joined, splitPivot, joinPivot, rangeMode, setRange, rangeStrength, setRangeStrength, pointView, setPointView,
     orderScope, setOrderScope, jointDrag, focusedJointId, onRigCell } = useRigTools({ view, zoom, flip, act, setNote, initialPartId, initialJointId: initialTool === 'joint' ? initialPartId : undefined })
+  const guidesChanged = rig?.guidesChanged === true
+  const guideTool = tool === 'guide' && rig?.guidesEditable === true
+  const guideEnabled = guideTool && !compare && playAt === null
+  const guides = useGuideTools({ view, zoom, flip, enabled: guideEnabled, act, partId: initialPartId, groupId: guideGroupId })
+  useEffect(() => {
+    if (guidesChanged && GUIDE_LOCKED_TOOLS.has(tool)) setTool('guide')
+    if (guidesChanged) closeEffects()
+  }, [guidesChanged, tool, closeEffects])
+  const returnFromGuides = (recut = false): void => {
+    guides.cancel()
+    void queue.current.then(() => {
+      if (!onStage) return
+      if (!recut) onStage()
+      else if (guidesChangedRef.current) onStage({ recutGuides: true })
+    })
+  }
   const rigLayers = rig?.stage === 'parts' || rig?.stage === 'motion'
   const multipleCuts = !!view && view.frames.length > 1
   const partToolWhy = rig?.parts.length === 0 ? '부위는 부위 단계에서 생깁니다' : null
@@ -523,14 +546,14 @@ export function Editor({
   }, [view, rig, rigHiddenWhy, pointerCell])
   // W70b 부위 범위 보기: the 지금 부위 line, the chosen part brought forward with its rims, or every part in its colour.
   const partRange = useMemo(() => {
-    if (!view || !rig || rigHiddenWhy) return null
+    if (!view || !rig || rigHiddenWhy || guideTool) return null
     return partRangeView({
       rig, chosen: rigActive ? part : null, rigActive, inspected: rig.parts.find((p) => p.id === (hoverPart ?? focusPart)) ?? null,
       cellsOf: (p) => (resultEdits && fxPart === p ? withEdits({ width: view.width, height: view.height, cells: p.cells }, resultEdits).cells : p.cells),
       picture: resultEdits ? compositeCells(view, shown) : composite,
       mode: rangeMode, strength: rangeStrength, hiddenView, paintTool: !RIG_TOOLS.some((t) => t.id === tool)
     })
-  }, [view, rig, part, rigActive, rigHiddenWhy, hiddenView, rangeMode, rangeStrength, tool, hoverPart, focusPart, resultEdits, fxPart, shown, composite])
+  }, [view, rig, part, rigActive, rigHiddenWhy, guideTool, hiddenView, rangeMode, rangeStrength, tool, hoverPart, focusPart, resultEdits, fxPart, shown, composite])
   // W70b 리뷰2 5: the pointer moves only the white rim, and only when the part under it changes; the range above is
   // made again when the parts, the picture or the settings change.
   const pointedId = pointedParts?.[0]?.id ?? null
@@ -618,7 +641,7 @@ export function Editor({
    * when that cut is shown; a part's shape (in this cut) changes when the save comes back.
    */
   const paintCells = (to: PaintTarget, cells: CellEdit[], how: { frameId?: string; reason?: string; dither?: true; finish?: true } = {}): void => {
-    if (!view || addingLayer || cells.length === 0) return
+    if (!view || addingLayer || guidesChanged || cells.length === 0) return
     if (to.kind === 'part') return act({ type: 'rigPaint', shapeId: to.placed.shapeId, finish: how.finish, dither: how.dither, cells: toShape(to.placed, cells) })
     const { layer } = to
     const cut = how.frameId ?? view.frameId
@@ -646,6 +669,9 @@ export function Editor({
   const finishBlocker = finishBlockerOf(paintLayer, paintRig)
 
   const selectTool = (id: Tool | 'finish'): void => {
+    if (guidesChanged && GUIDE_LOCKED_TOOLS.has(id)) return setNote({ text: GUIDE_LOCK, refused: true })
+    if (id === 'guide' && !rig?.guidesEditable) return
+    if (id !== 'guide') guides.cancel()
     if (id === 'part' && partToolWhy) return setNote({ text: partToolWhy, refused: true })
     // W71: a pose tool works on the hidden 자세 그림 (and shows it); every other tool on the 「그린 컷」.
     const onPose = RIG_TOOLS.some((t) => t.id === id)
@@ -684,7 +710,7 @@ export function Editor({
     return { from, edits: replaceColor(g, from, colorSource, selection ?? undefined) }
   })()
   const openDither = (): void => {
-    if (addingLayer || compare || !selection) return
+    if (addingLayer || guidesChanged || compare || !selection) return
     if (paintLayer && !paintLayer.visible) return setNote({ text: '숨겨진 레이어입니다', refused: true })
     const r = region()
     if (!r || !paintLayer) return
@@ -762,6 +788,10 @@ export function Editor({
         return
       }
       if (!e.repeat) stopKey.current = null
+      if (e.key === 'Escape' && guides.cancel()) {
+        e.preventDefault()
+        return
+      }
       const decision = resolveEditorKey({ key: e.key, code: e.code, mod: e.metaKey || e.ctrlKey, shift: e.shiftKey, altKey: e.altKey }, {
         popup: pop?.kind ?? null,
         playing: playAt !== null,
@@ -798,12 +828,12 @@ export function Editor({
         case 'undo': return undo()
         case 'redo': return redo()
         case 'copy': return void copy()
-        case 'paste': return paste(action.inPlace)
-        case 'cut': return cut()
-        case 'flipArea': return flipArea(action.axis)
-        case 'fillArea': return fillArea()
+        case 'paste': return guidesChanged ? undefined : paste(action.inPlace)
+        case 'cut': return guidesChanged ? undefined : cut()
+        case 'flipArea': return guidesChanged ? undefined : flipArea(action.axis)
+        case 'fillArea': return guidesChanged ? undefined : fillArea()
         case 'dither': return openDither()
-        case 'moveArea': return moveBy(flip ? -action.dx : action.dx, action.dy)
+        case 'moveArea': return guidesChanged ? undefined : moveBy(flip ? -action.dx : action.dx, action.dy)
         case 'cancelDrag':
           cancelAreaDrag()
           setLive(null)
@@ -820,8 +850,8 @@ export function Editor({
           }
           return act({ type: 'selectFrame', frameId: next.id })
         }
-        case 'clearArea': return clearArea()
-        case 'clearOutsideArea': return clearOutsideArea()
+        case 'clearArea': return guidesChanged ? undefined : clearArea()
+        case 'clearOutsideArea': return guidesChanged ? undefined : clearOutsideArea()
       }
     }
     window.addEventListener('keydown', onKey)
@@ -943,7 +973,7 @@ export function Editor({
   }
 
   const swapCell = recolorCell('swap')
-  const rigCell = (rigTool: RigTool): CellHandler => (kind, cell, pointer) => {
+  const rigCell = (rigTool: Exclude<RigTool, 'guide'>): CellHandler => (kind, cell, pointer) => {
     if (rigTool === 'part' && partToolWhy) return
     if (!rig) return swapCell(kind, cell, pointer)
     setActiveId(rig.layerId)
@@ -960,7 +990,8 @@ export function Editor({
     anchor: rigCell('anchor'),
     pivot: rigCell('pivot'),
     move: rigCell('move'),
-    joint: rigCell('joint')
+    joint: rigCell('joint'),
+    guide: guides.onCell
   }
 
   const onCell: CellHandler = (kind, cell, pointer) => {
@@ -976,6 +1007,9 @@ export function Editor({
       if (kind === 'down') setNote({ text: `${finishOpen ? '외곽선 그리기' : '두 색 섞기'}를 닫은 뒤 그려 주세요`, refused: true, scope: finishOpen ? 'finish' : 'dither' })
       return
     }
+    if (guidesChanged && GUIDE_LOCKED_TOOLS.has(tool)) return
+    if (guidesChanged && tool === 'select' && kind === 'down' && selection &&
+        cell.x >= selection.x && cell.y >= selection.y && cell.x < selection.x + selection.width && cell.y < selection.y + selection.height) return
     pointerHandlers[tool](kind, cell, pointer)
   }
 
@@ -986,7 +1020,8 @@ export function Editor({
   // W70b 30번: the cut before is washed red and the cut after blue, so the two can be told apart.
   const onionShown = [onion && onionCells ? { cells: onionCells, tint: ONION_BEFORE } : null, onionNext && nextCells ? { cells: nextCells, tint: ONION_AFTER } : null]
     .filter((cut): cut is { cells: (string | null)[]; tint: string } => cut !== null)
-  const rigTools = rig ? RIG_TOOLS.filter((t) => t.stages.includes(rig.stage)) : []
+  const rigTools = rig ? RIG_TOOLS.filter((t) => t.stages.includes(rig.stage) && (t.id !== 'guide' || rig.guidesEditable))
+    .map((t) => t.id === 'move' && rig.guidesEditable ? { ...t, label: '픽셀 옮기기', hint: undefined } : t) : []
   const wash = showUnderlay || played || compare ? null : partRange?.wash ?? null
   const hint = addingLayer ? savingLayer : compare
     ? '전후 비교 중에는 그리지 않습니다'
@@ -1018,7 +1053,7 @@ export function Editor({
     if (!joined(part)) own.push({ ...part.pivot, strong: true, label: '도는 점' })
     return [...others, ...own]
   })()
-  const regionActions: RegionAction[] = [
+  const allRegionActions: RegionAction[] = [
     { id: 'copy', label: '복사', keys: '⌘C', why: null, run: () => void copy() },
     { id: 'cut', label: '잘라내기', keys: '⌘X', why: null, run: cut },
     { id: 'paste', label: '제자리 붙이기', keys: '⌘⇧V', why: hasClip ? null : '복사한 것이 없습니다', run: () => paste(true) },
@@ -1029,6 +1064,7 @@ export function Editor({
     { id: 'fill', label: '색 채우기', keys: '⇧F', why: useUnderlay ? (underlaySource ? null : missingUnderlay) : paintColor ? null : '팔레트에서 색을 고르세요', run: fillArea },
     { id: 'dither', label: '섞기', keys: '⇧D', why: addingLayer ? savingLayer : compare ? '전후 비교를 끄고 섞어 주세요' : paintLayer?.lockedWhy ?? null, run: openDither }
   ]
+  const regionActions = allRegionActions.map((action) => guidesChanged && action.id !== 'copy' ? { ...action, why: GUIDE_LOCK } : action)
   const toggles = [
     { label: '좌우 뒤집어 보기', shortLabel: '좌우 뒤집기', on: flip, set: () => setFlip(!flip) },
     { label: '격자', on: grid, set: () => setGrid(!grid) },
@@ -1070,9 +1106,9 @@ export function Editor({
       aria-pressed={selectedTool === t.id}
       className="ed-tool"
       style={{ background: selectedTool === t.id ? '#262626' : 'transparent', color: selectedTool === t.id ? '#ffffff' : '#a3a3a3' }}
-      disabled={t.id === 'part' && !!partToolWhy}
+      disabled={(t.id === 'part' && !!partToolWhy) || (guidesChanged && GUIDE_LOCKED_TOOLS.has(t.id))}
       aria-label={t.id === 'part' && partToolWhy ? `${t.label} · ${partToolWhy}` : undefined}
-      title={t.id === 'part' ? partToolWhy ?? undefined : undefined}
+      title={t.id === 'part' ? partToolWhy ?? undefined : guidesChanged && GUIDE_LOCKED_TOOLS.has(t.id) ? GUIDE_LOCK : undefined}
       onClick={() => selectTool(t.id)}
     >
       <svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20">
@@ -1114,12 +1150,19 @@ export function Editor({
           <>
             <span className="ed-state">고친 것은 [{putLabel}]를 눌러야 {tilePaint ? '움직임' : '레이어'}에 들어갑니다</span>
             <button type="button" className="ed-commit" disabled={putting} onClick={() => void putLayer()}>{putLabel}</button>
-            <button type="button" className="ed-commit ed-commit-quiet" disabled={putting} onClick={onStage}>넣지 않고 돌아가기</button>
+            <button type="button" className="ed-commit ed-commit-quiet" disabled={putting} onClick={() => onStage()}>넣지 않고 돌아가기</button>
+          </>
+        ) : onStage && rig?.guidesEditable ? (
+          <>
+            <span className="ed-state ed-state-short">{view.stateText}</span>
+            <span className="ed-state ed-guide-state" role="status">{guidesChanged ? '울타리 바뀜' : rig.appliedGuideHash ? '울타리 적용됨' : ''}</span>
+            {guidesChanged ? <button type="button" className="ed-commit" onClick={() => returnFromGuides(true)}>돌아가서 다시 자르기</button> : null}
+            <button type="button" className="ed-commit ed-commit-quiet" onClick={() => returnFromGuides()}>자세 확인으로 돌아가기</button>
           </>
         ) : onStage ? (
           <>
             {runText && touchRun && isEnded(touchRun) ? (
-              <button type="button" className="ed-run-link" onClick={onStage}>
+              <button type="button" className="ed-run-link" onClick={() => onStage()}>
                 {runText}
               </button>
             ) : (
@@ -1133,7 +1176,7 @@ export function Editor({
                 onStarted={(text) => setNote({ text, refused: false })} />
             )}
             <span className="ed-state ed-state-short">{view.stateText}</span>
-            <button type="button" className={fxPanel ? 'ed-commit ed-commit-quiet' : 'ed-commit'} onClick={onStage}>
+            <button type="button" className={fxPanel ? 'ed-commit ed-commit-quiet' : 'ed-commit'} onClick={() => onStage()}>
               {returnLabel}
             </button>
           </>
@@ -1145,12 +1188,12 @@ export function Editor({
                 <span className="ed-state">그림 검토가 {reasonFor}를 냈습니다</span>
                 <input className="ed-reason" aria-label="확정 까닭" placeholder="그대로 확정하는 까닭" maxLength={CONFIRM_REASON_LIMIT}
                   value={reason} onChange={(e) => setReason(e.target.value)} />
-                <button type="button" className="ed-commit" disabled={!reason.trim()} onClick={() => commit(reason)}>까닭 적고 확정</button>
+                <button type="button" className="ed-commit" disabled={!reason.trim() || guidesChanged} onClick={() => commit(reason)}>까닭 적고 확정</button>
               </>
             ) : (
               <>
                 <span className="ed-state">{view.commitWhy ?? view.stateText}</span>
-                <button type="button" className="ed-commit" disabled={view.commitWhy !== null} onClick={() => commit()}>
+                <button type="button" className="ed-commit" disabled={view.commitWhy !== null || guidesChanged} onClick={() => commit()}>
                   판 확정
                 </button>
               </>
@@ -1164,7 +1207,7 @@ export function Editor({
           onClose={() => setShortcutsOpen(false)} />
       ) : null}
       <div className="ed-body">
-        <nav className="ed-tools" aria-label="도구">
+        <nav className={rig?.guidesEditable ? 'ed-tools ed-tools-guides' : 'ed-tools'} aria-label="도구">
           {/* 2판 2-9: on 05 관절 the person came to move joints, so the 관절 tool is the first in the bar. */}
           {rigFirst ? (
             <>
@@ -1183,6 +1226,8 @@ export function Editor({
               aria-label={t.label}
               aria-keyshortcuts={t.key ? t.key.toUpperCase() : undefined}
               style={{ background: selectedTool === t.id ? '#262626' : 'transparent', color: selectedTool === t.id ? '#ffffff' : '#a3a3a3' }}
+              disabled={guidesChanged && GUIDE_LOCKED_TOOLS.has(t.id)}
+              title={guidesChanged && GUIDE_LOCKED_TOOLS.has(t.id) ? GUIDE_LOCK : undefined}
               onClick={() => selectTool(t.id)}
             >
               <svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20">
@@ -1299,7 +1344,7 @@ export function Editor({
                 outlines={showUnderlay || played || compare ? null : rangeOutlines}
                 pointerTag={played ? null : pointedParts?.[0]?.name}
                 partLine={showUnderlay || played ? null : partRange?.line}
-                points={points}
+                points={guideTool ? [] : points}
                 compare={compare}
                 compareOpacity={compareMode === 'overlay' ? compareOpacity : undefined}
                 poseWipeCells={poseWipeCells}
@@ -1325,20 +1370,22 @@ export function Editor({
                 preview={(preview?.mode === 'lit' ? preview.overlay : null) ?? swapPreview}
                 inset={drawer ? drawerH : 0}
                 overlay={played ? null : <>
+                  {guideEnabled ? <GuideOverlay guides={guides} width={view.width} height={view.height} zoom={zoom} flip={flip} /> : null}
                   {rig?.stage === 'joints' && points.length ? <JointBones joints={rig.joints} drag={jointDrag} focusedJointId={focusedJointId} width={view.width} height={view.height} zoom={zoom} flip={flip} /> : null}
                   {/* W70b 37번: the handles show with the part tools only, so a stroke of the pencil is never under them. */}
-                  {rig && (rig.stage === 'parts' || rig.stage === 'motion') && rigActive && part && rigTools.some((t) => t.id === tool) ? <RigHandles
+                  {rig && (rig.stage === 'parts' || rig.stage === 'motion') && rigActive && part && !guideTool && rigTools.some((t) => t.id === tool) ? <RigHandles
                     key={drawnPosePreview ? `${view.frameId}/${part.id}/${boneId ?? ''}` : undefined}
                     rig={rig} part={part} joined={joined(part)} bone={boneId} frameId={view.frameId} width={view.width} height={view.height}
                     zoom={zoom} flip={flip} act={act} drawnTurnOpacity={drawnPosePreview ? poseChangeOpacity : undefined}
                     onNote={(text) => setNote({ text, refused: false })} /> : null}
-                  {selection && !draggingArea && !selecting && !finishOpen && !dither ? <RegionBar sel={selection} zoom={zoom} flip={flip} width={view.width} height={view.height} cells={composite} actions={regionActions} /> : null}
-                  {rig && rigLayers ? <RigLayers parts={rig.parts} width={view.width} height={view.height} zoom={zoom} flip={flip} selected={part?.id ?? null}
+                  {!guideTool && selection && !draggingArea && !selecting && !finishOpen && !dither ? <RegionBar sel={selection} zoom={zoom} flip={flip} width={view.width} height={view.height} cells={composite} actions={regionActions} /> : null}
+                  {!guideTool && rig && rigLayers ? <RigLayers parts={rig.parts} width={view.width} height={view.height} zoom={zoom} flip={flip} selected={part?.id ?? null}
                     blocked={draggingArea || selecting || !!pop || finishOpen || shortcutsOpen}
                     onSelect={(id) => { setPartId(id); setActiveId(rig.layerId) }}
                     onMove={(id, to) => act({ type: 'rigReorder', frameId: view.frameId, partId: id, to, scope: orderScope })} /> : null}
                 </>}
                 onCell={onCell}
+                onCellCancel={guides.cancel}
                 onWheelZoom={(d) => setManualZoom((current) => Math.max(1, Math.min(48, (current ?? zoom) + d)))}
                 onHover={(cell) => {
                   setPasteAt(cell)
@@ -1532,6 +1579,7 @@ export function Editor({
               <p className="dim-text ed-layer-why">{compare ? '전후 비교 중에는 확정한 판과 지금 작업본을 견줍니다' : view.drawn.modelWhy ?? view.drawn.model?.note}</p>
             </section>
           ) : null}
+          {guideTool ? <GuidePanel guides={guides} locked={!guideEnabled || !guides.available || guides.saving} /> : null}
           <LayersPanel
             compact={rig !== null}
             view={view}
@@ -1548,7 +1596,7 @@ export function Editor({
             onAddReference={() => send(() => window.aixelEditor.editorAddReference(target))}
             onDeleteReference={(layer) => act({ type: 'deleteReference', layerId: layer.id })}
           />
-          {rig ? (
+          {rig && !guideTool ? (
             <RigPanel
               rig={rig}
               range={{ mode: rangeMode, setMode: setRange, strength: rangeStrength, setStrength: setRangeStrength }}
@@ -1598,7 +1646,7 @@ export function Editor({
             />
           ) : (
             <ToolPop
-              tools={[...TOOLS, ...rigTools.filter((t) => t.id !== 'part' || !partToolWhy)]}
+              tools={[...TOOLS, ...rigTools].filter((t) => (t.id !== 'part' || !partToolWhy) && (!guidesChanged || !GUIDE_LOCKED_TOOLS.has(t.id)))}
               tool={tool}
               onPick={(id) => {
                 const t = [...TOOLS, ...rigTools].find((x) => x.id === id)
