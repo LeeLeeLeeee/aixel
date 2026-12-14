@@ -3,13 +3,15 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { importPicture } from '../../src/core/importPicture'
-import { createLibrary } from '../../src/core/library'
+import { createLibrary, type Library } from '../../src/core/library'
 import { registerBuiltinMethods } from '../../src/core/methods'
 import { importScene } from '../../src/core/methods/scene/import'
 import { blankImage, encodePng, setPixel } from '../../src/core/png'
 import { StageStore } from '../../src/core/stage'
 import { SCENE_STAGES, type SceneDocument } from '../../src/shared/scene'
 import { openNewAsset } from './newAsset'
+import { toStageScreen } from './stageScreen'
+import { prepareTaskFixture } from './taskFixture'
 
 const FIXTURES = join(__dirname, '..', 'fixtures', 'm9-3d')
 
@@ -331,24 +333,29 @@ test('3D material chips show off-preset GLB values and save the chosen overrides
   }
 })
 
+async function sceneWithPlans(lib: Library) {
+  const asset = await importScene(lib, { file: join(FIXTURES, 'Kenney-character-a.glb'), name: '블록 캐릭터' })
+  const model = (await new StageStore<SceneDocument>(asset, SCENE_STAGES.model).readDraft()).document
+  const camera = new StageStore<SceneDocument>(asset, SCENE_STAGES.camera)
+  const secondStill = { ...model.takes.find((take) => take.kind === 'still')!, id: 'still-again' }
+  const walk = { id: 'walk', kind: 'motion' as const, clip: { modelHash: model.model.blob.hash, clipIndex: 2 }, loop: true,
+    frames: [0, 150, 300].map((takenAtMs) => ({ takenAtMs, durationMs: 120 })) }
+  const slowWalk = { ...walk, id: 'walk-slow', frames: walk.frames.map((frame) => ({ ...frame, durationMs: 180 })) }
+  // 03 v1 draws the model at scale 1, which cuts the head (a margin check that names its cut); v2 keeps the fitted import scale.
+  await camera.createDraft({ ...model, model: { ...model.model, scale: 1 }, takes: [...model.takes, walk] }, 'human')
+  await camera.commitVersion('human')
+  await camera.replaceDraft({ ...model, takes: [...model.takes, secondStill, walk, slowWalk] }, 'human', { inputs: [], startedFrom: null }, await camera.readDraft())
+  await camera.commitVersion('human')
+  return asset
+}
+
 test('3D 04/05 render from the stage screen, play by direction and cut, open a check\'s cut, then feed a pixel 01', async () => {
   registerBuiltinMethods()
   const temp = await mkdtemp(join(tmpdir(), 'aixel-e2e-scene-sets-'))
   const shots = process.env.AIXEL_E2E_SHOTS
   try {
     const lib = await createLibrary(join(temp, 'lib'), '3D 시험')
-    const asset = await importScene(lib, { file: join(FIXTURES, 'Kenney-character-a.glb'), name: '블록 캐릭터' })
-    const model = (await new StageStore<SceneDocument>(asset, SCENE_STAGES.model).readDraft()).document
-    const camera = new StageStore<SceneDocument>(asset, SCENE_STAGES.camera)
-    const secondStill = { ...model.takes.find((take) => take.kind === 'still')!, id: 'still-again' }
-    const walk = { id: 'walk', kind: 'motion' as const, clip: { modelHash: model.model.blob.hash, clipIndex: 2 }, loop: true,
-      frames: [0, 150, 300].map((takenAtMs) => ({ takenAtMs, durationMs: 120 })) }
-    const slowWalk = { ...walk, id: 'walk-slow', frames: walk.frames.map((frame) => ({ ...frame, durationMs: 180 })) }
-    // 03 v1 draws the model at scale 1, which cuts the head (a margin check that names its cut); v2 keeps the fitted import scale.
-    await camera.createDraft({ ...model, model: { ...model.model, scale: 1 }, takes: [...model.takes, walk] }, 'human')
-    await camera.commitVersion('human')
-    await camera.replaceDraft({ ...model, takes: [...model.takes, secondStill, walk, slowWalk] }, 'human', { inputs: [], startedFrom: null }, await camera.readDraft())
-    await camera.commitVersion('human')
+    await sceneWithPlans(lib)
 
     const userData = join(temp, 'electron')
     await mkdir(userData, { recursive: true })
@@ -540,5 +547,84 @@ test('3D 04/05 render from the stage screen, play by direction and cut, open a c
     }
   } finally {
     await rm(temp, { recursive: true, force: true })
+  }
+})
+
+test('W74 X02 · 실제 3D 렌더의 방향·재생 컷과 검사에서 연 그림 일치', async () => {
+  test.setTimeout(120_000)
+  registerBuiltinMethods()
+  const fixture = await prepareTaskFixture('3D 렌더 컷 시험')
+  let app: Awaited<ReturnType<typeof electron.launch>> | undefined
+  try {
+    const asset = await sceneWithPlans(fixture.library)
+    app = await electron.launch(fixture.launch)
+    const page = await app.firstWindow()
+    await page.setViewportSize({ width: 1280, height: 800 })
+    const button = (name: string) => page.getByRole('button', { name, exact: true })
+    const player = page.locator('.scene-player').first()
+    const tag = player.locator('.pic-tag').first()
+    const image = player.locator('.pic img').first()
+    const bar = player.locator('.scene-player-bar')
+    const position = () => bar.evaluate((element) => {
+      const { x, y } = element.getBoundingClientRect()
+      return { x, y }
+    })
+    const render = async (version: number, take?: string) => {
+      await page.getByLabel('입력 판').selectOption({ label: `조명과 카메라 ${version}판` })
+      if (take) await page.getByLabel('계획').selectOption(take)
+      await page.getByLabel('범위').selectOption('all')
+      await page.getByLabel('까닭').fill('렌더 컷 시험')
+      await button('렌더 실행').click()
+      await expect(button('받아들이기')).toBeEnabled({ timeout: 60_000 })
+      await button('받아들이기').click()
+      await expect(tag).toContainText('작업본 ·')
+    }
+    const showCut = async (stage: typeof SCENE_STAGES.render | typeof SCENE_STAGES.motion, direction: string, frame: number) => {
+      const { document } = await new StageStore<SceneDocument>(asset, stage).readDraft()
+      const picture = document.render?.pictureSet.directions.find((row) => row.id === direction)?.frames[frame - 1]
+      if (!picture) throw new Error(`${direction} ${frame}번째 렌더가 없습니다`)
+      const png = await asset.blobs.get(picture.blob)
+      await expect(image).toHaveAttribute('src', `data:image/png;base64,${png.toString('base64')}`)
+      await expect.poll(() => image.evaluate((element: HTMLImageElement) => element.naturalWidth)).toBe(document.render?.pictureSet.canvas.width)
+    }
+
+    await test.step('정지 렌더에서 검사 지적이 가리키는 방향과 컷 열기', async () => {
+      await button('블록 캐릭터').click()
+      await toStageScreen(page, '렌더')
+      await render(1)
+      await page.locator('.checks-folded').getByRole('button', { name: '펼치기' }).first().click()
+      await button('서').click()
+      await page.locator('.check-row').first().click()
+      const check = page.locator('.zoom-text')
+      await expect(check).toContainText('투명 여백')
+      const cut = /^(e|s|n|w) (\d+)번째 컷/.exec(await check.textContent() ?? '')
+      if (!cut) throw new Error('검사 지적이 가리키는 렌더 컷이 없습니다')
+      await expect(tag).toContainText(` ${cut[1]} · 컷 ${cut[2]}/1`)
+      await expect(player.locator('.pic-mark').first()).toBeVisible()
+      await showCut(SCENE_STAGES.render, cut[1], Number(cut[2]))
+    })
+    await test.step('동작 렌더의 방향·컷을 바꾸고 재생해도 조작 위치 유지', async () => {
+      await toStageScreen(page, '동작')
+      await render(2, 'walk')
+      await expect(tag).toContainText('동 e · 컷 1/3 · 120ms')
+      const origin = await position()
+      for (const [name, direction] of [['남', 's'], ['북', 'n'], ['서', 'w']]) {
+        await button(name).click()
+        await expect(tag).toContainText(`${name} ${direction} · 컷 1/3`)
+        await showCut(SCENE_STAGES.motion, direction, 1)
+        expect(await position()).toEqual(origin)
+      }
+      await button('다음 컷').click()
+      await expect(tag).toContainText('서 w · 컷 2/3 · 120ms · 클립 150ms')
+      await showCut(SCENE_STAGES.motion, 'w', 2)
+      await button('재생 끔').click()
+      await expect(tag).toContainText('서 w · 컷 1/3', { timeout: 3_000 })
+      await button('재생 켬').click()
+      await expect(button('재생 끔')).toBeVisible()
+      expect(await position()).toEqual(origin)
+    })
+  } finally {
+    await app?.close()
+    await fixture.dispose()
   }
 })

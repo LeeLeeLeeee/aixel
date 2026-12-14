@@ -13,6 +13,7 @@ import { appendDesignCandidates, confirmStage, createCharacter, pickCandidate } 
 import { pixelDocument } from '../../src/core/stages/pictures'
 import { savePixelHandoff } from '../../src/core/stages/pixelHandoff'
 import { versionRef } from '../../src/core/stages/state'
+import { openTaskSend } from './stageScreen'
 
 // W74 1차 B: 픽셀 손질 on the task screen. The candidates are worked out once, picked one by one or kept, 직접 칠하기
 // opens the 손질 editor and comes back here, a pick over a painted cell asks first (겹친 칸), and 확정 saves the three
@@ -160,10 +161,9 @@ test('W74: 픽셀 손질 · 후보 고르기, 직접 칠하기 왕복, 겹친 �
       await shot(page, '4-confirmed')
       // The painted cell is in the confirmed picture too.
       expect(await cellOf(asset, (await touch.latestVersion())!.document, 6, 6)).toBe(BLUE)
-      // 게임에 보내기 opens the stage screen that sends (1차), with its send controls.
-      await card('게임에 보내기').click()
-      await expect(page.locator('.task-screen')).toHaveCount(0)
-      await expect(button('게임에 보내기')).toBeEnabled()
+      // The send task opens with the confirmed picture selected.
+      await openTaskSend(page)
+      await expect(button('묶음 전체 보내기')).toBeEnabled()
       await shot(page, '4b-send')
     } finally {
       await app.close()

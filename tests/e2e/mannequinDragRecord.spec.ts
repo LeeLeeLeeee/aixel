@@ -19,6 +19,7 @@ import { editWords } from '../../src/shared/mannequinHandles'
 import { angleFrame, cameraFor, parentFrame, posedModel } from '../../src/shared/mannequinModel'
 import { previewFit, type MotionDoc } from '../../src/shared/mannequinMotion'
 import { DRAG_ORBIT, orbitForHandles } from './mannequinOrbit'
+import { toStageScreen } from './stageScreen'
 
 // M23 A pin: what dragging the 3D handles saves in the 모형 editor and the 모형 동작 editor, the selection and warnings,
 // and the 1x and zoomed pixel previews beside it, recorded before the refactor (mannequinDragRecord.json).
@@ -166,7 +167,7 @@ test('3D 손잡이 끌기가 저장하는 값, 안내 글, 픽셀 미리 보기'
 
       // ── 모형 editor ──
       await button('모형 시험').click()
-      await page.locator('.strip-box[title="모형"]').click()
+      await toStageScreen(page, '모형')
       await button('모형 맞추기').click()
       await expect(page.locator('h1')).toHaveText('모형 맞추기')
       const modelRead = async (): Promise<Step> => {
@@ -230,7 +231,7 @@ test('3D 손잡이 끌기가 저장하는 값, 안내 글, 픽셀 미리 보기'
 
       // ── 모형 동작 editor ──
       await button('단계 화면으로').click()
-      await expect(page.locator('.stage-title h1')).toHaveText('모형')
+      await toStageScreen(page, '모형')
       // The motion record used a 900 × 336 3D pane. Pointer distances in pixels depend on that size.
       await page.setViewportSize({ width: 1372, height: 522 })
       await button('라이브러리').click()

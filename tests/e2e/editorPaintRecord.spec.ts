@@ -258,7 +258,7 @@ test('칸 편집이 가는 곳: 보통 레이어, 잠긴 레이어, 리그 부�
       await page.getByRole('button', { name: '동작', exact: true }).click()
       await page.getByRole('button', { name: '팔 걷기', exact: false }).first().click()
       await page.getByRole('button', { name: '편집기에서 손질', exact: true }).click()
-      await expect(page.locator('h1')).toContainText('동작 · 편집기')
+      await expect(page.locator('.ed-title')).toBeVisible()
     }, async (page, at, step) => {
       // The first part (몸통) is chosen when the editor opens.
       await page.keyboard.press('b')

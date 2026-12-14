@@ -2,13 +2,16 @@ import { _electron as electron, expect, test, type Page } from '@playwright/test
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { createLibrary } from '../../src/core/library'
+import type { LayeredDoc } from '../../src/shared/layered/types'
+import { createLibrary, type Library } from '../../src/core/library'
 import { registerBuiltinMethods } from '../../src/core/methods'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
-import { blankImage, encodePng, setPixel } from '../../src/core/png'
+import { blankImage, decodePng, encodePng, pixelAt, setPixel } from '../../src/core/png'
 import { StageStore } from '../../src/core/stage'
 import { createKindAsset } from '../../src/core/stages/kinds'
 import { pixelDocument } from '../../src/core/stages/pictures'
+import { toStageScreen } from './stageScreen'
+import { prepareTaskFixture } from './taskFixture'
 
 // M37f: 레이어 편집의 [직접 그리기]로 빈 물보라 레이어 한 컷을 2D 편집기에서 칠해 [레이어에 넣기] → 레이어 편집 미리
 // 보기에 보임 → 위쪽 줄 [되돌리기]로 빈 레이어로 돌아감.
@@ -30,21 +33,26 @@ async function sprayCells(page: Page): Promise<number> {
   }, SPRAY)
 }
 
+async function waterfall(lib: Library) {
+  const { asset } = await createKindAsset({
+    root: lib.root, name: '바위 폭포', request: '바위 틈 폭포', gameId: null, layered: { template: 'waterfall' },
+    settings: { kind: 'prop', prop: { footprint: { cols: 2, rows: 3 }, tileSize: 32, heightAllowance: 2, shadow: false, view: 'quarter', light: null, exitFrame: false } }
+  })
+  const rock = blankImage(80, 104)
+  for (let y = 20; y < 96; y++) for (let x = 14; x < 66; x++) setPixel(rock, x, y, ROCK)
+  const touch = new StageStore<PixelDocument>(asset, '04-touch')
+  await touch.createDraft(pixelDocument(80, 104, [ROCK, DARK, SPRAY], await asset.blobs.put(encodePng(rock), 'png')), 'human', { inputs: [], startedFrom: null })
+  await touch.commitVersion('human')
+  return asset
+}
+
 test('레이어 편집: [직접 그리기]로 물보라 한 컷을 칠해 넣고 미리 보기에 보인 뒤 [되돌리기]', async () => {
   test.setTimeout(120_000)
   registerBuiltinMethods()
   const temp = await mkdtemp(join(tmpdir(), 'aixel-e2e-m37f-'))
   try {
     const lib = await createLibrary(join(temp, 'lib'), '시험')
-    const { asset } = await createKindAsset({
-      root: lib.root, name: '바위 폭포', request: '바위 틈 폭포', gameId: null, layered: { template: 'waterfall' },
-      settings: { kind: 'prop', prop: { footprint: { cols: 2, rows: 3 }, tileSize: 32, heightAllowance: 2, shadow: false, view: 'quarter', light: null, exitFrame: false } }
-    })
-    const rock = blankImage(80, 104)
-    for (let y = 20; y < 96; y++) for (let x = 14; x < 66; x++) setPixel(rock, x, y, ROCK)
-    const touch = new StageStore<PixelDocument>(asset, '04-touch')
-    await touch.createDraft(pixelDocument(80, 104, [ROCK, DARK, SPRAY], await asset.blobs.put(encodePng(rock), 'png')), 'human', { inputs: [], startedFrom: null })
-    await touch.commitVersion('human')
+    await waterfall(lib)
 
     const app = await electron.launch({ args: ['.', `--user-data-dir=${join(temp, 'user-data')}`], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
     try {
@@ -92,5 +100,89 @@ test('레이어 편집: [직접 그리기]로 물보라 한 컷을 칠해 넣고
     }
   } finally {
     await rm(temp, { recursive: true, force: true })
+  }
+})
+
+test('W74 O03 · 물보라 한 컷 취소, 삽입, 합성, 되돌리기', async () => {
+  registerBuiltinMethods()
+  const fixture = await prepareTaskFixture('물보라 시험')
+  let app: Awaited<ReturnType<typeof electron.launch>> | undefined
+  try {
+    const asset = await waterfall(fixture.library)
+    const store = new StageStore<PixelDocument & { layered: LayeredDoc }>(asset, '04-layers')
+    const savedSpray = async () => (await store.readDraft()).document.layered.layers.find((row) => row.id === 'spray')
+    app = await electron.launch(fixture.launch)
+    const page = await app.firstWindow()
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await page.getByRole('button', { name: '바위 폭포', exact: true }).click()
+    await toStageScreen(page, '레이어 편집')
+    const editor = page.getByTestId('layer-editor')
+    const layer = page.getByTestId('layer-row-spray')
+    const pick = layer.locator('.layer-pick')
+    const selectSpray = async () => {
+      await pick.click()
+      await page.getByRole('tab', { name: '움직임' }).click()
+    }
+    await selectSpray()
+    const empty = editor.getByText('비어 있습니다.', { exact: false })
+    await expect(empty).toBeVisible()
+
+    const draw = async () => {
+      await editor.getByRole('button', { name: '직접 그리기', exact: true }).click()
+      await expect(page.locator('.ed-title')).toContainText('물보라 컷')
+      await page.getByRole('button', { name: SPRAY, exact: true }).click()
+      const zoom = Number.parseInt(await page.locator('.ed-zoom span').innerText(), 10)
+      await page.locator('.ed-hit').click({ position: { x: 2.5 * zoom, y: 2.5 * zoom } })
+    }
+    await draw()
+    await page.getByRole('button', { name: '넣지 않고 돌아가기', exact: true }).click()
+    await selectSpray()
+    await expect(empty).toBeVisible()
+    await expect.poll(() => sprayCells(page)).toBe(0)
+
+    await draw()
+    await page.getByRole('button', { name: '레이어에 넣기', exact: true }).click()
+    await expect(layer).toContainText('1컷')
+    const inserted = (await savedSpray())?.body
+    if (inserted?.kind !== 'frames') throw new Error('저장된 물보라 컷을 읽지 못했습니다')
+    expect(inserted.cuts).toHaveLength(1)
+    expect(pixelAt(decodePng(await asset.blobs.get(inserted.cuts[0].image)), 2, 2)).toBe(SPRAY)
+    await selectSpray()
+    const stop = editor.getByRole('button', { name: '멈춤', exact: true })
+    const play = editor.getByRole('button', { name: '재생', exact: true })
+    await stop.click()
+    await editor.getByRole('button', { name: '검정', exact: true }).click()
+    const rowPosition = async () => {
+      const [row, panel] = await Promise.all([pick.boundingBox(), editor.boundingBox()])
+      if (!row || !panel) throw new Error('레이어 위치를 읽지 못했습니다')
+      return { x: row.x - panel.x, y: row.y - panel.y }
+    }
+    const position = await rowPosition()
+    const solo = layer.getByRole('button', { name: '물보라 혼자 보기' })
+    await solo.click()
+    await expect(page.getByTestId('layer-solo-state')).toHaveText('혼자 보기: 물보라')
+    await expect.poll(() => sprayCells(page)).toBeGreaterThan(0)
+    await solo.click()
+    await expect(solo).toHaveAttribute('aria-pressed', 'false')
+    await layer.getByRole('button', { name: '물보라 숨기기' }).click()
+    await expect(layer.getByRole('button', { name: '물보라 보이기' })).toBeVisible()
+    await expect.poll(savedSpray).toMatchObject({ hidden: true })
+    await editor.getByRole('button', { name: '되돌리기', exact: true }).click()
+    await expect.poll(async () => (await savedSpray())?.hidden).toBeUndefined()
+    await expect(layer.getByRole('button', { name: '물보라 숨기기' })).toBeVisible()
+    await expect.poll(() => sprayCells(page)).toBeGreaterThan(0)
+    await play.click()
+    await expect(stop).toBeVisible()
+    await expect.poll(rowPosition).toEqual(position)
+    await stop.click()
+    await editor.getByRole('button', { name: '되돌리기', exact: true }).click()
+    await selectSpray()
+    await expect(empty).toBeVisible()
+    await expect.poll(savedSpray).toMatchObject({ body: { cuts: [] } })
+    await solo.click()
+    await expect.poll(() => sprayCells(page)).toBe(0)
+  } finally {
+    await app?.close()
+    await fixture.dispose()
   }
 })

@@ -62,29 +62,37 @@ const result: RunResult = {
   cleanedCells: { dots: [{ x: 1, y: 1 }], closed: [{ x: 4, y: 6 }], closedInside: [{ x: 7, y: 9 }] }
 }
 
-function renderStage(decision: 'waiting' | 'accepted'): string {
+function renderStage(outcome: 'waiting' | 'accepted' | 'failed' | 'canceled'): string {
   vi.stubGlobal('localStorage', { getItem: () => null })
-  const waiting = decision === 'waiting'
+  const waiting = outcome === 'waiting'
+  const stopped = outcome === 'failed' || outcome === 'canceled'
+  const step: StageDef = stopped ? { ...def, id: '01-design', label: '디자인', runner: 'ai', candidates: true } : def
+  const stageTarget = { ...target, stageId: step.id }
   const stage: StageView = {
-    assetId: target.assetId, def, state: 'review', blocked: 0, versions: [],
-    draft: waiting ? null : { documentHash: result.draftHash, startedFrom: null, changedCells: 2, preview: result.afterPreview },
+    assetId: target.assetId, def: step, state: stopped ? 'empty' : 'review', blocked: 0, versions: [],
+    draft: outcome === 'accepted' ? { documentHash: result.draftHash, startedFrom: null, changedCells: 2, preview: result.afterPreview } : null,
     upstream: [], design: null, checks: null, proposals: [], activeRunId: waiting ? result.runId : null, confirmWhy: null, redoWhy: null
   }
   const run: RunView = {
-    runId: result.runId, number: 1, target, task: { kind: 'stage' }, worker: { type: 'app', job: 'script', name: '정리' },
-    state: 'done', decision, stopping: false, ahead: null, queuedAt: '', startedAt: null, endedAt: null,
+    runId: result.runId, number: 1, target: stageTarget, task: { kind: 'stage' },
+    worker: stopped ? { type: 'cli', choice: { tool: 'codex', account: null, model: null, effort: null } } : { type: 'app', job: 'script', name: '정리' },
+    state: stopped ? outcome : 'done', decision: stopped ? null : outcome, stopping: false, ahead: null, queuedAt: '', startedAt: null, endedAt: null,
     progress: { done: null, total: null, lastLine: '', lastLineAt: null }, message: null, failure: null,
     cancelReason: null, baseHash: null, refused: [], lateResultRefused: false
   }
   const noop = () => {}
   const body = createElement(StageBody, {
-    ...target, assetName: '소품', note: null, graph: { kind: 'prop', method: 'pixel', stages: [def] },
-    stage, stages: [stage], labels: new Map([[def.id, def.label]]), runs: [run], message: null, busy: false,
+    ...stageTarget, assetName: '소품', note: null, graph: { kind: 'prop', method: 'pixel', stages: [step] },
+    stage, stages: [stage], labels: new Map([[step.id, step.label]]), runs: [run], message: null, busy: false,
     onTodo: noop, onLibrary: noop, onCreateFromRender: noop, onStage: noop, onEditor: noop, onMotions: noop,
     onOpenBody: noop, onGraphChanged: noop, setMessage: noop, setBusy: noop, applyStage: noop
   })
   return renderToStaticMarkup(createElement(StageSettingsProvider, { children: body }))
 }
+
+it.each(['failed', 'canceled'] as const)('첫 디자인 실행이 %s이면 단계 띠와 제목이 둘 다 막힘을 표시한다', (outcome) => {
+  expect(renderStage(outcome).match(/<span class="chip chip-blocked">막힘<\/span>/g) ?? []).toHaveLength(2)
+})
 
 afterEach(() => {
   review.result = null

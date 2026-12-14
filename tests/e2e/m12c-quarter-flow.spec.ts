@@ -14,6 +14,7 @@ import { createCharacter } from '../../src/core/stages'
 import { exportStageOf } from '../../src/core/stages/kinds'
 import { pixelDocument } from '../../src/core/stages/pictures'
 import { MANNEQUIN_STAGE, numberText, type MannequinFit } from '../../src/shared/mannequin'
+import { toStageScreen } from './stageScreen'
 
 /** A figure standing on x 26..37 holding a book out to its right: the feet are under x 32, the painted box's middle is 39. */
 async function bookHolder(lib: Library): Promise<string> {
@@ -65,7 +66,7 @@ test('M12c 부위 리그 없는 쿼터뷰 캐릭터: 몸 구조 고르기, 04에
 
       // 몸 구조 고르기: the 04 of a character without a part rig asks for the 모형's body.
       await button(name).click()
-      await page.locator('.strip-box[title="손질"]').click()
+      await toStageScreen(page, '손질')
       const body = page.getByLabel('모형 몸 틀')
       await expect(body).toBeEnabled()
       await expect(body).toHaveValue(/^humanoid@/)

@@ -18,7 +18,7 @@ import { app, dialog, ipcMain, type WebContents } from 'electron'
 import { exists, readJson, writeJsonAtomic } from '../core/fsx'
 import { openAsset } from '../core/asset'
 import { documentHash, StageStore } from '../core/stage'
-import { assetOutput } from '../core/stages/assetInputs'
+import { assetOutput, readAssetInputs } from '../core/stages/assetInputs'
 import { importPictureSet } from '../core/methods/pictureSet/import'
 import { libraryPaths, listAssetIds, listProfiles, openLibrary } from '../core/library'
 import { probePixelGrid } from '../core/stages/runs'
@@ -272,6 +272,11 @@ export function registerStageIpc(): void {
     return stage
   }, undefined, openStageReadOnly))
   ipcMain.handle(CHARACTER_TASK_IPC.read, (event, target: AssetTarget) => taskResult(target, async () => {
+    const asset = await stageAsset(target)
+    if (asset.meta.kind === 'character' && asset.meta.method === 'pixel' &&
+        (await readAssetInputs(asset)).some(({ slot }) => slot === 'design')) {
+      await openStage({ ...target, stageId: DESIGN })
+    }
     const view = await readCharacterTasks(target)
     if (view.stages.length) observeAsset(event.sender, target)
     return view

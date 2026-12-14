@@ -168,6 +168,7 @@ export function createRunResults<P extends PreparedRun, S extends ScriptResult, 
     const mineDraft = (await stage.hasDraft()) ? await stage.readDraft() : null
     const empty: RunResult = {
       runId,
+      ...(frameId && { frameId }),
       canTakeUnderlay: view.decision === 'waiting' && canTakeUnderlay(l.record) &&
         (mineDraft?.document.layers?.some((layer) => layer.kind === 'pixel' || layer.kind === 'rig-part') ?? false),
       aiHash: '',

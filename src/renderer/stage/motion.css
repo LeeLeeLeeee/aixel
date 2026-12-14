@@ -11,6 +11,9 @@
 .motion-tab-row { flex-wrap: nowrap; overflow-x: auto; }
 .motion-directions { min-block-size: 36px; }
 .motion-redraw-confirm { display: grid; gap: 8px; }
+.motion-redraw-status { block-size: 4lh; overflow: auto; }
+.motion-redraw-count { display: inline-block; min-inline-size: 2ch; text-align: end; font-variant-numeric: tabular-nums; }
+.motion-redraw-retry[data-empty] { visibility: hidden; }
 .motion-card .motion-redraw-cuts { grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr)); }
 .motion-redraw-cuts legend { margin-bottom: 6px; }
 .motion-rebuild > summary { cursor: pointer; }
