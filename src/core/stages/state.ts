@@ -50,7 +50,7 @@ import { renderPixelLayers } from '../methods/pixel/render'
 import { MANNEQUIN_STAGE, modelView } from '../../shared/mannequin'
 import { assetBodyPlan, isBuiltInBodyPlan } from '../../shared/bodyPlan'
 import { bodyPartNames, limbWords, stageBody } from '../../shared/bodyWords'
-import { MANNEQUIN_CHECK_LABELS, MANNEQUIN_REASON_CHECKS, drawPoseFit, guidePng, mannequinChecks, mannequinLayer, modelEditReason } from '../methods/pixel/mannequin'
+import { MANNEQUIN_REASON_CHECKS, mannequinCheckLabel, drawPoseFit, guidePng, mannequinChecks, mannequinLayer, modelEditReason } from '../methods/pixel/mannequin'
 import { blockingChecks, staleChecks } from './recheck'
 import { holdWhy, readHold, refuseHeld } from '../migrationHold'
 import { readCharacterElevation, saveCharacterElevation } from '../library'
@@ -558,7 +558,11 @@ const isRigStage = (stageId: string): boolean => stageId === JOINTS || stageId =
  * → 「부위 구분」); the 사람형 and 네발 틀 keep their words.
  */
 function bodyCheckWords(ctx: StageContext, artifacts: StageArtifacts): StageArtifacts {
-  return { ...artifacts, checks: bodyCheckRows(ctx.id, artifacts.checks, stageBody(ctx.asset.meta)) }
+  const body = stageBody(ctx.asset.meta)
+  return {
+    ...artifacts, checks: bodyCheckRows(ctx.id, artifacts.checks, body),
+    ...artifacts.offRows ? { offRows: artifacts.offRows.map((row) => ({ ...row, label: limbWords(row.label, body) })) } : {}
+  }
 }
 
 export function bodyCheckRows(stageId: string, checks: StageCheck[], body: StageBody | null): StageCheck[] {
@@ -691,7 +695,7 @@ async function modelChecks(ctx: StageContext, doc: PixelDocument): Promise<Stage
   const picture = await body(ctx.asset, doc)
   return mannequinChecks(found.layer.mannequin, picture).map((check) => ({
     ...rigCheck(`mannequin-${check.id}`, check.ok, check.text, check.level === 'block' ? 'block' : 'notice'),
-    label: MANNEQUIN_CHECK_LABELS[check.id],
+    label: mannequinCheckLabel(check.id, found.layer.mannequin),
     frameId: doc.frames[0].id
   }))
 }
@@ -1323,7 +1327,11 @@ async function checkStageIds(asset: AssetHandle): Promise<string[]> {
 /** M19: the asset's check settings for the settings list. */
 export async function assetCheckSettings(target: Pick<StageTarget, 'root' | 'assetId'>): Promise<CheckSettingsView> {
   const asset = await stageAsset(target)
-  const view = checkSettingsView(await readCheckSettings(asset), await checkStageIds(asset), await readLibraryCheckDefaults(asset.lib.root), undefined, asset.meta.kind)
+  const listed = checkSettingsView(await readCheckSettings(asset), await checkStageIds(asset), await readLibraryCheckDefaults(asset.lib.root), undefined, asset.meta.kind)
+  // W75: a body made of parts finds 「부위 구분」 here under the name its checks show.
+  const body = asset.meta.kind === 'character' ? stageBody(asset.meta) : null
+  const view = { ...listed, groups: listed.groups.map((group) => ({ ...group, rows: group.rows.map((row) => ({ ...row, label: limbWords(row.label, body) })) })),
+    locked: listed.locked.map((row) => ({ ...row, label: limbWords(row.label, body) })) }
   if (!view.off.includes('padding') || !asset.meta.finish?.outline) return view
   // M19d: the send outline draws inside the canvas only, so a picture touching the edge loses it on that side.
   return { ...view, groups: view.groups.map((group) => ({ ...group, rows: group.rows.map((row) => row.key === 'padding' ? { ...row, note: PADDING_OUTLINE_NOTE } : row) })) }

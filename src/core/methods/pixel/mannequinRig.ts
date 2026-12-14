@@ -15,6 +15,7 @@ import { limbEnd } from '../../../shared/bodyMotion'
 import type { Point, RigBone, RigSkeleton, RigSlot } from './document'
 import { bindDrawnSideLegs, canCutDrawnSideLegs, drawnSideLegMask } from './drawnSideLegs'
 import { partLabel } from './rigNames'
+import { fitPartNames } from '../../../shared/bodyWords'
 
 /** The slot a model part is cut into: one part one slot, except the parts the body plan draws with another (주둥이 → 머리). */
 export function modelSlot(template: MannequinTemplate, part: string): string {
@@ -181,12 +182,13 @@ export const MODEL_JOINT_GAP = 3
 /** 05 joints of model parts that lie more than `MODEL_JOINT_GAP` cells from where the model puts them. */
 export function modelJointGaps(skeleton: RigSkeleton, fit: MannequinFit): { id: string; label: string; cells: number }[] {
   const model = posedModel(fit)
+  const names = fitPartNames(fit)
   const out: { id: string; label: string; cells: number }[] = []
   for (const bone of skeleton.bones) {
     if (!model.world.has(bone.id)) continue
     const at = cell(fit, jointOf(model, bone.id))
     const gap = Math.hypot(bone.pivot.x - at.x, bone.pivot.y - at.y)
-    if (gap > MODEL_JOINT_GAP) out.push({ id: bone.id, label: partLabel(bone.id), cells: Math.round(gap) })
+    if (gap > MODEL_JOINT_GAP) out.push({ id: bone.id, label: partLabel(bone.id, names), cells: Math.round(gap) })
   }
   return out
 }
@@ -206,9 +208,9 @@ export function modelOverlap(fit: MannequinFit, picture: Rgba): {
   const { mask, shown, on, painted, covered, modelCells, uncovered } = partCounts(fit, picture)
   const off = mask.parts.flatMap((id, i) => {
     const share = shown[i] ? Math.round((on[i] / shown[i]) * 100) : 100
-    return shown[i] >= 4 && share < MODEL_PART_ON_PICTURE_MIN ? [{ id, label: partLabel(id), share }] : []
+    return shown[i] >= 4 && share < MODEL_PART_ON_PICTURE_MIN ? [{ id, label: partLabel(id, fitPartNames(fit)), share }] : []
   })
-  const hidden = mask.parts.flatMap((id, i) => (on[i] <= 1 ? [{ id, label: partLabel(id) }] : []))
+  const hidden = mask.parts.flatMap((id, i) => (on[i] <= 1 ? [{ id, label: partLabel(id, fitPartNames(fit)) }] : []))
   return { painted, covered, modelCells, off, hidden, uncovered }
 }
 

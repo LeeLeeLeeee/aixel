@@ -157,6 +157,9 @@
   pointer-events: none;
   z-index: 2;
 }
+.pose-joint-name.pose-joint-name-left {
+  transform: translate(calc(-100% - 10px), -50%);
+}
 .joint-overlay .joint-focus {
   fill: #fb794d;
   stroke: #14121a;

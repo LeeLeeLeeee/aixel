@@ -3,9 +3,10 @@
  * (and the bodies made on them, 고릴라) are arms and legs, and the shared words (partNames.ts) name their parts. A plan
  * made of parts (물고기, 탈것, 고래, 물개, 용, a user plan) names its own parts, and its checks say 부위, not 팔다리.
  */
-import { assetBodyPlan, bodyPlan } from './bodyPlan'
+import { assetBodyPlan, bodyPlan, bodyPlanFor, type BodyPlanRef } from './bodyPlan'
 import { plantParts } from './drawPose'
-import { jointLabel, type PartNames } from './partNames'
+import type { MannequinTemplate } from './mannequin'
+import { jointLabel, partLabel, type PartNames } from './partNames'
 import type { StageBody } from './stages'
 
 export type { StageBody }
@@ -25,6 +26,26 @@ export function stageBody(meta: { partRig?: string; bodyPlan?: { id: string; ver
 /** The part names to use over the shared words: the plan's own, on a body made of parts. */
 export function bodyPartNames(body: StageBody | null | undefined): PartNames | undefined {
   return body && !body.limbs ? body.labels : undefined
+}
+
+/** The same names read from a 모형's plan (the 모형 checks, made from the fit itself). */
+export function fitPartNames(fit: BodyPlanRef): PartNames | undefined {
+  let plan: MannequinTemplate
+  try {
+    plan = bodyPlanFor(fit)
+  } catch {
+    return undefined // A plan the app cannot read leaves the shared words.
+  }
+  return plan.geometry === 'parts' ? Object.fromEntries(plan.parts.map(({ id, label }) => [id, label])) : undefined
+}
+
+/**
+ * A 부위 검토 지적 reads 「<part id> · what」 (the id stays in the saved row: 「이 부위만 다시」 reads the part from it): the
+ * part is named for the screen, by the plan's own name when it has one.
+ */
+export function lookCheckText(text: string, names?: PartNames): string {
+  const [part, ...rest] = text.split(' · ')
+  return rest.length ? [partLabel(part, names), ...rest].join(' · ') : text
 }
 
 /** 「팔다리」 in a check or hint said as 「부위」 on a body made of parts (물고기의 지느러미, 탈것의 바퀴와 문). */

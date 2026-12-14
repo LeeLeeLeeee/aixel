@@ -18,6 +18,7 @@ import { MANNEQUIN_STAGE, type MannequinFit } from '../../shared/mannequin'
 import { mannequinLayer, ON_PICTURE_MIN } from '../methods/pixel/mannequin'
 import { partNamesIn } from '../methods/pixel/rigNames'
 import type { PartNames } from '../../shared/partNames'
+import { bodyPartNames, stageBody } from '../../shared/bodyWords'
 import { MODEL_JOINT_GAP, modelJointGaps, modelOverlap, rigCutModel, skeletonFromModel, usesDrawnSideLegs } from '../methods/pixel/mannequinRig'
 import { documentHash } from '../stage'
 import { JOINTS, PARTS, TOUCH, type StageContext } from './character'
@@ -58,23 +59,24 @@ export function plainRigText(text: string): string {
     .replace(/(조각 \d+개)·(작은 구멍)/g, '$1, $2')
 }
 
-export function readRigChecks(raw: unknown): StageCheck[] {
+export function readRigChecks(raw: unknown, names?: PartNames): StageCheck[] {
   return asArray(raw, '리그 검사').map((item) => {
     const check = asRecord(item, '리그 검사 항목')
     const id = asString(check.id, '리그 검사 이름')
     // U5: Python writes part ids (`fl_l_lo (19, 17)`); the screen shows part names (checks.json keeps the ids). A `look-`
     // line keeps its id: 「이 부위만 다시」 reads the part from it.
     const out = rigCheck(id, asBool(check.ok, '리그 검사 성공 여부') && check.severity !== 'warning',
-      id.startsWith('look-') ? asString(check.detail, '리그 검사 내용') : plainRigText(partNamesIn(asString(check.detail, '리그 검사 내용'))), id === 'recompose' || id === 'crumbs' ? 'block' : 'notice')
+      id.startsWith('look-') ? asString(check.detail, '리그 검사 내용') : plainRigText(partNamesIn(asString(check.detail, '리그 검사 내용'), names)), id === 'recompose' || id === 'crumbs' ? 'block' : 'notice')
     const words = directionCheckWords(id, out.text)
     return words ? { ...out, ...words } : out
   })
 }
 
-export function readRigCheckReport(raw: unknown): { checks: StageCheck[]; skipped: SkippedCheck[] } {
-  if (Array.isArray(raw)) return { checks: readRigChecks(raw), skipped: [] }
+/** W75: `names`, the body plan's own part names (bodyPartNames), so a saved check says 몸 앞, not the shared 몸 1. */
+export function readRigCheckReport(raw: unknown, names?: PartNames): { checks: StageCheck[]; skipped: SkippedCheck[] } {
+  if (Array.isArray(raw)) return { checks: readRigChecks(raw, names), skipped: [] }
   const report = asRecord(raw, '리그 검사 결과')
-  return { checks: readRigChecks(report.checks), skipped: asArray(report.skipped, '건너뛴 리그 검사') as SkippedCheck[] }
+  return { checks: readRigChecks(report.checks, names), skipped: asArray(report.skipped, '건너뛴 리그 검사') as SkippedCheck[] }
 }
 
 export { BROKEN_PARTS_CHECK }
@@ -350,7 +352,7 @@ export async function calculateRigStage(input: RigCalculation, dir: string, opti
       }
       await writeJsonAtomic(join(dir, 'fit.json'), fitFromSkeleton(layer.skeleton!))
       document = previous ? baseDocument : { ...setup, layers: [...setup.layers, layer] }
-      const report = readRigCheckReport(await (await execute('joints')).json('checks.json'))
+      const report = readRigCheckReport(await (await execute('joints')).json('checks.json'), bodyPartNames(stageBody(asset.meta)))
       checks = [rigBodyCheck(ctx, document), ...report.checks]
       skipped = report.skipped
     }
@@ -379,7 +381,7 @@ export async function calculateRigStage(input: RigCalculation, dir: string, opti
     if (!check) await writeJsonAtomic(join(dir, 'moves.json'), moves)
     if (!check && model) await writeJsonAtomic(join(dir, 'model.json'), rigCutModel(model, setupImage, pinnedRig.skeleton))
     const output = await execute(check ? 'look-input' : 'recut')
-    const report = readRigCheckReport(await output.json('checks.json'))
+    const report = readRigCheckReport(await output.json('checks.json'), bodyPartNames(stageBody(asset.meta)))
     checks = report.checks
     skipped = report.skipped
     // M10c: the bend sheet goes with the flex check, so 06 shows it beside the empty parts and joint failures.

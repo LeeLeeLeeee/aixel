@@ -19,6 +19,7 @@ import type { MethodContext } from '../../method'
 import { renderPixelLayers } from './render'
 import { MODEL_PART_ON_PICTURE_MIN, partCounts, plantChainFits } from './mannequinRig'
 import { partLabel } from './rigNames'
+import { fitPartNames } from '../../../shared/bodyWords'
 import { drawPose, plantParts } from '../../../shared/drawPose'
 import { wordJosa } from '../../../shared/korean'
 
@@ -301,6 +302,16 @@ export function mannequinChecks(fit: MannequinFit, picture: Rgba): MannequinChec
   return checks
 }
 
+/** W75: a plan made of parts stands on 디딤 parts, so its 다리 checks are named for them (물개의 앞 지느러미). */
+const PLANT_CHECK_LABELS: Partial<Record<MannequinCheck['id'], string>> = {
+  'legs-hidden': '숨은 디딤 부위', 'legs-off': '그림 밖 디딤 부위', 'legs-fit': '디딤 부위 맞춤'
+}
+
+/** The name of a 모형 check for this 모형's plan. */
+export function mannequinCheckLabel(id: MannequinCheck['id'], fit: MannequinFit): string {
+  return (fitPartNames(fit) && PLANT_CHECK_LABELS[id]) || MANNEQUIN_CHECK_LABELS[id]
+}
+
 /** Labels of the 모형 checks, for the stage screen and the editor. */
 export const MANNEQUIN_CHECK_LABELS: Record<MannequinCheck['id'], string> = {
   canvas: '캔버스 안', overlap: '그림 위 모형', top: '머리 줄', bottom: '발 줄',
@@ -357,7 +368,7 @@ export function legChecks(fit: MannequinFit, picture: Rgba): MannequinCheck[] {
   const legParts = new Set(chains.flatMap((c) => c.parts))
   const parts = counts.mask.parts.flatMap((id, i) => {
     const share = counts.shown[i] ? Math.round((counts.on[i] / counts.shown[i]) * 100) : 100
-    return !legParts.has(id) && counts.shown[i] >= 4 && share < MODEL_PART_ON_PICTURE_MIN ? [`${partLabel(id)} ${share}%`] : []
+    return !legParts.has(id) && counts.shown[i] >= 4 && share < MODEL_PART_ON_PICTURE_MIN ? [`${partLabel(id, fitPartNames(fit))} ${share}%`] : []
   })
   if (parts.length) checks.push({ id: 'parts-off', level: 'warn', ok: false, text: `그림과 어긋나는 부위: ${parts.join(', ')}. 든 물건 때문이면 그대로 둡니다.` })
   return checks

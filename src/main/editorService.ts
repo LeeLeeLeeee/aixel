@@ -525,7 +525,7 @@ export class EditorSession {
         const shape = placed && layer.shapes.find((s) => s.id === placed.shapeId)
         out.push({
           id: part.id,
-          name: part.name,
+          name: names.get(part.id) ?? part.name,
           depth,
           parentName: part.parent ? names.get(part.parent) ?? part.parent : null,
           anchor: { ...part.anchor },

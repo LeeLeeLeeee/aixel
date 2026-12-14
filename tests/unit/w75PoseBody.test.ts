@@ -1,12 +1,14 @@
 import { createElement as h } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { beforeAll, describe, expect, it } from 'vitest'
-import { legChecks } from '../../src/core/methods/pixel/mannequin'
-import { brokenPartsCheck } from '../../src/core/stages/rigStages'
+import { legChecks, mannequinCheckLabel } from '../../src/core/methods/pixel/mannequin'
+import { modelJointGaps } from '../../src/core/methods/pixel/mannequinRig'
+import { assetCheckSettings, createCharacter } from '../../src/core/stages'
+import { brokenPartsCheck, readRigCheckReport } from '../../src/core/stages/rigStages'
 import { bodyCheckRows } from '../../src/core/stages/state'
 import { flexSheetHint } from '../../src/renderer/stage/Cards'
 import { firstBlockLine } from '../../src/renderer/stage/tasks/PoseFirst'
-import { JointNames, lookText, poseJointPoints, posePartList } from '../../src/renderer/stage/tasks/PoseParts'
+import { JointNames, jointSpots, lookText, poseJointPoints, posePartList } from '../../src/renderer/stage/tasks/PoseParts'
 import { BODY_EXAMPLES, latestBodyPlan, readBodyPlan, registerBodyPlans } from '../../src/shared/bodyPlan'
 import { bodyPartNames, limbWords, stageBody } from '../../src/shared/bodyWords'
 import { drawPose } from '../../src/shared/drawPose'
@@ -15,7 +17,8 @@ import { partMask, posedModel } from '../../src/shared/mannequinModel'
 import { partNamesIn } from '../../src/shared/partNames'
 import type { RunRigSnapshot } from '../../src/shared/runs'
 import type { StageCheck, StageView } from '../../src/shared/stages'
-import type { RigPartLayer } from '../../src/core/methods/pixel/document'
+import type { RigPartLayer, RigSkeleton } from '../../src/core/methods/pixel/document'
+import { tempLibrary } from './helpers'
 import type { Rgba } from '../../src/core/png'
 
 // W75 고침 pose: 자세 확인의 부위·관절 이름과 검사 글을 몸 틀(물고기, 탈것, 물개)에 맞춤. 사람형·네발은 그대로.
@@ -137,5 +140,60 @@ describe('몸 틀에 맞는 검사와 안내 (W75plans-4)', () => {
     const human = latestBodyPlan('humanoid')!
     const person: MannequinFit = { template: 'humanoid', templateVersion: human.version, body: {}, joints: {}, extras: [], rest: drawPose(human, view), view, scale: 40, ground: { x: 24, y: 46 } }
     expect(legChecks(person, painted(person)).map(({ text }) => text)).toContain('두 다리가 모두 보입니다')
+  })
+})
+
+describe('리뷰: 같은 부위는 화면마다 같은 이름', () => {
+  const fishFit = (): MannequinFit => ({
+    template: 'fish', templateVersion: latestBodyPlan('fish')!.version, body: {}, joints: {}, extras: [], rest: {}, view: defaultView('side', undefined), scale: 30, ground: { x: 24, y: 40 }
+  })
+
+  it('파이썬 검사 글을 저장 전에 읽을 때 몸 틀 이름을 쓴다(body_1이 공통 이름 「몸 1」이 되지 않음)', () => {
+    const raw = [{ id: 'tinyParts', ok: true, severity: 'warning', detail: '작은 조각: body_1 3칸, fin_l 0칸' }]
+    expect(readRigCheckReport(raw, bodyPartNames(fish())).checks[0].text).toBe('작은 조각: 몸 앞 3칸, 왼 가슴지느러미 0칸')
+    expect(readRigCheckReport(raw).checks[0].text).toBe('작은 조각: 몸 1 3칸, fin_l 0칸')
+  })
+
+  it('모형과 다른 관절 검사는 모형 틀의 부위 이름을 쓴다', () => {
+    const skeleton = { bones: [{ id: 'fin_l', parent: 'body_1', pivot: { x: -50, y: -50 } }] } as unknown as RigSkeleton
+    expect(modelJointGaps(skeleton, fishFit()).map(({ label }) => label)).toEqual(['왼 가슴지느러미'])
+  })
+
+  it('부위로 짠 몸의 모형 디딤 검사 제목은 디딤 부위, 사람형은 다리', () => {
+    const view = defaultView('side', undefined)
+    const seal: MannequinFit = { ...fishFit(), template: 'ex-seal', templateVersion: 1, view }
+    expect(['legs-hidden', 'legs-off', 'legs-fit'].map((id) => mannequinCheckLabel(id as 'legs-hidden', seal))).toEqual(['숨은 디딤 부위', '그림 밖 디딤 부위', '디딤 부위 맞춤'])
+    const person: MannequinFit = { ...fishFit(), template: 'humanoid', templateVersion: latestBodyPlan('humanoid')!.version }
+    expect(mannequinCheckLabel('legs-hidden', person)).toBe('숨은 다리')
+    expect(mannequinCheckLabel('overlap', seal)).toBe('그림 위 모형')
+  })
+
+  it('검사 설정의 이름이 물고기 검사 결과와 같다', async () => {
+    const lib = await tempLibrary()
+    const { asset } = await createCharacter(lib.root, { name: '물고기', request: '물고기', gameId: null, partRig: 'custom', bodyPlan: { id: 'fish', version: 1 }, mannequin: true })
+    const labels = (await assetCheckSettings({ root: lib.root, assetId: asset.meta.assetId })).groups.flatMap(({ rows }) => rows).map(({ label }) => label)
+    expect(labels).toEqual(expect.arrayContaining(['부위 구분', '부위 굽힘']))
+    expect(labels.join()).not.toContain('팔다리')
+    const { asset: person } = await createCharacter(lib.root, { name: '병정', request: '병정', gameId: null, partRig: 'biped', mannequin: true })
+    const personLabels = (await assetCheckSettings({ root: lib.root, assetId: person.meta.assetId })).groups.flatMap(({ rows }) => rows).map(({ label }) => label)
+    expect(personLabels).toEqual(expect.arrayContaining(['팔다리 구분', '팔다리 굽힘']))
+  })
+})
+
+describe('리뷰: 관절 점 이름 표시', () => {
+  it('같은 자리에 겹친 관절 점은 한 자리에서 이름을 함께 보인다', () => {
+    const points = [
+      { key: 'body_1', label: '몸 앞 뿌리', point: { x: 8, y: 8 } },
+      { key: 'head', label: '머리 뿌리', point: { x: 8, y: 8 } },
+      { key: 'tip:head', label: '머리 끝', point: { x: 2, y: 8 } }
+    ]
+    expect(jointSpots(points, 10).map(({ label }) => label)).toEqual(['몸 앞 뿌리, 머리 뿌리', '머리 끝'])
+    // 6칸 떨어진 점: 한 칸이 2px이면 12px라 한 자리, 3px이면 18px라 따로 둔다.
+    expect(jointSpots(points, 2).map(({ label }) => label)).toEqual(['몸 앞 뿌리, 머리 뿌리, 머리 끝'])
+    expect(jointSpots(points, 3).length).toBe(2)
+  })
+
+  it('검토 지적 상세도 부위 ID 대신 몸 틀 이름을 쓴다', () => {
+    expect(lookText('fin_l · 끝이 뭉개짐', bodyPartNames(fish()))).toBe('왼 가슴지느러미 · 끝이 뭉개짐')
   })
 })

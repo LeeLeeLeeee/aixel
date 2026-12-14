@@ -1,8 +1,7 @@
 import { useState } from 'react'
 import type { EditorStart } from '../../editor/editorEntry'
 import { partLabel } from '../../../core/methods/pixel/rigNames'
-import { bodyJointLabel, bodyPartNames } from '../../../shared/bodyWords'
-import type { PartNames } from '../../../shared/partNames'
+import { bodyJointLabel, bodyPartNames, lookCheckText } from '../../../shared/bodyWords'
 import { wordJosa } from '../../../shared/korean'
 import type { PoseHiddenPart } from '../../../shared/characterTasks'
 import { MANNEQUIN_STAGE } from '../../../shared/mannequin'
@@ -63,10 +62,7 @@ export function redrawPartRequest(target: StageTarget, partId: string, choice: R
 }
 
 /** A 부위 검토 지적 reads 「<part id> · what」: the part is named for the screen (W75: by the plan's own name). */
-export function lookText(text: string, names?: PartNames): string {
-  const [part, ...rest] = text.split(' · ')
-  return rest.length ? [partLabel(part, names), ...rest].join(' · ') : text
-}
+export const lookText = lookCheckText
 
 /** 「이 부위만 다시 받기…」 opened: what goes and to which AI, then 보내기 (공통 규칙: AI 실행은 고른 뒤 보내기). */
 export function PartRedrawConfirm({ part, pick, why, busy, onSend, onClose }: {
@@ -127,13 +123,31 @@ export function poseJointPoints(rig: RunRigSnapshot, body: StageBody | null | un
   ]
 }
 
+/** Px apart on screen under which two joint dots share one place to point at (the 14px spot each one takes). */
+const JOINT_SPOT = 14
+
+/**
+ * Joint points that lie on one spot at this scale, as one spot naming them all (물고기 기본 모형: 몸 앞 뿌리와 머리 뿌리
+ * on the same cell), so no joint's name hides under another dot.
+ */
+export function jointSpots(points: { key: string; label: string; point: CellPoint }[], scale: number): { key: string; label: string; point: CellPoint }[] {
+  const spots: { key: string; labels: string[]; point: CellPoint }[] = []
+  for (const { key, label, point } of points) {
+    const near = spots.find((s) => Math.hypot(s.point.x - point.x, s.point.y - point.y) * scale < JOINT_SPOT)
+    if (near) near.labels.push(label)
+    else spots.push({ key, labels: [label], point })
+  }
+  return spots.map(({ key, labels, point }) => ({ key, label: labels.join(', '), point }))
+}
+
 /**
  * W75plans-3: the joint dots (JointOverlay) take the mouse and keyboard focus here and show their name beside the dot.
- * The name is laid over the picture, so neither the picture nor the buttons under it move when it comes and goes.
+ * The name is laid over the picture, so neither the picture nor the buttons under it move when it comes and goes; a dot
+ * on the picture's right half has its name on its left, so the picture's edge does not cut it.
  */
 export function JointNames({ rig, body, scale }: { rig: RunRigSnapshot; body: StageBody | null | undefined; scale: number }): React.JSX.Element {
   const [at, setAt] = useState<string | null>(null)
-  const points = poseJointPoints(rig, body)
+  const points = jointSpots(poseJointPoints(rig, body), scale)
   const shown = points.find(({ key }) => key === at) ?? null
   const c = (v: number): number => (v + 0.5) * scale
   const leave = (key: string) => (): void => setAt((now) => (now === key ? null : now))
@@ -143,7 +157,10 @@ export function JointNames({ rig, body, scale }: { rig: RunRigSnapshot; body: St
         <span key={key} className="pose-joint-hit" tabIndex={0} role="img" aria-label={label} style={{ left: c(point.x), top: c(point.y) }}
           onPointerEnter={() => setAt(key)} onPointerLeave={leave(key)} onFocus={() => setAt(key)} onBlur={leave(key)} />
       ))}
-      {shown ? <span className="pose-joint-name" aria-hidden="true" style={{ left: c(shown.point.x), top: c(shown.point.y) }}>{shown.label}</span> : null}
+      {shown ? (
+        <span className={shown.point.x * 2 >= rig.width ? 'pose-joint-name pose-joint-name-left' : 'pose-joint-name'} aria-hidden="true"
+          style={{ left: c(shown.point.x), top: c(shown.point.y) }}>{shown.label}</span>
+      ) : null}
     </div>
   )
 }
@@ -285,10 +302,10 @@ export function PoseParts(p: {
     p.reload()
   })
 
-  // 무기 뼈 (W56b): the 관절 draft's 「무기」 row and its one button. W75: a body with no 무기 row (물고기, 탈것) has no
-  // 무기 in the card's title either.
+  // 무기 뼈 (W56b): the 관절 draft's 「무기」 row and its one button. W75: a body made of parts (물고기, 탈것) without a
+  // 무기 row has no 무기 in the card's title either; 사람형 and 네발 keep it, a weapon may be added later.
   const weaponRow = p.joints?.checks?.checks.find(({ id }) => id === 'weapon') ?? null
-  const reviewTitle = weaponRow ? '관절, 무기, 부위 검토' : '관절, 부위 검토'
+  const reviewTitle = !weaponRow && parts.body?.limbs === false ? '관절, 부위 검토' : '관절, 무기, 부위 검토'
   const weaponWhy = busyWhy ?? (!p.joints?.draft ? '관절 작업본이 있을 때 바꿀 수 있습니다.' : null)
   const setWeapon = (add: boolean): Promise<void> => once(async () => {
     const draft = p.joints?.draft
