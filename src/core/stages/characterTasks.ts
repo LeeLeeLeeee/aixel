@@ -65,7 +65,7 @@ export async function readCharacterTasks(target: Omit<StageTarget, 'stageId'>): 
 async function readCharacterTasksInLock(target: Omit<StageTarget, 'stageId'>, asset: AssetHandle): Promise<CharacterTasksView> {
   const graph = await stageGraph(asset)
   const ids = await characterTaskIds(asset, graph)
-  if (!ids.length) return { graph, stages: [], tasks: [], pixel: null, pose: null }
+  if (!ids.length) return { graph, stages: [], tasks: [], pixel: null, pixelUpstream: null, pose: null }
   const { stages } = await listStagesFromAsset(target, asset, graph, true)
   const touch = stages.find(({ def }) => def.id === TOUCH)
   const pixelCtx = touch && stageContextOf(asset, touch.def)
@@ -104,7 +104,7 @@ async function readCharacterTasksInLock(target: Omit<StageTarget, 'stageId'>, as
       confirmHash: resumeDesign || !stage.confirmWhy ? draftHash : null
     }
   }))
-  return { graph, stages, tasks, pixel: pixel?.pixel ?? null, pose: pose?.view ?? null }
+  return { graph, stages, tasks, pixel: pixel?.pixel ?? null, pixelUpstream: pixel?.upstream ?? null, pose: pose?.view ?? null }
 }
 
 export async function restoreVersionAsDraft(target: CharacterTaskTarget, request: RestoreTaskRequest): Promise<CharacterTasksView> {

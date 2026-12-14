@@ -323,7 +323,7 @@ async function pickInputs(ctx: StageContext, request: RunStartRequest, options: 
   return { inputs, latestAtStart }
 }
 
-/** 06 부위 「가려진 곳 그리기」 and 「지적 고치기」: the parts the run may change, as a prompt section; empty for other runs. */
+/** 06 부위 그림 요청: the parts the run may change, as a prompt section; empty for other runs. */
 async function rigJobScope(ctx: StageContext, request: RunStartRequest, draft: PixelDraft | null): Promise<string> {
   const rigJob = request.task.kind === 'stage' ? request.task.rig : undefined
   if (!rigJob) return ''
@@ -335,6 +335,14 @@ async function rigJobScope(ctx: StageContext, request: RunStartRequest, draft: P
     throw new Error('작업본에 있는 서로 다른 부위를 골라 주세요')
   }
   const scope = `고칠 부위 ID · ${parts.join(', ')}`
+  if (job === 'redraw-part') {
+    const frameId = draft?.document.frames[0]?.id
+    const shapeId = frameId && layer.frames[frameId]?.find(({ partId }) => partId === parts[0])?.shapeId
+    if (parts.length !== 1 || !layer.shapes.some(({ id, partId }) => id === shapeId && partId === parts[0])) {
+      throw new Error('기준 자세에서 다시 그릴 부위 하나를 골라 주세요')
+    }
+    return scope
+  }
   if (job === 'fix-look') {
     const look = await readRigLook(store(ctx).dir)
     const findings = look ? currentLookProblems(look, layer).filter(({ part }) => parts.includes(part)) : []

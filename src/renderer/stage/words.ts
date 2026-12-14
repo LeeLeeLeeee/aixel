@@ -350,6 +350,7 @@ export function scopeText(stage: StageView, task: RunTask, inputText: string | n
     }
     if (task.kind === 'stage') {
       if (stage.def.candidates) return `시안 ${task.design?.count ?? 1}장 · 요청 글에서`
+      if (task.rig?.job === 'redraw-part') return '이 부위만 다시 받기'
       if (task.rig) return `${task.rig.parts.join(', ')} · ${task.rig.job === 'draw-hidden' ? '가려진 곳 그리기' : task.rig.job === 'draw-short' ? '꺾여서 다시 그릴 부위 그리기' : '검토 지적 고치기'}`
       const finish = finishTarget(stage, true)
       if (finish) return `${finish} · 지금 작업본(${inputText ?? '앞 단계 확정 판'}에서 시작)`

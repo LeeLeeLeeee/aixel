@@ -36,6 +36,15 @@ export interface CharacterTasksView {
   tasks: CharacterTaskView[]
   pixel: PixelTaskView | null
   pose: PoseTaskView | null
+  pixelUpstream: PixelUpstream | null
+}
+
+export interface PixelUpstream {
+  sourceHash: string
+  beforePreview: string | null
+  afterPreview: string | null
+  keepBlockedWhy: string | null
+  modifiedCells: number | null
 }
 
 export interface PixelTaskView {
@@ -77,6 +86,7 @@ export type PosePrepareRequest =
 
 export type PixelTaskAction =
   | { kind: 'prepare' }
+  | { kind: 'upstream'; choice: 'keep' | 'fresh' | 'previous'; sourceHash: string }
   | { kind: 'select'; sourceHash: string; previewRevision: number; overrides: CleanupOverrides }
   | { kind: 'applyAdvice'; sourceHash: string; previewRevision: number }
   | { kind: 'accept'; proposalHash: string; draftHash: string; picks: OverlapPick[] }
