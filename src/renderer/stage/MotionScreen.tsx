@@ -26,7 +26,9 @@ import { bandOf, excess, figureFloor, misfitText, walkRows } from './holdPlan'
 import '../scene/sceneEditor.css'
 import { ResultCard, ZoomCard } from './Cards'
 import { CompareView, Single, Slider, type CompareMode } from './Picture'
-import { isEnded, motionConfirmedText, taskReturnLabel } from './words'
+import { cellKey, isEnded, motionConfirmedText, taskReturnLabel } from './words'
+import { onCut, runMergePaints } from './runMerge'
+import { usePaintedPreview } from '../common/images'
 import { MANNEQUIN_STAGE } from '../../shared/mannequin'
 import { draftAgainFor } from '../../shared/motionDraft'
 import { CLEANUP_HELP, groupIssues, motionConfirmWhy, PICK_TODO_WORDS, splitCells } from './motionChecks'
@@ -711,6 +713,12 @@ function MotionDetail({
   // again is not shown until it answers.
   const review = useRunReview(resultId, `${view?.draftHash}`)
   const result = review.reading ? null : review.result
+  // fix11 리뷰 2: with what the person painted meanwhile, the result picture is the cut as accepting would leave it, the
+  // 겹친 칸 as picked.
+  const merge = result?.merge
+  const mergedPicture = usePaintedPreview(merge?.picture ?? null,
+    result && merge ? runMergePaints(result, (cell) => review.keep.get(cellKey(cell)), onCut(merge.frameId)) : [])
+  const resultPicture = merge ? mergedPicture : result?.afterPreview ?? null
   const detail = useRef<HTMLDivElement>(null)
   const handledTodo = useRef<TodoFocus | undefined>(undefined)
   useEffect(() => {
@@ -1053,12 +1061,12 @@ function MotionDetail({
           {waiting && (!painted || result?.afterPreview) ? (
             <section className="motion-card motion-result">
               <h2>{painted ? '고른 컷 비교' : '실행 결과'}</h2>
-              {result?.afterPreview ? (
+              {result?.afterPreview && resultPicture ? (
                 <div className="motion-pictures">
                   {result.beforePreview && view.draftHash
-                    ? <Slider before={result.beforePreview} after={result.afterPreview} beforeLabel={painted ? '실행 전' : '지금 동작'} afterLabel="새 결과"
+                    ? <Slider before={result.beforePreview} after={resultPicture} beforeLabel={painted ? '실행 전' : '지금 동작'} afterLabel="새 결과"
                       backdrop="dark" marks={[]} opacity={resultMode === 'overlay' ? resultOpacity : undefined} />
-                    : <Single src={result.afterPreview} label="새 결과" backdrop="dark" marks={[]} paint={null} />}
+                    : <Single src={resultPicture} label="새 결과" backdrop="dark" marks={[]} paint={null} />}
                 </div>
               ) : <p className="hint">{review.error ?? '결과를 읽는 중입니다…'}</p>}
               <CompareView pair={!!result?.beforePreview && !!result?.afterPreview && !!view.draftHash} mode={resultMode} setMode={setResultMode}

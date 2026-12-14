@@ -236,17 +236,37 @@ export interface RunCell {
   base: string | null
   /** Colour in the AI draft. */
   ai: string | null
+  /**
+   * W74 fix11: the colour the place shows once this cell is in (every layer, in the stage draft's order), when the
+   * person changed cells meanwhile. The preview paints it on the draft picture.
+   */
+  shown?: string | null
+  /**
+   * fix11 리뷰 1: the AI's side at this place has a colour the stage draft's palette lacks. Unless the AI's palette edit
+   * goes in too, nothing of the AI's goes in at the place (every layer stays as the draft has it; fix11c).
+   */
+  outside?: true
 }
 
-/** A cell both the AI and the person changed since the copy, to different colours (겹친 칸). */
+/** One layer of a 겹친 칸 whose cell differs between the two sides. */
+export interface OverlapLayer {
+  layerId: string
+  base: string | null
+  ai: string | null
+  mine: string | null
+}
+
+/**
+ * A place both the AI and the person changed since the copy, to different results (겹친 칸).
+ * W74 fix11: a run's 겹친 칸 is the whole place (frame, x, y): `layers` lists every layer that differs, and a pick
+ * puts all of them on the picked side. `layerId` is the uppermost of them; `base`, `ai` and `mine` are the colours
+ * the place shows on each side.
+ */
 export interface OverlapCell extends RunCell {
   /** Colour the person put in the stage draft meanwhile. */
   mine: string | null
-  /**
-   * W74 fix9 리뷰 1: the person painted this place on another layer (this id), so the AI's layer still holds `base`
-   * here and one of the two would hide the other.
-   */
-  mineLayerId?: string
+  /** W74 fix11: every layer at the place that differs between the sides. Absent: `layerId` alone. */
+  layers?: OverlapLayer[]
 }
 
 export interface RunRigSnapshot {
@@ -298,6 +318,12 @@ export interface RunResult {
   finish?: FinishChange
   /** M5: the AI's rig edits (parts, shapes, places, poses, ramps). Taken whole; `blocked` says why not now. */
   rig?: { summary: string; blocked: string | null } | null
+  /**
+   * fix11 리뷰 2: the stage draft's picture of the cut the result picture shows, when the person changed it meanwhile
+   * (the picture accepting would leave is this with the AI's cells and the picked 겹친 칸 painted on). Absent when the
+   * result picture is not one cut at its size.
+   */
+  merge?: { picture: string; frameId: string }
   /** 07 방향: the AI draft's directions one by one, the base first (the slider shows only the first cut). */
   directionPictures?: DirectionPicture[] | null
   /** Comparison data owned by the drawing method. */

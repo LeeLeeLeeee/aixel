@@ -70,7 +70,7 @@ describe('AI draft: copy, compare, take in (plan 4-6)', () => {
     const cmp = await compareRun(await readAiBase(s.stage.asset, '04-touch', 'r1'), aiDoc, mine, ctx)
     expect(cmp.aiCells.map((c) => [c.x, c.y, c.ai])).toEqual([[0, 0, RED]])
     expect(cmp.mineCount).toBe(1)
-    expect(cmp.overlaps).toEqual([{ layerId: 'body', frameId: 'f1', x: 5, y: 3, base: null, ai: RED, mine: BLUE }])
+    expect(cmp.overlaps).toEqual([{ layerId: 'body', frameId: 'f1', x: 5, y: 3, base: null, ai: RED, mine: BLUE, layers: [{ layerId: 'body', base: null, ai: RED, mine: BLUE }] }])
     expect(outsidePainted(cmp.aiCells, [{ x: 0, y: 0 }])).toEqual([])
     expect(outsidePainted(cmp.aiCells, [{ x: 1, y: 0 }])).toEqual([{ x: 0, y: 0 }])
 

@@ -500,7 +500,7 @@ async function paintInEditor(page: Page, asset: AssetHandle, cells: [number, num
   return back
 }
 
-type ClashChoice = '버리기' | '칸별' | '받아들이기' | '밑바탕으로 받기'
+type ClashChoice = '버리기' | '칸별' | '겹친 칸 모두 받은 결과로' | '고른 대로 받기'
 
 /**
  * 정령's 손질 작업본 with (3, 3), (6, 6) and (9, 9) painted blue in the editor (직접 칠하기, then back), and
@@ -551,7 +551,7 @@ async function clashCase(name: string, choice: ClashChoice) {
         await expect(first).toContainText('선택 · 받은 결과로')
         await expect(clash.locator('.overlap-list > li').nth(1)).toContainText('선택 · 내 칠 유지')
       }
-      await button(page, choice === '칸별' ? '밑바탕으로 받기' : choice).click()
+      await button(page, choice === '칸별' ? '고른 대로 받기' : choice).click()
       await expect(clash).toHaveCount(0)
       await expect(button(page, '픽셀 손질 확정')).toBeEnabled()
       return {
@@ -580,12 +580,12 @@ test('P04 겹친 칸 칸별로: (3, 3)은 받은 결과, (6, 6)은 내 칠', asy
 })
 
 test('P04 겹친 칸 전부 받아들이기: 두 점은 지워지고 (9, 9)는 내 칠', async () => {
-  const result = await clashCase('P04-accept', '받아들이기')
+  const result = await clashCase('P04-accept', '겹친 칸 모두 받은 결과로')
   expect(result).toEqual({ painted: [null, null, BLUE], status: '2개 후보 고침 · 실제로 바뀐 2칸', pixelVersion: null })
 })
 
 test('P04 겹친 칸 밑바탕으로 받기: 칠한 칸은 남고 추천은 밑바탕에만', async () => {
-  const result = await clashCase('P04-underlay', '밑바탕으로 받기')
+  const result = await clashCase('P04-underlay', '고른 대로 받기')
   expect(result).toEqual({ painted: [BLUE, BLUE, BLUE], status: '2개 후보 고침 · 실제로 바뀐 2칸', pixelVersion: null })
 })
 
@@ -1047,7 +1047,8 @@ test('P08 손질 실행 중 직접 칠하기 뒤 실행 끝: 칠한 칸과 AI �
 })
 
 /** 정령 with 픽셀 손질 1판 confirmed, on the task screen; the AI's run paints (20, 25) and then waits 30 s. */
-async function confirmedSpirit(name: string, run: (page: Page, asset: AssetHandle, account: string, root: string) => Promise<void>) {
+async function confirmedSpirit(name: string, run: (page: Page, asset: AssetHandle, account: string, root: string) => Promise<void>,
+  plan: { edits: { x: number; y: number; before: string | null; after: string | null }[][]; waitAfterFirstMs: number } = { edits: [[{ x: 20, y: 25, before: RED, after: BLUE }]], waitAfterFirstMs: 30_000 }) {
   test.skip(!pythonPath, 'AIXEL_TEST_PYTHON: the candidates are the app\'s cleanup script')
   test.setTimeout(240_000)
   registerBuiltinMethods()
@@ -1056,7 +1057,7 @@ async function confirmedSpirit(name: string, run: (page: Page, asset: AssetHandl
     const { asset } = await spirit(fixture.library.root)
     const ai = await prepareFakeAi(workDir(fixture))
     const account = ai.env.CODEX_HOME
-    await ai.setPlan({ edits: [[{ x: 20, y: 25, before: RED, after: BLUE }]], waitAfterFirstMs: 30_000, expectedModel: 'fake-touch', expectedAccount: account })
+    await ai.setPlan({ ...plan, expectedModel: 'fake-touch', expectedAccount: account })
     const app = await launchTaskApp(fixture.userData, fixture.library.root, ai.env, {
       runDefaults: { codex: { account, model: null }, claude: { account: null, model: null } }
     })
@@ -1146,4 +1147,47 @@ test('fix9 손질 작업본 없이 픽셀 실행 결과가 기다리면 직접 �
   } finally {
     await fixture.dispose()
   }
+})
+
+/** The colour a task picture shows at one cell (`null`: clear), read from the picture the screen holds. */
+const pictureCell = (page: Page, label: string, x: number, y: number) =>
+  page.locator('.pic', { hasText: label }).locator('img.px').first().evaluate(async (img: HTMLImageElement, at) => {
+    await img.decode()
+    const canvas = document.createElement('canvas')
+    canvas.width = img.naturalWidth
+    canvas.height = img.naturalHeight
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return 'no canvas'
+    ctx.drawImage(img, 0, 0)
+    const [r, g, b, a] = ctx.getImageData(at.x, at.y, 1, 1).data
+    return a === 0 ? null : `#${[r, g, b].map((v) => v.toString(16).padStart(2, '0')).join('')}`
+  }, { x, y })
+
+// fix11 리뷰 (겹친 칸 그림): the AI clears (20, 25) while the person paints it blue on the task screen. The result
+// picture is what accepting would save: the person's blue while 「내 칠 유지」 is picked, clear once 「받은 결과로」 is.
+test('fix11 손질 실행 결과 그림이 겹친 칸 선택을 따른다', async () => {
+  await confirmedSpirit('fix11-picture', async (page, asset, account, root) => {
+    const run = await startTouchRun(page, root, asset, account, 'reason')
+    await button(page, '일 화면으로 돌아가기').click()
+    await pixelReady(page)
+    const back = await paintInEditor(page, asset, [[20, 25]], 'task')
+    await back.click()
+    await pixelReady(page)
+    await expect(action(page)).toContainText('결과가 왔습니다', { timeout: 60_000 })
+    const clash = page.getByRole('region', { name: '겹친 칸' })
+    await expect(clash.locator('h3')).toHaveText('겹친 칸 1개')
+    const label = `다시 요청한 결과 · 실행 ${run.number}`
+    await expect.poll(() => pictureCell(page, label, 20, 25)).toBe(BLUE)
+    await clash.getByRole('button', { name: '받은 결과로', exact: true }).click()
+    await expect.poll(() => pictureCell(page, label, 20, 25)).toBe(null)
+    await shot(page, 'fix11-picture')
+    // fix11b 리뷰 2: the buttons say what they take. 「고른 대로 받기」 saves the picture as shown.
+    await clash.getByRole('button', { name: '내 칠 유지', exact: true }).click()
+    await expect.poll(() => pictureCell(page, label, 20, 25)).toBe(BLUE)
+    await expect(action(page).getByRole('button', { name: '겹친 칸 모두 받은 결과로', exact: true })).toBeVisible()
+    await action(page).getByRole('button', { name: '고른 대로 받기', exact: true }).click()
+    await expect(clash).toHaveCount(0)
+    const touch = new StageStore<PixelDocument>(asset, TOUCH)
+    expect(await cellOf(asset, (await touch.readDraft()).document, 20, 25)).toBe(BLUE)
+  }, { edits: [[{ x: 20, y: 25, before: RED, after: null }]], waitAfterFirstMs: 15_000 })
 })

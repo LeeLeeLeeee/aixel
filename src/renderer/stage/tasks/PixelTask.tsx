@@ -6,6 +6,9 @@ import type { Mark } from '../Picture'
 import { touchOnlyPicture } from '../stageModel'
 import { isEnded, paintWaitsFor } from '../words'
 import { useRunReview } from '../useRunReview'
+import { onCut, runMergePaints } from '../runMerge'
+import { usePaintedPreview } from '../../common/images'
+import { overlapCellKey } from '../../../shared/pixelMerge'
 import { PixelChoices, usePixelCleanupMarks, type PixelCleanupFocus } from './PixelChoices'
 import { PixelClash, PixelClashActions, usePixelClash, type PixelClashAction, type PixelClashView } from './PixelClash'
 import { compareLine, TaskCompareBar, TaskPicture, useTaskDiff, type useTaskCompare } from './TaskCompare'
@@ -150,6 +153,11 @@ export function PixelTask(p: {
   // 앞 판 선택 comes first: the 겹친 칸 were worked out on the old pixel picture.
   const clash = upstream ? null : pixel?.clash ?? aiClash
   const clashPick = usePixelClash(clash, touchRun?.runId)
+  // fix11 리뷰 2: a 손질 run's result picture is the 작업본 as accepting would leave it, the 겹친 칸 as picked (내 칠 유지
+  // until one is changed).
+  const runMerge = aiClash ? review.result?.merge : undefined
+  const runPicture = usePaintedPreview(runMerge?.picture ?? null, review.result && runMerge
+    ? runMergePaints(review.result, (cell) => clashPick.choices.get(overlapCellKey(cell)) ?? 'mine', onCut(runMerge.frameId)) : [])
   const onClash = async (action: PixelClashAction): Promise<void> => {
     if (!aiClash || !touchRun) {
       await act(action)
@@ -185,7 +193,7 @@ export function PixelTask(p: {
   const before = upstream ? { name: UPSTREAM_BEFORE, src: upstream.beforePreview }
     : clash ? { name: '내 작업본', src: clash.beforePreview } : { name: sourceName, src: touchOnly ? null : pixel?.sourcePreview ?? null }
   const after = upstream ? { name: UPSTREAM_AFTER, src: upstream.afterPreview }
-    : clash ? { name: aiClash ? `다시 요청한 결과 · 실행 ${touchRun?.number ?? ''}` : '고친 후보를 넣은 그림', src: clash.afterPreview }
+    : clash ? { name: aiClash ? `다시 요청한 결과 · 실행 ${touchRun?.number ?? ''}` : '고친 후보를 넣은 그림', src: runMerge ? runPicture : clash.afterPreview }
       : touchOnly ?? { name: '최종 작업본', src: pixel?.finalPreview ?? null }
   const diff = useTaskDiff(before.src, after.src)
   const marks = upstream ? [] : clash ? clashPick.marks : [...cleanupMarks, ...p.checkMarks]
@@ -248,7 +256,9 @@ export function PixelTask(p: {
         {seeResult}
       </>
     ))
-  const text = upstream ? pick.text : fromDesign ? `디자인 고르기에서 확정한 ${fromDesign.version}판을 게임 크기로 바꿔 픽셀 원본을 만듭니다. 만든 뒤 바꿀 만한 칸을 찾습니다.` : clash
+  const text = upstream ? pick.text : fromDesign ? `디자인 고르기에서 확정한 ${fromDesign.version}판을 게임 크기로 바꿔 픽셀 원본을 만듭니다. 만든 뒤 바꿀 만한 칸을 찾습니다.` : clash?.overlaps.length
+    ? '고른 대로 받기: 결과를 받고, 겹친 칸은 칸마다 고른 대로 둡니다(처음에는 모두 내 칠 유지). 겹친 칸 모두 받은 결과로: 겹친 칸도 받은 그림으로 바꿉니다. 버리기: 결과를 지우고 내 작업본 그대로 둡니다. 정하기 전에는 확정이 꺼져 있습니다.'
+    : clash
     ? '밑바탕으로 받기: 결과를 받고, 내가 칠한 칸은 그 위에 남깁니다. 받아들이기: 겹친 칸도 받은 그림으로 바꿉니다. 버리기: 결과를 지우고 내 작업본 그대로 둡니다. 정하기 전에는 확정이 꺼져 있습니다.'
     : pixel ? '후보는 처음에 모두 「그대로 둠」입니다. 묶음을 펼쳐 고칠 후보만 고르고, 최종 작업본을 확인한 뒤 확정합니다.' : null
   const preparing = prepareKey !== null && prepare?.key === prepareKey && prepare.error === null
