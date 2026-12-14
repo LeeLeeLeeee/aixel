@@ -66,7 +66,7 @@ test('tile settings and the pinned material version', async () => {
     await form.locator('#new-name').fill('돌섬')
     await form.getByLabel('시점', { exact: true }).selectOption('top-down')
     await form.getByLabel('타일 구성').selectOption('16')
-    await form.getByLabel('위 재질 (땅)').selectOption({ label: '돌바닥 · 1판' })
+    await form.getByRole('combobox', { name: '위 재질', exact: true }).selectOption({ label: '돌바닥 · 1판' })
     await form.getByLabel('아래 재질 설명').fill('짙은 진흙')
     await form.getByLabel('아래 재질 설명').scrollIntoViewIfNeeded()
     await shot('3-tileset')
@@ -318,7 +318,7 @@ test('W74 T01b · 확정 재질만 골라 타일셋에 넣고 원래 재질 판 
     const page = await app.firstWindow()
     const button = (name: string) => page.getByRole('button', { name, exact: true })
     const form = page.locator('.new-screen')
-    const upper = form.getByLabel('위 재질 (땅)')
+    const upper = form.getByRole('combobox', { name: '위 재질', exact: true })
     const newTileset = async () => {
       await openNewAsset(page)
       await form.getByRole('button', { name: '타일셋', exact: true }).click()
@@ -326,8 +326,8 @@ test('W74 T01b · 확정 재질만 골라 타일셋에 넣고 원래 재질 판 
       await form.getByLabel('타일 구성').selectOption('16')
     }
     await newTileset()
-    await expect(form).toContainText('이끼 바닥 · 마무리를 확정해야 고를 수 있습니다.')
-    await expect(form).toContainText('큰 돌바닥 · 한 칸 크기 32px라 고를 수 없습니다.')
+    await expect(upper.getByRole('option', { name: /이끼 바닥/ })).toHaveCount(0)
+    await expect(upper.getByRole('option', { name: /큰 돌바닥/ })).toHaveCount(0)
     await expect(upper.locator('option')).toHaveCount(1)
     await button('그만두기').click()
     await button('이끼 바닥').click()

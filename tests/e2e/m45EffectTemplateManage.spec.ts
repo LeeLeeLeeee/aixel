@@ -46,7 +46,7 @@ test('M45: 내가 만든 이펙트 템플릿의 이름과 순서를 바꿈', asy
     for (const name of ['이름 바꾸기', '지우기', '위로', '아래로']) await expect(manage.getByRole('button', { name, exact: true })).toBeDisabled()
     await templateMore.click()
     await expect(manage).toBeHidden()
-    await expect(page.getByText('기본 템플릿은 이름과 순서를 바꾸지 않습니다', { exact: false })).toBeVisible()
+    await expect(page.getByRole('group', { name: '고른 템플릿의 레이어 (위가 앞)' }).getByRole('listitem').first()).toBeVisible()
     await templateMore.click()
 
     await page.getByLabel('이펙트 템플릿').getByRole('button', { name: /^작은 폭발/ }).click()

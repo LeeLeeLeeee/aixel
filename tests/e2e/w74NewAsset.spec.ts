@@ -151,7 +151,7 @@ test('N02 재질, 흐르는 물 타일셋, 벽 세트의 전용 입력과 취소
       await expectHitHeight(page.locator('.tile-motion-pick .seg'))
       await button(page, '흐르는 물').click()
       await expect(button(page, '흐르는 물')).toHaveAttribute('aria-pressed', 'true')
-      await expect(page.locator('.tile-motion-pick')).toContainText('「움직임」 단계')
+      await expect(button(page, '없음')).toHaveAttribute('aria-pressed', 'false')
       await button(page, '벽 세트').click()
       await expect(button(page, '흐르는 물')).toBeHidden()
       await page.getByLabel('높이 (칸)').selectOption('4')

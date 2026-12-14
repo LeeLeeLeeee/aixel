@@ -109,10 +109,16 @@ test('4-2, 4-8: 그림 방식과 이펙트 시작 방식 선택, 값 이펙트 �
     await expect(side).not.toContainText('시안에서 제안')
 
     await button(page, '타일셋').click()
-    await expect(side).toContainText('47장 · 여덟 이웃: 둘레 여덟 칸을 보고 이어 붙입니다.')
-    await side.getByLabel('타일 구성').selectOption('16')
-    await expect(side).toContainText('16장 · 꼭짓점: 칸의 네 꼭짓점이 땅인지 빈 곳인지만 보고 이어 붙입니다.')
-    await expect(side).toContainText('위 재질은 캐릭터가 서는 땅')
+    const layout = side.getByLabel('타일 구성')
+    await expect(layout).toHaveValue('47')
+    await layout.selectOption('16')
+    await expect(layout).toHaveValue('16')
+    for (const [label, material] of [['위 재질', '잔디'], ['아래 재질', '물']]) {
+      await expect(side.getByRole('combobox', { name: label, exact: true })).toHaveValue('')
+      const description = side.getByRole('textbox', { name: `${label} 설명` })
+      await description.fill(material)
+      await expect(description).toHaveValue(material)
+    }
   })
 })
 

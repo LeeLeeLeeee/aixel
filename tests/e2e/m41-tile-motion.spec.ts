@@ -97,7 +97,7 @@ test('움직임: 켜기 → 실행 → Codex 무늬 → 재생 → 확정 → �
     await form.getByRole('button', { name: '타일셋', exact: true }).click()
     const pick = form.getByRole('group', { name: '움직임' })
     await pick.getByRole('button', { name: '흐르는 물', exact: true }).click()
-    await expect(form).toContainText('마무리 뒤에 「움직임」 단계가 붙습니다.')
+    await expect(pick.getByRole('button', { name: '흐르는 물', exact: true })).toHaveAttribute('aria-pressed', 'true')
     await pick.getByRole('button', { name: '없음', exact: true }).click()
     await button('그만두기').click()
 
