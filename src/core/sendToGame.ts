@@ -1,28 +1,40 @@
-import { stat } from 'node:fs/promises'
+import { readFile, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { sameFinish } from '../shared/finish'
 import { EFFECT_VALUES_METHOD } from '../shared/effects/editor'
 import type { AssetGameInfo } from '../shared/api'
 import { roomCompatibilityWarning } from '../shared/profileCompatibility'
 import { openAsset, type AssetHandle } from './asset'
-import { bundleDirections, pendingExport, publishedVersion, writeExportBundle, type ExportOptions } from './exportBundle'
+import {
+  alreadySent, bundleDirections, bundleHistory, pendingExport, publishedVersion, readPublishedBundle, samePublishedBundle,
+  selectExportPreview, writeExportBundle, type ExportOptions, type PublishedBundle
+} from './exportBundle'
 import { sentFinish } from './exportFinish'
+import { exportRigFields } from './exportRig'
+import { sha256 } from './hash'
 import { asInt, asRecord } from './json'
 import { exists, readJson } from './fsx'
 import { bakeLayeredProp } from './layeredBake'
 import { PAINT_METHOD } from './methods/paint'
 import { readPaintSettings } from './methods/paint/settings'
+import { BASE_PICTURE } from './methods/pixel'
 import type { PixelDocument } from './methods/pixel/document'
-import { pngUrl } from './stages/pictures'
+import { finishImage } from './methods/pixel/finishImage'
+import { BODY_KINDS, PREVIEW_KINDS, renderFrame } from './methods/pixel/render'
+import { blankImage, decodePng, encodePng, paste, type Rgba } from './png'
+import { changedCells, pngUrl } from './stages/pictures'
 import type { LayeredSendPreview } from '../shared/layered/types'
 import { libraryPaths, assetProfileState, paletteWarning, profileText, readProfile, type Library } from './library'
 import { assetPaletteState } from './palette'
 import { exportStageOf, readKindRequest, readTileRequest } from './stages/kinds'
 import { findMotions } from './stages/motions'
 import { getMethod } from './method'
-import { DIRECTION_WORDS } from '../shared/rig'
-import { StageStore } from './stage'
+import { DIRECTION_SETS, DIRECTION_WORDS, RIG_STAGES, type Direction } from '../shared/rig'
+import type { ExportHistoryEntry, ExportPreview, ExportPreviewComparison, ExportPreviewRow } from '../shared/exportPreview'
+import { StageStore, type VersionFile } from './stage'
 import { withStageLock } from './stageLock'
+
+const NO_BASE = '확정한 판이 없어 게임에 보낼 수 없습니다. 먼저 확정해 주세요.'
 
 /**
  * The export bundle version a confirmed version went out as (`stages/<id>/exported/v<N>.json`), or null.
@@ -86,21 +98,210 @@ export async function bundleExportedAs(stage: StageStore, version: number, newes
  * `version` is the confirmed version the person saw; a newer one confirmed meanwhile, or one already sent, is refused.
  * Runs under the stage graph lock so a confirm cannot land halfway.
  */
-export async function sendToGame(lib: Library, assetId: string, version: number, options?: Pick<ExportOptions, 'resourceRoot' | 'pythonPath' | 'exportGameId'>): Promise<{ version: number; exportVersion: number; olderSourceMotions?: string[] }> {
+export async function sendToGame(lib: Library, assetId: string, version: number, options?: Pick<ExportOptions, 'resourceRoot' | 'pythonPath' | 'exportGameId' | 'expectedVersions'>): Promise<{ version: number; exportVersion: number; olderSourceMotions?: string[] }> {
   const first = await openAsset(lib, assetId)
   return withStageLock(join(first.dir, '.stage-graph-lock'), async () => {
     const asset = await openAsset(lib, assetId)
     const stage = new StageStore(asset, await exportStageOf(asset))
     const latest = await stage.latestVersion()
-    if (!latest) throw new Error('확정한 판이 없어 게임에 보낼 수 없습니다. 먼저 확정해 주세요.')
+    if (!latest) throw new Error(NO_BASE)
     if (latest.version !== version) {
       throw new Error(`보내려던 사이 ${latest.version}판이 확정됐습니다. 화면을 보고 다시 보내 주세요.`)
     }
-    const sent = await bundleExportedAs(stage, version, true)
-    if (sent !== null) throw new Error(`${version}판은 이미 게임에 보냈습니다 (${sent}번째 보냄).`)
+    if (options?.expectedVersions === undefined || asset.meta.method !== 'pixel' || asset.meta.kind !== 'character') {
+      const sent = await bundleExportedAs(stage, version, true)
+      if (sent !== null) throw new Error(alreadySent(version, sent))
+    }
     const { exportJson, olderSourceMotions } = await writeExportBundle(lib, assetId, options, version)
     return { version, exportVersion: exportJson.exportVersion, ...(olderSourceMotions.length ? { olderSourceMotions } : {}) }
   })
+}
+
+const HISTORY_NOTE = '남아 있는 보냄 표식만 모았습니다. 같은 판을 다시 보내면 지난 표식을 덮어써 일부 항목이나 묶음이 빠질 수 있습니다.'
+
+type RigFields = Awaited<ReturnType<typeof exportRigFields>>
+type PublishedLayout = {
+  motions?: Record<string, RigFields & { frameWidth?: number; frameHeight?: number }>
+  directions?: { base: Direction; drawn: Direction[]; flip: Partial<Record<Direction, Direction>> }
+}
+
+interface PreviewCut {
+  doc: PixelDocument
+  frameId: string
+  flip?: boolean
+  hiddenRig?: boolean
+}
+
+function flipPicture(image: Rgba): Rgba {
+  const result = blankImage(image.width, image.height)
+  for (let y = 0; y < image.height; y++) {
+    for (let x = 0; x < image.width; x++) {
+      const from = (y * image.width + x) * 4
+      result.data.set(image.data.subarray(from, from + 4), (y * image.width + image.width - 1 - x) * 4)
+    }
+  }
+  return result
+}
+
+async function currentCut(asset: AssetHandle, row: ExportPreviewRow, cut: PreviewCut): Promise<Rgba> {
+  const kinds = row.kind === 'motion' ? PREVIEW_KINDS : BODY_KINDS
+  const picture = await renderFrame(cut.doc, { blobs: asset.blobs }, cut.frameId, kinds)
+  const finished = finishImage(picture, cut.doc.palette, asset.meta.finish)
+  return cut.flip ? flipPicture(finished) : finished
+}
+
+async function publishedFile(published: PublishedBundle, path: string): Promise<Buffer> {
+  const name = path.normalize('NFC')
+  if (!Object.hasOwn(published.exportJson.files, name)) throw new Error('보낸 묶음에 파일 기록이 없습니다.')
+  const bytes = await readFile(join(published.dir, name))
+  if (sha256(bytes) !== published.exportJson.files[name]) throw new Error('보낸 묶음의 파일이 바뀌었습니다.')
+  return bytes
+}
+
+function priorDirection(layout: PublishedLayout | null, direction: Direction) {
+  const set = layout?.directions
+  if (!set) return null
+  const source = set.drawn.includes(direction) ? direction : set.flip[direction]
+  if (!source || !set.drawn.includes(source)) return null
+  return { file: source === set.base ? `${BASE_PICTURE}.png` : `${BASE_PICTURE}-${source}.png`, flip: source !== direction }
+}
+
+function points(fields: RigFields | undefined): Map<string, [number, number]> {
+  const entries = new Map<string, [number, number]>()
+  for (const part of fields?.partRig?.frames[0]?.parts ?? []) {
+    if (part.pivot) entries.set(JSON.stringify([part.id]), part.pivot)
+    for (const [id, point] of Object.entries(part.tips ?? {})) entries.set(JSON.stringify([part.id, id]), point)
+  }
+  return entries
+}
+
+async function compareCut(asset: AssetHandle, row: ExportPreviewRow, cut: PreviewCut, current: Rgba | null,
+  published: PublishedBundle | null, layout: PublishedLayout | null, last: ExportHistoryEntry['stages']): Promise<ExportPreviewComparison> {
+  const direction = row.kind === 'direction' && row.direction ? priorDirection(layout, row.direction) : null
+  const stageId = row.kind === 'base' || row.id.startsWith('tag:') ? last.find(({ stageId }) =>
+    stageId === RIG_STAGES[1] || stageId === '04-touch')?.stageId : row.stageId
+  const previousVersion = last.find((mark) => mark.stageId === stageId)?.version ?? null
+  const empty = { current: pngUrl(current ? encodePng(current) : null), previous: null, previousVersion: null, changedCells: null, movedPoints: null }
+  if (!current) return { ...empty, status: 'picture-missing', reason: '이번에 보낼 그림을 읽을 수 없습니다.' }
+  if (!published) return { ...empty, status: 'new', reason: '아직 보낸 적이 없습니다.' }
+  const priorMotions = published.exportJson.motions ?? {}
+  const hadRow = row.kind === 'base' || (row.kind === 'motion' && Object.hasOwn(priorMotions, row.name)) || direction !== null
+  if (!hadRow && (row.kind !== 'direction' || layout)) {
+    return { ...empty, status: 'new', reason: '지난 묶음에 없던 항목입니다.' }
+  }
+  if (previousVersion === null) return { ...empty, status: 'record-missing', reason: '지난 묶음의 판 기록이 남아 있지 않습니다.' }
+
+  const file = direction?.file ?? `${row.name}.png`
+  const fields = layout?.motions?.[row.name]
+  const previous = await (async () => {
+    if (row.kind === 'direction' && !direction) return null
+    const image = decodePng(await publishedFile(published, file))
+    if (row.kind !== 'motion') return direction?.flip ? flipPicture(image) : image
+    const width = fields?.frameWidth
+    const height = fields?.frameHeight
+    if (!width || !height || width > image.width || height > image.height) return null
+    const first = blankImage(width, height)
+    paste(first, image, 0, 0, undefined, true)
+    return first
+  })().catch(() => null)
+  if (!previous) return { ...empty, previousVersion, status: 'picture-missing', reason: '지난 묶음의 비교 그림을 읽을 수 없습니다.' }
+
+  const before = row.kind === 'direction' ? new Map<string, [number, number]>() : points(fields)
+  const after = before.size ? points(await exportRigFields(cut.doc, [cut.frameId], asset.blobs, null, cut.hiddenRig).catch(() => undefined)) : null
+  const pairs = after ? [...before].flatMap(([id, point]) => {
+    const other = after.get(id)
+    return other ? [[point, other]] : []
+  }) : []
+  return {
+    ...empty, status: 'ready', previous: pngUrl(encodePng(previous)), previousVersion,
+    changedCells: changedCells(previous, current).length,
+    movedPoints: pairs.length ? pairs.filter(([[x, y], [newX, newY]]) => x !== newX || y !== newY).length : null,
+    ...(!pairs.length && { movedPointsReason: '두 판에서 함께 비교할 수 있는 관절점이 없습니다.' })
+  }
+}
+
+async function previewRows(asset: AssetHandle, version: VersionFile<unknown>, selection: Awaited<ReturnType<typeof selectExportPreview>>,
+  published: PublishedBundle | null, last: ExportHistoryEntry['stages'], blockers: string[]): Promise<ExportPreviewRow[]> {
+  const { baseId, doc, rigDoc, directions, tagged, motions } = selection
+  const rows: { row: ExportPreviewRow; cut?: PreviewCut }[] = []
+  const set = directions?.document.directions
+  const base = { doc: rigDoc ?? doc, frameId: baseId }
+  rows.push({ row: {
+    id: 'base', stageId: version.stageId, version: version.version, name: BASE_PICTURE, label: '기준 그림',
+    kind: 'base', frameCount: 1, direction: set?.base
+  }, cut: base })
+  if (directions && set) {
+    for (const direction of DIRECTION_SETS[set.set].allowed) {
+      if (direction === set.base) continue
+      const drawn = set.drawn[direction]
+      const source = set.flip[direction]
+      const frameId = drawn ?? (source === set.base ? baseId : source ? set.drawn[source] : undefined)
+      if (!frameId) continue
+      rows.push({ row: {
+        id: `direction:${direction}`, stageId: directions.stageId, version: directions.version, name: `${BASE_PICTURE}-${direction}`,
+        label: DIRECTION_WORDS[direction], kind: 'direction', frameCount: 1, direction, source: directions.inputs[0]
+      }, cut: { doc: !drawn && source === set.base ? base.doc : directions.document, frameId, flip: !drawn } })
+    }
+  }
+  for (const { name, frames } of tagged) {
+    if (name === BASE_PICTURE) continue
+    rows.push({ row: {
+      id: `tag:${name}`, stageId: version.stageId, version: version.version, name, label: name, kind: 'motion', frameCount: frames.length
+    }, cut: { doc, frameId: frames[0].id } })
+  }
+  for (const { stage, settings, latest, exclusion, olderSource, source } of motions) {
+    const { name } = settings.request
+    const { dir, of } = settings
+    rows.push({ row: {
+      id: stage.stageId, stageId: stage.stageId, kind: 'motion', name,
+      label: dir && of ? `${of} · ${DIRECTION_WORDS[dir]}` : name, direction: dir, version: latest?.version ?? null,
+      frameCount: latest?.document.frames.length ?? 0, exclusion, olderSource, source: latest?.inputs[0],
+      latestSource: source && { stageId: source.stageId, version: source.version }
+    }, cut: latest && !exclusion ? { doc: latest.document, frameId: latest.document.frames[0].id, hiddenRig: settings.picture === 'drawn' } : undefined })
+  }
+  const layout = published ? await publishedFile(published, 'asset.json').then((bytes) => JSON.parse(bytes.toString()) as PublishedLayout).catch(() => null) : null
+  const results = await Promise.all(rows.map(async ({ row, cut }) => {
+    if (!cut) return row
+    const image = await currentCut(asset, row, cut).catch(() => null)
+    const emptyBase = row.kind === 'base' && image && !image.data.some((v, i) => i % 4 === 3 && v !== 0)
+    return { ...row, comparison: await compareCut(asset, row, cut, emptyBase ? null : image, published, layout, last) }
+  }))
+  for (const { label, comparison } of results) {
+    if (comparison?.current === null) blockers.push(`「${label}」의 보낼 그림을 읽을 수 없습니다.`)
+  }
+  return results
+}
+
+/** Read the exact plan, last published pictures and stage marks together, without producing a bundle or assigning ids. */
+export async function readExportPreview(lib: Library, assetId: string): Promise<ExportPreview> {
+  const first = await openAsset(lib, assetId)
+  return withStageLock(join(first.dir, '.stage-graph-lock'), () => withStageLock(join(first.dir, '.export-lock'), async () => {
+    const asset = await openAsset(lib, assetId)
+    const baseStageId = await exportStageOf(asset)
+    const [version, published] = await Promise.all([
+      new StageStore(asset, baseStageId).latestVersion(), readPublishedBundle(asset)
+    ])
+    const history = await bundleHistory(asset, published)
+    const lastExport = published ? { exportVersion: published.exportJson.exportVersion, at: published.at } : null
+    const overview = {
+      baseStageId, baseVersion: version?.version ?? null, lastExport, history, historyNote: HISTORY_NOTE,
+      rows: [], expectedVersions: {}, olderSourceMotions: []
+    }
+    if (!version) return { ...overview, blockers: [NO_BASE] }
+    let selection
+    try {
+      selection = await selectExportPreview(asset, version)
+    } catch (error) {
+      return { ...overview, blockers: [error instanceof Error ? error.message : String(error)] }
+    }
+    const { blockers, expectedVersions } = selection
+    const sent = samePublishedBundle(asset, version, selection, published, history)
+    if (sent !== null) blockers.push(alreadySent(version.version, sent))
+    const last = history.find((entry) => entry.exportVersion === lastExport?.exportVersion)?.stages ?? []
+    const rows = await previewRows(asset, version, selection, published, last, blockers)
+    const olderSourceMotions = rows.filter(({ olderSource }) => olderSource).map(({ name }) => name)
+    return { ...overview, rows, blockers, expectedVersions, olderSourceMotions }
+  }))
 }
 
 /** Before confirmation, use the same baked data and palette as the export. */

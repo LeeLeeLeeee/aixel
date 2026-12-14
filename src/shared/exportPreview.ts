@@ -1,0 +1,56 @@
+import type { Direction } from './rig'
+
+/** Confirmed direction and motion stage versions included in the send. The base version is checked separately. */
+export type ExpectedExportVersions = Record<string, number>
+
+export type ExportPreviewExclusion = {
+  kind: 'unconfirmed' | 'missing-original' | 'missing-direction'
+  reason: string
+}
+
+export interface ExportPreviewComparison {
+  status: 'ready' | 'new' | 'record-missing' | 'picture-missing'
+  current: string | null
+  previous: string | null
+  previousVersion: number | null
+  changedCells: number | null
+  movedPoints: number | null
+  reason?: string
+  movedPointsReason?: string
+}
+
+export interface ExportPreviewRow {
+  id: string
+  stageId: string
+  kind: 'base' | 'direction' | 'motion'
+  name: string
+  label: string
+  version: number | null
+  frameCount: number
+  direction?: Direction
+  source?: { stageId: string; version: number }
+  latestSource?: { stageId: string; version: number }
+  olderSource?: boolean
+  exclusion?: ExportPreviewExclusion
+  comparison?: ExportPreviewComparison
+}
+
+export interface ExportHistoryEntry {
+  exportVersion: number
+  at: string | null
+  stages: { stageId: string; version: number }[]
+}
+
+export interface ExportPreview {
+  baseStageId: string
+  baseVersion: number | null
+  expectedVersions: ExpectedExportVersions
+  rows: ExportPreviewRow[]
+  blockers: string[]
+  olderSourceMotions: string[]
+  lastExport: { exportVersion: number; at: string } | null
+  history: ExportHistoryEntry[]
+  historyNote: string
+}
+
+export type ExportPreviewResult = { ok: true; preview: ExportPreview } | { ok: false; error: string }
