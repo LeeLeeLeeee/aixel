@@ -66,6 +66,7 @@ interface TaskScreenProps extends StageScreenProps {
   taskId: CharacterTaskId
   view: CharacterTasksView
   reload: () => void
+  onSend: () => void
 }
 
 /** The run that belongs on a task now: going, or done with a result that waits, in any of its stages. */
@@ -91,13 +92,11 @@ export function CharacterTaskScreen(p: TaskScreenProps): React.JSX.Element {
   const runs = useAssetRuns(root, assetId)
   const labels = useMemo(() => new Map(view.stages.map((s) => [s.def.id, s.def.label])), [view.stages])
   const task = view.tasks.find(({ id }) => id === taskId) ?? null
-  const exportStage = view.graph.exportStage ?? '04-touch'
   // StageScreen routes the stage to its task screen.
   const openTask = (next: CharacterTaskView): void => p.onStage(taskEntryStage(next, view.stages))
   const words = laterWords(view, labels)
   const later: LaterCard[] = [
-    // 1차: sending stays on the stage screen of the stage the game gets.
-    { name: '게임에 보내기', ...words.send, onOpen: () => p.onClassic?.(exportStage) },
+    { name: '게임에 보내기', ...words.send, onOpen: p.onSend },
     { name: '동작 만들기 · 선택', ...words.motion, onOpen: p.onMotions }
   ]
   const frame = (
