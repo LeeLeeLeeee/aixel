@@ -183,7 +183,7 @@ export function CharacterTodos({ todos, runs, onOpen, onOpenMotion, onLook, canO
       <li key={key} className="todo-group">
         <details>
           <summary>
-            <span className="todo-group-title">{title}{palette ? ` · 색 ${rows.length}쌍 바뀜` : rows.length > 1 ? ` · ${rows.length}곳` : ''}</span>
+            <span className="todo-group-title">{title}{palette ? ` · 많이 바뀐 색 ${rows.length}쌍` : rows.length > 1 ? ` · ${rows.length}곳` : ''}</span>
             <span className="btn btn-sm todo-fold" aria-hidden="true" />
           </summary>
           <p className="hint">{sub}</p>

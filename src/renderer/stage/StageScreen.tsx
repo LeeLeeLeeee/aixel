@@ -64,7 +64,7 @@ import { wordJosa, wordRo } from '../../shared/korean'
 import {
   frameTimeChange,
   brushCells, cellKey, elapsedText, firstTask, isEnded, paintWaitsFor, queueWaitText, redoBlock, redoTask, scopeText, stageChip,
-  sheetCell, stageRun, stageSub, stageWasSkipped, takesInputVersion, workerFor, workerLabel, workerScope, oldMotionsText, type RedoForm
+  sheetCell, stageRun, stageSub, stageWasSkipped, takesInputVersion, taskReturnLabel, workerFor, workerLabel, workerScope, oldMotionsText, type RedoForm
 } from './words'
 import './stage.css'
 import { FinishToggle, useFinishedPictures } from '../common/finish'
@@ -106,7 +106,7 @@ export interface StageScreenProps {
   sending?: boolean
   onSend?: () => void
   /** B7: a stage screen opened from a task screen goes back to it (2차 화면 리뷰 1). */
-  taskBack?: { label: string; onClick: () => void }
+  taskBack?: { stageId: string; onClick: () => void }
 }
 
 const EMPTY_FORM: RedoForm = { kind: 'reason', reason: '', painted: [], count: 3, inputVersion: null, cuts: [] }
@@ -159,8 +159,12 @@ function useGameInfo(root: string, assetId: string, key: string): { info: AssetG
  * read the stage screen opens, saying why.
  */
 export function StageScreen(props: StageScreenProps): React.JSX.Element {
-  const tasks = useCharacterTasks(props.root, props.assetId, !props.classic)
-  if (props.classic) return <StagesScreen {...props} />
+  const { taskBack, ...stageProps } = props
+  const tasks = useCharacterTasks(props.root, props.assetId, !props.classic || !!taskBack)
+  if (props.classic) {
+    const task = taskBack && tasks.read.state === 'read' ? taskScreenFor(tasks.read.view, taskBack.stageId) : null
+    return <StagesScreen {...stageProps} taskBack={task && taskBack ? { label: taskReturnLabel(task), onClick: taskBack.onClick } : undefined} />
+  }
   if (tasks.read.state === 'reading') {
     return (
       <div className="app">
@@ -169,9 +173,9 @@ export function StageScreen(props: StageScreenProps): React.JSX.Element {
       </div>
     )
   }
-  if (tasks.read.state === 'failed') return <StagesScreen {...props} note={`일 화면을 읽지 못해 단계 화면으로 엽니다 · ${tasks.read.error}`} />
+  if (tasks.read.state === 'failed') return <StagesScreen {...stageProps} note={`일 화면을 읽지 못해 단계 화면으로 엽니다 · ${tasks.read.error}`} />
   const taskId = taskScreenFor(tasks.read.view, props.stageId)
-  if (!taskId) return <StagesScreen {...props} />
+  if (!taskId) return <StagesScreen {...stageProps} />
   const { root, assetId, assetName, onLibrary, onMotions, stageId } = props
   const onSend = props.onSend ?? (() => undefined)
   if (props.sending) {
@@ -183,7 +187,9 @@ export function StageScreen(props: StageScreenProps): React.JSX.Element {
     refreshing={tasks.refreshing} onSend={onSend} />
 }
 
-function StagesScreen(props: StageScreenProps): React.JSX.Element {
+type StagesScreenProps = Omit<StageScreenProps, 'taskBack'> & { taskBack?: { label: string; onClick: () => void } }
+
+function StagesScreen(props: StagesScreenProps): React.JSX.Element {
   const { root, assetId, stageId } = props
   const [graph, setGraph] = useState<StageGraph | null>(null)
   const [stages, setStages] = useState<StageView[]>([])
@@ -271,7 +277,7 @@ function StagesScreen(props: StageScreenProps): React.JSX.Element {
   )
 }
 
-interface BodyProps extends StageScreenProps {
+interface BodyProps extends StagesScreenProps {
   graph: StageGraph
   /** Reads the stage list again (a direction set added 07). */
   onGraphChanged: () => void

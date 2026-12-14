@@ -78,7 +78,7 @@ const TASK_OF_STAGE = new Map<string, CharacterTaskId>([
   ...[MANNEQUIN_STAGE, ...RIG_STAGES].map((id): [string, CharacterTaskId] => [id, 'pose'])
 ])
 
-export function taskReturnLabelForStage(stageId: string): string | undefined {
+function taskReturnLabelForStage(stageId: string): string | undefined {
   const task = TASK_OF_STAGE.get(stageId)
   return task ? taskReturnLabel(task) : undefined
 }

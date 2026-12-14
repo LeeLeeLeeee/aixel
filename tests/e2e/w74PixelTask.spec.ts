@@ -54,7 +54,7 @@ test('fix13 팔레트 맞춤은 두 할 일 목록에서 색 쌍을 묶고, 각 
       const checkRows = page.locator('.check-row .check-label').filter({ hasText: /^팔레트 맞춤$/ })
       const checkTodo = async () => {
         await expect(summary).toHaveCount(1)
-        await expect(summary).toHaveText('팔레트 맞춤 · 색 3쌍 바뀜')
+        await expect(summary).toHaveText('팔레트 맞춤 · 많이 바뀐 색 3쌍')
         await expect(todos.getByText(pairText(pairs[0]), { exact: true })).toBeHidden()
         await summary.click()
         for (const pair of pairs) {

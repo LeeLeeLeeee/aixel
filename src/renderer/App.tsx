@@ -8,7 +8,7 @@ import { isMotionStage } from '../shared/motions'
 import { EFFECT_FRAMES_STAGE, ITEM_POSES_STAGE, PROP_LAYERS_STAGE } from '../shared/kinds'
 import { StageSettingsProvider } from './common/StageSettings'
 import { Editor } from './editor/Editor'
-import { editorFrom, editorReturnLabel, taskReturnLabelForStage, todoEditorStart, type EditorScreen, type MotionOrigin, type StageOrigin } from './editor/editorEntry'
+import { editorFrom, editorReturnLabel, todoEditorStart, type EditorScreen, type MotionOrigin, type StageOrigin } from './editor/editorEntry'
 import { PaintEditor } from './editor/PaintEditor'
 import { SceneEditor } from './scene/SceneEditor'
 import { MannequinEditor } from './mannequin/MannequinEditor'
@@ -394,7 +394,7 @@ function ScreenOf({ result, setResult, screen, setScreen, pathDirty }: {
         // B7: a stage screen opened from a task screen keeps where to go back to (only task screens open it as 「단계 화면」).
         onClassic={(stageId) => setScreen({ kind: 'stage', assetId, stageId, note: null, fromSet: screen.fromSet, classic: true, fromTask: screen.classic ? screen.fromTask : screen.stageId })}
         taskBack={returnStage ? {
-          label: taskReturnLabelForStage(returnStage) ?? '단계 화면으로 돌아가기',
+          stageId: returnStage,
           onClick: () => setScreen({ kind: 'stage', assetId, stageId: returnStage, note: null })
         } : undefined}
         sending={screen.send}

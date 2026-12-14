@@ -69,8 +69,10 @@ async function riglessMotionCase(check: '단계' | '실패') {
       await shot(page, '6-no-rig')
       if (check === '단계') {
         await base.getByRole('button', { name: '손질 단계로 가기' }).click()
+        await expect(page.locator('.stage-title h1')).toHaveText('손질')
         await expect(page.getByRole('button', { name: '모형 단계 더하기' })).toBeVisible()
         await expect(page.getByRole('button', { name: /부위 리그 더하기/ })).toBeVisible()
+        await expect(page.getByRole('button', { name: '픽셀 손질로 돌아가기', exact: true })).toHaveCount(0)
         await shot(page, '6-touch')
         return
       }
@@ -177,6 +179,8 @@ test('K01a · 디자인부터 만든 캐릭터: 동작 화면의 「손질 단�
       await expect(page.locator('.stage-title h1')).toHaveText('손질')
       await expect(page.locator('.task-screen')).toHaveCount(0)
       await expect(page.getByRole('button', { name: '모형 단계 더하기' })).toBeVisible()
+      await page.getByRole('button', { name: '픽셀 손질로 돌아가기', exact: true }).click()
+      await expect(page.getByRole('heading', { level: 1, name: '픽셀 손질', exact: true })).toBeVisible()
     } finally {
       await app.close()
     }
