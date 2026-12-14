@@ -29,7 +29,7 @@ import { exportStageOf, readKindRequest, readTileRequest } from './stages/kinds'
 import { findMotions } from './stages/motions'
 import { getMethod } from './method'
 import { DIRECTION_SETS, DIRECTION_WORDS, RIG_STAGES, type Direction } from '../shared/rig'
-import type { ExportHistoryEntry, ExportPreview, ExportPreviewComparison, ExportPreviewRow } from '../shared/exportPreview'
+import { EXPORT_PLAN_CHANGED, type ExportHistoryEntry, type ExportPreview, type ExportPreviewComparison, type ExportPreviewRow } from '../shared/exportPreview'
 import { StageStore, type VersionFile } from './stage'
 import { withStageLock } from './stageLock'
 
@@ -103,9 +103,9 @@ export async function sendToGame(lib: Library, assetId: string, version: number,
     const asset = await openAsset(lib, assetId)
     const stage = new StageStore(asset, await exportStageOf(asset))
     const latest = await stage.latestVersion()
-    if (!latest) throw new Error(NO_BASE)
+    if (!latest) throw new Error(options?.expectedVersions ? `${EXPORT_PLAN_CHANGED}확정한 기준 판이 없어졌습니다.` : NO_BASE)
     if (latest.version !== version) {
-      throw new Error(`보내려던 사이 ${latest.version}판이 확정됐습니다. 화면을 보고 다시 보내 주세요.`)
+      throw new Error(`${EXPORT_PLAN_CHANGED}${latest.version}판이 확정됐습니다. 화면을 보고 다시 보내 주세요.`)
     }
     if (options?.expectedVersions === undefined || asset.meta.method !== 'pixel' || asset.meta.kind !== 'character') {
       const sent = await bundleExportedAs(stage, version, true)

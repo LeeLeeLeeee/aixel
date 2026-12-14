@@ -1,5 +1,8 @@
 import type { Direction } from './rig'
 
+export const EXPORT_PLAN_CHANGED = '보내려던 사이 '
+export const EXPORT_MARKS_RECOVERY_FAILED = '묶음은 보관함에 있지만 보낸 판 기록을 정리하지 못했습니다.'
+
 /** The send selection and the versions used to decide its warnings. The base number is passed separately. */
 export interface ExpectedExportVersions {
   baseStageId: string

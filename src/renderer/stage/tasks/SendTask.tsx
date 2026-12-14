@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { SENT_NEXT } from '../../../shared/api'
-import type { ExportPreview, ExportPreviewRow } from '../../../shared/exportPreview'
+import { EXPORT_MARKS_RECOVERY_FAILED, EXPORT_PLAN_CHANGED, type ExportPreview, type ExportPreviewRow } from '../../../shared/exportPreview'
 import { DIRECTION_WORDS, type Direction } from '../../../shared/rig'
 import type { AssetFinishView, StageView } from '../../../shared/stages'
 import { OpenFolderButton } from '../../common/SentNext'
@@ -13,7 +13,10 @@ import { TaskAction } from './TaskAction'
 import { TaskCompareBar, TaskPicture, useTaskCompare, useTaskDiff } from './TaskCompare'
 import './send.css'
 
-type SendAttempt = { kind: 'failed'; previousExport: number; error: string } | { kind: 'sent'; exportVersion: number }
+type SendAttempt =
+  | { kind: 'failed'; previousExport: number; error: string }
+  | { kind: 'changed' | 'records-pending'; error: string }
+  | { kind: 'sent'; exportVersion: number }
 type SendActionKind = 'reading' | 'blocked' | 'retry' | 'warn' | 'ready'
 type PlanRead = { state: 'reading' | 'ready' | 'failed'; preview: ExportPreview | null }
 
@@ -88,8 +91,8 @@ function SendComparison({ row, previousExport }: { row: ExportPreviewRow | null;
   const diff = useTaskDiff(compare.diff ? before : null, compare.diff ? after : null)
   const name = row ? `${row.label}${row.kind === 'motion' ? ' 첫 컷' : ''}` : '보낼 그림'
   const previousVersion = row?.comparison?.previousVersion
-  const beforeName = `${name} · 지난 ${previousExport}번째 묶음${previousVersion == null ? '' : ` · ${previousVersion}판`}`
-  const afterName = `${name} · 이번 묶음${row?.version == null ? '' : ` · ${row.version}판`}`
+  const beforeName = `지난 ${previousExport}번째 묶음${previousVersion == null ? '' : ` · ${previousVersion}판`} · ${name}`
+  const afterName = `이번 묶음${row?.version == null ? '' : ` · ${row.version}판`} · ${name}`
   const missing = before && after ? null : row?.exclusion?.reason ?? row?.comparison?.reason ?? '보낼 판을 읽으면 그림이 여기에 나옵니다.'
   return (
     <section className="card send-comparison" aria-label="보낼 그림 비교">
@@ -172,6 +175,10 @@ export function SendTask({ root, assetId, assetName, stages, onLibrary, onMotion
   const kind = sendActionKind(read.state === 'ready' ? preview : null, attempt)
   const locked = sending || editing || read.state !== 'ready' || kind === 'blocked'
   const rows = preview?.rows ?? []
+  const historyLabels = new Map([...labels].map(([id, label]) => [id, stageLabel(label)]))
+  for (const row of rows) {
+    if (row.kind === 'motion' && row.id === row.stageId) historyLabels.set(row.stageId, row.label)
+  }
   const selected = rows.find(({ id }) => id === selectedId) ?? rows[0] ?? null
   const oldMotions = [...new Set(preview?.olderSourceMotions.map((name) =>
     rows.find((row) => row.kind === 'motion' && row.name === name && row.olderSource)?.label ?? name
@@ -194,8 +201,14 @@ export function SendTask({ root, assetId, assetName, stages, onLibrary, onMotion
         setAttempt({ kind: 'sent', exportVersion: result.exportVersion })
       } else {
         const error = result?.error ?? ''
-        setAttempt({ kind: 'failed', previousExport: exportNumber(preview),
-          error: /다시 (열어|읽어)|같은 이름/.test(error) && !/[\n/\\]/.test(error) ? blockerLabel(error) : 'aixel 보관함에 묶음을 내보내지 못했습니다.' })
+        if (error.startsWith(EXPORT_PLAN_CHANGED)) {
+          setAttempt({ kind: 'changed', error: error.replace(/ 화면을 보고 다시 보내 주세요\.$/, '') })
+        } else if (error === EXPORT_MARKS_RECOVERY_FAILED) {
+          setAttempt({ kind: 'records-pending', error })
+        } else {
+          setAttempt({ kind: 'failed', previousExport: exportNumber(preview),
+            error: /다시 (열어|읽어)|같은 이름/.test(error) && !/[\n/\\]/.test(error) ? blockerLabel(error) : 'aixel 보관함에 묶음을 내보내지 못했습니다.' })
+        }
       }
       await reload()
       if (result?.ok) onSaved()
@@ -204,8 +217,10 @@ export function SendTask({ root, assetId, assetName, stages, onLibrary, onMotion
 
   const action = sending ? { state: '내보내는 중', tone: 'work' as const, title: '묶음을 내보내는 중입니다', text: 'aixel 보관함에 묶음 전체를 씁니다.' }
     : editing ? { state: '저장 중', tone: 'work' as const, title: '덧그리기 설정을 적용하는 중입니다', text: '새 설정으로 보낼 판을 다시 읽습니다.' }
-    : read.state === 'failed' ? { state: '읽기 실패', tone: 'blocked' as const, title: '보낼 판을 읽지 못했습니다', text: '다시 읽은 뒤 확인해 주세요.' }
     : ask ? { state: '확인 필요', tone: 'changed' as const, title: '옛 기준 동작도 함께 보낼까요?', text: '그대로 보내면 게임에서 동작마다 그림이 달라 보입니다.' }
+    : attempt?.kind === 'records-pending' ? { state: '기록 오류', tone: 'blocked' as const, title: '보낸 판 기록을 저장하지 못했습니다', text: attempt.error }
+    : read.state === 'failed' ? { state: '읽기 실패', tone: 'blocked' as const, title: '보낼 판을 읽지 못했습니다', text: '다시 읽은 뒤 확인해 주세요.' }
+    : read.state === 'ready' && attempt?.kind === 'changed' ? { state: '내용 변경', tone: 'changed' as const, title: '보낼 내용이 바뀌었습니다', text: '새로 읽은 표와 그림을 확인한 뒤 보내 주세요.' }
     : sent && kind === 'blocked' ? { state: '보관함에 있음', tone: 'mine' as const, title: `${recent}번째 묶음이 보관함에 있습니다`, text: '게임에 넣으려면 아래 가져오기 안내를 따라 주세요.' }
     : actions[kind]
 
@@ -246,7 +261,7 @@ export function SendTask({ root, assetId, assetName, stages, onLibrary, onMotion
               <p className="hint hint-warn">{oldMotionsWords(oldMotions)} 동작 화면에서 새 기준으로 다시 지을 수 있습니다.</p>
             </section>
           ) : null}
-          {attempt?.kind === 'failed' && !recovered ? <p className="hint hint-warn">{attempt.error}</p> : null}
+          {attempt?.kind === 'changed' || (attempt?.kind === 'failed' && !recovered) ? <p className="hint hint-warn" role="status">{attempt.error}</p> : null}
           <section className="card" aria-label="aixel 보관함에 내보내기">
             <h2>aixel 보관함에 내보내기</h2>
             <p className="hint">{recent ? `보관함에 ${recent}번째 묶음이 있습니다.` : read.state === 'ready' ? '보관함에 내보낸 묶음이 없습니다.' : '보관함 기록을 확인하고 있습니다.'}</p>
@@ -267,7 +282,10 @@ export function SendTask({ root, assetId, assetName, stages, onLibrary, onMotion
             {preview?.history.length ? <ul>{preview.history.map(({ exportVersion, at, stages: marks }) => (
               <li key={exportVersion}>
                 {exportVersion}번째 묶음{at ? ` · ${new Date(at).toLocaleString('ko-KR')}` : ''}
-                {marks.length ? <span className="hint">{marks.map(({ stageId, version }) => sourceLabel(labels, { stageId, version })).join(' · ')}</span> : null}
+                {marks.length ? <span className="hint">{marks.map(({ stageId, version }) => {
+                  const label = historyLabels.get(stageId)
+                  return `${label ?? '이름을 확인할 수 없는 항목'} ${version}판`
+                }).join(' · ')}</span> : null}
               </li>
             ))}</ul> : <p className="hint">표시할 묶음 기록이 없습니다.</p>}
             {preview?.historyNote ? <p className="hint">{preview.historyNote}</p> : null}

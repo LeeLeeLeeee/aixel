@@ -23,7 +23,7 @@ import { StageStore, type InputRef, type VersionFile } from './stage'
 import { body, changedCells } from './stages/pictures'
 import { withStageLock } from './stageLock'
 import { refuseHeld } from './migrationHold'
-import type { ExpectedExportVersions, ExportHistoryEntry, ExportPreviewExclusion, ExportPreviewRow } from '../shared/exportPreview'
+import { EXPORT_MARKS_RECOVERY_FAILED, EXPORT_PLAN_CHANGED, type ExpectedExportVersions, type ExportHistoryEntry, type ExportPreviewExclusion, type ExportPreviewRow } from '../shared/exportPreview'
 import type { KindExportFields } from '../shared/kinds'
 import type { TilesetExportFields } from '../shared/tileKinds'
 
@@ -405,7 +405,7 @@ async function writeLocked(lib: Library, assetId: string, options: ExportOptions
   const stage = new StageStore(asset, await exportStageOf(asset))
   const expected = options?.expectedVersions
   if (expected && expected.baseStageId !== stage.stageId) {
-    throw new Error('보내려던 사이 기준 그림 단계가 바뀌었습니다. 화면을 보고 다시 보내 주세요.')
+    throw new Error(`${EXPORT_PLAN_CHANGED}기준 그림 단계가 바뀌었습니다. 화면을 보고 다시 보내 주세요.`)
   }
   if (stage.stageId === PARTS) await finishPending(lib, asset, new StageStore(asset, method.exportStage).dir)
   await finishPending(lib, asset, stage.dir)
@@ -419,7 +419,7 @@ async function writeLocked(lib: Library, assetId: string, options: ExportOptions
   const selection = !kindOut && method.id === 'pixel' ? await selectPixelBundle(asset, version, baseSource) : null
   if (expected) {
     if (!selection || hashJson(expected) !== hashJson(selection.expectedVersions)) {
-      throw new Error('보내려던 사이 보낼 판, 기준 판 또는 설정이 바뀌었습니다. 화면을 보고 다시 보내 주세요.')
+      throw new Error(`${EXPORT_PLAN_CHANGED}보낼 판, 기준 판 또는 설정이 바뀌었습니다. 화면을 보고 다시 보내 주세요.`)
     }
     const published = await readPublishedBundle(asset)
     const sent = await samePublishedBundle(asset, version, selection, published, await bundleHistory(asset, published))
@@ -535,7 +535,14 @@ async function writeLocked(lib: Library, assetId: string, options: ExportOptions
     await publish(tmpDir, finalDir)
     published = true
     await options?.afterPublish?.()
-    await markExported(asset, stage.dir, pending)
+    try {
+      await markExported(asset, stage.dir, pending)
+    } catch (error) {
+      if (!expected) throw error
+      await finishPending(lib, asset, stage.dir).catch((cause: unknown) => {
+        throw new Error(EXPORT_MARKS_RECOVERY_FAILED, { cause })
+      })
+    }
     return { dir: finalDir, exportJson, olderSourceMotions }
   } catch (error) {
     await rm(tmpDir, { recursive: true, force: true })

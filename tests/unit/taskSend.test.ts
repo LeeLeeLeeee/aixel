@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { access, cp, readFile, readdir, rm } from 'node:fs/promises'
+import { access, cp, mkdir, readFile, readdir, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { assetPaths, motionIdFor, openAsset, saveAssetMeta } from '../../src/core/asset'
@@ -327,5 +327,19 @@ describe('게임에 보낼 판 미리 보기', () => {
     expect(await readdir(join(walk.dir, 'exported'))).toEqual(['v1.json'])
     await expect(sendToGame(f.lib, f.assetId, 1, { expectedVersions })).rejects.toThrow('이미 게임에 보냈습니다')
     expect(await readdir(join(walk.dir, 'exported'))).toEqual(['v1.json', 'v2.json'])
+  })
+
+  it('reports a published bundle with incomplete records when finishing its marks also fails', async () => {
+    const f = await fixture()
+    const walk = await f.addMotion('걷기')
+    const expectedVersions = (await f.preview()).expectedVersions
+    const mark = join(walk.dir, 'exported', 'v1.json')
+    await expect(writeExportBundle(f.lib, f.assetId, {
+      expectedVersions, afterPublish: () => mkdir(mark, { recursive: true }).then(() => undefined)
+    })).rejects.toThrow('묶음은 보관함에 있지만 보낸 판 기록을 정리하지 못했습니다.')
+    expect(JSON.parse(await readFile(join(f.dir, 'export.json'), 'utf8'))).toMatchObject({ exportVersion: 1 })
+    await rm(mark, { recursive: true })
+    await expect(sendToGame(f.lib, f.assetId, 1, { expectedVersions })).rejects.toThrow('이미 게임에 보냈습니다')
+    expect(JSON.parse(await readFile(mark, 'utf8'))).toMatchObject({ exportVersion: 1 })
   })
 })
