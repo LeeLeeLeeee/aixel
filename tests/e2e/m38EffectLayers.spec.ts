@@ -121,7 +121,7 @@ test('M38 E2: 마법진 템플릿으로 레이어 이펙트를 만들고 캐릭�
     await expect(anchorX).toHaveValue('36')
 
     // 되돌리기로 기준점이 돌아옵니다.
-    await button('되돌리기').click()
+    await page.getByRole('button', { name: /^되돌리기 · / }).click()
     await expect(anchorX).toHaveValue('40')
 
     // 고르고 고쳐도 무대와 오른쪽 칸 자리와 크기가 그대로입니다.
@@ -133,7 +133,11 @@ test('M38 E2: 마법진 템플릿으로 레이어 이펙트를 만들고 캐릭�
     await button('템플릿으로 저장').click()
     await page.getByLabel('템플릿 이름').fill('내 마법진')
     await button('저장').click()
-    await expect(page.locator('.layer-template-note')).toContainText('캔버스, 기준점')
+    await expect(page.locator('.layer-template-note')).toContainText('레이어·캔버스·기준점 저장 · 그림 제외')
+    await expect.poll(() => page.evaluate(async (root) => {
+      const reply = await window.aixelEffectTemplates.list(root)
+      return reply.ok ? reply.value.find((template) => template.name === '내 마법진') : null
+    }, lib.root)).toMatchObject({ canvas: { width: 80, height: 40 }, anchor: { x: 40 }, from: { assetId: asset.meta.assetId } })
 
     for (const id of ['rise', 'rune', 'band']) {
       const row = page.getByTestId(`layer-row-${id}`)

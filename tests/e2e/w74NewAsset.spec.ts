@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { mkdir, writeFile } from 'node:fs/promises'
+import { mkdir, rm, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { openAsset } from '../../src/core/asset'
 import { listAssetIds, libraryPaths } from '../../src/core/library'
@@ -37,9 +37,10 @@ test('N01 캐릭터 키와 몸 틀, 아이템, 소품의 입력과 취소', asyn
       await expect(make(page)).toBeInViewport({ ratio: 1 })
       await expectHitHeight(make(page))
       const footer = await make(page).boundingBox()
-      await expect(form).toContainText('모형 단계 넣기 (몸 틀을 먼저 고르세요)')
+      await expect(page.getByLabel(/모형 단계 넣기/)).toBeDisabled()
       await button(page, '사람형 (두발)').click()
-      await expect(form).toContainText('손질 단계 다음에 3D 모형을 그림에 맞춥니다')
+      await expect(page.getByLabel(/모형 단계 넣기/)).toBeChecked()
+      await expect(page.getByRole('group', { name: '몸 틀 모양' }).getByRole('img').first()).toBeVisible()
       await more(page).click()
       await page.locator('#new-name').fill('키 시험')
       await page.getByLabel('이 캐릭터만 키 따로 정하기').check()
@@ -147,10 +148,17 @@ test('N02 재질, 흐르는 물 타일셋, 벽 세트의 전용 입력과 취소
       await page.getByLabel('타일 구성').selectOption('16')
       await page.getByLabel('위 재질 설명').fill('회색 돌')
       await page.getByLabel('아래 재질 설명').fill('물')
-      await expectHitHeight(page.locator('.tile-motion-pick .seg'))
-      await button(page, '흐르는 물').click()
-      await expect(button(page, '흐르는 물')).toHaveAttribute('aria-pressed', 'true')
-      await expect(page.locator('.tile-motion-pick')).toContainText('「움직임」 단계')
+      const motion = page.getByRole('group', { name: '움직임' })
+      const still = motion.getByRole('button', { name: '없음' })
+      const flowing = motion.getByRole('button', { name: '흐르는 물' })
+      await expectHitHeight(still)
+      await expectHitHeight(flowing)
+      await expect(still.getByText('선택')).toBeVisible()
+      await flowing.click()
+      await expect(flowing).toHaveAttribute('aria-pressed', 'true')
+      await expect(still).toHaveAttribute('aria-pressed', 'false')
+      await expect(flowing.getByText('선택')).toBeVisible()
+      await expect(still.getByText('선택')).toBeHidden()
       await button(page, '벽 세트').click()
       await expect(button(page, '흐르는 물')).toBeHidden()
       await page.getByLabel('높이 (칸)').selectOption('4')
@@ -161,6 +169,31 @@ test('N02 재질, 흐르는 물 타일셋, 벽 세트의 전용 입력과 취소
       await button(page, '그만두기').click()
       await expect(page.locator('.lib-main')).toBeVisible()
       expect(await listAssetIds(fixture.library)).toEqual([])
+    })
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+test('게임 프로필 읽기 오류의 원인을 펼쳐 보고 복구 뒤 다시 읽는다', async () => {
+  const fixture = await lnFixture('게임 프로필 읽기 오류')
+  try {
+    const invalid = join(libraryPaths.profiles(fixture.library.root), 'broken.json')
+    await writeFile(invalid, '{')
+    await fixture.run(async (page) => {
+      await openNewAsset(page)
+      await more(page).click()
+      const common = page.getByRole('region', { name: '공통 설정' })
+      const error = common.getByText('게임 프로필 읽기 실패')
+      const detail = page.locator('.new-profile-error')
+      await expect(error).toBeVisible()
+      await expect(detail.locator('p')).toBeHidden()
+      await detail.getByText('오류 상세').click()
+      await expect(detail.locator('p')).toContainText(/JSON/)
+      await rm(invalid)
+      await common.getByRole('button', { name: '다시 시도', exact: true }).click()
+      await expect(error).toBeHidden()
+      await expect(page.getByLabel('게임 프로필')).toHaveValue('')
     })
   } finally {
     await fixture.dispose()
@@ -268,14 +301,18 @@ test('N03b 확정 PNG와 세트의 선택 컷으로 빈 요청과 글 있는 요
           await test.step(name, async () => {
             const direction = version.document.baseDirection
             const frame = direction === 'single' ? 0 : 1
-            const blob = version.document.directions.find(({ id }) => id === direction)!.frames[frame].blob.hash
+            const frames = version.document.directions.find(({ id }) => id === direction)!.frames
+            const png = async (cut: number) => `data:image/png;base64,${(await asset.blobs.get(frames[cut].blob)).toString('base64')}`
             await openNewAsset(page)
             await button(page, '픽셀').click()
-            await more(page).click()
             await page.locator('#new-name').fill(name)
             await page.getByLabel('시작할 그림', { exact: true }).selectOption({ label: asset.meta.name + ' · 1판' })
+            const preview = page.getByAltText('시작할 그림 미리 보기')
+            await expect(preview).toHaveAttribute('src', await png(0))
             const directionName = direction === 'single' ? '한 방향' : DIRECTION_WORDS[direction]
             await page.getByLabel(`시안으로 넣을 컷 · ${directionName}`).selectOption(String(frame))
+            await expect(preview).toHaveAttribute('src', await png(frame))
+            const blob = frames[frame].blob.hash
             await request(page).fill(words)
             await expect(make(page)).toBeEnabled()
             await make(page).click()
@@ -317,7 +354,7 @@ test('N04 GLB의 렌더 판에서 고른 방향을 새 픽셀 캐릭터로 보�
       const model = await assetByName(fixture.library, 'Kenney-character-a')
       const modelStage = new StageStore<SceneDocument>(model, SCENE_STAGES.model)
       const shortcut = button(page, '기본값으로 렌더까지')
-      await button(page, '직접 고치기').click()
+      await button(page, '3D 모델 편집').click()
       await button(page, '바닥 기준점 X').press('ArrowRight')
       await expect.poll(async () => (await modelStage.readDraft()).history.done.length).toBe(1)
       await button(page, '단계 화면으로').click()
@@ -325,15 +362,15 @@ test('N04 GLB의 렌더 판에서 고른 방향을 새 픽셀 캐릭터로 보�
       await expect(page.locator('.stage-title h1')).toHaveText('모델')
       await expect(page.locator('.stage-message')).toContainText('고친 모델이 있습니다')
       expect(await modelStage.listVersions()).toEqual([])
-      await button(page, '직접 고치기').click()
+      await button(page, '3D 모델 편집').click()
       await button(page, '되돌리기').click()
       await expect.poll(async () => (await modelStage.readDraft()).history.done.length).toBe(0)
       await button(page, '단계 화면으로').click()
       await shortcut.click()
-      await expect(button(page, '받아들이기')).toBeEnabled({ timeout: 30_000 })
-      await button(page, '받아들이기').click()
+      await expect(button(page, '받기')).toBeEnabled({ timeout: 30_000 })
+      await button(page, '받기').click()
       await page.getByRole('region', { name: '할 일' }).locator('.todo-next .btn-primary').click()
-      await expect(page.getByText('1판 확정 · 작업본이 확정 판과 같습니다')).toBeVisible()
+      await expect(page.locator('.stage-title .hint')).toHaveText('1판 확정')
       const render = new StageStore<SceneDocument>(model, SCENE_STAGES.render)
       const version = await render.readVersion(1)
       const input = page.getByLabel('입력 판')
@@ -406,10 +443,10 @@ test('N05 여러 줄 요청의 오류, 빈 줄 제외, 실행 두 건의 연결'
         await startBatch(page)
         await fillBatch(page, 1, '빨강 기사', '빨간 망토')
         await fillBatch(page, 2, '빨강 기사', '파란 망토')
-        await expect(page.locator('.new-screen')).toContainText('1, 2번째 줄 이름이 같습니다.')
+        await expect(page.locator('.new-screen')).toContainText('1, 2번 줄 · 이름 같음')
         await fillBatch(page, 2, '파랑 기사', '')
         await expect(batchSubmit(page)).toBeDisabled()
-        await expect(page.locator('.new-screen')).toContainText('2번째 줄 「파랑 기사」에 요청 글을 적어 주세요.')
+        await expect(page.getByLabel('2번째 요청 글')).toHaveValue('')
         await fillBatch(page, 2, '파랑 기사', '파란 망토')
         await button(page, '줄 더하기').click()
         await expect(batchSubmit(page)).toContainText('2개 만들기')

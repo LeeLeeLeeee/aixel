@@ -88,12 +88,13 @@ test('8, 4-9: 섬 없는 타일셋은 다시 검사가 켜지고, 확정 카드�
   await withApp('island', oldTileset, async (page) => {
     await page.getByRole('button', { name: '돌섬', exact: true }).click()
     const card = page.locator('section.kind-card', { hasText: '타일셋 조립' })
-    await expect(card).toContainText('이어 붙인 섬 · 타일을 깔아 본 견본')
-    // Before: 다시 검사 stayed off (「검사 값이 모두 지금 작업본의 것입니다」) beside 「다시 검사하면 이어 붙인 섬을 볼 수 있습니다」.
-    // Now it runs once by itself; it shows the island, or, when the check cannot run, 다시 검사 stays on to try again.
+    // The check runs once by itself. If it cannot run, the user can retry.
+    const island = card.getByRole('img', { name: '이어 붙인 섬', exact: true })
     const recheck = page.getByRole('button', { name: '다시 검사', exact: true })
-    await expect.poll(async () => await card.locator('.tile-island').count() > 0 || await recheck.isEnabled(), { timeout: 30_000 }).toBe(true)
-    await expect(page.getByText('검사 값이 모두 지금 작업본의 것입니다.')).toHaveCount(0)
+    await expect.poll(async () => {
+      if (!await island.count()) return recheck.isEnabled()
+      return island.evaluate((image: HTMLImageElement) => image.naturalWidth > 0)
+    }, { timeout: 30_000 }).toBe(true)
 
     // 4-9: the cards scroll in their own box; the 확정 card is after it, not over it.
     const cards = page.locator('.stage-side > .stage-side-cards')

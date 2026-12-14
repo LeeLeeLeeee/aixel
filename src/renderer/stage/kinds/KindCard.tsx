@@ -1,14 +1,13 @@
 import { PROP_LIGHT_COLORS, WEAPON_POSES, WEAPON_POSE_LABELS, type EdgeBox, type KindFinish, type KindPanelView } from '../../../shared/kinds'
 import type { CellPoint } from '../../../shared/stages'
-import { wordJosa } from '../../../shared/korean'
 
-const point = (p: CellPoint | null): string => (p ? `(${p.x}, ${p.y})` : '아직 없음')
+const point = (p: CellPoint | null): string => (p ? `(${p.x}, ${p.y})` : '없음')
 
 /** The finishing values in words, one row each. Empty before the first run. */
 function rows(finish: KindFinish | null, view: KindPanelView): [string, string][] {
-  if (view.panel === 'effect-frames') return [['프레임', '편집기의 타임라인에서 그리고 장마다 시간을 고칩니다']]
-  if (!finish) return [['마무리 값', '아직 실행하지 않았습니다']]
-  if (finish.kind === 'item') return [['잡는 점', finish.grip ? point(finish.grip) : view.held ? '아직 찍지 않았습니다' : '손에 들지 않는 물건']]
+  if (view.panel === 'effect-frames') return [['프레임', '시간과 이음새']]
+  if (!finish) return [['마무리 값', '실행 전']]
+  if (finish.kind === 'item') return [['잡는 점', finish.grip ? point(finish.grip) : view.held ? '잡는 점 없음' : '손에 들지 않는 물건']]
   if (finish.kind === 'poses') return WEAPON_POSES.map((pose) => [WEAPON_POSE_LABELS[pose], `잡는 점 ${point(finish.poses[pose].grip)} · 끝점 ${point(finish.poses[pose].tip)}`])
   if (finish.kind === 'prop') {
     const { anchor, collision, light } = finish
@@ -102,19 +101,19 @@ function build(finish: KindFinish, fields: Field[], values: Record<string, strin
       }
       if (field.kind === 'light-radius' && next.light) {
         const radius = Number(text)
-        if (!Number.isFinite(radius) || radius <= 0) return '빛 반지름은 0보다 큰 숫자로 적어 주세요.'
+        if (!Number.isFinite(radius) || radius <= 0) return '빛 반지름은 0보다 커야 합니다.'
         next.light.radius = radius
         continue
       }
     }
     if (field.kind === 'box') {
       const box = numbers(text, 4)
-      if (!box) return `${field.label}${wordJosa(field.label, '은', '는')} 「x, y, 너비, 높이」 네 정수로 적어 주세요.`
+      if (!box) return `${field.label} · x, y, 너비, 높이를 정수로 입력`
       if (next.kind === 'prop') next.collision = { x: box[0], y: box[1], width: box[2], height: box[3] }
       continue
     }
     const xy = field.empty && !text.trim() ? null : numbers(text, 2)
-    if (!xy && !(field.empty && !text.trim())) return `${field.label}${wordJosa(field.label, '은', '는')} 「x, y」 두 정수로 적어 주세요.`
+    if (!xy && !(field.empty && !text.trim())) return `${field.label} · x, y를 정수로 입력`
     const at = xy ? { x: xy[0], y: xy[1] } : null
     if (next.kind === 'item') next.grip = at
     if (next.kind === 'poses') {
@@ -153,7 +152,7 @@ function FinishForm({ finish, view, edit }: { finish: KindFinish; view: KindPane
   const fields = fieldsOf(finish, view, values)
   const changed = fields.some((field) => values[field.key] !== undefined && values[field.key] !== field.value)
   const next = build(finish, fields, values)
-  const why = edit.why ?? (typeof next === 'string' ? next : changed ? null : '값을 고치면 저장할 수 있습니다.')
+  const why = edit.why ?? (typeof next === 'string' ? next : changed ? null : '변경 없음')
   const picking = fields.find((field) => field.key === edit.picking) ?? null
   const suggested = view.suggestedCollision
   const suggestedText = suggested ? boxText(suggested) : null
@@ -213,11 +212,11 @@ function FinishForm({ finish, view, edit }: { finish: KindFinish; view: KindPane
           입력 취소
         </button>
         <button type="button" className="btn btn-sm" disabled={edit.undoWhy !== null} onClick={edit.onUndo}>
-          되돌리기
+          {view.lastFinishEdit ? `되돌리기 · ${view.lastFinishEdit}` : '되돌리기'}
         </button>
       </div>
-      <p className="hint why-slot">{edit.why ?? (typeof next === 'string' ? next : picking ? pickText(picking) : why ?? (unsaved || '저장하면 작업본에 편집 하나로 들어갑니다. 「되돌리기」로 저장 전 값으로 돌아갈 수 있습니다.'))}</p>
-      <p className="hint why-slot">{edit.undoWhy ?? `되돌리기: 「${view.lastFinishEdit ?? ''}」 전으로 돌아갑니다.`}</p>
+      <p className="hint why-slot">{edit.why ?? (typeof next === 'string' ? next : picking ? pickText(picking) : why ?? unsaved)}</p>
+      <p className="hint why-slot">{edit.undoWhy ?? ''}</p>
     </div>
   )
 }
@@ -233,9 +232,9 @@ export function unsavedText(fields: Field[], values: Record<string, string>): st
 
 /** What to do on the picture while a value is being picked. */
 export function pickText(field: Field): string {
-  if (field.pick === 'box') return `${field.label}: 그림 위를 끌어 영역을 정한 뒤 저장해 주세요.`
-  if (field.pick === 'edge') return `${field.label}: 그림에서 칸 모서리를 누른 뒤 저장해 주세요.`
-  return `${field.label}: 그림에서 칸을 누른 뒤 저장해 주세요.`
+  if (field.pick === 'box') return `${field.label} · 그림 위에서 영역을 끄세요.`
+  if (field.pick === 'edge') return `${field.label} · 칸 모서리를 누르세요.`
+  return `${field.label} · 그림에서 칸을 누르세요.`
 }
 
 /**
@@ -263,7 +262,7 @@ export function KindCard({ view, edit }: { view: KindPanelView; edit: FinishEdit
         {suggested ? (
           <div className="kind-row">
             <dt className="hint">제안 영역</dt>
-            <dd>{`왼쪽 ${suggested.x}, 위 ${suggested.y}, ${suggested.width}×${suggested.height} · 「제안 영역 쓰기」를 눌러야 들어감`}</dd>
+            <dd>{`왼쪽 ${suggested.x}, 위 ${suggested.y}, ${suggested.width}×${suggested.height}`}</dd>
           </div>
         ) : null}
       </dl>

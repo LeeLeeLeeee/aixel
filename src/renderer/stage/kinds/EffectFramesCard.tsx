@@ -54,10 +54,11 @@ export function EffectFramesCard({ target, view, why, onDurations }: {
   const [typed, setTyped] = useState<Record<string, string>>({})
   useEffect(() => setTyped({}), [key])
   const shown = view.frames.map((f) => ({ ...f, text: typed[f.id] ?? String(f.durationMs) }))
-  const bad = shown.find((f) => !/^\d+$/.test(f.text) || Number(f.text) < 20 || Number(f.text) > 60000)
+  const timeValid = (text: string) => /^\d+$/.test(text) && Number(text) >= 20 && Number(text) <= 60000
+  const bad = shown.findIndex((f) => !timeValid(f.text))
   const changed = shown.filter((f) => f.text !== String(f.durationMs))
-  const saveWhy = why ?? (bad ? `컷 ${view.frames.indexOf(bad) + 1}: 시간은 20부터 60000ms까지 정수로 적어 주세요.` : changed.length ? null : '시간을 고치면 저장할 수 있습니다.')
-  const bar = timeBar(shown.map((f) => (bad === f ? f.durationMs : Number(f.text))))
+  const saveWhy = why ?? (bad >= 0 ? `컷 ${bad + 1} · 20–60000ms 사이의 정수` : changed.length ? null : '변경 없음')
+  const bar = timeBar(shown.map((f) => (timeValid(f.text) ? Number(f.text) : f.durationMs)))
   const total = bar.reduce((sum, seg) => sum + seg.ms, 0)
 
   const [seamPlaying, setSeamPlaying] = useState(true)
@@ -77,6 +78,7 @@ export function EffectFramesCard({ target, view, why, onDurations }: {
   return (
     <section className="card effect-frames-card" aria-label="시간과 이음새">
       <p className="strong">시간 막대 · {view.frames.length}컷 · {total}ms · {view.loop ? '반복' : '한 번'}</p>
+      <p className="hint">막대 길이 · 컷 시간</p>
       <div className="time-bar" aria-label="시간 막대">
         {bar.map((seg) => (
           <span key={seg.cut} className="time-seg" style={{ left: `${seg.left}%`, width: `${seg.width}%` }} title={`컷 ${seg.cut} · ${seg.ms}ms`}>
@@ -84,7 +86,6 @@ export function EffectFramesCard({ target, view, why, onDurations }: {
           </span>
         ))}
       </div>
-      <p className="hint">막대 길이는 컷 시간에 비례합니다. 몇 컷만 너무 길거나 짧으면 바로 보입니다.</p>
       <div className="cut-times">
         {shown.map((f, i) => (
           <label key={f.id} className="cut-time">
@@ -99,7 +100,7 @@ export function EffectFramesCard({ target, view, why, onDurations }: {
           onClick={() => onDurations(Object.fromEntries(changed.map((f) => [f.id, Number(f.text)])))}>시간 저장</button>
         <button type="button" className="btn btn-sm" onClick={() => setStageOpen(true)}>캐릭터 위에서 보기</button>
       </div>
-      <p className="hint why-slot">{saveWhy ?? `저장하면 ${changed.length}컷의 시간이 편집 하나로 들어갑니다. 편집기에서 되돌릴 수 있습니다.`}</p>
+      <p className="hint why-slot">{saveWhy ?? `${changed.length}컷 시간 변경 · 편집기에서 한 번에 되돌리기`}</p>
 
       <p className="strong">이음새 · 끝 두 컷 → 처음 두 컷 반복</p>
       {view.loop ? (
@@ -118,7 +119,7 @@ export function EffectFramesCard({ target, view, why, onDurations }: {
           </div>
         </div>
       ) : (
-        <p className="hint seam-placeholder">한 번 재생하는 이펙트라 이음새가 없습니다. 반복은 마무리에서 고릅니다.</p>
+        <p className="hint seam-placeholder">한 번 재생 · 이음새 없음</p>
       )}
       <div className="run-actions">
         <button type="button" className="btn btn-sm seam-play" disabled={!view.loop} onClick={() => setSeamPlaying(!seamPlaying)}>{seamPlaying ? '멈춤' : '재생'}</button>

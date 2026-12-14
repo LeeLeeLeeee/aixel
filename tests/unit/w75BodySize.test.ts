@@ -2,6 +2,8 @@ import { execFile } from 'node:child_process'
 import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import { actBodyPlan, openBodyPlan, startBodyPlan } from '../../src/core/bodyPlanLibrary'
 import { blankImage, decodePng, encodePng, setPixel } from '../../src/core/png'
@@ -13,7 +15,7 @@ import { bodySizeLine, bodySizeSummary } from '../../src/shared/bodySize'
 import { NO_PROFILE_DEFAULTS, type StageDefaults } from '../../src/shared/stages'
 import { designSizeWords } from '../../src/renderer/stage/tasks/DesignTask'
 import { choiceGameSize, typedTimes } from '../../src/renderer/library/NewAssetScreen'
-import { bodyPlanConfirmWhy, bodyPlanLocks, gameSizeTypedWhy } from '../../src/renderer/library/BodyPlanEditor'
+import { bodyPlanConfirmWhy, bodyPlanLocks, GameSizeField, gameSizeTypedWhy } from '../../src/renderer/library/BodyPlanEditor'
 import { DARK, RED, tempDir, tempLibrary, writeSamplePng } from './helpers'
 import { openAsset } from '../../src/core/asset'
 import { writeExportBundle } from '../../src/core/exportBundle'
@@ -122,6 +124,15 @@ describe('디자인 요청 글과 고르기 줄', () => {
 })
 
 describe('몸 틀 편집기의 게임 크기', () => {
+  it.each(['height', 'length'] as const)('잴 곳이 %s이면 배수의 기준과 값을 표시한다', (measure) => {
+    const html = renderToStaticMarkup(createElement(GameSizeField, {
+      size: { measure, times: 1.5 }, busy: false, onChange: () => {}, onWhy: () => {}
+    }))
+    expect(html).toContain(`value="${measure}" selected=""`)
+    expect(html).toContain('value="1.5"')
+    expect(html).toContain('배 · 게임 설정의 사람 기준 키</span>')
+  })
+
   it('게임 크기를 정하고 지운다', async () => {
     const lib = await tempLibrary()
     const id = await startBodyPlan(lib, { example: 'gorilla' }, '고릴라')
@@ -211,11 +222,11 @@ describe('리뷰 고침', () => {
 
   it('리뷰 7: 범위 밖 배수를 적어 두면 「판 확정」을 잠그고 까닭을 말한다', () => {
     const size = { measure: 'length' as const, times: 1 }
-    expect(gameSizeTypedWhy('9', size)).toBe('사람 키의 배수는 0.1–8입니다.')
-    expect(gameSizeTypedWhy('', size)).toBe('사람 키의 배수는 0.1–8입니다.')
+    expect(gameSizeTypedWhy('9', size)).toContain('0.1–8')
+    expect(gameSizeTypedWhy('', size)).toContain('0.1–8')
     expect(gameSizeTypedWhy('1.5', size)).toBeNull()
     expect(gameSizeTypedWhy('9', null)).toBeNull()
-    expect(bodyPlanConfirmWhy(null, '사람 키의 배수는 0.1–8입니다.')).toBe('게임 크기의 배수를 고친 뒤 확정합니다. 사람 키의 배수는 0.1–8입니다.')
+    expect(bodyPlanConfirmWhy(null, '사람 키의 배수는 0.1–8입니다.')).toContain('사람 키의 배수는 0.1–8입니다.')
     expect(bodyPlanConfirmWhy('바뀐 것이 없습니다', null)).toBe('바뀐 것이 없습니다')
     expect(bodyPlanConfirmWhy(null, null)).toBeNull()
   })

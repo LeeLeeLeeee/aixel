@@ -11,7 +11,7 @@ export interface EffectLayeredChoice {
 
 export const EFFECT_LAYERED_START: EffectLayeredChoice = { start: 'template', templateId: null }
 
-const KIND_WORDS: Record<LoopLayer['body']['kind'], string> = { still: '정지', frames: '프레임', scroll: '흐르는 그림', values: '값' }
+const KIND_WORDS: Record<LoopLayer['body']['kind'], string> = { still: '정지', frames: '컷', scroll: '흐르는 그림', values: '값' }
 
 const layerWords = (layer: LoopLayer): string =>
   `${KIND_WORDS[layer.body.kind]}${layer.blend === 'add' ? ' · 더하기' : ''} · ${layer.play?.behind ? '뒤' : '앞'} · ${layer.play ? lastsLabel(layer.play.lasts) : ''}`
@@ -19,7 +19,7 @@ const layerWords = (layer: LoopLayer): string =>
 /** `layered` of the new effect request, or why it cannot be made yet. */
 export function effectLayeredRequestFor(choice: EffectLayeredChoice, template: EffectTemplate | null): { layered?: EffectLayeredRequest; why: string | null } {
   if (choice.start === 'empty') return { layered: { template: 'empty' }, why: null }
-  if (!template) return { why: '템플릿을 골라 주세요.' }
+  if (!template) return { why: '템플릿 선택 필요' }
   if (template.builtin) return { layered: { template: template.template }, why: null }
   return { layered: { template: 'empty', own: { id: template.id, name: template.name, anchor: template.anchor, canvas: template.canvas, layers: template.layers } }, why: null }
 }
@@ -77,30 +77,29 @@ export function EffectLayeredFields({ root, choice, width, height, onChange, onT
   const mine = ownIndex >= 0
   return (
     <div className="prop-layered">
-      <div className="field-label">어디서 시작할까요</div>
+      <div className="field-label">시작 방식</div>
       <div className="pill-row">
         <button type="button" className="pill" aria-pressed={choice.start === 'empty'} onClick={() => { onChange({ start: 'empty', templateId: null }); onTemplate(null) }}>빈 레이어 문서로</button>
         <button type="button" className="pill" aria-pressed={choice.start === 'template'} onClick={() => onChange({ ...choice, start: 'template' })}>템플릿에서</button>
       </div>
-      <p className="hint">{choice.start === 'empty'
-        ? '레이어 없이 시작합니다. 레이어 편집에서 하나씩 더하고 그림을 채웁니다.'
-        : '레이어 이름, 종류, 앞뒤, 얼마나 트나가 채워진 채로 시작합니다. 그림 칸은 비어 있습니다.'}</p>
+      <p className="hint">{choice.start === 'empty' ? '레이어 없음' : '레이어 구성 · 그림 비어 있음'}</p>
       {choice.start === 'template' ? <>
         <div className="field-label">템플릿</div>
         <div className="prop-templates" aria-label="이펙트 템플릿">
-          {list === null ? <p className="hint">{error ?? '읽는 중입니다…'}</p> : list.map((template) => (
+          {list === null ? <p className="hint">{error ?? '템플릿 읽는 중…'}</p> : list.map((template) => (
             <button key={template.id} type="button" className="pill" aria-pressed={template.id === choice.templateId} onClick={() => pick(template)}>
               <strong>{template.name}</strong>
               <span className="hint">레이어 {template.layers.length}개 · {template.canvas.width}×{template.canvas.height} · {template.builtin ? '기본' : '내가 만듦'}</span>
             </button>
           ))}
         </div>
-        {picked ? <div className="prop-template-layers" aria-label="고른 템플릿의 레이어 (위가 앞)">
-          <span className="hint">{picked.name} · 레이어 {picked.layers.length}개 · 위가 앞</span>
-          <ol>{picked.layers.map((layer) => <li key={layer.id}><span className="chip chip-wait">{layerWords(layer)}</span> {layer.name}</li>)}</ol>
-        </div> : <p className="hint">템플릿을 누르면 레이어 구성이 여기 나옵니다.</p>}
+        <div className="prop-template-layers" tabIndex={picked ? 0 : undefined}>
+          {picked ? <div role="group" aria-label="고른 템플릿의 레이어 (위가 앞)">
+            <span className="hint">{picked.name} · 레이어 {picked.layers.length}개 · 위가 앞{picked.builtin ? ' · 기본 · 이름과 순서 고정' : ''}</span>
+            <ol>{picked.layers.map((layer) => <li key={layer.id}><span className="chip chip-wait">{layerWords(layer)}</span> {layer.name}</li>)}</ol>
+          </div> : null}
+        </div>
         {list !== null && error ? <p className="hint hint-warn" role="status">{error}</p> : null}
-        {picked?.builtin ? <p className="hint">기본 템플릿은 이름과 순서를 바꾸지 않습니다. 내가 만든 템플릿을 고르면 바꿀 수 있습니다.</p> : null}
         <details className="prop-template-more">
           <summary>더 보기 <span className="hint">템플릿 관리</span></summary>
           <div className="prop-template-manage" aria-label="템플릿 관리">
@@ -108,29 +107,28 @@ export function EffectLayeredFields({ root, choice, width, height, onChange, onT
               <input className="input input-sm" aria-label="템플릿 이름" maxLength={40} disabled={!mine} value={name} onChange={(e) => setName(e.target.value)} />
             </label>
             <div className="pill-row">
-              <button type="button" className="btn btn-sm" disabled={busy || !mine || !name.trim() || name.trim() === picked?.name}
+              <button type="button" className="btn" disabled={busy || !mine || !name.trim() || name.trim() === picked?.name}
                 onClick={() => picked && void act(window.aixelEffectTemplates.rename(root, picked.id, name))}>이름 바꾸기</button>
-              <button type="button" className="btn btn-sm" disabled={busy || !mine}
+              <button type="button" className="btn" disabled={busy || !mine}
                 onClick={() => picked && void act(window.aixelEffectTemplates.remove(root, picked.id))}>지우기</button>
-              <button type="button" className="btn btn-sm" disabled={busy || !mine || ownIndex <= 0}
+              <button type="button" className="btn" disabled={busy || !mine || ownIndex <= 0}
                 onClick={() => picked && void act(window.aixelEffectTemplates.move(root, picked.id, -1))}>위로</button>
-              <button type="button" className="btn btn-sm" disabled={busy || !mine || ownIndex >= own.length - 1}
+              <button type="button" className="btn" disabled={busy || !mine || ownIndex >= own.length - 1}
                 onClick={() => picked && void act(window.aixelEffectTemplates.move(root, picked.id, 1))}>아래로</button>
             </div>
-            {!picked?.builtin ? <p className="hint">내 이펙트를 템플릿으로: 레이어 편집의 [템플릿으로 저장]. 그림은 빼고 레이어 구성과 요청 글만 저장합니다.</p> : null}
           </div>
         </details>
       </> : null}
-      <div className="field-label">캔버스</div>
+      <div className="field-label">캔버스 (px)</div>
       <div className="size-row">
         <label className="size-field"><span className="hint">가로</span>
           <input className="input input-sm" inputMode="numeric" aria-label="캔버스 가로" value={width} onChange={(e) => onSize({ width: e.target.value.replace(/[^0-9]/g, ''), height })} /></label>
         <label className="size-field"><span className="hint">세로</span>
           <input className="input input-sm" inputMode="numeric" aria-label="캔버스 세로" value={height} onChange={(e) => onSize({ width, height: e.target.value.replace(/[^0-9]/g, '') })} /></label>
       </div>
-      <p className="hint">{picked && (String(picked.canvas.width) !== width || String(picked.canvas.height) !== height)
-        ? `템플릿 크기(${picked.canvas.width}×${picked.canvas.height})와 다릅니다. 기준점은 가운데로 가고 레이어는 같이 옮겨집니다.`
-        : '기준점과 레이어 위치는 레이어 편집에서 고칩니다.'}</p>
+      {picked && (String(picked.canvas.width) !== width || String(picked.canvas.height) !== height)
+        ? <p className="hint hint-warn">템플릿 {picked.canvas.width}×{picked.canvas.height}px · 크기를 바꾸면 기준점과 레이어가 함께 이동</p>
+        : null}
     </div>
   )
 }

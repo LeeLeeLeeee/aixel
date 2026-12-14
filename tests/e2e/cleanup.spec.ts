@@ -88,7 +88,7 @@ test('library cleanup: preview, then remove only what the preview showed', async
     await expect(card).toContainText('미리보기 전')
     const remove = card.getByRole('button', { name: /지우기/ })
     await expect(remove).toBeDisabled()
-    await expect(card).toContainText('먼저 미리보기로 지울 파일을 확인해 주세요.')
+    await expect(card.getByRole('button', { name: '미리보기' })).toBeEnabled()
     // Both boxes in one read: two separate reads can straddle a layout change above the card and differ by its shift.
     const buttonTop = (): Promise<number> => card.evaluate((node) => {
       const button = Array.from(node.querySelectorAll('button')).find((b) => /지우기/.test(b.textContent ?? ''))!
@@ -112,14 +112,14 @@ test('library cleanup: preview, then remove only what the preview showed', async
     await card.getByRole('button', { name: '7일', exact: true }).click()
     await card.getByRole('button', { name: '30일', exact: true }).click()
     await expect(remove).toBeDisabled()
-    await expect(card).toContainText('기준을 바꿨습니다. 다시 미리보기를 보세요.')
+    await expect(card.getByRole('button', { name: '30일', exact: true })).toHaveAttribute('aria-pressed', 'true')
     await card.getByRole('button', { name: '7일', exact: true }).click()
     // The files the preview listed, and every other library file (except the app's own preview records) before removing.
     const targets = new Set((await lastPreview(root)).targets.map((t) => t.path))
     if (!given) expect(targets.size).toBe(3)
     const present = (await files(root)).filter((path) => !path.startsWith('.cleanup/'))
     await remove.click()
-    await expect(card).toContainText('지웠습니다')
+    await expect(card.getByRole('status')).toContainText(`파일 ${targets.size}개`)
     await expect(remove).toBeDisabled()
     await expect(card).toContainText('미리보기 전')
     expect(await buttonTop()).toBe(before)
@@ -158,7 +158,7 @@ test('switching libraries invalidates the previous cleanup preview', async () =>
       await page.getByRole('button', { name: '다른 라이브러리 열기' }).click()
       await expect(page.getByRole('heading', { name: '다음 라이브러리', exact: true })).toBeVisible()
       await expect(remove).toBeDisabled()
-      await expect(card).toContainText('먼저 미리보기로 지울 파일을 확인해 주세요.')
+      await expect(card.getByRole('button', { name: '미리보기' })).toBeEnabled()
       expect((await stat(join(asset.dir, 'blobs', `${loose.hash}.png`))).isFile()).toBe(true)
     } finally {
       await app.close()

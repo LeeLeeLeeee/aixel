@@ -52,9 +52,8 @@ function optionDetail(option: CleanupOption, source: ImageData | null): React.JS
   </p>
 }
 
-export function PixelChoices({ pixel, sourceName, focus, onFocus, onAction, onAdvice, busy, adviceBusy, error, adviceError }: {
+export function PixelChoices({ pixel, focus, onFocus, onAction, onAdvice, busy, adviceBusy, error, adviceError }: {
   pixel: PixelTaskView
-  sourceName: string
   focus: PixelCleanupFocus | null
   onFocus: (focus: PixelCleanupFocus | null) => void
   onAction: (action: Extract<PixelTaskAction, { kind: 'select' | 'applyAdvice' }>) => void
@@ -103,15 +102,15 @@ export function PixelChoices({ pixel, sourceName, focus, onFocus, onAction, onAd
         describeOption: (option) => optionDetail(option, optionsSource?.src === sourcePreview ? optionsSource.image : null)
       }} />
     <section className="card" aria-label="정리 선택과 AI 추천">
+      <p className="hint">이어 쓸 그림 · 게임 크기로 바꾼 원본 · 직접 칠한 작업본 유지</p>
       <p className="hint" role="status">
-        {Object.keys(review.selection.options).length.toLocaleString()}개 후보 고침 · 실제로 바뀐 {changedCount.toLocaleString()}칸
+        {Object.keys(review.selection.options).length.toLocaleString()}개 후보 고침 · 바뀐 픽셀 {changedCount.toLocaleString()}개
       </p>
       <div className="run-actions">
         <button type="button" className="btn" style={controlSize} disabled={blocked} onClick={() => select(keepCleanup(plan))}>
           모두 그대로 두기 · 정리 없이 넘기기
         </button>
       </div>
-      <p className="hint">이어 쓸 그림은 {sourceName}입니다. 직접 칠한 작업본은 그대로 남습니다.</p>
       {canAsk ? (
         <details>
           <summary style={{ lineHeight: '36px' }}>{ai.requested ? 'AI 추천 다시 받기' : 'AI 추천 받기'}</summary>
@@ -141,8 +140,8 @@ export function PixelChoices({ pixel, sourceName, focus, onFocus, onAction, onAd
         </details>
       ) : null}
       <p className="hint" role="status">
-        {adviceBusy ? 'AI 추천을 받는 중입니다…' : ai.status === 'completed' ? 'AI 추천을 받았습니다. 지금 고른 것은 그대로입니다.'
-          : ai.status === 'unavailable' ? 'AI 추천을 받지 못했습니다.' : canAsk ? 'AI 추천은 보낼 때만 받습니다.' : '추천받을 정리 후보가 없습니다.'}
+        {adviceBusy ? 'AI 추천 받는 중' : ai.status === 'completed' ? 'AI 추천 도착 · 현재 선택 유지'
+          : ai.status === 'unavailable' ? 'AI 추천 실패' : canAsk ? '' : '추천받을 후보 없음'}
       </p>
       {adviceError ? <p className="hint hint-warn" role="alert">{adviceError}</p> : null}
       <div className="run-actions">

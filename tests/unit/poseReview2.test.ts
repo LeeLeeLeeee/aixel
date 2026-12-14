@@ -4,7 +4,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { CharacterTasksView, CharacterTaskVersion, CharacterTaskView, PoseTaskView } from '../../src/shared/characterTasks'
 import type { StageView } from '../../src/shared/stages'
 import { StageSettingsProvider } from '../../src/renderer/common/StageSettings'
-import { poseSteps } from '../../src/renderer/stage/tasks/PoseFirst'
 import { poseRigLinks } from '../../src/renderer/stage/tasks/PoseParts'
 import { PoseLayers, poseReasonText, PoseTask } from '../../src/renderer/stage/tasks/PoseTask'
 import type { TaskCompare } from '../../src/renderer/stage/tasks/TaskCompare'
@@ -91,7 +90,7 @@ describe('리뷰 2: 게임에 보내기와 동작 카드는 쓰는 판의 기준
 describe('리뷰 4: 비교하는 동안 그림 위 표시', () => {
   it('밀어 보기나 겹쳐 보기 중에는 네 보기를 끔으로 두고 까닭을 말한다', () => {
     const html = screen(state({ partsPreview: 'data:merged' }), { compare: compare({ mode: 'wipe' }) })
-    const why = '비교하는 동안은 그림 위 표시를 끕니다. 비교를 끄면 다시 보입니다.'
+    const why = '비교 중'
     expect(html).toContain(`<button type="button" aria-pressed="false" disabled="" title="${why}">모형 · 끔</button>`)
     expect(html).toContain(`<button type="button" aria-pressed="false" disabled="" title="${why}">부위 색 · 끔</button>`)
     expect(html).not.toContain('모형 · 켬')
@@ -107,12 +106,12 @@ describe('리뷰 5: 배경', () => {
 
 describe('리뷰 6: 검사 표시', () => {
   it('고른 검사 행의 칸을 자세 미리보기에 그린다', () => {
-    const marks = [{ key: 'k', cell: { x: 1, y: 2 }, label: '1 다른 칸', strong: true }]
+    const marks = [{ key: 'k', cell: { x: 1, y: 2 }, label: '1 다른 픽셀', strong: true }]
     const html = screen(state({}), { checkMarks: marks })
-    expect(html).toContain('1 다른 칸')
+    expect(html).toContain('1 다른 픽셀')
     expect(html).toContain('pic-mark')
     const layers = shown(h(PoseLayers, { touch: 'data:t', guide: null, parts: null, rig: null, views: { model: true, joints: true, parts: true, hidden: false }, label: 'x', marks }))
-    expect(layers).toContain('1 다른 칸')
+    expect(layers).toContain('1 다른 픽셀')
   })
 })
 
@@ -124,15 +123,6 @@ describe('리뷰 7: 몸 틀 열기', () => {
     links.onOpenBody('plan-1', '06-parts')
     expect(onOpenBody).toHaveBeenCalledWith('plan-1', '06-parts')
     expect(onClassic).not.toHaveBeenCalled()
-  })
-})
-
-describe('리뷰 8: 부위 나누기 안내', () => {
-  it('없는 단추 대신 자세 화면에 있는 AI 단추를 말한다', () => {
-    const parts = poseSteps('parts', 'Codex').find(({ name }) => name === '부위 나누기')!
-    expect(parts.who).not.toContain('부위 초안 받기')
-    expect(parts.who).toContain('「가려진 칸 다시 받기」')
-    expect(parts.who).toContain('「가려진 곳 그리기」')
   })
 })
 

@@ -62,7 +62,12 @@ test('M37b: 폭포 템플릿으로 레이어 소품을 만들고 바탕 뒤 레�
     await templates.getByRole('button', { name: /^분수/ }).click()
     await expect(preview).toContainText('물방울')
     await expect(preview).toContainText('받침')
+    const templateMore = page.locator('.prop-template-more > summary')
+    const heightField = page.getByLabel('세로 칸')
+    const below = () => Promise.all([templateMore, heightField].map((field) => field.evaluate((el: HTMLElement) => el.offsetTop)))
+    const beforePick = await below()
     await templates.getByRole('button', { name: /^깃발/ }).click()
+    expect(await below()).toEqual(beforePick)
     await expect(preview).toContainText('깃발 펄럭임')
     await expect(preview).toContainText('깃대')
     await expect(page.getByLabel('세로 칸')).toHaveValue('1')
@@ -92,7 +97,6 @@ test('M37b: 폭포 템플릿으로 레이어 소품을 만들고 바탕 뒤 레�
     }
 
     // 템플릿 관리: 기본은 이름만 바꾸고 지우지 못하며, 되살리기로 돌아옵니다.
-    const templateMore = page.locator('.prop-template-more > summary')
     const manage = page.getByLabel('템플릿 관리', { exact: true })
     await expect(manage).toBeHidden()
     await templateMore.click()

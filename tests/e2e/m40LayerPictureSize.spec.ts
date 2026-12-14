@@ -94,7 +94,7 @@ test('물줄기 마스크의 판을 자르고 18×70에서 24×84로 늘인 뒤 
 
       const width = editor.getByLabel('마스크 가로')
       const height = editor.getByLabel('마스크 세로')
-      const undo = editor.getByRole('button', { name: '되돌리기', exact: true })
+      const undo = editor.getByRole('button', { name: /^되돌리기 · / })
       await width.fill('18')
       await height.fill('70')
       const crop = editor.getByRole('button', { name: '판 크기 바꾸기', exact: true })
@@ -102,13 +102,13 @@ test('물줄기 마스크의 판을 자르고 18×70에서 24×84로 늘인 뒤 
       await expect(editor.getByRole('button', { name: '늘이기·줄이기', exact: true })).toHaveAccessibleDescription('')
       await crop.click()
       await preview(31, 18, 70)
-      await expect(undo).toHaveAttribute('title', '「판 크기 바꾸기 18×70」 전으로 돌아갑니다.')
+      await expect(undo).toHaveAccessibleName('되돌리기 · 판 크기 바꾸기 18×70')
 
       await width.fill('24')
       await height.fill('84')
       await editor.getByRole('button', { name: '늘이기·줄이기', exact: true }).click()
       await preview(31, 24, 84)
-      await expect(undo).toHaveAttribute('title', '「늘이기·줄이기 24×84」 전으로 돌아갑니다.')
+      await expect(undo).toHaveAccessibleName('되돌리기 · 늘이기·줄이기 24×84')
       const store = new StageStore<PixelDocument>(asset, '04-layers')
       const layer = (await store.readDraft()).document.layered!.layers.find(({ id }) => id === 'stream')!
       expect(layer).toMatchObject({ x: 31, y: 6, body: { kind: 'scroll', width: 24, height: 84, pattern: { hash: patternHash } } })

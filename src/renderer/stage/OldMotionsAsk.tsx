@@ -1,8 +1,5 @@
-import { wordJosa } from '../../shared/korean'
-
-/** 「걷기, 공격은 옛 기준 그림입니다.」 */
 export function oldMotionsWords(names: readonly string[]): string {
-  return `${names.join(', ')}${wordJosa(names.at(-1) ?? '', '은', '는')} 옛 기준 그림입니다.`
+  return `옛 기준 · ${names.join(', ')}.`
 }
 
 /**
@@ -19,7 +16,7 @@ export function OldMotionsAsk({ names, className, sendDisabled, onSend, onFix, s
 }) {
   return (
     <div className={className} role="group" aria-label="옛 기준 동작과 함께 보내기">
-      {showPrompt ? <p className="hint hint-warn">{oldMotionsWords(names)} 그대로 보내면 게임에서 동작마다 그림이 달라 보입니다.</p> : null}
+      {showPrompt ? <p className="hint hint-warn">{oldMotionsWords(names)} 게임에서 동작별 모양이 달라질 수 있습니다.</p> : null}
       <button type="button" className="btn" disabled={sendDisabled} onClick={onSend}>그대로 보내기</button>
       <button type="button" className="btn" onClick={onFix}>동작 먼저 고치기</button>
     </div>

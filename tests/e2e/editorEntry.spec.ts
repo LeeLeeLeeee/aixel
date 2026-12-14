@@ -2,11 +2,13 @@ import { _electron as electron, expect, test } from '@playwright/test'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { openAsset } from '../../src/core/asset'
+import { openAsset, saveAssetMeta } from '../../src/core/asset'
 import { createLibrary } from '../../src/core/library'
 import { registerBuiltinMethods } from '../../src/core/methods'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { guideImage, initialFit } from '../../src/core/methods/pixel/mannequin'
+import { findRigLayer } from '../../src/core/methods/pixel/rigChanges'
+import { rigSlotIds } from '../../src/core/methods/pixel/rigFolderIo'
 import { blankImage, encodePng, setPixel } from '../../src/core/png'
 import { StageStore } from '../../src/core/stage'
 import { createCharacter, JOINTS, PARTS, TOUCH } from '../../src/core/stages/character'
@@ -17,8 +19,9 @@ import { EditorSession } from '../../src/main/editorService'
 import { EDITOR_IPC } from '../../src/shared/api'
 import { CHARACTER_TASK_IPC } from '../../src/shared/characterTasks'
 import { MOTIONS_IPC, type MotionView, type RigMotionIssueCell } from '../../src/shared/motions'
-import { RIG_STAGES } from '../../src/shared/rig'
-import { openTaskMotion, toTaskScreen } from './stageScreen'
+import { guideSpans } from '../../src/shared/partGuides'
+import { DIRECTIONS_STAGE, directionPartsLabel, directionPartsStage, RIG_STAGES, withFlips } from '../../src/shared/rig'
+import { openTaskMotion, toStageScreen, toTaskScreen } from './stageScreen'
 import { pauseIpc } from './taskFixture'
 import { colorsOf } from '../fixtures/rigCharacter'
 import { holdMotion } from './editorMotionFixture'
@@ -62,12 +65,12 @@ test('R03 · 자세 확인의 부위 단축 단추와 편집기 왕복', async (
       await toTaskScreen(page, '자세 확인')
       await button('처음 모형 그대로 쓰기').click()
       await expect(button('자세 확인 확정')).toBeVisible({ timeout: 90_000 })
-      const head = page.getByRole('group', { name: '부위 고르기' }).getByRole('button', { name: /^머리( · 가려짐)?$/ })
+      const head = page.getByRole('group', { name: '부위 고르기' }).getByRole('button', { name: /^머리( · (가려짐|비어 있음))?$/ })
       await head.click()
       await button('밀어 보기 · 끔').click()
       await button('전후 비교 선').press('ArrowRight')
 
-      await button('편집기로 · 가려진 칸 칠하기').click()
+      await button('편집기로 · 가려진 픽셀 칠하기').click()
       await expect(page.getByRole('heading', { name: '고른 부위 · 머리' })).toBeVisible()
       await expect(page.getByRole('button', { name: /^연필/ })).toHaveAttribute('aria-pressed', 'true')
       await page.locator('.ed-view-more').getByRole('button', { name: '더 보기' }).click()
@@ -102,7 +105,7 @@ test('R03 · 자세 확인의 부위 단축 단추와 편집기 왕복', async (
       expect(await submitTop()).toBe(beforeRead)
       await expect(head).toHaveAttribute('aria-pressed', 'true')
 
-      const hand = page.getByRole('group', { name: '부위 고르기' }).getByRole('button', { name: /^왼 손( · 가려짐)?$/ })
+      const hand = page.getByRole('group', { name: '부위 고르기' }).getByRole('button', { name: /^왼 손( · (가려짐|비어 있음))?$/ })
       await hand.click()
       const checks = page.locator('.task-checks .check-row')
       await expect(checks.first()).toBeVisible()
@@ -269,6 +272,214 @@ test('동작 컷을 저장하고 복귀하면 컷·비교선을 유지하고 최
       await issue.click()
       await expect(currentCut).toHaveText('편집 중인 컷 · 2')
       await expect(page.getByText('검사 칸 (5, 8)', { exact: true })).toBeVisible()
+    } finally {
+      await app.close()
+    }
+  } finally {
+    await rm(temp, { recursive: true, force: true })
+  }
+})
+
+test('G5 · 울타리 도형을 미리 보고 저장하며 한 번에 되돌린다', async () => {
+  test.skip(!pythonPath, 'AIXEL_TEST_PYTHON: the joints and parts are the app’s scripts')
+  test.setTimeout(120_000)
+  registerBuiltinMethods()
+  const temp = await mkdtemp(join(tmpdir(), 'aixel-e2e-guides-'))
+  try {
+    const lib = await createLibrary(join(temp, 'lib'), '시험')
+    const assetId = await soldier(lib.root)
+    const asset = await openAsset(lib, assetId)
+    const parts = new StageStore<PixelDocument>(asset, PARTS)
+    const readRig = async () => findRigLayer((await parts.readDraft()).document)!
+    const app = await launch(temp, lib.root)
+    try {
+      const page = await app.firstWindow()
+      await page.setViewportSize({ width: 1440, height: 900 })
+      const button = (name: string) => page.getByRole('button', { name, exact: true })
+      const tools = page.getByRole('navigation', { name: '도구' })
+      await button('병정').click()
+      await toTaskScreen(page, '자세 확인')
+      await button('처음 모형 그대로 쓰기').click()
+      await expect(button('자세 확인 확정')).toBeVisible({ timeout: 90_000 })
+      await page.getByRole('group', { name: '부위 고르기' }).getByRole('button', { name: /^머리( · (가려짐|비어 있음))?$/ }).click()
+      await button('편집기로 · 가려진 픽셀 칠하기').click()
+      for (const name of ['그대로', '실루엣', '흑백']) {
+        expect.soft((await page.locator('.ed-viewbar').getByRole('button', { name, exact: true }).boundingBox())?.height).toBe(36)
+      }
+      await tools.getByRole('button', { name: '울타리', exact: true }).click()
+      const panel = page.getByRole('region', { name: '울타리' })
+      await expect(panel.getByText('머리', { exact: true })).toBeVisible()
+      const listOffset = () => panel.getByRole('heading', { name: '울타리 목록' }).evaluate((heading) =>
+        heading.getBoundingClientRect().top - heading.closest('.ed-guide-panel')!.getBoundingClientRect().top)
+      const listTop = await listOffset()
+      await expect.soft(panel.getByText('그릴 도형 · 원통', { exact: true })).toBeVisible({ timeout: 1000 })
+      await expect.soft(panel.getByRole('button', { name: '도형 지우기' })).toBeDisabled({ timeout: 1000 })
+      const canvas = page.locator('.ed-hit')
+      const dragFrom = async (x: number, y: number, dx = 5, dy = 3) => {
+        const box = (await canvas.boundingBox())!
+        const zoom = box.width / 64
+        await page.mouse.move(box.x + (x + .5) * zoom, box.y + (y + .5) * zoom)
+        await page.mouse.down()
+        await page.mouse.move(box.x + (x + dx + .5) * zoom, box.y + (y + dy + .5) * zoom, { steps: 4 })
+        await expect(page.locator('.ed-guide-preview')).toBeVisible()
+      }
+      await dragFrom(20, 18)
+      await page.keyboard.press('Escape')
+      await page.mouse.up()
+      await expect(panel.getByRole('button', { name: '1 · 원통' })).toHaveCount(0)
+      await dragFrom(20, 18)
+      await page.mouse.up()
+      await expect(panel.getByRole('button', { name: '1 · 원통' })).toBeVisible()
+      expect.soft(await listOffset()).toBe(listTop)
+      await expect(button('돌아가서 다시 자르기')).toBeVisible()
+      for (const name of ['연필', '지우개', '채우기', '픽셀 옮기기']) {
+        await expect(tools.getByRole('button', { name, exact: true })).toBeDisabled()
+      }
+      await tools.getByRole('button', { name: '사각형 선택', exact: true }).click()
+      const box = (await canvas.boundingBox())!
+      await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
+      await expect(page.getByRole('button', { name: /^색 채우기/ })).toBeDisabled()
+      await page.keyboard.press('Escape')
+      await tools.getByRole('button', { name: '울타리', exact: true }).click()
+      await panel.getByRole('button', { name: '관절 밖', exact: true }).click()
+      await expect(page.locator('.ed-guide-outside').first()).toBeVisible()
+
+      await panel.getByRole('button', { name: '원', exact: true }).click()
+      await dragFrom(31, 24)
+      await page.mouse.up()
+      await expect(panel.getByRole('button', { name: '2 · 원' })).toBeVisible()
+      expect.soft(await listOffset()).toBe(listTop)
+      await panel.getByRole('button', { name: '사각형', exact: true }).click()
+      await page.getByRole('button', { name: '좌우 뒤집어 보기 끔' }).click()
+      const beforeZoom = (await canvas.boundingBox())!.width
+      await canvas.evaluate((hit) => hit.dispatchEvent(new WheelEvent('wheel', { bubbles: true, ctrlKey: true, deltaY: -1 })))
+      await expect.poll(async () => (await canvas.boundingBox())!.width).toBeGreaterThan(beforeZoom)
+      await dragFrom(40, 32)
+      await page.mouse.up()
+      await expect(panel.getByRole('button', { name: '3 · 사각형' })).toBeVisible()
+      for (const [chip, name] of [['1 · 원통', '원통'], ['2 · 원', '원'], ['3 · 사각형', '사각형']]) {
+        await panel.getByRole('button', { name: chip, exact: true }).click()
+        await expect(panel.getByText(`고른 도형 · ${name}`, { exact: true })).toBeVisible()
+        expect(await listOffset()).toBe(listTop)
+      }
+      const headShapes = async () => (await readRig()).guides?.groups[0].shapes
+      const rect = { kind: 'rect', center: { x: 20.5, y: 33.5 }, width: 6, height: 4 }
+      expect((await headShapes())?.[2]).toEqual(rect)
+
+      const handle = page.locator('.ed-guide-handle').first()
+      const handleBox = (await handle.boundingBox())!
+      const x = handleBox.x + handleBox.width / 2, y = handleBox.y + handleBox.height / 2
+      const zoom = (await canvas.boundingBox())!.width / 64
+      await page.mouse.move(x, y)
+      await page.mouse.down()
+      await page.mouse.move(x + zoom, y + 2 * zoom, { steps: 3 })
+      await page.mouse.up()
+      await expect.poll(async () => (await headShapes())?.[2]).toEqual({ ...rect, center: { x: 19.5, y: 35.5 } })
+      const rectangleSize = async () => {
+        const drawn = (await headShapes())?.[2]
+        if (!drawn) return null
+        const spans = guideSpans([drawn], 64, 64)
+        return [spans[0][2] - spans[0][1] + 1, spans.length]
+      }
+      for (const [buttonName, label, width, height] of [
+        ['너비 늘리기', '너비 7픽셀', 7, 4],
+        ['너비 늘리기', '너비 8픽셀', 8, 4],
+        ['너비 줄이기', '너비 7픽셀', 7, 4],
+        ['높이 줄이기', '높이 3픽셀', 7, 3]
+      ] as const) {
+        await panel.getByRole('button', { name: buttonName }).click()
+        await expect(panel.getByText(label, { exact: true })).toBeVisible()
+        await expect.poll(rectangleSize).toEqual([width, height])
+      }
+
+      for (const [width, height] of [[7, 4], [8, 4], [7, 4], [6, 4]]) {
+        await page.keyboard.press('ControlOrMeta+z')
+        await expect.poll(rectangleSize).toEqual([width, height])
+      }
+      await expect(panel.getByText('너비 6픽셀')).toBeVisible()
+      await page.keyboard.press('ControlOrMeta+z')
+      await expect.poll(async () => (await headShapes())?.[2]).toEqual(rect)
+      await page.keyboard.press('ControlOrMeta+z')
+      await expect(panel.getByRole('button', { name: '3 · 사각형' })).toHaveCount(0)
+      await expect(panel.getByRole('button', { name: '2 · 원' })).toBeVisible()
+      await button('자세 확인으로 돌아가기').click()
+      await button('울타리 그리기').click()
+      await expect(panel.getByRole('button', { name: '1 · 원통' })).toBeVisible()
+      await expect(panel.getByRole('button', { name: '2 · 원' })).toBeVisible()
+
+      await panel.getByRole('button', { name: '사각형', exact: true }).click()
+      for (const [x, y, dx, dy] of [[0, 0, 2, 2], [63, 63, -2, -2], [63, 63, -62, -62]]) {
+        await dragFrom(x, y, dx, dy)
+        await page.mouse.up()
+        await expect(panel.getByRole('button', { name: '3 · 사각형' })).toBeVisible()
+        const spans = async () => {
+          const shape = (await headShapes())?.[2]
+          return shape ? guideSpans([shape], 64, 64) : []
+        }
+        const count = Math.abs(dx) + 1
+        const original = Array.from({ length: count }, (_, row) => [
+          Math.min(y, y + dy) + row, Math.min(x, x + dx), Math.max(x, x + dx)
+        ])
+        expect(await spans()).toEqual(original)
+        for (const axis of ['너비', '높이']) {
+          await panel.getByRole('button', { name: `${axis} 늘리기` }).click()
+          await expect(panel.getByText(`${axis} ${count + 1}픽셀`, { exact: true })).toBeVisible()
+          await panel.getByRole('button', { name: `${axis} 줄이기` }).click()
+          await expect(panel.getByText(`${axis} ${count}픽셀`, { exact: true })).toBeVisible()
+          await expect.poll(spans).toEqual(original)
+        }
+        await panel.getByRole('button', { name: '도형 지우기' }).click()
+        await expect(panel.getByRole('button', { name: '3 · 사각형' })).toHaveCount(0)
+      }
+
+      await panel.getByRole('button', { name: '울타리 추가' }).click()
+      const singles = panel.getByRole('group', { name: '부위 하나' })
+      await expect(singles.getByRole('button', { name: /무기/ })).toHaveCount(0)
+      await singles.getByRole('button', { name: '몸통', exact: true }).click()
+      await dragFrom(18, 40)
+      await page.mouse.up()
+      await expect(panel.getByRole('button', { name: '몸통 · 도형 1' })).toBeVisible()
+
+      const beforeOrder = rigSlotIds(await readRig())
+      const [headGroup, torsoGroup] = (await readRig()).guides!.groups
+      const headSlot = headGroup.parts[0]
+      const at = beforeOrder.indexOf(headSlot)
+      const headRow = panel.getByRole('button', { name: /^머리 · 도형 2/ })
+      await expect.soft(headRow).toHaveText(`머리 · 도형 2 · 뒤에서 ${at + 1}번째`, { timeout: 1000 })
+      const direction = at > 0 ? -1 : 1
+      const afterOrder = [...beforeOrder]
+      afterOrder[at] = beforeOrder[at + direction]
+      afterOrder[at + direction] = headSlot
+      await panel.getByRole('button', { name: direction === -1 ? '머리 뒤로' : '머리 앞으로' }).click()
+      await expect.poll(async () => rigSlotIds(await readRig())).toEqual(afterOrder)
+      await expect.soft(headRow).toHaveText(`머리 · 도형 2 · 뒤에서 ${at + direction + 1}번째`, { timeout: 1000 })
+      await panel.getByRole('button', { name: direction === -1 ? '머리 앞으로' : '머리 뒤로' }).click()
+      await expect.poll(async () => rigSlotIds(await readRig())).toEqual(beforeOrder)
+
+      await panel.getByRole('button', { name: '부위 다시 고르기' }).click()
+      await singles.getByRole('button', { name: '머리', exact: true }).click()
+      await expect(panel.getByRole('button', { name: '머리 · 도형 2' })).toHaveCount(0)
+      await expect(panel.getByRole('button', { name: '머리 · 도형 1' })).toBeVisible()
+      expect((await readRig()).guides?.groups).toMatchObject([{ id: torsoGroup.id, parts: [headSlot] }])
+      await page.keyboard.press('ControlOrMeta+z')
+      await expect(panel.getByRole('button', { name: '머리 · 도형 2' })).toBeVisible()
+      await expect(panel.getByRole('button', { name: '몸통 · 도형 1' })).toBeVisible()
+
+      await button('자세 확인으로 돌아가기').click()
+      const touch = (await new StageStore<PixelDocument>(asset, TOUCH).latestVersion())!
+      const directions = structuredClone(touch.document)
+      directions.directions = withFlips({ set: 'quarter', base: 'se', drawn: { ne: directions.frames[0].id }, flip: {} })
+      const directionStore = new StageStore<PixelDocument>(asset, DIRECTIONS_STAGE)
+      await directionStore.createDraft(directions, 'human')
+      await directionStore.commitVersion('human')
+      await new StageStore<PixelDocument>(asset, directionPartsStage('ne')).createDraft((await parts.readDraft()).document, 'human')
+      await saveAssetMeta({ ...asset, meta: { ...asset.meta, directionSet: 'quarter', directionParts: ['ne'] } })
+      await page.locator('.crumb-link', { hasText: '라이브러리' }).first().click()
+      await button('병정').click()
+      await toStageScreen(page, directionPartsLabel('ne'))
+      await page.getByRole('button', { name: /^(직접 고치기|편집기에서 손질)$/ }).first().click()
+      await expect(tools.getByRole('button', { name: '칸 옮기기', exact: true })).toBeVisible()
+      await expect(tools.getByRole('button', { name: '울타리', exact: true })).toHaveCount(0)
     } finally {
       await app.close()
     }

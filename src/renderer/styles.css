@@ -407,6 +407,8 @@ option {
 /* 공통 설정: 게임 프로필, 팔레트, 시안을 그릴 AI on one line. */
 .new-common { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; align-items: start; }
 .new-common-cell { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.new-profile-error > summary { min-block-size: 36px; cursor: pointer; }
+.new-profile-error > p { overflow-wrap: anywhere; }
 .new-common-cell .field-label { margin: 0; }
 .new-common-cell .run-pick { display: grid; gap: 6px; }
 .new-common-cell .run-pick .hint { font-size: 12px; }
@@ -426,6 +428,7 @@ option {
 .new-design-preview {
   display: flex;
   align-items: center;
+  min-height: 64px;
   gap: 10px;
   color: #d4d4d4;
   overflow-wrap: anywhere;
@@ -445,6 +448,7 @@ option {
 }
 .lib-chips {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
   margin-right: auto;
 }
@@ -575,6 +579,15 @@ input.step-chips-type {
   max-width: 720px;
 }
 .lib-tab-panel .run-choice { margin-top: 12px; }
+.lib-empty { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+.lib-empty p { margin: 0; }
+[aria-selected='false'] > .lib-picked, [aria-pressed='false'] > .lib-picked { visibility: hidden; }
+:is(.lib-empty, .cleanup-card, .export-card, .pal-page, .bp-app) details > summary {
+  box-sizing: border-box;
+  min-height: 36px;
+  padding-block: 8px;
+  cursor: pointer;
+}
 .link-btn {
   border: 0;
   padding: 0;
@@ -633,8 +646,10 @@ input.step-chips-type {
 .size-board > summary { cursor: pointer; font-size: 12px; }
 /* W66 (U6a): 「여러 개 한꺼번에」 lines in the new-asset form. */
 .batch-rows { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
-.batch-table .batch-no { width: 2.5em; padding-top: 10px; vertical-align: top; }
+.batch-table .batch-no { width: 3.5em; padding-top: 4px; vertical-align: top; }
 .batch-table td { vertical-align: top; }
+.batch-made { display: block; color: #d4d4d4; }
+.batch-rows .btn { min-height: 36px; }
 /* W66 (U6b): a request grows to two lines, then scrolls. */
 .batch-request { display: block; resize: none; field-sizing: content; min-height: calc(1lh + 18px); max-height: calc(2lh + 18px); line-height: 18px; }
 .batch-foot { align-items: center; }
@@ -684,6 +699,7 @@ input.step-chips-type {
 .palette-strip:not(:empty) { outline: 1px solid rgba(255, 255, 255, 0.14); }
 .palette-strip span { flex: 1 1 0; min-width: 0; }
 .kind-fields { display: flex; flex-direction: column; gap: 8px; }
+.new-effect-name-status { min-block-size: 1lh; }
 /* W66 (U6b), W66g 리뷰 8: a material's picks as cards with their example pictures; 시점 and 반복 방향 share a row.
    (`.pick-cards` is the motion screen's, in motion.css.) */
 .material-grid { display: block; }
@@ -706,6 +722,9 @@ input.step-chips-type {
 /* 4-9: 「움직임」 of a new tileset is a field like the others, not a box with the system's light border. */
 .tile-motion-pick { margin: 0; padding: 0; border: 0; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
 .tile-motion-pick legend { padding: 0; margin-bottom: 6px; color: #a3a3a3; font-size: 12px; }
+.tile-motion-pick .seg button { min-block-size: 36px; }
+.tile-motion-chosen { font-size: 11px; }
+.tile-motion-pick [aria-pressed="false"] .tile-motion-chosen { visibility: hidden; }
 .kind-fields .check-line { margin-top: 0; }
 /* M37b 새 소품: 한 장 그림 / 레이어로 만들기, 템플릿 */
 .prop-layered { display: flex; flex-direction: column; gap: 8px; margin-bottom: 8px; }
@@ -714,6 +733,7 @@ input.step-chips-type {
 .prop-templates { display: grid; gap: 6px; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); }
 .prop-templates button { display: grid; gap: 2px; justify-items: start; align-content: start; text-align: left; white-space: normal; height: auto; min-height: 56px; padding: 8px 10px; border-radius: 8px; }
 .prop-templates button[aria-pressed="true"] .hint { color: #333; }
+.prop-template-layers { block-size: 112px; overflow: auto; }
 .prop-template-layers ol { margin: 4px 0 0; padding-left: 18px; display: grid; gap: 2px; }
 .prop-template-manage { display: flex; flex-direction: column; gap: 6px; padding: 8px; border-radius: 6px; background: var(--panel-2, #0d0d0d); }
 /* M37b 레이어 편집 자리 (A3가 채움) */
@@ -767,6 +787,9 @@ input.step-chips-type {
 .mannequin-row { display: flex; flex-direction: column; align-items: flex-start; }
 .mannequin-start { display: flex; gap: 8px; align-items: center; }
 .mannequin-start .input { flex: 1; min-width: 0; }
+:is(.mannequin-card, .pal-card) .name-link { min-height: 36px; }
+.cleanup-card .run-actions > :first-child { min-width: 9em; }
+.mannequin-note { min-height: 2lh; }
 .body-sketch { margin-top: 12px; }
 .body-sketch-content { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
 .body-sketch-content .hint { margin: 0; overflow-wrap: anywhere; }
@@ -809,6 +832,8 @@ input.step-chips-type {
 .ed-app.bp-app { min-width: 0; }
 .bp-app .ed-crumb-dim { min-width: 0; max-width: 240px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .bp-app .ed-title { white-space: nowrap; }
+.bp-app :is(.ed-btn-sm, .ed-commit, .mq-part, .step-chips button, .bp-check) { min-height: 36px; }
+.bp-app .bp-sketch-bar > .hint { margin: 0; }
 .bp-group { display: flex; flex-direction: column; gap: 6px; }
 .bp-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 10px; }
 .bp-grid label { display: flex; flex-direction: column; gap: 2px; font-size: 12px; }
@@ -846,7 +871,7 @@ input.step-chips-type {
 .bp-attach circle:focus { outline: none; }
 .bp-attach circle:focus-visible { stroke: #fb923c; }
 .bp-angle-value { font-size: 12px; color: #d4d4d4; }
-.bp-preview figcaption { width: 100%; }
+.bp-preview figcaption { width: 100%; height: 2lh; overflow-y: auto; }
 @media (max-width: 1100px) {
   .bp-body { grid-template-columns: 160px minmax(240px, 1fr) 390px; gap: 12px; padding: 10px 12px; }
   .bp-app .ed-state { width: 200px; white-space: normal; line-height: 1.2; }
@@ -898,17 +923,21 @@ input.step-chips-type {
 .pal-edit { display: flex; gap: 16px; align-items: stretch; }
 .pal-colors { flex: 1; }
 .pal-picked { width: 280px; flex: none; }
-.pal-swatches { grid-template-columns: repeat(16, 20px); min-height: 64px; }
+.pal-swatches { grid-template-columns: repeat(auto-fill, 36px); align-content: start; min-height: 76px; }
+.pal-swatches .ed-swatch { width: 36px; height: 36px; }
 .pal-add { background: #262626; color: #d4d4d4; font-size: 14px; line-height: 20px; text-align: center; }
 .pal-add:disabled { color: #525252; cursor: default; }
 .pal-picked-row { display: flex; gap: 8px; align-items: center; }
-.pal-picked-row input[type='color'] { width: 40px; height: 30px; padding: 0; border: 0; background: none; }
+.pal-picked-row input[type='color'] { width: 40px; height: 36px; padding: 0; border: 0; background: none; }
 .pal-picked-row .input { width: 120px; }
 .pal-assets { display: flex; flex-wrap: wrap; gap: 12px; min-height: 72px; }
 .pal-asset { display: flex; flex-direction: column; gap: 2px; width: 112px; font-size: 13px; }
 .pal-actions { display: flex; gap: 8px; align-items: center; }
 .pal-spacer { flex: 1; }
-.pal-save { width: 200px; height: 34px; }
+.pal-export-why { min-width: 5em; }
+.pal-save { width: 200px; height: 36px; }
+.pal-actions .pal-remove { min-width: 10em; }
+.pal-retry { align-self: flex-start; }
 .pal-note { min-height: 2.8em; margin: 0; }
 .pal-fields { display: flex; flex-direction: column; gap: 16px; border: 0; padding: 0; margin: 0; min-width: 0; }
 

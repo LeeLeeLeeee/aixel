@@ -20,8 +20,8 @@ function fileWords({ path, category, bytes }: CleanupTarget, names: CleanupView[
 
 /** Core messages about unreadable records include paths for the CLI. */
 function skipReason(message: string): string {
-  if (message.startsWith('참조를 다 읽지 못해')) return '그림 참조를 다 읽지 못했습니다.'
-  if (message.endsWith('이 에셋에서는 지우지 않습니다.')) return '에셋 기록을 읽지 못했습니다.'
+  if (message.startsWith('참조를 다 읽지 못해')) return '그림 참조 읽기 실패'
+  if (message.endsWith('이 에셋에서는 지우지 않습니다.')) return '에셋 기록 읽기 실패'
   return message
 }
 
@@ -71,15 +71,15 @@ export function CleanupCard({ library }: { library: LibraryView }): React.JSX.El
     }
   }
 
-  const removeWhy = busy === 'apply' ? '지우는 중입니다…'
-    : busy === 'preview' ? '라이브러리를 살피는 중입니다…'
-    : result ? '다시 지우려면 새 미리보기를 보세요.'
-    : !preview ? '먼저 미리보기로 지울 파일을 확인해 주세요.'
-    : viewDays !== days ? '기준을 바꿨습니다. 다시 미리보기를 보세요.'
-    : preview.targets.length === 0 ? '지울 파일이 없습니다.'
+  const removeWhy = busy === 'apply' ? '지우는 중…'
+    : busy === 'preview' ? '라이브러리 확인 중…'
+    : result ? '새 미리보기 필요'
+    : !preview ? '미리보기 필요'
+    : viewDays !== days ? '기준 바뀜 · 미리보기 다시'
+    : preview.targets.length === 0 ? '지울 파일 없음'
     : null
   const removedBytes = result?.removed.reduce((sum, t) => sum + t.bytes, 0) ?? 0
-  const skippedText = result?.skipped.length ? ` 건너뛴 파일 ${result.skipped.length}개는 아래에 까닭을 적었습니다.` : ''
+  const skippedText = result?.skipped.length ? ` · 건너뜀 ${result.skipped.length}개` : ''
 
   return (
     <section className="card cleanup-card">
@@ -88,7 +88,7 @@ export function CleanupCard({ library }: { library: LibraryView }): React.JSX.El
         <span className="hint">이보다 오래된 것만</span>
         {DAYS.map((d) => (
           <button key={d} type="button" className="pill" aria-pressed={days === d} disabled={busy !== null} onClick={() => setDays(d)}>
-            {d}일
+            {d}일<span className="lib-picked" aria-hidden="true"> · 선택</span>
           </button>
         ))}
       </div>
@@ -105,15 +105,16 @@ export function CleanupCard({ library }: { library: LibraryView }): React.JSX.El
         </div>
       </dl>
       <div className="run-actions">
-        <button type="button" className="btn" disabled={busy !== null} onClick={() => void look()}>미리보기</button>
+        <button type="button" className="btn" disabled={busy !== null} onClick={() => void look()}>{error || preview?.blocked.length ? '미리보기 다시' : '미리보기'}</button>
         <button type="button" className="btn" disabled={removeWhy !== null} onClick={() => void remove()}>
           {preview && preview.targets.length && removeWhy === null ? `${preview.targets.length}개 파일 지우기 (${sizeWords(preview.bytes)})` : '지우기'}
         </button>
       </div>
-      <p className={error ? 'hint hint-warn why-slot' : 'hint why-slot'}>
+      <p className="hint">확정 판·작업본·고른 시안·보낸 묶음·이전 중인 에셋 보존 · 지운 파일은 되돌릴 수 없음</p>
+      <p role="status" className={error ? 'hint hint-warn why-slot' : 'hint why-slot'}>
         {error ?? (result
-          ? `파일 ${result.removed.length}개, ${sizeWords(removedBytes)}를 지웠습니다.${skippedText} 다시 지우려면 새 미리보기를 보세요.`
-          : removeWhy ?? '미리보기에서 본 파일 가운데 지금도 지울 수 있는 것만 지웁니다. 확정판, 작업본, 고른 시안, 내보낸 묶음, 이전 중인 에셋은 지우지 않습니다.')}
+          ? `파일 ${result.removed.length}개 · ${sizeWords(removedBytes)} 지움${skippedText} · 새 미리보기 필요`
+          : removeWhy ?? '미리 본 파일 중 지울 수 있는 것만 지움')}
       </p>
       {preview && preview.blocked.length ? (
         <ul className="cleanup-blocked hint hint-warn">
@@ -121,7 +122,8 @@ export function CleanupCard({ library }: { library: LibraryView }): React.JSX.El
             const oneAsset = b.scope.startsWith('assets/')
             return (
               <li key={i}>
-                {CLEANUP_CATEGORY_WORDS[b.category]} · {oneAsset ? assetName(b.scope, assetNames) : '모든 에셋'} · {oneAsset ? '에셋 기록을 읽지 못했습니다.' : '그림 참조를 다 읽지 못했습니다.'}
+                {CLEANUP_CATEGORY_WORDS[b.category]} · {oneAsset ? assetName(b.scope, assetNames) : '모든 에셋'} · {oneAsset ? '에셋 기록 읽기 실패' : '그림 참조 읽기 실패'} · 지우기 건너뜀
+                <details><summary>오류 상세</summary><p>{b.message}</p></details>
               </li>
             )
           })}

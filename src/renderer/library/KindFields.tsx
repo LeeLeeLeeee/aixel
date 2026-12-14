@@ -107,7 +107,7 @@ export function KindFields({ kind, form, onChange, profile, characters, effectSe
             </button>
           ))}
         </div>
-        <div className="field-label">손에 드는지</div>
+        <div className="field-label">손에 들기</div>
         <div className="pill-row">
           <button type="button" className="pill" aria-pressed={form.held} onClick={() => set({ held: true })}>손에 듦 (칼, 횃불)</button>
           <button type="button" className="pill" aria-pressed={!form.held} onClick={() => set({ held: false, madeFor: '' })}>들지 않음 (물약, 열쇠)</button>
@@ -118,9 +118,7 @@ export function KindFields({ kind, form, onChange, profile, characters, effectSe
           {characters.map((c) => <option key={c.assetId} value={c.assetId}>{c.name}</option>)}
         </select>
         <p className="hint">
-          {!form.held ? '손에 들지 않는 물건은 들 캐릭터를 고르지 않습니다.'
-            : form.madeFor ? '고른 캐릭터에 맞춰 자세(내린 채 듦, 치켜듦, 내리치는 중간, 내리친 끝)를 만듭니다.'
-              : characters.length ? '캐릭터를 고르면 그 캐릭터가 휘두를 자세 넷을 자세 단계에서 만듭니다.' : '이 라이브러리에 캐릭터가 없어 자세는 만들지 않습니다.'}
+          {!form.held ? '' : form.madeFor ? '자세 4개' : characters.length ? '' : '캐릭터 없음'}
         </p>
       </div>
     )
@@ -160,28 +158,28 @@ export function KindFields({ kind, form, onChange, profile, characters, effectSe
         <label className="check-line">
           <input type="checkbox" checked={form.exitFrame} disabled={!!exitFrameWhy} onChange={(e) => set({ exitFrame: e.target.checked })} /> 방 출구 문틀{exitFrameWhy}
         </label>
-        <p className="hint">{why ?? (canvas ? `그림은 ${canvas.width}×${canvas.height}px입니다.` : '')}</p>
+        <p className="hint">{why ?? (canvas ? `캔버스 ${canvas.width}×${canvas.height}px` : '')}</p>
       </div>
     )
   }
   const { why } = kindSettings('effect', form, profile)
   return (
     <div className="kind-fields">
-      <div className="field-label">프레임</div>
+      <div className="field-label">컷</div>
       <div className="size-row">
         <NumberField label="가로" value={form.frameWidth} onChange={(frameWidth) => set({ frameWidth })} />
         <NumberField label="세로" value={form.frameHeight} onChange={(frameHeight) => set({ frameHeight })} />
-        <NumberField label="장 수" value={form.frameCount} onChange={(frameCount) => set({ frameCount })} />
+        <NumberField label="컷 수" value={form.frameCount} onChange={(frameCount) => set({ frameCount })} />
       </div>
       <div className="size-row">
-        <NumberField label="한 장 ms" value={form.durationMs} onChange={(durationMs) => set({ durationMs })} />
+        <NumberField label="한 컷 (ms)" value={form.durationMs} onChange={(durationMs) => set({ durationMs })} />
       </div>
       <div className="field-label">재생</div>
       <div className="pill-row">
         <button type="button" className="pill" aria-pressed={form.loop} onClick={() => set({ loop: true })}>반복</button>
-        <button type="button" className="pill" aria-pressed={!form.loop} onClick={() => set({ loop: false })}>한 번 (마지막 장에서 멈춤)</button>
+        <button type="button" className="pill" aria-pressed={!form.loop} onClick={() => set({ loop: false })}>한 번</button>
       </div>
-      <p className="hint">{why ?? '프레임에서 장 수만큼 그리고, 시간은 장마다 타임라인에서 고칩니다.'}</p>
+      <p className="hint">{why ?? ''}</p>
     </div>
   )
 }

@@ -35,7 +35,7 @@ function SaveTemplate({ target, effect }: { target: StageTarget; effect: boolean
     const templates = effect ? window.aixelEffectTemplates : window.aixelPropTemplates
     void templates.saveFrom(target.root, { assetId: target.assetId, name: name.trim() })
       .then((reply) => {
-        setNote(reply.ok ? `「${reply.value.name}」 템플릿으로 저장했습니다. 그림은 빼고 레이어${effect ? ', 캔버스, 기준점' : ''}만 담았습니다.` : reply.error)
+        setNote(reply.ok ? `「${reply.value.name}」 템플릿으로 저장함 · 레이어${effect ? '·캔버스·기준점' : ''} 저장 · 그림 제외` : reply.error)
         if (reply.ok) { setOpen(false); setName('') }
       })
       .finally(() => setSaving(false))
@@ -56,7 +56,7 @@ function SaveTemplate({ target, effect }: { target: StageTarget; effect: boolean
 /** M37 레이어 편집 단계: the layer editor (A3) saving each edit with `setLayered`. */
 export function LayersStage({ target, stage, view, seenHash, busy, onApply, onEditBase, onEditPaint }: LayersStageProps): React.JSX.Element {
   const [saving, setSaving] = useState(false)
-  const why = !seenHash ? '작업본이 없어 고칠 수 없습니다.' : saving || busy ? '저장하는 중입니다.' : null
+  const why = !seenHash ? '작업본 없음' : saving || busy ? '저장 중' : null
   const save = (next: LayeredDoc, reason: string): void => {
     if (!seenHash || saving) return
     setSaving(true)
@@ -85,7 +85,7 @@ export function LayersStage({ target, stage, view, seenHash, busy, onApply, onEd
       .finally(() => setSaving(false))
   }
   const undoButton = <button className="btn btn-sm" type="button" disabled={why !== null || !last} onClick={undo}
-    title={last ? `「${last}」 전으로 돌아갑니다.` : '가장 최근 편집이 레이어 고치기가 아니라 되돌릴 것이 없습니다.'}>되돌리기</button>
+    title={why ?? (!last ? '되돌릴 편집 없음' : undefined)}>{last ? `되돌리기 · ${last}` : '되돌리기'}</button>
   return <LayerEditor view={view} host={target} busy={why !== null} why={why ?? paintError} onChange={save} onEditBase={onEditBase}
     onResize={resize} onPaint={onEditPaint ? paint : undefined} pickKey={target.assetId} actions={<>{undoButton}<SaveTemplate target={target} effect={view.kind === 'effect'} /></>}
     renderRequest={seenHash ? (layerId, close) => <LayerPictureRequests target={target} seenHash={seenHash} view={view} layerId={layerId} onClose={close}

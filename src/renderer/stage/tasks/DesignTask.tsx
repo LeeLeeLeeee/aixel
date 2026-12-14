@@ -8,7 +8,7 @@ import { usePixelGridPick } from '../PixelGridPick'
 import { StateChip } from '../StateChip'
 import { wordRo } from '../../../shared/korean'
 import { timesText } from '../../../shared/bodySize'
-import { compareLine, TaskCompareBar, TaskPicture, useTaskCompare, useTaskDiff } from './TaskCompare'
+import { taskCompareLine, TaskCompareBar, TaskPicture, useTaskCompare, useTaskDiff } from './TaskCompare'
 import { designBatch, firstTask, isEnded, josa, redoBlock, redoTask, scopeText, stageRun, workerFor, workerLabel, type RedoForm } from '../words'
 
 /**
@@ -29,10 +29,10 @@ export function previewOrder(ids: readonly string[], picked: string | null): str
 
 /** Whether the picked 시안 can be confirmed now, or why not: its preview must be for the 그림 칸 크기 picked now (리뷰 6). */
 export function designConfirmWhy(picked: string | null, entry: PreviewEntry | undefined, confirmHash: string | null, sizeKey = ''): string | null {
-  if (!picked) return '시안을 하나 고르면 확정할 수 있습니다.'
+  if (!picked) return '고른 시안 없음'
   if (!confirmHash) return null
-  if (!entry || entry.state === 'busy' || entry.size !== sizeKey) return '고른 시안의 게임 크기 미리보기를 계산하는 중입니다.'
-  if (entry.state === 'failed') return '고른 시안의 게임 크기 미리보기를 만들지 못했습니다. 「다시 계산」하거나 격자와 크기를 다시 잡아 주세요.'
+  if (!entry || entry.state === 'busy' || entry.size !== sizeKey) return '고른 시안 · 게임 크기 계산 중'
+  if (entry.state === 'failed') return '고른 시안 · 게임 크기 계산 실패'
   return null
 }
 
@@ -53,16 +53,16 @@ export function designComparePair(design: StageView['design'], entries: Record<s
   const keptView = baseline?.state === 'done' ? baseline.view : null
   const before = { name: `확정 ${confirmed.version}판 · 시안 ${kept}`, src: keptView?.preview ?? null }
   if (!picked || picked === confirmed.candidateId) {
-    return { before, after: null, missing: `다른 시안을 고르면 확정한 시안 ${kept}${josa(kept, '과', '와')} 견줍니다.`, sizeNote: null }
+    return { before, after: null, missing: '비교할 다른 시안 없음', sizeNote: null }
   }
   const entry = entries[picked]
   const pickedView = entry?.state === 'done' ? entry.view : null
   const after = { name: `고른 시안 ${number(picked)}`, src: pickedView?.preview ?? null }
   if (!keptView) {
-    const missing = baseline?.state === 'failed' ? `확정 판의 게임 크기 미리보기를 만들지 못했습니다 · ${baseline.error}` : '확정 판의 게임 크기 미리보기를 계산하는 중입니다.'
+    const missing = baseline?.state === 'failed' ? `확정 판의 게임 크기 미리보기를 만들지 못했습니다 · ${baseline.error}` : '확정 판 · 게임 크기 계산 중'
     return { before, after, missing, sizeNote: null }
   }
-  if (!pickedView) return { before, after, missing: '고른 시안의 게임 크기 미리보기를 계산하는 중입니다.', sizeNote: null }
+  if (!pickedView) return { before, after, missing: '고른 시안 · 게임 크기 계산 중', sizeNote: null }
   const [a, b] = [keptView.gameSize, pickedView.gameSize]
   const sizeNote = a.width === b.width && a.height === b.height ? null
     : `확정 판은 ${a.width}×${a.height}칸, 고른 시안은 ${b.width}×${b.height}칸이라 다른 칸은 세지 않습니다.`
@@ -81,8 +81,8 @@ export function DesignCompare({ pair }: { pair: NonNullable<ReturnType<typeof de
       <div className="task-picture">
         <TaskPicture compare={compare} before={ready ? pair.before.src : null} after={shown.src} beforeName={pair.before.name} afterName={shown.name} diff={diff} />
       </div>
-      <TaskCompareBar compare={compare} missing={pair.missing} />
-      <p className="hint task-compare-line">{pair.missing ?? `${compareLine(compare.mode, pair.before.name, pair.after!.name, diff?.length ?? null)}${pair.sizeNote ? ` ${pair.sizeNote}` : ''}`}</p>
+      <TaskCompareBar compare={compare} missing={pair.missing}
+        line={ready ? [taskCompareLine(compare.mode, pair.before.name, shown.name, diff?.length ?? null), pair.sizeNote].filter(Boolean).join(' · ') : pair.missing} />
     </section>
   )
 }
@@ -90,7 +90,7 @@ export function DesignCompare({ pair }: { pair: NonNullable<ReturnType<typeof de
 const EMPTY_FORM: RedoForm = { kind: 'reason', reason: '', painted: [], count: 3, inputVersion: null, cuts: [] }
 
 /**
- * 「고른 시안이 바뀌는 점」's size row and the card's short words. W75 size: a body measured by its length says its
+ * 「게임에서 보이는 값」's size row and the card's short words. W75 size: a body measured by its length says its
  * 몸길이 and the person height it is reckoned from; the others keep 「캐릭터 키 48칸 · 몸 틀 X에 맞춤」.
  */
 export function designSizeWords(view: Pick<DesignPreview, 'characterHeight' | 'bodySize' | 'bodyPlan'>): { name: string; line: string; short: string } {
@@ -208,7 +208,7 @@ export function useDesignTask({ root, assetId, stage, task, runs, setMessage, se
       const r = await window.aixelStages.confirmTask({ root, assetId, taskId: 'design' }, { confirmHash: task.confirmHash, ...(resume ? {} : { previewKey }) })
       if (!r.ok) return setFailed(r.error)
       setFailed(null)
-      setMessage(r.message ?? '디자인 고르기를 확정했습니다. 픽셀 손질이 이 결과에서 시작합니다.')
+      setMessage(r.message ?? '디자인 확정 · 픽셀 손질로 이어짐')
       reload()
     } catch (e) {
       setFailed(errorText(e))
@@ -230,7 +230,7 @@ export function useDesignTask({ root, assetId, stage, task, runs, setMessage, se
   const worker = workerFor(stage.def, pickedWorker.choice)
   const scope = scopeText(stage, runTask, null, workerLabel(worker))
   const sendWhy = busy === 'sending' ? '보내는 중입니다…' : refreshing ? '작업본을 읽는 중입니다…'
-    : busy ? '작업 중입니다…' : going ? '이 일의 실행이 끝난 뒤 요청할 수 있습니다.'
+    : busy ? '작업 중입니다…' : going ? '시안 요청 중'
     : (firstRun ? stage.redoWhy : redoBlock(stage, form, run)) ?? (worker.type === 'cli' ? pickedWorker.why : null)
   const redoCard = useRef<HTMLElement>(null)
   const send = async (): Promise<void> => {
@@ -259,7 +259,7 @@ export function useDesignTask({ root, assetId, stage, task, runs, setMessage, se
   const pickedView = pickedEntry?.state === 'done' && pickedEntry.size === sizeKey ? pickedEntry.view : null
   const grid_ = (
     <div className="task-grid">
-      {candidates.length === 0 ? <p className="hint">아직 시안이 없습니다. 오른쪽에서 시안을 요청하면 여기에 붙습니다.</p> : null}
+      {candidates.length === 0 ? <p className="hint">시안 없음</p> : null}
       {candidates.map((c) => {
         const entry = entries[c.id]
         const on = c.id === picked
@@ -290,7 +290,7 @@ export function useDesignTask({ root, assetId, stage, task, runs, setMessage, se
             <div className="design-card-line">
               <span className="hint">{entry?.state === 'done'
                 ? `${entry.view.gameSize.width}×${entry.view.gameSize.height}칸 · ${designSizeWords(entry.view).short} · 팔레트 색 ${entry.view.usedColors}개 사용`
-                : '픽셀 변환과 같은 설정으로 계산합니다.'}</span>
+                : null}</span>
               <button type="button" className="btn" disabled={!entry || entry.state === 'busy'} onClick={() => ask(c.id, on ? grid.logicalSize : undefined)}>다시 계산</button>
             </div>
             <button type="button" className={on ? 'btn btn-on-pick' : 'btn'} aria-pressed={on} disabled={locked || going} onClick={() => void choose(c.id)}>
@@ -304,15 +304,15 @@ export function useDesignTask({ root, assetId, stage, task, runs, setMessage, se
 
   const summary = (
     <section className="card">
-      <h3>고른 시안이 바뀌는 점 <span className="hint">{pickedCandidate ? `시안 ${pickedCandidate.number}` : '고른 시안 없음'}</span></h3>
+      <h3>게임에서 보이는 값 <span className="hint">{pickedCandidate ? `시안 ${pickedCandidate.number}` : '고른 시안 없음'}</span></h3>
       {pickedView ? (
         <>
           <div className="task-line"><span className="hint">크기</span><span>{pickedView.sourceSize.width}px 그림 → {pickedView.gameSize.width}×{pickedView.gameSize.height}칸</span></div>
           <div className="task-line"><span className="hint">{designSizeWords(pickedView).name}</span><span>{designSizeWords(pickedView).line}</span></div>
           <div className="task-line"><span className="hint">색</span><span>{pickedView.paletteName ? `${pickedView.paletteName} ` : ''}팔레트 {pickedView.paletteSize}색 가운데 {pickedView.usedColors}색</span></div>
         </>
-      ) : <p className="hint">{pickedCandidate ? '게임 크기 미리보기를 계산하면 여기에 적습니다.' : '시안을 고르면 게임 크기, 키, 색을 여기에 적습니다.'}</p>}
-      <p className="hint">게임 크기와 팔레트는 게임 프로필에서 읽습니다. 여기서는 바꾸지 않습니다.</p>
+      ) : null}
+      <p className="hint">게임 크기·팔레트 · 게임 프로필 기준</p>
       {grid.node ? (
         <details>
           <summary>더 보기 <span className="hint">· 격자와 크기 다시 잡기</span></summary>
@@ -338,9 +338,7 @@ export function useDesignTask({ root, assetId, stage, task, runs, setMessage, se
       }}>고르지 않고 다시 요청</button>
     </>
   )
-  const text = confirmWhy ?? (pickedCandidate
-    ? `카드 아래 작은 그림이 게임에서 보일 모습입니다. 확정하면 픽셀 손질이 이 결과를 그대로 이어 씁니다. 지금 고른 시안: 시안 ${pickedCandidate.number}.`
-    : null)
+  const text = confirmWhy
   const pair = designComparePair(stage.design, entries, picked, baseline)
   const compare = pair ? <DesignCompare pair={pair} /> : null
   return { grid: grid_, compare, summary, request, batch: batch.length ? <DesignBatchCard runs={batch} /> : null, buttons, text }

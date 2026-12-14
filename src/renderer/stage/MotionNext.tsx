@@ -30,16 +30,17 @@ function MotionResult({ view }: { view: MotionView }): React.JSX.Element {
 }
 
 /**
- * U2-8: the motion screen's 「할 일」 top. While cuts are built: the time and 「짓기 취소」. Once a motion is built with
+ * U2-8: the motion screen's 「할 일」 top. While cuts are built: the time and 「만들기 취소」. Once a motion is built with
  * nothing that must be fixed: its result to play, and 확정 (after opening it, when another motion is open).
  */
-export function useMotionNext({ root, assetId, runs, list, stageId, onOpen, onChanged }: {
+export function useMotionNext({ root, assetId, runs, list, stageId, onOpen, onFocusMotion, onChanged }: {
   root: string
   assetId: string
   runs: RunView[]
   list: MotionList | null
   stageId: string | null
   onOpen: (stageId: string) => void
+  onFocusMotion: (stageId: string, section: 'result' | 'review') => void
   onChanged: () => void
 }): { node: React.ReactNode; primary: boolean } | null {
   const mine = motionRuns(runs).filter(({ task, worker }) => task.kind !== 'check' || worker.type !== 'app')
@@ -71,22 +72,22 @@ export function useMotionNext({ root, assetId, runs, list, stageId, onOpen, onCh
     return {
       primary: false,
       node: <NextAction chip={{ text: '작업 중', tone: 'work' }}
-        title={rebuild.name ? `「${rebuild.name}」 다시 짓는 중` : '옛 기준 동작 다시 짓는 중'}>
+        title={rebuild.name ? `「${rebuild.name}」 다시 만드는 중` : '옛 기준 동작 다시 만드는 중'}>
         <p className="hint todo-rebuild-progress"><WorkProgress {...rebuild} total /></p>
         <button type="button" className="btn" disabled={rebuild.stopping}
           onClick={() => void window.aixelMotions.stopRebuild({ root, assetId })}>
-          {rebuild.stopping ? '멈추는 중입니다…' : '짓기 취소'}
+          {rebuild.stopping ? '멈추는 중' : '만들기 취소'}
         </button>
       </NextAction>
     }
   }
   if (press?.progress) return {
     primary: false,
-    node: <NextAction chip={{ text: '작업 중', tone: 'work' }} title={`「${press.name}」 짓는 중`}>
+    node: <NextAction chip={{ text: '작업 중', tone: 'work' }} title={`「${press.name}」 만드는 중`}>
       <p className="hint"><WorkProgress {...press.progress} /></p>
       {going && press.stages.some(({ stageId }) => stageId === going.target.stageId) ? (
         <button type="button" className="btn" disabled={going.stopping} onClick={() => void window.aixelMotions.stopPick({ root, assetId }, press.name)}>
-          {going.stopping ? '멈추는 중입니다…' : '짓기 취소'}
+          {going.stopping ? '멈추는 중' : '만들기 취소'}
         </button>
       ) : null}
     </NextAction>
@@ -97,11 +98,11 @@ export function useMotionNext({ root, assetId, runs, list, stageId, onOpen, onCh
     return {
       primary: false,
       node: (
-        <NextAction chip={{ text: queued ? '실행 기다림' : '작업 중', tone: queued ? 'wait' : 'work' }}
-          title={`「${name}」 ${queued ? '짓기를 기다리는 중' : '짓는 중'}`}
-          time={queued ? null : elapsedText(going.startedAt, now)} text={`실행 ${going.number} · ${workerScope(going.worker)}. 짓는 동안 다른 동작을 봐도 됩니다.`}>
+        <NextAction chip={{ text: queued ? '실행 대기' : '작업 중', tone: queued ? 'wait' : 'work' }}
+          title={name}
+          time={queued ? null : elapsedText(going.startedAt, now)} text={`실행 ${going.number} · ${workerScope(going.worker)}`}>
           <button type="button" className="btn" disabled={going.stopping} onClick={() => void window.aixelRuns.cancelRun(going.runId)}>
-            {going.stopping ? '멈추는 중입니다…' : '짓기 취소'}
+            {going.stopping ? '멈추는 중' : '만들기 취소'}
           </button>
         </NextAction>
       )
@@ -114,11 +115,19 @@ export function useMotionNext({ root, assetId, runs, list, stageId, onOpen, onCh
   if (last.decision === 'waiting') return {
     primary: !here,
     node: (
-      <NextAction chip={{ text: '내 차례', tone: 'mine' }} title={`「${name}」 결과가 나왔습니다`}
-        text={here ? '왼쪽에서 결과를 보고 받아들이거나 버려 주세요.' : '열어서 결과를 보고 받아들이거나 버려 주세요.'}>
-        {here ? null : <div className="todo-next-buttons"><button type="button" className="btn-primary" onClick={() => onOpen(target.stageId)}>{name} 열어 보기</button></div>}
+      <NextAction chip={{ text: '결과 도착', tone: 'mine' }} title={name}>
+        <div className="todo-next-buttons">
+          <button type="button" className={here ? 'btn' : 'btn btn-primary'} onClick={() => onFocusMotion(target.stageId, 'result')}>결과 보기</button>
+        </div>
       </NextAction>
     )
+  }
+  if (view?.stageId === target.stageId && view.draftHash && view.frames.length && !view.review && !view.confirmedSame && !view.needsSourceChoice &&
+    view.sourceVersion === view.selectedSourceVersion && !view.drawnBlocks?.length) return {
+    primary: false,
+    node: <NextAction chip={{ text: '그림 검토 필요', tone: 'mine' }} title={name}>
+      <button type="button" className="btn" onClick={() => onFocusMotion(target.stageId, 'review')}>그림 검토 열기</button>
+    </NextAction>
   }
   if (!view || view.stageId !== target.stageId || !view.canConfirm || !view.draftHash) return said ? { primary: false, node: <NextAction text={said} /> } : null
   const draftHash = view.draftHash
@@ -140,14 +149,12 @@ export function useMotionNext({ root, assetId, runs, list, stageId, onOpen, onCh
   return {
     primary: true,
     node: (
-      <NextAction title={`다 지은 결과 · 실행 ${last.number}`}
-        text={here ? '꼭 고칠 것이 없습니다. 재생해 보고 확정합니다.' : `왼쪽에 열린 것은 다른 동작이라, 다 지은 결과는 여기서 재생해 봅니다. 확정하기 전에 열어 보세요.`}>
+      <NextAction title={`확정 가능 · 실행 ${last.number}`}>
         <MotionResult view={view} />
         {here ? null : <div className="todo-next-buttons"><button type="button" className="btn-primary" onClick={() => onOpen(target.stageId)}>{view.name} 열어 보기</button></div>}
         <div className="todo-next-buttons">
           <button type="button" className={here ? 'btn-primary' : 'btn'} disabled={busy} onClick={() => void confirm()}>{confirmText}</button>
         </div>
-        {directions ? <p className="hint">나머지 방향은 방향마다 그 동작을 열어 따로 확정합니다.</p> : null}
         {said ? <p className="hint" role="status">{said}</p> : null}
       </NextAction>
     )

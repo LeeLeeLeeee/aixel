@@ -55,11 +55,11 @@ export function excess(p: AlphaPicture, floor: number, from: number, to: number,
 
 /** The words for a break `excess` counts, or '' when there is none. */
 export function misfitText(p: AlphaPicture, floor: number, from: number, to: number, x: number, y: number): string {
-  if (to > floor - 1) return '옮길 행은 바닥 줄보다 위에 있어야 합니다'
+  if (to > floor - 1) return '옮길 행은 바닥 줄 위까지'
   const b = bandOf(p, from, to)
   if (!b) return ''
-  if (b.left + x < 0 || b.right + x > p.width - 1 || b.up + y < 0) return '이 행까지 옮기면 그림 칸 밖으로 나가 여기서 멈춥니다'
-  if (b.down + y > floor - 1) return '이 행까지 옮기면 바닥 줄을 덮어 여기서 멈춥니다'
+  if (b.left + x < 0 || b.right + x > p.width - 1 || b.up + y < 0) return '그림 밖 · 멈춤'
+  if (b.down + y > floor - 1) return '바닥 줄 · 멈춤'
   return ''
 }
 

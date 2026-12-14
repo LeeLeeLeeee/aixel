@@ -1392,7 +1392,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
         const motionButton = motionFirst ? <button type="button" className="btn-primary" onClick={p.onMotions}>동작 만들기</button>
           : old ? <button type="button" className="btn-primary" onClick={p.onMotions}>동작 화면 열기</button> : null
         const motionLine = motionFirst ? <p className="hint">확정한 동작이 아직 없습니다. 지금 보내면 서 있는 그림만 게임에 갑니다. 동작을 확정한 뒤 보내도 됩니다.</p>
-          : old ? <p className="hint">{oldMotions.join(', ')}{wordJosa(oldMotions.at(-1)!, '은', '는')} {stage.def.label} 앞 판으로 만든 동작입니다. 동작 화면의 「새 기준으로 다시 짓기」로 새 판에서 다시 지을 수 있습니다.</p> : null
+          : old ? <p className="hint">{oldMotions.join(', ')}{wordJosa(oldMotions.at(-1)!, '은', '는')} {stage.def.label} 앞 판으로 만든 동작입니다. 동작 화면에서 새 기준으로 만들 수 있습니다.</p> : null
         const askLine = askOld && old && !sent ? (
           <OldMotionsAsk names={oldMotions} className="todo-next-buttons" sendDisabled={p.busy}
             onSend={() => { setAskOld(false); void sendToGame() }} onFix={() => { setAskOld(false); p.onMotions() }} />

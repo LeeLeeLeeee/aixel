@@ -16,7 +16,7 @@ import { useStageChecks } from '../useStageChecks'
 
 /**
  * 비교 on the task screens (계획 3.1 「공통 비교와 검사」). Pressing the mode that is on turns the comparison off, and
- * 「다른 칸 보기」 with it; the row keeps its order (배경, 비교, 다른 칸 보기, 더 보기, 투명도) and its places.
+ * 「다른 픽셀 보기」 with it; the row keeps its order (배경, 비교, 다른 픽셀 보기, 더 보기, 투명도) and its places.
  */
 export interface TaskCompare {
   mode: CompareMode | null
@@ -61,55 +61,61 @@ export function compareLine(mode: CompareMode | null, before: string, after: str
   return `${pair}${mode === '1x' ? '1배로 ' : ''}나란히 봅니다. 켠 방식을 다시 누르면 비교가 꺼집니다.`
 }
 
-function onOff(on: boolean): string {
-  return on ? '켬' : '끔'
+const SIDE_BY_SIDE_LABELS = { split: '나란히', '1x': '1배 나란히' } as const
+
+export function taskCompareLine(mode: CompareMode | null, before: string, after: string, diffCount: number | null): string {
+  if (mode === null) return `${after} · 비교 끔`
+  const label = mode === 'split' || mode === '1x' ? `${SIDE_BY_SIDE_LABELS[mode]} · ` : ''
+  return `${label}비교: ${before} ↔ ${after}${diffCount === null ? '' : ` · 다른 픽셀 ${diffCount.toLocaleString()}개`}`
 }
 
-/**
- * The row under the picture. Without a picture to compare (`missing` says why), its words stand where the compare
- * buttons go; 배경 stays first either way.
- */
-export function TaskCompareBar({ compare, missing, pixel = true }: {
+/** The toolbar keeps each control in place when the comparison is off or a picture is missing. */
+export function TaskCompareBar({ compare, missing, pixel = true, line, diffLabel }: {
   compare: TaskCompare
-  /** Why there is nothing to compare yet, or null when there is a pair. */
   missing: string | null
-  /** 1배 나란히 is for pixel pictures. */
   pixel?: boolean
+  line?: string | null
+  diffLabel?: string
 }): React.JSX.Element {
-  const { mode, pick, diff, toggleDiff, opacity, setOpacity, backdrop, setBackdrop } = compare
+  const { pick, toggleDiff, opacity, setOpacity, backdrop, setBackdrop } = compare
+  const available = missing === null
+  const mode = available ? compare.mode : null
+  const sideBySide = mode === 'split' || mode === '1x' ? mode : null
+  const diff = available && compare.diff
   const [open, setOpen] = useState(false)
   const menu = useRef<HTMLDetailsElement>(null)
   const close = useCallback(() => setOpen(false), [])
   usePopClose(open, menu, close)
-  const side = mode === 'split' ? '나란히' : mode === '1x' ? '1배 나란히' : null
   return (
-    <div className="task-compare" role="group" aria-label="비교">
-      <span className="hint task-compare-now">배경 · <span className="strong">{backdrop === 'light' ? '밝은' : '어두운'}</span></span>
-      <div className="seg" role="group" aria-label="배경">
-        <button type="button" aria-pressed={backdrop === 'dark'} onClick={() => setBackdrop('dark')}>어두운</button>
-        <button type="button" aria-pressed={backdrop === 'light'} onClick={() => setBackdrop('light')}>밝은</button>
+    <>
+      <div className="task-compare" role="group" aria-label="비교">
+        <span className="hint task-compare-now">배경 · <span className="strong">{backdrop === 'light' ? '밝은' : '어두운'}</span></span>
+        <div className="seg" role="group" aria-label="배경">
+          <button type="button" aria-pressed={backdrop === 'dark'} onClick={() => setBackdrop('dark')}>어두운</button>
+          <button type="button" aria-pressed={backdrop === 'light'} onClick={() => setBackdrop('light')}>밝은</button>
+        </div>
+        <span className="hint">비교</span>
+        <div className="seg" role="group" aria-label="비교 방식">
+          <button type="button" aria-pressed={mode === 'wipe'} disabled={!available} onClick={() => pick('wipe')}>밀어 보기 · {mode === 'wipe' ? '켬' : '끔'}</button>
+          <button type="button" aria-pressed={mode === 'overlay'} disabled={!available} onClick={() => pick('overlay')}>겹쳐 보기 · {mode === 'overlay' ? '켬' : '끔'}</button>
+        </div>
+        <div className="seg">
+          <button type="button" aria-pressed={diff} disabled={mode === null} onClick={toggleDiff}>
+            {diffLabel ?? '다른 픽셀 보기'}<span aria-hidden={diffLabel === undefined}> · {diff ? '켬' : '끔'}</span>
+          </button>
+        </div>
+        <details className="compare-more" ref={menu} open={available && open} onToggle={(e) => setOpen(available && e.currentTarget.open)}>
+          <summary className={sideBySide ? 'btn btn-sm btn-primary' : 'btn btn-sm'}
+            aria-disabled={!available} onClick={(e) => { if (!available) e.preventDefault() }}>{sideBySide ? SIDE_BY_SIDE_LABELS[sideBySide] : '더 보기'}</summary>
+          <div className="stage-list-pop" role="group" aria-label="나란히 보기 방식">
+            {(['split', '1x'] as const).filter((id) => pixel || id === 'split').map((id) =>
+              <button key={id} type="button" aria-pressed={mode === id} onClick={() => pick(id)}>{SIDE_BY_SIDE_LABELS[id]}<span className="task-compare-selected" aria-hidden="true"> · 선택</span></button>)}
+          </div>
+        </details>
+        <OpacityControl label="투명도" visible={mode === 'overlay'} value={opacity} onChange={setOpacity} />
       </div>
-      {missing ? <span className="hint">{missing}</span> : (
-        <>
-          <span className="hint">비교</span>
-          <div className="seg" role="group" aria-label="비교 방식">
-            <button type="button" aria-pressed={mode === 'wipe'} onClick={() => pick('wipe')}>밀어 보기 · {onOff(mode === 'wipe')}</button>
-            <button type="button" aria-pressed={mode === 'overlay'} onClick={() => pick('overlay')}>겹쳐 보기 · {onOff(mode === 'overlay')}</button>
-          </div>
-          <div className="seg">
-            <button type="button" aria-pressed={diff} disabled={mode === null} onClick={toggleDiff}>다른 칸 보기 · {onOff(diff)}</button>
-          </div>
-          <details className="compare-more" ref={menu} open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
-            <summary className="btn btn-sm">더 보기{side ? ` · ${side} 켬` : ''}</summary>
-            <div className="stage-list-pop" role="group" aria-label="나란히 보기 방식">
-              <button type="button" aria-pressed={mode === 'split'} onClick={() => pick('split')}>나란히 · {onOff(mode === 'split')}</button>
-              {pixel ? <button type="button" aria-pressed={mode === '1x'} onClick={() => pick('1x')}>1배 나란히 · {onOff(mode === '1x')}</button> : null}
-            </div>
-          </details>
-        </>
-      )}
-      <OpacityControl visible={!missing && mode === 'overlay'} value={opacity} onChange={setOpacity} />
-    </div>
+      {line ? <p className="hint task-compare-line">{line}</p> : missing ? <p className="hint">{missing}</p> : null}
+    </>
   )
 }
 
@@ -118,7 +124,7 @@ export const useTaskDiff = useDiffCells
 
 /**
  * The picture of a task with its comparison: `after` is what the task will confirm, `before` what it is compared with.
- * Off (or nothing to compare), only `after` shows. `diff` (useTaskDiff) is marked while 「다른 칸 보기」 is on.
+ * Off (or nothing to compare), only `after` shows. `diff` (useTaskDiff) is marked while 「다른 픽셀 보기」 is on.
  */
 export function TaskPicture({ compare, before, after, beforeName, afterName, diff, marks = [] }: {
   compare: TaskCompare

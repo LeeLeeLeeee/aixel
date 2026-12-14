@@ -33,7 +33,6 @@ type Choice = { kind: 'template' | 'default' | 'library'; id: string }
 
 /** U1 (13): the usual way in, named for what it does; 「동작 직접 설계하기」 below is folded under it. */
 const PICK_TITLE = '기본 동작으로 만들기'
-const PICK_LINE = '몸에 맞는 기본 동작이나 내 동작을 골라 이 캐릭터에 짓습니다.'
 
 const RIG_REFRESH_ID = 'pick-rig-refresh'
 const TRY_RULE_LABELS: Record<string, string> = {
@@ -126,14 +125,6 @@ function valueWords(v: TemplateValue, n: number): string {
   return `${n}${v.unit}`
 }
 
-/** A value's whole range in the same words: 「다리 길이의 0.3–1.3배」, 「한 바퀴 0.3–2초」, 「0–60°」. */
-function rangeWords(v: TemplateValue): string {
-  if (v.unit === '다리 길이' || v.unit === '몸 높이') return `${v.unit}의 ${v.min}–${v.max}배`
-  if (v.unit === 'ms 한 바퀴') return `한 바퀴 ${seconds(v.min).replace('초', '')}–${seconds(v.max)}`
-  if (v.unit === 'ms 한 번') return `한 번 ${seconds(v.min).replace('초', '')}–${seconds(v.max)}`
-  return `${v.min}–${v.max}${v.unit}`
-}
-
 /** Which value a part of the preview pulls: a foot the 보폭, a hand the 팔 흔들기, the body's root part its 오르내림. */
 interface PickHandle { part: string; label: string; value: string; tip: boolean; x: number; y: number }
 
@@ -161,7 +152,6 @@ function previewHandles(fit: MannequinFit, model: PosedModel, ids: Set<string>):
   return out
 }
 
-const HANDLE_WORDS: Record<string, string> = { stride: '발은 보폭', swing: '손은 팔 흔들기', bob: '몸 가운데는 위아래로 오르내림', bounce: '몸 가운데는 위아래로 튀는 높이' }
 
 
 export function MotionPicker({ root, assetId, pick, motions, runs, onStage, onOpen, onOpenDoc, onChanged, onActiveBuild, onStarting, onDesign }: {
@@ -291,12 +281,12 @@ export function MotionPicker({ root, assetId, pick, motions, runs, onStage, onOp
     }
     const spread = (axis: 'x' | 'y'): number => Math.max(...points.map((p) => p[axis])) - Math.min(...points.map((p) => p[axis]))
     if (!points.length || Math.max(spread('x'), spread('y')) < 1) {
-      setGrabNote(`이 컷에서는 ${h.label}${wordJosa(h.label, '이', '가')} ${def.label}에 따라 움직이지 않습니다. 한 컷 앞이나 뒤에서 끌어 보세요.`)
+      setGrabNote(`컷 ${cut + 1} · ${def.label} 이동 없음 · 앞뒤 컷에서 다시 시도`)
       return
     }
     event.currentTarget.setPointerCapture(event.pointerId)
     grabbing.current = { handle: h, points }
-    setGrabNote(`${h.label}${wordJosa(h.label, '을', '를')} 끄는 중 · ${def.label}`)
+    setGrabNote(`${def.label} 조절 중`)
   }
   const drag = (event: React.PointerEvent<HTMLElement>): void => {
     const g = grabbing.current
@@ -310,7 +300,7 @@ export function MotionPicker({ root, assetId, pick, motions, runs, onStage, onOp
     const best = g.points.reduce((a, b) => (far(b) < far(a) ? b : a))
     setValue(template, def.id, best.value)
     const end = best.value === def.min || best.value === def.max
-    setGrabNote(end ? `${def.label}${wordJosa(def.label, '은', '는')} ${rangeWords(def)} 안에서 멈춥니다 · 끝에서 멈췄습니다` : `${g.handle.label}${wordJosa(g.handle.label, '을', '를')} 끄는 중 · ${def.label} ${valueWords(def, best.value)}`)
+    setGrabNote(`${def.label} ${valueWords(def, best.value)}${end ? ' · 범위 끝' : ''}`)
   }
   const letGo = (): void => {
     grabbing.current = null
@@ -381,13 +371,13 @@ export function MotionPicker({ root, assetId, pick, motions, runs, onStage, onOp
   const localStart = pressingAt ?? (started && (started.name === activePress?.name || !pick.jobs.some((entry) => entry.name === started.name)) ? started.at : null)
   const startTime = localStart === null ? progress?.startedAt : new Date(localStart).toISOString()
 
-  const none = '고른 동작이 없습니다.'
+  const none = '고른 동작 없음'
   const buildWhy = pick.why ?? card?.problem ?? (busy ? `${busy} 중입니다…` : !card ? none
-    : !name.trim() ? '만들 동작 이름을 적어 주세요.'
-      : job?.running ? '이 동작을 만드는 중입니다.'
-        : going ? '다른 동작을 만드는 중입니다. 끝난 뒤 눌러 주세요.' : runChoice.why)
+    : !name.trim() ? '동작 이름 필요'
+      : job?.running ? '이 동작 만드는 중'
+        : going ? '다른 동작 만드는 중 · 끝난 뒤 만들기' : runChoice.why)
   const tryWhy = card?.problem ?? (tryStart !== null ? tryingLine(Math.max(0, now - tryStart), lastTry) : busy ? `${busy} 중입니다…` : !card ? none
-    : !dirReady(direction?.dir ?? null) ? `${direction?.label ?? '이 방향'}의 부위를 확정하면 지어 볼 수 있습니다.` : null)
+    : !dirReady(direction?.dir ?? null) ? `${direction?.label ?? '이 방향'} · 부위 확정 필요` : null)
   // The same test as the 「이어서 만들기」 button beside each press.
   const canResume = (j: PickInfo['jobs'][number]): boolean => !j.running && (!!j.steps?.some((s) => s.state === 'waiting' || (s.state === 'stopped' && s.retry)) || j.later.some(dirReady))
   const startedNow = startedLine(started, pick.jobs, canResume)
@@ -423,7 +413,6 @@ export function MotionPicker({ root, assetId, pick, motions, runs, onStage, onOp
     return (
       <section className="motion-card motion-pick" aria-label={PICK_TITLE}>
         <h1>{PICK_TITLE}</h1>
-        <p className="hint">{PICK_LINE}</p>
         <p className="hint">{pick.why}</p>
         <ReadyList ready={pick.ready} onStage={onStage} />
       </section>
@@ -433,7 +422,7 @@ export function MotionPicker({ root, assetId, pick, motions, runs, onStage, onOp
     <section className="motion-card motion-pick" aria-label={PICK_TITLE}>
       <h1>{PICK_TITLE}</h1>
       <div className="pick-intro">
-        {pick.rigRefresh ? <RigRefreshNotice id={RIG_REFRESH_ID} step={pick.rigRefresh} onStage={onStage} onPose={posing ? () => onStage(pick.rigRefresh!) : undefined} /> : <p className="hint">{PICK_LINE}</p>}
+        {pick.rigRefresh ? <RigRefreshNotice id={RIG_REFRESH_ID} step={pick.rigRefresh} onStage={onStage} onPose={posing ? () => onStage(pick.rigRefresh!) : undefined} /> : null}
       </div>
       <div className="pick-layout">
         <div className="pick-cards" role="listbox" aria-label="고를 동작">
@@ -441,12 +430,11 @@ export function MotionPicker({ root, assetId, pick, motions, runs, onStage, onOp
           {groups.templates.map(cardButton)}
           {fits.length ? <p className="pick-group-title">내 동작 · 이 몸에 맞음</p> : null}
           {fits.map(cardButton)}
-          {pick.options.length === 0 ? <p className="hint">라이브러리에서 확정한 내 동작이 여기에 함께 나옵니다.</p> : null}
           {otherCount || missing.length ? (
             <details className="pick-others" open={othersOpen} onToggle={(event) => setOthersOpen(event.currentTarget.open)}>
-              <summary className="pick-group-title">더 보기 <span className="hint">{otherCount ? `다른 몸의 동작 ${otherCount}개${otherPicked ? ' · 고름' : ''}` : '동작을 옮기는 규칙'}</span></summary>
+              <summary className="pick-group-title">더 보기 <span className="hint">{otherCount ? `다른 몸의 동작 ${otherCount}개${otherPicked ? ' · 고름' : ''}` : '부위 맞춤'}</span></summary>
               {card && missing.length > 0 ? (
-                <p className="hint">이 몸에 없는 부위 {missing.length}개({missing.slice(0, 4).join(', ')}{missing.length > 4 ? ' 등' : ''})는 움직이지 않습니다. 맞는 부위 {card.parts.match}개만 움직입니다.</p>
+                <p className="hint">움직일 부위 {card.parts.match}개 · 빠진 부위 {missing.length}개({missing.slice(0, 4).join(', ')}{missing.length > 4 ? ' 등' : ''})</p>
               ) : null}
               {others.map(({ reason, cards: list }) => (
                 <div key={reason ?? 'transferable'} className="pick-other-group">
@@ -474,12 +462,12 @@ export function MotionPicker({ root, assetId, pick, motions, runs, onStage, onOp
             {tried ? (
               <figure className="pick-try">
                 {tried.image ? <img src={tried.image} alt={`${tried.label} 자세 그림 미리보기`} /> : <div className="pick-try-empty" />}
-                <figcaption>자세 그림 미리보기 · AI가 이 그림을 보고 새로 그립니다 · {tried.label}{tried.cleanedCells !== undefined && ` · 자동 정리 ${tried.cleanedCells}칸`}</figcaption>
+                <figcaption>AI에 보낼 자세 그림 · {tried.label}{tried.cleanedCells !== undefined && ` · 자동 정리 ${tried.cleanedCells}칸`}</figcaption>
               </figure>
             ) : (
               <figure className="pick-try">
                 <div className="pick-try-empty" />
-                {count > 0 && <figcaption>「이 컷만 지어 보기」를 누르면 여기에 나옵니다</figcaption>}
+                {count > 0 && <figcaption>자세 미리 보기 없음</figcaption>}
               </figure>
             )}
           </div>
@@ -504,15 +492,15 @@ export function MotionPicker({ root, assetId, pick, motions, runs, onStage, onOp
               </>
             ) : (
               <>
-                <span className="hint">이 몸에 맞는 동작이 아직 없습니다.</span>
+                <span className="hint">이 몸에 맞는 동작 없음</span>
                 <button type="button" className="btn btn-sm" onClick={onDesign}>동작 직접 설계하기</button>
               </>
             )}
           </div>
           <p className="hint pick-travel">{count ? `${doc?.loop === false ? '한 번' : '한 바퀴'} ${seconds(total)} · ${doc?.travel ? `컷마다 앞으로 ${travelCells}칸(몸 높이 ${doc.travel})` : '제자리'}` : ''}</p>
-          <p className="hint pick-grab">{grabNote ?? (handles.length ? `그림의 점을 끌어 바꿉니다: ${(card?.template?.values ?? []).filter((v) => handles.some((h) => h.value === v.id)).map((v) => HANDLE_WORDS[v.id]).join(', ')}.` : '')}</p>
+          <p className="hint pick-grab">{grabNote}</p>
           <div className="motion-actions">
-            <button type="button" className="btn btn-sm" disabled={tryWhy !== null} aria-describedby={pick.rigRefresh ? `pick-try-why ${RIG_REFRESH_ID}` : 'pick-try-why'} onClick={() => void act('컷 하나를 짓는', async () => {
+            <button type="button" className="btn btn-sm" disabled={tryWhy !== null} aria-describedby={pick.rigRefresh ? `pick-try-why ${RIG_REFRESH_ID}` : 'pick-try-why'} onClick={() => void act('한 컷을 만드는', async () => {
               const label = `${direction?.label ?? ''} 컷 ${cut + 1}`
               setPlaying(false)
               const at = Date.now()
@@ -525,12 +513,12 @@ export function MotionPicker({ root, assetId, pick, motions, runs, onStage, onOp
               } finally {
                 setTryStart(null)
               }
-            })}>이 컷만 지어 보기</button>
+            })}>이 컷만 만들기</button>
           </div>
           <p id="pick-try-why" className="hint why-slot pick-slot">{tryWhy ?? tried?.text ?? ''}</p>
-          <div className="pick-try-checks" aria-label={triedGroups.length ? '미리 짓기 검사' : undefined} tabIndex={triedGroups.length ? 0 : undefined}>
+          <div className="pick-try-checks" aria-label={triedGroups.length ? '미리 만든 컷 검사' : undefined} tabIndex={triedGroups.length ? 0 : undefined}>
             {triedGroups.length > 0 && <>
-              <p className="hint">이 검사는 짓기를 막지 않습니다. 값을 바꿔 다시 지어 보거나, 지은 뒤 편집기에서 고칩니다.</p>
+              <p className="hint">검사 알림</p>
               {triedGroups.map((group) => (
                 <details key={group.key}>
                   <summary>{TRY_RULE_LABELS[group.items[0]?.rule ?? ''] ?? group.label} · {group.items.length}건</summary>
@@ -543,7 +531,7 @@ export function MotionPicker({ root, assetId, pick, motions, runs, onStage, onOp
         <div className="pick-controls">
           {card?.template ? (
             <fieldset className="pick-values" disabled={busy !== null}>
-              <legend>고르는 값 · 그림의 점을 끌어도 바뀝니다</legend>
+              <legend>움직임 값</legend>
               {templateValues(card.template, weapon).map((v) => {
                 const now = (values[card.template!.id] ?? defaultValues(card.template!, weapon))[v.id] ?? v.value
                 const steps = valueSteps(v)
@@ -556,9 +544,7 @@ export function MotionPicker({ root, assetId, pick, motions, runs, onStage, onOp
               })}
               <button type="button" className="btn btn-sm" onClick={() => setValues({ ...values, [card.template!.id]: defaultValues(card.template!, weapon) })}>기본값으로</button>
             </fieldset>
-          ) : (
-            <p className="hint pick-values">{card?.choice.kind === 'default' ? '자세를 바꾸려면 「키 편집으로 열기」를 눌러 주세요.' : card ? `내 동작은 키가 곧 설계라 값으로 바꾸지 않습니다${card.doc.from && !followsValues(card.doc) ? '(키를 손으로 고쳐 값 조절을 껐습니다)' : ''}. 키를 고치려면 「키 편집으로 열기」를 눌러 주세요.` : ''}</p>
-          )}
+          ) : card?.doc.from && !followsValues(card.doc) ? <p className="hint pick-values">키를 손질한 동작</p> : null}
           {pick.held ? (
             <div className="pick-held">
               <div className="step-chips" role="group" aria-label="들고 있는 팔">
@@ -580,7 +566,7 @@ export function MotionPicker({ root, assetId, pick, motions, runs, onStage, onOp
           <RunChoiceFields pick={runChoice} />
           <label className="check-line"><input type="checkbox" checked={skipCutCleanup} disabled={busy !== null || !!job} onChange={(e) => setSkipCutCleanup(e.currentTarget.checked)} /> 자동 정리 안 함</label>
           <div className="motion-actions">
-            <button type="button" className="btn btn-primary motion-main-btn" disabled={buildWhy !== null} aria-describedby={pick.rigRefresh ? `pick-build-why ${RIG_REFRESH_ID}` : 'pick-build-why'} onClick={() => void startBuild('만들기를 시작하는', async (at) => {
+            <button type="button" className="btn btn-primary motion-main-btn" disabled={buildWhy !== null} aria-describedby={pick.rigRefresh ? `pick-build-why ${RIG_REFRESH_ID}` : 'pick-build-why'} onClick={() => void startBuild('동작 만들기를 시작하는', async (at) => {
               saveTool(runChoice.choice.tool)
               // 리뷰 4: a library motion is built from the 판 its card shows, not whatever is newest by then.
               const { id, kind } = card!.choice
@@ -594,12 +580,12 @@ export function MotionPicker({ root, assetId, pick, motions, runs, onStage, onOp
                 : `「${pressed}」${wordJosa(pressed, '을', '를')} 만들기 시작했습니다. ${PICK_BUILD_LINE}` })
               onChanged()
             })}>이 캐릭터에 만들기</button>
-            <button type="button" className="btn" disabled={busy !== null || !card} onClick={() => void act('키 편집기를 여는', async () => {
+            <button type="button" className="btn" disabled={busy !== null || !card} onClick={() => void act('동작 편집기를 여는', async () => {
               const { id: choiceId, kind } = card!.choice
               const id = kind === 'library' ? choiceId
                 : await window.aixelMotions.keyEdit({ root, assetId }, { ...card!.doc, name }, kind === 'default' ? choiceId : undefined)
               onOpenDoc(id)
-            })}>키 편집으로 열기</button>
+            })}>동작 편집기에서 열기</button>
           </div>
           <p id="pick-build-why" className={`hint${status === null && (startTime || (startedNow ? !startedNow.warn : buildWhy === null)) ? '' : ' hint-warn'} why-slot pick-slot`} role="status">{status ?? (startTime ? <WorkProgress phase={progress?.phase ? pickPhaseWords(progress.phase) : '동작 만들기 준비 중'} startedAt={startTime} /> : null) ?? startedNow?.text ?? buildWhy ?? (job ? '시작한 동작 · 남은 방향만 만들기'
             : unfinished ? `「${unfinished.name}」에 남은 방향은 아래 「이어서 만들기」에서 만듭니다. 이 단추는 새 동작 「${name}」${wordJosa(name, '을', '를')} 만듭니다.` : card ? '만들기 전' : null)}</p>
@@ -616,7 +602,7 @@ export function MotionPicker({ root, assetId, pick, motions, runs, onStage, onOp
                 step={j.steps?.find(({ stageId }) => stageId === j.stop?.stageId)}
                 canRetry={!j.stop.person && !j.running} /> : null}
               {j.running ? (
-                <button type="button" className="btn btn-sm" disabled={busy !== null} onClick={() => void act('만들기를 멈추는', async () => {
+                <button type="button" className="btn btn-sm" disabled={busy !== null} onClick={() => void act('동작 만들기를 멈추는', async () => {
                   await window.aixelMotions.stopPick({ root, assetId }, j.name)
                   onChanged()
                 })}>만들기 멈추기</button>
@@ -642,7 +628,7 @@ export function MotionPicker({ root, assetId, pick, motions, runs, onStage, onOp
                     {s.refused ? <span className="hint"> 이 방향 열기 → 컷 계획 고치기 또는 그래도 만들기</span> : null}
                   </li>
                 })}
-                {j.later.map((dir) => <li key={dir} className="hint">{DIRECTION_WORDS[dir]} · {dirReady(dir) ? '부위를 확정했습니다. 「이어서 만들기」로 이 방향을 더합니다' : '부위를 확정하면 이 방향 동작을 만들 수 있습니다'}</li>)}
+                {j.later.map((dir) => <li key={dir} className="hint">{DIRECTION_WORDS[dir]} · {dirReady(dir) ? '부위 확정 · 이어서 만들기' : '부위 확정 필요'}</li>)}
               </ul>
             </div>
           ))}

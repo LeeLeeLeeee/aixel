@@ -87,7 +87,7 @@ test('L11 불덩이 묶음의 생성 개수, 날아감 길과 사라짐의 판�
       await page.getByRole('radio', { name: '불덩이', exact: true }).click()
       await page.getByLabel('이름', { exact: true }).fill('불덩이 시험')
       await expect(page.getByLabel('만들어질 것')).toContainText('값 이펙트 3개와 묶음 1개')
-      await button(page, '묶음 만들기').click()
+      await button(page, '만들고 묶음 열기').click()
       const head = page.getByTestId('set-head')
       await expect(head).toContainText('1판')
       expect(await listAssetIds(lib)).toHaveLength(3)

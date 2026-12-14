@@ -54,7 +54,7 @@ test('리뷰 1: typing a color one key at a time never keeps a half-typed color,
     const value = page.getByLabel('색 값')
     await value.fill('')
     await value.pressSequentially('#123456')
-    await expect(page.getByRole('region', { name: '고른 색' })).toContainText('이미 팔레트에 있는 색입니다')
+    await expect(value).toHaveValue('#123456')
     expect(await swatches(page)).toEqual(['#010203', '#123456'])
     await expect(page.locator('button.pal-save')).toBeDisabled()
     await app.close()
@@ -75,7 +75,7 @@ test('리뷰 2: editing is closed while a save runs, so nothing typed then is lo
     await expect(page.getByLabel('색 값')).toBeDisabled()
     await expect(page.getByLabel('팔레트 이름')).toBeDisabled()
     await expect(page.getByRole('button', { name: '색 더하기' })).toBeDisabled()
-    await expect(page.locator('.pal-note')).toContainText('2판으로 저장했습니다')
+    await expect(page.locator('.sub:visible')).toContainText('2판 · 2색')
     await expect(page.getByLabel('색 값')).toBeEnabled()
     expect(await swatches(page)).toEqual(['#abcdef', '#123456'])
     await app.close()
@@ -89,8 +89,7 @@ test('리뷰 3: .gpl export with unsaved edits is refused with why, so the file 
   try {
     await page.getByRole('button', { name: '#010203' }).click()
     await page.getByLabel('색 값').fill('#abcdef')
-    await page.getByRole('button', { name: '.gpl 내보내기' }).click()
-    await expect(page.locator('.pal-note')).toContainText('먼저 저장해 주세요')
+    await expect(page.getByRole('button', { name: '.gpl 내보내기' })).toBeDisabled()
     expect(await app.evaluate(() => (globalThis as unknown as { paletteTest: { exports: number } }).paletteTest.exports)).toBe(0)
     await app.close()
   } finally {
@@ -102,7 +101,7 @@ test('리뷰 4: 「이 색을 쓰는 에셋」 counts assets that paint the colo
   const { app, page, temp } = await open()
   try {
     await page.getByRole('button', { name: '#010203' }).click()
-    await expect(page.getByRole('region', { name: '고른 색' })).toContainText('이 색을 쓰는 에셋 1개')
+    await expect(page.getByRole('region', { name: '고른 색' })).toContainText('쓰는 에셋 1개')
     await app.close()
   } finally {
     await rm(temp, { recursive: true, force: true })

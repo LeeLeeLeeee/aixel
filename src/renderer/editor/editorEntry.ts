@@ -9,11 +9,14 @@ import type { RigTool } from './useRigTools'
 
 export interface EditorStart {
   partId?: string
+  guideGroupId?: string
   tool?: RigTool | 'pencil'
   showHidden?: boolean
   frameId?: string
   issueCell?: RigMotionIssueCell
 }
+
+export type EditorStageReturn = { recutGuides: true }
 
 export type StageOrigin = {
   kind: 'stage'

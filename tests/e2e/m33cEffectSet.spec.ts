@@ -77,10 +77,10 @@ test('스킬 그림 묶음: 불덩이 이어 보기가 시전 → 날아감 → 
       const flightMiddle = async (): Promise<Buffer> => {
         const caption = page.getByTestId('fxs-caption')
         const next = preview.getByRole('button', { name: '컷 ▶', exact: true })
-        for (let i = 0; i < 200 && (await caption.textContent()) === '지금: 날아감'; i++) await next.click()
-        for (let i = 0; i < 200 && (await caption.textContent()) !== '지금: 날아감'; i++) await next.click()
+        for (let i = 0; i < 200 && (await caption.textContent()) === '날아감'; i++) await next.click()
+        for (let i = 0; i < 200 && (await caption.textContent()) !== '날아감'; i++) await next.click()
         const shots: Buffer[] = []
-        for (let i = 0; i < 200 && (await caption.textContent()) === '지금: 날아감'; i++) {
+        for (let i = 0; i < 200 && (await caption.textContent()) === '날아감'; i++) {
           shots.push(await page.getByTestId('effect-stage-canvas').screenshot())
           await next.click()
         }
@@ -92,12 +92,12 @@ test('스킬 그림 묶음: 불덩이 이어 보기가 시전 → 날아감 → 
       await preview.getByRole('button', { name: '컷 ▶', exact: true }).scrollIntoViewIfNeeded()
       const stagePlace = await box(page.getByTestId('effect-stage-canvas'))
       const seen: string[] = []
-      for (let i = 0; i < 80 && !seen.includes('지금: 맞음'); i++) {
+      for (let i = 0; i < 80 && !seen.includes('맞음'); i++) {
         const text = (await caption.textContent()) ?? ''
         if (text && seen.at(-1) !== text) seen.push(text)
         await preview.getByRole('button', { name: '컷 ▶', exact: true }).click()
       }
-      expect(seen.filter((t) => t !== '지금: 동작')).toEqual(['지금: 시전', '지금: 날아감', '지금: 맞음'])
+      expect(seen.filter((t) => t !== '동작')).toEqual(['시전', '날아감', '맞음'])
       expect(await box(page.getByTestId('effect-stage-canvas'))).toEqual(stagePlace)
 
       // 판 비교, then 올리기: the set's version changes only now, and 되돌리기 takes it back.
@@ -105,11 +105,13 @@ test('스킬 그림 묶음: 불덩이 이어 보기가 시전 → 날아감 → 
       await expect(preview.getByRole('heading', { name: '날아감 · 1판과 2판 비교' })).toBeVisible()
       await travel.getByRole('button', { name: '2판으로 올리기', exact: true }).click()
       await expect(travel.getByText('값 · 2판')).toBeVisible()
-      await expect(head).toContainText('저장 안 한 고친 것 있음')
+      const save = page.getByRole('button', { name: '판으로 저장', exact: true })
+      await expect(save).toBeEnabled()
       await page.getByRole('button', { name: '되돌리기', exact: true }).click()
       await expect(travel.getByText('새 2판 있음')).toBeVisible()
+      await expect(save).toBeDisabled()
       await page.getByRole('button', { name: '다시 하기', exact: true }).click()
-      await page.getByRole('button', { name: '판으로 저장', exact: true }).click()
+      await save.click()
       await expect(head).toHaveText('스킬 그림 묶음 · 2판 · 템플릿 「불덩이」에서 시작')
 
       // 날아감 길: 저장한 경로를 고르면 그 이름이 적히고, 「곧게로 되돌리기」로 돌아간다.

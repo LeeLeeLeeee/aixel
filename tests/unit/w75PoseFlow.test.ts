@@ -7,15 +7,14 @@ import { StageSettingsProvider } from '../../src/renderer/common/StageSettings'
 import { recheckAfterAccept } from '../../src/renderer/stage/useStageChecks'
 import { partRunMarks } from '../../src/renderer/stage/Picture'
 import { runLockWhy, taskActionWords } from '../../src/renderer/stage/words'
-import { poseSteps } from '../../src/renderer/stage/tasks/PoseFirst'
-import { PoseParts, posePartList, redrawHint } from '../../src/renderer/stage/tasks/PoseParts'
+import { PoseParts } from '../../src/renderer/stage/tasks/PoseParts'
 import { PoseLayers, poseBlockText, PoseTask, type PoseStages } from '../../src/renderer/stage/tasks/PoseTask'
 import type { CharacterTasksView, CharacterTaskView, PoseTaskView } from '../../src/shared/characterTasks'
 import type { RunView } from '../../src/shared/runs'
 import type { TaskCompare } from '../../src/renderer/stage/tasks/TaskCompare'
 import { compareRig } from '../../src/core/aiDraft'
 
-// W75 poseflow: 자세 확인 흐름 — 가려진 칸 다시 받기와 경계 고치기 권하기, 받은 뒤 다시 검사, 모형 맞추기 결과 받는 길,
+// W75 poseflow: 자세 확인 흐름 — 가려진 픽셀 다시 받기와 경계 고치기 권하기, 받은 뒤 다시 검사, 모형 맞추기 결과 받는 길,
 // 결과를 기다릴 때 잠긴 까닭, 부위 색 층, AI가 바꾼 칸 표시와 「리그」라는 말.
 
 const shown = (element: ReactElement): string => renderToStaticMarkup(element).replaceAll('<!-- -->', '')
@@ -58,20 +57,14 @@ beforeEach(() => {
 })
 afterEach(() => vi.unstubAllGlobals())
 
-describe('W75real-09 가려진 칸 다시 받기', () => {
-  it('단추 이름이 하는 일(가려진 칸만 다시 받기)을 말한다', () => {
+describe('W75real-09 가려진 픽셀 다시 받기', () => {
+  it('단추 이름이 하는 일(가려진 픽셀만 다시 받기)을 말한다', () => {
     const html = partsCard('torso')
-    expect(html).toContain('>가려진 칸 다시 받기…</button>')
+    expect(html).toContain('>가려진 픽셀 다시 받기…</button>')
     expect(html).not.toContain('이 부위만 다시 받기')
-    expect(poseSteps('parts', 'Codex').find(({ name }) => name === '부위 나누기')?.who).toContain('「가려진 칸 다시 받기」')
   })
 
-  it('보이는 칸이 없는 부위는 경계 고치기를 먼저 권하고 그 단추를 앞세운다', () => {
-    const [torso, leg] = posePartList(parts, rig)
-    expect(redrawHint(leg).warn).toBe(true)
-    expect(redrawHint(leg).text).toContain('먼저 「편집기로 · 부위 경계 고치기」')
-    expect(redrawHint(torso).warn).toBe(false)
-    expect(redrawHint(torso).text).toContain('「편집기로 · 부위 경계 고치기」')
+  it('보이는 픽셀이 없는 부위는 경계 고치기 단추를 앞세운다', () => {
     expect(partsCard('leg')).toContain('class="btn btn-primary">편집기로 · 부위 경계 고치기</button>')
     expect(partsCard('torso')).toContain('class="btn">편집기로 · 부위 경계 고치기</button>')
   })
@@ -93,7 +86,7 @@ describe('W75real-10 결과를 받은 뒤 다시 검사', () => {
     expect(words.recheck).toBe(true)
     expect(words.text).toContain('「다시 검사」')
     expect(words.text).not.toContain('편집기에서 관절·부위 고치기')
-    const broken = stage('06-parts', { draft: draft('n'), checks: { checks: [row({ id: 'recompose', text: '손질 그림과 다른 칸을 고쳐 주세요.' })] } } as unknown as Partial<StageView>)
+    const broken = stage('06-parts', { draft: draft('n'), checks: { checks: [row({ id: 'recompose', text: '손질 그림과 다른 픽셀을 고쳐 주세요.' })] } } as unknown as Partial<StageView>)
     expect(poseBlockText({ parts: broken }, '06-parts')).toMatchObject({ recheck: false })
     expect(poseBlockText({ parts: broken }, '06-parts').text).toContain('편집기에서 관절·부위 고치기')
   })
@@ -188,9 +181,9 @@ describe('poseflow 리뷰 — 자세 확인의 단추', () => {
     expect(free.slice(free.indexOf('aria-label="모형"'))).not.toContain('결과를 받거나 버린 뒤')
   })
 
-  it('「다시 검사」는 확정 단추 뒤에 있어, 검사가 끝나 사라져도 확정 단추가 움직이지 않는다', () => {
+  it('「다시 검사」는 확정 앞쪽 주 작업 자리에 있다', () => {
     const html = screen([touch, model, joints, stale], task({ confirmHash: null }), null, true)
     expect(html).toContain('>다시 검사</button>')
-    expect(html.indexOf('>자세 확인 확정</button>')).toBeLessThan(html.indexOf('>다시 검사</button>'))
+    expect(html.indexOf('>다시 검사</button>')).toBeLessThan(html.indexOf('>자세 확인 확정</button>'))
   })
 })
