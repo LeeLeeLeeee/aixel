@@ -117,6 +117,7 @@ function TaskView(p: TaskScreenProps & { task: CharacterTaskView; frame: React.R
   const [failed, setFailed] = useState<string | null>(null)
   const [restoreAsked, setRestoreAsked] = useState(false)
   const [busy, setBusy] = useState(false)
+  const taskBusy = busy || p.refreshing
   const [recordPicture, setRecordPicture] = useState<{ label: string; src: string | null } | null>(null)
   const todos = useCharacterTodos({ root, assetId, current: task.stageIds, runs })
   // 자세 확인 shows its one picture with the views first; its comparison with the 손질 그림 is turned on by hand.
@@ -250,7 +251,7 @@ function TaskView(p: TaskScreenProps & { task: CharacterTaskView; frame: React.R
       <div className="app task-screen" data-method={view.graph.method} data-stage={p.stageId}>
         {frame}
         <DesignTask root={root} assetId={assetId} stage={representative} task={task} runs={runs} setMessage={setMessage}
-          setFailed={setFailed} reload={p.reload} busy={busy} setBusy={setBusy} head={head} action={action} records={records} side={side} />
+          setFailed={setFailed} reload={p.reload} busy={taskBusy} setBusy={setBusy} head={head} action={action} records={records} side={side} />
       </div>
     )
   }
@@ -259,7 +260,7 @@ function TaskView(p: TaskScreenProps & { task: CharacterTaskView; frame: React.R
       <div className="app task-screen" data-method={view.graph.method} data-stage={p.stageId}>
         {frame}
         <PixelTask root={root} assetId={assetId} method={view.graph.method} task={task} view={view} run={run} compare={compare}
-          checkMarks={checks.marks} busy={busy} setBusy={setBusy} setMessage={setMessage} setFailed={setFailed} reload={p.reload}
+          checkMarks={checks.marks} busy={taskBusy} setBusy={setBusy} setMessage={setMessage} setFailed={setFailed} reload={p.reload}
           // W74 wfix-d (W4-05): like 자세 확인, the editor goes back to this task screen and names it.
           onEditor={(stageId, method) => p.onEditor(stageId, method, undefined, undefined, true)} onClassic={p.onClassic}
           head={head} checks={checks.node} records={records} side={side} action={action} />
@@ -271,7 +272,7 @@ function TaskView(p: TaskScreenProps & { task: CharacterTaskView; frame: React.R
       <div className="app task-screen" data-method={view.graph.method} data-stage={p.stageId}>
         {frame}
         <PoseTask root={root} assetId={assetId} method={view.graph.method} task={task} view={view} run={run} compare={compare}
-          checkMarks={checks.marks} busy={busy || p.refreshing} setBusy={setBusy} setMessage={setMessage} setFailed={setFailed} reload={p.reload}
+          checkMarks={checks.marks} busy={taskBusy} setBusy={setBusy} setMessage={setMessage} setFailed={setFailed} reload={p.reload}
           onEditor={(stageId, method, note, start) => p.onEditor(stageId, method, note, start, true)} onClassic={p.onClassic}
           onOpenBody={p.onOpenBody}
           head={head} checks={checks.node} records={records} side={side} action={action} />

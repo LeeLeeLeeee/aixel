@@ -1,8 +1,34 @@
+import { expect, type ElectronApplication } from '@playwright/test'
 import { constants } from 'node:fs'
 import { cp, lstat, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { createLibrary, libraryPaths, openLibrary } from '../../src/core/library'
+
+/** Hold the next IPC reply until the test has checked the UI during the read. */
+export async function pauseIpc(app: ElectronApplication, channel: string, { before = false, error }: { before?: boolean; error?: string } = {}) {
+  const release = `test:resume:${channel}`
+  await app.evaluate(({ ipcMain }, { channel, release, before, error }) => {
+    const handlers = (ipcMain as unknown as { _invokeHandlers: Map<string, (...args: unknown[]) => unknown> })._invokeHandlers
+    const original = handlers.get(channel)
+    if (!original) throw new Error(`Missing IPC handler: ${channel}`)
+    const hold = () => new Promise<void>((resolve) => ipcMain.once(release, () => resolve()))
+    ipcMain.removeHandler(channel)
+    ipcMain.handle(channel, async (...args) => {
+      ipcMain.removeHandler(channel)
+      ipcMain.handle(channel, original)
+      if (before) await hold()
+      const reply = await original(...args)
+      if (!before) await hold()
+      if (error) throw new Error(error)
+      return reply
+    })
+  }, { channel, release, before, error })
+  return {
+    wait: () => expect.poll(() => app.evaluate(({ ipcMain }, event) => ipcMain.listenerCount(event), release)).toBe(1),
+    resume: () => app.evaluate(({ ipcMain }, event) => { ipcMain.emit(event) }, release)
+  }
+}
 
 /** Pass the onboarding library as `source` to exercise a private copy. */
 export async function prepareTaskFixture(name: string, source?: string) {

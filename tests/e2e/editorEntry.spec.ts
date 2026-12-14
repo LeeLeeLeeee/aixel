@@ -1,4 +1,4 @@
-import { _electron as electron, expect, test, type ElectronApplication } from '@playwright/test'
+import { _electron as electron, expect, test } from '@playwright/test'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -19,6 +19,7 @@ import { CHARACTER_TASK_IPC } from '../../src/shared/characterTasks'
 import { MOTIONS_IPC, type MotionView, type RigMotionIssueCell } from '../../src/shared/motions'
 import { RIG_STAGES } from '../../src/shared/rig'
 import { openTaskMotion, toTaskScreen } from './stageScreen'
+import { pauseIpc } from './taskFixture'
 import { colorsOf } from '../fixtures/rigCharacter'
 import { holdMotion } from './editorMotionFixture'
 
@@ -155,30 +156,6 @@ test('R03 · 자세 확인의 부위 단축 단추와 편집기 왕복', async (
   }
 })
 
-async function pauseIpc(app: ElectronApplication, channel: string, { before = false, fail = false } = {}) {
-  const release = `editor-entry:resume:${channel}`
-  await app.evaluate(({ ipcMain }, { channel, release, before, fail }) => {
-    const handlers = (ipcMain as unknown as { _invokeHandlers: Map<string, (...args: unknown[]) => unknown> })._invokeHandlers
-    const original = handlers.get(channel)
-    if (!original) throw new Error(`Missing IPC handler: ${channel}`)
-    const hold = () => new Promise<void>((resolve) => ipcMain.once(release, () => resolve()))
-    ipcMain.removeHandler(channel)
-    ipcMain.handle(channel, async (...args) => {
-      ipcMain.removeHandler(channel)
-      ipcMain.handle(channel, original)
-      if (before) await hold()
-      const reply = await original(...args)
-      if (!before) await hold()
-      if (fail) throw new Error('동작 읽기 시험 오류')
-      return reply
-    })
-  }, { channel, release, before, fail })
-  return {
-    wait: () => expect.poll(() => app.evaluate(({ ipcMain }, event) => ipcMain.listenerCount(event), release)).toBe(1),
-    resume: () => app.evaluate(({ ipcMain }, event) => { ipcMain.emit(event) }, release)
-  }
-}
-
 test('동작 컷을 저장하고 복귀하면 컷·비교선을 유지하고 최신 그림을 보여 준다', async () => {
   test.skip(!pythonPath, 'AIXEL_TEST_PYTHON: the two cuts are built by the hold script')
   test.setTimeout(90_000)
@@ -217,7 +194,7 @@ test('동작 컷을 저장하고 복귀하면 컷·비교선을 유지하고 최
       const saved = (await openMotion(target)).frames
       expect(saved.map(({ id }) => id)).toEqual([second.id, first.id])
 
-      const failed = await pauseIpc(app, MOTIONS_IPC.open, { fail: true })
+      const failed = await pauseIpc(app, MOTIONS_IPC.open, { error: '동작 읽기 시험 오류' })
       await back.click()
       await failed.wait()
       await expect(preview).toBeHidden()
