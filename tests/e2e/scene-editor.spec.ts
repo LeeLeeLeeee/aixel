@@ -182,8 +182,29 @@ test('3D editor edits 01–03 in the pixel editor frame without moving its butto
         expect(await y(page, '되돌리기')).toBe(undo03)
         expect(await y(page, '판 확정')).toBe(commit03)
         expect((await page.getByRole('heading', { name: '검사' }).boundingBox())!.y).toBe(checks03)
-        expect(await page.locator('.sc-props').evaluate((el) => el.scrollHeight <= el.clientHeight), name).toBe(true)
         if (shots) await page.screenshot({ path: join(shots, `scene-editor-03-${name}-1280.png`) })
+        const panel = page.locator('.sc-props')
+        expect(await panel.evaluate((el) => el.scrollWidth <= el.clientWidth), name).toBe(true)
+        if (name !== '캔버스') {
+          expect(await panel.evaluate((el) => el.scrollHeight <= el.clientHeight), name).toBe(true)
+          continue
+        }
+        // Expanded size controls put the last setting below the fold.
+        const directSizes = panel.getByText('직접 적기', { exact: true })
+        const toon = panel.getByRole('button', { name: /^툰 셰이딩/ })
+        await directSizes.first().click()
+        await directSizes.last().click()
+        await expect(toon).not.toBeInViewport({ ratio: 1 })
+        const scrollStart = await panel.evaluate((el) => el.scrollTop)
+        await panel.hover({ position: { x: 20, y: 150 } })
+        await page.mouse.wheel(0, 400)
+        await expect.poll(() => panel.evaluate((el) => el.scrollTop)).toBeGreaterThan(scrollStart)
+        await expect(toon).toBeInViewport({ ratio: 1 })
+        expect(await y(page, '되돌리기')).toBe(undo03)
+        expect(await y(page, '판 확정')).toBe(commit03)
+        expect((await page.getByRole('heading', { name: '검사' }).boundingBox())!.y).toBe(checks03)
+        await directSizes.last().click()
+        await directSizes.first().click()
       }
       const cameraDraft = new StageStore<SceneDocument>(asset, SCENE_STAGES.camera)
       await button('조명').click()

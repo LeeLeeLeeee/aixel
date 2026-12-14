@@ -656,7 +656,7 @@ function MotionDetail({
   // A character with 자세 확인 fixes its 관절 and 부위 there (W74 B6p).
   const posing = usePoseTask(root, assetId)
   const [view, setView] = useState<MotionView | null>(null)
-  const [read, setRead] = useState<{ phase: 'loading' | 'ready' } | { phase: 'failed'; error: string }>({ phase: 'loading' })
+  const [read, setRead] = useState<{ phase: 'loading' } | { phase: 'ready'; conflictFocus?: TodoFocus } | { phase: 'failed'; error: string }>({ phase: 'loading' })
   const [readRevision, setReadRevision] = useState(0)
   const reload = (): void => setReadRevision((value) => value + 1)
   const [plan, setPlan] = useState<MotionPlan | null>(null)
@@ -703,6 +703,8 @@ function MotionDetail({
   useEffect(() => {
     if (read.phase !== 'ready' || !todoFocus || !detail.current || handledTodo.current === todoFocus) return
     const { kind } = todoFocus
+    // A conflict request rereads the motion and hides the old detail while it loads.
+    if (kind === 'conflict' && read.conflictFocus !== todoFocus) return
     const key = kind === 'conflict' ? `conflict:${todoFocus.cutId}` : kind === 'shape' ? `shape:${todoFocus.key}`
       : kind === 'plan' && todoFocus.cut ? `plan:${todoFocus.cut}` : kind
     const anchors = Array.from(detail.current.querySelectorAll<HTMLElement>('[data-todo]'))
@@ -719,7 +721,7 @@ function MotionDetail({
     }
     node.focus({ preventScroll: true })
     node.scrollIntoView({ block: 'nearest' })
-  }, [todoFocus, view, read.phase])
+  }, [todoFocus, view, read])
   const conflictFocus = todoFocus?.kind === 'conflict' ? todoFocus : undefined
   const stageRunState = `${run ? `${run.runId}:${run.state}:${run.decision}` : ''}|${noteRun ? `${noteRun.runId}:${noteRun.state}` : ''}|${recheck ? `${recheck.runId}:${recheck.state}` : ''}`
   // Activity tears down layout effects when it hides the detail. On return, lock the previous view before paint.
@@ -729,7 +731,7 @@ function MotionDetail({
     void window.aixelMotions.open({ root, assetId, stageId }).then((value) => {
       if (!live) return
       setView(value)
-      setRead({ phase: 'ready' })
+      setRead({ phase: 'ready', conflictFocus })
     }, (error: unknown) => { if (live) setRead({ phase: 'failed', error: messageOf(error) }) })
     return () => { live = false }
   }, [root, assetId, stageId, focus, stageRunState, conflictFocus, readRevision])
