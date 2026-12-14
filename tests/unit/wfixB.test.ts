@@ -142,6 +142,20 @@ describe('리뷰 2. 다른 단계의 확정은 실패를 지우지 않는다', (
   })
 })
 
+// W74 fix9 리뷰 4: a canceled run is no failure; confirming the task afterwards clears it, also when 픽셀 손질 used the
+// 픽셀 and 정리 versions it had (only 손질 got a new version).
+describe('fix9 리뷰 4. 취소한 실행은 일을 확정하면 지운다', () => {
+  const pixel = task('pixel', ['02-pixel', '03-clean', '04-touch'])
+  const canceled = run({ target: { root: '/lib', assetId: 'a1', stageId: '02-pixel' }, state: 'canceled' })
+  it('픽셀 실행을 취소한 뒤 손질만 새 판이 되어도 지운다', () => {
+    const stages = [stage('02-pixel'), stage('03-clean'), stage('04-touch', { versions: [version(1, { committedAt: '2026-12-14T00:05:00Z' })] })]
+    expect(taskStopped(pixel, stages, [canceled])).toBeNull()
+  })
+  it('그 뒤 아무 판도 없으면 취소가 남는다', () => {
+    expect(taskStopped(pixel, [stage('02-pixel'), stage('03-clean'), stage('04-touch')], [canceled])?.runId).toBe('r1')
+  })
+})
+
 describe('리뷰 3. 막힌 작업본의 검사가 예전 확정 판의 검사보다 먼저', () => {
   const pixel = task('pixel', ['02-pixel', '03-clean', '04-touch'])
   const versionChecks: StageView['checks'] = { ...checks!, subject: { kind: 'version', version: 1 } }
