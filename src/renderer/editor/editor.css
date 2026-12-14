@@ -6,6 +6,42 @@
 .ed-open-note {
   padding: 24px;
 }
+/* W77 Z4: the original error under a failed open, folded. */
+.ed-open-detail {
+  margin: -12px 24px 0;
+  font-size: 12px;
+}
+.ed-open-detail summary,
+.ed-msg-detail summary {
+  min-height: 36px;
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+}
+.ed-open-detail pre,
+.ed-msg-detail pre {
+  max-height: 240px;
+  overflow: auto;
+  margin: 0;
+  padding: 8px;
+  border: 1px solid #404040;
+  background: #0a0a0a;
+  white-space: pre-wrap;
+  user-select: text;
+}
+/* In the 28px status bar the summary reaches over the bar like 되돌리기, and the opened text floats above it. */
+.ed-msg-detail {
+  position: relative;
+  z-index: 31;
+  flex: none;
+  margin: -5px 0 -3px;
+}
+.ed-msg-detail pre {
+  position: absolute;
+  right: 0;
+  bottom: 100%;
+  width: min(560px, 60vw);
+}
 .nowrap {
   white-space: nowrap;
 }

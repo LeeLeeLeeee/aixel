@@ -156,13 +156,13 @@ test('M19b: 검사 켜고 끄기 화면', async () => {
       await expect(clusters).toBeChecked()
       await clusters.click()
       await expect(clusters).not.toBeChecked()
-      await expect(page.locator('.ed-msg')).toHaveText('색 덩어리를 껐습니다')
+      await expect(page.locator('.ed-msg')).toHaveText('색 덩어리 끔')
       await expect(drawer.locator('.ed-check-label', { hasText: '색 덩어리' })).toHaveCount(0)
       await expect(drawer.locator('.ed-check-off')).toContainText('꺼 둔 검사 1개 · 색 덩어리')
       await shot(page, 'editor-check-off')
       await page.keyboard.press('Escape')
       await page.locator('.ed-status').getByRole('button', { name: '되돌리기' }).click()
-      await expect(page.locator('.ed-msg')).toHaveText('색 덩어리를 다시 켰습니다')
+      await expect(page.locator('.ed-msg')).toHaveText('색 덩어리 다시 켬')
       await expect(drawer.locator('.ed-check-label', { hasText: '색 덩어리' })).toBeVisible()
       await expect(drawer.locator('.ed-check-off')).toHaveCount(0)
       await openSettings.click()
@@ -176,7 +176,7 @@ test('M19b: 검사 켜고 끄기 화면', async () => {
       // Off again, to confirm v2 with it off.
       await clusters.click()
       await expect(clusters).not.toBeChecked()
-      await expect(page.locator('.ed-msg')).toHaveText('색 덩어리를 껐습니다')
+      await expect(page.locator('.ed-msg')).toHaveText('색 덩어리 끔')
       await page.getByRole('button', { name: '단계 화면으로' }).first().click()
 
       // 3 (second half). The confirm line names what this version records; the version list shows it after.

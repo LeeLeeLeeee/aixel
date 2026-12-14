@@ -90,7 +90,7 @@ test('컷 2에서 받은 밑바탕은 컷 2에서만 보이고 따라 칠할 수
     await button('편집기에서 따라 칠하기').click()
     await expect(page.getByRole('button', { name: /^타임라인/ })).toHaveAttribute('aria-expanded', 'true') // 2판 2-8: opens with the timeline out
     await expect(preview(2)).toBeVisible()
-    const highlight = page.getByText('밑바탕과 다른 칸 1개', { exact: true })
+    const highlight = page.getByText('밑바탕과 다른 픽셀 1개', { exact: true })
     await expect(highlight).toBeVisible()
     const shots = process.env.AIXEL_E2E_SHOTS
     if (shots) await page.screenshot({ path: join(shots, 'reopened-cut2.png'), scale: 'css' })
@@ -112,13 +112,13 @@ test('컷 2에서 받은 밑바탕은 컷 2에서만 보이고 따라 칠할 수
     await expect(preview(1)).toBeVisible()
     await expect(highlight).toHaveCount(0)
     await expect(page.getByRole('button', { name: /^위 그림 옅게/ })).toBeDisabled()
-    await expect(page.getByText('컷 2의 밑바탕입니다', { exact: true })).toBeVisible()
+    await expect(page.getByText('컷 2 밑바탕', { exact: true })).toBeVisible()
     if (shots) await page.screenshot({ path: join(shots, 'other-cut1.png'), scale: 'css' })
     await button('연필').click()
     await button(RED).click()
     await page.keyboard.press('u')
     await page.mouse.click(...await at(4, 8))
-    await expect(page.locator('.ed-msg')).toContainText('컷 2의 밑바탕입니다')
+    await expect(page.locator('.ed-msg')).toContainText('컷 2 밑바탕')
     await expect(button('밑바탕 색 (U)')).toHaveAttribute('aria-pressed', 'true')
 
     await button('다음 컷 보기').click()
@@ -188,7 +188,7 @@ test('AI 결과를 밑바탕으로 받고 U 또는 단추로 따라 칠하기를
     expect(draft.document.layers.filter((layer) => layer.kind === 'reference').map((layer) => layer.name)).toEqual([expect.stringContaining('칠한 곳만 다시')])
 
     await next.getByRole('button', { name: '편집기에서 따라 칠하기' }).click()
-    const highlight = page.getByText('밑바탕과 다른 칸 1개', { exact: true })
+    const highlight = page.getByText('밑바탕과 다른 픽셀 1개', { exact: true })
     await expect(highlight).toBeVisible()
     await expect(page.getByText('켜고 따라 칠하기', { exact: true })).toBeVisible()
     const underlayView = page.getByRole('button', { name: /^위 그림 옅게/ })
@@ -256,7 +256,7 @@ test('AI 결과를 밑바탕으로 받고 U 또는 단추로 따라 칠하기를
       await expect(eyes.nth(i)).toHaveAttribute('aria-pressed', 'false')
     }
     await page.keyboard.press('u')
-    await expect(page.locator('.ed-msg')).toContainText('밑바탕이 없습니다')
+    await expect(page.locator('.ed-msg')).toContainText('밑바탕 없음')
     await page.keyboard.press('u')
     for (let i = 0; i < 2; i++) {
       await eyes.nth(i).click()
@@ -341,7 +341,7 @@ test('AI 결과를 밑바탕으로 받고 U 또는 단추로 따라 칠하기를
     await scope.selectOption('reason')
     await expect(dialog.getByText(/범위: 그림 전체/)).toBeVisible()
     await scope.selectOption('painted')
-    await expect(dialog.getByText(/고른 곳 4칸 · 지금 컷 · 몸 레이어/)).toBeVisible()
+    await expect(dialog.getByText(/고른 곳 4픽셀 · 지금 컷 · 몸 레이어/)).toBeVisible()
     await dialog.getByLabel('고칠 이유').fill('고른 헬멧 칸 하나를 붉게')
     await dialog.getByRole('button', { name: '다시 요청' }).click()
     await expect(dialog).toHaveCount(0)

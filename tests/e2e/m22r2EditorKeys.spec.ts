@@ -50,7 +50,7 @@ test('팝업이 Delete를 먼저 받고, 재생을 멈춘 Delete는 떼기 전�
       const play = page.locator('.ed-bar').getByRole('button', { name: '재생', exact: true })
       const cut = page.locator('.ed-cut-chip')
       const palette = page.getByLabel('마우스 옆 팔레트', { exact: true })
-      const stopped = page.getByText('재생을 멈췄습니다. 고치던 컷에서 다시 눌러 주세요', { exact: true })
+      const stopped = page.getByText('재생 멈춤 · 다시 눌러 고치기', { exact: true })
       await play.click()
       await expect(cut).toContainText('재생 중')
       await page.keyboard.down('p')

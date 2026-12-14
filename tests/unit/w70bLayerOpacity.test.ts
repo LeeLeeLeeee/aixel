@@ -71,12 +71,12 @@ describe('W70b 레이어 투명도: the layer list', () => {
     expect(markup).toContain('보임 45%')
     expect(markup).toContain('보임 40% · 고치는 중')
     expect(markup).toContain('aria-label="보기 불투명도"')
-    expect(markup).toContain('보기만 옅게 · 결과 그림은 그대로 · 칠하는 동안은 칠하는 칸만 진하게')
+    expect(markup).toContain('보기만 옅게 · 결과 그림은 그대로 · 칠하는 동안은 칠하는 픽셀만 진하게')
   })
 
   it('says how 가려진 곳 보기 meets the values when it is on', () => {
     expect(panel({})).not.toContain('¼')
-    expect(panel({}, true)).toContain('가려진 곳 보기는 고른 레이어 위를 각자 값의 ¼로')
+    expect(panel({}, true)).toContain('가려진 곳 보기 · 위 레이어는 각자 값의 ¼')
   })
 
   it('says the layer values wait while 위 그림 옅게 fades the whole work', () => {

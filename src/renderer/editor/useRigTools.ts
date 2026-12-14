@@ -58,20 +58,20 @@ export function useRigTools({ view, zoom, flip, act, setNote, initialPartId, ini
       // W70b 부위 범위 보기: on a cell where parts lie over each other, pressing again picks the next one down.
       const stack = partsAt(rig, cell.y * view.width + cell.x)
       const picked = nextPartAt(stack, partId)
-      if (!picked) return setNote({ text: '이 칸은 어느 부위에도 없습니다', refused: false })
+      if (!picked) return setNote({ text: '부위 없는 픽셀', refused: false })
       setPartId(picked.id)
       return setNote({ text: `${picked.name} 고름`, refused: false })
     }
     if (tool === 'anchor' || tool === 'pivot') {
       if (kind !== 'down') return
-      if (!part) return setNote({ text: '옮길 부위를 먼저 고르세요', refused: true })
+      if (!part) return setNote({ text: '부위 고르기 먼저', refused: true })
       const before = part[tool]
       if (before.x === cell.x && before.y === cell.y) return
       if (joined(part)) {
         if (tool === 'anchor') return act({ type: 'rigPoint', partId: part.id, which: 'both', before, after: cell })
         // The 도는 점 tool on a joined point splits it: the pivot gets its own cell and handle.
         splitPivot(part.id)
-        setNote({ text: `${part.name}의 도는 점을 나눠 옮겼습니다 · 「도는 점 합치기」로 다시 붙는 점에 합칩니다`, refused: false })
+        setNote({ text: `${part.name} 도는 점 나눔 · 되돌리려면 「도는 점 합치기」`, refused: false })
       }
       return act({ type: 'rigPoint', partId: part.id, which: tool, before, after: cell })
     }
@@ -79,15 +79,15 @@ export function useRigTools({ view, zoom, flip, act, setNote, initialPartId, ini
       if (kind === 'down') moving.current = new Map()
       if (owner && part && owner !== part.id) moving.current.set(`${cell.x},${cell.y}`, cell)
       if (kind !== 'up') return
-      if (!part) return setNote({ text: '칸을 받을 부위를 먼저 고르세요', refused: true })
+      if (!part) return setNote({ text: '받을 부위 고르기 먼저', refused: true })
       const cells = [...moving.current.values()].map((c) => ({ x: c.x, y: c.y, from: rig.owners[c.y * view.width + c.x] ?? '' })).filter((c) => c.from)
       moving.current = new Map()
-      if (cells.length === 0) return setNote({ text: '옮길 칸이 없습니다. 다른 부위의 칸을 끌어 주세요', refused: false })
+      if (cells.length === 0) return setNote({ text: '옮길 픽셀 없음 · 다른 부위의 픽셀 끌기', refused: false })
       return act({ type: 'rigMoveCells', to: part.id, cells })
     }
     if (kind === 'down') {
       const index = jointIndexAt(rig.joints, pointer, { width: view.width, zoom, flip }, focusedJointId)
-      if (index === null) return setNote({ text: '가까운 관절이 없습니다. 관절 점 가까이를 눌러 끌어 주세요', refused: false })
+      if (index === null) return setNote({ text: '가까운 관절 없음 · 관절 점 가까이 끌기', refused: false })
       setFocusedJointId(undefined)
       return setJointDrag({ ...rig.joints[index] })
     }

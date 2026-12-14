@@ -40,7 +40,7 @@ export function RigHandles(props: Props): React.JSX.Element {
   const chosen = part.turnBones.find((item) => item.id === props.bone) ?? part.turnBones[0]
   const pivot = pixel(chosen?.pivot ?? part.pivot)
   const bone = chosen?.id ?? null
-  const turnWhy = !bone ? '이 부위를 돌릴 관절이 없습니다' : chosen?.disabledWhy ?? rig.rebuildWhy
+  const turnWhy = !bone ? '돌릴 관절 없음' : chosen?.disabledWhy ?? rig.rebuildWhy
   const startAngle = bone ? rig.pose?.rot[bone] ?? 0 : 0
 
   useLayoutEffect(() => {
@@ -61,7 +61,7 @@ export function RigHandles(props: Props): React.JSX.Element {
     const rawY = Math.floor((e.clientY - rect.top - offset.y) / zoom)
     const x = Math.max(0, Math.min(props.width - 1, flip ? props.width - 1 - rawX : rawX))
     const y = Math.max(0, Math.min(props.height - 1, rawY))
-    if (rawX < 0 || rawY < 0 || rawX >= props.width || rawY >= props.height) props.onNote('점은 그림 밖으로 옮길 수 없어 가장자리에서 멈춥니다')
+    if (rawX < 0 || rawY < 0 || rawX >= props.width || rawY >= props.height) props.onNote('그림 가장자리에서 멈춤')
     return { x, y }
   }
   const angleAt = (e: React.PointerEvent): number => {
@@ -96,7 +96,7 @@ export function RigHandles(props: Props): React.JSX.Element {
       if (delta < -180) delta += 360
       const step = e.shiftKey ? 15 : 1
       const raw = Math.round((now.before + delta * (flip ? 1 : -1)) / step) * step
-      if (raw < -180 || raw > 180) props.onNote('각도는 −180°에서 180° 사이에서 멈춥니다')
+      if (raw < -180 || raw > 180) props.onNote('−180°·180°에서 멈춤')
       drag.current = { ...now, current: Math.max(-180, Math.min(180, raw)) }
     }
     setPreview(drag.current)
@@ -132,7 +132,7 @@ export function RigHandles(props: Props): React.JSX.Element {
     const value = preview?.kind === kind ? preview.current : part[kind]
     const p = pixel(value)
     const label = kind === 'anchor' ? '붙는 점' : '도는 점'
-    const title = props.joined ? '붙는 점 · 도는 점도 같은 칸이라 끌면 함께 옮깁니다' : `${label} · 그림의 칸으로 끌기`
+    const title = props.joined ? '붙는 점 · 도는 점 같이' : `${label} · 끌어 옮기기`
     return <>
       <button type="button" className={`ed-rig-handle ed-rig-handle-${kind}`} aria-label={`${part.name} ${label} 끌기`} title={title} style={{ left: p.x + offset, top: p.y }}
         onPointerDown={(e) => downPoint(e, kind)} onPointerMove={move} onPointerUp={up} onPointerCancel={() => { drag.current = null; setPreview(null) }} />
@@ -149,7 +149,7 @@ export function RigHandles(props: Props): React.JSX.Element {
     {!props.reference && rig.stage === 'motion' && part.placed ? <>
       {previewDrawnTurn && turnGhost ? <div className="ed-rig-turn-clip">{turnGhost}</div> : turnGhost}
       <span className="ed-rig-turn-line" style={{ left: pivot.x, top: pivot.y, width: Math.hypot(turnX - pivot.x, turnY - pivot.y), transform: `rotate(${Math.atan2(turnY - pivot.y, turnX - pivot.x)}rad)` }} />
-      <button type="button" className="ed-rig-handle ed-rig-handle-turn" aria-label={`${part.name} ${bone ?? ''} 회전 손잡이`} title={turnWhy ?? '도는 점을 중심으로 끌어 돌리기 · Shift는 15°'} disabled={turnWhy !== null} style={{ left: turnX, top: turnY }}
+      <button type="button" className="ed-rig-handle ed-rig-handle-turn" aria-label={`${part.name} ${bone ?? ''} 회전 손잡이`} title={turnWhy ?? '끌어 돌리기 · Shift 15°씩'} disabled={turnWhy !== null} style={{ left: turnX, top: turnY }}
         onPointerDown={downTurn} onPointerMove={move} onPointerUp={up} onPointerCancel={() => { drag.current = null; setPreview(null) }}>↻</button>
       <span className="ed-rig-turn-label" style={{ left: turnX, top: turnY + 11 }}>{turnWhy ?? `${preview?.kind === 'turn' ? preview.current : startAngle}° · Shift 15°`}</span>
     </> : null}

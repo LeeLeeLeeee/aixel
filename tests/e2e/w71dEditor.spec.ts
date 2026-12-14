@@ -265,7 +265,7 @@ test('W71 편집기: 자세 손잡이 → 「자세가 바뀜」 → 「이 자�
       await drawing.click({ position: paintPoint })
       await expect(page.locator('.ed-swatch[aria-pressed="true"]')).toHaveAttribute('aria-label', color)
       await drawing.click({ position: { x: paintPoint.x + zoom, y: paintPoint.y } })
-      await expect(page.getByText('투명한 칸이라 집을 색이 없습니다', { exact: true })).toBeVisible()
+      await expect(page.getByText('투명 픽셀 · 집을 색 없음', { exact: true })).toBeVisible()
       await expect(page.locator('.ed-swatch[aria-pressed="true"]')).toHaveAttribute('aria-label', color)
 
       // Switching cuts updates the pose at the same origin. Playback keeps the controls and drawing in place.
@@ -292,8 +292,8 @@ test('W71 편집기: 자세 손잡이 → 「자세가 바뀜」 → 「이 자�
 
       // 리뷰 1: 전후 비교 counts the 그린 컷 alone, with the 자세 그림 shown around it left out.
       await page.getByRole('button', { name: /^전후 비교/ }).click()
-      await expect(page.locator('.ed-tag').filter({ hasText: '지금 작업본' })).toHaveText('지금 작업본 · 1칸 다름')
-      await expect(overlay).toContainText('전후 비교 중에는 확정한 판과 지금 작업본을 견줍니다')
+      await expect(page.locator('.ed-tag').filter({ hasText: '지금 작업본' })).toHaveText('지금 작업본 · 1픽셀 다름')
+      await expect(overlay).toContainText('확정한 판과 비교 중')
       await expect(compareState).toHaveText('비교 끔')
       await wipe.click()
       await expect(page.locator('.ed-tag').filter({ hasText: '지금 작업본' })).toHaveCount(0)
@@ -415,7 +415,7 @@ test('W71 편집기: 자세 손잡이 → 「자세가 바뀜」 → 「이 자�
       await expect(poseChange).toBeVisible()
       await outline.getByRole('button', { name: '결과 그대로' }).click()
       await expect.soft(poseChange, '외곽선 그리기 결과 그대로').toBeHidden({ timeout: 1000 })
-      await outline.getByRole('button', { name: '바뀔 칸만 밝게' }).click()
+      await outline.getByRole('button', { name: '바뀔 픽셀만 밝게' }).click()
       await expect(poseChange).toBeVisible()
       await outline.getByRole('button', { name: '취소', exact: true }).click()
       await expect(poseOn).toHaveAttribute('aria-pressed', 'true')
@@ -446,7 +446,7 @@ test('W71 편집기: 자세 손잡이 → 「자세가 바뀜」 → 「이 자�
       expect(await stage.readEdit(rebuilt.history.done.at(-1)!).then(({ reason }) => reason)).toBe('컷 2 자세를 다시 지음')
       expect(findRigLayer(rebuilt.document)?.needsRebuild ?? []).toEqual([])
       await expect(box).toContainText('범위: 다시 그릴 컷 2')
-      await expect(box).toContainText('손질한 컷 1번은 빼고 담았습니다')
+      await expect(box).toContainText('손질한 컷 1번 뺌')
       await page.getByRole('button', { name: 'AI에게 다시 요청' }).click()
       await expect(box).toHaveCount(0)
 
@@ -455,14 +455,14 @@ test('W71 편집기: 자세 손잡이 → 「자세가 바뀜」 → 「이 자�
       await redraw.click()
       await expect(box).toContainText('고른 컷을 AI가 자세 그림을 보고 다시 그립니다')
       const send = box.getByRole('button', { name: '다시 요청' })
-      await expect(box.getByRole('status')).toHaveText('손질한 컷만 들어 있습니다. 「손질한 컷도 다시 그리기」를 켜야 보냅니다.', { timeout: 30_000 })
+      await expect(box.getByRole('status')).toHaveText('손질한 컷만 · 「손질한 컷도 다시 그리기」 켜기', { timeout: 30_000 })
       await expect(send).toBeDisabled()
       await box.getByLabel('손질한 컷도 다시 그리기').check()
       await expect(box).toContainText('범위: 다시 그릴 컷 1')
-      await box.getByLabel('고칠 까닭 (적으면 AI에게 함께 보냅니다)').fill('머리를 숙인 자세로 다시 그려 주세요.')
+      await box.getByLabel('고칠 까닭 (AI에게 함께 보냄)').fill('머리를 숙인 자세로 다시 그려 주세요.')
       await expect(send).toBeEnabled({ timeout: 30_000 })
       await send.click()
-      await expect(page.locator('.ed-msg')).toContainText('컷 1 다시 그리기를 보냈습니다', { timeout: 30_000 })
+      await expect(page.locator('.ed-msg')).toContainText('컷 1 다시 그리기 보냄', { timeout: 30_000 })
 
       // The result is taken on the motion screen; back in the editor the cut is 「그림」 with no marks.
       await page.getByRole('button', { name: '동작으로 돌아가기', exact: true }).click()
@@ -541,7 +541,7 @@ test('W74 E01a · 전후·자세 비교를 번갈아 열어 같은 칸을 보고
     await before.click()
     await expect(before).toHaveAttribute('aria-pressed', 'true')
     await expect(wipe).toHaveAttribute('aria-pressed', 'false')
-    await expect(page.locator('.ed-tag').last()).toContainText('1칸 다름')
+    await expect(page.locator('.ed-tag').last()).toContainText('1픽셀 다름')
     const oldPixel = await sample(confirmed)
     expect(oldPixel[3]).toBe(255)
     await expect.poll(() => sample(current)).toEqual([0, 0, 0, 0])
