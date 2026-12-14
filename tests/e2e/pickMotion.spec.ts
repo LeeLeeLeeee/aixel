@@ -216,7 +216,7 @@ test('W70d 32, 33: 「키 편집으로 열기」의 위 길은 캐릭터 동작�
   }
 })
 
-test('M11d-2 동작 고르기: 값 고르기, 한 컷 짓기, 두 방향을 한 번에 짓기, 화면 고정', async () => {
+async function templateMotionCase(check: '전체' | '한 컷' | '두 방향') {
   test.setTimeout(1_200_000)
   registerBuiltinMethods()
   const temp = await mkdtemp(join(tmpdir(), 'aixel-e2e-m11d2-'))
@@ -286,8 +286,51 @@ FAKE_PLAN='${pose}' exec node "${fake}" "$@"
           return b && [Math.round(b.x - frame.x), Math.round(b.y - frame.y), Math.round(b.width), Math.round(b.height)]
         }))
       }
+      if (check === '한 컷') {
+        const original = picker.getByRole('option', { name: /사람형 걷기/ })
+        const asset = await openAsset(lib, assetId)
+        const before = (await findMotions(asset)).map(({ settings }) => settings)
+        await original.click()
+        for (const width of [900, 1440]) {
+          await page.setViewportSize({ width, height: 900 })
+          const place = await where()
+          for (const [group, name] of [['보폭', '넓게'], ['빠르기', '느리게'], ['컷 수', '8컷']]) {
+            const chip = picker.getByRole('group', { name: group }).getByRole('button', { name, exact: true })
+            await chip.click()
+            await expect(chip).toHaveAttribute('aria-pressed', 'true')
+            expect((await chip.boundingBox())?.height).toBe(36)
+          }
+          await expect(picker.locator('.pick-cut-word')).toHaveText(/컷 \d+\/8 · 115ms/)
+          if (await button('재생').isVisible()) await button('재생').click()
+          await expect(button('정지')).toBeVisible()
+          expect(await where()).toEqual(place)
+          await button('정지').click()
+          while (await button('한 컷 뒤').isEnabled()) await button('한 컷 뒤').click()
+          await button('한 컷 앞').click()
+          if (width === 1440) await button('한 컷 앞').click()
+          await button('이 컷만 지어 보기').click()
+          const cut = width === 900 ? 2 : 3
+          await expect(picker.locator('.pick-try figcaption')).toContainText(`기준 방향 컷 ${cut}`, { timeout: 180_000 })
+          await expect(picker.locator('.pick-try img')).toBeVisible()
+          expect(await where()).toEqual(place)
+          await button('기본값으로').click()
+          await expect(picker.locator('.pick-cut-word')).toHaveText(/컷 \d+\/6 · (90|120)ms/)
+          await expect(original).toContainText('6컷 · 0.66초')
+        }
+        await page.setViewportSize({ width: 900, height: 900 })
+        await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1.25))
+        const zoomedPlace = await where()
+        const stride = picker.getByRole('group', { name: '보폭' }).getByRole('button', { name: '넓게', exact: true })
+        await stride.click()
+        await expect(stride).toHaveAttribute('aria-pressed', 'true')
+        expect((await stride.boundingBox())?.height).toBeGreaterThanOrEqual(36)
+        expect(await where()).toEqual(zoomedPlace)
+        expect((await findMotions(asset)).map(({ settings }) => settings)).toEqual(before)
+        return
+      }
+
       const skipCleanup = picker.getByRole('checkbox', { name: '자동 정리 안 함' })
-      for (const width of [900, 1440]) {
+      for (const width of check === '전체' ? [900, 1440] : []) {
         await page.setViewportSize({ width, height: width === 900 ? 700 : 900 })
         await picker.scrollIntoViewIfNeeded()
         const before = await where()
@@ -368,12 +411,14 @@ FAKE_PLAN='${pose}' exec node "${fake}" "$@"
       const walkTodos = page.getByRole('region', { name: '할 일' }).getByRole('heading', { name: '걷기에서 고칠 것' })
       await expect(walkTodos).toBeVisible()
       await shot(page, '03-built')
-      await picker.getByRole('listbox', { name: '고를 동작' }).getByRole('option', { name: /사람형 뛰기/ }).click()
-      await expect.soft(walkTodos).toBeVisible({ timeout: 2000 })
-      await page.getByRole('navigation', { name: '동작 목록' }).getByRole('button', { name: /^(단계|일) 화면으로$/ }).click()
-      await toStageScreen(page, '부위')
-      await page.getByRole('button', { name: '동작', exact: true }).first().click()
-      await expect.soft(walkTodos).toBeVisible({ timeout: 2000 })
+      if (check === '전체') {
+        await picker.getByRole('listbox', { name: '고를 동작' }).getByRole('option', { name: /사람형 뛰기/ }).click()
+        await expect.soft(walkTodos).toBeVisible({ timeout: 2000 })
+        await page.getByRole('navigation', { name: '동작 목록' }).getByRole('button', { name: /^(단계|일) 화면으로$/ }).click()
+        await toStageScreen(page, '부위')
+        await page.getByRole('button', { name: '동작', exact: true }).first().click()
+        await expect.soft(walkTodos).toBeVisible({ timeout: 2000 })
+      }
       expect(await templateMotions()).toBe(1)
       const asset = await openAsset(lib, assetId)
 
@@ -389,7 +434,9 @@ FAKE_PLAN='${pose}' exec node "${fake}" "$@"
       for (const { stage } of motions) {
         const settings = await readMotion(stage)
         expect(await stage.hasDraft()).toBe(true)
-        expect((await stage.readDraft()).origin?.inputs[0]).toEqual(settings.source)
+        const draft = await stage.readDraft()
+        expect(draft.origin?.inputs[0]).toEqual(settings.source)
+        expect(draft.document.frames).toHaveLength(6)
       }
       const base = await readMotion(motions.find(({ settings }) => !settings.dir)!.stage)
       const setup = (await new StageStore<PixelDocument>(asset, '06-parts').latestVersion())!.document
@@ -397,6 +444,8 @@ FAKE_PLAN='${pose}' exec node "${fake}" "$@"
       const project = (doc: MotionDoc) => modelPlan(fit, doc, { skeleton: rig.skeleton!, parts: rig.parts }).travel
       expect(base.plan.rig!.travel).toEqual(project(saved))
       expect(project(saved)).not.toEqual(project(templateMotion(template, defaultValues(template), basisOf(fit))))
+
+      if (check === '두 방향') return
 
       // A person keys the motion by hand (v2): it is no longer a 기본 동작, so its pose review comes first.
       const opened = await openLibraryDoc(lib, 'motion', motionId)
@@ -474,9 +523,15 @@ FAKE_PLAN='${pose}' exec node "${fake}" "$@"
   } finally {
     await rm(temp, { recursive: true, force: true })
   }
-})
+}
 
-test('W71: 컷 그리기를 이어 짓고, 옛 동작을 바꿔 손질한 컷을 확인한 뒤 새 그림을 받는다', async () => {
+test('M11d-2 동작 고르기: 값 고르기, 한 컷 짓기, 두 방향을 한 번에 짓기, 화면 고정', () => templateMotionCase('전체'))
+test('M01 보폭과 빠르기, 여덟 컷을 바꾸어 한 컷만 짓고 원본을 보존한다', () => templateMotionCase('한 컷'))
+test('M01 두 방향을 한 번에 짓고 각 방향의 기준과 컷을 확인한다', () => templateMotionCase('두 방향'))
+
+type DrawnCheck = '전체' | '방향' | '전환' | '일부 받기' | '일부 버리기' | '빼고 짓기' | '포함' | '취소' | '막는 검사' | '셋째 컷'
+
+async function drawnMotionCase(check: DrawnCheck) {
   test.setTimeout(600_000)
   registerBuiltinMethods()
   const temp = await mkdtemp(join(tmpdir(), 'aixel-e2e-w71-pick-'))
@@ -493,6 +548,10 @@ test('W71: 컷 그리기를 이어 짓고, 옛 동작을 바꿔 손질한 컷을
     }, options)
     const { document } = await runHoldMotion(prepared, join(temp, 'legacy'), {})
     await acceptMotion(prepared, document, 'legacy-run')
+    const asset = await openAsset(lib, assetId)
+    const stage = new StageStore<PixelDocument>(asset, legacy.stageId)
+    const previous = check === '전환' ? await stage.commitVersion('human') : undefined
+    const motion = { ...target, stageId: legacy.stageId }
 
     const userData = join(temp, 'user')
     const bin = join(temp, 'bin')
@@ -502,9 +561,14 @@ test('W71: 컷 그리기를 이어 짓고, 옛 동작을 바꿔 손질한 컷을
     const partialOnce = join(temp, 'partial-once')
     const recolorOnce = join(temp, 'recolor-once')
     const pauseOnce = join(temp, 'pause-once')
-    await writeFile(failOnce, '')
+    const requests = join(temp, 'draw-requests')
+    const readRequests = async () => (await readFile(requests, 'utf8').catch(() => '')).trim().split('\n')
+      .filter(Boolean).map((line) => JSON.parse(line) as { cuts: { number: number; cutId: string }[] })
+    if (check === '전체' || check === '방향') await writeFile(failOnce, '')
     await writeFile(join(bin, 'codex'), `#!/bin/sh
-${drawPoseSheet.replace('  mkdir -p "$dir/out"', `  if [ -f "${failOnce}" ]; then
+${drawPoseSheet.replace('  mkdir -p "$dir/out"', `  tr -d '\\n' < "$dir/motion.json" >> "${requests}"
+  printf '\\n' >> "${requests}"
+  if [ -f "${failOnce}" ]; then
     rm "${failOnce}"
     sleep 3
     echo 'W71 첫 컷 그리기 실패' >&2
@@ -558,30 +622,41 @@ exit 1
       const page = await app.firstWindow()
       await page.getByRole('button', { name: '쿼터 두발', exact: true }).click()
       await page.getByRole('button', { name: '동작', exact: true }).first().click()
-      const picker = page.getByRole('region', { name: '기본 동작으로 만들기' })
-      await picker.getByRole('option', { name: /사람형 걷기/ }).click()
-      await picker.getByLabel('만들 동작 이름', { exact: true }).fill('새 걷기')
-      await picker.getByRole('button', { name: '이 캐릭터에 짓기' }).click()
-      const job = picker.locator('.pick-job').filter({ has: page.locator('strong', { hasText: /^새 걷기$/ }) })
-      await expect(job.getByRole('button', { name: /기준 방향 · 컷 그리는 중/ })).toBeVisible({ timeout: 120_000 })
-      await expect(job.locator('.pick-stop')).toContainText('컷 그리기 멈춤', { timeout: 120_000 })
-      await expect(job.getByRole('button', { name: '기준 방향 · 자세 그림만 지음' })).toBeVisible()
-      await expect(job).toContainText('오른쪽 위 · 짓기 전')
-      await job.getByRole('button', { name: '이어서 짓기' }).click()
-      await expect(job).toContainText('모든 방향 지음', { timeout: 180_000 })
-
       const tabs = page.getByRole('navigation', { name: '동작 목록' })
-      await tabs.getByRole('button', { name: /^새 걷기(?: |$)/ }).first().click()
-      const directions = tabs.getByRole('group', { name: '방향' })
-      await expect(directions.getByRole('button', { name: /^기준 방향/ })).toHaveAttribute('aria-current', 'page')
-      const upperRight = directions.getByRole('button', { name: /^오른쪽 위/ })
-      await upperRight.click()
-      await expect(upperRight).toHaveAttribute('aria-current', 'page')
-      const buildMore = tabs.getByRole('button', { name: '동작 더 짓기' })
-      await buildMore.click()
-      await expect(buildMore).toHaveAttribute('aria-expanded', 'true')
-      await buildMore.click()
-      await expect(upperRight).toHaveAttribute('aria-current', 'page')
+      if (check === '전체' || check === '방향') {
+        const picker = page.getByRole('region', { name: '기본 동작으로 만들기' })
+        await picker.getByRole('option', { name: /사람형 걷기/ }).click()
+        await picker.getByLabel('만들 동작 이름', { exact: true }).fill('새 걷기')
+        await picker.getByRole('button', { name: '이 캐릭터에 짓기' }).click()
+        const job = picker.locator('.pick-job').filter({ has: page.locator('strong', { hasText: /^새 걷기$/ }) })
+        await expect(job.getByRole('button', { name: /기준 방향 · 컷 그리는 중/ })).toBeVisible({ timeout: 120_000 })
+        await expect(job.locator('.pick-stop')).toContainText('컷 그리기 멈춤', { timeout: 120_000 })
+        await expect(job.getByRole('button', { name: '기준 방향 · 자세 그림만 지음' })).toBeVisible()
+        await expect(job).toContainText('오른쪽 위 · 짓기 전')
+        await job.getByRole('button', { name: '이어서 짓기' }).click()
+        await expect(job).toContainText('모든 방향 지음', { timeout: 180_000 })
+
+        await tabs.getByRole('button', { name: /^새 걷기(?: |$)/ }).first().click()
+        const directions = tabs.getByRole('group', { name: '방향' })
+        await expect(directions.getByRole('button', { name: /^기준 방향/ })).toHaveAttribute('aria-current', 'page')
+        const upperRight = directions.getByRole('button', { name: /^오른쪽 위/ })
+        await upperRight.click()
+        await expect(upperRight).toHaveAttribute('aria-current', 'page')
+        const buildMore = tabs.getByRole('button', { name: '동작 더 짓기' })
+        await buildMore.click()
+        await expect(buildMore).toHaveAttribute('aria-expanded', 'true')
+        await buildMore.click()
+        await expect(upperRight).toHaveAttribute('aria-current', 'page')
+        if (check === '방향') {
+          const scopes = (await readRequests()).map(({ cuts }) => cuts.map(({ number }) => number))
+          expect(scopes).toEqual(Array.from({ length: 3 }, () => [1, 2, 3, 4, 5, 6]))
+          await directions.getByRole('button', { name: /^기준 방향/ }).click()
+          await expect(page.getByRole('region', { name: '동작 미리보기' }).getByRole('button', { name: /컷 [1-6] 보기/ })).toHaveCount(6)
+          await upperRight.click()
+          await expect(upperRight).toHaveAttribute('aria-current', 'page')
+          return
+        }
+      }
       await tabs.getByRole('button', { name: /^옛 걷기(?: |$)/ }).first().click()
       const method = page.getByRole('region', { name: '만드는 방법' })
       await expect(method).toContainText('부위 돌려 붙이기')
@@ -613,13 +688,11 @@ exit 1
       }
       const whole = await compared()
       await accept.click()
-      await expect(result).toHaveCount(0)
+      await expect(result).toHaveCount(0, { timeout: 20_000 })
       await expect(method).toContainText('아직 안 그림 0컷')
-      const asset = await openAsset(lib, assetId)
-      const stage = new StageStore<PixelDocument>(asset, legacy.stageId)
-      const motion = { ...target, stageId: legacy.stageId }
       const reopen = async (): Promise<void> => {
-        await tabs.getByRole('button', { name: /^새 걷기(?: |$)/ }).first().click()
+        if (check === '전체') await tabs.getByRole('button', { name: /^새 걷기(?: |$)/ }).first().click()
+        else await tabs.getByRole('button', { name: '동작 더 짓기' }).click()
         await tabs.getByRole('button', { name: /^옛 걷기(?: |$)/ }).first().click()
       }
       const preview = page.getByRole('region', { name: '동작 미리보기' })
@@ -647,6 +720,121 @@ exit 1
         await expect(preview.getByRole('status')).toHaveText('이 컷을 되돌렸습니다.')
         expect(drawnLayer((await stage.readDraft()).document)?.cels[id]).toEqual(expected)
       }
+      const paintCut = async (id: string): Promise<void> => {
+        const { document: draft } = await stage.readDraft()
+        const layer = draft.layers.find((item) => item.kind === 'pixel' && item.name === '그린 컷')
+        if (layer?.kind !== 'pixel') throw new Error('그린 컷 레이어가 없습니다')
+        const cel = layer.cels[id]
+        const image = decodePng(await asset.blobs.get(cel.image))
+        const first = image.data.findIndex((alpha, index) => index % 4 === 3 && alpha > 0)
+        expect(first).toBeGreaterThanOrEqual(0)
+        const x = Math.floor(first / 4) % image.width
+        const y = Math.floor(first / 4 / image.width)
+        const change: CellsChange = {
+          type: 'cells', layerId: layer.id, frameId: id,
+          cells: [{ x: x + cel.x, y: y + cel.y, before: pixelAt(image, x, y), after: null }]
+        }
+        await stage.saveEdit({ author: 'human', reason: '시험에서 칠한 칸', baseHash: documentHash(draft), changes: [change] })
+      }
+      const cels = async () => drawnLayer((await stage.readDraft()).document)!.cels
+      const scope = async () => (await readRequests()).at(-1)?.cuts.map(({ number }) => number)
+      if (check === '전환') {
+        expect(await scope()).toEqual([1, 2, 3, 4, 5, 6])
+        const pictures = Object.values(await cels())
+        expect(pictures).toHaveLength(6)
+        for (const cel of pictures) {
+          const { data } = decodePng(await asset.blobs.get(cel.image))
+          expect(data.some((value, i) => i % 4 === 3 && value > 0)).toBe(true)
+        }
+        expect(documentHash((await stage.readVersion(previous!.version)).document)).toBe(documentHash(previous!.document))
+        return
+      }
+      if (check === '셋째 컷') {
+        const before = await cels()
+        await page.getByRole('button', { name: '편집기에서 손질', exact: true }).click()
+        await expect(page.getByRole('button', { name: '동작으로 돌아가기', exact: true })).toBeVisible()
+        await page.getByRole('checkbox', { name: '컷 3 고르기', exact: true }).check()
+        await page.getByRole('button', { name: '고른 컷만 다시 요청', exact: true }).click()
+        const confirm = page.getByRole('region', { name: '다시 그리기 확인' })
+        await expect(confirm).toContainText('고른 컷 3')
+        await confirm.getByRole('button', { name: '보내기 · 1컷' }).click()
+        await expect(accept).toBeEnabled({ timeout: 120_000 })
+        await accept.click()
+        await expect(result).toHaveCount(0, { timeout: 20_000 })
+        expect(await scope()).toEqual([3])
+        expect(await readRequests()).toHaveLength(2)
+        const after = await cels()
+        for (const [i, { id }] of framesAtConfirm.entries()) if (i !== 2) expect(after[id]).toEqual(before[id])
+        return
+      }
+      if (check === '빼고 짓기' || check === '포함' || check === '취소') {
+        const id = framesAtConfirm[0].id
+        await paintCut(id)
+        await reopen()
+        const before = await cels()
+        await expect(method).toContainText('손질함 1컷')
+        if (check === '포함') {
+          await selectCut(id)
+          await preview.getByRole('button', { name: '이 컷 다시 그리기' }).click()
+          const confirm = page.getByRole('region', { name: '다시 그리기 확인' })
+          await expect(confirm.getByRole('button', { name: '보내기 · 0컷' })).toBeDisabled()
+          await confirm.getByRole('button', { name: '다른 컷도 넣기' }).click()
+          await confirm.getByRole('checkbox', { name: '손질한 컷도 다시 그리기' }).check()
+          await confirm.getByRole('button', { name: '보내기 · 1컷' }).click()
+        } else {
+          await method.getByRole('button', { name: '모든 컷 다시 그리기', exact: true }).click()
+          const confirm = method.getByRole('region', { name: '여러 컷 다시 그리기 확인' })
+          await expect(confirm.getByRole('button', { name: '보내기 · 5컷' })).toBeEnabled()
+          if (check === '취소') {
+            await confirm.getByRole('button', { name: '그만두기' }).click()
+            await expect(confirm).toHaveCount(0)
+            expect(await readRequests()).toHaveLength(1)
+            expect(await cels()).toEqual(before)
+            return
+          }
+          await confirm.getByRole('button', { name: '보내기 · 5컷' }).click()
+        }
+        await expect(accept).toBeEnabled({ timeout: 120_000 })
+        await accept.click()
+        await expect(result).toHaveCount(0, { timeout: 20_000 })
+        expect(await readRequests()).toHaveLength(2)
+        expect(await scope()).toEqual(check === '포함' ? [1] : [2, 3, 4, 5, 6])
+        if (check === '포함') expect((await cels())[id]).not.toEqual(before[id])
+        else expect((await cels())[id]).toEqual(before[id])
+        return
+      }
+      const inspectBlank = async (cutId: string) => {
+        const checkCard = page.getByRole('region', { name: '동작 검사' })
+        const { document: beforeBlank } = await stage.readDraft()
+        const blank = structuredClone(beforeBlank)
+        const blankIndex = blank.frames.findIndex(({ id }) => id === cutId)
+        const { width, height } = blank
+        drawnLayer(blank)!.cels[cutId].image = await asset.blobs.put(encodePng({ width, height, data: new Uint8Array(width * height * 4) }), 'png')
+        await stage.saveEdit({ author: 'human', reason: '시험에서 몸 그림 지우기', baseHash: documentHash(beforeBlank), changes: [
+          { type: 'value', path: ['layers'], before: beforeBlank.layers as unknown as JsonValue, after: blank.layers as unknown as JsonValue }
+        ] })
+        await reopen()
+        const beforeCheck = await stage.readDraft()
+        await expect(checkCard.getByText('고른 곳 확대', { exact: true })).toBeVisible()
+        const blankIssue = checkCard.getByText(`${blankIndex + 1}번: 계획에는 몸이 있지만 지은 그림이 비어 있습니다`, { exact: true })
+        await expect(blankIssue).toHaveCount(0)
+        await checkCard.getByRole('button', { name: '다시 검사', exact: true }).click()
+        await expect(checkCard).toContainText('다시 검사했습니다.', { timeout: 30_000 })
+        await expect(blankIssue).toHaveCount(1)
+        await blankIssue.locator('xpath=ancestor::details[1]').locator('summary').click()
+        await expect(blankIssue).toBeVisible()
+        expect(await stage.readDraft()).toEqual(beforeCheck)
+      }
+      if (check === '막는 검사') {
+        const cutId = framesAtConfirm[1].id
+        await inspectBlank(cutId)
+        const confirm = page.getByRole('button', { name: '동작 확정', exact: true })
+        await expect(confirm).toBeDisabled()
+        await selectCut(cutId)
+        await page.getByRole('button', { name: '편집기에서 손질', exact: true }).click()
+        await expect(page.getByRole('button', { name: '동작으로 돌아가기', exact: true })).toBeVisible()
+        return
+      }
       const drawnAtConfirm = framesAtConfirm.filter(({ drawn }) => drawn?.state === 'drawn')
       await writeFile(recolorOnce, '')
       await drawAll(drawnAtConfirm.length)
@@ -658,6 +846,34 @@ exit 1
       const beforePartial = (await openMotion(motion)).frames
       const sent = new Map(beforePartial.filter(({ drawn }) => drawn?.state === 'drawn').map(({ id, drawn }) => [id, drawn?.runId]))
       await writeFile(partialOnce, '')
+      const startPartial = await cels()
+      if (check === '일부 받기' || check === '일부 버리기') {
+        await writeFile(recolorOnce, '')
+        await method.getByRole('button', { name: '모든 컷 다시 그리기', exact: true }).click()
+        await method.getByRole('button', { name: '보내기 · 6컷' }).click()
+        await expect(accept).toBeEnabled({ timeout: 120_000 })
+        await expect(result).toContainText(/새로 받은 컷 1번.*비어 온 컷.*지금 상태 유지/)
+        const relativeToPicture = (places: number[][]) => places.map(([x, y, width, height]) => [x, y - places[0][1], width, height])
+        expect(relativeToPicture((await compared()).places)).toEqual(relativeToPicture(whole.places))
+        expect((await accept.boundingBox())?.height).toBe(36)
+        if (check === '일부 버리기') {
+          await result.getByRole('button', { name: '버리기' }).click()
+          await expect(result).toHaveCount(0)
+          expect(await cels()).toEqual(startPartial)
+          return
+        }
+        await accept.click()
+        await expect(result).toHaveCount(0)
+        const after = await cels()
+        for (const [i, { id }] of framesAtConfirm.entries()) {
+          if (i === 0) expect(after[id]).not.toEqual(startPartial[id])
+          else expect(after[id]).toEqual(startPartial[id])
+        }
+        await expect(remaining).toHaveText('남은 컷 모두 다시 그리기 · 5컷')
+        await restoreCut(framesAtConfirm[1].id)
+        await expect(remaining).toHaveText('남은 컷 모두 다시 그리기 · 4컷')
+        return
+      }
       await drawAll(sent.size)
       const partial = (await openMotion(motion)).frames.filter(({ id }) => sent.has(id))
       const missing = partial.filter(({ id, drawn }) => drawn?.runId === sent.get(id))
@@ -710,49 +926,14 @@ exit 1
       // W74f: the drawn cuts are checked once taken, so what they show is listed before any 그림 검토.
       await expect(page.locator('.motion-issue-list').first()).toBeVisible()
 
-      const checkCard = page.getByRole('region', { name: '동작 검사' })
-      const { document: beforeBlank } = await stage.readDraft()
-      const blank = structuredClone(beforeBlank)
-      const blankIndex = blank.frames.findIndex(({ id }) => id === ready.id)
-      const { width, height } = blank
-      drawnLayer(blank)!.cels[ready.id].image = await asset.blobs.put(encodePng({ width, height, data: new Uint8Array(width * height * 4) }), 'png')
-      await stage.saveEdit({ author: 'human', reason: '시험에서 몸 그림 지우기', baseHash: documentHash(beforeBlank), changes: [
-        { type: 'value', path: ['layers'], before: beforeBlank.layers as unknown as JsonValue, after: blank.layers as unknown as JsonValue }
-      ] })
-      await reopen()
-      const beforeCheck = await stage.readDraft()
-      await expect(checkCard.getByText('고른 곳 확대', { exact: true })).toBeVisible()
-      const blankIssue = checkCard.getByText(`${blankIndex + 1}번: 계획에는 몸이 있지만 지은 그림이 비어 있습니다`, { exact: true })
-      await expect(blankIssue).toHaveCount(0)
-      await checkCard.getByRole('button', { name: '다시 검사', exact: true }).click()
-      await expect(checkCard).toContainText('다시 검사했습니다.', { timeout: 30_000 })
-      await expect(blankIssue).toHaveCount(1)
-      await blankIssue.locator('xpath=ancestor::details[1]').locator('summary').click()
-      await expect(blankIssue).toBeVisible()
-      expect(await stage.readDraft()).toEqual(beforeCheck)
+      await inspectBlank(ready.id)
       await stage.undo()
       await expect(result).toHaveCount(0)
       const frames = (await openMotion({ ...target, stageId: legacy.stageId })).frames
       const editedIndex = frames.findIndex(({ drawn }) => drawn?.state === 'drawn')
       expect(editedIndex).toBeGreaterThanOrEqual(0)
       const cut = frames[editedIndex]
-      const paintCut = async (): Promise<void> => {
-        const { document: draft } = await stage.readDraft()
-        const layer = draft.layers.find((item) => item.kind === 'pixel' && item.name === '그린 컷')
-        if (layer?.kind !== 'pixel') throw new Error('그린 컷 레이어가 없습니다')
-        const cel = layer.cels[cut.id]
-        const image = decodePng(await asset.blobs.get(cel.image))
-        const first = image.data.findIndex((alpha, index) => index % 4 === 3 && alpha > 0)
-        expect(first).toBeGreaterThanOrEqual(0)
-        const x = Math.floor(first / 4) % image.width
-        const y = Math.floor(first / 4 / image.width)
-        const change: CellsChange = {
-          type: 'cells', layerId: layer.id, frameId: cut.id,
-          cells: [{ x: x + cel.x, y: y + cel.y, before: pixelAt(image, x, y), after: null }]
-        }
-        await stage.saveEdit({ author: 'human', reason: '시험에서 칠한 칸', baseHash: documentHash(draft), changes: [change] })
-      }
-      await paintCut()
+      await paintCut(cut.id)
       await tabs.getByRole('button', { name: /^새 걷기(?: |$)/ }).first().click()
       await tabs.getByRole('button', { name: /^옛 걷기(?: |$)/ }).first().click()
       await expect(method).toContainText('손질함 1컷')
@@ -784,7 +965,7 @@ exit 1
       await preview.getByRole('button', { name: '이 컷 되돌리기' }).click()
       await expect(firstCut).not.toContainText('손질함')
       expect((await openMotion({ ...target, stageId: legacy.stageId })).frames[editedIndex].drawn?.handEdited).toBeFalsy()
-      await paintCut()
+      await paintCut(cut.id)
       await tabs.getByRole('button', { name: /^새 걷기(?: |$)/ }).first().click()
       await tabs.getByRole('button', { name: /^옛 걷기(?: |$)/ }).first().click()
       await firstCut.click()
@@ -816,7 +997,7 @@ exit 1
       await accept.click()
       await expect(firstCut).not.toContainText('손질함')
 
-      await paintCut()
+      await paintCut(cut.id)
       const opened = await openLibraryDoc(lib, 'motion', legacyMotionId)
       const saved = await readLibraryVersion(lib, 'motion', legacyMotionId, 1) as MotionDoc
       const next: MotionDoc = { ...saved, keys: { ...saved.keys, [cut.id]: {
@@ -864,4 +1045,16 @@ exit 1
   } finally {
     await rm(temp, { recursive: true, force: true })
   }
-})
+}
+
+test('W71: 컷 그리기를 이어 짓고, 옛 동작을 바꿔 손질한 컷을 확인한 뒤 새 그림을 받는다', () => drawnMotionCase('전체'))
+test('M03 첫 방향 실패 뒤 그 방향부터 이어 짓고 방향을 왕복한다', () => drawnMotionCase('방향'))
+for (const action of ['빼고 짓기', '포함', '취소'] as const) {
+  test(`M04a 손질 컷 다시 그리기 확인에서 ${action}의 요청 범위를 검증한다`, () => drawnMotionCase(action))
+}
+test('M04b 미완성 확정을 막고 여섯 컷을 그려 받아도 옛 판을 보존한다', () => drawnMotionCase('전환'))
+for (const action of ['일부 받기', '일부 버리기'] as const) {
+  test(`M05 ${action} 후 새 그림과 유지한 그림을 저장 파일에서 대조한다`, () => drawnMotionCase(action))
+}
+test('M07 빈 컷을 다시 검사하면 확정이 막히고 편집기로 갈 수 있다', () => drawnMotionCase('막는 검사'))
+test('M09 편집기에서 고른 셋째 컷만 다시 요청한다', () => drawnMotionCase('셋째 컷'))

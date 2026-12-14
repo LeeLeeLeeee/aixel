@@ -2,24 +2,28 @@ import { _electron as electron, expect, test, type ElectronApplication } from '@
 import { randomUUID } from 'node:crypto'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
-import { saveAssetMeta } from '../../src/core/asset'
+import { dirname, join } from 'node:path'
+import { openAsset, saveAssetMeta } from '../../src/core/asset'
+import type { ExportJson } from '../../src/core/exportBundle'
 import { writeJsonAtomic } from '../../src/core/fsx'
-import { createLibrary, libraryPaths } from '../../src/core/library'
+import { createLibrary, libraryPaths, listAssetIds } from '../../src/core/library'
 import { registerBuiltinMethods } from '../../src/core/methods'
+import { BASE_PICTURE } from '../../src/core/methods/pixel'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { blankImage, encodePng, setPixel } from '../../src/core/png'
 import { sendToGame } from '../../src/core/sendToGame'
 import { StageStore } from '../../src/core/stage'
 import { createCharacter } from '../../src/core/stages'
+import { exportStageOf } from '../../src/core/stages/kinds'
 import { motionStageId, settingsPath, type MotionSettings } from '../../src/core/stages/motions'
 import { pixelDocument } from '../../src/core/stages/pictures'
 import { setAssetFinish, versionRef } from '../../src/core/stages/state'
 import { FINISH_OFF, FINISH_STEP_ON } from '../../src/shared/finish'
 import { DIRECTIONS_STAGE, withFlips } from '../../src/shared/rig'
 import { seedTouch } from '../fixtures/rigCharacter'
-import { openTaskSend } from './stageScreen'
-import { prepareTaskFixture } from './taskFixture'
+import { openNewAsset } from './newAsset'
+import { openTaskSend, toStageScreen } from './stageScreen'
+import { prepareFakeAi, prepareTaskFixture } from './taskFixture'
 
 test('W74: 일 줄에서 보낼 묶음을 비교하고 aixel 보관함에 내보낸다', async () => {
   registerBuiltinMethods()
@@ -162,8 +166,9 @@ test('W74: 옛 기준 확인을 취소하고, 바뀐 판을 확인한 뒤 실패
       await button('동작 먼저 고치기').click()
       await expect(page.getByRole('heading', { name: '게임에 보내기', exact: true })).toHaveCount(0)
       expect(await readBundle()).toMatchObject({ exportVersion: 1 })
+      await button('라이브러리').click()
       await button('기사').click()
-      await openSend()
+      await openTaskSend(page)
       await button('묶음 전체 보내기').click()
       await setAssetFinish({ root: lib.root, assetId: asset.meta.assetId }, { ...FINISH_OFF, outline: FINISH_STEP_ON.outline })
       await button('그대로 보내기').click()
@@ -204,3 +209,295 @@ test('W74: 옛 기준 확인을 취소하고, 바뀐 판을 확인한 뒤 실패
     await rm(temp, { recursive: true, force: true })
   }
 })
+
+const profiles = {
+  schemaVersion: 1, gameId: 'game-1', version: 1, view: 'side', tileSize: { width: 16, height: 16 },
+  palette: ['#14121a', '#c0602e'], style: null, referenceHeight: 44, characters: [], items: []
+}
+
+async function withSendFixture<T>(name: string, seed: (fixture: Awaited<ReturnType<typeof prepareTaskFixture>>) => Promise<T>,
+  check: (app: ElectronApplication, data: T) => Promise<void>) {
+  registerBuiltinMethods()
+  const fixture = await prepareTaskFixture(name)
+  try {
+    const data = await seed(fixture)
+    const app = await electron.launch(fixture.launch)
+    try { await check(app, data) } finally { await app.close() }
+  } finally { await fixture.dispose() }
+}
+
+async function seedSendPlan(fixture: Awaited<ReturnType<typeof prepareTaskFixture>>, state: 'new' | 'sent' | 'old') {
+  const lib = fixture.library
+  const { asset } = await createCharacter(lib.root, { name: '톨', request: '작은 기사', gameId: null })
+  const image = blankImage(32, 32)
+  for (let y = 8; y < 24; y++) for (let x = 9; x < 22; x++) setPixel(image, x, y, '#c0602e')
+  await seedTouch(asset, image, profiles.palette)
+  await seedPixel(asset)
+  const touch = new StageStore<PixelDocument>(asset, '04-touch')
+  const base = await touch.readVersion(1)
+  const source = versionRef(asset, base)
+  const id = randomUUID()
+  asset.meta.motions['걷기'] = id
+  await saveAssetMeta(asset)
+  const walk = new StageStore<PixelDocument>(asset, motionStageId(id))
+  await walk.createDraft(base.document, 'human', { inputs: [source], startedFrom: null })
+  await writeJsonAtomic(settingsPath(walk), {
+    request: { name: '걷기', description: '', frameCount: 1, loop: true }, source, plan: { kind: 'draw', rows: [] }
+  } satisfies MotionSettings)
+  await walk.commitVersion('human')
+  if (state !== 'new') await sendToGame(lib, asset.meta.assetId, 1)
+  const bundleDir = fixture.bundleDir(asset.meta.assetId)
+  const readManifest = () => readFile(join(bundleDir, 'export.json'), 'utf8')
+  const marks = [join(touch.dir, 'exported', 'v2.json'), join(walk.dir, 'exported', 'v1.json')]
+  if (state === 'old') {
+    await writeJsonAtomic(join(asset.dir, 'stages', motionStageId(randomUUID()), 'exported', 'v1.json'), { exportVersion: 1 })
+    setPixel(image, 8, 8, '#c0602e')
+    const changed = pixelDocument(32, 32, profiles.palette, await asset.blobs.put(encodePng(image), 'png'))
+    await touch.replaceDraft(changed, 'human', { inputs: [], startedFrom: null }, await touch.readDraft())
+    const next = await touch.commitVersion('human')
+    const directions = new StageStore<PixelDocument>(asset, DIRECTIONS_STAGE)
+    const frames = ['f1', 'f2', 'f3']
+    const directionDoc: PixelDocument = {
+      ...changed,
+      frames: frames.map((id) => ({ id, durationMs: 100 })),
+      layers: changed.layers.map((layer) => layer.kind === 'pixel'
+        ? { ...layer, cels: Object.fromEntries(frames.map((id) => [id, layer.cels.f1])) } : layer),
+      directions: withFlips({ set: 'quarter', base: 'se', drawn: { ne: 'f1', nw: 'f2', sw: 'f3' }, flip: {} })
+    }
+    await directions.createDraft(directionDoc,
+      'human', { inputs: [versionRef(asset, next)], startedFrom: null })
+    await directions.commitVersion('human')
+    marks.push(join(directions.dir, 'exported', 'v1.json'))
+  }
+  return { lib, asset, id, bundleDir, readManifest, marks }
+}
+
+test('S01 첫 묶음의 기준 그림과 걷기를 확인하고 같은 묶음의 중복 전송을 막는다', async () => {
+  await withSendFixture('첫 보내기', (fixture) => seedSendPlan(fixture, 'new'), async (app, data) => {
+    const page = await app.firstWindow()
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await page.getByRole('button', { name: '톨', exact: true }).click()
+    await openTaskSend(page, '걷기')
+    const plan = page.getByRole('table', { name: '보낼 판' })
+    await expect(plan.getByRole('row', { name: /^기준 그림/ })).toContainText('1판')
+    await expect(plan.getByRole('row', { name: /^걷기/ })).toContainText('1판')
+    const compare = page.getByRole('region', { name: '보낼 그림 비교' })
+    await expect(compare.getByRole('heading', { name: '걷기 첫 컷', exact: true })).toBeVisible()
+    await expect(compare.locator('img.px').first()).toBeVisible()
+    const send = page.getByRole('button', { name: '묶음 전체 보내기' })
+    const color = await send.evaluate((el) => getComputedStyle(el).color)
+    await send.hover()
+    await expect(send).toHaveCSS('color', color)
+    await send.click()
+    await expect(page.getByText('1번째 묶음이 보관함에 있습니다', { exact: true })).toBeVisible()
+    const manifest = await data.readManifest()
+    const bundle = JSON.parse(manifest) as ExportJson
+    expect(bundle).toMatchObject({ name: '톨', exportVersion: 1, motions: { 걷기: { motionId: data.id, cutIds: ['f1'] } } })
+    expect(Object.keys(bundle.files).length).toBeGreaterThan(1)
+    await page.getByRole('button', { name: '다시 읽기' }).click()
+    await expect(page.getByRole('region', { name: '보낼 수 없는 까닭' })).toContainText('같은 판과 설정으로 이미')
+    await expect(send).toBeDisabled()
+    expect(await data.readManifest()).toBe(manifest)
+  })
+})
+
+for (const mode of ['밀어 보기', '겹쳐 보기'] as const) {
+  test(`S02 ${mode}로 지난 묶음과 새 덧그리기를 비교한 뒤 보낸다`, async () => {
+    await withSendFixture('덧그리기', (fixture) => seedSendPlan(fixture, 'sent'), async (app, data) => {
+      const page = await app.firstWindow()
+      await page.getByRole('button', { name: '톨', exact: true }).click()
+      await openTaskSend(page)
+      const more = page.locator('.send-more')
+      await more.locator('summary').click()
+      for (const name of ['외곽선', '그늘색', '안티에일리어싱']) await more.getByRole('checkbox', { name }).check()
+      const plan = page.getByRole('table', { name: '보낼 판' })
+      await expect(plan.getByRole('row', { name: /^기준 그림/ })).toContainText(/바뀐 칸 [1-9][\d,]*개/)
+      const compare = page.getByRole('region', { name: '보낼 그림 비교' })
+      const compareMode = compare.getByRole('button', { name: new RegExp(`^${mode}`) })
+      if (await compareMode.getAttribute('aria-pressed') !== 'true') await compareMode.click()
+      await expect(compareMode).toHaveAttribute('aria-pressed', 'true')
+      await expect(compare.locator('.pic-tag-left')).toContainText('지난 1번째 묶음 · 1판 · 기준 그림')
+      await expect(compare.locator('.pic-tag-right')).toContainText('이번 묶음 · 1판 · 기준 그림')
+      if (mode === '겹쳐 보기') await expect(compare.getByRole('slider', { name: '위 그림' })).toBeVisible()
+      await plan.getByRole('button', { name: '걷기 비교 보기' }).click()
+      await expect(compare.getByRole('heading', { name: '걷기 첫 컷', exact: true })).toBeVisible()
+      await expect(compare.locator('img.px').first()).toBeVisible()
+      await page.getByRole('button', { name: '묶음 전체 보내기' }).click()
+      await expect(page.getByRole('region', { name: 'aixel 보관함에 내보내기' })).toContainText('2번째 묶음')
+      expect(JSON.parse(await data.readManifest())).toMatchObject({ exportVersion: 2, finish: FINISH_STEP_ON, motions: { 걷기: { motionId: data.id } } })
+    })
+  })
+}
+
+for (const action of ['취소', '설정 변경'] as const) {
+  test(`S03 옛 기준 경고에서 ${action}하면 지난 묶음이 유지된다`, async () => {
+    await withSendFixture('옛 기준', (fixture) => seedSendPlan(fixture, 'old'), async (app, data) => {
+      const page = await app.firstWindow()
+      await page.getByRole('button', { name: '톨', exact: true }).click()
+      await openTaskSend(page)
+      const plan = page.getByRole('table', { name: '보낼 판' })
+      await expect(plan.getByRole('row', { name: /^기준 그림/ })).toContainText('2판')
+      await expect(plan.getByRole('row', { name: /^걷기/ })).toContainText('최신 아님')
+      for (const name of ['오른쪽 위', '왼쪽 위', '왼쪽 아래']) {
+        const row = plan.getByRole('row').filter({ has: page.getByRole('button', { name: `${name} 비교 보기`, exact: true }) })
+        await expect(row).toContainText('1판')
+        await row.getByRole('button').click()
+        await expect(row.getByRole('button')).toHaveAttribute('aria-pressed', 'true')
+        await expect(page.getByRole('region', { name: '보낼 그림 비교' }).getByRole('heading', { name, exact: true })).toBeVisible()
+      }
+      const more = page.locator('.send-more')
+      await more.locator('summary').click()
+      await expect(more.getByRole('listitem').filter({ hasText: '1번째 묶음' })).toContainText('이름을 확인할 수 없는 항목 1판')
+      const before = await data.readManifest()
+      await page.getByRole('button', { name: '묶음 전체 보내기' }).click()
+      const warning = page.getByRole('group', { name: '옛 기준 동작과 함께 보내기' })
+      await expect(warning).toBeVisible()
+      if (action === '취소') {
+        await warning.getByRole('button', { name: '동작 먼저 고치기' }).click()
+        await expect(page.getByRole('navigation', { name: '동작 목록' })).toBeVisible()
+      } else {
+        await setAssetFinish({ root: data.lib.root, assetId: data.asset.meta.assetId }, { ...FINISH_OFF, outline: FINISH_STEP_ON.outline })
+        await warning.getByRole('button', { name: '그대로 보내기' }).click()
+        await expect(page.getByText('보낼 내용이 바뀌었습니다', { exact: true })).toBeVisible()
+        await expect(page.getByRole('button', { name: '묶음 전체 보내기' })).toBeEnabled()
+      }
+      await expect(warning).toHaveCount(0)
+      expect(await data.readManifest()).toBe(before)
+    })
+  })
+}
+
+test('S04 묶음 쓰기 중단 뒤 다시 보내면 세 판이 한 번만 새 묶음으로 표시된다', async () => {
+  await withSendFixture('다시 보내기', (fixture) => seedSendPlan(fixture, 'old'), async (app, data) => {
+    const page = await app.firstWindow()
+    await page.getByRole('button', { name: '톨', exact: true }).click()
+    await openTaskSend(page)
+    const before = await data.readManifest()
+    await failNextRename(app, data.bundleDir)
+    await page.getByRole('button', { name: '묶음 전체 보내기' }).click()
+    await page.getByRole('button', { name: '그대로 보내기' }).click()
+    const retry = page.getByRole('button', { name: '묶음 전체 다시 보내기' })
+    await expect(retry).toBeEnabled()
+    expect(await data.readManifest()).toBe(before)
+    await retry.click()
+    await page.getByRole('button', { name: '그대로 보내기' }).click()
+    await expect(page.getByText('2번째 묶음이 보관함에 있습니다', { exact: true })).toBeVisible()
+    expect(JSON.parse(await data.readManifest())).toMatchObject({ exportVersion: 2, motions: { 걷기: { motionId: data.id } } })
+    for (const mark of data.marks) expect(JSON.parse(await readFile(mark, 'utf8'))).toMatchObject({ exportVersion: 2 })
+    const more = page.locator('.send-more')
+    await more.locator('summary').click()
+    const record = more.getByRole('listitem').filter({ hasText: '2번째 묶음' })
+    await expect(record).toContainText('손질 2판')
+    await expect(record).toContainText('걷기 1판')
+    expect(Object.keys((JSON.parse(await data.readManifest()) as ExportJson).files)).toEqual(expect.arrayContaining(['ne', 'nw', 'sw'].map((direction) => `${BASE_PICTURE}-${direction}.png`)))
+  })
+})
+
+for (const kind of ['character', 'prop'] as const) {
+  test(`S05 ${kind === 'character' ? '캐릭터' : '소품'} 전송 성공 줄과 실제 폴더를 확인한다`, async () => {
+    const other = await prepareTaskFixture('다른 라이브러리')
+    try {
+      await withSendFixture('보낼 라이브러리', async (fixture) => {
+        const lib = fixture.library
+        await writeJsonAtomic(join(libraryPaths.profiles(lib.root), 'game-1.json'), profiles)
+        await writeJsonAtomic(join(libraryPaths.profiles(lib.root), 'game-2.json'), { ...profiles, gameId: 'game-2' })
+        const ai = await prepareFakeAi(dirname(lib.root))
+        await ai.setPlan({ loginRequired: true })
+        Object.assign(fixture.launch.env, ai.env)
+        return fixture
+      }, async (app, fixture) => {
+        await app.evaluate(({ shell, dialog }, alternate) => {
+          const captured = globalThis as unknown as { w74Opened: string[] }
+          captured.w74Opened = []
+          shell.openPath = async (path: string) => { captured.w74Opened.push(path); return '' }
+          dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [alternate] })
+        }, other.library.root)
+        const page = await app.firstWindow()
+        await page.setViewportSize({ width: 1440, height: 900 })
+        const button = (name: string) => page.getByRole('button', { name, exact: true })
+        await openNewAsset(page)
+        if (kind === 'prop') await button('소품').click()
+        const profile = page.locator('#new-profile')
+        await expect(profile.locator('option[value="game-1"]')).toHaveCount(1)
+        await profile.selectOption('game-2')
+        await page.locator('#new-name').fill('보낼 것')
+        await page.getByLabel('요청 글', { exact: true }).fill('작은 표식')
+        await page.locator('#new-tool').selectOption('codex')
+        await button('에셋 만들기 · Codex').click({ timeout: 8000 })
+        await expect(page.locator('.new-screen')).toBeHidden()
+        const [id] = await listAssetIds(fixture.library)
+        const asset = await openAsset(fixture.library, id)
+        const stage = new StageStore<PixelDocument>(asset, await exportStageOf(asset))
+        const image = blankImage(16, 16)
+        setPixel(image, 8, 8, '#c0602e')
+        const doc = pixelDocument(16, 16, profiles.palette, await asset.blobs.put(encodePng(image), 'png'))
+        await stage.createDraft(kind === 'prop' ? { ...doc, finish: {
+          kind: 'prop', anchor: { x: 8, y: 15 }, collision: { x: 8, y: 8, width: 1, height: 1 }, light: null
+        } } : doc, 'human')
+        await stage.commitVersion('human')
+        const bundleDir = fixture.bundleDir(id)
+        await button('라이브러리').click()
+        await button('보낼 것').click()
+        await button('게임에 보내기').click()
+        const sent = button('보냄')
+        await expect(sent).toBeDisabled()
+        const card = page.locator(kind === 'character' ? '.todo-next' : '.confirm-card').filter({ has: sent })
+        const folder = card.getByRole('button', { name: '폴더 열기' })
+        await expect(folder).toBeVisible()
+        for (const [width, zoom] of [[1440, 1], [900, 1.25]]) {
+          await page.setViewportSize({ width, height: 900 })
+          await app.evaluate(({ BrowserWindow }, factor) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(factor), zoom)
+          const [a, b] = await Promise.all([sent.boundingBox(), folder.boundingBox()])
+          expect(a?.height).toBeGreaterThanOrEqual(36)
+          expect(b?.height).toBeGreaterThanOrEqual(36)
+          expect(a && b && Math.abs(a.y + a.height / 2 - (b.y + b.height / 2))).toBeLessThan(4)
+          expect(await card.locator('.btn-primary').count()).toBeLessThanOrEqual(1)
+        }
+        await expect(card).toContainText('「aixel에서 가져오기」')
+        await folder.click()
+        await expect.poll(() => app.evaluate(() => (globalThis as unknown as { w74Opened: string[] }).w74Opened)).toEqual([bundleDir])
+        expect(JSON.parse(await readFile(join(bundleDir, 'export.json'), 'utf8'))).toMatchObject({ name: '보낼 것', kind, exportVersion: 1, profile: { gameId: 'game-2', version: 1 } })
+        await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1))
+        await page.setViewportSize({ width: 850, height: 900 })
+        await button('라이브러리').click()
+        await expect(page.locator('tr.asset-row', { hasText: '보낼 것' })).toContainText('1번째 보냄')
+        await button('다른 라이브러리 열기').click()
+        await expect(page.getByRole('heading', { name: '다른 라이브러리' })).toBeVisible()
+        await page.getByRole('tab', { name: '내보내기' }).click()
+        await expect(button('폴더 열기')).toHaveCount(0)
+      })
+    } finally { await other.dispose() }
+  })
+}
+
+for (const screen of ['기존 에셋', '새 에셋'] as const) {
+  test(`S06 ${screen}을 열어 둔 동안 바뀐 프로필을 다시 읽는다`, async () => {
+    await withSendFixture('프로필 변경', async ({ library }) => {
+      const profile = join(libraryPaths.profiles(library.root), 'game-1.json')
+      await writeJsonAtomic(profile, profiles)
+      await createCharacter(library.root, { name: '고블린', request: '작은 고블린', gameId: 'game-1' })
+      await writeJsonAtomic(profile, { ...profiles, version: 2, tileSize: { width: 24, height: 24 } })
+      return profile
+    }, async (app, profile) => {
+      const page = await app.firstWindow()
+      await page.setViewportSize({ width: 1440, height: 900 })
+      if (screen === '새 에셋') {
+        await openNewAsset(page)
+        const option = page.locator('#new-profile option').first()
+        await expect(option).toHaveText('game-1 2판 · 팔레트 2색 · 캐릭터 키 44px')
+        await writeJsonAtomic(profile, { ...profiles, version: 3, palette: [...profiles.palette, '#e8e0c8'], referenceHeight: 40 })
+        await expect(option).toHaveText('game-1 3판 · 팔레트 3색 · 캐릭터 키 40px')
+        return
+      }
+      await page.getByRole('button', { name: '고블린', exact: true }).click()
+      await toStageScreen(page, '디자인')
+      const line = page.locator('.asset-line')
+      const warning = line.locator('.hint-warn')
+      await expect(warning).toHaveText('게임 프로필 game-1이 1판에서 2판으로 바뀜 · 이 에셋은 1판 기준')
+      const [head, status] = await Promise.all([line.boundingBox(), line.locator('.asset-export').boundingBox()])
+      expect(head && status && Math.abs(head.x + head.width - 24 - (status.x + status.width))).toBeLessThan(2)
+      await writeJsonAtomic(profile, { ...profiles, version: 3, characters: [{ name: '견본', file: 'sample.png' }] })
+      await expect(warning).toHaveCount(0)
+    })
+  })
+}

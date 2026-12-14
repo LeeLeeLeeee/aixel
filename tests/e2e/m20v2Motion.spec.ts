@@ -28,7 +28,7 @@ const shot = async (page: Page, name: string): Promise<void> => {
 
 const RAW = "FileNotFoundError: [Errno 2] No such file or directory: '/private/tmp/aixel-test/work/out/candidate-1.png'"
 
-test('M20 V2: 리그 없는 캐릭터의 동작 화면, 빈 자세 칸, 접힌 오류 원문과 밀린 일', async () => {
+async function riglessMotionCase(check: '전체' | '단계' | '실패') {
   registerBuiltinMethods()
   const temp = await mkdtemp(join(tmpdir(), 'aixel-m20v2-'))
   try {
@@ -67,13 +67,16 @@ test('M20 V2: 리그 없는 캐릭터의 동작 화면, 빈 자세 칸, 접힌 �
       const ownBox = await page.getByRole('form', { name: '동작 직접 설계하기' }).boundingBox()
       expect(baseBox && ownBox && baseBox.y < ownBox.y).toBe(true)
       await shot(page, '6-no-rig')
-      await base.getByRole('button', { name: '손질 단계로 가기' }).click()
-      await expect(page.getByRole('button', { name: '모형 단계 더하기' })).toBeVisible()
-      await expect(page.getByRole('button', { name: /부위 리그 더하기/ })).toBeVisible()
-      await shot(page, '6-touch')
+      if (check !== '실패') {
+        await base.getByRole('button', { name: '손질 단계로 가기' }).click()
+        await expect(page.getByRole('button', { name: '모형 단계 더하기' })).toBeVisible()
+        await expect(page.getByRole('button', { name: /부위 리그 더하기/ })).toBeVisible()
+        await shot(page, '6-touch')
+        if (check === '단계') return
+        await page.getByRole('button', { name: '동작', exact: true }).click()
+      }
 
       // 8: a 자세 left empty is named by the app; the orange button shows without scrolling.
-      await page.getByRole('button', { name: '동작', exact: true }).click()
       await page.getByLabel('새 동작 이름').fill('걷기')
       await page.getByLabel('어떻게 움직이나요?').fill('앞으로 천천히 걷는다')
       await page.getByRole('button', { name: '계획 작성' }).click()
@@ -88,7 +91,9 @@ test('M20 V2: 리그 없는 캐릭터의 동작 화면, 빈 자세 칸, 접힌 �
       await expect(approve).toHaveClass(/btn-primary/)
       await expect(page.locator('#motion-plan-why')).toHaveText('컷 3 자세를 적어 주세요.')
       await shot(page, '8-empty-pose')
+      await approve.scrollIntoViewIfNeeded()
       const approveBox = await approve.boundingBox()
+      expect(approveBox?.height).toBe(36)
       const whyBox = await page.locator('#motion-plan-why').boundingBox()
       expect(approveBox && whyBox && Math.max(approveBox.y + approveBox.height, whyBox.y + whyBox.height) <= 900).toBe(true)
 
@@ -102,17 +107,18 @@ test('M20 V2: 리그 없는 캐릭터의 동작 화면, 빈 자세 칸, 접힌 �
       await status.getByText('자세히').click()
       await expect(status.getByText(RAW)).toBeVisible()
 
-      // 7: on 「새 동작」 the 걷기 row folds into one line; no orange button and no 「꼭 고칠 것」 in sight.
+      // On the picker the existing motion keeps its own row, and the raw error starts folded there too.
       await page.getByRole('navigation', { name: '동작 목록' }).getByRole('button', { name: '동작 더 짓기', exact: true }).click()
       const todos = page.getByRole('region', { name: '할 일' })
-      await expect(todos).toContainText('다른 동작과 단계에 밀린 일 1묶음 · 보기')
-      await expect(todos.getByText(/확정 전에 꼭 고칠 것/)).toBeHidden()
-      await expect(todos.locator('.todo-go')).toHaveCount(0)
+      await expect(todos.getByRole('heading', { name: '지어 둔 동작에서 고칠 것' })).toBeVisible()
+      const queued = todos.getByRole('listitem').filter({ hasText: '걷기 · AI 실행 중 멈췄습니다.' })
+      await expect(queued.getByRole('button', { name: '동작 열기' })).toBeVisible()
+      const details = queued.locator('details').filter({ hasText: RAW })
+      if (await details.getAttribute('open') !== null) await details.getByText('자세히').click()
+      await expect(queued.getByText(RAW)).toBeHidden()
       await shot(page, '7-folded')
-      await todos.getByText('다른 동작과 단계에 밀린 일 1묶음 · 보기').click()
-      await expect(todos).toContainText('AI 실행 중 멈췄습니다.')
-      await expect(todos.getByText('자세히')).toBeVisible()
-      await expect(todos.getByText(RAW)).toBeHidden()
+      await details.getByText('자세히').click()
+      await expect(queued.getByText(RAW)).toBeVisible()
       await shot(page, '7-opened')
 
       // On the motion itself its row is the open one's again.
@@ -130,7 +136,11 @@ test('M20 V2: 리그 없는 캐릭터의 동작 화면, 빈 자세 칸, 접힌 �
   } finally {
     await rm(temp, { recursive: true, force: true })
   }
-})
+}
+
+test('M20 V2: 리그 없는 캐릭터의 동작 화면, 빈 자세 칸, 접힌 오류 원문과 밀린 일', () => riglessMotionCase('전체'))
+test('M14 리그 없는 동작에서 손질 단계의 모형과 부위 리그 추가로 간다', () => riglessMotionCase('단계'))
+test('M14 빈 자세 안내와 접힌 오류를 보고 밀린 일의 같은 요청을 다시 보낸다', () => riglessMotionCase('실패'))
 
 // fix1 리뷰 3: a character started from a design opens on its task screen. From its 동작 화면, 「손질 단계로 가기」 must open
 // the 손질 stage screen (where 「모형 단계 더하기」 is), not the 픽셀 손질 task screen again.

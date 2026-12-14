@@ -1,3 +1,4 @@
+import { toStageScreen } from './stageScreen'
 import { _electron as electron, expect, test } from '@playwright/test'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -11,6 +12,8 @@ import { blankImage, setPixel } from '../../src/core/png'
 import { documentHash, StageStore } from '../../src/core/stage'
 import { acceptPixelStage, prepareStageRun, runPixelStage } from '../../src/core/stages'
 import { JOINTS, PARTS } from '../../src/core/stages/character'
+import { readMotion } from '../../src/core/stages/motions'
+import { versionRef } from '../../src/core/stages/state'
 import { createModelMotion } from '../../src/core/stages/modelMotion'
 import { opaqueBox } from '../../src/shared/mannequinHandles'
 import { RIG_STAGE_LABELS } from '../../src/shared/rig'
@@ -19,7 +22,8 @@ import { sketchSpider } from '../fixtures/sketchSpider'
 const pythonPath = process.env.AIXEL_TEST_PYTHON
 test.skip(!pythonPath, 'AIXEL_TEST_PYTHON needs Pillow and NumPy')
 
-test('an existing spider walk guides the user through refreshing joints and parts', async () => {
+test('M12 거미 걷기는 관절과 부위 갱신 뒤 같은 컷으로 새 기준을 준비한다', async () => {
+  test.setTimeout(240_000)
   registerBuiltinMethods()
   const temp = await mkdtemp(join(tmpdir(), 'aixel-e2e-legacy-spider-'))
   try {
@@ -52,6 +56,8 @@ test('an existing spider walk guides the user through refreshing joints and part
     await run(parts)
     const { id: motionId } = await addLibraryMotion(lib, 'spider-walk', motion, true)
     const { stageId } = await createModelMotion(target, { motionId, name: '옛 걷기', picture: 'parts' }, options)
+    const motionStage = new StageStore<PixelDocument>(asset, stageId)
+    const oldSettings = await readMotion(motionStage)
     const motionFile = join(asset.dir, 'stages', stageId, 'motion.json')
     const saved = [join(joints.dir, 'versions', 'v1.json'), join(parts.dir, 'versions', 'v1.json'), motionFile]
     const before = await Promise.all(saved.map((path) => readFile(path, 'utf8')))
@@ -69,14 +75,14 @@ test('an existing spider walk guides the user through refreshing joints and part
         if (fromRigStage) await page.locator(`button.strip-box[title="${RIG_STAGE_LABELS[PARTS]}"]`).click()
         await page.getByRole('button', { name: '동작', exact: true }).first().click()
       }
+      await toStageScreen(page)
       await openMotions()
       const picker = page.getByRole('region', { name: '기본 동작으로 만들기' })
-      const guide = /모형으로 다시 채우기.*부위를 다시 만들고 확정/
-      const jointsButton = { name: '관절 단계 열기', exact: true }
-      const partsButton = { name: '부위 단계 열기', exact: true }
+      const guide = /자세 확인에서 모형을 다시 맞춰 관절과 부위를 다시 준비하고 확정/
+      const poseButton = { name: '자세 확인 열기', exact: true }
       const build = picker.getByRole('button', { name: '이 캐릭터에 짓기' })
       await expect(picker.getByText(guide)).toBeVisible()
-      await expect(picker.getByRole('button', jointsButton)).toBeVisible()
+      await expect(picker.getByRole('button', poseButton)).toBeVisible()
       await expect(build).toHaveAccessibleDescription(guide)
       const buildOffset = async () => (await build.boundingBox())!.y - (await picker.boundingBox())!.y
       const offsets = new Map<number, number>()
@@ -91,19 +97,21 @@ test('an existing spider walk guides the user through refreshing joints and part
       const status = page.getByRole('region', { name: '동작 상태' })
       await expect(status.getByText(guide)).toBeVisible()
       await expect(page.getByRole('button', { name: '계획 승인하고 컷 만들기' })).toHaveAccessibleDescription(guide)
-      await status.getByRole('button', jointsButton).click()
+      await status.getByRole('button', poseButton).click()
+      await toStageScreen(page, RIG_STAGE_LABELS[JOINTS])
       await expect(page.getByRole('tab', { name: '모형으로 다시 채우기', exact: true })).toBeVisible()
       expect(await Promise.all(saved.map((path) => readFile(path, 'utf8')))).toEqual(before)
 
       await run(joints, true)
       await openMotions(true)
-      await picker.getByRole('button', partsButton).click()
-      await expect(page.getByRole('heading', { name: RIG_STAGE_LABELS[PARTS], exact: true })).toBeVisible()
+      await expect(picker).toContainText('자세 확인의 관절이 바뀌었습니다.')
+      await picker.getByRole('button', poseButton).click()
+      await toStageScreen(page, RIG_STAGE_LABELS[PARTS])
       await run(parts, true)
       await openMotions(true)
       await expect(picker.getByRole('list', { name: '준비 상태' })).toContainText('부위 · 2판 확정')
       await expect(picker.getByText(guide)).toHaveCount(0)
-      await expect(picker.getByRole('button', partsButton)).toHaveCount(0)
+      await expect(picker.getByRole('button', poseButton)).toHaveCount(0)
       for (const width of [900, 1440]) {
         await page.setViewportSize({ width, height: 900 })
         expect(await buildOffset()).toBeCloseTo(offsets.get(width)!, 0)
@@ -111,8 +119,17 @@ test('an existing spider walk guides the user through refreshing joints and part
       await tab().click()
       await expect(status.getByText(/새 기준 고르기/)).toBeVisible()
       expect(await Promise.all(saved.map((path) => readFile(path, 'utf8')))).toEqual(before)
-      await page.getByRole('button', { name: '새 기준 고르기', exact: true }).click()
-      await expect(status.getByText(/새 기준 고르기/)).toHaveCount(0)
+      const chooseSource = page.getByRole('button', { name: '새 기준 고르기', exact: true })
+      await chooseSource.click()
+      await expect.poll(async () => (await readMotion(motionStage)).source, { timeout: 90_000 })
+        .toEqual(versionRef(asset, (await parts.latestVersion())!))
+      await expect(chooseSource).toHaveCount(0)
+      const updated = await readMotion(motionStage)
+      expect(updated.source).toEqual(versionRef(asset, (await parts.latestVersion())!))
+      expect(updated.source).not.toEqual(oldSettings.source)
+      expect(updated.model?.cutIds).toEqual(oldSettings.model?.cutIds)
+      expect(updated.plan.rows.map(({ durationMs }) => durationMs)).toEqual(oldSettings.plan.rows.map(({ durationMs }) => durationMs))
+      await expect(page.getByRole('button', { name: '계획 승인하고 컷 만들기' })).toBeEnabled()
     } finally {
       await app.close()
     }

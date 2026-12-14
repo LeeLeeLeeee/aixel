@@ -9,6 +9,7 @@ import { registerBuiltinMethods } from '../../src/core/methods'
 import { paintDocumentFromPng } from '../../src/core/methods/paint/tiles'
 import type { CellsChange } from '../../src/core/methods/pixel/cells'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
+import { duplicateFrame } from '../../src/core/methods/pixel/frameChanges'
 import { guideImage, initialFit, mannequinLayer } from '../../src/core/methods/pixel/mannequin'
 import { setJoints } from '../../src/core/methods/pixel/rigChanges'
 import { blankImage, encodePng, setPixel } from '../../src/core/png'
@@ -107,14 +108,15 @@ async function createPaintProp(lib: Library) {
   }, 'human', { inputs: [fitSource], startedFrom: fitSource })
 }
 
-test('C 검사 설정 · 그림 가장자리, 부위 검토, 모형 동작', async () => {
+async function checkSettingsCase(check: '전체' | '설정' | '알림') {
+  const motionOnly = check !== '전체'
   registerBuiltinMethods()
   const temp = await mkdtemp(join(tmpdir(), 'aixel-e2e-m19c-'))
   try {
     const lib = await createLibrary(join(temp, 'lib'), '검사 설정 C 시험')
-    await createPaintProp(lib)
+    if (!motionOnly) await createPaintProp(lib)
     const asset = await createRigCharacter(lib, temp)
-    const firstJointsAsset = await createRigCharacter(lib, join(temp, 'first'), { name: FIRST_JOINTS_NAME, confirmJoints: false })
+    const firstJointsAsset = motionOnly ? null : await createRigCharacter(lib, join(temp, 'first'), { name: FIRST_JOINTS_NAME, confirmJoints: false })
     const assetTarget = { root: lib.root, assetId: asset.meta.assetId }
     const rigTarget = { ...assetTarget, stageId: '06-parts' }
     const parts = new StageStore<PixelDocument>(asset, rigTarget.stageId)
@@ -132,17 +134,29 @@ test('C 검사 설정 · 그림 가장자리, 부위 검토, 모형 동작', asy
     expect(moved.model?.blocks).toEqual([])
     const motion = new StageStore<PixelDocument>(asset, moved.stageId)
     const { source } = await readMotion(motion)
-    const doc = { ...partDoc, frames: [partDoc.frames[0]] }
+    let doc = { ...partDoc, frames: [partDoc.frames[0]] }
     await motion.createDraft(doc, 'human', { inputs: [source], startedFrom: source })
-    await recordRigMotionChecks(motion, doc, source, [{ text: `1번: ${PLAN_PROBLEM}`, check: 'plan', rule: 'weight', notice: true }])
+    if (check === '알림') {
+      for (let index = 1; index < 6; index++) {
+        await motion.saveEdit({
+          author: 'human', baseHash: documentHash(doc),
+          changes: duplicateFrame(doc, doc.frames[0].id, doc.frames.length).changes
+        })
+        doc = (await motion.readDraft()).document
+      }
+    }
+    const cell = check === '알림' ? { frameId: doc.frames[1].id, x: 1, y: 1, partId: null } : undefined
+    await recordRigMotionChecks(motion, doc, source, [{
+      text: `${cell ? '2' : '1'}번: ${PLAN_PROBLEM}`, check: 'plan', rule: 'weight', notice: true,
+      ...(cell && { cell, frameId: cell.frameId })
+    }])
     await recordMotionReview(motion, documentHash(doc), source, 'codex', '시험 검토 완료', [{ top: 1, bottom: 30, areaPercent: 100 }])
 
     const userData = join(temp, 'user')
     await mkdir(userData)
     await writeFile(join(userData, 'stage-settings.json'), JSON.stringify({ pythonPath, agyDraw: false }))
-    const bin = join(temp, 'bin')
+    const bin = join(temp, 'local-bin')
     await mkdir(bin)
-    // All part requests stay local, even when a send succeeds.
     await writeFile(join(bin, 'codex'), '#!/bin/sh\nexit 1\n', { mode: 0o755 })
     const app = await electron.launch({
       args: ['.', `--user-data-dir=${userData}`],
@@ -168,7 +182,12 @@ test('C 검사 설정 · 그림 가장자리, 부위 검토, 모형 동작', asy
         await summary.click()
       }
 
-      await test.step('배경 지우기에서 가장자리 알림을 끄고 크기 맞춤에서는 유지한다', async () => {
+      if (motionOnly) {
+        await btn(CHARACTER_NAME).click()
+        await toStageScreen(page)
+        await partsStage.click()
+      }
+      if (!motionOnly) await test.step('배경 지우기에서 가장자리 알림을 끄고 크기 맞춤에서는 유지한다', async () => {
         await btn(PROP_NAME).click()
         await page.locator('button.strip-box[title="배경 지우기"]').click()
         const edgeRow = page.locator('.check-row').filter({ hasText: '그림 확인' })
@@ -186,7 +205,7 @@ test('C 검사 설정 · 그림 가장자리, 부위 검토, 모형 동작', asy
         await expect(page.getByText('크기 맞춤에서 그림이 가장자리에 닿음', { exact: true })).toBeVisible()
       })
 
-      await test.step('판 비교의 두 그림에 달라진 칸을 표시하고 단추 자리를 유지한다', async () => {
+      if (!motionOnly) await test.step('판 비교의 두 그림에 달라진 칸을 표시하고 단추 자리를 유지한다', async () => {
         const touch = new StageStore<PixelDocument>(asset, '04-touch')
         const touchDraft = await touch.readDraft()
         const { document } = touchDraft
@@ -267,7 +286,7 @@ test('C 검사 설정 · 그림 가장자리, 부위 검토, 모형 동작', asy
         await expect(marks).toHaveCount(0)
       })
 
-      await test.step('부위 검토를 끄면 지난 지적을 숨기고 검토와 수정 요청을 막는다', async () => {
+      if (!motionOnly) await test.step('부위 검토를 끄면 지난 지적을 숨기고 검토와 수정 요청을 막는다', async () => {
         await partsStage.click()
         const review = btn(/^부위 검토 요청/)
         await expect(review).toBeEnabled()
@@ -366,6 +385,19 @@ test('C 검사 설정 · 그림 가장자리, 부위 검토, 모형 동작', asy
         await openMotion()
         await expect(notice).toBeVisible()
         expect(await todoHasNotice()).toBe(true)
+        if (check === '알림') {
+          await expect(notice).toContainText('컷 2')
+          await notice.click()
+          const issue = btn(/시험 움직임의 몸 중심/)
+          await issue.click()
+          await expect(issue).toHaveAttribute('aria-pressed', 'true')
+          await expect(page.locator('.zoom-card')).toContainText('고른 곳 확대 · 컷 2')
+          await expect(btn('이 칸을 편집기에서 열기')).toBeEnabled()
+          await btn('동작 확정').click()
+          await expect.poll(() => motion.latestVersion()).toMatchObject({ version: 1, inputs: [source] })
+          expect((await motion.latestVersion())?.document.frames).toHaveLength(6)
+          return
+        }
 
         await btn(CHARACTER_NAME).click()
         await toStageScreen(page)
@@ -377,15 +409,26 @@ test('C 검사 설정 · 그림 가장자리, 부위 검토, 모형 동작', asy
         await expect(notice).toHaveCount(0)
         expect(await todoHasNotice()).toBe(false)
         await confirm.click()
-        await expect.poll(async () => (await motion.latestVersion())?.checksOff).toEqual(['plan.weight'])
+        await expect.poll(async () => motion.latestVersion()).toMatchObject({ checksOff: ['plan.weight'], inputs: [source] })
 
         await recordRigMotionChecks(motion, doc, source, [], [{ id: 'plan.weight', label: '몸 중심', level: 'notice' }])
         expect(await readRigMotionChecks(motion, doc, source, ['plan.weight'])).toEqual([])
         expect(await readRigMotionChecks(motion, doc, source, [])).toEqual([
           expect.objectContaining({ check: 'plan', recheck: true, notice: true })
         ])
+        if (check === '설정') {
+          await parts.commitVersion('human')
+          await btn('라이브러리').click()
+          await btn(CHARACTER_NAME).click()
+          await toStageScreen(page)
+          await partsStage.click()
+          await openMotion()
+          await expect(page.locator('.motion-banner').filter({ hasText: '앞이 바뀜' })).toContainText('2판이 확정됐습니다')
+          expect((await motion.latestVersion())?.inputs).toEqual([source])
+        }
       })
 
+      if (!firstJointsAsset) return
       await test.step('관절 끝 이동과 뒤 단계가 사용한 판을 표시한다', async () => {
         for (const owner of [firstJointsAsset, asset]) {
           const joints = new StageStore<PixelDocument>(owner, '05-joints')
@@ -430,4 +473,9 @@ test('C 검사 설정 · 그림 가장자리, 부위 검토, 모형 동작', asy
   } finally {
     await rm(temp, { recursive: true, force: true })
   }
-})
+}
+
+test('C 검사 설정 · 그림 가장자리, 부위 검토, 모형 동작', () => checkSettingsCase('전체'))
+test('M13 몸 중심 알림을 끄면 확정한 동작 판에 기준과 검사 설정이 남는다', () => checkSettingsCase('설정'))
+
+test('M07 알림이 가리킨 둘째 컷을 확대해도 여섯 컷을 1판으로 확정할 수 있다', () => checkSettingsCase('알림'))
