@@ -478,7 +478,7 @@ test('P03b AI 추천: 빠진 답, 다시 보내기, 적용 전엔 그대로, 적
       // instead of the card saying nothing was checked while 할 일 lists findings.
       const checksCard = page.locator('.task-checks')
       await expect(checksCard).toContainText('픽셀 검사')
-      await expect(checksCard).not.toContainText('아직 검사한 것이 없습니다')
+      await expect(checksCard).not.toContainText('아직 검사 없음')
       await expect(checksCard).toContainText(/떨어진 점\s*3칸/)
       const todos = page.locator('.character-todos')
       await expect(todos).toContainText('확정해도 되지만 보면 좋은 것 1개')

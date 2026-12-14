@@ -104,12 +104,12 @@ export function Timeline({ view, checked, onChecked, act, onNote, onRedoCuts, ai
   const select = (id: string): void => act({ type: 'selectFrame', frameId: id })
   const toggle = (id: string): void => onChecked(checked.includes(id) ? checked.filter((c) => c !== id) : view.frames.map((f) => f.id).filter((f) => f === id || checked.includes(f)))
   const numbers = (ids: string[]): string => ids.map((id) => view.frames.findIndex((f) => f.id === id) + 1).join(', ')
-  const redoWhy = !onRedoCuts ? '고른 컷만 다시 요청은 동작, 자세, 프레임 단계에서 합니다' : checked.length === 0 ? '컷 오른쪽 위 네모로 고르세요'
+  const redoWhy = !onRedoCuts ? '고른 컷만 다시 요청은 동작, 자세, 프레임 단계에서만' : checked.length === 0 ? '컷 오른쪽 위 네모로 고르기 먼저'
     : view.firstCutWhy && checked.includes(view.frames[0]?.id) ? view.firstCutWhy : null
   const motionStructureWhy = view.rig?.structureWhy ?? null
   const structureWhy = motionStructureWhy ?? view.cutsWhy
-  const deleteWhy = structureWhy ?? (view.frames.length === 1 ? '마지막 한 컷은 지울 수 없습니다' : null)
-  const moveWhy = structureWhy ?? (view.frames.length === 1 ? '컷이 하나라 옮길 수 없습니다' : current === 0 ? '첫 컷이라 앞으로 옮길 수 없습니다' : current === view.frames.length - 1 ? '끝 컷이라 뒤로 옮길 수 없습니다' : null)
+  const deleteWhy = structureWhy ?? (view.frames.length === 1 ? '마지막 한 컷은 못 지움' : null)
+  const moveWhy = structureWhy ?? (view.frames.length === 1 ? '컷 하나뿐' : current === 0 ? '첫 컷 · 앞으로 못 옮김' : current === view.frames.length - 1 ? '끝 컷 · 뒤로 못 옮김' : null)
   const structureLine = motionStructureWhy ?? (structureWhy ? `복제·삭제·옮기기·빈 컷 추가 · ${structureWhy}`
     : [deleteWhy, moveWhy].filter((w): w is string => w !== null).join(' · '))
   const picked = checked.length > 0 && onRedoCuts ? `${checked.length}컷 고름 · ${numbers(checked)}` : ''
@@ -169,7 +169,7 @@ export function Timeline({ view, checked, onChecked, act, onNote, onRedoCuts, ai
                   key={tag.name}
                   type="button"
                   className="ed-tl-tag"
-                  title={`${tag.name} · 컷 ${tag.fromIndex + 1}–${tag.toIndex + 1} · 누르면 이 구간의 이름, 범위, 반복을 고칩니다`}
+                  title={`${tag.name} · 컷 ${tag.fromIndex + 1}–${tag.toIndex + 1}`}
                   onClick={() => {
                     setChosen(tag.name)
                     openTag(tag)
@@ -195,7 +195,7 @@ export function Timeline({ view, checked, onChecked, act, onNote, onRedoCuts, ai
               onSelect={() => select(frame.id)}
               onCheck={() => toggle(frame.id)}
               onDuration={(ms) => {
-                if (!Number.isInteger(ms) || ms < 1 || ms > 60000) return onNote('컷 시간은 1–60000ms 정수로 적어 주세요', true)
+                if (!Number.isInteger(ms) || ms < 1 || ms > 60000) return onNote('컷 시간은 1–60000ms 정수로', true)
                 if (ms !== frame.durationMs) act({ type: 'setDuration', frameId: frame.id, ms })
               }}
               onNote={(text) => onNote(text, false)}
@@ -216,14 +216,14 @@ export function Timeline({ view, checked, onChecked, act, onNote, onRedoCuts, ai
             <button type="button" className="btn btn-sm" disabled={deleteWhy !== null} title={deleteWhy ?? undefined} onClick={() => act({ type: 'deleteFrame', frameId: view.frameId })}>
               삭제
             </button>
-            <button type="button" className="btn btn-sm" disabled={structureWhy !== null || current === 0} title={structureWhy ?? (current === 0 ? '첫 컷입니다' : undefined)} onClick={() => act({ type: 'moveFrame', frameId: view.frameId, toIndex: current - 1 })}>
+            <button type="button" className="btn btn-sm" disabled={structureWhy !== null || current === 0} title={structureWhy ?? (current === 0 ? '첫 컷' : undefined)} onClick={() => act({ type: 'moveFrame', frameId: view.frameId, toIndex: current - 1 })}>
               ← 앞으로
             </button>
             <button
               type="button"
               className="btn btn-sm"
               disabled={structureWhy !== null || current === view.frames.length - 1}
-              title={structureWhy ?? (current === view.frames.length - 1 ? '끝 컷입니다' : undefined)}
+              title={structureWhy ?? (current === view.frames.length - 1 ? '끝 컷' : undefined)}
               onClick={() => act({ type: 'moveFrame', frameId: view.frameId, toIndex: current + 1 })}
             >
               뒤로 →
@@ -237,18 +237,18 @@ export function Timeline({ view, checked, onChecked, act, onNote, onRedoCuts, ai
           {structureLine}
         </span>
         <div className="ed-tl-actions ed-tl-restore">
-          <button type="button" className="btn btn-sm" disabled={view.restoreWhy !== null} title={view.restoreWhy ?? (view.drawn ? '확정한 판대로(그 판에 그린 그림이 없으면 마지막으로 받은 그림대로) 이 컷의 그림과 자세를 되돌립니다' : '확정한 판대로(확정 전이면 지은 그대로) 이 컷만 되돌립니다')} onClick={() => act({ type: 'restoreFrame', frameId: view.frameId })}>
+          <button type="button" className="btn btn-sm" disabled={view.restoreWhy !== null} title={view.restoreWhy ?? (view.drawn ? '확정한 판대로 · 그린 그림이 없으면 마지막으로 받은 그림대로' : '확정한 판대로 · 확정 전이면 만든 그대로')} onClick={() => act({ type: 'restoreFrame', frameId: view.frameId })}>
             이 컷 되돌리기
           </button>
           <span className="dim-text ed-tl-why" title={view.restoreWhy ?? ''}>
-            {view.restoreWhy ?? ''}
+            {view.restoreWhy ?? (view.drawn ? '그림과 자세 함께 되돌림' : '')}
           </span>
         </div>
         <div className="ed-tl-actions">
           <button type="button" className="btn btn-sm" disabled={redoWhy !== null} onClick={() => onRedoCuts?.(checked)}>
             고른 컷만 다시 요청
           </button>
-          <button type="button" className="btn btn-sm" disabled={!!view.tagsWhy} title={view.tagsWhy ?? '고른 컷(없으면 편집 중인 컷)에 구간 이름을 붙입니다'} onClick={() => openTag(null)}>
+          <button type="button" className="btn btn-sm" disabled={!!view.tagsWhy} title={view.tagsWhy ?? '고른 컷 · 없으면 편집 중인 컷'} onClick={() => openTag(null)}>
             컷 구간 이름 붙이기
           </button>
         </div>
@@ -304,7 +304,7 @@ function Cut(props: {
   const stepBy = (from: number, delta: number): number => {
     const want = from + delta
     const ms = Math.max(Math.min(10, from), Math.min(Math.max(60000, from), want))
-    if (ms !== want) props.onNote('끌어서 바꾸는 컷 시간은 10–60000ms에서 멈춥니다')
+    if (ms !== want) props.onNote('끌어 바꾸는 컷 시간은 10–60000ms에서 멈춤')
     return ms
   }
   const dragTo = (from: number, dx: number): number => stepBy(from, Math.round(dx * DRAG_MS_PER_PX / 10) * 10)
@@ -416,7 +416,7 @@ function TagEditor(props: { view: EditorView; editing: string | null; initial: T
   const [draft, setDraft] = useState(props.initial)
   const fromAt = view.frames.findIndex((f) => f.id === draft.from)
   const toAt = view.frames.findIndex((f) => f.id === draft.to)
-  const why = !draft.name.trim() ? '구간 이름을 적어 주세요' : fromAt > toAt ? '첫 컷이 끝 컷보다 뒤에 있습니다' : null
+  const why = !draft.name.trim() ? '구간 이름 먼저' : fromAt > toAt ? '첫 컷이 끝 컷보다 뒤' : null
   const options = view.frames.map((f, i) => (
     <option key={f.id} value={f.id}>
       컷 {i + 1}
@@ -445,6 +445,7 @@ function TagEditor(props: { view: EditorView; editing: string | null; initial: T
         {[true, false].map((loop) => (
           <button key={String(loop)} type="button" aria-pressed={draft.loop === loop} style={{ background: draft.loop === loop ? '#404040' : 'transparent', color: draft.loop === loop ? '#ffffff' : '#a3a3a3' }} onClick={() => setDraft({ ...draft, loop })}>
             {loop ? '끝없이 반복' : '한 번'}
+            <span className="ed-picked" aria-hidden="true"> · 선택</span>
           </button>
         ))}
       </div>
@@ -459,7 +460,7 @@ function TagEditor(props: { view: EditorView; editing: string | null; initial: T
       <button type="button" className="btn btn-sm" onClick={props.onClose}>
         닫기
       </button>
-      <span className="dim-text ed-tl-tagwhy">{why ? `${why} · ` : ''}게임이 이 이름으로 재생할 컷 범위를 정합니다. 새 동작(걷기, 뛰기)은 동작 화면에서 만듭니다.</span>
+      <span className="dim-text ed-tl-tagwhy">{why ? `${why} · ` : ''}게임이 이 이름으로 재생 · 새 동작은 동작 화면에서</span>
     </div>
   )
 }

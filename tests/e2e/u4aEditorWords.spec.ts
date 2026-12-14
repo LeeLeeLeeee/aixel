@@ -152,7 +152,7 @@ test('U4 앞부분: 가장 작은 창, 도구 단축키, 도구 이름, 섞기 �
       await expect(page.locator('.ed-hit')).toBeVisible()
       for (const name of ['붙는 점', '도는 점']) await expect.soft(tools.getByRole('button', { name, exact: true })).toBeVisible()
       await tools.getByRole('button', { name: '도는 점', exact: true }).click()
-      await expect.soft(page.getByText('도는 점 · 누른 칸이 고른 부위가 도는 자리가 됨', { exact: false })).toBeVisible()
+      await expect.soft(page.getByText('도는 점 · 누른 픽셀로 옮김', { exact: false })).toBeVisible()
       await expect.soft(page.getByRole('button', { name: /^붙는 점 보기/ })).toBeVisible()
       await shot(page, 'u4a-4-part-tools')
     } finally {

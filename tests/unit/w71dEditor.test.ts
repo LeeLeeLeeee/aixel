@@ -297,7 +297,7 @@ describe('W71 편집기 화면: 컷 칩과 다시 그리기 단추', () => {
     expect([busy.here.why, busy.left.why]).toEqual([REBUILDING, REBUILDING])
     const onlyHand: EditorDrawn = { ...drawn, cuts: { a: drawn.cuts.a, b: drawn.cuts.b } }
     const none = drawButtons({ frames: frames.slice(0, 2), frameId: 'a' }, onlyHand, rig())
-    expect(none.left).toMatchObject({ label: '남은 컷 모두 다시 그리기', why: '손질한 컷 2번만 남았습니다. 그 컷은 골라서 「고른 컷만 다시 요청」으로 보냅니다' })
+    expect(none.left).toMatchObject({ label: '남은 컷 모두 다시 그리기', why: '손질한 컷 2번만 남음 · 골라서 「고른 컷만 다시 요청」' })
   })
 
   it('자세 칸에 새 단추 이름이 나오고, 옛 동작은 짓기 단추 그대로다', () => {
@@ -314,13 +314,13 @@ describe('W71 편집기 화면: 컷 칩과 다시 그리기 단추', () => {
     const drawnHtml = renderToStaticMarkup(RigPanel({ ...props, draw: { ...buttons, poseChanged: false } }))
     expect(drawnHtml).toContain('이 자세로 다시 그리기')
     expect(drawnHtml).toContain('남은 컷 모두 다시 그리기 · 2컷')
-    expect(drawnHtml).toContain('손질한 컷 2번은 빼고 담습니다')
-    expect(drawnHtml).not.toContain('다시 짓기')
+    expect(drawnHtml).toContain('손질한 컷 2번 뺌')
+    expect(drawnHtml).not.toContain('다시 만들기')
     expect(drawnHtml).toContain('<div class="ed-pose-next"></div>')
     const changedHtml = renderToStaticMarkup(RigPanel({ ...props, draw: { ...buttons, poseChanged: true } }))
     expect(changedHtml).toMatch(/<div class="ed-pose-next"><span role="status">자세가 바뀜<\/span><button[^>]*>이 자세로 다시 그리기<\/button><\/div>/)
     const oldHtml = renderToStaticMarkup(RigPanel(props))
-    expect(oldHtml).toContain('이 자세로 다시 짓기')
+    expect(oldHtml).toContain('이 자세로 다시 만들기')
     expect(oldHtml).not.toContain('다시 그리기')
   })
 

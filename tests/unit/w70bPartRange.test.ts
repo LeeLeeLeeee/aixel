@@ -27,14 +27,14 @@ const input = (over: Partial<PartRangeInput> = {}): PartRangeInput => ({
 
 describe('W70b 부위 범위 보기: the line over the picture', () => {
   it('names the chosen part with its shown and hidden cells, and asks for a part when none is chosen', () => {
-    expect(partRangeView(input()).line).toBe('지금 부위: 팔 · 보이는 칸 1 · 가려진 칸 1')
-    expect(partRangeView(input({ chosen: body })).line).toBe('지금 부위: 몸통 · 보이는 칸 2 · 가려진 칸 0')
-    expect(partRangeView(input({ chosen: null })).line).toBe('부위를 고르세요')
+    expect(partRangeView(input()).line).toBe('지금 부위: 팔 · 보이는 픽셀 1 · 가려진 픽셀 1')
+    expect(partRangeView(input({ chosen: body })).line).toBe('지금 부위: 몸통 · 보이는 픽셀 2 · 가려진 픽셀 0')
+    expect(partRangeView(input({ chosen: null })).line).toBe('부위 고르기 먼저')
   })
 
   it('shows the part the pointer is on in the list, but not the chosen one again', () => {
-    expect(partRangeView(input({ inspected: body })).line).toBe('올려 봄: 몸통 · 보이는 칸 2 · 가려진 칸 0')
-    expect(partRangeView(input({ inspected: arm })).line).toBe('지금 부위: 팔 · 보이는 칸 1 · 가려진 칸 1')
+    expect(partRangeView(input({ inspected: body })).line).toBe('올려 봄: 몸통 · 보이는 픽셀 2 · 가려진 픽셀 0')
+    expect(partRangeView(input({ inspected: arm })).line).toBe('지금 부위: 팔 · 보이는 픽셀 1 · 가려진 픽셀 1')
   })
 })
 
@@ -57,7 +57,7 @@ describe('W70b 부위 범위 보기: 고른 부위 over the picture', () => {
 
   it('does not only fade: a part with no cell in the cut says so and leaves the picture as it is', () => {
     const view = partRangeView(input({ chosen: { ...arm, cells: [null, null, null, null] }, rig: { ...rig('parts'), owners: ['body', 'body', null, null] } }))
-    expect(view.line).toBe('지금 부위: 팔 · 보이는 칸 0 · 가려진 칸 0 · 이 컷에 칸이 없습니다')
+    expect(view.line).toBe('지금 부위: 팔 · 보이는 픽셀 0 · 가려진 픽셀 0 · 이 컷에 픽셀 없음')
     expect(view.focus).toBeNull()
   })
 
@@ -103,16 +103,16 @@ describe('W70b 부위 범위 보기: the part list', () => {
       onNote: vi.fn(), range: { mode: 'all', setMode: vi.fn(), strength: 50, setStrength: vi.fn() }, points: null
     }))
     expect(markup).toContain(`class="ed-rig-dot" style="background:${guideColor(0, 2)}"`)
-    expect(markup).toMatch(/aria-pressed="true"[^>]*>부위 색 모두 보기<\/button>/)
+    expect(markup).toMatch(/aria-pressed="true"[^>]*>부위 색 모두 보기<span class="ed-picked" aria-hidden="true"> · 선택<\/span><\/button>/)
     expect(markup).toContain('aria-label="부위 색 진하기"')
   })
 })
 
 describe('W70b 부위 범위 보기: the panel row of hidden cells reads like the line over the picture', () => {
   it('counts the hidden cells of the cut shown and says how they were filled', () => {
-    expect(hiddenFill(rig('parts'), arm)).toBe('가려진 칸 1 · 채운 기록 없음')
-    expect(hiddenFill(rig('parts'), { ...arm, hiddenText: '규칙으로 채움 · 아직 빈 칸 1' })).toBe('가려진 칸 1 · 규칙으로 채움 · 아직 빈 칸 1')
-    expect(hiddenFill(rig('parts'), body)).toBe('가려진 칸 0')
+    expect(hiddenFill(rig('parts'), arm)).toBe('가려진 픽셀 1 · 채운 기록 없음')
+    expect(hiddenFill(rig('parts'), { ...arm, hiddenText: '규칙으로 채움 · 아직 빈 칸 1' })).toBe('가려진 픽셀 1 · 규칙으로 채움 · 아직 빈 칸 1')
+    expect(hiddenFill(rig('parts'), body)).toBe('가려진 픽셀 0')
   })
 })
 

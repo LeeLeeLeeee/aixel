@@ -187,7 +187,7 @@ test('timeline picks, draws, puts back, times, duplicates, moves, deletes, plays
     await page.mouse.move(gx - 40, gy, { steps: 4 })
     await page.mouse.up()
     await expect(page.locator('.ed-cut-chip')).toHaveText('컷 4 · 7ms')
-    await expect(page.locator('.ed-msg')).toContainText('끌어서 바꾸는 컷 시간은 10–60000ms에서 멈춥니다')
+    await expect(page.locator('.ed-msg')).toContainText('끌어 바꾸는 컷 시간은 10–60000ms에서 멈춤')
     await end.focus()
     await page.keyboard.press('ArrowLeft')
     await expect(page.locator('.ed-cut-chip')).toHaveText('컷 4 · 7ms')
@@ -238,7 +238,7 @@ test('timeline picks, draws, puts back, times, duplicates, moves, deletes, plays
     // 앞 컷 겹쳐 보기: off on the first cut, with its reason; on for cut 2.
     await page.getByRole('button', { name: '컷 1', exact: true }).click()
     await expect(page.getByRole('button', { name: /앞 컷 겹쳐 보기/ })).toBeDisabled()
-    await expect(page.getByText('첫 컷이라 앞으로 옮길 수 없습니다', { exact: true })).toBeVisible()
+    await expect(page.getByText('첫 컷 · 앞으로 못 옮김', { exact: true })).toBeVisible()
     await page.keyboard.press('.')
     await expect(page.locator('.ed-cut-chip')).toHaveText('컷 2 · 60ms')
 
@@ -270,7 +270,7 @@ test('timeline picks, draws, puts back, times, duplicates, moves, deletes, plays
     await page.getByRole('checkbox', { name: '컷 3 고르기' }).check()
     await page.getByRole('checkbox', { name: '컷 4 고르기' }).check()
     await expect(page.getByRole('button', { name: '고른 컷만 다시 요청' })).toBeDisabled()
-    await expect(page.getByText('고른 컷만 다시 요청은 동작, 자세, 프레임 단계에서 합니다')).toBeVisible()
+    await expect(page.getByText('고른 컷만 다시 요청은 동작, 자세, 프레임 단계에서만')).toBeVisible()
     if (shots) await page.screenshot({ path: join(shots, '3-2a-cuts-ticked.png') })
     await page.getByRole('checkbox', { name: '컷 3 고르기' }).uncheck()
     await page.getByRole('checkbox', { name: '컷 4 고르기' }).uncheck()

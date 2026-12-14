@@ -94,7 +94,7 @@ test('손질 그림과 발끝이 창과 서랍에 맞고 지적 세 줄과 다�
       const hidden = page.getByRole('button', { name: /^가려진 곳 보기/ })
       await more.click()
       await expect(hidden).toBeEnabled()
-      await expect(page.getByText('고른 레이어 위의 그림을 흐리게 봅니다', { exact: true })).toBeVisible()
+      await expect(hidden).toContainText('끔')
       expect(await area.boundingBox()).toEqual(beforeMore)
       await page.keyboard.press('Escape')
       await expect(hidden).toBeHidden()
@@ -109,7 +109,7 @@ test('손질 그림과 발끝이 창과 서랍에 맞고 지적 세 줄과 다�
       const rows = drawer.locator('.ed-check-item')
       await expect(rows).toHaveCount(3)
       for (const row of await rows.all()) {
-        await expect(row.getByRole('button', { name: /그 칸 보기/ })).toBeInViewport({ ratio: 1 })
+        await expect(row.getByRole('button', { name: /그 픽셀 보기/ })).toBeInViewport({ ratio: 1 })
       }
       const settings = drawer.locator('.ed-check-settings')
       const art = page.locator('.ed-art')
@@ -129,7 +129,7 @@ test('손질 그림과 발끝이 창과 서랍에 맞고 지적 세 줄과 다�
       await clusters.click()
       await expect(clusters).toBeChecked()
       await expect.poll(() => readCheckSettings(asset)).toEqual([])
-      await expect(page.locator('.ed-msg')).toContainText('색 덩어리를 다시 켰습니다')
+      await expect(page.locator('.ed-msg')).toContainText('색 덩어리 다시 켬')
       await expect(drawer.locator('.ed-check-off')).toHaveCount(0)
       await expect.poll(pictureFits).toBe(true)
       const afterSettings = await zoom.innerText()

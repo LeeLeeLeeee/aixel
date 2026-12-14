@@ -53,16 +53,19 @@ function RangeRow({ range }: { range: Props['range'] }): React.JSX.Element {
       <div className="ed-rig-range-seg" role="group" aria-label="부위 색">
         <span className="dim-text">부위 색</span>
         {RANGE_WORDS.map(({ mode, text }) => (
-          <button key={mode} type="button" className="ed-btn-sm" aria-pressed={range.mode === mode} onClick={() => range.setMode(mode)}>{text}</button>
+          <button key={mode} type="button" className="ed-btn-sm" aria-pressed={range.mode === mode} onClick={() => range.setMode(mode)}>{text}<span className="ed-picked" aria-hidden="true"> · 선택</span></button>
         ))}
       </div>
       <OpacityControl label={range.mode === 'all' ? '부위 색 진하기' : '다른 부위 진하기'} value={range.strength} onChange={range.setStrength} visible={range.mode !== 'none'} />
+      {/* W77: the marks' meaning stays as a legend (the sentence that said it went in W76). It stays put whatever the mode,
+          since a part under the pointer is outlined even with 끔. */}
+      <p className="dim-text ed-rig-legend">실선 고르거나 마우스 올린 부위 · 점선 가려진 픽셀</p>
     </div>
   )
 }
 
 /** Shown while a plain or fx layer is active: the part values stay in view but cannot change the rig. */
-const OTHER_LAYER_WHY = '다른 레이어를 고치는 중이라 잠김 · 부위를 누르면 풀림'
+const OTHER_LAYER_WHY = '잠김 · 부위 누르면 풀림'
 
 const STAGE_WORDS: Record<EditorRig['stage'], string> = {
   joints: '관절 단계',
@@ -118,14 +121,14 @@ export function RigPanel(props: Props): React.JSX.Element {
             )
           })}
         </ul>
-        {rig.needsRebuild ? <p className="dim-text ed-layer-why">붙는 점이나 도는 점이 바뀌어 다시 지어야 할 컷: {rig.needsRebuild}</p> : null}
+        {rig.needsRebuild ? <p className="dim-text ed-layer-why">다시 만들 컷: {rig.needsRebuild}</p> : null}
       </section>
       {rig.stage === 'joints' ? (
         <section className="ed-side-sec">
           <div className="ed-side-head">
             <h2>관절 {rig.joints.length}</h2>
           </div>
-          <p className="dim-text ed-layer-why">점에 마우스를 올리면 관절 이름이 나옵니다. 관절 도구로 점 가까이를 눌러 끌어 옮깁니다. 붙는 점, 앞뒤 순서, 모양은 부위 단계에서 고칩니다</p>
+          <p className="dim-text ed-layer-why">붙는 점, 앞뒤 순서, 모양은 부위 단계에서</p>
         </section>
       ) : null}
       {rig.stage === 'motion' ? <PoseSection {...props} /> : null}
@@ -148,8 +151,8 @@ function keepChosenInView(tree: HTMLUListElement | null, chosenId: string | null
 /** 「가려진 칸 28 · 규칙으로 채움」: the cut's hidden cells, as on the line over the picture, and how they were filled. */
 export function hiddenFill(rig: Pick<EditorRig, 'owners'>, part: EditorRigPart): string {
   const { hidden } = partCounts(rig, part, part.cells)
-  if (part.hiddenText) return `가려진 칸 ${hidden} · ${part.hiddenText}`
-  return hidden > 0 ? `가려진 칸 ${hidden} · 채운 기록 없음` : '가려진 칸 0'
+  if (part.hiddenText) return `가려진 픽셀 ${hidden} · ${part.hiddenText}`
+  return hidden > 0 ? `가려진 픽셀 ${hidden} · 채운 기록 없음` : '가려진 픽셀 0'
 }
 
 /** The chosen part's name and main settings, above the tree. */
@@ -173,7 +176,7 @@ function PartMain(props: Props & { part: EditorRigPart }): React.JSX.Element {
         <dd>({part.anchor.x}, {part.anchor.y}) <span className="dim-text">{part.parentName ? '부모에 붙는 자리' : '맨 위 부위의 자리'}{joined ? ' · 도는 점도 여기' : ''}</span></dd>
         {joined ? null : <>
           <dt>도는 점</dt>
-          <dd>({part.pivot.x}, {part.pivot.y}) <span className="dim-text">{pivot ? `보통 ${pivot} 칸` : part.parentName ? '이 부위가 도는 자리' : '몸 전체가 도는 자리'}</span></dd>
+          <dd>({part.pivot.x}, {part.pivot.y}) <span className="dim-text">{pivot ? `보통 ${pivot} 자리` : part.parentName ? '이 부위가 도는 자리' : '몸 전체가 도는 자리'}</span></dd>
         </>}
       </dl>
       {props.points ? <p className="ed-rig-points">
@@ -181,12 +184,11 @@ function PartMain(props: Props & { part: EditorRigPart }): React.JSX.Element {
           ? <button type="button" className="ed-btn-sm" onClick={props.points.onSplit}>도는 점 나누기</button>
           : <button type="button" className="ed-btn-sm" onClick={props.points.onJoin}>도는 점 합치기</button>}
         <span className="dim-text">{joined
-          ? '붙는 점 하나로 붙고 돕니다. 도는 자리를 따로 정할 때만 나눕니다'
-          : '이 부위만 도는 점이 따로 있습니다. 합치면 도는 점이 붙는 점 자리로 갑니다'}</span>
+          ? '붙는 점 하나 · 돌려서 이음새가 벌어지면 나눈 뒤 도는 점을 관절 쪽으로'
+          : '도는 점 따로 · 이음새가 벌어지면 도는 점을 관절 쪽으로 · 합치면 붙는 점 자리로'}</span>
       </p> : null}
       <div className="ed-turn-side">
         <TurnRow state={props.turn} boxW={84} label="고른 부위 돌려 보기" />
-        <p className="dim-text ed-layer-why">{joined ? '돌렸을 때 이음새가 벌어지면 「도는 점 나누기」 뒤 도는 점을 관절 쪽으로 옮깁니다' : '돌렸을 때 이음새가 벌어지면 도는 점을 관절 쪽으로 옮깁니다'}</p>
       </div>
       {(rig.stage === 'parts' || rig.stage === 'motion') ? <dl className="ed-rig-facts">
           <dt>이 컷 순서</dt>
@@ -199,7 +201,7 @@ function PartMain(props: Props & { part: EditorRigPart }): React.JSX.Element {
       </dl> : null}
       {reference ? (
         <figure className="ed-rig-reference">
-          <figcaption>기준 자세 · 그림의 점을 끌어 옮깁니다</figcaption>
+          <figcaption>기준 자세</figcaption>
           <div className="ed-rig-reference-scroll">
             <div className="ed-rig-reference-image">
               <img src={reference.png} alt="기준 자세" width={reference.width * zoom} height={reference.height * zoom} />
@@ -209,8 +211,8 @@ function PartMain(props: Props & { part: EditorRigPart }): React.JSX.Element {
           </div>
         </figure>
       ) : <p className="dim-text ed-layer-why">{joined
-        ? '선택 도구에서는 점이 움직이지 않습니다. 붙는 점 도구로 바꿔 그림에서 옮기면 도는 점도 함께 옮겨집니다'
-        : '선택 도구에서는 점이 움직이지 않습니다. 붙는 점이나 도는 점 도구로 바꿔 그림에서 옮깁니다'}</p>}
+        ? '선택 도구 · 점 안 움직임 · 붙는 점 도구로'
+        : '선택 도구 · 점 안 움직임 · 붙는 점이나 도는 점 도구로'}</p>}
       </fieldset>
     </section>
   )
@@ -221,8 +223,8 @@ function PartMore(props: Props & { part: EditorRigPart }): React.JSX.Element {
   const { rig, part, act } = props
   const n = rig.parts.length
   const visible = rig.parts.filter((p) => p.frameOrder !== null).length
-  const backWhy = part.frameOrder === null ? '이 컷에 없는 부위입니다' : part.frameOrder === 0 ? '맨 뒤 부위입니다' : null
-  const frontWhy = part.frameOrder === null ? '이 컷에 없는 부위입니다' : part.frameOrder === visible - 1 ? '맨 앞 부위입니다' : null
+  const backWhy = part.frameOrder === null ? '이 컷에 없는 부위' : part.frameOrder === 0 ? '맨 뒤 부위' : null
+  const frontWhy = part.frameOrder === null ? '이 컷에 없는 부위' : part.frameOrder === visible - 1 ? '맨 앞 부위' : null
   const ramps = rig.ramps.filter((r) => part.ramps.length === 0 || part.ramps.includes(r.name))
   return (
     <section className="ed-side-sec" aria-label="고른 부위의 모양과 색">
@@ -232,10 +234,10 @@ function PartMore(props: Props & { part: EditorRigPart }): React.JSX.Element {
       <fieldset className="ed-rig-lock" disabled={!props.rigActive}>
       <dl className="ed-rig-facts">
         {(rig.stage === 'parts' || rig.stage === 'motion') ? <>
-          <dt>층 펼치기</dt>
+          <dt>순서 펼치기</dt>
           <dd>
             <label>범위 <select aria-label="부위 순서 변경 범위" value={props.scope} onChange={(e) => props.onScope(e.target.value === 'all' ? 'all' : 'frame')}><option value="frame">이 컷만</option><option value="all">모든 컷</option></select></label>
-            <span className="dim-text">Option(Alt)을 누른 채 그림을 끌면 층이 펼쳐집니다</span>
+            <span className="dim-text">Option(Alt) 끌기 · 순서 펼치기</span>
           </dd>
         </> : null}
         <dt>모든 컷의 기본 순서</dt>
@@ -271,7 +273,7 @@ function PartMore(props: Props & { part: EditorRigPart }): React.JSX.Element {
         <dd>
           {part.shapes.map((s) => (
             <span key={s.id} className="ed-rig-shape">
-              <span title={s.id}>
+              <span>
                 {s.name}
                 {s.angle ? ` ${s.angle}` : ''}
                 {s.id === part.placed?.shapeId ? ' · 이 컷' : ''}
@@ -299,7 +301,7 @@ function PartMore(props: Props & { part: EditorRigPart }): React.JSX.Element {
           {part.shapes.find((s) => s.deleteWhy) ? <span className="dim-text">지우기 · {part.shapes.find((s) => s.deleteWhy)?.deleteWhy}</span> : null}
         </dd>
         {/* W70b: the same count as the line over the picture, then how those cells were filled. */}
-        <dt>가려진 칸 채움</dt>
+        <dt>가려진 픽셀 채움</dt>
         <dd>{hiddenFill(rig, part)}</dd>
         <dt>램프</dt>
         <dd>{ramps.length === 0 ? '없음' : ramps.map((r) => <RampRow key={r.name} ramp={r} paintColor={props.paintColor} act={act} />)}</dd>
@@ -312,7 +314,7 @@ function PartMore(props: Props & { part: EditorRigPart }): React.JSX.Element {
 function RampRow({ ramp, paintColor, act }: { ramp: { name: string; colors: string[] }; paintColor: string | null; act: (a: EditorAction) => void }): React.JSX.Element {
   const [step, setStep] = useState<number | null>(null)
   const current = step !== null ? ramp.colors[step] : null
-  const why = step === null ? '바꿀 단계를 먼저 누르세요' : !paintColor ? '팔레트에서 색을 고르세요' : paintColor === current ? '고른 색이 이 단계 색과 같습니다' : null
+  const why = step === null ? '바꿀 단계 먼저' : !paintColor ? '색 고르기 먼저' : paintColor === current ? '이 단계 색과 같음' : null
   return (
     <span className="ed-rig-shape" style={{ flexWrap: 'wrap' }}>
       <span>{ramp.name}</span>
@@ -356,13 +358,13 @@ function PoseSection(props: Props): React.JSX.Element {
   const saved = rig.pose?.rot ?? {}
   const locked = rig.rebuildWhy ?? (!props.rigActive ? OTHER_LAYER_WHY : null)
   // W70b 31번: a turn handle builds the cut at once; these buttons are for after a 붙는 점 or 도는 점 moved.
-  const why = locked ?? (rig.rebuildCuts.length === 0 ? '다시 지을 컷이 없습니다' : !rig.rebuildCuts.includes(frameId) ? '이 컷은 다시 지을 것이 없습니다' : null)
-  const allWhy = locked ?? (rig.rebuildCuts.length === 0 ? '다시 지을 컷이 없습니다' : null)
+  const why = locked ?? (rig.rebuildCuts.length === 0 ? '다시 만들 컷 없음' : !rig.rebuildCuts.includes(frameId) ? '이 컷은 다시 만들 것 없음' : null)
+  const allWhy = locked ?? (rig.rebuildCuts.length === 0 ? '다시 만들 컷 없음' : null)
   return (
     <section className="ed-side-sec">
       <div className="ed-side-head">
         <h2>이 컷의 자세</h2>
-        <span className="dim-text">{rig.pose ? '관절마다 도는 각도(도)' : '이 컷에는 아직 자세가 없습니다'}</span>
+        <span className="dim-text">{rig.pose ? '관절마다 도는 각도(도)' : '자세 없음'}</span>
       </div>
       {draw ? <div className="ed-pose-next">
         {draw.poseChanged ? <>
@@ -375,7 +377,7 @@ function PoseSection(props: Props): React.JSX.Element {
       <dl className="ed-rig-facts">
         {rig.bones.map((bone) => (
           <span key={bone} style={{ display: 'contents' }}>
-            <dt title={bone}>{partLabel(bone, rig.partNames)}</dt>
+            <dt data-bone={bone}>{partLabel(bone, rig.partNames)}</dt>
             <dd>
               <button type="button" className="ed-btn-sm" aria-pressed={props.bone === bone} disabled={!rig.parts.some((part) => part.turnBones.some((item) => item.id === bone))} onClick={() => props.onBone(bone)}>{saved[bone] ?? 0}° · {props.bone === bone ? '고름' : '돌리기'}</button>
             </dd>
@@ -384,17 +386,17 @@ function PoseSection(props: Props): React.JSX.Element {
       </dl>
       </fieldset>
       {draw ? <DrawButtons {...draw} /> : <>
-      <p className="dim-text ed-layer-why">부위 고르기 도구로 부위를 골라 그림의 회전 손잡이를 끌면 그 자리에서 바로 다시 지어집니다. Shift는 15°씩 돕니다.</p>
+      <p className="dim-text ed-layer-why">회전 손잡이 · Shift 15°씩</p>
       <div className="ed-layer-actions">
         <button type="button" className="ed-btn-sm" disabled={why !== null} title={why ?? undefined} onClick={() => act({ type: 'rigPose', frameId, rot: saved })}>
-          이 자세로 다시 짓기
+          이 자세로 다시 만들기
         </button>
         <button type="button" className="ed-btn-sm" disabled={allWhy !== null} title={allWhy ?? undefined} onClick={() => act({ type: 'rigRebuildAll' })}>
-          {rig.rebuildCuts.length > 0 ? `남은 컷 모두 다시 짓기 · ${rig.rebuildCuts.length}컷` : '남은 컷 모두 다시 짓기'}
+          {rig.rebuildCuts.length > 0 ? `남은 컷 모두 다시 만들기 · ${rig.rebuildCuts.length}컷` : '남은 컷 모두 다시 만들기'}
         </button>
       </div>
       <p className="dim-text ed-layer-why">
-        붙는 점이나 도는 점을 옮긴 뒤에 씁니다. 손수정한 모양은 바꾸지 않습니다 · {locked ?? (rig.needsRebuild ? `다시 지을 컷: ${rig.needsRebuild}` : '지금은 다시 지을 컷이 없습니다')}
+        점 옮긴 뒤 · 손수정 모양은 그대로 · {locked ?? (rig.needsRebuild ? `다시 만들 컷: ${rig.needsRebuild}` : '다시 만들 컷 없음')}
       </p>
       </>}
     </section>

@@ -70,7 +70,7 @@ async function withEditor(cover: boolean, run: (page: Page, stage: StageStore<Pi
       await page.getByRole('button', { name: '검증 그림', exact: true }).click()
       await page.getByRole('button', { name: '직접 고치기', exact: true }).click()
       await expect(page.locator('.ed-hit')).toBeVisible()
-      await page.getByRole('button', { name: '알겠어요', exact: true }).click()
+      await page.locator('.ed-pop-intro').getByRole('button', { name: '닫기', exact: true }).click()
       if (cover) await page.locator('.ed-layer-name').filter({ hasNotText: upperName }).click()
       await run(page, stage)
     } finally {

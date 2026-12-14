@@ -586,7 +586,7 @@ FAKE_PLAN='${look}' exec node "${fake}" "$@"
       await expect(page.getByRole('button', { name: /^타임라인/ })).toHaveAttribute('aria-expanded', 'true') // 2판 2-8: opens with the timeline out
       await expect(page.getByRole('button', { name: '컷 2 · 편집 중', exact: true })).toBeVisible()
       await expect(page.getByLabel('1배 미리보기 · 컷 2')).toBeVisible()
-      await expect(page.getByText('검사 칸 (31, 11)', { exact: true })).toBeVisible()
+      await expect(page.getByText('검사 픽셀 (31, 11)', { exact: true })).toBeVisible()
       await shot(page, 'm11e-editor')
 
       // M13d: Alt-drag opens the part stack sideways. Each layer drag is a single undoable edit;
@@ -679,7 +679,7 @@ FAKE_PLAN='${look}' exec node "${fake}" "$@"
 
       // The rotation handle changes the chosen bone in one edit; Shift snaps to 15°.
       const posePanel = page.locator('section').filter({ has: page.getByRole('heading', { name: '이 컷의 자세' }) })
-      await posePanel.locator('dt[title="head"] + dd button').click()
+      await posePanel.locator('dt[data-bone="head"] + dd button').click()
       const turn = page.locator('.ed-rig-handle-turn:enabled')
       await expect(turn).toBeVisible()
       await turn.scrollIntoViewIfNeeded()

@@ -57,8 +57,8 @@ export function useEditorRecheck(stage: StageView | null, runs: RunView[], targe
   const stale = checksStale(stage)
   const draftHash = stage.draft?.documentHash
   return {
-    why: checking ? '검사하는 중입니다…' : sending ? '보내는 중입니다…' : !draftHash ? '검사할 작업본이 없습니다' : !stale ? '검사 값이 모두 지금 작업본의 것입니다' : null,
-    note: error ?? (!checking && checkRun?.state === 'failed' ? `실행 ${checkRun.number} 검사 실패 · ${checkRun.failure?.reason ?? '까닭을 남기지 않았습니다.'}` : null),
+    why: checking ? '검사 중…' : sending ? '보내는 중…' : !draftHash ? '검사할 작업본 없음' : !stale ? '검사 값 모두 지금 작업본 것' : null,
+    note: error ?? (!checking && checkRun?.state === 'failed' ? `실행 ${checkRun.number} 검사 실패 · ${checkRun.failure?.reason ?? '까닭 없음'}` : null),
     onRun: () => {
       if (!draftHash || sending) return
       setSending(true)
@@ -102,7 +102,7 @@ export function OthersRow({ rows, width, height, cells }: {
         <span className="dim-text">같은 라이브러리의 다른 캐릭터</span>
         {rows.length > 0 ? <CompareView pair mode={mode} setMode={setMode} opacity={opacity} setOpacity={setOpacity} separate="나란히" /> : null}
       </div>
-      {rows.length === 0 ? <span className="dim-text">미리 볼 그림이 있는 다른 캐릭터가 없습니다</span> : null}
+      {rows.length === 0 ? <span className="dim-text">미리 볼 그림 있는 다른 캐릭터 없음</span> : null}
       {rows.map((row) => (
         <figure key={row.assetId}>
           <span className="ed-preview-box ed-other-box" style={{ background: '#0b0f15' }}>
@@ -136,8 +136,8 @@ export function checkWords(stage: StageView | null): { head: string; notices: st
   const failing = blocks.filter((c) => !c.ok).length
   const notes = checks.filter((c) => c.level === 'notice')
   const found = notes.filter((c) => !c.ok).length
-  if (!stage?.checks) return { head: '아직 검사한 것이 없습니다', notices: null, bar: '아직 검사 없음' }
-  const head = failing > 0 ? `확정을 막는 검사 ${failing}개 · 확정 전에 고쳐 주세요` : `확정을 막는 검사 ${blocks.length}개 · 모두 통과`
+  if (!stage?.checks) return { head: '아직 검사 없음', notices: null, bar: '아직 검사 없음' }
+  const head = failing > 0 ? `확정을 막는 검사 ${failing}개 · 고친 뒤 확정` : `확정을 막는 검사 ${blocks.length}개 · 모두 통과`
   return {
     head,
     notices: notes.length ? `알리기만 하는 검사 ${notes.length}개 가운데 지적 ${found}개` : null,
@@ -194,8 +194,8 @@ export function CheckPanel({ stage, recheck, selected, onSelect, onShow, onCheck
       </div>
       {recheck ? (
         <div className="ed-check-recheck">
-          <button type="button" className="ed-btn-sm" disabled={recheck.why !== null} title={recheck.why ?? '지금 작업본으로 검사를 다시 합니다'} onClick={recheck.onRun}>다시 검사</button>
-          <span className="dim-text">{recheck.note ?? recheck.why ?? '작업본이 바뀌어 다시 검사해야 확정할 수 있습니다'}</span>
+          <button type="button" className="ed-btn-sm" disabled={recheck.why !== null} title={recheck.why ?? undefined} onClick={recheck.onRun}>다시 검사</button>
+          <span className="dim-text">{recheck.note ?? recheck.why ?? '다시 검사 필요'}</span>
         </div>
       ) : null}
       <ol className="ed-check-list">
@@ -210,8 +210,8 @@ export function CheckPanel({ stage, recheck, selected, onSelect, onShow, onCheck
               <span className="dim-text">{selected === check.id ? `${check.amount} · 보는 중` : check.amount}</span>
             </button>
             {check.cells.length ? (
-              <button type="button" className="ed-btn-sm ed-check-show" aria-label={`${check.label} 그 칸 보기`} onClick={() => onShow(check.id)}>
-                그 칸 보기
+              <button type="button" className="ed-btn-sm ed-check-show" aria-label={`${check.label} 그 픽셀 보기`} onClick={() => onShow(check.id)}>
+                그 픽셀 보기
               </button>
             ) : null}
           </li>
@@ -227,7 +227,6 @@ export function CheckPanel({ stage, recheck, selected, onSelect, onShow, onCheck
         <div className="ed-check-settings">
           <button type="button" className="ed-btn-sm" popoverTarget={settingsId}>검사 설정</button>
           <div id={settingsId} className="ed-check-settings-pop" popover="auto" role="group" aria-label="검사 설정 · 이 에셋만">
-            <p className="dim-text">이 에셋에서 지금 단계의 검사를 켜고 끕니다.</p>
             {settings.map((key) => (
               <label key={key}>
                 <input type="checkbox" checked={!off.some((item) => item.key === key)} disabled={checkBusy}
@@ -242,9 +241,9 @@ export function CheckPanel({ stage, recheck, selected, onSelect, onShow, onCheck
         <p className="dim-text ed-check-off">꺼 둔 검사 {off.length}개 · {off.map(({ label }) => label).join(', ')}</p>
       ) : null}
       {staleProposal && (proposal || proposals.length || changedProposalCells) ? (
-        <p className="dim-text">마지막 검사 때 제안입니다 · 다시 검사하면 새로 계산합니다</p>
+        <p className="dim-text">지난 검사 제안 · 다시 검사하면 새로 계산</p>
       ) : null}
-      {changedProposalCells ? <p className="dim-text">이미 바뀐 칸 {changedProposalCells}개는 뺐습니다</p> : null}
+      {changedProposalCells ? <p className="dim-text">이미 바뀐 픽셀 {changedProposalCells}개 뺌</p> : null}
       <div className="ed-proposal">
         {proposal && cell ? (
           <>
@@ -252,23 +251,23 @@ export function CheckPanel({ stage, recheck, selected, onSelect, onShow, onCheck
             <span aria-hidden="true">→</span>
             <Swatch color={cell.after} />
             <span className="ed-proposal-text">
-              남은 {remaining}칸 · ({cell.x}, {cell.y})
+              남은 {remaining}픽셀 · ({cell.x}, {cell.y})
             </span>
             <button type="button" className="ed-btn-sm" onClick={onTake}>
-              이 칸 받기
+              이 픽셀 받기
             </button>
             <button type="button" className="ed-btn-sm" onClick={onSkip}>
               건너뛰기
             </button>
           </>
         ) : proposals.length === 0 ? (
-          <span className="dim-text">{proposal ? '이 제안의 칸을 모두 봤습니다' : '정리 제안이 없습니다'}</span>
+          <span className="dim-text">{proposal ? '이 제안 모두 봄' : '정리 제안 없음'}</span>
         ) : (
           <>
-            <span className="dim-text">{proposal ? '이 제안의 칸을 모두 봤습니다 ·' : '정리 제안 ·'}</span>
+            <span className="dim-text">{proposal ? '이 제안 모두 봄 ·' : '정리 제안 ·'}</span>
             {proposals.map((p) => (
               <button key={p.id} type="button" className="ed-btn-sm" onClick={() => onProposal(p.id)}>
-                {p.label} {p.cells.length}칸
+                {p.label} {p.cells.length}픽셀
               </button>
             ))}
           </>

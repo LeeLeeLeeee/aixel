@@ -13,13 +13,13 @@ export function useTurnPreview(target: EditorTarget, partId: string | null, part
   const [state, setState] = useState<TurnState>({ images: null, text: null })
   useEffect(() => {
     if (why) return setState({ images: null, text: why })
-    if (!partId) return setState({ images: null, text: '돌려 볼 부위를 고르세요' })
+    if (!partId) return setState({ images: null, text: '부위 고르기 먼저' })
     let live = true
     setState((s) => ({ images: s.images, text: `${partName ?? partId} 돌려 보는 중` }))
     const timer = setTimeout(() => {
       void window.aixelEditor.editorTurnPreview(target, partId).then((result) => {
         if (!live) return
-        if (!result.ok) return setState({ images: null, text: `돌려 보지 못했습니다: ${result.error}` })
+        if (!result.ok) return setState({ images: null, text: `돌려 보기 실패 · ${result.error}` })
         setState({ images: result.images, text: null })
       })
     }, 300)
