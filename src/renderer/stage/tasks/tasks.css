@@ -226,6 +226,8 @@
 }
 .task-picture {
   position: relative;
+  /* .pic fills its parent as a flex item (as in .pic-area). */
+  display: flex;
   height: 520px;
   border-radius: 10px;
   overflow: hidden;

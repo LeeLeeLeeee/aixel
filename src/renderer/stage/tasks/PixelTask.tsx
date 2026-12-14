@@ -91,8 +91,14 @@ export function PixelTask(p: {
       }
     }, (e: unknown) => setPrepare({ key, error: errorText(e) }))
   }
+  // Prepared views drop back to empty when the cleanup settings change while the pixel draft stays the same: forget the
+  // asked draft once the view has candidates, so the same draft is prepared again.
   useEffect(() => {
-    if (prepareKey && asked.current !== prepareKey) runPrepare(prepareKey)
+    if (!prepareKey) {
+      asked.current = null
+      return
+    }
+    if (asked.current !== prepareKey) runPrepare(prepareKey)
   }, [prepareKey])
 
   const act = async (action: PixelTaskAction): Promise<boolean> => {
