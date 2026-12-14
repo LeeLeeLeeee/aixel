@@ -124,10 +124,10 @@ test('프레임 단계: 시간 막대와 이음새, 캐릭터 위 무대에서 �
       // 판 비교: 시간을 고친 작업본과 1판. 비교를 켜고 꺼도 자리 그대로.
       await dialog.getByLabel('견줄 판').selectOption({ label: '1판' })
       await dialog.getByRole('button', { name: '밀어 보기', exact: true }).click()
-      await expect(dialog.getByTestId('stage-compare-text')).toHaveText('밀어 보기 · 선 왼쪽이 1판, 오른쪽이 지금입니다')
+      await expect(dialog.getByRole('button', { name: '밀어 보기', exact: true })).toHaveAttribute('aria-pressed', 'true')
       await shot(page, 'm33b-compare-slide')
       await dialog.getByLabel('투명도').fill('30')
-      await expect(dialog.getByTestId('stage-compare-text')).toHaveText('겹쳐 보기 · 1판 위에 지금을 투명도만큼 겹칩니다')
+      await expect(dialog.getByRole('button', { name: '겹쳐 보기', exact: true })).toHaveAttribute('aria-pressed', 'true')
       await dialog.getByRole('group', { name: '보기', exact: true }).getByRole('button', { name: '끔', exact: true }).click()
       expect(await places()).toEqual(before)
       await shot(page, 'm33b-stage-left-3x')

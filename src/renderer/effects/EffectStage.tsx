@@ -180,7 +180,7 @@ export function EffectStage(props: EffectStageProps): React.JSX.Element {
       void loadMotion(preview.attacker.assetId, preview.attacker.motion).then((m) => {
         if (!alive) return
         setMotion(m)
-        setMotionWhy(m ? null : '동작을 읽지 못해 마네킹으로 보입니다')
+        setMotionWhy(m ? null : '동작 읽기 실패 · 모형 표시')
       })
     }
     return () => { alive = false }
@@ -319,9 +319,9 @@ export function EffectStage(props: EffectStageProps): React.JSX.Element {
     `${Math.round(shownMs)} / ${Math.round(length)}ms`
   ].filter(Boolean).join(' · ')
   const compareLabel = compare?.choices.find((c) => c.key === compare.picked)?.label ?? null
-  const compareText = !compare ? '' : mode === 'off' ? '비교 끔 · 지금만 보입니다'
-    : !compare.picked ? '견줄 것을 골라 주세요' : !other ? `${compareLabel} 불러오는 중`
-    : mode === 'slide' ? `밀어 보기 · 선 왼쪽이 ${compareLabel}, 오른쪽이 지금입니다` : `겹쳐 보기 · ${compareLabel} 위에 지금을 투명도만큼 겹칩니다`
+  const compareText = !compare ? '' : mode === 'off' ? '비교 끔 · 지금 판'
+    : !compare.picked ? '고른 판 없음' : !other ? `${compareLabel} 불러오는 중`
+    : mode === 'slide' ? `왼쪽 · ${compareLabel} ↔ 오른쪽 · 지금 판` : `위 · 지금 판 · 아래 · ${compareLabel}`
 
   const pickAttacker = (assetId: string): void => {
     const c = characters.find((x) => x.assetId === assetId)
@@ -340,7 +340,7 @@ export function EffectStage(props: EffectStageProps): React.JSX.Element {
     </select>
     <label className="fxs-field"><span className="hint">공격자</span>
       <select className="input input-sm" aria-label="공격자" disabled={!onCharacters} value={preview.attacker?.assetId ?? ''} onChange={(e) => pickAttacker(e.target.value)}>
-        <option value="">마네킹</option>
+        <option value="">모형</option>
         {characters.map((c) => <option key={c.assetId} value={c.assetId}>{c.name}</option>)}
       </select>
     </label>
@@ -371,24 +371,24 @@ export function EffectStage(props: EffectStageProps): React.JSX.Element {
     </label>
     <Pills label="보는 쪽" values={['right', 'left'] as const} value={preview.facing} words={(v) => (v === 'right' ? '오른쪽' : '왼쪽')}
       onPick={(v) => set({ facing: v })} />
-    <p className="hint">왼쪽은 캐릭터와 이펙트를 함께 뒤집습니다. 고른 값은 이 에셋의 미리 보기 설정으로 저장되고 게임에는 보내지 않습니다.</p>
-    <p className="hint why-slot">{motionWhy ?? (characters.length ? '' : '라이브러리에 동작이 있는 캐릭터가 없어 마네킹으로 봅니다.')}</p>
+    <p className="hint">미리 보기 전용 · 에셋에 저장 · 왼쪽은 캐릭터와 이펙트 반전</p>
+    <p className="hint why-slot">{motionWhy ?? (characters.length ? '' : '동작이 있는 캐릭터 없음 · 모형 표시')}</p>
   </>
   const overlays = <>
     <span className="hint">겹쳐 그리기</span>
     <button type="button" className="pill" aria-pressed={preview.grid} onClick={() => set({ grid: !preview.grid })}>격자 {preview.grid ? '켬' : '끔'}</button>
     <button type="button" className="pill" aria-pressed={preview.cross} onClick={() => set({ cross: !preview.cross })}>붙는 점 {preview.cross ? '켬' : '끔'}</button>
   </>
-  const gridNote = <p className="hint">타일 격자 {tileSize}×{tileSize} · 십자 = 붙는 곳 · 무대 칸 크기는 배율을 바꿔도 그대로</p>
+  const gridNote = <p className="hint">타일 격자 {tileSize}×{tileSize} · 십자 · 붙는 곳</p>
   const canvasBox = (
     <div className="fxs-canvas-box">
       <div className="fxs-canvas-fit">
         <canvas ref={canvas} width={STAGE_W} height={STAGE_H} className="fxs-canvas" data-testid="effect-stage-canvas"
-          aria-label={effect ? '이펙트 미리 보기' : '이펙트가 아직 없습니다'} />
+          aria-label={effect ? '이펙트 미리 보기' : '이펙트 없음'} />
         {comparing && mode === 'slide' ? <div className="fxs-divider" style={{ left: `${pos}%` }} aria-hidden="true" /> : null}
         <span className="chip chip-wait fxs-tag fxs-tag-left" style={{ visibility: comparing ? 'visible' : 'hidden' }}>{compareLabel ?? '판'}</span>
         <span className="chip chip-wait fxs-tag fxs-tag-right" style={{ visibility: comparing ? 'visible' : 'hidden' }}>지금</span>
-        {!effect ? <span className="fxs-empty hint">이펙트가 아직 없습니다 · 캐릭터만 돕니다</span> : null}
+        {!effect ? <span className="fxs-empty hint">이펙트 없음</span> : null}
       </div>
     </div>
   )
@@ -412,7 +412,7 @@ export function EffectStage(props: EffectStageProps): React.JSX.Element {
             {[String(i + 1), i + 1 === preview.startCut ? '시작' : null, i === motionCut ? '지금' : null].filter(Boolean).join(' · ')}
           </span>
         </button>
-      )) : <span className="hint">{onCharacters ? '공격자를 고르면 동작 컷이 여기 보입니다. 컷을 누르면 시작 컷이 됩니다.' : '원본 크기: 캐릭터 없이 이펙트만 봅니다.'}</span>}
+      )) : <span className="hint">{onCharacters ? '동작 컷 없음' : '이펙트 원본 크기'}</span>}
     </div>
   )
   const viewRow = (
@@ -442,9 +442,9 @@ export function EffectStage(props: EffectStageProps): React.JSX.Element {
   const sizeCard = (
     <div className="card">
       <h3>크기</h3>
-      <p className="fxs-size" data-testid="fxs-size">{size?.line ?? '이펙트가 아직 없습니다'}</p>
+      <p className="fxs-size" data-testid="fxs-size">{size?.line ?? '이펙트 없음'}</p>
       <p className="hint fxs-notice">
-        {size?.notice ? <><span className="chip chip-changed">알림</span> {size.notice}<br />막지 않음 · 크게 쓰는 기술도 있어 알리기만 합니다</> : ''}
+        {size?.notice ? <><span className="chip chip-changed">알림</span> {size.notice} · 보내기 가능</> : ''}
       </p>
     </div>
   )
@@ -452,7 +452,7 @@ export function EffectStage(props: EffectStageProps): React.JSX.Element {
   if (props.compact) {
     // M45 좁은 칸(값 편집기, 레이어 이펙트): 무대와 재생만 펼치고, 장면·속도·배율·크기는 무대 위에 여는 칸으로. 지금 값은 한 줄 글로.
     const summary = [
-      onCharacters ? `캐릭터 위 · ${attacker?.name ?? '마네킹'} · ${STAGE_ATTACH_LABELS[preview.attach]}` : '원본 크기',
+      onCharacters ? `캐릭터 위 · ${attacker?.name ?? '모형'} · ${STAGE_ATTACH_LABELS[preview.attach]}` : '원본 크기',
       `속도 ${preview.speed}× · 배율 ${preview.scale}× · 반복 ${repeat ? '켬' : '끔'}`,
       size?.line ?? null, size?.notice ? `알림: ${size.notice}` : null
     ].filter(Boolean).join(' · ')

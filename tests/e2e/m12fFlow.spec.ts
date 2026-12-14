@@ -122,7 +122,7 @@ test('M12f 늦게 더한 세 방향을 짓고 그림 지적을 남겨 네 방향
       }
       await job.getByRole('button', { name: '기준 방향 · 지음' }).click()
       await openTaskSend(page)
-      await page.getByRole('button', { name: '묶음 전체 보내기', exact: true }).click()
+      await page.getByRole('region', { name: '지금 할 일' }).getByRole('button', { name: '게임에 보내기', exact: true }).click()
       const exportPath = libraryPaths.export(lib.root, made.assetId)
       await expect.poll(async () => readFile(join(exportPath, 'asset.json'), 'utf8').catch(() => ''), { timeout: 120_000 }).not.toBe('')
       const bundle = JSON.parse(await readFile(join(exportPath, 'asset.json'), 'utf8')) as { motions: Record<string, { of?: string; dir?: string; frameCount: number }> }

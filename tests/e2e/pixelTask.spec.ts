@@ -99,7 +99,7 @@ test('W74: 픽셀 손질 · 후보 고르기, 직접 칠하기 왕복, 겹친 �
       const status = page.getByRole('region', { name: '정리 선택과 AI 추천' })
       const line = page.locator('.task-compare-line')
       const action = page.getByRole('region', { name: '지금 할 일' })
-      await expect(status).toContainText('0개 후보 고침 · 실제로 바뀐 0칸')
+      await expect(status).toContainText('0개 후보 고침 · 바뀐 픽셀 0개')
       // W74 fix9: 픽셀 손질 opens on one picture; the comparison is turned on by hand.
       await compareOn(page)
       await expect(line).toContainText('원본 · 게임 크기로 바꾼 그대로 ↔ 최종 작업본')
@@ -111,12 +111,12 @@ test('W74: 픽셀 손질 · 후보 고르기, 직접 칠하기 왕복, 겹친 �
       }
       await button(/^떨어진 점 2개/).click()
       await fix(1)
-      await expect(status).toContainText('1개 후보 고침 · 실제로 바뀐 1칸')
+      await expect(status).toContainText('1개 후보 고침 · 바뀐 픽셀 1개')
       await expect(line).toContainText('다른 픽셀 1개')
       await shot(page, '2-one-fixed')
       // 모두 그대로 두기 lets every candidate go again.
       await button('모두 그대로 두기 · 정리 없이 넘기기').click()
-      await expect(status).toContainText('0개 후보 고침 · 실제로 바뀐 0칸')
+      await expect(status).toContainText('0개 후보 고침 · 바뀐 픽셀 0개')
 
       // 직접 칠하기 opens the 손질 editor: the person paints (6, 6) blue with the pencil and comes back to this task (리뷰 10).
       await button('직접 칠하기 · 편집기 열기').click()
@@ -169,7 +169,7 @@ test('W74: 픽셀 손질 · 후보 고르기, 직접 칠하기 왕복, 겹친 �
       expect(await cellOf(asset, (await touch.latestVersion())!.document, 6, 6)).toBe(BLUE)
       // The send task opens with the confirmed picture selected.
       await openTaskSend(page)
-      await expect(button('묶음 전체 보내기')).toBeEnabled()
+      await expect(page.getByRole('region', { name: '지금 할 일' }).getByRole('button', { name: '게임에 보내기', exact: true })).toBeEnabled()
       await shot(page, '4b-send')
     } finally {
       await app.close()

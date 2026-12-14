@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { gameLabel } from '../../shared/stages'
 import { setSentText, type SetSent } from '../../shared/effectSets'
-import { SENT_SUCCESS, type EffectSendEntry, type EffectSendOutcome, type EffectSendRow, type LayeredEffectSendInfo } from '../../shared/api'
+import type { EffectSendEntry, EffectSendOutcome, EffectSendRow, LayeredEffectSendInfo } from '../../shared/api'
 import './effectSend.css'
 
 interface EffectSendDialogProps {
@@ -35,9 +35,9 @@ function layeredCheckItems(row: EffectSendRow): React.JSX.Element[] {
   return (row.layered?.checks ?? []).map(({ level, text, pictures }) => <li key={`${entryKey(row)}:${text}`} className={level === 'changed' ? 'hint-warn' : ''}>
     <strong>{CHECK_LABELS[level]}</strong> · {row.name} · {text}
     {pictures?.length ? <details className="effect-send-changed">
-      <summary>바뀐 칸 보기</summary>
-      <p className="hint">분홍 칸이 팔레트 색으로 바뀐 칸입니다.</p>
-      {pictures.map(({ name, picture }) => <figure key={name}><img src={picture} alt={`${name} 바뀐 칸`} /><figcaption>{name}</figcaption></figure>)}
+      <summary>바뀐 픽셀 보기</summary>
+      <p className="hint"><span className="swatch" style={{ backgroundColor: '#ff00ff' }} aria-hidden="true" /> 바뀐 픽셀</p>
+      {pictures.map(({ name, picture }) => <figure key={name}><img src={picture} alt={`${name} 바뀐 픽셀`} /><figcaption>{name}</figcaption></figure>)}
     </details> : null}
   </li>)
 }
@@ -66,7 +66,7 @@ export function EffectSendTodo({ root, assetId, version, defaultGameId }: Effect
       .catch((reason: unknown) => { if (live) setError(messageOf(reason)) })
     return () => { live = false }
   }, [root, assetId, version, defaultGameId])
-  if (error) return <p className="hint hint-warn">보내기 전 검사 결과를 읽지 못했습니다. {error}</p>
+  if (error) return <details><summary>보내기 전 검사 실패</summary><p className="hint hint-warn">{error}</p></details>
   if (row?.assetId !== assetId || row.version !== version || !row.issues.length) return null
   return <ul className="effect-send-issues">
     {row.issues.map(({ level, text }) => <li key={text} className={level === 'block' ? 'hint-warn' : 'hint'}>
@@ -78,8 +78,8 @@ export function EffectSendTodo({ root, assetId, version, defaultGameId }: Effect
 /** `again` (W60m, audit-w60k 하 1): the effect went to the game before, so a skill may already have it attached. */
 export function EffectSendNext({ showInstall = true, again = false }: { showInstall?: boolean; again?: boolean }): React.JSX.Element {
   return <ol className="effect-send-next">
-    {showInstall ? <li>game-workbench에서 「aixel에서 가져오기」를 눌러 이펙트를 설치합니다.</li> : null}
-    <li>{again ? '전에 보낸 이펙트입니다. 스킬에 이미 붙였다면 가져오기만 하면 새 판이 들어갑니다. 아직 붙이지 않았다면 스킬 화면에서 붙입니다.' : '스킬 화면에서 이펙트를 붙입니다.'}</li>
+    {showInstall ? <li>game-workbench · 「aixel에서 가져오기」</li> : null}
+    <li>{again ? '스킬에 붙인 이펙트는 가져오면 새 판으로 바뀝니다. 처음 붙일 때는 스킬 화면에서 고릅니다.' : '스킬 화면 · 이펙트 붙이기'}</li>
   </ol>
 }
 
@@ -90,7 +90,8 @@ export function EffectSendDialog({ root, setId, title, entries, defaultGameId, s
   const [labels, setLabels] = useState<Record<string, string>>({})
   const [gameId, setGameId] = useState<string | null>(null)
   const [rows, setRows] = useState<EffectSendRow[] | null>(null)
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<{ label: string; detail: string } | null>(null)
+  const [folderError, setFolderError] = useState<string | null>(null)
   const [outcomes, setOutcomes] = useState<Record<string, EffectSendOutcome>>({})
   const [busy, setBusy] = useState(false)
   const [justSent, setJustSent] = useState(false)
@@ -110,7 +111,7 @@ export function EffectSendDialog({ root, setId, title, entries, defaultGameId, s
       setGameId(selected)
       setLabels(labels)
       setProfiles(ids)
-    }).catch((reason: unknown) => { if (live) setError(messageOf(reason)) })
+    }).catch((reason: unknown) => { if (live) setError({ label: '게임 프로필을 읽지 못했습니다', detail: messageOf(reason) }) })
     return () => { live = false }
   }, [root, defaultGameId])
 
@@ -122,7 +123,7 @@ export function EffectSendDialog({ root, setId, title, entries, defaultGameId, s
     const pinned = JSON.parse(list) as EffectSendEntry[]
     void window.aixelExport.inspectEffects(root, pinned, gameId).then((result) => {
       if (live) setRows(result)
-    }).catch((reason: unknown) => { if (live) setError(messageOf(reason)) })
+    }).catch((reason: unknown) => { if (live) setError({ label: '보내기 전 검사 실패', detail: messageOf(reason) }) })
     return () => { live = false }
   }, [root, list, gameId, profiles, done])
 
@@ -131,6 +132,20 @@ export function EffectSendDialog({ root, setId, title, entries, defaultGameId, s
   const blocked = (setId ? rows ?? [] : pending).some((row) => row.issues.some(({ level }) => level === 'block'))
   const sendCount = setId ? rows?.length ?? 0 : pending.length
   const canSend = !busy && !done && !blocked && sendCount > 0
+  const sentAssets = entries.filter((entry) => outcomes[entryKey(entry)]?.state === 'sent')
+  const sent = justSent || sentAssets.length > 0
+  const failed = Object.values(outcomes).some(({ state }) => state === 'failed')
+  const sendLabel = busy ? '보내는 중' : done && failed ? (sent ? '일부 보냄' : '보내기 실패') : done ? '보냄' : '게임에 보내기'
+  const readiness = error ? error.label : !rows ? '보내기 전 검사 중' : blocked ? '보낼 수 없음'
+    : sendCount ? `보낼 수 있음 · ${sendCount}개` : '보낼 새 판 없음'
+  const hasIssues = rows?.some((row) => row.issues.length)
+  const hasLayeredChecks = rows?.some((row) => row.layered?.checks.length)
+  const openArchive = async () => {
+    const assetId = setId ?? (sentAssets.length === 1 ? sentAssets[0].assetId : undefined)
+    const result = await window.aixelExport.openFolder({ root, assetId })
+      .catch((reason: unknown) => ({ ok: false as const, error: messageOf(reason) }))
+    setFolderError(result.ok ? null : result.error)
+  }
   const send = async () => {
     if (!canSend) return
     setBusy(true)
@@ -139,22 +154,25 @@ export function EffectSendDialog({ root, setId, title, entries, defaultGameId, s
       const outcome = await window.aixelExport.sendEffectSet(root, setId, entries, gameId)
         .catch((reason: unknown): EffectSendOutcome => ({ state: 'failed', error: messageOf(reason) }))
       setBusy(false)
-      if (outcome.state === 'failed') { setError(outcome.error); return }
+      if (outcome.state === 'failed') {
+        setError({ label: '묶음을 보내지 못했습니다', detail: outcome.error })
+        return
+      }
       setJustSent(true)
       setDone(true)
       onSent?.()
       return
     }
-    let sent = false
+    let sentAny = false
     for (const { assetId, version } of pending) {
       const outcome = await window.aixelExport.sendEffect(root, { assetId, version }, gameId)
         .catch((reason: unknown): EffectSendOutcome => ({ state: 'failed', error: messageOf(reason) }))
       setOutcomes((old) => ({ ...old, [entryKey({ assetId, version })]: outcome }))
-      if (outcome.state === 'sent') sent = true
+      if (outcome.state === 'sent') sentAny = true
     }
     setDone(true)
     setBusy(false)
-    if (sent) onSent?.()
+    if (sentAny) onSent?.()
   }
   const edit = (assetId: string) => {
     onClose()
@@ -177,17 +195,16 @@ export function EffectSendDialog({ root, setId, title, entries, defaultGameId, s
         {profiles?.map((id) => <option key={id} value={id}>{labels[id] ?? id}</option>)}
       </select>
     </label>
-    <p className="hint">선택한 게임의 팔레트와 캐릭터 키로 검사합니다.</p>
-    <h3>보낼 것</h3>
-    {error ? <p role="alert" className="hint hint-warn">{error}</p> : null}
-    {!rows && !error ? <p role="status">검사 중…</p> : null}
-    {rows?.length === 0 ? <p>보낼 이펙트가 없습니다.</p> : null}
+    <p className="hint">검사 범위 · 팔레트·캐릭터 키</p>
+    <p className="hint" role="status">{busy || done ? sendLabel : readiness}</p>
+    <h3>{setId ? '보낼 스킬 그림 묶음' : '보낼 이펙트'}</h3>
+    {error ? <details><summary>실패 상세</summary><p className="hint hint-warn">{error.detail}</p></details> : null}
     {rows?.length ? <ul className="effect-send-rows" aria-live="polite">{rows.map((row) => {
       const key = entryKey(row)
       const outcome = outcomes[key]
       const skipped = !setId && (row.alreadySent || outcome?.state === 'skipped')
-      const state = setId ? (justSent ? '보냄' : '묶음에 담아 보낼 예정')
-        : skipped ? '이미 보냄 · 건너뜀' : outcome?.state === 'sent' ? '보냄' : outcome?.state === 'failed' ? '못 보냄' : '보낼 예정'
+      const state = justSent || outcome?.state === 'sent' ? '보냄'
+        : skipped ? '이미 보냄 · 건너뜀' : outcome?.state === 'failed' ? '못 보냄' : '보낼 예정'
       const sheet = row.sheet
       const newer = row.latestVersion !== null && row.latestVersion > row.version
       return <li key={key}>
@@ -198,37 +215,36 @@ export function EffectSendDialog({ root, setId, title, entries, defaultGameId, s
           그림 시트 · {sheet.frameWidth}×{sheet.frameHeight} · {sheet.frameCount}장 · {sheet.durations[0]}ms{sheet.durations.some((ms) => ms !== sheet.durations[0]) ? '부터' : ''}{sheet.loop ? ' · 반복' : ''}
         </p> : row.layered ? <p className="hint">{layeredShape(row.layered)}</p> : row.valueEffect ? <p className="hint">이펙트 층의 값</p> : null}
         {newer ? <p className="effect-send-newer">
-          <span>새 {row.latestVersion}판 있음{skipped || outcome || justSent ? '' : ` · 고른 ${row.version}판을 보냅니다.`}</span>
+          <span>새 {row.latestVersion}판 있음{skipped || outcome || justSent ? '' : ` · 보낼 판 ${row.version}판`}</span>
           <button type="button" className="btn btn-sm" disabled={busy} onClick={() => edit(row.assetId)}>편집</button>
         </p> : null}
         {!skipped && !justSent && outcome?.state !== 'sent' && row.newerPublishedVersion !== null
-          ? <p className="hint">알림 · 지금 게임에 간 {row.newerPublishedVersion}판보다 옛 판입니다.</p> : null}
-        {outcome?.state === 'failed' ? <p className="hint hint-warn">{outcome.error}</p> : null}
+          ? <p className="hint">주의 · 현재 보낸 {row.newerPublishedVersion}판보다 이전 판</p> : null}
+        {outcome?.state === 'failed' ? <details><summary>보내기 실패 상세</summary><p className="hint hint-warn">{outcome.error}</p></details> : null}
       </li>
     })}</ul> : null}
-    {rows?.length ? <>
+    {rows && (hasIssues || hasLayeredChecks) ? <section aria-label="보내기 전 검사">
       <h3>보내기 전 검사</h3>
-      {rows.some((row) => row.issues.length) ? <ul className="effect-send-issues">
+      {hasIssues ? <ul className="effect-send-issues">
         {rows.flatMap((row) => row.issues.map((issue) => <li key={`${entryKey(row)}:${issue.text}`} className={issue.level === 'block' ? 'hint-warn' : ''}>
           <strong>{issueLabel(issue.level)}</strong> · {row.name} · {issue.text}
           {issue.level === 'block' && row.latestVersion !== null
             ? <button type="button" className="btn btn-sm" disabled={busy} onClick={() => edit(row.assetId)}>편집</button> : null}
         </li>))}
-      </ul> : <p className="hint">{setId ? (justSent ? '보내기 전 검사를 통과했습니다.' : '묶음을 보낼 수 있습니다.') : rows.every((row) => row.alreadySent) ? '보낼 새 판이 없습니다.' : '이펙트를 보낼 수 있습니다.'}</p>}
-      {rows.some((row) => row.layered?.checks.length) ? <ul className="effect-send-issues" aria-label="레이어 이펙트 검사">
+      </ul> : null}
+      {hasLayeredChecks ? <ul className="effect-send-issues" aria-label="레이어 이펙트 검사">
         {rows.flatMap(layeredCheckItems)}
       </ul> : null}
-    </> : null}
-    <h3>보낸 뒤 할 일</h3>
-    {setId ? <p>game-workbench에서 묶음을 가져온 뒤 스킬 화면에서 「묶음 붙이기」를 누릅니다.</p> : <EffectSendNext showInstall={!Object.values(outcomes).some(({ state }) => state === 'sent')} again={!!rows?.length && rows.every((row) => row.sentBefore)} />}
-    {Object.values(outcomes).some(({ state }) => state === 'sent') ? <p role="status">{SENT_SUCCESS}</p> : null}
-    {justSent ? <p role="status">묶음을 {SENT_SUCCESS}</p>
-      : setId && setSent ? <p className="hint" data-testid="set-sent-before">묶음 {setSentText(setSent)} · 다시 보내면 {setSent.exportVersion + 1}번째가 됩니다.</p> : null}
+    </section> : null}
     <div className="effect-send-actions">
       <button type="button" className="btn" disabled={busy} onClick={onClose}>{done || (rows && !sendCount) ? '닫기' : '취소'}</button>
-      {!done && sendCount > 0 ? <button type="button" className="btn-primary" disabled={!canSend} onClick={() => void send()}>
-        {busy ? '보내는 중…' : setId ? (setSent ? '묶음 다시 보내기' : '묶음 보내기') : `${pending.length}개 보내기`}
-      </button> : null}
+      <button type="button" className="btn-primary" style={{ minWidth: 120 }} disabled={!canSend} onClick={() => void send()}>{sendLabel}</button>
     </div>
+    {sent ? <div>
+      <button type="button" className="btn btn-sm" onClick={() => void openArchive()}>보관함에서 보기</button>
+      {folderError ? <details><summary>보관함을 열지 못했습니다</summary><p className="hint">{folderError}</p></details> : null}
+      {setId ? <p className="hint">game-workbench · 「aixel에서 가져오기」 → 스킬 화면 · 「묶음 붙이기」</p>
+        : <EffectSendNext again={!!rows?.length && rows.every((row) => row.sentBefore)} />}
+    </div> : setId && setSent ? <p className="hint" data-testid="set-sent-before">묶음 {setSentText(setSent)} · 다시 보내면 {setSent.exportVersion + 1}번째</p> : null}
   </dialog>
 }
