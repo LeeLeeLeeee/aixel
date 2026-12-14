@@ -25,6 +25,7 @@ import { documentHash, StageStore, type DraftFile, type DraftOrigin, type InputR
 import { bundleExportedAs } from '../sendToGame'
 import { directionsLink } from '../exportBundle'
 import { withTaskGraphLock } from './taskCommit'
+import { pixelTaskBase } from './taskCleanup'
 import { CLEAN, DESIGN, JOINTS, PARTS, PIXEL, TOUCH, directionChoices, directionsModelWhy, isDirectionParts, mannequinProblem, partRigProblem, directionDefaults, readCharacterSpec, stageAsset, stageContext, stageContextOf, type StageContext } from './character'
 import { directionInputChange } from './directionParts'
 import { EFFECT_FRAMES_STAGE, ITEM_FINISH_STAGE, ITEM_POSES_STAGE, KIND_DRAFT_FROM_INPUT, KIND_JUDGED_STAGES, PROP_FINISH_STAGE, PROP_LAYERS_STAGE, type KindFinish, type PropSettings } from '../../shared/kinds'
@@ -515,8 +516,8 @@ async function readStageArtifacts(stage: StageStore<PixelDocument>, hash: string
   return saved
 }
 
-async function stageArtifacts(ctx: StageContext, doc: PixelDocument, inputs: InputRef[]): Promise<StageArtifacts> {
-  const artifacts = await stageChecks(ctx, doc, inputs)
+async function stageArtifacts(ctx: StageContext, doc: PixelDocument, inputs: InputRef[], base?: PixelDocument): Promise<StageArtifacts> {
+  const artifacts = await stageChecks(ctx, doc, inputs, base)
   const checks = await Promise.all(artifacts.checks.map(async (check) => {
     if (!check.picture) return check
     const bytes = await ctx.asset.blobs.get({ hash: check.picture, ext: 'png' }).catch(() => null)
@@ -530,9 +531,9 @@ async function stageArtifacts(ctx: StageContext, doc: PixelDocument, inputs: Inp
  * documents here (관절 검사 필요, 04·07 기준 그림과 다른 칸, 부스러기 다시 검사, 팔레트, …). It runs no Python or AI and
  * writes nothing, so the 할 일 list reads the very same checks.
  */
-export async function stageChecks(ctx: StageContext, doc: PixelDocument, inputs: InputRef[]): Promise<StageArtifacts> {
+export async function stageChecks(ctx: StageContext, doc: PixelDocument, inputs: InputRef[], base?: PixelDocument): Promise<StageArtifacts> {
   if (ctx.id === DESIGN) return { checks: [], proposals: [] }
-  return withoutChecksOff(ctx, await allStageChecks(ctx, doc, inputs), await readCheckSettings(ctx.asset))
+  return withoutChecksOff(ctx, await allStageChecks(ctx, doc, inputs, base), await readCheckSettings(ctx.asset))
 }
 
 /**
@@ -556,9 +557,9 @@ function withoutChecksOff(ctx: StageContext, artifacts: StageArtifacts, off: rea
   return { ...artifacts, checks, proposals: artifacts.proposals.filter(({ id }) => !dropped.has(id)), offRows }
 }
 
-async function allStageChecks(ctx: StageContext, doc: PixelDocument, inputs: InputRef[]): Promise<StageArtifacts> {
+async function allStageChecks(ctx: StageContext, doc: PixelDocument, inputs: InputRef[], base?: PixelDocument): Promise<StageArtifacts> {
   if (ctx.id === MANNEQUIN_STAGE) return { checks: await modelChecks(ctx, doc), proposals: [] }
-  const { found, own } = await savedChecks(ctx, doc, inputs)
+  const { found, own } = await savedChecks(ctx, doc, inputs, base)
   const rule = stageCheckRule(ctx.id)
   const saved = rule.redo ? { ...found, checks: found.checks.filter(({ id }) => id !== rule.redo) } : found
   const strayOff = checkIsOff(ctx.id, { id: 'stray', level: 'notice' }, await readCheckSettings(ctx.asset), checkTrial())
@@ -579,9 +580,17 @@ async function allStageChecks(ctx: StageContext, doc: PixelDocument, inputs: Inp
  * The script results saved for this very draft (`own`). Without them 04 uses the 03 results until 다시 검사 has judged
  * this draft: the proposals that still fit, and on an edited draft the 03 rows judged again where they block.
  */
-async function savedChecks(ctx: StageContext, doc: PixelDocument, inputs: InputRef[]): Promise<{ found: StageArtifacts; own: boolean }> {
+async function savedChecks(ctx: StageContext, doc: PixelDocument, inputs: InputRef[], base?: PixelDocument): Promise<{ found: StageArtifacts; own: boolean }> {
   const hash = documentHash(doc)
   const artifacts = await readStageArtifacts(store(ctx), hash)
+  if (base) {
+    const fresh = blockingChecks(await body(ctx.asset, doc), base)
+    const ids = new Set(fresh.map(({ id }) => id))
+    return {
+      found: { ...artifacts, checks: [...fresh, ...artifacts?.checks.filter(({ id }) => !ids.has(id)) ?? []], proposals: artifacts?.proposals ?? [] },
+      own: !!artifacts
+    }
+  }
   if (artifacts) return { found: artifacts, own: true }
   const input = inputs.find(({ stageId }) => stageId === CLEAN)
   const original = ctx.id === TOUCH && input ? await readStageArtifacts(store({ ...ctx, id: CLEAN }), input.hash) : null
@@ -745,7 +754,8 @@ async function viewUnheld(ctx: StageContext, reading: boolean): Promise<StageVie
   const inputProblem = assetInputs.find(({ problem, used }) => problem && (ctx.id === DESIGN || used))?.problem
   const subject = ready?.document ?? latest?.document
   const emptyArtifacts: StageArtifacts = { checks: [], proposals: [] }
-  const artifacts = subject ? await readInput(stageArtifacts(ctx, subject, origin?.inputs ?? latest?.inputs ?? []), emptyArtifacts) : emptyArtifacts
+  const activeTaskBase = ready && ctx.id === TOUCH ? await readInput(pixelTaskBase(ctx, ready), null) : null
+  const artifacts = subject ? await readInput(stageArtifacts(ctx, subject, origin?.inputs ?? latest?.inputs ?? [], activeTaskBase ?? undefined), emptyArtifacts) : emptyArtifacts
   if (picked) artifacts.checks.push({
     id: 'design-png', label: '시안 PNG', level: 'block', ok: true, text: '시안 그림을 읽었습니다.',
     amount: `${picked.width}×${picked.height}`, cells: [], cellCount: 0, frameId: null, candidateId: picked.id, proposalId: null
@@ -784,12 +794,14 @@ async function viewUnheld(ctx: StageContext, reading: boolean): Promise<StageVie
   let changed = 0
   if (ready && ctx.id !== DESIGN) {
     const image = await body(ctx.asset, ready.document)
-    const base = startedFrom && startedFrom.stageId !== DESIGN ? await pinnedDocument(startedFrom) : null
+    const base = activeTaskBase ?? (startedFrom && startedFrom.stageId !== DESIGN ? await pinnedDocument(startedFrom) : null)
     const start = base ? await body(ctx.asset, base) : blankImage(image.width, image.height)
     changed = lostInput && !base ? 0 : changedCells(start, image).length
   }
   const missingInput = ctx.def.inputs.length > newest.filter((input) => !isAssetInputRef(input)).length
   const setupRef = (ready ? origin?.inputs : latest?.inputs)?.find((input) => !isAssetInputRef(input) && ctx.def.inputs.includes(input.stageId))
+  const taskConfirmWhy = activeTaskBase && (!setupRef || documentHash(activeTaskBase) !== setupRef.hash)
+    ? '픽셀 손질 일에서 함께 확정해 주세요.' : null
   // 흠 12: an effect's 04 and 05 show every cut on one sheet.
   const sheet = FRAME_SHEET_STAGES.includes(ctx.id)
   // 2판 2-1: 06 부위 shows its part colours on the picture. W66 리뷰 10: 05 관절 sends its joints (`rig`) for the
@@ -869,7 +881,7 @@ async function viewUnheld(ctx: StageContext, reading: boolean): Promise<StageVie
     proposals: artifacts.proposals, activeRunId: null,
     confirmReason,
     sendWhy: ctx.id === PARTS && latest && ctx.asset.meta.directionSet ? (await directionsLink(ctx.asset, latest)).stale : null,
-    confirmWhy: lostInput ?? confirmWhy({
+    confirmWhy: lostInput ?? taskConfirmWhy ?? confirmWhy({
       ...facts, design: ctx.id === DESIGN, duplicateScript, blocked, confirmReason: !!confirmReason,
       rigBodyWhy: artifacts.checks.find(({ id, ok }) => id === 'rigBody' && !ok)?.text ?? null
     }),

@@ -1,7 +1,9 @@
 import { confirmDesignTask, previewDesign } from '../core/stages/designPreview'
+import { actPixelTask, confirmPixelTask, requestTaskCleanupAdvice } from '../core/stages/taskCleanup'
+import { codexCleanupJudge } from './runner/runner'
 import { readCharacterTasks, restoreVersionAsDraft } from '../core/stages/characterTasks'
 import { listStagesReadOnly, openStageReadOnly, unpickCandidate } from '../core/stages/state'
-import { CHARACTER_TASK_IPC, type CharacterTaskTarget, type CharacterTasksResult, type CharacterTasksView, type RestoreTaskRequest, type ConfirmTaskRequest, type DesignPreviewRequest } from '../shared/characterTasks'
+import { CHARACTER_TASK_IPC, type CharacterTaskTarget, type CharacterTasksResult, type CharacterTasksView, type RestoreTaskRequest, type ConfirmTaskRequest, type DesignPreviewRequest, type CleanupAdviceRequest, type PixelTaskAction } from '../shared/characterTasks'
 import { rebuildTileset, TILESET_REBUILD_STAGES } from '../core/stages/rebuildTileset'
 import { resizePropCanvas } from '../core/stages/propResize'
 import type { PropCanvasSide, PropCanvasSize } from '../shared/propCanvas'
@@ -32,7 +34,7 @@ import { STAGE_SETUP_IPC, type AixelStageSetupApi, type StagePythonStatus, type 
 import { findTool, listAccounts, toolEnv, withAccount } from './runner/executable'
 import { resizeLayerPicture } from '../core/layerPictureSize'
 import { applyLayerPicture, drawLayerPictures } from '../core/ai/layerPictures'
-import { DESIGN, PIXEL, TOUCH, stageAsset } from '../core/stages/character'
+import { CLEAN, DESIGN, PIXEL, TOUCH, stageAsset } from '../core/stages/character'
 import { framePng } from '../core/kinds/run'
 import type { PixelDocument } from '../core/methods/pixel/document'
 import type { LayerPictureRequest, LayerPictureResize, LayerPictureResult, LayerPictureSelection } from '../shared/layered/pictureRequests'
@@ -155,9 +157,9 @@ function observeAsset(sender: WebContents, target: AssetTarget, tileset = false)
     const watcher = watch(key, { recursive: true, persistent: false }, (_event, file) => {
       const path = file?.replaceAll('\\', '/')
       if (!path) return
-      const stageChanged = /^stages\/[^/]+\/(draft\.json|next-input\.json|candidates\.json|versions\/v\d+\.json|exported\/v\d+\.json)$/.test(path)
+      const stageChanged = /^stages\/[^/]+\/(draft\.json|next-input\.json|candidates\.json|\.pixel-cleanup\.json|versions\/v\d+\.json|exported\/v\d+\.json)$/.test(path)
       // meta.json too: a push read before a setting was saved (보낼 때 외곽선 after a send) must not be the last one.
-      if (stageChanged || path === 'meta.json') schedule()
+      if (stageChanged || path === 'meta.json' || path === '.design-handoff.json') schedule()
       if (stageChanged || path === 'meta.json' || /^stages\/[^/]+\/((?:motion|look|look-accepted)\.json|(checks|rig-checks|reviews|pose-reviews)\/[^/]+\.json)$/.test(path)) todos()
     })
     watcher.on('error', (error) => {
@@ -286,9 +288,40 @@ export function registerStageIpc(): void {
       return { ok: false, error: messageOf(error) }
     }
   })
+  const pixelStages = [PIXEL, CLEAN, TOUCH]
+  const pixelIdle = (target: CharacterTaskTarget) => {
+    if (pixelStages.some((stageId) => runs?.active({ ...target, stageId }))) {
+      throw new Error('실행 결과를 먼저 처리해 주세요.')
+    }
+  }
+  const advising = new Set<string>()
+  ipcMain.handle(CHARACTER_TASK_IPC.pixelAction, (_event, target: CharacterTaskTarget, action: PixelTaskAction) =>
+    taskResult(target, async () => {
+      await actPixelTask(target, action, await getStageRunOptions(), () => pixelIdle(target))
+      return readCharacterTasks(target)
+    })
+  )
+  ipcMain.handle(CHARACTER_TASK_IPC.requestCleanupAdvice, (_event, target: CharacterTaskTarget, request: CleanupAdviceRequest) =>
+    taskResult(target, async () => {
+      const { dir } = await stageAsset(target)
+      pixelIdle(target)
+      if (advising.has(dir)) throw new Error('이 픽셀 원본의 정리 추천을 받고 있습니다.')
+      advising.add(dir)
+      try {
+        await requestTaskCleanupAdvice(target, request, (cwd) => codexCleanupJudge(request.choice, cwd))
+      } finally {
+        advising.delete(dir)
+      }
+      return readCharacterTasks(target)
+    })
+  )
   ipcMain.handle(CHARACTER_TASK_IPC.confirmTask, async (_event, target: CharacterTaskTarget, request: ConfirmTaskRequest) => {
     let message: string | undefined
     const result = await taskResult(target, async () => {
+      if (target.taskId === 'pixel') {
+        message = (await confirmPixelTask(target, request, () => pixelIdle(target))).message ?? undefined
+        return readCharacterTasks(target)
+      }
       if (target.taskId !== 'design') throw new Error('이 일은 기존 단계에서 확정해 주세요.')
       message = await confirmDesignTask(target, request, await getStageRunOptions(), () => {
         if ([DESIGN, PIXEL].some((stageId) => runs?.active({ ...target, stageId }))) {
