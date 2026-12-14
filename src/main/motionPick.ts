@@ -217,7 +217,7 @@ export function resumePickMotion(target: AssetTarget, name: string, worker: RunW
 
 /** After a person's override, a pick continues from the missing cuts in that direction. */
 export async function buildPastMotionReview(
-  target: StageTarget, input: Parameters<typeof buildPastPoseReview>[1], options: PythonOptions
+  target: StageTarget, input: Parameters<typeof buildPastPoseReview>[1], options: PythonOptions, onProgress?: (phase: string) => void
 ): Promise<MotionView> {
   const view = await openMotion(target)
   const job = view.picture === 'drawn' ? await readPick(target, view.direction?.of ?? view.name) : null
@@ -227,9 +227,12 @@ export async function buildPastMotionReview(
       type: 'cli', choice: { tool: view.poseRejected?.tool ?? 'codex', account: null, model: null, effort: null }
     }
     await run(target, job.name, drawingWorker, async (press) => {
-      await buildPastPoseReview(target, input, options, (phase) => { press.phase = phase })
+      await buildPastPoseReview(target, input, options, (phase) => {
+        press.phase = phase
+        onProgress?.(phase)
+      })
       return resumePick(target, job.name, options)
     }, '자세 그림 짓는 중')
-  } else await buildPastPoseReview(target, input, options)
+  } else await buildPastPoseReview(target, input, options, onProgress)
   return openMotion(target)
 }

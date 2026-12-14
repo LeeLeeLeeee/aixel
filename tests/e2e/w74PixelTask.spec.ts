@@ -350,10 +350,12 @@ test('P03a 정리 후보와 외곽선 색 고르기, 모두 그대로 두기, �
       // The box follows the saved selection, so it turns on once the preview comes back.
       await review.getByLabel('이 색 쓰기').click()
       await expect(review.getByLabel('이 색 쓰기')).toBeChecked()
-      await expect(swatch).toHaveAttribute('aria-pressed', 'true')
+      await expect(stair).toHaveAttribute('aria-pressed', 'true')
       await expect(review).not.toContainText('이 색이 필요한 고침은 잠겨 있습니다.')
-      await stair.click()
       await expect(stairFix).toBeEnabled()
+      await stairFix.click()
+      await expect(stairFix).toHaveAttribute('aria-pressed', 'true')
+      await review.locator('.cleanup-candidate').getByRole('button', { name: '그대로 둠', exact: true }).click()
 
       // Dots 1 and 2 fixed: each says its cell and what it turns into, and the counts follow.
       const where = async (): Promise<{ cell: [number, number]; after: string }> => {

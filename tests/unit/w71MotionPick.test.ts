@@ -123,6 +123,17 @@ describe('W71 짓기', () => {
     })
   })
 
+  it.each(['drawn', 'parts'] as const)('짓기 기록 없는 %s 동작에서 검토를 넘길 때 진행 콜백을 넘긴다', async (picture) => {
+    const here = { ...target, stageId: 'walk' }
+    const input = { runId: 'refusal', seenDraftHash: null }
+    const onProgress = vi.fn()
+    mock.open.mockResolvedValue({ ...view('walk', null), picture, name: job.name })
+    mock.read.mockResolvedValue(null)
+    await buildPastMotionReview(here, input, options, onProgress)
+    expect(mock.override).toHaveBeenCalledWith(here, input, options, onProgress)
+    expect(mock.resume).not.toHaveBeenCalled()
+  })
+
   it('결과에서 비워 둔 컷이 있으면 남은 방향을 시작하기 전에 멈춘다', async () => {
     startWith([step('walk'), step('walk-ne')])
     mock.open.mockResolvedValueOnce(view('walk', 'pose', 'missing', 'missing'))

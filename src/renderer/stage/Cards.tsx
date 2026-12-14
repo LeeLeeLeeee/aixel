@@ -258,7 +258,7 @@ export function CleanupReviewCard({ review, groups, gaps, focus, onFocus, busy, 
           <label className="cleanup-toggle">
             <input type="checkbox" checked={selection.outline} disabled={busy} onChange={(e) => {
               const checked = e.currentTarget.checked
-              if (checked) onFocus({ kind: 'color', color: outline.color })
+              if (checked && focus?.kind !== 'candidate') onFocus({ kind: 'color', color: outline.color })
               onPreview({ ...overrides, outline: checked })
             }} />
             이 색 쓰기

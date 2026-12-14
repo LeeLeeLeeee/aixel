@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react'
 import type { EditorStart } from '../editor/editorEntry'
 import type { CharacterTodo, TodoFocus } from '../../shared/characterTodos'
 import { CharacterTodos, cutsText, useCharacterTodos } from './CharacterTodos'
@@ -141,11 +141,12 @@ export function MotionScreen(props: Props): React.JSX.Element {
   const jobs = list?.pick?.jobs
   const activePress = jobs?.find(({ running }) => running)
   const hasPress = !!activePress
+  const overriding = !!overrideWork && overrideWork.endedAt === undefined
   useEffect(() => {
-    if (!hasPress && (!overrideWork || overrideWork.endedAt !== undefined)) return
+    if (!hasPress && !overriding) return
     const timer = setInterval(() => setRevision((value) => value + 1), 1500)
     return () => clearInterval(timer)
-  }, [hasPress, overrideWork])
+  }, [hasPress, overriding])
   const activeBuild = stageId === null ? activeMotionBuild(jobs ?? [], activeBuildName) : null
   const openPicker = (): void => onOpen(null)
   const motions = list?.motions ?? []
@@ -169,15 +170,35 @@ export function MotionScreen(props: Props): React.JSX.Element {
   // p2b 4: the cut plan's main button is the screen's orange one while it shows; the to-do buttons stay plain.
   const [planShown, setPlanShown] = useState(false)
   const [editorAvailable, setEditorAvailable] = useState(false)
+  const readList = useRef<(() => void) | null>(null)
   useEffect(() => {
     let live = true
-    void window.aixelMotions.list({ root, assetId }).then((value) => {
-      if (!live) return
-      setList(value)
-      setError(null)
-    }, (reason: unknown) => { if (live) setError(messageOf(reason)) })
+    let reading = false
+    let refreshPending = false
+    const drain = async (): Promise<void> => {
+      reading = true
+      do {
+        refreshPending = false
+        try {
+          const value = await window.aixelMotions.list({ root, assetId })
+          if (!live) return
+          setList(value)
+          setError(null)
+        } catch (reason) {
+          if (!live) return
+          setError(messageOf(reason))
+        }
+      } while (refreshPending)
+      reading = false
+    }
+    readList.current = () => {
+      // Apply the current reply, then read again once for any refreshes it took to come back.
+      if (reading) refreshPending = true
+      else void drain()
+    }
     return () => { live = false }
-  }, [root, assetId, stageId, focus, revision])
+  }, [root, assetId])
+  useEffect(() => { readList.current?.() }, [root, assetId, stageId, focus, revision])
 
   return (
     <div className="app">
@@ -683,7 +704,7 @@ function HandCarry({ view, disabled, onChoose }: { view: MotionView; disabled: b
 function MotionDetail({
   root, assetId, stageId, frameIds, todoFocus, onOpen, onEditor, onStage, onBase, runs, pickJob, overrideWork, onOverrideWork, onSummaryChange, onPlanShown, onEditorAvailable, sendWay
 }: Props & {
-  stageId: string; runs: RunView[]; pickJob?: PickInfo['jobs'][number]; overrideWork: OverrideWork | null; onOverrideWork: (work: OverrideWork) => void; onSummaryChange: () => void; onPlanShown: (shown: boolean) => void; sendWay: SendWay
+  stageId: string; runs: RunView[]; pickJob?: PickInfo['jobs'][number]; overrideWork: OverrideWork | null; onOverrideWork: Dispatch<SetStateAction<OverrideWork | null>>; onSummaryChange: () => void; onPlanShown: (shown: boolean) => void; sendWay: SendWay
   onEditorAvailable: (available: boolean) => void
 }) {
   const target: StageTarget = { root, assetId, stageId }
@@ -983,15 +1004,19 @@ function MotionDetail({
                   <button type="button" className="btn btn-sm" disabled={overrideWhy !== null} aria-describedby={view.rigRefresh ? 'motion-rig-refresh' : undefined} onClick={() => void act(async () => {
                     const work = { stageId, startedAt: new Date().toISOString(), phase: drawn ? '자세 그림 짓는 중' : '컷 짓는 중' }
                     onOverrideWork(work)
+                    const updateWork = (change: Pick<OverrideWork, 'phase'> | Pick<OverrideWork, 'endedAt'>): void => {
+                      onOverrideWork((current) => current?.stageId === stageId && current.startedAt === work.startedAt
+                        ? { ...current, ...change } : current)
+                    }
                     try {
-                      setView(await window.aixelMotions.buildPastReview(target, rejection.runId, view.draftHash, skipCutCleanup))
+                      setView(await window.aixelMotions.buildPastReview(target, rejection.runId, view.draftHash, skipCutCleanup, (phase) => updateWork({ phase })))
                       setStatus(continuePick
                         ? '자세 검토를 넘겼습니다. 빈 컷과 남은 방향을 이어서 짓습니다. 「동작 더 짓기」에서 진행과 멈춘 까닭을 볼 수 있습니다.'
                         : drawn ? '자세 그림을 지었습니다. 빈 컷을 그린 뒤 그림 검토를 받아 주세요.'
                           : '자세 검토를 넘기고 컷을 지었습니다. 그림 검토를 받은 뒤 확정해 주세요.')
                       onSummaryChange()
                     } finally {
-                      onOverrideWork({ ...work, endedAt: Date.now() })
+                      updateWork({ endedAt: Date.now() })
                     }
                   })}>그래도 짓기</button>
                   <p className="hint" tabIndex={0}>{overrideWhy ?? '검토를 넘긴 기록이 이 동작에 남습니다.'}</p>
