@@ -4,7 +4,7 @@
  */
 import { RUN_TOOL_LABELS, type OverlapCell, type OverlapPick, type RunChoice, type RunTask, type RunView, type RunWorker } from '../../shared/runs'
 import type { CellPoint, FrameSheet, RedoRequest, StageDef, StageView, UpstreamChange } from '../../shared/stages'
-import { josa, wordJosa } from '../../shared/korean'
+import { josa, wordJosa, wordRo } from '../../shared/korean'
 import { WEAPON_POSES, WEAPON_POSE_LABELS } from '../../shared/kinds'
 import { DIRECTION_WORDS } from '../../shared/rig'
 import { isMotionStage } from '../../shared/motions'
@@ -445,7 +445,7 @@ export function nameFromRequest(request: string): string {
 
 /** The motion screen's line after confirming. */
 export function motionConfirmedText(name: string, version: number | null): string {
-  return version === null ? `${name}을(를) 확정했습니다.` : `${name} ${version}판을 확정했습니다.`
+  return version === null ? `${name}${wordJosa(name, '을', '를')} 확정했습니다.` : `${name} ${version}판을 확정했습니다.`
 }
 
 export { josa }
@@ -484,6 +484,11 @@ export const motionRuns = (runs: RunView[]): RunView[] =>
 
 /** The task names the screen shows in place of the stage numbers. */
 export const TASK_NAMES: Record<CharacterTaskId, string> = { design: '디자인 고르기', pixel: '픽셀 손질', pose: '자세 확인' }
+
+export function taskReturnLabel(task: CharacterTaskId): string {
+  const name = TASK_NAMES[task]
+  return `${name}${wordRo(name)} 돌아가기`
+}
 
 export const taskLatest = (task: CharacterTaskView): CharacterTaskVersion | null => task.versions.at(-1) ?? null
 

@@ -14,7 +14,7 @@ import { DesignTask } from './DesignTask'
 import { PixelTask } from './PixelTask'
 import { PoseTask, recutWords } from './PoseTask'
 import { TaskRecords } from './TaskRecords'
-import { AssetTaskStrip, finishedMakesMotions, laterWords } from './TaskStrip'
+import { AssetTaskStrip, CharacterTaskAssetLine, finishedMakesMotions, laterWords } from './TaskStrip'
 import { todoEditorStart } from '../../editor/editorEntry'
 import '../stage.css'
 import './tasks.css'
@@ -95,10 +95,7 @@ export function CharacterTaskScreen(p: TaskScreenProps): React.JSX.Element {
   const frame = (
     <>
       <TopBar crumbs={[{ label: '라이브러리', onClick: p.onLibrary }, { label: p.assetName }]} root={root} />
-      <div className="asset-line">
-        <span className="asset-name">{p.assetName}</span>
-        <span className="hint">캐릭터 · 픽셀</span>
-      </div>
+      <CharacterTaskAssetLine name={p.assetName} />
       {/* StageScreen routes a task's stage to its task screen. */}
       <AssetTaskStrip view={view} runs={runs} place={taskId} onTask={(stageId) => p.onStage(stageId)} onSend={p.onSend} onMotions={p.onMotions} />
     </>
@@ -224,7 +221,7 @@ function TaskView(p: TaskScreenProps & { task: CharacterTaskView; frame: React.R
     text: finished ? finishedText : kind === 'confirm' || kind === 'todo' || kind === 'upstream' || kind === 'asking' ? bodyText ?? words.text : words.text
   }, canceled)
   const action = (bodyButtons: React.ReactNode, bodyText: string | null = null): React.JSX.Element => (
-    <TaskAction {...actionShown(bodyText)} title={words.title}>
+    <TaskAction {...actionShown(bodyText)} title={words.title} reading={taskId === 'design' ? undefined : p.refreshing}>
       {/* 리뷰 2: a record's picture replaces the task body until this button (or another version) ends it. */}
       {recordPicture ? <button type="button" className="btn" onClick={() => setRecordPicture(null)}>그림 보기 끝내기</button> : null}
       {kind === 'old-version' ? buttons : (

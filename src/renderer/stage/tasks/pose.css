@@ -64,11 +64,11 @@
 .pose-views .seg button {
   min-width: 84px;
 }
-/* 리뷰 12: the view and comparison buttons are 36px tall here (tasks.css makes every task screen's 30px). */
-.task-body.pose-body .seg {
+/* 리뷰 12: the view buttons keep their own full-height hit area. */
+.task-screen .pose-views .seg {
   height: auto;
 }
-.task-body.pose-body .seg button {
+.task-screen .pose-views .seg button {
   height: 36px;
 }
 .pose-steps ol {

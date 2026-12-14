@@ -2,6 +2,11 @@ import { expect, type Page } from '@playwright/test'
 
 type TaskName = '디자인 고르기' | '픽셀 손질' | '자세 확인'
 type TaskCardName = TaskName | '동작 만들기 · 선택' | '게임에 보내기'
+const returnName: Record<TaskName, string> = {
+  '디자인 고르기': '디자인 고르기로 돌아가기',
+  '픽셀 손질': '픽셀 손질로 돌아가기',
+  '자세 확인': '자세 확인으로 돌아가기'
+}
 
 function taskCard(page: Page, name: TaskCardName) {
   return page.getByRole('navigation', { name: '하는 일', exact: true })
@@ -19,7 +24,7 @@ export async function toTaskScreen(page: Page, name: TaskName): Promise<void> {
 }
 
 export async function backToTaskScreen(page: Page, name: TaskName): Promise<void> {
-  await page.getByRole('button', { name: '일 화면으로 돌아가기', exact: true }).click()
+  await page.getByRole('button', { name: returnName[name], exact: true }).click()
   await waitForTaskScreen(page, name)
 }
 

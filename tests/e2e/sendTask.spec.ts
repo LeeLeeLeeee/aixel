@@ -57,6 +57,8 @@ test('W74: 일 줄에서 보낼 묶음을 비교하고 aixel 보관함에 내보
       await expect(compare.locator('.pic-tag-left')).toContainText('지난 1번째 묶음 · 1판 · 기준 그림')
       await expect(compare.locator('.pic-tag-right')).toContainText('이번 묶음 · 1판 · 기준 그림')
       await expect(compare.getByRole('group', { name: '비교 방식' })).toHaveCSS('height', '36px')
+      await expect(compare.getByRole('button', { name: '밝은', exact: true })).toHaveCSS('height', '36px')
+      await expect(compare.getByRole('button', { name: /^밀어 보기/ })).toHaveCSS('height', '36px')
       await compare.getByText('더 보기', { exact: true }).click()
       const side = compare.getByRole('group', { name: '나란히 보기 방식' })
       await expect(side.getByRole('button', { name: '나란히 · 끔', exact: true })).toHaveCSS('height', '36px')

@@ -77,12 +77,29 @@ test('R03 · 자세 확인의 부위 단축 단추와 편집기 왕복', async (
       await expect(button('밀어 보기 · 켬')).toBeVisible()
       await expect(page.locator('.pic-line')).toHaveAttribute('style', /left: 52%/)
 
+      const submit = button('자세 확인 확정')
+      const now = page.getByRole('region', { name: '지금 할 일', exact: true })
+      const readingNote = now.getByText('작업본을 읽는 중입니다…', { exact: true })
+      const submitTop = () => submit.evaluate((el) => el.getBoundingClientRect().top - el.closest('.task-action')!.getBoundingClientRect().top)
+      await expect(readingNote).toBeHidden()
+      const beforeRead = await submitTop()
       await button('편집기로 · 점 옮기기').click()
       const tools = page.getByRole('navigation', { name: '도구' })
       await expect(tools.getByRole('button', { name: '관절', exact: true })).toHaveAttribute('aria-pressed', 'true')
       await expect(page.locator('.ed-point-strong')).toHaveCount(1)
       await expect(page.locator('.ed-mark-label')).toHaveText(/^목 \(/)
-      await button('자세 확인으로 돌아가기').click()
+      const sameRead = await pauseIpc(app, CHARACTER_TASK_IPC.read, { all: true })
+      try {
+        await button('자세 확인으로 돌아가기').click()
+        await sameRead.wait()
+        await expect(submit).toBeDisabled()
+        await expect(readingNote).toBeVisible()
+        expect(await submitTop()).toBe(beforeRead)
+      } finally {
+        await sameRead.resume()
+      }
+      await expect(readingNote).toBeHidden()
+      expect(await submitTop()).toBe(beforeRead)
       await expect(head).toHaveAttribute('aria-pressed', 'true')
 
       const hand = page.getByRole('group', { name: '부위 고르기' }).getByRole('button', { name: '왼 손', exact: true })
@@ -90,7 +107,6 @@ test('R03 · 자세 확인의 부위 단축 단추와 편집기 왕복', async (
       const checks = page.locator('.task-checks .check-row')
       await expect(checks.first()).toBeVisible()
       const beforeChecks = await checks.allTextContents()
-      const submit = button('자세 확인 확정')
       const reason = page.getByPlaceholder('까닭', { exact: true })
       if (await reason.count()) await reason.fill('시험에서 원래 관절 위치를 확인했습니다.')
       await expect(submit).toBeEnabled()

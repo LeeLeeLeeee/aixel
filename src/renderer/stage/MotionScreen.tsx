@@ -3,7 +3,7 @@ import type { EditorStart } from '../editor/editorEntry'
 import type { CharacterTodo, TodoFocus } from '../../shared/characterTodos'
 import { CharacterTodos, cutsText, useCharacterTodos } from './CharacterTodos'
 import { useCharacterTasks } from './tasks/CharacterTaskScreen'
-import { AssetTaskStrip } from './tasks/TaskStrip'
+import { AssetTaskStrip, CharacterTaskAssetLine } from './tasks/TaskStrip'
 import { taskEntryStage } from './stageModel'
 import { failureWords, rigPlanFailureWords } from './todoRows'
 import { useMotionNext } from './MotionNext'
@@ -26,7 +26,7 @@ import { bandOf, excess, figureFloor, misfitText, walkRows } from './holdPlan'
 import '../scene/sceneEditor.css'
 import { ResultCard, ZoomCard } from './Cards'
 import { CompareView, Single, Slider, type CompareMode } from './Picture'
-import { isEnded, motionConfirmedText } from './words'
+import { isEnded, motionConfirmedText, taskReturnLabel } from './words'
 import { MANNEQUIN_STAGE } from '../../shared/mannequin'
 import { draftAgainFor } from '../../shared/motionDraft'
 import { CLEANUP_HELP, groupIssues, motionConfirmWhy, PICK_TODO_WORDS, splitCells } from './motionChecks'
@@ -167,6 +167,7 @@ export function MotionScreen(props: Props): React.JSX.Element {
   return (
     <div className="app">
       <TopBar crumbs={[{ label: '라이브러리', onClick: onLibrary }, { label: assetName, onClick: onBase }, { label: '동작' }]} root={root} />
+      {taskEntry || reserveTaskStrip ? <CharacterTaskAssetLine name={assetName} /> : null}
       {taskEntry && taskView && onTask && onSend ? <AssetTaskStrip view={taskView} runs={runs} place="motion" onTask={onTask}
         onSend={() => onSend(taskEntry)} onMotions={openPicker} /> : reserveTaskStrip ? (
         <div className="task-strip motion-task-space" aria-hidden="true">
@@ -178,7 +179,9 @@ export function MotionScreen(props: Props): React.JSX.Element {
         <div className="motion-page">
           <nav className="motion-tabs" aria-label="동작 목록">
             <div className="motion-tab-row">
-              <button type="button" className="btn motion-back" onClick={onBase}>{taskEntry ? '일 화면으로' : '단계 화면으로'}</button>
+              <button type="button" className="btn motion-back" onClick={onBase}>
+                {taskEntry && lastTask ? taskReturnLabel(lastTask.id) : '단계 화면으로'}
+              </button>
               {[...groups].map(([name, members]) => {
                 const base = members.find((motion) => !motion.direction) ?? members[0]
                 const selected = currentGroup === name

@@ -44,7 +44,7 @@
 .asset-actions:empty { display: none; }
 .asset-actions .btn { white-space: nowrap; }
 .asset-actions .btn + .btn { margin-left: 6px; }
-/* B7 review 6: 「일 화면으로 돌아가기」 goes back to a task screen and is 36px tall like the buttons there. */
+/* B7 review 6: the button back to the originating task is 36px tall like the buttons there. */
 .asset-actions .task-back {
   height: 36px;
   box-sizing: border-box;

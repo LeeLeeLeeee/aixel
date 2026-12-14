@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { wordRo } from '../../shared/korean'
 import { KIND_JUDGED_STAGES } from '../../shared/kinds'
 import { cleanCellSpans, type OverlapCell, type RunChoice, type RunView } from '../../shared/runs'
 import type { CellPoint, StageTarget, StageView } from '../../shared/stages'
@@ -149,9 +150,11 @@ export function useStageChecks({ stage, traits, firstRun, sameAsLatest, runs, ta
     }
     const firstOverlap = overlaps[0]
     if (firstOverlap) {
+      const mine = firstOverlap.mine ?? '투명'
+      const ai = firstOverlap.ai ?? '투명'
       return {
         title: `겹친 칸 (${firstOverlap.x}, ${firstOverlap.y})`,
-        text: `이 칸은 실행 중에 내가 ${firstOverlap.mine ?? '투명'}으로, AI가 ${firstOverlap.ai ?? '투명'}으로 고쳤습니다. 남길 쪽을 아래 「겹친 칸」에서 고릅니다.`,
+        text: `이 칸은 실행 중에 내가 ${mine}${wordRo(mine)}, AI가 ${ai}${wordRo(ai)} 고쳤습니다. 남길 쪽을 아래 「겹친 칸」에서 고릅니다.`,
         cell: { x: firstOverlap.x, y: firstOverlap.y }
       }
     }

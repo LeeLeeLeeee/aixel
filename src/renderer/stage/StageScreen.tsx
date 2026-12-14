@@ -60,7 +60,7 @@ import { NextAction, WorkerLine } from './NextAction'
 import { OldMotionsAsk } from './OldMotionsAsk'
 import { RIG_CHAIN_SCREENS, RigChainCard, rigChainAsked, useRigChainBehind } from './RigChainCard'
 import { JointOverlay, movedJoints } from './JointOverlay'
-import { wordJosa } from '../../shared/korean'
+import { wordJosa, wordRo } from '../../shared/korean'
 import {
   frameTimeChange,
   brushCells, cellKey, elapsedText, firstTask, isEnded, paintWaitsFor, queueWaitText, redoBlock, redoTask, scopeText, stageChip,
@@ -106,7 +106,7 @@ export interface StageScreenProps {
   sending?: boolean
   onSend?: () => void
   /** B7: a stage screen opened from a task screen goes back to it (2차 화면 리뷰 1). */
-  onTaskScreen?: () => void
+  taskBack?: { label: string; onClick: () => void }
 }
 
 const EMPTY_FORM: RedoForm = { kind: 'reason', reason: '', painted: [], count: 3, inputVersion: null, cuts: [] }
@@ -1201,8 +1201,10 @@ export function StageBody(p: BodyProps): React.JSX.Element {
   // The one thing to press now goes to the top of 「할 일」. When it is 확정, the confirm card below is hidden so the
   // button is not there twice; otherwise the card's button is a plain one and the orange button is the next action.
   // A 몸 틀 draft or a recheck shows its own line on its card; 「할 일」 keeps what it said, so nothing moves.
+  const selectedWorkerScope = workerScope(worker)
+  const jointScope = workerScope({ type: 'cli', choice: pickedWorker.choice })
   const workerLine = worker.type === 'cli'
-    ? <WorkerLine text={`${workerScope(worker)}로 실행합니다`} fields={<RunChoiceFields pick={pickedWorker} />} />
+    ? <WorkerLine text={`${selectedWorkerScope}${wordRo(selectedWorkerScope)} 실행합니다`} fields={<RunChoiceFields pick={pickedWorker} />} />
     : null
   const definitions = '작업본은 지금 고치는 그림이고, 판은 확정해 둔 그림입니다.'
   const sceneLeft = scene ? [SCENE_STAGES.model, SCENE_STAGES.materials, SCENE_STAGES.camera, SCENE_STAGES.render]
@@ -1279,7 +1281,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
             <button type="button" className="btn" disabled={editWhy !== null} onClick={() => onEditor?.()}>직접 놓기</button>
           </div>
           {jointsWhy ? <p className="hint hint-warn">{jointsWhy}</p> : null}
-          <WorkerLine text={`${workerScope({ type: 'cli', choice: pickedWorker.choice })}로 실행합니다`} fields={<RunChoiceFields pick={pickedWorker} />} />
+          <WorkerLine text={`${jointScope}${wordRo(jointScope)} 실행합니다`} fields={<RunChoiceFields pick={pickedWorker} />} />
           <p className="hint">{definitions}</p>
         </NextAction>
       )
@@ -1363,7 +1365,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
                 <button type="button" className="btn" disabled={jointsWhy !== null} onClick={() => void runJoints()}>AI로 다시 놓기</button>
               </div>
               {jointsWhy ? <p className="hint hint-warn">{jointsWhy}</p> : null}
-              <WorkerLine text={`다시 놓을 때도 ${workerScope({ type: 'cli', choice: pickedWorker.choice })}로 실행합니다`} fields={<RunChoiceFields pick={pickedWorker} />} />
+              <WorkerLine text={`다시 놓을 때도 ${jointScope}${wordRo(jointScope)} 실행합니다`} fields={<RunChoiceFields pick={pickedWorker} />} />
             </>
           ) : null}
         </NextAction>
@@ -1648,7 +1650,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
         </span>
       </div>
       <div className="asset-actions">
-        {p.onTaskScreen ? <button type="button" className="btn btn-sm task-back" onClick={p.onTaskScreen}>일 화면으로 돌아가기</button> : null}
+        {p.taskBack ? <button type="button" className="btn btn-sm task-back" onClick={p.taskBack.onClick}>{p.taskBack.label}</button> : null}
         {/* 07 comes after the picture motions start from, so a finished character lands there: 동작 stays at hand. M42: once
             06 부위 has a confirmed 판 motions can be made, so 동작 shows on every stage. */}
         {/* W66 U22: always in the same place on a drawn character's stages, off with its reason until the stage the game gets is confirmed. */}

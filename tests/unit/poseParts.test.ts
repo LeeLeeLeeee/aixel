@@ -75,6 +75,14 @@ describe('부위 칩', () => {
     expect(html).toContain('다른 부위에 모두 가려져 그림에 보이지 않습니다.')
   })
 
+  it.each([
+    [['head'], '머리는'],
+    [['arm_l_up', 'hand_l'], '왼 위팔, 왼 손은']
+  ])('가려진 부위 %j는 마지막 이름의 받침에 맞춰 조사를 붙인다', (partIds, subject) => {
+    const hidden = stage('06-parts', { ...parts, partIds })
+    expect(partsCard({ parts: hidden })).toContain(`${subject} 다른 부위에 모두 가려져 그림에 보이지 않습니다.`)
+  })
+
   it('마우스를 올리거나 고른 부위는 그림 위에 칸과 관절 점을 밝힌다', () => {
     const mark = shown(h(PartHighlight, { guide: parts.partGuide![0], width: 8, height: 8, scale: 10 }))
     expect(mark).toContain('<svg class="pose-part-mark" width="80" height="80" aria-hidden="true"><rect x="30" y="30" width="20" height="10"></rect></svg>')
