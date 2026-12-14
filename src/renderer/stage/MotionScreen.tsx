@@ -48,6 +48,22 @@ const messageOf = (error: unknown): string =>
 /** The other model's own CLI defaults: the account and model picked here belong to the tool that made the cuts. */
 const cli = (tool: RunTool): RunWorker => ({ type: 'cli', choice: { tool, model: null, account: null, effort: null } })
 
+/**
+ * B7 review 1: a request that ends after the person moved on (the 일 줄, another motion, another character) still finishes,
+ * but only moves the screen if the place it was started from is still open. `start()` returns that check.
+ */
+function useStillOpen(place: string): () => () => boolean {
+  const open = useRef<string | null>(place)
+  useEffect(() => {
+    open.current = place
+    return () => { open.current = null }
+  }, [place])
+  return () => {
+    const started = open.current
+    return () => started !== null && open.current === started
+  }
+}
+
 function motionName({ name, direction }: MotionSummary): string {
   if (!direction) return name
   const suffix = `-${direction.dir}`
@@ -93,12 +109,14 @@ export function MotionScreen(props: Props): React.JSX.Element {
   const lastTask = taskView?.tasks.at(-1)
   const taskEntry = taskView && lastTask && onTask && onSend ? taskEntryStage(lastTask, taskView.stages) : null
   const onBase = taskEntry && onTask ? () => onTask(taskEntry) : props.onBase
-  const exportStage = taskView?.stages.find(({ def }) => def.id === (taskView.graph.exportStage ?? '04-touch'))
+  // B7 review 2: a 과도기 character reads no stages (its task list is empty), so the stage the game gets comes from the graph.
+  const exportStage = taskView?.graph.stages.find(({ id }) => id === (taskView.graph.exportStage ?? '04-touch'))
   const sendWay: SendWay = taskEntry && onSend ? { text: '확정한 동작은 일 줄의 「게임에 보내기」에서 기준 그림과 함께 보냅니다.', button: '게임에 보내기', onClick: () => onSend(taskEntry) }
-    : exportStage ? { text: `확정한 동작은 ${exportStage.def.label} 단계 화면의 「게임에 보내기」에서 기준 그림과 함께 보냅니다.`, button: `${exportStage.def.label} 단계 화면으로`, onClick: () => onStage(exportStage.def.id) }
+    : exportStage ? { text: `확정한 동작은 ${exportStage.label} 단계 화면의 「게임에 보내기」에서 기준 그림과 함께 보냅니다.`, button: `${exportStage.label} 단계 화면으로`, onClick: () => onStage(exportStage.id) }
     : { text: '확정한 동작은 단계 화면의 「게임에 보내기」에서 기준 그림과 함께 보냅니다.', button: '단계 화면으로 가기', onClick: props.onBase }
   // W74: 「모형 단계 더하기」 and 「부위 리그 더하기」 sit on the 손질 stage screen, not on the character's task screen.
   const toTouch = (): void => onStage(PIXEL_CHARACTER_BASE[3])
+  const stillOpen = useStillOpen(`${assetId}/${stageId ?? ''}`)
   const runs = useAssetRuns(root, assetId)
   const [list, setList] = useState<MotionList | null>(null)
   const [activeBuildName, setActiveBuildName] = useState<string | null>(null)
@@ -188,13 +206,15 @@ export function MotionScreen(props: Props): React.JSX.Element {
               {list.pick ? <MotionPicker root={root} assetId={assetId} pick={list.pick} motions={list.motions} runs={runs}
                 onStage={onStage} onOpen={onOpen} onOpenDoc={onOpenDoc} onChanged={refresh} onActiveBuild={setActiveBuildName} />
                 : list.models ? <ModelMotion models={list.models} motions={list.motions} onAddModel={toTouch} onAddBody={() => onStage(RIG_STAGES[1])} onCreate={async (request) => {
+                  const here = stillOpen()
                   const created = await window.aixelMotions.fromModel({ root, assetId }, request)
-                  onOpen(created.stageId)
+                  if (here()) onOpen(created.stageId)
                 }} /> : list.addRig ? <NoRig addRig={list.addRig} onTouch={toTouch} /> : null}
               <NewMotion sourceVersion={list.sourceVersion} design={list.designInput} folded={!!list.pick} title={list.addRig && !list.pick ? DESIGN_OR : DESIGN_OWN}
                 ai={list.pick ? { root, assetId, fitReady: !!list.pick.fit, runs, drafts: list.pick.drafts ?? [] } : undefined} onCreate={async (request) => {
+                const here = stillOpen()
                 const created = await window.aixelMotions.create({ root, assetId }, request)
-                onOpen(created.stageId)
+                if (here()) onOpen(created.stageId)
               }} />
             </section>
           ) : error ? null : <p className="hint">동작을 읽는 중입니다…</p>}
@@ -577,6 +597,7 @@ function MotionDetail({
   onEditorAvailable: (available: boolean) => void
 }) {
   const target: StageTarget = { root, assetId, stageId }
+  const stillOpen = useStillOpen(`${assetId}/${stageId}`)
   // A character with 자세 확인 fixes its 관절 and 부위 there (W74 B6p).
   const posing = usePoseTask(root, assetId)
   const [view, setView] = useState<MotionView | null>(null)
@@ -741,9 +762,10 @@ function MotionDetail({
   const start = async (task: RunTask, worker: RunWorker, motion: MotionView): Promise<void> => {
     if (worker === picked) saveTool(pick.choice.tool)
     const buildTask = motion.model && (task.kind === 'stage' || task.kind === 'redo') ? { ...task, skipCutCleanup } : task
+    const here = stillOpen()
     const answer = await window.aixelRuns.startRun({ target, task: buildTask, worker, seenDraftHash: motion.draftHash })
     if (!answer.ok) throw new Error(answer.error)
-    if (task.kind === 'redo') closeCuts()
+    if (task.kind === 'redo' && here()) closeCuts()
   }
   const closeCuts = (): void => {
     setLocalCuts(null)
@@ -755,6 +777,7 @@ function MotionDetail({
   const decide = async (action: 'cells' | 'underlay' | 'discard', cellsOnly = false): Promise<void> => {
     if (!resultId) return
     const picks = painted && result ? review.picks : []
+    const here = stillOpen()
     const answer = action === 'discard' ? await window.aixelRuns.discardRun(resultId)
       : result && (action === 'underlay' || picks) ? await window.aixelRuns.acceptRun({
         runId: resultId, aiHash: result.aiHash, draftHash: result.draftHash, picks: picks ?? [], destination: action, cellsOnly
@@ -769,7 +792,7 @@ function MotionDetail({
     }
     if (action !== 'underlay') reload()
     onSummaryChange()
-    if (action === 'underlay') onEditor(stageId)
+    if (action === 'underlay' && here()) onEditor(stageId)
   }
   const editCuts = (restoreId?: string): void => void act(async () => {
     setCutStatus('')

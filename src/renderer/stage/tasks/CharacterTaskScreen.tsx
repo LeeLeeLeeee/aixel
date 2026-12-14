@@ -14,7 +14,7 @@ import { DesignTask } from './DesignTask'
 import { PixelTask } from './PixelTask'
 import { PoseTask } from './PoseTask'
 import { TaskRecords } from './TaskRecords'
-import { AssetTaskStrip, laterWords } from './TaskStrip'
+import { AssetTaskStrip, finishedMakesMotions, laterWords } from './TaskStrip'
 import '../stage.css'
 import './tasks.css'
 
@@ -207,7 +207,8 @@ function TaskView(p: TaskScreenProps & { task: CharacterTaskView; frame: React.R
     : null
   // B7 (States 「자세 확인을 확정한 뒤」): after the last task, 게임에 보내기 first and 동작 만들기 beside it.
   const finished = kind === 'done' && !nextTask ? laterWords(view, labels) : null
-  const finishedText = finished && !finished.motion.lockedWhy
+  const makeMotions = !!finished && finishedMakesMotions(view, finished)
+  const finishedText = makeMotions
     ? '기준 그림이 끝났습니다. 정지 그림만 쓸 거면 바로 보냅니다. 움직임이 필요하면 동작을 만든 뒤 함께 보냅니다.'
     : '기준 그림이 끝났습니다. 게임에 보낼 수 있습니다. 고칠 곳이 있으면 다시 고쳐 확정합니다.'
   const action = (bodyButtons: React.ReactNode, bodyText: string | null = null): React.JSX.Element => (
@@ -219,7 +220,7 @@ function TaskView(p: TaskScreenProps & { task: CharacterTaskView; frame: React.R
           {cancelButton}
           {kind === 'done' && nextTask ? <button type="button" className="btn btn-primary" onClick={() => p.onStage(taskEntryStage(nextTask, view.stages))}>{TASK_NAMES[nextTask.id]}{wordRo(TASK_NAMES[nextTask.id])}</button> : null}
           {finished ? <button type="button" className="btn btn-primary" disabled={finished.send.lockedWhy !== null} title={finished.send.lockedWhy ?? undefined} onClick={p.onSend}>게임에 보내기</button> : null}
-          {finished && !finished.motion.lockedWhy ? <button type="button" className="btn" onClick={p.onMotions}>동작 만들기</button> : null}
+          {makeMotions ? <button type="button" className="btn" onClick={p.onMotions}>동작 만들기</button> : null}
           {bodyButtons}
         </>
       )}

@@ -74,6 +74,8 @@ test('W74 B7: 일 줄로 동작, 게임에 보내기, 일 화면을 오가고 �
       await page.locator('.task-stages [data-stage="01-design"]').click()
       const back = page.getByRole('button', { name: '일 화면으로 돌아가기', exact: true })
       await expect(back).toBeVisible()
+      // 리뷰 6: the way back is a task screen's button, 36px tall.
+      expect((await back.boundingBox())?.height).toBe(36)
       await page.locator('.strip-row .strip-box').nth(3).click()
       await expect(page.locator('.strip-row .strip-box').nth(3)).toHaveAttribute('aria-current', 'step')
       await back.click()

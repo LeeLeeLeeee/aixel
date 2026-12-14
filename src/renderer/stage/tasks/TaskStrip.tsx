@@ -55,6 +55,14 @@ export function laterWords(view: Pick<CharacterTasksView, 'graph' | 'stages' | '
 }
 
 /**
+ * B7 review 5 (시안 「몸 틀 없음」): after the last task, 「동작 만들기」 sits beside 「게임에 보내기」 only for a character with a
+ * 몸 틀 (a 자세 확인 task) that can make motions now; one without ends at 게임에 보내기 and keeps its motions on the stage screens.
+ */
+export function finishedMakesMotions(view: Pick<CharacterTasksView, 'tasks'>, later: { motion: LaterWords }): boolean {
+  return !later.motion.lockedWhy && view.tasks.some(({ id }) => id === 'pose')
+}
+
+/**
  * 일 줄: the asset's tasks in order, then what comes after the last one. A task that cannot open yet is a plain
  * box with its condition; the open one says 「보는 중」 in its name, so nothing but the words changes.
  */

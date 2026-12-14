@@ -58,7 +58,7 @@ type Screen =
   | EditorScreen
   | { kind: 'mannequinDoc'; docKind: MannequinDocKind; id: string; from?: { assetId: string } }
   /** `from`: opened from a character's 06 (M12d), so 「뒤로」 goes back there. */
-  | { kind: 'bodyPlan'; id: string; from?: { assetId: string; stageId: string } }
+  | { kind: 'bodyPlan'; id: string; from?: { assetId: string; stageId: string; classic?: boolean; fromTask?: string } }
   /** M26 「라이브러리 › 팔레트 › 이름」. */
   | { kind: 'palette'; id: string }
   /** M33e 경로 그리기. `back`: 연 화면(붙이거나 「돌아가기」를 누르면 그리로). */
@@ -305,11 +305,14 @@ function ScreenOf({ result, setResult, screen, setScreen, pathDirty }: {
     const { assetId, stageId, back } = screen
     const returnToOrigin = back ? () => setScreen(back) : undefined
     // From 자세 확인 the head goes back to the task; 「단계 화면으로」 then means the 모형 stage screen.
+    const fromTask = screen.fromTask ?? (back?.kind === 'stage' && !back.classic ? back.stageId : back?.kind === 'stage' ? back.fromTask : undefined)
+    // B7 review 3: opened from an old stage screen, the next stage opens as one too and keeps the way back to the task.
+    const fromClassic = screen.classic || (back?.kind === 'stage' && back.classic)
     if (stageId === MANNEQUIN_STAGE) return <MannequinEditor target={{ root: library.root, assetId, stageId }}
-      onBack={toLibrary} onStage={() => setScreen({ kind: 'stage', assetId, stageId, note: null, classic: screen.classic || back?.kind === 'stage',
-        fromTask: screen.fromTask ?? (back?.kind === 'stage' && !back.classic ? back.stageId : back?.kind === 'stage' ? back.fromTask : undefined) })}
+      onBack={toLibrary} onStage={() => setScreen({ kind: 'stage', assetId, stageId, note: null, classic: screen.classic || back?.kind === 'stage', fromTask })}
       onTask={back?.kind === 'stage' ? returnToOrigin : undefined}
-      onNextStage={(nextStageId) => setScreen({ kind: 'stage', assetId, stageId: nextStageId, note: null })}
+      onNextStage={(nextStageId) => setScreen({ kind: 'stage', assetId, stageId: nextStageId, note: null,
+        ...(fromClassic ? { classic: true, fromTask } : {}) })}
       onMotions={() => setScreen({ kind: 'motion', assetId, stageId: null })} note={screen.note ?? null}
       onOpenBody={(id) => setScreen({ kind: 'bodyPlan', id })} onPlansChanged={bodies.reload} />
     const MethodEditor = METHOD_EDITORS.get(screen.method ?? '')
@@ -400,7 +403,8 @@ function ScreenOf({ result, setResult, screen, setScreen, pathDirty }: {
           ? editorFrom(screen, stageId, { method, note, start })
           : { kind: 'editor', assetId, stageId, method, note, start, classic: screen.classic, fromTask: screen.fromTask })}
         onMotions={() => setScreen({ kind: 'motion', assetId, stageId: null })}
-        onOpenBody={(id, stageId) => setScreen({ kind: 'bodyPlan', id, from: { assetId, stageId } })}
+        // B7 review 4: back from the 몸 틀 editor to the same stage screen, with its way back to the task.
+        onOpenBody={(id, stageId) => setScreen({ kind: 'bodyPlan', id, from: { assetId, stageId, classic: screen.classic, fromTask: screen.fromTask } })}
       />
     </Activity>{editor}</>
   }

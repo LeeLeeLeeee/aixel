@@ -1640,7 +1640,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
         </span>
       </div>
       <div className="asset-actions">
-        {p.onTaskScreen ? <button type="button" className="btn btn-sm" onClick={p.onTaskScreen}>일 화면으로 돌아가기</button> : null}
+        {p.onTaskScreen ? <button type="button" className="btn btn-sm task-back" onClick={p.onTaskScreen}>일 화면으로 돌아가기</button> : null}
         {/* 07 comes after the picture motions start from, so a finished character lands there: 동작 stays at hand. M42: once
             06 부위 has a confirmed 판 motions can be made, so 동작 shows on every stage. */}
         {/* W66 U22: always in the same place on a drawn character's stages, off with its reason until the stage the game gets is confirmed. */}

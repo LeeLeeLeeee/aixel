@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
 import type { CharacterTasksView, CharacterTaskVersion, CharacterTaskView } from '../../src/shared/characterTasks'
 import type { StageView } from '../../src/shared/stages'
-import { AssetTaskStrip, type StripPlace } from '../../src/renderer/stage/tasks/TaskStrip'
+import { AssetTaskStrip, finishedMakesMotions, type StripPlace } from '../../src/renderer/stage/tasks/TaskStrip'
 
 // W74 B7: 세 일, 동작, 게임에 보내기가 같은 일 줄을 쓰고, 일 카드는 그 일의 첫 확정 전 단계(일 화면)로 간다.
 const shown = (element: React.ReactElement): string => renderToStaticMarkup(element).replaceAll('<!-- -->', '')
@@ -69,5 +69,17 @@ describe('B7 왕복: 일 줄', () => {
     inner.props.onTask(view.tasks[2])
     inner.props.onTask(view.tasks[1])
     expect(onTask.mock.calls).toEqual([['05-joints'], ['04-touch']])
+  })
+})
+
+describe('B7 리뷰 5: 마지막 일을 확정한 뒤 「동작 만들기」', () => {
+  const open = { motion: { sub: '', lockedWhy: null, chip: null } }
+  it('자세 확인이 있는 캐릭터는 「게임에 보내기」 옆에 「동작 만들기」가 있다', () => {
+    expect(finishedMakesMotions(view, open)).toBe(true)
+    expect(finishedMakesMotions(view, { motion: { ...open.motion, lockedWhy: '부위를 확정하면 열립니다' } })).toBe(false)
+  })
+
+  it('몸 틀이 없는 캐릭터(디자인, 픽셀 손질 두 일)는 「게임에 보내기」만 있다', () => {
+    expect(finishedMakesMotions({ tasks: view.tasks.slice(0, 2) }, open)).toBe(false)
   })
 })
