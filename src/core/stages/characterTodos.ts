@@ -1,6 +1,6 @@
 import { join } from 'node:path'
 import { RUN_TOOL_LABELS } from '../../shared/runs'
-import { reviewNoWords } from '../../shared/motions'
+import { isPictureRigIssue, reviewNoWords } from '../../shared/motions'
 import { MANNEQUIN_REASON_CHECKS, MANNEQUIN_STAGE } from '../../shared/mannequin'
 import type { CharacterTodo, CharacterTodosView } from '../../shared/characterTodos'
 import { DIRECTION_WORDS } from '../../shared/rig'
@@ -107,7 +107,7 @@ async function motionTodos(asset: AssetHandle, { stage, settings }: Awaited<Retu
     const cut = targetFrame ? frames.findIndex(({ id }) => id === targetFrame) + 1 : savedCut(check.text)
     if (targetFrame && !cut) return
     const frameId = targetFrame ?? (cut ? frames[cut - 1]?.id : undefined)
-    const status = check.notice ? 'notice' : 'block'
+    const status = check.notice ? 'notice' : !check.recheck && isPictureRigIssue(check) ? 'waivable' : 'block'
     const row: CharacterTodo = {
       ...base, id: `${stage.stageId}:check:${index}`, status,
       ...(cut && { cut: String(cut) }),
@@ -143,10 +143,10 @@ async function motionTodos(asset: AssetHandle, { stage, settings }: Awaited<Retu
   }
   for (const { row, count } of ruled.values()) if (count > 1) row.problem = `${row.problem} 외 ${count - 1}곳`
 
-  // 2판 2-2: a review that said 「아니요」 is a must-fix of the draft it saw (confirming past it needs a reason).
+  // 2판 2-2: a review that said 「아니요」 stays on the draft it saw (confirming past it needs a reason).
   const saidNo = review && reviewDoc === document ? reviewNoWords(review.report) : null
   if (saidNo) rows.push({
-    ...base, id: `${stage.stageId}:review-no`, status: 'block',
+    ...base, id: `${stage.stageId}:review-no`, status: 'waivable',
     problem: `${RUN_TOOL_LABELS[review!.tool]} 그림 검토가 ${saidNo}를 냈습니다.`,
     remedy: '편집기에서 손질한 뒤 다시 검토하거나, 까닭을 적고 확정', focus: { kind: 'status' }
   })

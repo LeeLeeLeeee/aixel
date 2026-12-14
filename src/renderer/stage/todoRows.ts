@@ -3,7 +3,7 @@ import type { RunView } from '../../shared/runs'
 import { isMotionStage, RIG_PLAN_FAILURE } from '../../shared/motions'
 import { runAccountText, runLoginText } from '../common/runLogin'
 
-const ORDER = { block: 0, decision: 1, notice: 2 } as const
+const ORDER = { block: 0, decision: 1, waivable: 2, notice: 3 } as const
 
 /** M20 (17): words in a program's own voice (「FileNotFoundError: …」, a file path), not the app's. */
 const RAW_ERROR = /\b\w+(?:Error|Exception)\b|Traceback|\[Errno|(?:^|[\s'"(])\/(?:private|tmp|Users|var|home)\//
@@ -52,18 +52,17 @@ function stoppedRuns(runs: RunView[], view: CharacterTodosView): CharacterTodo[]
     }]
     const login = runLoginText(run)
     const action = task.kind === 'check' ? '그림 검토' : job === 'draw-short' ? '새 모양 그리기' : task.kind === 'redo' ? '다시 요청' : 'AI 실행'
+    const words = login ? { reason: '', detail: [run.failure?.reason, run.failure?.detail].filter(Boolean).join('\n') }
+      : failureWords(run.failure?.reason, run.failure?.detail, '')
     return [{
       id: run.runId, stageId, stage, status: 'block', focus: { kind: 'status' }, runId: run.runId,
-      ...(() => {
-        const words = failureWords(run.failure?.reason, run.failure?.detail, '')
-        return { problem: [`${action} 중 멈췄습니다.`, words.reason].filter(Boolean).join(' '), ...(words.detail && { detail: words.detail }) }
-      })(),
+      problem: [`${action} 중 멈췄습니다.`, words.reason].filter(Boolean).join(' '), ...(words.detail && { detail: words.detail }),
       remedy: login || `${runAccountText(run)} 원인을 확인한 뒤 다시 하기`
     }]
   })
 }
 
-/** The rows to show: the open stage or motion first, then 막힘, 판단 대기, 알림 within each. */
+/** The rows to show: the open stage or motion first, then 막힘, 판단 대기, 넘길 수 있는 지적, 알림 within each. */
 export function todoRows(view: CharacterTodosView, runs: RunView[], current: string | readonly string[] | null): CharacterTodo[] {
   const here = new Set(typeof current === 'string' ? [current] : current ?? [])
   return [

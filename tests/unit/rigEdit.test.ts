@@ -339,7 +339,8 @@ describe('rig motion checks', () => {
     const outline = [{ text: '외곽선 지적', rule: 'outline' }, { text: '외곽선 칸 지적', cell }]
     const legacyOutline = '1번: 외곽선 기준 위치(붙은 부위 이음매에 선) 1곳 — 칸(x,y): (1,0)'
     const legacyBlock = '1번 컷: 바뀐 관절이나 부위 배치로 다시 지어 주세요.'
-    const saved = [...outline, placement, notice, legacyOutline, legacyBlock]
+    const recheck = { text: '그림을 다시 검사해 주세요.', check: 'drawn' as const, recheck: true as const }
+    const saved = [...outline, placement, notice, legacyOutline, legacyBlock, recheck]
     const requiredFile = join(stage.dir, 'rig-checks', `v${source.version}-${hash}.json`)
     await recordRigMotionChecks(stage, document, source, [])
     await writeFile(requiredFile, JSON.stringify(saved))
@@ -348,13 +349,14 @@ describe('rig motion checks', () => {
     await setOutline(assetTarget, false)
     const optionalStage = new StageStore<PixelDocument>(await openAsset(lib, assetId), stageId)
     const optional = await openMotion(target)
-    expect(optional.rigFailures).toEqual([placement, notice, { text: legacyBlock }])
+    expect(optional.rigFailures).toEqual([placement, notice, { text: legacyBlock }, recheck])
     expect(optional.canConfirm).toBe(false)
     expect((await listCharacterTodos(assetTarget)).rows.filter((row) => row.stageId === stageId)
       .map(({ problem, status }) => ({ problem, status }))).toEqual([
-      { problem: placement.text, status: 'block' },
+      { problem: placement.text, status: 'waivable' },
       { problem: notice.text, status: 'notice' },
-      { problem: legacyBlock, status: 'block' }
+      { problem: legacyBlock, status: 'block' },
+      { problem: recheck.text, status: 'block' }
     ])
     expect(JSON.parse(await readFile(requiredFile, 'utf8'))).toEqual(saved)
     expect(await readRigMotionChecks(optionalStage, { ...document, frames: [{ ...document.frames[0], durationMs: 200 }] }, source)).toBeUndefined()

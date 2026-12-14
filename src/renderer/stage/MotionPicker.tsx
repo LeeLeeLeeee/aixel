@@ -15,12 +15,14 @@ import {
 import { groupIssues } from './motionChecks'
 import { libraryCardLine, PICK_AI_LINE, PICK_BUILD_LINE, pickedName, pickGroups, pickStepWords, startedLine, tryingLine } from './pickCards'
 import { HELD_ARMS, HELD_ARM_WORDS, heldArmLine, holdModelPose, holdsArmIn, type HeldArm } from '../../shared/heldArm'
-import type { MotionSummary, PickInfo, PickTry } from '../../shared/motions'
+import type { MotionSummary, PickInfo, PickStep, PickTry } from '../../shared/motions'
 import { wordJosa } from '../../shared/korean'
 import { DIRECTION_WORDS, type Direction } from '../../shared/rig'
 import type { RunView } from '../../shared/runs'
 import { RunChoiceFields, saveTool, useRunChoice } from '../common/RunChoice'
 import { runAccountText, runLoginText } from '../common/runLogin'
+import { RunLoginDetails } from '../common/RunLoginHelp'
+import { failureWords } from './todoRows'
 import { useStageSettings } from '../common/StageSettings'
 import { StepChips, uniqueSteps, type Step } from '../common/StepChips'
 import { RigRefreshNotice, usePoseTask } from './RigRefreshNotice'
@@ -583,8 +585,9 @@ export function MotionPicker({ root, assetId, pick, motions, runs, onStage, onOp
             <div key={j.name} className="pick-job">
               <strong>{j.name}</strong>
               <span className="hint">{j.motion.template ? '기본 동작 값' : '내 동작'} {j.motion.version}판에서 · {j.running ? j.steps?.some(({ state }) => state === 'queued') ? '대기 중' : '짓는 중' : j.stop ? '멈춤' : j.later.length ? '남은 방향 있음' : j.steps?.every((s) => s.state === 'built') ? '모든 방향 지음' : '멈춤'}</span>
-              {j.stop ? <span className="hint hint-warn pick-stop">{j.stop.text}</span> : null}
-              {j.stop && !j.stop.person && !j.running && j.steps?.find(({ stageId }) => stageId === j.stop!.stageId)?.retry ? <StopHelp run={runs.find(({ runId }) => runId === j.stop!.runId) ?? null} /> : null}
+              {j.stop ? <StopHelp stop={j.stop} run={runs.find(({ runId }) => runId === j.stop?.runId)}
+                step={j.steps?.find(({ stageId }) => stageId === j.stop?.stageId)}
+                canRetry={!j.stop.person && !j.running} /> : null}
               {j.running ? (
                 <button type="button" className="btn btn-sm" disabled={busy !== null} onClick={() => void act('짓기를 멈추는', async () => {
                   await window.aixelMotions.stopPick({ root, assetId }, j.name)
@@ -639,14 +642,26 @@ function ReadyList({ ready, onStage }: { ready: PickInfo['ready']; onStage: (sta
  * 리뷰 5: why the run of a stopped press failed, beside the stop: which tool and account ran it and, for a login
  * error, where to log in (the words of the 할 일 list). 「이어서 짓기」 then goes on with the same press.
  */
-function StopHelp({ run }: { run: RunView | null }): React.JSX.Element | null {
+function StopHelp({ stop, step, run, canRetry }: {
+  stop: NonNullable<PickInfo['jobs'][number]['stop']>; step?: PickStep; run?: RunView; canRetry: boolean
+}): React.JSX.Element {
   const { setSettingsOpen } = useStageSettings()
-  if (!run || run.state !== 'failed' || run.worker.type !== 'cli') return null
-  const login = runLoginText(run)
+  const login = run ? runLoginText(run) : ''
+  const stopped = [step?.label, step?.drawn ? '컷 그리기 멈춤' : '동작 짓기 멈춤'].filter(Boolean).join(' · ')
+  const { reason, detail } = login ? { reason: stopped, detail: stop.text } : failureWords(stop.text, null, stopped)
+  const canHelp = canRetry && step?.retry && run?.state === 'failed' && run.worker.type === 'cli'
   return (
-    <span className="pick-stop-help">
-      <span className="hint" tabIndex={0} aria-label="실행 계정과 로그인 안내">{login || `${runAccountText(run)} 원인을 확인한 뒤 「이어서 짓기」를 눌러 주세요.`}</span>
-      {login ? <button type="button" className="btn btn-sm" onClick={() => setSettingsOpen(true)}>설정 열기</button> : null}
-    </span>
+    <>
+      <span className="hint hint-warn pick-stop">{reason}</span>
+      {run && login ? <>
+        <span className="hint" tabIndex={0} aria-label="실행 계정과 로그인 안내">{login}</span>
+        <RunLoginDetails run={run} />
+      </> : null}
+      {detail ? <details className="motion-error-detail"><summary>{login ? '실행 기록' : '자세히'}</summary>{detail}</details> : null}
+      {canHelp ? <span className="pick-stop-help">
+        {login ? <button type="button" className="btn btn-sm" onClick={() => setSettingsOpen(true)}>설정 열기</button>
+          : <span className="hint" tabIndex={0} aria-label="실행 계정 안내">{runAccountText(run)} 원인을 확인한 뒤 「이어서 짓기」를 눌러 주세요.</span>}
+      </span> : null}
+    </>
   )
 }
