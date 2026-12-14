@@ -1157,7 +1157,7 @@ export function Editor({
             <span className="ed-state ed-state-short">{view.stateText}</span>
             <span className="ed-state ed-guide-state" role="status">{guidesChanged ? '울타리 바뀜' : rig.appliedGuideHash ? '울타리 적용됨' : ''}</span>
             {guidesChanged ? <button type="button" className="ed-commit" onClick={() => returnFromGuides(true)}>돌아가서 다시 자르기</button> : null}
-            <button type="button" className="ed-commit ed-commit-quiet" onClick={() => returnFromGuides()}>자세 확인으로 돌아가기</button>
+            <button type="button" className="ed-commit ed-commit-quiet" onClick={() => returnFromGuides()}>{returnLabel}</button>
           </>
         ) : onStage ? (
           <>

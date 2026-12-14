@@ -322,8 +322,15 @@ test('G5 · 울타리 도형을 미리 보고 저장하며 한 번에 되돌린�
       await page.mouse.up()
       await expect(panel.getByRole('button', { name: '1 · 원통' })).toBeVisible()
       await expect(button('돌아가서 다시 자르기')).toBeVisible()
-      await expect(tools.getByRole('button', { name: '연필', exact: true })).toBeDisabled()
-      await expect(tools.getByRole('button', { name: '픽셀 옮기기', exact: true })).toBeDisabled()
+      for (const name of ['연필', '지우개', '채우기', '픽셀 옮기기']) {
+        await expect(tools.getByRole('button', { name, exact: true })).toBeDisabled()
+      }
+      await tools.getByRole('button', { name: '사각형 선택', exact: true }).click()
+      const box = (await canvas.boundingBox())!
+      await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
+      await expect(page.getByRole('button', { name: /^색 채우기/ })).toBeDisabled()
+      await page.keyboard.press('Escape')
+      await tools.getByRole('button', { name: '울타리', exact: true }).click()
       await panel.getByRole('button', { name: '관절 밖', exact: true }).click()
       await expect(page.locator('.ed-guide-outside').first()).toBeVisible()
 

@@ -133,7 +133,7 @@ it('울타리 안의 실제 가림만 파츠 원점 밖에서도 칠하고 지�
     const edits = await paintShape(doc, ctx, layer.id, shape.id, [{ x, y, before, after }], { mode: 'setup', guideState })
     return edits.filter(isValueChange).reduce((current, edit) => applyValueChange(current, edit, 'forward'), doc)
   }
-  await expect(paint(base, -1, null, RED, 3)).rejects.toThrow('울타리')
+  await expect(paint(base, -1, null, RED, 3)).rejects.toThrow('픽셀 (2, 3): 울타리 안의 가려진 픽셀만 바꿀 수 있습니다')
   const painted = await paint(base, -1, null, RED)
   expect(await renderFrame(painted, ctx, 'f1', BODY_KINDS)).toEqual(await renderFrame(base, ctx, 'f1', BODY_KINDS))
   expect(await hiddenPartGuides(painted, ctx)).toEqual([{ id: 'torso', spans: [{ x: 2, y: 2, width: 1, painted: true }] }])
@@ -147,7 +147,7 @@ it('울타리가 칸의 수신 범위를 제한하고 적용 전에는 그리기
   const transfer = (y: number, state = guideState) =>
     moveCells(base, ctx, layer.id, 'f1', 'torso', [{ x: 2, y, from: 'arm_near_up' }], state)
   await expect(transfer(2)).resolves.toHaveLength(1)
-  await expect(transfer(3)).rejects.toThrow('울타리')
+  await expect(transfer(3)).rejects.toThrow('픽셀 (2, 3)은(는) 받는 부위의 울타리 안에 있어야 합니다')
   await expect(transfer(3, { ...guideState, stageId: '08-parts-w' })).resolves.toHaveLength(1)
   await expect(transfer(2, { ...guideState, appliedGuideHash: null })).rejects.toThrow('울타리 바뀜')
   const stroke = [{ x: 1, y: 2, before: DARK, after: RED }]
@@ -228,6 +228,7 @@ it('확정 판에서 부위 편집기를 열면 손질 출처와 울타리 적�
   const joints = await confirmed('05-joints', base, [touch, model])
   const document = { ...base, layers: [{ ...layer, guides: { ...layer.guides, touch } }] }
   const appliedGuideHash = rigGuideHash(document.layers[0])
+  if (!appliedGuideHash) throw new Error('시험 울타리 해시가 없습니다')
   await stage.replaceDraft(document, 'human', { inputs: [joints], startedFrom: null }, await stage.readDraft())
   const baseline = (await stage.asset.blobs.put(Buffer.from(JSON.stringify(document)), 'json')).hash
   const version = { ...await stage.commitVersion('human', [joints]), partCut: 7, guideRule: 1, appliedGuideHash, baseline }
@@ -245,6 +246,16 @@ it('확정 판에서 부위 편집기를 열면 손질 출처와 울타리 적�
   const shape = layer.shapes.find(({ partId }) => partId === 'torso')!
   await session.act({ type: 'rigPaint', shapeId: shape.id, cells: [{ x: -1, y: 2, before: null, after: RED }] })
   expect((await session.view()).history).toHaveLength(1)
+
+  await session.act({ type: 'rigGuide', edit: { kind: 'deleteGroup', id: 'torso' } })
+  expect((await session.view()).rig).toMatchObject({ guidesChanged: true, appliedGuideHash, editedGuideHash: null })
+  const erase = { type: 'rigPaint' as const, shapeId: shape.id, cells: [{ x: 0, y: 2, before: RED, after: null }] }
+  await expect(session.act(erase)).rejects.toThrow('울타리 바뀜')
+  await expect(session.act({ type: 'rigPaint', shapeId: shape.id, cells: [{ x: 0, y: 3, before: null, after: RED }] })).rejects.toThrow('울타리 바뀜')
+  await expect(session.act({ type: 'rigMoveCells', to: 'torso', cells: [{ x: 2, y: 2, from: 'arm_near_up' }] })).rejects.toThrow('울타리 바뀜')
+  await session.undo()
+  expect((await session.view()).rig?.guidesChanged).toBe(false)
+  await session.act(erase)
 })
 
 it('가림 마스크는 앞 파츠의 투명을 빼고 울타리 없는 문서의 결과를 유지한다', async () => {

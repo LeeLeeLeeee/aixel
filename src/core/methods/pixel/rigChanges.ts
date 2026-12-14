@@ -538,8 +538,8 @@ export async function paintShape(
     const visible = cells.filter((c) => c.before !== c.after && !hidden.has(`${c.x},${c.y}`))
     // W70b 20번: named as picture cells, as the cell readout under the canvas shows them.
     const at = layer.frames[frameId]?.find((p) => p.shapeId === shapeId) ?? { x: 0, y: 0 }
-    const reason = guided ? '울타리 안의 가려진 칸만 바꿀 수 있습니다' : '보이는 칸이라 부위 단계에서 바꿀 수 없습니다(합친 그림이 달라짐)'
-    if (visible.length > 0) throw new Error(`그림 칸 ${visible.slice(0, 4).map((c) => `(${c.x + at.x}, ${c.y + at.y})`).join(', ')}: ${reason}`)
+    const reason = guided ? '울타리 안의 가려진 픽셀만 바꿀 수 있습니다' : '보이는 칸이라 부위 단계에서 바꿀 수 없습니다(합친 그림이 달라짐)'
+    if (visible.length > 0) throw new Error(`픽셀 ${visible.slice(0, 4).map((c) => `(${c.x + at.x}, ${c.y + at.y})`).join(', ')}: ${reason}`)
   }
   const edits = guided ? cells.filter(({ x, y, after }) => inside(x, y, 0) || after !== null) : cells
   if (!edits.length) return []
@@ -616,7 +616,7 @@ export async function moveCells(
     assertAppliedRigGuides(layer, guideState)
     const guides = buildGuideCutInput(layer.guides, rigSlotIds(layer))
     const blocked = guides && cells.find(({ x, y }) => partsAllowedByGuides(guides, [to], x, y).length === 0)
-    if (blocked) throw new Error(`그림 칸 (${blocked.x}, ${blocked.y})은(는) 받는 부위의 울타리 안에 있어야 합니다`)
+    if (blocked) throw new Error(`픽셀 (${blocked.x}, ${blocked.y})은(는) 받는 부위의 울타리 안에 있어야 합니다`)
   }
   const placements = layer.frames[frameId] ?? []
   const placed = (partId: string): RigPlacement => {

@@ -48,7 +48,7 @@ export function useAreaSelection({
    * M13a. What an area action changes: the chosen layer, or on the rig layer the chosen part's shape in this cut,
    * so only that part's cells change. Null (with the reason shown) when nothing may be changed.
    */
-  const region = (): { grid: Grid; apply: (edits: CellEdit[], dither?: true) => boolean } | null => {
+  const region = (action?: 'fill'): { grid: Grid; apply: (edits: CellEdit[], dither?: true) => boolean } | null => {
     if (!view) return null
     const to = paintTarget(active, part)
     if (to.kind === 'refused') {
@@ -57,6 +57,9 @@ export function useAreaSelection({
     }
     if (to.kind === 'layer') return { grid: gridOf(view, to.layer), apply: (edits, dither) => (paintCells(to, edits, { reason: dither ? '섞기' : undefined, dither }), true) }
     const { placed } = to
+    // Guided fills can grow the shape. The service checks the fence and occlusion for the whole edit.
+    const canGrow = action === 'fill' && view.rig?.guidesEditable && view.frameId === view.frames[0]?.id &&
+      view.rig.guides?.groups.some(({ parts }) => parts.includes(to.part.id))
     // 리뷰 중간 1: the shape's own picture (not its painted cells, which a cut empties) is what the part may hold. An
     // action reaching past it is refused whole: dropping those cells would erase what moved out.
     const x0 = Math.max(0, placed.x)
@@ -66,7 +69,7 @@ export function useAreaSelection({
     return {
       grid: { width: view.width, height: view.height, cells: to.part.cells },
       apply: (edits, dither) => {
-        const off = edits.filter((c) => c.x < x0 || c.x > x1 || c.y < y0 || c.y > y1).length
+        const off = canGrow ? 0 : edits.filter((c) => c.x < x0 || c.x > x1 || c.y < y0 || c.y > y1).length
         if (off > 0) {
           setNote({ text: `${to.part.name} 모양 그림(${placed.width}×${placed.height}px) 밖으로 ${off}칸이 나가 아무것도 바꾸지 않았습니다. 모양 그림 안에서 옮기거나 붙여 주세요`, refused: true })
           return false
@@ -78,9 +81,9 @@ export function useAreaSelection({
   }
 
   /** Runs one area action on the selection as one edit (one history row, one undo). */
-  const onArea = (make: (grid: Grid, rect: Rect) => CellEdit[], empty: string, done: (n: number) => string): void => {
+  const onArea = (make: (grid: Grid, rect: Rect) => CellEdit[], empty: string, done: (n: number) => string, action?: 'fill'): void => {
     if (!selection) return setNote({ text: '먼저 사각형 선택(M)으로 영역을 고르세요', refused: false })
-    const r = region()
+    const r = region(action)
     if (!r) return
     const edits = make(r.grid, selection)
     if (edits.length === 0) return setNote({ text: empty, refused: false })
@@ -95,7 +98,7 @@ export function useAreaSelection({
   }
   const fillArea = (): void => {
     if (!requirePaint()) return
-    onArea((g, rect) => fillRect(g, rect, colorSource), '영역에 바뀔 칸이 없습니다', (n) => `영역의 ${n}칸을 채웠습니다`)
+    onArea((g, rect) => fillRect(g, rect, colorSource), '영역에 바뀔 칸이 없습니다', (n) => `영역의 ${n}칸을 채웠습니다`, 'fill')
   }
 
   const onSelectCell = (kind: 'down' | 'move' | 'up', cell: Point): void => {
