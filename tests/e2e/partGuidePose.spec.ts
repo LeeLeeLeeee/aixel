@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { openAsset } from '../../src/core/asset'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { documentHash, StageStore } from '../../src/core/stage'
-import { PARTS } from '../../src/core/stages/character'
+import { PARTS, TOUCH } from '../../src/core/stages/character'
 import { readCharacterTasks } from '../../src/core/stages/characterTasks'
 import { CHARACTER_TASK_IPC, type CharacterTasksResult, type PosePrepareRequest, type PoseTaskView } from '../../src/shared/characterTasks'
 import { toTaskScreen } from './stageScreen'
@@ -112,6 +112,7 @@ test('G6 · 녹 병정 울타리 자르기를 취소하고 편집기에서 돌�
     const target = { root: f.library.root, assetId: soldierId }
     const asset = await openAsset(f.library, soldierId)
     const parts = new StageStore<PixelDocument>(asset, PARTS)
+    const touch = new StageStore<PixelDocument>(asset, TOUCH)
     const readPose = async () => (await readCharacterTasks(target)).pose
     await f.run(async (page, app) => {
       const { task, action, list, panel, head } = poseControls(page)
@@ -124,12 +125,19 @@ test('G6 · 녹 병정 울타리 자르기를 취소하고 편집기에서 돌�
       await expect(list).toHaveCount(0)
       await expect(guideToggle).toHaveCount(0)
       const confirmSlot = await slot(confirm)
+      const picked = page.getByRole('region', { name: '고른 부위' })
+      const shortcuts = picked.getByRole('button')
+      await expect(shortcuts).toHaveCount(5)
+      for (const control of await shortcuts.all()) await expect(control).toBeDisabled()
+      const unpickedHeight = (await picked.boundingBox())?.height
 
       await button(page, '울타리 그리기').click()
       await expect(editorTool).toHaveAttribute('aria-pressed', 'true')
       await expect(panel).toBeVisible()
       await returnNormally.click()
       await head.click()
+      await expect(shortcuts).toHaveCount(5)
+      expect((await picked.boundingBox())?.height).toBe(unpickedHeight)
       const stage = (await readCharacterTasks(target)).stages.find(({ def }) => def.id === PARTS)
       const cells = stage?.partGuide?.find(({ id }) => id === 'head')?.spans ?? []
       expect(cells.length).toBeGreaterThan(0)
@@ -194,12 +202,30 @@ test('G6 · 녹 병정 울타리 자르기를 취소하고 편집기에서 돌�
       await rm(fail)
 
       await button(page, '울타리 그리기').click()
+      const oldTouch = (await touch.latestVersion())!
+      // Publish a new touch revision while the editor is still open.
+      const touchDraft = await touch.createDraft(oldTouch.document, 'human')
+      await touch.commitVersion('human', oldTouch.inputs)
+      await touch.archiveDraft(touchDraft)
       await button(page, '돌아가서 다시 자르기').click()
+      const keepOld = action('이전 판 그대로')
+      await expect(keepOld).toBeEnabled()
+      await expect(apply).toBeDisabled()
+      await expect(confirm).toBeDisabled()
+      expect(await slot(apply)).toEqual(applySlot)
+      expect(await slot(confirm)).toEqual(confirmSlot)
+      expect((await keepOld.boundingBox())!.y).toBeGreaterThan((await apply.boundingBox())!.y)
+      expect((await readPose())?.guidesChanged).toBe(true)
+      await keepOld.click()
       await expect(task.getByText('울타리 적용됨', { exact: true }).last()).toBeVisible({ timeout: 60_000 })
       expect((await readPose())?.guidesChanged).toBe(false)
       expect(await slot(confirm)).toEqual(confirmSlot)
-      await expect(list).toContainText(/픽셀 \d+ → \d+/)
+      await expect(list).toContainText(/보이는 픽셀 \d+ → \d+/)
+      await expect(list).toContainText(/가려진 픽셀 \d+ → \d+/)
       await expect(button(page, '밀어 보기 · 켬')).toBeVisible()
+      await expect(button(page, '다른 픽셀 보기 · 켬')).toBeVisible()
+      await expect(page.getByText('가운데 선을 끌어 봅니다.', { exact: false })).toHaveCount(0)
+      await expect(page.getByRole('region', { name: '자세 확인 안에서 일어나는 일' })).toHaveCount(0)
       await button(page, '겹쳐 보기 · 끔').click()
       await expect(button(page, '겹쳐 보기 · 켬')).toBeVisible()
       await expect(page.getByRole('slider')).toBeVisible()

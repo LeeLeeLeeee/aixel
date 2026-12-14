@@ -157,11 +157,11 @@ describe('부위 칩', () => {
 })
 
 describe('고른 부위와 편집기', () => {
-  it('부위를 고르기 전에는 단축 단추 대신 고르라고 쓴다', () => {
+  it('부위를 고르기 전에도 편집 단추 다섯을 비활성 상태로 둔다', () => {
     const html = partsCard()
     expect(html).toContain('고른 부위 없음')
     expect(html).toContain('>울타리 그리기</button>')
-    expect(html).not.toContain('편집기로 · 점 옮기기')
+    expect(html.match(/disabled="" title="부위를 골라 주세요\."/g)).toHaveLength(5)
   })
 
   it('부위와 도구를 넘기고 가려진 픽셀 단추만 가려진 곳 보기를 켠다', () => {
@@ -262,7 +262,7 @@ describe('그림 차이와 그림에 안 보이는 변경', () => {
   it('비교를 꺼 두어도 다른 픽셀 수를 쓰고, 가려진 픽셀과 옮긴 점을 따로 쓴다', () => {
     expect(poseCompareLine(null, '손질 그림', '부위를 합친 그림', 0, counts))
       .toBe('비교: 손질 그림 ↔ 부위를 합친 그림 · 지금 꺼짐 · 그림 차이: 다른 픽셀 0개 · 그림에 안 보이는 변경: 가려진 픽셀 5픽셀 칠함, 관절 점 2개 옮김')
-    expect(poseCompareLine('wipe', '손질 그림', '부위를 합친 그림', 0, counts)).toContain('다른 칸 0개 · 가운데 선을 끌어 봅니다.')
+    expect(poseCompareLine('wipe', '손질 그림', '부위를 합친 그림', 0, counts)).toContain('그림 차이: 다른 픽셀 0개')
     expect(poseCompareLine(null, '손질 그림', '부위를 합친 그림', null, null)).toContain('그림 차이 세는 중 · 그림에 안 보이는 변경: 아직 셀 부위가 없습니다.')
     // No pair yet (부위 작업본만): only the edits.
     expect(poseCompareLine(null, null, '부위를 합친 그림', null, counts)).toBe('그림에 안 보이는 변경: 가려진 픽셀 5픽셀 칠함, 관절 점 2개 옮김')

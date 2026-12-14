@@ -44,10 +44,10 @@ export function posePartList(parts: StageView | undefined, rig: RunRigSnapshot |
 
 export type PartEditorKey = 'joint' | 'pivot' | 'hidden' | 'move'
 
-export function partEditorShortcuts(part: PosePart): { key: PartEditorKey; label: string; stageId: string; start: EditorStart; why: string | null }[] {
-  const partId = part.id
+export function partEditorShortcuts(part: PosePart | null): { key: PartEditorKey; label: string; stageId: string; start: EditorStart; why: string | null }[] {
+  const partId = part?.id
   return [
-    { key: 'joint', label: '편집기로 · 점 옮기기', stageId: JOINTS, start: { partId, tool: 'joint' }, why: part.point ? null : '이 부위에는 관절 점이 없습니다.' },
+    { key: 'joint', label: '편집기로 · 점 옮기기', stageId: JOINTS, start: { partId, tool: 'joint' }, why: part?.point ? null : '이 부위에는 관절 점이 없습니다.' },
     { key: 'pivot', label: '편집기로 · 도는 점 나누기', stageId: PARTS, start: { partId, tool: 'pivot' }, why: null },
     { key: 'hidden', label: '편집기로 · 가려진 픽셀 칠하기', stageId: PARTS, start: { partId, tool: 'pencil', showHidden: true }, why: null },
     { key: 'move', label: '편집기로 · 부위 경계 고치기', stageId: PARTS, start: { partId, tool: 'move' }, why: null }
@@ -337,6 +337,7 @@ export function PoseParts(p: {
 
   const list = posePartList(parts, p.rig, p.hiddenParts)
   const part = list.find(({ id }) => id === p.picked) ?? null
+  const pickWhy = part ? null : '부위를 골라 주세요.'
   const editable = parts.def.editable
   const editWhy = !editable ? '이 부위는 편집기에서 열 수 없습니다.' : busyWhy
 
@@ -376,26 +377,22 @@ export function PoseParts(p: {
           onClick={() => p.onEditor(PARTS, p.method, undefined, { tool: 'guide', partId: part?.id })}>울타리 그리기</button>} />
       <section className="card pose-picked" aria-label="고른 부위">
         <h2>고른 부위 <span className="hint">· {part ? part.label : '없음'}</span></h2>
-        {part ? (
-          <>
-            <p className="hint">관절 점 · {part.point ? `(${part.point.x}, ${part.point.y})` : '없음'}</p>
-            <div className="task-action-buttons">
-              {partEditorShortcuts(part).map(({ key, label, stageId, start, why }) => {
-                const blocked = editWhy ?? why ?? (key === 'move' || key === 'hidden' ? guideWhy : null)
-                return (
-                  <button key={key} type="button" className={key === 'move' && !part.seen && !guideWhy ? 'btn btn-primary' : 'btn'} disabled={blocked !== null} title={blocked ?? undefined}
-                    onClick={() => p.onEditor(stageId, p.method, undefined, start)}>{label}</button>
-                )
-              })}
-            </div>
-            {redrawPart ? (
-              <PartRedrawConfirm part={redrawPart} pick={pick} why={redrawWhy} busy={busy} onSend={() => void sendRedraw()} onClose={() => setRedrawOpen(null)} />
-            ) : (
-              <button type="button" className="btn" disabled={guideWhy !== null || busyWhy !== null} title={guideWhy ?? busyWhy ?? undefined}
-                onClick={() => setRedrawOpen(part.id)}>가려진 픽셀 다시 받기…</button>
-            )}
-          </>
-        ) : null}
+        <p className="hint">관절 점 · {part?.point ? `(${part.point.x}, ${part.point.y})` : '없음'}</p>
+        <div className="task-action-buttons">
+          {partEditorShortcuts(part).map(({ key, label, stageId, start, why }) => {
+            const blocked = pickWhy ?? editWhy ?? why ?? (key === 'move' || key === 'hidden' ? guideWhy : null)
+            return (
+              <button key={key} type="button" className={key === 'move' && part && !part.seen && !guideWhy ? 'btn btn-primary' : 'btn'} disabled={blocked !== null} title={blocked ?? undefined}
+                onClick={() => p.onEditor(stageId, p.method, undefined, start)}>{label}</button>
+            )
+          })}
+        </div>
+        {redrawPart ? (
+          <PartRedrawConfirm part={redrawPart} pick={pick} why={redrawWhy} busy={busy} onSend={() => void sendRedraw()} onClose={() => setRedrawOpen(null)} />
+        ) : (
+          <button type="button" className="btn" disabled={pickWhy !== null || guideWhy !== null || busyWhy !== null} title={pickWhy ?? guideWhy ?? busyWhy ?? undefined}
+            onClick={() => setRedrawOpen(part?.id ?? null)}>가려진 픽셀 다시 받기…</button>
+        )}
       </section>
       <section className="card pose-review" aria-label={reviewTitle}>
         <h2>{reviewTitle}</h2>

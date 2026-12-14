@@ -7,7 +7,6 @@ import { StageSettingsProvider } from '../../src/renderer/common/StageSettings'
 import { recheckAfterAccept } from '../../src/renderer/stage/useStageChecks'
 import { partRunMarks } from '../../src/renderer/stage/Picture'
 import { runLockWhy, taskActionWords } from '../../src/renderer/stage/words'
-import { poseSteps } from '../../src/renderer/stage/tasks/PoseFirst'
 import { PoseParts } from '../../src/renderer/stage/tasks/PoseParts'
 import { PoseLayers, poseBlockText, PoseTask, type PoseStages } from '../../src/renderer/stage/tasks/PoseTask'
 import type { CharacterTasksView, CharacterTaskView, PoseTaskView } from '../../src/shared/characterTasks'
@@ -63,7 +62,6 @@ describe('W75real-09 가려진 픽셀 다시 받기', () => {
     const html = partsCard('torso')
     expect(html).toContain('>가려진 픽셀 다시 받기…</button>')
     expect(html).not.toContain('이 부위만 다시 받기')
-    expect(poseSteps('parts', 'Codex').find(({ name }) => name === '부위 나누기')?.who).toContain('「가려진 픽셀 다시 받기」')
   })
 
   it('보이는 픽셀이 없는 부위는 경계 고치기 단추를 앞세운다', () => {

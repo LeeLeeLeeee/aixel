@@ -88,7 +88,7 @@ describe('첫 진입', () => {
     expect(html).toContain('>모형 직접 맞추기</button>')
     expect(html).toMatch(/<button type="button" aria-pressed="false" disabled="">모형 · 끔<\/button>/)
     expect(html).toMatch(/<button type="button" class="btn btn-primary pose-wide" disabled="">자세 확인 확정<\/button>/)
-    expect(html).toContain('지금 할 차례')
+    expect(html).not.toContain('자세 확인 안에서 일어나는 일')
     expect(html).not.toContain('>보내기</button>')
     expect(stages.preparePose).not.toHaveBeenCalled()
   })
@@ -111,6 +111,21 @@ describe('첫 진입', () => {
     expect(html).toContain('disabled="">AI로 모형 맞추기</button>')
     expect(html).toContain('disabled="">모형 직접 맞추기</button>')
   })
+})
+
+it('울타리에서 같은 좌표에 겹친 픽셀을 보이는 부위와 가려진 부위에 각각 센다', () => {
+  const span = { x: 1, y: 2, width: 2 }
+  const guide = { id: 'head', color: '#000000', spans: [span] }
+  const html = screen([touch, fittedModel, joints, { ...parts, partGuide: [guide] }], task(), state({
+    guides: { v: 1, touch: ref(2), width: 8, height: 8, bodyPlan: null, direction: 's',
+      groups: [{ id: 'head', parts: ['head', 'neck', 'torso'], shapes: [] }] },
+    hiddenParts: [
+      { id: 'neck', spans: [{ ...span, painted: true }, { ...span, y: 3, painted: false }] },
+      { id: 'torso', spans: [{ ...span, painted: true }] }
+    ]
+  }))
+  expect(html).toContain('보이는 픽셀 2')
+  expect(html).toContain('가려진 픽셀 4')
 })
 
 describe('AI로 맞추기와 직접 맞추기', () => {
@@ -231,7 +246,6 @@ describe('맞춘 뒤', () => {
   it('모형만 맞췄으면 앱이 관절과 부위를 준비하는 단추를 둔다', () => {
     const html = screen([touch, fittedModel], task({ confirmHash: null }), state({ status: 'calculate' }))
     expect(html).toContain('>관절과 부위 준비</button>')
-    expect(html).toContain('AI를 쓰지 않습니다.')
     expect(stages.preparePose).not.toHaveBeenCalled()
   })
 

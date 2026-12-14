@@ -77,26 +77,6 @@
 .task-screen .pose-views .seg button {
   height: 36px;
 }
-.pose-steps ol {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-.pose-step {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px;
-  border-top: 1px solid #262626;
-  padding: 6px 0;
-}
-.pose-step > div {
-  flex: 1;
-  min-width: 0;
-}
-.pose-step-name {
-  font-weight: 600;
-}
 .pose-wide {
   width: 100%;
 }
@@ -261,6 +241,9 @@
   height: 36px;
   padding-inline: 4px;
   white-space: nowrap;
+}
+.pose-upstream-buttons {
+  width: 100%;
 }
 .pose-guide-status {
   min-width: 0;
