@@ -15,9 +15,10 @@ type PlayerProps = {
   make?: Make
 }
 
-function useSceneSet(target: StageTarget, source: { version: number | null; readKey: string } | undefined): Loaded | null {
+function useSceneSet(target: StageTarget, source: { version: number | null; readKey: string } | undefined) {
   const key = source ? `${target.assetId}/${target.stageId}/${source.version ?? 'draft'}/${source.readKey}` : null
   const [loaded, setLoaded] = useState<Loaded | null>(null)
+  const [retry, setRetry] = useState(0)
   useEffect(() => {
     if (!source || !key) return
     let live = true
@@ -26,8 +27,11 @@ function useSceneSet(target: StageTarget, source: { version: number | null; read
     })
     return () => { live = false }
     // The key names the target, the version and what it holds.
-  }, [key])
-  return loaded?.key === key ? loaded : null
+  }, [key, retry])
+  return {
+    loaded: loaded?.key === key ? loaded : null,
+    reload: () => { setLoaded(null); setRetry((n) => n + 1) }
+  }
 }
 
 /**
@@ -44,17 +48,19 @@ export function ScenePlayer(p: PlayerProps & {
 }): React.JSX.Element {
   const loaded = useSceneSet(p.target, p)
   const compared = useSceneSet(p.target, p.comparison)
-  if (!p.comparison) return <Player {...p} loaded={loaded} />
+  if (!p.comparison) return <Player {...p} {...loaded} />
   const { label, make, opacity } = p.comparison
   return (
     <div className={opacity === undefined ? 'scene-compare' : 'scene-compare scene-compare-overlay'}>
-      <Player loaded={compared} label={label} make={make} open={null} backdrop={p.backdrop} />
-      <Player {...p} loaded={loaded} overlay={opacity === undefined ? undefined : { set: compared?.set ?? null, label, opacity }} />
+      <Player {...compared} label={label} make={make} open={null} backdrop={p.backdrop} />
+      <Player {...p} {...loaded} overlay={opacity === undefined ? undefined : { ...compared, label, opacity }} />
     </div>
   )
 }
 
-function Player(p: PlayerProps & { loaded: Loaded | null; overlay?: { set: SceneSetView | null; label: string; opacity: number } }): React.JSX.Element {
+type SetSource = ReturnType<typeof useSceneSet>
+
+function Player(p: PlayerProps & SetSource & { overlay?: SetSource & { label: string; opacity: number } }): React.JSX.Element {
   const [direction, setDirection] = useState<SceneDirectionId | null>(null)
   const [frame, setFrame] = useState(0)
   const [playing, setPlaying] = useState(false)
@@ -65,7 +71,7 @@ function Player(p: PlayerProps & { loaded: Loaded | null; overlay?: { set: Scene
   const count = row?.frames.length ?? 0
   const at = Math.min(frame, Math.max(0, count - 1))
   const cut = row?.frames[at] ?? null
-  const before = row ? p.overlay?.set?.directions.find(({ id }) => id === row.id)?.frames[at]?.png ?? null : null
+  const before = row ? p.overlay?.loaded?.set?.directions.find(({ id }) => id === row.id)?.frames[at]?.png ?? null : null
   const openCut: SceneCutKey | null = (p.open && set?.cutChecks[p.open.checkId]) || null
 
   // A check that names a cut opens it and stops playback.
@@ -90,12 +96,12 @@ function Player(p: PlayerProps & { loaded: Loaded | null; overlay?: { set: Scene
     setPlaying(false)
     setFrame((at + by + count) % count)
   }
-  const waitWhy = !p.loaded ? '렌더 세트를 읽는 중입니다.'
-    : p.loaded.error ? `렌더 세트를 읽지 못했습니다. ${p.loaded.error}`
-    : !set ? '아직 렌더한 세트가 없습니다. 오른쪽에서 렌더를 실행해 주세요.' : null
-  const cutWhy = waitWhy ?? (count < 2 ? '정지 세트는 컷이 하나입니다.' : null)
+  const waitWhy = !p.loaded ? '렌더 읽는 중'
+    : p.loaded.error ? `렌더 읽기 실패 · ${p.loaded.error}`
+    : !set ? '렌더 없음' : null
+  const cutWhy = waitWhy ?? (count < 2 ? '정지 · 1컷' : null)
   const status = cutWhy ?? (set ? `${set.canvas.width}×${set.canvas.height}px · ${set.loop ? '반복' : '한 번'} 재생` : '')
-  const where = row && cut ? ` · ${DIRECTION_WORDS[row.id]} ${row.id} · 컷 ${at + 1}/${count} · ${cut.durationMs}ms${cut.takenAtMs === null ? '' : ` · 클립 ${cut.takenAtMs}ms`}` : ''
+  const where = row && cut ? ` · ${DIRECTION_WORDS[row.id]} · 컷 ${at + 1}/${count} · ${cut.durationMs}ms${cut.takenAtMs === null ? '' : ` · 클립 ${cut.takenAtMs}ms`}` : ''
   const sameCut = !!openCut && !!row && openCut.direction === row.id && openCut.frame === at
   const label = `${p.label}${where}${oneToOne ? ' · 1배' : ''}${cut?.problem ? ` · ${cut.problem}` : ''}`
   const marks = sameCut ? p.open!.marks : []
@@ -112,6 +118,7 @@ function Player(p: PlayerProps & { loaded: Loaded | null; overlay?: { set: Scene
             <button key={id} type="button" className="btn btn-sm scene-player-dir" aria-pressed={row?.id === id}
               style={row?.id === id ? { background: '#404040', color: '#fff' } : undefined}
               onClick={() => { setDirection(id); setPlaying(false) }}>
+              <span aria-hidden="true" style={{ display: 'inline-block', width: '1em' }}>{row?.id === id ? '✓' : ''}</span>
               {DIRECTION_WORDS[id]}{id === set?.baseDirection ? ' 기준' : ''}
             </button>
           ))}
@@ -127,12 +134,15 @@ function Player(p: PlayerProps & { loaded: Loaded | null; overlay?: { set: Scene
           </button>
         </div>
         <span className="scene-player-why" title={cutWhy ?? undefined}>{status}</span>
+        {(p.loaded?.error || cut?.problem) && <button type="button" className="btn btn-sm" onClick={p.reload}>렌더 다시 읽기</button>}
+        {p.overlay?.loaded?.error && <button type="button" className="btn btn-sm" title={p.overlay.loaded.error}
+          onClick={p.overlay.reload}>비교 렌더 다시 읽기</button>}
       </div>
       {p.make ? (
         <div className="scene-player-make">
           <div>
             <p className="strong">보고 있는 그림 · {p.label}{row && cut ? ` · ${DIRECTION_WORDS[row.id]} · 컷 ${at + 1}` : ''}</p>
-            <p className="hint">{p.make.why ?? '이 그림이 새 캐릭터의 「시작할 그림」으로 들어갑니다. 3D 캐릭터는 그대로 남습니다.'}</p>
+            <p className="hint">{p.make.why ?? '새 캐릭터의 시작할 그림 · 원본 3D 캐릭터 보관'}</p>
           </div>
           <button type="button" className={p.make.secondary ? 'btn' : 'btn-primary'} disabled={!!p.make.why || !set || !row || !cut}
             onClick={() => set && row && p.make?.onMake(set, { direction: row.id, frame: at })}>
