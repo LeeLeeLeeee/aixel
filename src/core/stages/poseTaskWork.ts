@@ -21,7 +21,7 @@ import { calculateRigStage, modelFit, rigLayer, withRigWorkFolder, type RigCalcu
 import { confirmNote, draftStart, graphLock, inputDraft, readPinned, saveStageArtifacts, stageArtifactsOf, versionRef, viewStage } from './state'
 import { stageVersionMatch } from './stageStatus'
 import { commitTaskVersions, type CommitHooks, type TaskStageDraft } from './taskCommit'
-import { activePoseInputs, readPoseBaseline, readPoseDraft, resolveStageSource, samePoseInput } from './taskInputs'
+import { activePoseInputs, POSE_TASK_CONFIRM_WHY, readPoseBaseline, readPoseDraft, resolveStageSource, samePoseInput } from './taskInputs'
 import { calculatePoseJoints, calculatePoseParts } from './taskPose'
 
 export const poseStages = [MANNEQUIN_STAGE, JOINTS, PARTS] as const
@@ -122,7 +122,8 @@ export async function inspectPose(asset: AssetHandle, stages: StageView[], curre
     : stages.filter(({ def }) => poseStages.some((id) => id === def.id))
   const held = rows.find(({ heldWhy }) => heldWhy)?.heldWhy
   const waiting = [model, joints, parts].some((draft) => draft?.origin?.pending)
-  const blockers = rows.find(({ confirmWhy }) => confirmWhy && confirmWhy !== '이미 확정한 판입니다.')?.confirmWhy
+  // The stage screens' 「자세 확인 일에서 함께 확정」 is this very confirmation, not a blocker of it.
+  const blockers = rows.find(({ confirmWhy }) => confirmWhy && confirmWhy !== '이미 확정한 판입니다.' && confirmWhy !== POSE_TASK_CONFIRM_WHY)?.confirmWhy
   const reasons = rows.flatMap(({ confirmReason }) => confirmReason ? [confirmReason] : [])
   const confirmReason = reasons.length ? {
     checks: [...new Set(reasons.flatMap(({ checks }) => checks))], text: reasons.map(({ text }) => text).join(' ')

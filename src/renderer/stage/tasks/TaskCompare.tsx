@@ -142,7 +142,7 @@ export function TaskPicture({ compare, before, after, beforeName, afterName, dif
  * 검사 under a task's picture: the stage's check rows (막음, 알림, 꺼 둔 검사, 다시 검사), 검사 설정, and 「고른 곳 확대」 in a
  * fixed place. A check measured on the whole picture clears the box and says so. The marks go on the task's picture.
  */
-export function useTaskChecks({ root, stage, graph, runs, setMessage, onSettingsSaved, todoFocus }: {
+export function useTaskChecks({ root, stage, graph, runs, setMessage, onSettingsSaved, todoFocus, title }: {
   root: string
   stage: StageView
   graph: StageGraph
@@ -151,6 +151,8 @@ export function useTaskChecks({ root, stage, graph, runs, setMessage, onSettings
   onSettingsSaved: () => void
   /** A 할 일 row opened for this stage: its check is picked, and 「다시 검사」 runs once the check can run. */
   todoFocus?: TodoFocus
+  /** The card's title when it is not plain 「검사」 (W74 wfix 12: 「픽셀 검사」 on 픽셀 손질). */
+  title?: string
 }): { marks: Mark[]; node: React.JSX.Element; recheckReady: boolean; runCheck: () => void } {
   const target: StageTarget = { root, assetId: stage.assetId, stageId: stage.def.id }
   const [busy, setBusy] = useState(false)
@@ -176,7 +178,7 @@ export function useTaskChecks({ root, stage, graph, runs, setMessage, onSettings
   }, [recheckReady, todoFocus])
   const node = (
     <div className="task-checks">
-      <ChecksCard stage={stage} selected={checks.selected} recheck={checks.recheck} inTodo={false} onSettings={() => setSettingsOpen(true)}
+      <ChecksCard stage={stage} title={title} selected={checks.selected} recheck={checks.recheck} inTodo={false} onSettings={() => setSettingsOpen(true)}
         onSelect={(key) => checks.select(checks.selected === key ? null : key)} />
       <ZoomCard src={checks.preview ?? stage.draft?.preview ?? stage.versions.at(-1)?.preview ?? null} title={checks.zoom.title} text={checks.zoom.text}
         cell={checks.zoom.cell} emptyWithoutCell />

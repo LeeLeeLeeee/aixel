@@ -7,7 +7,8 @@ import { DesignBatchCard, RedoCard, StartCard } from '../Cards'
 import { usePixelGridPick } from '../PixelGridPick'
 import { StateChip } from '../StateChip'
 import { wordRo } from '../../../shared/korean'
-import { designBatch, firstTask, isEnded, redoBlock, redoTask, scopeText, stageRun, workerFor, workerLabel, type RedoForm } from '../words'
+import { compareLine, TaskCompareBar, TaskPicture, useTaskCompare, useTaskDiff } from './TaskCompare'
+import { designBatch, firstTask, isEnded, josa, redoBlock, redoTask, scopeText, stageRun, workerFor, workerLabel, type RedoForm } from '../words'
 
 /**
  * One 시안's 게임 크기 미리보기: asked, answered, or failed. `token` drops an answer to an older ask; `size` is the 그림 칸
@@ -32,6 +33,48 @@ export function designConfirmWhy(picked: string | null, entry: PreviewEntry | un
   if (!entry || entry.state === 'busy' || entry.size !== sizeKey) return '고른 시안의 게임 크기 미리보기를 계산하는 중입니다.'
   if (entry.state === 'failed') return '고른 시안의 게임 크기 미리보기를 만들지 못했습니다. 「다시 계산」하거나 격자와 크기를 다시 잡아 주세요.'
   return null
+}
+
+type ComparePicture = { name: string; src: string | null }
+
+/**
+ * W74 wfix 14 (W2-06): the confirmed 디자인 판 against the 시안 picked now, both at game size (the same conversion
+ * 픽셀 손질 starts from, so the cells line up). The confirmed one is below, the picked one on top. Null with nothing
+ * confirmed; `after` null and `missing` saying why while there is no pair yet.
+ */
+export function designComparePair(design: StageView['design'], entries: Record<string, PreviewEntry>, picked: string | null):
+  { before: ComparePicture; after: ComparePicture | null; missing: string | null } | null {
+  const confirmed = design?.confirmed.at(-1)
+  if (!design || !confirmed) return null
+  const shownAt = (id: string): string | null => {
+    const entry = entries[id]
+    return entry?.state === 'done' ? entry.view.preview : null
+  }
+  const number = (id: string): number => design.candidates.find((c) => c.id === id)?.number ?? 0
+  const kept = number(confirmed.candidateId)
+  const before = { name: `확정 ${confirmed.version}판 · 시안 ${kept}`, src: shownAt(confirmed.candidateId) }
+  if (!picked || picked === confirmed.candidateId) return { before, after: null, missing: `다른 시안을 고르면 확정한 시안 ${kept}${josa(kept, '과', '와')} 견줍니다.` }
+  const after = { name: `고른 시안 ${number(picked)}`, src: shownAt(picked) }
+  if (!before.src || !after.src) return { before, after, missing: '고른 시안의 게임 크기 미리보기를 계산하는 중입니다.' }
+  return { before, after, missing: null }
+}
+
+/** The comparison card under the 시안: always the same place and height once a version is confirmed. */
+function DesignCompare({ pair }: { pair: NonNullable<ReturnType<typeof designComparePair>> }): React.JSX.Element {
+  const compare = useTaskCompare('wipe')
+  const ready = pair.missing === null && pair.after !== null
+  const diff = useTaskDiff(ready ? pair.before.src : null, ready ? pair.after?.src ?? null : null)
+  const shown = ready ? pair.after! : pair.before
+  return (
+    <section className="card design-compare" aria-label="확정 판과 견주기">
+      <h3>확정 판과 견주기 <span className="hint">· 게임 크기 미리보기</span></h3>
+      <div className="task-picture">
+        <TaskPicture compare={compare} before={ready ? pair.before.src : null} after={shown.src} beforeName={pair.before.name} afterName={shown.name} diff={diff} />
+      </div>
+      <TaskCompareBar compare={compare} missing={pair.missing} />
+      <p className="hint task-compare-line">{pair.missing ?? compareLine(compare.mode, pair.before.name, pair.after!.name, diff?.length ?? null)}</p>
+    </section>
+  )
 }
 
 const EMPTY_FORM: RedoForm = { kind: 'reason', reason: '', painted: [], count: 3, inputVersion: null, cuts: [] }
@@ -253,7 +296,9 @@ export function useDesignTask({ root, assetId, stage, task, runs, setMessage, se
   const text = confirmWhy ?? (pickedCandidate
     ? `카드 아래 작은 그림이 게임에서 보일 모습입니다. 확정하면 픽셀 손질이 이 결과를 그대로 이어 씁니다. 지금 고른 시안: 시안 ${pickedCandidate.number}.`
     : null)
-  return { grid: grid_, summary, request, batch: batch.length ? <DesignBatchCard runs={batch} /> : null, buttons, text }
+  const pair = designComparePair(stage.design, entries, picked)
+  const compare = pair ? <DesignCompare pair={pair} /> : null
+  return { grid: grid_, compare, summary, request, batch: batch.length ? <DesignBatchCard runs={batch} /> : null, buttons, text }
 }
 
 /** The design task's columns; the frame gives 「지금 할 일」 (with these buttons), the records and the todo list. */
@@ -269,6 +314,7 @@ export function DesignTask(p: Parameters<typeof useDesignTask>[0] & {
       <main className="task-main">
         {p.head}
         {d.grid}
+        {d.compare}
         {p.records}
       </main>
       <aside className="task-side">

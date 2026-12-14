@@ -9,7 +9,7 @@ import { RigRefreshNotice } from '../../src/renderer/stage/RigRefreshNotice'
 import { RigChainCard } from '../../src/renderer/stage/RigChainCard'
 import { aiFitReason, AiFitCard, calculateWithInitialModel, prepareModelDraft, sendAiFit } from '../../src/renderer/stage/tasks/PoseFirst'
 import {
-  freshLoses, poseBlocks, poseNow, PoseRecutCard, PoseTask, recutWords, unseenEdits, upstreamRequest
+  freshLoses, poseBlocks, poseNow, PoseTask, RecutButtons, recutWords, unseenEdits, upstreamRequest
 } from '../../src/renderer/stage/tasks/PoseTask'
 import type { TaskCompare } from '../../src/renderer/stage/tasks/TaskCompare'
 
@@ -277,15 +277,26 @@ describe('가려진 칸이 걸릴 때의 물음', () => {
     expect(words.buttons.map(({ kind }) => kind)).toEqual(['fresh', 'cancel'])
   })
 
-  it('물음이 있는 동안 확정을 끄고, 고른 답을 돌려준다', () => {
+  it('물음이 있는 동안 확정 대신 답할 단추를 지금 할 일에 두고, 고른 답을 돌려준다', () => {
     const html = screen([touch, fittedModel, joints, parts], task(), state({ recut: { kind: 'choice', sourceHash: 's', hidden: 5 } }))
     expect(html).toContain('칠해 둔 가려진 칸 5칸이 걸립니다')
-    expect(html).toMatch(/disabled=""[^>]*>자세 확인 확정<\/button>/)
+    expect(html).not.toContain('>자세 확인 확정</button>')
     const onDecide = vi.fn()
-    const card = PoseRecutCard({ ask: { kind: 'choice', sourceHash: 's', hidden: 5 }, busy: false, onDecide })
-    const buttons = (card.props as { children: ReactElement[] }).children[2] as ReactElement<{ children: ReactElement<{ onClick: () => void }>[] }>
-    buttons.props.children[1].props.onClick()
+    const buttons = RecutButtons({ ask: { kind: 'choice', sourceHash: 's', hidden: 5 }, busy: false, onDecide })
+    const list = (buttons.props as { children: ReactElement<{ onClick: () => void }>[] }).children
+    list[1].props.onClick()
     expect(onDecide).toHaveBeenCalledWith('fresh')
+  })
+
+  it('W2-05: 관절과 부위 준비 차례에 물음이 오면 「지금 할 일」 주 단추가 물음의 답이다', () => {
+    const html = screen([touch, fittedModel], task({ confirmHash: null }), state({ status: 'calculate', recut: { kind: 'choice', sourceHash: 's', hidden: 2 } }))
+    const action = /<section data-action="">(.*?)<\/section>/.exec(html)?.[1] ?? ''
+    expect(action).toMatch(/class="btn btn-primary"[^>]*>유지하며 자르기<\/button>/)
+    expect(action).toContain('>새로 자르기</button>')
+    expect(action).toContain('>취소</button>')
+    expect(html).not.toContain('>관절과 부위 준비</button>')
+    // The card below keeps the explanation only: one set of answer buttons on the screen.
+    expect(html.match(/>유지하며 자르기<\/button>/g)).toHaveLength(1)
   })
 })
 
@@ -331,7 +342,7 @@ describe('A6b 계약(view.pose)으로 읽기', () => {
   it('다시 자르기 물음은 view.pose.recut에서 읽는다', () => {
     const html = screen([touch, fittedModel, joints, parts], task(), state({ recut: { kind: 'choice', sourceHash: 's', hidden: 3 } }))
     expect(html).toContain('칠해 둔 가려진 칸 3칸이 걸립니다')
-    expect(html).toMatch(/disabled=""[^>]*>자세 확인 확정<\/button>/)
+    expect(html).not.toContain('>자세 확인 확정</button>')
   })
 
   it('까닭이 필요한 확정은 까닭을 적기 전까지 끈다', () => {

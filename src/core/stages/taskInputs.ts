@@ -11,6 +11,9 @@ export function samePoseInput(a: InputRef | undefined, b: InputRef): boolean {
 }
 
 /** Bundle publication leaves pose provenance on the draft and replaces its inputs with confirmed version pins. */
+/** W74 wfix 21: a 자세 확인 draft (모형, 관절, 부위) is confirmed by the pose task only; its stage screens say so first. */
+export const POSE_TASK_CONFIRM_WHY = '자세 확인 일에서 모형, 관절, 부위를 함께 확정합니다.'
+
 export function activePoseInputs(stageId: string, origin: DraftOrigin | undefined): PoseDraftInputs | undefined {
   if (!origin?.pose || origin.startedFrom?.stageId !== stageId) return origin?.pose
   const confirmedInput = stageId === JOINTS ? MANNEQUIN_STAGE : stageId === PARTS ? JOINTS : TOUCH

@@ -1301,8 +1301,9 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
       if (spawnError) return await finishFailed(l, '프로그램을 실행하지 못했습니다.', spawnError)
       if (end?.ok === false) return await finishFailed(l, 'AI가 일을 끝내지 못하고 멈췄습니다.', withReadErrors(end.message ?? lastError, looking))
       if (code !== 0) {
-        const how = signal ? `신호 ${signal}로 끝났습니다` : `끝 코드 ${code ?? '없음'}로 끝났습니다`
-        return await finishFailed(l, `프로그램이 ${how}.`, withReadErrors(lastError ?? lastStderr, looking))
+        // W74 wfix 26: the person reads that the AI program stopped on an error; the code stays for whoever looks further.
+        const how = signal ? `신호 ${signal}` : `끝 코드 ${code ?? '없음'}`
+        return await finishFailed(l, `AI 프로그램이 오류로 멈췄습니다(${how}).`, withReadErrors(lastError ?? lastStderr, looking))
       }
       if (!end) return await finishFailed(l, '프로그램이 끝 보고 없이 끝났습니다.', withReadErrors(lastStderr, looking))
       const answer = end.message

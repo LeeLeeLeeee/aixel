@@ -162,17 +162,24 @@ export function recutWords(ask: PoseRecutAsk): { title: string; text: string; bu
   }
 }
 
-export function PoseRecutCard({ ask, busy, onDecide }: { ask: PoseRecutAsk; busy: boolean; onDecide: (kind: PoseRecutKind) => void }): React.JSX.Element {
+/** W74 wfix 13: the answers to the 다시 자르기 물음 stand in 「지금 할 일」, the first one orange. */
+export function RecutButtons({ ask, busy, onDecide }: { ask: PoseRecutAsk; busy: boolean; onDecide: (kind: PoseRecutKind) => void }): React.JSX.Element {
+  return (
+    <>
+      {recutWords(ask).buttons.map(({ kind, label }, i) => (
+        <button key={kind} type="button" className={i === 0 ? 'btn btn-primary' : 'btn'} disabled={busy} onClick={() => onDecide(kind)}>{label}</button>
+      ))}
+    </>
+  )
+}
+
+/** The question explained under 「지금 할 일」; its answers are the buttons there (RecutButtons). */
+export function PoseRecutCard({ ask }: { ask: PoseRecutAsk }): React.JSX.Element {
   const words = recutWords(ask)
   return (
     <section className="card pose-recut" aria-label="다시 자르기 전 물음">
       <h2>{words.title}</h2>
       <p className="hint">{words.text}</p>
-      <div className="task-action-buttons">
-        {words.buttons.map(({ kind, label }, i) => (
-          <button key={kind} type="button" className={i === 0 ? 'btn btn-primary' : 'btn'} disabled={busy} onClick={() => onDecide(kind)}>{label}</button>
-        ))}
-      </div>
     </section>
   )
 }
@@ -404,6 +411,9 @@ export function PoseTask(p: {
     text = freshAsked
       ? `처음부터 다시 하면 잃는 것: ${lost.length ? lost.join(', ') : '손으로 고친 것 없음'}. 지금 작업본은 기록에 남습니다.`
       : `자세 확인은 픽셀 손질 ${stale.used ?? '?'}판 기준인데 지금 픽셀 손질은 ${stale.now ?? '?'}판입니다. 유지하며 다시 만들기: 맞춘 모형과 옮긴 점, 칠한 칸을 새 그림에 옮깁니다. 옮기지 못한 것은 멈추고 묻습니다. 처음부터 다시: 모형부터 새로 맞춥니다. 이전 판 그대로: 지금 판을 그대로 쓰고 이 알림만 남깁니다.`
+  } else if (recut) {
+    buttons = <RecutButtons ask={recut} busy={busy} onDecide={(kind) => void decide(kind)} />
+    text = `${recutWords(recut).title}. 아래 설명을 보고 골라 주세요. 답하기 전에는 부위를 자르지 않고, 자세 확인을 확정할 수 없습니다.`
   } else if (at === 'joints' || at === 'parts') {
     buttons = <button type="button" className="btn btn-primary" disabled={busy || why !== null} onClick={() => void prepare()}>관절과 부위 준비</button>
     text = `모형을 맞췄습니다. 다음은 앱이 모형에서 관절 점을 채우고 부위를 자릅니다. AI를 쓰지 않습니다.${stale ? ` 이전 판 그대로 쓰는 중 · 픽셀 손질 ${stale.used ?? '?'}판 기준.` : ''}`
@@ -417,13 +427,12 @@ export function PoseTask(p: {
             <input className="input" value={reason} placeholder="까닭" onChange={(e) => setReason(e.target.value)} disabled={busy} />
           </label>
         ) : null}
-        <button type="button" className="btn btn-primary" disabled={busy || !task.confirmHash || !!recut || reasonWhy !== null}
+        <button type="button" className="btn btn-primary" disabled={busy || !task.confirmHash || reasonWhy !== null}
           title={task.confirmWhy ?? reasonWhy ?? undefined} onClick={() => void confirm()}>자세 확인 확정</button>
       </>
     )
     const blocks = task.confirmHash ? null : poseBlocks(s)
-    text = recut ? '부위를 다시 자르기 전에 물어볼 것이 있습니다. 답하기 전에는 확정이 꺼져 있습니다.'
-      : blocks ? `확정을 막는 것: ${blocks}. ${blockingChecks(s.model).length ? '모형은 「모형 다시 맞추기」나 「AI로 다시」로 고칩니다.' : '관절과 부위는 「편집기에서 관절·부위 고치기」로 고칩니다.'}`
+    text = blocks ? `확정을 막는 것: ${blocks}. ${blockingChecks(s.model).length ? '모형은 「모형 다시 맞추기」나 「AI로 다시」로 고칩니다.' : '관절과 부위는 「편집기에서 관절·부위 고치기」로 고칩니다.'}`
       : stale ? `이전 판 그대로 쓰는 중입니다. 픽셀 손질 ${stale.used ?? '?'}판 기준이라 최신 아님으로 남습니다.`
         : '모형, 관절, 부위를 한 그림에서 보고 확정합니다. 확정을 누르면 세 작업본이 함께 저장됩니다. 하나라도 저장하지 못하면 확정으로 치지 않습니다.'
   }
@@ -456,7 +465,7 @@ export function PoseTask(p: {
       <aside className="task-side">
         {p.action(<>{buttons}{resultButton}</>, text)}
         {errorLine}
-        {recut ? <PoseRecutCard ask={recut} busy={busy} onDecide={(kind) => void decide(kind)} /> : null}
+        {recut ? <PoseRecutCard ask={recut} /> : null}
         <section className="card" aria-label="모형">
           <h2>모형 <span className="hint">· 크기, 바닥, 체형, 방향</span></h2>
           <div className="task-action-buttons">

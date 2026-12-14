@@ -1,4 +1,4 @@
-import { activePoseInputs, readPoseBaseline, resolveStageSource } from './taskInputs'
+import { activePoseInputs, POSE_TASK_CONFIRM_WHY, readPoseBaseline, resolveStageSource } from './taskInputs'
 import type { PoseDraftInputs } from '../stage'
 import { randomUUID } from 'node:crypto'
 import { partsBodyStatus } from '../bodyPlanLibrary'
@@ -887,10 +887,11 @@ async function viewUnheld(ctx: StageContext, reading: boolean, poseKeptTouch?: I
     proposals: artifacts.proposals, activeRunId: null,
     confirmReason,
     sendWhy: ctx.id === PARTS && latest && ctx.asset.meta.directionSet ? (await directionsLink(ctx.asset, latest)).stale : null,
+    // W74 wfix 21: last, so the pose task still sees what else blocks it (it skips this reason).
     confirmWhy: lostInput ?? poseWhy ?? taskConfirmWhy ?? confirmWhy({
       ...facts, design: ctx.id === DESIGN, duplicateScript, blocked, confirmReason: !!confirmReason,
       rigBodyWhy: artifacts.checks.find(({ id, ok }) => id === 'rigBody' && !ok)?.text ?? null
-    }),
+    }) ?? (pose ? POSE_TASK_CONFIRM_WHY : null),
     redoWhy: lostInput ?? poseWhy ?? inputProblem ?? await directionsModelWhy(ctx) ?? (upstream.length ? '바뀐 앞 판을 어떻게 쓸지 골라 주세요.' :
       missingInput && !ready ? '앞 단계를 먼저 확정해 주세요.' : null),
     kindPanel: await kindPanelView(ctx.asset, ctx.def, 'kind' in artifacts ? artifacts.kind : undefined, await needsFirstRun(ctx, versions.length, ready?.document ?? null),
@@ -1053,7 +1054,7 @@ export async function confirmPixelStageInLock(ctx: StageContext, seenHash: strin
   if (!draft || draft.origin?.pending || documentHash(draft.document) !== seenHash) {
     throw new Error('확정하려던 사이 작업본이 바뀌었습니다. 바뀐 작업본을 보고 다시 확정해 주세요.')
   }
-  if (activePoseInputs(ctx.id, draft.origin)) throw new Error('자세 확인 일에서 모형, 관절, 부위를 함께 확정해 주세요.')
+  if (activePoseInputs(ctx.id, draft.origin)) throw new Error(POSE_TASK_CONFIRM_WHY)
   const view = await viewStage(ctx)
   if (view.confirmWhy) throw new Error(view.confirmWhy)
   const checked = confirmNote(view, note)

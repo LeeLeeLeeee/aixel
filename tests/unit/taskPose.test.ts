@@ -438,6 +438,16 @@ describe.skipIf(!pythonPath)('자세 확인 일', { timeout: 60_000 }, () => {
     expect(rigLayer((await joints.readDraft()).document)?.skeleton).toEqual(skeleton)
   })
 
+  it('W4-01: 자세 확인 작업본은 옛 단계 화면에서 미리 확정을 끄고 까닭을 말하며, 자세 확인 일은 그대로 확정한다', async () => {
+    const { target, current, confirm } = await preparedPose()
+    const stages = (await readCharacterTasks(target)).stages
+    for (const id of [MANNEQUIN_STAGE, JOINTS, PARTS]) {
+      expect(stages.find(({ def }) => def.id === id)?.confirmWhy).toBe('자세 확인 일에서 모형, 관절, 부위를 함께 확정합니다.')
+    }
+    expect((await current()).confirmWhy).toBeNull()
+    await confirm()
+  })
+
   it('자세 일을 확정하기 전에 편집한 부위를 다시 검사한다', async () => {
     const { parts, current, confirm, checkRun } = await preparedPose()
     const draft = await parts.readDraft()

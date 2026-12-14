@@ -741,7 +741,12 @@ export function StageBody(p: BodyProps): React.JSX.Element {
         const dropped = await window.aixelRuns.discardRun(run.runId)
         if (!dropped.ok) return p.setMessage(dropped.error)
       }
-      p.applyStage(await window.aixelStages.skipClean(target), stage.def.id)
+      const r = await window.aixelStages.skipClean(target)
+      p.applyStage(r, stage.def.id)
+      if (!r.ok) return
+      // W74 wfix 25: 정리 is done, so the screen goes on to 손질 and says what happened.
+      const made = r.stage.versions.at(-1)?.version
+      p.onStage('04-touch', `정리 없이 넘겨 정리 ${made ?? ''}판으로 확정했습니다. 손질에서 이어 고칩니다.`)
     })
   }
   const skipCleanButton = skippable ? (
@@ -2090,7 +2095,7 @@ function StageStrip({ stages, runs, current, onStage }: { stages: StageView[]; r
               {i > 0 ? <span className="strip-arrow" aria-hidden="true">›</span> : null}
               <button type="button" className="strip-box" title={s.def.label} aria-current={s.def.id === current ? 'step' : undefined} onClick={() => onStage(s.def.id)}>
                 <span className="strong">
-                  {direction ? <span className="strip-direction-name">08 {RIG_DIRECTION_WORDS[direction]}</span> : s.def.label}
+                  {direction ? <span className="strip-direction-name">{RIG_DIRECTION_WORDS[direction]} 부위</span> : s.def.label}
                   {s.def.id === current ? ' · 지금 연 단계' : ''}
                 </span>
                 <span className="strip-sub">

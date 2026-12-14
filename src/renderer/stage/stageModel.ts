@@ -175,7 +175,10 @@ export function titleLine(s: StageSituation): string {
   if (s.sameAsLatest && latest) return `${latest.version}판 확정 · 작업본이 확정 판과 같습니다`
   if (stage.draft) {
     const startedFrom = stage.draft.startedFrom ?? null
-    const from = startedFrom && startedFrom.stageId === stage.def.id ? `${startedFrom.version}판에서 이어 고치는 중` : `${refText(startedFrom, s.labels) ?? '빈 그림'}에서 시작`
+    const source = refText(startedFrom, s.labels)
+    // W74 wfix 6: a picture set's draft is the pictures brought in, as its version card says.
+    const from = startedFrom && startedFrom.stageId === stage.def.id ? `${startedFrom.version}판에서 이어 고치는 중`
+      : source ? `${source}에서 시작` : s.traits.pictureSet ? pictureSetWords(stage) : '빈 그림에서 시작'
     return `작업본 · ${from} · 확정하면 ${next}판이 됩니다`
   }
   return latest ? `${latest.version}판 확정` : '아직 결과 없음'
@@ -547,6 +550,33 @@ export function acceptedCleanRun(stage: StageView, runs: RunView[]): RunView | u
   return runs.find((run) => run.target.assetId === stage.assetId && run.target.stageId === stage.def.id &&
     run.worker.type === 'app' && run.state === 'done' && run.decision === 'accepted' &&
     (run.task.kind === 'stage' || run.task.kind === 'redo'))
+}
+
+/**
+ * The newest run of a task's stages, when it ended without a result (failed or canceled). W74 wfix 11: a version
+ * confirmed in the task after that run ended (made another way) leaves the failure to the records only.
+ */
+export function taskStopped(task: Pick<CharacterTaskView, 'stageIds'>, stages: readonly StageView[], runs: RunView[]): RunView | null {
+  const mine = runs.filter((run) => task.stageIds.includes(run.target.stageId) && run.task.kind !== 'check' && run.task.kind !== 'motionDraft')
+    .sort((a, b) => b.number - a.number)[0]
+  const stage = mine && stages.find(({ def }) => def.id === mine.target.stageId)
+  const stopped = stage ? lastStoppedRun(stage, runs) : null
+  if (!stopped?.endedAt) return stopped
+  const ended = stopped.endedAt
+  const madeSince = stages.some(({ def, versions }) => task.stageIds.includes(def.id) && versions.some(({ committedAt }) => committedAt > ended))
+  return madeSince ? null : stopped
+}
+
+/**
+ * W74 wfix 12: the stage whose checks a task screen shows. The representative stage when it has checks; else the
+ * first of the task's stages with a draft not yet confirmed that was checked (픽셀 손질 before 손질 has a draft
+ * shows the 픽셀 checks its 할 일 lists); else the representative stage.
+ */
+export function taskCheckStage(task: Pick<CharacterTaskView, 'stageIds' | 'representativeStageId'>, stages: readonly StageView[]): StageView | null {
+  const inTask = stages.filter(({ def }) => task.stageIds.includes(def.id))
+  const representative = inTask.find(({ def }) => def.id === task.representativeStageId) ?? null
+  if (representative?.checks) return representative
+  return inTask.find(({ draft, state, checks }) => draft && state !== 'confirmed' && checks) ?? representative
 }
 
 /** W66 At1-8: a picture set's draft is the pictures brought in, not a drawing started blank. */

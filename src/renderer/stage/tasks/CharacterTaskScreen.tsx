@@ -5,9 +5,9 @@ import type { RunView } from '../../../shared/runs'
 import type { StageView } from '../../../shared/stages'
 import { CharacterTodos, useCharacterTodos } from '../CharacterTodos'
 import { compareLine, TaskCompareBar, TaskPicture, useTaskChecks, useTaskCompare, useTaskDiff } from './TaskCompare'
-import { taskActionFlags, taskActionKind, taskEntryStage, type TaskActionKind } from '../stageModel'
+import { taskActionFlags, taskActionKind, taskCheckStage, taskEntryStage, taskStopped, type TaskActionKind } from '../stageModel'
 import type { StageScreenProps } from '../StageScreen'
-import { designBatch, isEnded, lastStoppedRun, stageRun, TASK_NAMES, taskActionWords, taskSub, workerLabel } from '../words'
+import { designBatch, isEnded, stageRun, TASK_NAMES, taskActionWords, taskSub, workerLabel } from '../words'
 import { TaskAction } from './TaskAction'
 import { wordRo } from '../../../shared/korean'
 import { DesignTask } from './DesignTask'
@@ -72,14 +72,6 @@ interface TaskScreenProps extends StageScreenProps {
 /** The run that belongs on a task now: going, or done with a result that waits, in any of its stages. */
 function taskRun(task: CharacterTaskView, stages: readonly StageView[], runs: RunView[]): RunView | null {
   return stages.filter(({ def }) => task.stageIds.includes(def.id)).map((stage) => stageRun(stage, runs)).find((r) => r !== null) ?? null
-}
-
-/** The newest run of the task's stages, when it ended without a result. */
-function taskStopped(task: CharacterTaskView, stages: readonly StageView[], runs: RunView[]): RunView | null {
-  const mine = runs.filter((run) => task.stageIds.includes(run.target.stageId) && run.task.kind !== 'check' && run.task.kind !== 'motionDraft')
-    .sort((a, b) => b.number - a.number)[0]
-  const stage = mine && stages.find(({ def }) => def.id === mine.target.stageId)
-  return stage ? lastStoppedRun(stage, runs) : null
 }
 
 /**
@@ -168,9 +160,11 @@ function TaskView(p: TaskScreenProps & { task: CharacterTaskView; frame: React.R
       : { name: '작업본', src: representative.draft.preview }
   const before = !recordPicture && !viewingOld && representative?.draft && latest ? { name: `${TASK_NAMES[taskId]} ${latest.representative.version}판`, src: latest.representative.preview } : null
   const diff = useTaskDiff(before?.src ?? null, after.src)
-  const checkStage = representative ?? view.stages[0]
+  const checkStage = taskCheckStage(task, view.stages) ?? view.stages[0]
   const checks = useTaskChecks({
     root, stage: checkStage, graph: view.graph, runs, setMessage, onSettingsSaved: p.reload,
+    // W74 wfix 12: a task of several stages says whose checks these are.
+    title: task.stageIds.length > 1 ? `${checkStage.def.label} 검사` : undefined,
     todoFocus: p.todoFocus && p.stageId === checkStage.def.id ? p.todoFocus : undefined
   })
   const head = (
