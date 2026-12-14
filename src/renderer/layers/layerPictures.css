@@ -51,7 +51,7 @@
   gap: 16px;
   margin-top: 16px;
 }
-.layer-picture-body footer { grid-column: 1 / -1; text-align: right; }
+.layer-picture-body footer { grid-column: 1 / -1; display: flex; justify-content: flex-end; align-items: center; flex-wrap: wrap; gap: 8px; }
 .layer-picture-prompt label { display: block; margin-bottom: 8px; }
 .layer-picture-prompt textarea {
   display: block;

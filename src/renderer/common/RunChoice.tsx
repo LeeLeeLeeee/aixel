@@ -52,8 +52,8 @@ export function useRunChoice(agy: AgyOffer = 'none', from: RunChoice | null = nu
   const account = overrides[shownTool]?.account ?? defaults?.account ?? ''
   const model = overrides[shownTool]?.model ?? defaults?.model ?? ''
   const choice: RunChoice = { tool: shownTool, account: account || null, model: model.trim() || null, effort: null }
-  const why = !settings ? error ?? '실행 설정을 읽는 중입니다…'
-    : account && !accounts.some((item) => item.name === account) ? '계정 폴더를 찾지 못했습니다. 다른 계정을 골라 주세요.'
+  const why = !settings ? error ?? '실행 설정 읽는 중'
+    : account && !accounts.some((item) => item.name === account) ? '계정 폴더 없음'
       : modelProblem(choice.model)
   const change = (values: { account?: string; model?: string }): void =>
     setOverrides((current) => ({ ...current, [shownTool]: { ...current[shownTool], ...values } }))
@@ -90,7 +90,7 @@ export function RunToolField({ pick, toolLabel = '실행할 AI', toolId, disable
     <label className="run-pick">
       <span className="hint">{toolLabel}</span>
       <select id={toolId} className="input input-sm" value={pick.both ? 'both' : pick.choice.tool} onChange={(e) => pick.setTool(e.target.value as RunTool | 'both')} disabled={!pick.ready || disabled}>
-        {pick.offerBoth ? <option value="both">Codex와 agy 둘 다</option> : null}
+        {pick.offerBoth ? <option value="both">Codex + agy</option> : null}
         {pick.tools.map((tool) => <option key={tool} value={tool}>{pick.offerBoth && tool !== 'claude' ? `${RUN_TOOL_LABELS[tool]}만` : RUN_TOOL_LABELS[tool]}</option>)}
       </select>
     </label>

@@ -78,7 +78,7 @@ describe('W66g 목록과 새 에셋 만들기 화면 나누기 (U6b)', () => {
     }
     const after = libraryPage({ making: true, filter: 'blocked', notice: null }, { type: 'madeMany', notice })
     expect(after).toEqual({ making: false, filter: 'all', notice })
-    expect(madeSummary(notice.outcomes)).toBe('1개 만듦 · 1개는 시안을 못 보냄 · 1줄은 못 만듦')
+    expect(madeSummary(notice.outcomes)).toBe('1개 만듦 · 1개 만듦·시안 요청 실패 · 1줄 못 만듦')
     const rows = ['a', 'n2', 'b', 'n1'].map((id) => ({ id }))
     expect(justMadeFirst(rows, (r) => r.id, ['n1', 'n2']).map((r) => r.id)).toEqual(['n1', 'n2', 'a', 'b'])
     // 「남은 줄 고치기」 opens the table again; a run that made nothing stays on the screen.
@@ -100,13 +100,13 @@ describe('W66g 만든 뒤 목록의 알림 줄', () => {
     }
     const html = renderToStaticMarkup(h(MadeNoticeBar, { notice, resending: null, canResend: true, onResend: () => {}, onFixLeft: () => {}, onClose: () => {} }))
       .replaceAll('<!-- -->', '')
-    expect(html).toContain('<strong>1개 만듦 · 1개는 시안을 못 보냄 · 1줄은 못 만듦</strong> 캐릭터 3줄을 보냈습니다.')
+    expect(html).toContain('캐릭터 3줄 · 줄마다 시안 3장 · 동시 실행 5개')
     const lines = html.split('<li>').slice(1)
     expect(lines[0]).toContain('만듦</span><strong>종지기</strong>')
     expect(lines[0]).not.toContain('<button')
-    expect(lines[1]).toContain('시안 못 보냄</span><strong>녹슨 기사</strong>')
-    expect(lines[1]).toContain('>시안 다시 보내기</button>')
-    expect(lines[2]).toContain('이 줄은 만들기 화면 표에 남겨 두었습니다.')
+    expect(lines[1]).toContain('에셋 만듦 · 시안 요청 실패</span><strong>녹슨 기사</strong>')
+    expect(lines[1]).toContain('>시안 요청만 다시</button>')
+    expect(lines[2]).toContain('폴더를 쓰지 못했습니다.')
     expect(lines[2]).toContain('>남은 줄 고치기</button>')
   })
 })
@@ -114,7 +114,7 @@ describe('W66g 만든 뒤 목록의 알림 줄', () => {
 describe('W66g 만들기 화면의 고정 줄', () => {
   const screen = (props: { design?: DesignSelection } = {}): string => renderToStaticMarkup(h(StageSettingsProvider, null, h(NewAssetScreen, {
     hidden: false, libraryName: '온보딩', onCancel: () => {}, root: '/lib', bodies: null, characters: [], names: [], onMade: () => {},
-    onMadeMany: () => {}, onBodiesTab: () => {}, ask: null, paletteRev: 0, initialDesign: props.design, onBusy: () => {}
+    onMadeMany: () => {}, onNewBodySketch: () => {}, ask: null, paletteRev: 0, initialDesign: props.design, onBusy: () => {}
   })))
   const back = (kind: string, effectMode = 'frames', effectStart = 'direct'): void =>
     sessionStorage.setItem(BACK_FORM_KEY, JSON.stringify({ kind, effectMode, effectStart, request: '', name: '' }))
@@ -132,15 +132,14 @@ describe('W66g 만들기 화면의 고정 줄', () => {
     }
   })
 
-  it('스킬 그림 묶음은 아래 고정 줄의 주 단추 「묶음 만들기」로 만들고, 폼 안에는 따로 단추가 없다 (리뷰 7)', () => {
+  it('스킬 그림 묶음은 아래 고정 줄의 주 단추 「만들고 묶음 열기」로 만들고, 폼 안에는 따로 단추가 없다 (리뷰 7)', () => {
     back('effect', 'set')
     const html = screen()
     const go = bar(html)
-    expect(go).toMatch(/<button type="button" class="btn-primary new-bar-go" aria-describedby="new-asset-why">묶음 만들기<\/button>/)
-    expect(go).toContain('만들면 묶음 화면을 엽니다.')
+    expect(go).toMatch(/<button type="button" class="btn-primary new-bar-go" aria-describedby="new-asset-why">만들고 묶음 열기<\/button>/)
     const form = html.slice(0, html.indexOf('<div class="new-bar">'))
     expect(form).toContain('aria-label="템플릿"')
-    expect(form).not.toContain('묶음 만들기</button>')
+    expect(form).not.toContain('만들고 묶음 열기</button>')
     expect(form).not.toContain('이펙트 하나.')
   })
 
@@ -169,7 +168,7 @@ describe('W66g 만들기 화면의 고정 줄', () => {
       set: { baseDirection: 'single', loop: false, directions: [] }
     } as unknown as DesignSelection
     const html = screen({ design })
-    expect(html).toMatch(/disabled=""[^>]*>여러 개 한꺼번에<\/button><span id="new-batch-why" class="hint new-batch-why">시작할 그림을 고르면 하나씩만 만듭니다<\/span>/)
+    expect(html).toMatch(/disabled=""[^>]*>여러 개 한꺼번에<\/button><span id="new-batch-why" class="hint new-batch-why">시작할 그림 · 하나씩<\/span>/)
     expect(screen()).toMatch(/<span id="new-batch-why" class="hint new-batch-why"><\/span>/)
   })
 })
@@ -191,7 +190,7 @@ describe('W66g 리뷰 반영: 누르면 어디로 가는지', () => {
     expect(away.shown).toBeNull()
     const kept = away.kept!(batches)
     expect(kept['character'].rows.map((r) => r.name)).toEqual(['종지기'])
-    expect(kept['character'].outcomes[0]).toMatchObject({ state: 'made', text: '시안 요청을 다시 보냈습니다' })
+    expect(kept['character'].outcomes[0]).toMatchObject({ state: 'made', assetId: 'n2' })
     expect(kept['item']).toBe(batches['item'])
     // The kind on screen is changed in place.
     const here = routeTableChange('character', 'character', resentChange('n2'))

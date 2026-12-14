@@ -5,7 +5,7 @@ import { TopBar, useAssetRuns } from '../../common/TopBar'
 import type { RunView } from '../../../shared/runs'
 import type { StageView } from '../../../shared/stages'
 import { CharacterTodos, useCharacterTodos } from '../CharacterTodos'
-import { compareLine, TaskCompareBar, TaskPicture, useTaskChecks, useTaskCompare, useTaskDiff } from './TaskCompare'
+import { taskCompareLine, TaskCompareBar, TaskPicture, useTaskChecks, useTaskCompare, useTaskDiff } from './TaskCompare'
 import { taskActionFlags, taskActionKind, taskCheckStage, taskEntryStage, taskStopped, type TaskActionKind } from '../stageModel'
 import type { StageScreenProps } from '../StageScreen'
 import { canceledAction, designBatch, isEnded, stageRun, TASK_NAMES, taskActionWords, taskRunPhase, taskSub, workerLabel } from '../words'
@@ -221,12 +221,9 @@ function TaskView(p: TaskScreenProps & { task: CharacterTaskView; frame: React.R
   // B7 (States 「자세 확인을 확정한 뒤」): after the last task, 게임에 보내기 first and 동작 만들기 beside it.
   const finished = kind === 'done' && !nextTask ? laterWords(view, labels) : null
   const makeMotions = !!finished && finishedMakesMotions(view, finished)
-  const finishedText = makeMotions
-    ? '기준 그림이 끝났습니다. 정지 그림만 쓸 거면 바로 보냅니다. 움직임이 필요하면 동작을 만든 뒤 함께 보냅니다.'
-    : '기준 그림이 끝났습니다. 게임에 보낼 수 있습니다. 고칠 곳이 있으면 다시 고쳐 확정합니다.'
   const actionShown = (bodyText: string | null, doneText: string | null) => canceledAction(kind, {
     chip: words.chip,
-    text: finished ? doneText ?? finishedText : kind === 'confirm' || kind === 'todo' || kind === 'upstream' || kind === 'asking' ? bodyText ?? words.text : words.text
+    text: finished ? doneText ?? '기준 그림 준비됨' : kind === 'confirm' || kind === 'todo' || kind === 'upstream' || kind === 'asking' ? bodyText ?? words.text : words.text
   }, canceled)
   const action = (bodyButtons: React.ReactNode, bodyText: string | null = null, doneText: string | null = null,
     top?: { row: React.ReactNode; stopped: boolean }): React.JSX.Element => (
@@ -247,7 +244,7 @@ function TaskView(p: TaskScreenProps & { task: CharacterTaskView; frame: React.R
   )
   const side = (
     <>
-      <CharacterTodos todos={todos} runs={runs} hereTitle="이 일에서 할 일" doneWords={taskId === 'pixel' && task.fromDesign ? '픽셀 원본을 만들면 손질할 항목을 보여 줍니다.' : '이 일에서 할 일은 끝났습니다.'} onOpen={(todo) => {
+      <CharacterTodos todos={todos} runs={runs} hereTitle="이 일에서 할 일" doneWords={taskId === 'pixel' && task.fromDesign ? '픽셀 원본 대기' : '할 일 없음'} onOpen={(todo) => {
         // W74 wfix-d review 3: 「편집기에서 손질」 opens the editor from this task screen, which it goes back to and names.
         const start = todoEditorStart(todo.focus)
         if (start) return p.onEditor(todo.stageId, undefined, undefined, start, true)
@@ -302,8 +299,8 @@ function TaskView(p: TaskScreenProps & { task: CharacterTaskView; frame: React.R
           <div className="task-picture">
             <TaskPicture compare={compare} before={before?.src ?? null} after={after.src} beforeName={before?.name ?? ''} afterName={after.name} diff={diff} marks={checks.marks} />
           </div>
-          <TaskCompareBar compare={compare} missing={before ? null : '비교할 그림이 없습니다. 확정한 판과 다른 작업본이 생기면 켜집니다.'} />
-          <p className="hint task-compare-line">{before ? compareLine(compare.mode, before.name, after.name, diff?.length ?? null) : ''}</p>
+          <TaskCompareBar compare={compare} missing={before ? null : '비교할 그림 없음'}
+            line={before ? taskCompareLine(compare.mode, before.name, after.name, diff?.length ?? null) : '비교할 그림 없음'} />
           {checks.node}
           {records}
         </main>

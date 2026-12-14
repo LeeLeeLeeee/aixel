@@ -45,12 +45,12 @@ async function withCleanStage(
     await button('시안 2로 확정').click()
     await box(page, '픽셀').click()
     await button('실행').click()
-    await expect(button('받아들이기')).toBeEnabled({ timeout: 60_000 })
-    await button('받아들이기').click()
+    await expect(button('받기')).toBeEnabled({ timeout: 60_000 })
+    await button('받기').click()
     await button('1판으로 확정').click()
     await box(page, '정리').click()
-    await expect(button('받아들이기')).toBeEnabled({ timeout: 60_000 })
-    await button('받아들이기').click()
+    await expect(button('받기')).toBeEnabled({ timeout: 60_000 })
+    await button('받기').click()
     await button('1판으로 확정').click()
     await expect(box(page, '정리')).toContainText('1판 확정')
     await verify(page, app, asset, ai)
@@ -64,7 +64,7 @@ test('P05 같은 픽셀 결과는 새 판을 만들지 않고, 정리는 이전 
   test.setTimeout(180_000)
   await withCleanStage('앞 판 변경과 예전 판 다시 쓰기', async (page, _app, asset) => {
     const button = (label: string) => page.getByRole('button', { name: label, exact: true })
-    const accept = button('받아들이기')
+    const accept = button('받기')
     const clean = new StageStore<PixelDocument>(asset, '03-clean')
     const pixel = new StageStore<PixelDocument>(asset, '02-pixel')
     const countCleanRuns = () => page.evaluate(async ({ root, id }) => {
@@ -100,7 +100,7 @@ test('P05 같은 픽셀 결과는 새 판을 만들지 않고, 정리는 이전 
     await button('2판으로 확정').click()
     await box(page, '손질').click()
     await expect(page.locator('.pic-summary')).toContainText('정리 1판과 2판이 다른 칸')
-    await expect(page.locator('.stage-message')).toContainText('정리에 새 2판이 생겼습니다')
+    await expect(page.locator('.stage-message')).toContainText('정리 1판 → 2판')
     await expect(button('밀어 보기')).toBeDisabled()
 
     await box(page, '정리').click()
@@ -117,7 +117,7 @@ test('P05 같은 픽셀 결과는 새 판을 만들지 않고, 정리는 이전 
       { assetId: asset.meta.assetId, stageId: '02-pixel', version: 1, hash: first.documentHash }
     ])
     await button('라이브러리').click()
-    await expect(page.locator('.lib-state .chip')).toHaveText('앞 단계가 바뀜')
+    await expect(page.locator('.lib-state .chip')).toHaveText('앞 판 바뀜')
   })
 })
 
@@ -143,7 +143,7 @@ test('P08 결과를 받아들인 직후 새 작업본으로 다시 요청하고 
     await ai.setPlan({ edits: [[{ ...point, before, after }]] })
     await reason.fill('한 칸의 색을 바꿉니다')
     await redo.click()
-    const accept = button('받아들이기')
+    const accept = button('받기')
     await expect(accept).toBeEnabled({ timeout: 40_000 })
     await app.evaluate(({ BrowserWindow }, channel) => {
       const contents = BrowserWindow.getAllWindows()[0].webContents
@@ -211,11 +211,11 @@ test('K02 옛 손질 편집기에서 정리 제안을 받고 건너뛴 뒤, 정�
     await form.getByLabel('모델', { exact: true }).fill('test-editor-model')
     await form.getByRole('button', { name: '다시 요청', exact: true }).click()
     await button('단계 화면으로').click()
-    await expect(button('받아들이기')).toBeEnabled({ timeout: 30_000 })
+    await expect(button('받기')).toBeEnabled({ timeout: 30_000 })
     const result = page.locator('.card', { has: page.getByRole('heading', { name: /^실행 \d+ 결과/ }) })
     await expect(result).toContainText(`계정 ${ai.env.CODEX_HOME} · 모델 test-editor-model`)
     await button('버리기').click()
-    await expect(button('받아들이기')).toHaveCount(0)
+    await expect(button('받기')).toHaveCount(0)
 
     const checks = page.locator('.checks-folded')
     const recheck = checks.getByRole('button', { name: '다시 검사', exact: true })

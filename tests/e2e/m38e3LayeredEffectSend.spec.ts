@@ -40,19 +40,19 @@ test('M38 E3: 시전 칸 마법진과 맞음 칸 폭발을 이어 보고, 레이
       await next.scrollIntoViewIfNeeded()
       const seen: string[] = []
       const castShots = new Set<string>()
-      for (let i = 0; i < 400 && !seen.includes('지금: 맞음'); i++) {
+      for (let i = 0; i < 400 && !seen.includes('맞음'); i++) {
         const text = (await caption.textContent()) ?? ''
         if (text && seen.at(-1) !== text) seen.push(text)
-        if (text === '지금: 시전' && castShots.size < 3) castShots.add((await page.getByTestId('effect-stage-canvas').screenshot()).toString('base64'))
+        if (text === '시전' && castShots.size < 3) castShots.add((await page.getByTestId('effect-stage-canvas').screenshot()).toString('base64'))
         await next.click()
       }
-      expect(seen.filter((t) => t !== '지금: 동작')).toEqual(['지금: 시전', '지금: 맞음'])
+      expect(seen.filter((t) => t !== '동작')).toEqual(['시전', '맞음'])
       expect(castShots.size).toBeGreaterThan(1)
 
       await page.getByRole('button', { name: '게임에 보내기', exact: true }).click()
       const dialog = page.getByRole('dialog', { name: '게임에 보내기 · 불기둥' })
       await dialog.getByLabel('검사 기준 게임').selectOption('ember-miner')
-      // M42: 취소 stays on one line beside the wide 묶음 보내기 (it was squeezed into 취/소).
+      // M42: 취소 stays on one line beside the send button (it was squeezed into 취/소).
       const cancel = dialog.getByRole('button', { name: '취소', exact: true })
       const lines = await cancel.evaluate((button) => {
         const range = document.createRange()
@@ -66,8 +66,8 @@ test('M38 E3: 시전 칸 마법진과 맞음 칸 폭발을 이어 보고, 레이
       await expect(checks.getByText('불기둥 마법진 · 원 문양: 정한 시간 3000ms → 실제 3360ms 보임 (한 바퀴 480ms)')).toBeVisible()
       await expect(checks.getByText('폭발 · 한 번 터지는 값 레이어 3개는 값 그대로 보내고 game-workbench가 굽습니다')).toBeVisible()
       await expect(checks.getByText('폭발 · 레이어 이름표가 게임 규칙에 맞음 (영문 소문자로 시작)')).toBeVisible()
-      await dialog.getByRole('button', { name: '묶음 보내기', exact: true }).click()
-      await expect(dialog.getByText('묶음을 보냈습니다.')).toBeVisible()
+      await dialog.getByRole('button', { name: '게임에 보내기', exact: true }).click()
+      await expect(dialog.getByRole('button', { name: '보냄', exact: true })).toBeDisabled()
 
       const manifest = JSON.parse(await readFile(join(libraryPaths.export(lib.root, setId), 'export.json'), 'utf8')) as { files: Record<string, string> }
       expect(Object.keys(manifest.files)).toEqual(expect.arrayContaining([

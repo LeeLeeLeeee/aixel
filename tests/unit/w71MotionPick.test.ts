@@ -211,10 +211,10 @@ describe('W71 짓기', () => {
   })
 
   it('방향의 단계와 컷 진행 상태를 표시한다', () => {
-    expect(pickStepWords(step('walk', 'running', '자세 그림 짓는 중'))).toBe('자세 그림 짓는 중')
+    expect(pickStepWords(step('walk', 'running', '자세 그림 짓는 중'))).toBe('자세 그림 만드는 중')
     expect(pickStepWords(step('walk', 'running', '컷 그리는 중'))).toBe('컷 그리는 중')
-    expect(pickStepWords({ ...step('walk', 'stopped', '자세 그림만 지음'), drawn: { done: 1, total: 3 } })).toBe('자세 그림만 지음')
+    expect(pickStepWords({ ...step('walk', 'stopped', '자세 그림만 지음'), drawn: { done: 1, total: 3 } })).toBe('자세 그림만 만듦')
     expect(pickStepWords({ ...step('walk', 'stopped', '일부 컷 비어 있음'), drawn: { done: 2, total: 3 } })).toBe('일부 컷 비어 있음')
-    expect(pickStepWords(step('walk', 'built', '지음'))).toBe('지음')
+    expect(pickStepWords(step('walk', 'built', '지음'))).toBe('만들기 완료')
   })
 })

@@ -75,7 +75,7 @@ test('동작 손잡이 끌기는 끈 값만 저장한다', async () => {
         await page.locator('.mq-part', { hasText: '몸 전체' }).click()
         const more = page.getByRole('button', { name: '더 보기', exact: true })
         await more.click()
-        await page.getByRole('button', { name: '옮기기', exact: true }).click()
+        await page.getByRole('button', { name: '몸 전체 옮기기', exact: true }).click()
         await more.click()
       }
       const xDrag = async (id: string) => {
@@ -93,7 +93,7 @@ test('동작 손잡이 끌기는 끈 값만 저장한다', async () => {
       const at = await rootAt(cellsId)
       await drag(page, at.clone().add(new Vector3(0, 0.12, 0)), at.clone().add(new Vector3(0, -0.15, 0)))
       await expect.poll(async () => (await keyPose(cellsId))['root.y']).toBe(0)
-      await expect.soft(page.locator('.mq-problem')).toHaveText('몸 전체 바닥에서 띄우기는 0–2칸입니다 · 끝에서 멈췄습니다')
+      await expect.soft(page.locator('.mq-problem')).toHaveText('바닥에서 띄우기 · 0–2픽셀 · 끝에서 멈춤')
 
       await page.locator('.ed-crumb-link').click()
       await openRootMove('높이 없는 동작')
@@ -235,11 +235,11 @@ test('동작 각도 입력은 해당 컷에서만 저장되고, 범위 밖 입�
       expect(await savedAngle('c2')).toBe(0)
 
       await angle.fill('999')
-      await expect(page.locator('.ed-state')).toHaveText('저장하지 않은 각도가 있습니다')
+      await expect(page.locator('.ed-state')).toHaveText('각도 범위 밖 · Esc')
       await expect(page.locator('.mq-problem')).toHaveText(/앞으로 들기는 .*°로 적어 주세요/)
       await expect(angle).toHaveAttribute('aria-invalid', 'true')
       await expect(confirm).toBeDisabled()
-      await expect(confirm).toHaveAttribute('title', '각도 범위를 확인하거나 Esc로 입력을 취소해 주세요.')
+      await expect(confirm).toHaveAttribute('title', '각도 범위 밖 · Esc')
       await angle.press('Enter')
       await angle.blur()
       await expect(angle).toHaveValue('999')

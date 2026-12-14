@@ -1,14 +1,14 @@
 import { useState } from 'react'
 import type { LayeredDoc, LoopLayerKind } from '../../shared/layered/types'
 import {
-  KIND_LABELS, addLayer, duplicateLayer, kindChip, layerState, moveLayer, removeLayer, removeWhy, renameLayer, toggleHidden, type Edit
+  KIND_LABELS, addLayer, duplicateLayer, kindChip, layerDisplayName, layerState, moveLayer, removeLayer, removeWhy, renameLayer, toggleHidden, type Edit
 } from './layerModel'
 import { addEffectLayer, dropLayer, duplicateEffectLayer, effectLayerState, setBehind, stepLayer } from './effectLayerModel'
 
 const KIND_CHIP: Readonly<Record<LoopLayerKind, string>> = { still: 'kind-still', frames: 'kind-frames', scroll: 'kind-scroll', values: 'kind-values' }
 
 /**
- * Layer list: 보임/숨김 and 혼자 as words, drag to reorder (top = front), + 레이어, and 복제 / 이름 바꾸기 / 지우기 for the
+ * Layer list: 보임/숨김 and 혼자 as words, drag to reorder (top = front), 레이어 추가, and 복제 / 이름 바꾸기 / 지우기 for the
  * picked layer. Hidden layers are preview-only; everything is sent.
  */
 export function LayerList({ doc, palette, picked, solo, busy, onPick, onSolo, onEdit, effect = null, keys }: {
@@ -30,7 +30,7 @@ export function LayerList({ doc, palette, picked, solo, busy, onPick, onSolo, on
   const [adding, setAdding] = useState(false)
   const [renaming, setRenaming] = useState<string | null>(null)
   const pickedLayer = doc.layers.find((layer) => layer.id === picked)
-  const cantRemove = effect ? (pickedLayer ? null : '고른 레이어가 없습니다.') : removeWhy(doc, picked)
+  const cantRemove = effect ? (pickedLayer ? null : '고른 레이어 없음') : removeWhy(doc, picked)
   const drop = (onto: string): void => {
     if (dragging && dragging !== onto) onEdit(effect ? dropLayer(doc, dragging, onto) : moveLayer(doc, dragging, doc.layers.findIndex((layer) => layer.id === onto)))
     setDragging(null)
@@ -45,17 +45,15 @@ export function LayerList({ doc, palette, picked, solo, busy, onPick, onSolo, on
       setDragging(null)
     }}>
     <span className="layer-pick"><span className="layer-text"><span className="layer-name">캐릭터</span>
-      <span className="layer-state">옮길 수 없음 · 위는 캐릭터 앞, 아래는 캐릭터 뒤에 그립니다</span></span></span>
+      <span className="layer-state">옮길 수 없음</span></span></span>
   </li>
   return (
     <section className="layer-list" aria-label="레이어" {...keys}>
       <div className="layer-head">
         <h3>레이어</h3>
-        <button className="btn btn-sm" type="button" disabled={busy} aria-expanded={adding} onClick={() => setAdding(!adding)}>+ 레이어</button>
+        <button className="btn btn-sm" type="button" disabled={busy} aria-expanded={adding} onClick={() => setAdding(!adding)}>레이어 추가</button>
       </div>
-      {/* 4-13: the arrow keys move the picked layer on the stage (M49); the order changes by dragging or the 「↑」「↓」 buttons. */}
-      <p className="hint">{effect ? '위가 앞 · 끌거나 아래 「↑」「↓」 단추로 순서 바꾸기 · 캐릭터 줄을 넘기면 앞뒤가 바뀝니다. 화살표 키는 고른 레이어의 자리를 옮깁니다. 숨김은 미리 보기에만 씁니다.'
-        : '위가 앞 · 끌어서 순서 바꾸기. 화살표 키는 고른 레이어의 자리를 옮깁니다. 숨김은 미리 보기에만 쓰고, 보낼 때는 모든 레이어가 들어갑니다.'}</p>
+      <p className="hint">{doc.layers.length ? (effect ? '캐릭터 위가 앞 · 아래가 뒤 · 숨김 · 미리 보기만' : '위가 앞 · 숨김 · 미리 보기만') : '레이어 없음'}</p>
       <div className="layer-add" style={adding ? undefined : { display: 'none' }}>
         {(['frames', 'scroll', 'values', 'still'] as const).map((kind) => (
           <button key={kind} className="btn btn-sm" type="button" disabled={busy}
@@ -74,26 +72,29 @@ export function LayerList({ doc, palette, picked, solo, busy, onPick, onSolo, on
             onDragStart={() => setDragging(layer.id)} onDragEnd={() => setDragging(null)}
             onDragOver={(event) => { if (dragging && dragging !== layer.id) event.preventDefault() }}
             onDrop={() => drop(layer.id)}>
-            <button type="button" className="layer-pick" onClick={() => onPick(layer.id)} aria-pressed={layer.id === picked}>
+            <button type="button" className="layer-pick" style={{ minHeight: 36 }} onClick={() => onPick(layer.id)} aria-pressed={layer.id === picked}>
               <span className="layer-grip" aria-hidden>⋮⋮</span>
               <span className="layer-text">
-                <span className="layer-name">{layer.name}</span>
+                <span className="layer-title">
+                  <span className="layer-name">{layerDisplayName(layer.name, layer.body.kind)}</span>
+                  <span className="layer-picked" aria-hidden="true">고름</span>
+                </span>
                 {effect
                   // 이펙트: 앞뒤와 얼마나 트나가 먼저, 좁으면 종류 칩이 잘립니다.
                   ? <span className="layer-state" title={effectLayerState(layer, effect.castMs)}>{effectLayerState(layer, effect.castMs)} <span className={`chip ${KIND_CHIP[layer.body.kind]}`}>{kindChip(layer)}</span></span>
                   : <span className="layer-state"><span className={`chip ${KIND_CHIP[layer.body.kind]}`}>{kindChip(layer)}</span> {layerState(layer)}</span>}
               </span>
             </button>
-            <button type="button" className="btn btn-sm layer-toggle" disabled={busy} aria-label={`${layer.name} ${layer.hidden ? '보이기' : '숨기기'}`}
+            <button type="button" className="btn btn-sm layer-toggle" disabled={busy} title="미리 보기만" aria-label={`${layerDisplayName(layer.name, layer.body.kind)} ${layer.hidden ? '보이기' : '숨기기'}`}
               onClick={() => onEdit(toggleHidden(doc, layer.id))}>{layer.hidden ? '숨김' : '보임'}</button>
             <button type="button" className={solo === layer.id ? 'btn btn-sm layer-toggle btn-on' : 'btn btn-sm layer-toggle'} aria-pressed={solo === layer.id}
-              aria-label={`${layer.name} 혼자 보기`} onClick={() => onSolo(solo === layer.id ? null : layer.id)}>혼자</button>
+              aria-label={`${layerDisplayName(layer.name, layer.body.kind)} 혼자 보기`} onClick={() => onSolo(solo === layer.id ? null : layer.id)}>혼자</button>
           </li>
         )])}
         {characterAt === doc.layers.length ? characterRow : null}
       </ol>
       <div className="layer-actions">
-        {effect ? null : <span className="layer-actions-name">{pickedLayer?.name ?? ''}</span>}
+        {effect ? null : <span className="layer-actions-name">{pickedLayer ? layerDisplayName(pickedLayer.name, pickedLayer.body.kind) : ''}</span>}
         {renaming === picked && pickedLayer ? (
           <form onSubmit={(event) => {
             event.preventDefault()

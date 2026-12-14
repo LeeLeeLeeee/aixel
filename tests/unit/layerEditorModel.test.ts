@@ -4,7 +4,7 @@ import { layeredFromTemplate } from '../../src/shared/layered/templates'
 import type { LayerBlob, LayeredDoc, LoopLayer } from '../../src/shared/layered/types'
 import { parseLayered, layeredProblems } from '../../src/shared/layered/validate'
 import {
-  NUDGE_BIG, addLayer, arrowStep, barSegments, movedTo, placeLayer, unmovableWhy, barSpan, duplicateLayer, farOutside, kindChip, layerNow, layerState, moveLayer, removeLayer, removeWhy,
+  NUDGE_BIG, addLayer, arrowStep, barSegments, movedTo, placeLayer, unmovableWhy, barSpan, duplicateLayer, farOutside, kindChip, layerDisplayName, layerNow, layerState, moveLayer, removeLayer, removeWhy,
   renameLayer, scrollEdgeDiff, setLayerFields, stageBox, toggleHidden
 } from '../../src/renderer/layers/layerModel'
 
@@ -54,9 +54,20 @@ describe('M37 레이어 편집: 순서, 보이기, 혼자 보기가 그림에 �
     const out = { ...still('spark', 1), x: 2, y: -6 }
     const placed = drawLayerAt(out, 0, sources)
     expect(placed).toMatchObject({ x: 2, y: -6 })
-    expect(farOutside(out, placed, doc.canvas)).toBe('spark 레이어가 판 위로 6칸 나갑니다. 그대로 굽고 소품 그림만 판 크기로 자릅니다.')
+    expect(farOutside(out, placed, doc.canvas)).toBe('「spark」 · 캔버스 위로 6픽셀 벗어남 · 첫 컷만 캔버스 크기로 자름')
     expect(farOutside(still('in', 1), drawLayerAt(still('in', 1), 0, sources), doc.canvas)).toBeNull()
   })
+})
+
+it('컷 그림은 저장 이름과 고침 기록의 프레임 값을 유지한다', () => {
+  const edit = addLayer(doc, 'frames')
+  const layer = edit.doc.layers[0]
+  expect(layer.name).toBe('새 프레임')
+  expect(edit.reason).toBe('프레임 레이어 더하기')
+  expect(layerDisplayName(layer.name, layer.body.kind)).toBe('새 컷 그림')
+  expect(layerDisplayName('프레임', 'frames')).toBe('컷 그림')
+  expect(layerDisplayName('내 프레임', 'frames')).toBe('내 프레임')
+  expect(kindChip(layer)).toBe('컷 그림')
 })
 
 describe('M37 레이어 편집: 칸 크기', () => {
@@ -77,7 +88,7 @@ describe('M37 레이어 편집: 칸 크기', () => {
 describe('M37 레이어 편집: 글자', () => {
   it('종류 칩과 상태 글', () => {
     const waterfall = layeredFromTemplate('waterfall', { width: 80, height: 104 })
-    expect(waterfall.layers.map(kindChip)).toEqual(['값', '값 · 더하기', '프레임', '프레임', '흐르는 그림', '정지'])
+    expect(waterfall.layers.map(kindChip)).toEqual(['값', '값 · 더하기', '컷 그림', '컷 그림', '흐르는 그림', '정지'])
     expect(layerState(waterfall.layers[2])).toBe('비어 있음 · 그림 요청이나 파일로 채움')
     expect(layerState(waterfall.layers[5])).toBe('바탕 · 손질 그림')
     expect(layerState(waterfall.layers[1])).toBe('800ms · 저절로 이어짐')
@@ -122,7 +133,7 @@ describe('M37 레이어 편집: 고치기', () => {
     d = setLayerFields(d, 'red', { x: -5, blend: 'add', speed: 1.5 }, '바꿈').doc
     expect(parseLayered(JSON.parse(JSON.stringify(d)))).toEqual(d)
     expect(layeredProblems(d)).toEqual([])
-    expect(removeWhy(d, 'base')).toBe('바탕 레이어는 지울 수 없습니다.')
+    expect(removeWhy(d, 'base')).toBe('바탕 레이어 고정')
     expect(removeLayer(d, 'red').doc.layers.some((l) => l.id === 'red')).toBe(false)
   })
 
@@ -158,9 +169,9 @@ describe('M49 위치 옮기기: 화살표 칸 수, 한 번 옮기기 = 편집 �
 
   it('바탕과 무대에 안 보이는 레이어는 옮기지 않고 그 까닭을 글로 줍니다', () => {
     const base = doc.layers.find((layer) => layer.base)!
-    expect(unmovableWhy(base, null)).toBe('바탕은 옮기지 않습니다')
-    expect(unmovableWhy({ ...still('red', 1), hidden: true }, null)).toBe('무대에 안 보이는 레이어라 옮기지 않습니다')
-    expect(unmovableWhy(still('red', 1), 'green')).toBe('무대에 안 보이는 레이어라 옮기지 않습니다')
+    expect(unmovableWhy(base, null)).toBe('바탕 고정')
+    expect(unmovableWhy({ ...still('red', 1), hidden: true }, null)).toBe('미리 보기에서 숨김')
+    expect(unmovableWhy(still('red', 1), 'green')).toBe('미리 보기에서 숨김')
     expect(unmovableWhy({ ...still('red', 1), hidden: true }, 'red')).toBeNull()
   })
 })

@@ -139,7 +139,7 @@ FAKE_PLAN='${reply}' exec node "${fake}" "$@"
       const card = page.locator('.mannequin-card')
       await expect(card).toContainText('물고기')
       await expect(card).toContainText('탈것')
-      await expect(card.locator('.mannequin-row', { hasText: '용' }).first()).toContainText('라이브러리 · 확정한 1판')
+      await expect(card.getByRole('button', { name: '용', exact: true })).toBeEnabled()
       await shot(page, '01-body-card')
 
       // 새 캐릭터: 「몸 구조」 lists the plans; a plan puts the 모형 stage in, 직접 구성 takes it out.
@@ -177,7 +177,7 @@ FAKE_PLAN='${reply}' exec node "${fake}" "$@"
       await card.locator('.mannequin-row', { hasText: '용' }).first().getByRole('button').click()
       await expect(page.locator('h1')).toHaveText('몸 틀 · 편집기')
       await expect(page.locator('.ed-state')).toHaveText('이미 확정한 판입니다.')
-      await expect(page.locator('.bp-previews')).toContainText('이 틀을 쓰는 캐릭터 1개는 확정해도 지금 읽는 판 그대로입니다: 용 시험 1판')
+      await expect(page.locator('.bp-previews')).toContainText('용 시험 1판')
       await expect(page.locator('.bp-preview canvas')).toHaveCount(2)
       // M11f: 치수 are the chosen part's.
       await page.locator('.bp-tree .mq-part', { hasText: '목 1' }).click()
@@ -189,7 +189,7 @@ FAKE_PLAN='${reply}' exec node "${fake}" "$@"
       const box = await page.locator('.bp-preview').first().boundingBox()
       await length.getByRole('button', { name: '아주 길게 ×1.5' }).click()
       await expect(length).toContainText('지금 1.5')
-      await expect(page.locator('.ed-state')).toHaveText('확정한 1판 · 작업본을 2판으로 확정할 수 있습니다')
+      await expect(button('판 확정')).toBeEnabled()
       // The previews keep their place while the plan changes.
       expect(await page.locator('.bp-preview').first().boundingBox()).toEqual(box)
       await shot(page, '03-body-plan')
@@ -241,8 +241,8 @@ FAKE_PLAN='${reply}' exec node "${fake}" "$@"
           await page.locator(`.strip-box[title="${neLabel}"]`).click()
           await expect(page.locator('.stage-title h1')).toHaveText(neLabel)
           await button('실행').click()
-          await expect(button('받아들이기')).toBeEnabled({ timeout: 30_000 })
-          await button('받아들이기').click()
+          await expect(button('받기')).toBeEnabled({ timeout: 30_000 })
+          await button('받기').click()
           await expect(button('1판으로 확정')).toBeEnabled({ timeout: 30_000 })
           await shot(page, `${body.key}-08-parts-ne`)
           await button('1판으로 확정').click()
@@ -268,7 +268,7 @@ FAKE_PLAN='${reply}' exec node "${fake}" "$@"
         try {
           await page.getByRole('tab', { name: '몸 틀', exact: true }).click()
           await modelMotions.selectOption({ label: `${prefix} ${clip}` }, { timeout: 6000 })
-          await button('기본 동작에서 시작').click()
+          await button('복사해 새 동작 만들기').click()
           await expect(button('판 확정')).toBeEnabled({ timeout: 12000 })
           await shot(page, `${body.key}-model-motion-${clip}`)
           await button('판 확정').click()
@@ -291,8 +291,8 @@ FAKE_PLAN='${reply}' exec node "${fake}" "$@"
       await picker.locator('.pick-others > summary', { hasText: '더 보기' }).click()
       await picker.getByRole('option', { name: /^날갯짓\s/ }).click()
       await expect(picker.locator('#pick-build-why')).toContainText('날개 사슬')
-      await expect(button('이 캐릭터에 짓기')).toBeDisabled()
-      await expect(button('이 컷만 지어 보기')).toBeDisabled()
+      await expect(button('이 캐릭터에 만들기')).toBeDisabled()
+      await expect(button('이 컷만 만들기')).toBeDisabled()
       const roll = picker.getByRole('option', { name: /^굴러가기\s/ })
       await expect(roll).toHaveCount(1)
       await roll.click()
@@ -314,7 +314,7 @@ FAKE_PLAN='${reply}' exec node "${fake}" "$@"
             const title = `${body.key}/${name}/2D`
             try {
               if (!dir) {
-                const pickTab = page.getByRole('navigation', { name: '동작 목록' }).getByRole('button', { name: '동작 더 짓기', exact: true })
+                const pickTab = page.getByRole('navigation', { name: '동작 목록' }).getByRole('button', { name: '동작 더 만들기', exact: true })
                 if ((await pickTab.getAttribute('aria-expanded')) === 'false') await pickTab.click()
                 const cardName = new RegExp(`^${clip}\\s+(기본 동작 이 몸의 동작|내 동작)`)
                 const card = picker.getByRole('option', { name: cardName }).first()
@@ -325,13 +325,13 @@ FAKE_PLAN='${reply}' exec node "${fake}" "$@"
                 await card.click({ timeout: 6000 })
                 await picker.getByLabel('만들 동작 이름').fill(name)
                 await picker.getByRole('checkbox', { name: '자동 정리 안 함' }).check()
-                await button('이 캐릭터에 짓기').click()
+                await button('이 캐릭터에 만들기').click()
               }
-              const pickTab = page.getByRole('navigation', { name: '동작 목록' }).getByRole('button', { name: '동작 더 짓기', exact: true })
+              const pickTab = page.getByRole('navigation', { name: '동작 목록' }).getByRole('button', { name: '동작 더 만들기', exact: true })
               if ((await pickTab.getAttribute('aria-expanded')) === 'false') await pickTab.click()
               const job = picker.locator('.pick-job').filter({ has: page.locator('strong').getByText(clip, { exact: true }) })
               const dirLabel = dir ? DIRECTION_WORDS.ne : '기준 방향'
-              await expect(job.locator(':scope > .hint').first()).toHaveText(/ · (모든 방향 지음|멈춤|남은 방향 있음)$/, { timeout: 90_000 })
+              await expect(job.locator(':scope > .hint').first()).toHaveText(/ · (모든 방향 완료|멈춤|남은 방향 있음)$/, { timeout: 90_000 })
               // Inspect each direction even if the picker stopped at an earlier one.
               await job.getByRole('button', { name: new RegExp(`^${dirLabel} · `) }).click()
               if (!dir) {
@@ -351,28 +351,28 @@ FAKE_PLAN='${reply}' exec node "${fake}" "$@"
                 continue
               }
               if (!(await edit.isVisible())) {
-                await button('계획 승인하고 컷 만들기').click()
-                await expect(button('받아들이기')).toBeEnabled({ timeout: 20000 })
-                await button('받아들이기').click()
+                await button('동작 만들기').click()
+                await expect(button('받기')).toBeEnabled({ timeout: 20000 })
+                await button('받기').click()
               }
               await expect(edit).toBeVisible()
               const short = page.getByRole('region', { name: '꺾여서 다시 그릴 부위' })
               if (keep && await short.count()) {
                 const more = short.getByRole('button', { name: '더 보기' })
                 await more.click()
-                const attach = short.getByRole('button', { name: '모양 붙여 다시 짓기', exact: true })
+                const attach = short.getByRole('button', { name: '모양 붙여 다시 만들기', exact: true })
                 if (await attach.isEnabled()) {
                   await attach.click()
                   const status = page.locator('.motion-status')
-                  await expect(status).toContainText('새 모양을 붙여', { timeout: 20000 })
-                  if ((await status.innerText()).includes('필요한 컷을 다시 그려 주세요.')) {
+                  await expect(status).toContainText('새 모양 붙임', { timeout: 20000 })
+                  if ((await status.innerText()).includes('바뀐 컷 다시 그리기')) {
                     const redraw = page.getByRole('button', { name: /^남은 컷 모두 다시 그리기/ })
                     if (await redraw.isEnabled()) {
                       await redraw.click()
                       await page.getByRole('region', { name: '여러 컷 다시 그리기 확인' })
                         .getByRole('button', { name: /^보내기 · / }).click()
-                      await expect(button('받아들이기')).toBeEnabled({ timeout: 60_000 })
-                      await button('받아들이기').click()
+                      await expect(button('받기')).toBeEnabled({ timeout: 60_000 })
+                      await button('받기').click()
                     }
                   }
                 }

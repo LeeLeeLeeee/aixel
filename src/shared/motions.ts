@@ -504,7 +504,16 @@ export interface MotionView extends MotionSummary {
   }
 }
 
+export interface RigPlanBone {
+  id: string
+  parent: string | null
+  label: string
+  part: { id: string; shapes: { id: string; name: string }[] } | null
+}
+
 export const MOTIONS_IPC = {
+  rigPlanBones: 'motions:rig-plan-bones',
+  removedModelCuts: 'motions:removed-model-cuts',
   list: 'motions:list', open: 'motions:open', create: 'motions:create',
   plan: 'motions:plan', rebase: 'motions:rebase', keep: 'motions:keep', confirm: 'motions:confirm',
   fromModel: 'motions:from-model', takeModel: 'motions:take-model', buildPastReview: 'motions:build-past-review',
@@ -524,6 +533,8 @@ export interface AixelMotionsApi {
   list(target: AssetTarget): Promise<MotionList>
   open(target: StageTarget): Promise<MotionView>
   create(target: AssetTarget, request: MotionRequest): Promise<MotionView>
+  rigPlanBones(target: StageTarget, sourceVersion: number): Promise<RigPlanBone[]>
+  removedModelCuts(target: StageTarget, version: number, latest: number): Promise<number>
   plan(target: StageTarget, plan: MotionPlan): Promise<MotionView>
   rebase(target: StageTarget): Promise<MotionView>
   keep(target: StageTarget): Promise<MotionView>

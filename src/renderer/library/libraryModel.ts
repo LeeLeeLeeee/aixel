@@ -95,7 +95,7 @@ export function batchEntries(rows: readonly BatchRow[], nameOf: (request: string
     const request = row.request.trim()
     const typedName = row.name.trim()
     if (!request && !typedName) continue
-    if (!request) return { entries: [], why: `${i + 1}번째 줄 「${typedName}」에 요청 글을 적어 주세요.`, duplicateWarnings: [] }
+    if (!request) return { entries: [], why: `${i + 1}번 줄 「${typedName}」 · 요청 글 먼저`, duplicateWarnings: [] }
     const name = typedName || nameOf(request, i)
     entries.push({ name, request, ...(row.assetId ? { assetId: row.assetId } : {}) })
     const lines = linesByName.get(name) ?? []
@@ -103,8 +103,8 @@ export function batchEntries(rows: readonly BatchRow[], nameOf: (request: string
     linesByName.set(name, lines)
   }
   const duplicateWarnings = [...linesByName.values()].filter((lines) => lines.length > 1)
-    .map((lines) => `${lines.join(', ')}번째 줄 이름이 같습니다.`)
-  return { entries, why: entries.length ? null : '표에 요청 글을 한 줄 이상 적어 주세요.', duplicateWarnings }
+    .map((lines) => `${lines.join(', ')}번 줄 · 이름 같음`)
+  return { entries, why: entries.length ? null : '요청 글 한 줄 이상 먼저', duplicateWarnings }
 }
 
 type Reply<T> = ({ ok: true } & T) | { ok: false; error: string }
@@ -135,9 +135,9 @@ export async function runBatch(entries: readonly BatchRow[], ops: {
       made++
     }
     const started = await ops.startDesign(assetId)
-    if (started.ok) outcomes.push({ name: entry.name, state: 'made', text: entry.assetId ? '시안 요청을 다시 보냈습니다' : '시안 요청을 실행 순서에 넣었습니다', assetId })
+    if (started.ok) outcomes.push({ name: entry.name, state: 'made', text: entry.assetId ? '시안 요청 다시 보냄' : '시안 요청 대기열에 넣음', assetId })
     else {
-      outcomes.push({ name: entry.name, state: 'noDesign', text: `에셋은 만들었습니다. 시안 요청은 보내지 못했습니다: ${started.error}. 다시 누르면 시안 요청만 보냅니다.`, assetId })
+      outcomes.push({ name: entry.name, state: 'noDesign', text: started.error, assetId })
       left.push({ ...entry, assetId })
     }
     step([...outcomes])
@@ -168,7 +168,7 @@ export function routeTableChange(shown: string, key: string, change: TableChange
 /** 「시안 다시 보내기」 went: its line leaves the table and its outcome says so. */
 export const resentChange = (assetId: string): TableChange => ({
   rows: (rows) => { const rest = rows.filter((row) => row.assetId !== assetId); return rest.length ? rest : FRESH_BATCH },
-  outcomes: (list) => list.map((o) => (o.assetId === assetId ? { ...o, state: 'made', text: '시안 요청을 다시 보냈습니다' } : o))
+  outcomes: (list) => list.map((o) => (o.assetId === assetId ? { ...o, state: 'made', text: '시안 요청 다시 보냄' } : o))
 })
 
 /** W66 (리뷰 6): on a kind switch the table left is kept, and the kind come back to gets its own table (or a fresh one). */
@@ -213,7 +213,7 @@ export function madeSummary(outcomes: readonly BatchOutcome[]): string {
   const made = count('made')
   const noDesign = count('noDesign')
   const failed = count('failed')
-  return [made ? `${made}개 만듦` : '', noDesign ? `${noDesign}개는 시안을 못 보냄` : '', failed ? `${failed}줄은 못 만듦` : ''].filter(Boolean).join(' · ')
+  return [made ? `${made}개 만듦` : '', noDesign ? `${noDesign}개 만듦·시안 요청 실패` : '', failed ? `${failed}줄 못 만듦` : ''].filter(Boolean).join(' · ')
 }
 
 /**

@@ -2,7 +2,7 @@
 .mq-body { grid-template-columns: 200px minmax(0, 1fr) 340px; }
 .mq-parts { display: flex; flex-direction: column; gap: 1px; padding: 10px 6px; border-right: 1px solid #262626; overflow: auto; }
 .mq-part {
-  height: 26px; flex: none; display: flex; align-items: center; justify-content: space-between; gap: 6px; padding-right: 8px;
+  min-height: 36px; flex: none; display: flex; align-items: center; justify-content: space-between; gap: 6px; padding-right: 8px;
   border: 0; border-radius: 5px; font: inherit; font-size: 12px; text-align: start; cursor: pointer;
 }
 .mq-part > span:first-child { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

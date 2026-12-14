@@ -25,12 +25,12 @@ import { toStageScreen } from './stageScreen'
 import { pauseIpc } from './taskFixture'
 
 // M11d-2 「동작 고르기」 on a quarter-view biped drawn in two directions (se, ne): pick a 동작 틀, slide 보폭, try one
-// cut, then 「이 캐릭터에 짓기」 builds both directions in one press. The preview and the main buttons stay where they
+// cut, then 「이 캐릭터에 만들기」 builds both directions in one press. The preview and the main buttons stay where they
 // are at 900 and 1440 wide while picking, playing, an error arriving and a cut being tried. W71: the app builds the
 // 기본 동작's pose pictures; the stand-in Codex draws the cuts from those pictures.
 // 리뷰 고침, with a motion a person keyed (its pose review comes first): the stand-in Codex passes the first pose
 // review and then is logged out, so the press stops on the second direction with the run's account and where to log
-// in; after logging in and opening the app again, 「이어서 짓기」 builds only that direction. AIXEL_E2E_SHOTS: save screenshots.
+// in; after logging in and opening the app again, 「이어서 만들기」 builds only that direction. AIXEL_E2E_SHOTS: save screenshots.
 const pythonPath = process.env.AIXEL_TEST_PYTHON
 test.skip(!pythonPath, 'AIXEL_TEST_PYTHON needs Pillow and NumPy')
 
@@ -90,10 +90,9 @@ FAKE_PLAN='${pose}' exec node "${resolve('tests/fixtures/fake-cli.mjs')}" "$@"
       await expect(page.locator('.strip-box[title="손질"]')).toHaveAttribute('aria-current', 'step')
       await page.getByRole('button', { name: '동작', exact: true }).first().click()
       const picker = page.getByRole('region', { name: '기본 동작으로 만들기' })
-      const build = picker.getByRole('button', { name: '이 캐릭터에 짓기' })
+      const build = picker.getByRole('button', { name: '이 캐릭터에 만들기' })
       const partial = picker.getByRole('option', { name: /앞발 들고 끄덕이기/ })
       const more = picker.locator('.pick-others > summary', { hasText: '더 보기' })
-      const conversion = picker.getByText(/이 몸에 없는 부위 1개.*맞는 부위 2개만 움직입니다/)
       const unmatched = picker.getByRole('option', { name: /앞발 들기/ })
       const fullMatch = picker.getByRole('option', { name: /네발 끄덕이기/ })
       await expect(more).toContainText('다른 몸의 동작 3개')
@@ -125,16 +124,16 @@ FAKE_PLAN='${pose}' exec node "${resolve('tests/fixtures/fake-cli.mjs')}" "$@"
       await partial.click()
       await expect(partial).toHaveAttribute('aria-selected', 'true')
       await expect(partial).toContainText('맞음 2/3 부위')
-      await expect(conversion).toBeVisible()
+      await expect(picker.getByLabel('만들 동작 이름')).toHaveValue('앞발 들고 끄덕이기')
       await expect(build).toBeEnabled()
       await more.click()
       await expect(more).toContainText('다른 몸의 동작 3개 · 고름')
       await expect(partial).toBeHidden()
-      await expect(conversion).toBeHidden()
+      await expect(build).toBeEnabled()
       await build.click()
       const job = picker.locator('.pick-job').filter({ has: page.locator('strong', { hasText: /^앞발 들고 끄덕이기$/ }) })
-      await expect(job).toContainText('모든 방향 지음', { timeout: 90_000 })
-      await expect(job.getByRole('button', { name: /· 지음$/ })).toHaveText(['기준 방향 · 지음', '오른쪽 위 · 지음'])
+      await expect(job).toContainText('모든 방향 완료', { timeout: 90_000 })
+      await expect(job.getByRole('button', { name: /· 만들기 완료$/ })).toHaveText(['기준 방향 · 만들기 완료', '오른쪽 위 · 만들기 완료'])
     } finally {
       await app.close()
     }
@@ -143,7 +142,7 @@ FAKE_PLAN='${pose}' exec node "${resolve('tests/fixtures/fake-cli.mjs')}" "$@"
   }
 })
 
-test('W70d 32, 33: 「키 편집으로 열기」의 위 길은 캐릭터 동작을 지나고, 「라이브러리」는 라이브러리로 간다', async () => {
+test('W70d 32, 33: 「동작 편집기에서 열기」의 위 길은 캐릭터 동작을 지나고, 「라이브러리」는 라이브러리로 간다', async () => {
   registerBuiltinMethods()
   const temp = await mkdtemp(join(tmpdir(), 'aixel-e2e-w70d-keys-'))
   try {
@@ -166,7 +165,7 @@ test('W70d 32, 33: 「키 편집으로 열기」의 위 길은 캐릭터 동작�
       const more = page.getByRole('button', { name: '더 보기', exact: true })
       const options = page.getByRole('complementary', { name: '편집 옵션' })
       const openKeys = async (): Promise<void> => {
-        await picker.getByRole('button', { name: '키 편집으로 열기', exact: true }).click()
+        await picker.getByRole('button', { name: '동작 편집기에서 열기', exact: true }).click()
         await expect(page.locator('h1')).toHaveText('내 동작 · 편집기')
       }
       await page.getByRole('button', { name: '쿼터 두발', exact: true }).click()
@@ -177,7 +176,7 @@ test('W70d 32, 33: 「키 편집으로 열기」의 위 길은 캐릭터 동작�
       await expect(back).toBeInViewport({ ratio: 1 })
       if (process.env.AIXEL_E2E_SHOTS) await page.screenshot({ path: join(process.env.AIXEL_E2E_SHOTS, 'w70d-key-edit.png') })
       await more.click()
-      const warning = options.getByText('쿼터 두발의 동작 고르기에서 연 동작입니다. 고친 키는 「판 확정」 뒤 쿼터 두발에서 이 동작을 골라 다시 지어야 컷에 들어갑니다.', { exact: true })
+      const warning = options.getByText('고친 키는 판 확정 뒤 「쿼터 두발」에서 다시 만들어야 컷에 들어갑니다.', { exact: true })
       await expect(warning).toBeVisible()
       await more.click()
       await back.click()
@@ -278,7 +277,7 @@ FAKE_PLAN='${pose}' exec node "${fake}" "$@"
       await expect(picker.getByRole('listbox', { name: '고를 동작' }).getByRole('option').first()).toContainText('이 몸의 동작 · 6컷 · 0.66초')
       await shot(page, '01-picker')
 
-      const watched = [picker.locator('.pick-main'), picker.locator('.pick-play'), picker.locator('.pick-cut-word'), button('이 컷만 지어 보기'), button('이 캐릭터에 짓기'), button('키 편집으로 열기')]
+      const watched = [picker.locator('.pick-main'), picker.locator('.pick-play'), picker.locator('.pick-cut-word'), button('이 컷만 만들기'), button('이 캐릭터에 만들기'), button('동작 편집기에서 열기')]
       // Places inside the 「동작 고르기」 box (pressing a button may scroll the page at 900 wide; that is not a move).
       const where = async () => {
         const frame = (await picker.boundingBox())!
@@ -309,7 +308,7 @@ FAKE_PLAN='${pose}' exec node "${fake}" "$@"
           while (await button('한 컷 뒤').isEnabled()) await button('한 컷 뒤').click()
           await button('한 컷 앞').click()
           if (width === 1440) await button('한 컷 앞').click()
-          await button('이 컷만 지어 보기').click()
+          await button('이 컷만 만들기').click()
           const cut = width === 900 ? 2 : 3
           await expect(picker.locator('.pick-try figcaption')).toContainText(`기준 방향 컷 ${cut}`, { timeout: 180_000 })
           await expect(picker.locator('.pick-try img')).toBeVisible()
@@ -347,7 +346,7 @@ FAKE_PLAN='${pose}' exec node "${fake}" "$@"
         await button('정지').click()
         // 오류 도착: the main process refuses a name another motion has, in the status slot.
         await picker.getByLabel('만들 동작 이름', { exact: true }).fill('서기')
-        await button('이 캐릭터에 짓기').click()
+        await button('이 캐릭터에 만들기').click()
         await expect(picker.locator('#pick-build-why')).toContainText('같은 이름의 동작이 있습니다')
         expect(await where()).toEqual(before)
         await picker.getByLabel('만들 동작 이름', { exact: true }).fill('걷기')
@@ -357,13 +356,15 @@ FAKE_PLAN='${pose}' exec node "${fake}" "$@"
         while (await button('한 컷 뒤').isEnabled()) await button('한 컷 뒤').click()
         await button('한 컷 앞').click()
         await expect(picker.locator('.pick-cut-word')).toContainText('컷 2/')
-        await button('이 컷만 지어 보기').click()
+        await button('이 컷만 만들기').click()
         // W70d 34: while the cut is built, the seconds gone by and about how long it takes.
         await expect(picker.locator('#pick-try-why')).toContainText('초 지남')
-        const caption = '자세 그림 미리보기 · AI가 이 그림을 보고 새로 그립니다 · 기준 방향 컷 2'
-        const expected = skip ? caption : new RegExp(`^${caption} · 자동 정리 \\d+칸$`)
-        await expect(picker.locator('.pick-try figcaption')).toHaveText(expected, { timeout: 180_000 })
-        await expect(picker.locator('.pick-try img')).toBeVisible()
+        const cutPreview = picker.getByRole('img', { name: '기준 방향 컷 2 자세 그림 미리보기' })
+        await expect(cutPreview).toBeVisible({ timeout: 180_000 })
+        await expect(cutPreview).toHaveAttribute('src', /^data:image/)
+        const cleanupCount = picker.locator('.pick-try figcaption').getByText(/자동 정리 \d+칸/)
+        if (skip) await expect(cleanupCount).toHaveCount(0)
+        else await expect(cleanupCount).toBeVisible()
         // W70d 25, 리뷰 4: this body's walk gives checks on cut 2 (outline rows with their cells); every row says cut 2, not
         // 「1번」 of the one-cut build, and the counts beside the groups add up to the rows.
         const rows = await picker.locator('.pick-try-checks li').allTextContents()
@@ -381,9 +382,9 @@ FAKE_PLAN='${pose}' exec node "${fake}" "$@"
       // 리뷰 2: a name that cannot be a motion's is refused before anything is saved to the library.
       const templateMotions = async () => (await listMannequinLibrary(lib)).filter(({ kind, id }) => kind === 'motion' && id.startsWith('humanoid-walk-')).length
       await picker.getByLabel('만들 동작 이름', { exact: true }).fill('.')
-      await button('이 캐릭터에 짓기').click()
+      await button('이 캐릭터에 만들기').click()
       await expect(picker.locator('#pick-build-why')).toContainText('PNG 파일 이름으로 쓸 수 있는 동작 이름')
-      await button('이 캐릭터에 짓기').click()
+      await button('이 캐릭터에 만들기').click()
       await expect(picker.locator('#pick-build-why')).toContainText('PNG 파일 이름으로 쓸 수 있는 동작 이름')
       expect(await templateMotions()).toBe(0)
       await picker.getByLabel('만들 동작 이름', { exact: true }).fill('걷기')
@@ -399,14 +400,14 @@ FAKE_PLAN='${pose}' exec node "${fake}" "$@"
       await expect(travel).not.toHaveText(was ?? '')
       await expect(strideRow.getByRole('button', { name: '넓게', exact: true })).toHaveAttribute('aria-pressed', 'true')
       await expect(strideRow).toContainText(`다리 길이의 ${wide}배`)
-      await button('이 캐릭터에 짓기').click()
+      await button('이 캐릭터에 만들기').click()
       let job = picker.locator('.pick-job').filter({ has: page.locator('strong', { hasText: /^걷기$/ }) })
       // W71: the app builds the poses and the fake draws the cuts in both directions.
-      await expect(job).toContainText('모든 방향 지음', { timeout: 600_000 })
-      await expect(job.getByRole('button', { name: /·/ })).toHaveText(['기준 방향 · 지음', '오른쪽 위 · 지음'])
-      await expect(job.getByRole('button', { name: '이어서 짓기' })).toHaveCount(0)
+      await expect(job).toContainText('모든 방향 완료', { timeout: 600_000 })
+      await expect(job.getByRole('button', { name: /·/ })).toHaveText(['기준 방향 · 만들기 완료', '오른쪽 위 · 만들기 완료'])
+      await expect(job.getByRole('button', { name: '이어서 만들기' })).toHaveCount(0)
       // W70d 26: once built, the line under the button says so, not as a warning.
-      await expect(picker.locator('#pick-build-why')).toContainText('「걷기」를 다 지었습니다')
+      await expect(picker.locator('#pick-build-why')).toContainText('「걷기」 · 만들기 완료')
       await expect(picker.locator('#pick-build-why')).not.toHaveClass(/hint-warn/)
       await expect(job).not.toContainText('자세 검토 알림 있음')
       if (check === '느린 목록') {
@@ -438,9 +439,9 @@ FAKE_PLAN='${pose}' exec node "${fake}" "$@"
         }, { channel: MOTIONS_IPC.list, statsEvent })
         await page.evaluate(() => window.dispatchEvent(new Event('focus')))
         const timer = picker.locator('#pick-build-why').getByRole('timer')
-        await expect(job).toContainText('짓는 중')
+        await expect(job.getByRole('button', { name: '만들기 멈추기' })).toBeEnabled()
         await expect(timer).toBeVisible()
-        await expect(job).toContainText('모든 방향 지음', { timeout: 9000 })
+        await expect(job).toContainText('모든 방향 완료', { timeout: 9000 })
         await expect(timer).toHaveCount(0)
         expect(await app.evaluate(({ ipcMain }, event) => {
           let peak = 0
@@ -512,56 +513,56 @@ FAKE_PLAN='${pose}' exec node "${fake}" "$@"
       ;({ app, page, picker } = await launch())
       await picker.getByRole('listbox', { name: '고를 동작' }).getByRole('option', { name: /팔 든 걷기/ }).click()
       await picker.getByLabel('만들 동작 이름', { exact: true }).fill('팔 든 걷기')
-      await button('이 캐릭터에 짓기').click()
+      await button('이 캐릭터에 만들기').click()
       job = picker.locator('.pick-job', { hasText: '팔 든 걷기' })
       // 리뷰 5: the second direction's pose review is logged out: the press stops there, says which run and account
-      // stopped and where to log in, and that direction says 「멈춤」, not 「짓기 전」.
+      // stopped and where to log in, and that direction says 「멈춤」, not 「만들기 전」.
       await expect(job.locator('.pick-stop')).toContainText('오른쪽 위', { timeout: 600_000 })
-      await expect(job.getByRole('button', { name: /·/ })).toHaveText(['기준 방향 · 지음', '오른쪽 위 · 멈춤'])
-      await expect(job.getByLabel('실행 계정과 로그인 안내')).toHaveText('Codex 기본 계정에 다시 로그인해야 합니다.')
+      await expect(job.getByRole('button', { name: /·/ })).toHaveText(['기준 방향 · 만들기 완료', '오른쪽 위 · 멈춤'])
+      await expect(job.getByLabel('실행 계정과 로그인 안내')).toHaveText('Codex · 기본 계정 · 다시 로그인 필요')
       const loginCommand = job.getByText('터미널에서 codex login을 실행하세요.', { exact: true })
       await expect(loginCommand).toBeHidden()
-      await job.getByText('자세히', { exact: true }).click()
+      await job.getByText('로그인 방법', { exact: true }).click()
       await expect(loginCommand).toBeVisible()
       await expect(job.getByRole('button', { name: '설정 열기' })).toBeVisible()
-      await expect(job.getByRole('button', { name: '이어서 짓기' })).toBeVisible()
+      await expect(job.getByRole('button', { name: '이어서 만들기' })).toBeVisible()
       await shot(page, '04-stopped')
       const keyedBase = async () => (await findMotions(await openAsset(lib, assetId))).find(({ settings }) => settings.request.name === '팔 든 걷기')!.stage
       const baseDraft = documentHash((await (await keyedBase()).readDraft()).document)
 
-      // 리뷰 1: logged in, the app opened again; that press's own 「이어서 짓기」 builds only the direction that stopped.
+      // 리뷰 1: logged in, the app opened again; that press's own 「이어서 만들기」 builds only the direction that stopped.
       await writeFile(login, '')
       await app.close()
       ;({ app, page, picker } = await launch())
       job = picker.locator('.pick-job', { hasText: '팔 든 걷기' })
-      await job.getByRole('button', { name: '이어서 짓기' }).click()
-      await expect(job).toContainText('모든 방향 지음', { timeout: 600_000 })
-      await expect(job.getByRole('button', { name: /·/ })).toHaveText(['기준 방향 · 지음', '오른쪽 위 · 지음'])
-      await expect(job.getByRole('button', { name: '이어서 짓기' })).toHaveCount(0)
+      await job.getByRole('button', { name: '이어서 만들기' }).click()
+      await expect(job).toContainText('모든 방향 완료', { timeout: 600_000 })
+      await expect(job.getByRole('button', { name: /·/ })).toHaveText(['기준 방향 · 만들기 완료', '오른쪽 위 · 만들기 완료'])
+      await expect(job.getByRole('button', { name: '이어서 만들기' })).toHaveCount(0)
       await shot(page, '05-built')
       expect(documentHash((await (await keyedBase()).readDraft()).document)).toBe(baseDraft)
 
       // Pressing again for the same name keeps what is built and runs nothing.
       await picker.getByLabel('만들 동작 이름', { exact: true }).fill('걷기')
-      await button('이 캐릭터에 짓기').click()
+      await button('이 캐릭터에 만들기').click()
       // W70d 26: nothing was left to build, so the line says it is built.
-      await expect(picker.locator('#pick-build-why')).toContainText('「걷기」를 다 지었습니다')
+      await expect(picker.locator('#pick-build-why')).toContainText('「걷기」 · 만들기 완료')
       job = picker.locator('.pick-job').filter({ has: page.locator('strong', { hasText: /^걷기$/ }) })
-      await expect(job).toContainText('모든 방향 지음')
+      await expect(job).toContainText('모든 방향 완료')
       const pick = motions.find(({ settings }) => !settings.dir)!.stage
       expect(JSON.parse(await readFile(join(pick.dir, 'pick.json'), 'utf8'))).toMatchObject({ name: '걷기', stop: null, later: [] })
 
-      await job.getByRole('button', { name: '기준 방향 · 지음' }).click()
+      await job.getByRole('button', { name: '기준 방향 · 만들기 완료' }).click()
       await expect(page.getByRole('region', { name: '만드는 방법' })).toContainText('새로 그리기')
       await expect(page.getByRole('region', { name: '자세 검토 알림' })).toHaveCount(0)
       await shot(page, '06-drawn')
 
-      const pickTab = page.getByRole('button', { name: '동작 더 짓기', exact: true })
+      const pickTab = page.getByRole('button', { name: '동작 더 만들기', exact: true })
       await pickTab.click()
       await picker.getByRole('option', { name: /팔 든 걷기/ }).click()
       await picker.getByLabel('만들 동작 이름', { exact: true }).fill('검토 넘긴 걷기')
       await writeFile(refuse, '')
-      await button('이 캐릭터에 짓기').click()
+      await button('이 캐릭터에 만들기').click()
       job = picker.locator('.pick-job', { hasText: '검토 넘긴 걷기' })
       await expect(job.locator('.pick-stop')).toContainText('자세 검토가 짓기를 거절했습니다.', { timeout: 120_000 })
       await job.getByRole('button', { name: '기준 방향 · 멈춤' }).click()
@@ -569,18 +570,17 @@ FAKE_PLAN='${pose}' exec node "${fake}" "$@"
       const motionStatus = page.getByRole('region', { name: '동작 상태' })
       const building = await pauseIpc(app, MOTIONS_IPC.buildPastReview, { before: true })
       try {
-        await motionStatus.getByRole('button', { name: '그래도 짓기', exact: true }).click()
+        await motionStatus.getByRole('button', { name: '그래도 만들기', exact: true }).click()
         await building.wait()
-        await expect(motionStatus).toContainText(/자세 그림 짓는 중.*[1-9]\d*초/)
+        await expect(motionStatus.getByRole('timer')).toHaveText(/[1-9]\d*초/)
         await expect(page.getByText('실행 없음', { exact: true })).toHaveCount(0)
       } finally {
         await building.resume()
       }
-      await expect(page.getByRole('region', { name: '동작 상태' })).toContainText('빈 컷과 남은 방향을 이어서 짓습니다.', { timeout: 60_000 })
-      await expect(page.getByRole('list', { name: '자세 검토를 넘긴 기록' })).toBeVisible()
+      await expect(page.getByRole('list', { name: '자세 검토를 넘긴 기록' })).toBeVisible({ timeout: 60_000 })
       await pickTab.click()
-      await expect(job).toContainText('모든 방향 지음', { timeout: 180_000 })
-      await expect(job.getByRole('button', { name: /·/ })).toHaveText(['기준 방향 · 지음', '오른쪽 위 · 지음'])
+      await expect(job).toContainText('모든 방향 완료', { timeout: 180_000 })
+      await expect(job.getByRole('button', { name: /·/ })).toHaveText(['기준 방향 · 만들기 완료', '오른쪽 위 · 만들기 완료'])
     } finally {
       await app.close()
     }
@@ -632,8 +632,8 @@ test('W75 옛 기준 동작을 다시 지을 때 하는 일과 전체 시간이 
       const next = page.locator('.todo-next')
       const phase = next.locator('.todo-rebuild-progress > span').first()
       const timer = next.getByRole('timer')
-      const stop = next.getByRole('button', { name: '짓기 취소' })
-      await expect(next).toContainText('「기어가기」 다시 짓는 중')
+      const stop = next.getByRole('button', { name: '만들기 취소' })
+      await expect(stop).toBeEnabled()
       await expect(phase).toHaveText('자세 검토 중(Codex)')
       await expect(timer).toHaveText(/^전체 7분 \d+초$/)
       const first = await timer.innerText()
@@ -779,7 +779,7 @@ exit 1
         const picker = page.getByRole('region', { name: '기본 동작으로 만들기' })
         await picker.getByRole('option', { name: /사람형 걷기/ }).click()
         await picker.getByLabel('만들 동작 이름', { exact: true }).fill('새 걷기')
-        await picker.getByRole('button', { name: '이 캐릭터에 짓기' }).click()
+        await picker.getByRole('button', { name: '이 캐릭터에 만들기' }).click()
         const job = picker.locator('.pick-job').filter({ has: page.locator('strong', { hasText: /^새 걷기$/ }) })
         if (check === '받기 멈춤') {
           await expect(job.locator('.pick-stop')).toContainText('결과를 비교', { timeout: 120_000 })
@@ -807,11 +807,11 @@ exit 1
           await expect(result).toHaveCount(0)
           expect(documentHash((await built.readDraft()).document)).toBe(documentHash(before.document))
 
-          await tabs.getByRole('button', { name: '동작 더 짓기' }).click()
-          await job.getByRole('button', { name: '이어서 짓기' }).click()
+          await tabs.getByRole('button', { name: '동작 더 만들기' }).click()
+          await job.getByRole('button', { name: '이어서 만들기' }).click()
           await expect(job.locator('.pick-stop')).toContainText('결과를 비교', { timeout: 120_000 })
           await tabs.getByRole('button', { name: /^새 걷기(?: |$)/ }).first().click()
-          await result.getByRole('button', { name: '받아들이기' }).click()
+          await result.getByRole('button', { name: '받기', exact: true }).click()
           await expect(result).toHaveCount(0)
           const accepted = (await built.readDraft()).document
           const cels = Object.values(drawnLayer(accepted)?.cels ?? {})
@@ -824,10 +824,10 @@ exit 1
         }
         await expect(job.getByRole('button', { name: /기준 방향 · 컷 그리는 중/ })).toBeVisible({ timeout: 120_000 })
         await expect(job.locator('.pick-stop')).toContainText('컷 그리기 멈춤', { timeout: 120_000 })
-        await expect(job.getByRole('button', { name: '기준 방향 · 자세 그림만 지음' })).toBeVisible()
-        await expect(job).toContainText('오른쪽 위 · 짓기 전')
-        await job.getByRole('button', { name: '이어서 짓기' }).click()
-        await expect(job).toContainText('모든 방향 지음', { timeout: 180_000 })
+        await expect(job.getByRole('button', { name: '기준 방향 · 자세 그림만 만듦' })).toBeVisible()
+        await expect(job).toContainText('오른쪽 위 · 만들기 전')
+        await job.getByRole('button', { name: '이어서 만들기' }).click()
+        await expect(job).toContainText('모든 방향 완료', { timeout: 180_000 })
 
         await tabs.getByRole('button', { name: /^새 걷기(?: |$)/ }).first().click()
         const directions = tabs.getByRole('group', { name: '방향' })
@@ -835,7 +835,7 @@ exit 1
         const upperRight = directions.getByRole('button', { name: /^오른쪽 위/ })
         await upperRight.click()
         await expect(upperRight).toHaveAttribute('aria-current', 'page')
-        const buildMore = tabs.getByRole('button', { name: '동작 더 짓기' })
+        const buildMore = tabs.getByRole('button', { name: '동작 더 만들기' })
         await buildMore.click()
         await expect(buildMore).toHaveAttribute('aria-expanded', 'true')
         await buildMore.click()
@@ -858,8 +858,8 @@ exit 1
       await expect(page.locator('#motion-confirm-why')).toContainText(/안 그[린림렸]/)
       await method.getByRole('button', { name: /남은 컷 모두 다시 그리기/ }).click()
       await method.getByRole('button', { name: /^보내기 · [1-9]/ }).click()
-      const result = page.locator('section.motion-card').filter({ has: page.getByRole('heading', { name: '실행 결과', exact: true }) })
-      const accept = result.getByRole('button', { name: '받아들이기' })
+      const result = page.locator('section.motion-card').filter({ has: page.getByRole('heading', { name: '동작 결과', exact: true }) })
+      const accept = result.getByRole('button', { name: '받기', exact: true })
       await expect(accept).toBeEnabled({ timeout: 120_000 })
       // W74f: where the comparison and its buttons sit in the card, and the size of the picture compared.
       const compared = async () => {
@@ -882,11 +882,11 @@ exit 1
       await expect(result).toHaveCount(0, { timeout: 20_000 })
       await expect(method).toContainText('아직 안 그림 0컷')
       const reopen = async (): Promise<void> => {
-        await tabs.getByRole('button', { name: '동작 더 짓기' }).click()
+        await tabs.getByRole('button', { name: '동작 더 만들기' }).click()
         await tabs.getByRole('button', { name: /^옛 걷기(?: |$)/ }).first().click()
       }
       const preview = page.getByRole('region', { name: '동작 미리보기' })
-      const retry = method.getByRole('button', { name: '이어서 짓기', exact: true })
+      const retry = method.getByRole('button', { name: '이어서 만들기', exact: true })
       const remaining = method.getByRole('button', { name: /남은 컷 모두 다시 그리기/ })
       const drawAll = async (count: number): Promise<void> => {
         await method.getByRole('button', { name: '모든 컷 다시 그리기', exact: true }).click()
@@ -946,8 +946,7 @@ exit 1
         await reopen()
         const update = page.getByRole('group', { name: '내 동작의 새 판' })
         await update.getByRole('button', { name: '새 판 받기', exact: true }).click()
-        await expect(update.getByRole('radio', { name: '지금 자세 유지' })).toBeChecked()
-        await expect(update).toContainText('새 자세를 받아도 손질한 그림은 그대로 남습니다.')
+        await expect(update.getByRole('radio', { name: '지금 자세 유지' })).toBeChecked({ timeout: 120_000 })
         await update.getByRole('radio', { name: '새 판의 자세 받기' }).check()
         await update.getByRole('button', { name: '고른 대로 새 판 받기' }).click()
         await expect(update).toBeHidden({ timeout: 120_000 })
@@ -964,10 +963,9 @@ exit 1
         await actLibraryDoc(lib, 'motion', legacyMotionId, { type: 'confirm', hash: removed.hash })
         await reopen()
         await update.getByRole('button', { name: '새 판 받기', exact: true }).click()
-        await expect(update).toContainText(`컷 ${editedIndex + 1} · 새 판에서 빠짐`)
         const keep = update.getByRole('radio', { name: '그림 남기기' })
         const remove = update.getByRole('radio', { name: '그림도 함께 지우기' })
-        await expect(keep).toBeChecked()
+        await expect(keep).toBeChecked({ timeout: 120_000 })
         await remove.check()
         await expect(remove).toBeChecked()
         await keep.check()
@@ -1060,8 +1058,7 @@ exit 1
         const blankIssue = checkCard.getByText(`${blankIndex + 1}번: 계획에는 몸이 있지만 지은 그림이 비어 있습니다`, { exact: true })
         await expect(blankIssue).toHaveCount(0)
         await checkCard.getByRole('button', { name: '다시 검사', exact: true }).click()
-        await expect(checkCard).toContainText('다시 검사했습니다.', { timeout: 30_000 })
-        await expect(blankIssue).toHaveCount(1)
+        await expect(blankIssue).toHaveCount(1, { timeout: 30_000 })
         await blankIssue.locator('xpath=ancestor::details[1]').locator('summary').click()
         await expect(blankIssue).toBeVisible()
         expect(await stage.readDraft()).toEqual(beforeCheck)

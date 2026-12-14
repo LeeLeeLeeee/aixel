@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { wordRo } from '../../shared/korean'
 import { bodyPartNames, lookCheckText } from '../../shared/bodyWords'
 import { KIND_JUDGED_STAGES } from '../../shared/kinds'
 import { cleanCellSpans, type OverlapCell, type RunChoice, type RunView } from '../../shared/runs'
@@ -103,8 +102,8 @@ export function useStageChecks({ stage, traits, firstRun, sameAsLatest, runs, ta
   const stale = checksStale(stage)
   // 다시 검사 also on finishing stages (05, 06): their 마무리 검사 row says 「다시 검사 필요」 once the draft changed.
   const recheck = !traits.directions && (stage.def.editable || KIND_JUDGED_STAGES.includes(stage.def.id)) && stage.checks && !firstRun ? {
-    why: checking ? '검사하는 중입니다…' : busy ? '보내는 중입니다…' : !stage.draft ? '검사할 작업본이 없습니다.' : !stale ? '검사 값이 모두 지금 작업본의 것입니다.' : null,
-    note: !checking && checkRun?.state === 'failed' ? `실행 ${checkRun.number} 검사 실패 · ${checkRun.failure?.reason ?? '까닭을 남기지 않았습니다.'}` : null,
+    why: checking ? '검사 중' : busy ? '보내는 중' : !stage.draft ? '작업본 없음' : !stale ? '검사 최신' : null,
+    note: !checking && checkRun?.state === 'failed' ? `검사 실패${checkRun.failure?.reason ? ` · ${checkRun.failure.reason}` : ''}` : null,
     onRun: () => void runCheck()
   } : null
   const runCheck = async (review: RunChoice | null = null, draftHash = stage.draft?.documentHash): Promise<void> => {
@@ -148,7 +147,7 @@ export function useStageChecks({ stage, traits, firstRun, sameAsLatest, runs, ta
   // ── 고른 곳 확대 ──
   const zoom = (() => {
     if (chosenCleanup && cleanupCell) {
-      return { title: `${chosenCleanup.label} (${cleanupCell.x}, ${cleanupCell.y})`, text: `그림에 이 고침이 바꾼 칸 ${chosenCleanup.count}개를 표시합니다.`, cell: cleanupCell }
+      return { title: `${chosenCleanup.label} (${cleanupCell.x}, ${cleanupCell.y})`, text: `바뀐 픽셀 ${chosenCleanup.count}`, cell: cleanupCell }
     }
     if (chosen) {
       const cell = chosen.check.cells[0] ?? chosen.check.areas?.[0] ?? null
@@ -156,20 +155,18 @@ export function useStageChecks({ stage, traits, firstRun, sameAsLatest, runs, ta
       // W66 U13: a check measured on the whole picture (키, 원본 격자) points at no cell; the card says so.
       // W75: a 부위 검토 지적 keeps its part id for 「이 부위만 다시」; the card names the part.
       const said = chosen.check.id.startsWith('look-') ? lookCheckText(chosen.check.text, bodyPartNames(stage.body)) : chosen.check.text
-      const text = cell ? said : `${said} 이 검사는 그림 전체를 잰 값이라 가리킬 칸이 없습니다.`
+      const text = cell ? said : `${said} · 그림 전체`
       return { title: `${chosen.n} ${chosen.check.label}${where}`, text, cell }
     }
     const firstOverlap = overlaps[0]
     if (firstOverlap) {
-      const mine = firstOverlap.mine ?? '투명'
-      const ai = firstOverlap.ai ?? '투명'
       return {
-        title: `겹친 칸 (${firstOverlap.x}, ${firstOverlap.y})`,
-        text: `이 칸은 실행 중에 내가 ${mine}${wordRo(mine)}, AI가 ${ai}${wordRo(ai)} 고쳤습니다. 남길 쪽을 아래 「겹친 칸」에서 고릅니다.`,
+        title: `겹친 픽셀 (${firstOverlap.x}, ${firstOverlap.y})`,
+        text: `내 것 ${firstOverlap.mine ?? '투명'} · AI 것 ${firstOverlap.ai ?? '투명'}`,
         cell: { x: firstOverlap.x, y: firstOverlap.y }
       }
     }
-    return { title: null, text: cleanup.some(({ cells }) => cells.length > 0) ? '정리 규칙을 고르면 바뀐 칸을 크게 봅니다.' : '칸이 있는 검사 줄을 누르면 그 칸을 크게 봅니다.', cell: null }
+    return { title: null, text: '', cell: null }
   })()
   // M20 17: 고른 곳 확대 only where something points at a cell; where it does, it keeps its place so picking moves nothing.
   const zoomable = !!chosen || !!overlaps.length || cleanup.some(({ cells }) => cells.length > 0) ||

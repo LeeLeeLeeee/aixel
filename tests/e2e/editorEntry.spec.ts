@@ -159,7 +159,7 @@ test('R03 · 자세 확인의 부위 단축 단추와 편집기 왕복', async (
       await expect(button('밀어 보기 · 켬')).toBeEnabled()
       await expect.poll(() => checks.allTextContents()).toEqual(beforeChecks)
       await submit.click()
-      await expect(page.getByRole('region', { name: '지금 할 일' })).toContainText('자세 확인 1판을 확정했습니다')
+      await expect(page.getByRole('region', { name: '지금 할 일' })).toContainText('자세 확인 1판 확정')
       await expect(page.locator('.task-card[aria-current="page"]')).toContainText('1판')
       const asset = await openAsset(lib, assetId)
       const joints = await new StageStore<PixelDocument>(asset, JOINTS).readVersion(1)

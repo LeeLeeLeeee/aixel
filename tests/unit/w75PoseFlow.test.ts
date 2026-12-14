@@ -93,10 +93,10 @@ describe('W75real-10 결과를 받은 뒤 다시 검사', () => {
 })
 
 describe('W75real-11 모형 맞추기 결과 받는 길', () => {
-  it('자세 확인의 「결과가 왔습니다」는 결과를 받는 실제 단추를 말한다', () => {
+  it('자세 확인의 「결과 확인」은 결과를 받는 실제 단추를 말한다', () => {
     const c = { latest: null, viewing: null, confirmWhy: null, lockedWhy: null, saveError: null, runWhat: null }
     expect(taskActionWords('result', { ...c, task: 'pose' }).text).toContain('「결과 보기 · 단계 화면」')
-    expect(taskActionWords('result', { ...c, task: 'pixel' }).text).toBe('그림에서 견주어 보고 받거나 버립니다.')
+    expect(taskActionWords('result', { ...c, task: 'pixel' }).text).toBeNull()
   })
 })
 

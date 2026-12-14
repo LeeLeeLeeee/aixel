@@ -15,29 +15,29 @@ export async function renderWithDefaults(target: StageTarget, modelHash: string)
       const { draft, confirmWhy, confirmReason, heldWhy, activeRunId, versions } = opened.stage
       const why = heldWhy ?? confirmWhy ?? confirmReason?.text
       if (why) throw new Error(why)
-      if (activeRunId) throw new Error('이 단계의 실행 결과를 먼저 처리해 주세요.')
-      if (versions.length) throw new Error('이미 확정한 판이 있습니다. 이 단계에서 이어서 작업해 주세요.')
-      if (!draft) throw new Error('확정할 작업본이 없습니다.')
+      if (activeRunId) throw new Error('실행 결과 · 받기 또는 버리기')
+      if (versions.length) throw new Error('확정한 판 있음 · 현재 단계에서 이어서')
+      if (!draft) throw new Error('확정할 작업본 없음')
 
       if (previous) {
         const start = draft.startedFrom
         if (start?.stageId !== previous.stageId || start.version !== previous.version || start.hash !== previous.hash) {
-          throw new Error('작업본이 앞 단계의 다른 판에서 시작했습니다. 쓸 판을 확인해 주세요.')
+          throw new Error('작업본의 시작 판이 다름 · 입력 판 확인')
         }
-        if (draft.documentHash !== previous.hash) throw new Error('고친 작업본이 있습니다. 확인한 뒤 확정해 주세요.')
+        if (draft.documentHash !== previous.hash) throw new Error('고친 작업본 있음 · 확인 후 확정')
       } else {
         const editor = await window.aixelScene.open(step)
         if (!editor.ok) throw new Error(editor.error)
         if (draft.documentHash !== modelHash || editor.value.hash !== modelHash) {
-          throw new Error('화면을 연 뒤 모델이 바뀌었습니다. 작업본을 확인해 주세요.')
+          throw new Error('모델 바뀜 · 작업본 확인')
         }
-        if (editor.value.undoId) throw new Error('고친 모델이 있습니다. 확인한 뒤 확정해 주세요.')
+        if (editor.value.undoId) throw new Error('고친 모델 있음 · 확인 후 확정')
       }
 
       const confirmed = await window.aixelStages.confirmStage(step, draft.documentHash)
       if (!confirmed.ok) throw new Error(confirmed.error)
       const version = confirmed.stage.versions.at(-1)
-      if (!version) throw new Error('방금 확정한 판을 찾지 못했습니다.')
+      if (!version) throw new Error('확정한 판 읽기 실패')
       previous = { assetId: target.assetId, stageId, version: version.version, hash: version.documentHash }
     }
 
@@ -47,16 +47,16 @@ export async function renderWithDefaults(target: StageTarget, modelHash: string)
     if (!opened.ok) throw new Error(opened.error)
     if (opened.stage.heldWhy) throw new Error(opened.stage.heldWhy)
     if (opened.stage.activeRunId || opened.stage.draft || opened.stage.versions.length) {
-      throw new Error('이미 진행 중이거나 만든 렌더가 있습니다. 이 단계에서 이어서 작업해 주세요.')
+      throw new Error('렌더 작업 있음 · 현재 단계에서 이어서')
     }
     const inputs = await window.aixelScene.renderInputs(renderTarget)
     if (!inputs.ok) throw new Error(inputs.error)
     const input = inputs.value.at(-1)
     if (!input || input.version !== previous?.version || input.hash !== previous.hash) {
-      throw new Error('이 단계에서 사용할 조명과 카메라 판을 확인해 주세요.')
+      throw new Error('렌더 입력 판 불일치 · 조명과 카메라 판 확인')
     }
     const take = input.takes.find(({ kind }) => kind === 'still')
-    if (!take) throw new Error('이 조명과 카메라 판에 정지 렌더 계획이 없습니다.')
+    if (!take) throw new Error('정지 계획 없음 · 조명과 카메라에서 추가')
     const payload: SceneRenderTask = {
       scope: 'all', takeId: take.id,
       input: { assetId: target.assetId, stageId: camera, version: input.version, hash: input.hash }
@@ -67,8 +67,8 @@ export async function renderWithDefaults(target: StageTarget, modelHash: string)
       seenDraftHash: null, inputVersion: input.version
     })
     if (!started.ok) throw new Error(started.error)
-    return { stageId, message: started.message ?? '기본값으로 렌더를 요청했습니다. 결과를 보고 확정해 주세요.' }
+    return { stageId, message: started.message ?? '기본값 렌더 요청함 · 결과 확인 후 확정' }
   } catch (error) {
-    return { stageId, message: `기본값 실행을 멈췄습니다. ${error instanceof Error ? error.message : String(error)}` }
+    return { stageId, message: `기본값 진행 멈춤 · ${error instanceof Error ? error.message : String(error)}` }
   }
 }

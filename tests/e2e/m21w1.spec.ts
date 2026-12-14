@@ -60,7 +60,7 @@ test('한 색 여러 장 이펙트를 확정한 뒤 보내면 안내가 뜨고 �
       await expect(issue).toContainText(
         '그림에 쓴 색이 한 가지라 게임이 이 묶음을 받지 않습니다. 색을 하나 더 써서 다시 확정한 뒤 보내 주세요.'
       )
-      await expect(dialog.getByRole('button', { name: '1개 보내기', exact: true })).toBeDisabled()
+      await expect(dialog.getByRole('button', { name: '게임에 보내기', exact: true })).toBeDisabled()
       await dialog.getByRole('button', { name: '취소', exact: true }).click()
       await expect(sent).toContainText('아직 안 보냄')
     } finally {

@@ -9,6 +9,7 @@ import { importScene } from '../../src/core/methods/scene/import'
 import { blankImage, encodePng, setPixel } from '../../src/core/png'
 import { StageStore } from '../../src/core/stage'
 import { SCENE_STAGES, type SceneDocument } from '../../src/shared/scene'
+import { SCENE_IPC } from '../../src/shared/sceneEditor'
 import { openNewAsset } from './newAsset'
 import { toStageScreen } from './stageScreen'
 import { prepareTaskFixture } from './taskFixture'
@@ -69,18 +70,36 @@ test('3D editor edits 01–03 in the pixel editor frame without moving its butto
       // The stage picture of 01 is the off-screen preview: drawn once when missing, then shown without words.
       await expect(page.locator('.pic-area .pic-tag').first()).toHaveText('작업본', { timeout: 20_000 })
       await expect(page.locator('.pic-area .pic-empty')).toHaveCount(0)
-      await button('직접 고치기').click()
+      await expect(page.getByRole('region', { name: '할 일' }).getByRole('button', { name: '3D 모델 편집', exact: true })).toBeVisible()
+      await button('3D 모델 편집').click()
 
       await expect(page.locator('h1')).toHaveText('모델 · 편집기')
       await expect(page.locator('.sc-props h2')).toHaveText('모델 · 모델')
-      await expect(page.locator('.sc-view-note')).toHaveText('끌어서 돌리고 휠로 확대합니다.')
+      const live = page.getByLabel('3D 보기')
+      await expect(live).toBeVisible()
       await expect(page.locator('.sc-view-label')).toHaveText('자유 보기 · 보기만 바뀜')
-      // U6: the imported model is not asked for again; the generator place says it is not used.
+      // U6: the existing GLB and its replacement action are visible.
       await expect(page.getByText('GLB 파일을 가져와 주세요.')).toHaveCount(0)
-      await expect(page.getByText('가져온 GLB 모형을 쓰는 중 · 바꾸려면 「GLB 바꾸기」로 다시 가져옵니다. 모델 생성기는 쓰지 않습니다.')).toBeVisible()
+      await expect(page.getByText('가져온 GLB')).toBeVisible()
       // Until M9-tools answers sceneRender:preview, the stored preview's failure is in words in its fixed place.
       await expect(page.locator('.sc-preview-words')).toContainText('저장 미리보기')
       await expect(page.locator('.sc-png-facts').first()).toContainText('동 · 컷 1/1 · 128×128px')
+
+      const modelDraft = new StageStore<SceneDocument>(asset, SCENE_STAGES.model)
+      const freeDraft = await modelDraft.readDraft()
+      const pngPreview = page.getByLabel('렌더 PNG 미리보기')
+      const fixedRender = await pngPreview.screenshot()
+      const originalView = await live.screenshot()
+      await dragGrip(page, live, 64, -30, undefined, 0.35)
+      await expect.poll(() => live.screenshot()).not.toEqual(originalView)
+      const rotatedView = await live.screenshot()
+      await live.hover()
+      await page.mouse.wheel(0, -120)
+      await expect.poll(() => live.screenshot()).not.toEqual(rotatedView)
+      expect(await pngPreview.screenshot()).toEqual(fixedRender)
+      const afterFreeView = await modelDraft.readDraft()
+      expect(afterFreeView.document).toEqual(freeDraft.document)
+      expect(afterFreeView.history).toEqual(freeDraft.history)
 
       const undoY = await y(page, '되돌리기')
       const commitY = await y(page, '판 확정')
@@ -103,19 +122,33 @@ test('3D editor edits 01–03 in the pixel editor frame without moving its butto
       await button('동 기준').click()
       await button('1배 보기 끔').click()
       await expect(page.locator('.sc-png-facts').first()).toContainText('1배')
+      await page.evaluate(() => {
+        const read = WebGL2RenderingContext.prototype.readPixels
+        WebGL2RenderingContext.prototype.readPixels = function () {
+          WebGL2RenderingContext.prototype.readPixels = read
+          throw new Error('PNG 시험 오류')
+        }
+      })
       await button('바닥선 켬').click()
       await expect(button('바닥선 끔')).toBeVisible()
+      await expect(page.getByText(/PNG 시험 오류/)).toBeVisible()
+      await expect(page.getByText('이전 설정 그림', { exact: true })).toBeVisible()
+      await button('PNG 다시 그리기').click()
+      await expect(page.locator('.sc-png-facts').first()).toContainText('128×128px')
       await still()
       await expect(button('재생 끔')).toBeDisabled()
-      await expect(page.locator('.sc-footer-why')).toHaveText('정지 계획은 컷이 하나입니다.')
+      await expect(page.locator('.sc-footer-why')).toHaveText('정지 · 1컷')
 
       // One drag is one edit, with a live preview and an Escape path.
-      const modelDraft = new StageStore<SceneDocument>(asset, SCENE_STAGES.model)
       const model = (await modelDraft.readDraft()).document.model
       const scale = button('모델 배율 모서리')
+      expect((await scale.boundingBox())?.height).toBe(36)
+      await expect(page.getByText('파란 선 바닥선 · 주황 십자 기준점')).toBeVisible()
+      await expect(button('렌더 카메라')).toHaveAttribute('aria-pressed', 'true')
       await dragGrip(page, scale, 16, 12, async () => {
         await expect(page.locator('.sc-status')).toContainText('모델 미리 보는 중')
-        await expect(page.locator('.ed-state')).toHaveText('고치던 값을 저장하거나 Esc로 되돌려 주세요.')
+        await expect(button('판 확정')).toBeDisabled()
+        await expect(page.locator('.ed-state')).toHaveText('저장 또는 Esc 먼저')
         expect((await modelDraft.readDraft()).document.model.scale).toBe(model.scale)
       })
       await expect.poll(async () => (await modelDraft.readDraft()).history.done.length).toBe(1)
@@ -142,7 +175,7 @@ test('3D editor edits 01–03 in the pixel editor frame without moving its butto
       await expect(page.locator('.ed-state')).not.toHaveText(/읽는 중/)
       if (shots) await page.screenshot({ path: join(shots, 'scene-editor-01-1280.png') })
 
-      await expect(page.locator('.ed-state')).toHaveText('확정한 판 없음 · 지금 작업본을 확정할 수 있습니다')
+      await expect(page.locator('.ed-state')).toHaveText('확정한 판 없음 · 확정 가능')
       await button('판 확정').click()
       await expect(page.locator('.ed-state')).toHaveText('이미 확정한 판입니다.')
 
@@ -151,20 +184,20 @@ test('3D editor edits 01–03 in the pixel editor frame without moving its butto
       await page.getByRole('button', { name: /재질/ }).first().click()
       await button('직접 고치기').click()
       await expect(page.locator('.sc-props h2')).toHaveText('재질 · 재질')
-      await expect(page.locator('.sc-view-note')).toHaveText('끌어서 돌리고 휠로 확대합니다.')
-      await expect(page.getByText(/고른 재질: .* · 가져온 값 그대로/)).toBeVisible()
+      await expect(page.getByLabel('3D 보기')).toBeVisible()
+      await expect(page.getByText(/고른 재질 · .* · 가져온 값 그대로/)).toBeVisible()
       await expect(button('가져온 값으로')).toBeDisabled()
-      await expect(page.getByText('덮어쓴 값이 없습니다.')).toBeVisible()
+      await expect(page.getByText('덮어쓴 값 없음')).toBeVisible()
       // Kenney's material is unlit: roughness and metalness say why they are off; colour still works.
-      await expect(page.getByText('무조명 재질이라 거칠기와 금속성이 그림에 영향을 주지 않습니다.')).toBeVisible()
+      await expect(page.getByText('무조명 · 거칠기·금속성 영향 없음')).toBeVisible()
       await expect(page.getByRole('group', { name: '거칠기', exact: true }).getByRole('button', { name: '매끈하게' })).toBeDisabled()
       if (shots) await page.screenshot({ path: join(shots, 'scene-editor-02-1280.png') })
       await page.getByLabel('기본색', { exact: true }).fill('#c86432')
       await page.getByLabel('기본색', { exact: true }).blur()
-      await expect(page.getByText(/고른 재질: .* · 덮어쓴 값/)).toBeVisible()
+      await expect(page.getByText(/고른 재질 · .* · 덮어쓴 값/)).toBeVisible()
       await expect(button('가져온 값으로')).toBeEnabled()
       await button('가져온 값으로').click()
-      await expect(page.getByText(/고른 재질: .* · 가져온 값 그대로/)).toBeVisible()
+      await expect(page.getByText(/고른 재질 · .* · 가져온 값 그대로/)).toBeVisible()
       await expect(page.locator('.ed-state')).not.toHaveText(/읽는 중/)
       await button('판 확정').click()
       await expect(page.locator('.ed-state')).toHaveText('이미 확정한 판입니다.')
@@ -172,7 +205,7 @@ test('3D editor edits 01–03 in the pixel editor frame without moving its butto
       await button('단계 화면으로').click()
       await page.getByRole('button', { name: /조명과 카메라/ }).first().click()
       await button('직접 고치기').click()
-      await expect(page.locator('.sc-view-note')).toHaveText('끌어서 돌리고 휠로 확대합니다.')
+      await expect(page.getByLabel('3D 보기')).toBeVisible()
       const undo03 = await y(page, '되돌리기')
       const commit03 = await y(page, '판 확정')
       const checks03 = (await page.getByRole('heading', { name: '검사' }).boundingBox())!.y
@@ -255,9 +288,9 @@ test('3D editor edits 01–03 in the pixel editor frame without moving its butto
       await expect.poll(async () => (await cameraDraft.readDraft()).document.renderSettings).toEqual(cameraStart.renderSettings)
       await button('외곽선 끔').click()
       await expect(button('외곽선 켬')).toBeVisible()
-      await expect(page.locator('.sc-history-why')).toHaveText('다시 할 편집이 없습니다.')
+      await expect(page.locator('.sc-history-why')).toHaveText('다시 할 편집 없음')
       await button('컷 계획').click()
-      await expect(page.locator('.sc-line').filter({ hasText: /정지 계획은 렌더에 필요해 지울 수 없습니다|동작 클립이 없는 모델입니다/ })).toBeVisible()
+      await expect(page.locator('.sc-line').filter({ hasText: /렌더에 정지 계획 1개 필요/ })).toBeVisible()
       expect(await page.locator('.ed-side').evaluate((el) => el.scrollHeight <= el.clientHeight)).toBe(true)
       await expect(page.locator('.ed-state')).not.toHaveText(/읽는 중/)
       if (shots) await page.screenshot({ path: join(shots, 'scene-editor-1280.png') })
@@ -272,6 +305,18 @@ test('3D editor edits 01–03 in the pixel editor frame without moving its butto
       const changed = (await cameraDraft.readDraft()).document.takes.find(({ id }) => id === take.id)!
       expect(changed.frames[1].durationMs).toBeGreaterThan(take.frames[1].durationMs)
       expect(changed.frames.filter((_, i) => i !== 1)).toEqual(take.frames.filter((_, i) => i !== 1))
+      await expect(page.getByText(`클립을 바꾸면 컷 4개의 찍는 시각을 다시 계산하고 재생 시간을 첫 컷의 ${changed.frames[0].durationMs}ms로 맞춥니다.`)).toBeVisible()
+      const clip = page.getByLabel('클립', { exact: true })
+      const priorClip = await clip.inputValue()
+      const another = await clip.locator('option').evaluateAll((options, previous) =>
+        options.map((option) => (option as HTMLOptionElement).value).find((value) => value !== previous), priorClip)
+      if (!another) throw new Error('바꿔 볼 동작 클립이 없습니다')
+      await clip.selectOption(another)
+      const readMotion = async () => (await cameraDraft.readDraft()).document.takes.find(({ id }) => id === take.id)!
+      await expect.poll(async () => (await readMotion()).frames.map((frame) => frame.durationMs))
+        .toEqual(Array(4).fill(changed.frames[0].durationMs))
+      await button('되돌리기').click()
+      await expect.poll(readMotion).toEqual(changed)
       await page.getByRole('group', { name: '컷 수' }).getByRole('button', { name: '6' }).click()
       await expect.poll(async () => (await cameraDraft.readDraft()).document.takes.find(({ id }) => id === take.id)?.frames.length).toBe(6)
       if (shots) await page.screenshot({ path: join(shots, 'scene-editor-motion-1280.png') })
@@ -288,6 +333,107 @@ test('3D editor edits 01–03 in the pixel editor frame without moving its butto
     }
   } finally {
     await rm(temp, { recursive: true, force: true })
+  }
+})
+
+test('32px PNG에서 각 여백과 기준점 손잡이를 독립적으로 잡는다', async () => {
+  registerBuiltinMethods()
+  const fixture = await prepareTaskFixture('작은 PNG 시험')
+  try {
+    const asset = await importScene(fixture.library, { file: join(FIXTURES, 'Kenney-character-a.glb'), name: '작은 캐릭터' })
+    const { document: model } = await new StageStore<SceneDocument>(asset, SCENE_STAGES.model).readDraft()
+    const camera = new StageStore<SceneDocument>(asset, SCENE_STAGES.camera)
+    const margin = { top: 4, right: 4, bottom: 4, left: 4 }
+    const anchor = { x: 16, y: 16 }
+    await camera.createDraft({ ...model, renderSettings: {
+      ...model.renderSettings, canvas: { width: 32, height: 32 }, margin, anchor
+    } }, 'human')
+
+    const app = await electron.launch(fixture.launch)
+    try {
+      const page = await app.firstWindow()
+      await page.setViewportSize({ width: 1280, height: 800 })
+      const button = (name: string) => page.getByRole('button', { name, exact: true })
+      await button('작은 캐릭터').click()
+      await toStageScreen(page, '조명과 카메라')
+      await button('직접 고치기').click()
+      await button('캔버스').click()
+      await button('1배 보기 끔').click()
+      await expect(page.locator('.sc-png-facts').first()).toContainText('32×32px · 1배')
+
+      for (const label of ['위 여백', '오른쪽 여백', '아래 여백', '왼쪽 여백', 'PNG 바닥 기준점']) {
+        const grip = button(label)
+        await expect(grip).toBeEnabled()
+        expect(await grip.evaluate((element) => {
+          const { left, right, top, bottom, width, height } = element.getBoundingClientRect()
+          return width === 36 && height === 36 && [left + 4, right - 4].every((x) =>
+            [top + 4, bottom - 4].every((y) => element.contains(document.elementFromPoint(x, y))))
+        })).toBe(true)
+      }
+      for (const [label, side, dx, dy] of [
+        ['위 여백', 'top', 0, 6], ['오른쪽 여백', 'right', -6, 0],
+        ['아래 여백', 'bottom', 0, -6], ['왼쪽 여백', 'left', 6, 0]
+      ] as const) {
+        await dragGrip(page, button(label), dx, dy)
+        await expect.poll(async () => (await camera.readDraft()).document.renderSettings.margin[side]).toBe(10)
+      }
+      expect((await camera.readDraft()).document.renderSettings.anchor).toEqual(anchor)
+    } finally {
+      await app.close()
+    }
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+test('256px PNG의 기준점 손잡이를 끌면 놓은 좌표가 저장된다', async () => {
+  registerBuiltinMethods()
+  const fixture = await prepareTaskFixture('PNG 기준점 시험')
+  try {
+    const asset = await importScene(fixture.library, { file: join(FIXTURES, 'Kenney-character-a.glb'), name: '기준점 캐릭터' })
+    const { document: model } = await new StageStore<SceneDocument>(asset, SCENE_STAGES.model).readDraft()
+    const camera = new StageStore<SceneDocument>(asset, SCENE_STAGES.camera)
+    await camera.createDraft({ ...model, renderSettings: {
+      ...model.renderSettings, canvas: { width: 256, height: 256 }, anchor: { x: 128, y: 240 },
+      margin: { top: 127, right: 127, bottom: 127, left: 127 }
+    } }, 'human')
+
+    const app = await electron.launch(fixture.launch)
+    try {
+      const page = await app.firstWindow()
+      await page.setViewportSize({ width: 1280, height: 800 })
+      const button = (name: string) => page.getByRole('button', { name, exact: true })
+      await button('기준점 캐릭터').click()
+      await toStageScreen(page, '조명과 카메라')
+      await button('직접 고치기').click()
+      await button('캔버스').click()
+      await button('1배 보기 끔').click()
+      await expect(page.locator('.sc-png-facts').first()).toContainText('256×256px · 1배')
+      await expect(page.locator('.sc-checks').getByRole('button', { name: /저장 미리보기 · 동 1번째 컷:.*여백을 침범합니다/ })).toBeVisible()
+      const grip = button('PNG 바닥 기준점')
+      const canvas = await page.getByLabel('렌더 PNG 미리보기').boundingBox()
+      const box = await grip.boundingBox()
+      if (!canvas || !box) throw new Error('PNG 기준점 손잡이를 찾을 수 없습니다.')
+      const x = box.x + box.width / 2
+      const y = box.y + box.height / 2
+      expect(x - canvas.x).toBeCloseTo(128)
+      expect(y - canvas.y).toBeCloseTo(240)
+      await button('아래 여백').click({ trial: true })
+
+      await page.mouse.move(x, y)
+      await page.mouse.down()
+      await page.mouse.move(canvas.x + 145, canvas.y + 207, { steps: 4 })
+      await page.mouse.up()
+      await expect.poll(async () => (await camera.readDraft()).document.renderSettings.anchor).toEqual({ x: 145, y: 207 })
+      await button('단계 화면으로').click()
+      await button('직접 고치기').click()
+      await button('캔버스').click()
+      await expect(page.getByText('바닥 기준점 · 145, 207px')).toBeVisible()
+    } finally {
+      await app.close()
+    }
+  } finally {
+    await fixture.dispose()
   }
 })
 
@@ -395,8 +541,8 @@ test('W74 X02 · 실제 3D 렌더의 검사·재생 컷과 이전 판에서 새 
       await page.getByLabel('범위').selectOption('all')
       await page.getByLabel('까닭').fill('렌더 컷 시험')
       await button('렌더 실행').click()
-      await expect(button('받아들이기')).toBeEnabled({ timeout: 60_000 })
-      await button('받아들이기').click()
+      await expect(button('받기')).toBeEnabled({ timeout: 60_000 })
+      await button('받기').click()
       await expect(tag).toContainText('작업본 ·')
     }
     const showCut = async (stage: typeof SCENE_STAGES.render | typeof SCENE_STAGES.motion, direction: string, frame: number) => {
@@ -408,6 +554,12 @@ test('W74 X02 · 실제 3D 렌더의 검사·재생 컷과 이전 판에서 새 
       await expect.poll(() => image.evaluate((element: HTMLImageElement) => element.naturalWidth)).toBe(document.render?.pictureSet.canvas.width)
     }
 
+    const expectConfirmed = async (stageId: string, version: number) => {
+      await expect(page.locator('.stage-title .hint')).toHaveText(`${version}판 확정`)
+      const store = new StageStore<SceneDocument>(asset, stageId)
+      expect((await store.readDraft()).document).toEqual((await store.readVersion(version)).document)
+    }
+
     await test.step('정지 렌더에서 검사 지적이 가리키는 방향과 컷 열기', async () => {
       await button('블록 캐릭터').click()
       await toStageScreen(page, '렌더')
@@ -417,37 +569,67 @@ test('W74 X02 · 실제 3D 렌더의 검사·재생 컷과 이전 판에서 새 
       await page.locator('.check-row').first().click()
       const check = page.locator('.zoom-text')
       await expect(check).toContainText('투명 여백')
-      const cut = /^(e|s|n|w) (\d+)번째 컷/.exec(await check.textContent() ?? '')
+      const cut = /^(동|남|북|서) (\d+)번째 컷/.exec(await check.textContent() ?? '')
       if (!cut) throw new Error('검사 지적이 가리키는 렌더 컷이 없습니다')
-      await expect(tag).toContainText(` ${cut[1]} · 컷 ${cut[2]}/1`)
+      const directions: Record<string, string> = { 동: 'e', 남: 's', 북: 'n', 서: 'w' }
+      await expect(tag).toContainText(`${cut[1]} · 컷 ${cut[2]}/1`)
       await expect(player.locator('.pic-mark').first()).toBeVisible()
-      await showCut(SCENE_STAGES.render, cut[1], Number(cut[2]))
+      await showCut(SCENE_STAGES.render, directions[cut[1]], Number(cut[2]))
     })
     await test.step('동작 렌더의 방향·컷을 바꾸고 재생해도 조작 위치 유지', async () => {
       await toStageScreen(page, '동작')
       await render(2, 'walk')
-      await expect(tag).toContainText('동 e · 컷 1/3 · 120ms')
+      await expect(tag).toContainText('동 · 컷 1/3 · 120ms')
       const origin = await position()
       for (const [name, direction] of [['남', 's'], ['북', 'n'], ['서', 'w']]) {
         await button(name).click()
-        await expect(tag).toContainText(`${name} ${direction} · 컷 1/3`)
+        await expect(tag).toContainText(`${name} · 컷 1/3`)
         await showCut(SCENE_STAGES.motion, direction, 1)
         expect(await position()).toEqual(origin)
       }
       await button('다음 컷').click()
-      await expect(tag).toContainText('서 w · 컷 2/3 · 120ms · 클립 150ms')
+      await expect(tag).toContainText('서 · 컷 2/3 · 120ms · 클립 150ms')
       await showCut(SCENE_STAGES.motion, 'w', 2)
       await button('재생 끔').click()
-      await expect(tag).toContainText('서 w · 컷 1/3', { timeout: 3_000 })
+      await expect(tag).toContainText('서 · 컷 1/3', { timeout: 3_000 })
       await button('재생 켬').click()
       await expect(button('재생 끔')).toBeVisible()
       expect(await position()).toEqual(origin)
     })
     await test.step('두 동작 판을 나란히 볼 때 각 재생 단추가 자기 줄 안에 놓임', async () => {
       await page.getByRole('region', { name: '할 일' }).locator('.todo-next .btn-primary').click()
-      await expect(page.getByText('1판 확정 · 작업본이 확정 판과 같습니다')).toBeVisible()
+      await expectConfirmed(SCENE_STAGES.motion, 1)
+      const plan = page.getByLabel('계획')
+      const existingPlan = await plan.locator('option[value="walk"]').textContent()
+      await plan.selectOption('walk-slow')
+      await page.getByLabel('범위').selectOption('cuts')
+      await page.getByLabel('까닭').fill('컷 한 장만 다시')
+      await expect(page.getByText(`작업본 계획 「${existingPlan}」 선택 · 전체 렌더를 받으면 기존 12컷을 바꿈`)).toBeVisible()
+      await expect(button('고른 컷 다시 렌더')).toBeDisabled()
+      await plan.selectOption('walk')
+      await expect(button('고른 컷 다시 렌더')).toBeEnabled()
+
       await render(2, 'walk-slow')
+      await app!.evaluate(({ ipcMain }, channel) => {
+        const handlers = (ipcMain as unknown as {
+          _invokeHandlers: Map<string, (event: unknown, target: unknown, version: number | null) => unknown>
+        })._invokeHandlers
+        const original = handlers.get(channel)!
+        handlers.set(channel, (event, target, version) => {
+          if (version !== 1) return original(event, target, version)
+          handlers.set(channel, original)
+          return { ok: false, error: '비교 파일을 읽을 수 없습니다' }
+        })
+      }, SCENE_IPC.renderSet)
       await page.locator('button.ver-card').filter({ has: page.getByText('1판', { exact: true }) }).click()
+      await button('겹쳐 보기').click()
+      await expect(page.getByText('비교 렌더 읽기 실패 · 비교 파일을 읽을 수 없습니다')).toBeVisible()
+      await expect(page.getByText('앞 그림에 이 컷 없음')).toHaveCount(0)
+      await button('비교 렌더 다시 읽기').click()
+      await expect(page.locator('.scene-compare-overlay .pic-overlay')).toBeVisible()
+      await expect(page.getByText(/비교 렌더 읽기 실패/)).toHaveCount(0)
+      await page.getByRole('group', { name: '비교 방식' }).locator('summary').click()
+      await button('나란히').click()
       const bars = page.locator('.scene-compare .scene-player-bar')
       await expect(bars).toHaveCount(2)
       await expect(bars.locator('.scene-player-dir')).toHaveCount(8)
@@ -469,26 +651,27 @@ test('W74 X02 · 실제 3D 렌더의 검사·재생 컷과 이전 판에서 새 
       await render(2)
       await page.getByLabel('범위').selectOption('cuts')
       await page.getByLabel('입력 판').selectOption({ label: '조명과 카메라 1판' })
-      await expect(page.locator('.card .why-slot').filter({ hasText: '같은 판에서만' })).toBeVisible()
+      await expect(page.getByText('작업본의 조명과 카메라 2판 선택 또는 전체 렌더', { exact: true })).toBeVisible()
+      await expect(button('고른 컷 다시 렌더')).toBeDisabled()
       await page.getByLabel('입력 판').selectOption({ label: '조명과 카메라 2판' })
       await page.locator('.scene-render-cut select').first().selectOption('s')
       await page.getByLabel('까닭').fill('남쪽 컷만 다시')
       await button('고른 컷 다시 렌더').click()
-      await expect(button('받아들이기')).toBeEnabled({ timeout: 60_000 })
-      await button('받아들이기').click()
+      await expect(button('받기')).toBeEnabled({ timeout: 60_000 })
+      await button('받기').click()
       const confirm = page.getByRole('region', { name: '할 일' }).locator('.todo-next .btn-primary')
       await confirm.click()
-      await expect(page.getByText('1판 확정 · 작업본이 확정 판과 같습니다')).toBeVisible()
+      await expectConfirmed(SCENE_STAGES.render, 1)
       await render(2, 'still-again')
       await confirm.click()
-      await expect(page.getByText('2판 확정 · 작업본이 확정 판과 같습니다')).toBeVisible()
+      await expectConfirmed(SCENE_STAGES.render, 2)
 
       await page.locator('button.ver-card').filter({ has: page.getByText('1판', { exact: true }) }).click()
       const players = page.locator('.scene-compare .scene-player')
       await expect(players).toHaveCount(2)
       const previous = players.first()
       await previous.getByRole('button', { name: '서', exact: true }).click()
-      await expect(previous.locator('.pic-tag')).toContainText('서 w · 컷 1/1')
+      await expect(previous.locator('.pic-tag')).toContainText('서 · 컷 1/1')
       const { document } = await new StageStore<SceneDocument>(asset, SCENE_STAGES.render).readVersion(1)
       const picture = document.render?.pictureSet.directions.find((row) => row.id === 'w')?.frames[0]
       if (!picture) throw new Error('렌더 1판에 서쪽 컷이 없습니다')

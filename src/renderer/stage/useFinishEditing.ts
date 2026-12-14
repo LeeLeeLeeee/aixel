@@ -33,7 +33,7 @@ export function useFinishEditing({ stage, target, size, busy, setBusy, onSaved }
     setPicking(null)
   }, [finishKey])
 
-  const finishWhy = !stage.draft ? '작업본이 생긴 뒤 고칠 수 있습니다.' : busy ? '처리하는 중입니다…' : null
+  const finishWhy = !stage.draft ? '작업본 없음' : busy ? '처리 중' : null
   // Saved or undone values are checked again at once (the stage screen's `onSaved`), as an accepted run is (흠 8).
   const save = (job: (hash: string) => Promise<StageResult>): void => {
     const hash = stage.draft?.documentHash
@@ -54,7 +54,7 @@ export function useFinishEditing({ stage, target, size, busy, setBusy, onSaved }
       boxStart.current = null
       setPicking(field)
     },
-    undoWhy: finishWhy ?? (stage.kindPanel?.lastFinishEdit ? null : '되돌릴 저장이 없습니다.'),
+    undoWhy: finishWhy ?? (stage.kindPanel?.lastFinishEdit ? null : '되돌릴 저장 없음'),
     onUndo: () => save((hash) => window.aixelStages.undoFinish(target, hash))
   }
 

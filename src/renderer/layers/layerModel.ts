@@ -10,7 +10,16 @@ import { LAYERED_LIMITS } from '../../shared/layered/validate'
 import type { LayeredDoc, LoopLayer, LoopLayerKind, ScrollBody } from '../../shared/layered/types'
 import type { Rgba } from '../../shared/layered/sample'
 
-export const KIND_LABELS: Readonly<Record<LoopLayerKind, string>> = { still: '정지', frames: '프레임', scroll: '흐르는 그림', values: '값' }
+export const KIND_LABELS: Readonly<Record<LoopLayerKind, string>> = { still: '정지', scroll: '흐르는 그림', frames: '컷 그림', values: '값' }
+
+const STORED_FRAME_LABEL = '프레임'
+
+export function layerDisplayName(name: string, kind: LoopLayerKind): string {
+  if (kind !== 'frames') return name
+  if (name === STORED_FRAME_LABEL) return KIND_LABELS.frames
+  if (name === `새 ${STORED_FRAME_LABEL}`) return `새 ${KIND_LABELS.frames}`
+  return name
+}
 
 export interface Edit {
   doc: LayeredDoc
@@ -19,7 +28,7 @@ export interface Edit {
 
 const ms = (value: number): string => `${Math.round(value)}ms`
 
-/** The kind chip: 「값 · 더하기」, 「프레임」. */
+/** The kind chip: 「값 · 더하기」, 「컷 그림」. */
 export function kindChip(layer: LoopLayer): string {
   return `${KIND_LABELS[layer.body.kind]}${layer.blend === 'add' ? ' · 더하기' : ''}`
 }
@@ -133,8 +142,8 @@ export function renameLayer(doc: LayeredDoc, id: string, name: string): Edit {
 
 /** Why a layer cannot be removed, or null. The base and the last layer stay. */
 export function removeWhy(doc: LayeredDoc, id: string): string | null {
-  if (doc.layers.find((layer) => layer.id === id)?.base) return '바탕 레이어는 지울 수 없습니다.'
-  if (doc.layers.length <= 1) return '레이어가 하나뿐이라 지울 수 없습니다.'
+  if (doc.layers.find((layer) => layer.id === id)?.base) return '바탕 레이어 고정'
+  if (doc.layers.length <= 1) return '마지막 레이어 유지'
   return null
 }
 
@@ -149,13 +158,14 @@ export function removeLayer(doc: LayeredDoc, id: string): Edit {
 export function addLayer(doc: LayeredDoc, kind: LoopLayerKind, palette: readonly string[] = []): Edit {
   const { width, height } = doc.canvas
   const id = freeId(doc, { still: 'still', frames: 'frames', scroll: 'scroll', values: 'values' }[kind])
-  const common = { id, name: `새 ${KIND_LABELS[kind]}`, blend: 'normal' as const, x: 0, y: 0, phaseMs: 0, speed: 1, prompt: '' }
+  const storedLabel = kind === 'frames' ? STORED_FRAME_LABEL : KIND_LABELS[kind]
+  const common = { id, name: `새 ${storedLabel}`, blend: 'normal' as const, x: 0, y: 0, phaseMs: 0, speed: 1, prompt: '' }
   const layer: LoopLayer = kind === 'still' ? { ...common, body: { kind, image: null, width, height } }
     : kind === 'frames' ? { ...common, body: { kind, width, height, cuts: [] } }
       : kind === 'scroll' ? { ...common, body: { kind, width, height, pattern: null, patternWidth: Math.min(16, Math.max(2, width)), patternHeight: 32, mask: null, direction: 'down', pxPerSec: 24 } }
         : { ...common, x: Math.round(width / 2), y: Math.round(height / 2), body: { kind, everyMs: 200, variants: 4, seed: 1, layers: [newEffectLayer('v1', TEMPLATES.dust)] } }
   const [added] = snapLayeredColors({ ...doc, layers: [layer] }, palette).layers
-  return { doc: { ...doc, layers: [added, ...doc.layers] }, reason: `${KIND_LABELS[kind]} 레이어 더하기` }
+  return { doc: { ...doc, layers: [added, ...doc.layers] }, reason: `${storedLabel} 레이어 더하기` }
 }
 
 /** Changes shared fields (blend, x, y, phase, speed) of one layer. */
@@ -185,8 +195,8 @@ export function arrowStep(key: string, shift: boolean): { dx: number; dy: number
 
 /** Why the picked layer cannot be moved on the stage (바탕, 숨김), or null. */
 export function unmovableWhy(layer: LoopLayer, solo: string | null): string | null {
-  if (layer.base) return '바탕은 옮기지 않습니다'
-  if (solo ? solo !== layer.id : layer.hidden) return '무대에 안 보이는 레이어라 옮기지 않습니다'
+  if (layer.base) return '바탕 고정'
+  if (solo ? solo !== layer.id : layer.hidden) return '미리 보기에서 숨김'
   return null
 }
 
@@ -252,5 +262,5 @@ export function farOutside(layer: LoopLayer, placed: { x: number; y: number; ima
   const worst = Math.max(up, left, down, right)
   if (worst <= 0) return null
   const side = worst === up ? '위로' : worst === down ? '아래로' : worst === left ? '왼쪽으로' : '오른쪽으로'
-  return `${layer.name} 레이어가 판 ${side} ${worst}칸 나갑니다. 그대로 굽고 소품 그림만 판 크기로 자릅니다.`
+  return `「${layer.name}」 · 캔버스 ${side} ${worst}픽셀 벗어남 · 첫 컷만 캔버스 크기로 자름`
 }

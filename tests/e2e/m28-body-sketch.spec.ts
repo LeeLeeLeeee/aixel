@@ -91,7 +91,7 @@ test('L12 몸 그림 후보를 읽고 폭을 고친 몸 틀로 캐릭터의 모�
       await form.getByLabel('몸 설명').fill(request)
       await expect(button('2장')).toHaveAttribute('aria-pressed', 'true')
       await shot('4-2-request')
-      await button('Codex로 그리기').click()
+      await button('몸 그림 요청').click()
 
       const choices = page.getByRole('region', { name: '몸 그림 후보' })
       await expect(choices.getByRole('heading')).toHaveText(label + ' · 그림 후보')
@@ -153,7 +153,7 @@ test('L12 몸 그림 후보를 읽고 폭을 고친 몸 틀로 캐릭터의 모�
       await test.step('둘째 후보의 뼈와 원본을 그대로 열고 폭을 바꾼다', async () => {
         await pick(1, 2).check()
         await button('이 그림으로 몸 틀 초안').click()
-        await expect(page.locator('.bp-sketch-bar')).toContainText('그림에서 지은 초안 · 후보 2')
+        await expect(page.locator('.bp-sketch-bar')).toContainText('후보 2')
         const secondPlan = (await listBodyPlans(lib)).items.find((item) => !item.builtIn && item.id !== firstPlan.id)!
         const before = await openBodyPlan(lib, secondPlan.id)
         expect(before.fromSketch?.candidateId).toMatch(/-2$/)
@@ -188,7 +188,7 @@ test('L12 몸 그림 후보를 읽고 폭을 고친 몸 틀로 캐릭터의 모�
       const planId = firstPlan.id
       const before = await openBodyPlan(lib, planId)
       expect(before.draft.parts.some((part) => part.id === 'head')).toBe(true)
-      await expect(page.locator('.bp-sketch-bar')).toContainText('그림에서 지은 초안 · 후보 1')
+      await expect(page.locator('.bp-sketch-bar')).toContainText('후보 1')
       const parts = page.getByRole('navigation', { name: '부위 나무' })
       const structure = page.locator('.bp-structure')
       await expect(structure).not.toHaveAttribute('open', '')

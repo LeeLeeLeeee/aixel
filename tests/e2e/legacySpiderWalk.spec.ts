@@ -80,7 +80,7 @@ test('M12 거미 걷기는 관절과 부위 갱신 뒤 같은 컷으로 새 기�
       const picker = page.getByRole('region', { name: '기본 동작으로 만들기' })
       const guide = /자세 확인에서 모형을 다시 맞춰 관절과 부위를 다시 준비하고 확정/
       const poseButton = { name: '자세 확인 열기', exact: true }
-      const build = picker.getByRole('button', { name: '이 캐릭터에 짓기' })
+      const build = picker.getByRole('button', { name: '이 캐릭터에 만들기' })
       await expect(picker.getByText(guide)).toBeVisible()
       await expect(picker.getByRole('button', poseButton)).toBeVisible()
       await expect(build).toHaveAccessibleDescription(guide)
@@ -96,7 +96,7 @@ test('M12 거미 걷기는 관절과 부위 갱신 뒤 같은 컷으로 새 기�
       await tab().click()
       const status = page.getByRole('region', { name: '동작 상태' })
       await expect(status.getByText(guide)).toBeVisible()
-      await expect(page.getByRole('button', { name: '계획 승인하고 컷 만들기' })).toHaveAccessibleDescription(guide)
+      await expect(page.getByRole('button', { name: '동작 만들기', exact: true })).toHaveAccessibleDescription(guide)
       await status.getByRole('button', poseButton).click()
       await toStageScreen(page, RIG_STAGE_LABELS[JOINTS])
       await expect(page.getByRole('tab', { name: '모형으로 다시 채우기', exact: true })).toBeVisible()
@@ -104,7 +104,7 @@ test('M12 거미 걷기는 관절과 부위 갱신 뒤 같은 컷으로 새 기�
 
       await run(joints, true)
       await openMotions(true)
-      await expect(picker).toContainText('자세 확인의 관절이 바뀌었습니다.')
+      await expect(picker).toContainText('관절 바뀜 · 부위 다시 만들기')
       await picker.getByRole('button', poseButton).click()
       await toStageScreen(page, RIG_STAGE_LABELS[PARTS])
       await run(parts, true)
@@ -129,7 +129,7 @@ test('M12 거미 걷기는 관절과 부위 갱신 뒤 같은 컷으로 새 기�
       expect(updated.source).not.toEqual(oldSettings.source)
       expect(updated.model?.cutIds).toEqual(oldSettings.model?.cutIds)
       expect(updated.plan.rows.map(({ durationMs }) => durationMs)).toEqual(oldSettings.plan.rows.map(({ durationMs }) => durationMs))
-      await expect(page.getByRole('button', { name: '계획 승인하고 컷 만들기' })).toBeEnabled()
+      await expect(page.getByRole('button', { name: '동작 만들기', exact: true })).toBeEnabled()
     } finally {
       await app.close()
     }

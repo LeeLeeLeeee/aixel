@@ -175,7 +175,9 @@ describe('M37d 레이어 시트 굽기', () => {
     const mist = layer('mist', { kind: 'values', everyMs: 100, variants: 1, seed: 23, layers: [{ ...orb, hidden: true }] }, { name: '물안개' })
     const { lib, assetId } = await confirmedProp(foam, mist)
     const preview = await inspectLayeredProp(lib, assetId, 1, null)
-    expect(preview).toMatchObject({ issues: [], rows: [{ id: 'base' }], emptyLayers: ['물안개', '아래 거품'] })
+    expect(preview).toMatchObject({
+      issues: [], rows: [{ id: 'base' }], emptyLayers: [{ name: '물안개', kind: 'values' }, { name: '아래 거품', kind: 'frames' }]
+    })
   })
 
   it('정사각에 가까운 배치가 넘치면 맞는 열 수를 쓰고 어떤 배치도 안 맞으면 막습니다', () => {

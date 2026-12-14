@@ -13,7 +13,7 @@ const styleLabel = (style: EffectStyle | 'stroke'): string => style === 'stroke'
 const who = (s: StartShape): string => s.builtin ? '기본' : '내가 만듦'
 
 function source(s: StartShape): string {
-  if (s.builtin) return '앱이 준 시작 모양 · 이름 바꾸기와 지우기는 꺼져 있습니다. 복제해서 고칩니다'
+  if (s.builtin) return '복제해서 편집'
   if (s.from) return `${s.from.name}${s.from.version ? ` ${s.from.version}판` : ' 작업본'}에서 저장`
   return s.copiedFrom ? `${s.copiedFrom}에서 복제` : '내가 만듦'
 }
@@ -58,22 +58,25 @@ export function StartShapesScreen({ root, onBack }: { root: string; onBack: () =
 
   return (
     <div className="app">
-      <TopBar crumbs={[{ label: '라이브러리', onClick: onBack }, { label: '시작 모양' }]} root={root}>
-        <span className="hint">값으로 만드는 이펙트의 시작점</span>
-      </TopBar>
+      <TopBar crumbs={[{ label: '라이브러리', onClick: onBack }, { label: '시작 모양' }]} root={root} />
       <main className="start-shapes-main">
         <section className="card start-shapes-list" aria-label="시작 모양 목록">
           <div className="value-candidate-row">
             <h2 style={{ flex: 1 }}>시작 모양</h2>
             <span className="hint">{list ? `기본 ${list.filter((s) => s.builtin).length} · 내가 만듦 ${list.filter((s) => !s.builtin).length}` : ''}</span>
           </div>
-          <p className="hint">「새 이펙트 → 값으로 만들기」에 이 순서대로 나옵니다.</p>
-          {list === null ? <p className="hint">{error ?? '읽는 중입니다…'}</p> : null}
+          {list === null ? <p className="hint">{error ?? '시작 모양 읽는 중'}</p> : null}
+          {list?.length === 0 ? (
+            <div className="value-candidate-row">
+              <span className="hint">시작 모양 없음</span>
+              <button type="button" className="btn" onClick={onBack}>라이브러리에서 값 이펙트 고르기</button>
+            </div>
+          ) : null}
           {(list ?? []).map((s, i) => (
             <button key={s.id} type="button" className="start-shape-row" aria-pressed={picked === s.id} onClick={() => setPicked(s.id)}>
               <EffectThumb effect={effects.get(s.id) ?? null} width={48} height={40} label={s.name} paused />
               <span className="name"><strong>{i + 1} {s.name}</strong>{picked === s.id ? ' ← 고름' : ''}<br />
-                <span className="hint">층 {s.layers.length}개{s.layers.length > 1 || (s.layers[0] ? styleLabel(s.layers[0].style) : '') !== s.name ? ` · ${s.layers.map((l) => styleLabel(l.style)).join(' · ')}` : ''}</span></span>
+                <span className="hint">레이어 {s.layers.length}개{s.layers.length > 1 || (s.layers[0] ? styleLabel(s.layers[0].style) : '') !== s.name ? ` · ${s.layers.map((l) => styleLabel(l.style)).join(' · ')}` : ''}</span></span>
               <span className={`chip ${s.builtin ? 'chip-wait' : 'chip-mine'}`}>{who(s)}</span>
             </button>
           ))}
@@ -87,8 +90,8 @@ export function StartShapesScreen({ root, onBack }: { root: string; onBack: () =
                 <label className="hint">이름
                   <input className="input" aria-label="시작 모양 이름" disabled={!shape || shape.builtin} value={name} onChange={(e) => setName(e.target.value)} />
                 </label>
-                <span className="hint">{shape ? `${who(shape)} · ${source(shape)}` : '줄을 고르면 이름 바꾸기, 위로, 아래로, 복제, 지우기를 합니다'}</span>
-                <strong>{shape ? `층 ${shape.layers.length}개 · ${shape.layers.map((l) => styleLabel(l.style)).join(', ')}` : ''}</strong>
+                <span className="hint">{shape ? `${who(shape)} · ${source(shape)}` : '고른 모양 없음'}</span>
+                <strong>{shape ? `레이어 ${shape.layers.length}개 · ${shape.layers.map((l) => styleLabel(l.style)).join(', ')}` : ''}</strong>
               </div>
             </div>
             <div className="effect-phase-actions">
@@ -99,12 +102,11 @@ export function StartShapesScreen({ root, onBack }: { root: string; onBack: () =
               <button type="button" className="btn" disabled={busy || !shape} onClick={() => shape && void duplicate(shape.id)}>복제</button>
               <button type="button" className="btn" disabled={busy || !shape || shape.builtin} onClick={() => shape && void act(window.aixelStartShapes.remove(root, shape.id))}>지우기</button>
             </div>
-            <p className="hint" role="status">{error ?? (shape?.builtin ? '기본은 지우지 못합니다. 복제하면 「내가 만듦」으로 바로 아래에 들어갑니다.' : '')}</p>
+            <p className="hint" role="status">{error ?? (shape?.builtin ? '기본 모양은 지울 수 없음' : '')}</p>
           </section>
           <section className="card" aria-label="시작 모양으로 저장">
             <h2>시작 모양으로 저장</h2>
-            <p>값 편집기 위쪽 줄의 [시작 모양으로 저장]을 누르면 지금 이펙트의 층, 값, 곡선, 색이 목록 맨 아래에 「내가 만듦」으로 들어갑니다. 숨긴 층은 빼고 저장합니다.</p>
-            <p className="hint">저장한 뒤 원래 이펙트를 고쳐도 시작 모양은 그대로입니다. 게임에는 보내지 않습니다.</p>
+            <p className="hint">원본과 따로 저장 · 게임에 보내지 않음</p>
           </section>
         </div>
       </main>

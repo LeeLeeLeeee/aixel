@@ -46,24 +46,29 @@ test('paint editor saves and undoes each gesture, compares versions and previews
   const shots = process.env.AIXEL_E2E_SHOTS
   try {
     const lib = await createLibrary(join(temp, 'lib'), '2D 그림 시험')
-    const { asset } = await createKindAsset({
-      root: lib.root, name: '호박빛 등불', request: '반투명 주황 유리와 황동 테두리가 있는 소품',
-      gameId: null, method: 'paint', settings: { kind: 'prop', prop: {
-        footprint: { cols: 1, rows: 1 }, tileSize: 16, heightAllowance: 0, view: 'side',
-        shadow: false, light: { color: 'warm', range: 'small' }, exitFrame: false
-      } }
-    })
-    const target = (stageId: PaintStageId) => ({ root: lib.root, assetId: asset.meta.assetId, stageId })
-    const store = (stageId: PaintStageId) => new StageStore<PaintDocument>(asset, stageId)
-    const doc = await paintDocumentFromPng(lantern(), asset.blobs, '등불과 빛')
-    await store('01-design').createDraft(doc, 'human')
-    await store('01-design').commitVersion('human')
-    const refine = await openStage(target('02-refine'))
-    await confirmStage(target('02-refine'), refine.draft!.documentHash)
-    const refined = await store('02-refine').readVersion(1)
-    const input = { assetId: asset.meta.assetId, stageId: '02-refine', version: 1, hash: refined.documentHash }
-    await store('03-remove-background').createDraft(doc, 'human', { inputs: [input], startedFrom: input })
-    await store('03-remove-background').commitVersion('human')
+    const prepareProp = async (name: string, heightAllowance: number, view: 'side' | 'top-down') => {
+      const { asset } = await createKindAsset({
+        root: lib.root, name, request: '반투명 주황 유리와 황동 테두리가 있는 소품',
+        gameId: null, method: 'paint', settings: { kind: 'prop', prop: {
+          footprint: { cols: 1, rows: 1 }, tileSize: 16, heightAllowance, view,
+          shadow: false, light: { color: 'warm', range: 'small' }, exitFrame: false
+        } }
+      })
+      const target = (stageId: PaintStageId) => ({ root: lib.root, assetId: asset.meta.assetId, stageId })
+      const store = (stageId: PaintStageId) => new StageStore<PaintDocument>(asset, stageId)
+      const doc = await paintDocumentFromPng(lantern(), asset.blobs, '등불과 빛')
+      await store('01-design').createDraft(doc, 'human')
+      await store('01-design').commitVersion('human')
+      const refine = await openStage(target('02-refine'))
+      await confirmStage(target('02-refine'), refine.draft!.documentHash)
+      const refined = await store('02-refine').readVersion(1)
+      const input = { assetId: asset.meta.assetId, stageId: '02-refine', version: 1, hash: refined.documentHash }
+      await store('03-remove-background').createDraft(doc, 'human', { inputs: [input], startedFrom: input })
+      await store('03-remove-background').commitVersion('human')
+      return { asset, store }
+    }
+    const { asset, store } = await prepareProp('호박빛 등불', 0, 'side')
+    await prepareProp('키 큰 등불', 5, 'top-down')
     // A pixel asset in the same library, opened at the end for a side-by-side screenshot of the two editors.
     const sample = blankImage(24, 16)
     for (let i = 4; i < 12; i++) setPixel(sample, i, 8, '#14121a')
@@ -230,8 +235,28 @@ test('paint editor saves and undoes each gesture, compares versions and previews
 
       await page.setViewportSize({ width: 1280, height: 800 })
       await button('단계 화면으로').click()
+      await page.locator('button.strip-box[title="배경 지우기"]').click()
+      const erase = button('지울 곳')
+      const keep = button('남길 곳')
+      await expect(erase.locator('.stage-picked')).toBeVisible()
+      const keepBounds = await keep.boundingBox()
+      await keep.click()
+      await expect(keep.locator('.stage-picked')).toBeVisible()
+      await expect(erase.locator('.stage-picked')).toBeHidden()
+      expect(await keep.boundingBox()).toEqual(keepBounds)
+      await page.getByRole('img', { name: '지울 곳과 남길 곳을 표시할 입력 그림' }).click()
+      await expect(page.locator('.paint-mask [data-mark="keep"]')).toHaveCount(1)
+      await expect(page.locator('.paint-mask [data-mark="erase"]')).toHaveCount(0)
+
       await page.getByRole('button', { name: /크기 맞춤/ }).click()
       await expect(page.getByRole('group', { name: '출력 캔버스에서 그림과 기준점 미리보기' })).toBeVisible()
+      const fitGroup = page.getByRole('group', { name: '배치에서 고칠 항목' })
+      const fitBoxes = () => fitGroup.getByRole('button').evaluateAll((buttons) => buttons.map((entry) => {
+        const { offsetLeft, offsetTop, offsetWidth, offsetHeight } = entry as HTMLButtonElement
+        return { offsetLeft, offsetTop, offsetWidth, offsetHeight }
+      }))
+      await expect(button('그림').locator('.stage-picked')).toBeVisible()
+      expect(await button('배치 그림 크기').boundingBox()).toMatchObject({ width: 36, height: 36 })
       const readout = page.locator('.paint-fit-readout')
       const imageBefore = await readout.innerText()
       const imageX = Number(imageBefore.match(/그림 · (-?\d+),/)?.[1])
@@ -244,8 +269,13 @@ test('paint editor saves and undoes each gesture, compares versions and previews
       await button('배치 되돌리기').click()
       await expect(readout).toHaveText(imageBefore)
 
+      const fitBefore = await fitBoxes()
       await button('기준점').click()
+      await expect(button('기준점').locator('.stage-picked')).toBeVisible()
+      await expect(button('그림').locator('.stage-picked')).toBeHidden()
+      expect(await fitBoxes()).toEqual(fitBefore)
       const marker = button('기준점 끌기')
+      await marker.scrollIntoViewIfNeeded()
       const position = await marker.getAttribute('style')
       const [, x, y] = (await readout.innerText()).match(/기준점 · (\d+), (\d+)px/) ?? []
       const beforeAnchor = Number(x)
@@ -253,6 +283,7 @@ test('paint editor saves and undoes each gesture, compares versions and previews
       const bounds = await marker.boundingBox()
       const previewBounds = await page.locator('.paint-fit-preview').boundingBox()
       if (!bounds || !previewBounds) throw new Error('기준점 미리보기가 없습니다.')
+      expect(bounds).toMatchObject({ width: 36, height: 36 })
       await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2)
       await page.mouse.down()
       await page.mouse.move(bounds.x + bounds.width / 2 - previewBounds.width / 16, bounds.y + bounds.height / 2, { steps: 3 })
@@ -260,20 +291,49 @@ test('paint editor saves and undoes each gesture, compares versions and previews
       await expect(readout).toHaveText('기준점 · ' + (beforeAnchor - 1) + ', ' + anchorY + 'px')
       await expect(marker).not.toHaveAttribute('style', position!)
 
-      await button('광원').click()
-      await expect(button('광원 끌기')).toBeEnabled()
-      await button('충돌 영역').click()
+      await button('빛 자리').click()
+      await expect(button('빛 자리 끌기')).toBeEnabled()
+      expect(await button('빛 자리 끌기').boundingBox()).toMatchObject({ width: 36, height: 36 })
+      await button('부딪히는 영역').click()
+      expect(await button('부딪히는 영역 오른쪽 가장자리').boundingBox()).toMatchObject({ width: 36, height: 36 })
       const collision = await readout.innerText()
-      await button('충돌 영역 오른쪽 가장자리').press('ArrowLeft')
+      await button('부딪히는 영역 오른쪽 가장자리').press('ArrowLeft')
       await expect(readout).not.toHaveText(collision)
       await button('배치 되돌리기').click()
       await expect(readout).toHaveText(collision)
       if (shots) await page.screenshot({ path: join(shots, 'paint-layout-1280.png') })
       await page.locator('.card').filter({ has: page.getByRole('heading', { name: '스크립트 실행' }) }).getByRole('button', { name: '실행', exact: true }).click()
-      await expect(button('받아들이기')).toBeEnabled({ timeout: 60_000 })
-      await button('받아들이기').click()
+      await expect(button('받기')).toBeEnabled({ timeout: 60_000 })
+      await button('받기').click()
       await expect(page.locator('.strip-box', { hasText: '크기 맞춤' })).toContainText('작업본')
       expect((await store('04-fit').readDraft()).document.layout).toMatchObject({ kind: 'prop', anchor: [beforeAnchor - 1, anchorY] })
+      await page.getByRole('button', { name: '라이브러리' }).first().click()
+      await button('키 큰 등불').click()
+      await page.locator('.strip-box[title="크기 맞춤"]').click()
+      await button('부딪히는 영역').click()
+      await button('부딪히는 영역 옮기기').scrollIntoViewIfNeeded()
+      const narrowCollision = await readout.innerText()
+      for (const grip of ['옮기기', '왼쪽 가장자리', '오른쪽 가장자리', '위 가장자리', '아래 가장자리']) {
+        const handle = button('부딪히는 영역 ' + grip)
+        const box = await handle.boundingBox()
+        expect(box).toMatchObject({ width: 36, height: 36 })
+        expect(await handle.evaluate((element) => {
+          const { left, top, right, bottom } = element.getBoundingClientRect()
+          return [left + 4, right - 4].every((x) => [top + 4, bottom - 4].every((y) =>
+            element.contains(document.elementFromPoint(x, y))))
+        })).toBe(true)
+      }
+      const rightGrip = button('부딪히는 영역 오른쪽 가장자리')
+      await rightGrip.scrollIntoViewIfNeeded()
+      const rightBounds = await rightGrip.boundingBox()
+      if (!rightBounds) throw new Error('오른쪽 가장자리를 잡을 수 없습니다.')
+      await page.mouse.move(rightBounds.x + 18, rightBounds.y + 18)
+      await page.mouse.down()
+      await page.mouse.move(rightBounds.x + 10, rightBounds.y + 18, { steps: 3 })
+      await page.mouse.up()
+      await expect(readout).not.toHaveText(narrowCollision)
+      await button('배치 되돌리기').click()
+      await expect(readout).toHaveText(narrowCollision)
       if (shots) {
         await page.getByRole('button', { name: '라이브러리' }).first().click()
         await button('픽셀 생쥐').click()

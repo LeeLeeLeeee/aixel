@@ -6,6 +6,7 @@ const SettingsContext = createContext<{
   error: string | null
   settingsOpen: boolean
   setSettingsOpen: (open: boolean) => void
+  reloadSettings: () => void
   saveSettings: (settings: StageSettings) => Promise<StageSettingsView>
 } | null>(null)
 
@@ -13,10 +14,17 @@ export function StageSettingsProvider({ children }: { children: ReactNode }): Re
   const [settings, setSettings] = useState<StageSettingsView | null>(null)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [readCount, setReadCount] = useState(0)
 
   useEffect(() => {
-    void window.aixelStageSetup.getSettings().then(setSettings, () => setError('실행 설정을 읽지 못했습니다.'))
-  }, [])
+    let live = true
+    setError(null)
+    void window.aixelStageSetup.getSettings().then(
+      (view) => live && setSettings(view),
+      () => live && setError('실행 설정 읽기 실패')
+    )
+    return () => { live = false }
+  }, [readCount])
 
   const saveSettings = async (next: StageSettings): Promise<StageSettingsView> => {
     const saved = await window.aixelStageSetup.setSettings(next)
@@ -24,7 +32,7 @@ export function StageSettingsProvider({ children }: { children: ReactNode }): Re
     return saved
   }
 
-  return <SettingsContext.Provider value={{ settings, error, saveSettings, settingsOpen, setSettingsOpen }}>{children}</SettingsContext.Provider>
+  return <SettingsContext.Provider value={{ settings, error, saveSettings, settingsOpen, setSettingsOpen, reloadSettings: () => setReadCount((n) => n + 1) }}>{children}</SettingsContext.Provider>
 }
 
 export function useStageSettings() {

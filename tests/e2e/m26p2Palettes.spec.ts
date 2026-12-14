@@ -27,7 +27,7 @@ test('palette card and editor: v2 after a color edit, same version on a rename, 
 
     await page.getByRole('tab', { name: '팔레트', exact: true }).click()
     const card = page.getByRole('region', { name: '팔레트', exact: true })
-    await expect(card).toContainText('아직 팔레트가 없습니다')
+    await expect(card.locator('.pal-row')).toHaveCount(0)
     await card.getByLabel('새 팔레트 이름').fill('숲')
     await card.getByRole('button', { name: '만들기' }).click()
 
@@ -53,20 +53,19 @@ test('palette card and editor: v2 after a color edit, same version on a rename, 
 
     // Saving the changed colors shows who is told, then the second press saves v2.
     const save = page.locator('button.pal-save')
-    await expect(save).toHaveText('저장 → 2판')
+    await expect(save).toHaveText('2판 저장')
     await save.click()
     const note = page.locator('.pal-note')
-    await expect(note).toContainText(/1판 → 2판, 바뀐 색 \d+개, 이 팔레트를 쓰는 에셋 0개에 알림이 뜹니다/)
+    await expect(note).toContainText(/1판 → 2판 · 바뀐 색 \d+개 · 에셋 0개에 알림 · 그림 그대로/)
     if (shots) await page.screenshot({ path: join(shots, '2-editor-preview.png') })
     await save.click()
-    await expect(note).toContainText('2판으로 저장했습니다')
     await expect(page.locator('.sub')).toContainText('2판 · 3색')
 
     // A new name alone saves under 「저장」 and keeps v2.
     await page.getByLabel('팔레트 이름').fill('숲 팔레트')
     await expect(save).toHaveText('저장')
     await save.click()
-    await expect(note).toContainText('판은 2판 그대로')
+    await expect(page.locator('.sub')).toContainText('2판 · 3색')
     await expect(page.locator('h1:visible')).toHaveText('숲 팔레트')
 
     // The card shows the new name and v2.
@@ -87,8 +86,8 @@ test('palette card and editor: v2 after a color edit, same version on a rename, 
     await card.getByRole('button', { name: '숲 팔레트' }).click()
     await expect(page.getByRole('region', { name: '이 팔레트를 쓰는 에셋' })).toContainText('기사')
     await page.getByRole('button', { name: '팔레트 지우기' }).click()
-    await expect(note).toContainText('지울 수 없습니다')
-    await expect(note).toContainText('에셋: 기사 2판')
+    await expect(note).toContainText('기사 2판')
+    await expect(page.getByRole('button', { name: '모든 판 지우기' })).toHaveCount(0)
     if (shots) await page.screenshot({ path: join(shots, '3-editor-delete-refused.png') })
     await app.close()
   } finally {

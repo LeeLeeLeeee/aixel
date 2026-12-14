@@ -13,13 +13,15 @@
 /* The PNG box keeps one size whatever the canvas size, the cut, playback or 1배 보기: nothing around it moves. */
 .sc-png { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 16px; border-left: 1px solid #262626; overflow: hidden; }
 .sc-png-box {
-  flex: none; display: grid; place-items: center; overflow: hidden;
+  flex: none; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); place-items: center; overflow: hidden;
   background: conic-gradient(#2a2d34 25%, #343842 0 50%, #2a2d34 0 75%, #343842 0) 0 0 / 16px 16px;
   box-shadow: 0 0 0 1px #404040;
 }
 .sc-png-canvas { display: block; image-rendering: pixelated; max-width: none; }
 .sc-png-label { margin: 0; font-size: 12px; font-weight: 600; }
 .sc-png-facts { margin: 0; width: 100%; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-height: 1.4em; }
+.sc-png-problem { margin: 0; width: 100%; max-height: 3.5em; overflow: auto; overflow-wrap: anywhere; text-align: center; }
+.sc-clip-warning { margin: 0; }
 .sc-footer { display: flex; align-items: center; gap: 8px; padding-inline: 12px; border-top: 1px solid #262626; font-size: 12px; overflow: hidden; white-space: nowrap; }
 .sc-footer-label { color: #8f8f8f; font-size: 11px; }
 .sc-footer-label:not(:first-child) { margin-left: 8px; }
@@ -83,6 +85,9 @@
 .scene-compare { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
 .scene-compare-overlay { grid-template-columns: minmax(0, 1fr); }
 .scene-compare-overlay > .scene-player:first-child { display: none; }
+.scene-overlay-status { display: flex; flex: none; align-items: center; gap: 8px; min-height: 36px; }
+.scene-overlay-status .hint { overflow-wrap: anywhere; }
+.scene-overlay-status .btn { flex: none; min-height: 36px; }
 .scene-render-cut { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 6px; }
 .scene-render-cut-why { min-block-size: 1lh; }
 

@@ -7,6 +7,8 @@ import type { CellPoint, FrameSheet, RedoRequest, StageDef, StageView, UpstreamC
 import { josa, wordJosa, wordRo } from '../../shared/korean'
 import { WEAPON_POSES, WEAPON_POSE_LABELS } from '../../shared/kinds'
 import { DIRECTION_WORDS } from '../../shared/rig'
+import { bodyPartNames } from '../../shared/bodyWords'
+import { partLabel } from '../../shared/partNames'
 import { isMotionStage } from '../../shared/motions'
 import { SCENE_STAGES } from '../../shared/scene'
 import { MANNEQUIN_STAGE } from '../../shared/mannequin'
@@ -24,7 +26,7 @@ export const CHIP_WORDS: Record<ChipTone, string> = {
   mine: '내 차례',
   work: '작업 중',
   wait: '실행 기다림',
-  changed: '앞 단계가 바뀜',
+  changed: '앞 판 바뀜',
   blocked: '막힘'
 }
 
@@ -129,7 +131,7 @@ export function stageTodo(stage: StageView, run: RunView | null, labels: Map<str
   if (stage.state === 'upstream-changed' && stage.upstream[0]) {
     const change = stage.upstream[0]
     const input = labels.get(change.stageId) ?? change.stageId
-    return `${input}에 새 ${change.latest.version}판 · ${label}에 어느 판을 쓸지 정하세요`
+    return `앞 판 바뀜 · ${input} ${change.used.version}판 → ${change.latest.version}판`
   }
   if (run?.state === 'queued') return run.ahead ? `실행 순서 기다림 · 앞에 ${run.ahead}개` : '실행 순서 기다림'
   if (run?.state === 'running') {
@@ -140,14 +142,14 @@ export function stageTodo(stage: StageView, run: RunView | null, labels: Map<str
     const reason = run.failure?.reason ?? run.cancelReason
     return reason ? `멈춤 · ${reason}` : '멈춤'
   }
-  if (run?.state === 'done' && run.decision === 'waiting') return `실행 ${run.number} 결과를 받아들이거나 버리세요`
+  if (run?.state === 'done' && run.decision === 'waiting') return `실행 ${run.number} 결과 확인`
   if (stage.state === 'review' && stage.kindPanel?.firstRun) return `${label}${wordJosa(label, '을', '를')} 실행하세요`
   if (stage.state === 'review' && stage.blocked > 0) return stage.confirmWhy ?? `막는 검사 ${stage.blocked}개를 고쳐 주세요`
   if (stage.state === 'review' && stage.design && stage.design.candidates.length > 0) {
-    return stage.design.pickedId ? '고른 시안을 확인하고 확정하세요' : `시안 ${stage.design.candidates.length}장 중 하나를 고르세요`
+    return stage.design.pickedId ? '고른 시안 확정' : '시안 선택 필요'
   }
-  if (stage.state === 'review') return `${label} 결과를 확인하고 확정하세요`
-  if (stage.state === 'working') return '작업 중입니다'
+  if (stage.state === 'review') return `${label} 결과 확인`
+  if (stage.state === 'working') return '작업 중'
   if (stage.state === 'empty') return stage.redoWhy ?? (stage.def.candidates ? '시안을 요청하세요' : `${label}${wordJosa(label, '을', '를')} 실행하세요`)
   return '할 일 없음'
 }
@@ -368,7 +370,12 @@ export function scopeText(stage: StageView, task: RunTask, inputText: string | n
     if (task.kind === 'stage') {
       if (stage.def.candidates) return `시안 ${task.design?.count ?? 1}장 · 요청 글에서`
       if (task.rig?.job === 'redraw-part') return '가려진 칸 다시 받기'
-      if (task.rig) return `${task.rig.parts.join(', ')} · ${task.rig.job === 'draw-hidden' ? '가려진 곳 그리기' : task.rig.job === 'draw-short' ? '꺾여서 다시 그릴 부위 그리기' : '검토 지적 고치기'}`
+      if (task.rig) {
+        const names = bodyPartNames(stage.body)
+        const parts = task.rig.parts.map((id) => partLabel(id, names)).join(', ')
+        const job = task.rig.job === 'draw-hidden' ? '가려진 칸 그리기' : task.rig.job === 'draw-short' ? '꺾여서 다시 그릴 부위 그리기' : '검토 지적 고치기'
+        return `${parts} · ${job}`
+      }
       const finish = finishTarget(stage, true)
       if (finish) return `${finish} · 지금 작업본(${inputText ?? '앞 단계 확정 판'}에서 시작)`
       return `그림 전체 · ${inputText ?? '앞 단계 확정 판'}에서`
@@ -584,36 +591,35 @@ export function taskActionWords(kind: TaskActionKind, c: {
   const name = TASK_NAMES[c.task]
   switch (kind) {
     case 'old-version': return {
-      chip: { text: '옛 판 보는 중', tone: 'wait' }, title: `${name} ${c.viewing}판을 보는 중입니다`,
-      text: '보는 동안에는 고치거나 확정할 수 없습니다. 「작업본으로 돌아가기」는 아무것도 바꾸지 않습니다. 「이 판에서 다시 시작」은 지금 작업본을 기록에 보관하고 이 판을 새 작업본으로 엽니다.'
+      chip: { text: '옛 판 보는 중', tone: 'wait' }, title: `${name} ${c.viewing}판 보는 중`,
+      text: '이 판에서 다시 시작하면 지금 작업본은 기록에 보관'
     }
     case 'queued': return { chip: chip('wait'), title: c.runPhase ?? '실행 대기 중', text: c.runWhat }
     case 'running': return c.runPhase
-      ? { chip: chip('work'), title: c.runPhase, text: `${c.runWhat ? `${c.runWhat}. ` : ''}다른 일로 갔다 와도 실행은 이어집니다.` }
-      : { chip: chip('work'), title: c.runWhat ?? '실행 중', text: '다른 일로 갔다 와도 실행은 이어집니다.' }
+      ? { chip: chip('work'), title: c.runPhase, text: c.runWhat }
+      : { chip: chip('work'), title: c.runWhat ?? '실행 중', text: null }
     case 'clash': return {
-      chip: { text: '확인 필요', tone: 'mine' }, title: '받은 결과가 직접 칠한 칸과 겹칩니다',
-      text: '정하기 전에는 확정할 수 없습니다. 겹친 칸마다 고르거나, 한 번에 받아들이거나 버립니다.'
+      chip: { text: '확인 필요', tone: 'mine' }, title: '겹친 픽셀 선택 필요',
+      text: '확정 전 픽셀마다 고르거나 모두 받기·버리기'
     }
     // W75real-11: 자세 확인 shows no result to take; its 「결과 보기 · 단계 화면」 opens the stage screen that does.
     case 'result': return {
-      chip: { text: '확인 필요', tone: 'mine' }, title: '결과가 왔습니다',
-      text: c.task === 'pose' ? '「결과 보기 · 단계 화면」에서 그림을 견주어 보고 받거나 버립니다.' : '그림에서 견주어 보고 받거나 버립니다.'
+      chip: { text: '확인 필요', tone: 'mine' }, title: '결과 확인',
+      text: c.task === 'pose' ? '「결과 보기 · 단계 화면」에서 받기·버리기' : null
     }
     case 'asking': return { chip: { text: '확인 필요', tone: 'mine' }, title: c.asking ?? '먼저 골라 주세요', text: null }
-    case 'stopped': return { chip: chip('blocked'), title: '실행이 끝나지 못했습니다', text: c.runWhat }
+    case 'stopped': return { chip: chip('blocked'), title: '실행 멈춤', text: c.runWhat }
     case 'save-failed': return {
-      chip: chip('blocked'), title: '확정하지 못했습니다',
-      text: `${c.saveError ?? ''} 작업본은 그대로 있습니다. 다시 확정할 수 있습니다.`.trim()
+      chip: chip('blocked'), title: '확정 실패',
+      text: `${[c.saveError, '작업본 보관됨 · 다시 확정 가능'].filter(Boolean).join(' · ')}`
     }
     case 'upstream': return {
-      chip: { text: '앞의 일 바뀜', tone: 'changed' }, title: '앞의 일이 바뀌었습니다',
-      text: '고친 것을 유지하며 다시 만들지, 처음부터 다시 할지, 이전 판을 그대로 쓸지 고릅니다.'
+      chip: chip('changed'), title: '앞 판 바뀜', text: null
     }
     case 'locked': return { chip: chip('blocked'), title: c.lockedWhy ?? '아직 열 수 없습니다', text: null }
-    case 'blocked': return { chip: chip('blocked'), title: '검사가 확정을 막습니다', text: c.confirmWhy }
-    case 'confirm': return { chip: { text: '할 일', tone: 'mine' }, title: `${name}${wordJosa(name, '을', '를')} 확정할 차례입니다`, text: null }
-    case 'todo': return { chip: { text: '할 일', tone: 'mine' }, title: c.confirmWhy ?? `${name}${wordJosa(name, '을', '를')} 시작합니다`, text: null }
-    case 'done': return { chip: { text: '확정함', tone: 'wait' }, title: `${name} ${c.latest}판을 확정했습니다`, text: '다음 일로 가거나, 고칠 곳이 있으면 다시 고쳐 확정합니다.' }
+    case 'blocked': return { chip: chip('blocked'), title: '확정 전 검사 필요', text: c.confirmWhy }
+    case 'confirm': return { chip: { text: '할 일', tone: 'mine' }, title: `${name} 확정`, text: null }
+    case 'todo': return { chip: { text: '할 일', tone: 'mine' }, title: c.confirmWhy ?? `${name} 시작`, text: null }
+    case 'done': return { chip: { text: '확정함', tone: 'wait' }, title: `${name} ${c.latest}판 확정`, text: null }
   }
 }

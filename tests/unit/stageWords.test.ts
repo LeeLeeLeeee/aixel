@@ -57,7 +57,7 @@ describe('stage words', () => {
     ]
     const status = assetStatus(stages, [])
     expect(status).toMatchObject({ stageLabel: '정리', stageSub: '작업본 · 확정 전', chip: { text: '내 차례' }, openStageId: '03-clean' })
-    expect(status?.text).toBe('정리 결과를 확인하고 확정하세요')
+    expect(status?.text).toBe('정리 결과 확인')
   })
 
   it('M42: a reopened character with 손질 open again opens after its last confirmed stage, not at 04', () => {
@@ -130,7 +130,7 @@ describe('stage words', () => {
   it('chips: blocked, changed, queued, running and a result that waits', () => {
     const touch = view(TOUCH, { state: 'review', draft, blocked: 1 })
     expect(stageChip(touch, null)?.text).toBe('막힘')
-    expect(stageChip({ ...touch, state: 'upstream-changed' }, null)?.text).toBe('앞 단계가 바뀜')
+    expect(stageChip({ ...touch, state: 'upstream-changed' }, null)?.text).toBe('앞 판 바뀜')
     expect(stageChip(touch, run({ state: 'queued', ahead: 1 }))?.text).toBe('실행 기다림')
     expect(stageChip(touch, run())?.text).toBe('작업 중')
     expect(stageChip(touch, run({ state: 'done', decision: 'waiting' }))?.text).toBe('내 차례')

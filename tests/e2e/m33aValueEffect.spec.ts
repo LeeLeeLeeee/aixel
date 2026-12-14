@@ -3,6 +3,7 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createLibrary } from '../../src/core/library'
+import { VALUE_CANDIDATES_IPC } from '../../src/shared/valueCandidates'
 import { openNewAsset } from './newAsset'
 
 test('빈 값 이펙트에 층을 추가하고 값을 저장한 뒤 되돌린다', async () => {
@@ -23,10 +24,10 @@ test('빈 값 이펙트에 층을 추가하고 값을 저장한 뒤 되돌린다
       await page.getByRole('textbox', { name: '이름', exact: true }).fill(name)
       await page.getByRole('button', { name: '빈 편집기', exact: true }).click()
       await expect(page.getByRole('heading', { name, exact: true })).toBeVisible()
-      await expect(page.getByText('아직 층이 없습니다.', { exact: false })).toBeVisible()
+      await expect(page.getByText('레이어 없음', { exact: false })).toBeVisible()
       const save = page.getByRole('button', { name: '판으로 저장' })
       await expect(save).toBeDisabled()
-      await page.getByRole('button', { name: '층 더하기' }).click()
+      await page.getByRole('button', { name: '레이어 추가' }).click()
       const width = page.getByRole('spinbutton', { name: '끝 크기 px' })
       await expect(width).toHaveValue('14')
       await width.fill('22')
@@ -41,8 +42,8 @@ test('빈 값 이펙트에 층을 추가하고 값을 저장한 뒤 되돌린다
       await expect(width).toHaveValue('22')
       await expect(save).toBeDisabled()
 
-      await page.getByRole('combobox', { name: '더할 층' }).selectOption({ label: '경로 선' })
-      await page.getByRole('button', { name: '층 더하기', exact: true }).click()
+      await page.getByRole('combobox', { name: '더할 레이어' }).selectOption({ label: '경로 선' })
+      await page.getByRole('button', { name: '레이어 추가', exact: true }).click()
       await page.getByRole('button', { name: '경로 그리기', exact: true }).click()
       await page.getByRole('button', { name: '이펙트 모양', exact: true }).click()
       await page.getByRole('textbox', { name: '경로 이름' }).fill('충격파 경로')
@@ -62,18 +63,46 @@ test('빈 값 이펙트에 층을 추가하고 값을 저장한 뒤 되돌린다
       await page.getByRole('button', { name: '돌아가기', exact: true }).click()
       await expect(page.getByRole('heading', { name, exact: true })).toBeVisible()
 
-      await page.getByRole('combobox', { name: '더할 층' }).selectOption({ label: '경로 선' })
-      await page.getByRole('button', { name: '층 더하기', exact: true }).click()
+      await page.getByRole('combobox', { name: '더할 레이어' }).selectOption({ label: '경로 선' })
+      await page.getByRole('button', { name: '레이어 추가', exact: true }).click()
       await page.getByRole('combobox', { name: '붙일 경로', exact: true }).selectOption({ label: '충격파 경로' })
       await expect(page.getByRole('combobox', { name: '붙일 경로 판' })).toHaveValue('1')
       await page.getByRole('button', { name: '경로 붙이기', exact: true }).click()
       await expect(page.getByRole('button', { name: '3. 경로 선', exact: true })).toBeVisible()
+      const layers = page.locator('.value-layer')
+      await expect(layers).toHaveCount(3)
+      const controls = async () => {
+        const items = await layers.getByRole('button', { name: /^(보임|복제|지우기)$/ }).all()
+        return Promise.all(items.map((button) => button.boundingBox()))
+      }
+      const secondLayer = layers.nth(1).getByRole('button', { name: /^2\. 경로 선/ })
+      const selectedSecond = await secondLayer.getAttribute('aria-pressed') === 'true'
+      const firstLayer = layers.first().getByRole('button', { name: /^1\./ })
+      const before = await controls()
+      await (selectedSecond ? firstLayer : secondLayer).click()
+      expect(await controls()).toEqual(before)
+      await (selectedSecond ? secondLayer : firstLayer).click()
 
       await page.getByRole('button', { name: '라이브러리', exact: true }).click()
       await openNewAsset(page)
       await page.getByRole('button', { name: '이펙트', exact: true }).click()
       await page.getByRole('button', { name: '값으로 만들기', exact: true }).click()
       await page.getByRole('button', { name: '템플릿에서 시작', exact: true }).click()
+      await app.evaluate(({ ipcMain }, channel) => {
+        const handlers = (ipcMain as unknown as { _invokeHandlers: Map<string, (...args: unknown[]) => unknown> })._invokeHandlers
+        handlers.set(channel, (_event, _root, assetId) => ({
+          assetId,
+          request: '먼지 시험',
+          runs: [3, 2].map((number) => ({
+            number, runId: `run-${number}`, state: 'done', progress: { done: 1 },
+            task: { kind: 'valueCandidates', reason: '더 멀리' }
+          })),
+          candidates: [3, 2].map((number) => ({
+            id: `candidate-${number}`, runId: `run-${number}`, index: 1, note: '먼지',
+            file: { version: 2, id: 'dust', name: '먼지', description: '먼지', layers: [] }
+          }))
+        }))
+      }, VALUE_CANDIDATES_IPC.latest)
       const shapes = page.locator('[aria-label="시작 모양"]').getByRole('button')
       await expect(shapes).toHaveCount(7)
       await shapes.filter({ hasText: '바닥 먼지' }).click()
@@ -81,6 +110,21 @@ test('빈 값 이펙트에 층을 추가하고 값을 저장한 뒤 되돌린다
       await page.getByRole('button', { name: '값 이펙트 만들기', exact: true }).click()
       await expect(page.getByRole('heading', { name: '먼지 이펙트', exact: true })).toBeVisible()
       await expect(page.getByRole('button', { name: '1. 바닥 먼지 · 고름', exact: true })).toBeVisible()
+      const candidates = page.getByRole('region', { name: '값 후보' })
+      await expect(candidates.getByText('실행 3의 후보 · 다시 요청: 더 멀리')).toBeVisible()
+      await candidates.getByRole('button', { name: '◀ 이전 후보' }).click()
+      await expect(candidates.getByText('실행 2의 후보 · 다시 요청: 더 멀리')).toBeVisible()
+      const candidate = candidates.getByRole('button').filter({ has: page.locator('strong', { hasText: /^후보 1(?: · 비교 중)?$/ }) })
+      const endCompare = candidates.getByRole('button', { name: '비교 끝내기', exact: true })
+      await candidate.click()
+      await expect(candidate).toHaveAttribute('aria-pressed', 'true')
+      await endCompare.click()
+      await expect(candidate).toHaveAttribute('aria-pressed', 'false')
+      await expect(endCompare).toBeDisabled()
+      await candidate.click()
+      await expect(candidate).toHaveAttribute('aria-pressed', 'true')
+      await candidates.getByRole('button', { name: '다음 후보 ▶' }).click()
+      await expect(candidates.getByText('실행 3의 후보 · 다시 요청: 더 멀리')).toBeVisible()
     } finally {
       await app.close()
     }
@@ -116,7 +160,7 @@ test('선을 그려 새 값 이펙트의 첫 경로 선 층을 만든다', async
       await expect(page.getByRole('button', { name: '열린 선', exact: true })).toHaveAttribute('aria-pressed', 'true')
       await page.getByRole('button', { name: '닫힌 선', exact: true }).click()
       await page.getByRole('combobox', { name: '캔버스', exact: true }).selectOption('64')
-      await page.getByRole('button', { name: /^점 찍기/ }).click()
+      await page.getByRole('button', { name: /^점 잇기/ }).click()
       const canvas = page.getByTestId('path-canvas')
       const box = (await canvas.boundingBox())!
       for (const [x, y] of [[0.4, 0.55], [0.5, 0.4], [0.6, 0.55]]) {

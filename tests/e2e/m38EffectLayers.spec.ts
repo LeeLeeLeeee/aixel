@@ -78,6 +78,17 @@ test('M38 E2: 마법진 템플릿으로 레이어 이펙트를 만들고 캐릭�
     await page.getByTestId('layer-row-rise').getByRole('button').first().click()
     // W74 e2eA: 얼마나 트나, 정한 시간, 따라가기, 앞뒤는 이펙트 레이어의 「게임에서」 탭에 있습니다.
     await page.getByRole('tab', { name: '게임에서' }).click()
+    const world = button('시작한 자리에 남음')
+    const anchor = button('붙는 곳을 따라감')
+    await expect(world).toHaveAttribute('aria-pressed', 'true')
+    await expect(world.locator('span')).toBeVisible()
+    await expect(anchor.locator('span')).toBeHidden()
+    await anchor.click()
+    await expect(anchor).toHaveAttribute('aria-pressed', 'true')
+    await expect(anchor.locator('span')).toBeVisible()
+    await expect(world.locator('span')).toBeHidden()
+    await world.click()
+    await expect(world).toHaveAttribute('aria-pressed', 'true')
     const actual = page.getByTestId('effect-actual')
     await expect(actual).toContainText('실제')
     const firstText = await actual.textContent()
@@ -110,7 +121,7 @@ test('M38 E2: 마법진 템플릿으로 레이어 이펙트를 만들고 캐릭�
     await expect(anchorX).toHaveValue('36')
 
     // 되돌리기로 기준점이 돌아옵니다.
-    await button('되돌리기').click()
+    await page.getByRole('button', { name: /^되돌리기 · / }).click()
     await expect(anchorX).toHaveValue('40')
 
     // 고르고 고쳐도 무대와 오른쪽 칸 자리와 크기가 그대로입니다.
@@ -122,7 +133,26 @@ test('M38 E2: 마법진 템플릿으로 레이어 이펙트를 만들고 캐릭�
     await button('템플릿으로 저장').click()
     await page.getByLabel('템플릿 이름').fill('내 마법진')
     await button('저장').click()
-    await expect(page.locator('.layer-template-note')).toContainText('캔버스, 기준점')
+    await expect(page.locator('.layer-template-note')).toContainText('레이어·캔버스·기준점 저장 · 그림 제외')
+    await expect.poll(() => page.evaluate(async (root) => {
+      const reply = await window.aixelEffectTemplates.list(root)
+      return reply.ok ? reply.value.find((template) => template.name === '내 마법진') : null
+    }, lib.root)).toMatchObject({ canvas: { width: 80, height: 40 }, anchor: { x: 40 }, from: { assetId: asset.meta.assetId } })
+
+    for (const id of ['rise', 'rune', 'band']) {
+      const row = page.getByTestId(`layer-row-${id}`)
+      await row.locator('.layer-pick').click()
+      await button('지우기').click()
+      await expect(row).toHaveCount(0)
+    }
+    const list = page.getByRole('region', { name: '레이어', exact: true })
+    await expect(list.getByText('레이어 없음', { exact: true })).toBeVisible()
+    const add = list.getByRole('button', { name: '레이어 추가', exact: true })
+    expect((await box(add)).height).toBeGreaterThanOrEqual(36)
+    await add.click()
+    await list.getByRole('button', { name: '컷 그림', exact: true }).click()
+    await expect(rows).toHaveCount(2)
+    await expect(side).toContainText('새 컷 그림')
   } finally {
     await app?.close()
     await rm(temp, { recursive: true, force: true })

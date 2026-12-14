@@ -1,8 +1,9 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { gameLabel } from '../../shared/stages'
-import type { LayeredSendPreview, LoopLayerKind } from '../../shared/layered/types'
+import type { LayeredSendPreview } from '../../shared/layered/types'
 import type { SendResult } from '../../shared/api'
 import { useProfileRefresh } from '../useFocus'
+import { KIND_LABELS, layerDisplayName } from './layerModel'
 import '../effects/effectSend.css'
 import './layeredSend.css'
 
@@ -16,7 +17,6 @@ interface Props {
   onSent: (message: string) => void
 }
 
-const labels: Record<LoopLayerKind, string> = { still: '정지', scroll: '흐르는 그림', frames: '프레임', values: '값' }
 const messageOf = (error: unknown) => error instanceof Error ? error.message : String(error)
 
 export function LayeredSendDialog({ root, assetId, version, title, defaultGameId, onClose, onSent }: Props): React.JSX.Element {
@@ -75,16 +75,16 @@ export function LayeredSendDialog({ root, assetId, version, title, defaultGameId
     onSent(result.message)
   }
 
-  const rows = preview?.rows ?? []
-  const parts = Object.entries(labels).flatMap(([kind, label]) => {
+  const rows = (preview?.rows ?? []).map((row) => ({ ...row, name: layerDisplayName(row.name, row.kind) }))
+  const parts = Object.entries(KIND_LABELS).flatMap(([kind, label]) => {
     const count = rows.filter((row) => row.kind === kind).length
     return count ? [`${label} ${count}`] : []
   })
   const hidden = rows.filter((row) => row.hidden).map(({ name }) => name)
-  const emptyLayers = preview?.emptyLayers ?? []
+  const emptyLayers = preview?.emptyLayers.map(({ name, kind }) => layerDisplayName(name, kind)) ?? []
   const add = rows.filter((row) => row.blend === 'add').map(({ name }) => name)
   const checked = rows.flatMap((row) => row.kind === 'values' ? [row.name]
-    : row.edgeDifferences === 0 ? [`${row.name} (무늬 가장자리 다른 칸 0)`] : [])
+    : row.edgeDifferences === 0 ? [`${row.name} (무늬 가장자리 다른 픽셀 0)`] : [])
   const frames = rows.filter(({ kind }) => kind === 'frames').map(({ name }) => name)
   const adjusted = preview?.adjusted.reduce((total, { count }) => total + count, 0) ?? 0
   return <dialog ref={dialog} className="effect-send layered-send" aria-labelledby={heading} onCancel={(event) => {
@@ -98,7 +98,7 @@ export function LayeredSendDialog({ root, assetId, version, title, defaultGameId
         <strong>{title} · {version}판</strong>
         {preview && rows.length ? <>
           <p>레이어 {rows.length}개 · {parts.join(' · ')}</p>
-          <p className="hint">합친 첫 컷 {preview.canvas.width} × {preview.canvas.height}px · 옛 게임 애드온에서는 이 그림을 정지 소품으로 봅니다.</p>
+          <p className="hint">합친 첫 컷 {preview.canvas.width} × {preview.canvas.height}px · 옛 애드온 · 정지 소품</p>
           <p className="hint">레이어 시트 {rows.length}장 · 가장 긴 시트 {Math.max(...rows.map(({ frameCount }) => frameCount))}컷</p>
         </> : null}
         <label className="effect-send-game">검사 기준 게임
@@ -117,42 +117,44 @@ export function LayeredSendDialog({ root, assetId, version, title, defaultGameId
     {error ? <p className="hint hint-warn" role="alert">{error}</p> : null}
     {preview ? <ul className="effect-send-issues layered-send-checks">
       {preview.issues.length ? preview.issues.map((issue, index) => <li key={index} className="hint hint-warn">{issue}</li>)
-        : <li>칠한 칸과 입력 색이 팔레트 안에 있습니다.</li>}
+        : <li>팔레트 안</li>}
       {adjusted ? <li><details>
-        <summary>섞인 색 {adjusted}칸을 가장 가까운 팔레트 색으로 바꿈 · 바뀐 칸 보기</summary>
-        <p className="hint">분홍색으로 바뀐 칸을 표시합니다.</p>
+        <summary>바뀐 픽셀 {adjusted} · 가장 가까운 팔레트 색</summary>
+        <p className="hint">분홍 · 바뀐 픽셀</p>
         {preview.adjusted.map(({ name, count, picture }, index) => <figure key={index}>
-          <figcaption>{name} · {count}칸</figcaption>
-          {picture ? <img src={picture} alt={`${name}에서 색이 바뀐 칸`} /> : null}
+          <figcaption>{name} · {count}픽셀</figcaption>
+          {picture ? <img src={picture} alt={`${name}에서 색이 바뀐 픽셀`} /> : null}
         </figure>)}
       </details></li> : null}
       {rows.filter(({ outside }) => outside > 0).map(({ id, name, outside }) => <li key={id}>
-        {name} 레이어가 캔버스 밖으로 최대 {outside}px 나갑니다. 레이어는 그대로 보내고 첫 컷은 캔버스 크기로 자릅니다.
+        「{name}」 · 캔버스 밖 최대 {outside}픽셀 · 첫 컷만 캔버스 크기로 자름
       </li>)}
       {add.length ? <li>더하기 레이어 {add.length}개 ({add.join(', ')})는 게임에서 섞여 팔레트 밖 색으로 보일 수 있습니다.</li> : null}
-      {hidden.length ? <li>숨긴 레이어 {hidden.length}개 ({hidden.join(', ')})도 보냅니다.</li> : null}
-      {emptyLayers.length ? <li>빈 레이어 {emptyLayers.length}개({emptyLayers.join(', ')})는 보내지 않습니다.</li> : null}
+      {hidden.length ? <li>숨긴 레이어 {hidden.length}개도 보냄 · {hidden.join(', ')}</li> : null}
+      {emptyLayers.length ? <li>빈 레이어 {emptyLayers.length}개는 안 보냄 · {emptyLayers.join(', ')}</li> : null}
       {checked.length ? <li>계산으로 이어짐을 확인한 레이어 · {checked.join(', ')}</li> : null}
       {rows.filter(({ edgeDifferences }) => !!edgeDifferences).map(({ id, name, edgeDifferences }) =>
-        <li className="hint hint-warn" key={id}>{name} 무늬 가장자리 {edgeDifferences}칸이 달라 이음새가 보일 수 있습니다.</li>)}
-      {frames.length ? <li>눈으로 확인할 프레임 이음새 · {frames.join(', ')}</li> : null}
+        <li className="hint hint-warn" key={id}>{name} 무늬 가장자리 · 다른 픽셀 {edgeDifferences} · 이음새 가능</li>)}
+      {frames.length ? <li>눈으로 확인할 컷 이음새 · {frames.join(', ')}</li> : null}
     </ul> : null}
     {!sent && preview?.roomWarning ? <p className="hint hint-warn">{preview.roomWarning}</p> : null}
     <div className="effect-send-actions">
-      <button className="btn" type="button" disabled={busy} onClick={onClose}>{sent ? '닫기' : '취소'}</button>
-      {!sent ? <button className="btn-primary" type="button" disabled={!canSend} onClick={() => void send()}>
+      <button className="btn btn-sm" type="button" disabled={busy} onClick={onClose}>{sent ? '닫기' : '취소'}</button>
+      {!sent ? <button className="btn-primary btn-sm" type="button" disabled={!canSend} onClick={() => void send()}>
         {busy ? '보내는 중…' : '보내기'}
       </button> : null}
     </div>
-    <h3>보낸 뒤 할 일</h3>
-    <ol className="effect-send-next">
-      <li>game-workbench에서 「aixel에서 가져오기」로 묶음을 설치합니다.</li>
-      <li>방 편집에서 소품을 놓습니다.</li>
-      <li>「Godot에서 해 보기」를 눌러 움직임을 확인합니다.</li>
-    </ol>
+    {sent ? <>
+      <h3>game-workbench에서 할 일</h3>
+      <ol className="effect-send-next">
+        <li><span className="chip chip-wait">aixel에서 가져오기</span></li>
+        <li><span className="chip chip-wait">방에 놓기</span></li>
+        <li><span className="chip chip-wait">Godot에서 해 보기</span></li>
+      </ol>
+    </> : null}
     {sent ? <button type="button" className="btn btn-sm" onClick={() => {
       void window.aixelExport.openFolder({ root, assetId }).then((result) => {
-        setError(result.ok ? null : `폴더를 열지 못했습니다. ${result.error}`)
+        setError(result.ok ? null : `폴더 열기 실패 · ${result.error}`)
       }).catch((reason: unknown) => setError(messageOf(reason)))
     }}>폴더 열기</button> : null}
   </dialog>

@@ -313,7 +313,7 @@ export interface LayeredSendPreview {
     edgeDifferences?: number
   }[]
   adjusted: { name: string; count: number; picture?: string }[]
-  emptyLayers: string[]
+  emptyLayers: { name: string; kind: LoopLayerKind }[]
   issues: string[]
   roomWarning?: string
 }

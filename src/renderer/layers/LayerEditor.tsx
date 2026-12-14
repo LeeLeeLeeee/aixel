@@ -105,18 +105,18 @@ export function LayerEditor({ view, host, busy, why = null, onChange, renderRequ
     return cuts.length > 1 ? Math.round(cuts.reduce((a, b) => a + b, 0) / cuts.length) : 100
   })()
 
-  if (!layer && !effect) return <p className="hint">레이어가 없습니다.</p>
+  if (!layer && !effect) return <p className="hint">레이어 없음</p>
   const pickedId = layer?.id ?? ''
   return (
     <div className="layer-editor" data-testid="layer-editor">
       <div className="layer-top">
-        <span className="hint">{why ?? `레이어 ${doc.layers.length}개 · 보이는 레이어 ${shown}개 · 고친 것은 작업본에 바로 들어갑니다`}</span>
+        <span className="hint">{why ?? `레이어 ${doc.layers.length} · 보임 ${shown}`}</span>
         <span className="side-push" />
         {actions}
         {effect ? null : <>
           <span>보기</span>
-          <button type="button" className={mode === 'compose' ? 'btn btn-sm btn-on' : 'btn btn-sm'} aria-pressed={mode === 'compose'} onClick={() => setMode('compose')}>합친 모습</button>
-          <button type="button" className={mode === 'seam' ? 'btn btn-sm btn-on' : 'btn btn-sm'} aria-pressed={mode === 'seam'} onClick={() => setMode('seam')}>이음새·판 비교</button>
+          <button type="button" className={mode === 'compose' ? 'btn btn-sm btn-on' : 'btn btn-sm'} aria-pressed={mode === 'compose'} onClick={() => setMode('compose')}>합친 모습<span aria-hidden="true" style={{ visibility: mode === 'compose' ? 'visible' : 'hidden' }}> ✓</span></button>
+          <button type="button" className={mode === 'seam' ? 'btn btn-sm btn-on' : 'btn btn-sm'} aria-pressed={mode === 'seam'} onClick={() => setMode('seam')}>이음새·판 비교<span aria-hidden="true" style={{ visibility: mode === 'seam' ? 'visible' : 'hidden' }}> ✓</span></button>
         </>}
       </div>
       <div className={effect ? 'layer-main layer-main-effect' : mode === 'compose' ? 'layer-main' : 'layer-main layer-main-seam'}>
@@ -130,7 +130,7 @@ export function LayerEditor({ view, host, busy, why = null, onChange, renderRequ
               <span className="hint" data-testid="layer-solo-state">{solo ? `혼자 보기: ${doc.layers.find((item) => item.id === solo)?.name ?? ''}` : `보이는 레이어 ${shown}개`}</span>
             </div>
             <LayerStage side={{ doc: shownDoc, sources }} view={view} t={t} solo={solo} floor={floor} maxHeight={300} label="합친 미리 보기 무대" move={move} />
-            <p className="hint layer-move" data-testid="layer-move-state">{move.state}</p>
+            <p className="hint layer-move" data-testid="layer-move-state" title="화살표 1픽셀 · Shift와 화살표 8픽셀">{move.state}</p>
             <div className="side-row">
               <button className="btn btn-sm" type="button" onClick={() => setPlaying(!playing)}>{playing ? '멈춤' : '재생'}</button>
               <button className="btn btn-sm" type="button" onClick={() => { setPlaying(false); setT((value) => Math.max(0, value - stepMs)) }}>◀ 컷</button>
@@ -147,12 +147,12 @@ export function LayerEditor({ view, host, busy, why = null, onChange, renderRequ
               <button type="button" className={floor === 'black' ? 'btn btn-sm btn-on' : 'btn btn-sm'} aria-pressed={floor === 'black'} onClick={() => setFloor('black')}>검정</button>
             </div>
             <p className="layer-alert" data-testid="layer-alert">{outside ? <><span className="chip chip-wait">알림</span> {outside}</> : ' '}</p>
-          </section> : <p className="hint">무대를 열 수 없습니다.</p>}
+          </section> : <p className="hint">무대 없음</p>}
           {layer ? <LayerSide doc={shownDoc} layer={layer} sources={sources} t={t} busy={busy} palette={view.palette} onEdit={edit}
             onRequest={renderRequest ? () => setRequesting(layer.id) : null} onEditBase={onEditBase ?? null}
             onResize={onResize ? (change) => onResize(layer.id, change) : null}
             onPaint={onPaint ? (part) => onPaint(layer.id, part) : null} onSeam={effect ? null : () => setMode('seam')}
-            effect={effect ? { castMs } : null} /> : <section className="layer-side" aria-label="고른 레이어"><p className="hint">레이어가 없습니다. 왼쪽 [+ 레이어]로 더합니다.</p></section>}
+            effect={effect ? { castMs } : null} /> : null}
         </> : view.kind === 'prop' && layer && <SeamCompare doc={doc} sources={sources} view={view} layerId={layer.id} t={t} floor={floor} busy={busy}
           onPickLayer={setPicked} onRestore={(version, next) => edit({ doc: next, reason: `${version}판으로 되돌리기` })} />}
       </div>

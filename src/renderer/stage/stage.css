@@ -909,6 +909,9 @@
 .tile-orientation .hint:first-child { min-height: 2.6em; margin: 0 0 4px; }
 .kind-card figure { margin: 8px 0; }
 .kind-card fieldset { min-width: 0; }
+.tile-kind-card .seg button, .tile-motion-card .seg button { height: 36px; }
+.tile-kind-card .tile-grid-cut { min-height: 36px; }
+.tile-kind-card details > summary { min-height: 36px; align-content: center; }
 
 .dir-strip {
   position: absolute;
@@ -972,10 +975,11 @@
 .paint-mask [data-mark="erase"] { background: #ff7a7a; }
 .paint-mask [data-mark="keep"] { background: #73d6a1; }
 
+.paint-fit-frame { position: relative; margin: 6px auto; }
+.paint-fit-frame[data-collision="true"] { width: max(36px, calc(100% - 72px)); margin-block: 42px; }
 .paint-fit-preview {
   position: relative;
   overflow: hidden;
-  margin: 6px auto;
   outline: 1px solid var(--line);
   background: repeating-conic-gradient(#21262f 0% 25%, #282f3a 0% 50%) 50% / 16px 16px;
 }
@@ -983,8 +987,18 @@
 .paint-fit-image { overflow: hidden; border: 0; padding: 0; background: transparent; cursor: grab; touch-action: none; }
 .paint-fit-image img { display: block; max-width: none; }
 .paint-fit-collision { border: 1px dashed #8dd9ff; pointer-events: none; }
-.paint-fit-point { width: 10px; height: 10px; padding: 0; border: 0; border-radius: 50%; background: #ffe38a; box-shadow: 0 0 0 1px #17181e; transform: translate(-50%, -50%); cursor: grab; touch-action: none; }
-.paint-fit-point[data-kind="light"] { background: white; }
+.stage-picked { visibility: hidden; margin-inline-start: .35em; }
+[aria-pressed="true"] > .stage-picked { visibility: visible; }
+.paint-fit-frame .sc-handle, .paint-fit-point { width: 36px; height: 36px; }
+.paint-fit-point {
+  display: grid; place-items: center; padding: 0; border: 0; background: transparent;
+  transform: translate(-50%, -50%); cursor: grab; touch-action: none;
+}
+.paint-fit-point::before {
+  content: ''; width: 10px; height: 10px; border-radius: 50%;
+  background: #ffe38a; box-shadow: 0 0 0 1px #17181e;
+}
+.paint-fit-point[data-kind="light"]::before { background: white; }
 .paint-fields .sc-drag-field { grid-template-columns: minmax(0, 1fr); gap: 3px; margin-bottom: 6px; }
 .paint-fields .sc-drag-field output { text-align: left; }
 
@@ -1057,8 +1071,8 @@
 .finish-toggle button { height: 22px; }
 
 .paint-fit-edge { color: #a8e3ff; }
-.paint-fit-edge[data-kind="left"], .paint-fit-edge[data-kind="right"] { width: 12px; cursor: ew-resize; }
-.paint-fit-edge[data-kind="top"], .paint-fit-edge[data-kind="bottom"] { height: 12px; cursor: ns-resize; }
+.paint-fit-edge[data-kind="left"], .paint-fit-edge[data-kind="right"] { cursor: ew-resize; }
+.paint-fit-edge[data-kind="top"], .paint-fit-edge[data-kind="bottom"] { cursor: ns-resize; }
 .paint-fit-point { z-index: 2; }
 .paint-fit-point:not(:disabled) { z-index: 3; }
 .paint-fit-image:disabled { cursor: default; opacity: 1; pointer-events: none; }
@@ -1094,12 +1108,17 @@ h3.checks-fold-line > .hint { flex: 1; }
 .motion-candidates { display: flex; gap: 8px; min-height: 84px; align-items: flex-start; }
 .motion-candidates figure { margin: 0; display: grid; gap: 4px; justify-items: center; }
 .motion-directions button { min-width: 32px; }
+.motion-tabs { flex-wrap: wrap; }
+.motion-preview-picked { min-height: 1lh; margin: 4px 0; }
+.motion-slow { min-width: 90px; }
 .motion-preview { height: 240px; display: flex; align-items: center; justify-content: center; overflow: hidden; background: var(--surface-2, #1d1d22); }
 .motion-band { height: 100%; max-width: 100%; background-repeat: no-repeat; image-rendering: pixelated; }
 .motion-stack { position: relative; height: 100%; display: flex; }
 .motion-split { position: absolute; top: 0; bottom: 0; width: 2px; background: #fff; transform: translateX(-1px); }
 .motion-empty { color: var(--muted, #888); }
-.motion-bars { display: flex; gap: 12px; align-items: center; min-height: 32px; }
+.motion-bars { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; min-height: 36px; }
+.motion-bars [aria-hidden="true"] { visibility: hidden; }
+.motion-bars > label { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 .motion-checks { margin: 0; padding-left: 18px; }
 .motion-loop { display: flex; align-items: center; gap: 6px; margin-top: 6px; }
 .motion-loop input { width: 72px; }

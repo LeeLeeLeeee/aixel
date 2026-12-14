@@ -4,10 +4,11 @@ import { basename, join } from 'node:path'
 import { openAsset } from '../../src/core/asset'
 import { readCheckSettings, readLibraryCheckDefaults } from '../../src/core/checkSettings'
 import { previewCleanup } from '../../src/core/cleanup'
+import { writeJsonAtomic } from '../../src/core/fsx'
 import { importPicture } from '../../src/core/importPicture'
 import { libraryPaths, listAssetIds } from '../../src/core/library'
 import { paintDocumentFromPng } from '../../src/core/methods/paint/tiles'
-import { readPaletteFile } from '../../src/core/palette'
+import { createPalette, readPalette, readPaletteFile } from '../../src/core/palette'
 import { blankImage, encodePng, setPixel } from '../../src/core/png'
 import { sendToGame } from '../../src/core/sendToGame'
 import { StageStore } from '../../src/core/stage'
@@ -67,10 +68,10 @@ test('L01 라이브러리 탭, 폴더 취소, 검색과 상태 거르기', async
       await search.fill('톨')
       await expect(names(page)).toHaveText(['톨'])
       await button(page, /^내 차례 [1-9]/).click()
-      await expect(page.getByText('이 거르기에 맞는 에셋이 없습니다.')).toBeVisible()
       await expect(rows(page)).toHaveCount(0)
-      await button(page, '모두 9').click()
-      await search.clear()
+      await button(page, '모든 에셋 보기').click()
+      await expect(search).toHaveValue('')
+      await expect(button(page, '모두 9')).toHaveAttribute('aria-pressed', 'true')
       await expect(rows(page)).toHaveCount(9)
       await page.setViewportSize({ width: 850, height: 900 })
       await expect(open).toBeInViewport({ ratio: 1 })
@@ -223,19 +224,23 @@ test('L05 그림 도구 없는 Python 안내에서 설정을 복원하고 원본
       await expect(notice).toBeVisible({ timeout: 15_000 })
       await notice.click()
       const dialog = page.getByRole('dialog', { name: '설정' })
-      await expect(dialog).toContainText('쓸 수 없음')
+      await expect(dialog).toContainText('사용 불가')
       await dialog.locator('#python-path').fill(python)
       await dialog.getByRole('button', { name: '저장', exact: true }).click()
-      await expect(dialog).toContainText('쓸 수 있음')
+      await expect(dialog).toContainText('사용 가능')
       await dialog.getByRole('button', { name: '닫기', exact: true }).click()
       await expect(notice).toBeHidden()
       await button(page, '녹 병정').click()
       await waitForTaskScreen(page, '픽셀 손질')
       await button(page, '디자인 1판으로 픽셀 원본 만들기').click()
       await expect.poll(async () => new StageStore(await onboardingAsset(fixture, '녹 병정'), '02-pixel').hasDraft(), { timeout: 30_000 }).toBe(true)
-      await expect(page.locator('.task-compare-line')).toContainText('비교가 꺼져 있습니다. 최종 작업본만 보입니다.')
-      await button(page, '밀어 보기 · 끔').click()
-      await expect(page.getByText(/^비교: 원본 · 게임 크기로 바꾼 그대로 ↔ 최종 작업본/)).toBeVisible()
+      const wipe = button(page, /^밀어 보기/)
+      await expect(wipe).toHaveAttribute('aria-pressed', 'false')
+      const grip = button(page, '전후 비교 선')
+      await expect(grip).toHaveCount(0)
+      await wipe.click()
+      await expect(wipe).toHaveAttribute('aria-pressed', 'true')
+      await expect(grip).toBeVisible()
       await expect(button(page, '픽셀 손질 확정')).toBeVisible()
       await expect(button(page, '디자인 1판으로 픽셀 원본 만들기')).toBeHidden()
       await button(page, '직접 칠하기 · 편집기 열기').click()
@@ -361,14 +366,25 @@ test('L07 그림과 빈 팔레트에서 시작하고 끌어서 고친 판을 보
       expect(initial).toEqual(['#000000', '#ffffff'])
       await button(page, '색 더하기').click()
       await page.getByLabel('색 값').fill('#3a7a3a')
+      const earlier = button(page, '앞으로')
+      const later = button(page, '뒤로')
+      await expectHitHeight(earlier)
+      await expectHitHeight(later)
+      await expect(later).toBeDisabled()
+      await earlier.click()
+      await expect.poll(() => swatchNames(page)).toEqual(['#000000', '#3a7a3a', '#ffffff'])
+      await expect(button(page, '#3a7a3a')).toHaveAttribute('aria-pressed', 'true')
+      await later.click()
+      await expect.poll(() => swatchNames(page)).toEqual([...initial, '#3a7a3a'])
       await button(page, '#3a7a3a').dragTo(button(page, '#000000'))
       const edited = ['#3a7a3a', ...initial]
       await expect.poll(() => swatchNames(page)).toEqual(edited)
-      const save = button(page, '저장 → 2판')
+      await expect(earlier).toBeDisabled()
+      const save = button(page, '2판 저장')
       await save.click()
       await expect(page.locator('.pal-note')).toContainText('1판 → 2판')
-      await page.locator('.pal-save').click()
-      await expect(page.locator('.pal-note')).toContainText('2판으로 저장했습니다')
+      await button(page, '확정 · 2판').click()
+      await expect(page.locator('.sub:visible')).toContainText('2판 · 3색')
       await page.getByLabel('팔레트 이름').fill('취소할 이름')
       await button(page, '취소').click()
       await tab(page, '팔레트').click()
@@ -398,13 +414,12 @@ test('L08 GPL 왕복에서 색 순서를 보존하고 독립 사본만 지운다
       await expect.poll(() => swatchNames(page)).toEqual(['#0a141e', '#28323c', '#46505a'])
       await button(page, '#28323c').click()
       await page.getByLabel('색 값').fill('#123456')
-      await button(page, '저장 → 2판').click()
-      await page.locator('.pal-save').click()
-      await expect(page.locator('.pal-note')).toContainText('2판으로 저장했습니다')
+      await button(page, '2판 저장').click()
+      await button(page, '확정 · 2판').click()
+      await expect(page.locator('.sub:visible')).toContainText('2판 · 3색')
       const expected = ['#0a141e', '#123456', '#46505a']
       await button(page, /\.gpl.*내보내기|내보내기.*\.gpl/).click()
-      await expect(page.locator('.pal-note')).toContainText('.gpl로 내보냈습니다')
-      expect(await readPaletteFile(destination)).toEqual(expected)
+      await expect.poll(() => readPaletteFile(destination).catch(() => null)).toEqual(expected)
       const specPath = join(asset.dir, 'character-request.json')
       const spec = JSON.parse(await readFile(specPath, 'utf8')) as Record<string, unknown>
       await writeFile(specPath, JSON.stringify({ ...spec, palette: { paletteId: '원본', version: 2, colors: expected } }))
@@ -418,12 +433,78 @@ test('L08 GPL 왕복에서 색 순서를 보존하고 독립 사본만 지운다
       await tab(page, '팔레트').click()
       const original = paletteCard(page).locator('.pal-row').filter({ has: button(page, '원본') })
       await original.getByRole('button', { name: '지우기', exact: true }).click()
-      await expect(paletteCard(page)).toContainText('지울 수 없습니다')
+      await expect(paletteCard(page)).toContainText('에셋 1개 사용 중')
+      await expect(original).toHaveCount(1)
       const copy = paletteCard(page).locator('.pal-row').filter({ has: button(page, '독립 사본') })
+      await copy.getByRole('button', { name: '독립 사본', exact: true }).click()
+      await button(page, '팔레트 지우기').click()
+      await expect(page.locator('.pal-note')).toContainText('되돌릴 수 없음')
+      await button(page, '취소').click()
+      await tab(page, '팔레트').click()
+      await expect(copy).toHaveCount(1)
       await copy.getByRole('button', { name: '지우기', exact: true }).click()
-      await copy.getByRole('button', { name: '한 번 더 눌러 지우기', exact: true }).click()
+      await expect(copy).toHaveCount(1)
+      await expect(paletteCard(page)).toContainText('되돌릴 수 없음')
+      await expect(readPalette(fixture.library, '독립-사본')).resolves.toMatchObject({ colors: expected })
+      await copy.getByRole('button', { name: '모든 판 지우기', exact: true }).click()
       await expect(copy).toHaveCount(0)
       await expect(original).toHaveCount(1)
+    })
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+test('팔레트를 쓰는 게임을 구분하고 편집기를 연 채 다시 읽어 지운다', async () => {
+  const fixture = await lnFixture('팔레트 사용처 다시 읽기')
+  try {
+    const { paletteId, version } = await createPalette(fixture.library, '게임 색')
+    const profiles = [
+      { gameId: 'a1b2c3d4-1111-4111-8111-111111111111' },
+      { gameId: 'd4e5f6ab-2222-4222-8222-222222222222' },
+      { gameId: 'abcdef12-3333-4333-8333-333333333333', name: '달빛 게임' }
+    ].map((game) => ({
+      ...game, schemaVersion: 1, version: 1, view: 'side', tileSize: null,
+      palette: null, style: null, referenceHeight: null, characters: [], items: []
+    }))
+    const profilePath = (id: string) => join(libraryPaths.profiles(fixture.library.root), `${id}.json`)
+    for (const profile of profiles) await writeJsonAtomic(profilePath(profile.gameId), { ...profile, paletteRef: { paletteId, version } })
+
+    await fixture.run(async (page) => {
+      await tab(page, '팔레트').click()
+      await paletteCard(page).getByRole('button', { name: '지우기', exact: true }).click()
+      const names = ['「이름 없는 게임 · a1b2c3」', '「이름 없는 게임 · d4e5f6」', '「달빛 게임」']
+      for (const name of names) await expect(paletteCard(page).getByRole('status')).toContainText(name)
+      await button(page, '게임 색').click()
+      const title = page.getByRole('heading', { name: '게임 색', exact: true })
+      const summary = page.locator('.page-head .sub')
+      const note = page.locator('.pal-note')
+      const refresh = button(page, '쓰는 곳 다시 읽기')
+      await expect(refresh).toBeEnabled()
+      await expect(summary).toContainText('게임 3')
+      await button(page, '팔레트 지우기').click()
+      for (const name of names) await expect(note).toContainText(name)
+
+      const [first, ...remaining] = profiles
+      await writeJsonAtomic(profilePath(first.gameId), { ...first, paletteRef: null })
+      await expect(summary).toContainText('게임 2')
+      await expect(note).not.toContainText(names[0])
+      // Exercise the explicit refresh even when profile change events are unavailable.
+      await page.evaluate(() => window.aixelStageSetup.watchProfiles(null))
+      const name = page.getByLabel('팔레트 이름')
+      await name.fill('아직 저장하지 않은 이름')
+      for (const profile of remaining) await writeJsonAtomic(profilePath(profile.gameId), { ...profile, paletteRef: null })
+      await expect(summary).toContainText('게임 2')
+      await refresh.click()
+      await expect(summary).toContainText('게임 0')
+      await expect(note).not.toContainText('지울 수 없음')
+      await expect(title).toBeVisible()
+      await expect(name).toHaveValue('아직 저장하지 않은 이름')
+      await button(page, '팔레트 지우기').click()
+      await expect(note).toContainText('되돌릴 수 없음')
+      await button(page, '모든 판 지우기').click()
+      await expect(paletteCard(page)).toBeVisible()
+      await expect(button(page, '게임 색')).toHaveCount(0)
     })
   } finally {
     await fixture.dispose()
@@ -448,17 +529,17 @@ test('L09 기준을 바꾸면 이전 미리보기가 잠기고 오래된 미사�
       const card = page.locator('.cleanup-card')
       const remove = card.getByRole('button', { name: /지우기/ })
       await button(page, '미리보기').click()
-      await expect(card.locator('.why-slot')).toContainText('미리보기에서 본 파일')
+      await expect(remove).toHaveText(/1개 파일 지우기/)
       await expect(remove).toBeEnabled()
       await card.getByText('지울 파일 펼쳐 보기').click()
       await expect(card.locator('.cleanup-list li')).toHaveText([/^톨 · 어느 에셋도 쓰지 않는 그림 파일/])
       await button(page, '30일').click()
       await expect(remove).toBeDisabled()
-      await expect(card).toContainText('기준을 바꿨습니다. 다시 미리보기를 보세요.')
+      await expect(button(page, '30일')).toHaveAttribute('aria-pressed', 'true')
       await button(page, '미리보기').click()
       await expect(card.locator('.cleanup-fact').filter({ hasText: '쓰는 곳 없는 그림 파일' })).toContainText('1개')
       await remove.click()
-      await expect(card).toContainText('지웠습니다')
+      await expect(card.getByRole('status')).toContainText(/파일 1개 · .* 지움/)
       await expect(stat(file)).rejects.toMatchObject({ code: 'ENOENT' })
       await button(page, '미리보기').click()
       await expect(card).toContainText(/0\s*B/)

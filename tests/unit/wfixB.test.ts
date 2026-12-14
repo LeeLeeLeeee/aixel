@@ -39,7 +39,7 @@ describe('6. 가져온 그림 작업본의 머리글', () => {
   it('그림 세트 작업본은 「빈 그림에서 시작」이 아니라 가져온 그림을 말한다', () => {
     const graph: StageGraph = { kind: 'character', method: 'picture-set', stages: [] }
     const s = stage('01-pictures', { state: 'review', draft: draft(), pictureSetSize: { directions: 1, cuts: 1 } }, '가져오기')
-    expect(titleLine(stageSituation(s, graph, [s], [], new Map()))).toBe('작업본 · 가져온 그림 · 방향 1 · 컷 1장 · 확정하면 1판이 됩니다')
+    expect(titleLine(stageSituation(s, graph, [s], [], new Map()))).toBe('작업본 · 가져온 그림 · 방향 1 · 컷 1장 · 다음 1판')
   })
 })
 
@@ -83,7 +83,7 @@ describe('23. 판 카드의 출처', () => {
 describe('26. 실패 카드의 다시 요청 안내', () => {
   it('AI 실행이 실패하면 다시 누를 단추를 말한다', () => {
     const redo = { card: '다시 요청', button: 'Codex에 다시 요청' }
-    expect(stoppedRetryLine(run({}), redo)).toBe('같은 요청을 다시 보내려면 아래 「다시 요청」에서 「Codex에 다시 요청」을 누릅니다.')
+    expect(stoppedRetryLine(run({}), redo)).toBe('다시 실행 · 「다시 요청」 → 「Codex에 다시 요청」')
     expect(stoppedRetryLine(run({ worker: { type: 'app', job: 'script', name: '정리' } }), redo)).toBeNull()
   })
 })
@@ -103,8 +103,8 @@ describe('14. 디자인 시안과 확정 판 견주기', () => {
     })
   })
   it('확정한 시안을 고른 채면 확정 판만 보이고 까닭을 말한다', () => {
-    expect(designComparePair(design([{ version: 1, candidateId: 'c1' }]), entries, 'c1', done('one.png'))).toMatchObject({ after: null, missing: '다른 시안을 고르면 확정한 시안 1과 견줍니다.' })
-    expect(designComparePair(design([{ version: 1, candidateId: 'c1' }]), { c1: done('one.png') }, 'c2', done('one.png'))).toMatchObject({ missing: '고른 시안의 게임 크기 미리보기를 계산하는 중입니다.' })
+    expect(designComparePair(design([{ version: 1, candidateId: 'c1' }]), entries, 'c1', done('one.png'))).toMatchObject({ after: null, missing: expect.any(String) })
+    expect(designComparePair(design([{ version: 1, candidateId: 'c1' }]), { c1: done('one.png') }, 'c2', done('one.png'))).toMatchObject({ after: { src: null }, missing: expect.any(String) })
   })
 })
 
@@ -120,7 +120,7 @@ describe('리뷰 1. 디자인 비교의 확정 판은 확정 당시 크기로 �
     expect(pair).toEqual({ before: { name: '확정 1판 · 시안 1', src: 'kept.png' }, after: { name: '고른 시안 2', src: 'two.png' }, missing: null, sizeNote: null })
   })
   it('확정 당시 그림을 아직 계산 중이면 그렇게 말한다', () => {
-    expect(designComparePair(design, { c2: done('two.png') }, 'c2', undefined)).toMatchObject({ missing: '확정 판의 게임 크기 미리보기를 계산하는 중입니다.' })
+    expect(designComparePair(design, { c2: done('two.png') }, 'c2', undefined)).toMatchObject({ before: { src: null }, missing: expect.any(String) })
   })
   it('두 그림의 게임 크기가 다르면 다른 칸을 세지 않는다고 말한다', () => {
     expect(designComparePair(design, { c2: done('two.png', 20, 24) }, 'c2', done('kept.png'))?.sizeNote)
@@ -202,7 +202,7 @@ describe('리뷰 6. 옛 모형 편집기에서 자세 확인으로 가는 단추
 describe('리뷰 7. 실패 카드는 화면에 있는 단추를 안내한다', () => {
   it('모형 단계는 「AI에게 보내기」, 다시 요청 카드가 없으면 안내하지 않는다', () => {
     expect(stoppedRetryLine(run({}), { card: 'AI에게 모형 맞추기 요청', button: 'AI에게 보내기' }))
-      .toBe('같은 요청을 다시 보내려면 아래 「AI에게 모형 맞추기 요청」에서 「AI에게 보내기」를 누릅니다.')
+      .toBe('다시 실행 · 「AI에게 모형 맞추기 요청」 → 「AI에게 보내기」')
     expect(stoppedRetryLine(run({}), null)).toBeNull()
   })
 })

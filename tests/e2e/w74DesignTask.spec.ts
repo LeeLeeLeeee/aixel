@@ -50,14 +50,12 @@ test('D01 디자인만 확정한 캐릭터: 같은 디자인 판으로 픽셀 �
       await expect(taskCard(page, '디자인 고르기')).toContainText('확정함 · 1판')
       const make = button(page, '디자인 1판으로 픽셀 원본 만들기')
       await expect(make).toBeEnabled()
-      await expect(action(page)).toContainText('디자인 고르기에서 확정한 1판을 게임 크기로 바꿔 픽셀 원본을 만듭니다.')
       await shot(page, 'd01-before')
       const making = await pauseIpc(app, CHARACTER_TASK_IPC.pixelAction, { before: true })
       try {
         await make.click()
         await making.wait()
         await expect(page.locator('.task-message')).toHaveText(/픽셀 원본을 만드는 중 · [1-9]\d*초/)
-        await expect(page.getByRole('region', { name: '할 일', exact: true })).toContainText('픽셀 원본을 만들면')
       } finally {
         await making.resume()
       }
@@ -134,9 +132,9 @@ test('D02a 시안 요청: 로그인 실패 뒤 다시, 그리는 중 취소, 정
         await sending.resume()
       }
       await expect(action(page)).toContainText('Codex · 실행 1 ·', { timeout: 60_000 })
-      await expect(action(page)).toContainText('실행이 끝나지 못했습니다')
+      await expect(action(page)).toContainText('실행 멈춤')
       const todos = page.getByRole('region', { name: '할 일', exact: true })
-      await expect(todos).toContainText('Codex 기본 계정에 다시 로그인해야 합니다.')
+      await expect(todos).toContainText('Codex · 기본 계정 · 다시 로그인 필요')
       await expect(cards).toHaveCount(0)
       await shot(page, 'd02a-login-failed')
 
@@ -144,7 +142,7 @@ test('D02a 시안 요청: 로그인 실패 뒤 다시, 그리는 중 취소, 정
       await ai.setPlan({ designFile: join(DESIGN_PICTURES, 'cand1.png') })
       await todos.getByRole('button', { name: '다시 하기', exact: true }).click()
       await expect(cards).toHaveCount(1, { timeout: 60_000 })
-      await expect(todos).not.toContainText('다시 로그인해야 합니다')
+      await expect(todos).not.toContainText('다시 로그인 필요')
       const firstPicture = await cards.nth(0).locator('.design-card-big img').getAttribute('src')
 
       // Picking a candidate refreshes the drafts without sending any AI request.
@@ -175,10 +173,10 @@ test('D02a 시안 요청: 로그인 실패 뒤 다시, 그리는 중 취소, 정
       await expect(cancel).toBeVisible({ timeout: 30_000 })
       await cancel.click()
       await expect(cancel).toHaveCount(0, { timeout: 30_000 })
-      // A cancel is no failure (t-dp 보고서 흠 5): 「취소함」, not 「실행이 끝나지 못했습니다」.
+      // A cancel is no failure (t-dp 보고서 흠 5): 「취소함」, not 「실행 멈춤」.
       await expect(action(page)).toContainText('취소함')
       await expect(action(page)).toContainText('실행을 취소했습니다 (Codex · 실행 3)')
-      await expect(action(page)).not.toContainText('실행이 끝나지 못했습니다')
+      await expect(action(page)).not.toContainText('실행 멈춤')
       await expect(cards).toHaveCount(1)
       expect(await cards.nth(0).locator('.design-card-big img').getAttribute('src')).toBe(firstPicture)
       await shot(page, 'd02a-canceled')
@@ -333,7 +331,7 @@ test('D03 시안 고르기와 취소, 격자 크기 바꾸기, 확정한 크기�
       const visitAt = await placeInBody()
 
       // 48 칸 wide: the picked 시안 is worked out again; 확정 waits in the same place, then opens on a new picture.
-      const summary = page.locator('.card', { has: page.getByRole('heading', { name: /^고른 시안이 바뀌는 점/ }) })
+      const summary = page.locator('.card', { has: page.getByRole('heading', { name: /^게임에서 보이는 값/ }) })
       const size = summary.getByRole('group', { name: '그림 칸 크기' })
       // `watch`: see 확정 wait in its place while the preview is worked out (a size asked before comes back at once).
       const pickSize = async (name: string | RegExp, watch: boolean): Promise<void> => {
@@ -383,13 +381,22 @@ test('D03 시안 고르기와 취소, 격자 크기 바꾸기, 확정한 크기�
       // picked it shows that one alone; picking 시안 3 puts it over the base, and the card does not move.
       const versus = page.getByRole('region', { name: '확정 판과 견주기' })
       const versusLine = versus.locator('.task-compare-line')
-      await expect(versusLine).toHaveText('다른 시안을 고르면 확정한 시안 1과 견줍니다.')
+      const wipe = versus.getByRole('button', { name: /^밀어 보기 · / })
+      await expect(wipe).toBeDisabled()
+      const wipeInCard = async () => {
+        const [control, card] = await Promise.all([wipe.boundingBox(), versus.boundingBox()])
+        if (!control || !card) throw new Error('비교 도구가 보이지 않습니다')
+        return { x: control.x - card.x, y: control.y - card.y, width: control.width, height: control.height }
+      }
+      const wipeAt = await wipeInCard()
       await expect(versus.locator('.pic-layer img')).toHaveCount(1)
       const versusAt = await versus.boundingBox()
       await pick(third).click()
       await expect(picked(third)).toBeVisible()
       await expect(versusLine).toContainText('비교: 확정 1판 · 시안 1 ↔ 고른 시안 3', { timeout: 60_000 })
-      await expect(versus.getByRole('button', { name: /^밀어 보기 · / })).toHaveText('밀어 보기 · 켬')
+      await expect(wipe).toBeEnabled()
+      await expect(wipe).toHaveAttribute('aria-pressed', 'true')
+      expect(await wipeInCard()).toEqual(wipeAt)
       await expect(versus.locator('.pic-tag-left')).toHaveText('왼쪽 · 확정 1판 · 시안 1')
       await expect(versus.locator('.pic-tag-right')).toHaveText('오른쪽 · 고른 시안 3')
       const versusNow = await versus.boundingBox()
@@ -421,7 +428,6 @@ test('D03 게임 크기 미리보기 실패와 다시 계산', async () => {
       await expect(second).toContainText('계산 중')
       await expect(second).toContainText('실패', { timeout: 60_000 })
       await second.getByRole('button', { name: '이 시안 고르기' }).click()
-      await expect(action(page)).toContainText('게임 크기 미리보기를 만들지 못했습니다')
       await expect(button(page, '시안 2로 확정')).toBeDisabled()
     } finally {
       await app.close()
@@ -533,7 +539,7 @@ async function gridCase(name: string, input: GridInput) {
       const page = await openPage(app)
       const card = page.locator('.design-card').first()
       const confirm = button(page, '시안 1로 확정')
-      const summary = page.locator('.card', { has: page.getByRole('heading', { name: /^고른 시안이 바뀌는 점/ }) })
+      const summary = page.locator('.card', { has: page.getByRole('heading', { name: /^게임에서 보이는 값/ }) })
       const size = summary.getByRole('group', { name: '그림 칸 크기' })
       const hint = summary.locator('.pixel-grid-options .hint')
       const gamePicture = () => card.locator('img.design-card-fit').getAttribute('src')

@@ -65,7 +65,6 @@ export function PixelClash({ clash, busy, labelFor, choices, focus, onLocate, on
       {clash.blockedWhy ? <p className="hint hint-warn" role="status">{clash.blockedWhy}</p> : null}
       {clash.overlaps.length ? (
         <>
-          <p className="hint">직접 칠한 그림을 유지하도록 골라 두었습니다. 바꿀 칸만 골라 주세요.</p>
           <ul className="overlap-list">
             {clash.overlaps.map((cell) => {
               const key = overlapCellKey(cell)
@@ -109,7 +108,7 @@ export function PixelClashActions({ clash, choices, busy, onAction }: {
   return (
     <>
       <button type="button" className="btn btn-primary" disabled={disabled} onClick={() => act(choices)}>{picking ? '고른 대로 받기' : '밑바탕으로 받기'}</button>
-      <button type="button" className="btn" disabled={disabled} onClick={() => act('ai')}>{picking ? '겹친 칸 모두 받은 결과로' : '받아들이기'}</button>
+      <button type="button" className="btn" disabled={disabled} onClick={() => act('ai')}>{picking ? '겹친 칸 모두 받은 결과로' : '받기'}</button>
       <button type="button" className="btn" disabled={busy} onClick={() => act('discard')}>버리기</button>
     </>
   )

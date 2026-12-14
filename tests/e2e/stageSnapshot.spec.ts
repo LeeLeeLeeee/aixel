@@ -157,13 +157,14 @@ async function foxes(lib: Library): Promise<AssetHandle> {
 }
 
 /** A character whose 01 design is confirmed, so its 02 offers the grid check before the first run. */
-async function designedCharacter(lib: Library): Promise<void> {
-  const { asset } = await createCharacter(lib.root, { name: '격자 기사', request: '작은 기사', gameId: null })
+async function designedCharacter(lib: Library, name = '격자 기사'): Promise<AssetHandle> {
+  const { asset } = await createCharacter(lib.root, { name, request: '작은 기사', gameId: null })
   const target = { root: lib.root, assetId: asset.meta.assetId, stageId: '01-design' }
   const [candidate] = await appendDesignCandidates(target, [{ bytes: crate(96), runId: 'design-grid', tool: 'codex' }])
   const picked = (await pickCandidate(target, candidate.id)).draft
   if (!picked) throw new Error('시안을 고르지 못했습니다')
   await confirmStage(target, picked.documentHash)
+  return asset
 }
 
 /** A pixel prop made up to its 05 draft by the app's scripts (05 not confirmed). */
@@ -292,11 +293,12 @@ test('W74 O02 · 횃불 픽셀 재계산 취소와 빛 반지름 저장 및 입�
       await toStageScreen(page, '마무리')
       const radius = page.getByLabel('빛 반지름 (px)', { exact: true })
       const finish = new StageStore<PixelDocument>(asset, '05-prop')
-      await expect(page.getByText('값을 고치면 저장할 수 있습니다.')).toBeVisible()
+      await expect(named(page, '마무리 값 저장')).toBeDisabled()
       await radius.fill('84')
-      await expect(page.getByText('저장 안 한 값: 빛 반지름 (px) 96 → 84')).toBeVisible()
+      await expect(radius).toHaveValue('84')
+      await expect(named(page, '마무리 값 저장')).toBeEnabled()
       await named(page, '마무리 값 저장').click()
-      await expect(page.getByText(/되돌리기: 「.+」 전으로 돌아갑니다/)).toBeVisible()
+      await expect(page.getByRole('button', { name: /^되돌리기 · / })).toBeEnabled()
       await expect.poll(async () => (await finish.readDraft()).document.finish).toMatchObject({ light: { radius: 84 } })
       await radius.fill('70')
       await named(page, '입력 취소').click()
@@ -412,12 +414,12 @@ test('W74 X01 · 에셋마다 할 일, 단계 이동, 전송 카드가 가리키
       await named(page, '전송 일 기사').click()
       await openTaskSend(page)
       await expect(page.getByRole('table', { name: '보낼 판' })).toContainText('1판')
-      await expect(named(page, '묶음 전체 보내기')).toBeEnabled()
+      await expect(page.getByRole('region', { name: '지금 할 일' }).getByRole('button', { name: '게임에 보내기', exact: true })).toBeEnabled()
     })
     await test.step('아이템은 마무리 자체 카드에서 전송', async () => {
       await named(page, '라이브러리').first().click()
       await named(page, '상자').click()
-      for (const [stage, hint] of [['디자인', '고른 시안이 1판으로 확정됐습니다'], ['픽셀', '1판 확정']]) {
+      for (const [stage, hint] of [['디자인', '1판 확정'], ['픽셀', '1판 확정']]) {
         await toStageScreen(page, stage)
         await expect(page.locator('.stage-title .hint')).toContainText(hint)
         await expect(todo).toHaveCount(0)
@@ -446,7 +448,7 @@ test('W74 X01 · 에셋마다 할 일, 단계 이동, 전송 카드가 가리키
       await named(page, '라이브러리').click()
       await named(page, '여우 모델').click()
       await toStageScreen(page, '모델')
-      await expect(page.locator('.stage-title .hint')).toContainText('확정하면 1판이 됩니다')
+      await expect(page.locator('.stage-title .hint')).toContainText('다음 1판')
       await expect(todo.locator('.todo-next .btn-primary')).toHaveText('1판으로 확정')
       await named(page, '라이브러리').click()
       await named(page, '여우 렌더').click()
@@ -502,6 +504,7 @@ test('W74 X03 · 옛 손질에서 확인 판, 검사 중 확정과 AI 밑바탕'
 
     await startRun(assetId, '04-touch', { kind: 'check', question: '지금 작업본의 그림을 검토합니다' }, hold)
     await expect.poll(async () => (await openedRuns(page, asset)).map(({ task, state }) => [task.kind, state])).toEqual([['check', 'running']])
+    await expect(next.getByRole('button', { name: '직접 고치기', exact: true })).toBeEnabled()
     await expect(confirm).toBeEnabled()
     await confirm.click()
     await expect.poll(() => touch.listVersions()).toEqual([1])
@@ -516,7 +519,9 @@ test('W74 X03 · 옛 손질에서 확인 판, 검사 중 확정과 AI 밑바탕'
     await startRun(assetId, '04-touch', reason, { edits: [[{ x: 21, y: 20, before: RED, after: DARK }]] })
     await expect(next).toContainText('AI 결과가 나왔습니다', { timeout: 40_000 })
     await next.getByRole('button', { name: '밑바탕으로 받기', exact: true }).click()
-    await expect(next).toContainText('밑바탕으로 받았습니다')
+    await expect(next).toContainText('밑바탕으로 받음')
+    await expect(page.getByRole('region', { name: '할 일' })).toContainText('「편집기에서 따라 칠하기」')
+    await expect(next.getByRole('button', { name: '직접 고치기', exact: true })).toHaveCount(0)
     await expect(next.getByRole('button', { name: '편집기에서 따라 칠하기', exact: true })).toBeEnabled()
     const { document } = await touch.readDraft()
     const references = document.layers.filter((layer) => layer.kind === 'reference')
@@ -541,6 +546,12 @@ test('W74 X03 · 일과 옛 단계 복귀, 편집·확정·실행·전송, 마�
     const dir = resolve(fixture.userData, '..')
     await designedCharacter(lib)
     await rigCharacter(lib, dir)
+    const guidance = await designedCharacter(lib, '픽셀 안내 기사')
+    const guidanceId = guidance.meta.assetId
+    await scriptRun(lib.root, guidanceId, '02-pixel', join(dir, 'guidance-pixel'))
+    await confirmDraft(lib.root, guidanceId, '02-pixel')
+    await scriptRun(lib.root, guidanceId, '03-clean', join(dir, 'guidance-clean'))
+    await confirmDraft(lib.root, guidanceId, '03-clean')
     const { assetId } = await importPicture(lib, await picture(dir, '옛 기사'), { name: '옛 기사', palette: [DARK, RED] })
     const touch = new StageStore<PixelDocument>(await openAsset(lib, assetId), '04-touch')
     const prop = await paintProp(lib)
@@ -566,23 +577,43 @@ test('W74 X03 · 일과 옛 단계 복귀, 편집·확정·실행·전송, 마�
       await expect(button('시안 격자 검사')).toBeEnabled()
       await backToTaskScreen(page, '픽셀 손질')
     })
+    await test.step('확정한 픽셀과 정리에서 안내와 다음 단계 확인', async () => {
+      for (const [stage, next, guidance] of [
+        ['픽셀', '손질', '픽셀은 손질에서 직접 고칩니다.'],
+        ['정리', '손질', '정리 없이 넘기기 → 최신 픽셀 판 사용']
+      ]) {
+        await open('픽셀 안내 기사', stage)
+        const todo = page.getByRole('region', { name: '할 일' })
+        await expect(title).toContainText('1판 확정')
+        await expect(todo.getByText(guidance, { exact: false })).toBeVisible()
+        await expect(todo.getByRole('button', { name: `다음 단계로 · ${next}`, exact: true })).toBeEnabled()
+      }
+    })
     await test.step('과도기 캐릭터의 손질 작업본 확정', async () => {
       await open('옛 기사', '손질')
       const draft = await touch.readDraft()
-      await expect(title).toContainText('확정하면 1판')
+      await expect(title).toContainText('다음 1판')
       await page.getByRole('region', { name: '할 일' }).getByRole('button', { name: '1판으로 확정', exact: true }).click()
       await expect(title).toContainText('1판 확정')
       expect((await touch.readVersion(1)).document).toEqual(draft.document)
+      const todo = page.getByRole('region', { name: '할 일' })
+      await expect(todo.getByText('「직접 고치기」에서 픽셀 편집', { exact: true })).toBeVisible()
+      await expect(todo.getByRole('button', { name: '동작 만들기', exact: true })).toBeEnabled()
     })
     await test.step('옛 모형과 관절에서 부위로, 부위에서 동작으로 이어지기', async () => {
       await button('라이브러리').first().click()
       await button('관절 사람').click()
       await toStageScreen(page)
       const next = page.getByRole('region', { name: '할 일' }).locator('.todo-next .btn-primary')
-      for (const [stage, action] of [['관절', '부위 단계로'], ['모형', '부위 단계로'], ['부위', '동작 만들기']]) {
+      for (const [stage, action, guidance] of [
+        ['관절', '부위 단계로', '굽는 곳에 관절 점'],
+        ['모형', '부위 단계로', '팔다리가 그림과 맞으면 확정'],
+        ['부위', '동작 만들기', '경계가 어긋나면 편집기에서 픽셀 옮기기']
+      ]) {
         await page.locator(`.strip-box[title="${stage}"]`).click()
         await expect(page.locator('.stage-title h1')).toHaveText(stage)
         await expect(title).toContainText('1판 확정')
+        await expect(page.getByRole('region', { name: '할 일' })).toContainText(guidance)
         await expect(next).toHaveText(action)
         await expect(next).toBeEnabled()
       }
@@ -600,7 +631,7 @@ test('W74 X03 · 일과 옛 단계 복귀, 편집·확정·실행·전송, 마�
     })
     await test.step('아이템은 손질 새 판을 받고도 기존 마무리 판을 전송', async () => {
       await open('상자', '마무리')
-      await expect(page.locator('.stage-message')).toContainText('손질에 새 2판이 생겼습니다')
+      await expect(page.locator('.stage-message')).toContainText('손질 1판 → 2판')
       await page.locator('.confirm-card').getByRole('button', { name: '게임에 보내기', exact: true }).click()
       await expect(page.locator('.stage-message')).toContainText('보냈습니다.')
       const bundle = JSON.parse(await readFile(join(fixture.bundleDir(item.meta.assetId), 'export.json'), 'utf8'))
@@ -610,8 +641,8 @@ test('W74 X03 · 일과 옛 단계 복귀, 편집·확정·실행·전송, 마�
       await open('여우 렌더', '렌더')
       await page.getByLabel('까닭').fill('렌더 시험')
       await button('렌더 실행').click()
-      await expect(button('받아들이기')).toBeEnabled({ timeout: 60_000 })
-      await button('받아들이기').click()
+      await expect(button('받기')).toBeEnabled({ timeout: 60_000 })
+      await button('받기').click()
       await expect(page.locator('.scene-player .pic-tag').first()).toContainText('작업본 · 확정 전 · 동 e · 컷 1/1')
       const store = new StageStore<SceneDocument>(fox, SCENE_STAGES.render)
       expect((await store.readDraft()).document.render?.cuts).toHaveLength(4)
@@ -640,13 +671,14 @@ test('W74 X03 · 일과 옛 단계 복귀, 편집·확정·실행·전송, 마�
       await expect(collision).not.toHaveValue(oldCollision)
       await button('다 찍음').click()
       await button('마무리 값 저장').click()
-      await expect(button('되돌리기')).toBeEnabled()
+      const undo = page.locator('.kind-card').getByRole('button', { name: /^되돌리기 · / })
+      await expect(undo).toBeEnabled()
       const saved = (await store.readDraft()).document.finish
       expect(saved?.kind).toBe('prop')
       if (saved?.kind !== 'prop' || original?.kind !== 'prop') throw new Error('소품 마무리 값이 없습니다')
       expect(saved.anchor).not.toEqual(original.anchor)
       expect(saved.collision).not.toEqual(original.collision)
-      await button('되돌리기').click()
+      await undo.click()
       await expect(anchor).toHaveValue(oldValue)
       await expect(collision).toHaveValue(oldCollision)
       await expect(button('되돌리기')).toBeDisabled()

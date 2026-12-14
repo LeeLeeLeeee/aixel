@@ -58,8 +58,8 @@ test('a redo sent right after accepting an overlap result starts', async () => {
       await touch.applyEdit({ author: 'human', reason: '손으로 고침', baseHash: documentHash(draft.document), changes: [mine] })
       await expect(page.getByRole('button', { name: '모두 AI 것' })).toBeVisible({ timeout: 30_000 })
       await page.getByRole('button', { name: '모두 AI 것' }).click()
-      await page.getByRole('button', { name: '받아들이기' }).click()
-      await expect(page.getByRole('button', { name: '받아들이기' })).toHaveCount(0)
+      await page.getByRole('button', { name: '받기', exact: true }).click()
+      await expect(page.getByRole('button', { name: '받기', exact: true })).toHaveCount(0)
       current = ai
     }
     for (let round = 1; round <= 5; round++) await request(round)

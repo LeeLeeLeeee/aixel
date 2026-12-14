@@ -1,11 +1,10 @@
-// W60l (audit-w60k 상 1): 「뒤 단계 이어서 다시 만들기」 in 「할 일」 of 손질, 모형, 관절 and 부위.
+// W60l (audit-w60k 상 1): 「뒤 단계 이어서 만들기」 in 「할 일」 of 손질, 모형, 관절 and 부위.
 import { useEffect, useState } from 'react'
 import { MANNEQUIN_STAGE } from '../../shared/mannequin'
 import type { RigChainChoice, RigChainResult, RigChainStage } from '../../shared/rigChain'
 import type { StageView } from '../../shared/stages'
 import { NextAction } from './NextAction'
 import { useFocusCount } from '../useFocus'
-import { wordJosa } from '../../shared/korean'
 
 /** The stages the chain may make again, and the screens that offer it. */
 export const RIG_CHAIN_SCREENS = new Set<string>(['04-touch', MANNEQUIN_STAGE, '05-joints', '06-parts'])
@@ -90,7 +89,7 @@ export function useRigChain({ root, assetId, busy, setBusy, onStage }: {
       if (!r.ok) return setError(r.error)
       pendingAsks.delete(key)
       setPending(null)
-      onStage(asked.stageId, '무기 뼈를 더했습니다. 아래 「무기」 칸에서 두 점을 끌어 맞춘 뒤 확정하고, 부위는 다시 「뒤 단계 이어서 다시 만들기」로 만듭니다.')
+      onStage(asked.stageId, '무기 관절 추가됨 · 점 맞추기 → 관절 확정 → 뒤 단계 이어서 만들기')
     } finally {
       setBusy(false)
     }
@@ -110,9 +109,9 @@ export function RigChainQuestion({ chain, stageId, busy, onStage }: {
   const weapon = asked?.weapon
   if (asked && weapon) {
     return (
-      <NextAction title={`${weapon.name}${wordJosa(weapon.name, '을', '를')} 찾지 못했습니다`} text={asked.text}>
+      <NextAction title={`그림에서 ${weapon.name} 찾지 못함`} text="관절 화면에서 무기 점 맞추기">
         <div className="todo-next-buttons">
-          <button type="button" className="btn-primary" disabled={busy} onClick={() => void addWeapon()}>무기 더하기</button>
+          <button type="button" className="btn-primary" disabled={busy} onClick={() => void addWeapon()}>무기 관절 만들기</button>
           <button type="button" className="btn" disabled={busy} onClick={() => void run(choices, true)}>{asked.keep}</button>
         </div>
         {error ? <p className="hint hint-warn" role="alert">{error}</p> : null}
@@ -122,7 +121,7 @@ export function RigChainQuestion({ chain, stageId, busy, onStage }: {
   if (!asked) return null
   const answer = (choice: RigChainChoice) => void run({ ...choices, [asked.stageId]: choice })
   return (
-    <NextAction title={`${NAMES[asked.stageId]} 단계에서 멈췄습니다`} text={asked.text}>
+    <NextAction title={`${NAMES[asked.stageId]} · 만들기 멈춤`} text={asked.text}>
       <div className="todo-next-buttons">
         <button type="button" className="btn-primary" disabled={busy} onClick={() => answer('keep')}>{asked.keep}</button>
         {asked.fresh ? <button type="button" className="btn" disabled={busy} onClick={() => answer('fresh')}>{asked.fresh}</button>
@@ -154,22 +153,27 @@ export function RigChainCard({ root, assetId, stageId, behind, stages, busy, set
   if (question) return question
   const inputs = behind.map((id) => {
     const current = stages.find(({ def }) => def.id === id)?.versions.at(-1)
-    if (!current) return `${NAMES[id]} 단계는 아직 확정한 판이 없습니다.`
+    if (!current) return `${NAMES[id]} 확정 판 없음`
     const used = current.inputs.filter((ref) => ref.assetId === assetId).map((ref) => {
       const stage = stages.find(({ def }) => def.id === ref.stageId)
       if (!stage) return null
       const newest = stage.versions.at(-1)?.version
-      const newer = newest && newest > ref.version ? `(새 판은 ${newest}판)` : ''
+      const newer = newest && newest > ref.version ? ` → ${newest}판` : ''
       return `${stage.def.label} ${ref.version}판${newer}`
     }).filter(Boolean)
-    return used.length ? `${NAMES[id]} ${current.version}판의 기준은 ${used.join(', ')}입니다.` : `${NAMES[id]} ${current.version}판을 다시 만들 차례입니다.`
+    return used.length ? `${NAMES[id]} ${current.version}판 · 기준 ${used.join(', ')}` : `${NAMES[id]} ${current.version}판 · 다시 만들기`
   })
   const auto = behind.filter((id) => id !== '06-parts').map((id) => NAMES[id])
+  const effects = [
+    auto.length ? `${auto.join('·')} 자동 확정` : null,
+    '부위 확인 후 확정',
+    '손수정이 있으면 선택'
+  ].filter(Boolean).join(' · ')
   return (
-    <NextAction title="뒤 단계를 이어서 만들 차례입니다"
-      text={`${inputs.join(' ')} ${auto.length ? `앱이 ${auto.length === 2 ? '모형과 관절' : auto[0]} 단계의 새 판을 만들고 바로 확정합니다. ` : ''}부위는 앱이 작업본을 만들면 그림을 확인하고 직접 확정합니다. 손으로 고친 단계가 있으면 앱이 멈추고 어떻게 이어 갈지 묻습니다.`}>
+    <NextAction title="뒤 단계 다시 만들기" text={effects}>
+      {inputs.map((input, index) => <p className="hint" key={behind[index]}>{input}</p>)}
       <div className="todo-next-buttons">
-        <button type="button" className="btn-primary" disabled={busy} onClick={() => void run({})}>{busy ? '이어서 만드는 중…' : '뒤 단계 이어서 다시 만들기'}</button>
+        <button type="button" className="btn-primary" disabled={busy} onClick={() => void run({})}>{busy ? '이어서 만드는 중' : '뒤 단계 이어서 만들기'}</button>
       </div>
       {error ? <p className="hint hint-warn" role="alert">{error}</p> : null}
     </NextAction>

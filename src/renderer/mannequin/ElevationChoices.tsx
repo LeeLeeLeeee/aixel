@@ -56,7 +56,7 @@ export function ElevationChoices({ fit, picture, canvas, disabledWhy, defaultEle
   }, [fit, picture, canvas.width, canvas.height])
   return (
     <div className="mq-group">
-      <span className="mq-group-label">내려다보는 각도 고르기 · 지금 {Math.round(fit.view.elevation)}°{defaultElevation === null ? '' : ` · 기본 ${defaultElevation}°`}</span>
+      <span className="mq-group-label">닮은 각도 · 지금 {Math.round(fit.view.elevation)}°{defaultElevation === null ? '' : ` · 기본 ${defaultElevation}°`}</span>
       <div className="mq-elevations">
         {ELEVATION_CHOICES.map((elevation, i) => {
           const now = Math.round(fit.view.elevation) === elevation
@@ -70,7 +70,7 @@ export function ElevationChoices({ fit, picture, canvas, disabledWhy, defaultEle
           )
         })}
       </div>
-      <span className="dim-text">{disabledWhy ?? '손질 그림과 가장 닮은 각도를 고릅니다. 방향 그림 단계의 가이드와 방향마다의 부위가 이 각도로 찍힙니다.'}</span>
+      <span className="dim-text">{disabledWhy ?? '방향 그림 가이드와 부위에 적용'}</span>
     </div>
   )
 }

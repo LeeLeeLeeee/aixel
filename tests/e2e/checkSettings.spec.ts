@@ -113,7 +113,7 @@ test('M19b: 검사 켜고 끄기 화면', async () => {
       await expect(locked).not.toContainText('시험을 마친 뒤')
       await expect(locked).toContainText('동작 그림 검사 · 끄면 컷마다 키나 자리가 흔들리는 동작이 게임에 그대로 갑니다.')
       await expect(locked).toContainText('보낼 그림 파일')
-      await expect(pop).toContainText('「외곽선 검사」 체크 상자에서 정합니다')
+      await expect(page.getByRole('checkbox', { name: '외곽선 필수' })).toBeVisible()
       await shot(page, 'm20-10-locked')
       await locked.locator('summary').click()
       await pop.getByRole('button', { name: '그림 품질 알림 모두 끄기' }).click()
@@ -133,7 +133,7 @@ test('M19b: 검사 켜고 끄기 화면', async () => {
       await page.locator('.checks-off-line').getByRole('button', { name: '검사 설정' }).click()
       await expect(pop).toBeVisible()
       await pop.getByRole('button', { name: '이 설정을 새 에셋 기본으로' }).click()
-      await expect(pop).toContainText('새 에셋 기본을 저장했습니다 · 캐릭터 키 외 9개 꺼 둠')
+      await expect(pop).toContainText('라이브러리 기본 저장됨 · 캐릭터 키 외 9개 꺼 둠')
       await pop.getByRole('button', { name: '그림 품질 알림 모두 켜기' }).click()
       await expect(summary).toHaveText('검사: 모두 켬')
       await summary.click()
@@ -180,7 +180,7 @@ test('M19b: 검사 켜고 끄기 화면', async () => {
       await page.getByRole('button', { name: '단계 화면으로' }).first().click()
 
       // 3 (second half). The confirm line names what this version records; the version list shows it after.
-      await expect(page.getByText('꺼 둔 검사 1개(색 덩어리)도 이 판에 함께 기록합니다', { exact: false }).first()).toBeVisible()
+      await expect(page.getByText('꺼 둔 검사 1개(색 덩어리)', { exact: false }).first()).toBeVisible()
       await shot(page, 'confirm-note')
       await page.getByRole('button', { name: '2판으로 확정' }).first().click()
       await expect(page.locator('button.ver-card', { hasText: /^2판/ })).toContainText('꺼 둔 검사 색 덩어리')
