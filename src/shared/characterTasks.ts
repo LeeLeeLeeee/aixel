@@ -85,6 +85,8 @@ export interface PoseTaskView {
   recut: PoseRecutAsk | null
   upstream: { sourceHash: string; used: InputVersionRef; latest: InputVersionRef; asking: boolean } | null
   confirmReason: { checks: string[]; text: string } | null
+  /** W75: the parts were cut by an older cut rule; 「관절과 부위 준비」 cuts them again. */
+  cutChanged?: boolean
   partsPreview?: string | null
   hiddenParts?: PoseHiddenPart[]
 }

@@ -449,7 +449,9 @@ export function PoseTask(p: {
     text = '아래 설명을 보고 골라 주세요. 답하기 전에는 부위를 자르지 않고, 자세 확인을 확정할 수 없습니다.'
   } else if (at === 'joints' || at === 'parts') {
     buttons = <button type="button" className="btn btn-primary" disabled={busy || why !== null} onClick={() => void prepare()}>관절과 부위 준비</button>
-    text = `모형을 맞췄습니다. 다음은 앱이 모형에서 관절 점을 채우고 부위를 자릅니다. AI를 쓰지 않습니다.${stale ? ` 이전 판 그대로 쓰는 중 · 픽셀 손질 ${stale.used ?? '?'}판 기준.` : ''}`
+    text = view.pose?.cutChanged
+      ? '부위 자르기 규칙이 바뀌었습니다. 「관절과 부위 준비」를 누르면 앱이 같은 모형과 관절로 부위를 다시 자릅니다. 손으로 고친 곳이 있으면 어떻게 쓸지 먼저 묻습니다.'
+      : `모형을 맞췄습니다. 다음은 앱이 모형에서 관절 점을 채우고 부위를 자릅니다. AI를 쓰지 않습니다.${stale ? ` 이전 판 그대로 쓰는 중 · 픽셀 손질 ${stale.used ?? '?'}판 기준.` : ''}`
   } else {
     const reasonWhy = now.confirmReason && !reason.trim() ? '넘어가는 까닭을 적어 주세요.' : null
     buttons = (

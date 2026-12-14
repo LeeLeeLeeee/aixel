@@ -16,6 +16,7 @@ TOOLS = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(TOOLS))
 
 import rig2d  # noqa: E402
+from rig_io import read_json, write_json  # noqa: E402
 import split  # noqa: E402
 from split_pkg import segment  # noqa: E402
 
@@ -106,13 +107,23 @@ class PartReachCheckTest(unittest.TestCase):
         for name in ("w75_seal", "w75_rat"):
             self.assertTrue(reach_check(name)["ok"], name)
 
-    def test_no_model_no_check(self):
+    def review_ids(self, keep_model):
+        # The cut's rig.json carries the model; a folder checked again (or filled) has no separate model.json.
         with tempfile.TemporaryDirectory() as temp:
             out = Path(temp)
             split.parts_split({"base": "base.png", "skeleton": "rig.json"}, FIXTURES / "w75_rat", out)
+            rig = read_json(out / "rig.json")
+            self.assertIn("mask", rig["model"])
+            if not keep_model:
+                write_json(out / "rig.json", {k: v for k, v in rig.items() if k != "model"})
             (out / "review").mkdir()
-            checks = split.parts_review({"base": "base.png", "rig": "."}, out, out / "review")["checks"]
-        self.assertNotIn("partReach", [c["id"] for c in checks])
+            return [c["id"] for c in split.parts_review({"base": "base.png", "rig": "."}, out, out / "review")["checks"]]
+
+    def test_the_model_inside_the_rig_is_judged_too(self):
+        self.assertIn("partReach", self.review_ids(keep_model=True))
+
+    def test_no_model_no_check(self):
+        self.assertNotIn("partReach", self.review_ids(keep_model=False))
 
 
 class EmptyAndTinyWordsTest(unittest.TestCase):
@@ -127,6 +138,19 @@ class EmptyAndTinyWordsTest(unittest.TestCase):
         self.assertEqual(checks["emptyParts"]["detail"], "가려진 칸까지 세면 모든 부위에 칸이 있음")
         self.assertIn("fl_l_up 보이는 칸 0칸(가려진 칸만 있음)", checks["tinyParts"]["detail"])
         self.assertTrue(checks["tinyParts"]["detail"].startswith("보이는 칸이 적은 부위: "))
+
+    def test_a_part_with_no_cell_at_all_is_not_said_to_have_hidden_cells(self):
+        # W75 리뷰: a folded wing drawn without cells was 「칸이 하나도 없는 부위」 under 빈 부위 and 「가려진 칸만 있음」
+        # under 작은 부위.
+        with tempfile.TemporaryDirectory() as temp:
+            out = Path(temp)
+            split.parts_split({"base": "base.png", "skeleton": "rig.json"}, FIXTURES / "w75_rat", out)
+            write_json(out / "parts" / "fl_l_up.json", {"at": [0, 0], "rows": ["."]})
+            (out / "review").mkdir()
+            checks = {c["id"]: c for c in split.parts_review({"base": "base.png", "rig": "."}, out, out / "review")["checks"]}
+        self.assertEqual(checks["emptyParts"]["parts"], ["fl_l_up"])
+        self.assertNotIn("fl_l_up 보이는 칸 0칸(가려진 칸만 있음)", checks["tinyParts"]["detail"])
+        self.assertIn("fl_l_up 칸 없음(가려진 칸도 없음)", checks["tinyParts"]["detail"])
 
 
 if __name__ == "__main__":

@@ -20,6 +20,12 @@ FIXTURE = Path(__file__).resolve().parent / "fixtures" / "hero_sword"
 SWORD = (slice(44, 57), slice(13, 21))
 
 
+def sword_box(shape, wider=0):
+    box = np.zeros(shape, bool)
+    box[SWORD[0], SWORD[1].start:SWORD[1].stop + wider] = True
+    return box
+
+
 class HeldPieceTest(unittest.TestCase):
     def setUp(self):
         rig = split.with_model(read_json(FIXTURE / "rig.json"), FIXTURE)
@@ -27,6 +33,9 @@ class HeldPieceTest(unittest.TestCase):
         self.rig = rig
         self.slots = [s for s in rig["slots"] if s["part"] is not None and not s.get("fx")]
         self.names = [s["part"] for s in self.slots]
+
+    def covered(self):
+        return segment.model_owner(self.base, self.rig, self.slots) >= 0
 
     def owner(self):
         return segment.assign(self.base, self.rig, self.slots, self.line, self.mats, self.rig.get("edits", []))
@@ -39,16 +48,35 @@ class HeldPieceTest(unittest.TestCase):
 
     def test_only_cells_touching_a_hand_move(self):
         # The pelvis's cells lie off its bone line too but touch no hand: every part but the sword's keeps its cells.
-        # W75: the cells past the model's outline (astray()) now give the blade to the hand before this step, so the
-        # step is measured on the nearest bone's cut, as a rig without a 3D model is cut.
-        with mock.patch.object(segment, "astray", lambda owner, *_: owner):
-            with mock.patch.object(segment, "held_pieces", lambda *args: None, create=True):
+        # W75: measured on the cut as it runs, against the nearest bone alone (the model's outline now gives the
+        # blade to the hand before the held-piece step, so that step alone moves nothing here).
+        with mock.patch.object(segment, "held_pieces", lambda *args: None, create=True):
+            with mock.patch.object(segment, "astray", lambda owner, *_: owner):
                 before = self.owner()
-            after = self.owner()
-        moved = before != after
+        after = self.owner()
+        hand = self.names.index("hand_r")
+        moved = (after == hand) & (before != hand)
         self.assertTrue(moved.any())
-        self.assertEqual(set(np.unique(after[moved]).tolist()), {self.names.index("hand_r")})
         self.assertEqual(set(np.unique(before[moved]).tolist()), {self.names.index("leg_r_lo")})
+        self.assertFalse(moved[np.ones(moved.shape, bool) & ~sword_box(moved.shape)].any())
+        self.assertFalse(((before == hand) & (after != hand)).any())
+
+    def test_a_long_blade_beside_the_shin_stays_in_the_hand(self):
+        # W75 리뷰: the blade moved 2 cells toward the shin and 4 cells wider. The shin's model outline lies within
+        # reach of its near side, and the shin took the whole blade from there.
+        blade = sword_box(self.base.shape[:2]) & (self.base[..., 3] > 0) & ~self.covered()
+        base = self.base.copy()
+        base[blade] = 0
+        long = np.zeros(blade.shape, bool)
+        for y, x in zip(*np.nonzero(blade)):
+            for dx in range(2, 7):
+                if base[y, x + dx, 3] == 0:
+                    base[y, x + dx] = self.base[y, x]
+                    long[y, x + dx] = True
+        self.base = base
+        long = self.owner()[long]
+        self.assertGreater(len(long), 60)
+        self.assertEqual({self.names[i] for i in np.unique(long)}, {"hand_r"})
 
     def test_the_shin_is_not_measured_with_the_blade(self):
         with tempfile.TemporaryDirectory() as temp:

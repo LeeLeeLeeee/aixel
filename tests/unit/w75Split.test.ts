@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest'
 import { RigQualityCard } from '../../src/renderer/stage/Cards'
 import type { StageView } from '../../src/shared/stages'
 import { brokenPartsCheck, readRigChecks, rigCheck } from '../../src/core/stages/rigStages'
-import { partsReasonText } from '../../src/core/stages/state'
+import { partsReasonChecks, partsReasonText } from '../../src/core/stages/state'
 import { poseReasonText } from '../../src/renderer/stage/tasks/PoseTask'
 import type { RigPartLayer } from '../../src/core/methods/pixel/document'
 import type { Rgba } from '../../src/core/png'
@@ -47,6 +47,14 @@ describe('W75 split: a near limb part that shows no cell stops 확정', () => {
     expect(brokenPartsCheck(rig, 'f1', images, 16, 16)).toMatchObject({ ok: true })
   })
 
+  it('lets a shield cover the near hand whole (equipment in front is the picture, not a lost limb)', () => {
+    const rig = layer([['fl_l_up', 1, 1, 0], ['fl_l_lo', 2, 2, 0], ['torso', 0, 0, 0], ['head', 6, 0, 2], ['fl_r_up', 7, 0, 2], ['fl_r_lo', 8, 0, 2]])
+    rig.parts.push({ ...part('shield', '방패', 'fl_r_lo'), role: 'equip' } as unknown as RigPartLayer['parts'][number])
+    rig.shapes.push({ id: 's-shield', partId: 'shield', name: 'shield', image: { hash: 'full', ext: 'png' } } as RigPartLayer['shapes'][number])
+    rig.frames.f1.push({ partId: 'shield', shapeId: 's-shield', x: 6, y: 0, z: 9, swap: {} } as RigPartLayer['frames'][string][number])
+    expect(brokenPartsCheck(rig, 'f1', images, 16, 16)).toMatchObject({ ok: true })
+  })
+
   it('leaves a near part with no cell at all to the 빈 부위 notice (a body drawn without it, like a folded wing)', () => {
     const rig = layer([['fl_l_up', 1, 1, 0], ['fl_l_lo', 2, 2, 0], ['torso', 0, 0, 6], ['head', 6, 0, 2], ['fl_r_up', 7, 0, 2], ['fl_r_lo', 8, 0, 2]], 'fl_r_lo')
     expect(brokenPartsCheck(rig, 'f1', images, 16, 16)).toMatchObject({ ok: true })
@@ -66,6 +74,13 @@ describe('W75 split: the 확정 reason line says what stops it', () => {
     expect(partsReasonText(['brokenParts'])).toBe('몸통이나 팔다리 칸이 비었습니다. 편집기에서 칸을 그 부위로 옮기거나, 그대로 확정하려면 까닭을 적어 주세요.')
     expect(partsReasonText(['partReach'])).toBe('모형보다 넓게 퍼진 부위가 있습니다. 「AI로 모형 맞추기」나 「모형 맞추기」로 모형을 다시 맞춘 뒤 관절과 부위를 다시 준비하거나, 그대로 확정하려면 까닭을 적어 주세요.')
     expect(partsReasonText(['brokenParts', 'partReach'])).toMatch(/^몸통이나 팔다리 칸이 비었고 모형보다 넓게 퍼진 부위가 있습니다/)
+  })
+
+  it('lets the parts of a direction pass 「모형보다 넓은 부위」 with a reason too (W75 리뷰)', () => {
+    expect(partsReasonChecks('06-parts')).toEqual(['brokenParts', 'partReach'])
+    expect(partsReasonChecks('08-parts-ne')).toEqual(['partReach'])
+    expect(partsReasonChecks('05-joints')).toEqual([])
+    expect(partsReasonText(['partReach'], '08-parts-ne')).toBe('모형보다 넓게 퍼진 부위가 있습니다. 방향 그림과 모형이 맞는지 확인하고, 그대로 확정하려면 까닭을 적어 주세요.')
   })
 
   it('자세 확인 names its own model buttons in the same line', () => {

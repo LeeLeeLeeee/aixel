@@ -448,6 +448,19 @@ describe.skipIf(!pythonPath)('자세 확인 일', { timeout: 60_000 }, () => {
     await confirm()
   })
 
+  it('W75 리뷰: 자르기 규칙이 바뀌기 전의 부위 작업본은 「관절과 부위 준비」로 다시 자른다', async () => {
+    const { target, parts, current } = await preparedPose()
+    const draft = await parts.readDraft()
+    const { cut: _cut, ...older } = draft.origin!.pose!
+    // A draft cut before the rule changed: the same inputs, no cut rule written.
+    await parts.replaceDraft(draft.document, 'tool:stage', { ...draft.origin!, pose: older }, draft)
+    expect((await readCharacterTasks(target)).pose?.status).toBe('calculate')
+    expect((await current()).confirmWhy).toBe('부위 자르기 규칙이 바뀌었습니다. 「관절과 부위 준비」로 다시 잘라 주세요.')
+    expect(await preparePose(target, { kind: 'calculate' }, options)).toBe('관절과 부위 작업본을 준비했습니다.')
+    expect((await parts.readDraft()).origin?.pose?.cut).toBeGreaterThan(0)
+    expect((await readCharacterTasks(target)).pose?.status).toBe('review')
+  })
+
   it('자세 일을 확정하기 전에 편집한 부위를 다시 검사한다', async () => {
     const { parts, current, confirm, checkRun } = await preparedPose()
     const draft = await parts.readDraft()

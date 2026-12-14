@@ -369,10 +369,12 @@ def astray(owner, model, opaque, skeleton, slots):
     for i, cells in enumerate(alone):
         reach = dilate(cells | (model == i), MODEL_REACH) if (cells.any() or (model == i).any()) else cells
         near |= reach & (owner == i)
-    near |= np.isin(owner, held(skeleton, slots))
-    seed = np.where(model >= 0, model, np.where(near, owner, -1))
-    found = spread(seed, opaque)
-    return np.where(found >= 0, found, owner)
+    grip = np.isin(owner, held(skeleton, slots))
+    # Only the model's parts and a held item spread: a cell the nearest bone keeps keeps it but passes it on to no
+    # other. A long blade held in the hand (no weapon bone) lay within reach of the shin beside it, and the shin
+    # spread from those cells over the whole blade (W75 리뷰).
+    found = spread(np.where(model >= 0, model, np.where(grip, owner, -1)), opaque)
+    return np.where(near | grip | (found < 0), owner, found)
 
 
 def assign(base, skeleton, slots, line, mats, edits, step="06-parts"):

@@ -263,6 +263,8 @@ def part_reach(rig, model, slots, images, base):
 
 def review_parts(out, sent, rig, parts, base, line, mats, *, skips=None, look=False, model=None):
     skips = skips or Skips()
+    # W75 리뷰: a cut's rig.json carries its model, so a folder checked again or filled is judged as it was cut.
+    model = model if model is not None else rig.get("model")
     inspect_joints = skips.wants("joints", "관절 연결")
     inspect_assignment = skips.wants("misassigned", "부위 배정")
     inspect_hidden = skips.wants("hidden", "가려진 곳")
@@ -349,8 +351,10 @@ def review_parts(out, sent, rig, parts, base, line, mats, *, skips=None, look=Fa
         seen = [(int((top == i).sum()), int((top == i).any(1).sum())) for i in range(len(names))]
         # W75: counts the cells shown, where 빈 부위 counts the hidden ones too; the words say which (a far leg hidden
         # whole behind the chest passed 빈 부위 and was 「0칸」 here, read as a contradiction).
-        tiny = [f"{n} 보이는 칸 {px}칸(가려진 칸만 있음)" if px == 0 else f"{n} 보이는 칸 {px}칸 {rows}줄"
-                for n, (px, rows) in zip(names, seen) if px < TINY_PX or rows < TINY_ROWS]
+        # A part with no cell at all (빈 부위) has no hidden cells either (W75 리뷰).
+        tiny = [(f"{n} 보이는 칸 0칸(가려진 칸만 있음)" if img[..., 3].any() else f"{n} 칸 없음(가려진 칸도 없음)") if px == 0
+                else f"{n} 보이는 칸 {px}칸 {rows}줄"
+                for n, (px, rows), img in zip(names, seen, images) if px < TINY_PX or rows < TINY_ROWS]
         checks.append({"id": "tinyParts", **inform(not tiny),
                        "detail": f"부위 {len(names)}개, 보이는 칸이 적은 부위 없음" if not tiny else f"보이는 칸이 적은 부위: {', '.join(tiny)}"})
     if inspect_bones:

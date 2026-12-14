@@ -2,6 +2,7 @@ import { mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { CharacterTaskTarget, ConfirmTaskRequest, PosePrepareRequest, PoseRecutAsk, PoseTaskView, RestoreTaskRequest } from '../../shared/characterTasks'
 import { MANNEQUIN_STAGE } from '../../shared/mannequin'
+import { PART_CUT_RULE } from '../../shared/rig'
 import type { StageView } from '../../shared/stages'
 import type { AssetHandle } from '../asset'
 import { readCheckSettings } from '../checkSettings'
@@ -74,13 +75,14 @@ function poseDraftHash({ model, joints, parts }: Snapshot): string | null {
 
 function dependencies(touch: InputRef, model: PixelDocument, joints?: PixelDocument): PoseDraftInputs {
   return { touch, drafts: [{ stageId: MANNEQUIN_STAGE, hash: documentHash(model) },
-    ...(joints ? [{ stageId: JOINTS, hash: documentHash(joints) }] : [])] }
+    ...(joints ? [{ stageId: JOINTS, hash: documentHash(joints) }] : [])], ...(joints && { cut: PART_CUT_RULE }) }
 }
 function poseOrigin(pose: PoseDraftInputs): DraftOrigin {
   return { inputs: [pose.touch], startedFrom: pose.touch, pose }
 }
-function usesSource(origin: DraftOrigin | undefined, pose: PoseDraftInputs): boolean {
-  return samePoseInput(origin?.pose?.touch, pose.touch) && hashJson(origin?.pose?.drafts) === hashJson(pose.drafts)
+function usesSource(origin: DraftOrigin | undefined, pose: PoseDraftInputs, anyCut = false): boolean {
+  return samePoseInput(origin?.pose?.touch, pose.touch) && hashJson(origin?.pose?.drafts) === hashJson(pose.drafts) &&
+    (anyCut || origin?.pose?.cut === pose.cut)
 }
 
 async function poseContext(asset: AssetHandle, id: PoseStage) {
@@ -96,9 +98,12 @@ export async function inspectPose(asset: AssetHandle, stages: StageView[], curre
   const recut = choices.recut?.snapshot === sourceHash ? choices.recut.ask : null
   const upstream = used && touchRef && !samePoseInput(used, touchRef)
     ? { sourceHash, used, latest: touchRef, asking: !s.keepPrevious } : null
-  const reviewed = !!(model && joints && parts && selectedTouch && samePoseInput(used, selectedTouch) &&
+  const reviewedWith = (anyCut: boolean) => !!(model && joints && parts && selectedTouch && samePoseInput(used, selectedTouch) &&
     usesSource(joints.origin, dependencies(selectedTouch, model.document)) &&
-    usesSource(parts.origin, dependencies(selectedTouch, model.document, joints.document)))
+    usesSource(parts.origin, dependencies(selectedTouch, model.document, joints.document), anyCut))
+  const reviewed = reviewedWith(false)
+  // W75 리뷰: the same inputs cut by an older rule; 「관절과 부위 준비」 cuts them again (it kept the old draft before).
+  const cutChanged = !reviewed && reviewedWith(true)
   // A completed publication is visible even if the app stopped before aligning its drafts.
   const match = (id: PoseStage, version: Snapshot['modelVersion'], draft: Snapshot['model'], inputs: InputRef[]) =>
     !!version && (!draft || stageVersionMatch(id, version, documentHash(draft.document), { ...draft.origin, inputs, startedFrom: null }).sameDocument)
@@ -126,10 +131,11 @@ export async function inspectPose(asset: AssetHandle, stages: StageView[], curre
   const confirmWhy = lockedWhy ?? (waiting ? pending : recut ? '다시 자르기 전에 이전 편집을 어떻게 쓸지 골라 주세요.'
     : upstream?.asking ? '새 손질 판을 어떻게 쓸지 골라 주세요.'
     : confirmed ? '이미 확정한 판입니다.'
+    : cutChanged ? '부위 자르기 규칙이 바뀌었습니다. 「관절과 부위 준비」로 다시 잘라 주세요.'
     : !reviewed ? '모형에 맞춰 관절과 부위를 계산해 주세요.' : blockers ?? null)
   const fitted = model ? documentHash(model.document) !== s.initialModel : !!modelVersion
   const status: PoseTaskView['status'] = confirmed ? 'confirmed' : reviewed ? 'review' : fitted ? 'calculate' : 'fit'
-  const view: PoseTaskView = { status, recut, upstream, confirmReason: confirmWhy ? null : confirmReason }
+  const view: PoseTaskView = { status, recut, upstream, confirmReason: confirmWhy ? null : confirmReason, ...(cutChanged && { cutChanged }) }
   const confirmHash = confirmWhy ? null : hashJson([
     sourceHash, selectedTouch, rows.map(({ checks, checksOff, confirmReason }) => [checks?.checks, checksOff, confirmReason])
   ])

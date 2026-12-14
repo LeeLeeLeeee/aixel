@@ -117,8 +117,11 @@ export function brokenPartsCheck(layer: RigPartLayer, frameId: string, sizes: Re
   // W75: a part on the near side (the camera's side) with cells that all hide under other parts lost its picture to
   // a neighbour (the 태엽 쥐's lower foreleg to its foot): nothing should hide it. Far parts may hide behind the body;
   // a near part with no cell at all is a body drawn without it (a folded wing), the 빈 부위 notice.
+  // Equipment in front (a shield over the hand) is the picture, so only body parts count as hiding one.
+  const bodyIds = new Set(body.map(({ id }) => id))
+  const bodyTop = partOwners({ ...layer, frames: { [frameId]: (layer.frames[frameId] ?? []).filter(({ partId }) => bodyIds.has(partId)) } }, frameId, sizes, width, height)
   const near = new Set((layer.skeleton?.bones ?? []).filter(({ side }) => side === 'near').map(({ partId }) => partId))
-  const hidden = body.filter(({ id }) => near.has(id) && (own.get(id) ?? 0) > 0 && !top.some((at) => at === index.get(id)))
+  const hidden = body.filter(({ id }) => near.has(id) && (own.get(id) ?? 0) > 0 && !bodyTop.some((at) => at === index.get(id)))
   const words = [...(rootShown === 0 ? [`${named(root)} 보이는 칸 0칸`] : []), ...lost.map((part) => `${named(part)}부터 끝까지 0칸`),
     ...hidden.map((part) => `가까운 쪽 ${named(part)} 보이는 칸 0칸`)]
   return {

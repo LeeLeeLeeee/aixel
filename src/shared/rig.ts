@@ -322,3 +322,8 @@ export interface RigToolArgs {
 export const BROKEN_PARTS_CHECK = 'brokenParts'
 /** W75 「모형보다 넓은 부위」: a part whose hidden fill spreads far past its 3D model outline (막음, 까닭을 적으면 넘김). */
 export const PART_REACH_CHECK = 'partReach'
+/**
+ * W75: the part cut rule a 자세 확인 parts draft was cut with (python/split_pkg/segment.py). Raise it when the cut
+ * changes for the same inputs, so a draft cut by the older rule asks for 「관절과 부위 준비」 again. 2: astray().
+ */
+export const PART_CUT_RULE = 2
