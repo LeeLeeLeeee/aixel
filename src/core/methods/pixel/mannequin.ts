@@ -19,6 +19,7 @@ import type { MethodContext } from '../../method'
 import { renderPixelLayers } from './render'
 import { MODEL_PART_ON_PICTURE_MIN, partCounts, plantChainFits } from './mannequinRig'
 import { partLabel } from './rigNames'
+import { fitPartNames } from '../../../shared/bodyWords'
 import { drawPose, plantParts } from '../../../shared/drawPose'
 import { wordJosa } from '../../../shared/korean'
 
@@ -301,6 +302,16 @@ export function mannequinChecks(fit: MannequinFit, picture: Rgba): MannequinChec
   return checks
 }
 
+/** W75: a plan made of parts stands on 디딤 parts, so its 다리 checks are named for them (물개의 앞 지느러미). */
+const PLANT_CHECK_LABELS: Partial<Record<MannequinCheck['id'], string>> = {
+  'legs-hidden': '숨은 디딤 부위', 'legs-off': '그림 밖 디딤 부위', 'legs-fit': '디딤 부위 맞춤'
+}
+
+/** The name of a 모형 check for this 모형's plan. */
+export function mannequinCheckLabel(id: MannequinCheck['id'], fit: MannequinFit): string {
+  return (fitPartNames(fit) && PLANT_CHECK_LABELS[id]) || MANNEQUIN_CHECK_LABELS[id]
+}
+
 /** Labels of the 모형 checks, for the stage screen and the editor. */
 export const MANNEQUIN_CHECK_LABELS: Record<MannequinCheck['id'], string> = {
   canvas: '캔버스 안', overlap: '그림 위 모형', top: '머리 줄', bottom: '발 줄',
@@ -333,28 +344,31 @@ export function legChecks(fit: MannequinFit, picture: Rgba): MannequinCheck[] {
   const hidden = chains.filter((c) => c.hidden && !unavoidable.includes(c))
   const off = chains.filter((c) => !c.hidden && c.share < LEG_ON_PICTURE_MIN)
   const loose = chains.filter((c) => !c.hidden && c.share >= LEG_ON_PICTURE_MIN && c.share < LEG_FIT_SHARE)
-  const word = chains.length === 2 ? '두 다리' : '다리'
+  // W75: a plan made of parts (물개) stands on 디딤 parts it names itself, not on legs.
+  const limbs = plan.geometry !== 'parts'
+  const word = !limbs ? '디딤 부위' : chains.length === 2 ? '두 다리' : '다리'
+  const onPicture = limbs ? '그림의 다리에' : '그림에'
   const checks: MannequinCheck[] = [
     {
       id: 'legs-hidden', level, ok: hidden.length === 0,
       text: hidden.length === 0 ? `${word}가 모두 보입니다`
-        : `${hidden.map((c) => c.partner ? `${c.label}${wordJosa(c.label, '이', '가')} ${c.partner} 뒤에 숨어` : `${c.label}${wordJosa(c.label, '이', '가')} 숨어`).join(', ')} 안 보입니다. ${word}를 벌려 그림의 다리에 맞춰 주세요.`
+        : `${hidden.map((c) => c.partner ? `${c.label}${wordJosa(c.label, '이', '가')} ${c.partner} 뒤에 숨어` : `${c.label}${wordJosa(c.label, '이', '가')} 숨어`).join(', ')} 안 보입니다. ${word}를 벌려 ${onPicture} 맞춰 주세요.`
     },
     {
       id: 'legs-off', level, ok: off.length === 0,
       text: off.length === 0 ? `${word}가 그림 위에 있습니다`
-        : `${off.map((c) => `${c.label}의 ${c.share}%만`).join(', ')} 그림 위에 있습니다. 모형 다리를 그림의 다리에 맞춰 주세요.`
+        : `${off.map((c) => `${c.label}의 ${c.share}%만`).join(', ')} 그림 위에 있습니다. 모형 ${limbs ? '다리' : '디딤 부위'}를 ${onPicture} 맞춰 주세요.`
     }
   ]
   const notes = [
     ...unavoidable.length ? [`${unavoidable.map((c) => c.label).join(', ')}${wordJosa(unavoidable.map((c) => c.label).join(', '), '은', '는')} 이 방향에서 그리기 자세로도 가려져 안 보입니다.`] : [],
-    ...loose.length ? [`${loose.map((c) => `${c.label} ${c.share}%`).join(', ')}가 그림 위에 있습니다. 다리 각도를 확인해 주세요.`] : []
+    ...loose.length ? [`${loose.map((c) => `${c.label} ${c.share}%`).join(', ')}가 그림 위에 있습니다. ${limbs ? '다리' : '디딤 부위'} 각도를 확인해 주세요.`] : []
   ]
   if (notes.length) checks.push({ id: 'legs-fit', level: 'warn', ok: false, text: notes.join(' ') })
   const legParts = new Set(chains.flatMap((c) => c.parts))
   const parts = counts.mask.parts.flatMap((id, i) => {
     const share = counts.shown[i] ? Math.round((counts.on[i] / counts.shown[i]) * 100) : 100
-    return !legParts.has(id) && counts.shown[i] >= 4 && share < MODEL_PART_ON_PICTURE_MIN ? [`${partLabel(id)} ${share}%`] : []
+    return !legParts.has(id) && counts.shown[i] >= 4 && share < MODEL_PART_ON_PICTURE_MIN ? [`${partLabel(id, fitPartNames(fit))} ${share}%`] : []
   })
   if (parts.length) checks.push({ id: 'parts-off', level: 'warn', ok: false, text: `그림과 어긋나는 부위: ${parts.join(', ')}. 든 물건 때문이면 그대로 둡니다.` })
   return checks

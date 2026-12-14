@@ -181,6 +181,8 @@ export interface EditorRig {
   partRig: string
   /** Tree order: parents first, children right under them. */
   parts: EditorRigPart[]
+  /** W75: a body plan made of parts names its own parts (물고기 `fin_l` → 왼 가슴지느러미); absent on 사람형·네발. */
+  partNames?: Record<string, string>
   /** Canvas-sized: the part that shows each cell in the shown cut. */
   owners: (string | null)[]
   joints: EditorRigJoint[]

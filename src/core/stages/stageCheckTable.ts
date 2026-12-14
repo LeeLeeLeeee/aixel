@@ -13,6 +13,7 @@ import { weaponCheck, weaponFacts, weaponInputs } from './rigWeapon'
 import { brokenPartsCheck, modelJointsCheck, modelOverlapCheck, rigBodyCheck, rigCheck, rigLayer } from './rigStages'
 import { isTileKindStage, readPinned, store } from './state'
 import { TILESET_MOTION_STAGE } from '../../shared/tileKinds'
+import { bodyPartNames, stageBody } from '../../shared/bodyWords'
 
 /** What a stage's saved checks file gives the checks worked out here: its rows, and for a tile kind the finish it judged. */
 export interface SavedChecks {
@@ -85,7 +86,7 @@ const PARTS_RULE: StageCheckRule = {
       const shape = layer!.shapes.find(({ id }) => id === place.shapeId)
       if (shape && !images.has(shape.image.hash)) images.set(shape.image.hash, decodePng(await ctx.asset.blobs.get(shape.image)))
     }
-    const broken = layer?.parts.length ? brokenPartsCheck(layer, frameId, images, doc.width, doc.height) : null
+    const broken = layer?.parts.length ? brokenPartsCheck(layer, frameId, images, doc.width, doc.height, bodyPartNames(stageBody(ctx.asset.meta))) : null
     return [
       ...(broken ? [broken] : []),
       ...await rigLookChecks(store(ctx).dir, doc),

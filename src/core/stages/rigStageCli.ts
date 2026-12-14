@@ -24,6 +24,7 @@ import { directionTargets, modelBehind, writeDirectionGuides } from './direction
 import { writeJsonAtomic } from '../fsx'
 import { wordJosa } from '../../shared/korean'
 import { graphLock, readDraft, saveStageArtifacts } from './state'
+import { bodyPartNames, stageBody } from '../../shared/bodyWords'
 
 const directionNames = DIRECTION_WORDS
 
@@ -84,7 +85,7 @@ export async function runDirectionCheck(prepared: PreparedStageRun, dir: string,
   const result = await runRigPython(dir, 'direction-check', source, { resourceRoot, pythonPath: options.pythonPath ?? pythonPath, signal: options.signal }, {
     outline: outlineRule(asset.meta), skip: skipPatterns(ctx.id, off, trial)
   })
-  const { checks, skipped } = readRigCheckReport(await result.json('checks.json'))
+  const { checks, skipped } = readRigCheckReport(await result.json('checks.json'), bodyPartNames(stageBody(asset.meta)))
   const aiCheck = rigCheck('directions', false, message?.trim() ?? '')
   if (prepared.workerOverride || (prepared.worker.type === 'app' && checkIsOff(ctx.id, aiCheck, off, trial))) {
     skipped.push({ id: aiCheck.id, label: aiCheck.label, level: aiCheck.level })

@@ -11,7 +11,7 @@ import { composedIsland } from '../kinds/tileCompose'
 import { wordJosa } from '../../shared/korean'
 import { assetInputOutputChange, assetInputViews, tilesetMaterialUpdates, choiceRef, latestAssetInput, pinnedAssetInputs, readAssetInputs, readAssetOutput } from './assetInputs'
 import type { PixelLogicalSize } from '../../shared/runs'
-import type { DesignCandidate, StageCheck, StageGraph, StageTarget, StageView, UpstreamChange, UpstreamChoice } from '../../shared/stages'
+import type { DesignCandidate, StageBody, StageCheck, StageGraph, StageTarget, StageView, UpstreamChange, UpstreamChoice } from '../../shared/stages'
 import { outlineRule, saveAssetMeta, supportsOutline, type AssetHandle } from '../asset'
 import { assetFinishView, finishPreviewFor } from './finishStep'
 import { parseFinishSettings } from '../../shared/finish'
@@ -49,7 +49,8 @@ import { partNamesIn } from '../methods/pixel/rigNames'
 import { renderPixelLayers } from '../methods/pixel/render'
 import { MANNEQUIN_STAGE, modelView } from '../../shared/mannequin'
 import { assetBodyPlan, isBuiltInBodyPlan } from '../../shared/bodyPlan'
-import { MANNEQUIN_CHECK_LABELS, MANNEQUIN_REASON_CHECKS, drawPoseFit, guidePng, mannequinChecks, mannequinLayer, modelEditReason } from '../methods/pixel/mannequin'
+import { bodyPartNames, limbWords, stageBody } from '../../shared/bodyWords'
+import { MANNEQUIN_REASON_CHECKS, mannequinCheckLabel, drawPoseFit, guidePng, mannequinChecks, mannequinLayer, modelEditReason } from '../methods/pixel/mannequin'
 import { blockingChecks, staleChecks } from './recheck'
 import { holdWhy, readHold, refuseHeld } from '../migrationHold'
 import { readCharacterElevation, saveCharacterElevation } from '../library'
@@ -524,7 +525,9 @@ async function readStageArtifacts(stage: StageStore<PixelDocument>, hash: string
   if (stage.stageId === DIRECTIONS_STAGE) return { ...saved, checks: saved.checks.map((check) => ({ ...check, ...directionCheckWords(check.id, check.text) })) }
   // U5: rig checks saved with part ids (`arm_l_lo (29, 37)`) show part names. A 다른 모델의 검토 line (`look-`) keeps its
   // id: 「이 부위만 다시」 reads the part from it.
-  if (stage.stageId === JOINTS || stage.stageId === PARTS || isDirectionParts(stage.stageId)) return { ...saved, checks: saved.checks.map((check) => (check.id.startsWith('look-') ? check : { ...check, text: partNamesIn(check.text) })) }
+  // W75: a plan made of parts names its own parts (물고기 `fin_l` → 왼 가슴지느러미).
+  const names = bodyPartNames(stageBody(stage.asset.meta))
+  if (isRigStage(stage.stageId)) return { ...saved, checks: saved.checks.map((check) => (check.id.startsWith('look-') ? check : { ...check, text: partNamesIn(check.text, names) })) }
   return saved
 }
 
@@ -545,7 +548,26 @@ async function stageArtifacts(ctx: StageContext, doc: PixelDocument, inputs: Inp
  */
 export async function stageChecks(ctx: StageContext, doc: PixelDocument, inputs: InputRef[], base?: PixelDocument, pose?: PoseDraftInputs): Promise<StageArtifacts> {
   if (ctx.id === DESIGN) return { checks: [], proposals: [] }
-  return withoutChecksOff(ctx, await allStageChecks(ctx, doc, inputs, base, pose), await readCheckSettings(ctx.asset))
+  return bodyCheckWords(ctx, withoutChecksOff(ctx, await allStageChecks(ctx, doc, inputs, base, pose), await readCheckSettings(ctx.asset)))
+}
+
+const isRigStage = (stageId: string): boolean => stageId === JOINTS || stageId === PARTS || isDirectionParts(stageId)
+
+/**
+ * W75: the 관절 and 부위 checks of a body made of parts (물고기, 탈것, 물개) say 부위 where they say 팔다리 (「팔다리 구분」
+ * → 「부위 구분」); the 사람형 and 네발 틀 keep their words.
+ */
+function bodyCheckWords(ctx: StageContext, artifacts: StageArtifacts): StageArtifacts {
+  const body = stageBody(ctx.asset.meta)
+  return {
+    ...artifacts, checks: bodyCheckRows(ctx.id, artifacts.checks, body),
+    ...artifacts.offRows ? { offRows: artifacts.offRows.map((row) => ({ ...row, label: limbWords(row.label, body) })) } : {}
+  }
+}
+
+export function bodyCheckRows(stageId: string, checks: StageCheck[], body: StageBody | null): StageCheck[] {
+  if (!isRigStage(stageId) || !body || body.limbs) return checks
+  return checks.map((check) => ({ ...check, label: limbWords(check.label, body), text: limbWords(check.text, body) }))
 }
 
 /**
@@ -673,7 +695,7 @@ async function modelChecks(ctx: StageContext, doc: PixelDocument): Promise<Stage
   const picture = await body(ctx.asset, doc)
   return mannequinChecks(found.layer.mannequin, picture).map((check) => ({
     ...rigCheck(`mannequin-${check.id}`, check.ok, check.text, check.level === 'block' ? 'block' : 'notice'),
-    label: MANNEQUIN_CHECK_LABELS[check.id],
+    label: mannequinCheckLabel(check.id, found.layer.mannequin),
     frameId: doc.frames[0].id
   }))
 }
@@ -804,8 +826,8 @@ async function viewUnheld(ctx: StageContext, reading: boolean, poseKeptTouch?: I
     (ctx.id !== '05-material' || (subject?.finish?.kind === 'material' && subject.finish.route === 'drafts'))
     ? { checks: [...new Set(failedChecks.map(({ id }) => id))], text: ctx.id === '05-tileset' ? '이웃 타일의 경계가 맞지 않는 곳이 있습니다. 그대로 확정하려면 까닭을 적어 주세요.'
       : ctx.id === TILESET_MOTION_STAGE ? '움직임 경계나 멈춘 경계가 맞지 않는 곳이 있습니다. 그대로 확정하려면 까닭을 적어 주세요.'
-        : ctx.id === MANNEQUIN_STAGE ? '모형 다리가 그림과 맞지 않습니다. 「AI로 모형 맞추기」나 「모형 맞추기」로 고치거나, 정말 맞출 수 없는 그림이면 까닭을 적고 확정해 주세요.'
-          : ctx.id === PARTS ? '몸통이나 팔다리 하나가 통째로 비었습니다. 편집기에서 칸을 그 부위로 옮기거나, 그대로 확정하려면 까닭을 적어 주세요.' : '이음새 실패가 있습니다. 그대로 확정하려면 까닭을 적어 주세요.' } : undefined
+        : ctx.id === MANNEQUIN_STAGE ? `${stageBody(ctx.asset.meta)?.limbs === false ? '모형의 디딤 부위가' : '모형 다리가'} 그림과 맞지 않습니다. 「AI로 모형 맞추기」나 「모형 맞추기」로 고치거나, 정말 맞출 수 없는 그림이면 까닭을 적고 확정해 주세요.`
+          : ctx.id === PARTS ? limbWords('몸통이나 팔다리 하나가 통째로 비었습니다. 편집기에서 칸을 그 부위로 옮기거나, 그대로 확정하려면 까닭을 적어 주세요.', stageBody(ctx.asset.meta)) : '이음새 실패가 있습니다. 그대로 확정하려면 까닭을 적어 주세요.' } : undefined
   const startedFrom = sameOrigin && latest ? versionRef(ctx.asset, latest) : origin?.startedFrom ??
     (latest ? versionRef(ctx.asset, latest) : null)
   let changed = 0
@@ -857,6 +879,7 @@ async function viewUnheld(ctx: StageContext, reading: boolean, poseKeptTouch?: I
     guide: pngUrl(guidePng(fit, fit.rest, subject.width, subject.height, { joints: true })),
     lastEdit: modelEditId ? modelEditReason(fit, await stage.readEdit(modelEditId)) : null
   } : undefined
+  const bodyWords = ctx.asset.meta.kind === 'character' ? stageBody(ctx.asset.meta) : null
   return {
     assetId: ctx.asset.meta.assetId, def: ctx.def, state, blocked,
     ...(model ? { model } : {}),
@@ -887,6 +910,7 @@ async function viewUnheld(ctx: StageContext, reading: boolean, poseKeptTouch?: I
     ...(partEdits ? { partEdits } : {}),
     // Only the parts a hidden-part run accepts (runs.ts refuses effect parts).
     checksOff: artifacts.offRows ?? [],
+    ...bodyWords ? { body: bodyWords } : {},
     ...ctx.id === PARTS ? { partIds: subject ? subject.layers.flatMap((layer) => layer.kind === 'rig-part' ? layer.parts.flatMap(({ id, role }) => role === 'fx' ? [] : [id]) : []) : [] } : {},
     upstream, restartPending: !!restart, assetInputs, design: candidates && {
       candidates: await Promise.all(candidates.map((candidate) => candidateView(ctx.asset, candidate))), pickedId,
@@ -1303,7 +1327,11 @@ async function checkStageIds(asset: AssetHandle): Promise<string[]> {
 /** M19: the asset's check settings for the settings list. */
 export async function assetCheckSettings(target: Pick<StageTarget, 'root' | 'assetId'>): Promise<CheckSettingsView> {
   const asset = await stageAsset(target)
-  const view = checkSettingsView(await readCheckSettings(asset), await checkStageIds(asset), await readLibraryCheckDefaults(asset.lib.root), undefined, asset.meta.kind)
+  const listed = checkSettingsView(await readCheckSettings(asset), await checkStageIds(asset), await readLibraryCheckDefaults(asset.lib.root), undefined, asset.meta.kind)
+  // W75: a body made of parts finds 「부위 구분」 here under the name its checks show.
+  const body = asset.meta.kind === 'character' ? stageBody(asset.meta) : null
+  const view = { ...listed, groups: listed.groups.map((group) => ({ ...group, rows: group.rows.map((row) => ({ ...row, label: limbWords(row.label, body) })) })),
+    locked: listed.locked.map((row) => ({ ...row, label: limbWords(row.label, body) })) }
   if (!view.off.includes('padding') || !asset.meta.finish?.outline) return view
   // M19d: the send outline draws inside the canvas only, so a picture touching the edge loses it on that side.
   return { ...view, groups: view.groups.map((group) => ({ ...group, rows: group.rows.map((row) => row.key === 'padding' ? { ...row, note: PADDING_OUTLINE_NOTE } : row) })) }

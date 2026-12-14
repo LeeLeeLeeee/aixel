@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { partLabel } from '../../core/methods/pixel/rigNames'
+import { bodyPartNames } from '../../shared/bodyWords'
 import { WEAPON_POSES } from '../../shared/kinds'
 import { MANNEQUIN_STAGE } from '../../shared/mannequin'
 import { settingByKey } from '../../shared/checkSettings'
@@ -50,6 +51,7 @@ export function useRigActions({
   const [passReason, setPassReason] = useState('')
   // 06 자세: the model that drew the poses (the first run, or a later 정한 컷만 다시 or 처음부터 다시) may not review them.
   const posesStage = stage.kindPanel?.panel === 'poses'
+  const names = bodyPartNames(stage.body)
   const drawn = runs.filter((item) => item.target.stageId === stage.def.id && item.task.kind !== 'check' &&
     item.worker.type === 'cli' && item.decision === 'accepted').sort((a, b) => b.number - a.number)
   const reviewer = traits.directions || traits.parts ? drawn[0]?.worker
@@ -240,7 +242,7 @@ export function useRigActions({
                     setHiddenParts((list) => list.includes(id) ? list.filter((item) => item !== id) : [...list, id])
                   }}>
                   {color ? <span aria-hidden="true" className="part-guide-dot" style={{ backgroundColor: color }} /> : null}
-                  {partLabel(id)}
+                  {partLabel(id, names)}
                 </button>
               )
             })}
@@ -258,7 +260,7 @@ export function useRigActions({
             <>
               <button type="button" className="btn btn-sm" disabled={fixWhy !== null}
                 aria-pressed={currentRequest?.job === 'fix-look'} onClick={() => chooseRequest('fix-look')}>이 부위만 다시</button>
-              <p className="hint">{fixWhy ?? `「${partLabel(lookPart)}」 부위만 AI가 다시 그립니다`}</p>
+              <p className="hint">{fixWhy ?? `「${partLabel(lookPart, names)}」 부위만 AI가 다시 그립니다`}</p>
               <label htmlFor="pass-rig-look">지적을 넘어가는 까닭</label>
               <input id="pass-rig-look" value={passReason} maxLength={400} onChange={(event) => setPassReason(event.target.value)} />
               <button type="button" className="btn btn-sm" disabled={passWhy !== null} onClick={() => void passLook()}>넘기기</button>
@@ -268,7 +270,7 @@ export function useRigActions({
           {currentRequest ? (
             <fieldset aria-label="부위 AI 요청 확인">
               <legend>{currentRequest.job === 'draw-hidden' ? '가려진 곳 그리기' : '검토 지적 고치기'} 요청 확인</legend>
-              <p className="hint">{(currentRequest.job === 'draw-hidden' ? partsToDraw : [lookPart]).map(partLabel).join(', ')}</p>
+              <p className="hint">{(currentRequest.job === 'draw-hidden' ? partsToDraw : [lookPart]).map((id) => partLabel(id, names)).join(', ')}</p>
               <RunChoiceFields pick={pickedWorker} />
               <p className="hint">{workerScope({ type: 'cli', choice: pickedWorker.choice })}</p>
               <div className="run-actions">

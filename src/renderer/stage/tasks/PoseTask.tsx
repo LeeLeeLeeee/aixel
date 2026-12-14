@@ -3,12 +3,12 @@ import { useState } from 'react'
 import type { CharacterTaskTarget, CharacterTaskView, CharacterTasksView, PosePrepareRequest, PoseHiddenPart, PoseRecutAsk, PoseTaskView } from '../../../shared/characterTasks'
 import { MANNEQUIN_STAGE } from '../../../shared/mannequin'
 import { RUN_TOOL_LABELS, type RunRigSnapshot, type RunView } from '../../../shared/runs'
-import type { PartEditCounts, PartGuide, StageView } from '../../../shared/stages'
+import type { PartEditCounts, PartGuide, StageBody, StageView } from '../../../shared/stages'
 import { fitScale, useImageSize } from '../../common/images'
 import { useRunChoice } from '../../common/RunChoice'
 import { JointOverlay } from '../JointOverlay'
 import { MarkBox, type Backdrop, type Mark } from '../Picture'
-import { HiddenCells, hiddenLine, PartHighlight, PoseParts } from './PoseParts'
+import { HiddenCells, hiddenLine, JointNames, PartHighlight, PoseParts } from './PoseParts'
 import { AiFitCard, calculateWithInitialModel, PoseFirst, PoseSteps, PoseViews, poseSteps, prepareModelDraft, sendAiFit, type PoseRecutKind, type PoseStepsAt, type PoseUpstreamChoice, type PoseView } from './PoseFirst'
 export type { PoseRecutKind, PoseUpstreamChoice } from './PoseFirst'
 import { compareLine, TaskCompareBar, TaskPicture, useTaskDiff, type useTaskCompare } from './TaskCompare'
@@ -185,7 +185,7 @@ export function PoseRecutCard({ ask }: { ask: PoseRecutAsk }): React.JSX.Element
 }
 
 /** The picture with its four views on top; the layers keep one place and one size. */
-export function PoseLayers({ touch, guide, parts, rig, views, label, mark = null, focus = null, hidden = null, colors = {}, marks = [], backdrop = 'dark' }: {
+export function PoseLayers({ touch, guide, parts, rig, views, label, mark = null, focus = null, hidden = null, colors = {}, marks = [], backdrop = 'dark', body = null }: {
   touch: string | null
   guide: string | null
   parts: string | null
@@ -203,6 +203,8 @@ export function PoseLayers({ touch, guide, parts, rig, views, label, mark = null
   marks?: Mark[]
   /** 리뷰 5: the background picked under the picture. */
   backdrop?: Backdrop
+  /** W75plans-3: the body plan, for the names of the joint dots. */
+  body?: StageBody | null
 }): React.JSX.Element {
   const size = useImageSize(touch)
   const scale = size ? fitScale(size, BOX) : 1
@@ -216,6 +218,7 @@ export function PoseLayers({ touch, guide, parts, rig, views, label, mark = null
         {hidden && size ? <HiddenCells parts={hidden} colors={colors} width={size.width} height={size.height} scale={scale} /> : null}
         {mark && size ? <PartHighlight guide={mark} width={size.width} height={size.height} scale={scale} /> : null}
         {rig && views.joints && size ? <JointOverlay rig={rig} moved={new Set()} side="after" scale={scale} focus={focus} /> : null}
+        {rig && views.joints && size ? <JointNames rig={rig} body={body} scale={scale} /> : null}
         {size ? marks.map((m) => <MarkBox key={m.key} mark={m} size={size} scale={scale} />) : null}
       </div>
       <span className="pose-label">{label}</span>
@@ -255,6 +258,7 @@ export function PoseTask(p: {
   const { root, assetId, task, view, run, busy, setBusy, setMessage } = p
   const target: CharacterTaskTarget = { root, assetId, taskId: 'pose' }
   const s = poseStages(view.stages)
+  const body = view.stages.find((stage) => stage.body)?.body ?? null
   const pick = useRunChoice()
   const ai = RUN_TOOL_LABELS[pick.choice.tool]
   const [aiOpen, setAiOpen] = useState(false)
@@ -335,7 +339,7 @@ export function PoseTask(p: {
   // A fresh 모형 (first time, or 처음부터 다시 from a newer 손질) is fitted first; a stage still asking keeps its choices.
   if (now.first) {
     return (
-      <PoseFirst touchName={touchName} touchPreview={touchPreview} ai={ai} aiOpen={aiOpen} busy={busy} why={why} fitting={fitting}
+      <PoseFirst body={body} touchName={touchName} touchPreview={touchPreview} ai={ai} aiOpen={aiOpen} busy={busy} why={why} fitting={fitting}
         head={p.head} checks={p.checks} records={p.records}
         side={<>{errorLine}{p.side}</>} aiCard={aiCard}
         action={(buttons, text) => p.action(<>{buttons}{resultButton}</>, text)}
@@ -458,7 +462,7 @@ export function PoseTask(p: {
           ? <div className="task-picture"><TaskPicture compare={p.compare} before={before.src} after={after.src} beforeName={before.name} afterName={after.name} diff={diff} marks={p.checkMarks} /></div>
           : <PoseLayers touch={touchPreview} guide={s.model?.model?.guide ?? null} parts={partsPicture} rig={rig} views={views}
             label={`자세 미리보기 · ${touchName} · ${hidden ? hiddenLine(hidden) : sub}`} mark={mark} focus={lit} hidden={hidden} colors={colors}
-            marks={p.checkMarks} backdrop={p.compare.backdrop} />}
+            marks={p.checkMarks} backdrop={p.compare.backdrop} body={body} />}
         <PoseViews views={views} why={shownWhy} offWhy="" onToggle={(v) => setViews((now) => ({ ...now, [v]: !now[v] }))} />
         <TaskCompareBar compare={p.compare} missing={missing} />
         <p className="hint task-compare-line">{poseCompareLine(p.compare.mode, before.src && after.src ? before.name : null, after.name, diff?.length ?? null, counts)}</p>

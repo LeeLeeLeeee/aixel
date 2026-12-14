@@ -219,12 +219,12 @@ test('R02 · 두발과 네발에서 부위 고르기, 표시 전환과 비교', 
   try {
     await f.settings({ pythonPath })
     const bodies = [
-      { name: '병정', rig: 'biped', part: '왼 위팔' },
-      { name: '생쥐', rig: 'quadruped', part: '왼 앞다리 위' }
+      { name: '병정', rig: 'biped', part: '왼 위팔', joint: '왼 팔꿈치' },
+      { name: '생쥐', rig: 'quadruped', part: '왼 앞다리 위', joint: '왼 앞 무릎' }
     ] as const
     const assets = await Promise.all(bodies.map(({ name, rig }) => withFirstPose(f.library.root, name, rig)))
     await f.run(async (page) => {
-      for (const [i, { name, part }] of bodies.entries()) {
+      for (const [i, { name, part, joint }] of bodies.entries()) {
         await button(page, name).click()
         await toTaskScreen(page, '자세 확인')
         await expect(page.locator('.pose-layer:visible')).toHaveCount(1)
@@ -242,6 +242,19 @@ test('R02 · 두발과 네발에서 부위 고르기, 표시 전환과 비교', 
         await button(page, '부위 색 · 끔').click()
         await expect(stack.getByAltText('부위마다 다른 색으로 칠한 그림')).toBeVisible()
         expect(await stack.boundingBox()).toEqual(before)
+        // W75plans-3: a joint dot shows its name (the 관절 편집기's) on keyboard focus and on the mouse; nothing moves.
+        const viewButton = button(page, '관절 점 · 켬')
+        const viewBox = await viewButton.boundingBox()
+        const names = stack.getByRole('group', { name: '관절 점 이름' })
+        await names.getByRole('img', { name: joint }).focus()
+        await expect(stack.locator('.pose-joint-name')).toContainText(joint)
+        await names.getByRole('img', { name: joint }).blur()
+        await expect(stack.locator('.pose-joint-name')).toHaveCount(0)
+        await names.getByRole('img').first().hover({ force: true })
+        await expect(stack.locator('.pose-joint-name')).toBeVisible()
+        expect(await stack.boundingBox()).toEqual(before)
+        expect(await viewButton.boundingBox()).toEqual(viewBox)
+        await page.mouse.move(0, 0)
         await button(page, '밀어 보기 · 끔').click()
         await expect(button(page, '모형 · 끔')).toBeDisabled()
         await button(page, '밀어 보기 · 켬').click()

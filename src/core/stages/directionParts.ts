@@ -31,6 +31,7 @@ import { runRigPython, writeRigInputs } from './rigPython'
 import { readRigCheckReport, rigCheck, rigLayer, shownSlots } from './rigStages'
 import { assertStageInputs, type PixelStageOptions, type PixelStageResult, type PreparedStageRun } from './runs'
 import { graphLock, readDraft, readPinned, saveStageArtifacts } from './state'
+import { bodyPartNames, stageBody } from '../../shared/bodyWords'
 
 
 /** What 07 fits one direction's picture to (Python `directions.target_of`): its height, bottom edge row and centre. */
@@ -179,7 +180,7 @@ export async function runDirectionParts(prepared: PreparedStageRun, dir: string,
     await writeJsonAtomic(join(dir, 'model.json'), rigCutModel(fit, picture, skeleton))
   }
   const output = await runRigPython(dir, check ? 'look-input' : 'recut', source, py, { skip, reviewOnly: check })
-  const report = readRigCheckReport(await output.json('checks.json'))
+  const report = readRigCheckReport(await output.json('checks.json'), bodyPartNames(stageBody(asset.meta)))
   let checks = report.checks
   const flexFile = ['review/flex-4x.png', 'look/flex-4x.png'].find((name) => output.files.includes(name))
   if (flexFile) {
