@@ -231,10 +231,18 @@ FAKE_PLAN='${look}' exec node "${fake}" "$@"
       const banner = page.getByRole('group', { name: '내 동작의 새 판' })
       /** 「새 판 받기」 for the 판 just confirmed; the status says what changed. */
       const take = async (words: RegExp, removedCuts = 0): Promise<void> => {
+        const cuts = removedCuts ? await pauseIpc(app, MOTIONS_IPC.removedModelCuts, { error: '빠지는 컷 읽기 실패 시험' }) : null
         await reopen()
         await expect(banner).toBeVisible()
         const accept = banner.getByRole('button', { name: '새 판 받기', exact: true })
-        if (removedCuts) await expect(accept).toHaveAccessibleDescription(`새 판에서 컷 ${removedCuts}개 빠짐 · 작업본에서 해당 컷과 그림 삭제`)
+        if (cuts) {
+          await cuts.wait()
+          await cuts.resume()
+          await expect(accept).toBeDisabled()
+          await banner.getByRole('button', { name: '다시 읽기', exact: true }).click()
+          await expect(accept).toBeEnabled()
+          await expect(accept).toHaveAccessibleDescription(`새 판에서 컷 ${removedCuts}개 빠짐 · 작업본에서 해당 컷과 그림 삭제`)
+        }
         await accept.click()
         await expect(page.locator('.motion-status')).toContainText(words, { timeout: 180_000 })
         await expect(banner).toBeHidden()
