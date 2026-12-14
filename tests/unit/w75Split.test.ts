@@ -38,7 +38,7 @@ describe('W75 split: a near limb part that shows no cell stops 확정', () => {
     const rig = layer([['fl_l_up', 1, 1, 0], ['fl_l_lo', 2, 2, 0], ['fl_r_lo', 1, 2, 0], ['torso', 0, 0, 6], ['head', 6, 0, 2], ['fl_r_up', 7, 0, 2]])
     const check = brokenPartsCheck(rig, 'f1', images, 16, 16)!
     expect(check).toMatchObject({ ok: false, level: 'block' })
-    expect(check.text).toMatch(/^가까운 쪽 오른 앞다리 아래 보이는 칸 0칸: /)
+    expect(check.text).toMatch(/^가까운 쪽 오른 앞다리 아래 보이는 픽셀 0개/)
     expect(check.text).not.toMatch(/왼 앞다리/)
   })
 

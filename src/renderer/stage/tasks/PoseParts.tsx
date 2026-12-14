@@ -4,7 +4,7 @@ import { partLabel } from '../../../core/methods/pixel/rigNames'
 import { bodyJointLabel, bodyPartNames, lookCheckText } from '../../../shared/bodyWords'
 import type { PoseHiddenPart } from '../../../shared/characterTasks'
 import { MANNEQUIN_STAGE } from '../../../shared/mannequin'
-import { RUN_TOOL_LABELS, type RunChoice, type RunRigSnapshot, type RunStartRequest } from '../../../shared/runs'
+import { type RunChoice, type RunRigSnapshot, type RunStartRequest } from '../../../shared/runs'
 import type { CellPoint, PartGuide, StageBody, StageGraph, StageResult, StageTarget, StageView } from '../../../shared/stages'
 import { RunChoiceFields, saveTool, useRunChoice } from '../../common/RunChoice'
 import { useAssetRuns } from '../../common/TopBar'
@@ -47,7 +47,7 @@ export type PartEditorKey = 'joint' | 'pivot' | 'hidden' | 'move'
 export function partEditorShortcuts(part: PosePart | null): { key: PartEditorKey; label: string; stageId: string; start: EditorStart; why: string | null }[] {
   const partId = part?.id
   return [
-    { key: 'joint', label: '편집기로 · 점 옮기기', stageId: JOINTS, start: { partId, tool: 'joint' }, why: part?.point ? null : '이 부위에는 관절 점이 없습니다.' },
+    { key: 'joint', label: '편집기로 · 점 옮기기', stageId: JOINTS, start: { partId, tool: 'joint' }, why: part?.point ? null : '관절 점 없음' },
     { key: 'pivot', label: '편집기로 · 도는 점 나누기', stageId: PARTS, start: { partId, tool: 'pivot' }, why: null },
     { key: 'hidden', label: '편집기로 · 가려진 픽셀 칠하기', stageId: PARTS, start: { partId, tool: 'pencil', showHidden: true }, why: null },
     { key: 'move', label: '편집기로 · 부위 경계 고치기', stageId: PARTS, start: { partId, tool: 'move' }, why: null }
@@ -76,14 +76,15 @@ export function PartRedrawConfirm({ part, pick, why, busy, onSend, onClose }: {
 }): React.JSX.Element {
   return (
     <fieldset className="pose-send" aria-label="가려진 픽셀 다시 받기 확인">
-      <legend>가려진 픽셀 다시 받기 · 보내기 전 확인</legend>
-      <p className="hint">「{part.label}」 부위와 둘레 그림 · 가려진 픽셀만 다시 받기</p>
+      <legend>가려진 픽셀 다시 받기</legend>
+      <p className="hint">보낼 내용 · 「{part.label}」 부위와 둘레 그림</p>
+      <p className="hint">결과 · 견준 뒤 받기 또는 버리기</p>
       <RunChoiceFields pick={pick} toolLabel="그릴 AI" />
       <div className="task-action-buttons">
         <button type="button" className="btn btn-primary" disabled={busy || why !== null} onClick={onSend}>보내기</button>
         <button type="button" className="btn" disabled={busy} onClick={onClose}>그만두기</button>
       </div>
-      <p className="hint" role="status">{why ?? `${RUN_TOOL_LABELS[pick.choice.tool]}에 보냅니다. 결과는 견주어 본 뒤 받거나 버립니다.`}</p>
+      {why ? <p className="hint" role="status">{why}</p> : null}
     </fieldset>
   )
 }
@@ -337,14 +338,14 @@ export function PoseParts(p: {
 
   const list = posePartList(parts, p.rig, p.hiddenParts)
   const part = list.find(({ id }) => id === p.picked) ?? null
-  const pickWhy = part ? null : '부위를 골라 주세요.'
+  const pickWhy = part ? null : '부위 선택 필요'
   const editable = parts.def.editable
-  const editWhy = !editable ? '이 부위는 편집기에서 열 수 없습니다.' : busyWhy
+  const editWhy = !editable ? '편집할 부위 없음' : busyWhy
 
   // 가려진 픽셀 다시 받기: picked part and AI first, then 보내기 (공통 규칙: AI 실행 단추는 바로 보내지 않음).
   const redrawPart = redrawOpen && redrawOpen === part?.id ? part : null
   const guideWhy = p.guideLocked ? '울타리를 적용한 뒤 고칠 수 있습니다.' : null
-  const redrawWhy = guideWhy ?? busyWhy ?? (!parts.draft ? '부위 작업본이 있을 때 보낼 수 있습니다.' : pick.why)
+  const redrawWhy = guideWhy ?? busyWhy ?? (!parts.draft ? '부위 작업본 필요' : pick.why)
   const sendRedraw = (): Promise<void> => once(async () => {
     if (!redrawPart || !parts.draft || redrawWhy) return
     saveTool(pick.choice.tool)
@@ -359,7 +360,7 @@ export function PoseParts(p: {
   // 무기 row has no 무기 in the card's title either; 사람형 and 네발 keep it, a weapon may be added later.
   const weaponRow = p.joints?.checks?.checks.find(({ id }) => id === 'weapon') ?? null
   const reviewTitle = !weaponRow && parts.body?.limbs === false ? '관절, 부위 검토' : '관절, 무기, 부위 검토'
-  const weaponWhy = busyWhy ?? (!p.joints?.draft ? '관절 작업본이 있을 때 바꿀 수 있습니다.' : null)
+  const weaponWhy = busyWhy ?? (!p.joints?.draft ? '관절 작업본 필요' : null)
   const setWeapon = (add: boolean): Promise<void> => once(async () => {
     const draft = p.joints?.draft
     if (!draft || weaponWhy) return
@@ -401,9 +402,9 @@ export function PoseParts(p: {
         </div>
         {weaponRow ? (
           <>
-            <p className="hint">무기 관절 · {weaponRow.text}</p>
-            <button type="button" className="btn" disabled={weaponWhy !== null} title={weaponWhy ?? undefined} onClick={() => void setWeapon(!weaponRow.ok)}>{weaponRow.ok ? '무기 관절 빼기' : '무기 관절 더하기'}</button>
-
+            <p className="hint">{weaponRow.text}</p>
+            <p className="hint">{weaponRow.ok ? '지우면 손 끝 복원 · 부위의 픽셀 배치 유지' : '만든 뒤 관절 편집기에서 쥐는 곳과 끝 맞추기'}</p>
+            <button type="button" className="btn" disabled={weaponWhy !== null} title={weaponWhy ?? undefined} onClick={() => void setWeapon(!weaponRow.ok)}>{weaponRow.ok ? '무기 관절 지우기' : '무기 관절 만들기'}</button>
           </>
         ) : null}
         <p className="hint">부위 검토 · {!reviewed ? '아직 안 받음' : looks.length ? `지적 ${looks.length}개` : '지적 없음'}</p>

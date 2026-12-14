@@ -2,7 +2,7 @@ import type { EditorStart } from '../../editor/editorEntry'
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { POSE_CUT_CANCELLED, type CharacterTaskTarget, type CharacterTaskView, type CharacterTasksView, type PosePrepareRequest, type PoseHiddenPart, type PoseRecutAsk, type PoseRecutDecision, type PoseTaskView } from '../../../shared/characterTasks'
 import { MANNEQUIN_STAGE } from '../../../shared/mannequin'
-import { RUN_TOOL_LABELS, type RunRigSnapshot, type RunView } from '../../../shared/runs'
+import { type RunRigSnapshot, type RunView } from '../../../shared/runs'
 import type { PartEditCounts, PartGuide, StageBody, StageView } from '../../../shared/stages'
 import { fitScale, useImageSize } from '../../common/images'
 import { useRunChoice } from '../../common/RunChoice'
@@ -95,13 +95,13 @@ export function cutRuleText(edited: boolean, partsBlock: boolean, confirmed = fa
   if (confirmed) {
     return edited
       ? '확정한 판 유지 · 「새로 자르기」는 가려진 칠이나 못 옮긴 편집을 버림'
-      : '확정한 판은 그대로 두고 새 작업본에서 자릅니다.'
+      : '확정한 판 유지 · 새 작업본에서 자름'
   }
   const lost = edited
-    ? ' 부위 경계와 관절 점은 옮길 수 있는 만큼 옮깁니다. 가려진 칠은 옮길지 먼저 묻습니다. 이때 「새로 자르기」를 고르면 가려진 칠을 버립니다. 충돌로 멈춘 뒤에는 옮기지 못한 손수정도 버릴 수 있습니다.'
+    ? ' · 옮길 수 있는 경계·관절 점 유지 · 가려진 칠과 옮기지 못한 편집은 버리기 전 확인'
     : ''
-  const why = partsBlock ? ' 확정을 막는 부위 검사는 옛 규칙으로 자른 탓일 수 있으니, 까닭을 적기 전에 먼저 다시 잘라 보세요.' : ''
-  return `자르기 규칙이 바뀌었습니다 · 새 규칙으로 다시 자르기를 권합니다.${why}${lost} 누르지 않으면 지금 작업본을 그대로 씁니다.`
+  const why = partsBlock ? ' · 부위 검사에 걸림' : ''
+  return `옛 규칙으로 자름${why}${lost}`
 }
 
 /** W75real2-03: under the 다시 자르기 line, the reason line is for what is left after cutting again. */
@@ -119,7 +119,7 @@ function blockingRows(stage: StageView | undefined) {
 }
 
 function blockingChecks(stage: StageView | undefined): string[] {
-  return blockingRows(stage).map(({ text }) => text.replace(/\.$/, ''))
+  return blockingRows(stage).map(({ text, label }) => text.replace(/\.$/, '') || label)
 }
 
 /** What keeps 자세 확인 from being confirmed, by stage (모형, 관절, 부위), or null: said in 「지금 할 일」. */
@@ -139,9 +139,9 @@ export function poseBlockText(s: PoseStages, recheckStageId: string | null): { t
   const waits = (row: { amount?: string }) => row.amount === '다시 검사 필요'
   const recheck = rows.some(({ stage, rows }) => stage?.def.id === recheckStageId && rows.some(waits))
   const fixes = rows.some(({ rows }) => rows.some((row) => !waits(row)))
-  const fix = blockingRows(s.model).length ? '모형은 「모형 다시 맞추기」나 「AI로 다시」로 고칩니다.' : '관절과 부위는 「편집기에서 관절·부위 고치기」로 고칩니다.'
-  const again = '검사 값이 지금 작업본의 것이 아닙니다. 「다시 검사」를 누르면 앱이 지금 작업본을 다시 검사합니다.'
-  return { text: `확정을 막는 것: ${blocks}. ${[recheck ? again : null, fixes || !recheck ? fix : null].filter(Boolean).join(' ')}`, recheck }
+  const fix = blockingRows(s.model).length ? '모형 다시 맞추기' : '편집기에서 관절·부위 고치기'
+  const again = '작업본이 바뀜'
+  return { text: [blocks, recheck ? again : null, fixes || !recheck ? fix : null].filter(Boolean).join(' · '), recheck }
 }
 
 /**
@@ -175,7 +175,7 @@ function partCounts(parts: StageView | undefined): PartEditCounts | null {
 
 /** 「그림에 안 보이는 변경」: edits a 0-cell picture difference does not show (계획 3.4 3). */
 export function unseenEdits(counts: PartEditCounts | null): string {
-  if (!counts) return '그림에 안 보이는 변경: 아직 셀 부위가 없습니다.'
+  if (!counts) return '그림에 안 보이는 변경 · 부위 준비 전'
   const rows = [
     counts.hidden ? `가려진 픽셀 ${counts.hidden}픽셀 칠함` : null,
     counts.points ? `관절 점 ${counts.points}개 옮김` : null,
@@ -208,31 +208,32 @@ function conflictLosses(ask: Extract<PoseRecutAsk, { kind: 'conflict' }>) {
   }
 }
 
-const HIDDEN_PAINT_DISCARDED = '앞에서 버리기로 한 가려진 칠은 버리고, 나머지 손수정은 옮길 수 있는 만큼 유지합니다.'
+const RECUT_DIFF_LEGEND = '다른 픽셀 = 새로 자르면 부위가 바뀌는 곳'
+const HIDDEN_PAINT_DISCARDED = '앞서 고른 가려진 칠 버리기 적용 · 옮길 수 있는 나머지 편집 유지'
 
 export function recutWords(ask: PoseRecutAsk): { title: string; text: string; buttons: { kind: PoseRecutKind; label: string }[] } {
   if (ask.kind === 'choice' && ask.hidden === null) {
     return {
-      title: '새로 자르면 손수정을 잃을 수 있습니다',
-      text: '처음 자른 부위를 찾지 못해 고친 부위 경계, 붙는 점과 도는 점, 가려진 픽셀에 칠한 색을 옮기지 못할 수 있습니다.',
+      title: '처음 자른 부위를 찾지 못함',
+      text: '잃을 수 있는 편집 · 부위 경계, 붙는 점과 도는 점, 가려진 칠',
       buttons: [{ kind: 'cancel', label: '취소' }, { kind: 'fresh', label: '새로 자르기' }]
     }
   }
   if (ask.kind === 'choice') {
     return {
-      title: `칠해 둔 가려진 픽셀 ${ask.hidden}픽셀이 걸립니다`,
-      text: '유지: 같은 부위의 같은 픽셀이 계속 가려져 있으면 칠한 색을 옮깁니다. 옮기지 못한 픽셀이 있으면 멈추고 두 그림을 견주게 합니다. 새로 자르기: 칠한 픽셀을 버리고 새로 자릅니다. 취소: 자르지 않고 지금 부위를 그대로 둡니다.',
-      buttons: [{ kind: 'keep', label: '유지하며 자르기' }, { kind: 'fresh', label: '새로 자르기' }, { kind: 'cancel', label: '취소' }]
+      title: `칠한 가려진 픽셀 ${ask.hidden}개`,
+      text: '같은 부위에서 계속 가려진 칠 유지 · 옮기지 못한 픽셀은 멈춰서 비교',
+      buttons: [{ kind: 'keep', label: '유지하며 자르기' }, { kind: 'fresh', label: '새로 자르기 · 가려진 칠 버림' }, { kind: 'cancel', label: '취소' }]
     }
   }
   const { hidden, points, boundary, fx } = conflictLosses(ask)
   const rows = [hidden, points, boundary && `부위 ${boundary}`, fx && `${fx}(새 팔레트에 없는 색)`].filter(Boolean)
   const onlyLoss = [hidden, points, boundary, fx].filter(Boolean)
   const discarded = ask.unkept !== null && onlyLoss.length === 1 ? onlyLoss[0] : '옮기지 못한 편집'
-  const carry = ask.discardHidden ? HIDDEN_PAINT_DISCARDED : '옮길 수 있는 손수정은 유지합니다.'
+  const carry = ask.discardHidden ? HIDDEN_PAINT_DISCARDED : '옮길 수 있는 편집 유지'
   return {
-    title: '새 부위로 옮기지 못한 편집이 있습니다',
-    text: `옮기지 못한 것: ${rows.join(', ')}. 그림에서 지금 부위와 새로 자른 부위를 부위 색으로 견줍니다. 다른 픽셀은 「새로 자르기」를 고르면 부위가 바뀌는 픽셀입니다. 새로 자르기: 옮기지 못한 편집은 버립니다. ${carry} 취소: 지금 부위를 그대로 둡니다.`,
+    title: '옮기지 못한 편집',
+    text: `${rows.join(', ')} · ${RECUT_DIFF_LEGEND} · ${carry}`,
     buttons: [{ kind: 'cancel', label: '취소 · 직전 결과 유지' }, { kind: 'fresh', label: `새로 자르기 · ${discarded} 버림` }]
   }
 }
@@ -511,7 +512,6 @@ export function PoseTask(p: {
   const s = poseStages(view.stages)
   const body = view.stages.find((stage) => stage.body)?.body ?? null
   const pick = useRunChoice()
-  const ai = RUN_TOOL_LABELS[pick.choice.tool]
   const [aiOpen, setAiOpen] = useState(false)
   const [freshAsked, setFreshAsked] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -670,8 +670,8 @@ export function PoseTask(p: {
     : applied?.previous ? { name: '자른 뒤 부위 색', src: partPicture?.preview ?? null } : { name: '부위를 합친 그림', src: pose?.partsPreview ?? null }
   const diff = useTaskDiff(before.src, after.src)
   const missing = guideStatus === '멈춤' ? '울타리 문제 표시 중' : before.src && after.src ? null
-    : conflict ? '두 그림 중 하나를 읽지 못해 견주지 못합니다.'
-      : after.src ? '손질 그림이 없어 견주지 못합니다.' : '부위를 자르면 손질 그림과 견줄 수 있습니다.'
+    : conflict ? '비교 그림 읽기 실패'
+      : after.src ? '비교할 손질 그림 없음' : '부위를 자른 뒤 비교 가능'
 
   // W76hover 리뷰: the parts the picture finds under the mouse, only those with a chip (not an 이펙트 part); kept as one
   // array while the parts stay, so a name found on it is known to be of this picture.
@@ -681,7 +681,7 @@ export function PoseTask(p: {
   // A fresh 모형 (first time, or 처음부터 다시 from a newer 손질) is fitted first; a stage still asking keeps its choices.
   if (now.first) {
     return (
-      <PoseFirst body={body} touchName={touchName} touchPreview={touchPreview} ai={ai} aiOpen={aiOpen} busy={busy} why={why}
+      <PoseFirst body={body} touchName={touchName} touchPreview={touchPreview} aiOpen={aiOpen} busy={busy} why={why}
         head={p.head} checks={p.checks} records={p.records}
         side={<>{errorLine}{p.side}</>} aiCard={aiCard}
         action={(buttons, text) => p.action(<>{resultButton}{buttons}</>, text)}
@@ -697,9 +697,9 @@ export function PoseTask(p: {
   const rig = s.joints?.draft?.rig ?? null
   const viewWhy: Partial<Record<PoseView, string>> = {
     ...(!s.model?.model?.guide && { model: '모형 그림을 읽지 못했습니다.' }),
-    ...(!rig && { joints: made(s.joints) ? '확정한 관절 점은 관절 작업본을 열면 보입니다.' : '관절 점을 놓으면 켤 수 있습니다.' }),
-    ...(!partsPicture && { parts: '부위를 자르면 켤 수 있습니다.' }),
-    ...(!hiddenParts.length && { hidden: '가려진 픽셀이 없습니다.' })
+    ...(!rig && { joints: made(s.joints) ? '확정한 관절 점은 관절 작업본을 열면 보입니다.' : '관절 점 준비 전' }),
+    ...(!partsPicture && { parts: '부위 준비 전' }),
+    ...(!hiddenParts.length && { hidden: '가려진 픽셀 없음' })
   }
 
   const confirm = (): Promise<void> => once(async () => {
@@ -740,11 +740,11 @@ export function PoseTask(p: {
     setMessage(r.message ?? done)
     p.reload()
   })
-  const keepEdits = (): Promise<void> => answerUpstream('keep', '고친 것을 유지하며 새 손질 그림으로 다시 만들었습니다.')
+  const keepEdits = (): Promise<void> => answerUpstream('keep', '새 손질 판 적용 · 편집 유지')
   // 「이전 판 그대로」 answers this change only: the version keeps its 기준 판 and 최신 아님 (계획 2.4).
-  const keepOld = (): Promise<void> => answerUpstream('previous', `자세 확인을 이전 판 그대로 씁니다. 픽셀 손질 ${stale?.used ?? ''}판 기준이라 최신 아님으로 남습니다.`)
+  const keepOld = (): Promise<void> => answerUpstream('previous', `이전 판 유지 · 픽셀 손질 ${stale?.used ?? '?'}판 기준`)
   // 「처음부터 다시」: what is lost is said first; then the 모형 starts again from the new 손질 and is fitted anew.
-  const restart = (): Promise<void> => answerUpstream('fresh', '새 손질 그림으로 모형부터 다시 시작합니다. 모형을 맞춰 주세요.')
+  const restart = (): Promise<void> => answerUpstream('fresh', '새 손질 판 적용 · 모형 맞추기 필요')
 
   const problemGroup = fences?.groups.find(({ id }) => problems.some(({ group }) => group === id))
     ?? fences?.groups.find(({ parts }) => picked !== null && parts.includes(picked)) ?? fences?.groups[0]
@@ -778,11 +778,13 @@ export function PoseTask(p: {
   if (!cutPhase && guideQuestion && guideQuestionWords) {
     if (guideConflict?.unkeptMoves) statusLines.push(`옮긴 경계 ${guideConflict.unkeptMoves}픽셀을 가져올 수 없습니다`)
     else statusLines.push(guideQuestionWords.title)
+    if (!guideConflict) statusLines.push(guideQuestionWords.text)
     if (guideConflict) {
       const { hidden, points, fx } = conflictLosses(guideConflict)
       const losses = [hidden, points, fx && `${fx}(새 팔레트에 없는 색)`].filter(Boolean)
       statusLines.push(...losses.map((loss) => `옮기지 못한 편집 · ${loss}`))
-      statusLines.push(guideConflict.discardHidden ? HIDDEN_PAINT_DISCARDED : '옮길 수 있는 손수정은 유지합니다.')
+      statusLines.push(RECUT_DIFF_LEGEND)
+      statusLines.push(guideConflict.discardHidden ? HIDDEN_PAINT_DISCARDED : '옮길 수 있는 편집 유지')
     }
   }
   const status = statusLines.length > 0 ? (
@@ -806,21 +808,21 @@ export function PoseTask(p: {
     const lost = freshLoses(s, pose?.guideLoss)
     const choices = freshAsked ? (
       <>
-        <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void restart()}>잃는 것 확인 · 처음부터 다시</button>
+        <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void restart()}>모형부터 다시 맞추기</button>
         <button type="button" className="btn" disabled={busy} onClick={() => setFreshAsked(false)}>그만두기</button>
       </>
     ) : (
       <>
         <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void keepEdits()}>유지하며 다시 만들기</button>
-        <button type="button" className="btn" disabled={busy} onClick={() => setFreshAsked(true)}>처음부터 다시…</button>
+        <button type="button" className="btn" disabled={busy} onClick={() => setFreshAsked(true)}>모형부터 다시 맞추기…</button>
         <button type="button" className="btn" disabled={busy} onClick={() => void keepOld()}>이전 판 그대로</button>
       </>
     )
     top = actionRow(guideLocked ? guideAction : null)
     buttons = <div className="task-action-buttons pose-upstream-buttons">{choices}</div>
     text = freshAsked
-      ? `처음부터 다시 하면 잃는 것: ${lost.length ? lost.join(', ') : '손으로 고친 것 없음'}. 지금 작업본은 기록에 남습니다.`
-      : `자세 확인은 픽셀 손질 ${stale.used ?? '?'}판 기준인데 지금 픽셀 손질은 ${stale.now ?? '?'}판입니다. 유지하며 다시 만들기: 맞춘 모형과 옮긴 점, 칠한 픽셀을 새 그림에 옮깁니다. 옮기지 못한 것은 멈추고 묻습니다. 처음부터 다시: 모형부터 새로 맞춥니다. 이전 판 그대로: 지금 판을 그대로 쓰고 이 알림만 남깁니다.`
+      ? `잃는 편집 · ${lost.length ? lost.join(', ') : '없음'} · 지금 작업본은 기록에 남음`
+      : `픽셀 손질 ${stale.used ?? '?'}판 기준 · 최신 ${stale.now ?? '?'}판 · 유지할 편집은 모형 맞춤·관절 점·칠한 픽셀 · 옮기지 못하면 멈춰서 확인`
   } else if (cutPhase) {
     top = actionRow(<button type="button" className="btn" disabled={cutPhase !== 'cutting'} onClick={() => void stopGuideCut()}>그만두기</button>)
     text = ''
@@ -836,8 +838,7 @@ export function PoseTask(p: {
     text = ''
   } else if (recut) {
     buttons = <RecutButtons ask={recut} busy={busy} onDecide={(kind) => void decide(kind)} />
-    // 리뷰 5: 「지금 할 일」's headline is the question (kind 'asking'); this line says how to answer it.
-    text = '아래 설명을 보고 골라 주세요. 답하기 전에는 부위를 자르지 않고, 자세 확인을 확정할 수 없습니다.'
+    text = '다시 자르기 결정 필요 · 확정 대기'
   } else if (at === 'joints' || at === 'parts') {
     buttons = <button type="button" className="btn btn-primary" disabled={busy || why !== null} onClick={() => void prepare()}>관절과 부위 준비</button>
     text = stale ? `픽셀 손질 ${stale.used ?? '?'}판 기준입니다.` : ''
@@ -867,7 +868,7 @@ export function PoseTask(p: {
     if (cutRule && at === 'done') doneText = cutRuleText(cutRule.edited, false, true)
     text = cutRule ? `${blockWords ? `${blockWords.text} ` : ''}${cutRuleText(cutRule.edited, partsBlock)}`
       : blockWords ? blockWords.text
-      : stale ? `이전 판 그대로 쓰는 중입니다. 픽셀 손질 ${stale.used ?? '?'}판 기준이라 최신 아님으로 남습니다.`
+      : stale ? `이전 판 · 픽셀 손질 ${stale.used ?? '?'}판 기준 · 최신 아님`
         : ''
   }
 
@@ -889,7 +890,7 @@ export function PoseTask(p: {
     guides: pointerGuides, name: (id) => partLabel(id, partNames), onHover: setHovered,
     onPick: (id) => setPicked((now) => (now === id ? null : id))
   } : null
-  const sub = stale ? `확정한 판은 픽셀 손질 ${stale.used ?? '?'}판 기준이라 최신이 아닙니다` : '모형, 관절, 부위를 한 그림에서 봅니다'
+  const pictureStatus = hidden ? hiddenLine(hidden) : stale ? '최신 아님' : null
 
   return (
     <div className="task-body pose-body">
@@ -898,7 +899,7 @@ export function PoseTask(p: {
         {comparing || conflict
           ? <div className="task-picture"><TaskPicture compare={compare} before={before.src} after={after.src} beforeName={before.name} afterName={after.name} diff={diff} marks={p.checkMarks} /></div>
           : <PoseLayers touch={touchPreview} guide={s.model?.model?.guide ?? null} parts={partsPicture} rig={rig} views={views}
-            label={`자세 미리보기 · ${touchName} · ${hidden ? hiddenLine(hidden) : sub}`} mark={mark} focus={lit} hidden={hidden} colors={colors}
+            label={['자세 미리보기', touchName, pictureStatus].filter(Boolean).join(' · ')} mark={mark} focus={lit} hidden={hidden} colors={colors}
             marks={p.checkMarks} backdrop={p.compare.backdrop} body={body} pointer={pointer} fences={fences} fenceOn={guideOn}
             fenceProblems={stopped ? problems : undefined} />}
         <PoseViews views={views} why={shownWhy} onToggle={(v) => setViews((now) => ({ ...now, [v]: !now[v] }))}

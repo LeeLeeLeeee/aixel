@@ -158,11 +158,11 @@ describe('모형에서 05·06 (M10c)', () => {
     for (let y = 0; y < 10; y++) for (let x = 0; x < 10; x++) setPixel(more, x, y, '#123456')
     const wide = modelOverlapCheck(fit, more, 'f')
     expect(wide.cellCount).toBe(100)
-    expect(wide.text).toContain('덮지 않은 칸 100개')
+    expect(wide.text).toContain('덮지 않은 픽셀 100개')
     const off = modelOverlapCheck(fit, box(), 'f')
     expect(off.ok).toBe(false)
-    expect(off.text).toContain('그림과 어긋나는 부위')
-    expect(off.text).toContain('모형 단계에서 다시 맞춘 뒤')
+    expect(off.text).toContain('그림과 어긋난 부위')
+    expect(off.text).toContain('모형을 다시 맞춘 뒤 모형에서 관절 채우기')
   })
 
   it('05는 고른 04 판에 맞춘 확정 모형을 고르고, 맞는 모형이 없으면 실행 전에 거절한다', async () => {
@@ -232,7 +232,7 @@ describe('모형에서 05·06 (M10c)', () => {
     const parts = await run('06-parts')
     expect(JSON.parse(await readFile(join(parts.dir, 'model.json'), 'utf8')).parts).toContain('torso')
     const view06 = await openStage(target('06-parts'))
-    expect(view06.checks?.checks.find(({ id }) => id === 'recompose')).toMatchObject({ ok: true, amount: '0칸' })
+    expect(view06.checks?.checks.find(({ id }) => id === 'recompose')).toMatchObject({ ok: true, amount: '0픽셀' })
     const doc06 = (await new StageStore<PixelDocument>(asset, '06-parts').readDraft()).document
     const rig = rigLayer(doc06)!
     expect(rig.parts.map((p) => p.name)).toContain('오른 위팔')

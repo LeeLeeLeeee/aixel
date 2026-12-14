@@ -29,7 +29,6 @@ import { body, reference } from './pictures'
 import { guideCells, runRigPython, writeRigInputs } from './rigPython'
 import { assertStageInputs, type PixelStageOptions, type PixelStageResult, type PreparedStageRun } from './runs'
 import { graphLock, readDraft, readPinned, saveStageArtifacts, type SkippedCheck } from './state'
-import { wordJosa } from '../../shared/korean'
 import { addWeaponBone } from '../methods/pixel/weaponBone'
 import { autoWeapon, weaponFacts } from './rigWeapon'
 
@@ -145,11 +144,11 @@ export function brokenPartsCheck(layer: RigPartLayer, frameId: string, sizes: Re
   const bodyTop = partOwners({ ...layer, frames: { [frameId]: (layer.frames[frameId] ?? []).filter(({ partId }) => bodyIds.has(partId)) } }, frameId, sizes, width, height)
   const near = new Set((layer.skeleton?.bones ?? []).filter(({ side }) => side === 'near').map(({ partId }) => partId))
   const hidden = body.filter(({ id }) => near.has(id) && (own.get(id) ?? 0) > 0 && !bodyTop.some((at) => at === index.get(id)))
-  const words = [...(rootShown === 0 ? [`${named(root)} 보이는 칸 0칸`] : []), ...lost.map((part) => `${named(part)}부터 끝까지 0칸`),
-    ...hidden.map((part) => `가까운 쪽 ${named(part)} 보이는 칸 0칸`)]
+  const words = [...(rootShown === 0 ? [`${named(root)} 보이는 픽셀 0개`] : []), ...lost.map((part) => `${named(part)}부터 끝까지 0픽셀`),
+    ...hidden.map((part) => `가까운 쪽 ${named(part)} 보이는 픽셀 0개`)]
   return {
-    ...rigCheck(BROKEN_PARTS_CHECK, words.length === 0, words.length === 0 ? '몸통과 팔다리에 모두 칸이 있습니다.'
-      : `${words.join(', ')}: 그림의 칸이 모두 다른 부위에 들어갔습니다. 움직이면 몸에 구멍이 나거나 팔다리가 사라집니다. 편집기에서 칸을 이 부위로 옮기거나, 그대로 확정하려면 까닭을 적어 주세요.`, 'block'),
+    ...rigCheck(BROKEN_PARTS_CHECK, words.length === 0, words.length === 0 ? '몸통과 팔다리에 픽셀 있음'
+      : `${words.join(', ')} · 움직이면 몸에 구멍이 나거나 팔다리가 사라질 수 있음`, 'block'),
     amount: words.length ? `${words.length}곳` : '', frameId
   }
 }
@@ -157,10 +156,10 @@ export function brokenPartsCheck(layer: RigPartLayer, frameId: string, sizes: Re
 /** M10c 「모형과 다른 관절」: 05 joints moved away from the model's projection (알림; the picture wins). */
 export function modelJointsCheck(skeleton: RigSkeleton, fit: MannequinFit): StageCheck {
   const gaps = modelJointGaps(skeleton, fit)
-  const shown = gaps.slice(0, 6).map(({ label, cells }) => `${label} ${cells}칸`).join(', ')
+  const shown = gaps.slice(0, 6).map(({ label, cells }) => `${label} ${cells}픽셀`).join(', ')
   return {
-    ...rigCheck('modelJoints', gaps.length === 0, gaps.length === 0 ? `모든 관절이 모형과 ${MODEL_JOINT_GAP}칸 안에 있습니다.`
-      : `모형과 ${MODEL_JOINT_GAP}칸 넘게 다른 관절 ${gaps.length}개: ${shown}${gaps.length > 6 ? ' …' : ''}. 그림이 모형보다 우선이라 확정은 막지 않습니다.`),
+    ...rigCheck('modelJoints', gaps.length === 0, gaps.length === 0 ? `모든 관절 · 모형과 ${MODEL_JOINT_GAP}픽셀 이내`
+      : `모형과 ${MODEL_JOINT_GAP}픽셀 넘게 다른 관절 ${gaps.length}개: ${shown}${gaps.length > 6 ? ' …' : ''} · 그림 우선`),
     amount: `${gaps.length}개`
   }
 }
@@ -174,20 +173,20 @@ export function modelOverlapCheck(fit: MannequinFit, picture: Rgba, frameId: str
   const share = o.painted ? Math.round((o.covered / o.painted) * 100) : 0
   const onPicture = o.modelCells ? Math.round((o.covered / o.modelCells) * 100) : 0
   const ok = onPicture >= ON_PICTURE_MIN && o.off.length === 0
-  const coverage = `모형이 손질 그림 칸의 ${share}%(${o.covered}/${o.painted}칸)를 덮고, 모형 칸의 ${onPicture}%가 그림 위에 있습니다.`
+  const coverage = `모형이 덮은 그림 ${share}%(${o.covered}/${o.painted}픽셀) · 그림 안 모형 ${onPicture}%`
   const words = skeleton && usesDrawnSideLegs(fit, picture, skeleton) ? [
     coverage,
-    o.uncovered.length ? `덮지 않은 칸 ${o.uncovered.length}개를 누르면 위치가 표시됩니다.` : '',
-    '부위 단계에서는 손질 그림에 보이는 다리를 따라 부위를 나눕니다.'
+    o.uncovered.length ? `덮지 않은 픽셀 ${o.uncovered.length}개` : '',
+    '손질 그림의 다리를 따라 부위 배정'
   ] : [
     coverage,
-    o.uncovered.length ? `덮지 않은 칸 ${o.uncovered.length}개(누르면 표시)는 부위 단계에서 가까운 뼈의 부위로 갑니다.` : '',
-    o.off.length ? `그림과 어긋나는 부위: ${o.off.map(({ label, share }) => `${label} ${share}%`).join(', ')}.` : '',
-    o.hidden.length ? `모형에서 다른 부위에 가려 보이지 않는 부위 ${o.hidden.map(({ label }) => label).join(', ')}${wordJosa(o.hidden.map(({ label }) => label).join(', '), '은', '는')} 부위 단계에서 모형의 모양대로 가려진 곳만 채웁니다.` : '',
-    ok ? '' : '모형 단계에서 다시 맞춘 뒤 관절을 모형으로 다시 채우면 부위가 나아집니다.'
+    o.uncovered.length ? `덮지 않은 픽셀 ${o.uncovered.length}개 · 가까운 관절의 부위에 배정` : '',
+    o.off.length ? `그림과 어긋난 부위 ${o.off.map(({ label, share }) => `${label} ${share}%`).join(', ')}` : '',
+    o.hidden.length ? `가려진 부위 ${o.hidden.map(({ label }) => label).join(', ')} · 모형 모양으로 가려진 곳만 채움` : '',
+    ok ? '' : '모형을 다시 맞춘 뒤 모형에서 관절 채우기'
   ]
   return {
-    ...rigCheck('modelOverlap', ok, words.filter(Boolean).join(' ')), amount: `그림 덮음 ${share}% · 그림 위 ${onPicture}%`,
+    ...rigCheck('modelOverlap', ok, words.filter(Boolean).join(' · ')), amount: `그림 덮음 ${share}% · 그림 위 ${onPicture}%`,
     cells: o.uncovered.slice(0, 200), cellCount: o.uncovered.length, frameId
   }
 }

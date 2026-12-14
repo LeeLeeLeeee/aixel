@@ -80,28 +80,28 @@ export function weaponToAdd(facts: WeaponFacts, skeleton: RigSkeleton, canvasHei
  */
 export function weaponCheck(facts: WeaponFacts, skeleton: RigSkeleton): StageCheck | null {
   const weapon = weaponBoneOf(skeleton)
-  const drag = '쥐는 곳이나 끝이 그림과 다르면 「무기 쥐는 곳」과 「무기 끝」 두 점을 끌어 옮기세요.'
   if (weapon) {
     const arm = armHands(skeleton).find(({ hand }) => hand === weapon.parent)?.arm
     const hand = arm ? HAND_WORDS[arm] : '손'
     const item = facts.items.find((found) => found.hand === weapon.parent)
+    const held = item ? `${hand}에 든 물건 ${item.cells}픽셀` : hand
     return {
-      ...rigCheck(WEAPON_CHECK, true, item ? `${hand}에 든 물건 ${item.cells}칸을 찾아 무기 뼈를 만들었습니다. ${drag}` : `${hand}에 무기 뼈가 있습니다. ${drag}`),
-      amount: item ? `${item.cells}칸` : ''
+      ...rigCheck(WEAPON_CHECK, true, `${held} · 무기 관절 있음 · 관절 편집기에서 「무기 쥐는 곳」과 「무기 끝」을 끌어 맞추기`),
+      amount: item ? `${item.cells}픽셀` : ''
     }
   }
   if (!facts.model || !hasArms(skeleton)) return null
   const item = facts.items[0]
   if (item) {
-    const why = facts.heldArm === 'both' ? ' 들고 있는 팔을 「둘 다」로 정해 두어 무기 뼈를 저절로 만들지 않았습니다.'
-      : facts.heldArm === 'none' ? ' 들고 있는 팔을 「없음」으로 정해 두어 무기 뼈를 저절로 만들지 않았습니다.' : ''
-    return { ...rigCheck(WEAPON_CHECK, false, `${HAND_WORDS[item.arm]}에 붙은 덩어리 ${item.cells}칸이 있습니다.${why} 무기로 따로 움직이려면 「무기 더하기」를 누르세요.`), amount: `${item.cells}칸` }
+    const why = facts.heldArm === 'both' ? ' · 드는 팔 둘 다'
+      : facts.heldArm === 'none' ? ' · 드는 팔 없음' : ''
+    return { ...rigCheck(WEAPON_CHECK, false, `${HAND_WORDS[item.arm]}에 붙은 그림 ${item.cells}픽셀${why} · 무기 관절 없음`), amount: `${item.cells}픽셀` }
   }
   if (facts.requested) {
-    return rigCheck(WEAPON_CHECK, false, `요청 글에는 든 물건(${facts.requested})이 있지만 그림에서 찾지 못했습니다. 「무기 더하기」로 무기 뼈를 만든 뒤 두 점을 끌어 맞추세요.`)
+    return rigCheck(WEAPON_CHECK, false, `요청 글에는 든 물건(${facts.requested})이 있지만 그림에서 찾지 못했습니다 · 무기 관절 없음`)
   }
   if (facts.heldArm === 'right' || facts.heldArm === 'left') {
-    return rigCheck(WEAPON_CHECK, false, `들고 있는 팔을 「${HELD_ARM_WORDS[facts.heldArm]}」로 정해 두었지만 그림의 ${HAND_WORDS[facts.heldArm]}에서 든 물건을 찾지 못했습니다. 「무기 더하기」로 무기 뼈를 만든 뒤 두 점을 끌어 맞추세요.`)
+    return rigCheck(WEAPON_CHECK, false, `드는 팔 ${HELD_ARM_WORDS[facts.heldArm]} · ${HAND_WORDS[facts.heldArm]}의 물건을 찾지 못함 · 무기 관절 없음`)
   }
   return null
 }
@@ -126,7 +126,7 @@ export interface RigWeaponRequest {
 /** 「무기 더하기」 / 「무기 빼기」 on the 05 draft the person saw, as one undoable edit. */
 export async function setRigWeapon(target: StageTarget, request: RigWeaponRequest): Promise<StageView> {
   const ctx = await stageContext(target)
-  if (ctx.id !== JOINTS) throw new Error('무기 뼈는 관절 단계에서 더하고 뺍니다')
+  if (ctx.id !== JOINTS) throw new Error('무기 관절은 관절 단계에서 고칠 수 있습니다')
   const draft = await readDraft(ctx)
   const layer = draft && rigLayer(draft.document)
   if (!draft || draft.origin?.pending || documentHash(draft.document) !== request.documentHash || !layer?.skeleton) {
@@ -136,7 +136,7 @@ export async function setRigWeapon(target: StageTarget, request: RigWeaponReques
   if (request.add) {
     const { fit, picture } = await weaponInputs(ctx, draft.origin?.inputs ?? [], activePoseInputs(ctx.id, draft.origin))
     const add = weaponToAdd(await weaponFacts(ctx.asset, fit, picture, layer.skeleton), layer.skeleton, draft.document.height)
-    if (!add) throw new Error('두 팔이 있는 몸에만 무기 뼈를 더할 수 있습니다')
+    if (!add) throw new Error('무기 관절을 만들려면 두 팔이 필요합니다')
     changes = setWeaponBone(draft.document, layer.id, { add })
   } else changes = setWeaponBone(draft.document, layer.id, { remove: true, handEnd: await modelHandEnd(ctx, draft.origin?.inputs ?? [], layer.skeleton, activePoseInputs(ctx.id, draft.origin)) })
   await store(ctx).applyEdit({ author: 'human', reason: request.add ? '무기 더하기' : '무기 빼기', baseHash: request.documentHash, changes })

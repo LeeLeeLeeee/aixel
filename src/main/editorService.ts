@@ -930,7 +930,7 @@ export class EditorSession {
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error)
         if (message.includes(STALE) && attempt === 0) continue
-        if (message.includes(BEFORE_MISMATCH)) throw new ConflictError(`다른 쪽(AI나 다른 창)이 같은 칸을 먼저 고쳐서 이 편집은 넣지 않았습니다. ${message.slice(message.indexOf(':') + 1).trim()}`)
+        if (message.includes(BEFORE_MISMATCH)) throw new ConflictError('편집 충돌 · 다른 창이나 AI가 같은 픽셀을 먼저 고침', { cause: error })
         throw error
       }
     }

@@ -224,7 +224,7 @@ export function useRigActions({
           <button type="button" className="btn btn-sm" disabled={rigBusyWhy !== null} onClick={() => void setWeapon(!weaponRow.ok)}>
             {weaponRow.ok ? '무기 관절 지우기' : '무기 관절 만들기'}
           </button>
-          <p className="hint">{rigBusyWhy ?? (weaponRow.ok ? '무기 끝 제거 · 손 끝 복원 · 든 물건은 손 부위에 붙음'
+          <p className="hint">{rigBusyWhy ?? (weaponRow.ok ? '지우면 손 끝 복원 · 부위의 픽셀 배치 유지'
             : '든 물건 끝에 배치 · 찾지 못하면 손 아래')}</p>
         </section>
       ) : null}
