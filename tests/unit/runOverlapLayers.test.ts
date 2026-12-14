@@ -149,21 +149,41 @@ describe('겹친 칸 · 칸 전체를 한 덩어리로', () => {
     expect(taken.skipped).toBe(2)
   })
 
-  // fix11b 리뷰 1: the AI adds a colour to the palette, paints it low and clears the upper cell at one place. Even with
-  // its palette edit taken, nothing of the AI's goes in at that place: it stays as the draft has it.
-  it('leaves such a place as it is when the AI palette edit goes in too', async () => {
-    const { asset, ctx, doc, column } = await fixture()
+  // fix11c: 「팔레트 밖」 is judged by the palette after accepting. The AI adds a colour, paints it low and clears the
+  // upper cell at one place.
+  const newColour = async () => {
+    const f = await fixture()
     const NEW = '#123456'
-    const start = await doc({ low: [[0, 0, RED]], high: [[1, 1, RED]] })
-    const ai = await doc({ low: [[0, 0, RED], [1, 1, NEW]], high: [[0, 1, GREEN]] }, [], [RED, BLUE, GREEN, NEW])
-    const mine = await doc({ low: [[0, 0, RED]], high: [[1, 1, RED]] })
-    const stage = new StageStore<PixelDocument>(asset, '04-touch')
+    const start = await f.doc({ low: [[0, 0, RED]], high: [[1, 1, RED]] })
+    const ai = await f.doc({ low: [[0, 0, RED], [1, 1, NEW]], high: [[0, 1, GREEN]] }, [], [RED, BLUE, GREEN, NEW])
+    const mine = await f.doc({ low: [[0, 0, RED]], high: [[1, 1, RED]] })
+    const stage = new StageStore<PixelDocument>(f.asset, '04-touch')
     await stage.createDraft(mine, 'human')
-    const taken = await takeRun({ stage, base: start, ai, ctx, runId: 'r1', draftHash: documentHash(mine), reason: '받기', picks: [] })
+    const take = (cellsOnly: boolean) => takeRun({ stage, base: start, ai, ctx: f.ctx, runId: 'r1', draftHash: documentHash(mine), reason: '받기', picks: [], cellsOnly })
+    return { ...f, NEW, ai, mine, stage, take }
+  }
+
+  // (가) With the palette edit the new colour is inside the palette after accepting: the place goes in whole.
+  it('takes the cells in a colour the AI added when its palette edit goes in too', async () => {
+    const { NEW, ai, stage, column, take } = await newColour()
+    const taken = await take(false)
     expect(taken.rig).toBe(true)
     const saved = (await stage.readDraft()).document
     expect(saved.palette).toContain(NEW)
+    expect(await column(saved, 1, 1)).toEqual(await column(ai, 1, 1))
+    expect(taken.skipped).toBe(0)
+  })
+
+  // (나) Cells only: the palette edit stays out, so nothing of the AI's goes in at that place, the cleared upper
+  // cell neither.
+  it('leaves the whole place as the draft has it when only the cells go in', async () => {
+    const { NEW, mine, stage, column, take } = await newColour()
+    const taken = await take(true)
+    expect(taken.rig).toBe(false)
+    const saved = (await stage.readDraft()).document
+    expect(saved.palette).not.toContain(NEW)
     expect(await column(saved, 1, 1)).toEqual(await column(mine, 1, 1))
     expect(await column(saved, 0, 1)).toEqual([null, null, GREEN])
+    expect(taken.skipped).toBe(2)
   })
 })

@@ -242,8 +242,8 @@ export interface RunCell {
    */
   shown?: string | null
   /**
-   * fix11 리뷰 1: the AI's side at this place has a colour the stage draft's palette lacks. Nothing of the AI's goes in
-   * at the place (every layer stays as the draft has it), even when its palette edit goes in (fix11b 리뷰 1).
+   * fix11 리뷰 1: the AI's side at this place has a colour the stage draft's palette lacks. Unless the AI's palette edit
+   * goes in too, nothing of the AI's goes in at the place (every layer stays as the draft has it; fix11c).
    */
   outside?: true
 }

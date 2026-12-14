@@ -324,26 +324,24 @@ export async function takeRun(input: TakeRunInput): Promise<{ bundle: EditBundle
   }
   // `before` is the stage draft's colour now: the base colour where the person did not touch the cell. A place goes in
   // whole or not at all (fix11): the AI's cells there together, a picked 겹친 칸 with every layer that differs.
-  const places = new Map<string, { outside: boolean; cells: { layerId: string; frameId: string; x: number; y: number; before: string | null; after: string | null }[] }>()
+  const places = new Map<string, { layerId: string; frameId: string; x: number; y: number; before: string | null; after: string | null }[]>()
   for (const c of cmp.aiCells) {
     const key = `${c.frameId}|${c.x}|${c.y}`
-    const place = places.get(key) ?? { outside: false, cells: [] }
-    place.outside ||= c.outside === true
-    place.cells.push({ layerId: c.layerId, frameId: c.frameId, x: c.x, y: c.y, before: c.base, after: c.ai })
-    places.set(key, place)
+    places.set(key, [...places.get(key) ?? [], { layerId: c.layerId, frameId: c.frameId, x: c.x, y: c.y, before: c.base, after: c.ai }])
   }
   const wanted = [
     ...places.values(),
-    ...cmp.overlaps.filter((o) => picks.get(cellKey(o)) === 'ai').map((o) => ({
-      outside: o.outside === true,
-      cells: (o.layers ?? [o]).map((l) => ({ layerId: l.layerId, frameId: o.frameId, x: o.x, y: o.y, before: l.mine, after: l.ai }))
-    }))
+    ...cmp.overlaps.filter((o) => picks.get(cellKey(o)) === 'ai')
+      .map((o) => (o.layers ?? [o]).map((l) => ({ layerId: l.layerId, frameId: o.frameId, x: o.x, y: o.y, before: l.mine, after: l.ai })))
   ]
   const withRig = cmp.rig.changed && !input.cellsOnly
   if (withRig && cmp.rig.blocked) throw new Error(cmp.rig.blocked)
-  // A place with a colour the draft's palette lacks stays as the draft has it, even with the AI's palette edit (fix11b 리뷰 1).
-  const take = wanted.filter(({ outside }) => !outside).flatMap(({ cells }) => cells)
-  const skipped = wanted.filter(({ outside }) => outside).reduce((n, { cells }) => n + cells.length, 0)
+  // fix11c: 「팔레트 밖」 is judged by the palette after accepting (the AI's when its palette edit goes in). A place
+  // with a colour outside it stays as the draft has it, every layer.
+  const palette = new Set(withRig ? input.ai.palette : mine.palette)
+  const fits = (cells: { after: string | null }[]): boolean => cells.every(({ after }) => after === null || palette.has(after))
+  const take = wanted.filter(fits).flat()
+  const skipped = wanted.filter((cells) => !fits(cells)).flat().length
   const rigChanges = withRig ? rigTakeChanges(mine, input.ai) : []
   if (cmp.finish && !cmp.finish.takeable && !input.cellsOnly) throw new Error(cmp.finish.why ?? 'AI가 정한 마무리 값을 넣을 수 없습니다')
   const finishChange = input.cellsOnly ? null : finishTake(readFinish(input.base), readFinish(input.ai), mine)
