@@ -75,6 +75,7 @@ export async function motionModelContext(asset: AssetHandle, settings: MotionSet
 }
 
 type Context = Awaited<ReturnType<typeof shortContext>>
+type ShapeContext = Pick<Context, 'fit' | 'motion' | 'skeleton' | 'width' | 'height'>
 
 /** The bone's rest direction on screen (unit): to its first child joint, its IK end, or its tip; down otherwise. */
 function boneAxis(skeleton: RigSkeleton, bone: string): Point {
@@ -102,7 +103,7 @@ function restShape(layer: RigPartLayer, part: string): RigShape {
 }
 
 /** A group's first drawing (not stored): the rest shape pulled to the group's length, grown to hold its guide. */
-async function seedShape(asset: AssetHandle, ctx: Context, layer: RigPartLayer, group: ShortGroup) {
+async function seedShape(asset: AssetHandle, ctx: ShapeContext, layer: RigPartLayer, group: ShortGroup) {
   const rest = restShape(layer, group.reveal?.parent ?? group.part)
   const image = decodePng(await asset.blobs.get(rest.image))
   const pivot = rest.pivot ?? { x: 0, y: 0 }
@@ -137,12 +138,22 @@ async function seedShape(asset: AssetHandle, ctx: Context, layer: RigPartLayer, 
   return widenShape(pulled.image, pulled.pivot, pulled.anchors, cells)
 }
 
+/** Make the group's starting shape and store its drawing in the blob store. */
+export async function makeShortShape(asset: AssetHandle, ctx: ShapeContext, layer: RigPartLayer, group: ShortGroup): Promise<RigShape> {
+  const seed = await seedShape(asset, ctx, layer, group)
+  return {
+    id: shortShapeId(group), partId: group.part, name: shortLabel(group),
+    image: await asset.blobs.put(encodePng(seed.image), 'png'), pivot: seed.pivot, anchors: seed.anchors, angle: null,
+    short: { bone: group.bone, step: group.step, face: group.face }
+  }
+}
+
 function layerColor(image: Rgba): string | null {
   const index = image.data.findIndex((alpha, i) => i % 4 === 3 && alpha > 0)
   return index < 0 ? null : pixelAt(image, Math.floor(index / 4) % image.width, Math.floor(index / 4 / image.width))
 }
 
-function guideCells(ctx: Context, group: ShortGroup, shapePivot: Point): Point[] {
+function guideCells(ctx: ShapeContext, group: ShortGroup, shapePivot: Point): Point[] {
   const bone = ctx.skeleton.bones.find((b) => b.id === group.bone)!
   return guideInShape(shortGuide(ctx.fit, ctx.motion, ctx.skeleton, group, ctx.width, ctx.height), ctx.width, ctx.height, bone.pivot, shapePivot)
 }
@@ -254,12 +265,7 @@ export async function attachShortIn(asset: AssetHandle, stage: StageStore<PixelD
   let shapes = layer.shapes.map((s) => by.drawn?.find((d) => d.id === s.id) ?? s)
   for (const group of groups) {
     if (shapes.some((s) => s.id === shortShapeId(group))) continue
-    const seed = await seedShape(asset, ctx, layer, group)
-    shapes.push({
-      id: shortShapeId(group), partId: group.part, name: shortLabel(group),
-      image: await asset.blobs.put(encodePng(seed.image), 'png'), pivot: seed.pivot, anchors: seed.anchors, angle: null,
-      short: { bone: group.bone, step: group.step, face: group.face }
-    })
+    shapes.push(await makeShortShape(asset, ctx, layer, group))
   }
   const ids = ctx.model.cutIds
   const base = { ...(ctx.model.shortBase ?? {}) }

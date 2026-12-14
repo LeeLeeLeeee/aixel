@@ -3,6 +3,7 @@ import { join, resolve, sep } from 'node:path'
 import { createAsset, openAsset, parseDirectionSet, saveAssetMeta, type AssetHandle, type AssetMeta } from '../asset'
 import type { BlobRef } from '../blobs'
 import { exists, readJson, writeJsonAtomic } from '../fsx'
+import { useBodyExample } from '../bodyPlanLibrary'
 import { StageStore } from '../stage'
 import { libraryPaths, openLibrary, readProfile, type Library } from '../library'
 import { decodePng, isHexColor } from '../png'
@@ -227,6 +228,7 @@ export interface CharacterRequest {
   mannequin?: boolean
   /** M11b 몸 구조: a body plan other than 사람형 and 네발, with its version; the part rig is then `custom`. */
   bodyPlan?: { id: string; version: number }
+  bodyExample?: string
   /** The profile version the request screen showed; a different one on disk stops before the asset is made. */
   profileVersion?: number
   /** M26: a library palette version, null for none (the design suggests one), or left out for the profile's own colours. */
@@ -303,17 +305,19 @@ export async function createCharacter(root: string, input: CharacterRequest): Pr
   const palette = await chosenPalette(lib, input.palette, base)
   const defaults = withSize(withPalette(base, palette), input.size ?? null)
   const directionSet = input.directionSet === undefined ? undefined : parseDirectionSet(input.directionSet)
-  const plan = input.bodyPlan
-  if (plan) {
-    const why = characterPlanProblem(plan)
+  if (input.bodyPlan && input.bodyExample !== undefined) throw new Error('쓸 몸 틀을 하나만 골라 주세요')
+  const pickedPlan = input.bodyPlan !== undefined || input.bodyExample !== undefined
+  if (pickedPlan && input.partRig !== undefined && input.partRig !== 'custom') throw new Error('몸 틀을 고른 캐릭터의 부위 리그는 직접 구성입니다')
+  if (input.bodyPlan) {
+    const why = characterPlanProblem(input.bodyPlan)
     if (why) throw new Error(why)
-    if (input.partRig !== undefined && input.partRig !== 'custom') throw new Error('몸 틀을 고른 캐릭터의 부위 리그는 직접 구성입니다')
   }
-  const partRig = plan ? 'custom' as const : input.partRig
-  const body = { partRig, ...(plan ? { bodyPlan: { id: plan.id, version: plan.version } } : {}) }
-  const mannequin = input.mannequin === true && assetBodyPlan(body) !== null
-  const problem = directionSet && directionSetProblem({ kind: 'character', method: 'pixel', ...body, ...(mannequin ? { mannequin: true as const } : {}) }, defaults, directionSet)
+  const partRig = pickedPlan ? 'custom' as const : input.partRig
+  const mannequin = input.mannequin === true && (pickedPlan || assetBodyPlan({ partRig }) !== null)
+  const problem = directionSet && directionSetWhy(defaults, !!partRig, directionSet, mannequin)
   if (problem) throw new Error(problem)
+  const plan = input.bodyExample === undefined ? input.bodyPlan : await useBodyExample(lib, input.bodyExample)
+  const body = { partRig, ...(plan ? { bodyPlan: { id: plan.id, version: plan.version } } : {}) }
   const asset = await createAsset(lib, { name, kind: 'character', method: 'pixel', ...body, directionSet, mannequin, profile: profile && { gameId: profile.gameId, version: profile.version } }, async (staged) => {
     const references: CharacterSpec['references'] = []
     for (const entry of profile?.characters ?? []) references.push({ name: entry.name, blob: await staged.blobs.put(await profilePicture(lib, entry), 'png') })

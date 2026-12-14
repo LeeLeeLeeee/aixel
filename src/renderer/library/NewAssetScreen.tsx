@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { BACK_FORM_KEY, batchEntries, FRESH_BATCH, keepBatch, keepForm, keepPick, keptForm, pickKey, resentChange, routeTableChange, runBatch, type BatchDrafts, type BatchOutcome, type BatchRow, type EffectMode, type MadeNotice, type PickDrafts, type TableChange } from './libraryModel'
 import { BatchRows } from './BatchRows'
 import type { OpenTarget } from './Library'
+import { ASSET_BODY_EXAMPLES, bodyPlan, type BodyExample } from '../../shared/bodyPlan'
 import type { BodyPlanList } from '../../shared/mannequinLibrary'
 import type { AssetOutputChoice } from '../../shared/assetInputs'
 import type { AssetRow } from '../../shared/api'
@@ -85,18 +86,28 @@ interface BodyChoice {
   label: string
   hint: string
   partRig?: RigBody
+  example?: BodyExample
   bodyPlan?: { id: string; version: number }
+}
+
+function confirmedBodyHint(id: string, version: number): string {
+  const plan = bodyPlan(id, version)
+  if (!plan) return '모형으로 몸의 관절을 잡습니다.'
+  const labels = [...new Set(plan.parts.map(({ label }) => label.replace(/^(왼|오른)\s*/, '').replace(/\s+\d+$/, '')))]
+  const features = labels.filter((label) => /날개|지느러미|바퀴|꼬리|위팔|아래팔/.test(label))
+  const parts = (features.length ? features : labels).slice(0, 3)
+  return parts.length ? `${parts.join(', ')} 부위를 모형에 맞춥니다.` : '모형으로 몸의 관절을 잡습니다.'
 }
 
 function bodyChoices(bodies: BodyPlanList | null, initialBody?: SketchCharacterFields): BodyChoice[] {
   // 리뷰 2, 7: the newest confirmed version that reads, by its own name (not the draft's).
   const plans = (bodies?.items ?? []).flatMap((item) => (item.version !== null && item.confirmed && item.id !== 'humanoid' && item.id !== 'quadruped'
-    ? [{ ...item, version: item.version, label: item.confirmed.label, parts: item.confirmed.parts }] : []))
+    ? [{ ...item, version: item.version, label: item.confirmed.label }] : []))
   const pinnedValue = initialBody ? `plan:${initialBody.bodyPlan.id}@${initialBody.bodyPlan.version}` : null
   const pinned: BodyChoice[] = initialBody && pinnedValue && !plans.some(({ id, version }) => `plan:${id}@${version}` === pinnedValue)
     ? [{
       value: pinnedValue, label: `${initialBody.name} ${initialBody.bodyPlan.version}판 (라이브러리)`,
-      hint: `${initialBody.name} 몸 틀 ${initialBody.bodyPlan.version}판입니다. 모형으로 관절 단계를 채웁니다.`,
+      hint: confirmedBodyHint(initialBody.bodyPlan.id, initialBody.bodyPlan.version),
       partRig: 'custom', bodyPlan: initialBody.bodyPlan
     }] : []
   return [
@@ -105,8 +116,12 @@ function bodyChoices(bodies: BodyPlanList | null, initialBody?: SketchCharacterF
     { value: 'quadruped', label: '네발짐승 (네발)', hint: '네 다리로 서는 몸입니다. 앞다리와 뒷다리 관절을 잡고 부위를 나눕니다.', partRig: 'quadruped' },
     ...plans.map((item): BodyChoice => ({
       value: `plan:${item.id}@${item.version}`, label: item.builtIn ? item.label : `${item.label} ${item.version}판 (라이브러리)`,
-      hint: `${item.label} 몸 틀 ${item.version}판, 부위 ${item.parts}개입니다. 모형으로 관절 단계를 채웁니다.`,
+      hint: confirmedBodyHint(item.id, item.version),
       partRig: 'custom', bodyPlan: { id: item.id, version: item.version }
+    })),
+    ...ASSET_BODY_EXAMPLES.map((example): BodyChoice => ({
+      value: `example:${example.id}`, label: `${example.label} (예시)`, hint: example.features,
+      partRig: 'custom', example
     })),
     ...pinned,
     { value: 'custom', label: '직접 구성 (모형 없음)', hint: '몸의 관절과 부위 구성을 직접 정합니다. 모형 단계는 넣지 않습니다.', partRig: 'custom' }
@@ -116,6 +131,7 @@ function bodyChoices(bodies: BodyPlanList | null, initialBody?: SketchCharacterF
 /** M47: the plan a choice draws as its small picture (none for 몸 틀 없음 and 직접 구성). */
 function choicePlan(choice: BodyChoice): { id: string; version: number | null } | null {
   if (choice.bodyPlan) return choice.bodyPlan
+  if (choice.example) return { id: `example:${choice.example.id}`, version: null }
   if (choice.value === 'biped') return { id: 'humanoid', version: null }
   if (choice.value === 'quadruped') return { id: 'quadruped', version: null }
   return null
@@ -668,7 +684,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
       ? await window.aixelStageSetup.createAsset({ ...asked, settings: other.settings, ...(painting ? { method: 'paint' } : {}),
         ...(acceptsPropPicture && palette.propRef ? { propPalette: palette.propRef } : {}),
         ...(layeredPick.layered ? { layered: layeredPick.layered } : {}) })
-      : await window.aixelStageSetup.createCharacter({ ...asked, size: typed === 'missing' ? null : typed, partRig: partRig || undefined, ...(body.bodyPlan ? { bodyPlan: body.bodyPlan } : {}), directionSet: directions, mannequin: withModel })
+      : await window.aixelStageSetup.createCharacter({ ...asked, size: typed === 'missing' ? null : typed, partRig: partRig || undefined, bodyPlan: body.bodyPlan, bodyExample: body.example?.id, directionSet: directions, mannequin: withModel })
     if (!made.ok) return made
     if (!design && !joined) saveTool(pick.choice.tool, pick.offerBoth ? pick.both : undefined)
     return { ok: true, assetId: made.assetId }
@@ -1059,8 +1075,9 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
                   return (
                     <button key={c.value} type="button" className="body-thumb-pick" aria-label={c.label} aria-pressed={c.value === body.value}
                       title={c.label} disabled={busy} onClick={() => pickBody(c.value)}>
-                      {plan ? <BodyPlanThumb id={plan.id} version={plan.version} label={c.label} /> : null}
+                      {plan ? <BodyPlanThumb id={plan.id} version={plan.version} label={c.label} example={c.example} /> : null}
                       <span className="body-thumb-name">{c.label.replace(c.bodyPlan ? / \d+판 \(라이브러리\)$/ : / \(.+\)$/, '')}</span>
+                      {c.example ? <span>예시</span> : null}
                       {c.label.endsWith(' (라이브러리)') && c.bodyPlan ? <span>{c.bodyPlan.version}판</span> : null}
                       <span className="body-thumb-selected" aria-hidden="true">선택됨</span>
                     </button>

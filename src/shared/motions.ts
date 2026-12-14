@@ -1,6 +1,6 @@
 import type { PictureSetDirection, PictureSetPick } from './assetInputs'
 import type { MannequinFit, MannequinTemplateId } from './mannequin'
-import type { MotionDoc } from './mannequinMotion'
+import type { DefaultMotion, MotionDoc } from './mannequinMotion'
 import type { Direction, RigMotionPlan, RigPose, RigStageId } from './rig'
 import type { RunWorker } from './runs'
 import type { StageFinish, StageTarget } from './stages'
@@ -292,6 +292,7 @@ export interface PickInfo {
   /** 모형, 05, 06, then each drawn direction's 08. */
   ready: PickReadyStep[]
   options: PickOption[]
+  defaults?: DefaultMotion[]
   why: string | null
   jobs: (PickJob & { steps?: PickStep[]; running?: boolean })[]
   /** M51 「들고 있는 팔」 on the latest 06: chosen or guessed; absent for a body without two arms. */
@@ -306,14 +307,14 @@ export interface PickInfo {
 export interface PickRequest {
   name: string
   skipCutCleanup?: boolean
-  motion: { kind: 'template'; doc: MotionDoc } | { kind: 'library'; id: string; version: number }
+  motion: { kind: 'template'; doc: MotionDoc } | { kind: 'default'; id: string } | { kind: 'library'; id: string; version: number }
 }
 
 /** `pick.json` beside the base motion: one press, its inputs fixed when it started (리뷰 8). */
 export interface PickJob {
   name: string
   skipCutCleanup?: boolean
-  motion: { id: string; version: number; template: string | null; values: Record<string, number> | null }
+  motion: { id: string; version: number; template: string | null; values: Record<string, number> | null; bodyDefault?: true }
   /** The character motions made at the start, base first; each pins its 06 or 08 and the 모형. */
   stages: { stageId: string; dir: Direction | null }[]
   /** Drawn directions without a confirmed 08 at the start. */
@@ -533,7 +534,7 @@ export interface AixelMotionsApi {
   /** M11d-2 「이 컷만 지어 보기」. */
   tryCut(target: AssetTarget, doc: MotionDoc, cut: number, dir: Direction | null, skipCutCleanup?: boolean): Promise<PickTry>
   /** M11d-2 「키 편집으로 열기」: a template's motion as a library draft; its id. */
-  keyEdit(target: AssetTarget, doc: MotionDoc): Promise<string>
+  keyEdit(target: AssetTarget, doc: MotionDoc, defaultId?: string): Promise<string>
   /** M51 「들고 있는 팔」: keeps the choice on the character. */
   heldArm(target: AssetTarget, arm: HeldArm): Promise<void>
   /** W60m 「고른 대로 정하기」: keeps the painted cells of the parts in `keep` over the new 기준 (shape ids). */
