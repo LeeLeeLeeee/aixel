@@ -74,7 +74,7 @@ export function stageWasSkipped(stage: StageView, stages: StageView[]): boolean 
   return stage.state === 'empty' && index >= 0 && stages.slice(index + 1).some(({ state }) => state !== 'empty')
 }
 
-export function stageChip(stage: StageView, run: RunView | null, stages: StageView[] = []): Chip | null {
+export function stageChip(stage: StageView, run: RunView | null, stages: StageView[] = [], runs: RunView[] = []): Chip | null {
   if (stage.state === 'upstream-changed') return chip('changed')
   if (run?.state === 'queued') return chip('wait')
   if (run && !isEnded(run)) return chip('work')
@@ -82,7 +82,10 @@ export function stageChip(stage: StageView, run: RunView | null, stages: StageVi
   if (stage.state === 'working') return chip('work')
   // A kind stage before its first run fails its checks only because nothing ran yet: that is the person's turn, not 막힘.
   if (stage.state === 'review') return stage.blocked > 0 && !stage.kindPanel?.firstRun ? chip('blocked') : chip('mine')
-  if (stage.state === 'empty' && stage.redoWhy === null && !stageWasSkipped(stage, stages)) return chip('mine')
+  if (stage.state !== 'empty' || stageWasSkipped(stage, stages)) return null
+  const state = (run ?? lastStoppedRun(stage, runs))?.state
+  if (state === 'failed' || state === 'canceled') return chip('blocked')
+  if (stage.redoWhy === null) return chip('mine')
   return null
 }
 

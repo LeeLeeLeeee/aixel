@@ -106,6 +106,15 @@ describe('stage words', () => {
     }
   })
 
+  it.each(['failed', 'canceled'] as const)('빈 디자인의 마지막 실행이 %s이면 목록에서 막힘으로 분류한다', (state) => {
+    const stopped = run({ state, target: { root: '/lib', assetId: 'a1', stageId: DESIGN.id } })
+    expect(assetStatus([view(DESIGN)], [stopped])?.chip?.text).toBe('막힘')
+    const retry = { ...stopped, number: stopped.number + 1, runId: 'r2', state: 'queued' as const }
+    expect(assetStatus([view(DESIGN)], [stopped, retry])?.chip?.text).toBe('실행 기다림')
+    expect(assetStatus([view(DESIGN, { state: 'review', draft })], [stopped])?.chip?.text).toBe('내 차례')
+    expect(assetStatus([view(DESIGN, { state: 'confirmed', versions: [version(1)] })], [stopped])?.chip).toBeNull()
+  })
+
   it('every stage confirmed: nothing to do', () => {
     const status = assetStatus([view(DESIGN, { state: 'confirmed', versions: [version(2)] })], [])
     expect(status).toMatchObject({ stageLabel: '모두 확정', stageSub: '디자인 2판', chip: null, text: '할 일 없음' })

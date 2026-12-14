@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { Library, MadeNoticeBar } from '../../src/renderer/library/Library'
+import { BatchRows } from '../../src/renderer/library/BatchRows'
 import { NewAssetScreen } from '../../src/renderer/library/NewAssetScreen'
 import { StageSettingsProvider } from '../../src/renderer/common/StageSettings'
 import { BACK_FORM_KEY, FRESH_BATCH, fixLeftPick, justMadeFirst, libraryPage, madeSummary, resentChange, routeTableChange, type BatchDrafts, type LibraryPage, type MadeNotice } from '../../src/renderer/library/libraryModel'
@@ -140,6 +141,7 @@ describe('W66g 만들기 화면의 고정 줄', () => {
     const form = html.slice(0, html.indexOf('<div class="new-bar">'))
     expect(form).toContain('aria-label="템플릿"')
     expect(form).not.toContain('묶음 만들기</button>')
+    expect(form).not.toContain('이펙트 하나.')
   })
 
   it('접힌 「더 정하기」 줄에 AI, 계정, 캐릭터 키가 보이고 3D 기준 방향은 한글 이름만 (리뷰 9, 10)', () => {
@@ -208,4 +210,13 @@ describe('W66g 리뷰 반영: 누르면 어디로 가는지', () => {
     })))
     expect(html).toContain('<button type="button" class="crumb-link" disabled="" title="만드는 중에는 목록으로 돌아갈 수 없습니다.">라이브러리</button>')
   })
+})
+
+it('같은 이름 안내 자리는 경고가 없어도 있다', () => {
+  const table = (duplicateWarnings: string[]) => renderToStaticMarkup(h(BatchRows, {
+    rows: FRESH_BATCH, onChange: () => {}, busy: false, outcomes: [], nameOf: (name) => name, duplicateWarnings
+  }))
+  const warning = '1, 2번째 줄 이름이 같습니다.'
+  expect(table([])).toMatch(/<p [^>]*role="status"><\/p>/)
+  expect(table([warning])).toContain(`role="status">${warning}</p>`)
 })

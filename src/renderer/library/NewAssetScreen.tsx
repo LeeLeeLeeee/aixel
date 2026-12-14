@@ -453,13 +453,14 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
   // A body plan (사람형, 네발 or another) may take the 모형 stage; 직접 구성 and no rig take none.
   const modelable = partRig !== '' && body.value !== 'custom'
   const withModel = mannequin && modelable
+  const characterStart = kind === 'character' && method === '픽셀' && design?.choice.pick?.design ? design.choice : null
   const renderDesign = kind === 'character' && method === '픽셀' && design?.choice.version.stageId === SCENE_STAGES.render ? design : null
   const renderCut = renderDesign?.choice.pick?.design
   const renderPng = renderCut && renderDesign?.set.directions.find(({ id }) => id === renderCut.direction)?.frames[renderCut.frame]?.png
   const chosenShape = effectStart === 'template' ? shapes.find((shape) => shape.id === shapeId) : null
   const defaultName = layersEffect ? (effectChoice.start === 'template' ? effectTemplate?.name : null) ?? '새 레이어 이펙트'
     : valueEffect ? nameFromRequest(request).slice(0, 40) || chosenShape?.name || '새 값 이펙트'
-    : nameFromRequest(request) || (renderCut ? `${renderDesign?.choice.name ?? '렌더'} 픽셀` : '')
+    : nameFromRequest(request) || (characterStart ? `${characterStart.name ?? '그림'} 픽셀` : '')
   const typed = sizeFrom(size, ownHeight)
   // W66 (U5): a typed size the request would refuse says the one value to change before 「만들기」.
   const sizeWhy = typed && typed !== 'missing' ? characterSizeProblem(typed) : null
@@ -557,7 +558,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
     ...(defaultsOff.length ? [`검사 ${offSummary(defaultsOff)}`] : [])
   ].join(' · ')
   // W66 (U6a): the table makes assets the way the one-asset form does with no starting picture: a design run each.
-  const batchable = !specialEffect && !importing && !modeling && !design && !joined && !renderCut
+  const batchable = !specialEffect && !importing && !modeling && !design && !joined
   const batchMode = batch && batchable
   const batchPlan = batchEntries(batchRows, nameFromRequest)
   const why = effectSet ? (busy ? '만드는 중입니다…' : null) : layersEffect ? (busy ? '만드는 중입니다…' : paletteWhy ?? (
@@ -570,7 +571,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
       : effectStart === 'template' ? shapeError ?? (chosenShape ? null : '시작 모양을 골라 주세요.') : null
   )) : modeling ? (busy ? '모델을 검사하는 중입니다…' : glb ? null : 'GLB 파일을 골라 주세요.')
     : importing ? (busy ? '그림을 읽는 중입니다…' : file ? null : 'PNG나 그림 세트 폴더를 골라 주세요.')
-    : (painting ? null : paletteWhy) ?? (batchMode ? batchPlan.why : !madeRequest && !renderCut ? '요청 글을 적어야 만들 수 있습니다.' : null) ?? (
+    : (painting ? null : paletteWhy) ?? (batchMode ? batchPlan.why : !madeRequest && !characterStart ? '요청 글을 적어야 만들 수 있습니다.' : null) ?? (
       typed === 'missing' && !other ? '캐릭터 키를 적거나 「이 캐릭터만 키 따로 정하기」를 꺼 주세요.'
         : sizeWhy && !other ? sizeWhy
         : (painting ? paintWhy : null) ?? layeredPick.why ?? other?.why ?? (busy ? '만드는 중입니다…' : design || joined ? null : pick.why)
@@ -751,7 +752,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
   const barWords = busy ? `${why ?? '만드는 중입니다…'} ${BUSY_LOCK}` : error ?? why ?? (effectSet ? '만들면 묶음 화면을 엽니다.' : layersEffect ? '만들면 바로 레이어 편집으로 갑니다.' : valueDirect ? '빈 값 편집기를 엽니다. 선으로 모양을 그리려면 위 「선으로 모양 그리기」를 누릅니다.'
     : valueEffect ? '' : modeling ? '가져온 뒤 모델 단계에서 앞, 위, 바닥을 맞춥니다.' : importing ? '가져온 뒤 첫 단계에서 그림을 확인하고 확정합니다.'
     : design ? '고른 그림을 디자인 단계의 시안으로 넣습니다.' : joined ? '두 재질을 섬 모양대로 합친 시안을 바로 만듭니다. 경계를 다듬고 싶으면 디자인 단계에서 AI에게 맡깁니다.'
-    : batchMode ? `${kindLabel} ${batchPlan.entries.length}개를 만듭니다. 줄마다 시안 3장씩 요청하고, 실행은 차례로 돕니다.` : '만들면 디자인 단계의 시안 3장부터 받습니다.')
+    : batchMode ? `${kindLabel} ${batchPlan.entries.length}개를 만듭니다. 줄마다 시안 3장씩 요청합니다. 실행은 한 번에 5개까지 돌고 나머지는 기다립니다.` : '만들면 디자인 단계의 시안 3장부터 받습니다.')
 
   const paletteField = showsPalette ? <>
     <label className="field-label" htmlFor="new-palette">팔레트</label>
@@ -970,10 +971,10 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
                 onClick={() => pickBatch(true)}>여러 개 한꺼번에</button>
               <span id="new-batch-why" className="hint new-batch-why">{batchWhy ?? ''}</span>
             </div>
-            {batchMode ? <BatchRows rows={batchRows} onChange={setBatchRows} busy={busy} outcomes={outcomes} nameOf={nameFromRequest} /> : <div className="new-one">
+            {batchMode ? <BatchRows rows={batchRows} onChange={setBatchRows} busy={busy} outcomes={outcomes} nameOf={nameFromRequest} duplicateWarnings={batchPlan.duplicateWarnings} /> : <div className="new-one">
               <div>
                 <label className="field-label" htmlFor="new-name">
-                  이름 (비우면 {renderCut ? '자동으로 지음' : '요청 글에서 지음'})
+                  이름 (비우면 {characterStart ? '자동으로 지음' : '요청 글에서 지음'})
                 </label>
                 <input
                   id="new-name"
@@ -988,13 +989,13 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
                 <label className="field-label" htmlFor="new-request">
                   요청 글
                 </label>
-                <textarea id="new-request" className="input textarea" placeholder={renderCut ? '비우면 고른 그림을 시안으로 넣습니다' : '무엇을 그릴지 한두 문장. 예: 횃불을 든 고블린 정찰병'} value={request} onChange={(e) => setRequest(e.target.value)} />
+                <textarea id="new-request" className="input textarea" placeholder={characterStart ? '비우면 고른 그림을 시안으로 넣습니다' : '무엇을 그릴지 한두 문장. 예: 횃불을 든 고블린 정찰병'} value={request} onChange={(e) => setRequest(e.target.value)} />
               </div>
             </div>}
             {templateLeft && request.trim() && kind === 'prop' ? <p className="hint hint-warn">{`템플릿 「${templateLeft}」에서 채운 글을 고쳐 둔 것입니다. ${propChoice.layered && method === '픽셀' ? '빈 레이어 문서' : method === '2D 그림' ? '2D 그림' : '한 장 그림'}에 맞는지 확인해 주세요.`}</p> : null}
           </Section> : null}
 
-          {specialEffect ? <Section title="만들 것" note="이펙트 하나.">
+          {specialEffect ? <Section title="만들 것" note={effectSet ? null : '이펙트 하나.'}>
             <div className="kind-fields">
               <label>이름 <input className="input" maxLength={40} value={name} placeholder={valueEffect || layersEffect ? defaultName : '템플릿 이름'} onChange={(event) => setName(event.target.value)} /></label>
               {sameName ? <p className="hint hint-warn">{sameName}</p> : null}

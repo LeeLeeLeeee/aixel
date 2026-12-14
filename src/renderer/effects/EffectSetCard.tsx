@@ -4,8 +4,7 @@ import { useFocusCount } from '../useFocus'
 import { useEffectSetNav } from './effectSetNav'
 
 /**
- * 라이브러리의 스킬 그림 묶음 목록과 시작 모양 관리 입구. 새 묶음은 「새 에셋 → 이펙트 → 스킬 그림 묶음」에서 만듭니다:
- * W65 「새 묶음 만들기」(`onNew`)가 옆 새 에셋 칸을 그리로 돌립니다.
+ * 라이브러리의 스킬 그림 묶음 목록과 시작 모양 관리 입구. 「새 묶음 만들기」는 새 에셋 만들기 화면에서 묶음 양식을 엽니다.
  */
 export function EffectSetCard({ root, onNew }: { root: string; onNew: () => void }): React.JSX.Element {
   const nav = useEffectSetNav()
@@ -27,7 +26,7 @@ export function EffectSetCard({ root, onNew }: { root: string; onNew: () => void
       <p className="hint">시전 → 날아감 → 맞음 → 사라짐 이펙트를 묶어 이어 봅니다.</p>
       <div className="pill-row">
         <button type="button" className="btn" onClick={onNew}>새 묶음 만들기</button>
-        <span className="hint">오른쪽 「새 에셋 만들기」가 스킬 그림 묶음으로 바뀝니다.</span>
+        <span className="hint">「새 묶음 만들기」를 누르면 새 에셋 만들기 화면에서 묶음 양식이 열립니다.</span>
       </div>
       <div className="mannequin-group">
         {list === null ? <p className="hint">{error ?? '읽는 중입니다…'}</p> : null}
