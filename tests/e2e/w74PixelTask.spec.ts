@@ -11,6 +11,7 @@ import { documentHash, StageStore } from '../../src/core/stage'
 import { appendDesignCandidates, confirmStage, createCharacter, pickCandidate } from '../../src/core/stages'
 import { body, pixelDocument } from '../../src/core/stages/pictures'
 import { MANNEQUIN_STAGE } from '../../src/shared/mannequin'
+import type { AixelRunsApi } from '../../src/shared/runs'
 import { RIG_STAGES } from '../../src/shared/rig'
 import { PIXEL_CHARACTER_BASE } from '../../src/shared/stages'
 import { colorsOf } from '../fixtures/rigCharacter'
@@ -392,12 +393,16 @@ test('P03b AI 추천: 빠진 답, 다시 보내기, 적용 전엔 그대로, 적
 
 const PAINTED: [number, number][] = [[3, 3], [6, 6], [9, 9]]
 
-/** 직접 칠하기: `cells` blue with the editor's pencil, saved to the 손질 작업본, then back to 픽셀 손질. */
-async function paintInEditor(page: Page, asset: AssetHandle, cells: [number, number][]): Promise<void> {
+/**
+ * 직접 칠하기: `cells` blue with the editor's pencil, saved to the 손질 작업본, then back to 픽셀 손질. `from`: the
+ * 손질 단계 화면's own way in and out instead.
+ */
+async function paintInEditor(page: Page, asset: AssetHandle, cells: [number, number][], from: 'task' | 'stage' = 'task'): Promise<void> {
+  const [open, back] = from === 'task' ? ['직접 칠하기 · 편집기 열기', '픽셀 손질로 돌아가기'] : ['직접 고치기', '단계 화면으로']
   const touch = new StageStore<PixelDocument>(asset, TOUCH)
   const touchCell = async (x: number, y: number) => cellOf(asset, (await touch.readDraft()).document, x, y)
-  await button(page, '직접 칠하기 · 편집기 열기').click()
-  await expect(button(page, '픽셀 손질로 돌아가기')).toBeVisible()
+  await button(page, open).click()
+  await expect(button(page, back)).toBeVisible()
   const edits = await page.locator('.ed-history-row').count()
   const box = await page.locator('.ed-hit').boundingBox()
   if (!box) throw new Error('편집기 그림판이 없습니다.')
@@ -410,8 +415,9 @@ async function paintInEditor(page: Page, asset: AssetHandle, cells: [number, num
   for (const [x, y] of cells) await page.mouse.click(...at(x, y))
   await expect(page.locator('.ed-history-row')).toHaveCount(edits + cells.length)
   await expect.poll(async () => Promise.all(cells.map(([x, y]) => touchCell(x, y)))).toEqual(cells.map(() => BLUE))
-  await button(page, '픽셀 손질로 돌아가기').click()
-  await pixelReady(page)
+  await button(page, back).click()
+  if (from === 'task') await pixelReady(page)
+  else await expect(page.locator('.stage-title h1')).toHaveText('손질')
 }
 
 type ClashChoice = '버리기' | '칸별' | '받아들이기' | '밑바탕으로 받기'
@@ -742,4 +748,178 @@ test('P06 자세 확인 확정 실패 뒤 다시: 모형·관절·부위 판 하
   } finally {
     await fixture.dispose()
   }
+})
+
+// P07 · t2-13, t2-05 보존: 픽셀 손질 has 1판 and 2판 and an unconfirmed draft after them. 1판 is looked at, left,
+// looked at again, 다시 시작 is asked and called off, and the library is visited. The draft and its picks are the
+// newest ones throughout; looking saves nothing.
+test('P07 픽셀 손질 옛 판 보기·돌아가기·다시 시작 그만두기·다시 열기 → 최신 작업본과 선택 그대로', async () => {
+  test.skip(!pythonPath, 'AIXEL_TEST_PYTHON: the candidates are the app\'s cleanup script')
+  test.setTimeout(180_000)
+  registerBuiltinMethods()
+  const fixture = await prepareTaskFixture('P07')
+  try {
+    const { asset } = await spirit(fixture.library.root)
+    const app = await launchTaskApp(fixture.userData, fixture.library.root)
+    try {
+      const page = await openPage(app)
+      const status = page.getByRole('region', { name: '정리 선택과 AI 추천' }).getByRole('status').first()
+      const records = page.locator('.task-records')
+      const card = taskCard(page, '픽셀 손질')
+      await button(page, '정령').click()
+      await pixelReady(page)
+      // 1판 keeps both dots, 2판 removes dot 1, and the draft after it removes dot 2 as well.
+      await button(page, '픽셀 손질 확정').click()
+      await expect(card).toContainText('확정함 · 1판', { timeout: 60_000 })
+      await fixDot(page, 1)
+      await expect(status).toHaveText('1개 후보 고침 · 실제로 바뀐 1칸')
+      await button(page, '픽셀 손질 확정').click()
+      await expect(card).toContainText('확정함 · 2판', { timeout: 60_000 })
+      await fixDot(page, 2)
+      await expect(status).toHaveText('2개 후보 고침 · 실제로 바뀐 2칸')
+      const stages = [PIXEL, CLEAN, TOUCH] as const
+      const saved = await savedState(asset, stages)
+      // 픽셀 stays on its 1판 (its picture did not change); 정리 and 손질 have 2판.
+      expect(saved.map(({ version }) => version)).toEqual([1, 2, 2])
+
+      // 1판 is looked at: the picks and 확정 step aside, and 작업본으로 돌아가기 brings the draft back.
+      await page.locator('summary', { hasText: '안에 남은 기록' }).click()
+      await records.getByRole('button', { name: /^1판/ }).click()
+      await expect(action(page)).toContainText('픽셀 손질 1판을 보는 중입니다')
+      await expect(button(page, '픽셀 손질 확정')).toHaveCount(0)
+      await shot(page, 'p07-old')
+      await button(page, '작업본으로 돌아가기').click()
+      await expect(action(page)).not.toContainText('보는 중입니다')
+      await expect(status).toHaveText('2개 후보 고침 · 실제로 바뀐 2칸')
+
+      // Again, with 다시 시작 asked and called off (the records fold up again on the way back).
+      if (!(await records.getByRole('button', { name: /^1판/ }).isVisible())) await page.locator('summary', { hasText: '안에 남은 기록' }).click()
+      await records.getByRole('button', { name: /^1판/ }).click()
+      await button(page, '이 판에서 다시 시작…').click()
+      await expect(button(page, '보관하고 1판에서 다시 시작')).toBeVisible()
+      await button(page, '그만두기').click()
+      await expect(action(page)).toContainText('픽셀 손질 1판을 보는 중입니다')
+      expect(await savedState(asset, stages)).toEqual(saved)
+
+      // Reopened from the library: the newest draft and its picks, versions untouched.
+      await button(page, '라이브러리').click()
+      await button(page, '정령').click()
+      await toTaskScreen(page, '픽셀 손질')
+      await pixelReady(page)
+      await expect(action(page)).not.toContainText('보는 중입니다')
+      await expect(status).toHaveText('2개 후보 고침 · 실제로 바뀐 2칸')
+      // An unconfirmed draft after 2판: the card says so.
+      await expect(card).toContainText('2판 · 작업본 있음')
+      expect(await savedState(asset, stages)).toEqual(saved)
+    } finally {
+      await app.close()
+    }
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+/** The asset's runs as the app lists them. */
+async function assetRuns(page: Page, root: string, assetId: string) {
+  return page.evaluate(async ({ root, assetId }) => {
+    const { aixelRuns } = globalThis as unknown as { aixelRuns: AixelRunsApi }
+    return aixelRuns.assetRuns(root, assetId)
+  }, { root, assetId })
+}
+
+/**
+ * 정령 with 픽셀 손질 1판 confirmed. A 손질 run is sent from the 손질 단계 화면 to Codex with the account and model
+ * picked; the AI paints (20, 25) blue and then waits. Meanwhile the person paints (9, 9) and goes back to the task
+ * screen. `finish` ends the run there: 실행 취소, or waiting for it.
+ */
+async function touchRun(name: string, finish: 'cancel' | 'done') {
+  test.skip(!pythonPath, 'AIXEL_TEST_PYTHON: the candidates are the app\'s cleanup script')
+  test.setTimeout(240_000)
+  registerBuiltinMethods()
+  const fixture = await prepareTaskFixture(name)
+  try {
+    const { asset } = await spirit(fixture.library.root)
+    const ai = await prepareFakeAi(workDir(fixture))
+    const account = ai.env.CODEX_HOME
+    const aiCell = { x: 20, y: 25 }
+    await ai.setPlan({
+      edits: [[{ ...aiCell, before: RED, after: BLUE }]], waitAfterFirstMs: finish === 'cancel' ? 30_000 : 15_000,
+      expectedModel: 'fake-touch', expectedAccount: account
+    })
+    const app = await launchTaskApp(fixture.userData, fixture.library.root, ai.env, {
+      runDefaults: { codex: { account, model: null }, claude: { account: null, model: null } }
+    })
+    try {
+      const page = await openPage(app)
+      const touch = new StageStore<PixelDocument>(asset, TOUCH)
+      const cell = async (x: number, y: number) => cellOf(asset, (await touch.readDraft()).document, x, y)
+      await button(page, '정령').click()
+      await pixelReady(page)
+      await button(page, '픽셀 손질 확정').click()
+      await expect(taskCard(page, '픽셀 손질')).toContainText('확정함 · 1판', { timeout: 60_000 })
+
+      // From the 손질 단계 화면: Codex, the account and a model, with a reason.
+      await toStageScreen(page, '손질')
+      // The request can be pressed before the stage has read its draft; it is then refused (보고서 흠 4).
+      await expect(page.getByText('작업본이 확정 판과 같습니다')).toBeVisible()
+      await page.getByRole('combobox', { name: '실행할 AI', exact: true }).selectOption('codex')
+      await expect(page.getByRole('combobox', { name: '계정', exact: true })).toHaveValue(account)
+      await page.getByLabel('모델', { exact: true }).fill('fake-touch')
+      await page.getByPlaceholder('무엇이 아쉬운지 적어 주세요').fill('몸 가운데 한 칸을 파랗게')
+      await page.getByRole('button', { name: /^Codex에 다시 요청$/ }).click()
+      await expect(button(page, '실행 취소')).toBeVisible({ timeout: 30_000 })
+      const [run] = await assetRuns(page, fixture.library.root, asset.meta.assetId)
+      expect(run.worker).toMatchObject({ type: 'cli', choice: { tool: 'codex', account, model: 'fake-touch' } })
+
+      // While it runs the person paints (9, 9) — in the stage's editor, as the task screen's 직접 칠하기 waits for the
+      // run (보고서 흠 3) — and goes back to the task screen, which says the run.
+      await paintInEditor(page, asset, [[9, 9]], 'stage')
+      await button(page, '일 화면으로 돌아가기').click()
+      await expect(page.locator('.task-head h1')).toHaveText('픽셀 손질')
+      await expect(action(page)).toContainText('Codex · 실행 1')
+      await shot(page, `p08-${finish}-running`)
+
+      if (finish === 'cancel') {
+        await expect(action(page).getByRole('button', { name: '실행 취소' })).toBeVisible()
+        await action(page).getByRole('button', { name: '실행 취소' }).click()
+        await expect.poll(async () => (await assetRuns(page, fixture.library.root, asset.meta.assetId))
+          .find(({ number }) => number === run.number)?.state, { timeout: 30_000 }).toBe('canceled')
+        await expect(action(page).getByRole('button', { name: '실행 취소' })).toHaveCount(0)
+        // 확정 opens again. (The screen then says 「막힘 · 실행이 끝나지 못했습니다」 for the cancel: 보고서 흠 5.)
+        await expect(button(page, '픽셀 손질 확정')).toBeEnabled({ timeout: 30_000 })
+      } else {
+        // The result comes to the task screen to be looked at; the AI's cell and the painted one do not meet.
+        await expect(action(page)).toContainText('결과가 왔습니다', { timeout: 60_000 })
+        await expect(page.getByRole('region', { name: '겹친 칸' }).locator('h3')).toHaveText('겹친 칸 없음')
+        await shot(page, `p08-${finish}-result`)
+        await action(page).getByRole('button', { name: '받아들이기', exact: true }).click()
+        await expect(action(page)).not.toContainText('결과가 왔습니다')
+      }
+      await shot(page, `p08-${finish}-ended`)
+      const ended = (await assetRuns(page, fixture.library.root, asset.meta.assetId)).find(({ number }) => number === run.number)
+      return {
+        state: ended?.state,
+        painted: await cell(9, 9),
+        aiCell: await cell(aiCell.x, aiCell.y),
+        touchVersion: (await touch.latestVersion())?.version ?? null,
+        page
+      }
+    } finally {
+      await app.close()
+    }
+  } finally {
+    await fixture.dispose()
+  }
+}
+
+// P08 · t2-05 보존 (m2-screens:39 실행·편집 경합): a 손질 run with Codex, account and model picked; the person paints
+// on the task screen while it runs. Canceled: the run says so, the painted cell stays, 1판 is untouched.
+test('P08 손질 실행 중 직접 칠하기 뒤 실행 취소: 칠한 칸 그대로, 1판 그대로', async () => {
+  const result = await touchRun('P08-cancel', 'cancel')
+  expect({ ...result, page: undefined }).toMatchObject({ state: 'canceled', painted: BLUE, aiCell: RED, touchVersion: 1 })
+})
+
+test('P08 손질 실행 중 직접 칠하기 뒤 실행 끝: 칠한 칸과 AI 칸 모두, 1판 그대로', async () => {
+  const result = await touchRun('P08-done', 'done')
+  expect({ ...result, page: undefined }).toMatchObject({ state: 'done', painted: BLUE, aiCell: BLUE, touchVersion: 1 })
 })

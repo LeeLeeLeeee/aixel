@@ -426,3 +426,117 @@ test('D04 디자인 옛 판 보기, 다시 시작 그만두기, 라이브러리 
     await fixture.dispose()
   }
 })
+
+const CRATE_DARK = '#3a2418'
+
+/** 격자 기사 (stageSnapshot:387): a 96px crate drawn in 3px blocks, picked as 시안 1 and not confirmed yet. */
+async function gridKnight(root: string) {
+  const { asset } = await createCharacter(root, { name: '격자 기사', request: '작은 기사', gameId: null })
+  const image = blankImage(96, 96)
+  for (let y = 12; y < 90; y++) for (let x = 10; x < 86; x++) setPixel(image, x, y, x < 16 || y < 18 || x >= 80 || y >= 84 ? CRATE_DARK : RED)
+  const target = { root, assetId: asset.meta.assetId, stageId: '01-design' }
+  const [candidate] = await appendDesignCandidates(target, [{ bytes: encodePng(image), runId: 'design-grid', tool: 'codex' }])
+  await pickCandidate(target, candidate.id)
+  return asset
+}
+
+type GridInput = '직접' | '추천' | '취소'
+
+/**
+ * P09: 격자 기사's design task, 「더 보기 · 격자와 크기 다시 잡기」, one way to set the size; then 확정. Returns the
+ * game-size picture shown (its canvas and cells), the pixel draft handed over, and the design version it stands on.
+ * The canvas stays the character's (64×64); the size picked is the grid the design is redrawn on, seen in the cells.
+ */
+async function gridCase(name: string, input: GridInput) {
+  test.skip(!pythonPath, 'AIXEL_TEST_PYTHON: the grid check and the preview are the app\'s scripts')
+  test.setTimeout(180_000)
+  registerBuiltinMethods()
+  const fixture = await prepareTaskFixture(name)
+  try {
+    const asset = await gridKnight(fixture.library.root)
+    const app = await launchTaskApp(fixture.userData, fixture.library.root)
+    try {
+      const page = await openPage(app)
+      const card = page.locator('.design-card').first()
+      const confirm = button(page, '시안 1로 확정')
+      const summary = page.locator('.card', { has: page.getByRole('heading', { name: /^고른 시안이 바뀌는 점/ }) })
+      const size = summary.getByRole('group', { name: '그림 칸 크기' })
+      const hint = summary.locator('.pixel-grid-options .hint')
+      const gamePicture = () => card.locator('img.design-card-fit').getAttribute('src')
+      const shownSize = async () => {
+        const [, w, h] = /실제크기(\d+)×(\d+)칸/.exec((await card.innerText()).replace(/\s+/g, '')) ?? []
+        return [Number(w), Number(h)]
+      }
+      await button(page, '격자 기사').click()
+      await expect(taskHead(page)).toHaveText('디자인 고르기')
+      await expect(card).toContainText('계산 끝', { timeout: 60_000 })
+      await expect(confirm).toBeEnabled()
+      const auto = { picture: await gamePicture() }
+      await summary.locator('summary', { hasText: '격자와 크기 다시 잡기' }).click()
+      await expect(size.getByRole('button', { name: '자동', exact: true })).toHaveAttribute('aria-pressed', 'true')
+
+      const recompute = async (): Promise<void> => {
+        await expect(card).toContainText('계산 중')
+        await expect(card).toContainText('계산 끝', { timeout: 60_000 })
+        await expect(confirm).toBeEnabled()
+      }
+      if (input === '직접') {
+        // Typed: a wrong width says so and keeps 확정 shut; 24×24 is worked out and handed over.
+        await summary.getByRole('button', { name: '직접 적기' }).click()
+        await summary.getByLabel('가로', { exact: true }).fill('0')
+        await expect(confirm).toBeDisabled()
+        await shot(page, 'p09-typed-wrong')
+        await summary.getByLabel('가로', { exact: true }).fill('24')
+        await summary.getByLabel('세로', { exact: true }).fill('24')
+        await recompute()
+        expect(pixelsOf(await gamePicture())).not.toEqual(pixelsOf(auto.picture))
+      } else if (input === '추천') {
+        // The grid check offers the size that fits the 기준 키; picked, it is worked out and handed over.
+        await summary.getByRole('button', { name: '시안 격자 검사' }).click()
+        await expect(hint).toContainText('기준 키', { timeout: 60_000 })
+        const fit = size.getByRole('button', { name: /^기준 키 맞춤 \d+×\d+$/ })
+        const [, w, h] = /(\d+)×(\d+)$/.exec(await fit.innerText()) ?? []
+        await fit.click()
+        await expect(fit).toHaveAttribute('aria-pressed', 'true')
+        await recompute()
+        expect([Number(w), Number(h)].every((n) => n > 0)).toBe(true)
+      } else {
+        // A size picked and taken back: 자동 again, with the same picture as before.
+        await summary.getByRole('button', { name: '시안 격자 검사' }).click()
+        await expect(hint).toContainText('기준 키', { timeout: 60_000 })
+        await size.getByRole('button', { name: /^32×\d+$/ }).click()
+        await recompute()
+        expect(pixelsOf(await gamePicture())).not.toEqual(pixelsOf(auto.picture))
+        await size.getByRole('button', { name: '자동', exact: true }).click()
+        await expect(size.getByRole('button', { name: '자동', exact: true })).toHaveAttribute('aria-pressed', 'true')
+        await expect(card).toContainText('계산 끝', { timeout: 60_000 })
+        await expect.poll(async () => pixelsOf(await gamePicture())).toEqual(pixelsOf(auto.picture))
+      }
+      const shown = { size: await shownSize(), pixels: pixelsOf(await gamePicture()) }
+      await shot(page, `p09-${input}`)
+      await confirm.click()
+      await expect(taskCard(page, '디자인 고르기')).toContainText('확정함 · 1판', { timeout: 60_000 })
+      const handed = await new StageStore<PixelDocument>(asset, '02-pixel').readDraft()
+      return {
+        shown,
+        handed: { size: [handed.document.width, handed.document.height], pixels: pixelsOf(await preview(asset, handed.document)) },
+        basis: handed.origin?.inputs.map(({ stageId, version }) => `${stageId} ${version}`)
+      }
+    } finally {
+      await app.close()
+    }
+  } finally {
+    await fixture.dispose()
+  }
+}
+
+// P09 · t2-03 보존 (stageSnapshot:387의 캐릭터 격자): each way to set the size is its own input. The picture worked
+// out at that size is the picture 픽셀 손질 gets, from design 1판.
+for (const input of ['직접', '추천', '취소'] as const) {
+  test(`P09 격자와 크기: ${input === '직접' ? '직접 적기 (틀린 값 뒤 24×24)' : input === '추천' ? '격자 검사 뒤 기준 키 맞춤' : '크기 골랐다가 자동으로'} → 픽셀 손질에 그 크기로 그린 그림`, async () => {
+    const { shown, handed, basis } = await gridCase(`P09-${input}`, input)
+    expect(handed).toEqual(shown)
+    expect(handed.size).toEqual([64, 64])
+    expect(basis).toEqual(['01-design 1'])
+  })
+}
