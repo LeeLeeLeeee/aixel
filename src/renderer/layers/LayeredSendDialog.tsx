@@ -81,7 +81,7 @@ export function LayeredSendDialog({ root, assetId, version, title, defaultGameId
     return count ? [`${label} ${count}`] : []
   })
   const hidden = rows.filter((row) => row.hidden).map(({ name }) => name)
-  const emptyLayers = preview?.emptyLayers ?? []
+  const emptyLayers = preview?.emptyLayers.map(({ name, kind }) => layerDisplayName(name, kind)) ?? []
   const add = rows.filter((row) => row.blend === 'add').map(({ name }) => name)
   const checked = rows.flatMap((row) => row.kind === 'values' ? [row.name]
     : row.edgeDifferences === 0 ? [`${row.name} (무늬 가장자리 다른 픽셀 0)`] : [])

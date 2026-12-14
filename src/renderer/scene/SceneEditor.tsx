@@ -117,9 +117,11 @@ function DraftSceneEditor({ target, stageId, onBack, onStage }: MethodEditorProp
   // The stored preview (library rows, stage screen) is drawn off-screen per settings hash; the editor asks once per hash.
   const settingsHash = view?.settingsHash ?? null
   const checks = useMemo((): SceneCheck[] => [
-    ...(view?.checks ?? []),
+    ...(view?.checks ?? []).map((check) => ({ ...check, text: sceneCheckWords(check.text) })),
     ...(previewChecks && previewChecks.hash === settingsHash
-      ? previewChecks.checks.map((check) => ({ ...check, id: `preview-${check.id}`, level: 'warn' as const, text: `저장 미리보기 · ${check.text}` })) : [])
+      ? previewChecks.checks.map((check) => ({
+        ...check, id: `preview-${check.id}`, level: 'warn' as const, text: `저장 미리보기 · ${sceneCheckWords(check.text)}`
+      })) : [])
   ], [view?.checks, previewChecks, settingsHash])
   useEffect(() => {
     if (!settingsHash) return
@@ -433,15 +435,20 @@ function DraftSceneEditor({ target, stageId, onBack, onStage }: MethodEditorProp
     }
     const xGrips = gripEdges(w)
     const yGrips = gripEdges(h)
+    const anchorAt = { left: Math.round(capture.anchor.x) * scale, top: Math.round(capture.anchor.y) * scale }
     return <>
       {EDGES.map((side) => {
         const horizontal = side === 'top' || side === 'bottom'
         const far = side === 'right' || side === 'bottom'
         const size = horizontal ? h : w
         const offset = clamp(far ? size - settings.margin[side] * scale : settings.margin[side] * scale, 0, size)
-        // Leave all four grips outside the anchor's drag area, even on a tiny preview.
         const edge = far ? 'far' : 'near'
         const at = { ...HANDLE_SIZE, left: horizontal ? w / 2 : xGrips[edge], top: horizontal ? yGrips[edge] : h / 2 }
+        // Slide a margin grip along its edge if it would cover the anchor.
+        if (anchor && Math.abs(at.left - anchorAt.left) < HANDLE_SIZE.width && Math.abs(at.top - anchorAt.top) < HANDLE_SIZE.height) {
+          if (horizontal) at.left += at.left > anchorAt.left ? HANDLE_SIZE.width : -HANDLE_SIZE.width
+          else at.top += at.top > anchorAt.top ? HANDLE_SIZE.height : -HANDLE_SIZE.height
+        }
         const label = `${EDGE_WORDS[side]} 여백`
         return <div key={side}>
           <div className={`sc-margin-line ${horizontal ? 'horizontal' : 'vertical'}`} style={horizontal ? { top: offset } : { left: offset }} />
@@ -453,10 +460,7 @@ function DraftSceneEditor({ target, stageId, onBack, onStage }: MethodEditorProp
         </div>
       })}
       {anchor && <DragHandle className="sc-handle sc-overlay-handle sc-anchor-grip" aria-label="PNG 바닥 기준점" title="PNG 바닥 기준점"
-        style={{ ...HANDLE_SIZE,
-          left: clamp(capture.anchor.x * scale, xGrips.near + HANDLE_SIZE.width, xGrips.far - HANDLE_SIZE.width),
-          top: clamp(capture.anchor.y * scale, yGrips.near + HANDLE_SIZE.height, yGrips.far - HANDLE_SIZE.height)
-        }} disabled={!!editWhy} cancel={cancelDrag}
+        style={{ ...HANDLE_SIZE, ...anchorAt }} disabled={!!editWhy} cancel={cancelDrag}
         start={sceneDrag('renderSettings', 'PNG 바닥 기준점', (dx, dy, keyboard) => {
           const unit = keyboard ? 1 : scale
           return { ...saved, anchor: {
@@ -823,7 +827,7 @@ function DraftSceneEditor({ target, stageId, onBack, onStage }: MethodEditorProp
                   setFrame(check.cut.frame)
                   setPlaying(false)
                 }}>
-                  <span className="sc-check-level">{check.level === 'block' ? '막음' : '알림'}</span> {sceneCheckWords(check.text)}{check.cut ? ` · ${DIRECTION_WORDS[check.cut.direction]} 컷 ${check.cut.frame + 1} 열기` : ''}
+                  <span className="sc-check-level">{check.level === 'block' ? '막음' : '알림'}</span> {check.text}{check.cut ? ` · ${DIRECTION_WORDS[check.cut.direction]} 컷 ${check.cut.frame + 1} 열기` : ''}
                 </button>
               )) : <p className="dim-text">{view ? '검사 통과' : '검사 읽는 중'}</p>}
             </div>

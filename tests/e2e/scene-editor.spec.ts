@@ -386,6 +386,57 @@ test('32px PNG에서 각 여백과 기준점 손잡이를 독립적으로 잡는
   }
 })
 
+test('256px PNG의 기준점 손잡이를 끌면 놓은 좌표가 저장된다', async () => {
+  registerBuiltinMethods()
+  const fixture = await prepareTaskFixture('PNG 기준점 시험')
+  try {
+    const asset = await importScene(fixture.library, { file: join(FIXTURES, 'Kenney-character-a.glb'), name: '기준점 캐릭터' })
+    const { document: model } = await new StageStore<SceneDocument>(asset, SCENE_STAGES.model).readDraft()
+    const camera = new StageStore<SceneDocument>(asset, SCENE_STAGES.camera)
+    await camera.createDraft({ ...model, renderSettings: {
+      ...model.renderSettings, canvas: { width: 256, height: 256 }, anchor: { x: 128, y: 240 },
+      margin: { top: 127, right: 127, bottom: 127, left: 127 }
+    } }, 'human')
+
+    const app = await electron.launch(fixture.launch)
+    try {
+      const page = await app.firstWindow()
+      await page.setViewportSize({ width: 1280, height: 800 })
+      const button = (name: string) => page.getByRole('button', { name, exact: true })
+      await button('기준점 캐릭터').click()
+      await toStageScreen(page, '조명과 카메라')
+      await button('직접 고치기').click()
+      await button('캔버스').click()
+      await button('1배 보기 끔').click()
+      await expect(page.locator('.sc-png-facts').first()).toContainText('256×256px · 1배')
+      await expect(page.locator('.sc-checks').getByRole('button', { name: /저장 미리보기 · 동 1번째 컷:.*여백을 침범합니다/ })).toBeVisible()
+      const grip = button('PNG 바닥 기준점')
+      const canvas = await page.getByLabel('렌더 PNG 미리보기').boundingBox()
+      const box = await grip.boundingBox()
+      if (!canvas || !box) throw new Error('PNG 기준점 손잡이를 찾을 수 없습니다.')
+      const x = box.x + box.width / 2
+      const y = box.y + box.height / 2
+      expect(x - canvas.x).toBeCloseTo(128)
+      expect(y - canvas.y).toBeCloseTo(240)
+      await button('아래 여백').click({ trial: true })
+
+      await page.mouse.move(x, y)
+      await page.mouse.down()
+      await page.mouse.move(canvas.x + 145, canvas.y + 207, { steps: 4 })
+      await page.mouse.up()
+      await expect.poll(async () => (await camera.readDraft()).document.renderSettings.anchor).toEqual({ x: 145, y: 207 })
+      await button('단계 화면으로').click()
+      await button('직접 고치기').click()
+      await button('캔버스').click()
+      await expect(page.getByText('바닥 기준점 · 145, 207px')).toBeVisible()
+    } finally {
+      await app.close()
+    }
+  } finally {
+    await fixture.dispose()
+  }
+})
+
 test('3D material chips show off-preset GLB values and save the chosen overrides', async () => {
   registerBuiltinMethods()
   const temp = await mkdtemp(join(tmpdir(), 'aixel-e2e-scene-material-'))

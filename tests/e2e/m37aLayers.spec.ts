@@ -11,7 +11,7 @@ import { confirmStage, openStage, setFinish, setLayered } from '../../src/core/s
 import { createKindAsset } from '../../src/core/stages/kinds'
 import { pixelDocument } from '../../src/core/stages/pictures'
 import { STAGE_IPC } from '../../src/shared/stages'
-import type { LayerCut, LayeredDoc } from '../../src/shared/layered/types'
+import type { LayerCut, LayeredDoc, LoopLayer } from '../../src/shared/layered/types'
 import { toStageScreen } from './stageScreen'
 
 const shot = async (page: import('@playwright/test').Page, name: string): Promise<void> => {
@@ -63,8 +63,12 @@ test('레이어 편집: 끄고 켜기, 혼자 보기, 재생해도 자리가 그
     const patternBlob = { ...(await asset.blobs.put(encodePng(pattern), 'png')), ext: 'png' as const }
     const filled: LayeredDoc = {
       ...doc,
-      layers: doc.layers.map((layer) => layer.id === 'spray' && layer.body.kind === 'frames' ? { ...layer, hidden: true, body: { ...layer.body, cuts } }
-        : layer.id === 'stream' && layer.body.kind === 'scroll' ? { ...layer, body: { ...layer.body, pattern: patternBlob } } : layer)
+      layers: [
+        ...doc.layers.map<LoopLayer>((layer) => layer.id === 'spray' && layer.body.kind === 'frames' ? { ...layer, hidden: true, body: { ...layer.body, cuts } }
+          : layer.id === 'stream' && layer.body.kind === 'scroll' ? { ...layer, body: { ...layer.body, pattern: patternBlob } } : layer),
+        { id: 'empty-frames', name: '새 프레임', x: 0, y: 0, phaseMs: 0, speed: 1, blend: 'normal', prompt: '',
+          body: { kind: 'frames', width: 16, height: 16, cuts: [] } }
+      ]
     }
     view = await setLayered(target, view.draft.documentHash, filled, '그림 채우기')
     view = await confirmStage(target, view.draft!.documentHash)
@@ -90,6 +94,7 @@ test('레이어 편집: 끄고 켜기, 혼자 보기, 재생해도 자리가 그
       await expect(editor).toBeVisible()
       await expect(page.getByTestId('layer-row-spray')).toContainText('4컷')
       await expect(page.getByTestId('layer-row-spray')).toContainText('컷 그림')
+      await expect(page.getByTestId('layer-row-empty-frames')).toContainText('새 컷 그림')
       // 반복 막대까지 1440×900 첫 화면 안.
       await shot(page, 'm37a-layers-first')
       const bar = await box(page.getByRole('region', { name: '반복 막대' }))
@@ -115,7 +120,7 @@ test('레이어 편집: 끄고 켜기, 혼자 보기, 재생해도 자리가 그
       const markerBox = await box(marker)
       const pickBox = await box(markerRow.locator('.layer-pick'))
       expect(markerBox.x + markerBox.width).toBeLessThanOrEqual(pickBox.x + pickBox.width)
-      await page.getByRole('button', { name: '되돌리기', exact: true }).click()
+      await editor.getByRole('button', { name: /^되돌리기 · / }).click()
       await expect(markerRow).toContainText('물안개')
 
       const ruler = repeat.locator('.repeat-ticks')
@@ -207,6 +212,7 @@ test('레이어 편집: 끄고 켜기, 혼자 보기, 재생해도 자리가 그
       const send = page.getByRole('dialog', { name: '게임에 보내기' })
       await expect(send.getByText('옛 애드온 · 정지 소품', { exact: false })).toBeVisible()
       await expect(send.getByText('숨긴 레이어 1개도 보냄 · 물보라')).toBeVisible()
+      await expect(send.getByText('빈 레이어 2개는 안 보냄 · 새 컷 그림, 아래 거품', { exact: true })).toBeVisible()
       await expect(send.getByText(/눈으로 확인할 컷 이음새.*물보라/)).toBeVisible()
       await expect(send.getByText('Godot에서 해 보기', { exact: true })).toHaveCount(0)
       await send.getByRole('button', { name: '보내기', exact: true }).click()

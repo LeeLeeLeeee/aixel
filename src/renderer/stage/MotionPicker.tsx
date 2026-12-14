@@ -625,7 +625,7 @@ export function MotionPicker({ root, assetId, pick, motions, runs, onStage, onOp
                   return <li key={s.stageId}>
                     <button type="button" className="btn btn-sm" onClick={() => onOpen(s.stageId)}>{s.label} · {words}</button>
                     {detail ? <span className="hint"> {detail}</span> : null}
-                    {s.refused ? <span className="hint"> 이 방향 열기 → 컷 계획 고치기 또는 그래도 만들기</span> : null}
+                    {s.refused ? <span className="hint"> 이 방향 열기 → 그래도 만들기</span> : null}
                   </li>
                 })}
                 {j.later.map((dir) => <li key={dir} className="hint">{DIRECTION_WORDS[dir]} · {dirReady(dir) ? '부위 확정 · 이어서 만들기' : '부위 확정 필요'}</li>)}

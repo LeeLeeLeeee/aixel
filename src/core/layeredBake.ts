@@ -167,15 +167,15 @@ export function bakeLayers(doc: LayeredDoc, sources: SampleSources, colors: stri
   const manifest: LayersJson = { version: 1, canvas: doc.canvas, layers: [] }
   const files: { path: string; bytes: Buffer }[] = []
   const rows: LayeredSendPreview['rows'] = []
-  const emptyLayers: string[] = []
+  const emptyLayers: LayeredSendPreview['emptyLayers'] = []
   const first: { layer: LoopLayer; placed: Placed }[] = []
 
   for (const layer of [...doc.layers].reverse()) {
+    const { body } = layer
     if (isEmptyLayer(layer)) {
-      emptyLayers.push(layer.name)
+      emptyLayers.push({ name: layer.name, kind: body.kind })
       continue
     }
-    const { body } = layer
     const problems = rasterProblems(layer, sources, allowed)
     if (body.kind === 'values') problems.push(...valueColorProblems(layer, body.layers.filter((value) => !value.hidden), sources, colors))
     if (problems.length) {
@@ -189,7 +189,7 @@ export function bakeLayers(doc: LayeredDoc, sources: SampleSources, colors: stri
       const valueFrames = body.kind === 'values' ? taus.map((tau) => drawLayerLocal(layer, tau, sources)) : null
       const box = boxOf(layer, valueFrames ?? [])
       if (!box) {
-        emptyLayers.push(layer.name)
+        emptyLayers.push({ name: layer.name, kind: body.kind })
         continue
       }
       const { x, y, width: cellWidth, height: cellHeight } = box
