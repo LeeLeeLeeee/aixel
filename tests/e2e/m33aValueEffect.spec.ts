@@ -23,10 +23,10 @@ test('빈 값 이펙트에 층을 추가하고 값을 저장한 뒤 되돌린다
       await page.getByRole('textbox', { name: '이름', exact: true }).fill(name)
       await page.getByRole('button', { name: '빈 편집기', exact: true }).click()
       await expect(page.getByRole('heading', { name, exact: true })).toBeVisible()
-      await expect(page.getByText('아직 층이 없습니다.', { exact: false })).toBeVisible()
+      await expect(page.getByText('레이어 없음', { exact: false })).toBeVisible()
       const save = page.getByRole('button', { name: '판으로 저장' })
       await expect(save).toBeDisabled()
-      await page.getByRole('button', { name: '층 더하기' }).click()
+      await page.getByRole('button', { name: '레이어 추가' }).click()
       const width = page.getByRole('spinbutton', { name: '끝 크기 px' })
       await expect(width).toHaveValue('14')
       await width.fill('22')
@@ -41,8 +41,8 @@ test('빈 값 이펙트에 층을 추가하고 값을 저장한 뒤 되돌린다
       await expect(width).toHaveValue('22')
       await expect(save).toBeDisabled()
 
-      await page.getByRole('combobox', { name: '더할 층' }).selectOption({ label: '경로 선' })
-      await page.getByRole('button', { name: '층 더하기', exact: true }).click()
+      await page.getByRole('combobox', { name: '더할 레이어' }).selectOption({ label: '경로 선' })
+      await page.getByRole('button', { name: '레이어 추가', exact: true }).click()
       await page.getByRole('button', { name: '경로 그리기', exact: true }).click()
       await page.getByRole('button', { name: '이펙트 모양', exact: true }).click()
       await page.getByRole('textbox', { name: '경로 이름' }).fill('충격파 경로')
@@ -62,8 +62,8 @@ test('빈 값 이펙트에 층을 추가하고 값을 저장한 뒤 되돌린다
       await page.getByRole('button', { name: '돌아가기', exact: true }).click()
       await expect(page.getByRole('heading', { name, exact: true })).toBeVisible()
 
-      await page.getByRole('combobox', { name: '더할 층' }).selectOption({ label: '경로 선' })
-      await page.getByRole('button', { name: '층 더하기', exact: true }).click()
+      await page.getByRole('combobox', { name: '더할 레이어' }).selectOption({ label: '경로 선' })
+      await page.getByRole('button', { name: '레이어 추가', exact: true }).click()
       await page.getByRole('combobox', { name: '붙일 경로', exact: true }).selectOption({ label: '충격파 경로' })
       await expect(page.getByRole('combobox', { name: '붙일 경로 판' })).toHaveValue('1')
       await page.getByRole('button', { name: '경로 붙이기', exact: true }).click()
@@ -116,7 +116,7 @@ test('선을 그려 새 값 이펙트의 첫 경로 선 층을 만든다', async
       await expect(page.getByRole('button', { name: '열린 선', exact: true })).toHaveAttribute('aria-pressed', 'true')
       await page.getByRole('button', { name: '닫힌 선', exact: true }).click()
       await page.getByRole('combobox', { name: '캔버스', exact: true }).selectOption('64')
-      await page.getByRole('button', { name: /^점 찍기/ }).click()
+      await page.getByRole('button', { name: /^점 잇기/ }).click()
       const canvas = page.getByTestId('path-canvas')
       const box = (await canvas.boundingBox())!
       for (const [x, y] of [[0.4, 0.55], [0.5, 0.4], [0.6, 0.55]]) {

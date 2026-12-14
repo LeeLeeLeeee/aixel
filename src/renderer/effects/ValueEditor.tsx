@@ -24,8 +24,8 @@ function assignLayerOrder(layers: EffectLayer[]): EffectLayer[] {
 function LayersTimeline({ layers, onPick }: { layers: EffectLayer[]; onPick: (id: string) => void }): React.JSX.Element {
   const duration = Math.max(1, ...layers.map((layer) => layer.delayMs + layer.params.lifeMs))
   return <div className="value-timeline">
-    <div className="value-timeline-label"><strong>층 시간 띠</strong><span>0–{duration} ms</span></div>
-    {layers.map((layer, i) => <button type="button" className="value-time-row" key={layer.id} onClick={() => onPick(layer.id)}
+    <div className="value-timeline-label"><strong>레이어 시간 띠</strong><span>0–{duration} ms</span></div>
+    {layers.map((layer, i) => <button type="button" className="value-time-row" style={{ minHeight: 36 }} key={layer.id} onClick={() => onPick(layer.id)}
       aria-label={`${i + 1} ${STYLE_LABEL[layer.style]}, ${layer.delayMs}–${layer.delayMs + layer.params.lifeMs} 밀리초`}>
       <span>{i + 1}</span><span className="value-time-track">
         <span className="value-time-span" style={{ left: `${100 * layer.delayMs / duration}%`, width: `${100 * layer.params.lifeMs / duration}%` }} />
@@ -112,7 +112,7 @@ export function ValueEditor({ target, onBack, onOpen, note }: MethodEditorProps 
 
   if (!view || !document) return <main className="page">
     <button type="button" className="btn" onClick={onBack}>라이브러리</button>
-    <p role={error ? 'alert' : 'status'}>{error ?? '값 이펙트를 여는 중입니다…'}</p>
+    <p role={error ? 'alert' : 'status'}>{error ?? '값 이펙트 여는 중'}</p>
   </main>
 
   const layers = [...document.layers].sort((a, b) => a.order - b.order)
@@ -202,7 +202,7 @@ export function ValueEditor({ target, onBack, onOpen, note }: MethodEditorProps 
       if (form === 'shape') {
         const result = await window.aixelStartShapes.saveFrom(root, { assetId, name })
         if (!result.ok) throw new Error(result.error)
-        setMessage(`「${result.value.name}」 시작 모양을 저장했습니다.`)
+        setMessage(`시작 모양 저장 · ${result.value.name}`)
       } else if (form === 'variant') {
         const result = await window.aixelEffectSets.makeEffectVariant(root, assetId, { name, swap: { kind: 'preset', preset } })
         if (!result.ok) throw new Error(result.error)
@@ -233,18 +233,18 @@ export function ValueEditor({ target, onBack, onOpen, note }: MethodEditorProps 
     <p className="value-notice hint" role={error ? 'alert' : 'status'}>{error ?? message}</p>
     <div className="value-editor-grid">
       <div className="value-column">
-        <section className="card" aria-label="층">
-          <h2>층</h2>
+        <section className="card" aria-label="레이어">
+          <h2>레이어</h2>
           <fieldset className="value-editable" disabled={busy}>
             <div className="value-row">
-              <select className="input" aria-label="더할 층" value={kindToAdd} onChange={(event) => {
+              <select className="input" aria-label="더할 레이어" value={kindToAdd} onChange={(event) => {
                 setKindToAdd(event.target.value as StartShape | 'stroke')
                 setPaths(null)
               }}>
                 {START_SHAPES.map((style) => <option key={style} value={style}>{STYLE_LABEL[style]}</option>)}
                 <option value="stroke">{STYLE_LABEL.stroke}</option>
               </select>
-              <button type="button" className="btn" onClick={addLayer}>층 더하기</button>
+              <button type="button" className="btn" onClick={addLayer}>레이어 추가</button>
               <button type="button" className="btn" disabled={!workingEffect} onClick={() => startForm('shape')}>시작 모양으로 저장</button>
               <button type="button" className="btn" disabled={latest === undefined}
                 onClick={() => { startForm('variant'); setFormName(`${document.name} 얼음`.slice(0, 40)) }}>색 변형 만들기</button>
@@ -253,7 +253,7 @@ export function ValueEditor({ target, onBack, onOpen, note }: MethodEditorProps 
               {paths.length ? <select className="input" aria-label="붙일 경로" value={path?.pathId ?? ''} onChange={(event) => pickPath(event.target.value)}>
                 <option value="">경로 고르기</option>
                 {paths.map(({ pathId, name }) => <option key={pathId} value={pathId}>{name}</option>)}
-              </select> : <span className="hint">저장된 경로가 없습니다.</span>}
+              </select> : <span className="hint">저장한 경로 없음</span>}
               {path ? <>
                 <select className="input" aria-label="붙일 경로 판" value={path.revision}
                   onChange={(event) => setPath({ ...path, revision: Number(event.target.value) })}>
@@ -271,9 +271,10 @@ export function ValueEditor({ target, onBack, onOpen, note }: MethodEditorProps 
                 {COLOR_PRESETS.map((color) => <option key={color} value={color}>{COLOR_PRESET_LABELS[color]}</option>)}
               </select> : null}
               <button type="button" className="btn" disabled={!formName.trim()} onClick={saveExtra}>{form === 'shape' ? '시작 모양 저장' : '변형 만들기'}</button>
+              {form === 'shape' ? <span className="hint">보이는 레이어 {layers.filter((layer) => !layer.hidden).length}개 저장</span> : null}
               <button type="button" className="btn" onClick={() => setForm(null)}>취소</button>
             </div> : null}
-            {!layers.length ? <p className="hint">아직 층이 없습니다. 그릴 모양을 골라 층을 더하세요.</p> : null}
+            {!layers.length ? <p className="hint">레이어 없음</p> : null}
             {layers.map((layer, i) => <div className="value-row value-layer" key={layer.id}>
               <button type="button" className="btn" aria-pressed={selected?.id === layer.id} onClick={() => setSelectedId(layer.id)}>
                 {i + 1}. {STYLE_LABEL[layer.style]}{selected?.id === layer.id ? ' · 고름' : ''}
@@ -282,9 +283,9 @@ export function ValueEditor({ target, onBack, onOpen, note }: MethodEditorProps 
               <button type="button" className="btn" onClick={() => updateLayer({ ...layer, hidden: layer.hidden ? undefined : true }, '층 보임 바꾸기')}>
                 {layer.hidden ? '숨김' : '보임'}
               </button>
-              <button type="button" className="btn" aria-label="층 위로" disabled={i === 0 || (layers[i - 1].order < 0) !== (layer.order < 0)}
+              <button type="button" className="btn" aria-label="레이어 위로" disabled={i === 0 || (layers[i - 1].order < 0) !== (layer.order < 0)}
                 onClick={() => moveLayer(i, -1)}>↑</button>
-              <button type="button" className="btn" aria-label="층 아래로" disabled={i === layers.length - 1 || (layers[i + 1].order < 0) !== (layer.order < 0)}
+              <button type="button" className="btn" aria-label="레이어 아래로" disabled={i === layers.length - 1 || (layers[i + 1].order < 0) !== (layer.order < 0)}
                 onClick={() => moveLayer(i, 1)}>↓</button>
               {layer.style === 'stroke' ? <button type="button" className="btn" onClick={() => drawPath(layer)}>경로 그리기</button> : null}
               <button type="button" className="btn" onClick={() => copyLayer(i)}>복제</button>
