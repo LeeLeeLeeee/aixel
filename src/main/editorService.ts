@@ -186,7 +186,7 @@ async function confirmedPartsOrigin(stage: StageStore<PixelDocument>, latest: Ve
   const origin: DraftOrigin = { inputs: latest.inputs, startedFrom: versionRef(stage.asset, latest) }
   const source = await partsSource(stage.asset, latest.inputs)
   const touch = source.touch ?? findRigLayer(latest.document)?.guides?.touch
-  if (!touch) return origin
+  if (!touch || !source.model) return origin
 
   // The part-cut metadata is stored beside the confirmed document by the pose task.
   const raw = await readJson(join(stage.dir, 'versions', `v${latest.version}.json`)) as Record<string, unknown>

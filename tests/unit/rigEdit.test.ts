@@ -23,6 +23,7 @@ import { EditorSession, type RigTurner } from '../../src/main/editorService'
 import { readCharacterSpec, stageContext } from '../../src/core/stages/character'
 import { listCharacterTodos } from '../../src/core/stages/characterTodos'
 import { completeRigDraw, prepareRigDraw } from '../../src/core/stages/rigDraw'
+import { rigCheck } from '../../src/core/stages/rigStages'
 import { compareRigRedraw, completeRigRedraw, prepareRigRedraw, redrawRigPicture, takeRigRedraw } from '../../src/core/stages/rigRedraw'
 import { pixelDocument } from '../../src/core/stages/pictures'
 import type { PreparedStageRun } from '../../src/core/stages/runs'
@@ -281,6 +282,34 @@ it('확정 판에서 부위 편집기를 열면 손질 출처와 울타리 적�
   await session.undo()
   expect((await session.view()).rig?.guidesChanged).toBe(false)
   await session.act(erase)
+})
+
+it('모형 없는 확정 부위를 편집하면 관절 입력을 유지하고 부위만 다시 확정한다', async () => {
+  const { lib, assetId, stage } = await rigAsset('06-parts', 'biped')
+  const draft = await stage.readDraft()
+  const touchStage = new StageStore<PixelDocument>(stage.asset, '04-touch')
+  const picture = await renderFrame(draft.document, { blobs: stage.asset.blobs }, 'f1', BODY_KINDS)
+  const image = await stage.asset.blobs.put(encodePng(picture), 'png')
+  await touchStage.replaceDraft(pixelDocument(picture.width, picture.height, draft.document.palette, image),
+    'human', { inputs: [], startedFrom: null }, await touchStage.readDraft())
+  const touch = versionRef(stage.asset, await touchStage.commitVersion('human', []))
+  const jointsStage = new StageStore<PixelDocument>(stage.asset, '05-joints')
+  await jointsStage.createDraft(draft.document, 'human')
+  const joints = versionRef(stage.asset, await jointsStage.commitVersion('human', [touch]))
+  const version = await stage.commitVersion('human', [joints])
+  await stage.archiveDraft(draft)
+
+  const session = await EditorSession.open(lib.root, assetId, stage.stageId)
+  expect((await stage.readDraft()).origin).toEqual({ inputs: [joints], startedFrom: versionRef(stage.asset, version) })
+  const layer = draft.document.layers[0]
+  if (layer.kind !== 'rig-part') throw new Error('시험 리그 부위가 없습니다')
+  const shape = layer.shapes.find(({ partId }) => partId === 'torso')!
+  await session.act({ type: 'rigPaint', shapeId: shape.id, cells: [{ x: 1, y: 2, before: DARK, after: RED }] })
+  const edited = (await stage.readDraft()).document
+  const target = { root: lib.root, assetId, stageId: stage.stageId }
+  await saveStageArtifacts(await stageContext(target), edited, { checks: [rigCheck('crumbs', true, '부스러기 없음', 'block')], proposals: [] })
+  await confirmStage(target, documentHash(edited))
+  expect(await stage.latestVersion()).toMatchObject({ version: version.version + 1, documentHash: documentHash(edited), inputs: [joints] })
 })
 
 it('가림 마스크는 앞 파츠의 투명을 빼고 울타리 없는 문서의 결과를 유지한다', async () => {
