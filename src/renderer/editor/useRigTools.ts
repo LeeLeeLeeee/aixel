@@ -128,6 +128,24 @@ function sizeGuide(shape: GuideShape, key: GuideDimension, value: number): Guide
   return key in shape ? { ...shape, [key]: length(value) } : shape
 }
 
+function rectPixels(center: number, size: number, limit: number): number {
+  // The cut includes pixel centers on both edges and clips them to the canvas.
+  const first = Math.max(0, Math.ceil(center - size / 2))
+  const last = Math.min(limit - 1, Math.floor(center + size / 2))
+  return Math.max(0, last - first + 1)
+}
+
+function guideDimensions(shape: GuideShape | undefined, view: Pick<EditorView, 'width' | 'height'> | null):
+  { key: GuideDimension; value: number; min: number; max?: number }[] {
+  if (!shape || !view) return []
+  if (shape.kind === 'capsule') return [{ key: 'thickness', value: shape.thickness, min: .5 }]
+  if (shape.kind === 'circle') return [{ key: 'radius', value: shape.radius, min: .5 }]
+  return (['width', 'height'] as const).map((key) => {
+    const axis = key === 'width' ? 'x' : 'y'
+    return { key, value: rectPixels(shape.center[axis], shape[key], view[key]), min: 1, max: view[key] }
+  })
+}
+
 function dragGuide(shape: GuideShape, handle: GuideHandle, point: Point, delta: Point): GuideShape {
   if (handle === 'center') return shape.kind === 'capsule'
     ? { ...shape, from: shift(shape.from, delta), to: shift(shape.to, delta) }
@@ -262,17 +280,32 @@ export function useGuideTools({ view, zoom, flip, enabled, act, partId, groupId 
     const outside = points.filter(({ x, y }) => !cellInGuideSpans(spans, roundHalfEven(x), roundHalfEven(y)))
     const slots = rig?.guideSlots ?? []
     const ranks = slots.flatMap((id, rank) => group.parts.includes(id) ? [rank] : [])
-    return { group, name: titleOf(group.parts), outside, back: (ranks[0] ?? 0) > 0,
+    return { group, name: titleOf(group.parts), rank: ranks.length ? ranks[0] + 1 : null, outside, back: (ranks[0] ?? 0) > 0,
       front: (ranks.at(-1) ?? slots.length - 1) < slots.length - 1 }
   }) : [], [view, rig, enabled, choices, groups])
+  const dimensions = guideDimensions(shape, view)
 
   return {
-    rows, choices, selected, parts, title: titleOf(parts), kind, at, shape, preview, choosing, outsideId,
+    rows, choices, selected, parts, title: titleOf(parts), kind, at, shape, dimensions, preview, choosing, outsideId,
     available: !!rig?.guideContext, saving, onCell, cancel, choose, selectGroup, setChoosing,
     setKind: (kind: GuideShape['kind']) => { cancel(); setKind(kind) },
     selectShape: (index: number) => { cancel(); setIndex(index) },
-    size: (key: GuideDimension, value: number) => {
-      if (selected && shape) apply({ kind: 'resizeShape', id: selected.id, index: at, shape: sizeGuide(shape, key, value) })
+    size: (key: GuideDimension, delta: -1 | 1) => {
+      if (!view || !selected || !shape) return
+      const dimension = dimensions.find((row) => row.key === key)
+      if (!dimension) return
+      if (shape.kind === 'rect' && (key === 'width' || key === 'height')) {
+        const count = dimension.value + delta
+        if (count < dimension.min || count > view[key]) return
+        const axis = key === 'width' ? 'x' : 'y'
+        // Keep the new interval near the old center, with room for every pixel.
+        const start = shape.center[axis] - (count - 1) / 2
+        const first = Math.max(0, Math.min(view[key] - count, delta > 0 ? Math.floor(start) : Math.ceil(start)))
+        const center = { ...shape.center, [axis]: first + (count - 1) / 2 }
+        return apply({ kind: 'resizeShape', id: selected.id, index: at, shape: { ...shape, center, [key]: count } })
+      }
+      const value = dimension.value + delta / 2
+      if (value >= dimension.min) apply({ kind: 'resizeShape', id: selected.id, index: at, shape: sizeGuide(shape, key, value) })
     },
     deleteShape: () => {
       if (selected && shape) apply({ kind: 'deleteShape', id: selected.id, index: at })

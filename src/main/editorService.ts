@@ -198,7 +198,7 @@ async function confirmedPartsOrigin(stage: StageStore<PixelDocument>, latest: Ve
     ...((typeof raw.appliedGuideHash === 'string' || raw.appliedGuideHash === null) && { appliedGuideHash: raw.appliedGuideHash }),
     ...(typeof raw.baseline === 'string' && { baseline: raw.baseline })
   }
-  return { ...origin, pose }
+  return { ...origin, inputs: [touch], pose }
 }
 
 /**
