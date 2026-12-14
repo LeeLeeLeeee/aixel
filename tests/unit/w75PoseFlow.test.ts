@@ -9,7 +9,10 @@ import { partRunMarks } from '../../src/renderer/stage/Picture'
 import { runLockWhy, taskActionWords } from '../../src/renderer/stage/words'
 import { poseSteps } from '../../src/renderer/stage/tasks/PoseFirst'
 import { PoseParts, posePartList, redrawHint } from '../../src/renderer/stage/tasks/PoseParts'
-import { PoseLayers, poseBlockText, type PoseStages } from '../../src/renderer/stage/tasks/PoseTask'
+import { PoseLayers, poseBlockText, PoseTask, type PoseStages } from '../../src/renderer/stage/tasks/PoseTask'
+import type { CharacterTasksView, CharacterTaskView, PoseTaskView } from '../../src/shared/characterTasks'
+import type { RunView } from '../../src/shared/runs'
+import type { TaskCompare } from '../../src/renderer/stage/tasks/TaskCompare'
 import { compareRig } from '../../src/core/aiDraft'
 
 // W75 poseflow: 자세 확인 흐름 — 가려진 칸 다시 받기와 경계 고치기 권하기, 받은 뒤 다시 검사, 모형 맞추기 결과 받는 길,
@@ -139,5 +142,55 @@ describe('W75real-26 AI가 바꾼 칸 표시와 리그라는 말', () => {
     const blocked = compareRig(base as never, ai as never, { ...base, palette: ['#111111'] } as never)
     expect(blocked.blocked).toContain('관절과 부위')
     expect(blocked.blocked).not.toContain('리그')
+  })
+})
+
+// W75 poseflow 리뷰: 결과를 받거나 버릴 차례의 확정 단추, 모형 단추가 잠긴 까닭, 「다시 검사」가 사라질 때 확정 단추 자리.
+describe('poseflow 리뷰 — 자세 확인의 단추', () => {
+  const touch = stage('04-touch', { state: 'confirmed', versions: [{ version: 1, documentHash: 'v1', preview: 'data:v1', inputs: [] }] } as unknown as Partial<StageView>)
+  const model = stage('mannequin', { draft: draft('m'), model: { picture: 'p', guide: 'data:guide', lastEdit: '크기 맞춤' } } as unknown as Partial<StageView>)
+  const joints = stage('05-joints', { draft: draft('j') })
+  const posed = stage('06-parts', { draft: draft('p'), partEdits: { draft: { moved: 0, hidden: 0, points: 0 }, versions: {} } } as unknown as Partial<StageView>)
+  const stale = stage('06-parts', { ...posed, checks: { checks: [row({ id: 'crumbs', amount: '다시 검사 필요' })] } } as unknown as Partial<StageView>)
+  const compare: TaskCompare = { mode: null, pick: noop, diff: false, toggleDiff: noop, opacity: 60, setOpacity: noop, backdrop: 'dark', setBackdrop: noop }
+  const task = (over: Partial<CharacterTaskView> = {}): CharacterTaskView => ({
+    id: 'pose', stageIds: ['mannequin', '05-joints', '06-parts'], representativeStageId: '06-parts', versions: [], hasDraft: true,
+    lockedWhy: null, confirmWhy: null, draftHash: 'p', confirmHash: 'p', ...over
+  })
+  const waiting = { id: 'r1', number: 3, worker: 'codex', state: 'done', decision: 'waiting', target: { assetId: 'a', stageId: '06-parts' } } as unknown as RunView
+  const recheck = { stageId: '06-parts', ready: true, run: noop }
+
+  function screen(stages: StageView[], t: CharacterTaskView, run: RunView | null, withRecheck = false): string {
+    const pose: PoseTaskView = { status: 'review', recut: null, upstream: null, confirmReason: null }
+    const view = { graph: { stages: [] }, stages, tasks: [t], pixel: null, pose } as unknown as CharacterTasksView
+    return shown(h(StageSettingsProvider, null, h(PoseTask, {
+      root: 'r', assetId: 'a', method: 'pixel', task: t, view, run, compare, busy: false, setBusy: noop, setMessage: noop,
+      setFailed: noop, reload: noop, onEditor: noop, onClassic: noop, onOpenBody: noop, head: null, checks: null, records: null, side: null,
+      recheck: withRecheck ? recheck : null,
+      action: (buttons: React.ReactNode, text: string | null) => h('section', { 'data-action': '' }, h('p', null, text), buttons)
+    })))
+  }
+  const confirmButton = (html: string): string => html.match(/<button[^>]*>자세 확인 확정<\/button>/)?.[0] ?? ''
+
+  it('결과를 받거나 버릴 차례면 「자세 확인 확정」을 잠그고 까닭을 단다', () => {
+    const html = screen([touch, model, joints, posed], task(), waiting)
+    expect(confirmButton(html)).toContain('disabled=""')
+    expect(confirmButton(html)).toContain('title="결과를 받거나 버린 뒤 할 수 있습니다."')
+    expect(confirmButton(screen([touch, model, joints, posed], task(), null))).not.toContain('disabled=""')
+  })
+
+  it('모형 단추가 잠기면 그 까닭을 모형 칸에 보인다', () => {
+    const html = screen([touch, model, joints, posed], task(), waiting)
+    const card = html.slice(html.indexOf('aria-label="모형"'))
+    expect(card).toMatch(/<button[^>]*disabled=""[^>]*>모형 다시 맞추기<\/button>/)
+    expect(card).toContain('결과를 받거나 버린 뒤 할 수 있습니다.')
+    const free = screen([touch, model, joints, posed], task(), null)
+    expect(free.slice(free.indexOf('aria-label="모형"'))).not.toContain('결과를 받거나 버린 뒤')
+  })
+
+  it('「다시 검사」는 확정 단추 뒤에 있어, 검사가 끝나 사라져도 확정 단추가 움직이지 않는다', () => {
+    const html = screen([touch, model, joints, stale], task({ confirmHash: null }), null, true)
+    expect(html).toContain('>다시 검사</button>')
+    expect(html.indexOf('>자세 확인 확정</button>')).toBeLessThan(html.indexOf('>다시 검사</button>'))
   })
 })

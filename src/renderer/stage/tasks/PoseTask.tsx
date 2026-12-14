@@ -460,18 +460,20 @@ export function PoseTask(p: {
             <input className="input" value={reason} placeholder="까닭" onChange={(e) => setReason(e.target.value)} disabled={busy} />
           </label>
         ) : null}
-        <button type="button" className="btn btn-primary" disabled={busy || !task.confirmHash || reasonWhy !== null}
-          title={task.confirmWhy ?? reasonWhy ?? undefined} onClick={() => void confirm()}>자세 확인 확정</button>
+        {/* poseflow 리뷰 1: a result to take or drop comes first; the app would refuse 확정 until then. */}
+        <button type="button" className="btn btn-primary" disabled={busy || !task.confirmHash || reasonWhy !== null || runWhy !== null}
+          title={runWhy ?? task.confirmWhy ?? reasonWhy ?? undefined} onClick={() => void confirm()}>자세 확인 확정</button>
       </>
     )
     const blocks = task.confirmHash ? null : poseBlocks(s)
     const blockWords = blocks ? poseBlockText(s, p.recheck?.stageId ?? null) : null
+    // poseflow 리뷰 3: after 확정, so 확정 keeps its place when the check passes and 「다시 검사」 goes away.
     if (blockWords?.recheck && p.recheck) {
       const { ready, run: recheckNow } = p.recheck
       buttons = (
         <>
-          <button type="button" className="btn btn-primary" disabled={busy || !ready} title={ready ? undefined : '검사하는 중입니다…'} onClick={recheckNow}>다시 검사</button>
           {buttons}
+          <button type="button" className="btn btn-primary" disabled={busy || !ready} title={ready ? undefined : '검사하는 중입니다…'} onClick={recheckNow}>다시 검사</button>
         </>
       )
     }
@@ -512,10 +514,11 @@ export function PoseTask(p: {
         <section className="card" aria-label="모형">
           <h2>모형 <span className="hint">· 크기, 바닥, 체형, 방향</span></h2>
           <div className="task-action-buttons">
-            <button type="button" className="btn" disabled={busy || why !== null} onClick={() => void direct()}>모형 다시 맞추기</button>
-            <button type="button" className="btn" disabled={busy || why !== null || aiOpen} onClick={() => setAiOpen(true)}>AI로 다시</button>
+            <button type="button" className="btn" disabled={busy || why !== null} title={why ?? undefined} onClick={() => void direct()}>모형 다시 맞추기</button>
+            <button type="button" className="btn" disabled={busy || why !== null || aiOpen} title={why ?? undefined} onClick={() => setAiOpen(true)}>AI로 다시</button>
           </div>
-          <p className="hint">모형을 바꾸면 관절부터 다시 준비합니다. 칠해 둔 가려진 칸이 걸리면 자르기 전에 멈추고 묻습니다.</p>
+          {/* poseflow 리뷰 2: the locked buttons say why in the card, in the line's own place. */}
+          <p className={why ? 'hint hint-warn' : 'hint'}>{why ?? '모형을 바꾸면 관절부터 다시 준비합니다. 칠해 둔 가려진 칸이 걸리면 자르기 전에 멈추고 묻습니다.'}</p>
         </section>
         {aiOpen ? aiCard : null}
         {s.parts && made(s.parts) ? (
