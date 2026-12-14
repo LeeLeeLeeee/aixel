@@ -137,7 +137,8 @@ test('M49: 레이어를 무대에서 끌고 화살표 키로 옮기며, 오른�
       await expect(state).toContainText(`→ ${rune.x + 4},${rune.y - 2} · 놓으면 저장`)
     })
     await expect(undo).toHaveAttribute('title', `「원 문양 위치 ${rune.x},${rune.y} → ${rune.x + 4},${rune.y - 2}」 전으로 돌아갑니다.`)
-    for (const tab of ['재생', '위치와 크기', '움직임']) {
+    // W74 e2eA: an effect layer has a fourth tab, 「게임에서」.
+    for (const tab of ['재생', '게임에서', '위치와 크기', '움직임']) {
       await page.getByRole('tab', { name: tab }).click()
       expect(await innerScrollers(page, '[aria-label="고른 레이어"]'), `rune ${tab}`).toEqual([])
     }
