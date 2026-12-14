@@ -221,7 +221,7 @@ function TaskView(p: TaskScreenProps & { task: CharacterTaskView; frame: React.R
   )
   if (taskId === 'design' && representative && !viewingOld && !recordPicture) {
     return (
-      <div className="app task-screen" data-method={view.graph.method}>
+      <div className="app task-screen" data-method={view.graph.method} data-stage={p.stageId}>
         {frame}
         <DesignTask root={root} assetId={assetId} stage={representative} task={task} runs={runs} setMessage={setMessage}
           setFailed={setFailed} reload={p.reload} busy={busy} setBusy={setBusy} head={head} action={action} records={records} side={side} />
@@ -230,7 +230,7 @@ function TaskView(p: TaskScreenProps & { task: CharacterTaskView; frame: React.R
   }
   if (taskId === 'pixel' && !viewingOld && !recordPicture) {
     return (
-      <div className="app task-screen" data-method={view.graph.method}>
+      <div className="app task-screen" data-method={view.graph.method} data-stage={p.stageId}>
         {frame}
         <PixelTask root={root} assetId={assetId} method={view.graph.method} task={task} view={view} run={run} compare={compare}
           checkMarks={checks.marks} busy={busy} setBusy={setBusy} setMessage={setMessage} setFailed={setFailed} reload={p.reload}
@@ -240,7 +240,7 @@ function TaskView(p: TaskScreenProps & { task: CharacterTaskView; frame: React.R
     )
   }
   return (
-    <div className="app task-screen" data-method={view.graph.method}>
+    <div className="app task-screen" data-method={view.graph.method} data-stage={p.stageId}>
       {frame}
       <div className="task-body">
         <main className="task-main">
@@ -277,7 +277,7 @@ function InnerStages({ task, labels, onClassic }: {
       <summary>더 보기 <span className="hint">· 단계 화면으로 열기</span></summary>
       <div className="task-stages">
         {task.stageIds.map((id) => (
-          <button key={id} type="button" className="btn" onClick={() => onClassic(id)}>{labels.get(id) ?? id} 단계 화면</button>
+          <button key={id} type="button" className="btn" data-stage={id} onClick={() => onClassic(id)}>{labels.get(id) ?? id} 단계 화면</button>
         ))}
       </div>
     </details>
