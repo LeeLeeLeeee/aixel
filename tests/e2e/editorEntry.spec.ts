@@ -62,7 +62,7 @@ test('R03 · 자세 확인의 부위 단축 단추와 편집기 왕복', async (
       await toTaskScreen(page, '자세 확인')
       await button('처음 모형 그대로 쓰기').click()
       await expect(button('자세 확인 확정')).toBeVisible({ timeout: 90_000 })
-      const head = page.getByRole('group', { name: '부위 고르기' }).getByRole('button', { name: '머리', exact: true })
+      const head = page.getByRole('group', { name: '부위 고르기' }).getByRole('button', { name: /^머리( · 가려짐)?$/ })
       await head.click()
       await button('밀어 보기 · 끔').click()
       await button('전후 비교 선').press('ArrowRight')
@@ -102,7 +102,7 @@ test('R03 · 자세 확인의 부위 단축 단추와 편집기 왕복', async (
       expect(await submitTop()).toBe(beforeRead)
       await expect(head).toHaveAttribute('aria-pressed', 'true')
 
-      const hand = page.getByRole('group', { name: '부위 고르기' }).getByRole('button', { name: '왼 손', exact: true })
+      const hand = page.getByRole('group', { name: '부위 고르기' }).getByRole('button', { name: /^왼 손( · 가려짐)?$/ })
       await hand.click()
       const checks = page.locator('.task-checks .check-row')
       await expect(checks.first()).toBeVisible()

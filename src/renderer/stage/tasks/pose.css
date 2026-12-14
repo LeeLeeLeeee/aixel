@@ -176,3 +176,27 @@
   flex-direction: column;
   gap: 8px;
 }
+/* W76hover: a chip under the mouse, or its part under the mouse on the picture, takes the same lighter fill; its size
+   and border stay, so nothing moves. The part's name sits beside the mouse over the picture. */
+.pose-part-list .pill:not([aria-pressed='true']):hover,
+.pose-part-list .pill.pose-part-hover:not([aria-pressed='true']) {
+  background: #2a2a2a;
+}
+.pose-stack-on-part {
+  cursor: pointer;
+}
+.pose-part-name {
+  position: absolute;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: rgba(20, 18, 26, 0.92);
+  color: #fff;
+  font-size: 12px;
+  white-space: nowrap;
+  pointer-events: none;
+  z-index: 2;
+}
+.pose-part-list .pill .pose-part-state {
+  font-weight: 400;
+  opacity: 0.75;
+}

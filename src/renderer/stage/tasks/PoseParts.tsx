@@ -2,7 +2,6 @@ import { useState } from 'react'
 import type { EditorStart } from '../../editor/editorEntry'
 import { partLabel } from '../../../core/methods/pixel/rigNames'
 import { bodyJointLabel, bodyPartNames, lookCheckText } from '../../../shared/bodyWords'
-import { wordJosa } from '../../../shared/korean'
 import type { PoseHiddenPart } from '../../../shared/characterTasks'
 import { MANNEQUIN_STAGE } from '../../../shared/mannequin'
 import { RUN_TOOL_LABELS, type RunChoice, type RunRigSnapshot, type RunStartRequest } from '../../../shared/runs'
@@ -104,6 +103,41 @@ export function PartRedrawConfirm({ part, pick, why, busy, onSend, onClose }: {
   )
 }
 
+/**
+ * W76hover: the part whose seen cells take cell (x, y) of the picture (its partGuide spans), or null on an empty cell
+ * and outside the picture. A part covered all over by others has no spans, so it is never found here.
+ */
+export function partAt(guides: readonly PartGuide[] | undefined, x: number, y: number): string | null {
+  const found = guides?.find(({ spans }) => spans.some((s) => s.y === y && x >= s.x && x < s.x + s.width))
+  return found?.id ?? null
+}
+
+/** W76hover 리뷰: the parts the picture finds under the mouse, those with a chip (an 이펙트 part has none). */
+export function posePointerGuides(parts: StageView | undefined): PartGuide[] {
+  const ids = new Set(parts?.partIds ?? [])
+  return (parts?.partGuide ?? []).filter(({ id }) => ids.has(id))
+}
+
+/**
+ * W76hover 리뷰: the part a click on the picture picks. The part named under the mouse, while it was found on this
+ * picture (a click's whole-pixel position can fall in the next cell on a cell's edge); else the clicked cell's part on
+ * the picture now. A click on a joint dot is the dot's own and picks nothing.
+ */
+export function pointerPick(
+  under: { id: string; guides: readonly PartGuide[] } | null, guides: readonly PartGuide[], cell: CellPoint, onDot: boolean
+): string | null {
+  if (onDot) return null
+  if (under && under.guides === guides) return under.id
+  return partAt(guides, cell.x, cell.y)
+}
+
+/** W76hover 리뷰: where the name sits by the mouse: left of it on the picture's right half, above it on its lower half. */
+export function partNameShift(left: number, top: number, width: number, height: number): string {
+  const x = left * 2 >= width ? 'calc(-100% - 10px)' : '14px'
+  const y = top * 2 >= height ? 'calc(-100% - 8px)' : '8px'
+  return `translate(${x}, ${y})`
+}
+
 /** The hovered or picked part's cells over the picture, `scale` px a cell. */
 export function PartHighlight({ guide, width, height, scale }: { guide: PartGuide; width: number; height: number; scale: number }): React.JSX.Element {
   return (
@@ -191,33 +225,34 @@ export function hiddenLine(parts: PoseHiddenPart[]): string {
   return `가려진 칸 ${all}칸 · 칠한 칸 ${painted}칸, 빈 칸 ${all - painted}칸`
 }
 
-/** 부위 칩 (시안 Pose): colour dot, name, picked; hover and keyboard focus light the part up on the picture. */
-export function PosePartChips({ parts, picked, onPick, onHover }: {
+/**
+ * 부위 칩 (시안 Pose): colour dot, name, picked; hover and keyboard focus light the part up on the picture.
+ * W76hover: `hovered` (a chip or the picture under the mouse) gives its chip the hover look too. A part covered all
+ * over by others says 「가려짐」 in its chip (설명보다 흐름과 이름: no lines under the chips).
+ */
+export function PosePartChips({ parts, picked, hovered = null, onPick, onHover }: {
   parts: PosePart[]
   picked: string | null
+  hovered?: string | null
   onPick: (id: string | null) => void
   onHover: (id: string | null) => void
 }): React.JSX.Element {
-  const unseen = parts.filter(({ seen }) => !seen).map(({ label }) => label).join(', ')
   const pickedPart = parts.find(({ id }) => id === picked)
   return (
     <section className="card pose-part-list" aria-label="부위">
       <h2>부위 <span className="hint">· {parts.length}개</span></h2>
       <p className="hint" role="status">{pickedPart ? `고른 부위 · ${pickedPart.label}` : '고른 부위 없음'}</p>
       <div className="pill-row" role="group" aria-label="부위 고르기">
-        {parts.map(({ id, label, color }) => (
-          <button key={id} type="button" className="pill" aria-pressed={picked === id}
+        {parts.map(({ id, label, color, seen }) => (
+          <button key={id} type="button" className={hovered === id ? 'pill pose-part-hover' : 'pill'} aria-pressed={picked === id}
             onPointerEnter={() => onHover(id)} onPointerLeave={() => onHover(null)} onFocus={() => onHover(id)} onBlur={() => onHover(null)}
             onClick={() => onPick(picked === id ? null : id)}>
             {color ? <span aria-hidden="true" className="part-guide-dot" style={{ backgroundColor: color }} /> : null}
             {label}
+            {seen ? null : <span className="pose-part-state"> · 가려짐</span>}
           </button>
         ))}
       </div>
-      <p className="hint">
-        점의 색이 그림 위 부위 색입니다. 이름에 마우스를 올리면 그림에서 그 부위만 밝아지고, 누르면 고른 부위가 됩니다.
-        {unseen.length ? ` ${unseen}${wordJosa(unseen, '은', '는')} 다른 부위에 모두 가려져 그림에 보이지 않습니다.` : ''}
-      </p>
     </section>
   )
 }
@@ -253,6 +288,8 @@ export function PoseParts(p: {
   joints: StageView | undefined
   rig: RunRigSnapshot | null
   picked: string | null
+  /** W76hover: the part under the mouse (a chip or the picture). */
+  hovered?: string | null
   onPick: (id: string | null) => void
   onHover: (id: string | null) => void
   busy: boolean
@@ -269,6 +306,12 @@ export function PoseParts(p: {
   const pick = useRunChoice()
   const checkSettings = useCheckSettings(target, 0)
   const [redrawOpen, setRedrawOpen] = useState<string | null>(null)
+  // W76hover: a part picked on the picture closes 「가려진 칸 다시 받기」 as a chip does.
+  const [pickSeen, setPickSeen] = useState(p.picked)
+  if (pickSeen !== p.picked) {
+    setPickSeen(p.picked)
+    setRedrawOpen(null)
+  }
   const [error, setError] = useState<string | null>(null)
   const once = async (job: () => Promise<void>): Promise<void> => {
     if (busy) return
@@ -336,7 +379,7 @@ export function PoseParts(p: {
 
   return (
     <>
-      <PosePartChips parts={list} picked={p.picked} onPick={(id) => { p.onPick(id); setRedrawOpen(null) }} onHover={p.onHover} />
+      <PosePartChips parts={list} picked={p.picked} hovered={p.hovered} onPick={(id) => { p.onPick(id); setRedrawOpen(null) }} onHover={p.onHover} />
       <section className="card pose-picked" aria-label="고른 부위">
         <h2>고른 부위 <span className="hint">· {part ? part.label : '없음'}</span></h2>
         {part ? (
