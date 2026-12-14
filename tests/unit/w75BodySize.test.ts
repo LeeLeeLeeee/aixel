@@ -9,7 +9,7 @@ import { assetCheckSettings, createCharacter } from '../../src/core/stages'
 import { withBodySize } from '../../src/core/stages/character'
 import { convertCharacterDesign, promptSize } from '../../src/core/stages/runs'
 import { BODY_EXAMPLES, bodyPlan, readBodyPlan } from '../../src/shared/bodyPlan'
-import { bodySizeLine } from '../../src/shared/bodySize'
+import { bodySizeLine, bodySizeSummary } from '../../src/shared/bodySize'
 import { NO_PROFILE_DEFAULTS, type StageDefaults } from '../../src/shared/stages'
 import { designSizeWords } from '../../src/renderer/stage/tasks/DesignTask'
 import { choiceGameSize, typedTimes } from '../../src/renderer/library/NewAssetScreen'
@@ -48,6 +48,9 @@ describe('몸 틀의 게임 크기', () => {
   it('새 에셋 화면의 한 줄', () => {
     expect(bodySizeLine('물개', { measure: 'length', times: 1 }, 48)).toBe('몸 틀 물개 · 몸길이를 사람 키의 1배(48칸)로 맞춥니다')
     expect(bodySizeLine('고래', { measure: 'length', times: 4 }, 48)).toBe('몸 틀 고래 · 몸길이를 사람 키의 4배(192칸)로 맞춥니다')
+    // W75real2-10: the folded 「더 정하기」 line says the same measure, not 「키는 게임 기준 48px」.
+    expect(bodySizeSummary({ measure: 'length', times: 1 }, 48)).toBe('몸길이는 사람 키의 1배(48px)')
+    expect(bodySizeSummary({ measure: 'height', times: 2 }, 48)).toBe('키는 사람 키의 2배(96px)')
     expect(choiceGameSize({ example: example('seal'), bodyPlan: undefined })).toEqual({ label: '물개', size: { measure: 'length', times: 1 } })
     expect(choiceGameSize({ example: undefined, bodyPlan: { id: 'quadruped', version: 1 } })).toBeNull()
     expect(choiceGameSize({ example: undefined, bodyPlan: { id: 'fish', version: 1 } })).toEqual({ label: '물고기', size: { measure: 'length', times: 0.5 } })
@@ -104,6 +107,9 @@ describe('디자인 요청 글과 고르기 줄', () => {
     expect(seal.size).toBe('몸길이 48px(사람 키 48px의 1배)')
     expect(seal.design).toContain('가로:세로 약 2.8:1')
     expect(seal.design).not.toContain('1:1')
+    // W75real2-12: 「02 픽셀이…」 made the AI write 「02에…」.
+    for (const text of [plain.design, seal.design]) expect(text).not.toMatch(/0[1-9] /)
+    expect(seal.design).toContain('픽셀 단계가 몸길이에 맞춰 줄이고 캔버스를 넓힙니다.')
   })
 
   it('디자인 고르기의 크기 줄', () => {

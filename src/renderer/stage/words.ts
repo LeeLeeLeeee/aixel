@@ -9,6 +9,7 @@ import { WEAPON_POSES, WEAPON_POSE_LABELS } from '../../shared/kinds'
 import { DIRECTION_WORDS } from '../../shared/rig'
 import { isMotionStage } from '../../shared/motions'
 import { SCENE_STAGES } from '../../shared/scene'
+import { MANNEQUIN_STAGE } from '../../shared/mannequin'
 import type { CharacterTaskId, CharacterTaskVersion, CharacterTaskView } from '../../shared/characterTasks'
 import type { TaskActionKind } from './stageModel'
 
@@ -558,6 +559,14 @@ export function runLockWhy(going: boolean, waiting: boolean, of: '단계' | '일
   return going ? `이 ${of}의 실행이 끝난 뒤 할 수 있습니다` : null
 }
 
+/** W75real2-06: what a task's run does, said in 「지금 할 일」 with its time (like 동작 짓기's 「…중 · 2분 10초」). */
+export function taskRunPhase(def: Pick<StageDef, 'id' | 'label' | 'candidates'>, run: Pick<RunView, 'state' | 'worker'>): string {
+  if (run.state === 'queued') return '실행 대기 중'
+  if (def.candidates) return `${def.label} 시안을 그리는 중`
+  if (def.id === MANNEQUIN_STAGE) return '모형 맞추는 중'
+  return run.worker.type === 'app' ? `${def.label} 스크립트가 도는 중` : `${def.label} 실행 중`
+}
+
 /** The chip, headline and line of 「지금 할 일」 for each kind (taskActionKind). The buttons come from the task body. */
 export function taskActionWords(kind: TaskActionKind, c: {
   task: CharacterTaskId
@@ -567,6 +576,8 @@ export function taskActionWords(kind: TaskActionKind, c: {
   lockedWhy: string | null
   saveError: string | null
   runWhat: string | null
+  /** W75real2-06: what the run does (taskRunPhase); the title then, with runWhat moved to the line below. */
+  runPhase?: string | null
   /** 리뷰 5: the question the task body asks (`asking`). */
   asking?: string | null
 }): { chip: Chip; title: string; text: string | null } {
@@ -576,8 +587,10 @@ export function taskActionWords(kind: TaskActionKind, c: {
       chip: { text: '옛 판 보는 중', tone: 'wait' }, title: `${name} ${c.viewing}판을 보는 중입니다`,
       text: '보는 동안에는 고치거나 확정할 수 없습니다. 「작업본으로 돌아가기」는 아무것도 바꾸지 않습니다. 「이 판에서 다시 시작」은 지금 작업본을 기록에 보관하고 이 판을 새 작업본으로 엽니다.'
     }
-    case 'queued': return { chip: chip('wait'), title: '실행 대기 중', text: c.runWhat }
-    case 'running': return { chip: chip('work'), title: c.runWhat ?? '실행 중', text: '다른 일로 갔다 와도 실행은 이어집니다.' }
+    case 'queued': return { chip: chip('wait'), title: c.runPhase ?? '실행 대기 중', text: c.runWhat }
+    case 'running': return c.runPhase
+      ? { chip: chip('work'), title: c.runPhase, text: `${c.runWhat ? `${c.runWhat}. ` : ''}다른 일로 갔다 와도 실행은 이어집니다.` }
+      : { chip: chip('work'), title: c.runWhat ?? '실행 중', text: '다른 일로 갔다 와도 실행은 이어집니다.' }
     case 'clash': return {
       chip: { text: '확인 필요', tone: 'mine' }, title: '받은 결과가 직접 칠한 칸과 겹칩니다',
       text: '정하기 전에는 확정할 수 없습니다. 겹친 칸마다 고르거나, 한 번에 받아들이거나 버립니다.'

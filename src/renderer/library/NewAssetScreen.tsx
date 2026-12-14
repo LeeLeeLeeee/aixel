@@ -3,7 +3,7 @@ import { BACK_FORM_KEY, batchEntries, FRESH_BATCH, keepBatch, keepForm, keepPick
 import { BatchRows } from './BatchRows'
 import type { OpenTarget } from './Library'
 import { ASSET_BODY_EXAMPLES, bodyPlan, type BodyExample } from '../../shared/bodyPlan'
-import { bodySizeLine, gameSizeProblem, type BodyGameSize } from '../../shared/bodySize'
+import { bodySizeLine, bodySizeSummary, gameSizeProblem, type BodyGameSize } from '../../shared/bodySize'
 import type { BodyPlanList } from '../../shared/mannequinLibrary'
 import type { AssetOutputChoice } from '../../shared/assetInputs'
 import type { AssetRow } from '../../shared/api'
@@ -603,7 +603,9 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
     // W66g 리뷰 9: the AI and its account sit folded here, so the line says them.
     ...(!specialEffect && !importing && !modeling && !design && !joined ? [pick.both ? 'Codex와 agy' : RUN_TOOL_LABELS[pick.choice.tool], pick.choice.account ?? '기본 계정'] : []),
     ...(kind === 'character' ? [
-      typedHeight === null ? `키는 ${chosen && chosen.referenceHeight !== null ? '게임 기준' : '기본'} ${currentHeight}px`
+      // W75real2-10: a plan with a game size says its measure, as the 몸 틀 line does.
+      typedHeight === null && gameSize ? bodySizeSummary({ ...gameSize.size, times: sizeTimes ?? gameSize.size.times }, sizeBase.characterHeight)
+        : typedHeight === null ? `키는 ${chosen && chosen.referenceHeight !== null ? '게임 기준' : '기본'} ${currentHeight}px`
         : typedBoard ? `키 ${typedHeight}px · 그림판 ${typedBoard.width}×${typedBoard.height}px` : `키 ${typedHeight}px`,
       directions ? DIRECTION_SET_LABELS[directions] : '방향 그림 없음'] : []),
     // The palette is in its own box above; its long name comes after the folded values.
