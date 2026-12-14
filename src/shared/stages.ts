@@ -1,3 +1,4 @@
+import type { BodySize } from './bodySize'
 import type { AixelCharacterTaskCommands } from './characterTasks'
 import type { RigChainRequest, RigChainRunResult, RigChainStage } from './rigChain'
 import type { FinishSettings } from './finish'
@@ -352,6 +353,12 @@ export interface StageDefaults {
   personSize?: boolean
   /** 02 widened the default canvas so a wide body fits at the same height; the size it started from. */
   widenedFrom?: { width: number; height: number }
+  /**
+   * W75 size: the body plan's game size taken when the character was made (bodySize.ts). `length`: the body is fitted to
+   * `cells` long from the side and `characterHeight` stays the person height; `height`: `characterHeight` is `cells`.
+   * None (사람형, 네발, no plan, a character made before): the height is `characterHeight`, as before.
+   */
+  bodySize?: BodySize
   /** The profile's own version (listProfiles), copied into the asset with it. */
   profileVersion?: number
   /** The height in the profile (listProfiles), before applying the character fallback. */

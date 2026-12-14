@@ -7,6 +7,7 @@ import { DesignBatchCard, RedoCard, StartCard } from '../Cards'
 import { usePixelGridPick } from '../PixelGridPick'
 import { StateChip } from '../StateChip'
 import { wordRo } from '../../../shared/korean'
+import { timesText } from '../../../shared/bodySize'
 import { compareLine, TaskCompareBar, TaskPicture, useTaskCompare, useTaskDiff } from './TaskCompare'
 import { designBatch, firstTask, isEnded, josa, redoBlock, redoTask, scopeText, stageRun, workerFor, workerLabel, type RedoForm } from '../words'
 
@@ -87,6 +88,22 @@ export function DesignCompare({ pair }: { pair: NonNullable<ReturnType<typeof de
 }
 
 const EMPTY_FORM: RedoForm = { kind: 'reason', reason: '', painted: [], count: 3, inputVersion: null, cuts: [] }
+
+/**
+ * 「고른 시안이 바뀌는 점」's size row and the card's short words. W75 size: a body measured by its length says its
+ * 몸길이 and the person height it is reckoned from; the others keep 「캐릭터 키 48칸 · 몸 틀 X에 맞춤」.
+ */
+export function designSizeWords(view: Pick<DesignPreview, 'characterHeight' | 'bodySize' | 'bodyPlan'>): { name: string; line: string; short: string } {
+  const plan = view.bodyPlan ? ` · 몸 틀 ${view.bodyPlan.label}` : ''
+  const length = view.bodySize?.measure === 'length' ? view.bodySize : null
+  if (length) {
+    return {
+      name: '몸길이', short: `몸길이 ${length.cells}칸`,
+      line: `${length.cells}칸 · 사람 키 ${view.characterHeight}칸의 ${timesText(length.times)}${plan} 기준`
+    }
+  }
+  return { name: '캐릭터 키', short: `키 ${view.characterHeight}칸`, line: `${view.characterHeight}칸${plan ? `${plan}에 맞춤` : ''}` }
+}
 
 function errorText(e: unknown): string {
   return e instanceof Error ? e.message : String(e)
@@ -272,7 +289,7 @@ export function useDesignTask({ root, assetId, stage, task, runs, setMessage, se
             </div>
             <div className="design-card-line">
               <span className="hint">{entry?.state === 'done'
-                ? `${entry.view.gameSize.width}×${entry.view.gameSize.height}칸 · 키 ${entry.view.characterHeight}칸 · 팔레트 색 ${entry.view.usedColors}개 사용`
+                ? `${entry.view.gameSize.width}×${entry.view.gameSize.height}칸 · ${designSizeWords(entry.view).short} · 팔레트 색 ${entry.view.usedColors}개 사용`
                 : '픽셀 변환과 같은 설정으로 계산합니다.'}</span>
               <button type="button" className="btn" disabled={!entry || entry.state === 'busy'} onClick={() => ask(c.id, on ? grid.logicalSize : undefined)}>다시 계산</button>
             </div>
@@ -291,7 +308,7 @@ export function useDesignTask({ root, assetId, stage, task, runs, setMessage, se
       {pickedView ? (
         <>
           <div className="task-line"><span className="hint">크기</span><span>{pickedView.sourceSize.width}px 그림 → {pickedView.gameSize.width}×{pickedView.gameSize.height}칸</span></div>
-          <div className="task-line"><span className="hint">캐릭터 키</span><span>{pickedView.characterHeight}칸{pickedView.bodyPlan ? ` · 몸 틀 ${pickedView.bodyPlan.label}에 맞춤` : ''}</span></div>
+          <div className="task-line"><span className="hint">{designSizeWords(pickedView).name}</span><span>{designSizeWords(pickedView).line}</span></div>
           <div className="task-line"><span className="hint">색</span><span>{pickedView.paletteName ? `${pickedView.paletteName} ` : ''}팔레트 {pickedView.paletteSize}색 가운데 {pickedView.usedColors}색</span></div>
         </>
       ) : <p className="hint">{pickedCandidate ? '게임 크기 미리보기를 계산하면 여기에 적습니다.' : '시안을 고르면 게임 크기, 키, 색을 여기에 적습니다.'}</p>}

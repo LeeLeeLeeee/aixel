@@ -16,6 +16,7 @@ import { StepChips, type Step } from '../common/StepChips'
 import { EditorHeader } from '../editor/Editor'
 import type { SketchCharacterFields } from './Library'
 import { wordJosa } from '../../shared/korean'
+import { GAME_SIZE_TIMES, MEASURE_WORDS, type BodyGameSize, type BodyMeasure } from '../../shared/bodySize'
 
 type Raw = Record<string, unknown>
 
@@ -33,6 +34,40 @@ function draftPlan(view: BodyPlanView): MannequinTemplate {
 }
 
 /** The guide's fit: the plan at its default body, posed and fitted inside the 96-cell canvas. */
+/**
+ * W75 size: the plan's game size — which side measure is how many times the game's person height. Not set: 키 ×1,
+ * as 사람형 and 네발. A character takes it when it is made, so changing it here never resizes one already made.
+ */
+export function GameSizeField({ size, busy, onChange }: { size: BodyGameSize | null; busy: boolean; onChange: (size: BodyGameSize | null) => void }): React.JSX.Element {
+  const [times, setTimes] = useState(size ? String(size.times) : '1')
+  const typed = Number(times)
+  const ok = times.trim() !== '' && Number.isFinite(typed) && typed >= GAME_SIZE_TIMES[0] && typed <= GAME_SIZE_TIMES[1]
+  const send = (measure: BodyMeasure | '', value: number): void => {
+    const next = measure ? { measure, times: value } : null
+    if (JSON.stringify(next) !== JSON.stringify(size)) onChange(next)
+  }
+  return (
+    <div className="bp-game-size" role="group" aria-label="게임 크기">
+      <label className="bp-line">게임 크기
+        <select aria-label="잴 곳" value={size?.measure ?? ''} disabled={busy} onChange={(e) => send(e.target.value as BodyMeasure | '', ok ? typed : 1)}>
+          <option value="">정하지 않음 · 키를 사람 키에 맞춤</option>
+          <option value="height">{MEASURE_WORDS.height}</option>
+          <option value="length">{MEASURE_WORDS.length}</option>
+        </select>
+        <input className="input input-sm" inputMode="decimal" aria-label="사람 키의 배수" value={times} disabled={busy || !size}
+          onChange={(e) => setTimes(e.target.value.replace(/[^0-9.]/g, ''))}
+          onBlur={() => { if (size && ok) send(size.measure, typed) }}
+          onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur() }} />
+        <span>배</span>
+      </label>
+      <p className={size && !ok ? 'hint hint-warn' : 'hint'}>
+        {size && !ok ? `사람 키의 배수는 ${GAME_SIZE_TIMES[0]}–${GAME_SIZE_TIMES[1]}입니다.`
+          : '옆에서 본 키나 몸길이를 게임의 사람 키 몇 배로 그릴지 정합니다. 새로 만드는 캐릭터부터 쓰고, 이미 만든 캐릭터는 바뀌지 않습니다.'}
+      </p>
+    </div>
+  )
+}
+
 export function guideFit(plan: MannequinTemplate, pose: MannequinPose, view: MannequinFit['view']): MannequinFit {
   // Registered again before each use: reading the library's plans again replaces the window's list.
   registerBodyPlans([plan])
@@ -438,6 +473,8 @@ export function BodyPlanEditor({ root, id, onBack, onChanged, onUsed, onSketch, 
             {view.from ? `시작한 틀: ${bodyPlanName({ template: view.from.id, templateVersion: view.from.version })}` : ' '}
             {document.geometry !== 'parts' ? ' · 앱이 계산해서 그리는 틀입니다. 부위, 사슬, 닿는 곳을 처음 고치면 모든 부위를 하나씩 적은 틀로 바꿉니다(모양은 그대로).' : ''}
           </p>
+          <GameSizeField key={`${view.hash}-game-size`} size={(document.gameSize as BodyGameSize | undefined) ?? null} busy={busy}
+            onChange={(size) => edit({ type: 'gameSize', size })} />
 
           <details className="bp-structure" open={structureOpen} onToggle={(e) => setStructureOpen(e.currentTarget.open)}>
             <summary>더 보기 <span className="hint">몸 틀 구조 편집</span></summary>

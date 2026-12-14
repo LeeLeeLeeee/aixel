@@ -9,6 +9,10 @@
   "version": 1
  },
  "ground": "floor",
+ "gameSize": {
+  "measure": "length",
+  "times": 2
+ },
  "body": [
   {
    "id": "body",

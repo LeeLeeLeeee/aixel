@@ -1,4 +1,5 @@
 /** Character work covers existing stage drafts and confirmed version files. */
+import type { BodySize } from './bodySize'
 import type { ConfirmNote } from './assetInputs'
 import type { BodyPlanRef } from './bodyPlan'
 import type { CleanupOverrides, CleanupReview, OverlapCell, OverlapPick, PixelLogicalSize, RunChoice } from './runs'
@@ -128,6 +129,8 @@ export interface DesignPreview {
   sourceSize: PixelLogicalSize
   gameSize: PixelLogicalSize
   characterHeight: number
+  /** W75 size: the body plan's game size the character took (a 몸길이 body is fitted by its length). */
+  bodySize?: BodySize | null
   bodyPlan: (BodyPlanRef & { label: string }) | null
   paletteName: string | null
   usedColors: number

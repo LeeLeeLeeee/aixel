@@ -24,7 +24,10 @@ import { agyDrawSteps } from './agyDraw'
 import { readAssetOutput, pinnedAssetInputs } from './assetInputs'
 import { KIND_JUDGED_STAGES, type RunScope } from '../../shared/kinds'
 import { cleanCellSpans, PIXEL_LOGICAL_SIZE_MAX, readCleanFields, type CleanupPlan, type CleanupReview, type RunCleanupPreviewRequest, type RunResult, type PixelLogicalSize, type RunStartRequest, type RunTask } from '../../shared/runs'
-import type { CellPoint, Proposal, StageCheck, StageTarget } from '../../shared/stages'
+import type { CellPoint, Proposal, StageCheck, StageDefaults, StageTarget } from '../../shared/stages'
+import { MEASURE_WORDS, timesText } from '../../shared/bodySize'
+import { drawPose } from '../../shared/drawPose'
+import { posedModel, screenBounds } from '../../shared/mannequinModel'
 import { exists, readJson, writeJsonAtomic } from '../fsx'
 import { hashJson, sha256 } from '../hash'
 import { asArray, asRecord, asString } from '../json'
@@ -473,14 +476,44 @@ interface PromptParts {
  */
 const DEFAULTS_VIEW = { side: '옆모습', 'top-down': '탑다운', quarter: '쿼터뷰' } as const
 
+/**
+ * W75 size: the side view of the character's plan in its 그리기 자세, as long ÷ tall (물개 about 2.8), for the design's
+ * words; null without a plan.
+ */
+export function planSideAspect(meta: StageContext['asset']['meta']): number | null {
+  const ref = assetBodyPlan(meta)
+  if (!ref) return null
+  const plan = bodyPlanFor(ref)
+  const view = { azimuth: 270, elevation: 0 }
+  const fit = { template: plan.id, templateVersion: plan.version, body: {}, joints: {}, extras: [], rest: drawPose(plan, view), view, scale: 40, ground: { x: 0, y: 0 } }
+  const b = screenBounds(fit, posedModel(fit))
+  const tall = b.bottom - b.top
+  return tall > 0 ? (b.right - b.left) / tall : null
+}
+
+/**
+ * The size words of a stage prompt: 「키 48px」, or for a body measured by its length 「몸길이 48px(사람 키 48px의 1배)」.
+ * W75 size: a long body's design is not held to the square canvas; it is drawn in its plan's side proportions.
+ */
+export function promptSize(defaults: StageDefaults, design: boolean, sideAspect: number | null, side: boolean): { size: string; design: string } {
+  const { width, height } = defaults.canvas
+  const length = defaults.bodySize?.measure === 'length' ? defaults.bodySize : null
+  const size = length ? `${MEASURE_WORDS.length} ${length.cells}px(사람 키 ${defaults.characterHeight}px의 ${timesText(length.times)})` : `키 ${defaults.characterHeight}px`
+  // 흠 19: a design draws a large original; the cell size is where 02 shrinks it, so it must not filter the original.
+  const shrink = '이 크기는 02 픽셀이 시안을 줄여 맞출 최종 칸 수이고 참고만 합니다. 시안 원본은 크게 그리고 원본 크기로 거르지 않습니다.'
+  const shape = !length ? `원본의 가로세로 비율만 ${aspect(width, height)}에 가깝게 맞춥니다.`
+    : `몸길이가 캔버스 가로를 넘어도 됩니다. 02 픽셀이 몸길이에 맞춰 줄이고 캔버스를 넓힙니다.${side && sideAspect ? ` 몸 전체가 들어가게, 이 몸 틀을 옆에서 본 비율(가로:세로 약 ${Number(sideAspect.toFixed(1))}:1)대로 그립니다.` : ''}`
+  return { size, design: design ? `\n${shrink} ${shape}` : '' }
+}
+
 function stagePrompt(ctx: StageContext, { guide, spec, tile, design, task, reason, rigScope }: PromptParts): string {
   const work = task.kind === 'check' ? `읽기 전용 검사\n${task.question}` : reason ? `다시 요청한 이유\n${reason}` : ''
   const scope = task.kind === 'redo' && task.redo.kind === 'restart' ? '시작점은 앞 단계의 지정된 확정 판입니다.' : ''
   const { width, height } = spec.defaults.canvas
-  // 흠 19: a design draws a large original; the cell size is where 02 shrinks it, so it must not filter the original.
-  const designSize = design ? `\n이 크기는 02 픽셀이 시안을 줄여 맞출 최종 칸 수이고 참고만 합니다. 시안 원본은 크게 그리고 원본 크기로 거르지 않습니다. 원본의 가로세로 비율만 ${aspect(width, height)}에 가깝게 맞춥니다.` : ''
+  const camera = spec.defaults.camera ?? spec.profile?.camera ?? (spec.defaults.view === 'side' ? 'side' : 'top-down')
+  const sized = promptSize(spec.defaults, !!design, spec.defaults.bodySize?.measure === 'length' ? planSideAspect(ctx.asset.meta) : null, camera === 'side')
   return [guide, `에셋 요청 글\n${spec.request}`, spec.profile?.style ? `게임 그림체\n${spec.profile.style}` : '',
-    `기준 캔버스 ${width}×${height}${tile ? '' : ` · ${DEFAULTS_VIEW[spec.defaults.camera ?? spec.profile?.camera ?? (spec.defaults.view === 'side' ? 'side' : 'top-down')]} · 키 ${spec.defaults.characterHeight}px`}${designSize}`,
+    `기준 캔버스 ${width}×${height}${tile ? '' : ` · ${DEFAULTS_VIEW[camera]} · ${sized.size}`}${sized.design}`,
     ctx.id === DESIGN && tile?.settings.kind === 'tileset' ? '' :
       spec.defaults.palette ? `팔레트 ${spec.defaults.palette.join(' ')}` : `최대 ${spec.defaults.maxColors}색`, work, scope, rigScope].filter(Boolean).join('\n\n')
 }
@@ -691,7 +724,8 @@ export async function probePixelGrid(target: StageTarget, selection: number | { 
   const { candidateId, png } = await input()
   const fromScene = await designFromScene(ctx, candidateId)
   if (onlyFromScene && !fromScene) return null
-  const { defaults: { characterHeight } } = await readCharacterSpec(ctx.asset)
+  const { defaults } = await readCharacterSpec(ctx.asset)
+  const { characterHeight } = defaults
   const python = options.pythonPath ?? 'python3'
   const probe = await checkPython(python)
   if (!probe.ok) throw new Error(probe.error)
@@ -700,7 +734,7 @@ export async function probePixelGrid(target: StageTarget, selection: number | { 
     const file = join(dir, 'input.png')
     await writeFile(file, await png())
     const { stdout } = await runProcess(python, [
-      '-B', join(options.resourceRoot ?? process.cwd(), 'python', 'stage.py'), '--grid', file, String(characterHeight), ...(fromScene && onlyFromScene ? ['auto'] : [])
+      '-B', join(options.resourceRoot ?? process.cwd(), 'python', 'stage.py'), '--grid', file, gridWant(defaults), ...(fromScene && onlyFromScene ? ['auto'] : [])
     ], { timeout: 20_000 })
     const probed = JSON.parse(stdout) as { found: boolean; source: PixelLogicalSize; logical: PixelLogicalSize; suggested: PixelLogicalSize; coarse: boolean }
     return { ...probed, fromScene, characterHeight }
@@ -710,6 +744,20 @@ export async function probePixelGrid(target: StageTarget, selection: number | { 
   } finally {
     await rm(dir, { recursive: true, force: true })
   }
+}
+
+/**
+ * W75 size: a character measured by its 몸길이 (bodySize.ts) tells the pixel script the length; the script works out the
+ * height from the picture's own proportions. Others send nothing more and are fitted by `characterHeight`, as before.
+ */
+function bodyLength(defaults: StageDefaults): { bodyLength?: number } {
+  return defaults.bodySize?.measure === 'length' ? { bodyLength: defaults.bodySize.cells } : {}
+}
+
+/** `stage.py --grid`'s size: the height, or `length=<cells>` for a body measured by its length. */
+function gridWant(defaults: StageDefaults): string {
+  const length = bodyLength(defaults).bodyLength
+  return length === undefined ? String(defaults.characterHeight) : `length=${length}`
 }
 
 function pixelFailure(reason: string, error?: unknown, report?: unknown): Error {
@@ -728,7 +776,7 @@ async function designConversionSettings(ctx: StageContext, spec: CharacterSpec, 
   const { canvas, widenedFrom, characterHeight, maxColors, palette } = spec.defaults
   const { width, height } = widenedFrom ?? canvas
   return {
-    stageId: PIXEL, width, height, characterHeight, maxColors, palette,
+    stageId: PIXEL, width, height, characterHeight, ...bodyLength(spec.defaults), maxColors, palette,
     widen: canWiden(spec), outline: outlineRule(ctx.asset.meta), check: false, logicalSize, fromDesign: true,
     fromScene: await designFromScene(ctx, candidateId),
     skip: skipPatterns(PIXEL, await readCheckSettings(ctx.asset), checkTrial())
@@ -865,7 +913,7 @@ export async function runPixelStage(prepared: PreparedStageRun, dir: string, opt
   const cleanupReview = isCleanupReviewStage(prepared) && !tile
   const skip = skipPatterns(ctx.id, await readCheckSettings(ctx.asset), checkTrial())
   const inputSpec = {
-    stageId: ctx.id, width: baseDocument.width, height: baseDocument.height, characterHeight, maxColors, widen, check,
+    stageId: ctx.id, width: baseDocument.width, height: baseDocument.height, characterHeight, ...bodyLength(prepared.spec.defaults), maxColors, widen, check,
     palette: inputPalette, outline: outlineRule(ctx.asset.meta),
     dither: ditherCells.length ? ditherCells.map(({ x, y }) => [x, y]) : undefined,
     logicalSize: fromDesign && (prepared.task.kind === 'stage' || prepared.task.kind === 'redo') ? prepared.task.logicalSize : undefined,
@@ -954,13 +1002,14 @@ export async function taskCleanupSettings(ctx: StageContext): Promise<CleanupPla
 export async function planTaskCleanup(
   ctx: StageContext, document: PixelDocument, reference: InputRef, options: PrepareStageOptions
 ): Promise<CleanupPlan> {
-  const { characterHeight, maxColors } = (await readCharacterSpec(ctx.asset)).defaults
+  const defaults = (await readCharacterSpec(ctx.asset)).defaults
+  const { characterHeight, maxColors } = defaults
   const settings = await taskCleanupSettings(ctx)
   const marks = new Set<number>()
   const png = encodePng(await body(ctx.asset, document, marks))
   const dither = [...marks].map((i) => ({ x: i % document.width, y: Math.floor(i / document.width) }))
   const spec = {
-    stageId: CLEAN, width: document.width, height: document.height, characterHeight, maxColors,
+    stageId: CLEAN, width: document.width, height: document.height, characterHeight, ...bodyLength(defaults), maxColors,
     palette: document.palette, ...settings, fromDesign: false, widen: false, check: false,
     cleanupReview: true, cells: null, inputs: [reference],
     ...(dither.length ? { dither: dither.map(({ x, y }) => [x, y]) } : {})

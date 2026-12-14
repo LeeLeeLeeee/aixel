@@ -57,6 +57,7 @@ export async function previewDesign(target: StageTarget, request: DesignPreviewR
         sourceSize: { width: candidate.width, height: candidate.height },
         gameSize: { width: image.width, height: image.height },
         characterHeight: settings.characterHeight,
+        bodySize: spec.defaults.bodySize ?? null,
         bodyPlan: plan ? { ...plan, label: bodyPlanFor(plan).label } : null,
         paletteName,
         usedColors: colors,

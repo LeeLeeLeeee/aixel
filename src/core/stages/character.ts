@@ -4,6 +4,7 @@ import { createAsset, openAsset, parseDirectionSet, saveAssetMeta, type AssetHan
 import type { BlobRef } from '../blobs'
 import { exists, readJson, writeJsonAtomic } from '../fsx'
 import { useBodyExample } from '../bodyPlanLibrary'
+import { loadLibraryBodyPlans } from '../bodyPlanStore'
 import { StageStore } from '../stage'
 import { libraryPaths, openLibrary, readProfile, type Library } from '../library'
 import { decodePng, isHexColor } from '../png'
@@ -17,7 +18,9 @@ import { TILE_KIND_STAGE_IDS, type TileKindStageId } from '../../shared/tileKind
 import { writeAssetInputs } from './assetInputs'
 import { KIND_STAGE_IDS, type KindStageId } from '../../shared/kinds'
 import { MANNEQUIN_STAGE, MANNEQUIN_STAGE_LABEL } from '../../shared/mannequin'
-import { assetBodyPlan, characterPlanProblem, modelPlanProblem, rigForPlan } from '../../shared/bodyPlan'
+import { assetBodyPlan, bodyPlan, characterPlanProblem, modelPlanProblem, rigForPlan } from '../../shared/bodyPlan'
+import { bodySizeCells, gameSizeProblem } from '../../shared/bodySize'
+import type { MannequinTemplate } from '../../shared/mannequin'
 import type { AssetPaletteSnapshot, PaletteRef } from '../../shared/palettes'
 import { chosenPalette, withPalette } from './paletteChoice'
 import { NO_PROFILE_DEFAULTS, PIXEL_CHARACTER_BASE, type PixelCharacterBaseStage, type StageDefaults, type StageDef, type StageGraph, type StageTarget } from '../../shared/stages'
@@ -233,6 +236,8 @@ export interface CharacterRequest {
   profileVersion?: number
   /** M26: a library palette version, null for none (the design suggests one), or left out for the profile's own colours. */
   palette?: PaletteRef | null
+  /** W75 size: the person-height multiple for a plan with a game size, instead of the plan's own (bodySize.ts). */
+  sizeTimes?: number
 }
 
 export interface CharacterSpec {
@@ -277,6 +282,24 @@ export function defaultsFor(profile: GameProfile | null): StageDefaults {
     canvas, characterHeight, palette, maxColors: palette?.length ?? NO_PROFILE_DEFAULTS.maxColors }
 }
 
+/**
+ * W75 size: a plan's game size (or the multiple typed for this character) taken into the defaults. 몸길이: fitted to
+ * `cells` long, the person height kept for the words; 키: the character height becomes `cells`. No game size: as before.
+ */
+export function withBodySize(defaults: StageDefaults, plan: MannequinTemplate | null, times?: number): StageDefaults {
+  const gameSize = plan?.gameSize
+  if (!gameSize) {
+    if (times !== undefined) throw new Error('이 몸 틀은 사람 키의 배수를 고르지 않습니다. 키는 「이 캐릭터만 키 따로 정하기」로 정합니다')
+    return defaults
+  }
+  const size = { measure: gameSize.measure, times: times ?? gameSize.times }
+  const why = gameSizeProblem(size)
+  if (why) throw new Error(why)
+  const bodySize = { ...size, cells: bodySizeCells(defaults.characterHeight, size.times) }
+  if (size.measure === 'length') return { ...defaults, bodySize }
+  return { ...defaults, bodySize, characterHeight: bodySize.cells, canvas: defaults.personSize ? defaults.canvas : boardForHeight(defaults, bodySize.cells) }
+}
+
 /** The size the person typed in the request replaces the profile's or the default one. */
 export function withSize(defaults: StageDefaults, size: CharacterSize | null): StageDefaults {
   if (!size) return defaults
@@ -318,15 +341,17 @@ export async function createCharacter(root: string, input: CharacterRequest): Pr
   if (problem) throw new Error(problem)
   const plan = input.bodyExample === undefined ? input.bodyPlan : await useBodyExample(lib, input.bodyExample)
   const body = { partRig, ...(plan ? { bodyPlan: { id: plan.id, version: plan.version } } : {}) }
+  if (plan) await loadLibraryBodyPlans(lib)
+  const sized = withBodySize(defaults, plan ? bodyPlan(plan.id, plan.version) : null, input.sizeTimes)
   const asset = await createAsset(lib, { name, kind: 'character', method: 'pixel', ...body, directionSet, mannequin, profile: profile && { gameId: profile.gameId, version: profile.version } }, async (staged) => {
     const references: CharacterSpec['references'] = []
     for (const entry of profile?.characters ?? []) references.push({ name: entry.name, blob: await staged.blobs.put(await profilePicture(lib, entry), 'png') })
     const items: NonNullable<CharacterSpec['items']> = []
     for (const entry of profile?.items ?? []) items.push({ name: entry.name, blob: await staged.blobs.put(await profilePicture(lib, entry), 'png'), grip: entry.grip })
-    await writeJsonAtomic(join(staged.dir, 'character-request.json'), { request, defaults, profile, references, items, ...(palette ? { palette } : {}) } satisfies CharacterSpec)
+    await writeJsonAtomic(join(staged.dir, 'character-request.json'), { request, defaults: sized, profile, references, items, ...(palette ? { palette } : {}) } satisfies CharacterSpec)
     await writeAssetInputs(staged, input.assetInputs ?? [])
   })
-  return { asset, defaults }
+  return { asset, defaults: sized }
 }
 
 /** Reads a profile's reference PNG; refuses files outside the profiles folder, links included. */

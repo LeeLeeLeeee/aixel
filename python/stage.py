@@ -96,6 +96,25 @@ GRID_COARSE = 0.5
 GRID_SURE = 0.2
 
 
+def body_length(spec):
+    """W75 size: the cells long a body measured by its length is fitted to (`bodyLength`), else None."""
+    length = spec.get("bodyLength")
+    return int(length) if length else None
+
+
+def wanted_height(image, spec):
+    """The height the body is fitted to: `characterHeight`, or for a body measured by its length the height that
+    makes the opaque body `bodyLength` cells long at the picture's own proportions."""
+    length = body_length(spec)
+    if length is None:
+        return spec["characterHeight"]
+    opaque = image[..., 3] >= pixel.ALPHA
+    rows, cols = np.flatnonzero(opaque.any(1)), np.flatnonzero(opaque.any(0))
+    if not rows.size:
+        return spec["characterHeight"]
+    return max(1, round(length * (rows[-1] - rows[0] + 1) / (cols[-1] - cols[0] + 1)))
+
+
 def height_fit_size(image, want):
     """The logical size that shrinks the opaque body to `want` cells high (never enlarges)."""
     rows = np.flatnonzero((image[..., 3] >= pixel.ALPHA).any(1))
@@ -114,6 +133,9 @@ def size_hint(image, want):
 def probe_grid(file, want, from_scene=None):
     image = np.asarray(Image.open(file).convert("RGBA"))
     check_design_alpha(image)
+    # W75 size: `length=<cells>` asks for a body measured by its length; the height follows from the picture.
+    text = str(want)
+    want = wanted_height(image, {"characterHeight": 0, "bodyLength": int(text[7:])}) if text.startswith("length=") else int(text)
     h, w = image.shape[:2]
     fw, fh = height_fit_size(image, want)
     suggested = {"width": fw, "height": fh}
@@ -182,8 +204,8 @@ def pixelize(image, spec, run_dir):
         colors = spec["palette"] or suggested_palette(image, spec["maxColors"])
         design = np.asarray(Image.fromarray(image).resize((width, height), Image.Resampling.BOX))
         return pixel.to_palette(design, colors), colors, None, None, fit, width, design
-    want = spec["characterHeight"]
     check_design_alpha(image)
+    want = wanted_height(image, spec) if fit == "stand" else spec["characterHeight"]
     if fit in ("object", "floor"):
         from kinds_picture import area_sample, place_design, trim
 
@@ -346,7 +368,12 @@ def inspect(image, spec, colors, recovered=None, grid=None, skips=None, *, prefi
     off = opaque & ~np.isin(quality.colour_keys(image), [int(color[1:], 16) for color in colors])
     checks.append(check("palette", "팔레트", not off.any(), "팔레트 밖 색을 바꿔 주세요." if off.any() else "팔레트에 있는 색만 사용했습니다.", f"{off.sum()}칸" if off.any() else f"{len(colors)}색", level="block", mask=off))
     checks.extend(palette_match_checks(image, design, colors, skips, prefix=prefix))
-    if fit == "stand" and wants("height", "캐릭터 키"):
+    length = body_length(spec)
+    if fit == "stand" and length is not None and wants("height", "몸길이"):
+        # W75 size: a body measured by its length (물개, 고래) is judged by its length, with the height's tolerances.
+        drawn = body_width(image)
+        checks.append(check("height", "몸길이", length * (1 - pixel.SHORT_MAX) <= drawn <= length + pixel.HEIGHT_TOL, f"기준 몸길이는 {length}칸입니다.", f"{drawn}칸"))
+    elif fit == "stand" and wants("height", "캐릭터 키"):
         drawn = pixel.figure_height(image)
         checks.append(check("height", "캐릭터 키", want * (1 - pixel.SHORT_MAX) <= drawn <= want + pixel.HEIGHT_TOL, f"기준 키는 {want}칸입니다.", f"{drawn}칸"))
     if fit == "floor" and wants("floor", "바닥 닿음", "block"):
@@ -355,7 +382,7 @@ def inspect(image, spec, colors, recovered=None, grid=None, skips=None, *, prefi
                             "닿음" if opaque[-1].any() else "떨어짐", level="block"))
     if widened and wants("canvasWidened", "캔버스 넓힘"):
         checks.append(check("canvasWidened", "캔버스 넓힘", True,
-                            f"가로로 긴 몸이라 캔버스를 {width}×{height}로 넓혔습니다. 키 {want}칸은 그대로입니다.",
+                            f"가로로 긴 몸이라 캔버스를 {width}×{height}로 넓혔습니다. {f'몸길이 {length}칸' if length is not None else f'키 {want}칸'}은 그대로입니다.",
                             f"{widened['width']}×{widened['height']} → {width}×{height}"))
     dither = quality.pattern_mask(image.shape[:2], spec.get("dither"))
     if wants("clusters", "색 덩어리"):
@@ -705,7 +732,7 @@ def main(run_dir):
 if __name__ == "__main__":
     if sys.argv[1] == "--grid":
         try:
-            print(json.dumps(probe_grid(Path(sys.argv[2]), int(sys.argv[3]), sys.argv[4] if len(sys.argv) > 4 else None)))
+            print(json.dumps(probe_grid(Path(sys.argv[2]), sys.argv[3], sys.argv[4] if len(sys.argv) > 4 else None)))
         except (StageFailure, OSError, ValueError) as error:
             sys.exit(str(error))
         sys.exit(0)

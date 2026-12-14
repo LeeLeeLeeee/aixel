@@ -20,6 +20,7 @@ import { hashJson } from './hash'
 import { asRecord } from './json'
 import { listAssetIds, type Library } from './library'
 import { editStructure } from '../shared/bodyPlanEdit'
+import { gameSizeProblem, MEASURE_WORDS, timesText } from '../shared/bodySize'
 import { buildBodyPlan } from '../shared/partsToBody'
 import { draftPlan, FROM_MODEL_WHY, partsDraftReport, partsFit, partsSourceProblem, readPartsSource } from './partsToBody'
 import type { AssetHandle } from './asset'
@@ -396,22 +397,33 @@ function finite(n: unknown, what: string): number {
  */
 function edited(document: Raw, edit: BodyPlanEdit): { document: Raw; reason: string } {
   switch (edit.type) {
-    case 'label': case 'body': case 'size': return { document: valueEdited(document, edit), reason: valueReason(document, edit) }
+    case 'label': case 'body': case 'size': case 'gameSize': return { document: valueEdited(document, edit), reason: valueReason(document, edit) }
     default: return editStructure(document, edit)
   }
 }
 
-function valueReason(document: Raw, edit: Extract<BodyPlanEdit, { type: 'label' | 'body' | 'size' }>): string {
+function valueReason(document: Raw, edit: Extract<BodyPlanEdit, { type: 'label' | 'body' | 'size' | 'gameSize' }>): string {
   switch (edit.type) {
+    case 'gameSize': return edit.size ? `게임 크기: ${MEASURE_WORDS[edit.size.measure]} 사람 키의 ${timesText(edit.size.times)}` : '게임 크기: 정하지 않음'
     case 'label': return `이름: ${edit.label.trim()}`
     case 'body': return `체형 값: ${String((document.body as Raw[]).find((b) => b.id === edit.id)?.label ?? edit.id)}`
     case 'size': return `치수: ${String((document.parts as Raw[]).find((p) => p.id === edit.part)?.label ?? edit.part)} 길이 ${edit.length} · 굵기 ${edit.thick}`
   }
 }
 
-function valueEdited(document: Raw, edit: Extract<BodyPlanEdit, { type: 'label' | 'body' | 'size' }>): Raw {
+function valueEdited(document: Raw, edit: Extract<BodyPlanEdit, { type: 'label' | 'body' | 'size' | 'gameSize' }>): Raw {
   const out = structuredClone(document)
   switch (edit.type) {
+    case 'gameSize': {
+      if (!edit.size) {
+        delete out.gameSize
+        return out
+      }
+      const why = gameSizeProblem(edit.size)
+      if (why) throw new Error(why)
+      out.gameSize = { measure: edit.size.measure, times: edit.size.times }
+      return out
+    }
     case 'label': {
       if (!edit.label.trim()) throw new Error('몸 틀 이름을 적어 주세요')
       out.label = edit.label.trim()
