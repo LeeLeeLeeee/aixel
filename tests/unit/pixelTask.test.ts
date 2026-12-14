@@ -3,6 +3,7 @@ import type { PixelTaskView } from '../../src/shared/characterTasks'
 import type { RunResult } from '../../src/shared/runs'
 import type { StageView } from '../../src/shared/stages'
 import { pixelPrepareKey, runClash } from '../../src/renderer/stage/tasks/PixelTask'
+import { touchOnlyPicture } from '../../src/renderer/stage/stageModel'
 import { upstreamText, type PixelUpstreamPick } from '../../src/renderer/stage/tasks/PixelUpstream'
 
 const stage = (draftHash: string | null, versionHash: string | null): StageView => ({
@@ -18,6 +19,23 @@ describe('픽셀 손질: 후보 준비와 AI 결과의 겹친 칸', () => {
     expect(pixelPrepareKey({ lockedWhy: '디자인 고르기를 먼저 확정해 주세요.' }, null, stage('d', null))).toBeNull()
     expect(pixelPrepareKey({ lockedWhy: null }, {} as PixelTaskView, stage('d', null))).toBeNull()
     expect(pixelPrepareKey({ lockedWhy: null }, null, undefined)).toBeNull()
+  })
+
+  it('픽셀 원본 없이 손질만 있으면 잠긴 픽셀 손질에 손질 그림을 보이고 일 띠에서 열린다', () => {
+    const at = (id: string, draft: string | null, versions: string[]) => ({
+      def: { id, label: id === '04-touch' ? '손질' : '픽셀' },
+      draft: draft ? { documentHash: 'd', preview: draft } : null,
+      versions: versions.map((preview, i) => ({ version: i + 1, documentHash: `v${i}`, preview }))
+    }) as unknown as StageView
+    const locked = { id: 'pixel' as const, lockedWhy: '그림 한 장으로 만든 캐릭터라 픽셀 원본이 없습니다.' }
+    expect(touchOnlyPicture(locked, [at('02-pixel', null, []), at('04-touch', null, ['a', 'b'])])).toEqual({ name: '손질 2판', src: 'b' })
+    expect(touchOnlyPicture(locked, [at('02-pixel', null, []), at('04-touch', 'w', ['a'])])).toEqual({ name: '손질 작업본', src: 'w' })
+    // A design-first character before its design: nothing to show. With a 픽셀 원본 or unlocked: the usual task.
+    expect(touchOnlyPicture(locked, [at('02-pixel', null, []), at('04-touch', null, [])])).toBeNull()
+    expect(touchOnlyPicture(locked, [at('02-pixel', 'p', []), at('04-touch', null, ['a'])])).toBeNull()
+    expect(touchOnlyPicture({ ...locked, lockedWhy: null }, [at('02-pixel', null, []), at('04-touch', null, ['a'])])).toBeNull()
+    // Only 픽셀 손질: another locked task keeps its closed card.
+    expect(touchOnlyPicture({ ...locked, id: 'pose' }, [at('02-pixel', null, []), at('04-touch', null, ['a'])])).toBeNull()
   })
 
   it('앞 판 선택이 열려 있으면 후보를 준비하지 않는다', () => {

@@ -35,6 +35,8 @@ async function characterTaskIds(asset: AssetHandle, graph: StageGraph): Promise<
  * stage is opened. A character started from a design always has its 픽셀 원본 (draft or version) once 손질 exists.
  * Not asked when the character has a 자세 확인 task (see characterTaskIds).
  */
+const PIXEL_FROM_ONE_PICTURE = '그림 한 장으로 만든 캐릭터라 픽셀 원본이 없습니다.'
+
 async function startedAtTouch(asset: AssetHandle): Promise<boolean> {
   const pixel = new StageStore(asset, PIXEL)
   if (await pixel.hasDraft() || (await pixel.listVersions()).length) return false
@@ -105,7 +107,10 @@ async function readCharacterTasksInLock(target: Omit<StageTarget, 'stageId'>, as
     const resumeDesign = id === 'design' && !stage.heldWhy && draftHash !== null &&
       (await designHandoff(asset.dir))?.draftHash === draftHash && stage.state === 'confirmed'
     if (id === 'pixel') {
-      const lockedWhy = stage.heldWhy ?? (!pixel?.available ? '디자인을 확정하고 픽셀 원본을 준비해 주세요.' : null)
+      // fix3: a one-picture character with a 자세 확인 task gets here with only its 손질 picture; say why it is locked.
+      const noSource = !pixel?.available && await startedAtTouch(asset)
+      const lockedWhy = stage.heldWhy ?? (noSource ? PIXEL_FROM_ONE_PICTURE
+        : !pixel?.available ? '디자인을 확정하고 픽셀 원본을 준비해 주세요.' : null)
       const confirmWhy = lockedWhy ?? pixel?.confirmWhy ?? (!pixel?.pixel ? '픽셀 원본의 정리 후보를 먼저 준비해 주세요.' : null)
       return {
         id, stageIds, representativeStageId, versions: records, draftHash,

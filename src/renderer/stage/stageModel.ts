@@ -603,6 +603,23 @@ export function taskEntryStage(task: CharacterTaskView, stages: readonly Pick<St
   return open ?? task.representativeStageId
 }
 
+/**
+ * fix3: a locked 픽셀 손질 with no 픽셀 원본 (the pixel stage has no draft and no version) but a 손질 picture, as in a
+ * character made from one picture: the task shows that picture and sends the person to the 손질 stage screen.
+ */
+export function touchOnlyPicture(
+  task: Pick<CharacterTaskView, 'id' | 'lockedWhy'>, stages: readonly Pick<StageView, 'def' | 'draft' | 'versions'>[]
+): { name: string; src: string | null } | null {
+  if (task.id !== 'pixel' || !task.lockedWhy) return null
+  const pixel = stages.find(({ def }) => def.id === '02-pixel')
+  if (pixel?.draft || pixel?.versions.length) return null
+  const touch = stages.find(({ def }) => def.id === '04-touch')
+  if (!touch) return null
+  if (touch.draft) return { name: `${touch.def.label} 작업본`, src: touch.draft.preview }
+  const latest = touch.versions.at(-1)
+  return latest ? { name: `${touch.def.label} ${latest.version}판`, src: latest.preview } : null
+}
+
 /** 「지금 할 일」 of a task: one card, the first of these that holds (계획 3.1). */
 export type TaskActionKind =
   | 'old-version' | 'queued' | 'running' | 'clash' | 'result' | 'stopped' | 'save-failed' | 'upstream' | 'locked' | 'blocked' | 'confirm' | 'todo' | 'done'

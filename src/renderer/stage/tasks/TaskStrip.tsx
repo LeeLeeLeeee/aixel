@@ -3,7 +3,7 @@ import type { RunView } from '../../../shared/runs'
 import type { StageView } from '../../../shared/stages'
 import { wordJosa } from '../../../shared/korean'
 import { StateChip } from '../StateChip'
-import { motionButtonFor, motionFromStage } from '../stageModel'
+import { motionButtonFor, motionFromStage, touchOnlyPicture } from '../stageModel'
 import { TASK_NAMES, taskBasis, taskChip, taskLatest, taskSub, type Chip } from '../words'
 
 /** A card after the tasks (게임에 보내기, 동작 만들기): opens elsewhere, or says what opens it. */
@@ -74,7 +74,7 @@ export function TaskStrip({ tasks, stages, runs, current, onTask, later }: {
         return (
           <TaskCard key={task.id} name={TASK_NAMES[task.id]} on={task.id === current} arrow={i > 0}
             sub={basis ? `${taskSub(task)} · ${basis}` : taskSub(task)} chip={taskChip(task, stages, runs)}
-            lockedWhy={task.lockedWhy} onOpen={() => onTask(task)} />
+            lockedWhy={task.lockedWhy} open={touchOnlyPicture(task, stages) !== null} onOpen={() => onTask(task)} />
         )
       })}
       <span className="task-strip-gap" aria-hidden="true" />
@@ -85,19 +85,21 @@ export function TaskStrip({ tasks, stages, runs, current, onTask, later }: {
   )
 }
 
-function TaskCard({ name, on, arrow, sub, chip, lockedWhy, onOpen }: {
+function TaskCard({ name, on, arrow, sub, chip, lockedWhy, open = false, onOpen }: {
   name: string
   on: boolean
   arrow: boolean
   sub: string
   chip: Chip | null
   lockedWhy: string | null
+  /** fix3: a locked 픽셀 손질 that still shows the 손질 picture and the way to go on (touchOnlyPicture) opens. */
+  open?: boolean
   onOpen: () => void
 }): React.JSX.Element {
   return (
     <>
       {arrow ? <span className="task-strip-arrow" aria-hidden="true">›</span> : null}
-      <button type="button" className="task-card" aria-current={on ? 'page' : undefined} disabled={lockedWhy !== null}
+      <button type="button" className="task-card" aria-current={on ? 'page' : undefined} disabled={lockedWhy !== null && !open}
         title={lockedWhy ?? sub} onClick={onOpen}>
         <span className="task-card-name">{name}{on ? ' · 보는 중' : ''}</span>
         <span className="task-card-sub"><span>{sub}</span>{chip ? <StateChip chip={chip} /> : null}</span>

@@ -3,6 +3,7 @@ import type { CharacterTasksResult, CharacterTasksView, CharacterTaskTarget, Cha
 import type { RunView } from '../../../shared/runs'
 import type { StageView } from '../../../shared/stages'
 import type { Mark } from '../Picture'
+import { touchOnlyPicture } from '../stageModel'
 import { useRunReview } from '../useRunReview'
 import { PixelChoices, usePixelCleanupMarks, type PixelCleanupFocus } from './PixelChoices'
 import { PixelClash, PixelClashActions, usePixelClash, type PixelClashAction, type PixelClashView } from './PixelClash'
@@ -166,11 +167,12 @@ export function PixelTask(p: {
   const pick = usePixelUpstream(upstream, busy, (choice, sourceHash) => void act({ kind: 'upstream', choice, sourceHash }))
   const cleanupMarks = usePixelCleanupMarks(pixel, clash || upstream ? null : focus)
   const sourceName = '원본 · 게임 크기로 바꾼 그대로'
+  const touchOnly = upstream || clash ? null : touchOnlyPicture(task, view.stages)
   const before = upstream ? { name: UPSTREAM_BEFORE, src: upstream.beforePreview }
-    : clash ? { name: '내 작업본', src: clash.beforePreview } : { name: sourceName, src: pixel?.sourcePreview ?? null }
+    : clash ? { name: '내 작업본', src: clash.beforePreview } : { name: sourceName, src: touchOnly ? null : pixel?.sourcePreview ?? null }
   const after = upstream ? { name: UPSTREAM_AFTER, src: upstream.afterPreview }
     : clash ? { name: aiClash ? `다시 요청한 결과 · 실행 ${touchRun?.number ?? ''}` : '고친 후보를 넣은 그림', src: clash.afterPreview }
-      : { name: '최종 작업본', src: pixel?.finalPreview ?? null }
+      : touchOnly ?? { name: '최종 작업본', src: pixel?.finalPreview ?? null }
   const diff = useTaskDiff(before.src, after.src)
   const marks = upstream ? [] : clash ? clashPick.marks : [...cleanupMarks, ...p.checkMarks]
 
@@ -197,7 +199,10 @@ export function PixelTask(p: {
   }
 
   const waitingRun = run && run.state === 'done' && run.decision === 'waiting' && !touchRun ? run : null
-  const buttons = upstream ? pick.buttons : clash
+  const toTouch = touchOnly && p.onClassic
+    ? <button type="button" className="btn btn-primary" onClick={() => p.onClassic?.(TOUCH)}>손질 단계 화면에서 이어 하기</button>
+    : null
+  const buttons = upstream ? pick.buttons : toTouch ?? (clash
     ? <PixelClashActions clash={clash} choices={clashPick.choices} busy={busy || review.reading} onAction={(a) => void onClash(a)} />
     : (
       <>
@@ -206,12 +211,19 @@ export function PixelTask(p: {
           onClick={() => void edit()}>직접 칠하기 · 편집기 열기</button>
         {waitingRun && p.onClassic ? <button type="button" className="btn" onClick={() => p.onClassic?.(waitingRun.target.stageId)}>결과 보기 · 단계 화면</button> : null}
       </>
-    )
+    ))
   const text = upstream ? pick.text : clash
     ? '밑바탕으로 받기: 결과를 받고, 내가 칠한 칸은 그 위에 남깁니다. 받아들이기: 겹친 칸도 받은 그림으로 바꿉니다. 버리기: 결과를 지우고 내 작업본 그대로 둡니다. 정하기 전에는 확정이 꺼져 있습니다.'
     : pixel ? '후보는 처음에 모두 「그대로 둠」입니다. 묶음을 펼쳐 고칠 후보만 고르고, 최종 작업본을 확인한 뒤 확정합니다.' : null
   const preparing = prepareKey !== null && prepare?.key === prepareKey && prepare.error === null
-  const prepareNote = !pixel && !upstream ? (
+  const prepareNote = touchOnly ? (
+    <section className="card" aria-label="후보 준비">
+      <p className="hint" role="status">
+        보이는 그림은 지금 {touchOnly.name}입니다. 원본과 비교하고 바꿀 칸을 고르려면 디자인을 게임 크기로 바꾼 픽셀 원본이 있어야 합니다.
+        디자인 고르기를 확정하고 픽셀 단계에서 변환을 받으면 열립니다. 그때까지 손질은 손질 단계 화면에서 직접 고치고 확정합니다.
+      </p>
+    </section>
+  ) : !pixel && !upstream ? (
     <section className="card" aria-label="후보 준비">
       <p className="hint" role="status">{task.lockedWhy ?? (prepare?.error ? `바꿀 만한 칸을 찾지 못했습니다. ${prepare.error}` : preparing ? '바꿀 만한 칸을 찾는 중입니다…' : '디자인 고르기를 확정하면 게임 크기로 바꾼 그림이 생깁니다.')}</p>
       {prepare?.error && prepareKey ? <button type="button" className="btn" onClick={() => runPrepare(prepareKey)}>다시 찾기</button> : null}
