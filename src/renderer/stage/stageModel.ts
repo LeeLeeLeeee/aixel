@@ -79,6 +79,21 @@ export function stageTraits(graph: StageGraph, def: StageView['def']): StageTrai
   }
 }
 
+const STAGE_PURPOSE: Record<string, string> = {
+  '02-pixel': '게임 크기와 팔레트 확인 · 픽셀은 손질에서 직접 고칩니다.',
+  '03-clean': '고칠 곳을 비교해 받기 · 정리 없이 넘기기 → 최신 픽셀 판 사용',
+  '04-touch': '「직접 고치기」에서 픽셀 편집',
+  [MANNEQUIN_STAGE]: '팔다리가 그림과 맞으면 확정 · 어긋나면 모형에서 부위를 돌려 맞추기',
+  [RIG_STAGES[0]]: '굽는 곳에 관절 점이 있으면 확정 · 어긋난 점은 편집기에서 끌기',
+  [RIG_STAGES[1]]: '몸에 맞게 나뉘었으면 확정 · 경계가 어긋나면 편집기에서 픽셀 옮기기'
+}
+
+export function stagePurpose(traits: StageTraits, stageId: string, underlay = false): string | null {
+  if (!traits.character || traits.paint || traits.scene || traits.pictureSet) return null
+  if (stageId === '04-touch' && underlay) return '「편집기에서 따라 칠하기」에서 밑바탕을 보며 픽셀 편집'
+  return STAGE_PURPOSE[stageId] ?? null
+}
+
 export function refText(ref: Pick<InputVersionRef, 'stageId' | 'version'> | null | undefined, labels: Map<string, string>): string | null {
   if (!ref) return null
   return `${labels.get(ref.stageId) ?? ref.stageId} ${ref.version}판`

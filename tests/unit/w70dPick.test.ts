@@ -81,7 +81,7 @@ describe('W70d 26: 「이 캐릭터에 짓기」 뒤 알림 글', () => {
   it('자세 검토가 거절하면 방향과 까닭을 보여 준다', () => {
     const refused = job({ steps: [{ stageId: 's', dir: null, label: '기준 방향', state: 'stopped', text: '거절', refused: true }] })
     expect(startedLine(started, [refused], () => false)).toEqual({
-      text: '「걷기」 · 만들기 멈춤 · 기준 방향 · 자세 검토 거절 · 아래 방향 열기 → 컷 계획 고치기 또는 그래도 만들기', warn: true
+      text: '「걷기」 · 만들기 멈춤 · 기준 방향 · 자세 검토 거절 · 아래 방향 열기 → 그래도 만들기', warn: true
     })
   })
 

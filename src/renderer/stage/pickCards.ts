@@ -87,7 +87,7 @@ export function startedLine(started: { name: string; text: string; at: number } 
   const step = job.steps?.find(({ state, retry }) => state === 'stopped' && (!retry || fresh))
   if (fresh || step) {
     const where = step ? ` · ${step.label}` : ''
-    const reason = step?.refused ? ' · 자세 검토 거절 · 아래 방향 열기 → 컷 계획 고치기 또는 그래도 만들기' : ''
+    const reason = step?.refused ? ' · 자세 검토 거절 · 아래 방향 열기 → 그래도 만들기' : ''
     return { text: `${quoted} · 만들기 멈춤${where}${reason}`, warn: true }
   }
   if (job.steps?.some(({ drawn }) => drawn && drawn.done < drawn.total) && canResume(job)) {
