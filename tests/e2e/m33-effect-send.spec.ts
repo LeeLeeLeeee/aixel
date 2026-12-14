@@ -34,7 +34,7 @@ test('검사 기준 게임을 바꾸고 반복 몸통을 보낸다', async () =>
       schemaVersion: 1, gameId: 'ember-miner', version: 1, view: 'side', tileSize: { width: 16, height: 16 },
       palette: ['#0b0a0c', '#3a7bd5', '#8fd3ff'], style: null, referenceHeight: 44, characters: [], items: []
     }
-    await writeJsonAtomic(join(libraryPaths.profiles(lib.root), 'ember-miner.json'), profile)
+    await writeJsonAtomic(join(libraryPaths.profiles(lib.root), 'ember-miner.json'), { ...profile, folderName: '잉걸 광산' })
     await writeJsonAtomic(join(libraryPaths.profiles(lib.root), 'different.json'), { ...profile, gameId: 'different', palette: ['#000000', '#ffffff'] })
     const userData = join(temp, 'user')
     await mkdir(userData)
@@ -48,6 +48,8 @@ test('검사 기준 게임을 바꾸고 반복 몸통을 보낸다', async () =>
       const dialog = page.getByRole('dialog', { name: `게임에 보내기 · ${name}` })
       await expect(dialog.getByText('보낼 예정')).toBeVisible()
       const game = dialog.getByLabel('검사 기준 게임')
+      await expect(game.locator('option[value="ember-miner"]')).toHaveText('잉걸 광산')
+      await expect(game.locator('option[value="different"]')).toHaveText('이름 없는 게임 · differ')
       await game.selectOption('different')
       // M42: colours outside the game's palette move to its nearest colours when sent, said as 알림, not blocked.
       await expect(dialog.getByText(/보낼 때 색을 게임 팔레트의 가장 가까운 색으로 바꿈 \(#3a7bd5 → /)).toBeVisible()

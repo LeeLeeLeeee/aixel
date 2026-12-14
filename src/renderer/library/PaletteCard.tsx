@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react'
 import type { AssetRow } from '../../shared/api'
 import type { PaletteListItem, PaletteListReply } from '../../shared/palettes'
+import { gameLabel } from '../../shared/stages'
 import { useFocusCount } from '../useFocus'
-import { deleteRefusal, paletteGameName } from './PaletteEditor'
+import { deleteRefusal } from './PaletteEditor'
 
 /** A row of the palette's colors, in order, at a fixed width. */
 export function ColorStrip({ colors }: { colors: string[] }): React.JSX.Element {
@@ -81,7 +82,7 @@ export function PaletteCard({ root, assets, onOpen, onChanged }: {
     setNote('')
     if (item.assetCount > 0 || item.profiles.length > 0) {
       setRemoving(null)
-      const games = item.profiles.map((p) => `「${paletteGameName(p)}」`).join(', ')
+      const games = item.profiles.map((p) => `「${gameLabel(p)}」`).join(', ')
       if (item.assetCount) setUsedBy(item.paletteId)
       return setError(`「${item.name}」 지울 수 없음 · ${[item.assetCount ? `에셋 ${item.assetCount}개 사용 중` : '', games ? `게임 ${games} 사용 중 · game-workbench › 게임 설정 › 게임 팔레트` : ''].filter(Boolean).join(' · ')}`)
     }

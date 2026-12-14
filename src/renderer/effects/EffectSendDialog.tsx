@@ -198,7 +198,7 @@ export function EffectSendDialog({ root, setId, title, entries, defaultGameId, s
         setGameId(selected)
       }}>
         <option value="">게임 프로필 없음</option>
-        {profiles?.map((id) => <option key={id} value={id}>{labels[id] ?? id}</option>)}
+        {profiles?.map((id) => <option key={id} value={id}>{labels[id] ?? gameLabel({ gameId: id })}</option>)}
       </select>
     </label>
     <p className="hint">검사 범위 · 팔레트·캐릭터 키</p>

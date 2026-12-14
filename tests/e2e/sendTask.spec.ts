@@ -517,16 +517,16 @@ for (const screen of ['기존 에셋', '새 에셋'] as const) {
       if (screen === '새 에셋') {
         await openNewAsset(page)
         const option = page.locator('#new-profile option').first()
-        await expect(option).toHaveText('game-1 2판 · 팔레트 2색 · 캐릭터 키 44px')
-        await writeJsonAtomic(profile, { ...profiles, version: 3, palette: [...profiles.palette, '#e8e0c8'], referenceHeight: 40 })
-        await expect(option).toHaveText('game-1 3판 · 팔레트 3색 · 캐릭터 키 40px')
+        await expect(option).toHaveText('이름 없는 게임 · game-1 2판 · 팔레트 2색 · 캐릭터 키 44px')
+        await writeJsonAtomic(profile, { ...profiles, folderName: '작은 광산', version: 3, palette: [...profiles.palette, '#e8e0c8'], referenceHeight: 40 })
+        await expect(option).toHaveText('작은 광산 3판 · 팔레트 3색 · 캐릭터 키 40px')
         return
       }
       await page.getByRole('button', { name: '고블린', exact: true }).click()
       await toStageScreen(page, '디자인')
       const line = page.locator('.asset-line')
       const warning = line.locator('.hint-warn')
-      await expect(warning).toHaveText('게임 프로필 game-1이 1판에서 2판으로 바뀜 · 이 에셋은 1판 기준')
+      await expect(warning).toHaveText('게임 프로필 이름 없는 게임 · game-1이 1판에서 2판으로 바뀜 · 이 에셋은 1판 기준')
       const [head, status] = await Promise.all([line.boundingBox(), line.locator('.asset-export').boundingBox()])
       expect(head && status && Math.abs(head.x + head.width - 24 - (status.x + status.width))).toBeLessThan(2)
       await writeJsonAtomic(profile, { ...profiles, version: 3, characters: [{ name: '견본', file: 'sample.png' }] })

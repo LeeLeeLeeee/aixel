@@ -252,7 +252,7 @@ describe('픽셀 캐릭터 단계', () => {
     await writeJsonAtomic(join(lib.root, 'profiles', 'game-1.json'), { ...profile, referenceHeight: 24, version: 2 })
     // The request screen still showed v1: nothing is made from v2 behind the person's back.
     await expect(createCharacter(lib.root, { name: '나그네 2', request: '짧은 망토', gameId: 'game-1', profileVersion: 1 }))
-      .rejects.toThrow('게임 프로필 game-1이 화면에 보인 1판에서 2판으로 바뀌어 만들지 않았습니다')
+      .rejects.toThrow('게임 프로필 이름 없는 게임 · game-1이 화면에 보인 1판에서 2판으로 바뀌어 만들지 않았습니다')
     const target = { root: lib.root, assetId: asset.meta.assetId, stageId: DESIGN }
     const prepared = await prepareStageRun(setup(target, null, { kind: 'stage', design: { count: 2 } }, codex))
     const dir = await tempDir()

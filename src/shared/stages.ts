@@ -338,8 +338,9 @@ export interface StageDefaults {
   source: 'profile' | 'default'
   /** The profile's game, or null for `default`. */
   gameId: string | null
-  /** The game's name from its profile (M42), shown instead of `gameId` when there is one. */
-  gameName?: string | null
+  /** The game's display names from its profile (listProfiles). */
+  name?: string
+  folderName?: string
   view: 'side' | 'top'
   camera?: 'side' | 'top-down' | 'quarter'
   canvas: { width: number; height: number }
@@ -369,9 +370,9 @@ export interface StageDefaults {
   paletteRef?: PaletteRef | null
 }
 
-/** What a person reads for a profile's game: its name, else its ID (a game added in game-workbench has a uuid ID). */
-export function gameLabel(profile: { gameId: string | null; gameName?: string | null }): string {
-  return profile.gameName || profile.gameId || '프로필'
+/** The label people see for a game profile. */
+export function gameLabel({ gameId, name, folderName }: { gameId: string | null; name?: string; folderName?: string }): string {
+  return name || folderName || (gameId ? `이름 없는 게임 · ${gameId.slice(0, 6)}` : '프로필')
 }
 
 /** Used when the library has no game profile, or the asset was made with 프로필 없음. */
