@@ -99,7 +99,7 @@ test('부위 영역 이동이 모양 그림 밖으로 나가면 통째로 거절
       await page.getByRole('button', { name: '동작', exact: true }).click()
       await page.getByRole('button', { name: '팔 걷기', exact: false }).first().click()
       await page.getByRole('button', { name: '편집기에서 손질', exact: true }).click()
-      await expect(page.locator('h1')).toContainText('동작 · 편집기')
+      await expect(page.locator('.ed-title')).toBeVisible()
       const hit = page.locator('.ed-hit')
       const box = await hit.boundingBox()
       if (!box) throw new Error('no canvas')

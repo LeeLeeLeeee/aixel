@@ -10,7 +10,7 @@ export type TodoFocus =
 
 export interface CharacterTodo {
   id: string
-  status: 'block' | 'decision' | 'notice'
+  status: 'block' | 'decision' | 'waivable' | 'notice'
   stageId: string
   stage: string
   cut?: string

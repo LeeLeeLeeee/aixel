@@ -127,7 +127,7 @@ test('동작에서 고른 컷과 레이어의 칸만 다시 요청하고 해당 
     await expect(page.locator('.ed-sel')).toBeVisible()
     await button('AI에게 다시 요청').click()
     await expect(reason).toHaveValue('컷 2의 머리에 붉은 칸을 한 칸 그립니다.')
-    await page.locator('h1').click()
+    await page.getByRole('heading', { name: '동작 · 편집기', exact: true }).click()
     await expect(dialog).toBeHidden()
     await button('AI에게 다시 요청').click()
     const scope = dialog.getByLabel('범위')

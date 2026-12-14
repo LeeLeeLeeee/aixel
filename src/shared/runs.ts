@@ -257,6 +257,8 @@ export interface RunRigSnapshot {
 
 export interface RunResult {
   runId: string
+  /** Target cut of an editor selection, including results without changed cells. */
+  frameId?: string
   /** Whether this result can be accepted as a user underlay. */
   canTakeUnderlay: boolean
   /** Hash of the AI draft as the run left it. */

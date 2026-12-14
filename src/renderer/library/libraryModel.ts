@@ -88,16 +88,23 @@ export interface BatchOutcome {
  * W66 (U6a): the assets the table makes, in order: a line with no request is skipped when its name is empty too, and is a
  * problem when only the name is there. An empty name is made from the request, as the one-asset form does.
  */
-export function batchEntries(rows: readonly BatchRow[], nameOf: (request: string) => string): { entries: BatchRow[]; why: string | null } {
+export function batchEntries(rows: readonly BatchRow[], nameOf: (request: string) => string): { entries: BatchRow[]; why: string | null; duplicateWarnings: string[] } {
   const entries: BatchRow[] = []
+  const linesByName = new Map<string, number[]>()
   for (const [i, row] of rows.entries()) {
     const request = row.request.trim()
-    const name = row.name.trim()
-    if (!request && !name) continue
-    if (!request) return { entries: [], why: `${i + 1}번째 줄 「${name}」에 요청 글을 적어 주세요.` }
-    entries.push({ name: name || nameOf(request), request, ...(row.assetId ? { assetId: row.assetId } : {}) })
+    const typedName = row.name.trim()
+    if (!request && !typedName) continue
+    if (!request) return { entries: [], why: `${i + 1}번째 줄 「${typedName}」에 요청 글을 적어 주세요.`, duplicateWarnings: [] }
+    const name = typedName || nameOf(request)
+    entries.push({ name, request, ...(row.assetId ? { assetId: row.assetId } : {}) })
+    const lines = linesByName.get(name) ?? []
+    lines.push(i + 1)
+    linesByName.set(name, lines)
   }
-  return { entries, why: entries.length ? null : '표에 요청 글을 한 줄 이상 적어 주세요.' }
+  const duplicateWarnings = [...linesByName.values()].filter((lines) => lines.length > 1)
+    .map((lines) => `${lines.join(', ')}번째 줄 이름이 같습니다.`)
+  return { entries, why: entries.length ? null : '표에 요청 글을 한 줄 이상 적어 주세요.', duplicateWarnings }
 }
 
 type Reply<T> = ({ ok: true } & T) | { ok: false; error: string }

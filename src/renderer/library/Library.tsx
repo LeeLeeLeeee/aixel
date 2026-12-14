@@ -282,7 +282,7 @@ export function MadeNoticeBar({ notice, resending, canResend, onResend, onFixLef
   return (
     <section className="lib-notice" aria-label="한꺼번에 만든 결과">
       <div className="lib-notice-head">
-        <p><strong>{madeSummary(notice.outcomes)}</strong>{` ${notice.kindLabel} ${notice.outcomes.length}줄을 보냈습니다. 시안 요청은 줄마다 3장씩이고, 실행은 차례로 돕니다.`}</p>
+        <p><strong>{madeSummary(notice.outcomes)}</strong>{` ${notice.kindLabel} ${notice.outcomes.length}줄을 보냈습니다. 줄마다 시안 3장씩 요청합니다. 실행은 한 번에 5개까지 돌고 나머지는 기다립니다.`}</p>
         <button type="button" className="btn btn-sm" onClick={onClose}>닫기</button>
       </div>
       <ul className="lib-notice-lines">

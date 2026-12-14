@@ -874,7 +874,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
   }
 
   // ── 글 ──
-  const chip = stageChip(stage, run, stages)
+  const chip = stageChip(stage, run, stages, runs)
   const shownTitle = titleLine(situation)
   const shownMessage = messageLine(situation, p.message, runs)
 
@@ -1458,8 +1458,8 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     }
   })()
   const confirmNote = step?.kind === 'render' || stage.confirmWhy === '이미 확정한 판입니다.' ? null : stage.confirmWhy
-  const editInTodo = !!step?.edit || todos.groups.some(({ must, rows: [first] }) =>
-    must && first.stageId === stage.def.id && first.focus.kind === 'check' && first.focus.editor)
+  const editInTodo = !!step?.edit || todos.groups.some(({ kind, rows: [first] }) =>
+    kind === 'must' && first.stageId === stage.def.id && first.focus.kind === 'check' && first.focus.editor)
   // M20 3: with no confirm or send card at the bottom, 직접 고치기 stays in the cards' flow unless 「할 일」 has it.
   const editOnly = onEditor && !editInTodo ? (
     <>
@@ -2083,7 +2083,7 @@ function StageStrip({ stages, runs, current, onStage }: { stages: StageView[]; r
       <span className="hint strip-label">기준 그림 · 차례로 확정합니다</span>
       <ol className="strip-row">
         {stages.map((s, i) => {
-          const chip = stageChip(s, stageRun(s, runs), stages)
+          const chip = stageChip(s, stageRun(s, runs), stages, runs)
           const direction = partsStageDirection(s.def.id)
           return (
             <li key={s.def.id} className={direction ? 'strip-item strip-item-direction' : 'strip-item'}>

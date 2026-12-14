@@ -23,6 +23,7 @@ import { applyCleanupToLayers, designPng, planTaskCleanup, recordCanvas, taskCle
 import { graphLock, readPinned, saveStageArtifacts, stageChecks, versionRef, type PixelDraft } from './state'
 import { stageVersionMatch } from './stageStatus'
 import { commitTaskVersions } from './taskCommit'
+import { pixelFromDesign } from './designPreview'
 import { pixelDesign, readPixelHandoff, savePixelHandoff, usesHandoff } from './pixelHandoff'
 
 export const PIXEL_CLEANUP_FILE = '.pixel-cleanup.json'
@@ -271,6 +272,7 @@ function checkChoice(state: CleanupState, sourceHash: string, revision: number) 
 
 export async function actPixelTask(target: CharacterTaskTarget, action: PixelTaskAction, options: PrepareStageOptions, guard?: () => void) {
   if (target.taskId !== 'pixel') throw new Error('픽셀 손질에만 쓸 수 있는 동작입니다.')
+  if (action.kind === 'fromDesign') return pixelFromDesign(target, options, () => guard?.())
   const asset = await stageAsset(target)
   await graphLock(asset, async () => {
     await refuseHeld(asset.dir, 'edit')

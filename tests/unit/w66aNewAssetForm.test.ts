@@ -146,11 +146,18 @@ describe('W66a 여러 개 한꺼번에 (U6a)', () => {
   const nameOf = (request: string) => request.split(' ')[0]
   it('요청 글이 있는 줄만 차례로 만들고, 이름이 비면 요청 글에서 짓는다', () => {
     const rows = [{ name: '', request: '녹 병정 창' }, { name: '', request: '' }, { name: '큰 추', request: ' 육중한 파수꾼 ' }]
-    expect(batchEntries(rows, nameOf)).toEqual({ entries: [{ name: '녹', request: '녹 병정 창' }, { name: '큰 추', request: '육중한 파수꾼' }], why: null })
+    expect(batchEntries(rows, nameOf)).toEqual({ entries: [{ name: '녹', request: '녹 병정 창' }, { name: '큰 추', request: '육중한 파수꾼' }], why: null, duplicateWarnings: [] })
+  })
+  it('직접 쓴 이름과 자동 이름이 같으면 원래 줄 번호를 알려 주고 그대로 만들 수 있다', () => {
+    const rows = [{ name: ' 녹 ', request: '병정' }, { name: '', request: '' }, { name: '', request: '녹 병정 창' }]
+    expect(batchEntries(rows, nameOf)).toMatchObject({
+      entries: [{ name: '녹', request: '병정' }, { name: '녹', request: '녹 병정 창' }],
+      why: null, duplicateWarnings: ['1, 3번째 줄 이름이 같습니다.']
+    })
   })
   it('이름만 있는 줄은 몇 번째 줄인지 말하고, 빈 표는 만들지 않는다', () => {
     expect(batchEntries([{ name: '', request: '쥐' }, { name: '태엽 쥐', request: '' }], nameOf).why).toBe('2번째 줄 「태엽 쥐」에 요청 글을 적어 주세요.')
-    expect(batchEntries([{ name: '', request: ' ' }], nameOf)).toEqual({ entries: [], why: '표에 요청 글을 한 줄 이상 적어 주세요.' })
+    expect(batchEntries([{ name: '', request: ' ' }], nameOf)).toEqual({ entries: [], why: '표에 요청 글을 한 줄 이상 적어 주세요.', duplicateWarnings: [] })
   })
 })
 

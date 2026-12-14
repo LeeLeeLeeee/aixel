@@ -24,9 +24,9 @@ function openPaletteAsset(lib: Library, id: string): Promise<AssetHandle> {
 }
 
 async function confirmedColors(asset: AssetHandle): Promise<string[]> {
-  if (asset.meta.method !== 'pixel') throw new Error('팔레트가 있는 픽셀 에셋을 골라 주세요.')
+  if (asset.meta.method !== 'pixel') throw new Error(`「${asset.meta.name}」에서는 픽셀 팔레트를 읽을 수 없습니다.`)
   const doc = await readPalettePicture(asset)
-  if (!doc) throw new Error('확정한 픽셀 그림이 있는 에셋을 골라 주세요.')
+  if (!doc) throw new Error(`「${asset.meta.name}」에 확정한 픽셀 그림이 없어 색을 읽지 못했습니다.`)
   return doc.palette
 }
 

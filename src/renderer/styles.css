@@ -627,6 +627,7 @@ input.step-chips-type {
 /* W66 (U6b): a request grows to two lines, then scrolls. */
 .batch-request { display: block; resize: none; field-sizing: content; min-height: calc(1lh + 18px); max-height: calc(2lh + 18px); line-height: 18px; }
 .batch-foot { align-items: center; }
+.batch-duplicate-warning { block-size: 2lh; inline-size: 100%; overflow: auto; overflow-wrap: anywhere; }
 .batch-table { width: 100%; border-collapse: collapse; }
 .batch-table th { text-align: left; font-weight: 500; color: #a3a3a3; font-size: 12px; padding: 2px 4px; }
 .batch-table td { padding: 2px 4px; }
@@ -745,11 +746,6 @@ input.step-chips-type {
 }
 .cleanup-list li {
   margin-bottom: 4px;
-}
-.cleanup-list .mono {
-  display: block;
-  margin-top: 0;
-  overflow-wrap: anywhere;
 }
 .cleanup-card .why-slot {
   min-height: 3lh;

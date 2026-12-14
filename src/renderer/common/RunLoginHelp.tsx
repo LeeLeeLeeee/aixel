@@ -1,8 +1,17 @@
 import { useState } from 'react'
 import type { RunView } from '../../shared/runs'
-import { runLoginText } from './runLogin'
+import { runLoginDetails, runLoginText } from './runLogin'
 import { useStageSettings } from './StageSettings'
 import './runLoginHelp.css'
+
+export function RunLoginDetails({ run }: { run: RunView }): React.JSX.Element | null {
+  const details = runLoginDetails(run)
+  if (!details) return null
+  return <details className="run-login-copy">
+    <summary>자세히</summary>
+    {details.split('\n').map((line) => <p className="run-login-copy" key={line}>{line}</p>)}
+  </details>
+}
 
 export function RunLoginHelp({ run, compact = false, actionsOnly = false }: {
   run: RunView; compact?: boolean; actionsOnly?: boolean
@@ -31,6 +40,7 @@ export function RunLoginHelp({ run, compact = false, actionsOnly = false }: {
           {login}
         </p>
       )}
+      {compact ? null : <RunLoginDetails run={run} />}
       <div className="run-login-actions">
         {compact ? <span className="hint">위 동작 상태의 안내에 따라 로그인하세요.</span>
           : <button type="button" className="btn btn-sm" onClick={() => setSettingsOpen(true)}>설정 열기</button>}

@@ -625,7 +625,7 @@ export type TaskActionKind =
   | 'old-version' | 'queued' | 'running' | 'clash' | 'result' | 'stopped' | 'save-failed' | 'upstream' | 'locked' | 'blocked' | 'confirm' | 'todo' | 'done'
 
 export interface TaskActionInput {
-  task: Pick<CharacterTaskView, 'versions' | 'lockedWhy' | 'hasDraft' | 'confirmHash'>
+  task: Pick<CharacterTaskView, 'versions' | 'lockedWhy' | 'hasDraft' | 'confirmHash' | 'fromDesign'>
   /** The representative version shown in place of the draft (옛 판 열람), or null. */
   viewing: number | null
   /** The run of the task's stages that belongs on screen now (stageRun), or null. */
@@ -667,7 +667,8 @@ export function taskActionKind(i: TaskActionInput): TaskActionKind {
   if (i.stopped) return 'stopped'
   if (i.saveError) return 'save-failed'
   if (i.upstream) return 'upstream'
-  if (i.task.lockedWhy) return 'locked'
+  // fix5: 확정한 디자인으로 픽셀 원본 만들기 is the next thing to do, not a dead end.
+  if (i.task.lockedWhy) return i.task.fromDesign ? 'todo' : 'locked'
   if (i.checksBlock) return 'blocked'
   if (i.task.confirmHash) return 'confirm'
   return latest === null || i.task.hasDraft ? 'todo' : 'done'

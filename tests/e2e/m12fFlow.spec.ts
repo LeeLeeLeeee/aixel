@@ -9,6 +9,7 @@ import { findMotions, readRigMotionChecks, recordRigMotionChecks } from '../../s
 import { basisOf, defaultValues, templateById, templateMotion } from '../../src/shared/motionTemplates'
 import { seedPartsPick } from '../fixtures/partsPick'
 import { quarterBiped } from '../fixtures/quarterBiped'
+import { openTaskSend, toStageScreen } from './stageScreen'
 
 const pythonPath = process.env.AIXEL_TEST_PYTHON
 test.skip(!pythonPath, 'AIXEL_TEST_PYTHON needs Pillow and NumPy')
@@ -47,6 +48,7 @@ test('M12f 늦게 더한 세 방향을 짓고 그림 지적을 남겨 네 방향
       await page.setViewportSize({ width: 1440, height: 900 })
       await page.evaluate(() => localStorage.setItem('aixel.runTool', 'codex'))
       await page.getByRole('button', { name: '쿼터 두발', exact: true }).click()
+      await toStageScreen(page, '부위')
       await page.getByRole('button', { name: '동작', exact: true }).first().click()
       return { app, page, picker: page.getByRole('region', { name: '기본 동작으로 만들기' }) }
     }
@@ -122,9 +124,8 @@ test('M12f 늦게 더한 세 방향을 짓고 그림 지적을 남겨 네 방향
         await page.getByRole('navigation', { name: '동작 목록' }).getByRole('button', { name: '동작 더 짓기', exact: true }).click()
       }
       await job.getByRole('button', { name: '기준 방향 · 지음' }).click()
-      await page.getByRole('button', { name: '단계 화면으로 가기', exact: true }).click()
-      await page.locator('.strip-box[title="부위"]').click()
-      await page.getByRole('button', { name: '게임에 보내기', exact: true }).click()
+      await openTaskSend(page)
+      await page.getByRole('button', { name: '묶음 전체 보내기', exact: true }).click()
       const exportPath = libraryPaths.export(lib.root, made.assetId)
       await expect.poll(async () => readFile(join(exportPath, 'asset.json'), 'utf8').catch(() => ''), { timeout: 120_000 }).not.toBe('')
       const bundle = JSON.parse(await readFile(join(exportPath, 'asset.json'), 'utf8')) as { motions: Record<string, { of?: string; dir?: string; frameCount: number }> }

@@ -16,6 +16,7 @@ import { MANNEQUIN_STAGE, type MannequinFit } from '../../src/shared/mannequin'
 import { editWords } from '../../src/shared/mannequinHandles'
 import { angleFrame, cameraFor, posedModel } from '../../src/shared/mannequinModel'
 import { DRAG_ORBIT, orbitForHandles } from './mannequinOrbit'
+import { toStageScreen } from './stageScreen'
 
 const MOUSE = join(__dirname, '..', '..', 'python', 'tests', 'fixtures', 'mouse_2', 'base.png')
 
@@ -118,11 +119,10 @@ test('M10a 모형: 만들기, 부위 고르기, 손잡이와 읽는 값, 범위,
 
       // 모형 만들기: a biped without the stage takes it from 04.
       await button(bipedName).click()
-      await page.locator('.strip-box[title="손질"]').click()
+      await toStageScreen(page, '손질')
       await button('모형 단계 더하기').click()
       await expect(page.locator('.strip-box[title="모형"]')).toBeVisible()
-      await page.locator('.strip-box[title="모형"]').click()
-      await expect(page.locator('.stage-title h1')).toHaveText('모형')
+      await toStageScreen(page, '모형')
       await shot(page, '01-stage-model-added')
       await button('모형 맞추기').click()
       await expect(page.locator('h1')).toHaveText('모형 맞추기')
@@ -295,7 +295,7 @@ test('M10a 모형: 만들기, 부위 고르기, 손잡이와 읽는 값, 범위,
       await shot(page, '08-confirmed')
       await savePngs('biped')
       await button('단계 화면으로').click()
-      await expect(page.locator('.stage-title h1')).toHaveText('모형')
+      await toStageScreen(page, '모형')
       await button('모형 맞추기').click()
       await page.locator('.mq-part', { hasText: '왼 정강이' }).click()
       await expect(bend).toContainText(`${kept.rest['leg_l_lo.bend'] ?? 0}°`)
@@ -333,6 +333,7 @@ test('M10a 모형: 만들기, 부위 고르기, 손잡이와 읽는 값, 범위,
       // 네발: the mouse picture with the stage chosen at creation.
       await page.getByRole('button', { name: '라이브러리', exact: true }).first().click()
       await button('생쥐 그림 네발').click()
+      await toStageScreen(page, '모형')
       for (const width of [1440, 900]) {
         await page.setViewportSize({ width, height: width === 900 ? 720 : 900 })
         for (const direction of ['오른쪽 위', '왼쪽 아래', '왼쪽 위']) {
@@ -344,7 +345,6 @@ test('M10a 모형: 만들기, 부위 고르기, 손잡이와 읽는 값, 범위,
         }
       }
       await page.setViewportSize({ width: 1440, height: 900 })
-      await page.locator('.strip-box[title="모형"]').click()
       await button('모형 맞추기').click()
       await expect(page.locator('.mq-parts')).toContainText('꼬리')
       await button('손질 그림 방향').click()
@@ -365,7 +365,7 @@ test('M10a 모형: 만들기, 부위 고르기, 손잡이와 읽는 값, 범위,
       // 캔버스 검사 (리뷰 재현): 64×64 옆모습에서 몸 전체를 앞으로 2 키 옮기면 모형 전체가 캔버스 밖이라 확정을 막는다.
       await page.getByRole('button', { name: '라이브러리', exact: true }).first().click()
       await button('옆모습 64').click()
-      await page.locator('.strip-box[title="모형"]').click()
+      await toStageScreen(page, '모형')
       await button('모형 맞추기').click()
       await page.locator('.mq-part', { hasText: '몸 전체' }).click()
       await page.locator('summary', { hasText: '손질 그림을 보는 방향' }).click()
@@ -394,7 +394,7 @@ test('M10a 모형: 만들기, 부위 고르기, 손잡이와 읽는 값, 범위,
       await touch.commitVersion('human')
       await page.getByRole('button', { name: '라이브러리', exact: true }).first().click()
       await button('옆모습 64').click()
-      await page.locator('.strip-box[title="모형"]').click()
+      await toStageScreen(page, '모형')
       const restart = page.locator('.choice', { hasText: '다시 시작' })
       await expect(restart).toContainText('맞춘 값(체형, 자세, 관절 위치 보정, 보는 방향, 배율, 바닥 기준점)은 그대로 가져옵니다')
       await expect(restart).toContainText('「손질 그림에 맞추기」로 다시 맞춥니다')

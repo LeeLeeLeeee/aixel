@@ -12,7 +12,9 @@ import { createPalette, readAssetPalette, savePalette } from '../../src/core/pal
 import { blankImage, encodePng, setPixel } from '../../src/core/png'
 import { StageStore } from '../../src/core/stage'
 import { createCharacter } from '../../src/core/stages'
+import { readAssetInputs } from '../../src/core/stages/assetInputs'
 import { openNewAsset } from './newAsset'
+import { toStageScreen, waitForTaskScreen } from './stageScreen'
 
 // M26 P3: the new-asset form's 팔레트 box and the warning an asset made with an older palette version shows.
 // AIXEL_E2E_SHOTS: save screenshots.
@@ -105,6 +107,7 @@ test('M26 P3: palette box in the new-asset form, warning on the asset row and th
 
     // ── 단계 화면 경고 (D6b) ──
     await row.locator('.name-link').click()
+    await toStageScreen(page, '디자인')
     await expect(page.locator('.asset-line .hint-warn')).toHaveText(warning)
     await shot(page, 'p3-stage-warning')
 
@@ -117,10 +120,12 @@ test('M26 P3: palette box in the new-asset form, warning on the asset row and th
     await side.locator('#new-design-source').selectOption({ label: '시작 그림 · 1판' })
     const before = new Set(await listAssetIds(lib))
     await page.getByRole('button', { name: '에셋 만들기', exact: true }).click()
-    await expect(page.locator('.stage-title h1')).toHaveText('디자인')
+    await waitForTaskScreen(page, '디자인 고르기')
     const made = (await listAssetIds(lib)).filter((id) => !before.has(id))
     expect(made).toHaveLength(1)
-    expect(await readAssetPalette(await openAsset(lib, made[0]))).toEqual({ paletteId: dungeon.paletteId, version: 2, colors: [DARK, RED, BLUE] })
+    const created = await openAsset(lib, made[0])
+    expect(await readAssetInputs(created)).toMatchObject([{ slot: 'design', version: { assetId: source.meta.assetId, stageId: PICTURE_SET_STAGE, version: 1 } }])
+    expect(await readAssetPalette(created)).toEqual({ paletteId: dungeon.paletteId, version: 2, colors: [DARK, RED, BLUE] })
   } finally {
     await app?.close()
     await rm(temp, { recursive: true, force: true })
