@@ -226,6 +226,7 @@ export interface MotionSummary {
 
 export interface MotionList {
   motions: MotionSummary[]
+  hasCharacterTasks: boolean
   sourceVersion: number | null
   designInput?: PictureSetPick
   /**

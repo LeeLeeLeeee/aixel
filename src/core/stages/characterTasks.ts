@@ -7,9 +7,10 @@ import { MANNEQUIN_STAGE } from '../../shared/mannequin'
 import type { CharacterTaskId, CharacterTaskTarget, CharacterTasksView, RestoreTaskRequest } from '../../shared/characterTasks'
 import type { StageGraph, StageTarget } from '../../shared/stages'
 import { CLEAN, DESIGN, JOINTS, PARTS, PIXEL, TOUCH, stageAsset, stageContextOf } from './character'
+import { characterTaskIds, startedAtTouch } from './characterTaskKinds'
 import { stageGraph } from './kinds'
 import { preview } from './pictures'
-import { hasPoseTask, inspectPose, restorePoseVersion } from './poseTaskWork'
+import { inspectPose, restorePoseVersion } from './poseTaskWork'
 import { readPixelTask } from './taskCleanup'
 import { designHandoff } from './designPreview'
 import { graphLock, listStagesFromAsset, readDraft, store, versionRef } from './state'
@@ -20,29 +21,7 @@ const taskStages = {
   pose: [MANNEQUIN_STAGE, JOINTS, PARTS]
 } satisfies Record<CharacterTaskId, string[]>
 
-async function characterTaskIds(asset: AssetHandle, graph: StageGraph): Promise<CharacterTaskId[]> {
-  if (graph.kind !== 'character' || graph.method !== 'pixel') return []
-  // fix2: 자세 확인 works from the 손질 판 alone, so a one-picture character with a 모형 and a 부위 리그 keeps it.
-  if (await hasPoseTask(asset)) return ['design', 'pixel', 'pose']
-  if (await startedAtTouch(asset)) return []
-  const { mannequin, partRig } = asset.meta
-  return !mannequin && !partRig ? ['design', 'pixel'] : []
-}
-
-/**
- * W74 fix1: a character made from one picture (`aixel import`) has a 손질 picture but no 픽셀 원본 to work the 픽셀 손질
- * task from. It keeps the stage screens (과도기) until it has one: a design confirmed there makes none until the 픽셀
- * stage is opened. A character started from a design always has its 픽셀 원본 (draft or version) once 손질 exists.
- * Not asked when the character has a 자세 확인 task (see characterTaskIds).
- */
 const PIXEL_FROM_ONE_PICTURE = '그림 한 장으로 만든 캐릭터라 픽셀 원본이 없습니다.'
-
-async function startedAtTouch(asset: AssetHandle): Promise<boolean> {
-  const pixel = new StageStore(asset, PIXEL)
-  if (await pixel.hasDraft() || (await pixel.listVersions()).length) return false
-  const touch = new StageStore(asset, TOUCH)
-  return await touch.hasDraft() || (await touch.listVersions()).length > 0
-}
 
 async function traceInputs(asset: AssetHandle, graph: StageGraph, refs: InputRef[]) {
   const visited = new Set<string>()
@@ -83,7 +62,7 @@ export async function readCharacterTasks(target: Omit<StageTarget, 'stageId'>): 
 
 async function readCharacterTasksInLock(target: Omit<StageTarget, 'stageId'>, asset: AssetHandle): Promise<CharacterTasksView> {
   const graph = await stageGraph(asset)
-  const ids = await characterTaskIds(asset, graph)
+  const ids = await characterTaskIds(asset)
   if (!ids.length) return { graph, stages: [], tasks: [], pixel: null, pixelUpstream: null, pose: null }
   const { stages } = await listStagesFromAsset(target, asset, graph, true)
   const touch = stages.find(({ def }) => def.id === TOUCH)
@@ -147,7 +126,7 @@ export async function restoreVersionAsDraft(target: CharacterTaskTarget, request
   await graphLock(asset, async () => {
     const current = await stageAsset(target)
     const graph = await stageGraph(current)
-    if (!(await characterTaskIds(current, graph)).includes(target.taskId)) throw new Error('이 캐릭터에는 해당 일이 없습니다.')
+    if (!(await characterTaskIds(current)).includes(target.taskId)) throw new Error('이 캐릭터에는 해당 일이 없습니다.')
     const stageIds = taskStages[target.taskId]
     const def = graph.stages.find(({ id }) => id === stageIds[stageIds.length - 1])
     const ctx = def && stageContextOf(current, def)

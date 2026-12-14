@@ -4,7 +4,9 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createLibrary } from '../../src/core/library'
 import { registerBuiltinMethods } from '../../src/core/methods'
+import { CHARACTER_TASK_IPC } from '../../src/shared/characterTasks'
 import { quarterBiped } from '../fixtures/quarterBiped'
+import { pauseIpc } from './taskFixture'
 
 // M51 「들고 있는 팔」: 동작 고르기 shows the arm holding something (없음 here, since the request holds nothing), the person
 // picks 오른팔, the line under the chips says the arm stays as drawn, the choice is kept on the character, and the
@@ -27,12 +29,28 @@ test('M51 동작 고르기에서 들고 있는 팔을 고르면 캐릭터에 남
       const page = await app.firstWindow()
       await page.setViewportSize({ width: 1440, height: 900 })
       await page.getByRole('button', { name: '쿼터 두발', exact: true }).click()
-      await page.getByRole('button', { name: '동작', exact: true }).first().click()
+      const motion = page.getByRole('button', { name: '동작', exact: true }).first()
+      await expect(motion).toBeVisible()
       const picker = page.getByRole('region', { name: '기본 동작으로 만들기' })
+      const build = picker.getByRole('button', { name: '이 캐릭터에 짓기' })
+      const strip = page.getByRole('navigation', { name: '하는 일', exact: true })
+      const reading = await pauseIpc(app, CHARACTER_TASK_IPC.read, { all: true })
+      let firstY: number
+      try {
+        await motion.click()
+        await reading.wait()
+        await expect(build).toBeVisible()
+        await expect(strip).toBeHidden()
+        firstY = await build.evaluate((button) => button.getBoundingClientRect().y)
+      } finally {
+        await reading.resume()
+      }
+      await expect(strip).toBeVisible()
+      expect(await build.evaluate((button) => button.getBoundingClientRect().y)).toBe(firstY)
+
       const arms = picker.getByRole('group', { name: '들고 있는 팔' })
       await expect(arms.getByRole('button', { name: '없음' })).toHaveAttribute('aria-pressed', 'true')
       await expect(picker.locator('.pick-held-line')).toContainText('들고 있는 팔이 없어 걷기와 뛰기에서 두 팔 모두 동작의 팔 흔들기대로 흔들립니다.')
-      const build = picker.getByRole('button', { name: '이 캐릭터에 짓기' })
       const before = await build.boundingBox()
       await arms.getByRole('button', { name: '오른팔' }).click()
       await expect(arms.getByRole('button', { name: '오른팔' })).toHaveAttribute('aria-pressed', 'true')

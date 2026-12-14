@@ -1,6 +1,5 @@
 import { mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
-import { assetBodyPlan } from '../../shared/bodyPlan'
 import type { CharacterTaskTarget, ConfirmTaskRequest, PosePrepareRequest, PoseRecutAsk, PoseTaskView, RestoreTaskRequest } from '../../shared/characterTasks'
 import { MANNEQUIN_STAGE } from '../../shared/mannequin'
 import type { StageView } from '../../shared/stages'
@@ -14,6 +13,7 @@ import { mannequinLayer } from '../methods/pixel/mannequin'
 import { documentHash, StageStore, type DraftOrigin, type InputRef, type PoseDraftInputs, type VersionFile } from '../stage'
 import { withStageLocks } from '../stageLock'
 import { JOINTS, PARTS, TOUCH, stageAsset, stageContextOf } from './character'
+import { hasPoseTask } from './characterTaskKinds'
 import { stageGraph } from './kinds'
 import { preview } from './pictures'
 import { handEdits, markKept } from './rigChain'
@@ -39,12 +39,6 @@ interface PoseChoices {
 }
 const choicesPath = (asset: AssetHandle) => join(asset.dir, '.pose-choices.json')
 const store = (asset: AssetHandle, id: string) => new StageStore<PixelDocument>(asset, id)
-
-export async function hasPoseTask(asset: AssetHandle): Promise<boolean> {
-  const { kind, method, mannequin, partRig, partRigAdded } = asset.meta
-  return kind === 'character' && method === 'pixel' && !!mannequin && !!partRig && !!assetBodyPlan(asset.meta) &&
-    (!partRigAdded || (await store(asset, PARTS).listVersions()).length > 0)
-}
 
 async function snapshot(asset: AssetHandle) {
   const [model, joints, parts, touch, modelVersion, jointVersion, partVersion, checksOff, choices] = await Promise.all([
