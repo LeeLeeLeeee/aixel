@@ -1435,7 +1435,7 @@ export function Editor({
             <span className={note?.refused ? 'ed-msg ed-msg-refused' : 'ed-msg'} title={note?.text}>
               {note ? (note.refused ? `거절함 · ${note.text}` : note.text) : ''}
             </span>
-            {note?.undo ? <button type="button" className="ed-btn-sm" disabled={checkBusy} onClick={note.undo}>되돌리기</button> : null}
+            {note?.undo ? <button type="button" className="ed-status-undo" disabled={checkBusy} onClick={note.undo}>되돌리기</button> : null}
           </div>
           <div className="ed-bar">
             {view.timeline ? (

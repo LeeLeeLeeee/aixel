@@ -68,6 +68,8 @@ h1 {
   font-weight: 600;
   cursor: pointer;
   white-space: nowrap;
+  /* W74 wfix-d: every button is at least 36px tall (W1-09, W2-03, Wt3-06, W4-03). */
+  min-height: 36px;
 }
 .btn:hover:not(:disabled) {
   background: #171717;
@@ -137,6 +139,9 @@ h1 {
   text-decoration: underline;
   text-decoration-color: #525252;
   text-underline-offset: 3px;
+  /* W74 wfix-d (W1-09): a 36px tall target around one line of words, without moving the lines around it. */
+  padding: 9px 0;
+  margin: -9px 0;
 }
 .name-link:disabled {
   cursor: default;
@@ -151,7 +156,9 @@ h1 {
 }
 .crumb-link {
   border: 0;
-  padding: 0;
+  /* W74 wfix-d: a 36px tall target without moving the top bar (as .name-link). */
+  padding: 10px 0;
+  margin: -10px 0;
   background: transparent;
   color: #a3a3a3;
   font: inherit;
@@ -183,10 +190,12 @@ h1 {
 .btn-sm {
   padding: 5px 10px;
   font-size: 12px;
+  min-height: 36px;
 }
 .btn-primary {
   width: 100%;
-  height: 40px;
+  height: 36px;
+  min-height: 36px;
   border: 0;
   border-radius: 8px;
   background: #fb794d;
@@ -195,6 +204,10 @@ h1 {
   font-size: 14px;
   font-weight: 700;
   cursor: pointer;
+}
+/* W74 wfix-d (Wt3-01): `.btn:hover` above would turn an orange button black under its dark words. */
+.btn-primary:hover:not(:disabled) {
+  background: #ff8b63;
 }
 .btn-primary:disabled {
   background: #262626;
@@ -426,10 +439,10 @@ option {
 }
 .filter-chip,
 .pill {
-  height: 30px;
+  height: 36px;
   padding: 0 12px;
   border: 1px solid #404040;
-  border-radius: 15px;
+  border-radius: 18px;
   background: transparent;
   color: #fff;
   font: inherit;
@@ -460,14 +473,15 @@ option {
   color: #a3a3a3;
 }
 .pill-sm {
-  height: 24px;
+  height: 36px;
   padding: 0 9px;
-  border-radius: 12px;
+  border-radius: 18px;
 }
 .step-chips-type {
   box-sizing: border-box;
   width: 72px;
-  height: 24px;
+  /* W74 wfix-d: as tall as the 36px chips beside it (the typed field takes the button's place). */
+  height: 36px;
   padding: 0 6px;
   border: 0;
   border-radius: 4px;

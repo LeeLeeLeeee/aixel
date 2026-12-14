@@ -12,8 +12,9 @@
 .pick-chips-row .step-chips { flex-wrap: nowrap; gap: 4px; }
 .pick-chips-row .step-chips-label { flex: none; width: 6em; font-size: 13px; color: inherit; }
 .pick-chips-row .step-chips-now { min-width: 0; margin-left: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-/* Five values and 기본값으로 without scrolling; the column below has room, so nothing moves. */
-.motion-pick .pick-values { block-size: 236px; }
+/* Five values and 기본값으로 without scrolling; the column below has room, so nothing moves.
+   W74 wfix-d: the value chips and 「기본값으로」 are 36px tall now (were 24px and 27px). */
+.motion-pick .pick-values { block-size: 300px; }
 /* M51 「들고 있는 팔」: the line keeps four lines' room, so picking an arm moves nothing below it. */
 .pick-held { display: grid; gap: 4px; }
 .pick-held-line { block-size: 4lh; margin: 0; overflow: hidden; }

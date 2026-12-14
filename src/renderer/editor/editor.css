@@ -18,7 +18,9 @@
 }
 .ed-crumb-link {
   border: 0;
-  padding: 0;
+  /* W74 wfix-d: a 36px tall target without moving the head line. */
+  padding: 10px 0;
+  margin: -10px 0;
   background: transparent;
   color: #a3a3a3;
   font: inherit;
@@ -64,7 +66,7 @@
 /* M51: the reason for confirming past a 「아니요」 review, in the header beside 「까닭 적고 확정」. */
 .ed-reason {
   width: 240px;
-  height: 32px;
+  height: 36px;
   padding: 0 10px;
   border: 1px solid #404040;
   border-radius: 8px;
@@ -74,7 +76,7 @@
   font-size: 12px;
 }
 .ed-commit {
-  height: 32px;
+  height: 36px;
   padding: 0 14px;
   border: 0;
   border-radius: 8px;
@@ -188,7 +190,8 @@
   border-radius: 6px;
 }
 .ed-seg button {
-  height: 22px;
+  /* W74 wfix-d: 36px outside, 30px inside, as the app's other segmented groups. */
+  height: 30px;
   padding: 0 8px;
   border: 0;
   border-radius: 4px;
@@ -199,7 +202,7 @@
 }
 .ed-toggle {
   flex: none;
-  height: 28px;
+  height: 36px;
   padding: 0;
   border: 1px solid #404040;
   border-radius: 6px;
@@ -246,8 +249,8 @@
   gap: 4px;
 }
 .ed-zoom button {
-  width: 28px;
-  height: 28px;
+  width: 36px;
+  height: 36px;
   border: 1px solid #404040;
   border-radius: 6px;
   background: transparent;
@@ -411,6 +414,31 @@
   border-top: 1px solid #262626;
   font-size: 12px;
 }
+/* W74 wfix-d review 1: 「되돌리기」 after a check is turned off is a line of words with a 36px target, so the bar
+   stays 28px and the picture keeps its fitted size. Its target reaches 5px into the open drawer (z-index 30) above,
+   so it sits over it, and 3px into the bottom bar, short of that bar's buttons. */
+.ed-status-undo {
+  position: relative;
+  z-index: 31;
+  flex: none;
+  height: 36px;
+  margin: -5px 0 -3px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #fff;
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  text-decoration-color: #525252;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.ed-status-undo:disabled {
+  color: #8f8f8f;
+  text-decoration: none;
+  cursor: default;
+}
 .ed-hint {
   flex: none;
   color: #a3a3a3;
@@ -490,7 +518,7 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  height: 26px;
+  height: 36px;
 }
 .ed-history-btns {
   margin-left: auto;
@@ -550,7 +578,8 @@
   white-space: nowrap;
 }
 .ed-btn-sm {
-  height: 26px;
+  /* W74 wfix-d: buttons are 36px; the tool, colour and timeline cells keep their size until the user decides. */
+  height: 36px;
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -1265,6 +1294,8 @@
 }
 .ed-tl-actions .btn-sm {
   flex: none;
+  /* W74 wfix-d: part of the timeline, which keeps its size until the user decides (not `.btn-sm`'s 36px). */
+  min-height: 0;
   height: 22px;
   padding: 0 8px;
 }
@@ -1666,7 +1697,7 @@
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  height: 30px;
+  height: 36px;
   padding: 0 10px;
   border: 1px solid #404040;
   border-radius: 6px;
@@ -1684,12 +1715,12 @@
   font-weight: 700;
 }
 .ed-bar-step {
-  width: 30px;
-  height: 30px;
+  width: 36px;
+  height: 36px;
 }
 .ed-bar-play {
   min-width: 52px;
-  height: 30px;
+  height: 36px;
 }
 .ed-bar .ed-history-btns + .ed-bar-btn,
 .ed-bar .ed-history-btns + .ed-bar-btn + .ed-bar-btn {

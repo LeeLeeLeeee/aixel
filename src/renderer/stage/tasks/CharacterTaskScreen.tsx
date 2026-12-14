@@ -15,6 +15,7 @@ import { PixelTask } from './PixelTask'
 import { PoseTask } from './PoseTask'
 import { TaskRecords } from './TaskRecords'
 import { AssetTaskStrip, finishedMakesMotions, laterWords } from './TaskStrip'
+import { todoEditorStart } from '../../editor/editorEntry'
 import '../stage.css'
 import './tasks.css'
 
@@ -229,8 +230,11 @@ function TaskView(p: TaskScreenProps & { task: CharacterTaskView; frame: React.R
   const side = (
     <>
       <CharacterTodos todos={todos} runs={runs} hereTitle="이 일에서 할 일" doneWords="이 일에서 할 일은 끝났습니다." onOpen={(todo) => {
+        // W74 wfix-d review 3: 「편집기에서 손질」 opens the editor from this task screen, which it goes back to and names.
+        const start = todoEditorStart(todo.focus)
+        if (start) return p.onEditor(todo.stageId, undefined, undefined, start, true)
         // 「다시 검사」: the task screen runs its own stage's check; another stage's check runs on its stage screen.
-        if (todo.focus.kind !== 'check' || !todo.focus.recheck || todo.focus.editor) return p.onTodo(todo)
+        if (todo.focus.kind !== 'check' || !todo.focus.recheck) return p.onTodo(todo)
         const here = todo.stageId === checkStage.def.id
         if (here && checks.recheckReady) return checks.runCheck()
         p.onTodo(todo, !here)
@@ -253,7 +257,8 @@ function TaskView(p: TaskScreenProps & { task: CharacterTaskView; frame: React.R
         {frame}
         <PixelTask root={root} assetId={assetId} method={view.graph.method} task={task} view={view} run={run} compare={compare}
           checkMarks={checks.marks} busy={busy} setBusy={setBusy} setMessage={setMessage} setFailed={setFailed} reload={p.reload}
-          onEditor={(stageId, method) => p.onEditor(stageId, method)} onClassic={p.onClassic}
+          // W74 wfix-d (W4-05): like 자세 확인, the editor goes back to this task screen and names it.
+          onEditor={(stageId, method) => p.onEditor(stageId, method, undefined, undefined, true)} onClassic={p.onClassic}
           head={head} checks={checks.node} records={records} side={side} action={action} />
       </div>
     )
