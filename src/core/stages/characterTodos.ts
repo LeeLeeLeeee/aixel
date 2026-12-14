@@ -129,7 +129,9 @@ async function motionTodos(asset: AssetHandle, { stage, settings }: Awaited<Retu
       if (same) return void (same.count += 1)
       // The group's title is the rule's words; counts and cell lists stay in each row's own text.
       const words = check.text.replace(/^(?:\d+번: |컷 \d+ · )/, '')
-      const label = words.replace(/\s*(?:—.*|\d+개.*|\(.*)$/s, '') || words
+      const endTitle = check.rule === 'end' && words.replace(/^(?:\d+, )+\d+번: /, '')
+        .replace(/\((?:앞 숫자|뒤 숫자)[^)]*\)/g, '').split('. ', 1)[0].replace(/ — .*$/s, '')
+      const label = endTitle || words.replace(/\s*(?:—.*|\d+개.*|\(.*)$/s, '') || words
       const first = { row: { ...row, id: `${stage.stageId}:rule:${key}`, group: { key: `rule:${status}:${check.rule}`, label } }, count: 1 }
       ruled.set(key, first)
       return rows.push(first.row)
@@ -200,7 +202,7 @@ async function motionTodos(asset: AssetHandle, { stage, settings }: Awaited<Retu
       rows.push({ ...base, id: `${stage.stageId}:plan:${index}`, status: 'block', ...(cut && { cut: String(cut) }),
         problem: motionPartText(problem, names), remedy: '내 동작에서 자세를 고친 뒤 새 판 받기', focus: { kind: 'plan', cut } })
     })
-    modelMotionNotes(model, template).forEach((problem, index) => rows.push({
+    modelMotionNotes(model, template, settings.plan.rig?.travel).forEach((problem, index) => rows.push({
       ...base, id: `${stage.stageId}:note:${index}`, status: 'notice', problem,
       remedy: '동작 계획에서 알림 보기', focus: { kind: 'plan' }
     }))

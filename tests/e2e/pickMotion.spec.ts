@@ -586,6 +586,65 @@ test('M01 보폭과 빠르기, 여덟 컷을 바꾸어 한 컷만 짓고 원본�
 test('M01 두 방향을 한 번에 짓고 각 방향의 기준과 컷을 확인한다', () => templateMotionCase('두 방향'))
 test('W75 동작 목록 조회가 1.5초를 넘어도 완료와 경과 시간을 갱신한다', () => templateMotionCase('느린 목록'))
 
+test('W75 옛 기준 동작을 다시 지을 때 하는 일과 전체 시간이 같은 자리에 이어진다', async () => {
+  registerBuiltinMethods()
+  const temp = await mkdtemp(join(tmpdir(), 'aixel-e2e-rebuild-progress-'))
+  try {
+    const lib = await createLibrary(join(temp, 'lib'), '동작 진행 시험')
+    const { assetId } = await quarterBiped(lib, pythonPath!)
+    const userData = join(temp, 'user')
+    const app = await electron.launch({
+      args: ['.', `--user-data-dir=${userData}`], env: { ...process.env, AIXEL_LIBRARY: lib.root }
+    })
+    try {
+      const page = await app.firstWindow()
+      await page.setViewportSize({ width: 900, height: 900 })
+      await page.getByRole('button', { name: '쿼터 두발', exact: true }).click()
+      const phaseChanged = 'test:rebuild-phase'
+      await app.evaluate(({ ipcMain }, { channel, assetId, phaseChanged }) => {
+        const handlers = (ipcMain as unknown as { _invokeHandlers: Map<string, (...args: unknown[]) => unknown> })._invokeHandlers
+        const original = handlers.get(channel)!
+        const startedAt = new Date(Date.now() - 7 * 60_000).toISOString()
+        let phase = '자세 검토 중(Codex)'
+        ipcMain.once(phaseChanged, () => { phase = '컷 그리는 중(Codex)' })
+        ipcMain.removeHandler(channel)
+        ipcMain.handle(channel, async (event, target) => {
+          const list = await original(event, target) as MotionList
+          if (target.assetId !== assetId) return list
+          return { ...list, oldBase: { names: ['기어가기'], toBuild: ['기어가기'], rebuild: {
+            going: true, at: null, stop: null, progress: { phase, startedAt, name: '기어가기' }
+          } } }
+        })
+      }, { channel: MOTIONS_IPC.list, assetId, phaseChanged })
+      await page.getByRole('button', { name: '동작', exact: true }).first().click()
+      const next = page.locator('.todo-next')
+      const phase = next.locator('.todo-rebuild-progress > span').first()
+      const timer = next.getByRole('timer')
+      const stop = next.getByRole('button', { name: '짓기 취소' })
+      await expect(next).toContainText('「기어가기」 다시 짓는 중')
+      await expect(phase).toHaveText('자세 검토 중(Codex)')
+      await expect(timer).toHaveText(/^전체 7분 \d+초$/)
+      const first = await timer.innerText()
+      const positions = async () => Promise.all([phase, timer, stop].map(async (item) => {
+        const box = (await item.boundingBox())!
+        return [box.y, box.x + box.width]
+      }))
+      const place = await positions()
+      await app.evaluate(({ ipcMain }, event) => { ipcMain.emit(event) }, phaseChanged)
+      await expect(phase).toHaveText('컷 그리는 중(Codex)')
+      await expect(timer).toHaveText(/^전체 7분 \d+초$/)
+      await expect(timer).not.toHaveText(first)
+      const after = await positions()
+      expect(after[0][0]).toBe(place[0][0])
+      expect(after.slice(1)).toEqual(place.slice(1))
+    } finally {
+      await app.close()
+    }
+  } finally {
+    await rm(temp, { recursive: true, force: true })
+  }
+})
+
 type DrawnCheck = '받기 멈춤' | '그림 보존' | '방향' | '전환' | '일부 받기' | '일부 버리기' | '빼고 짓기' | '포함' | '취소' | '막는 검사' | '셋째 컷'
 
 async function drawnMotionCase(check: DrawnCheck) {

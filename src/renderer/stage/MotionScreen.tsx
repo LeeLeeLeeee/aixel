@@ -141,12 +141,13 @@ export function MotionScreen(props: Props): React.JSX.Element {
   const jobs = list?.pick?.jobs
   const activePress = jobs?.find(({ running }) => running)
   const hasPress = !!activePress
+  const rebuilding = list?.oldBase?.rebuild?.going === true
   const overriding = !!overrideWork && overrideWork.endedAt === undefined
   useEffect(() => {
-    if (!hasPress && !overriding) return
+    if (!hasPress && !overriding && !rebuilding) return
     const timer = setInterval(() => setRevision((value) => value + 1), 1500)
     return () => clearInterval(timer)
-  }, [hasPress, overriding])
+  }, [hasPress, overriding, rebuilding])
   const activeBuild = stageId === null ? activeMotionBuild(jobs ?? [], activeBuildName) : null
   const openPicker = (): void => onOpen(null)
   const motions = list?.motions ?? []
@@ -293,12 +294,6 @@ function OldBaseRebuild({ root, assetId, oldBase, onChanged }: { root: string; a
   const pick = useRunChoice('none')
   const [error, setError] = useState<string | null>(null)
   const going = oldBase.rebuild?.going === true
-  // While it goes on, the list is read again every few seconds so the motions' states follow.
-  useEffect(() => {
-    if (!going) return
-    const timer = window.setInterval(onChanged, 3000)
-    return () => window.clearInterval(timer)
-  }, [going, onChanged])
   const { names, toBuild } = oldBase
   const built = names.filter((name) => !toBuild.includes(name))
   const stop = oldBase.rebuild?.stop

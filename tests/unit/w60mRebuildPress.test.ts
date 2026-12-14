@@ -11,7 +11,7 @@ vi.mock('../../src/core/stages/motions', () => ({
 }))
 vi.mock('../../src/core/stages/modelMotion', () => ({ rebaseAnyMotion: vi.fn() }))
 vi.mock('../../src/core/stages/character', () => ({ stageAsset: vi.fn(async () => ({})) }))
-vi.mock('../../src/main/motionPick', () => ({ startPoseNote: vi.fn(async () => undefined) }))
+vi.mock('../../src/main/motionPick', () => ({ startPoseNote: vi.fn(async () => undefined), buildDrawnMotion: vi.fn() }))
 vi.mock('../../src/main/runner/service', () => ({
   runService: () => ({
     active: ({ stageId }: { stageId: string }) => runs.active.get(stageId) ?? null,
@@ -29,6 +29,8 @@ vi.mock('../../src/main/runner/service', () => ({
 }))
 
 const { rebuildOldMotions, rebuildState } = await import('../../src/main/motionRebuild')
+
+const { buildDrawnMotion } = await import('../../src/main/motionPick')
 
 const target = { root: '/lib', assetId: 'a1' }
 const view = { selectedSourceVersion: 2, latestSourceVersion: 2, sourceVersion: 1, draftHash: 'h', plan: { kind: 'hold' }, model: null }
@@ -49,6 +51,26 @@ beforeEach(() => {
 })
 
 describe('W60m 리뷰 고침: 옛 기준 동작 한꺼번에 다시 짓기', () => {
+  it('다시 짓기의 자세 검토와 컷 그리기가 시작 시각을 공유한다', async () => {
+    const drawn = { ...view, picture: 'drawn', frames: [] }
+    motions.open.set('m-a', () => drawn)
+    vi.mocked(buildDrawnMotion).mockImplementationOnce(async (stage) => {
+      const worker = { type: 'cli', choice: { tool: 'codex', account: null, model: null, effort: null } }
+      runs.active.set(stage.stageId, { state: 'running', task: { kind: 'stage' }, worker, startedAt: '2026-12-14T01:00:01Z' })
+      const review = rebuildState(target)?.progress
+      runs.active.set(stage.stageId, { state: 'running', task: { kind: 'stage', drawCuts: { cuts: ['c1'] } }, worker, startedAt: '2026-12-14T01:08:00Z' })
+      const draw = rebuildState(target)?.progress
+      runs.active.delete(stage.stageId)
+      expect(review).toMatchObject({ stageId: 'm-a', name: '걷기', phase: '자세 검토 중(Codex)' })
+      expect(draw).toMatchObject({ stageId: 'm-a', name: '걷기', phase: '컷 그리는 중(Codex)' })
+      expect(draw?.startedAt).toBe(review?.startedAt)
+      expect(review?.startedAt).toBeDefined()
+      return null
+    })
+    expect(await press()).toBeNull()
+    expect(rebuildState(target)?.progress).toBeUndefined()
+  })
+
   it('리뷰 5: 한 동작에서 예외가 나도 나머지 동작을 짓고, 멈춘 까닭에 그 동작을 적습니다', async () => {
     motions.open.set('m-a', () => { throw new Error('계획을 계산하지 못했습니다') })
     const stop = await press()

@@ -6,7 +6,7 @@ import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { documentHash, StageStore } from '../../src/core/stage'
 import { listCharacterTodos } from '../../src/core/stages/characterTodos'
 import { notePickStop, pickInfo, readPick, resumePick, startPick } from '../../src/core/stages/motionPick'
-import { confirmMotion, createMotion, findMotions, openMotion, recordMotionReview, recordRigMotionChecks, settingsPath } from '../../src/core/stages/motions'
+import { confirmMotion, createMotion, findMotions, openMotion, poseOverridesPath, recordMotionReview, recordRigMotionChecks, settingsPath } from '../../src/core/stages/motions'
 import { basisOf, defaultValues, templateById, templateMotion } from '../../src/shared/motionTemplates'
 import { quarterBiped } from '../fixtures/quarterBiped'
 import { tempLibrary } from './helpers'
@@ -15,6 +15,43 @@ const pythonPath = process.env.AIXEL_TEST_PYTHON
 const options = { resourceRoot: resolve(__dirname, '../..'), pythonPath }
 
 describe.skipIf(!pythonPath)('M12f: 나중 방향과 그림 지적을 남기는 확정', () => {
+  it('할 일의 부위 끝 제목은 두 기준을 모두 쓴다', async () => {
+    const lib = await tempLibrary()
+    const made = await quarterBiped(lib, pythonPath!, { late: true })
+    const target = { root: lib.root, assetId: made.assetId }
+    const asset = await openAsset(lib, made.assetId)
+    const parts = (await new StageStore<PixelDocument>(asset, '06-parts').latestVersion())!
+    const stageTarget = await createMotion(target, { name: '끝 보기', description: '두 기준', frameCount: 1, loop: false })
+    const { stage, settings } = (await findMotions(await openAsset(lib, made.assetId))).find(({ stage }) => stage.stageId === stageTarget.stageId)!
+    const origin = { inputs: [settings.source], startedFrom: settings.source }
+    const text = '1, 2, 3, 4번: 부위 끝이 덜 보이거나(앞 숫자: 보이는 양, 50% 미만) 윤곽이 배경에 덜 닿음(뒤 숫자, 60% 미만). 다른 부위에 붙거나 숨어 끝이 안 읽힘 — 왼 뒤 지느러미 1번 0%·0%'
+    await stage.createDraft(parts.document, 'run:override', { ...origin, runId: 'override' })
+    await recordRigMotionChecks(stage, parts.document, settings.source, [{ text, rule: 'end', check: 'plan', notice: true }])
+    expect((await listCharacterTodos(target)).rows).toContainEqual(expect.objectContaining({
+      problem: text,
+      group: expect.objectContaining({ label: '부위 끝이 덜 보이거나 윤곽이 배경에 덜 닿음' })
+    }))
+  }, 180_000)
+
+  it('자세 검토 넘김은 확정 후에도 지은 실행에 붙고 같은 기준으로 다시 지으면 바뀐다', async () => {
+    const lib = await tempLibrary()
+    const made = await quarterBiped(lib, pythonPath!, { late: true })
+    const target = { root: lib.root, assetId: made.assetId }
+    const asset = await openAsset(lib, made.assetId)
+    const parts = (await new StageStore<PixelDocument>(asset, '06-parts').latestVersion())!
+    const stageTarget = await createMotion(target, { name: '검토 다시 받기', description: '두 번 짓기', frameCount: 1, loop: false })
+    const { stage, settings } = (await findMotions(await openAsset(lib, made.assetId))).find(({ stage }) => stage.stageId === stageTarget.stageId)!
+    const origin = { inputs: [settings.source], startedFrom: settings.source }
+    const record = { runId: 'override', at: '2026-12-14T11:00:00Z', tool: 'codex', note: '이번에만 넘기기', by: 'human', builtAt: '2026-12-14T11:01:00Z' }
+    await writeJsonAtomic(poseOverridesPath(stage), [record])
+    await stage.createDraft(parts.document, 'run:override', { ...origin, runId: 'override' })
+    expect((await openMotion({ ...target, stageId: stage.stageId })).poseOverrides).toEqual([record])
+    await stage.commitVersion('human')
+    expect((await openMotion({ ...target, stageId: stage.stageId })).poseOverrides).toEqual([record])
+    await stage.replaceDraft(parts.document, 'run:pass', { ...origin, runId: 'pass' }, await stage.readDraft())
+    expect((await openMotion({ ...target, stageId: stage.stageId })).poseOverrides).toEqual([])
+  }, 180_000)
+
   it('기준 동작이 확정됐거나 작업본이어도 나중 방향을 같은 동작 판으로 더하고, 계획 지적은 넘기지 않는다', async () => {
     const lib = await tempLibrary()
     const made = await quarterBiped(lib, pythonPath!, { late: true })

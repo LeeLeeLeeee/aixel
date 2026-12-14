@@ -260,7 +260,7 @@ export async function openMotion(target: StageTarget, off?: readonly string[], o
   const model = settings.model && {
     motionId: settings.model.motionId, version: settings.model.version,
     latest: newer && { name: newer.name, version: newer.latest },
-    notes: modelMotionNotes(settings.model, template),
+    notes: modelMotionNotes(settings.model, template, settings.plan.rig?.travel),
     cutNotes: settings.model.cutIds.map((id) => (settings.model!.cutNotes[id] ?? []).map((note) => motionPartText(note, names))),
     blocks: (settings.model.blocks ?? []).map((note) => motionPartText(note, names)),
     shapes: await shortView(asset, settings, draft?.document ?? null).catch(() => []),
@@ -316,7 +316,7 @@ export async function openMotion(target: StageTarget, off?: readonly string[], o
     rigFailures,
     ...(rig && { outlineRequired: outlineRule(asset.meta) !== null }),
     finish: await finishPreviewFor(asset, stage.stageId, draft?.document ?? confirmed?.document ?? null),
-    ...(rig ? { poseRejected: await poseRejectedView(stage, settings, draft), poseOverrides: await readPoseOverrides(stage), poseNote: await poseNoteView(stage, draft) } : {}),
+    ...(rig ? { poseRejected: await poseRejectedView(stage, settings, draft), poseOverrides: await currentPoseOverrides(stage, draft), poseNote: await poseNoteView(stage, draft) } : {}),
     canConfirm: readyToConfirm && blockingIssues.length === 0,
     pictureIssueCount,
     canConfirmWithIssues: readyToConfirm && pictureIssueCount > 0 && pictureIssueCount === blockingIssues.length,
@@ -325,11 +325,18 @@ export async function openMotion(target: StageTarget, off?: readonly string[], o
   }
 }
 
-export function modelMotionNotes(model: ModelSource, template: MannequinTemplate | null = null): string[] {
+async function currentPoseOverrides(stage: StageStore<PixelDocument>, draft: DraftFile<PixelDocument> | null): Promise<PoseOverride[]> {
+  const runId = draft?.origin?.runId
+  return runId ? (await readPoseOverrides(stage)).filter((record) => record.runId === runId) : []
+}
+
+export function modelMotionNotes(model: ModelSource, template: MannequinTemplate | null = null, travel?: number): string[] {
   const slides = bodySlides(template)
   const names = motionBodyNames(template)
-  // Earlier motion.json files saved just the first sentence of this notice.
-  return model.notes.filter((note) => !(slides && note.startsWith('모형의 디딘 발은 컷마다 '))).map((note) => /^모형에 없는 뼈 \d+개\(.+\)는 기준 각도로 두고 부모를 따릅니다$/.test(note)
+  const inPlace = !!names && travel === 0
+  // Earlier motion.json files also used the 발 wording for other bodies.
+  return model.notes.filter((note) => !(slides && note.startsWith('모형의 디딘 발은 컷마다 ')) &&
+    !(inPlace && /^모형의 (?:디딤 부위는|디딘 발은) 컷마다 /.test(note))).map((note) => /^모형에 없는 뼈 \d+개\(.+\)는 기준 각도로 두고 부모를 따릅니다$/.test(note)
     ? `${motionPartText(note, names)}. ${UNMAPPED_BONES_GUIDE}` : motionPartText(note, names))
 }
 

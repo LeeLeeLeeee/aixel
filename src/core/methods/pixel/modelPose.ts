@@ -595,7 +595,7 @@ export function modelPlan(fit: MannequinFit, source: MotionDoc, rig: ModelRig, c
   // model's keys do with it (the default walks are drawn in place).
   const travel = sideways ? round1(motion.travel * fit.scale * across * bodyRatio) : 0
   const measured = slides.length ? -slides.reduce((a, b) => a + b, 0) / slides.length : null
-  if (!bodySlides(template) && sideways && measured !== null && Math.abs(measured - travel) > 1) {
+  if ((template.geometry === 'humanoid-v1' || travel !== 0) && !bodySlides(template) && sideways && measured !== null && Math.abs(measured - travel) > 1) {
     const subject = template.geometry === 'parts' ? '디딤 부위는' : '디딘 발은'
     const object = template.geometry === 'parts' ? '디딤 부위를' : '디딘 발을'
     notes.push(`모형의 ${subject} 컷마다 ${round1(measured)}칸 움직입니다. 동작의 이동 값(컷마다 ${travel}칸 뒤로)에 맞춰 ${object} 잡습니다`)

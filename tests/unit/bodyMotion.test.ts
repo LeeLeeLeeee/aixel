@@ -3,17 +3,20 @@ import { guideImage, initialFit } from '../../src/core/methods/pixel/mannequin'
 import { skeletonFromModel } from '../../src/core/methods/pixel/mannequinRig'
 import { modelPlan } from '../../src/core/methods/pixel/modelPose'
 import { shortPose } from '../../src/core/stages/shortShapes'
+import { modelMotionNotes } from '../../src/core/stages/motions'
 import { blankImage } from '../../src/core/png'
 import { keptPose, motionForBody, motionMatch, motionPose, rootCellsPerUnit, wheelRadius } from '../../src/shared/bodyMotion'
-import { bodyMotionDefaults } from '../../src/shared/bodyMotionDefaults'
-import { builtInBodyPlanSource, readBodyPlan, registerBodyPlans } from '../../src/shared/bodyPlan'
+import { bodyDefaultsFor, bodyMotionDefaults } from '../../src/shared/bodyMotionDefaults'
+import { bodyPlanFor, builtInBodyPlanSource, readBodyPlan, registerBodyPlans } from '../../src/shared/bodyPlan'
 import { editStructure, type BodyPlanStructureEdit } from '../../src/shared/bodyPlanEdit'
 import { cutPose, defaultMotions, plantedParts, previewFit } from '../../src/shared/mannequinMotion'
 import vehicle from '../../src/shared/bodies/vehicle.v1.json'
 import fish from '../../src/shared/bodies/fish.v1.json'
+import seal from '../../src/shared/bodies/examples/seal.json'
 import { partLowest, posedModel } from '../../src/shared/mannequinModel'
 import { resolvePose } from '../../src/shared/mannequin'
 import type { MotionDoc } from '../../src/shared/mannequinMotion'
+import type { ModelSource } from '../../src/shared/motions'
 
 function builtInMotion(id: string): MotionDoc {
   return bodyMotionDefaults([{
@@ -44,6 +47,52 @@ describe('M50 기본 동작이 모형 자세를 지킵니다', () => {
       expect(pose['arm_r_up.spread']).toBe(30)
       expect(pose['leg_l_up.raise'] ?? 0).toBe(cutPose(walk, i)['leg_l_up.raise'] ?? 0)
     })
+  })
+})
+
+describe('물개 기어가기', () => {
+  const body = readBodyPlan({ ...seal, id: 'motion2-seal', version: 1 }, '물개')
+  registerBodyPlans([body])
+  const crawl = bodyDefaultsFor({ template: body.id, templateVersion: 1 }).find(({ doc }) => doc.name === '기어가기')!.doc
+  const fit = modelFit(body.id, 270)
+
+  it('앞 지느러미를 번갈아 움직이며 모든 컷에서 배가 바닥에 닿는다', () => {
+    const belly = ['body_1', 'body_2', 'body_3']
+    crawl.cuts.forEach((_, i) => {
+      const model = posedModel(fit, motionPose(fit, crawl, i), 'floor')
+      expect(Math.min(...belly.map((part) => partLowest(model, part)!))).toBeCloseTo(0, 2)
+      const left = partLowest(model, 'flip_l_lo')!
+      const right = partLowest(model, 'flip_r_lo')!
+      expect(left <= 0.02).toBe(i === 0)
+      expect(right <= 0.02).toBe(i === 2)
+    })
+  })
+
+  it('제자리 동작은 모형 디딤 이동 알림을 붙이지 않는다', () => {
+    const pull = {
+      ...crawl, travel: 0, loop: false,
+      cuts: crawl.cuts.slice(0, 2),
+      keys: {
+        c1: { ease: 'step' as const, pose: { 'flip_l_up.raise': 34, 'flip_r_up.raise': 34, 'flip_l_lo.bend': -32, 'flip_r_lo.bend': -32 } },
+        c2: { ease: 'step' as const, pose: { 'flip_l_up.raise': -28, 'flip_r_up.raise': -28, 'flip_l_lo.bend': 24, 'flip_r_lo.bend': 24 } }
+      }
+    }
+    const notes = (motion: MotionDoc) => project(fit, motion).notes.join(' ')
+    expect(notes({ ...pull, travel: 0.35 })).toContain('모형의 디딤 부위는 컷마다')
+    expect(notes(pull)).not.toContain('모형의 디딤 부위는 컷마다')
+  })
+
+  it('저장된 제자리 동작의 디딤 이동 알림도 숨기고, 사람형에는 그대로 보인다', () => {
+    const travelNote = '모형의 디딘 발은 컷마다 4.2칸 움직입니다'
+    const otherNote = '다른 모형 알림'
+    const model: ModelSource = {
+      motionId: 'crawl', version: 1, hash: 'motion',
+      mannequin: { assetId: 'seal', stageId: 'mannequin', version: 1, hash: 'fit' },
+      cutIds: [], cutNotes: {}, notes: [travelNote, otherNote]
+    }
+    expect(modelMotionNotes(model, body, 0)).toEqual([otherNote])
+    expect(modelMotionNotes(model, body, 4)).toHaveLength(2)
+    expect(modelMotionNotes(model, bodyPlanFor({ template: 'humanoid', templateVersion: 1 }), 0)).toEqual(model.notes)
   })
 })
 

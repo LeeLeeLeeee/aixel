@@ -224,6 +224,13 @@ export interface MotionSummary {
   direction?: { dir: Direction; of: string }
 }
 
+export interface MotionRebuildState {
+  going: boolean
+  at: string | null
+  stop: string | null
+  progress?: { startedAt: string; phase: string; stageId?: string; name?: string }
+}
+
 export interface MotionList {
   motions: MotionSummary[]
   hasCharacterTasks: boolean
@@ -247,7 +254,7 @@ export interface MotionList {
    */
   oldBase?: { names: string[]
     /** Not built on the new 기준 yet (the rest wait on their review and confirm). */
-    toBuild: string[]; rebuild?: { going: boolean; at: string | null; stop: string | null } }
+    toBuild: string[]; rebuild?: MotionRebuildState }
 }
 
 // ── M11d-2 동작 고르기 ─────────────────────────────────────
