@@ -287,9 +287,10 @@ test('R02 · 두발과 네발에서 부위 고르기, 표시 전환과 비교', 
   }
 })
 
-const DARK = '#14121a'
+const DARK = '#000000'
 const RED = '#c0602e'
 const LIGHT = '#f0c09a'
+const WHITE = '#ffffff'
 const W = 32
 const H = 24
 
@@ -322,14 +323,14 @@ function quadrupedRigJson(): RigFolderJson {
     rest: null,
     thickness: {},
     edits: [],
-    symbols: { '.': null, '1': DARK, '2': RED, '3': LIGHT },
+    symbols: { '.': null, '1': DARK, '2': RED, '3': LIGHT, '4': WHITE },
     base: 'base.png'
   } as unknown as RigFolderJson
 }
 
 const rows = (w: number, h: number, c: string): string[] => Array.from({ length: h }, () => c.repeat(w))
 const QUADRUPED_PARTS: Record<string, { at: [number, number]; rows: string[] }> = {
-  spine: { at: [6, 8], rows: rows(16, 5, '1') },
+  spine: { at: [6, 8], rows: Array.from({ length: 5 }, () => '1111111111444444') },
   head: { at: [22, 3], rows: rows(6, 6, '2') },
   tail_1: { at: [2, 8], rows: rows(4, 2, '1') },
   fl_l_up: { at: [18, 13], rows: rows(2, 4, '3') },
@@ -341,17 +342,18 @@ const QUADRUPED_PARTS: Record<string, { at: [number, number]; rows: string[] }> 
 async function legacyQuadruped(lib: Library, temp: string): Promise<AssetHandle> {
   const png = join(temp, 'base.png')
   const picture = blankImage(W, H)
-  const colors: Record<string, string> = { '1': DARK, '2': RED, '3': LIGHT }
+  const colors: Record<string, string> = { '1': DARK, '2': RED, '3': LIGHT, '4': WHITE }
+  const palette = Object.values(colors)
   for (const { at, rows: lines } of Object.values(QUADRUPED_PARTS)) {
     lines.forEach((line, y) => [...line].forEach((c, x) => { if (colors[c]) setPixel(picture, at[0] + x, at[1] + y, colors[c]) }))
   }
   await writeFile(png, encodePng(picture))
-  const { assetId } = await importPicture(lib, png, { name: '네발 시험', palette: [DARK, RED, LIGHT] })
+  const { assetId } = await importPicture(lib, png, { name: '네발 시험', palette })
   const meta = join(lib.root, 'assets', assetId, 'meta.json')
   await writeFile(meta, JSON.stringify({ ...JSON.parse(await readFile(meta, 'utf8')), partRig: 'quadruped' }))
   const asset = await openAsset(lib, assetId)
   const { layer } = await readRigFolder({ rig: quadrupedRigJson(), parts: QUADRUPED_PARTS }, { blobs: asset.blobs }, { layerId: 'rig', frameId: 'f1' })
-  const base = { schemaVersion: PIXEL_SCHEMA_VERSION, width: W, height: H, palette: [DARK, RED, LIGHT], frames: [{ id: 'f1', durationMs: 100 }], tags: [] }
+  const base = { schemaVersion: PIXEL_SCHEMA_VERSION, width: W, height: H, palette, frames: [{ id: 'f1', durationMs: 100 }], tags: [] }
   const picLayer = { id: 'body', name: '기준 그림', visible: true, kind: 'pixel', cels: { f1: { image: await asset.blobs.put(encodePng(picture), 'png'), x: 0, y: 0, z: 0 } } }
   const jointsLayer: RigPartLayer = { id: 'rig', name: '관절', kind: 'rig-part', visible: true, parts: [], shapes: [], frames: {}, skeleton: layer.skeleton }
   const joints = new StageStore<PixelDocument>(asset, '05-joints')
@@ -397,16 +399,28 @@ test('R02 · 옛 네발 리그의 뼈 선, 관절 이름과 부위 검사 이름
         const rig = (await joints.readDraft()).document.layers.find((l) => l.kind === 'rig-part')
         return rig?.skeleton?.bones.find((bone) => bone.id === id)?.pivot
       }
-      await expect(page.locator('.ed-joint-bones line')).toHaveCount(12)
+      await expect(page.locator('.ed-joint-stroke line')).toHaveCount(12)
       const background = page.locator('.ed-background')
       const floor = page.locator('.ed-ground')
-      const connection = page.locator('.ed-joint-bones line').first()
-      await background.selectOption('white')
-      await expect.soft(floor, '흰 배경의 바닥선').toHaveCSS('background-color', /rgba?\(0, 0, 0/)
-      await expect.soft(connection, '흰 배경의 관절 연결선').toHaveCSS('stroke', /rgba?\(0, 0, 0/)
-      await background.selectOption('checker')
+      await named('격자 켬').click()
+      const acrossSpine = async (column: number): Promise<number[]> => {
+        const [x, y] = at(column, 10)
+        const clip = { x: Math.floor(x), y: Math.floor(y) - 3, width: 1, height: 7 }
+        const { data } = decodePng(await page.screenshot({ clip, scale: 'css' }))
+        return Array.from(data.filter((_, i) => i % 4 === 0))
+      }
+      for (const paper of ['white', 'black', 'checker']) {
+        await background.selectOption(paper)
+        const darkArt = await acrossSpine(13)
+        const lightArt = await acrossSpine(18)
+        expect(darkArt[0]).toBe(0)
+        expect(lightArt[0]).toBe(255)
+        expect.soft(Math.max(...darkArt), `${paper} 배경 · 검은 그림 위 연결선`).toBeGreaterThan(150)
+        expect.soft(Math.min(...lightArt), `${paper} 배경 · 흰 그림 위 연결선`).toBeLessThan(110)
+        if (paper === 'white') await expect(floor).toHaveCSS('background-color', /rgba?\(0, 0, 0/)
+      }
       await expect(floor).toHaveCSS('background-color', /rgba?\(255, 255, 255/)
-      await expect(connection).toHaveCSS('stroke', /rgba?\(255, 255, 255/)
+      await named('격자 끔').click()
       await page.mouse.move(...at(19, 17))
       await expect(page.locator('.ed-joint-name')).toHaveText('왼 앞 무릎')
       await page.mouse.move(...at(8, 13))

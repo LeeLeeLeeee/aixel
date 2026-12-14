@@ -178,7 +178,7 @@ export function jointIndexAt(joints: readonly EditorRigJoint[], pointer: Point, 
 }
 
 /**
- * U5: the 관절 단계 skeleton under the joint dots: a faint bone line from each point to the pivot it hangs from, and the
+ * U5: the 관절 단계 skeleton under the joint dots: a bone line from each point to the pivot it hangs from, and the
  * joint's name (「왼 무릎」) by the point nearest the mouse. It takes no clicks: the joint tool drags through the canvas.
  */
 export function JointBones(props: { joints: EditorRigJoint[]; drag: { kind: EditorRigJoint['kind']; name: string; x: number; y: number } | null; focusedJointId?: string; width: number; height: number; zoom: number; flip: boolean }): React.JSX.Element {
@@ -225,7 +225,10 @@ export function JointBones(props: { joints: EditorRigJoint[]; drag: { kind: Edit
   const at = shown && (shown.kind !== 'pivot' || shown.name !== focusedJointId) ? px(shown) : null
   return (
     <div ref={ref} className="ed-joint-bones">
-      <svg width={props.width * zoom} height={props.height * zoom} aria-hidden="true">{lines}</svg>
+      <svg width={props.width * zoom} height={props.height * zoom} aria-hidden="true">
+        <g className="ed-joint-outline">{lines}</g>
+        <g className="ed-joint-stroke">{lines}</g>
+      </svg>
       {shown && at ? <span className="ed-joint-name" role="status" style={{ left: at.x + 10, top: at.y - 22 }}>{shown.label}</span> : null}
     </div>
   )
