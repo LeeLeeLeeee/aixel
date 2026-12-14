@@ -9,6 +9,10 @@ import { drawnCutWords, drawnCutsToSend } from '../../shared/motions'
 /** 4-2: a cut's chip as lines (바탕 상태, then each mark), so the narrow cut box under a thumbnail holds it. */
 export const chipLines = (cut: EditorDrawnCut): string[] => drawnCutWords(cut).split(' · ')
 
+export function hasChangedDrawnPose(cut: EditorDrawnCut | undefined): boolean {
+  return cut !== undefined && cut.state !== 'missing' && cut.poseChanged
+}
+
 /** The cuts a press puts in the send box, and the hand-edited ones it left out (cut numbers). */
 export interface DrawAsk {
   cuts: string[]
@@ -66,10 +70,9 @@ export function drawButtons(view: Pick<EditorView, 'frames' | 'frameId'>, drawn:
   }
 }
 
-/** The words under the two buttons: what turning a handle does, and the hand-edited cuts 남은 컷 leaves out. */
+/** The hand-edited cuts 남은 컷 leaves out. */
 export function drawButtonsNote(left: DrawButton): string {
-  const skipped = left.ask.skippedHand.length ? ` · 손질한 컷 ${numbers(left.ask.skippedHand)}은 빼고 담습니다` : ''
-  return `회전 손잡이를 끌면 자세 그림만 바뀌고 컷에 「자세가 바뀜」이 붙습니다. 다시 그리기는 보내기 창에서 「다시 요청」을 눌러야 AI에 갑니다${skipped}`
+  return left.ask.skippedHand.length ? `손질한 컷 ${numbers(left.ask.skippedHand)}은 빼고 담습니다` : ''
 }
 
 /**

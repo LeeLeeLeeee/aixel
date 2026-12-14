@@ -26,6 +26,7 @@ import { RigLayers } from './RigLayers'
 import { useTurnPreview } from './TurnPreview'
 import icon from '../assets/icon-64.png'
 import { Canvas, typesText, type CanvasPreview, type Look } from './Canvas'
+import { CANVAS_BACKGROUNDS, CANVAS_BACKGROUND_KEY, canvasBackground } from './canvasDisplay'
 import { CompareView, type CompareMode } from '../stage/Picture'
 import { OpacityControl } from '../common/OpacityControl'
 import { shortcutKey } from '../common/shortcutKey'
@@ -35,8 +36,8 @@ import { EditorRun, MotionEditorRun } from './EditorRun'
 import { compositeCells, colorShownAt, effectLayerCells, gridOf } from './paint'
 import { HistoryPanel, LayersPanel, OneXPreview, PalettePanel, type PaletteNote } from './Panels'
 import { useLayerOpacity } from './layerOpacity'
-import { drawButtons, drawnCanvas, MODEL_LAYER_ID, type DrawAsk, type DrawButton } from './drawnCuts'
-import { partRangeView, partsAt, partsAtWords, pointedOutline, strokeOwner } from './partRange'
+import { drawButtons, drawnCanvas, hasChangedDrawnPose, MODEL_LAYER_ID, type DrawAsk, type DrawButton } from './drawnCuts'
+import { partRangeView, partsAt, pointedOutline, strokeOwner } from './partRange'
 import { CursorPop, PalettePop, RegionBar, ToolPop, type RegionAction } from './QuickPanels'
 import { CheckPanel, checkWords, numbered, OthersRow, useEditorRecheck, useOtherCharacters, useTouchStage } from './StagePanels'
 import { wordJosa } from '../../shared/korean'
@@ -58,8 +59,8 @@ type Drawer = 'timeline' | 'preview' | 'history' | 'checks' | null
 const seenUnderlays = new Set<string>()
 
 /** Part tools, shown only for an asset that moves by parts; which ones depends on the stage. */
-const RIG_TOOLS: { id: RigTool; label: string; d: string; hint: string; stages: EditorRig['stage'][] }[] = [
-  { id: 'part', label: '부위 고르기', d: 'M4 3 L15 10 L10 11 L7.5 16 Z', hint: '부위 고르기 · 누른 칸을 보이는 부위를 고름', stages: ['joints', 'parts', 'directions', 'motion', 'other'] },
+const RIG_TOOLS: { id: RigTool; label: string; d: string; hint?: string; stages: EditorRig['stage'][] }[] = [
+  { id: 'part', label: '부위 고르기', d: 'M4 3 L15 10 L10 11 L7.5 16 Z', stages: ['joints', 'parts', 'directions', 'motion', 'other'] },
   { id: 'joint', label: '관절', d: 'M5 15 L10 10 L15 5 M10 10 m-2 0 a2 2 0 1 0 4 0 a2 2 0 1 0 -4 0', hint: '관절 · 관절 점 가까이를 눌러 새 자리로 끌어 놓음', stages: ['joints'] },
   { id: 'anchor', label: '붙는 점', d: 'M10 3 V17 M3 10 H17 M10 10 m-2.5 0 a2.5 2.5 0 1 0 5 0 a2.5 2.5 0 1 0 -5 0', hint: '붙는 점 · 누른 칸이 고른 부위가 부모에 붙는 자리가 됨, 도는 점을 나누지 않았으면 함께', stages: ['parts'] },
   { id: 'pivot', label: '도는 점', d: 'M4 4 H16 V16 H4 Z M10 7 V13 M7 10 H13', hint: '도는 점 · 누른 칸이 고른 부위가 도는 자리가 됨, 붙는 점과 같은 칸이면 나눠서', stages: ['parts'] },
@@ -178,12 +179,12 @@ export function Editor({
   const [highlightedUnderlay, setHighlightedUnderlay] = useState<{ layerId: string; frameId: string } | null>(null)
   const [activeId, setActiveId] = useState<string | null>(null)
   const [hoverPart, setHoverPart] = useState<string | null>(null)
-  /** W70b 부위 범위 보기: the cell under the pointer, for 「마우스 아래: 몸통」. */
   const [pointerCell, setPointerCell] = useState<Point | null>(null)
   const [focusPart, setFocusPart] = useState<string | null>(null)
   const [look, setLook] = useState<Look>('plain')
   const [flip, setFlip] = useState(false)
   const [grid, setGrid] = useState(true)
+  const [background, setBackground] = useState(() => canvasBackground(localStorage.getItem(CANVAS_BACKGROUND_KEY)))
   const [compare, setCompare] = useState(false)
   const [compareMode, setCompareMode] = useState<CompareMode>('wipe')
   const [compareOpacity, setCompareOpacity] = useState(50)
@@ -283,7 +284,7 @@ export function Editor({
     if (result.ok && !result.reasonFor) setReason('')
     return result
   })
-  const act = useCallback((action: EditorAction) => {
+  const act = useCallback((action: EditorAction, settled?: () => void) => {
     if (((action.type === 'selectFrame' || action.type === 'moveFrame') && action.frameId !== currentFrameId.current) ||
         action.type === 'addFrame' || action.type === 'duplicateFrame' || action.type === 'deleteFrame') closeEffects()
     const call = () => window.aixelEditor.editorAct(target, action)
@@ -292,7 +293,7 @@ export function Editor({
       setPendingLayerAdds((count) => count + 1)
       return send(call, () => setPendingLayerAdds((count) => count - 1))
     }
-    send(call)
+    send(call, settled)
   }, [send, target, closeEffects])
 
   useEffect(() => {
@@ -481,7 +482,9 @@ export function Editor({
   const fxLayer = dither ? layers.get(dither.layerId) ?? null : paintLayer
   const fxPart = dither ? rig?.parts.find((p) => p.id === dither.partId) ?? null : paintRig ? part : null
   const preview = dither || finishOpen ? fxPreview : null
-  const resultEdits = preview?.mode === 'result' ? preview.edits : null
+  const showEffectResult = preview?.mode === 'result'
+  const resultEdits = showEffectResult && preview.edits.length ? preview.edits : null
+  const hasEffectChanges = preview?.mode === 'lit' || !!resultEdits
   const shown = useMemo(() => {
     if (!view) return layers
     if (resultEdits && fxLayer) {
@@ -495,13 +498,19 @@ export function Editor({
   // The version comparison uses the work itself, so it leaves out both display-only layers.
   const activePoseCompare = compare ? null : poseCompare
   const poseShown = activePoseCompare === 'overlay'
-  const canvasShown = useMemo(() => view ? drawnCanvas(view, shown, { pose: poseShown, model: modelShown && !compare }) : null, [view, shown, poseShown, modelShown, compare])
   const poseLayer = view?.drawn ? layers.get(view.drawn.poseLayerId) : null
-  const poseWipeCells = activePoseCompare === 'wipe' && !played ? poseLayer?.cells : undefined
+  const drawnCut = view?.drawn?.cuts[view.frameId]
+  const drawnPosePreview = rig?.stage === 'motion' && drawnCut !== undefined && drawnCut.state !== 'missing'
+  const poseChanged = rig?.stage === 'motion' && hasChangedDrawnPose(drawnCut)
+  const poseChangeCells = poseChanged && !compare && !showEffectResult && !played && activePoseCompare !== 'wipe' ? poseLayer?.cells : undefined
+  const poseChangeOpacity = poseOpacity / 100
+  const poseBehind = poseShown && !poseChangeCells && !showEffectResult
+  const canvasShown = useMemo(() => view ? drawnCanvas(view, shown, { pose: poseBehind, model: modelShown && !compare }) : null, [view, shown, poseBehind, modelShown, compare])
+  const poseWipeCells = activePoseCompare === 'wipe' && !played && !showEffectResult ? poseLayer?.cells : undefined
   const canvasOpacity = useCallback((layer: Pick<EditorLayer, 'id' | 'kind'>): number => layer.id === MODEL_LAYER_ID ? modelOpacity
     : view?.drawn?.poseLayerId === layer.id ? poseOpacity : layerOpacity.of(layer), [view?.drawn?.poseLayerId, modelOpacity, poseOpacity, layerOpacity.of])
   /** A hidden rig layer hides its marks too: points and the part focus are drawn over the canvas, not in the layer. */
-  const rigHiddenWhy = rig && (canvasShown?.layers ?? layers).get(rig.layerId)?.visible === false
+  const rigHiddenWhy = rig && !(poseShown && poseChangeCells) && (canvasShown?.layers ?? layers).get(rig.layerId)?.visible === false
     ? view?.drawn ? '자세 그림의 점과 부위 표시를 보려면 「겹쳐 보기」를 켜 주세요' : '리그 레이어를 숨겨 그리지 않습니다' : null
   const hiddenWhy = rigActive ? rigHiddenWhy ?? (!rig?.parts.length ? '부위 단계에서 씁니다' : null) : null
   const hiddenHelp = hiddenWhy ?? (!rigActive ? '고른 레이어 위의 그림을 흐리게 봅니다' : null)
@@ -979,15 +988,14 @@ export function Editor({
     .filter((cut): cut is { cells: (string | null)[]; tint: string } => cut !== null)
   const rigTools = rig ? RIG_TOOLS.filter((t) => t.stages.includes(rig.stage)) : []
   const wash = showUnderlay || played || compare ? null : partRange?.wash ?? null
-  // W70b 부위 범위 보기: the parts under the pointer lead the line, so they are read before the tool's words.
-  const pointerOwner = pointedParts ? `마우스 아래: ${partsAtWords(pointedParts)} · ` : ''
-  const hint = pointerOwner + (addingLayer ? savingLayer : compare
+  const hint = addingLayer ? savingLayer : compare
     ? '전후 비교 중에는 그리지 않습니다'
     : finishOpen ? '외곽선 그리기 · 체크를 바꾸면 그림 위 미리 보기가 바로 바뀝니다. 그리기를 눌러야 그려집니다'
     : dither ? '두 색 섞기 · 조합이나 폭을 바꾸면 그림 위 미리 보기가 바로 바뀝니다. 섞기를 눌러야 칠해집니다'
+    : tool === 'part' ? partToolWhy ?? ''
     : `${TOOLS.find((t) => t.id === tool)?.hint ?? rigTools.find((t) => t.id === tool)?.hint ?? ''} · ${partToolWhy ?? (rig?.stage === 'parts' && rigActive && (tool === 'pencil' || tool === 'eraser')
       // W70b 20번: said before the first refused stroke.
-      ? '부위 단계에서는 다른 부위에 가려진 칸만 칠합니다' : POP_HINT)}`)
+      ? '부위 단계에서는 다른 부위에 가려진 칸만 칠합니다' : POP_HINT)}`
   // 앵커와 관절은 기준 자세의 칸 자리라 05·06 기준 그림에서만 그림과 맞습니다.
   const pointsFit = rig?.stage === 'joints' || rig?.stage === 'parts'
   const points = (() => {
@@ -1254,6 +1262,13 @@ export function Editor({
                 </div>
               ) : null}
             </div>
+            <select className="ed-toggle ed-background" aria-label="캔버스 배경" value={background} onChange={(e) => {
+              const next = canvasBackground(e.target.value)
+              setBackground(next)
+              localStorage.setItem(CANVAS_BACKGROUND_KEY, next)
+            }}>
+              {Object.entries(CANVAS_BACKGROUNDS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+            </select>
             <div className="ed-zoom">
               <button type="button" aria-label="작게 보기" disabled={zoom <= 1} onClick={() => setManualZoom(Math.max(1, zoom - 1))}>
                 −
@@ -1272,6 +1287,7 @@ export function Editor({
                 zoom={zoom}
                 flip={flip}
                 grid={grid}
+                background={background}
                 look={look}
                 fadeAbove={hiddenView && !rigActive ? activeId : null}
                 layerOpacity={canvasOpacity}
@@ -1281,13 +1297,14 @@ export function Editor({
                 wash={wash}
                 pulled={pulledShown}
                 outlines={showUnderlay || played || compare ? null : rangeOutlines}
-                pointerTag={pointedParts?.length && !played ? partsAtWords(pointedParts) : null}
+                pointerTag={played ? null : pointedParts?.[0]?.name}
                 partLine={showUnderlay || played ? null : partRange?.line}
                 points={points}
                 compare={compare}
                 compareOpacity={compareMode === 'overlay' ? compareOpacity : undefined}
                 poseWipeCells={poseWipeCells}
                 poseWipeModel={poseWipeCells && (look === 'plain' || showUnderlay) ? canvasShown?.layers.get(MODEL_LAYER_ID) : undefined}
+                poseChange={poseChangeCells ? { cells: poseChangeCells, opacity: poseChangeOpacity } : undefined}
                 underlayView={showUnderlay}
                 underlayOpacity={showUnderlay ? underlayOpacity : undefined}
                 underlayDiff={compare || showUnderlay || look !== 'plain' ? undefined : underlayDiff}
@@ -1310,7 +1327,11 @@ export function Editor({
                 overlay={played ? null : <>
                   {rig?.stage === 'joints' && points.length ? <JointBones joints={rig.joints} drag={jointDrag} focusedJointId={focusedJointId} width={view.width} height={view.height} zoom={zoom} flip={flip} /> : null}
                   {/* W70b 37번: the handles show with the part tools only, so a stroke of the pencil is never under them. */}
-                  {rig && (rig.stage === 'parts' || rig.stage === 'motion') && rigActive && part && rigTools.some((t) => t.id === tool) ? <RigHandles rig={rig} part={part} joined={joined(part)} bone={boneId} frameId={view.frameId} width={view.width} height={view.height} zoom={zoom} flip={flip} act={act} onNote={(text) => setNote({ text, refused: false })} /> : null}
+                  {rig && (rig.stage === 'parts' || rig.stage === 'motion') && rigActive && part && rigTools.some((t) => t.id === tool) ? <RigHandles
+                    key={drawnPosePreview ? `${view.frameId}/${part.id}/${boneId ?? ''}` : undefined}
+                    rig={rig} part={part} joined={joined(part)} bone={boneId} frameId={view.frameId} width={view.width} height={view.height}
+                    zoom={zoom} flip={flip} act={act} drawnTurnOpacity={drawnPosePreview ? poseChangeOpacity : undefined}
+                    onNote={(text) => setNote({ text, refused: false })} /> : null}
                   {selection && !draggingArea && !selecting && !finishOpen && !dither ? <RegionBar sel={selection} zoom={zoom} flip={flip} width={view.width} height={view.height} cells={composite} actions={regionActions} /> : null}
                   {rig && rigLayers ? <RigLayers parts={rig.parts} width={view.width} height={view.height} zoom={zoom} flip={flip} selected={part?.id ?? null}
                     blocked={draggingArea || selecting || !!pop || finishOpen || shortcutsOpen}
@@ -1336,8 +1357,8 @@ export function Editor({
               </span>
             ) : null}
             {fxPanel ? (
-              <span className={preview ? 'ed-fx-tag ed-fx-tag-on' : 'ed-fx-tag'} role="status">
-                {preview ? '미리 보기 · 아직 그리지 않았습니다' : '미리 보기 · 바뀔 칸 없음'}
+              <span className={hasEffectChanges ? 'ed-fx-tag ed-fx-tag-on' : 'ed-fx-tag'} role="status">
+                {hasEffectChanges ? '미리 보기 · 아직 그리지 않았습니다' : '미리 보기 · 바뀔 칸 없음'}
               </span>
             ) : tool === 'swap' && !compare ? (
               <span className="ed-swap-chip" role="status">
@@ -1430,7 +1451,7 @@ export function Editor({
             </div>
           </div>
           <div className="ed-status">
-            <span className="ed-hint">{hint}</span>
+            <span className="ed-hint" title={hint || undefined}>{hint}</span>
             <span className={note?.refused ? 'ed-msg ed-msg-refused' : 'ed-msg'} title={note?.text}>
               {note ? (note.refused ? `거절함 · ${note.text}` : note.text) : ''}
             </span>
@@ -1508,7 +1529,7 @@ export function Editor({
                 <button type="button" className="ed-btn-sm" aria-pressed={modelShown} disabled={view.drawn.modelWhy !== null} title={view.drawn.modelWhy ?? undefined} onClick={() => setModelShown(!modelShown)}>모형 보기</button>
               </div>
               <OpacityControl label="모형" value={modelOpacity} onChange={setModelOpacity} visible={modelShown && view.drawn.model !== null} />
-              <p className="dim-text ed-layer-why">{compare ? '전후 비교 중에는 확정한 판과 지금 작업본을 견줍니다' : view.drawn.modelWhy ?? view.drawn.model?.note ?? '겹쳐 보기에서는 그린 컷 아래에 자세 그림을 놓습니다. 자세 도구를 고르면 겹쳐 보기가 켜집니다'}</p>
+              <p className="dim-text ed-layer-why">{compare ? '전후 비교 중에는 확정한 판과 지금 작업본을 견줍니다' : view.drawn.modelWhy ?? view.drawn.model?.note}</p>
             </section>
           ) : null}
           <LayersPanel
@@ -1557,7 +1578,7 @@ export function Editor({
               orderChanged={view.frames.find((frame) => frame.id === view.frameId)?.rigOrderChanged ?? false}
               act={act}
               onNote={(text) => setNote({ text, refused: false })}
-              draw={view.drawn && rig.stage === 'motion' ? { ...drawButtons(view, view.drawn, rig, rebuilding), onDraw: askDraw } : null}
+              draw={view.drawn && rig.stage === 'motion' ? { ...drawButtons(view, view.drawn, rig, rebuilding), poseChanged, onDraw: askDraw } : null}
             />
           ) : null}
           </>)}

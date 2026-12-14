@@ -171,7 +171,7 @@ test('editor draws, undoes, refuses a clashing edit and shows outside edits', as
     await expect(tools).toBeHidden()
     const outlineDialog = page.getByRole('dialog', { name: '외곽선 그리기' })
     const edgeWarning = outlineDialog.getByText(/투명 여백 검사에 걸릴 수 있습니다/)
-    if (!process.env.AIXEL_E2E_PICTURE) await expect(edgeWarning).toHaveText('그림판 끝줄에 3칸을 채웁니다. 투명 여백 검사에 걸릴 수 있습니다.')
+    if (!process.env.AIXEL_E2E_PICTURE) await expect(edgeWarning).toHaveText('캔버스 끝줄에 3픽셀을 채웁니다. 투명 여백 검사에 걸릴 수 있습니다.')
     await outlineDialog.getByRole('button', { name: '결과 그대로' }).click()
     if (!process.env.AIXEL_E2E_PICTURE) await expect(edgeWarning).toBeVisible()
     await outlineDialog.getByRole('button', { name: '바뀔 칸만 밝게' }).click()

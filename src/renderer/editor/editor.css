@@ -220,6 +220,11 @@
 .ed-viewbar .ed-toggle {
   padding: 0 5px;
 }
+.ed-viewbar .ed-background {
+  width: 88px;
+  background: #171717;
+  color: #e5e5e5;
+}
 .ed-view-more {
   position: relative;
 }
@@ -286,12 +291,19 @@
   display: flex;
 }
 .ed-art {
+  --ed-paper: repeating-conic-gradient(#161616 0% 25%, #0e0e0e 0% 50%) 0 0 / 32px 32px;
+  --ed-guide-line: rgba(255, 255, 255, 0.55);
   position: relative;
   flex: none;
   margin: auto;
-  background: repeating-conic-gradient(#161616 0% 25%, #0e0e0e 0% 50%) 0 0 / 32px 32px;
+  background: var(--ed-paper);
   touch-action: none;
 }
+.ed-art[data-background='white'] {
+  --ed-paper: #fff;
+  --ed-guide-line: rgba(0, 0, 0, 0.6);
+}
+.ed-art[data-background='black'] { --ed-paper: #000; }
 .ed-layer {
   position: absolute;
   left: 0;
@@ -299,6 +311,17 @@
   display: block;
 }
 .ed-art > div.ed-layer { inset: 0; }
+.ed-art canvas.ed-layer, .ed-rig-turn-clip .ed-rig-turn-ghost { filter: var(--ed-picture-filter); }
+.ed-pose-change { image-rendering: pixelated; pointer-events: none; }
+.ed-grid {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  /* Start the lines at the first pixel boundary, leaving the outer edges clear. */
+  padding: 2px 0 0 2px;
+  background-origin: border-box;
+  background-clip: content-box;
+}
 .ed-compare-controls {
   position: absolute;
   left: 8px;
@@ -325,7 +348,7 @@
   left: 0;
   top: 0;
   overflow: hidden;
-  background: repeating-conic-gradient(#161616 0% 25%, #0e0e0e 0% 50%) 0 0 / 32px 32px;
+  background: var(--ed-paper);
 }
 .ed-line {
   position: absolute;
@@ -440,9 +463,11 @@
   cursor: default;
 }
 .ed-hint {
-  flex: none;
+  min-width: 0;
   color: #a3a3a3;
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .ed-msg {
   min-width: 0;
@@ -839,7 +864,7 @@
   position: absolute;
   left: 0;
   height: 1px;
-  background: rgba(255, 255, 255, 0.55);
+  background: var(--ed-guide-line);
   pointer-events: none;
 }
 .ed-ground-tag {
@@ -1544,6 +1569,7 @@
   padding: 0;
   min-width: 0;
 }
+.ed-pose-next { display: flex; align-items: center; justify-content: space-between; gap: 8px; height: 36px; }
 
 /* The rig interaction layers are confined to the picture, not the surrounding panels. */
 .ed-rig-layers { position: absolute; inset: 0; z-index: 8; overflow: hidden; touch-action: none; background: transparent; transition: background 180ms; }
@@ -1561,6 +1587,7 @@
 .ed-rig-turn-line { position: absolute; height: 1px; background: #fff; transform-origin: 0 0; }
 .ed-rig-turn-label { position: absolute; padding: 2px 4px; background: #171717; color: #fff; font-size: 11px; white-space: nowrap; }
 .ed-rig-turn-ghost { position: absolute; left: 0; top: 0; image-rendering: pixelated; opacity: .75; }
+.ed-rig-turn-clip { position: absolute; inset: 0; overflow: clip; }
 /* M13a: the palette and tool windows by the mouse, and the selected area's action row. */
 .ed-pop-shade {
   position: fixed;
@@ -2050,10 +2077,33 @@
   border-radius: 2px;
   vertical-align: -1px;
 }
-/* W70b 부위 범위 보기: the parts under the pointer, beside it. */
-.ed-pointer-tag {
+.ed-hover-layer {
   position: absolute;
+  inset: 0;
   z-index: 21;
+  overflow: clip;
+  pointer-events: none;
+}
+.ed-hover-badge {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  overflow: clip;
+}
+.ed-source-chip {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  border: 1px solid #fff;
+  outline: 1px solid #000;
+  outline-offset: -2px;
+}
+.ed-pointer-tag {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  line-height: 16px;
   padding: 2px 6px;
   border-radius: 4px;
   background: rgba(0, 0, 0, 0.85);
@@ -2061,7 +2111,6 @@
   font-size: 12px;
   font-weight: 600;
   white-space: nowrap;
-  pointer-events: none;
 }
 /* W70b 붙는 점 하나로: 도는 점 나누기 / 합치기 under the chosen part's points. */
 .ed-rig-points {

@@ -48,12 +48,6 @@ export function partsAt(rig: Pick<EditorRig, 'parts' | 'owners'>, index: number)
   return there
 }
 
-/** 「몸통 · 그 아래 왼 위팔(가려짐)」: every part on the cell, front first. */
-export function partsAtWords(parts: readonly Pick<EditorRigPart, 'name'>[]): string {
-  if (!parts.length) return '부위 없음'
-  return [parts[0].name, ...parts.slice(1).map((p, i) => `${i === 0 ? '그 아래 ' : ''}${p.name}(가려짐)`)].join(' · ')
-}
-
 /** The part a 부위 고르기 press picks: the front part, or the next one down when the chosen part is on that cell. */
 export function nextPartAt(stack: readonly EditorRigPart[], chosen: string | null): EditorRigPart | null {
   if (!stack.length) return null

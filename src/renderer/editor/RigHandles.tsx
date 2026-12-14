@@ -1,6 +1,6 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import type { EditorAction, EditorRig, EditorRigJoint, EditorRigPart } from '../../shared/editor'
-import { canvasPoint } from './Canvas'
+import { canvasPoint, POSE_CHANGE_TINT, tintedCanvas } from './Canvas'
 import { cellsCanvas } from './paint'
 import './rigMarks.css'
 
@@ -17,18 +17,21 @@ interface Props {
   zoom: number
   flip: boolean
   reference?: boolean
+  drawnTurnOpacity?: number
   /** W70b 붙는 점 하나로: the pivot shares the anchor's cell and was not split, so one 붙는 점 handle moves both. */
   joined: boolean
-  act: (action: EditorAction) => void
+  act: (action: EditorAction, settled?: () => void) => void
   onNote: (text: string) => void
 }
 
 /** Point and turn handles sit above the ordinary canvas hit area. */
 export function RigHandles(props: Props): React.JSX.Element {
-  const { rig, part, zoom, flip } = props
+  const { rig, part, zoom, flip, drawnTurnOpacity } = props
+  const previewDrawnTurn = drawnTurnOpacity !== undefined
   const ref = useRef<HTMLDivElement>(null)
   const ghost = useRef<HTMLCanvasElement>(null)
   const drag = useRef<Drag | null>(null)
+  const savingTurn = useRef(false)
   const [preview, setPreview] = useState<Drag | null>(null)
   const width = props.width * zoom, height = props.height * zoom
   const pixel = (p: Point): Point => ({ x: (flip ? props.width - 1 - p.x : p.x) * zoom + zoom / 2, y: p.y * zoom + zoom / 2 })
@@ -38,15 +41,17 @@ export function RigHandles(props: Props): React.JSX.Element {
   const turnWhy = !bone ? '이 부위를 돌릴 관절이 없습니다' : chosen?.disabledWhy ?? rig.rebuildWhy
   const startAngle = bone ? rig.pose?.rot[bone] ?? 0 : 0
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const ctx = ghost.current?.getContext('2d')
     if (!ctx) return
     ctx.clearRect(0, 0, props.width, props.height)
     ctx.save()
     if (flip) { ctx.translate(props.width, 0); ctx.scale(-1, 1) }
-    ctx.drawImage(cellsCanvas(props.width, props.height, part.cells), 0, 0)
+    const image = previewDrawnTurn ? tintedCanvas(props.width, props.height, part.cells, POSE_CHANGE_TINT)
+      : cellsCanvas(props.width, props.height, part.cells)
+    ctx.drawImage(image, 0, 0)
     ctx.restore()
-  }, [props.width, props.height, part.cells, flip, preview?.kind])
+  }, [props.width, props.height, part.cells, flip, preview?.kind, previewDrawnTurn])
 
   const cellAt = (e: React.PointerEvent, offset: Point): Point => {
     const rect = ref.current!.getBoundingClientRect()
@@ -62,6 +67,7 @@ export function RigHandles(props: Props): React.JSX.Element {
     return Math.atan2(e.clientY - rect.top - pivot.y, e.clientX - rect.left - pivot.x) * 180 / Math.PI
   }
   const downPoint = (e: React.PointerEvent<HTMLButtonElement>, kind: 'anchor' | 'pivot'): void => {
+    if (savingTurn.current) return
     e.preventDefault()
     e.currentTarget.setPointerCapture(e.pointerId)
     const rect = ref.current!.getBoundingClientRect()
@@ -71,7 +77,7 @@ export function RigHandles(props: Props): React.JSX.Element {
     setPreview(drag.current)
   }
   const downTurn = (e: React.PointerEvent<HTMLButtonElement>): void => {
-    if (turnWhy) return
+    if (turnWhy || savingTurn.current) return
     e.preventDefault()
     e.currentTarget.setPointerCapture(e.pointerId)
     drag.current = { kind: 'turn', start: angleAt(e), before: startAngle, current: startAngle }
@@ -96,16 +102,29 @@ export function RigHandles(props: Props): React.JSX.Element {
   const up = (): void => {
     const now = drag.current
     drag.current = null
-    setPreview(null)
     if (!now) return
     if (now.kind !== 'turn') {
+      setPreview(null)
       if (now.before.x !== now.current.x || now.before.y !== now.current.y) props.act({ type: 'rigPoint', partId: part.id, which: props.joined ? 'both' : now.kind, before: now.before, after: now.current })
       return
     }
-    if (!bone || now.current === now.before) return
+    if (!bone || now.current === now.before) {
+      setPreview(null)
+      return
+    }
     const rot = { ...(rig.pose?.rot ?? {}), [bone]: now.current }
     if (rot[bone] === 0) delete rot[bone]
-    props.act({ type: 'rigPose', frameId: props.frameId, rot })
+    const action = { type: 'rigPose', frameId: props.frameId, rot } as const
+    if (!previewDrawnTurn) {
+      setPreview(null)
+      props.act(action)
+      return
+    }
+    savingTurn.current = true
+    props.act(action, () => {
+      savingTurn.current = false
+      setPreview(null)
+    })
   }
   const pointButton = (kind: 'anchor' | 'pivot', offset: number): React.JSX.Element => {
     const value = preview?.kind === kind ? preview.current : part[kind]
@@ -121,10 +140,12 @@ export function RigHandles(props: Props): React.JSX.Element {
   const turnX = Math.max(10, Math.min(width - 10, pivot.x + Math.max(25, zoom * 2)))
   const turnY = Math.max(10, Math.min(height - 10, pivot.y - Math.max(25, zoom * 2)))
   const degrees = preview?.kind === 'turn' ? preview.current - preview.before : 0
+  const turnGhost = preview?.kind === 'turn' ? <canvas ref={ghost} aria-hidden="true" width={props.width} height={props.height}
+    className="ed-rig-turn-ghost" style={{ width, height, opacity: drawnTurnOpacity, transformOrigin: `${pivot.x}px ${pivot.y}px`, transform: `rotate(${flip ? degrees : -degrees}deg)` }} /> : null
   return <div ref={ref} className="ed-rig-handles" aria-label="부위 손잡이">
     {props.joined ? pointButton('anchor', 0) : <>{pointButton('anchor', -7)}{pointButton('pivot', 7)}</>}
     {!props.reference && rig.stage === 'motion' && part.placed ? <>
-      {preview?.kind === 'turn' ? <canvas ref={ghost} width={props.width} height={props.height} className="ed-rig-turn-ghost" style={{ width, height, transformOrigin: `${pivot.x}px ${pivot.y}px`, transform: `rotate(${flip ? degrees : -degrees}deg)` }} /> : null}
+      {previewDrawnTurn && turnGhost ? <div className="ed-rig-turn-clip">{turnGhost}</div> : turnGhost}
       <span className="ed-rig-turn-line" style={{ left: pivot.x, top: pivot.y, width: Math.hypot(turnX - pivot.x, turnY - pivot.y), transform: `rotate(${Math.atan2(turnY - pivot.y, turnX - pivot.x)}rad)` }} />
       <button type="button" className="ed-rig-handle ed-rig-handle-turn" aria-label={`${part.name} ${bone ?? ''} 회전 손잡이`} title={turnWhy ?? '도는 점을 중심으로 끌어 돌리기 · Shift는 15°'} disabled={turnWhy !== null} style={{ left: turnX, top: turnY }}
         onPointerDown={downTurn} onPointerMove={move} onPointerUp={up} onPointerCancel={() => { drag.current = null; setPreview(null) }}>↻</button>
@@ -157,7 +178,7 @@ export function jointIndexAt(joints: readonly EditorRigJoint[], pointer: Point, 
 }
 
 /**
- * U5: the 관절 단계 skeleton under the joint dots: a faint bone line from each point to the pivot it hangs from, and the
+ * U5: the 관절 단계 skeleton under the joint dots: a bone line from each point to the pivot it hangs from, and the
  * joint's name (「왼 무릎」) by the point nearest the mouse. It takes no clicks: the joint tool drags through the canvas.
  */
 export function JointBones(props: { joints: EditorRigJoint[]; drag: { kind: EditorRigJoint['kind']; name: string; x: number; y: number } | null; focusedJointId?: string; width: number; height: number; zoom: number; flip: boolean }): React.JSX.Element {
@@ -204,7 +225,10 @@ export function JointBones(props: { joints: EditorRigJoint[]; drag: { kind: Edit
   const at = shown && (shown.kind !== 'pivot' || shown.name !== focusedJointId) ? px(shown) : null
   return (
     <div ref={ref} className="ed-joint-bones">
-      <svg width={props.width * zoom} height={props.height * zoom} aria-hidden="true">{lines}</svg>
+      <svg width={props.width * zoom} height={props.height * zoom} aria-hidden="true">
+        <g className="ed-joint-outline">{lines}</g>
+        <g className="ed-joint-stroke">{lines}</g>
+      </svg>
       {shown && at ? <span className="ed-joint-name" role="status" style={{ left: at.x + 10, top: at.y - 22 }}>{shown.label}</span> : null}
     </div>
   )

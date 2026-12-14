@@ -14,10 +14,9 @@ export type EffectPreview =
 /** The cells an effect changes, as the canvas preview draws them in the chosen mode. */
 export function previewOf(edits: readonly CellEdit[], mode: PreviewMode): EffectPreview | null {
   const changed = edits.filter((c) => c.before !== c.after)
+  if (mode === 'result') return { mode, edits: changed }
   if (!changed.length) return null
-  return mode === 'lit'
-    ? { mode, overlay: { cells: changed.map((c) => ({ x: c.x, y: c.y, color: PREVIEW_LIT })) } }
-    : { mode, edits: changed }
+  return { mode, overlay: { cells: changed.map((c) => ({ x: c.x, y: c.y, color: PREVIEW_LIT })) } }
 }
 
 /** Buttons that pick one of a few values, in a group named by its label. */
@@ -127,7 +126,7 @@ export function FinishPanel({ grid, options, paint, onPaint, target, onWhole, on
   const count = edits.filter((c) => c.before !== c.after).length
   const edgeCount = edits.filter(({ x, y, before, after }) => before === null && after !== null &&
     (x === 0 || y === 0 || x === grid.width - 1 || y === grid.height - 1)).length
-  const warning = edgeCount ? `그림판 끝줄에 ${edgeCount}칸을 채웁니다. 투명 여백 검사에 걸릴 수 있습니다.` : undefined
+  const warning = edgeCount ? `캔버스 끝줄에 ${edgeCount}픽셀을 채웁니다. 투명 여백 검사에 걸릴 수 있습니다.` : undefined
   useEffect(() => onPreview(previewOf(edits, mode)), [edits, mode, onPreview])
   useEffect(() => () => onPreview(null), [onPreview])
 

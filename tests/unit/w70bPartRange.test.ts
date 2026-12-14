@@ -2,7 +2,7 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
 import { guideColor } from '../../src/shared/mannequinModel'
-import { nextPartAt, partColor, partRangeView, partsAt, partsAtWords, pointedOutline, strokeOwner, type PartRangeInput } from '../../src/renderer/editor/partRange'
+import { nextPartAt, partColor, partRangeView, partsAt, pointedOutline, strokeOwner, type PartRangeInput } from '../../src/renderer/editor/partRange'
 import { hiddenFill, RigPanel } from '../../src/renderer/editor/RigPanel'
 import type { EditorRig, EditorRigPart } from '../../src/shared/editor'
 
@@ -84,8 +84,6 @@ describe('W70b 부위 범위 보기: the parts under the pointer', () => {
   it('lists every part on a cell front first, and picks the next one down on a second press', () => {
     const stack = partsAt(rig('parts'), 1)
     expect(stack.map((p) => p.id)).toEqual(['body', 'arm'])
-    expect(partsAtWords(stack)).toBe('몸통 · 그 아래 팔(가려짐)')
-    expect(partsAtWords([])).toBe('부위 없음')
     expect(nextPartAt(stack, null)?.id).toBe('body')
     expect(nextPartAt(stack, 'body')?.id).toBe('arm')
     expect(nextPartAt(stack, 'arm')?.id).toBe('body')

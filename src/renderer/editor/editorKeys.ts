@@ -129,7 +129,7 @@ const bindings: KeyBinding[] = [
 ]
 
 const viewGestures: ShortcutRow[] = [
-  { key: PAN_KEY, help: { group: '보기', label: '누른 채 끌어 그림판 옮기기' } },
+  { key: PAN_KEY, help: { group: '보기', label: '누른 채 끌어 캔버스 옮기기' } },
   { key: RIG_LAYERS_KEY, needs: 'rigLayers', help: { group: '보기', label: '누른 채 끌어 부위 레이어 펼쳐 보기' } }
 ]
 

@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { Point, Rect } from '../../core/methods/pixel/tools'
 import type { ColorSource } from '../../core/methods/pixel/tools'
 import type { EditorLayer, EditorView } from '../../shared/editor'
+import { gridColors, hoverBadgePlacement, type CanvasBackground } from './canvasDisplay'
 import { PAN_KEY } from './editorKeys'
 import { cellsCanvas, colorShownAt, compositeCells, drawComposite } from './paint'
 
@@ -15,12 +16,14 @@ interface Props {
   zoom: number
   flip: boolean
   grid: boolean
+  background: CanvasBackground
   look: Look
   fadeAbove: string | null
   compare: boolean
   compareOpacity?: number
   poseWipeCells?: EditorLayer['cells']
   poseWipeModel?: EditorLayer
+  poseChange?: { cells: EditorLayer['cells']; opacity: number }
   underlayView: boolean
   underlayOpacity?: number
   underlayDiff?: number[]
@@ -38,7 +41,7 @@ interface Props {
   pulled?: { cells: (string | null)[]; own: (string | null)[]; alpha: number } | null
   /** W70b: lines round cell groups (the chosen part solid, its hidden cells dashed, the part under the pointer white). */
   outlines?: { cells: number[]; color: string; dashed: boolean }[] | null
-  /** W70b: the parts on the cell under the pointer, front first, shown beside the pointer. */
+  /** The visible part on the cell under the pointer. */
   pointerTag?: string | null
   /** M5 rig: dots on cells (anchors, joints); a strong one is orange and labelled. */
   points?: { x: number; y: number; label: string | null; strong: boolean }[]
@@ -72,9 +75,10 @@ interface Props {
 }
 
 const tintedCanvases = new WeakMap<(string | null)[], Map<string, HTMLCanvasElement>>()
+export const POSE_CHANGE_TINT = '#64dfff'
 
-/** W70b 30번: a cut washed with one colour (앞 컷 red, 뒤 컷 blue, as Aseprite's onion skin), so the two are told apart. */
-function tintedCanvas(width: number, height: number, cells: (string | null)[], tint: string): HTMLCanvasElement {
+/** Wash with one colour while preserving the cut's transparent pixels. */
+export function tintedCanvas(width: number, height: number, cells: (string | null)[], tint: string): HTMLCanvasElement {
   const byTint = tintedCanvases.get(cells) ?? new Map<string, HTMLCanvasElement>()
   tintedCanvases.set(cells, byTint)
   const cached = byTint.get(tint)
@@ -146,11 +150,13 @@ export function canvasPoint(event: { clientX: number; clientY: number }, hit: El
 
 /** The zoomed canvas: layers, grid, selection, before/after slider and the cursor cell chip. */
 export function Canvas(props: Props): React.JSX.Element {
-  const { view, layers, zoom, flip } = props
+  const { view, layers, zoom, flip, background } = props
   const scrollRef = useRef<HTMLDivElement>(null)
   const artRef = useRef<HTMLCanvasElement>(null)
   const beforeRef = useRef<HTMLCanvasElement>(null)
+  const poseChangeRef = useRef<HTMLCanvasElement>(null)
   const [cursor, setCursor] = useState<Point | null>(null)
+  const [badge, setBadge] = useState<ReturnType<typeof hoverBadgePlacement>>(null)
   const [pos, setPos] = useState(50)
   const [posePos, setPosePos] = useState(50)
   const [space, setSpace] = useState(false)
@@ -158,6 +164,14 @@ export function Canvas(props: Props): React.JSX.Element {
   const width = view.width * zoom
   const height = view.height * zoom
   const beforeCells = props.poseWipeCells ?? (props.compare ? view.compare?.cells : undefined)
+  const poseChangeCells = props.poseChange?.cells
+
+  useLayoutEffect(() => {
+    const ctx = poseChangeRef.current?.getContext('2d')
+    if (!ctx || !poseChangeCells) return
+    ctx.clearRect(0, 0, view.width, view.height)
+    ctx.drawImage(tintedCanvas(view.width, view.height, poseChangeCells, POSE_CHANGE_TINT), 0, 0)
+  }, [view.width, view.height, poseChangeCells])
 
   useEffect(() => {
     const canvas = artRef.current
@@ -217,11 +231,6 @@ export function Canvas(props: Props): React.JSX.Element {
         ctx.fillRect(c.x * zoom, c.y * zoom, zoom, zoom)
       }
     }
-    if (props.grid && zoom >= 4) {
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.07)'
-      for (let x = 1; x < view.width; x++) ctx.fillRect(x * zoom, 0, 1, height)
-      for (let y = 1; y < view.height; y++) ctx.fillRect(0, y * zoom, width, 1)
-    }
     for (const i of props.underlayDiff ?? []) {
       const x = i % view.width * zoom
       const y = Math.floor(i / view.width) * zoom
@@ -235,7 +244,7 @@ export function Canvas(props: Props): React.JSX.Element {
       ctx.strokeStyle = '#73f1ff'
       ctx.strokeRect(x + 1.5, y + 1.5, zoom - 3, zoom - 3)
     }
-  }, [view, layers, zoom, width, height, props.grid, props.fadeAbove, props.onion?.[0]?.cells, props.onion?.[0]?.tint, props.onion?.[1]?.cells, props.onion?.[1]?.tint, props.onionOpacity, props.focus,
+  }, [view, layers, zoom, width, height, props.fadeAbove, props.onion?.[0]?.cells, props.onion?.[0]?.tint, props.onion?.[1]?.cells, props.onion?.[1]?.tint, props.onionOpacity, props.focus,
     props.compare, props.look, props.underlayView, props.underlayOpacity, props.underlayDiff, props.preview, props.playCells,
     props.layerOpacity, props.strokeOnTop, props.wash, props.pulled, props.outlines, props.focusOpacity])
 
@@ -327,6 +336,17 @@ export function Canvas(props: Props): React.JSX.Element {
     setCursor(cell)
     props.onHover?.(cell)
     if (movePan(e)) return
+    const box = scrollRef.current
+    if (box) {
+      const rect = box.getBoundingClientRect()
+      const offsetX = rect.left - e.clientX + pointer.x
+      const offsetY = rect.top - e.clientY + pointer.y
+      const x = Math.max(0, offsetX)
+      const y = Math.max(0, offsetY)
+      setBadge(hoverBadgePlacement(pointer, {
+        x, y, width: Math.min(width, offsetX + box.clientWidth) - x, height: Math.min(height, offsetY + box.clientHeight) - y
+      }, width))
+    }
     if (e.buttons & 1) props.onCell('move', cell, pointer)
   }
   const onUp = (e: React.PointerEvent): void => {
@@ -347,32 +367,44 @@ export function Canvas(props: Props): React.JSX.Element {
     })
     : null
   const transform = flip ? 'scaleX(-1)' : 'none'
-  const filter = FILTERS[props.look]
+  const filter = props.look === 'shape' && background === 'white' ? 'brightness(0)' : FILTERS[props.look]
   const sel = props.selection
   const lineLeft = Math.round(width * (props.poseWipeCells ? posePos : pos) / 100)
   const comparing = props.compare && !!view.compare
   const overlaid = comparing && props.compareOpacity !== undefined
+  const pictureMask = {
+    clipPath: beforeCells && !overlaid ? `inset(0 0 0 ${lineLeft}px)` : undefined,
+    opacity: overlaid ? props.compareOpacity! / 100 : undefined
+  }
+  const [primary, secondary] = gridColors(background)
+  const gridStops = `${primary} 1px, ${secondary} 1px 2px, transparent 2px`
 
   return (
     <div className="ed-stage" style={props.inset ? { bottom: props.inset } : undefined}>
       <div
         ref={scrollRef}
         className="ed-scroll"
+        onScroll={() => setBadge(null)}
         onWheel={(e) => {
           if (!e.ctrlKey && !e.metaKey) return
           props.onWheelZoom(e.deltaY < 0 ? 1 : -1)
         }}
       >
-        <div className="ed-art" style={{ width, height, cursor: space ? 'grab' : 'crosshair' }}>
+        <div className="ed-art" data-background={background}
+          style={{ width, height, cursor: space ? 'grab' : 'crosshair', '--ed-picture-filter': filter } as React.CSSProperties}>
           {beforeCells ? <div className="ed-before" style={{ width: overlaid ? width : lineLeft, height }}>
-            <canvas ref={beforeRef} width={width} height={height} className="ed-layer" style={{ transform, filter }} />
+            <canvas ref={beforeRef} width={width} height={height} className="ed-layer" style={{ transform }} />
           </div> : null}
-          <div className="ed-layer" style={{
-            clipPath: beforeCells && !overlaid ? `inset(0 0 0 ${lineLeft}px)` : undefined,
-            opacity: overlaid ? props.compareOpacity! / 100 : undefined
-          }}>
-            <canvas ref={artRef} width={width} height={height} className="ed-layer" style={{ transform, filter }} />
+          <div className="ed-layer" style={pictureMask}>
+            <canvas ref={artRef} width={width} height={height} className="ed-layer" style={{ transform }} />
           </div>
+          {props.poseChange ? <canvas ref={poseChangeRef} aria-hidden="true" width={view.width} height={view.height}
+            className="ed-layer ed-pose-change" style={{ width, height, transform, opacity: props.poseChange.opacity }} /> : null}
+          {props.grid && zoom >= 4 && !props.playCells ? <div aria-hidden="true" className="ed-grid" style={{
+            ...pictureMask,
+            backgroundImage: `linear-gradient(to right, ${gridStops}), linear-gradient(to bottom, ${gridStops})`,
+            backgroundSize: `${zoom}px ${zoom}px`
+          }} /> : null}
           {sel ? (
             <div
               aria-hidden="true"
@@ -473,17 +505,17 @@ export function Canvas(props: Props): React.JSX.Element {
             </>
           ) : null}
           {!props.compare ? props.overlay : null}
-          {inside && props.paintSource && !props.compare ? (() => {
-            const color = props.paintSource(inside.x, inside.y)
-            return <span aria-label={`밑바탕 색 ${color ?? '투명'}`} style={{ position: 'absolute', pointerEvents: 'none', left: (flip ? view.width - 1 - inside.x : inside.x) * zoom + zoom + 3, top: inside.y * zoom, width: 14, height: 14, background: color ?? 'transparent', border: '1px solid white', boxShadow: '0 0 0 1px black', zIndex: 20 }} />
-          })() : null}
-          {inside && props.pointerTag && !props.compare ? (() => {
-            // W70b: beside the pointer, on the side with room, so the name never sits under the cell being looked at.
-            const x = flip ? view.width - 1 - inside.x : inside.x
-            const right = x < view.width / 2
-            const gap = props.paintSource ? 22 : 6
-            return <span className="ed-pointer-tag" role="status" style={right ? { left: x * zoom + zoom + gap, top: inside.y * zoom + zoom } : { right: width - x * zoom + gap, top: inside.y * zoom + zoom }}>{props.pointerTag}</span>
-          })() : null}
+          {inside && badge && !props.compare && (props.paintSource || props.pointerTag) ? (
+            <div className="ed-hover-layer">
+              <div className="ed-hover-badge" style={badge}>
+                {props.paintSource ? (() => {
+                  const color = props.paintSource(inside.x, inside.y)
+                  return <span className="ed-source-chip" aria-label={`밑바탕 색 ${color ?? '투명'}`} style={{ background: color ?? 'transparent' }} />
+                })() : null}
+                {props.pointerTag ? <span className="ed-pointer-tag" role="status">{props.pointerTag}</span> : null}
+              </div>
+            </div>
+          ) : null}
         </div>
       </div>
       <div className="ed-compare-controls">{props.compareControls}</div>

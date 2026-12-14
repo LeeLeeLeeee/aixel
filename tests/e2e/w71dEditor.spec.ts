@@ -300,9 +300,18 @@ test('W71 편집기: 자세 손잡이 → 「자세가 바뀜」 → 「이 자�
       await expect(divider).toBeVisible()
 
       // Turning the head on cut 1 builds the 자세 그림 again and marks the cut; the AI is not asked.
-      const before = (await stage.readDraft()).history.done.length
+      const draftBeforeTurn = await stage.readDraft()
+      const before = draftBeforeTurn.history.done.length
       const posePanel = page.locator('section').filter({ has: page.getByRole('heading', { name: '이 컷의 자세' }) })
-      await posePanel.locator('dt[title="head"] + dd button').click()
+      const head = posePanel.locator('dt[title="head"] + dd button')
+      const next = posePanel.locator('.ed-pose-next')
+      const redraw = next.getByRole('button', { name: '이 자세로 다시 그리기' })
+      const poseChange = page.locator('canvas.ed-pose-change')
+      await head.click()
+      await expect(poseChange).toHaveCount(0)
+      await expect(redraw).toHaveCount(0)
+      const headTop = () => head.evaluate((button) => button.getBoundingClientRect().top - button.closest('section')!.getBoundingClientRect().top)
+      const headBefore = await headTop()
       await expect(poseOn).toHaveAttribute('aria-pressed', 'true')
       const turn = page.locator('.ed-rig-handle-turn:enabled')
       await expect(turn).toBeVisible()
@@ -328,6 +337,7 @@ test('W71 편집기: 자세 손잡이 → 「자세가 바뀜」 → 「이 자�
       expect(await snapshot()).toEqual(beforeOverlap)
       await turn.evaluate((button, style) => { button.style.cssText = style }, turnStyle)
       await poseOn.click()
+      await page.getByRole('button', { name: '흑백', exact: true }).click()
       await turn.scrollIntoViewIfNeeded()
       const handle = await turn.boundingBox()
       const handles = await page.locator('.ed-rig-handles:not(.ed-rig-reference *)').boundingBox()
@@ -340,12 +350,92 @@ test('W71 편집기: 자세 손잡이 → 「자세가 바뀜」 → 「이 자�
       await page.keyboard.down('Shift')
       const radians = Math.PI / 6
       await page.mouse.move(px + (x - px) * Math.cos(radians) - (y - py) * Math.sin(radians), py + (x - px) * Math.sin(radians) + (y - py) * Math.cos(radians), { steps: 6 })
+      const ghost = page.locator('.ed-rig-turn-clip .ed-rig-turn-ghost')
+      await expect(ghost).toBeVisible()
+      await expect(ghost).toHaveCSS('filter', 'grayscale(1)')
+      await expect(ghost).toHaveCSS('opacity', '0.25')
+      expect(await ghost.evaluate((canvas: HTMLCanvasElement) => {
+        const pixels = canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height).data
+        return canvas.style.transform !== 'rotate(0deg)' && pixels.some((value, i) => i % 4 === 3 && value > 0)
+      })).toBe(true)
       await page.mouse.up()
       await page.keyboard.up('Shift')
+      await page.getByRole('button', { name: '그대로', exact: true }).click()
       await expect.poll(async () => (await stage.readDraft()).history.done.length, { timeout: 60_000 }).toBe(before + 1)
+      await expect(poseChange).toBeVisible()
+      expect(await poseChange.evaluate((canvas: HTMLCanvasElement) => {
+        const drawn = canvas.parentElement!.querySelector('div.ed-layer')!
+        const opacity = Number(getComputedStyle(canvas).opacity)
+        const pixels = canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height).data
+        return !!(drawn.compareDocumentPosition(canvas) & Node.DOCUMENT_POSITION_FOLLOWING) && opacity > 0 && opacity < 1
+          && pixels.some((value, i) => i % 4 === 3 && value > 0)
+      })).toBe(true)
+      await expect(next.getByRole('status')).toHaveText('자세가 바뀜')
+      await expect(redraw).toBeEnabled()
+      expect((await redraw.boundingBox())?.height).toBe(36)
+      expect(await headTop()).toBe(headBefore)
+      expect(celHash((await stage.readDraft()).document, cutOne)).toBe(celHash(draftBeforeTurn.document, cutOne))
       await expect(chip).toContainText('자세가 바뀜')
       await expect(line).toContainText('자세가 바뀜')
       expect(firstWords).not.toContain('자세가 바뀜')
+      const undo = page.locator('.ed-history-btns').getByRole('button', { name: '되돌리기' })
+      await undo.click()
+      await expect(poseChange).toHaveCount(0)
+      await expect(redraw).toHaveCount(0)
+      await expect(chip).not.toContainText('자세가 바뀜')
+      await page.locator('.ed-history-btns').getByRole('button', { name: '다시 하기' }).click()
+      await expect(poseChange).toBeVisible()
+      await expect(redraw).toBeEnabled()
+      await poseOn.click()
+      await expect(compareState).toHaveText('비교 끔')
+      await expect(poseChange).toBeVisible()
+
+      // W76 리뷰: 바뀐 자세도 보기 필터와 겹쳐 보기의 투명도를 따른다.
+      const artCanvas = page.locator('.ed-art > div.ed-layer > canvas')
+      for (const look of ['실루엣', '흑백', '그대로']) {
+        await page.getByRole('button', { name: look, exact: true }).click()
+        const renderedFilter = await artCanvas.evaluate((canvas) => getComputedStyle(canvas).filter)
+        expect.soft(await poseChange.evaluate((canvas) => getComputedStyle(canvas).filter), look).toBe(renderedFilter)
+      }
+      await poseOn.click()
+      for (const percent of [0, 37, 100]) {
+        await opacity.fill(String(percent))
+        await expect(opacity).toHaveAttribute('aria-valuetext', `${percent}%`)
+        expect.soft(await poseChange.evaluate((canvas) => Number(getComputedStyle(canvas).opacity)), `자세 그림 ${percent}%`).toBe(percent / 100)
+        if (percent === 0) {
+          await poseOn.click()
+          await expect.soft(poseChange).toHaveCSS('opacity', '0', { timeout: 1000 })
+          await poseOn.click()
+        }
+      }
+      await opacity.fill('25')
+
+      await tools.getByRole('button', { name: '외곽선 그리기' }).click()
+      await expect(outline).toBeVisible()
+      await expect(poseChange).toBeVisible()
+      await outline.getByRole('button', { name: '결과 그대로' }).click()
+      await expect.soft(poseChange, '외곽선 그리기 결과 그대로').toBeHidden({ timeout: 1000 })
+      await outline.getByRole('button', { name: '바뀔 칸만 밝게' }).click()
+      await expect(poseChange).toBeVisible()
+      await outline.getByRole('button', { name: '취소', exact: true }).click()
+      await expect(poseOn).toHaveAttribute('aria-pressed', 'true')
+
+      await tools.getByRole('button', { name: '사각형 선택', exact: true }).click()
+      const canvasBox = await page.locator('.ed-hit').boundingBox()
+      if (!canvasBox) throw new Error('캔버스가 보이지 않습니다')
+      await page.mouse.move(canvasBox.x + canvasBox.width / 4, canvasBox.y + canvasBox.height / 4)
+      await page.mouse.down()
+      await page.mouse.move(canvasBox.x + canvasBox.width * 3 / 4, canvasBox.y + canvasBox.height * 3 / 4, { steps: 5 })
+      await page.mouse.up()
+      await page.getByRole('toolbar', { name: '고른 영역' }).getByRole('button', { name: /^섞기/ }).click()
+      const dither = page.getByRole('dialog', { name: '두 색 섞기' })
+      await expect(dither).toBeVisible()
+      await expect(poseChange).toBeVisible()
+      await dither.getByRole('button', { name: '결과 그대로' }).click()
+      await expect.soft(poseChange, '두 색 섞기 결과 그대로').toBeHidden({ timeout: 1000 })
+      await dither.getByRole('button', { name: '취소', exact: true }).click()
+      await expect(poseChange).toBeVisible()
+      await poseOn.click()
 
       // 리뷰 5: 「남은 컷 모두 다시 그리기」 builds cut 2's pose picture first; the box opens only once that is saved.
       // Cut 1, painted by hand, is left out and named.
@@ -362,7 +452,7 @@ test('W71 편집기: 자세 손잡이 → 「자세가 바뀜」 → 「이 자�
 
       // 「이 자세로 다시 그리기」 opens the send box with this cut; only 「다시 요청」 sends it. The hand-painted cut goes
       // only with 「손질한 컷도 다시 그리기」 ticked.
-      await posePanel.getByRole('button', { name: '이 자세로 다시 그리기' }).click()
+      await redraw.click()
       await expect(box).toContainText('고른 컷을 AI가 자세 그림을 보고 다시 그립니다')
       const send = box.getByRole('button', { name: '다시 요청' })
       await expect(box.getByRole('status')).toHaveText('손질한 컷만 들어 있습니다. 「손질한 컷도 다시 그리기」를 켜야 보냅니다.', { timeout: 30_000 })
@@ -383,6 +473,7 @@ test('W71 편집기: 자세 손잡이 → 「자세가 바뀜」 → 「이 자�
       await expect(result).toHaveCount(0)
       await page.getByRole('button', { name: '편집기에서 손질', exact: true }).click()
       await expect(page.locator('.ed-tl-cutbox').first().locator('.ed-tl-chip')).toHaveText('그림', { timeout: 60_000 })
+      await expect(poseChange).toHaveCount(0)
       const view = await openMotion({ root: lib.root, assetId, stageId })
       expect(view.frames[0].drawn).toMatchObject({ state: 'drawn', handEdited: false, poseChanged: false })
       if (process.env.AIXEL_E2E_SHOTS) await page.screenshot({ path: join(process.env.AIXEL_E2E_SHOTS, 'w71d-editor.png') })
