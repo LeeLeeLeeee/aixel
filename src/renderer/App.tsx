@@ -355,6 +355,7 @@ function ScreenOf({ result, setResult, screen, setScreen, pathDirty }: {
         root={library.root}
         assetId={assetId}
         assetName={nameOf(assetId)}
+        isCharacter={library.assets.find((asset) => asset.assetId === assetId)?.kind === 'character'}
         stageId={stageId}
         frameIds={frameIds}
         todoFocus={screen.todoFocus}

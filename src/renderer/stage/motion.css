@@ -4,6 +4,7 @@
   flex: 1;
   min-height: 0;
 }
+.motion-task-space, .motion-workspace[inert] { visibility: hidden; }
 .motion-workspace > .character-todos { border-left: 1px solid var(--line); padding: 18px 12px; }
 .motion-page { min-width: 0; overflow: auto; scrollbar-gutter: stable; padding: 18px 24px 32px; }
 .motion-tab-row, .motion-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }

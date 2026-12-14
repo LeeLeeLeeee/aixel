@@ -22,6 +22,7 @@ import { exportStageOf } from './kinds'
 import { withStageLock } from '../stageLock'
 import { pinnedAssetInputs } from './assetInputs'
 import { mannequinProblem, PARTS, partRigProblem, stageAsset, TOUCH } from './character'
+import { characterTaskIds } from './characterTaskKinds'
 import { pngUrl } from './pictures'
 import { pendingHandConflicts, templateMade } from './modelMotion'
 import { handCarryView, handConflictView, resolveHandConflicts } from './handCarry'
@@ -184,6 +185,7 @@ export async function oldBaseMotions(asset: AssetHandle): Promise<{ stageId: str
 
 export async function listMotions(target: AssetTarget): Promise<MotionList> {
   const asset = await stageAsset(target)
+  const hasCharacterTasks = (await characterTaskIds(asset)).length > 0
   const latest = await latestReference(asset, asset.meta.partRig ? 'rig' : 'draw')
   const motions = await Promise.all((await findMotions(asset)).map(async ({ stage, settings, latest: version }) => {
     const draft = await stage.hasDraft() ? await stage.readDraft() : null
@@ -211,7 +213,7 @@ export async function listMotions(target: AssetTarget): Promise<MotionList> {
     : partRigProblem(asset.meta) === null ? 'rig' as const : undefined
   const old = await oldBaseMotions(asset)
   const oldBase = { names: old.map(({ label }) => label), toBuild: old.filter(({ rebuilt }) => !rebuilt).map(({ label }) => label) }
-  return { motions, sourceVersion: latest?.version ?? null, ...(old.length > 0 && { oldBase }), ...(designInput && { designInput }), ...(models && { models }), ...(pick && { pick }), ...(addRig && { addRig }) }
+  return { motions, hasCharacterTasks, sourceVersion: latest?.version ?? null, ...(old.length > 0 && { oldBase }), ...(designInput && { designInput }), ...(models && { models }), ...(pick && { pick }), ...(addRig && { addRig }) }
 }
 
 export async function openMotion(target: StageTarget, off?: readonly string[], onCheckSkipped?: (key: string) => void): Promise<MotionView> {

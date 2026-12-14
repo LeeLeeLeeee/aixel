@@ -79,6 +79,7 @@ interface Props {
   root: string
   assetId: string
   assetName: string
+  isCharacter: boolean
   stageId: string | null
   frameIds?: string[]
   todoFocus?: TodoFocus
@@ -121,6 +122,10 @@ export function MotionScreen(props: Props): React.JSX.Element {
   const [list, setList] = useState<MotionList | null>(null)
   const [activeBuildName, setActiveBuildName] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
+  // The motion list can tell whether a legacy character has tasks before their full view arrives.
+  const canShowTaskStrip = !!onTask && !!onSend
+  const readingTaskLayout = canShowTaskStrip && props.isCharacter && !list && !error && tasks.read.state === 'reading'
+  const reserveTaskStrip = canShowTaskStrip && !taskView && (list?.hasCharacterTasks ?? readingTaskLayout)
   const [revision, setRevision] = useState(0)
   const focus = useFocusCount()
   const refresh = (): void => setRevision((value) => value + 1)
@@ -163,8 +168,13 @@ export function MotionScreen(props: Props): React.JSX.Element {
     <div className="app">
       <TopBar crumbs={[{ label: '라이브러리', onClick: onLibrary }, { label: assetName, onClick: onBase }, { label: '동작' }]} root={root} />
       {taskEntry && taskView && onTask && onSend ? <AssetTaskStrip view={taskView} runs={runs} place="motion" onTask={onTask}
-        onSend={() => onSend(taskEntry)} onMotions={openPicker} /> : null}
-      <div className="motion-workspace">
+        onSend={() => onSend(taskEntry)} onMotions={openPicker} /> : reserveTaskStrip ? (
+        <div className="task-strip motion-task-space" aria-hidden="true">
+          <span className="hint task-strip-lead">&nbsp;</span>
+          <span className="task-card" />
+        </div>
+      ) : null}
+      <div className="motion-workspace" inert={readingTaskLayout}>
         <div className="motion-page">
           <nav className="motion-tabs" aria-label="동작 목록">
             <div className="motion-tab-row">
