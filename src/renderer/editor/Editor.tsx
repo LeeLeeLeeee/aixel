@@ -26,6 +26,7 @@ import { RigLayers } from './RigLayers'
 import { useTurnPreview } from './TurnPreview'
 import icon from '../assets/icon-64.png'
 import { Canvas, typesText, type CanvasPreview, type Look } from './Canvas'
+import { CANVAS_BACKGROUNDS, CANVAS_BACKGROUND_KEY, canvasBackground } from './canvasDisplay'
 import { CompareView, type CompareMode } from '../stage/Picture'
 import { OpacityControl } from '../common/OpacityControl'
 import { shortcutKey } from '../common/shortcutKey'
@@ -36,7 +37,7 @@ import { compositeCells, colorShownAt, effectLayerCells, gridOf } from './paint'
 import { HistoryPanel, LayersPanel, OneXPreview, PalettePanel, type PaletteNote } from './Panels'
 import { useLayerOpacity } from './layerOpacity'
 import { drawButtons, drawnCanvas, MODEL_LAYER_ID, type DrawAsk, type DrawButton } from './drawnCuts'
-import { partRangeView, partsAt, partsAtWords, pointedOutline, strokeOwner } from './partRange'
+import { partRangeView, partsAt, pointedOutline, strokeOwner } from './partRange'
 import { CursorPop, PalettePop, RegionBar, ToolPop, type RegionAction } from './QuickPanels'
 import { CheckPanel, checkWords, numbered, OthersRow, useEditorRecheck, useOtherCharacters, useTouchStage } from './StagePanels'
 import { wordJosa } from '../../shared/korean'
@@ -58,8 +59,8 @@ type Drawer = 'timeline' | 'preview' | 'history' | 'checks' | null
 const seenUnderlays = new Set<string>()
 
 /** Part tools, shown only for an asset that moves by parts; which ones depends on the stage. */
-const RIG_TOOLS: { id: RigTool; label: string; d: string; hint: string; stages: EditorRig['stage'][] }[] = [
-  { id: 'part', label: '부위 고르기', d: 'M4 3 L15 10 L10 11 L7.5 16 Z', hint: '부위 고르기 · 누른 칸을 보이는 부위를 고름', stages: ['joints', 'parts', 'directions', 'motion', 'other'] },
+const RIG_TOOLS: { id: RigTool; label: string; d: string; hint?: string; stages: EditorRig['stage'][] }[] = [
+  { id: 'part', label: '부위 고르기', d: 'M4 3 L15 10 L10 11 L7.5 16 Z', stages: ['joints', 'parts', 'directions', 'motion', 'other'] },
   { id: 'joint', label: '관절', d: 'M5 15 L10 10 L15 5 M10 10 m-2 0 a2 2 0 1 0 4 0 a2 2 0 1 0 -4 0', hint: '관절 · 관절 점 가까이를 눌러 새 자리로 끌어 놓음', stages: ['joints'] },
   { id: 'anchor', label: '붙는 점', d: 'M10 3 V17 M3 10 H17 M10 10 m-2.5 0 a2.5 2.5 0 1 0 5 0 a2.5 2.5 0 1 0 -5 0', hint: '붙는 점 · 누른 칸이 고른 부위가 부모에 붙는 자리가 됨, 도는 점을 나누지 않았으면 함께', stages: ['parts'] },
   { id: 'pivot', label: '도는 점', d: 'M4 4 H16 V16 H4 Z M10 7 V13 M7 10 H13', hint: '도는 점 · 누른 칸이 고른 부위가 도는 자리가 됨, 붙는 점과 같은 칸이면 나눠서', stages: ['parts'] },
@@ -178,12 +179,12 @@ export function Editor({
   const [highlightedUnderlay, setHighlightedUnderlay] = useState<{ layerId: string; frameId: string } | null>(null)
   const [activeId, setActiveId] = useState<string | null>(null)
   const [hoverPart, setHoverPart] = useState<string | null>(null)
-  /** W70b 부위 범위 보기: the cell under the pointer, for 「마우스 아래: 몸통」. */
   const [pointerCell, setPointerCell] = useState<Point | null>(null)
   const [focusPart, setFocusPart] = useState<string | null>(null)
   const [look, setLook] = useState<Look>('plain')
   const [flip, setFlip] = useState(false)
   const [grid, setGrid] = useState(true)
+  const [background, setBackground] = useState(() => canvasBackground(localStorage.getItem(CANVAS_BACKGROUND_KEY)))
   const [compare, setCompare] = useState(false)
   const [compareMode, setCompareMode] = useState<CompareMode>('wipe')
   const [compareOpacity, setCompareOpacity] = useState(50)
@@ -979,15 +980,14 @@ export function Editor({
     .filter((cut): cut is { cells: (string | null)[]; tint: string } => cut !== null)
   const rigTools = rig ? RIG_TOOLS.filter((t) => t.stages.includes(rig.stage)) : []
   const wash = showUnderlay || played || compare ? null : partRange?.wash ?? null
-  // W70b 부위 범위 보기: the parts under the pointer lead the line, so they are read before the tool's words.
-  const pointerOwner = pointedParts ? `마우스 아래: ${partsAtWords(pointedParts)} · ` : ''
-  const hint = pointerOwner + (addingLayer ? savingLayer : compare
+  const hint = addingLayer ? savingLayer : compare
     ? '전후 비교 중에는 그리지 않습니다'
     : finishOpen ? '외곽선 그리기 · 체크를 바꾸면 그림 위 미리 보기가 바로 바뀝니다. 그리기를 눌러야 그려집니다'
     : dither ? '두 색 섞기 · 조합이나 폭을 바꾸면 그림 위 미리 보기가 바로 바뀝니다. 섞기를 눌러야 칠해집니다'
+    : tool === 'part' ? partToolWhy ?? ''
     : `${TOOLS.find((t) => t.id === tool)?.hint ?? rigTools.find((t) => t.id === tool)?.hint ?? ''} · ${partToolWhy ?? (rig?.stage === 'parts' && rigActive && (tool === 'pencil' || tool === 'eraser')
       // W70b 20번: said before the first refused stroke.
-      ? '부위 단계에서는 다른 부위에 가려진 칸만 칠합니다' : POP_HINT)}`)
+      ? '부위 단계에서는 다른 부위에 가려진 칸만 칠합니다' : POP_HINT)}`
   // 앵커와 관절은 기준 자세의 칸 자리라 05·06 기준 그림에서만 그림과 맞습니다.
   const pointsFit = rig?.stage === 'joints' || rig?.stage === 'parts'
   const points = (() => {
@@ -1254,6 +1254,13 @@ export function Editor({
                 </div>
               ) : null}
             </div>
+            <select className="ed-toggle ed-background" aria-label="그림판 배경" value={background} onChange={(e) => {
+              const next = canvasBackground(e.target.value)
+              setBackground(next)
+              localStorage.setItem(CANVAS_BACKGROUND_KEY, next)
+            }}>
+              {Object.entries(CANVAS_BACKGROUNDS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+            </select>
             <div className="ed-zoom">
               <button type="button" aria-label="작게 보기" disabled={zoom <= 1} onClick={() => setManualZoom(Math.max(1, zoom - 1))}>
                 −
@@ -1272,6 +1279,7 @@ export function Editor({
                 zoom={zoom}
                 flip={flip}
                 grid={grid}
+                background={background}
                 look={look}
                 fadeAbove={hiddenView && !rigActive ? activeId : null}
                 layerOpacity={canvasOpacity}
@@ -1281,7 +1289,7 @@ export function Editor({
                 wash={wash}
                 pulled={pulledShown}
                 outlines={showUnderlay || played || compare ? null : rangeOutlines}
-                pointerTag={pointedParts?.length && !played ? partsAtWords(pointedParts) : null}
+                pointerTag={played ? null : pointedParts?.[0]?.name}
                 partLine={showUnderlay || played ? null : partRange?.line}
                 points={points}
                 compare={compare}
@@ -1430,7 +1438,7 @@ export function Editor({
             </div>
           </div>
           <div className="ed-status">
-            <span className="ed-hint">{hint}</span>
+            <span className="ed-hint" title={hint || undefined}>{hint}</span>
             <span className={note?.refused ? 'ed-msg ed-msg-refused' : 'ed-msg'} title={note?.text}>
               {note ? (note.refused ? `거절함 · ${note.text}` : note.text) : ''}
             </span>
