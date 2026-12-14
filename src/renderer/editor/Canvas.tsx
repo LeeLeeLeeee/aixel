@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { Point, Rect } from '../../core/methods/pixel/tools'
 import type { ColorSource } from '../../core/methods/pixel/tools'
 import type { EditorLayer, EditorView } from '../../shared/editor'
-import { gridColor, hoverBadgePlacement, type CanvasBackground } from './canvasDisplay'
+import { gridColors, hoverBadgePlacement, type CanvasBackground } from './canvasDisplay'
 import { PAN_KEY } from './editorKeys'
 import { cellsCanvas, colorShownAt, compositeCells, drawComposite } from './paint'
 
@@ -231,11 +231,6 @@ export function Canvas(props: Props): React.JSX.Element {
         ctx.fillRect(c.x * zoom, c.y * zoom, zoom, zoom)
       }
     }
-    if (props.grid && zoom >= 4) {
-      ctx.fillStyle = gridColor(background)
-      for (let x = 1; x < view.width; x++) ctx.fillRect(x * zoom, 0, 1, height)
-      for (let y = 1; y < view.height; y++) ctx.fillRect(0, y * zoom, width, 1)
-    }
     for (const i of props.underlayDiff ?? []) {
       const x = i % view.width * zoom
       const y = Math.floor(i / view.width) * zoom
@@ -249,7 +244,7 @@ export function Canvas(props: Props): React.JSX.Element {
       ctx.strokeStyle = '#73f1ff'
       ctx.strokeRect(x + 1.5, y + 1.5, zoom - 3, zoom - 3)
     }
-  }, [view, layers, zoom, width, height, background, props.grid, props.fadeAbove, props.onion?.[0]?.cells, props.onion?.[0]?.tint, props.onion?.[1]?.cells, props.onion?.[1]?.tint, props.onionOpacity, props.focus,
+  }, [view, layers, zoom, width, height, props.fadeAbove, props.onion?.[0]?.cells, props.onion?.[0]?.tint, props.onion?.[1]?.cells, props.onion?.[1]?.tint, props.onionOpacity, props.focus,
     props.compare, props.look, props.underlayView, props.underlayOpacity, props.underlayDiff, props.preview, props.playCells,
     props.layerOpacity, props.strokeOnTop, props.wash, props.pulled, props.outlines, props.focusOpacity])
 
@@ -377,6 +372,12 @@ export function Canvas(props: Props): React.JSX.Element {
   const lineLeft = Math.round(width * (props.poseWipeCells ? posePos : pos) / 100)
   const comparing = props.compare && !!view.compare
   const overlaid = comparing && props.compareOpacity !== undefined
+  const pictureMask = {
+    clipPath: beforeCells && !overlaid ? `inset(0 0 0 ${lineLeft}px)` : undefined,
+    opacity: overlaid ? props.compareOpacity! / 100 : undefined
+  }
+  const [primary, secondary] = gridColors(background)
+  const gridStops = `${primary} 1px, ${secondary} 1px 2px, transparent 2px`
 
   return (
     <div className="ed-stage" style={props.inset ? { bottom: props.inset } : undefined}>
@@ -389,18 +390,21 @@ export function Canvas(props: Props): React.JSX.Element {
           props.onWheelZoom(e.deltaY < 0 ? 1 : -1)
         }}
       >
-        <div className="ed-art" data-background={background} style={{ width, height, cursor: space ? 'grab' : 'crosshair' }}>
+        <div className="ed-art" data-background={background}
+          style={{ width, height, cursor: space ? 'grab' : 'crosshair', '--ed-picture-filter': filter } as React.CSSProperties}>
           {beforeCells ? <div className="ed-before" style={{ width: overlaid ? width : lineLeft, height }}>
-            <canvas ref={beforeRef} width={width} height={height} className="ed-layer" style={{ transform, filter }} />
+            <canvas ref={beforeRef} width={width} height={height} className="ed-layer" style={{ transform }} />
           </div> : null}
-          <div className="ed-layer" style={{
-            clipPath: beforeCells && !overlaid ? `inset(0 0 0 ${lineLeft}px)` : undefined,
-            opacity: overlaid ? props.compareOpacity! / 100 : undefined
-          }}>
-            <canvas ref={artRef} width={width} height={height} className="ed-layer" style={{ transform, filter }} />
+          <div className="ed-layer" style={pictureMask}>
+            <canvas ref={artRef} width={width} height={height} className="ed-layer" style={{ transform }} />
           </div>
           {props.poseChange ? <canvas ref={poseChangeRef} aria-hidden="true" width={view.width} height={view.height}
             className="ed-layer ed-pose-change" style={{ width, height, transform, opacity: props.poseChange.opacity }} /> : null}
+          {props.grid && zoom >= 4 && !props.playCells ? <div aria-hidden="true" className="ed-grid" style={{
+            ...pictureMask,
+            backgroundImage: `linear-gradient(to right, ${gridStops}), linear-gradient(to bottom, ${gridStops})`,
+            backgroundSize: `${zoom}px ${zoom}px`
+          }} /> : null}
           {sel ? (
             <div
               aria-hidden="true"

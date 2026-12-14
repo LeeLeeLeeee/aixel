@@ -11,11 +11,11 @@ import { registerBuiltinMethods } from '../../src/core/methods'
 import { PIXEL_SCHEMA_VERSION, type PixelDocument } from '../../src/core/methods/pixel/document'
 import type { RigFolderJson } from '../../src/core/methods/pixel/rigFolder'
 import { readRigFolder } from '../../src/core/methods/pixel/rigFolderIo'
-import { blankImage, encodePng, setPixel } from '../../src/core/png'
+import { blankImage, decodePng, encodePng, setPixel } from '../../src/core/png'
 import { StageStore } from '../../src/core/stage'
 import { guideColor } from '../../src/shared/mannequinModel'
 
-const DARK = '#14121a'
+const DARK = '#000000'
 const RED = '#c0602e'
 const LIGHT = '#f0c09a'
 const W = 32
@@ -192,10 +192,14 @@ test('W70b 부위 범위 보기: 부위를 바꾸면 지금 부위 줄과 부위
       await expect.poll(() => seen(page, 12, 10)).toEqual([...rgb(DARK), 255])
       await expect(line).toHaveText('지금 부위: 왼 뒷다리 허벅지 · 보이는 칸 8 · 가려진 칸 4')
 
-      const background = page.getByRole('combobox', { name: '그림판 배경' })
+      const background = page.locator('.ed-background')
       const art = page.locator('.ed-art')
-      const gridPixel = () => page.locator('canvas.ed-layer').evaluate((canvas: HTMLCanvasElement, zoom) =>
-        Array.from(canvas.getContext('2d')!.getImageData(zoom, Math.floor(zoom / 2), 1, 1).data), zoom)
+      const acrossGrid = async (column: number, row: number): Promise<number[]> => {
+        const clip = { x: Math.floor(hit.x + column * zoom) - 2, y: Math.floor(hit.y + (row + 0.5) * zoom), width: 5, height: 1 }
+        const { data } = decodePng(await page.screenshot({ clip, scale: 'css' }))
+        return Array.from(data.filter((_, i) => i % 4 === 0))
+      }
+      await expect.soft(background).toHaveAccessibleName('캔버스 배경')
       await expect(background.locator('option')).toHaveText(['체크 무늬', '흰색', '검은색'])
       await expect(background).toHaveValue('checker')
       await expect(art).toHaveCSS('background-image', /repeating-conic-gradient/)
@@ -206,13 +210,23 @@ test('W70b 부위 범위 보기: 부위를 바꾸면 지금 부위 줄과 부위
       await page.mouse.up()
       const selected = page.locator('.ed-sel')
       const zoomBounds = await page.locator('.ed-zoom').boundingBox()
-      for (const [value, color, grid] of [
-        ['white', 'rgb(255, 255, 255)', 0],
-        ['black', 'rgb(0, 0, 0)', 255]
+      for (const [value, color] of [
+        ['white', 'rgb(255, 255, 255)'],
+        ['black', 'rgb(0, 0, 0)']
       ] as const) {
         await background.selectOption(value)
         await expect(art).toHaveCSS('background-color', color)
-        await expect.poll(gridPixel).toEqual([grid, grid, grid, 46])
+        const empty = await acrossGrid(2, 2)
+        if (value === 'white') {
+          expect(Math.min(...empty)).toBeLessThan(230)
+          const blackArt = await acrossGrid(9, 10)
+          expect.soft(Math.max(...blackArt), '흰 배경에서 검은 그림 위의 격자').toBeGreaterThan(25)
+          await button('실루엣').click()
+          expect.soft(Math.max(...await acrossGrid(9, 10)), '검은 실루엣 위의 격자').toBeGreaterThan(25)
+          await button('그대로').click()
+        } else {
+          expect(Math.max(...empty)).toBeGreaterThan(25)
+        }
         await expect(selected).toHaveCSS('border-top-color', 'rgb(255, 255, 255)')
         await expect(selected).toHaveCSS('box-shadow', 'rgb(0, 0, 0) 0px 0px 0px 1px')
         expect(await page.locator('.ed-hit').boundingBox()).toEqual(hit)

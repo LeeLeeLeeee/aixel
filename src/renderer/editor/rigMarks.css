@@ -1,7 +1,7 @@
 /* U5: the 관절 단계 bone lines and the hovered joint's name (RigHandles.tsx JointBones). */
 .ed-joint-bones { position: absolute; inset: 0; pointer-events: none; z-index: 6; }
 .ed-joint-bones svg { position: absolute; left: 0; top: 0; }
-.ed-joint-bones line { stroke: rgba(255, 255, 255, 0.55); stroke-width: 1.5; }
+.ed-joint-bones line { stroke: var(--ed-guide-line); stroke-width: 1.5; }
 .ed-joint-name { position: absolute; padding: 0 6px; border-radius: 4px; background: #171717; color: #fff; box-shadow: 0 0 0 1px #525252; font-size: 11px; font-weight: 700; line-height: 18px; white-space: nowrap; }
 .ed-rig-reference { margin: 8px 0 0; }
 .ed-rig-reference-scroll { max-block-size: 154px; overflow: auto; padding: 10px 72px; text-align: center; }

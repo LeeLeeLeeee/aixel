@@ -17,7 +17,7 @@ interface Props {
   zoom: number
   flip: boolean
   reference?: boolean
-  previewDrawnTurn?: boolean
+  drawnTurnOpacity?: number
   /** W70b 붙는 점 하나로: the pivot shares the anchor's cell and was not split, so one 붙는 점 handle moves both. */
   joined: boolean
   act: (action: EditorAction, settled?: () => void) => void
@@ -26,7 +26,8 @@ interface Props {
 
 /** Point and turn handles sit above the ordinary canvas hit area. */
 export function RigHandles(props: Props): React.JSX.Element {
-  const { rig, part, zoom, flip, previewDrawnTurn } = props
+  const { rig, part, zoom, flip, drawnTurnOpacity } = props
+  const previewDrawnTurn = drawnTurnOpacity !== undefined
   const ref = useRef<HTMLDivElement>(null)
   const ghost = useRef<HTMLCanvasElement>(null)
   const drag = useRef<Drag | null>(null)
@@ -140,7 +141,7 @@ export function RigHandles(props: Props): React.JSX.Element {
   const turnY = Math.max(10, Math.min(height - 10, pivot.y - Math.max(25, zoom * 2)))
   const degrees = preview?.kind === 'turn' ? preview.current - preview.before : 0
   const turnGhost = preview?.kind === 'turn' ? <canvas ref={ghost} aria-hidden="true" width={props.width} height={props.height}
-    className="ed-rig-turn-ghost" style={{ width, height, transformOrigin: `${pivot.x}px ${pivot.y}px`, transform: `rotate(${flip ? degrees : -degrees}deg)` }} /> : null
+    className="ed-rig-turn-ghost" style={{ width, height, opacity: drawnTurnOpacity, transformOrigin: `${pivot.x}px ${pivot.y}px`, transform: `rotate(${flip ? degrees : -degrees}deg)` }} /> : null
   return <div ref={ref} className="ed-rig-handles" aria-label="부위 손잡이">
     {props.joined ? pointButton('anchor', 0) : <>{pointButton('anchor', -7)}{pointButton('pivot', 7)}</>}
     {!props.reference && rig.stage === 'motion' && part.placed ? <>

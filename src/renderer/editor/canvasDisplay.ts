@@ -8,10 +8,11 @@ export function canvasBackground(saved: string | null): CanvasBackground {
   return saved === 'white' || saved === 'black' ? saved : 'checker'
 }
 
-export function gridColor(background: CanvasBackground): string {
-  if (background === 'white') return 'rgba(0, 0, 0, 0.18)'
-  if (background === 'black') return 'rgba(255, 255, 255, 0.18)'
-  return 'rgba(255, 255, 255, 0.07)'
+export function gridColors(background: CanvasBackground): [string, string] {
+  const dark = 'rgba(0, 0, 0, 0.18)'
+  const light = 'rgba(255, 255, 255, 0.18)'
+  if (background === 'white') return [dark, light]
+  return [background === 'black' ? light : 'rgba(255, 255, 255, 0.07)', dark]
 }
 
 const BADGE_GAP = 6

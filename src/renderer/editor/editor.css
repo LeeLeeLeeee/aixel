@@ -292,13 +292,17 @@
 }
 .ed-art {
   --ed-paper: repeating-conic-gradient(#161616 0% 25%, #0e0e0e 0% 50%) 0 0 / 32px 32px;
+  --ed-guide-line: rgba(255, 255, 255, 0.55);
   position: relative;
   flex: none;
   margin: auto;
   background: var(--ed-paper);
   touch-action: none;
 }
-.ed-art[data-background='white'] { --ed-paper: #fff; }
+.ed-art[data-background='white'] {
+  --ed-paper: #fff;
+  --ed-guide-line: rgba(0, 0, 0, 0.6);
+}
 .ed-art[data-background='black'] { --ed-paper: #000; }
 .ed-layer {
   position: absolute;
@@ -307,7 +311,17 @@
   display: block;
 }
 .ed-art > div.ed-layer { inset: 0; }
+.ed-art canvas.ed-layer, .ed-rig-turn-clip .ed-rig-turn-ghost { filter: var(--ed-picture-filter); }
 .ed-pose-change { image-rendering: pixelated; pointer-events: none; }
+.ed-grid {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  /* Start the lines at the first pixel boundary, leaving the outer edges clear. */
+  padding: 2px 0 0 2px;
+  background-origin: border-box;
+  background-clip: content-box;
+}
 .ed-compare-controls {
   position: absolute;
   left: 8px;
@@ -850,7 +864,7 @@
   position: absolute;
   left: 0;
   height: 1px;
-  background: rgba(255, 255, 255, 0.55);
+  background: var(--ed-guide-line);
   pointer-events: none;
 }
 .ed-ground-tag {
@@ -1574,7 +1588,6 @@
 .ed-rig-turn-label { position: absolute; padding: 2px 4px; background: #171717; color: #fff; font-size: 11px; white-space: nowrap; }
 .ed-rig-turn-ghost { position: absolute; left: 0; top: 0; image-rendering: pixelated; opacity: .75; }
 .ed-rig-turn-clip { position: absolute; inset: 0; overflow: clip; }
-.ed-rig-turn-clip .ed-rig-turn-ghost { opacity: .6; }
 /* M13a: the palette and tool windows by the mouse, and the selected area's action row. */
 .ed-pop-shade {
   position: fixed;

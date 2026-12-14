@@ -482,7 +482,9 @@ export function Editor({
   const fxLayer = dither ? layers.get(dither.layerId) ?? null : paintLayer
   const fxPart = dither ? rig?.parts.find((p) => p.id === dither.partId) ?? null : paintRig ? part : null
   const preview = dither || finishOpen ? fxPreview : null
-  const resultEdits = preview?.mode === 'result' ? preview.edits : null
+  const showEffectResult = preview?.mode === 'result'
+  const resultEdits = showEffectResult && preview.edits.length ? preview.edits : null
+  const hasEffectChanges = preview?.mode === 'lit' || !!resultEdits
   const shown = useMemo(() => {
     if (!view) return layers
     if (resultEdits && fxLayer) {
@@ -500,12 +502,11 @@ export function Editor({
   const drawnCut = view?.drawn?.cuts[view.frameId]
   const drawnPosePreview = rig?.stage === 'motion' && drawnCut !== undefined && drawnCut.state !== 'missing'
   const poseChanged = rig?.stage === 'motion' && hasChangedDrawnPose(drawnCut)
-  const poseChangeCells = poseChanged && !compare && !played && activePoseCompare !== 'wipe' ? poseLayer?.cells : undefined
-  // Keep the changed pose and the saved drawing both visible at either end of the slider.
-  const poseChangeOpacity = poseShown ? .25 + poseOpacity / 100 * .35 : .45
-  const poseBehind = poseShown && !poseChangeCells
+  const poseChangeCells = poseChanged && !compare && !showEffectResult && !played && activePoseCompare !== 'wipe' ? poseLayer?.cells : undefined
+  const poseChangeOpacity = poseOpacity / 100
+  const poseBehind = poseShown && !poseChangeCells && !showEffectResult
   const canvasShown = useMemo(() => view ? drawnCanvas(view, shown, { pose: poseBehind, model: modelShown && !compare }) : null, [view, shown, poseBehind, modelShown, compare])
-  const poseWipeCells = activePoseCompare === 'wipe' && !played ? poseLayer?.cells : undefined
+  const poseWipeCells = activePoseCompare === 'wipe' && !played && !showEffectResult ? poseLayer?.cells : undefined
   const canvasOpacity = useCallback((layer: Pick<EditorLayer, 'id' | 'kind'>): number => layer.id === MODEL_LAYER_ID ? modelOpacity
     : view?.drawn?.poseLayerId === layer.id ? poseOpacity : layerOpacity.of(layer), [view?.drawn?.poseLayerId, modelOpacity, poseOpacity, layerOpacity.of])
   /** A hidden rig layer hides its marks too: points and the part focus are drawn over the canvas, not in the layer. */
@@ -1261,7 +1262,7 @@ export function Editor({
                 </div>
               ) : null}
             </div>
-            <select className="ed-toggle ed-background" aria-label="그림판 배경" value={background} onChange={(e) => {
+            <select className="ed-toggle ed-background" aria-label="캔버스 배경" value={background} onChange={(e) => {
               const next = canvasBackground(e.target.value)
               setBackground(next)
               localStorage.setItem(CANVAS_BACKGROUND_KEY, next)
@@ -1329,7 +1330,8 @@ export function Editor({
                   {rig && (rig.stage === 'parts' || rig.stage === 'motion') && rigActive && part && rigTools.some((t) => t.id === tool) ? <RigHandles
                     key={drawnPosePreview ? `${view.frameId}/${part.id}/${boneId ?? ''}` : undefined}
                     rig={rig} part={part} joined={joined(part)} bone={boneId} frameId={view.frameId} width={view.width} height={view.height}
-                    zoom={zoom} flip={flip} act={act} previewDrawnTurn={drawnPosePreview} onNote={(text) => setNote({ text, refused: false })} /> : null}
+                    zoom={zoom} flip={flip} act={act} drawnTurnOpacity={drawnPosePreview ? poseChangeOpacity : undefined}
+                    onNote={(text) => setNote({ text, refused: false })} /> : null}
                   {selection && !draggingArea && !selecting && !finishOpen && !dither ? <RegionBar sel={selection} zoom={zoom} flip={flip} width={view.width} height={view.height} cells={composite} actions={regionActions} /> : null}
                   {rig && rigLayers ? <RigLayers parts={rig.parts} width={view.width} height={view.height} zoom={zoom} flip={flip} selected={part?.id ?? null}
                     blocked={draggingArea || selecting || !!pop || finishOpen || shortcutsOpen}
@@ -1355,8 +1357,8 @@ export function Editor({
               </span>
             ) : null}
             {fxPanel ? (
-              <span className={preview ? 'ed-fx-tag ed-fx-tag-on' : 'ed-fx-tag'} role="status">
-                {preview ? '미리 보기 · 아직 그리지 않았습니다' : '미리 보기 · 바뀔 칸 없음'}
+              <span className={hasEffectChanges ? 'ed-fx-tag ed-fx-tag-on' : 'ed-fx-tag'} role="status">
+                {hasEffectChanges ? '미리 보기 · 아직 그리지 않았습니다' : '미리 보기 · 바뀔 칸 없음'}
               </span>
             ) : tool === 'swap' && !compare ? (
               <span className="ed-swap-chip" role="status">

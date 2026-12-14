@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { canvasBackground, gridColor, hoverBadgePlacement } from '../../src/renderer/editor/canvasDisplay'
+import { canvasBackground, gridColors, hoverBadgePlacement } from '../../src/renderer/editor/canvasDisplay'
 
-describe('편집기 그림판 배경', () => {
+describe('편집기 캔버스 배경', () => {
   it('저장한 배경을 읽고, 값이 없거나 모르면 체크 무늬를 쓴다', () => {
     expect(canvasBackground('white')).toBe('white')
     expect(canvasBackground('black')).toBe('black')
@@ -9,9 +9,11 @@ describe('편집기 그림판 배경', () => {
     expect(canvasBackground('other')).toBe('checker')
   })
 
-  it('흰 배경에서는 어두운 격자선을, 검은 배경에서는 밝은 격자선을 쓴다', () => {
-    expect(gridColor('white')).toMatch(/^rgba\(0, 0, 0, /)
-    expect(gridColor('black')).toMatch(/^rgba\(255, 255, 255, /)
+  it('흰 배경과 검은 배경 모두 어두운 선과 밝은 선을 함께 쓴다', () => {
+    const dark = expect.stringMatching(/^rgba\(0, 0, 0, /)
+    const light = expect.stringMatching(/^rgba\(255, 255, 255, /)
+    expect(gridColors('white')).toEqual([dark, light])
+    expect(gridColors('black')).toEqual([light, dark])
   })
 })
 

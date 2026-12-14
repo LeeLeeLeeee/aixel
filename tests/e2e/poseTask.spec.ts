@@ -398,6 +398,15 @@ test('R02 · 옛 네발 리그의 뼈 선, 관절 이름과 부위 검사 이름
         return rig?.skeleton?.bones.find((bone) => bone.id === id)?.pivot
       }
       await expect(page.locator('.ed-joint-bones line')).toHaveCount(12)
+      const background = page.locator('.ed-background')
+      const floor = page.locator('.ed-ground')
+      const connection = page.locator('.ed-joint-bones line').first()
+      await background.selectOption('white')
+      await expect.soft(floor, '흰 배경의 바닥선').toHaveCSS('background-color', /rgba?\(0, 0, 0/)
+      await expect.soft(connection, '흰 배경의 관절 연결선').toHaveCSS('stroke', /rgba?\(0, 0, 0/)
+      await background.selectOption('checker')
+      await expect(floor).toHaveCSS('background-color', /rgba?\(255, 255, 255/)
+      await expect(connection).toHaveCSS('stroke', /rgba?\(255, 255, 255/)
       await page.mouse.move(...at(19, 17))
       await expect(page.locator('.ed-joint-name')).toHaveText('왼 앞 무릎')
       await page.mouse.move(...at(8, 13))
