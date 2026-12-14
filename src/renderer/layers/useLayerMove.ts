@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { LayeredDoc, LoopLayer } from '../../shared/layered/types'
-import { NUDGE_BIG, arrowStep, movedTo, placeLayer, unmovableWhy, type Edit } from './layerModel'
+import { arrowStep, movedTo, placeLayer, unmovableWhy, type Edit } from './layerModel'
 
 /** Arrow presses this close together (ms after the last key is let go) are one 되돌리기. */
 const KEY_GROUP_MS = 400
@@ -52,7 +52,7 @@ export function useLayerMove({ doc, layer, solo, busy, edit }: {
   const drag = useRef<{ pointer: number; x: number; y: number; per: number; flip: boolean } | null>(null)
   const held = useRef(new Set<string>())
   const timer = useRef<number | null>(null)
-  const why = layer ? unmovableWhy(layer, solo) : '레이어가 없습니다'
+  const why = layer ? unmovableWhy(layer, solo) : '레이어 없음'
   const movable = !why && !busy
 
   // A saved move stays drawn until the save ends: by then the saved document holds it, or a refused save draws the old place.
@@ -84,7 +84,7 @@ export function useLayerMove({ doc, layer, solo, busy, edit }: {
     if (move && !move.done) return `위치 ${move.from.x},${move.from.y} → ${move.to.x},${move.to.y} · ${drag.current ? '놓으면' : '키를 떼면'} 저장`
     if (!layer || why) return why ?? ''
     const at = move?.done && move.id === layer.id ? move.to : layer
-    return `위치 ${at.x},${at.y} · 무대를 끌거나 ←→↑↓로 옮김 (Shift ${NUDGE_BIG}칸)`
+    return `위치 ${at.x},${at.y}`
   })()
 
   return {

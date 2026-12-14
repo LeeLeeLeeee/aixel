@@ -64,7 +64,8 @@ test('레이어 편집: [직접 그리기]로 물보라 한 컷을 칠해 넣고
       await expect(editor).toBeVisible()
       await page.getByTestId('layer-row-spray').locator('.layer-pick').click()
       await page.getByRole('tab', { name: '움직임' }).click()
-      await expect(editor.getByText('비어 있습니다. [그림 요청]으로 컷을 받거나 [직접 그리기]로 그립니다.')).toBeVisible()
+      await expect(editor.getByText('그림 없음', { exact: true })).toBeVisible()
+      await expect(editor.getByRole('button', { name: '그림 요청', exact: true })).toBeEnabled()
 
       // 2D 편집기: 물보라 상자 크기의 빈 그림, 밑에 바탕이 깔림. 한 칸을 칠하고 레이어에 넣습니다.
       await editor.getByRole('button', { name: '직접 그리기', exact: true }).click()
@@ -124,7 +125,7 @@ test('W74 O03 · 물보라 한 컷 취소, 삽입, 합성, 되돌리기', async 
       await page.getByRole('tab', { name: '움직임' }).click()
     }
     await selectSpray()
-    const empty = editor.getByText('비어 있습니다.', { exact: false })
+    const empty = editor.getByText('그림 없음', { exact: true })
     await expect(empty).toBeVisible()
 
     const draw = async () => {

@@ -54,7 +54,7 @@ describe('M37 레이어 편집: 순서, 보이기, 혼자 보기가 그림에 �
     const out = { ...still('spark', 1), x: 2, y: -6 }
     const placed = drawLayerAt(out, 0, sources)
     expect(placed).toMatchObject({ x: 2, y: -6 })
-    expect(farOutside(out, placed, doc.canvas)).toBe('spark 레이어가 판 위로 6칸 나갑니다. 그대로 굽고 소품 그림만 판 크기로 자릅니다.')
+    expect(farOutside(out, placed, doc.canvas)).toBe('「spark」 · 캔버스 위로 6픽셀 벗어남 · 첫 컷만 캔버스 크기로 자름')
     expect(farOutside(still('in', 1), drawLayerAt(still('in', 1), 0, sources), doc.canvas)).toBeNull()
   })
 })
@@ -122,7 +122,7 @@ describe('M37 레이어 편집: 고치기', () => {
     d = setLayerFields(d, 'red', { x: -5, blend: 'add', speed: 1.5 }, '바꿈').doc
     expect(parseLayered(JSON.parse(JSON.stringify(d)))).toEqual(d)
     expect(layeredProblems(d)).toEqual([])
-    expect(removeWhy(d, 'base')).toBe('바탕 레이어는 지울 수 없습니다.')
+    expect(removeWhy(d, 'base')).toBe('바탕 레이어 고정')
     expect(removeLayer(d, 'red').doc.layers.some((l) => l.id === 'red')).toBe(false)
   })
 
@@ -158,9 +158,9 @@ describe('M49 위치 옮기기: 화살표 칸 수, 한 번 옮기기 = 편집 �
 
   it('바탕과 무대에 안 보이는 레이어는 옮기지 않고 그 까닭을 글로 줍니다', () => {
     const base = doc.layers.find((layer) => layer.base)!
-    expect(unmovableWhy(base, null)).toBe('바탕은 옮기지 않습니다')
-    expect(unmovableWhy({ ...still('red', 1), hidden: true }, null)).toBe('무대에 안 보이는 레이어라 옮기지 않습니다')
-    expect(unmovableWhy(still('red', 1), 'green')).toBe('무대에 안 보이는 레이어라 옮기지 않습니다')
+    expect(unmovableWhy(base, null)).toBe('바탕 고정')
+    expect(unmovableWhy({ ...still('red', 1), hidden: true }, null)).toBe('미리 보기에서 숨김')
+    expect(unmovableWhy(still('red', 1), 'green')).toBe('미리 보기에서 숨김')
     expect(unmovableWhy({ ...still('red', 1), hidden: true }, 'red')).toBeNull()
   })
 })

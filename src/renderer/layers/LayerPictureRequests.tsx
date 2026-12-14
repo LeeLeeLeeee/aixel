@@ -104,7 +104,7 @@ function LayerPicturePreview({ view, layer, part, urls, x, y, overlay, opacity, 
     {urls.length > 1 && <div className="layer-picture-timeline">
       <output ref={position} aria-label="보고 있는 컷">{cut + 1}</output> / {urls.length}
       <div aria-label="컷 줄">
-        {urls.map((url, index) => <button type="button" key={index} aria-label={`${index + 1}번째 컷`}
+        {urls.map((url, index) => <button type="button" className="btn-sm" key={index} aria-label={`${index + 1}번째 컷`}
           aria-pressed={!playing && index === cut} onClick={() => onCut(index)}>
           <img src={url} alt="" />
         </button>)}
@@ -225,24 +225,24 @@ function RequestPart({ layer, part, target, seenHash, view, onApplied, onBusy }:
       {body.kind === 'frames' && <label>컷 수 <input type="number" min={1} max={64} value={count || ''} disabled={Boolean(busy)}
         onChange={(event) => setCount(event.target.valueAsNumber)} /></label>}
       <div className="layer-picture-controls">
-        <button type="button" disabled={disabled} onClick={() => void draw()}>후보 3장 요청</button>
-        {selected && <button type="button" disabled={disabled || stale || count !== selected.cuts.length} onClick={() => void draw(true)}>이 후보 다시 그리기</button>}
+        <button type="button" className="btn-sm" disabled={disabled} onClick={() => void draw()}>{stale ? '다시 요청' : '후보 3장 요청'}</button>
+        {selected && <button type="button" className="btn-sm" disabled={disabled || stale || count !== selected.cuts.length} onClick={() => void draw(true)}>이 후보 다시 그리기</button>}
       </div>
-      {busy === 'draw' && <p role="status">Codex가 그림을 그리고 있습니다.</p>}
+      {busy === 'draw' && <p role="status">그리는 중</p>}
       {error && <p role="alert" className="hint hint-warn">{error}</p>}
       {result?.problems.map((problem) => <p key={problem} className="hint hint-warn">{problem}</p>)}
       {result && <div className="layer-picture-candidates" aria-label="그림 후보">
-        {result.candidates.map(({ number, cuts }) => <button type="button" key={number} disabled={Boolean(busy)}
+        {result.candidates.map(({ number, cuts }) => <button type="button" className="btn-sm" key={number} disabled={Boolean(busy)}
           aria-pressed={number === chosen} onClick={() => { setChosen(number); setCut(0) }}>
-          <img src={cuts[0]} alt="" />후보 {number}
+          <img src={cuts[0]} alt="" />후보 {number}<span style={{ visibility: number === chosen ? 'visible' : 'hidden' }}>고름</span>
         </button>)}
       </div>}
-      {stale && <p className="hint hint-warn" role="status">작업본이 바뀌었습니다. 후보를 다시 요청해 주세요.</p>}
+      {stale && <p className="hint hint-warn" role="status">작업본 바뀜</p>}
     </section>
     <section>
       <div className="layer-picture-controls">
-        <button type="button" aria-pressed={overlay} onClick={() => setOverlay(true)}>겹쳐 보기</button>
-        <button type="button" aria-pressed={!overlay} onClick={() => setOverlay(false)}>레이어만</button>
+        <button type="button" className="btn-sm" aria-pressed={overlay} onClick={() => setOverlay(true)}>겹쳐 보기</button>
+        <button type="button" className="btn-sm" aria-pressed={!overlay} onClick={() => setOverlay(false)}>레이어만</button>
         <label>진하기 <input type="range" min={0} max={100} value={opacity} onChange={(event) => setOpacity(event.target.valueAsNumber)} /></label>
       </div>
       <div className="layer-picture-stage" tabIndex={0} aria-label="미리 보기와 맞춰 붙이기" onKeyDown={nudge}>
@@ -256,20 +256,21 @@ function RequestPart({ layer, part, target, seenHash, view, onApplied, onBusy }:
         </div>
       </div>
       <div className="layer-picture-controls">
-        {(body.kind === 'frames' || body.kind === 'scroll') && <button type="button" onClick={() => setPlaying(!playing)}>{playing ? '멈춤' : '재생'}</button>}
-        {part !== 'pattern' && <button type="button" aria-pressed={marking} disabled={Boolean(busy)}
+        {(body.kind === 'frames' || body.kind === 'scroll') && <button type="button" className="btn-sm" onClick={() => setPlaying(!playing)}>{playing ? '멈춤' : '재생'}</button>}
+        {part !== 'pattern' && <button type="button" className="btn-sm" aria-pressed={marking} disabled={Boolean(busy)}
           onClick={() => { setOverlay(true); setMarking(!marking) }}>위치 그리기</button>}
-        {marked && <button type="button" disabled={Boolean(busy)} onClick={clearGuide}>안내 지우기</button>}
+        {marked && <button type="button" className="btn-sm" disabled={Boolean(busy)} onClick={clearGuide}>안내 지우기</button>}
       </div>
       {selected && <div className="layer-picture-controls" aria-label="맞춰 붙이기">
         <span>맞춰 붙이기 {x}, {y}</span>
-        {Object.entries(arrows).map(([key, [dx, dy]], index) => <button type="button" key={key} disabled={Boolean(busy)}
+        {Object.entries(arrows).map(([key, [dx, dy]], index) => <button type="button" className="btn-sm" key={key} disabled={Boolean(busy)}
           aria-label={`${['왼쪽', '오른쪽', '위', '아래'][index]} 1픽셀`} onClick={() => move(dx, dy)}>{'←→↑↓'[index]}</button>)}
-        <button type="button" disabled={Boolean(busy)} onClick={() => setOffset({ x: 0, y: 0 })}>위치 되돌리기</button>
+        <button type="button" className="btn-sm" disabled={Boolean(busy)} onClick={() => setOffset({ x: 0, y: 0 })}>위치 되돌리기</button>
       </div>}
     </section>
     <footer>
-      <button type="button" className="primary" disabled={!selected || stale || Boolean(busy)} onClick={() => void apply()}>고른 후보 넣기</button>
+      {selected && !stale && current.some(Boolean) && <span className="hint">기존 그림 {current.filter(Boolean).length}장 교체</span>}
+      <button type="button" className="btn-sm primary" disabled={!selected || stale || Boolean(busy)} onClick={() => void apply()}>고른 후보 넣기</button>
     </footer>
   </div>
 }
@@ -291,9 +292,9 @@ export function LayerPictureRequests(props: LayerPictureRequestsProps): React.JS
 
   if (!layer || layer.base || layer.body.kind === 'values') return null
   return <dialog ref={dialog} className="layer-picture-requests" aria-labelledby={title} onCancel={(event) => { event.preventDefault(); if (!busy) onClose() }}>
-    <header><h2 id={title}>{layer.name} 그림 요청</h2><button type="button" disabled={busy} onClick={onClose}>닫기</button></header>
+    <header><h2 id={title}>{layer.name} 그림 요청</h2><button type="button" className="btn-sm" disabled={busy} onClick={onClose}>닫기</button></header>
     {scroll && <nav aria-label="흐르는 그림의 요청">
-      {(['pattern', 'mask'] as const).map((entry) => <button type="button" key={entry} disabled={busy}
+      {(['pattern', 'mask'] as const).map((entry) => <button type="button" className="btn-sm" key={entry} disabled={busy}
         aria-pressed={part === entry} onClick={() => setPart(entry)}>{partName[entry]}</button>)}
     </nav>}
     <RequestPart key={`${layerId}:${part}`} {...props} layer={layer} part={part} onBusy={setBusy} />

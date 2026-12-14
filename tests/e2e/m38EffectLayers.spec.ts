@@ -123,6 +123,21 @@ test('M38 E2: 마법진 템플릿으로 레이어 이펙트를 만들고 캐릭�
     await page.getByLabel('템플릿 이름').fill('내 마법진')
     await button('저장').click()
     await expect(page.locator('.layer-template-note')).toContainText('캔버스, 기준점')
+
+    for (const id of ['rise', 'rune', 'band']) {
+      const row = page.getByTestId(`layer-row-${id}`)
+      await row.locator('.layer-pick').click()
+      await button('지우기').click()
+      await expect(row).toHaveCount(0)
+    }
+    const list = page.getByRole('region', { name: '레이어', exact: true })
+    await expect(list.getByText('레이어 없음', { exact: true })).toBeVisible()
+    const add = list.getByRole('button', { name: '레이어 추가', exact: true })
+    expect((await box(add)).height).toBeGreaterThanOrEqual(36)
+    await add.click()
+    await list.getByRole('button', { name: '프레임', exact: true }).click()
+    await expect(rows).toHaveCount(2)
+    await expect(side).toContainText('새 프레임')
   } finally {
     await app?.close()
     await rm(temp, { recursive: true, force: true })

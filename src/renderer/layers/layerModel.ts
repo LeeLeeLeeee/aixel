@@ -133,8 +133,8 @@ export function renameLayer(doc: LayeredDoc, id: string, name: string): Edit {
 
 /** Why a layer cannot be removed, or null. The base and the last layer stay. */
 export function removeWhy(doc: LayeredDoc, id: string): string | null {
-  if (doc.layers.find((layer) => layer.id === id)?.base) return '바탕 레이어는 지울 수 없습니다.'
-  if (doc.layers.length <= 1) return '레이어가 하나뿐이라 지울 수 없습니다.'
+  if (doc.layers.find((layer) => layer.id === id)?.base) return '바탕 레이어 고정'
+  if (doc.layers.length <= 1) return '마지막 레이어 유지'
   return null
 }
 
@@ -185,8 +185,8 @@ export function arrowStep(key: string, shift: boolean): { dx: number; dy: number
 
 /** Why the picked layer cannot be moved on the stage (바탕, 숨김), or null. */
 export function unmovableWhy(layer: LoopLayer, solo: string | null): string | null {
-  if (layer.base) return '바탕은 옮기지 않습니다'
-  if (solo ? solo !== layer.id : layer.hidden) return '무대에 안 보이는 레이어라 옮기지 않습니다'
+  if (layer.base) return '바탕 고정'
+  if (solo ? solo !== layer.id : layer.hidden) return '미리 보기에서 숨김'
   return null
 }
 
@@ -252,5 +252,5 @@ export function farOutside(layer: LoopLayer, placed: { x: number; y: number; ima
   const worst = Math.max(up, left, down, right)
   if (worst <= 0) return null
   const side = worst === up ? '위로' : worst === down ? '아래로' : worst === left ? '왼쪽으로' : '오른쪽으로'
-  return `${layer.name} 레이어가 판 ${side} ${worst}칸 나갑니다. 그대로 굽고 소품 그림만 판 크기로 자릅니다.`
+  return `「${layer.name}」 · 캔버스 ${side} ${worst}픽셀 벗어남 · 첫 컷만 캔버스 크기로 자름`
 }

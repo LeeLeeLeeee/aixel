@@ -21,11 +21,11 @@ export function lastsLabel(lasts: EffectLasts): string {
 /** 「1.20초」 for the stage chip and the bar. */
 export const seconds = (ms: number): string => `${(ms / 1000).toFixed(2)}초`
 
-/** One line under an effect layer's name: 「뒤 · 3초 · 실제 3360ms」, 「앞 · 한 번 · 420ms」, empty layers 「그림 없음 · 보내지 않음」. */
+/** One line under an effect layer's name: 「뒤 · 3초 · 실제 3360ms」, 「앞 · 한 번 · 420ms」, empty layers 「그림 없음 · 안 보냄」. */
 export function effectLayerState(layer: LoopLayer, castMs: number): string {
   const play = layer.play ?? DEFAULT_PLAY
   const side = play.behind ? '뒤' : '앞'
-  if (isEmptyLayer(layer)) return `${side} · 그림 없음 · 보내지 않음`
+  if (isEmptyLayer(layer)) return `${side} · 그림 없음 · 안 보냄`
   const life = Math.round(effectLayerLife(layer, castMs))
   const delay = play.delayMs ? ` · ${play.delayMs}ms 뒤 시작` : ''
   return `${side} · ${lastsLabel(play.lasts)} · ${typeof play.lasts === 'object' ? `실제 ${life}ms` : `${life}ms`}${delay}`
@@ -34,10 +34,10 @@ export function effectLayerState(layer: LoopLayer, castMs: number): string {
 /** 「실제 3360ms 보임」 under 정한 시간, or the plain life for the others. */
 export function actualLine(layer: LoopLayer, castMs: number): string {
   if (!layer.play) return ''
-  if (isEmptyLayer(layer)) return '그림이 없어 보내지 않습니다. [그림 요청]이나 [직접 그리기]로 채웁니다.'
+  if (isEmptyLayer(layer)) return '그림 없음 · 안 보냄'
   const life = Math.round(effectLayerLife(layer, castMs))
   if (layer.play.lasts === 'once') return `한 바퀴 ${life}ms 보이고 사라짐`
-  if (layer.play.lasts === 'cast') return `시전이 끝나면 돌던 바퀴를 마치고 사라짐 · 지금 무대에서 ${life}ms`
+  if (layer.play.lasts === 'cast') return `시전 끝 · 바퀴 마치고 사라짐 · ${life}ms`
   return `실제 ${life}ms 보임 · 돌던 바퀴를 마치고 사라짐`
 }
 

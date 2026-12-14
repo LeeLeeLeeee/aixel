@@ -44,9 +44,12 @@ function SeamPair({ a, b, split, label }: { a: Placed | null; b: Placed | null; 
 /** The automatic check a layer kind allows (2절): computed for value and scroll layers, by eye for frames. */
 function seamCheck(layer: LoopLayer, sources: SampleSources): { chip: string; tone: string; text: string } {
   const { body } = layer
-  if (body.kind === 'still') return { chip: '반복 없음', tone: 'chip-wait', text: '정지 레이어는 늘 같은 그림입니다.' }
-  if (isEmptyLayer(layer)) return { chip: '비어 있음', tone: 'chip-wait', text: '그림을 채우면 이음새를 봅니다.' }
-  if (body.kind === 'frames') return { chip: '해당 없음', tone: 'chip-wait', text: '프레임은 계산으로 알 수 없어 사람이 봅니다.' }
+  if (isEmptyLayer(layer)) return { chip: '그림 먼저', tone: 'chip-wait', text: '' }
+  if (body.kind === 'still') return { chip: '정지 · 같음', tone: 'chip-wait', text: '' }
+  if (body.kind === 'frames') return { chip: '눈으로 확인', tone: 'chip-wait', text: '' }
+  if (body.kind === 'scroll' && ((body.pattern && !sources.picture(body.pattern)) || (body.mask && !sources.picture(body.mask)))) {
+    return { chip: '그림 읽지 못함', tone: 'chip-wait', text: '' }
+  }
   const B = baseLoopMs(body)
   const end = drawLayerLocal(layer, B, sources)
   const start = drawLayerLocal(layer, 0, sources)
@@ -56,10 +59,10 @@ function seamCheck(layer: LoopLayer, sources: SampleSources): { chip: string; to
     if (end.x !== start.x || end.y !== start.y || end.image.width !== start.image.width || end.image.height !== start.image.height) diff = Infinity
     else for (let i = 3; i < end.image.data.length; i += 4) if ([0, 1, 2, 3].some((k) => end.image.data[i - 3 + k] !== start.image.data[i - 3 + k])) diff++
   }
-  const counted = Number.isFinite(diff) ? `다른 칸 ${diff}` : '그림 크기가 다름'
+  const counted = Number.isFinite(diff) ? `다른 픽셀 ${diff}` : '그림 크기가 다름'
   return {
-    chip: diff === 0 ? '통과' : '다름', tone: diff === 0 ? 'chip-mine' : 'chip-changed',
-    text: `${Math.round(B)}ms와 0ms 그림을 계산해 견줌 · ${counted}`
+    chip: diff === 0 ? '이어짐' : '다름', tone: diff === 0 ? 'chip-mine' : 'chip-changed',
+    text: `${Math.round(B)}ms ↔ 0ms · ${counted}`
   }
 }
 
@@ -117,7 +120,7 @@ export function SeamCompare({ doc, sources, view, layerId, t, floor, busy, onPic
   return (
     <div className="seam-compare">
       <section className="card seam-card" aria-label="끝 → 처음 이음새">
-        <div className="layer-head"><h3>끝 → 처음 이음새</h3><span className="hint">고른 레이어 한 바퀴의 끝과 처음</span></div>
+        <div className="layer-head"><h3>끝 → 처음 이음새</h3></div>
         <div className="side-row">{doc.layers.map((item) => (
           <button key={item.id} type="button" className={item.id === layer.id ? 'btn btn-sm btn-on' : 'btn btn-sm'} aria-pressed={item.id === layer.id}
             onClick={() => onPickLayer(item.id)}>{item.name}</button>
@@ -136,22 +139,21 @@ export function SeamCompare({ doc, sources, view, layerId, t, floor, busy, onPic
             : <label className="side-row">가운데 선 <input type="range" min={0} max={100} value={split} aria-label="가운데 선" onChange={(event) => setSplit(event.currentTarget.valueAsNumber)} /></label>}
         </div>
         <div className="seam-checks">
-          <div><span className="hint">자동 검사 (계산)</span><p data-testid="seam-check"><span className={`chip ${check.tone}`}>{check.chip}</span> {check.text}</p></div>
-          <div><span className="hint">눈으로 확인</span><p>{body.kind === 'frames' ? '끝 컷에서 사라진 것이 첫 컷에서 다시 생기면 이어진 것입니다.' : '계산으로 이어짐을 확인했습니다.'}</p></div>
+          <p data-testid="seam-check"><span className={`chip ${check.tone}`}>{check.chip}</span> {check.text}</p>
         </div>
       </section>
       <section className="card seam-card" aria-label="판 비교">
-        <div className="layer-head"><h3>판 비교</h3><span className="hint">판은 이 단계를 확정할 때 쌓입니다</span></div>
+        <div className="layer-head"><h3>판 비교</h3></div>
         <div className="side-row">
           <label>견줄 판 <select className="input input-sm" value={versionNo ?? ''} aria-label="견줄 판" disabled={!view.versions.length}
             onChange={(event) => setVersionNo(event.target.value ? Number(event.target.value) : null)}>
             {view.versions.length ? view.versions.map((item) => <option key={item.version} value={item.version}>{item.version}판</option>) : <option value="">저장한 판 없음</option>}
           </select></label>
-          <span className="hint">↔ 지금 작업본</span>
           <span className="side-push" />
           <button type="button" className={compareMode === 'slide' ? 'btn btn-sm btn-on' : 'btn btn-sm'} aria-pressed={compareMode === 'slide'} onClick={() => { setCompareMode('slide'); setCompareValue(50) }}>밀어 보기</button>
           <button type="button" className={compareMode === 'overlay' ? 'btn btn-sm btn-on' : 'btn btn-sm'} aria-pressed={compareMode === 'overlay'} onClick={() => { setCompareMode('overlay'); setCompareValue(50) }}>겹쳐 보기</button>
         </div>
+        <p className="hint">{version ? (compareMode === 'slide' ? `왼쪽 작업본 · 오른쪽 ${version.version}판 · 같은 시각` : `작업본 위에 ${version.version}판`) : '확정한 판 없음 · 단계 확정 뒤 비교'}</p>
         <LayerStage side={{ doc, sources }} view={view} t={t} floor={floor} maxHeight={240} label="판 비교 무대"
           compare={version ? { other: { doc: version.doc, sources: versionSources }, mode: compareMode, value: compareValue } : null} />
         <div className="seam-under">
@@ -159,10 +161,9 @@ export function SeamCompare({ doc, sources, view, layerId, t, floor, busy, onPic
             ? <label className="side-row">가운데 선 <input type="range" min={0} max={100} value={compareValue} aria-label="판 비교 가운데 선" onChange={(event) => setCompareValue(event.currentTarget.valueAsNumber)} /></label>
             : <OpacityControl value={compareValue} onChange={setCompareValue} label={`${versionNo ?? ''}판`} />}
         </div>
-        <p className="hint">{version ? (compareMode === 'slide' ? `왼쪽 지금 작업본, 오른쪽 ${version.version}판. 두 판이 같은 시각으로 함께 움직입니다.` : `지금 작업본 위에 ${version.version}판을 겹칩니다.`) : '이 단계를 한 번 확정하면 판이 생겨 견줄 수 있습니다.'}</p>
         <div className="side-row">
           <button className="btn btn-sm" type="button" disabled={busy || !version} onClick={() => version && onRestore(version.version, version.doc)}>{version?.version ?? ''}판으로 되돌리기</button>
-          <span className="hint">레이어 작업본을 그 판으로 덮어씁니다. 위쪽 [되돌리기]로 다시 살릴 수 있고, 판은 그대로 남습니다.</span>
+          {version && <span className="hint">작업본 레이어 {doc.layers.length}개 덮어씀 · 되돌리기 가능</span>}
         </div>
       </section>
     </div>

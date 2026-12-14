@@ -6,7 +6,7 @@ import { drawLayerAt, sentAsValues, type Rgba, type SampleSources } from '../../
 import { LAYERED_LIMITS } from '../../shared/layered/validate'
 import type { LayeredDoc, LoopLayer, ScrollDirection } from '../../shared/layered/types'
 import { DEFAULT_PLAY, actualLine, setBehind, setPlay } from './effectLayerModel'
-import { NUDGE_BIG, kindChip, scrollEdgeDiff, scrollLoopText, setLayerBody, setLayerFields, type Edit } from './layerModel'
+import { kindChip, scrollEdgeDiff, scrollLoopText, setLayerBody, setLayerFields, type Edit } from './layerModel'
 
 const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2] as const
 const ARROWS: Readonly<Record<ScrollDirection, string>> = { down: '↓', up: '↑', left: '←', right: '→' }
@@ -101,6 +101,7 @@ function PictureSize({ width, height, label, busy, onResize }: {
   const valid = (n: string) => /^\d+$/.test(n) && Number(n) >= 1 && Number(n) <= LAYERED_LIMITS.box
   const changed = Number(w) !== width || Number(h) !== height
   const disabled = busy || !changed || !valid(w) || !valid(h)
+  const clips = !disabled && (Number(w) < width || Number(h) < height)
   const apply = (mode: LayerPictureResize['mode']) => onResize({ mode, width: Number(w), height: Number(h) })
   return (
     <div className="side-grid" role="group" aria-label={`${label} 크기`}>
@@ -113,11 +114,10 @@ function PictureSize({ width, height, label, busy, onResize }: {
           onChange={(event) => setHeight(event.target.value)} />
       </label>
       <div className="side-row side-wide">
-        <button className="btn btn-sm" type="button" disabled={disabled} onClick={() => apply('canvas')}
-          title="왼쪽 위 자리를 기준으로 투명한 칸을 더하거나 끝을 자릅니다.">판 크기 바꾸기</button>
-        <button className="btn btn-sm" type="button" disabled={disabled} onClick={() => apply('scale')}
-          title="가장 가까운 칸의 색을 골라 그림을 늘이거나 줄입니다.">늘이기·줄이기</button>
+        <button className="btn btn-sm" type="button" disabled={disabled} onClick={() => apply('canvas')}>판 크기 바꾸기</button>
+        <button className="btn btn-sm" type="button" disabled={disabled} onClick={() => apply('scale')}>늘이기·줄이기</button>
       </div>
+      {clips && <p className="hint hint-warn side-wide" role="status">판 크기 줄이면 밖의 픽셀 잘림</p>}
     </div>
   )
 }
@@ -169,7 +169,7 @@ export function LayerSide({ doc, layer, sources, t, busy, palette, onEdit, onReq
       <div className={effect ? 'side-tabs side-tabs-4' : 'side-tabs'} role="tablist" aria-label="값 묶음">
         {groups.map(([key, label]) => (
           <button key={key} type="button" role="tab" aria-selected={group === key} className={group === key ? 'btn btn-sm btn-on' : 'btn btn-sm'}
-            onClick={() => setGroup(key)}>{label}</button>
+            onClick={() => setGroup(key)}>{label}<span aria-hidden="true" style={{ visibility: group === key ? 'visible' : 'hidden' }}> ✓</span></button>
         ))}
       </div>
       <div className="side-scroll" role="tabpanel" aria-label={groups.find(([key]) => key === group)?.[1]}>
@@ -202,7 +202,7 @@ export function LayerSide({ doc, layer, sources, t, busy, palette, onEdit, onReq
           </div>
         </div> : null}
         {group === 'play' ? <>
-          {asValues ? <p className="hint">한 번 트는 값 레이어는 값 그대로 보내서 1배, 시작 어긋남 0으로 틉니다.</p> : null}
+          {asValues ? <p className="hint">속도 1배 · 시작 어긋남 0</p> : null}
           {body.kind !== 'still' && !asValues ? <div className="side-grid">
             <label className="side-field"><span>속도</span>
               <select className="input input-sm" value={layer.speed} disabled={busy} aria-label="속도"
@@ -223,25 +223,24 @@ export function LayerSide({ doc, layer, sources, t, busy, palette, onEdit, onReq
         </> : null}
 
         {group === 'place' ? <>
-          {layer.base ? <p className="hint">바탕은 옮기지 않습니다. 다른 레이어를 바탕에 맞춰 옮깁니다.</p> : <div className="side-grid">
+          {layer.base ? <p className="hint">바탕 고정</p> : <div className="side-grid">
             <NumberBox label="위치 x" value={layer.x} min={LAYERED_LIMITS.position.min} max={LAYERED_LIMITS.position.max} disabled={busy} sideways onValue={(x) => fields({ x }, `위치 x ${x}`)} />
             <NumberBox label="위치 y" value={layer.y} min={LAYERED_LIMITS.position.min} max={LAYERED_LIMITS.position.max} disabled={busy} onValue={(y) => fields({ y }, `위치 y ${y}`)} />
-            <span className="hint side-wide">무대를 끌거나, 무대나 목록에서 ←→↑↓(Shift {NUDGE_BIG}칸)로 옮깁니다. 칸 안에서는 화살표로 1칸씩.</span>
           </div>}
           {!layer.base && body.kind !== 'values' && onResize ? <PictureSize key={`${layer.id}:${body.width}:${body.height}`}
             width={body.width} height={body.height} label={body.kind === 'scroll' ? '마스크' : '그림'} busy={busy} onResize={onResize} /> : null}
-          {body.kind === 'values' ? <p className="hint">값 레이어는 그림 크기가 없습니다. 퍼지는 크기는 「움직임」의 값으로 정합니다.</p> : null}
+          {body.kind === 'values' ? <p className="hint">그림 크기 없음 · 「움직임」에서 퍼지는 크기 조절</p> : null}
         </> : null}
 
         {group === 'motion' ? <>
-          {body.kind === 'still' ? <p className="hint">{layer.base ? '바탕은 손질한 그림입니다. 고치려면 [바탕 직접 그리기]를 누릅니다.' : '움직이지 않는 그림 한 장입니다.'}</p> : null}
+          {body.kind === 'still' && !layer.base ? <p className="hint">정지 그림</p> : null}
 
           {body.kind === 'frames' ? <div className="side-cuts">
             <div className="side-row"><span>컷마다 시간 (ms)</span><span className="hint">합 {body.cuts.reduce((sum, cut) => sum + cut.durationMs, 0)}ms</span></div>
             {body.cuts.length ? <div className="side-cut-grid">
               {body.cuts.map((cut, i) => <NumberBox key={i} label={`${i + 1}컷`} value={cut.durationMs} min={20} max={60000} disabled={busy}
                 onValue={(durationMs) => onEdit(setLayerBody(doc, layer.id, { ...body, cuts: body.cuts.map((other, n) => n === i ? { ...other, durationMs } : other) }, `${i + 1}컷 시간 ${durationMs}ms`))} />)}
-            </div> : <p className="hint">비어 있습니다. [그림 요청]으로 컷을 받거나 [직접 그리기]로 그립니다.</p>}
+            </div> : <p className="hint">그림 없음</p>}
           </div> : null}
 
           {body.kind === 'scroll' ? <div className="side-scrollbody">
@@ -256,7 +255,7 @@ export function LayerSide({ doc, layer, sources, t, busy, palette, onEdit, onReq
                 ))}
               </div>
               <div className="side-flow-fields">
-                <NumberBox label="속도" unit="칸/초" value={Math.round(body.pxPerSec)} min={1} max={256} disabled={busy}
+                <NumberBox label="속도" unit="픽셀/초" value={Math.round(body.pxPerSec)} min={1} max={256} disabled={busy}
                   onValue={(pxPerSec) => onEdit(setLayerBody(doc, layer.id, { ...body, pxPerSec }, `흐르는 속도 ${pxPerSec}칸/초`))} />
               </div>
             </div>
@@ -274,10 +273,10 @@ export function LayerSide({ doc, layer, sources, t, busy, palette, onEdit, onReq
                   {(() => {
                     const diff = scrollEdgeDiff(body, pattern)
                     const edge = body.direction === 'up' || body.direction === 'down' ? '위아래' : '좌우'
-                    return <><span className={diff ? 'chip chip-changed' : 'chip chip-mine'}>{diff ? `다름 ${diff}` : '통과'}</span> {edge} 가장자리 다른 칸 {diff}</>
+                    return <><span className={diff ? 'chip chip-changed' : 'chip chip-mine'}>{diff ? `다름 ${diff}` : '통과'}</span> {edge} 가장자리 다른 픽셀 {diff}</>
                   })()}
-                </p> : <p className="hint">무늬가 비어 있습니다. [그림 요청]으로 받거나 [무늬 직접 그리기]로 그립니다.</p>}
-                <p className="hint">{body.mask ? '모양(마스크) 안에서만 보입니다.' : '모양(마스크)이 없어 상자 전체에 보입니다.'}</p>
+                </p> : <p className="hint">무늬 없음</p>}
+                <p className="hint">{body.mask ? '마스크 안만 보임' : '마스크 없음 · 상자 전체에 보임'}</p>
               </div>
             </div>
           </div> : null}
@@ -286,11 +285,14 @@ export function LayerSide({ doc, layer, sources, t, busy, palette, onEdit, onReq
             <div className="side-subtabs" role="tablist" aria-label="값 레이어 움직임">
               {VALUE_PARTS.map(([key, label]) => (
                 <button key={key} type="button" role="tab" aria-selected={valuePart === key} className={valuePart === key ? 'btn btn-sm btn-on' : 'btn btn-sm'}
-                  onClick={() => setValuePart(key)}>{label}</button>
+                  onClick={() => setValuePart(key)}>{label}<span aria-hidden="true" style={{ visibility: valuePart === key ? 'visible' : 'hidden' }}> ✓</span></button>
               ))}
             </div>
-            {body.layers.length > 1 && valuePart !== 'spawn' ? <div className="side-row">{body.layers.map((item) => (
-              <button key={item.id} type="button" className={item.id === valueLayer.id ? 'btn btn-sm btn-on' : 'btn btn-sm'} onClick={() => setValueId(item.id)}>{item.id}</button>
+            {body.layers.length > 1 && valuePart !== 'spawn' ? <div className="side-row">{body.layers.map((item, index) => (
+              <button key={item.id} type="button" className={item.id === valueLayer.id ? 'btn btn-sm btn-on' : 'btn btn-sm'}
+                aria-pressed={item.id === valueLayer.id} onClick={() => setValueId(item.id)}>
+                {index + 1}번째 움직임<span aria-hidden="true" style={{ visibility: item.id === valueLayer.id ? 'visible' : 'hidden' }}> ✓</span>
+              </button>
             ))}</div> : null}
             {valuePart === 'spawn' ? <>
               <div className="side-grid">
