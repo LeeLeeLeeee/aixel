@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { applyValueChange, isValueChange } from '../../src/core/edits'
+import type { PixelDocument, RigBone, RigPartLayer } from '../../src/core/methods/pixel/document'
 import { guideImage, initialFit } from '../../src/core/methods/pixel/mannequin'
-import { hiddenCells, paintShape } from '../../src/core/methods/pixel/rigChanges'
+import { hiddenCells, moveCells, paintShape, setPartPoint } from '../../src/core/methods/pixel/rigChanges'
+import { partOwners } from '../../src/core/methods/pixel/rigOverlay'
 import { blankImage, decodePng, encodePng, pixelAt, setPixel } from '../../src/core/png'
 import { StageStore } from '../../src/core/stage'
 import { createCharacter, JOINTS, PARTS } from '../../src/core/stages/character'
@@ -13,6 +15,7 @@ import { tempLibrary } from './helpers'
 
 const pythonPath = process.env.AIXEL_TEST_PYTHON
 const options = { pythonPath }
+type Blobs = Awaited<ReturnType<typeof poseInputs>>['asset']['blobs']
 
 async function poseInputs() {
   const lib = await tempLibrary()
@@ -30,6 +33,43 @@ async function poseInputs() {
     id: 'model', name: '모형', kind: 'rig-part' as const, visible: true, parts: [], shapes: [], frames: {}, mannequin: fit
   }] }
   return { asset, touch, model }
+}
+
+function withRig(document: PixelDocument, layer: RigPartLayer): PixelDocument {
+  return { ...document, layers: document.layers.map((item) => item.id === layer.id ? layer : item) }
+}
+
+function moveJoint(document: PixelDocument, id: string, dx: number, dy = 0): PixelDocument {
+  const layer = rigLayer(document)!
+  const skeleton = layer.skeleton!
+  const move = (bone: RigBone) => bone.id === id ? { ...bone, pivot: { x: bone.pivot.x + dx, y: bone.pivot.y + dy } } : bone
+  return withRig(document, { ...layer, skeleton: { ...skeleton, bones: skeleton.bones.map(move) } })
+}
+
+async function ownerNames(document: PixelDocument, blobs: Blobs) {
+  const layer = rigLayer(document)!
+  const images = new Map(await Promise.all(layer.shapes.map(async ({ image }) => [image.hash, decodePng(await blobs.get(image))] as const)))
+  const owners = partOwners(layer, document.frames[0].id, images, document.width, document.height)
+  return Array.from(owners, (index) => layer.parts[index]?.id)
+}
+
+async function coveredPaint(document: PixelDocument, blobs: Blobs) {
+  const layer = rigLayer(document)!
+  const frame = document.frames[0].id
+  const spots = []
+  for (const place of layer.frames[frame]) {
+    const hidden = await hiddenCells(document, { blobs }, layer, frame, place.shapeId)
+    const shape = layer.shapes.find(({ id }) => id === place.shapeId)!
+    const image = decodePng(await blobs.get(shape.image))
+    for (const cell of hidden) {
+      const [x, y] = cell.split(',').map(Number)
+      const before = pixelAt(image, x, y)
+      if (before && place.x + x >= 0 && place.y + y >= 0 && place.x + x < document.width && place.y + y < document.height) {
+        spots.push({ place, x, y, before })
+      }
+    }
+  }
+  return spots
 }
 
 describe.skipIf(!pythonPath)('자세 계산', { timeout: 60_000 }, () => {
@@ -57,6 +97,120 @@ describe.skipIf(!pythonPath)('자세 계산', { timeout: 60_000 }, () => {
     }
   })
 
+  it('관절을 옮겨 다시 자를 때 부위의 붙는 점과 도는 점을 옮긴 거리를 유지한다', async () => {
+    const { asset, touch, model } = await poseInputs()
+    const { document: joints } = await calculatePoseJoints({ asset, touch, model }, options)
+    const first = await calculatePoseParts({ asset, touch, joints }, options)
+    if (first.kind !== 'ready') throw new Error('첫 재단 결과가 없습니다')
+    const baseline = first.baseline
+    const rig = rigLayer(baseline)!
+    const part = rig.parts.find(({ id }) => id === 'arm_l_lo')!
+    const anchored = setPartPoint(baseline, rig.id, part.id, 'anchor', { before: part.anchor, after: { x: part.anchor.x + 1, y: part.anchor.y } })
+    let document = anchored.filter(isValueChange).reduce((doc, change) => applyValueChange(doc, change, 'forward'), baseline)
+    const turned = setPartPoint(document, rig.id, part.id, 'pivot', { before: part.pivot, after: { x: part.pivot.x, y: part.pivot.y + 2 } })
+    document = turned.filter(isValueChange).reduce((doc, change) => applyValueChange(doc, change, 'forward'), document)
+
+    const moved = moveJoint(joints, part.joint!, 3)
+    const recut = await calculatePoseParts({ asset, touch, joints: moved, prior: { baseline, document } }, options)
+    expect(recut.kind).toBe('ready')
+    if (recut.kind !== 'ready') return
+    const raw = rigLayer(recut.baseline)!.parts.find(({ id }) => id === part.id)!
+    expect(raw.anchor.x).toBe(part.anchor.x + 3)
+    expect(rigLayer(recut.result.document)!.parts.find(({ id }) => id === part.id)).toMatchObject({
+      anchor: { x: raw.anchor.x + 1, y: raw.anchor.y }, pivot: { x: raw.pivot.x, y: raw.pivot.y + 2 }
+    })
+    expect(recut.result.checks.find(({ id }) => id === 'recompose')?.ok).toBe(true)
+
+    const layer = rigLayer(moved)!
+    const skeleton = layer.skeleton!
+    const hidden = withRig(moved, { ...layer, skeleton: {
+      ...skeleton, slots: skeleton.slots!.map((slot) => slot.id === part.id ? { ...slot, shown: false } : slot)
+    } })
+    expect(await calculatePoseParts({ asset, touch, joints: hidden, prior: { baseline, document } }, options)).toMatchObject({
+      kind: 'conflict', previous: document, unkeptPoints: [{ partId: part.id, point: 'anchor' }, { partId: part.id, point: 'pivot' }]
+    })
+  })
+
+  it('경계 이동의 원래 부위가 바뀌거나 칸이 지워지면 비교 결과를 돌려주고 나머지 이동을 유지한다', async () => {
+    const { asset, touch, model } = await poseInputs()
+    const { document: joints } = await calculatePoseJoints({ asset, touch, model }, options)
+    const first = await calculatePoseParts({ asset, touch, joints }, options)
+    const moved = moveJoint(joints, 'arm_l_lo', 6, 2)
+    const raw = await calculatePoseParts({ asset, touch, joints: moved }, options)
+    if (first.kind !== 'ready' || raw.kind !== 'ready') throw new Error('재단 결과가 없습니다')
+    const baseline = first.baseline
+    const layer = rigLayer(baseline)!
+    const [oldOwners, newOwners] = await Promise.all([ownerNames(baseline, asset.blobs), ownerNames(raw.baseline, asset.blobs)])
+    const to = layer.parts.at(-1)!.id
+    const changed = oldOwners.findIndex((from, i) => from && from !== to && newOwners[i] && newOwners[i] !== from && newOwners[i] !== to)
+    const steady = oldOwners.flatMap((from, i) => from && from !== to && newOwners[i] === from ? [i] : []).slice(0, 2)
+    expect(changed).toBeGreaterThanOrEqual(0)
+    expect(steady).toHaveLength(2)
+    const cells = [changed, ...steady].map((i) => ({ x: i % touch.width, y: Math.floor(i / touch.width), from: oldOwners[i]! }))
+    const [changedCell, erasedCell, safeCell] = cells
+    const edits = await moveCells(baseline, { blobs: asset.blobs }, layer.id, baseline.frames[0].id, to, cells)
+    const document = edits.filter(isValueChange).reduce((doc, change) => applyValueChange(doc, change, 'forward'), baseline)
+    const pictureLayer = touch.layers[0]
+    if (pictureLayer.kind !== 'pixel') throw new Error('손질 그림의 픽셀 레이어가 없습니다')
+    const frame = touch.frames[0].id
+    const cel = pictureLayer.cels[frame]
+    const picture = decodePng(await asset.blobs.get(cel.image))
+    setPixel(picture, erasedCell.x, erasedCell.y, null)
+    const erased = { ...touch, layers: [{ ...pictureLayer, cels: { [frame]: { ...cel, image: await asset.blobs.put(encodePng(picture), 'png') } } }] }
+    const source = { asset, touch: erased, joints: moved, prior: { baseline, document } }
+    const conflict = await calculatePoseParts(source, options)
+    expect(conflict).toMatchObject({ kind: 'conflict', previous: document,
+      unkeptMoves: [{ part: to, cells: [[changedCell.x, changedCell.y], [erasedCell.x, erasedCell.y]] }] })
+    if (conflict.kind !== 'conflict') return
+    const fresh = await calculatePoseParts(source, options, { kind: 'fresh', sourceHash: conflict.sourceHash })
+    expect(fresh).toMatchObject({ kind: 'ready' })
+    if (fresh.kind !== 'ready') return
+    expect(rigLayer(fresh.result.document)?.moves).toEqual([{ part: to, cells: [[safeCell.x, safeCell.y]] }])
+    expect(rigLayer(fresh.baseline)?.moves).toEqual([])
+    const owners = await ownerNames(fresh.result.document, asset.blobs)
+    expect(owners[changed]).toBe(newOwners[changed])
+    expect(owners[steady[0]]).toBeUndefined()
+    expect(owners[steady[1]]).toBe(to)
+    expect(await calculatePoseParts({ ...source, prior: { baseline: fresh.baseline, document: fresh.result.document } }, options))
+      .toMatchObject({ kind: 'ready', result: { document: fresh.result.document } })
+  })
+
+  it('새 손질 팔레트에서 이펙트의 실제 색을 유지하고 쓸 수 없는 색은 충돌로 돌려준다', async () => {
+    const { asset, touch, model } = await poseInputs()
+    const { document: joints } = await calculatePoseJoints({ asset, touch, model }, options)
+    const layer = rigLayer(joints)!
+    const skeleton = layer.skeleton!
+    const bone = skeleton.bones[0].id
+    const withEffect = withRig(joints, { ...layer, skeleton: { ...skeleton, slots: [
+      ...skeleton.slots!, { id: 'spark', bone, bones: [bone], shown: false, fx: true }
+    ] } })
+    const source = { asset, touch, joints: withEffect }
+    const first = await calculatePoseParts(source, options)
+    if (first.kind !== 'ready') throw new Error('첫 재단 결과가 없습니다')
+    const baseline = first.baseline
+    const rig = rigLayer(baseline)!
+    const frame = baseline.frames[0].id
+    const spark = blankImage(1, 1)
+    setPixel(spark, 0, 0, '#ff00ff')
+    const shape = { id: 'spark.base', partId: 'spark', name: 'base', image: await asset.blobs.put(encodePng(spark), 'png') }
+    const document = withRig(baseline, { ...rig,
+      parts: [...rig.parts, { id: 'spark', name: '이펙트', parent: null, joint: bone, role: 'fx', anchor: { x: 0, y: 0 }, pivot: { x: 0, y: 0 } }],
+      shapes: [...rig.shapes, shape], frames: { [frame]: [...rig.frames[frame], { partId: 'spark', shapeId: shape.id, x: 0, y: 0, z: 0, swap: {} }] }
+    })
+    const prior = { baseline, document }
+    const reordered = await calculatePoseParts({ ...source, prior, touch: { ...touch, palette: [...touch.palette].reverse() } }, options)
+    expect(reordered.kind).toBe('ready')
+    if (reordered.kind !== 'ready') return
+    expect(rigLayer(reordered.result.document)?.shapes.find(({ id }) => id === shape.id)?.image).toEqual(shape.image)
+
+    const changed = { ...source, prior, touch: { ...touch, palette: touch.palette.filter((color) => color !== '#ff00ff') } }
+    const conflict = await calculatePoseParts(changed, options)
+    expect(conflict).toMatchObject({ kind: 'conflict', previous: document, unkeptFx: [{ partId: 'spark', colors: ['#ff00ff'] }] })
+    if (conflict.kind !== 'conflict') return
+    const fresh = await calculatePoseParts(changed, options, { kind: 'fresh', sourceHash: conflict.sourceHash })
+    expect(fresh).toMatchObject({ kind: 'ready', result: { document: conflict.cut } })
+  })
+
   it('가려진 칸에 대한 선택을 먼저 묻고, 유지·새로 자르기·취소와 오래된 선택을 구별한다', async () => {
     const inputs = await poseInputs()
     const { document: joints } = await calculatePoseJoints(inputs, options)
@@ -65,21 +219,8 @@ describe.skipIf(!pythonPath)('자세 계산', { timeout: 60_000 }, () => {
     if (first.kind !== 'ready') throw new Error('첫 재단 결과가 없습니다')
     const baseline = first.result.document
     const layer = rigLayer(baseline)!
-    const frame = baseline.frames[0].id
     const context = { blobs: inputs.asset.blobs }
-    const spots = []
-    for (const place of layer.frames[frame]) {
-      const hidden = await hiddenCells(baseline, context, layer, frame, place.shapeId)
-      const shape = layer.shapes.find(({ id }) => id === place.shapeId)!
-      const image = decodePng(await context.blobs.get(shape.image))
-      for (const cell of hidden) {
-        const [x, y] = cell.split(',').map(Number)
-        const before = pixelAt(image, x, y)
-        if (before && place.x + x >= 0 && place.y + y >= 0 && place.x + x < baseline.width && place.y + y < baseline.height) {
-          spots.push({ place, x, y, before })
-        }
-      }
-    }
+    const spots = await coveredPaint(baseline, context.blobs)
     expect(spots.length).toBeGreaterThan(1)
     let document = baseline
     const edits = [spots[0], spots[1]].map(({ place, x, y, before }, index) => ({
@@ -123,5 +264,49 @@ describe.skipIf(!pythonPath)('자세 계산', { timeout: 60_000 }, () => {
       kind: 'conflict', previous: document, cut: raw.result.document,
       unkept: [{ partId: edits[0].place.partId, after: '#ff00ff' }]
     })
+  })
+
+  it('실제로 관절을 옮기면 여전히 가려진 칸의 색과 디더를 유지하고 드러난 칸을 충돌로 돌려준다', async () => {
+    const { asset, touch, model } = await poseInputs()
+    const { document: joints } = await calculatePoseJoints({ asset, touch, model }, options)
+    const first = await calculatePoseParts({ asset, touch, joints }, options)
+    if (first.kind !== 'ready') throw new Error('재단 결과가 없습니다')
+    const baseline = first.baseline
+    const context = { blobs: asset.blobs }
+    const oldSpots = await coveredPaint(baseline, asset.blobs)
+    const sameCell = (a: typeof oldSpots[number], b: typeof oldSpots[number]) => a.place.partId === b.place.partId &&
+      a.x + a.place.x === b.x + b.place.x && a.y + a.place.y === b.y + b.place.y
+    const moved = moveJoint(joints, 'arm_r_lo', 6, 2)
+    const raw = await calculatePoseParts({ asset, touch, joints: moved }, options)
+    if (raw.kind !== 'ready') throw new Error('재단 결과가 없습니다')
+    const newSpots = await coveredPaint(raw.baseline, asset.blobs)
+    const owners = await ownerNames(raw.baseline, asset.blobs)
+    const covered = oldSpots.find((spot) => newSpots.some((next) => sameCell(spot, next)))
+    const revealed = oldSpots.find(({ place, x, y }) => owners[(y + place.y) * touch.width + x + place.x] === place.partId)
+    if (!covered || !revealed) throw new Error('관절 이동 뒤 가려진 칸과 드러난 칸이 모두 필요합니다')
+    for (const spot of [covered, revealed]) {
+      const { place, ...cell } = spot
+      const edits = await paintShape(baseline, context, rigLayer(baseline)!.id, place.shapeId, [{ ...cell, after: '#ff00ff' }],
+        { mode: 'setup', dither: true })
+      const document = edits.filter(isValueChange).reduce((doc, change) => applyValueChange(doc, change, 'forward'), baseline)
+      const source = { asset, touch, joints: moved, prior: { baseline, document } }
+      const choice = await calculatePoseParts(source, options)
+      if (choice.kind !== 'choice') throw new Error('가려진 칸을 유지할지 물어야 합니다')
+      const result = await calculatePoseParts(source, options, { kind: 'keep', sourceHash: choice.sourceHash })
+      const x = cell.x + place.x, y = cell.y + place.y
+      if (spot === revealed) {
+        expect(result).toMatchObject({ kind: 'conflict', previous: document, cut: raw.baseline,
+          unkept: [{ partId: place.partId, x, y, after: '#ff00ff', dither: true }] })
+        continue
+      }
+      expect(result.kind).toBe('ready')
+      if (result.kind !== 'ready') continue
+      const layer = rigLayer(result.result.document)!
+      const at = layer.frames[result.result.document.frames[0].id].find(({ partId }) => partId === place.partId)!
+      const shape = layer.shapes.find(({ id }) => id === at.shapeId)!
+      const image = decodePng(await asset.blobs.get(shape.image))
+      expect(pixelAt(image, x - at.x, y - at.y)).toBe('#ff00ff')
+      expect(shape.dither).toContainEqual({ x: x - at.x, y: y - at.y })
+    }
   })
 })
