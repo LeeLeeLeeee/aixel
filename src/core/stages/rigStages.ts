@@ -1,12 +1,15 @@
-import { resolvePoseRigInputs } from './taskInputs'
+import { POSE_GUIDE_RECUT, poseGuidesChanged, resolvePoseRigInputs } from './taskInputs'
 
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { BROKEN_PARTS_CHECK, PART_REACH_CHECK, directionCheckWords } from '../../shared/rig'
 import { skipPatterns } from '../../shared/checkSettings'
+import type { PartGuides } from '../../shared/partGuides'
+import { partGuideHash } from '../methods/pixel/guideEdits'
 import type { StageCheck } from '../../shared/stages'
 import { checkTrial, readCheckSettings } from '../checkSettings'
+import { hashJson } from '../hash'
 import { writeJsonAtomic } from '../fsx'
 import { asArray, asBool, asRecord, asString } from '../json'
 import { parsePixelDocument, type PixelDocument, type RigPartLayer, type RigSkeleton } from '../methods/pixel/document'
@@ -23,7 +26,7 @@ import { MODEL_JOINT_GAP, modelJointGaps, modelOverlap, rigCutModel, skeletonFro
 import { documentHash } from '../stage'
 import { JOINTS, PARTS, TOUCH, type StageContext } from './character'
 import { body, reference } from './pictures'
-import { runRigPython, writeRigInputs } from './rigPython'
+import { guideCells, runRigPython, writeRigInputs } from './rigPython'
 import { assertStageInputs, type PixelStageOptions, type PixelStageResult, type PreparedStageRun } from './runs'
 import { graphLock, readDraft, readPinned, saveStageArtifacts, type SkippedCheck } from './state'
 import { wordJosa } from '../../shared/korean'
@@ -60,7 +63,9 @@ export function plainRigText(text: string): string {
 }
 
 /** Python checks that stop 확정. W75 「모형보다 넓은 부위」 (partReach) may be passed with a reason, as 빈 몸통과 팔다리. */
-const RIG_BLOCKS = new Set(['recompose', 'crumbs', PART_REACH_CHECK])
+const RIG_BLOCKS = new Set(['recompose', 'crumbs', 'guideBounds', PART_REACH_CHECK])
+
+export interface GuideJointFinding { group: string; part: string; x: number; y: number }
 
 export function readRigChecks(raw: unknown, names?: PartNames): StageCheck[] {
   return asArray(raw, '리그 검사').map((item) => {
@@ -70,6 +75,24 @@ export function readRigChecks(raw: unknown, names?: PartNames): StageCheck[] {
     // line keeps its id: 「이 부위만 다시」 reads the part from it.
     const out = rigCheck(id, asBool(check.ok, '리그 검사 성공 여부') && check.severity !== 'warning',
       id.startsWith('look-') ? asString(check.detail, '리그 검사 내용') : plainRigText(partNamesIn(asString(check.detail, '리그 검사 내용'), names)), RIG_BLOCKS.has(id) ? 'block' : 'notice')
+    if (id === 'guideBounds') {
+      const cells = asArray(check.parts, '울타리 밖 부위').flatMap((part) =>
+        guideCells(asRecord(part, '울타리 밖 부위').cells)).map(([x, y]) => ({ x, y }))
+      return { ...out, label: '울타리 범위', text: cells.length ? `울타리 밖 픽셀 ${cells.length}` : '울타리 범위 안',
+        cells: cells.slice(0, 200), cellCount: cells.length }
+    }
+    if (id === 'guideJoints') {
+      const guideJoints: GuideJointFinding[] = asArray(check.joints, '울타리 밖 관절').map((item) => {
+        const { group, part, joint } = asRecord(item, '울타리 밖 관절')
+        const [x, y] = asArray(joint, '관절 좌표')
+        if (typeof x !== 'number' || typeof y !== 'number' || !Number.isFinite(x) || !Number.isFinite(y)) {
+          throw new Error('울타리 밖 관절의 좌표를 읽을 수 없습니다')
+        }
+        return { group: asString(group, '울타리 묶음'), part: asString(part, '관절 부위'), x, y }
+      })
+      return { ...out, label: '관절 밖', text: guideJoints.length ? `관절 밖 ${guideJoints.length}` : '관절이 울타리 안에 있음',
+        guideJoints }
+    }
     const words = directionCheckWords(id, out.text)
     return words ? { ...out, ...words } : out
   })
@@ -287,9 +310,12 @@ export async function runRigStage(prepared: PreparedStageRun, dir: string, optio
   const { asset, ctx, baseDocument } = prepared
   if (!baseDocument) throw new Error('실행할 그림이 없습니다')
   const check = prepared.task.kind === 'check'
+  if (ctx.id === PARTS && prepared.draft && poseGuidesChanged(baseDocument, prepared.draft.origin?.pose)) {
+    throw new Error(POSE_GUIDE_RECUT)
+  }
   const sources = await (prepared.pose ? resolvePoseRigInputs(asset, ctx.id, prepared.pose.source) : setupInputs(prepared))
   const previousParts = prepared.draft?.origin?.inputs[0]?.hash === prepared.inputs[0]?.hash ? prepared.draft?.document : undefined
-  const result = await calculateRigStage({ ctx, baseDocument, check, previousParts, ...sources }, dir, {
+  const result = await calculateRigStage({ ctx, baseDocument, check, previousParts, guides: ctx.id === PARTS ? rigLayer(baseDocument)?.guides : undefined, ...sources }, dir, {
     resourceRoot: prepared.resourceRoot, pythonPath: options.pythonPath ?? prepared.pythonPath, signal: options.signal, progress: options.progress
   })
   if (check) await graphLock(asset, async () => {
@@ -311,6 +337,8 @@ interface RigCalculation {
   model: MannequinFit | null
   baseDocument: PixelDocument
   previousParts?: PixelDocument
+  guides?: PartGuides
+  guideOrder?: string[]
   check?: boolean
 }
 
@@ -335,7 +363,7 @@ export async function calculateRigStage(input: RigCalculation, dir: string, opti
   const dither = new Set<number>()
   const setupImage = await body(asset, setup, dither)
   const base = encodePng(setupImage)
-  const source = documentHash(baseDocument)
+  let source = documentHash(baseDocument)
   const skip = skipPatterns(ctx.id, await readCheckSettings(asset), checkTrial())
   const execute = (mode: Parameters<typeof runRigPython>[1]) => runRigPython(dir, mode, source, options, { skip, reviewOnly: mode === 'look-input' })
   let document = baseDocument
@@ -375,6 +403,7 @@ export async function calculateRigStage(input: RigCalculation, dir: string, opti
     const old = check ? baseDocument : previousParts
     const oldParts = old && rigLayer(old)
     if (check && !oldParts?.parts.length) throw new Error('검사할 부위 작업본을 먼저 만들어 주세요')
+    const guides = ctx.id === PARTS ? check ? oldParts?.guides : input.guides : undefined
     const moves = oldParts?.moves ?? []
     const saved = old && oldParts && await writeRigFolder(old, oldParts, method, { char: asset.meta.name, frameId: old.frames[0].id, moves })
     const files = check && saved ? saved : await writeRigFolder(setup, pinnedRig, method, { char: asset.meta.name, frameId: setup.frames[0].id, moves })
@@ -389,7 +418,18 @@ export async function calculateRigStage(input: RigCalculation, dir: string, opti
         })
       }
     }
-    await writeRigInputs(dir, files)
+    if (guides) {
+      if (guides.width !== setup.width || guides.height !== setup.height) throw new Error('울타리와 손질 그림의 크기가 다릅니다')
+      if (!check && input.guideOrder) {
+        const positions = new Map(input.guideOrder.map((id, index) => [id, index]))
+        const ordered = files.rig.slots.filter(({ name }) => positions.has(name))
+          .sort((a, b) => positions.get(a.name)! - positions.get(b.name)!)
+        let next = 0
+        files.rig.slots = files.rig.slots.map((slot) => positions.has(slot.name) ? ordered[next++] : slot)
+      }
+      source = hashJson([source, partGuideHash(guides, files.rig.slots.map(({ name }) => name))])
+    }
+    await writeRigInputs(dir, files, guides)
     await writeFile(join(dir, 'base.png'), base)
     if (!check) await writeJsonAtomic(join(dir, 'moves.json'), moves)
     // W75: a check run gets the model too, so 「모형보다 넓은 부위」 is judged again and does not vanish on 다시 검사.
@@ -405,7 +445,7 @@ export async function calculateRigStage(input: RigCalculation, dir: string, opti
       checks = checks.map((c) => (c.id === 'flex' ? { ...c, picture } : c))
     }
     if (!check) {
-      const result = await readRigFolder(await output.rigFolder(), method, { layerId: 'rig', frameId: setup.frames[0].id, dither })
+      const result = await readRigFolder({ ...await output.rigFolder(), guides }, method, { layerId: 'rig', frameId: setup.frames[0].id, dither })
       const original = reference('base-reference', '손질 그림', await asset.blobs.put(base, 'png'), false)
       // These effects get new slots in the rebuilt document, so old reference offsets no longer apply.
       const effects = (old ?? setup).layers.filter(({ kind }) => kind === 'fx').map(({ orderOffset: _offset, ...layer }) => layer)

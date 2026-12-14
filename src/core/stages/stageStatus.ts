@@ -53,11 +53,13 @@ export function confirmWhy(f: ConfirmFacts): string | null {
 
 /** A script rerun with the same picture and pinned inputs can reuse its last version. */
 export function stageVersionMatch(
-  stageId: string, latest: Pick<VersionFile<unknown>, 'documentHash' | 'inputs' | 'candidateId' | 'runId'> | null,
+  stageId: string, latest: Pick<VersionFile<unknown>, 'documentHash' | 'inputs' | 'candidateId' | 'runId' | 'appliedGuideHash' | 'guideRule'> | null,
   hash: string | undefined, origin: DraftOrigin | undefined
 ) {
   const sameInputs = !!latest && hashJson(latest.inputs) === hashJson(origin?.inputs ?? latest.inputs)
-  const sameOrigin = sameInputs && latest.candidateId === origin?.candidateId && latest.runId === origin?.runId
+  const sameGuides = (latest?.appliedGuideHash ?? null) === (origin?.pose?.appliedGuideHash ?? null) &&
+    latest?.guideRule === origin?.pose?.guideRule
+  const sameOrigin = sameInputs && sameGuides && latest.candidateId === origin?.candidateId && latest.runId === origin?.runId
   const matchesLatest = hash !== undefined && latest?.documentHash === hash
   const duplicateScript = matchesLatest && sameInputs && (stageId === PIXEL || stageId === CLEAN) &&
     !!origin?.runId && origin.runId !== latest.runId

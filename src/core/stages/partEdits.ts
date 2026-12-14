@@ -1,3 +1,4 @@
+import { buildGuideCutInput, partsAllowedByGuides } from '../../shared/partGuides'
 import type { PartEditCounts } from '../../shared/stages'
 import { applyValueChange, isValueChange } from '../edits'
 import type { MethodContext } from '../method'
@@ -5,6 +6,7 @@ import { decodePng, pixelAt, type Rgba } from '../png'
 import type { PixelDocument, Point, RigCellMove, RigPartLayer } from '../methods/pixel/document'
 import { rigDrawOrder } from '../methods/pixel/render'
 import { findRigLayer, hiddenCells, paintShape, setPartPoint } from '../methods/pixel/rigChanges'
+import { rigSlotIds } from '../methods/pixel/rigFolderIo'
 import { partOwners } from '../methods/pixel/rigOverlay'
 
 function moveCells(layer: RigPartLayer, width: number, height: number, cells: Set<number>): void {
@@ -213,6 +215,7 @@ export async function keepBoundaryMoves(cut: PixelDocument, baseline: PixelDocum
     return { kept, unkeptMoves: moves }
   }
   const [before, after] = await Promise.all([boundaryOwnership(baseline, old, ctx), boundaryOwnership(cut, next, ctx)])
+  const guides = buildGuideCutInput(next.guides, rigSlotIds(next))
   // Old box moves applied to the source's cells only. Expand those cells so a box cannot capture new ones.
   const oldClaims = new Map<string, string>()
   for (const move of moves) {
@@ -234,11 +237,13 @@ export async function keepBoundaryMoves(cut: PixelDocument, baseline: PixelDocum
     }
     const safe = (x: number, y: number) => {
       const owner = before.at(x, y)
-      return owner !== undefined && owner === after.at(x, y) && after.ids.has(move.part) &&
+      const newOwner = after.at(x, y)
+      return (newOwner === move.part || (owner !== undefined && owner === newOwner && after.ids.has(move.part) &&
+        partsAllowedByGuides(guides, [move.part], x, y).length > 0)) &&
         (clears.get(`${x},${y}`) ?? []).every((part) => after.ids.has(part) && before.occupies(part, x, y) === after.occupies(part, x, y))
     }
     const split = (accept: boolean) => {
-      const claims = cells.filter(([x, y]) => safe(x, y) === accept)
+      const claims = cells.filter(([x, y]) => after.at(x, y) !== move.part && safe(x, y) === accept)
       const clearHidden = (move.clearHidden ?? []).map((entry) => ({ ...entry, cells: entry.cells.filter(([x, y]) => safe(x, y) === accept) }))
         .filter((entry) => entry.cells.length)
       return { part: move.part, cells: claims, ...(clearHidden.length ? { clearHidden } : {}) }
@@ -288,14 +293,16 @@ export async function keepSomeHiddenPartEdits(cut: PixelDocument, edits: HiddenP
       remaining.delete(edit)
       const x = edit.x - place.x
       const y = edit.y - place.y
-      const before = pixelAt(image, x, y)
+      const before = x >= 0 && y >= 0 && x < image.width && y < image.height ? pixelAt(image, x, y) : null
       return before === edit.after && currentDither.has(pointKey({ x, y })) === !!edit.dither
         ? [] : [{ x, y, before, after: edit.after, dither: edit.dither }]
     })
     for (const dither of [undefined, true] as const) {
       const strokes = cells.filter((cell) => cell.dither === dither)
       if (!strokes.length) continue
-      const changes = await paintShape(document, ctx, layer.id, shape.id, strokes, { mode: 'setup', setupFrameId: frame, dither })
+      const live = findRigLayer(document)!.frames[frame].find(({ partId }) => partId === place.partId)!
+      const local = strokes.map((cell) => ({ ...cell, x: cell.x + place.x - live.x, y: cell.y + place.y - live.y }))
+      const changes = await paintShape(document, ctx, layer.id, shape.id, local, { mode: 'setup', setupFrameId: frame, dither })
       document = changes.filter(isValueChange).reduce((current, edit) => applyValueChange(current, edit, 'forward'), document)
     }
   }

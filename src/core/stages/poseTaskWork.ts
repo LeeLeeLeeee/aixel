@@ -2,7 +2,9 @@ import { mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { CharacterTaskTarget, ConfirmTaskRequest, PosePrepareRequest, PoseRecutAsk, PoseTaskView, RestoreTaskRequest } from '../../shared/characterTasks'
 import { MANNEQUIN_STAGE } from '../../shared/mannequin'
-import { PART_CUT_RULE } from '../../shared/rig'
+import { samePlan } from '../../shared/bodyPlan'
+import type { GuideProblem } from '../../shared/partGuides'
+import { DIRECTION_SETS, PART_CUT_RULE } from '../../shared/rig'
 import type { StageView } from '../../shared/stages'
 import type { AssetHandle } from '../asset'
 import { readCheckSettings } from '../checkSettings'
@@ -10,6 +12,7 @@ import { exists, readJson, writeJsonAtomic } from '../fsx'
 import { hashJson } from '../hash'
 import { refuseHeld } from '../migrationHold'
 import { parsePixelDocument, type PixelDocument } from '../methods/pixel/document'
+import { rigSlotIds } from '../methods/pixel/rigFolderIo'
 import { mannequinLayer } from '../methods/pixel/mannequin'
 import { documentHash, StageStore, type DraftFile, type DraftOrigin, type InputRef, type PoseDraftInputs, type VersionFile } from '../stage'
 import { withStageLocks } from '../stageLock'
@@ -22,7 +25,8 @@ import { calculateRigStage, modelFit, rigLayer, withRigWorkFolder, type RigCalcu
 import { confirmNote, draftStart, graphLock, inputDraft, readPinned, saveStageArtifacts, stageArtifactsOf, versionRef, viewStage } from './state'
 import { stageVersionMatch } from './stageStatus'
 import { commitTaskVersions, type CommitHooks, type TaskStageDraft } from './taskCommit'
-import { activePoseInputs, POSE_TASK_CONFIRM_WHY, readPoseBaseline, readPoseDraft, resolveStageSource, samePoseInput } from './taskInputs'
+import { activePoseInputs, PART_GUIDE_RULE, POSE_GUIDE_RECUT, POSE_TASK_CONFIRM_WHY, poseGuideHash, poseGuidesChanged,
+  readPoseBaseline, readPoseDraft, resolveStageSource, samePoseInput } from './taskInputs'
 import { calculatePoseJoints, calculatePoseParts } from './taskPose'
 
 export const poseStages = [MANNEQUIN_STAGE, JOINTS, PARTS] as const
@@ -31,12 +35,22 @@ type Options = Partial<RigCalculationOptions>
 const changed = '자세 확인의 그림이나 편집 기록이 바뀌었습니다. 작업본을 다시 확인해 주세요.'
 const pending = '실행 결과를 처리한 뒤 자세 확인을 계속해 주세요.'
 
+type GuideAttempt = { kind: 'stopped'; problems: GuideProblem[] } | { kind: 'failed'; error: string }
+
+export interface PoseGuideView {
+  guideHash: string | null
+  guideAction: typeof POSE_GUIDE_RECUT | '울타리 고치기' | null
+  guideStatus: '울타리 바뀜' | '울타리 적용됨' | '멈춤' | '자르지 못함' | null
+  guideError: string | null
+}
+
 interface PoseChoices {
   previous?: InputRef
   previousUsed?: InputRef
   mode?: { touch: InputRef; kind: 'keep' | 'fresh' }
   initialModel?: string
   recut?: { snapshot: string; ask: PoseRecutAsk }
+  guideAttempt?: { snapshot: string; result: GuideAttempt }
 }
 const choicesPath = (asset: AssetHandle) => join(asset.dir, '.pose-choices.json')
 const store = (asset: AssetHandle, id: string) => new StageStore<PixelDocument>(asset, id)
@@ -84,11 +98,19 @@ function usesSource(origin: DraftOrigin | undefined, pose: PoseDraftInputs): boo
   return samePoseInput(origin?.pose?.touch, pose.touch) && hashJson(origin?.pose?.drafts) === hashJson(pose.drafts)
 }
 
+function withoutGuides(document: PixelDocument): PixelDocument {
+  return parsePixelDocument({ ...document, layers: document.layers.map((layer) => {
+    if (layer.kind !== 'rig-part' || !layer.guides) return layer
+    const { guides: _guides, ...rest } = layer
+    return rest
+  }) })
+}
+
 /** Whether a parts draft differs from the raw cut it was made from (moved boundaries, points, painted cells). */
 async function handEdited(asset: AssetHandle, parts: DraftFile<PixelDocument>): Promise<boolean> {
   const baseline = await readPoseBaseline(asset, parts.origin?.pose) ??
     (parts.history.done.length ? await draftStart(store(asset, PARTS), parts) : null)
-  return baseline ? documentHash(baseline) !== documentHash(parts.document) : parts.history.done.length > 0
+  return baseline ? documentHash(withoutGuides(baseline)) !== documentHash(withoutGuides(parts.document)) : parts.history.done.length > 0
 }
 
 /** W75 리뷰: parts cut by an older rule (PART_CUT_RULE) stay as they are until the person asks for the new cut. */
@@ -106,6 +128,11 @@ async function poseContext(asset: AssetHandle, id: PoseStage) {
 export async function inspectPose(asset: AssetHandle, stages: StageView[], current?: Snapshot) {
   const s = current ?? await snapshot(asset)
   const { model, joints, parts, touchRef, used, modelVersion, jointVersion, partVersion, choices, sourceHash, selectedTouch } = s
+  const partsDocument = parts?.document ?? partVersion?.document
+  const guides = partsDocument && rigLayer(partsDocument)?.guides
+  const guideHash = poseGuideHash(partsDocument)
+  const guidesChanged = poseGuidesChanged(partsDocument, parts ? parts.origin?.pose : partVersion ?? undefined)
+  const attempt = choices.guideAttempt?.snapshot === sourceHash ? choices.guideAttempt.result : null
   const recut = choices.recut?.snapshot === sourceHash ? choices.recut.ask : null
   const upstream = used && touchRef && !samePoseInput(used, touchRef)
     ? { sourceHash, used, latest: touchRef, asking: !s.keepPrevious } : null
@@ -120,7 +147,7 @@ export async function inspectPose(asset: AssetHandle, stages: StageView[], curre
   const chain = used && modelRef && jointRef && modelVersion && jointVersion && partVersion &&
     samePoseInput(modelVersion.inputs[0], used) && samePoseInput(jointVersion.inputs[0], used) &&
     samePoseInput(jointVersion.inputs[1], modelRef) && samePoseInput(partVersion.inputs[0], jointRef)
-  const confirmed = !!(chain && used && modelRef && jointRef &&
+  const confirmed = !!(!guidesChanged && chain && used && modelRef && jointRef &&
     match(MANNEQUIN_STAGE, modelVersion, model, [used]) && match(JOINTS, jointVersion, joints, [used, modelRef]) &&
     match(PARTS, partVersion, parts, [jointRef]))
   // The pose can keep its older touch while the separate stage screens still show their ordinary upstream choices.
@@ -138,6 +165,7 @@ export async function inspectPose(asset: AssetHandle, stages: StageView[], curre
   const lockedWhy = held ?? (!touchRef ? '픽셀 손질을 먼저 확정해 주세요.' : null)
   const confirmWhy = lockedWhy ?? (waiting ? pending : recut ? '다시 자르기 전에 이전 편집을 어떻게 쓸지 골라 주세요.'
     : upstream?.asking ? '새 손질 판을 어떻게 쓸지 골라 주세요.'
+    : guidesChanged ? POSE_GUIDE_RECUT
     : confirmed ? '이미 확정한 판입니다.'
     : !reviewed ? '모형에 맞춰 관절과 부위를 계산해 주세요.' : blockers ?? null)
   const fitted = model ? documentHash(model.document) !== s.initialModel : !!modelVersion
@@ -145,15 +173,23 @@ export async function inspectPose(asset: AssetHandle, stages: StageView[], curre
   // W75 리뷰: a draft under review cut by an older rule is offered 「새 규칙으로 다시 자르기」, and says whether it holds
   // hand edits (the new cut carries them or stops to ask; what cannot move is lost if the person cuts fresh).
   // W75real2-01: a confirmed pose too; the new cut opens a new draft and the confirmed version stays.
-  const cutRule = (status === 'review' || status === 'confirmed') && parts && oldCut(parts.origin) && !recut
+  const cutRule = (status === 'review' || status === 'confirmed') && parts && oldCut(parts.origin) && !recut && !guidesChanged
     ? { edited: await handEdited(asset, parts) } : null
-  const view: PoseTaskView = { status, recut, upstream, confirmReason: confirmWhy ? null : confirmReason, ...(cutRule && { cutRule }) }
+  const guideAction = attempt?.kind === 'stopped' ? '울타리 고치기' : guidesChanged || attempt?.kind === 'failed' ? POSE_GUIDE_RECUT : null
+  const guideStatus = attempt?.kind === 'stopped' ? '멈춤' : attempt?.kind === 'failed' ? '자르지 못함'
+    : guidesChanged ? '울타리 바뀜' : guides ? '울타리 적용됨' : null
+  const view: PoseTaskView & PoseGuideView = {
+    status, recut, upstream, confirmReason: confirmWhy ? null : confirmReason, ...(cutRule && { cutRule }),
+    ...(guides && { guides }), guidesChanged, guideHash, guideAction, guideStatus,
+    guideError: attempt?.kind === 'failed' ? attempt.error : null,
+    ...(attempt?.kind === 'stopped' && { guideProblems: attempt.problems })
+  }
   const confirmHash = confirmWhy ? null : hashJson([
     sourceHash, selectedTouch, rows.map(({ checks, checksOff, confirmReason }) => [checks?.checks, checksOff, confirmReason])
   ])
   return {
     view, rows, lockedWhy, confirmWhy, confirmHash, draftHash: poseDraftHash(s), hasDraft: [model, joints, parts].some(Boolean) && !confirmed,
-    partsDocument: parts?.document ?? partVersion?.document
+    partsDocument
   }
 }
 
@@ -225,6 +261,9 @@ export async function preparePose(target: CharacterTaskTarget, request: PosePrep
     throw new Error('자세 확인에서 할 일을 골라 주세요.')
   }
   const start = await inLock(async (asset, s) => {
+    if (request.guideHash !== undefined && request.guideHash !== poseGuideHash(s.parts?.document ?? s.partVersion?.document)) {
+      throw new Error(changed)
+    }
     const useInitial = request.useInitialModel === true && !request.decision
     if (useInitial && !s.model && !s.modelVersion) {
       const touch = s.touchRef!
@@ -300,18 +339,51 @@ export async function preparePose(target: CharacterTaskTarget, request: PosePrep
   const partsSource = dependencies(pose.touch, model, joints.document)
   // W75 리뷰: 「새 규칙으로 다시 자르기」 (and the answers it may ask for) cuts parts made by an older rule again.
   const newCut = (request.newCut || !!request.decision) && !!s.parts && oldCut(s.parts.origin)
-  if (s.parts && usesSource(s.parts.origin, partsSource) && !newCut) return '현재 관절과 부위 작업본을 그대로 씁니다.'
   const oldParts = s.parts?.document ?? s.partVersion?.document
+  const oldSource = s.parts ? s.parts.origin?.pose : s.partVersion ?? undefined
+  const guideRecut = !fresh && poseGuidesChanged(oldParts, oldSource)
+  const attempt = s.choices.guideAttempt?.snapshot === s.sourceHash
+  if (s.parts && usesSource(s.parts.origin, partsSource) && !newCut && !guideRecut && !attempt) {
+    return '현재 관절과 부위 작업본을 그대로 씁니다.'
+  }
+  const oldLayer = oldParts && rigLayer(oldParts)
+  const guides = !fresh && oldLayer?.guides ? { ...oldLayer.guides, touch: pose.touch } : undefined
+  const fit = modelFit(model)
+  const directionSet = asset.meta.directionSet
+  const direction = document.directions?.base ?? (directionSet ? DIRECTION_SETS[directionSet].bases[0] : 'e')
+  const incompatible = guides && (guides.width !== document.width || guides.height !== document.height ||
+    (guides.bodyPlan && !samePlan(guides.bodyPlan, fit)) || guides.direction !== direction)
   const baseline = oldParts && !fresh
-    ? await readPoseBaseline(asset, s.parts?.origin?.pose) ?? (s.parts?.history.done.length && !s.parts.origin?.runId
-        ? await draftStart(store(asset, PARTS), s.parts) : null)
+    ? await readPoseBaseline(asset, oldSource) ?? (s.parts?.history.done.length && !s.parts.origin?.runId
+        ? await draftStart(store(asset, PARTS), s.parts) : null) ??
+      (s.partVersion && documentHash(withoutGuides(oldParts)) === documentHash(withoutGuides(s.partVersion.document))
+        ? s.partVersion.document : null)
     : null
   const prior = oldParts && !fresh ? { document: oldParts, baseline } : undefined
-  const result = await calculatePoseParts({ asset, touch: document, model, joints: joints.document, prior }, options, request.decision)
+  let guideOrder: string[] | undefined
+  if (guides && oldLayer) {
+    const usedJoint = s.parts?.origin?.pose?.drafts.find(({ stageId }) => stageId === JOINTS)?.hash ??
+      s.partVersion?.inputs.find(({ stageId }) => stageId === JOINTS)?.hash
+    const previousJoint = [start.s.joints?.document, s.jointVersion?.document]
+      .find((doc) => doc && documentHash(doc) === usedJoint)
+    const automatic = previousJoint && rigLayer(previousJoint)
+    const order = rigSlotIds(oldLayer)
+    // A depth order that still matches its input joints can follow the new joints' order.
+    if (!automatic || hashJson(rigSlotIds(automatic)) !== hashJson(order)) guideOrder = order
+  }
+  const result = incompatible
+    ? { kind: 'failed' as const, error: '울타리의 그림 크기, 몸 틀 또는 방향이 달라 이어 쓸 수 없습니다.' }
+    : await calculatePoseParts({
+      asset, touch: document, model, joints: joints.document, prior, guides, guideRecut, guideOrder
+    }, options, request.decision)
   return inLock(async (owner, current) => {
     verify(current, s)
     await resolveStageSource(owner, PARTS, partsSource)
-    const { recut: _recut, ...choices } = current.choices
+    const { recut: _recut, guideAttempt: _attempt, ...choices } = current.choices
+    if (result.kind === 'stopped' || result.kind === 'failed') {
+      await writeJsonAtomic(choicesPath(owner), { ...choices, guideAttempt: { snapshot: current.sourceHash, result } })
+      return result.kind === 'stopped' ? '울타리 고치기' : '자르지 못함'
+    }
     if (result.kind === 'cancelled') {
       await writeJsonAtomic(choicesPath(owner), choices)
       return '현재 부위 작업본을 그대로 둡니다.'
@@ -320,7 +392,9 @@ export async function preparePose(target: CharacterTaskTarget, request: PosePrep
       const ask: PoseRecutAsk = result.kind === 'choice'
         ? { kind: 'choice', sourceHash: result.sourceHash, hidden: result.hidden?.length ?? null }
         : { kind: 'conflict', sourceHash: result.sourceHash, unkept: result.unkept?.length ?? null,
-          unkeptPoints: result.unkeptPoints.length, unkeptMoves: result.unkeptMoves.length, unkeptFx: result.unkeptFx.length,
+          unkeptPoints: result.unkeptPoints.length, unkeptMoves: new Set(result.unkeptMoves.flatMap((move) => [
+            ...('cells' in move ? move.cells : []), ...(move.clearHidden ?? []).flatMap(({ cells }) => cells)
+          ]).map(([x, y]) => `${x},${y}`)).size, unkeptFx: result.unkeptFx.length,
           previousPreview: await partColorPreview(owner, result.previous, partColorIds(result.previous, result.cut)),
           cutPreview: await partColorPreview(owner, result.cut, partColorIds(result.previous, result.cut)) }
       await writeJsonAtomic(choicesPath(owner), { ...choices, recut: { snapshot: current.sourceHash, ask } })
@@ -330,9 +404,11 @@ export async function preparePose(target: CharacterTaskTarget, request: PosePrep
     const raw = await owner.blobs.put(Buffer.from(JSON.stringify(result.baseline)), 'json')
     const { checks, proposals, skipped } = result.result
     await saveStageArtifacts(ctx, result.result.document, { checks, proposals, skipped })
+    const appliedGuideHash = poseGuideHash(result.result.document)
     await store(owner, PARTS).replaceDraftInLock(result.result.document, 'tool:stage',
-      poseOrigin({ ...partsSource, baseline: raw.hash }), current.parts)
-    if (current.choices.recut || current.choices.mode) await writeJsonAtomic(choicesPath(owner), { ...choices, mode: undefined })
+      poseOrigin({ ...partsSource, baseline: raw.hash,
+        ...(appliedGuideHash && { guideRule: PART_GUIDE_RULE, appliedGuideHash }) }), current.parts)
+    if (current.choices.recut || current.choices.mode || current.choices.guideAttempt) await writeJsonAtomic(choicesPath(owner), { ...choices, mode: undefined })
     return '관절과 부위 작업본을 준비했습니다.'
   })
 }
@@ -362,7 +438,10 @@ export async function restorePoseVersion(asset: AssetHandle, version: VersionFil
     const origins = [
       poseOrigin({ touch, drafts: [], initialModel: null, restoredAgainst }),
       { ...poseOrigin(dependencies(touch, model.document)), startedFrom: versionRef(asset, joint) },
-      { ...poseOrigin({ ...partsPose, ...(cut !== undefined && { cut }) }), startedFrom: versionRef(asset, version) }
+      { ...poseOrigin({ ...partsPose, ...(cut !== undefined && { cut }),
+        ...(version.baseline && { baseline: version.baseline }),
+        ...(version.guideRule !== undefined && { guideRule: version.guideRule }),
+        ...(version.appliedGuideHash && { appliedGuideHash: version.appliedGuideHash }) }), startedFrom: versionRef(asset, version) }
     ]
     const versions = [model, joint, version]
     const drafts = [s.model, s.joints, s.parts]

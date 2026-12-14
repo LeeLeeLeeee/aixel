@@ -44,6 +44,8 @@ export interface PoseDraftInputs {
   drafts: { stageId: string; hash: string }[]
   /** Raw part cut before manual work was restored or added. */
   baseline?: string
+  guideRule?: number
+  appliedGuideHash?: string | null
   /** Model setup accepted or awaiting review, written with the model draft itself. */
   initialModel?: string | null
   /** The user explicitly chose to rebuild from the new touch. */
@@ -91,6 +93,9 @@ export interface VersionFile<D> {
   checksOff?: string[]
   /** W75recut2 리뷰 2: a 자세 확인 parts version's cut rule (PoseDraftInputs.cut), so a restored version keeps it. */
   partCut?: number
+  baseline?: string
+  guideRule?: number
+  appliedGuideHash?: string
 }
 
 /** Words in the error when a confirm is stopped by a blocking check, so callers can show it as is. */
@@ -481,7 +486,10 @@ export class StageStore<D = unknown> {
       ...(raw.outputChange === 'same-settings-rerender' && { outputChange: raw.outputChange }),
       ...(typeof raw.runId === 'string' ? { runId: raw.runId } : {}),
       ...(Array.isArray(raw.checksOff) && raw.checksOff.length ? { checksOff: raw.checksOff.filter((key): key is string => typeof key === 'string') } : {}),
-      ...(typeof raw.partCut === 'number' ? { partCut: raw.partCut } : {})
+      ...(typeof raw.partCut === 'number' ? { partCut: raw.partCut } : {}),
+      ...(typeof raw.baseline === 'string' && { baseline: raw.baseline }),
+      ...(typeof raw.guideRule === 'number' && { guideRule: raw.guideRule }),
+      ...(typeof raw.appliedGuideHash === 'string' && { appliedGuideHash: raw.appliedGuideHash })
     }
   }
 
@@ -545,6 +553,7 @@ export class StageStore<D = unknown> {
     }
     const outputChange = previous && this.stageId === this.method.exportStage && this.method.outputChange?.(previous.document, document)
     const n = (last ?? 0) + 1
+    const pose = this.stageId === '06-parts' ? draft.origin?.pose : undefined
     return {
       schemaVersion: 1,
       method: this.method.id,
@@ -562,7 +571,10 @@ export class StageStore<D = unknown> {
       ...(outputChange && { outputChange }),
       ...(draft.origin?.runId ? { runId: draft.origin.runId } : {}),
       ...(checksOff?.length ? { checksOff: [...checksOff] } : {}),
-      ...(partCut === undefined ? {} : { partCut })
+      ...(partCut === undefined ? {} : { partCut }),
+      ...(pose?.baseline && { baseline: pose.baseline }),
+      ...(pose?.guideRule !== undefined && { guideRule: pose.guideRule }),
+      ...(pose?.appliedGuideHash && { appliedGuideHash: pose.appliedGuideHash })
     }
   }
 

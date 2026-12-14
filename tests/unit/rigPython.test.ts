@@ -1,9 +1,12 @@
-import { mkdir, writeFile } from 'node:fs/promises'
+import { cp, mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { expect, it } from 'vitest'
-import { characterKeepColors, keepColorsFromRequest } from '../../src/core/stages/character'
-import { runRigPython } from '../../src/core/stages/rigPython'
+import type { RigFolderJson } from '../../src/core/methods/pixel/rigFolder'
+import { characterKeepColors, keepColorsFromRequest, TOUCH } from '../../src/core/stages/character'
+import { runRigPython, writeRigInputs } from '../../src/core/stages/rigPython'
+import { readRigCheckReport } from '../../src/core/stages/rigStages'
 import { checkPython } from '../../src/core/stages/runs'
+import type { PartGuides } from '../../src/shared/partGuides'
 import { PYTHON_TOOLS_NEEDED, PYTHON_TOOLS_NEXT } from '../../src/shared/stageSetup'
 import { NO_PROFILE_DEFAULTS } from '../../src/shared/stages'
 import { tempDir } from './helpers'
@@ -33,6 +36,34 @@ it.skipIf(!pythonPath)('rejects Python output for a different source hash', asyn
   ].join('\n'))
   await expect(runRigPython(await tempDir(), 'plan', 'current', { resourceRoot, pythonPath }))
     .rejects.toThrow('리그 작업 결과의 원본 해시가 다릅니다')
+})
+
+it.skipIf(!pythonPath)('녹 병정 사본의 울타리 밖 관절은 알림으로, 울타리 밖 픽셀은 막힘으로 읽는다', async () => {
+  const resourceRoot = process.cwd()
+  const folder = await tempDir()
+  await cp(join(resourceRoot, 'python', 'tests', 'fixtures', 'w76_rust'), folder, { recursive: true })
+  const rig = JSON.parse(await readFile(join(folder, 'rig.json'), 'utf8')) as RigFolderJson
+  const [width, height] = rig.canvas
+  const guides: PartGuides = {
+    v: 1, touch: { assetId: 'rust', stageId: TOUCH, version: 1, hash: 'rust' }, width, height, bodyPlan: null, direction: 'se',
+    groups: [{ id: 'arm', parts: ['arm_r_up', 'arm_r_lo', 'hand_r'],
+      shapes: [{ kind: 'capsule', from: { x: 30, y: 29 }, to: { x: 33, y: 41 }, thickness: 4 }] }]
+  }
+  await writeRigInputs(folder, { rig, parts: {} }, guides)
+  const options = { resourceRoot, pythonPath }
+  const cut = await runRigPython(folder, 'recut', 'rust', options)
+  const { checks } = readRigCheckReport(await cut.json('checks.json'))
+  expect(checks).toContainEqual(expect.objectContaining({ id: 'guideBounds', level: 'block', ok: true }))
+  expect(checks).toContainEqual(expect.objectContaining({ id: 'guideJoints', level: 'notice', ok: false,
+    guideJoints: [{ group: 'arm', part: 'arm_r_up', x: 29, y: 27 }, { group: 'arm', part: 'hand_r', x: 35, y: 45 }] }))
+
+  const files = await cut.rigFolder()
+  files.parts.arm_r_up = { ...files.parts.arm_r_up, at: [-1, 0], rows: ['1'] }
+  await writeRigInputs(folder, files, guides)
+  const review = await runRigPython(folder, 'look-input', 'rust-review', options, { reviewOnly: true })
+  expect(readRigCheckReport(await review.json('checks.json')).checks).toContainEqual(expect.objectContaining({
+    id: 'guideBounds', level: 'block', ok: false, cells: [{ x: -1, y: 0 }], cellCount: 1
+  }))
 })
 
 // M32: 처음 쓰는 사람의 기본 Python에 Pillow가 없으면 관절 단계 준비가 실패한다. 까닭과 할 일을 안내 글로 말한다.
