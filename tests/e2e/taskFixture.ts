@@ -26,6 +26,7 @@ export async function prepareTaskFixture(name: string, source?: string) {
     const env = { ...testEnv, AIXEL_LIBRARY: library.root }
     return {
       library,
+      userData,
       launch: { args: ['.', `--user-data-dir=${userData}`], env },
       bundleDir: (assetId: string) => libraryPaths.export(library.root, assetId),
       dispose

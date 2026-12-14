@@ -30,6 +30,8 @@ if (plan.loginRequired) {
   process.exit(1)
 }
 
+if (plan.waitBeforeOutputMs) await sleep(plan.waitBeforeOutputMs)
+
 // codex-cli 0.174.0: `-i` takes every following word up to the next flag, so a prompt right after the pictures
 // is read as one more picture unless `--` comes first.
 if (codex && args.includes('-i') && !args.slice(args.indexOf('-i')).includes('--')) {
@@ -96,6 +98,12 @@ if (codex && plan.cleanup) {
   process.exit(0)
 }
 
+if (codex && plan.designFile) {
+  await copyFile(plan.designFile, join(process.cwd(), 'out', 'candidate-1.png'))
+  out({ type: 'turn.completed' })
+  process.exit(0)
+}
+
 // A stage run without the aixel server (motion drawing and review): the stage reads the run folder afterwards.
 const standalone = codex ? !args.some((arg) => arg.startsWith('mcp_servers.aixel.url=')) : !JSON.parse(args[args.indexOf('--mcp-config') + 1]).mcpServers.aixel
 if (standalone) {
@@ -116,12 +124,6 @@ if (standalone) {
   // FAKE_PLAN.noEnd with readError: Claude exits 0 without its end report.
   if (!codex && plan.readError) { if (!plan.noEnd) out({ type: 'result', subtype: 'error_max_turns', is_error: true }) }
   else out(codex ? { type: 'turn.completed' } : { type: 'result', subtype: 'success', result: plan.message ?? '가짜 실행을 끝냈습니다' })
-  process.exit(0)
-}
-
-if (codex && plan.designFile) {
-  await copyFile(plan.designFile, join(process.cwd(), 'out', 'candidate-1.png'))
-  out({ type: 'turn.completed' })
   process.exit(0)
 }
 

@@ -4,13 +4,13 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { openAsset, type AssetHandle } from '../../src/core/asset'
 import { importPicture } from '../../src/core/importPicture'
-import { createLibrary, type Library } from '../../src/core/library'
+import { createLibrary, libraryPaths, type Library } from '../../src/core/library'
 import { registerBuiltinMethods } from '../../src/core/methods'
 import { paintDocumentFromPng } from '../../src/core/methods/paint/tiles'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { guideImage, initialFit, mannequinLayer } from '../../src/core/methods/pixel/mannequin'
 import { importScene } from '../../src/core/methods/scene/import'
-import { blankImage, encodePng, setPixel } from '../../src/core/png'
+import { blankImage, decodePng, encodePng, setPixel } from '../../src/core/png'
 import { documentHash, StageStore } from '../../src/core/stage'
 import { acceptPixelStage, appendDesignCandidates, confirmStage, createCharacter, openStage, pickCandidate, prepareStageRun, runPixelStage } from '../../src/core/stages'
 import { createKindAsset } from '../../src/core/stages/kinds'
@@ -20,9 +20,13 @@ import { drawPose } from '../../src/shared/drawPose'
 import { latestBodyPlan } from '../../src/shared/bodyPlan'
 import type { PaintDocument, PaintStageId } from '../../src/shared/paint'
 import type { AixelRunsApi, RunTask } from '../../src/shared/runs'
+import type { PropSettings } from '../../src/shared/kinds'
 import { SCENE_STAGES, type SceneDocument } from '../../src/shared/scene'
 import type { AixelStagesApi } from '../../src/shared/stages'
-import { toStageScreen } from './stageScreen'
+import { backToTaskScreen, openTaskSend, toStageScreen, waitForTaskScreen } from './stageScreen'
+import { prepareFakeAi, prepareTaskFixture } from './taskFixture'
+import { writeJsonAtomic } from '../../src/core/fsx'
+import { readCandidates } from '../../src/core/stages/state'
 
 // M22 R1 pin: the stage screen's words and buttons in the states its judgement covers, recorded before the
 // refactor (stageSnapshot.json). Run with AIXEL_SNAPSHOT_WRITE=1 to write the record again.
@@ -67,7 +71,7 @@ async function confirmDraft(root: string, assetId: string, stageId: string): Pro
 }
 
 /** An item confirmed up to 05 by the app's scripts; its 04 then gets a second version, so 05 has a new input. */
-async function itemWithNewInput(lib: Library, temp: string): Promise<void> {
+async function itemWithNewInput(lib: Library, temp: string): Promise<AssetHandle> {
   const { asset } = await createKindAsset({ root: lib.root, name: '상자', request: '나무 상자', gameId: null, settings: { kind: 'item', item: { size: 32, held: false, madeFor: null } } })
   const id = asset.meta.assetId
   const [candidate] = await appendDesignCandidates({ root: lib.root, assetId: id, stageId: '01-design' }, [{ bytes: crate(96), runId: 'design-run', tool: 'codex' }])
@@ -86,6 +90,7 @@ async function itemWithNewInput(lib: Library, temp: string): Promise<void> {
     changes: [{ type: 'value', path: ['layers', body, 'name'], before: draft.document.layers[body].name as never, after: '상자 몸' as never }]
   })
   await touch.commitVersion('human')
+  return asset
 }
 
 /** A biped with 04, its model, 05 and 06 confirmed (as tests/e2e/c-checks.spec.ts makes it). */
@@ -121,7 +126,7 @@ async function rigCharacter(lib: Library, temp: string): Promise<AssetHandle> {
 }
 
 /** A paint prop whose 04 맞추기 has a draft (as tests/e2e/c-checks.spec.ts makes it). */
-async function paintProp(lib: Library): Promise<void> {
+async function paintProp(lib: Library): Promise<AssetHandle> {
   const { asset } = await createKindAsset({
     root: lib.root, name: '등불', request: '등불', gameId: null, method: 'paint', settings: { kind: 'prop', prop: {
       footprint: { cols: 1, rows: 1 }, tileSize: 16, heightAllowance: 0, view: 'side', shadow: false, light: null, exitFrame: false
@@ -142,9 +147,10 @@ async function paintProp(lib: Library): Promise<void> {
   await store('04-fit').createDraft({
     ...doc, layout: { kind: 'prop', anchor: [4, 14], collision: { x: 0, y: 3, width: 8, height: 11 }, lightAt: null }
   }, 'human', { inputs: [fitSource], startedFrom: fitSource })
+  return asset
 }
 
-async function foxes(lib: Library): Promise<void> {
+async function foxes(lib: Library): Promise<AssetHandle> {
   await importScene(lib, { file: resolve('tests/fixtures/m9-3d', 'Fox.glb'), name: '여우 모델' })
   const fox = await importScene(lib, { file: resolve('tests/fixtures/m9-3d', 'Fox.glb'), name: '여우 렌더' })
   const model = new StageStore<SceneDocument>(fox, SCENE_STAGES.model)
@@ -157,6 +163,7 @@ async function foxes(lib: Library): Promise<void> {
     await store.createDraft(doc, 'human')
     await store.commitVersion('human')
   }
+  return fox
 }
 
 /** What the stage screen says and offers now. Run times and the run log's lines vary from run to run, so they are left out. */
@@ -364,10 +371,10 @@ async function designedCharacter(lib: Library): Promise<void> {
 }
 
 /** A pixel prop made up to its 05 draft by the app's scripts (05 not confirmed). */
-async function propAtFinish(lib: Library, temp: string): Promise<void> {
+async function propAtFinish(lib: Library, temp: string, options?: { name: string; gameId?: string; light?: PropSettings['light'] }) {
   const { asset } = await createKindAsset({
-    root: lib.root, name: '나무 통', request: '나무 통', gameId: null, settings: { kind: 'prop', prop: {
-      footprint: { cols: 1, rows: 1 }, tileSize: 32, heightAllowance: 0, view: 'side', shadow: false, light: null, exitFrame: false
+    root: lib.root, name: options?.name ?? '나무 통', request: options?.name ?? '나무 통', gameId: options?.gameId ?? null, settings: { kind: 'prop', prop: {
+      footprint: { cols: 1, rows: 1 }, tileSize: 32, heightAllowance: 0, view: 'side', shadow: false, light: options?.light ?? null, exitFrame: false
     } }
   })
   const id = asset.meta.assetId
@@ -380,6 +387,7 @@ async function propAtFinish(lib: Library, temp: string): Promise<void> {
     await confirmDraft(lib.root, id, stageId)
   }
   await scriptRun(lib.root, id, '05-prop', join(temp, 'prop-05-prop'))
+  return asset
 }
 
 // M22 R5 pin: the parts R5 moves out of StageBody that the R1 record leaves alone: 02's grid check and its sizes, and
@@ -472,5 +480,343 @@ test('M22 R5: 격자 고르기와 마무리 값 고치기의 글과 버튼이 �
   } finally {
     await app?.close()
     await rm(temp, { recursive: true, force: true })
+  }
+})
+
+const onboarding = resolve('../_lead/w69/kit/온보딩')
+const named = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
+const w74Settings = async (userData: string, python = pythonPath) => {
+  await mkdir(userData)
+  await writeJsonAtomic(join(userData, 'stage-settings.json'), { pythonPath: python, agyDraw: false })
+}
+const openedRuns = (page: Page, asset: AssetHandle) => page.evaluate(({ root, id }) => {
+  const { aixelRuns } = globalThis as unknown as { aixelRuns: AixelRunsApi }
+  return aixelRuns.assetRuns(root, id)
+}, { root: asset.lib.root, id: asset.meta.assetId })
+
+test('W74 O01 · 문의 시안 3장을 지키며 실패와 취소 뒤 새 시안을 확정', async () => {
+  test.setTimeout(120_000)
+  registerBuiltinMethods()
+  const fixture = await prepareTaskFixture('문 시안 시험', onboarding)
+  let app: Awaited<ReturnType<typeof electron.launch>> | undefined
+  try {
+    const asset = await openAsset(fixture.library, 'ca1c98bb-13bb-4f68-961c-ae5ce49f1097')
+    const old = await readCandidates(asset)
+    expect(old).toHaveLength(3)
+    const replacement = await picture(resolve(fixture.userData, '..'), '문-새-시안')
+    const fake = await prepareFakeAi(resolve(fixture.userData, '..'))
+    await w74Settings(fixture.userData)
+    await fake.setPlan({ loginRequired: true })
+    app = await electron.launch({ ...fixture.launch, env: { ...fixture.launch.env, ...fake.env } })
+    const page = await app.firstWindow()
+    await named(page, '쇠창살 문 열림').click()
+    await toStageScreen(page, '디자인')
+    const candidates = page.locator('button.cand')
+    await expect(candidates).toHaveCount(3)
+    const request = async () => {
+      const redo = page.locator('section.card').filter({ has: page.getByRole('heading', { name: '다시 요청', exact: true }) })
+      const previous = new Set((await openedRuns(page, asset)).map((run) => run.runId))
+      await redo.getByRole('tab', { name: '처음부터 다시' }).click()
+      await redo.getByRole('button', { name: 'Codex에 다시 요청', exact: true }).click()
+      return async () => (await openedRuns(page, asset)).find((run) => !previous.has(run.runId))
+    }
+    const failed = await request()
+    await expect.poll(failed).toMatchObject({ state: 'failed' })
+    await expect(page.locator('.stage-side')).toContainText('실패')
+    expect(await readCandidates(asset)).toEqual(old)
+
+    await fake.setPlan({ waitBeforeOutputMs: 45_000, designFile: replacement })
+    const delayed = await request()
+    await expect.poll(delayed).toMatchObject({ state: 'running' })
+    await named(page, '실행 취소').click()
+    await expect.poll(delayed).toMatchObject({ state: 'canceled' })
+    await expect(candidates).toHaveCount(3)
+    expect(await readCandidates(asset)).toEqual(old)
+
+    await fake.setPlan({ designFile: replacement })
+    const completed = await request()
+    await expect.poll(completed, { timeout: 15_000 }).toMatchObject({ state: 'done' })
+    await expect(candidates).toHaveCount(4)
+    const next = await readCandidates(asset)
+    expect(next.slice(0, 3)).toEqual(old)
+    await candidates.nth(3).click()
+    await named(page, '시안 4로 확정').click()
+    const design = new StageStore<PixelDocument>(asset, '01-design')
+    await expect.poll(async () => (await design.latestVersion())?.version).toBe(1)
+    const confirmed = await design.readVersion(1)
+    expect(confirmed.candidateId).toBe(next[3].id)
+    expect(confirmed.document.layers.filter((layer) => layer.kind === 'reference').map(({ image }) => image.hash)).toEqual([next[3].blob])
+    await toStageScreen(page, '픽셀')
+    const prepared = await prepareStageRun({
+      target: { root: fixture.library.root, assetId: asset.meta.assetId, stageId: '02-pixel' },
+      worker: { type: 'app', job: 'script', name: '픽셀 변환' }, task: { kind: 'stage' }, seenDraftHash: null
+    }, { pythonPath })
+    expect(prepared.inputs).toContainEqual(expect.objectContaining({ stageId: '01-design', version: 1, hash: confirmed.documentHash }))
+  } finally {
+    await app?.close()
+    await fixture.dispose()
+  }
+})
+
+test('W74 O02 · 횃불 픽셀 재계산 취소와 빛 반지름 저장 및 입력 취소', async () => {
+  test.skip(!pythonPath, '픽셀 변환과 마무리 준비에 Python을 사용합니다')
+  test.setTimeout(120_000)
+  registerBuiltinMethods()
+  const fixture = await prepareTaskFixture('횃불 시험')
+  let app: Awaited<ReturnType<typeof electron.launch>> | undefined
+  try {
+    const dir = resolve(fixture.userData, '..')
+    const asset = await propAtFinish(fixture.library, dir, { name: '벽 횃불', light: { color: 'warm', range: 'medium' } })
+    const pixel = new StageStore<PixelDocument>(asset, '02-pixel')
+    const saved = await pixel.readVersion(1)
+    const working = (await pixel.readDraft()).document
+    const wrapper = join(dir, 'slow-python')
+    await writeFile(wrapper, '#!/bin/sh\ncase "$2" in */python/stage.py) exec /bin/sleep 45;; esac\nexec "$AIXEL_W74_PYTHON" "$@"\n', { mode: 0o755 })
+    await w74Settings(fixture.userData, wrapper)
+    app = await electron.launch({ ...fixture.launch, env: { ...fixture.launch.env, AIXEL_W74_PYTHON: pythonPath ?? '' } })
+    const page = await app.firstWindow()
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await test.step('픽셀 다시 계산을 취소한 뒤 기존 확정 판과 작업본 확인', async () => {
+      await named(page, '벽 횃불').click()
+      await toStageScreen(page, '픽셀')
+      await named(page, '픽셀 다시 계산').click()
+      await named(page, '실행 취소').click()
+      await expect.poll(async () => (await openedRuns(page, asset)).some((run) => run.state === 'canceled')).toBe(true)
+      expect(await pixel.latestVersion()).toMatchObject({ version: 1, documentHash: saved.documentHash })
+      expect((await pixel.readDraft()).document).toEqual(working)
+    })
+    await test.step('빛 84 저장, 70 취소, 재열기와 전송 가능 상태 확인', async () => {
+      await toStageScreen(page, '마무리')
+      const radius = page.getByLabel('빛 반지름 (px)', { exact: true })
+      const finish = new StageStore<PixelDocument>(asset, '05-prop')
+      await expect(page.getByText('값을 고치면 저장할 수 있습니다.')).toBeVisible()
+      await radius.fill('84')
+      await expect(page.getByText('저장 안 한 값: 빛 반지름 (px) 96 → 84')).toBeVisible()
+      await named(page, '마무리 값 저장').click()
+      await expect(page.getByText(/되돌리기: 「.+」 전으로 돌아갑니다/)).toBeVisible()
+      await expect.poll(async () => (await finish.readDraft()).document.finish).toMatchObject({ light: { radius: 84 } })
+      await radius.fill('70')
+      await named(page, '입력 취소').click()
+      await expect(radius).toHaveValue('84')
+      await named(page, '라이브러리').click()
+      await named(page, '벽 횃불').click()
+      await toStageScreen(page, '마무리')
+      await expect(radius).toHaveValue('84')
+      await page.locator('.confirm-card').getByRole('button', { name: /^1판으로 확정/ }).click()
+      await expect(named(page, '게임에 보내기')).toBeEnabled()
+      expect((await finish.readVersion(1)).document.finish).toMatchObject({ light: { radius: 84 } })
+    })
+  } finally {
+    await app?.close()
+    await fixture.dispose()
+  }
+})
+
+test('W74 O04 · 소품 묶음을 보내고 폴더 경로와 목록 줄 위치 확인', async () => {
+  test.skip(!pythonPath, '소품 마무리 준비에 Python을 사용합니다')
+  test.setTimeout(120_000)
+  registerBuiltinMethods()
+  const fixture = await prepareTaskFixture('소품 전송 시험')
+  let app: Awaited<ReturnType<typeof electron.launch>> | undefined
+  try {
+    const dir = resolve(fixture.userData, '..')
+    await writeJsonAtomic(join(libraryPaths.profiles(fixture.library.root), 'q.json'), {
+      schemaVersion: 1, gameId: 'q', name: '시험 게임', version: 1, view: 'side', camera: 'side',
+      referenceHeight: 32, tileSize: { width: 32, height: 32 }, palette: null, style: null, characters: [], items: []
+    })
+    const prop = await propAtFinish(fixture.library, dir, { name: '나무 통', gameId: 'q' })
+    await confirmDraft(fixture.library.root, prop.meta.assetId, '05-prop')
+    const neighbor = await propAtFinish(fixture.library, dir, { name: '다른 통', gameId: 'q' })
+    await confirmDraft(fixture.library.root, neighbor.meta.assetId, '05-prop')
+    await w74Settings(fixture.userData)
+    const running = app = await electron.launch(fixture.launch)
+    await running.evaluate(({ shell }) => {
+      const state = globalThis as unknown as { w74Opened: string[] }
+      state.w74Opened = []
+      shell.openPath = async (path: string) => { state.w74Opened.push(path); return '' }
+    })
+    const page = await running.firstWindow()
+    await page.setViewportSize({ width: 1440, height: 900 })
+    const rows = page.locator('tr.asset-row')
+    const positions = async () => Promise.all((await rows.all()).map(async (row) => ({
+      name: await row.locator('.name-link').innerText(), y: (await row.boundingBox())?.y
+    })))
+    await expect(rows).toHaveCount(2)
+    await expect(rows.getByText('할 일 없음', { exact: true })).toHaveCount(2)
+    const before = await positions()
+    await named(page, '나무 통').click()
+    await toStageScreen(page, '마무리')
+    await named(page, '게임에 보내기').click()
+    await expect(page.getByText(/game-workbench의 「aixel에서 가져오기」/)).toBeVisible({ timeout: 20_000 })
+    const folder = fixture.bundleDir(prop.meta.assetId)
+    expect(JSON.parse(await readFile(join(folder, 'asset.json'), 'utf8'))).toMatchObject({ kind: 'prop', version: 1 })
+    expect(JSON.parse(await readFile(join(folder, 'prop.json'), 'utf8'))).toMatchObject({ footprint: [1, 1], tileSize: 32 })
+    expect(decodePng(await readFile(join(folder, 'prop.png')))).toMatchObject({ width: 32, height: 32 })
+    await named(page, '폴더 열기').click()
+    await expect.poll(() => running.evaluate(() => (globalThis as unknown as { w74Opened: string[] }).w74Opened)).toEqual([folder])
+    await named(page, '라이브러리').click()
+    await expect(rows.getByText('할 일 없음', { exact: true })).toHaveCount(2)
+    await expect.poll(positions).toEqual(before)
+  } finally {
+    await app?.close()
+    await fixture.dispose()
+  }
+})
+
+test('W74 X01 · 에셋마다 할 일, 단계 이동, 전송 카드가 가리키는 실제 경로', async () => {
+  test.skip(!pythonPath, '아이템 준비에 Python이 필요합니다')
+  test.setTimeout(120_000)
+  registerBuiltinMethods()
+  const fixture = await prepareTaskFixture('에셋별 할 일 시험')
+  let app: Awaited<ReturnType<typeof electron.launch>> | undefined
+  try {
+    const lib = fixture.library
+    const dir = resolve(fixture.userData, '..')
+    await itemWithNewInput(lib, dir)
+    await paintProp(lib)
+    await foxes(lib)
+    const { assetId } = await importPicture(lib, await picture(dir, '보낼 기사'), { name: '보낼 기사', palette: [DARK, RED] })
+    const knight = await openAsset(lib, assetId)
+    const touch = new StageStore<PixelDocument>(knight, '04-touch')
+    const touched = await touch.commitVersion('human')
+    const pixel = new StageStore<PixelDocument>(knight, '02-pixel')
+    await pixel.createDraft(touched.document, 'human', { inputs: [], startedFrom: null })
+    await pixel.commitVersion('human')
+
+    await w74Settings(fixture.userData)
+    app = await electron.launch(fixture.launch)
+    const page = await app.firstWindow()
+    const todo = page.getByRole('region', { name: '할 일', exact: true })
+    const send = named(page, '게임에 보내기')
+    await test.step('캐릭터 일 줄에서 보낼 기준 그림 열기', async () => {
+      await named(page, '보낼 기사').click()
+      await openTaskSend(page)
+      await expect(page.getByRole('table', { name: '보낼 판' })).toContainText('1판')
+      await expect(named(page, '묶음 전체 보내기')).toBeEnabled()
+    })
+    await test.step('아이템은 마무리 자체 카드에서 전송', async () => {
+      await named(page, '라이브러리').first().click()
+      await named(page, '상자').click()
+      await toStageScreen(page, '마무리')
+      await expect(todo).toHaveCount(0)
+      await expect(page.locator('.confirm-card').getByRole('button', { name: '게임에 보내기', exact: true })).toBeEnabled()
+    })
+    await test.step('그림 소품의 크기 맞춤 작업본 열기', async () => {
+      await named(page, '라이브러리').click()
+      await named(page, '등불').click()
+      await toStageScreen(page, '크기 맞춤')
+      await expect(named(page, '기준점')).toBeEnabled()
+      await expect(named(page, '실행')).toBeEnabled()
+      await expect(send).toHaveCount(0)
+    })
+    await test.step('3D 렌더는 할 일에서 실행', async () => {
+      await named(page, '라이브러리').click()
+      await named(page, '여우 렌더').click()
+      await toStageScreen(page, '렌더')
+      await expect(todo.getByRole('button', { name: '렌더 실행', exact: true })).toBeEnabled()
+      await expect(send).toHaveCount(0)
+    })
+  } finally {
+    await app?.close()
+    await fixture.dispose()
+  }
+})
+
+test('W74 X03 · 일과 옛 단계 복귀, 편집·확정·실행·전송, 마무리 값 되돌리기', async () => {
+  test.skip(!pythonPath, '아이템과 마무리 준비에 Python이 필요합니다')
+  test.setTimeout(160_000)
+  registerBuiltinMethods()
+  const fixture = await prepareTaskFixture('단계 상태 시험')
+  let app: Awaited<ReturnType<typeof electron.launch>> | undefined
+  try {
+    const lib = fixture.library
+    const dir = resolve(fixture.userData, '..')
+    await designedCharacter(lib)
+    const { assetId } = await importPicture(lib, await picture(dir, '옛 기사'), { name: '옛 기사', palette: [DARK, RED] })
+    const touch = new StageStore<PixelDocument>(await openAsset(lib, assetId), '04-touch')
+    const prop = await paintProp(lib)
+    const item = await itemWithNewInput(lib, dir)
+    const fox = await foxes(lib)
+    const finishProp = await propAtFinish(lib, dir)
+    await w74Settings(fixture.userData)
+    app = await electron.launch(fixture.launch)
+    await app.evaluate(({ shell }) => { shell.openPath = async () => '' })
+    const page = await app.firstWindow()
+    await page.setViewportSize({ width: 1440, height: 900 })
+    const button = (name: string) => named(page, name)
+    const title = page.locator('.stage-title .hint')
+    const open = async (name: string, stage: string) => {
+      await button('라이브러리').first().click()
+      await button(name).click()
+      await toStageScreen(page, stage)
+    }
+    await test.step('새 픽셀 일에서 옛 픽셀의 격자 검사로 갔다가 같은 일로 복귀', async () => {
+      await button('격자 기사').click()
+      await waitForTaskScreen(page, '픽셀 손질')
+      await toStageScreen(page, '픽셀')
+      await expect(button('시안 격자 검사')).toBeEnabled()
+      await backToTaskScreen(page, '픽셀 손질')
+    })
+    await test.step('과도기 캐릭터의 손질 작업본 확정', async () => {
+      await open('옛 기사', '손질')
+      const draft = await touch.readDraft()
+      await expect(title).toContainText('확정하면 1판')
+      await page.getByRole('region', { name: '할 일' }).getByRole('button', { name: '1판으로 확정', exact: true }).click()
+      await expect(title).toContainText('1판 확정')
+      expect((await touch.readVersion(1)).document).toEqual(draft.document)
+    })
+    await test.step('그림 소품의 크기 맞춤 확정', async () => {
+      await open('등불', '크기 맞춤')
+      await expect(button('기준점')).toBeEnabled()
+      await expect(button('1판으로 확정')).toBeDisabled()
+      await page.locator('#confirm-reason').fill('가장자리와 기준점을 확인했습니다')
+      const fit = new StageStore<PaintDocument>(prop, '04-fit')
+      const draft = await fit.readDraft()
+      await button('1판으로 확정').click()
+      await expect(title).toContainText('1판 확정')
+      expect((await fit.readVersion(1)).document.layout).toEqual(draft.document.layout)
+    })
+    await test.step('아이템은 손질 새 판을 받고도 기존 마무리 판을 전송', async () => {
+      await open('상자', '마무리')
+      await expect(page.locator('.stage-message')).toContainText('손질에 새 2판이 생겼습니다')
+      await page.locator('.confirm-card').getByRole('button', { name: '게임에 보내기', exact: true }).click()
+      await expect(page.locator('.stage-message')).toContainText('보냈습니다.')
+      const bundle = JSON.parse(await readFile(join(fixture.bundleDir(item.meta.assetId), 'export.json'), 'utf8'))
+      expect(bundle).toMatchObject({ name: '상자', exportVersion: 1, kind: 'item' })
+    })
+    await test.step('3D 렌더를 실행하고 결과를 작업본으로 받기', async () => {
+      await open('여우 렌더', '렌더')
+      await page.getByLabel('까닭').fill('렌더 시험')
+      await button('렌더 실행').click()
+      await expect(button('받아들이기')).toBeEnabled({ timeout: 60_000 })
+      await button('받아들이기').click()
+      await expect(page.locator('.scene-player .pic-tag').first()).toContainText('작업본 · 확정 전 · 동 e · 컷 1/1')
+      const store = new StageStore<SceneDocument>(fox, SCENE_STAGES.render)
+      expect((await store.readDraft()).document.render?.cuts).toHaveLength(4)
+    })
+    await test.step('소품 기준점을 그림에서 찍어 저장하고 되돌리기', async () => {
+      await open('나무 통', '마무리')
+      const store = new StageStore<PixelDocument>(finishProp, '05-prop')
+      const original = (await store.readDraft()).document.finish
+      const anchor = page.getByRole('textbox', { name: /^기준점/ })
+      const oldValue = await anchor.inputValue()
+      await button('그림에서 찍기').first().click()
+      const paint = page.locator('.pic-paint')
+      const area = await paint.boundingBox()
+      if (!area) throw new Error('찍을 그림이 없습니다')
+      await page.mouse.click(area.x + area.width * 0.5, area.y + area.height * 0.75)
+      await expect(anchor).not.toHaveValue(oldValue)
+      await button('다 찍음').click()
+      await button('마무리 값 저장').click()
+      await expect(button('되돌리기')).toBeEnabled()
+      expect((await store.readDraft()).document.finish).not.toEqual(original)
+      await button('되돌리기').click()
+      await expect(anchor).toHaveValue(oldValue)
+      await expect(button('되돌리기')).toBeDisabled()
+      expect((await store.readDraft()).document.finish).toEqual(original)
+    })
+  } finally {
+    await app?.close()
+    await fixture.dispose()
   }
 })
