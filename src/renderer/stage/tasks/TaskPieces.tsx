@@ -111,7 +111,7 @@ export function VersionStrip({ stage, labels, startedPreview, activeCompare, onC
         </div>
         <p className="hint">
           {stage.versions.length === 0
-            ? `아직 확정한 판이 없습니다. 고른 시안을 확정하면 ${stage.def.label} 1판이 됩니다.`
+            ? '확정한 판 없음'
             : `확정한 판 ${stage.versions.length}개 · 최신 ${stage.versions.at(-1)?.version}판`}
         </p>
         {versions.length ? moreVersions(versions.map((v) => (
@@ -172,7 +172,7 @@ export function VersionStrip({ stage, labels, startedPreview, activeCompare, onC
         </button>
       ) : null}
       {versions.length > 3 ? moreVersions(versions.slice(3).map(versionButton), versions.length - 3) : null}
-      {stage.versions.length === 0 && !stage.draft ? <p className="hint">아직 확정한 판이 없습니다.</p> : null}
+      {stage.versions.length === 0 && !stage.draft ? <p className="hint">확정한 판 없음</p> : null}
       {locked ? <p className="hint">{locked}</p> : null}
     </div>
   )
@@ -196,7 +196,7 @@ export function Candidates({ stage, redos, backdrop, onPick, disabled }: {
   if (list.length === 0) {
     return (
       <div className={`pic pic-${backdrop}`}>
-        <p className="pic-empty">아직 시안이 없습니다. 오른쪽에서 시안을 요청하면 여기에 붙습니다.</p>
+        <p className="pic-empty">시안 없음</p>
       </div>
     )
   }

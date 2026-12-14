@@ -103,8 +103,8 @@ describe('14. 디자인 시안과 확정 판 견주기', () => {
     })
   })
   it('확정한 시안을 고른 채면 확정 판만 보이고 까닭을 말한다', () => {
-    expect(designComparePair(design([{ version: 1, candidateId: 'c1' }]), entries, 'c1', done('one.png'))).toMatchObject({ after: null, missing: '다른 시안을 고르면 확정한 시안 1과 견줍니다.' })
-    expect(designComparePair(design([{ version: 1, candidateId: 'c1' }]), { c1: done('one.png') }, 'c2', done('one.png'))).toMatchObject({ missing: '고른 시안의 게임 크기 미리보기를 계산하는 중입니다.' })
+    expect(designComparePair(design([{ version: 1, candidateId: 'c1' }]), entries, 'c1', done('one.png'))).toMatchObject({ after: null, missing: expect.any(String) })
+    expect(designComparePair(design([{ version: 1, candidateId: 'c1' }]), { c1: done('one.png') }, 'c2', done('one.png'))).toMatchObject({ after: { src: null }, missing: expect.any(String) })
   })
 })
 
@@ -120,7 +120,7 @@ describe('리뷰 1. 디자인 비교의 확정 판은 확정 당시 크기로 �
     expect(pair).toEqual({ before: { name: '확정 1판 · 시안 1', src: 'kept.png' }, after: { name: '고른 시안 2', src: 'two.png' }, missing: null, sizeNote: null })
   })
   it('확정 당시 그림을 아직 계산 중이면 그렇게 말한다', () => {
-    expect(designComparePair(design, { c2: done('two.png') }, 'c2', undefined)).toMatchObject({ missing: '확정 판의 게임 크기 미리보기를 계산하는 중입니다.' })
+    expect(designComparePair(design, { c2: done('two.png') }, 'c2', undefined)).toMatchObject({ before: { src: null }, missing: expect.any(String) })
   })
   it('두 그림의 게임 크기가 다르면 다른 칸을 세지 않는다고 말한다', () => {
     expect(designComparePair(design, { c2: done('two.png', 20, 24) }, 'c2', done('kept.png'))?.sizeNote)

@@ -56,7 +56,7 @@ function stoppedRuns(runs: RunView[], view: CharacterTodosView): CharacterTodo[]
       : failureWords(run.failure?.reason, run.failure?.detail, '')
     return [{
       id: run.runId, stageId, stage, status: 'block', focus: { kind: 'status' }, runId: run.runId,
-      problem: [`${action} 중 멈췄습니다.`, words.reason].filter(Boolean).join(' '), ...(words.detail && { detail: words.detail }),
+      problem: [`${action} 멈춤`, words.reason].filter(Boolean).join(' · '), ...(words.detail && { detail: words.detail }),
       remedy: login || `${runAccountText(run)} 원인을 확인한 뒤 다시 하기`
     }]
   })

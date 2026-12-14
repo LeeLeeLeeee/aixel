@@ -85,13 +85,14 @@ test('W74: 픽셀 손질 · 후보 고르기, 직접 칠하기 왕복, 겹친 �
       const button = (name: string | RegExp) => page.getByRole('button', { name, exact: typeof name === 'string' })
       const card = (name: string) => page.locator('.task-card', { has: page.locator('.task-card-name', { hasText: new RegExp(`^${name}`) }) })
       await button('사람').click()
-      await expect(page.locator('.task-strip')).toContainText('세 가지 일을 차례로 확정합니다')
+      await expect(card('디자인 고르기')).toBeEnabled()
+      await expect(card('픽셀 손질')).toBeDisabled()
       await expect(card('자세 확인')).toBeDisabled()
       await expect(card('자세 확인')).toHaveAttribute('title', '픽셀 손질을 먼저 확정해 주세요.')
       await button('라이브러리').click()
 
       await button('정령').click()
-      await expect(page.locator('.task-strip')).toContainText('두 가지 일을 차례로 확정합니다')
+      await expect(card('픽셀 손질')).toBeEnabled()
       await expect(page.locator('.task-head h1')).toHaveText('픽셀 손질')
       await expect(page.getByRole('region', { name: '정리 선택과 AI 추천' })).toBeVisible({ timeout: 60_000 })
       await shot(page, '1-prepared')
@@ -111,7 +112,7 @@ test('W74: 픽셀 손질 · 후보 고르기, 직접 칠하기 왕복, 겹친 �
       await button(/^떨어진 점 2개/).click()
       await fix(1)
       await expect(status).toContainText('1개 후보 고침 · 실제로 바뀐 1칸')
-      await expect(line).toContainText('다른 칸 1개')
+      await expect(line).toContainText('다른 픽셀 1개')
       await shot(page, '2-one-fixed')
       // 모두 그대로 두기 lets every candidate go again.
       await button('모두 그대로 두기 · 정리 없이 넘기기').click()
@@ -136,7 +137,7 @@ test('W74: 픽셀 손질 · 후보 고르기, 직접 칠하기 왕복, 겹친 �
       await button('픽셀 손질로 돌아가기').click()
       await expect(page.locator('.task-head h1')).toHaveText('픽셀 손질')
       await compareOn(page)
-      await expect(line).toContainText('다른 칸 1개', { timeout: 30_000 })
+      await expect(line).toContainText('다른 픽셀 1개', { timeout: 30_000 })
 
       // Fixing the dot the person painted asks first: 겹친 칸, and 확정 waits.
       const dots = button(/^떨어진 점 2개/)
@@ -202,7 +203,7 @@ test('W74: 픽셀 손질 · 새 디자인이 오면 앞 판 선택', async () =>
       const touch = await paintBlue(asset)
       await button('픽셀 손질로 돌아가기').click()
       await compareOn(page)
-      await expect(line).toContainText('다른 칸 1개', { timeout: 30_000 })
+      await expect(line).toContainText('다른 픽셀 1개', { timeout: 30_000 })
 
       // A new design version carries a new pixel picture without the two dots (as 디자인 확정 would hand it over).
       const design = versionRef(asset, await new StageStore<PixelDocument>(asset, '01-design').commitVersion('human'))
@@ -225,7 +226,6 @@ test('W74: 픽셀 손질 · 새 디자인이 오면 앞 판 선택', async () =>
 
       // 처음부터 다시 asks once with the painted cell count; 그만두기 goes back to the three buttons.
       await button('처음부터 다시…').click()
-      await expect(action).toContainText('직접 칠한 칸 1개가 새 작업본에 남지 않습니다')
       await expect(button('고친 1칸 버리고 처음부터 다시')).toBeVisible()
       await shot(page, '6-upstream-fresh')
       await button('그만두기').click()

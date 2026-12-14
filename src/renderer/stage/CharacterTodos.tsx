@@ -87,7 +87,7 @@ export function useCharacterTodos({ root, assetId, current, runs, revision, enab
   return { groups: enabled ? groupRows(todoRows(view, runs, current), current) : [], error, loading }
 }
 
-export function CharacterTodos({ todos, runs, onOpen, onOpenMotion, onLook, canOpen, about, next, nextPrimary = false, hereTitle, doneWords = '이 단계에서 할 일은 끝났습니다.' }: {
+export function CharacterTodos({ todos, runs, onOpen, onOpenMotion, onLook, canOpen, about, next, nextPrimary = false, hereTitle, doneWords = '할 일 없음' }: {
   todos: ReturnType<typeof useCharacterTodos>
   runs: RunView[]
   onOpen: (todo: CharacterTodo) => void
@@ -209,9 +209,6 @@ export function CharacterTodos({ todos, runs, onOpen, onOpenMotion, onLook, canO
           <>
             <p className="todo-heading"><span className="chip chip-mine">확정 전에 꼭 고칠 것 {must.length}묶음{mustCuts.size ? ` · ${mustCuts.size}컷에 걸침` : ''}</span></p>
             <ul className="character-todos-list">{must.map((group, index) => show(group, index, lead, pointer))}</ul>
-            {must.some(({ rows }) => rows.length > 1) ? <p className="hint">작은 컷 버튼은 그 컷 하나를 엽니다. 묶음 아래 버튼은 묶음의 첫 컷부터 엽니다.</p> : null}
-            {must.some(({ rows }) => rows.some(({ focus }) => focus.kind === 'check' && focus.checkKey && focus.cell)) && pointer
-              ? <p className="hint">칸 버튼을 누르면 왼쪽 그림과 아래 「고른 곳 확대」에서 그 칸을 가리킵니다. 편집기는 열리지 않습니다.</p> : null}
           </>
         ) : null}
         {waivable.length ? (
@@ -236,7 +233,7 @@ export function CharacterTodos({ todos, runs, onOpen, onOpenMotion, onLook, canO
       <div className="character-todos-scroll">
         {about ? <p className="hint todo-about">{about}</p> : null}
         {next ? <div className="todo-next">{next}</div> : null}
-        {error ? <p role="status">할 일을 읽지 못했습니다.</p> : null}
+        {error ? <p role="status">할 일 읽기 실패</p> : null}
         {hereTitle && here.length ? <h3 className="todo-heading">{hereTitle}</h3> : null}
         {lists(here, true)}
         {built.length ? <><h3 className="todo-heading">지어 둔 동작에서 고칠 것</h3>{lists(built, false)}</> : null}
@@ -246,7 +243,7 @@ export function CharacterTodos({ todos, runs, onOpen, onOpenMotion, onLook, canO
             {lists(other, false)}
           </details>
         ) : null}
-        {!groups.length && !next && !error ? <p role="status">{loading ? '할 일을 읽는 중입니다…' : doneWords}</p> : null}
+        {!groups.length && !next && !error ? <p role="status">{loading ? '할 일 읽는 중' : doneWords}</p> : null}
       </div>
     </section>
   )

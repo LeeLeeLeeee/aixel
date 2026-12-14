@@ -11,7 +11,7 @@ import { usePaintedPreview } from '../../common/images'
 import { overlapCellKey } from '../../../shared/pixelMerge'
 import { PixelChoices, usePixelCleanupMarks, type PixelCleanupFocus } from './PixelChoices'
 import { PixelClash, PixelClashActions, usePixelClash, type PixelClashAction, type PixelClashView } from './PixelClash'
-import { compareLine, TaskCompareBar, TaskPicture, useTaskDiff, type useTaskCompare } from './TaskCompare'
+import { taskCompareLine, TaskCompareBar, TaskPicture, useTaskDiff, type useTaskCompare } from './TaskCompare'
 import { UPSTREAM_AFTER, UPSTREAM_BEFORE, usePixelUpstream, type PixelUpstreamPick } from './PixelUpstream'
 
 const TOUCH = '04-touch'
@@ -248,36 +248,33 @@ export function PixelTask(p: {
   // W74 t-dp 흠 3: while a run works, or its result waits (fix9 리뷰 5), the editor opens the 손질 작업본 that is there;
   // making one waits for the run. 처음부터 다시 keeps painting off until its result is handled (리뷰 2).
   const runOpen = run !== null && (!isEnded(run) || (run.state === 'done' && run.decision === 'waiting'))
-  const editWaits = paintWaitsFor(run) ?? (pixel && runOpen && !touchDraft ? '손질 작업본은 실행 결과를 받거나 버린 뒤에 만들어집니다. 그때 직접 칠할 수 있습니다.' : null)
+  const editWaits = paintWaitsFor(run) ?? (pixel && runOpen && !touchDraft ? '직접 칠하기 · 실행 결과 처리 대기' : null)
   const buttons = upstream ? pick.buttons : make ? <>{make}{toTouch}</> : toTouch ?? (clash
     ? <PixelClashActions clash={clash} choices={clashPick.choices} busy={busy || review.reading} onAction={(a) => void onClash(a)} />
     : (
       <>
         <button type="button" className="btn btn-primary" disabled={busy || !task.confirmHash || !pixel} title={task.confirmWhy ?? undefined} onClick={() => void confirm()}>픽셀 손질 확정</button>
         <button type="button" className="btn" disabled={busy || !!task.lockedWhy || (!pixel && !touchDraft) || editWaits !== null}
-          title={task.lockedWhy ?? editWaits ?? (pixel || touchDraft ? undefined : '바꿀 만한 칸을 찾은 뒤에 열 수 있습니다.')}
+          title={task.lockedWhy ?? editWaits ?? (pixel || touchDraft ? undefined : '손질 작업본 없음')}
           onClick={() => void edit()}>직접 칠하기 · 편집기 열기</button>
         {seeResult}
       </>
     ))
-  const text = upstream ? pick.text : fromDesign ? `디자인 고르기에서 확정한 ${fromDesign.version}판을 게임 크기로 바꿔 픽셀 원본을 만듭니다. 만든 뒤 바꿀 만한 칸을 찾습니다.` : clash?.overlaps.length
-    ? '고른 대로 받기: 결과를 받고, 겹친 칸은 칸마다 고른 대로 둡니다(처음에는 모두 내 칠 유지). 겹친 칸 모두 받은 결과로: 겹친 칸도 받은 그림으로 바꿉니다. 버리기: 결과를 지우고 내 작업본 그대로 둡니다. 정하기 전에는 확정이 꺼져 있습니다.'
-    : clash
-    ? '밑바탕으로 받기: 결과를 받고, 내가 칠한 칸은 그 위에 남깁니다. 받아들이기: 겹친 칸도 받은 그림으로 바꿉니다. 버리기: 결과를 지우고 내 작업본 그대로 둡니다. 정하기 전에는 확정이 꺼져 있습니다.'
-    : pixel ? '후보는 처음에 모두 「그대로 둠」입니다. 묶음을 펼쳐 고칠 후보만 고르고, 최종 작업본을 확인한 뒤 확정합니다.' : null
+  const text = upstream ? pick.text : !clash ? null : clash.blockedWhy ?? (clash.overlaps.length
+    ? `모두 받으면 겹친 픽셀 ${clash.overlaps.length.toLocaleString()}개를 덮습니다. 버리면 내 작업본을 유지합니다.`
+    : '밑바탕으로 받으면 내 칠이 남습니다. 버리면 내 작업본을 유지합니다.')
   const preparing = prepareKey !== null && prepare?.key === prepareKey && prepare.error === null
   const prepareNote = touchOnly ? (
     <section className="card" aria-label="후보 준비">
       <p className="hint" role="status">
-        보이는 그림은 지금 {touchOnly.name}입니다. 원본과 비교하고 바꿀 칸을 고르려면 디자인을 게임 크기로 바꾼 픽셀 원본이 있어야 합니다.
-        디자인 고르기를 확정하고 픽셀 단계에서 변환을 받으면 열립니다. 그때까지 손질은 손질 단계 화면에서 직접 고치고 확정합니다.
+        픽셀 원본 없음 · 손질 단계에서 직접 칠하기 가능
       </p>
     </section>
   ) : !pixel && !upstream ? (
     <section className="card" aria-label="후보 준비">
       <p className="hint" role="status">{fromDesign?.lockedWhy
-        ? `${fromDesign.lockedWhy} 결과를 받으면 그 그림이 픽셀 원본이 되고, 버리면 디자인 ${fromDesign.version}판으로 새로 만들 수 있습니다.`
-        : task.lockedWhy ?? (prepare?.error ? `바꿀 만한 칸을 찾지 못했습니다. ${prepare.error}` : preparing ? '바꿀 만한 칸을 찾는 중입니다…' : '디자인 고르기를 확정하면 게임 크기로 바꾼 그림이 생깁니다.')}</p>
+        ? fromDesign.lockedWhy
+        : task.lockedWhy ?? (prepare?.error ? `바꿀 만한 칸을 찾지 못했습니다. ${prepare.error}` : preparing ? '정리 후보 찾는 중' : '픽셀 원본 대기')}</p>
       {prepare?.error && prepareKey ? <button type="button" className="btn" onClick={() => runPrepare(prepareKey)}>다시 찾기</button> : null}
     </section>
   ) : null
@@ -289,8 +286,8 @@ export function PixelTask(p: {
         <div className="task-picture">
           <TaskPicture compare={compare} before={before.src} after={after.src} beforeName={before.name} afterName={after.name} diff={diff} marks={marks} />
         </div>
-        <TaskCompareBar compare={compare} missing={before.src && after.src ? null : '비교할 그림이 없습니다. 게임 크기로 바꾼 그림이 생기면 켜집니다.'} />
-        <p className="hint task-compare-line">{before.src && after.src ? compareLine(compare.mode, before.name, after.name, diff?.length ?? null) : ''}</p>
+        <TaskCompareBar compare={compare} missing={before.src && after.src ? null : '비교할 그림 없음'}
+          line={before.src && after.src ? taskCompareLine(compare.mode, before.name, after.name, diff?.length ?? null) : '비교할 그림 없음'} />
         {p.checks}
         {p.records}
       </main>
@@ -302,7 +299,7 @@ export function PixelTask(p: {
         {prepareNote}
         {clash ? <PixelClash clash={clash} busy={busy} {...clashPick} /> : null}
         {pixel && !clash && !upstream ? (
-          <PixelChoices pixel={pixel} sourceName={sourceName} focus={focus} onFocus={setFocus} busy={busy}
+          <PixelChoices pixel={pixel} focus={focus} onFocus={setFocus} busy={busy}
             onAction={(a) => void act(a)} adviceBusy={adviceBusy} adviceError={adviceError}
             onAdvice={(request) => {
               setAdviceBusy(true)

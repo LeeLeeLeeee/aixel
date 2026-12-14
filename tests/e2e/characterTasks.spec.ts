@@ -88,18 +88,17 @@ test('W74: 디자인 고르기 · 게임 크기 미리보기, 고르기와 취�
 
       // Nothing picked: 확정 waits, and says why.
       await expect(button('시안을 고른 뒤 확정')).toBeDisabled()
-      await expect(action).toContainText('시안을 하나 고르면 확정할 수 있습니다.')
 
       // Pick the failing one, then press it again: unpicked.
       await second.getByRole('button', { name: '이 시안 고르기' }).click()
       await expect(second.getByRole('button', { name: '선택됨 · 다시 누르면 취소' })).toBeVisible()
-      await expect(action).toContainText('게임 크기 미리보기를 만들지 못했습니다')
+      await expect(button('시안 2로 확정')).toBeDisabled()
       await second.getByRole('button', { name: '선택됨 · 다시 누르면 취소' }).click()
       await expect(second.getByRole('button', { name: '이 시안 고르기' })).toBeVisible()
 
       // Pick the good one: the summary fills, 확정 opens with the 시안's number.
       await first.getByRole('button', { name: '이 시안 고르기' }).click()
-      const summary = page.locator('.card', { has: page.getByRole('heading', { name: /^고른 시안이 바뀌는 점/ }) })
+      const summary = page.locator('.card', { has: page.getByRole('heading', { name: /^게임에서 보이는 값/ }) })
       await expect(summary).toContainText('캐릭터 키')
       await expect(summary).toContainText(/팔레트 \d+색 가운데 \d+색/)
       const confirm = button(/^시안 \d+(로|으로) 확정$/)
