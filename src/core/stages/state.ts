@@ -1344,8 +1344,11 @@ export async function assetCheckSettings(target: Pick<StageTarget, 'root' | 'ass
   const listed = checkSettingsView(await readCheckSettings(asset), await checkStageIds(asset), await readLibraryCheckDefaults(asset.lib.root), undefined, asset.meta.kind)
   // W75: a body made of parts finds 「부위 구분」 here under the name its checks show.
   const body = asset.meta.kind === 'character' ? stageBody(asset.meta) : null
-  const view = { ...listed, groups: listed.groups.map((group) => ({ ...group, rows: group.rows.map((row) => ({ ...row, label: limbWords(row.label, body) })) })),
-    locked: listed.locked.map((row) => ({ ...row, label: limbWords(row.label, body) })) }
+  // W75 size: a body measured by its length (물개) is checked by its length, so 「캐릭터 키」 is 「몸길이」 here too.
+  const byLength = asset.meta.kind === 'character' && (await readCharacterSpec(asset).catch(() => null))?.defaults.bodySize?.measure === 'length'
+  const named = (row: { key: string; label: string }): string => byLength && row.key === 'height' ? '몸길이' : limbWords(row.label, body)
+  const view = { ...listed, groups: listed.groups.map((group) => ({ ...group, rows: group.rows.map((row) => ({ ...row, label: named(row) })) })),
+    locked: listed.locked.map((row) => ({ ...row, label: named(row) })) }
   if (!view.off.includes('padding') || !asset.meta.finish?.outline) return view
   // M19d: the send outline draws inside the canvas only, so a picture touching the edge loses it on that side.
   return { ...view, groups: view.groups.map((group) => ({ ...group, rows: group.rows.map((row) => row.key === 'padding' ? { ...row, note: PADDING_OUTLINE_NOTE } : row) })) }

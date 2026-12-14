@@ -16,6 +16,7 @@ import { StepChips, type Step } from '../common/StepChips'
 import { EditorHeader } from '../editor/Editor'
 import type { SketchCharacterFields } from './Library'
 import { wordJosa } from '../../shared/korean'
+import { GAME_SIZE_TIMES, MEASURE_WORDS, type BodyGameSize, type BodyMeasure } from '../../shared/bodySize'
 
 type Raw = Record<string, unknown>
 
@@ -33,6 +34,72 @@ function draftPlan(view: BodyPlanView): MannequinTemplate {
 }
 
 /** The guide's fit: the plan at its default body, posed and fitted inside the 96-cell canvas. */
+/** W75 size 리뷰 7: why the typed multiple cannot be kept (null when it can, or when the plan has no game size). */
+export function gameSizeTypedWhy(text: string, size: BodyGameSize | null): string | null {
+  if (!size) return null
+  const typed = Number(text)
+  const ok = text.trim() !== '' && Number.isFinite(typed) && typed >= GAME_SIZE_TIMES[0] && typed <= GAME_SIZE_TIMES[1]
+  return ok ? null : `사람 키의 배수는 ${GAME_SIZE_TIMES[0]}–${GAME_SIZE_TIMES[1]}입니다.`
+}
+
+/** W75 size 리뷰 7: 「판 확정」 waits for a wrong multiple to be fixed, else it would confirm the old one. */
+export function bodyPlanConfirmWhy(viewWhy: string | null, gameSizeWhy: string | null): string | null {
+  return gameSizeWhy ? `게임 크기의 배수를 고친 뒤 확정합니다. ${gameSizeWhy}` : viewWhy
+}
+
+/**
+ * W75 size 두 번째 리뷰 5: why each button that confirms the draft is locked. A wrong multiple locks all three, else
+ * each would confirm the old one. 「확정하고 캐릭터에 쓰기」 otherwise stays on as before (it uses a confirmed plan as is).
+ */
+export function bodyPlanLocks(viewWhy: string | null, gameSizeWhy: string | null, alreadyConfirmed: boolean): {
+  confirm: string | null; useOnCharacter: string | null; newCharacter: string | null
+} {
+  const sized = gameSizeWhy ? bodyPlanConfirmWhy(null, gameSizeWhy) : null
+  return {
+    confirm: bodyPlanConfirmWhy(viewWhy, gameSizeWhy),
+    useOnCharacter: sized,
+    newCharacter: sized ?? (alreadyConfirmed ? null : viewWhy)
+  }
+}
+
+/**
+ * W75 size: the plan's game size — which side measure is how many times the game's person height. Not set: 키 ×1,
+ * as 사람형 and 네발. A character takes it when it is made, so changing it here never resizes one already made.
+ */
+export function GameSizeField({ size, busy, onChange, onWhy }: {
+  size: BodyGameSize | null; busy: boolean; onChange: (size: BodyGameSize | null) => void; onWhy: (why: string | null) => void
+}): React.JSX.Element {
+  const [times, setTimes] = useState(size ? String(size.times) : '1')
+  const typed = Number(times)
+  const why = gameSizeTypedWhy(times, size)
+  const ok = why === null
+  useEffect(() => onWhy(why), [why, onWhy])
+  const send = (measure: BodyMeasure | '', value: number): void => {
+    const next = measure ? { measure, times: value } : null
+    if (JSON.stringify(next) !== JSON.stringify(size)) onChange(next)
+  }
+  return (
+    <div className="bp-game-size" role="group" aria-label="게임 크기">
+      <label className="bp-line">게임 크기
+        <select aria-label="잴 곳" value={size?.measure ?? ''} disabled={busy} onChange={(e) => send(e.target.value as BodyMeasure | '', ok ? typed : 1)}>
+          <option value="">정하지 않음 · 키를 사람 키에 맞춤</option>
+          <option value="height">{MEASURE_WORDS.height}</option>
+          <option value="length">{MEASURE_WORDS.length}</option>
+        </select>
+        <input className="input input-sm" inputMode="decimal" aria-label="사람 키의 배수" value={times} disabled={busy || !size}
+          onChange={(e) => setTimes(e.target.value.replace(/[^0-9.]/g, ''))}
+          onBlur={() => { if (size && ok) send(size.measure, typed) }}
+          onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur() }} />
+        <span>배</span>
+      </label>
+      <p className={size && !ok ? 'hint hint-warn' : 'hint'}>
+        {size && why ? why
+          : '옆에서 본 키나 몸길이를 게임의 사람 키 몇 배로 그릴지 정합니다. 새로 만드는 캐릭터부터 쓰고, 이미 만든 캐릭터는 바뀌지 않습니다.'}
+      </p>
+    </div>
+  )
+}
+
 export function guideFit(plan: MannequinTemplate, pose: MannequinPose, view: MannequinFit['view']): MannequinFit {
   // Registered again before each use: reading the library's plans again replaces the window's list.
   registerBodyPlans([plan])
@@ -131,6 +198,7 @@ export function BodyPlanEditor({ root, id, onBack, onChanged, onUsed, onSketch, 
   const [custom, setCustom] = useState<MannequinPose | null>(null)
   const [side, setSide] = useState<keyof typeof VIEWS>('quarter')
   const [picture, setPicture] = useState<'guide' | 'picture' | 'overlay'>('guide')
+  const [gameSizeWhy, setGameSizeWhy] = useState<string | null>(null)
   const [opacity, setOpacity] = useState(50)
   /** M31: which of the candidate's pictures 「그림 보기」 and 「그림과 겹쳐 보기」 show. */
   const [sheet, setSheet] = useState<'flat' | 'volume'>('flat')
@@ -248,6 +316,8 @@ export function BodyPlanEditor({ root, id, onBack, onChanged, onUsed, onSketch, 
     onNewCharacter({ bodyPlan: { id, version: confirmed.version }, name: confirmed.draft.label, request: source?.request || confirmed.draft.label })
   }
   const alreadyConfirmed = view.version !== null && view.confirmWhy !== null
+  const locks = bodyPlanLocks(view.confirmWhy, gameSizeWhy, alreadyConfirmed)
+  const confirmWhy = locks.confirm
   const toggleOverlay = (): void => {
     if (picture === 'overlay') return setPicture('guide')
     setPicture('overlay')
@@ -271,7 +341,7 @@ export function BodyPlanEditor({ root, id, onBack, onChanged, onUsed, onSketch, 
     : Object.entries((document.chains as Record<string, string[]> | undefined) ?? {}).map(([name, parts]) => ({ kind: 'limb', name, parts }))
   const controls = (document.controls as Raw[] | undefined) ?? []
   const part = plan && chosen ? plan.parts.find((p) => p.id === chosen.id) ?? null : null
-  const state = busy ? '쓰는 중입니다…' : view.confirmWhy ?? (view.version ? `확정한 ${view.version}판 · 작업본을 ${view.next}판으로 확정할 수 있습니다` : `확정한 판 없음 · ${view.next}판으로 확정할 수 있습니다`)
+  const state = busy ? '쓰는 중입니다…' : confirmWhy ?? (view.version ? `확정한 ${view.version}판 · 작업본을 ${view.next}판으로 확정할 수 있습니다` : `확정한 판 없음 · ${view.next}판으로 확정할 수 있습니다`)
   const users = view.users.length === 0
     ? '이 틀을 쓰는 캐릭터가 없습니다.'
     : `이 틀을 쓰는 캐릭터 ${view.users.length}개는 확정해도 지금 읽는 판 그대로입니다: ${view.users.map((u) => `${u.name} ${u.version}판`).join(', ')}`
@@ -392,9 +462,9 @@ export function BodyPlanEditor({ root, id, onBack, onChanged, onUsed, onSketch, 
         <button type="button" className="ed-btn-sm" disabled={busy || !view.undoReason} title={view.undoReason ? `되돌리기: ${view.undoReason}` : '되돌릴 편집이 없습니다.'} onClick={() => send({ type: 'undo' })}>되돌리기</button>
         <button type="button" className="ed-btn-sm" disabled={busy || !view.redoReason} title={view.redoReason ? `다시 하기: ${view.redoReason}` : '다시 할 편집이 없습니다.'} onClick={() => send({ type: 'redo' })}>다시 하기</button>
         <span className="ed-state">{state}</span>
-        <button type="button" className={view.forAsset || sketchId ? 'ed-btn-sm' : 'ed-commit'} disabled={busy || view.confirmWhy !== null} onClick={() => send({ type: 'confirm' })}>판 확정</button>
-        {view.forAsset ? <button type="button" className="ed-commit" disabled={busy} onClick={() => use(view.forAsset!.assetId)}>확정하고 캐릭터에 쓰기</button> : null}
-        {sketchId ? <button type="button" className="ed-commit" disabled={busy || source === undefined || (view.confirmWhy !== null && !alreadyConfirmed)}
+        <button type="button" className={view.forAsset || sketchId ? 'ed-btn-sm' : 'ed-commit'} disabled={busy || confirmWhy !== null} title={confirmWhy ?? undefined} onClick={() => send({ type: 'confirm' })}>판 확정</button>
+        {view.forAsset ? <button type="button" className="ed-commit" disabled={busy || locks.useOnCharacter !== null} title={locks.useOnCharacter ?? undefined} onClick={() => use(view.forAsset!.assetId)}>확정하고 캐릭터에 쓰기</button> : null}
+        {sketchId ? <button type="button" className="ed-commit" disabled={busy || source === undefined || locks.newCharacter !== null} title={locks.newCharacter ?? undefined}
           onClick={() => alreadyConfirmed ? openCharacter(view) : send({ type: 'confirm' }, openCharacter)}>
           {alreadyConfirmed ? '새 캐릭터 만들기' : '확정하고 새 캐릭터 만들기'}
         </button> : null}
@@ -438,6 +508,8 @@ export function BodyPlanEditor({ root, id, onBack, onChanged, onUsed, onSketch, 
             {view.from ? `시작한 틀: ${bodyPlanName({ template: view.from.id, templateVersion: view.from.version })}` : ' '}
             {document.geometry !== 'parts' ? ' · 앱이 계산해서 그리는 틀입니다. 부위, 사슬, 닿는 곳을 처음 고치면 모든 부위를 하나씩 적은 틀로 바꿉니다(모양은 그대로).' : ''}
           </p>
+          <GameSizeField key={`${view.hash}-game-size`} size={(document.gameSize as BodyGameSize | undefined) ?? null} busy={busy}
+            onChange={(size) => edit({ type: 'gameSize', size })} onWhy={setGameSizeWhy} />
 
           <details className="bp-structure" open={structureOpen} onToggle={(e) => setStructureOpen(e.currentTarget.open)}>
             <summary>더 보기 <span className="hint">몸 틀 구조 편집</span></summary>

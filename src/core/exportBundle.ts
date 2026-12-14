@@ -27,6 +27,7 @@ import { refuseHeld } from './migrationHold'
 import { EXPORT_MARKS_RECOVERY_FAILED, EXPORT_PLAN_CHANGED, type ExpectedExportVersions, type ExportHistoryEntry, type ExportPreviewExclusion, type ExportPreviewRow } from '../shared/exportPreview'
 import type { KindExportFields } from '../shared/kinds'
 import type { TilesetExportFields } from '../shared/tileKinds'
+import type { BodySize } from '../shared/bodySize'
 
 export const EXPORT_BUNDLE_VERSION = 2
 const PARTS = RIG_STAGES[1]
@@ -95,6 +96,24 @@ export interface ExportJson extends KindExportFields {
   finish?: FinishSettings
   /** M6b: a tileset's upper and lower materials (tileKinds.ts `TilesetExportFields`), from the kind's `exportFields`. */
   materials?: TilesetExportFields['materials']
+  /**
+   * W75 size 리뷰 1: a character fitted by its body plan's game size — which side measure, how many person heights —
+   * so the game sizes it by that measure and not by its height. Absent for every other character, as before.
+   */
+  bodySize?: BodySize
+}
+
+/** The game size the character took when it was made (`StageDefaults.bodySize`), read from its request file. */
+async function bundleBodySize(asset: AssetHandle): Promise<{ bodySize?: BodySize }> {
+  if (asset.meta.kind !== 'character') return {}
+  const path = join(asset.dir, 'character-request.json')
+  if (!await exists(path)) return {}
+  const record = (value: unknown): Record<string, unknown> | null => value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : null
+  const size = record(record(record(await readJson(path))?.defaults)?.bodySize)
+  if (!size || (size.measure !== 'length' && size.measure !== 'height')) return {}
+  const [times, cells, personHeight] = [size.times, size.cells, size.personHeight]
+  if (typeof times !== 'number' || typeof cells !== 'number' || typeof personHeight !== 'number') return {}
+  return { bodySize: { measure: size.measure, times, cells, personHeight } }
 }
 
 export interface ExportOptions {
@@ -518,6 +537,7 @@ async function writeLocked(lib: Library, assetId: string, options: ExportOptions
       profile: asset.meta.profile,
       // M14b: the 「마무리」 the pictures went out with; absent when off (as every bundle before it).
       ...(finishOn(asset.meta.finish) && { finish: asset.meta.finish }),
+      ...await bundleBodySize(asset),
       ...kindOut?.exportFields,
       // Old migrations can still carry game-owned rig metadata without local rig files.
       rig: asset.meta.rigInGame && !out.rig.hasPartRig ? asset.meta.rigInGame : out.rig

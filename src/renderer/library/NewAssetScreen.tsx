@@ -3,6 +3,7 @@ import { BACK_FORM_KEY, batchEntries, FRESH_BATCH, keepBatch, keepForm, keepPick
 import { BatchRows } from './BatchRows'
 import type { OpenTarget } from './Library'
 import { ASSET_BODY_EXAMPLES, bodyPlan, type BodyExample } from '../../shared/bodyPlan'
+import { bodySizeLine, gameSizeProblem, type BodyGameSize } from '../../shared/bodySize'
 import type { BodyPlanList } from '../../shared/mannequinLibrary'
 import type { AssetOutputChoice } from '../../shared/assetInputs'
 import type { AssetRow } from '../../shared/api'
@@ -128,6 +129,24 @@ function bodyChoices(bodies: BodyPlanList | null, initialBody?: SketchCharacterF
     ...pinned,
     { value: 'custom', label: '직접 구성 (모형 없음)', hint: '몸의 관절과 부위 구성을 직접 정합니다. 모형 단계는 넣지 않습니다.', partRig: 'custom' }
   ]
+}
+
+/** W75 size: the game size of a chosen plan (an example's as written, a library plan's as read), or null (사람형, 네발). */
+export function choiceGameSize(choice: Pick<BodyChoice, 'example' | 'bodyPlan'>): { label: string; size: BodyGameSize } | null {
+  if (choice.example) {
+    const size = (choice.example.plan as { gameSize?: BodyGameSize }).gameSize
+    return size ? { label: choice.example.label, size } : null
+  }
+  const plan = choice.bodyPlan ? bodyPlan(choice.bodyPlan.id, choice.bodyPlan.version) : null
+  return plan?.gameSize ? { label: plan.label, size: plan.gameSize } : null
+}
+
+/** W75 size: the typed person-height multiple: null when left empty (the plan's own), a number, or why it cannot be. */
+export function typedTimes(text: string, measure: BodyGameSize['measure']): number | null | { why: string } {
+  if (!text.trim()) return null
+  const times = Number(text)
+  const why = gameSizeProblem({ measure, times })
+  return why ? { why: `${why}.` } : times
 }
 
 function numberedCharacterName(bodyName: string, used: ReadonlySet<string>): string {
@@ -292,6 +311,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
   const [error, setError] = useState<string | null>(null)
   const [size, setSize] = useState<SizeForm>({ width: '', height: '', characterHeight: '' })
   const [ownHeight, setOwnHeight] = useState(false)
+  const [timesTyped, setTimesTyped] = useState('')
   const [paletteRead, setPaletteRead] = useState<{ focus: number; reply: PaletteListReply } | null>(null)
   // The palette picked for this profile; another profile starts again from its own default.
   const [paletteChoice, setPaletteChoice] = useState<{ gameId: string; value: string; prop?: PaletteOption } | null>(back?.palette ?? null)
@@ -512,6 +532,11 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
   const typedBoard = typed && typed !== 'missing' && typed.width !== undefined && typed.height !== undefined ? { width: typed.width, height: typed.height } : null
   const autoBoard = boardForHeight(sizeBase, typedHeight ?? sizeBase.characterHeight)
   const currentHeight = typedHeight ?? chosen?.characterHeight ?? NO_PROFILE_DEFAULTS.characterHeight
+  // W75 size: a plan with a game size says what it fits and takes this character's multiple.
+  const gameSize = kind === 'character' ? choiceGameSize(body) : null
+  const times = gameSize ? typedTimes(timesTyped, gameSize.size.measure) : null
+  const timesWhy = times !== null && typeof times === 'object' ? times.why : null
+  const sizeTimes = typeof times === 'number' ? times : undefined
   const heightHint = typedHeight === null && !chosen ? `게임 프로필을 고르지 않아 기본 키 ${currentHeight}px로 만듭니다.`
     : typedHeight === null && chosen?.referenceHeight === null ? `게임 프로필에 기준 키가 없어 기본 ${currentHeight}px로 만듭니다.`
     : `지금 ${currentHeight}px입니다.`
@@ -611,6 +636,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
     : (painting ? null : paletteWhy) ?? (batchMode ? batchPlan.why : !madeRequest && !characterStart ? '요청 글을 적어야 만들 수 있습니다.' : null) ?? (
       typed === 'missing' && !other ? '캐릭터 키를 적거나 「이 캐릭터만 키 따로 정하기」를 꺼 주세요.'
         : sizeWhy && !other ? sizeWhy
+        : timesWhy && !other ? timesWhy
         : (painting ? paintWhy : null) ?? layeredPick.why ?? other?.why ?? (busy ? '만드는 중입니다…' : design || joined ? null : pick.why)
     )
 
@@ -705,7 +731,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
       ? await window.aixelStageSetup.createAsset({ ...asked, settings: other.settings, ...(painting ? { method: 'paint' } : {}),
         ...(acceptsPropPicture && palette.propRef ? { propPalette: palette.propRef } : {}),
         ...(layeredPick.layered ? { layered: layeredPick.layered } : {}) })
-      : await window.aixelStageSetup.createCharacter({ ...asked, size: typed === 'missing' ? null : typed, partRig: partRig || undefined, bodyPlan: body.bodyPlan, bodyExample: body.example?.id, directionSet: directions, mannequin: withModel })
+      : await window.aixelStageSetup.createCharacter({ ...asked, size: typed === 'missing' ? null : typed, partRig: partRig || undefined, bodyPlan: body.bodyPlan, bodyExample: body.example?.id, directionSet: directions, mannequin: withModel, ...(sizeTimes === undefined ? {} : { sizeTimes }) })
     if (!made.ok) return made
     if (!design && !joined) saveTool(pick.choice.tool, pick.offerBoth ? pick.both : undefined)
     return { ok: true, assetId: made.assetId }
@@ -1106,6 +1132,19 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
                 })}
               </div>
               <p className="hint body-hint" id="new-part-rig-hint">{body.hint}</p>
+              {gameSize ? (
+                <div className="body-size" role="group" aria-label="게임 크기">
+                  <p className="hint">{bodySizeLine(gameSize.label, { ...gameSize.size, times: sizeTimes ?? gameSize.size.times }, sizeBase.characterHeight)}</p>
+                  <label className="size-field">
+                    <span className="hint">사람 키의 배수</span>
+                    <input className="input input-sm" inputMode="decimal" aria-label="사람 키의 배수" placeholder={String(gameSize.size.times)} disabled={busy}
+                      value={timesTyped} onChange={(e) => setTimesTyped(e.target.value.replace(/[^0-9.]/g, ''))} />
+                  </label>
+                  <p className={timesWhy ? 'hint hint-warn' : 'hint'}>{timesWhy ?? `비우면 몸 틀에 적힌 ${gameSize.size.times}배입니다. 이 캐릭터만 바꿉니다.`}</p>
+                </div>
+              ) : body.value === 'quadruped' ? (
+                <p className="hint">네발은 키를 사람 키에 맞춥니다. 쥐처럼 작은 네발은 「더 정하기」의 「이 캐릭터만 키 따로 정하기」로 키를 줄입니다.</p>
+              ) : null}
               <label className="check-line body-check">
                 <input type="checkbox" checked={withModel} disabled={!modelable} onChange={(e) => setMannequin(e.target.checked)} />
                 {modelable ? '모형 단계 넣기' : '모형 단계 넣기 (몸 틀을 먼저 고르세요)'}

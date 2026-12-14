@@ -1,3 +1,4 @@
+import type { BodyGameSize } from './bodySize'
 import type { MannequinFit, MannequinTemplateId } from './mannequin'
 import type { MannequinLibraryDoc } from './mannequinMotion'
 import type { BodyPlanStructureEdit } from './bodyPlanEdit'
@@ -170,6 +171,8 @@ export type BodyPlanEdit =
   | { type: 'label'; label: string }
   | { type: 'body'; id: string; min: number; max: number; value: number }
   | { type: 'size'; part: string; length: number; thick: number }
+  /** W75 size: the plan's game size (bodySize.ts); null takes it away (키 ×1, as 사람형). */
+  | { type: 'gameSize'; size: BodyGameSize | null }
   | BodyPlanStructureEdit
 
 export type BodyPlanAction =

@@ -6,6 +6,10 @@
  "geometry": "parts",
  "from": null,
  "ground": "floor",
+ "gameSize": {
+  "measure": "length",
+  "times": 1.5
+ },
  "body": [
   {
    "id": "length",

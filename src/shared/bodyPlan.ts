@@ -15,6 +15,7 @@ import vehicleV1 from './bodies/vehicle.v1.json'
 import dragonExample from './bodies/examples/dragon.json'
 import gorillaExample from './bodies/examples/gorilla.json'
 import whaleExample from './bodies/examples/whale.json'
+import { readGameSize } from './bodySize'
 import sealExample from './bodies/examples/seal.json'
 import {
   BODY_GEOMETRIES, CHAIN_KINDS, CONTACT_WAYS, JOINT_KINDS,
@@ -205,13 +206,15 @@ export function readBodyPlan(raw: unknown, what: string): MannequinTemplate {
     return { id: text(f.id, 'from.id'), version: num(f.version, 'from.version') }
   })()
   const ground = plan.ground === undefined ? undefined : plan.ground === 'floor' || plan.ground === 'none' ? plan.ground : fail('ground: floor나 none입니다')
+  const gameSize = readGameSize(plan.gameSize, fail)
   return {
     id, label: text(plan.label, 'label'), version: version as number, geometry, body, parts, chains, contacts, slots, sidePairs: pairs,
     ...(geometry === 'parts' ? { chainKinds } : {}),
     ...(contactWays ? { contactWays } : {}),
     ...(ground ? { ground } : {}),
     ...(plan.from !== undefined ? { from } : {}),
-    ...(namedControls.length ? { controls: namedControls } : {})
+    ...(namedControls.length ? { controls: namedControls } : {}),
+    ...(gameSize ? { gameSize } : {})
   }
 }
 

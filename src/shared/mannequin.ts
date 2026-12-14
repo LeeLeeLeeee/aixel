@@ -1,3 +1,4 @@
+import type { BodyGameSize } from './bodySize'
 import { wordJosa } from './korean'
 
 /**
@@ -178,6 +179,8 @@ export interface MannequinTemplate {
   from?: { id: string; version: number } | null
   /** M11f: 조절값, in the plan's order (a 좌우 짝 left first). */
   controls?: ControlSpec[]
+  /** W75 size: the game size, which side measure is how many person heights (bodySize.ts); none: 키 ×1. */
+  gameSize?: BodyGameSize
 }
 
 const ROOT_ANGLES: AngleDef[] = [
