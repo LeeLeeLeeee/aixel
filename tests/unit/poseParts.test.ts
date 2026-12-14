@@ -92,13 +92,13 @@ describe('고른 부위와 편집기', () => {
     expect(html).not.toContain('편집기로 · 점 옮기기')
   })
 
-  it('점 옮기기는 관절 단계로, 나머지는 부위 단계로 열고 가려진 칸만 그 부위를 넘긴다', () => {
+  it('부위와 도구를 넘기고 가려진 칸 단추만 가려진 곳 보기를 켠다', () => {
     const [hand] = posePartList(parts, rig).filter(({ id }) => id === 'hand_r')
-    expect(partEditorShortcuts(hand).map(({ key, stageId, hiddenPartId, why }) => [key, stageId, hiddenPartId, why])).toEqual([
-      ['joint', '05-joints', null, null],
-      ['pivot', '06-parts', null, null],
-      ['hidden', '06-parts', 'hand_r', null],
-      ['move', '06-parts', null, null]
+    expect(partEditorShortcuts(hand).map(({ key, stageId, start, why }) => [key, stageId, start, why])).toEqual([
+      ['joint', '05-joints', { partId: 'hand_r', tool: 'joint' }, null],
+      ['pivot', '06-parts', { partId: 'hand_r', tool: 'pivot' }, null],
+      ['hidden', '06-parts', { partId: 'hand_r', tool: 'pencil', showHidden: true }, null],
+      ['move', '06-parts', { partId: 'hand_r', tool: 'move' }, null]
     ])
     const [pelvis] = posePartList(parts, rig).filter(({ id }) => id === 'pelvis')
     expect(partEditorShortcuts(pelvis)[0].why).toBe('이 부위에는 관절 점이 없습니다.')

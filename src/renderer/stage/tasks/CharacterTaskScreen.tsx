@@ -271,7 +271,7 @@ function TaskView(p: TaskScreenProps & { task: CharacterTaskView; frame: React.R
         {frame}
         <PoseTask root={root} assetId={assetId} method={view.graph.method} task={task} view={view} run={run} compare={compare}
           busy={busy} setBusy={setBusy} setMessage={setMessage} setFailed={setFailed} reload={p.reload}
-          onEditor={(stageId, method, note, hiddenPartId) => p.onEditor(stageId, method, note, hiddenPartId, true)} onClassic={p.onClassic}
+          onEditor={(stageId, method, note, start) => p.onEditor(stageId, method, note, start, true)} onClassic={p.onClassic}
           head={head} checks={checks.node} records={records} side={side} action={action} />
       </div>
     )

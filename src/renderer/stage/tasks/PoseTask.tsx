@@ -1,3 +1,4 @@
+import type { EditorStart } from '../../editor/editorEntry'
 import { useState } from 'react'
 import type { CharacterTaskTarget, CharacterTaskView, CharacterTasksView, PosePrepareRequest, PoseHiddenPart, PoseRecutAsk, PoseTaskView } from '../../../shared/characterTasks'
 import { MANNEQUIN_STAGE } from '../../../shared/mannequin'
@@ -215,8 +216,7 @@ export function PoseTask(p: {
   setMessage: (text: string | null) => void
   setFailed: (text: string | null) => void
   reload: () => void
-  /** `note` and `hiddenPartId` as App's editor screen takes them (C3: 가려진 칸 칠하기 opens on its part). */
-  onEditor: (stageId: string, method: string, note?: string, hiddenPartId?: string | null) => void
+  onEditor: (stageId: string, method: string, note?: string, start?: EditorStart) => void
   onClassic?: (stageId: string) => void
   head: React.ReactNode
   checks: React.ReactNode

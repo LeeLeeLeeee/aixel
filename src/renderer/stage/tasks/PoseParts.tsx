@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import type { EditorStart } from '../../editor/editorEntry'
 import { partLabel } from '../../../core/methods/pixel/rigNames'
 import type { PoseHiddenPart } from '../../../shared/characterTasks'
 import { MANNEQUIN_STAGE } from '../../../shared/mannequin'
@@ -39,16 +40,13 @@ export function posePartList(parts: StageView | undefined, rig: RunRigSnapshot |
 
 export type PartEditorKey = 'joint' | 'pivot' | 'hidden' | 'move'
 
-/**
- * 「편집기로 · …」 (시안 Pose, 계획 3.4 4): each opens the editor on the stage whose tool does it. Only 가려진 칸 goes
- * with the part (`hiddenPartId` turns 가려진 곳 보기 on); the other tools are picked in the editor until 3차 sends them.
- */
-export function partEditorShortcuts(part: PosePart): { key: PartEditorKey; label: string; stageId: string; hiddenPartId: string | null; tool: string; why: string | null }[] {
+export function partEditorShortcuts(part: PosePart): { key: PartEditorKey; label: string; stageId: string; start: EditorStart; why: string | null }[] {
+  const partId = part.id
   return [
-    { key: 'joint', label: '편집기로 · 점 옮기기', stageId: JOINTS, hiddenPartId: null, tool: '관절', why: part.point ? null : '이 부위에는 관절 점이 없습니다.' },
-    { key: 'pivot', label: '편집기로 · 도는 점 나누기', stageId: PARTS, hiddenPartId: null, tool: '도는 점', why: null },
-    { key: 'hidden', label: '편집기로 · 가려진 칸 칠하기', stageId: PARTS, hiddenPartId: part.id, tool: '가려진 곳 보기', why: null },
-    { key: 'move', label: '편집기로 · 부위 경계 고치기', stageId: PARTS, hiddenPartId: null, tool: '칸 옮기기', why: null }
+    { key: 'joint', label: '편집기로 · 점 옮기기', stageId: JOINTS, start: { partId, tool: 'joint' }, why: part.point ? null : '이 부위에는 관절 점이 없습니다.' },
+    { key: 'pivot', label: '편집기로 · 도는 점 나누기', stageId: PARTS, start: { partId, tool: 'pivot' }, why: null },
+    { key: 'hidden', label: '편집기로 · 가려진 칸 칠하기', stageId: PARTS, start: { partId, tool: 'pencil', showHidden: true }, why: null },
+    { key: 'move', label: '편집기로 · 부위 경계 고치기', stageId: PARTS, start: { partId, tool: 'move' }, why: null }
   ]
 }
 
@@ -177,7 +175,7 @@ export function PoseParts(p: {
   setBusy: (busy: boolean) => void
   setMessage: (text: string | null) => void
   reload: () => void
-  onEditor: (stageId: string, method: string, note?: string, hiddenPartId?: string | null) => void
+  onEditor: (stageId: string, method: string, note?: string, start?: EditorStart) => void
   onClassic?: (stageId: string) => void
 }): React.JSX.Element {
   const { root, assetId, parts, busy, setBusy, setMessage } = p
@@ -217,7 +215,7 @@ export function PoseParts(p: {
     // 모형 opens its editor, which comes back to 자세 확인; another stage opens its stage screen.
     onStage: (stageId) => stageId === MANNEQUIN_STAGE ? p.onEditor(MANNEQUIN_STAGE, p.method) : p.onClassic?.(stageId),
     onOpenBody: (_id, stageId) => p.onClassic?.(stageId),
-    onEditor: parts.def.editable ? (hiddenPartId) => p.onEditor(PARTS, p.method, undefined, hiddenPartId) : null
+    onEditor: parts.def.editable ? (hiddenPartId) => p.onEditor(PARTS, p.method, undefined, { partId: hiddenPartId ?? undefined, showHidden: true }) : null
   })
   const busyWhy = rigActions.busyWhy
 
@@ -261,12 +259,12 @@ export function PoseParts(p: {
           <>
             <p className="hint">관절 점 · {part.point ? `(${part.point.x}, ${part.point.y})` : '없음'}{part.seen ? '' : ' · 그림에 보이지 않는 부위'}</p>
             <div className="task-action-buttons">
-              {partEditorShortcuts(part).map(({ key, label, stageId, hiddenPartId, tool, why }) => (
-                <button key={key} type="button" className="btn" disabled={editWhy !== null || why !== null} title={why ?? `편집기에서 「${tool}」 도구를 고릅니다`}
-                  onClick={() => p.onEditor(stageId, p.method, `${part.label} · ${tool}`, hiddenPartId)}>{label}</button>
+              {partEditorShortcuts(part).map(({ key, label, stageId, start, why }) => (
+                <button key={key} type="button" className="btn" disabled={editWhy !== null || why !== null} title={editWhy ?? why ?? undefined}
+                  onClick={() => p.onEditor(stageId, p.method, undefined, start)}>{label}</button>
               ))}
             </div>
-            <p className="hint">{editWhy ?? '편집기를 그 단계로 엽니다. 가려진 칸은 이 부위의 가려진 곳 보기를 켜고 열고, 나머지는 편집기에서 단추 이름의 도구를 고릅니다.'}</p>
+            <p className="hint">{editWhy ?? '고른 부위와 도구로 편집기를 엽니다.'}</p>
             {redrawPart ? (
               <PartRedrawConfirm part={redrawPart} pick={pick} why={redrawWhy} busy={busy} onSend={() => void sendRedraw()} onClose={() => setRedrawOpen(null)} />
             ) : (
@@ -281,7 +279,7 @@ export function PoseParts(p: {
       <section className="card pose-review" aria-label="관절, 무기, 부위 검토">
         <h2>관절, 무기, 부위 검토</h2>
         <div className="task-action-buttons">
-          <button type="button" className="btn" disabled={editWhy !== null} onClick={() => p.onEditor(PARTS, p.method)}>편집기에서 관절·부위 고치기</button>
+          <button type="button" className="btn" disabled={editWhy !== null} onClick={() => p.onEditor(PARTS, p.method, undefined, { partId: part?.id })}>편집기에서 관절·부위 고치기</button>
         </div>
         <p className="hint">부위 편집기에서 붙는 점, 도는 점, 경계, 가려진 칸을 모두 고칩니다. 점을 옮기면 앱이 부위를 다시 자르고, 칠해 둔 가려진 칸이 걸리면 멈추고 묻습니다.</p>
         {weaponRow ? (

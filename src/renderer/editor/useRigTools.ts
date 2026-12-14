@@ -6,13 +6,14 @@ import { nextPartAt, partsAt, RANGE_STRENGTH, type RangeMode } from './partRange
 
 export type RigTool = 'part' | 'anchor' | 'pivot' | 'move' | 'joint'
 
-export function useRigTools({ view, zoom, flip, act, setNote, initialPartId }: {
+export function useRigTools({ view, zoom, flip, act, setNote, initialPartId, initialJointId }: {
   view: EditorView | null
   zoom: number
   flip: boolean
   act: (action: EditorAction) => void
   setNote: (note: { text: string; refused: boolean }) => void
-  initialPartId?: string | null
+  initialPartId?: string
+  initialJointId?: string
 }) {
   const [partId, setPartId] = useState<string | null>(initialPartId ?? null)
   const [boneId, setBoneId] = useState<string | null>(null)
@@ -23,6 +24,7 @@ export function useRigTools({ view, zoom, flip, act, setNote, initialPartId }: {
   // W70b 붙는 점 하나로: parts the person split with 「도는 점 나누기」 while the two points still share a cell.
   const [splitParts, setSplitParts] = useState<ReadonlySet<string>>(new Set())
   const [orderScope, setOrderScope] = useState<'frame' | 'all'>('frame')
+  const [focusedJointId, setFocusedJointId] = useState(initialJointId)
   const [jointDrag, setJointDrag] = useState<EditorRigJoint | null>(null)
   const moving = useRef<Map<string, Point>>(new Map())
   const rig = view?.rig ?? null
@@ -84,6 +86,7 @@ export function useRigTools({ view, zoom, flip, act, setNote, initialPartId }: {
     if (kind === 'down') {
       const index = jointIndexAt(rig.joints, pointer, { width: view.width, zoom, flip })
       if (index === null) return setNote({ text: '가까운 관절이 없습니다. 관절 점 가까이를 눌러 끌어 주세요', refused: false })
+      setFocusedJointId(undefined)
       return setJointDrag({ ...rig.joints[index] })
     }
     if (!jointDrag) return
@@ -96,6 +99,6 @@ export function useRigTools({ view, zoom, flip, act, setNote, initialPartId }: {
 
   return {
     rig, part, setPartId, boneId, setBoneId, joined, splitPivot, joinPivot, rangeMode, setRange, rangeStrength, setRangeStrength, pointView, setPointView,
-    orderScope, setOrderScope, jointDrag, onRigCell
+    orderScope, setOrderScope, jointDrag, focusedJointId, onRigCell
   }
 }

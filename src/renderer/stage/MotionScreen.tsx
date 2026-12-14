@@ -1,10 +1,11 @@
 import { useEffect, useId, useRef, useState } from 'react'
+import type { EditorStart } from '../editor/editorEntry'
 import type { CharacterTodo, TodoFocus } from '../../shared/characterTodos'
 import { CharacterTodos, useCharacterTodos } from './CharacterTodos'
 import { failureWords, rigPlanFailureWords } from './todoRows'
 import { useMotionNext } from './MotionNext'
 import type { PictureSetPick } from '../../shared/assetInputs'
-import { drawnCutsToSend, drawnCutWords, DRAWN_CUTS_TEXT, handEditedWords, isPictureRigIssue, motionFileNameBad, RIG_CUTS_TEXT, TEMPLATE_BUILD, type MotionDraftRecord, type MotionSummary, type ModelMotionConflict, type ModelMotionRequest, type MotionList, type MotionPlan, type MotionPose, type MotionRequest, type MotionView, type PickJob, type RigMotionIssue, type RigMotionIssueCell } from '../../shared/motions'
+import { drawnCutsToSend, drawnCutWords, DRAWN_CUTS_TEXT, handEditedWords, isPictureRigIssue, motionFileNameBad, RIG_CUTS_TEXT, TEMPLATE_BUILD, type MotionDraftRecord, type MotionSummary, type ModelMotionConflict, type ModelMotionRequest, type MotionList, type MotionPlan, type MotionPose, type MotionRequest, type MotionView, type PickJob, type RigMotionIssue } from '../../shared/motions'
 import { runNeedsLogin, RUN_TOOL_LABELS, type RunTask, type RunTool, type RunView, type RunWorker } from '../../shared/runs'
 import { DIRECTION_WORDS, directionPartsLabel, RIG_STAGES, type Direction, type RigMotionPlan, type RigPose } from '../../shared/rig'
 import { partLabel } from '../../shared/partNames'
@@ -67,7 +68,7 @@ interface Props {
   onBase: () => void
   onOpen: (stageId: string | null) => void
   /** `frameId`: the cut picked on the motion screen, so the editor opens on it. */
-  onEditor: (stageId: string, cell?: RigMotionIssueCell, frameId?: string) => void
+  onEditor: (stageId: string, start?: EditorStart) => void
   /** M11d-2: a stage of the character (the 준비 상태 of 「동작 고르기」). */
   onStage: (stageId: string) => void
   /** M11d-2 「키 편집으로 열기」: a library motion in the key editor, shown on this character's 모형. */
@@ -810,7 +811,7 @@ function MotionDetail({
             </div>
           ) : null}
         </section>
-        {view.draftHash ? <button type="button" className="btn" onClick={() => onEditor(stageId, undefined, view.frames[Math.min(cutIndex, view.frames.length - 1)]?.id)}>편집기에서 손질</button> : null}
+        {view.draftHash ? <button type="button" className="btn" onClick={() => onEditor(stageId, { frameId: view.frames[Math.min(cutIndex, view.frames.length - 1)]?.id })}>편집기에서 손질</button> : null}
       </div>
       {view.upstreamChanged ? (
         <div className="motion-banner">
@@ -1038,7 +1039,7 @@ function MotionDetail({
                   cell={issueCell} text={selectedIssue ? splitCells(selectedIssue.text).head : '검사 목록에서 칸을 골라 주세요.'} />
                 <div className="motion-actions">
                   <button type="button" className="btn" disabled={!issueCell} onClick={() => {
-                    if (issueCell) onEditor(stageId, issueCell)
+                    if (issueCell) onEditor(stageId, { issueCell })
                   }}>이 칸을 편집기에서 열기</button>
                   <button type="button" className="btn" disabled={!!chooseWhy} onClick={() => void act(() =>
                     start({ kind: 'check', question: '현재 작업본의 동작 검사' }, { type: 'app', job: 'script', name: '동작 검사' }, view)
@@ -1529,8 +1530,10 @@ function MotionPreview({ view, index, onIndex: setIndex, todoFocus, skipCutClean
   const framePreview = finishedCuts[selected] ?? frame?.preview ?? null
   const reference = drawn ? frame?.drawn?.pose ?? null : view.reference
   const referenceLabel = drawn ? '자세 그림' : `기준 그림 ${view.sourceVersion}판`
+  const handledTodo = useRef<TodoFocus | undefined>(undefined)
   useEffect(() => {
-    if (todoFocus?.kind !== 'plan' || !todoFocus.cut) return
+    if (todoFocus?.kind !== 'plan' || !todoFocus.cut || handledTodo.current === todoFocus) return
+    handledTodo.current = todoFocus
     setPlaying(false)
     setIndex(todoFocus.cut - 1)
   }, [todoFocus, setIndex])
