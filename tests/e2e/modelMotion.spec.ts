@@ -352,7 +352,7 @@ FAKE_PLAN='${look}' exec node "${fake}" "$@"
         await button('Claude에게 검토 요청').click()
         const status = page.getByRole('region', { name: '동작 상태' })
         await expect(status).toContainText('Not logged in', { timeout: 120_000 })
-        await expect(status).toContainText('Claude 기본 계정에 다시 로그인해야 합니다.')
+        await expect(status).toContainText('Claude · 기본 계정 · 다시 로그인 필요')
         await expect(status).toContainText('터미널에서 claude를 열어 /login을 실행하세요.')
         await expect(status).not.toContainText('CLAUDE_CONFIG_DIR')
         const loginRow = todos.getByRole('listitem').filter({ hasText: /그림 검토 중 멈췄습니다/ })

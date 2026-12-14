@@ -77,7 +77,7 @@ describe('할 일 목록 (M11e 리뷰 고침)', () => {
       accountOverride: '/private/tmp/qa-codex',
       failure: { reason: '실행이 멈췄습니다.', detail: 'Please run codex login' }
     }
-    expect(runLoginText(failed)).toBe('Codex 계정 작업 계정에 다시 로그인해야 합니다.')
+    expect(runLoginText(failed)).toBe('Codex · 계정 작업 계정 · 다시 로그인 필요')
     expect(runLoginDetails(failed)).toContain('CODEX_HOME을 다음 폴더로 지정한 뒤')
     expect(runLoginDetails(failed)).toContain('/private/tmp/qa-codex')
     expect(runLoginDetails(failed)).toContain('codex login')
@@ -90,7 +90,7 @@ describe('할 일 목록 (M11e 리뷰 고침)', () => {
       worker: { type: 'cli', choice: { tool: 'codex', account, model: null, effort: null } } as const,
       failure: { reason: '실행이 멈췄습니다.', detail: 'Please run codex login' }
     }
-    expect(runLoginText(failed)).toBe('Codex 계정 qa-codex에 다시 로그인해야 합니다.')
+    expect(runLoginText(failed)).toBe('Codex · 계정 qa-codex · 다시 로그인 필요')
     expect(runLoginDetails(failed)).toContain(account)
   })
 

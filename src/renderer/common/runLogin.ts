@@ -16,7 +16,7 @@ export function runAccountText(run: RunView): string {
 export function runLoginText(run: RunView): string {
   if (!runNeedsLogin(run) || run.worker.type !== 'cli') return ''
   const { tool, account } = run.worker.choice
-  return `${RUN_TOOL_LABELS[tool]} ${accountText(account)}에 다시 로그인해야 합니다.`
+  return `${RUN_TOOL_LABELS[tool]} · ${accountText(account)} · 다시 로그인 필요`
 }
 
 export function runLoginDetails(run: RunView): string {

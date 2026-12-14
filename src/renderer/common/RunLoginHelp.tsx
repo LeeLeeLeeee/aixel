@@ -8,7 +8,7 @@ export function RunLoginDetails({ run }: { run: RunView }): React.JSX.Element | 
   const details = runLoginDetails(run)
   if (!details) return null
   return <details className="run-login-copy">
-    <summary>자세히</summary>
+    <summary>로그인 방법</summary>
     {details.split('\n').map((line) => <p className="run-login-copy" key={line}>{line}</p>)}
   </details>
 }
@@ -28,7 +28,7 @@ export function RunLoginHelp({ run, compact = false, actionsOnly = false }: {
       const answer = await window.aixelRuns.retryRun(run.runId)
       if (!answer.ok) setError(answer.error)
     } catch {
-      setError('요청을 다시 보내지 못했습니다.')
+      setError('다시 보내기 실패')
     } finally {
       setSending(false)
     }
@@ -42,10 +42,9 @@ export function RunLoginHelp({ run, compact = false, actionsOnly = false }: {
       )}
       {compact ? null : <RunLoginDetails run={run} />}
       <div className="run-login-actions">
-        {compact ? <span className="hint">위 동작 상태의 안내에 따라 로그인하세요.</span>
-          : <button type="button" className="btn btn-sm" onClick={() => setSettingsOpen(true)}>설정 열기</button>}
+        {compact ? null : <button type="button" className="btn btn-sm" onClick={() => setSettingsOpen(true)}>설정 열기</button>}
         <button type="button" className="btn btn-sm" disabled={sending} onClick={() => void retry()}>{login ? '다시 하기' : '같은 요청 다시 보내기'}</button>
-        <span className="run-login-result" role="status" tabIndex={error ? 0 : undefined}>{error ?? (sending ? '요청을 다시 보내는 중입니다…' : '')}</span>
+        <span className="run-login-result" role="status" tabIndex={error ? 0 : undefined}>{error ?? (sending ? '다시 보내는 중' : '')}</span>
       </div>
     </div>
   )

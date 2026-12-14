@@ -62,7 +62,7 @@ async function openEditor(kind: 'scene' | 'paint') {
     await page.setViewportSize({ width: 1280, height: 800 })
     await button(page, name).click()
     if (!scene) await page.getByRole('button', { name: /다듬기/ }).click()
-    await button(page, scene ? '직접 고치기' : '2D 편집기 열기').click()
+    await button(page, scene ? '3D 모델 편집' : '2D 편집기 열기').click()
     await expect(state(page)).toHaveText('확정한 판 없음 · 지금 작업본을 확정할 수 있습니다')
 
     const externalEdit = async (reason: string, color = '#00bb00') => {
@@ -206,7 +206,7 @@ test('failed save reads the changed document while busy and keeps the save error
     const recovery = await pauseIpc(app, SCENE_IPC.open)
     await act.resume()
     await recovery.wait()
-    await expect(state(page)).toHaveText('작업본 저장 중입니다.')
+    await expect(state(page)).toHaveText('작업본 저장 중')
     await expect(page.locator('.sc-status')).toContainText(error)
     await recovery.resume()
     await expect(button(page, '되돌리기')).toBeEnabled()

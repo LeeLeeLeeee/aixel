@@ -105,15 +105,21 @@ function PythonNotice(): React.JSX.Element | null {
 }
 
 function SettingsPanel({ onClose }: { onClose: () => void }): React.JSX.Element {
-  const { settings, error, saveSettings } = useStageSettings()
+  const { settings, error, saveSettings, reloadSettings } = useStageSettings()
   const [edited, setEdited] = useState<StageSettings | null>(null)
   const [saveError, setSaveError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
   const [python, setPython] = useState<StagePythonStatus | null>(null)
+  const [pythonChecks, setPythonChecks] = useState(0)
   const draft = edited ?? settings
   useEffect(() => {
-    void window.aixelStageSetup.checkPython().then(setPython, () => setPython({ ok: false, error: 'Python 설정을 읽을 수 없습니다.' }))
-  }, [])
+    let live = true
+    void window.aixelStageSetup.checkPython().then(
+      (status) => live && setPython(status),
+      () => live && setPython({ ok: false, error: 'Python 검사 실패' })
+    )
+    return () => { live = false }
+  }, [pythonChecks])
   const why = draft && (modelProblem(draft.runDefaults.claude.model?.trim() || null) ?? modelProblem(draft.runDefaults.codex.model?.trim() || null))
   const changed = !!edited && !!settings && (
     edited.pythonPath !== settings.pythonPath || edited.agyDraw !== settings.agyDraw ||
@@ -127,8 +133,7 @@ function SettingsPanel({ onClose }: { onClose: () => void }): React.JSX.Element 
     try {
       await saveSettings(draft)
       setEdited(null)
-      setPython(null)
-      setPython(await window.aixelStageSetup.checkPython())
+      setPythonChecks((n) => n + 1)
     } catch (err) {
       setSaveError(err instanceof Error ? err.message : String(err))
     } finally {
@@ -146,18 +151,19 @@ function SettingsPanel({ onClose }: { onClose: () => void }): React.JSX.Element 
       {draft && settings ? (
         <>
           <details key={python?.ok === true ? 'ready' : 'check'} open={python?.ok === false}>
-            <summary>자세히</summary>
+            <summary>Python 도구</summary>
+            <p className="hint">픽셀·정리 스크립트</p>
             <label className="field-label" htmlFor="python-path">
-              Python 경로 (픽셀, 정리 스크립트)
+              Python 파일 위치
             </label>
             <input id="python-path" className="input" value={draft.pythonPath} onChange={(e) => setEdited({ ...draft, pythonPath: e.target.value })} disabled={saving} />
-            <p className="hint">{python === null ? 'Python을 확인하는 중입니다…' : python.ok ? `쓸 수 있음 · ${python.version}` : `쓸 수 없음 · ${python.error}`}</p>
-            {/* W65: where the account folders are looked for, once, here rather than under every tool. */}
-            <p className="hint">계정 폴더 찾는 곳 · Claude: ~/.claude, ~/.claude-* (CLAUDE_CONFIG_DIR) · Codex: ~/.codex, ~/.codex-* (CODEX_HOME)</p>
+            <p className="hint" role="status">{python === null ? 'Python 검사 중' : python.ok ? `사용 가능 · ${python.version}` : `사용 불가 · ${python.error}`}</p>
+            {python?.ok === false && !changed && <button type="button" className="btn btn-sm" disabled={saving} onClick={() => setPythonChecks((n) => n + 1)}>다시 검사</button>}
           </details>
           <label className="check-line">
             <input type="checkbox" checked={draft.agyDraw} onChange={(e) => setEdited({ ...draft, agyDraw: e.target.checked })} disabled={saving} />
-            그림 요청에 agy 쓰기 (끄면 실행 고르기에서 agy가 빠집니다)
+            그림 요청에 agy 쓰기
+            <span className="hint">끄면 실행 목록에서 숨김</span>
           </label>
           {ACCOUNT_TOOLS.map((tool) => {
             const defaults = draft.runDefaults[tool]
@@ -176,17 +182,26 @@ function SettingsPanel({ onClose }: { onClose: () => void }): React.JSX.Element 
                     <input className="input input-sm" placeholder="CLI 기본 모델" value={defaults.model ?? ''} onChange={(e) => update({ model: e.target.value || null })} />
                   </label>
                 </div>
+                <details>
+                  <summary>계정 폴더</summary>
+                  <p className="hint">{tool === 'claude' ? '~/.claude · ~/.claude-* · CLAUDE_CONFIG_DIR' : '~/.codex · ~/.codex-* · CODEX_HOME'}</p>
+                </details>
               </fieldset>
             )
           })}
           <div className="settings-foot">
-            <span className={why || saveError ? 'hint hint-warn' : 'hint'}>{why ?? saveError ?? (changed ? '바꾼 것이 있습니다' : '저장한 그대로입니다')}</span>
+            <span className={why || saveError ? 'hint hint-warn' : 'hint'}>{why ?? saveError ?? (changed ? '저장 전' : '저장됨')}</span>
             <button type="button" className="btn btn-sm" disabled={!changed || !!why || saving} onClick={() => void save()}>
               저장
             </button>
           </div>
         </>
-      ) : <p className="hint">{error ?? '설정을 읽는 중입니다…'}</p>}
+      ) : (
+        <div>
+          <p className="hint" role="status">{error ?? '설정 읽는 중'}</p>
+          {error && <button type="button" className="btn btn-sm" onClick={reloadSettings}>다시 읽기</button>}
+        </div>
+      )}
     </div>
   )
 }

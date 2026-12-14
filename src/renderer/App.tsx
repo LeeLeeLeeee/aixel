@@ -110,7 +110,7 @@ function Screens(): React.JSX.Element {
     const take = (): void => {
       void window.aixelOpen.takeOpenRequest().then((delivery) => {
         if (!delivery) return
-        if (delivery.error) return setOpenNote(delivery.error)
+        if (delivery.error) return setOpenNote(delivery.error.startsWith('이 라이브러리에 그 에셋이 없습니다') ? '에셋을 찾을 수 없음' : delivery.error)
         if (pathDirty.current) return setAsking(delivery)
         void go(delivery)
       })
@@ -124,11 +124,11 @@ function Screens(): React.JSX.Element {
     <RunNavContext.Provider value={runNav}>
       <EffectSetNavContext.Provider value={effectSetNav}>
         <ScreenOf result={result} setResult={setResult} screen={screen} setScreen={setScreen} pathDirty={pathDirty} />
-        {asking ? <div className="open-note" role="alertdialog" aria-label="저장하지 않은 경로">저장하지 않은 경로가 있습니다.
-          <button type="button" className="btn" onClick={() => void go(asking)}>버리고 열기</button>
-          <button type="button" className="btn" onClick={() => setAsking(null)}>계속 그리기</button></div>
+        {asking ? <div className="open-note" role="alertdialog" aria-label="그리던 경로 · 저장 전">저장 전 경로 1개
+          <button type="button" className="btn btn-sm" onClick={() => void go(asking)}>버리고 열기</button>
+          <button type="button" className="btn btn-sm" onClick={() => setAsking(null)}>계속 그리기</button></div>
           : openNote && <p className="open-note" role="status">{openNote}
-            <button type="button" className="btn" onClick={() => setOpenNote(null)}>닫기</button></p>}
+            <button type="button" className="btn btn-sm" onClick={() => setOpenNote(null)}>닫기</button></p>}
       </EffectSetNavContext.Provider>
     </RunNavContext.Provider>
   )
@@ -140,16 +140,16 @@ function Screens(): React.JSX.Element {
  */
 async function openedScreen({ request }: OpenDelivery, result: LibraryResult, openId: number): Promise<{ screen: Screen | null; note: string | null }> {
   const library: Screen = { kind: 'library' }
-  if (!result.ok) return { screen: null, note: `라이브러리를 열지 못했습니다${result.error ? ` · ${result.error}` : ''}` }
+  if (!result.ok) return { screen: null, note: `라이브러리 열기 실패${result.error ? ` · ${result.error}` : ''}` }
   const root = result.library.root
   if (request.screen === 'path') return { screen: { kind: 'path', request: {}, back: library, openId }, note: null }
   const assetId = request.assetId ?? ''
   const row = result.library.assets.find((asset) => asset.assetId === assetId)
-  if (!row) return { screen: null, note: `이 라이브러리에 그 에셋이 없습니다 (aixel ID ${assetId}).` }
+  if (!row) return { screen: null, note: '에셋을 찾을 수 없음' }
   if (request.screen === 'motions') {
     try {
       const stages = await window.aixelStages.listStages({ root, assetId })
-      if (!stages.ok) return { screen: null, note: `${row.name}의 동작을 열지 못했습니다 · ${stages.error}` }
+      if (!stages.ok) return { screen: null, note: `${row.name} · 동작 열기 실패 · ${stages.error}` }
       const { why } = motionButtonFor(stages.stages, new Map(stages.stages.map(({ def }) => [def.id, def.label])))
       if (why) {
         const stageId = assetStatus(stages.stages, [])?.openStageId
@@ -158,10 +158,10 @@ async function openedScreen({ request }: OpenDelivery, result: LibraryResult, op
       const list = await window.aixelMotions.list({ root, assetId })
       const named = list.motions.filter((motion) => motion.name === request.motion)
       const found = named.find((motion) => !motion.direction) ?? named[0]
-      const note = request.motion && !found ? `${row.name}에 「${request.motion}」 동작이 아직 없습니다. 여기서 새 동작을 요청하세요.` : null
+      const note = request.motion && !found ? `「${request.motion}」 동작 없음` : null
       return { screen: { kind: 'motion', assetId, stageId: found?.stageId ?? null }, note }
     } catch (e) {
-      return { screen: null, note: `${row.name}의 동작을 열지 못했습니다 · ${e instanceof Error ? e.message : String(e)}` }
+      return { screen: null, note: `${row.name} · 동작 열기 실패 · ${e instanceof Error ? e.message : String(e)}` }
     }
   }
   // Like a library row: the stage to work on now; an effect with values opens its value editor.
@@ -240,7 +240,7 @@ function ScreenOf({ result, setResult, screen, setScreen, pathDirty }: {
   const nameOf = (assetId: string): string => library?.assets.find((a) => a.assetId === assetId)?.name ?? '새 에셋'
 
   if (library && screen.kind !== 'library' && !bodies.list) {
-    return <main className="page lib-main"><p className="hint">{bodies.error ? `몸 틀을 읽지 못했습니다 · ${bodies.error}` : '몸 틀을 읽는 중입니다…'}</p></main>
+    return <main className="page lib-main"><p className="hint">{bodies.error ? `몸 틀 읽기 실패 · ${bodies.error}` : '몸 틀 읽는 중'}</p></main>
   }
   if (library && screen.kind === 'path') {
     const { request, back } = screen
