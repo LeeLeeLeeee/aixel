@@ -4,6 +4,7 @@ import type { BlobRef } from '../blobs'
 import { PIXEL_SCHEMA_VERSION, type PixelDocument, type ReferenceLayer } from '../methods/pixel/document'
 import { modelPreview } from '../methods/pixel/mannequin'
 import { BODY_KINDS, PREVIEW_KINDS, renderFrame } from '../methods/pixel/render'
+import { rigPartPicture } from '../methods/pixel/rigOverlay'
 import { blankImage, encodePng, paste, type Rgba } from '../png'
 import { DIRECTION_SETS, type Direction, type DirectionPicture } from '../../shared/rig'
 import { EFFECT_FINISH_STAGE, EFFECT_FRAMES_STAGE } from '../../shared/kinds'
@@ -65,6 +66,22 @@ export async function preview(asset: AssetHandle, doc: PixelDocument): Promise<s
   const model = await modelPreview(doc, { blobs: asset.blobs })
   if (model) return pngUrl(encodePng(model))
   return pngUrl(encodePng(await renderFrame(doc, { blobs: asset.blobs }, doc.frames[0].id, PREVIEW_KINDS)))
+}
+
+/**
+ * W75real2-02: a parts document in its part colours, so two cuts of one picture differ where a cell changes part; their
+ * merged pictures are the same. Without parts, preview. W75recut2 리뷰 3: `ids` (partColorIds of both cuts) gives each
+ * part one colour in both, though a part is missing from one or listed in another order.
+ */
+export async function partColorPreview(asset: AssetHandle, doc: PixelDocument, ids?: readonly string[]): Promise<string> {
+  const picture = await rigPartPicture(doc, { blobs: asset.blobs }, false, ids)
+  return picture ? pngUrl(encodePng(picture.image)) : preview(asset, doc)
+}
+
+/** The part ids of the cuts compared, each once, in the order they first appear. */
+export function partColorIds(...docs: PixelDocument[]): string[] {
+  const ids = docs.flatMap((doc) => doc.layers.flatMap((layer) => layer.kind === 'rig-part' ? layer.parts.map(({ id }) => id) : []))
+  return [...new Set(ids)]
 }
 
 export function changedCells(a: Rgba, b: Rgba): CellPoint[] {

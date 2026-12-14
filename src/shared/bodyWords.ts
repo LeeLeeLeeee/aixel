@@ -16,8 +16,10 @@ export type { StageBody }
 export function stageBody(meta: { partRig?: string; bodyPlan?: { id: string; version: number } }): StageBody | null {
   const plan = assetBodyTemplate(meta)
   if (!plan) return null
+  const parts = Object.fromEntries(plan.parts.map(({ id, label }) => [id, label]))
   return {
-    labels: Object.fromEntries(plan.parts.map(({ id, label }) => [id, label])),
+    // W75real2-05: a plan made of parts names its limbs too (`flip_l` → 왼 앞 지느러미), as the 부위 굽힘 check names them.
+    labels: plan.geometry === 'parts' ? motionBodyNames(plan) ?? parts : parts,
     limbs: plan.geometry !== 'parts',
     plants: plantParts(plan).length
   }

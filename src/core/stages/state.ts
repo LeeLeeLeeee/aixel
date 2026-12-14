@@ -836,7 +836,9 @@ async function viewUnheld(ctx: StageContext, reading: boolean, poseKeptTouch?: I
   // M50 리뷰 2: the confirmed version itself, confirmed past these very checks with a written reason, asks no reason again.
   const noted = matchesLatest && latest?.confirmNote ? new Set(latest.confirmNote.checks) : null
   const passedByNote = !!noted && failedChecks.every(({ id }) => noted.has(id))
-  const confirmReason = blocked > 0 && !passedByNote && failedChecks.every(({ id }) => reasonChecks.includes(id)) &&
+  // W75real2-01: a confirmed version asks no reason (nothing to confirm), and a row waiting for 다시 검사 is not passed by one.
+  const confirmReason = state !== 'confirmed' && blocked > 0 && !passedByNote &&
+    failedChecks.every(({ id, amount }) => reasonChecks.includes(id) && amount !== '다시 검사 필요') &&
     (ctx.id !== '05-material' || (subject?.finish?.kind === 'material' && subject.finish.route === 'drafts'))
     ? { checks: [...new Set(failedChecks.map(({ id }) => id))], text: ctx.id === '05-tileset' ? '이웃 타일의 경계가 맞지 않는 곳이 있습니다. 그대로 확정하려면 까닭을 적어 주세요.'
       : ctx.id === TILESET_MOTION_STAGE ? '움직임 경계나 멈춘 경계가 맞지 않는 곳이 있습니다. 그대로 확정하려면 까닭을 적어 주세요.'

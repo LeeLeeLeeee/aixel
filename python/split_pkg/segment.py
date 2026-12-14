@@ -8,7 +8,7 @@ import numpy as np
 from rig_io import replace_bytes, write_json
 from image_ops import dilate, label_components as label, N4, N8
 
-from .geometry import along, half_thickness, joints_of, part_text, segments
+from .geometry import along, half_thickness, joints_of, part_text, segments, sides
 
 
 SYMBOLS = string.digits[1:] + string.ascii_lowercase + string.ascii_uppercase + "0+*"   # 64; '.' = transparent
@@ -377,6 +377,43 @@ def astray(owner, model, opaque, skeleton, slots):
     return np.where(near | grip | (found < 0), owner, found)
 
 
+def far_accents(owner, mat, is_line, skeleton, slots):
+    """Step 3b (W75real2-04), on a model cut: a patch of one material shared by a far side part and a middle part (head,
+    body), in a material its near side twin (flip_l_up and flip_r_up) does not have, goes to the middle part that has
+    most of the patch, when that part has more of it than the far part. The seal's collar bell hangs under the neck where
+    the model's far front flipper lies; the model and the flipper's bone gave 27 of its 77 cells to the flipper, and in
+    the pose pictures that piece of the bell broke off with the flipper. The flipper's own colours are on its twin, so
+    its cells against the body stay. A far part without a twin keeps its cells."""
+    side = sides(skeleton)
+    bones = part_bones(slots)
+    names = [s["part"] for s in slots]
+    index = {n: i for i, n in enumerate(names)}
+    swap = {"l": "r", "r": "l", "far": "near"}
+    middle = {i for i, bs in enumerate(bones) if bs and all(side.get(n) == "centre" for n in bs)}
+    ok = (owner >= 0) & ~is_line
+    twin = {}
+    for i, bs in enumerate(bones):
+        if not bs or not all(side.get(n) == "far" for n in bs):
+            continue
+        j = index.get("_".join(swap.get(w, w) for w in names[i].split("_")))
+        if j is not None and j != i and all(side.get(n) == "near" for n in bones[j]):
+            twin[i] = set(mat[ok & (owner == j)].tolist())
+    if not twin or not middle:
+        return
+    for m in sorted(set(mat[ok].tolist())):
+        regions, n = label((mat == m) & ok, N4)
+        for k in range(n):
+            reg = regions == k
+            ids, counts = np.unique(owner[reg], return_counts=True)
+            mids = [(int(c), int(i)) for i, c in zip(ids, counts) if i in middle]
+            if not mids:
+                continue
+            most, to = max(mids)
+            for i, c in zip(ids, counts):
+                if int(i) in twin and m not in twin[int(i)] and most > c:
+                    owner[reg & (owner == i)] = to
+
+
 def assign(base, skeleton, slots, line, mats, edits, step="06-parts"):
     """Steps 1-5: part index per pixel (-1 = transparent). bench_parts.py measures this against the confirmed parts.
     With the 3D model's mask (M10c) the cells it covers take its part, and the votes keep them; the painted cells it
@@ -390,7 +427,10 @@ def assign(base, skeleton, slots, line, mats, edits, step="06-parts"):
         owner = np.where(model >= 0, model, astray(owner, model, base[..., 3] > 0, skeleton, slots))
         for i in range(len(slots)):
             keep[i] |= model == i
-    vote(owner, materials(base, mats), is_line, joined(skeleton, slots), keep)
+    mat = materials(base, mats)
+    vote(owner, mat, is_line, joined(skeleton, slots), keep)
+    if model is not None:
+        far_accents(owner, mat, is_line, skeleton, slots)
     locked = claim(owner, edits, slots, step)
     outline_follows(owner, is_line, locked)
     islands(owner, len(slots), locked, keep)

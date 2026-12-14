@@ -18,6 +18,8 @@ export interface TaskStageDraft {
   inputs: (prior: readonly InputRef[]) => InputRef[]
   note?: ConfirmNote
   checksOff?: readonly string[]
+  /** The parts version's cut rule (VersionFile.partCut). */
+  partCut?: number
   align?: { draft: DraftFile<unknown>; origin: (refs: readonly InputRef[]) => DraftOrigin }
 }
 
@@ -136,7 +138,7 @@ async function planVersions(asset: AssetHandle, entries: readonly TaskStageDraft
     const origin = { ...entry.draft.origin, inputs, startedFrom: entry.draft.origin?.startedFrom ?? inputs[0] ?? null }
     const draft = { ...entry.draft, origin }
     const reuse = latest && stageVersionMatch(entry.stageId, latest, documentHash(draft.document), origin).sameDocument
-    const version = reuse ? latest : await stage.prepareVersion(draft, { inputs, confirmNote: entry.note, checksOff: entry.checksOff })
+    const version = reuse ? latest : await stage.prepareVersion(draft, { inputs, confirmNote: entry.note, checksOff: entry.checksOff, partCut: entry.partCut })
     const ref = { assetId: asset.meta.assetId, stageId: entry.stageId, version: version.version, hash: version.documentHash }
     refs.push(ref)
     if (!reuse) files.push({ path: versionPath(entry.stageId, version.version), hash: hashJson(version), version })

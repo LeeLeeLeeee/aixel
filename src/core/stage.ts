@@ -89,6 +89,8 @@ export interface VersionFile<D> {
   runId?: string
   /** M19: setting keys turned off on this stage when it was confirmed. Absent when none (and on older versions). */
   checksOff?: string[]
+  /** W75recut2 리뷰 2: a 자세 확인 parts version's cut rule (PoseDraftInputs.cut), so a restored version keeps it. */
+  partCut?: number
 }
 
 /** Words in the error when a confirm is stopped by a blocking check, so callers can show it as is. */
@@ -478,7 +480,8 @@ export class StageStore<D = unknown> {
       ...(typeof raw.candidateCount === 'number' ? { candidateCount: raw.candidateCount } : {}),
       ...(raw.outputChange === 'same-settings-rerender' && { outputChange: raw.outputChange }),
       ...(typeof raw.runId === 'string' ? { runId: raw.runId } : {}),
-      ...(Array.isArray(raw.checksOff) && raw.checksOff.length ? { checksOff: raw.checksOff.filter((key): key is string => typeof key === 'string') } : {})
+      ...(Array.isArray(raw.checksOff) && raw.checksOff.length ? { checksOff: raw.checksOff.filter((key): key is string => typeof key === 'string') } : {}),
+      ...(typeof raw.partCut === 'number' ? { partCut: raw.partCut } : {})
     }
   }
 
@@ -508,7 +511,7 @@ export class StageStore<D = unknown> {
 
   /** Builds the next version without publishing it. The caller holds the stage lock. */
   async prepareVersion(draft: DraftFile<D>, {
-    inputs, seenHash, validate, candidateCount, confirmNote, pictureIssueOverride, checksOff
+    inputs, seenHash, validate, candidateCount, confirmNote, pictureIssueOverride, checksOff, partCut
   }: {
     inputs?: InputRef[]
     seenHash?: string
@@ -517,6 +520,7 @@ export class StageStore<D = unknown> {
     confirmNote?: ConfirmNote
     pictureIssueOverride?: VersionFile<D>['pictureIssueOverride']
     checksOff?: readonly string[]
+    partCut?: number
   } = {}): Promise<VersionFile<D>> {
     if (draft.origin?.pending) throw new Error('실행 결과를 받아들인 뒤 확정해 주세요')
     if (seenHash !== undefined && documentHash(draft.document) !== seenHash) {
@@ -557,7 +561,8 @@ export class StageStore<D = unknown> {
       ...(pictureIssueOverride && { pictureIssueOverride }),
       ...(outputChange && { outputChange }),
       ...(draft.origin?.runId ? { runId: draft.origin.runId } : {}),
-      ...(checksOff?.length ? { checksOff: [...checksOff] } : {})
+      ...(checksOff?.length ? { checksOff: [...checksOff] } : {}),
+      ...(partCut === undefined ? {} : { partCut })
     }
   }
 

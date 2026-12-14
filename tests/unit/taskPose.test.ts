@@ -1,4 +1,4 @@
-import { access } from 'node:fs/promises'
+import { access, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { applyValueChange, isValueChange } from '../../src/core/edits'
@@ -11,7 +11,7 @@ import { MANNEQUIN_STAGE } from '../../src/shared/mannequin'
 import { documentHash, StageStore } from '../../src/core/stage'
 import { createCharacter, JOINTS, PARTS, TOUCH } from '../../src/core/stages/character'
 import { readCharacterTasks, restoreVersionAsDraft } from '../../src/core/stages/characterTasks'
-import { pixelDocument, preview } from '../../src/core/stages/pictures'
+import { changedCells, partColorIds, partColorPreview, pixelDocument, preview } from '../../src/core/stages/pictures'
 import { preparePose, confirmPoseTask } from '../../src/core/stages/poseTaskWork'
 import { rigLayer, setupInputs } from '../../src/core/stages/rigStages'
 import { prepareStageRun, runPixelStage } from '../../src/core/stages/runs'
@@ -476,6 +476,87 @@ describe.skipIf(!pythonPath)('자세 확인 일', { timeout: 60_000 }, () => {
     expect((await readCharacterTasks(target)).pose?.cutRule).toEqual({ edited: true })
   })
 
+  it('W75real2-02: 다시 자르기 비교 그림은 부위 색이라, 합친 그림이 같아도 부위가 바뀐 칸이 보인다', async () => {
+    const { asset, parts } = await preparedPose()
+    const { document } = await parts.readDraft()
+    const layer = rigLayer(document)!
+    const owners = await ownerNames(document, asset.blobs)
+    const to = layer.parts.at(-1)!.id
+    const at = owners.findIndex((from) => from && from !== to)
+    const cells = [{ x: at % document.width, y: Math.floor(at / document.width), from: owners[at]! }]
+    const edits = await moveCells(document, { blobs: asset.blobs }, layer.id, document.frames[0].id, to, cells)
+    const moved = edits.filter(isValueChange).reduce((doc, change) => applyValueChange(doc, change, 'forward'), document)
+    const picture = async (url: string) => decodePng(Buffer.from(url.replace(/^data:image\/png;base64,/, ''), 'base64'))
+    const differ = async (a: string, b: string) => changedCells(await picture(a), await picture(b)).length
+    expect(await differ(await preview(asset, document), await preview(asset, moved))).toBe(0)
+    expect(await differ(await partColorPreview(asset, document), await partColorPreview(asset, moved))).toBeGreaterThan(0)
+  })
+
+  it('W75recut2 리뷰 3: 비교 그림의 부위 색은 부위 순서나 개수가 아니라 부위 ID로 정한다', async () => {
+    const { asset, parts } = await preparedPose()
+    const { document } = await parts.readDraft()
+    const layer = rigLayer(document)!
+    // The same cut listing more parts with no cells (effect parts the other cut left out), past the guide palette where a
+    // part's colour follows the part count: no cell changes part.
+    const extra = Array.from({ length: 12 }, (_, i) => ({ ...layer.parts[0], id: `spark_${i}`, name: `불꽃 ${i}` }))
+    const reordered = withRig(document, { ...layer, parts: [...layer.parts, ...extra] })
+    const picture = async (url: string) => decodePng(Buffer.from(url.replace(/^data:image\/png;base64,/, ''), 'base64'))
+    const differ = async (a: string, b: string) => changedCells(await picture(a), await picture(b)).length
+    expect(await differ(await preview(asset, document), await preview(asset, reordered))).toBe(0)
+    const ids = partColorIds(document, reordered)
+    expect(await differ(await partColorPreview(asset, document, ids), await partColorPreview(asset, reordered, ids))).toBe(0)
+  })
+
+  /** A confirmed pose whose parts were cut before the rule changed, as the first 다시 써 보기's 물개 and 쥐. */
+  async function confirmedOldCut() {
+    const prepared = await preparedPose()
+    await prepared.confirm()
+    const draft = await prepared.parts.readDraft()
+    const { cut: _cut, ...older } = draft.origin!.pose!
+    await prepared.parts.alignOriginInLock(draft, { ...draft.origin!, pose: older })
+    return prepared
+  }
+
+  it('W75real2-01: 확정한 옛 규칙 자세에도 「새 규칙으로 다시 자르기」를 권하고, 누르면 확정한 판은 두고 새 작업본에서 다시 자른다', async () => {
+    const { target, parts } = await confirmedOldCut()
+    const pose = async () => (await readCharacterTasks(target)).pose
+    expect((await pose())?.status).toBe('confirmed')
+    expect((await pose())?.cutRule).toEqual({ edited: false })
+    expect(await preparePose(target, { kind: 'calculate', newCut: true }, options)).toBe('관절과 부위 작업본을 준비했습니다.')
+    expect((await parts.readDraft()).origin?.pose?.cut).toBeGreaterThan(0)
+    expect(await parts.listVersions()).toEqual([1])
+    // This 사람형 cuts the same under both rules, so it stays the confirmed version; a different cut is a draft to review.
+    expect((await pose())?.status).toBe('confirmed')
+    expect((await pose())?.cutRule).toBeUndefined()
+  })
+
+  it('W75real2-01: 「모형보다 넓은 부위」를 하지 않은 옛 검사 기록은 다시 검사를 기다리고, 까닭으로 넘기지 않는다', async () => {
+    const { target, asset, parts, checkRun } = await confirmedOldCut()
+    const { document } = await parts.readDraft()
+    const file = join(parts.dir, 'checks', `${documentHash(document)}.json`)
+    const saved = JSON.parse(await readFile(file, 'utf8')) as { checks: { id: string }[] }
+    await writeFile(file, JSON.stringify({ ...saved, checks: saved.checks.filter(({ id }) => id !== 'partReach') }))
+    const row = async () => (await readCharacterTasks(target)).stages.find(({ def }) => def.id === PARTS)!
+    const waiting = (await row()).checks?.checks.find(({ id }) => id === 'partReach')
+    expect(waiting).toMatchObject({ ok: false, level: 'block', amount: '다시 검사 필요' })
+    expect((await row()).confirmReason).toBeUndefined()
+    await runPixelStage(await checkRun(parts), await tempDir())
+    expect((await row()).checks?.checks.find(({ id }) => id === 'partReach')?.amount).not.toBe('다시 검사 필요')
+    expect(asset.meta.assetId).toBeTruthy()
+  })
+
+  it('W75real2-01: 확정한 판에는 막는 부위 검사가 걸려도 「확정 까닭」을 묻지 않는다', async () => {
+    const { target, parts } = await confirmedOldCut()
+    const { document } = await parts.readDraft()
+    const file = join(parts.dir, 'checks', `${documentHash(document)}.json`)
+    const saved = JSON.parse(await readFile(file, 'utf8')) as { checks: { id: string; ok: boolean }[] }
+    await writeFile(file, JSON.stringify({ ...saved, checks: saved.checks.map((check) => check.id === 'partReach' ? { ...check, ok: false } : check) }))
+    const stage = (await readCharacterTasks(target)).stages.find(({ def }) => def.id === PARTS)!
+    expect(stage.state).toBe('confirmed')
+    expect(stage.checks?.checks.find(({ id }) => id === 'partReach')?.ok).toBe(false)
+    expect(stage.confirmReason).toBeUndefined()
+  })
+
   it('자세 일을 확정하기 전에 편집한 부위를 다시 검사한다', async () => {
     const { parts, current, confirm, checkRun } = await preparedPose()
     const draft = await parts.readDraft()
@@ -542,6 +623,34 @@ describe.skipIf(!pythonPath)('자세 확인 일', { timeout: 60_000 }, () => {
     }
     expect((await readCharacterTasks(target)).pose?.upstream).toMatchObject({ used: ref, asking: false, latest: { version: 2 } })
     expect((await current()).confirmWhy).toBeNull()
+  })
+
+  it('W75recut2 리뷰 2: 기록에서 복원한 판은 그 판의 자르기 규칙을 이어받는다', async () => {
+    const { target, parts, current, confirm, newerTouch } = await preparedPose()
+    // 1판: 옛 규칙으로 자른 부위(규칙 기록 없음).
+    const draft = await parts.readDraft()
+    const { cut: _cut, ...older } = draft.origin!.pose!
+    await parts.alignOriginInLock(draft, { ...draft.origin!, pose: older })
+    await confirm()
+    expect((await parts.readVersion(1)).partCut).toBeUndefined()
+    // 2판: 새 손질에서 새 규칙으로 자른 부위.
+    await newerTouch()
+    const upstream = (await readCharacterTasks(target)).pose!.upstream!
+    await preparePose(target, { kind: 'upstream', choice: 'keep', sourceHash: upstream.sourceHash }, options)
+    await preparePose(target, { kind: 'calculate' }, options)
+    await confirm()
+    expect((await parts.readVersion(2)).partCut).toBeGreaterThan(0)
+    await restoreVersionAsDraft(target, { version: 1, draftHash: (await current()).draftHash })
+    expect((await parts.readDraft()).origin?.pose?.cut).toBeUndefined()
+    expect((await readCharacterTasks(target)).pose?.cutRule).toBeDefined()
+    // The restored version has no first cut on record, so the new cut asks first how to use its edits.
+    expect(await preparePose(target, { kind: 'calculate', newCut: true }, options)).toBe('이전 부위 편집을 어떻게 쓸지 골라 주세요.')
+    const ask = (await readCharacterTasks(target)).pose!.recut!
+    await preparePose(target, { kind: 'calculate', decision: { kind: 'fresh', sourceHash: ask.sourceHash } }, options)
+    expect((await parts.readDraft()).origin?.pose?.cut).toBeGreaterThan(0)
+    await restoreVersionAsDraft(target, { version: 2, draftHash: (await current()).draftHash })
+    expect((await parts.readDraft()).origin?.pose?.cut).toBeGreaterThan(0)
+    expect((await readCharacterTasks(target)).pose?.cutRule).toBeUndefined()
   })
 
   it.each([false, true])('편집기를 열었는지(%s)와 관계없이 처음 모형을 그대로 쓰고 계산을 다시 시도한다', async (opened) => {

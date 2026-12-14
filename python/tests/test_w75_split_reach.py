@@ -63,6 +63,30 @@ class SealFlipperTest(unittest.TestCase):
         self.assertLess(self.rig["thickness"]["flip_l_lo"], 8)
 
 
+class SealBellTest(unittest.TestCase):
+    """W75real2-04: the collar's bell hangs under the neck where the model's far front flipper lies, so 25 of its
+    cells went to that flipper and broke off with it in the pose pictures. A patch of one colour shared by a far side
+    part and the head or body, in a colour that is not that far limb's own, goes to the head or body."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.rig, cls.names, cls.images, cls.top = cut("w75_seal")
+        from PIL import Image
+        cls.base = np.array(Image.open(FIXTURES / "w75_seal" / "base.png").convert("RGBA"))
+
+    def test_the_bell_stays_with_the_collar(self):
+        brass = {(94, 44, 30), (138, 63, 34), (176, 106, 82), (58, 30, 26)}
+        bell = [(y, x) for y in range(46, 56) for x in range(112, 128)
+                if self.base[y, x, 3] and tuple(int(v) for v in self.base[y, x, :3]) in brass]
+        self.assertGreater(len(bell), 40)
+        owners = {self.names[self.top[y, x]] for y, x in bell}
+        self.assertLessEqual(owners, {"head", "body_1"})
+
+    def test_the_far_flipper_keeps_its_own_colour(self):
+        ys, xs = np.nonzero(self.top == self.names.index("flip_l_up"))
+        self.assertGreater(len(ys), 60)
+
+
 class RatForelegTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

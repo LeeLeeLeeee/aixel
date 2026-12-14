@@ -55,7 +55,7 @@ function screen(stages: StageView[], t: CharacterTaskView, pose: PoseTaskView): 
   return shown(h(StageSettingsProvider, null, h(PoseTask, {
     root: 'r', assetId: 'a', method: 'pixel', task: t, view, run: null, compare, busy: false, setBusy: noop, setMessage: noop,
     setFailed: noop, reload: noop, onEditor: noop, onClassic: noop, onOpenBody: noop, head: null, checks: null, records: null, side: null,
-    action: (buttons: React.ReactNode, text: string | null) => h('section', { 'data-action': '' }, h('p', null, text), buttons)
+    action: (buttons: React.ReactNode, text: string | null, done?: string | null) => h('section', { 'data-action': '' }, h('p', null, done ?? text), buttons)
   })))
 }
 
@@ -211,6 +211,24 @@ describe('맞춘 뒤', () => {
     expect(screen([touch, fittedModel, joints, parts], task(), state({}))).not.toContain('새 규칙으로 다시 자르기')
   })
 
+  it('W75real2-01: 확정한 자세도 옛 규칙으로 잘랐으면 같은 단추를 두고, 확정한 판은 그대로 둔다고 말한다', () => {
+    const confirmedParts = stage('06-parts', { state: 'confirmed', versions: [version(1)], partEdits: { draft: null, versions: {} } } as Partial<StageView>)
+    const done = task({ confirmHash: null, confirmWhy: '이미 확정한 판입니다.' })
+    const html = screen([touch, fittedModel, joints, confirmedParts], done, state({ status: 'confirmed', cutRule: { edited: false } }))
+    expect(html).toMatch(/>자세 확인 확정<\/button>.*>새 규칙으로 다시 자르기<\/button>/s)
+    expect(html).toContain('확정한 부위는 옛 자르기 규칙으로 잘랐습니다 · 새 규칙으로 다시 자르기를 권합니다. 누르면 확정한 판은 그대로 두고 새 작업본에서 다시 자릅니다.')
+    expect(screen([touch, fittedModel, joints, confirmedParts], done, state({ status: 'confirmed' }))).not.toContain('새 규칙으로 다시 자르기')
+  })
+
+  it('W75real2-03: 다시 자르기를 권할 때 까닭 줄은 「다시 잘라도 남으면」으로 시작한다', () => {
+    const reason = { checks: ['partReach'], text: '모형보다 넓게 퍼진 부위가 있습니다. 「AI로 모형 맞추기」나 「모형 맞추기」로 모형을 다시 맞춘 뒤 관절과 부위를 다시 준비하거나, 그대로 확정하려면 까닭을 적어 주세요.' }
+    const offered = screen([touch, fittedModel, joints, parts], task(), state({ cutRule: { edited: false }, confirmReason: reason }))
+    expect(offered).toContain('다시 잘라도 남으면: 모형보다 넓게 퍼진 부위가 있습니다. 「AI로 다시」나 「모형 다시 맞추기」로')
+    const plain = screen([touch, fittedModel, joints, parts], task(), state({ confirmReason: reason }))
+    expect(plain).not.toContain('다시 잘라도 남으면')
+    expect(plain).toContain('모형보다 넓게 퍼진 부위가 있습니다. 「AI로 다시」나 「모형 다시 맞추기」로')
+  })
+
   it('모형만 맞췄으면 앱이 관절과 부위를 준비하는 단추를 둔다', () => {
     const html = screen([touch, fittedModel], task({ confirmHash: null }), state({ status: 'calculate' }))
     expect(html).toContain('>관절과 부위 준비</button>')
@@ -285,6 +303,14 @@ describe('가려진 칸이 걸릴 때의 물음', () => {
     const words = recutWords({ kind: 'conflict', sourceHash: 's', unkept: 2, unkeptPoints: 1, unkeptMoves: 0, unkeptFx: 1, previousPreview: null, cutPreview: null })
     expect(words.text).toContain('옮기지 못한 것: 가려진 칸 2칸, 관절 점 1개, 이펙트 부위 1개(새 팔레트에 없는 색)')
     expect(words.buttons.map(({ kind }) => kind)).toEqual(['fresh', 'cancel'])
+  })
+
+  it('W75real2-02: 옮기지 못한 편집이 있으면 두 그림을 부위 색으로 견주고, 다른 칸이 무엇인지 말한다', () => {
+    const ask = { kind: 'conflict' as const, sourceHash: 's', unkept: 0, unkeptPoints: 0, unkeptMoves: 3, unkeptFx: 0, previousPreview: 'data:old', cutPreview: 'data:new' }
+    expect(recutWords(ask).text).toContain('그림에서 지금 부위와 새로 자른 부위를 부위 색으로 견줍니다. 다른 칸은 「새로 자르기」를 고르면 부위가 바뀌는 칸입니다.')
+    const html = screen([touch, fittedModel, joints, parts], task(), state({ recut: ask }))
+    expect(html).toContain('지금 부위 색')
+    expect(html).toContain('새로 자른 부위 색')
   })
 
   it('물음이 있는 동안 확정 대신 답할 단추를 지금 할 일에 두고, 고른 답을 돌려준다', () => {
