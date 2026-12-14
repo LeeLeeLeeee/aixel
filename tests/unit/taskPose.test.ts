@@ -4,18 +4,22 @@ import { describe, expect, it } from 'vitest'
 import { applyValueChange, isValueChange } from '../../src/core/edits'
 import type { PixelDocument, RigBone, RigPartLayer } from '../../src/core/methods/pixel/document'
 import { guideImage, initialFit } from '../../src/core/methods/pixel/mannequin'
-import { hiddenCells, moveCells, paintShape, setPartPoint } from '../../src/core/methods/pixel/rigChanges'
+import { hiddenCells, moveCells, paintShape, reorderParts, setPartOrder, setPartPoint } from '../../src/core/methods/pixel/rigChanges'
+import { rigSlotIds } from '../../src/core/methods/pixel/rigFolderIo'
 import { partOwners } from '../../src/core/methods/pixel/rigOverlay'
 import { blankImage, decodePng, encodePng, pixelAt, setPixel } from '../../src/core/png'
 import { MANNEQUIN_STAGE } from '../../src/shared/mannequin'
-import { documentHash, StageStore } from '../../src/core/stage'
+import { DIRECTION_SETS } from '../../src/shared/rig'
+import type { PartGuides } from '../../src/shared/partGuides'
+import { documentHash, StageStore, type InputRef } from '../../src/core/stage'
 import { createCharacter, JOINTS, PARTS, TOUCH } from '../../src/core/stages/character'
 import { readCharacterTasks, restoreVersionAsDraft } from '../../src/core/stages/characterTasks'
 import { changedCells, partColorIds, partColorPreview, pixelDocument, preview } from '../../src/core/stages/pictures'
+import { keepBoundaryMoves } from '../../src/core/stages/partEdits'
 import { preparePose, confirmPoseTask } from '../../src/core/stages/poseTaskWork'
 import { rigLayer, setupInputs } from '../../src/core/stages/rigStages'
 import { prepareStageRun, runPixelStage } from '../../src/core/stages/runs'
-import { confirmStage, versionRef } from '../../src/core/stages/state'
+import { confirmStage, stageArtifactsOf, versionRef } from '../../src/core/stages/state'
 import { calculatePoseJoints, calculatePoseParts } from '../../src/core/stages/taskPose'
 import { colorsOf } from '../fixtures/rigCharacter'
 import { tempDir, tempLibrary } from './helpers'
@@ -148,6 +152,11 @@ describe.skipIf(!pythonPath)('자세 계산', { timeout: 60_000 }, () => {
     const baseline = first.baseline
     const layer = rigLayer(baseline)!
     const [oldOwners, newOwners] = await Promise.all([ownerNames(baseline, asset.blobs), ownerNames(raw.baseline, asset.blobs)])
+    const resolved = oldOwners.findIndex((from, i) => from && newOwners[i] && from !== newOwners[i])
+    expect(resolved).toBeGreaterThanOrEqual(0)
+    expect(await keepBoundaryMoves(raw.baseline, baseline, [{
+      part: newOwners[resolved]!, cells: [[resolved % touch.width, Math.floor(resolved / touch.width)]]
+    }], { blobs: asset.blobs })).toEqual({ kept: [], unkeptMoves: [] })
     const to = layer.parts.at(-1)!.id
     const changed = oldOwners.findIndex((from, i) => from && from !== to && newOwners[i] && newOwners[i] !== from && newOwners[i] !== to)
     const steady = oldOwners.flatMap((from, i) => from && from !== to && newOwners[i] === from ? [i] : []).slice(0, 2)
@@ -379,6 +388,14 @@ it('부위를 합친 그림과 가려진 칸은 작업본을 우선하고, 작�
     partsPreview: await preview(asset, moved),
     hiddenParts: [{ id: 'back', spans: [{ x: 2, y: 1, width: 1, painted: false }] }]
   })
+  const guides: PartGuides = {
+    v: 1, width: 4, height: 3, direction: 'n', bodyPlan: null,
+    touch: { assetId: asset.meta.assetId, stageId: TOUCH, version: 1, hash: documentHash(base) },
+    groups: [{ id: 'back-guide', parts: ['back'], shapes: [{ kind: 'rect', center: { x: 1.5, y: 1 }, width: 1, height: 1 }] }]
+  }
+  await stage.replaceDraft(withRig(document, { ...layer, guides }), 'human', { inputs: [], startedFrom: null }, await stage.readDraft())
+  expect((await readCharacterTasks(target)).pose?.guideCounts)
+    .toEqual([{ id: 'back-guide', order: 1, losingPixels: 1, hiddenArea: 2 }])
 })
 
 describe.skipIf(!pythonPath)('자세 확인 일', { timeout: 60_000 }, () => {
@@ -405,8 +422,159 @@ describe.skipIf(!pythonPath)('자세 확인 일', { timeout: 60_000 }, () => {
       target: { ...target, stageId: stage.stageId }, worker: { type: 'app', job: 'script', name: '다시 검사' },
       task: { kind: 'check', question: '다시 검사' }, seenDraftHash: documentHash((await stage.readDraft()).document)
     }, options)
-    return { asset, target, modelStage, joints, parts, ref, current, confirm, newerTouch, checkRun }
+    return { asset, target, touch, modelStage, joints, parts, ref, current, confirm, newerTouch, checkRun }
   }
+
+  async function setGuides(parts: StageStore<PixelDocument>, touch: InputRef, groups: PartGuides['groups']) {
+    const draft = await parts.readDraft()
+    const layer = rigLayer(draft.document)!
+    const directionSet = parts.asset.meta.directionSet
+    const guides: PartGuides = { v: 1, touch, width: draft.document.width, height: draft.document.height,
+      direction: draft.document.directions?.base ?? (directionSet ? DIRECTION_SETS[directionSet].bases[0] : 'e'),
+      bodyPlan: null, groups }
+    await parts.replaceDraft(withRig(draft.document, { ...layer, guides }), 'human', draft.origin!, draft)
+  }
+
+  const fullHead: PartGuides['groups'] = [{ id: 'g1', parts: ['head'],
+    shapes: [{ kind: 'rect', center: { x: 31.5, y: 31.5 }, width: 64, height: 64 }] }]
+
+  it('울타리를 적용하기 전에는 확정을 막고 다시 자르기를 첫 일로 보여 준다', async () => {
+    const { target, parts, ref, current, confirm } = await preparedPose()
+    await confirm()
+    const original = await parts.readVersion(1)
+    expect(original.guideRule).toBeUndefined()
+    expect(original.appliedGuideHash).toBeUndefined()
+    await setGuides(parts, ref, fullHead)
+    const pending = (await readCharacterTasks(target)).pose
+    expect(pending).toMatchObject({
+      guidesChanged: true, guideAction: '울타리로 다시 자르기', guideLoss: '울타리 1개',
+      guideCounts: [{ id: 'g1', order: expect.any(Number), losingPixels: 0, hiddenArea: expect.any(Number) }]
+    })
+    expect((await current()).confirmWhy).toBe('울타리로 다시 자르기')
+    await expect(confirm()).rejects.toThrow('울타리로 다시 자르기')
+    await expect(preparePose(target, { kind: 'calculate', guideHash: null }, options)).rejects.toThrow('바뀌었습니다')
+    await preparePose(target, { kind: 'calculate', guideHash: pending!.guideHash }, options)
+    const applied = await parts.readDraft()
+    expect(rigLayer(applied.document)?.guides).toEqual(pending?.guides)
+    expect(applied.origin?.pose).toMatchObject({ guideRule: 1, appliedGuideHash: expect.any(String), baseline: expect.any(String) })
+    expect((await readCharacterTasks(target)).pose).toMatchObject({ guidesChanged: false, guideStatus: '울타리 적용됨' })
+    expect((await readCharacterTasks(target)).stages.find(({ def }) => def.id === PARTS)?.checks?.checks)
+      .toEqual(expect.arrayContaining([expect.objectContaining({ id: 'guideBounds', level: 'block' })]))
+    await confirm()
+    const guided = await parts.readVersion(2)
+    expect(guided).toMatchObject({
+      baseline: applied.origin?.pose?.baseline, partCut: applied.origin?.pose?.cut,
+      guideRule: 1, appliedGuideHash: applied.origin?.pose?.appliedGuideHash
+    })
+    await restoreVersionAsDraft(target, { version: 1, draftHash: (await current()).draftHash })
+    expect(documentHash((await parts.readDraft()).document)).toBe(original.documentHash)
+    expect((await readCharacterTasks(target)).pose).toMatchObject({ guidesChanged: false, guideStatus: null })
+    await restoreVersionAsDraft(target, { version: 2, draftHash: (await current()).draftHash })
+    expect((await parts.readDraft()).origin?.pose).toMatchObject({
+      guideRule: 1, appliedGuideHash: guided.appliedGuideHash, baseline: guided.baseline
+    })
+    expect((await readCharacterTasks(target)).pose).toMatchObject({ guidesChanged: false, guideStatus: '울타리 적용됨' })
+    await setGuides(parts, ref, [])
+    expect((await readCharacterTasks(target)).pose).toMatchObject({ guidesChanged: true, guideHash: null })
+    await preparePose(target, { kind: 'calculate', guideHash: null }, options)
+    expect(documentHash((await parts.readDraft()).document)).toBe(original.documentHash)
+    expect((await readCharacterTasks(target)).pose).toMatchObject({ guidesChanged: false, guideStatus: null })
+  })
+
+  it('마지막 울타리를 지우고 다시 잘라도 전체 부위 순서를 이어받는다', async () => {
+    const { asset, target, touch, modelStage, joints, parts, ref } = await preparedPose()
+    const { document } = await parts.readDraft()
+    const layer = rigLayer(document)!
+    await parts.saveEdit({ author: 'human', reason: '전체 순서', baseHash: documentHash(document),
+      changes: setPartOrder(document, layer.id, layer.parts[0].id, { before: 0, after: layer.parts.length - 1 }) })
+    const order = rigSlotIds(rigLayer((await parts.readDraft()).document)!)
+    const jointDoc = (await joints.readDraft()).document
+    const jointLayer = rigLayer(jointDoc)!
+    const skeleton = jointLayer.skeleton!
+    const slots = order.map((id) => skeleton.slots!.find((slot) => slot.id === id)!)
+    const unguided = await calculatePoseParts({ asset, touch, model: (await modelStage.readDraft()).document,
+      joints: withRig(jointDoc, { ...jointLayer, skeleton: { ...skeleton, slots } }) }, options)
+    if (unguided.kind !== 'ready') throw new Error('수동 순서로 자른 결과가 없습니다')
+
+    await setGuides(parts, ref, fullHead)
+    await preparePose(target, { kind: 'calculate' }, options)
+    expect(rigSlotIds(rigLayer((await parts.readDraft()).document)!)).toEqual(order)
+    await setGuides(parts, ref, [])
+    await preparePose(target, { kind: 'calculate', guideHash: null }, options)
+    const recut = (await parts.readDraft()).document
+    expect(rigSlotIds(rigLayer(recut)!)).toEqual(order)
+    expect(documentHash(recut)).toBe(documentHash(unguided.result.document))
+    expect((await readCharacterTasks(target)).pose).toMatchObject({ guidesChanged: false, guideHash: null })
+  })
+
+  it('울타리로 다시 자를 때 이 컷의 부위별 z를 이어받는다', async () => {
+    const { target, parts, ref } = await preparedPose()
+    const { document } = await parts.readDraft()
+    const layer = rigLayer(document)!
+    const frame = document.frames[0].id
+    await parts.saveEdit({ author: 'human', reason: '이 컷 순서', baseHash: documentHash(document),
+      changes: reorderParts(document, layer.id, frame, layer.frames[frame][0].partId, layer.frames[frame].length - 1, 'frame') })
+    const depth = (doc: PixelDocument) => Object.fromEntries(rigLayer(doc)!.frames[frame].map(({ partId, z }) => [partId, z]))
+    const saved = depth((await parts.readDraft()).document)
+    expect(Object.values(saved).some((z) => z !== 0)).toBe(true)
+
+    await setGuides(parts, ref, fullHead)
+    await preparePose(target, { kind: 'calculate' }, options)
+    expect(depth((await parts.readDraft()).document)).toEqual(saved)
+    await setGuides(parts, ref, [])
+    await preparePose(target, { kind: 'calculate', guideHash: null }, options)
+    expect(depth((await parts.readDraft()).document)).toEqual(saved)
+  })
+
+  it.each(['empty-group', 'no-owner', 'failed'] as const)('%s 뒤에도 직전 부위 작업본과 결과를 유지한다', async (kind) => {
+    const { asset, target, parts, ref } = await preparedPose()
+    const before = await parts.readDraft()
+    const layer = rigLayer(before.document)!
+    const ids = kind === 'no-owner'
+      ? rigSlotIds(layer).filter((id) => !layer.parts.some((part) => part.id === id && part.role === 'fx') &&
+        !layer.skeleton?.slots?.some((slot) => slot.id === id && slot.fx))
+      : ['head']
+    await setGuides(parts, ref, kind === 'failed' ? fullHead : [
+      { id: 'blocked', parts: ids, shapes: kind === 'empty-group' ? [{ kind: 'rect', center: { x: 0, y: 0 }, width: 1, height: 1 }] : [] }
+    ])
+    const draftPath = join(parts.dir, 'draft.json')
+    const [bytes, original, pending] = await Promise.all([
+      readFile(draftPath), stageArtifactsOf(asset, PARTS, before.document), readCharacterTasks(target)
+    ])
+    const runOptions = kind === 'failed' ? { ...options, pythonPath: join(parts.dir, 'missing-python') } : options
+    expect(await preparePose(target, { kind: 'calculate' }, runOptions)).toBe(kind === 'failed' ? '자르지 못함' : '울타리 고치기')
+    expect(await readFile(draftPath)).toEqual(bytes)
+    expect(await stageArtifactsOf(asset, PARTS, before.document)).toEqual(original)
+    const pose = (await readCharacterTasks(target)).pose
+    expect(pose?.partsPreview).toBe(pending.pose?.partsPreview)
+    if (kind === 'failed') {
+      expect(pose).toMatchObject({ guideStatus: '자르지 못함', guideError: /^[^\r\n]+$/ })
+    } else {
+      expect(pose).toMatchObject({ guideStatus: '멈춤', guideProblems: expect.arrayContaining([
+        { kind, group: kind === 'no-owner' ? '' : 'blocked',
+          cells: expect.arrayContaining([[expect.any(Number), expect.any(Number)]]) }
+      ]) })
+    }
+  })
+
+  it('확정 작업본에서 관절을 고쳐 다시 계산해도 울타리를 이어받는다', async () => {
+    const { target, joints, parts, ref, confirm } = await preparedPose()
+    await setGuides(parts, ref, fullHead)
+    await preparePose(target, { kind: 'calculate' }, options)
+    await confirm()
+    const draft = await joints.readDraft()
+    const moved = moveJoint(draft.document, 'arm_r_lo', 1, 0)
+    const layer = rigLayer(moved)!
+    const slots = layer.skeleton!.slots!.toReversed()
+    await joints.replaceDraft(withRig(moved, { ...layer, skeleton: { ...layer.skeleton!, slots } }), 'human', draft.origin!, draft)
+    await preparePose(target, { kind: 'calculate' }, options)
+    const applied = await parts.readDraft()
+    expect(rigLayer(applied.document)?.guides?.groups).toEqual(fullHead)
+    expect(rigSlotIds(rigLayer(applied.document)!)).toEqual(slots.map(({ id }) => id))
+    expect(applied.origin?.pose?.drafts.find(({ stageId }) => stageId === JOINTS)?.hash)
+      .toBe(documentHash((await joints.readDraft()).document))
+    expect((await readCharacterTasks(target)).pose).toMatchObject({ guidesChanged: false, guideStatus: '울타리 적용됨' })
+  })
 
   it.each(['모형 편집', '새 손질에 모형 유지'])('%s 뒤 계산해도 직접 옮긴 관절을 유지한다', async (action) => {
     const { asset, target, modelStage, joints, newerTouch } = await preparedPose()
@@ -530,6 +698,44 @@ describe.skipIf(!pythonPath)('자세 확인 일', { timeout: 60_000 }, () => {
     expect((await pose())?.cutRule).toBeUndefined()
   })
 
+  it.each([false, true])('기준 없는 최신 옛 확정 판을 복원하면 손수정 손실을 묻는다 (복원 뒤 편집 %s)', async (editAfterRestore) => {
+    const { target, parts, current, confirm, checkRun } = await preparedPose()
+    const movePivot = async () => {
+      const { document } = await parts.readDraft()
+      const layer = rigLayer(document)!
+      const part = layer.parts[0]
+      await parts.saveEdit({ author: 'human', reason: '피벗 옮기기', baseHash: documentHash(document),
+        changes: setPartPoint(document, layer.id, part.id, 'pivot', {
+          before: part.pivot, after: { x: part.pivot.x + 1, y: part.pivot.y }, keepDrawn: true
+        }) })
+    }
+    await movePivot()
+    const edited = await parts.readDraft()
+    const { cut: _cut, baseline: _baseline, ...older } = edited.origin!.pose!
+    await parts.alignOriginInLock(edited, { ...edited.origin!, pose: older })
+    await runPixelStage(await checkRun(parts), await tempDir())
+    await confirm()
+    const confirmed = await parts.readVersion(1)
+    expect(confirmed.baseline).toBeUndefined()
+    await restoreVersionAsDraft(target, { version: 1, draftHash: (await current()).draftHash })
+    if (editAfterRestore) await movePivot()
+    const restored = await parts.readDraft()
+    const view = async () => (await readCharacterTasks(target)).pose!
+
+    await preparePose(target, { kind: 'calculate', newCut: true }, options)
+    const ask = (await view()).recut
+    expect(ask).toMatchObject({ kind: 'choice', hidden: null })
+    expect(await parts.readDraft()).toEqual(restored)
+    await preparePose(target, { kind: 'calculate', decision: { kind: 'cancel', sourceHash: ask!.sourceHash } }, options)
+    expect(await parts.readDraft()).toEqual(restored)
+    expect((await view()).cutRule).toEqual({ edited: true })
+
+    await preparePose(target, { kind: 'calculate', newCut: true }, options)
+    await preparePose(target, { kind: 'calculate', decision: { kind: 'fresh', sourceHash: (await view()).recut!.sourceHash } }, options)
+    expect((await parts.readDraft()).origin?.pose?.baseline).toBeDefined()
+    expect(await parts.readVersion(1)).toEqual(confirmed)
+  })
+
   it('W75real2-01: 「모형보다 넓은 부위」를 하지 않은 옛 검사 기록은 다시 검사를 기다리고, 까닭으로 넘기지 않는다', async () => {
     const { target, asset, parts, checkRun } = await confirmedOldCut()
     const { document } = await parts.readDraft()
@@ -627,9 +833,9 @@ describe.skipIf(!pythonPath)('자세 확인 일', { timeout: 60_000 }, () => {
 
   it('W75recut2 리뷰 2: 기록에서 복원한 판은 그 판의 자르기 규칙을 이어받는다', async () => {
     const { target, parts, current, confirm, newerTouch } = await preparedPose()
-    // 1판: 옛 규칙으로 자른 부위(규칙 기록 없음).
+    // 1판: 옛 규칙으로 자른 부위(규칙과 기준 결과 기록 없음).
     const draft = await parts.readDraft()
-    const { cut: _cut, ...older } = draft.origin!.pose!
+    const { cut: _cut, baseline: _baseline, ...older } = draft.origin!.pose!
     await parts.alignOriginInLock(draft, { ...draft.origin!, pose: older })
     await confirm()
     expect((await parts.readVersion(1)).partCut).toBeUndefined()
@@ -638,6 +844,9 @@ describe.skipIf(!pythonPath)('자세 확인 일', { timeout: 60_000 }, () => {
     const upstream = (await readCharacterTasks(target)).pose!.upstream!
     await preparePose(target, { kind: 'upstream', choice: 'keep', sourceHash: upstream.sourceHash }, options)
     await preparePose(target, { kind: 'calculate' }, options)
+    const nextCut = (await readCharacterTasks(target)).pose!.recut!
+    expect(nextCut).toMatchObject({ kind: 'choice', hidden: null })
+    await preparePose(target, { kind: 'calculate', decision: { kind: 'fresh', sourceHash: nextCut.sourceHash } }, options)
     await confirm()
     expect((await parts.readVersion(2)).partCut).toBeGreaterThan(0)
     await restoreVersionAsDraft(target, { version: 1, draftHash: (await current()).draftHash })

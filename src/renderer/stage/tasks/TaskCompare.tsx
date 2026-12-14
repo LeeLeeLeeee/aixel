@@ -69,12 +69,13 @@ function onOff(on: boolean): string {
  * The row under the picture. Without a picture to compare (`missing` says why), its words stand where the compare
  * buttons go; 배경 stays first either way.
  */
-export function TaskCompareBar({ compare, missing, pixel = true }: {
+export function TaskCompareBar({ compare, missing, pixel = true, diffLabel = '다른 칸 보기' }: {
   compare: TaskCompare
   /** Why there is nothing to compare yet, or null when there is a pair. */
   missing: string | null
   /** 1배 나란히 is for pixel pictures. */
   pixel?: boolean
+  diffLabel?: string
 }): React.JSX.Element {
   const { mode, pick, diff, toggleDiff, opacity, setOpacity, backdrop, setBackdrop } = compare
   const [open, setOpen] = useState(false)
@@ -97,7 +98,7 @@ export function TaskCompareBar({ compare, missing, pixel = true }: {
             <button type="button" aria-pressed={mode === 'overlay'} onClick={() => pick('overlay')}>겹쳐 보기 · {onOff(mode === 'overlay')}</button>
           </div>
           <div className="seg">
-            <button type="button" aria-pressed={diff} disabled={mode === null} onClick={toggleDiff}>다른 칸 보기 · {onOff(diff)}</button>
+            <button type="button" aria-pressed={diff} disabled={mode === null} onClick={toggleDiff}>{diffLabel} · {onOff(diff)}</button>
           </div>
           <details className="compare-more" ref={menu} open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
             <summary className="btn btn-sm">더 보기{side ? ` · ${side} 켬` : ''}</summary>

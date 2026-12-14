@@ -2,8 +2,9 @@ import { execFile } from 'node:child_process'
 import { lstat, mkdir, readFile, realpath, rm } from 'node:fs/promises'
 import { join, resolve, sep } from 'node:path'
 import { promisify } from 'node:util'
+import { buildGuideCutInput, type GuideProblem, type PartGuides } from '../../shared/partGuides'
 import { readJson, writeJsonAtomic } from '../fsx'
-import { asArray, asBool, asRecord, asString } from '../json'
+import { asArray, asBool, asInt, asRecord, asString } from '../json'
 import type { RigFolderJson, RigFolderPart, RigPyMode, RigPyRequest } from '../methods/pixel/rigFolder'
 import type { RigFolderFiles } from '../methods/pixel/rigFolderIo'
 import { pythonToolsError } from '../pythonTools'
@@ -17,10 +18,35 @@ export function rigFileName(name: string): string {
   return name
 }
 
-export async function writeRigInputs(folder: string, files: RigFolderFiles): Promise<void> {
+export async function writeRigInputs(folder: string, files: RigFolderFiles, guides?: PartGuides): Promise<void> {
+  const input = buildGuideCutInput(guides, files.rig.slots.map(({ name }) => name))
+  if (input) await writeJsonAtomic(join(folder, 'guides.json'), input)
+  else await rm(join(folder, 'guides.json'), { force: true })
   await writeJsonAtomic(join(folder, 'rig.json'), files.rig)
   await Promise.all(Object.entries(files.parts).map(([name, part]) =>
     writeJsonAtomic(join(folder, 'parts', `${rigFileName(name)}.json`), part)))
+}
+
+export class GuideCutStopped extends Error {
+  constructor(readonly problems: GuideProblem[]) {
+    super('울타리 고치기')
+  }
+}
+
+export function guideCells(raw: unknown): [number, number][] {
+  return asArray(raw, '울타리 픽셀').map((item) => {
+    const [x, y] = asArray(item, '울타리 픽셀 좌표')
+    return [asInt(x, '울타리 픽셀 x'), asInt(y, '울타리 픽셀 y')]
+  })
+}
+
+function readGuideProblems(raw: unknown): GuideProblem[] {
+  return asArray(raw, '울타리로 자르기 결과').map((item) => {
+    const { kind, group, cells } = asRecord(item, '울타리 문제')
+    if (kind === 'no-owner') return { kind, group: '', cells: guideCells(cells) }
+    if (kind === 'empty-group') return { kind, group: asString(group, '울타리 묶음'), cells: guideCells(cells) }
+    throw new Error('모르는 울타리 문제입니다')
+  })
 }
 
 export async function runRigPython(
@@ -49,6 +75,7 @@ export async function runRigPython(
   const report = asRecord(raw, '리그 작업 결과')
   if (report.sourceHash !== sourceHash) throw new Error('리그 작업 결과의 원본 해시가 다릅니다')
   if (!asBool(report.ok, '리그 작업 성공 여부')) {
+    if (report.guide_problems !== undefined) throw new GuideCutStopped(readGuideProblems(report.guide_problems))
     // `detail` is the program's own exception text, kept for the run log; the message is said for a person.
     throw new Error(asString(report.error, '리그 작업 오류'), { cause: typeof report.detail === 'string' ? new Error(report.detail, { cause: failure }) : failure })
   }

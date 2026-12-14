@@ -10,7 +10,9 @@ import { PIXEL_SCHEMA_VERSION, type PixelDocument } from '../../src/core/methods
 import type { RigFolderJson } from '../../src/core/methods/pixel/rigFolder'
 import { readRigFolder } from '../../src/core/methods/pixel/rigFolderIo'
 import { duplicateFrame } from '../../src/core/methods/pixel/frameChanges'
-import { moveCells, paintShape, reorderParts, resetFrameOrder, setPartOrder, setPartPoint } from '../../src/core/methods/pixel/rigChanges'
+import { hiddenCells, moveCells, paintShape, reorderParts, resetFrameOrder, rigGuideHash, setPartOrder, setPartPoint } from '../../src/core/methods/pixel/rigChanges'
+import { hiddenPartGuides } from '../../src/core/methods/pixel/rigOverlay'
+import { applyValueChange, isValueChange } from '../../src/core/edits'
 import { rigScope, scopeProblem } from '../../src/core/methods/pixel/rigScope'
 import { BODY_KINDS, renderFrame, rigDrawOrder } from '../../src/core/methods/pixel/render'
 import { createAiDraft, openAiDraft, takeRun } from '../../src/core/aiDraft'
@@ -18,15 +20,21 @@ import type { EditChange } from '../../src/core/edits'
 import { blankImage, decodePng, encodePng, pixelAt, setPixel } from '../../src/core/png'
 import { documentHash, StageStore } from '../../src/core/stage'
 import { EditorSession, type RigTurner } from '../../src/main/editorService'
-import { stageContext } from '../../src/core/stages/character'
+import { readCharacterSpec, stageContext } from '../../src/core/stages/character'
 import { listCharacterTodos } from '../../src/core/stages/characterTodos'
-import { compareRigRedraw, redrawRigPicture, takeRigRedraw } from '../../src/core/stages/rigRedraw'
-import { countPartEdits, keepHiddenPartEdits } from '../../src/core/stages/partEdits'
+import { completeRigDraw, prepareRigDraw } from '../../src/core/stages/rigDraw'
+import { rigCheck } from '../../src/core/stages/rigStages'
+import { compareRigRedraw, completeRigRedraw, prepareRigRedraw, redrawRigPicture, takeRigRedraw } from '../../src/core/stages/rigRedraw'
+import { pixelDocument } from '../../src/core/stages/pictures'
+import type { PreparedStageRun } from '../../src/core/stages/runs'
+import { countPartEdits, keepHiddenPartEdits, keepSomeHiddenPartEdits } from '../../src/core/stages/partEdits'
 import { inspectDrawnCuts, type RigMotionBuild } from '../../src/core/stages/rigMotion'
 import { confirmMotion, createMotion, openMotion, readMotion, readRigMotionChecks, recordMotionReview, recordRigMotionChecks, settingsPath } from '../../src/core/stages/motions'
 import { writeJsonAtomic } from '../../src/core/fsx'
-import { openStage, saveStageArtifacts, setOutline } from '../../src/core/stages/state'
+import { confirmStage, newestInputs, openStage, saveStageArtifacts, setOutline, versionRef } from '../../src/core/stages/state'
+import { activePoseInputs, POSE_TASK_CONFIRM_WHY, resolvePoseRigInputs } from '../../src/core/stages/taskInputs'
 import { BODY_EXAMPLES } from '../../src/shared/bodyPlan'
+import { MANNEQUIN_STAGE } from '../../src/shared/mannequin'
 import { DARK, RED, tempDir, tempLibrary, writeSamplePng } from './helpers'
 
 const LIGHT = '#f0c09a'
@@ -100,6 +108,326 @@ async function rigAsset(stageId: string, partRig: string | null, rig = rigJson()
   await stage.createDraft(doc, 'tool:test')
   return { lib, assetId, stage }
 }
+
+async function guidedAsset(torso = PARTS.torso, arm = PARTS.arm_near_up) {
+  const { stage } = await rigAsset('06-parts', 'biped')
+  const ctx = { blobs: stage.asset.blobs }
+  const original = (await stage.readDraft()).document
+  const { layer: legacy } = await readRigFolder({
+    rig: rigJson(), parts: { torso, arm_near_up: arm }
+  }, ctx, { layerId: 'rig', frameId: 'f1' })
+  const layer = { ...legacy, guides: {
+    v: 1 as const, width: 6, height: 6, direction: 'e' as const, bodyPlan: null,
+    touch: { assetId: stage.asset.meta.assetId, stageId: '04-touch' as const, version: 1, hash: 'a'.repeat(64) },
+    groups: [{ id: 'torso', parts: ['torso'], shapes: [{ kind: 'rect' as const, center: { x: 2, y: 2 }, width: 1, height: 1 }] }]
+  } }
+  const base = { ...original, layers: [layer] }
+  const shape = layer.shapes.find(({ partId }) => partId === 'torso')!
+  const guideState = { stageId: '06-parts', appliedGuideHash: rigGuideHash(layer) }
+  return { stage, ctx, base, layer, legacy, shape, guideState }
+}
+
+it('울타리 안의 실제 가림만 파츠 원점 밖에서도 칠하고 지울 수 있다', async () => {
+  const { ctx, base, layer, shape, guideState } = await guidedAsset({ ...PARTS.torso, at: [3, 0] })
+  expect([...await hiddenCells(base, ctx, layer, 'f1', shape.id)]).toEqual(['-1,2'])
+  expect(await hiddenPartGuides(base, ctx)).toEqual([{ id: 'torso', spans: [{ x: 2, y: 2, width: 1, painted: false }] }])
+  const paint = async (doc: PixelDocument, x: number, before: string | null, after: string | null, y = 2) => {
+    const edits = await paintShape(doc, ctx, layer.id, shape.id, [{ x, y, before, after }], { mode: 'setup', guideState })
+    return edits.filter(isValueChange).reduce((current, edit) => applyValueChange(current, edit, 'forward'), doc)
+  }
+  await expect(paint(base, -1, null, RED, 3)).rejects.toThrow('픽셀 (2, 3): 울타리 안의 가려진 픽셀만 바꿀 수 있습니다')
+  const painted = await paint(base, -1, null, RED)
+  expect(await renderFrame(painted, ctx, 'f1', BODY_KINDS)).toEqual(await renderFrame(base, ctx, 'f1', BODY_KINDS))
+  expect(await hiddenPartGuides(painted, ctx)).toEqual([{ id: 'torso', spans: [{ x: 2, y: 2, width: 1, painted: true }] }])
+  const erased = await paint(painted, 0, RED, null)
+  expect(await hiddenPartGuides(erased, ctx)).toEqual(await hiddenPartGuides(base, ctx))
+  expect(await paint(erased, 0, null, RED)).toEqual(painted)
+})
+
+it('다시 자른 울타리 안에서만 상자 밖 손칠과 점무늬를 복원한다', async () => {
+  const { ctx, base, shape } = await guidedAsset({ ...PARTS.torso, at: [3, 0] })
+  const inside = { partId: 'torso', x: 2, y: 2, before: null, after: RED, dither: true as const }
+  const outside = { ...inside, y: 3 }
+  const result = await keepSomeHiddenPartEdits(base, [inside, outside], ctx)
+  expect(result.unkept).toEqual([outside])
+  const layer = result.document?.layers[0]
+  if (layer?.kind !== 'rig-part') throw new Error('가려진 칸을 유지하지 못했습니다')
+  const kept = layer.shapes.find(({ id }) => id === shape.id)!
+  const image = decodePng(await ctx.blobs.get(kept.image))
+  expect(pixelAt(image, 0, 2)).toBe(RED)
+  expect(pixelAt(image, 0, 3)).toBeNull()
+  expect(kept.dither).toEqual([{ x: 0, y: 2 }])
+})
+
+it('울타리가 칸의 수신 범위를 제한하고 적용 전에는 그리기와 옮기기를 잠근다', async () => {
+  const { ctx, base, layer, legacy, shape, guideState } = await guidedAsset()
+  const transfer = (y: number, state = guideState) =>
+    moveCells(base, ctx, layer.id, 'f1', 'torso', [{ x: 2, y, from: 'arm_near_up' }], state)
+  await expect(transfer(2)).resolves.toHaveLength(1)
+  await expect(transfer(3)).rejects.toThrow('픽셀 (2, 3)은(는) 받는 부위의 울타리 안에 있어야 합니다')
+  await expect(transfer(3, { ...guideState, stageId: '08-parts-w' })).resolves.toHaveLength(1)
+  await expect(transfer(2, { ...guideState, appliedGuideHash: null })).rejects.toThrow('울타리 바뀜')
+  const stroke = [{ x: 1, y: 2, before: DARK, after: RED }]
+  await expect(paintShape({ ...base, layers: [legacy] }, ctx, layer.id, shape.id, stroke,
+    { mode: 'setup', guideState })).rejects.toThrow('울타리 바뀜')
+  await expect(paintShape(base, ctx, layer.id, shape.id, stroke,
+    { mode: 'motion', guideState: { ...guideState, appliedGuideHash: null } })).resolves.toHaveLength(1)
+})
+
+it('편집기 울타리 한 동작을 한 번에 되돌리고, 다시 열어도 적용 전에는 픽셀 편집을 막는다', async () => {
+  const { stage, base, layer, shape } = await guidedAsset()
+  const draft = await stage.readDraft()
+  const touch = layer.guides.touch
+  await stage.replaceDraft(base, 'human', { inputs: [touch], startedFrom: touch }, draft)
+  const open = (stageId = '06-parts') => EditorSession.open(stage.asset.lib.root, stage.asset.meta.assetId, stageId)
+  const session = await open()
+  expect((await session.view()).rig).toMatchObject({ guidesEditable: true, guidesChanged: true, guideSlots: ['torso', 'arm_near_up'] })
+  await session.act({ type: 'rigGuide', edit: { kind: 'addGroup', id: 'arm', parts: ['arm_near_up'] }, shape: {
+    kind: 'circle', center: { x: 2, y: 3 }, radius: 1
+  } })
+  const groups = async () => (await session.view()).rig?.guides?.groups
+  expect(await groups()).toHaveLength(2)
+  await session.act({ type: 'rigGuide', edit: { kind: 'setParts', id: 'arm', parts: ['torso'] } })
+  expect(await groups()).toMatchObject([{ id: 'arm', parts: ['torso'], shapes: [{ kind: 'circle' }] }])
+  await session.undo()
+  expect(await groups()).toHaveLength(2)
+  await session.undo()
+  expect(await groups()).toEqual(layer.guides.groups)
+  await session.redo()
+  expect((await (await open()).view()).rig?.guides?.groups).toHaveLength(2)
+  await expect(session.act({ type: 'rigPaint', shapeId: shape.id, cells: [{ x: 1, y: 2, before: DARK, after: RED }] })).rejects.toThrow('울타리 바뀜')
+  await expect(session.act({ type: 'rigMoveCells', to: 'torso', cells: [{ x: 2, y: 2, from: 'arm_near_up' }] })).rejects.toThrow('울타리 바뀜')
+  await session.act({ type: 'rigGuide', edit: { kind: 'order', id: 'torso', delta: 1 } })
+  expect((await session.view()).rig?.guideSlots).toEqual(['arm_near_up', 'torso'])
+  await session.undo()
+  expect((await session.view()).rig?.guideSlots).toEqual(['torso', 'arm_near_up'])
+
+  const direction = new StageStore<PixelDocument>(stage.asset, '08-parts-w')
+  await direction.createDraft(base, 'human')
+  const other = await open(direction.stageId)
+  expect((await other.view()).rig?.guidesEditable).toBe(false)
+  await expect(other.act({ type: 'rigGuide', edit: { kind: 'deleteGroup', id: 'torso' } })).rejects.toThrow('기본 자세')
+})
+
+it('울타리 순서는 숨은 부위도 한 자리로 세고 한 번에 되돌린다', async () => {
+  const { stage, base, layer } = await guidedAsset()
+  const skeleton = layer.skeleton
+  if (!skeleton?.slots) throw new Error('리그 부위 순서가 없습니다')
+  const [torso, arm] = skeleton.slots
+  const hidden = { ...arm, id: 'arm_near_low', bone: 'neck', bones: ['neck'], shown: false }
+  const document = { ...base, layers: [{ ...layer, skeleton: { ...skeleton, slots: [torso, hidden, arm] } }] }
+  await stage.replaceDraft(document, 'human', { inputs: [], startedFrom: null }, await stage.readDraft())
+  const session = await EditorSession.open(stage.asset.lib.root, stage.asset.meta.assetId, stage.stageId)
+  const slots = async () => (await session.view()).rig?.guideSlots
+  expect(await slots()).toEqual(['torso', hidden.id, 'arm_near_up'])
+  expect((await session.view()).rig?.guideJoints).toMatchObject({
+    [hidden.id]: [{ x: 2, y: 1 }, { x: 2, y: 2 }]
+  })
+  await session.act({ type: 'rigGuide', edit: { kind: 'order', id: 'torso', delta: 1 } })
+  expect(await slots()).toEqual([hidden.id, 'torso', 'arm_near_up'])
+  await session.undo()
+  expect(await slots()).toEqual(['torso', hidden.id, 'arm_near_up'])
+})
+
+it('확정 판에서 부위 편집기를 열면 손질 출처와 울타리 적용 기록을 복원한다', async () => {
+  const { stage, base, layer } = await guidedAsset({ ...PARTS.torso, at: [3, 0] })
+  const { asset } = stage
+  const confirmed = async (stageId: string, document: PixelDocument, inputs: Parameters<typeof stage.commitVersion>[1] = []) => {
+    const store = new StageStore<PixelDocument>(asset, stageId)
+    const current = await store.hasDraft() ? await store.readDraft() : null
+    await store.replaceDraft(document, 'human', { inputs, startedFrom: null }, current)
+    const version = await store.commitVersion('human', inputs)
+    await store.archiveDraft(await store.readDraft())
+    return versionRef(asset, version)
+  }
+  const touch = await confirmed('04-touch', base)
+  const model = await confirmed(MANNEQUIN_STAGE, base, [touch])
+  const joints = await confirmed('05-joints', base, [touch, model])
+  const document = { ...base, layers: [{ ...layer, guides: { ...layer.guides, touch } }] }
+  const appliedGuideHash = rigGuideHash(document.layers[0])
+  if (!appliedGuideHash) throw new Error('시험 울타리 해시가 없습니다')
+  await stage.replaceDraft(document, 'human', { inputs: [joints], startedFrom: null }, await stage.readDraft())
+  const baseline = (await stage.asset.blobs.put(Buffer.from(JSON.stringify(document)), 'json')).hash
+  const version = { ...await stage.commitVersion('human', [joints]), partCut: 7, guideRule: 1, appliedGuideHash, baseline }
+  await writeJsonAtomic(join(stage.dir, 'versions', 'v1.json'), version)
+  await stage.archiveDraft(await stage.readDraft())
+  const newer = { ...base, frames: [{ ...base.frames[0], durationMs: 180 }] }
+  const laterTouch = await confirmed('04-touch', newer)
+  const laterModel = await confirmed(MANNEQUIN_STAGE, newer, [laterTouch])
+  await confirmed('05-joints', newer, [laterTouch, laterModel])
+  const session = await EditorSession.open(stage.asset.lib.root, stage.asset.meta.assetId, '06-parts')
+  expect((await stage.readDraft()).origin).toMatchObject({ inputs: [touch], startedFrom: versionRef(asset, version),
+    pose: { touch, drafts: [{ stageId: model.stageId, hash: model.hash }, { stageId: joints.stageId, hash: joints.hash }],
+      cut: 7, guideRule: 1, appliedGuideHash, baseline } })
+  expect((await session.view()).rig).toMatchObject({ guidesEditable: true, guidesChanged: false })
+  const shape = layer.shapes.find(({ partId }) => partId === 'torso')!
+  await session.act({ type: 'rigPaint', shapeId: shape.id, cells: [{ x: -1, y: 2, before: null, after: RED }] })
+  expect((await session.view()).history).toHaveLength(1)
+  const edited = await stage.readDraft()
+  const pose = activePoseInputs(stage.stageId, edited.origin)
+  expect(pose).toEqual(edited.origin?.pose)
+  if (!pose) throw new Error('자세 확인 입력을 사용할 수 없습니다')
+  await expect(resolvePoseRigInputs(asset, stage.stageId, pose)).rejects.toThrow('모형 작업본이 바뀌었습니다')
+  await new StageStore<PixelDocument>(asset, MANNEQUIN_STAGE).replaceDraft(base, 'human', { inputs: [touch], startedFrom: model }, null)
+  await expect(resolvePoseRigInputs(asset, stage.stageId, pose)).rejects.toThrow('관절 작업본이 바뀌었습니다')
+  await expect(confirmStage({ root: asset.lib.root, assetId: asset.meta.assetId, stageId: stage.stageId },
+    documentHash(edited.document))).rejects.toThrow(POSE_TASK_CONFIRM_WHY)
+
+  await session.act({ type: 'rigGuide', edit: { kind: 'deleteGroup', id: 'torso' } })
+  expect((await session.view()).rig).toMatchObject({ guidesChanged: true, appliedGuideHash, editedGuideHash: null })
+  const erase = { type: 'rigPaint' as const, shapeId: shape.id, cells: [{ x: 0, y: 2, before: RED, after: null }] }
+  await expect(session.act(erase)).rejects.toThrow('울타리 바뀜')
+  await expect(session.act({ type: 'rigPaint', shapeId: shape.id, cells: [{ x: 0, y: 3, before: null, after: RED }] })).rejects.toThrow('울타리 바뀜')
+  await expect(session.act({ type: 'rigMoveCells', to: 'torso', cells: [{ x: 2, y: 2, from: 'arm_near_up' }] })).rejects.toThrow('울타리 바뀜')
+  await session.undo()
+  expect((await session.view()).rig?.guidesChanged).toBe(false)
+  await session.act(erase)
+})
+
+it('모형 없는 확정 부위를 편집하면 관절 입력을 유지하고 부위만 다시 확정한다', async () => {
+  const { lib, assetId, stage } = await rigAsset('06-parts', 'biped')
+  const draft = await stage.readDraft()
+  const touchStage = new StageStore<PixelDocument>(stage.asset, '04-touch')
+  const picture = await renderFrame(draft.document, { blobs: stage.asset.blobs }, 'f1', BODY_KINDS)
+  const image = await stage.asset.blobs.put(encodePng(picture), 'png')
+  await touchStage.replaceDraft(pixelDocument(picture.width, picture.height, draft.document.palette, image),
+    'human', { inputs: [], startedFrom: null }, await touchStage.readDraft())
+  const touch = versionRef(stage.asset, await touchStage.commitVersion('human', []))
+  const jointsStage = new StageStore<PixelDocument>(stage.asset, '05-joints')
+  await jointsStage.createDraft(draft.document, 'human')
+  const joints = versionRef(stage.asset, await jointsStage.commitVersion('human', [touch]))
+  const version = await stage.commitVersion('human', [joints])
+  await stage.archiveDraft(draft)
+
+  const session = await EditorSession.open(lib.root, assetId, stage.stageId)
+  expect((await stage.readDraft()).origin).toEqual({ inputs: [joints], startedFrom: versionRef(stage.asset, version) })
+  const layer = draft.document.layers[0]
+  if (layer.kind !== 'rig-part') throw new Error('시험 리그 부위가 없습니다')
+  const shape = layer.shapes.find(({ partId }) => partId === 'torso')!
+  await session.act({ type: 'rigPaint', shapeId: shape.id, cells: [{ x: 1, y: 2, before: DARK, after: RED }] })
+  const edited = (await stage.readDraft()).document
+  const target = { root: lib.root, assetId, stageId: stage.stageId }
+  await saveStageArtifacts(await stageContext(target), edited, { checks: [rigCheck('crumbs', true, '부스러기 없음', 'block')], proposals: [] })
+  await confirmStage(target, documentHash(edited))
+  expect(await stage.latestVersion()).toMatchObject({ version: version.version + 1, documentHash: documentHash(edited), inputs: [joints] })
+})
+
+it('가림 마스크는 앞 파츠의 투명을 빼고 울타리 없는 문서의 결과를 유지한다', async () => {
+  const { ctx, base, layer, legacy, shape } = await guidedAsset(PARTS.torso, { ...PARTS.arm_near_up, rows: ['.', '3'] })
+  expect([...await hiddenCells(base, ctx, layer, 'f1', shape.id)]).toEqual([])
+  expect(await hiddenPartGuides(base, ctx)).toEqual([])
+  const old = { ...base, layers: [legacy] }
+  expect([...await hiddenCells(old, ctx, legacy, 'f1', shape.id)]).toEqual(['1,3'])
+  expect(await hiddenPartGuides(old, ctx)).toEqual([{ id: 'torso', spans: [{ x: 2, y: 3, width: 1, painted: true }] }])
+  expect(rigScope(old, base).whole).toBe(true)
+})
+
+it('다시 그린 그림에서 울타리 밖 칸을 버리고 울타리가 바뀌면 결과를 비교하지 않는다', async () => {
+  const { stage, ctx, base, layer, legacy, shape } = await guidedAsset()
+  const candidate = decodePng(await ctx.blobs.get(shape.image))
+  setPixel(candidate, 1, 2, RED)
+  setPixel(candidate, 1, 3, RED)
+  const proposed = await redrawRigPicture(stage.asset, base, 'torso', candidate)
+  const updated = proposed.layers[0]
+  if (updated.kind !== 'rig-part') throw new Error('부위 레이어가 없습니다')
+  const image = decodePng(await ctx.blobs.get(updated.shapes.find(({ id }) => id === shape.id)!.image))
+  expect([pixelAt(image, 1, 2), pixelAt(image, 1, 3)]).toEqual([RED, DARK])
+  const draft = await stage.readDraft()
+  expect((await compareRigRedraw(stage, 'torso', base, proposed, {
+    ...draft, document: { ...base, layers: [legacy] }
+  })).problems).toEqual([expect.stringContaining('울타리')])
+  expect((await compareRigRedraw(stage, 'torso', base, proposed, {
+    ...draft, document: { ...base, layers: [layer] }
+  })).problems).toEqual([expect.stringContaining('울타리 바뀜')])
+})
+
+it('울타리 안에서 손칠과 다시 그리기가 모양을 키우면 그림의 같은 칸을 비교한다', async () => {
+  const { stage, ctx, base: initial, layer, shape, guideState } = await guidedAsset({ ...PARTS.torso, at: [3, 0] })
+  const pose = { touch: layer.guides.touch, drafts: [], appliedGuideHash: guideState.appliedGuideHash }
+  await stage.replaceDraft(initial, 'human', { inputs: [], startedFrom: null, pose }, await stage.readDraft())
+  const { document: base } = await stage.readDraft()
+  const picture = blankImage(3, 6)
+  setPixel(picture, 0, 2, LIGHT)
+  const ai = await redrawRigPicture(stage.asset, base, 'torso', picture)
+  await stage.applyEdit({ author: 'human', baseHash: documentHash(base), changes:
+    await paintShape(base, ctx, layer.id, shape.id, [{ x: -1, y: 2, before: null, after: RED }], { mode: 'setup', guideState }) })
+  const draft = await stage.readDraft()
+  const comparison = await compareRigRedraw(stage, 'torso', base, ai, draft)
+  expect(comparison.problems).toEqual([])
+  expect(comparison.overlaps).toEqual([{ layerId: 'rig', frameId: 'f1', x: 2, y: 2, base: null, mine: RED, ai: LIGHT }])
+  const kept = await takeRigRedraw(stage, 'torso', base, ai, { draftHash: documentHash(draft.document),
+    picks: [{ layerId: 'rig', frameId: 'f1', x: 2, y: 2, keep: 'ai' }] }, 'test', '시험', () => {})
+  expect(kept?.document).toEqual(ai)
+})
+
+it('그림 AI 요청과 반영은 같은 가림을 쓰고 요청 뒤 울타리 변경을 거절한다', async () => {
+  const { stage, ctx: method, base, layer, shape, guideState } = await guidedAsset()
+  const { asset } = stage
+  const visible = await renderFrame(base, method, 'f1', BODY_KINDS)
+  const touchStage = new StageStore<PixelDocument>(asset, '04-touch')
+  const touchDocument = pixelDocument(visible.width, visible.height, base.palette, await asset.blobs.put(encodePng(visible), 'png'))
+  await touchStage.replaceDraft(touchDocument, 'human', { inputs: [], startedFrom: null }, await touchStage.readDraft())
+  const touch = versionRef(asset, await touchStage.commitVersion('human'))
+  const joints = new StageStore<PixelDocument>(asset, '05-joints')
+  await joints.createDraft(base, 'human', { inputs: [touch], startedFrom: null })
+  const inputs = [versionRef(asset, await joints.commitVersion('human'))]
+  const pose = { touch, drafts: [], appliedGuideHash: guideState.appliedGuideHash }
+  await stage.replaceDraft(base, 'human', { inputs, startedFrom: null, pose }, await stage.readDraft())
+  const target = { root: asset.lib.root, assetId: asset.meta.assetId, stageId: stage.stageId }
+  const ctx = await stageContext(target)
+  const resourceRoot = await tempDir()
+  const python = join(process.cwd(), 'python')
+  await mkdir(join(resourceRoot, 'python'))
+  await writeFile(join(resourceRoot, 'python', 'rig.py'), `
+import runpy, sys
+from pathlib import Path
+
+work = Path(sys.argv[2])
+root = Path(${JSON.stringify(resourceRoot)})
+root.joinpath(sys.argv[1] + '.guides.json').write_bytes(work.joinpath('guides.json').read_bytes())
+sys.path.insert(0, ${JSON.stringify(python)})
+runpy.run_path(${JSON.stringify(join(python, 'rig.py'))}, run_name='__main__')
+`)
+  const draw: PreparedStageRun = {
+    target, asset, ctx, task: { kind: 'stage', rig: { job: 'draw-hidden', parts: ['torso'] } },
+    draft: await stage.readDraft(), baseDocument: base, inputs, latestAtStart: await newestInputs(ctx), aiDraft: null,
+    spec: await readCharacterSpec(asset), prompt: '', design: null, resourceRoot,
+    worker: { type: 'app', job: 'script', name: '시험' }, pythonPath: process.env.AIXEL_TEST_PYTHON
+  }
+  const redraw: PreparedStageRun = { ...draw, task: { kind: 'stage', rig: { job: 'redraw-part', parts: ['torso'] } } }
+  const [drawDir, redrawDir] = await Promise.all([tempDir(), tempDir()])
+  await prepareRigRedraw(redraw, redrawDir)
+  const mask = decodePng(await readFile(join(redrawDir, 'reference-03.png')))
+  const scale = mask.width / 2
+  expect([pixelAt(mask, scale, 2 * scale), pixelAt(mask, scale, 3 * scale)]).toEqual(['#ffffff', null])
+  await prepareRigDraw(draw, drawDir)
+  const reference = decodePng(await readFile(join(drawDir, 'reference-01.png')))
+  expect(pixelAt(reference, 16, 16)).toMatch(/^#[0-9a-f]{6}$/)
+  expect(base.palette).not.toContain(pixelAt(reference, 16, 16))
+  expect(pixelAt(reference, 16, 24)).toBeNull()
+  for (let y = 16; y < 32; y++) for (let x = 16; x < 24; x++) setPixel(reference, x, y, RED)
+  await writeFile(join(drawDir, 'out', 'candidate-1.png'), encodePng(reference))
+  const result = await completeRigDraw(draw, drawDir, () => {})
+  const drawGuides = await readFile(join(resourceRoot, 'draw-hidden.guides.json'), 'utf8')
+  expect(JSON.parse(drawGuides)).toMatchObject({ groups: [{ parts: ['torso'], spans: [[2, 2, 2]] }] })
+  expect(await readFile(join(resourceRoot, 'take-drawn.guides.json'), 'utf8')).toBe(drawGuides)
+  const updated = result.layers[0]
+  if (updated.kind !== 'rig-part') throw new Error('부위 레이어가 없습니다')
+  const image = decodePng(await asset.blobs.get(updated.shapes.find(({ id }) => id === shape.id)!.image))
+  expect([pixelAt(image, 1, 2), pixelAt(image, 1, 3)]).toEqual([RED, DARK])
+  expect(await renderFrame(result, method, 'f1', BODY_KINDS)).toEqual(visible)
+  const reordered = { ...base, layers: [{ ...layer, frames: { f1: layer.frames.f1.map((part) =>
+    ({ ...part, z: part.partId === 'torso' ? 1 : 0 })) } }] }
+  await stage.replaceDraft(reordered, 'human', { inputs, startedFrom: null, pose }, await stage.readDraft())
+  await expect(completeRigRedraw(redraw, redrawDir, () => {})).rejects.toThrow('부위 순서가 바뀌었습니다')
+  const changed = { ...base, layers: [{ ...layer, guides: { ...layer.guides, groups: [
+    { ...layer.guides.groups[0], shapes: [{ kind: 'rect' as const, center: { x: 2, y: 3 }, width: 1, height: 1 }] }
+  ] } }] }
+  await stage.replaceDraft(changed, 'human', { inputs, startedFrom: null, pose }, await stage.readDraft())
+  await expect(completeRigDraw(draw, drawDir, () => {})).rejects.toThrow('요청 뒤 울타리')
+  await expect(completeRigRedraw(redraw, redrawDir, () => {})).rejects.toThrow('요청 뒤 울타리')
+  await expect(prepareRigDraw({ ...draw, draft: await stage.readDraft(), baseDocument: changed }, drawDir)).rejects.toThrow('울타리 바뀜')
+})
 
 it('한 부위의 가려진 칸만 받고 실행 전후의 손칠은 고르게 한다', async () => {
   const { stage } = await rigAsset('06-parts', 'biped')

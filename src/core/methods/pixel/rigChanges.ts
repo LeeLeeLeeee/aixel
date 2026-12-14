@@ -10,6 +10,7 @@ import type { JsonValue } from '../../json'
 import type { MethodContext } from '../../method'
 import { blankImage, decodePng, encodePng, paste, pixelAt, setPixel, type Rgba } from '../../png'
 import { SHAPE_NAME, type RigMotionPlan } from '../../../shared/rig'
+import { buildGuideCutInput, hiddenGuideSpans, partsAllowedByGuides } from '../../../shared/partGuides'
 import { editedDither } from './ditherMarks'
 import type { PixelDocument, Point, RigPart, RigPartLayer, RigCutCleanup, RigPlacement, RigShape } from './document'
 import { BODY_KINDS, currentCutCleanup, cutCleanupSource, renderFrame, rigDrawOrder } from './render'
@@ -17,6 +18,7 @@ import type { PartrigMotionJson, PartrigPartsJson, PartrigVariantJson } from './
 import { solveSkeleton, solvedCell } from './rigSolve'
 import { addWeaponBone, removeWeaponBone, type HeldItem } from './weaponBone'
 import { angleFromVariant, attachMap, framePlacements, partrigSymbolColors, resolveCopies, rigSlotIds, turnedFrom, variantOf, variantToShape } from './rigFolderIo'
+import { partGuideHash } from './guideEdits'
 
 const json = (value: unknown): JsonValue => structuredClone(value) as JsonValue
 const same = (a: unknown, b: unknown): boolean => canonicalJson(a) === canonicalJson(b)
@@ -401,25 +403,54 @@ export interface ShapeCell {
   after: string | null
 }
 
+export interface SetupGuideState {
+  stageId: string
+  appliedGuideHash: string | null
+}
+
+export function rigGuideHash(layer: RigPartLayer): string | null {
+  return partGuideHash(layer.guides, rigSlotIds(layer))
+}
+
+export function setupGuideState(stageId: string, pose?: object): SetupGuideState {
+  const hash = pose && 'appliedGuideHash' in pose ? pose.appliedGuideHash : null
+  return { stageId, appliedGuideHash: typeof hash === 'string' ? hash : null }
+}
+
+export function assertAppliedRigGuides(layer: RigPartLayer, state?: SetupGuideState): void {
+  if (state?.stageId === '06-parts' && rigGuideHash(layer) !== state.appliedGuideHash) {
+    throw new Error('울타리 바뀜 · 울타리로 다시 잘라 주세요')
+  }
+}
+
 /**
- * Cells of a setup shape that parts drawn after it cover in the setup cut (가려진 칸), in shape-image cells.
- * Empty cells count too: painting one there changes nothing in the composite.
+ * Cells that front parts cover, in shape-image coordinates. Empty cells count too.
  */
-export async function hiddenCells(doc: PixelDocument, ctx: MethodContext, layer: RigPartLayer, frameId: string, shapeId: string): Promise<Set<string>> {
+export async function hiddenCells(
+  doc: PixelDocument, ctx: MethodContext, layer: RigPartLayer, frameId: string, shapeId: string,
+  useGuides = frameId === doc.frames[0]?.id
+): Promise<Set<string>> {
   const order = rigDrawOrder(layer.parts.map((p) => p.id), layer.frames[frameId] ?? [])
   const at = order.findIndex((p) => p.shapeId === shapeId)
   const out = new Set<string>()
   if (at < 0) return out
   const own = order[at]
-  const shape = decodePng(await ctx.blobs.get(shapeOf(layer, shapeId).image))
   const cover = blankImage(doc.width, doc.height)
   for (const p of order.slice(at + 1)) paste(cover, decodePng(await ctx.blobs.get(shapeOf(layer, p.shapeId).image)), p.x, p.y)
+  const guides = useGuides ? buildGuideCutInput(layer.guides, rigSlotIds(layer)) : undefined
+  const spans = hiddenGuideSpans(guides, order.map(({ partId }) => partId), own.partId,
+    (_id, x, y) => x < doc.width && y < doc.height && pixelAt(cover, x, y) !== null)
+  if (spans) {
+    for (const [y, x0, x1] of spans) for (let x = x0; x <= x1; x++) out.add(`${x - own.x},${y - own.y}`)
+    return out
+  }
+  const shape = decodePng(await ctx.blobs.get(shapeOf(layer, shapeId).image))
   for (let y = 0; y < shape.height; y++) {
     for (let x = 0; x < shape.width; x++) {
       const cx = own.x + x
       const cy = own.y + y
       const inside = cx >= 0 && cy >= 0 && cx < doc.width && cy < doc.height
-      if (!inside || pixelAt(cover, cx, cy) !== null) out.add(`${x},${y}`)
+      if (inside ? pixelAt(cover, cx, cy) !== null : !guides) out.add(`${x},${y}`)
     }
   }
   return out
@@ -481,33 +512,50 @@ export async function paintShape(
   layerId: string,
   shapeId: string,
   cells: ShapeCell[],
-  opts: { mode: 'setup' | 'motion'; setupFrameId?: string; growOutline?: boolean; dither?: true }
+  opts: { mode: 'setup' | 'motion'; setupFrameId?: string; growOutline?: boolean; dither?: true; guideState?: SetupGuideState }
 ): Promise<EditChange[]> {
   const { index, layer } = rigLayerAt(doc, layerId)
   const shape = shapeOf(layer, shapeId)
   if (cells.length === 0) throw new Error('칠할 칸이 없습니다')
+  const frameId = opts.setupFrameId ?? doc.frames[0].id
+  const useGuides = opts.mode === 'setup' && frameId === doc.frames[0]?.id &&
+    (opts.guideState?.stageId ?? '06-parts') === '06-parts'
+  if (useGuides) assertAppliedRigGuides(layer, opts.guideState)
+  const guided = useGuides && layer.guides?.groups.some(({ parts }) => parts.includes(shape.partId))
   const palette = new Set(doc.palette)
   const outside = cells.filter((c) => c.after !== null && !palette.has(c.after))
   if (outside.length > 0) throw new Error(`팔레트 밖 색은 쓸 수 없습니다: ${[...new Set(outside.map((c) => c.after))].join(', ')}`)
   const image = decodePng(await ctx.blobs.get(shape.image))
   const border = opts.mode === 'motion' && opts.growOutline ? 1 : 0
   const inside = (x: number, y: number, pad: number) => x >= -pad && y >= -pad && x < image.width + pad && y < image.height + pad
-  const off = cells.filter(({ x, y }) => !inside(x, y, border))
+  const off = guided ? [] : cells.filter(({ x, y }) => !inside(x, y, border))
   if (off.length > 0) throw new Error(`모양 그림 밖 칸입니다: ${off.slice(0, 4).map((c) => `(${c.x}, ${c.y})`).join(', ')}`)
   const current = (x: number, y: number) => inside(x, y, 0) ? pixelAt(image, x, y) : null
   const wrong = cells.filter((c) => current(c.x, c.y) !== c.before)
   if (wrong.length > 0) throw new Error(`칸의 지금 색이 before와 달라 아무것도 바꾸지 않았습니다: ${wrong.slice(0, 6).map((c) => `(${c.x}, ${c.y}) 지금 ${current(c.x, c.y) ?? '투명'}`).join(', ')}`)
   if (opts.mode === 'setup') {
-    const frameId = opts.setupFrameId ?? doc.frames[0].id
-    const hidden = await hiddenCells(doc, ctx, layer, frameId, shapeId)
+    const hidden = await hiddenCells(doc, ctx, layer, frameId, shapeId, useGuides)
     const visible = cells.filter((c) => c.before !== c.after && !hidden.has(`${c.x},${c.y}`))
     // W70b 20번: named as picture cells, as the cell readout under the canvas shows them.
     const at = layer.frames[frameId]?.find((p) => p.shapeId === shapeId) ?? { x: 0, y: 0 }
-    if (visible.length > 0) throw new Error(`그림 칸 ${visible.slice(0, 4).map((c) => `(${c.x + at.x}, ${c.y + at.y})`).join(', ')}: 보이는 칸이라 부위 단계에서 바꿀 수 없습니다(합친 그림이 달라짐)`)
+    const reason = guided ? '울타리 안의 가려진 픽셀만 바꿀 수 있습니다' : '보이는 칸이라 부위 단계에서 바꿀 수 없습니다(합친 그림이 달라짐)'
+    if (visible.length > 0) throw new Error(`픽셀 ${visible.slice(0, 4).map((c) => `(${c.x + at.x}, ${c.y + at.y})`).join(', ')}: ${reason}`)
   }
-  const grown = border ? grow(image, Math.min(...cells.map((c) => c.x)), Math.min(...cells.map((c) => c.y)), Math.max(...cells.map((c) => c.x)), Math.max(...cells.map((c) => c.y))) : { image, dx: 0, dy: 0 }
+  const edits = guided ? cells.filter(({ x, y, after }) => inside(x, y, 0) || after !== null) : cells
+  if (!edits.length) return []
+  let grown = { image, dx: 0, dy: 0 }
+  if (guided || border) {
+    let left = 0, top = 0, right = image.width - 1, bottom = image.height - 1
+    for (const { x, y } of edits) {
+      left = Math.min(left, x)
+      top = Math.min(top, y)
+      right = Math.max(right, x)
+      bottom = Math.max(bottom, y)
+    }
+    grown = grow(image, left, top, right, bottom)
+  }
   const { dx, dy } = grown
-  const shifted = cells.map((c) => ({ ...c, x: c.x + dx, y: c.y + dy }))
+  const shifted = edits.map((c) => ({ ...c, x: c.x + dx, y: c.y + dy }))
   for (const c of shifted) setPixel(grown.image, c.x, c.y, c.after)
   const ref = await ctx.blobs.put(encodePng(grown.image), 'png')
   const nextShape: RigShape = { ...shape, image: ref }
@@ -558,11 +606,18 @@ export async function moveCells(
   layerId: string,
   frameId: string,
   to: string,
-  cells: { x: number; y: number; from: string }[]
+  cells: { x: number; y: number; from: string }[],
+  guideState?: SetupGuideState
 ): Promise<EditChange[]> {
   const { index, layer } = rigLayerAt(doc, layerId)
   partOf(layer, to)
   if (cells.length === 0) throw new Error('옮길 칸이 없습니다')
+  if (frameId === doc.frames[0]?.id && (guideState?.stageId ?? '06-parts') === '06-parts') {
+    assertAppliedRigGuides(layer, guideState)
+    const guides = buildGuideCutInput(layer.guides, rigSlotIds(layer))
+    const blocked = guides && cells.find(({ x, y }) => partsAllowedByGuides(guides, [to], x, y).length === 0)
+    if (blocked) throw new Error(`픽셀 (${blocked.x}, ${blocked.y})은(는) 받는 부위의 울타리 안에 있어야 합니다`)
+  }
   const placements = layer.frames[frameId] ?? []
   const placed = (partId: string): RigPlacement => {
     const p = placements.find((q) => q.partId === partId)

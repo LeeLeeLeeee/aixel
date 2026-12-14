@@ -107,6 +107,7 @@ const stagesApi: AixelStagesApi = {
   requestCleanupAdvice: (target, request) => ipcRenderer.invoke(CHARACTER_TASK_IPC.requestCleanupAdvice, target, request),
   confirmTask: (target, request) => ipcRenderer.invoke(CHARACTER_TASK_IPC.confirmTask, target, request),
   preparePose: (target, request) => ipcRenderer.invoke(CHARACTER_TASK_IPC.preparePose, target, request),
+  cancelPoseCut: (target) => ipcRenderer.invoke(CHARACTER_TASK_IPC.cancelPoseCut, target),
   listStages: (target) => ipcRenderer.invoke(STAGE_IPC.list, target),
   readStage: (target) => ipcRenderer.invoke(STAGE_IPC.read, target),
   openStage: (target) => ipcRenderer.invoke(STAGE_IPC.open, target),

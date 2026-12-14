@@ -8,7 +8,7 @@ import { isMotionStage } from '../shared/motions'
 import { EFFECT_FRAMES_STAGE, ITEM_POSES_STAGE, PROP_LAYERS_STAGE } from '../shared/kinds'
 import { StageSettingsProvider } from './common/StageSettings'
 import { Editor } from './editor/Editor'
-import { editorFrom, editorReturnLabel, todoEditorStart, type EditorScreen, type MotionOrigin, type StageOrigin } from './editor/editorEntry'
+import { editorFrom, editorReturnLabel, todoEditorStart, type EditorScreen, type EditorStageReturn, type MotionOrigin, type StageOrigin } from './editor/editorEntry'
 import { PaintEditor } from './editor/PaintEditor'
 import { SceneEditor } from './scene/SceneEditor'
 import { MannequinEditor } from './mannequin/MannequinEditor'
@@ -20,6 +20,7 @@ import { Library, type LibTab, type OpenTarget, type SketchCharacterFields } fro
 import { allPictures, type DesignSelection } from './library/InputFields'
 import { MotionScreen } from './stage/MotionScreen'
 import { StageScreen } from './stage/StageScreen'
+import { PoseGuideReturnContext, type PoseGuideReturn } from './stage/tasks/PoseTask'
 import { motionButtonFor } from './stage/stageModel'
 import { assetStatus } from './stage/words'
 import { EFFECT_VALUES_STAGE } from '../shared/effects/editor'
@@ -179,7 +180,7 @@ function ScreenOf({ result, setResult, screen, setScreen, pathDirty }: {
   setScreen: (screen: Screen) => void
   pathDirty: { current: boolean }
 }): React.JSX.Element {
-
+  const [poseGuideReturn, setPoseGuideReturn] = useState<PoseGuideReturn | null>(null)
   const library = result?.ok ? result.library : null
   const root = library?.root ?? null
   const refresh = useProfileRefresh(root)
@@ -303,7 +304,22 @@ function ScreenOf({ result, setResult, screen, setScreen, pathDirty }: {
   }
   const renderEditor = (screen: EditorScreen, library: LibraryView): React.JSX.Element => {
     const { assetId, stageId, back } = screen
-    const returnToOrigin = back ? () => setScreen(back) : undefined
+    const returnToOrigin = back ? (request?: EditorStageReturn) => {
+      if (request?.recutGuides && back.kind === 'stage' && !back.classic) {
+        let pending = true
+        const cut: PoseGuideReturn = {
+          root: library.root, assetId,
+          consume: () => {
+            if (!pending) return false
+            pending = false
+            setPoseGuideReturn((current) => current === cut ? null : current)
+            return true
+          }
+        }
+        setPoseGuideReturn(cut)
+      }
+      setScreen(back)
+    } : undefined
     // From 자세 확인 the head goes back to the task; 「단계 화면으로」 then means the 모형 stage screen.
     const fromTask = screen.fromTask ?? (back?.kind === 'stage' && !back.classic ? back.stageId : back?.kind === 'stage' ? back.fromTask : undefined)
     // B7 review 3: opened from an old stage screen, the next stage opens as one too and keeps the way back to the task.
@@ -378,7 +394,7 @@ function ScreenOf({ result, setResult, screen, setScreen, pathDirty }: {
     const screen = origin
     const { assetId } = screen
     const returnStage = screen.classic ? screen.fromTask : undefined
-    return <><Activity mode={editor ? 'hidden' : 'visible'}>
+    return <PoseGuideReturnContext.Provider value={poseGuideReturn}><Activity mode={editor ? 'hidden' : 'visible'}>
       <StageScreen
         root={library.root}
         assetId={assetId}
@@ -414,7 +430,7 @@ function ScreenOf({ result, setResult, screen, setScreen, pathDirty }: {
         // B7 review 4: back from the 몸 틀 editor to the same stage screen, with its way back to the task.
         onOpenBody={(id, stageId) => setScreen({ kind: 'bodyPlan', id, from: { assetId, stageId, classic: screen.classic, fromTask: screen.fromTask } })}
       />
-    </Activity>{editor}</>
+    </Activity>{editor}</PoseGuideReturnContext.Provider>
   }
   if (editor) return editor
   const libraryScreen = screen.kind === 'library' ? screen : undefined
