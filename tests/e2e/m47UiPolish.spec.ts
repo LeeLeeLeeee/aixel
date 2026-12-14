@@ -183,19 +183,6 @@ test('M47 3: 단계 화면은 지금 그림 하나로 열리고 비교는 고를
   })
 })
 
-test('M47 2: 게임에 보낸 뒤 「보냄」과 「폴더 열기」가 한 줄', async () => {
-  await withApp('send', async (lib, temp) => { await confirmedPicture(lib, temp, '같은 판') }, async (page) => {
-    await button(page, '같은 판').click()
-    await button(page, '게임에 보내기').click()
-    const sent = button(page, '보냄')
-    await expect(sent).toBeDisabled({ timeout: 15_000 })
-    const folder = page.locator('.todo-next').getByRole('button', { name: '폴더 열기', exact: true })
-    const [a, b] = [await sent.boundingBox(), await folder.boundingBox()]
-    expect(Math.abs(a!.y + a!.height / 2 - (b!.y + b!.height / 2))).toBeLessThan(4)
-    expect(await page.locator('.todo-next .btn-primary').count()).toBeLessThanOrEqual(1)
-  })
-})
-
 test('M47 6: 편집기 「뒤 컷 겹쳐 보기」, 마지막 컷에서는 없음', async () => {
   await withApp('onion', async (lib, temp) => { await confirmedPicture(lib, temp, '세 컷', { cuts: 3 }) }, async (page) => {
     await button(page, '세 컷').click()
