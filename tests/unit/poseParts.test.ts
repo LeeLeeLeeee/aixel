@@ -7,7 +7,7 @@ import { StageSettingsProvider } from '../../src/renderer/common/StageSettings'
 import { JointOverlay } from '../../src/renderer/stage/JointOverlay'
 import { poseCompareLine } from '../../src/renderer/stage/tasks/PoseTask'
 import {
-  hiddenLine, HiddenCells, lookText, PartHighlight, partEditorShortcuts, PartRedrawConfirm, PoseParts, posePartList, redrawPartRequest
+  hiddenLine, HiddenCells, lookText, partAt, PartHighlight, partEditorShortcuts, PartRedrawConfirm, PosePartChips, PoseParts, posePartList, redrawPartRequest
 } from '../../src/renderer/stage/tasks/PoseParts'
 
 // W74 C3 자세 확인의 부위: 칩과 그림 강조, 고른 부위의 편집기 단축 단추, 가려진 칸 다시 받기(A7 계약, W75 전 이름 「이 부위만 다시 받기」), 무기 뼈, 부위 검토.
@@ -66,21 +66,25 @@ describe('부위 칩', () => {
     expect(posePartList(undefined, null)).toEqual([])
   })
 
-  it('칩마다 색 점과 이름, 고름 상태를 붙이고 모두 가려진 부위를 글로 알린다', () => {
+  it('칩마다 색 점과 이름, 고름 상태를 붙이고 모두 가려진 부위는 칩 안에 「가려짐」으로 알린다', () => {
     const html = partsCard({ picked: 'hand_r' })
     expect(html).toContain('부위 <span class="hint">· 3개</span>')
     expect(html).toContain('고른 부위 · ')
     expect(html).toMatch(/aria-pressed="true"><span aria-hidden="true" class="part-guide-dot" style="background-color:#00ff00"><\/span>/)
     expect(html).toMatch(/aria-pressed="false"><span aria-hidden="true" class="part-guide-dot" style="background-color:#ff0000"><\/span>/)
-    expect(html).toContain('다른 부위에 모두 가려져 그림에 보이지 않습니다.')
+    // W76hover (설명보다 흐름과 이름): the hidden part says so in its own chip; no lines under the chips.
+    expect(html.match(/ · 가려짐/g)).toHaveLength(1)
+    expect(html).toMatch(/style="background-color:#0000ff"><\/span>[^<]+<span class="pose-part-state"> · 가려짐<\/span><\/button>/)
+    expect(html).not.toContain('다른 부위에 모두 가려져')
+    expect(html).not.toContain('점의 색이 그림 위 부위 색입니다')
   })
 
   it.each([
-    [['head'], '머리는'],
-    [['arm_l_up', 'hand_l'], '왼 위팔, 왼 손은']
-  ])('가려진 부위 %j는 마지막 이름의 받침에 맞춰 조사를 붙인다', (partIds, subject) => {
-    const hidden = stage('06-parts', { ...parts, partIds })
-    expect(partsCard({ parts: hidden })).toContain(`${subject} 다른 부위에 모두 가려져 그림에 보이지 않습니다.`)
+    [['head'], ['머리']],
+    [['arm_l_up', 'hand_l'], ['왼 위팔', '왼 손']]
+  ])('가려진 부위 %j는 칩마다 「가려짐」을 붙인다', (partIds, labels) => {
+    const html = partsCard({ parts: stage('06-parts', { ...parts, partIds }) })
+    for (const label of labels) expect(html).toContain(`${label}<span class="pose-part-state"> · 가려짐</span>`)
   })
 
   it('마우스를 올리거나 고른 부위는 그림 위에 칸과 관절 점을 밝힌다', () => {
@@ -90,6 +94,24 @@ describe('부위 칩', () => {
     // The focused joint is drawn big and last, so no other dot covers it.
     expect(dots).toMatch(/class="joint-focus" cx="65" cy="55" r="7"><\/circle><\/svg>$/)
     expect(shown(h(JointOverlay, { rig, moved: new Set<string>(), side: 'after', scale: 10 }))).not.toContain('joint-focus')
+  })
+
+  it('W76hover: 그림의 칸에서 그 칸이 보이는 부위를 찾고, 빈 칸과 그림 밖, 모두 가려진 부위는 잡지 않는다', () => {
+    const guide = parts.partGuide!
+    expect(partAt(guide, 3, 3)).toBe('torso')
+    expect(partAt(guide, 4, 3)).toBe('torso')
+    expect(partAt(guide, 5, 3)).toBeNull()
+    expect(partAt(guide, 6, 5)).toBe('hand_r')
+    expect(partAt(guide, 0, 0)).toBeNull()
+    expect(partAt(guide, -1, 3)).toBeNull()
+    expect(partAt(guide, 3, 8)).toBeNull()
+    expect(partAt(undefined, 3, 3)).toBeNull()
+  })
+
+  it('W76hover: 그림에서 마우스 아래 부위의 칩도 마우스를 올린 모양이 된다', () => {
+    const html = shown(h(PosePartChips, { parts: posePartList(parts, rig), picked: null, hovered: 'hand_r', onPick: noop, onHover: noop }))
+    expect(html).toMatch(/class="pill pose-part-hover" aria-pressed="false"><span aria-hidden="true" class="part-guide-dot" style="background-color:#00ff00">/)
+    expect(html.match(/pose-part-hover/g)).toHaveLength(1)
   })
 })
 
