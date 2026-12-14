@@ -2,6 +2,9 @@ import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from
 import type { EditorStart } from '../editor/editorEntry'
 import type { CharacterTodo, TodoFocus } from '../../shared/characterTodos'
 import { CharacterTodos, useCharacterTodos } from './CharacterTodos'
+import { useCharacterTasks } from './tasks/CharacterTaskScreen'
+import { AssetTaskStrip } from './tasks/TaskStrip'
+import { taskEntryStage } from './stageModel'
 import { failureWords, rigPlanFailureWords } from './todoRows'
 import { useMotionNext } from './MotionNext'
 import type { PictureSetPick } from '../../shared/assetInputs'
@@ -73,10 +76,27 @@ interface Props {
   onStage: (stageId: string) => void
   /** M11d-2 「키 편집으로 열기」: a library motion in the key editor, shown on this character's 모형. */
   onOpenDoc: (id: string) => void
+  /** B7: a character with tasks shows the 일 줄 here; a task opens on its stage (the task screen), 게임에 보내기 on its own screen. */
+  onTask?: (stageId: string) => void
+  onSend?: (stageId: string) => void
 }
 
+/** B7: where a confirmed motion is sent from, said under the motion. */
+interface SendWay { text: string; button: string; onClick: () => void }
+
 export function MotionScreen(props: Props): React.JSX.Element {
-  const { root, assetId, stageId, assetName, onLibrary, onBase, onOpen, onStage, onOpenDoc } = props
+  const { root, assetId, stageId, assetName, onLibrary, onOpen, onStage, onOpenDoc, onTask, onSend } = props
+  // B7: a character with tasks goes back to its task screen and sends from 게임에 보내기 on the 일 줄; one on the stage
+  // screens (과도기) goes back to the stage its library row opens and sends from the stage the game gets.
+  const tasks = useCharacterTasks(root, assetId, true)
+  const taskView = tasks.read.state === 'read' ? tasks.read.view : null
+  const lastTask = taskView?.tasks.at(-1)
+  const taskEntry = taskView && lastTask && onTask && onSend ? taskEntryStage(lastTask, taskView.stages) : null
+  const onBase = taskEntry && onTask ? () => onTask(taskEntry) : props.onBase
+  const exportStage = taskView?.stages.find(({ def }) => def.id === (taskView.graph.exportStage ?? '04-touch'))
+  const sendWay: SendWay = taskEntry && onSend ? { text: '확정한 동작은 일 줄의 「게임에 보내기」에서 기준 그림과 함께 보냅니다.', button: '게임에 보내기', onClick: () => onSend(taskEntry) }
+    : exportStage ? { text: `확정한 동작은 ${exportStage.def.label} 단계 화면의 「게임에 보내기」에서 기준 그림과 함께 보냅니다.`, button: `${exportStage.def.label} 단계 화면으로`, onClick: () => onStage(exportStage.def.id) }
+    : { text: '확정한 동작은 단계 화면의 「게임에 보내기」에서 기준 그림과 함께 보냅니다.', button: '단계 화면으로 가기', onClick: props.onBase }
   // W74: 「모형 단계 더하기」 and 「부위 리그 더하기」 sit on the 손질 stage screen, not on the character's task screen.
   const toTouch = (): void => onStage(PIXEL_CHARACTER_BASE[3])
   const runs = useAssetRuns(root, assetId)
@@ -124,11 +144,13 @@ export function MotionScreen(props: Props): React.JSX.Element {
   return (
     <div className="app">
       <TopBar crumbs={[{ label: '라이브러리', onClick: onLibrary }, { label: assetName, onClick: onBase }, { label: '동작' }]} root={root} />
+      {taskEntry && taskView && onTask && onSend ? <AssetTaskStrip view={taskView} runs={runs} place="motion" onTask={onTask}
+        onSend={() => onSend(taskEntry)} onMotions={() => onOpen(null)} /> : null}
       <div className="motion-workspace">
         <div className="motion-page">
           <nav className="motion-tabs" aria-label="동작 목록">
             <div className="motion-tab-row">
-              <button type="button" className="btn motion-back" onClick={onBase}>단계 화면으로</button>
+              <button type="button" className="btn motion-back" onClick={onBase}>{taskEntry ? '일 화면으로' : '단계 화면으로'}</button>
               {[...groups].map(([name, members]) => {
                 const base = members.find((motion) => !motion.direction) ?? members[0]
                 const selected = currentGroup === name
@@ -159,7 +181,7 @@ export function MotionScreen(props: Props): React.JSX.Element {
           <div className="motion-form-status" role="alert" tabIndex={error ? 0 : undefined}><ErrorWords text={error} /></div>
           {list?.oldBase ? <OldBaseRebuild root={root} assetId={assetId} oldBase={list.oldBase} onChanged={refresh} /> : null}
           {stageId ? (
-            <MotionDetail key={stageId} {...props} stageId={stageId} runs={runs} fromPick={jobs?.some(({ stages }) => stages.some((stage) => stage.stageId === stageId)) ?? false}
+            <MotionDetail key={stageId} {...props} onBase={onBase} sendWay={sendWay} stageId={stageId} runs={runs} fromPick={jobs?.some(({ stages }) => stages.some((stage) => stage.stageId === stageId)) ?? false}
               onSummaryChange={refresh} onPlanShown={setPlanShown} onEditorAvailable={setEditorAvailable} />
           ) : list ? (
             <section aria-label={PICK_TAB}>
@@ -549,9 +571,9 @@ function HandCarry({ view, disabled, onChoose }: { view: MotionView; disabled: b
 }
 
 function MotionDetail({
-  root, assetId, stageId, frameIds, todoFocus, onOpen, onEditor, onStage, onBase, runs, fromPick, onSummaryChange, onPlanShown, onEditorAvailable
+  root, assetId, stageId, frameIds, todoFocus, onOpen, onEditor, onStage, onBase, runs, fromPick, onSummaryChange, onPlanShown, onEditorAvailable, sendWay
 }: Props & {
-  stageId: string; runs: RunView[]; fromPick: boolean; onSummaryChange: () => void; onPlanShown: (shown: boolean) => void
+  stageId: string; runs: RunView[]; fromPick: boolean; onSummaryChange: () => void; onPlanShown: (shown: boolean) => void; sendWay: SendWay
   onEditorAvailable: (available: boolean) => void
 }) {
   const target: StageTarget = { root, assetId, stageId }
@@ -1165,7 +1187,7 @@ function MotionDetail({
             </section>
           ) : null}
           {view.version !== null ? <p className="hint motion-send-guide">
-            확정한 동작은 일 줄의 「게임에 보내기」에서 기준 그림과 함께 보냅니다. <button type="button" className="btn" onClick={onBase}>단계 화면으로 가기</button>
+            {sendWay.text} <button type="button" className="btn" onClick={sendWay.onClick}>{sendWay.button}</button>
           </p> : null}
         </div>
       </div>

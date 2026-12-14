@@ -102,6 +102,11 @@ export interface StageScreenProps {
   /** W74: open the stage screen even where a character task screen would show (「단계 화면으로 열기」, 1차 sending). */
   classic?: boolean
   onClassic?: (stageId: string) => void
+  /** B7: 게임에 보내기 of a character with tasks; `onSend` opens it, the asset's name in the top line comes back. */
+  sending?: boolean
+  onSend?: () => void
+  /** B7: a stage screen opened from a task screen goes back to it (2차 화면 리뷰 1). */
+  onTaskScreen?: () => void
 }
 
 const EMPTY_FORM: RedoForm = { kind: 'reason', reason: '', painted: [], count: 3, inputVersion: null, cuts: [] }
@@ -155,8 +160,6 @@ function useGameInfo(root: string, assetId: string, key: string): { info: AssetG
  */
 export function StageScreen(props: StageScreenProps): React.JSX.Element {
   const tasks = useCharacterTasks(props.root, props.assetId, !props.classic)
-  const [sendFrom, setSendFrom] = useState<string | null>(null)
-  const address = JSON.stringify([props.root, props.assetId, props.stageId])
   if (props.classic) return <StagesScreen {...props} />
   if (tasks.read.state === 'reading') {
     return (
@@ -169,13 +172,15 @@ export function StageScreen(props: StageScreenProps): React.JSX.Element {
   if (tasks.read.state === 'failed') return <StagesScreen {...props} note={`일 화면을 읽지 못해 단계 화면으로 엽니다 · ${tasks.read.error}`} />
   const taskId = taskScreenFor(tasks.read.view, props.stageId)
   if (!taskId) return <StagesScreen {...props} />
-  if (sendFrom === address) {
-    const { root, assetId, assetName, onLibrary, onMotions } = props
-    return <SendTask key={address} root={root} assetId={assetId} assetName={assetName} stages={tasks.read.view.stages}
-      onLibrary={onLibrary} onMotions={onMotions} onBack={() => setSendFrom(null)} onSaved={tasks.reload} />
+  const { root, assetId, assetName, onLibrary, onMotions, stageId } = props
+  const onSend = props.onSend ?? (() => undefined)
+  if (props.sending) {
+    return <SendTask key={assetId} root={root} assetId={assetId} assetName={assetName} view={tasks.read.view}
+      onLibrary={onLibrary} onMotions={onMotions} onBack={() => props.onStage(stageId)} onTask={(id) => props.onStage(id)}
+      onSend={onSend} onSaved={tasks.reload} />
   }
   return <CharacterTaskScreen {...props} key={props.assetId} taskId={taskId} view={tasks.read.view} reload={tasks.reload}
-    onSend={() => setSendFrom(address)} />
+    onSend={onSend} />
 }
 
 function StagesScreen(props: StageScreenProps): React.JSX.Element {
@@ -1635,6 +1640,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
         </span>
       </div>
       <div className="asset-actions">
+        {p.onTaskScreen ? <button type="button" className="btn btn-sm" onClick={p.onTaskScreen}>일 화면으로 돌아가기</button> : null}
         {/* 07 comes after the picture motions start from, so a finished character lands there: 동작 stays at hand. M42: once
             06 부위 has a confirmed 판 motions can be made, so 동작 shows on every stage. */}
         {/* W66 U22: always in the same place on a drawn character's stages, off with its reason until the stage the game gets is confirmed. */}

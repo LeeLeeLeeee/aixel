@@ -2,15 +2,17 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { SENT_NEXT } from '../../../shared/api'
 import { EXPORT_MARKS_RECOVERY_FAILED, EXPORT_PLAN_CHANGED, type ExportPreview, type ExportPreviewRow } from '../../../shared/exportPreview'
 import { DIRECTION_WORDS, type Direction } from '../../../shared/rig'
-import type { AssetFinishView, StageView } from '../../../shared/stages'
+import type { CharacterTasksView } from '../../../shared/characterTasks'
+import type { AssetFinishView } from '../../../shared/stages'
 import { OpenFolderButton } from '../../common/SentNext'
-import { TopBar } from '../../common/TopBar'
+import { TopBar, useAssetRuns } from '../../common/TopBar'
 import { FinishSetting } from '../FinishSetting'
 import { OldMotionsAsk, oldMotionsWords } from '../OldMotionsAsk'
 import { useSendOnce } from '../useSendOnce'
 import type { ChipTone } from '../words'
 import { TaskAction } from './TaskAction'
 import { TaskCompareBar, TaskPicture, useTaskCompare, useTaskDiff } from './TaskCompare'
+import { AssetTaskStrip } from './TaskStrip'
 import './send.css'
 
 type SendAttempt =
@@ -129,16 +131,22 @@ const actions: Record<SendActionKind, { state: string; tone: ChipTone; title: st
   ready: { state: '보낼 수 있음', tone: 'mine', title: '묶음을 보낼 차례입니다', text: '표에 있는 판을 한 묶음으로 aixel 보관함에 내보냅니다.' }
 }
 
-export function SendTask({ root, assetId, assetName, stages, onLibrary, onMotions, onBack, onSaved }: {
+export function SendTask({ root, assetId, assetName, view, onLibrary, onMotions, onBack, onTask, onSend, onSaved }: {
   root: string
   assetId: string
   assetName: string
-  stages: readonly StageView[]
+  view: Pick<CharacterTasksView, 'graph' | 'stages' | 'tasks'>
   onLibrary: () => void
   onMotions: () => void
+  /** The task screen this was opened from. */
   onBack: () => void
+  /** B7: the 일 줄 at the top opens a task (its stage) or 동작. */
+  onTask: (stageId: string) => void
+  onSend: () => void
   onSaved: () => void
 }): React.JSX.Element {
+  const { stages } = view
+  const runs = useAssetRuns(root, assetId)
   const [read, setRead] = useState<PlanRead>({ state: 'reading', preview: null })
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [attempt, setAttempt] = useState<SendAttempt | null>(null)
@@ -227,6 +235,7 @@ export function SendTask({ root, assetId, assetName, stages, onLibrary, onMotion
   return (
     <div className="app task-screen send-task">
       <TopBar root={root} crumbs={[{ label: '라이브러리', onClick: onLibrary }, { label: assetName, onClick: onBack }, { label: '게임에 보내기' }]} />
+      <AssetTaskStrip view={view} runs={runs} place="send" onTask={onTask} onSend={onSend} onMotions={onMotions} />
       <div className="task-body">
         <main className="task-main">
           <div className="task-head"><h1>게임에 보내기</h1></div>

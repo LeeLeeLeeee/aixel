@@ -225,15 +225,15 @@ function ScreenOf({ result, setResult, screen, setScreen, pathDirty }: {
       else setScreen({ kind: 'editor', assetId: t.assetId, stageId: null })
     })
   }
-  const openTodo = (assetId: string, { stageId, focus }: CharacterTodo, classic?: boolean, back?: MotionOrigin): void => {
+  const openTodo = (assetId: string, { stageId, focus }: CharacterTodo, classic?: boolean, back?: MotionOrigin, fromTask?: string): void => {
     if (focus.kind === 'check' && focus.editor) {
       const start = { issueCell: focus.cell, frameId: focus.frameId }
-      setScreen(back ? editorFrom(back, stageId, { start }) : { kind: 'editor', assetId, stageId, start, classic })
+      setScreen(back ? editorFrom(back, stageId, { start }) : { kind: 'editor', assetId, stageId, start, classic, fromTask: classic ? fromTask : undefined })
     } else if (isMotionStage(stageId)) {
       // A repeat click is a new request to open and focus the motion's controls.
       setScreen({ kind: 'motion', assetId, stageId, todoFocus: { ...focus } })
     } else {
-      setScreen({ kind: 'stage', assetId, stageId, note: null, todoFocus: focus, classic })
+      setScreen({ kind: 'stage', assetId, stageId, note: null, todoFocus: focus, classic, fromTask: classic ? fromTask : undefined })
     }
   }
   // The asset name, from the library list; an asset made a moment ago is listed after the next read.
@@ -306,7 +306,8 @@ function ScreenOf({ result, setResult, screen, setScreen, pathDirty }: {
     const returnToOrigin = back ? () => setScreen(back) : undefined
     // From 자세 확인 the head goes back to the task; 「단계 화면으로」 then means the 모형 stage screen.
     if (stageId === MANNEQUIN_STAGE) return <MannequinEditor target={{ root: library.root, assetId, stageId }}
-      onBack={toLibrary} onStage={() => setScreen({ kind: 'stage', assetId, stageId, note: null, classic: screen.classic || back?.kind === 'stage' })}
+      onBack={toLibrary} onStage={() => setScreen({ kind: 'stage', assetId, stageId, note: null, classic: screen.classic || back?.kind === 'stage',
+        fromTask: screen.fromTask ?? (back?.kind === 'stage' && !back.classic ? back.stageId : back?.kind === 'stage' ? back.fromTask : undefined) })}
       onTask={back?.kind === 'stage' ? returnToOrigin : undefined}
       onNextStage={(nextStageId) => setScreen({ kind: 'stage', assetId, stageId: nextStageId, note: null })}
       onMotions={() => setScreen({ kind: 'motion', assetId, stageId: null })} note={screen.note ?? null}
@@ -329,10 +330,10 @@ function ScreenOf({ result, setResult, screen, setScreen, pathDirty }: {
         target={{ root: library.root, assetId, ...(stageId ? { stageId } : {}) }}
         onBack={toLibrary}
         onStage={returnToOrigin ?? (motionStageId ? () => motion() : paintStage ? () => setScreen({ kind: 'stage', assetId, stageId: paintBack, note: null })
-          : stageId ? () => setScreen({ kind: 'stage', assetId, stageId, note: null, classic: screen.classic }) : null)}
+          : stageId ? () => setScreen({ kind: 'stage', assetId, stageId, note: null, classic: screen.classic, fromTask: screen.fromTask }) : null)}
         returnLabel={back?.kind === 'stage' ? '자세 확인으로 돌아가기' : undefined}
         onLayerPainted={(message) => setScreen({ kind: 'stage', assetId, stageId: paintBack, note: message })}
-        onRedoCuts={motionStageId ? motion : stageId && CUT_REDO_STAGES.includes(stageId) ? (cuts) => setScreen({ kind: 'stage', assetId, stageId, note: null, cuts, classic: screen.classic }) : undefined}
+        onRedoCuts={motionStageId ? motion : stageId && CUT_REDO_STAGES.includes(stageId) ? (cuts) => setScreen({ kind: 'stage', assetId, stageId, note: null, cuts, classic: screen.classic, fromTask: screen.fromTask }) : undefined}
         start={screen.start}
       />
     )
@@ -361,6 +362,8 @@ function ScreenOf({ result, setResult, screen, setScreen, pathDirty }: {
         // W74: the motion screen sends a person to a stage's own controls, so a task stage opens as its stage screen.
         onStage={(stageId) => setScreen({ kind: 'stage', assetId, stageId, note: null, classic: true })}
         onOpenDoc={(id) => setScreen({ kind: 'mannequinDoc', docKind: 'motion', id, from: { assetId } })}
+        onTask={(stageId) => setScreen({ kind: 'stage', assetId, stageId, note: null })}
+        onSend={(stageId) => setScreen({ kind: 'stage', assetId, stageId, note: null, send: true })}
       />
     </Activity>{editor}</>
   }
@@ -376,11 +379,15 @@ function ScreenOf({ result, setResult, screen, setScreen, pathDirty }: {
         note={screen.note}
         cuts={screen.cuts}
         todoFocus={screen.todoFocus}
-        onTodo={(todo, classic) => openTodo(assetId, todo, classic ?? screen.classic)}
+        onTodo={(todo, classic) => openTodo(assetId, todo, classic ?? screen.classic, undefined, screen.classic ? screen.fromTask : screen.stageId)}
         onLibrary={screen.fromSet ? () => setScreen({ kind: 'effectSet', setId: screen.fromSet! }) : toLibrary}
-        onStage={(stageId, note, todoFocus) => setScreen({ kind: 'stage', assetId, stageId, note: note ?? null, todoFocus, fromSet: screen.fromSet, classic: screen.classic })}
+        onStage={(stageId, note, todoFocus) => setScreen({ kind: 'stage', assetId, stageId, note: note ?? null, todoFocus, fromSet: screen.fromSet, classic: screen.classic, fromTask: screen.fromTask })}
         classic={screen.classic}
-        onClassic={(stageId) => setScreen({ kind: 'stage', assetId, stageId, note: null, fromSet: screen.fromSet, classic: true })}
+        // B7: a stage screen opened from a task screen keeps where to go back to (only task screens open it as 「단계 화면」).
+        onClassic={(stageId) => setScreen({ kind: 'stage', assetId, stageId, note: null, fromSet: screen.fromSet, classic: true, fromTask: screen.classic ? screen.fromTask : screen.stageId })}
+        onTaskScreen={screen.classic && screen.fromTask ? () => setScreen({ kind: 'stage', assetId, stageId: screen.fromTask!, note: null }) : undefined}
+        sending={screen.send}
+        onSend={() => setScreen({ kind: 'stage', assetId, stageId: screen.stageId, note: null, send: true })}
         onCreateFromRender={({ version, set, cut }) => setScreen({
           kind: 'library',
           fromRender: {
@@ -391,7 +398,7 @@ function ScreenOf({ result, setResult, screen, setScreen, pathDirty }: {
         // W74: the editor goes back to the screen it was opened from (a stage screen opened from 「더 보기」 stays one).
         onEditor={(stageId, method, note, start, fromTask) => setScreen(fromTask
           ? editorFrom(screen, stageId, { method, note, start })
-          : { kind: 'editor', assetId, stageId, method, note, start, classic: screen.classic })}
+          : { kind: 'editor', assetId, stageId, method, note, start, classic: screen.classic, fromTask: screen.fromTask })}
         onMotions={() => setScreen({ kind: 'motion', assetId, stageId: null })}
         onOpenBody={(id, stageId) => setScreen({ kind: 'bodyPlan', id, from: { assetId, stageId } })}
       />

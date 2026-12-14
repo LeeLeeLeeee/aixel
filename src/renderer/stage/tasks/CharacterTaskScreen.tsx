@@ -14,7 +14,7 @@ import { DesignTask } from './DesignTask'
 import { PixelTask } from './PixelTask'
 import { PoseTask } from './PoseTask'
 import { TaskRecords } from './TaskRecords'
-import { laterWords, TaskStrip, type LaterCard } from './TaskStrip'
+import { AssetTaskStrip, laterWords } from './TaskStrip'
 import '../stage.css'
 import './tasks.css'
 
@@ -92,13 +92,6 @@ export function CharacterTaskScreen(p: TaskScreenProps): React.JSX.Element {
   const runs = useAssetRuns(root, assetId)
   const labels = useMemo(() => new Map(view.stages.map((s) => [s.def.id, s.def.label])), [view.stages])
   const task = view.tasks.find(({ id }) => id === taskId) ?? null
-  // StageScreen routes the stage to its task screen.
-  const openTask = (next: CharacterTaskView): void => p.onStage(taskEntryStage(next, view.stages))
-  const words = laterWords(view, labels)
-  const later: LaterCard[] = [
-    { name: '게임에 보내기', ...words.send, onOpen: p.onSend },
-    { name: '동작 만들기 · 선택', ...words.motion, onOpen: p.onMotions }
-  ]
   const frame = (
     <>
       <TopBar crumbs={[{ label: '라이브러리', onClick: p.onLibrary }, { label: p.assetName }]} root={root} />
@@ -106,7 +99,8 @@ export function CharacterTaskScreen(p: TaskScreenProps): React.JSX.Element {
         <span className="asset-name">{p.assetName}</span>
         <span className="hint">캐릭터 · 픽셀</span>
       </div>
-      <TaskStrip tasks={view.tasks} stages={view.stages} runs={runs} current={taskId} onTask={openTask} later={later} />
+      {/* StageScreen routes a task's stage to its task screen. */}
+      <AssetTaskStrip view={view} runs={runs} place={taskId} onTask={(stageId) => p.onStage(stageId)} onSend={p.onSend} onMotions={p.onMotions} />
     </>
   )
   if (!task) return <div className="app task-screen">{frame}<p className="note page">이 일을 읽지 못했습니다.</p></div>
@@ -211,14 +205,21 @@ function TaskView(p: TaskScreenProps & { task: CharacterTaskView; frame: React.R
   const cancelButton = run && (kind === 'running' || kind === 'queued')
     ? <button type="button" className="btn" disabled={run.stopping} onClick={() => void cancel()}>{run.stopping ? '멈추는 중입니다…' : '실행 취소'}</button>
     : null
+  // B7 (States 「자세 확인을 확정한 뒤」): after the last task, 게임에 보내기 first and 동작 만들기 beside it.
+  const finished = kind === 'done' && !nextTask ? laterWords(view, labels) : null
+  const finishedText = finished && !finished.motion.lockedWhy
+    ? '기준 그림이 끝났습니다. 정지 그림만 쓸 거면 바로 보냅니다. 움직임이 필요하면 동작을 만든 뒤 함께 보냅니다.'
+    : '기준 그림이 끝났습니다. 게임에 보낼 수 있습니다. 고칠 곳이 있으면 다시 고쳐 확정합니다.'
   const action = (bodyButtons: React.ReactNode, bodyText: string | null = null): React.JSX.Element => (
-    <TaskAction chip={words.chip} title={words.title} text={kind === 'confirm' || kind === 'todo' || kind === 'upstream' ? bodyText ?? words.text : words.text}>
+    <TaskAction chip={words.chip} title={words.title} text={finished ? finishedText : kind === 'confirm' || kind === 'todo' || kind === 'upstream' ? bodyText ?? words.text : words.text}>
       {/* 리뷰 2: a record's picture replaces the task body until this button (or another version) ends it. */}
       {recordPicture ? <button type="button" className="btn" onClick={() => setRecordPicture(null)}>그림 보기 끝내기</button> : null}
       {kind === 'old-version' ? buttons : (
         <>
           {cancelButton}
           {kind === 'done' && nextTask ? <button type="button" className="btn btn-primary" onClick={() => p.onStage(taskEntryStage(nextTask, view.stages))}>{TASK_NAMES[nextTask.id]}{wordRo(TASK_NAMES[nextTask.id])}</button> : null}
+          {finished ? <button type="button" className="btn btn-primary" disabled={finished.send.lockedWhy !== null} title={finished.send.lockedWhy ?? undefined} onClick={p.onSend}>게임에 보내기</button> : null}
+          {finished && !finished.motion.lockedWhy ? <button type="button" className="btn" onClick={p.onMotions}>동작 만들기</button> : null}
           {bodyButtons}
         </>
       )}

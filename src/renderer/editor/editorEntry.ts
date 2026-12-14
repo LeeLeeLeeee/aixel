@@ -21,6 +21,10 @@ export type StageOrigin = {
   fromSet?: string
   /** Show the stage even where a character task screen would normally open. */
   classic?: boolean
+  /** B7: the task screen's stage this stage screen was opened from (「일 화면으로 돌아가기」), kept across stage moves. */
+  fromTask?: string
+  /** B7: 게임에 보내기 of a character with tasks, opened from its 일 줄. */
+  send?: boolean
 }
 
 export type MotionOrigin = {
@@ -43,6 +47,8 @@ export type EditorScreen = {
   note?: string
   start?: EditorStart
   classic?: boolean
+  /** B7: the stage screen it goes back to was opened from this task screen's stage. */
+  fromTask?: string
   back?: EditorOrigin
 }
 

@@ -30,6 +30,7 @@ test('W74: 일 줄에서 보낼 묶음을 비교하고 aixel 보관함에 내보
       for (let x = 20; x < 44; x++) setPixel(image, x, y, '#c0602e')
     }
     await seedTouch(asset, image, ['#14121a', '#c0602e'])
+    await seedPixel(asset)
     await sendToGame(lib, asset.meta.assetId, 1)
 
     const app = await electron.launch({ args: ['.', `--user-data-dir=${join(temp, 'user')}`], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
@@ -85,6 +86,14 @@ test('W74: 일 줄에서 보낼 묶음을 비교하고 aixel 보관함에 내보
   }
 })
 
+/** B7: a 픽셀 판 too, so the character has its tasks (since fix1 one with only 손질 is a 과도기 character on the stage screens). */
+async function seedPixel(asset: Parameters<typeof seedTouch>[0]) {
+  const touched = await new StageStore<PixelDocument>(asset, '04-touch').readVersion(1)
+  const pixel = new StageStore<PixelDocument>(asset, '02-pixel')
+  await pixel.createDraft(touched.document, 'human', { inputs: [], startedFrom: null })
+  await pixel.commitVersion('human')
+}
+
 async function failNextRename(app: ElectronApplication, target: string) {
   await app.evaluate(async (_electron, path) => {
     const fs = process.getBuiltinModule('node:fs/promises')
@@ -108,6 +117,7 @@ test('W74: 옛 기준 확인을 취소하고, 바뀐 판을 확인한 뒤 실패
     const image = blankImage(16, 16)
     setPixel(image, 7, 7, '#c0602e')
     await seedTouch(asset, image)
+    await seedPixel(asset)
     const touch = new StageStore<PixelDocument>(asset, '04-touch')
     const base = await touch.readVersion(1)
     const oldSource = versionRef(asset, base)
