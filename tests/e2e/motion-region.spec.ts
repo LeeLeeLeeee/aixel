@@ -113,7 +113,7 @@ test('동작에서 고른 컷과 레이어의 칸만 다시 요청하고 해당 
     const submit = async () => {
       await button('다시 요청').click()
       await expect(page.getByRole('dialog', { name: 'AI에게 다시 요청' })).toHaveCount(0)
-      await button('단계 화면으로').click()
+      await button('동작으로 돌아가기').click()
     }
 
     await button('시험 인형').click()

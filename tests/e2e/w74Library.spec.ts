@@ -233,6 +233,8 @@ test('L05 그림 도구 없는 Python 안내에서 설정을 복원하고 원본
       await waitForTaskScreen(page, '픽셀 손질')
       await button(page, '디자인 1판으로 픽셀 원본 만들기').click()
       await expect.poll(async () => new StageStore(await onboardingAsset(fixture, '녹 병정'), '02-pixel').hasDraft(), { timeout: 30_000 }).toBe(true)
+      await expect(page.locator('.task-compare-line')).toContainText('비교가 꺼져 있습니다. 최종 작업본만 보입니다.')
+      await button(page, '밀어 보기 · 끔').click()
       await expect(page.getByText(/^비교: 원본 · 게임 크기로 바꾼 그대로 ↔ 최종 작업본/)).toBeVisible()
       await expect(button(page, '픽셀 손질 확정')).toBeVisible()
       await expect(button(page, '디자인 1판으로 픽셀 원본 만들기')).toBeHidden()
