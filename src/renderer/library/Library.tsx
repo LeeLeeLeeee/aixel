@@ -11,7 +11,7 @@ import { setSentText, type EffectSetSummary } from '../../shared/effectSets'
 import type { BodyPlanList, MannequinDocKind } from '../../shared/mannequinLibrary'
 import { SENT_SUCCESS, sendCount, type AssetRow, type LibraryResult, type LibraryView } from '../../shared/api'
 import { isAssetRun, type RunView } from '../../shared/runs'
-import { gameLabel, type StageDefaults, type StageView } from '../../shared/stages'
+import { gameLabel, type StageView } from '../../shared/stages'
 import type { DesignSelection } from './InputFields'
 import { SentNext } from '../common/SentNext'
 import { fitScale } from '../common/images'
@@ -187,8 +187,8 @@ export function Library({ result, onResult, onOpen, onOpenDoc, bodies, onOpenBod
     try {
       const started = await resend(outcome.assetId)
       dispatch({ type: 'resent', assetId: outcome.assetId, outcome: started.ok
-        ? { ...outcome, state: 'made', text: '시안 요청을 다시 보냈습니다' }
-        : { ...outcome, text: `시안 요청을 또 보내지 못했습니다: ${started.error}` } })
+        ? { ...outcome, state: 'made', text: '시안 요청 다시 보냄' }
+        : { ...outcome, text: `시안 재요청 실패 · ${started.error}` } })
     } finally {
       setResending(null)
     }
@@ -205,9 +205,10 @@ export function Library({ result, onResult, onOpen, onOpenDoc, bodies, onOpenBod
 
   const making = page.making && !!library
   const notice = page.notice
+  const newAsset = (): void => dispatch({ type: 'new' })
   return (
     <div className="app">
-      <TopBar crumbs={making ? [{ label: '라이브러리', onClick: () => dispatch({ type: 'cancel' }), disabledWhy: screenBusy ? '만드는 중에는 목록으로 돌아갈 수 없습니다.' : null },
+      <TopBar crumbs={making ? [{ label: '라이브러리', onClick: () => dispatch({ type: 'cancel' }), disabledWhy: screenBusy ? '에셋 만드는 중' : null },
         { label: '새 에셋 만들기' }] : [{ label: '라이브러리' }]}
         root={library?.root ?? null} />
       <main className="page lib-main" hidden={making}>
@@ -217,22 +218,23 @@ export function Library({ result, onResult, onOpen, onOpenDoc, bodies, onOpenBod
             {/* M52-9: the folder's own name; the whole path only on hover. */}
             <p className="sub" title={library?.root}>{library ? `${library.root.split(/[\/\\]/).filter(Boolean).at(-1) ?? library.root} 폴더 · 에셋 ${library.assets.length}개` : ' '}</p>
           </div>
-          <div className="page-head-actions">
-            <button type="button" className="btn" onClick={() => void open()} disabled={opening}>
-              {library ? '다른 라이브러리 열기' : '라이브러리 열기'}
-            </button>
-            {/* W66 (U6b): the list's one main button; the form is its own screen. */}
-            {library ? <button type="button" className="btn-primary lib-new" onClick={() => dispatch({ type: 'new' })}>새 에셋 만들기</button> : null}
-          </div>
+          {library ? <div className="page-head-actions">
+            <button type="button" className="btn" onClick={() => void open()} disabled={opening}>다른 라이브러리 열기</button>
+            {tab !== 'assets' || library.assets.length > 0 ? <button type="button" className="btn-primary lib-new" onClick={newAsset}>새 에셋 만들기</button> : null}
+          </div> : null}
         </div>
-        {result === null ? <p className="note">라이브러리를 읽는 중입니다…</p> : null}
-        {result && !result.ok ? <p className="note">{result.error ? `라이브러리를 열지 못했습니다: ${result.error}` : '아직 연 라이브러리가 없습니다. 에셋을 모아 둘 폴더를 열어 주세요.'}</p> : null}
+        {result === null ? <p className="note">라이브러리 읽는 중…</p> : null}
+        {result && !result.ok ? <div className="note lib-empty">
+          <p role="status">{result.error ? '라이브러리 열기 실패' : '라이브러리 없음'}</p>
+          {result.error ? <details><summary>오류 상세</summary><p className="hint">{result.error}</p></details> : null}
+          <button type="button" className="btn-primary lib-new" onClick={() => void open()} disabled={opening}>라이브러리 열기</button>
+        </div> : null}
         {library ? <div className="lib-tabs" role="tablist" aria-label="라이브러리">
           {LIB_TABS.map(([id, label]) => <button key={id} type="button" role="tab" id={`lib-tab-${id}`} aria-selected={tab === id}
-            aria-controls="lib-tab-panel" className="lib-tab" onClick={() => setTab(id)}>{id === 'assets' ? `${label} ${library.assets.length}` : label}</button>)}
+            aria-controls="lib-tab-panel" className="lib-tab" onClick={() => setTab(id)}>{id === 'assets' ? `${label} ${library.assets.length}` : label}<span className="lib-picked" aria-hidden="true"> · 선택</span></button>)}
         </div> : null}
         {library && tab !== 'assets' ? <div id="lib-tab-panel" role="tabpanel" aria-labelledby={`lib-tab-${tab}`} className="lib-tab-panel">
-          {tab === 'export' ? <ExportCard library={library} views={views} exportStages={exportStages} onSent={() => void window.aixel.currentLibrary().then(onResult)} /> : null}
+          {tab === 'export' ? <ExportCard library={library} views={views} exportStages={exportStages} onSets={() => setTab('sets')} onSent={() => void window.aixel.currentLibrary().then(onResult)} /> : null}
           {tab === 'palettes' ? <PaletteCard root={library.root} assets={library.assets.filter((a) => !a.problem)} onOpen={onOpenPalette} onChanged={() => setPaletteRev((n) => n + 1)} /> : null}
           {tab === 'paths' ? <PathCard root={library.root} /> : null}
           {tab === 'sets' ? <EffectSetCard root={library.root} onNew={() => { askFor({ kind: 'effect', effectMode: 'set' }); dispatch({ type: 'new' }) }} /> : null}
@@ -246,17 +248,17 @@ export function Library({ result, onResult, onOpen, onOpenDoc, bodies, onOpenBod
               <div className="lib-chips" role="group" aria-label="거르기">
                 {FILTERS.map((key) => (
                   <button key={key} type="button" className="filter-chip" aria-pressed={filter === key} onClick={() => setFilter(key)}>
-                    {key === 'all' ? '모두' : CHIP_WORDS[key as ChipTone]} {counts[key]}
+                    {key === 'all' ? '모두' : CHIP_WORDS[key as ChipTone]} {counts[key]}<span className="lib-picked" aria-hidden="true"> · 선택</span>
                   </button>
                 ))}
               </div>
-              <span className="hint">{justMade.length ? '방금 만든 것부터 · 할 일 순' : '할 일이 있는 것부터'}</span>
+              <span className="hint">{justMade.length ? '방금 만든 것부터 · 할 일 순' : '할 일 순'}</span>
               <input className="input lib-search" placeholder="이름으로 찾기" value={search} onChange={(e) => setSearch(e.target.value)} />
             </div> : null}
             {notice ? <MadeNoticeBar notice={notice} resending={resending} canResend={resend !== null}
               onResend={(o) => void resendDesign(o)} onFixLeft={() => { askFor(fixLeftPick(notice)); dispatch({ type: 'fixLeft' }) }} onClose={() => dispatch({ type: 'closeNotice' })} /> : null}
-            {library.assets.length === 0 ? <EmptyLibraryNote root={library.root} /> : null}
-            {library.assets.length > 0 && shown.length === 0 ? <p className="note">이 거르기에 맞는 에셋이 없습니다.</p> : null}
+            {library.assets.length === 0 ? <EmptyLibraryNote root={library.root} onNew={newAsset} /> : null}
+            {library.assets.length > 0 && shown.length === 0 ? <div className="note lib-empty"><p>맞는 에셋 없음</p><button type="button" className="btn" onClick={() => { setSearch(''); setFilter('all') }}>모든 에셋 보기</button></div> : null}
             {shown.length > 0 ? <AssetTable rows={shown} onOpen={onOpen} justMade={justMade} /> : null}
           </div>
         ) : null}
@@ -285,7 +287,7 @@ export function MadeNoticeBar({ notice, resending, canResend, onResend, onFixLef
   return (
     <section className="lib-notice" aria-label="한꺼번에 만든 결과">
       <div className="lib-notice-head">
-        <p><strong>{madeSummary(notice.outcomes)}</strong>{` ${notice.kindLabel} ${notice.outcomes.length}줄을 보냈습니다. 줄마다 시안 3장씩 요청합니다. 실행은 한 번에 5개까지 돌고 나머지는 기다립니다.`}</p>
+        <p><strong>{madeSummary(notice.outcomes)}</strong>{` ${notice.kindLabel} ${notice.outcomes.length}줄 · 줄마다 시안 3장 · 동시 실행 5개`}</p>
         <button type="button" className="btn btn-sm" onClick={onClose}>닫기</button>
       </div>
       <ul className="lib-notice-lines">
@@ -293,9 +295,9 @@ export function MadeNoticeBar({ notice, resending, canResend, onResend, onFixLef
           <li key={o.assetId ?? `line-${i}`}>
             <span className={OUTCOME_CHIPS[o.state].className}>{OUTCOME_CHIPS[o.state].words}</span>
             <strong>{o.name}</strong>
-            <span className="hint">{o.state === 'failed' ? `${o.text} 이 줄은 만들기 화면 표에 남겨 두었습니다.` : o.text}</span>
+            <span className="hint">{o.state === 'failed' ? `${o.text} · 만들기 표에 남김` : o.text}</span>
             {o.state === 'noDesign' && canResend ? <button type="button" className="btn btn-sm" disabled={resending !== null}
-              onClick={() => onResend(o)}>{resending === o.assetId ? '보내는 중…' : '시안 다시 보내기'}</button> : null}
+              onClick={() => onResend(o)}>{resending === o.assetId ? '보내는 중…' : '시안 요청만 다시'}</button> : null}
             {o.state === 'failed' ? <button type="button" className="btn btn-sm" onClick={onFixLeft}>남은 줄 고치기</button> : null}
           </li>
         ))}
@@ -305,21 +307,26 @@ export function MadeNoticeBar({ notice, resending, canResend, onResend, onFixLef
 }
 
 /** W65: an empty library says how to start, and which games new assets can be made for (game-workbench connects them). */
-function EmptyLibraryNote({ root }: { root: string }): React.JSX.Element {
-  const [games, setGames] = useState<StageDefaults[] | null>(null)
-  // W66 (L3): read again when the game writes a profile (a new game name) or the window comes back.
+function EmptyLibraryNote({ root, onNew }: { root: string; onNew: () => void }): React.JSX.Element {
+  const [games, setGames] = useState<Awaited<ReturnType<typeof window.aixelStageSetup.listProfiles>> | null>(null)
   const refresh = useProfileRefresh(root)
+  const [retry, setRetry] = useState(0)
   useEffect(() => {
     let live = true
-    void window.aixelStageSetup.listProfiles(root).then((r) => live && setGames(r.ok ? r.profiles : []))
+    void window.aixelStageSetup.listProfiles(root).then((r) => { if (live) setGames(r) })
     return () => { live = false }
-  }, [root, refresh])
-  const linked = (games ?? []).map((p) => `${gameLabel(p)}(캐릭터 키 ${p.characterHeight}px)`).join(', ')
+  }, [root, refresh, retry])
+  const linked = games?.ok ? games.profiles.map((p) => `${gameLabel(p)} (캐릭터 키 ${p.characterHeight}px)`).join(', ') : ''
   return (
-    <div className="note">
-      <p>에셋이 없습니다. 위 「새 에셋 만들기」에서 요청 글을 적어 캐릭터, 아이템, 소품, 이펙트를 만들 수 있습니다.</p>
-      <p className="hint">{games === null ? ' ' : linked ? `연결된 게임: ${linked}. 새 에셋은 고른 게임의 칸 크기와 시점에 맞춰 만듭니다.`
-        : '연결된 게임이 없습니다. 게임 연결은 game-workbench 게임 설정에서 합니다.'}</p>
+    <div className="note lib-empty">
+      <p>에셋 없음</p>
+      <button type="button" className="btn-primary lib-new" onClick={onNew}>새 에셋 만들기</button>
+      <p className="hint" role="status">{games === null ? '게임 연결 읽는 중…' : !games.ok ? '게임 프로필 읽기 실패'
+        : linked ? `연결된 게임 · ${linked}` : '연결된 게임 없음 · game-workbench › 게임 설정'}</p>
+      {games?.ok === false ? <div className="lib-empty">
+        <button type="button" className="btn" onClick={() => { setGames(null); setRetry((n) => n + 1) }}>다시 시도</button>
+        <details><summary>오류 상세</summary><p className="hint">{games.error}</p></details>
+      </div> : null}
     </div>
   )
 }
@@ -350,7 +357,7 @@ function AssetTable({ rows, onOpen, justMade }: { rows: { row: AssetRow; status:
                 <button type="button" className="name name-link" disabled={row.problem !== null} onClick={() => onOpen(target)}>
                   {row.name}
                 </button>
-                <div className={row.profile?.changed ? 'hint-warn' : 'dim'}>{row.profile?.text ?? (row.problem ? row.assetId.slice(0, 8) : '프로필 없음')}{justMade.includes(row.assetId) ? ' · 방금 만듦' : ''}</div>
+                <div className={row.profile?.changed ? 'hint-warn' : 'dim'}>{row.profile?.text ?? (row.problem ? '에셋 읽기 실패' : '프로필 없음')}{justMade.includes(row.assetId) ? ' · 방금 만듦' : ''}</div>
                 {row.palette ? <div className="hint-warn">{row.palette}</div> : null}
               </td>
               <td>{row.kindLabel}</td>
@@ -399,7 +406,7 @@ function sentWhen(iso: string): string {
 
 // ── 내보내기 ─────────────────────────────────────────────
 
-function ExportCard({ library, views, exportStages, onSent }: { library: LibraryView; views: Map<string, StageView[]>; exportStages: Map<string, string>; onSent: () => void }): React.JSX.Element {
+function ExportCard({ library, views, exportStages, onSent, onSets }: { library: LibraryView; views: Map<string, StageView[]>; exportStages: Map<string, string>; onSent: () => void; onSets: () => void }): React.JSX.Element {
   const [busy, setBusy] = useState(false)
   const [said, setSaid] = useState<{ text: string; failed: boolean; done: number } | null>(null)
   // W65 리뷰 4: an asset sent on its own stays in the sent list, even once a tileset or set holds it.
@@ -430,8 +437,8 @@ function ExportCard({ library, views, exportStages, onSent }: { library: Library
       const done = unsent.length - failed.length
       // 리뷰 10: a send that partly failed never reads as all sent.
       const status = !failed.length ? SENT_SUCCESS
-        : done ? `${done}개를 보냈고 ${failed.length}개는 보내지 못했습니다. ${failed.join(' ')}` : `${failed.length}개를 보내지 못했습니다. ${failed.join(' ')}`
-      setSaid({ text: older.length ? `${status} 옛 기준 그림으로 확정한 동작도 함께 보냈습니다. ${older.join(', ')}` : status, failed: failed.length > 0, done })
+        : done ? `${done}개 보냄 · ${failed.length}개 보내기 실패 · ${failed.join(' · ')}` : `${failed.length}개 보내기 실패 · ${failed.join(' · ')}`
+      setSaid({ text: older.length ? `${status} · 이전 기준으로 확정한 동작 포함 · ${older.join(', ')}` : status, failed: failed.length > 0, done })
       onSent()
     } finally {
       setBusy(false)
@@ -447,7 +454,7 @@ function ExportCard({ library, views, exportStages, onSent }: { library: Library
         <dt>안 보낸 판</dt>
         <dd>{unsent.length ? `${unsent.length}개` : '없음'}</dd>
         {sets.length ? <><dt>스킬 그림 묶음</dt>
-          <dd>{unsentSets.length ? `안 보냄 ${unsentSets.length}개 · 묶음 화면에서 보냅니다` : '모두 보냄'}</dd></> : null}
+          <dd>{unsentSets.length ? `안 보냄 ${unsentSets.length}개` : '모두 보냄'} {unsentSets.length ? <button type="button" className="btn" onClick={onSets}>묶음 화면으로</button> : null}</dd></> : null}
       </dl>
       <details className="export-folder">
         <summary>내보내기 폴더 펼쳐 보기</summary>
@@ -468,7 +475,7 @@ function ExportCard({ library, views, exportStages, onSent }: { library: Library
               묶음 {set.name} · {setSentText(set.sent)}
             </li>
           ))}
-          {sent.length + unsent.length + sets.length === 0 ? <li className="dim">아직 보낸 것이 없습니다.</li> : null}
+          {sent.length + unsent.length + sets.length === 0 ? <li className="dim">보낸 에셋 없음</li> : null}
         </ul>
       </details>
       {unsent.map(({ assetId, name, roomWarning }) => roomWarning
@@ -477,8 +484,8 @@ function ExportCard({ library, views, exportStages, onSent }: { library: Library
         {unsent.length ? `안 보낸 판 ${unsent.length}개 보내기` : '안 보낸 판 없음'}
       </button>
       <p className={said?.failed ? 'hint hint-warn' : 'hint'}>
-        {busy ? '보내는 중입니다…' : said?.text ?? (unsent.length ? '확정한 기준 그림, 방향 그림, 동작을 에셋마다 묶어 보냅니다. 타일셋의 재질과 묶음의 이펙트는 타일셋과 묶음에 담겨 갑니다.'
-          : sent.length + sentSets.length === 0 ? '에셋을 확정하면 여기서 게임에 보낼 수 있습니다.' : '보낼 수 있는 확정 판을 모두 보냈습니다.')}
+        {busy ? '보내는 중…' : said?.text ?? (unsent.length ? '확정한 기준 그림·방향 그림·동작을 에셋별로 보냄 · 타일셋에 재질, 스킬 그림 묶음에 이펙트 포함'
+          : sent.length + sentSets.length === 0 ? '에셋 확정 필요' : '확정 판 모두 보냄')}
       </p>
       {!busy && said && said.done > 0 ? <SentNext root={library.root} hint={said.failed} /> : null}
     </section>

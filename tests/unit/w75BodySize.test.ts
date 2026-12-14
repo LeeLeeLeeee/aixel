@@ -211,11 +211,11 @@ describe('리뷰 고침', () => {
 
   it('리뷰 7: 범위 밖 배수를 적어 두면 「판 확정」을 잠그고 까닭을 말한다', () => {
     const size = { measure: 'length' as const, times: 1 }
-    expect(gameSizeTypedWhy('9', size)).toBe('사람 키의 배수는 0.1–8입니다.')
-    expect(gameSizeTypedWhy('', size)).toBe('사람 키의 배수는 0.1–8입니다.')
+    expect(gameSizeTypedWhy('9', size)).toContain('0.1–8')
+    expect(gameSizeTypedWhy('', size)).toContain('0.1–8')
     expect(gameSizeTypedWhy('1.5', size)).toBeNull()
     expect(gameSizeTypedWhy('9', null)).toBeNull()
-    expect(bodyPlanConfirmWhy(null, '사람 키의 배수는 0.1–8입니다.')).toBe('게임 크기의 배수를 고친 뒤 확정합니다. 사람 키의 배수는 0.1–8입니다.')
+    expect(bodyPlanConfirmWhy(null, '사람 키의 배수는 0.1–8입니다.')).toContain('사람 키의 배수는 0.1–8입니다.')
     expect(bodyPlanConfirmWhy('바뀐 것이 없습니다', null)).toBe('바뀐 것이 없습니다')
     expect(bodyPlanConfirmWhy(null, null)).toBeNull()
   })

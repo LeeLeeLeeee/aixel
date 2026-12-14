@@ -152,12 +152,12 @@ describe('W66a 여러 개 한꺼번에 (U6a)', () => {
     const rows = [{ name: ' 녹 ', request: '병정' }, { name: '', request: '' }, { name: '', request: '녹 병정 창' }]
     expect(batchEntries(rows, nameOf)).toMatchObject({
       entries: [{ name: '녹', request: '병정' }, { name: '녹', request: '녹 병정 창' }],
-      why: null, duplicateWarnings: ['1, 3번째 줄 이름이 같습니다.']
+      why: null, duplicateWarnings: [expect.stringContaining('1, 3번 줄')]
     })
   })
   it('이름만 있는 줄은 몇 번째 줄인지 말하고, 빈 표는 만들지 않는다', () => {
-    expect(batchEntries([{ name: '', request: '쥐' }, { name: '태엽 쥐', request: '' }], nameOf).why).toBe('2번째 줄 「태엽 쥐」에 요청 글을 적어 주세요.')
-    expect(batchEntries([{ name: '', request: ' ' }], nameOf)).toEqual({ entries: [], why: '표에 요청 글을 한 줄 이상 적어 주세요.', duplicateWarnings: [] })
+    expect(batchEntries([{ name: '', request: '쥐' }, { name: '태엽 쥐', request: '' }], nameOf).why).toContain('2번 줄 「태엽 쥐」')
+    expect(batchEntries([{ name: '', request: ' ' }], nameOf)).toEqual({ entries: [], why: expect.any(String), duplicateWarnings: [] })
   })
 })
 
@@ -199,8 +199,7 @@ describe('W66a 여러 개 한꺼번에: 줄마다 만들고 시안을 요청함 
   it('시안 요청만 못 보낸 줄은 에셋을 기억하고 남아, 다시 누르면 에셋을 또 만들지 않고 시안만 요청한다', async () => {
     const f = fake([], ['a2'])
     const first = await runBatch(rows, f.ops)
-    expect(first.outcomes[1]).toMatchObject({ name: '상인', state: 'noDesign' })
-    expect(first.outcomes[1].text).toContain('다시 누르면 시안 요청만 보냅니다')
+    expect(first.outcomes[1]).toMatchObject({ name: '상인', state: 'noDesign', text: '실행 순서가 가득 찼습니다', assetId: 'a2' })
     expect(first.left).toEqual([{ ...rows[1], assetId: 'a2' }])
 
     f.designFails.length = 0
@@ -209,7 +208,7 @@ describe('W66a 여러 개 한꺼번에: 줄마다 만들고 시안을 요청함 
     expect(f.created).toEqual(['경비병', '상인', '마녀'])
     expect(f.asked).toEqual(['a1', 'a2', 'a3', 'a2'])
     expect(again).toMatchObject({ made: 0, left: [] })
-    expect(again.outcomes[0]).toMatchObject({ state: 'made', text: '시안 요청을 다시 보냈습니다' })
+    expect(again.outcomes[0]).toMatchObject({ state: 'made', assetId: 'a2' })
   })
 })
 

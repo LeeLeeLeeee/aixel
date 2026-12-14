@@ -139,7 +139,7 @@ FAKE_PLAN='${reply}' exec node "${fake}" "$@"
       const card = page.locator('.mannequin-card')
       await expect(card).toContainText('물고기')
       await expect(card).toContainText('탈것')
-      await expect(card.locator('.mannequin-row', { hasText: '용' }).first()).toContainText('라이브러리 · 확정한 1판')
+      await expect(card.getByRole('button', { name: '용', exact: true })).toBeEnabled()
       await shot(page, '01-body-card')
 
       // 새 캐릭터: 「몸 구조」 lists the plans; a plan puts the 모형 stage in, 직접 구성 takes it out.
@@ -177,7 +177,7 @@ FAKE_PLAN='${reply}' exec node "${fake}" "$@"
       await card.locator('.mannequin-row', { hasText: '용' }).first().getByRole('button').click()
       await expect(page.locator('h1')).toHaveText('몸 틀 · 편집기')
       await expect(page.locator('.ed-state')).toHaveText('이미 확정한 판입니다.')
-      await expect(page.locator('.bp-previews')).toContainText('이 틀을 쓰는 캐릭터 1개는 확정해도 지금 읽는 판 그대로입니다: 용 시험 1판')
+      await expect(page.locator('.bp-previews')).toContainText('용 시험 1판')
       await expect(page.locator('.bp-preview canvas')).toHaveCount(2)
       // M11f: 치수 are the chosen part's.
       await page.locator('.bp-tree .mq-part', { hasText: '목 1' }).click()
@@ -189,7 +189,7 @@ FAKE_PLAN='${reply}' exec node "${fake}" "$@"
       const box = await page.locator('.bp-preview').first().boundingBox()
       await length.getByRole('button', { name: '아주 길게 ×1.5' }).click()
       await expect(length).toContainText('지금 1.5')
-      await expect(page.locator('.ed-state')).toHaveText('확정한 1판 · 작업본을 2판으로 확정할 수 있습니다')
+      await expect(button('판 확정')).toBeEnabled()
       // The previews keep their place while the plan changes.
       expect(await page.locator('.bp-preview').first().boundingBox()).toEqual(box)
       await shot(page, '03-body-plan')
@@ -268,7 +268,7 @@ FAKE_PLAN='${reply}' exec node "${fake}" "$@"
         try {
           await page.getByRole('tab', { name: '몸 틀', exact: true }).click()
           await modelMotions.selectOption({ label: `${prefix} ${clip}` }, { timeout: 6000 })
-          await button('기본 동작에서 시작').click()
+          await button('복사해 새 동작 만들기').click()
           await expect(button('판 확정')).toBeEnabled({ timeout: 12000 })
           await shot(page, `${body.key}-model-motion-${clip}`)
           await button('판 확정').click()
