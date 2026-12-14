@@ -253,7 +253,7 @@ async function candidatePictures(source: Rgba, candidate: Candidate, dir: string
 }
 
 export async function judgeCleanup(
-  review: CleanupReview, source: Rgba, dir: string, judge: CleanupJudge, reference?: Buffer
+  review: CleanupReview, source: Rgba, dir: string, judge: CleanupJudge, reference?: Buffer, candidates?: readonly string[]
 ): Promise<CleanupReview> {
   const { plan } = review
   await mkdir(dir, { recursive: true })
@@ -264,8 +264,10 @@ export async function judgeCleanup(
   if (reference) await writeFile(design, reference)
   const context = reference ? [full, design] : [full]
   const guide = '첫 그림은 원래 픽셀 판입니다. reference.png가 있으면 이 판이 참조한 시안입니다. 눈, 장식, 명암과 의도한 틈을 유지하고 애매하면 그대로 둡니다. 한국어 한 문장 이유를 담은 JSON만 답합니다.'
-  let outline: CleanupReview['ai']['outline'] = null
-  if (plan.outline) {
+  const scope = candidates && new Set(candidates)
+  const selected = plan.candidates.filter(({ id }) => !scope || scope.has(id))
+  let outline = scope ? review.ai.outline : null
+  if (plan.outline && (!scope || !outline && selected.some(({ options }) => options.some(({ requiresOutline }) => requiresOutline)))) {
     const { color, darkest } = plan.outline
     const mapped = join(dir, 'outline-colors.png')
     const highlights = magnifiedCopy(source, scale)
@@ -282,9 +284,9 @@ export async function judgeCleanup(
     })
     outline = outlineAnswer.parse(answerJson(raw))
   }
-  const positioned = plan.candidates.map((candidate) => ({ candidate, area: areaOf(candidate.cells) }))
+  const positioned = selected.map((candidate) => ({ candidate, area: areaOf(candidate.cells) }))
     .sort((a, b) => Math.floor(a.area.top / 24) - Math.floor(b.area.top / 24) || a.area.left - b.area.left || a.area.top - b.area.top)
-  const recommendations: CleanupReview['ai']['recommendations'] = {}
+  const recommendations: CleanupReview['ai']['recommendations'] = scope ? { ...review.ai.recommendations } : {}
   for (let start = 0; start < positioned.length; start += 12) {
     const group = positioned.slice(start, start + 12).map(({ candidate }) => candidate)
     const marker = join(dir, `marked-${start}.png`)

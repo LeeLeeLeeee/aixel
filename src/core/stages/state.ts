@@ -8,7 +8,7 @@ import { candidateAlphaRule, inputKey, isAssetInputRef, type AssetInputRef } fro
 import { composedIsland } from '../kinds/tileCompose'
 import { wordJosa } from '../../shared/korean'
 import { assetInputOutputChange, assetInputViews, tilesetMaterialUpdates, choiceRef, latestAssetInput, pinnedAssetInputs, readAssetInputs, readAssetOutput } from './assetInputs'
-import type { DesignCandidate, StageCheck, StageTarget, StageView, UpstreamChange, UpstreamChoice } from '../../shared/stages'
+import type { DesignCandidate, StageCheck, StageGraph, StageTarget, StageView, UpstreamChange, UpstreamChoice } from '../../shared/stages'
 import { outlineRule, saveAssetMeta, supportsOutline, type AssetHandle } from '../asset'
 import { assetFinishView, finishPreviewFor } from './finishStep'
 import { parseFinishSettings } from '../../shared/finish'
@@ -24,8 +24,9 @@ import { blankImage, decodePng, encodePng, pixelAt } from '../png'
 import { documentHash, StageStore, type DraftFile, type DraftOrigin, type InputRef, type VersionFile } from '../stage'
 import { bundleExportedAs } from '../sendToGame'
 import { directionsLink } from '../exportBundle'
-import { withStageLock } from '../stageLock'
-import { CLEAN, DESIGN, JOINTS, PARTS, PIXEL, TOUCH, directionChoices, directionsModelWhy, isDirectionParts, mannequinProblem, partRigProblem, directionDefaults, readCharacterSpec, stageAsset, stageContext, type StageContext } from './character'
+import { withTaskGraphLock } from './taskCommit'
+import { pixelTaskBase } from './taskCleanup'
+import { CLEAN, DESIGN, JOINTS, PARTS, PIXEL, TOUCH, directionChoices, directionsModelWhy, isDirectionParts, mannequinProblem, partRigProblem, directionDefaults, readCharacterSpec, stageAsset, stageContext, stageContextOf, type StageContext } from './character'
 import { directionInputChange } from './directionParts'
 import { EFFECT_FRAMES_STAGE, ITEM_FINISH_STAGE, ITEM_POSES_STAGE, KIND_DRAFT_FROM_INPUT, KIND_JUDGED_STAGES, PROP_FINISH_STAGE, PROP_LAYERS_STAGE, type KindFinish, type PropSettings } from '../../shared/kinds'
 import { framePng } from '../kinds/run'
@@ -51,7 +52,7 @@ import { holdWhy, readHold, refuseHeld } from '../migrationHold'
 import { readCharacterElevation, saveCharacterElevation } from '../library'
 import { checkSettingsView, checkTrial, offRowsFor, offRowsOf, readCheckSettings, readLibraryCheckDefaults, writeCheckSettings } from '../checkSettings'
 import { checkIsOff, checkKeyOf, type CheckOffRow, type CheckSettingsView } from '../../shared/checkSettings'
-import { confirmWhy, stageState, type DraftFacts } from './stageStatus'
+import { confirmWhy, stageState, stageVersionMatch, type DraftFacts } from './stageStatus'
 
 export const isTileKindStage = (id: string): id is (typeof TILE_KIND_STAGE_IDS)[number] =>
   TILE_KIND_STAGE_IDS.some((stageId) => stageId === id)
@@ -83,7 +84,7 @@ export function store(ctx: StageContext): StageStore<PixelDocument> {
 }
 
 export function graphLock<T>(asset: AssetHandle, work: () => Promise<T>): Promise<T> {
-  return withStageLock(join(asset.dir, '.stage-graph-lock'), work)
+  return withTaskGraphLock(asset.dir, work)
 }
 
 export function versionRef(asset: AssetHandle, version: PixelVersion): InputRef {
@@ -375,6 +376,25 @@ export async function pickCandidate(target: StageTarget, candidateId: string): P
   return viewStage(ctx)
 }
 
+export async function unpickCandidate(target: StageTarget, candidateId: string): Promise<StageView> {
+  const ctx = await stageContext(target)
+  if (ctx.asset.meta.kind !== 'character' || ctx.id !== DESIGN) throw new Error('캐릭터 디자인에서 시안 선택을 취소할 수 있습니다.')
+  await graphLock(ctx.asset, async () => {
+    const draft = await readDraft(ctx)
+    if (!draft || draft.origin?.pending || draft.origin?.candidateId !== candidateId) throw new Error('선택한 시안이 바뀌었습니다.')
+    const latest = await store(ctx).latestVersion()
+    if (latest?.candidateId === candidateId) throw new Error('이미 확정한 시안입니다.')
+    if (!latest) return store(ctx).archiveDraft(draft)
+    await store(ctx).replaceDraft(latest.document, 'human', {
+      inputs: latest.inputs, startedFrom: versionRef(ctx.asset, latest),
+      ...(latest.candidateId && { candidateId: latest.candidateId }),
+      ...(latest.runId && { runId: latest.runId }),
+      candidatesSeen: (await readCandidates(ctx.asset)).at(-1)?.number ?? 0
+    }, draft)
+  })
+  return viewStage(ctx)
+}
+
 export async function inputDraft(ctx: StageContext, inputs: InputRef[]): Promise<PixelDocument> {
   const input = inputs[0]
   if (!input && ctx.id === PROP_LAYERS_STAGE) {
@@ -496,8 +516,8 @@ async function readStageArtifacts(stage: StageStore<PixelDocument>, hash: string
   return saved
 }
 
-async function stageArtifacts(ctx: StageContext, doc: PixelDocument, inputs: InputRef[]): Promise<StageArtifacts> {
-  const artifacts = await stageChecks(ctx, doc, inputs)
+async function stageArtifacts(ctx: StageContext, doc: PixelDocument, inputs: InputRef[], base?: PixelDocument): Promise<StageArtifacts> {
+  const artifacts = await stageChecks(ctx, doc, inputs, base)
   const checks = await Promise.all(artifacts.checks.map(async (check) => {
     if (!check.picture) return check
     const bytes = await ctx.asset.blobs.get({ hash: check.picture, ext: 'png' }).catch(() => null)
@@ -511,9 +531,9 @@ async function stageArtifacts(ctx: StageContext, doc: PixelDocument, inputs: Inp
  * documents here (관절 검사 필요, 04·07 기준 그림과 다른 칸, 부스러기 다시 검사, 팔레트, …). It runs no Python or AI and
  * writes nothing, so the 할 일 list reads the very same checks.
  */
-export async function stageChecks(ctx: StageContext, doc: PixelDocument, inputs: InputRef[]): Promise<StageArtifacts> {
+export async function stageChecks(ctx: StageContext, doc: PixelDocument, inputs: InputRef[], base?: PixelDocument): Promise<StageArtifacts> {
   if (ctx.id === DESIGN) return { checks: [], proposals: [] }
-  return withoutChecksOff(ctx, await allStageChecks(ctx, doc, inputs), await readCheckSettings(ctx.asset))
+  return withoutChecksOff(ctx, await allStageChecks(ctx, doc, inputs, base), await readCheckSettings(ctx.asset))
 }
 
 /**
@@ -537,9 +557,9 @@ function withoutChecksOff(ctx: StageContext, artifacts: StageArtifacts, off: rea
   return { ...artifacts, checks, proposals: artifacts.proposals.filter(({ id }) => !dropped.has(id)), offRows }
 }
 
-async function allStageChecks(ctx: StageContext, doc: PixelDocument, inputs: InputRef[]): Promise<StageArtifacts> {
+async function allStageChecks(ctx: StageContext, doc: PixelDocument, inputs: InputRef[], base?: PixelDocument): Promise<StageArtifacts> {
   if (ctx.id === MANNEQUIN_STAGE) return { checks: await modelChecks(ctx, doc), proposals: [] }
-  const { found, own } = await savedChecks(ctx, doc, inputs)
+  const { found, own } = await savedChecks(ctx, doc, inputs, base)
   const rule = stageCheckRule(ctx.id)
   const saved = rule.redo ? { ...found, checks: found.checks.filter(({ id }) => id !== rule.redo) } : found
   const strayOff = checkIsOff(ctx.id, { id: 'stray', level: 'notice' }, await readCheckSettings(ctx.asset), checkTrial())
@@ -560,9 +580,17 @@ async function allStageChecks(ctx: StageContext, doc: PixelDocument, inputs: Inp
  * The script results saved for this very draft (`own`). Without them 04 uses the 03 results until 다시 검사 has judged
  * this draft: the proposals that still fit, and on an edited draft the 03 rows judged again where they block.
  */
-async function savedChecks(ctx: StageContext, doc: PixelDocument, inputs: InputRef[]): Promise<{ found: StageArtifacts; own: boolean }> {
+async function savedChecks(ctx: StageContext, doc: PixelDocument, inputs: InputRef[], base?: PixelDocument): Promise<{ found: StageArtifacts; own: boolean }> {
   const hash = documentHash(doc)
   const artifacts = await readStageArtifacts(store(ctx), hash)
+  if (base) {
+    const fresh = blockingChecks(await body(ctx.asset, doc), base)
+    const ids = new Set(fresh.map(({ id }) => id))
+    return {
+      found: { ...artifacts, checks: [...fresh, ...artifacts?.checks.filter(({ id }) => !ids.has(id)) ?? []], proposals: artifacts?.proposals ?? [] },
+      own: !!artifacts
+    }
+  }
   if (artifacts) return { found: artifacts, own: true }
   const input = inputs.find(({ stageId }) => stageId === CLEAN)
   const original = ctx.id === TOUCH && input ? await readStageArtifacts(store({ ...ctx, id: CLEAN }), input.hash) : null
@@ -681,8 +709,8 @@ async function startPreview(ctx: StageContext, draft: DraftFile<PixelDocument>):
   return url
 }
 
-export async function viewStage(ctx: StageContext): Promise<StageView> {
-  const view = await viewUnheld(ctx)
+export async function viewStage(ctx: StageContext, reading = false): Promise<StageView> {
+  const view = await viewUnheld(ctx, reading)
   if (ctx.id === DESIGN && ctx.asset.meta.kind === 'tileset') view.tilesetUpdates = await tilesetMaterialUpdates(ctx.asset)
   if (ctx.id === TOUCH && ctx.asset.meta.kind === 'prop') {
     view.propCanvas = propCanvasView(await readKindRequest(ctx.asset), await store(ctx).latestVersion(), view.draft?.documentHash ?? null)
@@ -692,7 +720,13 @@ export async function viewStage(ctx: StageContext): Promise<StageView> {
   return heldWhy ? { ...view, heldWhy, confirmWhy: heldWhy, redoWhy: heldWhy } : view
 }
 
-async function viewUnheld(ctx: StageContext): Promise<StageView> {
+async function viewUnheld(ctx: StageContext, reading: boolean): Promise<StageView> {
+  let lostInput: string | undefined
+  const readInput = <T>(work: Promise<T>, fallback: T): Promise<T> => reading ? work.catch(() => {
+    lostInput = '이 그림에 연결된 앞 판을 읽을 수 없습니다.'
+    return fallback
+  }) : work
+  const pinnedDocument = async (ref: InputRef) => readInput(readPinned(ctx.asset, ref).then(({ document }) => document), null)
   const stage = store(ctx)
   const versions = await Promise.all((await stage.listVersions()).map((n) => stage.readVersion(n)))
   const latest = versions.at(-1)
@@ -712,25 +746,21 @@ async function viewUnheld(ctx: StageContext): Promise<StageView> {
   const restart = await selectedRestartInput(ctx, origin, newest)
   const inputOrigin = origin ?? { inputs: latest?.inputs ?? (ctx.id === DESIGN ? await initialDesignInputs(ctx) : []) }
   const decisions = ctx.id === DESIGN ? (await designChoices(ctx)).map(({ latest }) => latest) : []
-  const upstream = await upstreamChanges(ctx, {
+  const upstream = await readInput(upstreamChanges(ctx, {
     ...inputOrigin, kept: [...(origin?.kept ?? []), ...decisions, ...(restart ? [restart] : [])]
-  })
-  const pinned = ctx.id === DESIGN ? inputOrigin.inputs : await pinnedAssetInputs(ctx.asset, inputOrigin)
+  }), [])
+  const pinned = ctx.id === DESIGN ? inputOrigin.inputs : await readInput(pinnedAssetInputs(ctx.asset, inputOrigin), [])
   const assetInputs = await assetInputViews(ctx.asset, pinned)
   const inputProblem = assetInputs.find(({ problem, used }) => problem && (ctx.id === DESIGN || used))?.problem
   const subject = ready?.document ?? latest?.document
-  const artifacts = subject ? await stageArtifacts(ctx, subject, origin?.inputs ?? latest?.inputs ?? []) : { checks: [], proposals: [] }
+  const emptyArtifacts: StageArtifacts = { checks: [], proposals: [] }
+  const activeTaskBase = ready && ctx.id === TOUCH ? await readInput(pixelTaskBase(ctx, ready), null) : null
+  const artifacts = subject ? await readInput(stageArtifacts(ctx, subject, origin?.inputs ?? latest?.inputs ?? [], activeTaskBase ?? undefined), emptyArtifacts) : emptyArtifacts
   if (picked) artifacts.checks.push({
     id: 'design-png', label: '시안 PNG', level: 'block', ok: true, text: '시안 그림을 읽었습니다.',
     amount: `${picked.width}×${picked.height}`, cells: [], cellCount: 0, frameId: null, candidateId: picked.id, proposalId: null
   })
-  const sameOrigin = !!latest && hashJson(latest.inputs) === hashJson(origin?.inputs ?? latest.inputs) &&
-    latest.candidateId === origin?.candidateId && latest.runId === origin?.runId
-  const matchesLatest = !!ready && latest?.documentHash === hash
-  // W60n (리뷰 1): the same picture made from a new 앞 판 is a new 판 (it records that input), not a repeat run.
-  const duplicateScript = matchesLatest && (ctx.id === PIXEL || ctx.id === CLEAN) &&
-    !!origin?.runId && origin.runId !== latest?.runId && hashJson(origin.inputs) === hashJson(latest?.inputs ?? [])
-  const sameDocument = matchesLatest && (sameOrigin || duplicateScript)
+  const { sameOrigin, matchesLatest, duplicateScript, sameDocument } = stageVersionMatch(ctx.id, latest ?? null, ready ? hash ?? undefined : undefined, origin)
   const facts: DraftFacts = {
     upstreamChanged: upstream.length > 0, restart: !!restart, ready: !!ready, draft: !!draft, confirmed: !!latest,
     candidates: candidates?.length ?? 0, newCandidate, sameDocument
@@ -764,12 +794,14 @@ async function viewUnheld(ctx: StageContext): Promise<StageView> {
   let changed = 0
   if (ready && ctx.id !== DESIGN) {
     const image = await body(ctx.asset, ready.document)
-    const start = startedFrom && startedFrom.stageId !== DESIGN
-      ? await body(ctx.asset, (await readPinned(ctx.asset, startedFrom)).document) : blankImage(image.width, image.height)
-    changed = changedCells(start, image).length
+    const base = activeTaskBase ?? (startedFrom && startedFrom.stageId !== DESIGN ? await pinnedDocument(startedFrom) : null)
+    const start = base ? await body(ctx.asset, base) : blankImage(image.width, image.height)
+    changed = lostInput && !base ? 0 : changedCells(start, image).length
   }
   const missingInput = ctx.def.inputs.length > newest.filter((input) => !isAssetInputRef(input)).length
   const setupRef = (ready ? origin?.inputs : latest?.inputs)?.find((input) => !isAssetInputRef(input) && ctx.def.inputs.includes(input.stageId))
+  const taskConfirmWhy = activeTaskBase && (!setupRef || documentHash(activeTaskBase) !== setupRef.hash)
+    ? '픽셀 손질 일에서 함께 확정해 주세요.' : null
   // 흠 12: an effect's 04 and 05 show every cut on one sheet.
   const sheet = FRAME_SHEET_STAGES.includes(ctx.id)
   // 2판 2-1: 06 부위 shows its part colours on the picture. W66 리뷰 10: 05 관절 sends its joints (`rig`) for the
@@ -783,7 +815,7 @@ async function viewUnheld(ctx: StageContext): Promise<StageView> {
   } : undefined
   if (partEdits && subject) {
     if (ready) {
-      const base = startedFrom?.stageId === PARTS ? (await readPinned(ctx.asset, startedFrom)).document : await draftStart(stage, ready)
+      const base = startedFrom?.stageId === PARTS ? await pinnedDocument(startedFrom) : await draftStart(stage, ready)
       if (base) partEdits.draft = await countPartEdits(base, ready.document, method)
     }
     await Promise.all(versions.slice(-3).map(async (version) => {
@@ -799,7 +831,7 @@ async function viewUnheld(ctx: StageContext): Promise<StageView> {
     return shown ? pngUrl(encodePng(shown.image)) : preview(ctx.asset, doc)
   }
   const directionPics = ctx.id === DIRECTIONS_STAGE && subject
-    ? await directionPictures(ctx.asset, subject, setupRef ? (await readPinned(ctx.asset, setupRef)).document : null) : null
+    ? await directionPictures(ctx.asset, subject, setupRef ? await pinnedDocument(setupRef) : null) : null
   const fit = ctx.id === MANNEQUIN_STAGE && subject ? mannequinLayer(subject)?.layer.mannequin : null
   const modelEditId = fit ? ready?.history.done.at(-1) : null
   const model = fit && subject ? {
@@ -820,7 +852,7 @@ async function viewUnheld(ctx: StageContext): Promise<StageView> {
         preview: await picture(version.document), ...jointRig(version.document),
         ...(version.document.finish?.kind === 'prop' ? { propFinish: version.document.finish } : {}),
         directionPictures: ctx.id === DIRECTIONS_STAGE
-          ? await directionPictures(ctx.asset, version.document, version.inputs[0] ? (await readPinned(ctx.asset, version.inputs[0])).document : null) : null
+          ? await directionPictures(ctx.asset, version.document, version.inputs[0] ? await pinnedDocument(version.inputs[0]) : null) : null
       }
     })),
     // M13e 리뷰 중간 1: the same document on other pinned inputs (06 cut again from a new 05) is a new version to
@@ -849,11 +881,11 @@ async function viewUnheld(ctx: StageContext): Promise<StageView> {
     proposals: artifacts.proposals, activeRunId: null,
     confirmReason,
     sendWhy: ctx.id === PARTS && latest && ctx.asset.meta.directionSet ? (await directionsLink(ctx.asset, latest)).stale : null,
-    confirmWhy: confirmWhy({
+    confirmWhy: lostInput ?? taskConfirmWhy ?? confirmWhy({
       ...facts, design: ctx.id === DESIGN, duplicateScript, blocked, confirmReason: !!confirmReason,
       rigBodyWhy: artifacts.checks.find(({ id, ok }) => id === 'rigBody' && !ok)?.text ?? null
     }),
-    redoWhy: inputProblem ?? await directionsModelWhy(ctx) ?? (upstream.length ? '바뀐 앞 판을 어떻게 쓸지 골라 주세요.' :
+    redoWhy: lostInput ?? inputProblem ?? await directionsModelWhy(ctx) ?? (upstream.length ? '바뀐 앞 판을 어떻게 쓸지 골라 주세요.' :
       missingInput && !ready ? '앞 단계를 먼저 확정해 주세요.' : null),
     kindPanel: await kindPanelView(ctx.asset, ctx.def, 'kind' in artifacts ? artifacts.kind : undefined, await needsFirstRun(ctx, versions.length, ready?.document ?? null),
       (draft ?? latest)?.document.finish ?? null, {
@@ -907,7 +939,15 @@ export async function openStage(target: StageTarget): Promise<StageView> {
   const ctx = await stageContext(target)
   await ensureDesign(ctx)
   await ensureTouch(ctx)
+  if (ctx.asset.meta.kind === 'character') return graphLock(ctx.asset, async () => viewStage(await stageContext(target)))
   return viewStage(ctx)
+}
+
+export async function openStageReadOnly(target: StageTarget): Promise<StageView> {
+  const owned = await ownMethodStage(target)
+  if (owned) return viewMethodStage(owned.asset, owned.def)
+  const ctx = await stageContext(target)
+  return graphLock(ctx.asset, async () => viewStage(await stageContext(target), true))
 }
 
 export async function setOutline(target: Pick<StageTarget, 'root' | 'assetId'>, required: boolean): Promise<void> {
@@ -935,10 +975,28 @@ export async function setAssetFinish(target: Pick<StageTarget, 'root' | 'assetId
   })
 }
 
-export async function listStages(target: Pick<StageTarget, 'root' | 'assetId'>) {
+export async function listStagesReadOnly(target: Pick<StageTarget, 'root' | 'assetId'>) {
   const asset = await stageAsset(target)
   const graph = await stageGraph(asset)
-  const stages = await Promise.all(graph.stages.map(({ id }) => openStage({ ...target, stageId: id })))
+  if (graph.kind !== 'character' || graph.method !== 'pixel') return listStages(target)
+  return graphLock(asset, async () => {
+    const current = await stageAsset(target)
+    return listStagesFromAsset(target, current, await stageGraph(current), true)
+  })
+}
+
+export async function listStages(target: Pick<StageTarget, 'root' | 'assetId'>) {
+  const asset = await stageAsset(target)
+  return listStagesFromAsset(target, asset, await stageGraph(asset), false)
+}
+
+/** Read-only callers hold the graph lock. */
+export async function listStagesFromAsset(target: Pick<StageTarget, 'root' | 'assetId'>, asset: AssetHandle, graph: StageGraph, readOnly: boolean) {
+  const stages = await Promise.all(graph.stages.map((def) => {
+    const context = readOnly && stageContextOf(asset, def)
+    if (context) return viewStage(context, true)
+    return readOnly ? viewMethodStage(asset, def) : openStage({ ...target, stageId: def.id })
+  }))
   if (!graph.stages.length || asset.meta.method !== 'pixel') return { graph, stages }
   const { sets, blocked } = directionChoices(asset.meta, await directionDefaults(asset))
   const partsBody = asset.meta.partRig && graph.stages.some(({ id }) => id === PARTS) ? await partsBodyStatus(asset) : undefined
@@ -979,40 +1037,43 @@ export async function confirmStage(target: StageTarget, seenHash: string, note?:
     })
   }
   const ctx = await stageContext(target)
-  await graphLock(ctx.asset, async () => {
-    const draft = await readDraft(ctx)
-    if (!draft || draft.origin?.pending || documentHash(draft.document) !== seenHash) {
-      throw new Error('확정하려던 사이 작업본이 바뀌었습니다. 바뀐 작업본을 보고 다시 확정해 주세요.')
-    }
-    const view = await viewStage(ctx)
-    if (view.confirmWhy) throw new Error(view.confirmWhy)
-    const checked = confirmNote(view, note)
-    // M19: the keys the view above actually left out (judged under the graph lock).
-    const off = (view.checksOff ?? []).map(({ key }) => key)
-    await store(ctx).commitVersion('human', undefined, seenHash, (current) => {
-      if (hashJson(current) !== hashJson(draft)) throw new Error('작업본의 시작 판이나 편집 기록이 바뀌었습니다.')
-    }, view.design?.candidates.at(-1)?.number, checked, undefined, off)
-    // M10f: each drawn direction of a character with a 모형 gets its 08 부위 stage (kept once made: its versions stay).
-    if (ctx.id === DIRECTIONS_STAGE && ctx.asset.meta.mannequin && ctx.asset.meta.partRig && draft.document.directions) {
-      const drawn = Object.keys(draft.document.directions.drawn) as Direction[]
-      ctx.asset.meta.directionParts = [...new Set([...(ctx.asset.meta.directionParts ?? []), ...drawn])]
-      await saveAssetMeta(ctx.asset)
-    }
-    // M10f: the height angle of a confirmed 모형 that draws directions becomes the game's default for the next one.
-    const gameId = ctx.asset.meta.profile?.gameId
-    const model = ctx.id === MANNEQUIN_STAGE && ctx.asset.meta.directionSet && gameId ? mannequinLayer(draft.document) : null
-    if (model && gameId) await saveCharacterElevation(ctx.asset.lib, gameId, model.layer.mannequin.view.elevation)
-    // M11f: a custom character names the plan of its confirmed 모형 (「새 판 받기」 and the character's own copy move the
-    // draft only, so undoing them before confirming leaves the character where it was). M12d (리뷰 중간 1): so does a
-    // 두발 or 네발 whose 모형 is on a plan of its own (「확정하고 캐릭터에 쓰기」 moves the draft only too).
-    const ownFit = ctx.id === MANNEQUIN_STAGE ? mannequinLayer(draft.document)?.layer.mannequin : null
-    const confirmed = ownFit && (ctx.asset.meta.bodyPlan || !isBuiltInBodyPlan(ownFit.template)) ? ownFit : null
-    if (confirmed && (confirmed.template !== ctx.asset.meta.bodyPlan?.id || confirmed.templateVersion !== ctx.asset.meta.bodyPlan.version)) {
-      ctx.asset.meta.bodyPlan = { id: confirmed.template, version: confirmed.templateVersion }
-      await saveAssetMeta(ctx.asset)
-    }
-  })
+  await graphLock(ctx.asset, () => confirmPixelStageInLock(ctx, seenHash, note))
   return viewStage(ctx)
+}
+
+/** The caller holds the asset graph lock. */
+export async function confirmPixelStageInLock(ctx: StageContext, seenHash: string, note?: ConfirmNote | null) {
+  const draft = await readDraft(ctx)
+  if (!draft || draft.origin?.pending || documentHash(draft.document) !== seenHash) {
+    throw new Error('확정하려던 사이 작업본이 바뀌었습니다. 바뀐 작업본을 보고 다시 확정해 주세요.')
+  }
+  const view = await viewStage(ctx)
+  if (view.confirmWhy) throw new Error(view.confirmWhy)
+  const checked = confirmNote(view, note)
+  // M19: the keys the view above actually left out (judged under the graph lock).
+  const off = (view.checksOff ?? []).map(({ key }) => key)
+  await store(ctx).commitVersion('human', undefined, seenHash, (current) => {
+    if (hashJson(current) !== hashJson(draft)) throw new Error('작업본의 시작 판이나 편집 기록이 바뀌었습니다.')
+  }, view.design?.candidates.at(-1)?.number, checked, undefined, off)
+  // M10f: each drawn direction of a character with a 모형 gets its 08 부위 stage (kept once made: its versions stay).
+  if (ctx.id === DIRECTIONS_STAGE && ctx.asset.meta.mannequin && ctx.asset.meta.partRig && draft.document.directions) {
+    const drawn = Object.keys(draft.document.directions.drawn) as Direction[]
+    ctx.asset.meta.directionParts = [...new Set([...(ctx.asset.meta.directionParts ?? []), ...drawn])]
+    await saveAssetMeta(ctx.asset)
+  }
+  // M10f: the height angle of a confirmed 모형 that draws directions becomes the game's default for the next one.
+  const gameId = ctx.asset.meta.profile?.gameId
+  const model = ctx.id === MANNEQUIN_STAGE && ctx.asset.meta.directionSet && gameId ? mannequinLayer(draft.document) : null
+  if (model && gameId) await saveCharacterElevation(ctx.asset.lib, gameId, model.layer.mannequin.view.elevation)
+  // M11f: a custom character names the plan of its confirmed 모형 (「새 판 받기」 and the character's own copy move the
+  // draft only, so undoing them before confirming leaves the character where it was). M12d (리뷰 중간 1): so does a
+  // 두발 or 네발 whose 모형 is on a plan of its own (「확정하고 캐릭터에 쓰기」 moves the draft only too).
+  const ownFit = ctx.id === MANNEQUIN_STAGE ? mannequinLayer(draft.document)?.layer.mannequin : null
+  const confirmed = ownFit && (ctx.asset.meta.bodyPlan || !isBuiltInBodyPlan(ownFit.template)) ? ownFit : null
+  if (confirmed && (confirmed.template !== ctx.asset.meta.bodyPlan?.id || confirmed.templateVersion !== ctx.asset.meta.bodyPlan.version)) {
+    ctx.asset.meta.bodyPlan = { id: confirmed.template, version: confirmed.templateVersion }
+    await saveAssetMeta(ctx.asset)
+  }
 }
 
 export async function withOldTouch(ctx: StageContext, document: PixelDocument, old?: PixelDocument): Promise<PixelDocument> {

@@ -1,0 +1,144 @@
+/* W74 캐릭터의 세 가지 일. Fixed slots: choosing a task or a run changing state never moves the buttons. */
+.task-strip {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 10px 24px 12px;
+  border-bottom: 1px solid #262626;
+}
+.task-strip-lead {
+  width: 100%;
+  font-size: 12px;
+}
+.task-strip-arrow {
+  align-self: center;
+  color: #8f8f8f;
+}
+.task-strip-gap {
+  flex: 1 1 16px;
+}
+.task-strip-after {
+  align-self: center;
+}
+.task-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: 1 1 180px;
+  max-width: 250px;
+  min-width: 0;
+  height: 58px;
+  box-sizing: border-box;
+  padding: 8px 14px;
+  border: 1px solid #262626;
+  border-radius: 8px;
+  background: transparent;
+  color: #fff;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.task-card:hover:not(:disabled) {
+  background: #171717;
+}
+.task-card[aria-current='page'] {
+  background: #262626;
+}
+.task-card:disabled {
+  color: #8f8f8f;
+  cursor: default;
+}
+.task-card-name {
+  font-weight: 700;
+  font-size: 14px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.task-card-sub {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 20px;
+  overflow: hidden;
+  color: #a3a3a3;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.task-card:disabled .task-card-sub {
+  color: #8f8f8f;
+}
+.task-card-sub > span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.task-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  gap: 24px;
+  padding: 16px 24px 24px;
+  overflow: auto;
+  align-items: flex-start;
+}
+.task-main {
+  flex: 999 1 640px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.task-side {
+  flex: 1 1 440px;
+  max-width: 480px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.task-head {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.task-head h1 {
+  margin: 0;
+  font-size: 20px;
+}
+/* Buttons on the task screens are 36px tall, segmented groups included. */
+.task-screen .btn {
+  height: 36px;
+  box-sizing: border-box;
+  padding-top: 0;
+  padding-bottom: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+.task-message {
+  min-height: 18px;
+  margin: 0;
+  color: #d4d4d4;
+  font-size: 12px;
+}
+.task-stages {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.task-stages > .btn {
+  justify-content: flex-start;
+}
+@media (max-width: 1000px) {
+  .task-body {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .task-side {
+    max-width: none;
+    order: -1;
+  }
+}

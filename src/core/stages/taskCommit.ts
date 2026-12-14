@@ -1,0 +1,164 @@
+import { rename, rm } from 'node:fs/promises'
+import { join } from 'node:path'
+import type { AssetHandle } from '../asset'
+import { exists, readJson, writeJsonAtomic } from '../fsx'
+import { hashJson } from '../hash'
+import { asRecord } from '../json'
+import { refuseHeld } from '../migrationHold'
+import { documentHash, StageStore, type DraftFile, type InputRef } from '../stage'
+import { withAssetStageLocks, withStageLock, withStageLocks } from '../stageLock'
+import type { ConfirmNote } from '../../shared/assetInputs'
+import { stageVersionMatch } from './stageStatus'
+
+export interface TaskStageDraft {
+  stageId: string
+  draft: DraftFile<unknown>
+  inputs: (prior: readonly InputRef[]) => InputRef[]
+  note?: ConfirmNote
+  checksOff?: readonly string[]
+}
+
+interface CommitFile { path: string; hash: string }
+interface Journal { schemaVersion: 1; files: CommitFile[]; end: string }
+interface CommitHooks {
+  checkpoint?: (point: 'prepared' | 'verified' | 'journal' | 'published', file?: string) => Promise<void>
+  align?: (refs: readonly InputRef[]) => Promise<void>
+}
+
+const journalPath = (dir: string) => join(dir, '.pending-commit.json')
+const stageIdPattern = /^[a-z0-9][a-z0-9_-]*$/
+const versionPath = (stage: string, version: number) => `stages/${stage}/versions/v${version}.json`
+const tempPath = (dir: string, file: CommitFile) => join(dir, file.path.replace(/\/v(\d+)\.json$/, '/.tmp-v$1.json'))
+
+async function readJournal(dir: string): Promise<Journal> {
+  const raw = asRecord(await readJson(journalPath(dir)), '확정 복구 기록')
+  if (raw.schemaVersion !== 1 || !Array.isArray(raw.files) || typeof raw.end !== 'string') throw new Error('확정 복구 기록을 읽을 수 없습니다.')
+  const files: CommitFile[] = raw.files.map((value: unknown) => {
+    const { path, hash } = asRecord(value, '확정 복구 파일')
+    if (typeof path !== 'string' || !/^stages\/[a-z0-9][a-z0-9_-]*\/versions\/v[1-9]\d*\.json$/.test(path) ||
+        typeof hash !== 'string' || !/^[a-f0-9]{64}$/.test(hash)) throw new Error('확정 복구 파일을 읽을 수 없습니다.')
+    return { path, hash }
+  })
+  if (new Set(files.map(({ path }) => path)).size !== files.length || files.at(-1)?.path !== raw.end) {
+    throw new Error('확정 복구 기록의 파일 순서를 확인해 주세요.')
+  }
+  return { schemaVersion: 1, files, end: raw.end }
+}
+
+async function fileMatches(path: string, hash: string): Promise<boolean> {
+  try {
+    return hashJson(await readJson(path)) === hash
+  } catch {
+    return false
+  }
+}
+
+async function recoverInLock(dir: string, published?: ReadonlySet<string>): Promise<void> {
+  if (!(await exists(journalPath(dir)))) return
+  const journal = await readJournal(dir)
+  const completed = await exists(join(dir, journal.end))
+  const conflicts: string[] = []
+  for (const file of [...journal.files].reverse()) {
+    const final = join(dir, file.path)
+    if (await exists(final)) {
+      if ((published && !published.has(file.path)) || !(await fileMatches(final, file.hash))) conflicts.push(file.path)
+      else if (!completed) await rm(final)
+    } else if (completed) {
+      conflicts.push(file.path)
+    }
+    await rm(tempPath(dir, file), { force: true })
+  }
+  if (conflicts.length) throw new Error(`확정 복구 중 파일이 충돌했습니다. ${conflicts.join(', ')}`)
+  await rm(journalPath(dir))
+}
+
+export function withTaskGraphLock<T>(dir: string, work: () => Promise<T>): Promise<T> {
+  return withStageLock(join(dir, '.stage-graph-lock'), async () => {
+    if (await exists(journalPath(dir))) await withStageLocks(dir, () => recoverInLock(dir))
+    return work()
+  })
+}
+
+export function recoverTaskCommit(asset: AssetHandle): Promise<void> {
+  return withTaskGraphLock(asset.dir, async () => {})
+}
+
+async function planVersions(asset: AssetHandle, entries: readonly TaskStageDraft[]) {
+  const refs: InputRef[] = []
+  const files = []
+  const seen = new Set<string>()
+  for (const entry of entries) {
+    if (!stageIdPattern.test(entry.stageId) || seen.has(entry.stageId)) throw new Error('확정할 단계 구성이 올바르지 않습니다.')
+    seen.add(entry.stageId)
+    if (entry.draft.origin?.pending) throw new Error('실행 결과를 받아들인 뒤 확정해 주세요.')
+    const inputs = entry.inputs(refs)
+    for (const input of inputs) {
+      if (!stageIdPattern.test(input.stageId) || input.assetId !== asset.meta.assetId ||
+          !Number.isSafeInteger(input.version) || input.version < 1) throw new Error('확정 입력을 확인해 주세요.')
+      const staged = refs.find((ref) => ref.stageId === input.stageId && ref.version === input.version)
+      const actual = staged?.hash ?? (await new StageStore(asset, input.stageId).readVersion(input.version)).documentHash
+      if (input.hash !== actual) throw new Error('확정 입력의 그림이 바뀌었습니다. 다시 읽어 주세요.')
+    }
+    const stage = new StageStore(asset, entry.stageId)
+    const latest = await stage.latestVersion()
+    const origin = { ...entry.draft.origin, inputs, startedFrom: entry.draft.origin?.startedFrom ?? inputs[0] ?? null }
+    const draft = { ...entry.draft, origin }
+    const reuse = latest && stageVersionMatch(entry.stageId, latest, documentHash(draft.document), origin).sameDocument
+    const version = reuse ? latest : await stage.prepareVersion(draft, { inputs, confirmNote: entry.note, checksOff: entry.checksOff })
+    const ref = { assetId: asset.meta.assetId, stageId: entry.stageId, version: version.version, hash: version.documentHash }
+    refs.push(ref)
+    if (!reuse) files.push({ path: versionPath(entry.stageId, version.version), hash: hashJson(version), version })
+  }
+  const end = files.at(-1)
+  if (!end) throw new Error('이미 확정한 판입니다.')
+  if (end.version.stageId !== entries.at(-1)?.stageId) throw new Error('끝 판이 새 입력을 쓰는지 확인해 주세요.')
+  return { refs, files, end }
+}
+
+export function commitTaskVersions(asset: AssetHandle, build: () => Promise<readonly TaskStageDraft[]>, hooks: CommitHooks = {}) {
+  const { dir } = asset
+  return withAssetStageLocks(dir, async () => {
+    await recoverInLock(dir)
+    await refuseHeld(dir, 'edit')
+    const { refs, files, end } = await planVersions(asset, await build())
+    const journal: Journal = { schemaVersion: 1, files: files.map(({ path, hash }) => ({ path, hash })), end: end.path }
+    const attempted: CommitFile[] = []
+    const published = new Set<string>()
+    let journalWritten = false
+    let publishedEnd = false
+    try {
+      for (const file of files) {
+        if (await exists(join(dir, file.path))) throw new Error(`같은 번호의 판이 이미 있습니다. ${file.path}`)
+        attempted.push(file)
+        await writeJsonAtomic(tempPath(dir, file), file.version)
+      }
+      await hooks.checkpoint?.('prepared')
+      for (const file of files) {
+        if (!(await fileMatches(tempPath(dir, file), file.hash))) throw new Error(`임시 판을 검증하지 못했습니다. ${file.path}`)
+      }
+      await hooks.checkpoint?.('verified')
+      await writeJsonAtomic(journalPath(dir), journal)
+      journalWritten = true
+      await hooks.checkpoint?.('journal')
+      for (const file of files) {
+        const final = join(dir, file.path)
+        if (await exists(final)) throw new Error(`같은 번호의 판이 이미 있습니다. ${file.path}`)
+        await rename(tempPath(dir, file), final)
+        published.add(file.path)
+        publishedEnd = file === end
+        await hooks.checkpoint?.('published', file.path)
+      }
+      await hooks.align?.(refs)
+      await rm(journalPath(dir))
+      return { versions: refs, message: null }
+    } catch (error) {
+      if (publishedEnd) {
+        const why = error instanceof Error ? error.message : String(error)
+        return { versions: refs, message: `판을 저장했습니다. 마무리 중 문제가 생겼습니다. ${why}` }
+      }
+      if (journalWritten) await recoverInLock(dir, published)
+      else for (const file of attempted) await rm(tempPath(dir, file), { force: true })
+      throw error
+    }
+  })
+}

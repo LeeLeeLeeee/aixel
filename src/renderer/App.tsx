@@ -53,7 +53,8 @@ type LibraryScreen = {
 type Screen =
   | LibraryScreen
   /** `fromSet`: opened by a skill effect set's [편집] (M33c), so 「라이브러리」 goes back to the set. */
-  | { kind: 'stage'; assetId: string; stageId: string; note: string | null; cuts?: string[]; todoFocus?: TodoFocus; fromSet?: string }
+  /** `classic` (W74): the stage screen even where a character task screen would open. */
+  | { kind: 'stage'; assetId: string; stageId: string; note: string | null; cuts?: string[]; todoFocus?: TodoFocus; fromSet?: string; classic?: boolean }
   | { kind: 'editor'; assetId: string; stageId: string | null; method?: string; issueCell?: RigMotionIssueCell; frameId?: string; note?: string; hiddenPartId?: string | null }
   | { kind: 'motion'; assetId: string; stageId: string | null; frameIds?: string[]; todoFocus?: TodoFocus }
   | { kind: 'mannequinDoc'; docKind: MannequinDocKind; id: string; from?: { assetId: string } }
@@ -366,7 +367,9 @@ function ScreenOf({ result, setResult, screen, setScreen, pathDirty }: {
         todoFocus={screen.todoFocus}
         onTodo={(todo) => openTodo(assetId, todo)}
         onLibrary={screen.fromSet ? () => setScreen({ kind: 'effectSet', setId: screen.fromSet! }) : toLibrary}
-        onStage={(stageId, note, todoFocus) => setScreen({ kind: 'stage', assetId, stageId, note: note ?? null, todoFocus, fromSet: screen.fromSet })}
+        onStage={(stageId, note, todoFocus) => setScreen({ kind: 'stage', assetId, stageId, note: note ?? null, todoFocus, fromSet: screen.fromSet, classic: screen.classic })}
+        classic={screen.classic}
+        onClassic={(stageId) => setScreen({ kind: 'stage', assetId, stageId, note: null, fromSet: screen.fromSet, classic: true })}
         onCreateFromRender={({ version, set, cut }) => setScreen({
           kind: 'library',
           fromRender: {

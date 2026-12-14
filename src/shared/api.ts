@@ -150,6 +150,13 @@ export function sentText(sent: { version: number; exportVersion: number; olderSo
 /** 사용성 16: after a send, the step that puts it in the game. */
 export const SENT_NEXT = '게임에 넣으려면 game-workbench에서 「aixel에서 가져오기」를 누르세요.'
 
+export interface CharacterSendRequest {
+  version: number
+  gameId: string | null
+  /** The direction and motion stages the person saw, by stage ID. */
+  expectedVersions: Record<string, number>
+}
+
 export interface AixelExportApi {
   /** Sends the confirmed `version` the person saw; a newer one confirmed meanwhile, or one already sent, is refused. */
   sendToGame(target: { root: string; assetId: string }, version: number, gameId?: string | null): Promise<SendResult>
@@ -165,6 +172,7 @@ export interface AixelExportApi {
 export const EXPORT_IPC = {
   send: 'export:send',
   inspectLayeredProp: 'export:inspect-layered-prop',
+  inspectCharacterSend: 'export:inspect-character-send',
   inspectEffects: 'export:inspect-effects',
   sendEffect: 'export:send-effect',
   sendEffectSet: 'export:send-effect-set',

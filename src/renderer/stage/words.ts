@@ -9,6 +9,7 @@ import { WEAPON_POSES, WEAPON_POSE_LABELS } from '../../shared/kinds'
 import { DIRECTION_WORDS } from '../../shared/rig'
 import { isMotionStage } from '../../shared/motions'
 import { SCENE_STAGES } from '../../shared/scene'
+import type { CharacterTaskId, CharacterTaskVersion, CharacterTaskView } from '../../shared/characterTasks'
 
 /** State word on a colour chip. The word carries the meaning; the colour only helps find it. */
 export type ChipTone = 'mine' | 'work' | 'wait' | 'changed' | 'blocked'
@@ -460,3 +461,43 @@ export function frameTimeChange(change: Pick<UpstreamChange, 'frameTimes'>, noun
 /** The motion runs that build cuts (「할 일」 top): not a picture review, not W56a's 자세 검토 알림 run after the build. */
 export const motionRuns = (runs: RunView[]): RunView[] =>
   runs.filter(({ target, task }) => isMotionStage(target.stageId) && task.kind !== 'check' && task.kind !== 'poseNote')
+
+// ── W74 캐릭터의 세 가지 일 ────────────────────────────────
+
+/** The task names the screen shows in place of the stage numbers. */
+export const TASK_NAMES: Record<CharacterTaskId, string> = { design: '디자인 고르기', pixel: '픽셀 손질', pose: '자세 확인' }
+
+export const taskLatest = (task: CharacterTaskView): CharacterTaskVersion | null => task.versions.at(-1) ?? null
+
+/** The earlier task the latest version was made from, as 「디자인 고르기 2판 기준」; null when it used none. */
+export function taskBasis(task: CharacterTaskView, tasks: readonly CharacterTaskView[]): string | null {
+  const latest = taskLatest(task)
+  if (!latest) return null
+  for (const other of tasks) {
+    if (other.id === task.id) continue
+    const used = latest.inputs.find(({ stageId }) => stageId === other.representativeStageId)
+    if (used) return `${TASK_NAMES[other.id]} ${used.version}판 기준`
+  }
+  return null
+}
+
+/** Second line of a task card: what is saved, or what opens it. */
+export function taskSub(task: CharacterTaskView): string {
+  if (task.lockedWhy) return task.lockedWhy
+  const latest = taskLatest(task)
+  if (task.hasDraft) return latest ? `${latest.representative.version}판 · 작업본 있음` : '확정 전 · 작업본 있음'
+  return latest ? `확정함 · ${latest.representative.version}판` : '아직 안 함'
+}
+
+/** The chip of a task card: a run in any of its stages first, then 최신 아님, then 할 일 until it is confirmed once. */
+export function taskChip(task: CharacterTaskView, stages: readonly StageView[], runs: RunView[]): Chip | null {
+  if (task.lockedWhy) return null
+  const run = stages.filter(({ def }) => task.stageIds.includes(def.id)).map((stage) => stageRun(stage, runs)).find((r) => r !== null) ?? null
+  if (run?.state === 'queued') return chip('wait')
+  if (run && !isEnded(run)) return chip('work')
+  if (run?.state === 'done' && run.decision === 'waiting') return { text: '확인 필요', tone: 'mine' }
+  const latest = taskLatest(task)
+  if (latest?.stale) return { text: '앞의 일 바뀜 · 최신 아님', tone: 'changed' }
+  if (!latest) return { text: '할 일', tone: 'mine' }
+  return null
+}

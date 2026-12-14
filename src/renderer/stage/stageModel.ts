@@ -1,6 +1,7 @@
 import { RESTART_RUN_STAGES, type RigChainStage } from '../../shared/rigChain'
 export { missingRequestedWeapon } from '../../shared/rigChain'
 import { settingByKey } from '../../shared/checkSettings'
+import type { CharacterTaskId, CharacterTasksView, CharacterTaskView } from '../../shared/characterTasks'
 import type { InputVersionRef, StageGraph, StageVersionRow, StageView, UpstreamChange } from '../../shared/stages'
 import { cleanCellSpans, type CleanCellPositions, type CleanCellSpan, type CleanCells, type CleanCounts, type CleanupOption, type CleanupPlan, type RunResult, type RunRigSnapshot, type RunView } from '../../shared/runs'
 import { DIRECTIONS_STAGE, RIG_STAGES } from '../../shared/rig'
@@ -571,4 +572,28 @@ export function designPickWords(picked: number | null, confirmed: number | null)
 export function motionButtonFor(stages: readonly Pick<StageView, 'def' | 'versions'>[], labels: ReadonlyMap<string, string>): { label: string; why: string | null } {
   const from = stages.some(({ def }) => def.id === RIG_STAGES[1]) ? RIG_STAGES[1] : '04-touch'
   return motionButton(labels.get(from) ?? (from === '04-touch' ? '손질' : '부위'), stages.some(({ def, versions }) => def.id === from && versions.length > 0))
+}
+
+// ── W74 캐릭터의 세 가지 일: 어느 화면으로 여는가 ─────────────────
+
+/** 1차: the tasks the new task screen shows; 자세 확인 still opens the stage screen (2차). */
+export const TASK_SCREEN_TASKS: readonly CharacterTaskId[] = ['design', 'pixel']
+
+export function taskOfStage(tasks: readonly CharacterTaskView[], stageId: string): CharacterTaskView | null {
+  return tasks.find(({ stageIds }) => stageIds.includes(stageId)) ?? null
+}
+
+/** The task screen to open for a stage, or null for the stage screen (other kinds, 과도기 graphs, 자세 in 1차). */
+export function taskScreenFor(view: Pick<CharacterTasksView, 'tasks'> | null, stageId: string): CharacterTaskId | null {
+  const task = view ? taskOfStage(view.tasks, stageId) : null
+  return task && TASK_SCREEN_TASKS.includes(task.id) ? task.id : null
+}
+
+/** Where a task opens: its first stage not confirmed yet (the one with work left), else the representative stage. */
+export function taskEntryStage(task: CharacterTaskView, stages: readonly Pick<StageView, 'def' | 'state'>[]): string {
+  const open = task.stageIds.find((id) => {
+    const stage = stages.find(({ def }) => def.id === id)
+    return stage !== undefined && stage.state !== 'confirmed'
+  })
+  return open ?? task.representativeStageId
 }
