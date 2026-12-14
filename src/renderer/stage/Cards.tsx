@@ -56,8 +56,10 @@ export interface Recheck {
 
 export const checkKey = (check: StageCheck): string => `${check.id}:${check.frameId ?? ''}`
 
-export function ChecksCard({ stage, selected, onSelect, recheck, folded = false, inTodo = true, onSettings }: {
+export function ChecksCard({ stage, selected, onSelect, recheck, folded = false, inTodo = true, onSettings, title = '검사' }: {
   stage: StageView
+  /** W74 wfix 12: 「픽셀 검사」 where a task holds several stages. */
+  title?: string
   selected: string | null
   onSelect: (id: string) => void
   recheck: Recheck | null
@@ -123,7 +125,7 @@ export function ChecksCard({ stage, selected, onSelect, recheck, folded = false,
         {findings === 0 ? (
           <>
             <div className="checks-fold-line">
-              <h3>검사</h3>
+              <h3>{title}</h3>
               <span>{total > 0 ? `확정을 막는 검사 ${total}개 · 모두 통과` : `${stage.def.label}에는 확정을 막는 검사가 없습니다`}</span>
               {total > 0 || notices.length > 0 ? unfold : null}
             </div>
@@ -131,7 +133,7 @@ export function ChecksCard({ stage, selected, onSelect, recheck, folded = false,
           </>
         ) : (
           <div className="checks-fold-line">
-            <h3>검사</h3>
+            <h3>{title}</h3>
             <span>{inTodo ? `검사 ${total + notices.length}개 · 지적은 위 할 일에 묶어 두었습니다` : foldedFindings}</span>
             {unfold}
           </div>
@@ -144,7 +146,7 @@ export function ChecksCard({ stage, selected, onSelect, recheck, folded = false,
   return (
     <section className="card">
       <h3 className={folded ? 'checks-fold-line' : undefined}>
-        검사 <span className="hint">{subjectText(stage)}</span>
+        {title} <span className="hint">{subjectText(stage)}</span>
         {folded ? <button type="button" className="btn btn-sm" aria-expanded onClick={() => setOpen(false)}>접기</button> : null}
       </h3>
       {!stage.checks ? <p className="hint">아직 검사한 것이 없습니다. 작업본이나 시안이 생기면 검사합니다.</p> : null}
@@ -921,7 +923,20 @@ export function DesignBatchCard({ runs }: { runs: RunView[] }): React.JSX.Elemen
   )
 }
 
-export function StoppedCard({ run, scope }: { run: RunView; scope: string }): React.JSX.Element {
+/** 리뷰 7: the card under a failed run that sends the request again, and its button, as the screen names them. */
+export type RetryPlace = { card: string; button: string }
+
+/**
+ * W74 wfix 26: what to press to send a failed AI request again. 리뷰 7: only the card the screen really shows
+ * (`place`); null without one, and for the app's scripts.
+ */
+export function stoppedRetryLine(run: RunView, place: RetryPlace | null): string | null {
+  if (run.worker.type !== 'cli' || !place) return null
+  return `같은 요청을 다시 보내려면 아래 「${place.card}」에서 「${place.button}」${wordJosa(place.button, '을', '를')} 누릅니다.`
+}
+
+export function StoppedCard({ run, scope, retry = null }: { run: RunView; scope: string; retry?: RetryPlace | null }): React.JSX.Element {
+  const retryLine = stoppedRetryLine(run, retry)
   return (
     <section className="card">
       <div className="card-head">
@@ -939,6 +954,7 @@ export function StoppedCard({ run, scope }: { run: RunView; scope: string }): Re
       </p>
       <RunLoginHelp key={run.runId} run={run} />
       <p className="hint">작업본은 그대로입니다. 실패한 실행의 AI 작업본은 버리고 기록만 남겼습니다.</p>
+      {retryLine ? <p className="hint">{retryLine}</p> : null}
     </section>
   )
 }

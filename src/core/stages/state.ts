@@ -1,4 +1,4 @@
-import { activePoseInputs, readPoseBaseline, resolveStageSource } from './taskInputs'
+import { activePoseInputs, POSE_TASK_CONFIRM_WHY, readPoseBaseline, resolveStageSource } from './taskInputs'
 import type { PoseDraftInputs } from '../stage'
 import { randomUUID } from 'node:crypto'
 import { partsBodyStatus } from '../bodyPlanLibrary'
@@ -10,6 +10,7 @@ import { candidateAlphaRule, inputKey, isAssetInputRef, type AssetInputRef } fro
 import { composedIsland } from '../kinds/tileCompose'
 import { wordJosa } from '../../shared/korean'
 import { assetInputOutputChange, assetInputViews, tilesetMaterialUpdates, choiceRef, latestAssetInput, pinnedAssetInputs, readAssetInputs, readAssetOutput } from './assetInputs'
+import type { PixelLogicalSize } from '../../shared/runs'
 import type { DesignCandidate, StageCheck, StageGraph, StageTarget, StageView, UpstreamChange, UpstreamChoice } from '../../shared/stages'
 import { outlineRule, saveAssetMeta, supportsOutline, type AssetHandle } from '../asset'
 import { assetFinishView, finishPreviewFor } from './finishStep'
@@ -87,6 +88,15 @@ export function store(ctx: StageContext): StageStore<PixelDocument> {
 
 export function graphLock<T>(asset: AssetHandle, work: () => Promise<T>): Promise<T> {
   return withTaskGraphLock(asset, work)
+}
+
+/** 리뷰 1: the 그림 칸 크기 each confirmed design version was converted at (`{ "<version>": { width, height } }`). */
+export const designSizesPath = (dir: string): string => join(dir, '.design-sizes.json')
+export type DesignSizes = Record<string, PixelLogicalSize>
+
+export async function readDesignSizes(dir: string): Promise<DesignSizes> {
+  const path = designSizesPath(dir)
+  return await exists(path) ? await readJson(path) as DesignSizes : {}
 }
 
 export function versionRef(asset: AssetHandle, version: PixelVersion): InputRef {
@@ -737,6 +747,7 @@ async function viewUnheld(ctx: StageContext, reading: boolean, poseKeptTouch?: I
   const ready = draft && !origin?.pending ? draft : null
   const hash = ready ? documentHash(ready.document) : null
   const candidates = ctx.id === DESIGN ? await readCandidates(ctx.asset) : null
+  const designSizes = candidates ? await readDesignSizes(ctx.asset.dir) : {}
   const pickedId = origin?.candidateId ?? null
   const picked = candidates?.find(({ id }) => id === pickedId)
   const newestCandidate = candidates?.at(-1)
@@ -878,7 +889,9 @@ async function viewUnheld(ctx: StageContext, reading: boolean, poseKeptTouch?: I
     ...ctx.id === PARTS ? { partIds: subject ? subject.layers.flatMap((layer) => layer.kind === 'rig-part' ? layer.parts.flatMap(({ id, role }) => role === 'fx' ? [] : [id]) : []) : [] } : {},
     upstream, restartPending: !!restart, assetInputs, design: candidates && {
       candidates: await Promise.all(candidates.map((candidate) => candidateView(ctx.asset, candidate))), pickedId,
-      confirmed: versions.flatMap((version) => version.candidateId ? [{ version: version.version, candidateId: version.candidateId }] : [])
+      confirmed: versions.flatMap((version) => version.candidateId ? [{
+        version: version.version, candidateId: version.candidateId, ...designSizes[version.version] ? { logicalSize: designSizes[version.version] } : {}
+      }] : [])
     },
     checks: subject ? {
       subject: ready && !migratedFinish ? { kind: 'draft' } : { kind: 'version', version: latest!.version },
@@ -887,10 +900,11 @@ async function viewUnheld(ctx: StageContext, reading: boolean, poseKeptTouch?: I
     proposals: artifacts.proposals, activeRunId: null,
     confirmReason,
     sendWhy: ctx.id === PARTS && latest && ctx.asset.meta.directionSet ? (await directionsLink(ctx.asset, latest)).stale : null,
+    // W74 wfix 21: last, so the pose task still sees what else blocks it (it skips this reason).
     confirmWhy: lostInput ?? poseWhy ?? taskConfirmWhy ?? confirmWhy({
       ...facts, design: ctx.id === DESIGN, duplicateScript, blocked, confirmReason: !!confirmReason,
       rigBodyWhy: artifacts.checks.find(({ id, ok }) => id === 'rigBody' && !ok)?.text ?? null
-    }),
+    }) ?? (pose ? POSE_TASK_CONFIRM_WHY : null),
     redoWhy: lostInput ?? poseWhy ?? inputProblem ?? await directionsModelWhy(ctx) ?? (upstream.length ? '바뀐 앞 판을 어떻게 쓸지 골라 주세요.' :
       missingInput && !ready ? '앞 단계를 먼저 확정해 주세요.' : null),
     kindPanel: await kindPanelView(ctx.asset, ctx.def, 'kind' in artifacts ? artifacts.kind : undefined, await needsFirstRun(ctx, versions.length, ready?.document ?? null),
@@ -1053,7 +1067,7 @@ export async function confirmPixelStageInLock(ctx: StageContext, seenHash: strin
   if (!draft || draft.origin?.pending || documentHash(draft.document) !== seenHash) {
     throw new Error('확정하려던 사이 작업본이 바뀌었습니다. 바뀐 작업본을 보고 다시 확정해 주세요.')
   }
-  if (activePoseInputs(ctx.id, draft.origin)) throw new Error('자세 확인 일에서 모형, 관절, 부위를 함께 확정해 주세요.')
+  if (activePoseInputs(ctx.id, draft.origin)) throw new Error(POSE_TASK_CONFIRM_WHY)
   const view = await viewStage(ctx)
   if (view.confirmWhy) throw new Error(view.confirmWhy)
   const checked = confirmNote(view, note)

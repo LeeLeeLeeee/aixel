@@ -21,7 +21,7 @@ import { useDiffCells, useImageSize, usePaintedPreview, type PaintCell } from '.
 import { OpacityControl } from '../common/OpacityControl'
 import { TopBar, useAssetRuns } from '../common/TopBar'
 import {
-  ChecksCard, CleanRulesCard, CleanupReviewCard, ConfirmCard, confirmLabel, DesignBatchCard, RedoCard, ResultCard, RunCard, StartCard, StoppedCard, UpstreamCard, ZoomCard,
+  ChecksCard, CleanRulesCard, CleanupReviewCard, ConfirmCard, confirmLabel, DesignBatchCard, RedoCard, redoButtonText, ResultCard, RunCard, StartCard, StoppedCard, UpstreamCard, ZoomCard,
   type InputChoice
 } from './Cards'
 import { DirectionStrip, PicturePair, Single, useCleanupColorSpans, type Backdrop, type CompareMode, type Mark } from './Picture'
@@ -741,7 +741,12 @@ export function StageBody(p: BodyProps): React.JSX.Element {
         const dropped = await window.aixelRuns.discardRun(run.runId)
         if (!dropped.ok) return p.setMessage(dropped.error)
       }
-      p.applyStage(await window.aixelStages.skipClean(target), stage.def.id)
+      const r = await window.aixelStages.skipClean(target)
+      p.applyStage(r, stage.def.id)
+      if (!r.ok) return
+      // W74 wfix 25: 정리 is done, so the screen goes on to 손질 and says what happened.
+      const made = r.stage.versions.at(-1)?.version
+      p.onStage('04-touch', `정리 없이 넘겨 정리 ${made ?? ''}판으로 확정했습니다. 손질에서 이어 고칩니다.`)
     })
   }
   const skipCleanButton = skippable ? (
@@ -1551,7 +1556,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     // M10c: an AI request on the model draft, as 「이유만 적고 다시」. The AI changes values by name only.
     if (traits.mannequin) return (
       <>
-        {stopped?.state === 'failed' ? <StoppedCard run={stopped} scope={runScope(stopped)} /> : null}
+        {stopped?.state === 'failed' ? <StoppedCard run={stopped} scope={runScope(stopped)} retry={{ card: 'AI에게 모형 맞추기 요청', button: 'AI에게 보내기' }} /> : null}
         <section className="card">
           <h3>AI에게 모형 맞추기 요청</h3>
           <p className="hint">「모형 맞추기」에서 직접 맞추거나, 맞출 곳을 적어 AI에게 보냅니다. AI는 각도와 체형을 값 이름으로만 고치고, 범위 밖 값은 도구가 거절합니다. 결과는 받아들일 때 편집 한 번으로 들어가 되돌릴 수 있습니다.</p>
@@ -1586,9 +1591,11 @@ export function StageBody(p: BodyProps): React.JSX.Element {
       <button type="button" className="btn btn-sm" disabled={p.busy || bandWhy !== null} onClick={() => void send(bandTask)}>경계 다듬기</button>
       {bandWhy ? <p className="hint hint-warn">{bandWhy}</p> : null}
     </section> : null
+    // 리뷰 7: the line names 「다시 요청」's button only when that card is the one below.
+    const retry = firstRun ? null : { card: '다시 요청', button: redoButtonText(worker, !!(pickedWorker.offerBoth && pickedWorker.both && stage.def.candidates), stage.def.label) }
     return (
       <>
-        {stopped?.state === 'failed' ? <StoppedCard run={stopped} scope={runScope(stopped)} /> : null}
+        {stopped?.state === 'failed' ? <StoppedCard run={stopped} scope={runScope(stopped)} retry={retry} /> : null}
         {band}
         {card}
       </>
@@ -2090,7 +2097,7 @@ function StageStrip({ stages, runs, current, onStage }: { stages: StageView[]; r
               {i > 0 ? <span className="strip-arrow" aria-hidden="true">›</span> : null}
               <button type="button" className="strip-box" title={s.def.label} aria-current={s.def.id === current ? 'step' : undefined} onClick={() => onStage(s.def.id)}>
                 <span className="strong">
-                  {direction ? <span className="strip-direction-name">08 {RIG_DIRECTION_WORDS[direction]}</span> : s.def.label}
+                  {direction ? <span className="strip-direction-name">{RIG_DIRECTION_WORDS[direction]} 부위</span> : s.def.label}
                   {s.def.id === current ? ' · 지금 연 단계' : ''}
                 </span>
                 <span className="strip-sub">

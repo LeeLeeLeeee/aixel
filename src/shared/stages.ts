@@ -15,7 +15,7 @@ import type { KindFinish, KindPanel, KindPanelView } from './kinds'
 import type { LayeredDoc } from './layered/types'
 import type { PropCanvasResult, PropCanvasSide, PropCanvasSize, PropCanvasView } from './propCanvas'
 import type { DirectionPicture, DirectionSetName } from './rig'
-import type { RunRigSnapshot } from './runs'
+import type { PixelLogicalSize, RunRigSnapshot } from './runs'
 import type { CheckOffRow, CheckSettingsView } from './checkSettings'
 import type { LayerPictureRequest, LayerPictureResize, LayerPictureResult, LayerPictureSelection } from './layered/pictureRequests'
 
@@ -265,8 +265,11 @@ export interface DesignCandidates {
   candidates: DesignCandidate[]
   /** The candidate the person is looking at to confirm, or null. Picking does not confirm. */
   pickedId: string | null
-  /** Candidate ids per confirmed 01 version. */
-  confirmed: { version: number; candidateId: string }[]
+  /**
+   * Candidate ids per confirmed 01 version. `logicalSize`: the 그림 칸 크기 the 시안 was converted at when confirmed
+   * (리뷰 1), absent for the automatic one or a version confirmed before it was kept.
+   */
+  confirmed: { version: number; candidateId: string; logicalSize?: PixelLogicalSize }[]
 }
 
 // ── 검사 ───────────────────────────────────────────────────

@@ -13,7 +13,7 @@ import { DESIGN, PIXEL, TOUCH, stageContext, type StageContext } from './charact
 import { pixelDocument, pngUrl } from './pictures'
 import { savePixelHandoff } from './pixelHandoff'
 import { candidateConversion, checkPython, convertCharacterDesign, recordCanvas, type PrepareStageOptions } from './runs'
-import { confirmPixelStageInLock, graphLock, readDraft, saveStageArtifacts, store, versionRef, type PixelDraft } from './state'
+import { confirmPixelStageInLock, designSizesPath, graphLock, readDesignSizes, readDraft, saveStageArtifacts, store, versionRef, type PixelDraft } from './state'
 
 async function conversion(target: StageTarget, request: DesignPreviewRequest, options: PrepareStageOptions) {
   const ctx = await stageContext({ ...target, stageId: PIXEL })
@@ -132,6 +132,7 @@ export async function confirmDesignTask(
       saved = await store(designCtx).latestVersion()
     }
     if (!saved) throw new Error('확정된 디자인 판을 읽지 못했습니다.')
+    await rememberSize(ctx.asset.dir, saved.version, cachedResult.request)
     const ref = versionRef(ctx.asset, saved)
     try {
       await handPixel(ctx, ref, cachedResult.converted, pixel, guard)
@@ -140,6 +141,20 @@ export async function confirmDesignTask(
       return '디자인 판을 저장했습니다. 픽셀 작업본 인계를 다시 시도해 주세요.'
     }
   })
+}
+
+/**
+ * 리뷰 1: the 그림 칸 크기 a design version was converted at, so 「확정 판과 견주기」 shows what 픽셀 손질 got, not
+ * the 시안 at the automatic size. Nothing is kept for the automatic size.
+ */
+async function rememberSize(dir: string, version: number, request: DesignPreviewRequest): Promise<void> {
+  const sizes = await readDesignSizes(dir)
+  const key = String(version)
+  if (!request.logicalSize && !(key in sizes)) return
+  const next = { ...sizes }
+  if (request.logicalSize) next[key] = request.logicalSize
+  else delete next[key]
+  await writeJsonAtomic(designSizesPath(dir), next)
 }
 
 /** The pixel draft made from a confirmed design version; once 손질 has started it waits as a new design to choose. */
@@ -185,6 +200,7 @@ export async function pixelFromDesign(target: CharacterTaskTarget, options: Prep
     if (pixel?.origin?.pending) throw new Error('픽셀 실행 결과를 먼저 처리해 주세요.')
     if (pixel) throw new Error('픽셀 원본이 이미 있습니다.')
     guard()
+    await rememberSize(ctx.asset.dir, saved.version, request)
     await handPixel(ctx, versionRef(ctx.asset, saved), converted, null, guard)
     // 리뷰 3: a design confirm whose 인계 failed left its record; this made the same 인계, so the design task stops asking.
     if (handoff?.request.candidateId === confirmed.candidateId) await rm(handoffPath(ctx.asset.dir), { force: true })

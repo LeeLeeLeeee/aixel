@@ -175,7 +175,10 @@ export function titleLine(s: StageSituation): string {
   if (s.sameAsLatest && latest) return `${latest.version}판 확정 · 작업본이 확정 판과 같습니다`
   if (stage.draft) {
     const startedFrom = stage.draft.startedFrom ?? null
-    const from = startedFrom && startedFrom.stageId === stage.def.id ? `${startedFrom.version}판에서 이어 고치는 중` : `${refText(startedFrom, s.labels) ?? '빈 그림'}에서 시작`
+    const source = refText(startedFrom, s.labels)
+    // W74 wfix 6: a picture set's draft is the pictures brought in, as its version card says.
+    const from = startedFrom && startedFrom.stageId === stage.def.id ? `${startedFrom.version}판에서 이어 고치는 중`
+      : source ? `${source}에서 시작` : s.traits.pictureSet ? pictureSetWords(stage) : '빈 그림에서 시작'
     return `작업본 · ${from} · 확정하면 ${next}판이 됩니다`
   }
   return latest ? `${latest.version}판 확정` : '아직 결과 없음'
@@ -549,6 +552,38 @@ export function acceptedCleanRun(stage: StageView, runs: RunView[]): RunView | u
     (run.task.kind === 'stage' || run.task.kind === 'redo'))
 }
 
+/**
+ * The newest run of a task's stages, when it ended without a result (failed or canceled). W74 wfix 11: a version of
+ * the run's own stage confirmed after that run ended (made another way) leaves the failure to the records only; 리뷰 2:
+ * another stage of the task confirmed meanwhile does not (손질 failed, 픽셀 원본 confirmed: 손질 is still not done).
+ */
+export function taskStopped(task: Pick<CharacterTaskView, 'stageIds'>, stages: readonly StageView[], runs: RunView[]): RunView | null {
+  const mine = runs.filter((run) => task.stageIds.includes(run.target.stageId) && run.task.kind !== 'check' && run.task.kind !== 'motionDraft')
+    .sort((a, b) => b.number - a.number)[0]
+  const stage = mine && stages.find(({ def }) => def.id === mine.target.stageId)
+  const stopped = stage ? lastStoppedRun(stage, runs) : null
+  if (!stage || !stopped?.endedAt) return stopped
+  const ended = stopped.endedAt
+  const madeSince = stage.versions.some(({ committedAt }) => committedAt > ended)
+  return madeSince ? null : stopped
+}
+
+/**
+ * W74 wfix 12: the stage whose checks a task screen shows. `focus` (a 할 일 opened on a stage's checks, 리뷰 3) when it
+ * is one of the task's stages with checks. Else the representative stage when it has checks of a draft; else the first
+ * of the task's stages with a draft not yet confirmed that was checked, a blocked one first (픽셀 손질 before 손질 has
+ * a draft shows the 픽셀 checks its 할 일 lists, not those of the older 손질 판); else the representative stage.
+ */
+export function taskCheckStage(task: Pick<CharacterTaskView, 'stageIds' | 'representativeStageId'>, stages: readonly StageView[], focus?: string): StageView | null {
+  const inTask = stages.filter(({ def }) => task.stageIds.includes(def.id))
+  const focused = focus ? inTask.find(({ def, checks }) => def.id === focus && checks) : undefined
+  if (focused) return focused
+  const representative = inTask.find(({ def }) => def.id === task.representativeStageId) ?? null
+  if (representative?.checks && representative.checks.subject.kind !== 'version') return representative
+  const open = inTask.filter(({ draft, state, checks }) => draft && state !== 'confirmed' && checks)
+  return open.find(({ blocked }) => blocked > 0) ?? open[0] ?? representative
+}
+
 /** W66 At1-8: a picture set's draft is the pictures brought in, not a drawing started blank. */
 export function pictureSetWords(stage: Pick<StageView, 'pictureSetSize'>): string {
   const size = stage.pictureSetSize
@@ -622,7 +657,7 @@ export function touchOnlyPicture(
 
 /** 「지금 할 일」 of a task: one card, the first of these that holds (계획 3.1). */
 export type TaskActionKind =
-  | 'old-version' | 'queued' | 'running' | 'clash' | 'result' | 'stopped' | 'save-failed' | 'upstream' | 'locked' | 'blocked' | 'confirm' | 'todo' | 'done'
+  | 'old-version' | 'queued' | 'running' | 'clash' | 'result' | 'asking' | 'stopped' | 'save-failed' | 'upstream' | 'locked' | 'blocked' | 'confirm' | 'todo' | 'done'
 
 export interface TaskActionInput {
   task: Pick<CharacterTaskView, 'versions' | 'lockedWhy' | 'hasDraft' | 'confirmHash' | 'fromDesign'>
@@ -640,6 +675,8 @@ export interface TaskActionInput {
   upstream: boolean
   /** Blocking checks fail on the draft to confirm (막힘). */
   checksBlock: boolean
+  /** 리뷰 5: the task body asks a question to answer first (자세 확인's 다시 자르기 물음); it comes before an older failure. */
+  asking?: boolean
 }
 
 /**
@@ -648,8 +685,10 @@ export interface TaskActionInput {
  * passed with a reason (view.pose.confirmReason). Other tasks read their stages.
  */
 export function taskActionFlags(taskId: CharacterTaskId, view: Pick<CharacterTasksView, 'pixel' | 'pixelUpstream' | 'pose'>,
-  inTask: readonly Pick<StageView, 'draft' | 'blocked' | 'state'>[]): Pick<TaskActionInput, 'clash' | 'upstream' | 'checksBlock'> {
-  if (taskId === 'pose') return { clash: false, upstream: view.pose?.upstream?.asking === true, checksBlock: false }
+  inTask: readonly Pick<StageView, 'draft' | 'blocked' | 'state'>[]): Pick<TaskActionInput, 'clash' | 'upstream' | 'checksBlock' | 'asking'> {
+  if (taskId === 'pose') {
+    return { clash: false, upstream: view.pose?.upstream?.asking === true, checksBlock: false, ...view.pose?.recut && !view.pose.upstream?.asking ? { asking: true } : {} }
+  }
   return {
     clash: taskId === 'pixel' && !!view.pixel?.clash && !view.pixelUpstream,
     upstream: (taskId === 'pixel' && !!view.pixelUpstream) || inTask.some(({ state }) => state === 'upstream-changed'),
@@ -664,6 +703,7 @@ export function taskActionKind(i: TaskActionInput): TaskActionKind {
   if (i.run && !isEnded(i.run as RunView)) return 'running'
   if (i.clash) return 'clash'
   if (i.run?.state === 'done' && i.run.decision === 'waiting') return 'result'
+  if (i.asking) return 'asking'
   if (i.stopped) return 'stopped'
   if (i.saveError) return 'save-failed'
   if (i.upstream) return 'upstream'

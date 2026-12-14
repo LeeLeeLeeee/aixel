@@ -1,5 +1,15 @@
 import { RIG_STAGES, RIG_STAGE_LABELS } from '../../shared/rig'
 import type { StageView } from '../../shared/stages'
+import { POSE_TASK_CONFIRM_WHY } from '../../shared/characterTasks'
+
+/**
+ * 리뷰 6: the 모형 opened from its stage screen or the motion screen, with a 자세 확인 draft: 판 확정 is off here (the
+ * task confirms 모형, 관절 and 부위 together), so this goes to the task that does.
+ */
+export function PoseTaskLink({ confirmWhy, onPoseTask }: { confirmWhy: string | null | undefined; onPoseTask?: () => void }): React.JSX.Element | null {
+  if (!onPoseTask || confirmWhy !== POSE_TASK_CONFIRM_WHY) return null
+  return <button type="button" className="ed-commit" onClick={onPoseTask}>자세 확인으로 가기</button>
+}
 
 export function ModelNextActions({ rigged, parts, onStage, onMotions }: {
   /** M12c: whether the character has 05 and 06 (one drawn without a part rig has the 모형 alone until 「부위 리그 더하기」). */

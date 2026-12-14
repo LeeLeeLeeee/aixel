@@ -11,6 +11,8 @@ export function samePoseInput(a: InputRef | undefined, b: InputRef): boolean {
 }
 
 /** Bundle publication leaves pose provenance on the draft and replaces its inputs with confirmed version pins. */
+export { POSE_TASK_CONFIRM_WHY } from '../../shared/characterTasks'
+
 export function activePoseInputs(stageId: string, origin: DraftOrigin | undefined): PoseDraftInputs | undefined {
   if (!origin?.pose || origin.startedFrom?.stageId !== stageId) return origin?.pose
   const confirmedInput = stageId === JOINTS ? MANNEQUIN_STAGE : stageId === PARTS ? JOINTS : TOUCH

@@ -61,6 +61,12 @@ export function CompareControls({ available, active, splitOnly, hideWipe, pixel,
   )
 }
 
+/** Where a version came from. W74 wfix 23: without an input only 1판 is 「처음 판」; a later one was painted from the one before. */
+export function versionSource(v: Pick<StageView['versions'][number], 'version' | 'inputs'>, labels: Map<string, string>): string {
+  if (v.inputs[0]) return `${refText(v.inputs[0], labels)}에서 만듦`
+  return v.version === 1 ? '처음 판' : '앞 판을 직접 고침'
+}
+
 export function VersionStrip({ stage, labels, startedPreview, activeCompare, onCompare, locked, confirmedAs, countCells = true, draftWords = null, draftChanges = '' }: {
   stage: StageView
   labels: Map<string, string>
@@ -127,7 +133,7 @@ export function VersionStrip({ stage, labels, startedPreview, activeCompare, onC
             {v.version}판
             {on ? ' · 비교 중' : ''}
           </span>
-          <span className="ver-line">{v.inputs[0] ? `${refText(v.inputs[0], labels)}에서 만듦` : '처음 판'}</span>
+          <span className="ver-line">{versionSource(v, labels)}</span>
           {v.confirmNote ? <span className="ver-line">확정 까닭 「{v.confirmNote.reason}」</span> : null}
           <span className="ver-line" title={v.checksOff?.length ? `확정할 때 꺼 둔 검사: ${v.checksOff.map(({ label }) => label).join(', ')}` : undefined}>
             {v.exported ? '게임에 보냄' : `${formatDay(v.committedAt)} 확정`}{v.outputChange === 'same-settings-rerender' ? ' · 설정 같음, 다시 렌더함' : ''}

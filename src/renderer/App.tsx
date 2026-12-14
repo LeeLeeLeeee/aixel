@@ -311,6 +311,8 @@ function ScreenOf({ result, setResult, screen, setScreen, pathDirty }: {
     if (stageId === MANNEQUIN_STAGE) return <MannequinEditor target={{ root: library.root, assetId, stageId }}
       onBack={toLibrary} onStage={() => setScreen({ kind: 'stage', assetId, stageId, note: null, classic: screen.classic || back?.kind === 'stage', fromTask })}
       onTask={back?.kind === 'stage' ? returnToOrigin : undefined}
+      // 리뷰 6: from the 모형 stage screen or the motion screen, the 모형's own stage opens the 자세 확인 task screen.
+      onPoseTask={() => setScreen({ kind: 'stage', assetId, stageId: MANNEQUIN_STAGE, note: null })}
       onNextStage={(nextStageId) => setScreen({ kind: 'stage', assetId, stageId: nextStageId, note: null,
         ...(fromClassic ? { classic: true, fromTask } : {}) })}
       onMotions={() => setScreen({ kind: 'motion', assetId, stageId: null })} note={screen.note ?? null}
@@ -363,7 +365,8 @@ function ScreenOf({ result, setResult, screen, setScreen, pathDirty }: {
         onOpen={(stageId) => setScreen({ kind: 'motion', assetId, stageId })}
         onEditor={(stageId, start) => setScreen(editorFrom(screen, stageId, { start }))}
         // W74: the motion screen sends a person to a stage's own controls, so a task stage opens as its stage screen.
-        onStage={(stageId) => setScreen({ kind: 'stage', assetId, stageId, note: null, classic: true })}
+        // 리뷰 6: with 「일 화면으로 돌아가기」 to the task of that stage.
+        onStage={(stageId) => setScreen({ kind: 'stage', assetId, stageId, note: null, classic: true, fromTask: stageId })}
         onOpenDoc={(id) => setScreen({ kind: 'mannequinDoc', docKind: 'motion', id, from: { assetId } })}
         onTask={(stageId) => setScreen({ kind: 'stage', assetId, stageId, note: null })}
         onSend={(stageId) => setScreen({ kind: 'stage', assetId, stageId, note: null, send: true })}

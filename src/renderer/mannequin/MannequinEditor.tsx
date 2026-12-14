@@ -20,7 +20,7 @@ import { OnOff } from '../scene/SceneFields'
 import { useFocusCount } from '../useFocus'
 import type { Orbit, RingTurn } from './mannequinView'
 import { DIRECTION_WORDS, MannequinViewport, ROOT, drawScaled, message, useMannequinViewport } from './MannequinViewport'
-import { ModelNextActions } from './ModelNextActions'
+import { ModelNextActions, PoseTaskLink } from './ModelNextActions'
 import { ElevationChoices } from './ElevationChoices'
 import { StepChips, type Step } from '../common/StepChips'
 import { OpacityControl } from '../common/OpacityControl'
@@ -81,7 +81,7 @@ function registerPlans(view: MannequinEditorView): void {
   if (plans.length) registerBodyPlans(plans)
 }
 
-export function MannequinEditor({ target: given, onBack, onStage, onNextStage, onMotions, onOpenBody, onPlansChanged, note, onTask }: MethodEditorProps & {
+export function MannequinEditor({ target: given, onBack, onStage, onNextStage, onMotions, onOpenBody, onPlansChanged, note, onTask, onPoseTask }: MethodEditorProps & {
   onNextStage: (stageId: string) => void; onMotions: () => void
   /** M11f: open a library body plan (the character's own copy), and read the library's plans again after one is made. */
   onOpenBody?: (id: string) => void; onPlansChanged?: () => void
@@ -92,6 +92,8 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
    * task, which confirms 모형, 관절 and 부위 together, so this model is not confirmed alone here.
    */
   onTask?: () => void
+  /** 리뷰 6: opened any other way, the 자세 확인 task screen (shown when the draft is the task's to confirm). */
+  onPoseTask?: () => void
 }): React.JSX.Element {
   const { root, assetId } = given
   const target = useMemo((): EditorTarget & { stageId: string } => ({ root, assetId, stageId: MANNEQUIN_STAGE }), [root, assetId])
@@ -707,6 +709,7 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
           {stage?.state === 'confirmed' && <ModelNextActions rigged={!!view?.partRig} parts={parts} onStage={(id) => leave(() => onNextStage(id))()} onMotions={leave(onMotions)} />}
           <span className="ed-state">{confirmWhy ?? `${versionWords} · 지금 작업본을 확정할 수 있습니다`}</span>
           <button type="button" className="ed-commit" disabled={confirmWhy !== null} onClick={confirm}>판 확정</button>
+          <PoseTaskLink confirmWhy={stage?.confirmWhy} onPoseTask={onPoseTask ? leave(onPoseTask) : undefined} />
         </>}
       </EditorHeader>
       <div className="ed-body mq-body">
