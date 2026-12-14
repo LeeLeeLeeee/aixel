@@ -1,14 +1,14 @@
 import { useState } from 'react'
-import type { CharacterTasksView, CharacterTaskTarget, CharacterTaskView } from '../../../shared/characterTasks'
+import type { CharacterTaskTarget, CharacterTaskView, CharacterTasksView, PosePrepareRequest, PoseRecutAsk, PoseTaskView } from '../../../shared/characterTasks'
 import { MANNEQUIN_STAGE } from '../../../shared/mannequin'
 import { RUN_TOOL_LABELS, type RunRigSnapshot, type RunView } from '../../../shared/runs'
-import type { InputVersionRef, PartEditCounts, PartGuide, StageView } from '../../../shared/stages'
+import type { PartEditCounts, PartGuide, StageView } from '../../../shared/stages'
 import { fitScale, useImageSize } from '../../common/images'
 import { useRunChoice } from '../../common/RunChoice'
 import { JointOverlay } from '../JointOverlay'
 import { RigChainQuestion, useRigChain } from '../RigChainCard'
 import { PartHighlight, PoseParts } from './PoseParts'
-import { AiFitCard, PoseFirst, posePrepareCall, PoseSteps, PoseViews, poseSteps, prepareModelDraft, sendAiFit, type PosePrepareRequest, type PoseRecutKind, type PoseStepsAt, type PoseUpstreamChoice, type PoseView } from './PoseFirst'
+import { AiFitCard, PoseFirst, posePrepareCall, PoseSteps, PoseViews, poseSteps, prepareModelDraft, sendAiFit, type PoseRecutKind, type PoseStepsAt, type PoseUpstreamChoice, type PoseView } from './PoseFirst'
 export type { PoseRecutKind, PoseUpstreamChoice } from './PoseFirst'
 import { compareLine, TaskCompareBar, TaskPicture, useTaskDiff, type useTaskCompare } from './TaskCompare'
 import './pose.css'
@@ -69,33 +69,18 @@ export interface PoseStale {
   sourceHash?: string
 }
 
-/**
- * A6b 자세 연결의 view.pose (리드와 맞춘 계약). Read here by this shape until the shared type comes with A6b; when
- * absent (a build without A6b) the screen works the state out from the stages.
- */
-export interface PoseTaskState {
-  status: 'fit' | 'calculate' | 'review' | 'confirmed'
-  recut: PoseRecutAsk | null
-  upstream: { sourceHash: string; used: InputVersionRef; latest: InputVersionRef; asking: boolean } | null
-  confirmReason: { checks: string[]; text: string } | null
-}
-
-export function poseTaskState(view: CharacterTasksView): PoseTaskState | null {
-  return (view as CharacterTasksView & { pose?: PoseTaskState | null }).pose ?? null
-}
-
 /** The answer to 앞 판 바뀜 as A6b takes it, or null on the stage paths (no preparePose or no sourceHash). */
 export function upstreamRequest(stale: PoseStale | null, choice: PoseUpstreamChoice, hasPrepare: boolean): PosePrepareRequest | null {
   return hasPrepare && stale?.sourceHash ? { kind: 'upstream', choice, sourceHash: stale.sourceHash } : null
 }
 
 /** Where the screen stands: from view.pose when A6b sends it, else from the stages. */
-export function poseNow(task: Pick<CharacterTaskView, 'versions' | 'hasDraft'>, s: PoseStages, pose: PoseTaskState | null, fitting: boolean): {
+export function poseNow(task: Pick<CharacterTaskView, 'versions' | 'hasDraft'>, s: PoseStages, pose: PoseTaskView | null, fitting: boolean): {
   first: boolean
   at: PoseStepsAt
   stale: PoseStale | null
   recut: PoseRecutAsk | null
-  confirmReason: PoseTaskState['confirmReason']
+  confirmReason: PoseTaskView['confirmReason']
 } {
   if (!pose) {
     const stale = poseStale(task, s)
@@ -161,23 +146,9 @@ export function poseCompareLine(mode: ReturnType<typeof useTaskCompare>['mode'],
 }
 
 /**
- * C1 다시 자르기 전 물음 (taskPose.calculatePoseParts): `choice` — painted hidden cells would change, so keep,
- * cut afresh or cancel; `conflict` — some edits could not be moved, so the previous parts and the new cut are
- * compared. A6b hands the outcome over; the screen only words it and sends the answer back with its sourceHash.
+ * C1 다시 자르기 전 물음 (view.pose.recut): `choice` — painted hidden cells would change, so keep, cut afresh or
+ * cancel; `conflict` — some edits could not be moved, so the previous parts and the new cut are compared.
  */
-export type PoseRecutAsk =
-  | { kind: 'choice'; sourceHash: string; hidden: number | null }
-  | {
-    kind: 'conflict'; sourceHash: string
-    /** Hidden cells that could not be kept; null when the old paint could not be compared. */
-    unkept: number | null
-    unkeptPoints: number
-    unkeptMoves: number
-    unkeptFx: number
-    previousPreview: string | null
-    cutPreview: string | null
-  }
-
 export function recutWords(ask: PoseRecutAsk): { title: string; text: string; buttons: { kind: PoseRecutKind; label: string }[] } {
   if (ask.kind === 'choice') {
     return {
@@ -357,7 +328,7 @@ export function PoseTask(p: {
   const errorLine = error ? <p className="hint hint-warn" role="alert">{error}</p> : null
 
   // Hooks first: the picture pair (a recut conflict, else 손질 ↔ the confirmed 부위) is worked out on every render.
-  const pose = poseTaskState(view)
+  const pose = view.pose
   const now = poseNow(task, s, pose, fitting)
   const { stale, at } = now
   const recut = connect.recut ?? now.recut

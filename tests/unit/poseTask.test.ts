@@ -1,7 +1,7 @@
 import { createElement as h, type ReactElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { CharacterTasksView, CharacterTaskView } from '../../src/shared/characterTasks'
+import type { CharacterTasksView, CharacterTaskView, PoseTaskView } from '../../src/shared/characterTasks'
 import type { RunTool } from '../../src/shared/runs'
 import type { StageView } from '../../src/shared/stages'
 import { StageSettingsProvider } from '../../src/renderer/common/StageSettings'
@@ -10,7 +10,7 @@ import { RigChainCard } from '../../src/renderer/stage/RigChainCard'
 import { aiFitReason, AiFitCard, prepareModelDraft, sendAiFit } from '../../src/renderer/stage/tasks/PoseFirst'
 import {
   freshLoses, modelFitted, poseNow, poseStale, poseStepsAt, PoseRecutCard, PoseTask, recutWords, unseenEdits, upstreamRequest,
-  type PoseConnect, type PoseTaskState
+  type PoseConnect
 } from '../../src/renderer/stage/tasks/PoseTask'
 import type { TaskCompare } from '../../src/renderer/stage/tasks/TaskCompare'
 
@@ -48,8 +48,8 @@ const compare: TaskCompare = {
   mode: null, pick: noop, diff: false, toggleDiff: noop, opacity: 60, setOpacity: noop, backdrop: 'dark', setBackdrop: noop
 }
 
-function screen(stages: StageView[], t: CharacterTaskView, connect?: PoseConnect, pose?: PoseTaskState): string {
-  const view = { graph: { stages: [] }, stages, tasks: [t], pixel: null, ...(pose && { pose }) } as unknown as CharacterTasksView
+function screen(stages: StageView[], t: CharacterTaskView, connect?: PoseConnect, pose?: PoseTaskView): string {
+  const view = { graph: { stages: [] }, stages, tasks: [t], pixel: null, pose: pose ?? null } as unknown as CharacterTasksView
   return shown(h(StageSettingsProvider, null, h(PoseTask, {
     root: 'r', assetId: 'a', method: 'pixel', task: t, view, run: null, compare, busy: false, setBusy: noop, setMessage: noop,
     setFailed: noop, reload: noop, onEditor: noop, onClassic: noop, head: null, checks: null, records: null, side: null,
@@ -270,7 +270,7 @@ describe('동작 화면의 리그 알림과 이어 만들기 카드', () => {
 
 describe('A6b 계약(view.pose)으로 읽기', () => {
   const ref = (version: number) => ({ assetId: 'a', stageId: '04-touch', version, hash: `t${version}` })
-  const state = (over: Partial<PoseTaskState>): PoseTaskState => ({ status: 'review', recut: null, upstream: null, confirmReason: null, ...over })
+  const state = (over: Partial<PoseTaskView>): PoseTaskView => ({ status: 'review', recut: null, upstream: null, confirmReason: null, ...over })
   const s = { touch, model: fittedModel, joints, parts }
 
   it('상태를 첫 진입, 관절·부위 준비, 확인, 확정함으로 옮긴다', () => {

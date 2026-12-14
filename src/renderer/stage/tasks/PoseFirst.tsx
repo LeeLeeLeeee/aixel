@@ -1,6 +1,6 @@
 import { MANNEQUIN_STAGE } from '../../../shared/mannequin'
 import { RUN_TOOL_LABELS, type RunChoice } from '../../../shared/runs'
-import type { CharacterTasksResult, CharacterTaskTarget } from '../../../shared/characterTasks'
+import type { CharacterTasksResult, CharacterTaskTarget, PosePrepareRequest, PoseRecutDecision } from '../../../shared/characterTasks'
 import type { StageTarget, StageView } from '../../../shared/stages'
 import { RunChoiceFields, saveTool, type useRunChoice } from '../../common/RunChoice'
 import { StateChip } from '../StateChip'
@@ -17,19 +17,15 @@ export function aiFitReason(problems: string[]): string {
 
 type Answer = { ok: true; message: string } | { ok: false; error: string }
 
-export type PoseRecutKind = 'keep' | 'fresh' | 'cancel'
-/** A6b 자세 연결 (리드와 맞춘 규격): make the missing 모형 draft, or work out 관절 and 부위 (with the answer to a recut question). */
-export type PoseUpstreamChoice = 'keep' | 'fresh' | 'previous'
-export type PosePrepareRequest =
-  | { kind: 'model' }
-  | { kind: 'calculate'; decision?: { kind: PoseRecutKind; sourceHash: string } }
-  | { kind: 'upstream'; choice: PoseUpstreamChoice; sourceHash: string }
+/** A6b 자세 연결 (src/shared/characterTasks.ts): the answer to a recut question and to 앞 판 바뀜. */
+export type PoseRecutKind = PoseRecutDecision['kind']
+export type PoseUpstreamChoice = Extract<PosePrepareRequest, { kind: 'upstream' }>['choice']
 type PosePrepare = (target: CharacterTaskTarget, request: PosePrepareRequest) => Promise<CharacterTasksResult>
 
-/** window.aixelStages.preparePose once A6b has it in this build, else null (the screen then uses the stage paths). */
+/** window.aixelStages.preparePose; null only where it is missing (unit tests stub the window), and the stage paths run. */
 export function posePrepareCall(): PosePrepare | null {
-  const api = window.aixelStages as unknown as { preparePose?: PosePrepare }
-  return typeof api.preparePose === 'function' ? (target, request) => api.preparePose!(target, request) : null
+  const api = window.aixelStages
+  return typeof api.preparePose === 'function' ? (target, request) => api.preparePose(target, request) : null
 }
 
 /**

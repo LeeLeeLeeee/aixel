@@ -22,6 +22,7 @@ import { body, reference } from './pictures'
 import { runRigPython, writeRigInputs } from './rigPython'
 import { assertStageInputs, type PixelStageOptions, type PixelStageResult, type PreparedStageRun } from './runs'
 import { graphLock, readDraft, readPinned, saveStageArtifacts, type SkippedCheck } from './state'
+import { resolvePoseRigInputs } from './taskInputs'
 import { wordJosa } from '../../shared/korean'
 import { addWeaponBone } from '../methods/pixel/weaponBone'
 import { autoWeapon, weaponFacts } from './rigWeapon'
@@ -238,6 +239,8 @@ export function shownSlots(rig: RigFolderJson, skeleton: RigSkeleton): void {
  * pins the model next to 04; 06 finds it among the inputs of the 05 version it uses. Null without a model.
  */
 export async function setupInputs(prepared: PreparedStageRun) {
+  // W74 C3: a run on a 자세 확인 draft reads the drafts the pose calculation used (A2), so every rig run takes one path.
+  if (prepared.pose) return resolvePoseRigInputs(prepared.asset, prepared.ctx.id, prepared.pose.source)
   const first = prepared.inputs[0]
   if (!first) throw new Error('앞 단계를 먼저 확정해 주세요')
   const pinned = await readPinned(prepared.asset, first)
