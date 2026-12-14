@@ -73,13 +73,24 @@ export function poseNow(s: PoseStages, pose: PoseTaskView, fitting: boolean): {
   return { first: pose.status === 'fit' && !up?.asking, at, stale, recut: pose.recut, confirmReason: pose.confirmReason }
 }
 
-/** W75 리뷰: the 지금 할 일 line for parts cut by an older rule, ahead of any blocking check it may explain. */
-export function cutRuleText(edited: boolean, partsBlock: boolean): string {
+/**
+ * W75 리뷰: the 지금 할 일 line for parts cut by an older rule, ahead of any blocking check it may explain.
+ * W75real2-01: a confirmed pose is offered it too; the new cut opens a new draft and the confirmed version stays.
+ */
+export function cutRuleText(edited: boolean, partsBlock: boolean, confirmed = false): string {
   const lost = edited
     ? ' 손으로 고친 부위 경계, 관절 점, 칠한 칸은 새로 자른 부위로 옮기고, 옮기지 못하면 멈추고 묻습니다. 그때 「새로 자르기」를 고르면 옮기지 못한 손수정은 사라집니다.'
     : ''
+  if (confirmed) {
+    return `확정한 부위는 옛 자르기 규칙으로 잘랐습니다 · 새 규칙으로 다시 자르기를 권합니다. 누르면 확정한 판은 그대로 두고 새 작업본에서 다시 자릅니다. 새로 자른 부위가 다르면 보고 다시 확정합니다.${lost} 누르지 않으면 확정한 판을 그대로 씁니다.`
+  }
   const why = partsBlock ? ' 확정을 막는 부위 검사는 옛 규칙으로 자른 탓일 수 있으니, 까닭을 적기 전에 먼저 다시 잘라 보세요.' : ''
   return `자르기 규칙이 바뀌었습니다 · 새 규칙으로 다시 자르기를 권합니다.${why}${lost} 누르지 않으면 지금 작업본을 그대로 씁니다.`
+}
+
+/** W75real2-03: under the 다시 자르기 line, the reason line is for what is left after cutting again. */
+export function poseReasonLine(reason: { text: string }, cutRule: boolean): string {
+  return cutRule ? `다시 잘라도 남으면: ${poseReasonText(reason)}` : poseReasonText(reason)
 }
 
 /** No pose view only on an asset without 자세 확인; the screen then shows its first step. */
@@ -187,7 +198,7 @@ export function recutWords(ask: PoseRecutAsk): { title: string; text: string; bu
   ].filter(Boolean)
   return {
     title: '새 부위로 옮기지 못한 편집이 있습니다',
-    text: `옮기지 못한 것: ${rows.join(', ')}. 그림에서 지금 부위와 새로 자른 부위를 견주어 봅니다. 새로 자르기: 옮기지 못한 편집은 버리고, 옮길 수 있는 것은 옮깁니다. 취소: 지금 부위를 그대로 둡니다.`,
+    text: `옮기지 못한 것: ${rows.join(', ')}. 그림에서 지금 부위와 새로 자른 부위를 부위 색으로 견줍니다. 다른 칸은 「새로 자르기」를 고르면 부위가 바뀌는 칸입니다. 새로 자르기: 옮기지 못한 편집은 버리고, 옮길 수 있는 것은 옮깁니다. 취소: 지금 부위를 그대로 둡니다.`,
     buttons: [{ kind: 'fresh', label: '새로 자르기' }, { kind: 'cancel', label: '취소' }]
   }
 }
@@ -287,7 +298,8 @@ export function PoseTask(p: {
   checks: React.ReactNode
   records: React.ReactNode
   side: React.ReactNode
-  action: (buttons: React.ReactNode, text: string | null) => React.ReactNode
+  /** `doneText`: said instead of the finished task's words (W75real2-01: a confirmed pose offered the new cut). */
+  action: (buttons: React.ReactNode, text: string | null, doneText?: string | null) => React.ReactNode
 }): React.JSX.Element {
   const { root, assetId, task, view, run, busy, setBusy, setMessage } = p
   const target: CharacterTaskTarget = { root, assetId, taskId: 'pose' }
@@ -362,11 +374,11 @@ export function PoseTask(p: {
   const recut = now.recut
   const [reason, setReason] = useState('')
   const conflict = recut?.kind === 'conflict' ? recut : null
-  const before = conflict ? { name: '지금 부위', src: conflict.previousPreview } : { name: '손질 그림', src: touchPreview }
+  const before = conflict ? { name: '지금 부위 색', src: conflict.previousPreview } : { name: '손질 그림', src: touchPreview }
   // 리뷰 10: the 부위 stage's previews (draft and versions) are the part-colour picture, not the parts put together, so
   // the 손질 그림 is compared with view.pose.partsPreview (the draft's merged picture, else the confirmed version's). A
-  // recut conflict compares two merged pictures.
-  const after = conflict ? { name: '새로 자른 부위', src: conflict.cutPreview } : { name: '부위를 합친 그림', src: view.pose?.partsPreview ?? null }
+  // recut conflict compares the two cuts in their part colours (W75real2-02), where a cell changing part shows.
+  const after = conflict ? { name: '새로 자른 부위 색', src: conflict.cutPreview } : { name: '부위를 합친 그림', src: view.pose?.partsPreview ?? null }
   const diff = useTaskDiff(before.src, after.src)
   const missing = before.src && after.src ? null
     : conflict ? '두 그림 중 하나를 읽지 못해 견주지 못합니다.'
@@ -442,6 +454,7 @@ export function PoseTask(p: {
 
   let buttons: React.ReactNode
   let text: string | null = null
+  let doneText: string | null = null
   if (stale?.asking) {
     const lost = freshLoses(s)
     buttons = freshAsked ? (
@@ -468,11 +481,12 @@ export function PoseTask(p: {
     text = `모형을 맞췄습니다. 다음은 앱이 모형에서 관절 점을 채우고 부위를 자릅니다. AI를 쓰지 않습니다.${stale ? ` 이전 판 그대로 쓰는 중 · 픽셀 손질 ${stale.used ?? '?'}판 기준.` : ''}`
   } else {
     const reasonWhy = now.confirmReason && !reason.trim() ? '넘어가는 까닭을 적어 주세요.' : null
+    const cutRule = view.pose?.cutRule
     buttons = (
       <>
         {now.confirmReason ? (
           <label className="pose-reason">
-            <span className="hint">{poseReasonText(now.confirmReason)}</span>
+            <span className="hint">{poseReasonLine(now.confirmReason, !!cutRule)}</span>
             <input className="input" value={reason} placeholder="까닭" onChange={(e) => setReason(e.target.value)} disabled={busy} />
           </label>
         ) : null}
@@ -494,7 +508,6 @@ export function PoseTask(p: {
       )
     }
     // W75 리뷰: parts cut by an older rule are offered the new cut after 확정 (확정 keeps its place); not pressing keeps them.
-    const cutRule = view.pose?.cutRule
     if (cutRule) {
       buttons = (
         <>
@@ -504,6 +517,7 @@ export function PoseTask(p: {
       )
     }
     const partsBlock = !!now.confirmReason?.checks.some((id) => id === PART_REACH_CHECK || id === BROKEN_PARTS_CHECK)
+    if (cutRule && at === 'done') doneText = cutRuleText(cutRule.edited, false, true)
     text = cutRule ? `${blockWords ? `${blockWords.text} ` : ''}${cutRuleText(cutRule.edited, partsBlock)}`
       : blockWords ? blockWords.text
       : stale ? `이전 판 그대로 쓰는 중입니다. 픽셀 손질 ${stale.used ?? '?'}판 기준이라 최신 아님으로 남습니다.`
@@ -536,7 +550,7 @@ export function PoseTask(p: {
         {p.records}
       </main>
       <aside className="task-side">
-        {p.action(<>{resultButton}{buttons}</>, text)}
+        {p.action(<>{resultButton}{buttons}</>, text, doneText)}
         {errorLine}
         {recut ? <PoseRecutCard ask={recut} /> : null}
         <section className="card" aria-label="모형">

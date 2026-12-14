@@ -3,7 +3,8 @@ import type { StageCheck } from '../../shared/stages'
 import type { PixelDocument } from '../methods/pixel/document'
 import { decodePng, type Rgba } from '../png'
 import { documentHash, type InputRef, type PoseDraftInputs } from '../stage'
-import { DIRECTIONS_STAGE, partsStageDirection, type Direction } from '../../shared/rig'
+import { DIRECTIONS_STAGE, PART_REACH_CHECK, partsStageDirection, type Direction } from '../../shared/rig'
+import { MANNEQUIN_STAGE } from '../../shared/mannequin'
 import { JOINTS, PARTS, TOUCH, type StageContext } from './character'
 import { drawnPicture, flipNotice } from './directionParts'
 import type { KindArtifacts } from './kinds'
@@ -87,10 +88,20 @@ const PARTS_RULE: StageCheckRule = {
       if (shape && !images.has(shape.image.hash)) images.set(shape.image.hash, decodePng(await ctx.asset.blobs.get(shape.image)))
     }
     const broken = layer?.parts.length ? brokenPartsCheck(layer, frameId, images, doc.width, doc.height, bodyPartNames(stageBody(ctx.asset.meta))) : null
+    // W75real2-01: parts cut from a 모형 and checked (부스러기 judged) before 「모형보다 넓은 부위」 existed wait for
+    // 다시 검사, confirmed or not. Parts never checked already wait for it (부스러기), which judges this one too.
+    const judged = saved.checks.some(({ id }) => id === 'crumbs') && !saved.checks.some(({ id }) => id === PART_REACH_CHECK)
+    const fromModel = judged && (pose ? pose.drafts.some(({ stageId }) => stageId === MANNEQUIN_STAGE)
+      : !!joints && (await readPinned(ctx.asset, joints)).inputs.some(({ stageId }) => stageId === MANNEQUIN_STAGE))
+    const reachWaits = fromModel && !!layer?.parts.length
     return [
       ...(broken ? [broken] : []),
       ...await rigLookChecks(store(ctx).dir, doc),
-      ...await putBackChecks(ctx, doc, saved, picture, '관절 판에서 사용한 손질 기준 그림이 없습니다.', '손질 기준 그림')
+      ...await putBackChecks(ctx, doc, saved, picture, '관절 판에서 사용한 손질 기준 그림이 없습니다.', '손질 기준 그림'),
+      ...(reachWaits ? [{
+        ...rigCheck(PART_REACH_CHECK, false, '이 부위는 「모형보다 넓은 부위」 검사가 생기기 전에 검사했습니다. 다시 검사해 주세요.', 'block'),
+        amount: '다시 검사 필요'
+      }] : [])
     ]
   }
 }

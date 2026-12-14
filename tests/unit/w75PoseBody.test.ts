@@ -35,6 +35,14 @@ function check(id: string, label: string, text: string): StageCheck {
 }
 
 describe('몸 틀의 부위 이름 (W75plans-2)', () => {
+  it('W75real2-05: 부위 굽힘 알림은 팔다리 묶음 이름(flip_l)도 몸 틀 이름으로 쓴다', () => {
+    const seal = stageBody(meta('ex-seal'))!
+    const detail = '크게 꺾으면 떨어진 조각·작은 구멍이 늘어남(원래 자세보다): flip_l back45 조각 3개·작은 구멍 0칸, hflip_r up 조각 2개·작은 구멍 1칸 — review/flex-4x.png를 봅니다'
+    const [flex] = readRigCheckReport([{ id: 'flex', ok: true, severity: 'warning', detail }], bodyPartNames(seal)).checks
+    expect(flex.text).toBe('크게 꺾으면 떨어진 조각·작은 구멍이 늘어남(원래 자세보다): 왼 앞 지느러미 뒤로 45° 조각 3개, 작은 구멍 0칸, 오른 뒤 지느러미 위로 듦 조각 2개, 작은 구멍 1칸')
+    expect(seal.labels).toMatchObject({ flip_l_up: '왼 앞 지느러미 위', body_1: '몸 앞' })
+  })
+
   it('저장된 물개 검사에 섞인 부위와 사슬 이름을 읽고 조사를 맞춘다', () => {
     const names = motionBodyNames(latestBodyPlan('ex-seal'))
     expect(motionPartText('body_1가 디딤 · 왼 flip(4%) · hflip r · 꼬리 fin', names)).toBe(

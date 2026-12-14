@@ -16,7 +16,7 @@ import { withStageLocks } from '../stageLock'
 import { JOINTS, PARTS, TOUCH, stageAsset, stageContextOf } from './character'
 import { hasPoseTask } from './characterTaskKinds'
 import { stageGraph } from './kinds'
-import { preview } from './pictures'
+import { partColorPreview } from './pictures'
 import { handEdits, markKept } from './rigChain'
 import { calculateRigStage, modelFit, rigLayer, withRigWorkFolder, type RigCalculationOptions } from './rigStages'
 import { confirmNote, draftStart, graphLock, inputDraft, readPinned, saveStageArtifacts, stageArtifactsOf, versionRef, viewStage } from './state'
@@ -144,7 +144,9 @@ export async function inspectPose(asset: AssetHandle, stages: StageView[], curre
   const status: PoseTaskView['status'] = confirmed ? 'confirmed' : reviewed ? 'review' : fitted ? 'calculate' : 'fit'
   // W75 리뷰: a draft under review cut by an older rule is offered 「새 규칙으로 다시 자르기」, and says whether it holds
   // hand edits (the new cut carries them or stops to ask; what cannot move is lost if the person cuts fresh).
-  const cutRule = status === 'review' && parts && oldCut(parts.origin) && !recut ? { edited: await handEdited(asset, parts) } : null
+  // W75real2-01: a confirmed pose too; the new cut opens a new draft and the confirmed version stays.
+  const cutRule = (status === 'review' || status === 'confirmed') && parts && oldCut(parts.origin) && !recut
+    ? { edited: await handEdited(asset, parts) } : null
   const view: PoseTaskView = { status, recut, upstream, confirmReason: confirmWhy ? null : confirmReason, ...(cutRule && { cutRule }) }
   const confirmHash = confirmWhy ? null : hashJson([
     sourceHash, selectedTouch, rows.map(({ checks, checksOff, confirmReason }) => [checks?.checks, checksOff, confirmReason])
@@ -319,7 +321,7 @@ export async function preparePose(target: CharacterTaskTarget, request: PosePrep
         ? { kind: 'choice', sourceHash: result.sourceHash, hidden: result.hidden?.length ?? null }
         : { kind: 'conflict', sourceHash: result.sourceHash, unkept: result.unkept?.length ?? null,
           unkeptPoints: result.unkeptPoints.length, unkeptMoves: result.unkeptMoves.length, unkeptFx: result.unkeptFx.length,
-          previousPreview: await preview(owner, result.previous), cutPreview: await preview(owner, result.cut) }
+          previousPreview: await partColorPreview(owner, result.previous), cutPreview: await partColorPreview(owner, result.cut) }
       await writeJsonAtomic(choicesPath(owner), { ...choices, recut: { snapshot: current.sourceHash, ask } })
       return '이전 부위 편집을 어떻게 쓸지 골라 주세요.'
     }
