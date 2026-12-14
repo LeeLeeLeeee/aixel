@@ -277,7 +277,7 @@ export function ValueEditor({ target, onBack, onOpen, note }: MethodEditorProps 
             {!layers.length ? <p className="hint">레이어 없음</p> : null}
             {layers.map((layer, i) => <div className="value-row value-layer" key={layer.id}>
               <button type="button" className="btn" aria-pressed={selected?.id === layer.id} onClick={() => setSelectedId(layer.id)}>
-                {i + 1}. {STYLE_LABEL[layer.style]}{selected?.id === layer.id ? ' · 고름' : ''}
+                {i + 1}. {STYLE_LABEL[layer.style]}<span className="value-layer-picked" aria-hidden={selected?.id !== layer.id}> · 고름</span>
               </button>
               <span>{layer.delayMs} ms · {layer.order < 0 ? '뒤' : '앞'}</span>
               <button type="button" className="btn" onClick={() => updateLayer({ ...layer, hidden: layer.hidden ? undefined : true }, '층 보임 바꾸기')}>

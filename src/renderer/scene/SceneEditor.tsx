@@ -11,7 +11,7 @@ import { StepChips } from '../common/StepChips'
 import { errorMessage, useDraftEditor } from '../common/useDraftEditor'
 import { OnOff, SizeChoices } from './SceneFields'
 import { clamp, DragHandle } from './DragHandle'
-import { DIRECTION_WORDS, evenTimes, FIELD_WORDS, hexFromLinear, linearFromHex, materialOf, newTakeId, takeWords, withDirectionCount, withMaterial } from './sceneValues'
+import { DIRECTION_WORDS, evenTimes, FIELD_WORDS, hexFromLinear, linearFromHex, materialOf, newTakeId, sceneCheckWords, takeWords, withDirectionCount, withMaterial } from './sceneValues'
 import '../editor/editor.css'
 import './sceneEditor.css'
 
@@ -423,14 +423,25 @@ function DraftSceneEditor({ target, stageId, onBack, onStage }: MethodEditorProp
     }
     const saved = doc.renderSettings
     const settings = shown.renderSettings
+    const gripEdges = (size: number) => {
+      const half = HANDLE_SIZE.width / 2
+      const boxStart = (size - PNG_BOX) / 2
+      return {
+        near: Math.max(-HANDLE_SIZE.width, boxStart + half),
+        far: Math.min(size + HANDLE_SIZE.width, boxStart + PNG_BOX - half)
+      }
+    }
+    const xGrips = gripEdges(w)
+    const yGrips = gripEdges(h)
     return <>
       {EDGES.map((side) => {
         const horizontal = side === 'top' || side === 'bottom'
         const far = side === 'right' || side === 'bottom'
         const size = horizontal ? h : w
         const offset = clamp(far ? size - settings.margin[side] * scale : settings.margin[side] * scale, 0, size)
-        // Keep opposing grips reachable even if their lines meet or cross.
-        const at = horizontal ? position(w * (far ? 0.72 : 0.28), offset) : position(offset, h * (far ? 0.72 : 0.28))
+        // Leave all four grips outside the anchor's drag area, even on a tiny preview.
+        const edge = far ? 'far' : 'near'
+        const at = { ...HANDLE_SIZE, left: horizontal ? w / 2 : xGrips[edge], top: horizontal ? yGrips[edge] : h / 2 }
         const label = `${EDGE_WORDS[side]} 여백`
         return <div key={side}>
           <div className={`sc-margin-line ${horizontal ? 'horizontal' : 'vertical'}`} style={horizontal ? { top: offset } : { left: offset }} />
@@ -442,7 +453,10 @@ function DraftSceneEditor({ target, stageId, onBack, onStage }: MethodEditorProp
         </div>
       })}
       {anchor && <DragHandle className="sc-handle sc-overlay-handle sc-anchor-grip" aria-label="PNG 바닥 기준점" title="PNG 바닥 기준점"
-        style={position(capture.anchor.x * scale, capture.anchor.y * scale)} disabled={!!editWhy} cancel={cancelDrag}
+        style={{ ...HANDLE_SIZE,
+          left: clamp(capture.anchor.x * scale, xGrips.near + HANDLE_SIZE.width, xGrips.far - HANDLE_SIZE.width),
+          top: clamp(capture.anchor.y * scale, yGrips.near + HANDLE_SIZE.height, yGrips.far - HANDLE_SIZE.height)
+        }} disabled={!!editWhy} cancel={cancelDrag}
         start={sceneDrag('renderSettings', 'PNG 바닥 기준점', (dx, dy, keyboard) => {
           const unit = keyboard ? 1 : scale
           return { ...saved, anchor: {
@@ -618,7 +632,7 @@ function DraftSceneEditor({ target, stageId, onBack, onStage }: MethodEditorProp
           onClick={() => { setTakeId(row.id); setFrame(0); setPlaying(false) }}><Selected on={row.id === t.id} />{i + 1}. {takeWords(row, clips)}</button>)}
       </div>
       <label className="sc-field"><span>클립</span>
-        <select title={t.kind === 'motion' ? `클립을 바꾸면 컷 ${t.frames.length}개의 시각과 재생 시간을 다시 맞춤` : undefined} value={clipValue} disabled={!!lock} onChange={(e) => {
+        <select aria-label="클립" aria-describedby={t.kind === 'motion' ? 'sc-clip-warning' : undefined} value={clipValue} disabled={!!lock} onChange={(e) => {
           const index = e.target.value === '' ? null : Number(e.target.value)
           if (t.kind === 'motion' && index === null) return
           const clip = index === null ? null : { modelHash: doc.model.blob.hash, clipIndex: index }
@@ -628,6 +642,9 @@ function DraftSceneEditor({ target, stageId, onBack, onStage }: MethodEditorProp
           {t.kind === 'still' ? <option value="">기본 자세</option> : null}
           {clips.map((clip, i) => <option key={i} value={i}>{clip.name || `클립 ${i + 1}`} · {clip.durationMs}ms</option>)}
         </select></label>
+      {t.kind === 'motion' && <p className="hint sc-clip-warning" id="sc-clip-warning">
+        클립을 바꾸면 컷 {t.frames.length}개의 찍는 시각을 다시 계산하고 재생 시간을 첫 컷의 {t.frames[0].durationMs}ms로 맞춥니다.
+      </p>}
       {t.kind === 'still' ? (t.clip ? <div className="sc-time">
         <span>찍을 시각 · {time}ms</span>
         <div className="sc-time-track">
@@ -731,7 +748,7 @@ function DraftSceneEditor({ target, stageId, onBack, onStage }: MethodEditorProp
                 </div>
               </div>
               <p className="sc-png-label">렌더 PNG 미리보기</p>
-              <p className="dim-text sc-png-facts" title={captureError ?? undefined}>{captureError ? `${DIRECTION_WORDS[dirId ?? 'single']} · 컷 ${cut + 1} 렌더 실패`
+              <p className="dim-text sc-png-facts">{captureError ? `${DIRECTION_WORDS[dirId ?? 'single']} · 컷 ${cut + 1} 렌더 실패`
                 : capture && dirId ? `${DIRECTION_WORDS[dirId]} · 컷 ${cut + 1}/${take?.frames.length ?? 1} · ${capture.width}×${capture.height}px · ${actual ? '1배' : `${Math.round(scale * 100)}%`}` : '그리는 중…'}</p>
               <p className="dim-text sc-png-facts">{captureError ? (capture ? '이전 설정 그림' : '') : capture ? `모델 범위 ${[capture.bounds.left, capture.bounds.top].map(Math.round).join(',')}–${[capture.bounds.right, capture.bounds.bottom].map(Math.round).join(',')}` : ''}</p>
               <p className="dim-text sc-png-facts">파란 선 바닥선 · 주황 십자 기준점</p>
@@ -740,6 +757,7 @@ function DraftSceneEditor({ target, stageId, onBack, onStage }: MethodEditorProp
               </p>
               <button type="button" className="ed-btn-sm" style={{ visibility: captureError ? 'visible' : 'hidden' }}
                 onClick={() => setCaptureRetry((n) => n + 1)}>PNG 다시 그리기</button>
+              {captureError && <p className="dim-text sc-png-problem" role="status">{captureError}</p>}
             </div>
           </div>
           <footer className="sc-footer">
@@ -805,7 +823,7 @@ function DraftSceneEditor({ target, stageId, onBack, onStage }: MethodEditorProp
                   setFrame(check.cut.frame)
                   setPlaying(false)
                 }}>
-                  <span className="sc-check-level">{check.level === 'block' ? '막음' : '알림'}</span> {check.text}{check.cut ? ` · ${DIRECTION_WORDS[check.cut.direction]} 컷 ${check.cut.frame + 1} 열기` : ''}
+                  <span className="sc-check-level">{check.level === 'block' ? '막음' : '알림'}</span> {sceneCheckWords(check.text)}{check.cut ? ` · ${DIRECTION_WORDS[check.cut.direction]} 컷 ${check.cut.frame + 1} 열기` : ''}
                 </button>
               )) : <p className="dim-text">{view ? '검사 통과' : '검사 읽는 중'}</p>}
             </div>

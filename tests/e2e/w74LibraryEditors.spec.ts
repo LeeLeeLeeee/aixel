@@ -46,6 +46,7 @@ test('L10 팔레트 취소 다음에 경로를 그리고 점 이동을 되돌린
       await expect(save).toBeEnabled()
       await time.press('Home')
       await button(page, '점 끌어 옮기기').click()
+      await expect(page.getByText('점 이동 켬 · 그린 점을 끌어 옮김')).toBeVisible()
       const before = await canvas.screenshot()
       await movePoint(canvas, [0.55, 0.3], [0.55, 0.43])
       await expect.poll(() => canvas.screenshot()).not.toEqual(before)

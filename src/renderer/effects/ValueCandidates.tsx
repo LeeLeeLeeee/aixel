@@ -138,10 +138,12 @@ export function ValueCandidates({ root, assetId, working, palettes, onUse, onCom
           )
         })}
       </div>
-      {doneRuns.length > 1 ? (
-        <div className="value-candidate-row">
+      {doneRuns.length > 1 && shownRun ? (
+        <div className="value-candidate-nav">
           <button type="button" className="btn btn-sm" disabled={runAt >= doneRuns.length - 1} onClick={() => { setRunAt(runAt + 1); setPicked(null) }}>◀ 이전 후보</button>
-          <span className="hint">{shownRun?.task.kind === 'valueCandidates' ? shownRun.task.reason : null}</span>
+          <span className="hint">실행 {shownRun.number}의 후보
+            {shownRun.task.kind === 'valueCandidates' && shownRun.task.reason ? ` · 다시 요청: ${shownRun.task.reason}` : ''}
+          </span>
           <button type="button" className="btn btn-sm" disabled={runAt === 0} onClick={() => { setRunAt(runAt - 1); setPicked(null) }}>다음 후보 ▶</button>
         </div>
       ) : null}
@@ -161,7 +163,7 @@ export function ValueCandidates({ root, assetId, working, palettes, onUse, onCom
         <button type="button" className="btn" disabled={!pickedCandidate?.file} onClick={() => pickedCandidate?.file && onUse({ ...pickedCandidate.file, id: working.id, name: working.name })}>
           받기
         </button>
-        <button type="button" className="btn" disabled={!pickedCandidate?.file} onClick={() => setPicked(null)} title="비교를 끝냄 · 후보는 보관">버리기</button>
+        <button type="button" className="btn" disabled={!pickedCandidate?.file} onClick={() => setPicked(null)}>비교 끝내기</button>
       </div>
     </section>
   )

@@ -422,8 +422,9 @@ export function PathEditor({ root, open, use, target, backdrop, onAttached, onCl
   const methods: DrawMethod[] = timed ? ['drag', 'stamp', 'tip'] : ['drag', 'stamp']
   const where = timed ? `컷 ${cut === null ? '-' : cut + 1} · ${Math.round(shownT)} / ${length}ms` : `점 ${work.points.length}개`
   const travelWhy = !timed ? '시간이 있는 경로만 가능' : sets === null ? '묶음 읽는 중' : sets.length ? '' : '스킬 그림 묶음 없음'
-  const pathNotice = !moving && timed && method === 'stamp' && work.points.some((point) => point.tMs === stampTime(durations, work.startCut, shownT))
-    ? '현재 컷의 경로 점 1개를 바꿈' : ''
+  const replacesStamp = !moving && timed && method === 'stamp' && work.points.some((point) => point.tMs === stampTime(durations, work.startCut, shownT))
+  const pathNotice = replacesStamp ? '현재 컷의 경로 점 1개를 바꿈'
+    : work.points.length ? `새로 그리기·비우기 · 기존 점 ${work.points.length}개 바꿈` : ''
   const name = work.name.trim() || '새 경로'
 
   return (
@@ -504,20 +505,17 @@ export function PathEditor({ root, open, use, target, backdrop, onAttached, onCl
             {timed && tip?.ok ? (
               <label className="path-field"><span className="hint">따라갈 관절 끝</span>
                 <select className="input input-sm" aria-label="따라갈 관절 끝" value={tipBone} onChange={(e) => setTipBone(e.target.value)}>
-                  {tip.tips.map((x, i) => {
-                    const label = x.label.replace(` (${x.boneId})`, '')
-                    return <option key={x.boneId} value={x.boneId}>{/[가-힣]/.test(label.replace(/ 끝$/, '')) ? label : '관절 끝'} · {i + 1}</option>
-                  })}
+                  {tip.tips.map((tip) => <option key={tip.boneId} value={tip.boneId}>{tip.label}</option>)}
                 </select>
               </label>
             ) : null}
             <div className="path-buttons">
-              <button type="button" className="btn btn-sm" aria-pressed={moving} disabled={!work.points.length} onClick={() => setMoving(!moving)}>점 끌어 옮기기</button>
+              <button type="button" className="btn btn-sm path-move" aria-pressed={moving} disabled={!work.points.length} onClick={() => setMoving(!moving)}>점 끌어 옮기기</button>
               {timed ? <button type="button" className="btn btn-sm" disabled={!cutCount} onClick={() => { setMoving(false); setMethod('stamp') }}>이 컷 점만 다시 찍기</button> : null}
               <button type="button" className="btn btn-sm" disabled={work.points.length < 2} onClick={() => setWork(reverseWork(work))}>그린 순서 뒤집기</button>
               <button type="button" className="btn btn-sm" disabled={!work.points.length} onClick={() => { setWork({ ...work, points: [] }); setT(0) }} title={work.points.length ? `경로 점 ${work.points.length}개를 지움` : undefined}>경로 비우기</button>
             </div>
-            <p className="hint why-slot">{pathNotice || (work.points.length ? `새로 그리기·비우기 · 기존 점 ${work.points.length}개 바꿈` : '')}</p>
+            <p className="hint why-slot">{[moving && '점 이동 켬 · 그린 점을 끌어 옮김', pathNotice].filter(Boolean).join(' · ')}</p>
             {timed ? (
               <label className="path-field"><span className="hint">{`재생 시간 · ${length}ms`}</span>
                 <input type="range" aria-label="재생 시간" min={20} max={Math.max(2000, length * 2)} step={10} value={length || 20} disabled={work.points.length < 2}

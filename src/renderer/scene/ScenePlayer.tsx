@@ -24,6 +24,8 @@ function useSceneSet(target: StageTarget, source: { version: number | null; read
     let live = true
     void window.aixelScene.renderSet(target, source.version).then((r) => {
       if (live) setLoaded({ key, set: r.ok ? r.value : null, error: r.ok ? null : r.error })
+    }, (error: unknown) => {
+      if (live) setLoaded({ key, set: null, error: error instanceof Error ? error.message : String(error) })
     })
     return () => { live = false }
     // The key names the target, the version and what it holds.
@@ -71,7 +73,13 @@ function Player(p: PlayerProps & SetSource & { overlay?: SetSource & { label: st
   const count = row?.frames.length ?? 0
   const at = Math.min(frame, Math.max(0, count - 1))
   const cut = row?.frames[at] ?? null
-  const before = row ? p.overlay?.loaded?.set?.directions.find(({ id }) => id === row.id)?.frames[at]?.png ?? null : null
+  const comparison = p.overlay?.loaded
+  const before = row ? comparison?.set?.directions.find(({ id }) => id === row.id)?.frames[at] : undefined
+  const overlayWhy = !p.overlay ? null : !comparison ? '비교 렌더 읽는 중'
+    : comparison.error ? `비교 렌더 읽기 실패 · ${comparison.error}`
+    : !comparison.set ? '비교 렌더 없음'
+    : before?.problem ? `비교 컷 읽기 실패 · ${before.problem}`
+    : cut?.png && !before?.png ? '앞 그림에 이 컷 없음' : null
   const openCut: SceneCutKey | null = (p.open && set?.cutChecks[p.open.checkId]) || null
 
   // A check that names a cut opens it and stops playback.
@@ -107,9 +115,9 @@ function Player(p: PlayerProps & SetSource & { overlay?: SetSource & { label: st
   const marks = sameCut ? p.open!.marks : []
   return (
     <div className="scene-player">
-      {p.overlay && before && cut?.png ? <Slider before={before} after={cut.png} beforeLabel={p.overlay.label} afterLabel={label}
+      {p.overlay && before?.png && cut?.png ? <Slider before={before.png} after={cut.png} beforeLabel={p.overlay.label} afterLabel={label}
         marks={marks} backdrop={p.backdrop} opacity={p.overlay.opacity} oneToOne={oneToOne} />
-        : <Single src={cut?.png ?? null} label={p.overlay && cut?.png ? `${label} · 앞 그림에 이 컷 없음` : label} marks={marks}
+        : <Single src={cut?.png ?? null} label={label} marks={marks}
           backdrop={p.backdrop} paint={null} oneToOne={oneToOne} />}
       <div className="scene-player-bar">
         <div className="scene-player-directions">
@@ -135,9 +143,12 @@ function Player(p: PlayerProps & SetSource & { overlay?: SetSource & { label: st
         </div>
         <span className="scene-player-why" title={cutWhy ?? undefined}>{status}</span>
         {(p.loaded?.error || cut?.problem) && <button type="button" className="btn btn-sm" onClick={p.reload}>렌더 다시 읽기</button>}
-        {p.overlay?.loaded?.error && <button type="button" className="btn btn-sm" title={p.overlay.loaded.error}
-          onClick={p.overlay.reload}>비교 렌더 다시 읽기</button>}
       </div>
+      {p.overlay && <div className="scene-overlay-status">
+        <span className="hint" role="status">{overlayWhy}</span>
+        {(comparison?.error || before?.problem) && <button type="button" className="btn btn-sm"
+          onClick={p.overlay.reload}>비교 렌더 다시 읽기</button>}
+      </div>}
       {p.make ? (
         <div className="scene-player-make">
           <div>

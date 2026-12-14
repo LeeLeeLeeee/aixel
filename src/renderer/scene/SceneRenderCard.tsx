@@ -67,6 +67,7 @@ export function useSceneRender(p: {
 
   const input = inputs?.find((row) => row.version === version) ?? inputs?.at(-1) ?? null
   const takes = input?.takes.filter((take) => take.kind === kind) ?? []
+  const takeLabels = takes.map((row, i) => `${i + 1}. ${takeWords(row, input?.clips ?? [])}`)
   const take = takes.find(({ id }) => id === takeId) ?? takes[0] ?? null
   const set = draftSet?.hash === p.draftHash ? draftSet?.set ?? null : null
   const row = set?.directions.find(({ id }) => id === direction) ?? set?.directions.find(({ id }) => id === set.baseDirection) ?? null
@@ -76,10 +77,10 @@ export function useSceneRender(p: {
     : error ? `조명과 카메라 판 읽기 실패 · ${error}`
     : !input ? '조명과 카메라 · 판 확정 먼저' : null
   const takeWhy = input && !take ? `조명과 카메라 · ${kind === 'still' ? '정지' : '동작'} 계획 확정 먼저` : null
+  const oldCount = set?.directions.reduce((n, d) => n + d.frames.length, 0) ?? 0
   const cutWhy = scope === 'cuts' ? partialWhy() : null
   const reasonWhy = (scope === 'cuts' || rerun) && !reason.trim() ? '다시 렌더하는 까닭 먼저' : null
   const why = p.busyWhy ?? inputWhy ?? takeWhy ?? cutWhy ?? reasonWhy
-  const oldCount = set?.directions.reduce((n, d) => n + d.frames.length, 0) ?? 0
   const change = scope === 'all'
     ? oldCount ? `받기 · 기존 ${oldCount}컷을 새 렌더로 바꿈` : '결과 비교 후 받기'
     : row ? `받기 · ${DIRECTION_WORDS[row.id]} 컷 ${cut + 1}만 바꿈` : ''
@@ -90,7 +91,11 @@ export function useSceneRender(p: {
     if (input && p.draftInput !== null && p.draftInput !== input.version) {
       return `작업본의 조명과 카메라 ${p.draftInput}판 선택 또는 전체 렌더`
     }
-    if (take && set.takeId !== take.id) return '다른 컷 계획 · 전체 렌더 먼저'
+    if (take && set.takeId !== take.id) {
+      const draftPlan = takeLabels[takes.findIndex(({ id }) => id === set.takeId)]
+      const restore = draftPlan ? `작업본 계획 「${draftPlan}」 선택` : '작업본 컷 계획 없음'
+      return `${restore} · 전체 렌더를 받으면 기존 ${oldCount}컷을 바꿈`
+    }
     return null
   }
   const send = (): void => {
@@ -129,7 +134,7 @@ export function useSceneRender(p: {
         <label className="paint-field">
           계획
           <select value={take?.id ?? ''} disabled={!takes.length} onChange={(event) => setTakeId(event.currentTarget.value)}>
-            {takes.length ? takes.map((row, i) => <option key={row.id} value={row.id}>{i + 1}. {takeWords(row, input?.clips ?? [])}</option>) :
+            {takes.length ? takes.map((row, i) => <option key={row.id} value={row.id}>{takeLabels[i]}</option>) :
               <option value="">{kind === 'still' ? '정지 계획 없음' : '동작 계획 없음'}</option>}
           </select>
         </label>

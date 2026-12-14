@@ -31,6 +31,9 @@
 .value-candidate { display: flex; flex-direction: column; gap: 4px; align-items: center; padding: 6px; border-radius: 6px; background: #111; min-height: 150px; }
 .value-candidate .hint { text-align: center; min-height: 32px; }
 .value-candidate-row { display: flex; gap: 4px; align-items: center; flex-wrap: wrap; }
+.value-candidate-nav { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 4px; align-items: center; }
+.value-candidate-nav .hint { overflow-wrap: anywhere; }
+.value-candidate-nav .btn { min-height: 36px; }
 .value-candidate-row input { flex: 1; min-width: 120px; }
 .start-shapes-main { display: flex; gap: 16px; padding: 14px 24px; justify-content: center; align-items: flex-start; flex-wrap: wrap; }
 .start-shapes-list { flex: 1 1 600px; max-width: 620px; display: flex; flex-direction: column; gap: 8px; }

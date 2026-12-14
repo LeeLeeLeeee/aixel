@@ -16,6 +16,7 @@
 .value-column > .btn { justify-self: start; }
 .value-editable { min-width: 0; padding: 0; margin: 0; border: 0; }
 .value-layer { margin-top: 8px; }
+.value-layer-picked[aria-hidden="true"] { visibility: hidden; }
 .value-timeline { margin-top: 16px; }
 .value-timeline-label, .value-time-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .value-time-row { width: 100%; color: inherit; background: transparent; border: 0; cursor: pointer; text-align: left; margin-top: 4px; }

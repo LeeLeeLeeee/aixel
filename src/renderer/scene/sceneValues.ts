@@ -39,6 +39,14 @@ export function evenTimes(durationMs: number, count: number): number[] {
   return Array.from({ length: count }, (_, i) => Math.round((last * i) / count))
 }
 
+/** Checks carry the direction ID in saved and CLI text; use the player's direction names in the UI. */
+export function sceneCheckWords(text: string): string {
+  const word = (_match: string, id: SceneDirectionId) => DIRECTION_WORDS[id]
+  return text
+    .replace(/^(se|ne|sw|nw|single|e|s|n|w)(?= \d+번째 컷:)/, word)
+    .replace(/(?<=그림 세트에서 )(se|ne|sw|nw|single|e|s|n|w)(?= 방향 위치)/, word)
+}
+
 export function takeWords(take: SceneTake, clips: readonly { name: string }[]): string {
   const clip = take.clip ? clips[take.clip.clipIndex]?.name ?? `클립 ${take.clip.clipIndex + 1}` : '기본 자세'
   return take.kind === 'still' ? `정지 · ${clip}` : `동작 · ${clip} · ${take.frames.length}컷`
