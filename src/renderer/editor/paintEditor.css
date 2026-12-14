@@ -21,8 +21,13 @@
 .pe-footer input { max-width: 88px; }
 .pe-footer button { font-size: 11px; }
 .pe-status { overflow: auto; }
-/* Every tool's settings fit in one fixed height, so switching tools never moves the sections below. */
-.ed-side-sec.pe-props { height: 264px; gap: 6px; overflow: auto; }
+/* Every tool's settings fit in one fixed height, so switching tools never moves the sections below.
+   W74 e2eA: with 36px buttons the brush needed 320px and the side column scrolled at 1280×800; the five brush sizes now
+   share one row (narrower side padding) and the colour sits beside the sample, so a lower height holds every tool. */
+.ed-side-sec.pe-props { height: 250px; gap: 6px; overflow: auto; }
+.pe-props .step-chips-options .ed-btn-sm { padding-inline: 5px; }
+.pe-brush-row { display: flex; align-items: center; gap: 8px; }
+.pe-brush-row > .pe-brush-sample { flex: 1; min-width: 0; }
 .pe-footer > .pe-history-why { width: 190px; flex: none; color: #a3a3a3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pe-line { margin: 0; min-height: calc(2 * 1.45em); }
 .pe-fields, .pe-layers { display: grid; gap: 5px; }
