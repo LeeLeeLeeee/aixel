@@ -176,6 +176,9 @@ test('동작에서 고른 컷과 레이어의 칸만 다시 요청하고 해당 
     expect(await grids()).toEqual(expected)
 
     await button('다음 컷 보기').click()
+    // Paint only once cut 2 and its underlay are on the canvas, as a person does.
+    await expect(preview(2)).toBeVisible()
+    await expect(highlight).toBeVisible()
     await button(DARK).click()
     await page.mouse.click(...await at(9, 8))
     expected[1][8 * SIZE + 9] = RED

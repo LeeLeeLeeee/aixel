@@ -123,7 +123,9 @@ test('M47 5: 몸 틀을 고를 때와 몸 틀 카드에 틀마다 작은 그림'
   await withApp('body', async () => {}, async (page) => {
     await openNewAsset(page)
     const thumbs = page.getByRole('group', { name: '몸 틀 모양' })
-    await expect(thumbs.getByRole('button')).toHaveCount(6)
+    // W75motion (ee6f5c14): the six plans and the four example bodies 용, 고릴라, 고래, 물개.
+    await expect(thumbs.getByRole('button')).toHaveCount(10)
+    for (const name of ['용', '고릴라', '고래', '물개']) await expect(thumbs.getByRole('button', { name: new RegExp(`^${name}.*예시`) })).toHaveCount(1)
     expect(await painted(page, '.body-thumbs canvas[data-plan="quadruped@latest"]')).toBeGreaterThan(20)
     const thumb = thumbs.getByRole('button', { name: /네발짐승/ })
     const none = thumbs.getByRole('button', { name: /몸 틀 없음/ })
