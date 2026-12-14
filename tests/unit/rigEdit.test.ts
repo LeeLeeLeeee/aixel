@@ -344,11 +344,14 @@ describe('rig motion checks', () => {
     const weight = '1번: 몸의 중심(3열)이 디딘 곳(0~1열) 앞으로 2칸 벗어났는데 2번에서 받쳐 주는 발도, 계속 넘어지는 움직임도 없음'
     const lastWeight = '1번(마지막): 몸의 중심(3열)이 디딘 곳(0~1열) 밖에서 끝남. 넘어지는 동작이 아니면 받쳐 줄 발이 필요'
     const other = { text: '다른 검사 알림', notice: true }
+    const checkedWeight = { text: weight, check: 'plan' as const, rule: 'weight' }
+    await recordRigMotionChecks(stage, document, source, [checkedWeight, other])
+    expect(await openMotion(target)).toMatchObject({ rigFailures: [checkedWeight, other], canConfirm: false })
     const file = join(stage.dir, 'rig-checks', `v${source.version}-${hash}.json`)
-    const saved = [weight, lastWeight, other]
+    const saved = [weight, lastWeight, checkedWeight, other]
     await writeJsonAtomic(file, saved)
     expect(await openMotion(target)).toMatchObject({
-      rigFailures: slides ? [other] : [{ text: weight }, { text: lastWeight }, other],
+      rigFailures: slides ? [other] : [{ text: weight }, { text: lastWeight }, checkedWeight, other],
       canConfirm: slides
     })
     if (slides) expect((await confirmMotion(target, hash)).version).toBe(1)
