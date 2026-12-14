@@ -307,6 +307,7 @@
   display: block;
 }
 .ed-art > div.ed-layer { inset: 0; }
+.ed-pose-change { image-rendering: pixelated; pointer-events: none; }
 .ed-compare-controls {
   position: absolute;
   left: 8px;
@@ -1554,6 +1555,7 @@
   padding: 0;
   min-width: 0;
 }
+.ed-pose-next { display: flex; align-items: center; justify-content: space-between; gap: 8px; height: 36px; }
 
 /* The rig interaction layers are confined to the picture, not the surrounding panels. */
 .ed-rig-layers { position: absolute; inset: 0; z-index: 8; overflow: hidden; touch-action: none; background: transparent; transition: background 180ms; }
@@ -1571,6 +1573,8 @@
 .ed-rig-turn-line { position: absolute; height: 1px; background: #fff; transform-origin: 0 0; }
 .ed-rig-turn-label { position: absolute; padding: 2px 4px; background: #171717; color: #fff; font-size: 11px; white-space: nowrap; }
 .ed-rig-turn-ghost { position: absolute; left: 0; top: 0; image-rendering: pixelated; opacity: .75; }
+.ed-rig-turn-clip { position: absolute; inset: 0; overflow: clip; }
+.ed-rig-turn-clip .ed-rig-turn-ghost { opacity: .6; }
 /* M13a: the palette and tool windows by the mouse, and the selected area's action row. */
 .ed-pop-shade {
   position: fixed;

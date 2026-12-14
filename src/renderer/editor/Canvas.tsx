@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { Point, Rect } from '../../core/methods/pixel/tools'
 import type { ColorSource } from '../../core/methods/pixel/tools'
 import type { EditorLayer, EditorView } from '../../shared/editor'
@@ -23,6 +23,7 @@ interface Props {
   compareOpacity?: number
   poseWipeCells?: EditorLayer['cells']
   poseWipeModel?: EditorLayer
+  poseChange?: { cells: EditorLayer['cells']; opacity: number }
   underlayView: boolean
   underlayOpacity?: number
   underlayDiff?: number[]
@@ -74,9 +75,10 @@ interface Props {
 }
 
 const tintedCanvases = new WeakMap<(string | null)[], Map<string, HTMLCanvasElement>>()
+export const POSE_CHANGE_TINT = '#64dfff'
 
-/** W70b 30번: a cut washed with one colour (앞 컷 red, 뒤 컷 blue, as Aseprite's onion skin), so the two are told apart. */
-function tintedCanvas(width: number, height: number, cells: (string | null)[], tint: string): HTMLCanvasElement {
+/** Wash with one colour while preserving the cut's transparent pixels. */
+export function tintedCanvas(width: number, height: number, cells: (string | null)[], tint: string): HTMLCanvasElement {
   const byTint = tintedCanvases.get(cells) ?? new Map<string, HTMLCanvasElement>()
   tintedCanvases.set(cells, byTint)
   const cached = byTint.get(tint)
@@ -152,6 +154,7 @@ export function Canvas(props: Props): React.JSX.Element {
   const scrollRef = useRef<HTMLDivElement>(null)
   const artRef = useRef<HTMLCanvasElement>(null)
   const beforeRef = useRef<HTMLCanvasElement>(null)
+  const poseChangeRef = useRef<HTMLCanvasElement>(null)
   const [cursor, setCursor] = useState<Point | null>(null)
   const [badge, setBadge] = useState<ReturnType<typeof hoverBadgePlacement>>(null)
   const [pos, setPos] = useState(50)
@@ -161,6 +164,14 @@ export function Canvas(props: Props): React.JSX.Element {
   const width = view.width * zoom
   const height = view.height * zoom
   const beforeCells = props.poseWipeCells ?? (props.compare ? view.compare?.cells : undefined)
+  const poseChangeCells = props.poseChange?.cells
+
+  useLayoutEffect(() => {
+    const ctx = poseChangeRef.current?.getContext('2d')
+    if (!ctx || !poseChangeCells) return
+    ctx.clearRect(0, 0, view.width, view.height)
+    ctx.drawImage(tintedCanvas(view.width, view.height, poseChangeCells, POSE_CHANGE_TINT), 0, 0)
+  }, [view.width, view.height, poseChangeCells])
 
   useEffect(() => {
     const canvas = artRef.current
@@ -388,6 +399,8 @@ export function Canvas(props: Props): React.JSX.Element {
           }}>
             <canvas ref={artRef} width={width} height={height} className="ed-layer" style={{ transform, filter }} />
           </div>
+          {props.poseChange ? <canvas ref={poseChangeRef} aria-hidden="true" width={view.width} height={view.height}
+            className="ed-layer ed-pose-change" style={{ width, height, transform, opacity: props.poseChange.opacity }} /> : null}
           {sel ? (
             <div
               aria-hidden="true"

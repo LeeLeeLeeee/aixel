@@ -17,7 +17,7 @@ import { settingsPath } from '../../src/core/stages/motions'
 import { EditorSession, POSE_LAYER_ON_WHY } from '../../src/main/editorService'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { vi } from 'vitest'
-import { chipLines, drawButtons, drawnCanvas, MODEL_LAYER_ID, REBUILDING } from '../../src/renderer/editor/drawnCuts'
+import { chipLines, drawButtons, drawnCanvas, hasChangedDrawnPose, MODEL_LAYER_ID, REBUILDING } from '../../src/renderer/editor/drawnCuts'
 import { RigPanel } from '../../src/renderer/editor/RigPanel'
 import type { EditorDrawn, EditorLayer, EditorRig, EditorView } from '../../src/shared/editor'
 import { DARK, RED, tempDir, tempLibrary, writeSamplePng } from './helpers'
@@ -275,6 +275,14 @@ describe('W71 편집기 화면: 컷 칩과 다시 그리기 단추', () => {
     expect(chipLines(drawn.cuts.d)).toEqual(['기준 그대로', '자세가 바뀜'])
   })
 
+  it('그림이 있는 컷의 자세가 달라졌을 때만 그림 위에 자세를 표시한다', () => {
+    expect(hasChangedDrawnPose(drawn.cuts.a)).toBe(false)
+    expect(hasChangedDrawnPose(drawn.cuts.b)).toBe(true)
+    expect(hasChangedDrawnPose({ ...drawn.cuts.c, poseChanged: true })).toBe(false)
+    expect(hasChangedDrawnPose(drawn.cuts.d)).toBe(true)
+    expect(hasChangedDrawnPose(undefined)).toBe(false)
+  })
+
   it('남은 컷은 안 그린 컷과 자세가 바뀐 컷, 다시 지을 컷이고 손질한 컷은 빼고 번호를 알린다', () => {
     const { here, left } = drawButtons(view('a'), drawn, rig())
     expect(here).toMatchObject({ label: '이 자세로 다시 그리기', why: null, ask: { cuts: ['a'], skippedHand: [] }, rebuild: null })
@@ -302,11 +310,15 @@ describe('W71 편집기 화면: 컷 칩과 다시 그리기 단추', () => {
       turn: { images: null, text: null }, paintColor: null, scope: 'frame' as const, onScope: vi.fn(), orderChanged: false, act: vi.fn(), onNote: vi.fn(),
       range: { mode: 'none' as const, setMode: vi.fn(), strength: 50, setStrength: vi.fn() }, points: null
     }
-    const drawnHtml = renderToStaticMarkup(RigPanel({ ...props, draw: { ...drawButtons(view('a'), drawn, rig()), onDraw: vi.fn() } }))
+    const buttons = { ...drawButtons(view('a'), drawn, rig()), onDraw: vi.fn() }
+    const drawnHtml = renderToStaticMarkup(RigPanel({ ...props, draw: { ...buttons, poseChanged: false } }))
     expect(drawnHtml).toContain('이 자세로 다시 그리기')
     expect(drawnHtml).toContain('남은 컷 모두 다시 그리기 · 2컷')
     expect(drawnHtml).toContain('손질한 컷 2번은 빼고 담습니다')
     expect(drawnHtml).not.toContain('다시 짓기')
+    expect(drawnHtml).toContain('<div class="ed-pose-next"></div>')
+    const changedHtml = renderToStaticMarkup(RigPanel({ ...props, draw: { ...buttons, poseChanged: true } }))
+    expect(changedHtml).toMatch(/<div class="ed-pose-next"><span role="status">자세가 바뀜<\/span><button[^>]*>이 자세로 다시 그리기<\/button><\/div>/)
     const oldHtml = renderToStaticMarkup(RigPanel(props))
     expect(oldHtml).toContain('이 자세로 다시 짓기')
     expect(oldHtml).not.toContain('다시 그리기')
