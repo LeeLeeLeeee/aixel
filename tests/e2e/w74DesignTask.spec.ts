@@ -277,6 +277,15 @@ test('D03 시안 고르기와 취소, 격자 크기 바꾸기, 확정한 크기�
       await expect(confirm).toBeEnabled({ timeout: 60_000 })
       const gamePicture = () => first.locator('img.design-card-fit').getAttribute('src')
       const autoPicture = await gamePicture()
+      // t-dp 보고서 흠 1: 확정 sits in one place on every visit. Clicking a card scrolls the task body a little (the
+      // way a person scrolls to reach it), so the place is read in the body's content, not on the screen.
+      const placeInBody = () => confirm.evaluate((el) => {
+        const body = el.closest('.task-body')
+        if (!body) throw new Error('일 화면 본문이 없습니다.')
+        const r = el.getBoundingClientRect()
+        return { x: r.x, y: r.y + body.scrollTop, scrolled: body.scrollTop }
+      })
+      const visitAt = await placeInBody()
 
       // 48 칸 wide: the picked 시안 is worked out again; 확정 waits in the same place, then opens on a new picture.
       const summary = page.locator('.card', { has: page.getByRole('heading', { name: /^고른 시안이 바뀌는 점/ }) })
@@ -309,6 +318,9 @@ test('D03 시안 고르기와 취소, 격자 크기 바꾸기, 확정한 크기�
       await expect(picked(first)).toBeVisible()
       await expect(pick(third)).toBeVisible()
       await expect(first).toContainText('계산 끝', { timeout: 60_000 })
+      await expect(confirm).toBeEnabled()
+      const again = await placeInBody()
+      expect({ x: again.x, y: again.y }).toEqual({ x: visitAt.x, y: visitAt.y })
       await pickSize(sized, false)
       expect(await gamePicture()).toBe(sizedPicture)
 
@@ -321,6 +333,23 @@ test('D03 시안 고르기와 취소, 격자 크기 바꾸기, 확정한 크기�
       expect(handedPixels).toEqual(pixelsOf(sizedPicture))
       const design = await new StageStore<PixelDocument>(asset, '01-design').latestVersion()
       expect(handed.origin?.inputs).toEqual([expect.objectContaining({ stageId: '01-design', version: 1, hash: design?.documentHash })])
+
+      // W2-06 (묶음 B): with 1판 confirmed, 「확정 판과 견주기」 keeps the confirmed 시안 1 as its base. With 시안 1 still
+      // picked it shows that one alone; picking 시안 3 puts it over the base, and the card does not move.
+      const versus = page.getByRole('region', { name: '확정 판과 견주기' })
+      const versusLine = versus.locator('.task-compare-line')
+      await expect(versusLine).toHaveText('다른 시안을 고르면 확정한 시안 1과 견줍니다.')
+      await expect(versus.locator('.pic-layer img')).toHaveCount(1)
+      const versusAt = await versus.boundingBox()
+      await pick(third).click()
+      await expect(picked(third)).toBeVisible()
+      await expect(versusLine).toContainText('비교: 확정 1판 · 시안 1 ↔ 고른 시안 3', { timeout: 60_000 })
+      await expect(versus.getByRole('button', { name: /^밀어 보기 · / })).toHaveText('밀어 보기 · 켬')
+      await expect(versus.locator('.pic-tag-left')).toHaveText('왼쪽 · 확정 1판 · 시안 1')
+      await expect(versus.locator('.pic-tag-right')).toHaveText('오른쪽 · 고른 시안 3')
+      const versusNow = await versus.boundingBox()
+      expect([versusNow?.x, versusNow?.height]).toEqual([versusAt?.x, versusAt?.height])
+      await shot(page, 'd03-versus')
     } finally {
       await app.close()
     }
