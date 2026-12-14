@@ -218,4 +218,6 @@
 /* 2판 2-14: the motion card list never scrolls sideways at 1440; card text wraps inside the 220px column. */
 .pick-cards { overflow-x: hidden; }
 .pick-card { min-width: 0; inline-size: 100%; box-sizing: border-box; }
+/* W74 wfix-d: `.btn`'s 36px floor would let the fixed-height list squeeze a card below its words; a card keeps its content's height. */
+.btn.pick-card { min-block-size: auto; }
 .pick-card-words > * { white-space: normal; overflow-wrap: anywhere; max-inline-size: 100%; }
