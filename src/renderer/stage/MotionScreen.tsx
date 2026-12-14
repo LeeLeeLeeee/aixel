@@ -12,7 +12,7 @@ import { DIRECTION_WORDS, directionPartsLabel, RIG_STAGES, type Direction, type 
 import { partLabel } from '../../shared/partNames'
 import { wordJosa } from '../../shared/korean'
 import { OldMotionsAsk, oldMotionsWords } from './OldMotionsAsk'
-import type { StageTarget } from '../../shared/stages'
+import { PIXEL_CHARACTER_BASE, type StageTarget } from '../../shared/stages'
 import { RunLoginHelp } from '../common/RunLoginHelp'
 import { RunChoiceFields, saveTool, useRunChoice } from '../common/RunChoice'
 import { TopBar, useAssetRuns } from '../common/TopBar'
@@ -78,6 +78,8 @@ interface Props {
 
 export function MotionScreen(props: Props): React.JSX.Element {
   const { root, assetId, stageId, assetName, onLibrary, onBase, onOpen, onStage, onOpenDoc } = props
+  // W74: 「모형 단계 더하기」 and 「부위 리그 더하기」 sit on the 손질 stage screen, not on the character's task screen.
+  const toTouch = (): void => onStage(PIXEL_CHARACTER_BASE[3])
   const runs = useAssetRuns(root, assetId)
   const [list, setList] = useState<MotionList | null>(null)
   const [activeBuildName, setActiveBuildName] = useState<string | null>(null)
@@ -129,10 +131,10 @@ export function MotionScreen(props: Props): React.JSX.Element {
             <>
               {list.pick ? <MotionPicker root={root} assetId={assetId} pick={list.pick} motions={list.motions} runs={runs}
                 onStage={onStage} onOpen={onOpen} onOpenDoc={onOpenDoc} onChanged={refresh} onActiveBuild={setActiveBuildName} />
-                : list.models ? <ModelMotion models={list.models} motions={list.motions} onAddModel={onBase} onAddBody={() => onStage(RIG_STAGES[1])} onCreate={async (request) => {
+                : list.models ? <ModelMotion models={list.models} motions={list.motions} onAddModel={toTouch} onAddBody={() => onStage(RIG_STAGES[1])} onCreate={async (request) => {
                   const created = await window.aixelMotions.fromModel({ root, assetId }, request)
                   onOpen(created.stageId)
-                }} /> : list.addRig ? <NoRig addRig={list.addRig} onTouch={onBase} /> : null}
+                }} /> : list.addRig ? <NoRig addRig={list.addRig} onTouch={toTouch} /> : null}
               <NewMotion sourceVersion={list.sourceVersion} design={list.designInput} folded={!!list.pick} title={list.addRig && !list.pick ? DESIGN_OR : DESIGN_OWN}
                 ai={list.pick ? { root, assetId, fitReady: !!list.pick.fit, runs, drafts: list.pick.drafts ?? [] } : undefined} onCreate={async (request) => {
                 const created = await window.aixelMotions.create({ root, assetId }, request)

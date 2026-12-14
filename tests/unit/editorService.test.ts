@@ -350,4 +350,25 @@ describe('editor session', () => {
     await seen
     session.close()
   })
+
+  // W74 fix1: the watcher checks 150ms after draft.json changes. A person's own save that is slow to return after
+  // writing the draft (a busy machine) must not show as 「다른 창이 고쳤다」; an outside write afterwards still does.
+  it('does not take its own slow save for an outside change', async () => {
+    const { session, ai } = await setup()
+    await session.view()
+    let outside = 0
+    session.watch(() => { outside++ })
+    const save = session.stage.saveEdit.bind(session.stage)
+    session.stage.saveEdit = async (input) => {
+      const saved = await save(input)
+      await new Promise((resolve) => setTimeout(resolve, 400))
+      return saved
+    }
+    await session.act({ type: 'cells', layerId: 'body', cells: [{ x: 2, y: 0, before: null, after: RED }] })
+    await new Promise((resolve) => setTimeout(resolve, 400))
+    expect(outside).toBe(0)
+    await aiPaint(ai, 3, 0, null, RED)
+    await expect.poll(() => outside, { timeout: 2000 }).toBe(1)
+    session.close()
+  })
 })

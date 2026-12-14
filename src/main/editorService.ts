@@ -173,6 +173,8 @@ export class EditorSession {
   private watcher: FSWatcher | null = null
   private timer: NodeJS.Timeout | null = null
   private lastHash = ''
+  /** This session's own save while it runs: the watcher waits for it, so a save slow to return is not an outside change. */
+  private saving: Promise<unknown> | null = null
   /** The cut the window shows; falls back to the first when it is gone (deleted, undone). */
   private selected: string | null = null
   /** M5: runs the rig motion's Python build for 「이 자세로 다시 짓기」. Set by the app when it can. */
@@ -747,6 +749,10 @@ export class EditorSession {
    * changed first fail that check and are refused as a conflict.
    */
   private async applyHuman(build: (doc: PixelDocument) => Promise<Built>): Promise<string | undefined> {
+    return this.own(this.applyHumanOnce(build))
+  }
+
+  private async applyHumanOnce(build: (doc: PixelDocument) => Promise<Built>): Promise<string | undefined> {
     for (let attempt = 0; ; attempt++) {
       const doc = await this.document()
       const { changes, reason, select, builds, addedLayerId, linked } = await build(doc)
@@ -766,14 +772,18 @@ export class EditorSession {
   }
 
   async undo(): Promise<string | null> {
-    const bundle = await this.stage.undo()
-    if (bundle) this.lastHash = bundle.beforeHash
+    const bundle = await this.own(this.stage.undo().then((done) => {
+      if (done) this.lastHash = done.beforeHash
+      return done
+    }))
     return bundle ? `되돌림: ${whoLabel(bundle.author)} · ${bundle.reason}` : null
   }
 
   async redo(): Promise<string | null> {
-    const bundle = await this.stage.redo()
-    if (bundle) this.lastHash = bundle.afterHash
+    const bundle = await this.own(this.stage.redo().then((done) => {
+      if (done) this.lastHash = done.afterHash
+      return done
+    }))
     return bundle ? `다시 함: ${whoLabel(bundle.author)} · ${bundle.reason}` : null
   }
 
@@ -798,8 +808,19 @@ export class EditorSession {
     })
   }
 
+  /** Runs one of this session's own saves; `save` sets `lastHash` itself, before the watcher looks again. */
+  private async own<T>(save: Promise<T>): Promise<T> {
+    this.saving = save
+    try {
+      return await save
+    } finally {
+      if (this.saving === save) this.saving = null
+    }
+  }
+
   private async checkOutside(onOutside: () => void): Promise<void> {
     try {
+      while (this.saving) await this.saving.catch(() => undefined)
       if (documentHash(await this.document()) !== this.lastHash) onOutside()
     } catch {
       // draft.json is replaced by rename; a read in between can fail. The next event reads it again.
