@@ -148,6 +148,7 @@ test('paint editor saves and undoes each gesture, compares versions and previews
         await expect.poll(hash).toBe(oldHash)
         await button('다시 하기').click()
         await expect.poll(hash).toBe(after)
+        await expect(undo).toBeEnabled()
         await expect(button('다시 하기')).toBeDisabled()
       }
 
