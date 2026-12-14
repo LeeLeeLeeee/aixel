@@ -191,5 +191,20 @@ describe.skipIf(!pythonPath)('픽셀 손질 일', () => {
     await confirm(ready.tasks[1].confirmHash!)
     expect((await touch.latestVersion())?.inputs[0].stageId).toBe(CLEAN)
   })
+  // W74 t-dp 흠 3: while a run works, 「직접 칠하기」 opens the 손질 작업본 that is there (as the 손질 단계 화면's
+  // 「직접 고치기」 does); making that 작업본 waits for the run.
+  it('실행 중에도 있는 손질 작업본은 편집기로 열고, 새로 만들 때만 실행을 기다린다', async () => {
+    const { task, stage, read } = await setup()
+    const busy = () => { throw new Error('실행 결과를 먼저 처리해 주세요.') }
+    const act = (request: Parameters<typeof actPixelTask>[1]) => actPixelTask(task, request, { pythonPath }, busy)
+    await actPixelTask(task, { kind: 'prepare' }, { pythonPath })
+    const { finalHash } = (await read()).pixel!
+    await expect(act({ kind: 'edit', finalHash })).rejects.toThrow('실행 결과를 먼저 처리해 주세요.')
+    expect(await stage(TOUCH).hasDraft()).toBe(false)
+    await actPixelTask(task, { kind: 'edit', finalHash }, { pythonPath })
+    const hand = await stage(TOUCH).readDraft()
+    await act({ kind: 'edit', finalHash })
+    expect(await stage(TOUCH).readDraft()).toEqual(hand)
+  })
 
 })

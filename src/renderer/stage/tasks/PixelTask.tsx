@@ -4,6 +4,7 @@ import type { RunView } from '../../../shared/runs'
 import type { StageView } from '../../../shared/stages'
 import type { Mark } from '../Picture'
 import { touchOnlyPicture } from '../stageModel'
+import { isEnded } from '../words'
 import { useRunReview } from '../useRunReview'
 import { PixelChoices, usePixelCleanupMarks, type PixelCleanupFocus } from './PixelChoices'
 import { PixelClash, PixelClashActions, usePixelClash, type PixelClashAction, type PixelClashView } from './PixelClash'
@@ -226,12 +227,16 @@ export function PixelTask(p: {
   const toTouch = touchOnly && p.onClassic
     ? <button type="button" className={make ? 'btn' : 'btn btn-primary'} onClick={() => p.onClassic?.(TOUCH)}>손질 단계 화면에서 이어 하기</button>
     : null
+  // W74 t-dp 흠 3: while a run works the editor opens the 손질 작업본 that is there; making one waits for the run.
+  const touchDraft = view.stages.find(({ def }) => def.id === TOUCH)?.draft ?? null
+  const editWaits = pixel && run && !isEnded(run) && !touchDraft ? '손질 작업본은 실행이 끝난 뒤에 만들어집니다. 그때 직접 칠할 수 있습니다.' : null
   const buttons = upstream ? pick.buttons : make ? <>{make}{toTouch}</> : toTouch ?? (clash
     ? <PixelClashActions clash={clash} choices={clashPick.choices} busy={busy || review.reading} onAction={(a) => void onClash(a)} />
     : (
       <>
         <button type="button" className="btn btn-primary" disabled={busy || !task.confirmHash || !pixel} title={task.confirmWhy ?? undefined} onClick={() => void confirm()}>픽셀 손질 확정</button>
-        <button type="button" className="btn" disabled={busy || !!task.lockedWhy || !pixel} title={task.lockedWhy ?? (pixel ? undefined : '바꿀 만한 칸을 찾은 뒤에 열 수 있습니다.')}
+        <button type="button" className="btn" disabled={busy || !!task.lockedWhy || !pixel || editWaits !== null}
+          title={task.lockedWhy ?? editWaits ?? (pixel ? undefined : '바꿀 만한 칸을 찾은 뒤에 열 수 있습니다.')}
           onClick={() => void edit()}>직접 칠하기 · 편집기 열기</button>
         {seeResult}
       </>
@@ -270,6 +275,7 @@ export function PixelTask(p: {
       </main>
       <aside className="task-side">
         {p.action(buttons, text)}
+        {editWaits && !upstream && !clash ? <p className="hint">{editWaits}</p> : null}
         {actionError ? <p className="hint hint-warn" role="alert">{actionError}</p> : null}
         {review.error ? <p className="hint hint-warn" role="alert">{review.error}</p> : null}
         {prepareNote}
