@@ -1,0 +1,533 @@
+{
+  "version": 1,
+  "char": "녹 병정",
+  "body": "biped",
+  "canvas": [
+    64,
+    64
+  ],
+  "ground_y": 62,
+  "height": 48,
+  "bones": [
+    {
+      "name": "pelvis",
+      "parent": null,
+      "pivot": [
+        29,
+        41
+      ],
+      "radius": 1,
+      "part": "pelvis",
+      "side": "centre"
+    },
+    {
+      "name": "torso",
+      "parent": "pelvis",
+      "pivot": [
+        29,
+        39
+      ],
+      "radius": 3,
+      "part": "torso",
+      "side": "centre"
+    },
+    {
+      "name": "neck",
+      "parent": "torso",
+      "pivot": [
+        29,
+        26
+      ],
+      "radius": 2,
+      "part": "neck",
+      "side": "centre"
+    },
+    {
+      "name": "head",
+      "parent": "neck",
+      "pivot": [
+        29,
+        24
+      ],
+      "radius": 1,
+      "part": "head",
+      "side": "centre"
+    },
+    {
+      "name": "arm_l_up",
+      "parent": "torso",
+      "pivot": [
+        29,
+        27
+      ],
+      "radius": 1,
+      "part": "arm_l_up",
+      "side": "far"
+    },
+    {
+      "name": "arm_r_up",
+      "parent": "torso",
+      "pivot": [
+        29,
+        27
+      ],
+      "radius": 1,
+      "part": "arm_r_up",
+      "side": "near"
+    },
+    {
+      "name": "arm_l_lo",
+      "parent": "arm_l_up",
+      "pivot": [
+        28,
+        35
+      ],
+      "radius": 1,
+      "part": "arm_l_lo",
+      "side": "far"
+    },
+    {
+      "name": "arm_r_lo",
+      "parent": "arm_r_up",
+      "pivot": [
+        31,
+        35
+      ],
+      "radius": 1,
+      "part": "arm_r_lo",
+      "side": "near"
+    },
+    {
+      "name": "hand_l",
+      "parent": "arm_l_lo",
+      "pivot": [
+        27,
+        43
+      ],
+      "radius": 1,
+      "part": "hand_l",
+      "side": "far"
+    },
+    {
+      "name": "hand_r",
+      "parent": "arm_r_lo",
+      "pivot": [
+        34,
+        42
+      ],
+      "radius": 1,
+      "part": "hand_r",
+      "side": "near"
+    },
+    {
+      "name": "leg_l_up",
+      "parent": "pelvis",
+      "pivot": [
+        29,
+        41
+      ],
+      "radius": 1,
+      "part": "leg_l_up",
+      "side": "far"
+    },
+    {
+      "name": "leg_r_up",
+      "parent": "pelvis",
+      "pivot": [
+        29,
+        41
+      ],
+      "radius": 1,
+      "part": "leg_r_up",
+      "side": "near"
+    },
+    {
+      "name": "leg_l_lo",
+      "parent": "leg_l_up",
+      "pivot": [
+        31,
+        51
+      ],
+      "radius": 1,
+      "part": "leg_l_lo",
+      "side": "far"
+    },
+    {
+      "name": "leg_r_lo",
+      "parent": "leg_r_up",
+      "pivot": [
+        28,
+        51
+      ],
+      "radius": 1,
+      "part": "leg_r_lo",
+      "side": "near"
+    },
+    {
+      "name": "foot_l",
+      "parent": "leg_l_lo",
+      "pivot": [
+        32,
+        60
+      ],
+      "radius": 1,
+      "part": "foot_l",
+      "side": "far"
+    },
+    {
+      "name": "foot_r",
+      "parent": "leg_r_lo",
+      "pivot": [
+        26,
+        60
+      ],
+      "radius": 1,
+      "part": "foot_r",
+      "side": "near"
+    },
+    {
+      "name": "weapon",
+      "parent": "hand_r",
+      "pivot": [
+        35,
+        45
+      ],
+      "radius": 0,
+      "part": "weapon",
+      "side": "near"
+    }
+  ],
+  "ik": {
+    "arm_l": {
+      "bones": [
+        "arm_l_up",
+        "arm_l_lo"
+      ],
+      "end": [
+        27,
+        43
+      ],
+      "bend": -1
+    },
+    "arm_r": {
+      "bones": [
+        "arm_r_up",
+        "arm_r_lo"
+      ],
+      "end": [
+        34,
+        42
+      ],
+      "bend": -1
+    },
+    "leg_l": {
+      "bones": [
+        "leg_l_up",
+        "leg_l_lo"
+      ],
+      "end": [
+        32,
+        60
+      ],
+      "bend": 1
+    },
+    "leg_r": {
+      "bones": [
+        "leg_r_up",
+        "leg_r_lo"
+      ],
+      "end": [
+        26,
+        60
+      ],
+      "bend": 1
+    }
+  },
+  "slots": [
+    {
+      "name": "arm_l_up",
+      "bone": "arm_l_up",
+      "part": "arm_l_up",
+      "bones": [
+        "arm_l_up"
+      ]
+    },
+    {
+      "name": "arm_l_lo",
+      "bone": "arm_l_lo",
+      "part": "arm_l_lo",
+      "bones": [
+        "arm_l_lo"
+      ]
+    },
+    {
+      "name": "hand_l",
+      "bone": "hand_l",
+      "part": "hand_l",
+      "bones": [
+        "hand_l"
+      ]
+    },
+    {
+      "name": "leg_l_up",
+      "bone": "leg_l_up",
+      "part": "leg_l_up",
+      "bones": [
+        "leg_l_up"
+      ]
+    },
+    {
+      "name": "leg_l_lo",
+      "bone": "leg_l_lo",
+      "part": "leg_l_lo",
+      "bones": [
+        "leg_l_lo"
+      ]
+    },
+    {
+      "name": "foot_l",
+      "bone": "foot_l",
+      "part": "foot_l",
+      "bones": [
+        "foot_l"
+      ]
+    },
+    {
+      "name": "pelvis",
+      "bone": "pelvis",
+      "part": "pelvis",
+      "bones": [
+        "pelvis"
+      ]
+    },
+    {
+      "name": "torso",
+      "bone": "torso",
+      "part": "torso",
+      "bones": [
+        "torso"
+      ]
+    },
+    {
+      "name": "neck",
+      "bone": "neck",
+      "part": "neck",
+      "bones": [
+        "neck"
+      ]
+    },
+    {
+      "name": "head",
+      "bone": "head",
+      "part": "head",
+      "bones": [
+        "head"
+      ]
+    },
+    {
+      "name": "leg_r_up",
+      "bone": "leg_r_up",
+      "part": "leg_r_up",
+      "bones": [
+        "leg_r_up"
+      ]
+    },
+    {
+      "name": "leg_r_lo",
+      "bone": "leg_r_lo",
+      "part": "leg_r_lo",
+      "bones": [
+        "leg_r_lo"
+      ]
+    },
+    {
+      "name": "foot_r",
+      "bone": "foot_r",
+      "part": "foot_r",
+      "bones": [
+        "foot_r"
+      ]
+    },
+    {
+      "name": "arm_r_up",
+      "bone": "arm_r_up",
+      "part": "arm_r_up",
+      "bones": [
+        "arm_r_up"
+      ]
+    },
+    {
+      "name": "arm_r_lo",
+      "bone": "arm_r_lo",
+      "part": "arm_r_lo",
+      "bones": [
+        "arm_r_lo"
+      ]
+    },
+    {
+      "name": "weapon",
+      "bone": "weapon",
+      "part": "weapon",
+      "bones": [
+        "weapon"
+      ]
+    },
+    {
+      "name": "hand_r",
+      "bone": "hand_r",
+      "part": "hand_r",
+      "bones": [
+        "hand_r"
+      ]
+    }
+  ],
+  "tips": {
+    "head": [
+      29,
+      16
+    ],
+    "hand_l": [
+      27,
+      45
+    ],
+    "foot_l": [
+      36,
+      61
+    ],
+    "foot_r": [
+      29,
+      62
+    ],
+    "weapon": [
+      40,
+      33
+    ]
+  },
+  "rest": {
+    "pivots": {
+      "pelvis": [
+        29,
+        41
+      ],
+      "torso": [
+        29,
+        39
+      ],
+      "neck": [
+        29,
+        26
+      ],
+      "head": [
+        29,
+        24
+      ],
+      "arm_l_up": [
+        29,
+        27
+      ],
+      "arm_r_up": [
+        29,
+        27
+      ],
+      "arm_l_lo": [
+        28,
+        35
+      ],
+      "arm_r_lo": [
+        31,
+        35
+      ],
+      "hand_l": [
+        27,
+        43
+      ],
+      "hand_r": [
+        34,
+        42
+      ],
+      "leg_l_up": [
+        29,
+        41
+      ],
+      "leg_r_up": [
+        29,
+        41
+      ],
+      "leg_l_lo": [
+        31,
+        51
+      ],
+      "leg_r_lo": [
+        28,
+        51
+      ],
+      "foot_l": [
+        32,
+        60
+      ],
+      "foot_r": [
+        26,
+        60
+      ],
+      "weapon": [
+        35,
+        45
+      ]
+    },
+    "ends": {
+      "arm_l": [
+        27,
+        43
+      ],
+      "arm_r": [
+        34,
+        42
+      ],
+      "leg_l": [
+        32,
+        60
+      ],
+      "leg_r": [
+        26,
+        60
+      ]
+    }
+  },
+  "edits": [],
+  "symbols": {
+    "1": "#322421",
+    "2": "#342623",
+    "3": "#362925",
+    "4": "#392a26",
+    "5": "#3a2c28",
+    "6": "#3e2d29",
+    "7": "#45322d",
+    "8": "#4a3630",
+    "9": "#4e362f",
+    ".": null,
+    "a": "#503933",
+    "b": "#533c35",
+    "c": "#59423c",
+    "d": "#5d423b",
+    "e": "#5e4741",
+    "f": "#604c44",
+    "g": "#62473f",
+    "h": "#694639",
+    "i": "#6b5349",
+    "j": "#6c4c42",
+    "k": "#6f5c4a",
+    "l": "#755447",
+    "m": "#766251",
+    "n": "#816c5e",
+    "o": "#87725c",
+    "p": "#89563d",
+    "q": "#896552",
+    "r": "#8d776a",
+    "s": "#99856d",
+    "t": "#a2755a",
+    "u": "#a68c69",
+    "v": "#b49d8a",
+    "w": "#d2b49d"
+  },
+  "base": "base.png"
+}

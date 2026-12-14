@@ -62,7 +62,7 @@ def limbs(rig, slots, images):
     return out
 
 
-def caps(rig, slots, images, locked):
+def caps(rig, slots, images, locked, guides=None):
     """Where two limbs meet at a joint (elbow, knee, ankle), the one drawn in front gets a copy of the shown cells of
     the one behind within its half thickness of the joint and joined to it: its end is round over the joint, and the
     limb behind keeps its own drawing there under it. A joint cut flat shows the cut as soon as it bends (2026-11-21
@@ -88,6 +88,8 @@ def caps(rig, slots, images, locked):
         x, y = b["pivot"]
         own = images[front][..., 3] > 0
         near = (np.hypot(xx - x, yy - y) <= shapes[front][1]) & (top == back) & ~locked
+        if guides is not None:
+            near &= guides.allowed[front]
         lab, _ = label(own | near, N8)
         move = near & np.isin(lab, np.unique(lab[own]))   # only cells joined to the part, never a loose piece
         if move.any():
@@ -120,7 +122,7 @@ def attached(own, add):
     return add & np.isin(lab, np.unique(lab[own]))
 
 
-def whole(rig, slots, images):
+def whole(rig, slots, images, guides=None):
     """Per part, the cells the whole part should have that parts drawn later hide and it lacks (None: left as cut).
     A drawing cut into parts leaves every part as the piece that showed: the far upper arm a sliver beside the torso,
     a thigh a stub under the hip, the back the shape of the arm over it (2026-11-21 rock golem). Whole shapes:
@@ -160,8 +162,17 @@ def whole(rig, slots, images):
                     ends[k].append((b["pivot"], into, pair[1] if k == pair[0] else pair[0]))
     out, front = [None] * len(slots), np.zeros((h, w), bool)
     alone = model_silhouettes(rig, slots, (h, w))
+    cleared = cleared_hidden(rig.get("edits", [])) if guides is not None else {}
     for i in reversed(range(len(slots))):
         own = images[i][..., 3] > 0
+        limit, room = True, True
+        if guides is not None and i in guides.guarded:
+            limit = guides.allowed[i]
+            room = limit.copy()
+            for x, y in cleared.get(slots[i]["part"], ()):
+                if 0 <= x < w and 0 <= y < h:
+                    room[y, x] = False
+            alone[i] &= room
         if i not in skip and not own.any() and alone[i].any():
             # M10c: a part the cut left empty (all of it behind the parts in front, a far upper arm behind the torso)
             # is the model's outline of it under those parts: the picture stays as it is.
@@ -174,13 +185,13 @@ def whole(rig, slots, images):
                     shape |= (along(grid, a, b, False)[0] <= r).reshape(h, w)
                 for (x, y), rb in balls[i]:
                     shape |= np.hypot(xx - x, yy - y) <= rb
-                add = hull(shape) & front & ~own
+                add = hull(shape & (room | own) & limit) & front & ~own & room
                 loose = np.zeros((h, w), bool)   # past a joint and not under the part on its other side
                 for (x, y), (dx, dy), k in ends[i]:
                     under = (images[k][..., 3] > 0) | (out[k] if out[k] is not None else False) if k > i else np.zeros((h, w), bool)
                     loose |= ((xx - x) * dx + (yy - y) * dy < 0) & ~under
                 # inside the hull of the rest it stays; measured on what is kept, so filling again adds nothing
-                out[i] = attached(own, add & (~loose | hull(own | (add & ~loose))))
+                out[i] = attached(own & limit, add & (~loose | hull((own & limit) | (add & ~loose))))
             else:
                 shape = own | alone[i]
                 oy, ox = np.nonzero(own)
@@ -189,9 +200,9 @@ def whole(rig, slots, images):
                     k = of.get(b["name"])
                     if i == trunk and k in shapes and k > i and of.get(b["parent"]) == i:
                         shape |= (np.hypot(xx - b["pivot"][0], yy - b["pivot"][1]) <= shapes[k][1]) & box
-                add = hull(shape) & front & ~own
-                add &= opened(own | add)
-                out[i] = attached(own, add & ~small_pieces(add, HIDDEN_PX))   # alone a few cells show as loose outline dots
+                add = hull(shape & (room | own) & limit) & front & ~own & room
+                add &= opened((own & limit) | add)
+                out[i] = attached(own & limit, add & ~small_pieces(add, HIDDEN_PX))   # alone a few cells show as loose outline dots
         if i not in skip:   # nothing is filled under a held part, as the cut's under-fill
             front |= own
     return out
@@ -266,27 +277,37 @@ def continued(img, add, shown, line):
 
 
 
-def complete(rig, slots, images, line, parts_dir):
+def complete(rig, slots, images, line, parts_dir, guides=None):
     """After every cut and with --fill-hidden: caps() at the joints, then whole() painted into each part: the colours
     of its shown cells carried on (continued(); its plain surface colour when none shows) with the outline colour on
     the part's new edge; the changed parts/<part>.json rewritten. {part: cells taken or added}."""
     sym = {v: k for k, v in rig["symbols"].items() if v}
+    cut_images = images
     images = [img.copy() for img in images]
-    made = caps(rig, slots, images, locked_cells(rig, slots, images))
-    for s, img, add, hid in zip(slots, images, whole(rig, slots, images), hidden_of(images)):
+    made = caps(rig, slots, images, locked_cells(rig, slots, images), guides)
+    # Caps keep the colours of the pixels they copy. Only the original layers supply colour samples for guided fills.
+    sources = images if guides is None else cut_images
+    for i, (s, img, add, hid) in enumerate(zip(slots, images, whole(rig, slots, images, guides), hidden_of(images))):
         if add is None or not add.any():
             continue
         own = img[..., 3] > 0
-        colours = continued(img, add, own & ~hid, line)
-        if not own.any():   # an empty part filled from the model (whole()): the other side's colour, else its cover's
-            twin = next((t for t, o in zip(slots, images) if t["part"] == twin_name(s["part"]) and (o[..., 3] > 0).any()), None)
-            source = images[slots.index(twin)] if twin else None
-            cover = np.zeros_like(img)
-            for o in images:
-                cover[add & (o[..., 3] > 0)] = o[add & (o[..., 3] > 0)]
-            img[add] = surface(source, line) if source is not None else surface(cover, line)
+        original = sources[i][..., 3] > 0
+        colours = continued(img, add, original & ~hid, line)
+        if not original.any():   # a part hidden whole takes the twin's surface colour if available
+            twin = twin_name(s["part"])
+            source = next((o for t, o in zip(slots, sources) if t["part"] == twin and o[..., 3].any()), None)
+            if source is None:
+                source = np.zeros_like(img)
+                for o in sources if guides is None else sources[i + 1:]:
+                    at = add & (o[..., 3] > 0)
+                    source[at] = o[at]
+                if guides is not None and not source[..., 3].any():
+                    # If only a cap covers the fill, take the covering part's own surface colour elsewhere.
+                    source = next(sources[j] for j in reversed(range(i + 1, len(images)))
+                                  if (add & (images[j][..., 3] > 0)).any())
+            img[add] = surface(source, line)
         else:
-            img[add] = surface(img, line) if colours is None else colours
+            img[add] = surface(sources[i], line) if colours is None else colours
         # A thin part filled from the model keeps its plain colour to the edge: an outline ring left only a 2-cell
         # core that showed as crumbs once the head over a neck was hidden (2026-12-08 miner).
         if line is not None and own.any():
@@ -343,11 +364,14 @@ def hidden_of(images):
     return [(img[..., 3] > 0) & (top != i) for i, img in enumerate(images)]
 
 
-def drawing_digest(image, hidden):
-    return sha256(image.tobytes() + hidden.tobytes()).hexdigest()
+def drawing_digest(image, hidden, guides=None):
+    digest = sha256(image.tobytes() + hidden.tobytes())
+    if guides is not None:
+        digest.update(guides.signature)
+    return digest.hexdigest()
 
 
-def draw_inputs(out, rig, slots, images, base, what, least, only=None):
+def draw_inputs(out, rig, slots, images, base, what, least, only=None, guides=None):
     """Write a keyed PNG and JSON with the prompt and placement for each selected part."""
     draw = out / "draw"
     draw.mkdir(exist_ok=True)
@@ -360,7 +384,12 @@ def draw_inputs(out, rig, slots, images, base, what, least, only=None):
     h, w = base.shape[:2]
     alone = model_silhouettes(rig, slots, (h, w))
     made = []
-    for slot, img, hid, outline in zip(slots, images, hidden_of(images), alone):
+    for i, (slot, img, hid, outline) in enumerate(zip(slots, images, hidden_of(images), alone)):
+        if guides is not None:
+            if not ((img[..., 3] > 0) & ~hid).any():
+                continue
+            hid = hid & guides.allowed[i]
+            outline = outline & guides.allowed[i]
         if hid.sum() < max(1, least) or (only is not None and slot["part"] not in only) or slot["part"] in [slots[i]["part"] for i in held(rig, slots)]:
             continue
         n = 1 + max([int(f.name[len(slot["part"]) + 2:-len(".in.png")]) for f in draw.glob(f"{slot['part']}-v*.in.png")
@@ -383,7 +412,7 @@ def draw_inputs(out, rig, slots, images, base, what, least, only=None):
             prompt += DRAW_SHAPE_PROMPT.format(part=slot["part"], s=s, key=key)
         write_json(draw / f"{name}.in.json", {
             "part": slot["part"], "scale": s, "key": key, "cells": [int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1],
-            "hidden": int(hid.sum()), "shapeSha256": drawing_digest(img, hid), "prompt": prompt})
+            "hidden": int(hid.sum()), "shapeSha256": drawing_digest(img, hid, guides), "prompt": prompt})
         made.append({"part": slot["part"], "name": name, "hidden": int(hid.sum())})
     return made
 
@@ -416,7 +445,7 @@ def drawn_cells(gen, cells, at, key):
     return at_cell
 
 
-def take_drawn(out, rig, slots, images, name, line):
+def take_drawn(out, rig, slots, images, name, line, guides=None):
     """--take-drawn NAME: the image model's draw/NAME.png laid back on the grid (the best of small shifts), each cell
     snapped to the nearest colour the part shows; kept only when DRAW_MATCH of the part's shown cells come back as
     they are, and then only its hidden cells change, so the picture stays. Writes parts/<part>.json and
@@ -428,9 +457,12 @@ def take_drawn(out, rig, slots, images, name, line):
     i = [s["part"] for s in slots].index(meta["part"])
     img = images[i]
     hid = hidden_of(images)[i]
-    if drawing_digest(img, hid) != meta.get("shapeSha256"):
-        raise ValueError(f"{meta['part']}의 모양이 {name}을 준비한 뒤 바뀌었습니다. draw-hidden을 다시 실행해 주세요.")
     shown = (img[..., 3] > 0) & ~hid
+    if guides is not None:
+        hid &= guides.allowed[i]
+    if drawing_digest(img, hid, guides) != meta.get("shapeSha256"):
+        changed = "모양, 울타리 또는 부위 순서가" if guides is not None else "모양이"
+        raise ValueError(f"{meta['part']}의 {changed} {name}을 준비한 뒤 바뀌었습니다. draw-hidden을 다시 실행해 주세요.")
     if not shown.any():
         raise ValueError(f"{meta['part']}에서 드러난 칸을 찾을 수 없습니다.")
     pal = np.unique(img[shown][:, :3], axis=0).astype(int)

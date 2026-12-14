@@ -261,7 +261,7 @@ def part_reach(rig, model, slots, images, base):
     return out
 
 
-def review_parts(out, sent, rig, parts, base, line, mats, *, skips=None, look=False, model=None):
+def review_parts(out, sent, rig, parts, base, line, mats, *, skips=None, look=False, model=None, guides=None):
     skips = skips or Skips()
     # W75 리뷰: a cut's rig.json carries its model, so a folder checked again or filled is judged as it was cut.
     model = model if model is not None else rig.get("model")
@@ -299,6 +299,10 @@ def review_parts(out, sent, rig, parts, base, line, mats, *, skips=None, look=Fa
         return {"ok": True, "severity": "pass" if fine else "warning"}
 
     checks = [{"id": "recompose", "ok": diff == 0, "detail": f"기준 그림과 차이 {diff}px"}]
+    covered = set()
+    if guides is not None:
+        covered = guides.covered(images)
+        checks.extend(guides.checks(rig, slots, parts))
     if inspect_joints:
         pivots = {b["name"]: b["pivot"] for b in rig["bones"]}
         off = [f"{s['bone']} ({pivots[s['bone']][0]}, {pivots[s['bone']][1]})" for s in slots
@@ -339,7 +343,7 @@ def review_parts(out, sent, rig, parts, base, line, mats, *, skips=None, look=Fa
     if skips.wants("emptyParts", "빈 부위"):
         # A part with no cell at all lost them to its neighbour: the slot is there but cannot be posed.
         # W65: counted with the cells hidden behind other parts, unlike 빈 몸통과 팔다리 (shown cells), so the words say so.
-        empty = [n for n, img in zip(names, images) if not img[..., 3].any()]
+        empty = [n for i, (n, img) in enumerate(zip(names, images)) if i not in covered and not img[..., 3].any()]
         # A held item (its bone has no radius) that has cells may have taken an empty hand's cells at the joints stage.
         held = [b["part"] for b in rig.get("bones", []) if b.get("radius") == 0 and b.get("part") in names
                 and images[names.index(b["part"])][..., 3].any()]
@@ -352,9 +356,17 @@ def review_parts(out, sent, rig, parts, base, line, mats, *, skips=None, look=Fa
         # W75: counts the cells shown, where 빈 부위 counts the hidden ones too; the words say which (a far leg hidden
         # whole behind the chest passed 빈 부위 and was 「0칸」 here, read as a contradiction).
         # A part with no cell at all (빈 부위) has no hidden cells either (W75 리뷰).
-        tiny = [(f"{n} 보이는 칸 0칸(가려진 칸만 있음)" if img[..., 3].any() else f"{n} 칸 없음(가려진 칸도 없음)") if px == 0
-                else f"{n} 보이는 칸 {px}칸 {rows}줄"
-                for n, (px, rows), img in zip(names, seen, images) if px < TINY_PX or rows < TINY_ROWS]
+        tiny = []
+        for i, (n, (px, rows), img) in enumerate(zip(names, seen, images)):
+            if px >= TINY_PX and rows >= TINY_ROWS:
+                continue
+            if px:
+                detail = f"보이는 칸 {px}칸 {rows}줄"
+            elif i in covered:
+                detail = "가려짐"
+            else:
+                detail = "보이는 칸 0칸(가려진 칸만 있음)" if img[..., 3].any() else "칸 없음(가려진 칸도 없음)"
+            tiny.append(f"{n} {detail}")
         checks.append({"id": "tinyParts", **inform(not tiny),
                        "detail": f"부위 {len(names)}개, 보이는 칸이 적은 부위 없음" if not tiny else f"보이는 칸이 적은 부위: {', '.join(tiny)}"})
     if inspect_bones:
@@ -367,7 +379,7 @@ def review_parts(out, sent, rig, parts, base, line, mats, *, skips=None, look=Fa
         checks.append({"id": "stand", **inform(standing == (1, 0)), "detail": "skeleton.json에 rest가 없습니다" if standing is None else
                        f"기본 자세 변환 점검: 조각 {standing[0]}개" + (f", 그림 밖 {standing[1]}px" if standing[1] else "")})
     inspect_whole = skips.wants("whole", "부위 전체")
-    missing = whole(rig, slots, images) if inspect_whole else [None] * len(images)
+    missing = whole(rig, slots, images, guides) if inspect_whole else [None] * len(images)
     if inspect_whole or look:
         whole_sheet(images, names, missing, out / "review" / "whole-4x.png")
     if inspect_whole:
