@@ -141,15 +141,17 @@ function jointPixel(point: Point, { width, zoom, flip }: JointGeometry): Point {
   return { x: (x + 0.5) * zoom, y: (point.y + 0.5) * zoom }
 }
 
-export function jointIndexAt(joints: readonly EditorRigJoint[], pointer: Point, geometry: JointGeometry): number | null {
+export function jointIndexAt(joints: readonly EditorRigJoint[], pointer: Point, geometry: JointGeometry, focusedJointId?: string): number | null {
   let best: number | null = null
+  let focused = false
   let reach = Math.max(10, geometry.zoom * 2)
   for (const [index, joint] of joints.entries()) {
     const { x, y } = jointPixel(joint, geometry)
     const distance = Math.hypot(x - pointer.x, y - pointer.y)
-    if (distance > reach) continue
-    // At the same distance, pick the point that's drawn last.
+    if (distance > reach || (distance === reach && focused)) continue
+    // At the same distance, prefer the focused pivot, then the point drawn last.
     best = index
+    focused = joint.kind === 'pivot' && joint.name === focusedJointId
     reach = distance
   }
   return best
@@ -159,8 +161,8 @@ export function jointIndexAt(joints: readonly EditorRigJoint[], pointer: Point, 
  * U5: the 관절 단계 skeleton under the joint dots: a faint bone line from each point to the pivot it hangs from, and the
  * joint's name (「왼 무릎」) by the point nearest the mouse. It takes no clicks: the joint tool drags through the canvas.
  */
-export function JointBones(props: { joints: EditorRigJoint[]; drag: { kind: EditorRigJoint['kind']; name: string; x: number; y: number } | null; width: number; height: number; zoom: number; flip: boolean }): React.JSX.Element {
-  const { width, zoom, flip } = props
+export function JointBones(props: { joints: EditorRigJoint[]; drag: { kind: EditorRigJoint['kind']; name: string; x: number; y: number } | null; focusedJointId?: string; width: number; height: number; zoom: number; flip: boolean }): React.JSX.Element {
+  const { width, zoom, flip, focusedJointId } = props
   const ref = useRef<HTMLDivElement>(null)
   const pointer = useRef<{ clientX: number; clientY: number } | null>(null)
   const [near, setNear] = useState<number | null>(null)
@@ -172,7 +174,7 @@ export function JointBones(props: { joints: EditorRigJoint[]; drag: { kind: Edit
     if (!hit) return
     const update = (): void => {
       const last = pointer.current
-      setNear(last ? jointIndexAt(props.joints, canvasPoint(last, hit), { width, zoom, flip }) : null)
+      setNear(last ? jointIndexAt(props.joints, canvasPoint(last, hit), { width, zoom, flip }, focusedJointId) : null)
     }
     const move = (e: PointerEvent): void => {
       pointer.current = { clientX: e.clientX, clientY: e.clientY }
@@ -186,7 +188,7 @@ export function JointBones(props: { joints: EditorRigJoint[]; drag: { kind: Edit
     hit.addEventListener('pointermove', move)
     hit.addEventListener('pointerleave', leave)
     return () => { hit.removeEventListener('pointermove', move); hit.removeEventListener('pointerleave', leave) }
-  }, [props.joints, width, zoom, flip])
+  }, [props.joints, width, zoom, flip, focusedJointId])
 
   const pivots = new Map(joints.filter((j) => j.kind === 'pivot').map((j) => [j.name, px(j)]))
   const gap = 5
@@ -200,7 +202,7 @@ export function JointBones(props: { joints: EditorRigJoint[]; drag: { kind: Edit
     return [<line key={i} x1={a.x + ux * gap} y1={a.y + uy * gap} x2={b.x - ux * gap} y2={b.y - uy * gap} />]
   })
   const shown = props.drag ? null : near !== null ? joints[near] : null
-  const at = shown ? px(shown) : null
+  const at = shown && (shown.kind !== 'pivot' || shown.name !== focusedJointId) ? px(shown) : null
   return (
     <div ref={ref} className="ed-joint-bones">
       <svg width={props.width * zoom} height={props.height * zoom} aria-hidden="true">{lines}</svg>

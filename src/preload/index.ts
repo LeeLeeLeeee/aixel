@@ -167,7 +167,8 @@ contextBridge.exposeInMainWorld('aixelStageSetup', stageSetupApi)
 import { EXPORT_IPC, type AixelExportApi } from '../shared/api'
 
 const exportApi: AixelExportApi = {
-  sendToGame: (target, version, gameId) => ipcRenderer.invoke(EXPORT_IPC.send, target, version, gameId),
+  sendToGame: (target, version, gameId, expectedVersions) => ipcRenderer.invoke(EXPORT_IPC.send, target, version, gameId, expectedVersions),
+  inspectCharacterSend: (target) => ipcRenderer.invoke(EXPORT_IPC.inspectCharacterSend, target),
   inspectLayeredProp: (target, version, gameId) => ipcRenderer.invoke(EXPORT_IPC.inspectLayeredProp, target, version, gameId),
   inspectEffects: (root, entries, gameId) => ipcRenderer.invoke(EXPORT_IPC.inspectEffects, root, entries, gameId),
   sendEffectSet: (root, setId, entries, gameId) => ipcRenderer.invoke(EXPORT_IPC.sendEffectSet, root, setId, entries, gameId),

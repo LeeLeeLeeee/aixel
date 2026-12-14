@@ -41,7 +41,7 @@ export function useMotionNext({ root, assetId, runs, list, stageId, onOpen, onCh
   onOpen: (stageId: string) => void
   onChanged: () => void
 }): { node: React.ReactNode; primary: boolean } | null {
-  const mine = motionRuns(runs)
+  const mine = motionRuns(runs).filter(({ task, worker }) => task.kind !== 'check' || worker.type !== 'app')
   const going = mine.find((run) => !isEnded(run)) ?? null
   const last = going ? null : mine.find((run) => run.state === 'done' && run.decision !== 'discarded') ?? null
   const [now, setNow] = useState(Date.now())

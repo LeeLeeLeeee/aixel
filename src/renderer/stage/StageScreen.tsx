@@ -1,8 +1,10 @@
 import { LayeredSendDialog } from '../layers/LayeredSendDialog'
 import { LayersStage } from './LayersStage'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { usePopClose } from './usePopClose'
+import { FinishSetting } from './FinishSetting'
+import { SendTask } from './tasks/SendTask'
 import type { CharacterTodo, TodoFocus } from '../../shared/characterTodos'
+import type { EditorStart } from '../editor/editorEntry'
 import { CharacterTodos, useCharacterTodos } from './CharacterTodos'
 import { TilesetRebuildCard } from './kinds/TilesetRebuildCard'
 import { PropCanvasCard } from './kinds/PropCanvasCard'
@@ -11,7 +13,7 @@ import { OpenFolderButton, SentNext } from '../common/SentNext'
 import { EffectSendDialog, EffectSendNext, EffectSendTodo } from '../effects/EffectSendDialog'
 import { AGY_ONE_DIRECTION, cleanCellSpans, type CleanupOverrides, type OverlapCell, type RunResult, type RunCell, type RunLog, type RunRigSnapshot, type RunTask, type RunView } from '../../shared/runs'
 import { DIRECTION_WORDS as RIG_DIRECTION_WORDS, DIRECTION_SET_LABELS, DIRECTION_SETS, DIRECTIONS_STAGE, partsStageDirection, RIG_STAGES, type Direction, type DirectionPicture, type DirectionSetName } from '../../shared/rig'
-import type { AssetFinishView, CellPoint, InputVersionRef, PartEditCounts, StageGraph, StageResult, StageVersionRow, StageView } from '../../shared/stages'
+import type { CellPoint, InputVersionRef, PartEditCounts, StageGraph, StageResult, StageVersionRow, StageView } from '../../shared/stages'
 import { ModelNextActions } from '../mannequin/ModelNextActions'
 import { partLabel } from '../../core/methods/pixel/rigNames'
 import { RunChoiceFields, saveTool, useRunChoice } from '../common/RunChoice'
@@ -66,7 +68,6 @@ import {
 } from './words'
 import './stage.css'
 import { FinishToggle, useFinishedPictures } from '../common/finish'
-import { FINISH_OFF, FINISH_STEP_ON, finishWords, type FinishSettings } from '../../shared/finish'
 import { useFocusCount, useProfileRefresh } from '../useFocus'
 import { useRunReview } from './useRunReview'
 import { useSendOnce } from './useSendOnce'
@@ -94,13 +95,18 @@ export interface StageScreenProps {
   onStage: (stageId: string, note?: string, todoFocus?: TodoFocus) => void
   /** Opens the editor on a stage's draft: 04 손질, 04 프레임 and 06 자세 of the M6a kinds, or 05–07 of a rig character (04 until they have one). */
   /** `fromTask`: opened from 자세 확인, so the 모형 editor goes back there instead of confirming the 모형 alone. */
-  onEditor: (stageId: string, method: string, note?: string, hiddenPartId?: string | null, fromTask?: boolean) => void
+  onEditor: (stageId: string, method: string, note?: string, start?: EditorStart, fromTask?: boolean) => void
   onMotions: () => void
   /** M12d: opens the 몸 틀 drafted from this character's 06 (「몸 틀 열기」), coming back to this stage. */
   onOpenBody: (id: string, stageId: string) => void
   /** W74: open the stage screen even where a character task screen would show (「단계 화면으로 열기」, 1차 sending). */
   classic?: boolean
   onClassic?: (stageId: string) => void
+  /** B7: 게임에 보내기 of a character with tasks; `onSend` opens it, the asset's name in the top line comes back. */
+  sending?: boolean
+  onSend?: () => void
+  /** B7: a stage screen opened from a task screen goes back to it (2차 화면 리뷰 1). */
+  onTaskScreen?: () => void
 }
 
 const EMPTY_FORM: RedoForm = { kind: 'reason', reason: '', painted: [], count: 3, inputVersion: null, cuts: [] }
@@ -166,7 +172,15 @@ export function StageScreen(props: StageScreenProps): React.JSX.Element {
   if (tasks.read.state === 'failed') return <StagesScreen {...props} note={`일 화면을 읽지 못해 단계 화면으로 엽니다 · ${tasks.read.error}`} />
   const taskId = taskScreenFor(tasks.read.view, props.stageId)
   if (!taskId) return <StagesScreen {...props} />
-  return <CharacterTaskScreen {...props} key={props.assetId} taskId={taskId} view={tasks.read.view} reload={tasks.reload} />
+  const { root, assetId, assetName, onLibrary, onMotions, stageId } = props
+  const onSend = props.onSend ?? (() => undefined)
+  if (props.sending) {
+    return <SendTask key={assetId} root={root} assetId={assetId} assetName={assetName} view={tasks.read.view}
+      onLibrary={onLibrary} onMotions={onMotions} onBack={() => props.onStage(stageId)} onTask={(id) => props.onStage(id)}
+      onSend={onSend} onSaved={tasks.reload} />
+  }
+  return <CharacterTaskScreen {...props} key={props.assetId} taskId={taskId} view={tasks.read.view} reload={tasks.reload}
+    onSend={onSend} />
 }
 
 function StagesScreen(props: StageScreenProps): React.JSX.Element {
@@ -748,7 +762,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
   const rig = useRigActions({
     stage, graph, traits, stages, runs, target, pickedWorker, once, busy: p.busy, going, waiting, checks, checkSettings, onPartHover: setHoveredPart,
     setMessage: p.setMessage, applyStage: p.applyStage, onGraphChanged: p.onGraphChanged, onStage: p.onStage, onOpenBody: p.onOpenBody,
-    onEditor: stage.def.editable ? (hiddenPartId: string | null) => p.onEditor(stage.def.id, graph.method, undefined, hiddenPartId) : null
+    onEditor: stage.def.editable ? (hiddenPartId: string | null) => p.onEditor(stage.def.id, graph.method, undefined, { partId: hiddenPartId ?? undefined, showHidden: true }) : null
   })
   const { busyWhy: rigBusyWhy, jointsRun, jointsWhy, runJoints } = rig
   const cancel = async (): Promise<void> => {
@@ -1611,7 +1625,6 @@ export function StageBody(p: BodyProps): React.JSX.Element {
         {game?.palette ? <span className="hint hint-warn">{game.palette}</span> : null}
         {graph.outline !== undefined && <OutlineSetting root={root} assetId={assetId} required={graph.outline}
           byFinish={!!graph.finish?.settings?.outline} onSaved={p.onGraphChanged} setMessage={p.setMessage} />}
-        {graph.finish && <FinishSetting root={root} assetId={assetId} view={graph.finish} onSaved={p.onGraphChanged} setMessage={p.setMessage} />}
         {graph.finish?.settings ? <FinishToggle /> : null}
         <CheckSettingsMenu target={{ root, assetId }} settings={checkSettings} open={checksOpen} onOpen={setChecksOpen}
           outline={graph.outline !== undefined} onSaved={checksChanged} setMessage={p.setMessage} />
@@ -1627,6 +1640,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
         </span>
       </div>
       <div className="asset-actions">
+        {p.onTaskScreen ? <button type="button" className="btn btn-sm task-back" onClick={p.onTaskScreen}>일 화면으로 돌아가기</button> : null}
         {/* 07 comes after the picture motions start from, so a finished character lands there: 동작 stays at hand. M42: once
             06 부위 has a confirmed 판 motions can be made, so 동작 shows on every stage. */}
         {/* W66 U22: always in the same place on a drawn character's stages, off with its reason until the stage the game gets is confirmed. */}
@@ -1834,6 +1848,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
           {reserveCleanCards || checks.zoomable ? <ZoomCard src={waiting && merged && !chosen ? merged : checks.preview ?? shownPreview} title={checks.zoom.title} text={checks.zoom.text} cell={checks.zoom.cell} placeholder={!checks.zoomable} /> : null}
           {batch.length ? <DesignBatchCard runs={batch} /> : null}
           {action}
+          {graph.finish && <FinishSetting root={root} assetId={assetId} view={graph.finish} onSaved={p.onGraphChanged} setMessage={p.setMessage} />}
           <PastRuns runs={runs.filter((entry) => entry.target.stageId === stage.def.id && isEnded(entry)
             && entry.task?.kind !== 'motionDraft' && entry.task?.kind !== 'check'
             && entry.runId !== run?.runId && entry.runId !== stopped?.runId && !batch.some(({ runId }) => runId === entry.runId))} />
@@ -2128,88 +2143,4 @@ function OutlineSetting({ root, assetId, required, byFinish, onSaved, setMessage
     {/* 2판 (4-8에서 넘어옴): the check box is about the outline check, the menu beside it about drawing one when sending. */}
     <span>외곽선 검사: {(pending ?? required) ? '필수' : '선택'}</span>
   </label>
-}
-
-/**
- * M14b 「마무리」: outline, shade colour and anti-aliasing drawn over every picture sent to the game. Each change is
- * saved at once; the confirmed pictures stay as drawn, so nothing needs confirming again.
- */
-function FinishSetting({ root, assetId, view, onSaved, setMessage }: {
-  root: string
-  assetId: string
-  view: AssetFinishView
-  onSaved: () => void
-  setMessage: (text: string) => void
-}) {
-  const [pending, setPending] = useState<FinishSettings | null>(null)
-  useEffect(() => setPending(null), [root, assetId, view.settings])
-  const now = pending ?? view.settings ?? FINISH_OFF
-  const save = async (next: FinishSettings) => {
-    setPending(next)
-    try {
-      const result = await window.aixelStages.setAssetFinish({ root, assetId }, next)
-      if (result.ok) return onSaved()
-      setMessage(result.error)
-    } catch (error) {
-      setMessage(String(error))
-    }
-    setPending(null)
-  }
-  const busy = pending !== null
-  const step = <K extends keyof FinishSettings>(key: K, on: boolean) => void save({ ...now, [key]: on ? FINISH_STEP_ON[key] : false })
-  // W66 U15: Esc, a press outside or 「닫기」 closes it, as 검사 설정 does.
-  const [open, setOpen] = useState(false)
-  const box = useRef<HTMLDetailsElement>(null)
-  const close = useCallback(() => setOpen(false), [])
-  usePopClose(open, box, close)
-  return (
-    <details className="asset-finish" ref={box} open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
-      <summary className="btn btn-sm" aria-label="더 보기: 보낼 때 덧그리기" title="보낼 때 덧그리기">더 보기</summary>
-      <div className="asset-finish-pop">
-        <div className="pop-head">
-          <p className="strong">보낼 때 덧그리기 · {finishWords(now)}</p>
-          <button type="button" className="btn btn-sm" onClick={close}>닫기</button>
-        </div>
-        <p className="hint">게임에 보내는 그림에 마지막으로 그립니다. 확정한 그림은 그대로 두고, 검사와 다시 짓기도 외곽선을 입히기 전 그림으로 합니다.</p>
-        <label>
-          <input type="checkbox" checked={!!now.outline} disabled={busy} onChange={(e) => step('outline', e.currentTarget.checked)} /> 외곽선
-        </label>
-        {now.outline ? (
-          <span className="asset-finish-opt">
-            <select className="input input-sm" aria-label="외곽선 모서리" value={now.outline.neighbors} disabled={busy}
-              onChange={(e) => now.outline && void save({ ...now, outline: { ...now.outline, neighbors: Number(e.currentTarget.value) === 8 ? 8 : 4 } })}>
-              <option value={4}>4방향</option>
-              <option value={8}>8방향</option>
-            </select>
-            <span className="hint">색: {now.outline.color === 'auto' ? '자동 · 안쪽 색보다 어둡게' : now.outline.color}</span>
-          </span>
-        ) : null}
-        <p className="hint">켜면 그린 그림의 외곽선 검사는 「외곽선 선택」처럼 하지 않습니다.</p>
-        <label>
-          <input type="checkbox" checked={!!now.shade} disabled={busy} onChange={(e) => step('shade', e.currentTarget.checked)} /> 그늘색
-        </label>
-        {now.shade ? (
-          <span className="asset-finish-opt">
-            <select className="input input-sm" aria-label="빛 방향" value={now.shade.light} disabled={busy}
-              onChange={(e) => void save({ ...now, shade: { light: e.currentTarget.value === 'top-right' ? 'top-right' : 'top-left' } })}>
-              <option value="top-left">빛 왼쪽 위</option>
-              <option value="top-right">빛 오른쪽 위</option>
-            </select>
-          </span>
-        ) : null}
-        <label>
-          <input type="checkbox" checked={!!now.antialias} disabled={busy} onChange={(e) => step('antialias', e.currentTarget.checked)} /> 안티에일리어싱
-        </label>
-        {now.antialias ? (
-          <span className="asset-finish-opt">
-            <select className="input input-sm" aria-label="안티에일리어싱 최소 길이" value={now.antialias.minRun} disabled={busy}
-              onChange={(e) => void save({ ...now, antialias: { minRun: Number(e.currentTarget.value) } })}>
-              {[2, 3, 4].map((n) => <option key={n} value={n}>{n}칸 이상 이어진 꺾임만</option>)}
-            </select>
-          </span>
-        ) : null}
-        {view.sent ? <p className="hint hint-warn">{view.sent}</p> : null}
-      </div>
-    </details>
-  )
 }

@@ -34,6 +34,10 @@ export interface DrawnCutView {
   handEdited: boolean
   /** 자세가 바뀜: the cut's pose picture differs from the one it was drawn from. */
   poseChanged: boolean
+  /** The drawing run that last supplied this cut's picture. */
+  runId?: string
+  /** Earlier runs no longer need to redraw this cut after the person restored it. */
+  restoredAt?: string
   /** The cut's pose picture (data URL), for 「자세 그림 ↔ 그린 컷」. */
   pose: string
 }
@@ -438,6 +442,8 @@ export interface MotionView extends MotionSummary {
   picture?: MotionPicture
   /** W71: a drawn motion's reasons it cannot be confirmed yet (아직 안 그린 컷, 자세 그림 레이어가 켜짐); `canConfirm` is false. */
   drawnBlocks?: string[]
+  /** The current drawn draft's start and the cuts each drawing result actually contained. */
+  drawnHistory?: { since: string; received: Record<string, string[]> }
   /** W71: on a motion made by turning parts, why 「새로 그리기로 바꾸기」 cannot be used (absent: it can). */
   switchBlocked?: string
   /** `drawn` (W71): set on every cut of a drawn motion. */

@@ -3,7 +3,7 @@ import type { RunView } from '../../../shared/runs'
 import type { StageView } from '../../../shared/stages'
 import { wordJosa } from '../../../shared/korean'
 import { StateChip } from '../StateChip'
-import { motionButtonFor, motionFromStage, touchOnlyPicture } from '../stageModel'
+import { motionButtonFor, motionFromStage, taskEntryStage, touchOnlyPicture } from '../stageModel'
 import { TASK_NAMES, taskBasis, taskChip, taskLatest, taskSub, type Chip } from '../words'
 
 /** A card after the tasks (게임에 보내기, 동작 만들기): opens elsewhere, or says what opens it. */
@@ -13,6 +13,8 @@ export interface LaterCard {
   lockedWhy: string | null
   /** 2차 화면 리뷰 2: 「최신 아님」 when the version it uses is behind an earlier task. */
   chip?: Chip | null
+  /** B7: the motion or send screen that shows this strip is this card's. */
+  on?: boolean
   onOpen: () => void
 }
 
@@ -53,6 +55,14 @@ export function laterWords(view: Pick<CharacterTasksView, 'graph' | 'stages' | '
 }
 
 /**
+ * B7 review 5 (시안 「몸 틀 없음」): after the last task, 「동작 만들기」 sits beside 「게임에 보내기」 only for a character with a
+ * 몸 틀 (a 자세 확인 task) that can make motions now; one without ends at 게임에 보내기 and keeps its motions on the stage screens.
+ */
+export function finishedMakesMotions(view: Pick<CharacterTasksView, 'tasks'>, later: { motion: LaterWords }): boolean {
+  return !later.motion.lockedWhy && view.tasks.some(({ id }) => id === 'pose')
+}
+
+/**
  * 일 줄: the asset's tasks in order, then what comes after the last one. A task that cannot open yet is a plain
  * box with its condition; the open one says 「보는 중」 in its name, so nothing but the words changes.
  */
@@ -79,7 +89,7 @@ export function TaskStrip({ tasks, stages, runs, current, onTask, later }: {
       })}
       <span className="task-strip-gap" aria-hidden="true" />
       {last ? <span className="hint task-strip-after">{TASK_NAMES[last.id]} 뒤</span> : null}
-      {later.map((card) => <TaskCard key={card.name} name={card.name} on={false} arrow={false} sub={card.lockedWhy ?? card.sub} chip={card.lockedWhy ? null : card.chip ?? null}
+      {later.map((card) => <TaskCard key={card.name} name={card.name} on={card.on ?? false} arrow={false} sub={card.lockedWhy ?? card.sub} chip={card.lockedWhy ? null : card.chip ?? null}
         lockedWhy={card.lockedWhy} onOpen={card.onOpen} />)}
     </nav>
   )
@@ -106,6 +116,32 @@ function TaskCard({ name, on, arrow, sub, chip, lockedWhy, open = false, onOpen 
       </button>
     </>
   )
+}
+
+/** Where the strip is shown: one of the tasks, or the motion or send screen after them. */
+export type StripPlace = CharacterTaskId | 'send' | 'motion'
+
+/**
+ * B7: the same 일 줄 on the task screen, 동작 and 게임에 보내기, so each goes to the others and back. A task opens on its
+ * first unconfirmed stage (the task screen); 게임에 보내기 and 동작 open their own screens.
+ */
+export function AssetTaskStrip({ view, runs, place, onTask, onSend, onMotions }: {
+  view: Pick<CharacterTasksView, 'graph' | 'stages' | 'tasks'>
+  runs: RunView[]
+  place: StripPlace
+  onTask: (stageId: string) => void
+  onSend: () => void
+  onMotions: () => void
+}): React.JSX.Element {
+  const labels = new Map(view.stages.map((s) => [s.def.id, s.def.label]))
+  const words = laterWords(view, labels)
+  const later: LaterCard[] = [
+    { name: '게임에 보내기', ...words.send, on: place === 'send', onOpen: onSend },
+    { name: '동작 만들기 · 선택', ...words.motion, on: place === 'motion', onOpen: onMotions }
+  ]
+  const current = place === 'send' || place === 'motion' ? null : place
+  return <TaskStrip tasks={view.tasks} stages={view.stages} runs={runs} current={current}
+    onTask={(task) => onTask(taskEntryStage(task, view.stages))} later={later} />
 }
 
 /** 「픽셀 손질을 확정하면 열림」: the lock words of a card after `task`. */

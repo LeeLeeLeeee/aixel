@@ -117,7 +117,7 @@ test('U1: 고른 컷 3이 편집기에 열리고, 경로 「라이브러리」�
       await page.getByRole('button', { name: '생쥐', exact: true }).click()
       await page.getByRole('button', { name: /부위/ }).first().click()
       await page.getByRole('button', { name: '동작', exact: true }).click()
-      await page.getByRole('navigation', { name: '동작 목록' }).getByRole('button', { name: '동작 고르기', exact: true }).click()
+      await expect(page.getByRole('navigation', { name: '동작 목록' }).getByRole('button', { name: '동작 더 짓기' })).toHaveAttribute('aria-expanded', 'true')
       const offer = page.getByRole('form', { name: '내 동작에서' })
       await expect(offer).toContainText('아직 모형 단계가 없습니다')
       // No picker without a 모형, so 「동작 직접 설계하기」 stays open.
