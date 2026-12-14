@@ -7,7 +7,7 @@ import { parseLayered } from '../../../shared/layered/validate'
 import type { LayeredDoc } from '../../../shared/layered/types'
 import { DIRECTIONS, DIRECTION_SETS, type DirectionSet, type RigCellMove, type RigPose } from '../../../shared/rig'
 import type { MannequinFit } from '../../../shared/mannequin'
-import { guidePartIds, parsePartGuides, type PartGuides } from '../../../shared/partGuides'
+import { parsePartGuides, type PartGuides } from '../../../shared/partGuides'
 import { parseMannequinFit } from './mannequin'
 
 export type { DirectionSet, RigCellMove, RigPose }
@@ -530,7 +530,7 @@ function parseRigLayer(raw: Record<string, unknown>, base: LayerBase, what: stri
     layer.needsRebuild = asArray(raw.needsRebuild, `${what}.needsRebuild`).map((c, i) => asString(c, `${what}.needsRebuild[${i}]`))
   }
   if (raw.mannequin !== undefined && raw.mannequin !== null) layer.mannequin = parseMannequinFit(raw.mannequin, `${what}.mannequin`)
-  const guides = raw.guides == null ? undefined : parsePartGuides(raw.guides, guidePartIds(layer))
+  const guides = parsePartGuides(raw.guides, layer)
   if (guides) layer.guides = guides
   return layer
 }

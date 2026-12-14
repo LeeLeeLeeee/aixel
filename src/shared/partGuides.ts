@@ -1,6 +1,6 @@
 import type { Point, RigPartLayer } from '../core/methods/pixel/document'
 import { asArray, asInt, asRecord, asString } from '../core/json'
-import type { BodyPlanRef } from './bodyPlan'
+import { bodyPlan, type BodyPlanRef } from './bodyPlan'
 import { motionBodyNames } from './bodyWords'
 import type { ChainSpec, MannequinTemplate } from './mannequin'
 import { chainLabel } from './partNames'
@@ -95,12 +95,23 @@ function parseGuideShape(value: unknown, what: string): GuideShape {
   }
 }
 
-type GuideRig = Pick<RigPartLayer, 'parts' | 'skeleton'>
+type GuideRig = Pick<RigPartLayer, 'parts' | 'skeleton' | 'mannequin' | 'guides'>
 
-export function guidePartIds({ parts, skeleton }: GuideRig): string[] {
-  const fx = new Set(skeleton?.slots?.filter((slot) => slot.fx).map((slot) => slot.id))
-  return parts.filter(({ id, role }) => role !== 'equip' && role !== 'fx' && !id.startsWith('fx.') && !/^(weapon|shield)(_|$)/.test(id) && !fx.has(id))
-    .map(({ id }) => id)
+function guidePlan(rig: GuideRig, ref = rig.guides?.bodyPlan ?? rig.mannequin): MannequinTemplate | null {
+  return ref ? bodyPlan(ref.template, ref.templateVersion) : null
+}
+
+function guidePartFilter({ parts, skeleton, mannequin }: GuideRig, plan: MannequinTemplate | null) {
+  const attachments = new Set(parts.filter(({ role }) => role === 'equip' || role === 'fx').map(({ id }) => id))
+  for (const slot of skeleton?.slots ?? []) if (slot.fx) attachments.add(slot.id)
+  for (const extra of mannequin?.extras ?? []) attachments.add(extra.id)
+  const anatomy = new Set(plan?.parts.flatMap(({ id }) => [id, plan.slots[id] ?? id]))
+  const legacyAttachment = /^(?:(?:weapon|shield|sword|blade)(?:[_.-]|$)|fx\.)/i
+  return (id: string) => !attachments.has(id) && (anatomy.has(id) || !legacyAttachment.test(id))
+}
+
+export function guidePartIds(rig: GuideRig, plan = guidePlan(rig)): string[] {
+  return rig.parts.map(({ id }) => id).filter(guidePartFilter(rig, plan))
 }
 
 export function validateGuideGroups(groups: readonly Pick<GuideGroup, 'id' | 'parts'>[], parts: readonly string[]): void {
@@ -119,7 +130,7 @@ export function validateGuideGroups(groups: readonly Pick<GuideGroup, 'id' | 'pa
   }
 }
 
-export function parsePartGuides(value: unknown, parts: readonly string[]): PartGuides | undefined {
+export function parsePartGuides(value: unknown, rigOrSlots: GuideRig | readonly string[]): PartGuides | undefined {
   if (value === undefined || value === null) return undefined
   const raw = asRecord(value, '울타리')
   if (raw.v !== 1) throw new Error('모르는 울타리 형식입니다')
@@ -133,10 +144,12 @@ export function parsePartGuides(value: unknown, parts: readonly string[]): PartG
     }
   })
   if (groups.length === 0) return undefined
-  validateGuideGroups(groups, parts)
   const touch = asRecord(raw.touch, '손질 판')
   if (touch.stageId !== '04-touch') throw new Error('울타리의 손질 판을 확인해 주세요')
   const plan = raw.bodyPlan === null ? null : asRecord(raw.bodyPlan, '몸 틀')
+  const ref = plan && { template: asString(plan.template, '몸 틀.template'), templateVersion: asInt(plan.templateVersion, '몸 틀.templateVersion', 1) }
+  const parts = 'parts' in rigOrSlots ? guidePartIds(rigOrSlots, guidePlan(rigOrSlots, ref ?? undefined)) : rigOrSlots
+  validateGuideGroups(groups, parts)
   const direction = DIRECTIONS.find((d) => d === raw.direction)
   if (!direction) throw new Error('울타리의 바라보는 방향을 확인해 주세요')
   return {
@@ -147,7 +160,7 @@ export function parsePartGuides(value: unknown, parts: readonly string[]): PartG
     },
     width: asInt(raw.width, '울타리 가로', 1),
     height: asInt(raw.height, '울타리 세로', 1),
-    bodyPlan: plan && { template: asString(plan.template, '몸 틀.template'), templateVersion: asInt(plan.templateVersion, '몸 틀.templateVersion', 1) },
+    bodyPlan: ref,
     direction,
     groups
   }
@@ -280,20 +293,23 @@ function limbChain(name: string, parts: [string, string]): ChainSpec {
   return { kind: 'limb', name, parts }
 }
 
-export function guideChoices({ parts, skeleton }: GuideRig, plan?: MannequinTemplate | null): GuideChoices {
-  const available = new Set(guidePartIds({ parts, skeleton }))
+export function guideChoices(rig: GuideRig, plan = guidePlan(rig)): GuideChoices {
+  const { parts, skeleton } = rig
+  const eligible = guidePartFilter(rig, plan)
   const labels = new Map(plan?.parts.map(({ id, label }) => [id, label]))
   const bodyNames = motionBodyNames(plan ?? null)
-  const singles = parts.filter(({ id }) => available.has(id))
+  const singles = parts.filter(({ id }) => eligible(id))
     .map(({ id, name }) => ({ id, label: labels.get(id) ?? name, parts: [id] }))
   const slotLabels = new Map(singles.map(({ id, label }) => [id, label]))
 
   const boneSlots = new Map(skeleton?.bones.map(({ id, partId }) => [id, partId]))
   for (const part of parts) {
+    if (!eligible(part.id)) continue
     for (const bone of part.bones ?? []) boneSlots.set(bone, part.id)
     if (part.joint) boneSlots.set(part.joint, part.id)
   }
   for (const { id, bone, bones } of skeleton?.slots ?? []) {
+    if (!eligible(id)) continue
     for (const member of [bone, ...bones]) boneSlots.set(member, id)
   }
   const slotFor = (bone: string) => boneSlots.get(bone) ?? plan?.slots[bone] ?? bone
@@ -308,11 +324,9 @@ export function guideChoices({ parts, skeleton }: GuideRig, plan?: MannequinTemp
     const tip = /(?:^|_)(?:hand|foot)(?:_|$)/
     const visit = (id: string) => {
       const children = tree.filter(({ parent }) => parent === id).map(({ id }) => id)
-      const next = !plan && children.length === 0
-        ? parts.filter(({ parent }) => parent === slotFor(id)).map(({ id }) => id)
-        : children
-      for (const child of next) {
-        if (seen.has(child)) continue
+      if (!plan) children.push(...parts.filter(({ parent }) => parent === slotFor(id)).map(({ id }) => id))
+      for (const child of children) {
+        if (seen.has(child) || !eligible(slotFor(child))) continue
         seen.add(child)
         result.push(child)
         if (!tip.test(child) && !tip.test(slotFor(child))) visit(child)
@@ -327,7 +341,7 @@ export function guideChoices({ parts, skeleton }: GuideRig, plan?: MannequinTemp
     if (!('parts' in chain)) continue
     const bones = chain.kind === 'limb' ? [...chain.parts, ...limbEndParts(chain.parts[1])]
       : chain.kind === 'wing' ? [...chain.parts, ...chain.web] : chain.parts
-    const members = [...new Set(bones.map(slotFor).filter((id) => available.has(id)))]
+    const members = [...new Set(bones.map(slotFor).filter((id) => slotLabels.has(id)))]
     if (members.length < 2) continue
     const names = members.map((id) => slotLabels.get(id) ?? id)
     groups.push({ id: chain.name, label: bodyNames?.[chain.name] ?? labels.get(chain.name) ?? chainLabel(chain.name, names), parts: members })

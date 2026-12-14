@@ -5,7 +5,8 @@ import { hasSchema3Fields, parsePixelDocument, type PixelDocument, type RigPartL
 import { guideChanges, partGuideHash } from '../../src/core/methods/pixel/guideEdits'
 import { documentHash, StageStore } from '../../src/core/stage'
 import seal from '../../src/shared/bodies/examples/seal.json'
-import { bodyPlanFor, readBodyPlan } from '../../src/shared/bodyPlan'
+import { bodyPlanFor, readBodyPlan, registerBodyPlans } from '../../src/shared/bodyPlan'
+import type { MannequinTemplate } from '../../src/shared/mannequin'
 import {
   buildGuideCutInput, guideChoices, guideSpans, hiddenGuideSpans, partsAllowedByGuides,
   type GuideShape, type PartGuideEdit, type PartGuides
@@ -112,6 +113,91 @@ describe('part guides', () => {
       }
     })
     expect(choices.groups).toEqual([{ id: 'arm_l', label: '왼 팔', parts: ['upper', 'lower', 'hand'] }])
+  })
+
+  it('keeps the forearm when a hidden effect slot shares its bone', () => {
+    const plan = bodyPlanFor({ template: 'humanoid', templateVersion: 1 })
+    const parts = [part('arm_l_up'), part('arm_l_lo', 'arm_l_up'), part('hand_l', 'arm_l_lo'), part('spark')]
+    const choices = guideChoices({
+      parts, skeleton: {
+        body: 'biped', groundY: 0, height: 1, tips: {}, rest: null, ik: {},
+        bones: [{ id: 'arm_l_lo', parent: null, pivot: origin, radius: 1, partId: 'arm_l_lo' }],
+        slots: [
+          { id: 'arm_l_lo', bone: 'arm_l_lo', bones: ['arm_l_lo'], shown: true },
+          { id: 'spark', bone: 'arm_l_lo', bones: ['arm_l_lo'], shown: false, fx: true }
+        ]
+      }
+    }, plan)
+    expect(choices.groups.find(({ id }) => id === 'arm_l')?.parts).toEqual(['arm_l_up', 'arm_l_lo', 'hand_l'])
+    expect(choices.singles.map(({ id }) => id)).not.toContain('spark')
+  })
+
+  it('finds a legacy hand in the part tree when the lower bone has an equipment child', () => {
+    const parts: RigPartLayer['parts'] = [
+      part('upper'), part('lower', 'upper'), part('hand', 'lower'), { ...part('held', 'lower'), role: 'equip' }
+    ]
+    const choices = guideChoices({
+      parts, skeleton: {
+        body: 'biped', groundY: 0, height: 1, tips: {}, rest: null,
+        bones: [
+          { id: 'upper_joint', parent: null, pivot: origin, radius: 1, partId: 'upper' },
+          { id: 'lower_joint', parent: 'upper_joint', pivot: origin, radius: 1, partId: 'lower' },
+          { id: 'held_joint', parent: 'lower_joint', pivot: origin, radius: 0, partId: 'held' }
+        ],
+        ik: { arm_l: { bones: ['upper_joint', 'lower_joint'], end: origin, bend: 1 } }
+      }
+    })
+    expect(choices.groups.find(({ id }) => id === 'arm_l')?.parts).toEqual(['upper', 'lower', 'hand'])
+  })
+
+  it('excludes legacy sword and blade parts from both choices and guide validation', () => {
+    const parts: RigPartLayer['parts'] = [
+      part('upper'), part('lower', 'upper'), part('hand', 'lower'),
+      part('sword', 'lower'), { ...part('blade', 'lower'), role: 'body' }
+    ]
+    const rig: RigPartLayer = {
+      ...layer, parts, skeleton: {
+        body: 'biped', groundY: 0, height: 1, tips: {}, rest: null,
+        bones: parts.map(({ id, parent }) => ({ id, parent, pivot: origin, radius: 1, partId: id })),
+        ik: { arm_l: { bones: ['upper', 'lower'], end: origin, bend: 1 } }
+      }
+    }
+    const choices = guideChoices(rig)
+    expect(choices.singles.map(({ id }) => id)).toEqual(['upper', 'lower', 'hand'])
+    expect(choices.groups.find(({ id }) => id === 'arm_l')?.parts).toEqual(['upper', 'lower', 'hand'])
+    for (const id of ['sword', 'blade']) {
+      const value = { ...guides, groups: [{ ...guides.groups[0], parts: [id] }] }
+      expect(() => parsePixelDocument({ ...oldDoc, layers: [{ ...rig, guides: value }] })).toThrow(id)
+      expect(() => guideChanges({ ...oldDoc, layers: [rig] }, rig.id, {
+        kind: 'addGroup', id: 'arm', parts: [id], context: guides
+      })).toThrow(id)
+    }
+  })
+
+  it('uses the body plan before names and the explicit part role before the plan', () => {
+    const plan = bodyPlanFor({ template: 'humanoid', templateVersion: 1 })
+    const bladePlan: MannequinTemplate = {
+      ...plan, id: 'guides-blade',
+      parts: plan.parts.map((p) => ({
+        ...p, id: p.id === 'arm_l_lo' ? 'blade' : p.id, parent: p.parent === 'arm_l_lo' ? 'blade' : p.parent
+      })),
+      chains: { ...plan.chains, arm_l: ['arm_l_up', 'blade'] }
+    }
+    registerBodyPlans([bladePlan])
+    const upper = part('arm_l_up')
+    const lower = part('blade', upper.id)
+    const hand = part('hand_l', lower.id)
+    const members = ['arm_l_up', 'blade', 'hand_l']
+    const value = {
+      ...guides, bodyPlan: { template: bladePlan.id, templateVersion: bladePlan.version },
+      groups: [{ ...guides.groups[0], parts: members }]
+    }
+    const doc = parsePixelDocument({ ...oldDoc, layers: [{ ...layer, parts: [upper, lower, hand], guides: value }] })
+    const rig = doc.layers[0] as RigPartLayer
+    expect(rig.guides).toEqual(value)
+    expect(guideChoices(rig).groups.find(({ id }) => id === 'arm_l')?.parts).toEqual(members)
+    expect(guideChoices({ parts: [upper, { ...lower, role: 'equip' }, hand] }, bladePlan).singles.map(({ id }) => id))
+      .toEqual(['arm_l_up', 'hand_l'])
   })
 
   it('uses the existing body-plan name for the seal flipper chain', () => {

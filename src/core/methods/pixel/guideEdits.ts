@@ -1,7 +1,7 @@
 import type { ValueChange } from '../../edits'
 import { canonicalJson, hashJson } from '../../hash'
 import type { JsonValue } from '../../json'
-import { guidePartIds, parsePartGuides, type GuideGroup, type GuideShape, type PartGuideEdit, type PartGuides } from '../../../shared/partGuides'
+import { parsePartGuides, type GuideGroup, type GuideShape, type PartGuideEdit, type PartGuides } from '../../../shared/partGuides'
 import type { PixelDocument, Point } from './document'
 import { rigLayerAt } from './rigChanges'
 
@@ -77,7 +77,7 @@ export function guideChanges(doc: PixelDocument, layerId: string, edit: PartGuid
     : undefined)
   if (!initial) throw new Error('울타리를 그릴 손질 판을 확인해 주세요')
   if (initial.width !== doc.width || initial.height !== doc.height) throw new Error('울타리와 그림의 크기가 다릅니다')
-  const after = parsePartGuides({ ...initial, groups: applyGuideEdit(initial, edit) }, guidePartIds(layer))
+  const after = parsePartGuides({ ...initial, groups: applyGuideEdit(initial, edit) }, layer)
   if (canonicalJson(before) === canonicalJson(after)) return []
   // StageStore reparses after applying an edit. Missing guides therefore save without the key.
   return [{
