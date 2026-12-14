@@ -109,7 +109,7 @@ export function RigChainQuestion({ chain, stageId, busy, onStage }: {
   const weapon = asked?.weapon
   if (asked && weapon) {
     return (
-      <NextAction title={`그림에서 ${weapon.name} 찾지 못함`} text="관절 화면에서 무기 점 맞추기">
+      <NextAction title={`그림에서 ${weapon.name} 찾지 못함`} text={asked.text}>
         <div className="todo-next-buttons">
           <button type="button" className="btn-primary" disabled={busy} onClick={() => void addWeapon()}>무기 관절 만들기</button>
           <button type="button" className="btn" disabled={busy} onClick={() => void run(choices, true)}>{asked.keep}</button>

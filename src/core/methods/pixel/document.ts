@@ -316,7 +316,18 @@ export interface Ramp {
   colors: string[]
 }
 
+export class PixelDocumentError extends Error {}
+
 export function parsePixelDocument(value: unknown): PixelDocument {
+  try {
+    return readPixelDocument(value)
+  } catch (error) {
+    if (!(error instanceof Error)) throw error
+    throw new PixelDocumentError(error.message, { cause: error })
+  }
+}
+
+function readPixelDocument(value: unknown): PixelDocument {
   const raw = asRecord(value, '픽셀 문서')
   const legacy = raw.schemaVersion === 1
   // Schema 2 is schema 3 without the optional rig fields (M5); it is read as it is and saved as 3.

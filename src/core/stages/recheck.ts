@@ -64,7 +64,7 @@ export function staleChecks(judged: StageCheck[], fresh: StageCheck[], proposals
     if (again) return [again]
     const proposalId = check.proposalId && proposals.has(check.proposalId) ? check.proposalId : null
     const old = { ...check, cells: [], cellCount: 0, amount: '다시 검사 필요', proposalId }
-    if (check.level === 'block') return [{ ...old, ok: false, text: '작업본이 바뀌어 다시 검사해야 확정할 수 있습니다.' }]
-    return [{ ...old, text: `작업본이 바뀌어 다시 검사해야 합니다. 정리 결과에서 본 값은 ${check.amount}입니다.` }]
+    if (check.level === 'block') return [{ ...old, ok: false, text: '작업본이 바뀜 · 다시 검사 후 확정' }]
+    return [{ ...old, text: `다시 검사 필요 · 직전 검사 ${check.amount.replace(/(\d+)칸/g, '$1픽셀')}` }]
   })
 }

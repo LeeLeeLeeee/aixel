@@ -6,7 +6,7 @@ import type { RunTool } from '../../src/shared/runs'
 import type { StageView } from '../../src/shared/stages'
 import { StageSettingsProvider } from '../../src/renderer/common/StageSettings'
 import { RigRefreshNotice } from '../../src/renderer/stage/RigRefreshNotice'
-import { RigChainCard } from '../../src/renderer/stage/RigChainCard'
+import { RigChainCard, RigChainQuestion } from '../../src/renderer/stage/RigChainCard'
 import { aiFitReason, AiFitCard, calculateWithInitialModel, prepareModelDraft, sendAiFit } from '../../src/renderer/stage/tasks/PoseFirst'
 import {
   freshLoses, poseBlocks, poseNow, PoseTask, RecutButtons, recutWords, unseenEdits, upstreamRequest
@@ -376,6 +376,23 @@ describe('동작 화면의 리그 알림과 이어 만들기 카드', () => {
     const html = shown(h(RigChainCard, { root: 'r', assetId: 'a', stageId: '06-parts', behind: ['06-parts'], stages: [], busy: false, setBusy: noop, onStage: noop }))
     expect(html).toContain('>뒤 단계 이어서 만들기</button>')
     expect(html).toContain('부위 확정 판 없음')
+  })
+
+  it('무기 추가 질문에는 무기 없이 이어 갈 때의 경고와 선택 단추가 보인다', () => {
+    const html = shown(h(RigChainQuestion, {
+      stageId: '05-joints', busy: false, onStage: noop,
+      chain: {
+        asked: {
+          kind: 'ask', stageId: '05-joints', weapon: { name: '장검', draftHash: 'j' },
+          text: '무기 관절 없음 · 무기 없이 이어 가면 동작에 무기 끝이 없음', keep: '무기 없이 이어 가기', fresh: null
+        },
+        choices: {}, withoutWeapon: undefined, error: null, run: vi.fn(), addWeapon: vi.fn()
+      }
+    }))
+    expect(html).toContain('그림에서 장검 찾지 못함')
+    expect(html).toContain('무기 관절 없음 · 무기 없이 이어 가면 동작에 무기 끝이 없음')
+    expect(html).toContain('>무기 관절 만들기</button>')
+    expect(html).toContain('>무기 없이 이어 가기</button>')
   })
 })
 

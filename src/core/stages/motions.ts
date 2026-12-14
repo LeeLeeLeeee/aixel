@@ -315,7 +315,10 @@ export async function openMotion(target: StageTarget, off?: readonly string[], o
     needsSourceChoice,
     canRetryDraw: !!draft && !needsSourceChoice && sameSource(used, settings.source) && settings.plan.kind === 'draw' &&
       (generation?.kind ?? settings.plan.kind) === 'draw' && !(await exists(retryPath(stage, used))),
-    rigFailures,
+    rigFailures: rigFailures?.map((issue) => ({
+      ...issue,
+      text: issue.text.replace(/^(\d+번 컷): 바뀐 관절이나 부위 배치로 다시 지어 주세요\.$/, '$1 · 다시 만들기 필요')
+    })),
     ...(rig && { outlineRequired: outlineRule(asset.meta) !== null }),
     finish: await finishPreviewFor(asset, stage.stageId, draft?.document ?? confirmed?.document ?? null),
     ...(rig ? { poseRejected: await poseRejectedView(stage, settings, draft), poseOverrides: await currentPoseOverrides(stage, draft), poseNote: await poseNoteView(stage, draft) } : {}),

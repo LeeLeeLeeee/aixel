@@ -18,8 +18,8 @@ describe('04 검사를 편집 뒤에 다시', () => {
     const rows = staleChecks([judged('palette', 'block'), judged('padding', 'block'), judged('future', 'block'), judged('strayPixels', 'notice', { proposalId: 'p1' }), judged('clusters', 'notice', { proposalId: 'gone' })], fresh, new Set(['p1']))
     expect(rows.map(({ id }) => id)).toEqual(['padding', 'future', 'strayPixels', 'clusters'])
     expect(rows[0]).toMatchObject({ ok: false, cells: [{ x: 0, y: 1 }] })
-    expect(rows[1]).toMatchObject({ ok: false, amount: '다시 검사 필요' })
-    expect(rows[2]).toMatchObject({ ok: true, amount: '다시 검사 필요', cells: [], proposalId: 'p1' })
+    expect(rows[1]).toMatchObject({ ok: false, amount: '다시 검사 필요', text: '작업본이 바뀜 · 다시 검사 후 확정' })
+    expect(rows[2]).toMatchObject({ ok: true, amount: '다시 검사 필요', text: '다시 검사 필요 · 직전 검사 1픽셀', cells: [], proposalId: 'p1' })
     expect(rows[3].proposalId).toBeNull()
   })
 

@@ -1,0 +1,95 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { openAsset } from '../../src/core/asset'
+import { importPicture } from '../../src/core/importPicture'
+import type { CellsChange } from '../../src/core/methods/pixel/cells'
+import type { PixelDocument } from '../../src/core/methods/pixel/document'
+import { documentHash, StageStore } from '../../src/core/stage'
+import { registerEditorIpc } from '../../src/main/editor'
+import { EDITOR_IPC } from '../../src/shared/api'
+import type { EditorAction, EditorResult, EditorTarget } from '../../src/shared/editor'
+import { DARK, RED, tempDir, tempLibrary, writeSamplePng } from './helpers'
+
+const { handlers } = vi.hoisted(() => ({
+  handlers: new Map<string, (event: { sender: typeof sender }, target?: EditorTarget, action?: EditorAction) => EditorResult | Promise<EditorResult>>()
+}))
+vi.mock('electron', () => ({ BrowserWindow: {}, dialog: {}, ipcMain: { handle: handlers.set.bind(handlers) } }))
+
+const sender = { id: 1, once: vi.fn(), isDestroyed: () => true }
+const ipc = (channel: string, target: EditorTarget, action?: EditorAction) => handlers.get(channel)!({ sender }, target, action)
+
+async function setup() {
+  registerEditorIpc()
+  const library = await tempLibrary()
+  const png = await writeSamplePng(await tempDir())
+  const { assetId } = await importPicture(library, png, { name: '시험', palette: [DARK, RED] })
+  const stage = new StageStore<PixelDocument>(await openAsset(library, assetId), '04-touch')
+  return { target: { root: library.root, assetId }, stage }
+}
+
+afterEach(() => {
+  handlers.get(EDITOR_IPC.close)?.({ sender })
+  handlers.clear()
+})
+
+describe('editor IPC errors', () => {
+  it('separates the duplicate cut status from the document diagnostic', async () => {
+    const { target, stage } = await setup()
+    const draft = await stage.readDraft()
+    draft.document.frames.push(draft.document.frames[0])
+    await writeFile(join(stage.dir, 'draft.json'), JSON.stringify(draft))
+
+    expect(await ipc(EDITOR_IPC.open, target)).toEqual({
+      ok: false,
+      error: '컷 정보가 겹침',
+      errorDetail: '픽셀 문서: 프레임 id가 겹칩니다',
+      view: null
+    })
+  })
+
+  it('keeps the latest canvas and raw conflict diagnostic when a pixel edit is refused', async () => {
+    const { target, stage } = await setup()
+    expect(await ipc(EDITOR_IPC.open, target)).toMatchObject({ ok: true })
+    const { document } = await stage.readDraft()
+    const layerId = document.layers[0].id
+    const frameId = document.frames[0].id
+    const cells = [{ x: 0, y: 0, before: null, after: RED }]
+    const change: CellsChange = { type: 'cells', layerId, frameId, cells }
+    await stage.applyEdit({ author: 'run:r1', reason: '시험 AI 편집', baseHash: documentHash(document), changes: [change] })
+    const result = await ipc(EDITOR_IPC.act, target, { type: 'cells', layerId, cells: [{ ...cells[0], after: DARK }] })
+
+    expect(result).toMatchObject({
+      ok: false,
+      error: '편집 충돌 · 다른 창이나 AI가 같은 픽셀을 먼저 고침',
+      errorDetail: expect.stringContaining('칸의 지금 색이 before와 달라'),
+      view: { layers: [{ id: layerId }] }
+    })
+    expect(result.view?.layers[0].cells[0]).toBe(RED)
+  })
+
+  it('shows an out-of-canvas recovery and keeps the offending coordinates in the detail', async () => {
+    const { target, stage } = await setup()
+    const { document } = await stage.readDraft()
+    const layerId = document.layers[0].id
+    const result = await ipc(EDITOR_IPC.act, target, { type: 'cells', layerId, cells: [{ x: -1, y: 2, before: null, after: RED }] })
+
+    expect(result).toMatchObject({
+      ok: false,
+      error: '캔버스 밖 픽셀 · 캔버스 안에서 편집',
+      errorDetail: '캔버스 밖 칸: (-1, 2)',
+      view: { layers: [{ id: layerId }] }
+    })
+    expect(documentHash((await stage.readDraft()).document)).toBe(documentHash(document))
+  })
+
+  it('sends a direct recovery instruction without adding a duplicate detail', async () => {
+    const { target, stage } = await setup()
+    const { document } = await stage.readDraft()
+    const layerId = document.layers[0].id
+    await ipc(EDITOR_IPC.act, target, { type: 'setLayerVisible', layerId, visible: false })
+    const result = await ipc(EDITOR_IPC.act, target, { type: 'cells', layerId, dither: true, cells: [{ x: 0, y: 0, before: null, after: RED }] })
+    expect(result).toMatchObject({ ok: false, error: '보이는 레이어를 먼저 고르세요', view: { layers: [{ visible: false }] } })
+    expect(result).not.toHaveProperty('errorDetail')
+  })
+})

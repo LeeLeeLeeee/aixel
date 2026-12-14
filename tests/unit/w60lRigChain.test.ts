@@ -160,7 +160,7 @@ describe.skipIf(!process.env.AIXEL_TEST_PYTHON)('W60l 뒤 단계 이어서 다�
     expect(await rigChainBehind(lib.root, asset.meta.assetId)).toEqual([MANNEQUIN_STAGE, JOINTS, '06-parts'])
     const result = await runRigChain({ root: lib.root, assetId: asset.meta.assetId }, { pythonPath })
     expect(result).toMatchObject({ kind: 'done', stageId: '06-parts' })
-    expect(result.kind === 'done' && result.message).toContain('모형 2판을 확정했습니다, 관절 2판을 확정했습니다')
+    expect(result.kind === 'done' && result.message).toContain('모형 2판 확정 · 관절 2판 확정 · 부위 작업본 만듦 · 부위 확인 후 확정')
     expect(await versionOf(asset, MANNEQUIN_STAGE)).toBe(2)
     expect(await versionOf(asset, JOINTS)).toBe(2)
     expect(await versionOf(asset, '06-parts')).toBe(1)
@@ -176,7 +176,7 @@ describe.skipIf(!process.env.AIXEL_TEST_PYTHON)('W60l 뒤 단계 이어서 다�
   it('손으로 고친 관절이 있으면 한 번 묻고, 「그대로 두고 이어 가기」는 고친 관절을 새 그림에 둡니다', async () => {
     const { lib, asset } = await madeCharacter(copyEditedCharacter)
     const asked = await runRigChain({ root: lib.root, assetId: asset.meta.assetId }, { pythonPath })
-    expect(asked).toMatchObject({ kind: 'ask', stageId: JOINTS, keep: '고친 관절 그대로 두고 이어 가기' })
+    expect(asked).toMatchObject({ kind: 'ask', stageId: JOINTS, keep: '고친 관절 유지' })
     // 모형 went on before the question; asking again does not make it again.
     expect(await versionOf(asset, MANNEQUIN_STAGE)).toBe(2)
     const done = await runRigChain({ root: lib.root, assetId: asset.meta.assetId, choices: { [JOINTS]: 'keep' } }, { pythonPath })

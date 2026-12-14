@@ -4,7 +4,8 @@ import { isMotionStage } from '../shared/motions'
 import { partsStageDirection, RIG_STAGES } from '../shared/rig'
 import { EDITOR_IPC } from '../shared/api'
 import type { EditorAction, EditorResult, EditorTarget, EditorTurnResult } from '../shared/editor'
-import { ConflictError, EditorSession } from './editorService'
+import { EditorSession } from './editorService'
+import { editorError } from './editorErrors'
 import { rigBuilderFor, rigTurnerFor } from './rigBuilder'
 import { applyLayerPaint, openLayerPaint } from '../core/stages/layerPaint'
 import type { LayerPaintPart } from '../shared/layered/paint'
@@ -42,24 +43,24 @@ async function session(sender: WebContents, target: EditorTarget): Promise<Edito
 }
 
 /** Runs `work`, then always answers with the draft as it is now, so a refused edit also refreshes the canvas. */
-async function run(sender: WebContents, target: EditorTarget, work: (s: EditorSession) => Promise<string | null | void>): Promise<EditorResult> {
+async function run(sender: WebContents, target: EditorTarget, work?: (s: EditorSession) => Promise<string | null | void>): Promise<EditorResult> {
   let s: EditorSession
   try {
     s = await session(sender, target)
   } catch (error) {
-    return { ok: false, error: message(error), view: null }
+    return { ok: false, ...editorError(error, true), view: null }
   }
   try {
-    const note = await work(s)
+    const note = await work?.(s)
     return { ok: true, view: await s.view(), message: note ?? null }
   } catch (error) {
     const view = await s.view().catch(() => null)
-    return { ok: false, error: error instanceof ConflictError ? error.message : `넣지 못했습니다: ${message(error)}`, view }
+    return { ok: false, ...editorError(error, !work), view }
   }
 }
 
 export function registerEditorIpc(): void {
-  ipcMain.handle(EDITOR_IPC.open, (e, target: EditorTarget) => run(e.sender, target, async () => null))
+  ipcMain.handle(EDITOR_IPC.open, (e, target: EditorTarget) => run(e.sender, target))
   ipcMain.handle(EDITOR_IPC.act, async (e, target: EditorTarget, action: EditorAction) => {
     let addedLayerId: string | undefined
     const result = await run(e.sender, target, async (s) => {

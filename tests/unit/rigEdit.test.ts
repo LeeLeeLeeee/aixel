@@ -716,7 +716,7 @@ describe('rig motion checks', () => {
     await setOutline(assetTarget, false)
     const optionalStage = new StageStore<PixelDocument>(await openAsset(lib, assetId), stageId)
     const optional = await openMotion(target)
-    expect(optional.rigFailures).toEqual([placement, notice, { text: legacyBlock }, recheck])
+    expect(optional.rigFailures).toEqual([placement, notice, { text: '1번 컷 · 다시 만들기 필요' }, recheck])
     expect(optional.canConfirm).toBe(false)
     expect((await listCharacterTodos(assetTarget)).rows.filter((row) => row.stageId === stageId)
       .map(({ problem, status }) => ({ problem, status }))).toEqual([
