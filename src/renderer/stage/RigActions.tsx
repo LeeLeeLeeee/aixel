@@ -17,7 +17,7 @@ import { isEnded, runLockWhy, workerLabel, workerScope } from './words'
 
 /**
  * The rig stages' own actions beside the checks: the other model's review (06 부위, 07 방향, 06 자세) or, with it off,
- * 07's checks without a model; 06's 가려진 곳 그리기, 이 부위만 다시 and 넘기기 on a picked look row; 부위로 몸 틀 초안
+ * 07's checks without a model; 06's 가려진 칸 그리기, 이 부위만 다시 and 넘기기 on a picked look row; 부위로 몸 틀 초안
  * (M12d); and 05's AI joints for a 직접 구성 body. `cards` holds their buttons; the joints go up to 「할 일」 too.
  */
 export function useRigActions({
@@ -75,21 +75,21 @@ export function useRigActions({
   const reviewChoice = reviewTool === pickedTool ? pickedWorker.choice : { tool: reviewTool, account: null, model: null, effort: null }
   const pickedLook = checks.chosen?.check.id.startsWith('look-') && checks.chosen.check.amount !== '지난 결과' ? checks.chosen.check : null
   const partsToDraw = hiddenParts.filter((id) => stage.partIds?.includes(id))
-  // Each 06 action keeps one line under it: why it is off, otherwise what it does (the line never comes and goes).
-  const rigBusyWhy = runLockWhy(going, waiting, '단계') ?? (busy ? '처리하는 중입니다…' : null)
+  // Keep the status slot beside each action.
+  const rigBusyWhy = runLockWhy(going, waiting, '단계') ?? (busy ? '처리 중' : null)
   const poseFinish = stage.kindPanel?.finish?.kind === 'poses' ? stage.kindPanel.finish : null
   const poseLookWhy = rigBusyWhy ?? (!poseFinish || WEAPON_POSES.some((pose) => !poseFinish.poses[pose].grip || !poseFinish.poses[pose].tip)
-    ? '네 자세에 잡는 점과 끝점을 모두 찍은 뒤 검토를 요청할 수 있습니다' : null)
-  const drawWhy = rigBusyWhy ?? (!partsToDraw.length ? '그릴 부위를 골라 주세요' : partsToDraw.length > 9 ? '한 번에 9개 부위까지 그릴 수 있습니다' : null)
+    ? '네 자세의 잡는 점·끝점 필요' : null)
+  const drawWhy = rigBusyWhy ?? (!partsToDraw.length ? '부위 선택 필요' : partsToDraw.length > 9 ? '한 번에 부위 9개까지' : null)
   const lookPart = pickedLook?.text.split(' · ')[0] ?? ''
   // M19 (review 5): the AI review is what 「다른 모델의 검토」 and 「방향 그림」 turn off; the app's own checks still run.
   // Read from the asset's setting, not the stage's checksOff: that lists only rows the stage left out, none before a review.
   const reviewKey = traits.parts ? 'look' : traits.directions ? 'directions' : null
   const reviewOffWhy = reviewKey && checkSettings.view?.off.includes(reviewKey)
-    ? `${settingByKey(reviewKey)?.label ?? reviewKey} 검사를 꺼 두어 요청하지 않습니다. 위 「검사」에서 켜면 요청할 수 있습니다` : null
+    ? `${settingByKey(reviewKey)?.label ?? reviewKey} 꺼 둠` : null
   // Until the setting is read the review may be off: hold the button (M19b review 1).
   const reviewReadWhy = reviewKey && !checkSettings.view
-    ? checkSettings.error ? `검사 설정을 읽지 못해 요청하지 않습니다: ${checkSettings.error}` : '검사 설정 읽는 중입니다…' : null
+    ? checkSettings.error ? `검사 설정 읽기 실패 · ${checkSettings.error}` : '검사 설정 읽는 중' : null
   const reviewWhy = rigBusyWhy ?? reviewOffWhy ?? reviewReadWhy
   const fixWhy = rigBusyWhy ?? reviewOffWhy ?? reviewReadWhy
   const currentRequest = request && request.hash === stage.draft?.documentHash
@@ -98,10 +98,10 @@ export function useRigActions({
   // M19c review 1: 07 has no 다시 검사, so with its AI review off the review's place runs the app's own direction checks
   // (size, floor, palette) without a model.
   const directionRecheck = traits.directions && reviewOffWhy !== null
-  const directionRecheckWhy = rigBusyWhy ?? (checks.checking ? '검사하는 중입니다…' : null)
+  const directionRecheckWhy = rigBusyWhy ?? (checks.checking ? '검사 중' : null)
   const directionRecheckFailed = !checks.checking && checks.checkRun?.state === 'failed'
     ? `실행 ${checks.checkRun.number} 검사 실패 · ${checks.checkRun.failure?.reason ?? '까닭을 남기지 않았습니다.'}` : null
-  const passWhy = rigBusyWhy ?? (!passReason.trim() ? '넘어가는 까닭을 적어 주세요' : null)
+  const passWhy = rigBusyWhy ?? (!passReason.trim() ? '까닭 입력 필요' : null)
   // M12d (design-m12d 1-3): 「부위로 몸 틀 초안 만들기」 runs on the confirmed 06 and edits the character's 몸 틀 only.
   // 2판 2-12: a character jointed from the 모형 makes its 몸 틀 in the 모형 editor; with no draft the card would be a dead end.
   const partsBody = traits.parts && !(graph.partsBody?.fromModel && !graph.partsBody.plan) ? graph.partsBody ?? null : null
@@ -114,8 +114,8 @@ export function useRigActions({
   useEffect(() => {
     if (bodyEnded) graphChanged.current()
   }, [bodyEnded])
-  const bodyWhy = partsBody?.why ?? (bodyGoing ? `AI가 부위 ${partsBody?.parts ?? 0}개를 읽고 몸 틀 초안을 만드는 중입니다`
-    : busy ? '처리하는 중입니다…' : pickedWorker.why)
+  const bodyWhy = partsBody?.why ?? (bodyGoing ? `몸 틀 초안 만드는 중 · 부위 ${partsBody?.parts ?? 0}개`
+    : busy ? '처리 중' : pickedWorker.why)
   const bodyFailed = bodyRun && (bodyRun.state === 'failed' || bodyRun.state === 'canceled')
     ? `실행 ${bodyRun.number} ${bodyRun.state === 'failed' ? '실패' : '취소'} · ${bodyRun.failure?.reason ?? bodyRun.cancelReason ?? '까닭을 남기지 않았습니다.'}` : null
   const runBody = async (): Promise<void> => {
@@ -130,8 +130,8 @@ export function useRigActions({
   }
   // M12d 이어서: a 직접 구성 05 is jointed by AI (`rig_set_skeleton`); 05 runs the app's script, so the card picks the AI.
   const jointsRun = traits.aiJoints ? runs.filter((item) => item.target.stageId === stage.def.id && item.worker.type === 'cli').sort((a, b) => b.number - a.number)[0] ?? null : null
-  const jointsWhy = !traits.aiJoints ? null : !stage.draft ? '먼저 「실행」으로 관절 작업본을 만든 뒤 AI로 관절을 놓습니다'
-    : jointsRun && !isEnded(jointsRun) ? 'AI가 손질 그림을 보고 관절을 놓는 중입니다' : busy ? '처리하는 중입니다…' : pickedWorker.why
+  const jointsWhy = !traits.aiJoints ? null : !stage.draft ? '관절 작업본 필요 · 먼저 실행'
+    : jointsRun && !isEnded(jointsRun) ? 'AI로 관절 놓는 중' : busy ? '처리 중' : pickedWorker.why
   const runJoints = async (): Promise<void> => {
     if (!stage.draft || jointsWhy) return
     const seenDraftHash = stage.draft.documentHash
@@ -187,7 +187,7 @@ export function useRigActions({
           <button type="button" className="btn btn-sm" disabled={poseLookWhy !== null} onClick={() => void checks.runCheck(reviewChoice)}>
             자세 검토 요청 · {workerLabel({ type: 'cli', choice: { tool: reviewTool, account: null, model: null, effort: null } })}
           </button>
-          <p tabIndex={reviewFailed ? 0 : undefined} className={!poseLookWhy && reviewFailed ? 'hint hint-warn stage-review-status' : 'hint stage-review-status'}>{poseLookWhy ?? reviewFailed ?? '그리지 않은 다른 모델이 네 자세의 그림과 점만 보고 판단합니다'}</p>
+          <p tabIndex={reviewFailed ? 0 : undefined} className={!poseLookWhy && reviewFailed ? 'hint hint-warn stage-review-status' : 'hint stage-review-status'}>{poseLookWhy ?? reviewFailed}</p>
           <div className="stage-review-login">{reviewRun && <RunLoginHelp key={reviewRun.runId} run={reviewRun} />}</div>
           {reviewRun?.state === 'done' && reviewRun.message ? (
             <section className="card pose-review">
@@ -201,7 +201,7 @@ export function useRigActions({
         <div className="rig-actions">
           <button type="button" className="btn btn-sm" disabled={directionRecheckWhy !== null} onClick={() => void checks.runCheck()}>방향 다시 검사 · AI 없이</button>
           <p className={!directionRecheckWhy && directionRecheckFailed ? 'hint hint-warn stage-review-status' : 'hint stage-review-status'}>
-            {directionRecheckWhy ?? directionRecheckFailed ?? '방향 그림 AI 검토를 꺼 두어, 모델 없이 앱의 방향 그림 검사만 돌립니다'}
+            {directionRecheckWhy ?? directionRecheckFailed ?? '방향 그림 AI 검토 꺼짐 · 앱 검사만'}
           </p>
           <div className="stage-review-login" />
         </div>
@@ -210,7 +210,7 @@ export function useRigActions({
           <button type="button" className="btn btn-sm" disabled={reviewWhy !== null} onClick={() => void checks.runCheck(reviewChoice)}>
             {traits.parts ? '부위 검토 요청' : '방향 검토 요청'} · {workerLabel({ type: 'cli', choice: { tool: reviewTool, account: null, model: null, effort: null } })}
           </button>
-          <p tabIndex={reviewFailed ? 0 : undefined} className={!reviewWhy && reviewFailed ? 'hint hint-warn stage-review-status' : 'hint stage-review-status'}>{reviewWhy ?? reviewFailed ?? '다른 모델이 그림만 보고 판단합니다'}</p>
+          <p tabIndex={reviewFailed ? 0 : undefined} className={!reviewWhy && reviewFailed ? 'hint hint-warn stage-review-status' : 'hint stage-review-status'}>{reviewWhy ?? reviewFailed}</p>
           <div className="stage-review-login">{reviewRun && <RunLoginHelp key={reviewRun.runId} run={reviewRun} />}</div>
         </div>
       ) : null}
@@ -220,17 +220,17 @@ export function useRigActions({
       {weaponRow ? (
         <section className="card rig-actions" aria-label="무기">
           <h3>무기</h3>
-          <p className="hint">{weaponRow.text}</p>
+          <p className="hint">{weaponRow.text.replaceAll('무기 뼈', '무기 관절').replaceAll('무기 더하기', '무기 관절 만들기')}</p>
           <button type="button" className="btn btn-sm" disabled={rigBusyWhy !== null} onClick={() => void setWeapon(!weaponRow.ok)}>
-            {weaponRow.ok ? '무기 빼기' : '무기 더하기'}
+            {weaponRow.ok ? '무기 관절 지우기' : '무기 관절 만들기'}
           </button>
-          <p className="hint">{rigBusyWhy ?? (weaponRow.ok ? '무기 뼈와 무기 끝을 지우고 손 끝 칸을 되살립니다. 든 물건은 부위 단계에서 손 부위에 붙습니다'
-            : '손 끝에 무기 뼈를 만듭니다. 든 물건을 찾았으면 그 끝에, 못 찾았으면 손 아래로 둡니다')}</p>
+          <p className="hint">{rigBusyWhy ?? (weaponRow.ok ? '무기 끝 제거 · 손 끝 복원 · 든 물건은 손 부위에 붙음'
+            : '든 물건 끝에 배치 · 찾지 못하면 손 아래')}</p>
         </section>
       ) : null}
       {traits.parts && stage.draft ? (
         <section className="card rig-actions">
-          <div className="field-label" id="hidden-parts">가려진 곳을 그릴 부위</div>
+          <div className="field-label" id="hidden-parts">가려진 칸을 그릴 부위</div>
           <div className="pill-row hidden-parts" role="group" aria-labelledby="hidden-parts">
             {(stage.partIds ?? []).map((id) => {
               const color = stage.partGuide?.find((part) => part.id === id)?.color
@@ -249,28 +249,28 @@ export function useRigActions({
             })}
           </div>
           <button type="button" className="btn btn-sm" disabled={drawWhy !== null}
-            aria-pressed={currentRequest?.job === 'draw-hidden'} onClick={() => chooseRequest('draw-hidden')}>가려진 곳 그리기</button>
-          <p className="hint">{drawWhy ?? `부위 ${partsToDraw.length}개의 가려진 곳을 AI가 이어 그립니다`}</p>
+            aria-pressed={currentRequest?.job === 'draw-hidden'} onClick={() => chooseRequest('draw-hidden')}>가려진 칸 그리기</button>
+          <p className="hint">{drawWhy ?? `부위 ${partsToDraw.length}개`}</p>
           {/* W66 T2-b: the stage picture shows the parts together, so a hidden range is seen in the editor's 가려진 곳 보기. */}
           {onEditor ? (
             <button type="button" className="btn btn-sm" onClick={() => onEditor(partsToDraw.at(-1) ?? null)}>
-              편집기에서 가려진 곳 보기
+              편집기에서 가려진 칸 보기
             </button>
           ) : null}
           {pickedLook ? (
             <>
               <button type="button" className="btn btn-sm" disabled={fixWhy !== null}
                 aria-pressed={currentRequest?.job === 'fix-look'} onClick={() => chooseRequest('fix-look')}>이 부위만 다시</button>
-              <p className="hint">{fixWhy ?? `「${partLabel(lookPart, names)}」 부위만 AI가 다시 그립니다`}</p>
+              <p className="hint">{fixWhy ?? `${partLabel(lookPart, names)}만`}</p>
               <label htmlFor="pass-rig-look">지적을 넘어가는 까닭</label>
               <input id="pass-rig-look" value={passReason} maxLength={400} onChange={(event) => setPassReason(event.target.value)} />
-              <button type="button" className="btn btn-sm" disabled={passWhy !== null} onClick={() => void passLook()}>넘기기</button>
-              <p className="hint">{passWhy ?? '지적과 까닭을 기록하고 넘어갑니다'}</p>
+              <button type="button" className="btn btn-sm" disabled={passWhy !== null} onClick={() => void passLook()}>까닭 적고 넘기기</button>
+              <p className="hint">{passWhy}</p>
             </>
           ) : null}
           {currentRequest ? (
             <fieldset aria-label="부위 AI 요청 확인">
-              <legend>{currentRequest.job === 'draw-hidden' ? '가려진 곳 그리기' : '검토 지적 고치기'} 요청 확인</legend>
+              <legend>{currentRequest.job === 'draw-hidden' ? '가려진 칸 그리기' : '검토 지적 고치기'} 요청 확인</legend>
               <p className="hint">{(currentRequest.job === 'draw-hidden' ? partsToDraw : [lookPart]).map((id) => partLabel(id, names)).join(', ')}</p>
               <RunChoiceFields pick={pickedWorker} />
               <p className="hint">{workerScope({ type: 'cli', choice: pickedWorker.choice })}</p>
@@ -296,8 +296,8 @@ export function useRigActions({
             <button type="button" className="btn btn-sm" disabled={!partsBody.plan || bodyGoing}
               onClick={() => partsBody.plan && onOpenBody(partsBody.plan.id, stage.def.id)}>몸 틀 열기</button>
           </div>
-          <p className={!bodyWhy && bodyFailed ? 'hint hint-warn' : 'hint'} role="status">{bodyWhy ?? bodyFailed ?? '이 캐릭터 그림에 맞춘 몸 틀을 새로 만듭니다(꼬리, 무기 같은 부위 포함)'}</p>
-          <p className="hint">{partsBody.plan ? `${partsBody.plan.label} · ${partsBody.plan.summary}` : '아직 몸 틀 초안이 없습니다'}</p>
+          <p className={!bodyWhy && bodyFailed ? 'hint hint-warn' : 'hint'} role="status">{bodyWhy ?? bodyFailed}</p>
+          <p className="hint">{partsBody.plan ? `${partsBody.plan.label} · ${partsBody.plan.summary}` : '몸 틀 초안 없음'}</p>
         </section>
       ) : null}
     </>

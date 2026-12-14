@@ -582,7 +582,7 @@ export function UpstreamCard({ stage, change, inputLabel, busy, onChoose, modelB
   return (
     <section className="card">
       <h3>앞 판 바뀜</h3>
-      {modelBehind ? <p className="hint">모형부터 맞추기 → 「뒤 단계 이어서 다시 만들기」 · 여기서는 관절만 다시 시작</p> : null}
+      {modelBehind ? <p className="hint">모형부터 맞추기 → 「뒤 단계 이어서 만들기」 · 여기서는 관절만 다시 시작</p> : null}
       <button type="button" className="choice" disabled={busy || !!stage.heldWhy} onClick={() => onChoose('keep')}>
         <span className="strong">{mine} 그대로 쓰기</span>
         <span className="hint">

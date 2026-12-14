@@ -305,7 +305,7 @@ async function checkSettingsCase(check: '설정' | '알림' | '가장자리' | '
         }, assetTarget)
         const runCount = async () => (await assetRuns()).length
         const before = await runCount()
-        const hiddenParts = page.getByRole('group', { name: '가려진 곳을 그릴 부위' })
+        const hiddenParts = page.getByRole('group', { name: '가려진 칸을 그릴 부위' })
         const guide = (await openStage(rigTarget)).partGuide!.find(({ spans }) => spans.length)!
         const name = partLabel(guide.id)
         const part = hiddenParts.getByRole('button', { name, exact: true })
@@ -314,7 +314,7 @@ async function checkSettingsCase(check: '설정' | '알림' | '가장자리' | '
         const highlight = page.locator('.part-guide-overlay path')
         await expect(highlight).toHaveAttribute('fill', guide.color)
         await part.click()
-        await btn('가려진 곳 그리기').click()
+        await btn('가려진 칸 그리기').click()
         const request = page.getByRole('group', { name: '부위 AI 요청 확인' })
         const cancel = request.getByRole('button', { name: '취소', exact: true })
         const send = request.getByRole('button', { name: /^Codex에 요청 보내기$/ })
@@ -323,13 +323,13 @@ async function checkSettingsCase(check: '설정' | '알림' | '가장자리' | '
         await expect(cancel).toBeVisible()
         await cancel.click()
         await expect(request).toHaveCount(0)
-        await btn('가려진 곳 그리기').click()
+        await btn('가려진 칸 그리기').click()
         const otherId = layer.parts.find(({ id, role }) => id !== guide.id && role !== 'fx')!.id
         await part.click()
         await hiddenParts.getByRole('button', { name: partLabel(otherId), exact: true }).click()
         await expect(request).toHaveCount(0)
         expect(await runCount()).toBe(before)
-        await btn('가려진 곳 그리기').click()
+        await btn('가려진 칸 그리기').click()
         await expect(request).toContainText(partLabel(otherId))
         expect(await runCount()).toBe(before)
         await retry.click()
@@ -365,7 +365,7 @@ async function checkSettingsCase(check: '설정' | '알림' | '가장자리' | '
         expect(attempt.fix).toMatchObject({ ok: false, error: '다른 모델의 검토 꺼 둠', run: null })
         expect(attempt.runsAfter).toBe(attempt.runsBefore)
 
-        await btn('가려진 곳 그리기').click()
+        await btn('가려진 칸 그리기').click()
         expect(await runCount()).toBe(before + 1)
         await send.click()
         await expect.poll(runCount).toBe(before + 2)

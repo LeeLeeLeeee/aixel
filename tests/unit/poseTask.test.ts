@@ -342,10 +342,10 @@ describe('동작 화면의 리그 알림과 이어 만들기 카드', () => {
     expect(shown(h(RigRefreshNotice, { id: 'n', step: '06-parts', onStage: noop }))).toContain('>부위 단계 열기</button>')
   })
 
-  it('이어 만들기 카드는 묻는 것이 없으면 전과 같은 단추를 그린다', () => {
+  it('이어 만들기 카드는 묻는 것이 없으면 단추와 부위 확정 상태를 보인다', () => {
     const html = shown(h(RigChainCard, { root: 'r', assetId: 'a', stageId: '06-parts', behind: ['06-parts'], stages: [], busy: false, setBusy: noop, onStage: noop }))
-    expect(html).toContain('뒤 단계 이어서 다시 만들기')
-    expect(html).toContain('부위 단계는 아직 확정한 판이 없습니다.')
+    expect(html).toContain('>뒤 단계 이어서 만들기</button>')
+    expect(html).toContain('부위 확정 판 없음')
   })
 })
 
