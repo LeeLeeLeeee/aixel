@@ -4,6 +4,7 @@ from pathlib import Path
 import sys
 
 import numpy as np
+import pytest
 from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -190,20 +191,23 @@ def test_wide_canvas_leaves_room_below_the_feet(tmp_path):
         frame = np.asarray(Image.open(tmp_path / f"frame-{i}.png").convert("RGBA"))
         assert (frame[..., 3] > 0).tolist() == (body[..., 3] > 0).tolist(), i
 
-def test_wide_draw_matches_base_width_despite_taller_poses(tmp_path):
+@pytest.mark.parametrize("count", [1, 2, 3])
+def test_wide_draw_matches_base_width_despite_taller_poses(tmp_path, count):
     width, height = 40, 18
     body = np.zeros((height, width, 4), np.uint8)
     body[8:16, 3:37] = SKIN
-    pose = body.copy()
-    pose[2:8, 5:11] = SKIN
     save(tmp_path, "base.png", body)
     (tmp_path / "out").mkdir()
-    (tmp_path / "motion.json").write_text(json.dumps({"size": 2, "cuts": [{}] * 3}))
-    sheet = Image.new("RGBA", (width * 8, width * 8))
-    for i in range(3):
+    size = 1 if count == 1 else 2
+    side = width * 5
+    (tmp_path / "motion.json").write_text(json.dumps({"size": size, "cuts": [{}] * count}))
+    sheet = Image.new("RGBA", (side * size, side * size))
+    for i in range(count):
+        pose = body.copy()
+        pose[2:8, 5 + i:11 + i] = SKIN
         save(tmp_path, f"pose-{i + 1}.png", pose)
         cell = Image.fromarray(body).resize((width * 4, height * 4), Image.Resampling.NEAREST)
-        sheet.paste(cell, (i % 2 * width * 4, i // 2 * width * 4 + 44))
+        sheet.paste(cell, (i % size * side, i // size * side + 44))
     sheet.save(tmp_path / "out" / "candidate-1.png")
     draw_fit(tmp_path)
     assert json.loads((tmp_path / "import.json").read_text())["step"] == 4
@@ -215,7 +219,7 @@ def opened_frame(folder):
         return frame.copy()
 
 
-def test_cuts_outside_canvas_keep_pixels_for_later_hand_placement(tmp_path):
+def test_overflow_is_counted_and_the_crop_stays_canvas_sized(tmp_path):
     pose = figure(H - 12, 5)
     setup(tmp_path, [pose])
     wider = np.zeros((S, S, 4), np.uint8)
@@ -224,5 +228,21 @@ def test_cuts_outside_canvas_keep_pixels_for_later_hand_placement(tmp_path):
     draw_fit(tmp_path)
     cut = json.loads((tmp_path / "import.json").read_text())["cuts"][0]
     assert cut["clipped"] == 24
-    assert np.count_nonzero(np.array(opened_frame(tmp_path))[..., 3]) == np.count_nonzero(wider[..., 3])
-    assert cut["celAt"][0] < 0
+    frame = opened_frame(tmp_path)
+    assert frame.size == (W, H)
+    assert np.count_nonzero(np.array(frame)[..., 3]) == np.count_nonzero(wider[..., 3]) - cut["clipped"]
+    assert "celAt" not in cut
+
+
+def test_tall_draw_keeps_the_original_alignment_when_its_start_fits(tmp_path):
+    drawn = figure(H - 12, 5, width=5)
+    drawn[H - 12, 0] = INK
+    pose = np.zeros_like(drawn)
+    pose[:, :-2] = drawn[:, 2:]
+    size = setup(tmp_path, [pose])
+    ai_sheet(tmp_path, [drawn], size, 4, [(0, 0)])
+    draw_fit(tmp_path)
+    cut = json.loads((tmp_path / "import.json").read_text())["cuts"][0]
+    assert cut["overlap"] == 1
+    assert cut["clipped"] == 1
+    assert (tmp_path / "frame-1.png").read_bytes() == (tmp_path / "pose-1.png").read_bytes()

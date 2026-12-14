@@ -115,6 +115,20 @@ export async function posePicture(asset: AssetHandle, doc: PixelDocument, cutId:
   return renderFrame({ ...doc, layers }, { blobs: asset.blobs }, cutId, ['rig-part'])
 }
 
+/** The comparison only: show the pose where the draft has no drawn cel. */
+export function drawnBeforeDocument(doc: PixelDocument): PixelDocument {
+  const cels = drawnLayer(doc)?.cels ?? {}
+  return {
+    ...doc,
+    layers: doc.layers.map((layer) => {
+      if (layer.kind !== 'rig-part') return layer
+      const frames = Object.fromEntries(Object.entries(layer.frames).filter(([id]) => !cels[id]))
+      const cutCleanup = layer.cutCleanup && Object.fromEntries(Object.entries(layer.cutCleanup).filter(([id]) => !cels[id]))
+      return { ...layer, visible: true, frames, cutCleanup }
+    })
+  }
+}
+
 const samePixels = (a: Rgba, b: Rgba): boolean => a.width === b.width && a.height === b.height && Buffer.from(a.data).equals(Buffer.from(b.data))
 
 export function cutStatus(doc: PixelDocument, record: DrawnRecord, cutId: string): Omit<DrawnCutView, 'pose'> {
@@ -380,7 +394,7 @@ export async function drawnReferences(folder: string): Promise<string[]> {
 interface FitReport {
   step: number
   cellStep: number
-  cuts: { number: number; drawn: boolean; sizeOff?: boolean; overlap?: number; clipped?: number; touches?: boolean; celAt?: [number, number] }[]
+  cuts: { number: number; drawn: boolean; sizeOff?: boolean; overlap?: number; clipped?: number; touches?: boolean }[]
 }
 
 /**
@@ -391,7 +405,7 @@ export function fitNotes(cut: FitReport['cuts'][number]): string[] {
   return [
     ...(cut.sizeOff ? ['크기가 기준과 다릅니다'] : []),
     ...(cut.touches ? ['받은 시트에서 그림이 칸 가장자리에 닿았습니다'] : []),
-    ...(cut.clipped ? [`캔버스 밖으로 나간 ${cut.clipped}칸이 잘려 보입니다`] : []),
+    ...(cut.clipped ? [`${cut.clipped}칸이 캔버스 밖으로 잘립니다`] : []),
     ...(cut.overlap !== undefined && cut.overlap < 0.7 ? [`자세 그림과 겹친 비율이 ${Math.round(cut.overlap * 100)}%입니다`] : [])
   ]
 }
@@ -446,11 +460,10 @@ export async function readDrawnResult(asset: AssetHandle, stage: StageStore<Pixe
     if (!cut.drawn) { pictures.push(null); continue }
     const bytes = await readFile(join(folder, `frame-${i + 1}.png`))
     const image = decodePng(bytes)
-    if (!cut.celAt && (image.width !== document.width || image.height !== document.height)) {
+    if (image.width !== document.width || image.height !== document.height) {
       throw new Error(`${i + 1}번 칸이 캔버스 크기와 다릅니다.`)
     }
-    const [x, y] = cut.celAt ?? [0, 0]
-    pictures.push({ image: await asset.blobs.put(bytes, 'png'), x, y, z: 0 })
+    pictures.push({ image: await asset.blobs.put(bytes, 'png'), x: 0, y: 0, z: 0 })
   }
   const notes: Record<string, string[]> = {}
   const fitWarnings: string[] = []

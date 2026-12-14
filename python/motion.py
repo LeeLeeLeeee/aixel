@@ -260,7 +260,7 @@ def draw_fit(folder):
     if not found:
         raise ValueError("받은 시트의 모든 칸이 비었습니다.")
     cell_step = (picture.width / size) / max(width, height)
-    step = float(np.median(found)) if len(found) >= 3 else cell_step
+    step = float(np.median(found)) if wide_body or len(found) >= 3 else cell_step
     if step < 1:
         raise ValueError("받은 그림의 캐릭터가 캔버스보다 작습니다.")
     reach = max(4, round(width * 0.1))
@@ -285,13 +285,16 @@ def draw_fit(folder):
             continue
         x0 = round((target[0] + target[2]) / 2 - (own[0] + own[2]) / 2)
         y0 = target[3] - own[3]
+        starts_outside = x0 + own[0] < 0 or x0 + own[2] > width or y0 + own[1] < 0 or y0 + own[3] > height
+        # Keep the original overlap ranking for a tall figure when its starting position fits.
+        prefer_inside = wide_body or starts_outside
         grounded = not cut.get("air") and spec.get("ground", "floor") == "floor"
         best = None
         for dy in ([0] if grounded else range(-reach, reach + 1)):
             for dx in range(-reach, reach + 1):
                 frame, outside = placed(reduced, x0 + dx, y0 + dy, width, height)
                 score = overlap(frame[..., 3] > 0, pose_alpha)
-                key = (-outside, score, -(abs(dx) + abs(dy)))
+                key = (-outside if prefer_inside else 0, score, -(abs(dx) + abs(dy)))
                 if best is None or key > best[0]:
                     best = (key, x0 + dx, y0 + dy)
         (_, score, _), x, y = best
@@ -299,11 +302,6 @@ def draw_fit(folder):
         row = {"number": i, "drawn": True, "ratio": round(ratio, 3) if ratio is not None else None, "step": round(step, 3),
                "sizeOff": any(abs(value / step - 1) > 0.2 for value in (ratio, tall_ratio, cell_step) if value is not None),
                "x": x, "y": y, "overlap": round(score, 3), "clipped": cut_cells, "touches": touches}
-        if cut_cells:
-            # Keep the overflow in the cel. The canvas preview still shows only its visible area.
-            left, top, right, bottom = own
-            frame = reduced[top:bottom, left:right]
-            row["celAt"] = [x + left, y + top]
         Image.fromarray(frame).save(folder / f"frame-{i}.png")
         report.append(row)
     (folder / "import.json").write_text(json.dumps({"step": step, "cellStep": cell_step, "cuts": report}, ensure_ascii=False))

@@ -15,7 +15,7 @@ import { decodePng, encodePng, pixelAt } from '../../src/core/png'
 import { documentHash, StageStore } from '../../src/core/stage'
 import { drawnLayer } from '../../src/core/stages/drawnCuts'
 import { createModelMotion } from '../../src/core/stages/modelMotion'
-import { acceptMotion, prepareMotionRun, runHoldMotion } from '../../src/core/stages/motionRuns'
+import { acceptMotion, motionPreview, prepareMotionRun, runHoldMotion } from '../../src/core/stages/motionRuns'
 import { findMotions, openMotion, readMotion } from '../../src/core/stages/motions'
 import { TEMPLATE_BUILD } from '../../src/shared/motions'
 import type { MotionDoc } from '../../src/shared/mannequinMotion'
@@ -594,13 +594,27 @@ image.save(sys.argv[1])
 PY
   fi
   if [ -f "${edgeFlag}" ]; then
-    "${pythonPath}" - "$dir/out/candidate-1.png" <<'PYEDGE' || exit 1
+    "${pythonPath}" - "$dir" <<'PYEDGE' || exit 1
+import json
 import sys
+from pathlib import Path
 from PIL import Image
 
-sheet = Image.open(sys.argv[1]).convert("RGBA")
-sheet.paste((40, 40, 40, 255), (0, 0, 1, 4))
-sheet.save(sys.argv[1])
+folder = Path(sys.argv[1])
+candidate = folder / "out" / "candidate-1.png"
+spec = json.loads((folder / "motion.json").read_text())
+size = spec["size"]
+sheet = Image.open(candidate).convert("RGBA")
+side = sheet.width // size
+padded = Image.new("RGBA", (2 * sheet.width, 2 * sheet.height))
+for i in range(len(spec["cuts"])):
+    x, y = i % size * side, i // size * side
+    cell = sheet.crop((x, y, x + side, y + side))
+    padded.paste(cell, (2 * x + side // 2, 2 * y + side // 2))
+# A stroke across the first cell is wider than the canvas at the other cuts' scale.
+middle = side - spec["zoom"]
+padded.paste((40, 40, 40, 255), (0, middle, 2 * side, middle + 2 * spec["zoom"]))
+padded.save(candidate)
 PYEDGE
   fi
   if [ -f "${partialOnce}" ]; then
@@ -651,7 +665,13 @@ exit 1
           await tabs.getByRole('button', { name: /^새 걷기(?: |$)/ }).first().click()
           const result = page.locator('section.motion-result')
           await expect(result).toContainText('받은 시트에서 그림이 칸 가장자리에 닿았습니다')
+          await expect(result.getByLabel('받기 전에 확인할 곳')).toContainText(/[1-9]\d*칸이 캔버스 밖으로 잘립니다/)
           await expect(result.getByRole('button', { name: '밀어 보기' })).toBeVisible()
+          const poses = {
+            ...before.document,
+            layers: before.document.layers.filter((layer) => layer.kind === 'rig-part').map((layer) => ({ ...layer, visible: true }))
+          }
+          await expect(result.locator('.pic img').first()).toHaveAttribute('src', await motionPreview(poses, { blobs: built.asset.blobs }))
           await result.getByRole('button', { name: '겹쳐 보기' }).click()
           await expect(result.getByRole('slider', { name: '위 그림' })).toBeVisible()
           if (process.env.AIXEL_E2E_SHOTS) {
@@ -668,7 +688,13 @@ exit 1
           await tabs.getByRole('button', { name: /^새 걷기(?: |$)/ }).first().click()
           await result.getByRole('button', { name: '받아들이기' }).click()
           await expect(result).toHaveCount(0)
-          expect(Object.keys(drawnLayer((await built.readDraft()).document)?.cels ?? {})).toHaveLength(6)
+          const accepted = (await built.readDraft()).document
+          const cels = Object.values(drawnLayer(accepted)?.cels ?? {})
+          expect(cels).toHaveLength(6)
+          for (const cel of cels) {
+            expect(cel).toMatchObject({ x: 0, y: 0 })
+            expect(decodePng(await built.asset.blobs.get(cel.image))).toMatchObject({ width: accepted.width, height: accepted.height })
+          }
           return
         }
         await expect(job.getByRole('button', { name: /기준 방향 · 컷 그리는 중/ })).toBeVisible({ timeout: 120_000 })
@@ -981,4 +1007,4 @@ for (const action of ['일부 받기', '일부 버리기'] as const) {
 test('M07 빈 컷을 다시 검사하면 확정이 막히고 편집기로 갈 수 있다', () => drawnMotionCase('막는 검사'))
 test('M09 편집기에서 고른 셋째 컷만 다시 요청한다', () => drawnMotionCase('셋째 컷'))
 
-test('W75 첫 그림이 칸에 닿으면 비교를 기다리고 받기와 버리기를 고를 수 있다', () => drawnMotionCase('받기 멈춤'))
+test('W75 첫 그림이 잘리면 자세 그림과 비교하고 받기와 버리기를 고를 수 있다', () => drawnMotionCase('받기 멈춤'))

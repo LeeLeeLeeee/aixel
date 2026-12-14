@@ -17,6 +17,7 @@ import { encodePng, pixelAt, type Rgba } from '../../core/png'
 import { documentHash, StageStore, type DraftFile } from '../../core/stage'
 import { directionPictures, FRAME_SHEET_STAGES, frameSheet, sheetPreview } from '../../core/stages/pictures'
 import { assertCleanupPlan, scriptCleanupReview } from '../../core/stages/cleanupReview'
+import { drawnBeforeDocument, drawnJob } from '../../core/stages/drawnCuts'
 import { readJson } from '../../core/fsx'
 import { hashJson, sha256 } from '../../core/hash'
 import { compareRigRedraw, takeRigRedraw } from '../../core/stages/rigRedraw'
@@ -287,8 +288,10 @@ export function createRunResults<P extends PreparedRun, S extends ScriptResult, 
       })
     )
     const painted = view.task.kind === 'redo' && view.task.redo.kind === 'painted' ? view.task.redo.cells : null
-    const drawn = view.task.kind === 'stage' && view.task.drawCuts || view.task.kind === 'redo' && view.task.redo.kind === 'cuts'
-    const fitWarnings = drawn && isMotionStage(view.target.stageId) ? await bridge.motionFitWarnings?.(stage, runId) : undefined
+    const motion = isMotionStage(view.target.stageId)
+    const drawn = motion && drawnJob(view.task)
+    const fitWarnings = drawn ? await bridge.motionFitWarnings?.(stage, runId) : undefined
+    const before = motion && !frameId ? mineDraft?.document ?? base : base
     return {
       ...empty,
       ...(fitWarnings?.length && { drawnFitWarnings: fitWarnings }),
@@ -302,8 +305,8 @@ export function createRunResults<P extends PreparedRun, S extends ScriptResult, 
       edits,
       rig,
       ...(finish ? { finish } : {}),
-      beforePreview: await preview(isMotionStage(view.target.stageId) && !frameId ? mineDraft?.document ?? base : base, ctx),
-      afterPreview: await preview(isMotionStage(view.target.stageId) && !frameId && bridge.motionAfterDocument
+      beforePreview: await preview(drawn ? drawnBeforeDocument(before) : before, ctx),
+      afterPreview: await preview(motion && !frameId && bridge.motionAfterDocument
         ? await bridge.motionAfterDocument(asset, view.target.stageId, runId, aiDraft.document) : aiDraft.document, ctx),
       ...(comparesJoints(view.target.stageId) ? { jointComparison: { before: rigSnapshot(base), after: rigSnapshot(aiDraft.document) } } : {}),
       ...(view.task.kind === 'stage' && view.task.rig ? { partPictures: await partPictures(base, aiDraft.document, view.task.rig.parts, ctx) } : {}),
