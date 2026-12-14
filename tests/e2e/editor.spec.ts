@@ -12,6 +12,7 @@ import { documentHash, StageStore } from '../../src/core/stage'
 import { addReferenceLayer } from '../../src/core/methods/pixel/docChanges'
 import { layerGrid } from '../../src/core/methods/pixel/grid'
 import { EDITOR_IPC, type AixelEditorApi } from '../../src/shared/api'
+import { prepareTaskFixture } from './taskFixture'
 
 const DARK = '#14121a'
 const RED = '#c0602e'
@@ -393,5 +394,125 @@ test('editor draws, undoes, refuses a clashing edit and shows outside edits', as
   } finally {
     await app?.close()
     await rm(temp, { recursive: true, force: true })
+  }
+})
+
+test('W74 E03 · 선택 편집의 범위와 외부 저장 뒤 다시 연 작업본을 확인한다', async () => {
+  registerBuiltinMethods()
+  const fixture = await prepareTaskFixture('선택 편집')
+  let app: Awaited<ReturnType<typeof electron.launch>> | undefined
+  try {
+    const width = 24
+    const image = blankImage(width, 16)
+    for (const y of [1, 5]) {
+      setPixel(image, 1, y, RED)
+      setPixel(image, 2, y, DARK)
+      setPixel(image, 5, y, GREEN)
+    }
+    const png = join(fixture.library.root, '그림.png')
+    await writeFile(png, encodePng(image))
+    const { assetId } = await importPicture(fixture.library, png, { name: '선택 그림' })
+    const stage = new StageStore<PixelDocument>(await openAsset(fixture.library, assetId), '04-touch')
+    const readGrid = async () => {
+      const { document } = await stage.readDraft()
+      const body = document.layers.find((layer) => layer.id === 'body')!
+      return (await layerGrid(document, { blobs: stage.asset.blobs }, body, 'f1')).cells
+    }
+    const hash = async () => documentHash((await stage.readDraft()).document)
+    const outside = async (x: number, y: number, reason: string) => stage.applyEdit({
+      author: 'run:r7-codex', reason, baseHash: await hash(),
+      changes: [{ type: 'cells', layerId: 'body', frameId: 'f1', cells: [{ x, y, before: null, after: GREEN }] } as never]
+    })
+    const expected = [...await readGrid()]
+    const cell = (x: number, y: number) => y * width + x
+
+    app = await electron.launch(fixture.launch)
+    const page = await app.firstWindow()
+    await page.setViewportSize({ width: 1440, height: 900 })
+    const button = (label: string | RegExp) => page.getByRole('button', { name: label, exact: typeof label === 'string' })
+    await button('선택 그림').click()
+    await button('직접 고치기').click()
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('손질 · 편집기')
+    const hit = (await page.locator('.ed-hit').boundingBox())!
+    const zoom = parseInt(await page.locator('.ed-zoom span').innerText(), 10)
+    const point = (x: number, y: number): [number, number] =>
+      [hit.x + (x + 0.5) * zoom, hit.y + (y + 0.5) * zoom]
+    const select = async (y: number) => {
+      await button('사각형 선택').click()
+      await page.mouse.move(...point(1, y))
+      await page.mouse.down()
+      await page.mouse.move(...point(2, y))
+      await page.mouse.up()
+      await expect(page.locator('.ed-sel')).toBeVisible()
+    }
+
+    await button(RED).click()
+    await page.mouse.click(...point(15, 3))
+    expected[cell(15, 3)] = RED
+    await expect.poll(readGrid).toEqual(expected)
+    const paintedHash = await hash()
+    await select(1)
+    await page.getByRole('toolbar', { name: '고른 영역' }).getByRole('button', { name: /^좌우 뒤집기/ }).press('Enter')
+    expected[cell(1, 1)] = DARK
+    expected[cell(2, 1)] = RED
+    await expect.poll(readGrid).toEqual(expected)
+    await button('되돌리기').click()
+    await expect.poll(hash).toBe(paintedHash)
+    await button('다시 하기').click()
+    await expect.poll(readGrid).toEqual(expected)
+    await page.keyboard.press('Escape')
+
+    await select(5)
+    const beforeDrag = await hash()
+    await page.mouse.move(...point(1, 5))
+    await page.mouse.down()
+    await page.mouse.move(...point(1, 7))
+    await page.keyboard.press('Escape')
+    await page.mouse.up()
+    await expect(page.locator('.ed-msg')).toContainText('영역 끌기를 취소했습니다')
+    expect(await hash()).toBe(beforeDrag)
+    await page.keyboard.press('ArrowDown')
+    expected[cell(1, 5)] = expected[cell(2, 5)] = null
+    expected[cell(1, 6)] = RED
+    expected[cell(2, 6)] = DARK
+    await expect.poll(readGrid).toEqual(expected)
+    await page.keyboard.press('ControlOrMeta+c')
+    await expect(page.locator('.ed-msg')).toContainText('2×1px을 복사했습니다')
+    await page.keyboard.press('Escape')
+    await button('연필').click()
+    await page.mouse.move(...point(10, 10))
+    await page.keyboard.press('ControlOrMeta+v')
+    expected[cell(10, 10)] = RED
+    expected[cell(11, 10)] = DARK
+    await expect.poll(readGrid).toEqual(expected)
+
+    const history = page.locator('.ed-history-row').first()
+    await outside(19, 9, '다른 창에서 한 칸')
+    await expect(page.locator('.ed-msg')).toContainText('다른 창(AI나 명령)이 작업본을 고쳐서 새로 읽었습니다')
+    await expect(history).toContainText('다른 창에서 한 칸')
+    expected[cell(19, 9)] = GREEN
+    expect(await readGrid()).toEqual(expected)
+
+    await button('연필').click()
+    await page.mouse.move(...point(19, 13))
+    await page.mouse.down()
+    await page.mouse.move(...point(20, 13))
+    await outside(20, 13, '획 도중 한 칸')
+    await expect(history).toContainText('획 도중 한 칸')
+    const outsideHash = await hash()
+    await page.mouse.up()
+    await expect(page.locator('.ed-msg')).toContainText('같은 칸을 먼저 고쳐서 이 편집은 넣지 않았습니다')
+    expected[cell(20, 13)] = GREEN
+    expect(await readGrid()).toEqual(expected)
+    expect(await hash()).toBe(outsideHash)
+
+    await button('단계 화면으로').click()
+    await button('직접 고치기').click()
+    await expect(history).toContainText('획 도중 한 칸')
+    expect(await hash()).toBe(outsideHash)
+    expect(await readGrid()).toEqual(expected)
+  } finally {
+    await app?.close()
+    await fixture.dispose()
   }
 })

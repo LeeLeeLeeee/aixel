@@ -1,4 +1,4 @@
-import { _electron as electron, expect, test } from '@playwright/test'
+import { _electron as electron, expect, test, type Page } from '@playwright/test'
 import { chmod, copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -20,6 +20,7 @@ import { EditorSession } from '../../src/main/editorService'
 import type { RunWorker } from '../../src/shared/runs'
 import { basisOf, defaultValues, templateById, templateMotion } from '../../src/shared/motionTemplates'
 import { quarterBiped } from '../fixtures/quarterBiped'
+import { holdMotion } from './editorMotionFixture'
 
 // W71 묶음 D (design _lead/w71/design.md 8절): the editor on a drawn motion. Turning a pose handle changes only the
 // 자세 그림 and marks the cut 「자세가 바뀜」; 「이 자세로 다시 그리기」 opens the send box with that cut, and the stand-in
@@ -44,33 +45,45 @@ echo '컷 그리기만 합니다' >&2
 exit 1
 `
 
+async function openDrawnWalk(page: Page) {
+  await page.getByRole('button', { name: '쿼터 두발', exact: true }).click()
+  await page.getByRole('button', { name: '동작', exact: true }).first().click()
+  const tabs = page.getByRole('navigation', { name: '동작 목록' })
+  await tabs.getByRole('button', { name: /^걷기(?: |$)/ }).first().click()
+}
+
+async function drawnWalk(temp: string) {
+  let lib = await createLibrary(join(temp, 'lib'), '편집기 다시 그리기 시험')
+  const { assetId, fit } = await quarterBiped(lib, pythonPath!, { ne: false })
+  lib = await openLibrary(lib.root)
+  const target = { root: lib.root, assetId }
+  const options = { resourceRoot: process.cwd(), pythonPath }
+  const template = templateById('humanoid-walk')!
+  const { id: motionId } = await addLibraryMotion(lib, 'walk', templateMotion(template, defaultValues(template), basisOf(fit)), true)
+  const { stageId } = await createModelMotion(target, { name: '걷기', motionId }, options)
+  // The pose pictures (the app's build), then every cut drawn by a stand-in run that hands back the pose sheet.
+  const built = await prepareMotionRun({ target: { ...target, stageId }, task: { kind: 'stage' }, worker: TEMPLATE_BUILD, seenDraftHash: null }, options)
+  await acceptMotion(built, (await runHoldMotion(built, join(temp, 'build'), {})).document, 'build')
+  const stage = new StageStore<PixelDocument>(await openAsset(lib, assetId), stageId)
+  const codex: RunWorker = { type: 'cli', choice: { tool: 'codex', model: null, account: null, effort: null } }
+  const left = drawnCutsToSend((await openMotion({ ...target, stageId })).frames, 'left').cuts
+  const draw = await prepareMotionRun({
+    target: { ...target, stageId }, task: { kind: 'stage', drawCuts: { cuts: left } }, worker: codex, seenDraftHash: documentHash((await stage.readDraft()).document)
+  }, options)
+  const folder = join(temp, 'draw')
+  await mkdir(folder, { recursive: true })
+  await prepareMotionCli(draw, folder)
+  await copyFile(join(folder, 'reference-02-pose.png'), join(folder, 'out', 'candidate-1.png'))
+  await acceptMotion(draw, (await completeMotionCli(draw, folder, '', () => {}, undefined, 'draw'))!, 'draw')
+  return { lib, assetId, stage, stageId }
+}
+
 test('W71 편집기: 자세 손잡이 → 「자세가 바뀜」 → 「이 자세로 다시 그리기」 보내기 창 → 받으면 칩이 「그림」', async () => {
   test.setTimeout(600_000)
   registerBuiltinMethods()
   const temp = await mkdtemp(join(tmpdir(), 'aixel-e2e-w71d-'))
   try {
-    let lib = await createLibrary(join(temp, 'lib'), '편집기 다시 그리기 시험')
-    const { assetId, fit } = await quarterBiped(lib, pythonPath!, { ne: false })
-    lib = await openLibrary(lib.root)
-    const target = { root: lib.root, assetId }
-    const options = { resourceRoot: process.cwd(), pythonPath }
-    const template = templateById('humanoid-walk')!
-    const { id: motionId } = await addLibraryMotion(lib, 'walk', templateMotion(template, defaultValues(template), basisOf(fit)), true)
-    const { stageId } = await createModelMotion(target, { name: '걷기', motionId }, options)
-    // The pose pictures (the app's build), then every cut drawn by a stand-in run that hands back the pose sheet.
-    const built = await prepareMotionRun({ target: { ...target, stageId }, task: { kind: 'stage' }, worker: TEMPLATE_BUILD, seenDraftHash: null }, options)
-    await acceptMotion(built, (await runHoldMotion(built, join(temp, 'build'), {})).document, 'build')
-    const stage = new StageStore<PixelDocument>(await openAsset(lib, assetId), stageId)
-    const codex: RunWorker = { type: 'cli', choice: { tool: 'codex', model: null, account: null, effort: null } }
-    const left = drawnCutsToSend((await openMotion({ ...target, stageId })).frames, 'left').cuts
-    const draw = await prepareMotionRun({
-      target: { ...target, stageId }, task: { kind: 'stage', drawCuts: { cuts: left } }, worker: codex, seenDraftHash: documentHash((await stage.readDraft()).document)
-    }, options)
-    const folder = join(temp, 'draw')
-    await mkdir(folder, { recursive: true })
-    await prepareMotionCli(draw, folder)
-    await copyFile(join(folder, 'reference-02-pose.png'), join(folder, 'out', 'candidate-1.png'))
-    await acceptMotion(draw, (await completeMotionCli(draw, folder, '', () => {}, undefined, 'draw'))!, 'draw')
+    const { lib, assetId, stage, stageId } = await drawnWalk(temp)
     // A visible layer above a transparent drawn cell, so the eyedropper has two different possible sources.
     const opened = await EditorSession.open(lib.root, assetId, stageId)
     const first = await opened.view()
@@ -106,10 +119,8 @@ test('W71 편집기: 자세 손잡이 → 「자세가 바뀜」 → 「이 자�
     })
     try {
       const page = await app.firstWindow()
-      await page.getByRole('button', { name: '쿼터 두발', exact: true }).click()
-      await page.getByRole('button', { name: '동작', exact: true }).first().click()
-      const tabs = page.getByRole('navigation', { name: '동작 목록' })
-      await tabs.getByRole('button', { name: /^걷기(?: |$)/ }).first().click()
+      await page.setViewportSize({ width: 1440, height: 900 })
+      await openDrawnWalk(page)
       await page.getByRole('button', { name: '편집기에서 손질', exact: true }).click()
 
       // 4-1: the 「그린 컷」 is drawn on; the 자세 그림 stays hidden and its eye is refused.
@@ -238,10 +249,10 @@ test('W71 편집기: 자세 손잡이 → 「자세가 바뀜」 → 「이 자�
       await expect(divider).toHaveAttribute('aria-valuenow', '70')
 
       // Painting and picking on the pose side still use the drawn cut.
-      const paintPoint = { x: hit.x + 0.5 * zoom, y: hit.y + 0.5 * zoom }
+      const paintPoint = { x: 0.5 * zoom, y: 0.5 * zoom }
       const color = await page.locator('.ed-swatch[aria-pressed="true"]').getAttribute('aria-label')
       if (!color) throw new Error('no paint colour')
-      await page.mouse.click(paintPoint.x, paintPoint.y)
+      await drawing.click({ position: paintPoint, timeout: 5000 })
       await expect.poll(async () => (await stage.readDraft()).history.done.length, { timeout: 30_000 }).toBe(edits + 1)
       const painted = (await stage.readDraft()).document
       expect(celHash(painted, cutOne)).not.toBe(celBefore)
@@ -251,9 +262,9 @@ test('W71 편집기: 자세 손잡이 → 「자세가 바뀜」 → 「이 자�
       await expect(chip).toContainText('손질함')
       await page.locator('.ed-swatch[aria-pressed="false"]').first().click()
       await tools.getByRole('button', { name: /^스포이트/ }).click()
-      await page.mouse.click(paintPoint.x, paintPoint.y)
+      await drawing.click({ position: paintPoint })
       await expect(page.locator('.ed-swatch[aria-pressed="true"]')).toHaveAttribute('aria-label', color)
-      await page.mouse.click(paintPoint.x + zoom, paintPoint.y)
+      await drawing.click({ position: { x: paintPoint.x + zoom, y: paintPoint.y } })
       await expect(page.getByText('투명한 칸이라 집을 색이 없습니다', { exact: true })).toBeVisible()
       await expect(page.locator('.ed-swatch[aria-pressed="true"]')).toHaveAttribute('aria-label', color)
 
@@ -364,7 +375,7 @@ test('W71 편집기: 자세 손잡이 → 「자세가 바뀜」 → 「이 자�
       await expect(page.locator('.ed-msg')).toContainText('컷 1 다시 그리기를 보냈습니다', { timeout: 30_000 })
 
       // The result is taken on the motion screen; back in the editor the cut is 「그림」 with no marks.
-      await page.getByRole('button', { name: '단계 화면으로', exact: true }).click()
+      await page.getByRole('button', { name: '동작으로 돌아가기', exact: true }).click()
       const result = page.locator('section.motion-card').filter({ has: page.getByRole('heading', { name: '실행 결과', exact: true }) })
       const accept = result.getByRole('button', { name: '받아들이기' })
       await expect(accept).toBeEnabled({ timeout: 180_000 })
@@ -372,13 +383,187 @@ test('W71 편집기: 자세 손잡이 → 「자세가 바뀜」 → 「이 자�
       await expect(result).toHaveCount(0)
       await page.getByRole('button', { name: '편집기에서 손질', exact: true }).click()
       await expect(page.locator('.ed-tl-cutbox').first().locator('.ed-tl-chip')).toHaveText('그림', { timeout: 60_000 })
-      const view = await openMotion({ ...target, stageId })
+      const view = await openMotion({ root: lib.root, assetId, stageId })
       expect(view.frames[0].drawn).toMatchObject({ state: 'drawn', handEdited: false, poseChanged: false })
       if (process.env.AIXEL_E2E_SHOTS) await page.screenshot({ path: join(process.env.AIXEL_E2E_SHOTS, 'w71d-editor.png') })
     } finally {
       await app.close()
     }
   } finally {
+    await rm(temp, { recursive: true, force: true })
+  }
+})
+
+test('W74 E01a · 전후·자세 비교를 번갈아 열어 같은 칸을 보고 조작 위치를 유지한다', async () => {
+  registerBuiltinMethods()
+  const temp = await mkdtemp(join(tmpdir(), 'aixel-e2e-compare-'))
+  let app: Awaited<ReturnType<typeof electron.launch>> | undefined
+  try {
+    const { lib, assetId, stage, stageId } = await drawnWalk(temp)
+    await stage.commitVersion('human')
+    const editor = await EditorSession.open(lib.root, assetId, stageId)
+    const view = await editor.view()
+    const poseCells = view.layers.find(({ id }) => id === view.drawn?.poseLayerId)!.cells
+    const drawnCells = view.layers.find(({ id }) => id === DRAWN_LAYER_ID)!.cells
+    const index = poseCells.findIndex((cell, i) => cell !== null && cell === drawnCells[i])
+    expect(index).toBeGreaterThanOrEqual(0)
+    const x = index % view.width
+    const y = Math.floor(index / view.width)
+    await editor.act({ type: 'cells', layerId: DRAWN_LAYER_ID, frameId: view.frameId,
+      cells: [{ x, y, before: drawnCells[index], after: null }] })
+    const editedHash = documentHash((await stage.readDraft()).document)
+
+    app = await electron.launch({
+      args: ['.', '--user-data-dir=' + join(temp, 'user')], env: { ...process.env, AIXEL_LIBRARY: lib.root }
+    })
+    const page = await app.firstWindow()
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await openDrawnWalk(page)
+    const open = page.getByRole('button', { name: '편집기에서 손질', exact: true })
+    await open.click()
+    const before = page.getByRole('button', { name: '전후 비교' })
+    const pose = page.locator('.ed-pose-compare')
+    const wipe = pose.getByRole('button', { name: '밀어 보기', exact: true })
+    const overlay = pose.getByRole('button', { name: '겹쳐 보기', exact: true })
+    const line = page.getByRole('slider', { name: '자세 그림 비교 선' })
+    const alpha = page.getByRole('slider', { name: '자세 그림', exact: true })
+    const art = page.locator('.ed-art')
+    const scroll = page.locator('.ed-scroll')
+    const zoom = page.locator('.ed-zoom span')
+    const originalZoom = Number.parseInt(await zoom.innerText(), 10)
+    for (const control of [before, pose.locator('.seg')]) {
+      expect((await control.boundingBox())!.height).toBeGreaterThanOrEqual(36)
+    }
+    const positions = async () => Promise.all([before, wipe, overlay].map(async (button) => {
+      const box = (await button.boundingBox())!
+      return [box.x, box.y]
+    }))
+    const home = await positions()
+    const sample = (selector: string) => page.locator(selector).evaluate((element, point) => {
+      const canvas = element as unknown as { width: number; getContext(type: string): { getImageData(x: number, y: number, w: number, h: number): { data: Uint8Array } } }
+      const size = canvas.width / point.width
+      return [...canvas.getContext('2d')!.getImageData((point.x + 0.5) * size, (point.y + 0.5) * size, 1, 1).data]
+    }, { x, y, width: view.width })
+    const confirmed = '.ed-before canvas'
+    const current = '.ed-art > .ed-layer canvas'
+
+    await before.click()
+    await expect(before).toHaveAttribute('aria-pressed', 'true')
+    await expect(wipe).toHaveAttribute('aria-pressed', 'false')
+    await expect(page.locator('.ed-tag').last()).toContainText('1칸 다름')
+    const oldPixel = await sample(confirmed)
+    expect(oldPixel[3]).toBe(255)
+    await expect.poll(() => sample(current)).toEqual([0, 0, 0, 0])
+
+    await wipe.click()
+    await expect(before).toHaveAttribute('aria-pressed', 'false')
+    await expect(line).toHaveAttribute('aria-valuenow', '50')
+    expect(await positions()).toEqual(home)
+    await expect.poll(() => sample(confirmed)).toEqual(oldPixel)
+    const grip = (await line.boundingBox())!
+    const canvas = (await art.boundingBox())!
+    await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2)
+    await page.mouse.down()
+    await page.mouse.move(canvas.x + canvas.width * 0.7, grip.y + grip.height / 2, { steps: 4 })
+    await page.mouse.up()
+    await expect(line).toHaveAttribute('aria-valuenow', '70')
+
+    await scroll.evaluate((element, steps) => {
+      for (let step = 0; step < steps; step += 1) {
+        element.dispatchEvent(new WheelEvent('wheel', { bubbles: true, ctrlKey: true, deltaY: -1 }))
+      }
+    }, 48 - originalZoom)
+    await expect(zoom).toHaveText('48배')
+    await line.scrollIntoViewIfNeeded()
+    const zoomedGrip = (await line.boundingBox())!
+    const top = await scroll.evaluate((element) => element.scrollTop)
+    await page.keyboard.down('Space')
+    await page.mouse.move(zoomedGrip.x + zoomedGrip.width / 2, zoomedGrip.y + zoomedGrip.height / 2)
+    await page.mouse.down()
+    await page.mouse.move(zoomedGrip.x + zoomedGrip.width / 2, zoomedGrip.y + zoomedGrip.height / 2 - 40, { steps: 4 })
+    await page.mouse.up()
+    await page.keyboard.up('Space')
+    await expect.poll(() => scroll.evaluate((element) => element.scrollTop)).toBeGreaterThan(top)
+    await expect(line).toHaveAttribute('aria-valuenow', '70')
+    await expect.poll(() => sample(confirmed)).toEqual(oldPixel)
+
+    await overlay.click()
+    await expect(line).toHaveCount(0)
+    expect(await positions()).toEqual(home)
+    await alpha.fill('0')
+    await expect.poll(() => sample(current)).toEqual([0, 0, 0, 0])
+    await alpha.fill('100')
+    await expect.poll(() => sample(current)).toEqual(oldPixel)
+    await before.click()
+    await expect(overlay).toHaveAttribute('aria-pressed', 'false')
+    await expect(alpha).toBeHidden()
+    expect(await positions()).toEqual(home)
+    expect(documentHash((await stage.readDraft()).document)).toBe(editedHash)
+  } finally {
+    await app?.close()
+    await rm(temp, { recursive: true, force: true })
+  }
+})
+
+test('W74 E01b · 고른 컷과 비교선을 유지하고 동작 복귀 때 최신 그림을 본다', async () => {
+  registerBuiltinMethods()
+  const temp = await mkdtemp(join(tmpdir(), 'aixel-e2e-compare-return-'))
+  let app: Awaited<ReturnType<typeof electron.launch>> | undefined
+  try {
+    const { lib, stage } = await drawnWalk(temp)
+    const hold = await holdMotion(temp, lib, pythonPath!)
+    app = await electron.launch({
+      args: ['.', '--user-data-dir=' + join(temp, 'user')], env: { ...process.env, AIXEL_LIBRARY: lib.root }
+    })
+    const page = await app.firstWindow()
+    await page.setViewportSize({ width: 1440, height: 900 })
+    const button = (name: string | RegExp) => page.getByRole('button', { name, exact: typeof name === 'string' })
+    const edit = button('편집기에서 손질')
+    const current = page.locator('.ed-tl-cut-title')
+    const poseLine = page.getByRole('slider', { name: '자세 그림 비교 선' })
+    const picture = page.getByRole('region', { name: '동작 미리보기' })
+    const returnToMotion = button('동작으로 돌아가기')
+
+    await openDrawnWalk(page)
+    await edit.click()
+    await page.locator('.ed-pose-compare').getByRole('button', { name: '밀어 보기', exact: true }).click()
+    await expect(poseLine).toBeVisible()
+    await poseLine.press('ArrowRight')
+    await expect(poseLine).toHaveAttribute('aria-valuenow', '52')
+    await page.locator('.ed-tl-cutbox').nth(1).getByRole('button', { name: /^컷 2 ·/ }).click()
+    await expect(current).toHaveText('편집 중인 컷 · 2')
+    await expect(poseLine).toHaveAttribute('aria-valuenow', '52')
+    expect((await stage.readDraft()).document.frames).toHaveLength(await page.locator('.ed-tl-cutbox').count())
+    await returnToMotion.click()
+    await expect(page.getByRole('heading', { level: 1, name: /^걷기/ })).toBeVisible()
+
+    await button('라이브러리').first().click()
+    await button('인형').click()
+    await button(/^(동작$|동작 만들기 · 선택|동작 화면 열기$)/).first().click()
+    await button('흔들기').click()
+    await button('컷 2 보기').click()
+    await picture.getByRole('button', { name: '밀어 보기', exact: true }).click()
+    await button('전후 비교 선').press('ArrowRight')
+    const oldPreview = (await openMotion(hold)).frames[1].preview
+    await edit.click()
+    await expect(current).toHaveText('편집 중인 컷 · 2')
+    await expect(page.getByRole('heading', { name: '자세 그림 비교' })).toHaveCount(0)
+    await expect(poseLine).toHaveCount(0)
+    await expect(page.locator('.ed-before')).toHaveCount(0)
+    await button('#c0602e').click()
+    const box = (await page.locator('.ed-hit').boundingBox())!
+    await page.mouse.click(box.x + box.width * 1.5 / 16, box.y + box.height * 1.5 / 16)
+    const savedPreview = async () => (await openMotion(hold)).frames[1].preview
+    await expect.poll(savedPreview).not.toBe(oldPreview)
+    const latest = (await savedPreview())!
+    expect((await returnToMotion.boundingBox())!.height).toBeGreaterThanOrEqual(36)
+    await returnToMotion.click()
+    await expect(page.getByRole('heading', { level: 1, name: /^흔들기/ })).toBeVisible()
+    await expect(button('컷 2 보기')).toHaveAttribute('aria-pressed', 'true')
+    await expect(button('컷 2 보기').locator('img')).toHaveAttribute('src', latest)
+    await expect(picture.locator('.pic-line')).toHaveAttribute('style', /left: 52%/)
+  } finally {
+    await app?.close()
     await rm(temp, { recursive: true, force: true })
   }
 })

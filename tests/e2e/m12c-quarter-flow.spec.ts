@@ -7,21 +7,23 @@ import { writeJsonAtomic } from '../../src/core/fsx'
 import { createLibrary, type Library } from '../../src/core/library'
 import { registerBuiltinMethods } from '../../src/core/methods'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
-import { mannequinChanges, mannequinLayer } from '../../src/core/methods/pixel/mannequin'
+import { initialFit, mannequinChanges, mannequinLayer } from '../../src/core/methods/pixel/mannequin'
 import { blankImage, encodePng, setPixel } from '../../src/core/png'
 import { documentHash, StageStore } from '../../src/core/stage'
-import { createCharacter } from '../../src/core/stages'
+import { createCharacter, JOINTS, PARTS, TOUCH } from '../../src/core/stages/character'
 import { exportStageOf } from '../../src/core/stages/kinds'
 import { pixelDocument } from '../../src/core/stages/pictures'
+import { versionRef } from '../../src/core/stages/state'
 import { MANNEQUIN_STAGE, numberText, type MannequinFit } from '../../src/shared/mannequin'
-import { toStageScreen } from './stageScreen'
+import { toStageScreen, toTaskScreen, waitForTaskScreen } from './stageScreen'
+import { prepareTaskFixture } from './taskFixture'
 
 /** A figure standing on x 26..37 holding a book out to its right: the feet are under x 32, the painted box's middle is 39. */
-async function bookHolder(lib: Library): Promise<string> {
+async function bookHolder(lib: Library, name = '책 든 사람'): Promise<string> {
   const image = blankImage(64, 64)
   for (let y = 8; y < 60; y++) for (let x = 26; x < 38; x++) setPixel(image, x, y, '#c0602e')
   for (let y = 24; y < 36; y++) for (let x = 38; x < 52; x++) setPixel(image, x, y, '#14121a')
-  const { asset } = await createCharacter(lib.root, { name: '책 든 사람', request: '책을 든 사람', gameId: 'q' })
+  const { asset } = await createCharacter(lib.root, { name, request: '책을 든 사람', gameId: 'q' })
   const store = new StageStore<PixelDocument>(asset, '04-touch')
   await store.createDraft(pixelDocument(64, 64, ['#c0602e', '#14121a'], await asset.blobs.put(encodePng(image), 'png')), 'human', { inputs: [], startedFrom: null })
   await store.commitVersion('human')
@@ -267,5 +269,144 @@ test('M12c 부위 리그 없는 쿼터뷰 캐릭터: 몸 구조 고르기, 04에
     }
   } finally {
     await rm(temp, { recursive: true, force: true })
+  }
+})
+
+test('W74 E04a · 옛 모형을 편집기와 단계 화면에서 각각 단독 확정한다', async () => {
+  registerBuiltinMethods()
+  const fixture = await prepareTaskFixture('모형 단독 확정')
+  let app: Awaited<ReturnType<typeof electron.launch>> | undefined
+  try {
+    const lib = fixture.library
+    await writeJsonAtomic(join(lib.root, 'profiles', 'q.json'), {
+      schemaVersion: 1, gameId: 'q', version: 1, view: 'top', camera: 'quarter', referenceHeight: 48, tileSize: null,
+      palette: null, style: null, characters: [], items: []
+    })
+    const editorName = '편집기 책 든 사람'
+    const stageName = '단계 책 든 사람'
+    const editorId = await bookHolder(lib, editorName)
+    const stageId = await bookHolder(lib, stageName)
+
+    app = await electron.launch(fixture.launch)
+    const page = await app.firstWindow()
+    await page.setViewportSize({ width: 1440, height: 900 })
+    const button = (name: string) => page.getByRole('button', { name, exact: true })
+    for (const [name, assetId] of [[editorName, editorId], [stageName, stageId]]) {
+      await button(name).click()
+      await toStageScreen(page, '손질')
+      await button('모형 단계 더하기').click()
+      await toStageScreen(page, '모형')
+      await button('모형 맞추기').click()
+      await expect(page.getByRole('heading', { level: 1, name: '모형 맞추기' })).toBeVisible()
+      const asset = await openAsset(lib, assetId)
+      const model = new StageStore<PixelDocument>(asset, MANNEQUIN_STAGE)
+      expect(await model.listVersions()).toEqual([])
+      const before = (await savedFit(lib, assetId)).scale
+      await button('크기').focus()
+      await page.keyboard.press('ArrowUp')
+      await expect.poll(async () => (await savedFit(lib, assetId)).scale).toBeGreaterThan(before)
+      const edited = documentHash((await model.readDraft()).document)
+
+      const confirm = button(name === editorName ? '판 확정' : '1판으로 확정')
+      if (name === stageName) await button('단계 화면으로').click()
+      await expect(confirm).toBeEnabled()
+      expect((await confirm.boundingBox())!.height).toBeGreaterThanOrEqual(36)
+      await confirm.click()
+      await expect.poll(() => model.listVersions()).toEqual([1])
+      expect((await model.readVersion(1)).documentHash).toBe(edited)
+      expect((await openAsset(lib, assetId)).meta.partRig).toBeUndefined()
+      expect(await new StageStore(asset, JOINTS).listVersions()).toEqual([])
+      expect(await new StageStore(asset, PARTS).listVersions()).toEqual([])
+      if (name === editorName) {
+        await expect(page.getByText('부위 리그 없음 · 단계 화면의 「부위 리그 더하기」로 더합니다')).toBeVisible()
+        await button('단계 화면으로').click()
+      }
+      await expect(button('부위 리그 더하기')).toBeEnabled()
+      if (name === editorName) await button('라이브러리').first().click()
+    }
+  } finally {
+    await app?.close()
+    await fixture.dispose()
+  }
+})
+
+async function poseModelForTol(lib: Library, onboarding: boolean) {
+  const asset = onboarding
+    ? await openAsset(lib, '00723f12-9a8b-412b-bc1b-18983ca3c78c')
+    : (await createCharacter(lib.root, {
+      name: '톨', request: '사람', gameId: null, partRig: 'biped', mannequin: true
+    })).asset
+  const model = new StageStore<PixelDocument>(asset, MANNEQUIN_STAGE)
+  const touch = new StageStore<PixelDocument>(asset, TOUCH)
+  if (!onboarding) {
+    const image = blankImage(64, 64)
+    for (let y = 6; y < 60; y++) for (let x = 26; x < 38; x++) setPixel(image, x, y, '#c0602e')
+    const document = pixelDocument(64, 64, ['#c0602e'], await asset.blobs.put(encodePng(image), 'png'))
+    await touch.createDraft(document, 'human')
+    const ref = versionRef(asset, await touch.commitVersion('human'))
+    const fit = initialFit('humanoid', { azimuth: 270, elevation: 0 }, image)
+    await model.createDraft({ ...document, layers: [...document.layers, {
+      id: 'model', name: '모형', kind: 'rig-part', visible: true, parts: [], shapes: [], frames: {}, mannequin: fit
+    }] }, 'human', { inputs: [ref], startedFrom: ref })
+    await model.commitVersion('human')
+  }
+  const ref = versionRef(asset, (await touch.latestVersion())!)
+  const confirmed = (await model.latestVersion())!
+  const { layer } = mannequinLayer(confirmed.document)!
+  const adjusted = { ...confirmed.document, layers: confirmed.document.layers.map((item) =>
+    item.id === layer.id ? { ...layer, mannequin: { ...layer.mannequin, scale: layer.mannequin.scale + 1 } } : item) }
+  await model.replaceDraft(adjusted, 'human', {
+    inputs: [ref], startedFrom: ref, pose: { touch: ref, drafts: [] }
+  }, await model.readDraft())
+  return asset
+}
+
+// Set AIXEL_E2E_TOL_LIBRARY to run the same test with an isolated copy of the onboarding Tol.
+test('W74 E04b · 자세 확인 모형의 공동 확정 사유와 기존 판을 보존한다', async () => {
+  registerBuiltinMethods()
+  const source = process.env.AIXEL_E2E_TOL_LIBRARY
+  const fixture = await prepareTaskFixture('톨 자세 확인', source)
+  let app: Awaited<ReturnType<typeof electron.launch>> | undefined
+  try {
+    const asset = await poseModelForTol(fixture.library, !!source)
+    const stages = [MANNEQUIN_STAGE, JOINTS, PARTS].map((id) => new StageStore<PixelDocument>(asset, id))
+    const confirmed = () => Promise.all(stages.map(async (stage) =>
+      Promise.all((await stage.listVersions()).map(async (n) => [n, (await stage.readVersion(n)).documentHash]))))
+    const before = await confirmed()
+    expect(before[0].length).toBeGreaterThan(0)
+    const draftHash = documentHash((await stages[0].readDraft()).document)
+    expect(draftHash).not.toBe(before[0].at(-1)?.[1])
+
+    app = await electron.launch(fixture.launch)
+    const page = await app.firstWindow()
+    await page.setViewportSize({ width: 1440, height: 900 })
+    const button = (name: string | RegExp) => page.getByRole('button', { name, exact: typeof name === 'string' })
+    const why = '자세 확인 일에서 모형, 관절, 부위를 함께 확정합니다.'
+    await button(asset.meta.name).click()
+    await toTaskScreen(page, '자세 확인')
+    await toStageScreen(page, '모형')
+    await expect(page.getByText(why, { exact: true })).toBeVisible()
+    await expect(button(/^\d+판으로 확정$/)).toHaveCount(0)
+    await button('모형 맞추기').click()
+    await expect(page.getByText(why, { exact: true })).toBeVisible()
+    await expect(button('판 확정')).toBeDisabled()
+    const goToPose = button('자세 확인으로 가기')
+    await expect(goToPose).toBeEnabled()
+    expect((await goToPose.boundingBox())!.height).toBeGreaterThanOrEqual(36)
+    await goToPose.click()
+    await waitForTaskScreen(page, '자세 확인')
+
+    await button('모형 다시 맞추기').click()
+    const back = button('자세 확인으로 돌아가기')
+    await expect(back).toBeVisible()
+    expect((await back.boundingBox())!.height).toBeGreaterThanOrEqual(36)
+    await expect(button('판 확정')).toHaveCount(0)
+    await back.click()
+    await waitForTaskScreen(page, '자세 확인')
+    expect(await confirmed()).toEqual(before)
+    expect(documentHash((await stages[0].readDraft()).document)).toBe(draftHash)
+  } finally {
+    await app?.close()
+    await fixture.dispose()
   }
 })
