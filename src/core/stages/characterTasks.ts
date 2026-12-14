@@ -22,9 +22,24 @@ const taskStages = {
 
 async function characterTaskIds(asset: AssetHandle, graph: StageGraph): Promise<CharacterTaskId[]> {
   if (graph.kind !== 'character' || graph.method !== 'pixel') return []
+  // fix2: 자세 확인 works from the 손질 판 alone, so a one-picture character with a 모형 and a 부위 리그 keeps it.
+  if (await hasPoseTask(asset)) return ['design', 'pixel', 'pose']
+  if (await startedAtTouch(asset)) return []
   const { mannequin, partRig } = asset.meta
-  if (!mannequin && !partRig) return ['design', 'pixel']
-  return await hasPoseTask(asset) ? ['design', 'pixel', 'pose'] : []
+  return !mannequin && !partRig ? ['design', 'pixel'] : []
+}
+
+/**
+ * W74 fix1: a character made from one picture (`aixel import`) has a 손질 picture but no 픽셀 원본 to work the 픽셀 손질
+ * task from. It keeps the stage screens (과도기) until it has one: a design confirmed there makes none until the 픽셀
+ * stage is opened. A character started from a design always has its 픽셀 원본 (draft or version) once 손질 exists.
+ * Not asked when the character has a 자세 확인 task (see characterTaskIds).
+ */
+async function startedAtTouch(asset: AssetHandle): Promise<boolean> {
+  const pixel = new StageStore(asset, PIXEL)
+  if (await pixel.hasDraft() || (await pixel.listVersions()).length) return false
+  const touch = new StageStore(asset, TOUCH)
+  return await touch.hasDraft() || (await touch.listVersions()).length > 0
 }
 
 async function traceInputs(asset: AssetHandle, graph: StageGraph, refs: InputRef[]) {

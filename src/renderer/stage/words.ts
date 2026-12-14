@@ -471,11 +471,14 @@ export const TASK_NAMES: Record<CharacterTaskId, string> = { design: '디자인 
 
 export const taskLatest = (task: CharacterTaskView): CharacterTaskVersion | null => task.versions.at(-1) ?? null
 
-/** The earlier task the latest version was made from, as 「디자인 고르기 2판 기준」; null when it used none. */
+/**
+ * The earlier task the latest version was made from, as 「디자인 고르기 2판 기준」; null when it used none. The nearest
+ * earlier task counts (자세 확인 says its 손질 판, not the 디자인 behind it: W74 2차 화면 리뷰 2).
+ */
 export function taskBasis(task: CharacterTaskView, tasks: readonly CharacterTaskView[]): string | null {
   const latest = taskLatest(task)
   if (!latest) return null
-  for (const other of tasks) {
+  for (const other of [...tasks].reverse()) {
     if (other.id === task.id) continue
     const used = latest.inputs.find(({ stageId }) => stageId === other.representativeStageId)
     if (used) return `${TASK_NAMES[other.id]} ${used.version}판 기준`

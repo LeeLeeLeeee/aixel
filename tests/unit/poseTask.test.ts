@@ -54,7 +54,7 @@ function screen(stages: StageView[], t: CharacterTaskView, pose: PoseTaskView): 
   const view = { graph: { stages: [] }, stages, tasks: [t], pixel: null, pose } as unknown as CharacterTasksView
   return shown(h(StageSettingsProvider, null, h(PoseTask, {
     root: 'r', assetId: 'a', method: 'pixel', task: t, view, run: null, compare, busy: false, setBusy: noop, setMessage: noop,
-    setFailed: noop, reload: noop, onEditor: noop, onClassic: noop, head: null, checks: null, records: null, side: null,
+    setFailed: noop, reload: noop, onEditor: noop, onClassic: noop, onOpenBody: noop, head: null, checks: null, records: null, side: null,
     action: (buttons: React.ReactNode, text: string | null) => h('section', { 'data-action': '' }, h('p', null, text), buttons)
   })))
 }

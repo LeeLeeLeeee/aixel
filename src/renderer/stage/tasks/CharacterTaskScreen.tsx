@@ -5,7 +5,7 @@ import type { RunView } from '../../../shared/runs'
 import type { StageView } from '../../../shared/stages'
 import { CharacterTodos, useCharacterTodos } from '../CharacterTodos'
 import { compareLine, TaskCompareBar, TaskPicture, useTaskChecks, useTaskCompare, useTaskDiff } from './TaskCompare'
-import { motionButtonFor, taskActionFlags, taskActionKind, taskEntryStage, type TaskActionKind } from '../stageModel'
+import { taskActionFlags, taskActionKind, taskEntryStage, type TaskActionKind } from '../stageModel'
 import type { StageScreenProps } from '../StageScreen'
 import { designBatch, isEnded, lastStoppedRun, stageRun, TASK_NAMES, taskActionWords, taskSub, workerLabel } from '../words'
 import { TaskAction } from './TaskAction'
@@ -14,7 +14,7 @@ import { DesignTask } from './DesignTask'
 import { PixelTask } from './PixelTask'
 import { PoseTask } from './PoseTask'
 import { TaskRecords } from './TaskRecords'
-import { opensAfter, TaskStrip, type LaterCard } from './TaskStrip'
+import { laterWords, TaskStrip, type LaterCard } from './TaskStrip'
 import '../stage.css'
 import './tasks.css'
 
@@ -91,22 +91,14 @@ export function CharacterTaskScreen(p: TaskScreenProps): React.JSX.Element {
   const runs = useAssetRuns(root, assetId)
   const labels = useMemo(() => new Map(view.stages.map((s) => [s.def.id, s.def.label])), [view.stages])
   const task = view.tasks.find(({ id }) => id === taskId) ?? null
-  const last = view.tasks.at(-1) ?? null
   const exportStage = view.graph.exportStage ?? '04-touch'
-  const exported = view.stages.find(({ def }) => def.id === exportStage)
-  const motion = motionButtonFor(view.stages, labels)
   // StageScreen routes the stage to its task screen.
   const openTask = (next: CharacterTaskView): void => p.onStage(taskEntryStage(next, view.stages))
+  const words = laterWords(view, labels)
   const later: LaterCard[] = [
-    {
-      name: '게임에 보내기',
-      // The task screen does not read the export record: it says what can be sent, not what was.
-      sub: exported?.versions.length ? `${exported.def.label} ${exported.versions.at(-1)?.version}판을 보낼 수 있음` : '아직 보낼 판 없음',
-      lockedWhy: exported?.versions.length ? null : last ? opensAfter(last.id) : '확정한 판이 없음',
-      // 1차: sending stays on the stage screen of the stage the game gets.
-      onOpen: () => p.onClassic?.(exportStage)
-    },
-    { name: '동작 만들기 · 선택', sub: '지은 동작과 새 동작', lockedWhy: motion.why, onOpen: p.onMotions }
+    // 1차: sending stays on the stage screen of the stage the game gets.
+    { name: '게임에 보내기', ...words.send, onOpen: () => p.onClassic?.(exportStage) },
+    { name: '동작 만들기 · 선택', ...words.motion, onOpen: p.onMotions }
   ]
   const frame = (
     <>
@@ -270,8 +262,9 @@ function TaskView(p: TaskScreenProps & { task: CharacterTaskView; frame: React.R
       <div className="app task-screen" data-method={view.graph.method} data-stage={p.stageId}>
         {frame}
         <PoseTask root={root} assetId={assetId} method={view.graph.method} task={task} view={view} run={run} compare={compare}
-          busy={busy} setBusy={setBusy} setMessage={setMessage} setFailed={setFailed} reload={p.reload}
+          checkMarks={checks.marks} busy={busy} setBusy={setBusy} setMessage={setMessage} setFailed={setFailed} reload={p.reload}
           onEditor={(stageId, method, note, start) => p.onEditor(stageId, method, note, start, true)} onClassic={p.onClassic}
+          onOpenBody={p.onOpenBody}
           head={head} checks={checks.node} records={records} side={side} action={action} />
       </div>
     )

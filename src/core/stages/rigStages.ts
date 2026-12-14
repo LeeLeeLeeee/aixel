@@ -1,3 +1,5 @@
+import { resolvePoseRigInputs } from './taskInputs'
+
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -22,7 +24,6 @@ import { body, reference } from './pictures'
 import { runRigPython, writeRigInputs } from './rigPython'
 import { assertStageInputs, type PixelStageOptions, type PixelStageResult, type PreparedStageRun } from './runs'
 import { graphLock, readDraft, readPinned, saveStageArtifacts, type SkippedCheck } from './state'
-import { resolvePoseRigInputs } from './taskInputs'
 import { wordJosa } from '../../shared/korean'
 import { addWeaponBone } from '../methods/pixel/weaponBone'
 import { autoWeapon, weaponFacts } from './rigWeapon'

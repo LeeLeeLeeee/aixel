@@ -42,7 +42,7 @@ function partsCard(over: { picked?: string | null; joints?: StageView; parts?: S
   return shown(h(StageSettingsProvider, null, h(PoseParts, {
     root: 'r', assetId: 'a', method: 'pixel', graph, stages: [], parts: over.parts ?? parts, joints: over.joints, rig,
     picked: over.picked ?? null, onPick: noop, onHover: noop, busy: false, setBusy: noop, setMessage: noop, reload: noop,
-    onEditor: noop, onClassic: noop
+    onEditor: noop, onClassic: noop, onOpenBody: noop
   })))
 }
 

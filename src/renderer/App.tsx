@@ -358,7 +358,8 @@ function ScreenOf({ result, setResult, screen, setScreen, pathDirty }: {
         onBase={() => open({ assetId, stageId: null })}
         onOpen={(stageId) => setScreen({ kind: 'motion', assetId, stageId })}
         onEditor={(stageId, start) => setScreen(editorFrom(screen, stageId, { start }))}
-        onStage={(stageId) => setScreen({ kind: 'stage', assetId, stageId, note: null })}
+        // W74: the motion screen sends a person to a stage's own controls, so a task stage opens as its stage screen.
+        onStage={(stageId) => setScreen({ kind: 'stage', assetId, stageId, note: null, classic: true })}
         onOpenDoc={(id) => setScreen({ kind: 'mannequinDoc', docKind: 'motion', id, from: { assetId } })}
       />
     </Activity>{editor}</>

@@ -569,8 +569,13 @@ export function designPickWords(picked: number | null, confirmed: number | null)
  * W66 U22, 리뷰 2: 「동작」 needs a confirmed 판 of the stage motions are made from: 부위 when the character has a part
  * rig (also one added after 손질 was confirmed), else 손질.
  */
+/** The stage motions are made from: 부위 on a character with a part rig, else 손질. */
+export function motionFromStage(stages: readonly Pick<StageView, 'def'>[]): string {
+  return stages.some(({ def }) => def.id === RIG_STAGES[1]) ? RIG_STAGES[1] : '04-touch'
+}
+
 export function motionButtonFor(stages: readonly Pick<StageView, 'def' | 'versions'>[], labels: ReadonlyMap<string, string>): { label: string; why: string | null } {
-  const from = stages.some(({ def }) => def.id === RIG_STAGES[1]) ? RIG_STAGES[1] : '04-touch'
+  const from = motionFromStage(stages)
   return motionButton(labels.get(from) ?? (from === '04-touch' ? '손질' : '부위'), stages.some(({ def, versions }) => def.id === from && versions.length > 0))
 }
 
