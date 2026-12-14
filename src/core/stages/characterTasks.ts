@@ -2,11 +2,13 @@ import { openAsset, type AssetHandle } from '../asset'
 import { hashJson } from '../hash'
 import { StageStore, type InputRef } from '../stage'
 import type { PixelDocument } from '../methods/pixel/document'
+import { hiddenPartGuides } from '../methods/pixel/rigOverlay'
 import { MANNEQUIN_STAGE } from '../../shared/mannequin'
 import type { CharacterTaskId, CharacterTaskTarget, CharacterTasksView, RestoreTaskRequest } from '../../shared/characterTasks'
 import type { StageGraph, StageTarget } from '../../shared/stages'
 import { CLEAN, DESIGN, JOINTS, PARTS, PIXEL, TOUCH, stageAsset, stageContextOf } from './character'
 import { stageGraph } from './kinds'
+import { preview } from './pictures'
 import { hasPoseTask, inspectPose } from './poseTaskWork'
 import { readPixelTask } from './taskCleanup'
 import { designHandoff } from './designPreview'
@@ -104,7 +106,13 @@ async function readCharacterTasksInLock(target: Omit<StageTarget, 'stageId'>, as
       confirmHash: resumeDesign || !stage.confirmWhy ? draftHash : null
     }
   }))
-  return { graph, stages, tasks, pixel: pixel?.pixel ?? null, pixelUpstream: pixel?.upstream ?? null, pose: pose?.view ?? null }
+  const [partsPreview, hiddenParts] = pose?.partsDocument
+    ? await Promise.all([preview(asset, pose.partsDocument), hiddenPartGuides(pose.partsDocument, { blobs: asset.blobs })])
+    : [null, []]
+  return {
+    graph, stages, tasks, pixel: pixel?.pixel ?? null, pixelUpstream: pixel?.upstream ?? null,
+    pose: pose ? { ...pose.view, partsPreview, hiddenParts } : null
+  }
 }
 
 export async function restoreVersionAsDraft(target: CharacterTaskTarget, request: RestoreTaskRequest): Promise<CharacterTasksView> {

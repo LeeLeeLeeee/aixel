@@ -72,16 +72,24 @@ export type PoseRecutAsk =
   | { kind: 'conflict'; sourceHash: string; unkept: number | null; unkeptPoints: number; unkeptMoves: number;
       unkeptFx: number; previousPreview: string | null; cutPreview: string | null }
 
+export interface PoseHiddenPart {
+  id: string
+  /** Horizontal runs in the setup canvas. Painted cells contain ink in this part's image. */
+  spans: { x: number; y: number; width: number; painted: boolean }[]
+}
+
 export interface PoseTaskView {
   status: 'fit' | 'calculate' | 'review' | 'confirmed'
   recut: PoseRecutAsk | null
   upstream: { sourceHash: string; used: InputVersionRef; latest: InputVersionRef; asking: boolean } | null
   confirmReason: { checks: string[]; text: string } | null
+  partsPreview?: string | null
+  hiddenParts?: PoseHiddenPart[]
 }
 
 export type PosePrepareRequest =
   | { kind: 'model' }
-  | { kind: 'calculate'; decision?: PoseRecutDecision }
+  | { kind: 'calculate'; decision?: PoseRecutDecision; useInitialModel?: true }
   | { kind: 'upstream'; choice: 'keep' | 'fresh' | 'previous'; sourceHash: string }
 
 export type PixelTaskAction =

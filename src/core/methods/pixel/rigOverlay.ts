@@ -9,6 +9,7 @@ import type { MethodContext } from '../../method'
 import type { PixelDocument, RigPartLayer, RigSkeleton } from './document'
 import type { RunRigSnapshot } from '../../../shared/runs'
 import type { PartGuide } from '../../../shared/stages'
+import type { PoseHiddenPart } from '../../../shared/characterTasks'
 import { PREVIEW_KINDS, renderFrame, rigDrawOrder } from './render'
 
 /** The part index (in `layer.parts`) drawn on top at each cell of a cut, or -1. */
@@ -28,6 +29,38 @@ export function partOwners(layer: RigPartLayer, frameId: string, images: Readonl
     }
   }
   return top
+}
+
+/** The setup cells covered by parts in front, including transparent cells the editor can paint. */
+export async function hiddenPartGuides(doc: PixelDocument, ctx: MethodContext): Promise<PoseHiddenPart[]> {
+  const layer = doc.layers.find((item): item is RigPartLayer => item.kind === 'rig-part')
+  const frame = doc.frames[0]?.id
+  if (!layer?.parts.length || !frame) return []
+  const { width, height } = doc
+  const shapes = new Map(layer.shapes.map(({ id, image }) => [id, image]))
+  const covered = new Uint8Array(width * height)
+  const guides = new Map<string, PoseHiddenPart>()
+  const order = rigDrawOrder(layer.parts.map(({ id }) => id), layer.frames[frame] ?? [])
+  for (const place of order.reverse()) {
+    const blob = shapes.get(place.shapeId)
+    if (!blob) continue
+    const image = decodePng(await ctx.blobs.get(blob))
+    const spans: PoseHiddenPart['spans'] = []
+    for (let y = Math.max(0, place.y); y < Math.min(height, place.y + image.height); y++) {
+      for (let x = Math.max(0, place.x); x < Math.min(width, place.x + image.width); x++) {
+        const cell = y * width + x
+        const painted = image.data[((y - place.y) * image.width + x - place.x) * 4 + 3] !== 0
+        if (covered[cell]) {
+          const last = spans.at(-1)
+          if (last && last.y === y && last.x + last.width === x && last.painted === painted) last.width++
+          else spans.push({ x, y, width: 1, painted })
+        }
+        if (painted) covered[cell] = 1
+      }
+    }
+    if (spans.length) guides.set(place.partId, { id: place.partId, spans })
+  }
+  return layer.parts.flatMap(({ id }) => guides.get(id) ?? [])
 }
 
 /** Each owned cell half its picture colour and half its part's guide colour, as the 모형 guide over the picture. */

@@ -112,13 +112,16 @@ export async function inspectPose(asset: AssetHandle, stages: StageView[], curre
     : confirmed ? '이미 확정한 판입니다.'
     : upstream ? '새 손질에 맞춘 뒤 다시 확정해 주세요.'
     : !reviewed ? '모형에 맞춰 관절과 부위를 계산해 주세요.' : blockers ?? null)
-  const fitted = model && documentHash(model.document) !== choices.initialModel
-  const status: PoseTaskView['status'] = confirmed ? 'confirmed' : reviewed ? 'review' : fitted || modelVersion ? 'calculate' : 'fit'
+  const fitted = model ? documentHash(model.document) !== choices.initialModel : !!modelVersion
+  const status: PoseTaskView['status'] = confirmed ? 'confirmed' : reviewed ? 'review' : fitted ? 'calculate' : 'fit'
   const view: PoseTaskView = { status, recut, upstream, confirmReason: confirmWhy ? null : confirmReason }
   const confirmHash = confirmWhy ? null : hashJson([
     sourceHash, rows.map(({ checks, checksOff, confirmReason }) => [checks?.checks, checksOff, confirmReason])
   ])
-  return { view, lockedWhy, confirmWhy, confirmHash, hasDraft: [model, joints, parts].some(Boolean) && !confirmed }
+  return {
+    view, lockedWhy, confirmWhy, confirmHash, hasDraft: [model, joints, parts].some(Boolean) && !confirmed,
+    partsDocument: parts?.document ?? partVersion?.document
+  }
 }
 
 export async function preparePose(target: CharacterTaskTarget, request: PosePrepareRequest, options: Options = {}, idle = () => {}): Promise<string> {
@@ -177,11 +180,11 @@ export async function preparePose(target: CharacterTaskTarget, request: PosePrep
     }
     if (keep && fit) document = { ...document, layers: document.layers.map((layer) =>
       layer.kind === 'rig-part' && layer.mannequin ? { ...layer, mannequin: fit } : layer) }
+    const draft = await stage.replaceDraftInLock(document, 'human', poseOrigin({ touch, drafts: [] }), model)
     const next: PoseChoices = {
       ...request.kind === 'upstream' ? { mode: { touch, kind: keep ? 'keep' : 'fresh' } } : {},
-      ...keep ? {} : { initialModel: documentHash(document) }
+      ...keep ? {} : { initialModel: documentHash(draft.document) }
     }
-    await stage.replaceDraftInLock(document, 'human', poseOrigin({ touch, drafts: [] }), model)
     await writeJsonAtomic(choicesPath(asset), next)
     return keep ? '새 손질에 모형을 옮겼습니다.' : '모형 작업본을 준비했습니다.'
   })
@@ -190,8 +193,16 @@ export async function preparePose(target: CharacterTaskTarget, request: PosePrep
     throw new Error('자세 확인에서 할 일을 골라 주세요.')
   }
   const start = await inLock(async (asset, s) => {
+    const useInitial = request.useInitialModel === true && !request.decision
+    if (useInitial && !s.model && !s.modelVersion) {
+      const touch = s.touchRef!
+      const document = await inputDraft(await poseContext(asset, MANNEQUIN_STAGE), [touch])
+      await store(asset, MANNEQUIN_STAGE).replaceDraftInLock(document, 'human', poseOrigin({ touch, drafts: [] }), null)
+      s = await snapshot(asset)
+    }
     if (!s.model || !s.used || !samePoseInput(s.used, s.touchRef!)) throw new Error('현재 손질에 모형을 맞춘 뒤 계산해 주세요.')
-    if (documentHash(s.model.document) === s.choices.initialModel) throw new Error('모형 편집기에서 맞춘 모형을 먼저 적용해 주세요.')
+    const initialModel = documentHash(s.model.document) === s.choices.initialModel
+    if (initialModel && !useInitial) throw new Error('처음 모형을 그대로 쓰거나 편집기에서 맞춘 모형을 적용해 주세요.')
     if (!s.model.origin?.pose) {
       await store(asset, MANNEQUIN_STAGE).alignOriginInLock(s.model, {
         ...s.model.origin, ...poseOrigin({ touch: s.used, drafts: [] })
@@ -200,6 +211,11 @@ export async function preparePose(target: CharacterTaskTarget, request: PosePrep
     }
     const pose = dependencies(s.touchRef!, s.model!.document)
     const source = await resolveStageSource(asset, JOINTS, pose)
+    if (initialModel) {
+      const { initialModel: _initialModel, ...choices } = s.choices
+      await writeJsonAtomic(choicesPath(asset), choices)
+      s = await snapshot(asset)
+    }
     return { asset, s, pose, document: source.touch.document, model: source.model!.document }
   })
   const { asset, pose, document, model } = start

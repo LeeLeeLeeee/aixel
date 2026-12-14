@@ -5,10 +5,14 @@ import { guideImage, initialFit } from '../../src/core/methods/pixel/mannequin'
 import { hiddenCells, moveCells, paintShape, setPartPoint } from '../../src/core/methods/pixel/rigChanges'
 import { partOwners } from '../../src/core/methods/pixel/rigOverlay'
 import { blankImage, decodePng, encodePng, pixelAt, setPixel } from '../../src/core/png'
-import { StageStore } from '../../src/core/stage'
-import { createCharacter, JOINTS, PARTS } from '../../src/core/stages/character'
-import { pixelDocument } from '../../src/core/stages/pictures'
+import { MANNEQUIN_STAGE } from '../../src/shared/mannequin'
+import { documentHash, StageStore } from '../../src/core/stage'
+import { createCharacter, JOINTS, PARTS, TOUCH } from '../../src/core/stages/character'
+import { readCharacterTasks } from '../../src/core/stages/characterTasks'
+import { pixelDocument, preview } from '../../src/core/stages/pictures'
+import { preparePose, confirmPoseTask } from '../../src/core/stages/poseTaskWork'
 import { rigLayer } from '../../src/core/stages/rigStages'
+import { confirmStage, versionRef } from '../../src/core/stages/state'
 import { calculatePoseJoints, calculatePoseParts } from '../../src/core/stages/taskPose'
 import { colorsOf } from '../fixtures/rigCharacter'
 import { tempLibrary } from './helpers'
@@ -311,14 +315,81 @@ describe.skipIf(!pythonPath)('자세 계산', { timeout: 60_000 }, () => {
   })
 })
 
+it('부위를 합친 그림과 가려진 칸은 작업본을 우선하고, 작업본이 없으면 확정 판에서 읽는다', async () => {
+  const { asset } = await poseInputs()
+  const target = { root: asset.lib.root, assetId: asset.meta.assetId }
+  expect((await readCharacterTasks(target)).pose).toMatchObject({ partsPreview: null, hiddenParts: [] })
+  const back = blankImage(4, 1)
+  const front = blankImage(3, 1)
+  for (const x of [1, 2]) setPixel(back, x, 0, '#ff00ff')
+  for (const x of [0, 1, 2]) setPixel(front, x, 0, '#112233')
+  const base = pixelDocument(4, 3, ['#ff00ff', '#112233'], await asset.blobs.put(encodePng(blankImage(4, 3)), 'png'))
+  const frame = base.frames[0].id
+  const blob = async (image: typeof back) => asset.blobs.put(encodePng(image), 'png')
+  const parts = ['back', 'front'].map((id) => ({
+    id, name: id, parent: null, anchor: { x: 0, y: 0 }, pivot: { x: 0, y: 0 }
+  }))
+  const document: PixelDocument = { ...base, layers: [{
+    id: 'parts', name: '부위', kind: 'rig-part', visible: true, parts,
+    shapes: [{ id: 'back.base', partId: 'back', name: 'base', image: await blob(back) },
+      { id: 'front.base', partId: 'front', name: 'base', image: await blob(front) }],
+    frames: { [frame]: [
+      { partId: 'back', shapeId: 'back.base', x: -1, y: 1, z: 0, swap: {} },
+      { partId: 'front', shapeId: 'front.base', x: 0, y: 1, z: 0, swap: {} }
+    ] }
+  }] }
+  const stage = new StageStore<PixelDocument>(asset, PARTS)
+  await stage.createDraft(document, 'human')
+  await stage.commitVersion('human')
+  await stage.archiveDraft(await stage.readDraft())
+  const confirmed = await readCharacterTasks(target)
+  expect(confirmed.pose).toMatchObject({
+    partsPreview: await preview(asset, document),
+    hiddenParts: [{ id: 'back', spans: [
+      { x: 0, y: 1, width: 2, painted: true },
+      { x: 2, y: 1, width: 1, painted: false }
+    ] }]
+  })
+  const tinted = confirmed.stages.find(({ def }) => def.id === PARTS)?.versions[0].preview
+  expect(tinted).toBeTruthy()
+  expect(tinted).not.toBe(confirmed.pose?.partsPreview)
+
+  const layer = rigLayer(document)!
+  const moved = withRig(document, { ...layer, frames: { [frame]: layer.frames[frame].map((place) =>
+    place.partId === 'front' ? { ...place, x: 2 } : place) } })
+  await stage.createDraft(moved, 'human')
+  expect((await readCharacterTasks(target)).pose).toMatchObject({
+    partsPreview: await preview(asset, moved),
+    hiddenParts: [{ id: 'back', spans: [{ x: 2, y: 1, width: 1, painted: false }] }]
+  })
+})
+
 describe.skipIf(!pythonPath)('자세 확인 일', { timeout: 60_000 }, () => {
+  it.each([false, true])('편집기를 열었는지(%s)와 관계없이 처음 모형을 그대로 쓰고 계산을 다시 시도한다', async (opened) => {
+    const { asset, touch } = await poseInputs()
+    const target = { root: asset.lib.root, assetId: asset.meta.assetId, taskId: 'pose' as const }
+    const source = new StageStore<PixelDocument>(asset, TOUCH)
+    await source.createDraft(touch, 'human')
+    await source.commitVersion('human')
+    const model = new StageStore<PixelDocument>(asset, MANNEQUIN_STAGE)
+    if (opened) await preparePose(target, { kind: 'model' }, options)
+    const initial = opened ? documentHash((await model.readDraft()).document) : null
+    expect((await readCharacterTasks(target)).pose?.status).toBe('fit')
+    await expect(preparePose(target, { kind: 'calculate' }, options)).rejects.toThrow()
+
+    const abort = new AbortController()
+    await expect(preparePose(target, { kind: 'calculate', useInitialModel: true }, { ...options, signal: abort.signal, progress: (message) => {
+      if (message === '부위 계산을 마쳤습니다') abort.abort(new Error('부위 계산 중단'))
+    } })).rejects.toThrow('부위 계산 중단')
+    expect((await readCharacterTasks(target)).pose?.status).toBe('calculate')
+    const accepted = documentHash((await model.readDraft()).document)
+    if (initial) expect(accepted).toBe(initial)
+    await preparePose(target, { kind: 'calculate' }, options)
+    expect((await readCharacterTasks(target)).pose?.status).toBe('review')
+    expect(documentHash((await model.readDraft()).document)).toBe(accepted)
+  })
+
   it('세 작업본을 준비하고 부위 판을 마지막에 공개하며, 확인 뒤 바뀐 관절은 확정을 막는다', async () => {
-    const { preparePose, confirmPoseTask } = await import('../../src/core/stages/poseTaskWork')
-    const { readCharacterTasks } = await import('../../src/core/stages/characterTasks')
-    const { TOUCH } = await import('../../src/core/stages/character')
-    const { MANNEQUIN_STAGE } = await import('../../src/shared/mannequin')
-    const { documentHash } = await import('../../src/core/stage')
-    const { confirmStage, versionRef } = await import('../../src/core/stages/state')
     const { asset, model, touch } = await poseInputs()
     const target = { root: asset.lib.root, assetId: asset.meta.assetId, taskId: 'pose' as const }
     const source = new StageStore<PixelDocument>(asset, TOUCH)
@@ -377,5 +448,14 @@ describe.skipIf(!pythonPath)('자세 확인 일', { timeout: 60_000 }, () => {
     await preparePose(target, { kind: 'calculate' }, options)
     expect((await current()).confirmHash).toBeTruthy()
     expect(await parts.listVersions()).toHaveLength(1)
+
+    const second = await source.latestVersion()
+    await source.replaceDraft(touch, 'human', { inputs: [], startedFrom: versionRef(asset, second!) }, await source.readDraft())
+    await source.commitVersion('human')
+    const refresh = (await readCharacterTasks(target)).pose!.upstream!
+    await preparePose(target, { kind: 'upstream', choice: 'fresh', sourceHash: refresh.sourceHash }, options)
+    expect((await readCharacterTasks(target)).pose?.status).toBe('fit')
+    await preparePose(target, { kind: 'calculate', useInitialModel: true }, options)
+    expect((await readCharacterTasks(target)).pose?.status).toBe('review')
   })
 })
