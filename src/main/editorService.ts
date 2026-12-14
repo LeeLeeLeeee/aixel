@@ -4,12 +4,13 @@ import { basename, extname, join } from 'node:path'
 import { openAsset, type AssetHandle } from '../core/asset'
 import { applyValueChange, isValueChange, type EditChange, type Author } from '../core/edits'
 import { exists, readJson } from '../core/fsx'
-import { openLibrary } from '../core/library'
+import { openLibrary, withLibraryScope } from '../core/library'
 import type { MethodContext } from '../core/method'
 import type { CellsChange } from '../core/methods/pixel/cells'
 import { addLayer, addPaletteColor, addReferenceLayer, deleteReferenceLayer, editPaletteColor, moveLayer, referenceDeleteWhy, renameLayer, setLayerVisible } from '../core/methods/pixel/docChanges'
 import type { Cel, Layer, PixelDocument, RigPartLayer } from '../core/methods/pixel/document'
 import { placeDither } from '../core/methods/pixel/ditherMarks'
+import { mannequinLayer } from '../core/methods/pixel/mannequin'
 import { setRamp } from '../core/methods/pixel/docChanges'
 import { cutNumbers, cutsUsingShape, deleteShape, duplicateShape, findRigLayer, moveCells, paintShape, plannedPlacements, rebuildCuts, reorderParts, resetFrameOrder, setJoints, setPartOrder, setPartJoinedPoint, setPartPoint, shapeDeleteBlocker } from '../core/methods/pixel/rigChanges'
 import { rigSlotIds } from '../core/methods/pixel/rigFolderIo'
@@ -22,16 +23,19 @@ import { heldStill } from '../core/stages/motionRuns'
 import { hashJson } from '../core/hash'
 import type { JsonValue } from '../core/json'
 import { pngUrl } from '../core/stages/pictures'
-import { readPinned } from '../core/stages/state'
+import { readPinned, versionRef } from '../core/stages/state'
+import { activePoseInputs, resolvePoseRigInputs } from '../core/stages/taskInputs'
+import { bodyPlanFor } from '../shared/bodyPlan'
+import { MANNEQUIN_STAGE, type MannequinFit } from '../shared/mannequin'
 import { RIG_STAGE_LABELS, type RigPose } from '../shared/rig'
-import { partLabel } from '../core/methods/pixel/rigNames'
+import { jointLabel, partLabel } from '../core/methods/pixel/rigNames'
 import { addFrame, addTag, changedCuts, cutIndex, cutShapesChanged, deleteFrame, deleteTag, duplicateFrame, editTag, moveFrame, restoreCut, setFrameDuration, tagsOf } from '../core/methods/pixel/frameChanges'
 import { drawOrder, gridFromRgba, layerGrid } from '../core/methods/pixel/grid'
 import { PREVIEW_KINDS, renderFrame } from '../core/methods/pixel/render'
 import { decodePng, encodePng } from '../core/png'
 import { josa } from '../shared/korean'
 import { EFFECT_FRAMES_STAGE, ITEM_POSES_STAGE, KIND_STAGE_LABELS } from '../shared/kinds'
-import { COMMIT_BLOCKED, documentHash, StageStore, type InputRef } from '../core/stage'
+import { COMMIT_BLOCKED, documentHash, StageStore, type DraftOrigin } from '../core/stage'
 import type { EditorAction, EditorDrawn, EditorFrame, EditorHistoryRow, EditorLayer, EditorRig, EditorRigPart, EditorTag, EditorTurnImage, EditorView } from '../shared/editor'
 import type { RunView } from '../shared/runs'
 import { LAYER_PAINT_LAYER, LAYER_PAINT_MIN_MS, LAYER_PAINT_MIN_MS_WHY, MASK_PALETTE_WHY, TILE_MOTION_PAINT, parseLayerPaintStage } from '../shared/layered/paint'
@@ -196,7 +200,8 @@ export class EditorSession {
     if (!(await stage.hasDraft())) {
       const latest = await stage.latestVersion()
       if (!latest) throw new Error('작업본도 확정한 판도 없는 빈 에셋이라 열 그림이 없습니다')
-      await stage.createDraft(latest.document, 'human')
+      const origin = rigStageKind(stageId) === 'joints' ? { inputs: latest.inputs, startedFrom: versionRef(asset, latest) } : undefined
+      await stage.createDraft(latest.document, 'human', origin)
     }
     const session = new EditorSession(lib.root, asset, stage)
     const doc = await session.document()
@@ -242,7 +247,7 @@ export class EditorSession {
     const draft = await this.stage.readDraft()
     const doc = draft.document
     const frameId = this.shownFrame(doc)
-    const rig = await this.rigView(doc, frameId, draft.origin?.inputs[0])
+    const rig = await this.rigView(doc, frameId, draft.origin)
     const drawnSettings = await this.drawnSettings()
     const drawn = drawnSettings ? await this.drawnView(doc, frameId, drawnSettings) : null
     const layers: EditorLayer[] = []
@@ -417,7 +422,16 @@ export class EditorSession {
     return this.asset.meta.partRig ?? null
   }
 
-  private async rigView(doc: PixelDocument, frameId: string, input?: InputRef): Promise<EditorRig | null> {
+  private async jointModel(origin?: DraftOrigin): Promise<MannequinFit | null> {
+    const stageId = this.stage.stageId
+    const pose = activePoseInputs(stageId, origin)
+    if (pose) return (await resolvePoseRigInputs(this.asset, stageId, pose)).model
+    const ref = origin?.inputs.find(({ stageId }) => stageId === MANNEQUIN_STAGE)
+    if (!ref) return null
+    return mannequinLayer((await readPinned(this.asset, ref)).document)?.layer.mannequin ?? null
+  }
+
+  private async rigView(doc: PixelDocument, frameId: string, origin?: DraftOrigin): Promise<EditorRig | null> {
     const partRig = this.partRig()
     const layer = findRigLayer(doc)
     if (!partRig || !layer) return null
@@ -450,16 +464,24 @@ export class EditorSession {
     const parts = this.rigParts(doc, layer, frameId, cellsOf, sizes)
     const kind = rigStageKind(this.stage.stageId)
     const sk = layer.skeleton
+    const modelParts = sk && kind === 'joints' ? await withLibraryScope(this.root, async () => {
+      const fit = await this.jointModel(origin)
+      return fit ? bodyPlanFor(fit).parts : []
+    }).catch(() => []) : [] // A stale or unavailable model still leaves the existing joints editable.
+    const labels = new Map(modelParts.map(({ id, label }) => [id, label]))
     const joints = sk
       ? [
           ...sk.bones.map((b) => ({ kind: 'pivot' as const, name: b.id, x: b.pivot.x, y: b.pivot.y, from: b.parent })),
           ...Object.entries(sk.ik).map(([name, c]) => ({ kind: 'end' as const, name, x: c.end.x, y: c.end.y, from: c.bones[1] })),
           ...Object.entries(sk.tips).map(([name, p]) => ({ kind: 'tip' as const, name, x: p.x, y: p.y, from: name }))
-        ]
+        ].map((joint) => ({
+          ...joint,
+          label: jointLabel(joint.kind, joint.name, labels.get(joint.kind === 'end' ? joint.from : joint.name))
+        }))
       : []
     const pose = layer.poses?.[frameId]
     const source = kind === 'motion'
-      ? input ?? (await exists(settingsPath(this.stage)) ? (await readMotion(this.stage)).source : undefined)
+      ? origin?.inputs[0] ?? (await exists(settingsPath(this.stage)) ? (await readMotion(this.stage)).source : undefined)
       : undefined
     const setup = source ? (await readPinned(this.asset, source)).document : null
     const reference = setup ? await motionReferenceImage(this.asset, setup) : null

@@ -21,8 +21,9 @@ test('그림 도구가 없는 Python이면 안내를 보이고 설정을 연다'
     const app = await electron.launch({ args: ['.', '--user-data-dir=' + userData], env: { ...Object.fromEntries(inherited), AIXEL_LIBRARY: root } })
     try {
       const page = await app.firstWindow()
-      const notice = page.getByRole('button', { name: '그림 도구(Pillow, NumPy)가 있는 Python이 필요합니다 · 설정 열기' })
+      const notice = page.getByRole('button', { name: 'Python 도구 필요 · 설정 열기' })
       await expect(notice).toBeVisible({ timeout: 20_000 })
+      await expect(notice).toHaveAttribute('title', /그림 도구\(Pillow, NumPy\)가 있는 Python이 필요합니다/)
       await notice.click()
       const settings = page.getByRole('dialog', { name: '설정' })
       await expect(settings).toBeVisible()

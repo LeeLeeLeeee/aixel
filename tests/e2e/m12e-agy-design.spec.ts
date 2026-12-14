@@ -1,4 +1,4 @@
-import { _electron as electron, expect, test, type Page } from '@playwright/test'
+import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
 import { chmod, mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -35,10 +35,14 @@ test('M12e: 01 시안을 Codex와 agy 둘에게 받아 고르기', async () => {
   const agyPlan = join(temp, 'agy-plan.json')
   await writeFile(codexPlan, JSON.stringify({ designFile: join(SRC, 'cand1.png') }))
   await writeFile(agyPlan, JSON.stringify({ pictures: [join(SRC, 'cand2.png'), join(SRC, 'cand3.png')] }))
+  const userData = join(temp, 'settings')
+  let app: ElectronApplication | undefined
   try {
+    await mkdir(userData)
+    await writeFile(join(userData, 'stage-settings.json'), JSON.stringify({ pythonPath: join(temp, 'missing-python') }))
     const lib = await createLibrary(join(temp, 'lib'), '시험')
-    const app = await electron.launch({
-      args: ['.', `--user-data-dir=${join(temp, 'settings')}`],
+    app = await electron.launch({
+      args: ['.', `--user-data-dir=${userData}`],
       env: {
         ...process.env, AIXEL_LIBRARY: lib.root, PATH: `${bin}:${process.env.PATH ?? ''}`, CODEX_HOME: join(temp, 'codex-account'),
         AIXEL_FAKE_PLAN_FILE: codexPlan, AIXEL_FAKE_CLI: resolve('tests/fixtures/fake-cli.mjs'),
@@ -125,15 +129,30 @@ test('M12e: 01 시안을 Codex와 agy 둘에게 받아 고르기', async () => {
     await confirm.click()
     await expect(page.locator('.versions')).toContainText('1판으로 확정함')
 
-    // 900 wide: nothing runs off to the side.
+    // At 900 px the Python notice fits and the header controls stay aligned.
+    const notice = page.getByRole('button', { name: 'Python 도구 필요 · 설정 열기' })
+    await expect(notice).toBeVisible()
+    const controls = [page.locator('.top-runs'), page.locator('.top').getByRole('button', { name: '설정', exact: true })]
+    const positions = async (viewportWidth: number) => await Promise.all(controls.map(async (control) => {
+      const box = await control.boundingBox()
+      if (!box) throw new Error('상단 단추가 보이지 않습니다.')
+      return { y: box.y, right: viewportWidth - box.x - box.width }
+    }))
+    const desktop = await positions(1440)
     await page.setViewportSize({ width: 900, height: 900 })
     expect(await page.evaluate(() => {
       const root = (globalThis as unknown as { document: { documentElement: { scrollWidth: number; clientWidth: number } } }).document.documentElement
       return root.scrollWidth - root.clientWidth
     })).toBe(0)
+    await expect(notice).toBeVisible()
+    expect((await notice.boundingBox())?.height).toBe(36)
+    expect(await notice.evaluate((button) => button.scrollWidth - button.clientWidth)).toBe(0)
+    expect(await positions(900)).toEqual(desktop)
     await shot(page, '6-confirmed-900')
-    await app.close()
+    await notice.click()
+    await expect(page.getByRole('dialog', { name: '설정' })).toBeVisible()
   } finally {
+    await app?.close()
     await rm(temp, { recursive: true, force: true })
   }
 })

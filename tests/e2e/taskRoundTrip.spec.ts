@@ -20,7 +20,8 @@ test('W74 B7: 일 줄로 동작, 게임에 보내기, 일 화면을 오가고 �
   const temp = await mkdtemp(join(tmpdir(), 'aixel-task-round-'))
   try {
     const lib = await createLibrary(join(temp, 'lib'), '왕복 시험')
-    const { asset } = await createCharacter(lib.root, { name: '기사', request: '작은 기사', gameId: null })
+    const name = '붉은 망토의 칼과 방패를 든 기사'
+    const { asset } = await createCharacter(lib.root, { name, request: '작은 기사', gameId: null })
     const image = blankImage(16, 16)
     setPixel(image, 7, 7, '#c0602e')
     await seedTouch(asset, image)
@@ -41,13 +42,15 @@ test('W74 B7: 일 줄로 동작, 게임에 보내기, 일 화면을 오가고 �
     await writeJsonAtomic(settingsPath(walk), settings)
     await walk.commitVersion('human')
 
-    const app = await electron.launch({ args: ['.', `--user-data-dir=${join(temp, 'user')}`], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
+    const userData = join(temp, 'user')
+    await writeJsonAtomic(join(userData, 'stage-settings.json'), { pythonPath: join(temp, 'missing-python') })
+    const app = await electron.launch({ args: ['.', `--user-data-dir=${userData}`], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
     try {
       const page = await app.firstWindow()
       await page.setViewportSize({ width: 1440, height: 900 })
       const strip = page.locator('.task-strip')
       const card = (name: RegExp) => strip.getByRole('button', { name })
-      await page.getByRole('button', { name: '기사', exact: true }).click()
+      await page.getByRole('button', { name, exact: true }).click()
       await expect(strip).toBeVisible()
 
       // 일 줄 → 동작: the same strip, with 동작 as the card being seen.
@@ -62,6 +65,31 @@ test('W74 B7: 일 줄로 동작, 게임에 보내기, 일 화면을 오가고 �
       await guide.getByRole('button', { name: '게임에 보내기', exact: true }).click()
       await expect(page.getByRole('heading', { name: '게임에 보내기', exact: true })).toBeVisible()
       await expect(card(/^게임에 보내기 · 보는 중/)).toBeVisible()
+      // Check the action's actual text inside the notice, including any line clamp.
+      await page.setViewportSize({ width: 900, height: 900 })
+      const notice = page.locator('.top').getByRole('button', { name: /설정 열기/ })
+      await expect(notice).toBeVisible()
+      const action = notice.getByText('설정 열기')
+      expect(await action.evaluate((el) => {
+        const text = Array.from(el.childNodes).find((node) => node.nodeType === Node.TEXT_NODE && node.textContent?.includes('설정 열기'))
+        if (!text?.textContent) return false
+        const start = text.textContent.indexOf('설정 열기')
+        const range = document.createRange()
+        range.setStart(text, start)
+        range.setEnd(text, start + '설정 열기'.length)
+        const bounds = el.getBoundingClientRect()
+        const button = el.closest('button')!.getBoundingClientRect()
+        const rects = Array.from(range.getClientRects())
+        return rects.length > 0 && rects.every((rect) =>
+          rect.left >= Math.max(bounds.left, button.left) && rect.right <= Math.min(bounds.right, button.right, window.innerWidth) &&
+          rect.top >= button.top && rect.bottom <= Math.min(bounds.bottom, button.bottom)
+        )
+      })).toBe(true)
+      await notice.click()
+      const settings = page.getByRole('dialog', { name: '설정' })
+      await expect(settings).toBeVisible()
+      await settings.getByRole('button', { name: '닫기' }).click()
+      await page.setViewportSize({ width: 1440, height: 900 })
       await card(/^동작 만들기 · 선택/).click()
       await expect(card(/^동작 만들기 · 선택 · 보는 중/)).toBeVisible()
       await card(/^게임에 보내기/).click()
