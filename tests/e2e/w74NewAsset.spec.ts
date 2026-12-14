@@ -1,0 +1,404 @@
+import { expect, test, type Page } from '@playwright/test'
+import { mkdir, writeFile } from 'node:fs/promises'
+import { join, resolve } from 'node:path'
+import { openAsset } from '../../src/core/asset'
+import { listAssetIds, libraryPaths } from '../../src/core/library'
+import { importPictureSet } from '../../src/core/methods/pictureSet/import'
+import { PICTURE_SET_STAGE } from '../../src/core/methods/pictureSet'
+import { blankImage, encodePng, setPixel } from '../../src/core/png'
+import { StageStore } from '../../src/core/stage'
+import { readAssetInputs } from '../../src/core/stages/assetInputs'
+import { readCharacterSpec } from '../../src/core/stages/character'
+import { readCandidates } from '../../src/core/stages/state'
+import { DIRECTION_WORDS } from '../../src/shared/rig'
+import { SCENE_STAGES, type SceneDocument } from '../../src/shared/scene'
+import type { PictureSet } from '../../src/shared/assetInputs'
+import type { AixelRunsApi } from '../../src/shared/runs'
+import { openNewAsset } from './newAsset'
+import { waitForTaskScreen } from './stageScreen'
+import { backToLibrary, button, chooseFile, expectHitHeight, lnFixture, rows } from './w74LnFixture'
+
+const more = (page: Page) => page.locator('.new-screen .new-more > summary')
+const make = (page: Page) => button(page, /^에셋 만들기/)
+const request = (page: Page) => page.locator('#new-request')
+const namedRow = (page: Page, name: string) => rows(page).filter({ has: button(page, name) })
+
+test('N01 캐릭터 키와 몸 틀, 아이템, 소품의 입력과 취소', async () => {
+  const fixture = await lnFixture('종류별 양식')
+  try {
+    await writeFile(join(libraryPaths.profiles(fixture.library.root), 'quarter.json'), JSON.stringify({
+      schemaVersion: 1, gameId: 'quarter', version: 1, view: 'top', camera: 'quarter', referenceHeight: 48,
+      tileSize: null, palette: null, style: null, characters: [], items: []
+    }))
+    await fixture.run(async (page, app) => {
+      await openNewAsset(page)
+      const form = page.locator('.new-screen')
+      await request(page).fill('초록 경비병')
+      await expect(make(page)).toBeInViewport({ ratio: 1 })
+      await expectHitHeight(make(page))
+      const footer = await make(page).boundingBox()
+      await expect(form).toContainText('모형 단계 넣기 (몸 틀을 먼저 고르세요)')
+      await button(page, '사람형 (두발)').click()
+      await expect(form).toContainText('손질 단계 다음에 3D 모형을 그림에 맞춥니다')
+      await more(page).click()
+      await page.locator('#new-name').fill('키 시험')
+      await page.getByLabel('이 캐릭터만 키 따로 정하기').check()
+      const height = page.getByLabel('캐릭터 키 (px)', { exact: true })
+      await height.fill('99999')
+      await expect(make(page)).toBeDisabled()
+      await expect(form).toContainText(/1.{0,4}512/)
+      await height.fill('56')
+      await expect(make(page)).toBeEnabled()
+      expect(await make(page).boundingBox()).toEqual(footer)
+      await button(page, '3D').click()
+      await expect(button(page, 'GLB 파일 고르기')).toBeVisible()
+      await expect(page.getByRole('group', { name: '몸 틀 모양' })).toBeHidden()
+      await button(page, '픽셀').click()
+
+      await button(page, '아이템').click()
+      const held = page.getByLabel('들 캐릭터')
+      await button(page, '손에 듦 (칼, 횃불)').click()
+      await expect(held).toBeEnabled()
+      await button(page, '들지 않음 (물약, 열쇠)').click()
+      await expect(held).toBeDisabled()
+      await expect(height).toBeHidden()
+      await button(page, '소품').click()
+      await expect(held).toBeHidden()
+      await page.getByLabel('가로 칸').fill('3')
+      await expect(page.getByLabel(/방 출구 문틀/)).toBeDisabled()
+      await expect(form).toContainText('바닥 1×1칸일 때만')
+      await button(page, '따뜻한 색').click()
+      await page.getByLabel('빛 범위').selectOption({ label: '넓게' })
+      await page.getByLabel('가로 칸').fill('1')
+      await page.getByLabel('세로 칸').fill('1')
+      await page.getByLabel(/방 출구 문틀/).check()
+      const cancel = button(page, '그만두기')
+      const initialScale = await page.evaluate(() => window.devicePixelRatio)
+      const appWindow = await app.browserWindow(page)
+      await appWindow.evaluate((browserWindow) => browserWindow.webContents.setZoomFactor(1.25))
+      await expect.poll(() => page.evaluate(() => globalThis.devicePixelRatio)).toBeCloseTo(initialScale * 1.25)
+      await expect(cancel).toBeInViewport({ ratio: 1 })
+      await expect(make(page)).toBeInViewport({ ratio: 1 })
+      await page.getByLabel(/방 출구 문틀/).press('Tab')
+      await expect(cancel).toBeFocused()
+      await cancel.press('Enter')
+      await expect(page.locator('.lib-main')).toBeVisible()
+      await expect(rows(page)).toHaveCount(0)
+      expect(await listAssetIds(fixture.library)).toEqual([])
+    }, 900)
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+test('N02 재질, 흐르는 물 타일셋, 벽 세트의 전용 입력과 취소', async () => {
+  const fixture = await lnFixture('재질과 벽')
+  try {
+    await fixture.run(async (page) => {
+      await openNewAsset(page)
+      await button(page, '재질').click()
+      await expect(page.getByLabel('반복 방향')).toBeVisible()
+      await page.getByRole('group', { name: '한 칸 크기' }).getByRole('button', { name: '32px', exact: true }).click()
+      await expect(page.getByRole('group', { name: '한 칸 크기' })).toContainText('한 칸 32×32px')
+      await button(page, '타일셋').click()
+      await expect(page.getByLabel('반복 방향')).toBeHidden()
+      await page.getByLabel('타일 구성').selectOption('16')
+      await page.getByLabel('위 재질 설명').fill('회색 돌')
+      await page.getByLabel('아래 재질 설명').fill('물')
+      await expectHitHeight(page.locator('.tile-motion-pick .seg'))
+      await button(page, '흐르는 물').click()
+      await expect(button(page, '흐르는 물')).toHaveAttribute('aria-pressed', 'true')
+      await expect(page.locator('.tile-motion-pick')).toContainText('「움직임」 단계')
+      await button(page, '벽 세트').click()
+      await expect(button(page, '흐르는 물')).toBeHidden()
+      await page.getByLabel('높이 (칸)').selectOption('4')
+      await page.getByLabel('조각 수').selectOption('10')
+      await expect(page.getByLabel('높이 (칸)')).toHaveValue('4')
+      await expect(page.getByLabel('조각 수')).toHaveValue('10')
+      await expect(page.getByLabel('견본 방의 캐릭터')).toBeVisible()
+      await button(page, '그만두기').click()
+      await expect(page.locator('.lib-main')).toBeVisible()
+      expect(await listAssetIds(fixture.library)).toEqual([])
+    })
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+async function pictureFiles(dir: string, baseDirection: 'sw' | 'ne' = 'sw') {
+  const folder = join(dir, '갈래 그림')
+  await mkdir(folder)
+  const ids = ['se', 'sw', 'nw', 'ne']
+  const png = (x: number, y: number) => {
+    const image = blankImage(32, 32)
+    setPixel(image, x, y, '#6031aa')
+    return encodePng(image)
+  }
+  const single = join(dir, '한 장.png')
+  await writeFile(single, png(8, 9))
+  const directions = await Promise.all(ids.map(async (id, i) => ({
+    id, frames: await Promise.all([0, 1, 2].map(async (frame) => {
+      const file = id + '-' + frame + '.png'
+      await writeFile(join(folder, file), png(i + 3, frame + 3))
+      return { file, durationMs: 100 + frame * 20 }
+    }))
+  })))
+  await writeFile(join(folder, 'set.json'), JSON.stringify({
+    schemaVersion: 1, view: 'quarter', baseDirection, anchor: null, loop: true, directions
+  }))
+  return { single, folder }
+}
+
+test('N03a PNG와 네 방향 12컷을 가져와 확정하고 다시 열기', async () => {
+  const fixture = await lnFixture('가져오기')
+  try {
+    const files = await pictureFiles(fixture.dir)
+    await fixture.run(async (page, app) => {
+      for (const [path, name, picker, counts, base] of [
+        [files.single, '한 장', 'PNG 한 장 고르기', [1], 'single'],
+        [files.folder, '갈래 그림', '그림 세트 폴더 고르기', [3, 3, 3, 3], 'sw']
+      ] as const) {
+        await test.step(name, async () => {
+          await chooseFile(app, path)
+          await openNewAsset(page)
+          await button(page, '가져온 그림 세트').click()
+          await button(page, picker).click()
+          await expect(page.locator('.new-screen')).toContainText(path.split('/').at(-1)!)
+          await button(page, '그림 세트 가져오기').click()
+          await expect(page.locator('.stage-title h1')).toBeVisible()
+          await expect(page.locator('.pic-area img').first()).toBeVisible()
+          const cuts = counts.reduce<number>((total, count) => total + count, 0)
+          await expect(page.getByText(`가져온 그림 · 방향 ${counts.length} · 컷 ${cuts}장`, { exact: true })).toBeVisible()
+          const confirm = button(page, /1판.*확정|확정.*1판/)
+          await expect(confirm).toBeEnabled()
+          await confirm.click()
+          const asset = await assetByName(fixture.library, name)
+          const store = new StageStore<PictureSet>(asset, PICTURE_SET_STAGE)
+          await expect.poll(() => store.listVersions()).toEqual([1])
+          const { document } = await store.readVersion(1)
+          expect(document.canvas).toEqual({ width: 32, height: 32 })
+          expect(document.directions.map(({ frames }) => frames.length)).toEqual(counts)
+          expect(document.baseDirection).toBe(base)
+          const first = document.directions.find(({ id }) => id === base)!.frames[0].blob
+          const preview = 'data:image/png;base64,' + (await asset.blobs.get(first)).toString('base64')
+          await backToLibrary(page)
+          await button(page, name).click()
+          await expect(page.locator('.stage-title h1')).toHaveText('가져오기')
+          await expect(page.locator('.pic-area img').first()).toHaveAttribute('src', preview)
+          await backToLibrary(page)
+        })
+      }
+    })
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+async function assetByName(lib: Parameters<typeof listAssetIds>[0], name: string) {
+  const found = (await Promise.all((await listAssetIds(lib)).map((id) => openAsset(lib, id)))).find((asset) => asset.meta.name === name)
+  if (!found) throw new Error('에셋을 찾을 수 없습니다. ' + name)
+  return found
+}
+
+async function expectDesignFrom(page: Page, lib: Parameters<typeof listAssetIds>[0], name: string, assetId: string, stageId: string, direction: string, frame: number, blob: string) {
+  await waitForTaskScreen(page, '디자인 고르기')
+  await expect(page.getByRole('button', { name: '이 시안 고르기', exact: true })).toHaveCount(1)
+  const asset = await assetByName(lib, name)
+  await expect.poll(async () => (await readCandidates(asset)).map((candidate) => candidate.blob)).toEqual([blob])
+  expect(await readAssetInputs(asset)).toMatchObject([{ slot: 'design', version: { assetId, stageId, version: 1 }, pick: { design: { direction, frame } } }])
+}
+
+test('N03b 확정 PNG와 세트의 선택 컷으로 빈 요청과 글 있는 요청 시작', async () => {
+  const fixture = await lnFixture('선택 컷')
+  try {
+    const { single, folder } = await pictureFiles(fixture.dir)
+    const alternateDir = join(fixture.dir, '다른 기준 방향')
+    await mkdir(alternateDir)
+    const alternate = await pictureFiles(alternateDir, 'ne')
+    const inputs = await Promise.all([[single, '단일'], [folder, '남서 기준'], [alternate.folder, '북동 기준']].map(async ([path, name]) => {
+      const asset = await importPictureSet(fixture.library, path, { name, kind: 'character' })
+      return { asset, version: await new StageStore<PictureSet>(asset, PICTURE_SET_STAGE).commitVersion('human') }
+    }))
+    await fixture.run(async (page) => {
+      for (const { asset, version } of inputs) {
+        for (const words of ['', '선택한 그림을 그대로 사용']) {
+          const name = asset.meta.name + (words ? ' 요청 있음' : ' 요청 공란')
+          await test.step(name, async () => {
+            const direction = version.document.baseDirection
+            const frame = direction === 'single' ? 0 : 1
+            const blob = version.document.directions.find(({ id }) => id === direction)!.frames[frame].blob.hash
+            await openNewAsset(page)
+            await button(page, '픽셀').click()
+            await more(page).click()
+            await page.locator('#new-name').fill(name)
+            await page.getByLabel('시작할 그림', { exact: true }).selectOption({ label: asset.meta.name + ' · 1판' })
+            const directionName = direction === 'single' ? '한 방향' : DIRECTION_WORDS[direction]
+            await page.getByLabel(`시안으로 넣을 컷 · ${directionName}`).selectOption(String(frame))
+            await request(page).fill(words)
+            await expect(make(page)).toBeEnabled()
+            await make(page).click()
+            await expectDesignFrom(page, fixture.library, name, asset.meta.assetId, PICTURE_SET_STAGE, direction, frame, blob)
+            await backToLibrary(page)
+            await button(page, name).click()
+            await expectDesignFrom(page, fixture.library, name, asset.meta.assetId, PICTURE_SET_STAGE, direction, frame, blob)
+            await backToLibrary(page)
+            expect(await fixture.calls()).toEqual([])
+          })
+        }
+      }
+    })
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+test('N04 GLB의 렌더 판에서 고른 방향을 새 픽셀 캐릭터로 보낸다', async () => {
+  const fixture = await lnFixture('GLB 렌더 인계')
+  try {
+    await fixture.run(async (page, app) => {
+      const glb = resolve('tests/fixtures/m9-3d/Kenney-character-a.glb')
+      await chooseFile(app, glb)
+      await openNewAsset(page)
+      await button(page, '3D').click()
+      await button(page, 'GLB 파일 고르기').click()
+      await expect(page.getByText('Kenney-character-a.glb', { exact: true })).toBeVisible()
+      await expect(button(page, 'GLB 가져오기')).toBeInViewport({ ratio: 1 })
+      const footer = await button(page, 'GLB 가져오기').boundingBox()
+      await more(page).click()
+      await page.locator('#new-3d-view').selectOption('quarter')
+      await page.locator('#new-3d-view').selectOption('top-down')
+      await page.locator('#new-3d-base').selectOption('e')
+      expect(await button(page, 'GLB 가져오기').boundingBox()).toEqual(footer)
+      await button(page, 'GLB 가져오기').click()
+      await expect(page.locator('.stage-title h1')).toHaveText('모델')
+      await button(page, '기본값으로 렌더까지').click()
+      await expect(button(page, '받아들이기')).toBeEnabled({ timeout: 30_000 })
+      await button(page, '받아들이기').click()
+      await page.getByRole('region', { name: '할 일' }).locator('.todo-next .btn-primary').click()
+      await expect(page.getByText('1판 확정 · 작업본이 확정 판과 같습니다')).toBeVisible()
+      await button(page, '서').click()
+      await expect(page.locator('.scene-player .pic-tag')).toContainText('서 w · 컷 1/1')
+      const src = await page.locator('.scene-player .pic img').getAttribute('src')
+      const model = await assetByName(fixture.library, 'Kenney-character-a')
+      const version = await new StageStore<SceneDocument>(model, SCENE_STAGES.render).readVersion(1)
+      for (const id of [SCENE_STAGES.model, SCENE_STAGES.materials, SCENE_STAGES.camera]) {
+        expect(await new StageStore(model, id).listVersions()).toEqual([1])
+      }
+      expect(version.document).toMatchObject({
+        renderSettings: {
+          canvas: { width: 128, height: 128 }, margin: { top: 4, right: 4, bottom: 4, left: 4 },
+          anchor: { x: 64, y: 100 }
+        },
+        camera: { view: 'top-down', baseDirection: 'e' },
+        render: { pictureSet: { baseDirection: 'e' } }
+      })
+      for (const value of Object.values(version.document.model.ground)) expect(value).toBeCloseTo(0, 5)
+      await button(page, '이 그림으로 픽셀 캐릭터 만들기').click()
+      await expect(page.getByAltText('고른 렌더 그림')).toHaveAttribute('src', src!)
+      await expect(request(page)).toHaveValue('')
+      await make(page).click()
+      await waitForTaskScreen(page, '디자인 고르기')
+      const pixel = await assetByName(fixture.library, 'Kenney-character-a 픽셀')
+      const [candidate] = await readCandidates(pixel)
+      await expect(page.getByRole('button', { name: '이 시안 고르기', exact: true })).toHaveCount(1)
+      expect(await pixel.blobs.get({ hash: candidate.blob, ext: 'png' })).toEqual(Buffer.from(src!.split(',')[1], 'base64'))
+      expect((await readCharacterSpec(pixel)).request).toBe('')
+      expect(await readAssetInputs(pixel)).toMatchObject([{
+        slot: 'design',
+        version: { assetId: model.meta.assetId, stageId: SCENE_STAGES.render, version: 1, hash: version.documentHash },
+        pick: { design: { direction: 'w', frame: 0 } }
+      }])
+      expect(await fixture.calls()).toEqual([])
+    })
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+async function startBatch(page: Page) {
+  await openNewAsset(page)
+  await button(page, /여러 개 한꺼번에/).click()
+}
+
+async function fillBatch(page: Page, n: number, name: string, words: string) {
+  await page.getByLabel(n + '번째 이름', { exact: true }).fill(name)
+  await page.getByLabel(n + '번째 요청 글', { exact: true }).fill(words)
+}
+
+const batchSubmit = (page: Page) => button(page, /^\d+개 만들기/)
+
+async function assetRuns(page: Page, asset: Awaited<ReturnType<typeof assetByName>>) {
+  return page.evaluate(({ root, id }) => {
+    const { aixelRuns } = globalThis as unknown as { aixelRuns: AixelRunsApi }
+    return aixelRuns.assetRuns(root, id)
+  }, { root: asset.lib.root, id: asset.meta.assetId })
+}
+
+test('N05 여러 줄 요청의 오류, 빈 줄 제외, 실행 두 건의 연결', async () => {
+  const fixture = await lnFixture('여러 줄')
+  try {
+    const hold = join(fixture.dir, 'submit-done')
+    await fixture.ai.setPlan({ holdFile: hold })
+    await fixture.run(async (page) => {
+      try {
+        await startBatch(page)
+        await fillBatch(page, 1, '빨강 기사', '빨간 망토')
+        await fillBatch(page, 2, '빨강 기사', '파란 망토')
+        await expect(page.locator('.new-screen')).toContainText('1, 2번째 줄 이름이 같습니다.')
+        await fillBatch(page, 2, '파랑 기사', '')
+        await expect(batchSubmit(page)).toBeDisabled()
+        await expect(page.locator('.new-screen')).toContainText('2번째 줄 「파랑 기사」에 요청 글을 적어 주세요.')
+        await fillBatch(page, 2, '파랑 기사', '파란 망토')
+        await button(page, '줄 더하기').click()
+        await expect(batchSubmit(page)).toContainText('2개 만들기')
+        await batchSubmit(page).click()
+        const running = button(page, /실행 2개 도는 중/)
+        await expect(running).toBeVisible()
+        await running.click()
+        await expect(page.getByText('빨강 기사', { exact: true }).last()).toBeVisible()
+        await expect(page.getByText('파랑 기사', { exact: true }).last()).toBeVisible()
+        await expect.poll(fixture.calls).toHaveLength(2)
+        for (const name of ['빨강 기사', '파랑 기사']) {
+          const asset = await assetByName(fixture.library, name)
+          expect(await assetRuns(page, asset)).toMatchObject([{ target: { assetId: asset.meta.assetId, stageId: '01-design' } }])
+        }
+      } finally {
+        await writeFile(hold, '')
+      }
+    })
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+test('N06 실패 두 건 중 선택한 요청만 다시 보내 세 시안을 받는다', async () => {
+  const fixture = await lnFixture('한 줄 재시도')
+  try {
+    await fixture.ai.setPlan({ exitCode: 7 })
+    await fixture.run(async (page) => {
+      await startBatch(page)
+      await fillBatch(page, 1, '다시 그릴 기사', '보라 망토')
+      await fillBatch(page, 2, '실패를 남길 기사', '초록 망토')
+      await batchSubmit(page).click()
+      await button(page, /^막힘 2/).click()
+      await expect(rows(page)).toHaveCount(2)
+      const other = await assetByName(fixture.library, '실패를 남길 기사')
+      const original = await assetRuns(page, other)
+      await namedRow(page, '다시 그릴 기사').getByRole('button', { name: '다시 그릴 기사', exact: true }).click()
+      await waitForTaskScreen(page, '디자인 고르기')
+      await fixture.ai.setPlan({ noEnd: true })
+      await button(page, '같은 요청 다시 보내기').click()
+      await expect(page.getByText(/끝 보고 없이 끝났습니다/).first()).toBeVisible()
+      await fixture.ai.setPlan({ designFiles: [1, 2, 3].map((i) => resolve('tests/fixtures/m2-design/cand' + i + '.png')) })
+      await button(page, '같은 요청 다시 보내기').click()
+      await expect(button(page, '이 시안 고르기')).toHaveCount(3, { timeout: 20_000 })
+      const selected = await assetByName(fixture.library, '다시 그릴 기사')
+      expect(await readCandidates(selected)).toHaveLength(3)
+      expect(await readCandidates(other)).toEqual([])
+      expect(await assetRuns(page, other)).toEqual(original)
+      expect(await fixture.calls()).toHaveLength(4)
+    })
+  } finally {
+    await fixture.dispose()
+  }
+})

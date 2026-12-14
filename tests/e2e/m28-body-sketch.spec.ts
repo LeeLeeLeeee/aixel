@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { openAsset } from '../../src/core/asset'
-import { listBodyPlans, openBodyPlan } from '../../src/core/bodyPlanLibrary'
+import { listBodyPlans, openBodyPlan, readBodyPlanSketchSource } from '../../src/core/bodyPlanLibrary'
 import { writeJsonAtomic } from '../../src/core/fsx'
 import { createLibrary, listAssetIds, openLibrary } from '../../src/core/library'
 import { registerBuiltinMethods } from '../../src/core/methods'
@@ -15,8 +15,9 @@ import { pixelDocument } from '../../src/core/stages/pictures'
 import { readBodySketchStructure } from '../../src/shared/bodySketch'
 import { MANNEQUIN_STAGE } from '../../src/shared/mannequin'
 import { fitWithin } from '../../src/shared/mannequinModel'
+import { toStageScreen, waitForTaskScreen } from './stageScreen'
 
-test('몸 그림 후보를 읽고 폭을 고친 몸 틀로 캐릭터의 모형 열기', async () => {
+test('L12 몸 그림 후보를 읽고 폭을 고친 몸 틀로 캐릭터의 모형 열기', async () => {
   test.setTimeout(150_000)
   registerBuiltinMethods()
   const temp = await mkdtemp(join(tmpdir(), 'aixel-e2e-m28-'))
@@ -33,9 +34,18 @@ test('몸 그림 후보를 읽고 폭을 고친 몸 틀로 캐릭터의 모형 �
     const sketchPng = resolve('tests/fixtures/body-sketch/run1.png')
     const sketchJson = resolve('tests/fixtures/body-sketch/run1.json')
     const variantJson = join(temp, 'no-head.json')
+    const variantPng = join(temp, 'second.png')
     const unreadableJson = join(temp, 'far-side.json')
     const structure = readBodySketchStructure(JSON.parse(await readFile(sketchJson, 'utf8')))
-    await writeJsonAtomic(variantJson, { ...structure, parts: structure.parts.filter((p) => p.id !== 'head') })
+    await writeJsonAtomic(variantJson, {
+      ...structure,
+      parts: structure.parts.filter((p) => p.id !== 'head')
+        .map((p) => p.id === 'body' ? { ...p, tip: [p.tip[0] - 120, p.tip[1]] } : p)
+    })
+    const secondImage = decodePng(await readFile(sketchPng))
+    for (let i = 0; i < secondImage.data.length; i += 4) secondImage.data[i + 2] = Math.round(secondImage.data[i + 2] * 0.75)
+    const secondPng = encodePng(secondImage)
+    await writeFile(variantPng, secondPng)
     await writeJsonAtomic(unreadableJson, { ...structure, parts: structure.parts.filter((p) => p.id.includes('_far_')).map((p) => ({ ...p, parent: null })) })
     // M31 등고선 그림: only the first candidate has one (a darkened copy is enough to tell the two apart).
     const volumePng = join(temp, 'volume.png')
@@ -43,7 +53,7 @@ test('몸 그림 후보를 읽고 폭을 고친 몸 틀로 캐릭터의 모형 �
     for (let i = 0; i < volumeImage.data.length; i += 4) for (let k = 0; k < 3; k++) volumeImage.data[i + k] = Math.round(volumeImage.data[i + k] * 0.6)
     await writeFile(volumePng, encodePng(volumeImage))
     const planFile = join(temp, 'fake-plan.json')
-    await writeJsonAtomic(planFile, { sketch: [{ png: sketchPng, json: sketchJson, volume: volumePng }, { png: sketchPng, json: variantJson }] })
+    await writeJsonAtomic(planFile, { sketch: [{ png: sketchPng, json: sketchJson, volume: volumePng }, { png: variantPng, json: variantJson }] })
     await writeFile(gate, '')
     await writeFile(join(bin, 'codex'), [
       '#!/bin/sh',
@@ -104,6 +114,10 @@ test('몸 그림 후보를 읽고 폭을 고친 몸 틀로 캐릭터의 모형 �
       await expect(first.locator('.body-sketch-bones line')).toHaveCount(8)
       const second = choices.getByRole('group', { name: '실행 1 후보 2' })
       await expect(second.getByRole('group', { name: '후보 2 보일 그림' })).toBeHidden()
+      await second.getByRole('button', { name: '읽은 부위 보기 · 끔' }).click()
+      const secondBones = second.locator('.body-sketch-bones line')
+      await expect(secondBones).toHaveCount(7)
+      expect(await secondBones.first().getAttribute('x2')).not.toBe(await first.locator('.body-sketch-bones line').first().getAttribute('x2'))
       const firstBox = await first.boundingBox()
       await first.getByRole('button', { name: '등고선', exact: true }).click()
       await expect(first.getByRole('img', { name: '후보 1 등고선 그림' })).toBeVisible()
@@ -134,12 +148,44 @@ test('몸 그림 후보를 읽고 폭을 고친 몸 틀로 캐릭터의 모형 �
       await expect(page.getByRole('heading', { name: '몸 틀 · 편집기' })).toBeVisible()
       await button('후보 다시 고르기').click()
       await expect(choices.getByRole('heading')).toHaveText(label + ' · 그림 후보')
+      const lib = await openLibrary(root)
+      const firstPlan = (await listBodyPlans(lib)).items.find((item) => !item.builtIn)!
+      await test.step('둘째 후보의 뼈와 원본을 그대로 열고 폭을 바꾼다', async () => {
+        await pick(1, 2).check()
+        await button('이 그림으로 몸 틀 초안').click()
+        await expect(page.locator('.bp-sketch-bar')).toContainText('그림에서 지은 초안 · 후보 2')
+        const secondPlan = (await listBodyPlans(lib)).items.find((item) => !item.builtIn && item.id !== firstPlan.id)!
+        const before = await openBodyPlan(lib, secondPlan.id)
+        expect(before.fromSketch?.candidateId).toMatch(/-2$/)
+        const parts = page.getByRole('navigation', { name: '부위 나무' })
+        await expect(parts.getByRole('button', { name: /머리/ })).toHaveCount(0)
+        await page.locator('.bp-structure > summary').click()
+        await parts.getByRole('button', { name: /몸통/ }).click()
+        await button('그림과 겹쳐 보기').click()
+        const overlay = page.getByRole('img', { name: '겹쳐 본 원본 그림', exact: true })
+        const source = 'data:image/png;base64,' + secondPng.toString('base64')
+        await expect(overlay).toHaveAttribute('src', source)
+        expect((await readBodyPlanSketchSource(lib, secondPlan.id)).png).toBe(source)
+        const preview = page.locator('.bp-four-box')
+        const position = await preview.boundingBox()
+        const slider = page.getByRole('slider', { name: '투명도' })
+        await slider.press('ArrowLeft')
+        await expect(slider).toHaveValue('49')
+        await page.getByRole('group', { name: '몸통 폭' }).getByRole('button', { name: '넓게 ×1.25' }).click()
+        await expect(page.locator('.bp-message')).toContainText('몸통 깊이 ×1.25')
+        const widened = await openBodyPlan(lib, secondPlan.id)
+        expect(widened.hash).not.toBe(before.hash)
+        await page.getByRole('navigation', { name: '부위 나무' }).getByRole('button', { name: /다리 1 아래/ }).click()
+        await page.getByRole('group', { name: '다리 1 아래 붙는 자리', exact: true }).getByRole('button', { name: '가운데', exact: true }).click()
+        await expect(page.getByRole('group', { name: '다리 1 아래 붙는 자리', exact: true }).getByRole('button', { name: '가운데', exact: true })).toHaveAttribute('aria-pressed', 'true')
+        await expect.poll(async () => (await openBodyPlan(lib, secondPlan.id)).hash).not.toBe(widened.hash)
+        await expect(overlay).toHaveAttribute('src', source)
+        expect(await preview.boundingBox()).toEqual(position)
+      })
+      await button('후보 다시 고르기').click()
       await pick(1, 1).check()
       await button('이 그림으로 몸 틀 초안').click()
-      const lib = await openLibrary(root)
-      const plans = (await listBodyPlans(lib)).items.filter((item) => !item.builtIn)
-      expect(plans).toHaveLength(1)
-      const planId = plans[0].id
+      const planId = firstPlan.id
       const before = await openBodyPlan(lib, planId)
       expect(before.draft.parts.some((part) => part.id === 'head')).toBe(true)
       await expect(page.locator('.bp-sketch-bar')).toContainText('그림에서 지은 초안 · 후보 1')
@@ -208,8 +254,9 @@ test('몸 그림 후보를 읽고 폭을 고친 몸 틀로 캐릭터의 모형 �
       await page.locator('.new-more > summary').click()
       await expect(page.locator('#new-name')).toHaveValue(editedName)
       // W66 (U6b): the make button names the AI it asks for the first pictures.
+      await writeJsonAtomic(planFile, { designFile: resolve('tests/fixtures/m2-design/cand1.png') })
       await page.getByRole('button', { name: /^에셋 만들기 · / }).click()
-      await expect(page.getByRole('heading', { name: '디자인', exact: true })).toBeVisible()
+      await waitForTaskScreen(page, '디자인 고르기')
 
       const assets = await listAssetIds(lib)
       expect(assets).toHaveLength(1)
@@ -240,7 +287,7 @@ test('몸 그림 후보를 읽고 폭을 고친 몸 틀로 캐릭터의 모형 �
       expect((await openBodyPlan(lib, planId)).version).toBe(1)
       await button('그만두기').click()
       await page.locator('.lib-main').getByRole('button', { name: editedName, exact: true }).click()
-      await page.locator('.strip-box[title="모형"]').click()
+      await toStageScreen(page, '모형')
       await button('모형 맞추기').click()
       await expect(page.getByRole('heading', { name: '모형 맞추기' })).toBeVisible()
       await expect(page.locator('.mq-parts')).toContainText('몸통')
