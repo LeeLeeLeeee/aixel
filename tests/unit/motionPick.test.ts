@@ -15,6 +15,7 @@ import { versionRef } from '../../src/core/stages/state'
 import { drawPoseFit, guideImage } from '../../src/core/methods/pixel/mannequin'
 import { blankImage, decodePng, pixelAt, setPixel } from '../../src/core/png'
 import { wheelRadius } from '../../src/shared/bodyMotion'
+import { bodyDefaultsFor } from '../../src/shared/bodyMotionDefaults'
 import { defaultMotions, type MotionDoc } from '../../src/shared/mannequinMotion'
 import { posedModel, projectJoints } from '../../src/shared/mannequinModel'
 import { basisOf, defaultValues, templateById, templateMotion } from '../../src/shared/motionTemplates'
@@ -215,6 +216,37 @@ describe.skipIf(!pythonPath)('W75 몸에 맞는 기본 동작', () => {
     expect(changed.defaults).toEqual([roll])
     expect(changed.options).toMatchObject([{ id, name: roll.doc.name, version: 2, totalMs: 720 }])
   }, 600_000)
+
+  it('옛 기어가기가 확정되어 있어도 번호가 붙은 새 기본 기어가기 카드는 숨긴다', async () => {
+    const { lib } = await copyMotionNames()
+    const seal = await startBodyPlan(lib, { example: 'seal' }, '')
+    const { hash } = await openBodyPlan(lib, seal)
+    await actBodyPlan(lib, seal, { type: 'confirm', hash })
+    const ref = { template: seal, templateVersion: 1 }
+    const { asset } = await createCharacter(lib.root, {
+      name: '시험 물개', request: '옆에서 보는 물개', gameId: null,
+      bodyPlan: { id: ref.template, version: ref.templateVersion }, mannequin: true
+    })
+    const box = blankImage(64, 64)
+    for (let y = 20; y < 52; y++) for (let x = 8; x < 56; x++) setPixel(box, x, y, '#c0602e')
+    const fit = drawPoseFit(ref, { azimuth: 270, elevation: 0 }, box)
+    await seedTouch(asset, guideImage(fit, fit.rest, 64, 64, { joints: false }))
+    await confirmTestFit(asset, fit)
+    const target = { root: lib.root, assetId: asset.meta.assetId }
+    for (const stageId of ['05-joints', PARTS]) {
+      await runTestRigStage({ ...target, stageId }, pythonPath, stageId)
+      await confirmTestStage({ ...target, stageId })
+    }
+    const current = await openAsset(lib, asset.meta.assetId)
+    const crawl = (await pickInfo(current))!.defaults!.find(({ doc }) => doc.name === '기어가기')!
+    const old = bodyDefaultsFor(ref, { legacyCrawl: true }).find(({ id }) => id === crawl.id)!
+    const legacy = await addLibraryMotion(lib, old.id, old.doc, true)
+    const fresh = await addLibraryMotion(lib, crawl.id, crawl.doc, true)
+    expect((await openLibraryDoc(lib, 'motion', fresh.id)).document.name).toBe('기어가기 2')
+    const info = (await pickInfo(current))!
+    expect(info.defaults).toContainEqual(crawl)
+    expect(info.options.map(({ id }) => id)).toEqual([legacy.id])
+  })
 
   it('라이브러리에서 2판을 확정한 뒤에도 원래 기본 동작과 같은 1판을 쓴다', async () => {
     const { lib, ids: assetId } = await copyVehicle()

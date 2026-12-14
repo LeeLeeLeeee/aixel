@@ -10,7 +10,7 @@ import type { Direction } from '../shared/rig'
 import type { RunWorker } from '../shared/runs'
 import type { StageTarget } from '../shared/stages'
 import { buildPastMotionReview, pickMotion, resumePickMotion, stopPickMotion, withRuns } from './motionPick'
-import { rebuildableOldMotions, rebuildOldMotions, rebuildState } from './motionRebuild'
+import { rebuildableOldMotions, rebuildOldMotions, rebuildState, stopRebuild } from './motionRebuild'
 import { getSettings } from './stages'
 
 const python = async () => ({ resourceRoot: app.getAppPath(), pythonPath: (await getSettings()).pythonPath })
@@ -29,6 +29,7 @@ export function registerMotionsIpc(): void {
   })
   ipcMain.handle(MOTIONS_IPC.rebuildOld, async (_event, target: Omit<StageTarget, 'stageId'>, worker: RunWorker) =>
     rebuildOldMotions(target, worker, await python()))
+  ipcMain.handle(MOTIONS_IPC.stopRebuild, (_event, target: Omit<StageTarget, 'stageId'>) => stopRebuild(target))
   ipcMain.handle(MOTIONS_IPC.chooseHand, (_event, target: StageTarget, keep: string[]) => chooseHandConflicts(target, keep))
   ipcMain.handle(MOTIONS_IPC.pick, async (_event, target: Omit<StageTarget, 'stageId'>, request: PickRequest, worker: RunWorker) =>
     pickMotion(target, request, worker, await python()))

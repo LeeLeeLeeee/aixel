@@ -228,7 +228,7 @@ export interface MotionRebuildState {
   going: boolean
   at: string | null
   stop: string | null
-  progress?: { startedAt: string; phase: string; stageId?: string; name?: string }
+  progress?: { startedAt: string; phase: string; stageId?: string; name?: string; stopping?: boolean }
 }
 
 export interface MotionList {
@@ -511,7 +511,7 @@ export const MOTIONS_IPC = {
   buildPastReviewProgress: 'motions:build-past-review-progress',
   attachShort: 'motions:attach-short',
   pick: 'motions:pick', resumePick: 'motions:resume-pick', tryCut: 'motions:try-cut', keyEdit: 'motions:key-edit',
-  heldArm: 'motions:held-arm', chooseHand: 'motions:choose-hand', rebuildOld: 'motions:rebuild-old',
+  heldArm: 'motions:held-arm', chooseHand: 'motions:choose-hand', rebuildOld: 'motions:rebuild-old', stopRebuild: 'motions:stop-rebuild',
   switchPicture: 'motions:switch-picture', stopPick: 'motions:stop-pick'
 } as const
 
@@ -552,6 +552,7 @@ export interface AixelMotionsApi {
    * one after another in the main process; review and confirm stay with the person. Returns at once.
    */
   rebuildOld(target: AssetTarget, worker: RunWorker): Promise<void>
+  stopRebuild(target: AssetTarget): Promise<void>
   /** W71 「새로 그리기로 바꾸기」: a motion made by turning parts becomes a drawn one (one edit; undo takes it back).
    * Optional until 묶음 C wires the main and preload side. */
   switchPicture(target: StageTarget, seenDraftHash: string | null): Promise<MotionView>

@@ -2,6 +2,7 @@ import { readdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { assetBodyTemplate, bodySlides, motionBodyNames, motionPartText } from '../../shared/bodyWords'
 import type { MannequinTemplate } from '../../shared/mannequin'
+import { partLabel, type PartNames } from '../../shared/partNames'
 import { assetBodyPlan } from '../../shared/bodyPlan'
 import { checkIsOff, checkKeyOf } from '../../shared/checkSettings'
 import { isMotionStage, isPictureRigIssue, MOTION_REVIEW_CHECK, reviewNoWords, type ModelSource, type MotionKind, type MotionList, type MotionMeasurement, type MotionPicture, type MotionPlan, type MotionRequest, type MotionView, type PoseOverride, type PoseReview, type RigMotionIssue } from '../../shared/motions'
@@ -18,7 +19,8 @@ import { parsePixelDocument, type PixelDocument } from '../methods/pixel/documen
 import { UNMAPPED_BONES_GUIDE } from '../methods/pixel/modelPose'
 import { BODY_KINDS, currentCutCleanup, renderFrame } from '../methods/pixel/render'
 import { findRigLayer } from '../methods/pixel/rigChanges'
-import { encodePng } from '../png'
+import { partOwners } from '../methods/pixel/rigOverlay'
+import { decodePng, encodePng, type Rgba } from '../png'
 import { documentHash, StageStore, type DraftFile, type InputRef } from '../stage'
 import { exportStageOf } from './kinds'
 import { withStageLock } from '../stageLock'
@@ -487,6 +489,41 @@ function rigCheckPath(stage: StageStore<PixelDocument>, document: PixelDocument,
   return join(stage.dir, 'rig-checks', `${reviewKey(documentHash(body), source)}${mode}.json`)
 }
 
+const savedEndNotice = /^(?:\d+, )*\d+번: ((?:부위 끝|끝\(주먹·손·발\))이 덜 보이거나.+?) — (.+)$/
+
+async function hiddenSetupNames(asset: AssetHandle, source: InputRef, names: PartNames): Promise<Set<string>> {
+  const { document } = await readPinned(asset, source)
+  const layer = findRigLayer(document)
+  const frameId = document.frames[0]?.id
+  if (!layer || !frameId) return new Set()
+  const images = new Map<string, Rgba>()
+  for (const { shapeId } of layer.frames[frameId] ?? []) {
+    const shape = layer.shapes.find(({ id }) => id === shapeId)
+    if (shape && !images.has(shape.image.hash)) images.set(shape.image.hash, decodePng(await asset.blobs.get(shape.image)))
+  }
+  const shown = new Set(partOwners(layer, frameId, images, document.width, document.height))
+  const labels = layer.parts.map(({ id }) => motionPartText(partLabel(id, names), names))
+  const visible = new Set(labels.filter((_, index) => shown.has(index)))
+  return new Set(labels.filter((label) => !visible.has(label)))
+}
+
+function visibleSavedEnd(issue: RigMotionIssue, document: PixelDocument, names: PartNames, hidden: Set<string>): RigMotionIssue[] {
+  if ((issue.rule && issue.rule !== 'end') || isPictureRigIssue(issue)) return [issue]
+  const match = savedEndNotice.exec(issue.text)
+  if (!match) return [issue]
+  const [, title, details] = match
+  const parts = details.split(' / ').map((detail) => /^(.+?) (\d+번 \d+%·\d+%(?:, \d+번 \d+%·\d+%)*)$/.exec(detail))
+  if (!parts.every((part) => part !== null)) return [issue]
+  const visible = parts.filter((part) => !hidden.has(motionPartText(part[1], names)))
+  if (visible.length === parts.length) return [issue]
+  if (!visible.length) return []
+  const cuts = [...new Set(visible.flatMap((part) => [...part[2].matchAll(/(\d+)번/g)].map((cut) => Number(cut[1]))))]
+    .sort((a, b) => a - b)
+  const { frameId: _old, ...entry } = issue
+  const frameId = document.frames[cuts[0] - 1]?.id
+  return [{ ...entry, ...(frameId && { frameId }), text: `${cuts.join(', ')}번: ${title} — ${visible.map(([detail]) => detail).join(' / ')}` }]
+}
+
 export async function readRigMotionChecks(stage: StageStore<PixelDocument>, document: PixelDocument, source: InputRef, off?: readonly string[], onCheckSkipped?: (key: string) => void): Promise<RigMotionIssue[] | undefined> {
   const outline = outlineRule(stage.asset.meta) !== null
   let file = rigCheckPath(stage, document, source, outline)
@@ -513,7 +550,7 @@ export async function readRigMotionChecks(stage: StageStore<PixelDocument>, docu
   }
   const issues: RigMotionIssue[] = failures.map((issue) => typeof issue === 'string' ? { text: issue } : issue)
   // Older outline results had just a cell or the Python report's text, before checks carried a rule.
-  const visible = issues.filter((issue) => {
+  let visible = issues.filter((issue) => {
     const { rule, cell, text, notice } = issue
     if (!outline && (rule ? rule === 'outline' : cell || /^\d+번: 외곽선 기준 /.test(text))) return false
     const origin = issue.check ?? (isPictureRigIssue(issue) ? 'drawn' : 'plan')
@@ -523,6 +560,11 @@ export async function readRigMotionChecks(stage: StageStore<PixelDocument>, docu
     const id = `${origin}.${rule ?? (cell ? 'outline' : '')}`
     return !isOff({ id, level: notice ? 'notice' : 'block' })
   })
+  if (names && visible.some(({ rule, text }) => (!rule || rule === 'end') && savedEndNotice.test(text))) {
+    // If the original setup cannot be read, the saved notice is the only record available.
+    const hidden = await hiddenSetupNames(stage.asset, source, names).catch(() => null)
+    if (hidden?.size) visible = visible.flatMap((issue) => visibleSavedEnd(issue, document, names, hidden))
+  }
   for (const entry of skipped) {
     if ((oldSlidingWeight && entry.id === 'plan.weight') || (slides && entry.id === 'plan.swap')) continue
     if ((!outline && entry.id === 'drawn.outline') || isOff(entry)) continue

@@ -214,7 +214,8 @@ const motionsApi: AixelMotionsApi = {
   keyEdit: (target, doc, defaultId) => ipcRenderer.invoke(MOTIONS_IPC.keyEdit, target, doc, defaultId),
   heldArm: (target, arm) => ipcRenderer.invoke(MOTIONS_IPC.heldArm, target, arm),
   chooseHand: (target, keep) => ipcRenderer.invoke(MOTIONS_IPC.chooseHand, target, keep),
-  rebuildOld: (target, worker) => ipcRenderer.invoke(MOTIONS_IPC.rebuildOld, target, worker)
+  rebuildOld: (target, worker) => ipcRenderer.invoke(MOTIONS_IPC.rebuildOld, target, worker),
+  stopRebuild: (target) => ipcRenderer.invoke(MOTIONS_IPC.stopRebuild, target)
 }
 
 contextBridge.exposeInMainWorld('aixelMotions', motionsApi)

@@ -594,7 +594,7 @@ test('M01 보폭과 빠르기, 여덟 컷을 바꾸어 한 컷만 짓고 원본�
 test('M01 두 방향을 한 번에 짓고 각 방향의 기준과 컷을 확인한다', () => templateMotionCase('두 방향'))
 test('W75 동작 목록 조회가 1.5초를 넘어도 완료와 경과 시간을 갱신한다', () => templateMotionCase('느린 목록'))
 
-test('W75 옛 기준 동작을 다시 지을 때 하는 일과 전체 시간이 같은 자리에 이어진다', async () => {
+test('W75 옛 기준 동작을 다시 지을 때 하는 일과 전체 시간이 이어지고 취소할 수 있다', async () => {
   registerBuiltinMethods()
   const temp = await mkdtemp(join(tmpdir(), 'aixel-e2e-rebuild-progress-'))
   try {
@@ -609,21 +609,25 @@ test('W75 옛 기준 동작을 다시 지을 때 하는 일과 전체 시간이 
       await page.setViewportSize({ width: 900, height: 900 })
       await page.getByRole('button', { name: '쿼터 두발', exact: true }).click()
       const phaseChanged = 'test:rebuild-phase'
-      await app.evaluate(({ ipcMain }, { channel, assetId, phaseChanged }) => {
+      await app.evaluate(({ ipcMain }, { channel, stopChannel, assetId, phaseChanged }) => {
         const handlers = (ipcMain as unknown as { _invokeHandlers: Map<string, (...args: unknown[]) => unknown> })._invokeHandlers
         const original = handlers.get(channel)!
         const startedAt = new Date(Date.now() - 7 * 60_000).toISOString()
         let phase = '자세 검토 중(Codex)'
+        let canceled = false
+        ipcMain.removeHandler(stopChannel)
+        ipcMain.handle(stopChannel, (_event, target) => { if (target.assetId === assetId) canceled = true })
         ipcMain.once(phaseChanged, () => { phase = '컷 그리는 중(Codex)' })
         ipcMain.removeHandler(channel)
         ipcMain.handle(channel, async (event, target) => {
           const list = await original(event, target) as MotionList
           if (target.assetId !== assetId) return list
-          return { ...list, oldBase: { names: ['기어가기'], toBuild: ['기어가기'], rebuild: {
-            going: true, at: null, stop: null, progress: { phase, startedAt, name: '기어가기' }
-          } } }
+          return { ...list, oldBase: { names: ['기어가기', '돌기'], toBuild: ['기어가기', '돌기'], rebuild: canceled
+            ? { going: false, at: new Date().toISOString(), stop: '사람이 멈춤' }
+            : { going: true, at: null, stop: null, progress: { phase, startedAt, name: '기어가기' } }
+          } }
         })
-      }, { channel: MOTIONS_IPC.list, assetId, phaseChanged })
+      }, { channel: MOTIONS_IPC.list, stopChannel: MOTIONS_IPC.stopRebuild, assetId, phaseChanged })
       await page.getByRole('button', { name: '동작', exact: true }).first().click()
       const next = page.locator('.todo-next')
       const phase = next.locator('.todo-rebuild-progress > span').first()
@@ -645,6 +649,9 @@ test('W75 옛 기준 동작을 다시 지을 때 하는 일과 전체 시간이 
       const after = await positions()
       expect(after[0][0]).toBe(place[0][0])
       expect(after.slice(1)).toEqual(place.slice(1))
+      await stop.click()
+      await expect(stop).toHaveCount(0)
+      await expect(page.getByRole('group', { name: '옛 기준 동작' })).toContainText('사람이 멈춤')
     } finally {
       await app.close()
     }

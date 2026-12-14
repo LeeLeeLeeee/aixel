@@ -68,15 +68,14 @@ export function useMotionNext({ root, assetId, runs, list, stageId, onOpen, onCh
   const nameOf = (id: string): string => list?.motions.find(({ stageId: s }) => s === id)?.name ?? '동작'
 
   if (rebuild) {
-    const active = mine.find((run) => run.target.stageId === rebuild.stageId && !isEnded(run))
     return {
       primary: false,
       node: <NextAction chip={{ text: '작업 중', tone: 'work' }}
         title={rebuild.name ? `「${rebuild.name}」 다시 짓는 중` : '옛 기준 동작 다시 짓는 중'}>
         <p className="hint todo-rebuild-progress"><WorkProgress {...rebuild} total /></p>
-        <button type="button" className="btn" disabled={!active || active.stopping}
-          onClick={() => { if (active) void window.aixelRuns.cancelRun(active.runId) }}>
-          {active?.stopping ? '멈추는 중입니다…' : '짓기 취소'}
+        <button type="button" className="btn" disabled={rebuild.stopping}
+          onClick={() => void window.aixelMotions.stopRebuild({ root, assetId })}>
+          {rebuild.stopping ? '멈추는 중입니다…' : '짓기 취소'}
         </button>
       </NextAction>
     }

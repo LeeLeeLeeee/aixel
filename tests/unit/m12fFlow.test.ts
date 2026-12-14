@@ -2,8 +2,12 @@ import { dirname, join, resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { openAsset } from '../../src/core/asset'
 import { writeJsonAtomic } from '../../src/core/fsx'
-import type { PixelDocument } from '../../src/core/methods/pixel/document'
+import { actBodyPlan, openBodyPlan, startBodyPlan } from '../../src/core/bodyPlanLibrary'
+import { parsePixelDocument, type PixelDocument, type RigPartLayer } from '../../src/core/methods/pixel/document'
+import { blankImage, encodePng, setPixel } from '../../src/core/png'
 import { documentHash, StageStore } from '../../src/core/stage'
+import { createCharacter, PARTS } from '../../src/core/stages/character'
+import { pixelDocument } from '../../src/core/stages/pictures'
 import { listCharacterTodos } from '../../src/core/stages/characterTodos'
 import { notePickStop, pickInfo, readPick, resumePick, startPick } from '../../src/core/stages/motionPick'
 import { confirmMotion, createMotion, findMotions, openMotion, poseOverridesPath, recordMotionReview, recordRigMotionChecks, settingsPath } from '../../src/core/stages/motions'
@@ -13,6 +17,58 @@ import { tempLibrary } from './helpers'
 
 const pythonPath = process.env.AIXEL_TEST_PYTHON
 const options = { resourceRoot: resolve(__dirname, '../..'), pythonPath }
+
+it('저장된 끝 보임 알림은 그 동작의 기준에서 보이던 부위와 컷만 남긴다', async () => {
+  const lib = await tempLibrary()
+  const seal = await startBodyPlan(lib, { example: 'seal' }, '')
+  const { hash } = await openBodyPlan(lib, seal)
+  await actBodyPlan(lib, seal, { type: 'confirm', hash })
+  const { asset } = await createCharacter(lib.root, {
+    name: '시험 물개', request: '옆에서 보는 물개', gameId: null,
+    bodyPlan: { id: seal, version: 1 }, mannequin: true
+  })
+  const target = { root: lib.root, assetId: asset.meta.assetId }
+  const cell = blankImage(1, 1)
+  setPixel(cell, 0, 0, '#c0602e')
+  const blob = await asset.blobs.put(encodePng(cell), 'png')
+  const base = pixelDocument(16, 16, ['#c0602e'], blob)
+  const f1 = base.frames[0].id
+  const ids = ['hflip_l', 'hflip_r', 'body_1']
+  const point = { x: 4, y: 4 }
+  const rig: RigPartLayer = {
+    id: 'rig', name: '부위', visible: true, kind: 'rig-part',
+    parts: ids.map((id) => ({ id, name: id, parent: id === 'body_1' ? null : 'body_1', anchor: point, pivot: point })),
+    shapes: ids.map((id) => ({ id, partId: id, name: '기본', image: blob })),
+    frames: { [f1]: ids.map((id, index) => ({ partId: id, shapeId: id, x: index === 1 ? 5 : 4, y: 4, z: 0, swap: {} })) },
+    skeleton: {
+      body: 'biped', groundY: 15, height: 12, ik: {}, tips: {}, rest: null,
+      bones: ids.map((id) => ({ id, parent: id === 'body_1' ? null : 'body_1', partId: id, pivot: point, radius: 1 }))
+    }
+  }
+  const setup = parsePixelDocument({ ...base, layers: [rig] })
+  const parts = new StageStore<PixelDocument>(asset, PARTS)
+  await parts.createDraft(setup, 'human')
+  await parts.commitVersion('human')
+  const { stageId } = await createMotion(target, { name: '기어가기', description: '두 컷', frameCount: 2, loop: false })
+  const { stage, settings } = (await findMotions(await openAsset(lib, target.assetId))).find((motion) => motion.stage.stageId === stageId)!
+  const exposed = rig.frames[f1].map((place) => place.partId === 'hflip_l' ? { ...place, x: 3 } : place)
+  const newer = parsePixelDocument({ ...setup, layers: [{ ...rig, frames: { [f1]: exposed } }] })
+  await parts.replaceDraft(newer, 'human', { inputs: [], startedFrom: null }, await parts.readDraft())
+  await parts.commitVersion('human')
+  const second = { ...setup.frames[0], id: 'second' }
+  const draft = parsePixelDocument({ ...newer, frames: [...setup.frames, second] })
+  await stage.createDraft(draft, 'run:old', { inputs: [settings.source], startedFrom: settings.source, runId: 'old' })
+  const title = '부위 끝이 덜 보이거나(앞 숫자: 보이는 양, 50% 미만) 윤곽이 배경에 덜 닿음(뒤 숫자, 60% 미만). 다른 부위에 붙거나 숨어 끝이 안 읽힘'
+  const issue = { rule: 'end', check: 'plan', notice: true, frameId: f1 } as const
+  await recordRigMotionChecks(stage, draft, settings.source, [
+    { ...issue, text: `1, 2번: ${title} — 왼 뒤 지느러미 1번 0%·0% / 오른 뒤 지느러미 2번 10%·20%` },
+    { ...issue, text: `1번: ${title} — hflip_l 1번 0%·0%` }
+  ])
+  const text = `2번: ${title} — 오른 뒤 지느러미 2번 10%·20%`
+  expect((await openMotion({ ...target, stageId })).rigFailures).toEqual([{ ...issue, text, frameId: second.id }])
+  expect((await listCharacterTodos(target)).rows.filter((row) => row.stageId === stageId && row.group?.label.startsWith('부위 끝')))
+    .toMatchObject([{ problem: text, cut: '2' }])
+})
 
 describe.skipIf(!pythonPath)('M12f: 나중 방향과 그림 지적을 남기는 확정', () => {
   it('할 일의 부위 끝 제목은 두 기준을 모두 쓴다', async () => {
