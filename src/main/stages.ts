@@ -4,7 +4,7 @@ import { codexCleanupJudge } from './runner/runner'
 import { confirmPoseTask, poseStages, preparePose } from '../core/stages/poseTaskWork'
 import { readCharacterTasks, restoreVersionAsDraft } from '../core/stages/characterTasks'
 import { listStagesReadOnly, openStageReadOnly, unpickCandidate } from '../core/stages/state'
-import { CHARACTER_TASK_IPC, type CharacterTaskTarget, type CharacterTasksResult, type CharacterTasksView, type RestoreTaskRequest, type ConfirmTaskRequest, type DesignPreviewRequest, type CleanupAdviceRequest, type PixelTaskAction, type PosePrepareRequest } from '../shared/characterTasks'
+import { CHARACTER_TASK_IPC, POSE_CUT_CANCELLED, type CharacterTaskTarget, type CharacterTasksResult, type CharacterTasksView, type RestoreTaskRequest, type ConfirmTaskRequest, type DesignPreviewRequest, type CleanupAdviceRequest, type PixelTaskAction, type PosePrepareRequest } from '../shared/characterTasks'
 import { rebuildTileset, TILESET_REBUILD_STAGES } from '../core/stages/rebuildTileset'
 import { resizePropCanvas } from '../core/stages/propResize'
 import type { PropCanvasSide, PropCanvasSize } from '../shared/propCanvas'
@@ -324,13 +324,35 @@ export function registerStageIpc(): void {
   const poseIdle = (target: CharacterTaskTarget) => {
     if (poseStages.some((stageId) => runs?.active({ ...target, stageId }))) throw new Error('실행 결과를 먼저 처리해 주세요.')
   }
-  ipcMain.handle(CHARACTER_TASK_IPC.preparePose, async (_event, target: CharacterTaskTarget, request: PosePrepareRequest) => {
-    let message: string | undefined
-    const result = await taskResult(target, async () => {
-      message = await preparePose(target, request, await getStageRunOptions(), () => poseIdle(target))
-      return readCharacterTasks(target)
-    })
-    return result.ok ? { ...result, message } : result
+  const poseCutKey = ({ root, assetId }: CharacterTaskTarget) => JSON.stringify([resolve(root), assetId])
+  const cutting = new Map<string, { sender: WebContents; controller: AbortController; finished: boolean }>()
+  ipcMain.handle(CHARACTER_TASK_IPC.cancelPoseCut, (event, target: CharacterTaskTarget) => {
+    const cut = cutting.get(poseCutKey(target))
+    if (!cut || cut.finished || cut.controller.signal.aborted || cut.sender !== event.sender || target.taskId !== 'pose') return false
+    cut.controller.abort(new Error(POSE_CUT_CANCELLED))
+    return true
+  })
+  ipcMain.handle(CHARACTER_TASK_IPC.preparePose, async (event, target: CharacterTaskTarget, request: PosePrepareRequest) => {
+    const key = poseCutKey(target)
+    if (cutting.has(key)) return { ok: false, error: '자르는 중입니다.' }
+    const controller = request.kind === 'calculate' && request.guideHash !== undefined && request.decision?.kind !== 'cancel'
+      ? new AbortController() : null
+    const cut = controller ? { sender: event.sender, controller, finished: false } : null
+    if (cut) cutting.set(key, cut)
+    try {
+      let message: string | undefined
+      const result = await taskResult(target, async () => {
+        const options = await getStageRunOptions()
+        message = await preparePose(target, request, controller ? { ...options, signal: controller.signal } : options, () => poseIdle(target))
+        if (cut) cut.finished = true
+        return readCharacterTasks(target)
+      })
+      if (result.ok) return { ...result, message }
+      if (controller?.signal.aborted) return { ok: false, error: messageOf(controller.signal.reason) }
+      return result
+    } finally {
+      if (controller) cutting.delete(key)
+    }
   })
   ipcMain.handle(CHARACTER_TASK_IPC.confirmTask, async (_event, target: CharacterTaskTarget, request: ConfirmTaskRequest) => {
     let message: string | undefined
