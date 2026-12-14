@@ -2,11 +2,12 @@ import { useState } from 'react'
 import type { CharacterTasksView, CharacterTaskTarget, CharacterTaskView } from '../../../shared/characterTasks'
 import { MANNEQUIN_STAGE } from '../../../shared/mannequin'
 import { RUN_TOOL_LABELS, type RunRigSnapshot, type RunView } from '../../../shared/runs'
-import type { InputVersionRef, PartEditCounts, StageView } from '../../../shared/stages'
+import type { InputVersionRef, PartEditCounts, PartGuide, StageView } from '../../../shared/stages'
 import { fitScale, useImageSize } from '../../common/images'
 import { useRunChoice } from '../../common/RunChoice'
 import { JointOverlay } from '../JointOverlay'
 import { RigChainQuestion, useRigChain } from '../RigChainCard'
+import { PartHighlight, PoseParts } from './PoseParts'
 import { AiFitCard, PoseFirst, posePrepareCall, PoseSteps, PoseViews, poseSteps, prepareModelDraft, sendAiFit, type PosePrepareRequest, type PoseRecutKind, type PoseStepsAt, type PoseUpstreamChoice, type PoseView } from './PoseFirst'
 export type { PoseRecutKind, PoseUpstreamChoice } from './PoseFirst'
 import { compareLine, TaskCompareBar, TaskPicture, useTaskDiff, type useTaskCompare } from './TaskCompare'
@@ -149,6 +150,17 @@ export function unseenEdits(counts: PartEditCounts | null): string {
 }
 
 /**
+ * The line under the picture (시안 Pose): the picture difference even with the comparison off (「다른 칸 0개」), and
+ * beside it the edits it cannot show. `before` null: no pair to compare yet.
+ */
+export function poseCompareLine(mode: ReturnType<typeof useTaskCompare>['mode'], before: string | null, after: string, diff: number | null, counts: PartEditCounts | null): string {
+  if (before === null) return unseenEdits(counts)
+  const amount = diff === null ? '그림 차이 세는 중' : `그림 차이: 다른 칸 ${diff.toLocaleString()}개`
+  const line = mode === null ? `비교: ${before} ↔ ${after} · 지금 꺼짐 · ${amount}` : compareLine(mode, before, after, diff)
+  return `${line} · ${unseenEdits(counts)}`
+}
+
+/**
  * C1 다시 자르기 전 물음 (taskPose.calculatePoseParts): `choice` — painted hidden cells would change, so keep,
  * cut afresh or cancel; `conflict` — some edits could not be moved, so the previous parts and the new cut are
  * compared. A6b hands the outcome over; the screen only words it and sends the answer back with its sourceHash.
@@ -214,13 +226,17 @@ export interface PoseConnect {
 }
 
 /** The picture with its four views on top; the layers keep one place and one size. */
-export function PoseLayers({ touch, guide, parts, rig, views, label }: {
+export function PoseLayers({ touch, guide, parts, rig, views, label, mark = null, focus = null }: {
   touch: string | null
   guide: string | null
   parts: string | null
   rig: RunRigSnapshot | null
   views: Record<PoseView, boolean>
   label: string
+  /** W74 C3: the hovered or picked part's cells, lit on the picture. */
+  mark?: PartGuide | null
+  /** Its joint, drawn big. */
+  focus?: string | null
 }): React.JSX.Element {
   const size = useImageSize(touch)
   const scale = size ? fitScale(size, BOX) : 1
@@ -231,7 +247,8 @@ export function PoseLayers({ touch, guide, parts, rig, views, label }: {
         {touch ? <img className="pose-layer" src={touch} alt="손질 그림" /> : null}
         {parts ? <img className="pose-layer pose-parts" src={parts} alt="부위마다 다른 색으로 칠한 그림" hidden={!views.parts} /> : null}
         {guide ? <img className="pose-layer" src={guide} alt="그림 위에 겹친 모형" hidden={!views.model} /> : null}
-        {rig && views.joints && size ? <JointOverlay rig={rig} moved={new Set()} side="after" scale={scale} /> : null}
+        {mark && size ? <PartHighlight guide={mark} width={size.width} height={size.height} scale={scale} /> : null}
+        {rig && views.joints && size ? <JointOverlay rig={rig} moved={new Set()} side="after" scale={scale} focus={focus} /> : null}
       </div>
       <span className="pose-label">{label}</span>
     </div>
@@ -255,7 +272,8 @@ export function PoseTask(p: {
   setMessage: (text: string | null) => void
   setFailed: (text: string | null) => void
   reload: () => void
-  onEditor: (stageId: string, method: string) => void
+  /** `note` and `hiddenPartId` as App's editor screen takes them (C3: 가려진 칸 칠하기 opens on its part). */
+  onEditor: (stageId: string, method: string, note?: string, hiddenPartId?: string | null) => void
   onClassic?: (stageId: string) => void
   head: React.ReactNode
   checks: React.ReactNode
@@ -273,6 +291,8 @@ export function PoseTask(p: {
   const [freshAsked, setFreshAsked] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [views, setViews] = useState<Record<PoseView, boolean>>({ model: true, joints: true, parts: true, hidden: false })
+  const [picked, setPicked] = useState<string | null>(null)
+  const [hovered, setHovered] = useState<string | null>(null)
   const calculate = posePrepareCall()
   const connect: PoseConnect = {
     ...(calculate && {
@@ -477,6 +497,9 @@ export function PoseTask(p: {
   }
 
   const comparing = p.compare.mode !== null && !!before.src && !!after.src
+  // The hovered part, else the picked one, is lit on the picture with its joint.
+  const lit = hovered ?? picked
+  const mark = lit ? s.parts?.partGuide?.find(({ id }) => id === lit) ?? null : null
   const sub = stale ? `확정한 판은 픽셀 손질 ${stale.used ?? '?'}판 기준이라 최신이 아닙니다` : '모형, 관절, 부위를 한 그림에서 봅니다'
 
   return (
@@ -486,10 +509,10 @@ export function PoseTask(p: {
         {comparing || conflict
           ? <div className="task-picture"><TaskPicture compare={p.compare} before={before.src} after={after.src} beforeName={before.name} afterName={after.name} diff={diff} /></div>
           : <PoseLayers touch={touchPreview} guide={s.model?.model?.guide ?? null} parts={partsPicture} rig={rig} views={views}
-            label={`자세 미리보기 · ${touchName} · ${sub}`} />}
+            label={`자세 미리보기 · ${touchName} · ${sub}`} mark={mark} focus={lit} />}
         <PoseViews views={views} why={viewWhy} offWhy="" onToggle={(v) => setViews((now) => ({ ...now, [v]: !now[v] }))} />
         <TaskCompareBar compare={p.compare} missing={before.src && after.src ? null : '부위를 합친 그림은 확정한 부위가 있을 때 손질 그림과 견줍니다.'} />
-        <p className="hint task-compare-line">{before.src && after.src ? `${compareLine(p.compare.mode, before.name, after.name, diff?.length ?? null)} · ${unseenEdits(counts)}` : unseenEdits(counts)}</p>
+        <p className="hint task-compare-line">{poseCompareLine(p.compare.mode, before.src && after.src ? before.name : null, after.name, diff?.length ?? null, counts)}</p>
         {p.checks}
         {p.records}
       </main>
@@ -507,6 +530,11 @@ export function PoseTask(p: {
           <p className="hint">모형을 바꾸면 관절부터 다시 준비합니다. 칠해 둔 가려진 칸이 걸리면 자르기 전에 멈추고 묻습니다.</p>
         </section>
         {aiOpen ? aiCard : null}
+        {s.parts && made(s.parts) ? (
+          <PoseParts root={root} assetId={assetId} method={p.method} graph={view.graph} stages={view.stages} parts={s.parts} joints={s.joints}
+            rig={rig} picked={picked} onPick={setPicked} onHover={setHovered} busy={busy} setBusy={setBusy} setMessage={setMessage}
+            reload={p.reload} onEditor={p.onEditor} onClassic={p.onClassic} />
+        ) : null}
         <PoseSteps steps={poseSteps(at, ai)} />
         {p.side}
       </aside>

@@ -80,3 +80,23 @@
   gap: 4px;
   width: 100%;
 }
+/* W74 C3: the hovered or picked part lit over the picture, and its joint. */
+.pose-part-mark {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.pose-part-mark rect {
+  fill: #f2c94c;
+  fill-opacity: 0.45;
+}
+.joint-overlay .joint-focus {
+  fill: #fb794d;
+  stroke: #14121a;
+  stroke-width: 2;
+}
+.pose-send {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
