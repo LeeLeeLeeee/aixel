@@ -75,8 +75,8 @@ describe('몸 틀의 부위 이름 (W75plans-2)', () => {
         { id: 'head', name: '머리', parent: 'body_1', anchor: { x: 0, y: 0 }, pivot: { x: 0, y: 0 } }]
     } as unknown as RigPartLayer
     const text = brokenPartsCheck(layer, 'f1', new Map<string, Rgba>(), 8, 8, bodyPartNames(fish()))!.text
-    expect(text).toContain('몸 앞 보이는 칸 0칸')
-    expect(brokenPartsCheck(layer, 'f1', new Map<string, Rgba>(), 8, 8)!.text).toContain('body 1 보이는 칸 0칸')
+    expect(text).toContain('몸 앞 보이는 픽셀 0개')
+    expect(brokenPartsCheck(layer, 'f1', new Map<string, Rgba>(), 8, 8)!.text).toContain('body 1 보이는 픽셀 0개')
   })
 })
 
@@ -133,8 +133,8 @@ describe('몸 틀에 맞는 검사와 안내 (W75plans-4)', () => {
   })
 
   it('첫 화면의 막는 검사: 디딤 부위가 없는 몸은 모형 다리 검사를 말하지 않는다', () => {
-    expect(firstBlockLine(humanoid())).toBe('확정을 막는 검사는 지금 앱과 같습니다: 꼭 있어야 하는 관절 점, 모형 다리가 그림에서 벗어나거나 가려짐, 부위를 합친 그림이 손질 그림과 다름.')
-    expect(firstBlockLine(fish())).toBe('확정을 막는 검사는 지금 앱과 같습니다: 꼭 있어야 하는 관절 점, 부위를 합친 그림이 손질 그림과 다름.')
+    expect(firstBlockLine(humanoid())).toBe('확정 검사 · 필수 관절 점 · 모형 다리가 그림에서 벗어나거나 가려짐 · 부위를 합친 그림이 손질 그림과 다름')
+    expect(firstBlockLine(fish())).toBe('확정 검사 · 필수 관절 점 · 부위를 합친 그림이 손질 그림과 다름')
     expect(firstBlockLine(stageBody(meta('vehicle')))).not.toContain('다리')
     expect(firstBlockLine(stageBody(meta('ex-seal')))).toContain('모형의 디딤 부위가 그림에서 벗어나거나 가려짐')
   })

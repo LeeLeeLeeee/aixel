@@ -4,7 +4,6 @@ import type { PosePrepareRequest, PoseRecutDecision } from '../../../shared/char
 import type { StageBody, StageTarget, StageView } from '../../../shared/stages'
 import { RunChoiceFields, saveTool, type useRunChoice } from '../../common/RunChoice'
 import { modelLegProblems } from '../stageModel'
-import { wordJosa } from '../../../shared/korean'
 
 /** The words sent with 「AI로 모형 맞추기」: the failing model checks, or the first fit's request when none fail. */
 export function aiFitReason(problems: string[]): string {
@@ -28,7 +27,7 @@ export async function prepareModelDraft(target: Omit<StageTarget, 'stageId'>): P
   const r = await window.aixelStages.preparePose({ ...target, taskId: 'pose' }, { kind: 'model' })
   if (!r.ok) return { ok: false, error: r.error }
   const stage = r.view.stages.find(({ def }) => def.id === MANNEQUIN_STAGE)
-  if (!stage?.draft) return { ok: false, error: '모형 작업본을 만들지 못했습니다. 픽셀 손질을 확정했는지 확인해 주세요.' }
+  if (!stage?.draft) return { ok: false, error: '모형 작업본 없음 · 픽셀 손질 확정 확인' }
   return { ok: true, stage }
 }
 
@@ -57,14 +56,14 @@ export async function sendAiFit(target: Omit<StageTarget, 'stageId'>, choice: Ru
     if (!again.ok) return { ok: false, error: again.error }
     hash = again.value.hash
     problems = again.value.checks.filter((c) => !c.ok && c.level === 'block' && (c.id === 'legs-hidden' || c.id === 'legs-off')).map((c) => c.text)
-    if (!problems.length) return { ok: true, message: '모형을 그리기 자세로 다시 놓았더니 다리가 그림에 맞습니다. 보내지 않았습니다. 겹쳐 보고 이어 갑니다.' }
+    if (!problems.length) return { ok: true, message: '그리기 자세에서 다리가 그림에 맞음 · AI에 보내지 않음' }
   }
   saveTool(choice.tool)
   const started = await window.aixelRuns.startRun({
     target: model, task: { kind: 'redo', redo: { kind: 'reason', reason: aiFitReason(problems) } },
     worker: { type: 'cli', choice }, seenDraftHash: hash
   })
-  return started.ok ? { ok: true, message: started.message ?? 'AI에 모형 맞추기를 보냈습니다.' } : { ok: false, error: started.error }
+  return started.ok ? { ok: true, message: started.message ?? 'AI에 모형 맞추기 보냄' } : { ok: false, error: started.error }
 }
 
 /**
@@ -84,7 +83,6 @@ export function AiFitCard({ pick, open, why, busy, onSend, onClose }: {
     return (
       <section className="card" aria-label="그릴 AI">
         <h2>그릴 AI <span className="hint">· {tool}</span></h2>
-        <p className="hint">「AI로 모형 맞추기」를 누르면 보낼 내용과 AI를 먼저 보여 줍니다. 앱이 저절로 보내지 않습니다.</p>
       </section>
     )
   }
@@ -92,13 +90,14 @@ export function AiFitCard({ pick, open, why, busy, onSend, onClose }: {
   return (
     <section className="card pose-send" aria-label="AI로 모형 맞추기">
       <h2>AI로 모형 맞추기 <span className="hint">· 보내기 전 확인</span></h2>
-      <p className="hint">보내는 것: 확정한 손질 그림과 모형 작업본. {tool}{wordJosa(tool, '이', '가')} 그림을 보고 모형의 크기, 바닥, 체형, 방향을 맞춘 초안을 줍니다. 그림에 따라 6분 넘게 걸릴 수 있습니다.</p>
+      <p className="hint">보낼 내용 · 확정한 손질 그림과 모형 작업본 · 6분 이상 걸릴 수 있음</p>
+      <p className="hint">결과 · 견준 뒤 받기 또는 버리기</p>
       <RunChoiceFields pick={pick} toolLabel="맞출 AI" />
       <div className="task-action-buttons">
         <button type="button" className="btn btn-primary" disabled={busy || off !== null} onClick={onSend}>보내기</button>
         <button type="button" className="btn" disabled={busy} onClick={onClose}>그만두기</button>
       </div>
-      <p className="hint" role="status">{off ?? '결과는 바로 넣지 않습니다. 작업본과 견주어 본 뒤 받거나 버립니다.'}</p>
+      {off ? <p className="hint" role="status">{off}</p> : null}
     </section>
   )
 }
@@ -113,7 +112,7 @@ export function AiFitCard({ pick, open, why, busy, onSend, onClose }: {
  */
 export function firstBlockLine(body: StageBody | null | undefined): string {
   const legs = !body || body.limbs ? '모형 다리가 그림에서 벗어나거나 가려짐' : body.plants >= 2 ? '모형의 디딤 부위가 그림에서 벗어나거나 가려짐' : null
-  return `확정을 막는 검사는 지금 앱과 같습니다: ${['꼭 있어야 하는 관절 점', legs, '부위를 합친 그림이 손질 그림과 다름'].filter(Boolean).join(', ')}.`
+  return `확정 검사 · ${['필수 관절 점', legs, '부위를 합친 그림이 손질 그림과 다름'].filter(Boolean).join(' · ')}`
 }
 
 export function PoseFirst(p: {
@@ -121,7 +120,6 @@ export function PoseFirst(p: {
   body?: StageBody | null
   touchName: string
   touchPreview: string | null
-  ai: string
   aiOpen: boolean
   busy: boolean
   /** Why neither fit can start now (a run of the task going, 손질 not confirmed …), or null. */
@@ -143,7 +141,6 @@ export function PoseFirst(p: {
       <button type="button" className="btn" disabled={p.busy || p.why !== null} onClick={p.onAsIs}>처음 모형 그대로 쓰기</button>
     </>
   )
-  const text = p.why ?? `AI로 맞추기: ${p.ai}${wordJosa(p.ai, '이', '가')} 그림을 보고 모형의 크기, 바닥, 체형, 방향을 맞춘 초안을 줍니다. 직접 맞추기: 모형 맞추기 화면에서 손으로 맞추고, 저장하면 이 화면으로 돌아옵니다. 처음 모형 그대로 쓰기: 앱이 처음 놓은 모형으로 관절과 부위를 바로 준비합니다. 어느 쪽이든 뒤에 고칠 수 있습니다.`
   return (
     <div className="task-body pose-body">
       <main className="task-main">
@@ -154,18 +151,18 @@ export function PoseFirst(p: {
         </div>
         <PoseViews views={null} onToggle={() => {}} />
         <section className="card" aria-label="검사">
-          <h2>검사 <span className="hint">· 모형을 맞춘 뒤에 검사합니다</span></h2>
+          <h2>검사 <span className="hint">· 모형 맞추기 전</span></h2>
           <p className="hint">{firstBlockLine(p.body)}</p>
         </section>
         {p.checks}
         {p.records}
       </main>
       <aside className="task-side">
-        {p.action(buttons, text)}
+        {p.action(buttons, p.why)}
         {p.aiCard}
         <section className="card" aria-label="자세 확인 확정">
           <button type="button" className="btn btn-primary pose-wide" disabled>자세 확인 확정</button>
-          <p className="hint">부위까지 준비되면 확정이 켜지고, 이 단추는 「지금 할 일」로 올라갑니다.</p>
+          <p className="hint">관절·부위 준비 필요</p>
         </section>
         {p.side}
       </aside>

@@ -328,7 +328,7 @@ test('G6 · 녹 병정 울타리 자르기를 취소하고 편집기에서 돌�
         await returnWith({ guideProblems: [], recut: { kind: 'conflict', sourceHash: 'guide-test', unkept: 0, unkeptMoves: 2, unkeptPoints: 0, unkeptFx: 0,
           previousPreview: recolor!, cutPreview: recolor! } })
         await expect(task.getByText('옮긴 경계 2픽셀을 가져올 수 없습니다', { exact: true })).toBeVisible()
-        await expect.soft(task.getByText('옮길 수 있는 손수정은 유지합니다.', { exact: true })).toBeVisible({ timeout: 1_000 })
+        await expect.soft(task.getByText('옮길 수 있는 편집 유지', { exact: true })).toBeVisible({ timeout: 1_000 })
         await expect(button(page, '겹쳐 보기 · 켬')).toBeVisible()
         await button(page, '밀어 보기 · 끔').click()
         await expect(button(page, '밀어 보기 · 켬')).toBeVisible()

@@ -96,7 +96,6 @@ describe('첫 진입', () => {
   it('처음 모형이 이미 맞으면 「처음 모형 그대로 쓰기」로 그 모형에서 계산한다(리뷰 6)', async () => {
     const html = screen([touch, unfittedModel], task({ confirmHash: null, hasDraft: false }), state({ status: 'fit' }))
     expect(html).toContain('>처음 모형 그대로 쓰기</button>')
-    expect(html).toContain('처음 모형 그대로 쓰기: 앱이 처음 놓은 모형으로 관절과 부위를 바로 준비합니다.')
     expect(stages.preparePose).not.toHaveBeenCalled()
     stages.preparePose.mockResolvedValue({ ok: true, view: {}, message: '준비함' })
     expect(await calculateWithInitialModel({ root: 'r', assetId: 'a' })).toEqual({ ok: true, view: {}, message: '준비함' })
@@ -137,9 +136,9 @@ describe('AI로 맞추기와 직접 맞추기', () => {
     expect(closed).not.toContain('보내기</button>')
     const onSend = vi.fn()
     const open = shown(h(AiFitCard, { pick, open: true, why: null, busy: false, onSend, onClose: noop }))
-    expect(open).toContain('보내는 것: 확정한 손질 그림과 모형 작업본. Codex가 그림을 보고')
+    expect(open).toContain('보낼 내용 · 확정한 손질 그림과 모형 작업본')
     expect(open).toContain('>보내기</button>')
-    expect(open).toContain('결과는 바로 넣지 않습니다')
+    expect(open).toContain('결과 · 견준 뒤 받기 또는 버리기')
     expect(shown(h(AiFitCard, { pick, open: true, why: '이 일의 실행이 끝난 뒤 할 수 있습니다.', busy: false, onSend, onClose: noop })))
       .toContain('disabled="">보내기</button>')
     expect(onSend).not.toHaveBeenCalled()
@@ -168,13 +167,13 @@ describe('AI로 맞추기와 직접 맞추기', () => {
     vi.stubGlobal('window', { aixelStages: stages, aixelRuns: { startRun }, aixelMannequin: { act } })
     const r = await sendAiFit({ root: 'r', assetId: 'a' }, { tool: 'codex', account: null, model: null, effort: null })
     expect(act).toHaveBeenCalledWith({ root: 'r', assetId: 'a', stageId: 'mannequin' }, { type: 'drawPose', hash: 'm' })
-    expect(r.ok && r.message).toContain('보내지 않았습니다')
+    expect(r.ok && r.message).toContain('AI에 보내지 않음')
     expect(startRun).not.toHaveBeenCalled()
   })
 
   it('직접 맞추기는 preparePose로 모형 작업본을 준비한다', async () => {
     stages.preparePose.mockResolvedValue({ ok: true, view: { stages: [stage('mannequin')] } })
-    expect(await prepareModelDraft({ root: 'r', assetId: 'a' })).toEqual({ ok: false, error: expect.stringContaining('모형 작업본을 만들지 못했습니다') })
+    expect(await prepareModelDraft({ root: 'r', assetId: 'a' })).toEqual({ ok: false, error: expect.stringContaining('모형 작업본 없음') })
     stages.preparePose.mockResolvedValue({ ok: false, error: '앞 단계를 먼저 확정해 주세요' })
     expect(await prepareModelDraft({ root: 'r', assetId: 'a' })).toEqual({ ok: false, error: '앞 단계를 먼저 확정해 주세요' })
     stages.preparePose.mockResolvedValue({ ok: true, view: { stages: [unfittedModel] } })
@@ -188,7 +187,7 @@ describe('맞춘 뒤', () => {
     const html = screen([touch, fittedModel, joints, parts], task(), state({}))
     expect(html).toContain('aria-pressed="true">모형 · 켬</button>')
     expect(html).toContain('aria-pressed="true">부위 색 · 켬</button>')
-    expect(html).toContain('disabled="" title="가려진 픽셀이 없습니다.">가려진 픽셀 · 끔</button>')
+    expect(html).toContain('disabled="" title="가려진 픽셀 없음">가려진 픽셀 · 끔</button>')
     expect(html).toContain('그림에 안 보이는 변경: 가려진 픽셀 5픽셀 칠함, 관절 점 2개 옮김')
     expect(html).toMatch(/<button type="button" class="btn btn-primary"[^>]*>자세 확인 확정<\/button>/)
     expect(html).toContain('>모형 다시 맞추기</button>')
@@ -212,17 +211,17 @@ describe('맞춘 뒤', () => {
     expect(poseBlocks({ touch, model, joints, parts })).toBe('모형 검사 · 그림 밖 다리 · 오른앞다리의 41%만 그림 위에 있습니다')
     expect(poseBlocks({ touch, model: fittedModel, joints, parts })).toBeNull()
     const html = screen([touch, model, joints, parts], task({ confirmHash: null, confirmWhy: '확정을 막는 검사 문제를 고쳐 주세요.' }), state({}))
-    expect(html).toContain('확정을 막는 것: 모형 검사 · 그림 밖 다리 · 오른앞다리의 41%만 그림 위에 있습니다. 모형은 「모형 다시 맞추기」나 「AI로 다시」로 고칩니다.')
+    expect(html).toContain('모형 검사 · 그림 밖 다리 · 오른앞다리의 41%만 그림 위에 있습니다 · 모형 다시 맞추기')
   })
 
   it('W75 리뷰: 옛 규칙으로 자른 부위는 주 작업 자리에 「새 규칙으로 다시 자르기」를 권하고, 손수정이 사라질 수 있다고 미리 말한다', () => {
     const plain = screen([touch, fittedModel, joints, parts], task(), state({ cutRule: { edited: false } }))
     expect(plain).toMatch(/>새 규칙으로 다시 자르기<\/button>.*>자세 확인 확정<\/button>/s)
-    expect(plain).toContain('자르기 규칙이 바뀌었습니다 · 새 규칙으로 다시 자르기를 권합니다. 누르지 않으면 지금 작업본을 그대로 씁니다.')
+    expect(plain).toContain('옛 규칙으로 자름')
     const edited = screen([touch, fittedModel, joints, parts], task(), state({ cutRule: { edited: true }, confirmReason: { checks: ['partReach'], text: '모형보다 넓게 퍼진 부위가 있습니다.' } }))
-    expect(edited).toContain('까닭을 적기 전에 먼저 다시 잘라 보세요.')
-    expect(edited).toContain('가려진 칠은 옮길지 먼저 묻습니다. 이때 「새로 자르기」를 고르면 가려진 칠을 버립니다.')
-    expect(edited).toContain('충돌로 멈춘 뒤에는 옮기지 못한 손수정도 버릴 수 있습니다.')
+    expect(edited).toContain('옛 규칙으로 자름')
+    expect(edited).toContain('옮길 수 있는 경계·관절 점 유지')
+    expect(edited).toContain('가려진 칠과 옮기지 못한 편집은 버리기 전 확인')
     expect(screen([touch, fittedModel, joints, parts], task(), state({}))).not.toContain('새 규칙으로 다시 자르기')
   })
 
@@ -231,7 +230,7 @@ describe('맞춘 뒤', () => {
     const done = task({ confirmHash: null, confirmWhy: '이미 확정한 판입니다.' })
     const html = screen([touch, fittedModel, joints, confirmedParts], done, state({ status: 'confirmed', cutRule: { edited: false } }))
     expect(html).toMatch(/>새 규칙으로 다시 자르기<\/button>.*>자세 확인 확정<\/button>/s)
-    expect(html).toContain('확정한 판은 그대로 두고 새 작업본에서 자릅니다.')
+    expect(html).toContain('확정한 판 유지 · 새 작업본에서 자름')
     expect(screen([touch, fittedModel, joints, confirmedParts], done, state({ status: 'confirmed' }))).not.toContain('새 규칙으로 다시 자르기')
   })
 
@@ -253,11 +252,11 @@ describe('맞춘 뒤', () => {
   it('부위 단계의 미리보기는 부위 색 그림이라, 손질 그림은 view.pose의 부위를 합친 그림과 견준다(리뷰 10)', () => {
     const confirmedParts = stage('06-parts', { versions: [version(1)], partEdits: { draft: null, versions: {} } } as Partial<StageView>)
     const none = screen([touch, fittedModel, joints, confirmedParts], task(), state({ status: 'confirmed', partsPreview: null }))
-    expect(none).toContain('부위를 자르면 손질 그림과 견줄 수 있습니다.')
+    expect(none).toContain('부위를 자른 뒤 비교 가능')
     expect(none).not.toContain('비교: 손질 그림 ↔ 부위를 합친 그림')
     const merged = screen([touch, fittedModel, joints, confirmedParts], task(), state({ status: 'confirmed', partsPreview: 'data:merged' }))
     expect(merged).toContain('비교: 손질 그림 ↔ 부위를 합친 그림')
-    expect(merged).not.toContain('부위를 자르면 손질 그림과 견줄 수 있습니다.')
+    expect(merged).not.toContain('부위를 자른 뒤 비교 가능')
   })
 
   it('가려진 픽셀이 있으면 「가려진 픽셀」 보기를 켤 수 있다(리뷰 11)', () => {
@@ -267,7 +266,7 @@ describe('맞춘 뒤', () => {
   })
 
   it('그림 차이가 0칸이어도 안 보이는 변경을 따로 센다', () => {
-    expect(unseenEdits(null)).toBe('그림에 안 보이는 변경: 아직 셀 부위가 없습니다.')
+    expect(unseenEdits(null)).toBe('그림에 안 보이는 변경 · 부위 준비 전')
     expect(unseenEdits({ moved: 0, hidden: 0, points: 0 })).toBe('그림에 안 보이는 변경: 없음')
     expect(unseenEdits({ moved: 3, hidden: 0, points: 1 })).toBe('그림에 안 보이는 변경: 관절 점 1개 옮김, 부위 경계 3픽셀 옮김')
   })
@@ -286,17 +285,17 @@ describe('앞 판 바뀜 세 선택', () => {
 
   it('세 선택을 「지금 할 일」에 두고 판 번호를 적는다', () => {
     const html = screen([touch, fittedModel, joints, parts], staleTask, state({ status: 'confirmed', upstream: up }))
-    expect(html).toContain('자세 확인은 픽셀 손질 1판 기준인데 지금 픽셀 손질은 2판입니다.')
+    expect(html).toContain('픽셀 손질 1판 기준 · 최신 2판')
     expect(html).toContain('>유지하며 다시 만들기</button>')
-    expect(html).toContain('>처음부터 다시…</button>')
+    expect(html).toContain('>모형부터 다시 맞추기…</button>')
     expect(html).toContain('>이전 판 그대로</button>')
-    expect(html).toContain('확정한 판은 픽셀 손질 1판 기준이라 최신이 아닙니다')
+    expect(html).toContain('자세 미리보기 · 픽셀 손질 1판 · 최신 아님')
   })
 
   it('답한 뒤에는 이전 판을 쓰는 중이라고 남긴다', () => {
     const html = screen([touch, fittedModel, joints, parts], staleTask, state({ status: 'confirmed', upstream: { ...up, asking: false } }))
     expect(html).not.toContain('>이전 판 그대로</button>')
-    expect(html).toContain('이전 판 그대로 쓰는 중입니다. 픽셀 손질 1판 기준이라 최신 아님으로 남습니다.')
+    expect(html).toContain('이전 판 · 픽셀 손질 1판 기준 · 최신 아님')
   })
 
   it('처음부터 다시는 잃을 것을 먼저 센다', () => {
@@ -308,22 +307,22 @@ describe('앞 판 바뀜 세 선택', () => {
 describe('가려진 픽셀이 걸릴 때의 물음', () => {
   it('다시 자르기 전에 유지, 새로 자르기, 취소를 묻는다', () => {
     const words = recutWords({ kind: 'choice', sourceHash: 's', hidden: 5 })
-    expect(words.title).toBe('칠해 둔 가려진 픽셀 5픽셀이 걸립니다')
+    expect(words.title).toBe('칠한 가려진 픽셀 5개')
     expect(words.buttons.map(({ kind }) => kind)).toEqual(['keep', 'fresh', 'cancel'])
-    expect(recutWords({ kind: 'choice', sourceHash: 's', hidden: null }).text).toContain('처음 자른 부위를 찾지 못해')
+    expect(recutWords({ kind: 'choice', sourceHash: 's', hidden: null }).title).toContain('처음 자른 부위를 찾지 못함')
   })
 
   it('기준을 찾지 못한 경우 잃을 수 있는 부위 편집을 보여 주고 취소를 먼저 둔다', () => {
     const words = recutWords({ kind: 'choice', sourceHash: 's', hidden: null })
     expect(words.text).toContain('부위 경계')
     expect(words.text).toContain('붙는 점과 도는 점')
-    expect(words.text).toContain('가려진 픽셀에 칠한 색')
+    expect(words.text).toContain('가려진 칠')
     expect(words.buttons.map(({ kind }) => kind)).toEqual(['cancel', 'fresh'])
   })
 
   it('옮기지 못한 편집은 종류별로 세고 유지는 묻지 않는다', () => {
     const words = recutWords({ kind: 'conflict', sourceHash: 's', unkept: 2, unkeptPoints: 1, unkeptMoves: 0, unkeptFx: 1, previousPreview: null, cutPreview: null })
-    expect(words.text).toContain('옮기지 못한 것: 가려진 픽셀 2개, 관절 점 1개, 이펙트 부위 1개(새 팔레트에 없는 색)')
+    expect(words.text).toContain('가려진 픽셀 2개, 관절 점 1개, 이펙트 부위 1개(새 팔레트에 없는 색)')
     expect(words.buttons).toEqual([
       { kind: 'cancel', label: '취소 · 직전 결과 유지' },
       { kind: 'fresh', label: '새로 자르기 · 옮기지 못한 편집 버림' }
@@ -332,7 +331,7 @@ describe('가려진 픽셀이 걸릴 때의 물음', () => {
 
   it('W75real2-02: 옮기지 못한 편집이 있으면 두 그림을 부위 색으로 견주고, 다른 픽셀이 무엇인지 말한다', () => {
     const ask = { kind: 'conflict' as const, sourceHash: 's', unkept: 0, unkeptPoints: 0, unkeptMoves: 3, unkeptFx: 0, previousPreview: 'data:old', cutPreview: 'data:new' }
-    expect(recutWords(ask).text).toContain('그림에서 지금 부위와 새로 자른 부위를 부위 색으로 견줍니다. 다른 픽셀은 「새로 자르기」를 고르면 부위가 바뀌는 픽셀입니다.')
+    expect(recutWords(ask).text).toContain('다른 픽셀 = 새로 자르면 부위가 바뀌는 곳')
     const html = screen([touch, fittedModel, joints, parts], task(), state({ recut: ask }))
     expect(html).toContain('지금 부위 색')
     expect(html).toContain('새로 자른 부위 색')
@@ -341,12 +340,12 @@ describe('가려진 픽셀이 걸릴 때의 물음', () => {
   it('가려진 칠을 버리기로 한 뒤 경계가 충돌하면 첫 선택을 다시 알려 준다', () => {
     const ask = { kind: 'conflict' as const, sourceHash: 's', unkept: 0, unkeptPoints: 0, unkeptMoves: 3, unkeptFx: 0,
       previousPreview: null, cutPreview: null, discardHidden: true as const }
-    expect(recutWords(ask).text).toContain('앞에서 버리기로 한 가려진 칠은 버리고, 나머지 손수정은 옮길 수 있는 만큼 유지합니다.')
+    expect(recutWords(ask).text).toContain('앞서 고른 가려진 칠 버리기 적용 · 옮길 수 있는 나머지 편집 유지')
   })
 
   it('물음이 있는 동안 확정 대신 답할 단추를 지금 할 일에 두고, 고른 답을 돌려준다', () => {
     const html = screen([touch, fittedModel, joints, parts], task(), state({ recut: { kind: 'choice', sourceHash: 's', hidden: 5 } }))
-    expect(html).toContain('칠해 둔 가려진 픽셀 5픽셀이 걸립니다')
+    expect(html).toContain('칠한 가려진 픽셀 5개')
     expect(html).not.toContain('>자세 확인 확정</button>')
     const onDecide = vi.fn()
     const buttons = RecutButtons({ ask: { kind: 'choice', sourceHash: 's', hidden: 5 }, busy: false, onDecide })
@@ -359,7 +358,7 @@ describe('가려진 픽셀이 걸릴 때의 물음', () => {
     const html = screen([touch, fittedModel], task({ confirmHash: null }), state({ status: 'calculate', recut: { kind: 'choice', sourceHash: 's', hidden: 2 } }))
     const action = /<section data-action="">(.*?)<\/section>/.exec(html)?.[1] ?? ''
     expect(action).toMatch(/class="btn btn-primary"[^>]*>유지하며 자르기<\/button>/)
-    expect(action).toContain('>새로 자르기</button>')
+    expect(action).toContain('>새로 자르기 · 가려진 칠 버림</button>')
     expect(action).toContain('>취소</button>')
     expect(html).not.toContain('>관절과 부위 준비</button>')
     // The card below keeps the explanation only: one set of answer buttons on the screen.
@@ -400,15 +399,15 @@ describe('A6b 계약(view.pose)으로 읽기', () => {
     expect(upstreamRequest(now.stale, 'previous')).toEqual({ kind: 'upstream', choice: 'previous', sourceHash: 'u' })
     expect(upstreamRequest(null, 'fresh')).toBeNull()
     const html = screen([touch, fittedModel, joints, parts], task(), state({ upstream: up }))
-    expect(html).toContain('자세 확인은 픽셀 손질 1판 기준인데 지금 픽셀 손질은 2판입니다.')
+    expect(html).toContain('픽셀 손질 1판 기준 · 최신 2판')
     expect(html).toContain('>이전 판 그대로</button>')
     const answered = screen([touch, fittedModel, joints, parts], task(), state({ upstream: { ...up, asking: false } }))
-    expect(answered).toContain('이전 판 그대로 쓰는 중입니다.')
+    expect(answered).toContain('이전 판 · 픽셀 손질 1판 기준 · 최신 아님')
   })
 
   it('다시 자르기 물음은 view.pose.recut에서 읽는다', () => {
     const html = screen([touch, fittedModel, joints, parts], task(), state({ recut: { kind: 'choice', sourceHash: 's', hidden: 3 } }))
-    expect(html).toContain('칠해 둔 가려진 픽셀 3픽셀이 걸립니다')
+    expect(html).toContain('칠한 가려진 픽셀 3개')
     expect(html).not.toContain('>자세 확인 확정</button>')
   })
 

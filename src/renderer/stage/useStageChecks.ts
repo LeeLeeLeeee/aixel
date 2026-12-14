@@ -166,7 +166,8 @@ export function useStageChecks({ stage, traits, firstRun, sameAsLatest, runs, ta
         cell: { x: firstOverlap.x, y: firstOverlap.y }
       }
     }
-    return { title: null, text: '', cell: null }
+    const text = traits.mannequin || traits.joints || traits.parts ? '확대할 픽셀 검사 선택' : ''
+    return { title: null, text, cell: null }
   })()
   // M20 17: 고른 곳 확대 only where something points at a cell; where it does, it keeps its place so picking moves nothing.
   const zoomable = !!chosen || !!overlaps.length || cleanup.some(({ cells }) => cells.length > 0) ||

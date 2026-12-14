@@ -125,8 +125,8 @@ async function putBackChecks(ctx: StageContext, doc: PixelDocument, saved: Saved
   else {
     const cells = changedCells(picture, await body(ctx.asset, doc))
     checks.push({
-      ...rigCheck('recompose', cells.length === 0, cells.length ? `${source}과 다른 칸을 고쳐 주세요.` : `${source}과 모든 칸이 같습니다.`, 'block'),
-      amount: `${cells.length}칸`, cells: cells.slice(0, 200), cellCount: cells.length, frameId: doc.frames[0].id
+      ...rigCheck('recompose', cells.length === 0, cells.length ? `${source}과 다른 픽셀` : `${source}과 일치`, 'block'),
+      amount: `${cells.length}픽셀`, cells: cells.slice(0, 200), cellCount: cells.length, frameId: doc.frames[0].id
     })
   }
   if (!saved.checks.some(({ id }) => id === 'crumbs')) checks.push({

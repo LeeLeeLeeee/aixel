@@ -66,19 +66,19 @@ describe('무기 뼈 (W56b)', () => {
   it('says what it found in the 무기 row, and has no row for a character without a weapon', async () => {
     const { skeleton } = await hero()
     expect(weaponCheck(facts({}), addWeaponBone(skeleton, SWORD))).toMatchObject({ id: 'weapon', label: '무기', ok: true, level: 'notice',
-      text: '오른손에 든 물건 40칸을 찾아 무기 뼈를 만들었습니다. 쥐는 곳이나 끝이 그림과 다르면 「무기 쥐는 곳」과 「무기 끝」 두 점을 끌어 옮기세요.' })
+      text: '오른손에 든 물건 40픽셀 · 무기 관절 있음' })
     expect(weaponCheck(facts({ heldArm: 'both' }), skeleton)).toMatchObject({ ok: false,
-      text: '오른손에 붙은 덩어리 40칸이 있습니다. 들고 있는 팔을 「둘 다」로 정해 두어 무기 뼈를 저절로 만들지 않았습니다. 무기로 따로 움직이려면 「무기 더하기」를 누르세요.' })
+      text: '오른손에 붙은 그림 40픽셀 · 드는 팔 둘 다 · 무기 관절 없음' })
     expect(weaponCheck(facts({ items: [] }), skeleton)).toMatchObject({ ok: false,
-      text: '요청 글에는 든 물건(나무 검)이 있지만 그림에서 찾지 못했습니다. 「무기 더하기」로 무기 뼈를 만든 뒤 두 점을 끌어 맞추세요.' })
+      text: '요청 글에는 든 물건(나무 검)이 있지만 그림에서 찾지 못했습니다 · 무기 관절 없음' })
     expect(weaponCheck(facts({ items: [], requested: null }), skeleton)).toBeNull()
   })
 
   it('keeps the 무기 row and 「무기 더하기」 when one held arm is chosen but the picture shows no item (검토 막힘 2)', async () => {
     const { skeleton } = await hero()
     expect(weaponCheck(facts({ items: [], requested: null, heldArm: 'right' }), skeleton)).toMatchObject({ id: 'weapon', ok: false,
-      text: '들고 있는 팔을 「오른팔」로 정해 두었지만 그림의 오른손에서 든 물건을 찾지 못했습니다. 「무기 더하기」로 무기 뼈를 만든 뒤 두 점을 끌어 맞추세요.' })
-    expect(weaponCheck(facts({ items: [], requested: null, heldArm: 'left' }), skeleton)).toMatchObject({ ok: false, text: expect.stringContaining('그림의 왼손에서') })
+      text: '드는 팔 오른팔 · 오른손의 물건을 찾지 못함 · 무기 관절 없음' })
+    expect(weaponCheck(facts({ items: [], requested: null, heldArm: 'left' }), skeleton)).toMatchObject({ ok: false, text: expect.stringContaining('왼손의 물건을 찾지 못함') })
     expect(weaponCheck(facts({ items: [], requested: null, heldArm: 'none' }), skeleton)).toBeNull()
   })
 
@@ -121,7 +121,7 @@ describe('무기 뼈 (W56b)', () => {
     let view = await openStage(target('05-joints'))
     expect((await skeleton()).bones.find(({ id }) => id === 'weapon')).toMatchObject({ parent: 'hand_r', pivot: SWORD.grip, radius: 0 })
     expect((await skeleton()).tips.weapon).toEqual(SWORD.tip)
-    expect(view.checks?.checks.find(({ id }) => id === 'weapon')).toMatchObject({ ok: true, amount: '40칸' })
+    expect(view.checks?.checks.find(({ id }) => id === 'weapon')).toMatchObject({ ok: true, amount: '40픽셀' })
     expect(view.checks?.checks.filter(({ ok, level }) => !ok && level === 'block')).toEqual([])
 
     // 검토 막힘 1: 「무기 쥐는 곳」을 옮긴 뒤 빼도 손 끝은 모형이 정한 원래 칸으로 돌아온다.
@@ -133,7 +133,7 @@ describe('무기 뼈 (W56b)', () => {
     const out = await setRigWeapon(target('05-joints'), { documentHash: hash(view), add: false })
     expect((await skeleton()).bones.some(({ id }) => id === 'weapon')).toBe(false)
     expect((await skeleton()).tips.hand_r).toEqual(SWORD.grip)
-    expect(out.checks?.checks.find(({ id }) => id === 'weapon')).toMatchObject({ ok: false, amount: '40칸' })
+    expect(out.checks?.checks.find(({ id }) => id === 'weapon')).toMatchObject({ ok: false, amount: '40픽셀' })
     await setRigWeapon(target('05-joints'), { documentHash: hash(out), add: true })
     expect((await skeleton()).tips.weapon).toEqual(SWORD.tip)
     view = await openStage(target('05-joints'))
@@ -144,7 +144,7 @@ describe('무기 뼈 (W56b)', () => {
 
     await run('06-parts')
     const view06 = await openStage(target('06-parts'))
-    expect(view06.checks?.checks.find(({ id }) => id === 'recompose')).toMatchObject({ ok: true, amount: '0칸' })
+    expect(view06.checks?.checks.find(({ id }) => id === 'recompose')).toMatchObject({ ok: true, amount: '0픽셀' })
     const doc06 = (await new StageStore<PixelDocument>(asset, '06-parts').readDraft()).document
     const rig = rigLayer(doc06)!
     const cells = async (partId: string): Promise<number> => {
