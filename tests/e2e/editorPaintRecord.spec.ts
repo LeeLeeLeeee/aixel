@@ -287,12 +287,18 @@ test('칸 편집이 가는 곳: 보통 레이어, 잠긴 레이어, 리그 부�
       await drag(page, at(2, 2), at(2, 3))
       await page.keyboard.press('Shift+F')
       await step('rig-arm-area-fill')
+      // The draft can be on disk before the saved rig cells reach the editor.
+      const cursor = page.locator('.ed-cursor')
+      const filledCell = `칸 (2, 3) · ${RED}`
+      await expect(cursor).toHaveText(filledCell)
       await page.keyboard.press('ArrowRight')
       await step('rig-arm-area-off-shape')
       await page.keyboard.press('ControlOrMeta+x')
       await step('rig-arm-cut')
+      await expect(cursor).not.toHaveText(filledCell)
       await page.keyboard.press('ControlOrMeta+Shift+v')
       await step('rig-arm-paste-in-place')
+      await expect(cursor).toHaveText(filledCell)
       await page.keyboard.press('Escape')
       await page.keyboard.press('ArrowDown')
       await step('rig-arm-whole-arrow')
