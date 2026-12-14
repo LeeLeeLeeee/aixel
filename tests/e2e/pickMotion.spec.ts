@@ -460,8 +460,16 @@ FAKE_PLAN='${pose}' exec node "${fake}" "$@"
         await toStageScreen(page, '부위')
         await page.getByRole('button', { name: '동작', exact: true }).first().click()
         await expect(todos.getByRole('heading', { name: '지어 둔 동작에서 고칠 것' })).toBeVisible()
-        const builtWalk = todos.getByRole('listitem').filter({ hasText: /^걷기 · / })
-        await expect(builtWalk.getByRole('button', { name: '동작 열기' })).toBeVisible()
+        const walkTab = page.getByRole('navigation', { name: '동작 목록' }).getByRole('button', { name: '걷기', exact: true })
+        await expect(walkTab).toHaveAttribute('aria-pressed', 'false')
+        const walkNotice = todos.getByRole('listitem').filter({
+          has: page.locator('summary').filter({ hasText: /^걷기 · / }),
+        }).first()
+        const walkSummary = walkNotice.locator(':scope > details > summary')
+        await expect(walkSummary).toBeVisible()
+        await walkSummary.click()
+        await walkNotice.getByRole('button', { name: '동작 열기', exact: true }).click()
+        await expect(walkTab).toHaveAttribute('aria-pressed', 'true')
       }
       expect(await templateMotions()).toBe(1)
       const asset = await openAsset(lib, assetId)
