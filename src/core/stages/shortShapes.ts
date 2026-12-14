@@ -7,6 +7,8 @@
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
+import { assetBodyTemplate, motionBodyNames } from '../../shared/bodyWords'
+import type { PartNames } from '../../shared/partNames'
 import { motionForBody, motionGround } from '../../shared/bodyMotion'
 import { fitFacing } from '../../shared/mannequin'
 import { DIRECTIONS_STAGE, partsStageDirection } from '../../shared/rig'
@@ -371,7 +373,7 @@ export async function attachShortShapes(target: StageTarget, options: PythonOpti
 const png = (image: Rgba): string => pngUrl(encodePng(image))
 
 /** What the motion screen shows per group: its cuts, guide and shape (the stored one, or the first drawing to come). */
-export function shortShapeStatus(settings: MotionSettings, group: ShortGroup, layer: RigPartLayer | null) {
+export function shortShapeStatus(settings: MotionSettings, group: ShortGroup, layer: RigPartLayer | null, names?: PartNames) {
   const id = shortShapeId(group)
   const stored = layer?.shapes.find((shape) => shape.id === id)
   // A cut may place the shape as drawn or use a turn that the build derived from it.
@@ -384,7 +386,7 @@ export function shortShapeStatus(settings: MotionSettings, group: ShortGroup, la
   const attached = !!layer && group.cutIds.every((cut) => (layer.frames[cut] ?? [])
     .some((part) => part.partId === group.part && placesIt(part.shapeId)))
   return {
-    key: group.key, label: shortScreenLabel(group), shapeId: id,
+    key: group.key, label: shortScreenLabel(group, names), shapeId: id,
     cuts: group.cutIds.map((cut) => (settings.model?.cutIds.indexOf(cut) ?? -1) + 1),
     made: !!stored, touched: !!stored?.touched, attached
   }
@@ -395,6 +397,7 @@ export async function shortView(asset: AssetHandle, settings: MotionSettings, dr
   const ctx = await shortContext(asset, settings)
   const layer = draft ? findRigLayer(draft) : null
   const setupLayer = rigOf((await readPinned(asset, settings.source)).document)
+  const names = motionBodyNames(assetBodyTemplate(asset.meta))
   return Promise.all(ctx.model.shapes!.map(async (group) => {
     const stored = layer?.shapes.find((s) => s.id === shortShapeId(group))
     const shape = stored
@@ -404,7 +407,7 @@ export async function shortView(asset: AssetHandle, settings: MotionSettings, dr
     const one = shortPictures(cells, shape, 1)
     const four = shortPictures(cells, shape, 4)
     return {
-      ...shortShapeStatus(settings, group, layer),
+      ...shortShapeStatus(settings, group, layer, names),
       guide: png(one.guide), guide4x: png(four.guide), shape4x: png(four.over)
     }
   }))

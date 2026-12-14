@@ -164,6 +164,11 @@ describe.skipIf(!pythonPath)('W71 새로 그리기 동작', () => {
     const expected = await exportRigFields(shown, ids, asset.blobs)
     const sent = await exportRigFields(drawn, ids, asset.blobs, null, true)
     expect(sent).toEqual(expected)
+    const [{ id }] = sent.partRig!.frames[0].parts
+    const named = await exportRigFields(drawn, ids, asset.blobs, null, true, { [id]: '몸 틀 부위 이름' })
+    expect(named).toEqual({ ...sent, partRig: { ...sent.partRig, frames: sent.partRig!.frames.map((frame) => ({
+      ...frame, parts: frame.parts.map((part) => part.id === id ? { ...part, name: '몸 틀 부위 이름' } : part)
+    })) } })
     expect(sent.hand?.frames).toHaveLength(ids.length)
     expect(sent.hand!.frames.every((grip) => grip && grip.at.length === 2)).toBe(true)
     expect(sent.partRig?.frames).toHaveLength(ids.length)

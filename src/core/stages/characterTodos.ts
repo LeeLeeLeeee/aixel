@@ -1,3 +1,4 @@
+import { assetBodyTemplate, motionBodyNames, motionPartText } from '../../shared/bodyWords'
 import { join } from 'node:path'
 import { RUN_TOOL_LABELS } from '../../shared/runs'
 import { isPictureRigIssue, reviewNoWords } from '../../shared/motions'
@@ -192,16 +193,18 @@ async function motionTodos(asset: AssetHandle, { stage, settings }: Awaited<Retu
 
   const { model } = settings
   if (model) {
+    const template = assetBodyTemplate(asset.meta)
+    const names = motionBodyNames(template)
     model.blocks?.forEach((problem, index) => {
       const cut = savedCut(problem)
       rows.push({ ...base, id: `${stage.stageId}:plan:${index}`, status: 'block', ...(cut && { cut: String(cut) }),
-        problem, remedy: '내 동작에서 자세를 고친 뒤 새 판 받기', focus: { kind: 'plan', cut } })
+        problem: motionPartText(problem, names), remedy: '내 동작에서 자세를 고친 뒤 새 판 받기', focus: { kind: 'plan', cut } })
     })
-    modelMotionNotes(model).forEach((problem, index) => rows.push({
+    modelMotionNotes(model, template).forEach((problem, index) => rows.push({
       ...base, id: `${stage.stageId}:note:${index}`, status: 'notice', problem,
       remedy: '동작 계획에서 알림 보기', focus: { kind: 'plan' }
     }))
-    model.cutIds.forEach((id, index) => (model.cutNotes[id] ?? []).forEach((problem, note) => rows.push({
+    model.cutIds.forEach((id, index) => (model.cutNotes[id] ?? []).map((text) => motionPartText(text, names)).forEach((problem, note) => rows.push({
       ...base, id: `${stage.stageId}:cut:${id}:${note}`, status: 'notice', cut: String(index + 1), problem,
       remedy: '컷 미리보기에서 자세 확인', group: { key: `cut-note:${problem.replace(/\d+/g, '#')}`, label: problem }, focus: { kind: 'plan', cut: index + 1 }
     })))
@@ -213,12 +216,12 @@ async function motionTodos(asset: AssetHandle, { stage, settings }: Awaited<Retu
     })
     const layer = document ? findRigLayer(document) : null
     for (const group of model.shapes ?? []) {
-      const shape = shortShapeStatus(settings, group, layer)
+      const shape = shortShapeStatus(settings, group, layer, names)
       if (shape.touched && shape.attached) continue
       const remedy = !document ? '컷을 지은 뒤 새 모양 붙이기'
         : !shape.attached ? '모양 붙여 다시 짓기'
           : 'AI가 먼저 그리기 또는 편집기에서 모양 손질'
-      rows.push({ ...base, id: `${stage.stageId}:shape:${group.key}`, status: 'decision', cut: shape.cuts.join(', '),
+      rows.push({ ...base, id: `${stage.stageId}:shape:${group.key}`, status: 'notice', cut: shape.cuts.join(', '),
         problem: `꺾여서 다시 그릴 부위 · ${shape.label}`, remedy, focus: { kind: 'shape', key: group.key },
         group: { key: `shape:${remedy}`, label: '꺾여서 다시 그릴 부위' } })
     }

@@ -99,9 +99,9 @@ test('W73b 짧은 모양과 할 일은 두 동작 방식에서 같은 자리에 
       const attach = short.getByRole('button', { name: '모양 붙여 다시 짓기' })
       const draw = short.getByRole('button', { name: 'AI가 먼저 그리기' })
       const preview = page.locator('.motion-pictures').first()
-      const todo = page.getByRole('region', { name: '할 일' })
-        .getByRole('listitem').filter({ has: page.locator('.todo-group-title', { hasText: /^꺾여서 다시 그릴 부위$/ }) })
-        .getByRole('button', { name: /컷을 지은 뒤 새 모양 붙이기/ })
+      const todos = page.getByRole('region', { name: '할 일' })
+      const group = todos.getByRole('listitem').filter({ has: page.locator('.todo-group-title', { hasText: /^꺾여서 다시 그릴 부위(?: ·|$)/ }) })
+      const todo = group.getByRole('button', { name: /컷을 지은 뒤 새 모양 붙이기/ })
       for (const [name, width] of [['옛 동작', 1440], ['새 동작', 900]] as const) {
         await page.setViewportSize({ width, height: 850 })
         await tabs.getByRole('button', { name: new RegExp(`^${name}(?: |$)`) }).click()
@@ -119,6 +119,9 @@ test('W73b 짧은 모양과 할 일은 두 동작 방식에서 같은 자리에 
         await page.keyboard.press('Escape')
         await expect(attach).toBeHidden()
         expect(await boxes()).toEqual(before)
+        await expect(todos.getByText(/^확정해도 되지만 보면 좋은 것/).first()).toBeVisible()
+        await expect(todos.getByText(/^확정 전에 꼭 고칠 것/)).toHaveCount(0)
+        await group.locator('summary').click()
         for (const _ of [1, 2]) {
           await todo.click()
           await expect(short.locator('li[data-todo]:focus')).toBeVisible()

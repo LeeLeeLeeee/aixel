@@ -48,7 +48,7 @@ export function groupIssues(issues: RigMotionIssue[], frames: { id: string }[]):
     const cut = at >= 0 ? at + 1 : fromText ? Number(fromText[1] ?? fromText[2]) : null
     const words = head.replace(/^\d+번:\s*|^컷 \d+ · /, '')
     const key = issue.rule ? `${isPictureRigIssue(issue) ? 'drawn' : 'plan'}:${issue.rule}` : `item:${index}`
-    const label = words.replace(/\s*-?\d+(?:\.\d+)?(?:곳|칸|개)(?=[\s,.)]|$)/g, '').replace(/\s*\((?:프레임당)?\s*\)/g, '').trim()
+    const label = issue.rule === 'vanish' ? words : words.replace(/\s*-?\d+(?:\.\d+)?(?:곳|칸|개)(?=[\s,.)]|$)/g, '').replace(/\s*\((?:프레임당)?\s*\)/g, '').trim()
     const group = groups.get(key) ?? { key, label: label || words, cuts: [], items: [] }
     groups.set(key, group)
     group.items.push(issue)

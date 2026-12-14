@@ -153,6 +153,10 @@
   line-height: 19px;
   color: #d4d4d4;
 }
+.ai-note-text { white-space: pre-line; }
+.ai-note-table summary { cursor: pointer; }
+.ai-note-table table { border-collapse: collapse; }
+.ai-note-table :is(th, td) { padding: 3px 6px; border: 1px solid var(--line, #404040); text-align: left; }
 .pic-area {
   flex: 1;
   min-height: 240px;

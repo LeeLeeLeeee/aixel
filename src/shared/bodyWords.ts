@@ -6,15 +6,15 @@
 import { assetBodyPlan, bodyPlan, bodyPlanFor, type BodyPlanRef } from './bodyPlan'
 import { plantParts } from './drawPose'
 import type { MannequinTemplate } from './mannequin'
-import { jointLabel, partLabel, type PartNames } from './partNames'
+import { wordJosa } from './korean'
+import { chainLabel, jointLabel, partLabel, partNamesIn, type PartNames } from './partNames'
 import type { StageBody } from './stages'
 
 export type { StageBody }
 
 /** The body a character's screens speak of, from its meta (`bodyPlan`, `partRig`); null without a plan the app reads. */
 export function stageBody(meta: { partRig?: string; bodyPlan?: { id: string; version: number } }): StageBody | null {
-  const ref = assetBodyPlan(meta)
-  const plan = ref ? bodyPlan(ref.template, ref.templateVersion) : null
+  const plan = assetBodyTemplate(meta)
   if (!plan) return null
   return {
     labels: Object.fromEntries(plan.parts.map(({ id, label }) => [id, label])),
@@ -56,4 +56,53 @@ export function limbWords(text: string, body: StageBody | null | undefined): str
 /** A joint point's name, as the 관절 편집기 says it (editorService.rigView): the plan's name of its part helps. */
 export function bodyJointLabel(kind: 'pivot' | 'end' | 'tip', name: string, part: string, body: StageBody | null | undefined): string {
   return jointLabel(kind, name, body?.labels[part])
+}
+
+export function assetBodyTemplate(meta: Parameters<typeof assetBodyPlan>[0]): MannequinTemplate | null {
+  const ref = assetBodyPlan(meta)
+  return ref ? bodyPlan(ref.template, ref.templateVersion) : null
+}
+
+export function motionBodyNames(template: MannequinTemplate | null): PartNames | undefined {
+  if (!template || template.geometry === 'humanoid-v1') return undefined
+  const parts = Object.fromEntries(template.parts.map(({ id, label }) => [id, label]))
+  const chains = Object.entries(template.chains).map(([id, [upper, lower]]) => {
+    const top = partLabel(upper, parts), bottom = partLabel(lower, parts)
+    const name = top.replace(/ 위$/, '')
+    return [id, top !== name && bottom === `${name} 아래` ? name : chainLabel(id, [top, bottom])]
+  })
+  return { ...Object.fromEntries(chains), ...parts }
+}
+
+export function bodySlides(template: MannequinTemplate | null): boolean {
+  return template !== null && plantParts(template).length === 0 && Object.values(template.contactWays ?? {}).includes('slide')
+}
+
+/** Old runs saved part ids and the spaced labels that used to be made from them. */
+export function motionPartText(text: string, names: PartNames | undefined): string {
+  if (!names) return text
+  const aliases: Record<string, string> = Object.create(null)
+  const sides: PartNames = { l: '왼', r: '오른', far: '먼', near: '가까운' }
+  const oldWords: PartNames = { tail: '꼬리', body: '몸', foot: '발', up: '위', lo: '아래' }
+  for (const [id, label] of Object.entries(names)) {
+    const words = id.split('_')
+    if (words.length < 2) continue
+    aliases[id] = label
+    aliases[words.join(' ')] = label
+    const side = words.findIndex((word) => Object.hasOwn(sides, word))
+    const prefix = side < 0 ? [] : [sides[words.splice(side, 1)[0]]]
+    const legacy = [...prefix, ...words.map((word) => oldWords[word] ?? word)].join(' ')
+    aliases[legacy] = label
+  }
+  const phrases = Object.keys(aliases).sort((a, b) => b.length - a.length)
+  if (phrases.length) {
+    const escaped = phrases.map((phrase) => phrase.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+    const particles: Record<string, [string, string]> = { 이: ['이', '가'], 가: ['이', '가'], 은: ['은', '는'], 는: ['은', '는'], 을: ['을', '를'], 를: ['을', '를'], 과: ['과', '와'], 와: ['과', '와'] }
+    const pattern = new RegExp(`(?<![a-z0-9_])(${escaped.join('|')})(?![a-z0-9_])([이가은는을를과와](?![가-힣]))?`, 'g')
+    text = text.replace(pattern, (_, phrase, particle: string | undefined) => {
+      const label = aliases[phrase]
+      return particle ? label + wordJosa(label, ...particles[particle]) : label
+    })
+  }
+  return partNamesIn(text, names)
 }

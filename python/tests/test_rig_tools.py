@@ -496,6 +496,16 @@ class RigToolsTest(unittest.TestCase):
                 run_rig(self, self.root, "plan")
                 self.assertEqual(set(self.read("out/check.json")["failRules"]) & {"contact", "weight"}, expected)
 
+    def test_sliding_body_uses_part_labels_and_keeps_its_planted_contact_check(self):
+        self.write("poses.json", {"tag": "motion", "support": ["hand"], "slide": ["torso"], "poses": [
+            {"frame": 1, "ms": 75, "move": {"hand": [1, 2]}},
+            {"frame": 2, "ms": 75, "move": {"hand": [3, 2]}},
+        ]})
+        run_rig(self, self.root, "plan", checkBody={"names": {"hand": "앞 지느러미", "torso": "몸통"}, "slides": True})
+        report = self.read("out/check.json")
+        self.assertNotIn("weight", report["failRules"])
+        self.assertTrue(any("앞 지느러미" in entry["text"] for entry in report["failures"] if entry["rule"] == "contact"))
+
 
 class RebuildShapeTest(unittest.TestCase):
     """흠 24: rebuilding one cut takes the turned drawing a kept cut already shows at that angle."""

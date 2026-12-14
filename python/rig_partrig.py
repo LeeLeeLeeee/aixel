@@ -236,6 +236,12 @@ def pose_request(args, source):
         raise ValueError("알림 규칙 목록을 확인해 주세요.")
     request = {"rig": ".", "plan": "poses.json", "original": "base.png", "keep": args.get("keep", []),
                "outline": args.get("outline", "darkest"), "skip": args.get("skip", []), "notices": notices}
+    body = args.get("checkBody")
+    if body is not None:
+        if (not isinstance(body, dict) or type(body.get("slides")) is not bool or not isinstance(body.get("names"), dict)
+                or any(not isinstance(name, str) for name in body["names"].values())):
+            raise ValueError("검사에 쓸 몸 틀 이름과 디딤 방식을 확인해 주세요.")
+        request["checkBody"] = body
     data = read_json(source / "poses.json")
     if data.get("reconstructed"):
         # Replayed partrig angles name existing drawings exactly; a near angle must not take another cut's drawing.
