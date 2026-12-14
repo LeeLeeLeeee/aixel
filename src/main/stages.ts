@@ -160,7 +160,7 @@ function observeAsset(sender: WebContents, target: AssetTarget, tileset = false)
       if (!path) return
       const stageChanged = /^stages\/[^/]+\/(draft\.json|next-input\.json|candidates\.json|\.pixel-cleanup\.json|versions\/v\d+\.json|exported\/v\d+\.json)$/.test(path)
       // meta.json too: a push read before a setting was saved (보낼 때 외곽선 after a send) must not be the last one.
-      if (stageChanged || path === 'meta.json' || path === '.design-handoff.json') schedule()
+      if (stageChanged || path === 'meta.json' || path === '.design-handoff.json' || path === '.design-sizes.json') schedule()
       if (stageChanged || path === 'meta.json' || /^stages\/[^/]+\/((?:motion|look|look-accepted)\.json|(checks|rig-checks|reviews|pose-reviews)\/[^/]+\.json)$/.test(path)) todos()
     })
     watcher.on('error', (error) => {

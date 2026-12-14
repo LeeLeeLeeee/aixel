@@ -1,10 +1,14 @@
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
-import type { CharacterTaskView } from '../../src/shared/characterTasks'
+import { POSE_TASK_CONFIRM_WHY, type CharacterTasksView, type CharacterTaskView } from '../../src/shared/characterTasks'
 import type { RunView } from '../../src/shared/runs'
 import type { StageDef, StageGraph, StageView } from '../../src/shared/stages'
-import { stageSituation, taskCheckStage, taskStopped, titleLine } from '../../src/renderer/stage/stageModel'
+import { stageSituation, taskActionFlags, taskActionKind, taskCheckStage, taskStopped, titleLine, type TaskActionInput } from '../../src/renderer/stage/stageModel'
+import { taskActionWords } from '../../src/renderer/stage/words'
+import { PoseTaskLink } from '../../src/renderer/mannequin/ModelNextActions'
 import { versionSource } from '../../src/renderer/stage/tasks/TaskPieces'
-import { designComparePair, type PreviewEntry } from '../../src/renderer/stage/tasks/DesignTask'
+import { DesignCompare, designComparePair, type PreviewEntry } from '../../src/renderer/stage/tasks/DesignTask'
 import { stoppedRetryLine } from '../../src/renderer/stage/Cards'
 
 // W74 wfix 묶음 B: 써 보기에서 찾은 캐릭터 일 화면과 옛 단계 화면의 헷갈림.
@@ -78,27 +82,122 @@ describe('23. 판 카드의 출처', () => {
 
 describe('26. 실패 카드의 다시 요청 안내', () => {
   it('AI 실행이 실패하면 다시 누를 단추를 말한다', () => {
-    expect(stoppedRetryLine(run({}))).toBe('같은 요청을 다시 보내려면 아래 「다시 요청」에서 「Codex에 다시 요청」을 누릅니다.')
-    expect(stoppedRetryLine(run({ worker: { type: 'app', job: 'script', name: '정리' } }))).toBeNull()
+    const redo = { card: '다시 요청', button: 'Codex에 다시 요청' }
+    expect(stoppedRetryLine(run({}), redo)).toBe('같은 요청을 다시 보내려면 아래 「다시 요청」에서 「Codex에 다시 요청」을 누릅니다.')
+    expect(stoppedRetryLine(run({ worker: { type: 'app', job: 'script', name: '정리' } }), redo)).toBeNull()
   })
 })
 
 describe('14. 디자인 시안과 확정 판 견주기', () => {
-  const view = (preview: string) => ({ preview }) as unknown as Extract<PreviewEntry, { state: 'done' }>['view']
+  const view = (preview: string) => ({ preview, gameSize: { width: 16, height: 16 } }) as unknown as Extract<PreviewEntry, { state: 'done' }>['view']
   const done = (preview: string): PreviewEntry => ({ state: 'done', token: 1, size: '', view: view(preview) })
   const cand = (id: string, number: number) => ({ id, number }) as NonNullable<StageView['design']>['candidates'][number]
   const design = (confirmed: { version: number; candidateId: string }[]): StageView['design'] => ({ candidates: [cand('c1', 1), cand('c2', 2)], pickedId: null, confirmed })
   const entries = { c1: done('one.png'), c2: done('two.png') }
   it('확정한 판이 없으면 견주지 않는다', () => {
-    expect(designComparePair(design([]), entries, 'c2')).toBeNull()
+    expect(designComparePair(design([]), entries, 'c2', undefined)).toBeNull()
   })
   it('다른 시안을 고르면 확정 판이 아래, 고른 시안이 위', () => {
-    expect(designComparePair(design([{ version: 1, candidateId: 'c1' }]), entries, 'c2')).toEqual({
-      before: { name: '확정 1판 · 시안 1', src: 'one.png' }, after: { name: '고른 시안 2', src: 'two.png' }, missing: null
+    expect(designComparePair(design([{ version: 1, candidateId: 'c1' }]), entries, 'c2', done('one.png'))).toEqual({
+      before: { name: '확정 1판 · 시안 1', src: 'one.png' }, after: { name: '고른 시안 2', src: 'two.png' }, missing: null, sizeNote: null
     })
   })
   it('확정한 시안을 고른 채면 확정 판만 보이고 까닭을 말한다', () => {
-    expect(designComparePair(design([{ version: 1, candidateId: 'c1' }]), entries, 'c1')).toMatchObject({ after: null, missing: '다른 시안을 고르면 확정한 시안 1과 견줍니다.' })
-    expect(designComparePair(design([{ version: 1, candidateId: 'c1' }]), { c1: done('one.png') }, 'c2')).toMatchObject({ missing: '고른 시안의 게임 크기 미리보기를 계산하는 중입니다.' })
+    expect(designComparePair(design([{ version: 1, candidateId: 'c1' }]), entries, 'c1', done('one.png'))).toMatchObject({ after: null, missing: '다른 시안을 고르면 확정한 시안 1과 견줍니다.' })
+    expect(designComparePair(design([{ version: 1, candidateId: 'c1' }]), { c1: done('one.png') }, 'c2', done('one.png'))).toMatchObject({ missing: '고른 시안의 게임 크기 미리보기를 계산하는 중입니다.' })
+  })
+})
+
+// ── 바깥 리뷰 반영 ──
+
+describe('리뷰 1. 디자인 비교의 확정 판은 확정 당시 크기로 바꾼 그림', () => {
+  const view = (preview: string, width = 16, height = 16) => ({ preview, gameSize: { width, height } }) as unknown as Extract<PreviewEntry, { state: 'done' }>['view']
+  const done = (preview: string, width?: number, height?: number): PreviewEntry => ({ state: 'done', token: 1, size: '', view: view(preview, width, height) })
+  const cand = (id: string, number: number) => ({ id, number }) as NonNullable<StageView['design']>['candidates'][number]
+  const design: StageView['design'] = { candidates: [cand('c1', 1), cand('c2', 2)], pickedId: null, confirmed: [{ version: 1, candidateId: 'c1', logicalSize: { width: 16, height: 16 } }] }
+  it('시안 목록의 자동 크기 그림이 아니라 따로 계산한 확정 당시 그림을 아래에 둔다', () => {
+    const pair = designComparePair(design, { c1: done('auto.png', 20, 24), c2: done('two.png') }, 'c2', done('kept.png'))
+    expect(pair).toEqual({ before: { name: '확정 1판 · 시안 1', src: 'kept.png' }, after: { name: '고른 시안 2', src: 'two.png' }, missing: null, sizeNote: null })
+  })
+  it('확정 당시 그림을 아직 계산 중이면 그렇게 말한다', () => {
+    expect(designComparePair(design, { c2: done('two.png') }, 'c2', undefined)).toMatchObject({ missing: '확정 판의 게임 크기 미리보기를 계산하는 중입니다.' })
+  })
+  it('두 그림의 게임 크기가 다르면 다른 칸을 세지 않는다고 말한다', () => {
+    expect(designComparePair(design, { c2: done('two.png', 20, 24) }, 'c2', done('kept.png'))?.sizeNote)
+      .toBe('확정 판은 16×16칸, 고른 시안은 20×24칸이라 다른 칸은 세지 않습니다.')
+  })
+})
+
+describe('리뷰 2. 다른 단계의 확정은 실패를 지우지 않는다', () => {
+  const pixel = task('pixel', ['02-pixel', '03-clean', '04-touch'])
+  it('손질 실행이 실패한 뒤 픽셀 원본만 확정해도 실패가 남는다', () => {
+    const failed = run({ target: { root: '/lib', assetId: 'a1', stageId: '04-touch' } })
+    const stages = [stage('02-pixel', { versions: [version(1, { committedAt: '2026-12-14T00:05:00Z' })] }), stage('03-clean'), stage('04-touch')]
+    expect(taskStopped(pixel, stages, [failed])?.runId).toBe('r1')
+  })
+  it('실패한 단계에 새 판이 확정되면 지운다', () => {
+    const failed = run({ target: { root: '/lib', assetId: 'a1', stageId: '04-touch' } })
+    const stages = [stage('02-pixel'), stage('03-clean'), stage('04-touch', { versions: [version(1, { committedAt: '2026-12-14T00:05:00Z' })] })]
+    expect(taskStopped(pixel, stages, [failed])).toBeNull()
+  })
+})
+
+describe('리뷰 3. 막힌 작업본의 검사가 예전 확정 판의 검사보다 먼저', () => {
+  const pixel = task('pixel', ['02-pixel', '03-clean', '04-touch'])
+  const versionChecks: StageView['checks'] = { ...checks!, subject: { kind: 'version', version: 1 } }
+  it('손질이 확정 판 검사만 가졌고 픽셀 작업본이 막혔으면 픽셀 검사를 본다', () => {
+    const stages = [stage('02-pixel', { state: 'review', draft: draft(), checks, blocked: 1 }), stage('03-clean'),
+      stage('04-touch', { state: 'confirmed', versions: [version(1)], checks: versionChecks })]
+    expect(taskCheckStage(pixel, stages)?.def.id).toBe('02-pixel')
+  })
+  it('할 일에서 연 검사는 그 단계의 검사', () => {
+    const stages = [stage('02-pixel', { state: 'review', draft: draft(), checks }), stage('03-clean', { state: 'review', draft: draft(), checks }),
+      stage('04-touch', { state: 'review', draft: draft(), checks })]
+    expect(taskCheckStage(pixel, stages, '03-clean')?.def.id).toBe('03-clean')
+    expect(taskCheckStage(pixel, stages, '01-design')?.def.id).toBe('04-touch')
+  })
+})
+
+describe('리뷰 5. 다시 자르기 물음이 이전 실패보다 먼저', () => {
+  const input: TaskActionInput = {
+    task: { versions: [], lockedWhy: null, hasDraft: true, confirmHash: null }, viewing: null, run: null, stopped: true, clash: false,
+    saveError: null, upstream: false, checksBlock: false
+  }
+  it('물음이 있으면 「지금 할 일」은 물음', () => {
+    expect(taskActionKind({ ...input, asking: true })).toBe('asking')
+    expect(taskActionKind(input)).toBe('stopped')
+    const words = taskActionWords('asking', { task: 'pose', latest: null, viewing: null, confirmWhy: null, lockedWhy: null, saveError: null, runWhat: null, asking: '직접 칠한 부위를 어떻게 할까요' })
+    expect(words).toMatchObject({ chip: { text: '확인 필요' }, title: '직접 칠한 부위를 어떻게 할까요' })
+  })
+  it('자세 확인에 다시 자르기 물음이 있으면 flags가 알린다', () => {
+    const recut = { kind: 'choice', sourceHash: 's' } as unknown as NonNullable<CharacterTasksView['pose']>['recut']
+    const pose = { status: 'fit', recut, upstream: null, confirmReason: null } as NonNullable<CharacterTasksView['pose']>
+    expect(taskActionFlags('pose', { pixel: null, pixelUpstream: null, pose }, []).asking).toBe(true)
+  })
+})
+
+describe('리뷰 6. 옛 모형 편집기에서 자세 확인으로 가는 단추', () => {
+  it('자세 확인에서 함께 확정하는 작업본이면 단추를 보인다', () => {
+    const html = renderToStaticMarkup(createElement(PoseTaskLink, { confirmWhy: POSE_TASK_CONFIRM_WHY, onPoseTask: () => {} }))
+    expect(html).toContain('자세 확인으로 가기')
+    expect(renderToStaticMarkup(createElement(PoseTaskLink, { confirmWhy: '검사가 확정을 막습니다.', onPoseTask: () => {} }))).toBe('')
+    expect(renderToStaticMarkup(createElement(PoseTaskLink, { confirmWhy: POSE_TASK_CONFIRM_WHY }))).toBe('')
+  })
+})
+
+describe('리뷰 7. 실패 카드는 화면에 있는 단추를 안내한다', () => {
+  it('모형 단계는 「AI에게 보내기」, 다시 요청 카드가 없으면 안내하지 않는다', () => {
+    expect(stoppedRetryLine(run({}), { card: 'AI에게 모형 맞추기 요청', button: 'AI에게 보내기' }))
+      .toBe('같은 요청을 다시 보내려면 아래 「AI에게 모형 맞추기 요청」에서 「AI에게 보내기」를 누릅니다.')
+    expect(stoppedRetryLine(run({}), null)).toBeNull()
+  })
+})
+
+describe('리뷰 8. 디자인 비교 단추는 일 화면의 공통 비교 막대', () => {
+  it('밀어 보기와 겹쳐 보기를 공통 .seg 단추로 그리고 따로 크기를 정하지 않는다', () => {
+    const pair = { before: { name: '확정 1판 · 시안 1', src: 'a.png' }, after: { name: '고른 시안 2', src: 'b.png' }, missing: null, sizeNote: null }
+    const html = renderToStaticMarkup(createElement(DesignCompare, { pair }))
+    expect(html).toMatch(/<div class="seg" role="group" aria-label="비교 방식">.*밀어 보기.*겹쳐 보기/)
+    expect(html).not.toMatch(/style="[^"]*height/)
   })
 })

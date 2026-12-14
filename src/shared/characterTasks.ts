@@ -113,6 +113,9 @@ export interface CleanupAdviceRequest {
   candidates?: string[]
 }
 
+/** W74 wfix 21: a 자세 확인 draft (모형, 관절, 부위) is confirmed by the pose task only; its stage screens say so first. */
+export const POSE_TASK_CONFIRM_WHY = '자세 확인 일에서 모형, 관절, 부위를 함께 확정합니다.'
+
 export interface DesignPreviewRequest {
   candidateId: string
   logicalSize?: PixelLogicalSize

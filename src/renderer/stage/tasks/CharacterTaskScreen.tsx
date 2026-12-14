@@ -12,7 +12,7 @@ import { TaskAction } from './TaskAction'
 import { wordRo } from '../../../shared/korean'
 import { DesignTask } from './DesignTask'
 import { PixelTask } from './PixelTask'
-import { PoseTask } from './PoseTask'
+import { PoseTask, recutWords } from './PoseTask'
 import { TaskRecords } from './TaskRecords'
 import { AssetTaskStrip, finishedMakesMotions, laterWords } from './TaskStrip'
 import '../stage.css'
@@ -124,7 +124,8 @@ function TaskView(p: TaskScreenProps & { task: CharacterTaskView; frame: React.R
   })
   const words = taskActionWords(kind, {
     task: taskId, latest: latest?.representative.version ?? null, viewing: viewed, confirmWhy: task.confirmWhy, lockedWhy: task.lockedWhy,
-    saveError: failed, runWhat: (run ?? stopped) ? `${workerLabel((run ?? stopped)!.worker)} · 실행 ${(run ?? stopped)!.number}${stopped?.failure ? ` · ${stopped.failure.reason}` : ''}` : null
+    saveError: failed, asking: taskId === 'pose' && view.pose?.recut ? recutWords(view.pose.recut).title : null,
+    runWhat: (run ?? stopped) ? `${workerLabel((run ?? stopped)!.worker)} · 실행 ${(run ?? stopped)!.number}${stopped?.failure ? ` · ${stopped.failure.reason}` : ''}` : null
   })
   const restore = async (version: number): Promise<void> => {
     setBusy(true)
@@ -160,7 +161,8 @@ function TaskView(p: TaskScreenProps & { task: CharacterTaskView; frame: React.R
       : { name: '작업본', src: representative.draft.preview }
   const before = !recordPicture && !viewingOld && representative?.draft && latest ? { name: `${TASK_NAMES[taskId]} ${latest.representative.version}판`, src: latest.representative.preview } : null
   const diff = useTaskDiff(before?.src ?? null, after.src)
-  const checkStage = taskCheckStage(task, view.stages) ?? view.stages[0]
+  // 리뷰 3: a 할 일 opened on a stage's checks shows that stage's checks.
+  const checkStage = taskCheckStage(task, view.stages, p.todoFocus?.kind === 'check' ? p.stageId : undefined) ?? view.stages[0]
   const checks = useTaskChecks({
     root, stage: checkStage, graph: view.graph, runs, setMessage, onSettingsSaved: p.reload,
     // W74 wfix 12: a task of several stages says whose checks these are.
@@ -206,7 +208,7 @@ function TaskView(p: TaskScreenProps & { task: CharacterTaskView; frame: React.R
     ? '기준 그림이 끝났습니다. 정지 그림만 쓸 거면 바로 보냅니다. 움직임이 필요하면 동작을 만든 뒤 함께 보냅니다.'
     : '기준 그림이 끝났습니다. 게임에 보낼 수 있습니다. 고칠 곳이 있으면 다시 고쳐 확정합니다.'
   const action = (bodyButtons: React.ReactNode, bodyText: string | null = null): React.JSX.Element => (
-    <TaskAction chip={words.chip} title={words.title} text={finished ? finishedText : kind === 'confirm' || kind === 'todo' || kind === 'upstream' ? bodyText ?? words.text : words.text}>
+    <TaskAction chip={words.chip} title={words.title} text={finished ? finishedText : kind === 'confirm' || kind === 'todo' || kind === 'upstream' || kind === 'asking' ? bodyText ?? words.text : words.text}>
       {/* 리뷰 2: a record's picture replaces the task body until this button (or another version) ends it. */}
       {recordPicture ? <button type="button" className="btn" onClick={() => setRecordPicture(null)}>그림 보기 끝내기</button> : null}
       {kind === 'old-version' ? buttons : (

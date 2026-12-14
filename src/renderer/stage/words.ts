@@ -530,6 +530,8 @@ export function taskActionWords(kind: TaskActionKind, c: {
   lockedWhy: string | null
   saveError: string | null
   runWhat: string | null
+  /** 리뷰 5: the question the task body asks (`asking`). */
+  asking?: string | null
 }): { chip: Chip; title: string; text: string | null } {
   const name = TASK_NAMES[c.task]
   switch (kind) {
@@ -544,6 +546,7 @@ export function taskActionWords(kind: TaskActionKind, c: {
       text: '정하기 전에는 확정할 수 없습니다. 겹친 칸마다 고르거나, 한 번에 받아들이거나 버립니다.'
     }
     case 'result': return { chip: { text: '확인 필요', tone: 'mine' }, title: '결과가 왔습니다', text: '그림에서 견주어 보고 받거나 버립니다.' }
+    case 'asking': return { chip: { text: '확인 필요', tone: 'mine' }, title: c.asking ?? '먼저 골라 주세요', text: null }
     case 'stopped': return { chip: chip('blocked'), title: '실행이 끝나지 못했습니다', text: c.runWhat }
     case 'save-failed': return {
       chip: chip('blocked'), title: '확정하지 못했습니다',

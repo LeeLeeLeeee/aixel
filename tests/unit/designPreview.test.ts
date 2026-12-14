@@ -65,6 +65,17 @@ describe('고른 시안 픽셀 변환', () => {
     expect(rerun.document.palette).toHaveLength(result.paletteSize)
   })
 
+  it('리뷰 1: 확정한 판은 확정할 때 쓴 그림 칸 크기를 기억한다', async () => {
+    const { target, design, candidate, task } = await fixture()
+    await pickCandidate(design, candidate.id)
+    const logicalSize = { width: 32, height: 40 }
+    const result = await previewDesign(design, { candidateId: candidate.id, logicalSize }, options)
+    const confirmHash = (await readCharacterTasks(target)).tasks[0].confirmHash!
+    await confirmDesignTask(task, { previewKey: result.previewKey, confirmHash }, options, () => {})
+    const view = await readCharacterTasks(target)
+    expect(view.stages[0].design?.confirmed).toEqual([{ version: 1, candidateId: candidate.id, logicalSize }])
+  })
+
   it('선택 취소나 변환 설정 변경 뒤에 이전 결과를 거부하고 인계를 재개한다', async () => {
     const { asset, target, design, candidate, task } = await fixture()
     await pickCandidate(design, candidate.id)

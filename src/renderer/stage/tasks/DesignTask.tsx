@@ -38,29 +38,38 @@ export function designConfirmWhy(picked: string | null, entry: PreviewEntry | un
 type ComparePicture = { name: string; src: string | null }
 
 /**
- * W74 wfix 14 (W2-06): the confirmed 디자인 판 against the 시안 picked now, both at game size (the same conversion
- * 픽셀 손질 starts from, so the cells line up). The confirmed one is below, the picked one on top. Null with nothing
- * confirmed; `after` null and `missing` saying why while there is no pair yet.
+ * W74 wfix 14 (W2-06): the confirmed 디자인 판 against the 시안 picked now, both at game size. 리뷰 1: the confirmed one
+ * is `baseline`, worked out at the 그림 칸 크기 it was confirmed with (what 픽셀 손질 got), not the 시안 list's own.
+ * The confirmed one is below, the picked one on top. Null with nothing confirmed; `after` null and `missing` saying
+ * why while there is no pair yet; `sizeNote` when the two game sizes differ (no cell count then).
  */
-export function designComparePair(design: StageView['design'], entries: Record<string, PreviewEntry>, picked: string | null):
-  { before: ComparePicture; after: ComparePicture | null; missing: string | null } | null {
+export function designComparePair(design: StageView['design'], entries: Record<string, PreviewEntry>, picked: string | null, baseline: PreviewEntry | undefined):
+  { before: ComparePicture; after: ComparePicture | null; missing: string | null; sizeNote: string | null } | null {
   const confirmed = design?.confirmed.at(-1)
   if (!design || !confirmed) return null
-  const shownAt = (id: string): string | null => {
-    const entry = entries[id]
-    return entry?.state === 'done' ? entry.view.preview : null
-  }
   const number = (id: string): number => design.candidates.find((c) => c.id === id)?.number ?? 0
   const kept = number(confirmed.candidateId)
-  const before = { name: `확정 ${confirmed.version}판 · 시안 ${kept}`, src: shownAt(confirmed.candidateId) }
-  if (!picked || picked === confirmed.candidateId) return { before, after: null, missing: `다른 시안을 고르면 확정한 시안 ${kept}${josa(kept, '과', '와')} 견줍니다.` }
-  const after = { name: `고른 시안 ${number(picked)}`, src: shownAt(picked) }
-  if (!before.src || !after.src) return { before, after, missing: '고른 시안의 게임 크기 미리보기를 계산하는 중입니다.' }
-  return { before, after, missing: null }
+  const keptView = baseline?.state === 'done' ? baseline.view : null
+  const before = { name: `확정 ${confirmed.version}판 · 시안 ${kept}`, src: keptView?.preview ?? null }
+  if (!picked || picked === confirmed.candidateId) {
+    return { before, after: null, missing: `다른 시안을 고르면 확정한 시안 ${kept}${josa(kept, '과', '와')} 견줍니다.`, sizeNote: null }
+  }
+  const entry = entries[picked]
+  const pickedView = entry?.state === 'done' ? entry.view : null
+  const after = { name: `고른 시안 ${number(picked)}`, src: pickedView?.preview ?? null }
+  if (!keptView) {
+    const missing = baseline?.state === 'failed' ? `확정 판의 게임 크기 미리보기를 만들지 못했습니다 · ${baseline.error}` : '확정 판의 게임 크기 미리보기를 계산하는 중입니다.'
+    return { before, after, missing, sizeNote: null }
+  }
+  if (!pickedView) return { before, after, missing: '고른 시안의 게임 크기 미리보기를 계산하는 중입니다.', sizeNote: null }
+  const [a, b] = [keptView.gameSize, pickedView.gameSize]
+  const sizeNote = a.width === b.width && a.height === b.height ? null
+    : `확정 판은 ${a.width}×${a.height}칸, 고른 시안은 ${b.width}×${b.height}칸이라 다른 칸은 세지 않습니다.`
+  return { before, after, missing: null, sizeNote }
 }
 
 /** The comparison card under the 시안: always the same place and height once a version is confirmed. */
-function DesignCompare({ pair }: { pair: NonNullable<ReturnType<typeof designComparePair>> }): React.JSX.Element {
+export function DesignCompare({ pair }: { pair: NonNullable<ReturnType<typeof designComparePair>> }): React.JSX.Element {
   const compare = useTaskCompare('wipe')
   const ready = pair.missing === null && pair.after !== null
   const diff = useTaskDiff(ready ? pair.before.src : null, ready ? pair.after?.src ?? null : null)
@@ -72,7 +81,7 @@ function DesignCompare({ pair }: { pair: NonNullable<ReturnType<typeof designCom
         <TaskPicture compare={compare} before={ready ? pair.before.src : null} after={shown.src} beforeName={pair.before.name} afterName={shown.name} diff={diff} />
       </div>
       <TaskCompareBar compare={compare} missing={pair.missing} />
-      <p className="hint task-compare-line">{pair.missing ?? compareLine(compare.mode, pair.before.name, pair.after!.name, diff?.length ?? null)}</p>
+      <p className="hint task-compare-line">{pair.missing ?? `${compareLine(compare.mode, pair.before.name, pair.after!.name, diff?.length ?? null)}${pair.sizeNote ? ` ${pair.sizeNote}` : ''}`}</p>
     </section>
   )
 }
@@ -134,6 +143,22 @@ export function useDesignTask({ root, assetId, stage, task, runs, setMessage, se
     if (!picked || pickedSize === undefined || pickedSize === sizeKey) return
     ask(picked, grid.logicalSize)
   }, [sizeKey, picked, pickedSize])
+  // 리뷰 1: the confirmed 시안 at the 그림 칸 크기 it was confirmed with, apart from the list (which uses the automatic one).
+  const kept = stage.design?.confirmed.at(-1) ?? null
+  const keptKey = kept ? `${kept.version}|${kept.candidateId}|${sizeKeyOf(kept.logicalSize)}` : ''
+  const [baseline, setBaseline] = useState<PreviewEntry | undefined>(undefined)
+  useEffect(() => {
+    setBaseline(undefined)
+    if (!kept) return
+    let live = true
+    const size = sizeKeyOf(kept.logicalSize)
+    void window.aixelStages.previewDesign(target, { candidateId: kept.candidateId, ...(kept.logicalSize ? { logicalSize: kept.logicalSize } : {}) }).then(
+      (r) => live && setBaseline(r.ok ? { state: 'done', token: 0, size, view: r.view } : { state: 'failed', token: 0, size, error: r.error }),
+      (e: unknown) => live && setBaseline({ state: 'failed', token: 0, size, error: errorText(e) }))
+    return () => {
+      live = false
+    }
+  }, [keptKey])
   useEffect(() => {
     if (!working) return
     const timer = setInterval(() => setNow(Date.now()), 1000)
@@ -296,7 +321,7 @@ export function useDesignTask({ root, assetId, stage, task, runs, setMessage, se
   const text = confirmWhy ?? (pickedCandidate
     ? `카드 아래 작은 그림이 게임에서 보일 모습입니다. 확정하면 픽셀 손질이 이 결과를 그대로 이어 씁니다. 지금 고른 시안: 시안 ${pickedCandidate.number}.`
     : null)
-  const pair = designComparePair(stage.design, entries, picked)
+  const pair = designComparePair(stage.design, entries, picked, baseline)
   const compare = pair ? <DesignCompare pair={pair} /> : null
   return { grid: grid_, compare, summary, request, batch: batch.length ? <DesignBatchCard runs={batch} /> : null, buttons, text }
 }

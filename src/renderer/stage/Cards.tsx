@@ -923,13 +923,20 @@ export function DesignBatchCard({ runs }: { runs: RunView[] }): React.JSX.Elemen
   )
 }
 
-/** W74 wfix 26: what to press to send a failed AI request again (the 다시 요청 card's button). Null for the app's scripts. */
-export function stoppedRetryLine(run: RunView): string | null {
-  if (run.worker.type !== 'cli') return null
-  return `같은 요청을 다시 보내려면 아래 「다시 요청」에서 「${redoButtonText(run.worker)}」을 누릅니다.`
+/** 리뷰 7: the card under a failed run that sends the request again, and its button, as the screen names them. */
+export type RetryPlace = { card: string; button: string }
+
+/**
+ * W74 wfix 26: what to press to send a failed AI request again. 리뷰 7: only the card the screen really shows
+ * (`place`); null without one, and for the app's scripts.
+ */
+export function stoppedRetryLine(run: RunView, place: RetryPlace | null): string | null {
+  if (run.worker.type !== 'cli' || !place) return null
+  return `같은 요청을 다시 보내려면 아래 「${place.card}」에서 「${place.button}」${wordJosa(place.button, '을', '를')} 누릅니다.`
 }
 
-export function StoppedCard({ run, scope }: { run: RunView; scope: string }): React.JSX.Element {
+export function StoppedCard({ run, scope, retry = null }: { run: RunView; scope: string; retry?: RetryPlace | null }): React.JSX.Element {
+  const retryLine = stoppedRetryLine(run, retry)
   return (
     <section className="card">
       <div className="card-head">
@@ -947,7 +954,7 @@ export function StoppedCard({ run, scope }: { run: RunView; scope: string }): Re
       </p>
       <RunLoginHelp key={run.runId} run={run} />
       <p className="hint">작업본은 그대로입니다. 실패한 실행의 AI 작업본은 버리고 기록만 남겼습니다.</p>
-      {stoppedRetryLine(run) ? <p className="hint">{stoppedRetryLine(run)}</p> : null}
+      {retryLine ? <p className="hint">{retryLine}</p> : null}
     </section>
   )
 }

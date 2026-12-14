@@ -413,7 +413,8 @@ export function PoseTask(p: {
       : `자세 확인은 픽셀 손질 ${stale.used ?? '?'}판 기준인데 지금 픽셀 손질은 ${stale.now ?? '?'}판입니다. 유지하며 다시 만들기: 맞춘 모형과 옮긴 점, 칠한 칸을 새 그림에 옮깁니다. 옮기지 못한 것은 멈추고 묻습니다. 처음부터 다시: 모형부터 새로 맞춥니다. 이전 판 그대로: 지금 판을 그대로 쓰고 이 알림만 남깁니다.`
   } else if (recut) {
     buttons = <RecutButtons ask={recut} busy={busy} onDecide={(kind) => void decide(kind)} />
-    text = `${recutWords(recut).title}. 아래 설명을 보고 골라 주세요. 답하기 전에는 부위를 자르지 않고, 자세 확인을 확정할 수 없습니다.`
+    // 리뷰 5: 「지금 할 일」's headline is the question (kind 'asking'); this line says how to answer it.
+    text = '아래 설명을 보고 골라 주세요. 답하기 전에는 부위를 자르지 않고, 자세 확인을 확정할 수 없습니다.'
   } else if (at === 'joints' || at === 'parts') {
     buttons = <button type="button" className="btn btn-primary" disabled={busy || why !== null} onClick={() => void prepare()}>관절과 부위 준비</button>
     text = `모형을 맞췄습니다. 다음은 앱이 모형에서 관절 점을 채우고 부위를 자릅니다. AI를 쓰지 않습니다.${stale ? ` 이전 판 그대로 쓰는 중 · 픽셀 손질 ${stale.used ?? '?'}판 기준.` : ''}`
