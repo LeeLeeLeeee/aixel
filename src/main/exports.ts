@@ -1,9 +1,10 @@
 import { ipcMain, shell } from 'electron'
 import { openLibrary, libraryPaths } from '../core/library'
-import { assetGameState, inspectLayeredProp, sendToGame } from '../core/sendToGame'
+import { assetGameState, inspectLayeredProp, readExportPreview, sendToGame } from '../core/sendToGame'
 import { inspectEffects, sendEffect, sendEffectSet } from '../core/sendEffects'
 import { assetIncludedIn } from '../core/summary'
 import { EXPORT_IPC, sentText, type EffectSendEntry, type EffectSendOutcome, type SendResult } from '../shared/api'
+import type { ExpectedExportVersions, ExportPreviewResult } from '../shared/exportPreview'
 import { getStageRunOptions } from './stages'
 
 type AssetTarget = { root: string; assetId: string }
@@ -12,10 +13,19 @@ const messageOf = (error: unknown): string => error instanceof Error ? error.mes
 
 /** 게임에 보내기 (M3). The stage watcher sees `exported/v<N>.json` and tells the screens. */
 export function registerExportIpc(): void {
-  ipcMain.handle(EXPORT_IPC.send, async (_event, target: AssetTarget, version: number, gameId?: string | null): Promise<SendResult> => {
+  ipcMain.handle(EXPORT_IPC.send, async (_event, target: AssetTarget, version: number, gameId?: string | null, expectedVersions?: ExpectedExportVersions): Promise<SendResult> => {
     try {
-      const sent = await sendToGame(await openLibrary(target.root), target.assetId, version, { ...await getStageRunOptions(), exportGameId: gameId })
+      const sent = await sendToGame(await openLibrary(target.root), target.assetId, version, {
+        ...await getStageRunOptions(), exportGameId: gameId, expectedVersions
+      })
       return { ok: true, ...sent, message: sentText(sent) }
+    } catch (error) {
+      return { ok: false, error: messageOf(error) }
+    }
+  })
+  ipcMain.handle(EXPORT_IPC.inspectCharacterSend, async (_event, target: AssetTarget): Promise<ExportPreviewResult> => {
+    try {
+      return { ok: true, preview: await readExportPreview(await openLibrary(target.root), target.assetId) }
     } catch (error) {
       return { ok: false, error: messageOf(error) }
     }

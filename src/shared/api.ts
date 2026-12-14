@@ -1,5 +1,6 @@
 /** What the window can ask the main process for. Plain data only. */
 
+import type { ExpectedExportVersions, ExportPreviewResult } from './exportPreview'
 import type { LayeredSendPreview } from './layered/types'
 import type { MigrationHold } from './migration'
 
@@ -153,13 +154,14 @@ export const SENT_NEXT = '게임에 넣으려면 game-workbench에서 「aixel�
 export interface CharacterSendRequest {
   version: number
   gameId: string | null
-  /** The direction and motion stages the person saw, by stage ID. */
-  expectedVersions: Record<string, number>
+  /** The bundle selection and settings returned by the preview. */
+  expectedVersions: ExpectedExportVersions
 }
 
 export interface AixelExportApi {
   /** Sends the confirmed `version` the person saw; a newer one confirmed meanwhile, or one already sent, is refused. */
-  sendToGame(target: { root: string; assetId: string }, version: number, gameId?: string | null): Promise<SendResult>
+  sendToGame(target: { root: string; assetId: string }, version: number, gameId?: string | null, expectedVersions?: ExpectedExportVersions): Promise<SendResult>
+  inspectCharacterSend(target: { root: string; assetId: string }): Promise<ExportPreviewResult>
   inspectLayeredProp(target: { root: string; assetId: string }, version: number, gameId: string | null): Promise<LayeredSendPreview>
   inspectEffects(root: string, entries: EffectSendEntry[], gameId: string | null): Promise<EffectSendRow[]>
   sendEffectSet(root: string, setId: string, entries: EffectSendEntry[], gameId: string | null): Promise<EffectSendOutcome>

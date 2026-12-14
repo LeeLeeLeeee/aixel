@@ -33,6 +33,12 @@ async function picture(dir: string, name: string): Promise<string> {
 
 const row = (page: Page, name: string) => page.locator('tr.asset-row', { hasText: name })
 
+async function openClassicStage(page: Page, asset: string, stage: string): Promise<void> {
+  await row(page, asset).getByRole('button', { name: asset, exact: true }).click()
+  await page.getByText('단계 화면으로 열기', { exact: false }).click()
+  await page.getByRole('button', { name: `${stage} 단계 화면`, exact: true }).click()
+}
+
 test('M3: send to the game from 04 and the library, profile picked and changed', async () => {
   test.setTimeout(180_000)
   registerBuiltinMethods()
@@ -73,7 +79,7 @@ test('M3: send to the game from 04 and the library, profile picked and changed',
     await shot(page, '1a-library-unsent')
 
     // 04: confirm, then send. The button becomes 보냄 and the header and the version say which bundle it became.
-    await row(page, '기사').getByRole('button', { name: '기사' }).click()
+    await openClassicStage(page, '기사', '손질')
     await expect(page.locator('.stage-title h1')).toHaveText('손질')
     await expect(page.locator('.asset-line')).toContainText('내보내기: 아직 안 보냄')
     await page.getByRole('button', { name: '1판으로 확정' }).click()
@@ -90,6 +96,8 @@ test('M3: send to the game from 04 and the library, profile picked and changed',
     await shot(page, '2-1e-exported')
     const bundle = JSON.parse(await readFile(join(libraryPaths.export(lib.root, knight.assetId), 'export.json'), 'utf8')) as { exportVersion: number; name: string }
     expect(bundle).toMatchObject({ exportVersion: 1, name: '기사' })
+    const preview = await page.evaluate((target) => window.aixelExport.inspectCharacterSend(target), { root: lib.root, assetId: knight.assetId })
+    expect(preview).toMatchObject({ ok: true, preview: { baseVersion: 1, lastExport: { exportVersion: 1 } } })
 
     // 라이브러리: the row says what went out; the other confirmed asset goes out from the side card.
     await page.getByRole('button', { name: '라이브러리' }).click()
@@ -109,7 +117,7 @@ test('M3: send to the game from 04 and the library, profile picked and changed',
 
     // The asset made with the old profile says so on its own screen too.
     await page.getByRole('tab', { name: /^에셋/ }).click()
-    await row(page, '고블린').getByRole('button', { name: '고블린' }).click()
+    await openClassicStage(page, '고블린', '디자인')
     await expect(page.locator('.stage-title h1')).toHaveText('디자인')
     await expect(page.locator('.asset-line .hint-warn')).toHaveText('게임 프로필 game-1이 1판에서 2판으로 바뀜 · 이 에셋은 1판 기준')
     await shot(page, '2-0p-profile-changed')
@@ -132,7 +140,7 @@ test('M3: send to the game from 04 and the library, profile picked and changed',
     await page.getByRole('button', { name: '그만두기', exact: true }).click()
 
     // Changing only the effect lets the same confirmed picture be sent as a new bundle.
-    await row(page, '기사').getByRole('button', { name: '기사' }).click()
+    await openClassicStage(page, '기사', '손질')
     const effect = page.locator('.asset-finish')
     await effect.locator('summary').click()
     await effect.getByRole('checkbox', { name: '외곽선', exact: true }).check()
