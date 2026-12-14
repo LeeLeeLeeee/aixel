@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { isAssetRun, modelProblem, RUN_TOOL_LABELS, type RunQueueView, type RunView } from '../../shared/runs'
-import { ACCOUNT_TOOLS, PYTHON_TOOLS_NEEDED, type StagePythonStatus, type StageSettings } from '../../shared/stageSetup'
+import { ACCOUNT_TOOLS, type StagePythonStatus, type StageSettings } from '../../shared/stageSetup'
 import { AccountSelect } from './RunChoice'
 import { useStageSettings } from './StageSettings'
 import icon from '../assets/icon-64.png'
@@ -99,7 +99,7 @@ function PythonNotice(): React.JSX.Element | null {
   if (!python || python.ok) return null
   return (
     <button type="button" className="btn btn-sm top-python" title={python.error} onClick={() => setSettingsOpen(true)}>
-      <span>{PYTHON_TOOLS_NEEDED} · 설정 열기</span>
+      Python 도구 필요 · 설정 열기
     </button>
   )
 }

@@ -1,6 +1,7 @@
 import { copyFile, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { actBodyPlan, openBodyPlan, startBodyPlan } from '../../src/core/bodyPlanLibrary'
 import { guideImage, initialFit, mannequinLayer } from '../../src/core/methods/pixel/mannequin'
 import { modelFolderJson, modelJointGaps, skeletonFromModel } from '../../src/core/methods/pixel/mannequinRig'
 import { parsePixelDocument, type PixelDocument } from '../../src/core/methods/pixel/document'
@@ -77,11 +78,25 @@ describe('모형에서 05·06 (M10c)', () => {
     expect(front.bones.find((b) => b.id === 'fl_l_up')?.side).toBe('centre')
   })
 
-  it('물고기 관절의 좌우 뿌리와 끝 이름을 작업본과 확정 판의 모형에서 읽는다', async () => {
+  it.each([
+    { example: 'fish', name: '물고기', points: [
+      { kind: 'pivot', name: 'fin_l', label: '왼 가슴지느러미 뿌리' },
+      { kind: 'tip', name: 'fin_r', label: '오른 가슴지느러미 끝' }
+    ] },
+    { example: 'seal', name: '물개', points: [
+      { kind: 'end', name: 'flip_l', from: 'flip_l_lo', label: '왼 앞 지느러미 아래 끝' },
+      { kind: 'end', name: 'flip_r', from: 'flip_r_lo', label: '오른 앞 지느러미 아래 끝' }
+    ] }
+  ])('$name 관절 이름을 작업본과 확정 판의 모형에서 읽는다', async ({ example, name, points }) => {
     const lib = await tempLibrary()
-    const { asset } = await createCharacter(lib.root, { name: '물고기', request: '물고기', gameId: null, mannequin: true, bodyPlan: { id: 'fish', version: 1 } })
+    let id = example
+    if (example === 'seal') {
+      id = await startBodyPlan(lib, { example }, name)
+      await actBodyPlan(lib, id, { type: 'confirm', hash: (await openBodyPlan(lib, id)).hash })
+    }
+    const { asset } = await createCharacter(lib.root, { name, request: name, gameId: null, mannequin: true, bodyPlan: { id, version: 1 } })
     const picture = box()
-    const fit = initialFit('fish', SIDE, picture)
+    const fit = initialFit(id, SIDE, picture)
     const document = pixelDocument(64, 64, ['#c0602e'], await asset.blobs.put(encodePng(picture), 'png'))
     const touch = new StageStore<PixelDocument>(asset, TOUCH)
     const model = new StageStore<PixelDocument>(asset, MANNEQUIN_STAGE)
@@ -98,10 +113,10 @@ describe('모형에서 05·06 (M10c)', () => {
     })
     const checkNames = async () => {
       const editor = await EditorSession.open(lib.root, asset.meta.assetId, '05-joints')
-      expect((await editor.view()).rig?.joints).toEqual(expect.arrayContaining([
-        expect.objectContaining({ kind: 'pivot', name: 'fin_l', label: '왼 가슴지느러미 뿌리' }),
-        expect.objectContaining({ kind: 'tip', name: 'fin_r', label: '오른 가슴지느러미 끝' })
-      ]))
+      const joints = (await editor.view()).rig?.joints
+      for (const point of points) {
+        expect(joints?.find(({ kind, name }) => kind === point.kind && name === point.name)).toMatchObject(point)
+      }
     }
     await checkNames()
     const modelRef = versionRef(asset, await model.commitVersion('human'))

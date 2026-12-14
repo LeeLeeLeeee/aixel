@@ -474,7 +474,10 @@ export class EditorSession {
           ...sk.bones.map((b) => ({ kind: 'pivot' as const, name: b.id, x: b.pivot.x, y: b.pivot.y, from: b.parent })),
           ...Object.entries(sk.ik).map(([name, c]) => ({ kind: 'end' as const, name, x: c.end.x, y: c.end.y, from: c.bones[1] })),
           ...Object.entries(sk.tips).map(([name, p]) => ({ kind: 'tip' as const, name, x: p.x, y: p.y, from: name }))
-        ].map((joint) => ({ ...joint, label: jointLabel(joint.kind, joint.name, joint.kind === 'end' ? undefined : labels.get(joint.name)) }))
+        ].map((joint) => ({
+          ...joint,
+          label: jointLabel(joint.kind, joint.name, labels.get(joint.kind === 'end' ? joint.from : joint.name))
+        }))
       : []
     const pose = layer.poses?.[frameId]
     const source = kind === 'motion'

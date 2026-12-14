@@ -130,7 +130,7 @@ test('M12e: 01 시안을 Codex와 agy 둘에게 받아 고르기', async () => {
     await expect(page.locator('.versions')).toContainText('1판으로 확정함')
 
     // At 900 px the Python notice fits and the header controls stay aligned.
-    const notice = page.getByRole('button', { name: /그림 도구.*Python이 필요합니다/ })
+    const notice = page.getByRole('button', { name: 'Python 도구 필요 · 설정 열기' })
     await expect(notice).toBeVisible()
     const controls = [page.locator('.top-runs'), page.locator('.top').getByRole('button', { name: '설정', exact: true })]
     const positions = async (viewportWidth: number) => await Promise.all(controls.map(async (control) => {
@@ -146,7 +146,7 @@ test('M12e: 01 시안을 Codex와 agy 둘에게 받아 고르기', async () => {
     })).toBe(0)
     await expect(notice).toBeVisible()
     expect((await notice.boundingBox())?.height).toBe(36)
-    expect(await notice.locator('span').evaluate((text) => text.scrollHeight - text.clientHeight)).toBe(0)
+    expect(await notice.evaluate((button) => button.scrollWidth - button.clientWidth)).toBe(0)
     expect(await positions(900)).toEqual(desktop)
     await shot(page, '6-confirmed-900')
     await notice.click()

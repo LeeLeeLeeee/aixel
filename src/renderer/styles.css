@@ -153,6 +153,12 @@ h1 {
   display: inline-flex;
   align-items: center;
   gap: 10px;
+  min-width: 0;
+}
+.crumb-wrap > :is(.crumb, .crumb-link) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .crumb-link {
   border: 0;
@@ -179,21 +185,11 @@ h1 {
   display: flex;
   align-items: center;
   gap: 14px;
-  min-width: 0;
+  min-width: min-content;
 }
 .top-right .top-python {
   color: #f2c94c;
-  min-width: 0;
-  padding-block: 3px;
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
-.top-python > span {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  line-height: 14px;
-  overflow: hidden;
+  flex: none;
 }
 .top-runs {
   color: #a3a3a3;
