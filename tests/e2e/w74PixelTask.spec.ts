@@ -349,7 +349,8 @@ test('P03a 정리 후보와 외곽선 색 고르기, 모두 그대로 두기, �
 })
 
 // P03b · t2-05 (cleanupReview:24 새 추천 경로, 회귀 W2-04): advice for 떨어진 점 only. The first answer leaves one
-// out and is not taken; asked again, it arrives; nothing changes until 「AI 추천 적용」, which fixes the three dots alone.
+// out and is not taken; asked again, it arrives; nothing changes until 「AI 추천 적용」, which fixes the three dots alone;
+// then the check card and 「할 일」 agree.
 test('P03b AI 추천: 빠진 답, 다시 보내기, 적용 전엔 그대로, 적용 뒤 고른 범위만', async () => {
   test.skip(!pythonPath, 'AIXEL_TEST_PYTHON: the candidates are the app\'s cleanup script')
   test.setTimeout(180_000)
@@ -393,6 +394,15 @@ test('P03b AI 추천: 빠진 답, 다시 보내기, 적용 전엔 그대로, 적
 
       await choices.getByRole('button', { name: 'AI 추천 적용' }).click()
       await expect(status).toHaveText('3개 후보 고침 · 실제로 바뀐 3칸')
+      // W2-04 (묶음 B): the check card and 「할 일」 look at the same picture, the 픽셀 stage with its 떨어진 점 notice,
+      // instead of the card saying nothing was checked while 할 일 lists findings.
+      const checksCard = page.locator('.task-checks')
+      await expect(checksCard).toContainText('픽셀 검사')
+      await expect(checksCard).not.toContainText('아직 검사한 것이 없습니다')
+      await expect(checksCard).toContainText(/떨어진 점\s*3칸/)
+      const todos = page.locator('.character-todos')
+      await expect(todos).toContainText('확정해도 되지만 보면 좋은 것 1개')
+      await expect(todos).toContainText('떨어진 점')
       await button(page, '픽셀 손질 확정').click()
       await expect(taskCard(page, '픽셀 손질')).toContainText('확정함 · 1판', { timeout: 60_000 })
       expect(await cleanCells(asset, [...DOTS, [27, 30]])).toEqual([null, null, null, null])
