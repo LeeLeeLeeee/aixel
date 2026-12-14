@@ -12,6 +12,7 @@ import { createLibrary } from '../../src/core/library'
 import { registerBuiltinMethods } from '../../src/core/methods'
 import { blankImage, encodePng, setPixel } from '../../src/core/png'
 import { StageStore } from '../../src/core/stage'
+import { toStageScreen } from './stageScreen'
 
 const pythonPath = process.env.AIXEL_TEST_PYTHON
 const shots = process.env.AIXEL_E2E_SHOTS
@@ -49,6 +50,8 @@ test('M20 V2: 리그 없는 캐릭터의 동작 화면, 빈 자세 칸, 접힌 �
       await page.setViewportSize({ width: 1440, height: 900 })
       await page.evaluate(() => localStorage.setItem('aixel.runTool', 'claude'))
       await page.getByRole('button', { name: '인형', exact: true }).click()
+      // W74: the character opens on its task screen; the stage screen is under 「더 보기」.
+      await toStageScreen(page)
       await page.getByRole('button', { name: '동작', exact: true }).click()
 
       // 6: why there is no 기본 걷기, and the way to the 손질 stage; 직접 설계 below as the other choice.
