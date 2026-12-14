@@ -228,8 +228,10 @@ function TaskView(p: TaskScreenProps & { task: CharacterTaskView; frame: React.R
     chip: words.chip,
     text: finished ? doneText ?? finishedText : kind === 'confirm' || kind === 'todo' || kind === 'upstream' || kind === 'asking' ? bodyText ?? words.text : words.text
   }, canceled)
-  const action = (bodyButtons: React.ReactNode, bodyText: string | null = null, doneText: string | null = null): React.JSX.Element => (
-    <TaskAction {...actionShown(bodyText, doneText)} title={words.title} since={runSince} reading={taskId === 'design' ? undefined : p.refreshing}>
+  const action = (bodyButtons: React.ReactNode, bodyText: string | null = null, doneText: string | null = null,
+    top?: { row: React.ReactNode; stopped: boolean }): React.JSX.Element => (
+    <TaskAction {...actionShown(bodyText, doneText)} title={kind !== 'old-version' && top?.stopped ? null : words.title} since={runSince}
+      reading={taskId === 'design' ? undefined : p.refreshing} top={kind === 'old-version' ? null : top?.row}>
       {/* 리뷰 2: a record's picture replaces the task body until this button (or another version) ends it. */}
       {recordPicture ? <button type="button" className="btn" onClick={() => setRecordPicture(null)}>그림 보기 끝내기</button> : null}
       {kind === 'old-version' ? buttons : (

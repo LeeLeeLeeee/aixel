@@ -55,7 +55,7 @@ function screen(stages: StageView[], t: CharacterTaskView, pose: PoseTaskView): 
   return shown(h(StageSettingsProvider, null, h(PoseTask, {
     root: 'r', assetId: 'a', method: 'pixel', task: t, view, run: null, compare, busy: false, setBusy: noop, setMessage: noop,
     setFailed: noop, reload: noop, onEditor: noop, onClassic: noop, onOpenBody: noop, head: null, checks: null, records: null, side: null,
-    action: (buttons: React.ReactNode, text: string | null, done?: string | null) => h('section', { 'data-action': '' }, h('p', null, done ?? text), buttons)
+    action: (buttons, text, done, top) => h('section', { 'data-action': '' }, top?.row, h('p', null, done ?? text), buttons)
   })))
 }
 
@@ -221,7 +221,8 @@ describe('맞춘 뒤', () => {
     expect(plain).toContain('자르기 규칙이 바뀌었습니다 · 새 규칙으로 다시 자르기를 권합니다. 누르지 않으면 지금 작업본을 그대로 씁니다.')
     const edited = screen([touch, fittedModel, joints, parts], task(), state({ cutRule: { edited: true }, confirmReason: { checks: ['partReach'], text: '모형보다 넓게 퍼진 부위가 있습니다.' } }))
     expect(edited).toContain('까닭을 적기 전에 먼저 다시 잘라 보세요.')
-    expect(edited).toContain('「새로 자르기」를 고르면 옮기지 못한 손수정은 사라집니다.')
+    expect(edited).toContain('가려진 칠은 옮길지 먼저 묻습니다. 이때 「새로 자르기」를 고르면 가려진 칠을 버립니다.')
+    expect(edited).toContain('충돌로 멈춘 뒤에는 옮기지 못한 손수정도 버릴 수 있습니다.')
     expect(screen([touch, fittedModel, joints, parts], task(), state({}))).not.toContain('새 규칙으로 다시 자르기')
   })
 
@@ -230,7 +231,7 @@ describe('맞춘 뒤', () => {
     const done = task({ confirmHash: null, confirmWhy: '이미 확정한 판입니다.' })
     const html = screen([touch, fittedModel, joints, confirmedParts], done, state({ status: 'confirmed', cutRule: { edited: false } }))
     expect(html).toMatch(/>새 규칙으로 다시 자르기<\/button>.*>자세 확인 확정<\/button>/s)
-    expect(html).toContain('확정한 부위는 옛 자르기 규칙으로 잘랐습니다 · 새 규칙으로 다시 자르기를 권합니다. 누르면 확정한 판은 그대로 두고 새 작업본에서 다시 자릅니다.')
+    expect(html).toContain('확정한 판은 그대로 두고 새 작업본에서 자릅니다.')
     expect(screen([touch, fittedModel, joints, confirmedParts], done, state({ status: 'confirmed' }))).not.toContain('새 규칙으로 다시 자르기')
   })
 
@@ -322,8 +323,11 @@ describe('가려진 픽셀이 걸릴 때의 물음', () => {
 
   it('옮기지 못한 편집은 종류별로 세고 유지는 묻지 않는다', () => {
     const words = recutWords({ kind: 'conflict', sourceHash: 's', unkept: 2, unkeptPoints: 1, unkeptMoves: 0, unkeptFx: 1, previousPreview: null, cutPreview: null })
-    expect(words.text).toContain('옮기지 못한 것: 가려진 픽셀 2픽셀, 관절 점 1개, 이펙트 부위 1개(새 팔레트에 없는 색)')
-    expect(words.buttons.map(({ kind }) => kind)).toEqual(['fresh', 'cancel'])
+    expect(words.text).toContain('옮기지 못한 것: 가려진 픽셀 2개, 관절 점 1개, 이펙트 부위 1개(새 팔레트에 없는 색)')
+    expect(words.buttons).toEqual([
+      { kind: 'cancel', label: '취소 · 직전 결과 유지' },
+      { kind: 'fresh', label: '새로 자르기 · 옮기지 못한 편집 버림' }
+    ])
   })
 
   it('W75real2-02: 옮기지 못한 편집이 있으면 두 그림을 부위 색으로 견주고, 다른 픽셀이 무엇인지 말한다', () => {
@@ -332,6 +336,12 @@ describe('가려진 픽셀이 걸릴 때의 물음', () => {
     const html = screen([touch, fittedModel, joints, parts], task(), state({ recut: ask }))
     expect(html).toContain('지금 부위 색')
     expect(html).toContain('새로 자른 부위 색')
+  })
+
+  it('가려진 칠을 버리기로 한 뒤 경계가 충돌하면 첫 선택을 다시 알려 준다', () => {
+    const ask = { kind: 'conflict' as const, sourceHash: 's', unkept: 0, unkeptPoints: 0, unkeptMoves: 3, unkeptFx: 0,
+      previousPreview: null, cutPreview: null, discardHidden: true as const }
+    expect(recutWords(ask).text).toContain('앞에서 버리기로 한 가려진 칠은 버리고, 나머지 손수정은 옮길 수 있는 만큼 유지합니다.')
   })
 
   it('물음이 있는 동안 확정 대신 답할 단추를 지금 할 일에 두고, 고른 답을 돌려준다', () => {

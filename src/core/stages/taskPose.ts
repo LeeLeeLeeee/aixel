@@ -40,7 +40,7 @@ type PosePartsOutcome = (
   | { kind: 'ready'; result: PixelStageResult; baseline: PixelDocument }
   | { kind: 'choice'; hidden: HiddenPartEdit[] | null }
   | { kind: 'conflict'; previous: PixelDocument; cut: PixelDocument; unkept: HiddenPartEdit[] | null;
-    unkeptPoints: PartPointEdit[]; unkeptMoves: RigCellMove[]; unkeptFx: FxPaletteConflict[] }
+    unkeptPoints: PartPointEdit[]; unkeptMoves: RigCellMove[]; unkeptFx: FxPaletteConflict[]; discardHidden: boolean }
   | { kind: 'cancelled' }
   | { kind: 'stopped'; problems: GuideProblem[] }
   | { kind: 'failed'; error: string }
@@ -109,11 +109,12 @@ export async function calculatePoseParts(
     ...(guides || slotOrder ? [slotOrder ?? null] : []),
     ...(guideRecut ? ['guide-recut'] : [])
   ])
-  // 리뷰 1: the conflict is its own question, so its answer comes back with its own hash: 「새로 자르기」 there keeps the
-  // hidden cells that could move, where the first question's drops them all.
+  // A conflict answer carries the first question's decision about hidden paint in its hash.
   const conflictHash = hashJson([sourceHash, 'conflict'])
-  if (decision && decision.sourceHash !== sourceHash && decision.sourceHash !== conflictHash) throw new Error('다시 자를 그림이 바뀌었습니다. 이전 편집을 다시 확인해 주세요')
-  const afterConflict = decision?.sourceHash === conflictHash
+  const discardHiddenHash = hashJson([sourceHash, 'conflict', 'discard-hidden'])
+  const afterConflict = decision?.sourceHash === conflictHash || decision?.sourceHash === discardHiddenHash
+  if (decision && decision.sourceHash !== sourceHash && !afterConflict) throw new Error('다시 자를 그림이 바뀌었습니다. 이전 편집을 다시 확인해 주세요')
+  const discardHidden = decision?.sourceHash === discardHiddenHash || (decision?.kind === 'fresh' && !afterConflict)
   if (decision?.kind === 'cancel') return { kind: 'cancelled', sourceHash }
 
   try {
@@ -136,9 +137,8 @@ export async function calculatePoseParts(
       if (kept.length) result = await calculate({ ...input, previousParts: priorParts.previousParts?.(kept) }, options)
       const { document, unkeptPoints } = keepPartPoints(result.document, prior.baseline, prior.document)
       let painted: { document: PixelDocument | null; unkept: HiddenPartEdit[] | null } = { document, unkept: [] }
-      // What 「새로 자르기」 after the conflict keeps: every hidden edit that could move.
       let partly = document
-      if (decision?.kind === 'keep' || (afterConflict && decision?.kind === 'fresh')) {
+      if (!discardHidden && (decision?.kind === 'keep' || (afterConflict && decision?.kind === 'fresh'))) {
         const some = hidden && sameSize(prior.document, baseline) ? await keepSomeHiddenPartEdits(document, hidden, context) : { document: null, unkept: hidden }
         partly = some.document ?? document
         painted = decision.kind === 'fresh' ? { document: partly, unkept: [] }
@@ -148,8 +148,9 @@ export async function calculatePoseParts(
       const { unkeptFx } = priorParts
       const blockedMoves = unkeptMoves.length && (decision?.kind !== 'fresh' || (!!(guideRecut || guides) && !afterConflict))
       if (!painted.document || blockedMoves || (decision?.kind !== 'fresh' && (unkeptPoints.length || unkeptFx.length))) {
-        return { kind: 'conflict', sourceHash: conflictHash, previous: prior.document, cut: painted.document ?? partly,
-          unkept: painted.unkept, unkeptMoves, unkeptPoints, unkeptFx }
+        return { kind: 'conflict', sourceHash: discardHidden ? discardHiddenHash : conflictHash,
+          previous: prior.document, cut: painted.document ?? partly,
+          unkept: painted.unkept, unkeptMoves, unkeptPoints, unkeptFx, discardHidden }
       }
       if (painted.document !== result.document) result = await calculate({ ...input, check: true, baseDocument: painted.document }, options)
     }

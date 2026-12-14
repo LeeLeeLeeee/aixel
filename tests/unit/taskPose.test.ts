@@ -189,6 +189,30 @@ describe.skipIf(!pythonPath)('자세 계산', { timeout: 60_000 }, () => {
     expect(owners[steady[1]]).toBe(to)
     expect(await calculatePoseParts({ ...source, prior: { baseline: fresh.baseline, document: fresh.result.document } }, options))
       .toMatchObject({ kind: 'ready', result: { document: fresh.result.document } })
+
+    const paintedSource = { ...source, guideRecut: true }
+    const spots = await coveredPaint(document, asset.blobs)
+    const newSpots = await coveredPaint(fresh.result.document, asset.blobs)
+    const spot = spots.find(({ place, x, y }) => newSpots.some((next) => next.place.partId === place.partId &&
+      next.place.x + next.x === place.x + x && next.place.y + next.y === place.y + y))!
+    expect(spot).toBeDefined()
+    const paint = await paintShape(document, { blobs: asset.blobs }, layer.id, spot.place.shapeId,
+      [{ x: spot.x, y: spot.y, before: spot.before, after: '#ff00ff' }], { mode: 'setup' })
+    paintedSource.prior = { baseline, document: paint.filter(isValueChange).reduce((doc, change) => applyValueChange(doc, change, 'forward'), document) }
+    const choice = await calculatePoseParts(paintedSource, options)
+    expect(choice).toMatchObject({ kind: 'choice', hidden: [expect.objectContaining({ after: '#ff00ff' })] })
+    const discard = await calculatePoseParts(paintedSource, options, { kind: 'fresh', sourceHash: choice.sourceHash })
+    expect(discard).toMatchObject({ kind: 'conflict', discardHidden: true, unkeptMoves: conflict.unkeptMoves })
+    const afterDiscard = await calculatePoseParts(paintedSource, options, { kind: 'fresh', sourceHash: discard.sourceHash })
+    expect(afterDiscard).toMatchObject({ kind: 'ready', result: { document: fresh.result.document } })
+
+    const keep = await calculatePoseParts(paintedSource, options, { kind: 'keep', sourceHash: choice.sourceHash })
+    expect(keep).toMatchObject({ kind: 'conflict', discardHidden: false })
+    expect(keep.sourceHash).not.toBe(discard.sourceHash)
+    const afterKeep = await calculatePoseParts(paintedSource, options, { kind: 'fresh', sourceHash: keep.sourceHash })
+    expect(afterKeep.kind).toBe('ready')
+    if (afterKeep.kind !== 'ready') throw new Error('칠을 유지한 결과가 없습니다')
+    expect(afterKeep.result.document).not.toEqual(fresh.result.document)
   })
 
   it('새 손질 팔레트에서 이펙트의 실제 색을 유지하고 쓸 수 없는 색은 충돌로 돌려준다', async () => {

@@ -50,7 +50,7 @@ interface PoseChoices {
   mode?: { touch: InputRef; kind: 'keep' | 'fresh' }
   initialModel?: string
   recut?: { snapshot: string; ask: PoseRecutAsk }
-  guideAttempt?: { snapshot: string; result: GuideAttempt }
+  guideAttempt?: { snapshot: string; result: GuideAttempt; partsDraftCreatedAt?: string }
 }
 const choicesPath = (asset: AssetHandle) => join(asset.dir, '.pose-choices.json')
 const store = (asset: AssetHandle, id: string) => new StageStore<PixelDocument>(asset, id)
@@ -82,6 +82,14 @@ async function snapshot(asset: AssetHandle) {
   }
 }
 type Snapshot = Awaited<ReturnType<typeof snapshot>>
+
+function currentGuideAttempt({ choices, sourceHash, parts }: Snapshot): GuideAttempt | null {
+  const attempt = choices.guideAttempt
+  if (!attempt) return null
+  if (attempt.snapshot === sourceHash) return attempt.result
+  // Fence edits change the snapshot, but leave the active draft in place.
+  return attempt.result.kind === 'stopped' && parts && attempt.partsDraftCreatedAt === parts.createdAt ? attempt.result : null
+}
 
 function poseDraftHash({ model, joints, parts }: Snapshot): string | null {
   return model || joints || parts ? hashJson([model, joints, parts]) : null
@@ -138,7 +146,7 @@ export async function inspectPose(asset: AssetHandle, stages: StageView[], curre
   const guides = partsDocument && rigLayer(partsDocument)?.guides
   const guideHash = poseGuideHash(partsDocument)
   const guidesChanged = poseGuidesChanged(partsDocument, parts ? parts.origin?.pose : partVersion ?? undefined)
-  const attempt = choices.guideAttempt?.snapshot === sourceHash ? choices.guideAttempt.result : null
+  const attempt = currentGuideAttempt(s)
   const recut = choices.recut?.snapshot === sourceHash ? choices.recut.ask : null
   const upstream = used && touchRef && !samePoseInput(used, touchRef)
     ? { sourceHash, used, latest: touchRef, asking: !s.keepPrevious } : null
@@ -171,7 +179,7 @@ export async function inspectPose(asset: AssetHandle, stages: StageView[], curre
   const lockedWhy = held ?? (!touchRef ? '픽셀 손질을 먼저 확정해 주세요.' : null)
   const confirmWhy = lockedWhy ?? (waiting ? pending : recut ? '다시 자르기 전에 이전 편집을 어떻게 쓸지 골라 주세요.'
     : upstream?.asking ? '새 손질 판을 어떻게 쓸지 골라 주세요.'
-    : guidesChanged ? POSE_GUIDE_RECUT
+    : (guidesChanged || attempt?.kind === 'stopped') ? POSE_GUIDE_RECUT
     : confirmed ? '이미 확정한 판입니다.'
     : !reviewed ? '모형에 맞춰 관절과 부위를 계산해 주세요.' : blockers ?? null)
   const fitted = model ? documentHash(model.document) !== s.initialModel : !!modelVersion
@@ -348,8 +356,7 @@ export async function preparePose(target: CharacterTaskTarget, request: PosePrep
   const oldParts = s.parts?.document ?? s.partVersion?.document
   const oldSource = s.parts ? s.parts.origin?.pose : s.partVersion ?? undefined
   const guideRecut = !fresh && poseGuidesChanged(oldParts, oldSource)
-  const attempt = s.choices.guideAttempt?.snapshot === s.sourceHash
-  if (s.parts && usesSource(s.parts.origin, partsSource) && !newCut && !guideRecut && !attempt) {
+  if (s.parts && usesSource(s.parts.origin, partsSource) && !newCut && !guideRecut && !request.decision && !currentGuideAttempt(s)) {
     return '현재 관절과 부위 작업본을 그대로 씁니다.'
   }
   const oldLayer = oldParts && rigLayer(oldParts)
@@ -382,7 +389,10 @@ export async function preparePose(target: CharacterTaskTarget, request: PosePrep
     await resolveStageSource(owner, PARTS, partsSource)
     const { recut: _recut, guideAttempt: _attempt, ...choices } = current.choices
     if (result.kind === 'stopped' || result.kind === 'failed') {
-      await writeJsonAtomic(choicesPath(owner), { ...choices, guideAttempt: { snapshot: current.sourceHash, result } })
+      await writeJsonAtomic(choicesPath(owner), { ...choices, guideAttempt: {
+        snapshot: current.sourceHash, result,
+        ...(result.kind === 'stopped' && current.parts && { partsDraftCreatedAt: current.parts.createdAt })
+      } })
       return result.kind === 'stopped' ? '울타리 고치기' : '자르지 못함'
     }
     if (result.kind === 'cancelled') {
@@ -393,6 +403,7 @@ export async function preparePose(target: CharacterTaskTarget, request: PosePrep
       const ask: PoseRecutAsk = result.kind === 'choice'
         ? { kind: 'choice', sourceHash: result.sourceHash, hidden: result.hidden?.length ?? null }
         : { kind: 'conflict', sourceHash: result.sourceHash, unkept: result.unkept?.length ?? null,
+          ...(result.discardHidden && { discardHidden: true }),
           unkeptPoints: result.unkeptPoints.length, unkeptMoves: new Set(result.unkeptMoves.flatMap((move) => [
             ...('cells' in move ? move.cells : []), ...(move.clearHidden ?? []).flatMap(({ cells }) => cells)
           ]).map(([x, y]) => `${x},${y}`)).size, unkeptFx: result.unkeptFx.length,
