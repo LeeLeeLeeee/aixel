@@ -620,6 +620,21 @@ export interface TaskActionInput {
   checksBlock: boolean
 }
 
+/**
+ * The task's own inputs of 「지금 할 일」. 픽셀 손질 reads its clash and 앞 판 from view.pixel; 자세 확인 reads 앞 판 from
+ * view.pose.upstream (asking only) and is never 막힘: a 모형 before fitting is its first step, and a failing check is
+ * passed with a reason (view.pose.confirmReason). Other tasks read their stages.
+ */
+export function taskActionFlags(taskId: CharacterTaskId, view: Pick<CharacterTasksView, 'pixel' | 'pixelUpstream' | 'pose'>,
+  inTask: readonly Pick<StageView, 'draft' | 'blocked' | 'state'>[]): Pick<TaskActionInput, 'clash' | 'upstream' | 'checksBlock'> {
+  if (taskId === 'pose') return { clash: false, upstream: view.pose?.upstream?.asking === true, checksBlock: false }
+  return {
+    clash: taskId === 'pixel' && !!view.pixel?.clash && !view.pixelUpstream,
+    upstream: (taskId === 'pixel' && !!view.pixelUpstream) || inTask.some(({ state }) => state === 'upstream-changed'),
+    checksBlock: inTask.some(({ draft, blocked, state }) => draft !== null && blocked > 0 && state !== 'confirmed')
+  }
+}
+
 export function taskActionKind(i: TaskActionInput): TaskActionKind {
   const latest = i.task.versions.at(-1)?.representative.version ?? null
   if (i.viewing !== null && i.viewing !== latest) return 'old-version'

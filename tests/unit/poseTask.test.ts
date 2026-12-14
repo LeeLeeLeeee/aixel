@@ -180,6 +180,18 @@ describe('맞춘 뒤', () => {
     expect(html).toContain('>모형 다시 맞추기</button>')
   })
 
+  it('「이전 판 그대로」로 쓰는 중이면 자세가 기준으로 쓴 손질 판의 이름과 그림을 보인다', () => {
+    const upstream = { sourceHash: 's', used: ref(1), latest: ref(2), asking: false }
+    const html = screen([touch, fittedModel, joints, parts], task(), state({ upstream }))
+    expect(html).toContain('자세 미리보기 · 픽셀 손질 1판')
+    expect(html).toContain('src="data:v1" alt="손질 그림"')
+    expect(html).not.toContain('src="data:v2"')
+    const first = screen([touch, unfittedModel], task({ confirmHash: null }), state({ status: 'fit', upstream }))
+    expect(first).toContain('손질 그림 · 픽셀 손질 1판 · 모형은 아직 없음')
+    const latest = screen([touch, fittedModel, joints, parts], task(), state({}))
+    expect(latest).toContain('자세 미리보기 · 픽셀 손질 2판')
+  })
+
   it('모형만 맞췄으면 앱이 관절과 부위를 준비하는 단추를 둔다', () => {
     const html = screen([touch, fittedModel], task({ confirmHash: null }), state({ status: 'calculate' }))
     expect(html).toContain('>관절과 부위 준비</button>')

@@ -265,9 +265,12 @@ export function PoseTask(p: {
   const resultButton = waiting && p.onClassic
     ? <button type="button" className="btn" onClick={() => p.onClassic?.(waiting.target.stageId)}>결과 보기 · 단계 화면</button> : null
 
-  const touchVersion = s.touch?.versions.at(-1)?.version ?? null
+  // The 손질 판 the pose stands on: the one it used while it is behind (asking, or 「이전 판 그대로」), else the newest.
+  const usedTouch = view.pose?.upstream?.used.version ?? null
+  const touchRow = (usedTouch !== null ? s.touch?.versions.find(({ version }) => version === usedTouch) : null) ?? s.touch?.versions.at(-1) ?? null
+  const touchVersion = touchRow?.version ?? null
   const touchName = touchVersion ? `픽셀 손질 ${touchVersion}판` : '픽셀 손질 확정 전'
-  const touchPreview = s.touch?.versions.at(-1)?.preview ?? null
+  const touchPreview = touchRow?.preview ?? null
   const errorLine = error ? <p className="hint hint-warn" role="alert">{error}</p> : null
 
   // Hooks first: the picture pair (a recut conflict, else 손질 ↔ the confirmed 부위) is worked out on every render.

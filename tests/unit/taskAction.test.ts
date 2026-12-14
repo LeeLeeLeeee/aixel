@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { CharacterTaskVersion, CharacterTaskView } from '../../src/shared/characterTasks'
 import type { RunView } from '../../src/shared/runs'
 import type { StageDef, StageView } from '../../src/shared/stages'
-import { recordWho, taskActionKind, taskEntryStage, taskRecordRows, taskScreenFor, type TaskActionInput } from '../../src/renderer/stage/stageModel'
+import { recordWho, taskActionFlags, taskActionKind, taskEntryStage, taskRecordRows, taskScreenFor, type TaskActionInput } from '../../src/renderer/stage/stageModel'
 import { compareLine, compareSides, nextCompareMode } from '../../src/renderer/stage/tasks/TaskCompare'
 import { innerStageName, taskActionWords, taskBasis, taskChip, taskSub } from '../../src/renderer/stage/words'
 
@@ -111,6 +111,19 @@ describe('「지금 할 일」 shows one card, in the plan order', () => {
       input = { ...input, ...change }
       expect(taskActionKind(input)).toBe(kind)
     }
+  })
+  it('자세 확인은 막힘과 앞 판 바뀜을 view.pose로 판단한다(B6p)', () => {
+    const blocked = { ...stage('mannequin', 'review'), draft: {} as StageView['draft'], blocked: 1 }
+    const changed = stage('05-joints', 'upstream-changed')
+    const pose = { status: 'fit', recut: null, upstream: null, confirmReason: null } as const
+    // The 모형 before fitting fails its checks: still the first step, and a reason passes a check later (confirmReason).
+    expect(taskActionFlags('pose', { pixel: null, pixelUpstream: null, pose }, [blocked, changed])).toEqual({ clash: false, upstream: false, checksBlock: false })
+    const used = { assetId: 'a1', stageId: '04-touch', version: 1, hash: 'h1' }
+    const asking = { ...pose, upstream: { sourceHash: 's', used, latest: { ...used, version: 2 }, asking: true } }
+    expect(taskActionFlags('pose', { pixel: null, pixelUpstream: null, pose: asking }, [blocked]).upstream).toBe(true)
+    // 「이전 판 그대로」 answered: the stage may still say upstream-changed, the task no longer asks.
+    expect(taskActionFlags('pose', { pixel: null, pixelUpstream: null, pose: { ...asking, upstream: { ...asking.upstream, asking: false } } }, [changed]).upstream).toBe(false)
+    expect(taskActionFlags('design', { pixel: null, pixelUpstream: null, pose: null }, [blocked, changed])).toEqual({ clash: false, upstream: true, checksBlock: true })
   })
   it('treats the newest version as the draft, not as 옛 판', () => {
     expect(taskActionKind({ ...base, task: { ...base.task, versions: [version(1), version(2)] }, viewing: 2 })).toBe('done')

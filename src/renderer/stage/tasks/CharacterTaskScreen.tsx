@@ -5,7 +5,7 @@ import type { RunView } from '../../../shared/runs'
 import type { StageView } from '../../../shared/stages'
 import { CharacterTodos, useCharacterTodos } from '../CharacterTodos'
 import { compareLine, TaskCompareBar, TaskPicture, useTaskChecks, useTaskCompare, useTaskDiff } from './TaskCompare'
-import { motionButtonFor, taskActionKind, taskEntryStage, type TaskActionKind } from '../stageModel'
+import { motionButtonFor, taskActionFlags, taskActionKind, taskEntryStage, type TaskActionKind } from '../stageModel'
 import type { StageScreenProps } from '../StageScreen'
 import { designBatch, isEnded, lastStoppedRun, stageRun, TASK_NAMES, taskActionWords, taskSub, workerLabel } from '../words'
 import { TaskAction } from './TaskAction'
@@ -143,10 +143,7 @@ function TaskView(p: TaskScreenProps & { task: CharacterTaskView; frame: React.R
   const stopped = run ? null : taskStopped(task, view.stages, runs)
   const inTask = view.stages.filter(({ def }) => task.stageIds.includes(def.id))
   const kind: TaskActionKind = taskActionKind({
-    task, viewing: viewed, run, stopped: stopped !== null, saveError: failed,
-    clash: taskId === 'pixel' && !!view.pixel?.clash && !view.pixelUpstream,
-    upstream: (taskId === 'pixel' && !!view.pixelUpstream) || inTask.some(({ state }) => state === 'upstream-changed'),
-    checksBlock: inTask.some(({ draft, blocked, state }) => draft !== null && blocked > 0 && state !== 'confirmed')
+    task, viewing: viewed, run, stopped: stopped !== null, saveError: failed, ...taskActionFlags(taskId, view, inTask)
   })
   const words = taskActionWords(kind, {
     task: taskId, latest: latest?.representative.version ?? null, viewing: viewed, confirmWhy: task.confirmWhy, lockedWhy: task.lockedWhy,
