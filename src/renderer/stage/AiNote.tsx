@@ -1,15 +1,42 @@
 import type { ReactNode } from 'react'
+import { KIND_STAGE_LABELS } from '../../shared/kinds'
+import { RIG_STAGE_LABELS } from '../../shared/rig'
+import { TILE_KIND_STAGE_LABELS } from '../../shared/tileKinds'
+
+const STAGE_NAMES = {
+  '01-design': '디자인', '02-pixel': '픽셀', '03-clean': '정리', '04-touch': '손질',
+  ...RIG_STAGE_LABELS, ...KIND_STAGE_LABELS, ...TILE_KIND_STAGE_LABELS
+}
+
+const pathWord = String.raw`[\p{L}\p{M}\p{N}_.~%+@-]+`
+const spacedWord = String.raw`${pathWord}(?:[ \t]+${pathWord})*`
+const root = String.raw`(?:\\\\|(?:[a-z]:|~|\.\.?)?[/\\])`
+const extension = String.raw`(?:[a-z\d][a-z\d_-]*|[\p{L}\p{N}][\p{L}\p{M}\p{N}_-]*)`
+const filePath = new RegExp(
+  String.raw`([\x60"'])([^\x60"'|\r\n]+\.${extension})\1` +
+  String.raw`|(?<![\p{L}\p{M}\p{N}_./\\:@%-])((?:${root})?(?:${pathWord}[/\\])*${pathWord}\.${extension}|${root}(?:${spacedWord}[/\\])*${spacedWord}\.${extension})`,
+  'giu'
+)
 
 /** Keep results readable in the stage while the run log keeps the original answer. */
-export function cleanAiNote(text: string): string {
-  return text
+export function cleanAiNote(text: string, stageNames?: ReadonlyMap<string, string>): string {
+  text = text
+    .replace(filePath, (match, _quote: string | undefined, quoted: string | undefined, bare: string | undefined) => {
+      if (bare && /^\d+\.\d+$/.test(bare)) return match
+      const candidate = /(?:^|[/\\])out[/\\]candidate-(\d+)\.png$/i.exec(quoted ?? bare ?? '')
+      return candidate ? `시안 ${candidate[1]}` : '파일'
+    })
+    .replace(/`?(?:[\p{L}\p{M}\p{N}.~/-]*\/)?out\/(?:`|(?![\p{L}\p{M}\p{N}./-]))/gu, '결과 폴더')
     .replace(/\b02\s*[·ㆍ]\s*04(?=[^\d]|$)/g, '픽셀과 손질')
     .replace(/\b04\s*(?:손질\s*)?그림/g, '손질 그림')
-    .replace(/\b(02|04)\s*(픽셀|손질)/g, '$2')
-    .replace(/`?(?:[\w.~/-]*\/)?out\/candidate-(\d+)\.png`?/g, '시안 $1')
-    .replace(/`?(?:[\w.~/-]*\/)?out\/`?(?![\w./-])/g, '결과 폴더')
-    .replace(/(?<![\w:/])`?(?:~?\/|\.\.?\/|[\w.-]+\/)(?:[\w.-]+\/)*[\w.-]+\.(?:png|json|txt|md|webp|jpe?g)`?/gi, '파일')
-    .trim()
+  for (const [id, label] of Object.entries({ ...STAGE_NAMES, ...Object.fromEntries(stageNames ?? []) })) {
+    if (!/^\d{2}-[a-z\d-]+$/.test(id)) continue
+    const stageName = label.replace(/\([^()]*\)$/, '').replace(/[.*+?^$(){}|[\]\\]/g, '\\$&')
+    text = text
+      .replace(new RegExp(`\\b${id}(?![\\w-])`, 'g'), () => label)
+      .replace(new RegExp(`\\b${id.slice(0, 2)}[ \\t]*(?=${stageName})`, 'g'), '')
+  }
+  return text.trim()
 }
 
 const tableRow = (line: string): string[] | null => {

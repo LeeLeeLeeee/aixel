@@ -206,3 +206,25 @@ it('AI가 남긴 말에서 단계 번호와 파일 경로를 걷어 내고 표�
   expect(html).not.toMatch(/04|candidate-1|\|---|details open/)
   expect(waiting.message).toBe(note)
 })
+
+it('리뷰 checks: 단계 이름 표와 여러 언어 및 확장자의 경로를 화면에 맞춘다', () => {
+  const note = '01 디자인, 02 픽셀, 03 정리, 04 손질, 05 관절, 06 부위, 07 방향, 08-parts-ne, 08 부위, 05 마무리, 06 움직임에서 1.25초 동안 05칸 비교. /Users/user/그림/결과.png, ./시안/모형.avif, `out/새 폴더/결과 (1).blend`, C:\\그림\\결과.aseprite, /새 폴더/결과.tiff, 결과.psd 확인.'
+  const waiting = run({ state: 'done', decision: 'waiting', message: note })
+  const stage = view(TOUCH, { state: 'review', draft: draft('d1'), activeRunId: 'r1' })
+  const s = stageSituation(stage, graph(), [stage], [waiting], new Map([['08-parts-ne', '부위(오른쪽 위)']]))
+  expect(messageLine(s, null, [waiting])).toContain(
+    '디자인, 픽셀, 정리, 손질, 관절, 부위, 방향, 부위(오른쪽 위), 부위, 마무리, 움직임에서 1.25초 동안 05칸 비교. 파일, 파일, 파일, 파일, 파일, 파일 확인.'
+  )
+  expect(waiting.message).toBe(note)
+})
+
+it.each(['waiting', 'accepted'] as const)('리뷰 checks: %s 상태에서도 답변 첫 줄의 표를 접어 보여 준다', (decision) => {
+  const note = '| 부위 | 이유 |\n|---|---|\n| 머리 | 그림에 맞춤 |'
+  const done = run({ state: 'done', decision, message: note })
+  const stage = decision === 'waiting' ? view(TOUCH, { state: 'review', draft: draft('d1'), activeRunId: 'r1' })
+    : view(TOUCH, { state: 'confirmed', versions: [version(1, { runId: 'r1' })] })
+  const text = messageLine(situation(stage, [done]), null, [done])
+  const html = renderToStaticMarkup(createElement(AiNote, { text }))
+  expect(html).toContain('<summary>표 보기</summary>')
+  expect(html).toContain('<td>머리</td><td>그림에 맞춤</td>')
+})

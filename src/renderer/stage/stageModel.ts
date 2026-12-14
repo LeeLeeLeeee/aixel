@@ -199,9 +199,11 @@ export function messageLine(s: StageSituation, message: string | null, runs: Run
       : `실행 ${run.number} · ${workerLabel(run.worker)}가 작업본의 사본(AI 작업본)에서 고치는 중입니다. AI는 이 작업본을 건드리지 않습니다. 기다리는 동안 직접 고쳐도 됩니다.`
   }
   if (run && s.waiting) {
-    const note = run.message && (run.worker.type === 'app' ? run.message : cleanAiNote(run.message))
-    const gap = note?.includes('\n') ? '\n\n' : ' · '
-    return `실행 ${run.number} · ${workerLabel(run.worker)} · ${elapsedText(run.startedAt, 0, run.endedAt)}${note ? ` · 남긴 말: ${note}` : ''}${gap}받아들이기 전에는 작업본이 바뀌지 않습니다.`
+    const note = run.message && (run.worker.type === 'app' ? run.message : cleanAiNote(run.message, s.labels))
+    const multiline = note?.includes('\n')
+    const noteStart = multiline ? '\n' : ' '
+    const gap = multiline ? '\n\n' : ' · '
+    return `실행 ${run.number} · ${workerLabel(run.worker)} · ${elapsedText(run.startedAt, 0, run.endedAt)}${note ? ` · 남긴 말:${noteStart}${note}` : ''}${gap}받아들이기 전에는 작업본이 바뀌지 않습니다.`
   }
   if (s.upstreamShown && s.upstream) {
     const c = s.upstream
@@ -219,8 +221,8 @@ export function messageLine(s: StageSituation, message: string | null, runs: Run
     return `실행 ${stopped.number} 실패 · ${stopped.failure?.reason ?? '까닭을 남기지 않았습니다.'}${detail}`
   }
   const lastRun = runs.find((r) => r.runId === s.latest?.runId)
-  const note = lastRun?.message && (lastRun.worker.type === 'app' ? lastRun.message : cleanAiNote(lastRun.message))
-  if (lastRun && note) return `실행 ${lastRun.number} · ${workerLabel(lastRun.worker)}가 남긴 말: ${note}`
+  const note = lastRun?.message && (lastRun.worker.type === 'app' ? lastRun.message : cleanAiNote(lastRun.message, s.labels))
+  if (lastRun && note) return `실행 ${lastRun.number} · ${workerLabel(lastRun.worker)}가 남긴 말:${note.includes('\n') ? '\n' : ' '}${note}`
   // A 3D stage has no 「다시 요청」 card, so the pixel redo reason (「새 그림을 가져와…」) is not its message.
   return stage.inputCopyWarnings?.join(' ') || (s.traits.scene ? '' : stage.redoWhy ?? '')
 }

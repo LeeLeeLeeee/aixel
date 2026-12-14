@@ -75,7 +75,7 @@ export function motionBodyNames(template: MannequinTemplate | null): PartNames |
 }
 
 export function bodySlides(template: MannequinTemplate | null): boolean {
-  return Object.values(template?.contactWays ?? {}).includes('slide')
+  return template !== null && plantParts(template).length === 0 && Object.values(template.contactWays ?? {}).includes('slide')
 }
 
 /** Old runs saved part ids and the spaced labels that used to be made from them. */

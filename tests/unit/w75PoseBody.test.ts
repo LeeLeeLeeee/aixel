@@ -10,7 +10,7 @@ import { flexSheetHint } from '../../src/renderer/stage/Cards'
 import { firstBlockLine } from '../../src/renderer/stage/tasks/PoseFirst'
 import { JointNames, jointSpots, lookText, poseJointPoints, posePartList } from '../../src/renderer/stage/tasks/PoseParts'
 import { BODY_EXAMPLES, latestBodyPlan, readBodyPlan, registerBodyPlans } from '../../src/shared/bodyPlan'
-import { bodyPartNames, limbWords, motionBodyNames, motionPartText, stageBody } from '../../src/shared/bodyWords'
+import { bodyPartNames, bodySlides, limbWords, motionBodyNames, motionPartText, stageBody } from '../../src/shared/bodyWords'
 import { drawPose } from '../../src/shared/drawPose'
 import { defaultView, type MannequinFit } from '../../src/shared/mannequin'
 import { partMask, posedModel } from '../../src/shared/mannequinModel'
@@ -28,6 +28,7 @@ beforeAll(() => registerBodyPlans(BODY_EXAMPLES.map((e) => readBodyPlan({ ...e.p
 const meta = (id: string) => ({ partRig: 'custom', bodyPlan: { id, version: latestBodyPlan(id)!.version } })
 const fish = () => stageBody(meta('fish'))!
 const humanoid = () => stageBody(meta('humanoid'))!
+const sealExample = () => readBodyPlan({ ...BODY_EXAMPLES.find(({ id }) => id === 'seal')!.plan, id: 'test-seal', version: 1 }, '물개 예시')
 
 function check(id: string, label: string, text: string): StageCheck {
   return { id, label, level: 'notice', ok: false, text, amount: '', cells: [], cellCount: 0, frameId: null, candidateId: null, proposalId: null }
@@ -204,15 +205,29 @@ describe('리뷰: 관절 점 이름 표시', () => {
   })
 })
 
-it('네발의 머리 줄은 머리 밖에 있는 태엽 열쇠의 높이를 쓰지 않는다', () => {
-  const plan = latestBodyPlan('quadruped')!
+it('리뷰 checks: 발을 디디는 네발은 꼬리가 미끄러져도 몸 중심 검사를 쓴다', () => {
+  const four = latestBodyPlan('quadruped')!
+  const contactWays = Object.fromEntries(four.contacts.map((id) => [id, 'plant' as const]))
+  expect(bodySlides({ ...four, contactWays: { ...contactWays, tail: 'slide' } })).toBe(false)
+  expect(bodySlides({ ...four, contactWays: { tail: 'slide' } })).toBe(true)
+  expect(bodySlides(latestBodyPlan('fish'))).toBe(false)
+  expect(bodySlides(sealExample())).toBe(false)
+})
+
+it.each(['head', 'skull'])('리뷰 checks: 머리(%s) 밖에 있는 태엽 열쇠의 높이는 쓰지 않는다', (headId) => {
+  const seal = sealExample()
+  const plan = headId === 'head' ? latestBodyPlan('quadruped')! : {
+    ...seal,
+    parts: seal.parts.map((part) => part.kind === 'head' ? { ...part, id: headId } : part)
+  }
+  if (headId === 'skull') registerBodyPlans([plan])
   const view = defaultView('side', undefined)
   const fit: MannequinFit = { template: plan.id, templateVersion: plan.version, body: {}, joints: {}, extras: [],
     rest: drawPose(plan, view), view, scale: 30, ground: { x: 40, y: 44 } }
   const mask = partMask(fit, posedModel(fit), 80, 48)
   const data = new Uint8Array(80 * 48 * 4)
   mask.cells.forEach((cell, i) => { if (cell) data[i * 4 + 3] = 255 })
-  const head = mask.parts.indexOf('head') + 1
+  const head = mask.parts.indexOf(headId) + 1
   expect(head).toBeGreaterThan(0)
   const headColumns = new Set<number>()
   for (const [i, cell] of mask.cells.entries()) if (cell === head) headColumns.add(i % 80)

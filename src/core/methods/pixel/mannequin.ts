@@ -270,13 +270,21 @@ export function mannequinChecks(fit: MannequinFit, picture: Rgba): MannequinChec
   const mask = partMask({ ...fit, ground: { x: fit.ground.x - left, y: fit.ground.y - top } }, model, width, height)
   let outside = 0, inside = 0, onPicture = 0
   const geometry = model.template.geometry
-  const head = geometry === 'humanoid-v1' ? 0 : mask.parts.indexOf('head') + 1
+  const heads = new Set<number>()
+  if (geometry !== 'humanoid-v1') {
+    const headParts = model.template.parts.filter(({ id, kind }) => kind === 'head' || (!kind && id === 'head'))
+    for (const { id } of headParts) {
+      const index = mask.parts.indexOf(id)
+      if (index !== -1) heads.add(index + 1)
+    }
+  }
   let headTop = Infinity, drawnHeadTop = Infinity
   const headColumns = new Set<number>()
   let mTop = Infinity, mBottom = -1
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) {
-      if (!mask.cells[y * width + x]) continue
+      const part = mask.cells[y * width + x]
+      if (!part) continue
       const px = x + left, py = y + top
       if (px < 0 || py < 0 || px >= picture.width || py >= picture.height) {
         outside++
@@ -287,7 +295,7 @@ export function mannequinChecks(fit: MannequinFit, picture: Rgba): MannequinChec
       mBottom = Math.max(mBottom, py)
       const onPaint = picture.data[(py * picture.width + px) * 4 + 3] > 0
       if (onPaint) onPicture++
-      if (!head || mask.cells[y * width + x] !== head) continue
+      if (!heads.has(part)) continue
       headTop = Math.min(headTop, py)
       if (!onPaint || headColumns.has(px)) continue
       headColumns.add(px)

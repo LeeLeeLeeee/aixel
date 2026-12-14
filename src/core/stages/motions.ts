@@ -508,7 +508,8 @@ export async function readRigMotionChecks(stage: StageStore<PixelDocument>, docu
     const { rule, cell, text, notice } = issue
     if (!outline && (rule ? rule === 'outline' : cell || /^\d+번: 외곽선 기준 /.test(text))) return false
     const origin = issue.check ?? (isPictureRigIssue(issue) ? 'drawn' : 'plan')
-    if (slides && origin === 'plan' && (rule === 'weight' || rule === 'swap')) return false
+    if (slides && origin === 'plan' && (rule === 'weight' || rule === 'swap' ||
+      (!rule && /^\d+번(?:\(마지막\))?: 몸의 중심\([^)]*열\)이 디딘 곳\(/.test(text)))) return false
     const id = `${origin}.${rule ?? (cell ? 'outline' : '')}`
     return !isOff({ id, level: notice ? 'notice' : 'block' })
   })
