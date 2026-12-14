@@ -221,7 +221,7 @@ test('K02 옛 손질 편집기에서 정리 제안을 받고 건너뛴 뒤, 정�
     const recheck = button('다시 검사')
     await expect(recheck).toBeEnabled()
     await recheck.click()
-    await expect(recheck).toBeDisabled({ timeout: 60_000 })
+    await expect(checks.getByText('검사 최신', { exact: true })).toBeVisible({ timeout: 60_000 })
     await checks.getByRole('button', { name: '펼치기', exact: true }).click()
     const marked = page.getByRole('button', { name: /^\d+ 둘레와 색이 다른 칸/ })
     await marked.click()

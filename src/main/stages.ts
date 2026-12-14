@@ -120,6 +120,7 @@ function withRun(root: string, stage: StageView): StageView {
     ...stage,
     state: stage.state === 'upstream-changed' ? stage.state : run.state === 'done' ? 'review' : 'working',
     activeRunId: run.runId,
+    ...(run.task.kind === 'body' ? { confirmWhyWithoutBodyRun: stage.confirmWhy } : {}),
     confirmWhy: run.state === 'done' ? '실행 결과를 받아들이거나 버린 뒤 확정해 주세요.' : '이 단계의 실행이 끝난 뒤 확정해 주세요.'
   }
 }

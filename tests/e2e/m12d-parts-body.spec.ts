@@ -41,7 +41,7 @@ test('R09 · M12d 부위로 몸 틀: 초안 실행 → 몸 틀 열기 → 확정
     const asset = await openAsset(lib, assetId)
     const touch = new StageStore<PixelDocument>(asset, TOUCH)
     const { palette } = (await touch.readDraft()).document
-    await touch.commitVersion('human')
+    const four = await touch.commitVersion('human')
     const rig = JSON.parse(await readFile(join(MOUSE, 'rig.json'), 'utf8'))
     const parts: Record<string, RigFolderPart> = {}
     for (const f of await readdir(join(MOUSE, 'parts'))) parts[f.replace(/\.json$/, '')] = JSON.parse(await readFile(join(MOUSE, 'parts', f), 'utf8'))
@@ -49,17 +49,20 @@ test('R09 · M12d 부위로 몸 틀: 초안 실행 → 몸 틀 열기 → 확정
     const doc: PixelDocument = { schemaVersion: PIXEL_SCHEMA_VERSION, width: rig.canvas[0], height: rig.canvas[1], palette, frames: [{ id: 'f1', durationMs: 100 }], tags: [], layers: [layer] }
     const joints = new StageStore<PixelDocument>(asset, JOINTS)
     await joints.createDraft(doc, 'tool:test')
-    const five = await joints.commitVersion('human')
+    const five = await joints.commitVersion('human', [versionRef(asset, four)])
     const six = new StageStore<PixelDocument>(asset, PARTS)
     await six.createDraft(doc, 'tool:test')
-    await six.commitVersion('human', [versionRef(asset, five)])
+    const partsVersion = await six.commitVersion('human', [versionRef(asset, five)])
+    await six.replaceDraft({ ...doc, layers: [{ ...layer, name: '생쥐 부위' }] }, 'human', {
+      inputs: partsVersion.inputs, startedFrom: versionRef(asset, partsVersion)
+    }, await six.readDraft())
 
     const userData = join(temp, 'user')
     await mkdir(userData)
     await writeFile(join(userData, 'stage-settings.json'), JSON.stringify({ pythonPath, agyDesign: false }))
     const bin = join(temp, 'bin')
     await mkdir(bin)
-    const plan = { body: { choices: { label: '꼬리 생쥐' }, reason: '시험 초안', waitMs: 2500 } }
+    const plan = { body: { choices: { label: '꼬리 생쥐' }, reason: '시험 초안', waitMs: 6000 } }
     for (const tool of ['claude', 'codex']) {
       const file = join(bin, tool)
       await writeFile(file, `#!/bin/sh\nFAKE_PLAN='${JSON.stringify(plan)}' exec node "${resolve('tests/fixtures/fake-cli.mjs')}" "$@"\n`)
@@ -75,11 +78,18 @@ test('R09 · M12d 부위로 몸 틀: 초안 실행 → 몸 틀 열기 → 확정
       const make = card.getByRole('button', { name: '부위로 몸 틀 초안 만들기' })
       const open = card.getByRole('button', { name: '몸 틀 열기' })
       const line = card.getByRole('status')
+      const confirm = page.getByRole('region', { name: '할 일' }).getByRole('button', { name: '2판으로 확정', exact: true })
       /** The card's button stays where it was through the run (사용자 방침: 화면이 움직이지 않음). */
-      const at = async (l: Locator) => (await l.boundingBox())!
+      const at = (locator: Locator) => locator.evaluate((element) => {
+        const { x, y, width, height } = element.getBoundingClientRect()
+        return { x, y: y + element.closest('.stage-side-cards')!.scrollTop, width, height }
+      })
 
       await button('생쥐').click()
       await toStageScreen(page, '부위')
+      const checks = page.locator('.checks-folded')
+      await checks.getByRole('button', { name: '다시 검사', exact: true }).click()
+      await expect(checks.getByText('검사 최신', { exact: true })).toBeVisible({ timeout: 60_000 })
       await expect(make).toBeEnabled()
       await expect(card).toContainText('몸 틀 초안 없음')
       await expect(open).toBeDisabled()
@@ -98,10 +108,25 @@ test('R09 · M12d 부위로 몸 틀: 초안 실행 → 몸 틀 열기 → 확정
         await make.scrollIntoViewIfNeeded()
         const before = await at(make)
         if (width === 900) {
+          await expect(confirm).toBeEnabled()
+          const confirmBefore = await at(confirm)
           await make.click()
           await expect(line).toHaveText(/^몸 틀 초안 만드는 중 · 부위 \d+개$/)
+          await expect(confirm).toBeDisabled()
+          await expect(button('2판으로 확정')).toHaveCount(1)
+          expect(await at(confirm)).toEqual(confirmBefore)
           expect(await at(make)).toEqual(before)
+          // Reopening also reads the stage with the active run already attached.
+          await button('라이브러리').click()
+          await button('생쥐').click()
+          await toStageScreen(page, '부위')
+          await expect(line).toHaveText(/^몸 틀 초안 만드는 중 · 부위 \d+개$/)
+          await expect(confirm).toBeDisabled()
+          await expect(button('2판으로 확정')).toHaveCount(1)
+          expect(await at(confirm)).toEqual(confirmBefore)
           await expect(open).toBeEnabled({ timeout: 60_000 })
+          await expect(confirm).toBeEnabled()
+          expect(await at(confirm)).toEqual(confirmBefore)
           await expect(card).toContainText(/꼬리 생쥐 · 초안: 부위 \d+개/)
         }
         expect(await at(make)).toEqual(before)
