@@ -1309,7 +1309,7 @@ export function Editor({
                 preview={(preview?.mode === 'lit' ? preview.overlay : null) ?? swapPreview}
                 inset={drawer ? drawerH : 0}
                 overlay={played ? null : <>
-                  {rig?.stage === 'joints' && points.length ? <JointBones joints={rig.joints} drag={jointDrag} width={view.width} height={view.height} zoom={zoom} flip={flip} /> : null}
+                  {rig?.stage === 'joints' && points.length ? <JointBones joints={rig.joints} drag={jointDrag} focusedJointId={focusedJointId} width={view.width} height={view.height} zoom={zoom} flip={flip} /> : null}
                   {/* W70b 37번: the handles show with the part tools only, so a stroke of the pencil is never under them. */}
                   {rig && (rig.stage === 'parts' || rig.stage === 'motion') && rigActive && part && rigTools.some((t) => t.id === tool) ? <RigHandles rig={rig} part={part} joined={joined(part)} bone={boneId} frameId={view.frameId} width={view.width} height={view.height} zoom={zoom} flip={flip} act={act} onNote={(text) => setNote({ text, refused: false })} /> : null}
                   {selection && !draggingArea && !selecting && !finishOpen && !dither ? <RegionBar sel={selection} zoom={zoom} flip={flip} width={view.width} height={view.height} cells={composite} actions={regionActions} /> : null}

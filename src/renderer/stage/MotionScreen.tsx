@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import type { EditorStart } from '../editor/editorEntry'
 import type { CharacterTodo, TodoFocus } from '../../shared/characterTodos'
 import { CharacterTodos, useCharacterTodos } from './CharacterTodos'
@@ -110,6 +110,7 @@ export function MotionScreen(props: Props): React.JSX.Element {
   const todos = useCharacterTodos({ root, assetId, current: stageId ?? (activeBuild ? activeBuild.stages.map(({ stageId }) => stageId) : null), runs, revision })
   // p2b 4: the cut plan's main button is the screen's orange one while it shows; the to-do buttons stay plain.
   const [planShown, setPlanShown] = useState(false)
+  const [editorAvailable, setEditorAvailable] = useState(false)
   useEffect(() => {
     let live = true
     void window.aixelMotions.list({ root, assetId }).then((value) => {
@@ -158,7 +159,8 @@ export function MotionScreen(props: Props): React.JSX.Element {
           <div className="motion-form-status" role="alert" tabIndex={error ? 0 : undefined}><ErrorWords text={error} /></div>
           {list?.oldBase ? <OldBaseRebuild root={root} assetId={assetId} oldBase={list.oldBase} onChanged={refresh} /> : null}
           {stageId ? (
-            <MotionDetail key={stageId} {...props} stageId={stageId} runs={runs} fromPick={jobs?.some(({ stages }) => stages.some((stage) => stage.stageId === stageId)) ?? false} onSummaryChange={refresh} onPlanShown={setPlanShown} />
+            <MotionDetail key={stageId} {...props} stageId={stageId} runs={runs} fromPick={jobs?.some(({ stages }) => stages.some((stage) => stage.stageId === stageId)) ?? false}
+              onSummaryChange={refresh} onPlanShown={setPlanShown} onEditorAvailable={setEditorAvailable} />
           ) : list ? (
             <section aria-label={PICK_TAB}>
               {list.pick ? <MotionPicker root={root} assetId={assetId} pick={list.pick} motions={list.motions} runs={runs}
@@ -176,6 +178,7 @@ export function MotionScreen(props: Props): React.JSX.Element {
           ) : error ? null : <p className="hint">동작을 읽는 중입니다…</p>}
         </div>
         <CharacterTodos todos={todos} runs={runs} onOpen={props.onTodo}
+          canOpen={({ focus }) => !stageId || editorAvailable || focus.kind !== 'check' || !focus.editor}
           hereTitle={hereName ? `${hereName}에서 고칠 것` : undefined}
           next={next?.node} nextPrimary={!!next?.primary || (stageId !== null && planShown)} doneWords={stageId === null ? PICK_TODO_WORDS : undefined} />
       </div>
@@ -546,12 +549,18 @@ function HandCarry({ view, disabled, onChoose }: { view: MotionView; disabled: b
 }
 
 function MotionDetail({
-  root, assetId, stageId, frameIds, todoFocus, onOpen, onEditor, onStage, onBase, runs, fromPick, onSummaryChange, onPlanShown
-}: Props & { stageId: string; runs: RunView[]; fromPick: boolean; onSummaryChange: () => void; onPlanShown: (shown: boolean) => void }) {
+  root, assetId, stageId, frameIds, todoFocus, onOpen, onEditor, onStage, onBase, runs, fromPick, onSummaryChange, onPlanShown, onEditorAvailable
+}: Props & {
+  stageId: string; runs: RunView[]; fromPick: boolean; onSummaryChange: () => void; onPlanShown: (shown: boolean) => void
+  onEditorAvailable: (available: boolean) => void
+}) {
   const target: StageTarget = { root, assetId, stageId }
   // A character with 자세 확인 fixes its 관절 and 부위 there (W74 B6p).
   const posing = usePoseTask(root, assetId)
   const [view, setView] = useState<MotionView | null>(null)
+  const [read, setRead] = useState<{ phase: 'loading' | 'ready' } | { phase: 'failed'; error: string }>({ phase: 'loading' })
+  const [readRevision, setReadRevision] = useState(0)
+  const reload = (): void => setReadRevision((value) => value + 1)
   const [plan, setPlan] = useState<MotionPlan | null>(null)
   const [rigText, setRigText] = useState<string | null>(null)
   const [reason, setReason] = useState('')
@@ -568,8 +577,10 @@ function MotionDetail({
   const [skipCutCleanup, setSkipCutCleanup] = useState(false)
   const [resultMode, setResultMode] = useState<CompareMode>('wipe')
   const [resultOpacity, setResultOpacity] = useState(50)
-  // U1 (1): the cut picked in the preview; 「편집기에서 손질」 opens the editor on it.
-  const [cutIndex, setCutIndex] = useState(0)
+  const [cutId, setCutId] = useState<string | null>(null)
+  const frames = view?.frames
+  const cutIndex = Math.max(0, frames?.findIndex(({ id }) => id === cutId) ?? -1)
+  const selectCut = useCallback((index: number) => setCutId(frames?.[index]?.id ?? null), [frames])
   const pick = useRunChoice(view?.picture === 'drawn' || (view?.plan.kind === 'draw' && !view.model) ? 'pick' : 'none')
   const picked: RunWorker = { type: 'cli', choice: pick.choice }
   const focus = useProfileRefresh(root)
@@ -591,7 +602,7 @@ function MotionDetail({
   const detail = useRef<HTMLDivElement>(null)
   const handledTodo = useRef<TodoFocus | undefined>(undefined)
   useEffect(() => {
-    if (!view || !todoFocus || !detail.current || handledTodo.current === todoFocus) return
+    if (read.phase !== 'ready' || !todoFocus || !detail.current || handledTodo.current === todoFocus) return
     const { kind } = todoFocus
     const key = kind === 'conflict' ? `conflict:${todoFocus.cutId}` : kind === 'shape' ? `shape:${todoFocus.key}`
       : kind === 'plan' && todoFocus.cut ? `plan:${todoFocus.cut}` : kind
@@ -609,19 +620,26 @@ function MotionDetail({
     }
     node.focus({ preventScroll: true })
     node.scrollIntoView({ block: 'nearest' })
-  }, [todoFocus, view])
+  }, [todoFocus, view, read.phase])
   const conflictFocus = todoFocus?.kind === 'conflict' ? todoFocus : undefined
   const stageRunState = `${run ? `${run.runId}:${run.state}:${run.decision}` : ''}|${noteRun ? `${noteRun.runId}:${noteRun.state}` : ''}|${recheck ? `${recheck.runId}:${recheck.state}` : ''}`
-  useEffect(() => {
+  // Activity tears down layout effects when it hides the detail. On return, lock the previous view before paint.
+  useLayoutEffect(() => {
     let live = true
+    setRead({ phase: 'loading' })
     void window.aixelMotions.open({ root, assetId, stageId }).then((value) => {
       if (!live) return
       setView(value)
-    }, (error: unknown) => { if (live) setStatus(messageOf(error)) })
+      setRead({ phase: 'ready' })
+    }, (error: unknown) => { if (live) setRead({ phase: 'failed', error: messageOf(error) }) })
     return () => { live = false }
-  }, [root, assetId, stageId, focus, stageRunState, conflictFocus])
+  }, [root, assetId, stageId, focus, stageRunState, conflictFocus, readRevision])
+  useLayoutEffect(() => {
+    onEditorAvailable(read.phase === 'ready' && !busy)
+  }, [read.phase, busy, onEditorAvailable])
 
   const act = async (job: () => Promise<void>): Promise<void> => {
+    if (busy) return
     setBusy(true)
     setStatus(null)
     try { await job() }
@@ -631,7 +649,13 @@ function MotionDetail({
   const planShown = !!view && (!view.draftHash || view.sourceVersion !== view.selectedSourceVersion)
   useEffect(() => { onPlanShown(planShown) }, [planShown, onPlanShown])
   useEffect(() => () => onPlanShown(false), [onPlanShown])
-  if (!view) return <div className={status ? 'motion-status' : 'hint'} role="status">{status ? <ErrorWords text={status} /> : '동작을 읽는 중입니다…'}</div>
+  const readNotice = read.phase === 'failed' ? (
+    <div className="motion-status" role="status">
+      <ErrorWords text={read.error} />
+      <button type="button" className="btn btn-sm" onClick={reload}>다시 읽기</button>
+    </div>
+  ) : read.phase === 'loading' ? <p className="hint" role="status">동작을 읽는 중입니다…</p> : null
+  if (!view) return <>{readNotice}</>
   const reasonText = reasonTyped ? confirmReason : view.lastReason?.reason ?? ''
   const currentPlan = plan ?? view.plan
   const planForSave = (): MotionPlan => {
@@ -718,10 +742,10 @@ function MotionDetail({
     if (action === 'cells' && !drawn && run?.worker.type === 'app' && view.model?.template) {
       // W56a: the app built a 기본 동작 without a review before it; the 자세 검토 runs now and only notes.
       const built = await window.aixelMotions.open(target)
-      setView(built)
       const noted = await window.aixelRuns.startRun({ target, task: { kind: 'poseNote' }, worker: picked, seenDraftHash: built.draftHash })
       if (!noted.ok) setStatus(`컷을 받아들였습니다. 자세 검토는 시작하지 못했습니다: ${noted.error}`)
-    } else if (action !== 'underlay') setView(await window.aixelMotions.open(target))
+    }
+    if (action !== 'underlay') reload()
     onSummaryChange()
     if (action === 'underlay') onEditor(stageId)
   }
@@ -733,7 +757,7 @@ function MotionDetail({
     if (!editor.ok) { setCutStatus(editor.error); return }
     if (editor.view.docHash !== view.draftHash) {
       setCutStatus('보고 있던 작업본이 바뀌었습니다. 컷을 다시 확인해 주세요.')
-      setView(await window.aixelMotions.open(target))
+      reload()
       return
     }
     const why = restoreId ? editor.view.restoreWhy : editor.view.rig?.rebuildCuts.length ? null : '다시 지을 컷이 없습니다.'
@@ -743,7 +767,7 @@ function MotionDetail({
       : { type: 'rigRebuildAll' })
     if (!applied.ok) { setCutStatus(applied.error); return }
     setIssue(null)
-    setView(await window.aixelMotions.open(target))
+    reload()
     setCutStatus(applied.message ?? (restoreId ? '이 컷을 되돌렸습니다.' : '고친 점을 모든 컷에 적용했습니다.'))
     onSummaryChange()
   })
@@ -777,8 +801,8 @@ function MotionDetail({
       ) : null}
     </div>
   )
-  return (
-    <div ref={detail}>
+  const body = (
+    <div ref={detail} hidden={read.phase !== 'ready'}>
       <div className="motion-heading">
         <div>
           <h1>{motionName(view)} {view.version !== null ? <span className="hint">{view.version}판</span> : null}</h1>
@@ -813,7 +837,10 @@ function MotionDetail({
             </div>
           ) : null}
         </section>
-        {view.draftHash ? <button type="button" className="btn" onClick={() => onEditor(stageId, { frameId: view.frames[Math.min(cutIndex, view.frames.length - 1)]?.id })}>편집기에서 손질</button> : null}
+        {view.draftHash ? <button type="button" className="btn" disabled={busy} onClick={() => {
+          selectCut(cutIndex)
+          onEditor(stageId, { frameId: view.frames[cutIndex]?.id })
+        }}>편집기에서 손질</button> : null}
       </div>
       {view.upstreamChanged ? (
         <div className="motion-banner">
@@ -861,7 +888,7 @@ function MotionDetail({
       ))}</ul> : null}
       <div className="motion-layout">
         <div className="motion-column">
-          <MotionPreview view={view} index={cutIndex} onIndex={setCutIndex} todoFocus={todoFocus} skipCutCleanup={skipCutCleanup} onSkipCutCleanup={setSkipCutCleanup}
+          <MotionPreview view={view} index={cutIndex} onIndex={selectCut} todoFocus={todoFocus} skipCutCleanup={skipCutCleanup} onSkipCutCleanup={setSkipCutCleanup}
             onRedraw={drawn ? (id) => { setLocalCuts([id]); setMoreCuts(false); setHandAllowedFor(null); setReason('') } : undefined}
             onRestore={view.draftHash ? (id) => editCuts(id) : undefined} editWhy={chooseWhy} cutStatus={cutStatus}
             onRebuild={view.draftHash && view.plan.kind === 'rig' ? () => editCuts() : undefined} />
@@ -1040,7 +1067,7 @@ function MotionDetail({
                 <ZoomCard src={view.frames[issueIndex]?.preview ?? null} title={issueIndex < 0 ? null : `컷 ${issueIndex + 1}`}
                   cell={issueCell} text={selectedIssue ? splitCells(selectedIssue.text).head : '검사 목록에서 칸을 골라 주세요.'} />
                 <div className="motion-actions">
-                  <button type="button" className="btn" disabled={!issueCell} onClick={() => {
+                  <button type="button" className="btn" disabled={busy || !issueCell} onClick={() => {
                     if (issueCell) onEditor(stageId, { issueCell })
                   }}>이 칸을 편집기에서 열기</button>
                   <button type="button" className="btn" disabled={!!chooseWhy} onClick={() => void act(() =>
@@ -1144,6 +1171,7 @@ function MotionDetail({
       </div>
     </div>
   )
+  return <>{readNotice}{body}</>
 }
 
 /** 2판 2-11: a rule per row (its cuts beside it); opening it lists every item, with its cells and the editor link. */

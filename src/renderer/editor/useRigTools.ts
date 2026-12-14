@@ -84,7 +84,7 @@ export function useRigTools({ view, zoom, flip, act, setNote, initialPartId, ini
       return act({ type: 'rigMoveCells', to: part.id, cells })
     }
     if (kind === 'down') {
-      const index = jointIndexAt(rig.joints, pointer, { width: view.width, zoom, flip })
+      const index = jointIndexAt(rig.joints, pointer, { width: view.width, zoom, flip }, focusedJointId)
       if (index === null) return setNote({ text: '가까운 관절이 없습니다. 관절 점 가까이를 눌러 끌어 주세요', refused: false })
       setFocusedJointId(undefined)
       return setJointDrag({ ...rig.joints[index] })
