@@ -69,7 +69,7 @@ const METHOD_HINTS: Record<(typeof METHODS)[number], string> = {
   픽셀: 'AI 시안 · 팔레트',
   '가져온 그림 세트': 'PNG 또는 그림 세트 폴더',
   '2D 그림': '자유 색',
-  '3D': '3D 모델 렌더 → 시작할 그림'
+  '3D': '3D 렌더 → 픽셀 에셋 → 게임에 보내기'
 }
 /** 4-2: the effect ways, each with what it makes. */
 const EFFECT_MODES: readonly (readonly [EffectMode, string, string])[] = [

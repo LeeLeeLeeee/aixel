@@ -153,6 +153,7 @@ export function stageSituation(stage: StageView, graph: StageGraph, stages: Stag
   const upstream = stage.upstream.find((item) => !item.asset)
   const sendable = !traits.pictureSet && !traits.scene && latest && traits.exportStage && (isLatestDraft(stage, latest) || !stage.draft) ? latest : null
   const sideRun = going && !!run && (run.task.kind === 'body' || run.task.kind === 'check')
+  const confirmWhy = stage.confirmWhyWithoutBodyRun === undefined ? stage.confirmWhy : stage.confirmWhyWithoutBodyRun
   const at = stages.findIndex((s) => s.def.id === stage.def.id)
   return {
     stage, traits, labels, batch, run, going, waiting,
@@ -167,7 +168,7 @@ export function stageSituation(stage: StageView, graph: StageGraph, stages: Stag
     upstream,
     upstreamShown: stage.state === 'upstream-changed' && !!upstream && !going && !waiting,
     sendable,
-    confirmable: !!stage.draft && !isLatest && stage.confirmWhy === null && !stage.confirmReason && !sendable && !stage.heldWhy &&
+    confirmable: !!stage.draft && !isLatest && confirmWhy === null && !stage.confirmReason && !sendable && !stage.heldWhy &&
       (!going || sideRun) && !waiting && stage.state !== 'upstream-changed',
     // p2b 3: skip later stages already confirmed (손질 opened again after 모형 v1 no longer says 「다음 단계로 · 모형」).
     following: laterToDo(stages.slice(at + 1)),

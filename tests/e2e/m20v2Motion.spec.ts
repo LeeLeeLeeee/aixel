@@ -116,7 +116,7 @@ async function riglessMotionCase(check: '단계' | '실패') {
       await page.getByRole('navigation', { name: '동작 목록' }).getByRole('button', { name: '동작 더 만들기', exact: true }).click()
       const todos = page.getByRole('region', { name: '할 일' })
       await expect(todos.getByRole('heading', { name: '지어 둔 동작에서 고칠 것' })).toBeVisible()
-      const queued = todos.getByRole('listitem').filter({ hasText: '걷기 · AI 실행 중 멈췄습니다.' })
+      const queued = todos.getByRole('listitem').filter({ hasText: '걷기' }).filter({ hasText: RAW })
       await expect(queued.getByRole('button', { name: '동작 열기' })).toBeVisible()
       const details = queued.locator('details').filter({ hasText: RAW })
       if (await details.getAttribute('open') !== null) await details.getByText('자세히').click()

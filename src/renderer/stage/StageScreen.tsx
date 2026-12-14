@@ -1329,6 +1329,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
       }
       case 'confirm': {
         const { justTaken } = step
+        const confirmBusy = p.busy || going || stage.confirmWhyWithoutBodyRun !== undefined
         const weapon = missingRequestedWeapon(stage)
         if (weapon && stage.draft) {
           const seen = stage.draft.documentHash
@@ -1337,8 +1338,8 @@ export function StageBody(p: BodyProps): React.JSX.Element {
             <NextAction title={`${weapon}${wordJosa(weapon, '을', '를')} 찾지 못했습니다`}
               text="무기 없이 확정하면 동작에 무기 끝이 없습니다.">
               <div className="todo-next-buttons">
-                <button type="button" className="btn-primary" disabled={p.busy || going} onClick={addWeapon}>무기 관절 만들기</button>
-                <button type="button" className="btn" disabled={p.busy || going} onClick={() => void confirm()}>무기 없이 확정</button>
+                <button type="button" className="btn-primary" disabled={confirmBusy} onClick={addWeapon}>무기 관절 만들기</button>
+                <button type="button" className="btn" disabled={confirmBusy} onClick={() => void confirm()}>무기 없이 확정</button>
               </div>
             </NextAction>
           )
@@ -1351,7 +1352,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
               {editLabel}
             </button> : null}
             {skipCleanButton}
-            <button type="button" className="btn-primary" disabled={p.busy || going} onClick={() => void confirm()}>{confirmLabel(stage, next)}</button>
+            <button type="button" className="btn-primary" disabled={confirmBusy} onClick={() => void confirm()}>{confirmLabel(stage, next)}</button>
           </div>
           {scene && traits.sceneModel && !latest ? (
             <div className="todo-next-buttons">
@@ -1464,6 +1465,8 @@ export function StageBody(p: BodyProps): React.JSX.Element {
       default: return null
     }
   })()
+  // Keep the request form below the body-plan controls in place during a body run.
+  const bodySideRun = sideRun && run?.task.kind === 'body'
   const confirmNote = step?.kind === 'render' || stage.confirmWhy === '이미 확정한 판입니다.' ? null : stage.confirmWhy
   const editInTodo = !!step?.edit || todos.groups.some(({ kind, rows: [first] }) =>
     kind === 'must' && first.stageId === stage.def.id && first.focus.kind === 'check' && first.focus.editor)
@@ -1486,7 +1489,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
       </section>
     )
     // A character's 할 일 shows the run's time and 실행 취소 (U2-2); other assets keep the run card.
-    if (run && going) return traits.character && !sideRun ? null : <RunCard run={run} scope={runScope(run)} reason={runReason(run)} log={log} now={now} onCancel={() => void cancel()} />
+    if (run && going && !bodySideRun) return traits.character && !sideRun ? null : <RunCard run={run} scope={runScope(run)} reason={runReason(run)} log={log} now={now} onCancel={() => void cancel()} />
     if (paintRefine && waiting) return <section className="card">
       <h3>다시 그린 그림</h3>
       <div className="run-actions">
@@ -1860,6 +1863,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
             </div>
           ) : null}
           {action}
+          {run && going && bodySideRun ? <RunCard run={run} scope={runScope(run)} reason={runReason(run)} log={log} now={now} onCancel={() => void cancel()} /> : null}
           {graph.finish && <FinishSetting root={root} assetId={assetId} view={graph.finish} onSaved={p.onGraphChanged} setMessage={p.setMessage} />}
           <PastRuns runs={runs.filter((entry) => entry.target.stageId === stage.def.id && isEnded(entry)
             && entry.task?.kind !== 'motionDraft' && entry.task?.kind !== 'check'
@@ -1912,7 +1916,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
               editWhy={editWhy}
               error={sendError?.version === sendable.version ? sendError.text : folderError}
             />
-          ) : step?.kind === 'confirm' ? null : traits.character && stage.confirmWhy !== null ? (
+          ) : step?.kind === 'confirm' ? null : traits.character && stage.confirmWhy !== null && !bodySideRun ? (
             // M20 3: nothing to confirm, so no card fixed at the bottom over 다시 요청: why, in the cards' flow,
             // unless 「할 일」 says it already (확정했습니다, 렌더할 차례입니다).
             !confirmNote && !editOnly ? null : <section className="card confirm-note">

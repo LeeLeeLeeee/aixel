@@ -188,7 +188,7 @@ test('L04 도구별 계정과 모델은 저장한 값만 다음 요청에 전달
         await group.getByLabel('기본 계정').selectOption(saved[tool].account)
       }
       await dialog.getByRole('button', { name: '저장', exact: true }).click()
-      await expect(dialog).toContainText('저장한 그대로입니다')
+      await expect(dialog.getByText('저장됨', { exact: true })).toBeVisible()
       await dialog.getByRole('button', { name: '닫기', exact: true }).click()
       for (const [i, tool] of (['codex', 'claude'] as const).entries()) {
         await openNewAsset(page)

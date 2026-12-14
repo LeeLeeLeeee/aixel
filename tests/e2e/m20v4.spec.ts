@@ -60,7 +60,8 @@ test('M20 V4: 꺼 둔 검사를 이름으로, 그 에셋에 있는 것만 센다
       await pop.locator('label', { hasText: '색 덩어리' }).getByRole('checkbox').click()
       await expect(summary).toHaveText('검사: 색 덩어리 꺼 둠')
       await pop.getByRole('button', { name: '이 설정을 새 에셋 기본으로' }).click()
-      await expect(pop).toContainText('새 에셋 기본을 저장했습니다 · 색 덩어리 꺼 둠')
+      await expect(pop).toContainText('라이브러리 기본 저장됨')
+      expect(await offIn(join(lib.root, 'check-defaults.json'))).toEqual(['clusters'])
       await summary.click()
 
       // A 3D asset made after it starts from that default; 색 덩어리 is not one of its checks.
@@ -83,7 +84,7 @@ test('M20 V4: 꺼 둔 검사를 이름으로, 그 에셋에 있는 것만 센다
       await page.getByRole('button', { name: '여우', exact: true }).click()
       await expect(summary).toHaveText('검사: 모두 켬')
       await summary.click()
-      await expect(pop).toContainText('라이브러리 기본: 이 에셋의 검사는 모두 켬')
+      await expect(pop.getByRole('button', { name: '라이브러리 기본으로 맞추기' })).toBeDisabled()
       await shot(page, 'm20-11-scene-all-on')
       // Off on the 3D asset and saved as the default: 색 덩어리 stays in the asset and in the default.
       await pop.locator('.asset-checks-rules > summary').click()
@@ -91,7 +92,7 @@ test('M20 V4: 꺼 둔 검사를 이름으로, 그 에셋에 있는 것만 센다
       await expect(summary).toHaveText('검사: 떨어진 점 꺼 둠')
       expect((await offIn(join(foxDir, 'check-settings.json'))).sort()).toEqual(['clusters', 'stray'])
       await pop.getByRole('button', { name: '이 설정을 새 에셋 기본으로' }).click()
-      await expect(pop).toContainText('새 에셋 기본을 저장했습니다')
+      await expect(pop).toContainText('라이브러리 기본 저장됨')
       expect((await offIn(join(lib.root, 'check-defaults.json'))).sort()).toEqual(['clusters', 'stray'])
       await summary.click()
 
@@ -146,7 +147,8 @@ test('M20 V4: 오래된 3D 에셋에서 기본으로 저장해도 픽셀 검사 
         await pop.locator('label', { hasText: '색 덩어리' }).getByRole('checkbox').click()
         await expect(summary).toHaveText(on ? '검사: 모두 켬' : '검사: 색 덩어리 꺼 둠')
         await pop.getByRole('button', { name: '이 설정을 새 에셋 기본으로' }).click()
-        await expect(pop).toContainText('새 에셋 기본을 저장했습니다')
+        await expect(pop).toContainText('라이브러리 기본 저장됨')
+        expect(await offIn(defaults)).toEqual(on ? [] : ['clusters'])
         await summary.click()
       }
       const saveFromFox = async (name: string): Promise<void> => {
@@ -154,10 +156,9 @@ test('M20 V4: 오래된 3D 에셋에서 기본으로 저장해도 픽셀 검사 
         await expect(summary).toHaveText('검사: 모두 켬')
         await summary.click()
         // Its list shows the same as the default: nothing to match, and saving keeps the pixel default as it is.
-        await expect(pop).toContainText(/라이브러리 기본: (이 에셋의 검사는 )?모두 켬/)
         await expect(pop.getByRole('button', { name: '라이브러리 기본으로 맞추기' })).toBeDisabled()
         await pop.getByRole('button', { name: '이 설정을 새 에셋 기본으로' }).click()
-        await expect(pop).toContainText('새 에셋 기본을 저장했습니다')
+        await expect(pop).toContainText('라이브러리 기본 저장됨')
         await summary.click()
       }
 

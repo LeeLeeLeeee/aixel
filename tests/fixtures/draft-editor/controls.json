@@ -1,7 +1,7 @@
 [
   {
     "step": "막 연 때",
-    "confirmation": "확정한 판 없음 · 지금 작업본을 확정할 수 있습니다",
+    "confirmation": "확정한 판 없음 · 확정 가능",
     "run": "",
     "confirm": true,
     "undo": false,
@@ -9,7 +9,7 @@
   },
   {
     "step": "고친 뒤",
-    "confirmation": "확정한 판 없음 · 지금 작업본을 확정할 수 있습니다",
+    "confirmation": "확정한 판 없음 · 확정 가능",
     "run": "AI 실행 중",
     "confirm": true,
     "undo": true,
@@ -17,7 +17,7 @@
   },
   {
     "step": "되돌린 뒤",
-    "confirmation": "확정한 판 없음 · 지금 작업본을 확정할 수 있습니다",
+    "confirmation": "확정한 판 없음 · 확정 가능",
     "run": "AI 실행 중",
     "confirm": true,
     "undo": false,
@@ -33,7 +33,7 @@
   },
   {
     "step": "다른 곳에서 고친 뒤",
-    "confirmation": "확정한 1판 · 지금 작업본을 확정할 수 있습니다",
+    "confirmation": "확정한 1판 · 확정 가능",
     "run": "AI 실행 중",
     "confirm": true,
     "undo": true,

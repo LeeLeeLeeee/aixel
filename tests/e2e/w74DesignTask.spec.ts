@@ -477,19 +477,19 @@ test('D04 디자인 옛 판 보기, 다시 시작 그만두기, 라이브러리 
       // 1판 is looked at; 다시 시작 is asked, then called off.
       await page.locator('summary', { hasText: '안에 남은 기록' }).click()
       await records.getByRole('button', { name: /^1판/ }).click()
-      await expect(action(page)).toContainText('디자인 고르기 1판을 보는 중입니다')
+      await expect(action(page).getByRole('button', { name: '작업본으로 돌아가기' })).toBeEnabled()
       await button(page, '이 판에서 다시 시작…').click()
       await expect(button(page, '보관하고 1판에서 다시 시작')).toBeVisible()
       await button(page, '그만두기').click()
       await expect(button(page, '이 판에서 다시 시작…')).toBeVisible()
-      await expect(action(page)).toContainText('디자인 고르기 1판을 보는 중입니다')
+      await expect(action(page).getByRole('button', { name: '작업본으로 돌아가기' })).toBeEnabled()
       await shot(page, 'd04-old-version')
 
       // Back from the library: the newest draft, 시안 2 picked and confirmed.
       await button(page, '라이브러리').click()
       await button(page, '기사').click()
       await toTaskScreen(page, '디자인 고르기')
-      await expect(action(page)).not.toContainText('보는 중입니다')
+      await expect(action(page).getByRole('button', { name: '작업본으로 돌아가기' })).toHaveCount(0)
       await expect(page.locator('.design-card')).toHaveCount(2)
       await expect(page.locator('.design-card').nth(1).getByRole('button', { name: '선택됨 · 다시 누르면 취소' })).toBeVisible()
       await expect(button(page, '시안 2 확정함')).toBeDisabled()

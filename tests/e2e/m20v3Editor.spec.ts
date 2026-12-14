@@ -88,6 +88,21 @@ test('손질 그림과 발끝이 창과 서랍에 맞고 지적 세 줄과 다�
       await expect(zoom).not.toHaveText(large)
       // W74 wfix-d (5db4f1b): the view bar's toggles are 36px, so one row is 36 + 10 padding + 1 border.
       expect((await page.locator('.ed-viewbar').boundingBox())?.height).toBe(47)
+      const looks = page.getByRole('group', { name: '보기', exact: true })
+      const plain = looks.getByRole('button', { name: '그대로', exact: true })
+      const silhouette = looks.getByRole('button', { name: '실루엣', exact: true })
+      const lookButtons = await looks.getByRole('button').all()
+      expect(lookButtons).toHaveLength(3)
+      const boxes = await Promise.all(lookButtons.map((button) => button.boundingBox()))
+      for (const box of boxes) {
+        expect(box?.width).toBeGreaterThanOrEqual(36)
+        expect(box?.height).toBeGreaterThanOrEqual(36)
+      }
+      await silhouette.click()
+      await expect(silhouette.locator('.ed-picked')).toBeVisible()
+      await expect(plain.locator('.ed-picked')).toBeHidden()
+      expect(await Promise.all(lookButtons.map((button) => button.boundingBox()))).toEqual(boxes)
+      await plain.click()
       const area = page.locator('.ed-canvas-area')
       const beforeMore = await area.boundingBox()
       const more = page.getByRole('button', { name: '더 보기', exact: true })

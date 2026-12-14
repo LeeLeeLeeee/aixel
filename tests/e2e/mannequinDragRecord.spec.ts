@@ -221,7 +221,7 @@ test('3D 손잡이 끌기가 저장하는 값, 안내 글, 픽셀 미리 보기'
       await step('model-nudge-end', modelRead)
       // 몸 옮기기 past ±2.
       await part('몸 전체')
-      await button('옮기기').click()
+      await button('몸 전체 옮기기').click()
       ;({ fit, posed } = await model())
       await pointDrag(page, new Vector3().setFromMatrixPosition(parentFrame(fit, posed, fit.rest, null)), 400, -60, 10)
       await step('model-root-end', modelRead)
@@ -246,19 +246,17 @@ test('3D 손잡이 끌기가 저장하는 값, 안내 글, 픽셀 미리 보기'
       await more.click()
       const useMoveHandle = async (): Promise<void> => {
         await more.click()
-        await options.getByRole('button', { name: '옮기기', exact: true }).click()
+        await options.getByRole('button', { name: /^(자세|몸 전체) 옮기기$/ }).click()
         await more.click()
       }
       const properties = page.locator('.pm-props')
       const motionReadOf = (id: string) => async (): Promise<Step> => {
         const doc = (await openLibraryDoc(lib, 'motion', id)).document as MotionDoc
         const selectedCut = await page.getByRole('listitem').and(page.locator('[aria-pressed="true"]')).getAttribute('aria-label')
-        const part = await properties.getByRole('heading').innerText()
-        const moving = await properties.getByText('옮기기 손잡이 사용 중', { exact: true }).isVisible()
+        const mode = await page.locator('.sc-view-label').innerText()
         const selectedRing = await properties.getByRole('button', { name: / 고리$/, pressed: true }).all()
         const angle = (await selectedRing[0]?.getAttribute('aria-label'))?.replace(/ 고리$/, '')
-        // W70p split the recorded label across the cut strip and the side panel. The ring itself shows only degrees.
-        const label = [selectedCut, part, moving ? '옮기기' : '돌리기', angle].filter(Boolean).join(' · ')
+        const label = [selectedCut, mode, angle].filter(Boolean).join(' · ')
         const ring = (await page.locator('.mq-ring-label').allInnerTexts()).map((degrees) => `${angle} ${degrees}`)
         return {
           keys: doc.keys,

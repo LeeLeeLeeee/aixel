@@ -65,7 +65,7 @@ test('W74 B7: 일 줄로 동작, 게임에 보내기, 일 화면을 오가고 �
       expect.soft(await stripTop()).toBe(designTop)
       await page.getByRole('navigation', { name: '동작 목록' }).getByRole('button', { name: /^걷기/ }).click()
       const guide = page.locator('.motion-send-guide')
-      await expect(guide).toContainText('일 줄의 「게임에 보내기」')
+      await expect(guide.getByRole('button', { name: '게임에 보내기', exact: true })).toBeEnabled()
 
       // 동작 → 게임에 보내기 from the line under the motion, then back to a task from the strip there.
       await guide.getByRole('button', { name: '게임에 보내기', exact: true }).click()

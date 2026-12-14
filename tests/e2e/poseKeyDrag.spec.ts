@@ -236,7 +236,7 @@ test('동작 각도 입력은 해당 컷에서만 저장되고, 범위 밖 입�
 
       await angle.fill('999')
       await expect(page.locator('.ed-state')).toHaveText('각도 범위 밖 · Esc')
-      await expect(page.locator('.mq-problem')).toHaveText(/앞으로 들기는 .*°로 적어 주세요/)
+      await expect(page.locator('.mq-problem')).toHaveText('앞으로 들기 · -60–180° 입력')
       await expect(angle).toHaveAttribute('aria-invalid', 'true')
       await expect(confirm).toBeDisabled()
       await expect(confirm).toHaveAttribute('title', '각도 범위 밖 · Esc')

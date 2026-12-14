@@ -501,6 +501,8 @@ export interface StageView {
   activeRunId: string | null
   /** Why 확정 is off, or null when the person may confirm (꺼진 버튼 옆의 까닭). */
   confirmWhy: string | null
+  /** Draft's confirm reason before the body run's temporary block, used to keep the action in place. */
+  confirmWhyWithoutBodyRun?: string | null
   /** Why 다시 요청 is off, or null. */
   redoWhy: string | null
   /** M6a. Set on stages whose `def.kindPanel` is set. */

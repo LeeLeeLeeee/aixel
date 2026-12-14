@@ -214,14 +214,14 @@ test('4-10, 4-11, 4-13: 레이어 화면 단추와 막대는 패널 안, 목록�
     await expect(page.getByRole('slider', { name: '투명도' })).toBeVisible()
     expect(await outside(page, '.fxs-compare-row input[type=range], .fxs-compare-row .fxs-field')).toEqual([])
 
-    // 4-13: the list says the arrow keys move the picked layer, and they do; the order stays.
+    // 4-13: the chosen layer moves with the arrow keys and the layer order stays.
     const list = page.locator('.layer-list')
-    await expect(list).toContainText('화살표 키는 고른 레이어의 자리를 옮깁니다.')
-    await expect(list).not.toContainText('↑↓로 순서 바꾸기')
     const rows = () => list.locator('[data-testid^="layer-row-"]').evaluateAll((els) => els.map((el) => el.getAttribute('data-testid')))
     const order = await rows()
     const first = list.locator('.layer-row:not(.layer-row-character) .layer-pick').first()
     await first.click()
+    await expect(first).toHaveAttribute('aria-pressed', 'true')
+    await expect(page.getByTestId('layer-move-state')).toHaveAttribute('title', /화살표 1픽셀/)
     const x = Number(await page.getByLabel('위치 x').inputValue())
     await first.focus()
     await page.keyboard.press('ArrowRight')

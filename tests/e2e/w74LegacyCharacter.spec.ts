@@ -80,7 +80,7 @@ test('K01b · 픽셀 원본 없는 쿼터 두발의 손질 2판과 출처', asyn
     await f.run(async (page) => {
       await button(page, '쿼터 두발').click()
       await toTaskScreen(page, '픽셀 손질')
-      await expect(page.getByRole('region', { name: '후보 준비' })).toContainText('픽셀 원본이 있어야 합니다')
+      await expect(button(page, '손질 단계 화면에서 이어 하기')).toBeEnabled()
       await button(page, '손질 단계 화면에서 이어 하기').click()
       await expect(page.locator('.stage-title h1')).toHaveText('손질')
       await button(page, '직접 고치기').click()
@@ -195,7 +195,7 @@ test('K03 · 톨에서 정리 없이 넘기면 기존 손질 판을 보존하고
       await expect(button(page, '받기')).toBeEnabled({ timeout: 60_000 })
       await button(page, '정리 없이 넘기기').click()
       await expect(page.locator('.stage-title h1')).toHaveText('손질')
-      await expect(page.getByText(/정리 없이 넘겨 정리 \d+판으로 확정했습니다. 손질에서 이어 고칩니다./)).toBeVisible()
+      await expect(page.getByText(`정리 ${cleanBefore.version + 1}판 확정`, { exact: true })).toBeVisible()
       const skipped = await clean.readVersion(cleanBefore.version + 1)
       expect(skipped.inputs).toEqual([versionRef(asset, base)])
       expect(skipped.documentHash).toBe(base.documentHash)

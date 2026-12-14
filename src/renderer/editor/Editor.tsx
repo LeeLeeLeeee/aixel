@@ -1260,8 +1260,7 @@ export function Editor({
         </nav>
         <section className="ed-center">
           <div className="ed-viewbar">
-            <span className="dim-text">보기</span>
-            <div className="ed-seg">
+            <div className="ed-seg" role="group" aria-label="보기">
               {(
                 [
                   ['plain', '그대로'],
@@ -1277,7 +1276,7 @@ export function Editor({
                   onClick={() => setLook(id)}
                 >
                   {label}
-                  <span className="ed-picked" aria-hidden="true"> · 선택</span>
+                  <span className="ed-picked" aria-hidden="true">선택</span>
                 </button>
               ))}
             </div>

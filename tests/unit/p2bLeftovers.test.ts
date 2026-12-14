@@ -8,19 +8,15 @@ import type { MannequinFit } from '../../src/shared/mannequin'
 import type { StageDef, StageGraph, StageView } from '../../src/shared/stages'
 import { stageSituation } from '../../src/renderer/stage/stageModel'
 
-/** 받침 있는 마지막 글자 뒤엔 은, 없으면 는 (시험이 따로 셈). */
-const topic = (word: string): string => ((word.charCodeAt(word.length - 1) - 0xac00) % 28 === 0 ? '는' : '은')
-
-describe('p2b 2: 이름 뒤 조사를 받침에 맞춘다', () => {
-  it('관절 단계의 가려진 부위 글이 「왼 위팔는」이 아니라 받침대로 조사를 붙인다', () => {
+describe('p2b 2: 관절 단계의 가려진 부위 알림', () => {
+  it('가려진 부위의 이름을 조사 없이 나열한다', () => {
     const body = blankImage(64, 64)
     for (let y = 6; y < 60; y++) for (let x = 26; x < 38; x++) setPixel(body, x, y, '#c0602e')
     // Side view, arms down: the far arm hides behind the body.
     const fit: MannequinFit = { ...initialFit('humanoid', { azimuth: 270, elevation: 0 }, body), rest: {} }
     const text = modelOverlapCheck(fit, guideImage(fit, fit.rest, 64, 64, { joints: false }), 'f').text
-    const m = /가려 보이지 않는 부위 (.+?)(은|는) 부위 단계에서/.exec(text)
-    expect(m, text).not.toBeNull()
-    expect(m![2]).toBe(topic(m![1]))
+    const hidden = text.split(' · ').find((word) => word.startsWith('가려진 부위 '))
+    expect(hidden).toBe('가려진 부위 왼 위팔, 왼 아래팔, 왼 손, 왼 허벅지, 왼 정강이, 왼 발')
   })
 })
 
