@@ -17,6 +17,7 @@ import split
 from rig_io import part_name, read_json, write_json
 from split_pkg.flex_review import flex, flex_sheet, limb_names
 from split_pkg.geometry import fitted
+from split_pkg.guides import GuideStop, load_guides
 from split_pkg.joints import joint_checks, joints_image
 from stage import Skips
 
@@ -66,12 +67,15 @@ def recut(root, out, scratch, args):
     if (root / "moves.json").is_file():
         request["edits"] = "moves.json"
     # Review from the new cut while keeping the original joints for the fit report.
-    split.parts_split(request, root, out)
+    cut = split.parts_split(request, root, out)
+    if "guide_problems" in cut:
+        raise GuideStop(cut["guide_problems"])
     review = work(scratch, "review")
     rig, parts = rig2d.load(out)
     base, _, line, mats = split.inputs(BASE, root, rig)
     model = read_json(root / "model.json") if (root / "model.json").is_file() else None
-    split.review_parts(review, read_json(root / "rig.json"), rig, parts, base, line, mats, skips=Skips(args), model=model)
+    split.review_parts(review, read_json(root / "rig.json"), rig, parts, base, line, mats, skips=Skips(args), model=model,
+                       guides=load_guides(root, rig))
     for name in ("review", "checks.json", "recompose.png"):
         (review / name).replace(out / name)
     (out / "base.png").unlink()
@@ -82,6 +86,8 @@ def fill_hidden(root, out, scratch, _args):
     split.parts_fill(BASE, root, filled)
     if (root / "model.json").is_file():   # W75: 「모형보다 넓은 부위」 is judged on the filled parts too
         shutil.copyfile(root / "model.json", filled / "model.json")
+    if (root / "guides.json").is_file():
+        shutil.copyfile(root / "guides.json", filled / "guides.json")
     review = work(scratch, "review")
     split.parts_review(BASE, filled, review)
     (filled / "parts").replace(out / "parts")
@@ -355,6 +361,8 @@ def run(mode, root):
             result.update(ok=True, files=files)
         except Exception as error:
             out.mkdir(exist_ok=True)
+            if isinstance(error, GuideStop):
+                result["guide_problems"] = error.problems
             message = str(error)
             if isinstance(error, ValueError) and re.search("[가-힣]", message):
                 result["error"] = message

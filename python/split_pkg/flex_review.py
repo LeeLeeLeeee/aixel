@@ -261,7 +261,7 @@ def part_reach(rig, model, slots, images, base):
     return out
 
 
-def review_parts(out, sent, rig, parts, base, line, mats, *, skips=None, look=False, model=None):
+def review_parts(out, sent, rig, parts, base, line, mats, *, skips=None, look=False, model=None, guides=None):
     skips = skips or Skips()
     # W75 리뷰: a cut's rig.json carries its model, so a folder checked again or filled is judged as it was cut.
     model = model if model is not None else rig.get("model")
@@ -299,6 +299,8 @@ def review_parts(out, sent, rig, parts, base, line, mats, *, skips=None, look=Fa
         return {"ok": True, "severity": "pass" if fine else "warning"}
 
     checks = [{"id": "recompose", "ok": diff == 0, "detail": f"기준 그림과 차이 {diff}px"}]
+    if guides is not None:
+        checks.extend(guides.checks(rig, slots, parts))
     if inspect_joints:
         pivots = {b["name"]: b["pivot"] for b in rig["bones"]}
         off = [f"{s['bone']} ({pivots[s['bone']][0]}, {pivots[s['bone']][1]})" for s in slots
@@ -367,7 +369,7 @@ def review_parts(out, sent, rig, parts, base, line, mats, *, skips=None, look=Fa
         checks.append({"id": "stand", **inform(standing == (1, 0)), "detail": "skeleton.json에 rest가 없습니다" if standing is None else
                        f"기본 자세 변환 점검: 조각 {standing[0]}개" + (f", 그림 밖 {standing[1]}px" if standing[1] else "")})
     inspect_whole = skips.wants("whole", "부위 전체")
-    missing = whole(rig, slots, images) if inspect_whole else [None] * len(images)
+    missing = whole(rig, slots, images, guides) if inspect_whole else [None] * len(images)
     if inspect_whole or look:
         whole_sheet(images, names, missing, out / "review" / "whole-4x.png")
     if inspect_whole:
