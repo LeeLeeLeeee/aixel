@@ -84,20 +84,23 @@ test('동작에서 고른 컷과 레이어의 칸만 다시 요청하고 해당 
     await page.setViewportSize({ width: 1440, height: 900 })
     const button = (name: string) => page.getByRole('button', { name, exact: true })
     const preview = (cut: number) => page.locator(`canvas[aria-label="1배 미리보기 · 컷 ${cut}"]`)
+    const pixelZoom = async () => Number.parseInt(await page.locator('.ed-zoom span').innerText(), 10)
     const at = async (x: number, y: number): Promise<[number, number]> => {
       const box = await page.locator('.ed-hit').boundingBox()
       if (!box) throw new Error('편집 칸이 보이지 않습니다')
-      const zoom = Number.parseInt(await page.locator('.ed-zoom span').innerText(), 10)
+      const zoom = await pixelZoom()
       return [box.x + (x + 0.5) * zoom, box.y + (y + 0.5) * zoom]
     }
     const openRedo = async () => {
       await button('편집기에서 손질').click()
+      const intro = page.locator('.ed-pop-intro')
+      if (await intro.isVisible()) await intro.getByRole('button', { name: '닫기', exact: true }).click()
       await expect(page.getByRole('button', { name: /^타임라인/ })).toHaveAttribute('aria-expanded', 'true') // 2판 2-8: opens with the timeline out
       await button('다음 컷 보기').click()
       await expect(preview(2)).toBeVisible()
       await button('몸').click()
       await button('사각형 선택').click()
-      while (Number.parseInt(await page.locator('.ed-zoom span').innerText(), 10) > 1) await button('작게 보기').click()
+      while (await pixelZoom() > 1) await button('작게 보기').click()
       await page.mouse.move(...await at(0, 0))
       await page.mouse.down()
       await page.mouse.move(...await at(350, 350))
@@ -170,7 +173,9 @@ test('동작에서 고른 컷과 레이어의 칸만 다시 요청하고 해당 
     await button('몸').click()
     await button('연필').click()
     await button(RED).click()
+    const underlayColor = button('밑바탕 색 (U)')
     await page.keyboard.press('u')
+    await expect(underlayColor).toHaveAttribute('aria-pressed', 'true')
     await page.mouse.click(...await at(9, 8))
     await expect(page.locator('.ed-msg')).toContainText('컷 2 밑바탕')
     expect(await grids()).toEqual(expected)
@@ -180,7 +185,10 @@ test('동작에서 고른 컷과 레이어의 칸만 다시 요청하고 해당 
     await expect(preview(2)).toBeVisible()
     await expect(highlight).toBeVisible()
     await button(DARK).click()
-    await page.mouse.click(...await at(9, 8))
+    await expect(underlayColor).toHaveAttribute('aria-pressed', 'true')
+    const hit = page.locator('.ed-hit')
+    const zoom = await pixelZoom()
+    await hit.click({ position: { x: 9.5 * zoom, y: 8.5 * zoom } })
     expected[1][8 * SIZE + 9] = RED
     await expect.poll(grids).toEqual(expected)
   } finally {

@@ -76,11 +76,13 @@ test('M31 부위 모양 바꾸기: 캡슐 몸통을 상자로, 폭을 넓히면 
       await shot('1-box')
 
       // 폭 넓게 twice: seen from above the body gets wider across (down the canvas) and no longer.
-      await depth.getByRole('button', { name: '넓게 ×1.25' }).click()
+      const widen = depth.getByRole('button', { name: '넓게 ×1.25' })
+      await widen.click()
+      await expect.poll(async () => (await extent(page)).tall).toBeGreaterThan(square.tall)
+      const once = await extent(page)
+      await widen.click()
+      await expect.poll(async () => (await extent(page)).tall).toBeGreaterThan(once.tall)
       await expect(status).toHaveText('고침: 부위 놓기: 몸 앞 깊이 ×1.25')
-      await depth.getByRole('button', { name: '넓게 ×1.25' }).click()
-      await expect(status).toHaveText('고침: 부위 놓기: 몸 앞 깊이 ×1.25')
-      await expect.poll(async () => (await extent(page)).tall, { message: '폭을 넓히면 위에서 본 그림이 넓어져야 합니다' }).toBeGreaterThan(square.tall)
       const wide = await extent(page)
       expect(Math.abs(wide.wide - square.wide)).toBeLessThanOrEqual(1)
       await shot('2-wider')

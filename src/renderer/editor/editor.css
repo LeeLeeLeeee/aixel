@@ -215,7 +215,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px;
+  gap: 3px;
   padding: 5px 8px;
   border-bottom: 1px solid #262626;
 }
@@ -254,10 +254,21 @@
   cursor: default;
 }
 .ed-viewbar .ed-toggle {
-  padding: 0 5px;
+  padding: 0 4px;
+}
+.ed-viewbar .ed-seg {
+  padding: 0;
+  border: 0;
+  box-shadow: inset 0 0 0 1px #404040;
 }
 .ed-viewbar .ed-seg button {
-  height: 36px;
+  min-width: 36px;
+  padding: 0 4px;
+}
+.ed-viewbar .ed-picked {
+  display: block;
+  font-size: 10px;
+  line-height: 12px;
 }
 .ed-viewbar .ed-background {
   width: 88px;

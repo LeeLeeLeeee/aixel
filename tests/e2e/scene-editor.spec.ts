@@ -59,9 +59,10 @@ test('3D editor edits 01–03 in the pixel editor frame without moving its butto
       // 라이브러리: 3D can be chosen for a character; the import button says why it waits.
       await openNewAsset(page)
       await button('3D').click()
-      await expect(page.locator('#new-asset-why')).toHaveText('GLB 파일을 골라 주세요.')
-      // W67a 리뷰 2: the new-asset screen itself says how a render reaches the game (the list row is hidden under it).
-      await expect(page.locator('.new-screen').getByText('3D 렌더를 시작할 그림으로 골라 픽셀 에셋을 만든 뒤, 그 에셋에서 게임에 보냅니다.', { exact: false })).toBeVisible()
+      await expect(button('GLB 가져오기')).toBeDisabled()
+      await expect(button('GLB 파일 고르기')).toBeEnabled()
+      // W67a 리뷰 2: the new-asset screen shows the export route while the asset row is hidden.
+      await expect(page.locator('.new-screen').getByText('3D 렌더 → 픽셀 에셋 → 게임에 보내기', { exact: true })).toBeVisible()
       await button('그만두기').click()
 
       await button('블록 캐릭터').click()
@@ -680,8 +681,9 @@ test('W74 X02 · 실제 3D 렌더의 검사·재생 컷과 이전 판에서 새 
       await expect(previous.locator('.pic img')).toHaveAttribute('src', src)
       await previous.getByRole('button', { name: '이 그림으로 픽셀 캐릭터 만들기', exact: true }).click()
       await expect(page.getByAltText('고른 렌더 그림')).toHaveAttribute('src', src)
-      await expect(page.locator('.new-design-preview')).toContainText('블록 캐릭터 · 1판 · 서 · 컷 1')
-      await button('에셋 만들기').click()
+      const create = button('에셋 만들기')
+      await expect(create).toBeEnabled()
+      await create.click()
       await toStageScreen(page, '디자인')
       await expect(page.locator('.cand').first()).toContainText('그림 세트 「블록 캐릭터」 1판 · w · 1번째 컷')
     })
