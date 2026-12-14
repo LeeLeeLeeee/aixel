@@ -305,8 +305,27 @@ export function createRunResults<P extends PreparedRun, S extends ScriptResult, 
       ...(comparesJoints(view.target.stageId) ? { jointComparison: { before: rigSnapshot(base), after: rigSnapshot(aiDraft.document) } } : {}),
       ...(view.task.kind === 'stage' && view.task.rig ? { partPictures: await partPictures(base, aiDraft.document, view.task.rig.parts, ctx) } : {}),
       directionPictures: view.target.stageId === DIRECTIONS_STAGE ? await directionPictures(asset, aiDraft.document, await runSetup(asset, view)) : null,
-      ...sheet ? { frameSheet: frameSheet(aiDraft.document) } : {}
+      ...sheet ? { frameSheet: frameSheet(aiDraft.document) } : {},
+      ...await mergePicture(input, cmp, l.record.fresh ? null : mineDraft?.document ?? null, frameId, ctx)
     }
+  }
+
+  /**
+   * fix11 리뷰 2: the stage draft's picture of the cut the result picture shows, for the screens to paint the picked
+   * merge on. Only where that picture is one cut at its size, and only when the person changed something meanwhile.
+   */
+  async function mergePicture({ view }: ResultRead, cmp: Pick<RunResult, 'aiCells' | 'mineCount' | 'overlaps'>,
+    draft: PixelDocument | null, frameId: string | undefined, ctx: MethodContext): Promise<Pick<RunResult, 'merge'>> {
+    if (!draft || (cmp.mineCount === 0 && cmp.overlaps.length === 0 && !cmp.aiCells.some(({ outside }) => outside))) return {}
+    const stageId = view.target.stageId
+    // 모형: the result picture has the guide drawn over it.
+    if (stageId === MANNEQUIN_STAGE) return {}
+    const motion = isMotionStage(stageId)
+    const cut = motion ? soleCut(view.task) : null
+    const shown = frameId ?? (cut && draft.frames.some(({ id }) => id === cut) ? cut
+      : !motion && !FRAME_SHEET_STAGES.includes(stageId) ? draft.frames[0]?.id : undefined)
+    if (!shown) return {}
+    return { merge: { picture: `data:image/png;base64,${encodePng(await renderFrame(draft, ctx, shown, PREVIEW_KINDS)).toString('base64')}`, frameId: shown } }
   }
 
   async function acceptUnderlay(l: L, { asset, prepared, view, request, guard }: StageAcceptance<P>, ai: PixelDocument): Promise<RunActResult> {

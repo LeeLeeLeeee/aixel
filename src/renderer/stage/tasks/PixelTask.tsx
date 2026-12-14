@@ -6,6 +6,9 @@ import type { Mark } from '../Picture'
 import { touchOnlyPicture } from '../stageModel'
 import { isEnded, paintWaitsFor } from '../words'
 import { useRunReview } from '../useRunReview'
+import { onCut, runMergePaints } from '../runMerge'
+import { usePaintedPreview } from '../../common/images'
+import { overlapCellKey } from '../../../shared/pixelMerge'
 import { PixelChoices, usePixelCleanupMarks, type PixelCleanupFocus } from './PixelChoices'
 import { PixelClash, PixelClashActions, usePixelClash, type PixelClashAction, type PixelClashView } from './PixelClash'
 import { compareLine, TaskCompareBar, TaskPicture, useTaskDiff, type useTaskCompare } from './TaskCompare'
@@ -150,6 +153,11 @@ export function PixelTask(p: {
   // 앞 판 선택 comes first: the 겹친 칸 were worked out on the old pixel picture.
   const clash = upstream ? null : pixel?.clash ?? aiClash
   const clashPick = usePixelClash(clash, touchRun?.runId)
+  // fix11 리뷰 2: a 손질 run's result picture is the 작업본 as accepting would leave it, the 겹친 칸 as picked (내 칠 유지
+  // until one is changed).
+  const runMerge = aiClash ? review.result?.merge : undefined
+  const runPicture = usePaintedPreview(runMerge?.picture ?? null, review.result && runMerge
+    ? runMergePaints(review.result, (cell) => clashPick.choices.get(overlapCellKey(cell)) ?? 'mine', onCut(runMerge.frameId)) : [])
   const onClash = async (action: PixelClashAction): Promise<void> => {
     if (!aiClash || !touchRun) {
       await act(action)
@@ -185,7 +193,7 @@ export function PixelTask(p: {
   const before = upstream ? { name: UPSTREAM_BEFORE, src: upstream.beforePreview }
     : clash ? { name: '내 작업본', src: clash.beforePreview } : { name: sourceName, src: touchOnly ? null : pixel?.sourcePreview ?? null }
   const after = upstream ? { name: UPSTREAM_AFTER, src: upstream.afterPreview }
-    : clash ? { name: aiClash ? `다시 요청한 결과 · 실행 ${touchRun?.number ?? ''}` : '고친 후보를 넣은 그림', src: clash.afterPreview }
+    : clash ? { name: aiClash ? `다시 요청한 결과 · 실행 ${touchRun?.number ?? ''}` : '고친 후보를 넣은 그림', src: runMerge ? runPicture : clash.afterPreview }
       : touchOnly ?? { name: '최종 작업본', src: pixel?.finalPreview ?? null }
   const diff = useTaskDiff(before.src, after.src)
   const marks = upstream ? [] : clash ? clashPick.marks : [...cleanupMarks, ...p.checkMarks]

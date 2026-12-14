@@ -11,7 +11,7 @@ import { PropCanvasCard } from './kinds/PropCanvasCard'
 import { lastSentText, SENT_SUCCESS, sendCount, type AssetGameInfo } from '../../shared/api'
 import { OpenFolderButton, SentNext } from '../common/SentNext'
 import { EffectSendDialog, EffectSendNext, EffectSendTodo } from '../effects/EffectSendDialog'
-import { AGY_ONE_DIRECTION, cleanCellSpans, type CleanupOverrides, type OverlapCell, type RunResult, type RunCell, type RunLog, type RunRigSnapshot, type RunTask, type RunView } from '../../shared/runs'
+import { AGY_ONE_DIRECTION, cleanCellSpans, type CleanupOverrides, type OverlapCell, type RunResult, type RunLog, type RunRigSnapshot, type RunTask, type RunView } from '../../shared/runs'
 import { DIRECTION_WORDS as RIG_DIRECTION_WORDS, DIRECTION_SET_LABELS, DIRECTION_SETS, DIRECTIONS_STAGE, partsStageDirection, RIG_STAGES, type Direction, type DirectionPicture, type DirectionSetName } from '../../shared/rig'
 import type { CellPoint, InputVersionRef, PartEditCounts, StageGraph, StageResult, StageVersionRow, StageView } from '../../shared/stages'
 import { ModelNextActions } from '../mannequin/ModelNextActions'
@@ -69,6 +69,7 @@ import {
 import './stage.css'
 import { FinishToggle, useFinishedPictures } from '../common/finish'
 import { useFocusCount, useProfileRefresh } from '../useFocus'
+import { runMergePaints } from './runMerge'
 import { useRunReview } from './useRunReview'
 import { useSendOnce } from './useSendOnce'
 import { usePixelGridPick } from './PixelGridPick'
@@ -666,15 +667,11 @@ export function StageBody(p: BodyProps): React.JSX.Element {
 
   // The picture accepting would leave: the draft now (with what the person changed meanwhile), the AI's own cells,
   // and each overlap as picked (not picked yet: the person's colour, as it is now).
-  const mergedOnDraft = !!result && !!stage.draft && (result.mineCount > 0 || result.overlaps.length > 0)
+  // fix11 리뷰 3: AI places the draft's palette cannot take stay as the draft has them, so the draft is the picture then.
+  const mergedOnDraft = !!result && !!stage.draft && (result.mineCount > 0 || result.overlaps.length > 0 || result.aiCells.some(({ outside }) => outside))
   // On an effect's sheet of cuts (흠 12) each cell goes to its cut's place on the draft's sheet.
-  const onDraft = (c: RunCell): PaintCell[] => {
-    const at = sheetCell(stage.frameSheet, c.frameId, c)
-    // W74 fix11: what the place shows once taken (every layer); an overlap's `ai` is that already.
-    return at ? [{ x: at.x, y: at.y, color: c.shown !== undefined ? c.shown : c.ai }] : []
-  }
   const mergePaints: PaintCell[] = mergedOnDraft && result
-    ? [...result.aiCells.flatMap(onDraft), ...result.overlaps.filter((c) => keep.get(cellKey(c)) === 'ai').flatMap(onDraft)]
+    ? runMergePaints(result, (c) => keep.get(cellKey(c)), (c) => sheetCell(stage.frameSheet, c.frameId, c))
     : []
   const merged = usePaintedPreview(mergedOnDraft ? stage.draft?.preview ?? null : result?.afterPreview ?? null, mergePaints)
   const accept = async (cellsOnly: boolean, detail?: SceneRunAccept, destination: 'cells' | 'underlay' = 'cells'): Promise<boolean> => {
