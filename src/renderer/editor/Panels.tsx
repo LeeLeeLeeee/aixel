@@ -39,7 +39,7 @@ interface PaletteProps {
 export function PalettePanel({ view, color, note, onPick, onNote, onAdd, onEdit, lockedWhy = null }: PaletteProps): React.JSX.Element {
   const [text, setText] = useState('')
   const parsed = normalizeHex(text)
-  const formWhy = parsed === null ? '#rrggbb 꼴로 적어 주세요' : view.palette.includes(parsed) ? '이미 팔레트에 있는 색입니다' : null
+  const formWhy = parsed === null ? '#rrggbb 꼴로' : view.palette.includes(parsed) ? '이미 팔레트에 있음' : null
 
   useEffect(() => {
     if (note.kind === 'form') setText(note.mode === 'edit' && color ? color : '')
@@ -56,7 +56,7 @@ export function PalettePanel({ view, color, note, onPick, onNote, onAdd, onEdit,
     <section className="ed-side-sec">
       <div className="ed-side-head">
         <h2>팔레트</h2>
-        <span className="dim-text">{view.palette.length}색 · 밖의 색은 칠하지 않습니다</span>
+        <span className="dim-text">{view.palette.length}색 · 팔레트 밖 색은 못 칠함</span>
       </div>
       <div className="ed-swatches">
         {view.palette.map((hex) => (
@@ -74,7 +74,7 @@ export function PalettePanel({ view, color, note, onPick, onNote, onAdd, onEdit,
       <div className="ed-current">
         <span aria-hidden="true" className="ed-current-chip" style={{ background: color ?? 'transparent' }} />
         <span className="mono">{color ?? '색 없음'}</span>
-        <span className="dim-text">{color ? '칠할 색' : '팔레트에서 색을 골라 주세요'}</span>
+        <span className="dim-text">{color ? '칠할 색' : '색 고르기 먼저'}</span>
         <span className="ed-current-actions">
           <button type="button" className="ed-btn-sm" disabled={lockedWhy !== null} title={lockedWhy ?? undefined} onClick={() => onNote({ kind: 'form', mode: 'add' })}>
             색 추가
@@ -88,11 +88,11 @@ export function PalettePanel({ view, color, note, onPick, onNote, onAdd, onEdit,
         {note.kind === 'refused' ? (
           <>
             <p>
-              거절함 · 스포이트로 {note.from}에서 집은 <Swatch hex={note.picked} />는 팔레트에 없어 칠할 수 없습니다.
+              거절함 · 스포이트로 {note.from}에서 집은 <Swatch hex={note.picked} /> 팔레트에 없음
               {note.nearest ? (
                 <>
-                  {' '}
-                  가장 가까운 팔레트 색은 <Swatch hex={note.nearest} />입니다.
+                  {' · '}
+                  가장 가까운 색 <Swatch hex={note.nearest} />
                 </>
               ) : null}
             </p>
@@ -106,12 +106,12 @@ export function PalettePanel({ view, color, note, onPick, onNote, onAdd, onEdit,
         ) : null}
         {note.kind === 'nearest' ? (
           <p>
-            가장 가까운 색 <Swatch hex={note.color} />를 골랐습니다. 이 색으로 칠합니다.
+            가장 가까운 색 <Swatch hex={note.color} /> 고름
           </p>
         ) : null}
         {note.kind === 'form' ? (
           <>
-            <p>{note.mode === 'add' ? '팔레트에 넣을 색' : `${color ?? ''}을 바꿀 색 · 이 색으로 칠한 칸도 함께 바뀝니다`}</p>
+            <p>{note.mode === 'add' ? '팔레트에 넣을 색' : `${color ?? ''} 바꿀 색 · 이 색으로 칠한 픽셀 모두 바뀜`}</p>
             <div className="ed-form-row">
               <input type="color" aria-label="색 고르기" value={parsed ?? '#000000'} onChange={(e) => setText(e.target.value)} />
               <input
@@ -176,8 +176,8 @@ function LayerOpacityRow({ layer, opacity, fadeAbove, wholeFade }: { layer: Edit
   const value = opacity.of(layer)
   const notes = ['보기만 옅게 · 결과 그림은 그대로']
   if (wholeFade) notes.push('「위 그림 옅게」를 켠 동안은 그 막대만 씀')
-  else if (value < 100 && !layer.lockedWhy && layer.kind !== 'reference') notes.push('칠하는 동안은 칠하는 칸만 진하게')
-  if (fadeAbove && !wholeFade) notes.push('가려진 곳 보기는 고른 레이어 위를 각자 값의 ¼로')
+  else if (value < 100 && !layer.lockedWhy && layer.kind !== 'reference') notes.push('칠하는 동안은 칠하는 픽셀만 진하게')
+  if (fadeAbove && !wholeFade) notes.push('가려진 곳 보기 · 위 레이어는 각자 값의 ¼')
   return (
     <div className="ed-layer-opacity">
       <OpacityControl label="보기 불투명도" value={value} onChange={(next) => opacity.set(layer, next)} />
@@ -296,6 +296,9 @@ function when(iso: string, now: number): string {
   return `${d.getMonth() + 1}월 ${d.getDate()}일`
 }
 
+/** W77: the main process and saved reasons count picture dots as 「N칸」; the history shows them as 「N픽셀」, the saved value unchanged. */
+export const pixelWords = (text: string): string => text.replace(/(\d[\d,]*)칸/g, '$1픽셀')
+
 /** The edit history list; 되돌리기 and 다시 하기 sit in the editor's bottom bar, out of this folded drawer (U4-1). */
 export function HistoryPanel({ rows }: { rows: EditorHistoryRow[] }): React.JSX.Element {
   const [now, setNow] = useState(Date.now())
@@ -308,28 +311,28 @@ export function HistoryPanel({ rows }: { rows: EditorHistoryRow[] }): React.JSX.
     <section className="ed-history">
       <div className="ed-history-head">
         <h2>편집 기록</h2>
-        <span className="dim-text">수정 {rows.length}건 · 사람과 AI가 같은 기록에 남습니다</span>
+        <span className="dim-text">수정 {rows.length}건</span>
       </div>
       <div aria-hidden="true" className="ed-history-cols">
         <span />
         <span>누가</span>
         <span>이유</span>
-        <span className="right">칸 수</span>
+        <span className="right">픽셀 수</span>
         <span className="right">언제</span>
       </div>
       <ol className="ed-history-list">
-        {rows.length === 0 ? <li className="ed-history-empty">아직 고친 것이 없습니다</li> : null}
+        {rows.length === 0 ? <li className="ed-history-empty">고친 것 없음</li> : null}
         {rows.map((row, i) => (
           <li key={row.id} className="ed-history-row">
             <span className="dim-text">{rows.length - i}</span>
             <span className="strong nowrap">{row.who}</span>
             <span className="ed-why">
-              <span title={row.reason} className="ed-why-text">
-                {row.reason}
+              <span title={pixelWords(row.reason)} className="ed-why-text">
+                {pixelWords(row.reason)}
               </span>
-              {i === 0 ? <span className="ed-why-note">← 되돌리면 이 줄이 빠집니다</span> : null}
+              {i === 0 ? <span className="ed-why-note">← 되돌리기 대상</span> : null}
             </span>
-            <span className="dim-text right">{row.amount}</span>
+            <span className="dim-text right">{pixelWords(row.amount)}</span>
             <span className="dim-text right nowrap">{when(row.at, now)}</span>
           </li>
         ))}

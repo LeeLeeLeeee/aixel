@@ -27,8 +27,8 @@ describe('pixel editor shortcut dialog', () => {
   it('explains where cut and part shortcuts are available', () => {
     const singleCut = render()
     expect(singleCut.match(/ed-shortcuts-unavailable/g)).toHaveLength(3)
-    expect(singleCut).toContain('부위·동작 단계에서 씁니다.')
-    expect(singleCut).toContain('컷이 둘 이상인 단계에서 씁니다.')
+    expect(singleCut).toContain('부위·동작 단계')
+    expect(singleCut).toContain('컷 여럿일 때')
     expect(render(true, false).match(/ed-shortcuts-unavailable/g)).toHaveLength(1)
     expect(render(false, true).match(/ed-shortcuts-unavailable/g)).toHaveLength(2)
     expect(render(true, true)).not.toContain('ed-shortcuts-unavailable')

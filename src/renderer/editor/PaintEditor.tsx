@@ -178,8 +178,8 @@ function DraftEditor({ target, onBack, onStage }: DraftEditorProps): React.JSX.E
     if (selected) applyMask(mask, selected, 'destination-in')
     return alphaBounds(mask)
   }, [doc, loaded, selected])
-  const maskWhy = !loaded ? '작업본을 읽는 중입니다.' : !doc?.redrawMask ? '마스크 붓으로 다시 그릴 곳을 표시해 주세요.' :
-    !maskBounds ? '마스크와 선택이 겹치는 곳이 없습니다.' : null
+  const maskWhy = !loaded ? '작업본 읽는 중' : !doc?.redrawMask ? '마스크 붓으로 다시 그릴 곳 표시 먼저' :
+    !maskBounds ? '마스크와 선택이 겹치는 곳 없음' : null
   const pad = maskBounds ? Math.max(32, Math.ceil(Math.max(maskBounds.width, maskBounds.height) / 4)) : 0
   const sourceBounds = doc && maskBounds ? onCanvas({
     x: maskBounds.x - pad, y: maskBounds.y - pad, width: maskBounds.width + 2 * pad, height: maskBounds.height + 2 * pad
@@ -189,7 +189,7 @@ function DraftEditor({ target, onBack, onStage }: DraftEditorProps): React.JSX.E
   const transforming = values.dx !== 0 || values.dy !== 0 || values.degrees !== 0 || values.scale !== 1
   const transformWhy = !Object.values(values).every(Number.isFinite) || values.scale < 0.01 || values.scale > 4 ||
     doc && (Math.abs(values.dx) > doc.canvas.width || Math.abs(values.dy) > doc.canvas.height) ?
-    '이동은 캔버스 크기 이내, 배율은 1–400%에서 멈춥니다.' : null
+    '이동은 캔버스 크기, 배율은 1–400%에서 멈춤' : null
   const preview = useMemo(() => transforming && transformBase && !transformWhy ? transformed(transformBase, values) : null,
     [transformBase, transforming, transformWhy, values])
 
@@ -306,10 +306,10 @@ function DraftEditor({ target, onBack, onStage }: DraftEditorProps): React.JSX.E
 
   const wrongMask = !!(doc?.redrawMask && doc.redrawMask.layerId !== layer?.id)
   const emptySelection = doc?.selection?.length === 0
-  const toolWhy = !doc || !layer ? '작업본을 불러오는 중입니다.' :
-    (tool === 'mask' || tool === 'unmask') && wrongMask ? '마스크가 다른 레이어에 있습니다. 그 레이어를 고르거나 마스크를 지워 주세요.' :
-      ['brush', 'eraser', 'mask', 'unmask', 'transform'].includes(tool) && !layer.visible ? '고른 레이어가 숨겨져 있습니다. 레이어를 표시해 주세요.' :
-        ['brush', 'eraser', 'transform'].includes(tool) && emptySelection ? '선택한 곳이 없습니다. 선택을 해제하거나 새로 그려 주세요.' : null
+  const toolWhy = !doc || !layer ? '작업본 불러오는 중' :
+    (tool === 'mask' || tool === 'unmask') && wrongMask ? '마스크가 다른 레이어에 있음 · 그 레이어 고르기나 마스크 지우기' :
+      ['brush', 'eraser', 'mask', 'unmask', 'transform'].includes(tool) && !layer.visible ? '숨긴 레이어 · 레이어 보이기 먼저' :
+        ['brush', 'eraser', 'transform'].includes(tool) && emptySelection ? '선택한 곳 없음 · 선택 해제나 새로 그리기' : null
 
   function begin(event: PointerEvent<HTMLCanvasElement>) {
     if (!doc || !layer || !loaded || busyRef.current || drawing.current || (event.button !== 0 && event.button !== 1)) return
@@ -350,7 +350,7 @@ function DraftEditor({ target, onBack, onStage }: DraftEditorProps): React.JSX.E
       else if (doc) {
         const dx = gesture.initial.dx + Math.round(x / scale)
         const dy = gesture.initial.dy + Math.round(y / scale)
-        setTransformLimit(Math.abs(dx) > doc.canvas.width || Math.abs(dy) > doc.canvas.height ? '이동은 캔버스 크기에서 멈춥니다.' : null)
+        setTransformLimit(Math.abs(dx) > doc.canvas.width || Math.abs(dy) > doc.canvas.height ? '이동은 캔버스 크기에서 멈춤' : null)
         setValues((now) => ({ ...now, dx: Math.max(-doc.canvas.width, Math.min(doc.canvas.width, dx)), dy: Math.max(-doc.canvas.height, Math.min(doc.canvas.height, dy)) }))
       }
       return
@@ -443,20 +443,20 @@ function DraftEditor({ target, onBack, onStage }: DraftEditorProps): React.JSX.E
   }
 
   const layerIndex = layer && doc ? doc.layers.indexOf(layer) : -1
-  const addWhy = busy ? '작업본 저장 중입니다.' : !doc ? '작업본을 읽는 중입니다.' :
-    doc.layers.length >= LAYER_LIMIT ? `레이어는 ${LAYER_LIMIT}개까지 넣을 수 있습니다.` : null
-  const removeWhy = busy ? '작업본 저장 중입니다.' : !doc ? '작업본을 읽는 중입니다.' :
-    doc.layers.length <= 1 ? '마지막 레이어는 삭제할 수 없습니다.' : null
-  const orderWhy = busy ? '작업본 저장 중입니다.' : doc?.layers.length === 1 ? '레이어가 하나라 순서를 바꿀 수 없습니다.' :
-    layerIndex === (doc?.layers.length ?? 0) - 1 ? '맨 앞 레이어입니다.' : layerIndex === 0 ? '맨 뒤 레이어입니다.' : null
-  const applyWhy = busy ? '작업본 저장 중입니다.' : toolWhy ?? transformWhy ?? (
-    preview?.clipped.length ? '그림이 캔버스 밖에서 잘립니다. 표시한 가장자리 안으로 옮겨 주세요.' :
-      !preview ? '그림이나 변형 손잡이를 끌어 주세요.' : null)
+  const addWhy = busy ? '작업본 저장 중' : !doc ? '작업본 읽는 중' :
+    doc.layers.length >= LAYER_LIMIT ? `레이어는 ${LAYER_LIMIT}개까지` : null
+  const removeWhy = busy ? '작업본 저장 중' : !doc ? '작업본 읽는 중' :
+    doc.layers.length <= 1 ? '마지막 레이어는 못 지움' : null
+  const orderWhy = busy ? '작업본 저장 중' : doc?.layers.length === 1 ? '레이어 하나뿐' :
+    layerIndex === (doc?.layers.length ?? 0) - 1 ? '맨 앞 레이어' : layerIndex === 0 ? '맨 뒤 레이어' : null
+  const applyWhy = busy ? '작업본 저장 중' : toolWhy ?? transformWhy ?? (
+    preview?.clipped.length ? '캔버스 밖은 잘림 · 표시한 가장자리 안으로 옮기기' :
+      !preview ? '그림이나 손잡이 끌기 먼저' : null)
   const undoWhy = busy ? '작업본 저장 중' : !view?.undoId ? '되돌릴 편집 없음' : null
   const redoWhy = busy ? '작업본 저장 중' : !view?.redoId ? '다시 할 편집 없음' : null
-  const selectWhy = busy ? '작업본 저장 중입니다.' : selectionPreview ? '「선택 적용」을 누르면 그린 영역을 선택합니다.' : '캔버스에서 영역을 그려 주세요.'
-  const clearWhy = busy ? '작업본 저장 중입니다.' : doc?.selection === null ? '선택한 영역이 없습니다.' : ''
-  const maskClearWhy = busy ? '작업본 저장 중입니다.' : !doc?.redrawMask ? '지울 마스크가 없습니다.' : ''
+  const selectWhy = busy ? '작업본 저장 중' : selectionPreview ? '「선택 적용」으로 선택' : '캔버스에 영역 그리기 먼저'
+  const clearWhy = busy ? '작업본 저장 중' : doc?.selection === null ? '선택한 영역 없음' : ''
+  const maskClearWhy = busy ? '작업본 저장 중' : !doc?.redrawMask ? '지울 마스크 없음' : ''
   const before = comparison?.before[baseline] ?? comparison?.before[0]
   const paintFields = tool === 'brush' || tool === 'eraser' || tool === 'mask' || tool === 'unmask'
 
@@ -464,7 +464,7 @@ function DraftEditor({ target, onBack, onStage }: DraftEditorProps): React.JSX.E
     if (drawing.current) return
     const next = clamp(zoom + delta, 0.25, 4)
     setZoom(next)
-    setZoomWhy(next === 0.25 || next === 4 ? '보기 크기는 ' + Math.round(next * 100) + '%에서 멈춥니다.' : null)
+    setZoomWhy(next === 0.25 || next === 4 ? '보기 크기는 ' + Math.round(next * 100) + '%에서 멈춤' : null)
   }
   const box = preview?.destination ?? transformBase?.source
   const paintPosition = (x: number, y: number) => ({
@@ -486,7 +486,7 @@ function DraftEditor({ target, onBack, onStage }: DraftEditorProps): React.JSX.E
           const requested = kind === 'scale' ? Math.round(100 * values.scale * (1 + ratio)) / 100 : Math.round(values.degrees + degrees)
           const n = kind === 'scale' ? clamp(requested, 0.01, 4) : clamp(requested, -180, 180)
           const next = { ...values, [kind === 'scale' ? 'scale' : 'degrees']: n }
-          setTransformLimit(n === requested ? null : kind === 'scale' ? '그림 크기는 원래 크기의 1–400%에서 멈춥니다.' : '회전은 반 바퀴에서 멈춥니다.')
+          setTransformLimit(n === requested ? null : kind === 'scale' ? '그림 크기는 1–400%에서 멈춤' : '회전은 반 바퀴에서 멈춤')
           if (!commit) setValues(next)
           else if (dx || dy) finishTransform(next)
           else setValues(values)
@@ -504,7 +504,7 @@ function DraftEditor({ target, onBack, onStage }: DraftEditorProps): React.JSX.E
         <span className="ed-run-text">{runWords}</span>
         {onStage && <button type="button" className="ed-toggle pe-head-btn" onClick={onStage}>단계 화면으로</button>}
         <ToggleButton label="전후 비교" on={compare} w={120} set={() => { setComparison(null); setShowResult(null); setCompare(!compare) }} />
-        <span className="ed-state">{confirmWhy ?? `${versionWords} · 지금 작업본을 확정할 수 있습니다`}</span>
+        <span className="ed-state">{confirmWhy ?? `${versionWords} · 확정 가능`}</span>
         <button type="button" className="ed-commit" disabled={confirmWhy !== null} onClick={() => void confirm()}>판 확정</button>
       </EditorHeader>
       <div className="ed-body">
@@ -524,16 +524,16 @@ function DraftEditor({ target, onBack, onStage }: DraftEditorProps): React.JSX.E
               overlap && result.detail.overlapPreview ?
                 <Single src={result.detail.overlapPreview} label="겹친 픽셀 표시" marks={[]} paint={null} backdrop="dark" /> :
                 <Slider before={result.beforePreview} beforeLabel="AI가 받은 그림" after={result.afterPreview}
-                  afterLabel="AI 그림" marks={[]} backdrop="dark" opacity={overlayOpacity} /> : <p>다시 그린 그림을 읽는 중입니다…</p> :
+                  afterLabel="AI 그림" marks={[]} backdrop="dark" opacity={overlayOpacity} /> : <p>다시 그린 그림 읽는 중…</p> :
               compare ? before && comparison ? <Slider before={before.png} beforeLabel={before.label}
-              after={comparison.after} afterLabel="지금 작업본" marks={[]} backdrop="dark" opacity={overlayOpacity} /> : <p>{comparison ? '비교할 판이 없습니다.' : '비교할 그림을 읽는 중입니다…'}</p> :
+              after={comparison.after} afterLabel="지금 작업본" marks={[]} backdrop="dark" opacity={overlayOpacity} /> : <p>{comparison ? '비교할 판 없음' : '비교할 그림 읽는 중…'}</p> :
                 doc ? <><canvas className="pe-canvas" aria-label="2D 그림 캔버스" ref={display} width={doc.canvas.width} height={doc.canvas.height}
                   style={{ width: doc.canvas.width * scale, height: doc.canvas.height * scale, translate: `calc(-50% + ${pan.x}px) calc(-50% + ${pan.y}px)`,
                     cursor: tool === 'pan' || tool === 'transform' ? 'grab' : 'crosshair' }}
                   onPointerDown={begin} onPointerMove={move} onPointerUp={(e) => end(e)} onPointerCancel={(e) => end(e, true)}
                   onLostPointerCapture={(e) => end(e, true)} onPointerLeave={() => setPosition(null)}
                   onWheel={(e) => { if (e.deltaY) zoomBy(e.deltaY > 0 ? -0.25 : 0.25) }} />
-                  {transformHandles}</> : <p>작업본을 읽는 중입니다…</p>}
+                  {transformHandles}</> : <p>작업본 읽는 중…</p>}
             {compare || comparingRun ? <CompareView pair={hasPair} mode={compareMode} setMode={setCompareMode} opacity={compareOpacity} setOpacity={setCompareOpacity} /> : null}
           </div>
           <footer className="pe-footer">
@@ -589,14 +589,13 @@ function DraftEditor({ target, onBack, onStage }: DraftEditorProps): React.JSX.E
               <p className="dim-text pe-line">{clearWhy}</p>
             </div>}
             {tool === 'transform' && <div className="pe-fields">
-              <p className="dim-text">그림을 끌어 옮깁니다. ↻는 회전, ↘는 크기를 바꿉니다.</p>
+              <p className="dim-text pe-line">↻ 회전 · ↘ 크기</p>
               <div className="pe-actions">
                 <button className="ed-btn-sm" type="button" onClick={() => { setValues(INITIAL); setTransformLimit(null) }}>변형 취소</button>
                 <button className="ed-btn-sm" type="button" disabled={!!applyWhy} onClick={() => void saveTransform(values)}>변형 적용</button>
               </div>
               <p className="dim-text pe-line">{[applyWhy, transformLimit].filter(Boolean).join(' · ')}</p>
             </div>}
-            {tool === 'pan' && <p className="dim-text">캔버스를 끌어 화면만 옮깁니다. 그림은 바뀌지 않습니다.</p>}
             {tool !== 'transform' && <p className="dim-text pe-line">{toolWhy ?? ''}</p>}
           </section>
           <section className="ed-side-sec">
@@ -617,7 +616,7 @@ function DraftEditor({ target, onBack, onStage }: DraftEditorProps): React.JSX.E
                 onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur() }} /></label>
               <StepChips stacked label="레이어 불투명도" value={layer.opacity}
                 steps={[{ value: 0, text: '투명' }, { value: 64, text: '연하게' }, { value: 166, text: '중간' }, { value: 255, text: '불투명' }]}
-                disabledWhy={busy ? '작업본 저장 중입니다.' : null}
+                disabledWhy={busy ? '작업본 저장 중' : null}
                 format={(n) => `${Math.round(n * 100 / 255)}%`} onPick={(opacity) => void layerSettings({ opacity })} />
               <label><input type="checkbox" checked={layer.visible} disabled={busy} onChange={(e) => void layerSettings({ visible: e.target.checked })} /> 레이어 보이기</label>
               <div className="pe-actions">
@@ -645,7 +644,7 @@ function DraftEditor({ target, onBack, onStage }: DraftEditorProps): React.JSX.E
           <section className="ed-side-sec ed-side-grow">
             <div className="ed-side-head">
               <h2>다시 그릴 마스크</h2>
-              <span className="dim-text">{doc?.redrawMask ? `레이어 ${doc.layers.find(({ id }) => id === doc.redrawMask?.layerId)?.name ?? ''}` : '칠한 곳이 없습니다.'}</span>
+              <span className="dim-text">{doc?.redrawMask ? `레이어 ${doc.layers.find(({ id }) => id === doc.redrawMask?.layerId)?.name ?? ''}` : '칠한 곳 없음'}</span>
             </div>
             <div className="pe-actions">
               <label className="pe-check"><input type="checkbox" checked={showMask} onChange={(e) => setShowMask(e.target.checked)} /> 마스크 보이기</label>

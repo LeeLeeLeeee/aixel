@@ -45,8 +45,8 @@ export function PaintRedraw({ target, run, hash, blocked, smaller, busy, result,
   const pick = useRunChoice('none', run?.worker.type === 'cli' ? run.worker.choice : null)
   const going = run?.state === 'queued' || run?.state === 'running'
   const waiting = run?.state === 'done' && run.decision === 'waiting'
-  const why = busy ? '작업본을 저장하는 중입니다.' : blocked ?? pick.why ??
-    (!reason.trim() ? '다시 그릴 이유를 써 주세요.' : null)
+  const why = busy ? '작업본 저장 중' : blocked ?? pick.why ??
+    (!reason.trim() ? '다시 그릴 이유 먼저' : null)
 
   return <section className="pe-run">
     {going || waiting ? <>
@@ -55,7 +55,7 @@ export function PaintRedraw({ target, run, hash, blocked, smaller, busy, result,
         const answer = await window.aixelRuns.cancelRun(run.runId)
         if (!answer.ok) throw new Error(answer.error)
       })}>실행 취소</button>}
-      {run.stopping && <p className="hint">실행을 취소하는 중입니다.</p>}
+      {run.stopping && <p className="hint">실행 취소 중</p>}
       {waiting && <>
         <button className="btn" type="button" disabled={!result} onClick={showResult}>다시 그린 그림 비교</button>
         <button className="btn" type="button" disabled={busy} onClick={() => void perform(async () => {
@@ -66,7 +66,7 @@ export function PaintRedraw({ target, run, hash, blocked, smaller, busy, result,
           const answer = await window.aixelRuns.acceptRun(request)
           if (!answer.ok) throw new Error(answer.error)
           await refresh()
-        })} /> : <p className="hint">{resultError ?? '다시 그린 그림을 읽는 중입니다.'}</p>}
+        })} /> : <p className="hint">{resultError ?? '다시 그린 그림 읽는 중'}</p>}
       </>}
     </> : <>
       <button className="btn" type="button" aria-expanded={open} disabled={busy || !!blocked} onClick={() => setOpen(!open)}>AI에게 다시 요청</button>
@@ -86,7 +86,7 @@ export function PaintRedraw({ target, run, hash, blocked, smaller, busy, result,
           saveTool(pick.choice.tool)
           setOpen(false)
         })}>다시 그리기</button>
-        <p className="hint pe-reason">{why ?? (smaller ? '줄여서 그린 뒤 키웁니다.' : '마스크 안의 그림을 다시 그립니다.')}</p>
+        <p className="hint pe-reason">{why ?? (smaller ? '줄여 그린 뒤 키움' : '마스크 안만 다시 그림')}</p>
       </div>}
     </>}
   </section>
@@ -103,8 +103,8 @@ function RedrawPicks({ result, busy, onAccept }: {
     const keep = choices[`${x},${y}`]
     return keep ? [{ x, y, keep }] : []
   })
-  const why = busy ? '작업본을 저장하는 중입니다.' : blockedWhy ??
-    (picks.length !== overlaps.length ? '겹친 타일마다 남길 그림을 골라 주세요.' : null)
+  const why = busy ? '작업본 저장 중' : blockedWhy ??
+    (picks.length !== overlaps.length ? '겹친 타일마다 남길 그림 고르기 먼저' : null)
   return <div className="pe-fields">
     <p className="hint">AI만 고친 픽셀 {aiPixels}개 · 내가 고친 픽셀 {minePixels}개</p>
     {alignmentWarning && <p className="hint">{alignmentWarning}</p>}

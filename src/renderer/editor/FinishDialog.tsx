@@ -34,6 +34,7 @@ export function Seg<T extends string | number>({ label, value, options, onPick, 
         {options.map((o) => (
           <button key={String(o.value)} type="button" aria-label={o.name} aria-pressed={o.value === value} disabled={disabled} onClick={() => onPick(o.value)}>
             {o.text}
+            <span className="ed-picked" aria-hidden="true"> · 선택</span>
           </button>
         ))}
       </div>
@@ -76,11 +77,10 @@ export function EffectFoot({ mode, onMode, count, text, warning, action, onApply
   return (
     <>
       <hr className="ed-fx-hr" />
-      <Seg label="미리 보기" value={mode} onPick={onMode} options={[{ value: 'lit', text: '바뀔 칸만 밝게' }, { value: 'result', text: '결과 그대로' }]} />
-      <h3 className="ed-fx-count" aria-live="polite">바뀔 칸 {count}개</h3>
+      <Seg label="미리 보기" value={mode} onPick={onMode} options={[{ value: 'lit', text: '바뀔 픽셀만 밝게' }, { value: 'result', text: '결과 그대로' }]} />
+      <h3 className="ed-fx-count" aria-live="polite">바뀔 픽셀 {count}개</h3>
       <p className="ed-fx-text">{text}</p>
       {warning ? <p className="ed-fx-warning" role="status">{warning}</p> : null}
-      <p className="ed-fx-back dim-text">팔레트와 레이어는 이 창을 닫으면 다시 보입니다.</p>
       <div className="ed-fx-actions">
         <button type="button" className="ed-fx-cancel" onClick={onClose}>취소</button>
         <button type="button" className="ed-fx-apply" disabled={count === 0} onClick={onApply}>{action}</button>
@@ -126,19 +126,19 @@ export function FinishPanel({ grid, options, paint, onPaint, target, onWhole, on
   const count = edits.filter((c) => c.before !== c.after).length
   const edgeCount = edits.filter(({ x, y, before, after }) => before === null && after !== null &&
     (x === 0 || y === 0 || x === grid.width - 1 || y === grid.height - 1)).length
-  const warning = edgeCount ? `캔버스 끝줄에 ${edgeCount}픽셀을 채웁니다. 투명 여백 검사에 걸릴 수 있습니다.` : undefined
+  const warning = edgeCount ? `캔버스 끝줄 ${edgeCount}픽셀 채움 · 투명 여백 검사에 걸릴 수 있음` : undefined
   useEffect(() => onPreview(previewOf(edits, mode)), [edits, mode, onPreview])
   useEffect(() => () => onPreview(null), [onPreview])
 
   const where = rect ? '고른 곳' : '그림'
-  const whole = rect ? ', 위 「전체 그림으로」를 눌러 선택을 풀어' : ''
+  const whole = rect ? ' 또는 위 「전체 그림으로」' : ''
   const text = count > 0
     ? mode === 'lit'
-      ? `${outline ? `${where}의 가장자리 칸을 ${color === 'auto' ? '안쪽 색보다 어두운 색' : `칠할 색 ${color}`}으로 칠합니다. ` : ''}그림에서 하늘색 칸이 바뀔 칸이고, 실제 색은 「결과 그대로」에서 봅니다.`
-      : '그림이 그린 뒤 모습입니다. 「그리기」를 눌러야 그려집니다.'
-    : !outline && !shade && !antialias ? '외곽선, 그늘색, 안티에일리어싱 가운데 하나를 켜 주세요.'
-      : antialias && !outline && !shade ? `${where}에는 ${minRun}칸 이상 이어진 꺾임이 없습니다. 최소 길이를 줄이거나${whole} 보세요.`
-        : `지금 설정으로 바뀔 칸이 없습니다. ${where}이 비었거나 이미 외곽선이 있습니다. 다른 효과를 켜거나${whole} 보세요.`
+      ? '하늘색: 바뀔 픽셀 · 실제 색은 「결과 그대로」'
+      : ''
+    : !outline && !shade && !antialias ? '외곽선, 그늘색, 안티에일리어싱 중 하나 켜기'
+      : antialias && !outline && !shade ? `${where}에 ${minRun}픽셀 이상 이어진 꺾임 없음 · 최소 길이 줄이기${whole}`
+        : `바뀔 픽셀 없음 · ${where}이 비었거나 이미 외곽선 있음 · 다른 효과 켜기${whole}`
 
   return (
     <section className="ed-fx" role="dialog" aria-labelledby="ed-finish-title">
@@ -156,7 +156,7 @@ export function FinishPanel({ grid, options, paint, onPaint, target, onWhole, on
                 <button key={hex} type="button" aria-label={hex} aria-pressed={hex === paint} className="ed-fx-swatch" style={{ background: hex }} onClick={() => onPaint(hex)} />
               ))}
             </div>
-            <p className="dim-text">{paint ?? '색 없음'} · 여기서 바로 바꿉니다</p>
+            <p className="dim-text">{paint ?? '색 없음'}</p>
           </div>
         ) : null}
         <Seg label="모서리" value={neighbors} onPick={setNeighbors} disabled={!outline} options={[{ value: 4, text: '4방향' }, { value: 8, text: '8방향' }]} />
@@ -172,7 +172,7 @@ export function FinishPanel({ grid, options, paint, onPaint, target, onWhole, on
       <label className="ed-finish-toggle"><input type="checkbox" checked={antialias} onChange={(e) => setAntialias(e.target.checked)} />안티에일리어싱</label>
       <fieldset disabled={!antialias}>
         <StepChips label="최소 길이" value={minRun} onPick={setMinRun} disabled={!antialias}
-          steps={[2, 3, 4].map((n) => ({ value: n, text: `${n}칸 이상` }))} now={`${minRun}칸 이상 이어진 꺾임만`} />
+          steps={[2, 3, 4].map((n) => ({ value: n, text: `${n}픽셀 이상` }))} now={`${minRun}픽셀 이상 이어진 꺾임만`} />
       </fieldset>
       <EffectFoot mode={mode} onMode={setMode} count={count} text={text} warning={warning} action="그리기" onApply={() => onApply(edits)} onClose={onClose} />
     </section>

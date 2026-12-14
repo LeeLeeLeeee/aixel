@@ -271,7 +271,7 @@ test('동작 컷을 저장하고 복귀하면 컷·비교선을 유지하고 최
       await expect(button('컷 1 보기').locator('img')).toHaveAttribute('src', edited.preview)
       await issue.click()
       await expect(currentCut).toHaveText('편집 중인 컷 · 2')
-      await expect(page.getByText('검사 칸 (5, 8)', { exact: true })).toBeVisible()
+      await expect(page.getByText('검사 픽셀 (5, 8)', { exact: true })).toBeVisible()
     } finally {
       await app.close()
     }
@@ -478,7 +478,7 @@ test('G5 · 울타리 도형을 미리 보고 저장하며 한 번에 되돌린�
       await button('병정').click()
       await toStageScreen(page, directionPartsLabel('ne'))
       await page.getByRole('button', { name: /^(직접 고치기|편집기에서 손질)$/ }).first().click()
-      await expect(tools.getByRole('button', { name: '칸 옮기기', exact: true })).toBeVisible()
+      await expect(tools.getByRole('button', { name: '픽셀 옮기기', exact: true })).toBeVisible()
       await expect(tools.getByRole('button', { name: '울타리', exact: true })).toHaveCount(0)
     } finally {
       await app.close()

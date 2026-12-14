@@ -52,7 +52,7 @@ export function EditorRun({ target, stage, run, docHash, canvas, layer, selectio
   const tool = workerLabel(worker)
   const why = stage
     ? redoBlock(stage, { kind: task.redo.kind, reason, painted: cells, count: 1, inputVersion: null, cuts: [] }, run) ?? pick.why
-    : '단계를 읽는 중입니다…'
+    : '단계 읽는 중…'
 
   const send = async (): Promise<void> => {
     if (!stage || why || sending.current) return
@@ -94,18 +94,18 @@ export function EditorRun({ target, stage, run, docHash, canvas, layer, selectio
         </label>
       ) : null}
       {stage ? <p className="strong scope-line">
-        {selectedLayer ? `고른 곳 ${cells.length}칸 · 지금 컷 · ${selectedLayer.name} 레이어 · ${tool}` : `범위: ${scopeText(stage, task, null, tool)}`}
+        {selectedLayer ? `고른 곳 ${cells.length}픽셀 · 지금 컷 · ${selectedLayer.name} 레이어 · ${tool}` : `범위: ${scopeText(stage, task, null, tool)}`}
       </p> : null}
       <RunChoiceFields pick={pick} />
       <div className="run-actions">
         <button type="button" className="btn btn-sm" disabled={!!why || busy} onClick={() => void send()}>다시 요청</button>
       </div>
-      <p className={error || why ? 'hint hint-warn why-slot' : 'hint why-slot'} role="status">{error ?? why ?? (busy ? '보내는 중입니다…' : '')}</p>
+      <p className={error || why ? 'hint hint-warn why-slot' : 'hint why-slot'} role="status">{error ?? why ?? (busy ? '보내는 중…' : '')}</p>
     </RunForm>
   )
 }
 
-export function MotionEditorRun({ target, docHash, canvas, layer, selection, checked, ask, onStarted }: {
+export function MotionEditorRun({ target, docHash, canvas, layer, selection, checked, ask, onStarted, back }: {
   target: EditorTarget & { stageId: string }
   docHash: string
   canvas: Pick<EditorView, 'width' | 'height' | 'frameId'>
@@ -115,6 +115,8 @@ export function MotionEditorRun({ target, docHash, canvas, layer, selection, che
   /** W71 4-3: the pose section's 「다시 그리기」 opens this box with its cuts; a new `seq` opens it again. */
   ask?: (DrawAsk & { seq: number }) | null
   onStarted: (message: string) => void
+  /** The way back to the motion screen, offered when the motion screen has to act first. */
+  back?: { label: string; go: () => void }
 }): React.JSX.Element {
   const { root, assetId, stageId } = target
   const { width, height, frameId } = canvas
@@ -162,13 +164,15 @@ export function MotionEditorRun({ target, docHash, canvas, layer, selection, che
   const frames = overwrite ? chosen : chosen.filter((frame) => !hand.includes(frame))
   const numbers = frames.map(({ id }) => number(id))
   const cut = motion ? number(frameId) : 0
-  const why = !motion ? (error ?? '동작을 읽는 중입니다…')
-    : run?.state === 'queued' || run?.state === 'running' ? drawn ? '컷 그리는 중입니다. 끝날 때까지 기다려 주세요.' : '지금 실행이 끝날 때까지 기다려 주세요.'
-      : run?.state === 'done' && run.decision === 'waiting' ? '동작 화면에서 실행 결과를 받아들이거나 버려 주세요.'
-        : !motion.draftHash || motion.sourceVersion !== motion.selectedSourceVersion ? '동작 화면에서 컷을 먼저 만들어 주세요.'
+  const waiting = run?.state === 'done' && run.decision === 'waiting'
+  const noCuts = !!motion && (!motion.draftHash || motion.sourceVersion !== motion.selectedSourceVersion)
+  const why = !motion ? (error ?? '동작 읽는 중…')
+    : run?.state === 'queued' || run?.state === 'running' ? drawn ? '컷 그리는 중' : '실행 중'
+      : waiting ? '동작 화면에서 결과 확인 필요'
+        : noCuts ? '동작 화면에서 컷 만들기 먼저'
           : motion.draftHash !== docHash ? '편집기의 작업본이 바뀌었습니다. 저장이 끝난 뒤 다시 열어 주세요.'
-            : !selectedLayer && !frames.length ? hand.length ? '손질한 컷만 들어 있습니다. 「손질한 컷도 다시 그리기」를 켜야 보냅니다.' : '다시 그릴 컷이 없습니다.'
-              : (selectedLayer || !rig) && !reason.trim() ? '고칠 곳과 이유를 적어 주세요.' : pick.why
+            : !selectedLayer && !frames.length ? hand.length ? '손질한 컷만 · 「손질한 컷도 다시 그리기」 켜기' : '다시 그릴 컷 없음'
+              : (selectedLayer || !rig) && !reason.trim() ? '고칠 곳과 이유 먼저' : pick.why
 
   const send = async (): Promise<void> => {
     if (!motion || why || sending.current) return
@@ -190,8 +194,8 @@ export function MotionEditorRun({ target, docHash, canvas, layer, selection, che
       setOpen(false)
       const scope = selectedLayer ? `컷 ${cut}의 고른 곳` : `컷 ${numbers.join(', ')}`
       onStarted(started.message ?? (drawn && !selectedLayer
-        ? `${scope} 다시 그리기를 보냈습니다. 결과는 동작 화면에서 지금 그림과 견줘 보고 받아들입니다.`
-        : `${scope} 다시 요청을 보냈습니다. 결과는 동작 화면에서 받아들입니다.`))
+        ? `${scope} 다시 그리기 보냄 · 결과는 동작 화면에서 지금 그림과 견줘 받기`
+        : `${scope} 다시 요청 보냄 · 결과는 동작 화면에서 받기`))
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err))
     } finally {
@@ -205,7 +209,7 @@ export function MotionEditorRun({ target, docHash, canvas, layer, selection, che
       {drawn && !selectedLayer ? (
         <>
           <p className="hint">{DRAWN_CUTS_TEXT}</p>
-          <label className="field-label" htmlFor="ed-run-reason">고칠 까닭 (적으면 AI에게 함께 보냅니다)</label>
+          <label className="field-label" htmlFor="ed-run-reason">고칠 까닭 (AI에게 함께 보냄)</label>
           <textarea id="ed-run-reason" className="input textarea" value={reason} onChange={(e) => setReason(e.target.value)} />
           {hand.length ? (
             <>
@@ -215,7 +219,7 @@ export function MotionEditorRun({ target, docHash, canvas, layer, selection, che
               </label>
             </>
           ) : null}
-          {asked?.skippedHand.length ? <p className="hint">손질한 컷 {asked.skippedHand.map((n) => `${n}번`).join(', ')}은 빼고 담았습니다. 보내려면 컷을 골라 「고른 컷만 다시 요청」을 씁니다.</p> : null}
+          {asked?.skippedHand.length ? <p className="hint">손질한 컷 {asked.skippedHand.map((n) => `${n}번`).join(', ')} 뺌 · 넣으려면 컷을 골라 「고른 컷만 다시 요청」</p> : null}
         </>
       ) : rig && !selectedLayer ? (
         <p className="hint">{RIG_CUTS_TEXT}</p>
@@ -236,10 +240,11 @@ export function MotionEditorRun({ target, docHash, canvas, layer, selection, che
       ) : null}
       <RunChoiceFields pick={pick} />
       {motion ? <p className="strong">범위: {selectedLayer
-        ? `고른 곳 ${cells.length}칸 · 컷 ${cut} · ${selectedLayer.name} 레이어`
+        ? `고른 곳 ${cells.length}픽셀 · 컷 ${cut} · ${selectedLayer.name} 레이어`
         : `${drawn && asked ? '다시 그릴' : checked.length ? '고른' : '모든'} 컷 ${numbers.length ? numbers.join(', ') : '없음'}`}</p> : null}
       <div className="settings-foot">
-        <span className="hint" role="status">{(motion ? error : null) ?? why ?? (busy ? '보내는 중입니다…' : '')}</span>
+        <span className="hint" role="status">{(motion ? error : null) ?? why ?? (busy ? '보내는 중…' : '')}</span>
+        {back && (waiting || noCuts) ? <button type="button" className="btn btn-sm" onClick={back.go}>{back.label}</button> : null}
         <button type="button" className="btn btn-sm" disabled={!!why || busy} onClick={() => void send()}>다시 요청</button>
       </div>
     </RunForm>

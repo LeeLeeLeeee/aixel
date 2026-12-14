@@ -146,7 +146,7 @@ export function partRangeView(input: PartRangeInput): PartRangeView {
   }
 
   if (!target) {
-    const line = input.rigActive ? '부위를 고르세요' : '지금 부위: 없음 · 다른 레이어를 고치는 중'
+    const line = input.rigActive ? '부위 고르기 먼저' : '지금 부위: 없음 · 다른 레이어를 고치는 중'
     return { ...none, line, wash: input.mode === 'all' ? washAll(null) : [] }
   }
 
@@ -154,7 +154,7 @@ export function partRangeView(input: PartRangeInput): PartRangeView {
   const shown = shownCells(rig, target.id)
   const hidden = rig.owners.flatMap((owner, i) => (owner !== target.id && cells[i] !== null ? [i] : []))
   const empty = shown.length + hidden.length === 0
-  const line = `${inspected ? '올려 봄' : '지금 부위'}: ${target.name} · 보이는 칸 ${shown.length} · 가려진 칸 ${hidden.length}${empty ? ' · 이 컷에 칸이 없습니다' : ''}`
+  const line = `${inspected ? '올려 봄' : '지금 부위'}: ${target.name} · 보이는 픽셀 ${shown.length} · 가려진 픽셀 ${hidden.length}${empty ? ' · 이 컷에 픽셀 없음' : ''}`
   const mode: RangeMode = inspected || hiddenView ? 'part' : input.mode
   if (mode === 'none') return { ...none, line }
   const color = partColor(target, rig)

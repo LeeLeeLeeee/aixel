@@ -35,7 +35,7 @@ const numbers = (ns: number[]): string => ns.map((n) => `${n}번`).join(', ')
  * to build again (they will be 자세가 바뀜 once built); 손질한 컷 are left out and named (4-4 2).
  */
 /** 리뷰 5: while the pose pictures are being built for a 다시 그리기, both buttons wait. */
-export const REBUILDING = '자세 그림을 다시 짓는 중입니다. 다 지으면 보내기 창이 열립니다'
+export const REBUILDING = '자세 그림 다시 만드는 중 · 끝나면 보내기 창 열림'
 export function drawButtons(view: Pick<EditorView, 'frames' | 'frameId'>, drawn: EditorDrawn, rig: Pick<EditorRig, 'rebuildCuts' | 'rebuildWhy'>, rebuilding = false): { here: DrawButton; left: DrawButton } {
   const frames = view.frames.map(({ id }) => ({ id, drawn: drawn.cuts[id] && { ...drawn.cuts[id], pose: '' } }))
   const left = drawnCutsToSend(frames, 'left')
@@ -62,7 +62,7 @@ export function drawButtons(view: Pick<EditorView, 'frames' | 'frameId'>, drawn:
     left: {
       label: cuts.length ? `남은 컷 모두 다시 그리기 · ${cuts.length}컷` : '남은 컷 모두 다시 그리기',
       why: rebuilding ? REBUILDING : cuts.length === 0
-        ? skippedHand.length ? `손질한 컷 ${numbers(skippedHand)}만 남았습니다. 그 컷은 골라서 「고른 컷만 다시 요청」으로 보냅니다` : '다시 그릴 컷이 없습니다'
+        ? skippedHand.length ? `손질한 컷 ${numbers(skippedHand)}만 남음 · 골라서 「고른 컷만 다시 요청」` : '다시 그릴 컷 없음'
         : allRebuild ? rig.rebuildWhy : null,
       ask: { cuts, skippedHand },
       rebuild: allRebuild ? 'all' : null
@@ -72,7 +72,7 @@ export function drawButtons(view: Pick<EditorView, 'frames' | 'frameId'>, drawn:
 
 /** The hand-edited cuts 남은 컷 leaves out. */
 export function drawButtonsNote(left: DrawButton): string {
-  return left.ask.skippedHand.length ? `손질한 컷 ${numbers(left.ask.skippedHand)}은 빼고 담습니다` : ''
+  return left.ask.skippedHand.length ? `손질한 컷 ${numbers(left.ask.skippedHand)} 뺌` : ''
 }
 
 /**
@@ -88,8 +88,8 @@ export function drawnCanvas(view: EditorView, layers: Map<string, EditorLayer>, 
   if (shown.pose && pose) out.set(pose.id, { ...pose, visible: true })
   if (!shown.model || !drawn.model) return { view, layers: out }
   out.set(MODEL_LAYER_ID, {
-    id: MODEL_LAYER_ID, name: '모형', kind: 'reference', kindLabel: '모형', visible: true, lockedWhy: '모형 그림은 보기만 합니다',
-    referenceDeleteWhy: '모형 그림은 보기만 합니다', cells: drawn.model.cells
+    id: MODEL_LAYER_ID, name: '모형', kind: 'reference', kindLabel: '모형', visible: true, lockedWhy: '모형 그림은 보기 전용',
+    referenceDeleteWhy: '모형 그림은 보기 전용', cells: drawn.model.cells
   })
   return { view: { ...view, drawOrder: [MODEL_LAYER_ID, ...view.drawOrder] }, layers: out }
 }

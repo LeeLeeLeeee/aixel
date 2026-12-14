@@ -88,7 +88,7 @@ test('M18b 리뷰 1: 재생 중 그림 누르기는 칸 옮기기 도구여도 �
       const at = (x: number, y: number): [number, number] => [box.x + (x + .5)*zoom, box.y + (y + .5)*zoom]
       await page.getByRole('button', { name: '부위 고르기', exact: true }).click()
       await page.mouse.click(...at(2,2))
-      await page.getByRole('button', { name: '칸 옮기기', exact: true }).click()
+      await page.getByRole('button', { name: '픽셀 옮기기', exact: true }).click()
       const beforeDocument = (await stage.readDraft()).document
       const before = documentHash(beforeDocument)
       await page.locator('.ed-bar').getByRole('button', {name:'재생',exact:true}).click()

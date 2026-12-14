@@ -160,7 +160,7 @@ test('palette and tools open by the mouse; area actions each make one edit that 
     // Copy, then paste with the mouse on (6, 0): the block's top-left lands there.
     await select(2, 2, 5, 3)
     await page.keyboard.press('ControlOrMeta+c')
-    await expect(page.locator('.ed-msg')).toContainText('4×2px을 복사했습니다')
+    await expect(page.locator('.ed-msg')).toContainText('4×2px 복사함')
     await once('붙이기', async (p) => {
       await p.mouse.move(...at(6, 0))
       await p.keyboard.press('ControlOrMeta+v')

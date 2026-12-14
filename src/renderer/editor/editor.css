@@ -6,6 +6,42 @@
 .ed-open-note {
   padding: 24px;
 }
+/* W77 Z4: the original error under a failed open, folded. */
+.ed-open-detail {
+  margin: -12px 24px 0;
+  font-size: 12px;
+}
+.ed-open-detail summary,
+.ed-msg-detail summary {
+  min-height: 36px;
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+}
+.ed-open-detail pre,
+.ed-msg-detail pre {
+  max-height: 240px;
+  overflow: auto;
+  margin: 0;
+  padding: 8px;
+  border: 1px solid #404040;
+  background: #0a0a0a;
+  white-space: pre-wrap;
+  user-select: text;
+}
+/* In the 28px status bar the summary reaches over the bar like 되돌리기, and the opened text floats above it. */
+.ed-msg-detail {
+  position: relative;
+  z-index: 31;
+  flex: none;
+  margin: -5px 0 -3px;
+}
+.ed-msg-detail pre {
+  position: absolute;
+  right: 0;
+  bottom: 100%;
+  width: min(560px, 60vw);
+}
 .nowrap {
   white-space: nowrap;
 }
@@ -190,8 +226,8 @@
   border-radius: 6px;
 }
 .ed-seg button {
-  /* W74 wfix-d: 36px outside, 30px inside, as the app's other segmented groups. */
-  height: 30px;
+  /* W77: 36px buttons (W74 wfix-d had 30px inside a 36px group). */
+  height: 36px;
   padding: 0 8px;
   border: 0;
   border-radius: 4px;
@@ -654,14 +690,14 @@
 }
 .ed-swatches {
   display: grid;
-  grid-template-columns: repeat(13, 20px);
+  grid-template-columns: repeat(7, 36px);
   gap: 2px;
   min-height: 42px;
   align-content: start;
 }
 .ed-swatch {
-  width: 20px;
-  height: 20px;
+  width: 36px;
+  height: 36px;
   padding: 0;
   border: 0;
   border-radius: 2px;
@@ -1135,19 +1171,19 @@
 .ed-tl-tags {
   position: relative;
   flex: none;
-  height: 20px;
+  height: 36px;
 }
 .ed-tl-tagrow {
   position: absolute;
   top: 0;
-  height: 20px;
+  height: 36px;
   display: flex;
   gap: 2px;
 }
 .ed-tl-tag {
   flex: 1 1 0;
   min-width: 0;
-  height: 20px;
+  height: 36px;
   padding: 0 6px;
   border-radius: 4px;
   font: inherit;
@@ -1502,8 +1538,8 @@
   flex: none;
 }
 .ed-ramp-step {
-  width: 18px;
-  height: 18px;
+  width: 36px;
+  height: 36px;
   padding: 0;
   border: 0;
   border-radius: 2px;
@@ -2272,4 +2308,9 @@
 .ed-guide-shapes button {
   flex: none;
   white-space: nowrap;
+}
+
+/* W77: a pressed choice says so in words; the words keep their room when not pressed, so nothing moves. */
+[aria-pressed='false'] > .ed-picked {
+  visibility: hidden;
 }

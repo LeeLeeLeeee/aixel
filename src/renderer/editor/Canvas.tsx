@@ -463,7 +463,7 @@ export function Canvas(props: Props): React.JSX.Element {
                   onChange={(e) => setPos(Number(e.target.value))} aria-label="전후 비교 선 위치" />
               </>}
               <span className="ed-tag" style={{ left: 12 }}>고치기 전 · {view.compare.label}</span>
-              <span className="ed-tag" style={{ right: 12 }}>지금 작업본 · {diffCount}칸 다름</span>
+              <span className="ed-tag" style={{ right: 12 }}>지금 작업본 · {diffCount}픽셀 다름</span>
             </>
           ) : (
             <div className="ed-hit" onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp}
@@ -522,9 +522,9 @@ export function Canvas(props: Props): React.JSX.Element {
       </div>
       <div className="ed-compare-controls">{props.compareControls}</div>
       {(props.partLine ?? props.focus?.label) && !props.compare ? <span className="ed-focus-tag" role="status">{props.partLine ?? props.focus?.label}</span> : null}
-      {props.underlayDiff?.length ? <span className="ed-underlay-tag" role="status">밑바탕과 다른 칸 {props.underlayDiff.length}개</span> : null}
+      {props.underlayDiff?.length ? <span className="ed-underlay-tag" role="status">밑바탕과 다른 픽셀 {props.underlayDiff.length}개</span> : null}
       <span className="ed-cursor mono">
-        {inside ? `칸 (${inside.x}, ${inside.y}) · ${seen ?? '투명'}` : '칸 밖'}
+        {inside ? `픽셀 (${inside.x}, ${inside.y}) · ${seen ?? '투명'}` : '캔버스 밖'}
         {seen ? <span aria-hidden="true" className="ed-chip" style={{ background: seen }} /> : null}
       </span>
     </div>
