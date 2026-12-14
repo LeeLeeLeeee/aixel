@@ -99,9 +99,14 @@ describe('일 읽기: 그림 한 장으로 만든 캐릭터', () => {
     asset.meta = { ...asset.meta, mannequin: true, partRig: 'biped' }
     await saveAssetMeta(asset)
     await new StageStore(asset, '04-touch').commitVersion('human')
+    // fix5 리뷰 4: a confirmed design does not make it a 「디자인 N판으로 픽셀 원본 만들기」 character; it stays 그림 한 장.
+    const design = new StageStore<PixelDocument>(asset, '01-design')
+    await design.createDraft((await new StageStore<PixelDocument>(asset, '04-touch').readVersion(1)).document, 'human')
+    await design.commitVersion('human')
     const tasks = (await readCharacterTasks({ root: lib.root, assetId })).tasks
     expect(tasks.map(({ id }) => id)).toEqual(['design', 'pixel', 'pose'])
     // fix3: the 픽셀 손질 task says why it is locked; the screen shows the 손질 picture beside it.
     expect(tasks[1].lockedWhy).toBe('그림 한 장으로 만든 캐릭터라 픽셀 원본이 없습니다.')
+    expect(tasks[1].fromDesign).toBeNull()
   })
 })

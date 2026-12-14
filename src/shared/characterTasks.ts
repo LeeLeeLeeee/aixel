@@ -27,6 +27,8 @@ export interface CharacterTaskView {
   draftHash: string | null
   /** State of the picture, inputs, and settings shown for confirmation. */
   confirmHash: string | null
+  /** 픽셀 손질 only: the confirmed design version a missing pixel draft can be made from (fix5). */
+  fromDesign?: number | null
 }
 
 export interface CharacterTasksView {
@@ -94,6 +96,8 @@ export type PosePrepareRequest =
 
 export type PixelTaskAction =
   | { kind: 'prepare' }
+  /** fix5: the pixel draft from the confirmed design version, when the character has none yet. */
+  | { kind: 'fromDesign' }
   | { kind: 'upstream'; choice: 'keep' | 'fresh' | 'previous'; sourceHash: string }
   | { kind: 'select'; sourceHash: string; previewRevision: number; overrides: CleanupOverrides }
   | { kind: 'applyAdvice'; sourceHash: string; previewRevision: number }

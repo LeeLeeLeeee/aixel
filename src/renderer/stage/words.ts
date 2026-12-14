@@ -496,7 +496,7 @@ export function taskSub(task: CharacterTaskView): string {
 
 /** The chip of a task card: a run in any of its stages first, then 최신 아님, then 할 일 until it is confirmed once. */
 export function taskChip(task: CharacterTaskView, stages: readonly StageView[], runs: RunView[]): Chip | null {
-  if (task.lockedWhy) return null
+  if (task.lockedWhy && !task.fromDesign) return null
   const run = stages.filter(({ def }) => task.stageIds.includes(def.id)).map((stage) => stageRun(stage, runs)).find((r) => r !== null) ?? null
   if (run?.state === 'queued') return chip('wait')
   if (run && !isEnded(run)) return chip('work')

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { PixelTaskView } from '../../src/shared/characterTasks'
 import type { RunResult } from '../../src/shared/runs'
 import type { StageView } from '../../src/shared/stages'
-import { pixelPrepareKey, runClash } from '../../src/renderer/stage/tasks/PixelTask'
+import { FROM_DESIGN_WAITING, fromDesignButton, pixelPrepareKey, runClash } from '../../src/renderer/stage/tasks/PixelTask'
 import { touchOnlyPicture } from '../../src/renderer/stage/stageModel'
 import { upstreamText, type PixelUpstreamPick } from '../../src/renderer/stage/tasks/PixelUpstream'
 
@@ -19,6 +19,14 @@ describe('픽셀 손질: 후보 준비와 AI 결과의 겹친 칸', () => {
     expect(pixelPrepareKey({ lockedWhy: '디자인 고르기를 먼저 확정해 주세요.' }, null, stage('d', null))).toBeNull()
     expect(pixelPrepareKey({ lockedWhy: null }, {} as PixelTaskView, stage('d', null))).toBeNull()
     expect(pixelPrepareKey({ lockedWhy: null }, null, undefined)).toBeNull()
+  })
+
+  // fix5 리뷰 1: 실제 녹 병정에는 받을지 정하지 않은 픽셀 실행 결과가 있다. 그 결과가 먼저고, 새로 만들기는 까닭과 함께 꺼진다.
+  it('확정한 디자인으로 픽셀 원본 만들기는 기다리는 실행 결과가 있으면 꺼지고 까닭을 말한다', () => {
+    expect(fromDesignButton({ fromDesign: 1 }, null, null, false)).toEqual({ version: 1, lockedWhy: null })
+    expect(fromDesignButton({ fromDesign: 1 }, null, null, true)).toEqual({ version: 1, lockedWhy: FROM_DESIGN_WAITING })
+    expect(fromDesignButton({ fromDesign: null }, null, null, true)).toBeNull()
+    expect(fromDesignButton({ fromDesign: 1 }, {} as PixelTaskView, null, false)).toBeNull()
   })
 
   it('픽셀 원본 없이 손질만 있으면 잠긴 픽셀 손질에 손질 그림을 보이고 일 띠에서 열린다', () => {
