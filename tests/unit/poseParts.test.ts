@@ -1,6 +1,7 @@
 import { createElement as h, type ReactElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { PoseHiddenPart } from '../../src/shared/characterTasks'
 import type { RunRigSnapshot, RunTool } from '../../src/shared/runs'
 import type { StageGraph, StageView } from '../../src/shared/stages'
 import { StageSettingsProvider } from '../../src/renderer/common/StageSettings'
@@ -10,7 +11,7 @@ import {
   hiddenLine, HiddenCells, lookText, partAt, PartHighlight, partNameShift, pointerPick, posePointerGuides, partEditorShortcuts, PartRedrawConfirm, PosePartChips, PoseParts, posePartList, redrawPartRequest
 } from '../../src/renderer/stage/tasks/PoseParts'
 
-// W74 C3 자세 확인의 부위: 칩과 그림 강조, 고른 부위의 편집기 단축 단추, 가려진 칸 다시 받기(A7 계약, W75 전 이름 「이 부위만 다시 받기」), 무기 뼈, 부위 검토.
+// W74 C3 자세 확인의 부위: 칩과 그림 강조, 고른 부위의 편집기 단축 단추, 가려진 픽셀 다시 받기(A7 계약, W75 전 이름 「이 부위만 다시 받기」), 무기 관절, 부위 검토.
 
 const shown = (element: ReactElement): string => renderToStaticMarkup(element).replaceAll('<!-- -->', '')
 const noop = (): void => {}
@@ -38,10 +39,10 @@ const parts = stage('06-parts', {
 } as Partial<StageView>)
 const graph = { kind: 'character', method: 'pixel', stages: [] } as unknown as StageGraph
 
-function partsCard(over: { picked?: string | null; joints?: StageView; parts?: StageView } = {}): string {
+function partsCard(over: { picked?: string | null; joints?: StageView; parts?: StageView; hiddenParts?: PoseHiddenPart[]; guideLocked?: boolean } = {}): string {
   return shown(h(StageSettingsProvider, null, h(PoseParts, {
     root: 'r', assetId: 'a', method: 'pixel', graph, stages: [], parts: over.parts ?? parts, joints: over.joints, rig,
-    picked: over.picked ?? null, onPick: noop, onHover: noop, busy: false, setBusy: noop, setMessage: noop, reload: noop,
+    picked: over.picked ?? null, hiddenParts: over.hiddenParts ?? [], guideLocked: over.guideLocked, onPick: noop, onHover: noop, busy: false, setBusy: noop, setMessage: noop, reload: noop,
     onEditor: noop, onClassic: noop, onOpenBody: noop
   })))
 }
@@ -67,7 +68,7 @@ describe('부위 칩', () => {
   })
 
   it('칩마다 색 점과 이름, 고름 상태를 붙이고 모두 가려진 부위는 칩 안에 「가려짐」으로 알린다', () => {
-    const html = partsCard({ picked: 'hand_r' })
+    const html = partsCard({ picked: 'hand_r', hiddenParts: [{ id: 'pelvis', spans: [{ x: 0, y: 0, width: 1, painted: true }] }] })
     expect(html).toContain('부위 <span class="hint">· 3개</span>')
     expect(html).toContain('고른 부위 · ')
     expect(html).toMatch(/aria-pressed="true"><span aria-hidden="true" class="part-guide-dot" style="background-color:#00ff00"><\/span>/)
@@ -79,12 +80,25 @@ describe('부위 칩', () => {
     expect(html).not.toContain('점의 색이 그림 위 부위 색입니다')
   })
 
-  it.each([
-    [['head'], ['머리']],
-    [['arm_l_up', 'hand_l'], ['왼 위팔', '왼 손']]
-  ])('가려진 부위 %j는 칩마다 「가려짐」을 붙인다', (partIds, labels) => {
-    const html = partsCard({ parts: stage('06-parts', { ...parts, partIds }) })
-    for (const label of labels) expect(html).toContain(`${label}<span class="pose-part-state"> · 가려짐</span>`)
+  it('가려진 픽셀을 칠한 부위와 빈 부위를 구별한다', () => {
+    const html = partsCard({
+      parts: stage('06-parts', { ...parts, partIds: ['head', 'arm_l_up', 'hand_l'] }),
+      hiddenParts: [
+        { id: 'head', spans: [{ x: 0, y: 0, width: 1, painted: true }] },
+        { id: 'arm_l_up', spans: [{ x: 0, y: 0, width: 1, painted: false }] }
+      ]
+    })
+    expect(html).toContain('머리<span class="pose-part-state"> · 가려짐</span>')
+    expect(html).toContain('왼 위팔<span class="pose-part-state"> · 비어 있음</span>')
+    expect(html).toContain('왼 손<span class="pose-part-state"> · 비어 있음</span>')
+  })
+
+  it('울타리를 자르기 전에는 경계와 가려진 픽셀 편집을 잠근다', () => {
+    const html = partsCard({ picked: 'hand_r', guideLocked: true })
+    expect(html).toMatch(/<button[^>]+disabled=""[^>]*>편집기로 · 부위 경계 고치기<\/button>/)
+    expect(html).toMatch(/<button[^>]+disabled=""[^>]*>편집기로 · 가려진 픽셀 칠하기<\/button>/)
+    expect(html).toMatch(/<button[^>]+disabled=""[^>]*>가려진 픽셀 다시 받기…<\/button>/)
+    expect(html).toMatch(/<button[^>]+class="btn">울타리 그리기<\/button>/)
   })
 
   it('마우스를 올리거나 고른 부위는 그림 위에 칸과 관절 점을 밝힌다', () => {
@@ -145,11 +159,12 @@ describe('부위 칩', () => {
 describe('고른 부위와 편집기', () => {
   it('부위를 고르기 전에는 단축 단추 대신 고르라고 쓴다', () => {
     const html = partsCard()
-    expect(html).toContain('위에서 부위를 고르면 그 부위의 관절 점과 편집기 단추가 나옵니다.')
+    expect(html).toContain('고른 부위 없음')
+    expect(html).toContain('>울타리 그리기</button>')
     expect(html).not.toContain('편집기로 · 점 옮기기')
   })
 
-  it('부위와 도구를 넘기고 가려진 칸 단추만 가려진 곳 보기를 켠다', () => {
+  it('부위와 도구를 넘기고 가려진 픽셀 단추만 가려진 곳 보기를 켠다', () => {
     const [hand] = posePartList(parts, rig).filter(({ id }) => id === 'hand_r')
     expect(partEditorShortcuts(hand).map(({ key, stageId, start, why }) => [key, stageId, start, why])).toEqual([
       ['joint', '05-joints', { partId: 'hand_r', tool: 'joint' }, null],
@@ -164,12 +179,12 @@ describe('고른 부위와 편집기', () => {
   it('고른 부위 카드는 관절 점 자리와 네 단축 단추, 공통 편집기 단추를 보인다', () => {
     const html = partsCard({ picked: 'hand_r' })
     expect(html).toContain('관절 점 · (6, 5)')
-    for (const label of ['편집기로 · 점 옮기기', '편집기로 · 도는 점 나누기', '편집기로 · 가려진 칸 칠하기', '편집기로 · 부위 경계 고치기']) {
+    for (const label of ['편집기로 · 점 옮기기', '편집기로 · 도는 점 나누기', '편집기로 · 가려진 픽셀 칠하기', '편집기로 · 부위 경계 고치기']) {
       expect(html).toContain(`>${label}</button>`)
     }
     expect(html).toContain('>편집기에서 관절·부위 고치기</button>')
     const pelvis = partsCard({ picked: 'pelvis' })
-    expect(pelvis).toContain('그림에 보이지 않는 부위')
+    expect(pelvis).toContain(' · 비어 있음')
     expect(pelvis).toContain('disabled="" title="이 부위에는 관절 점이 없습니다.">편집기로 · 점 옮기기</button>')
   })
 
@@ -181,18 +196,17 @@ describe('고른 부위와 편집기', () => {
   })
 })
 
-describe('가려진 칸 다시 받기', () => {
+describe('가려진 픽셀 다시 받기', () => {
   const pick = { choice: { tool: 'codex' as const, account: null, model: null, effort: null }, tools: ['claude', 'codex'] as RunTool[], accounts: [], model: '', why: null, ready: true, setTool: noop, change: noop, both: false, offerBoth: false }
 
   it('단추를 눌러도 보내지 않고, 확인 창에서 부위와 AI를 본 뒤 보내기를 누른다', () => {
     const html = partsCard({ picked: 'hand_r' })
-    expect(html).toContain('>가려진 칸 다시 받기…</button>')
+    expect(html).toContain('>가려진 픽셀 다시 받기…</button>')
     expect(html).not.toContain('>보내기</button>')
     expect(startRun).not.toHaveBeenCalled()
     const [hand] = posePartList(parts, rig).filter(({ id }) => id === 'hand_r')
     const box = shown(h(StageSettingsProvider, null, h(PartRedrawConfirm, { part: hand, pick, why: null, busy: false, onSend: noop, onClose: noop })))
-    expect(box).toContain('보내는 것: 「')
-    expect(box).toContain('고른 부위의 가려진 칸만 바뀌고, 손질 그림과 같은 합친 그림은 그대로 둡니다.')
+    expect(box).toContain('「오른 손」 부위와 둘레 그림 · 가려진 픽셀만 다시 받기')
     expect(box).toContain('>보내기</button>')
     expect(box).toContain('Codex에 보냅니다.')
     expect(shown(h(StageSettingsProvider, null, h(PartRedrawConfirm, { part: hand, pick, why: '부위 작업본이 있을 때 보낼 수 있습니다.', busy: false, onSend: noop, onClose: noop }))))
@@ -209,16 +223,16 @@ describe('가려진 칸 다시 받기', () => {
   })
 })
 
-describe('무기 뼈와 부위 검토', () => {
-  it('관절 작업본의 무기 줄이 있으면 무기 뼈 빼기를 두고, 관절 작업본이 없으면 끈다', () => {
+describe('무기 관절과 부위 검토', () => {
+  it('관절 작업본의 무기 줄이 있으면 무기 관절 빼기를 두고, 관절 작업본이 없으면 끈다', () => {
     const weapon = { checks: [{ id: 'weapon', ok: true, level: 'notice', text: '오른 손에 붙음', label: '무기', amount: '', cells: [] }] }
     const withDraft = partsCard({ joints: stage('05-joints', { draft: draft('j'), checks: weapon } as unknown as Partial<StageView>) })
-    expect(withDraft).toContain('무기 뼈 · 오른 손에 붙음')
-    expect(withDraft).toMatch(/<button type="button" class="btn">무기 뼈 빼기<\/button>/)
+    expect(withDraft).toContain('무기 관절 · 오른 손에 붙음')
+    expect(withDraft).toMatch(/<button type="button" class="btn">무기 관절 빼기<\/button>/)
     const confirmed = partsCard({ joints: stage('05-joints', { checks: weapon } as unknown as Partial<StageView>) })
-    expect(confirmed).toContain('disabled="">무기 뼈 빼기</button>')
+    expect(confirmed).toContain('disabled="" title="관절 작업본이 있을 때 바꿀 수 있습니다.">무기 관절 빼기</button>')
     expect(confirmed).toContain('관절 작업본이 있을 때 바꿀 수 있습니다.')
-    expect(partsCard()).not.toContain('무기 뼈')
+    expect(partsCard()).not.toContain('무기 관절')
     // W75plans-4: 부위로 짠 몸(물고기, 탈것)에 무기 줄이 없으면 카드 제목에도 무기를 쓰지 않는다. 사람형·네발은 그대로.
     expect(withDraft).toContain('<h2>관절, 무기, 부위 검토</h2>')
     expect(partsCard()).toContain('<h2>관절, 무기, 부위 검토</h2>')
@@ -245,13 +259,13 @@ describe('무기 뼈와 부위 검토', () => {
 describe('그림 차이와 그림에 안 보이는 변경', () => {
   const counts = { moved: 0, hidden: 5, points: 2 }
 
-  it('비교를 꺼 두어도 다른 칸 수를 쓰고, 가려진 칸과 옮긴 점을 따로 쓴다', () => {
+  it('비교를 꺼 두어도 다른 픽셀 수를 쓰고, 가려진 픽셀과 옮긴 점을 따로 쓴다', () => {
     expect(poseCompareLine(null, '손질 그림', '부위를 합친 그림', 0, counts))
-      .toBe('비교: 손질 그림 ↔ 부위를 합친 그림 · 지금 꺼짐 · 그림 차이: 다른 칸 0개 · 그림에 안 보이는 변경: 가려진 칸 5칸 칠함, 관절 점 2개 옮김')
+      .toBe('비교: 손질 그림 ↔ 부위를 합친 그림 · 지금 꺼짐 · 그림 차이: 다른 픽셀 0개 · 그림에 안 보이는 변경: 가려진 픽셀 5픽셀 칠함, 관절 점 2개 옮김')
     expect(poseCompareLine('wipe', '손질 그림', '부위를 합친 그림', 0, counts)).toContain('다른 칸 0개 · 가운데 선을 끌어 봅니다.')
     expect(poseCompareLine(null, '손질 그림', '부위를 합친 그림', null, null)).toContain('그림 차이 세는 중 · 그림에 안 보이는 변경: 아직 셀 부위가 없습니다.')
     // No pair yet (부위 작업본만): only the edits.
-    expect(poseCompareLine(null, null, '부위를 합친 그림', null, counts)).toBe('그림에 안 보이는 변경: 가려진 칸 5칸 칠함, 관절 점 2개 옮김')
+    expect(poseCompareLine(null, null, '부위를 합친 그림', null, counts)).toBe('그림에 안 보이는 변경: 가려진 픽셀 5픽셀 칠함, 관절 점 2개 옮김')
   })
 
   it('검토 지적은 부위 ID 대신 부위 이름으로 쓴다', () => {
@@ -260,7 +274,7 @@ describe('그림 차이와 그림에 안 보이는 변경', () => {
   })
 })
 
-describe('가려진 칸 보기(리뷰 11)', () => {
+describe('가려진 픽셀 보기(리뷰 11)', () => {
   const hidden = [
     { id: 'arm', spans: [{ x: 1, y: 2, width: 3, painted: true }, { x: 4, y: 2, width: 1, painted: false }] },
     { id: 'leg', spans: [{ x: 0, y: 5, width: 2, painted: false }] }
@@ -275,7 +289,7 @@ describe('가려진 칸 보기(리뷰 11)', () => {
   })
 
   it('몇 칸이 가려졌고 그중 몇 칸을 칠했는지 글로 쓴다', () => {
-    expect(hiddenLine(hidden)).toBe('가려진 칸 6칸 · 칠한 칸 3칸, 빈 칸 3칸')
-    expect(hiddenLine([])).toBe('가려진 칸 없음')
+    expect(hiddenLine(hidden)).toBe('가려진 픽셀 6 · 칠한 픽셀 3, 빈 픽셀 3')
+    expect(hiddenLine([])).toBe('가려진 픽셀 없음')
   })
 })

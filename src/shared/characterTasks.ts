@@ -94,6 +94,14 @@ export interface PoseTaskView {
   guides?: PartGuides
   guidesChanged?: boolean
   guideProblems?: GuideProblem[]
+  /** The edited fence hash. Null also represents deleting the last fence. */
+  guideHash?: string | null
+  guideAction?: '울타리로 다시 자르기' | '울타리 고치기' | null
+  guideStatus?: '울타리 바뀜' | '울타리 적용됨' | '멈춤' | '자르지 못함' | null
+  guideError?: string | null
+  guideCounts?: { id: string; order: number; losingPixels: number; hiddenArea: number }[]
+  guideJoints?: { group: string; part: string; x: number; y: number }[]
+  guideLoss?: string | null
 }
 
 export type PosePrepareRequest =
@@ -122,6 +130,7 @@ export interface CleanupAdviceRequest {
 
 /** W74 wfix 21: a 자세 확인 draft (모형, 관절, 부위) is confirmed by the pose task only; its stage screens say so first. */
 export const POSE_TASK_CONFIRM_WHY = '자세 확인 일에서 모형, 관절, 부위를 함께 확정합니다.'
+export const POSE_CUT_CANCELLED = '자르기를 그만뒀습니다.'
 
 export interface DesignPreviewRequest {
   candidateId: string
@@ -168,7 +177,8 @@ export const CHARACTER_TASK_IPC = {
   pixelAction: 'character-tasks:pixel-action',
   requestCleanupAdvice: 'character-tasks:request-cleanup-advice',
   confirmTask: 'character-tasks:confirm',
-  preparePose: 'character-tasks:prepare-pose'
+  preparePose: 'character-tasks:prepare-pose',
+  cancelPoseCut: 'character-tasks:cancel-pose-cut'
 } as const
 
 export interface AixelCharacterTaskCommands {
@@ -179,5 +189,6 @@ export interface AixelCharacterTaskCommands {
   pixelTaskAction(target: CharacterTaskTarget, action: PixelTaskAction): Promise<CharacterTasksResult>
   requestCleanupAdvice(target: CharacterTaskTarget, request: CleanupAdviceRequest): Promise<CharacterTasksResult>
   preparePose(target: CharacterTaskTarget, request: PosePrepareRequest): Promise<CharacterTasksResult>
+  cancelPoseCut(target: CharacterTaskTarget): Promise<boolean>
   confirmTask(target: CharacterTaskTarget, request: ConfirmTaskRequest): Promise<CharacterTasksResult>
 }

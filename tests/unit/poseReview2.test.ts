@@ -107,12 +107,12 @@ describe('리뷰 5: 배경', () => {
 
 describe('리뷰 6: 검사 표시', () => {
   it('고른 검사 행의 칸을 자세 미리보기에 그린다', () => {
-    const marks = [{ key: 'k', cell: { x: 1, y: 2 }, label: '1 다른 칸', strong: true }]
+    const marks = [{ key: 'k', cell: { x: 1, y: 2 }, label: '1 다른 픽셀', strong: true }]
     const html = screen(state({}), { checkMarks: marks })
-    expect(html).toContain('1 다른 칸')
+    expect(html).toContain('1 다른 픽셀')
     expect(html).toContain('pic-mark')
     const layers = shown(h(PoseLayers, { touch: 'data:t', guide: null, parts: null, rig: null, views: { model: true, joints: true, parts: true, hidden: false }, label: 'x', marks }))
-    expect(layers).toContain('1 다른 칸')
+    expect(layers).toContain('1 다른 픽셀')
   })
 })
 
@@ -131,7 +131,7 @@ describe('리뷰 8: 부위 나누기 안내', () => {
   it('없는 단추 대신 자세 화면에 있는 AI 단추를 말한다', () => {
     const parts = poseSteps('parts', 'Codex').find(({ name }) => name === '부위 나누기')!
     expect(parts.who).not.toContain('부위 초안 받기')
-    expect(parts.who).toContain('「가려진 칸 다시 받기」')
+    expect(parts.who).toContain('「가려진 픽셀 다시 받기」')
     expect(parts.who).toContain('「가려진 곳 그리기」')
   })
 })
