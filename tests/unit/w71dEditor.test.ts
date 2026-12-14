@@ -196,7 +196,8 @@ describe('W71 편집기: 새로 그리기 동작', () => {
     expect(view.history[0].reason).toBe('컷 1을 확정한 1판대로 되돌림')
     expect(view.drawn?.cuts.f1).toEqual({ state: 'drawn', handEdited: false, poseChanged: false })
     expect(celHash(await draftOf(stage), 'f1')).toBe(celHash(confirmed, 'f1'))
-    expect((await recordOf(stage)).cuts.f1).toEqual({ by: 'version', pose: poseHash(confirmed, 'f1'), cel: celHash(confirmed, 'f1') })
+    // C4 리뷰: 되돌린 때(restoredAt)를 남겨, 그 전에 시작한 다시 그리기가 이 컷을 실패로 세지 않는다.
+    expect((await recordOf(stage)).cuts.f1).toEqual({ by: 'version', pose: poseHash(confirmed, 'f1'), cel: celHash(confirmed, 'f1'), restoredAt: expect.any(String) })
     expect(view.restoreWhy).toBe('이 컷의 그림과 자세가 확정한 1판과 같습니다')
     await session.undo()
     expect(await recordOf(stage)).toEqual(before)
