@@ -1,10 +1,9 @@
 import type { CharacterTaskId } from '../../shared/characterTasks'
 import type { TodoFocus } from '../../shared/characterTodos'
-import { wordRo } from '../../shared/korean'
 import { MANNEQUIN_STAGE } from '../../shared/mannequin'
 import { RIG_STAGES } from '../../shared/rig'
 import { PIXEL_CHARACTER_BASE } from '../../shared/stages'
-import { TASK_NAMES } from '../stage/words'
+import { taskReturnLabel } from '../stage/words'
 import type { RigMotionIssueCell } from '../../shared/motions'
 import type { RigTool } from './useRigTools'
 
@@ -27,7 +26,7 @@ export type StageOrigin = {
   fromSet?: string
   /** Show the stage even where a character task screen would normally open. */
   classic?: boolean
-  /** B7: the task screen's stage this stage screen was opened from (「일 화면으로 돌아가기」), kept across stage moves. */
+  /** B7: the originating task's stage, kept across stage moves. */
   fromTask?: string
   /** B7: 게임에 보내기 of a character with tasks, opened from its 일 줄. */
   send?: boolean
@@ -79,13 +78,16 @@ const TASK_OF_STAGE = new Map<string, CharacterTaskId>([
   ...[MANNEQUIN_STAGE, ...RIG_STAGES].map((id): [string, CharacterTaskId] => [id, 'pose'])
 ])
 
+function taskReturnLabelForStage(stageId: string): string | undefined {
+  const task = TASK_OF_STAGE.get(stageId)
+  return task ? taskReturnLabel(task) : undefined
+}
+
 /**
  * W74 wfix-d (W4-05): the editor's way back is named for the screen it opens. `motionStage`: an editor opened
  * without an origin on a motion stage goes back to 동작. A task screen origin is named for its task.
  */
 export function editorReturnLabel(back: EditorOrigin | undefined, motionStage: boolean): string {
   if (back?.kind === 'motion' || (!back && motionStage)) return '동작으로 돌아가기'
-  const task = back?.kind === 'stage' && !back.classic ? TASK_OF_STAGE.get(back.stageId) : undefined
-  if (!task) return '단계 화면으로'
-  return `${TASK_NAMES[task]}${wordRo(TASK_NAMES[task])} 돌아가기`
+  return (back?.kind === 'stage' && !back.classic ? taskReturnLabelForStage(back.stageId) : undefined) ?? '단계 화면으로'
 }

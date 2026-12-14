@@ -51,6 +51,8 @@
 .todo-fold::after { content: '펼치기'; }
 .todo-group details[open] .todo-fold::after { content: '접기'; }
 .todo-picks { display: flex; flex-wrap: wrap; gap: 6px; }
+.todo-palette-pairs { display: grid; gap: 8px; list-style: none; margin: 0; padding: 0; }
+.todo-palette-pairs li { display: grid; gap: 4px; }
 .btn.todo-go { background: #fb794d; border-color: #fb794d; color: #14121a; }
 .btn.todo-go:hover:not(:disabled) { background: #ff8b63; }
 .todo-result { display: flex; gap: 12px; align-items: center; padding: 10px; border-radius: 8px; background: #ffffff0d; }

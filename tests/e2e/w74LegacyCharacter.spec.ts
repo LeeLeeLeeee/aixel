@@ -163,7 +163,7 @@ test('K02 · 톨의 픽셀 결과를 받고 관절 결과를 버린 뒤 부위�
       expect(await joints.latestVersion()).toEqual(jointsBefore)
       expect((await joints.readDraft()).document).toEqual(initialJointsDraft.document)
       await toStageScreen(page, '부위')
-      await expectHitHeight(button(page, '일 화면으로 돌아가기'))
+      await expectHitHeight(button(page, '자세 확인으로 돌아가기'))
       await backToTaskScreen(page, '자세 확인')
       await expect(page.locator('.asset-name')).toHaveText('톨')
     })

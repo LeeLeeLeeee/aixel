@@ -1,5 +1,7 @@
 import type { RigMotionIssueCell } from './motions'
 
+export const PALETTE_MATCH_TODO_GROUP = 'check:paletteMatch'
+
 export type TodoFocus =
   /** W66 L1 `recheck`: the row is 「다시 검사 필요」; its button runs 다시 검사 on the stage instead of opening the editor. */
   | { kind: 'check'; checkKey?: string; frameId?: string; cell?: RigMotionIssueCell; editor?: boolean; recheck?: boolean }

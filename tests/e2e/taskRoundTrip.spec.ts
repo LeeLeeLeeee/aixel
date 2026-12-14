@@ -52,11 +52,17 @@ test('W74 B7: 일 줄로 동작, 게임에 보내기, 일 화면을 오가고 �
       const card = (name: RegExp) => strip.getByRole('button', { name })
       await page.getByRole('button', { name, exact: true }).click()
       await expect(strip).toBeVisible()
+      const stripTop = () => strip.evaluate((el) => el.getBoundingClientRect().top + window.scrollY)
+      await card(/^디자인 고르기/).click()
+      await expect(card(/^디자인 고르기 · 보는 중/)).toBeVisible()
+      const designTop = await stripTop()
 
       // 일 줄 → 동작: the same strip, with 동작 as the card being seen.
       await card(/^동작 만들기 · 선택/).click()
       await expect(card(/^동작 만들기 · 선택 · 보는 중/)).toBeVisible()
-      await expect(page.getByRole('button', { name: '일 화면으로', exact: true })).toBeVisible()
+      const motionBack = page.getByRole('button', { name: '픽셀 손질로 돌아가기', exact: true })
+      await expect.soft(motionBack).toBeVisible()
+      expect.soft(await stripTop()).toBe(designTop)
       await page.getByRole('navigation', { name: '동작 목록' }).getByRole('button', { name: /^걷기/ }).click()
       const guide = page.locator('.motion-send-guide')
       await expect(guide).toContainText('일 줄의 「게임에 보내기」')
@@ -65,6 +71,7 @@ test('W74 B7: 일 줄로 동작, 게임에 보내기, 일 화면을 오가고 �
       await guide.getByRole('button', { name: '게임에 보내기', exact: true }).click()
       await expect(page.getByRole('heading', { name: '게임에 보내기', exact: true })).toBeVisible()
       await expect(card(/^게임에 보내기 · 보는 중/)).toBeVisible()
+      expect(await stripTop()).toBe(designTop)
       // Check the action's actual text inside the notice, including any line clamp.
       await page.setViewportSize({ width: 900, height: 900 })
       const notice = page.locator('.top').getByRole('button', { name: /설정 열기/ })
@@ -100,7 +107,7 @@ test('W74 B7: 일 줄로 동작, 게임에 보내기, 일 화면을 오가고 �
       // 「더 보기 · 단계 화면으로 열기」: the stage screen goes back to the task, also after moving to another stage.
       await page.locator('summary', { hasText: '단계 화면으로 열기' }).click()
       await page.locator('.task-stages [data-stage="01-design"]').click()
-      const back = page.getByRole('button', { name: '일 화면으로 돌아가기', exact: true })
+      const back = page.getByRole('button', { name: '디자인 고르기로 돌아가기', exact: true })
       await expect(back).toBeVisible()
       // 리뷰 6: the way back is a task screen's button, 36px tall.
       expect((await back.boundingBox())?.height).toBe(36)
@@ -109,6 +116,13 @@ test('W74 B7: 일 줄로 동작, 게임에 보내기, 일 화면을 오가고 �
       await back.click()
       await expect(page.getByRole('heading', { name: '디자인 고르기', exact: true })).toBeVisible()
       await expect(back).toHaveCount(0)
+
+      await card(/^동작 만들기 · 선택/).click()
+      await motionBack.click()
+      await expect(page.getByRole('heading', { name: '픽셀 손질', exact: true })).toBeVisible()
+      await card(/^게임에 보내기/).click()
+      await page.locator('.top').getByRole('button', { name, exact: true }).click()
+      await expect(page.getByRole('heading', { name: '픽셀 손질', exact: true })).toBeVisible()
     } finally {
       await app.close()
     }

@@ -292,11 +292,13 @@ export function PoseTask(p: {
     p.reload()
   })
   const direct = (): Promise<void> => once(async () => {
+    setAiOpen(false)
     const r = await prepareModelDraft({ root, assetId })
     if (!r.ok) return setError(r.error)
     p.onEditor(MANNEQUIN_STAGE, p.method)
   })
   const asIs = (): Promise<void> => once(async () => {
+    setAiOpen(false)
     const r = await calculateWithInitialModel({ root, assetId })
     if (!r.ok) return setError(r.error)
     setMessage(r.message ?? '처음 모형으로 관절과 부위를 준비했습니다.')

@@ -291,6 +291,8 @@ describe('redo requests', () => {
   it('names the motion version on confirm and send, with the particle the number takes', () => {
     expect(motionConfirmedText('walk', 2)).toBe('walk 2판을 확정했습니다.')
     expect(motionConfirmedText('walk', 3)).toBe('walk 3판을 확정했습니다.')
+    expect(motionConfirmedText('걷기', null)).toBe('걷기를 확정했습니다.')
+    expect(motionConfirmedText('점프 착지점', null)).toBe('점프 착지점을 확정했습니다.')
     expect(sentText({ version: 1, exportVersion: 3 }, { name: 'walk', version: 2 }))
       .toBe('walk 2판을 기준 그림 1판과 함께 게임에 보냈습니다 (3번째 보냄). 내보내기 폴더에 썼습니다.')
     expect(sentText({ version: 2, exportVersion: 4, olderSourceMotions: ['run v1'] }))

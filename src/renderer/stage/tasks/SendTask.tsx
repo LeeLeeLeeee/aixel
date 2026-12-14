@@ -12,7 +12,7 @@ import { useSendOnce } from '../useSendOnce'
 import type { ChipTone } from '../words'
 import { TaskAction } from './TaskAction'
 import { TaskCompareBar, TaskPicture, useTaskCompare, useTaskDiff } from './TaskCompare'
-import { AssetTaskStrip } from './TaskStrip'
+import { AssetTaskStrip, CharacterTaskAssetLine } from './TaskStrip'
 import './send.css'
 
 type SendAttempt =
@@ -235,6 +235,7 @@ export function SendTask({ root, assetId, assetName, view, onLibrary, onMotions,
   return (
     <div className="app task-screen send-task">
       <TopBar root={root} crumbs={[{ label: '라이브러리', onClick: onLibrary }, { label: assetName, onClick: onBack }, { label: '게임에 보내기' }]} />
+      <CharacterTaskAssetLine name={assetName} />
       <AssetTaskStrip view={view} runs={runs} place="send" onTask={onTask} onSend={onSend} onMotions={onMotions} />
       <div className="task-body">
         <main className="task-main">

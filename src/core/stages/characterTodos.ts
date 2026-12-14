@@ -2,7 +2,7 @@ import { join } from 'node:path'
 import { RUN_TOOL_LABELS } from '../../shared/runs'
 import { isPictureRigIssue, reviewNoWords } from '../../shared/motions'
 import { MANNEQUIN_REASON_CHECKS, MANNEQUIN_STAGE } from '../../shared/mannequin'
-import type { CharacterTodo, CharacterTodosView } from '../../shared/characterTodos'
+import { PALETTE_MATCH_TODO_GROUP, type CharacterTodo, type CharacterTodosView } from '../../shared/characterTodos'
 import { DIRECTION_WORDS } from '../../shared/rig'
 import type { StageCheck, StageDef, StageTarget } from '../../shared/stages'
 import type { AssetHandle } from '../asset'
@@ -51,12 +51,16 @@ async function stageTodos(asset: AssetHandle, def: StageDef): Promise<CharacterT
     // W66 L1: a row left without a value by an edit is fixed by 다시 검사, not by the editor.
     const recheck = check.amount === '다시 검사 필요'
     const legCheck = def.id === MANNEQUIN_STAGE && (MANNEQUIN_REASON_CHECKS as readonly string[]).includes(check.id)
+    const palette = check.level === 'notice' ? /^paletteMatch-([0-9a-f]{6})-([0-9a-f]{6})$/i.exec(check.id) : null
+    const problem = confirmed ? `확정한 모형이 그림과 어긋납니다: ${check.text}`
+      : palette ? `디자인 #${palette[1]} → 팔레트 #${palette[2]} · ${check.cellCount}칸`
+      : `${check.label} · ${check.text}${check.amount ? ` (${check.amount})` : ''}`
     return [{
       id: `${def.id}:${checkKey}`, status: check.level, stageId: def.id, stage: def.label,
       ...(index >= 0 && { cut: String(index + 1) }),
-      problem: confirmed ? `확정한 모형이 그림과 어긋납니다: ${check.text}` : `${check.label} · ${check.text}${check.amount ? ` (${check.amount})` : ''}`,
+      problem,
       remedy: recheck ? '다시 검사' : legCheck ? '단계에서 AI로 모형 맞추기' : def.editable ? '편집기에서 손질' : '단계에서 검사 결과 보기',
-      group: { key: `check:${check.id}`, label: check.label },
+      group: { key: palette ? PALETTE_MATCH_TODO_GROUP : `check:${check.id}`, label: check.label },
       // M50 리뷰 3: the leg checks are fixed on the stage (「AI로 모형 맞추기」), so their row opens the stage, not the editor.
       focus: { kind: 'check', checkKey, frameId, editor: def.editable && !legCheck && !recheck, ...(recheck && { recheck }),
         ...(point && frameId && { cell: { frameId, x: point.x, y: point.y, partId: null } }) }

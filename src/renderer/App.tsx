@@ -366,7 +366,7 @@ function ScreenOf({ result, setResult, screen, setScreen, pathDirty }: {
         onOpen={(stageId) => setScreen({ kind: 'motion', assetId, stageId })}
         onEditor={(stageId, start) => setScreen(editorFrom(screen, stageId, { start }))}
         // W74: the motion screen sends a person to a stage's own controls, so a task stage opens as its stage screen.
-        // 리뷰 6: with 「일 화면으로 돌아가기」 to the task of that stage.
+        // 리뷰 6: with a way back to the task of that stage.
         onStage={(stageId) => setScreen({ kind: 'stage', assetId, stageId, note: null, classic: true, fromTask: stageId })}
         onOpenDoc={(id) => setScreen({ kind: 'mannequinDoc', docKind: 'motion', id, from: { assetId } })}
         onTask={(stageId) => setScreen({ kind: 'stage', assetId, stageId, note: null })}
@@ -377,6 +377,7 @@ function ScreenOf({ result, setResult, screen, setScreen, pathDirty }: {
   if (library && origin?.kind === 'stage') {
     const screen = origin
     const { assetId } = screen
+    const returnStage = screen.classic ? screen.fromTask : undefined
     return <><Activity mode={editor ? 'hidden' : 'visible'}>
       <StageScreen
         root={library.root}
@@ -392,7 +393,10 @@ function ScreenOf({ result, setResult, screen, setScreen, pathDirty }: {
         classic={screen.classic}
         // B7: a stage screen opened from a task screen keeps where to go back to (only task screens open it as 「단계 화면」).
         onClassic={(stageId) => setScreen({ kind: 'stage', assetId, stageId, note: null, fromSet: screen.fromSet, classic: true, fromTask: screen.classic ? screen.fromTask : screen.stageId })}
-        onTaskScreen={screen.classic && screen.fromTask ? () => setScreen({ kind: 'stage', assetId, stageId: screen.fromTask!, note: null }) : undefined}
+        taskBack={returnStage ? {
+          stageId: returnStage,
+          onClick: () => setScreen({ kind: 'stage', assetId, stageId: returnStage, note: null })
+        } : undefined}
         sending={screen.send}
         onSend={() => setScreen({ kind: 'stage', assetId, stageId: screen.stageId, note: null, send: true })}
         onCreateFromRender={({ version, set, cut }) => setScreen({

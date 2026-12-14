@@ -118,6 +118,15 @@ function TaskCard({ name, on, arrow, sub, chip, lockedWhy, open = false, onOpen 
   )
 }
 
+export function CharacterTaskAssetLine({ name }: { name: string }): React.JSX.Element {
+  return (
+    <div className="asset-line">
+      <span className="asset-name">{name}</span>
+      <span className="hint">캐릭터 · 픽셀</span>
+    </div>
+  )
+}
+
 /** Where the strip is shown: one of the tasks, or the motion or send screen after them. */
 export type StripPlace = CharacterTaskId | 'send' | 'motion'
 

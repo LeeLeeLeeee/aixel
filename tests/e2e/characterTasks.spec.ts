@@ -113,6 +113,9 @@ test('W74: 디자인 고르기 · 게임 크기 미리보기, 고르기와 취�
       // Another 시안 makes 2판; 1판 from the records is an old version, and back to the draft.
       await cards.nth(2).getByRole('button', { name: '이 시안 고르기' }).click()
       await expect(button('시안 3으로 확정')).toBeEnabled({ timeout: 60_000 })
+      const compare = page.getByRole('region', { name: '확정 판과 견주기' })
+      await expect(compare.getByRole('button', { name: '밝은', exact: true })).toHaveCSS('height', '36px')
+      await expect(compare.getByRole('button', { name: /^밀어 보기/ })).toHaveCSS('height', '36px')
       await button('시안 3으로 확정').click()
       await expect(taskCard('디자인 고르기')).toContainText('확정함 · 2판')
       await expect(button('시안 3 확정함')).toBeDisabled()

@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import type { EditorStart } from '../../editor/editorEntry'
 import { partLabel } from '../../../core/methods/pixel/rigNames'
+import { wordJosa } from '../../../shared/korean'
 import type { PoseHiddenPart } from '../../../shared/characterTasks'
 import { MANNEQUIN_STAGE } from '../../../shared/mannequin'
 import { RUN_TOOL_LABELS, type RunChoice, type RunRigSnapshot, type RunStartRequest } from '../../../shared/runs'
@@ -130,7 +131,7 @@ export function PosePartChips({ parts, picked, onPick, onHover }: {
   onPick: (id: string | null) => void
   onHover: (id: string | null) => void
 }): React.JSX.Element {
-  const unseen = parts.filter(({ seen }) => !seen).map(({ label }) => label)
+  const unseen = parts.filter(({ seen }) => !seen).map(({ label }) => label).join(', ')
   const pickedPart = parts.find(({ id }) => id === picked)
   return (
     <section className="card pose-part-list" aria-label="부위">
@@ -148,7 +149,7 @@ export function PosePartChips({ parts, picked, onPick, onHover }: {
       </div>
       <p className="hint">
         점의 색이 그림 위 부위 색입니다. 이름에 마우스를 올리면 그림에서 그 부위만 밝아지고, 누르면 고른 부위가 됩니다.
-        {unseen.length ? ` ${unseen.join(', ')}${unseen.length > 1 ? '는' : '은'} 다른 부위에 모두 가려져 그림에 보이지 않습니다.` : ''}
+        {unseen.length ? ` ${unseen}${wordJosa(unseen, '은', '는')} 다른 부위에 모두 가려져 그림에 보이지 않습니다.` : ''}
       </p>
     </section>
   )

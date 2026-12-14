@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import type { CharacterTodo, CharacterTodosView } from '../../shared/characterTodos'
+import { PALETTE_MATCH_TODO_GROUP, type CharacterTodo, type CharacterTodosView } from '../../shared/characterTodos'
 import { isMotionStage } from '../../shared/motions'
 import { todoRows } from './todoRows'
 import type { RunView } from '../../shared/runs'
@@ -117,6 +117,7 @@ export function CharacterTodos({ todos, runs, onOpen, onOpenMotion, onLook, canO
     const { key, kind, label, rows } = item
     const openMotion = listedMotion(item) ? onOpenMotion : undefined
     const first = rows[0]
+    const palette = first.group?.key === PALETTE_MATCH_TODO_GROUP
     const cuts = cutNumbers(rows)
     // W65: under 「다른 동작과 단계에 밀린 일」 the title starts with the motion or stage, so a folded row says whose it is.
     const title = lead ? label : `${first.stage} · ${label}`
@@ -131,7 +132,25 @@ export function CharacterTodos({ todos, runs, onOpen, onOpenMotion, onLook, canO
       return rows.length > 1 && row.cut ? [{ row, text: `컷 ${row.cut}`, look: false }] : []
     })
     const run = first.status === 'block' && first.runId ? byRun.get(first.runId) : undefined
-    const body = (
+    const body = palette ? (
+      <ul className="todo-palette-pairs">
+        {rows.map((row) => {
+          const { focus } = row
+          const cell = focus.kind === 'check' ? focus.cell : undefined
+          return <li key={row.id}>
+            <p>{row.problem}</p>
+            <div className="todo-picks">
+              {focus.kind === 'check' && cell ? <button type="button" className="btn btn-sm"
+                onClick={() => onLook ? onLook(row) : onOpen({ ...row, focus: { ...focus, editor: false } })}>
+                칸 ({cell.x}, {cell.y}) 보기
+              </button> : null}
+              <button type="button" className="btn btn-sm" disabled={canOpen?.(row) === false}
+                onClick={() => onOpen(row)}>{row.remedy}</button>
+            </div>
+          </li>
+        })}
+      </ul>
+    ) : (
       <>
         {detail ? <p className="todo-group-detail">{detail}</p> : null}
         {rows.length === 1 && first.detail ? <details className="todo-raw"><summary>자세히</summary><p>{first.detail}</p></details> : null}
@@ -164,7 +183,7 @@ export function CharacterTodos({ todos, runs, onOpen, onOpenMotion, onLook, canO
       <li key={key} className="todo-group">
         <details>
           <summary>
-            <span className="todo-group-title">{title}{rows.length > 1 ? ` · ${rows.length}곳` : ''}</span>
+            <span className="todo-group-title">{title}{palette ? ` · 많이 바뀐 색 ${rows.length}쌍` : rows.length > 1 ? ` · ${rows.length}곳` : ''}</span>
             <span className="btn btn-sm todo-fold" aria-hidden="true" />
           </summary>
           <p className="hint">{sub}</p>

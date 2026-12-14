@@ -260,7 +260,7 @@ export function useDesignTask({ root, assetId, stage, task, runs, setMessage, se
             <div className="design-card-game">
               {entry?.state === 'done' ? (
                 <>
-                  <img className="design-card-fit" src={entry.view.preview} alt={`시안 ${c.number}을 게임 크기와 팔레트로 바꾼 모습`} />
+                  <img className="design-card-fit" src={entry.view.preview} alt={`시안 ${c.number}${josa(c.number, '을', '를')} 게임 크기와 팔레트로 바꾼 모습`} />
                   <span className="design-card-real">
                     <img src={entry.view.preview} alt="" width={entry.view.gameSize.width} height={entry.view.gameSize.height} />
                     <span className="hint">실제 크기</span>
