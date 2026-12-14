@@ -14,6 +14,7 @@ import { agyDrawSteps } from './agyDraw'
 import { pinnedAssetInputs, readAssetOutput } from './assetInputs'
 import { PARTS } from './character'
 import { completeRigDraw, prepareRigDraw } from './rigDraw'
+import { completeRigRedraw, prepareRigRedraw } from './rigRedraw'
 import { completeRigLook, prepareRigLook } from './rigLook'
 import { body, pixelDocument } from './pictures'
 import { runRigPython } from './rigPython'
@@ -104,6 +105,7 @@ export async function runDirectionCheck(prepared: PreparedStageRun, dir: string,
 export async function prepareRigStageCli(prepared: PreparedStageRun, dir: string) {
   if (prepared.ctx.id === PARTS && prepared.task.kind === 'check') return prepareRigLook(prepared, dir)
   if (prepared.ctx.id === PARTS && prepared.task.kind === 'stage' && prepared.task.rig?.job === 'draw-hidden') return prepareRigDraw(prepared, dir)
+  if (prepared.ctx.id === PARTS && prepared.task.kind === 'stage' && prepared.task.rig?.job === 'redraw-part') return prepareRigRedraw(prepared, dir)
   if (prepared.ctx.id !== DIRECTIONS_STAGE) return null
   const { asset, task, baseDocument, resourceRoot } = prepared
   if (!baseDocument) throw new Error('방향에 쓸 기준 그림이 없습니다')
@@ -183,6 +185,7 @@ export async function completeRigStageCli(
 ): Promise<PixelDocument | null> {
   if (prepared.ctx.id === PARTS && prepared.task.kind === 'check') return completeRigLook(prepared, dir, message, first, guard)
   if (prepared.ctx.id === PARTS && prepared.task.kind === 'stage' && prepared.task.rig?.job === 'draw-hidden') return completeRigDraw(prepared, dir, guard)
+  if (prepared.ctx.id === PARTS && prepared.task.kind === 'stage' && prepared.task.rig?.job === 'redraw-part') return completeRigRedraw(prepared, dir, guard)
   if (prepared.ctx.id !== DIRECTIONS_STAGE) return null
   const { asset, task, baseDocument, resourceRoot, pythonPath } = prepared
   if (!baseDocument) throw new Error('방향에 쓸 기준 그림이 없습니다')

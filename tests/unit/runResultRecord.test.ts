@@ -10,13 +10,17 @@ import { importPicture } from '../../src/core/importPicture'
 import type { CellsChange } from '../../src/core/methods/pixel/cells'
 import { parsePixelDocument, type PixelDocument, type RigPartLayer } from '../../src/core/methods/pixel/document'
 import { paintDocumentFromPng, storePaintTile } from '../../src/core/methods/paint/tiles'
-import { blankImage, encodePng } from '../../src/core/png'
+import { blankImage, encodePng, setPixel } from '../../src/core/png'
 import { documentHash, StageStore } from '../../src/core/stage'
+import { createCharacter } from '../../src/core/stages'
 import { createKindAsset } from '../../src/core/stages/kinds'
+import { versionRef } from '../../src/core/stages/state'
 import { createRunner, type Runner } from '../../src/main/runner/runner'
-import { defaultBridge, type StageBridge } from '../../src/main/runner/stageBridge'
+import { stagesBridge } from '../../src/main/runner/service'
+import { defaultBridge, type PreparedRun, type ScriptResult, type StageBridge } from '../../src/main/runner/stageBridge'
 import type { PaintDocument } from '../../src/shared/paint'
 import type { RunAcceptRequest, RunActResult, RunResult, RunStartRequest } from '../../src/shared/runs'
+import { seedTouch } from '../fixtures/rigCharacter'
 import { DARK, RED, tempDir, tempLibrary, writeSamplePng } from './helpers'
 
 const CLI = { type: 'cli', choice: { tool: 'codex', account: null, model: null, effort: null } } as const
@@ -35,7 +39,7 @@ async function cliProgram(output?: string): Promise<string> {
   return program
 }
 
-function runnerFor(bridge: StageBridge, program?: string): Runner {
+function runnerFor<P extends PreparedRun, S extends ScriptResult>(bridge: StageBridge<P, S>, program?: string): Runner {
   const runner = createRunner({
     bridge, keys: new KeyRing(), mcpUrl: async () => 'http://127.0.0.1:9/mcp',
     toolPaths: { codex: program }, stopGraceMs: 100
@@ -271,6 +275,54 @@ describe('AI 작업본 결과', () => {
 })
 
 describe('부위 작업 결과 (M29)', () => {
+  it('검토 없이 한 부위를 다시 그려 달라고 보내고 가려진 칸의 결과만 받는다', async () => {
+    const lib = await tempLibrary()
+    const { asset } = await createCharacter(lib.root, { name: '시험', request: '두발', gameId: null, partRig: 'biped' })
+    const target = { root: lib.root, assetId: asset.meta.assetId, stageId: '06-parts' }
+    const stage = new StageStore<PixelDocument>(asset, target.stageId)
+    await seedTouch(asset, blankImage(6, 6), [RED, DARK])
+    const touch = (await new StageStore<PixelDocument>(asset, '04-touch').latestVersion())!
+    const joints = new StageStore<PixelDocument>(asset, '05-joints')
+    await joints.createDraft(touch.document, 'human', { inputs: [versionRef(asset, touch)], startedFrom: null })
+    const jointsVersion = await joints.commitVersion('human')
+    const picture = blankImage(2, 2)
+    for (const [x, y] of [[0, 0], [0, 1], [1, 0], [1, 1]]) setPixel(picture, x, y, RED)
+    const foreground = blankImage(1, 1)
+    setPixel(foreground, 0, 0, DARK)
+    const blobs = stage.asset.blobs
+    const part = (id: string, name: string) => ({ id, name, parent: null, anchor: { x: 0, y: 0 }, pivot: { x: 0, y: 0 } })
+    const rig: RigPartLayer = {
+      id: 'rig', name: '부위', kind: 'rig-part', visible: true, parts: [part('arm', '팔'), part('torso', '몸통')],
+      shapes: [
+        { id: 'arm.base', partId: 'arm', name: '팔 모양', image: await blobs.put(encodePng(picture), 'png') },
+        { id: 'torso.base', partId: 'torso', name: '몸통 모양', image: await blobs.put(encodePng(foreground), 'png') }
+      ],
+      frames: { f1: [
+        { partId: 'arm', shapeId: 'arm.base', x: 1, y: 1, z: 0, swap: {} },
+        { partId: 'torso', shapeId: 'torso.base', x: 1, y: 1, z: 0, swap: {} }
+      ] }
+    }
+    const document = { ...touch.document, layers: [rig] }
+    await stage.createDraft(document, 'human', { inputs: [versionRef(asset, jointsVersion)], startedFrom: null })
+    setPixel(picture, 0, 0, DARK)
+    setPixel(picture, 0, 1, DARK)
+    const output = join(await tempDir(), 'drawn.png')
+    await writeFile(output, encodePng(picture))
+    const runner = runnerFor(stagesBridge(async () => ({}), () => {}), await cliProgram(output))
+    const request: RunStartRequest = { target, worker: CLI, task: { kind: 'stage', rig: { job: 'redraw-part', parts: ['arm'] } },
+      seenDraftHash: documentHash(document) }
+    const invalid = await runner.start({ ...request, task: { kind: 'stage', rig: { job: 'redraw-part', parts: ['arm', 'torso'] } } })
+    expect(invalid).toMatchObject({ ok: false, error: '기준 자세에서 다시 그릴 부위 하나를 골라 주세요' })
+    const runId = await run(runner, request)
+    const result = await runner.result(runId)
+    if (!result) throw new Error('한 부위 결과가 없습니다')
+    expect(result.beforePreview).toBe(result.afterPreview)
+    expect(result.partPictures?.pictures[0].cells).toEqual([{ x: 1, y: 1 }])
+    expect(result.aiCells).toEqual([{ layerId: 'rig', frameId: 'f1', x: 1, y: 1, base: RED, ai: DARK }])
+    expect(await runner.accept(requestOf(result))).toMatchObject({ ok: true, run: { decision: 'accepted' } })
+    expect(documentHash((await stage.readDraft()).document)).toBe(result.aiHash)
+  })
+
   it('가려진 칸만 바뀐 부위 결과도 받기 전에 그 부위만 따로 그려 바뀐 칸을 보인다', async () => {
     const { stage, base, target } = await pixelStage('06-parts')
     const red = await stage.asset.blobs.put(solidPng(2, [192, 96, 46, 255]), 'png')
