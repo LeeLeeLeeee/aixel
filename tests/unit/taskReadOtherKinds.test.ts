@@ -2,7 +2,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { openAsset } from '../../src/core/asset'
+import { openAsset, saveAssetMeta } from '../../src/core/asset'
 import { importPicture } from '../../src/core/importPicture'
 import { createLibrary } from '../../src/core/library'
 import { appendDesignCandidates, confirmStage, pickCandidate } from '../../src/core/stages'
@@ -82,5 +82,23 @@ describe('일 읽기: 그림 한 장으로 만든 캐릭터', () => {
     const tasks = (await readCharacterTasks(target)).tasks
     expect(tasks.map(({ id }) => id)).toEqual(['design', 'pixel'])
     expect(tasks[1].lockedWhy).toBeNull()
+  })
+
+  // fix2: archive_hero in the real library came from one picture and later got a 모형 and a 부위 리그. Its 자세 확인
+  // works from the 손질 판 alone, so it keeps the task screen even with no 픽셀 원본.
+  it('모형과 부위 리그가 있으면 픽셀 원본이 없어도 자세 확인 일까지 읽는다', async () => {
+    registerBuiltinMethods()
+    temp = await mkdtemp(join(tmpdir(), 'aixel-taskread-import-pose-'))
+    const lib = await createLibrary(join(temp, 'lib'), '시험')
+    const picture = blankImage(8, 8)
+    setPixel(picture, 3, 3, '#14121a')
+    const png = join(temp, '기준그림.png')
+    await writeFile(png, encodePng(picture))
+    const { assetId } = await importPicture(lib, png, { name: '기록 영웅' })
+    const asset = await openAsset(lib, assetId)
+    asset.meta = { ...asset.meta, mannequin: true, partRig: 'biped' }
+    await saveAssetMeta(asset)
+    await new StageStore(asset, '04-touch').commitVersion('human')
+    expect((await readCharacterTasks({ root: lib.root, assetId })).tasks.map(({ id }) => id)).toEqual(['design', 'pixel', 'pose'])
   })
 })
