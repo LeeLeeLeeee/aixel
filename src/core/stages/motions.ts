@@ -488,12 +488,14 @@ export async function readRigMotionChecks(stage: StageStore<PixelDocument>, docu
     file = rigCheckPath(stage, document, source, true)
     if (!await exists(file)) return undefined
   }
-  const { failures, skipped } = await readJson(file).then((saved) => Array.isArray(saved)
-    ? { failures: saved as (RigMotionIssue | string)[], skipped: [] }
-    : saved as { failures: RigMotionIssue[]; skipped: SkippedCheck[] })
+  const { failures, skipped, weightIncludesSlide } = await readJson(file).then((saved) => Array.isArray(saved)
+    ? { failures: saved as (RigMotionIssue | string)[], skipped: [], weightIncludesSlide: false }
+    : saved as { failures: RigMotionIssue[]; skipped: SkippedCheck[]; weightIncludesSlide?: boolean })
   const template = assetBodyTemplate(stage.asset.meta)
   const names = motionBodyNames(template)
   const slides = bodySlides(template)
+  // Old weight results may have ignored the sliding parts holding up the body.
+  const oldSlidingWeight = slides && !weightIncludesSlide
   const checksOff = off ?? await readCheckSettings(stage.asset)
   const trial = checkTrial()
   const isOff = (entry: Pick<SkippedCheck, 'id' | 'level'>) => {
@@ -508,13 +510,14 @@ export async function readRigMotionChecks(stage: StageStore<PixelDocument>, docu
     const { rule, cell, text, notice } = issue
     if (!outline && (rule ? rule === 'outline' : cell || /^\d+번: 외곽선 기준 /.test(text))) return false
     const origin = issue.check ?? (isPictureRigIssue(issue) ? 'drawn' : 'plan')
-    if (slides && origin === 'plan' && (rule === 'weight' || rule === 'swap' ||
+    if (origin === 'plan' && slides && rule === 'swap') return false
+    if (origin === 'plan' && oldSlidingWeight && (rule === 'weight' ||
       (!rule && /^\d+번(?:\(마지막\))?: 몸의 중심\([^)]*열\)이 디딘 곳\(/.test(text)))) return false
     const id = `${origin}.${rule ?? (cell ? 'outline' : '')}`
     return !isOff({ id, level: notice ? 'notice' : 'block' })
   })
   for (const entry of skipped) {
-    if (slides && (entry.id === 'plan.weight' || entry.id === 'plan.swap')) continue
+    if ((oldSlidingWeight && entry.id === 'plan.weight') || (slides && entry.id === 'plan.swap')) continue
     if ((!outline && entry.id === 'drawn.outline') || isOff(entry)) continue
     visible.push({
       text: `${entry.label} 검사가 꺼져 있을 때 실행했습니다. 다시 검토해 주세요.`,
@@ -534,7 +537,7 @@ export async function readRigMotionChecks(stage: StageStore<PixelDocument>, docu
 }
 
 export async function recordRigMotionChecks(stage: StageStore<PixelDocument>, document: PixelDocument, source: InputRef, failures: RigMotionIssue[], skipped: SkippedCheck[] = []): Promise<void> {
-  await writeJsonAtomic(rigCheckPath(stage, document, source), skipped.length ? { failures, skipped } : failures)
+  await writeJsonAtomic(rigCheckPath(stage, document, source), { failures, skipped, weightIncludesSlide: true })
 }
 
 export async function readMotionReview(stage: StageStore<PixelDocument>, hash: string, source: InputRef): Promise<MotionView['review']> {
