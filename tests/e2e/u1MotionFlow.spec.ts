@@ -103,8 +103,8 @@ test('U1: 고른 컷 3이 편집기에 열리고, 경로 「라이브러리」�
       await expect(page.locator('.ed-cut-chip')).toContainText('130ms')
       await shot(page, '1-editor-cut3')
 
-      // 2: 「단계 화면으로」 goes back to the motion; the path's 「라이브러리」 goes to the library.
-      await page.getByRole('button', { name: '단계 화면으로' }).click()
+      // 2: Return to the motion, then use the path's 「라이브러리」 to go to the library.
+      await page.getByRole('button', { name: '동작으로 돌아가기', exact: true }).click()
       await expect(page.getByRole('heading', { name: /걷기/ }).first()).toBeVisible()
       await expect(page.getByRole('button', { name: '컷 3 보기' })).toBeVisible()
       await page.getByRole('button', { name: '편집기에서 손질', exact: true }).click()
