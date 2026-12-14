@@ -6,6 +6,7 @@ import { RunChoiceFields, saveTool, useRunChoice } from '../../common/RunChoice'
 import { DesignBatchCard, RedoCard, StartCard } from '../Cards'
 import { usePixelGridPick } from '../PixelGridPick'
 import { StateChip } from '../StateChip'
+import { wordRo } from '../../../shared/korean'
 import { designBatch, firstTask, isEnded, redoBlock, redoTask, scopeText, stageRun, workerFor, workerLabel, type RedoForm } from '../words'
 
 /** One 시안's 게임 크기 미리보기: asked, answered, or failed. `token` drops an answer to an older ask. */
@@ -232,7 +233,9 @@ export function useDesignTask({ root, assetId, stage, task, runs, setMessage, se
   const buttons = (
     <>
       <button type="button" className="btn btn-primary" disabled={busy || confirmWhy !== null || !task.confirmHash} title={confirmWhy ?? undefined} onClick={() => void confirm()}>
-        {resume ? '픽셀 작업본 인계 다시 시도' : pickedCandidate ? `시안 ${pickedCandidate.number}로 확정` : '시안을 고른 뒤 확정'}
+        {resume ? '픽셀 작업본 인계 다시 시도' : !pickedCandidate ? '시안을 고른 뒤 확정'
+          : stage.state === 'confirmed' ? `시안 ${pickedCandidate.number} 확정함`
+            : `시안 ${pickedCandidate.number}${wordRo(String(pickedCandidate.number))} 확정`}
       </button>
       <button type="button" className="btn" disabled={firstRun} onClick={() => {
         // 시안을 바탕으로 삼지 않는 요청: the card switches to 처음부터 다시; it is sent with the card's own button.
