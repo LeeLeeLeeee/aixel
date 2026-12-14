@@ -7,7 +7,7 @@ import { CharacterTodos, useCharacterTodos } from '../CharacterTodos'
 import { compareLine, TaskCompareBar, TaskPicture, useTaskChecks, useTaskCompare, useTaskDiff } from './TaskCompare'
 import { motionButtonFor, taskActionKind, taskEntryStage, type TaskActionKind } from '../stageModel'
 import type { StageScreenProps } from '../StageScreen'
-import { lastStoppedRun, stageRun, TASK_NAMES, taskActionWords, taskSub, workerLabel } from '../words'
+import { designBatch, isEnded, lastStoppedRun, stageRun, TASK_NAMES, taskActionWords, taskSub, workerLabel } from '../words'
 import { TaskAction } from './TaskAction'
 import { wordRo } from '../../../shared/korean'
 import { DesignTask } from './DesignTask'
@@ -172,7 +172,7 @@ function TaskView(p: TaskScreenProps & { task: CharacterTaskView; frame: React.R
     </>
   ) : (
     <>
-      <button type="button" className="btn" onClick={() => setViewed(null)}>작업본으로 돌아가기</button>
+      <button type="button" className="btn" onClick={() => { setRecordPicture(null); setViewed(null) }}>작업본으로 돌아가기</button>
       <button type="button" className="btn" onClick={() => setRestoreAsked(true)}>이 판에서 다시 시작…</button>
     </>
   )) : null
@@ -184,7 +184,11 @@ function TaskView(p: TaskScreenProps & { task: CharacterTaskView; frame: React.R
       : { name: '작업본', src: representative.draft.preview }
   const before = !recordPicture && !viewingOld && representative?.draft && latest ? { name: `${TASK_NAMES[taskId]} ${latest.representative.version}판`, src: latest.representative.preview } : null
   const diff = useTaskDiff(before?.src ?? null, after.src)
-  const checks = useTaskChecks({ root, stage: representative ?? view.stages[0], graph: view.graph, runs, setMessage, onSettingsSaved: p.reload })
+  const checkStage = representative ?? view.stages[0]
+  const checks = useTaskChecks({
+    root, stage: checkStage, graph: view.graph, runs, setMessage, onSettingsSaved: p.reload,
+    todoFocus: p.todoFocus && p.stageId === checkStage.def.id ? p.todoFocus : undefined
+  })
   const head = (
     <>
       <div className="task-head">
@@ -195,7 +199,7 @@ function TaskView(p: TaskScreenProps & { task: CharacterTaskView; frame: React.R
     </>
   )
   const records = (
-    <TaskRecords task={task} stages={view.stages} labels={labels} shown={shown} viewing={viewed}
+    <TaskRecords task={task} stages={view.stages} runs={runs} labels={labels} shown={shown} viewing={viewed}
       onView={(stageId, version, src) => setRecordPicture({ src, label: `${labels.get(stageId) ?? stageId} ${version === null ? '작업본' : `${version}판`}` })}
       onViewVersion={(version) => {
         setRecordPicture(null)
@@ -204,10 +208,26 @@ function TaskView(p: TaskScreenProps & { task: CharacterTaskView; frame: React.R
       }} />
   )
   const nextTask = view.tasks[view.tasks.findIndex(({ id }) => id === taskId) + 1] ?? null
+  // 리뷰 5: 실행 취소 here too; a 「둘 다」 request stops both AIs.
+  const runStage = run ? view.stages.find(({ def }) => def.id === run.target.stageId) ?? null : null
+  const cancel = async (): Promise<void> => {
+    if (!run) return
+    const batch = runStage?.def.candidates ? designBatch(runStage, runs).filter((b) => !isEnded(b)) : []
+    for (const item of batch.length ? batch : [run]) {
+      const r = await window.aixelRuns.cancelRun(item.runId)
+      if (!r.ok) setMessage(r.error)
+    }
+  }
+  const cancelButton = run && (kind === 'running' || kind === 'queued')
+    ? <button type="button" className="btn" disabled={run.stopping} onClick={() => void cancel()}>{run.stopping ? '멈추는 중입니다…' : '실행 취소'}</button>
+    : null
   const action = (bodyButtons: React.ReactNode, bodyText: string | null = null): React.JSX.Element => (
     <TaskAction chip={words.chip} title={words.title} text={kind === 'confirm' || kind === 'todo' || kind === 'upstream' ? bodyText ?? words.text : words.text}>
+      {/* 리뷰 2: a record's picture replaces the task body until this button (or another version) ends it. */}
+      {recordPicture ? <button type="button" className="btn" onClick={() => setRecordPicture(null)}>그림 보기 끝내기</button> : null}
       {kind === 'old-version' ? buttons : (
         <>
+          {cancelButton}
           {kind === 'done' && nextTask ? <button type="button" className="btn btn-primary" onClick={() => p.onStage(taskEntryStage(nextTask, view.stages))}>{TASK_NAMES[nextTask.id]}{wordRo(TASK_NAMES[nextTask.id])}</button> : null}
           {bodyButtons}
         </>
@@ -216,7 +236,13 @@ function TaskView(p: TaskScreenProps & { task: CharacterTaskView; frame: React.R
   )
   const side = (
     <>
-      <CharacterTodos todos={todos} runs={runs} hereTitle="이 일에서 할 일" doneWords="이 일에서 할 일은 끝났습니다." onOpen={p.onTodo} />
+      <CharacterTodos todos={todos} runs={runs} hereTitle="이 일에서 할 일" doneWords="이 일에서 할 일은 끝났습니다." onOpen={(todo) => {
+        // 「다시 검사」: the task screen runs its own stage's check; another stage's check runs on its stage screen.
+        if (todo.focus.kind !== 'check' || !todo.focus.recheck || todo.focus.editor) return p.onTodo(todo)
+        const here = todo.stageId === checkStage.def.id
+        if (here && checks.recheckReady) return checks.runCheck()
+        p.onTodo(todo, !here)
+      }} />
       <InnerStages task={task} labels={labels} onClassic={p.onClassic} />
     </>
   )

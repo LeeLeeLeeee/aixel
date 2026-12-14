@@ -190,8 +190,9 @@ export function PixelTask(p: {
       setBusy(false)
     }
   }
+  // The 손질 작업본 is made by 준비: until then the editor would have nothing to open.
   const edit = async (): Promise<void> => {
-    if (!pixel) return p.onEditor(TOUCH, p.method)
+    if (!pixel) return
     if (await act({ kind: 'edit', finalHash: pixel.finalHash })) p.onEditor(TOUCH, p.method)
   }
 
@@ -201,7 +202,8 @@ export function PixelTask(p: {
     : (
       <>
         <button type="button" className="btn btn-primary" disabled={busy || !task.confirmHash || !pixel} title={task.confirmWhy ?? undefined} onClick={() => void confirm()}>픽셀 손질 확정</button>
-        <button type="button" className="btn" disabled={busy || !!task.lockedWhy} onClick={() => void edit()}>직접 칠하기 · 편집기 열기</button>
+        <button type="button" className="btn" disabled={busy || !!task.lockedWhy || !pixel} title={task.lockedWhy ?? (pixel ? undefined : '바꿀 만한 칸을 찾은 뒤에 열 수 있습니다.')}
+          onClick={() => void edit()}>직접 칠하기 · 편집기 열기</button>
         {waitingRun && p.onClassic ? <button type="button" className="btn" onClick={() => p.onClassic?.(waitingRun.target.stageId)}>결과 보기 · 단계 화면</button> : null}
       </>
     )

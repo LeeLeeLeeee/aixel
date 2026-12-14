@@ -86,7 +86,8 @@ export interface StageScreenProps {
   /** 06 자세 and 04 프레임: the cuts picked in the editor's timeline, opening 정한 컷만 다시 with them. */
   cuts?: string[]
   todoFocus?: TodoFocus
-  onTodo: (todo: CharacterTodo) => void
+  /** classic: open the todo's stage on the stage screen even where a task screen would show it. */
+  onTodo: (todo: CharacterTodo, classic?: boolean) => void
   onLibrary: () => void
   /** Starts a character from the cut being viewed in a confirmed 04 render. */
   onCreateFromRender: (source: { version: InputVersionRef; set: SceneSetView; cut: SceneCutKey }) => void

@@ -1,6 +1,7 @@
 import type { CharacterTaskVersion, CharacterTaskView } from '../../../shared/characterTasks'
 import type { StageView } from '../../../shared/stages'
-import { refText, taskRecordRows } from '../stageModel'
+import type { RunView } from '../../../shared/runs'
+import { recordWho, refText, taskRecordRows } from '../stageModel'
 import { innerStageName, TASK_NAMES } from '../words'
 import { formatDay } from './TaskPieces'
 
@@ -9,9 +10,10 @@ import { formatDay } from './TaskPieces'
  * their drafts before the first 확정. A row's 「이 그림 보기」 shows that picture; picking an older representative
  * version shows it read-only (옛 판 열람).
  */
-export function TaskRecords({ task, stages, labels, shown, viewing, onView, onViewVersion }: {
+export function TaskRecords({ task, stages, runs, labels, shown, viewing, onView, onViewVersion }: {
   task: CharacterTaskView
   stages: readonly StageView[]
+  runs: readonly RunView[]
   labels: Map<string, string>
   /** The version the rows describe: the viewed old one, else the newest; null before the first 확정. */
   shown: CharacterTaskVersion | null
@@ -19,9 +21,10 @@ export function TaskRecords({ task, stages, labels, shown, viewing, onView, onVi
   onView: (stageId: string, version: number | null, preview: string | null) => void
   onViewVersion: (version: number | null) => void
 }): React.JSX.Element {
-  const rows = taskRecordRows(task, stages, shown)
+  const old = viewing !== null && viewing !== task.versions.at(-1)?.representative.version
+  const rows = taskRecordRows(task, stages, shown, !old)
   const name = TASK_NAMES[task.id]
-  const summary = shown ? `${name} ${shown.representative.version}판` : '확정 전 · 모두 작업본'
+  const summary = shown ? `${name} ${shown.representative.version}판` : rows.some(({ version }) => version !== null) ? `${name} 확정 전 · 안의 단계 일부는 확정함` : '확정 전 · 모두 작업본'
   const versions = [...task.versions].reverse()
   return (
     <details className="task-records">
@@ -33,13 +36,13 @@ export function TaskRecords({ task, stages, labels, shown, viewing, onView, onVi
         </thead>
         <tbody>
           {rows.map((row) => (
-            <tr key={row.stageId}>
+            <tr key={`${row.stageId}/${row.version ?? 'draft'}`}>
               <th scope="row">{innerStageName(row.stageId, labels.get(row.stageId) ?? row.stageId)}</th>
               <td>{row.version === null ? `작업본${row.changedCells ? ` · 고친 칸 ${row.changedCells.toLocaleString()}개` : ''}` : `${row.version}판`}</td>
               <td>{refText(row.from, labels) ?? '처음'}</td>
-              <td>{row.version === null ? '확정 전' : `${row.runId ? 'AI 결과를 받아 ' : ''}사람이 확정 · ${row.committedAt ? formatDay(row.committedAt) : '시각 없음'}`}</td>
+              <td>{row.version === null ? '지금 작업본 · 확정 전' : recordWho(row, runs, formatDay)}</td>
               <td>
-                <button type="button" className="link-button" disabled={!row.preview} onClick={() => onView(row.stageId, row.version, row.preview)}>이 그림 보기</button>
+                <button type="button" className="btn" disabled={!row.preview} onClick={() => onView(row.stageId, row.version, row.preview)}>이 그림 보기</button>
               </td>
             </tr>
           ))}

@@ -42,6 +42,10 @@ async function spirit(root: string) {
   return { asset, image }
 }
 
+async function cellOf(asset: Awaited<ReturnType<typeof spirit>>['asset'], doc: PixelDocument, x: number, y: number) {
+  return (await layerGrid(doc, { blobs: asset.blobs }, doc.layers[0], doc.frames[0].id)).cells[y * doc.width + x]
+}
+
 /** The person paints (6, 6) blue in the 손질 editor (as the editor would save it). */
 async function paintBlue(asset: Awaited<ReturnType<typeof spirit>>['asset']): Promise<StageStore<PixelDocument>> {
   const touch = new StageStore<PixelDocument>(asset, '04-touch')
@@ -109,10 +113,22 @@ test('W74: 픽셀 손질 · 후보 고르기, 직접 칠하기 왕복, 겹친 �
       await button('모두 그대로 두기 · 정리 없이 넘기기').click()
       await expect(status).toContainText('0개 후보 고침 · 실제로 바뀐 0칸')
 
-      // 직접 칠하기 opens the 손질 editor and comes back to this task.
+      // 직접 칠하기 opens the 손질 editor: the person paints (6, 6) blue with the pencil and comes back to this task (리뷰 10).
       await button('직접 칠하기 · 편집기 열기').click()
       await expect(button('단계 화면으로')).toBeVisible()
-      const touch = await paintBlue(asset)
+      const touch = new StageStore<PixelDocument>(asset, '04-touch')
+      const edits = await page.locator('.ed-history-row').count()
+      const box = await page.locator('.ed-hit').boundingBox()
+      if (!box) throw new Error('no canvas')
+      const zoom = Number.parseInt(await page.locator('.ed-zoom span').innerText(), 10)
+      const at = (x: number, y: number): [number, number] => [box.x + x * zoom + zoom / 2, box.y + y * zoom + zoom / 2]
+      await button('연필').click()
+      await page.mouse.move(...at(6, 6))
+      await page.keyboard.press('p')
+      await page.getByRole('group', { name: '마우스 옆 팔레트' }).getByRole('button', { name: BLUE, exact: true }).click()
+      await page.mouse.click(...at(6, 6))
+      await expect(page.locator('.ed-history-row')).toHaveCount(edits + 1)
+      await expect.poll(async () => cellOf(asset, (await touch.readDraft()).document, 6, 6)).toBe(BLUE)
       await button('단계 화면으로').click()
       await expect(page.locator('.task-head h1')).toHaveText('픽셀 손질')
       await expect(line).toContainText('다른 칸 1개', { timeout: 30_000 })
@@ -133,9 +149,7 @@ test('W74: 픽셀 손질 · 후보 고르기, 직접 칠하기 왕복, 겹친 �
       // 밑바탕으로 받기 with every cell left on 내 칠 유지: the blue cell stays.
       await button('밑바탕으로 받기').click()
       await expect(clash).toHaveCount(0)
-      const kept = (await touch.readDraft()).document
-      const cells = (await layerGrid(kept, { blobs: asset.blobs }, kept.layers[0], kept.frames[0].id)).cells
-      expect(cells[6 * kept.width + 6]).toBe(BLUE)
+      expect(await cellOf(asset, (await touch.readDraft()).document, 6, 6)).toBe(BLUE)
 
       // 확정: 픽셀 손질 1판, and 게임에 보내기 opens.
       await expect(button('픽셀 손질 확정')).toBeEnabled()
@@ -144,6 +158,13 @@ test('W74: 픽셀 손질 · 후보 고르기, 직접 칠하기 왕복, 겹친 �
       await expect(card('게임에 보내기')).toBeEnabled()
       await expect(card('게임에 보내기')).toContainText('손질 1판을 보낼 수 있음')
       await shot(page, '4-confirmed')
+      // The painted cell is in the confirmed picture too.
+      expect(await cellOf(asset, (await touch.latestVersion())!.document, 6, 6)).toBe(BLUE)
+      // 게임에 보내기 opens the stage screen that sends (1차), with its send controls.
+      await card('게임에 보내기').click()
+      await expect(page.locator('.task-screen')).toHaveCount(0)
+      await expect(button('게임에 보내기')).toBeEnabled()
+      await shot(page, '4b-send')
     } finally {
       await app.close()
     }

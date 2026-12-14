@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { cleanCellSpans } from '../../../shared/runs'
 import { wordJosa } from '../../../shared/korean'
 import { OpacityControl } from '../../common/OpacityControl'
@@ -6,6 +6,7 @@ import { useDiffCells } from '../../common/images'
 import { usePopClose } from '../usePopClose'
 import { PicturePair, Single, type Backdrop, type CompareMode, type Mark } from '../Picture'
 import type { RunView } from '../../../shared/runs'
+import type { TodoFocus } from '../../../shared/characterTodos'
 import type { CellPoint, StageGraph, StageTarget, StageView } from '../../../shared/stages'
 import { ChecksCard, ZoomCard } from '../Cards'
 import { CheckSettingsMenu, useCheckSettings } from '../CheckSettings'
@@ -141,14 +142,16 @@ export function TaskPicture({ compare, before, after, beforeName, afterName, dif
  * 검사 under a task's picture: the stage's check rows (막음, 알림, 꺼 둔 검사, 다시 검사), 검사 설정, and 「고른 곳 확대」 in a
  * fixed place. A check measured on the whole picture clears the box and says so. The marks go on the task's picture.
  */
-export function useTaskChecks({ root, stage, graph, runs, setMessage, onSettingsSaved }: {
+export function useTaskChecks({ root, stage, graph, runs, setMessage, onSettingsSaved, todoFocus }: {
   root: string
   stage: StageView
   graph: StageGraph
   runs: RunView[]
   setMessage: (text: string | null) => void
   onSettingsSaved: () => void
-}): { marks: Mark[]; node: React.JSX.Element } {
+  /** A 할 일 row opened for this stage: its check is picked, and 「다시 검사」 runs once the check can run. */
+  todoFocus?: TodoFocus
+}): { marks: Mark[]; node: React.JSX.Element; recheckReady: boolean; runCheck: () => void } {
   const target: StageTarget = { root, assetId: stage.assetId, stageId: stage.def.id }
   const [busy, setBusy] = useState(false)
   const once = useSendOnce(setBusy)
@@ -159,6 +162,18 @@ export function useTaskChecks({ root, stage, graph, runs, setMessage, onSettings
     stage, traits: stageTraits(graph, stage.def), firstRun: false, sameAsLatest: !!stage.draft?.matchesLatest, runs, target, busy, once, setMessage,
     overlaps: [], cleanup: []
   })
+  const recheckWanted = useRef(false)
+  useEffect(() => {
+    if (todoFocus?.kind !== 'check') return
+    if (todoFocus.recheck) recheckWanted.current = true
+    if (todoFocus.checkKey) checks.select(todoFocus.checkKey)
+  }, [todoFocus])
+  const recheckReady = checks.recheck?.why === null
+  useEffect(() => {
+    if (!recheckWanted.current || !recheckReady) return
+    recheckWanted.current = false
+    void checks.runCheck()
+  }, [recheckReady, todoFocus])
   const node = (
     <div className="task-checks">
       <ChecksCard stage={stage} selected={checks.selected} recheck={checks.recheck} inTodo={false} onSettings={() => setSettingsOpen(true)}
@@ -169,5 +184,5 @@ export function useTaskChecks({ root, stage, graph, runs, setMessage, onSettings
         onSaved={() => { setRevision((n) => n + 1); onSettingsSaved() }} setMessage={setMessage} />
     </div>
   )
-  return { marks: checks.marks, node }
+  return { marks: checks.marks, node, recheckReady, runCheck: () => void checks.runCheck() }
 }

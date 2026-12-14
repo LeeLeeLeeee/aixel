@@ -209,21 +209,6 @@
   gap: 6px;
   margin-top: 8px;
 }
-.link-button {
-  font: inherit;
-  background: transparent;
-  border: 0;
-  padding: 0;
-  color: #fff;
-  text-decoration: underline;
-  text-underline-offset: 3px;
-  cursor: pointer;
-}
-.link-button:disabled {
-  color: #8f8f8f;
-  text-decoration: none;
-  cursor: default;
-}
 .task-picture {
   position: relative;
   /* .pic fills its parent as a flex item (as in .pic-area). */
@@ -231,6 +216,12 @@
   height: 520px;
   border-radius: 10px;
   overflow: hidden;
+}
+/* 리뷰 9: the 그림 칸 크기 chips and 「직접 적기」 too. */
+.task-screen .step-chips .pill-sm,
+.task-screen button.step-chips-type {
+  height: 36px;
+  border-radius: 18px;
 }
 .task-screen .seg {
   height: 36px;
