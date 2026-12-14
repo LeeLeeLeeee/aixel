@@ -132,8 +132,14 @@ export function EffectSendDialog({ root, setId, title, entries, defaultGameId, s
   const blocked = (setId ? rows ?? [] : pending).some((row) => row.issues.some(({ level }) => level === 'block'))
   const sendCount = setId ? rows?.length ?? 0 : pending.length
   const canSend = !busy && !done && !blocked && sendCount > 0
-  const sentAssets = entries.filter((entry) => outcomes[entryKey(entry)]?.state === 'sent')
-  const sent = justSent || sentAssets.length > 0
+  const sent = justSent || Object.values(outcomes).some(({ state }) => state === 'sent')
+  const archivedAssets = new Set<string>()
+  if (!setId) {
+    for (const row of rows ?? []) {
+      const state = outcomes[entryKey(row)]?.state
+      if (row.alreadySent || state === 'sent' || state === 'skipped') archivedAssets.add(row.assetId)
+    }
+  }
   const failed = Object.values(outcomes).some(({ state }) => state === 'failed')
   const sendLabel = busy ? '보내는 중' : done && failed ? (sent ? '일부 보냄' : '보내기 실패') : done ? '보냄' : '게임에 보내기'
   const readiness = error ? error.label : !rows ? '보내기 전 검사 중' : blocked ? '보낼 수 없음'
@@ -141,7 +147,7 @@ export function EffectSendDialog({ root, setId, title, entries, defaultGameId, s
   const hasIssues = rows?.some((row) => row.issues.length)
   const hasLayeredChecks = rows?.some((row) => row.layered?.checks.length)
   const openArchive = async () => {
-    const assetId = setId ?? (sentAssets.length === 1 ? sentAssets[0].assetId : undefined)
+    const assetId = setId ?? (archivedAssets.size === 1 ? archivedAssets.values().next().value : undefined)
     const result = await window.aixelExport.openFolder({ root, assetId })
       .catch((reason: unknown) => ({ ok: false as const, error: messageOf(reason) }))
     setFolderError(result.ok ? null : result.error)
@@ -240,7 +246,7 @@ export function EffectSendDialog({ root, setId, title, entries, defaultGameId, s
       <button type="button" className="btn" disabled={busy} onClick={onClose}>{done || (rows && !sendCount) ? '닫기' : '취소'}</button>
       <button type="button" className="btn-primary" style={{ minWidth: 120 }} disabled={!canSend} onClick={() => void send()}>{sendLabel}</button>
     </div>
-    {sent ? <div>
+    {sent || archivedAssets.size > 0 ? <div>
       <button type="button" className="btn btn-sm" onClick={() => void openArchive()}>보관함에서 보기</button>
       {folderError ? <details><summary>보관함을 열지 못했습니다</summary><p className="hint">{folderError}</p></details> : null}
       {setId ? <p className="hint">game-workbench · 「aixel에서 가져오기」 → 스킬 화면 · 「묶음 붙이기」</p>

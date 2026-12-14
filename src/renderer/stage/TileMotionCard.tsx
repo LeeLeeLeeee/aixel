@@ -8,8 +8,9 @@ import {
 
 const SIDE_WORDS = { upper: '위', lower: '아래' } as const
 const FROM_WORDS: Record<TileMotion['patternFrom'], string> = { material: '재질', codex: 'Codex 요청', drawn: '직접 그림' }
-type Tab = 'island' | 'river' | 'mask' | 'compare'
-const TABS: [Tab, string][] = [['island', '섬'], ['river', '꺾인 강'], ['mask', '움직이는 곳 겹쳐 보기'], ['compare', '판 비교']]
+const TABS = { island: '섬', river: '꺾인 강', mask: '움직이는 곳 겹쳐 보기', compare: '판 비교' } as const
+type Tab = keyof typeof TABS
+const TAB_IDS = Object.keys(TABS) as Tab[]
 
 /** Natural size of a picture, for showing one band of a stacked cut sheet. */
 function useImageSize(url: string | null): { width: number; height: number } | null {
@@ -155,7 +156,7 @@ export function TileMotionCard({ target, view, draftHash, why, lastEdit, edit, o
           <div>출처: {motion.pattern ? FROM_WORDS[motion.patternFrom] : '없음'}{motion.material && material ? ` · 「${material.name}」 ${motion.material.version}판` : ''}</div>
           <div>{view.patternSize} × {view.patternSize}px</div>
           <div>이음새 {result ? `위아래 ${result.patternSeams.vertical} · 좌우 ${result.patternSeams.horizontal}` : '검사 전'}</div>
-          {result?.clampedAlpha ? <div>반투명 {result.clampedAlpha}칸을 불투명이나 투명으로 잘랐습니다</div> : null}
+          {result?.clampedAlpha ? <div>반투명 픽셀 {result.clampedAlpha}개를 불투명이나 투명으로 바꿨습니다</div> : null}
         </div>
       </div>
       {material && motion.patternFrom === 'material' && motion.material && material.newest > motion.material.version
@@ -206,28 +207,29 @@ export function TileMotionCard({ target, view, draftHash, why, lastEdit, edit, o
 
     <fieldset>
       <legend>미리 보기</legend>
-      <div className="seg" role="group" aria-label="미리 보기">
-        {TABS.map(([id, label]) => <button key={id} type="button" aria-pressed={tab === id} onClick={() => setTab(id)}>{label}</button>)}
+      <div className="seg motion-tabs" role="group" aria-label="미리 보기">
+        {TAB_IDS.map((id) => <button key={id} type="button" aria-pressed={tab === id} onClick={() => setTab(id)}>{TABS[id]}</button>)}
       </div>
+      <p className="hint motion-preview-picked">{TABS[tab]}{tab === 'compare' ? ` · ${overlay ? '겹쳐 보기' : '밀어 보기'}` : ''}</p>
       <div className="motion-preview">{preview}</div>
       <div className="run-actions">
         <button type="button" className="btn btn-sm" onClick={() => {
           setFixed(null)
           setPlaying(!playing)
         }}>{playing && fixed === null ? '멈춤' : '재생'}</button>
-        <button type="button" className="btn btn-sm" aria-pressed={slow} onClick={() => setSlow(!slow)}>느리게</button>
+        <button type="button" className="btn btn-sm motion-slow" aria-pressed={slow} onClick={() => setSlow(!slow)}>느리게 · {slow ? '켬' : '끔'}</button>
         <button type="button" className="btn btn-sm" onClick={() => { setPlaying(false); setFixed((k - 1 + motion.cuts) % motion.cuts) }}>◀ 컷</button>
         <button type="button" className="btn btn-sm" onClick={() => { setPlaying(false); setFixed((k + 1) % motion.cuts) }}>컷 ▶</button>
         <span className="hint">컷 {k + 1}/{motion.cuts}</span>
       </div>
       <div className="motion-bars">
-        {tab === 'compare' ? <div className="seg">
+        <div className="seg" role="group" aria-label="판 비교 방식" aria-hidden={tab !== 'compare'}>
           <button type="button" aria-pressed={!overlay} onClick={() => setOverlay(false)}>밀어 보기</button>
           <button type="button" aria-pressed={overlay} onClick={() => setOverlay(true)}>겹쳐 보기</button>
-        </div> : null}
+        </div>
         {tab === 'compare' && !overlay
           ? <label className="hint">가운데 선 <input type="range" min={0} max={100} value={split} aria-label="가운데 선" onChange={(e) => setSplit(Number(e.target.value))} /></label>
-          : <label className="hint">진하기 <input type="range" min={0} max={100} value={opacity} aria-label="겹친 그림 진하기"
+          : <label className="hint">투명도 <input type="range" min={0} max={100} value={opacity}
             disabled={tab !== 'mask' && tab !== 'compare'} onChange={(e) => setOpacity(Number(e.target.value))} /></label>}
       </div>
       <p className="hint why-slot">{tab === 'compare' ? view.compare?.label ?? '' : tab === 'mask' ? '흰색 · 흐름 / 검정 · 멈춤' : stale ? '다시 굽는 중 · 이전 미리 보기' : ''}</p>

@@ -147,7 +147,7 @@ function Pills<T extends string | number>({ label, values, value, words, onPick,
 }): React.JSX.Element {
   return (
     <div className="fxs-pills" role="group" aria-label={label}>
-      <span className="hint">{label}</span>
+      <span className="hint">{label} · {words(value)}</span>
       <span className="fxs-pill-row">
         {values.map((v) => (
           <button key={String(v)} type="button" className="pill" aria-pressed={v === value} disabled={disabled} onClick={() => onPick(v)}>{words(v)}</button>

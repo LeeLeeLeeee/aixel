@@ -226,7 +226,7 @@ test('W74: 픽셀 손질 · 새 디자인이 오면 앞 판 선택', async () =>
 
       // 처음부터 다시 asks once with the painted cell count; 그만두기 goes back to the three buttons.
       await button('처음부터 다시…').click()
-      await expect(button('고친 1칸 버리고 처음부터 다시')).toBeVisible()
+      await expect(button('고친 픽셀 1개 버리고 처음부터 다시')).toBeVisible()
       await shot(page, '6-upstream-fresh')
       await button('그만두기').click()
       await expect(button('고친 것 유지하며 다시 만들기')).toBeVisible()

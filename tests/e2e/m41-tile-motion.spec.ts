@@ -113,6 +113,11 @@ test('움직임: 켜기 → 실행 → Codex 무늬 → 재생 → 확정 → �
     const card = page.locator('section.tile-motion-card')
     await expect(card).toContainText('움직임을 처음 확정할 때까지 게임에는 마무리 1판')
     await expect(card).toContainText('무늬 없음')
+    const sides = card.getByRole('group', { name: '움직일 쪽' }).getByRole('button')
+    await expect(sides).toHaveCount(2)
+    for (const side of await sides.all()) {
+      await expect(side).toHaveCSS('height', '36px')
+    }
     await card.getByRole('button', { name: 'Codex에 무늬 요청' }).click()
     const use = card.getByRole('button', { name: '후보 1 쓰기' })
     await expect(use).toBeVisible({ timeout: 60_000 })
@@ -279,10 +284,19 @@ test('W74 T03b · 확정한 물 타일의 네 미리 보기에서 멈춘 컷과 
     ] as const) {
       await button(mode).click()
       await expect(button(mode)).toHaveAttribute('aria-pressed', 'true')
+      await expect(card.locator('.motion-preview-picked')).toHaveText(mode === '판 비교' ? '판 비교 · 밀어 보기' : mode)
       for (const name of images) await expect(card.getByRole('img', { name, exact: true })).toBeVisible()
       await expect(cut).toHaveText(selected)
       await expect.poll(position).toEqual(origin)
     }
+    await button('겹쳐 보기').click()
+    await expect(card.locator('.motion-preview-picked')).toHaveText('판 비교 · 겹쳐 보기')
+    await card.getByRole('slider', { name: '투명도', exact: true }).fill('30')
+    await expect(card.getByRole('img', { name: '지금 작업본', exact: true })).toHaveCSS('opacity', '0.3')
+    await button('느리게 · 끔').click()
+    await expect(button('느리게 · 켬')).toBeVisible()
+    await expect.poll(position).toEqual(origin)
+    await button('느리게 · 켬').click()
     await expect(card.getByText(/이음새 위아래 .+ · 좌우/)).toBeVisible()
     await button('재생').click()
     await expect(cut).not.toHaveText(selected)
