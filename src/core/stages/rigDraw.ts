@@ -4,7 +4,9 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { applyValueChange, isValueChange } from '../edits'
 import { asBool, asRecord } from '../json'
-import { paintShape } from '../methods/pixel/rigChanges'
+import { hashJson } from '../hash'
+import { hiddenCells, paintShape } from '../methods/pixel/rigChanges'
+import { rigDrawOrder } from '../methods/pixel/render'
 import type { RigFolderPart } from '../methods/pixel/rigFolder'
 import { rowsToImage, writeRigFolder } from '../methods/pixel/rigFolderIo'
 import { decodePng, encodePng, pixelAt } from '../png'
@@ -15,28 +17,56 @@ import { body } from './pictures'
 import { rigFileName, runRigPython, writeRigInputs } from './rigPython'
 import { rigLayer, setupInputs } from './rigStages'
 import { assertStageInputs, type PreparedStageRun } from './runs'
+import { assertRigRunGuides, rigRunGuideHash } from './rigRedraw'
 
 async function drawingInputs(prepared: PreparedStageRun, folder: string) {
   const { asset, task, baseDocument, resourceRoot, pythonPath } = prepared
   const layer = baseDocument && rigLayer(baseDocument)
   if (!baseDocument || !layer || task.kind !== 'stage' || task.rig?.job !== 'draw-hidden') throw new Error('가려진 곳을 그릴 부위 작업본이 없습니다')
   const { parts } = task.rig
+  const guideHash = rigRunGuideHash(prepared)
   const frameId = baseDocument.frames[0].id
   const ctx = { blobs: asset.blobs }
   const files = await writeRigFolder(baseDocument, layer, ctx, { char: asset.meta.name, frameId, moves: layer.moves ?? [] })
+  const allowed = new Map<string, Set<string>>()
+  if (guideHash) {
+    const placements = rigDrawOrder(layer.parts.map(({ id }) => id), layer.frames[frameId] ?? [])
+    const rank = new Map(placements.map(({ partId }, index) => [partId, index]))
+    files.rig.slots.sort((a, b) => (rank.get(a.name) ?? placements.length) - (rank.get(b.name) ?? placements.length))
+    for (const { partId, shapeId, x: left, y: top } of placements) {
+      if (!parts.includes(partId)) continue
+      const part = files.parts[partId]
+      const [hidden, covered] = await Promise.all([
+        hiddenCells(baseDocument, ctx, layer, frameId, shapeId),
+        hiddenCells(baseDocument, ctx, layer, frameId, shapeId, false)
+      ])
+      const editable = new Set<string>()
+      // The Python recipe keys every covered, painted pixel in its input. Mask out protected ink in this temporary
+      // copy. It is already covered, so its removal leaves the front owner and the visible composite in place.
+      part.rows = part.rows.map((row, y) => [...row].map((symbol, x) => {
+        if (symbol === '.') return symbol
+        const key = `${part.at[0] + x - left},${part.at[1] + y - top}`
+        if (hidden.has(key)) editable.add(key)
+        return covered.has(key) && !hidden.has(key) ? '.' : symbol
+      }).join(''))
+      if (part.dither) part.dither = part.dither.filter(([x, y]) => part.rows[y]?.[x] !== '.')
+      allowed.set(partId, editable)
+    }
+  }
   const { setup, model } = await (prepared.pose ? resolvePoseRigInputs(asset, prepared.ctx.id, prepared.pose.source) : setupInputs(prepared))
   const picture = await body(asset, setup)
   await writeRigInputs(folder, files)
   await writeFile(join(folder, 'base.png'), encodePng(picture))
   if (model) await writeJsonAtomic(join(folder, 'model.json'), rigCutModel(model, picture, layer.skeleton))
-  const source = documentHash(baseDocument)
+  const hash = documentHash(baseDocument)
+  const source = guideHash ? hashJson({ document: hash, guideHash }) : hash
   const options = { resourceRoot, pythonPath }
   const result = await runRigPython(folder, 'draw-hidden', source, options, { parts })
   const names = parts.map((id) => ({ id, name: `${rigFileName(id)}-v1` }))
   for (const { id, name } of names) {
     if (!result.files.includes(`draw/${name}.in.png`)) throw new Error(`${id}에는 현재 그림 AI로 채울 가려진 칸이 없습니다`)
   }
-  return { baseDocument, layer, frameId, ctx, files, source, options, result, names }
+  return { baseDocument, layer, frameId, ctx, files, source, options, result, names, allowed, guideHash }
 }
 
 async function withDrawingInputs<T>(prepared: PreparedStageRun, use: (folder: string, inputs: Awaited<ReturnType<typeof drawingInputs>>) => Promise<T>) {
@@ -49,6 +79,7 @@ async function withDrawingInputs<T>(prepared: PreparedStageRun, use: (folder: st
 }
 
 export async function prepareRigDraw(prepared: PreparedStageRun, dir: string) {
+  await assertRigRunGuides(prepared)
   return withDrawingInputs(prepared, async (_folder, { result, names }) => {
     const whole = join(dir, 'reference-00.png')
     const images = [whole]
@@ -81,7 +112,8 @@ export async function prepareRigDraw(prepared: PreparedStageRun, dir: string) {
 export async function completeRigDraw(prepared: PreparedStageRun, dir: string, guard: () => void) {
   guard()
   await assertStageInputs(prepared)
-  return withDrawingInputs(prepared, async (folder, { baseDocument, layer, frameId, ctx, files, source, options, result, names }) => {
+  await assertRigRunGuides(prepared)
+  return withDrawingInputs(prepared, async (folder, { baseDocument, layer, frameId, ctx, files, source, options, result, names, allowed, guideHash }) => {
     // Recreate the recipe outside the provider's writable folder. Only the candidate PNGs come back from there.
     const draw = join(folder, 'draw')
     await mkdir(draw)
@@ -108,8 +140,10 @@ export async function completeRigDraw(prepared: PreparedStageRun, dir: string, g
       const before = decodePng(await ctx.blobs.get(shape.image))
       const after = rowsToImage(filled.rows, files.rig.symbols, id)
       const changes = []
+      const editable = allowed.get(id)
       for (let y = 0; y < before.height; y++) {
         for (let x = 0; x < before.width; x++) {
+          if (editable && !editable.has(`${x},${y}`)) continue
           const ax = x + placement.x - filled.at[0], ay = y + placement.y - filled.at[1]
           const old = pixelAt(before, x, y)
           const color = ax < 0 || ay < 0 || ax >= after.width || ay >= after.height ? null : pixelAt(after, ax, ay)
@@ -117,10 +151,13 @@ export async function completeRigDraw(prepared: PreparedStageRun, dir: string, g
         }
       }
       if (changes.length) {
-        const edits = await paintShape(document, ctx, layer.id, shape.id, changes, { mode: 'setup', setupFrameId: frameId })
+        const edits = await paintShape(document, ctx, layer.id, shape.id, changes, {
+          mode: 'setup', setupFrameId: frameId, guideState: { stageId: prepared.ctx.id, appliedGuideHash: guideHash }
+        })
         document = edits.filter(isValueChange).reduce((doc, edit) => applyValueChange(doc, edit, 'forward'), document)
       }
     }
+    await assertRigRunGuides(prepared)
     guard()
     return document
   })
