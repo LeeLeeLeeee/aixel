@@ -4,7 +4,7 @@ import type { RunView } from '../../src/shared/runs'
 import type { StageDef, StageView } from '../../src/shared/stages'
 import { recordWho, taskActionFlags, taskActionKind, taskEntryStage, taskRecordRows, taskScreenFor, type TaskActionInput } from '../../src/renderer/stage/stageModel'
 import { compareLine, compareSides, nextCompareMode } from '../../src/renderer/stage/tasks/TaskCompare'
-import { canceledAction, innerStageName, taskActionWords, taskBasis, taskChip, taskSub } from '../../src/renderer/stage/words'
+import { canceledAction, innerStageName, taskActionWords, taskBasis, taskChip, taskRunPhase, taskSub } from '../../src/renderer/stage/words'
 
 const def = (id: string): StageDef => ({ id, label: id, branch: 'base', runner: 'ai', inputs: [], candidates: false, editable: false, autoNext: null })
 const stage = (id: string, state: StageView['state'] = 'empty'): StageView => ({
@@ -235,5 +235,26 @@ describe('task comparison row', () => {
     expect(compareLine('wipe', '원본', '최종 작업본', 8)).toBe('비교: 원본 ↔ 최종 작업본 · 다른 칸 8개 · 가운데 선을 끌어 봅니다. 켠 방식을 다시 누르면 비교가 꺼집니다.')
     expect(compareLine(null, '원본', '최종 작업본', 8)).toBe('비교가 꺼져 있습니다. 최종 작업본만 보입니다. 「다른 칸 보기」도 함께 꺼집니다.')
     expect(compareLine('overlay', '원본', '최종 작업본', null)).toBe('비교: 원본 ↔ 최종 작업본 · 최종 작업본을 위에 겹쳤습니다. 줄 끝의 투명도 막대로 조절합니다.')
+  })
+})
+
+// W75real2-06: 디자인과 모형 맞추기 실행 중 「지금 할 일」은 「Codex · 실행 25」만 보였다. 하는 일을 제목으로, 누가 하는지는 아래 줄로.
+describe('지금 할 일 while a run goes', () => {
+  const design = { ...def('01-design'), label: '디자인', candidates: true }
+  const words = (kind: 'running' | 'queued', runPhase: string | null) => taskActionWords(kind, {
+    task: 'design', latest: null, viewing: null, confirmWhy: null, lockedWhy: null, saveError: null, runWhat: 'Codex · 실행 25', runPhase
+  })
+  it('says what the run does, for each task', () => {
+    expect(taskRunPhase(design, run({ worker: { type: 'cli' } as RunView['worker'] }))).toBe('디자인 시안을 그리는 중')
+    expect(taskRunPhase({ ...def('mannequin'), label: '모형' }, run({ worker: { type: 'cli' } as RunView['worker'] }))).toBe('모형 맞추는 중')
+    expect(taskRunPhase({ ...def('03-clean'), label: '정리' }, run({}))).toBe('정리 스크립트가 도는 중')
+    expect(taskRunPhase(design, run({ state: 'queued' }))).toBe('실행 대기 중')
+  })
+  it('puts the phase in the title and keeps the worker and run number below', () => {
+    expect(words('running', '디자인 시안을 그리는 중')).toMatchObject({ title: '디자인 시안을 그리는 중', text: 'Codex · 실행 25. 다른 일로 갔다 와도 실행은 이어집니다.' })
+    expect(words('queued', '실행 대기 중')).toMatchObject({ title: '실행 대기 중', text: 'Codex · 실행 25' })
+  })
+  it('keeps the old words when no phase is given', () => {
+    expect(words('running', null)).toMatchObject({ title: 'Codex · 실행 25', text: '다른 일로 갔다 와도 실행은 이어집니다.' })
   })
 })

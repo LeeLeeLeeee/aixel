@@ -500,9 +500,9 @@ export function promptSize(defaults: StageDefaults, design: boolean, sideAspect:
   const length = defaults.bodySize?.measure === 'length' ? defaults.bodySize : null
   const size = length ? `${MEASURE_WORDS.length} ${length.cells}px(사람 키 ${length.personHeight}px의 ${timesText(length.times)})` : `키 ${defaults.characterHeight}px`
   // 흠 19: a design draws a large original; the cell size is where 02 shrinks it, so it must not filter the original.
-  const shrink = '이 크기는 02 픽셀이 시안을 줄여 맞출 최종 칸 수이고 참고만 합니다. 시안 원본은 크게 그리고 원본 크기로 거르지 않습니다.'
+  const shrink = '이 크기는 픽셀 단계가 시안을 줄여 맞출 최종 칸 수이고 참고만 합니다. 시안 원본은 크게 그리고 원본 크기로 거르지 않습니다.'
   const shape = !length ? `원본의 가로세로 비율만 ${aspect(width, height)}에 가깝게 맞춥니다.`
-    : `몸길이가 캔버스 가로를 넘어도 됩니다. 02 픽셀이 몸길이에 맞춰 줄이고 캔버스를 넓힙니다.${side && sideAspect ? ` 몸 전체가 들어가게, 이 몸 틀을 옆에서 본 비율(가로:세로 약 ${Number(sideAspect.toFixed(1))}:1)대로 그립니다.` : ''}`
+    : `몸길이가 캔버스 가로를 넘어도 됩니다. 픽셀 단계가 몸길이에 맞춰 줄이고 캔버스를 넓힙니다.${side && sideAspect ? ` 몸 전체가 들어가게, 이 몸 틀을 옆에서 본 비율(가로:세로 약 ${Number(sideAspect.toFixed(1))}:1)대로 그립니다.` : ''}`
   return { size, design: design ? `\n${shrink} ${shape}` : '' }
 }
 
@@ -1446,8 +1446,8 @@ export async function prepareDesignRun(prepared: PreparedStageRun, dir: string):
     '2. 도구가 돌려준 PNG 경로를 확인합니다. 생성 원본은 보통 CODEX_HOME 아래 generated_images에 저장됩니다.',
     tileBackground
       // M44: a tile kind's picture is opaque by its own guide, and its grid is judged and fixed by the app (02, 05).
-      ? `3. 파일 보기 도구로 생성한 PNG를 열어 아래 지침의 바탕 규칙, 요청한 그림인지, 시점과 가로세로 비율을 확인합니다. 「기준」의 칸 크기는 02가 줄일 최종 크기라 원본 PNG 크기로 거르지 않습니다. 경계나 칸이 참조와 조금 달라도 다시 그리지 말고 저장합니다. 칸 판정은 앱이 합니다. 만든 PNG를 모두 원본 크기 그대로 셸에서 복사해 "${out}/candidate-1.png"부터 candidate-${design.count}.png까지 각각 저장하고, 그 파일들이 있는지 확인합니다.`
-      : `3. 파일 보기 도구로 생성한 PNG를 열어 투명 배경, 요청한 그림인지, 아래 「기준」의 시점과 가로세로 비율을 확인합니다. 「기준」의 칸 크기는 02가 줄일 최종 크기라 원본 PNG 크기로 거르지 않습니다. 통과한 PNG는 원본 크기 그대로 셸에서 복사해 "${out}/candidate-1.png"부터 candidate-${design.count}.png까지 각각 저장하고, 그 파일들이 있는지 확인합니다.`,
+      ? `3. 파일 보기 도구로 생성한 PNG를 열어 아래 지침의 바탕 규칙, 요청한 그림인지, 시점과 가로세로 비율을 확인합니다. 「기준」의 칸 크기는 픽셀 단계가 줄일 최종 크기라 원본 PNG 크기로 거르지 않습니다. 경계나 칸이 참조와 조금 달라도 다시 그리지 말고 저장합니다. 칸 판정은 앱이 합니다. 만든 PNG를 모두 원본 크기 그대로 셸에서 복사해 "${out}/candidate-1.png"부터 candidate-${design.count}.png까지 각각 저장하고, 그 파일들이 있는지 확인합니다.`
+      : `3. 파일 보기 도구로 생성한 PNG를 열어 투명 배경, 요청한 그림인지, 아래 「기준」의 시점과 가로세로 비율을 확인합니다. 「기준」의 칸 크기는 픽셀 단계가 줄일 최종 크기라 원본 PNG 크기로 거르지 않습니다. 통과한 PNG는 원본 크기 그대로 셸에서 복사해 "${out}/candidate-1.png"부터 candidate-${design.count}.png까지 각각 저장하고, 그 파일들이 있는지 확인합니다.`,
     '4. 저장을 마치면 남긴 파일을 알려 주세요. 도구 호출이나 저장에 실패하면 어느 단계에서 왜 막혔는지 마지막 답에 남깁니다.'
   ]
   return { prompt: [...steps, '', drawingPrompt].join('\n'), count: design.count }

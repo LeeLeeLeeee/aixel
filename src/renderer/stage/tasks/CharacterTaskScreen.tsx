@@ -2,14 +2,13 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { WorkProgress } from '../WorkProgress'
 import type { CharacterTaskId, CharacterTasksView, CharacterTaskView } from '../../../shared/characterTasks'
 import { TopBar, useAssetRuns } from '../../common/TopBar'
-import { MANNEQUIN_STAGE } from '../../../shared/mannequin'
 import type { RunView } from '../../../shared/runs'
 import type { StageView } from '../../../shared/stages'
 import { CharacterTodos, useCharacterTodos } from '../CharacterTodos'
 import { compareLine, TaskCompareBar, TaskPicture, useTaskChecks, useTaskCompare, useTaskDiff } from './TaskCompare'
 import { taskActionFlags, taskActionKind, taskCheckStage, taskEntryStage, taskStopped, type TaskActionKind } from '../stageModel'
 import type { StageScreenProps } from '../StageScreen'
-import { canceledAction, designBatch, isEnded, stageRun, TASK_NAMES, taskActionWords, taskSub, workerLabel } from '../words'
+import { canceledAction, designBatch, isEnded, stageRun, TASK_NAMES, taskActionWords, taskRunPhase, taskSub, workerLabel } from '../words'
 import { TaskAction } from './TaskAction'
 import { wordRo } from '../../../shared/korean'
 import { DesignTask } from './DesignTask'
@@ -137,8 +136,11 @@ function TaskView(p: TaskScreenProps & { task: CharacterTaskView; frame: React.R
   const words = taskActionWords(kind, {
     task: taskId, latest: latest?.representative.version ?? null, viewing: viewed, confirmWhy: task.confirmWhy, lockedWhy: task.lockedWhy,
     saveError: failed, asking: taskId === 'pose' && view.pose?.recut ? recutWords(view.pose.recut).title : null,
-    runWhat: (run ?? stopped) ? `${workerLabel((run ?? stopped)!.worker)} · 실행 ${(run ?? stopped)!.number}${stopped?.failure ? ` · ${stopped.failure.reason}` : ''}` : null
+    runWhat: (run ?? stopped) ? `${workerLabel((run ?? stopped)!.worker)} · 실행 ${(run ?? stopped)!.number}${stopped?.failure ? ` · ${stopped.failure.reason}` : ''}` : null,
+    runPhase: run ? taskRunPhase(view.stages.find(({ def }) => def.id === run.target.stageId)?.def ?? { id: run.target.stageId, label: TASK_NAMES[taskId], candidates: false }, run) : null
   })
+  // W75real2-06: the run's time beside what it does, counted from its start (or from the queue while it waits).
+  const runSince = run && (kind === 'running' || kind === 'queued') ? (run.state === 'queued' ? run.queuedAt : run.startedAt ?? run.queuedAt) : null
   const restore = async (version: number): Promise<void> => {
     setBusy(true)
     try {
@@ -187,11 +189,10 @@ function TaskView(p: TaskScreenProps & { task: CharacterTaskView; frame: React.R
         <h1>{TASK_NAMES[taskId]}</h1>
         <span className="hint">{taskSub(task)}</span>
       </div>
+      {/* W75real2-06: a run's phase and time are in 「지금 할 일」 (runSince), not here. */}
       <p className="task-message" role="status">{pixelStartedAt
         ? <WorkProgress phase="픽셀 원본을 만드는 중" startedAt={pixelStartedAt} />
-        : taskId === 'pose' && run?.target.stageId === MANNEQUIN_STAGE && (run.state === 'running' || run.state === 'queued')
-          ? <WorkProgress phase={run.state === 'queued' ? '모형 맞추기 대기 중' : '모형 맞추는 중'} startedAt={run.queuedAt} />
-          : message}</p>
+        : message}</p>
     </>
   )
   const records = (
@@ -228,7 +229,7 @@ function TaskView(p: TaskScreenProps & { task: CharacterTaskView; frame: React.R
     text: finished ? doneText ?? finishedText : kind === 'confirm' || kind === 'todo' || kind === 'upstream' || kind === 'asking' ? bodyText ?? words.text : words.text
   }, canceled)
   const action = (bodyButtons: React.ReactNode, bodyText: string | null = null, doneText: string | null = null): React.JSX.Element => (
-    <TaskAction {...actionShown(bodyText, doneText)} title={words.title} reading={taskId === 'design' ? undefined : p.refreshing}>
+    <TaskAction {...actionShown(bodyText, doneText)} title={words.title} since={runSince} reading={taskId === 'design' ? undefined : p.refreshing}>
       {/* 리뷰 2: a record's picture replaces the task body until this button (or another version) ends it. */}
       {recordPicture ? <button type="button" className="btn" onClick={() => setRecordPicture(null)}>그림 보기 끝내기</button> : null}
       {kind === 'old-version' ? buttons : (

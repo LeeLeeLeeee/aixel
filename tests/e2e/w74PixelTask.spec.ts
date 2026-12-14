@@ -1006,6 +1006,8 @@ async function touchRun(name: string, finish: 'cancel' | 'done') {
       await button(page, '픽셀 손질로 돌아가기').click()
       await expect(page.locator('.task-head h1')).toHaveText('픽셀 손질')
       await expect(action(page)).toContainText('Codex · 실행 1')
+      // W75real2-06: 「지금 할 일」 says what the run does and how long it has gone.
+      await expect(action(page).locator('.task-action-title')).toHaveText(/^손질 실행 중 · .*초$/)
       const back = await paintInEditor(page, asset, [[9, 9]], 'task')
       await back.click()
       await pixelReady(page)

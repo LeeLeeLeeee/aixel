@@ -262,6 +262,9 @@ describe('픽셀 캐릭터 단계', () => {
     // 흠 19: the cell size is the final size 02 shrinks to; Codex must not drop a large original for it.
     expect(run.prompt).toContain('원본 PNG 크기로 거르지 않습니다')
     expect(run.prompt).toContain('원본의 가로세로 비율만 1:1에 가깝게 맞춥니다')
+    // W75real2-12: the AI echoed 「02에…」; the request names stages by what they do, not by number.
+    for (const text of [run.prompt, await readFile(join(dir, 'prompt.txt'), 'utf8')]) expect(text).not.toMatch(/(?<![\w/-])0[1-9](?=[ ·가-힣])/)
+    expect(run.prompt).toContain('픽셀 단계가 줄일 최종 크기라')
     expect(run.prompt).toContain('참조 PNG를 전달하세요.')
     expect(run.prompt).toContain(`"${join(dir, 'prompt.txt')}"의 전체 글`)
     expect(run.prompt).toContain('generated_images')

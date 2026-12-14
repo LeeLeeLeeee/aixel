@@ -57,3 +57,8 @@ export function bodySizeLine(planLabel: string, size: BodyGameSize, personHeight
   const word = MEASURE_WORDS[size.measure]
   return `몸 틀 ${planLabel} · ${word}를 사람 키의 ${timesText(size.times)}(${bodySizeCells(personHeight, size.times)}칸)로 맞춥니다`
 }
+
+/** W75real2-10: the folded 「더 정하기」 line of a plan with a game size: 「몸길이는 사람 키의 1배(48px)」. */
+export function bodySizeSummary(size: BodyGameSize, personHeight: number): string {
+  return `${MEASURE_WORDS[size.measure]}는 사람 키의 ${timesText(size.times)}(${bodySizeCells(personHeight, size.times)}px)`
+}
