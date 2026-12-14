@@ -1,4 +1,6 @@
-import { writeFile } from 'node:fs/promises'
+import { resolvePoseRigInputs } from './taskInputs'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { BROKEN_PARTS_CHECK, directionCheckWords } from '../../shared/rig'
 import { skipPatterns } from '../../shared/checkSettings'
@@ -21,6 +23,7 @@ import { body, reference } from './pictures'
 import { runRigPython, writeRigInputs } from './rigPython'
 import { assertStageInputs, type PixelStageOptions, type PixelStageResult, type PreparedStageRun } from './runs'
 import { graphLock, readDraft, readPinned, saveStageArtifacts, type SkippedCheck } from './state'
+import { resolvePoseRigInputs } from './taskInputs'
 import { wordJosa } from '../../shared/korean'
 import { addWeaponBone } from '../methods/pixel/weaponBone'
 import { autoWeapon, weaponFacts } from './rigWeapon'
@@ -148,7 +151,7 @@ export function modelOverlapCheck(fit: MannequinFit, picture: Rgba, frameId: str
   }
 }
 
-export function rigBodyCheck(ctx: StageContext, doc: PixelDocument): StageCheck {
+export function rigBodyCheck(ctx: Pick<StageContext, 'asset'>, doc: PixelDocument): StageCheck {
   const expected = ctx.asset.meta.partRig
   const found = rigLayer(doc)?.skeleton?.body
   const ok = expected !== undefined && expected === found
@@ -237,6 +240,8 @@ export function shownSlots(rig: RigFolderJson, skeleton: RigSkeleton): void {
  * pins the model next to 04; 06 finds it among the inputs of the 05 version it uses. Null without a model.
  */
 export async function setupInputs(prepared: PreparedStageRun) {
+  // W74 C3: a run on a 자세 확인 draft reads the drafts the pose calculation used (A2), so every rig run takes one path.
+  if (prepared.pose) return resolvePoseRigInputs(prepared.asset, prepared.ctx.id, prepared.pose.source)
   const first = prepared.inputs[0]
   if (!first) throw new Error('앞 단계를 먼저 확정해 주세요')
   const pinned = await readPinned(prepared.asset, first)
@@ -254,7 +259,7 @@ export async function setupInputs(prepared: PreparedStageRun) {
   return { setup: (await readPinned(prepared.asset, touch)).document, joints: pinned.document, model: ref ? modelFit((await readPinned(prepared.asset, ref)).document) : null }
 }
 
-function modelFit(doc: PixelDocument): MannequinFit {
+export function modelFit(doc: PixelDocument): MannequinFit {
   const found = mannequinLayer(doc)
   if (!found) throw new Error('모형 판에 모형이 없습니다')
   return found.layer.mannequin
@@ -263,18 +268,58 @@ function modelFit(doc: PixelDocument): MannequinFit {
 export async function runRigStage(prepared: PreparedStageRun, dir: string, options: PixelStageOptions): Promise<PixelStageResult> {
   const { asset, ctx, baseDocument } = prepared
   if (!baseDocument) throw new Error('실행할 그림이 없습니다')
+  const check = prepared.task.kind === 'check'
+  const sources = await (prepared.pose ? resolvePoseRigInputs(asset, ctx.id, prepared.pose.source) : setupInputs(prepared))
+  const previousParts = prepared.draft?.origin?.inputs[0]?.hash === prepared.inputs[0]?.hash ? prepared.draft?.document : undefined
+  const result = await calculateRigStage({ ctx, baseDocument, check, previousParts, ...sources }, dir, {
+    resourceRoot: prepared.resourceRoot, pythonPath: options.pythonPath ?? prepared.pythonPath, signal: options.signal, progress: options.progress
+  })
+  if (check) await graphLock(asset, async () => {
+    options.signal?.throwIfAborted()
+    await assertStageInputs(prepared)
+    const current = await readDraft(ctx)
+    if (!current || documentHash(current.document) !== documentHash(baseDocument)) throw new Error('검사하는 사이 리그 작업본이 바뀌었습니다')
+    const { checks, proposals, skipped } = result
+    await saveStageArtifacts(ctx, baseDocument, { checks, proposals, skipped })
+  })
+  options.progress?.('리그 검사를 마쳤습니다', 1, 1)
+  return result
+}
+
+interface RigCalculation {
+  ctx: Pick<StageContext, 'asset' | 'id'>
+  setup: PixelDocument
+  joints: PixelDocument | null
+  model: MannequinFit | null
+  baseDocument: PixelDocument
+  previousParts?: PixelDocument
+  check?: boolean
+}
+
+export type RigCalculationOptions = Pick<PixelStageOptions, 'pythonPath' | 'signal' | 'progress'> & { resourceRoot: string }
+
+export async function withRigWorkFolder<T>(calculate: (dir: string) => Promise<T>): Promise<T> {
+  const dir = await mkdtemp(join(tmpdir(), 'aixel-rig-'))
+  try {
+    return await calculate(dir)
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+}
+
+/** Calculates from caller-supplied documents. Stage checks, drafts and versions are written by callers. */
+export async function calculateRigStage(input: RigCalculation, dir: string, options: RigCalculationOptions): Promise<PixelStageResult> {
+  const { ctx, setup, joints, model, baseDocument, previousParts, check = false } = input
+  const { asset } = ctx
   const kind = asset.meta.partRig
   if (!kind) throw new Error('에셋에 부위 리그 몸 종류를 먼저 정해 주세요')
-  const check = prepared.task.kind === 'check'
-  const { setup, joints, model } = await setupInputs(prepared)
   const method = { blobs: asset.blobs }
   const dither = new Set<number>()
   const setupImage = await body(asset, setup, dither)
   const base = encodePng(setupImage)
   const source = documentHash(baseDocument)
-  const py = { resourceRoot: prepared.resourceRoot, pythonPath: options.pythonPath ?? prepared.pythonPath, signal: options.signal }
   const skip = skipPatterns(ctx.id, await readCheckSettings(asset), checkTrial())
-  const execute = (mode: Parameters<typeof runRigPython>[1]) => runRigPython(dir, mode, source, py, { skip, reviewOnly: mode === 'look-input' })
+  const execute = (mode: Parameters<typeof runRigPython>[1]) => runRigPython(dir, mode, source, options, { skip, reviewOnly: mode === 'look-input' })
   let document = baseDocument
   let checks: StageCheck[] = []
   let skipped: SkippedCheck[] = []
@@ -309,8 +354,7 @@ export async function runRigStage(prepared: PreparedStageRun, dir: string, optio
   } else {
     const pinnedRig = joints && rigLayer(joints)
     if (!pinnedRig?.skeleton || pinnedRig.skeleton.body !== kind) throw new Error('에셋의 몸 종류와 같은 관절 판을 확정해 주세요')
-    const previous = prepared.draft?.origin?.inputs[0]?.hash === prepared.inputs[0]?.hash ? prepared.draft?.document : undefined
-    const old = check ? baseDocument : previous
+    const old = check ? baseDocument : previousParts
     const oldParts = old && rigLayer(old)
     if (check && !oldParts?.parts.length) throw new Error('검사할 부위 작업본을 먼저 만들어 주세요')
     const moves = oldParts?.moves ?? []
@@ -349,14 +393,6 @@ export async function runRigStage(prepared: PreparedStageRun, dir: string, optio
       document = { ...setup, layers: [original, { ...result.layer, moves: result.moves }, ...effects] }
     }
   }
-  if (check) await graphLock(asset, async () => {
-    options.signal?.throwIfAborted()
-    await assertStageInputs(prepared)
-    const current = await readDraft(ctx)
-    if (!current || documentHash(current.document) !== source) throw new Error('검사하는 사이 리그 작업본이 바뀌었습니다')
-    await saveStageArtifacts(ctx, document, { checks, proposals: [], skipped })
-  })
-  options.progress?.('리그 검사를 마쳤습니다', 1, 1)
   // Parsed as the store will save it: a skeleton with sides is schema 4, and the checks go under that hash.
   return { document: parsePixelDocument(document), checks, proposals: [], skipped }
 }

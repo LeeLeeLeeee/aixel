@@ -1,0 +1,456 @@
+import { useState } from 'react'
+import type { CharacterTaskTarget, CharacterTaskView, CharacterTasksView, PosePrepareRequest, PoseHiddenPart, PoseRecutAsk, PoseTaskView } from '../../../shared/characterTasks'
+import { MANNEQUIN_STAGE } from '../../../shared/mannequin'
+import { RUN_TOOL_LABELS, type RunRigSnapshot, type RunView } from '../../../shared/runs'
+import type { PartEditCounts, PartGuide, StageView } from '../../../shared/stages'
+import { fitScale, useImageSize } from '../../common/images'
+import { useRunChoice } from '../../common/RunChoice'
+import { JointOverlay } from '../JointOverlay'
+import { HiddenCells, hiddenLine, PartHighlight, PoseParts } from './PoseParts'
+import { AiFitCard, calculateWithInitialModel, PoseFirst, PoseSteps, PoseViews, poseSteps, prepareModelDraft, sendAiFit, type PoseRecutKind, type PoseStepsAt, type PoseUpstreamChoice, type PoseView } from './PoseFirst'
+export type { PoseRecutKind, PoseUpstreamChoice } from './PoseFirst'
+import { compareLine, TaskCompareBar, TaskPicture, useTaskDiff, type useTaskCompare } from './TaskCompare'
+import './pose.css'
+
+const TOUCH = '04-touch'
+const JOINTS = '05-joints'
+const PARTS = '06-parts'
+/** The picture box the layers are fitted into (시안 Pose: 448px of a 520px stage). */
+const BOX = { width: 480, height: 480 }
+
+function errorText(e: unknown): string {
+  return e instanceof Error ? e.message : String(e)
+}
+
+export interface PoseStages {
+  touch?: StageView
+  model?: StageView
+  joints?: StageView
+  parts?: StageView
+}
+
+export function poseStages(stages: readonly StageView[]): PoseStages {
+  const find = (id: string): StageView | undefined => stages.find(({ def }) => def.id === id)
+  return { touch: find(TOUCH), model: find(MANNEQUIN_STAGE), joints: find(JOINTS), parts: find(PARTS) }
+}
+
+const made = (stage: StageView | undefined): boolean => !!stage && (stage.draft !== null || stage.versions.length > 0)
+
+/**
+ * 앞 판 변경 (시안 PoseStale, 계획 2.4), from view.pose.upstream: the 손질 version 자세 확인 used and the newest one, and
+ * whether the three choices are still asked (「이전 판 그대로」 answered keeps 최신 아님 without asking again).
+ */
+export interface PoseStale {
+  used: number | null
+  now: number | null
+  asking: boolean
+  /** The answer goes back with this (preparePose upstream). */
+  sourceHash: string
+}
+
+/** The answer to 앞 판 바뀜 (preparePose upstream), or null when the pose is not behind. */
+export function upstreamRequest(stale: PoseStale | null, choice: PoseUpstreamChoice): PosePrepareRequest | null {
+  return stale ? { kind: 'upstream', choice, sourceHash: stale.sourceHash } : null
+}
+
+/** Where the screen stands, from view.pose (A6b). `fitting`: an AI fit of the 모형 is running. */
+export function poseNow(s: PoseStages, pose: PoseTaskView, fitting: boolean): {
+  first: boolean
+  at: PoseStepsAt
+  stale: PoseStale | null
+  recut: PoseRecutAsk | null
+  confirmReason: PoseTaskView['confirmReason']
+} {
+  const up = pose.upstream
+  const stale: PoseStale | null = up ? { used: up.used.version, now: up.latest.version, sourceHash: up.sourceHash, asking: up.asking } : null
+  const at: PoseStepsAt = pose.status === 'fit' ? fitting ? 'fitting' : 'fit'
+    : pose.status === 'calculate' ? made(s.joints) ? 'parts' : 'joints'
+      : pose.status === 'review' ? 'look' : 'done'
+  return { first: pose.status === 'fit' && !up?.asking, at, stale, recut: pose.recut, confirmReason: pose.confirmReason }
+}
+
+/** No pose view only on an asset without 자세 확인; the screen then shows its first step. */
+const NO_POSE: PoseTaskView = { status: 'fit', recut: null, upstream: null, confirmReason: null }
+
+/** A stage's blocking checks that fail on its draft (the task screen lists only the 부위 checks). */
+function blockingChecks(stage: StageView | undefined): string[] {
+  if (!stage?.draft || stage.state === 'confirmed') return []
+  return (stage.checks?.checks ?? []).filter(({ ok, level }) => !ok && level === 'block').map(({ text }) => text.replace(/\.$/, ''))
+}
+
+/** What keeps 자세 확인 from being confirmed, by stage (모형, 관절, 부위), or null: said in 「지금 할 일」. */
+export function poseBlocks(s: PoseStages): string | null {
+  const named = ([['모형', s.model], ['관절', s.joints], ['부위', s.parts]] as const)
+    .flatMap(([name, stage]) => blockingChecks(stage).map((text) => `${name} 검사 · ${text}`))
+  return named.length ? named.join(' / ') : null
+}
+
+/** What 「처음부터 다시」 loses, said before it starts again (계획 2.4). */
+export function freshLoses(s: PoseStages): string[] {
+  const lost: string[] = []
+  if (s.model?.model?.lastEdit) lost.push(`모형 맞춤(${s.model.model.lastEdit})`)
+  const counts = partCounts(s.parts)
+  if (counts?.points) lost.push(`옮긴 관절 점 ${counts.points}개`)
+  if (counts?.moved) lost.push(`옮긴 부위 경계 ${counts.moved}칸`)
+  if (counts?.hidden) lost.push(`칠한 가려진 칸 ${counts.hidden}칸`)
+  return lost
+}
+
+function partCounts(parts: StageView | undefined): PartEditCounts | null {
+  if (!parts?.partEdits) return null
+  const latest = parts.versions.at(-1)?.version
+  return parts.partEdits.draft ?? (latest ? parts.partEdits.versions[latest] ?? null : null)
+}
+
+/** 「그림에 안 보이는 변경」: edits a 0-cell picture difference does not show (계획 3.4 3). */
+export function unseenEdits(counts: PartEditCounts | null): string {
+  if (!counts) return '그림에 안 보이는 변경: 아직 셀 부위가 없습니다.'
+  const rows = [
+    counts.hidden ? `가려진 칸 ${counts.hidden}칸 칠함` : null,
+    counts.points ? `관절 점 ${counts.points}개 옮김` : null,
+    counts.moved ? `부위 경계 ${counts.moved}칸 옮김` : null
+  ].filter(Boolean)
+  return `그림에 안 보이는 변경: ${rows.length ? rows.join(', ') : '없음'}`
+}
+
+/**
+ * The line under the picture (시안 Pose): the picture difference even with the comparison off (「다른 칸 0개」), and
+ * beside it the edits it cannot show. `before` null: no pair to compare yet.
+ */
+export function poseCompareLine(mode: ReturnType<typeof useTaskCompare>['mode'], before: string | null, after: string, diff: number | null, counts: PartEditCounts | null): string {
+  if (before === null) return unseenEdits(counts)
+  const amount = diff === null ? '그림 차이 세는 중' : `그림 차이: 다른 칸 ${diff.toLocaleString()}개`
+  const line = mode === null ? `비교: ${before} ↔ ${after} · 지금 꺼짐 · ${amount}` : compareLine(mode, before, after, diff)
+  return `${line} · ${unseenEdits(counts)}`
+}
+
+/**
+ * C1 다시 자르기 전 물음 (view.pose.recut): `choice` — painted hidden cells would change, so keep, cut afresh or
+ * cancel; `conflict` — some edits could not be moved, so the previous parts and the new cut are compared.
+ */
+export function recutWords(ask: PoseRecutAsk): { title: string; text: string; buttons: { kind: PoseRecutKind; label: string }[] } {
+  if (ask.kind === 'choice') {
+    return {
+      title: ask.hidden === null ? '칠해 둔 가려진 칸을 견주지 못했습니다' : `칠해 둔 가려진 칸 ${ask.hidden}칸이 걸립니다`,
+      text: `${ask.hidden === null ? '처음 자른 부위를 찾지 못해 어느 칸을 칠했는지 모릅니다. ' : ''}유지: 같은 부위의 같은 칸이 계속 가려져 있으면 칠한 색을 옮깁니다. 옮기지 못한 칸이 있으면 멈추고 두 그림을 견주게 합니다. 새로 자르기: 칠한 칸을 버리고 새로 자릅니다. 취소: 자르지 않고 지금 부위를 그대로 둡니다.`,
+      buttons: [{ kind: 'keep', label: '유지하며 자르기' }, { kind: 'fresh', label: '새로 자르기' }, { kind: 'cancel', label: '취소' }]
+    }
+  }
+  const rows = [
+    ask.unkept === null ? '칠한 가려진 칸을 견주지 못함' : ask.unkept ? `가려진 칸 ${ask.unkept}칸` : null,
+    ask.unkeptPoints ? `관절 점 ${ask.unkeptPoints}개` : null,
+    ask.unkeptMoves ? `부위 경계 ${ask.unkeptMoves}칸` : null,
+    ask.unkeptFx ? `이펙트 부위 ${ask.unkeptFx}개(새 팔레트에 없는 색)` : null
+  ].filter(Boolean)
+  return {
+    title: '새 부위로 옮기지 못한 편집이 있습니다',
+    text: `옮기지 못한 것: ${rows.join(', ')}. 그림에서 지금 부위와 새로 자른 부위를 견주어 봅니다. 새로 자르기: 옮기지 못한 편집은 버리고, 옮길 수 있는 것은 옮깁니다. 취소: 지금 부위를 그대로 둡니다.`,
+    buttons: [{ kind: 'fresh', label: '새로 자르기' }, { kind: 'cancel', label: '취소' }]
+  }
+}
+
+export function PoseRecutCard({ ask, busy, onDecide }: { ask: PoseRecutAsk; busy: boolean; onDecide: (kind: PoseRecutKind) => void }): React.JSX.Element {
+  const words = recutWords(ask)
+  return (
+    <section className="card pose-recut" aria-label="다시 자르기 전 물음">
+      <h2>{words.title}</h2>
+      <p className="hint">{words.text}</p>
+      <div className="task-action-buttons">
+        {words.buttons.map(({ kind, label }, i) => (
+          <button key={kind} type="button" className={i === 0 ? 'btn btn-primary' : 'btn'} disabled={busy} onClick={() => onDecide(kind)}>{label}</button>
+        ))}
+      </div>
+    </section>
+  )
+}
+
+/** The picture with its four views on top; the layers keep one place and one size. */
+export function PoseLayers({ touch, guide, parts, rig, views, label, mark = null, focus = null, hidden = null, colors = {} }: {
+  touch: string | null
+  guide: string | null
+  parts: string | null
+  rig: RunRigSnapshot | null
+  views: Record<PoseView, boolean>
+  label: string
+  /** W74 C3: the hovered or picked part's cells, lit on the picture. */
+  mark?: PartGuide | null
+  /** Its joint, drawn big. */
+  focus?: string | null
+  /** 리뷰 11: the hidden cells to draw (the 「가려진 칸」 view on), with the part colours. */
+  hidden?: PoseHiddenPart[] | null
+  colors?: Record<string, string>
+}): React.JSX.Element {
+  const size = useImageSize(touch)
+  const scale = size ? fitScale(size, BOX) : 1
+  const box = size ? { width: size.width * scale, height: size.height * scale } : BOX
+  return (
+    <div className="task-picture pose-picture">
+      <div className="pose-stack" style={box}>
+        {touch ? <img className="pose-layer" src={touch} alt="손질 그림" /> : null}
+        {parts ? <img className="pose-layer pose-parts" src={parts} alt="부위마다 다른 색으로 칠한 그림" hidden={!views.parts} /> : null}
+        {guide ? <img className="pose-layer" src={guide} alt="그림 위에 겹친 모형" hidden={!views.model} /> : null}
+        {hidden && size ? <HiddenCells parts={hidden} colors={colors} width={size.width} height={size.height} scale={scale} /> : null}
+        {mark && size ? <PartHighlight guide={mark} width={size.width} height={size.height} scale={scale} /> : null}
+        {rig && views.joints && size ? <JointOverlay rig={rig} moved={new Set()} side="after" scale={scale} focus={focus} /> : null}
+      </div>
+      <span className="pose-label">{label}</span>
+    </div>
+  )
+}
+
+/**
+ * 자세 확인 (시안 PoseFirst, Pose, PoseStale): 모형 → 관절 → 부위 in one picture, confirmed once. Before a model is
+ * fitted it is PoseFirst; behind a newer 손질 its 「지금 할 일」 offers the three choices of 계획 2.4.
+ */
+export function PoseTask(p: {
+  root: string
+  assetId: string
+  method: string
+  task: CharacterTaskView
+  view: CharacterTasksView
+  run: RunView | null
+  compare: ReturnType<typeof useTaskCompare>
+  busy: boolean
+  setBusy: (busy: boolean) => void
+  setMessage: (text: string | null) => void
+  setFailed: (text: string | null) => void
+  reload: () => void
+  /** `note` and `hiddenPartId` as App's editor screen takes them (C3: 가려진 칸 칠하기 opens on its part). */
+  onEditor: (stageId: string, method: string, note?: string, hiddenPartId?: string | null) => void
+  onClassic?: (stageId: string) => void
+  head: React.ReactNode
+  checks: React.ReactNode
+  records: React.ReactNode
+  side: React.ReactNode
+  action: (buttons: React.ReactNode, text: string | null) => React.ReactNode
+}): React.JSX.Element {
+  const { root, assetId, task, view, run, busy, setBusy, setMessage } = p
+  const target: CharacterTaskTarget = { root, assetId, taskId: 'pose' }
+  const s = poseStages(view.stages)
+  const pick = useRunChoice()
+  const ai = RUN_TOOL_LABELS[pick.choice.tool]
+  const [aiOpen, setAiOpen] = useState(false)
+  const [freshAsked, setFreshAsked] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [views, setViews] = useState<Record<PoseView, boolean>>({ model: true, joints: true, parts: true, hidden: false })
+  const [picked, setPicked] = useState<string | null>(null)
+  const [hovered, setHovered] = useState<string | null>(null)
+  const preparePose = (request: PosePrepareRequest) => window.aixelStages.preparePose(target, request)
+
+  const going = run !== null
+  const runWhy = going ? '이 일의 실행이 끝난 뒤 할 수 있습니다.' : null
+  const why = task.lockedWhy ?? runWhy
+  const modelRun = run && run.target.stageId === MANNEQUIN_STAGE ? run : null
+  const fitting = modelRun !== null && run?.state !== 'done'
+  const waiting = run && run.state === 'done' && run.decision === 'waiting' ? run : null
+
+  const once = async (job: () => Promise<void>): Promise<void> => {
+    if (busy) return
+    setBusy(true)
+    setError(null)
+    try {
+      await job()
+    } catch (e) {
+      setError(errorText(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+  const send = (): Promise<void> => once(async () => {
+    const r = await sendAiFit({ root, assetId }, pick.choice)
+    if (!r.ok) return setError(r.error)
+    setAiOpen(false)
+    setMessage(r.message)
+    p.reload()
+  })
+  const direct = (): Promise<void> => once(async () => {
+    const r = await prepareModelDraft({ root, assetId })
+    if (!r.ok) return setError(r.error)
+    p.onEditor(MANNEQUIN_STAGE, p.method)
+  })
+  const asIs = (): Promise<void> => once(async () => {
+    const r = await calculateWithInitialModel({ root, assetId })
+    if (!r.ok) return setError(r.error)
+    setMessage(r.message ?? '처음 모형으로 관절과 부위를 준비했습니다.')
+    p.reload()
+  })
+  const aiCard = <AiFitCard pick={pick} open={aiOpen} why={why} busy={busy} onSend={() => void send()} onClose={() => setAiOpen(false)} />
+  const resultButton = waiting && p.onClassic
+    ? <button type="button" className="btn" onClick={() => p.onClassic?.(waiting.target.stageId)}>결과 보기 · 단계 화면</button> : null
+
+  // The 손질 판 the pose stands on: the one it used while it is behind (asking, or 「이전 판 그대로」), else the newest.
+  const usedTouch = view.pose?.upstream?.used.version ?? null
+  const touchRow = (usedTouch !== null ? s.touch?.versions.find(({ version }) => version === usedTouch) : null) ?? s.touch?.versions.at(-1) ?? null
+  const touchVersion = touchRow?.version ?? null
+  const touchName = touchVersion ? `픽셀 손질 ${touchVersion}판` : '픽셀 손질 확정 전'
+  const touchPreview = touchRow?.preview ?? null
+  const errorLine = error ? <p className="hint hint-warn" role="alert">{error}</p> : null
+
+  // Hooks first: the picture pair (a recut conflict, else 손질 ↔ the confirmed 부위) is worked out on every render.
+  const now = poseNow(s, view.pose ?? NO_POSE, fitting)
+  const { stale, at } = now
+  const recut = now.recut
+  const [reason, setReason] = useState('')
+  const conflict = recut?.kind === 'conflict' ? recut : null
+  const before = conflict ? { name: '지금 부위', src: conflict.previousPreview } : { name: '손질 그림', src: touchPreview }
+  // 리뷰 10: the 부위 stage's previews (draft and versions) are the part-colour picture, not the parts put together, so
+  // the 손질 그림 is compared with view.pose.partsPreview (the draft's merged picture, else the confirmed version's). A
+  // recut conflict compares two merged pictures.
+  const after = conflict ? { name: '새로 자른 부위', src: conflict.cutPreview } : { name: '부위를 합친 그림', src: view.pose?.partsPreview ?? null }
+  const diff = useTaskDiff(before.src, after.src)
+  const missing = before.src && after.src ? null
+    : conflict ? '두 그림 중 하나를 읽지 못해 견주지 못합니다.'
+      : after.src ? '손질 그림이 없어 견주지 못합니다.' : '부위를 자르면 손질 그림과 견줄 수 있습니다.'
+
+  // A fresh 모형 (first time, or 처음부터 다시 from a newer 손질) is fitted first; a stage still asking keeps its choices.
+  if (now.first) {
+    return (
+      <PoseFirst touchName={touchName} touchPreview={touchPreview} ai={ai} aiOpen={aiOpen} busy={busy} why={why} fitting={fitting}
+        head={p.head} checks={p.checks} records={p.records}
+        side={<>{errorLine}{p.side}</>} aiCard={aiCard}
+        action={(buttons, text) => p.action(<>{buttons}{resultButton}</>, text)}
+        onAi={() => setAiOpen(true)} onDirect={() => void direct()} onAsIs={() => void asIs()} />
+    )
+  }
+
+  // ── 맞춘 뒤 ──
+  const counts = partCounts(s.parts)
+  // 리뷰 11: cells a part in front covers, from view.pose.hiddenParts.
+  const hiddenParts = view.pose?.hiddenParts ?? []
+  const partsPicture = s.parts?.draft?.preview ?? s.parts?.versions.at(-1)?.preview ?? null
+  const rig = s.joints?.draft?.rig ?? null
+  const viewWhy: Partial<Record<PoseView, string>> = {
+    ...(!s.model?.model?.guide && { model: '모형 그림을 읽지 못했습니다.' }),
+    ...(!rig && { joints: made(s.joints) ? '확정한 관절 점은 관절 작업본을 열면 보입니다.' : '관절 점을 놓으면 켤 수 있습니다.' }),
+    ...(!partsPicture && { parts: '부위를 자르면 켤 수 있습니다.' }),
+    ...(!hiddenParts.length && { hidden: '가려진 칸이 없습니다.' })
+  }
+
+  const confirm = (): Promise<void> => once(async () => {
+    if (!task.confirmHash) return
+    const note = now.confirmReason ? { reason: reason.trim(), checks: now.confirmReason.checks } : undefined
+    const r = await window.aixelStages.confirmTask(target, { confirmHash: task.confirmHash, ...(note && { note }) })
+    if (!r.ok) return p.setFailed(r.error)
+    p.setFailed(null)
+    setMessage(r.message ?? '자세 확인을 확정했습니다.')
+    p.reload()
+  })
+  const prepare = (): Promise<void> => once(async () => {
+    const r = await preparePose({ kind: 'calculate' })
+    if (!r.ok) return setError(r.error)
+    setMessage(r.message ?? '모형에서 관절과 부위를 준비했습니다.')
+    p.reload()
+  })
+  const decide = (kind: PoseRecutKind): Promise<void> => once(async () => {
+    if (!recut) return
+    const r = await preparePose({ kind: 'calculate', decision: { kind, sourceHash: recut.sourceHash } })
+    if (!r.ok) return setError(r.error)
+    setMessage(r.message ?? (kind === 'cancel' ? '다시 자르지 않고 지금 부위를 그대로 둡니다.' : '부위를 다시 잘랐습니다.'))
+    p.reload()
+  })
+  // 앞 판 바뀜: the three answers go back with the upstream's sourceHash (preparePose upstream).
+  const answerUpstream = (choice: PoseUpstreamChoice, done: string): Promise<void> => once(async () => {
+    const request = upstreamRequest(stale, choice)
+    if (!request) return
+    const r = await preparePose(request)
+    if (!r.ok) return setError(r.error)
+    setFreshAsked(false)
+    setMessage(r.message ?? done)
+    p.reload()
+  })
+  const keepEdits = (): Promise<void> => answerUpstream('keep', '고친 것을 유지하며 새 손질 그림으로 다시 만들었습니다.')
+  // 「이전 판 그대로」 answers this change only: the version keeps its 기준 판 and 최신 아님 (계획 2.4).
+  const keepOld = (): Promise<void> => answerUpstream('previous', `자세 확인을 이전 판 그대로 씁니다. 픽셀 손질 ${stale?.used ?? ''}판 기준이라 최신 아님으로 남습니다.`)
+  // 「처음부터 다시」: what is lost is said first; then the 모형 starts again from the new 손질 and is fitted anew.
+  const restart = (): Promise<void> => answerUpstream('fresh', '새 손질 그림으로 모형부터 다시 시작합니다. 모형을 맞춰 주세요.')
+
+  let buttons: React.ReactNode
+  let text: string | null = null
+  if (stale?.asking) {
+    const lost = freshLoses(s)
+    buttons = freshAsked ? (
+      <>
+        <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void restart()}>잃는 것 확인 · 처음부터 다시</button>
+        <button type="button" className="btn" disabled={busy} onClick={() => setFreshAsked(false)}>그만두기</button>
+      </>
+    ) : (
+      <>
+        <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void keepEdits()}>유지하며 다시 만들기</button>
+        <button type="button" className="btn" disabled={busy} onClick={() => setFreshAsked(true)}>처음부터 다시…</button>
+        <button type="button" className="btn" disabled={busy} onClick={() => void keepOld()}>이전 판 그대로</button>
+      </>
+    )
+    text = freshAsked
+      ? `처음부터 다시 하면 잃는 것: ${lost.length ? lost.join(', ') : '손으로 고친 것 없음'}. 지금 작업본은 기록에 남습니다.`
+      : `자세 확인은 픽셀 손질 ${stale.used ?? '?'}판 기준인데 지금 픽셀 손질은 ${stale.now ?? '?'}판입니다. 유지하며 다시 만들기: 맞춘 모형과 옮긴 점, 칠한 칸을 새 그림에 옮깁니다. 옮기지 못한 것은 멈추고 묻습니다. 처음부터 다시: 모형부터 새로 맞춥니다. 이전 판 그대로: 지금 판을 그대로 쓰고 이 알림만 남깁니다.`
+  } else if (at === 'joints' || at === 'parts') {
+    buttons = <button type="button" className="btn btn-primary" disabled={busy || why !== null} onClick={() => void prepare()}>관절과 부위 준비</button>
+    text = `모형을 맞췄습니다. 다음은 앱이 모형에서 관절 점을 채우고 부위를 자릅니다. AI를 쓰지 않습니다.${stale ? ` 이전 판 그대로 쓰는 중 · 픽셀 손질 ${stale.used ?? '?'}판 기준.` : ''}`
+  } else {
+    const reasonWhy = now.confirmReason && !reason.trim() ? '넘어가는 까닭을 적어 주세요.' : null
+    buttons = (
+      <>
+        {now.confirmReason ? (
+          <label className="pose-reason">
+            <span className="hint">{now.confirmReason.text}</span>
+            <input className="input" value={reason} placeholder="까닭" onChange={(e) => setReason(e.target.value)} disabled={busy} />
+          </label>
+        ) : null}
+        <button type="button" className="btn btn-primary" disabled={busy || !task.confirmHash || !!recut || reasonWhy !== null}
+          title={task.confirmWhy ?? reasonWhy ?? undefined} onClick={() => void confirm()}>자세 확인 확정</button>
+      </>
+    )
+    const blocks = task.confirmHash ? null : poseBlocks(s)
+    text = recut ? '부위를 다시 자르기 전에 물어볼 것이 있습니다. 답하기 전에는 확정이 꺼져 있습니다.'
+      : blocks ? `확정을 막는 것: ${blocks}. ${blockingChecks(s.model).length ? '모형은 「모형 다시 맞추기」나 「AI로 다시」로 고칩니다.' : '관절과 부위는 「편집기에서 관절·부위 고치기」로 고칩니다.'}`
+      : stale ? `이전 판 그대로 쓰는 중입니다. 픽셀 손질 ${stale.used ?? '?'}판 기준이라 최신 아님으로 남습니다.`
+        : '모형, 관절, 부위를 한 그림에서 보고 확정합니다. 확정을 누르면 세 작업본이 함께 저장됩니다. 하나라도 저장하지 못하면 확정으로 치지 않습니다.'
+  }
+
+  const comparing = p.compare.mode !== null && !!before.src && !!after.src
+  // The hovered part, else the picked one, is lit on the picture with its joint.
+  const lit = hovered ?? picked
+  const mark = lit ? s.parts?.partGuide?.find(({ id }) => id === lit) ?? null : null
+  // With a part lit, only its hidden cells; painted ones take the part's colour.
+  const hidden = views.hidden && hiddenParts.length ? hiddenParts.filter(({ id }) => !lit || id === lit) : null
+  const colors = Object.fromEntries((s.parts?.partGuide ?? []).map(({ id, color }) => [id, color]))
+  const sub = stale ? `확정한 판은 픽셀 손질 ${stale.used ?? '?'}판 기준이라 최신이 아닙니다` : '모형, 관절, 부위를 한 그림에서 봅니다'
+
+  return (
+    <div className="task-body pose-body">
+      <main className="task-main">
+        {p.head}
+        {comparing || conflict
+          ? <div className="task-picture"><TaskPicture compare={p.compare} before={before.src} after={after.src} beforeName={before.name} afterName={after.name} diff={diff} /></div>
+          : <PoseLayers touch={touchPreview} guide={s.model?.model?.guide ?? null} parts={partsPicture} rig={rig} views={views}
+            label={`자세 미리보기 · ${touchName} · ${hidden ? hiddenLine(hidden) : sub}`} mark={mark} focus={lit} hidden={hidden} colors={colors} />}
+        <PoseViews views={views} why={viewWhy} offWhy="" onToggle={(v) => setViews((now) => ({ ...now, [v]: !now[v] }))} />
+        <TaskCompareBar compare={p.compare} missing={missing} />
+        <p className="hint task-compare-line">{poseCompareLine(p.compare.mode, before.src && after.src ? before.name : null, after.name, diff?.length ?? null, counts)}</p>
+        {p.checks}
+        {p.records}
+      </main>
+      <aside className="task-side">
+        {p.action(<>{buttons}{resultButton}</>, text)}
+        {errorLine}
+        {recut ? <PoseRecutCard ask={recut} busy={busy} onDecide={(kind) => void decide(kind)} /> : null}
+        <section className="card" aria-label="모형">
+          <h2>모형 <span className="hint">· 크기, 바닥, 체형, 방향</span></h2>
+          <div className="task-action-buttons">
+            <button type="button" className="btn" disabled={busy || why !== null} onClick={() => void direct()}>모형 다시 맞추기</button>
+            <button type="button" className="btn" disabled={busy || why !== null || aiOpen} onClick={() => setAiOpen(true)}>AI로 다시</button>
+          </div>
+          <p className="hint">모형을 바꾸면 관절부터 다시 준비합니다. 칠해 둔 가려진 칸이 걸리면 자르기 전에 멈추고 묻습니다.</p>
+        </section>
+        {aiOpen ? aiCard : null}
+        {s.parts && made(s.parts) ? (
+          <PoseParts root={root} assetId={assetId} method={p.method} graph={view.graph} stages={view.stages} parts={s.parts} joints={s.joints}
+            rig={rig} picked={picked} onPick={setPicked} onHover={setHovered} busy={busy} setBusy={setBusy} setMessage={setMessage}
+            reload={p.reload} onEditor={p.onEditor} onClassic={p.onClassic} />
+        ) : null}
+        <PoseSteps steps={poseSteps(at, ai)} />
+        {p.side}
+      </aside>
+    </div>
+  )
+}

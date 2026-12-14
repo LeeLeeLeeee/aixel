@@ -1,7 +1,8 @@
+import { resolveStageSource } from './taskInputs'
 import type { StageCheck } from '../../shared/stages'
 import type { PixelDocument } from '../methods/pixel/document'
 import { decodePng, type Rgba } from '../png'
-import { documentHash, type InputRef } from '../stage'
+import { documentHash, type InputRef, type PoseDraftInputs } from '../stage'
 import { DIRECTIONS_STAGE, partsStageDirection, type Direction } from '../../shared/rig'
 import { JOINTS, PARTS, TOUCH, type StageContext } from './character'
 import { drawnPicture, flipNotice } from './directionParts'
@@ -27,7 +28,7 @@ export interface StageCheckRule {
   /** A saved row this stage works out again from the documents; the saved copy is left out. */
   redo?: string
   /** Rows before 팔레트. `own`: the saved checks were judged on this very draft. */
-  before?: (ctx: StageContext, doc: PixelDocument, inputs: InputRef[], saved: SavedChecks, own: boolean) => Promise<StageCheck[]>
+  before?: (ctx: StageContext, doc: PixelDocument, inputs: InputRef[], saved: SavedChecks, own: boolean, pose?: PoseDraftInputs) => Promise<StageCheck[]>
   /** Rows after 떨어진 점. */
   after?: (ctx: StageContext, doc: PixelDocument, saved: SavedChecks) => Promise<StageCheck[]>
 }
@@ -49,7 +50,7 @@ export function stageCheckRule(stageId: string): StageCheckRule {
 
 const JOINTS_RULE: StageCheckRule = {
   redo: 'rigBody',
-  async before(ctx, doc, inputs, _saved, own) {
+  async before(ctx, doc, inputs, _saved, own, pose) {
     const checks = [rigBodyCheck(ctx, doc)]
     // Joints moved by hand have no 05 checks under their hash yet: say so, block, and open 다시 검사 (흠 17).
     if (!own && rigLayer(doc)) checks.push({
@@ -58,7 +59,7 @@ const JOINTS_RULE: StageCheckRule = {
     })
     const skeleton = rigLayer(doc)?.skeleton
     if (!skeleton) return checks
-    const { fit, picture } = await weaponInputs(ctx, inputs)
+    const { fit, picture } = await weaponInputs(ctx, inputs, pose)
     if (fit) {
       checks.push(modelJointsCheck(skeleton, fit))
       if (picture) checks.push(modelOverlapCheck(fit, picture, doc.frames[0].id, skeleton))
@@ -70,10 +71,12 @@ const JOINTS_RULE: StageCheckRule = {
 
 const PARTS_RULE: StageCheckRule = {
   redo: 'recompose',
-  async before(ctx, doc, inputs, saved) {
+  async before(ctx, doc, inputs, saved, _own, pose) {
     const joints = inputs.find(({ stageId }) => stageId === JOINTS)
     const touch = joints && (await readPinned(ctx.asset, joints)).inputs.find(({ stageId }) => stageId === TOUCH)
-    const picture = touch ? await body(ctx.asset, (await readPinned(ctx.asset, touch)).document) : null
+    const setup = pose ? (await resolveStageSource(ctx.asset, ctx.id, pose)).touch.document
+      : touch ? (await readPinned(ctx.asset, touch)).document : null
+    const picture = setup ? await body(ctx.asset, setup) : null
     const layer = rigLayer(doc)
     const frameId = doc.frames[0].id
     // 2판 2-2: the setup cut's shapes, decoded once for the 빈 몸통과 팔다리 check.

@@ -1,3 +1,10 @@
+import { confirmDesignTask, previewDesign } from '../core/stages/designPreview'
+import { actPixelTask, confirmPixelTask, requestTaskCleanupAdvice } from '../core/stages/taskCleanup'
+import { codexCleanupJudge } from './runner/runner'
+import { confirmPoseTask, poseStages, preparePose } from '../core/stages/poseTaskWork'
+import { readCharacterTasks, restoreVersionAsDraft } from '../core/stages/characterTasks'
+import { listStagesReadOnly, openStageReadOnly, unpickCandidate } from '../core/stages/state'
+import { CHARACTER_TASK_IPC, type CharacterTaskTarget, type CharacterTasksResult, type CharacterTasksView, type RestoreTaskRequest, type ConfirmTaskRequest, type DesignPreviewRequest, type CleanupAdviceRequest, type PixelTaskAction, type PosePrepareRequest } from '../shared/characterTasks'
 import { rebuildTileset, TILESET_REBUILD_STAGES } from '../core/stages/rebuildTileset'
 import { resizePropCanvas } from '../core/stages/propResize'
 import type { PropCanvasSide, PropCanvasSize } from '../shared/propCanvas'
@@ -19,7 +26,7 @@ import { readLibraryCheckDefaults, writeLibraryCheckDefaults } from '../core/che
 import { passRigLook } from '../core/stages/rigLook'
 import { setRigWeapon, type RigWeaponRequest } from '../core/stages/rigWeapon'
 import {
-  addDirections, addMannequin, addPartRig, assetCheckSettings, setAssetCheckSettings, checkPython, chooseUpstream, confirmStage, createCharacter, defaultsFor, listStages,
+  addDirections, addMannequin, addPartRig, assetCheckSettings, setAssetCheckSettings, checkPython, chooseUpstream, confirmStage, createCharacter, defaultsFor,
   openStage, pickCandidate, setAssetFinish, setFinish, setLayered, setOutline, skipClean, undoFinish, type PrepareStageOptions
 } from '../core/stages'
 import { modelProblem, type RunActResult, type RunStartRequest, type RunView } from '../shared/runs'
@@ -28,7 +35,7 @@ import { STAGE_SETUP_IPC, type AixelStageSetupApi, type StagePythonStatus, type 
 import { findTool, listAccounts, toolEnv, withAccount } from './runner/executable'
 import { resizeLayerPicture } from '../core/layerPictureSize'
 import { applyLayerPicture, drawLayerPictures } from '../core/ai/layerPictures'
-import { TOUCH, stageAsset } from '../core/stages/character'
+import { CLEAN, DESIGN, PIXEL, TOUCH, stageAsset } from '../core/stages/character'
 import { framePng } from '../core/kinds/run'
 import type { PixelDocument } from '../core/methods/pixel/document'
 import type { LayerPictureRequest, LayerPictureResize, LayerPictureResult, LayerPictureSelection } from '../shared/layered/pictureRequests'
@@ -130,7 +137,7 @@ function observeAsset(sender: WebContents, target: AssetTarget, tileset = false)
       const current = ++revision
       clearTimeout(timer)
       timer = setTimeout(() => {
-        void listStages(target).then(({ stages }) => {
+        void listStagesReadOnly(target).then(({ stages }) => {
           if (current !== revision) return
           for (const receiver of senders) {
             if (receiver.isDestroyed()) continue
@@ -151,9 +158,9 @@ function observeAsset(sender: WebContents, target: AssetTarget, tileset = false)
     const watcher = watch(key, { recursive: true, persistent: false }, (_event, file) => {
       const path = file?.replaceAll('\\', '/')
       if (!path) return
-      const stageChanged = /^stages\/[^/]+\/(draft\.json|next-input\.json|candidates\.json|versions\/v\d+\.json|exported\/v\d+\.json)$/.test(path)
+      const stageChanged = /^stages\/[^/]+\/(draft\.json|next-input\.json|candidates\.json|\.pixel-cleanup\.json|versions\/v\d+\.json|exported\/v\d+\.json)$/.test(path)
       // meta.json too: a push read before a setting was saved (보낼 때 외곽선 after a send) must not be the last one.
-      if (stageChanged || path === 'meta.json') schedule()
+      if (stageChanged || path === 'meta.json' || path === '.design-handoff.json') schedule()
       if (stageChanged || path === 'meta.json' || /^stages\/[^/]+\/((?:motion|look|look-accepted)\.json|(checks|rig-checks|reviews|pose-reviews)\/[^/]+\.json)$/.test(path)) todos()
     })
     watcher.on('error', (error) => {
@@ -187,12 +194,12 @@ export function notifyStageChanged(target: AssetTarget): void {
 
 const messageOf = (error: unknown): string => error instanceof Error ? error.message : String(error)
 
-async function act(target: StageTarget, operation: () => Promise<StageView>, message: () => string | null = () => null): Promise<StageResult> {
+async function act(target: StageTarget, operation: () => Promise<StageView>, message: () => string | null = () => null, readBack = openStage): Promise<StageResult> {
   try {
     const stage = await operation()
     return { ok: true, stage: withRun(target.root, stage), message: message() }
   } catch (error) {
-    const stage = await openStage(target).then((view) => withRun(target.root, view), () => null)
+    const stage = await readBack(target).then((view) => withRun(target.root, view), () => null)
     return { ok: false, error: messageOf(error), stage }
   }
 }
@@ -245,7 +252,102 @@ function skipCleanStage(target: StageTarget): Promise<StageResult> {
   }, () => '정리 없이 픽셀 판을 그대로 정리 판으로 확정했습니다. 손질 단계에서 칸을 직접 고칩니다.')
 }
 
+async function taskResult(target: AssetTarget, operation: () => Promise<CharacterTasksView>): Promise<CharacterTasksResult> {
+  try {
+    const view = await operation()
+    const stages = view.stages.map((stage) => withRun(target.root, stage))
+    return { ok: true, view: { ...view, stages, tasks: view.tasks.map((task) => {
+      const active = stages.find(({ def, activeRunId }) => task.stageIds.includes(def.id) && activeRunId)
+      return active ? { ...task, confirmWhy: active.confirmWhy, confirmHash: null } : task
+    }) } }
+  } catch (error) {
+    return { ok: false, error: messageOf(error) }
+  }
+}
+
 export function registerStageIpc(): void {
+  ipcMain.handle(STAGE_IPC.read, (event, target: StageTarget) => act(target, async () => {
+    const stage = await openStageReadOnly(target)
+    observeAsset(event.sender, target)
+    return stage
+  }, undefined, openStageReadOnly))
+  ipcMain.handle(CHARACTER_TASK_IPC.read, (event, target: AssetTarget) => taskResult(target, async () => {
+    const view = await readCharacterTasks(target)
+    if (view.stages.length) observeAsset(event.sender, target)
+    return view
+  }))
+  ipcMain.handle(CHARACTER_TASK_IPC.unpickCandidate, (_event, target: StageTarget, candidateId: string) =>
+    act(target, () => unpickCandidate(target, candidateId), undefined, openStageReadOnly)
+  )
+  ipcMain.handle(CHARACTER_TASK_IPC.restoreVersionAsDraft, (_event, target: CharacterTaskTarget, request: RestoreTaskRequest) =>
+    taskResult(target, () => restoreVersionAsDraft(target, request))
+  )
+  ipcMain.handle(CHARACTER_TASK_IPC.designPreview, async (_event, target: StageTarget, request: DesignPreviewRequest) => {
+    try {
+      return { ok: true, view: await previewDesign(target, request, await getStageRunOptions()) }
+    } catch (error) {
+      return { ok: false, error: messageOf(error) }
+    }
+  })
+  const pixelStages = [PIXEL, CLEAN, TOUCH]
+  const pixelIdle = (target: CharacterTaskTarget) => {
+    if (pixelStages.some((stageId) => runs?.active({ ...target, stageId }))) {
+      throw new Error('실행 결과를 먼저 처리해 주세요.')
+    }
+  }
+  const advising = new Set<string>()
+  ipcMain.handle(CHARACTER_TASK_IPC.pixelAction, (_event, target: CharacterTaskTarget, action: PixelTaskAction) =>
+    taskResult(target, async () => {
+      await actPixelTask(target, action, await getStageRunOptions(), () => pixelIdle(target))
+      return readCharacterTasks(target)
+    })
+  )
+  ipcMain.handle(CHARACTER_TASK_IPC.requestCleanupAdvice, (_event, target: CharacterTaskTarget, request: CleanupAdviceRequest) =>
+    taskResult(target, async () => {
+      const { dir } = await stageAsset(target)
+      pixelIdle(target)
+      if (advising.has(dir)) throw new Error('이 픽셀 원본의 정리 추천을 받고 있습니다.')
+      advising.add(dir)
+      try {
+        await requestTaskCleanupAdvice(target, request, (cwd) => codexCleanupJudge(request.choice, cwd))
+      } finally {
+        advising.delete(dir)
+      }
+      return readCharacterTasks(target)
+    })
+  )
+  const poseIdle = (target: CharacterTaskTarget) => {
+    if (poseStages.some((stageId) => runs?.active({ ...target, stageId }))) throw new Error('실행 결과를 먼저 처리해 주세요.')
+  }
+  ipcMain.handle(CHARACTER_TASK_IPC.preparePose, async (_event, target: CharacterTaskTarget, request: PosePrepareRequest) => {
+    let message: string | undefined
+    const result = await taskResult(target, async () => {
+      message = await preparePose(target, request, await getStageRunOptions(), () => poseIdle(target))
+      return readCharacterTasks(target)
+    })
+    return result.ok ? { ...result, message } : result
+  })
+  ipcMain.handle(CHARACTER_TASK_IPC.confirmTask, async (_event, target: CharacterTaskTarget, request: ConfirmTaskRequest) => {
+    let message: string | undefined
+    const result = await taskResult(target, async () => {
+      if (target.taskId === 'pixel') {
+        message = (await confirmPixelTask(target, request, () => pixelIdle(target))).message ?? undefined
+        return readCharacterTasks(target)
+      }
+      if (target.taskId === 'pose') {
+        message = (await confirmPoseTask(target, request, () => poseIdle(target))).message ?? undefined
+        return readCharacterTasks(target)
+      }
+      if (target.taskId !== 'design') throw new Error('이 일은 기존 단계에서 확정해 주세요.')
+      message = await confirmDesignTask(target, request, await getStageRunOptions(), () => {
+        if ([DESIGN, PIXEL].some((stageId) => runs?.active({ ...target, stageId }))) {
+          throw new Error('실행 결과를 처리한 뒤 확정해 주세요.')
+        }
+      })
+      return readCharacterTasks(target)
+    })
+    return result.ok && message ? { ...result, message } : result
+  })
   ipcMain.handle(STAGE_IPC.requestLayerPictures, async (_event, target: StageTarget, hash: string, request: LayerPictureRequest): Promise<LayerPictureResult> => {
     try {
       const { asset, document, layered } = await layerPictureDraft(target, hash)
@@ -382,7 +484,7 @@ export function registerStageIpc(): void {
   })
   ipcMain.handle(STAGE_IPC.list, async (event, target: AssetTarget) => {
     try {
-      const { graph, stages } = await listStages(target)
+      const { graph, stages } = await listStagesReadOnly(target)
       if (stages.length) observeAsset(event.sender, target, stages.some(({ tilesetUpdates }) => tilesetUpdates !== undefined))
       return { ok: true, graph, stages: stages.map((stage) => withRun(target.root, stage)) }
     } catch (error) {
@@ -405,7 +507,7 @@ export function registerStageIpc(): void {
   ipcMain.handle(STAGE_IPC.removeTileVariant, (_event, target: StageTarget, side: 'upper' | 'lower', cut: string, hash: string) =>
     act(target, () => changeTileVariant(target, side, hash, cut))
   )
-  ipcMain.handle(STAGE_IPC.probePixelGrid, async (_event, target: StageTarget, version: number, onlyFromScene?: boolean) => {
+  ipcMain.handle(STAGE_IPC.probePixelGrid, async (_event, target: StageTarget, version: number | { candidateId: string }, onlyFromScene?: boolean) => {
     try {
       const grid = await probePixelGrid(target, version, await getStageRunOptions(), onlyFromScene === true)
       return grid ? { ok: true, ...grid } : { ok: true, skipped: true }

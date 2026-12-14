@@ -1,0 +1,145 @@
+import { openAsset, type AssetHandle } from '../asset'
+import { hashJson } from '../hash'
+import { StageStore, type InputRef } from '../stage'
+import type { PixelDocument } from '../methods/pixel/document'
+import { hiddenPartGuides } from '../methods/pixel/rigOverlay'
+import { MANNEQUIN_STAGE } from '../../shared/mannequin'
+import type { CharacterTaskId, CharacterTaskTarget, CharacterTasksView, RestoreTaskRequest } from '../../shared/characterTasks'
+import type { StageGraph, StageTarget } from '../../shared/stages'
+import { CLEAN, DESIGN, JOINTS, PARTS, PIXEL, TOUCH, stageAsset, stageContextOf } from './character'
+import { stageGraph } from './kinds'
+import { preview } from './pictures'
+import { hasPoseTask, inspectPose, restorePoseVersion } from './poseTaskWork'
+import { readPixelTask } from './taskCleanup'
+import { designHandoff } from './designPreview'
+import { graphLock, listStagesFromAsset, readDraft, store, versionRef } from './state'
+
+const taskStages = {
+  design: [DESIGN],
+  pixel: [PIXEL, CLEAN, TOUCH],
+  pose: [MANNEQUIN_STAGE, JOINTS, PARTS]
+} satisfies Record<CharacterTaskId, string[]>
+
+async function characterTaskIds(asset: AssetHandle, graph: StageGraph): Promise<CharacterTaskId[]> {
+  if (graph.kind !== 'character' || graph.method !== 'pixel') return []
+  const { mannequin, partRig } = asset.meta
+  if (!mannequin && !partRig) return ['design', 'pixel']
+  return await hasPoseTask(asset) ? ['design', 'pixel', 'pose'] : []
+}
+
+async function traceInputs(asset: AssetHandle, graph: StageGraph, refs: InputRef[]) {
+  const visited = new Set<string>()
+  const inputs: InputRef[] = []
+  const problems: string[] = []
+  let stale = false
+  async function visit(ref: InputRef): Promise<void> {
+    const key = hashJson(ref)
+    if (visited.has(key)) return
+    visited.add(key)
+    inputs.push(ref)
+    try {
+      const owner = ref.assetId === asset.meta.assetId ? asset : await openAsset(asset.lib, ref.assetId)
+      if (!/^[a-z0-9][a-z0-9_-]*$/.test(ref.stageId) || !Number.isSafeInteger(ref.version) || ref.version < 1) {
+        throw new Error('기록한 단계나 판 번호가 올바르지 않습니다.')
+      }
+      const stage = new StageStore(owner, ref.stageId)
+      const used = await stage.readVersion(ref.version)
+      if (used.version !== ref.version || ref.hash !== used.documentHash) throw new Error('해시나 판 번호가 바뀌었습니다.')
+      const latest = await stage.latestVersion()
+      stale ||= latest?.version !== ref.version || latest.documentHash !== ref.hash
+      for (const input of used.inputs) await visit(input)
+    } catch {
+      const name = graph.stages.find(({ id }) => id === ref.stageId)?.label ?? ref.stageId
+      problems.push(`${name} ${ref.version}판을 읽지 못했거나 그림 해시가 달라졌습니다.`)
+    }
+  }
+  for (const ref of refs) await visit(ref)
+  const order = new Map(graph.stages.map(({ id }, index) => [id, index]))
+  inputs.sort((a, b) => (order.get(a.stageId) ?? -1) - (order.get(b.stageId) ?? -1))
+  return { inputs, problems, stale }
+}
+
+export async function readCharacterTasks(target: Omit<StageTarget, 'stageId'>): Promise<CharacterTasksView> {
+  const first = await stageAsset(target)
+  return graphLock(first, async () => readCharacterTasksInLock(target, await stageAsset(target)))
+}
+
+async function readCharacterTasksInLock(target: Omit<StageTarget, 'stageId'>, asset: AssetHandle): Promise<CharacterTasksView> {
+  const graph = await stageGraph(asset)
+  const ids = await characterTaskIds(asset, graph)
+  if (!ids.length) return { graph, stages: [], tasks: [], pixel: null, pixelUpstream: null, pose: null }
+  const { stages } = await listStagesFromAsset(target, asset, graph, true)
+  const touch = stages.find(({ def }) => def.id === TOUCH)
+  const pixelCtx = touch && stageContextOf(asset, touch.def)
+  const pixel = ids.includes('pixel') && pixelCtx && !touch?.heldWhy ? await readPixelTask(pixelCtx) : null
+  const pose = ids.includes('pose') ? await inspectPose(asset, stages) : null
+  const tasks = await Promise.all(ids.map(async (id) => {
+    const stageIds = taskStages[id]
+    const representativeStageId = stageIds[stageIds.length - 1]
+    const stage = stages.find(({ def }) => def.id === representativeStageId)!
+    const records = await Promise.all(stage.versions.map(async (representative) => ({
+      representative, ...await traceInputs(asset, graph, representative.inputs)
+    })))
+    if (id === 'pose' && pose) {
+      const { lockedWhy, confirmWhy, confirmHash, draftHash, hasDraft } = pose
+      return { id, stageIds, representativeStageId, versions: records, draftHash, lockedWhy, confirmWhy, confirmHash, hasDraft }
+    }
+    const stageStore = new StageStore<PixelDocument>(asset, representativeStageId)
+    const draft = await stageStore.hasDraft() ? await stageStore.readDraft() : null
+    const draftHash = draft ? hashJson(draft) : null
+    const resumeDesign = id === 'design' && !stage.heldWhy && draftHash !== null &&
+      (await designHandoff(asset.dir))?.draftHash === draftHash && stage.state === 'confirmed'
+    if (id === 'pixel') {
+      const lockedWhy = stage.heldWhy ?? (!pixel?.available ? '디자인을 확정하고 픽셀 원본을 준비해 주세요.' : null)
+      const confirmWhy = lockedWhy ?? pixel?.confirmWhy ?? (!pixel?.pixel ? '픽셀 원본의 정리 후보를 먼저 준비해 주세요.' : null)
+      return {
+        id, stageIds, representativeStageId, versions: records, draftHash,
+        hasDraft: pixel?.pixel ? confirmWhy !== '이미 확정한 판입니다.' : stages.some(({ def, draft, state }) => stageIds.some((stageId) => stageId === def.id) && draft && state !== 'confirmed'),
+        lockedWhy, confirmWhy, confirmHash: confirmWhy ? null : pixel?.confirmHash ?? null
+      }
+    }
+    return {
+      id, stageIds, representativeStageId, versions: records,
+      hasDraft: resumeDesign || stages.some(({ def, draft, state }) => stageIds.some((stageId) => stageId === def.id) && draft && state !== 'confirmed'),
+      lockedWhy: stage.heldWhy ?? null, confirmWhy: resumeDesign ? null : stage.confirmWhy,
+      draftHash,
+      confirmHash: resumeDesign || !stage.confirmWhy ? draftHash : null
+    }
+  }))
+  const [partsPreview, hiddenParts] = pose?.partsDocument
+    ? await Promise.all([preview(asset, pose.partsDocument), hiddenPartGuides(pose.partsDocument, { blobs: asset.blobs })])
+    : [null, []]
+  return {
+    graph, stages, tasks, pixel: pixel?.pixel ?? null, pixelUpstream: pixel?.upstream ?? null,
+    pose: pose ? { ...pose.view, partsPreview, hiddenParts } : null
+  }
+}
+
+export async function restoreVersionAsDraft(target: CharacterTaskTarget, request: RestoreTaskRequest): Promise<CharacterTasksView> {
+  const asset = await stageAsset(target)
+  await graphLock(asset, async () => {
+    const current = await stageAsset(target)
+    const graph = await stageGraph(current)
+    if (!(await characterTaskIds(current, graph)).includes(target.taskId)) throw new Error('이 캐릭터에는 해당 일이 없습니다.')
+    const stageIds = taskStages[target.taskId]
+    const def = graph.stages.find(({ id }) => id === stageIds[stageIds.length - 1])
+    const ctx = def && stageContextOf(current, def)
+    if (!ctx) throw new Error('이 캐릭터에는 해당 단계가 없습니다.')
+    const version = await store(ctx).readVersion(request.version)
+    if (version.version !== request.version) throw new Error('기록한 판 번호가 다릅니다.')
+    const { problems } = await traceInputs(current, graph, version.inputs)
+    if (problems.length) throw new Error(problems.join(' '))
+    if (target.taskId === 'pose') return restorePoseVersion(current, version, request)
+    const draft = await readDraft(ctx)
+    if (draft?.origin?.pending || (draft ? hashJson(draft) : null) !== request.draftHash) {
+      throw new Error('보관할 작업본이 바뀌었습니다. 현재 작업본을 확인해 주세요.')
+    }
+    await store(ctx).replaceDraft(version.document, 'human', {
+      inputs: version.inputs,
+      startedFrom: versionRef(current, version),
+      ...(version.candidateId && { candidateId: version.candidateId }),
+      ...(version.runId && { runId: version.runId })
+    }, draft)
+  })
+  return readCharacterTasks(target)
+}

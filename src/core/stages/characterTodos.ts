@@ -16,7 +16,8 @@ import { stageGraph } from './kinds'
 import { pendingHandConflicts } from './modelMotion'
 import { currentRejection, findMotions, modelMotionNotes, readMotionReview, readPoseRejections, readRigMotionChecks, sameSource } from './motions'
 import { shortShapeStatus } from './shortShapes'
-import { stageChecks } from './state'
+import { graphLock, stageChecks } from './state'
+import { pixelTaskBase } from './taskCleanup'
 
 /**
  * The checks the stage screen shows for the stage's draft (stageChecks, the same function), as rows. A stage whose
@@ -32,7 +33,8 @@ async function stageTodos(asset: AssetHandle, def: StageDef): Promise<CharacterT
   const confirmed = latest?.documentHash === documentHash(draft.document)
   // M50: a 모형 confirmed by the old 자동 맞춤 (차렷, the far leg hidden) still shows when it fails the leg checks.
   if (confirmed && def.id !== MANNEQUIN_STAGE) return []
-  const all = (await stageChecks(ctx, draft.document, draft.origin?.inputs ?? latest?.inputs ?? [])).checks
+  const base = await pixelTaskBase(ctx, draft).catch(() => null)
+  const all = (await stageChecks(ctx, draft.document, draft.origin?.inputs ?? latest?.inputs ?? [], base ?? undefined)).checks
   // M50 리뷰 2: a 모형 confirmed past its leg checks with a reason (`confirmNote`) has nothing left to fix.
   const noted = confirmed ? latest?.confirmNote?.checks ?? [] : []
   const checks = confirmed ? all.filter(({ id }) => (MANNEQUIN_REASON_CHECKS as readonly string[]).includes(id) && !noted.includes(id)) : all
@@ -237,7 +239,12 @@ async function lastChange(stage: StageStore<PixelDocument>): Promise<string | nu
 
 export async function listCharacterTodos(target: Omit<StageTarget, 'stageId'>): Promise<CharacterTodosView> {
   const asset = await stageAsset(target)
-  if (asset.meta.kind !== 'character' || await readHold(asset.dir)) return { rows: [], stageLabels: {}, changedAt: {}, poseReviewRuns: [] }
+  if (asset.meta.kind !== 'character') return { rows: [], stageLabels: {}, changedAt: {}, poseReviewRuns: [] }
+  return graphLock(asset, async () => characterTodos(await stageAsset(target)))
+}
+
+async function characterTodos(asset: AssetHandle): Promise<CharacterTodosView> {
+  if (await readHold(asset.dir)) return { rows: [], stageLabels: {}, changedAt: {}, poseReviewRuns: [] }
   const [graph, motions] = await Promise.all([stageGraph(asset), findMotions(asset)])
   const stageIds = [...graph.stages.map(({ id }) => id), ...motions.map(({ stage }) => stage.stageId)]
   const [stages, motionItems, changes] = await Promise.all([

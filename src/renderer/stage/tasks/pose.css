@@ -1,0 +1,125 @@
+/* W74 C2 자세 확인 (시안 PoseFirst, Pose, PoseStale). Layers keep one place and size; views only hide them. */
+.pose-picture {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #0a0a0a;
+}
+.pose-stack {
+  position: relative;
+  flex: none;
+}
+.pose-stack > .pose-layer,
+.pose-picture > .pose-layer {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  image-rendering: pixelated;
+}
+.pose-picture > .pose-layer {
+  inset: 20px;
+  width: calc(100% - 40px);
+  height: calc(100% - 40px);
+}
+/* Hidden layers stay in the stack so the picture never moves when a view is turned on or off. */
+.pose-stack > .pose-layer[hidden] {
+  display: block;
+  visibility: hidden;
+}
+.pose-parts {
+  opacity: 0.4;
+}
+.pose-label {
+  position: absolute;
+  left: 12px;
+  top: 10px;
+  font-size: 12px;
+  color: #a3a3a3;
+}
+.pose-empty {
+  margin: 0;
+}
+.pose-views {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+}
+.pose-views .seg button {
+  min-width: 84px;
+}
+/* 리뷰 12: the view and comparison buttons are 36px tall here (tasks.css makes every task screen's 30px). */
+.task-body.pose-body .seg {
+  height: auto;
+}
+.task-body.pose-body .seg button {
+  height: 36px;
+}
+.pose-steps ol {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.pose-step {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  border-top: 1px solid #262626;
+  padding: 6px 0;
+}
+.pose-step > div {
+  flex: 1;
+  min-width: 0;
+}
+.pose-step-name {
+  font-weight: 600;
+}
+.pose-wide {
+  width: 100%;
+}
+.pose-reason {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 100%;
+}
+/* W74 C3: the hovered or picked part lit over the picture, and its joint. */
+.pose-part-mark {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.pose-part-mark rect {
+  fill: #f2c94c;
+  fill-opacity: 0.45;
+}
+.pose-hidden-cells {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.pose-hidden-cells rect {
+  fill-opacity: 0.85;
+}
+/* A painted cell takes its part's colour from the fill attribute, which a CSS fill would override. */
+.pose-hidden-cells rect:not([fill]) {
+  fill: #f2c94c;
+}
+.pose-hidden-cells rect.pose-hidden-empty {
+  fill: #9a96a6;
+  fill-opacity: 0.6;
+}
+.joint-overlay .joint-focus {
+  fill: #fb794d;
+  stroke: #14121a;
+  stroke-width: 2;
+}
+.pose-send {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}

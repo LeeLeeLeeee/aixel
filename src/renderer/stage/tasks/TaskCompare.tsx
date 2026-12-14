@@ -1,0 +1,188 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { cleanCellSpans } from '../../../shared/runs'
+import { wordJosa } from '../../../shared/korean'
+import { OpacityControl } from '../../common/OpacityControl'
+import { useDiffCells } from '../../common/images'
+import { usePopClose } from '../usePopClose'
+import { PicturePair, Single, type Backdrop, type CompareMode, type Mark } from '../Picture'
+import type { RunView } from '../../../shared/runs'
+import type { TodoFocus } from '../../../shared/characterTodos'
+import type { CellPoint, StageGraph, StageTarget, StageView } from '../../../shared/stages'
+import { ChecksCard, ZoomCard } from '../Cards'
+import { CheckSettingsMenu, useCheckSettings } from '../CheckSettings'
+import { stageTraits } from '../stageModel'
+import { useSendOnce } from '../useSendOnce'
+import { useStageChecks } from '../useStageChecks'
+
+/**
+ * 비교 on the task screens (계획 3.1 「공통 비교와 검사」). Pressing the mode that is on turns the comparison off, and
+ * 「다른 칸 보기」 with it; the row keeps its order (배경, 비교, 다른 칸 보기, 더 보기, 투명도) and its places.
+ */
+export interface TaskCompare {
+  mode: CompareMode | null
+  pick: (mode: CompareMode) => void
+  diff: boolean
+  toggleDiff: () => void
+  opacity: number
+  setOpacity: (value: number) => void
+  backdrop: Backdrop
+  setBackdrop: (backdrop: Backdrop) => void
+}
+
+export function useTaskCompare(start: CompareMode | null = 'wipe'): TaskCompare {
+  const [mode, setMode] = useState<CompareMode | null>(start)
+  const [diff, setDiff] = useState(true)
+  const [opacity, setOpacity] = useState(60)
+  const [backdrop, setBackdrop] = useState<Backdrop>('dark')
+  return {
+    mode, pick: (next) => setMode((now) => nextCompareMode(now, next)),
+    diff: diff && mode !== null, toggleDiff: () => setDiff((on) => !on),
+    opacity, setOpacity, backdrop, setBackdrop
+  }
+}
+
+/** Pressing the mode that is on turns the comparison off; another mode replaces it. */
+export function nextCompareMode(now: CompareMode | null, pressed: CompareMode): CompareMode | null {
+  return now === pressed ? null : pressed
+}
+
+/** Where each picture sits in the comparison, said on its tag and in the line under the row. */
+export function compareSides(mode: CompareMode | null): [string, string] {
+  if (mode === 'overlay') return ['아래', '위']
+  return ['왼쪽', '오른쪽']
+}
+
+/** The line under the row: what is compared with what, and how many cells differ (null while counting). */
+export function compareLine(mode: CompareMode | null, before: string, after: string, diffCount: number | null): string {
+  if (mode === null) return `비교가 꺼져 있습니다. ${after}만 보입니다. 「다른 칸 보기」도 함께 꺼집니다.`
+  const pair = `비교: ${before} ↔ ${after}${diffCount === null ? '' : ` · 다른 칸 ${diffCount.toLocaleString()}개`} · `
+  if (mode === 'wipe') return `${pair}가운데 선을 끌어 봅니다. 켠 방식을 다시 누르면 비교가 꺼집니다.`
+  if (mode === 'overlay') return `${pair}${after}${wordJosa(after, '을', '를')} 위에 겹쳤습니다. 줄 끝의 투명도 막대로 조절합니다.`
+  return `${pair}${mode === '1x' ? '1배로 ' : ''}나란히 봅니다. 켠 방식을 다시 누르면 비교가 꺼집니다.`
+}
+
+function onOff(on: boolean): string {
+  return on ? '켬' : '끔'
+}
+
+/**
+ * The row under the picture. Without a picture to compare (`missing` says why), its words stand where the compare
+ * buttons go; 배경 stays first either way.
+ */
+export function TaskCompareBar({ compare, missing, pixel = true }: {
+  compare: TaskCompare
+  /** Why there is nothing to compare yet, or null when there is a pair. */
+  missing: string | null
+  /** 1배 나란히 is for pixel pictures. */
+  pixel?: boolean
+}): React.JSX.Element {
+  const { mode, pick, diff, toggleDiff, opacity, setOpacity, backdrop, setBackdrop } = compare
+  const [open, setOpen] = useState(false)
+  const menu = useRef<HTMLDetailsElement>(null)
+  const close = useCallback(() => setOpen(false), [])
+  usePopClose(open, menu, close)
+  const side = mode === 'split' ? '나란히' : mode === '1x' ? '1배 나란히' : null
+  return (
+    <div className="task-compare" role="group" aria-label="비교">
+      <span className="hint task-compare-now">배경 · <span className="strong">{backdrop === 'light' ? '밝은' : '어두운'}</span></span>
+      <div className="seg" role="group" aria-label="배경">
+        <button type="button" aria-pressed={backdrop === 'dark'} onClick={() => setBackdrop('dark')}>어두운</button>
+        <button type="button" aria-pressed={backdrop === 'light'} onClick={() => setBackdrop('light')}>밝은</button>
+      </div>
+      {missing ? <span className="hint">{missing}</span> : (
+        <>
+          <span className="hint">비교</span>
+          <div className="seg" role="group" aria-label="비교 방식">
+            <button type="button" aria-pressed={mode === 'wipe'} onClick={() => pick('wipe')}>밀어 보기 · {onOff(mode === 'wipe')}</button>
+            <button type="button" aria-pressed={mode === 'overlay'} onClick={() => pick('overlay')}>겹쳐 보기 · {onOff(mode === 'overlay')}</button>
+          </div>
+          <div className="seg">
+            <button type="button" aria-pressed={diff} disabled={mode === null} onClick={toggleDiff}>다른 칸 보기 · {onOff(diff)}</button>
+          </div>
+          <details className="compare-more" ref={menu} open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
+            <summary className="btn btn-sm">더 보기{side ? ` · ${side} 켬` : ''}</summary>
+            <div className="stage-list-pop" role="group" aria-label="나란히 보기 방식">
+              <button type="button" aria-pressed={mode === 'split'} onClick={() => pick('split')}>나란히 · {onOff(mode === 'split')}</button>
+              {pixel ? <button type="button" aria-pressed={mode === '1x'} onClick={() => pick('1x')}>1배 나란히 · {onOff(mode === '1x')}</button> : null}
+            </div>
+          </details>
+        </>
+      )}
+      <OpacityControl visible={!missing && mode === 'overlay'} value={opacity} onChange={setOpacity} />
+    </div>
+  )
+}
+
+/** The cells that differ between the two pictures (null while counting, or when their sizes differ). */
+export const useTaskDiff = useDiffCells
+
+/**
+ * The picture of a task with its comparison: `after` is what the task will confirm, `before` what it is compared with.
+ * Off (or nothing to compare), only `after` shows. `diff` (useTaskDiff) is marked while 「다른 칸 보기」 is on.
+ */
+export function TaskPicture({ compare, before, after, beforeName, afterName, diff, marks = [] }: {
+  compare: TaskCompare
+  before: string | null
+  after: string | null
+  beforeName: string
+  afterName: string
+  diff: CellPoint[] | null
+  marks?: Mark[]
+}): React.JSX.Element {
+  const { mode, opacity, backdrop } = compare
+  const spans = useMemo(() => (diff && compare.diff ? cleanCellSpans(diff) : []), [diff, compare.diff])
+  if (mode === null || !before) return <Single src={after} label={afterName} marks={marks} backdrop={backdrop} paint={null} />
+  const [left, right] = compareSides(mode)
+  const changes: Mark | undefined = spans.length ? { key: 'changed-cells', cell: { x: 0, y: 0 }, label: null, strong: true, spans, outline: true } : undefined
+  return <PicturePair mode={mode} opacity={opacity} before={before} after={after} beforeLabel={`${left} · ${beforeName}`} afterLabel={`${right} · ${afterName}`}
+    marks={marks} changes={changes} marksAboveCompare={!!changes} backdrop={backdrop} />
+}
+
+/**
+ * 검사 under a task's picture: the stage's check rows (막음, 알림, 꺼 둔 검사, 다시 검사), 검사 설정, and 「고른 곳 확대」 in a
+ * fixed place. A check measured on the whole picture clears the box and says so. The marks go on the task's picture.
+ */
+export function useTaskChecks({ root, stage, graph, runs, setMessage, onSettingsSaved, todoFocus }: {
+  root: string
+  stage: StageView
+  graph: StageGraph
+  runs: RunView[]
+  setMessage: (text: string | null) => void
+  onSettingsSaved: () => void
+  /** A 할 일 row opened for this stage: its check is picked, and 「다시 검사」 runs once the check can run. */
+  todoFocus?: TodoFocus
+}): { marks: Mark[]; node: React.JSX.Element; recheckReady: boolean; runCheck: () => void } {
+  const target: StageTarget = { root, assetId: stage.assetId, stageId: stage.def.id }
+  const [busy, setBusy] = useState(false)
+  const once = useSendOnce(setBusy)
+  const [settingsOpen, setSettingsOpen] = useState(false)
+  const [revision, setRevision] = useState(0)
+  const settings = useCheckSettings(target, revision)
+  const checks = useStageChecks({
+    stage, traits: stageTraits(graph, stage.def), firstRun: false, sameAsLatest: !!stage.draft?.matchesLatest, runs, target, busy, once, setMessage,
+    overlaps: [], cleanup: []
+  })
+  const recheckWanted = useRef(false)
+  useEffect(() => {
+    if (todoFocus?.kind !== 'check') return
+    if (todoFocus.recheck) recheckWanted.current = true
+    if (todoFocus.checkKey) checks.select(todoFocus.checkKey)
+  }, [todoFocus])
+  const recheckReady = checks.recheck?.why === null
+  useEffect(() => {
+    if (!recheckWanted.current || !recheckReady) return
+    recheckWanted.current = false
+    void checks.runCheck()
+  }, [recheckReady, todoFocus])
+  const node = (
+    <div className="task-checks">
+      <ChecksCard stage={stage} selected={checks.selected} recheck={checks.recheck} inTodo={false} onSettings={() => setSettingsOpen(true)}
+        onSelect={(key) => checks.select(checks.selected === key ? null : key)} />
+      <ZoomCard src={checks.preview ?? stage.draft?.preview ?? stage.versions.at(-1)?.preview ?? null} title={checks.zoom.title} text={checks.zoom.text}
+        cell={checks.zoom.cell} emptyWithoutCell />
+      <CheckSettingsMenu target={target} settings={settings} open={settingsOpen} onOpen={setSettingsOpen} outline={graph.outline !== undefined}
+        onSaved={() => { setRevision((n) => n + 1); onSettingsSaved() }} setMessage={setMessage} />
+    </div>
+  )
+  return { marks: checks.marks, node, recheckReady, runCheck: () => void checks.runCheck() }
+}

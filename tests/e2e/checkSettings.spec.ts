@@ -13,6 +13,7 @@ import { addFrame } from '../../src/core/methods/pixel/frameChanges'
 import { blankImage, encodePng, setPixel } from '../../src/core/png'
 import { documentHash, StageStore } from '../../src/core/stage'
 import { openNewAsset } from './newAsset'
+import { toStageScreen } from './stageScreen'
 
 const DARK = '#14121a'
 const LIGHT = '#f0c09a'
@@ -71,7 +72,7 @@ test('M19b: 검사 켜고 끄기 화면', async () => {
       await page.evaluate(() => localStorage.setItem('aixel.editor.popKeysIntro', '1'))
       const button = (name: string | RegExp) => page.getByRole('button', { name, exact: typeof name === 'string' })
       await button('검사 시험').click()
-      await expect(page.locator('.stage-title h1')).toBeVisible()
+      await toStageScreen(page)
       const checksCard = page.locator('.card', { has: page.getByRole('heading', { name: /^검사/ }) }).first()
       const unfold = checksCard.getByRole('button', { name: '펼치기' })
       if (await unfold.isVisible()) await unfold.click()
@@ -198,6 +199,7 @@ test('M19b: 검사 켜고 끄기 화면', async () => {
       await shot(page, 'new-asset-defaults')
       await page.getByRole('button', { name: '그만두기', exact: true }).click()
       await button('두번째').click()
+      await toStageScreen(page)
       await expect(page.locator('.asset-checks > summary')).toHaveText('검사: 캐릭터 키 외 9개 꺼 둠')
     } finally {
       await app.close()

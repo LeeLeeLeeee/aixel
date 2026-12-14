@@ -1,0 +1,167 @@
+/** Character work covers existing stage drafts and confirmed version files. */
+import type { ConfirmNote } from './assetInputs'
+import type { BodyPlanRef } from './bodyPlan'
+import type { CleanupOverrides, CleanupReview, OverlapCell, OverlapPick, PixelLogicalSize, RunChoice } from './runs'
+import type { CheckReport, InputVersionRef, StageGraph, StageId, StageTarget, StageVersionRow, StageView } from './stages'
+
+export type CharacterTaskId = 'design' | 'pixel' | 'pose'
+export type CharacterTaskTarget = Omit<StageTarget, 'stageId'> & { taskId: CharacterTaskId }
+
+export interface CharacterTaskVersion {
+  representative: StageVersionRow
+  /** The versions actually used by the representative, in graph order. */
+  inputs: InputVersionRef[]
+  problems: string[]
+  stale: boolean
+}
+
+export interface CharacterTaskView {
+  id: CharacterTaskId
+  stageIds: StageId[]
+  representativeStageId: StageId
+  versions: CharacterTaskVersion[]
+  hasDraft: boolean
+  lockedWhy: string | null
+  confirmWhy: string | null
+  /** Current representative draft history to acknowledge before restoring a version. */
+  draftHash: string | null
+  /** State of the picture, inputs, and settings shown for confirmation. */
+  confirmHash: string | null
+}
+
+export interface CharacterTasksView {
+  graph: StageGraph
+  stages: StageView[]
+  /** Empty for assets that use the original stage screens. */
+  tasks: CharacterTaskView[]
+  pixel: PixelTaskView | null
+  pose: PoseTaskView | null
+  pixelUpstream: PixelUpstream | null
+}
+
+export interface PixelUpstream {
+  sourceHash: string
+  beforePreview: string | null
+  afterPreview: string | null
+  keepBlockedWhy: string | null
+  modifiedCells: number | null
+}
+
+export interface PixelTaskView {
+  sourceHash: string
+  review: CleanupReview
+  sourcePreview: string | null
+  cleanupPreview: string | null
+  finalPreview: string | null
+  finalHash: string
+  checks: CheckReport | null
+  clash: {
+    proposalHash: string
+    draftHash: string
+    beforePreview: string | null
+    afterPreview: string | null
+    overlaps: OverlapCell[]
+    blockedWhy: string | null
+  } | null
+}
+
+export type PoseRecutDecision = { kind: 'keep' | 'fresh' | 'cancel'; sourceHash: string }
+
+export type PoseRecutAsk =
+  | { kind: 'choice'; sourceHash: string; hidden: number | null }
+  | { kind: 'conflict'; sourceHash: string; unkept: number | null; unkeptPoints: number; unkeptMoves: number;
+      unkeptFx: number; previousPreview: string | null; cutPreview: string | null }
+
+export interface PoseHiddenPart {
+  id: string
+  /** Horizontal runs in the setup canvas. Painted cells contain ink in this part's image. */
+  spans: { x: number; y: number; width: number; painted: boolean }[]
+}
+
+export interface PoseTaskView {
+  status: 'fit' | 'calculate' | 'review' | 'confirmed'
+  recut: PoseRecutAsk | null
+  upstream: { sourceHash: string; used: InputVersionRef; latest: InputVersionRef; asking: boolean } | null
+  confirmReason: { checks: string[]; text: string } | null
+  partsPreview?: string | null
+  hiddenParts?: PoseHiddenPart[]
+}
+
+export type PosePrepareRequest =
+  | { kind: 'model' }
+  | { kind: 'calculate'; decision?: PoseRecutDecision; useInitialModel?: true }
+  | { kind: 'upstream'; choice: 'keep' | 'fresh' | 'previous'; sourceHash: string }
+
+export type PixelTaskAction =
+  | { kind: 'prepare' }
+  | { kind: 'upstream'; choice: 'keep' | 'fresh' | 'previous'; sourceHash: string }
+  | { kind: 'select'; sourceHash: string; previewRevision: number; overrides: CleanupOverrides }
+  | { kind: 'applyAdvice'; sourceHash: string; previewRevision: number }
+  | { kind: 'accept'; proposalHash: string; draftHash: string; picks: OverlapPick[] }
+  | { kind: 'discard'; proposalHash: string }
+  | { kind: 'edit'; finalHash: string }
+
+export interface CleanupAdviceRequest {
+  sourceHash: string
+  planHash: string
+  choice: Omit<RunChoice, 'tool'>
+  /** When specified, request advice for only these candidates. */
+  candidates?: string[]
+}
+
+export interface DesignPreviewRequest {
+  candidateId: string
+  logicalSize?: PixelLogicalSize
+}
+
+export interface DesignPreview {
+  candidateId: string
+  previewKey: string
+  preview: string
+  sourceSize: PixelLogicalSize
+  gameSize: PixelLogicalSize
+  characterHeight: number
+  bodyPlan: (BodyPlanRef & { label: string }) | null
+  paletteName: string | null
+  usedColors: number
+  paletteSize: number
+  checks: CheckReport | null
+}
+
+export interface ConfirmTaskRequest {
+  confirmHash: string
+  note?: ConfirmNote | null
+  /** Required when confirming a design and carrying a conversion into pixel work. */
+  previewKey?: string
+}
+
+export interface RestoreTaskRequest {
+  version: number
+  /** A hash of the draft history the person agreed to archive, or null when absent. */
+  draftHash: string | null
+}
+
+export type TaskResponse<T> = { ok: true; view: T; message?: string } | { ok: false; error: string }
+export type CharacterTasksResult = TaskResponse<CharacterTasksView>
+
+export const CHARACTER_TASK_IPC = {
+  read: 'character-tasks:read',
+  unpickCandidate: 'character-tasks:unpick-candidate',
+  restoreVersionAsDraft: 'character-tasks:restore-version-as-draft',
+  designPreview: 'character-tasks:design-preview',
+  pixelAction: 'character-tasks:pixel-action',
+  requestCleanupAdvice: 'character-tasks:request-cleanup-advice',
+  confirmTask: 'character-tasks:confirm',
+  preparePose: 'character-tasks:prepare-pose'
+} as const
+
+export interface AixelCharacterTaskCommands {
+  readCharacterTasks(target: Omit<StageTarget, 'stageId'>): Promise<CharacterTasksResult>
+  unpickCandidate(target: StageTarget, candidateId: string): Promise<import('./stages').StageResult>
+  restoreVersionAsDraft(target: CharacterTaskTarget, request: RestoreTaskRequest): Promise<CharacterTasksResult>
+  previewDesign(target: StageTarget, request: DesignPreviewRequest): Promise<TaskResponse<DesignPreview>>
+  pixelTaskAction(target: CharacterTaskTarget, action: PixelTaskAction): Promise<CharacterTasksResult>
+  requestCleanupAdvice(target: CharacterTaskTarget, request: CleanupAdviceRequest): Promise<CharacterTasksResult>
+  preparePose(target: CharacterTaskTarget, request: PosePrepareRequest): Promise<CharacterTasksResult>
+  confirmTask(target: CharacterTaskTarget, request: ConfirmTaskRequest): Promise<CharacterTasksResult>
+}

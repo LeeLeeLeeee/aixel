@@ -25,6 +25,7 @@ import type { PaintDocument, PaintStageId } from '../../src/shared/paint'
 import { partLabel } from '../../src/shared/partNames'
 import type { AixelRunsApi } from '../../src/shared/runs'
 import type { AixelStagesApi } from '../../src/shared/stages'
+import { toStageScreen } from './stageScreen'
 
 const pythonPath = process.env.AIXEL_TEST_PYTHON
 test.skip(!pythonPath, 'AIXEL_TEST_PYTHON needs Pillow and NumPy')
@@ -213,7 +214,7 @@ test('C 검사 설정 · 그림 가장자리, 부위 검토, 모형 동작', asy
         await btn(CHARACTER_NAME).click()
         const show = btn('다른 칸 보기')
         const marks = page.locator('canvas.pic-cell-marks')
-        await page.locator('button.strip-box[title="픽셀"]').click()
+        await toStageScreen(page, '픽셀')
         await expect(show).toBeDisabled()
         const toolbar = page.locator('.pic-summary').locator('..')
         const backgroundLeft = async () => {
@@ -367,6 +368,7 @@ test('C 검사 설정 · 그림 가장자리, 부위 검토, 모형 동작', asy
         expect(await todoHasNotice()).toBe(true)
 
         await btn(CHARACTER_NAME).click()
+        await toStageScreen(page)
         await partsStage.click()
         await turnOff(/^몸 중심을 받칠 발/)
         await openMotion()
@@ -395,6 +397,7 @@ test('C 검사 설정 · 그림 가장자리, 부위 검토, 모형 동작', asy
         }
         await btn('라이브러리').click()
         await btn(FIRST_JOINTS_NAME).click()
+        await toStageScreen(page)
         await page.locator('button.strip-box[title="관절"]').click()
         await expect(page.locator('.versions .ver-static')).toContainText('옮긴 관절 1개')
         await expect(btn('나란히')).toHaveCount(0)
@@ -404,6 +407,7 @@ test('C 검사 설정 · 그림 가장자리, 부위 검토, 모형 동작', asy
         await expect(page.locator('.joint-moved')).toHaveCount(1)
         await btn('라이브러리').click()
         await btn(CHARACTER_NAME).click()
+        await toStageScreen(page)
         await page.locator('button.strip-box[title="관절"]').click()
         await expect(page.locator('.pic-summary')).toContainText('옮긴 관절 1개')
         await compareMore.click()
@@ -412,7 +416,7 @@ test('C 검사 설정 · 그림 가장자리, 부위 검토, 모형 동작', asy
         await expect(page.locator('.joint-moved')).toHaveCount(1)
 
         await new StageStore<PixelDocument>(asset, '04-touch').commitVersion('human')
-        await page.locator('button.strip-box[title="손질"]').click()
+        await toStageScreen(page, '손질')
         const todos = page.getByRole('region', { name: '할 일' })
         await expect(todos).toContainText('모형 1판의 기준은 손질 1판(새 판은 2판)입니다')
         await expect(todos).toContainText('앱이 모형과 관절 단계의 새 판을 만들고 바로 확정합니다')

@@ -1,0 +1,257 @@
+import { useEffect, useRef, useState } from 'react'
+import type { CharacterTasksResult, CharacterTasksView, CharacterTaskTarget, CharacterTaskView, PixelTaskAction, PixelTaskView } from '../../../shared/characterTasks'
+import type { RunView } from '../../../shared/runs'
+import type { StageView } from '../../../shared/stages'
+import type { Mark } from '../Picture'
+import { useRunReview } from '../useRunReview'
+import { PixelChoices, usePixelCleanupMarks, type PixelCleanupFocus } from './PixelChoices'
+import { PixelClash, PixelClashActions, usePixelClash, type PixelClashAction, type PixelClashView } from './PixelClash'
+import { compareLine, TaskCompareBar, TaskPicture, useTaskDiff, type useTaskCompare } from './TaskCompare'
+import { UPSTREAM_AFTER, UPSTREAM_BEFORE, usePixelUpstream, type PixelUpstreamPick } from './PixelUpstream'
+
+const TOUCH = '04-touch'
+const PIXEL = '02-pixel'
+
+function errorText(e: unknown): string {
+  return e instanceof Error ? e.message : String(e)
+}
+
+interface HeldPixel {
+  pixel: PixelTaskView | null
+  upstream: PixelUpstreamPick | null
+}
+
+/** The task's pixel view: the newest answer to one of its own actions, until the next read of the tasks arrives. */
+function useHeldPixel(view: CharacterTasksView): [HeldPixel, (r: CharacterTasksResult) => void] {
+  const [held, setHeld] = useState<{ base: CharacterTasksView; pixel: HeldPixel } | null>(null)
+  const pixel = held && held.base === view ? held.pixel : { pixel: view.pixel, upstream: view.pixelUpstream }
+  return [pixel, (r) => { if (r.ok) setHeld({ base: view, pixel: { pixel: r.view.pixel, upstream: r.view.pixelUpstream } }) }]
+}
+
+/**
+ * Whether the pixel task can be prepared now (its local 정리 후보 worked out from the pixel draft), or why not.
+ * The read never saves, so the screen asks for it once per pixel draft.
+ */
+export function pixelPrepareKey(task: Pick<CharacterTaskView, 'lockedWhy'>, pixel: PixelTaskView | null, pixelStage: StageView | undefined, upstream: PixelUpstreamPick | null = null): string | null {
+  if (pixel || upstream || task.lockedWhy || !pixelStage) return null
+  const hash = pixelStage.draft?.documentHash ?? pixelStage.versions.at(-1)?.documentHash
+  return hash ?? null
+}
+
+/** An AI run of 칠한 곳만 다시 요청 on 손질: its result as the same 겹친 칸 view the task's own changes use. */
+export function runClash(result: ReturnType<typeof useRunReview>['result'], finalPreview: string | null): PixelClashView | null {
+  if (!result) return null
+  return {
+    proposalHash: result.aiHash, draftHash: result.draftHash, beforePreview: finalPreview, afterPreview: result.afterPreview,
+    overlaps: result.overlaps, blockedWhy: result.pixelClashBlockedWhy ?? null
+  }
+}
+
+/**
+ * 픽셀 손질 (시안 Pixel, PixelClash): 원본 ↔ 최종 작업본, 바꿀 칸 고르기와 AI 추천, 직접 칠하기, 겹친 칸 받기, 확정.
+ * Every change goes through pixelTaskAction and comes back as a new pixel view; 확정 sends the task's confirmHash.
+ */
+export function PixelTask(p: {
+  root: string
+  assetId: string
+  method: string
+  task: CharacterTaskView
+  view: CharacterTasksView
+  run: RunView | null
+  compare: ReturnType<typeof useTaskCompare>
+  checkMarks: Mark[]
+  busy: boolean
+  setBusy: (busy: boolean) => void
+  setMessage: (text: string | null) => void
+  setFailed: (text: string | null) => void
+  reload: () => void
+  onEditor: (stageId: string, method: string) => void
+  onClassic?: (stageId: string) => void
+  head: React.ReactNode
+  checks: React.ReactNode
+  records: React.ReactNode
+  side: React.ReactNode
+  action: (buttons: React.ReactNode, text: string | null) => React.ReactNode
+}): React.JSX.Element {
+  const { root, assetId, task, view, run, compare, busy, setBusy, setMessage } = p
+  const target: CharacterTaskTarget = { root, assetId, taskId: 'pixel' }
+  const [{ pixel, upstream }, hold] = useHeldPixel(view)
+  const [actionError, setActionError] = useState<string | null>(null)
+  const [adviceBusy, setAdviceBusy] = useState(false)
+  const [adviceError, setAdviceError] = useState<string | null>(null)
+  const [focus, setFocus] = useState<PixelCleanupFocus | null>(null)
+
+  // ── 준비: the read leaves view.pixel empty until the candidates are worked out for this pixel draft ──
+  const pixelStage = view.stages.find(({ def }) => def.id === PIXEL)
+  const prepareKey = pixelPrepareKey(task, pixel, pixelStage, upstream)
+  const [prepare, setPrepare] = useState<{ key: string; error: string | null } | null>(null)
+  const asked = useRef<string | null>(null)
+  const runPrepare = (key: string): void => {
+    asked.current = key
+    setPrepare({ key, error: null })
+    void window.aixelStages.pixelTaskAction(target, { kind: 'prepare' }).then((r) => {
+      setPrepare({ key, error: r.ok ? null : r.error })
+      if (r.ok) {
+        hold(r)
+        p.reload()
+      }
+    }, (e: unknown) => setPrepare({ key, error: errorText(e) }))
+  }
+  // Prepared views drop back to empty when the cleanup settings change while the pixel draft stays the same: forget the
+  // asked draft once the view has candidates, so the same draft is prepared again.
+  useEffect(() => {
+    if (!prepareKey) {
+      asked.current = null
+      return
+    }
+    if (asked.current !== prepareKey) runPrepare(prepareKey)
+  }, [prepareKey])
+
+  const act = async (action: PixelTaskAction): Promise<boolean> => {
+    setBusy(true)
+    try {
+      const r = await window.aixelStages.pixelTaskAction(target, action)
+      if (!r.ok) {
+        setActionError(r.error)
+        return false
+      }
+      setActionError(null)
+      hold(r)
+      if (r.message) setMessage(r.message)
+      p.reload()
+      return true
+    } catch (e) {
+      setActionError(errorText(e))
+      return false
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  // ── 겹친 칸: a local change (후보, AI 추천) from the view, or a waiting AI run on 손질 from its result ──
+  const touchRun = run && run.target.stageId === TOUCH && run.state === 'done' && run.decision === 'waiting' ? run : null
+  const review = useRunReview(touchRun?.runId ?? null, pixel?.finalHash ?? '')
+  const aiClash = touchRun ? runClash(review.result, pixel?.finalPreview ?? null) : null
+  // 앞 판 선택 comes first: the 겹친 칸 were worked out on the old pixel picture.
+  const clash = upstream ? null : pixel?.clash ?? aiClash
+  const clashPick = usePixelClash(clash, touchRun?.runId)
+  const onClash = async (action: PixelClashAction): Promise<void> => {
+    if (!aiClash || !touchRun) {
+      await act(action)
+      return
+    }
+    setBusy(true)
+    try {
+      if (action.kind === 'discard') {
+        const r = await window.aixelRuns.discardRun(touchRun.runId)
+        setMessage(r.ok ? `실행 ${touchRun.number} 결과를 버렸습니다. 작업본은 그대로입니다.` : r.error)
+      } else {
+        const request = review.pixelAccept(action)
+        if (!request) {
+          review.reload()
+          setMessage('결과나 작업본이 바뀌어 다시 읽었습니다. 겹친 칸을 다시 확인해 주세요.')
+          return
+        }
+        const r = await window.aixelRuns.acceptRun(request)
+        setMessage(r.ok ? r.message ?? `실행 ${touchRun.number} 결과를 작업본에 넣었습니다.` : r.error)
+      }
+      p.reload()
+    } catch (e) {
+      setMessage(errorText(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const pick = usePixelUpstream(upstream, busy, (choice, sourceHash) => void act({ kind: 'upstream', choice, sourceHash }))
+  const cleanupMarks = usePixelCleanupMarks(pixel, clash || upstream ? null : focus)
+  const sourceName = '원본 · 게임 크기로 바꾼 그대로'
+  const before = upstream ? { name: UPSTREAM_BEFORE, src: upstream.beforePreview }
+    : clash ? { name: '내 작업본', src: clash.beforePreview } : { name: sourceName, src: pixel?.sourcePreview ?? null }
+  const after = upstream ? { name: UPSTREAM_AFTER, src: upstream.afterPreview }
+    : clash ? { name: aiClash ? `다시 요청한 결과 · 실행 ${touchRun?.number ?? ''}` : '고친 후보를 넣은 그림', src: clash.afterPreview }
+      : { name: '최종 작업본', src: pixel?.finalPreview ?? null }
+  const diff = useTaskDiff(before.src, after.src)
+  const marks = upstream ? [] : clash ? clashPick.marks : [...cleanupMarks, ...p.checkMarks]
+
+  const confirm = async (): Promise<void> => {
+    if (!task.confirmHash || clash || upstream) return
+    setBusy(true)
+    try {
+      const r = await window.aixelStages.confirmTask(target, { confirmHash: task.confirmHash })
+      if (!r.ok) return p.setFailed(r.error)
+      p.setFailed(null)
+      hold(r)
+      setMessage(r.message ?? '픽셀 손질을 확정했습니다.')
+      p.reload()
+    } catch (e) {
+      p.setFailed(errorText(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+  // The 손질 작업본 is made by 준비: until then the editor would have nothing to open.
+  const edit = async (): Promise<void> => {
+    if (!pixel) return
+    if (await act({ kind: 'edit', finalHash: pixel.finalHash })) p.onEditor(TOUCH, p.method)
+  }
+
+  const waitingRun = run && run.state === 'done' && run.decision === 'waiting' && !touchRun ? run : null
+  const buttons = upstream ? pick.buttons : clash
+    ? <PixelClashActions clash={clash} choices={clashPick.choices} busy={busy || review.reading} onAction={(a) => void onClash(a)} />
+    : (
+      <>
+        <button type="button" className="btn btn-primary" disabled={busy || !task.confirmHash || !pixel} title={task.confirmWhy ?? undefined} onClick={() => void confirm()}>픽셀 손질 확정</button>
+        <button type="button" className="btn" disabled={busy || !!task.lockedWhy || !pixel} title={task.lockedWhy ?? (pixel ? undefined : '바꿀 만한 칸을 찾은 뒤에 열 수 있습니다.')}
+          onClick={() => void edit()}>직접 칠하기 · 편집기 열기</button>
+        {waitingRun && p.onClassic ? <button type="button" className="btn" onClick={() => p.onClassic?.(waitingRun.target.stageId)}>결과 보기 · 단계 화면</button> : null}
+      </>
+    )
+  const text = upstream ? pick.text : clash
+    ? '밑바탕으로 받기: 결과를 받고, 내가 칠한 칸은 그 위에 남깁니다. 받아들이기: 겹친 칸도 받은 그림으로 바꿉니다. 버리기: 결과를 지우고 내 작업본 그대로 둡니다. 정하기 전에는 확정이 꺼져 있습니다.'
+    : pixel ? '후보는 처음에 모두 「그대로 둠」입니다. 묶음을 펼쳐 고칠 후보만 고르고, 최종 작업본을 확인한 뒤 확정합니다.' : null
+  const preparing = prepareKey !== null && prepare?.key === prepareKey && prepare.error === null
+  const prepareNote = !pixel && !upstream ? (
+    <section className="card" aria-label="후보 준비">
+      <p className="hint" role="status">{task.lockedWhy ?? (prepare?.error ? `바꿀 만한 칸을 찾지 못했습니다. ${prepare.error}` : preparing ? '바꿀 만한 칸을 찾는 중입니다…' : '디자인 고르기를 확정하면 게임 크기로 바꾼 그림이 생깁니다.')}</p>
+      {prepare?.error && prepareKey ? <button type="button" className="btn" onClick={() => runPrepare(prepareKey)}>다시 찾기</button> : null}
+    </section>
+  ) : null
+
+  return (
+    <div className="task-body">
+      <main className="task-main">
+        {p.head}
+        <div className="task-picture">
+          <TaskPicture compare={compare} before={before.src} after={after.src} beforeName={before.name} afterName={after.name} diff={diff} marks={marks} />
+        </div>
+        <TaskCompareBar compare={compare} missing={before.src && after.src ? null : '비교할 그림이 없습니다. 게임 크기로 바꾼 그림이 생기면 켜집니다.'} />
+        <p className="hint task-compare-line">{before.src && after.src ? compareLine(compare.mode, before.name, after.name, diff?.length ?? null) : ''}</p>
+        {p.checks}
+        {p.records}
+      </main>
+      <aside className="task-side">
+        {p.action(buttons, text)}
+        {actionError ? <p className="hint hint-warn" role="alert">{actionError}</p> : null}
+        {review.error ? <p className="hint hint-warn" role="alert">{review.error}</p> : null}
+        {prepareNote}
+        {clash ? <PixelClash clash={clash} busy={busy} {...clashPick} /> : null}
+        {pixel && !clash && !upstream ? (
+          <PixelChoices pixel={pixel} sourceName={sourceName} focus={focus} onFocus={setFocus} busy={busy}
+            onAction={(a) => void act(a)} adviceBusy={adviceBusy} adviceError={adviceError}
+            onAdvice={(request) => {
+              setAdviceBusy(true)
+              void window.aixelStages.requestCleanupAdvice(target, request).then((r) => {
+                setAdviceError(r.ok ? null : r.error)
+                if (r.ok) {
+                  hold(r)
+                  p.reload()
+                }
+              }, (e: unknown) => setAdviceError(errorText(e))).finally(() => setAdviceBusy(false))
+            }} />
+        ) : null}
+        {p.side}
+      </aside>
+    </div>
+  )
+}

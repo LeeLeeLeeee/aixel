@@ -26,7 +26,14 @@ export function movedJoints(before: RunRigSnapshot | null, after: RunRigSnapshot
  * U2 (4): a 관절 run's joints drawn over its comparison picture. `after`: every joint with its bones, the moved
  * ones as big orange dots. `before`: the same bones as they were, the moved joints' old places as hollow orange dots.
  */
-export function JointOverlay({ rig, moved, side, scale }: { rig: RunRigSnapshot; moved: Set<string>; side: 'before' | 'after'; scale: number }): React.JSX.Element {
+export function JointOverlay({ rig, moved, side, scale, focus = null }: {
+  rig: RunRigSnapshot
+  moved: Set<string>
+  side: 'before' | 'after'
+  scale: number
+  /** W74 C3: the picked or hovered part's joint, drawn big and last so no other dot covers it. */
+  focus?: string | null
+}): React.JSX.Element {
   const at = new Map(rig.bones.map((bone) => [bone.id, bone.pivot]))
   const points = rigPoints(rig)
   const c = (v: number): number => (v + 0.5) * scale
@@ -39,9 +46,10 @@ export function JointOverlay({ rig, moved, side, scale }: { rig: RunRigSnapshot;
         const from = source ? at.get(source) : null
         return from ? <line key={id} className={end ? "joint-end-link" : undefined} x1={c(from.x)} y1={c(from.y)} x2={c(point.x)} y2={c(point.y)} /> : null
       })}
-      {[...points.filter(({ id }) => !moved.has(id)), ...points.filter(({ id }) => moved.has(id))].map(({ id, point, end }) => {
-        const on = moved.has(id)
-        const className = on ? (side === 'before' ? 'joint-was' : 'joint-moved') : end ? 'joint-end' : 'joint'
+      {[...points.filter(({ id }) => !moved.has(id) && id !== focus), ...points.filter(({ id }) => moved.has(id) && id !== focus),
+        ...points.filter(({ id }) => id === focus)].map(({ id, point, end }) => {
+        const on = moved.has(id) || id === focus
+        const className = id === focus ? 'joint-focus' : on ? (side === 'before' ? 'joint-was' : 'joint-moved') : end ? 'joint-end' : 'joint'
         return <circle key={id} className={className} cx={c(point.x)} cy={c(point.y)} r={on ? big : small} />
       })}
     </svg>

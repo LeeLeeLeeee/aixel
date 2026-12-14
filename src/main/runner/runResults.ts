@@ -19,6 +19,7 @@ import { directionPictures, FRAME_SHEET_STAGES, frameSheet, sheetPreview } from 
 import { assertCleanupPlan, scriptCleanupReview } from '../../core/stages/cleanupReview'
 import { readJson } from '../../core/fsx'
 import { hashJson, sha256 } from '../../core/hash'
+import { compareRigRedraw, takeRigRedraw } from '../../core/stages/rigRedraw'
 import { takeUnderlay } from '../../core/underlay'
 import { oneLine } from './activity'
 import { acceptMethod, assertWaiting, methodResult, type MethodRecord } from './methodRun'
@@ -272,7 +273,12 @@ export function createRunResults<P extends PreparedRun, S extends ScriptResult, 
     const base = await readAiBase(asset, view.target.stageId, runId)
     // A fresh start replaces the draft: only the AI's cells against its start are shown, nothing to pick.
     const mine = l.record.fresh ? base : (mineDraft?.document ?? base)
-    const cmp = await compareRun(base, aiDraft.document, mine, ctx)
+    const redraw = view.task.kind === 'stage' && view.task.rig?.job === 'redraw-part' ? view.task.rig.parts[0] : undefined
+    const cmp = redraw
+      ? { ...await compareRigRedraw(new StageStore<PixelDocument>(asset, view.target.stageId), redraw, base, aiDraft.document, mineDraft), rig: null, finish: null }
+      : await compareRun(base, aiDraft.document, mine, ctx)
+    const rig = cmp.rig?.changed ? { summary: cmp.rig.summary, blocked: cmp.rig.blocked } : null
+    const finish = cmp.finish
     const edits = await Promise.all(
       aiDraft.history.done.map(async (id) => {
         const bundle = await aiStore.readEdit(id)
@@ -286,11 +292,12 @@ export function createRunResults<P extends PreparedRun, S extends ScriptResult, 
       aiCells: cmp.aiCells,
       mineCount: cmp.mineCount,
       overlaps: cmp.overlaps,
+      ...(cmp.problems.length ? { pixelClashBlockedWhy: cmp.problems.join('\n') } : {}),
       // Every cell the AI changed counts, also those the person changed too (overlaps).
       outsidePainted: painted ? outsidePainted([...cmp.aiCells, ...cmp.overlaps], painted) : [],
       edits,
-      rig: cmp.rig.changed ? { summary: cmp.rig.summary, blocked: cmp.rig.blocked } : null,
-      ...(cmp.finish ? { finish: cmp.finish } : {}),
+      rig,
+      ...(finish ? { finish } : {}),
       beforePreview: await preview(isMotionStage(view.target.stageId) && !frameId ? mineDraft?.document ?? base : base, ctx),
       afterPreview: await preview(isMotionStage(view.target.stageId) && !frameId && bridge.motionAfterDocument
         ? await bridge.motionAfterDocument(asset, view.target.stageId, runId, aiDraft.document) : aiDraft.document, ctx),
@@ -364,6 +371,18 @@ export function createRunResults<P extends PreparedRun, S extends ScriptResult, 
     const aiStore = openAiDraft(acceptance.asset, view.target.stageId, view.runId)
     const aiDraft = await aiStore.readDraft()
     if (documentHash(aiDraft.document) !== request.aiHash) return refuse('AI 작업본이 결과를 본 뒤 바뀌었습니다. 다시 보고 받아들여 주세요', view)
+    if (view.task.kind === 'stage' && view.task.rig?.job === 'redraw-part') {
+      if (request.destination === 'underlay') return refuse('다시 그린 부위는 부위 작업본에 받습니다', view)
+      const { asset, prepared, guard } = acceptance
+      const [part] = view.task.rig.parts
+      const base = await readAiBase(asset, view.target.stageId, view.runId)
+      const stage = new StageStore<PixelDocument>(asset, view.target.stageId)
+      const reason = `실행 ${view.number}의 다시 그린 부위 받기`
+      const saved = await bridge.withStageAcceptance(prepared, view.runId, () => takeRigRedraw(
+        stage, part, base, aiDraft.document, request, view.runId, reason, guard
+      ), guard)
+      return decide(l, 'accepted', saved ? '다시 그린 부위를 작업본에 넣었습니다' : '그대로 둘 칸만 있어 작업본을 유지했습니다')
+    }
     if (request.destination === 'underlay') return acceptUnderlay(l, acceptance, aiDraft.document)
     if (l.record.fresh) return acceptFresh(l, acceptance, aiDraft.document)
     return mergeAi(l, acceptance, aiStore, aiDraft)

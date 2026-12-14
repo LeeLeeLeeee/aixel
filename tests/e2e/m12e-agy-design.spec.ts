@@ -7,6 +7,7 @@ import { openAsset } from '../../src/core/asset'
 import { registerBuiltinMethods } from '../../src/core/methods'
 import { readCandidates } from '../../src/core/stages/state'
 import { openNewAsset } from './newAsset'
+import { toStageScreen } from './stageScreen'
 
 // M12e: one 「시안 받기」 asks Codex and agy (stand-ins on PATH: tests/fixtures/fake-cli.mjs and fake-agy.mjs); each
 // candidate says which AI drew it, one side failing still lets the other's in, an agy without a login is stopped
@@ -54,7 +55,7 @@ test('M12e: 01 시안을 Codex와 agy 둘에게 받아 고르기', async () => {
     await page.locator('#new-request').fill('칼과 방패를 든 기사. 옆모습')
     await shot(page, '1-new-asset-both')
     await page.getByRole('button', { name: '에셋 만들기' }).click()
-    await expect(page.locator('.stage-title h1')).toHaveText('디자인')
+    await toStageScreen(page, '디자인')
 
     // Codex leaves one picture in out/, agy two in its own folder; all three come in, each with its AI in words.
     const batch = page.getByRole('region', { name: '시안 요청' })

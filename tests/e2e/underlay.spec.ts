@@ -13,6 +13,7 @@ import { layerGrid } from '../../src/core/methods/pixel/grid'
 import { blankImage, decodePng, encodePng, setPixel } from '../../src/core/png'
 import { documentHash, StageStore } from '../../src/core/stage'
 import type { AixelRunsApi, RunStartRequest } from '../../src/shared/runs'
+import { toStageScreen } from './stageScreen'
 
 const DARK = '#14121a'
 const RED = '#c0602e'
@@ -61,6 +62,7 @@ test('컷 2에서 받은 밑바탕은 컷 2에서만 보이고 따라 칠할 수
       return (await layerGrid(doc, { blobs: touch.asset.blobs }, body, frameId)).cells.slice(8 * 24 + 4, 8 * 24 + 6)
     }
     await button('두 컷 시험').click()
+    await toStageScreen(page)
     await button('직접 고치기').click()
     await expect(page.getByRole('button', { name: /^타임라인/ })).toHaveAttribute('aria-expanded', 'true') // 2판 2-8: opens with the timeline out
     await button('다음 컷 보기').click()
@@ -158,7 +160,7 @@ test('AI 결과를 밑바탕으로 받고 U 또는 단추로 따라 칠하기를
     const page = await app.firstWindow()
     await page.setViewportSize({ width: 1440, height: 900 })
     await page.getByRole('button', { name: '밑바탕 시험', exact: true }).click()
-    await expect(page.locator('.stage-title h1')).toHaveText('손질')
+    await toStageScreen(page, '손질')
     await page.getByRole('tab', { name: '칠한 곳만 다시' }).click()
     const area = await page.locator('.pic-paint').boundingBox()
     if (!area) throw new Error('no stage paint area')
@@ -383,6 +385,7 @@ test('AI 결과를 밑바탕으로 받고 U 또는 단추로 따라 칠하기를
     app = await launch()
     const reopened = await app.firstWindow()
     await reopened.getByRole('button', { name: '밑바탕 시험', exact: true }).click()
+    await toStageScreen(reopened, '손질')
     await expect(reopened.getByRole('button', { name: '받아들이기', exact: true })).toBeEnabled()
     await expect(reopened.getByRole('button', { name: '밑바탕으로 받기' })).toHaveCount(0)
   } finally {
@@ -433,7 +436,7 @@ test('밑바탕 받기가 거절된 뒤 같은 결과를 일반 수락하면 밑
     })
     expect(patched).toBe(true)
     await page.getByRole('button', { name: '밑바탕 거절 시험', exact: true }).click()
-    await expect(page.locator('.stage-title h1')).toHaveText('손질')
+    await toStageScreen(page, '손질')
     await page.getByRole('tab', { name: '칠한 곳만 다시' }).click()
     const area = await page.locator('.pic-paint').boundingBox()
     if (!area) throw new Error('no stage paint area')

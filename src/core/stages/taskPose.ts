@@ -1,0 +1,143 @@
+import type { PoseRecutDecision } from '../../shared/characterTasks'
+import type { AssetHandle } from '../asset'
+import { hashJson } from '../hash'
+import type { PixelDocument, RigCellMove, RigPart } from '../methods/pixel/document'
+import { decodePng, pixelAt } from '../png'
+import { documentHash } from '../stage'
+import { JOINTS, PARTS } from './character'
+import { comparePartEdits, keepBoundaryMoves, keepPartPoints, keepSomeHiddenPartEdits, type HiddenPartEdit, type PartPointEdit } from './partEdits'
+import { calculateRigStage, modelFit, rigLayer, withRigWorkFolder, type RigCalculationOptions } from './rigStages'
+import type { PixelStageResult } from './runs'
+
+type PoseCalculationOptions = Omit<RigCalculationOptions, 'resourceRoot'> & { resourceRoot?: string }
+
+interface PoseSource {
+  asset: AssetHandle
+  touch: PixelDocument
+  model: PixelDocument
+}
+interface PosePartsSource extends Omit<PoseSource, 'model'> {
+  model?: PixelDocument
+  joints: PixelDocument
+  prior?: {
+    /** The cut before manual edits. Pass null if no baseline could be recovered. */
+    baseline: PixelDocument | null
+    document: PixelDocument
+  }
+}
+
+interface FxPaletteConflict {
+  partId: string
+  colors: string[]
+}
+
+type PosePartsOutcome = (
+  | { kind: 'ready'; result: PixelStageResult; baseline: PixelDocument }
+  | { kind: 'choice'; hidden: HiddenPartEdit[] | null }
+  | { kind: 'conflict'; previous: PixelDocument; cut: PixelDocument; unkept: HiddenPartEdit[] | null;
+    unkeptPoints: PartPointEdit[]; unkeptMoves: RigCellMove[]; unkeptFx: FxPaletteConflict[] }
+  | { kind: 'cancelled' }
+) & { sourceHash: string }
+
+function sameSize(a: PixelDocument, b: PixelDocument): boolean {
+  return a.width === b.width && a.height === b.height
+}
+
+async function calculate(input: Parameters<typeof calculateRigStage>[0], options: PoseCalculationOptions): Promise<PixelStageResult> {
+  options.signal?.throwIfAborted()
+  return withRigWorkFolder((dir) => calculateRigStage(input, dir, { ...options, resourceRoot: options.resourceRoot ?? process.cwd() }))
+}
+
+/** Only effect shapes come from the previous cut. Encode their PNG colours with the new palette. */
+async function preparePriorParts(asset: AssetHandle, touch: PixelDocument, joints: PixelDocument, previous?: PixelDocument) {
+  const unkeptFx: FxPaletteConflict[] = []
+  const layer = previous && rigLayer(previous)
+  if (!previous || !layer || !sameSize(touch, previous)) return { unkeptFx }
+  const slots = new Set(rigLayer(joints)?.skeleton?.slots?.filter(({ fx }) => fx).map(({ id }) => id))
+  const palette = new Set(touch.palette)
+  const frame = previous.frames[0].id
+  const placements = layer.frames[frame] ?? []
+  const parts: RigPart[] = []
+  for (const part of layer.parts) {
+    if (part.role !== 'fx' || !slots.has(part.id)) continue
+    const place = placements.find(({ partId }) => partId === part.id)
+    const shape = layer.shapes.find(({ id }) => id === place?.shapeId)
+    if (!shape) continue
+    const image = decodePng(await asset.blobs.get(shape.image))
+    const colors = new Set<string>()
+    for (let y = 0; y < image.height; y++) for (let x = 0; x < image.width; x++) {
+      const color = pixelAt(image, x, y)
+      if (color !== null && !palette.has(color)) colors.add(color)
+    }
+    if (colors.size) unkeptFx.push({ partId: part.id, colors: [...colors] })
+    else parts.push(part)
+  }
+  const previousParts = (moves: RigCellMove[]): PixelDocument => ({
+    ...previous, palette: touch.palette, layers: previous.layers.map((item) => item === layer ? { ...layer, parts, moves } : item)
+  })
+  return { previousParts, unkeptFx }
+}
+
+/** A new model starts new joints. Pass the returned document directly to the recut. */
+export async function calculatePoseJoints({ asset, touch, model }: PoseSource, options: PoseCalculationOptions = {}): Promise<PixelStageResult> {
+  if (!sameSize(touch, model)) throw new Error('모형과 손질 그림의 크기가 다릅니다')
+  const result = await calculate({ ctx: { asset, id: JOINTS }, setup: touch, model: modelFit(model), joints: null, baseDocument: touch }, options)
+  options.signal?.throwIfAborted()
+  options.progress?.('관절 계산을 마쳤습니다', 1, 1)
+  return result
+}
+
+/** Prepares replacement parts without writing any stage state. Keep the raw baseline for future comparisons. */
+export async function calculatePoseParts(
+  { asset, touch, model, joints, prior }: PosePartsSource,
+  options: PoseCalculationOptions = {},
+  decision?: PoseRecutDecision
+): Promise<PosePartsOutcome> {
+  options.signal?.throwIfAborted()
+  if (!sameSize(touch, joints) || (model && !sameSize(touch, model))) throw new Error('손질 그림과 모형 또는 관절 그림의 크기가 다릅니다')
+  const sourceHash = hashJson([
+    asset.meta.assetId, asset.meta.partRig ?? null,
+    ...[touch, model, joints, prior?.baseline, prior?.document].map((doc) => doc ? documentHash(doc) : null)
+  ])
+  // 리뷰 1: the conflict is its own question, so its answer comes back with its own hash: 「새로 자르기」 there keeps the
+  // hidden cells that could move, where the first question's drops them all.
+  const conflictHash = hashJson([sourceHash, 'conflict'])
+  if (decision && decision.sourceHash !== sourceHash && decision.sourceHash !== conflictHash) throw new Error('다시 자를 그림이 바뀌었습니다. 이전 편집을 다시 확인해 주세요')
+  const afterConflict = decision?.sourceHash === conflictHash
+  if (decision?.kind === 'cancel') return { kind: 'cancelled', sourceHash }
+
+  const context = { blobs: asset.blobs }
+  // Null means the old paint could not be compared. Keep then returns both documents for review.
+  const hidden = prior ? (prior.baseline && await comparePartEdits(prior.baseline, prior.document, context))?.hidden ?? null : []
+  options.signal?.throwIfAborted()
+  if (!decision && (hidden === null || hidden.length)) return { kind: 'choice', sourceHash, hidden }
+
+  const priorParts = await preparePriorParts(asset, touch, joints, prior?.document)
+  const input = { ctx: { asset, id: PARTS }, setup: touch, model: model ? modelFit(model) : null, joints, baseDocument: joints }
+  let result = await calculate({ ...input, previousParts: priorParts.previousParts?.([]) }, options)
+  const baseline = result.document
+  if (prior) {
+    const { kept, unkeptMoves } = await keepBoundaryMoves(baseline, prior.baseline, rigLayer(prior.document)?.moves ?? [], context)
+    if (kept.length) result = await calculate({ ...input, previousParts: priorParts.previousParts?.(kept) }, options)
+    const { document, unkeptPoints } = keepPartPoints(result.document, prior.baseline, prior.document)
+    let painted: { document: PixelDocument | null; unkept: HiddenPartEdit[] | null } = { document, unkept: [] }
+    // What 「새로 자르기」 after the conflict keeps: every hidden edit that could move.
+    let partly = document
+    if (decision?.kind === 'keep' || (afterConflict && decision?.kind === 'fresh')) {
+      const some = hidden && sameSize(prior.document, baseline) ? await keepSomeHiddenPartEdits(document, hidden, context) : { document: null, unkept: hidden }
+      partly = some.document ?? document
+      painted = decision.kind === 'fresh' ? { document: partly, unkept: [] }
+        : some.document && !some.unkept?.length ? { document: some.document, unkept: [] } : { document: null, unkept: some.unkept }
+    }
+    options.signal?.throwIfAborted()
+    const { unkeptFx } = priorParts
+    if (!painted.document || (decision?.kind !== 'fresh' && (unkeptMoves.length || unkeptPoints.length || unkeptFx.length))) {
+      return { kind: 'conflict', sourceHash: conflictHash, previous: prior.document, cut: painted.document ?? partly,
+        unkept: painted.unkept, unkeptMoves, unkeptPoints, unkeptFx }
+    }
+    if (painted.document !== result.document) result = await calculate({ ...input, check: true, baseDocument: painted.document }, options)
+  }
+  options.signal?.throwIfAborted()
+  options.progress?.('부위 계산을 마쳤습니다', 1, 1)
+  return { kind: 'ready', sourceHash, result, baseline }
+}

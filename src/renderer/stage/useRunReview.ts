@@ -1,8 +1,15 @@
 import { useEffect, useState } from 'react'
-import type { OverlapCell, OverlapPick, RunResult } from '../../shared/runs'
+import type { PixelTaskAction } from '../../shared/characterTasks'
+import type { OverlapCell, OverlapPick, RunAcceptRequest, RunResult } from '../../shared/runs'
 import { cellKey, overlapPicks } from './words'
 
 type Keep = Map<string, 'mine' | 'ai'>
+type PixelAccept = Extract<PixelTaskAction, { kind: 'accept' }>
+
+export function pixelRunAcceptRequest(result: Pick<RunResult, 'runId' | 'aiHash' | 'draftHash'>, action: PixelAccept): RunAcceptRequest | null {
+  if (action.proposalHash !== result.aiHash || action.draftHash !== result.draftHash) return null
+  return { runId: result.runId, aiHash: result.aiHash, draftHash: result.draftHash, picks: action.picks, destination: 'cells' }
+}
 
 /**
  * An AI run's result waiting for the person (the stage screen and the motion screen): read when the run or `readKey`
@@ -21,6 +28,8 @@ export interface RunReview {
   /** Every overlap with its pick, or null while one is not picked yet (or no result). */
   picks: OverlapPick[] | null
   picksMissing: number
+  /** Accept the pixel task's cell choices only from the latest completed read. */
+  pixelAccept: (action: PixelAccept) => RunAcceptRequest | null
 }
 
 const errorText = (error: unknown): string =>
@@ -55,6 +64,7 @@ export function useRunReview(runId: string | null, readKey: string): RunReview {
     onKeep: (cell, choice) => setKeep((current) => new Map(current).set(cellKey(cell), choice)),
     onKeepAll: (choice) => setKeep(new Map(result?.overlaps.map((cell) => [cellKey(cell), choice]))),
     picks: result ? overlapPicks(result.overlaps, keep) : null,
-    picksMissing: result ? result.overlaps.filter((cell) => !keep.has(cellKey(cell))).length : 0
+    picksMissing: result ? result.overlaps.filter((cell) => !keep.has(cellKey(cell))).length : 0,
+    pixelAccept: (action) => result && read?.key === key ? pixelRunAcceptRequest(result, action) : null
   }
 }
