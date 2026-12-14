@@ -66,6 +66,12 @@ export function editorFrom(
   return { kind: 'editor', assetId: back.assetId, stageId, back, ...fields }
 }
 
+/** A to-do's 「편집기에서 손질」: the editor opens on the check's cut and cell. Other to-dos open no editor. */
+export function todoEditorStart(focus: TodoFocus): EditorStart | null {
+  if (focus.kind !== 'check' || !focus.editor) return null
+  return { issueCell: focus.cell, frameId: focus.frameId }
+}
+
 const [DESIGN, ...PIXEL_STAGES] = PIXEL_CHARACTER_BASE
 const TASK_OF_STAGE = new Map<string, CharacterTaskId>([
   [DESIGN, 'design'],

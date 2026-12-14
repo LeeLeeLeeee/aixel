@@ -210,7 +210,8 @@ export function Candidates({ stage, redos, backdrop, onPick, disabled }: {
             </span>
             <span className="cand-title">
               시안 {c.number}
-              {picked ? <span className="tag-picked">고른 시안</span> : null}
+              {/* W74 wfix-d review 2: the tag keeps its place on every card, so picking one on a narrow screen moves nothing. */}
+              <span className="tag-picked" style={picked ? undefined : { visibility: 'hidden' }} aria-hidden={!picked}>고른 시안</span>
               {version ? <span className="tag-done">{version}판으로 확정</span> : null}
             </span>
             <span className="ver-line">

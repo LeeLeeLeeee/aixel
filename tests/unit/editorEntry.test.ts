@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { pathEditorBack } from '../../src/renderer/effects/pathNav'
-import { editorFrom, editorReturnLabel, type MotionOrigin, type StageOrigin } from '../../src/renderer/editor/editorEntry'
+import { editorFrom, editorReturnLabel, todoEditorStart, type MotionOrigin, type StageOrigin } from '../../src/renderer/editor/editorEntry'
 
 describe('편집기를 열고 돌아가기', () => {
   it('다른 단계의 편집기를 열어도 자세 확인을 열었던 단계와 할 일을 보존한다', () => {
@@ -34,6 +34,19 @@ describe('편집기를 열고 돌아가기', () => {
     expect(editorReturnLabel(task('01-design'), false)).toBe('디자인 고르기로 돌아가기')
     expect(editorReturnLabel({ ...task('04-touch'), classic: true }, false)).toBe('단계 화면으로')
     expect(editorReturnLabel(undefined, false)).toBe('단계 화면으로')
+  })
+
+  // W74 wfix-d review 3: 「편집기에서 손질」 in a task screen's to-do list opens the editor from that task screen.
+  it('일 화면의 할 일에서 연 편집기는 그 일 화면으로 돌아가고 그 이름을 말한다', () => {
+    const issueCell = { frameId: 'cut-1', x: 3, y: 5, partId: 'head' }
+    const start = todoEditorStart({ kind: 'check', checkKey: 'stray', editor: true, cell: issueCell, frameId: 'cut-1' })
+    expect(start).toEqual({ issueCell, frameId: 'cut-1' })
+    expect(todoEditorStart({ kind: 'check', checkKey: 'stray', recheck: true })).toBeNull()
+    expect(todoEditorStart({ kind: 'status' })).toBeNull()
+    const pixel: StageOrigin = { kind: 'stage', assetId: 'soldier', stageId: '04-touch', note: null }
+    const editor = editorFrom(pixel, '03-clean', { start: start ?? undefined })
+    expect(editor.back).toBe(pixel)
+    expect(editorReturnLabel(editor.back, false)).toBe('픽셀 손질로 돌아가기')
   })
 
   // W74 wfix-d (W1-03): the library tab is the library's own state, so the address can still say 「팔레트」.

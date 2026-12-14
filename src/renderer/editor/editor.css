@@ -414,6 +414,31 @@
   border-top: 1px solid #262626;
   font-size: 12px;
 }
+/* W74 wfix-d review 1: 「되돌리기」 after a check is turned off is a line of words with a 36px target, so the bar
+   stays 28px and the picture keeps its fitted size. Its target reaches 5px into the open drawer (z-index 30) above,
+   so it sits over it, and 3px into the bottom bar, short of that bar's buttons. */
+.ed-status-undo {
+  position: relative;
+  z-index: 31;
+  flex: none;
+  height: 36px;
+  margin: -5px 0 -3px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #fff;
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  text-decoration-color: #525252;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.ed-status-undo:disabled {
+  color: #8f8f8f;
+  text-decoration: none;
+  cursor: default;
+}
 .ed-hint {
   flex: none;
   color: #a3a3a3;

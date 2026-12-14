@@ -95,7 +95,7 @@ export interface StageScreenProps {
   onStage: (stageId: string, note?: string, todoFocus?: TodoFocus) => void
   /** Opens the editor on a stage's draft: 04 손질, 04 프레임 and 06 자세 of the M6a kinds, or 05–07 of a rig character (04 until they have one). */
   /** `fromTask`: opened from 자세 확인, so the 모형 editor goes back there instead of confirming the 모형 alone. */
-  onEditor: (stageId: string, method: string, note?: string, start?: EditorStart, fromTask?: boolean) => void
+  onEditor: (stageId: string, method: string | undefined, note?: string, start?: EditorStart, fromTask?: boolean) => void
   onMotions: () => void
   /** M12d: opens the 몸 틀 drafted from this character's 06 (「몸 틀 열기」), coming back to this stage. */
   onOpenBody: (id: string, stageId: string) => void

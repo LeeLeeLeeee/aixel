@@ -8,7 +8,7 @@ import { isMotionStage } from '../shared/motions'
 import { EFFECT_FRAMES_STAGE, ITEM_POSES_STAGE, PROP_LAYERS_STAGE } from '../shared/kinds'
 import { StageSettingsProvider } from './common/StageSettings'
 import { Editor } from './editor/Editor'
-import { editorFrom, editorReturnLabel, type EditorScreen, type MotionOrigin, type StageOrigin } from './editor/editorEntry'
+import { editorFrom, editorReturnLabel, todoEditorStart, type EditorScreen, type MotionOrigin, type StageOrigin } from './editor/editorEntry'
 import { PaintEditor } from './editor/PaintEditor'
 import { SceneEditor } from './scene/SceneEditor'
 import { MannequinEditor } from './mannequin/MannequinEditor'
@@ -226,8 +226,8 @@ function ScreenOf({ result, setResult, screen, setScreen, pathDirty }: {
     })
   }
   const openTodo = (assetId: string, { stageId, focus }: CharacterTodo, classic?: boolean, back?: MotionOrigin, fromTask?: string): void => {
-    if (focus.kind === 'check' && focus.editor) {
-      const start = { issueCell: focus.cell, frameId: focus.frameId }
+    const start = todoEditorStart(focus)
+    if (start) {
       setScreen(back ? editorFrom(back, stageId, { start }) : { kind: 'editor', assetId, stageId, start, classic, fromTask: classic ? fromTask : undefined })
     } else if (isMotionStage(stageId)) {
       // A repeat click is a new request to open and focus the motion's controls.
