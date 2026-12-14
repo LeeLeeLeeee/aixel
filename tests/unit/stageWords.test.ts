@@ -230,6 +230,16 @@ describe('redo requests', () => {
     expect(redoBlock(touch, form({ reason: '눈' }), run({ state: 'done', decision: 'waiting' }))).toBe('실행 결과를 받아들이거나 버린 뒤 다시 요청할 수 있습니다.')
   })
 
+  // W74 t-dp 흠 4: a redo that goes on from the draft waits until the screen has read it; 처음부터 다시 does not.
+  it('waits for the draft before a redo that goes on from it', () => {
+    const unread = view(TOUCH, { state: 'review', draft: null })
+    expect(redoBlock(unread, form({ reason: '눈' }), null)).toBe('작업본을 읽은 뒤에 보낼 수 있습니다.')
+    expect(redoBlock(unread, form({ kind: 'painted', reason: '눈', painted: [{ x: 1, y: 1 }] }), null)).toBe('작업본을 읽은 뒤에 보낼 수 있습니다.')
+    expect(redoBlock(unread, form({ kind: 'restart' }), null)).toBeNull()
+    expect(redoBlock(view(TOUCH, { state: 'review', draft }), form({ reason: '눈' }), null)).toBeNull()
+    expect(redoBlock(view(DESIGN, { state: 'review', draft: null, design: { candidates: [], pickedId: 'c2', confirmed: [] } }), form({ reason: '더 밝게' }), null)).toBeNull()
+  })
+
   it('overlap picks need every cell', () => {
     const cell = (x: number): OverlapCell => ({ layerId: 'body', frameId: 'f1', x, y: 1, base: null, ai: '#ffffff', mine: '#000000' })
     const cells = [cell(1), cell(2)]

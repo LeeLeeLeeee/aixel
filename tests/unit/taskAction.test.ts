@@ -4,7 +4,7 @@ import type { RunView } from '../../src/shared/runs'
 import type { StageDef, StageView } from '../../src/shared/stages'
 import { recordWho, taskActionFlags, taskActionKind, taskEntryStage, taskRecordRows, taskScreenFor, type TaskActionInput } from '../../src/renderer/stage/stageModel'
 import { compareLine, compareSides, nextCompareMode } from '../../src/renderer/stage/tasks/TaskCompare'
-import { innerStageName, taskActionWords, taskBasis, taskChip, taskSub } from '../../src/renderer/stage/words'
+import { canceledAction, innerStageName, taskActionWords, taskBasis, taskChip, taskSub } from '../../src/renderer/stage/words'
 
 const def = (id: string): StageDef => ({ id, label: id, branch: 'base', runner: 'ai', inputs: [], candidates: false, editable: false, autoNext: null })
 const stage = (id: string, state: StageView['state'] = 'empty'): StageView => ({
@@ -145,6 +145,23 @@ describe('「지금 할 일」 shows one card, in the plan order', () => {
     expect(taskActionWords('confirm', c).title).toBe('픽셀 손질을 확정할 차례입니다')
     expect(taskActionWords('save-failed', c).text).toBe('디스크가 가득 찼습니다. 작업본은 그대로 있습니다. 다시 확정할 수 있습니다.')
     expect(taskActionWords('done', { ...c, task: 'design', latest: 1 }).title).toBe('디자인 고르기 1판을 확정했습니다')
+  })
+})
+
+// W74 t-dp 흠 5: a run the person canceled is not a failure; 「지금 할 일」 keeps the next thing to do.
+describe('취소한 실행', () => {
+  const confirm = { chip: { text: '할 일', tone: 'mine' as const }, text: '후보를 고르고 확정합니다.' }
+  it('says 「취소함」 and the run before the next thing to do', () => {
+    expect(canceledAction('confirm', confirm, 'Codex · 실행 1')).toEqual({
+      chip: { text: '취소함', tone: 'wait' }, text: '실행을 취소했습니다 (Codex · 실행 1). 작업본은 그대로입니다. 후보를 고르고 확정합니다.'
+    })
+    expect(canceledAction('todo', { ...confirm, text: null }, 'Codex · 실행 1').text).toBe('실행을 취소했습니다 (Codex · 실행 1). 작업본은 그대로입니다.')
+  })
+  it('keeps 막힘 for failing checks and leaves the other cards alone', () => {
+    const blocked = { chip: { text: '막힘', tone: 'blocked' as const }, text: '검사를 고쳐 주세요.' }
+    expect(canceledAction('blocked', blocked, 'Codex · 실행 1')).toEqual({ chip: blocked.chip, text: '실행을 취소했습니다 (Codex · 실행 1). 작업본은 그대로입니다. 검사를 고쳐 주세요.' })
+    expect(canceledAction('save-failed', blocked, 'Codex · 실행 1')).toBe(blocked)
+    expect(canceledAction('confirm', confirm, null)).toBe(confirm)
   })
 })
 

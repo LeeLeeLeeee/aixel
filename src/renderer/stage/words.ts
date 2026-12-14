@@ -285,6 +285,8 @@ export function redoBlock(stage: StageView, form: RedoForm, run: RunView | null)
   if (stage.redoWhy) return stage.redoWhy
   if (form.kind !== 'restart' && !marksPoints(stage, form) && !form.reason.trim()) return '무엇이 아쉬운지 적어야 보낼 수 있습니다.'
   if (form.kind === 'painted' && form.painted.length === 0) return '그림 위에 고칠 곳을 한 칸 이상 칠해 주세요.'
+  // W74 t-dp 흠 4: a redo that goes on from the draft (not 처음부터 다시, not 시안) waits until the screen has read it.
+  if (!stage.def.candidates && form.kind !== 'restart' && !stage.draft && redoTask(stage, form).kind === 'redo') return '작업본을 읽은 뒤에 보낼 수 있습니다.'
   if (form.kind === 'cuts' && form.cuts.length === 0) {
     return stage.kindPanel?.panel === 'poses' ? '다시 그릴 자세를 하나 이상 골라 주세요.' : '편집기 타임라인에서 다시 그릴 컷을 고른 뒤 「고른 컷만 다시」를 눌러 주세요.'
   }
@@ -519,6 +521,16 @@ export const INNER_STAGE_WORDS: Record<string, string> = {
 export function innerStageName(stageId: string, label: string): string {
   const words = INNER_STAGE_WORDS[stageId]
   return words ? `${words} (${label})` : label
+}
+
+/**
+ * W74 t-dp 흠 5: a run the person canceled is not a failure. 「지금 할 일」 keeps the next thing to do; on the person's
+ * turn its chip says 「취소함」 (막힘 stays for failing checks) and its line names the run.
+ */
+export function canceledAction(kind: TaskActionKind, shown: { chip: Chip; text: string | null }, canceled: string | null): { chip: Chip; text: string | null } {
+  if (!canceled || !(kind === 'confirm' || kind === 'todo' || kind === 'done' || kind === 'blocked')) return shown
+  const line = `실행을 취소했습니다 (${canceled}). 작업본은 그대로입니다.`
+  return { chip: kind === 'blocked' ? shown.chip : { text: '취소함', tone: 'wait' }, text: shown.text ? `${line} ${shown.text}` : line }
 }
 
 /** The chip, headline and line of 「지금 할 일」 for each kind (taskActionKind). The buttons come from the task body. */

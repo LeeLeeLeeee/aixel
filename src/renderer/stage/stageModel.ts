@@ -665,7 +665,7 @@ export interface TaskActionInput {
   viewing: number | null
   /** The run of the task's stages that belongs on screen now (stageRun), or null. */
   run: Pick<RunView, 'state' | 'decision'> | null
-  /** The newest run of the task ended without a result (failed or canceled) and nothing came after it. */
+  /** The newest run of the task failed and nothing came after it (W74 t-dp 흠 5: a canceled one is not 막힘). */
   stopped: boolean
   /** A proposal (후보 적용, AI 추천, 다시 요청한 결과) overlaps cells the person painted. */
   clash: boolean
