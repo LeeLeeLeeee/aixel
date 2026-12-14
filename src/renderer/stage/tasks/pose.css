@@ -41,8 +41,14 @@
   display: block;
   visibility: hidden;
 }
+/* W75real-13: the part colours are what the dots beside the part names mean, so they stand out; the 모형 keeps its
+   shape in grey, its own colours (another order than the parts') would read as part colours. */
 .pose-parts {
-  opacity: 0.4;
+  opacity: 0.75;
+}
+.pose-model {
+  filter: grayscale(1);
+  opacity: 0.6;
 }
 .pose-label {
   position: absolute;

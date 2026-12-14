@@ -12,6 +12,7 @@ import { HiddenCells, hiddenLine, JointNames, PartHighlight, PoseParts } from '.
 import { AiFitCard, calculateWithInitialModel, PoseFirst, PoseSteps, PoseViews, poseSteps, prepareModelDraft, sendAiFit, type PoseRecutKind, type PoseStepsAt, type PoseUpstreamChoice, type PoseView } from './PoseFirst'
 export type { PoseRecutKind, PoseUpstreamChoice } from './PoseFirst'
 import { compareLine, TaskCompareBar, TaskPicture, useTaskDiff, type useTaskCompare } from './TaskCompare'
+import { runLockWhy } from '../words'
 import './pose.css'
 
 const TOUCH = '04-touch'
@@ -75,9 +76,13 @@ export function poseNow(s: PoseStages, pose: PoseTaskView, fitting: boolean): {
 const NO_POSE: PoseTaskView = { status: 'fit', recut: null, upstream: null, confirmReason: null }
 
 /** A stage's blocking checks that fail on its draft (the task screen lists only the 부위 checks). */
-function blockingChecks(stage: StageView | undefined): string[] {
+function blockingRows(stage: StageView | undefined) {
   if (!stage?.draft || stage.state === 'confirmed') return []
-  return (stage.checks?.checks ?? []).filter(({ ok, level }) => !ok && level === 'block').map(({ text }) => text.replace(/\.$/, ''))
+  return (stage.checks?.checks ?? []).filter(({ ok, level }) => !ok && level === 'block')
+}
+
+function blockingChecks(stage: StageView | undefined): string[] {
+  return blockingRows(stage).map(({ text }) => text.replace(/\.$/, ''))
 }
 
 /** What keeps 자세 확인 from being confirmed, by stage (모형, 관절, 부위), or null: said in 「지금 할 일」. */
@@ -85,6 +90,21 @@ export function poseBlocks(s: PoseStages): string | null {
   const named = ([['모형', s.model], ['관절', s.joints], ['부위', s.parts]] as const)
     .flatMap(([name, stage]) => blockingChecks(stage).map((text) => `${name} 검사 · ${text}`))
   return named.length ? named.join(' / ') : null
+}
+
+/**
+ * 「지금 할 일」's line when checks block 확정, and whether its 「다시 검사」 is offered. W75real-10: a row only waiting for
+ * 다시 검사 (a result just taken) is cleared by the check card's 「다시 검사」, run on `recheckStageId`, not by the editor.
+ */
+export function poseBlockText(s: PoseStages, recheckStageId: string | null): { text: string; recheck: boolean } {
+  const blocks = poseBlocks(s) ?? ''
+  const rows = ([s.model, s.joints, s.parts] as const).map((stage) => ({ stage, rows: blockingRows(stage) }))
+  const waits = (row: { amount?: string }) => row.amount === '다시 검사 필요'
+  const recheck = rows.some(({ stage, rows }) => stage?.def.id === recheckStageId && rows.some(waits))
+  const fixes = rows.some(({ rows }) => rows.some((row) => !waits(row)))
+  const fix = blockingRows(s.model).length ? '모형은 「모형 다시 맞추기」나 「AI로 다시」로 고칩니다.' : '관절과 부위는 「편집기에서 관절·부위 고치기」로 고칩니다.'
+  const again = '검사 값이 지금 작업본의 것이 아닙니다. 「다시 검사」를 누르면 앱이 지금 작업본을 다시 검사합니다.'
+  return { text: `확정을 막는 것: ${blocks}. ${[recheck ? again : null, fixes || !recheck ? fix : null].filter(Boolean).join(' ')}`, recheck }
 }
 
 /**
@@ -213,8 +233,10 @@ export function PoseLayers({ touch, guide, parts, rig, views, label, mark = null
     <div className={`task-picture pose-picture pose-bg-${backdrop}`}>
       <div className="pose-stack" style={box}>
         {touch ? <img className="pose-layer" src={touch} alt="손질 그림" /> : null}
+        {/* W75real-13: the 모형 is greyed (pose.css) so its own part colours are not read as the 부위 colours of the dots,
+            and lies under the 부위 colours, which stay clear; where it leaves the picture it still shows. */}
+        {guide ? <img className="pose-layer pose-model" src={guide} alt="그림 위에 겹친 모형" hidden={!views.model} /> : null}
         {parts ? <img className="pose-layer pose-parts" src={parts} alt="부위마다 다른 색으로 칠한 그림" hidden={!views.parts} /> : null}
-        {guide ? <img className="pose-layer" src={guide} alt="그림 위에 겹친 모형" hidden={!views.model} /> : null}
         {hidden && size ? <HiddenCells parts={hidden} colors={colors} width={size.width} height={size.height} scale={scale} /> : null}
         {mark && size ? <PartHighlight guide={mark} width={size.width} height={size.height} scale={scale} /> : null}
         {rig && views.joints && size ? <JointOverlay rig={rig} moved={new Set()} side="after" scale={scale} focus={focus} /> : null}
@@ -249,6 +271,8 @@ export function PoseTask(p: {
   onOpenBody: (id: string, stageId: string) => void
   /** 리뷰 6: the marks of the picked check row (useTaskChecks). */
   checkMarks?: Mark[]
+  /** W75real-10: the check card's 「다시 검사」 (useTaskChecks), offered in 「지금 할 일」 when a check waits for it. */
+  recheck?: { stageId: string; ready: boolean; run: () => void } | null
   head: React.ReactNode
   checks: React.ReactNode
   records: React.ReactNode
@@ -270,11 +294,12 @@ export function PoseTask(p: {
   const preparePose = (request: PosePrepareRequest) => window.aixelStages.preparePose(target, request)
 
   const going = run !== null
-  const runWhy = going ? '이 일의 실행이 끝난 뒤 할 수 있습니다.' : null
-  const why = task.lockedWhy ?? runWhy
   const modelRun = run && run.target.stageId === MANNEQUIN_STAGE ? run : null
   const fitting = modelRun !== null && run?.state !== 'done'
   const waiting = run && run.state === 'done' && run.decision === 'waiting' ? run : null
+  const runLock = runLockWhy(going, waiting !== null, '일')
+  const runWhy = runLock ? `${runLock}.` : null
+  const why = task.lockedWhy ?? runWhy
 
   const once = async (job: () => Promise<void>): Promise<void> => {
     if (busy) return
@@ -309,8 +334,9 @@ export function PoseTask(p: {
     p.reload()
   })
   const aiCard = <AiFitCard pick={pick} open={aiOpen} why={why} busy={busy} onSend={() => void send()} onClose={() => setAiOpen(false)} />
+  // W75real-11: a result is taken on its stage screen; this is the one way there, so it comes first and orange.
   const resultButton = waiting && p.onClassic
-    ? <button type="button" className="btn" onClick={() => p.onClassic?.(waiting.target.stageId)}>결과 보기 · 단계 화면</button> : null
+    ? <button type="button" className="btn btn-primary" onClick={() => p.onClassic?.(waiting.target.stageId)}>결과 보기 · 단계 화면</button> : null
 
   // The 손질 판 the pose stands on: the one it used while it is behind (asking, or 「이전 판 그대로」), else the newest.
   const usedTouch = view.pose?.upstream?.used.version ?? null
@@ -342,7 +368,7 @@ export function PoseTask(p: {
       <PoseFirst body={body} touchName={touchName} touchPreview={touchPreview} ai={ai} aiOpen={aiOpen} busy={busy} why={why} fitting={fitting}
         head={p.head} checks={p.checks} records={p.records}
         side={<>{errorLine}{p.side}</>} aiCard={aiCard}
-        action={(buttons, text) => p.action(<>{buttons}{resultButton}</>, text)}
+        action={(buttons, text) => p.action(<>{resultButton}{buttons}</>, text)}
         onAi={() => setAiOpen(true)} onDirect={() => void direct()} onAsIs={() => void asIs()} />
     )
   }
@@ -439,7 +465,17 @@ export function PoseTask(p: {
       </>
     )
     const blocks = task.confirmHash ? null : poseBlocks(s)
-    text = blocks ? `확정을 막는 것: ${blocks}. ${blockingChecks(s.model).length ? '모형은 「모형 다시 맞추기」나 「AI로 다시」로 고칩니다.' : '관절과 부위는 「편집기에서 관절·부위 고치기」로 고칩니다.'}`
+    const blockWords = blocks ? poseBlockText(s, p.recheck?.stageId ?? null) : null
+    if (blockWords?.recheck && p.recheck) {
+      const { ready, run: recheckNow } = p.recheck
+      buttons = (
+        <>
+          <button type="button" className="btn btn-primary" disabled={busy || !ready} title={ready ? undefined : '검사하는 중입니다…'} onClick={recheckNow}>다시 검사</button>
+          {buttons}
+        </>
+      )
+    }
+    text = blockWords ? blockWords.text
       : stale ? `이전 판 그대로 쓰는 중입니다. 픽셀 손질 ${stale.used ?? '?'}판 기준이라 최신 아님으로 남습니다.`
         : '모형, 관절, 부위를 한 그림에서 보고 확정합니다. 확정을 누르면 세 작업본이 함께 저장됩니다. 하나라도 저장하지 못하면 확정으로 치지 않습니다.'
   }
@@ -470,7 +506,7 @@ export function PoseTask(p: {
         {p.records}
       </main>
       <aside className="task-side">
-        {p.action(<>{buttons}{resultButton}</>, text)}
+        {p.action(<>{resultButton}{buttons}</>, text)}
         {errorLine}
         {recut ? <PoseRecutCard ask={recut} /> : null}
         <section className="card" aria-label="모형">

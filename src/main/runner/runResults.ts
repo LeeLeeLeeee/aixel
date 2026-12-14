@@ -378,7 +378,8 @@ export function createRunResults<P extends PreparedRun, S extends ScriptResult, 
       guard
     )
     const skipped = taken.skipped > 0 ? ` · 팔레트에 없는 색이라 ${taken.skipped}칸은 넣지 않음` : ''
-    const values = [taken.rig ? '리그 편집' : '', taken.finish ? '마무리 값' : ''].filter(Boolean).join('과 ')
+    // W75real-26: the person knows 관절 and 부위, not 「리그」.
+    const values = [taken.rig ? '관절과 부위 편집' : '', taken.finish ? '마무리 값' : ''].filter(Boolean).join(', ')
     const accepted = !taken.bundle ? `실행 ${view.number}: 넣을 편집이 없어 작업본은 그대로입니다${skipped}`
       : taken.taken > 0 && values ? `실행 ${view.number}의 결과를 받아들였습니다(${taken.taken}칸과 ${values})`
         : taken.taken > 0 ? `실행 ${view.number}의 ${request.cellsOnly ? '칸만' : '결과를'} 받아들였습니다(${taken.taken}칸)${skipped}`

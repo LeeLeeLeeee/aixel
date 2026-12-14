@@ -366,7 +366,7 @@ export function scopeText(stage: StageView, task: RunTask, inputText: string | n
     }
     if (task.kind === 'stage') {
       if (stage.def.candidates) return `시안 ${task.design?.count ?? 1}장 · 요청 글에서`
-      if (task.rig?.job === 'redraw-part') return '이 부위만 다시 받기'
+      if (task.rig?.job === 'redraw-part') return '가려진 칸 다시 받기'
       if (task.rig) return `${task.rig.parts.join(', ')} · ${task.rig.job === 'draw-hidden' ? '가려진 곳 그리기' : task.rig.job === 'draw-short' ? '꺾여서 다시 그릴 부위 그리기' : '검토 지적 고치기'}`
       const finish = finishTarget(stage, true)
       if (finish) return `${finish} · 지금 작업본(${inputText ?? '앞 단계 확정 판'}에서 시작)`
@@ -549,6 +549,15 @@ export function canceledAction(kind: TaskActionKind, shown: { chip: Chip; text: 
   return { chip: kind === 'blocked' ? shown.chip : { text: '취소함', tone: 'wait' }, text: shown.text ? `${line} ${shown.text}` : line }
 }
 
+/**
+ * Why a button waits on a run of this stage (or task). W75real-12: a run that ended with a result to take or throw away
+ * is not running any more; the button waits on that answer.
+ */
+export function runLockWhy(going: boolean, waiting: boolean, of: '단계' | '일'): string | null {
+  if (waiting) return '결과를 받거나 버린 뒤 할 수 있습니다'
+  return going ? `이 ${of}의 실행이 끝난 뒤 할 수 있습니다` : null
+}
+
 /** The chip, headline and line of 「지금 할 일」 for each kind (taskActionKind). The buttons come from the task body. */
 export function taskActionWords(kind: TaskActionKind, c: {
   task: CharacterTaskId
@@ -573,7 +582,11 @@ export function taskActionWords(kind: TaskActionKind, c: {
       chip: { text: '확인 필요', tone: 'mine' }, title: '받은 결과가 직접 칠한 칸과 겹칩니다',
       text: '정하기 전에는 확정할 수 없습니다. 겹친 칸마다 고르거나, 한 번에 받아들이거나 버립니다.'
     }
-    case 'result': return { chip: { text: '확인 필요', tone: 'mine' }, title: '결과가 왔습니다', text: '그림에서 견주어 보고 받거나 버립니다.' }
+    // W75real-11: 자세 확인 shows no result to take; its 「결과 보기 · 단계 화면」 opens the stage screen that does.
+    case 'result': return {
+      chip: { text: '확인 필요', tone: 'mine' }, title: '결과가 왔습니다',
+      text: c.task === 'pose' ? '「결과 보기 · 단계 화면」에서 그림을 견주어 보고 받거나 버립니다.' : '그림에서 견주어 보고 받거나 버립니다.'
+    }
     case 'asking': return { chip: { text: '확인 필요', tone: 'mine' }, title: c.asking ?? '먼저 골라 주세요', text: null }
     case 'stopped': return { chip: chip('blocked'), title: '실행이 끝나지 못했습니다', text: c.runWhat }
     case 'save-failed': return {
