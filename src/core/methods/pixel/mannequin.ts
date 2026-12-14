@@ -314,10 +314,9 @@ export function mannequinChecks(fit: MannequinFit, picture: Rgba): MannequinChec
       : `모형 칸의 ${share}%만 손질 그림 위에 있습니다. 보는 방향, 크기, 관절 위치를 확인해 주세요` })
   const box = opaqueBox(picture)
   if (box && mBottom >= 0) {
-    const topDiff = geometry === 'humanoid-v1' ? mTop - box.top : headTop - drawnHeadTop
-    if (Number.isFinite(topDiff)) {
-      checks.push({ id: 'top', level: 'warn', ok: Math.abs(topDiff) <= 1, text: topDiff === 0 ? '머리 꼭대기가 손질 그림과 같은 줄' : `머리 꼭대기가 손질 그림보다 ${Math.abs(topDiff)}칸 ${topDiff < 0 ? '위' : '아래'}` })
-    }
+    // Without paint overlapping the head, compare the top rows of the whole model and picture.
+    const topDiff = Number.isFinite(drawnHeadTop) ? headTop - drawnHeadTop : mTop - box.top
+    checks.push({ id: 'top', level: 'warn', ok: Math.abs(topDiff) <= 1, text: topDiff === 0 ? '머리 꼭대기가 손질 그림과 같은 줄' : `머리 꼭대기가 손질 그림보다 ${Math.abs(topDiff)}칸 ${topDiff < 0 ? '위' : '아래'}` })
     const bottomDiff = mBottom - box.bottom
     const bottom = geometry === 'parts' ? '바닥 줄' : '발 줄'
     checks.push({ id: 'bottom', level: 'warn', ok: Math.abs(bottomDiff) <= 1, text: bottomDiff === 0 ? `${bottom}이 손질 그림과 같은 줄` : `${bottom}이 손질 그림보다 ${Math.abs(bottomDiff)}칸 ${bottomDiff < 0 ? '위' : '아래'}` })

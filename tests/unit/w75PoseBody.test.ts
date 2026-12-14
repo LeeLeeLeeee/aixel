@@ -1,7 +1,7 @@
 import { createElement as h } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { beforeAll, describe, expect, it } from 'vitest'
-import { legChecks, mannequinCheckLabel, mannequinChecks } from '../../src/core/methods/pixel/mannequin'
+import { initialFit, legChecks, mannequinCheckLabel, mannequinChecks } from '../../src/core/methods/pixel/mannequin'
 import { modelJointGaps } from '../../src/core/methods/pixel/mannequinRig'
 import { assetCheckSettings, createCharacter } from '../../src/core/stages'
 import { brokenPartsCheck, readRigCheckReport } from '../../src/core/stages/rigStages'
@@ -19,7 +19,7 @@ import type { RunRigSnapshot } from '../../src/shared/runs'
 import type { StageCheck, StageView } from '../../src/shared/stages'
 import type { RigPartLayer, RigSkeleton } from '../../src/core/methods/pixel/document'
 import { tempLibrary } from './helpers'
-import type { Rgba } from '../../src/core/png'
+import { blankImage, setPixel, type Rgba } from '../../src/core/png'
 
 // W75 고침 pose: 자세 확인의 부위·관절 이름과 검사 글을 몸 틀(물고기, 탈것, 물개)에 맞춤. 사람형·네발은 그대로.
 
@@ -242,4 +242,16 @@ it.each(['head', 'skull'])('리뷰 checks: 머리(%s) 밖에 있는 태엽 열�
   data[(firstHead - 80) * 4 + 3] = 255
   data[(firstHead - 160) * 4 + 3] = 255
   expect(top()).toMatchObject({ ok: false, text: '머리 꼭대기가 손질 그림보다 2칸 아래' })
+})
+
+it('머리 자리와 그림이 겹치지 않아도 머리 줄 어긋남을 알린다', () => {
+  const picture = blankImage(96, 96)
+  for (let y = 10; y < 90; y++) {
+    for (let x = 30; x < 66; x++) setPixel(picture, x, y, '#c0602e')
+  }
+  const fit = initialFit('quadruped', { azimuth: 270, elevation: 0 }, picture)
+  const top = mannequinChecks(fit, picture).find(({ id }) => id === 'top')
+  expect(top).toMatchObject({
+    level: 'warn', ok: false, text: '머리 꼭대기가 손질 그림보다 37칸 아래'
+  })
 })
