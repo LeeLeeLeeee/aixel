@@ -82,8 +82,11 @@ export function knownPartLabel(id: string): string | null {
   return word === null ? null : `${side}${word}${numbers}`
 }
 
-export function partLabel(id: string): string {
-  return knownPartLabel(id) ?? id.replaceAll('_', ' ')
+/** A body plan's own part names by id (물고기 `fin_l` → 왼 가슴지느러미), for the plans made of parts (bodyWords.ts). */
+export type PartNames = Readonly<Record<string, string>>
+
+export function partLabel(id: string, names?: PartNames): string {
+  return names?.[id] ?? knownPartLabel(id) ?? id.replaceAll('_', ' ')
 }
 
 /** U5: where a bone turns, by the bone (its pivot is the joint with its parent): `leg_l_lo` → 왼 무릎. */
@@ -112,9 +115,12 @@ export function jointLabel(kind: 'pivot' | 'end' | 'tip', name: string, modelPar
   return `${modelPartLabel ?? partLabel(name)} ${kind === 'pivot' ? '뿌리' : '끝'}`
 }
 
-/** U5: part ids in a check's words written as part names (`arm_l_lo (29, 37)` → `왼 아래팔 (29, 37)`); other words stay. */
-export function partNamesIn(text: string): string {
-  return text.replace(/(?:fx\.)?\b[a-z][a-z0-9]*(?:_[a-z0-9]+)*\b/g, (id) => knownPartLabel(id) ?? id)
+/**
+ * U5: part ids in a check's words written as part names (`arm_l_lo (29, 37)` → `왼 아래팔 (29, 37)`); other words stay.
+ * W75: `names`, the body plan's own names, come first (물고기 `fin_l` → 왼 가슴지느러미).
+ */
+export function partNamesIn(text: string, names?: PartNames): string {
+  return text.replace(/(?:fx\.)?\b[a-z][a-z0-9]*(?:_[a-z0-9]+)*\b/g, (id) => names?.[id] ?? knownPartLabel(id) ?? id)
 }
 
 /** U5: a chain's name for the screen: its own word when it has one (`fl_l` → 왼 앞다리, `tail` → 꼬리), else its first and last parts' names. */

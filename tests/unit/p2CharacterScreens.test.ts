@@ -47,6 +47,11 @@ describe('2-2: a review that said 「아니요」', () => {
 })
 
 describe('2-11: check words a person reads', () => {
+  it('keeps both visibility counts in a folded occlusion check', () => {
+    const text = '5번: 오른 앞발이 거의 다 가려져 사라짐(1/40칸 보임, 4번은 27칸).'
+    expect(groupIssues([{ text, rule: 'vanish' }], [])[0].label).toBe(text.slice(4))
+  })
+
   it('cell lists fold behind the row, and one rule is one row over its cuts', () => {
     expect(splitCells('3번: 혼자 튀어나온 칸 2칸 — 칸(x,y): (49,4), (50,4)')).toEqual({ head: '3번: 혼자 튀어나온 칸 2칸', cells: '칸(x,y): (49,4), (50,4)' })
     const frames = [{ id: 'f1' }, { id: 'f2' }, { id: 'f3' }]

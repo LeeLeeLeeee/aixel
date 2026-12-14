@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { buildPastMotionReview, pickGoing, pickMotion, resumePickMotion, stopPickMotion, withRuns } from '../../src/main/motionPick'
 import { pickStepWords } from '../../src/renderer/stage/pickCards'
-import { TEMPLATE_BUILD, type DrawnCutState, type MotionView, type PickJob, type PickStep } from '../../src/shared/motions'
+import { TEMPLATE_BUILD, type DrawnCutState, type MotionView, type PickInfo, type PickJob, type PickStep } from '../../src/shared/motions'
 import type { RunStartRequest } from '../../src/shared/runs'
 
 const mock = vi.hoisted(() => ({
@@ -56,7 +56,16 @@ afterEach(() => vi.resetAllMocks())
 
 describe('W71 짓기', () => {
   it('자세 그림부터 받은 다음 컷을 그리고 기본 동작의 자세 검토 알림을 요청하지 않는다', async () => {
-    startWith([step('walk')])
+    const state = startWith([step('walk')])
+    const start = mock.start.getMockImplementation()!
+    const progress: PickInfo['jobs'][number]['progress'][] = []
+    mock.start.mockImplementation(async (request: RunStartRequest) => {
+      const answer = await start(request)
+      const counts = request.task.kind === 'stage' && request.task.drawCuts ? { done: null, total: null } : { done: 3, total: 4 }
+      mock.active.mockReturnValueOnce({ ...answer.run, state: 'running', progress: counts })
+      progress.push(withRuns(target, state).progress)
+      return answer
+    })
     mock.open.mockResolvedValueOnce(view('walk', null)).mockResolvedValueOnce(view('walk', 'pose', 'missing', 'base'))
       .mockResolvedValueOnce(view('walk', 'drawn', 'drawn', 'base'))
     await pickMotion(target, request, worker, options)
@@ -66,6 +75,13 @@ describe('W71 짓기', () => {
       [{ kind: 'stage', drawCuts: { cuts: ['walk-1'] } }, worker, 'pose']
     ])
     expect(mock.accept.mock.calls.map(([input]) => input.runId)).toEqual(['walk-pose', 'walk-draw'])
+    const startedAt = progress[0]?.startedAt
+    expect(startedAt).toEqual(expect.any(String))
+    expect(progress).toEqual([
+      { startedAt, phase: '자세 그림 짓는 중(3/4컷)' },
+      { startedAt, phase: '컷 그리는 중(1컷)' }
+    ])
+    expect(withRuns(target, state).progress).toBeUndefined()
   })
 
   it('자세 그림만 지은 방향과 일부만 그린 방향을 남은 컷부터 잇는다', async () => {
@@ -100,11 +116,22 @@ describe('W71 짓기', () => {
     const input = { runId: 'refusal', seenDraftHash: null }
     await buildPastMotionReview(here, input, options)
     await finished()
-    expect(mock.override).toHaveBeenCalledWith(here, input, options)
+    expect(mock.override).toHaveBeenCalledWith(here, input, options, expect.any(Function))
     expect(mock.open).toHaveBeenCalledWith({ ...target, stageId: 'walk-ne' })
     expect(mock.start).toHaveBeenCalledWith({
       target: here, task: { kind: 'stage', drawCuts: { cuts: ['walk-1'] } }, worker, seenDraftHash: 'pose'
     })
+  })
+
+  it.each(['drawn', 'parts'] as const)('짓기 기록 없는 %s 동작에서 검토를 넘길 때 진행 콜백을 넘긴다', async (picture) => {
+    const here = { ...target, stageId: 'walk' }
+    const input = { runId: 'refusal', seenDraftHash: null }
+    const onProgress = vi.fn()
+    mock.open.mockResolvedValue({ ...view('walk', null), picture, name: job.name })
+    mock.read.mockResolvedValue(null)
+    await buildPastMotionReview(here, input, options, onProgress)
+    expect(mock.override).toHaveBeenCalledWith(here, input, options, onProgress)
+    expect(mock.resume).not.toHaveBeenCalled()
   })
 
   it('결과에서 비워 둔 컷이 있으면 남은 방향을 시작하기 전에 멈춘다', async () => {
@@ -156,7 +183,7 @@ describe('W71 짓기', () => {
 
   it('대기열의 컷 실행을 그리는 중으로 표시하지 않는다', () => {
     const state = startWith([step('walk')])
-    mock.active.mockReturnValue({ task: { kind: 'stage', drawCuts: { cuts: ['walk-1'] } }, state: 'queued', worker })
+    mock.active.mockReturnValue({ task: { kind: 'stage', drawCuts: { cuts: ['walk-1'] } }, state: 'queued', worker, progress: { done: null, total: null } })
     expect(withRuns(target, state).steps[0].text).toBe('컷 그리기 대기 중')
   })
 
@@ -169,7 +196,7 @@ describe('W71 짓기', () => {
     mock.settled.mockResolvedValue({ state: 'canceled' })
     await resumePickMotion(target, job.name, worker, options)
     await vi.waitFor(() => expect(mock.start).toHaveBeenCalledOnce())
-    mock.active.mockReturnValue({ task: { kind: 'stage', drawCuts: { cuts: ['walk-1'] } }, state: 'running', worker })
+    mock.active.mockReturnValue({ task: { kind: 'stage', drawCuts: { cuts: ['walk-1'] } }, state: 'running', worker, progress: { done: null, total: null } })
     expect(withRuns(target, state).steps[0].text).toBe('컷 그리는 중')
     await stopPickMotion(target, job.name)
     finishStart({ ok: true, run: { runId: 'walk-draw', state: 'running' } })

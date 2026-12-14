@@ -1,11 +1,12 @@
 import { useState } from 'react'
 import type { EditorStart } from '../../editor/editorEntry'
 import { partLabel } from '../../../core/methods/pixel/rigNames'
+import { bodyJointLabel, bodyPartNames, lookCheckText } from '../../../shared/bodyWords'
 import { wordJosa } from '../../../shared/korean'
 import type { PoseHiddenPart } from '../../../shared/characterTasks'
 import { MANNEQUIN_STAGE } from '../../../shared/mannequin'
 import { RUN_TOOL_LABELS, type RunChoice, type RunRigSnapshot, type RunStartRequest } from '../../../shared/runs'
-import type { CellPoint, PartGuide, StageGraph, StageResult, StageTarget, StageView } from '../../../shared/stages'
+import type { CellPoint, PartGuide, StageBody, StageGraph, StageResult, StageTarget, StageView } from '../../../shared/stages'
 import { RunChoiceFields, saveTool, useRunChoice } from '../../common/RunChoice'
 import { useAssetRuns } from '../../common/TopBar'
 import { checkKey } from '../Cards'
@@ -30,10 +31,11 @@ export interface PosePart {
 }
 
 export function posePartList(parts: StageView | undefined, rig: RunRigSnapshot | null): PosePart[] {
+  const names = bodyPartNames(parts?.body)
   return (parts?.partIds ?? []).map((id) => {
     const guide = parts?.partGuide?.find((part) => part.id === id)
     return {
-      id, label: partLabel(id), color: guide?.color ?? null, seen: !!guide?.spans.length,
+      id, label: partLabel(id, names), color: guide?.color ?? null, seen: !!guide?.spans.length,
       point: rig?.bones.find((bone) => bone.id === id)?.pivot ?? null
     }
   })
@@ -52,20 +54,34 @@ export function partEditorShortcuts(part: PosePart): { key: PartEditorKey; label
 }
 
 /**
- * A7 「이 부위만 다시 받기」 (리드 전달 계약): a stage run on 부위 with `redraw-part` and the one part. The result comes
+ * A7 「가려진 칸 다시 받기」 (리드 전달 계약; W75real-09: was 「이 부위만 다시 받기」): a stage run on 부위 with `redraw-part` and the one part. The result comes
  * back as the run's partPictures and overlaps and is taken on the result screen; only that part's hidden cells change.
  */
 export function redrawPartRequest(target: StageTarget, partId: string, choice: RunChoice, seenDraftHash: string): RunStartRequest {
   return { target, task: { kind: 'stage', rig: { job: 'redraw-part', parts: [partId] } }, worker: { type: 'cli', choice }, seenDraftHash }
 }
 
-/** A 부위 검토 지적 reads 「<part id> · what」: the part is named for the screen. */
-export function lookText(text: string): string {
-  const [part, ...rest] = text.split(' · ')
-  return rest.length ? [partLabel(part), ...rest].join(' · ') : text
+/** A 부위 검토 지적 reads 「<part id> · what」: the part is named for the screen (W75: by the plan's own name). */
+export const lookText = lookCheckText
+
+/**
+ * W75real-09: the line under 「가려진 칸 다시 받기…」. The run changes only the part's covered cells, so a part cut wrong
+ * (no cell of it seen, or a boundary off) is fixed with 「편집기로 · 부위 경계 고치기」, offered first when nothing shows.
+ */
+export function redrawHint(part: PosePart): { text: string; warn: boolean } {
+  if (!part.seen) {
+    return {
+      warn: true,
+      text: '이 부위는 그림에 보이는 칸이 없습니다. 가려진 칸을 다시 받아도 보이는 칸과 경계는 그대로라, 먼저 「편집기로 · 부위 경계 고치기」로 경계를 고쳐 주세요.'
+    }
+  }
+  return {
+    warn: false,
+    text: '고른 부위의 가려진 칸만 AI에게 다시 받습니다. 부위가 잘못 잘렸으면 「편집기로 · 부위 경계 고치기」로 고칩니다. 누르면 바로 보내지 않고, 부위와 AI를 확인한 뒤 「보내기」로 요청합니다.'
+  }
 }
 
-/** 「이 부위만 다시 받기…」 opened: what goes and to which AI, then 보내기 (공통 규칙: AI 실행은 고른 뒤 보내기). */
+/** 「가려진 칸 다시 받기…」 opened: what goes and to which AI, then 보내기 (공통 규칙: AI 실행은 고른 뒤 보내기). */
 export function PartRedrawConfirm({ part, pick, why, busy, onSend, onClose }: {
   part: PosePart
   pick: ReturnType<typeof useRunChoice>
@@ -75,8 +91,8 @@ export function PartRedrawConfirm({ part, pick, why, busy, onSend, onClose }: {
   onClose: () => void
 }): React.JSX.Element {
   return (
-    <fieldset className="pose-send" aria-label="이 부위만 다시 받기 확인">
-      <legend>이 부위만 다시 받기 · 보내기 전 확인</legend>
+    <fieldset className="pose-send" aria-label="가려진 칸 다시 받기 확인">
+      <legend>가려진 칸 다시 받기 · 보내기 전 확인</legend>
       <p className="hint">보내는 것: 「{part.label}」 부위와 그 둘레 그림. 고른 부위의 가려진 칸만 바뀌고, 손질 그림과 같은 합친 그림은 그대로 둡니다. 직접 칠한 칸과 겹치면 받기 전에 칸마다 고릅니다.</p>
       <RunChoiceFields pick={pick} toolLabel="그릴 AI" />
       <div className="task-action-buttons">
@@ -112,6 +128,57 @@ export function HiddenCells({ parts, colors, width, height, scale }: {
           fill={painted ? colors[id] : undefined} className={painted ? undefined : 'pose-hidden-empty'} />
       )))}
     </svg>
+  )
+}
+
+/** W75plans-3: every joint point of the 관절 작업본 with its name, as the 관절 편집기 names it (editorService.rigView). */
+export function poseJointPoints(rig: RunRigSnapshot, body: StageBody | null | undefined): { key: string; label: string; point: CellPoint }[] {
+  return [
+    ...rig.bones.map(({ id, pivot }) => ({ key: id, label: bodyJointLabel('pivot', id, id, body), point: pivot })),
+    ...(rig.ikEnds ?? []).map(({ id, boneId, point }) => ({ key: `ik:${id}`, label: bodyJointLabel('end', id, boneId, body), point })),
+    ...Object.entries(rig.tips ?? {}).map(([id, point]) => ({ key: `tip:${id}`, label: bodyJointLabel('tip', id, id, body), point }))
+  ]
+}
+
+/** Px apart on screen under which two joint dots share one place to point at (the 14px spot each one takes). */
+const JOINT_SPOT = 14
+
+/**
+ * Joint points that lie on one spot at this scale, as one spot naming them all (물고기 기본 모형: 몸 앞 뿌리와 머리 뿌리
+ * on the same cell), so no joint's name hides under another dot.
+ */
+export function jointSpots(points: { key: string; label: string; point: CellPoint }[], scale: number): { key: string; label: string; point: CellPoint }[] {
+  const spots: { key: string; labels: string[]; point: CellPoint }[] = []
+  for (const { key, label, point } of points) {
+    const near = spots.find((s) => Math.hypot(s.point.x - point.x, s.point.y - point.y) * scale < JOINT_SPOT)
+    if (near) near.labels.push(label)
+    else spots.push({ key, labels: [label], point })
+  }
+  return spots.map(({ key, labels, point }) => ({ key, label: labels.join(', '), point }))
+}
+
+/**
+ * W75plans-3: the joint dots (JointOverlay) take the mouse and keyboard focus here and show their name beside the dot.
+ * The name is laid over the picture, so neither the picture nor the buttons under it move when it comes and goes; a dot
+ * on the picture's right half has its name on its left, so the picture's edge does not cut it.
+ */
+export function JointNames({ rig, body, scale }: { rig: RunRigSnapshot; body: StageBody | null | undefined; scale: number }): React.JSX.Element {
+  const [at, setAt] = useState<string | null>(null)
+  const points = jointSpots(poseJointPoints(rig, body), scale)
+  const shown = points.find(({ key }) => key === at) ?? null
+  const c = (v: number): number => (v + 0.5) * scale
+  const leave = (key: string) => (): void => setAt((now) => (now === key ? null : now))
+  return (
+    <div className="pose-joint-names" role="group" aria-label="관절 점 이름">
+      {points.map(({ key, label, point }) => (
+        <span key={key} className="pose-joint-hit" tabIndex={0} role="img" aria-label={label} style={{ left: c(point.x), top: c(point.y) }}
+          onPointerEnter={() => setAt(key)} onPointerLeave={leave(key)} onFocus={() => setAt(key)} onBlur={leave(key)} />
+      ))}
+      {shown ? (
+        <span className={shown.point.x * 2 >= rig.width ? 'pose-joint-name pose-joint-name-left' : 'pose-joint-name'} aria-hidden="true"
+          style={{ left: c(shown.point.x), top: c(shown.point.y) }}>{shown.label}</span>
+      ) : null}
+    </div>
   )
 }
 
@@ -173,7 +240,7 @@ export function poseRigLinks(p: {
 
 /**
  * The rest of 자세 확인 after the parts are cut (시안 Pose 오른쪽): 부위 칩, 고른 부위 with its editor shortcuts and
- * 「이 부위만 다시 받기…」, then 관절·부위 편집기, 무기 뼈 and 부위 검토. The review, 지적 고치기, 넘기기, 가려진 곳 그리기
+ * 「가려진 칸 다시 받기…」, then 관절·부위 편집기, 무기 뼈 and 부위 검토. The review, 지적 고치기, 넘기기, 가려진 곳 그리기
  * and 부위로 몸 틀 come from the parts stage's own `useRigActions`, as on its stage screen.
  */
 export function PoseParts(p: {
@@ -239,7 +306,7 @@ export function PoseParts(p: {
   const editable = parts.def.editable
   const editWhy = !editable ? '이 부위는 편집기에서 열 수 없습니다.' : busyWhy
 
-  // 이 부위만 다시 받기: picked part and AI first, then 보내기 (공통 규칙: AI 실행 단추는 바로 보내지 않음).
+  // 가려진 칸 다시 받기: picked part and AI first, then 보내기 (공통 규칙: AI 실행 단추는 바로 보내지 않음).
   const redrawPart = redrawOpen && redrawOpen === part?.id ? part : null
   const redrawWhy = busyWhy ?? (!parts.draft ? '부위 작업본이 있을 때 보낼 수 있습니다.' : pick.why)
   const sendRedraw = (): Promise<void> => once(async () => {
@@ -248,12 +315,14 @@ export function PoseParts(p: {
     const started = await window.aixelRuns.startRun(redrawPartRequest(target, redrawPart.id, pick.choice, parts.draft.documentHash))
     if (!started.ok) return setError(started.error)
     setRedrawOpen(null)
-    setMessage(started.message ?? `「${redrawPart.label}」 부위만 다시 받도록 보냈습니다.`)
+    setMessage(started.message ?? `「${redrawPart.label}」 부위의 가려진 칸을 다시 받도록 보냈습니다.`)
     p.reload()
   })
 
-  // 무기 뼈 (W56b): the 관절 draft's 「무기」 row and its one button.
+  // 무기 뼈 (W56b): the 관절 draft's 「무기」 row and its one button. W75: a body made of parts (물고기, 탈것) without a
+  // 무기 row has no 무기 in the card's title either; 사람형 and 네발 keep it, a weapon may be added later.
   const weaponRow = p.joints?.checks?.checks.find(({ id }) => id === 'weapon') ?? null
+  const reviewTitle = !weaponRow && parts.body?.limbs === false ? '관절, 부위 검토' : '관절, 무기, 부위 검토'
   const weaponWhy = busyWhy ?? (!p.joints?.draft ? '관절 작업본이 있을 때 바꿀 수 있습니다.' : null)
   const setWeapon = (add: boolean): Promise<void> => once(async () => {
     const draft = p.joints?.draft
@@ -275,7 +344,7 @@ export function PoseParts(p: {
             <p className="hint">관절 점 · {part.point ? `(${part.point.x}, ${part.point.y})` : '없음'}{part.seen ? '' : ' · 그림에 보이지 않는 부위'}</p>
             <div className="task-action-buttons">
               {partEditorShortcuts(part).map(({ key, label, stageId, start, why }) => (
-                <button key={key} type="button" className="btn" disabled={editWhy !== null || why !== null} title={editWhy ?? why ?? undefined}
+                <button key={key} type="button" className={key === 'move' && redrawHint(part).warn ? 'btn btn-primary' : 'btn'} disabled={editWhy !== null || why !== null} title={editWhy ?? why ?? undefined}
                   onClick={() => p.onEditor(stageId, p.method, undefined, start)}>{label}</button>
               ))}
             </div>
@@ -284,15 +353,15 @@ export function PoseParts(p: {
               <PartRedrawConfirm part={redrawPart} pick={pick} why={redrawWhy} busy={busy} onSend={() => void sendRedraw()} onClose={() => setRedrawOpen(null)} />
             ) : (
               <>
-                <button type="button" className="btn" disabled={busyWhy !== null} onClick={() => setRedrawOpen(part.id)}>이 부위만 다시 받기…</button>
-                <p className="hint">누르면 바로 보내지 않습니다. 부위와 쓸 AI를 확인한 뒤 「보내기」를 눌러야 요청합니다.</p>
+                <button type="button" className="btn" disabled={busyWhy !== null} onClick={() => setRedrawOpen(part.id)}>가려진 칸 다시 받기…</button>
+                <p className={redrawHint(part).warn ? 'hint hint-warn' : 'hint'}>{redrawHint(part).text}</p>
               </>
             )}
           </>
         ) : <p className="hint">위에서 부위를 고르면 그 부위의 관절 점과 편집기 단추가 나옵니다.</p>}
       </section>
-      <section className="card pose-review" aria-label="관절, 무기, 부위 검토">
-        <h2>관절, 무기, 부위 검토</h2>
+      <section className="card pose-review" aria-label={reviewTitle}>
+        <h2>{reviewTitle}</h2>
         <div className="task-action-buttons">
           <button type="button" className="btn" disabled={editWhy !== null} onClick={() => p.onEditor(PARTS, p.method, undefined, { partId: part?.id })}>편집기에서 관절·부위 고치기</button>
         </div>
@@ -309,7 +378,7 @@ export function PoseParts(p: {
           <div className="pill-row" role="group" aria-label="검토 지적 고르기">
             {looks.map((check) => (
               <button key={checkKey(check)} type="button" className="pill" aria-pressed={checks.selected === checkKey(check)}
-                onClick={() => { rigActions.clearPass(); checks.select(checks.selected === checkKey(check) ? null : checkKey(check)) }}>{lookText(check.text)}</button>
+                onClick={() => { rigActions.clearPass(); checks.select(checks.selected === checkKey(check) ? null : checkKey(check)) }}>{lookText(check.text, bodyPartNames(parts.body))}</button>
             ))}
           </div>
         ) : null}

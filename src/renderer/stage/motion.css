@@ -56,6 +56,14 @@
 .motion-rig-cut .input { width: 100%; min-width: 0; }
 .motion-pictures { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 8px; }
 .motion-pictures .pic { height: 238px; min-height: 0; }
+.motion-rejected-sheet {
+  display: block;
+  inline-size: 100%;
+  block-size: 238px;
+  object-fit: contain;
+  image-rendering: pixelated;
+  background: var(--surface-2, #1d1d22);
+}
 .motion-preview-play { inline-size: 4.5em; }
 .motion-preview-count { inline-size: 6em; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .motion-cuts { display: flex; overflow: auto; gap: 6px; padding: 2px; }

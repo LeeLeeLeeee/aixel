@@ -6,6 +6,8 @@
  * ground fit (one build, then the body moved onto the floor row) is done by the stage, which can run Python.
  */
 import { Vector3 } from 'three'
+import { bodySlides, motionBodyNames } from '../../../shared/bodyWords'
+import type { PartNames } from '../../../shared/partNames'
 import { bodyPlanFor } from '../../../shared/bodyPlan'
 import { limbEnd, motionForBody, motionGround, motionMatch, motionPose, wheelRadius, wheelSpin } from '../../../shared/bodyMotion'
 import type { MannequinFit, MannequinPose, MannequinTemplate } from '../../../shared/mannequin'
@@ -96,19 +98,19 @@ export function needsShape(rest: { cells: number; face: string }, now: { cells: 
   return Math.abs(now.cells - rest.cells) >= NEW_SHAPE_CELLS || rest.face !== now.face || (rest.cells < END_ON_CELLS) !== (now.cells < END_ON_CELLS)
 }
 
-export function shortLabel(group: Pick<ShortGroup, 'bone' | 'step' | 'face' | 'endOn' | 'wheel' | 'part' | 'reveal'>): string {
-  if (group.reveal) return `${partLabel(group.part)} · 드러남`
-  if (group.wheel) return `${partLabel(group.bone)} 무늬 ${group.wheel.phase + 1} · ${Math.round(group.wheel.degrees)}°`
-  return `${partLabel(group.bone)} ${group.step}% · ${FACE_WORD[group.face]}${group.endOn ? ' · 카메라 쪽' : ''}`
+export function shortLabel(group: Pick<ShortGroup, 'bone' | 'step' | 'face' | 'endOn' | 'wheel' | 'part' | 'reveal'>, names?: PartNames): string {
+  if (group.reveal) return `${partLabel(group.part, names)} · 드러남`
+  if (group.wheel) return `${partLabel(group.bone, names)} 무늬 ${group.wheel.phase + 1} · ${Math.round(group.wheel.degrees)}°`
+  return `${partLabel(group.bone, names)} ${group.step}% · ${FACE_WORD[group.face]}${group.endOn ? ' · 카메라 쪽' : ''}`
 }
 
 /**
  * U1: the group as the motion screen says it to a person, 「왼 위팔 (옆)」: no length step. `shortLabel` stays the
  * shape's stored name and what the AI reads.
  */
-export function shortScreenLabel(group: Pick<ShortGroup, 'bone' | 'step' | 'face' | 'endOn' | 'wheel' | 'part' | 'reveal'>): string {
-  if (group.reveal || group.wheel) return shortLabel(group)
-  return `${partLabel(group.bone)} (${FACE_WORD[group.face]}${group.endOn ? ', 카메라 쪽' : ''})`
+export function shortScreenLabel(group: Pick<ShortGroup, 'bone' | 'step' | 'face' | 'endOn' | 'wheel' | 'part' | 'reveal'>, names?: PartNames): string {
+  if (group.reveal || group.wheel) return shortLabel(group, names)
+  return `${partLabel(group.bone, names)} (${FACE_WORD[group.face]}${group.endOn ? ', 카메라 쪽' : ''})`
 }
 const wrap = (deg: number): number => ((((deg + 180) % 360) + 360) % 360) - 180
 
@@ -302,11 +304,12 @@ export const UNMAPPED_BONES_GUIDE = '이 알림은 짓기를 막지 않습니다
  * The rig plan of `motion` on this character: one pose per cut (rot, root move, part moves, IK for planted feet and
  * the hit, depth order, turn), the motion's air, loop, travel and hit. `ground` is not fitted here (see the stage).
  */
-export function modelPlan(fit: MannequinFit, source: MotionDoc, rig: ModelRig): ModelPlan {
+export function modelPlan(fit: MannequinFit, source: MotionDoc, rig: ModelRig, cutOffset = 0): ModelPlan {
   const match = motionMatch(source, fit)
   const motion = motionForBody(source, fit, match)
   const ground = motionGround(source)
   const template = bodyPlanFor(fit)
+  const names = motionBodyNames(template)
   const { skeleton } = rig
   const camera = cameraFor(fit.view)
   const map = modelBoneMap(skeleton, fit)
@@ -442,7 +445,7 @@ export function modelPlan(fit: MannequinFit, source: MotionDoc, rig: ModelRig): 
       const ratio = flat ? Math.abs(flat.now) : b.ratio
       const restRatio = flat ? Math.abs(flat.rest) : a.ratio
       const increment = wheel?.phases ? 360 / wheel.spokes / wheel.phases : 0
-      const spin = wheel && increment && sideView && !shortened ? wheelSpin(wheel, radii, motion.travel * index) : 0
+      const spin = wheel && increment && sideView && !shortened ? wheelSpin(wheel, radii, motion.travel * (index + cutOffset)) : 0
       const phase = wheel?.phases && increment ? ((Math.round(spin / increment) % wheel.phases) + wheel.phases) % wheel.phases : 0
       if (!shortened && !phase) continue
       if (phase) wheelPatterns[drawn] = phase
@@ -564,9 +567,9 @@ export function modelPlan(fit: MannequinFit, source: MotionDoc, rig: ModelRig): 
         return (order[p.id] > order[r]) !== (i > ri)
       })
     }) : []
-    if (crossed.length) cutNotes.push(`몸 앞뒤가 바뀜(모형 기준): ${crossed.map((p) => partLabel(p.id)).join(', ')}`)
+    if (crossed.length) cutNotes.push(`몸 앞뒤가 바뀜(모형 기준): ${crossed.map((p) => partLabel(p.id, names)).join(', ')}`)
     const shortKeys = Object.values(short)
-    if (shortKeys.length) cutNotes.push(`꺾여서 다시 그릴 부위 ${shortKeys.length}개: ${shortKeys.map((key) => shortScreenLabel(groups.get(key)!)).join(', ')}`)
+    if (shortKeys.length) cutNotes.push(`꺾여서 다시 그릴 부위 ${shortKeys.length}개: ${shortKeys.map((key) => shortScreenLabel(groups.get(key)!, names)).join(', ')}`)
     for (const key of shortKeys) if (guideAt.get(key) === index) groups.get(key)!.turn = world.get(groups.get(key)!.bone) ?? 0
     cuts.push({
       pose: { rot, world: flat, move, ik, attach: {}, order: changedOrder ? order : {} },
@@ -592,8 +595,10 @@ export function modelPlan(fit: MannequinFit, source: MotionDoc, rig: ModelRig): 
   // model's keys do with it (the default walks are drawn in place).
   const travel = sideways ? round1(motion.travel * fit.scale * across * bodyRatio) : 0
   const measured = slides.length ? -slides.reduce((a, b) => a + b, 0) / slides.length : null
-  if (sideways && measured !== null && Math.abs(measured - travel) > 1) {
-    notes.push(`모형의 디딘 발은 컷마다 ${round1(measured)}칸 움직입니다. 동작의 이동 값(컷마다 ${travel}칸 뒤로)에 맞춰 디딘 발을 잡습니다`)
+  if (!bodySlides(template) && sideways && measured !== null && Math.abs(measured - travel) > 1) {
+    const subject = template.geometry === 'parts' ? '디딤 부위는' : '디딘 발은'
+    const object = template.geometry === 'parts' ? '디딤 부위를' : '디딘 발을'
+    notes.push(`모형의 ${subject} 컷마다 ${round1(measured)}칸 움직입니다. 동작의 이동 값(컷마다 ${travel}칸 뒤로)에 맞춰 ${object} 잡습니다`)
   }
   lockPlantedFeet(cuts, planted, feetAt, chains, new Map([...feetOf].map(([rigName, { bone }]) => [rigName, bone])), motion.loop, travel)
   cuts.forEach((c, i) => dropToFeet(skeleton, rootBone.id, c, [...planted[i]].map((name) => chains.get(name)!)))

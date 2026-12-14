@@ -7,7 +7,7 @@ import { MANNEQUIN_IPC, type MannequinEditorAction, type MannequinEditorView, ty
 import { openAsset } from '../core/asset'
 import { openLibrary, readCharacterElevation } from '../core/library'
 import type { PixelDocument } from '../core/methods/pixel/document'
-import { MANNEQUIN_CHECK_LABELS, drawPoseEdits, guidePng, mannequinChanges, mannequinChecks, mannequinLayer, modelEditReason } from '../core/methods/pixel/mannequin'
+import { mannequinCheckLabel, drawPoseEdits, guidePng, mannequinChanges, mannequinChecks, mannequinLayer, modelEditReason } from '../core/methods/pixel/mannequin'
 import { encodePng } from '../core/png'
 import { documentHash, StageStore } from '../core/stage'
 import { body, pngUrl } from '../core/stages/pictures'
@@ -46,7 +46,7 @@ async function view(stage: StageStore<PixelDocument>): Promise<MannequinEditorVi
   return {
     name: stage.asset.meta.name, fit, canvas: { width: picture.width, height: picture.height },
     picture: pngUrl(encodePng(picture)),
-    checks: mannequinChecks(fit, picture).map(({ id, level, ok, text }) => ({ id, label: MANNEQUIN_CHECK_LABELS[id], level: level === 'block' ? 'block' : 'notice', ok, text })),
+    checks: mannequinChecks(fit, picture).map(({ id, level, ok, text }) => ({ id, label: mannequinCheckLabel(id, fit), level: level === 'block' ? 'block' : 'notice', ok, text })),
     hash: documentHash(doc), version: (await stage.listVersions()).at(-1) ?? null,
     undoId, redoId: draft.history.undone.at(-1) ?? null,
     lastEdit: last && { reason: modelEditReason(fit, last), author: last.author },

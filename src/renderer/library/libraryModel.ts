@@ -86,9 +86,9 @@ export interface BatchOutcome {
 
 /**
  * W66 (U6a): the assets the table makes, in order: a line with no request is skipped when its name is empty too, and is a
- * problem when only the name is there. An empty name is made from the request, as the one-asset form does.
+ * problem when only the name is there. Each empty name uses the form’s generated name for that row.
  */
-export function batchEntries(rows: readonly BatchRow[], nameOf: (request: string) => string): { entries: BatchRow[]; why: string | null; duplicateWarnings: string[] } {
+export function batchEntries(rows: readonly BatchRow[], nameOf: (request: string, index: number) => string): { entries: BatchRow[]; why: string | null; duplicateWarnings: string[] } {
   const entries: BatchRow[] = []
   const linesByName = new Map<string, number[]>()
   for (const [i, row] of rows.entries()) {
@@ -96,7 +96,7 @@ export function batchEntries(rows: readonly BatchRow[], nameOf: (request: string
     const typedName = row.name.trim()
     if (!request && !typedName) continue
     if (!request) return { entries: [], why: `${i + 1}번째 줄 「${typedName}」에 요청 글을 적어 주세요.`, duplicateWarnings: [] }
-    const name = typedName || nameOf(request)
+    const name = typedName || nameOf(request, i)
     entries.push({ name, request, ...(row.assetId ? { assetId: row.assetId } : {}) })
     const lines = linesByName.get(name) ?? []
     lines.push(i + 1)

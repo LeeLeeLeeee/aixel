@@ -12,13 +12,12 @@ import { join } from 'node:path'
 import { type DrawnCutState, type DrawnCutView, type MotionPicture } from '../../shared/motions'
 import type { DrawCutsJob, RunTask } from '../../shared/runs'
 import type { AssetHandle } from '../asset'
-import type { BlobRef } from '../blobs'
 import type { EditChange } from '../edits'
 import { exists, readJson, writeJsonAtomic } from '../fsx'
 import { hashJson, sha256 } from '../hash'
 import type { JsonValue } from '../json'
 import { motionSheet } from '../mannequinSheet'
-import type { LayerKind, PixelDocument, PixelLayer, ReferenceLayer, RigPartLayer } from '../methods/pixel/document'
+import type { Cel, LayerKind, PixelDocument, PixelLayer, ReferenceLayer, RigPartLayer } from '../methods/pixel/document'
 import { PREVIEW_KINDS, renderFrame } from '../methods/pixel/render'
 import { findRigLayer } from '../methods/pixel/rigChanges'
 import { decodePng, encodePng, type Rgba } from '../png'
@@ -114,6 +113,20 @@ export function asDrawnDocument(doc: PixelDocument): PixelDocument {
 export async function posePicture(asset: AssetHandle, doc: PixelDocument, cutId: string): Promise<Rgba> {
   const layers = doc.layers.filter((layer): layer is RigPartLayer => layer.kind === 'rig-part').map((layer) => ({ ...layer, visible: true }))
   return renderFrame({ ...doc, layers }, { blobs: asset.blobs }, cutId, ['rig-part'])
+}
+
+/** The comparison only: show the pose where the draft has no drawn cel. */
+export function drawnBeforeDocument(doc: PixelDocument): PixelDocument {
+  const cels = drawnLayer(doc)?.cels ?? {}
+  return {
+    ...doc,
+    layers: doc.layers.map((layer) => {
+      if (layer.kind !== 'rig-part') return layer
+      const frames = Object.fromEntries(Object.entries(layer.frames).filter(([id]) => !cels[id]))
+      const cutCleanup = layer.cutCleanup && Object.fromEntries(Object.entries(layer.cutCleanup).filter(([id]) => !cels[id]))
+      return { ...layer, visible: true, frames, cutCleanup }
+    })
+  }
 }
 
 const samePixels = (a: Rgba, b: Rgba): boolean => a.width === b.width && a.height === b.height && Buffer.from(a.data).equals(Buffer.from(b.data))
@@ -390,9 +403,9 @@ interface FitReport {
  */
 export function fitNotes(cut: FitReport['cuts'][number]): string[] {
   return [
-    ...(cut.sizeOff ? ['크기가 자세 그림과 다릅니다'] : []),
+    ...(cut.sizeOff ? ['크기가 기준과 다릅니다'] : []),
     ...(cut.touches ? ['받은 시트에서 그림이 칸 가장자리에 닿았습니다'] : []),
-    ...(cut.clipped ? [`캔버스 밖으로 나간 ${cut.clipped}칸을 잘랐습니다`] : []),
+    ...(cut.clipped ? [`${cut.clipped}칸이 캔버스 밖으로 잘립니다`] : []),
     ...(cut.overlap !== undefined && cut.overlap < 0.7 ? [`자세 그림과 겹친 비율이 ${Math.round(cut.overlap * 100)}%입니다`] : [])
   ]
 }
@@ -404,13 +417,18 @@ const runNotesPath = (stage: StageStore<PixelDocument>, runId: string): string =
 interface DrawnRunNotes {
   taken: string[]
   notes: Record<string, string[]>
+  fitWarnings?: string[]
 }
 
 async function readRunNotes(stage: StageStore<PixelDocument>, runId: string): Promise<DrawnRunNotes | null> {
   const path = runNotesPath(stage, runId)
   if (!await exists(path)) return null
   const saved = await readJson(path) as Partial<DrawnRunNotes>
-  return Array.isArray(saved.taken) ? { taken: saved.taken, notes: saved.notes ?? {} } : null
+  return Array.isArray(saved.taken) ? { taken: saved.taken, notes: saved.notes ?? {}, fitWarnings: saved.fitWarnings } : null
+}
+
+export async function drawnFitWarnings(stage: StageStore<PixelDocument>, runId: string): Promise<string[]> {
+  return (await readRunNotes(stage, runId))?.fitWarnings ?? []
 }
 
 /** A sheet's receipt survives edits to the cut that it supplied. Only accepted runs use these receipts for retry. */
@@ -437,29 +455,35 @@ export async function readDrawnResult(asset: AssetHandle, stage: StageStore<Pixe
   const current = (await stage.readDraft()).document
   const document = asDrawnDocument(current)
   const layer = drawnLayer(document)!
-  const pictures: (BlobRef | null)[] = []
+  const pictures: (Cel | null)[] = []
   for (const [i, cut] of report.cuts.entries()) {
     if (!cut.drawn) { pictures.push(null); continue }
     const bytes = await readFile(join(folder, `frame-${i + 1}.png`))
     const image = decodePng(bytes)
-    if (image.width !== document.width || image.height !== document.height) throw new Error(`${i + 1}번 칸이 캔버스 크기와 다릅니다.`)
-    pictures.push(await asset.blobs.put(bytes, 'png'))
+    if (image.width !== document.width || image.height !== document.height) {
+      throw new Error(`${i + 1}번 칸이 캔버스 크기와 다릅니다.`)
+    }
+    pictures.push({ image: await asset.blobs.put(bytes, 'png'), x: 0, y: 0, z: 0 })
   }
   const notes: Record<string, string[]> = {}
+  const fitWarnings: string[] = []
   const taken: string[] = []
   const cellOf = new Map(spec.cuts.map(({ cutId }, i) => [cutId, i]))
   const { cellOf: same } = await sheetCells(asset, current, run.cuts)
   for (const id of run.cuts) {
     const cell = cellOf.get(id) ?? same[id]
-    const picture = cell === undefined ? null : pictures[cell]
+    if (cell === undefined) continue
+    const picture = pictures[cell]
     if (!picture) continue
-    layer.cels[id] = { image: picture, x: 0, y: 0, z: 0 }
+    layer.cels[id] = picture
     taken.push(id)
-    const said = fitNotes(report.cuts[cell!])
+    const cut = report.cuts[cell]
+    const said = fitNotes(cut)
     if (said.length) notes[id] = said
+    if (cut.clipped || cut.touches || cut.sizeOff) fitWarnings.push(`${cutNumber(current, id)}번 컷 · ${said.join(' · ')}`)
   }
   if (!pictures.some(Boolean)) throw new Error('받은 시트의 모든 칸이 비었습니다.')
-  if (runId) await writeJsonAtomic(runNotesPath(stage, runId), { taken, notes } as unknown as JsonValue)
+  if (runId) await writeJsonAtomic(runNotesPath(stage, runId), { taken, notes, fitWarnings } as unknown as JsonValue)
   return document
 }
 

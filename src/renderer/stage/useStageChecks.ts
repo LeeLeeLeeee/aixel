@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { wordRo } from '../../shared/korean'
+import { bodyPartNames, lookCheckText } from '../../shared/bodyWords'
 import { KIND_JUDGED_STAGES } from '../../shared/kinds'
 import { cleanCellSpans, type OverlapCell, type RunChoice, type RunView } from '../../shared/runs'
 import type { CellPoint, StageTarget, StageView } from '../../shared/stages'
@@ -18,6 +19,14 @@ export function checksStale(stage: StageView): boolean {
   const panel = stage.kindPanel
   const noIsland = panel?.finish?.kind === 'tileset' && !panel.review.some(({ label }) => label === '이어 붙인 섬')
   return noIsland || (stage.checks?.checks ?? []).some((c) => c.amount === '다시 검사 필요')
+}
+
+/**
+ * W75real-10: a run result taken on a 관절 or 부위 stage makes a new draft whose script checks (부스러기) are not judged
+ * yet, which blocks 확정 until 다시 검사. The draft to check right after accepting, or null.
+ */
+export function recheckAfterAccept(stage: StageView, rig: boolean): string | null {
+  return rig && stage.draft && checksStale(stage) ? stage.draft.documentHash : null
 }
 
 /** 다시 검사 beside the check list: why it is off (or null), the last failed check run, and the press. */
@@ -145,7 +154,9 @@ export function useStageChecks({ stage, traits, firstRun, sameAsLatest, runs, ta
       const cell = chosen.check.cells[0] ?? chosen.check.areas?.[0] ?? null
       const where = cell ? ` (${cell.x}, ${cell.y})` : ''
       // W66 U13: a check measured on the whole picture (키, 원본 격자) points at no cell; the card says so.
-      const text = cell ? chosen.check.text : `${chosen.check.text} 이 검사는 그림 전체를 잰 값이라 가리킬 칸이 없습니다.`
+      // W75: a 부위 검토 지적 keeps its part id for 「이 부위만 다시」; the card names the part.
+      const said = chosen.check.id.startsWith('look-') ? lookCheckText(chosen.check.text, bodyPartNames(stage.body)) : chosen.check.text
+      const text = cell ? said : `${said} 이 검사는 그림 전체를 잰 값이라 가리킬 칸이 없습니다.`
       return { title: `${chosen.n} ${chosen.check.label}${where}`, text, cell }
     }
     const firstOverlap = overlaps[0]

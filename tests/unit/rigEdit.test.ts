@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest'
 import { KeyRing, type KeyPermission } from '../../src/core/ai/keys'
 import { callTool, type ToolContext } from '../../src/core/ai/tools'
 import { openAsset } from '../../src/core/asset'
+import { versionPath } from '../../src/core/bodyPlanStore'
 import { importPicture } from '../../src/core/importPicture'
 import { PIXEL_SCHEMA_VERSION, type PixelDocument } from '../../src/core/methods/pixel/document'
 import type { RigFolderJson } from '../../src/core/methods/pixel/rigFolder'
@@ -25,6 +26,7 @@ import { inspectDrawnCuts, type RigMotionBuild } from '../../src/core/stages/rig
 import { confirmMotion, createMotion, openMotion, readMotion, readRigMotionChecks, recordMotionReview, recordRigMotionChecks, settingsPath } from '../../src/core/stages/motions'
 import { writeJsonAtomic } from '../../src/core/fsx'
 import { openStage, saveStageArtifacts, setOutline } from '../../src/core/stages/state'
+import { BODY_EXAMPLES } from '../../src/shared/bodyPlan'
 import { DARK, RED, tempDir, tempLibrary, writeSamplePng } from './helpers'
 
 const LIGHT = '#f0c09a'
@@ -319,6 +321,40 @@ describe('rig AI tools', () => {
 })
 
 describe('rig motion checks', () => {
+  it.each([true, false])('리뷰 checks: 문구만 남은 몸 중심 검사에서 미끄럼 여부(%s)를 따져 확정한다', async (slides) => {
+    const { lib, assetId, stage: base } = await rigAsset('06-parts', 'biped')
+    const { document } = await base.commitVersion('human')
+    if (slides) {
+      const id = 'sliding-body'
+      const example = BODY_EXAMPLES.find(({ id }) => id === 'seal')!.plan
+      await writeJsonAtomic(versionPath(lib, id, 1), { document: { ...example, id, version: 1, contacts: [{ part: 'body_1', way: 'slide' }] } })
+      const metaFile = join(base.asset.dir, 'meta.json')
+      await writeJsonAtomic(metaFile, { ...base.asset.meta, partRig: 'custom', bodyPlan: { id, version: 1 } })
+    }
+    const assetTarget = { root: lib.root, assetId }
+    const { stageId } = await createMotion(assetTarget, { name: '움직이기', description: '앞으로 갑니다.', frameCount: 1, loop: false })
+    const target = { ...assetTarget, stageId }
+    const stage = new StageStore<PixelDocument>(await openAsset(lib, assetId), stageId)
+    const { picture: _drawn, ...turned } = await readMotion(stage)
+    await writeJsonAtomic(settingsPath(stage), turned)
+    const { source } = turned
+    const hash = documentHash(document)
+    await stage.createDraft(document, 'tool:test', { inputs: [source], startedFrom: source })
+    await recordMotionReview(stage, hash, source, 'claude', '그림을 검토했습니다.', [{ top: 0, bottom: 5, areaPercent: 100 }])
+    const weight = '1번: 몸의 중심(3열)이 디딘 곳(0~1열) 앞으로 2칸 벗어났는데 2번에서 받쳐 주는 발도, 계속 넘어지는 움직임도 없음'
+    const lastWeight = '1번(마지막): 몸의 중심(3열)이 디딘 곳(0~1열) 밖에서 끝남. 넘어지는 동작이 아니면 받쳐 줄 발이 필요'
+    const other = { text: '다른 검사 알림', notice: true }
+    const file = join(stage.dir, 'rig-checks', `v${source.version}-${hash}.json`)
+    const saved = [weight, lastWeight, other]
+    await writeJsonAtomic(file, saved)
+    expect(await openMotion(target)).toMatchObject({
+      rigFailures: slides ? [other] : [{ text: weight }, { text: lastWeight }, other],
+      canConfirm: slides
+    })
+    if (slides) expect((await confirmMotion(target, hash)).version).toBe(1)
+    expect(JSON.parse(await readFile(file, 'utf8'))).toEqual(saved)
+  })
+
   it('reuses required checks with only the outline findings removed, for the motion and its to-do rows', async () => {
     const { lib, assetId, stage: base } = await rigAsset('06-parts', 'biped')
     const { document } = await base.commitVersion('human')

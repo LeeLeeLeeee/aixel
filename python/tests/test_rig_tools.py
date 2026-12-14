@@ -224,6 +224,17 @@ class RigToolsTest(unittest.TestCase):
             shutil.copyfile(self.root / f"native/parts/{part}.base.json", self.root / f"shapes/{part}.base.json")
         self.write("draft-placements.json", [frame["parts"] for frame in self.read("native/motion.json")["frames"]])
 
+    def test_generated_height_has_no_plan_top_when_guide_reaches_canvas_top(self):
+        self.prepare_inspect({})
+        guide = self.base.copy()
+        for y in range(5):
+            guide.putpixel((4, y), COLORS["a"])
+        guide.save(self.root / "guide.png")
+        self.base.save(self.root / "paint.png")
+        run_rig(self, self.root, "inspect", profile="generated", frames=["paint.png"], poseFrames=["guide.png"])
+        self.assertIsNone(self.read("out/drawn-check.json")[0]["planTop"])
+        self.assertNotIn("height", self.read("out/check.json")["failRules"])
+
     def test_inspect_generated_cuts_against_the_saved_guide(self):
         self.prepare_inspect({})
 
@@ -484,6 +495,16 @@ class RigToolsTest(unittest.TestCase):
                 self.write("poses.json", {**plan, **fields})
                 run_rig(self, self.root, "plan")
                 self.assertEqual(set(self.read("out/check.json")["failRules"]) & {"contact", "weight"}, expected)
+
+    def test_sliding_body_uses_part_labels_and_keeps_its_planted_contact_check(self):
+        self.write("poses.json", {"tag": "motion", "support": ["hand"], "slide": ["torso"], "poses": [
+            {"frame": 1, "ms": 75, "move": {"hand": [1, 2]}},
+            {"frame": 2, "ms": 75, "move": {"hand": [3, 2]}},
+        ]})
+        run_rig(self, self.root, "plan", checkBody={"names": {"hand": "앞 지느러미", "torso": "몸통"}, "slides": True})
+        report = self.read("out/check.json")
+        self.assertNotIn("weight", report["failRules"])
+        self.assertTrue(any("앞 지느러미" in entry["text"] for entry in report["failures"] if entry["rule"] == "contact"))
 
 
 class RebuildShapeTest(unittest.TestCase):

@@ -52,7 +52,15 @@ test('D01 디자인만 확정한 캐릭터: 같은 디자인 판으로 픽셀 �
       await expect(make).toBeEnabled()
       await expect(action(page)).toContainText('디자인 고르기에서 확정한 1판을 게임 크기로 바꿔 픽셀 원본을 만듭니다.')
       await shot(page, 'd01-before')
-      await make.click()
+      const making = await pauseIpc(app, CHARACTER_TASK_IPC.pixelAction, { before: true })
+      try {
+        await make.click()
+        await making.wait()
+        await expect(page.locator('.task-message')).toHaveText(/픽셀 원본을 만드는 중 · [1-9]\d*초/)
+        await expect(page.getByRole('region', { name: '할 일', exact: true })).toContainText('픽셀 원본을 만들면')
+      } finally {
+        await making.resume()
+      }
       await pixelReady(page)
       await expect(make).toHaveCount(0)
       await compareOn(page)

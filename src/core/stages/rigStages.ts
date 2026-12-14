@@ -17,6 +17,8 @@ import { partOwners } from '../methods/pixel/rigOverlay'
 import { MANNEQUIN_STAGE, type MannequinFit } from '../../shared/mannequin'
 import { mannequinLayer, ON_PICTURE_MIN } from '../methods/pixel/mannequin'
 import { partNamesIn } from '../methods/pixel/rigNames'
+import type { PartNames } from '../../shared/partNames'
+import { bodyPartNames, stageBody } from '../../shared/bodyWords'
 import { MODEL_JOINT_GAP, modelJointGaps, modelOverlap, rigCutModel, skeletonFromModel, usesDrawnSideLegs } from '../methods/pixel/mannequinRig'
 import { documentHash } from '../stage'
 import { JOINTS, PARTS, TOUCH, type StageContext } from './character'
@@ -60,23 +62,24 @@ export function plainRigText(text: string): string {
 /** Python checks that stop 확정. W75 「모형보다 넓은 부위」 (partReach) may be passed with a reason, as 빈 몸통과 팔다리. */
 const RIG_BLOCKS = new Set(['recompose', 'crumbs', PART_REACH_CHECK])
 
-export function readRigChecks(raw: unknown): StageCheck[] {
+export function readRigChecks(raw: unknown, names?: PartNames): StageCheck[] {
   return asArray(raw, '리그 검사').map((item) => {
     const check = asRecord(item, '리그 검사 항목')
     const id = asString(check.id, '리그 검사 이름')
     // U5: Python writes part ids (`fl_l_lo (19, 17)`); the screen shows part names (checks.json keeps the ids). A `look-`
     // line keeps its id: 「이 부위만 다시」 reads the part from it.
     const out = rigCheck(id, asBool(check.ok, '리그 검사 성공 여부') && check.severity !== 'warning',
-      id.startsWith('look-') ? asString(check.detail, '리그 검사 내용') : plainRigText(partNamesIn(asString(check.detail, '리그 검사 내용'))), RIG_BLOCKS.has(id) ? 'block' : 'notice')
+      id.startsWith('look-') ? asString(check.detail, '리그 검사 내용') : plainRigText(partNamesIn(asString(check.detail, '리그 검사 내용'), names)), RIG_BLOCKS.has(id) ? 'block' : 'notice')
     const words = directionCheckWords(id, out.text)
     return words ? { ...out, ...words } : out
   })
 }
 
-export function readRigCheckReport(raw: unknown): { checks: StageCheck[]; skipped: SkippedCheck[] } {
-  if (Array.isArray(raw)) return { checks: readRigChecks(raw), skipped: [] }
+/** W75: `names`, the body plan's own part names (bodyPartNames), so a saved check says 몸 앞, not the shared 몸 1. */
+export function readRigCheckReport(raw: unknown, names?: PartNames): { checks: StageCheck[]; skipped: SkippedCheck[] } {
+  if (Array.isArray(raw)) return { checks: readRigChecks(raw, names), skipped: [] }
   const report = asRecord(raw, '리그 검사 결과')
-  return { checks: readRigChecks(report.checks), skipped: asArray(report.skipped, '건너뛴 리그 검사') as SkippedCheck[] }
+  return { checks: readRigChecks(report.checks, names), skipped: asArray(report.skipped, '건너뛴 리그 검사') as SkippedCheck[] }
 }
 
 export { BROKEN_PARTS_CHECK, PART_REACH_CHECK }
@@ -88,7 +91,7 @@ export { BROKEN_PARTS_CHECK, PART_REACH_CHECK }
  * behind the body still has cells, so it is not counted. An empty tail or fin is not counted either (M51). W75: nor
  * may a part on the near side keep cells that all hide (가까운 쪽 마디, 팔다리·지느러미·날개 alike).
  */
-export function brokenPartsCheck(layer: RigPartLayer, frameId: string, sizes: ReadonlyMap<string, Rgba>, width: number, height: number): StageCheck | null {
+export function brokenPartsCheck(layer: RigPartLayer, frameId: string, sizes: ReadonlyMap<string, Rgba>, width: number, height: number, names?: PartNames): StageCheck | null {
   const body = layer.parts.filter(({ role }) => role !== 'equip' && role !== 'fx')
   const root = body.find(({ parent }) => parent === null)
   if (!root) return null
@@ -109,13 +112,15 @@ export function brokenPartsCheck(layer: RigPartLayer, frameId: string, sizes: Re
   // M51: a tail or fin with no cell is a body drawn without one (네발 몸 틀 always has 꼬리), not a missing limb.
   const optional = ({ id, name }: { id: string; name: string }): boolean => /^(tail|fin)(_|$)/.test(id) || /꼬리|지느러미/.test(name)
   const lost = body.filter(({ parent }) => parent === root.id).filter((p) => !optional(p)).filter(({ id }) => under(id).every((part) => !own.get(part)))
+  // W75: a plan made of parts names its parts itself (the stored name of 물고기 `fin_l` is 「fin l」).
+  const named = ({ id, name }: { id: string; name: string }): string => names?.[id] ?? name
   // W75: a part on the near side (the camera's side) with cells that all hide under other parts lost its picture to
   // a neighbour (the 태엽 쥐's lower foreleg to its foot): nothing should hide it. Far parts may hide behind the body;
   // a near part with no cell at all is a body drawn without it (a folded wing), the 빈 부위 notice.
   const near = new Set((layer.skeleton?.bones ?? []).filter(({ side }) => side === 'near').map(({ partId }) => partId))
   const hidden = body.filter(({ id }) => near.has(id) && (own.get(id) ?? 0) > 0 && !top.some((at) => at === index.get(id)))
-  const words = [...(rootShown === 0 ? [`${root.name} 보이는 칸 0칸`] : []), ...lost.map(({ name }) => `${name}부터 끝까지 0칸`),
-    ...hidden.map(({ name }) => `가까운 쪽 ${name} 보이는 칸 0칸`)]
+  const words = [...(rootShown === 0 ? [`${named(root)} 보이는 칸 0칸`] : []), ...lost.map((part) => `${named(part)}부터 끝까지 0칸`),
+    ...hidden.map((part) => `가까운 쪽 ${named(part)} 보이는 칸 0칸`)]
   return {
     ...rigCheck(BROKEN_PARTS_CHECK, words.length === 0, words.length === 0 ? '몸통과 팔다리에 모두 칸이 있습니다.'
       : `${words.join(', ')}: 그림의 칸이 모두 다른 부위에 들어갔습니다. 움직이면 몸에 구멍이 나거나 팔다리가 사라집니다. 편집기에서 칸을 이 부위로 옮기거나, 그대로 확정하려면 까닭을 적어 주세요.`, 'block'),
@@ -357,7 +362,7 @@ export async function calculateRigStage(input: RigCalculation, dir: string, opti
       }
       await writeJsonAtomic(join(dir, 'fit.json'), fitFromSkeleton(layer.skeleton!))
       document = previous ? baseDocument : { ...setup, layers: [...setup.layers, layer] }
-      const report = readRigCheckReport(await (await execute('joints')).json('checks.json'))
+      const report = readRigCheckReport(await (await execute('joints')).json('checks.json'), bodyPartNames(stageBody(asset.meta)))
       checks = [rigBodyCheck(ctx, document), ...report.checks]
       skipped = report.skipped
     }
@@ -387,7 +392,7 @@ export async function calculateRigStage(input: RigCalculation, dir: string, opti
     // W75: a check run gets the model too, so 「모형보다 넓은 부위」 is judged again and does not vanish on 다시 검사.
     if (model) await writeJsonAtomic(join(dir, 'model.json'), rigCutModel(model, setupImage, pinnedRig.skeleton))
     const output = await execute(check ? 'look-input' : 'recut')
-    const report = readRigCheckReport(await output.json('checks.json'))
+    const report = readRigCheckReport(await output.json('checks.json'), bodyPartNames(stageBody(asset.meta)))
     checks = report.checks
     skipped = report.skipped
     // M10c: the bend sheet goes with the flex check, so 06 shows it beside the empty parts and joint failures.

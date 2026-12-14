@@ -284,14 +284,16 @@ test('P02b 몸을 옮긴 작업본: 디자인은 스크립트 자리에, 다시 
 const DARK = '#2a1810'
 
 /**
- * 정령 with an outline: a red body in a dark rim with one hole inside, two red stray dots and one dark one. The pixel
- * task finds the outline colour, 떨어진 점 3개, 틈 둘레 candidates and 빈 틈.
+ * 정령 with an outline: a rim, a double stair, a hole, two red stray dots and one dark one.
  */
-async function rimmedSpirit(root: string) {
+async function rimmedSpirit(root: string, withStair = false) {
   const made = await spirit(root)
   const image = blankImage(48, 48)
   for (let y = 18; y < 43; y++) for (let x = 13; x < 35; x++) setPixel(image, x, y, y === 18 || y === 42 || x === 13 || x === 34 ? DARK : RED)
   setPixel(image, 27, 30, null)
+  if (withStair) {
+    for (const [x, y] of [[21, 15], [21, 16], [22, 15]]) setPixel(image, x, y, DARK)
+  }
   for (const [x, y, color] of [[3, 3, RED], [6, 6, RED], [40, 10, DARK]] as const) setPixel(image, x, y, color)
   const pixel = new StageStore<PixelDocument>(made.asset, PIXEL)
   const draft = await pixel.readDraft()
@@ -318,7 +320,7 @@ test('P03a 정리 후보와 외곽선 색 고르기, 모두 그대로 두기, �
   registerBuiltinMethods()
   const fixture = await prepareTaskFixture('P03a')
   try {
-    const { asset } = await rimmedSpirit(fixture.library.root)
+    const { asset } = await rimmedSpirit(fixture.library.root, true)
     const app = await launchTaskApp(fixture.userData, fixture.library.root)
     try {
       const page = await openPage(app)
@@ -334,13 +336,26 @@ test('P03a 정리 후보와 외곽선 색 고르기, 모두 그대로 두기, �
 
       // The outline colour: looked at, then used; the fixes that need it open.
       const swatch = review.getByRole('button', { name: `외곽선 후보 색 ${DARK}` })
-      await swatch.click()
-      await expect(swatch).toHaveAttribute('aria-pressed', 'true')
+      await review.getByRole('button', { name: /^떨어진 점 3개/ }).click()
+      await dots.getByRole('button', { name: '후보 1', exact: true }).click()
+      await expect(option(1, '고침')).toBeEnabled()
+      await review.getByRole('button', { name: /^계단 모서리 \d+개/ }).click()
+      const stair = review.getByRole('group', { name: '계단 모서리 후보' }).getByRole('button').first()
+      const stairFix = review.locator('.cleanup-candidate').getByRole('button', { name: '고침', exact: true })
+      await stair.click()
+      await expect(stairFix).toHaveAccessibleDescription(/계단 모서리 · 지움.*「이 색 쓰기」를 켜면 고칠 수 있습니다\./)
+      await expect(stairFix).toBeDisabled()
+      await expect(swatch).toHaveAttribute('aria-pressed', 'false')
       await expect(review).toContainText('이 색이 필요한 고침은 잠겨 있습니다.')
       // The box follows the saved selection, so it turns on once the preview comes back.
       await review.getByLabel('이 색 쓰기').click()
       await expect(review.getByLabel('이 색 쓰기')).toBeChecked()
+      await expect(stair).toHaveAttribute('aria-pressed', 'true')
       await expect(review).not.toContainText('이 색이 필요한 고침은 잠겨 있습니다.')
+      await expect(stairFix).toBeEnabled()
+      await stairFix.click()
+      await expect(stairFix).toHaveAttribute('aria-pressed', 'true')
+      await review.locator('.cleanup-candidate').getByRole('button', { name: '그대로 둠', exact: true }).click()
 
       // Dots 1 and 2 fixed: each says its cell and what it turns into, and the counts follow.
       const where = async (): Promise<{ cell: [number, number]; after: string }> => {

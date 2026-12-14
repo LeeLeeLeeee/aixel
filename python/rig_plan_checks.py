@@ -233,7 +233,9 @@ def rows_of(mask):
 class Plan:
     """The rig posed for every frame: whole picture, each part's own shape, ground contacts, centre, IK ends."""
 
-    def __init__(self, rig_dir, data):
+    def __init__(self, rig_dir, data, body=None):
+        self.body = body
+        self.sliding_body = bool(body and body["slides"])
         self.rig, self.parts = rig2d.load(Path(rig_dir))
         self.ground = None if data.get('ground') == 'none' else self.rig['ground_y']
         self.travel = float(data.get('travel', 0))
@@ -266,6 +268,9 @@ class Plan:
             mask = np.zeros(setup.shape[:2], dtype=bool)
             rig2d.compose(self.rig, self.parts, rig2d.SETUP, dither=mask)
             self.setup["dither"] = mask
+
+    def label(self, name):
+        return self.body["names"].get(name, ko(name)) if self.body else ko(name)
 
     def pose(self, p):
         key = {k: p[k] for k in ('rot', 'world', 'move', 'ik', 'attach', 'order') if k in p}
@@ -351,7 +356,7 @@ def check_visible(plan, keep, original):
                 hid = int((under & (f['owner'] == i) & ~(f['paint'].get(n, np.zeros_like(f['img']))[..., :3] == key).all(-1)).sum())
                 if hid:
                     by[n] = hid
-            who = ', '.join(f'{ko(n)} {v}칸' for n, v in sorted(by.items(), key=lambda kv: -kv[1])[:3])
+            who = ', '.join(f'{plan.label(n)} {v}칸' for n, v in sorted(by.items(), key=lambda kv: -kv[1])[:3])
             fails.append({'frame': k, 'rule': 'visible', 'text': f"{k}번: 꼭 보일 색 {c}이 {got}칸만 보임(원본 {want}칸). 가리는 부위: {who or '없음(부위가 돌아 색이 줄어듦)'}"})
     return fails
 
@@ -393,15 +398,15 @@ def limbs_seen(plan, frames=None):
     return out
 
 
-def limb_name(top):
-    word = ko(top)
+def limb_name(plan, top):
+    word = plan.label(top)
     return word[:-2] if word.endswith(' 위') else word
 
 
-def grouped(rule, found, item, what, label=None):
+def grouped(rule, found, item, what, label):
     """One alert for every part and frame of a rule: {part: [(frame, ...values)]} -> "what — part 2번 30%, 3번 25% / …"."""
     frames = sorted({v[0] for hits in found.values() for v in hits})
-    parts = ' / '.join(f"{(label or ko)(x)} {', '.join(item(*v) for v in hits)}" for x, hits in found.items())
+    parts = ' / '.join(f"{label(x)} {', '.join(item(*v) for v in hits)}" for x, hits in found.items())
     return {'frame': frames[0], 'frames': frames, 'rule': rule, 'text': f"{', '.join(map(str, frames))}번: {what} — {parts}"}
 
 
@@ -426,7 +431,10 @@ def check_plan(plan, loop, hit, *, skips=None, notices=(), profile='repaint'):
     bone_of = {sl['name']: sl['bone'] for sl in plan.rig['slots']}
     unread = {}   # limb end -> [(frame, share shown, share of its contour on the background)]
     twitch = {}   # part -> [(frame, frame before, degrees turned, share of its texture changed)]
-    reach = wants("reach", "팔다리 끝 목표")
+    limb_word = "부위" if plan.body else "팔다리"
+    end_word = "부위 끝" if plan.body else "끝(주먹·손·발)"
+    support_word = "디딤 부위" if plan.body else "발"
+    reach = wants("reach", f"{limb_word} 끝 목표")
     ground = plan.ground is not None and wants("ground", "바닥 닿음")
     air_label = "공중" if profile == 'generated' else "공중(air)"
     ground_hint = "공중에 떠 있는 컷인지 확인해 주세요." if profile == 'generated' else "떠 있으면 air: true"
@@ -435,16 +443,16 @@ def check_plan(plan, loop, hit, *, skips=None, notices=(), profile='repaint'):
             fail(k, 'empty', f"{k}번: 캔버스에 몸통 부위가 하나도 보이지 않음")
         for chain, gap in (f['gaps'].items() if reach else ()):
             if gap > TOL['reach']:
-                fail(k, 'reach', f"{k}번: {chain} 끝이 목표에 {gap:.1f}칸 못 미침(팔다리 길이 밖). 목표를 당기거나 몸을 옮긴다")
+                fail(k, 'reach', f"{k}번: {plan.label(chain) if plan.body else chain} 끝이 목표에 {gap:.1f}칸 못 미침({limb_word} 길이 밖). 목표를 당기거나 몸을 옮긴다")
         if not ground:
             continue
         if f['air'] and f['touch']:
-            fail(k, 'ground', f"{k}번: {air_label}인데 {ga(', '.join(ko(x) for x in f['touch']))} 바닥에 닿음")
+            fail(k, 'ground', f"{k}번: {air_label}인데 {ga(', '.join(plan.label(x) for x in f['touch']))} 바닥에 닿음")
         if not f['air'] and f['bottom'] != plan.ground:
             fail(k, 'ground', f"{k}번: 가장 낮은 칸이 {f['bottom']}행 (바닥 {plan.ground}행). {ground_hint}")
     if plan.ground is not None:
         contact = wants("contact", "디딘 점 미끄러짐")
-        weight = wants("weight", "몸 중심을 받칠 발")
+        weight = not plan.sliding_body and wants("weight", f"몸 중심을 받칠 {support_word}")
         for a, b in pairs:
             f, g = F[a], F[b]
             planted = set(f['touch']) - plan.slide
@@ -458,9 +466,9 @@ def check_plan(plan, loop, hit, *, skips=None, notices=(), profile='repaint'):
                 if stay.any():
                     slide = np.abs(P[stay, 0] - (f['touch'][x][stay] + 0.5 - plan.travel))
                     if slide.max() > TOL['slide']:
-                        fail(b + 1, 'contact', f"{a + 1}→{b + 1}번: 바닥에 닿은 {ko(x)}의 같은 점이 {slide.max():.1f}칸 미끄러짐. 디딘 동안은 제자리" + (f"(프레임당 {-plan.travel:+.0f}칸)" if plan.travel else ''), [a + 1, b + 1])
-            if not f['air'] and not g['air'] and planted and next_planted and not planted & next_planted:
-                warn(b + 1, 'swap', f"{a + 1}→{b + 1}번: 함께 디딘 부위 없이 디딤이 바뀜. 사이에 {air_label}이나 두 발 디딤이 필요할 수 있음")
+                        fail(b + 1, 'contact', f"{a + 1}→{b + 1}번: 바닥에 닿은 {plan.label(x)}의 같은 점이 {slide.max():.1f}칸 미끄러짐. 디딘 동안은 제자리" + (f"(프레임당 {-plan.travel:+.0f}칸)" if plan.travel else ''), [a + 1, b + 1])
+            if not plan.sliding_body and not f['air'] and not g['air'] and planted and next_planted and not planted & next_planted:
+                warn(b + 1, 'swap', f"{a + 1}→{b + 1}번: 함께 디딘 부위 없이 디딤이 바뀜. 사이에 {air_label}이나 {'두 부위로 함께 디디는 컷' if plan.body else '두 발 디딤'}이 필요할 수 있음")
         m = margin(plan, 0.03) if weight else 0
         for k in (range(n) if weight else ()):
             f = F[k]
@@ -474,7 +482,7 @@ def check_plan(plan, loop, hit, *, skips=None, notices=(), profile='repaint'):
                 continue
             nxt = k + 1 if k + 1 < n else (0 if loop else None)
             if nxt is None:
-                warn(k + 1, 'weight', f"{k + 1}번(마지막): 몸의 중심({c:.0f}열)이 디딘 곳({lo}~{hi}열) 밖에서 끝남. 넘어지는 동작이 아니면 받쳐 줄 발이 필요")
+                warn(k + 1, 'weight', f"{k + 1}번(마지막): 몸의 중심({c:.0f}열)이 디딘 곳({lo}~{hi}열) 밖에서 끝남. 넘어지는 동작이 아니면 받쳐 줄 {ga(support_word)} 필요")
                 continue
             g = F[nxt]
             ok = g['air'] or (side * (g['centre'][0] - c) > 0.5)
@@ -483,7 +491,7 @@ def check_plan(plan, loop, hit, *, skips=None, notices=(), profile='repaint'):
                     continue
                 ok = ok or (side > 0 and xs2.max() > hi) or (side < 0 and xs2.min() < lo)
             if not ok:
-                fail(k + 1, 'weight', f"{k + 1}번: 몸의 중심({c:.0f}열)이 디딘 곳({lo}~{hi}열) {'앞' if side > 0 else '뒤'}로 {abs(c - (hi if side > 0 else lo)):.0f}칸 벗어났는데 {nxt + 1}번에서 받쳐 주는 발도, 계속 넘어지는 움직임도 없음", [k + 1, nxt + 1])
+                fail(k + 1, 'weight', f"{k + 1}번: 몸의 중심({c:.0f}열)이 디딘 곳({lo}~{hi}열) {'앞' if side > 0 else '뒤'}로 {abs(c - (hi if side > 0 else lo)):.0f}칸 벗어났는데 {nxt + 1}번에서 받쳐 주는 {support_word}도, 계속 넘어지는 움직임도 없음", [k + 1, nxt + 1])
         runs, cur = [], []
         for k in range(n):
             if F[k]['air']:
@@ -508,7 +516,7 @@ def check_plan(plan, loop, hit, *, skips=None, notices=(), profile='repaint'):
             for y in names[i + 1:]:
                 if (f['layers'][x] & f['layers'][y]).sum() >= 3 and (g['layers'][x] & g['layers'][y]).sum() >= 3 \
                         and (f['z'][x] < f['z'][y]) != (g['z'][x] < g['z'][y]):
-                    warn(b + 1, 'order', f"{a + 1}→{b + 1}번: 겹친 {wa(ko(x))} {ko(y)}의 앞뒤가 바뀜. 팔이 몸 뒤로 돌아가는 것처럼 의도한 것인지 확인")
+                    warn(b + 1, 'order', f"{a + 1}→{b + 1}번: 겹친 {wa(plan.label(x))} {plan.label(y)}의 앞뒤가 바뀜. {'부위가 몸 뒤로 돌아가도록 그린 것인지' if plan.body else '팔이 몸 뒤로 돌아가는 것처럼 의도한 것인지'} 확인")
         # an IK limb turns a degree or two whenever its end moves: it cannot keep its angle, so it is no twitch
         solved = {b for c in set(f['gaps']) | set(g['gaps']) for b in plan.rig['ik'][c]['bones']}
         for x in names:
@@ -526,7 +534,7 @@ def check_plan(plan, loop, hit, *, skips=None, notices=(), profile='repaint'):
             shown_g = int((g['owner'] == g['names'].index(x)).sum())
             shown_f = int((f['owner'] == f['names'].index(x)).sum())
             if full_g >= 30 and shown_g < 0.15 * full_g and shown_f >= 0.5 * int(f['layers'][x].sum()):
-                warn(b + 1, 'vanish', f"{b + 1}번: {ga(ko(x))} 거의 다 가려져 사라짐({shown_g}/{full_g}칸 보임, {a + 1}번은 {shown_f}칸). 몸 뒤로 가도 일부(팔꿈치·주먹)는 윤곽 밖으로 보이게")
+                warn(b + 1, 'vanish', f"{b + 1}번: {ga(plan.label(x))} 거의 다 가려져 사라짐({shown_g}/{full_g}칸 보임, {a + 1}번은 {shown_f}칸). 몸 뒤로 가도 {'부위의 일부' if plan.body else '일부(팔꿈치·주먹)'}는 윤곽 밖으로 보이게")
         if np.array_equal(f['img'], g['img']):
             pass
         for x, (share, bgr) in ends_read(plan, g).items():
@@ -536,13 +544,13 @@ def check_plan(plan, loop, hit, *, skips=None, notices=(), profile='repaint'):
             warn(b + 1, 'still', f"{a + 1}→{b + 1}번: 두 프레임이 완전히 같음(모든 부위 정지). 유지라면 한 프레임의 시간을 늘리는 편이 낫다")
         for x in names:
             if f['layers'][x].any() and g['layers'][x].any() and not (f['layers'][x] & g['layers'][x]).any():
-                warn(b + 1, 'continuity', f"{a + 1}→{b + 1}번: {ga(ko(x))} 이웃 프레임과 한 칸도 겹치지 않음. 너무 빨라 끊겨 보일 수 있음")
+                warn(b + 1, 'continuity', f"{a + 1}→{b + 1}번: {ga(plan.label(x))} 이웃 프레임과 한 칸도 겹치지 않음. 너무 빨라 끊겨 보일 수 있음")
     if twitch:
         warns.append(grouped('twitch', twitch, lambda k, j, turn, share: f"{j}→{k}번 {turn:.1f}도·{share:.0%}",
-                             "3도 미만으로 도는데 무늬가 5% 넘게 달라짐(각도·바뀐 무늬). 눈에는 회전이 아니라 일렁임으로 보임 → 각도를 그대로 두고 옮기기만"))
+                             "3도 미만으로 도는데 무늬가 5% 넘게 달라짐(각도·바뀐 무늬). 눈에는 회전이 아니라 일렁임으로 보임 → 각도를 그대로 두고 옮기기만", plan.label))
     if unread:
         warns.append(grouped('end', unread, lambda k, share, bgr: f"{k}번 {share:.0%}·{bgr:.0%}",
-                             "끝(주먹·손·발)이 덜 보이거나(앞 숫자: 보이는 양, 50% 미만) 윤곽이 배경에 덜 닿음(뒤 숫자, 60% 미만). 다른 부위에 붙거나 숨어 끝이 안 읽힘"))
+                             f"{end_word}이 덜 보이거나(앞 숫자: 보이는 양, 50% 미만) 윤곽이 배경에 덜 닿음(뒤 숫자, 60% 미만). 다른 부위에 붙거나 숨어 끝이 안 읽힘", plan.label))
     if plan.ground is not None:
         ground_k = [k for k in range(n) if not F[k]['air']]
         v = {k: F[k + 1]['centre'][0] - F[k]['centre'][0] for k in range(n - 1)}
@@ -560,8 +568,8 @@ def check_plan(plan, loop, hit, *, skips=None, notices=(), profile='repaint'):
                                and (f['z'][x] > f['z'][root]) != (slot[x] > slot[root])]
                     if swapped:
                         was = '앞' if slot[swapped[0]] > slot[root] else '뒤'
-                        fail(k + 1, 'side', f"{k + 1}번: {', '.join(ko(x) for x in swapped)} — 등록 자세에서는 {ko(root)} {was}에 그려지는데 "
-                                            f"여기서는 {'뒤' if was == '앞' else '앞'}. 몸을 돌리지 않으면 팔다리가 몸을 통과한 것(몸 구조). "
+                        fail(k + 1, 'side', f"{k + 1}번: {', '.join(plan.label(x) for x in swapped)} — 등록 자세에서는 {plan.label(root)} {was}에 그려지는데 "
+                                            f"여기서는 {'뒤' if was == '앞' else '앞'}. 몸을 돌리지 않으면 {ga(limb_word)} 몸을 통과한 것(몸 구조). "
                                             f"몸을 돌리는 프레임이면 그 자세에 \"turn\": true")
     rest = {top: seen[0][1:] for top, seen in limbs_seen(plan, [plan.setup]).items()}
     hidden = {}
@@ -580,14 +588,15 @@ def check_plan(plan, loop, hit, *, skips=None, notices=(), profile='repaint'):
 
         def label(top):
             r_share, r_end = rest[top]
-            return f"{limb_name(top)}(등록 자세 {r_share:.0%}, 끝 {r_end:.0%})"
-        warns.append(grouped('limb', hidden, shown, "등록 자세에서 보이던 양의 절반 미만으로 보이는 팔다리·끝(주먹·손·발). "
-                             "여러 프레임 숨으면 팔다리가 사라졌다가 다시 나타나 보일 수 있음. 그 프레임을 보고 판단", label))
+            return f"{limb_name(plan, top)}(등록 자세 {r_share:.0%}, 끝 {r_end:.0%})"
+        warns.append(grouped('limb', hidden, shown, ("등록 자세에서 보이던 양의 절반 미만으로 보이는 부위와 부위 끝. " if plan.body
+                              else "등록 자세에서 보이던 양의 절반 미만으로 보이는 팔다리·끝(주먹·손·발). ") +
+                             f"여러 프레임 숨으면 {ga(limb_word)} 사라졌다가 다시 나타나 보일 수 있음. 그 프레임을 보고 판단", label))
     if hit:
         h, chain = hit['frame'] - 1, hit['chain']
         speed = [float(np.linalg.norm(F[k]['ends'][chain] - F[k - 1]['ends'][chain])) for k in range(1, h + 1)]
         if speed and speed[-1] < max(speed):
-            warn(h + 1, 'hit', f"{h + 1}번(맞는 순간): {chain} 끝이 들어오는 속도 {speed[-1]:.0f}칸이 그 전 최고 {max(speed):.0f}칸보다 느림. 맞기 직전에 가장 빠르게")
+            warn(h + 1, 'hit', f"{h + 1}번(맞는 순간): {plan.label(chain) if plan.body else chain} 끝이 들어오는 속도 {speed[-1]:.0f}칸이 그 전 최고 {max(speed):.0f}칸보다 느림. 맞기 직전에 가장 빠르게")
     if loop and n > 2 and wants("loop", "반복 이음새"):
         step = [float(np.linalg.norm(F[(k + 1) % n]['centre'] - F[k]['centre'])) for k in range(n)]
         mean = float(np.mean(step[:-1]))
@@ -817,7 +826,11 @@ def check_drawn(plan, frames, keep, palette, original, line, profile='repaint', 
                 weapon_near &= ~pc.shifted(body, shift[0], shift[1], False)
             _, bottom = rows_of(on & ~weapon_near)
         found = defects(a, line, plan_on, dither[k - 1] if dither is not None else None, clean=clean)
-        rec = {'frame': k, 'parts': rows, 'top': top, 'bottom': bottom, 'planTop': f['top'], 'shift': shift,
+        ref_top = f['top']
+        # A generated guide touching the upper edge gives no reliable top beyond the canvas.
+        if profile == 'generated' and ref_top == 0:
+            ref_top = None
+        rec = {'frame': k, 'parts': rows, 'top': top, 'bottom': bottom, 'planTop': ref_top, 'shift': shift,
                'anchors': anchors, 'outside': outside,
                'defects': {k: size(v) for k, v in found.items()},
                'planDefects': {k: size(v) for k, v in defects(f['img'], line, f['img'][..., 3] > 0, f.get('dither')).items()} if clean else {},
@@ -835,11 +848,10 @@ def check_drawn(plan, frames, keep, palette, original, line, profile='repaint', 
         if placement and anchors and max(abs(shift[0]), abs(shift[1])) > P['placement']:
             where = ' · '.join(t for t in (f"{'오른쪽' if shift[0] > 0 else '왼쪽'} {abs(shift[0])}칸" if shift[0] else '',
                                           f"{'아래' if shift[1] > 0 else '위'} {abs(shift[1])}칸" if shift[1] else '') if t)
-            what = '디딘 ' + ', '.join(ko(n) for n in anchors) if f['touch'] else ko(anchors[0])
+            what = '디딘 ' + ', '.join(plan.label(n) for n in anchors) if f['touch'] else plan.label(anchors[0])
             issue('placement', f"{ga(what)} 계획보다 {where}. 그림 전체를 계획 자리로 옮깁니다")
         if ground and not f['air'] and bottom != plan.ground:
             issue('ground', f"가장 낮은 칸이 {bottom}행 (바닥 {plan.ground}행)")
-        ref_top = f['top']
         if ref_top is not None and profile == 'repaint':
             ref_top += shift[1]
         if height and top is not None and ref_top is not None and abs(top - ref_top) > TOL['height']:
@@ -854,17 +866,17 @@ def check_drawn(plan, frames, keep, palette, original, line, profile='repaint', 
                 continue
             off = max(abs(r['rel'][0]), abs(r['rel'][1]))
             if joints and r['joint'] and off > P['joints']:
-                issue('joints', f"{ga(ko(n))} {wa(ko(r['joint']))} {off}칸 어긋남 (가로 {r['rel'][0]:+d}, 세로 {r['rel'][1]:+d})")
+                issue('joints', f"{ga(plan.label(n))} {wa(plan.label(r['joint']))} {off}칸 어긋남 (가로 {r['rel'][0]:+d}, 세로 {r['rel'][1]:+d})")
             if P['cells'] and r['cover'] < MIN['shape']:
-                issue('shape', f"{ko(n)} 모양이 계획 칸의 {r['cover']:.0%}만 덮음")
+                issue('shape', f"{plan.label(n)} 모양이 계획 칸의 {r['cover']:.0%}만 덮음")
             if rigid and abs(r['deg']) < 1 and r['keep'] < MIN['rigid']:
                 edge_note = '(가장자리를 외곽선으로 바꾼 칸은 같음으로 침)' if line is not None else ''
-                issue('rigid', f"{eun(ko(n))} 돌지 않는 부위인데 원본 색과 {r['keep']:.0%}만 같음{edge_note} → 원본 칸 그대로")
+                issue('rigid', f"{eun(plan.label(n))} 돌지 않는 부위인데 원본 색과 {r['keep']:.0%}만 같음{edge_note} → 원본 칸 그대로")
             if turned and P['cells'] and abs(r['deg']) >= 1 and r['inner_n'] >= MIN['inner_cells'] and r['inner'] < MIN['turned'] \
                     and r.get('carried', 0) < MIN['turned']:
-                issue('turned', f"{eun(ko(n))} 돌린 부위인데 안쪽 칸({r['inner_n']}칸)이 자세 그림과 {r['inner']:.0%}만 같음 → 가장자리만 고치고 안쪽은 그대로")
+                issue('turned', f"{eun(plan.label(n))} 돌린 부위인데 안쪽 칸({r['inner_n']}칸)이 자세 그림과 {r['inner']:.0%}만 같음 → 가장자리만 고치고 안쪽은 그대로")
             if turned and P['cells'] and abs(r['deg']) >= 1 and r['inner_n'] < MIN['inner_cells'] and r['inner'] is not None and r['inner'] < MIN['turned']:
-                warns.append({'frame': k, 'rule': 'turned', 'text': f"{k}번: {ko(n)}(안쪽 {r['inner_n']}칸, 작음){josa(ko(n), ('을', '를'))} 다시 칠함({r['inner']:.0%} 같음). 검증 담당이 승인"})
+                warns.append({'frame': k, 'rule': 'turned', 'text': f"{k}번: {plan.label(n)}(안쪽 {r['inner_n']}칸, 작음){josa(plan.label(n), ('을', '를'))} 다시 칠함({r['inner']:.0%} 같음). 검증 담당이 승인"})
         for c, (got, want) in rec['keep'].items():
             if got < want:
                 issue('keep', f"꼭 남길 색 {c}이 {got}칸 (계획·원본 중 작은 쪽 {want}칸)")
@@ -897,7 +909,7 @@ def check_drawn(plan, frames, keep, palette, original, line, profile='repaint', 
                 if j > P['jitter'] and (worst is None or j > worst[1]):
                     worst = (n, j)
             if worst:
-                issue('jitter', f"{k - 1}→{k}번 사이 {ga(ko(worst[0]))} 계획보다 {worst[1]}칸 더 움직임 (떨림)")
+                issue('jitter', f"{k - 1}→{k}번 사이 {ga(plan.label(worst[0]))} 계획보다 {worst[1]}칸 더 움직임 (떨림)")
         prev = (rows, shift)
     area = [int((x[..., 3] > 0).sum()) for x in frames]
     plan_area = [int((f['img'][..., 3] > 0).sum()) for f in plan.frames]

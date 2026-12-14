@@ -430,6 +430,16 @@ export interface PartGuide {
   spans: { x: number; y: number; width: number }[]
 }
 
+/** W75: the character's body plan as its screens name it (bodyWords.ts). */
+export interface StageBody {
+  /** The plan's part names by part id (물고기 `fin_l` → 왼 가슴지느러미). */
+  labels: Record<string, string>
+  /** 사람형·네발 틀: arms and legs, named by the shared words. False on a plan made of parts. */
+  limbs: boolean
+  /** How many 디딤 parts the plan stands on (2 or more: the 모형 다리 check blocks 확정). */
+  plants: number
+}
+
 export interface StageView {
   /** The current 모형 picture and transparent guide, with the latest edit still in the draft history. */
   model?: { picture: string; guide: string; lastEdit: string | null }
@@ -500,6 +510,8 @@ export interface StageView {
   partEdits?: { draft: PartEditCounts | null; versions: Record<number, PartEditCounts> }
   /** M19: keys turned off that apply to this stage (검사 목록 끝 줄, 확정 안내). Empty when none. */
   checksOff?: CheckOffRow[]
+  /** W75: a character's body plan, for part and joint names and the words of its checks. */
+  body?: StageBody
 }
 
 export interface StageTarget {

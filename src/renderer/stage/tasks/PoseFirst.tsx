@@ -1,7 +1,7 @@
 import { MANNEQUIN_STAGE } from '../../../shared/mannequin'
 import { RUN_TOOL_LABELS, type RunChoice } from '../../../shared/runs'
 import type { PosePrepareRequest, PoseRecutDecision } from '../../../shared/characterTasks'
-import type { StageTarget, StageView } from '../../../shared/stages'
+import type { StageBody, StageTarget, StageView } from '../../../shared/stages'
 import { RunChoiceFields, saveTool, type useRunChoice } from '../../common/RunChoice'
 import { StateChip } from '../StateChip'
 import { modelLegProblems } from '../stageModel'
@@ -87,7 +87,7 @@ export function poseSteps(at: PoseStepsAt, ai: string): PoseStep[] {
   return [
     { name: '모형을 그림에 맞추기', who: '사람이 고릅니다: AI에 맡기거나 직접 맞춥니다. 크기, 바닥, 체형, 방향을 맞춥니다.', chip: state(0) },
     { name: '관절 점 놓기', who: '모형이 맞으면 앱이 모형에서 채웁니다. AI를 쓰지 않습니다.', chip: state(1) },
-    { name: '부위 나누기', who: `앱이 관절에서 부위를 자릅니다. ${ai}에는 「이 부위만 다시 받기」나 「가려진 곳 그리기」에서 부위와 AI를 확인하고 보낼 때만 요청합니다.`, chip: state(2) },
+    { name: '부위 나누기', who: `앱이 관절에서 부위를 자릅니다. ${ai}에는 「가려진 칸 다시 받기」나 「가려진 곳 그리기」에서 부위와 AI를 확인하고 보낼 때만 요청합니다.`, chip: state(2) },
     { name: '한 그림에서 보고 확정', who: '모형, 관절, 부위를 겹쳐 보고 고칠 부위만 고친 뒤 한 번 확정합니다.', chip: state(3) }
   ]
 }
@@ -133,7 +133,7 @@ export function AiFitCard({ pick, open, why, busy, onSend, onClose }: {
   return (
     <section className="card pose-send" aria-label="AI로 모형 맞추기">
       <h2>AI로 모형 맞추기 <span className="hint">· 보내기 전 확인</span></h2>
-      <p className="hint">보내는 것: 확정한 손질 그림과 모형 작업본. {tool}{wordJosa(tool, '이', '가')} 그림을 보고 모형의 크기, 바닥, 체형, 방향을 맞춘 초안을 줍니다. 보통 1~2분 걸립니다.</p>
+      <p className="hint">보내는 것: 확정한 손질 그림과 모형 작업본. {tool}{wordJosa(tool, '이', '가')} 그림을 보고 모형의 크기, 바닥, 체형, 방향을 맞춘 초안을 줍니다. 그림에 따라 6분 넘게 걸릴 수 있습니다.</p>
       <RunChoiceFields pick={pick} toolLabel="맞출 AI" />
       <div className="task-action-buttons">
         <button type="button" className="btn btn-primary" disabled={busy || off !== null} onClick={onSend}>보내기</button>
@@ -148,7 +148,18 @@ export function AiFitCard({ pick, open, why, busy, onSend, onClose }: {
  * 자세 확인 첫 진입 (시안 PoseFirst): the 손질 그림 alone, the views off until a model is fitted, and the two ways to fit
  * it. 「모형 직접 맞추기」 makes the missing 모형 draft and opens the 모형 맞추기 editor, which comes back here.
  */
+/**
+ * W75: the first screen's list of the checks that block 확정. The 모형 다리 check blocks on a body standing on two or more
+ * 디딤 parts; a plan made of parts (물개) names them 디딤 부위, and a body without them (물고기, 탈것) has no such check.
+ */
+export function firstBlockLine(body: StageBody | null | undefined): string {
+  const legs = !body || body.limbs ? '모형 다리가 그림에서 벗어나거나 가려짐' : body.plants >= 2 ? '모형의 디딤 부위가 그림에서 벗어나거나 가려짐' : null
+  return `확정을 막는 검사는 지금 앱과 같습니다: ${['꼭 있어야 하는 관절 점', legs, '부위를 합친 그림이 손질 그림과 다름'].filter(Boolean).join(', ')}.`
+}
+
 export function PoseFirst(p: {
+  /** W75: the character's body plan (the stage views' `body`), for the words of the checks. */
+  body?: StageBody | null
   touchName: string
   touchPreview: string | null
   ai: string
@@ -186,7 +197,7 @@ export function PoseFirst(p: {
         <PoseViews views={null} onToggle={() => {}} offWhy="모형을 맞추면 켤 수 있습니다." />
         <section className="card" aria-label="검사">
           <h2>검사 <span className="hint">· 모형을 맞춘 뒤에 검사합니다</span></h2>
-          <p className="hint">확정을 막는 검사는 지금 앱과 같습니다: 꼭 있어야 하는 관절 점, 모형 다리가 그림에서 벗어나거나 가려짐, 부위를 합친 그림이 손질 그림과 다름.</p>
+          <p className="hint">{firstBlockLine(p.body)}</p>
         </section>
         {p.checks}
         {p.records}

@@ -16,6 +16,7 @@ import { DIRECTION_WORDS as RIG_DIRECTION_WORDS, DIRECTION_SET_LABELS, DIRECTION
 import type { CellPoint, InputVersionRef, PartEditCounts, StageGraph, StageResult, StageVersionRow, StageView } from '../../shared/stages'
 import { ModelNextActions } from '../mannequin/ModelNextActions'
 import { partLabel } from '../../core/methods/pixel/rigNames'
+import { bodyPartNames } from '../../shared/bodyWords'
 import { RunChoiceFields, saveTool, useRunChoice } from '../common/RunChoice'
 import { useDiffCells, useImageSize, usePaintedPreview, type PaintCell } from '../common/images'
 import { OpacityControl } from '../common/OpacityControl'
@@ -24,7 +25,7 @@ import {
   ChecksCard, CleanRulesCard, CleanupReviewCard, ConfirmCard, confirmLabel, DesignBatchCard, RedoCard, redoButtonText, ResultCard, RunCard, StartCard, StoppedCard, UpstreamCard, ZoomCard,
   type InputChoice
 } from './Cards'
-import { DirectionStrip, PicturePair, Single, useCleanupColorSpans, type Backdrop, type CompareMode, type Mark } from './Picture'
+import { DirectionStrip, partRunMarks, PicturePair, Single, useCleanupColorSpans, type Backdrop, type CompareMode, type Mark } from './Picture'
 import { KindCard } from './kinds/KindCard'
 import { Candidates, CompareControls, PastRuns, VersionStrip, type CompareWith } from './tasks/TaskPieces'
 import { CharacterTaskScreen, useCharacterTasks } from './tasks/CharacterTaskScreen'
@@ -36,6 +37,7 @@ import { ScenePlayer } from '../scene/ScenePlayer'
 import { useSceneRender } from '../scene/SceneRenderCard'
 import { renderWithDefaults } from '../scene/renderWithDefaults'
 import { SceneAiRequestCard, SceneResultCard, sceneDetail } from '../scene/SceneAiCards'
+import { AiNote } from './AiNote'
 import { MANNEQUIN_STAGE } from '../../shared/mannequin'
 import {
   acceptedCleanRun, changedCellCount, cleanRules, cleanedWords, confirmText, messageLine, missingRequestedWeapon, modelLegProblems, motionButtonFor, nextStep, nothingToCompare, refText, sendCardTitle,
@@ -73,7 +75,7 @@ import { runMergePaints } from './runMerge'
 import { useRunReview } from './useRunReview'
 import { useSendOnce } from './useSendOnce'
 import { usePixelGridPick } from './PixelGridPick'
-import { useStageChecks } from './useStageChecks'
+import { recheckAfterAccept, useStageChecks } from './useStageChecks'
 import { useFinishEditing } from './useFinishEditing'
 import { useRigActions } from './RigActions'
 import { CheckSettingsMenu, confirmOffWords, useCheckSettings } from './CheckSettings'
@@ -385,7 +387,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
   const [compareWith, setCompareWith] = useState<CompareWith | null>(null)
   const checksPanel = useRef<HTMLDivElement>(null)
   const cleanupRedoCard = useRef<HTMLElement>(null)
-  const statusLine = useRef<HTMLParagraphElement>(null)
+  const statusLine = useRef<HTMLDivElement>(null)
   // W66 리뷰 6: 「다시 검사」 pressed on another stage's 할 일 row runs here once the check can run.
   const recheckWanted = useRef(false)
   useEffect(() => {
@@ -710,6 +712,8 @@ export function StageBody(p: BodyProps): React.JSX.Element {
       const message = r.message ?? `실행 ${run.number} 결과를 작업본에 넣었습니다.`
       if (r.stage) p.applyStage({ ok: true, stage: r.stage, message }, stage.def.id)
       else p.setMessage(message)
+      const recheck = r.stage ? recheckAfterAccept(r.stage, traits.parts || traits.directionParts || traits.joints) : null
+      if (recheck) checks.checkSaved(recheck)
       return true
     } finally {
       p.setBusy(false)
@@ -905,8 +909,9 @@ export function StageBody(p: BodyProps): React.JSX.Element {
   const partResult = waiting && result?.partPictures && !scriptWaiting ? result.partPictures : null
   const partRun = partResult ? partResult.pictures.find(({ part }) => part === partShown)
     ?? [...partResult.pictures].sort((a, b) => b.cells.length - a.cells.length)[0] ?? null : null
-  const partNames = partResult ? partResult.parts.map(partLabel).join(', ') : ''
-  const partName = partRun ? partLabel(partRun.part) : ''
+  const bodyNames = bodyPartNames(stage.body)
+  const partNames = partResult ? partResult.parts.map((id) => partLabel(id, bodyNames)).join(', ') : ''
+  const partName = partRun ? partLabel(partRun.part, bodyNames) : ''
   const manyParts = !!partResult && partResult.pictures.length > 1
   const partCells = partResult ? partResult.pictures.reduce((sum, { cells }) => sum + cells.length, 0) : 0
   // W66 U20: the app's 관절 run shows its joints too (it was the AI run alone).
@@ -1001,7 +1006,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     }
     if (partRun) {
       // Squares would cover the colours drawn: marked only when a few cells changed, the slider shows the rest.
-      const marks = partRun.cells.length > PART_MARKS ? [] : partRun.cells.map((cell, i) => ({ key: `r${i}`, cell, label: i === 0 ? 'AI가 바꾼 칸' : null, strong: true }))
+      const marks = partRunMarks(partRun.cells, PART_MARKS)
       const leftLabel = `실행 전 · ${partName}만`
       const rightLabel = `AI 결과 · ${partName}만`
       return pair({ before: partRun.before, after: partRun.after, beforeLabel: leftLabel, afterLabel: rightLabel, marks })
@@ -1698,7 +1703,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
             {chip ? <StateChip chip={chip} /> : null}
             <span className="hint">{shownTitle}</span>
           </div>
-          <p ref={statusLine} className="stage-message" tabIndex={stage.heldWhy || shownMessage ? 0 : -1}>{stage.heldWhy ?? shownMessage}</p>
+          <div ref={statusLine} className="stage-message" tabIndex={stage.heldWhy || shownMessage ? 0 : -1}><AiNote text={stage.heldWhy ?? shownMessage} /></div>
           <div className="pic-area">{picture}</div>
           <div className="pic-bar">
             {painting ? (
@@ -1749,7 +1754,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
                   <label className="hint">
                     견줄 부위{' '}
                     <select value={partRun.part} onChange={(e) => setPartShown(e.target.value)}>
-                      {partResult.pictures.map(({ part, cells }) => <option key={part} value={part}>{partLabel(part)} · 바뀐 칸 {cells.length}개</option>)}
+                      {partResult.pictures.map(({ part, cells }) => <option key={part} value={part}>{partLabel(part, bodyNames)} · 바뀐 칸 {cells.length}개</option>)}
                     </select>
                   </label>
                 ) : null}

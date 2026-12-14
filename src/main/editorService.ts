@@ -26,6 +26,7 @@ import { pngUrl } from '../core/stages/pictures'
 import { readPinned, versionRef } from '../core/stages/state'
 import { activePoseInputs, resolvePoseRigInputs } from '../core/stages/taskInputs'
 import { bodyPlanFor } from '../shared/bodyPlan'
+import { bodyPartNames, stageBody } from '../shared/bodyWords'
 import { MANNEQUIN_STAGE, type MannequinFit } from '../shared/mannequin'
 import { RIG_STAGE_LABELS, type RigPose } from '../shared/rig'
 import { jointLabel, partLabel } from '../core/methods/pixel/rigNames'
@@ -462,6 +463,7 @@ export class EditorSession {
       cellsOf.set(p.partId, cells)
     }
     const parts = this.rigParts(doc, layer, frameId, cellsOf, sizes)
+    const partNames = bodyPartNames(stageBody(this.asset.meta))
     const kind = rigStageKind(this.stage.stageId)
     const sk = layer.skeleton
     const modelParts = sk && kind === 'joints' ? await withLibraryScope(this.root, async () => {
@@ -496,6 +498,7 @@ export class EditorSession {
       pose: pose ? { rot: { ...pose.rot } } : null,
       ...(reference && { reference: { png: pngUrl(encodePng(reference)), width: reference.width, height: reference.height } }),
       bones: sk ? sk.bones.map((b) => b.id) : [],
+      ...(partNames ? { partNames: { ...partNames } } : {}),
       needsRebuild: layer.needsRebuild && layer.needsRebuild.length > 0 ? `컷 ${cutNumbers(doc, layer.needsRebuild)}` : null,
       rebuildCuts: doc.frames.map((f) => f.id).filter((id) => layer.needsRebuild?.includes(id)),
       structureWhy: kind === 'motion' ? RIG_STRUCTURE_WHY : null,
@@ -505,7 +508,9 @@ export class EditorSession {
   }
 
   private rigParts(doc: PixelDocument, layer: RigPartLayer, frameId: string, cellsOf: Map<string, (string | null)[]>, sizes: Map<string, { width: number; height: number }>): EditorRigPart[] {
-    const names = new Map(layer.parts.map((p) => [p.id, p.name]))
+    // W75: a plan made of parts names its own parts; the stored name of 물고기 `fin_l` is 「fin l」.
+    const planNames = bodyPartNames(stageBody(this.asset.meta))
+    const names = new Map(layer.parts.map((p) => [p.id, planNames?.[p.id] ?? p.name]))
     const frameOrder = rigDrawOrder(layer.parts.map((p) => p.id), layer.frames[frameId] ?? []).map((p) => p.partId)
     const pose = layer.poses?.[frameId] ?? { rot: {}, world: {}, move: {}, ik: {}, attach: {}, order: {} }
     const solved = layer.skeleton ? solveSkeleton(layer.skeleton, pose) : new Map()
@@ -520,7 +525,7 @@ export class EditorSession {
         const shape = placed && layer.shapes.find((s) => s.id === placed.shapeId)
         out.push({
           id: part.id,
-          name: part.name,
+          name: names.get(part.id) ?? part.name,
           depth,
           parentName: part.parent ? names.get(part.parent) ?? part.parent : null,
           anchor: { ...part.anchor },
@@ -699,7 +704,8 @@ export class EditorSession {
 
   private async rigChangesFor(doc: PixelDocument, action: Extract<EditorAction, { type: `rig${string}` }>): Promise<Built> {
     const layer = this.rigLayerOf(doc)
-    const name = (partId: string): string => layer.parts.find((p) => p.id === partId)?.name ?? partId
+    const planNames = bodyPartNames(stageBody(this.asset.meta))
+    const name = (partId: string): string => planNames?.[partId] ?? layer.parts.find((p) => p.id === partId)?.name ?? partId
     const kind = rigStageKind(this.stage.stageId)
     switch (action.type) {
       case 'rigPoint': {
@@ -742,7 +748,7 @@ export class EditorSession {
       case 'rigJoint': {
         const edit = { [action.name]: { before: action.before, after: action.after } }
         const edits = action.kind === 'pivot' ? { pivots: edit } : action.kind === 'end' ? { ends: edit } : { tips: edit }
-        return { changes: setJoints(doc, layer.id, edits), reason: `관절 ${eul(partLabel(action.name))} (${action.after.x}, ${action.after.y})로 옮김` }
+        return { changes: setJoints(doc, layer.id, edits), reason: `관절 ${eul(partLabel(action.name, planNames))} (${action.after.x}, ${action.after.y})로 옮김` }
       }
       case 'rigRamp':
         return { changes: await setRamp(doc, this.ctx, action.name, action.before, action.after), reason: `램프 ${action.name} 고침` }

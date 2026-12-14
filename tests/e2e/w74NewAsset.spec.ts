@@ -91,6 +91,48 @@ test('N01 캐릭터 키와 몸 틀, 아이템, 소품의 입력과 취소', asyn
   }
 })
 
+test('W75 예시 몸 틀을 새 에셋에서 고르고 바로 만든다', async () => {
+  const fixture = await lnFixture('예시 몸 틀')
+  try {
+    await fixture.run(async (page) => {
+      await openNewAsset(page)
+      for (const [label, feature] of [['용', '날개'], ['고릴라', '긴 팔'], ['고래', '꼬리지느러미'], ['물개', '앞지느러미']]) {
+        const choice = button(page, `${label} (예시)`)
+        const preview = choice.getByRole('img')
+        await expect(preview).toBeVisible()
+        await expect.poll(() => preview.evaluate((canvas: HTMLCanvasElement) => {
+          const pixels = canvas.getContext('2d')?.getImageData(0, 0, canvas.width, canvas.height).data
+          return pixels?.some((value, index) => index % 4 === 3 && value > 0) ?? false
+        })).toBe(true)
+        await choice.click()
+        await expect(page.locator('#new-part-rig-hint')).toContainText(feature)
+        await expect(page.getByLabel('모형 단계 넣기', { exact: false })).toBeChecked()
+      }
+      await request(page).fill('바닷가 물개')
+      await expect(page.locator('#new-name')).toHaveAttribute('placeholder', '비우면 「물개 1」로 지음')
+      await make(page).click()
+      await expect.poll(async () => (await listAssetIds(fixture.library)).length).toBe(1)
+      const [id] = await listAssetIds(fixture.library)
+      const asset = await openAsset(fixture.library, id)
+      expect(asset.meta).toMatchObject({ name: '물개 1', mannequin: true, partRig: 'custom', bodyPlan: { id: 'seal', version: 1 } })
+      await backToLibrary(page)
+      await openNewAsset(page)
+      await button(page, '물개 (예시)').click()
+      await request(page).fill('바위 위에 누운 물개')
+      await expect(page.locator('#new-name')).toHaveAttribute('placeholder', '비우면 「물개 2」로 지음')
+      await button(page, '여러 개 한꺼번에').click()
+      await fillBatch(page, 1, '', '바위 위에 누운 물개')
+      await fillBatch(page, 2, '물개 2', '물속에 있는 물개')
+      await button(page, '줄 더하기').click()
+      await fillBatch(page, 3, '', '해변에 있는 물개')
+      await expect(page.getByLabel('1번째 이름')).toHaveAttribute('placeholder', '자동: 물개 3')
+      await expect(page.getByLabel('3번째 이름')).toHaveAttribute('placeholder', '자동: 물개 4')
+    }, 900)
+  } finally {
+    await fixture.dispose()
+  }
+})
+
 test('N02 재질, 흐르는 물 타일셋, 벽 세트의 전용 입력과 취소', async () => {
   const fixture = await lnFixture('재질과 벽')
   try {

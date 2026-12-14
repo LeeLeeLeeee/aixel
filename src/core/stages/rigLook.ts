@@ -20,6 +20,7 @@ import { runRigPython, writeRigInputs } from './rigPython'
 import { readRigCheckReport, rigCheck, rigLayer, setupInputs } from './rigStages'
 import { assertStageInputs, type PreparedStageRun } from './runs'
 import { graphLock, readDraft, saveStageArtifacts, store, viewStage } from './state'
+import { bodyPartNames, stageBody } from '../../shared/bodyWords'
 
 export async function prepareRigLook(prepared: PreparedStageRun, dir: string) {
   const { asset, baseDocument, resourceRoot, pythonPath } = prepared
@@ -181,7 +182,7 @@ export async function completeRigLook(
       return found && (found.severity === 'visible' || both) ? [{ ...found, both }] : []
     })
   })
-  const report = readRigCheckReport(await readJson(join(dir, 'look-checks.json')))
+  const report = readRigCheckReport(await readJson(join(dir, 'look-checks.json')), bodyPartNames(stageBody(asset.meta)))
   await graphLock(asset, async () => {
     guard()
     await assertStageInputs(prepared)

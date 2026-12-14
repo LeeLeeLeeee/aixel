@@ -371,7 +371,7 @@ function PoseSection(props: Props): React.JSX.Element {
       <dl className="ed-rig-facts">
         {rig.bones.map((bone) => (
           <span key={bone} style={{ display: 'contents' }}>
-            <dt title={bone}>{partLabel(bone)}</dt>
+            <dt title={bone}>{partLabel(bone, rig.partNames)}</dt>
             <dd>
               <button type="button" className="ed-btn-sm" aria-pressed={props.bone === bone} disabled={!rig.parts.some((part) => part.turnBones.some((item) => item.id === bone))} onClick={() => props.onBone(bone)}>{saved[bone] ?? 0}° · {props.bone === bone ? '고름' : '돌리기'}</button>
             </dd>

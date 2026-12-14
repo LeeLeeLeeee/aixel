@@ -10,7 +10,7 @@ import {
   hiddenLine, HiddenCells, lookText, PartHighlight, partEditorShortcuts, PartRedrawConfirm, PoseParts, posePartList, redrawPartRequest
 } from '../../src/renderer/stage/tasks/PoseParts'
 
-// W74 C3 자세 확인의 부위: 칩과 그림 강조, 고른 부위의 편집기 단축 단추, 이 부위만 다시 받기(A7 계약), 무기 뼈, 부위 검토.
+// W74 C3 자세 확인의 부위: 칩과 그림 강조, 고른 부위의 편집기 단축 단추, 가려진 칸 다시 받기(A7 계약, W75 전 이름 「이 부위만 다시 받기」), 무기 뼈, 부위 검토.
 
 const shown = (element: ReactElement): string => renderToStaticMarkup(element).replaceAll('<!-- -->', '')
 const noop = (): void => {}
@@ -132,12 +132,12 @@ describe('고른 부위와 편집기', () => {
   })
 })
 
-describe('이 부위만 다시 받기', () => {
+describe('가려진 칸 다시 받기', () => {
   const pick = { choice: { tool: 'codex' as const, account: null, model: null, effort: null }, tools: ['claude', 'codex'] as RunTool[], accounts: [], model: '', why: null, ready: true, setTool: noop, change: noop, both: false, offerBoth: false }
 
   it('단추를 눌러도 보내지 않고, 확인 창에서 부위와 AI를 본 뒤 보내기를 누른다', () => {
     const html = partsCard({ picked: 'hand_r' })
-    expect(html).toContain('>이 부위만 다시 받기…</button>')
+    expect(html).toContain('>가려진 칸 다시 받기…</button>')
     expect(html).not.toContain('>보내기</button>')
     expect(startRun).not.toHaveBeenCalled()
     const [hand] = posePartList(parts, rig).filter(({ id }) => id === 'hand_r')
@@ -170,6 +170,13 @@ describe('무기 뼈와 부위 검토', () => {
     expect(confirmed).toContain('disabled="">무기 뼈 빼기</button>')
     expect(confirmed).toContain('관절 작업본이 있을 때 바꿀 수 있습니다.')
     expect(partsCard()).not.toContain('무기 뼈')
+    // W75plans-4: 부위로 짠 몸(물고기, 탈것)에 무기 줄이 없으면 카드 제목에도 무기를 쓰지 않는다. 사람형·네발은 그대로.
+    expect(withDraft).toContain('<h2>관절, 무기, 부위 검토</h2>')
+    expect(partsCard()).toContain('<h2>관절, 무기, 부위 검토</h2>')
+    expect(partsCard({ parts: stage('06-parts', { ...parts, body: { labels: {}, limbs: true, plants: 2 } } as Partial<StageView>) })).toContain('<h2>관절, 무기, 부위 검토</h2>')
+    const fishParts = partsCard({ parts: stage('06-parts', { ...parts, body: { labels: {}, limbs: false, plants: 0 } } as Partial<StageView>) })
+    expect(fishParts).toContain('<h2>관절, 부위 검토</h2>')
+    expect(fishParts).not.toContain('무기')
   })
 
   it('검토 전에는 아직 안 받음, 지적이 있으면 지적을 골라 고치거나 넘기게 한다', () => {

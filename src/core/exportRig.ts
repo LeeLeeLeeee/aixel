@@ -1,6 +1,7 @@
 import type { BlobStore } from './blobs'
 import type { HeldArm } from '../shared/heldArm'
 import type { PixelDocument, Point, RigPart, RigPartLayer, RigShape } from './methods/pixel/document'
+import type { PartNames } from '../shared/partNames'
 import { rigDrawOrder } from './methods/pixel/render'
 import { rotate, roundHalfEven } from './methods/pixel/rigSolve'
 import { decodePng, type Rgba } from './png'
@@ -103,7 +104,7 @@ function weaponPose([x, y]: Cell, tip: Cell | undefined): WeaponPose {
 }
 
 /** `hidden` (W71): a drawn motion's rig layer is hidden (the pose pictures) but still says where the hand and weapon are. */
-export async function exportRigFields(doc: PixelDocument, frameIds: string[], blobs: BlobStore, held?: HeldArm | null, hidden = false): Promise<RigFields> {
+export async function exportRigFields(doc: PixelDocument, frameIds: string[], blobs: BlobStore, held?: HeldArm | null, hidden = false, names?: PartNames): Promise<RigFields> {
   const layer = doc.layers.find((l): l is RigPartLayer => l.kind === 'rig-part' && (l.visible || hidden) &&
     frameIds.some((id) => l.frames[id]?.length > 0))
   if (!layer) return {}
@@ -163,7 +164,7 @@ export async function exportRigFields(doc: PixelDocument, frameIds: string[], bl
       const tipBox = shape.pivot && FORELEG.test(part.id)
         ? boxOf(frontTip(cells, [shape.pivot.x, shape.pivot.y]).map(translated).filter(inside))
         : undefined
-      parts.push({ id: part.id, name: part.name, box, ...(pivot && { pivot }),
+      parts.push({ id: part.id, name: names?.[part.id] ?? part.name, box, ...(pivot && { pivot }),
         ...(tips.size > 0 && { tips: Object.fromEntries(tips) }), ...(tipBox && { tipBox }) })
     }
     frames.push({ parts })

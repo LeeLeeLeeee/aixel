@@ -1,3 +1,5 @@
+import { assetBodyTemplate, motionBodyNames } from '../../shared/bodyWords'
+import type { PartNames } from '../../shared/partNames'
 import { execFile } from 'node:child_process'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -502,7 +504,7 @@ export async function prepareMotionCli(prepared: PreparedMotionRun, folder: stri
     const columns = columnsFor(doc.frames.length)
     const { request } = prepared.settings
     // W65: both reviews name a part from the character's own list, so the same spot is grouped across the two answers.
-    const partWords = reviewPartWords(doc)
+    const partWords = reviewPartWords(doc, motionBodyNames(assetBodyTemplate(prepared.asset.meta)))
     return {
       imagesOnly: true,
       repeatOnce: true,
@@ -646,9 +648,9 @@ function parseReview(message: string | null | undefined, count: number): Review 
 }
 
 /** W65: the part names a picture review picks from: the character's rig parts and 전체, or the old free words without a rig. */
-export function reviewPartWords(doc: PixelDocument): string {
+export function reviewPartWords(doc: PixelDocument, labels?: PartNames): string {
   const layer = doc.layers.find((item) => item.kind === 'rig-part')
-  const names = layer?.kind === 'rig-part' ? [...new Set(layer.parts.filter(({ role }) => role !== 'fx').map(({ name }) => name))] : []
+  const names = layer?.kind === 'rig-part' ? [...new Set(layer.parts.filter(({ role }) => role !== 'fx').map(({ id, name }) => labels?.[id] ?? name))] : []
   return names.length ? `다음 중 하나를 글자 그대로: ${[...names, '전체'].join(', ')}` : '몸통, 앞팔, 전체 등'
 }
 
@@ -805,7 +807,8 @@ export async function acceptMotion(
  * Called from the app screen only (not an AI tool or the CLI). The person's choice is kept in `pose-overrides.json`.
  */
 export async function buildPastPoseReview(
-  target: RunStartRequest['target'], input: { runId: string; seenDraftHash: string | null; skipCutCleanup?: boolean }, options: PrepareStageOptions
+  target: RunStartRequest['target'], input: { runId: string; seenDraftHash: string | null; skipCutCleanup?: boolean },
+  options: PrepareStageOptions, onProgress?: (phase: string) => void
 ): Promise<void> {
   const { stage } = await motionContext(target)
   if (!/^[\w-]+$/.test(input.runId) || !(await exists(poseReviewPath(stage, input.runId)))) throw new Error('넘길 자세 검토 거절이 없습니다.')
@@ -824,7 +827,9 @@ export async function buildPastPoseReview(
   let cutCleanup: { id: string; cells: number }[] | undefined
   try {
     const build = await rigBuildInput(prepared)
+    onProgress?.('자세 그림 검사 중')
     await planRigMotion(build, join(folder, 'plan'), prepared)
+    onProgress?.(`자세 그림 짓는 중(${build.cuts.length}컷)`)
     const result = await buildRigMotion(build, join(folder, 'rig'), prepared, (await prepared.stage.latestVersion())?.document)
     const { document, failures, skipped } = result
     cutCleanup = result.cutCleanup

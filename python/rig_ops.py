@@ -85,7 +85,7 @@ def plan_report(plan, data, request, root, out, *, drawn=None, built=None, guide
         failures = [issue for issue in failures if issue["rule"] != "loop"]
     elif len(fixed) >= 2 and plan.rig["ground_y"] is not None and (plan.ground is None or fixed_contact != contact):
         grounded = plan_checks.Plan(rig_directory(root / request["rig"]),
-                                    {**data, "ground": None, "travel": fixed_contact["travel"]})
+                                    {**data, "ground": None, "travel": fixed_contact["travel"]}, request.get("checkBody"))
         ground_failures, _ = plan_checks.check_plan(grounded, fixed_contact["loop"], data.get("hit"),
                                                    skips=skips, notices=notices, profile=profile)
         failures += [issue for issue in ground_failures
@@ -192,7 +192,7 @@ def rigplan(request, root, out, *, built=None):
     if not isinstance(profile, str) or profile not in plan_checks.PROFILES:
         raise ValueError("리그 컷 검사 기준을 확인해 주세요.")
     data = read_plan(request, root)
-    plan = plan_checks.Plan(rig_directory(root / request["rig"]), data)
+    plan = plan_checks.Plan(rig_directory(root / request["rig"]), data, request.get("checkBody"))
     drawn = None
     if "frames" in request:
         drawn = [pixel.load_rgba(root / path) for path in request["frames"]]

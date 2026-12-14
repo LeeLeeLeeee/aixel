@@ -14,14 +14,16 @@ import { blankImage, decodePng, encodePng, setPixel, type Rgba } from '../../src
 import { documentHash, StageStore } from '../../src/core/stage'
 import { acceptPixelStage, confirmStage, createCharacter, openStage, prepareStageRun, runPixelStage } from '../../src/core/stages'
 import { createModelMotion } from '../../src/core/stages/modelMotion'
-import { motionStageId, readMotion, recordRigMotionChecks } from '../../src/core/stages/motions'
+import { motionStageId, readMotion, readPoseRejections, recordRigMotionChecks } from '../../src/core/stages/motions'
 import { directionPartsStage } from '../../src/shared/rig'
 import { pixelDocument } from '../../src/core/stages/pictures'
 import { MANNEQUIN_STAGE, type MannequinFit } from '../../src/shared/mannequin'
 import type { MotionDoc } from '../../src/shared/mannequinMotion'
+import { MOTIONS_IPC } from '../../src/shared/motions'
 import type { AixelRunsApi } from '../../src/shared/runs'
 import { seedPartsPick } from '../fixtures/partsPick'
 import { openTaskMotion, toStageScreen } from './stageScreen'
+import { pauseIpc } from './taskFixture'
 
 // The shared fixture builds a rig motion from a library model. Its lineless source fails drawn checks,
 // so confirmation stays disabled until the built cuts are cleaned in the editor.
@@ -97,9 +99,9 @@ test('W73b 짧은 모양과 할 일은 두 동작 방식에서 같은 자리에 
       const attach = short.getByRole('button', { name: '모양 붙여 다시 짓기' })
       const draw = short.getByRole('button', { name: 'AI가 먼저 그리기' })
       const preview = page.locator('.motion-pictures').first()
-      const todo = page.getByRole('region', { name: '할 일' })
-        .getByRole('listitem').filter({ has: page.locator('.todo-group-title', { hasText: /^꺾여서 다시 그릴 부위$/ }) })
-        .getByRole('button', { name: /컷을 지은 뒤 새 모양 붙이기/ })
+      const todos = page.getByRole('region', { name: '할 일' })
+      const group = todos.getByRole('listitem').filter({ has: page.locator('.todo-group-title', { hasText: /^꺾여서 다시 그릴 부위(?: ·|$)/ }) })
+      const todo = group.getByRole('button', { name: /컷을 지은 뒤 새 모양 붙이기/ })
       for (const [name, width] of [['옛 동작', 1440], ['새 동작', 900]] as const) {
         await page.setViewportSize({ width, height: 850 })
         await tabs.getByRole('button', { name: new RegExp(`^${name}(?: |$)`) }).click()
@@ -117,6 +119,9 @@ test('W73b 짧은 모양과 할 일은 두 동작 방식에서 같은 자리에 
         await page.keyboard.press('Escape')
         await expect(attach).toBeHidden()
         expect(await boxes()).toEqual(before)
+        await expect(todos.getByText(/^확정해도 되지만 보면 좋은 것/).first()).toBeVisible()
+        await expect(todos.getByText(/^확정 전에 꼭 고칠 것/)).toHaveCount(0)
+        await group.locator('summary').click()
         for (const _ of [1, 2]) {
           await todo.click()
           await expect(short.locator('li[data-todo]:focus')).toBeVisible()
@@ -250,10 +255,17 @@ FAKE_PLAN='${look}' exec node "${fake}" "$@"
       await tab().click()
       await expect(page.getByRole('heading', { name: '컷 계획' })).toBeVisible({ timeout: 120_000 })
       await expect(page.getByRole('list', { name: '계획 검사에서 막힌 곳' })).toHaveCount(0)
-      await shot(page, '01-plan')
       const rejected = page.getByRole('group', { name: '자세 검토 거절' })
       await expect(page.getByRole('region', { name: '동작 상태' })).toContainText('Codex 자세 검토가 짓기를 거절했습니다. 3번 컷의 다리가 겹쳐 걷기로 읽기 어렵습니다.', { timeout: 120_000 })
-      expect(await (await stage()).hasDraft()).toBe(false)
+      const sentSheet = page.getByRole('img', { name: '검토에 보낸 자세 그림' })
+      await expect(sentSheet).toBeVisible()
+      await expect.poll(() => sentSheet.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0)
+      const motionStage = await stage()
+      const [review] = await readPoseRejections(motionStage)
+      const attached = await readFile(join(motionStage.asset.dir, 'runs', review.runId, 'work', 'rig', 'out', 'sheet.png'))
+      expect(await sentSheet.getAttribute('src')).toBe(`data:image/png;base64,${attached.toString('base64')}`)
+      await shot(page, '01-plan')
+      expect(await motionStage.hasDraft()).toBe(false)
       // 2판 2-5: the refusal names its two ways; the plan's orange button re-reviews a changed plan.
       await expect(rejected).toContainText('계획을 고쳐 다시 검토받기')
       await expect(rejected).toContainText('검토를 넘기고 지금 계획으로 짓기')
@@ -286,8 +298,22 @@ FAKE_PLAN='${look}' exec node "${fake}" "$@"
       await expect(cleanup).toBeChecked()
       expect(await page.locator('.motion-pictures').first().boundingBox()).toEqual(previewBefore)
       await cleanup.uncheck()
-      await rejected.getByRole('button', { name: '그래도 짓기' }).click()
+      const buildAnyway = rejected.getByRole('button', { name: '그래도 짓기' })
+      if (check === '건너뛰기') {
+        const reply = await pauseIpc(app, MOTIONS_IPC.buildPastReview)
+        try {
+          await buildAnyway.click()
+          await reply.wait(60_000)
+          await expect(page.locator('.motion-status')).toContainText('자세 그림 짓는 중(6컷)')
+          await expect(page.locator('.motion-status').getByRole('timer')).toBeVisible()
+        } finally {
+          await reply.resume()
+        }
+      } else {
+        await buildAnyway.click()
+      }
       await expect(page.locator('.motion-status')).toContainText('자세 검토를 넘기고 컷을 지었습니다', { timeout: 300_000 })
+      await expect(page.locator('.motion-status').getByRole('timer')).toHaveCount(0)
       await expect(page.getByRole('list', { name: '자세 검토를 넘긴 기록' })).toContainText('사람이 Codex 자세 검토의 거절을 넘기고 지음. 검토 까닭: 3번 컷의 다리가 겹쳐 걷기로 읽기 어렵습니다.')
       const overrides = JSON.parse(await readFile(join((await stage()).dir, 'pose-overrides.json'), 'utf8')) as { by: string; tool: string; note: string; at: string; builtAt: string }[]
       expect(overrides).toMatchObject([{ by: 'human', tool: 'codex', note: '3번 컷의 다리가 겹쳐 걷기로 읽기 어렵습니다.' }])
