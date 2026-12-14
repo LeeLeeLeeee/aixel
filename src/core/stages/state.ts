@@ -1,4 +1,4 @@
-import { activePoseInputs, POSE_TASK_CONFIRM_WHY, readPoseBaseline, resolveStageSource } from './taskInputs'
+import { activePoseInputs, POSE_GUIDE_RECUT, POSE_TASK_CONFIRM_WHY, poseGuidesChanged, readPoseBaseline, resolveStageSource } from './taskInputs'
 import type { PoseDraftInputs } from '../stage'
 import { randomUUID } from 'node:crypto'
 import { partsBodyStatus } from '../bodyPlanLibrary'
@@ -803,12 +803,14 @@ async function viewUnheld(ctx: StageContext, reading: boolean, poseKeptTouch?: I
   const assetInputs = await assetInputViews(ctx.asset, pinned)
   const inputProblem = assetInputs.find(({ problem, used }) => problem && (ctx.id === DESIGN || used))?.problem
   const subject = ready?.document ?? latest?.document
+  const guidePending = ctx.id === PARTS && poseGuidesChanged(subject, ready ? ready.origin?.pose : latest)
   const emptyArtifacts: StageArtifacts = { checks: [], proposals: [] }
   const activeTaskBase = ready && ctx.id === TOUCH ? await readInput(pixelTaskBase(ctx, ready), null) : null
   const poseSource = pose ? await resolveStageSource(ctx.asset, ctx.id, pose).catch(() => null) : null
   const poseWhy = pose && !poseSource ? '자세 확인의 앞 작업본이 바뀌었습니다. 다시 계산해 주세요.' : null
   const checkPose = ctx.id === PARTS || poseSource ? pose : undefined
   const artifacts = subject ? await readInput(stageArtifacts(ctx, subject, origin?.inputs ?? latest?.inputs ?? [], activeTaskBase ?? undefined, checkPose), emptyArtifacts) : emptyArtifacts
+  if (guidePending) artifacts.checks = artifacts.checks.filter(({ amount }) => amount !== '다시 검사 필요')
   if (picked) artifacts.checks.push({
     id: 'design-png', label: '시안 PNG', level: 'block', ok: true, text: '시안 그림을 읽었습니다.',
     amount: `${picked.width}×${picked.height}`, cells: [], cellCount: 0, frameId: null, candidateId: picked.id, proposalId: null
@@ -816,7 +818,7 @@ async function viewUnheld(ctx: StageContext, reading: boolean, poseKeptTouch?: I
   const { sameOrigin, matchesLatest, duplicateScript, sameDocument } = stageVersionMatch(ctx.id, latest ?? null, ready ? hash ?? undefined : undefined, origin)
   const facts: DraftFacts = {
     upstreamChanged: upstream.length > 0, restart: !!restart, ready: !!ready, draft: !!draft, confirmed: !!latest,
-    candidates: candidates?.length ?? 0, newCandidate, sameDocument
+    candidates: candidates?.length ?? 0, newCandidate, sameDocument: sameDocument && !guidePending
   }
   const state = stageState(facts)
   const migratedFinish = state === 'confirmed' && sameDocument && latest?.version === 1 && ready?.createdBy === 'tool:migrate' &&
@@ -942,11 +944,11 @@ async function viewUnheld(ctx: StageContext, reading: boolean, poseKeptTouch?: I
     confirmReason,
     sendWhy: ctx.id === PARTS && latest && ctx.asset.meta.directionSet ? (await directionsLink(ctx.asset, latest)).stale : null,
     // W74 wfix 21: last, so the pose task still sees what else blocks it (it skips this reason).
-    confirmWhy: lostInput ?? poseWhy ?? taskConfirmWhy ?? confirmWhy({
+    confirmWhy: lostInput ?? (guidePending ? POSE_GUIDE_RECUT : null) ?? poseWhy ?? taskConfirmWhy ?? confirmWhy({
       ...facts, design: ctx.id === DESIGN, duplicateScript, blocked, confirmReason: !!confirmReason,
       rigBodyWhy: artifacts.checks.find(({ id, ok }) => id === 'rigBody' && !ok)?.text ?? null
     }) ?? (pose ? POSE_TASK_CONFIRM_WHY : null),
-    redoWhy: lostInput ?? poseWhy ?? inputProblem ?? await directionsModelWhy(ctx) ?? (upstream.length ? '바뀐 앞 판을 어떻게 쓸지 골라 주세요.' :
+    redoWhy: lostInput ?? (guidePending ? POSE_GUIDE_RECUT : null) ?? poseWhy ?? inputProblem ?? await directionsModelWhy(ctx) ?? (upstream.length ? '바뀐 앞 판을 어떻게 쓸지 골라 주세요.' :
       missingInput && !ready ? '앞 단계를 먼저 확정해 주세요.' : null),
     kindPanel: await kindPanelView(ctx.asset, ctx.def, 'kind' in artifacts ? artifacts.kind : undefined, await needsFirstRun(ctx, versions.length, ready?.document ?? null),
       (draft ?? latest)?.document.finish ?? null, {

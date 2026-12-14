@@ -4,6 +4,7 @@
  * (`rig.json` + `parts/<부위>.json`) and partrig data (`parts.json`, `<부위>.<모양>.json`, `motions/`, colors).
  * Nothing here touches the disk: callers read and write the files, this turns them into document values.
  */
+import type { PartGuides } from '../../../shared/partGuides'
 import type { JsonValue } from '../../json'
 import type { MethodContext } from '../../method'
 import { blankImage, decodePng, encodePng, isHexColor, pixelAt, setPixel, type Rgba } from '../../png'
@@ -199,10 +200,12 @@ export function applyFit(skeleton: RigSkeleton, fit: RigFitJson): RigSkeleton {
 
 // ── 06 리그 폴더 ────────────────────────────────────────────
 
+
 export interface RigFolderFiles {
   rig: RigFolderJson
   /** By part id. */
   parts: Record<string, RigFolderPart>
+  guides?: PartGuides
 }
 
 function roleOf(id: string, fx: boolean | undefined): RigPart['role'] {
@@ -296,7 +299,8 @@ export async function readRigFolder(
     parts,
     shapes,
     frames: { [opts.frameId]: placements },
-    skeleton
+    skeleton,
+    ...(files.guides && { guides: files.guides })
   }
   const colors = Object.values(rig.symbols).filter((c): c is string => c !== null)
   return { layer, moves: rig.edits, colors }
@@ -347,7 +351,7 @@ export async function writeRigFolder(
     symbols,
     base: opts.base ?? 'base.png'
   }
-  return { rig, parts }
+  return { rig, parts, ...(layer.guides && { guides: layer.guides }) }
 }
 
 /** The `rig.json` slot names in order, hidden slots included: the ranks the rig build counts a plan's depth order in. */

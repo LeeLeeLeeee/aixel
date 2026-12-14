@@ -11,6 +11,7 @@ import type { PixelDocument, Point, RigPartLayer, RigPose } from '../methods/pix
 import { setRamp } from '../methods/pixel/docChanges'
 import { PREVIEW_KINDS, renderFrame, rigDrawOrder } from '../methods/pixel/render'
 import {
+  assertAppliedRigGuides,
   cutNumbers,
   cutsUsingShape,
   findRigLayer,
@@ -19,6 +20,7 @@ import {
   rebuildCuts,
   setJoints,
   setSkeleton,
+  setupGuideState,
   setPartOrder,
   setPartPoint,
   setPlacement,
@@ -128,6 +130,15 @@ const editArgs = { asset: assetArg, baseHash: baseHashArg, reason: reasonArg }
 async function draftDoc(ctx: ToolContext, assetId: string | undefined): Promise<{ t: Target; doc: PixelDocument }> {
   const t = await target(ctx, assetId)
   return { t, doc: (await t.stage.readDraft()).document }
+}
+
+async function guideStateForEdit(ctx: ToolContext, t: Target) {
+  const { stageId } = ctx.key
+  if (stageId !== '06-parts') return setupGuideState(stageId)
+  const { document, origin } = await t.versions.readDraft()
+  const state = setupGuideState(stageId, origin?.pose)
+  assertAppliedRigGuides(rigOf(document), state)
+  return state
 }
 
 // ---------- reading ----------
@@ -313,16 +324,18 @@ const shapeCellsTool = defineTool({
   name: 'rig_shape_cells',
   title: '모양 칸 칠하기',
   description:
-    '모양 그림의 칸을 칠합니다(모양 그림 좌표). 06 기준 모양은 가려진 칸만 됩니다(합친 그림은 원래와 같음). 리그 동작에서는 모양이 「손질함」이 되고, 그 모양을 쓰는 모든 컷이 함께 바뀝니다. ' +
+    '모양 그림의 칸을 칠합니다(모양 그림 좌표). 기준 자세는 가려진 칸만 칠할 수 있습니다. 울타리 안의 가려진 빈칸은 지금 모양 밖의 좌표도 쓸 수 있습니다. 리그 동작에서는 모양이 「손질함」이 되고, 그 모양을 쓰는 모든 컷이 함께 바뀝니다. ' +
     '범위 밖 컷도 쓰는 모양이면 거절합니다.',
   readOnly: false,
-  input: { ...editArgs, shapeId: z.string(), cells: z.array(z.object({ x: int.min(0), y: int.min(0), before: colorOrClear, after: colorOrClear }).strict()).min(1).max(4096) },
+  input: { ...editArgs, shapeId: z.string(), cells: z.array(z.object({ x: int, y: int, before: colorOrClear, after: colorOrClear }).strict()).min(1).max(4096) },
   async run(ctx, args) {
     requireEdit(ctx)
     const kind = requireStage(ctx, ['parts', 'motion'], 'rig_shape_cells')
     const { t, doc } = await draftDoc(ctx, args.asset)
     assertBase(doc, args.baseHash)
-    const changes = await paintShape(doc, t.ctx, rigOf(doc).id, args.shapeId, args.cells, { mode: kind === 'parts' ? 'setup' : 'motion' })
+    const changes = await paintShape(doc, t.ctx, rigOf(doc).id, args.shapeId, args.cells, {
+      mode: kind === 'parts' ? 'setup' : 'motion', guideState: await guideStateForEdit(ctx, t)
+    })
     return applyRig(ctx, t, doc, args, changes, `모양 ${args.shapeId} ${args.cells.length}칸`)
   }
 })
@@ -339,7 +352,8 @@ const moveCellsTool = defineTool({
     const { t, doc } = await draftDoc(ctx, args.asset)
     assertBase(doc, args.baseHash)
     const frameId = frameOf(doc, args.frame)
-    const changes = await moveCells(doc, t.ctx, rigOf(doc).id, frameId, args.to, args.cells)
+    const guideState = frameId === doc.frames[0]?.id ? await guideStateForEdit(ctx, t) : undefined
+    const changes = await moveCells(doc, t.ctx, rigOf(doc).id, frameId, args.to, args.cells, guideState)
     return applyRig(ctx, t, doc, args, changes, `칸 ${args.cells.length}개를 ${args.to}로`)
   }
 })

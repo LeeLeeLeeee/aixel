@@ -6,6 +6,7 @@
  * `parts/parts.json`, `parts/<부위>.<모양>.json`, `motions/<동작>.json`) so the moved Python changes little.
  * Explained in docs/contracts/m5-rig.md. Types only; the converters live in `rigFolderIo.ts` (M5-rig).
  */
+import type { GuideProblem } from '../../../shared/partGuides'
 import type { PartNames } from '../../../shared/partNames'
 import type { RigCellMove, RigLookAccepted, RigLookProblem } from '../../../shared/rig'
 
@@ -60,6 +61,7 @@ export interface RigPyResult {
   sourceHash: string
   /** One plain Korean sentence when `ok` is false. */
   error: string | null
+  guide_problems?: GuideProblem[]
   /** Files written under `out/`, relative. The core reads only these. */
   files: string[]
 }

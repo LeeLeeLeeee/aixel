@@ -15,11 +15,11 @@ export function useScenePreview(target: EditorTarget, settingsHash: string | nul
   shown.current = settingsHash
   useEffect(() => {
     if (!settingsHash || !missing) return setWords(null)
-    if (asked.current.has(settingsHash)) return setWords(asked.current.get(settingsHash) ?? '미리보기를 아직 그리지 않았습니다.')
+    if (asked.current.has(settingsHash)) return setWords(asked.current.get(settingsHash) ?? '저장 미리보기 없음')
     asked.current.set(settingsHash, '미리보기 그리는 중')
     setWords('미리보기 그리는 중')
     void window.aixelScene.preview(target, settingsHash).then((result) => {
-      const failed = result.ok ? null : `미리보기를 그리지 못했습니다. ${result.error}`
+      const failed = result.ok ? null : `저장 미리보기 실패 · ${result.error} · 직접 고치기에서 다시 그리기`
       asked.current.set(settingsHash, failed)
       if (result.ok) drawn.current()
       // Only the settings still shown say how their preview went.

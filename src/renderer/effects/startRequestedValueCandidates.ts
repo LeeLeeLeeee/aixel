@@ -8,6 +8,6 @@ export async function startRequestedValueCandidates(root: string, assetId: strin
     const started = await window.aixelValueCandidates.start({ root, assetId, request, base: opened.value.document })
     if (!started.ok) throw new Error(started.error)
   } catch (error) {
-    return `값 후보 요청을 시작하지 못했습니다. ${error instanceof Error ? error.message : String(error)}`
+    return `값 후보 요청 실패 · ${error instanceof Error ? error.message : String(error)}`
   }
 }

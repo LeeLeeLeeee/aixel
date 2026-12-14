@@ -116,7 +116,7 @@ test('L13 몸 틀 직접 편집: 네발에서 용, 05 → 06, 새 판 받기, �
       await lengthChips.getByRole('button', { name: '직접 적기' }).click()
       await lengthChips.getByLabel('새 부위 길이 직접 적기').fill('5.5')
       await lengthChips.getByLabel('새 부위 길이 직접 적기').press('Enter')
-      await expect(lengthChips).toContainText('0보다 크고 5 이하인 값으로 적어 주세요')
+      await expect(lengthChips).toContainText('0 초과, 5 이하')
 
       const addPart = async (parent: string, p: { id: string; label: string; shape?: string; kind: string; length: string; thick: string; way: string; attach: string; pair?: boolean; bind?: string }): Promise<void> => {
         await tree(parent).click()

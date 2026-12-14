@@ -25,6 +25,10 @@ export interface PathWork {
   points: TimedPoint[]
 }
 
+export const PATH_USE_WORDS: Readonly<Record<PathUse, string>> = {
+  weaponTip: '무기 끝 경로', projectile: '투사체 경로', effectShape: '이펙트 모양'
+}
+
 export const SHAPE_SIZES = [32, 48, 64, 96, 128] as const
 
 export function newWork(use: PathUse, backdrop?: { characterAssetId?: string; motion?: string; startCut?: number }): PathWork {
@@ -63,8 +67,8 @@ export interface BackdropSize { width: number; height: number; heightCells: numb
 
 /** 저장할 경로. 못 저장하면 까닭 글. */
 export function workToDraft(work: PathWork, motion: BackdropSize | null): { ok: true; draft: PathDraft } | { ok: false; why: string } {
-  if (!work.name.trim()) return { ok: false, why: '이름을 적어 주세요' }
-  if (work.points.length < 2) return { ok: false, why: '길을 두 점 이상 그려 주세요' }
+  if (!work.name.trim()) return { ok: false, why: '이름 필요' }
+  if (work.points.length < 2) return { ok: false, why: '경로 · 점 2개 필요' }
   const head = { name: work.name.trim(), meaning: work.meaning.trim() || PATH_USE_MEANINGS[work.use], view: 'side' as const, use: work.use, anchor: PATH_USE_ANCHOR[work.use] }
   if (!isTimed(work.use)) {
     if (work.points.some((point) => !shapePointInside(point, work.canvas))) return { ok: false, why: SHAPE_BOUNDS_MESSAGE }
@@ -130,12 +134,12 @@ export function stampTime(durations: readonly number[], startCut: number, t: num
 
 /** 시점 줄: 「동작 컷 3에서 시작 · 컷 5에서 끝남」, 길면 「동작이 끝난 뒤 80ms 더 감」. */
 export function timingLine(durations: readonly number[], startCut: number, length: number): string {
-  if (!durations.length) return length ? `길이 ${length}ms · 바탕 동작 없음` : '아직 그린 길이 없습니다'
+  if (!durations.length) return length ? `길이 ${length}ms · 바탕 동작 없음` : '그린 경로 없음'
   const start = cutStartMs(durations, startCut)
   const total = durations.reduce((sum, d) => sum + d, 0)
   const end = start + length
   const head = `시점: 동작 컷 ${Math.min(startCut, durations.length)}에서 시작`
-  if (!length) return `${head} · 아직 그린 길이 없습니다`
+  if (!length) return `${head} · 그린 경로 없음`
   if (end > total) return `${head} · 동작이 끝난 뒤 ${end - total}ms 더 감`
   const endCut = (cutAt(durations, Math.max(start, end - 1), 'hold') ?? durations.length - 1) + 1
   return `${head} · 컷 ${endCut}에서 끝남`

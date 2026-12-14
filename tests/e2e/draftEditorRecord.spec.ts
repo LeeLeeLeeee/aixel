@@ -63,7 +63,7 @@ async function openEditor(kind: 'scene' | 'paint') {
     await button(page, name).click()
     if (!scene) await page.getByRole('button', { name: /다듬기/ }).click()
     await button(page, scene ? '3D 모델 편집' : '2D 편집기 열기').click()
-    await expect(state(page)).toHaveText('확정한 판 없음 · 지금 작업본을 확정할 수 있습니다')
+    await expect(state(page)).toHaveText(scene ? '확정한 판 없음 · 확정 가능' : '확정한 판 없음 · 지금 작업본을 확정할 수 있습니다')
 
     const externalEdit = async (reason: string, color = '#00bb00') => {
       if (scene) {
@@ -124,7 +124,8 @@ for (const kind of ['scene', 'paint'] as const) {
   test(kind + ' editor keeps the recorded draft controls and reloads a change from disk', async () => {
     const { app, page, target, externalEdit, close } = await openEditor(kind)
     try {
-      const ready = '확정한 판 없음 · 지금 작업본을 확정할 수 있습니다'
+      const confirmable = kind === 'scene' ? '확정 가능' : '지금 작업본을 확정할 수 있습니다'
+      const ready = `확정한 판 없음 · ${confirmable}`
       const rows = [await record(page, '막 연 때')]
       const run: RunView = {
         runId: 'running-test', number: 1, target, state: 'running', task: { kind: 'stage' },
@@ -161,9 +162,11 @@ for (const kind of ['scene', 'paint'] as const) {
       rows.push(await record(page, '확정한 뒤'))
 
       await externalEdit('외부 수정')
-      await expect(state(page)).toHaveText('확정한 1판 · 지금 작업본을 확정할 수 있습니다')
+      await expect(state(page)).toHaveText(`확정한 1판 · ${confirmable}`)
       rows.push(await record(page, '다른 곳에서 고친 뒤'))
-      expect(rows).toEqual(draftControls)
+      expect(rows).toEqual(draftControls.map((row) => ({
+        ...row, confirmation: row.confirmation.replace('지금 작업본을 확정할 수 있습니다', confirmable)
+      })))
     } finally {
       await close()
     }
@@ -210,7 +213,7 @@ test('failed save reads the changed document while busy and keeps the save error
     await expect(page.locator('.sc-status')).toContainText(error)
     await recovery.resume()
     await expect(button(page, '되돌리기')).toBeEnabled()
-    await expect(state(page)).toHaveText('확정한 판 없음 · 지금 작업본을 확정할 수 있습니다')
+    await expect(state(page)).toHaveText('확정한 판 없음 · 확정 가능')
     await expect(page.locator('.sc-status')).toContainText(error)
   } finally {
     await close()
