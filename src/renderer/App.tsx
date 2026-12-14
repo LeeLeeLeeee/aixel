@@ -8,7 +8,7 @@ import { isMotionStage } from '../shared/motions'
 import { EFFECT_FRAMES_STAGE, ITEM_POSES_STAGE, PROP_LAYERS_STAGE } from '../shared/kinds'
 import { StageSettingsProvider } from './common/StageSettings'
 import { Editor } from './editor/Editor'
-import { editorFrom, type EditorScreen, type MotionOrigin, type StageOrigin } from './editor/editorEntry'
+import { editorFrom, editorReturnLabel, type EditorScreen, type MotionOrigin, type StageOrigin } from './editor/editorEntry'
 import { PaintEditor } from './editor/PaintEditor'
 import { SceneEditor } from './scene/SceneEditor'
 import { MannequinEditor } from './mannequin/MannequinEditor'
@@ -31,7 +31,7 @@ import { PaletteEditor } from './library/PaletteEditor'
 import { useBodyPlans } from './library/bodyPlans'
 import { RunNavContext, type RunNav } from './common/RunsMenu'
 import { PathEditor } from './effects/PathEditor'
-import { onOpenPathEditor, type PathOpenRequest } from './effects/pathNav'
+import { onOpenPathEditor, pathEditorBack, type PathOpenRequest } from './effects/pathNav'
 import { EffectSetNavContext, type EffectSetNav } from './effects/effectSetNav'
 import { EffectSetScreen } from './effects/EffectSetScreen'
 import { StartShapesScreen } from './effects/StartShapesScreen'
@@ -82,7 +82,7 @@ function Screens(): React.JSX.Element {
     current: screen.kind === 'stage' || screen.kind === 'motion' ? { assetId: screen.assetId, stageId: screen.stageId } : null
   }
   // M33e: 값 편집기, 프레임 요청 칸, 묶음 날아감 칸이 `openPathEditor`로 경로 그리기를 엽니다.
-  useEffect(() => onOpenPathEditor((request) => setScreen((back) => ({ kind: 'path', request, back }))), [])
+  useEffect(() => onOpenPathEditor((request) => setScreen((back) => ({ kind: 'path', request, back: pathEditorBack(back, request) }))), [])
   const effectSetNav: EffectSetNav = {
     openSet: (setId) => setScreen({ kind: 'effectSet', setId }),
     openStartShapes: () => setScreen({ kind: 'startShapes' })
@@ -334,7 +334,7 @@ function ScreenOf({ result, setResult, screen, setScreen, pathDirty }: {
         onBack={toLibrary}
         onStage={returnToOrigin ?? (motionStageId ? () => motion() : paintStage ? () => setScreen({ kind: 'stage', assetId, stageId: paintBack, note: null })
           : stageId ? () => setScreen({ kind: 'stage', assetId, stageId, note: null, classic: screen.classic, fromTask: screen.fromTask }) : null)}
-        returnLabel={back?.kind === 'stage' ? '자세 확인으로 돌아가기' : undefined}
+        returnLabel={editorReturnLabel(back, !!motionStageId)}
         onLayerPainted={(message) => setScreen({ kind: 'stage', assetId, stageId: paintBack, note: message })}
         onRedoCuts={motionStageId ? motion : stageId && CUT_REDO_STAGES.includes(stageId) ? (cuts) => setScreen({ kind: 'stage', assetId, stageId, note: null, cuts, classic: screen.classic, fromTask: screen.fromTask }) : undefined}
         start={screen.start}

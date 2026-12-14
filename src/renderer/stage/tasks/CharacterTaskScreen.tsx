@@ -253,7 +253,8 @@ function TaskView(p: TaskScreenProps & { task: CharacterTaskView; frame: React.R
         {frame}
         <PixelTask root={root} assetId={assetId} method={view.graph.method} task={task} view={view} run={run} compare={compare}
           checkMarks={checks.marks} busy={busy} setBusy={setBusy} setMessage={setMessage} setFailed={setFailed} reload={p.reload}
-          onEditor={(stageId, method) => p.onEditor(stageId, method)} onClassic={p.onClassic}
+          // W74 wfix-d (W4-05): like 자세 확인, the editor goes back to this task screen and names it.
+          onEditor={(stageId, method) => p.onEditor(stageId, method, undefined, undefined, true)} onClassic={p.onClassic}
           head={head} checks={checks.node} records={records} side={side} action={action} />
       </div>
     )

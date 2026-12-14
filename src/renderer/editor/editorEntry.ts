@@ -1,4 +1,10 @@
+import type { CharacterTaskId } from '../../shared/characterTasks'
 import type { TodoFocus } from '../../shared/characterTodos'
+import { wordRo } from '../../shared/korean'
+import { MANNEQUIN_STAGE } from '../../shared/mannequin'
+import { RIG_STAGES } from '../../shared/rig'
+import { PIXEL_CHARACTER_BASE } from '../../shared/stages'
+import { TASK_NAMES } from '../stage/words'
 import type { RigMotionIssueCell } from '../../shared/motions'
 import type { RigTool } from './useRigTools'
 
@@ -58,4 +64,22 @@ export function editorFrom(
   fields: Pick<EditorScreen, 'method' | 'note' | 'start'> = {}
 ): EditorScreen {
   return { kind: 'editor', assetId: back.assetId, stageId, back, ...fields }
+}
+
+const [DESIGN, ...PIXEL_STAGES] = PIXEL_CHARACTER_BASE
+const TASK_OF_STAGE = new Map<string, CharacterTaskId>([
+  [DESIGN, 'design'],
+  ...PIXEL_STAGES.map((id): [string, CharacterTaskId] => [id, 'pixel']),
+  ...[MANNEQUIN_STAGE, ...RIG_STAGES].map((id): [string, CharacterTaskId] => [id, 'pose'])
+])
+
+/**
+ * W74 wfix-d (W4-05): the editor's way back is named for the screen it opens. `motionStage`: an editor opened
+ * without an origin on a motion stage goes back to 동작. A task screen origin is named for its task.
+ */
+export function editorReturnLabel(back: EditorOrigin | undefined, motionStage: boolean): string {
+  if (back?.kind === 'motion' || (!back && motionStage)) return '동작으로 돌아가기'
+  const task = back?.kind === 'stage' && !back.classic ? TASK_OF_STAGE.get(back.stageId) : undefined
+  if (!task) return '단계 화면으로'
+  return `${TASK_NAMES[task]}${wordRo(TASK_NAMES[task])} 돌아가기`
 }
