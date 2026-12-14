@@ -34,7 +34,7 @@ export async function pauseIpc(app: ElectronApplication, channel: string, { befo
     })
   }, { channel, release, before, error, all })
   return {
-    wait: () => expect.poll(() => app.evaluate(({ ipcMain }, event) => ipcMain.listenerCount(event), release)).toBe(1),
+    wait: (timeout?: number) => expect.poll(() => app.evaluate(({ ipcMain }, event) => ipcMain.listenerCount(event), release), { timeout }).toBe(1),
     resume: () => app.evaluate(({ ipcMain }, event) => { ipcMain.emit(event) }, release)
   }
 }

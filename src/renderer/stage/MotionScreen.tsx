@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react'
 import type { EditorStart } from '../editor/editorEntry'
 import type { CharacterTodo, TodoFocus } from '../../shared/characterTodos'
 import { CharacterTodos, cutsText, useCharacterTodos } from './CharacterTodos'
@@ -33,6 +33,7 @@ import { MANNEQUIN_STAGE } from '../../shared/mannequin'
 import { draftAgainFor } from '../../shared/motionDraft'
 import { CLEANUP_HELP, groupIssues, motionConfirmWhy, PICK_TODO_WORDS, splitCells } from './motionChecks'
 import { useRunReview } from './useRunReview'
+import { WorkProgress } from './WorkProgress'
 import './stage.css'
 import './motion.css'
 import { FinishToggle, useFinishedPictures } from '../common/finish'
@@ -100,6 +101,8 @@ interface Props {
   onSend?: (stageId: string) => void
 }
 
+type OverrideWork = { stageId: string; startedAt: string; phase: string; endedAt?: number }
+
 /** B7: where a confirmed motion is sent from, said under the motion. */
 interface SendWay { text: string; button: string; onClick: () => void }
 
@@ -130,10 +133,20 @@ export function MotionScreen(props: Props): React.JSX.Element {
   const readingTaskLayout = canShowTaskStrip && props.isCharacter && !list && !error && tasks.read.state === 'reading'
   const reserveTaskStrip = canShowTaskStrip && !taskView && (list?.hasCharacterTasks ?? readingTaskLayout)
   const [revision, setRevision] = useState(0)
+  const [overrideWork, setOverrideWork] = useState<OverrideWork | null>(null)
+  const [starting, setStarting] = useState(false)
   const focus = useFocusCount()
   const refresh = (): void => setRevision((value) => value + 1)
   const next = useMotionNext({ root, assetId, runs, list, stageId, onOpen, onChanged: refresh })
   const jobs = list?.pick?.jobs
+  const activePress = jobs?.find(({ running }) => running)
+  const hasPress = !!activePress
+  const overriding = !!overrideWork && overrideWork.endedAt === undefined
+  useEffect(() => {
+    if (!hasPress && !overriding) return
+    const timer = setInterval(() => setRevision((value) => value + 1), 1500)
+    return () => clearInterval(timer)
+  }, [hasPress, overriding])
   const activeBuild = stageId === null ? activeMotionBuild(jobs ?? [], activeBuildName) : null
   const openPicker = (): void => onOpen(null)
   const motions = list?.motions ?? []
@@ -157,19 +170,40 @@ export function MotionScreen(props: Props): React.JSX.Element {
   // p2b 4: the cut plan's main button is the screen's orange one while it shows; the to-do buttons stay plain.
   const [planShown, setPlanShown] = useState(false)
   const [editorAvailable, setEditorAvailable] = useState(false)
+  const readList = useRef<(() => void) | null>(null)
   useEffect(() => {
     let live = true
-    void window.aixelMotions.list({ root, assetId }).then((value) => {
-      if (!live) return
-      setList(value)
-      setError(null)
-    }, (reason: unknown) => { if (live) setError(messageOf(reason)) })
+    let reading = false
+    let refreshPending = false
+    const drain = async (): Promise<void> => {
+      reading = true
+      do {
+        refreshPending = false
+        try {
+          const value = await window.aixelMotions.list({ root, assetId })
+          if (!live) return
+          setList(value)
+          setError(null)
+        } catch (reason) {
+          if (!live) return
+          setError(messageOf(reason))
+        }
+      } while (refreshPending)
+      reading = false
+    }
+    readList.current = () => {
+      // Apply the current reply, then read again once for any refreshes it took to come back.
+      if (reading) refreshPending = true
+      else void drain()
+    }
     return () => { live = false }
-  }, [root, assetId, stageId, focus, revision])
+  }, [root, assetId])
+  useEffect(() => { readList.current?.() }, [root, assetId, stageId, focus, revision])
 
   return (
     <div className="app">
-      <TopBar crumbs={[{ label: '라이브러리', onClick: onLibrary }, { label: assetName, onClick: onBase }, { label: '동작' }]} root={root} />
+      <TopBar crumbs={[{ label: '라이브러리', onClick: onLibrary }, { label: assetName, onClick: onBase }, { label: '동작' }]} root={root}
+        localWork={activePress?.progress?.phase ?? (overrideWork && overrideWork.endedAt === undefined ? overrideWork.phase : starting ? '동작 짓기 준비 중' : undefined)} />
       {taskEntry || reserveTaskStrip ? <CharacterTaskAssetLine name={assetName} /> : null}
       {taskEntry && taskView && onTask && onSend ? <AssetTaskStrip view={taskView} runs={runs} place="motion" onTask={onTask}
         onSend={() => onSend(taskEntry)} onMotions={openPicker} /> : reserveTaskStrip ? (
@@ -215,12 +249,14 @@ export function MotionScreen(props: Props): React.JSX.Element {
           <div className="motion-form-status" role="alert" tabIndex={error ? 0 : undefined}><ErrorWords text={error} /></div>
           {list?.oldBase ? <OldBaseRebuild root={root} assetId={assetId} oldBase={list.oldBase} onChanged={refresh} /> : null}
           {stageId ? (
-            <MotionDetail key={stageId} {...props} onBase={onBase} sendWay={sendWay} stageId={stageId} runs={runs} fromPick={jobs?.some(({ stages }) => stages.some((stage) => stage.stageId === stageId)) ?? false}
+            <MotionDetail key={stageId} {...props} onBase={onBase} sendWay={sendWay} stageId={stageId} runs={runs}
+              pickJob={jobs?.find(({ stages }) => stages.some((stage) => stage.stageId === stageId))}
+              overrideWork={overrideWork?.stageId === stageId ? overrideWork : null} onOverrideWork={setOverrideWork}
               onSummaryChange={refresh} onPlanShown={setPlanShown} onEditorAvailable={setEditorAvailable} />
           ) : list ? (
             <section aria-label={PICK_TAB}>
               {list.pick ? <MotionPicker root={root} assetId={assetId} pick={list.pick} motions={list.motions} runs={runs}
-                onStage={onStage} onOpen={onOpen} onOpenDoc={onOpenDoc} onChanged={refresh} onActiveBuild={setActiveBuildName} onDesign={() => {
+                onStage={onStage} onOpen={onOpen} onOpenDoc={onOpenDoc} onChanged={refresh} onActiveBuild={setActiveBuildName} onStarting={setStarting} onDesign={() => {
                   if (!designForm.current) return
                   designForm.current.open = true
                   designForm.current.querySelector('summary')?.focus()
@@ -666,9 +702,9 @@ function HandCarry({ view, disabled, onChoose }: { view: MotionView; disabled: b
 }
 
 function MotionDetail({
-  root, assetId, stageId, frameIds, todoFocus, onOpen, onEditor, onStage, onBase, runs, fromPick, onSummaryChange, onPlanShown, onEditorAvailable, sendWay
+  root, assetId, stageId, frameIds, todoFocus, onOpen, onEditor, onStage, onBase, runs, pickJob, overrideWork, onOverrideWork, onSummaryChange, onPlanShown, onEditorAvailable, sendWay
 }: Props & {
-  stageId: string; runs: RunView[]; fromPick: boolean; onSummaryChange: () => void; onPlanShown: (shown: boolean) => void; sendWay: SendWay
+  stageId: string; runs: RunView[]; pickJob?: PickInfo['jobs'][number]; overrideWork: OverrideWork | null; onOverrideWork: Dispatch<SetStateAction<OverrideWork | null>>; onSummaryChange: () => void; onPlanShown: (shown: boolean) => void; sendWay: SendWay
   onEditorAvailable: (available: boolean) => void
 }) {
   const target: StageTarget = { root, assetId, stageId }
@@ -841,7 +877,12 @@ function MotionDetail({
   const emptyPose = view.model ? -1 : currentPlan.rows.findIndex(({ pose }) => !pose.trim())
   const drawWhy = planWhy ?? (view.model?.blocks.length ? '계획 검사에서 막힌 곳이 있어 컷을 만들 수 없습니다.' : null) ??
     (emptyPose >= 0 ? `컷 ${emptyPose + 1} 자세를 적어 주세요.` : null) ?? (currentPlan.kind !== 'hold' ? pick.why : null)
-  const continuePick = fromPick && drawn
+  const continuePick = !!pickJob && drawn
+  const pressProgress = pickJob?.progress
+  const localStart = overrideWork && (overrideWork.endedAt === undefined ||
+    (pressProgress && Date.parse(pressProgress.startedAt) <= overrideWork.endedAt)) ? overrideWork.startedAt : null
+  const progress = pressProgress ? { ...pressProgress, startedAt: localStart ?? pressProgress.startedAt }
+    : localStart && overrideWork ? { phase: overrideWork.phase, startedAt: localStart } : null
   const overrideWhy = planWhy ?? (view.model?.blocks.length ? '계획 검사에서 막힌 곳은 넘길 수 없습니다.' : null)
   // W56a: the app built a 기본 동작 with no model; the picture review still goes to the other model than the one picked
   // (as when the picked model's pose review built it).
@@ -945,10 +986,10 @@ function MotionDetail({
         {/* M20 (8): the status sits beside the title, so the plan's button fits on the first screen. */}
         <section className="motion-status-slot" aria-label="동작 상태">
           {view.rigRefresh ? <RigRefreshNotice id="motion-rig-refresh" step={view.rigRefresh} onStage={onStage} onPose={posing ? () => onStage(view.rigRefresh!) : undefined} /> : null}
-          {!view.rigRefresh || statusText || rejection || loginRun ? (
+          {!view.rigRefresh || progress || statusText || rejection || loginRun ? (
             <div className="motion-run-status">
-              <div className={`motion-status motion-status-copy${planFailure && !status ? ' motion-plan-failure' : ''}`} role="status" data-todo="status" tabIndex={statusText || rejection ? 0 : -1}>
-                {rejection ? <><strong>{RUN_TOOL_LABELS[rejection.tool]} 자세 검토가 짓기를 거절했습니다.</strong> {rejection.note}{status ? <><br /><ErrorWords text={status} /></> : null}</> : statusText}
+              <div className={`motion-status motion-status-copy${planFailure && !status ? ' motion-plan-failure' : ''}`} role="status" data-todo="status" tabIndex={progress || statusText || rejection ? 0 : -1}>
+                {progress ? <><WorkProgress {...progress} />{statusText ? <><br />{statusText}</> : null}</> : rejection ? <><strong>{RUN_TOOL_LABELS[rejection.tool]} 자세 검토가 짓기를 거절했습니다.</strong> {rejection.note}{status ? <><br /><ErrorWords text={status} /></> : null}</> : statusText}
               </div>
               {loginRun ? <>
                 <RunLoginHelp key={loginRun.runId} run={loginRun} />
@@ -961,12 +1002,22 @@ function MotionDetail({
                     <li><strong>검토를 넘기고 지금 계획으로 짓기</strong> · 「그래도 짓기」를 누릅니다.</li>
                   </ul>
                   <button type="button" className="btn btn-sm" disabled={overrideWhy !== null} aria-describedby={view.rigRefresh ? 'motion-rig-refresh' : undefined} onClick={() => void act(async () => {
-                    setView(await window.aixelMotions.buildPastReview(target, rejection.runId, view.draftHash, skipCutCleanup))
-                    setStatus(continuePick
-                      ? '자세 검토를 넘겼습니다. 빈 컷과 남은 방향을 이어서 짓습니다. 「동작 더 짓기」에서 진행과 멈춘 까닭을 볼 수 있습니다.'
-                      : drawn ? '자세 그림을 지었습니다. 빈 컷을 그린 뒤 그림 검토를 받아 주세요.'
-                        : '자세 검토를 넘기고 컷을 지었습니다. 그림 검토를 받은 뒤 확정해 주세요.')
-                    onSummaryChange()
+                    const work = { stageId, startedAt: new Date().toISOString(), phase: drawn ? '자세 그림 짓는 중' : '컷 짓는 중' }
+                    onOverrideWork(work)
+                    const updateWork = (change: Pick<OverrideWork, 'phase'> | Pick<OverrideWork, 'endedAt'>): void => {
+                      onOverrideWork((current) => current?.stageId === stageId && current.startedAt === work.startedAt
+                        ? { ...current, ...change } : current)
+                    }
+                    try {
+                      setView(await window.aixelMotions.buildPastReview(target, rejection.runId, view.draftHash, skipCutCleanup, (phase) => updateWork({ phase })))
+                      setStatus(continuePick
+                        ? '자세 검토를 넘겼습니다. 빈 컷과 남은 방향을 이어서 짓습니다. 「동작 더 짓기」에서 진행과 멈춘 까닭을 볼 수 있습니다.'
+                        : drawn ? '자세 그림을 지었습니다. 빈 컷을 그린 뒤 그림 검토를 받아 주세요.'
+                          : '자세 검토를 넘기고 컷을 지었습니다. 그림 검토를 받은 뒤 확정해 주세요.')
+                      onSummaryChange()
+                    } finally {
+                      updateWork({ endedAt: Date.now() })
+                    }
                   })}>그래도 짓기</button>
                   <p className="hint" tabIndex={0}>{overrideWhy ?? '검토를 넘긴 기록이 이 동작에 남습니다.'}</p>
                 </div>

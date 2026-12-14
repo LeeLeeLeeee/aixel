@@ -51,7 +51,7 @@ export interface Crumb {
   disabledWhy?: string | null
 }
 
-export function TopBar({ crumbs, root, children }: { crumbs: Crumb[]; root: string | null; children?: React.ReactNode }): React.JSX.Element {
+export function TopBar({ crumbs, root, children, localWork }: { crumbs: Crumb[]; root: string | null; children?: React.ReactNode; localWork?: string }): React.JSX.Element {
   const queue = useRunQueue(root)
   const { settingsOpen, setSettingsOpen } = useStageSettings()
   return (
@@ -73,7 +73,7 @@ export function TopBar({ crumbs, root, children }: { crumbs: Crumb[]; root: stri
       <div className="top-right">
         <PythonNotice />
         {children}
-        <RunsMenu root={root} queue={queue} />
+        <RunsMenu root={root} queue={queue} localWork={localWork} />
         <button type="button" className="btn btn-sm" aria-expanded={settingsOpen} onClick={() => setSettingsOpen(!settingsOpen)}>
           설정
         </button>

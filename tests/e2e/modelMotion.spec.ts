@@ -19,9 +19,11 @@ import { directionPartsStage } from '../../src/shared/rig'
 import { pixelDocument } from '../../src/core/stages/pictures'
 import { MANNEQUIN_STAGE, type MannequinFit } from '../../src/shared/mannequin'
 import type { MotionDoc } from '../../src/shared/mannequinMotion'
+import { MOTIONS_IPC } from '../../src/shared/motions'
 import type { AixelRunsApi } from '../../src/shared/runs'
 import { seedPartsPick } from '../fixtures/partsPick'
 import { openTaskMotion, toStageScreen } from './stageScreen'
+import { pauseIpc } from './taskFixture'
 
 // The shared fixture builds a rig motion from a library model. Its lineless source fails drawn checks,
 // so confirmation stays disabled until the built cuts are cleaned in the editor.
@@ -293,8 +295,22 @@ FAKE_PLAN='${look}' exec node "${fake}" "$@"
       await expect(cleanup).toBeChecked()
       expect(await page.locator('.motion-pictures').first().boundingBox()).toEqual(previewBefore)
       await cleanup.uncheck()
-      await rejected.getByRole('button', { name: '그래도 짓기' }).click()
+      const buildAnyway = rejected.getByRole('button', { name: '그래도 짓기' })
+      if (check === '건너뛰기') {
+        const reply = await pauseIpc(app, MOTIONS_IPC.buildPastReview)
+        try {
+          await buildAnyway.click()
+          await reply.wait(60_000)
+          await expect(page.locator('.motion-status')).toContainText('자세 그림 짓는 중(6컷)')
+          await expect(page.locator('.motion-status').getByRole('timer')).toBeVisible()
+        } finally {
+          await reply.resume()
+        }
+      } else {
+        await buildAnyway.click()
+      }
       await expect(page.locator('.motion-status')).toContainText('자세 검토를 넘기고 컷을 지었습니다', { timeout: 300_000 })
+      await expect(page.locator('.motion-status').getByRole('timer')).toHaveCount(0)
       await expect(page.getByRole('list', { name: '자세 검토를 넘긴 기록' })).toContainText('사람이 Codex 자세 검토의 거절을 넘기고 지음. 검토 까닭: 3번 컷의 다리가 겹쳐 걷기로 읽기 어렵습니다.')
       const overrides = JSON.parse(await readFile(join((await stage()).dir, 'pose-overrides.json'), 'utf8')) as { by: string; tool: string; note: string; at: string; builtAt: string }[]
       expect(overrides).toMatchObject([{ by: 'human', tool: 'codex', note: '3번 컷의 다리가 겹쳐 걷기로 읽기 어렵습니다.' }])

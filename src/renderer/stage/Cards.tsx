@@ -223,6 +223,8 @@ export function CleanupReviewCard({ review, groups, gaps, focus, onFocus, busy, 
   }
 }): React.JSX.Element {
   const { plan, ai, selection, overrides } = review
+  const { outline } = plan
+  const outlineLockId = useId()
   const primaryDescriptionId = useId()
   const [group, setGroup] = useState<CleanupOption['rule'] | null>(null)
   const shown = groups.find(({ rule }) => rule === group) ?? (task ? undefined : groups[0])
@@ -232,6 +234,7 @@ export function CleanupReviewCard({ review, groups, gaps, focus, onFocus, busy, 
   const current = candidate?.options.find(({ id }) => id === selection.options[candidate.id])
   const recommended = candidate?.options.find(({ id }) => id === recommendation?.optionId)
   const [primary, ...alternatives] = candidate?.options ?? []
+  const outlineLocked = !selection.outline && candidate?.options.some(({ requiresOutline }) => requiresOutline)
   const controlSize = task ? { minHeight: 36 } : undefined
   const choose = (option: string | null | undefined): void => {
     if (!candidate) return
@@ -243,10 +246,10 @@ export function CleanupReviewCard({ review, groups, gaps, focus, onFocus, busy, 
   return (
     <section className="card cleanup-review" aria-label="정리 후보">
       <h3>정리 후보 {plan.candidates.length.toLocaleString()}개</h3>
-      {plan.outline ? (
+      {outline ? (
         <div className="cleanup-outline">
           <div className="run-actions">
-            {([['외곽선 후보 색', plan.outline.color], ['가장 어두운 색', plan.outline.darkest]] as const).map(([label, color]) => (
+            {([['외곽선 후보 색', outline.color], ['가장 어두운 색', outline.darkest]] as const).map(([label, color]) => (
               <button key={label} type="button" className="btn btn-sm cleanup-swatch" style={controlSize}
                 aria-pressed={focus?.kind === 'color' && focus.color === color} onClick={() => onFocus({ kind: 'color', color })}>
                 <span style={{ backgroundColor: color }} aria-hidden="true" />{label} {color}
@@ -254,7 +257,11 @@ export function CleanupReviewCard({ review, groups, gaps, focus, onFocus, busy, 
             ))}
           </div>
           <label className="cleanup-toggle">
-            <input type="checkbox" checked={selection.outline} disabled={busy} onChange={(e) => onPreview({ ...overrides, outline: e.target.checked })} />
+            <input type="checkbox" checked={selection.outline} disabled={busy} onChange={(e) => {
+              const checked = e.currentTarget.checked
+              if (checked && focus?.kind !== 'candidate') onFocus({ kind: 'color', color: outline.color })
+              onPreview({ ...overrides, outline: checked })
+            }} />
             이 색 쓰기
           </label>
           {ai.outline ? <p className="hint">AI 추천 · {ai.outline.use ? '이 색 쓰기' : '이 색 보류'} · {ai.outline.reason}</p> : null}
@@ -305,7 +312,7 @@ export function CleanupReviewCard({ review, groups, gaps, focus, onFocus, busy, 
             <div className="cleanup-candidate">
               <h4>{shown.label} 후보 {picked.number}</h4>
               <div className="run-actions" role="group" aria-label={`후보 ${picked.number} 선택`}>
-                <button type="button" className="btn btn-sm" style={controlSize} aria-pressed={current?.id === primary.id} aria-describedby={primaryDescriptionId}
+                <button type="button" className="btn btn-sm" style={controlSize} aria-pressed={current?.id === primary.id} aria-describedby={outlineLocked && primary.requiresOutline ? `${primaryDescriptionId} ${outlineLockId}` : primaryDescriptionId}
                   disabled={busy || primary.requiresOutline && !selection.outline} onClick={() => choose(primary.id)}>고침</button>
                 <button type="button" className="btn btn-sm" style={controlSize} aria-pressed={!current}
                   disabled={busy} onClick={() => choose(null)}>그대로 둠</button>
@@ -320,6 +327,7 @@ export function CleanupReviewCard({ review, groups, gaps, focus, onFocus, busy, 
                   <label className="run-pick">
                     <span className="hint">다르게 고침</span>
                     <select className="input input-sm" style={controlSize} value={alternatives.some(({ id }) => current?.id === id) ? current?.id : ''}
+                      aria-describedby={outlineLocked && alternatives.some(({ requiresOutline }) => requiresOutline) ? outlineLockId : undefined}
                       disabled={busy || alternatives.every(({ requiresOutline }) => requiresOutline && !selection.outline)}
                       onChange={(e) => choose(e.target.value)}>
                       <option value="" disabled>수정안 고르기</option>
@@ -332,6 +340,7 @@ export function CleanupReviewCard({ review, groups, gaps, focus, onFocus, busy, 
                     onClick={() => choose(undefined)}>AI 추천으로 되돌리기</button>
                 ) : null}
               </div> : null}
+              {outlineLocked ? <p className="hint" id={outlineLockId}>이 후보의 잠긴 고침은 외곽선 색을 기준으로 합니다. 「이 색 쓰기」를 켜면 고칠 수 있습니다.</p> : null}
               <p className="hint">AI 추천 · {recommendation ? recommended ? cleanupChoiceText(recommended) : '그대로 둠' : '없음'}</p>
               {recommendation ? <p className="hint">{recommendation.reason}</p> : null}
               <p className="hint">지금 선택 · {current ? cleanupChoiceText(current) : '그대로 둠'}</p>

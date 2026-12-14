@@ -294,7 +294,7 @@ export interface PickInfo {
   options: PickOption[]
   defaults?: DefaultMotion[]
   why: string | null
-  jobs: (PickJob & { steps?: PickStep[]; running?: boolean })[]
+  jobs: (PickJob & { steps?: PickStep[]; running?: boolean; progress?: { startedAt: string; phase: string } })[]
   /** M51 「들고 있는 팔」 on the latest 06: chosen or guessed; absent for a body without two arms. */
   held?: HeldArmChoice
   /** W56b: the latest 06 has a weapon part, so the 공격 틀 offers 「무기 휘두름」. */
@@ -501,6 +501,7 @@ export const MOTIONS_IPC = {
   list: 'motions:list', open: 'motions:open', create: 'motions:create',
   plan: 'motions:plan', rebase: 'motions:rebase', keep: 'motions:keep', confirm: 'motions:confirm',
   fromModel: 'motions:from-model', takeModel: 'motions:take-model', buildPastReview: 'motions:build-past-review',
+  buildPastReviewProgress: 'motions:build-past-review-progress',
   attachShort: 'motions:attach-short',
   pick: 'motions:pick', resumePick: 'motions:resume-pick', tryCut: 'motions:try-cut', keyEdit: 'motions:key-edit',
   heldArm: 'motions:held-arm', chooseHand: 'motions:choose-hand', rebuildOld: 'motions:rebuild-old',
@@ -524,7 +525,7 @@ export interface AixelMotionsApi {
   fromModel(target: AssetTarget, request: ModelMotionRequest): Promise<MotionView>
   takeModel(target: StageTarget, choices: ModelMotionChoice[], skipCutCleanup?: boolean): Promise<TakeModelAnswer>
   /** 「그래도 짓기」 (app screen only): builds the rig cuts past the rejected pose review `runId`. */
-  buildPastReview(target: StageTarget, runId: string, seenDraftHash: string | null, skipCutCleanup?: boolean): Promise<MotionView>
+  buildPastReview(target: StageTarget, runId: string, seenDraftHash: string | null, skipCutCleanup?: boolean, onProgress?: (phase: string) => void): Promise<MotionView>
   /** M10e 「모양 붙여 다시 짓기」: makes the missing new shapes, attaches every group and builds their cuts again. */
   attachShort(target: StageTarget, skipCutCleanup?: boolean): Promise<MotionView>
   /** M11d-2 「이 캐릭터에 짓기」: makes (or takes again) the press and runs its directions one after another. */

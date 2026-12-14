@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import type { MotionList, MotionView } from '../../shared/motions'
 import type { RunView } from '../../shared/runs'
 import { DIRECTION_WORDS } from '../../shared/rig'
+import { WorkProgress } from './WorkProgress'
 import { NextAction } from './NextAction'
 import { elapsedText, isEnded, motionConfirmedText, motionRuns, workerScope } from './words'
 
@@ -43,16 +44,17 @@ export function useMotionNext({ root, assetId, runs, list, stageId, onOpen, onCh
 }): { node: React.ReactNode; primary: boolean } | null {
   const mine = motionRuns(runs).filter(({ task, worker }) => task.kind !== 'check' || worker.type !== 'app')
   const going = mine.find((run) => !isEnded(run)) ?? null
-  const last = going ? null : mine.find((run) => run.state === 'done' && run.decision !== 'discarded') ?? null
+  const press = list?.pick?.jobs.find(({ running }) => running)
+  const last = going || press ? null : mine.find((run) => run.state === 'done' && run.decision !== 'discarded') ?? null
   const [now, setNow] = useState(Date.now())
   const [view, setView] = useState<MotionView | null>(null)
   const [busy, setBusy] = useState(false)
   const [said, setSaid] = useState<string | null>(null)
   useEffect(() => {
-    if (!going) return
+    if (!going || press?.progress) return
     const timer = setInterval(() => setNow(Date.now()), 1000)
     return () => clearInterval(timer)
-  }, [going?.runId])
+  }, [going?.runId, !!press?.progress])
   const lastKey = last ? `${last.runId}:${last.decision}` : ''
   const versionKey = list?.motions.map(({ stageId: id, version }) => `${id}:${version}`).join(',') ?? ''
   useEffect(() => {
@@ -64,6 +66,17 @@ export function useMotionNext({ root, assetId, runs, list, stageId, onOpen, onCh
   }, [root, assetId, lastKey, versionKey])
   const nameOf = (id: string): string => list?.motions.find(({ stageId: s }) => s === id)?.name ?? '동작'
 
+  if (press?.progress) return {
+    primary: false,
+    node: <NextAction chip={{ text: '작업 중', tone: 'work' }} title={`「${press.name}」 짓는 중`}>
+      <p className="hint"><WorkProgress {...press.progress} /></p>
+      {going && press.stages.some(({ stageId }) => stageId === going.target.stageId) ? (
+        <button type="button" className="btn" disabled={going.stopping} onClick={() => void window.aixelMotions.stopPick({ root, assetId }, press.name)}>
+          {going.stopping ? '멈추는 중입니다…' : '짓기 취소'}
+        </button>
+      ) : null}
+    </NextAction>
+  }
   if (going) {
     const queued = going.state === 'queued'
     const name = nameOf(going.target.stageId)
