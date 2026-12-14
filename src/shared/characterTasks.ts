@@ -2,6 +2,7 @@
 import type { BodySize } from './bodySize'
 import type { ConfirmNote } from './assetInputs'
 import type { BodyPlanRef } from './bodyPlan'
+import type { GuideProblem, PartGuides } from './partGuides'
 import type { CleanupOverrides, CleanupReview, OverlapCell, OverlapPick, PixelLogicalSize, RunChoice } from './runs'
 import type { CheckReport, InputVersionRef, StageGraph, StageId, StageTarget, StageVersionRow, StageView } from './stages'
 
@@ -90,11 +91,14 @@ export interface PoseTaskView {
   cutRule?: { edited: boolean }
   partsPreview?: string | null
   hiddenParts?: PoseHiddenPart[]
+  guides?: PartGuides
+  guidesChanged?: boolean
+  guideProblems?: GuideProblem[]
 }
 
 export type PosePrepareRequest =
   | { kind: 'model' }
-  | { kind: 'calculate'; decision?: PoseRecutDecision; useInitialModel?: true; newCut?: true }
+  | { kind: 'calculate'; decision?: PoseRecutDecision; useInitialModel?: true; newCut?: true; guideHash?: string | null }
   | { kind: 'upstream'; choice: 'keep' | 'fresh' | 'previous'; sourceHash: string }
 
 export type PixelTaskAction =

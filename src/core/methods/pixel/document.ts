@@ -7,6 +7,7 @@ import { parseLayered } from '../../../shared/layered/validate'
 import type { LayeredDoc } from '../../../shared/layered/types'
 import { DIRECTIONS, DIRECTION_SETS, type DirectionSet, type RigCellMove, type RigPose } from '../../../shared/rig'
 import type { MannequinFit } from '../../../shared/mannequin'
+import { parsePartGuides, type PartGuides } from '../../../shared/partGuides'
 import { parseMannequinFit } from './mannequin'
 
 export type { DirectionSet, RigCellMove, RigPose }
@@ -27,6 +28,7 @@ export const PIXEL_BODY_PLAN_SCHEMA_VERSION = 5
 export const PIXEL_LAYER_ORDER_SCHEMA_VERSION = 6
 /** Older apps must not open a cut's reference as a reference for the whole document. */
 const PIXEL_REFERENCE_FRAME_SCHEMA_VERSION = 7
+export const PIXEL_GUIDES_SCHEMA_VERSION = 8
 const FORMAT4_PLANS: readonly string[] = ['humanoid', 'quadruped']
 
 export interface Point {
@@ -252,6 +254,8 @@ export interface RigPartLayer extends LayerBase {
   needsRebuild?: string[]
   /** M10a. 모형 stage only: the 3D model fitted to the 04 picture (schema 4). */
   mannequin?: MannequinFit
+  /** Part guides drawn on the setup pose of the parts draft (schema 8). */
+  guides?: PartGuides
 }
 
 export type Layer = PixelLayer | FxLayer | ReferenceLayer | RigPartLayer
@@ -280,7 +284,7 @@ export interface FrameTag {
 }
 
 export interface PixelDocument {
-  schemaVersion: typeof PIXEL_SCHEMA_VERSION | typeof PIXEL_MANNEQUIN_SCHEMA_VERSION | typeof PIXEL_BODY_PLAN_SCHEMA_VERSION | typeof PIXEL_LAYER_ORDER_SCHEMA_VERSION | typeof PIXEL_REFERENCE_FRAME_SCHEMA_VERSION
+  schemaVersion: typeof PIXEL_SCHEMA_VERSION | typeof PIXEL_MANNEQUIN_SCHEMA_VERSION | typeof PIXEL_BODY_PLAN_SCHEMA_VERSION | typeof PIXEL_LAYER_ORDER_SCHEMA_VERSION | typeof PIXEL_REFERENCE_FRAME_SCHEMA_VERSION | typeof PIXEL_GUIDES_SCHEMA_VERSION
   width: number
   height: number
   /** `#rrggbb`; pixels outside the palette are refused by edits. */
@@ -316,7 +320,7 @@ export function parsePixelDocument(value: unknown): PixelDocument {
   const raw = asRecord(value, '픽셀 문서')
   const legacy = raw.schemaVersion === 1
   // Schema 2 is schema 3 without the optional rig fields (M5); it is read as it is and saved as 3.
-  if (!legacy && raw.schemaVersion !== 2 && raw.schemaVersion !== PIXEL_SCHEMA_VERSION && raw.schemaVersion !== PIXEL_MANNEQUIN_SCHEMA_VERSION && raw.schemaVersion !== PIXEL_BODY_PLAN_SCHEMA_VERSION && raw.schemaVersion !== PIXEL_LAYER_ORDER_SCHEMA_VERSION && raw.schemaVersion !== PIXEL_REFERENCE_FRAME_SCHEMA_VERSION) throw new Error(`픽셀 문서: 모르는 형식 판 ${String(raw.schemaVersion)}`)
+  if (!legacy && raw.schemaVersion !== 2 && raw.schemaVersion !== PIXEL_SCHEMA_VERSION && raw.schemaVersion !== PIXEL_MANNEQUIN_SCHEMA_VERSION && raw.schemaVersion !== PIXEL_BODY_PLAN_SCHEMA_VERSION && raw.schemaVersion !== PIXEL_LAYER_ORDER_SCHEMA_VERSION && raw.schemaVersion !== PIXEL_REFERENCE_FRAME_SCHEMA_VERSION && raw.schemaVersion !== PIXEL_GUIDES_SCHEMA_VERSION) throw new Error(`픽셀 문서: 모르는 형식 판 ${String(raw.schemaVersion)}`)
   const frames = asArray(raw.frames, 'frames').map((f, i) => {
     const frame = asRecord(f, `frames[${i}]`)
     return { id: asString(frame.id, `frames[${i}].id`), durationMs: asInt(frame.durationMs, `frames[${i}].durationMs`, 1) }
@@ -331,7 +335,8 @@ export function parsePixelDocument(value: unknown): PixelDocument {
   const layers = asArray(raw.layers, 'layers').map((l, i) => parseLayer(l, `layers[${i}]`, frameIds))
   if (new Set(layers.map((l) => l.id)).size !== layers.length) throw new Error('픽셀 문서: 레이어 id가 겹칩니다')
   const doc: PixelDocument = {
-    schemaVersion: layers.some((l) => l.kind === 'reference' && l.frameId !== undefined) ? PIXEL_REFERENCE_FRAME_SCHEMA_VERSION
+    schemaVersion: layers.some((l) => l.kind === 'rig-part' && l.guides) ? PIXEL_GUIDES_SCHEMA_VERSION
+      : layers.some((l) => l.kind === 'reference' && l.frameId !== undefined) ? PIXEL_REFERENCE_FRAME_SCHEMA_VERSION
       : layers.some((l) => l.orderOffset) ? PIXEL_LAYER_ORDER_SCHEMA_VERSION
       : layers.some((l) => l.kind === 'rig-part' && l.mannequin && !FORMAT4_PLANS.includes(l.mannequin.template)) ? PIXEL_BODY_PLAN_SCHEMA_VERSION
       : layers.some((l) => l.kind === 'rig-part' && (l.mannequin || l.skeleton?.bones.some((b) => b.side))) ? PIXEL_MANNEQUIN_SCHEMA_VERSION : PIXEL_SCHEMA_VERSION,
@@ -341,6 +346,10 @@ export function parsePixelDocument(value: unknown): PixelDocument {
     frames,
     tags: legacy ? [] : parseTags(raw.tags, frames),
     layers
+  }
+  for (const layer of layers) {
+    if (layer.kind !== 'rig-part' || !layer.guides) continue
+    if (layer.guides.width !== doc.width || layer.guides.height !== doc.height) throw new Error('울타리와 그림의 크기가 다릅니다')
   }
   if (raw.ramps !== undefined && raw.ramps !== null) doc.ramps = parseRamps(raw.ramps, new Set(palette))
   if (raw.directions !== undefined && raw.directions !== null) doc.directions = parseDirections(raw.directions, frameIds)
@@ -391,7 +400,7 @@ export function hasSchema3Fields(doc: PixelDocument): boolean {
     if (layer.orderOffset !== undefined) return true
     if (layer.kind === 'reference') return layer.frameId !== undefined
     if (layer.kind !== 'rig-part') return false
-    if (layer.skeleton !== undefined || layer.poses !== undefined || layer.moves !== undefined || layer.needsRebuild !== undefined || layer.mannequin !== undefined) return true
+    if (layer.skeleton !== undefined || layer.poses !== undefined || layer.moves !== undefined || layer.needsRebuild !== undefined || layer.mannequin !== undefined || layer.guides !== undefined) return true
     if (Object.values(layer.frames).some((list) => list.some((p) => p.offset !== undefined))) return true
     const partKeys = layer.parts.some((p) => Object.keys(p).some((k) => !['id', 'name', 'parent', 'anchor', 'pivot'].includes(k)))
     const shapeKeys = layer.shapes.some((s) => Object.keys(s).some((k) => !['id', 'partId', 'name', 'image'].includes(k)))
@@ -521,6 +530,8 @@ function parseRigLayer(raw: Record<string, unknown>, base: LayerBase, what: stri
     layer.needsRebuild = asArray(raw.needsRebuild, `${what}.needsRebuild`).map((c, i) => asString(c, `${what}.needsRebuild[${i}]`))
   }
   if (raw.mannequin !== undefined && raw.mannequin !== null) layer.mannequin = parseMannequinFit(raw.mannequin, `${what}.mannequin`)
+  const guides = parsePartGuides(raw.guides, layer)
+  if (guides) layer.guides = guides
   return layer
 }
 

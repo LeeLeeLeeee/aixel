@@ -1,6 +1,7 @@
 /** Editor window ↔ main process data. Plain data only. */
 
 import type { DrawnCutState } from './motions'
+import type { GuideChoices, GuideContext, PartGuideEdit, PartGuides } from './partGuides'
 
 export type EditorLayerKind = 'pixel' | 'fx' | 'reference' | 'rig-part'
 
@@ -183,6 +184,12 @@ export interface EditorRig {
   parts: EditorRigPart[]
   /** W75: a body plan made of parts names its own parts (물고기 `fin_l` → 왼 가슴지느러미); absent on 사람형·네발. */
   partNames?: Record<string, string>
+  guides?: PartGuides
+  guidesEditable?: boolean
+  guideChoices?: GuideChoices
+  /** Source for the first guide before a guide set exists. */
+  guideContext?: GuideContext
+  guidesChanged?: boolean
   /** Canvas-sized: the part that shows each cell in the shown cut. */
   owners: (string | null)[]
   joints: EditorRigJoint[]
@@ -215,6 +222,8 @@ export interface EditorTurnImage {
 }
 
 export type EditorTurnResult = { ok: true; images: EditorTurnImage[] } | { ok: false; error: string }
+
+export type EditorGuideAction = { type: 'rigGuide'; edit: PartGuideEdit }
 
 export type EditorAction =
   | { type: 'cells'; layerId: string; cells: EditorCell[]; reason?: string; frameId?: string; dither?: true }
