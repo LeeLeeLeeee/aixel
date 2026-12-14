@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { mkdir, writeFile } from 'node:fs/promises'
+import { mkdir, rm, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { openAsset } from '../../src/core/asset'
 import { listAssetIds, libraryPaths } from '../../src/core/library'
@@ -148,10 +148,17 @@ test('N02 재질, 흐르는 물 타일셋, 벽 세트의 전용 입력과 취소
       await page.getByLabel('타일 구성').selectOption('16')
       await page.getByLabel('위 재질 설명').fill('회색 돌')
       await page.getByLabel('아래 재질 설명').fill('물')
-      await expectHitHeight(page.locator('.tile-motion-pick .seg'))
-      await button(page, '흐르는 물').click()
-      await expect(button(page, '흐르는 물')).toHaveAttribute('aria-pressed', 'true')
-      await expect(button(page, '없음')).toHaveAttribute('aria-pressed', 'false')
+      const motion = page.getByRole('group', { name: '움직임' })
+      const still = motion.getByRole('button', { name: '없음' })
+      const flowing = motion.getByRole('button', { name: '흐르는 물' })
+      await expectHitHeight(still)
+      await expectHitHeight(flowing)
+      await expect(still.getByText('선택')).toBeVisible()
+      await flowing.click()
+      await expect(flowing).toHaveAttribute('aria-pressed', 'true')
+      await expect(still).toHaveAttribute('aria-pressed', 'false')
+      await expect(flowing.getByText('선택')).toBeVisible()
+      await expect(still.getByText('선택')).toBeHidden()
       await button(page, '벽 세트').click()
       await expect(button(page, '흐르는 물')).toBeHidden()
       await page.getByLabel('높이 (칸)').selectOption('4')
@@ -162,6 +169,30 @@ test('N02 재질, 흐르는 물 타일셋, 벽 세트의 전용 입력과 취소
       await button(page, '그만두기').click()
       await expect(page.locator('.lib-main')).toBeVisible()
       expect(await listAssetIds(fixture.library)).toEqual([])
+    })
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+test('게임 프로필 읽기 오류의 원인을 펼쳐 보고 복구 뒤 다시 읽는다', async () => {
+  const fixture = await lnFixture('게임 프로필 읽기 오류')
+  try {
+    const invalid = join(libraryPaths.profiles(fixture.library.root), 'broken.json')
+    await writeFile(invalid, '{')
+    await fixture.run(async (page) => {
+      await openNewAsset(page)
+      await more(page).click()
+      const error = page.getByText('게임 프로필 읽기 실패')
+      const detail = page.locator('.new-profile-error')
+      await expect(error).toBeVisible()
+      await expect(detail.locator('p')).toBeHidden()
+      await detail.getByText('오류 상세').click()
+      await expect(detail.locator('p')).toContainText(/JSON/)
+      await rm(invalid)
+      await button(page, '다시 시도').click()
+      await expect(error).toBeHidden()
+      await expect(page.getByLabel('게임 프로필')).toHaveValue('')
     })
   } finally {
     await fixture.dispose()
@@ -269,14 +300,18 @@ test('N03b 확정 PNG와 세트의 선택 컷으로 빈 요청과 글 있는 요
           await test.step(name, async () => {
             const direction = version.document.baseDirection
             const frame = direction === 'single' ? 0 : 1
-            const blob = version.document.directions.find(({ id }) => id === direction)!.frames[frame].blob.hash
+            const frames = version.document.directions.find(({ id }) => id === direction)!.frames
+            const png = async (cut: number) => `data:image/png;base64,${(await asset.blobs.get(frames[cut].blob)).toString('base64')}`
             await openNewAsset(page)
             await button(page, '픽셀').click()
             await page.locator('#new-name').fill(name)
             await page.getByLabel('시작할 그림', { exact: true }).selectOption({ label: asset.meta.name + ' · 1판' })
-            await expect(page.getByAltText('시작할 그림 미리 보기')).toHaveAttribute('src', /^data:image\/png;/)
+            const preview = page.getByAltText('시작할 그림 미리 보기')
+            await expect(preview).toHaveAttribute('src', await png(0))
             const directionName = direction === 'single' ? '한 방향' : DIRECTION_WORDS[direction]
             await page.getByLabel(`시안으로 넣을 컷 · ${directionName}`).selectOption(String(frame))
+            await expect(preview).toHaveAttribute('src', await png(frame))
+            const blob = frames[frame].blob.hash
             await request(page).fill(words)
             await expect(make(page)).toBeEnabled()
             await make(page).click()

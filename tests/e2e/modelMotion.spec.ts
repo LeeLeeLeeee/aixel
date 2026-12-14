@@ -230,10 +230,12 @@ FAKE_PLAN='${look}' exec node "${fake}" "$@"
       const todo = (...words: (string | RegExp)[]) => words.reduce((item, text) => item.filter({ hasText: text }), todos.getByRole('listitem')).getByRole('button').last()
       const banner = page.getByRole('group', { name: '내 동작의 새 판' })
       /** 「새 판 받기」 for the 판 just confirmed; the status says what changed. */
-      const take = async (words: RegExp): Promise<void> => {
+      const take = async (words: RegExp, removedCuts = 0): Promise<void> => {
         await reopen()
         await expect(banner).toBeVisible()
-        await banner.getByRole('button', { name: '새 판 받기', exact: true }).click()
+        const accept = banner.getByRole('button', { name: '새 판 받기', exact: true })
+        if (removedCuts) await expect(accept).toHaveAccessibleDescription(`새 판에서 컷 ${removedCuts}개 빠짐 · 작업본에서 해당 컷과 그림 삭제`)
+        await accept.click()
         await expect(page.locator('.motion-status')).toContainText(words, { timeout: 180_000 })
         await expect(banner).toBeHidden()
       }
@@ -453,7 +455,7 @@ FAKE_PLAN='${look}' exec node "${fake}" "$@"
             doc.cuts = doc.cuts.filter((c) => c.id !== 'c5')
             delete doc.keys.c5
           })
-          await take(/지운 컷 1개/)
+          await take(/지운 컷 1개/, 1)
           const after = await snap()
           expect(after.ids).toEqual(before.ids.filter((id) => id !== 'c5'))
           expect(after.frames.c5).toBeUndefined()

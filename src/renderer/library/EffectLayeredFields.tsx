@@ -93,14 +93,13 @@ export function EffectLayeredFields({ root, choice, width, height, onChange, onT
             </button>
           ))}
         </div>
-        <div className="prop-template-layers" style={{ minHeight: 40 }}>
+        <div className="prop-template-layers" tabIndex={picked ? 0 : undefined}>
           {picked ? <div role="group" aria-label="고른 템플릿의 레이어 (위가 앞)">
-            <span className="hint">{picked.name} · 레이어 {picked.layers.length}개 · 위가 앞</span>
+            <span className="hint">{picked.name} · 레이어 {picked.layers.length}개 · 위가 앞{picked.builtin ? ' · 기본 · 이름과 순서 고정' : ''}</span>
             <ol>{picked.layers.map((layer) => <li key={layer.id}><span className="chip chip-wait">{layerWords(layer)}</span> {layer.name}</li>)}</ol>
           </div> : null}
         </div>
         {list !== null && error ? <p className="hint hint-warn" role="status">{error}</p> : null}
-        {picked?.builtin ? <p className="hint">기본 · 이름과 순서 고정</p> : null}
         <details className="prop-template-more">
           <summary>더 보기 <span className="hint">템플릿 관리</span></summary>
           <div className="prop-template-manage" aria-label="템플릿 관리">

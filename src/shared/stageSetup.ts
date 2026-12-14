@@ -1,8 +1,8 @@
 import type { KindId } from './kinds'
-import type { AssetInputChoice, AssetOutputChoice } from './assetInputs'
+import type { AssetInputChoice, AssetOutputChoice, PictureSetPick } from './assetInputs'
 import type { DirectionSetName } from './rig'
 import type { RunChoice } from './runs'
-import type { StageDefaults } from './stages'
+import type { InputVersionRef, StageDefaults } from './stages'
 import type { KindAssetRequest } from './kinds'
 import type { PaletteRef } from './palettes'
 
@@ -73,6 +73,7 @@ export interface AixelStageSetupApi {
   >
   /** M6a. An item, prop or effect; the settings of its kind come with it (docs/contracts/m6a-kinds.md 1절). */
   createAsset(input: KindAssetRequest): Promise<{ ok: true; assetId: string; defaults: StageDefaults } | { ok: false; error: string }>
+  designPreview(root: string, ref: InputVersionRef, cut: PictureSetPick['design']): Promise<string | null>
   listAssetOutputs(root: string): Promise<{ ok: true; outputs: AssetOutputChoice[] } | { ok: false; error: string }>
   choosePictureSet(folder: boolean): Promise<string | null>
   importPictureSet(input: { root: string; path: string; name: string; kind: KindId; assetId?: string }): Promise<{ ok: true; assetId: string } | { ok: false; error: string }>
@@ -91,6 +92,7 @@ export const STAGE_SETUP_IPC = {
   watchProfiles: 'stage-setup:watch-profiles',
   profilesChanged: 'stage-setup:profiles-changed',
   listAssetOutputs: 'stage-setup:list-asset-outputs',
+  designPreview: 'stage-setup:design-preview',
   choosePictureSet: 'stage-setup:choose-picture-set',
   importPictureSet: 'stage-setup:import-picture-set',
   settings: 'stage-setup:settings',

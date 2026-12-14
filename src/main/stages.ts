@@ -18,7 +18,8 @@ import { app, dialog, ipcMain, type WebContents } from 'electron'
 import { exists, readJson, writeJsonAtomic } from '../core/fsx'
 import { openAsset } from '../core/asset'
 import { documentHash, StageStore } from '../core/stage'
-import { assetOutput, readAssetInputs } from '../core/stages/assetInputs'
+import { assetOutput, readAssetInputs, readAssetOutput } from '../core/stages/assetInputs'
+import { pngUrl } from '../core/stages/pictures'
 import { importPictureSet } from '../core/methods/pictureSet/import'
 import { libraryPaths, listAssetIds, listProfiles, openLibrary } from '../core/library'
 import { probePixelGrid } from '../core/stages/runs'
@@ -659,6 +660,13 @@ export function registerStageIpc(): void {
     } catch (error) {
       return { ok: false, error: messageOf(error) }
     }
+  })
+  ipcMain.handle(STAGE_SETUP_IPC.designPreview, async (_event, ...[root, ref, cut]: Parameters<AixelStageSetupApi['designPreview']>) => {
+    if (!Number.isInteger(cut.frame) || cut.frame < 0) return null
+    const { source, output } = await readAssetOutput(root, { ...ref, slot: 'design' })
+    if (output?.shape !== 'picture-set') return null
+    const frame = output.set.directions.find(({ id }) => id === cut.direction)?.frames[cut.frame]
+    return frame ? pngUrl(await source.blobs.get(frame.blob)) : null
   })
   ipcMain.handle(STAGE_SETUP_IPC.choosePictureSet, async (_event, folder: boolean) => {
     const selected = await dialog.showOpenDialog({

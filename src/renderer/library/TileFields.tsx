@@ -183,8 +183,8 @@ export function TileFields({ kind, form, profile, outputs, onChange }: {
       <fieldset className="tile-motion-pick">
         <legend>움직임</legend>
         <div className="seg" role="group" aria-label="움직임">
-          <button type="button" aria-pressed={!form.motion} onClick={() => onChange({ ...form, motion: false })}>없음</button>
-          <button type="button" aria-pressed={form.motion} onClick={() => onChange({ ...form, motion: true })}>흐르는 물</button>
+          <button type="button" aria-pressed={!form.motion} onClick={() => onChange({ ...form, motion: false })}>없음 <span className="tile-motion-chosen" aria-hidden="true">선택</span></button>
+          <button type="button" aria-pressed={form.motion} onClick={() => onChange({ ...form, motion: true })}>흐르는 물 <span className="tile-motion-chosen" aria-hidden="true">선택</span></button>
         </div>
         <p className={form.motion && motionWhy ? 'hint hint-warn' : 'hint'} style={{ minHeight: '1lh' }}>
           {form.motion ? (motionWhy ? '쿼터뷰 움직임 · 한 칸 크기는 4px의 배수' : '움직임 단계 추가') : null}

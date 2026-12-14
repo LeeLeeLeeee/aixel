@@ -3,7 +3,6 @@ import { SCENE_STAGES } from '../../shared/scene'
 import { PROP_FINISH_STAGE } from '../../shared/kinds'
 import type { AssetInputChoice, AssetOutputChoice, PictureSet, PictureSetDirection, PictureSetPick } from '../../shared/assetInputs'
 import { DIRECTION_WORDS } from '../../shared/rig'
-import type { SceneSetView } from '../../shared/sceneEditor'
 import type { InputVersionRef } from '../../shared/stages'
 
 export type PictureSetFields = Pick<PictureSet, 'baseDirection' | 'loop'> & {
@@ -66,6 +65,7 @@ function versionKey(ref: InputVersionRef): string {
 
 export function DesignInput({ root, outputs, selected, onChange }: { root: string; outputs: AssetOutputChoice[]; selected: DesignSelection | null; onChange: (value: DesignSelection | null) => void }) {
   const choice = selected?.choice
+  const cut = choice?.pick?.design ?? (selected && { direction: selected.set.baseDirection, frame: 0 })
   const value = choice ? versionKey(choice.version) : ''
   const sets = outputs.flatMap(({ assetId, name, output, version, kind, propPalette }) =>
     output?.shape === 'picture-set' && version ? [{ assetId, name, set: output.set, version, propPalette, propPicture: kind === 'prop' && version.stageId === PROP_FINISH_STAGE, key: versionKey(version) }] : [])
@@ -82,36 +82,30 @@ export function DesignInput({ root, outputs, selected, onChange }: { root: strin
       {pinned ? <option value={value}>{pinned.name ?? '선택한 그림'} · {pinned.version.version}판</option> : null}
       {sets.map(({ key, name, version }) => <option key={key} value={key}>{name} · {version.version}판</option>)}
     </select>
-    {selected ? <DesignPreview key={value} root={root} selected={selected} /> : null}
+    {selected && cut ? <DesignPreview key={`${value}/${cut.direction}/${cut.frame}`} root={root} selected={selected} cut={cut} /> : null}
     {selected && !selected.propPicture && selected.choice.pick ? <PicturePickFields set={selected.set} pick={selected.choice.pick}
       onPick={(pick) => onChange({ ...selected, choice: { ...selected.choice, pick } })} /> : null}
 
   </div>
 }
 
-function DesignPreview({ root, selected }: { root: string; selected: DesignSelection }): React.JSX.Element {
+function DesignPreview({ root, selected, cut }: { root: string; selected: DesignSelection; cut: PictureSetPick['design'] }): React.JSX.Element {
   const { assetId, stageId, version, hash } = selected.choice.version
-  const cut = selected.choice.pick?.design ?? { direction: selected.set.baseDirection, frame: 0 }
-  const pinnedPng = selected.set.directions.find(({ id }) => id === cut.direction)?.frames[cut.frame]?.png
+  const { direction, frame } = cut
+  const pinnedPng = selected.set.directions.find(({ id }) => id === direction)?.frames[frame]?.png
   const isRender = stageId === SCENE_STAGES.render
-  const [preview, setPreview] = useState<SceneSetView | string | null>()
+  const [preview, setPreview] = useState<string | null>()
   useEffect(() => {
     if (pinnedPng) return
     let active = true
-    const target = { root, assetId, stageId }
-    const read = isRender
-      ? window.aixelScene.renderSet(target, version).then((result) => result.ok ? result.value : null)
-      : window.aixelStages.readStage(target).then((result) => result.ok
-        ? result.stage.versions.find((row) => row.version === version && row.documentHash === hash)?.preview ?? null
-        : null)
-    void read.then((image) => { if (active) setPreview(image) }, () => { if (active) setPreview(null) })
+    void window.aixelStageSetup.designPreview(root, { assetId, stageId, version, hash }, { direction, frame })
+      .then((png) => { if (active) setPreview(png) }, () => { if (active) setPreview(null) })
     return () => { active = false }
-  }, [root, assetId, stageId, version, hash, isRender, pinnedPng])
+  }, [root, assetId, stageId, version, hash, direction, frame, pinnedPng])
 
-  const png = pinnedPng ?? (typeof preview === 'string' ? preview
-    : preview?.directions.find(({ id }) => id === cut.direction)?.frames[cut.frame]?.png)
+  const png = pinnedPng ?? preview
   const caption = png
-    ? isRender ? `${directionWord(cut.direction)} · 컷 ${cut.frame + 1}` : '기준 그림'
+    ? selected.propPicture ? '기준 그림' : `${directionWord(direction)} · 컷 ${frame + 1}`
     : preview === undefined ? '그림 읽는 중' : '미리 보기 없음'
   return <div className="new-design-preview">
     {png ? <img src={png} alt={isRender ? '고른 렌더 그림' : '시작할 그림 미리 보기'} /> : null}
