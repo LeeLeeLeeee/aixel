@@ -62,13 +62,14 @@ test('M36a 리뷰: 열기 요청은 저장 안 한 경로를 묻고, 실패하�
 
     // B 라이브러리에 없는 에셋: 글로 알리고, 그리던 경로와 마지막 라이브러리는 그대로(막힘 2, 5).
     expect(await handOff(userData, { library: b.root, screen: 'asset', assetId: a.assetId })).toBe(0)
-    await expect(page.getByRole('status').filter({ hasText: '이 라이브러리에 그 에셋이 없습니다' })).toBeVisible()
+    await expect(page.getByRole('status').filter({ hasText: `이 라이브러리에 그 에셋이 없습니다 (aixel ID ${a.assetId}).` })).toBeVisible()
     await expect(pathName(page)).toHaveValue('첫 경로')
     expect(await lastLibrary(userData)).toBe(a.root)
 
     // B 게임의 경로 그리기: 먼저 묻습니다. 「계속 그리기」면 아무것도 바뀌지 않습니다(막힘 2).
     expect(await handOff(userData, { library: b.root, screen: 'path' })).toBe(0)
-    const ask = page.getByRole('alertdialog', { name: '저장하지 않은 경로' })
+    const ask = page.getByRole('alertdialog', { name: '그리던 경로 · 저장 전' })
+    await expect(ask).toContainText('저장 전 경로 1개')
     await expect(ask).toBeVisible()
     await ask.getByRole('button', { name: '계속 그리기' }).click()
     await expect(pathName(page)).toHaveValue('첫 경로')
@@ -117,7 +118,8 @@ test('W70s: 동작 열기 요청은 단계 화면과 같은 기준으로 확정 
 
     expect(await handOff(userData, request)).toBe(0)
     await expect(page.locator('.motion-page')).toBeVisible()
-    await expect(openNote).toContainText('「걷기」 동작이 아직 없습니다.')
+    await expect(openNote).toContainText('「걷기」 동작 없음')
+    await expect(page.getByLabel('새 동작 이름')).toBeEnabled()
   } finally {
     await app?.close()
     await rm(temp, { recursive: true, force: true })

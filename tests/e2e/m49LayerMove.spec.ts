@@ -71,7 +71,7 @@ test('M49: 레이어를 무대에서 끌고 화살표 키로 옮기며, 오른�
     await page.getByTestId('layer-row-spray').locator('.layer-pick').click()
     await expect(page.getByRole('tab', { name: '위치와 크기' })).toHaveAttribute('aria-selected', 'true')
     const start = await position(page)
-    await expect(state).toHaveText(`위치 ${start.x},${start.y} · 무대를 끌거나 ←→↑↓로 옮김 (Shift 8칸)`)
+    await expect(state).toHaveText(`위치 ${start.x},${start.y}`)
 
     // 끌기: 끄는 동안 지금 위치가 글자로 보이고 무대 자리는 그대로, 놓으면 편집 하나.
     const stage = page.getByTestId('layer-stage')
@@ -108,7 +108,7 @@ test('M49: 레이어를 무대에서 끌고 화살표 키로 옮기며, 오른�
 
     // 바탕은 옮기지 않고, 그렇다고 글로 말합니다.
     await page.getByTestId('layer-row-rock').locator('.layer-pick').click()
-    await expect(state).toHaveText('바탕은 옮기지 않습니다')
+    await expect(state).toHaveText('바탕 고정')
 
     // 오른쪽 칸: 프레임과 흐르는 그림 레이어의 세 묶음이 칸 안에서 스크롤하지 않습니다.
     for (const id of ['spray', 'stream']) {

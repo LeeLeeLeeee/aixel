@@ -90,11 +90,12 @@ export interface SheetSaved {
   outside: number[]
 }
 
-/** Nothing written: `folder` already holds a sheet of this name, and these files (relative to it) would be replaced. */
+/** Nothing written: `folder` already holds a sheet of this name, and these files are relative to it. */
 export interface SheetClash {
   kind: 'clash'
   folder: string
-  files: string[]
+  overwrite: string[]
+  remove: string[]
 }
 
 // ── M11b 몸 틀 ────────────────────────────────────────────

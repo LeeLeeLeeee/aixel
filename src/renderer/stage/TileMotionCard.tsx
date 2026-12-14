@@ -8,8 +8,9 @@ import {
 
 const SIDE_WORDS = { upper: '위', lower: '아래' } as const
 const FROM_WORDS: Record<TileMotion['patternFrom'], string> = { material: '재질', codex: 'Codex 요청', drawn: '직접 그림' }
-type Tab = 'island' | 'river' | 'mask' | 'compare'
-const TABS: [Tab, string][] = [['island', '섬'], ['river', '꺾인 강'], ['mask', '움직이는 곳 겹쳐 보기'], ['compare', '판 비교']]
+const TABS = { island: '섬', river: '꺾인 강', mask: '움직이는 곳 겹쳐 보기', compare: '판 비교' } as const
+type Tab = keyof typeof TABS
+const TAB_IDS = Object.keys(TABS) as Tab[]
 
 /** Natural size of a picture, for showing one band of a stacked cut sheet. */
 function useImageSize(url: string | null): { width: number; height: number } | null {
@@ -26,7 +27,7 @@ function useImageSize(url: string | null): { width: number; height: number } | n
 /** Band `k` of a picture stacked `cuts` high, fitted into the fixed preview box. */
 function Band({ url, cuts, k, label, style }: { url: string | null; cuts: number; k: number; label: string; style?: React.CSSProperties }) {
   const size = useImageSize(url)
-  if (!url || !size) return <span className="motion-empty">{label} 그림이 아직 없습니다</span>
+  if (!url || !size) return <span className="motion-empty">{label} · 그림 없음</span>
   const band = size.height / cuts
   const at = cuts > 1 ? (k % cuts) / (cuts - 1) * 100 : 0
   return <div role="img" aria-label={label} className="motion-band" style={{
@@ -87,13 +88,13 @@ export function TileMotionCard({ target, view, draftHash, why, lastEdit, edit, o
   const k = fixed ?? cutAt(view.durations, t)
   const stale = !!result && !result.fresh
   const save = (next: TileMotion, reason: string) => edit((hash) => window.aixelStages.setTileMotion(target, hash, next, reason))
-  const busyWhy = why ?? (!draftHash ? '작업본이 생긴 뒤 고칠 수 있습니다.' : null)
+  const busyWhy = why ?? (!draftHash ? '작업본 없음' : null)
   const material = view.materials[motion.side]
   const directions = view.view === 'quarter' ? TILE_MOTION_DIRECTIONS_QUARTER : TILE_MOTION_DIRECTIONS_SQUARE
-  const state = !motion.pattern ? '무늬 없음' : !result || stale ? '다시 굽는 중 · 지금 그림은 지난 값' : '굽기 맞음'
+  const state = !motion.pattern ? '무늬 없음' : !result || stale ? '다시 굽는 중 · 이전 미리 보기' : '굽기 맞음'
   const loopNumber = Number(loop)
   const loopWhy = !/^\d+$/.test(loop) || loopNumber < 20 * motion.cuts || loopNumber > 10000 * motion.cuts
-    ? `${20 * motion.cuts}–${10000 * motion.cuts}ms로 적어 주세요.` : null
+    ? `${20 * motion.cuts}–${10000 * motion.cuts}ms 사이의 정수` : null
 
   const ask = async () => {
     if (!draftHash) return
@@ -115,7 +116,7 @@ export function TileMotionCard({ target, view, draftHash, why, lastEdit, edit, o
       </div>
     }
     const compare = view.compare
-    if (!compare) return <span className="motion-empty">비교할 판이 없습니다</span>
+    if (!compare) return <span className="motion-empty">비교할 판 없음</span>
     return <div className="motion-stack">
       <Band url={compare.image} cuts={compare.cuts} k={compare.cuts > 1 ? k : 0} label={compare.label} />
       <Band url={view.island} cuts={motion.cuts} k={k} label="지금 작업본" style={overlay
@@ -130,8 +131,8 @@ export function TileMotionCard({ target, view, draftHash, why, lastEdit, edit, o
     <p className="hint why-slot">{view.exportNote ?? ''}</p>
     <div className="run-actions">
       <button type="button" className="btn btn-sm" disabled={!!busyWhy || !lastEdit}
-        onClick={() => edit((hash) => window.aixelStages.undoFinish(target, hash))}>되돌리기</button>
-      <span className="hint">{lastEdit ? `「${lastEdit}」 전으로 돌아갑니다` : '되돌릴 편집이 없습니다'}</span>
+        onClick={() => edit((hash) => window.aixelStages.undoFinish(target, hash))}>{lastEdit ? `되돌리기 · ${lastEdit}` : '되돌리기'}</button>
+      <span className="hint">{busyWhy ?? (!lastEdit ? '되돌릴 편집 없음' : '')}</span>
     </div>
 
     <fieldset>
@@ -141,7 +142,7 @@ export function TileMotionCard({ target, view, draftHash, why, lastEdit, edit, o
           onClick={() => motion.side !== side && save({ ...motion, side, mask: null }, `움직일 쪽 ${SIDE_WORDS[motion.side]} → ${SIDE_WORDS[side]}`)}>
           {SIDE_WORDS[side]} · {view.sides[side]}</button>)}
       </div>
-      <p className="hint">{SIDE_WORDS[motion.side]} 재질 색으로 칠한 픽셀만 흐릅니다. 경계와 외곽선은 멈춥니다.</p>
+      <p className="hint">{SIDE_WORDS[motion.side]} 재질만 흐름 · 경계와 외곽선 고정{motion.mask ? ' · 재질을 바꾸면 움직이는 곳도 다시 잡음' : ''}</p>
     </fieldset>
 
     <fieldset>
@@ -155,11 +156,11 @@ export function TileMotionCard({ target, view, draftHash, why, lastEdit, edit, o
           <div>출처: {motion.pattern ? FROM_WORDS[motion.patternFrom] : '없음'}{motion.material && material ? ` · 「${material.name}」 ${motion.material.version}판` : ''}</div>
           <div>{view.patternSize} × {view.patternSize}px</div>
           <div>이음새 {result ? `위아래 ${result.patternSeams.vertical} · 좌우 ${result.patternSeams.horizontal}` : '검사 전'}</div>
-          {result?.clampedAlpha ? <div>반투명 {result.clampedAlpha}칸을 불투명이나 투명으로 잘랐습니다</div> : null}
+          {result?.clampedAlpha ? <div>반투명 픽셀 {result.clampedAlpha}개를 불투명이나 투명으로 바꿨습니다</div> : null}
         </div>
       </div>
       {material && motion.patternFrom === 'material' && motion.material && material.newest > motion.material.version
-        ? <p className="hint">재질 「{material.name}」에 {material.newest}판이 있습니다.</p> : null}
+        ? <p className="hint">재질 「{material.name}」 · 새 {material.newest}판</p> : null}
       <div className="run-actions">
         {material ? <button type="button" className="btn btn-sm" disabled={!!busyWhy}
           onClick={() => edit((hash) => window.aixelStages.takeTileMotionMaterial(target, hash))}>
@@ -174,7 +175,7 @@ export function TileMotionCard({ target, view, draftHash, why, lastEdit, edit, o
             setCandidates(null)
             edit((hash) => window.aixelStages.putTileMotionPattern(target, hash, candidate.cuts[0]))
           }}>후보 {candidate.number} 쓰기</button>
-        </figure>) : <span className="hint">{motion.pattern ? '' : '무늬가 없으면 확정할 수 없습니다.'}</span>}
+        </figure>) : <span className="hint">{motion.pattern ? '' : '무늬 먼저'}</span>}
       </div>
     </fieldset>
 
@@ -186,7 +187,7 @@ export function TileMotionCard({ target, view, draftHash, why, lastEdit, edit, o
           onClick={() => motion.direction !== direction && save({ ...motion, direction }, `흐름 방향 ${TILE_MOTION_DIRECTION_LABELS[motion.direction]} → ${TILE_MOTION_DIRECTION_LABELS[direction]}`)}>
           {TILE_MOTION_DIRECTION_LABELS[direction].split(' ')[0]}</button>)}
       </div>
-      <p className="hint">{TILE_MOTION_DIRECTION_LABELS[motion.direction]}{view.view === 'quarter' ? ' · 쿼터뷰라 무늬를 바닥에 눕혀 깝니다' : ''}</p>
+      <p className="hint">{TILE_MOTION_DIRECTION_LABELS[motion.direction]}{view.view === 'quarter' ? ' · 쿼터뷰' : ''}</p>
       <div className="seg" role="group" aria-label="컷 수">
         {([4, 8, 16] as const).map((cuts) => <button key={cuts} type="button" aria-pressed={motion.cuts === cuts} disabled={!!busyWhy}
           onClick={() => {
@@ -199,38 +200,39 @@ export function TileMotionCard({ target, view, draftHash, why, lastEdit, edit, o
         <input className="input input-sm" aria-label="한 바퀴 시간" value={loop} inputMode="numeric" onChange={(e) => setLoop(e.target.value)}
           onBlur={() => !loopWhy && loopNumber !== motion.loopMs && save({ ...motion, loopMs: loopNumber }, `한 바퀴 ${motion.loopMs}ms → ${loopNumber}ms`)}
           onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()} disabled={!!busyWhy} />
-        ms · 컷마다 {Math.round(motion.loopMs / motion.cuts)}ms
+        ms · 컷당 {Math.round(motion.loopMs / motion.cuts)}ms
       </label>
-      <p className="hint why-slot">{loopWhy ?? '한 바퀴에 칸 하나만큼 흘러 끝 컷 다음이 첫 컷과 이어집니다.'}</p>
+      <p className="hint why-slot">{loopWhy ?? '한 바퀴에 타일 한 칸 이동 · 첫 컷으로 이어짐'}</p>
     </fieldset>
 
     <fieldset>
       <legend>미리 보기</legend>
-      <div className="seg" role="group" aria-label="미리 보기">
-        {TABS.map(([id, label]) => <button key={id} type="button" aria-pressed={tab === id} onClick={() => setTab(id)}>{label}</button>)}
+      <div className="seg motion-tabs" role="group" aria-label="미리 보기">
+        {TAB_IDS.map((id) => <button key={id} type="button" aria-pressed={tab === id} onClick={() => setTab(id)}>{TABS[id]}</button>)}
       </div>
+      <p className="hint motion-preview-picked">{TABS[tab]}{tab === 'compare' ? ` · ${overlay ? '겹쳐 보기' : '밀어 보기'}` : ''}</p>
       <div className="motion-preview">{preview}</div>
       <div className="run-actions">
         <button type="button" className="btn btn-sm" onClick={() => {
           setFixed(null)
           setPlaying(!playing)
         }}>{playing && fixed === null ? '멈춤' : '재생'}</button>
-        <button type="button" className="btn btn-sm" aria-pressed={slow} onClick={() => setSlow(!slow)}>느리게</button>
+        <button type="button" className="btn btn-sm motion-slow" aria-pressed={slow} onClick={() => setSlow(!slow)}>느리게 · {slow ? '켬' : '끔'}</button>
         <button type="button" className="btn btn-sm" onClick={() => { setPlaying(false); setFixed((k - 1 + motion.cuts) % motion.cuts) }}>◀ 컷</button>
         <button type="button" className="btn btn-sm" onClick={() => { setPlaying(false); setFixed((k + 1) % motion.cuts) }}>컷 ▶</button>
         <span className="hint">컷 {k + 1}/{motion.cuts}</span>
       </div>
       <div className="motion-bars">
-        {tab === 'compare' ? <div className="seg">
+        <div className="seg" role="group" aria-label="판 비교 방식" aria-hidden={tab !== 'compare'}>
           <button type="button" aria-pressed={!overlay} onClick={() => setOverlay(false)}>밀어 보기</button>
           <button type="button" aria-pressed={overlay} onClick={() => setOverlay(true)}>겹쳐 보기</button>
-        </div> : null}
+        </div>
         {tab === 'compare' && !overlay
           ? <label className="hint">가운데 선 <input type="range" min={0} max={100} value={split} aria-label="가운데 선" onChange={(e) => setSplit(Number(e.target.value))} /></label>
-          : <label className="hint">진하기 <input type="range" min={0} max={100} value={opacity} aria-label="겹친 그림 진하기"
+          : <label className="hint">투명도 <input type="range" min={0} max={100} value={opacity}
             disabled={tab !== 'mask' && tab !== 'compare'} onChange={(e) => setOpacity(Number(e.target.value))} /></label>}
       </div>
-      <p className="hint why-slot">{tab === 'compare' ? view.compare?.label ?? '' : stale ? '값이 바뀌어 다시 굽는 중입니다. 지금 그림은 지난 값입니다.' : ''}</p>
+      <p className="hint why-slot">{tab === 'compare' ? view.compare?.label ?? '' : tab === 'mask' ? '흰색 · 흐름 / 검정 · 멈춤' : stale ? '다시 굽는 중 · 이전 미리 보기' : ''}</p>
     </fieldset>
 
     <fieldset>
@@ -239,18 +241,17 @@ export function TileMotionCard({ target, view, draftHash, why, lastEdit, edit, o
         <li>움직임 경계: {result.maskPairs}쌍 중 다른 쌍 {result.maskMismatches.length}</li>
         <li>멈춘 픽셀 경계: {result.stillPairs}쌍 중 다른 쌍 {result.stillMismatches.length} (첫 컷)</li>
         {(['upper', 'lower'] as const).map((side) => result.dropVariants[side].length
-          ? <li key={side}>꽉 찬 무늬라 {SIDE_WORDS[side]} 쪽 변형 {result.dropVariants[side].length}개가 순수 조각과 같아졌습니다. 보낼 때 빼고, 비중은 순수 조각에 더합니다.</li> : null)}
+          ? <li key={side}>{SIDE_WORDS[side]} 쪽 변형 {result.dropVariants[side].length}개 제외 · 보낼 때 비율을 순수 조각에 합침</li> : null)}
       </ul> : <p className="hint">검사 전</p>}
     </fieldset>
 
     <fieldset>
       <legend>움직이는 곳 (모양)</legend>
-      <p className="hint">{SIDE_WORDS[motion.side]} 재질 색으로 처음 모양을 잡습니다. 흰 곳이 흐르고 검은 곳은 멈춥니다.</p>
       <div className="run-actions">
         <button type="button" className="btn btn-sm" disabled={!!busyWhy || !motion.mask} onClick={() => onPaint('mask')}>모양 고치기</button>
         <button type="button" className="btn btn-sm" disabled={!!busyWhy || !motion.mask} onClick={() => save({ ...motion, mask: null }, '움직이는 곳 자동으로 다시 잡기')}>자동으로 다시 잡기</button>
       </div>
-      <p className="hint why-slot">{busyWhy ?? ''}</p>
+      <p className="hint why-slot">{busyWhy ?? (!motion.mask ? '모양 없음' : '')}</p>
     </fieldset>
   </section>
 }
@@ -268,8 +269,8 @@ export function TileMotionSetting({ root, assetId, state, setMessage, onChanged,
     const answer = await window.aixelStages.setTilesetMotion({ root, assetId }, on)
     setBusy(false)
     if (!answer.ok) return setMessage(`움직임을 바꾸지 못했습니다: ${answer.error}`)
-    onChanged(on, on ? '단계 끝에 「움직임」을 붙였습니다. 움직임을 처음 확정할 때까지 게임에는 지금처럼 마무리 판을 보냅니다.'
-      : '「움직임」을 뺐습니다. 만든 판은 남아 있어 다시 켜면 돌아옵니다.')
+    onChanged(on, on ? '움직임 켬 · 확정 전에는 마무리 판을 보냅니다.'
+      : '움직임 끔 · 기존 판 보관 · 다시 켜면 복구')
   }
   return <span className="hint tile-motion-setting">
     움직임
@@ -278,10 +279,10 @@ export function TileMotionSetting({ root, assetId, state, setMessage, onChanged,
       <button type="button" aria-pressed={state.on} disabled={busy || (!state.on && !!state.why)} onClick={() => !state.on && void turn(true)}>흐르는 물</button>
     </span>
     {asking ? <>
-      {' '}끄면 움직임 단계가 빠지고 게임에는 마무리 판을 보냅니다.
+      {' '}끄면 게임에 마무리 판을 보냅니다.
       <button type="button" className="btn btn-sm" onClick={() => void turn(false)}>끄기</button>
       <button type="button" className="btn btn-sm" onClick={() => setAsking(false)}>취소</button>
-    </> : state.on ? <button type="button" className="btn btn-sm" onClick={onOpen}>움직임 단계 열기 →</button>
+    </> : state.on ? <button type="button" className="btn btn-sm" onClick={onOpen}>움직임 열기</button>
       : state.why ? ` ${state.why}` : null}
   </span>
 }

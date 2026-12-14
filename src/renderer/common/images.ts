@@ -9,7 +9,7 @@ export function loadImage(src: string): Promise<HTMLImageElement> {
     found = new Promise((resolve, reject) => {
       const img = new Image()
       img.onload = () => resolve(img)
-      img.onerror = () => reject(new Error('그림을 읽지 못했습니다'))
+      img.onerror = () => reject(new Error('그림 읽기 실패'))
       img.src = src
     })
     cache.set(src, found)
@@ -37,7 +37,7 @@ export function pixels(img: HTMLImageElement): ImageData {
   canvas.width = img.naturalWidth
   canvas.height = img.naturalHeight
   const ctx = canvas.getContext('2d')
-  if (!ctx) throw new Error('그림을 읽지 못했습니다')
+  if (!ctx) throw new Error('그림 읽기 실패')
   ctx.drawImage(img, 0, 0)
   return ctx.getImageData(0, 0, canvas.width, canvas.height)
 }

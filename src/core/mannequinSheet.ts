@@ -78,14 +78,18 @@ async function exists(path: string): Promise<boolean> {
 }
 
 /**
- * The files of an earlier sheet of the same name in `folder` that saving `result` there would replace (sheet, JSON,
- * numbered cut PNGs), relative to `folder`; empty when there is none.
+ * Earlier sheet files that saving `result` would overwrite or remove, relative to `folder`.
  */
-export async function sheetClashes(folder: string, result: MotionSheet): Promise<string[]> {
+export async function sheetClashes(folder: string, result: MotionSheet): Promise<{ overwrite: string[]; remove: string[] }> {
   const base = sheetBase(result.json)
   const found = (await Promise.all([`${base}.png`, `${base}.json`].map(async (name) => ((await exists(join(folder, name))) ? [name] : [])))).flat()
   const cuts = await readdir(join(folder, base)).catch(() => [] as string[])
-  return [...found, ...cuts.filter((f) => CUT_FILE.test(f)).sort((a, b) => parseInt(a) - parseInt(b)).map((f) => `${base}/${f}`)]
+  const numbered = cuts.filter((f) => CUT_FILE.test(f)).sort((a, b) => parseInt(a) - parseInt(b))
+  const next = new Set(result.cuts.map((_, i) => `${i + 1}.png`))
+  return {
+    overwrite: [...found, ...numbered.filter((name) => next.has(name)).map((name) => `${base}/${name}`)],
+    remove: numbered.filter((name) => !next.has(name)).map((name) => `${base}/${name}`)
+  }
 }
 
 /**

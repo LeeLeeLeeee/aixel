@@ -1,12 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import { reviewNoWords, type MotionView } from '../../src/shared/motions'
-import { groupIssues, motionConfirmWhy, splitCells } from '../../src/renderer/stage/motionChecks'
+import { CLEANUP_HELP, groupIssues, motionConfirmWhy, PICK_TODO_WORDS, splitCells } from '../../src/renderer/stage/motionChecks'
 import { brokenPartsCheck, plainRigText } from '../../src/core/stages/rigStages'
 import type { RigPartLayer } from '../../src/core/methods/pixel/document'
 import type { Rgba } from '../../src/core/png'
 import { addLibraryMotion, libraryVersionInfo, readLibraryVersion } from '../../src/core/mannequinLibrary'
 import { libraryCardLine } from '../../src/renderer/stage/pickCards'
-import { CLEANUP_HELP, PICK_TODO_WORDS } from '../../src/renderer/stage/motionChecks'
 import { modeHelp } from '../../src/renderer/mannequin/modeHelp'
 import { drawBones, partOwners, tintParts } from '../../src/core/methods/pixel/rigOverlay'
 import type { RigSkeleton } from '../../src/core/methods/pixel/document'
@@ -26,13 +25,13 @@ const view = (extra: Partial<MotionView>): MotionView => ({
 
 describe('2-4: why 「동작 확정」 is off', () => {
   it('a confirmed draft says so instead of an unexplained off button', () => {
-    expect(motionConfirmWhy(view({ version: 1, confirmedSame: true }), null)).toBe('1판으로 확정했습니다. 컷을 고치면 다시 확정할 수 있습니다.')
+    expect(motionConfirmWhy(view({ version: 1, confirmedSame: true }), null)).toBe('1판 확정')
   })
   it('names what is missing, in order', () => {
-    expect(motionConfirmWhy(view({ review: null }), null)).toBe('그림 검토를 받으면 확정할 수 있습니다.')
+    expect(motionConfirmWhy(view({ review: null }), null)).toBe('그림 검토 필요')
     expect(motionConfirmWhy(view({ pictureIssueCount: 3, rigFailures: [{ text: 'a', check: 'drawn', rule: 'outline' }] }), null))
-      .toBe('그림 검사 지적 3건이 있어 「지적 남긴 채 확정」으로 확정합니다.')
-    expect(motionConfirmWhy(view({ rigFailures: [{ text: 'a', check: 'plan', rule: 'joint' }] }), null)).toBe('계획 검사에서 막힌 곳을 고쳐야 확정할 수 있습니다.')
+      .toBe('그림 검사 지적 3건')
+    expect(motionConfirmWhy(view({ rigFailures: [{ text: 'a', check: 'plan', rule: 'joint' }] }), null)).toBe('계획 검사에서 막힌 곳 있음')
     expect(motionConfirmWhy(view({ canConfirm: true }), null)).toBeNull()
     expect(motionConfirmWhy(view({ canConfirm: true }), '먼저 실행 결과를 받아들이거나 버려 주세요.')).toBe('먼저 실행 결과를 받아들이거나 버려 주세요.')
   })
@@ -95,7 +94,7 @@ describe('2-2: a 06 rig with no torso or a whole limb stops confirming', () => {
     const rig = layer({ torso: 'full', head: 'full', arm_l_up: 'empty', arm_l_lo: 'empty', torch: 'full' }, [['torso', 0, 0, 0], ['head', 0, 0, 1], ['arm_l_up', 5, 0, 0], ['arm_l_lo', 6, 0, 0], ['torch', 7, 0, 0]])
     const check = brokenPartsCheck(rig, 'f1', images, 16, 16)!
     expect(check.ok).toBe(false)
-    expect(check.text).toMatch(/^몸통 보이는 칸 0칸, 왼 위팔부터 끝까지 0칸: /)
+    expect(check.text).toMatch(/^몸통 보이는 픽셀 0개, 왼 위팔부터 끝까지 0픽셀/)
   })
 
   it('M51: a body drawn without a tail is not stopped by its empty tail (네발 몸 틀 always has one)', () => {
@@ -162,10 +161,10 @@ describe('2판 2-1 관절과 부위를 그림에 겹침', () => {
 
 describe('2판 글: 자동 정리, 동작 고르기 할 일, 모형 조작', () => {
   it('says what each screen line means', () => {
-    expect(CLEANUP_HELP).toContain('자동 정리')
-    expect(PICK_TODO_WORDS).toBe('동작을 고르면 그 동작의 할 일이 여기에 나옵니다.')
-    expect(modeHelp('translate', true)).toContain('관절 자리를 옮겨')
-    expect(modeHelp('nudge', true)).toContain('관절 자리는 두고')
-    expect(modeHelp('translate', false)).toBe('옮기기 · 몸 전체를 옮깁니다.')
+    expect(CLEANUP_HELP).toContain('튀어나온 픽셀 수')
+    expect(PICK_TODO_WORDS).toBe('고른 동작 없음')
+    expect(modeHelp('translate', true)).toBe('관절 자리 옮기기')
+    expect(modeHelp('nudge', true)).toBe('자세 옮기기')
+    expect(modeHelp('translate', false)).toBe('몸 전체 옮기기')
   })
 })

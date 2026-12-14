@@ -67,6 +67,10 @@
   gap: 10px;
   min-height: 44px;
 }
+.task-screen .pose-body .task-compare .compare-more > summary,
+.pose-body .task-compare .stage-list-pop button {
+  min-height: 36px;
+}
 .pose-views .seg button {
   min-width: 84px;
 }

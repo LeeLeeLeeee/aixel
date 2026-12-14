@@ -1,11 +1,16 @@
 import { app, ipcMain } from 'electron'
-import { createModelMotion, rebaseAnyMotion, takeModelVersion } from '../core/stages/modelMotion'
+import { createModelMotion, diffMotion, rebaseAnyMotion, takeModelVersion } from '../core/stages/modelMotion'
 import { attachShortShapes } from '../core/stages/shortShapes'
-import { chooseHandConflicts, confirmMotion, createMotion, keepMotionSource, listMotions, openMotion, saveMotionPlan, switchMotionPicture } from '../core/stages/motions'
+import { chooseHandConflicts, confirmMotion, createMotion, keepMotionSource, listMotions, motionContext, openMotion, readMotion, saveMotionPlan, switchMotionPicture } from '../core/stages/motions'
 import { keyEditDraft, setHeldArm, tryCut } from '../core/stages/motionPick'
+import { readLibraryVersion } from '../core/mannequinLibrary'
+import { findRigLayer } from '../core/methods/pixel/rigChanges'
+import { readPinned } from '../core/stages/state'
+import { assetBodyTemplate, motionBodyNames } from '../shared/bodyWords'
+import { knownPartLabel } from '../shared/partNames'
 import type { HeldArm } from '../shared/heldArm'
 import type { MotionDoc } from '../shared/mannequinMotion'
-import { MOTIONS_IPC, type ModelMotionChoice, type ModelMotionRequest, type MotionPlan, type MotionRequest, type PickRequest } from '../shared/motions'
+import { MOTIONS_IPC, type AixelMotionsApi, type ModelMotionChoice, type ModelMotionRequest, type MotionPlan, type MotionRequest, type PickRequest } from '../shared/motions'
 import type { Direction } from '../shared/rig'
 import type { RunWorker } from '../shared/runs'
 import type { StageTarget } from '../shared/stages'
@@ -43,6 +48,39 @@ export function registerMotionsIpc(): void {
   ipcMain.handle(MOTIONS_IPC.keyEdit, (_event, target: Omit<StageTarget, 'stageId'>, doc: MotionDoc, defaultId?: string) => keyEditDraft(target, doc, defaultId))
   ipcMain.handle(MOTIONS_IPC.heldArm, (_event, target: Omit<StageTarget, 'stageId'>, arm: HeldArm) => setHeldArm(target, arm))
   ipcMain.handle(MOTIONS_IPC.open, (_event, target: StageTarget) => openMotion(target))
+  ipcMain.handle(MOTIONS_IPC.rigPlanBones, async (_event, ...[target, sourceVersion]: Parameters<AixelMotionsApi['rigPlanBones']>) => {
+    const { asset, stage } = await motionContext(target)
+    const settings = await readMotion(stage)
+    if (settings.source.version !== sourceVersion) throw new Error('기준 그림이 바뀌었습니다')
+    const layer = findRigLayer((await readPinned(asset, settings.source)).document)
+    if (!layer?.skeleton) return []
+    const names = motionBodyNames(assetBodyTemplate(asset.meta))
+    return layer.skeleton.bones.map(({ id, parent }, index) => {
+      const jointPart = layer.parts.find((part) => (part.joint ?? part.id) === id)
+      const part = jointPart ?? layer.parts.find(({ bones }) => bones?.includes(id))
+      const boneName = names?.[id] ?? knownPartLabel(id)
+      const label = jointPart ? (names?.[id] ?? jointPart.name)
+        : boneName ?? [part?.name, `뼈 ${index + 1}`].filter(Boolean).join(' · ')
+      return {
+        id, parent, label,
+        part: part ? {
+          id: part.id,
+          shapes: layer.shapes.filter(({ partId }) => partId === part.id).map(({ id, name }) => ({ id, name }))
+        } : null
+      }
+    })
+  })
+  ipcMain.handle(MOTIONS_IPC.removedModelCuts, async (_event, ...[target, version, latest]: Parameters<AixelMotionsApi['removedModelCuts']>) => {
+    const { asset, stage } = await motionContext(target)
+    const { model } = await readMotion(stage)
+    if (!model || model.version !== version) throw new Error('기준으로 삼은 내 동작 판이 바뀌었습니다')
+    const [before, after] = await Promise.all([
+      readLibraryVersion(asset.lib, 'motion', model.motionId, version),
+      readLibraryVersion(asset.lib, 'motion', model.motionId, latest)
+    ])
+    if (before.kind !== 'motion' || after.kind !== 'motion') throw new Error('내 동작의 판을 읽지 못했습니다')
+    return diffMotion(before, after).removed.length
+  })
   ipcMain.handle(MOTIONS_IPC.create, (_event, target: Omit<StageTarget, 'stageId'>, request: MotionRequest) => createMotion(target, request))
   ipcMain.handle(MOTIONS_IPC.plan, (_event, target: StageTarget, plan: MotionPlan) => saveMotionPlan(target, plan))
   ipcMain.handle(MOTIONS_IPC.rebase, async (_event, target: StageTarget) => rebaseAnyMotion(target, await python()))

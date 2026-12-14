@@ -39,7 +39,7 @@ export function PaintScriptCard({ inputs, inputLabel, busy, onSend }: Props): Re
       {input && panel?.kind === 'paint-background' ?
         <BackgroundFields key={input.version} canvas={panel.canvas} preview={input.preview} busy={busy} run={run} /> :
         input && panel?.kind === 'paint-fit' ? <FitFields key={input.version} panel={panel} preview={input.preview} busy={busy} run={run} /> :
-          <Submit why={inputs.length ? '입력 그림을 읽을 수 없습니다.' : '앞 단계의 판을 먼저 확정해 주세요.'} />}
+          <Submit why={inputs.length ? '입력 그림 없음' : '입력 판 확정 필요'} />}
     </section>
   )
 }
@@ -48,7 +48,7 @@ function Submit({ why, action }: { why: string | null; action?: () => void }): R
   return (
     <>
       <button type="button" className="btn btn-sm" disabled={!!why} onClick={action}>실행</button>
-      <p className="hint why-slot">{why ?? '결과를 비교한 뒤 작업본에 넣습니다.'}</p>
+      <p className="hint why-slot">{why}</p>
     </>
   )
 }
@@ -83,11 +83,11 @@ function BackgroundFields({ canvas, preview, busy, run }: {
       <fieldset disabled={busy || mode === 'keep' || !preview}>
         <legend>배경 표시</legend>
         <div className="run-actions">
-          <button type="button" className="btn btn-sm" aria-pressed={tool === 'erase'} onClick={() => setTool('erase')}>지울 곳</button>
-          <button type="button" className="btn btn-sm" aria-pressed={tool === 'keep'} onClick={() => setTool('keep')}>남길 곳</button>
+          <button type="button" className="btn btn-sm" aria-pressed={tool === 'erase'} onClick={() => setTool('erase')}>지울 곳<span aria-hidden="true" className="stage-picked">선택됨</span></button>
+          <button type="button" className="btn btn-sm" aria-pressed={tool === 'keep'} onClick={() => setTool('keep')}>남길 곳<span aria-hidden="true" className="stage-picked">선택됨</span></button>
           <button type="button" className="btn btn-sm" disabled={!points.length} onClick={() => setMarks({})}>표시 지우기</button>
         </div>
-        <p className="hint">{mode === 'keep' ? '배경을 유지하면 표시를 사용하지 않습니다.' : preview ? `지금 표시: ${tool === 'erase' ? '지울 곳' : '남길 곳'}. 누른 곳과 이어진 비슷한 색을 함께 ${tool === 'erase' ? '지웁니다' : '남깁니다'}.` : '입력 그림이 없습니다.'}</p>
+        <p className="hint">{mode === 'keep' ? '배경 유지 중 · 표시 꺼짐' : preview ? '이어진 비슷한 색에 함께 적용' : '입력 그림 없음'}</p>
         {preview && <div className="paint-mask">
           <img src={preview} alt="지울 곳과 남길 곳을 표시할 입력 그림" draggable={false} onPointerDown={(event) => {
             if (event.button !== 0) return
@@ -100,7 +100,7 @@ function BackgroundFields({ canvas, preview, busy, run }: {
         </div>}
         <p className="hint">지울 곳 {points.filter((point) => point.tool === 'erase').length} · 남길 곳 {points.filter((point) => point.tool === 'keep').length}</p>
       </fieldset>
-      <Submit why={busy ? '보내는 중입니다.' : null} action={() => run({
+      <Submit why={busy ? '보내는 중' : null} action={() => run({
         mode, erase: points.filter((point) => point.tool === 'erase'), keep: points.filter((point) => point.tool === 'keep')
       })} />
     </>
@@ -139,8 +139,8 @@ function FitFields({ panel, preview, busy, run }: {
       if (next !== n) setDragWhy(why)
       return next
     }
-    const sizeWhy = '그림 크기는 1–4096px에서 멈춥니다.'
-    const areaWhy = '충돌 영역은 캔버스 경계나 맞은편 가장자리에서 멈춥니다.'
+    const sizeWhy = '그림 크기 1–4096px'
+    const areaWhy = '캔버스 경계 또는 맞은편 가장자리에서 멈춤'
     if (kind === 'size') {
       const ratio = source.height / source.width
       const delta = keyboard ? dx + dy : (dx + dy * ratio) / (1 + ratio * ratio)
@@ -148,13 +148,13 @@ function FitFields({ panel, preview, busy, run }: {
       return w === width ? draft : { ...draft, destination: { ...destination, width: w, height: Math.max(1, Math.round(w * ratio)) } }
     }
     if (kind === 'image') {
-      const why = '그림 배치는 ±4096px에서 멈춥니다.'
+      const why = '그림 배치 한계 ±4096px'
       return { ...draft, destination: { ...destination, x: limit(x + dx, -4096, 4096, why), y: limit(y + dy, -4096, 4096, why) } }
     }
     if ((kind === 'anchor' || kind === 'light') && layout) {
       const point = kind === 'anchor' ? anchor : lightAt
       if (!point) return draft
-      const why = '기준점과 광원은 캔버스 경계에서 멈춥니다.'
+      const why = '캔버스 경계에서 멈춤'
       const edge = kind === 'light' ? 1 : 0
       const x = limit(point[0] + dx, 0, canvas.width - edge, why)
       const y = limit(point[1] + dy, 0, canvas.height - edge, why)
@@ -196,8 +196,8 @@ function FitFields({ panel, preview, busy, run }: {
     cancel: () => { setDraft(startDraft.current); setDragWhy(null) }
   })
   const pointStyle = (x: number, y: number, offsetX = 0, offsetY = 0) => ({
-    left: `clamp(11px, calc(${x / canvas.width * 100}% + ${offsetX}px), calc(100% - 11px))`,
-    top: `clamp(11px, calc(${y / canvas.height * 100}% + ${offsetY}px), calc(100% - 11px))`
+    left: `clamp(18px, calc(${x / canvas.width * 100}% + ${offsetX}px), calc(100% - 18px))`,
+    top: `clamp(18px, calc(${y / canvas.height * 100}% + ${offsetY}px), calc(100% - 18px))`
   })
   const position = (rect: PaintRect) => ({
     left: `${rect.x / canvas.width * 100}%`, top: `${rect.y / canvas.height * 100}%`,
@@ -205,48 +205,54 @@ function FitFields({ panel, preview, busy, run }: {
   })
   const clipped = x < 0 || y < 0 || x + width > canvas.width || y + height > canvas.height
   const collisionHandles = collision ? ([
-    ['collision', '충돌 영역 옮기기', '✥', collision.x + collision.width / 2, collision.y + collision.height / 2, 0, 0],
-    ['left', '충돌 영역 왼쪽 가장자리', '‹', collision.x, collision.y + collision.height * 0.25, 0, -15],
-    ['right', '충돌 영역 오른쪽 가장자리', '›', collision.x + collision.width, collision.y + collision.height * 0.75, 0, 15],
-    ['top', '충돌 영역 위 가장자리', '⌃', collision.x + collision.width * 0.75, collision.y, 15, 0],
-    ['bottom', '충돌 영역 아래 가장자리', '⌄', collision.x + collision.width * 0.25, collision.y + collision.height, -15, 0],
+    ['collision', '부딪히는 영역 옮기기', '✥', pointStyle(collision.x + collision.width / 2, collision.y + collision.height / 2)],
+    ['left', '부딪히는 영역 왼쪽 가장자리', '‹', { ...pointStyle(0, collision.y + collision.height / 2), left: -18 }],
+    ['right', '부딪히는 영역 오른쪽 가장자리', '›', { ...pointStyle(0, collision.y + collision.height / 2), left: 'calc(100% + 18px)' }],
+    ['top', '부딪히는 영역 위 가장자리', '⌃', { ...pointStyle(collision.x + collision.width / 2, 0), top: -18 }],
+    ['bottom', '부딪히는 영역 아래 가장자리', '⌄', { ...pointStyle(collision.x + collision.width / 2, 0), top: 'calc(100% + 18px)' }]
   ] as const) : []
   const layoutValues = [...(anchor ?? []), ...(lightAt ?? []), ...Object.values(collision ?? {})]
-  const submitWhy = busy ? '보내는 중입니다.' :
-    ![x, y, width, height, ...layoutValues].every(Number.isInteger) ? '배치와 기준점은 정수여야 합니다.' :
-      width < 1 || height < 1 || Math.max(Math.abs(x), Math.abs(y), width, height) > 4096 ? '그림 배치를 4096px 이내로 맞춰 주세요.' :
-        prop && layoutValues.some((value) => value < 0) ? '기준점, 충돌 영역과 광원은 0 이상이어야 합니다.' : null
+  const submitWhy = busy ? '보내는 중' :
+    ![x, y, width, height, ...layoutValues].every(Number.isInteger) ? '배치와 기준점에 정수 필요' :
+      width < 1 || height < 1 || Math.max(Math.abs(x), Math.abs(y), width, height) > 4096 ? '그림 위치 ±4096px · 크기 1–4096px' :
+        prop && layoutValues.some((value) => value < 0) ? '기준점·부딪히는 영역·빛 자리는 0 이상' : null
 
   return <>
     <p className="hint">출력 {canvas.width}×{canvas.height}px · 원본 비율 유지</p>
     {anchor && <div className="run-actions" role="group" aria-label="배치에서 고칠 항목">
-      {([['image', '그림', true], ['anchor', '기준점', anchor], ['light', '광원', lightAt], ['collision', '충돌 영역', collision]] as const)
+      {([['image', '그림', true], ['anchor', '기준점', anchor], ['light', '빛 자리', lightAt], ['collision', '부딪히는 영역', collision]] as const)
         .filter(([, , available]) => available).map(([kind, label]) => <button key={kind} type="button" className="btn btn-sm"
-          disabled={busy} aria-pressed={editing === kind} onClick={() => { setEditing(kind); setDragWhy(null) }}>{label}{editing === kind ? ' · 선택됨' : ''}</button>)}
+          disabled={busy} aria-pressed={editing === kind} onClick={() => { setEditing(kind); setDragWhy(null) }}>{label}<span aria-hidden="true" className="stage-picked">선택됨</span></button>)}
     </div>}
-    <div ref={previewRef} className="paint-fit-preview" role="group" aria-label="출력 캔버스에서 그림과 기준점 미리보기"
-      style={{ aspectRatio: `${canvas.width} / ${canvas.height}`, width: `min(100%, ${200 * canvas.width / canvas.height}px)` }}>
-      <DragHandle className="paint-fit-image" aria-label="그림 배치 끌기" style={position(destination)} {...handle('image')} disabled={busy || editing !== 'image'} tabIndex={editing === 'image' ? 0 : -1}>
-        {preview && previewSize && <img src={preview} alt="" draggable={false} style={{
-          left: `${-source.x / source.width * 100}%`, top: `${-source.y / source.height * 100}%`,
-          width: `${previewSize.width / source.width * 100}%`, height: `${previewSize.height / source.height * 100}%`
-        }} />}
-      </DragHandle>
-      {collision && <span className="paint-fit-collision" style={position(collision)} />}
-      {editing === 'image' && <DragHandle className="sc-handle" aria-label="배치 그림 크기" style={pointStyle(x + width, y + height)} {...handle('size')}>↘</DragHandle>}
-      {clipped && editing === 'image' && <DragHandle className="sc-handle" aria-label="잘린 그림 옮기기" style={pointStyle(x + width / 2, y + height / 2, -16, -16)} {...handle('image')}>↔</DragHandle>}
-      {editing === 'collision' && collisionHandles.map(([kind, label, icon, x, y, offsetX, offsetY]) => <DragHandle key={kind} className="sc-handle paint-fit-edge" data-kind={kind}
-        aria-label={label} style={pointStyle(x, y, offsetX, offsetY)} {...handle(kind)}>{icon}</DragHandle>)}
-      {([['anchor', anchor], ['light', lightAt]] as const).map(([kind, point]) =>
-        point && <DragHandle key={kind} className="paint-fit-point" data-kind={kind} style={pointStyle(point[0], point[1])}
-          aria-label={kind === 'anchor' ? '기준점 끌기' : '광원 끌기'} {...handle(kind)} disabled={busy || editing !== kind}
-          tabIndex={editing === kind ? 0 : -1} />)}
+    <div className="paint-fit-frame" data-collision={!!collision}
+      style={{ maxWidth: Math.max(collision ? 36 : 0, 200 * canvas.width / canvas.height) }}>
+      <div ref={previewRef} className="paint-fit-preview" role="group" aria-label="출력 캔버스에서 그림과 기준점 미리보기"
+        style={{ aspectRatio: `${canvas.width} / ${canvas.height}`, minHeight: collision ? 36 : undefined }}>
+        <DragHandle className="paint-fit-image" aria-label="그림 배치 끌기" style={position(destination)} {...handle('image')} disabled={busy || editing !== 'image'} tabIndex={editing === 'image' ? 0 : -1}>
+          {preview && previewSize && <img src={preview} alt="" draggable={false} style={{
+            left: `${-source.x / source.width * 100}%`, top: `${-source.y / source.height * 100}%`,
+            width: `${previewSize.width / source.width * 100}%`, height: `${previewSize.height / source.height * 100}%`
+          }} />}
+        </DragHandle>
+        {collision && <span className="paint-fit-collision" style={position(collision)} />}
+        {editing === 'image' && <DragHandle className="sc-handle" aria-label="배치 그림 크기" style={pointStyle(x + width, y + height)} {...handle('size')}>↘</DragHandle>}
+        {clipped && editing === 'image' && <DragHandle className="sc-handle" aria-label="잘린 그림 옮기기" style={pointStyle(x + width / 2, y + height / 2, -20, -20)} {...handle('image')}>↔</DragHandle>}
+        {([['anchor', anchor], ['light', lightAt]] as const).map(([kind, point]) =>
+          point && <DragHandle key={kind} className="paint-fit-point" data-kind={kind} style={pointStyle(point[0], point[1])}
+            aria-label={kind === 'anchor' ? '기준점 끌기' : '빛 자리 끌기'} {...handle(kind)} disabled={busy || editing !== kind}
+            tabIndex={editing === kind ? 0 : -1} />)}
+      </div>
+      {editing === 'collision' && collisionHandles.map(([kind, label, icon, style]) => <DragHandle key={kind}
+        className="sc-handle paint-fit-edge" data-kind={kind} aria-label={label}
+        style={style} {...handle(kind)}>{icon}</DragHandle>)}
     </div>
-    <p className="hint why-slot">{dragWhy ?? (clipped ? '배치 영역이 캔버스 밖에 걸립니다. 결과에서 잘린 곳을 확인할 수 있습니다.' :
-      [anchor && '노란 점 기준점', prop && '파란 상자 충돌 영역', lightAt && '흰 점 광원'].filter(Boolean).join(' · ') || '출력 캔버스 안의 그림 위치입니다.')}</p>
+    <p className="hint why-slot">{[
+      dragWhy, clipped && '캔버스 밖에서 잘림', anchor && '노란 점 기준점',
+      prop && '파란 상자 부딪히는 영역', lightAt && '흰 점 빛 자리'
+    ].filter(Boolean).join(' · ')}</p>
     <p className="hint paint-fit-readout">{editing === 'image' ? `그림 · ${x}, ${y}px · ${width}×${height}px` :
-      editing === 'anchor' ? `기준점 · ${anchor?.join(', ')}px` : editing === 'light' ? `광원 · ${lightAt?.join(', ')}px` :
-        collision ? `충돌 영역 · ${collision.x}, ${collision.y}px · ${collision.width}×${collision.height}px` : ''}</p>
+      editing === 'anchor' ? `기준점 · ${anchor?.join(', ')}px` : editing === 'light' ? `빛 자리 · ${lightAt?.join(', ')}px` :
+        collision ? `부딪히는 영역 · ${collision.x}, ${collision.y}px · ${collision.width}×${collision.height}px` : ''}</p>
     <div className="run-actions">
       <button type="button" className="btn btn-sm" disabled={busy || !undo.length} onClick={() => {
         setDraft(undo[undo.length - 1]); setUndo((history) => history.slice(0, -1)); setDragWhy(null)

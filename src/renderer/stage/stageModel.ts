@@ -79,6 +79,21 @@ export function stageTraits(graph: StageGraph, def: StageView['def']): StageTrai
   }
 }
 
+const STAGE_PURPOSE: Record<string, string> = {
+  '02-pixel': '게임 크기와 팔레트 확인 · 픽셀은 손질에서 직접 고칩니다.',
+  '03-clean': '고칠 곳을 비교해 받기 · 정리 없이 넘기기 → 최신 픽셀 판 사용',
+  '04-touch': '「직접 고치기」에서 픽셀 편집',
+  [MANNEQUIN_STAGE]: '팔다리가 그림과 맞으면 확정 · 어긋나면 모형에서 부위를 돌려 맞추기',
+  [RIG_STAGES[0]]: '굽는 곳에 관절 점이 있으면 확정 · 어긋난 점은 편집기에서 끌기',
+  [RIG_STAGES[1]]: '몸에 맞게 나뉘었으면 확정 · 경계가 어긋나면 편집기에서 픽셀 옮기기'
+}
+
+export function stagePurpose(traits: StageTraits, stageId: string, underlay = false): string | null {
+  if (!traits.character || traits.paint || traits.scene || traits.pictureSet) return null
+  if (stageId === '04-touch' && underlay) return '「편집기에서 따라 칠하기」에서 밑바탕을 보며 픽셀 편집'
+  return STAGE_PURPOSE[stageId] ?? null
+}
+
 export function refText(ref: Pick<InputVersionRef, 'stageId' | 'version'> | null | undefined, labels: Map<string, string>): string | null {
   if (!ref) return null
   return `${labels.get(ref.stageId) ?? ref.stageId} ${ref.version}판`
@@ -169,20 +184,20 @@ export function titleLine(s: StageSituation): string {
   const { stage, latest, next } = s
   if (stage.def.candidates) {
     const n = stage.design?.candidates.length ?? 0
-    if (s.sameAsLatest && latest) return `시안 ${n}장 · 고른 시안이 ${latest.version}판으로 확정됐습니다`
-    return n > 0 ? `시안 ${n}장 · 하나를 골라 확정하면 ${stage.def.label} ${next}판이 됩니다` : '아직 시안이 없습니다'
+    if (s.sameAsLatest && latest) return `시안 ${n}장 · ${latest.version}판 확정`
+    return n > 0 ? `시안 ${n}장 · 다음 ${next}판` : '시안 없음'
   }
-  if (s.scriptWaiting) return '스크립트 결과 · 확인하고 받아들이거나 버려 주세요'
-  if (s.sameAsLatest && latest) return `${latest.version}판 확정 · 작업본이 확정 판과 같습니다`
+  if (s.scriptWaiting) return '스크립트 결과'
+  if (s.sameAsLatest && latest) return `${latest.version}판 확정`
   if (stage.draft) {
     const startedFrom = stage.draft.startedFrom ?? null
     const source = refText(startedFrom, s.labels)
     // W74 wfix 6: a picture set's draft is the pictures brought in, as its version card says.
-    const from = startedFrom && startedFrom.stageId === stage.def.id ? `${startedFrom.version}판에서 이어 고치는 중`
+    const from = startedFrom && startedFrom.stageId === stage.def.id ? `${startedFrom.version}판에서 이어 고침`
       : source ? `${source}에서 시작` : s.traits.pictureSet ? pictureSetWords(stage) : '빈 그림에서 시작'
-    return `작업본 · ${from} · 확정하면 ${next}판이 됩니다`
+    return `작업본 · ${from} · 다음 ${next}판`
   }
-  return latest ? `${latest.version}판 확정` : '아직 결과 없음'
+  return latest ? `${latest.version}판 확정` : '결과 없음'
 }
 
 /** The line under the title: a message the screen was given, else what the runs and the input say. */
@@ -192,23 +207,22 @@ export function messageLine(s: StageSituation, message: string | null, runs: Run
   if (run && run.state === 'queued') return `실행 ${run.number} · ${workerLabel(run.worker)} · ${queueWaitText(run.ahead)}`
   if (run && s.going) {
     if (stage.def.candidates && run.task.kind !== 'check') {
-      return `실행 ${run.number} · ${workerLabel(run.worker)} · 시안을 만들고 있습니다. 끝나면 시안을 골라 확정할 수 있습니다.`
+      return `실행 ${run.number} · ${workerLabel(run.worker)} · 시안 만드는 중`
     }
     return run.worker.type === 'app'
-      ? `실행 ${run.number} · ${stage.def.label} 스크립트가 돌고 있습니다. 끝나면 결과를 보고 받아들이거나 버립니다.`
-      : `실행 ${run.number} · ${workerLabel(run.worker)}가 작업본의 사본(AI 작업본)에서 고치는 중입니다. AI는 이 작업본을 건드리지 않습니다. 기다리는 동안 직접 고쳐도 됩니다.`
+      ? `실행 ${run.number} · ${stage.def.label} 계산 중`
+      : `실행 ${run.number} · ${workerLabel(run.worker)} · AI 작업본 편집 중 · 내 작업본 편집 가능`
   }
   if (run && s.waiting) {
     const note = run.message && (run.worker.type === 'app' ? run.message : cleanAiNote(run.message, s.labels))
     const multiline = note?.includes('\n')
     const noteStart = multiline ? '\n' : ' '
-    const gap = multiline ? '\n\n' : ' · '
-    return `실행 ${run.number} · ${workerLabel(run.worker)} · ${elapsedText(run.startedAt, 0, run.endedAt)}${note ? ` · 남긴 말:${noteStart}${note}` : ''}${gap}받아들이기 전에는 작업본이 바뀌지 않습니다.`
+    return `실행 ${run.number} · ${workerLabel(run.worker)} · ${elapsedText(run.startedAt, 0, run.endedAt)}${note ? ` · 남긴 말:${noteStart}${note}` : ''}`
   }
   if (s.upstreamShown && s.upstream) {
     const c = s.upstream
     const name = s.labels.get(c.stageId) ?? c.stageId
-    return `${name}에 새 ${c.latest.version}판이 생겼습니다. ${frameTimeChange(c) ? `${frameTimeChange(c)}. ` : ''}지금 ${stage.def.label}${wordJosa(stage.def.label, '은', '는')} ${name} ${c.used.version}판으로 만든 것입니다. 그대로 쓸지, ${c.latest.version}판에서 다시 시작할지 고르세요.`
+    return `${[`${name} ${c.used.version}판 → ${c.latest.version}판`, frameTimeChange(c, true)].filter(Boolean).join(' · ')}`
   }
   if (stopped?.state === 'canceled') {
     // W66 At2-3: a script run (the app's 픽셀, 정리, 관절 …) made no AI 작업본 to throw away.
@@ -232,27 +246,26 @@ export function confirmText(s: StageSituation, offWords: string): string {
   const { stage, next, traits } = s
   if (stage.def.candidates) {
     const picked = stage.design?.candidates.find((c) => c.id === stage.design?.pickedId)
-    if (!picked) return '시안을 하나 고르면 확정할 수 있습니다.'
-    const pickedText = `시안 ${picked.number}${josa(picked.number, '을', '를')} 확정하면 ${stage.def.label} ${next}판이 되고`
+    if (!picked) return '시안 선택 필요'
+    const pickedText = `시안 ${picked.number} → ${stage.def.label} ${next}판`
     // W66 T3-a: only another 시안 picked than the confirmed one: say that picking the confirmed one again undoes it.
     const confirmedNumber = stage.design?.candidates.find((c) => c.id === stage.versions.at(-1)?.candidateId)?.number ?? null
     const onlyPicked = designPickWords(picked.number, confirmedNumber)
     // W65: later stages already confirmed are not started again; they go back to being checked against the new 디자인.
     if (s.laterConfirmed.length > 0) {
       const later = s.laterConfirmed.join('·')
-      return `${onlyPicked ? `${onlyPicked}. ` : ''}${pickedText} ${later}${wordJosa(s.laterConfirmed.at(-1)!, '은', '는')} 새 ${stage.def.label}${wordRo(stage.def.label)} 다시 확인할 차례가 됩니다. 지금 확정 판은 지우지 않습니다.`
+      return `${pickedText} · ${later} 새 ${stage.def.label}${wordRo(stage.def.label)} 다시 확인 · 기존 확정 판 보관${onlyPicked ? ` · ${onlyPicked}` : ''}`
     }
-    if (onlyPicked) return `${onlyPicked}. 다른 시안은 지우지 않습니다.`
-    return `${pickedText} ${traits.paint ? '다듬기를' : '픽셀 단계를'} 시작할 수 있습니다. 다른 시안은 지우지 않습니다.`
+    return `${pickedText} · ${onlyPicked ?? `${traits.paint ? '다듬기' : '픽셀'} 시작 · 다른 시안 보관`}`
   }
   if (traits.scene) {
-    const after = traits.sceneRender ? '다른 에셋을 만들 때 시작할 그림으로 고를 수 있습니다.'
-      : traits.sceneMotion ? '라이브러리에 보관하며, 게임에는 보내지 않습니다.' : '다음 단계가 이 판을 이어서 씁니다.'
-    return `확정하면 ${stage.def.label} ${next}판이 됩니다. ${after} AI와 스크립트는 판을 스스로 확정하지 않습니다.${offWords}`
+    const after = traits.sceneRender ? '다른 에셋의 시작 그림으로 사용 가능'
+      : traits.sceneMotion ? '라이브러리에만 보관' : '다음 단계에 사용'
+    return `${stage.def.label} ${next}판 · ${after}${offWords}`
   }
   const nextLabel = stage.def.autoNext ? s.labels.get(stage.def.autoNext) ?? stage.def.autoNext : ''
-  if (stage.def.autoNext) return `확정하면 ${stage.def.label} ${next}판이 되고 ${nextLabel}${wordJosa(nextLabel, '이', '가')} 대기열에 들어갑니다.${offWords}`
-  return `확정하면 ${stage.def.label} ${next}판이 됩니다. AI와 스크립트는 판을 스스로 확정하지 않습니다.${offWords}`
+  if (stage.def.autoNext) return `${stage.def.label} ${next}판 · ${nextLabel} 실행 대기열에 추가${offWords}`
+  return `${stage.def.label} ${next}판${offWords}`
 }
 
 /**
@@ -371,34 +384,6 @@ export function nextStep(s: StageSituation, input: NextStepInput): NextStep | nu
  */
 export function sendCardTitle(sent: boolean, motionFirst: boolean): string {
   return sent ? '게임에 보냈습니다' : motionFirst ? '동작을 만들 차례입니다' : '게임에 보낼 차례입니다'
-}
-
-/**
- * W66 (U17, U19, U20, U23): what a drawn character's stage is for, what to look at before going on and where to fix
- * it, said once at the top of 「할 일」. Stages without a line here say what their next step says.
- */
-const STAGE_PURPOSE: Record<string, string> = {
-  '02-pixel': '앱이 디자인을 게임 크기와 게임 팔레트 색으로 줄입니다. 키와 색만 보고 넘어가면 됩니다. 칸을 직접 고치는 곳은 손질 단계입니다.',
-  '03-clean': '앱이 떨어진 점과 두 겹 외곽선처럼 손볼 후보를 찾습니다. 바꿀 곳을 골라 그림을 비교한 뒤 받아들입니다. 「정리 없이 넘기기」를 누르면 최신 픽셀 판을 씁니다. 빈 틈은 다음 손질 단계에서 직접 칠할 수 있습니다.',
-  '04-touch': '사람이 칸을 직접 고치는 단계입니다. 「직접 고치기」를 누릅니다.',
-  [MANNEQUIN_STAGE]: '3D 모형을 그림에 겹쳐 키와 팔다리 자리를 맞춥니다. 모형의 팔다리가 그림의 팔다리 위에 있으면 확정합니다. 어긋나면 「모형 맞추기」에서 그 부위를 돌립니다.',
-  [RIG_STAGES[0]]: '모형의 관절을 그림 위에 점으로 옮깁니다. 점이 어깨, 팔꿈치, 무릎처럼 굽는 곳에 있으면 확정합니다. 어긋난 점은 편집기에서 끌어 옮깁니다.',
-  [RIG_STAGES[1]]: '관절을 따라 그림을 부위로 자릅니다. 색으로 칠한 조각이 제 몸 부분이면 확정합니다. 경계가 틀리면 편집기의 「칸 옮기기」로 칸을 넘깁니다.'
-}
-
-const JOINTS_CHECK = '점이 어깨, 팔꿈치, 무릎처럼 굽는 곳에 있으면 확정합니다. 어긋난 점은 편집기에서 끌어 옮깁니다.'
-
-/** W67a 리뷰 4: with an underlay taken, 할 일 holds 「편집기에서 따라 칠하기」, not 「직접 고치기」. */
-const TOUCH_UNDERLAY = '사람이 칸을 직접 고치는 단계입니다. 「편집기에서 따라 칠하기」를 눌러 밑바탕을 보며 칠합니다.'
-
-export function stagePurpose(traits: StageTraits, stageId: string, underlay = false): string | null {
-  if (!traits.character || traits.paint || traits.scene || traits.pictureSet) return null
-  if (stageId === '04-touch' && underlay) return TOUCH_UNDERLAY
-  // 리뷰 11: without a 모형 the joints are placed on the 손질 picture, by the app or (직접 구성 몸) by an AI or a person.
-  if (stageId === RIG_STAGES[0] && !traits.jointsFromModel) {
-    return `${traits.aiJoints ? 'AI나 사람이' : '앱이'} 손질 그림 위에 관절을 점으로 놓습니다. ${JOINTS_CHECK}`
-  }
-  return STAGE_PURPOSE[stageId] ?? null
 }
 
 function countsInCore(stageId: string): boolean {
@@ -607,7 +592,7 @@ export function pictureSetWords(stage: Pick<StageView, 'pictureSetSize'>): strin
  */
 export function designPickWords(picked: number | null, confirmed: number | null): string | null {
   if (picked === null || confirmed === null || picked === confirmed) return null
-  return `시안 ${picked}${josa(picked, '을', '를')} 골라 두었습니다 · 확정하거나, 그대로 두려면 확정한 시안 ${confirmed}${josa(confirmed, '을', '를')} 다시 고르세요`
+  return `취소하려면 확정한 시안 ${confirmed} 다시 선택`
 }
 
 /**

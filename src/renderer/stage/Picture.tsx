@@ -395,7 +395,7 @@ export function Single({ src, label, marks, backdrop, paint, oneToOne, overlay }
         {(scale) => (paint && size ? <PaintLayer size={size} scale={scale} cells={paint.cells} onCell={paint.onCell} /> : overlay?.(scale) ?? null)}
       </Layer>
       <Tag side="left" text={label} />
-      {!src ? <p className="pic-empty">아직 보여 줄 그림이 없습니다.</p> : null}
+      {!src ? <p className="pic-empty">그림 없음</p> : null}
     </div>
   )
 }
@@ -561,7 +561,7 @@ export function DirectionStrip({ pictures, label, backdrop, compare = null, mark
         </div> : row(pictures, true)}
       </div>
       {compare ? null : <Tag side="left" text={label} />}
-      {!pictures.length ? <p className="pic-empty">아직 보여 줄 방향 그림이 없습니다.</p> : null}
+      {!pictures.length ? <p className="pic-empty">방향 그림 없음</p> : null}
     </div>
   )
 }

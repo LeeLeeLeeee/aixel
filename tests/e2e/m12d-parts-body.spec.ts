@@ -80,11 +80,11 @@ test('R09 · M12d 부위로 몸 틀: 초안 실행 → 몸 틀 열기 → 확정
 
       await button('생쥐').click()
       await toStageScreen(page, '부위')
-      await expect(line).toHaveText('이 캐릭터 그림에 맞춘 몸 틀을 새로 만듭니다(꼬리, 무기 같은 부위 포함)')
-      await expect(card).toContainText('아직 몸 틀 초안이 없습니다')
+      await expect(make).toBeEnabled()
+      await expect(card).toContainText('몸 틀 초안 없음')
       await expect(open).toBeDisabled()
-      // U7 (U5 뒤 20번): 「가려진 곳 그리기」 picks parts by name, not by typed ids.
-      const hidden = page.getByRole('group', { name: '가려진 곳을 그릴 부위' })
+      // U7 (U5 뒤 20번): 「가려진 칸 그리기」 picks parts by name, not by typed ids.
+      const hidden = page.getByRole('group', { name: '가려진 칸을 그릴 부위' })
       const head = hidden.getByRole('button', { name: '머리', exact: true })
       await head.click()
       await expect(head).toHaveAttribute('aria-pressed', 'true')
@@ -99,14 +99,13 @@ test('R09 · M12d 부위로 몸 틀: 초안 실행 → 몸 틀 열기 → 확정
         const before = await at(make)
         if (width === 900) {
           await make.click()
-          await expect(line).toHaveText(/^AI가 부위 \d+개를 읽고 몸 틀 초안을 만드는 중입니다$/)
+          await expect(line).toHaveText(/^몸 틀 초안 만드는 중 · 부위 \d+개$/)
           expect(await at(make)).toEqual(before)
-          await expect(line).toHaveText('이 캐릭터 그림에 맞춘 몸 틀을 새로 만듭니다(꼬리, 무기 같은 부위 포함)', { timeout: 60_000 })
+          await expect(open).toBeEnabled({ timeout: 60_000 })
           await expect(card).toContainText(/꼬리 생쥐 · 초안: 부위 \d+개/)
         }
         expect(await at(make)).toEqual(before)
       }
-      await expect(open).toBeEnabled()
       await expectHitHeight(open)
 
       await open.click()
@@ -138,7 +137,7 @@ test('R09 · M12d 부위로 몸 틀: 초안 실행 → 몸 틀 열기 → 확정
   }
 })
 
-// U7 리뷰 중간 2: 「가려진 곳 그리기」 offers only the parts the run accepts. An effect part (role fx) such as fx.head
+// U7 리뷰 중간 2: 「가려진 칸 그리기」 offers only the parts the run accepts. An effect part (role fx) such as fx.head
 // is not one: before, it showed as a second 「머리」 and picking it made the whole run refuse.
 test('U7 06 가려진 곳 부위: 이펙트 부위는 고를 수 없음', async () => {
   test.setTimeout(180_000)
@@ -180,7 +179,7 @@ test('U7 06 가려진 곳 부위: 이펙트 부위는 고를 수 없음', async 
       const page = await app.firstWindow()
       await page.getByRole('button', { name: '생쥐', exact: true }).click()
       await page.locator('.strip-box[title="부위"]').click()
-      const hidden = page.getByRole('group', { name: '가려진 곳을 그릴 부위' })
+      const hidden = page.getByRole('group', { name: '가려진 칸을 그릴 부위' })
       await expect(hidden.getByRole('button', { name: '머리', exact: true })).toHaveCount(1)
     } finally {
       await app.close()

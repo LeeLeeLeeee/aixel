@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { SCENE_STAGES, type SceneDirectionId, type SceneDocument } from '../../shared/scene'
+import { SCENE_STAGES, type SceneDirectionId, type SceneDocument, type SceneTake } from '../../shared/scene'
 import type { SceneAiTask, SceneRunAccept, SceneRunDetail, SceneRunPath, SceneRunValue } from '../../shared/sceneRuns'
 import type { RunResult, RunView } from '../../shared/runs'
 import type { StageTarget } from '../../shared/stages'
@@ -11,13 +11,14 @@ const MATERIAL_WORDS = { color: '기본색', roughness: '거칠기', metalness: 
 const CAMERA_WORDS = { projection: '투영', target: '바라보는 곳', baseDirection: '기준 방향' } as const
 
 /** A scene value path in the words the 3D editor uses. */
-export function scenePathWords(path: SceneRunPath, materials: readonly string[]): string {
+export function scenePathWords(path: SceneRunPath, materials: readonly string[], takes: readonly SceneTake[]): string {
   if (path[0] === 'materials') return `재질 ${path[1] + 1}${materials[path[1]] ? ` ${materials[path[1]]}` : ''} · ${MATERIAL_WORDS[path[2]]}`
   if (path[0] === 'lighting') return path[1] === 'ambientIntensity' ? '전체 밝기' : `주 조명 ${LIGHT_WORDS[path[2]]}`
   if (path[0] === 'camera') {
-    return path[1] === 'directions' ? `방향 ${DIRECTION_WORDS[path[2]]} ${path[2]} · ${path[3] === 'azimuthDeg' ? '방위각' : '높이각'}` : CAMERA_WORDS[path[1]]
+    return path[1] === 'directions' ? `방향 ${DIRECTION_WORDS[path[2]]} · ${path[3] === 'azimuthDeg' ? '방위각' : '높이각'}` : CAMERA_WORDS[path[1]]
   }
-  return `계획 ${path[1]}`
+  const at = takes.findIndex(({ id }) => id === path[1])
+  return at < 0 ? '컷 계획' : `컷 계획 ${at + 1}`
 }
 
 const round = (n: number): string => String(Math.round(n * 1000) / 1000)
@@ -26,7 +27,7 @@ const round = (n: number): string => String(Math.round(n * 1000) / 1000)
 export function sceneValueWords(value: unknown): string {
   if (value === undefined || value === null) return '원본 값'
   if (typeof value === 'number') return round(value)
-  if (typeof value === 'string') return value
+  if (typeof value === 'string') return Object.hasOwn(DIRECTION_WORDS, value) ? DIRECTION_WORDS[value as SceneDirectionId] : value
   if (Array.isArray(value)) return value.length === 4 && value.every((v) => typeof v === 'number') ? `${hexFromLinear(value)} · 알파 ${round(value[3])}` : value.map(sceneValueWords).join(', ')
   if (typeof value !== 'object') return String(value)
   const record = value as Record<string, unknown>
@@ -69,6 +70,7 @@ export function SceneAiRequestCard(p: {
 }): React.JSX.Element {
   const key = `${p.target.assetId}/${p.target.stageId}/${p.readKey}`
   const [loaded, setLoaded] = useState<Loaded | null>(null)
+  const [retry, setRetry] = useState(0)
   const [reason, setReason] = useState('')
   const [picked, setPicked] = useState<string[]>([])
   const [takeId, setTakeId] = useState<string | null>(null)
@@ -83,7 +85,7 @@ export function SceneAiRequestCard(p: {
         : { key, error: r.error })
     })
     return () => { live = false }
-  }, [key])
+  }, [key, retry])
 
   const ready = loaded?.key === key && 'doc' in loaded ? loaded : null
   const doc = ready?.doc ?? null
@@ -92,12 +94,12 @@ export function SceneAiRequestCard(p: {
   const take = doc?.takes.find(({ id }) => id === takeId) ?? doc?.takes.find(({ kind }) => kind === 'still') ?? doc?.takes[0] ?? null
   const dir = doc?.camera.directions.find(({ id }) => id === direction)?.id ?? doc?.camera.baseDirection ?? null
   const cut = Math.min(frame, Math.max(0, (take?.frames.length ?? 1) - 1))
-  const why = p.why ?? (loaded?.key !== key ? '장면 값을 읽는 중입니다.'
-    : !ready ? `장면 값을 읽지 못했습니다. ${loaded && 'error' in loaded ? loaded.error : ''}`
-    : !list.length ? '이 단계에서 AI가 고칠 값이 없습니다.'
-    : !paths.length ? 'AI가 고칠 값을 하나 이상 골라 주세요.'
-    : !reason.trim() ? '무엇을 고칠지 까닭을 적어 주세요.'
-    : !take || !dir ? '비교할 계획과 방향이 없습니다.' : null)
+  const why = p.why ?? (loaded?.key !== key ? '장면 값 읽는 중'
+    : !ready ? `장면 값 읽기 실패 · ${loaded && 'error' in loaded ? loaded.error : ''}`
+    : !list.length ? 'AI가 고칠 값 없음'
+    : !paths.length ? 'AI가 고칠 값 1개 이상 선택'
+    : !reason.trim() ? '고칠 까닭 입력'
+    : !take || !dir ? '비교할 계획·방향 없음' : null)
   const send = (): void => {
     if (why || !take || !dir) return
     p.onSend({ kind: 'scene-edit', reason: reason.trim(), paths, takeId: take.id, cut: { direction: dir, frame: cut } })
@@ -107,7 +109,7 @@ export function SceneAiRequestCard(p: {
   return (
     <section className="card">
       <h3>AI에게 장면 값 고치기 요청</h3>
-      <p className="hint">고른 값만 AI 작업본에서 고칩니다. 렌더 설정, 시점, 모델은 AI가 바꿀 수 없습니다.</p>
+      <p className="hint">AI 작업본 · 고른 값만 변경 · 렌더 설정·시점·모델 유지</p>
       <label className="paint-field">
         까닭
         <textarea rows={2} value={reason} placeholder="예: 빛이 왼쪽 위 앞에서 오게" onChange={(event) => setReason(event.currentTarget.value)} />
@@ -121,7 +123,7 @@ export function SceneAiRequestCard(p: {
               <label key={k}>
                 <input type="checkbox" checked={picked.includes(k)}
                   onChange={(event) => setPicked(event.currentTarget.checked ? [...picked, k] : picked.filter((item) => item !== k))} />
-                {scenePathWords(path, names)}
+                {scenePathWords(path, names, doc?.takes ?? [])}
               </label>
             )
           })}
@@ -131,13 +133,13 @@ export function SceneAiRequestCard(p: {
         <label className="paint-field">
           비교할 계획
           <select value={take?.id ?? ''} disabled={!doc?.takes.length} onChange={(event) => { setTakeId(event.currentTarget.value); setFrame(0) }}>
-            {(doc?.takes ?? []).map((row) => <option key={row.id} value={row.id}>{row.id} · {takeWords(row, ready?.clips ?? [])}</option>)}
+            {(doc?.takes ?? []).map((row, i) => <option key={row.id} value={row.id}>{i + 1}. {takeWords(row, ready?.clips ?? [])}</option>)}
           </select>
         </label>
         <label className="paint-field">
           방향
           <select value={dir ?? ''} disabled={!doc} onChange={(event) => setDirection(event.currentTarget.value as SceneDirectionId)}>
-            {(doc?.camera.directions ?? []).map(({ id }) => <option key={id} value={id}>{DIRECTION_WORDS[id]} {id}{id === doc?.camera.baseDirection ? ' · 기준' : ''}</option>)}
+            {(doc?.camera.directions ?? []).map(({ id }) => <option key={id} value={id}>{DIRECTION_WORDS[id]}{id === doc?.camera.baseDirection ? ' · 기준' : ''}</option>)}
           </select>
         </label>
         <label className="paint-field">
@@ -149,7 +151,9 @@ export function SceneAiRequestCard(p: {
       </div>
       {p.pick}
       <button type="button" className="btn btn-sm" disabled={!!why} onClick={send}>AI에게 요청</button>
-      <p className="hint why-slot">{why ?? 'AI는 고른 방향과 컷의 전후 그림을 보며 고칩니다. 끝나면 값마다 비교해 받아들입니다.'}</p>
+      {loaded?.key === key && 'error' in loaded &&
+        <button type="button" className="btn btn-sm" onClick={() => { setLoaded(null); setRetry((n) => n + 1) }}>장면 값 다시 읽기</button>}
+      <p className="hint why-slot">{why ?? '고른 컷에서 전후 비교'}</p>
     </section>
   )
 }
@@ -174,23 +178,26 @@ export function SceneResultCard(p: {
 }): React.JSX.Element {
   const detail = sceneDetail(p.result)
   const [keep, setKeep] = useState<Map<string, 'ai' | 'mine'>>(new Map())
-  const [materials, setMaterials] = useState<string[]>([])
+  const [labels, setLabels] = useState<{ materials: string[]; takes: SceneTake[]; clips: { name: string }[] }>({ materials: [], takes: [], clips: [] })
   useEffect(() => setKeep(new Map()), [p.run.runId])
   useEffect(() => {
     let live = true
-    void window.aixelScene.open(p.target).then((r) => { if (live && r.ok) setMaterials(r.value.model?.materials.map(({ name }) => name) ?? []) })
+    void window.aixelScene.open(p.target).then((r) => { if (live && r.ok) setLabels({ materials: r.value.model?.materials.map(({ name }) => name) ?? [],
+      takes: r.value.document.takes, clips: r.value.model?.clips ?? [] }) })
     return () => { live = false }
   }, [p.target.root, p.target.assetId, p.target.stageId])
   const values: SceneRunValue[] = detail?.values ?? []
+  const comparisonTake = labels.takes.find(({ id }) => id === detail?.takeId)
+  const changed = values.filter(({ path, conflict }) => !conflict || keep.get(pathKey(path)) !== 'mine').length
   const conflicts = values.filter(({ conflict }) => conflict)
   const missing = conflicts.filter(({ path }) => !keep.has(pathKey(path))).length
-  const acceptWhy = p.error ? '결과를 읽지 못해 받아들일 수 없습니다. 다시 읽거나 버려 주세요.'
-    : !p.result ? '결과를 읽는 중입니다…'
-    : !detail ? '장면 비교 결과가 없어 받아들일 수 없습니다. 버려 주세요.'
+  const acceptWhy = p.error ? '결과 읽기 실패'
+    : !p.result ? '결과 읽는 중'
+    : !detail ? '장면 비교 결과 없음'
     : detail.blockedWhy ? detail.blockedWhy
-    : !values.length ? 'AI가 바꾼 값이 없습니다. 버려 주세요.'
-    : missing > 0 ? `겹친 값 ${missing}개를 먼저 고르세요.`
-    : p.busy ? '처리하는 중입니다…' : null
+    : !values.length ? 'AI가 바꾼 값 없음'
+    : missing > 0 ? `겹친 값 ${missing}개 선택 필요`
+    : p.busy ? '처리 중' : null
   const accept = (): void => {
     if (acceptWhy) return
     p.onAccept({ picks: conflicts.map(({ path }) => ({ path, keep: keep.get(pathKey(path))! })) })
@@ -202,14 +209,14 @@ export function SceneResultCard(p: {
         <h3>실행 {p.run.number} 결과</h3>
         <span className="hint">AI가 바꾼 값 {values.length}개{conflicts.length ? ` · 겹친 값 ${conflicts.length}개` : ''}</span>
       </div>
-      <p className="strong">범위: {p.scope}</p>
+      <p className="strong">범위 · {p.scope}</p>
       {p.error ? (
         <div className="act-row">
-          <span className="hint hint-warn">결과를 읽지 못했습니다 · {p.error}</span>
+          <span className="hint hint-warn">결과 읽기 실패 · {p.error}</span>
           <button type="button" className="btn btn-sm" disabled={p.busy} onClick={p.onReload}>다시 읽기</button>
         </div>
       ) : null}
-      {detail ? <p className="hint">비교한 컷: {DIRECTION_WORDS[detail.cut.direction]} {detail.cut.direction} · 컷 {detail.cut.frame + 1} · 계획 {detail.takeId}</p> : null}
+      {detail ? <p className="hint">비교한 컷 · {DIRECTION_WORDS[detail.cut.direction]} · 컷 {detail.cut.frame + 1}{comparisonTake ? ` · ${takeWords(comparisonTake, labels.clips)}` : ''}</p> : null}
       {values.length ? (
         <table className="scene-ai-table">
           <thead><tr><th>값</th><th>처음</th><th>AI</th><th>지금 내 것</th><th>남길 것</th></tr></thead>
@@ -219,17 +226,17 @@ export function SceneResultCard(p: {
               const choice = keep.get(k) ?? null
               return (
                 <tr key={k}>
-                  <td>{scenePathWords(path, materials)}</td>
+                  <td>{scenePathWords(path, labels.materials, labels.takes)}</td>
                   <td className="mono">{sceneValueWords(before)}</td>
                   <td className="mono">{sceneValueWords(ai)}</td>
                   <td className="mono">{sceneValueWords(mine)}</td>
                   <td>
                     {conflict ? (
                       <span className="seg">
-                        <button type="button" aria-pressed={choice === 'mine'} disabled={p.busy} onClick={() => setKeep(new Map(keep).set(k, 'mine'))}>내 것</button>
-                        <button type="button" aria-pressed={choice === 'ai'} disabled={p.busy} onClick={() => setKeep(new Map(keep).set(k, 'ai'))}>AI 것</button>
+                        <button type="button" style={{ minHeight: 36 }} aria-pressed={choice === 'mine'} disabled={p.busy} onClick={() => setKeep(new Map(keep).set(k, 'mine'))}>내 것</button>
+                        <button type="button" style={{ minHeight: 36 }} aria-pressed={choice === 'ai'} disabled={p.busy} onClick={() => setKeep(new Map(keep).set(k, 'ai'))}>AI 것</button>
                       </span>
-                    ) : <span className="hint">AI 것 (내가 안 고침)</span>}
+                    ) : <span className="hint">AI 것 · 겹침 없음</span>}
                     {conflict ? <span className="hint"> {choice === 'mine' ? '내 것 남김' : choice === 'ai' ? 'AI 것 남김' : '고르기 전'}</span> : null}
                   </td>
                 </tr>
@@ -244,12 +251,12 @@ export function SceneResultCard(p: {
           <span className="hint">지금 내 작업본의 같은 컷</span>
         </div>
       ) : null}
-      {blocks.length ? <p className="hint hint-warn">합친 장면의 검사: {blocks.map(({ text }) => text).join(' · ')}</p> : null}
+      {blocks.length ? <p className="hint hint-warn">합친 장면 검사 · {blocks.map(({ text }) => text).join(' · ')}</p> : null}
       <div className="two-btn">
         <button type="button" className="btn" disabled={p.busy} onClick={p.onDiscard}>버리기</button>
-        <button type="button" className="btn-primary" disabled={acceptWhy !== null} onClick={accept}>받아들이기</button>
+        <button type="button" className="btn-primary" disabled={acceptWhy !== null} onClick={accept}>받기</button>
       </div>
-      <p className="hint why-slot">{acceptWhy ?? '받아들이면 고른 값이 작업본에 들어갑니다. 버려도 기록은 남습니다.'}</p>
+      <p className="hint why-slot">{[acceptWhy ?? `받기 · 작업본 값 ${changed}개 바꿈`, '버리기 · 실행 기록 보관'].join(' · ')}</p>
     </section>
   )
 }

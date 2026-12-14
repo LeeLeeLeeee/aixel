@@ -54,19 +54,19 @@ test('레이어 편집: 바탕 새 판 뒤 앞 판을 골라 확정, [되돌리�
       await expect(page.getByTestId('layer-row-spray')).toHaveCount(0)
 
       // ② [되돌리기]: 마지막 편집이 레이어 고치기일 때만 켜지고, 물보라가 돌아옵니다.
-      const undo = page.getByTestId('layer-editor').getByRole('button', { name: '되돌리기', exact: true })
+      const undo = page.getByTestId('layer-editor').getByRole('button', { name: /^되돌리기 · / })
       await expect(undo).toBeEnabled()
-      await expect(undo).toHaveAttribute('title', '「물보라 지우기」 전으로 돌아갑니다.')
+      await expect(undo).toHaveAccessibleName('되돌리기 · 물보라 지우기')
       await undo.click()
       await expect(page.getByTestId('layer-row-spray')).toBeVisible()
-      await expect(undo).toBeDisabled()
+      await expect(page.getByTestId('layer-editor').getByRole('button', { name: '되돌리기', exact: true })).toBeDisabled()
 
       // ① 앞 판 고르기 카드가 오른쪽에 보이고, 고르면 확정할 수 있습니다. 「다시 요청」 카드는 없습니다.
       const side = page.locator('.stage-side')
-      await expect(side.getByRole('heading', { name: '앞 단계가 바뀜 · 어떻게 할지 고르세요' })).toBeVisible()
+      await expect(side.getByRole('heading', { name: '앞 판 바뀜' })).toBeVisible()
       await expect(side.getByRole('heading', { name: '다시 요청' })).toHaveCount(0)
       await side.getByRole('button', { name: /그대로 쓰기/ }).click()
-      await expect(side.getByRole('heading', { name: '앞 단계가 바뀜 · 어떻게 할지 고르세요' })).toHaveCount(0)
+      await expect(side.getByRole('heading', { name: '앞 판 바뀜' })).toHaveCount(0)
       const confirm = side.getByRole('button', { name: /로 확정$/ })
       await expect(confirm).toBeEnabled()
       await confirm.click()

@@ -52,6 +52,8 @@ describe('M38 E2 이펙트 레이어 편집 모델', () => {
     // 시전 동안: 800ms 시전 → 960ms.
     const cast = setPlay(next, 'rune', { lasts: 'cast' }, '시전 동안').doc.layers.find((item) => item.id === 'rune')!
     expect(effectLayerState(cast, 800)).toBe('뒤 · 시전 동안 · 960ms')
+    expect(actualLine(cast, 800)).toBe('시전 끝 · 바퀴 마치고 사라짐 · 960ms')
+    expect(actualLine(doc.layers[2], 800)).toBe('그림 없음 · 안 보냄')
   })
 
   it('반복 막대: 시작 지연 뒤에 시작하고 수명이 끝나면 비어 있음', () => {

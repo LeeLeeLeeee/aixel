@@ -76,22 +76,23 @@ test('4-5: 오른쪽은 새 에셋 양식만, 내보내기·팔레트·경로·�
     // The new-asset form points at the 몸 틀 tab and opens it.
     await tab(page, /^에셋/).click()
     await openNewAsset(page)
-    await side.getByRole('button', { name: '몸 틀 탭 열기' }).click()
-    await expect(page.locator('.lib-main .mannequin-card')).toBeVisible()
+    await side.getByRole('button', { name: '그림으로 새 몸 틀' }).click()
+    await expect(page.locator('.lib-main').getByRole('form', { name: '몸 그림 요청' })).toBeVisible()
+    await expect(page.getByLabel('몸 틀 이름')).toBeFocused()
   })
 })
 
-test('4-2, 4-8: 선택지마다 한 줄 설명, 꺼진 것은 까닭, 값 이펙트 팔레트는 층 색', async () => {
+test('4-2, 4-8: 그림 방식과 이펙트 시작 방식 선택, 값 이펙트 팔레트는 레이어 색', async () => {
   await withApp('words', async () => {}, async (page) => {
     await openNewAsset(page)
     const side = page.locator('.new-screen')
-    await expect(side).toContainText('픽셀은 정한 칸 수와 팔레트 색으로 그리는 도트 그림입니다.')
+    await expect(button(page, '픽셀')).toHaveAttribute('aria-pressed', 'true')
     await expect(button(page, '2D 그림')).toHaveCount(0)
     await expect(side).toContainText('2D 그림 · 꺼짐: 2D 캐릭터 그림을 게임에 등록하는 방법이 아직 없습니다.')
     await button(page, '가져온 그림 세트').click()
-    await expect(side).toContainText('이미 있는 PNG 한 장이나 컷 폴더를 그대로 에셋으로 들여옵니다.')
+    await expect(button(page, '그림 세트 가져오기')).toBeDisabled()
     await button(page, '3D').click()
-    await expect(side).toContainText('3D는 GLB 모델을 방향마다 렌더해, 픽셀 에셋이 시작할 그림으로 씁니다.')
+    await expect(button(page, 'GLB 파일 고르기')).toBeVisible()
     await expect(side).not.toContainText('2D 에셋')
 
     await button(page, '소품').click()
@@ -99,20 +100,25 @@ test('4-2, 4-8: 선택지마다 한 줄 설명, 꺼진 것은 까닭, 값 이펙
     await expect(side).toContainText('3D · 꺼짐: 3D는 지금 캐릭터만 만들 수 있습니다.')
 
     await button(page, '이펙트').click()
-    for (const [mode, words] of [['값으로 만들기', '크기와 시간 값으로 만듭니다'], ['그림으로 만들기', '컷마다 그림으로 그립니다'],
-      ['레이어로 만들기', '층으로 겹치고'], ['스킬 그림 묶음', '한 스킬로 묶어 이어 봅니다']] as const) {
+    for (const mode of ['값으로 만들기', '그림으로 만들기', '레이어로 만들기', '스킬 그림 묶음']) {
       await button(page, mode).click()
-      await expect(side).toContainText(words)
+      await expect(button(page, mode)).toHaveAttribute('aria-pressed', 'true')
     }
     await button(page, '값으로 만들기').click()
-    await expect(side.getByRole('combobox', { name: /^팔레트/ }).locator('option').last()).toHaveText('고르지 않음 (층에 정한 색 그대로)')
+    await expect(side.getByRole('combobox', { name: /^팔레트/ }).locator('option').last()).toHaveText('고르지 않음 (레이어 색 그대로)')
     await expect(side).not.toContainText('시안에서 제안')
 
     await button(page, '타일셋').click()
-    await expect(side).toContainText('47장 · 여덟 이웃: 둘레 여덟 칸을 보고 이어 붙입니다.')
-    await side.getByLabel('타일 구성').selectOption('16')
-    await expect(side).toContainText('16장 · 꼭짓점: 칸의 네 꼭짓점이 땅인지 빈 곳인지만 보고 이어 붙입니다.')
-    await expect(side).toContainText('위 재질은 캐릭터가 서는 땅')
+    const layout = side.getByLabel('타일 구성')
+    await expect(layout).toHaveValue('47')
+    await layout.selectOption('16')
+    await expect(layout).toHaveValue('16')
+    for (const [label, material] of [['위 재질', '잔디'], ['아래 재질', '물']]) {
+      await expect(side.getByRole('combobox', { name: label, exact: true })).toHaveValue('')
+      const description = side.getByRole('textbox', { name: `${label} 설명` })
+      await description.fill(material)
+      await expect(description).toHaveValue(material)
+    }
   })
 })
 
@@ -159,14 +165,16 @@ test('4-7: 묶음에 저장 안 한 고친 것이 있으면 주황 단추는 「
     const send = head.getByRole('button', { name: '게임에 보내기', exact: true })
     await expect(send).toHaveClass(/btn-primary/)
     await expect(save).not.toHaveClass(/btn-primary/)
+    await expect(save).toBeDisabled()
     const before = [await save.boundingBox(), await send.boundingBox()]
     await page.getByRole('region', { name: '시전' }).getByRole('button', { name: '비우기', exact: true }).click()
-    await expect(page.getByTestId('set-head')).toContainText('저장 안 한 고친 것 있음')
+    await expect(save).toBeEnabled()
     await expect(save).toHaveClass(/btn-primary/)
     await expect(send).not.toHaveClass(/btn-primary/)
     await expect(head.locator('.btn-primary')).toHaveCount(1)
     expect([await save.boundingBox(), await send.boundingBox()]).toEqual(before)
     await save.click()
+    await expect(save).toBeDisabled()
     await expect(send).toHaveClass(/btn-primary/)
   })
 })
@@ -222,7 +230,7 @@ test('4-10, 4-11, 4-13: 레이어 화면 단추와 막대는 패널 안, 목록�
   })
 })
 
-test('4-6: 타일셋 카드에 타일 시트 전체가 한 판으로, 견본과 함께', async () => {
+test('4-6: 타일 시트 16장을 두 줄로 보고 그 자리에서 타일을 고른다', async () => {
   await withApp('tileset', async (lib) => {
     const { asset } = await createKindAsset({
       root: lib.root, name: '돌섬', request: '돌바닥이 물을 둘러싼 섬', gameId: null,
@@ -249,13 +257,17 @@ test('4-6: 타일셋 카드에 타일 시트 전체가 한 판으로, 견본과 
     await button(page, '돌섬').click()
     const card = page.locator('section.kind-card', { hasText: '타일셋 조립' })
     await expect(card).toContainText('타일 시트 · 16장')
-    await expect(card).toContainText('이어 붙인 섬 · 타일을 깔아 본 견본')
     await expect(card.locator('.tile-grid button')).toHaveCount(16)
     await expect(card.getByRole('button', { name: '타일 시트', exact: true })).toHaveCount(0)
     // All 16 on screen together, two rows of eight.
     const tops = new Set(await card.locator('.tile-grid button').evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().top))))
     expect(tops.size).toBe(2)
-    await card.getByRole('button', { name: '타일 5', exact: true }).click()
-    await expect(card).toContainText('타일 5 고름')
+    const cut = card.getByRole('button', { name: '타일 5', exact: true })
+    const rotate = card.getByRole('button', { name: '시계 방향 90°', exact: true })
+    await expect(rotate).toBeDisabled()
+    await expect(cut).toHaveAttribute('aria-pressed', 'false')
+    await cut.click()
+    await expect(cut).toHaveAttribute('aria-pressed', 'true')
+    await expect(rotate).toBeEnabled()
   })
 })

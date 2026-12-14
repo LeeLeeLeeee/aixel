@@ -141,10 +141,10 @@ describe('「지금 할 일」 shows one card, in the plan order', () => {
   })
   it('names the task and the viewed version in words', () => {
     const c = { task: 'pixel' as const, latest: 4, viewing: 2, confirmWhy: null, lockedWhy: null, saveError: '디스크가 가득 찼습니다.', runWhat: null }
-    expect(taskActionWords('old-version', c).title).toBe('픽셀 손질 2판을 보는 중입니다')
-    expect(taskActionWords('confirm', c).title).toBe('픽셀 손질을 확정할 차례입니다')
-    expect(taskActionWords('save-failed', c).text).toBe('디스크가 가득 찼습니다. 작업본은 그대로 있습니다. 다시 확정할 수 있습니다.')
-    expect(taskActionWords('done', { ...c, task: 'design', latest: 1 }).title).toBe('디자인 고르기 1판을 확정했습니다')
+    expect(taskActionWords('old-version', c).title).toBe('픽셀 손질 2판 보는 중')
+    expect(taskActionWords('confirm', c).title).toBe('픽셀 손질 확정')
+    expect(taskActionWords('save-failed', c).text).toBe('디스크가 가득 찼습니다. · 작업본 보관됨 · 다시 확정 가능')
+    expect(taskActionWords('done', { ...c, task: 'design', latest: 1 }).title).toBe('디자인 고르기 1판 확정')
   })
 })
 
@@ -251,10 +251,10 @@ describe('지금 할 일 while a run goes', () => {
     expect(taskRunPhase(design, run({ state: 'queued' }))).toBe('실행 대기 중')
   })
   it('puts the phase in the title and keeps the worker and run number below', () => {
-    expect(words('running', '디자인 시안을 그리는 중')).toMatchObject({ title: '디자인 시안을 그리는 중', text: 'Codex · 실행 25. 다른 일로 갔다 와도 실행은 이어집니다.' })
+    expect(words('running', '디자인 시안을 그리는 중')).toMatchObject({ title: '디자인 시안을 그리는 중', text: 'Codex · 실행 25' })
     expect(words('queued', '실행 대기 중')).toMatchObject({ title: '실행 대기 중', text: 'Codex · 실행 25' })
   })
   it('keeps the old words when no phase is given', () => {
-    expect(words('running', null)).toMatchObject({ title: 'Codex · 실행 25', text: '다른 일로 갔다 와도 실행은 이어집니다.' })
+    expect(words('running', null)).toMatchObject({ title: 'Codex · 실행 25', text: null })
   })
 })

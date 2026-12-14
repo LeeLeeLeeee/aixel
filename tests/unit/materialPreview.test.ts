@@ -22,7 +22,7 @@ it('W66g 리뷰 8: 재질의 네 선택지는 선택지마다 예시 그림이 �
   const size = group(html, '한 칸 크기')
   expect(size.cards.map((c) => c.name)).toEqual(['게임 기본 16px', '24px', '32px', '48px', '64px', '직접 px'])
   expect(size.cards.filter((c) => c.picked).map((c) => c.name)).toEqual(['게임 기본 16px'])
-  expect(size.now).toContain('지금: 한 칸 16×16px(게임 기본)')
+  expect(size.now).toContain('한 칸 16×16px')
   const view = group(html, '시점')
   expect(view.cards.map((c) => c.name)).toEqual(['옆모습 · 게임 시점', '탑다운', '쿼터뷰'])
   const repeat = group(html, '반복 방향')
@@ -36,10 +36,10 @@ it('W66g 리뷰 8: 재질의 네 선택지는 선택지마다 예시 그림이 �
 
   const picked = render({ size: '32', view: 'quarter', repeat: 'vertical', variants: 3 })
   expect(group(picked, '한 칸 크기').cards.find((c) => c.picked)?.name).toBe('32px')
-  expect(group(picked, '한 칸 크기').now).toContain('지금: 한 칸 32×32px.')
+  expect(group(picked, '한 칸 크기').now).toContain('한 칸 32×32px')
   expect(group(picked, '시점').cards.find((c) => c.picked)?.name).toBe('쿼터뷰')
-  expect(group(picked, '시점').now).toContain('게임 시점과 다릅니다.')
-  expect(group(picked, '반복 방향').now).toBe('지금: 세로. 한 장을 위, 아래로 이어도 이음새가 안 보이게 그립니다.')
+  expect(group(picked, '시점').now).toContain('게임 시점과 다름')
+  expect(group(picked, '반복 방향').cards.find((c) => c.picked)?.name).toBe('세로')
   expect(group(picked, '변형 수').cards.find((c) => c.picked)?.name).toBe('3가지')
   // A size off the cards is the 「직접」 card's.
   expect(group(render({ size: '20' }), '한 칸 크기').cards.find((c) => c.picked)?.name).toBe('직접 px')

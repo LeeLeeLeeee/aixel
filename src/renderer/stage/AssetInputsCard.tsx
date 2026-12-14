@@ -34,19 +34,19 @@ function InputRow({ root, input, change, why, onChoose }: {
   const restart = async (key: string): Promise<void> => {
     if (input.slot !== 'design') return onChoose(key, 'restart')
     if (selection) return onChoose(key, 'restart', selection.pick)
-    setStatus('새 판의 컷을 읽는 중입니다.')
+    setStatus('새 판 컷 읽는 중')
     const result = await window.aixelStageSetup.listAssetOutputs(root)
     if (!result.ok) return setStatus(result.error)
     const next = result.outputs.find((row) => row.assetId === input.source?.assetId)
     if (next?.version?.hash !== change?.latest.hash || next?.output?.shape !== 'picture-set') {
-      return setStatus('새 판이 다시 바뀌었습니다. 화면을 다시 열어 주세요.')
+      return setStatus('새 판이 다시 바뀜 · 화면 다시 열기')
     }
     try {
-      if (!input.pick) throw new Error('새 판에서 쓸 방향과 컷을 골라 주세요.')
+      if (!input.pick) throw new Error('방향·컷 선택 필요')
       pickPictureSet(next.output.set, input.pick)
     } catch (error) {
       setSelection({ set: next.output.set, pick: allPictures(next.output.set) })
-      setStatus(error instanceof Error ? error.message : '새 판에서 쓸 방향과 컷을 골라 주세요.')
+      setStatus(error instanceof Error ? error.message : '방향·컷 선택 필요')
       return
     }
     setStatus('')

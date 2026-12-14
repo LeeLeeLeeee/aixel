@@ -75,10 +75,9 @@ export function TaskStrip({ tasks, stages, runs, current, onTask, later }: {
   later: readonly LaterCard[]
 }): React.JSX.Element {
   const last = tasks.at(-1)
-  const count = tasks.length === 3 ? '세' : tasks.length === 2 ? '두' : `${tasks.length}`
   return (
     <nav className="task-strip" aria-label="하는 일">
-      <span className="hint task-strip-lead">기준 그림 · {count} 가지 일을 차례로 확정합니다</span>
+      <span className="hint task-strip-lead">기준 그림</span>
       {tasks.map((task, i) => {
         const basis = task.versions.at(-1)?.stale ? taskBasis(task, tasks) : null
         return (

@@ -64,7 +64,7 @@ export function createSceneViewer(canvas?: HTMLCanvasElement) {
 
   function update(next: SceneDocument) {
     if (!gltf || (doc && (doc.model.blob.hash !== next.model.blob.hash || doc.model.sceneIndex !== next.model.sceneIndex))) {
-      throw new Error('3D 모델을 다시 열어 주세요.')
+      throw new Error('3D 모델 다시 열기 필요')
     }
     doc = next
     root.rotation.set(MathUtils.degToRad(next.model.rotation.x), MathUtils.degToRad(next.model.rotation.y), MathUtils.degToRad(next.model.rotation.z), 'XYZ')
@@ -110,7 +110,7 @@ export function createSceneViewer(canvas?: HTMLCanvasElement) {
     unload()
     const manager = new LoadingManager()
     manager.setURLModifier((url) => {
-      if (!url.startsWith('blob:') && !url.startsWith('data:')) throw new Error('3D 모델의 외부 파일은 열 수 없습니다.')
+      if (!url.startsWith('blob:') && !url.startsWith('data:')) throw new Error('외부 파일이 필요한 GLB · 파일이 포함된 GLB 필요')
       return url
     })
     const loaded = await new GLTFLoader(manager).parseAsync(bytes, '')
@@ -118,7 +118,7 @@ export function createSceneViewer(canvas?: HTMLCanvasElement) {
     gltf = loaded
     if (!model) {
       unload()
-      throw new Error('GLB에서 고른 장면을 찾을 수 없습니다.')
+      throw new Error('GLB에 고른 장면 없음')
     }
     root.add(model)
     mixer = new AnimationMixer(model)
@@ -137,11 +137,11 @@ export function createSceneViewer(canvas?: HTMLCanvasElement) {
   }
 
   function pose(take: SceneTake, frame: number) {
-    if (!gltf || !mixer || !take.frames[frame]) throw new Error('고른 모델과 컷을 찾을 수 없습니다.')
+    if (!gltf || !mixer || !take.frames[frame]) throw new Error('고른 모델 또는 컷 없음')
     mixer.stopAllAction()
     if (take.clip) {
       const clip = gltf.animations[take.clip.clipIndex]
-      if (!clip || take.clip.modelHash !== doc.model.blob.hash) throw new Error('고른 모델의 동작 클립을 찾을 수 없습니다.')
+      if (!clip || take.clip.modelHash !== doc.model.blob.hash) throw new Error('고른 모델에 동작 클립 없음')
       const action = mixer.clipAction(clip).setLoop(LoopOnce, 1).reset()
       action.clampWhenFinished = true
       action.play()
@@ -178,11 +178,11 @@ export function createSceneViewer(canvas?: HTMLCanvasElement) {
 
   function capture(take: SceneTake, cut: SceneCutKey) {
     const direction = doc.camera.directions.find(({ id }) => id === cut.direction)
-    if (!direction) throw new Error('고른 렌더 방향을 찾을 수 없습니다.')
+    if (!direction) throw new Error('고른 렌더 방향 없음')
     pose(take, cut.frame)
     const { camera, projection } = renderCamera(doc.camera, direction, doc.renderSettings, doc.model.ground)
     if (!Number.isFinite(projection.anchor.x) || !Number.isFinite(projection.anchor.y)) {
-      throw new Error('렌더 카메라에서 바닥 기준점을 투영할 수 없습니다.')
+      throw new Error('렌더 카메라에서 바닥 기준점 표시 실패')
     }
     bounds(camera, projection)
     const { width, height } = doc.renderSettings.canvas

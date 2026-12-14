@@ -12,7 +12,6 @@ import { writeJsonAtomic } from '../fsx'
 import { inputKey } from '../kinds/tileRegistry'
 import { MANNEQUIN_STAGE } from '../../shared/mannequin'
 import { missingRequestedWeapon, type RigChainChoice, type RigChainRequest, type RigChainResult, type RigChainStage } from '../../shared/rigChain'
-import { wordJosa } from '../../shared/korean'
 import type { StageTarget, StageView } from '../../shared/stages'
 import type { RunStartRequest } from '../../shared/runs'
 import { JOINTS, PARTS, TOUCH, stageAsset, stageContext } from './character'
@@ -78,19 +77,19 @@ export async function handEdits(stage: StageStore<PixelDocument>): Promise<boole
 
 const QUESTIONS: Record<Exclude<RigChainStage, typeof MANNEQUIN_STAGE>, { text: string; keep: string; fresh: string | null }> = {
   '05-joints': {
-    text: '관절 단계에서 관절 점이나 무기를 손으로 고쳤습니다. 고친 관절을 새 그림에 그대로 두고 이어 갈지, 모형에서 새로 잡을지 골라 주세요.',
-    keep: '고친 관절 그대로 두고 이어 가기', fresh: '모형에서 새로 잡기'
+    text: '모형에서 새로 잡으면 손으로 고친 관절 점과 무기 관절을 잃음',
+    keep: '고친 관절 유지', fresh: '모형에서 새로 잡기'
   },
   '06-parts': {
-    text: '부위 단계에서 칸을 손으로 옮겼습니다. 옮긴 칸을 그대로 두고 새 그림으로 다시 자를지, 처음부터 새로 자를지 골라 주세요.',
-    keep: '옮긴 칸 그대로 두고 이어 가기', fresh: '처음부터 새로 자르기'
+    text: '처음부터 자르면 손으로 옮긴 픽셀을 잃음',
+    keep: '옮긴 픽셀 유지', fresh: '처음부터 새로 자르기'
   }
 }
 
 /** 관절 of a character without a 모형 (리뷰 4): the script cannot make them again (it would start from one torso bone). */
 const NO_MODEL_QUESTION = {
-  text: '이 캐릭터는 모형이 없어서 관절을 새로 잡으면 몸통 뼈 하나에서 다시 시작합니다. 지금 관절을 새 그림에 그대로 두고 이어 갈지 골라 주세요. 관절을 직접 맞추려면 관절 단계를 여세요.',
-  keep: '지금 관절 그대로 두고 이어 가기', fresh: null
+  text: '모형 없음 · 관절을 새로 잡으면 몸통 관절 하나에서 시작',
+  keep: '현재 관절 유지', fresh: null
 }
 
 /** What stops the chain on a stage that cannot be confirmed as it is: its own reason, in the stage's words. */
@@ -113,7 +112,7 @@ async function chainModel(target: StageTarget): Promise<RigChainResult | null> {
   if (!onNewest) await chooseUpstream(target, TOUCH, 'restart')
   const view = await openStage(target)
   const why = stopWhy(view)
-  if (why || !view.draft) return { kind: 'stopped', stageId: MANNEQUIN_STAGE, message: `모형 단계에서 멈췄습니다. ${why ?? '확정할 작업본이 없습니다.'}` }
+  if (why || !view.draft) return { kind: 'stopped', stageId: MANNEQUIN_STAGE, message: `모형에서 멈춤 · ${why ?? '확정할 작업본 없음'}` }
   await confirmStage(target, view.draft.documentHash)
   return null
 }
@@ -152,11 +151,11 @@ async function chainRig(target: StageTarget, choice: RigChainChoice | undefined,
   if (weapon && !withoutWeapon && view.draft) {
     return {
       kind: 'ask', stageId: id, keep: '무기 없이 이어 가기', fresh: null, weapon: { name: weapon, draftHash: view.draft.documentHash },
-      text: `요청 글에는 ${weapon}${wordJosa(weapon, '이', '가')} 있지만 새 그림의 손에서 찾지 못했습니다. 「무기 더하기」로 손 끝에 무기 뼈를 만들고 관절 단계에서 두 점을 맞추거나, 무기 없이 관절을 확정하고 이어 갈 수 있습니다.`
+      text: '무기 관절 없음 · 무기 없이 이어 가면 동작에 무기 끝이 없음'
     }
   }
   const why = stopWhy(view)
-  if (why || !view.draft) return { kind: 'stopped', stageId: id, message: `관절 단계에서 멈췄습니다. 작업본은 새로 만들었습니다. ${why ?? '확정할 작업본이 없습니다.'}` }
+  if (why || !view.draft) return { kind: 'stopped', stageId: id, message: `관절 작업본 만듦 · ${why ?? '확정할 작업본 없음'}` }
   await confirmStage(target, view.draft.documentHash)
   return null
 }
@@ -183,16 +182,16 @@ export async function rigChainBehind(root: string, assetId: string): Promise<Rig
 export async function runRigChain(request: RigChainRequest, options: PrepareStageOptions = {}): Promise<RigChainResult> {
   const { root, assetId } = request
   const behindIds = await rigChainBehind(root, assetId)
-  if (!behindIds.length) return { kind: 'done', stageId: PARTS, message: '뒤 단계가 이미 새 손질 판으로 만들어져 있습니다.' }
+  if (!behindIds.length) return { kind: 'done', stageId: PARTS, message: '뒤 단계에 새 손질 판 적용됨' }
   const made: string[] = []
   for (const stageId of behindIds) {
     const target = { root, assetId, stageId }
     const stopped = stageId === MANNEQUIN_STAGE ? await chainModel(target) : await chainRig(target, request.choices?.[stageId], !!request.withoutWeapon, options)
-    if (stopped) return made.length && stopped.kind === 'stopped' ? { ...stopped, message: `${made.join(', ')}. ${stopped.message}` } : stopped
+    if (stopped) return made.length && stopped.kind === 'stopped' ? { ...stopped, message: `${made.join(' · ')} · ${stopped.message}` } : stopped
     if (stageId !== PARTS) {
       const version = (await new StageStore<PixelDocument>(await stageAsset(target), stageId).latestVersion())!.version
-      made.push(`${stageId === MANNEQUIN_STAGE ? '모형' : '관절'} ${version}판을 확정했습니다`)
+      made.push(`${stageId === MANNEQUIN_STAGE ? '모형' : '관절'} ${version}판 확정`)
     }
   }
-  return { kind: 'done', stageId: PARTS, message: `${[...made, '부위 작업본을 새로 만들었습니다'].join(', ')}. 부위를 보고 확정해 주세요.` }
+  return { kind: 'done', stageId: PARTS, message: `${[...made, '부위 작업본 만듦', '부위 확인 후 확정'].join(' · ')}` }
 }

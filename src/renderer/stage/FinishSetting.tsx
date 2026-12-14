@@ -51,9 +51,8 @@ export function FinishSetting({ root, assetId, view, onSaved, setMessage, inline
   const title = `보낼 때 덧그리기 · ${finishWords(now)}`
   const controls = (
     <>
-      <p className="hint">게임에 보내는 그림에 마지막으로 그립니다. 확정한 그림은 그대로 두고, 검사와 다시 짓기도 외곽선을 입히기 전 그림으로 합니다.</p>
       <label>
-        <input type="checkbox" checked={!!now.outline} disabled={busy} onChange={(e) => step('outline', e.currentTarget.checked)} /> 외곽선
+        <input type="checkbox" checked={!!now.outline} disabled={busy} onChange={(e) => step('outline', e.currentTarget.checked)} /> 보낼 때 외곽선
       </label>
       {now.outline ? (
         <span className="asset-finish-opt">
@@ -65,7 +64,7 @@ export function FinishSetting({ root, assetId, view, onSaved, setMessage, inline
           <span className="hint">색: {now.outline.color === 'auto' ? '자동 · 안쪽 색보다 어둡게' : now.outline.color}</span>
         </span>
       ) : null}
-      <p className="hint">켜면 그린 그림의 외곽선 검사는 「외곽선 선택」처럼 하지 않습니다.</p>
+      {now.outline ? <p className="hint">외곽선 정리 검사에서 제외</p> : null}
       <label>
         <input type="checkbox" checked={!!now.shade} disabled={busy} onChange={(e) => step('shade', e.currentTarget.checked)} /> 그늘색
       </label>

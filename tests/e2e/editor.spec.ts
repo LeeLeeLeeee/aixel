@@ -65,7 +65,7 @@ test('editor draws, undoes, refuses a clashing edit and shows outside edits', as
     await expect(effect.locator('summary')).toHaveText('더 보기')
     await expect(effect.getByText('보낼 때 덧그리기 · 꺼짐')).toBeHidden()
     await effect.locator('summary').click()
-    const effectOutline = effect.getByRole('checkbox', { name: '외곽선', exact: true })
+    const effectOutline = effect.getByRole('checkbox', { name: '보낼 때 외곽선', exact: true })
     await effectOutline.check()
     await expect(effect.getByText('보낼 때 덧그리기 · 외곽선')).toBeVisible()
     await expect(page.getByText('외곽선은 보낼 때 그림', { exact: true })).toBeVisible()

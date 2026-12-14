@@ -580,8 +580,11 @@ function bodyCheckWords(ctx: StageContext, artifacts: StageArtifacts): StageArti
 }
 
 export function bodyCheckRows(stageId: string, checks: StageCheck[], body: StageBody | null): StageCheck[] {
-  if (!isRigStage(stageId) || !body || body.limbs) return checks
-  return checks.map((check) => ({ ...check, label: limbWords(check.label, body), text: limbWords(check.text, body) }))
+  if (!isRigStage(stageId)) return checks
+  return checks.map((check) => {
+    const text = check.id === 'misassigned' ? check.text.replace(/(\d+)칸(?=,|$)/g, '$1픽셀') : check.text
+    return { ...check, label: limbWords(check.label, body), text: limbWords(text, body) }
+  })
 }
 
 /**

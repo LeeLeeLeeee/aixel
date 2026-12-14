@@ -5,6 +5,7 @@ import type { RunResult, RunView } from '../../src/shared/runs'
 import { SCENE_METHOD } from '../../src/shared/scene'
 import type { StageDef, StageGraph, StageView } from '../../src/shared/stages'
 import { AiNote } from '../../src/renderer/stage/AiNote'
+import { ResultCard } from '../../src/renderer/stage/Cards'
 import { confirmText, messageLine, nextStep, stageSituation, stageTraits, titleLine, type NextStepInput } from '../../src/renderer/stage/stageModel'
 
 // M22 R1: the stage screen's judgement, moved out of StageBody unchanged. Each expected value is what the screen
@@ -50,6 +51,23 @@ const result = (extra: Partial<RunResult> = {}): RunResult => ({ finish: undefin
 const situation = (stage: StageView, runs: RunView[] = [], g: StageGraph = graph(), stages: StageView[] = [stage]) =>
   stageSituation(stage, g, stages, runs, labels)
 
+it('shows how to retry a joint conflict when there are no pixels to take', () => {
+  const noop = (): void => {}
+  const html = renderToStaticMarkup(createElement(ResultCard, {
+    run: run({ state: 'done', decision: 'waiting' }), scope: '관절', error: null, onReload: noop,
+    result: {
+      runId: 'r1', canTakeUnderlay: false, aiHash: 'ai', draftHash: 'draft', aiCells: [], mineCount: 0, overlaps: [],
+      outsidePainted: [], candidateIds: [], edits: [], beforePreview: null, afterPreview: null,
+      rig: { summary: '관절 변경', blocked: '손으로 관절을 고쳤습니다.' }
+    },
+    keep: new Map(), onKeep: noop, onKeepAll: noop, picksMissing: 0, busy: false,
+    onAccept: noop, onUnderlay: noop, onDiscard: noop, painted: false
+  }))
+  expect(html).toContain('받을 픽셀 없음 · 버리기 → 다시 실행')
+  expect(html).toMatch(/<button [^>]*disabled="">픽셀만 받기<\/button>/)
+  expect(html).toMatch(/<button type="button" class="btn">버리기<\/button>/)
+})
+
 describe('stageTraits', () => {
   it('reads the stage kinds once from the graph and the stage id', () => {
     expect(stageTraits(graph(), PIXEL)).toMatchObject({ pixel02: true, pixelGridStage: true, character: true, exportStage: false })
@@ -69,8 +87,8 @@ describe('stage situation and next step', () => {
   it('a draft not yet confirmed: the to-do is 확정, orange, with 직접 고치기', () => {
     const s = situation(view(TOUCH, { state: 'review', draft: draft('d1') }))
     expect(s.confirmable).toBe(true)
-    expect(titleLine(s)).toBe('작업본 · 빈 그림에서 시작 · 확정하면 1판이 됩니다')
-    expect(confirmText(s, '')).toBe('확정하면 손질 1판이 됩니다. AI와 스크립트는 판을 스스로 확정하지 않습니다.')
+    expect(titleLine(s)).toBe('작업본 · 빈 그림에서 시작 · 다음 1판')
+    expect(confirmText(s, '')).toBe('손질 1판')
     expect(nextStep(s, none)).toEqual({ kind: 'confirm', justTaken: null, primary: true, edit: true })
     expect(nextStep(s, { ...none, canEdit: false })).toMatchObject({ kind: 'confirm', edit: false })
   })
@@ -86,8 +104,8 @@ describe('stage situation and next step', () => {
     const stage = view(TOUCH, { state: 'working', versions: [version(1)], draft: draft('d2', { startedFrom: { assetId: 'a1', stageId: '04-touch', version: 1, hash: 'h1' } }), activeRunId: 'r1' })
     const s = situation(stage, [run()])
     expect([s.going, s.sideRun, s.confirmable]).toEqual([true, false, false])
-    expect(titleLine(s)).toBe('작업본 · 1판에서 이어 고치는 중 · 확정하면 2판이 됩니다')
-    expect(messageLine(s, null, [run()])).toBe('실행 7 · Codex가 작업본의 사본(AI 작업본)에서 고치는 중입니다. AI는 이 작업본을 건드리지 않습니다. 기다리는 동안 직접 고쳐도 됩니다.')
+    expect(titleLine(s)).toBe('작업본 · 1판에서 이어 고침 · 다음 2판')
+    expect(messageLine(s, null, [run()])).toBe('실행 7 · Codex · AI 작업본 편집 중 · 내 작업본 편집 가능')
     expect(nextStep(s, none)).toMatchObject({ kind: 'running', primary: false, edit: false })
   })
 
@@ -142,7 +160,7 @@ describe('stage situation and next step', () => {
     expect(nextStep(situation(view(DESIGN)), none)).toMatchObject({ kind: 'first-run', primary: true })
     const candidates = { candidates: [{ id: 'c1', number: 1 }], pickedId: null } as unknown as StageView['design']
     const design = view(DESIGN, { state: 'review', design: candidates })
-    expect(titleLine(situation(design))).toBe('시안 1장 · 하나를 골라 확정하면 디자인 1판이 됩니다')
+    expect(titleLine(situation(design))).toBe('시안 1장 · 다음 1판')
     expect(nextStep(situation(design), none)).toMatchObject({ kind: 'pick-candidate', primary: false })
     const joints = view(JOINTS, { state: 'review', draft: draft('d1') })
     expect(nextStep(situation(joints, [], graph({ aiJoints: true })), none)).toMatchObject({ kind: 'place-joints', primary: true, edit: true })

@@ -5,7 +5,7 @@ import { numberTried, numberTriedIssues, tryCut } from '../../src/core/stages/mo
 import { basisOf, defaultValues, templateById, templateMotion } from '../../src/shared/motionTemplates'
 import { libraryBaseline } from '../fixtures/libraryBaseline'
 import { quarterBiped } from '../fixtures/quarterBiped'
-import { startedLine, tryingLine } from '../../src/renderer/stage/pickCards'
+import { pickStepWords, startedLine, tryingLine } from '../../src/renderer/stage/pickCards'
 import type { PickInfo } from '../../src/shared/motions'
 
 type Job = PickInfo['jobs'][number]
@@ -69,26 +69,26 @@ describe('W70d 26: 「이 캐릭터에 짓기」 뒤 알림 글', () => {
       .toEqual({ text: '「걷기」를 짓기 시작했습니다.', warn: false })
   })
 
-  it('모든 방향을 다 지으면 「다 지었습니다」로 바꾸고 경고 색을 쓰지 않는다', () => {
-    expect(startedLine(started, [job({})], () => false)).toEqual({ text: '「걷기」를 다 지었습니다. 아래 「걷기」에서 방향마다 열어 볼 수 있습니다.', warn: false })
+  it('모든 방향을 만들면 완료를 알리고 경고 색을 쓰지 않는다', () => {
+    expect(startedLine(started, [job({})], () => false)).toEqual({ text: '「걷기」 · 만들기 완료', warn: false })
   })
 
-  it('「이어서 짓기」로 다시 돌릴 수 있게 멈추면 그 단추를 누르라고 한다', () => {
+  it('이어서 만들 수 있는 멈춤은 멈춘 방향을 보여 준다', () => {
     const stopped = job({ stop: { stageId: 's', text: '로그인이 필요합니다', at: '2026-12-13T10:00:05Z' }, steps: [{ stageId: 's', dir: null, label: '기준 방향', state: 'stopped', text: '', retry: true }] })
-    expect(startedLine(started, [stopped], () => true)).toEqual({ text: '「걷기」 짓기가 멈췄습니다. 아래 「걷기」에서 까닭을 보고 「이어서 짓기」를 눌러 주세요.', warn: true })
+    expect(startedLine(started, [stopped], () => true)).toEqual({ text: '「걷기」 · 만들기 멈춤 · 기준 방향', warn: true })
   })
 
-  it('자세 검토가 거절해 멈추면 「이어서 짓기」가 아니라 그 방향을 열어 고를 일을 말한다(리뷰 3)', () => {
+  it('자세 검토가 거절하면 방향과 까닭을 보여 준다', () => {
     const refused = job({ steps: [{ stageId: 's', dir: null, label: '기준 방향', state: 'stopped', text: '거절', refused: true }] })
     expect(startedLine(started, [refused], () => false)).toEqual({
-      text: '「걷기」 짓기가 기준 방향에서 멈췄습니다. 자세 검토가 거절했습니다. 아래 「기준 방향 · 멈춤」을 눌러 까닭을 보고 「그래도 짓기」나 계획을 고쳐 다시 검토받기를 골라 주세요.', warn: true
+      text: '「걷기」 · 만들기 멈춤 · 기준 방향 · 자세 검토 거절 · 아래 방향 열기 → 그래도 만들기', warn: true
     })
   })
 
-  it('다시 돌릴 수 없는 다른 멈춤은 그 방향을 열어 고치라고 한다', () => {
+  it('이어서 만들 수 없는 멈춤도 해당 방향을 보여 준다', () => {
     const blocked = job({ steps: [{ stageId: 's', dir: null, label: '기준 방향', state: 'stopped', text: '계획 검사에서 막힘' }] })
     expect(startedLine(started, [blocked], () => false)).toEqual({
-      text: '「걷기」 짓기가 기준 방향에서 멈췄습니다. 아래 「기준 방향 · 멈춤」을 눌러 까닭을 보고 그 방향을 고쳐 주세요.', warn: true
+      text: '「걷기」 · 만들기 멈춤 · 기준 방향', warn: true
     })
   })
 
@@ -98,7 +98,7 @@ describe('W70d 26: 「이 캐릭터에 짓기」 뒤 알림 글', () => {
   })
 
   it('남은 방향이 있으면 다 지었다고 하지 않는다', () => {
-    expect(startedLine(started, [job({ later: ['ne'] })], () => false)?.text).toBe('「걷기」의 그린 방향을 지었습니다. 남은 방향은 아래 「걷기」에서 이어 짓습니다.')
+    expect(startedLine(started, [job({ later: ['ne'] })], () => false)?.text).toBe('「걷기」 · 그린 방향 완료 · 남은 방향 있음')
   })
 
   it('시작한 짓기가 없으면 아무것도 보이지 않는다', () => {
@@ -106,12 +106,20 @@ describe('W70d 26: 「이 캐릭터에 짓기」 뒤 알림 글', () => {
   })
 })
 
+it('방향별 상태에서 저장된 상태 글을 만들기 표현으로 표시한다', () => {
+  const step = job({}).steps![0]
+  expect(pickStepWords(step)).toBe('만들기 완료')
+  expect(pickStepWords({ ...step, state: 'waiting', text: '짓기 전' })).toBe('만들기 전')
+  expect(pickStepWords({ ...step, state: 'running', text: '자세 그림 짓는 중' })).toBe('자세 그림 만드는 중')
+  expect(pickStepWords({ ...step, state: 'stopped', text: '자세 그림만 지음', drawn: { done: 0, total: 6 } })).toBe('자세 그림만 만듦')
+})
+
 describe('W70d 34: 컷 하나 짓는 동안 지난 시간', () => {
   it('처음에는 지난 초와 대강 걸리는 시간을 말한다', () => {
-    expect(tryingLine(12_400, null)).toBe('컷 하나를 짓는 중입니다… 12초 지남 · 컷 하나에 30초쯤 걸릴 수 있습니다.')
+    expect(tryingLine(12_400, null)).toBe('컷 만드는 중 · 12초 · 30초쯤 걸릴 수 있음')
   })
 
   it('한 번 지어 본 뒤에는 지난번 걸린 시간을 말한다', () => {
-    expect(tryingLine(5_000, 33_200)).toBe('컷 하나를 짓는 중입니다… 5초 지남 · 지난번에는 33초 걸렸습니다.')
+    expect(tryingLine(5_000, 33_200)).toBe('컷 만드는 중 · 5초 · 지난번 33초')
   })
 })

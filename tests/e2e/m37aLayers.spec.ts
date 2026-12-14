@@ -7,10 +7,12 @@ import { registerBuiltinMethods } from '../../src/core/methods'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { blankImage, encodePng, setPixel } from '../../src/core/png'
 import { StageStore } from '../../src/core/stage'
-import { confirmStage, openStage, setLayered } from '../../src/core/stages'
+import { confirmStage, openStage, setFinish, setLayered } from '../../src/core/stages'
 import { createKindAsset } from '../../src/core/stages/kinds'
 import { pixelDocument } from '../../src/core/stages/pictures'
-import type { LayerCut, LayeredDoc } from '../../src/shared/layered/types'
+import { STAGE_IPC } from '../../src/shared/stages'
+import type { LayerCut, LayeredDoc, LoopLayer } from '../../src/shared/layered/types'
+import { toStageScreen } from './stageScreen'
 
 const shot = async (page: import('@playwright/test').Page, name: string): Promise<void> => {
   if (process.env.AIXEL_E2E_SHOTS) await page.screenshot({ path: join(process.env.AIXEL_E2E_SHOTS, `${name}.png`) })
@@ -48,18 +50,25 @@ test('레이어 편집: 끄고 켜기, 혼자 보기, 재생해도 자리가 그
     const doc = view.kindPanel?.layered?.doc
     if (!doc || !view.draft) throw new Error('레이어 문서가 없습니다')
     const cuts: LayerCut[] = []
-    for (let i = 0; i < 4; i++) {
+    const pngs: string[] = []
+    for (const [i, durationMs] of [100, 120, 140, 160].entries()) {
       const cut = blankImage(56, 31)
       for (let x = 4 + i * 3; x < 52; x += 6) setPixel(cut, x, 10 + (i % 2) * 4, FOAM)
-      cuts.push({ image: { ...(await asset.blobs.put(encodePng(cut), 'png')), ext: 'png' as const }, durationMs: 100 })
+      const png = encodePng(cut)
+      pngs.push(`data:image/png;base64,${png.toString('base64')}`)
+      cuts.push({ image: { ...(await asset.blobs.put(png, 'png')), ext: 'png' as const }, durationMs })
     }
     const pattern = blankImage(16, 32)
     for (let y = 0; y < 32; y++) for (let x = 0; x < 16; x++) setPixel(pattern, x, y, (x + y) % 5 ? WATER : FOAM)
     const patternBlob = { ...(await asset.blobs.put(encodePng(pattern), 'png')), ext: 'png' as const }
     const filled: LayeredDoc = {
       ...doc,
-      layers: doc.layers.map((layer) => layer.id === 'spray' && layer.body.kind === 'frames' ? { ...layer, body: { ...layer.body, cuts } }
-        : layer.id === 'stream' && layer.body.kind === 'scroll' ? { ...layer, body: { ...layer.body, pattern: patternBlob } } : layer)
+      layers: [
+        ...doc.layers.map<LoopLayer>((layer) => layer.id === 'spray' && layer.body.kind === 'frames' ? { ...layer, hidden: true, body: { ...layer.body, cuts } }
+          : layer.id === 'stream' && layer.body.kind === 'scroll' ? { ...layer, body: { ...layer.body, pattern: patternBlob } } : layer),
+        { id: 'empty-frames', name: '새 프레임', x: 0, y: 0, phaseMs: 0, speed: 1, blend: 'normal', prompt: '',
+          body: { kind: 'frames', width: 16, height: 16, cuts: [] } }
+      ]
     }
     view = await setLayered(target, view.draft.documentHash, filled, '그림 채우기')
     view = await confirmStage(target, view.draft!.documentHash)
@@ -67,25 +76,66 @@ test('레이어 편집: 끄고 켜기, 혼자 보기, 재생해도 자리가 그
     const again = view.kindPanel!.layered!.doc
     view = await setLayered(target, view.draft!.documentHash, { ...again, layers: again.layers.filter((layer) => layer.id !== 'sparkle') }, '반짝이는 줄 지우기')
 
+    const finishTarget = { ...target, stageId: '05-prop' }
+    const finish = await openStage(finishTarget)
+    await setFinish(finishTarget, {
+      kind: 'prop', anchor: { x: 40, y: 96 }, collision: { x: 14, y: 84, width: 52, height: 12 }, light: null
+    }, finish.draft!.documentHash)
+    await new StageStore<PixelDocument>(asset, finishTarget.stageId).commitVersion('human')
+
     const app = await electron.launch({ args: ['.', `--user-data-dir=${join(temp, 'user-data')}`], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
     try {
       const page = await app.firstWindow()
       await page.setViewportSize({ width: 1440, height: 900 })
+      await expect(page.getByRole('cell', { name: '마무리', exact: true })).toBeVisible()
       await page.getByRole('button', { name: '바위 폭포', exact: true }).click()
-      await page.locator('.strip-box[title="레이어 편집"]').click()
+      await toStageScreen(page, '레이어 편집')
       const editor = page.getByTestId('layer-editor')
       await expect(editor).toBeVisible()
       await expect(page.getByTestId('layer-row-spray')).toContainText('4컷')
+      await expect(page.getByTestId('layer-row-spray')).toContainText('컷 그림')
+      await expect(page.getByTestId('layer-row-empty-frames')).toContainText('새 컷 그림')
       // 반복 막대까지 1440×900 첫 화면 안.
       await shot(page, 'm37a-layers-first')
       const bar = await box(page.getByRole('region', { name: '반복 막대' }))
       expect(bar.y + bar.height).toBeLessThanOrEqual(900)
+      const repeat = page.getByRole('region', { name: '반복 막대' })
+      await expect(repeat.getByText('이어진 띠 · 값과 흐르는 그림')).toBeVisible()
+      const repeatSpray = repeat.getByRole('button', { name: '물보라', exact: true })
+      expect((await box(repeatSpray)).height).toBeGreaterThanOrEqual(36)
+
+      const grid = repeat.locator('.repeat-grid')
+      const repeatRows = repeat.locator('.repeat-name')
+      const third = await box(repeatRows.nth(2))
+      const gridBox = await box(grid)
+      expect(third.y + third.height).toBeLessThanOrEqual(gridBox.y + gridBox.height)
+      const markerRow = page.getByTestId('layer-row-mist')
+      await markerRow.locator('.layer-pick').click()
+      const longName = '아주 긴 폭포 안개 레이어 이름 '.repeat(2).trim()
+      await page.getByRole('button', { name: '이름 바꾸기', exact: true }).click()
+      await page.getByRole('textbox', { name: '새 이름' }).fill(longName)
+      await page.getByRole('textbox', { name: '새 이름' }).press('Enter')
+      const marker = markerRow.getByText('고름', { exact: true })
+      await expect(marker).toBeVisible()
+      const markerBox = await box(marker)
+      const pickBox = await box(markerRow.locator('.layer-pick'))
+      expect(markerBox.x + markerBox.width).toBeLessThanOrEqual(pickBox.x + pickBox.width)
+      await editor.getByRole('button', { name: /^되돌리기 · / }).click()
+      await expect(markerRow).toContainText('물안개')
+
+      const ruler = repeat.locator('.repeat-ticks')
+      const rulerY = (await box(ruler)).y
+      expect(await grid.evaluate((el) => { el.scrollTop = el.scrollHeight; return el.scrollTop })).toBeGreaterThan(0)
+      expect((await box(ruler)).y).toBe(rulerY)
+      await grid.evaluate((el) => { el.scrollTop = 0 })
 
       const stage = page.getByTestId('layer-stage')
       const before = await box(stage)
       // 끄고 켜기: 글자가 바뀌고 저장됩니다(작업본에 들어감).
+      await page.getByRole('button', { name: '물보라 보이기' }).click()
       await page.getByRole('button', { name: '물보라 숨기기' }).click()
       await expect(page.getByRole('button', { name: '물보라 보이기' })).toHaveText('숨김')
+      await expect(page.getByRole('region', { name: '레이어', exact: true })).toContainText('숨김 · 미리 보기만')
       await page.getByRole('button', { name: '물보라 보이기' }).click()
       await expect(page.getByRole('button', { name: '물보라 숨기기' })).toHaveText('보임')
       // 혼자 보기와 재생, 컷 넘기기를 해도 무대 자리와 크기가 그대로.
@@ -95,14 +145,27 @@ test('레이어 편집: 끄고 켜기, 혼자 보기, 재생해도 자리가 그
       await page.getByRole('button', { name: '재생' }).click()
       await page.getByTestId('layer-row-stream').locator('.layer-pick').click()
       await page.getByRole('tab', { name: '움직임' }).click()
-      await expect(page.getByTestId('scroll-edge')).toContainText('위아래 가장자리 다른 칸')
+      await expect(page.getByTestId('scroll-edge')).toContainText('위아래 가장자리 다른 픽셀')
       expect(await box(stage)).toEqual(before)
       await page.getByRole('button', { name: '물보라 혼자 보기' }).click()
 
-      // [그림 요청]: 프레임 레이어는 그림 요청 창이 열리고, 값 레이어는 단추가 없습니다.
+      await page.getByRole('button', { name: '그림 요청', exact: true }).click()
+      const scrollRequest = page.getByRole('dialog', { name: '물줄기 그림 요청' })
+      const patternTab = scrollRequest.getByRole('button', { name: '무늬', exact: true })
+      const mask = scrollRequest.getByRole('button', { name: '마스크', exact: true })
+      await expect(patternTab.locator('span')).toBeVisible()
+      await expect(mask.locator('span')).toBeHidden()
+      await mask.click()
+      await expect(patternTab.locator('span')).toBeHidden()
+      await expect(mask.locator('span')).toBeVisible()
+      await scrollRequest.getByRole('button', { name: '닫기' }).click()
+
+      // [그림 요청]: 컷 그림 레이어는 그림 요청 창이 열리고, 값 레이어는 단추가 없습니다.
       await page.getByTestId('layer-row-spray').locator('.layer-pick').click()
       await page.getByRole('button', { name: '그림 요청', exact: true }).click()
-      await expect(page.getByRole('dialog', { name: '물보라 그림 요청' })).toBeVisible()
+      const request = page.getByRole('dialog', { name: '물보라 그림 요청' })
+      await expect(request).toBeVisible()
+      expect((await box(request.getByRole('button', { name: '후보 3장 요청', exact: true }))).height).toBeGreaterThanOrEqual(36)
       await page.getByRole('dialog', { name: '물보라 그림 요청' }).getByRole('button', { name: '닫기' }).click()
       await expect(page.getByRole('dialog')).toHaveCount(0)
       await page.getByTestId('layer-row-mist').locator('.layer-pick').click()
@@ -113,17 +176,20 @@ test('레이어 편집: 끄고 켜기, 혼자 보기, 재생해도 자리가 그
       await page.getByRole('button', { name: '템플릿으로 저장' }).click()
       await page.getByRole('textbox', { name: '템플릿 이름' }).fill('내 폭포')
       await page.getByRole('button', { name: '저장', exact: true }).click()
-      await expect(page.getByRole('status').filter({ hasText: '「내 폭포」 템플릿으로 저장했습니다' })).toBeVisible()
+      await expect.poll(() => page.evaluate(async (root) => {
+        const result = await window.aixelPropTemplates.list(root)
+        return result.ok ? result.value.map(({ name }) => name) : []
+      }, lib.root)).toContain('내 폭포')
       expect(await box(stage)).toEqual(before)
 
       // 이음새: 값 레이어는 계산으로 통과, 프레임은 사람이 봄.
       await page.getByRole('button', { name: '이음새·판 비교' }).click()
       const seam = page.getByRole('region', { name: '끝 → 처음 이음새' })
       await seam.getByRole('button', { name: '물안개' }).click()
-      await expect(page.getByTestId('seam-check')).toContainText('통과')
-      await expect(page.getByTestId('seam-check')).toContainText('800ms와 0ms 그림을 계산해 견줌 · 다른 칸 0')
+      await expect(page.getByTestId('seam-check')).toContainText('이어짐')
+      await expect(page.getByTestId('seam-check')).toContainText('800ms ↔ 0ms · 다른 픽셀 0')
       await seam.getByRole('button', { name: '물보라' }).click()
-      await expect(page.getByTestId('seam-check')).toContainText('해당 없음')
+      await expect(page.getByTestId('seam-check')).toContainText('눈으로 확인')
       await expect(page.getByTestId('seam-order')).toContainText('3')
       await seam.getByRole('button', { name: '끝과 처음 밀어 보기' }).click()
       await expect(seam.getByRole('slider', { name: '가운데 선' })).toBeVisible()
@@ -132,12 +198,52 @@ test('레이어 편집: 끄고 켜기, 혼자 보기, 재생해도 자리가 그
       const compare = page.getByRole('region', { name: '판 비교' })
       await expect(compare.getByRole('combobox', { name: '견줄 판' })).toHaveValue('1')
       await expect(compare.getByRole('slider', { name: '판 비교 가운데 선' })).toBeVisible()
+      await expect(compare.getByText('왼쪽 작업본 · 오른쪽 1판 · 같은 시각', { exact: true })).toBeVisible()
       await compare.getByRole('button', { name: '겹쳐 보기' }).click()
       await expect(compare.getByRole('slider', { name: '1판' })).toBeVisible()
       await shot(page, 'm37a-layers-seam')
+      await expect(compare.getByText(/작업본 레이어 \d+개 덮어씀 · 되돌리기 가능/)).toBeVisible()
       await compare.getByRole('button', { name: '1판으로 되돌리기' }).click()
       await page.getByRole('button', { name: '합친 모습' }).click()
       await expect(page.getByTestId('layer-row-sparkle')).toBeVisible()
+
+      await toStageScreen(page, '마무리')
+      await page.getByRole('button', { name: '게임에 보내기', exact: true }).click()
+      const send = page.getByRole('dialog', { name: '게임에 보내기' })
+      await expect(send.getByText('옛 애드온 · 정지 소품', { exact: false })).toBeVisible()
+      await expect(send.getByText('숨긴 레이어 1개도 보냄 · 물보라')).toBeVisible()
+      await expect(send.getByText('빈 레이어 2개는 안 보냄 · 새 컷 그림, 아래 거품', { exact: true })).toBeVisible()
+      await expect(send.getByText(/눈으로 확인할 컷 이음새.*물보라/)).toBeVisible()
+      await expect(send.getByText('Godot에서 해 보기', { exact: true })).toHaveCount(0)
+      await send.getByRole('button', { name: '보내기', exact: true }).click()
+      await expect(send.getByText('aixel에서 가져오기', { exact: true })).toBeVisible()
+      await expect(send.getByText('방에 놓기', { exact: true })).toBeVisible()
+      await expect(send.getByText('Godot에서 해 보기', { exact: true })).toBeVisible()
+      await send.getByRole('button', { name: '닫기', exact: true }).click()
+
+      await toStageScreen(page, '레이어 편집')
+      const spray = page.getByTestId('layer-row-spray')
+      await spray.locator('.layer-pick').click()
+      await page.getByRole('button', { name: '그림 요청', exact: true }).click()
+      await app.evaluate(({ ipcMain }, { channel, cuts }) => {
+        ipcMain.removeHandler(channel)
+        ipcMain.handle(channel, () => ({ ok: true, candidates: [{ number: 1, cuts }], problems: [] }))
+      }, { channel: STAGE_IPC.requestLayerPictures, cuts: pngs.slice(0, 2) })
+      await request.getByLabel('Codex에 요청').fill('물보라 두 컷')
+      await request.getByLabel('컷 수').fill('2')
+      await request.getByRole('button', { name: '후보 3장 요청', exact: true }).click()
+      await expect(request.getByText('적용하면 2컷 · 끝 2컷 삭제 · 300ms')).toBeVisible()
+      await expect(request.getByText('기존 그림 2장 교체')).toBeVisible()
+      const store = new StageStore<PixelDocument>(asset, target.stageId)
+      const savedCuts = async () => {
+        const body = (await store.readDraft()).document.layered?.layers.find(({ id }) => id === 'spray')?.body
+        return body?.kind === 'frames' ? body.cuts : []
+      }
+      expect(await savedCuts()).toHaveLength(4)
+      await request.getByRole('button', { name: '받기', exact: true }).click()
+      await expect(request).toHaveCount(0)
+      await expect(spray).toContainText('2컷')
+      expect((await savedCuts()).map(({ durationMs }) => durationMs)).toEqual([100, 120])
     } finally {
       await app.close()
     }

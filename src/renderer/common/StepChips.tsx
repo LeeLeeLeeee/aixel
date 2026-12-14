@@ -64,8 +64,8 @@ export function StepChips<T extends string | number>({
     const low = typed.open ? n > typed.min : n >= typed.min
     if (!Number.isFinite(n) || (whole && !Number.isInteger(n)) || !low || n > typed.max) {
       const unit = typed.unit ?? ''
-      const range = !typed.open ? `${typed.min}–${typed.max}${unit} ` : typed.max === Infinity ? `${typed.min}${unit}보다 큰 ` : `${typed.min}${unit}보다 크고 ${typed.max}${unit} 이하인 `
-      return setWhy(`${range}${whole ? '정수로' : '값으로'} 적어 주세요`)
+      const range = !typed.open ? `${typed.min}–${typed.max}${unit}` : typed.max === Infinity ? `${typed.min}${unit} 초과` : `${typed.min}${unit} 초과, ${typed.max}${unit} 이하`
+      return setWhy(whole ? `정수 · ${range}` : range)
     }
     setWhy(null)
     typed.onTyped(n)

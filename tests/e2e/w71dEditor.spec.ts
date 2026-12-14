@@ -466,8 +466,8 @@ test('W71 편집기: 자세 손잡이 → 「자세가 바뀜」 → 「이 자�
 
       // The result is taken on the motion screen; back in the editor the cut is 「그림」 with no marks.
       await page.getByRole('button', { name: '동작으로 돌아가기', exact: true }).click()
-      const result = page.locator('section.motion-card').filter({ has: page.getByRole('heading', { name: '실행 결과', exact: true }) })
-      const accept = result.getByRole('button', { name: '받아들이기' })
+      const result = page.locator('section.motion-card').filter({ has: page.getByRole('heading', { name: '동작 결과', exact: true }) })
+      const accept = result.getByRole('button', { name: '받기', exact: true })
       await expect(accept).toBeEnabled({ timeout: 180_000 })
       await accept.click()
       await expect(result).toHaveCount(0)

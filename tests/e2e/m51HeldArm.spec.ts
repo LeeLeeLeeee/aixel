@@ -32,7 +32,7 @@ test('M51 동작 고르기에서 들고 있는 팔을 고르면 캐릭터에 남
       const motion = page.getByRole('button', { name: '동작', exact: true }).first()
       await expect(motion).toBeVisible()
       const picker = page.getByRole('region', { name: '기본 동작으로 만들기' })
-      const build = picker.getByRole('button', { name: '이 캐릭터에 짓기' })
+      const build = picker.getByRole('button', { name: '이 캐릭터에 만들기' })
       const strip = page.getByRole('navigation', { name: '하는 일', exact: true })
       const reading = await pauseIpc(app, CHARACTER_TASK_IPC.read, { all: true })
       let firstY: number
@@ -86,7 +86,7 @@ test('W75final 좁은 창에서도 일 줄을 읽는 동안 동작 화면이 움
       await page.getByRole('button', { name: '쿼터 두발', exact: true }).click()
       const motion = page.getByRole('button', { name: '동작', exact: true }).first()
       await expect(motion).toBeVisible()
-      const build = page.getByRole('region', { name: '기본 동작으로 만들기' }).getByRole('button', { name: '이 캐릭터에 짓기' })
+      const build = page.getByRole('region', { name: '기본 동작으로 만들기' }).getByRole('button', { name: '이 캐릭터에 만들기' })
       const strip = page.getByRole('navigation', { name: '하는 일', exact: true })
       const reading = await pauseIpc(app, CHARACTER_TASK_IPC.read, { all: true })
       let firstY: number

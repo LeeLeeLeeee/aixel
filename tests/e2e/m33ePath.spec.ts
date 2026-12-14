@@ -13,7 +13,6 @@ import { blankImage, encodePng, setPixel } from '../../src/core/png'
 import { StageStore } from '../../src/core/stage'
 import { createKindAsset } from '../../src/core/stages/kinds'
 import { createMotion } from '../../src/core/stages/motions'
-import { TIP_NO_RIG } from '../../src/core/rigTipTrack'
 
 const DARK = '#14121a'
 const RED = '#c0602e'
@@ -68,14 +67,15 @@ test('M33e 동작 위에서 무기 끝 길을 그리고 베기 궤적과 밑그�
 
     await page.getByRole('tab', { name: '경로', exact: true }).click()
     const card = page.getByRole('region', { name: '경로', exact: true })
-    await expect(card).toContainText('아직 경로가 없습니다')
+    await expect(card).toContainText('경로 없음')
     await card.getByRole('button', { name: '새 경로 그리기' }).click()
 
     // 바탕: 첫 캐릭터와 동작. 리그가 없어 따라가기는 꺼지고 까닭이 글로.
     await expect(page.getByLabel('공격자')).toHaveValue(/.+/)
     await expect(page.getByTestId('path-timing')).toContainText('시점: 동작 컷 1에서 시작')
-    await expect(page.getByRole('button', { name: /무기 끝 따라가기/ })).toBeDisabled()
-    await expect(page.getByRole('button', { name: /무기 끝 따라가기/ })).toContainText(TIP_NO_RIG)
+    await expect(page.getByRole('button', { name: '관절 끝 따라가기' })).toBeDisabled()
+    await expect(page.getByRole('region', { name: '그리는 법' }).getByRole('status')).toHaveText('이 동작에 리그 없음 · 컷마다 누르기')
+    await expect(page.getByRole('button', { name: '컷마다 누르기' })).toBeEnabled()
 
     // 끌어서 그리기(1×): 끈 시각이 길의 시각.
     await page.getByRole('group', { name: '속도' }).getByRole('button', { name: '1×' }).click()
@@ -104,7 +104,7 @@ test('M33e 동작 위에서 무기 끝 길을 그리고 베기 궤적과 밑그�
     await expect(page.getByTestId('path-saved')).toContainText('1판 저장됨')
 
     // 베기 궤적 만들기 → 새 값 이펙트에 경로 선 층, 미리 보기 설정은 공격자 동작과 시작 컷.
-    await page.getByRole('button', { name: '베기 궤적 만들기' }).click()
+    await page.getByRole('button', { name: '이 경로로 값 이펙트 만들기' }).click()
     await expect.poll(() => effectValuesAssets(root)).toHaveLength(1)
     const [made] = await effectValuesAssets(root)
     const draft = JSON.parse(await readFile(join(root, 'assets', made, 'stages', 'values', 'draft.json'), 'utf8')) as { document: { layers: { style: string; path: { revision: number } }[] } }

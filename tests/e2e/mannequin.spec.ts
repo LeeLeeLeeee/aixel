@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { Vector3 } from 'three'
 import { openAsset, saveAssetMeta } from '../../src/core/asset'
+import { actBodyPlan, listBodyPlans, openBodyPlan, startBodyPlan } from '../../src/core/bodyPlanLibrary'
 import { createLibrary, type Library } from '../../src/core/library'
 import { registerBuiltinMethods } from '../../src/core/methods'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
@@ -27,8 +28,8 @@ function figure(move = 0): Buffer {
   return encodePng(image)
 }
 
-async function withTouch(lib: Library, name: string, partRig: 'biped' | 'quadruped', mannequin: boolean, png: Buffer): Promise<string> {
-  const { asset } = await createCharacter(lib.root, { name, request: name, gameId: null, partRig, mannequin })
+async function withTouch(lib: Library, name: string, partRig: 'biped' | 'quadruped', mannequin: boolean, png: Buffer, bodyPlan?: { id: string; version: number }): Promise<string> {
+  const { asset } = await createCharacter(lib.root, { name, request: name, gameId: null, partRig: bodyPlan ? 'custom' : partRig, mannequin, bodyPlan })
   const image = decodePng(png)
   const colors = new Set<string>()
   for (let i = 0; i < image.data.length; i += 4) {
@@ -127,18 +128,18 @@ test('M10a 모형: 만들기, 부위 고르기, 손잡이와 읽는 값, 범위,
       await button('모형 맞추기').click()
       await expect(page.locator('h1')).toHaveText('모형 맞추기')
       await expect(page.locator('.mq-check').first()).toBeVisible()
-      // U6: fitting, size, ground, turning and 판 확정 are on screen; the PNG save, the toggles and the body plan buttons wait in 「더 보기」.
+      // U6: fitting, size, ground, turning and 판 확정 are on screen; the PNG save and the toggles wait in 「더 보기」.
       for (const name of ['손질 그림에 맞추기', '크기', '바닥 기준점', '돌리기', '판 확정']) await expect(button(name)).toBeInViewport()
-      for (const name of ['자세 PNG 저장 · 1배', '새 판 받기']) await expect(button(name)).toHaveCount(0)
+      await expect(button('자세 PNG 저장 · 1배')).toHaveCount(0)
+      await expect(page.getByRole('group', { name: '몸 틀', exact: true }).getByRole('button', { name: '새 판 받기' })).toBeDisabled()
       await expect(page.getByRole('button', { name: /^관절 점/ })).toHaveCount(0)
       await page.getByRole('button', { name: /^더 보기/ }).click()
       await expect(button('자세 PNG 저장 · 1배')).toBeVisible()
       await expect(page.getByRole('button', { name: /^관절 점/ })).toBeVisible()
-      await expect(button('새 판 받기')).toBeVisible()
       await shot(page, '02b-more-menu')
       await page.keyboard.press('Escape')
       await expect(button('자세 PNG 저장 · 1배')).toHaveCount(0)
-      await expect(page.locator('#mq-fit-help')).toHaveText('손질 그림에 맞추기는 크기와 바닥 줄을 손질 그림의 칠한 칸에, 가로를 발 가운데에 맞춥니다.')
+      await expect(button('손질 그림에 맞추기')).toBeEnabled()
       await shot(page, '02-editor-opened')
       await orbitForHandles(page)
 
@@ -205,7 +206,7 @@ test('M10a 모형: 만들기, 부위 고르기, 손잡이와 읽는 값, 범위,
       let turned = await pull(1)
       if (turned !== 0 && turned !== 150) turned = await pull(-1)
       expect([0, 150]).toContain(turned)
-      await expect(page.locator('.mq-problem')).toContainText('0–150°입니다 · 끝에서 멈췄습니다')
+      await expect(page.locator('.mq-problem')).toContainText('0–150°입니다 · 끝에서 멈춤')
       await shot(page, '05-handle-dragged')
 
       // 관절 범위: the joint shift handle stops at ±0.15.
@@ -352,7 +353,7 @@ test('M10a 모형: 만들기, 부위 고르기, 손잡이와 읽는 값, 범위,
       await page.locator('.mq-part', { hasText: '몸 전체' }).click()
       // The model was fitted when the stage began: 04에 맞추기 says so instead of saving nothing.
       await button('손질 그림에 맞추기').click()
-      await expect(page.locator('.mq-problem')).toHaveText('크기와 바닥 기준점이 이미 손질 그림에 맞춰져 있습니다.')
+      await expect(page.locator('.mq-problem')).toHaveText('손질 그림과 이미 맞음')
       // A pose on the mouse: the tail raised by number, then the PNG pose guide is the same input twice.
       await page.locator('.mq-part', { hasText: '꼬리 1' }).click()
       await setRest(lib, quad, 'tail_1.raise', 30)
@@ -396,8 +397,8 @@ test('M10a 모형: 만들기, 부위 고르기, 손잡이와 읽는 값, 범위,
       await button('옆모습 64').click()
       await toStageScreen(page, '모형')
       const restart = page.locator('.choice', { hasText: '다시 시작' })
-      await expect(restart).toContainText('맞춘 값(체형, 자세, 관절 위치 보정, 보는 방향, 배율, 바닥 기준점)은 그대로 가져옵니다')
-      await expect(restart).toContainText('「손질 그림에 맞추기」로 다시 맞춥니다')
+      await expect(restart).toContainText('모형에서 맞춘 값 유지')
+      await expect(restart).toContainText('「손질 그림에 맞추기」')
       await shot(page, '13-restart-offered')
       await restart.click()
       await button('모형 맞추기').click()
@@ -467,14 +468,16 @@ test('R10 · W70m 모형 단계의 겹쳐 보기, 검사 값과 체형 편집', 
       await expect(direction).toHaveAttribute('aria-pressed', 'false')
       expect(await page.locator('.sc-live').boundingBox()).toEqual(live)
 
-      const move = await button('옮기기').boundingBox()
+      const move = await button('몸 전체 옮기기').boundingBox()
       await page.locator('.mq-part', { hasText: '왼 정강이' }).click()
       const moveJoint = button('관절 자리 옮기기')
       expect(await moveJoint.boundingBox()).toEqual(move)
       await moveJoint.click()
-      await expect(page.locator('.sc-view-label')).toContainText('관절 옮기기')
+      await expect(page.locator('.sc-view-label')).toContainText('관절 자리 옮기기 · 관절 기준 위치와 몸 비율 변경')
       await button('자세 옮기기').click()
-      await expect(page.locator('.sc-view-label')).toContainText('자세 옮기기')
+      await expect(page.locator('.sc-view-label')).toContainText('자세 옮기기 · 관절 자리는 그대로')
+      const partButton = page.getByRole('navigation', { name: '부위', exact: true }).getByRole('button').nth(1)
+      expect((await partButton.boundingBox())?.height).toBeGreaterThanOrEqual(36)
 
       await page.setViewportSize({ width: 900, height: 900 })
       for (const name of ['손질 그림 방향', '앞', '왼옆', '위']) {
@@ -499,6 +502,68 @@ test('R10 · W70m 모형 단계의 겹쳐 보기, 검사 값과 체형 편집', 
       await expect(page.getByRole('slider', { name: '위 그림' })).toHaveValue('50')
       await button('겹쳐 보기').click()
       await expect(opacity).toBeVisible()
+    } finally {
+      await app.close()
+    }
+  } finally {
+    await rm(temp, { recursive: true, force: true })
+  }
+})
+
+test('W77 axe · 부위를 고른 채 몸 틀 새 판 받기와 사본 만들기', async () => {
+  registerBuiltinMethods()
+  const temp = await mkdtemp(join(tmpdir(), 'aixel-w77axe-body-plan-'))
+  try {
+    const lib = await createLibrary(join(temp, 'lib'), '몸 틀 시험')
+    const original = (await listBodyPlans(lib)).items.find(({ id, builtIn }) => builtIn && id === 'humanoid')
+    if (!original || original.version == null) throw new Error('확정된 두발 몸 틀이 없습니다')
+    const id = await startBodyPlan(lib, { plan: { id: original.id, version: original.version } }, '시험 틀')
+    let plan = await openBodyPlan(lib, id)
+    plan = await actBodyPlan(lib, id, { type: 'confirm', hash: plan.hash })
+    const assetId = await withTouch(lib, '시험 사람', 'biped', true, figure(), { id, version: 1 })
+    plan = await actBodyPlan(lib, id, { type: 'edit', hash: plan.hash, edit: { type: 'label', label: '시험 새 틀' } })
+    await actBodyPlan(lib, id, { type: 'confirm', hash: plan.hash })
+
+    const app = await electron.launch({ args: ['.', `--user-data-dir=${join(temp, 'electron')}`], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
+    try {
+      const page = await app.firstWindow()
+      await page.setViewportSize({ width: 1440, height: 900 })
+      const button = (name: string) => page.getByRole('button', { name, exact: true })
+      await button('시험 사람').click()
+      await toStageScreen(page, '모형')
+      await button('모형 맞추기').click()
+      const part = page.getByRole('navigation', { name: '부위', exact: true }).getByRole('button', { name: '왼 정강이', exact: true })
+      await part.click()
+      const panel = page.getByRole('group', { name: '몸 틀', exact: true })
+      const more = page.getByRole('button', { name: /^더 보기/ })
+      const menu = page.getByRole('group', { name: '몸 틀 바꾸기' })
+
+      await expect(panel).toContainText('시험 틀 1판 · 몸 틀 2판 있음')
+      await expect(panel.getByRole('button', { name: '새 판 받기' })).toBeEnabled()
+      await more.click()
+      await menu.getByRole('button', { name: '새 판 받기' }).click()
+      await expect(panel).toContainText('시험 새 틀 2판 · 최신 판')
+      await expect(panel).toContainText('몸 틀 바꿈 · 확정하면 관절·부위 다시 확인')
+      await page.keyboard.press('Escape')
+      await button('되돌리기').click()
+      await expect(panel).toContainText('시험 틀 1판 · 몸 틀 2판 있음')
+      await button('다시 하기').click()
+      await expect(panel).toContainText('시험 새 틀 2판 · 최신 판')
+
+      await more.click()
+      await menu.getByRole('button', { name: '이 캐릭터용 몸 틀 만들기' }).click()
+      await expect(panel).toContainText('시험 사람 몸 1판')
+      const next = panel.getByText('이 캐릭터용 몸 틀 만듦 · 몸 틀 열기 → 판 확정 → 새 판 받기')
+      await expect(next).toBeVisible()
+      await page.keyboard.press('Escape')
+      await expect(next).toBeVisible()
+      await expect(part).toHaveAttribute('aria-pressed', 'true')
+      const copy = (await listBodyPlans(lib)).items.find(({ label }) => label === '시험 사람 몸')
+      expect(copy?.id).toBeTruthy()
+      const fit = await savedFit(lib, assetId)
+      expect(fit.template).toBe(copy?.id)
+      expect(fit.templateVersion).toBe(1)
+      expect((await openBodyPlan(lib, id)).version).toBe(2)
     } finally {
       await app.close()
     }

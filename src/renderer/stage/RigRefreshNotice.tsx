@@ -2,15 +2,15 @@ import { useEffect, useState } from 'react'
 import type { MotionView } from '../../shared/motions'
 
 const text = {
-  '05-joints': '다리 관절이 겹쳐 있습니다. 관절 단계에서 「모형으로 다시 채우기」를 실행한 뒤 확정하세요. 부위를 다시 만들고 확정한 뒤 걷기를 지으세요.',
-  '06-parts': '새 관절이 확정됐습니다. 부위를 다시 만들고 확정한 뒤 걷기를 지으세요.',
-  source: '이 동작은 이전 부위 판을 씁니다. 「새 기준 고르기」로 새 부위를 받은 뒤 걷기를 지으세요.'
+  '05-joints': '다리 관절 겹침 · 모형으로 다시 채우기 → 관절 확정 → 부위 만들기 → 부위 확정',
+  '06-parts': '새 관절 확정 · 부위 다시 만들기 → 부위 확정',
+  source: '이전 부위 판 사용 중 · 새 기준 고르기'
 }
 
 /** W74 C2: a character on the task screens fixes 관절 and 부위 in 자세 확인, confirmed once (계획 3.4). */
 const poseText = {
-  '05-joints': '다리 관절이 겹쳐 있습니다. 자세 확인에서 모형을 다시 맞춰 관절과 부위를 다시 준비하고 확정한 뒤 걷기를 지으세요.',
-  '06-parts': '자세 확인의 관절이 바뀌었습니다. 자세 확인에서 부위를 다시 준비하고 확정한 뒤 걷기를 지으세요.',
+  '05-joints': '다리 관절 겹침 · 모형 다시 맞추기',
+  '06-parts': '관절 바뀜 · 부위 다시 만들기',
   source: text.source
 }
 

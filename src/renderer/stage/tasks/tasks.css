@@ -253,6 +253,9 @@
   display: inline-block;
   width: 84px;
 }
+.task-compare .stage-list-pop button[aria-pressed='false'] .task-compare-selected {
+  visibility: hidden;
+}
 .task-compare-line {
   min-height: 36px;
   margin: 0;

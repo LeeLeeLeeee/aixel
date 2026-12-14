@@ -96,6 +96,8 @@ test('M12c 부위 리그 없는 쿼터뷰 캐릭터: 몸 구조 고르기, 04에
       const angles = page.locator('summary', { hasText: '손질 그림을 보는 방향' })
       await angles.click()
       await expect(page.locator('.mq-elevation:visible')).toHaveCount(4)
+      await expect(page.getByText('방향 그림 가이드와 부위에 적용')).toBeVisible()
+      await expect(page.getByText(/검은 점은 관절 · 어두운 둘레는 캔버스 밖/)).toBeVisible()
       const first = await savedFit(lib, assetId)
       expect(first.view.elevation).toBe(30)
       // Under the feet (x 32), not the painted box's middle (39).
@@ -221,14 +223,14 @@ test('M12c 부위 리그 없는 쿼터뷰 캐릭터: 몸 구조 고르기, 04에
       await other.applyEdit({ author: 'human', reason: '다른 곳에서 크기 변경', baseHash: documentHash(otherDraft.document),
         changes: mannequinChanges(otherDraft.document, [{ path: ['scale'], before: otherFit.scale, after: otherFit.scale + 1 }]) })
       await button('단계 화면으로').click()
-      await expect(page.getByText('저장하지 못해 이 화면에 남았습니다', { exact: false })).toBeVisible()
+      await expect(page.getByText('저장하지 못함', { exact: false })).toBeVisible()
       await shot(page, 'm18c-leave-refused')
       await page.keyboard.up('ArrowRight')
       await expect(page.locator('h1')).toHaveText('모형 맞추기')
-      await expect(page.getByText(`저장 못 한 값: 바닥 기준점 ${numberText(moved + 1)}, `, { exact: false })).toBeVisible()
+      await expect(page.getByText(`저장하지 못함 · 바닥 기준점 ${numberText(moved + 1)}, `, { exact: false })).toBeVisible()
       await expect(page.getByText('그사이 작업본이 바뀌었습니다', { exact: false })).toBeVisible()
       // The editor reads the changed draft: the other size stays, the ground point is the saved one.
-      await expect(page.locator('.mq-read').filter({ hasText: '크기' }).locator('output')).toHaveText(`몸 높이 1 = ${numberText(otherFit.scale + 1)}칸`)
+      await expect(page.locator('.mq-read').filter({ hasText: '크기' }).locator('output')).toHaveText(`몸 높이 1 = ${numberText(otherFit.scale + 1)}픽셀`)
       expect((await savedFit(lib, assetId)).ground.x).toBe(moved + 0.5)
 
       // 04에 맞추기 puts it back under the feet; then the 30° the game's tiles are drawn at. M50: the view is 40° now, and
@@ -237,10 +239,11 @@ test('M12c 부위 리그 없는 쿼터뷰 캐릭터: 몸 구조 고르기, 04에
       await expect.poll(async () => Math.abs((await savedFit(lib, assetId)).ground.x - first.ground.x)).toBeLessThan(2)
       await angles.click()
       await page.locator('.mq-elevation', { hasText: '30°' }).click()
+      await page.getByRole('heading', { name: '모형 맞추기' }).hover()
       await expect.poll(async () => (await savedFit(lib, assetId)).view.elevation).toBe(30)
       await expect(button('판 확정')).toBeEnabled({ timeout: 10_000 })
       await button('판 확정').click()
-      await expect(page.getByText('부위 리그 없음 · 단계 화면의 「부위 리그 더하기」로 더합니다')).toBeVisible({ timeout: 10_000 })
+      await expect(button('부위 만들기 열기')).toBeVisible({ timeout: 10_000 })
       await shot(page, 'm12c-03-model-confirmed')
 
       // 900px: no sideways scroll, the angle choices and 판 확정 stay on screen.
@@ -254,7 +257,8 @@ test('M12c 부위 리그 없는 쿼터뷰 캐릭터: 몸 구조 고르기, 04에
       await page.setViewportSize({ width: 1440, height: 900 })
 
       // 부위 리그 더하기: 05 and 06 join; the bundle still goes out from 04 until 06 is confirmed.
-      await button('단계 화면으로').click()
+      expect((await button('부위 만들기 열기').boundingBox())!.height).toBeGreaterThanOrEqual(36)
+      await button('부위 만들기 열기').click()
       await expect(page.locator('.stage-title h1')).toHaveText('모형')
       await button('부위 리그 더하기').click()
       await expect(page.locator('.strip-box[title="관절"]')).toBeVisible()
@@ -318,8 +322,8 @@ test('W74 E04a · 옛 모형을 편집기와 단계 화면에서 각각 단독 �
       expect(await new StageStore(asset, JOINTS).listVersions()).toEqual([])
       expect(await new StageStore(asset, PARTS).listVersions()).toEqual([])
       if (name === editorName) {
-        await expect(page.getByText('부위 리그 없음 · 단계 화면의 「부위 리그 더하기」로 더합니다')).toBeVisible()
-        await button('단계 화면으로').click()
+        await expect(button('부위 만들기 열기')).toBeVisible()
+        await button('부위 만들기 열기').click()
       }
       await expect(button('부위 리그 더하기')).toBeEnabled()
       if (name === editorName) await button('라이브러리').first().click()

@@ -29,7 +29,6 @@ import { MoreMenu } from './MoreMenu'
 import '../editor/editor.css'
 import '../scene/sceneEditor.css'
 import './mannequinEditor.css'
-import { wordJosa, wordRo } from '../../shared/korean'
 
 /** 돌리기 (one ring), 옮기기 (the body, or a part's joint place), 자세 옮기기 (a part's own small move in the pose). */
 type HandleMode = 'rotate' | 'translate' | 'nudge'
@@ -57,8 +56,8 @@ function useNarrow(): boolean {
 /** The wheel or arrow-key value that was not saved, in words: the size and the ground point with their numbers. */
 function unsavedWords(saved: MannequinFit, next: MannequinFit): string {
   const words: string[] = []
-  if (next.scale !== saved.scale) words.push(`크기 몸 높이 1 = ${numberText(next.scale)}칸`)
-  if (next.ground.x !== saved.ground.x || next.ground.y !== saved.ground.y) words.push(`바닥 기준점 ${numberText(next.ground.x)}, ${numberText(next.ground.y)}칸`)
+  if (next.scale !== saved.scale) words.push(`크기 몸 높이 1 = ${numberText(next.scale)}픽셀`)
+  if (next.ground.x !== saved.ground.x || next.ground.y !== saved.ground.y) words.push(`바닥 기준점 ${numberText(next.ground.x)}, ${numberText(next.ground.y)}픽셀`)
   return words.join(', ') || editWords(saved, fitEdits(saved, next))
 }
 
@@ -258,7 +257,7 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
     const unsaved = unsavedWords(view.fit, last)
     void commit(last).then((failed) => {
       if (failed === null) return go()
-      setError(`저장하지 못해 이 화면에 남았습니다 · 저장 못 한 값: ${unsaved} · ${failed}`)
+      setError(`저장하지 못함 · ${unsaved} · ${failed}`)
       void publish().catch((e: unknown) => setError(message(e)))
     })
   }
@@ -304,7 +303,7 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
       if (!name || !angle || turned.axis !== angle.axis) return
       const { rest, stopped } = ringValue(now, id, name, start.fit.rest[`${id ?? ROOT}.${name}`] ?? 0, turned.degrees, turned.snap)
       setPreview({ ...now, rest })
-      setProblem(stopped ? `${stopped} · 끝에서 멈췄습니다` : null)
+      setProblem(stopped ? `${stopped} · 끝에서 멈춤` : null)
       return
     }
     const moved = new Vector3().setFromMatrixPosition(standIn.matrixWorld)
@@ -312,7 +311,7 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
       // The current fit's other values stay (the 동작 editor builds on the drag's start pose instead).
       const { rest, stopped } = rootMove(now.rest, start.fit.rest, moved.clone().sub(start.standIn))
       setPreview({ ...now, rest })
-      setProblem(stopped ? `${stopped} · 끝에서 멈췄습니다` : null)
+      setProblem(stopped ? `${stopped} · 끝에서 멈춤` : null)
       return
     }
     if (modeRef.current === 'nudge') {
@@ -320,14 +319,14 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
       const delta = moved.clone().sub(start.standIn).applyMatrix4(new Matrix4().extractRotation(start.parent).invert())
       const { rest, stopped } = partMove(now.rest, start.fit.rest, def, delta)
       setPreview({ ...now, rest })
-      setProblem(stopped ? `${stopped} · 끝에서 멈췄습니다` : null)
+      setProblem(stopped ? `${stopped} · 끝에서 멈춤` : null)
       return
     }
     const at = new Vector3().setFromMatrixPosition(local)
     const before = start.fit.joints[def.id] ?? { x: 0, y: 0, z: 0 }
     const { shift, stopped } = clampShift({ x: before.x + at.x - start.at.x, y: before.y + at.y - start.at.y, z: before.z + at.z - start.at.z })
     setPreview({ ...now, joints: { ...now.joints, [def.id]: shift } })
-    setProblem(stopped ? `${def.label} 관절 위치 보정은 몸 높이의 ±${JOINT_SHIFT}배 안입니다 · 끝에서 멈췄습니다` : null)
+    setProblem(stopped ? `${def.label} 관절 자리 · 몸 높이의 ±${JOINT_SHIFT}배 · 끝에서 멈춤` : null)
   }, [])
 
   const viewport = useMannequinViewport({
@@ -428,7 +427,7 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
   const scaleTo = (start: MannequinFit, from: number, height: number): MannequinFit => {
     const raw = from > 0 ? start.scale * (Math.max(0, height) / from) : start.scale
     const scale = Math.round(Math.min(SCALE_RANGE[1], Math.max(SCALE_RANGE[0], raw)) * 1000) / 1000
-    setProblem(raw < SCALE_RANGE[0] || raw > SCALE_RANGE[1] ? `크기는 몸 높이 1 = ${SCALE_RANGE[0]}–${SCALE_RANGE[1]}칸에서 멈춥니다 · 끝에서 멈췄습니다` : null)
+    setProblem(raw < SCALE_RANGE[0] || raw > SCALE_RANGE[1] ? `크기 · 몸 높이 1 = ${SCALE_RANGE[0]}–${SCALE_RANGE[1]}픽셀 · 끝에서 멈춤` : null)
     return { ...start, scale }
   }
   const startPull = (kind: 'ground' | 'scale', event: React.PointerEvent<HTMLElement>): void => {
@@ -454,7 +453,7 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
   }
   const groundTo = (raw: { x: number; y: number }): { x: number; y: number } => {
     const ground = { x: Math.min(3000, Math.max(-1000, raw.x)), y: Math.min(3000, Math.max(-1000, raw.y)) }
-    setProblem(ground.x !== raw.x || ground.y !== raw.y ? '바닥 기준점은 −1000–3000칸 안에서 멈춥니다 · 끝에서 멈췄습니다' : null)
+    setProblem(ground.x !== raw.x || ground.y !== raw.y ? '바닥 기준점 · −1000–3000픽셀 · 끝에서 멈춤' : null)
     return ground
   }
   const endPull = (): void => {
@@ -508,23 +507,24 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
 
   // ── 값 칸 ──
 
-  const editWhy = busy ? '작업본 저장 중입니다.' : !view ? '작업본을 읽는 중입니다.' : null
+  const editWhy = busy ? '저장 중' : !view ? '작업본 읽는 중' : null
   const plan = view?.plan ?? null
   const keys = template ? poseKeys(template).filter((k) => k.part === (part?.id ?? ROOT)) : []
   const angleKeys = keys.filter((k) => k.unit === '°')
   const moveKeys = keys.filter((k) => k.unit === '키')
   const shift = part && fit ? fit.joints[part.id] ?? { x: 0, y: 0, z: 0 } : null
   const fitTo04 = (): void => {
-    if (!fit || !picture) return
+    if (fitWhy || !fit || !picture || !view) return
     // M50: the same 자리 맞춤 the stage's first draft uses, so right after opening it finds nothing to change.
-    if (!opaqueBox(picture)) return setProblem('손질 그림에 칠한 칸이 없어 맞출 수 없습니다.')
     const placed = placeOnPicture(fit, picture)
     const next = { ...fit, ...placed }
-    if (!view || fitEdits(view.fit, next).length === 0) return setProblem('크기와 바닥 기준점이 이미 손질 그림에 맞춰져 있습니다.')
+    if (fitEdits(view.fit, next).length === 0) return setProblem('손질 그림과 이미 맞음')
     setProblem(null)
     commit(next)
   }
-  const fitWhy = editWhy ?? (!picture ? '손질 그림을 읽는 중입니다.' : null)
+  const hasPicturePixels = useMemo(() => !!picture && !!opaqueBox(picture), [picture])
+  const pictureWhy = editWhy ?? (!picture ? '손질 그림 읽는 중' : null)
+  const fitWhy = pictureWhy ?? (!hasPicturePixels ? '칠한 픽셀 없음' : null)
   const facing = fit ? Object.entries(DIRECTION_AZIMUTH).find(([, az]) => az === fit.view.azimuth)?.[0] ?? null : null
 
   // Fields show the saved values (a preview is what the view shows): Enter saves only a value that differs from them.
@@ -532,13 +532,24 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
   const base = wheelFit.current ?? view?.fit ?? null
   /** A hover preview; leaving goes back to the wheel's unsaved scale, if any. */
   const hover = (next: MannequinFit | null): void => setPreview(next ?? wheelFit.current)
-  const panel = !fit || !template || !base ? <p className="dim-text">작업본을 읽는 중입니다…</p> : (
+  /** M11f: 「새 판 받기」 and 「이 캐릭터용 몸 틀 만들기」, each one step of the 모형 draft. */
+  const planAct = (type: 'takePlan' | 'copyPlan'): void => {
+    if (!view) return
+    void perform(async () => {
+      const result = await window.aixelMannequin.act(target, { type, hash: view.hash })
+      if (!result.ok) throw new Error(result.error)
+      await publish(result.value)
+      setPlanNote(type === 'takePlan' ? '몸 틀 바꿈 · 확정하면 관절·부위 다시 확인' : '이 캐릭터용 몸 틀 만듦 · 몸 틀 열기 → 판 확정 → 새 판 받기')
+      onPlansChanged?.()
+    })
+  }
+  const panel = !fit || !template || !base ? <p className="dim-text">작업본 읽는 중</p> : (
     <>
       {!part ? <>
         <details className="mq-section">
           <summary>체형</summary>
           <div className="mq-group">
-            <span className="mq-group-label">바꿔도 모형의 전체 키는 그대로이고, 다른 곳이 그만큼 줄거나 늘어납니다</span>
+            <span className="mq-group-label">전체 키 고정 · 다른 체형 치수도 바뀜</span>
             {template.body.map((b) => {
               const now = base.body[b.id] ?? b.value
               const steps = bodySteps(b)
@@ -547,10 +558,7 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
                   format={(n) => bodyPercent(b, n)}
                   onPreview={(n) => hover(n === null ? null : { ...base, body: { ...base.body, [b.id]: n } })}
                   onPick={(n) => {
-                    if (n === now) return
-                    void commit({ ...base, body: { ...base.body, [b.id]: n } }).then((failed) => {
-                      if (!failed) setProblem('그림과 어긋나면 「손질 그림에 맞추기」를 누릅니다.')
-                    })
+                    if (n !== now) void commit({ ...base, body: { ...base.body, [b.id]: n } })
                   }} />
               )
             })}
@@ -574,15 +582,15 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
             )}
           </div>
           {view?.directionSet ? (
-            <ElevationChoices fit={base} picture={picture} canvas={view.canvas} disabledWhy={fitWhy}
+            <ElevationChoices fit={base} picture={picture} canvas={view.canvas} disabledWhy={pictureWhy}
               defaultElevation={view.defaultElevation} onPreview={hover} onPick={commit} />
           ) : null}
         </details>
       </> : null}
       {angleKeys.length ? <div className="mq-group">
-        <span className="mq-group-label">돌리기 · 3D 보기의 고리를 끌어 돌립니다</span>
+        <span className="mq-group-label">돌리기</span>
         <div className="mq-rings" role="group" aria-label="고리로 돌릴 축">
-          <span className="dim-text">도는 축</span>
+          <span className="dim-text">도는 축 · {mode === 'rotate' ? ringAngle?.label ?? '없음' : '없음'}</span>
           {partAngles.map((a) => (
             <button key={a.name} type="button" className="ed-btn-sm" aria-pressed={mode === 'rotate' && a.name === ringAngle?.name}
               style={{ background: mode === 'rotate' && a.name === ringAngle?.name ? '#404040' : 'transparent', color: mode === 'rotate' && a.name === ringAngle?.name ? '#ffffff' : '#a3a3a3' }}
@@ -590,38 +598,43 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
           ))}
         </div>
         {angleKeys.map((k) => <ReadRow key={k.key} label={k.label} value={`${numberText(fit.rest[k.key] ?? 0)}°`} range={rangeWords(k)} />)}
-      </div> : <p className="dim-text">{partLabel}{part ? '는 돌리지 않습니다. 몸 전체나 아래 부위를 돌립니다.' : ''}</p>}
+      </div> : <p className="dim-text">{partLabel} · 안 돌림</p>}
       <div className="mq-group">
-        <span className="mq-group-label">{part ? '자세에서 옮기기 · 아래 줄 조작 「자세 옮기기」로 끕니다' : '몸 전체 옮기기 · 아래 줄 조작 「옮기기」로 끕니다'}</span>
+        <span className="mq-group-label">{part ? '자세 옮기기' : '몸 전체 옮기기'}</span>
         {moveKeys.map((k) => <ReadRow key={k.key} label={k.label} value={heightText(fit.rest[k.key] ?? 0)} range={rangeWords(k)} />)}
       </div>
       {part && shift ? <div className="mq-group">
-        <span className="mq-group-label">관절 위치 보정 · 아래 줄 조작 「관절 자리 옮기기」로 그림에 맞춥니다</span>
+        <span className="mq-group-label">관절 자리 옮기기</span>
         {(['x', 'y', 'z'] as const).map((axis) => (
           <ReadRow key={axis} label={{ x: '왼쪽으로', y: '위로', z: '앞으로' }[axis]} value={heightText(shift[axis])} range={`±${JOINT_SHIFT}배`} />
         ))}
       </div> : null}
-      {!part ? <>
-        <div className="mq-group">
-          <ReadRow label="크기" value={`몸 높이 1 = ${numberText(fit.scale)}칸`} range="큰 그림의 ↕" />
-          <ReadRow label="바닥 기준점" value={`${numberText(fit.ground.x)}, ${numberText(fit.ground.y)}칸`} range="큰 그림의 십자" />
+      {!part ? <div className="mq-group">
+        <ReadRow label="크기" value={`몸 높이 1 = ${numberText(fit.scale)}픽셀`} range="큰 그림의 ↕" />
+        <ReadRow label="바닥 기준점" value={`${numberText(fit.ground.x)}, ${numberText(fit.ground.y)}픽셀`} range="큰 그림의 십자" />
+      </div> : null}
+      {plan ? <div className="mq-group" role="group" aria-label="몸 틀">
+        <span className="mq-group-label">몸 틀</span>
+        <div className="sc-actions">
+          <span className="dim-text">{plan.name} · {plan.newer ? `몸 틀 ${plan.newer}판 있음` : '최신 판'}</span>
+          <button type="button" className="ed-btn-sm" disabled={!!editWhy || !plan.newer} onClick={() => planAct('takePlan')}>새 판 받기</button>
         </div>
-        {plan ? <div className="mq-group" role="group" aria-label="몸 틀">
-          <span className="mq-group-label">몸 틀</span>
-          <p className="dim-text pm-why">{plan.name} · {plan.newer ? `몸 틀 ${plan.newer}판이 있음 · 「더 보기」에서 받습니다` : '이 틀의 최신 판'}</p>
-        </div> : null}
-      </> : null}
+        {planNote ? <p className="dim-text pm-why" role="status">{planNote}</p> : null}
+      </div> : null}
     </>
   )
 
   // ── 머리글, 아래 줄 ──
 
+  const modeDetail = mode === 'rotate' && ringAngle ? ringAngle.label
+    : part && mode === 'nudge' ? '관절 자리는 그대로'
+    : part && mode === 'translate' ? '관절 기준 위치와 몸 비율 변경' : null
   const versionWords = view?.version ? `확정한 ${view.version}판` : '확정한 판 없음'
-  const confirmWhy = busy ? '작업본 저장 중입니다.' : !view || !stage ? '단계 상태를 읽는 중입니다.' :
-    preview ? '고치던 값을 저장하거나 Esc로 되돌려 주세요.' :
-      stage.draft?.documentHash !== view.hash ? '단계 상태를 다시 읽는 중입니다.' : stage.confirmWhy
+  const confirmWhy = busy ? '저장 중' : !view || !stage ? '단계 상태 읽는 중' :
+    preview ? '저장 또는 Esc 먼저' :
+      stage.draft?.documentHash !== view.hash ? '단계 상태 읽는 중' : stage.confirmWhy
   // Going back to the task waits for a drag or a typed value to be saved (or dropped with Esc), like 판 확정.
-  const taskWhy = busy ? '작업본 저장 중입니다.' : !view ? '작업본을 읽는 중입니다.' : preview ? '고치던 값을 저장하거나 Esc로 되돌려 주세요.' : null
+  const taskWhy = busy ? '저장 중' : !view ? '작업본 읽는 중' : preview ? '저장 또는 Esc 먼저' : null
   const confirm = (): void => {
     if (confirmWhy || !view) return
     void perform(async () => {
@@ -631,24 +644,10 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
       await publish()
     })
   }
-  /** M11f: 「새 판 받기」 and 「이 캐릭터용 몸 틀 만들기」, each one step of the 모형 draft. */
-  const planAct = (type: 'takePlan' | 'copyPlan'): void => {
-    if (!view) return
-    const from = view.plan.name
-    void perform(async () => {
-      const result = await window.aixelMannequin.act(target, { type, hash: view.hash })
-      if (!result.ok) throw new Error(result.error)
-      await publish(result.value)
-      setPlanNote(type === 'takePlan'
-        ? `${from}에서 ${result.value.plan.name}${wordRo(result.value.plan.name)} 바꿨습니다. 확정하면 관절 단계부터 앞 단계가 바뀐 것으로 봅니다.`
-        : `이 캐릭터용 몸 틀 ${result.value.plan.name}${wordJosa(result.value.plan.name, '을', '를')} 만들고 모형을 옮겼습니다. 「몸 틀 열기」에서 고쳐 확정한 뒤 「새 판 받기」를 누릅니다.`)
-      onPlansChanged?.()
-    })
-  }
-  const undoWhy = busy ? '저장 중입니다.' : !view?.undoId && !wheelFit.current ? '되돌릴 편집이 없습니다.' : null
-  const redoWhy = busy ? '저장 중입니다.' : !view?.redoId ? '다시 할 편집이 없습니다.' : null
-  const moveWhy = part && part.angles.length === 0 && mode === 'rotate' ? `${part.label}${wordJosa(part.label, '은', '는')} 돌리지 않습니다. 「관절 자리 옮기기」로 맞춥니다.`
-    : !part && mode === 'nudge' ? '자세 옮기기는 부위를 고르면 씁니다. 몸 전체는 「옮기기」로 옮깁니다.' : null
+  const undoWhy = busy ? '저장 중' : !view?.undoId && !wheelFit.current ? '되돌릴 편집 없음' : null
+  const redoWhy = busy ? '저장 중' : !view?.redoId ? '다시 할 편집 없음' : null
+  const moveWhy = part && part.angles.length === 0 && mode === 'rotate' ? `${part.label} · 안 돌림`
+    : !part && mode === 'nudge' ? '부위 먼저' : null
   const modeWords = modeHelp(mode, !!part)
   const savePng = (k: 1 | 4): void => {
     if (!view || !fit) return
@@ -656,10 +655,10 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
     void perform(async () => {
       const result = await window.aixelMannequin.savePng(target, { hash: view.hash, pose: fit.rest, zoom: k, overPicture })
       if (!result.ok) throw new Error(result.error)
-      setSaved(result.value ? `저장함: ${result.value}` : '저장을 그만뒀습니다.')
+      setSaved(result.value ? `저장함: ${result.value}` : '저장 취소')
     })
   }
-  const saveWhy = busy ? '저장 중입니다.' : !view ? '작업본을 읽는 중입니다.' : preview ? '고치던 값을 먼저 저장해 주세요.' : null
+  const saveWhy = busy ? '저장 중' : !view ? '작업본 읽는 중' : preview ? '저장 먼저' : null
 
   function key(event: React.KeyboardEvent): void {
     const typing = /^(INPUT|TEXTAREA|SELECT)$/.test((event.target as HTMLElement).tagName)
@@ -690,24 +689,24 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
               <button type="button" className="ed-btn-sm" disabled={!!saveWhy} onClick={() => savePng(1)}>자세 PNG 저장 · 1배</button>
               <button type="button" className="ed-btn-sm" disabled={!!saveWhy} onClick={() => savePng(4)}>4배</button>
             </div>
-            <p className="dim-text mq-line">{saveWhy ?? saved ?? '지금 자세를 부위 색과 관절 점으로 저장합니다.'}</p>
+            {saveWhy || saved ? <p className="dim-text mq-line">{saveWhy ?? saved}</p> : null}
           </section>
           {plan ? <section className="mq-more-sec" role="group" aria-label="몸 틀 바꾸기">
-            <span className="mq-group-label">몸 틀 · {plan.name} · {plan.newer ? `몸 틀 ${plan.newer}판이 있음` : '이 틀의 최신 판'}</span>
+            <span className="mq-group-label">몸 틀 · {plan.name} · {plan.newer ? `몸 틀 ${plan.newer}판 있음` : '최신 판'}</span>
             <div className="sc-actions">
-              <button type="button" className="ed-btn-sm" disabled={!!editWhy || !plan.newer} title={plan.newer ? undefined : '받을 새 판이 없습니다.'} onClick={() => planAct('takePlan')}>새 판 받기</button>
+              {plan.newer ? <button type="button" className="ed-btn-sm" disabled={!!editWhy} onClick={() => planAct('takePlan')}>새 판 받기</button> : null}
               <button type="button" className="ed-btn-sm" disabled={!!editWhy || !!plan.copyWhy} title={plan.copyWhy ?? undefined} onClick={() => planAct('copyPlan')}>이 캐릭터용 몸 틀 만들기</button>
               {onOpenBody && !plan.copyWhy ? <button type="button" className="ed-btn-sm" onClick={leave(() => onOpenBody(plan.id))}>몸 틀 열기</button> : null}
             </div>
-            <p className="dim-text pm-why">{planNote ?? (plan.copyWhy ? plan.copyWhy : '몸 틀은 라이브러리에서 고칩니다. 새 판은 「새 판 받기」를 눌러야 이 캐릭터에 들어옵니다.')}</p>
+            {planNote || plan.copyWhy ? <p className="dim-text pm-why">{planNote ?? plan.copyWhy}</p> : null}
           </section> : null}
         </MoreMenu>
         {onTask ? <>
-          <span className="ed-state">{taskWhy ?? '고친 값은 작업본에 저장했습니다 · 확정은 자세 확인에서 한 번에 합니다'}</span>
+          <span className="ed-state">{taskWhy ?? '작업본 저장됨'}</span>
           <button type="button" className="ed-commit" disabled={taskWhy !== null} onClick={leave(onTask)}>자세 확인으로 돌아가기</button>
         </> : <>
-          {stage?.state === 'confirmed' && <ModelNextActions rigged={!!view?.partRig} parts={parts} onStage={(id) => leave(() => onNextStage(id))()} onMotions={leave(onMotions)} />}
-          <span className="ed-state">{confirmWhy ?? `${versionWords} · 지금 작업본을 확정할 수 있습니다`}</span>
+          {stage?.state === 'confirmed' && <ModelNextActions rigged={!!view?.partRig} parts={parts} onStage={(id) => leave(() => onNextStage(id))()} onMotions={leave(onMotions)} onAddParts={onStage ? leave(onStage) : undefined} />}
+          <span className="ed-state">{confirmWhy ?? versionWords}</span>
           <button type="button" className="ed-commit" disabled={confirmWhy !== null} onClick={confirm}>판 확정</button>
           <PoseTaskLink confirmWhy={stage?.confirmWhy} onPoseTask={onPoseTask ? leave(onPoseTask) : undefined} />
         </>}
@@ -720,15 +719,14 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
               background: row.id === selected ? '#262626' : 'transparent', color: row.id === selected ? '#ffffff' : '#a3a3a3' }}
               onClick={() => { setSelected(row.id); setProblem(null) }}>
               <span>{row.label}</span>
-              <span className="mq-part-state">{row.id === selected ? '고름' : ''}</span>
+              <span className="mq-part-state" aria-hidden="true">{row.id === selected ? '고름' : ''}</span>
             </button>
           ))}
         </nav>
         <section className="mq-center">
           <MannequinViewport viewport={viewport} setOrbit={setOrbit} onPick={(hit) => { setSelected(hit); setProblem(null) }}
             ring={ringLabel && ringAngle && fit ? { at: ringLabel, text: `${ringAngle.label} ${numberText(fit.rest[`${part?.id ?? ROOT}.${ringAngle.name}`] ?? 0)}°` } : null}
-            label={`${partLabel} · ${mode === 'rotate' ? `돌리기${ringAngle ? ` · ${ringAngle.label}` : ''}` : mode === 'nudge' ? '자세 옮기기' : part ? '관절 옮기기' : '몸 옮기기'}`}
-            note="빈 곳을 끌면 보기가 돌고, 부위를 누르면 고릅니다. 고리와 화살표는 범위 끝에서 멈추고, Shift를 누르고 끌면 5°씩 돕니다." />
+            label={`${partLabel} · ${modeWords}${modeDetail ? ` · ${modeDetail}` : ''}`} />
           <div className="mq-overlay">
             <div className="mq-overlay-one">
               <div className="mq-box" style={{ width: drawn.width, height: drawn.height }}>
@@ -746,23 +744,20 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
                   <canvas ref={zoomed} className="mq-pixel mq-guide" style={{ opacity: overlayOpacity }} aria-label={`손질 그림과 모형 ${zoom}배`} />
                   {fit && top !== null && view ? <>
                     <button type="button" className="mq-handle mq-handle-ground" aria-label="바닥 기준점"
-                      title="끌거나 방향키로 바닥 기준점을 옮깁니다 (반 칸씩, Shift는 5칸씩)"
-                      style={{ left: edgeClamp((fit.ground.x + margin) * zoom, drawn.width * zoom), top: edgeClamp((fit.ground.y + margin) * zoom, drawn.height * zoom) }}
+                      title="←↑↓→ · 0.5픽셀 · Shift 5픽셀"
+                      style={{ transform: 'translate(-50%, -50%) scale(2)', left: edgeClamp((fit.ground.x + margin) * zoom, drawn.width * zoom), top: edgeClamp((fit.ground.y + margin) * zoom, drawn.height * zoom) }}
                       onPointerDown={(e) => startPull('ground', e)} onPointerMove={movePull} onPointerUp={endPull} onPointerCancel={endPull} onKeyDown={(e) => keyHandle('ground', e)} onKeyUp={keyRest} />
                     <button type="button" className="mq-handle mq-handle-scale" aria-label="크기"
-                      title="위아래로 끌거나, 휠을 굴리거나, ↑↓를 눌러 크기를 바꿉니다 (바닥 기준점은 그대로)"
-                      style={{ left: edgeClamp((fit.ground.x + margin) * zoom, drawn.width * zoom), top: edgeClamp((top + margin) * zoom, drawn.height * zoom) }}
+                      title="바닥 기준점 고정 · ↕ · 휠 · ↑↓"
+                      style={{ transform: 'translate(-50%, -50%) scale(2)', left: edgeClamp((fit.ground.x + margin) * zoom, drawn.width * zoom), top: edgeClamp((top + margin) * zoom, drawn.height * zoom) }}
                       onPointerDown={(e) => startPull('scale', e)} onPointerMove={movePull} onPointerUp={endPull} onPointerCancel={endPull} onKeyDown={(e) => keyHandle('scale', e)} onKeyUp={keyRest}>↕</button>
                   </> : null}
                 </div>
               </div>
-              <span className="dim-text">{zoom}배 · 손질 그림 위에 부위 색, 관절은 검은 점 · 어두운 둘레는 캔버스 밖</span>
+              <span className="dim-text">{zoom}배 · 색으로 부위 구분 · 검은 점은 관절 · 어두운 둘레는 캔버스 밖</span>
             </div>
             <div className="mq-overlay-side">
               <OpacityControl label="모형" visible={!!picture && !!model} value={guideOpacity} onChange={setGuideOpacity} />
-              <p className="mq-handle-help"><strong>크기</strong> · 머리 위 ↕를 위아래로 끌거나 휠을 굴립니다. Tab으로 ↕를 고른 뒤 ↑↓를 눌러도 됩니다.</p>
-              <p className="mq-handle-help"><strong>바닥</strong> · 흰 십자를 끕니다. 십자를 고른 뒤 방향키를 누르면 반 칸씩, Shift를 함께 누르면 5칸씩 옮깁니다.</p>
-              <p className="dim-text mq-handle-help">끌기는 놓을 때, 휠과 방향키는 멈추고 잠시 뒤 한 번의 편집으로 저장합니다.</p>
             </div>
           </div>
           <footer className="sc-footer mq-tools">
@@ -771,7 +766,7 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
               {(['rotate', 'translate', 'nudge'] as const).map((value) => (
                 <button key={value} type="button" className={value === 'translate' ? 'ed-btn-sm mq-translate' : 'ed-btn-sm'} aria-pressed={mode === value} onClick={() => setMode(value)}
                   style={{ background: mode === value ? '#404040' : 'transparent', color: mode === value ? '#ffffff' : '#a3a3a3' }}>
-                  {value === 'rotate' ? '돌리기' : value === 'translate' ? part ? '관절 자리 옮기기' : '옮기기' : '자세 옮기기'}
+                  {modeHelp(value, !!part)}
                 </button>
               ))}
             </div>
@@ -784,7 +779,7 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
               <button type="button" className="ed-btn-sm" onClick={() => setOrbit((o) => ({ ...o, azimuth: 90, elevation: 0 }))}>왼옆</button>
               <button type="button" className="ed-btn-sm" onClick={() => setOrbit((o) => ({ ...o, azimuth: 0, elevation: 89 }))}>위</button>
             </div>
-            <span className="sc-footer-why" title={moveWhy ?? modeWords}>{moveWhy ?? modeWords}</span>
+            {moveWhy ? <span className="sc-footer-why" title={moveWhy}>{moveWhy}</span> : null}
           </footer>
           <footer className="sc-footer">
             <button className="ed-btn-sm" type="button" disabled={!!undoWhy} onClick={() => history('undo')}>되돌리기</button>
@@ -792,11 +787,11 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
             <span className="mq-history">{undoWhy ?? `마지막 편집: ${view?.lastEdit?.reason ?? '없음'}`}{redoWhy && redoWhy !== undoWhy ? ` · ${redoWhy}` : ''}</span>
           </footer>
           <div className="sc-status" aria-live="polite">
-            <span>{error || (busy ? '작업본 저장 중…' : preview ? '고친 값을 미리 보는 중 · 놓거나 Enter면 저장, Esc는 되돌림' : '작업본')}</span>
+            <span>{error || (busy ? '작업본 저장 중' : preview ? '미리 보기 · Esc로 취소' : '작업본')}</span>
           </div>
         </section>
         <aside className="ed-side mq-side">
-          <p id="mq-fit-help" className="dim-text mq-fit-help">{note ? <strong>{note} </strong> : null}{fitWhy ? `손질 그림에 맞추기 · ${fitWhy}` : '손질 그림에 맞추기는 크기와 바닥 줄을 손질 그림의 칠한 칸에, 가로를 발 가운데에 맞춥니다.'}</p>
+          <p id="mq-fit-help" className="dim-text mq-fit-help">{note ? <strong>{note} </strong> : null}{fitWhy ?? '크기·바닥점 · 손질 그림에 맞춤'}</p>
           <section className="ed-side-sec mq-props">
             <h2>{partLabel}</h2>
             <div className="mq-fields">{panel}</div>
@@ -809,7 +804,7 @@ export function MannequinEditor({ target: given, onBack, onStage, onNextStage, o
                 <p key={check.id} className="mq-check">
                   <span className="sc-check-level">{checkStateWord(check)}</span> {check.label} · {check.text}
                 </p>
-              )) ?? <p className="dim-text">검사를 읽는 중입니다…</p>}
+              )) ?? <p className="dim-text">검사 읽는 중</p>}
             </div>
           </section>
         </aside>

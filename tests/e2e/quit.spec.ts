@@ -48,9 +48,9 @@ test('the app quits after many runs on two assets', async () => {
       await p.getByRole('button', { name: '다시 요청' }).click()
     }
     const accept = async (p: Page): Promise<void> => {
-      await expect(p.getByRole('button', { name: '받아들이기' })).toBeEnabled({ timeout: 30_000 })
-      await p.getByRole('button', { name: '받아들이기' }).click()
-      await expect(p.getByRole('button', { name: '받아들이기' })).toHaveCount(0)
+      await expect(p.getByRole('button', { name: '받기', exact: true })).toBeEnabled({ timeout: 30_000 })
+      await p.getByRole('button', { name: '받기', exact: true }).click()
+      await expect(p.getByRole('button', { name: '받기', exact: true })).toHaveCount(0)
       await p.waitForTimeout(500)
     }
 

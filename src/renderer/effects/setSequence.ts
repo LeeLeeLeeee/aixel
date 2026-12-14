@@ -75,9 +75,9 @@ export function sequenceParts(phases: readonly { phase: SetPhase; effect: StageE
 /** 지금 트는 단계 글(「지금: 날아감」). */
 export function sequenceCaption(parts: readonly SequencePart[], effectMs: number | null | undefined): string {
   if (effectMs === undefined) return ''
-  if (effectMs === null) return parts.length ? '지금: 동작' : '넣은 이펙트가 없습니다'
+  if (effectMs === null) return parts.length ? '동작' : '이펙트 없음'
   const part = parts.find((p) => effectMs >= p.start && effectMs < p.start + p.ms)
-  return part ? `지금: ${SET_PHASE_LABELS[part.phase]}` : '지금: 끝남'
+  return part ? SET_PHASE_LABELS[part.phase] : '끝남'
 }
 
 type Box = { left: number; top: number; right: number; bottom: number }

@@ -39,6 +39,7 @@ export function useSceneRender(p: {
   const kind = p.target.stageId === SCENE_STAGES.motion ? 'motion' : 'still'
   const [inputs, setInputs] = useState<SceneRenderInput[] | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [retry, setRetry] = useState(0)
   const [version, setVersion] = useState<number | null>(null)
   const [takeId, setTakeId] = useState<string | null>(null)
   const [scope, setScope] = useState<Scope>('all')
@@ -55,7 +56,7 @@ export function useSceneRender(p: {
       setError(r.ok ? null : r.error)
     })
     return () => { live = false }
-  }, [p.on, p.target.root, p.target.assetId, p.target.stageId, p.readKey])
+  }, [p.on, p.target.root, p.target.assetId, p.target.stageId, p.readKey, retry])
   useEffect(() => {
     let live = true
     const hash = p.draftHash
@@ -66,28 +67,35 @@ export function useSceneRender(p: {
 
   const input = inputs?.find((row) => row.version === version) ?? inputs?.at(-1) ?? null
   const takes = input?.takes.filter((take) => take.kind === kind) ?? []
+  const takeLabels = takes.map((row, i) => `${i + 1}. ${takeWords(row, input?.clips ?? [])}`)
   const take = takes.find(({ id }) => id === takeId) ?? takes[0] ?? null
   const set = draftSet?.hash === p.draftHash ? draftSet?.set ?? null : null
   const row = set?.directions.find(({ id }) => id === direction) ?? set?.directions.find(({ id }) => id === set.baseDirection) ?? null
   const cut = Math.min(frame, Math.max(0, (row?.frames.length ?? 1) - 1))
   const rerun = !!set
-  const cutWhy = scope === 'all' ? '전체 렌더는 모든 방향과 컷을 그립니다.'
-    : !set ? '작업본에 렌더 세트가 있으면 방향과 컷을 고를 수 있습니다.'
-    : row?.frames.length === 1 ? '이 방향에는 컷이 하나입니다.' : ''
-  const why = p.busyWhy ?? (inputs === null ? '조명과 카메라 판 목록을 읽는 중입니다.'
-    : error ? `조명과 카메라 판을 읽지 못했습니다. ${error}`
-    : !input ? '조명과 카메라의 판을 먼저 확정해 주세요.'
-    : !take ? (kind === 'still' ? '이 조명과 카메라 판에 정지 계획이 없습니다.' : '조명과 카메라의 컷 계획에서 동작 계획을 만들어 확정해 주세요.')
-    : scope === 'cuts' ? partialWhy() ?? (!reason.trim() ? '다시 그리는 까닭을 적어 주세요.' : null)
-    : rerun && !reason.trim() ? '다시 렌더하는 까닭을 적어 주세요.' : null)
+  const inputWhy = inputs === null ? '조명과 카메라 판 읽는 중'
+    : error ? `조명과 카메라 판 읽기 실패 · ${error}`
+    : !input ? '조명과 카메라 · 판 확정 먼저' : null
+  const takeWhy = input && !take ? `조명과 카메라 · ${kind === 'still' ? '정지' : '동작'} 계획 확정 먼저` : null
+  const oldCount = set?.directions.reduce((n, d) => n + d.frames.length, 0) ?? 0
+  const cutWhy = scope === 'cuts' ? partialWhy() : null
+  const reasonWhy = (scope === 'cuts' || rerun) && !reason.trim() ? '다시 렌더하는 까닭 먼저' : null
+  const why = p.busyWhy ?? inputWhy ?? takeWhy ?? cutWhy ?? reasonWhy
+  const change = scope === 'all'
+    ? oldCount ? `받기 · 기존 ${oldCount}컷을 새 렌더로 바꿈` : '결과 비교 후 받기'
+    : row ? `받기 · ${DIRECTION_WORDS[row.id]} 컷 ${cut + 1}만 바꿈` : ''
   function partialWhy(): string | null {
-    if (!p.draftHash) return '작업본이 없어 고른 컷만 다시 그릴 수 없습니다. 전체 렌더를 실행해 주세요.'
-    if (draftSet?.hash !== p.draftHash) return '작업본의 렌더 세트를 읽는 중입니다.'
-    if (!set) return '작업본에 렌더 세트가 없어 고른 컷만 다시 그릴 수 없습니다. 전체 렌더를 실행해 주세요.'
+    if (!p.draftHash) return '작업본 없음 · 전체 렌더 먼저'
+    if (draftSet?.hash !== p.draftHash) return '작업본 렌더 읽는 중'
+    if (!set) return '작업본 렌더 없음 · 전체 렌더 먼저'
     if (input && p.draftInput !== null && p.draftInput !== input.version) {
-      return `작업본은 조명과 카메라 ${p.draftInput}판으로 렌더했습니다. 고른 컷만 다시는 같은 판에서만 됩니다. 전체 렌더를 실행해 주세요.`
+      return `작업본의 조명과 카메라 ${p.draftInput}판 선택 또는 전체 렌더`
     }
-    if (take && set.takeId !== take.id) return `작업본 세트는 계획 ${set.takeId}입니다. 고른 컷만 다시는 같은 계획에서만 됩니다. 전체 렌더를 실행해 주세요.`
+    if (take && set.takeId !== take.id) {
+      const draftPlan = takeLabels[takes.findIndex(({ id }) => id === set.takeId)]
+      const restore = draftPlan ? `작업본 계획 「${draftPlan}」 선택` : '작업본 컷 계획 없음'
+      return `${restore} · 전체 렌더를 받으면 기존 ${oldCount}컷을 바꿈`
+    }
     return null
   }
   const send = (): void => {
@@ -115,17 +123,26 @@ export function useSceneRender(p: {
               <option value="">확정한 판 없음</option>}
           </select>
         </label>
+        <div className="act-row" style={{ minHeight: 36 }}>
+          <span className="hint">{inputWhy ?? ''}</span>
+          {error && <button type="button" className="btn btn-sm" onClick={() => {
+            setError(null)
+            setInputs(null)
+            setRetry((n) => n + 1)
+          }}>입력 판 다시 읽기</button>}
+        </div>
         <label className="paint-field">
           계획
           <select value={take?.id ?? ''} disabled={!takes.length} onChange={(event) => setTakeId(event.currentTarget.value)}>
-            {takes.length ? takes.map((row) => <option key={row.id} value={row.id}>{row.id} · {takeWords(row, input?.clips ?? [])}</option>) :
+            {takes.length ? takes.map((row, i) => <option key={row.id} value={row.id}>{takeLabels[i]}</option>) :
               <option value="">{kind === 'still' ? '정지 계획 없음' : '동작 계획 없음'}</option>}
           </select>
         </label>
+        <p className="hint scene-render-cut-why">{takeWhy ?? ''}</p>
         <label className="paint-field">
           범위
           <select value={scope} onChange={(event) => setScope(event.currentTarget.value as Scope)}>
-            <option value="all">전체 렌더 · 모든 방향과 컷</option>
+            <option value="all">전체 렌더 · 모든 방향·컷</option>
             <option value="cuts">고른 컷만 다시 · 나머지는 그대로</option>
           </select>
         </label>
@@ -133,7 +150,7 @@ export function useSceneRender(p: {
           <label className="paint-field">
             방향
             <select value={row?.id ?? ''} disabled={scope !== 'cuts' || !set} onChange={(event) => { setDirection(event.currentTarget.value as SceneDirectionId); setFrame(0) }}>
-              {(set?.directions ?? []).map(({ id }) => <option key={id} value={id}>{DIRECTION_WORDS[id]} {id}</option>)}
+              {(set?.directions ?? []).map(({ id }) => <option key={id} value={id}>{DIRECTION_WORDS[id]}</option>)}
             </select>
           </label>
           <label className="paint-field">
@@ -143,21 +160,16 @@ export function useSceneRender(p: {
             </select>
           </label>
         </div>
-        <p className="hint scene-render-cut-why">{cutWhy}</p>
+        <p className="hint scene-render-cut-why">{cutWhy ?? (scope === 'cuts' && row?.frames.length === 1 ? '정지 · 1컷' : '')}</p>
         <label className="paint-field">
           까닭
-          <input type="text" value={reason} placeholder={rerun || scope === 'cuts' ? '다시 렌더하는 까닭' : '첫 렌더는 비워도 됩니다'}
+          <input type="text" value={reason} placeholder={rerun || scope === 'cuts' ? '다시 렌더하는 까닭' : '첫 렌더 · 선택 입력'}
             onChange={(event) => setReason(event.currentTarget.value)} />
         </label>
+        <p className="hint scene-render-cut-why">{reasonWhy ?? ''}</p>
       </div>
-      {sendAbove ? <p className="hint">고른 뒤 위 할 일의 「렌더 실행」을 누릅니다.</p> : (
-        <>
-          <button type="button" className="btn btn-sm" disabled={!!why} onClick={send}>{label}</button>
-          <p className="hint why-slot">{why ?? (scope === 'cuts'
-            ? `${row ? `${DIRECTION_WORDS[row.id]} 컷 ${cut + 1}` : '고른 컷'}만 다시 그리고 다른 컷의 PNG는 그대로 둡니다.`
-            : '앱이 화면 밖에서 방향마다 렌더합니다. 결과를 비교한 뒤 작업본에 넣습니다.')}</p>
-        </>
-      )}
+      {!sendAbove && <button type="button" className="btn btn-sm" disabled={!!why} onClick={send}>{label}</button>}
+      <p className="hint why-slot">{p.busyWhy ?? (why ? '' : change)}</p>
     </section>
   )
   return { empty, label, why, send, card }

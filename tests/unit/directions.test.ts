@@ -159,7 +159,7 @@ describe.skipIf(!pythonPath)('쿼터뷰 두발: 07 → 08 → 방향 동작 → 
     await acceptPixelStage(prepared, await runPixelStage(prepared, dir), 'r-08')
     const view = await openStage(target('08-parts-ne'))
     const recompose = view.checks!.checks.find(({ id }) => id === 'recompose')!
-    expect(recompose).toMatchObject({ ok: true, amount: '0칸' })
+    expect(recompose).toMatchObject({ ok: true, amount: '0픽셀' })
     const layer = rigIn((await new StageStore<PixelDocument>(asset, '08-parts-ne').readDraft()).document)
     // Joints come from the model turned to ne. Facing ne, the right side points se, toward the camera.
     expect(layer.skeleton!.bones.find(({ id }) => id === 'arm_r_up')!.side).toBe('near')

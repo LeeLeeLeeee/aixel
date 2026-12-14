@@ -24,12 +24,12 @@ export function TaskRecords({ task, stages, runs, labels, shown, viewing, onView
   const old = viewing !== null && viewing !== task.versions.at(-1)?.representative.version
   const rows = taskRecordRows(task, stages, shown, !old)
   const name = TASK_NAMES[task.id]
-  const summary = shown ? `${name} ${shown.representative.version}판` : rows.some(({ version }) => version !== null) ? `${name} 확정 전 · 안의 단계 일부는 확정함` : '확정 전 · 모두 작업본'
+  const summary = shown ? `${name} ${shown.representative.version}판` : rows.some(({ version }) => version !== null) ? `${name} 확정 전 · 확정한 내부 판 있음` : '확정 전 · 모두 작업본'
   const versions = [...task.versions].reverse()
   return (
     <details className="task-records">
       <summary><span className="strong">안에 남은 기록</span> <span className="hint">· {summary}</span></summary>
-      {shown?.problems.length ? <p className="hint hint-warn">{shown.problems.join(' ')} 이 판으로 다시 만들거나 보내지 않습니다.</p> : null}
+      {shown?.problems.length ? <p className="hint hint-warn">기록용 · 다시 만들기·보내기 제한 · {shown.problems.join(' ')}</p> : null}
       <table className="task-records-table">
         <thead>
           <tr><th scope="col">앱 안의 단계</th><th scope="col">판</th><th scope="col">무엇에서 만들었나</th><th scope="col">누가 · 언제</th><th scope="col">볼 수 있는 것</th></tr>
@@ -48,12 +48,10 @@ export function TaskRecords({ task, stages, runs, labels, shown, viewing, onView
               </td>
             </tr>
           ))}
-          {rows.length === 0 ? <tr><td colSpan={5} className="hint">아직 남은 기록이 없습니다.</td></tr> : null}
+          {rows.length === 0 ? <tr><td colSpan={5} className="hint">기록 없음</td></tr> : null}
         </tbody>
       </table>
-      <p className="hint">
-        {shown ? '확정할 때 안의 단계 판을 함께 저장했습니다.' : `확정을 누르면 안의 작업본이 「${name} ${(task.versions.at(-1)?.representative.version ?? 0) + 1}판」으로 함께 저장됩니다. 하나라도 저장하지 못하면 확정으로 치지 않습니다.`}
-      </p>
+      <p className="hint">{shown ? '확정할 때 안의 판을 함께 저장함' : '확정하면 안의 작업본을 모두 함께 저장합니다.'}</p>
       {versions.length ? (
         <div className="task-records-versions" role="group" aria-label={`${name} 판`}>
           <span className="hint">확정한 판</span>
