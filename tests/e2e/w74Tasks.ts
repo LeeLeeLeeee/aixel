@@ -82,3 +82,11 @@ export async function pixelReady(page: Page): Promise<void> {
   await expect(taskHead(page)).toHaveText('픽셀 손질')
   await expect(page.getByRole('region', { name: '정리 선택과 AI 추천' })).toBeVisible({ timeout: 60_000 })
 }
+
+/** 픽셀 손질 opens on its one picture (W74 리드 결정, fix9); the line under it compares, and counts cells, once 밀어 보기 is on. */
+export async function compareOn(page: Page): Promise<void> {
+  const wipe = page.getByRole('group', { name: '비교', exact: true }).getByRole('button', { name: /^밀어 보기 · / })
+  await expect(wipe).toBeVisible({ timeout: 30_000 })
+  if ((await wipe.innerText()).trim() === '밀어 보기 · 끔') await wipe.click()
+  await expect(wipe).toHaveText('밀어 보기 · 켬')
+}

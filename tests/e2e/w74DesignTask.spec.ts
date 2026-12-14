@@ -14,7 +14,7 @@ import { CHARACTER_TASK_IPC } from '../../src/shared/characterTasks'
 import { RUN_IPC, type AixelRunsApi } from '../../src/shared/runs'
 import { toTaskScreen } from './stageScreen'
 import { pauseIpc, prepareFakeAi, prepareTaskFixture } from './taskFixture'
-import { action, button, DESIGN_PICTURES, launchTaskApp, ONBOARDING, openPage, pixelReady, pythonPath, RED, shot, spiritImage, taskCard, taskHead, workDir } from './w74Tasks'
+import { action, button, compareOn, DESIGN_PICTURES, launchTaskApp, ONBOARDING, openPage, pixelReady, pythonPath, RED, shot, spiritImage, taskCard, taskHead, workDir } from './w74Tasks'
 
 // W74 화면 시험 다시 짜기 · 디자인 고르기 (test-plan.md D01–D04). Each check starts from its own library copy.
 
@@ -55,6 +55,7 @@ test('D01 디자인만 확정한 캐릭터: 같은 디자인 판으로 픽셀 �
       await make.click()
       await pixelReady(page)
       await expect(make).toHaveCount(0)
+      await compareOn(page)
       await expect(page.locator('.task-compare-line')).toContainText('원본 · 게임 크기로 바꾼 그대로')
       await shot(page, 'd01-made')
 
@@ -166,6 +167,10 @@ test('D02a 시안 요청: 로그인 실패 뒤 다시, 그리는 중 취소, 정
       await expect(cancel).toBeVisible({ timeout: 30_000 })
       await cancel.click()
       await expect(cancel).toHaveCount(0, { timeout: 30_000 })
+      // A cancel is no failure (t-dp 보고서 흠 5): 「취소함」, not 「실행이 끝나지 못했습니다」.
+      await expect(action(page)).toContainText('취소함')
+      await expect(action(page)).toContainText('실행을 취소했습니다 (Codex · 실행 3)')
+      await expect(action(page)).not.toContainText('실행이 끝나지 못했습니다')
       await expect(cards).toHaveCount(1)
       expect(await cards.nth(0).locator('.design-card-big img').getAttribute('src')).toBe(firstPicture)
       await shot(page, 'd02a-canceled')
@@ -309,6 +314,15 @@ test('D03 시안 고르기와 취소, 격자 크기 바꾸기, 확정한 크기�
       await expect(confirm).toBeEnabled({ timeout: 60_000 })
       const gamePicture = () => first.locator('img.design-card-fit').getAttribute('src')
       const autoPicture = await gamePicture()
+      // t-dp 보고서 흠 1: 확정 sits in one place on every visit. Clicking a card scrolls the task body a little (the
+      // way a person scrolls to reach it), so the place is read in the body's content, not on the screen.
+      const placeInBody = () => confirm.evaluate((el) => {
+        const body = el.closest('.task-body')
+        if (!body) throw new Error('일 화면 본문이 없습니다.')
+        const r = el.getBoundingClientRect()
+        return { x: r.x, y: r.y + body.scrollTop, scrolled: body.scrollTop }
+      })
+      const visitAt = await placeInBody()
 
       // 48 칸 wide: the picked 시안 is worked out again; 확정 waits in the same place, then opens on a new picture.
       const summary = page.locator('.card', { has: page.getByRole('heading', { name: /^고른 시안이 바뀌는 점/ }) })
@@ -341,6 +355,9 @@ test('D03 시안 고르기와 취소, 격자 크기 바꾸기, 확정한 크기�
       await expect(picked(first)).toBeVisible()
       await expect(pick(third)).toBeVisible()
       await expect(first).toContainText('계산 끝', { timeout: 60_000 })
+      await expect(confirm).toBeEnabled()
+      const again = await placeInBody()
+      expect({ x: again.x, y: again.y }).toEqual({ x: visitAt.x, y: visitAt.y })
       await pickSize(sized, false)
       expect(await gamePicture()).toBe(sizedPicture)
 
@@ -353,6 +370,23 @@ test('D03 시안 고르기와 취소, 격자 크기 바꾸기, 확정한 크기�
       expect(handedPixels).toEqual(pixelsOf(sizedPicture))
       const design = await new StageStore<PixelDocument>(asset, '01-design').latestVersion()
       expect(handed.origin?.inputs).toEqual([expect.objectContaining({ stageId: '01-design', version: 1, hash: design?.documentHash })])
+
+      // W2-06 (묶음 B): with 1판 confirmed, 「확정 판과 견주기」 keeps the confirmed 시안 1 as its base. With 시안 1 still
+      // picked it shows that one alone; picking 시안 3 puts it over the base, and the card does not move.
+      const versus = page.getByRole('region', { name: '확정 판과 견주기' })
+      const versusLine = versus.locator('.task-compare-line')
+      await expect(versusLine).toHaveText('다른 시안을 고르면 확정한 시안 1과 견줍니다.')
+      await expect(versus.locator('.pic-layer img')).toHaveCount(1)
+      const versusAt = await versus.boundingBox()
+      await pick(third).click()
+      await expect(picked(third)).toBeVisible()
+      await expect(versusLine).toContainText('비교: 확정 1판 · 시안 1 ↔ 고른 시안 3', { timeout: 60_000 })
+      await expect(versus.getByRole('button', { name: /^밀어 보기 · / })).toHaveText('밀어 보기 · 켬')
+      await expect(versus.locator('.pic-tag-left')).toHaveText('왼쪽 · 확정 1판 · 시안 1')
+      await expect(versus.locator('.pic-tag-right')).toHaveText('오른쪽 · 고른 시안 3')
+      const versusNow = await versus.boundingBox()
+      expect([versusNow?.x, versusNow?.height]).toEqual([versusAt?.x, versusAt?.height])
+      await shot(page, 'd03-versus')
     } finally {
       await app.close()
     }

@@ -556,6 +556,7 @@ export function acceptedCleanRun(stage: StageView, runs: RunView[]): RunView | u
  * The newest run of a task's stages, when it ended without a result (failed or canceled). W74 wfix 11: a version of
  * the run's own stage confirmed after that run ended (made another way) leaves the failure to the records only; 리뷰 2:
  * another stage of the task confirmed meanwhile does not (손질 failed, 픽셀 원본 confirmed: 손질 is still not done).
+ * A canceled run goes with a version of any of the task's stages (fix9 리뷰 4).
  */
 export function taskStopped(task: Pick<CharacterTaskView, 'stageIds'>, stages: readonly StageView[], runs: RunView[]): RunView | null {
   const mine = runs.filter((run) => task.stageIds.includes(run.target.stageId) && run.task.kind !== 'check' && run.task.kind !== 'motionDraft')
@@ -564,7 +565,10 @@ export function taskStopped(task: Pick<CharacterTaskView, 'stageIds'>, stages: r
   const stopped = stage ? lastStoppedRun(stage, runs) : null
   if (!stage || !stopped?.endedAt) return stopped
   const ended = stopped.endedAt
-  const madeSince = stage.versions.some(({ committedAt }) => committedAt > ended)
+  // W74 fix9 리뷰 4: a canceled run is no failure; a version of any of the task's stages after it (픽셀 손질 confirmed
+  // with the 픽셀 and 정리 versions it had) clears it.
+  const checked = stopped.state === 'canceled' ? stages.filter(({ def }) => task.stageIds.includes(def.id)) : [stage]
+  const madeSince = checked.some(({ versions }) => versions.some(({ committedAt }) => committedAt > ended))
   return madeSince ? null : stopped
 }
 
@@ -665,7 +669,7 @@ export interface TaskActionInput {
   viewing: number | null
   /** The run of the task's stages that belongs on screen now (stageRun), or null. */
   run: Pick<RunView, 'state' | 'decision'> | null
-  /** The newest run of the task ended without a result (failed or canceled) and nothing came after it. */
+  /** The newest run of the task failed and nothing came after it (W74 t-dp 흠 5: a canceled one is not 막힘). */
   stopped: boolean
   /** A proposal (후보 적용, AI 추천, 다시 요청한 결과) overlaps cells the person painted. */
   clash: boolean

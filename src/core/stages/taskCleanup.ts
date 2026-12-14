@@ -276,9 +276,11 @@ export async function actPixelTask(target: CharacterTaskTarget, action: PixelTas
   const asset = await stageAsset(target)
   await graphLock(asset, async () => {
     await refuseHeld(asset.dir, 'edit')
-    guard?.()
     const ctx = await stageContext({ ...target, stageId: TOUCH })
     const work = await pixelWork(ctx)
+    // W74 t-dp 흠 3: 직접 칠하기 opens the 손질 작업본 that is there while a run works, as the 손질 단계 화면's
+    // 「직접 고치기」 does (an AI result lands in its own draft and meets the painted cells as 겹친 칸); making it waits.
+    if (action.kind !== 'edit' || !work?.hand) guard?.()
     if (!work) throw new Error('픽셀 작업본을 먼저 준비해 주세요.')
     if (work.hand?.origin?.pending) throw new Error('손질 실행 결과를 먼저 처리해 주세요.')
     if (action.kind === 'upstream') return choosePixelHandoff(work, action, guard)

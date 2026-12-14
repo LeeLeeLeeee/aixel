@@ -279,12 +279,25 @@ export function poseCuts(stage: StageView): { frameId: string; label: string }[]
 }
 
 /** Why the redo cannot be sent yet (shown beside the button), or null. */
+/**
+ * W74 fix9 리뷰 2: 처음부터 다시 replaces the draft with a new picture, and cells painted while it works cannot go into
+ * it; painting (직접 칠하기, 직접 고치기) waits until its result is taken or thrown away. Other runs leave painting open:
+ * what the person paints meanwhile comes back as 겹친 칸.
+ */
+export function paintWaitsFor(run: RunView | null): string | null {
+  if (!run || run.worker.type !== 'cli' || run.task.kind !== 'redo' || run.task.redo.kind !== 'restart') return null
+  if (isEnded(run) && !(run.state === 'done' && run.decision === 'waiting')) return null
+  return '처음부터 다시 그리는 동안에는 직접 칠할 수 없습니다. 칠한 칸을 새 그림에 합칠 수 없어서, 결과를 받거나 버린 뒤에 칠합니다.'
+}
+
 export function redoBlock(stage: StageView, form: RedoForm, run: RunView | null): string | null {
   if (run && !isEnded(run)) return '이 단계의 실행이 끝난 뒤 다시 요청할 수 있습니다.'
   if (run?.state === 'done' && run.decision === 'waiting') return '실행 결과를 받아들이거나 버린 뒤 다시 요청할 수 있습니다.'
   if (stage.redoWhy) return stage.redoWhy
   if (form.kind !== 'restart' && !marksPoints(stage, form) && !form.reason.trim()) return '무엇이 아쉬운지 적어야 보낼 수 있습니다.'
   if (form.kind === 'painted' && form.painted.length === 0) return '그림 위에 고칠 곳을 한 칸 이상 칠해 주세요.'
+  // W74 t-dp 흠 4: a redo that goes on from the draft (not 처음부터 다시, not 시안) waits until the screen has read it.
+  if (!stage.def.candidates && form.kind !== 'restart' && !stage.draft && redoTask(stage, form).kind === 'redo') return '작업본을 읽은 뒤에 보낼 수 있습니다.'
   if (form.kind === 'cuts' && form.cuts.length === 0) {
     return stage.kindPanel?.panel === 'poses' ? '다시 그릴 자세를 하나 이상 골라 주세요.' : '편집기 타임라인에서 다시 그릴 컷을 고른 뒤 「고른 컷만 다시」를 눌러 주세요.'
   }
@@ -519,6 +532,16 @@ export const INNER_STAGE_WORDS: Record<string, string> = {
 export function innerStageName(stageId: string, label: string): string {
   const words = INNER_STAGE_WORDS[stageId]
   return words ? `${words} (${label})` : label
+}
+
+/**
+ * W74 t-dp 흠 5: a run the person canceled is not a failure. 「지금 할 일」 keeps the next thing to do; on the person's
+ * turn its chip says 「취소함」 (막힘 stays for failing checks) and its line names the run.
+ */
+export function canceledAction(kind: TaskActionKind, shown: { chip: Chip; text: string | null }, canceled: string | null): { chip: Chip; text: string | null } {
+  if (!canceled || !(kind === 'confirm' || kind === 'todo' || kind === 'done' || kind === 'blocked')) return shown
+  const line = `실행을 취소했습니다 (${canceled}). 작업본은 그대로입니다.`
+  return { chip: kind === 'blocked' ? shown.chip : { text: '취소함', tone: 'wait' }, text: shown.text ? `${line} ${shown.text}` : line }
 }
 
 /** The chip, headline and line of 「지금 할 일」 for each kind (taskActionKind). The buttons come from the task body. */

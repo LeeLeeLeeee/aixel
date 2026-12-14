@@ -7,7 +7,7 @@ import { CharacterTodos, useCharacterTodos } from '../CharacterTodos'
 import { compareLine, TaskCompareBar, TaskPicture, useTaskChecks, useTaskCompare, useTaskDiff } from './TaskCompare'
 import { taskActionFlags, taskActionKind, taskCheckStage, taskEntryStage, taskStopped, type TaskActionKind } from '../stageModel'
 import type { StageScreenProps } from '../StageScreen'
-import { designBatch, isEnded, stageRun, TASK_NAMES, taskActionWords, taskSub, workerLabel } from '../words'
+import { canceledAction, designBatch, isEnded, stageRun, TASK_NAMES, taskActionWords, taskSub, workerLabel } from '../words'
 import { TaskAction } from './TaskAction'
 import { wordRo } from '../../../shared/korean'
 import { DesignTask } from './DesignTask'
@@ -120,13 +120,16 @@ function TaskView(p: TaskScreenProps & { task: CharacterTaskView; frame: React.R
   const taskBusy = !!busy || p.refreshing
   const [recordPicture, setRecordPicture] = useState<{ label: string; src: string | null } | null>(null)
   const todos = useCharacterTodos({ root, assetId, current: task.stageIds, runs })
-  // 자세 확인 shows its one picture with the views first; its comparison with the 손질 그림 is turned on by hand.
-  const compare = useTaskCompare(taskId === 'pose' ? null : 'wipe')
+  // 픽셀 손질 and 자세 확인 open on their one picture (M47: 비교는 고를 때만); the comparison is turned on by hand.
+  const compare = useTaskCompare(taskId === 'pose' || taskId === 'pixel' ? null : 'wipe')
 
   const latest = task.versions.at(-1) ?? null
   const shown = (viewed !== null ? task.versions.find(({ representative }) => representative.version === viewed) : null) ?? latest
   const run = taskRun(task, view.stages, runs)
-  const stopped = run ? null : taskStopped(task, view.stages, runs)
+  const ended = run ? null : taskStopped(task, view.stages, runs)
+  // W74 t-dp 흠 5: a failed run stops the task (막힘); one the person canceled goes on to the next thing (canceledAction).
+  const stopped = ended?.state === 'failed' ? ended : null
+  const canceled = ended?.state === 'canceled' ? `${workerLabel(ended.worker)} · 실행 ${ended.number}` : null
   const inTask = view.stages.filter(({ def }) => task.stageIds.includes(def.id))
   const kind: TaskActionKind = taskActionKind({
     task, viewing: viewed, run, stopped: stopped !== null, saveError: failed, ...taskActionFlags(taskId, view, inTask)
@@ -216,8 +219,12 @@ function TaskView(p: TaskScreenProps & { task: CharacterTaskView; frame: React.R
   const finishedText = makeMotions
     ? '기준 그림이 끝났습니다. 정지 그림만 쓸 거면 바로 보냅니다. 움직임이 필요하면 동작을 만든 뒤 함께 보냅니다.'
     : '기준 그림이 끝났습니다. 게임에 보낼 수 있습니다. 고칠 곳이 있으면 다시 고쳐 확정합니다.'
+  const actionShown = (bodyText: string | null) => canceledAction(kind, {
+    chip: words.chip,
+    text: finished ? finishedText : kind === 'confirm' || kind === 'todo' || kind === 'upstream' || kind === 'asking' ? bodyText ?? words.text : words.text
+  }, canceled)
   const action = (bodyButtons: React.ReactNode, bodyText: string | null = null): React.JSX.Element => (
-    <TaskAction chip={words.chip} title={words.title} text={finished ? finishedText : kind === 'confirm' || kind === 'todo' || kind === 'upstream' || kind === 'asking' ? bodyText ?? words.text : words.text}>
+    <TaskAction {...actionShown(bodyText)} title={words.title}>
       {/* 리뷰 2: a record's picture replaces the task body until this button (or another version) ends it. */}
       {recordPicture ? <button type="button" className="btn" onClick={() => setRecordPicture(null)}>그림 보기 끝내기</button> : null}
       {kind === 'old-version' ? buttons : (

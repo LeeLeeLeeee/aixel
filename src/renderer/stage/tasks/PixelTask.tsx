@@ -4,6 +4,7 @@ import type { RunView } from '../../../shared/runs'
 import type { StageView } from '../../../shared/stages'
 import type { Mark } from '../Picture'
 import { touchOnlyPicture } from '../stageModel'
+import { isEnded, paintWaitsFor } from '../words'
 import { useRunReview } from '../useRunReview'
 import { PixelChoices, usePixelCleanupMarks, type PixelCleanupFocus } from './PixelChoices'
 import { PixelClash, PixelClashActions, usePixelClash, type PixelClashAction, type PixelClashView } from './PixelClash'
@@ -120,6 +121,7 @@ export function PixelTask(p: {
     if (asked.current !== prepareKey) runPrepare(prepareKey)
   }, [prepareKey])
 
+  const touchDraft = view.stages.find(({ def }) => def.id === TOUCH)?.draft ?? null
   const act = async (action: PixelTaskAction): Promise<boolean> => {
     setBusy(true)
     try {
@@ -206,7 +208,12 @@ export function PixelTask(p: {
   }
   // The 손질 작업본 is made by 준비: until then the editor would have nothing to open.
   const edit = async (): Promise<void> => {
-    if (!pixel) return
+    // fix9 리뷰 3: before the candidates are worked out (a run holds them back) the 손질 작업본 there opens as it is, as
+    // the 손질 단계 화면's 「직접 고치기」 opens it.
+    if (!pixel) {
+      if (touchDraft) p.onEditor(TOUCH, p.method)
+      return
+    }
     if (await act({ kind: 'edit', finalHash: pixel.finalHash })) p.onEditor(TOUCH, p.method)
   }
 
@@ -226,12 +233,17 @@ export function PixelTask(p: {
   const toTouch = touchOnly && p.onClassic
     ? <button type="button" className={make ? 'btn' : 'btn btn-primary'} onClick={() => p.onClassic?.(TOUCH)}>손질 단계 화면에서 이어 하기</button>
     : null
+  // W74 t-dp 흠 3: while a run works, or its result waits (fix9 리뷰 5), the editor opens the 손질 작업본 that is there;
+  // making one waits for the run. 처음부터 다시 keeps painting off until its result is handled (리뷰 2).
+  const runOpen = run !== null && (!isEnded(run) || (run.state === 'done' && run.decision === 'waiting'))
+  const editWaits = paintWaitsFor(run) ?? (pixel && runOpen && !touchDraft ? '손질 작업본은 실행 결과를 받거나 버린 뒤에 만들어집니다. 그때 직접 칠할 수 있습니다.' : null)
   const buttons = upstream ? pick.buttons : make ? <>{make}{toTouch}</> : toTouch ?? (clash
     ? <PixelClashActions clash={clash} choices={clashPick.choices} busy={busy || review.reading} onAction={(a) => void onClash(a)} />
     : (
       <>
         <button type="button" className="btn btn-primary" disabled={busy || !task.confirmHash || !pixel} title={task.confirmWhy ?? undefined} onClick={() => void confirm()}>픽셀 손질 확정</button>
-        <button type="button" className="btn" disabled={busy || !!task.lockedWhy || !pixel} title={task.lockedWhy ?? (pixel ? undefined : '바꿀 만한 칸을 찾은 뒤에 열 수 있습니다.')}
+        <button type="button" className="btn" disabled={busy || !!task.lockedWhy || (!pixel && !touchDraft) || editWaits !== null}
+          title={task.lockedWhy ?? editWaits ?? (pixel || touchDraft ? undefined : '바꿀 만한 칸을 찾은 뒤에 열 수 있습니다.')}
           onClick={() => void edit()}>직접 칠하기 · 편집기 열기</button>
         {seeResult}
       </>
@@ -270,6 +282,7 @@ export function PixelTask(p: {
       </main>
       <aside className="task-side">
         {p.action(buttons, text)}
+        {editWaits && !upstream && !clash ? <p className="hint">{editWaits}</p> : null}
         {actionError ? <p className="hint hint-warn" role="alert">{actionError}</p> : null}
         {review.error ? <p className="hint hint-warn" role="alert">{review.error}</p> : null}
         {prepareNote}
