@@ -1269,6 +1269,8 @@
 }
 .ed-tl-actions .btn-sm {
   flex: none;
+  /* W74 wfix-d: part of the timeline, which keeps its size until the user decides (not `.btn-sm`'s 36px). */
+  min-height: 0;
   height: 22px;
   padding: 0 8px;
 }

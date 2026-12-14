@@ -128,8 +128,9 @@
 .side-tabs .btn { padding-left: 4px; padding-right: 4px; white-space: nowrap; }
 .side-flow { display: flex; align-items: flex-start; gap: 10px; }
 .side-flow-fields { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
-.side-cross { display: grid; grid-template-columns: repeat(3, 28px); grid-template-rows: repeat(3, 28px); gap: 2px; flex: none; }
-.side-cross .btn { padding: 0; min-width: 0; height: 28px; }
+/* W74 wfix-d: the direction pad's buttons are 36px like the others. */
+.side-cross { display: grid; grid-template-columns: repeat(3, 36px); grid-template-rows: repeat(3, 36px); gap: 2px; flex: none; }
+.side-cross .btn { padding: 0; min-width: 0; height: 36px; }
 .side-cross-up { grid-area: 1 / 2; }
 .side-cross-left { grid-area: 2 / 1; }
 .side-cross-right { grid-area: 2 / 3; }
