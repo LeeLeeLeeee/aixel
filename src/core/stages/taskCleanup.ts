@@ -1,7 +1,7 @@
 import { mkdir, mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import type { CharacterTaskTarget, CleanupAdviceRequest, ConfirmTaskRequest, PixelTaskAction, PixelTaskView } from '../../shared/characterTasks'
+import type { CharacterTaskTarget, CleanupAdviceRequest, ConfirmTaskRequest, PixelTaskAction, PixelTaskView, PixelUpstream } from '../../shared/characterTasks'
 import { comparePixelMerge, overlapCellKey, resolvePixelMerge, type PixelMergeComparison } from '../../shared/pixelMerge'
 import { cleanCellSpans, type CleanupOverrides, type CleanupReview, type OverlapPick } from '../../shared/runs'
 import type { AssetHandle } from '../asset'
@@ -9,20 +9,21 @@ import { readCheckSettings } from '../checkSettings'
 import { exists, readJson, writeJsonAtomic } from '../fsx'
 import { hashJson } from '../hash'
 import { asRecord, type JsonValue } from '../json'
-import type { CellsChange } from '../methods/pixel/cells'
+import { applyCellsChange, type CellsChange } from '../methods/pixel/cells'
 import { parsePixelDocument, type PixelDocument } from '../methods/pixel/document'
 import { layerGrid } from '../methods/pixel/grid'
 import { refuseHeld } from '../migrationHold'
 import { documentHash, StageStore, type InputRef, type VersionFile } from '../stage'
 import { withStageLock } from '../stageLock'
 import { blockingChecks } from './recheck'
-import { CLEAN, DESIGN, PIXEL, TOUCH, characterGraph, stageAsset, stageContext, type StageContext } from './character'
+import { CLEAN, PIXEL, TOUCH, characterGraph, stageAsset, stageContext, type StageContext } from './character'
 import { cleanupReviewStart, judgeCleanup, parseCleanupReview, withCleanupSelection, type CleanupJudge } from './cleanupReview'
 import { body, preview } from './pictures'
-import { applyCleanupToLayers, designPng, planTaskCleanup, taskCleanupSettings, type PrepareStageOptions } from './runs'
+import { applyCleanupToLayers, designPng, planTaskCleanup, recordCanvas, taskCleanupSettings, type PrepareStageOptions } from './runs'
 import { graphLock, readPinned, saveStageArtifacts, stageChecks, versionRef, type PixelDraft } from './state'
 import { stageVersionMatch } from './stageStatus'
 import { commitTaskVersions } from './taskCommit'
+import { pixelDesign, readPixelHandoff, savePixelHandoff, usesHandoff } from './pixelHandoff'
 
 export const PIXEL_CLEANUP_FILE = '.pixel-cleanup.json'
 const stateName = PIXEL_CLEANUP_FILE
@@ -77,14 +78,19 @@ async function pixelWork(ctx: StageContext) {
   const cleanPixel = clean?.inputs.find(({ stageId }) => stageId === PIXEL)
   const oldPixel = restored && cleanPixel
   const activePixel = await sourceStage.hasDraft() ? await sourceStage.readDraft() : null
+  const handoff = await readPixelHandoff(asset)
+  const switched = handoff && hashJson(hand?.origin?.pixelDesign ?? null) === hashJson(handoff.design)
+  const priorPixel = handoff && !switched && usesHandoff(activePixel, handoff) ? handoff.before : activePixel
   const sourceVersion = oldPixel ? await readPinned(asset, oldPixel).catch(() => null) : await sourceStage.latestVersion()
-  const source = oldPixel || !activePixel ? (sourceVersion ? versionDraft(sourceVersion) : null) : activePixel
-  const design = source?.origin?.inputs.find(({ stageId }) => stageId === DESIGN)
+  const source = oldPixel || !priorPixel ? (sourceVersion ? versionDraft(sourceVersion) : null) : priorPixel
+  const design = pixelDesign(source)
   if (!source || source.origin?.pending || !design) return null
   if (!await readPinned(asset, design).catch(() => null)) return null
   const sourceHash = hashJson({ document: documentHash(source.document), design, restored, settings: await taskCleanupSettings(ctx) })
   const state = await readCleanupState(asset)
-  return { asset, ctx, source, sourceHash, design, restored, touch, hand, latestTouch, clean, cleanRef, touchStage, sourceStage, activePixel, cleanPixel, previous: state,
+  const upstream = touch && handoff && !switched && !usesHandoff(source, handoff) &&
+    hashJson(handoff.previous ?? null) !== hashJson(design) ? handoff : null
+  return { asset, ctx, source, sourceHash, design, restored, switched, upstream, touch, hand, latestTouch, clean, cleanRef, touchStage, sourceStage, activePixel, cleanPixel, previous: state,
     state: state?.sourceHash === sourceHash ? state : null }
 }
 
@@ -165,6 +171,66 @@ async function saveSelection(work: PixelWork, state: CleanupState, hand = work.h
   })
 }
 
+function cellChanges(cells: ReturnType<typeof resolvePixelMerge>): CellsChange[] {
+  const changes = new Map<string, CellsChange>()
+  for (const { layerId, frameId, x, y, before, after } of cells) {
+    const key = JSON.stringify([layerId, frameId])
+    const change = changes.get(key) ?? { type: 'cells', layerId, frameId, cells: [] }
+    change.cells.push({ x, y, before, after })
+    changes.set(key, change)
+  }
+  return [...changes.values()]
+}
+
+async function upcomingPixel(work: PixelWork) {
+  const { upstream, touch } = work
+  if (!upstream || !touch) return null
+  const sourceHash = hashJson({ source: work.sourceHash, design: upstream.design, draft: touch })
+  const base = work.state?.base ?? work.clean?.document ?? work.source.document
+  const manual = touch.document
+  const { document } = upstream
+  const shape = (doc: PixelDocument) => ({
+    ...doc, palette: [], layers: doc.layers.map((layer) => layer.kind === 'pixel' || layer.kind === 'fx' ? { ...layer, cels: {} } : layer)
+  })
+  const unchanged = documentHash(manual) === documentHash(base)
+  if (!unchanged && hashJson(shape(base)) !== hashJson(shape(manual))) {
+    return { upstream, sourceHash, keepBlockedWhy: '손질에서 바꾼 레이어나 프레임을 새 그림에 옮길 수 없습니다.', modifiedCells: null, cells: [] }
+  }
+  const { comparison, blockedWhy } = await compareCleanup(work.asset, base, manual, document)
+  const cells = resolvePixelMerge(comparison, comparison.overlaps.map((cell) => ({ ...cell, keep: 'ai' })))
+  const palette = new Set(document.palette)
+  const keepBlockedWhy = blockedWhy ?? (cells.some(({ after }) => after !== null && !palette.has(after))
+    ? '새 팔레트에 없는 손칠 색을 옮길 수 없습니다.' : null)
+  const manualDiff = unchanged ? null : await compareCleanup(work.asset, base, manual, base)
+  return { upstream, sourceHash, keepBlockedWhy, modifiedCells: manualDiff?.blockedWhy ? null : manualDiff?.comparison.aiCells.length ?? 0, cells }
+}
+
+async function choosePixelHandoff(work: PixelWork, action: Extract<PixelTaskAction, { kind: 'upstream' }>, guard?: () => void) {
+  const next = await upcomingPixel(work)
+  if (!next || action.sourceHash !== next.sourceHash) throw new Error('새 디자인이나 손질 그림이 바뀌었습니다. 다시 확인해 주세요.')
+  const { upstream } = next
+  if (action.choice === 'previous') {
+    guard?.()
+    await savePixelHandoff(work.asset, { ...upstream, previous: work.design })
+    return
+  }
+  if (action.choice !== 'keep' && action.choice !== 'fresh') throw new Error('새 디자인을 쓰는 방법을 골라 주세요.')
+  let final = upstream.document
+  if (action.choice === 'keep') {
+    if (next.keepBlockedWhy) throw new Error(next.keepBlockedWhy)
+    for (const change of cellChanges(next.cells)) {
+      final = (await applyCellsChange(final, change, { blobs: work.asset.blobs }, 'forward')).doc
+    }
+  }
+  if (work.activePixel?.origin?.pending) throw new Error('픽셀 실행 결과를 먼저 처리해 주세요.')
+  const ctx = { ...work.ctx, id: PIXEL }
+  await recordCanvas(ctx, upstream.document)
+  if (!usesHandoff(work.activePixel, upstream)) {
+    await work.sourceStage.replaceDraft(upstream.document, 'tool:stage', { inputs: [upstream.design], startedFrom: upstream.design }, work.activePixel, guard)
+  }
+  await work.touchStage.replaceDraft(final, 'tool:stage', { inputs: [], startedFrom: null, pixelDesign: upstream.design }, work.hand, guard)
+}
+
 async function updateWork(work: PixelWork, state: CleanupState, choice: CleanupChoice, cmp: PixelMergeComparison, picks: OverlapPick[]) {
   const next: CleanupState = { schemaVersion: 1, sourceHash: state.sourceHash, ...choice, proposal: null }
   const cells = resolvePixelMerge(cmp, picks)
@@ -173,16 +239,9 @@ async function updateWork(work: PixelWork, state: CleanupState, choice: CleanupC
     return
   }
   const hand = work.hand ?? await createHand(work, state)
-  const changes = new Map<string, CellsChange>()
-  for (const { layerId, frameId, x, y, before, after } of cells) {
-    const key = JSON.stringify([layerId, frameId])
-    const change = changes.get(key) ?? { type: 'cells', layerId, frameId, cells: [] }
-    change.cells.push({ x, y, before, after })
-    changes.set(key, change)
-  }
   const saved = await work.touchStage.saveEdit({
     author: 'tool:stage', reason: '픽셀 정리 선택을 반영',
-    baseHash: documentHash(hand.document), changes: [...changes.values()],
+    baseHash: documentHash(hand.document), changes: cellChanges(cells),
     linked: [{ name: stateName, after: next as unknown as JsonValue }],
     guard: async () => {
       if (hashJson(hand) !== hashJson(await work.touchStage.readDraft()) ||
@@ -220,6 +279,8 @@ export async function actPixelTask(target: CharacterTaskTarget, action: PixelTas
     const work = await pixelWork(ctx)
     if (!work) throw new Error('픽셀 작업본을 먼저 준비해 주세요.')
     if (work.hand?.origin?.pending) throw new Error('손질 실행 결과를 먼저 처리해 주세요.')
+    if (action.kind === 'upstream') return choosePixelHandoff(work, action, guard)
+    if (work.upstream && action.kind !== 'prepare') throw new Error('새 디자인을 어떻게 쓸지 골라 주세요.')
     if (action.kind === 'prepare') {
       if (work.state) return
       if (work.source.document.frames.length !== 1) throw new Error('한 컷의 픽셀 원본에서 정리 후보를 만들 수 있습니다.')
@@ -227,7 +288,7 @@ export async function actPixelTask(target: CharacterTaskTarget, action: PixelTas
       const initial = cleanupReviewStart(plan)
       const review = withCleanupSelection(initial, keepChoices(initial))
       const previous = work.hand && !work.restored ? work.previous?.base : null
-      const base = previous ?? work.clean?.document ?? work.source.document
+      const base = work.switched && !work.clean ? work.source.document : previous ?? work.clean?.document ?? work.source.document
       const pinnedPixel = work.cleanPixel && await readPinned(work.asset, work.cleanPixel).catch(() => null)
       const sameSource = pinnedPixel &&
         pinnedPixel.documentHash === documentHash(work.source.document) &&
@@ -297,6 +358,7 @@ export async function requestTaskCleanupAdvice(
   const work = await graphLock(asset, async () => {
     await refuseHeld(asset.dir, 'edit')
     const work = requireState(await load())
+    if (work.upstream) throw new Error('새 디자인을 어떻게 쓸지 골라 주세요.')
     if (request.sourceHash !== work.sourceHash || request.planHash !== work.state.review.planHash) {
       throw new Error('픽셀 원본이나 정리 후보가 바뀌었습니다.')
     }
@@ -312,7 +374,7 @@ export async function requestTaskCleanupAdvice(
     await graphLock(asset, async () => {
       await refuseHeld(asset.dir, 'edit')
       const current = requireState(await load())
-      if (current.sourceHash !== work.sourceHash || current.state.review.planHash !== review.planHash) {
+      if (current.upstream || current.sourceHash !== work.sourceHash || current.state.review.planHash !== review.planHash) {
         throw new Error('추천을 받는 사이 픽셀 원본이나 후보가 바뀌었습니다.')
       }
       const withAdvice = (choice: CleanupChoice) => ({ ...choice, review: { ...choice.review, ai: advised.ai } })
@@ -373,7 +435,8 @@ async function pixelSelection(work: PixelWork, state: CleanupState) {
   const already = cleanMatches && stageVersionMatch(TOUCH, work.latestTouch, finalHash, {
     ...work.touch?.origin, inputs: [versionRef(work.asset, clean)], startedFrom: null
   }).sameDocument
-  const confirmWhy = state.proposal ? '겹친 칸을 처리한 뒤 확정해 주세요.'
+  const confirmWhy = work.upstream ? '새 디자인을 어떻게 쓸지 골라 주세요.'
+    : state.proposal ? '겹친 칸을 처리한 뒤 확정해 주세요.'
     : state.needsRebase ? '새 픽셀 원본과 손질 그림을 다시 비교해 주세요.'
       : work.hand?.origin?.pending ? '손질 실행 결과를 먼저 처리해 주세요.'
         : already ? '이미 확정한 판입니다.'
@@ -383,7 +446,13 @@ async function pixelSelection(work: PixelWork, state: CleanupState) {
 
 export async function readPixelTask(ctx: StageContext) {
   const work = await pixelWork(ctx)
-  if (!work?.state) return { available: Boolean(work), pixel: null } as const
+  const next = work && await upcomingPixel(work)
+  const upstream: PixelUpstream | null = next && work?.touch ? {
+    sourceHash: next.sourceHash, keepBlockedWhy: next.keepBlockedWhy, modifiedCells: next.modifiedCells,
+    beforePreview: await preview(work.asset, work.touch.document), afterPreview: await preview(work.asset, next.upstream.document)
+  } : null
+  if (!work?.state) return { available: Boolean(work), pixel: null, upstream,
+    confirmWhy: upstream ? '새 디자인을 어떻게 쓸지 골라 주세요.' : null } as const
   const { state } = work
   const selected = await pixelSelection(work, state)
   const { final, finalHash, draftHash, artifacts, checkedAt } = selected
@@ -401,13 +470,12 @@ export async function readPixelTask(ctx: StageContext) {
     pixel.clash = { proposalHash: proposalHash(state), draftHash, overlaps: blockedWhy ? [] : comparison.overlaps, blockedWhy,
       beforePreview: finalPreview, afterPreview: await preview(work.asset, proposal.base) }
   }
-  return { available: true, pixel, confirmHash: selected.confirmHash, confirmWhy: selected.confirmWhy }
+  return { available: true, pixel, upstream, confirmHash: selected.confirmHash, confirmWhy: selected.confirmWhy }
 }
 
 export async function confirmPixelTask(target: CharacterTaskTarget, request: ConfirmTaskRequest, guard?: () => void) {
   if (target.taskId !== 'pixel') throw new Error('픽셀 손질을 확정할 일을 골라 주세요.')
   const asset = await stageAsset(target)
-  let finish: ((refs: readonly InputRef[]) => Promise<void>) | undefined
   return commitTaskVersions(asset, async () => {
     guard?.()
     const ctx = await stageContext({ ...target, stageId: TOUCH })
@@ -419,25 +487,24 @@ export async function confirmPixelTask(target: CharacterTaskTarget, request: Con
     if (request.note) throw new Error('이 단계는 까닭을 적고 확정할 수 없습니다.')
     const cleanDraft = selected.clean ? versionDraft(selected.clean) : { ...source, stageId: CLEAN, document: state.base, origin: undefined }
     const touchDraft = { ...touch ?? cleanDraft, stageId: TOUCH, document: selected.final }
-    finish = async (refs) => {
-      const [pixel, clean] = refs
-      if (!selected.clean) {
-        await saveStageArtifacts({ ...ctx, id: CLEAN }, state.base, {
-          checks: blockingChecks(await body(asset, state.base), state.base), proposals: []
-        })
-      }
-      if (hand) await work.touchStage.alignOriginInLock(hand, {
-        ...hand.origin, inputs: [clean], startedFrom: work.restored ?? clean
+    if (!selected.clean) {
+      await saveStageArtifacts({ ...ctx, id: CLEAN }, state.base, {
+        checks: blockingChecks(await body(asset, state.base), state.base), proposals: []
       })
-      if (work.activePixel && source === work.activePixel) {
-        await work.sourceStage.alignOriginInLock(source, { ...source.origin, inputs: [design], startedFrom: pixel })
-      }
     }
     guard?.()
     return [
-      { stageId: PIXEL, draft: source, inputs: () => [design], checksOff: selected.checksOff[0] },
+      {
+        stageId: PIXEL, draft: source, inputs: () => [design], checksOff: selected.checksOff[0],
+        ...(source === work.activePixel && { align: { draft: source, origin: ([pixel]: readonly InputRef[]) =>
+          ({ ...source.origin, inputs: [design], startedFrom: pixel }) } })
+      },
       { stageId: CLEAN, draft: cleanDraft, inputs: (refs: readonly InputRef[]) => refs.slice(-1), checksOff: selected.checksOff[1] },
-      { stageId: TOUCH, draft: touchDraft, inputs: (refs: readonly InputRef[]) => refs.slice(-1), checksOff: selected.checksOff[2] }
+      {
+        stageId: TOUCH, draft: touchDraft, inputs: (refs: readonly InputRef[]) => refs.slice(-1), checksOff: selected.checksOff[2],
+        ...(hand && { align: { draft: hand, origin: ([, clean]: readonly InputRef[]) =>
+          ({ ...hand.origin, inputs: [clean], startedFrom: work.restored ?? clean }) } })
+      }
     ]
-  }, { align: async (refs) => finish?.(refs) })
+  })
 }

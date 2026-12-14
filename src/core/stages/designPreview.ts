@@ -8,9 +8,10 @@ import { exists, readJson, writeJsonAtomic } from '../fsx'
 import { hashJson, sha256 } from '../hash'
 import { refuseHeld } from '../migrationHold'
 import { readPalette } from '../palette'
-import { documentHash } from '../stage'
-import { DESIGN, PIXEL, stageContext } from './character'
+import { documentHash, StageStore } from '../stage'
+import { DESIGN, PIXEL, TOUCH, stageContext } from './character'
 import { pixelDocument, pngUrl } from './pictures'
+import { savePixelHandoff } from './pixelHandoff'
 import { candidateConversion, checkPython, convertCharacterDesign, recordCanvas, type PrepareStageOptions } from './runs'
 import { confirmPixelStageInLock, graphLock, readDraft, saveStageArtifacts, store, versionRef } from './state'
 
@@ -141,6 +142,12 @@ export async function confirmDesignTask(
       const { bytes, image, palette, checks, proposals, skipped } = cachedResult.converted
       const doc = pixelDocument(image.width, image.height, palette, await ctx.asset.blobs.put(bytes, 'png'))
       await saveStageArtifacts(ctx, doc, { checks, proposals, skipped })
+      const touch = new StageStore(ctx.asset, TOUCH)
+      if (await touch.hasDraft() || await touch.latestVersion()) {
+        await savePixelHandoff(ctx.asset, { design: ref, document: doc, before: pixel ?? null })
+        await rm(path, { force: true })
+        return
+      }
       await store(ctx).replaceDraft(doc, 'tool:stage', { inputs: [ref], startedFrom: ref }, pixel, guard)
       await recordCanvas(ctx, doc)
       await rm(path, { force: true })

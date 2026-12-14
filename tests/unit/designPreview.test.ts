@@ -4,14 +4,17 @@ import { describe, expect, it } from 'vitest'
 import { blankImage, decodePng, encodePng, setPixel } from '../../src/core/png'
 import { appendDesignCandidates, createCharacter, pickCandidate } from '../../src/core/stages'
 import { readCharacterSpec, writeCharacterSpec } from '../../src/core/stages/character'
-import { readCharacterTasks } from '../../src/core/stages/characterTasks'
+import { readCharacterTasks, restoreVersionAsDraft } from '../../src/core/stages/characterTasks'
 import { confirmDesignTask, previewDesign } from '../../src/core/stages/designPreview'
 import { prepareStageRun, probePixelGrid, runPixelStage } from '../../src/core/stages/runs'
+import { StageStore, documentHash } from '../../src/core/stage'
+import type { PixelDocument } from '../../src/core/methods/pixel/document'
+import { actPixelTask, confirmPixelTask } from '../../src/core/stages/taskCleanup'
 import { unpickCandidate } from '../../src/core/stages/state'
 import { PIXEL_CHARACTER_BASE } from '../../src/shared/stages'
 import { tempDir, tempLibrary } from './helpers'
 
-const [DESIGN, PIXEL] = PIXEL_CHARACTER_BASE
+const [DESIGN, PIXEL, , TOUCH] = PIXEL_CHARACTER_BASE
 const options = { pythonPath: process.env.AIXEL_TEST_PYTHON! }
 
 async function fixture() {
@@ -87,4 +90,60 @@ describe('고른 시안 픽셀 변환', () => {
     expect(resumed.stages[0].versions).toHaveLength(1)
     expect(resumed.stages[1].draft?.documentHash).toBe(result.checks?.documentHash)
   })
+  it('복원한 손질 입력을 유지하고 새 디자인을 선택한 뒤부터 새 원본을 쓴다', async () => {
+    const { asset, target, design, candidate, task } = await fixture()
+    const pixelTask = { ...target, taskId: 'pixel' as const }
+    const act = (action: Parameters<typeof actPixelTask>[1]) => actPixelTask(pixelTask, action, options)
+    const read = () => readCharacterTasks(target)
+    const confirmDesign = async (id: string) => {
+      await pickCandidate(design, id)
+      const { previewKey } = await previewDesign(design, { candidateId: id }, options)
+      await confirmDesignTask(task, { previewKey, confirmHash: (await read()).tasks[0].confirmHash! }, options, () => {})
+    }
+    await confirmDesign(candidate.id)
+    await act({ kind: 'prepare' })
+    await act({ kind: 'edit', finalHash: (await read()).pixel!.finalHash })
+    await confirmPixelTask(pixelTask, { confirmHash: (await read()).tasks[1].confirmHash! })
+    const touch = new StageStore<PixelDocument>(asset, TOUCH)
+    const pixel = new StageStore<PixelDocument>(asset, PIXEL)
+    await restoreVersionAsDraft(pixelTask, { version: 1, draftHash: (await read()).tasks[1].draftHash })
+    await act({ kind: 'prepare' })
+    const hand = await touch.readDraft()
+    const source = await pixel.readDraft()
+    async function nextDesign(height: number, color: string) {
+      const spec = await readCharacterSpec(asset)
+      await writeCharacterSpec(asset, { ...spec, defaults: { ...spec.defaults, characterHeight: height,
+        canvas: { ...spec.defaults.canvas, width: spec.defaults.canvas.width + 8 } } })
+      const art = blankImage(64, 80)
+      for (let y = 12; y < 72; y++) for (let x = 18; x < 46; x++) setPixel(art, x, y, color)
+      const [next] = await appendDesignCandidates(design, [{ bytes: encodePng(art) }])
+      await confirmDesign(next.id)
+    }
+    await nextDesign(38, '#b68258')
+    const first = await read()
+    expect(first.pixelUpstream?.keepBlockedWhy).toContain('캔버스')
+    expect(first.tasks[1].confirmHash).toBeNull()
+    expect(await touch.readDraft()).toEqual(hand)
+    expect(await pixel.readDraft()).toEqual(source)
+    await act({ kind: 'upstream', choice: 'previous', sourceHash: first.pixelUpstream!.sourceHash })
+    const previous = await read()
+    expect(previous.pixelUpstream).toBeNull()
+    expect(previous.tasks[1].versions[0].stale).toBe(true)
+    expect(previous.pixel?.finalHash).toBe(documentHash(hand.document))
+    await nextDesign(40, '#387546')
+    const next = (await read()).pixelUpstream!
+    expect(next.sourceHash).not.toBe(first.pixelUpstream!.sourceHash)
+    await expect(act({ kind: 'upstream', choice: 'keep', sourceHash: next.sourceHash })).rejects.toThrow('캔버스')
+    await act({ kind: 'upstream', choice: 'fresh', sourceHash: next.sourceHash })
+    await act({ kind: 'prepare' })
+    const ready = await read()
+    expect(ready.pixelUpstream).toBeNull()
+    expect(ready.pixel!.finalHash).not.toBe(documentHash(hand.document))
+    await confirmPixelTask(pixelTask, { confirmHash: ready.tasks[1].confirmHash! })
+    const versions = (await read()).tasks[1].versions
+    expect(versions).toHaveLength(2)
+    expect(versions.find(({ representative }) => representative.version === 2)?.inputs)
+      .toContainEqual(expect.objectContaining({ stageId: DESIGN, version: 3 }))
+  }, 30_000)
+
 })

@@ -22,6 +22,7 @@ import type { MigrationHold } from '../shared/migration'
 import { layeredEffectStill } from './layeredBake'
 import type { PixelDocument } from './methods/pixel/document'
 import { decodePng, encodePng } from './png'
+import { withTaskGraphLock } from './stages/taskCommit'
 
 /** Stage names people read, as the stage screen shows them (04 손질, 06 부위, 05 마무리). */
 const STAGE_LABELS: Record<string, string> = {
@@ -129,48 +130,50 @@ export async function summarizeAssets(lib: Library): Promise<AssetSummary[]> {
 async function summarize(lib: Library, assetId: string, include: (id: string, label: string, versions: number[]) => void): Promise<AssetSummary> {
   try {
     const asset = await openAsset(lib, assetId)
-    for (const { assetId: id, versions } of await tilesetMaterials(asset)) include(id, tilesetLabel(asset.meta.name), versions)
-    const method = getMethod(asset.meta.method)
-    const exportStage = await exportStageOf(asset)
-    const stage = new StageStore(asset, exportStage)
-    const hasDraft = await stage.hasDraft()
-    const draft = hasDraft ? await stage.readDraft() : null
-    const latest = await stage.latestVersion()
-    const shown = draft?.document ?? latest?.document ?? await earlierPicture(asset, exportStage)
-    const current = await currentStage(asset, exportStage, latest?.version ?? null, latest ? documentHash(latest.document) : null, draft ? documentHash(draft.document) : null)
-    const preview = shown === null ? null : await effectStill(asset, shown, exportStage) ?? await method.renderPreview(shown, { blobs: asset.blobs, stage: { asset, id: exportStage } })
-    const exported = await lastExport(lib, assetId)
-    const profile = await assetProfileState(asset)
-    const palette = await assetPaletteState(asset)
-    const roomWarning = latest ? await assetRoomWarning(asset) : null
-    const output = method.id === PICTURE_SET_METHOD && shown !== null ? await method.output?.(shown, { blobs: asset.blobs }) : undefined
-    const methodLabel = output?.shape === 'picture-set'
-      ? `${method.label} · ${output.set.directions.length}방향 · ${output.set.directions[0].frames.length}컷` : method.label
-    const migrationState = asset.meta.migration?.state ?? null
-    const migrationLabel = migrationState === 'deferred' ? '이전 보류' : '이전 중'
-    const exportText = method.id === PICTURE_SET_METHOD ? PICTURE_SET_SEND_WHY : method.id === SCENE_METHOD ? SCENE_SEND_WHY : exported ? sendCount(exported.exportVersion) : '아직 안 보냄'
-    return {
-      assetId,
-      name: asset.meta.name,
-      kind: asset.meta.kind,
-      method: method.id,
-      methodLabel,
-      stageLabel: current.label,
-      migrationState,
-      stateText: migrationState ? migrationLabel : current.state,
-      exportText: migrationState ? `이전${migrationState === 'deferred' ? ' 보류' : ''} 중에는 보낼 수 없음` : exportText,
-      exportDate: exported?.at ?? null,
-      exportVersion: exported?.exportVersion ?? null,
-      previewPng: preview,
-      profileText: profileText(profile),
-      profileChanged: profile.state !== 'none' && profile.state !== 'same',
-      paletteText: paletteWarning(palette),
-      ...(roomWarning && { roomWarning }),
-      oldMotions: Object.keys(asset.meta.motions).length ? (await oldBaseMotions(asset)).map(({ label }) => label) : [],
-      includedIn: [],
-      includedVersions: [],
-      problem: null
-    }
+    return await withTaskGraphLock(asset, async () => {
+      for (const { assetId: id, versions } of await tilesetMaterials(asset)) include(id, tilesetLabel(asset.meta.name), versions)
+      const method = getMethod(asset.meta.method)
+      const exportStage = await exportStageOf(asset)
+      const stage = new StageStore(asset, exportStage)
+      const hasDraft = await stage.hasDraft()
+      const draft = hasDraft ? await stage.readDraft() : null
+      const latest = await stage.latestVersion()
+      const shown = draft?.document ?? latest?.document ?? await earlierPicture(asset, exportStage)
+      const current = await currentStage(asset, exportStage, latest?.version ?? null, latest ? documentHash(latest.document) : null, draft ? documentHash(draft.document) : null)
+      const preview = shown === null ? null : await effectStill(asset, shown, exportStage) ?? await method.renderPreview(shown, { blobs: asset.blobs, stage: { asset, id: exportStage } })
+      const exported = await lastExport(lib, assetId)
+      const profile = await assetProfileState(asset)
+      const palette = await assetPaletteState(asset)
+      const roomWarning = latest ? await assetRoomWarning(asset) : null
+      const output = method.id === PICTURE_SET_METHOD && shown !== null ? await method.output?.(shown, { blobs: asset.blobs }) : undefined
+      const methodLabel = output?.shape === 'picture-set'
+        ? `${method.label} · ${output.set.directions.length}방향 · ${output.set.directions[0].frames.length}컷` : method.label
+      const migrationState = asset.meta.migration?.state ?? null
+      const migrationLabel = migrationState === 'deferred' ? '이전 보류' : '이전 중'
+      const exportText = method.id === PICTURE_SET_METHOD ? PICTURE_SET_SEND_WHY : method.id === SCENE_METHOD ? SCENE_SEND_WHY : exported ? sendCount(exported.exportVersion) : '아직 안 보냄'
+      return {
+        assetId,
+        name: asset.meta.name,
+        kind: asset.meta.kind,
+        method: method.id,
+        methodLabel,
+        stageLabel: current.label,
+        migrationState,
+        stateText: migrationState ? migrationLabel : current.state,
+        exportText: migrationState ? `이전${migrationState === 'deferred' ? ' 보류' : ''} 중에는 보낼 수 없음` : exportText,
+        exportDate: exported?.at ?? null,
+        exportVersion: exported?.exportVersion ?? null,
+        previewPng: preview,
+        profileText: profileText(profile),
+        profileChanged: profile.state !== 'none' && profile.state !== 'same',
+        paletteText: paletteWarning(palette),
+        ...(roomWarning && { roomWarning }),
+        oldMotions: Object.keys(asset.meta.motions).length ? (await oldBaseMotions(asset)).map(({ label }) => label) : [],
+        includedIn: [],
+        includedVersions: [],
+        problem: null
+      }
+    })
   } catch (error) {
     return {
       assetId,

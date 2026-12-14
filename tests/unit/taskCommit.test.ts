@@ -91,7 +91,8 @@ describe('일 단위 판 저장과 복구', () => {
 
   it.each([[CLEAN, [[], [], []]], [TOUCH, [[1], [1], [1]]]] as const)(
     '%s 공개 직후 강제 종료한 뒤 앱의 첫 조회가 복구한다', async (stop, expected) => {
-      const { asset, versions, journal } = await fixture()
+      const { asset, stage, versions, journal, image } = await fixture()
+      const hand = await stage(TOUCH).createDraft(image, 'human')
       const child = `
             import { createServer } from 'vite'
             const server = await createServer({ configFile: false, server: { middlewareMode: true, ws: false } })
@@ -103,10 +104,12 @@ describe('일 단위 판 저장과 복구', () => {
             const [root, assetId, stop, pixel, clean, touch] = process.argv.slice(1)
             const asset = await stageAsset({ root, assetId })
             const draft = await new StageStore(asset, pixel).readDraft()
+            const hand = await new StageStore(asset, touch).readDraft()
             await commitTaskVersions(asset, async () => [
               { stageId: pixel, draft, inputs: () => draft.origin.inputs },
               { stageId: clean, draft, inputs: (refs) => refs.slice(-1) },
-              { stageId: touch, draft, inputs: (refs) => refs.slice(-1) }
+              { stageId: touch, draft: hand, inputs: (refs) => refs.slice(-1),
+                align: { draft: hand, origin: (refs) => ({ inputs: refs.slice(-2, -1), startedFrom: refs.at(-2) }) } }
             ], { checkpoint: async (point, file) => {
               if (point === 'published' && file.includes('/' + stop + '/')) process.kill(process.pid, 'SIGKILL')
             } })
@@ -120,9 +123,13 @@ describe('일 단위 판 저장과 복구', () => {
         if (!(error instanceof Error) || !('signal' in error) || error.signal !== 'SIGKILL') throw error
       }
       expect(await exists(journal)).toBe(true)
-      const { readCharacterTasks } = await import('../../src/core/stages/characterTasks')
-      await readCharacterTasks({ root: asset.lib.root, assetId: asset.meta.assetId })
+      const { summarizeAssets } = await import('../../src/core/summary')
+      expect((await summarizeAssets(asset.lib))[0].problem).toBeNull()
       expect(await versions()).toEqual(expected)
+      if (stop === CLEAN) expect(await stage(TOUCH).readDraft()).toEqual(hand)
+      else expect((await stage(TOUCH).readDraft()).origin?.inputs).toEqual([
+        expect.objectContaining({ stageId: CLEAN, version: 1 })
+      ])
       expect(await exists(journal)).toBe(false)
     }, 15_000
   )
