@@ -18,8 +18,8 @@ hide most of a limb (2026-11-21, user).
          ground      a ground frame has its lowest cell on the ground row; a frame off it says air: true
          contact     a point of a part on the ground in two frames in a row stays where it was (-travel, 1 cell);
                      followed in the part's own coordinates, so a foot rolling onto its toe does not slide
-         weight      on the ground the body's centre sits over the contacts, or the next frame takes the weight
-                     (a new contact on that side, the centre going on falling that way, or a jump)
+         weight      the body's centre sits over the ground contacts, including sliding parts, or the next frame
+                     takes the weight (a new contact on that side, the centre going on falling that way, or a jump)
          arc         three or more air frames: the centre falls with a constant pull and keeps its sideways speed
          side        a limb drawn over the torso in the registered pose stays in front of it, one drawn under it stays
                      behind, wherever the two overlap, unless the frame says turn: true. Otherwise the limb went
@@ -452,7 +452,7 @@ def check_plan(plan, loop, hit, *, skips=None, notices=(), profile='repaint'):
             fail(k, 'ground', f"{k}번: 가장 낮은 칸이 {f['bottom']}행 (바닥 {plan.ground}행). {ground_hint}")
     if plan.ground is not None:
         contact = wants("contact", "디딘 점 미끄러짐")
-        weight = not plan.sliding_body and wants("weight", f"몸 중심을 받칠 {support_word}")
+        weight = wants("weight", f"몸 중심을 받칠 {support_word}")
         for a, b in pairs:
             f, g = F[a], F[b]
             planted = set(f['touch']) - plan.slide
@@ -470,12 +470,14 @@ def check_plan(plan, loop, hit, *, skips=None, notices=(), profile='repaint'):
             if not plan.sliding_body and not f['air'] and not g['air'] and planted and next_planted and not planted & next_planted:
                 warn(b + 1, 'swap', f"{a + 1}→{b + 1}번: 함께 디딘 부위 없이 디딤이 바뀜. 사이에 {air_label}이나 {'두 부위로 함께 디디는 컷' if plan.body else '두 발 디딤'}이 필요할 수 있음")
         m = margin(plan, 0.03) if weight else 0
+        support = None if plan.support is None else plan.support | plan.slide
+        supports = [[xs for name, xs in f['touch'].items() if support is None or name in support]
+                    for f in F] if weight else []
         for k in (range(n) if weight else ()):
             f = F[k]
-            supporting = [xs for name, xs in f['touch'].items() if plan.support is None or name in plan.support]
-            if f['air'] or not supporting:
+            if f['air'] or not supports[k]:
                 continue
-            xs = np.concatenate(supporting)
+            xs = np.concatenate(supports[k])
             lo, hi, c = xs.min(), xs.max(), f['centre'][0]
             side = 1 if c > hi + m else -1 if c < lo - m else 0
             if not side:
@@ -486,9 +488,7 @@ def check_plan(plan, loop, hit, *, skips=None, notices=(), profile='repaint'):
                 continue
             g = F[nxt]
             ok = g['air'] or (side * (g['centre'][0] - c) > 0.5)
-            for name, xs2 in g['touch'].items():
-                if plan.support is not None and name not in plan.support:
-                    continue
+            for xs2 in supports[nxt]:
                 ok = ok or (side > 0 and xs2.max() > hi) or (side < 0 and xs2.min() < lo)
             if not ok:
                 fail(k + 1, 'weight', f"{k + 1}번: 몸의 중심({c:.0f}열)이 디딘 곳({lo}~{hi}열) {'앞' if side > 0 else '뒤'}로 {abs(c - (hi if side > 0 else lo)):.0f}칸 벗어났는데 {nxt + 1}번에서 받쳐 주는 {support_word}도, 계속 넘어지는 움직임도 없음", [k + 1, nxt + 1])
