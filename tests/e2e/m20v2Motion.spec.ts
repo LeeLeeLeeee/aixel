@@ -11,7 +11,11 @@ import { importPicture } from '../../src/core/importPicture'
 import { createLibrary } from '../../src/core/library'
 import { registerBuiltinMethods } from '../../src/core/methods'
 import { blankImage, encodePng, setPixel } from '../../src/core/png'
+import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { StageStore } from '../../src/core/stage'
+import { appendDesignCandidates, confirmStage, createCharacter, pickCandidate } from '../../src/core/stages'
+import { pixelDocument } from '../../src/core/stages/pictures'
+import { versionRef } from '../../src/core/stages/state'
 import { toStageScreen } from './stageScreen'
 
 const pythonPath = process.env.AIXEL_TEST_PYTHON
@@ -120,6 +124,51 @@ test('M20 V2: 리그 없는 캐릭터의 동작 화면, 빈 자세 칸, 접힌 �
       await todos.getByRole('button', { name: '같은 요청 다시 보내기' }).click()
       await expect.poll(async () => (await readFile(join(temp, 'calls'), 'utf8')).trim().split('\n').length, { timeout: 30000 }).toBe(2)
       await expect(todos.getByText('다시 보낼 멈춘 실행을 찾지 못했습니다.')).toHaveCount(0)
+    } finally {
+      await app.close()
+    }
+  } finally {
+    await rm(temp, { recursive: true, force: true })
+  }
+})
+
+// fix1 리뷰 3: a character started from a design opens on its task screen. From its 동작 화면, 「손질 단계로 가기」 must open
+// the 손질 stage screen (where 「모형 단계 더하기」 is), not the 픽셀 손질 task screen again.
+test('디자인부터 만든 캐릭터: 동작 화면의 「손질 단계로 가기」는 손질 단계 화면을 연다', async () => {
+  registerBuiltinMethods()
+  const temp = await mkdtemp(join(tmpdir(), 'aixel-m20v2-design-'))
+  try {
+    const lib = await createLibrary(join(temp, 'lib'), '시험')
+    const { asset } = await createCharacter(lib.root, { name: '정령', request: '작은 정령', gameId: null })
+    const target = { root: lib.root, assetId: asset.meta.assetId }
+    const design = { ...target, stageId: '01-design' }
+    const picture = blankImage(32, 32)
+    for (let y = 8; y < 27; y++) for (let x = 11; x < 22; x++) setPixel(picture, x, y, y < 15 ? '#ecb572' : '#5a88a8')
+    const [candidate] = await appendDesignCandidates(design, [{ bytes: encodePng(picture) }])
+    await confirmStage(design, (await pickCandidate(design, candidate.id)).draft!.documentHash)
+    // 픽셀, 정리 and 손질 confirmed in turn, each on the one before.
+    const doc = pixelDocument(32, 32, ['#ecb572', '#5a88a8'], await asset.blobs.put(encodePng(picture), 'png'))
+    let input = versionRef(asset, (await new StageStore<PixelDocument>(asset, '01-design').latestVersion())!)
+    for (const stageId of ['02-pixel', '03-clean', '04-touch']) {
+      const stage = new StageStore<PixelDocument>(asset, stageId)
+      await stage.createDraft(doc, 'tool:test', { inputs: [input], startedFrom: input })
+      input = versionRef(asset, await stage.commitVersion('human'))
+    }
+    const userData = join(temp, 'user')
+    await mkdir(userData)
+    await writeFile(join(userData, 'stage-settings.json'), JSON.stringify({ pythonPath, agyDraw: false }))
+    const app = await electron.launch({ args: ['.', `--user-data-dir=${userData}`], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
+    try {
+      const page = await app.firstWindow()
+      page.setDefaultTimeout(10000)
+      await page.setViewportSize({ width: 1440, height: 900 })
+      await page.getByRole('button', { name: '정령', exact: true }).click()
+      await expect(page.locator('.task-screen')).toBeVisible()
+      await page.getByRole('button', { name: /^동작 만들기 · 선택/ }).click()
+      await page.getByRole('region', { name: '기본 동작' }).getByRole('button', { name: '손질 단계로 가기' }).click()
+      await expect(page.locator('.stage-title h1')).toHaveText('손질')
+      await expect(page.locator('.task-screen')).toHaveCount(0)
+      await expect(page.getByRole('button', { name: '모형 단계 더하기' })).toBeVisible()
     } finally {
       await app.close()
     }

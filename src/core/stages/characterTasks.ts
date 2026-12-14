@@ -29,12 +29,11 @@ async function characterTaskIds(asset: AssetHandle, graph: StageGraph): Promise<
 }
 
 /**
- * W74 fix1: a character made from one picture (`aixel import`) has a 손질 picture but no pixel source to work the
- * 픽셀 손질 task from (no confirmed design, no 픽셀 원본). It keeps the stage screens (과도기) until a confirmed design
- * gives it one.
+ * W74 fix1: a character made from one picture (`aixel import`) has a 손질 picture but no 픽셀 원본 to work the 픽셀 손질
+ * task from. It keeps the stage screens (과도기) until it has one: a design confirmed there makes none until the 픽셀
+ * stage is opened. A character started from a design always has its 픽셀 원본 (draft or version) once 손질 exists.
  */
 async function startedAtTouch(asset: AssetHandle): Promise<boolean> {
-  if ((await new StageStore(asset, DESIGN).listVersions()).length) return false
   const pixel = new StageStore(asset, PIXEL)
   if (await pixel.hasDraft() || (await pixel.listVersions()).length) return false
   const touch = new StageStore(asset, TOUCH)
