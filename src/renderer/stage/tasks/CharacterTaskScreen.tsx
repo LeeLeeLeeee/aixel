@@ -142,8 +142,8 @@ function TaskView(p: TaskScreenProps & { task: CharacterTaskView; frame: React.R
   const inTask = view.stages.filter(({ def }) => task.stageIds.includes(def.id))
   const kind: TaskActionKind = taskActionKind({
     task, viewing: viewed, run, stopped: stopped !== null, saveError: failed,
-    clash: taskId === 'pixel' && !!view.pixel?.clash,
-    upstream: inTask.some(({ state }) => state === 'upstream-changed'),
+    clash: taskId === 'pixel' && !!view.pixel?.clash && !view.pixelUpstream,
+    upstream: (taskId === 'pixel' && !!view.pixelUpstream) || inTask.some(({ state }) => state === 'upstream-changed'),
     checksBlock: inTask.some(({ draft, blocked, state }) => draft !== null && blocked > 0 && state !== 'confirmed')
   })
   const words = taskActionWords(kind, {
@@ -205,7 +205,7 @@ function TaskView(p: TaskScreenProps & { task: CharacterTaskView; frame: React.R
   )
   const nextTask = view.tasks[view.tasks.findIndex(({ id }) => id === taskId) + 1] ?? null
   const action = (bodyButtons: React.ReactNode, bodyText: string | null = null): React.JSX.Element => (
-    <TaskAction chip={words.chip} title={words.title} text={kind === 'confirm' || kind === 'todo' ? bodyText ?? words.text : words.text}>
+    <TaskAction chip={words.chip} title={words.title} text={kind === 'confirm' || kind === 'todo' || kind === 'upstream' ? bodyText ?? words.text : words.text}>
       {kind === 'old-version' ? buttons : (
         <>
           {kind === 'done' && nextTask ? <button type="button" className="btn btn-primary" onClick={() => p.onStage(taskEntryStage(nextTask, view.stages))}>{TASK_NAMES[nextTask.id]}{wordRo(TASK_NAMES[nextTask.id])}</button> : null}

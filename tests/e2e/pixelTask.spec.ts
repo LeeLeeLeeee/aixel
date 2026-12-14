@@ -11,6 +11,7 @@ import type { CellsChange } from '../../src/core/methods/pixel/cells'
 import { layerGrid } from '../../src/core/methods/pixel/grid'
 import { appendDesignCandidates, confirmStage, createCharacter, pickCandidate } from '../../src/core/stages'
 import { pixelDocument } from '../../src/core/stages/pictures'
+import { savePixelHandoff } from '../../src/core/stages/pixelHandoff'
 import { versionRef } from '../../src/core/stages/state'
 
 // W74 1차 B: 픽셀 손질 on the task screen. The candidates are worked out once, picked one by one or kept, 직접 칠하기
@@ -25,6 +26,41 @@ async function shot(page: Page, name: string): Promise<void> {
   if (dir) await page.screenshot({ path: join(dir, `pixel-${name}.png`), fullPage: true })
 }
 
+/** 정령: a confirmed design, and a pixel draft with two stray dots (two candidates). Returns the drawn image. */
+async function spirit(root: string) {
+  const { asset } = await createCharacter(root, { name: '정령', request: '작은 정령', gameId: null })
+  const design = { root, assetId: asset.meta.assetId, stageId: '01-design' }
+  const image = blankImage(48, 48)
+  for (let y = 19; y < 42; y++) for (let x = 14; x < 34; x++) setPixel(image, x, y, RED)
+  const [candidate] = await appendDesignCandidates(design, [{ bytes: encodePng(image) }])
+  await confirmStage(design, (await pickCandidate(design, candidate.id)).draft!.documentHash)
+  setPixel(image, 3, 3, RED)
+  setPixel(image, 6, 6, RED)
+  const designRef = versionRef(asset, (await new StageStore<PixelDocument>(asset, '01-design').latestVersion())!)
+  const origin: DraftOrigin = { inputs: [designRef], startedFrom: designRef }
+  await new StageStore<PixelDocument>(asset, '02-pixel').createDraft(pixelDocument(48, 48, [RED, BLUE], await asset.blobs.put(encodePng(image), 'png')), 'human', origin)
+  return { asset, image }
+}
+
+/** The person paints (6, 6) blue in the 손질 editor (as the editor would save it). */
+async function paintBlue(asset: Awaited<ReturnType<typeof spirit>>['asset']): Promise<StageStore<PixelDocument>> {
+  const touch = new StageStore<PixelDocument>(asset, '04-touch')
+  const drawn = await touch.readDraft()
+  const paint: CellsChange = {
+    type: 'cells', layerId: drawn.document.layers[0].id, frameId: drawn.document.frames[0].id,
+    cells: [{ x: 6, y: 6, before: RED, after: BLUE }]
+  }
+  await touch.saveEdit({ author: 'human', baseHash: documentHash(drawn.document), changes: [paint] })
+  return touch
+}
+
+async function launch(temp: string, root: string) {
+  const userData = join(temp, 'user')
+  await mkdir(userData)
+  await writeFile(join(userData, 'stage-settings.json'), JSON.stringify({ pythonPath }))
+  return electron.launch({ args: ['.', `--user-data-dir=${userData}`], env: { ...process.env, AIXEL_LIBRARY: root } })
+}
+
 test('W74: 픽셀 손질 · 후보 고르기, 직접 칠하기 왕복, 겹친 칸, 확정', async () => {
   test.skip(!pythonPath, 'AIXEL_TEST_PYTHON: the candidates are the app\'s cleanup script')
   test.setTimeout(240_000)
@@ -32,25 +68,11 @@ test('W74: 픽셀 손질 · 후보 고르기, 직접 칠하기 왕복, 겹친 �
   const temp = await mkdtemp(join(tmpdir(), 'aixel-e2e-w74-pixel-'))
   try {
     const lib = await createLibrary(join(temp, 'lib'), '시험')
-    const { asset } = await createCharacter(lib.root, { name: '정령', request: '작은 정령', gameId: null })
-    const design = { root: lib.root, assetId: asset.meta.assetId, stageId: '01-design' }
-    const image = blankImage(48, 48)
-    for (let y = 19; y < 42; y++) for (let x = 14; x < 34; x++) setPixel(image, x, y, RED)
-    const [candidate] = await appendDesignCandidates(design, [{ bytes: encodePng(image) }])
-    await confirmStage(design, (await pickCandidate(design, candidate.id)).draft!.documentHash)
-    // Two stray dots in the pixel draft: two candidates.
-    setPixel(image, 3, 3, RED)
-    setPixel(image, 6, 6, RED)
-    const designRef = versionRef(asset, (await new StageStore<PixelDocument>(asset, '01-design').latestVersion())!)
-    const origin: DraftOrigin = { inputs: [designRef], startedFrom: designRef }
-    await new StageStore<PixelDocument>(asset, '02-pixel').createDraft(pixelDocument(48, 48, [RED, BLUE], await asset.blobs.put(encodePng(image), 'png')), 'human', origin)
+    const { asset } = await spirit(lib.root)
 
     // A biped with its model and parts: three tasks, 자세 확인 locked until 픽셀 손질 is confirmed.
     await createCharacter(lib.root, { name: '사람', request: '오른쪽을 보는 사람', gameId: null, partRig: 'biped', mannequin: true })
-    const userData = join(temp, 'user')
-    await mkdir(userData)
-    await writeFile(join(userData, 'stage-settings.json'), JSON.stringify({ pythonPath }))
-    const app = await electron.launch({ args: ['.', `--user-data-dir=${userData}`], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
+    const app = await launch(temp, lib.root)
     try {
       const page = await app.firstWindow()
       await page.setViewportSize({ width: 1440, height: 900 })
@@ -90,14 +112,7 @@ test('W74: 픽셀 손질 · 후보 고르기, 직접 칠하기 왕복, 겹친 �
       // 직접 칠하기 opens the 손질 editor and comes back to this task.
       await button('직접 칠하기 · 편집기 열기').click()
       await expect(button('단계 화면으로')).toBeVisible()
-      // The person paints the second dot blue (as the editor would save it).
-      const touch = new StageStore<PixelDocument>(asset, '04-touch')
-      const drawn = await touch.readDraft()
-      const paint: CellsChange = {
-        type: 'cells', layerId: drawn.document.layers[0].id, frameId: drawn.document.frames[0].id,
-        cells: [{ x: 6, y: 6, before: RED, after: BLUE }]
-      }
-      await touch.saveEdit({ author: 'human', baseHash: documentHash(drawn.document), changes: [paint] })
+      const touch = await paintBlue(asset)
       await button('단계 화면으로').click()
       await expect(page.locator('.task-head h1')).toHaveText('픽셀 손질')
       await expect(line).toContainText('다른 칸 1개', { timeout: 30_000 })
@@ -129,6 +144,74 @@ test('W74: 픽셀 손질 · 후보 고르기, 직접 칠하기 왕복, 겹친 �
       await expect(card('게임에 보내기')).toBeEnabled()
       await expect(card('게임에 보내기')).toContainText('손질 1판을 보낼 수 있음')
       await shot(page, '4-confirmed')
+    } finally {
+      await app.close()
+    }
+  } finally {
+    await rm(temp, { recursive: true, force: true })
+  }
+})
+
+// 1차 리뷰 4·5: a new design under a painted 손질 작업본 asks first — keep the painted cells on the new picture, start over
+// (after one more question with the painted cell count), or stay on the previous one. Painting and 확정 wait for it.
+test('W74: 픽셀 손질 · 새 디자인이 오면 앞 판 선택', async () => {
+  test.skip(!pythonPath, 'AIXEL_TEST_PYTHON: the candidates are the app\'s cleanup script')
+  test.setTimeout(180_000)
+  registerBuiltinMethods()
+  const temp = await mkdtemp(join(tmpdir(), 'aixel-e2e-w74-upstream-'))
+  try {
+    const lib = await createLibrary(join(temp, 'lib'), '시험')
+    const { asset, image } = await spirit(lib.root)
+    const app = await launch(temp, lib.root)
+    try {
+      const page = await app.firstWindow()
+      await page.setViewportSize({ width: 1440, height: 900 })
+      const button = (name: string | RegExp) => page.getByRole('button', { name, exact: typeof name === 'string' })
+      const action = page.getByRole('region', { name: '지금 할 일' })
+      const line = page.locator('.task-compare-line')
+      await button('정령').click()
+      await expect(page.getByRole('region', { name: '정리 선택과 AI 추천' })).toBeVisible({ timeout: 60_000 })
+      await button('직접 칠하기 · 편집기 열기').click()
+      await expect(button('단계 화면으로')).toBeVisible()
+      const touch = await paintBlue(asset)
+      await button('단계 화면으로').click()
+      await expect(line).toContainText('다른 칸 1개', { timeout: 30_000 })
+
+      // A new design version carries a new pixel picture without the two dots (as 디자인 확정 would hand it over).
+      const design = versionRef(asset, await new StageStore<PixelDocument>(asset, '01-design').commitVersion('human'))
+      setPixel(image, 3, 3, null)
+      setPixel(image, 6, 6, null)
+      const replacement = pixelDocument(48, 48, [RED, BLUE], await asset.blobs.put(encodePng(image), 'png'))
+      await savePixelHandoff(asset, { design, document: replacement, before: await new StageStore<PixelDocument>(asset, '02-pixel').readDraft() })
+      await button('라이브러리').click()
+      await button('정령').click()
+
+      await expect(action).toContainText('앞의 일이 바뀌었습니다', { timeout: 30_000 })
+      await expect(line).toContainText('지금 손질 작업본 · 앞 디자인에서 ↔ 새 디자인 · 게임 크기로 바꾼 그대로')
+      await expect(button('고친 것 유지하며 다시 만들기')).toBeEnabled()
+      await expect(button('이전 판 그대로')).toBeEnabled()
+      await expect(button('직접 칠하기 · 편집기 열기')).toHaveCount(0)
+      await expect(button('픽셀 손질 확정')).toHaveCount(0)
+      await expect(page.getByRole('region', { name: '정리 선택과 AI 추천' })).toHaveCount(0)
+      await shot(page, '5-upstream')
+
+      // 처음부터 다시 asks once with the painted cell count; 그만두기 goes back to the three buttons.
+      await button('처음부터 다시…').click()
+      await expect(action).toContainText('직접 칠한 칸 1개가 새 작업본에 남지 않습니다')
+      await expect(button('고친 1칸 버리고 처음부터 다시')).toBeVisible()
+      await shot(page, '6-upstream-fresh')
+      await button('그만두기').click()
+      await expect(button('고친 것 유지하며 다시 만들기')).toBeVisible()
+
+      // 고친 것 유지: the blue cell is painted again on the new picture, and the candidates come back.
+      await button('고친 것 유지하며 다시 만들기').click()
+      await expect(page.getByRole('region', { name: '정리 선택과 AI 추천' })).toBeVisible({ timeout: 60_000 })
+      await expect(action).not.toContainText('앞의 일이 바뀌었습니다')
+      await expect(button('직접 칠하기 · 편집기 열기')).toBeEnabled()
+      const kept = (await touch.readDraft()).document
+      const cells = (await layerGrid(kept, { blobs: asset.blobs }, kept.layers[0], kept.frames[0].id)).cells
+      expect(cells[6 * kept.width + 6]).toBe(BLUE)
+      expect(cells[3 * kept.width + 3]).toBeNull()
     } finally {
       await app.close()
     }
