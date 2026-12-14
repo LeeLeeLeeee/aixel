@@ -140,6 +140,7 @@ describe('W66g 만들기 화면의 고정 줄', () => {
     const form = html.slice(0, html.indexOf('<div class="new-bar">'))
     expect(form).toContain('aria-label="템플릿"')
     expect(form).not.toContain('묶음 만들기</button>')
+    expect(form).not.toContain('이펙트 하나.')
   })
 
   it('접힌 「더 정하기」 줄에 AI, 계정, 캐릭터 키가 보이고 3D 기준 방향은 한글 이름만 (리뷰 9, 10)', () => {

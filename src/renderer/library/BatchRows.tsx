@@ -10,11 +10,12 @@ export const OUTCOME_CHIPS: Record<BatchOutcome['state'], { className: string; w
  * W66 (U6a) 「여러 개 한꺼번에」: one line per asset (name, request); the kind, game, palette and AI above are the same for all.
  * W66 (U6b): on the new-asset screen the section says that, so the table keeps only its lines.
  */
-export function BatchRows({ rows, onChange, busy, outcomes, nameOf }: {
+export function BatchRows({ rows, onChange, busy, outcomes, nameOf, duplicateWarnings }: {
   rows: readonly BatchRow[]
   onChange: (rows: BatchRow[]) => void
   busy: boolean
   outcomes: readonly BatchOutcome[]
+  duplicateWarnings: readonly string[]
   /** The name an empty name cell gets from its request, shown in the cell. */
   nameOf: (request: string) => string
 }): React.JSX.Element {
@@ -48,6 +49,7 @@ export function BatchRows({ rows, onChange, busy, outcomes, nameOf }: {
         <button type="button" className="btn btn-sm" disabled={busy} onClick={() => onChange([...rows, EMPTY_BATCH_ROW])}>줄 더하기</button>
         <span className="hint">요청 글이 빈 줄은 만들지 않습니다. 요청 글은 두 줄까지 늘어납니다.</span>
       </div>
+      {duplicateWarnings.length ? <p className="hint hint-warn" role="status">{duplicateWarnings.join(' ')}</p> : null}
       {rows.some((row) => row.assetId) ? <p className="hint">흐린 줄은 에셋을 이미 만든 줄입니다. 다시 누르면 시안 요청만 보냅니다.</p> : null}
       {outcomes.length ? <ul className="batch-results" aria-label="한꺼번에 만든 결과">
         {outcomes.map((o, i) => <li key={i}><span className={OUTCOME_CHIPS[o.state].className}>{OUTCOME_CHIPS[o.state].words}</span> {o.name} · {o.text}</li>)}

@@ -82,7 +82,9 @@ export function stageChip(stage: StageView, run: RunView | null, stages: StageVi
   if (stage.state === 'working') return chip('work')
   // A kind stage before its first run fails its checks only because nothing ran yet: that is the person's turn, not 막힘.
   if (stage.state === 'review') return stage.blocked > 0 && !stage.kindPanel?.firstRun ? chip('blocked') : chip('mine')
-  if (stage.state === 'empty' && stage.redoWhy === null && !stageWasSkipped(stage, stages)) return chip('mine')
+  if (stage.state !== 'empty' || stageWasSkipped(stage, stages)) return null
+  if (run?.state === 'failed' || run?.state === 'canceled') return chip('blocked')
+  if (stage.redoWhy === null) return chip('mine')
   return null
 }
 

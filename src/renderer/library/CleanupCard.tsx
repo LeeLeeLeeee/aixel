@@ -4,6 +4,7 @@ import { CLEANUP_CATEGORY_WORDS, sizeWords, type CleanupView } from '../../share
 import type { CleanupCategory, CleanupResult } from '../../shared/migration'
 
 const DAYS = [1, 7, 30] as const
+const UNREFERENCED_PICTURE = '어느 에셋도 쓰지 않는 그림 파일'
 const CATEGORIES: CleanupCategory[] = ['unused-design', 'review-cache', 'unreferenced-blob']
 
 /** `assets/<id>/…` → the asset's name and the rest of the path. */
@@ -113,6 +114,9 @@ export function CleanupCard({ library }: { library: LibraryView }): React.JSX.El
           <summary>지울 파일 펼쳐 보기</summary>
           <ul className="export-list cleanup-list">
             {preview.targets.map((t) => {
+              if (t.category === 'unreferenced-blob') {
+                return <li key={t.path} title={t.path}>{UNREFERENCED_PICTURE} · {sizeWords(t.bytes)}</li>
+              }
               const { name, rest } = whose(t.path, view?.assetNames ?? {})
               return (
                 <li key={t.path}>
@@ -129,9 +133,9 @@ export function CleanupCard({ library }: { library: LibraryView }): React.JSX.El
           <summary>건너뛴 파일 펼쳐 보기</summary>
           <ul className="export-list cleanup-list">
             {result.skipped.map(({ target, message }) => (
-              <li key={target.path}>
-                {CLEANUP_CATEGORY_WORDS[target.category]} · {message}
-                <span className="hint mono">{target.path}</span>
+              <li key={target.path} title={target.category === 'unreferenced-blob' ? target.path : undefined}>
+                {target.category === 'unreferenced-blob' ? UNREFERENCED_PICTURE : CLEANUP_CATEGORY_WORDS[target.category]} · {message}
+                {target.category !== 'unreferenced-blob' ? <span className="hint mono">{target.path}</span> : null}
               </li>
             ))}
           </ul>
