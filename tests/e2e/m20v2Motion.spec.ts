@@ -144,7 +144,7 @@ test('M14 빈 자세 안내와 접힌 오류를 보고 밀린 일의 같은 요�
 
 // fix1 리뷰 3: a character started from a design opens on its task screen. From its 동작 화면, 「손질 단계로 가기」 must open
 // the 손질 stage screen (where 「모형 단계 더하기」 is), not the 픽셀 손질 task screen again.
-test('디자인부터 만든 캐릭터: 동작 화면의 「손질 단계로 가기」는 손질 단계 화면을 연다', async () => {
+test('K01a · 디자인부터 만든 캐릭터: 동작 화면의 「손질 단계로 가기」는 손질 단계 화면을 연다', async () => {
   registerBuiltinMethods()
   const temp = await mkdtemp(join(tmpdir(), 'aixel-m20v2-design-'))
   try {

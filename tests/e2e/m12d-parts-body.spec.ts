@@ -3,6 +3,7 @@ import { chmod, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { openAsset } from '../../src/core/asset'
+import { openBodyPlan } from '../../src/core/bodyPlanLibrary'
 import { importPicture } from '../../src/core/importPicture'
 import { createLibrary, openLibrary } from '../../src/core/library'
 import { registerBuiltinMethods } from '../../src/core/methods'
@@ -15,6 +16,8 @@ import { JOINTS, PARTS, TOUCH } from '../../src/core/stages/character'
 import { versionRef } from '../../src/core/stages/state'
 import { MANNEQUIN_STAGE } from '../../src/shared/mannequin'
 import { isBuiltInBodyPlan } from '../../src/shared/bodyPlan'
+import { toStageScreen } from './stageScreen'
+import { expectHitHeight } from './w74LnFixture'
 
 // M12d 끝난 흐름을 앱에서: 06을 확정한 네발 생쥐의 06 카드에서 「부위로 몸 틀 초안 만들기」를 누르면 가짜 AI가 몸 틀
 // 도구로 초안을 짓고, 카드에 초안 한 줄과 「몸 틀 열기」가 나온다. 몸 틀 편집기의 「확정하고 캐릭터에 쓰기」는 판을
@@ -23,7 +26,7 @@ const pythonPath = process.env.AIXEL_TEST_PYTHON
 test.skip(!pythonPath, 'AIXEL_TEST_PYTHON needs Pillow and NumPy')
 const MOUSE = resolve('python/tests/fixtures/mouse_2')
 
-test('M12d 부위로 몸 틀: 초안 실행 → 몸 틀 열기 → 확정하고 캐릭터에 쓰기 → 모형 작업본', async () => {
+test('R09 · M12d 부위로 몸 틀: 초안 실행 → 몸 틀 열기 → 확정하고 캐릭터에 쓰기 → 모형 작업본', async () => {
   test.setTimeout(300_000)
   registerBuiltinMethods()
   const temp = await mkdtemp(join(tmpdir(), 'aixel-e2e-m12d-'))
@@ -76,7 +79,7 @@ test('M12d 부위로 몸 틀: 초안 실행 → 몸 틀 열기 → 확정하고 
       const at = async (l: Locator) => (await l.boundingBox())!
 
       await button('생쥐').click()
-      await page.locator('.strip-box[title="부위"]').click()
+      await toStageScreen(page, '부위')
       await expect(line).toHaveText('이 캐릭터 그림에 맞춘 몸 틀을 새로 만듭니다(꼬리, 무기 같은 부위 포함)')
       await expect(card).toContainText('아직 몸 틀 초안이 없습니다')
       await expect(open).toBeDisabled()
@@ -104,12 +107,18 @@ test('M12d 부위로 몸 틀: 초안 실행 → 몸 틀 열기 → 확정하고 
         expect(await at(make)).toEqual(before)
       }
       await expect(open).toBeEnabled()
+      await expectHitHeight(open)
 
       await open.click()
       await expect(page.locator('h1')).toHaveText('몸 틀 · 편집기')
       await expect(button('되돌리기')).toHaveAttribute('title', '되돌리기: AI 초안: 시험 초안')
+      const name = page.getByRole('textbox', { name: '이름', exact: true })
+      await name.fill('꼬리 생쥐 몸 틀')
+      await name.press('Enter')
+      await expect(button('되돌리기')).toHaveAttribute('title', /꼬리 생쥐 몸 틀/)
       await button('확정하고 캐릭터에 쓰기').click()
-      await expect(page.locator('.stage-message').filter({ hasText: '모형 작업본을 만들었습니다' })).toBeVisible()
+      await expect(page.getByText(/모형 작업본을 만들었습니다/)).toBeVisible()
+      await toStageScreen(page, '모형')
       await expect(page.locator('.stage-title h1')).toHaveText('모형')
     } finally {
       await app.close()
@@ -121,6 +130,9 @@ test('M12d 부위로 몸 틀: 초안 실행 → 몸 틀 열기 → 확정하고 
     const model = mannequinLayer((await new StageStore<PixelDocument>(after, MANNEQUIN_STAGE).readDraft()).document)!.layer.mannequin
     expect(isBuiltInBodyPlan(model.template)).toBe(false)
     expect(model.templateVersion).toBe(1)
+    const planVersion = await openBodyPlan(lib, model.template)
+    expect(planVersion.version).toBe(model.templateVersion)
+    expect(planVersion.document.label).toBe('꼬리 생쥐 몸 틀')
   } finally {
     await rm(temp, { recursive: true, force: true })
   }

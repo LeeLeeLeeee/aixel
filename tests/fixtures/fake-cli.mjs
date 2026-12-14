@@ -162,6 +162,13 @@ if (plan.body) {
   process.exit(0)
 }
 
+if (plan.modelPose) {
+  const baseHash = /baseHash\): (\w+)/.exec(await call('mannequin_read', {}))?.[1]
+  match(await call('mannequin_pose', { baseHash, ...plan.modelPose }), /고쳤습니다/)
+  out(codex ? { type: 'turn.completed' } : { type: 'result', subtype: 'success', result: '모형을 맞췄습니다' })
+  process.exit(0)
+}
+
 let hash = /baseHash\): (\w+)/.exec(await call('pixel_read', { layer: 'body', region: plan.readRegion }))?.[1]
 for (const { error, ...edit } of plan.rejectedEdits ?? []) {
   match(await call('pixel_set_cells', { ...edit, baseHash: hash, reason: '범위 밖 편집 시험' }), new RegExp(error))

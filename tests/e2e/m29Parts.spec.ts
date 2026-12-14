@@ -1,10 +1,10 @@
 // M29 부위 단계 막힘 (M27 A ①③): 부위 편집기에서 모양 「복제」를 누르면 새 모양이 생기고(전에는 「모양 이름은 영어 소문자…」로
 // 늘 거절), 그 부위만 바뀌었으니 다른 부위의 검토 지적은 「이 부위만 다시」와 「넘기기」를 그대로 쓸 수 있다(전에는 모든 지적이
-// 「지난 결과」). 라이브러리는 임시 폴더, AI는 돌리지 않는다.
+// 「지난 결과」). 라이브러리와 AI 대역은 임시 폴더에 둔다.
 import { _electron as electron, expect, test, type Page } from '@playwright/test'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { delimiter, join } from 'node:path'
 import { openAsset } from '../../src/core/asset'
 import { writeJsonAtomic } from '../../src/core/fsx'
 import { hashJson } from '../../src/core/hash'
@@ -69,7 +69,7 @@ const PARTS: Record<string, { at: [number, number]; rows: string[] }> = {
   hl_l_shin: { at: [7, 17], rows: rows(2, 5, '3') }
 }
 
-test('M29: 모양 복제, 고친 부위만 지난 검토 지적', async () => {
+test('R07 · M29: 모양 복제, 고친 부위만 지난 검토 지적', async () => {
   test.setTimeout(180_000)
   registerBuiltinMethods()
   const temp = await mkdtemp(join(tmpdir(), 'aixel-m29parts-'))
@@ -103,12 +103,19 @@ test('M29: 모양 복제, 고친 부위만 지난 검토 지적', async () => {
 
     const userData = join(temp, 'user')
     await mkdir(userData)
-    const app = await electron.launch({ args: ['.', `--user-data-dir=${userData}`], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
+    const bin = join(temp, 'bin')
+    await mkdir(bin)
+    await writeFile(join(bin, 'codex'), '#!/bin/sh\nexit 1\n', { mode: 0o755 })
+    const app = await electron.launch({
+      args: ['.', `--user-data-dir=${userData}`],
+      env: { ...process.env, AIXEL_LIBRARY: lib.root, PATH: [bin, process.env.PATH].join(delimiter) }
+    })
     try {
       const page = await app.firstWindow()
       page.setDefaultTimeout(8000)
       await page.setViewportSize({ width: 1440, height: 900 })
       const button = (name: string) => page.getByRole('button', { name, exact: true })
+      await page.evaluate(() => localStorage.setItem('aixel.runTool', 'codex'))
       await button('네발 시험').click()
       await page.getByRole('button', { name: /^(?!동작 · ).*부위/ }).first().click()
 
@@ -143,6 +150,18 @@ test('M29: 모양 복제, 고친 부위만 지난 검토 지적', async () => {
       await expect(button('이 부위만 다시')).toBeVisible()
       await expect(page.getByText('「머리」 부위만 AI가 다시 그립니다')).toBeVisible()
       await shot(page, 'm29-3-head-still-current')
+      const runs = () => page.evaluate(({ root, assetId }) => window.aixelRuns.assetRuns(root, assetId), { root: lib.root, assetId })
+      const retry = button('이 부위만 다시')
+      const request = page.getByRole('group', { name: '부위 AI 요청 확인' })
+      await retry.click()
+      await request.getByRole('button', { name: '취소', exact: true }).click()
+      expect(await runs()).toHaveLength(0)
+      await retry.click()
+      await request.getByRole('button', { name: 'Codex에 요청 보내기', exact: true }).click()
+      await expect.poll(async () => (await runs()).map(({ state, task }) => ({ state, task: task.kind === 'stage' ? task.rig : undefined }))).toEqual([
+        { state: 'failed', task: { job: 'fix-look', parts: ['head'] } }
+      ])
+      await expect(retry).toBeEnabled()
       await page.locator('#pass-rig-look').fill('머리 끝은 모자로 가려 둡니다')
       await button('넘기기').click()
       await expect(rows).toHaveCount(1)

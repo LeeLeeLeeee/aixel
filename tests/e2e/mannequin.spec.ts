@@ -339,7 +339,7 @@ test('M10a 모형: 만들기, 부위 고르기, 손잡이와 읽는 값, 범위,
         for (const direction of ['오른쪽 위', '왼쪽 아래', '왼쪽 위']) {
           const strip = page.locator(`.strip-box[title="부위(${direction})"] .strong`)
           const name = strip.locator('.strip-direction-name')
-          await expect(name).toHaveText(`08 ${direction}`)
+          await expect(name).toHaveText(`${direction} 부위`)
           const [labelBox, stripBox] = await Promise.all([name.boundingBox(), strip.boundingBox()])
           expect(labelBox!.x + labelBox!.width).toBeLessThanOrEqual(stripBox!.x + stripBox!.width)
         }
@@ -412,19 +412,20 @@ test('M10a 모형: 만들기, 부위 고르기, 손잡이와 읽는 값, 범위,
   }
 })
 
-test('W70m 모형 단계의 겹쳐 보기, 검사 값과 체형 편집', async () => {
+test('R10 · W70m 모형 단계의 겹쳐 보기, 검사 값과 체형 편집', async () => {
   registerBuiltinMethods()
   const temp = await mkdtemp(join(tmpdir(), 'aixel-w70m-'))
   try {
     const lib = await createLibrary(join(temp, 'lib'), '모형 시험')
-    await withTouch(lib, '두발 모형', 'biped', true, figure())
+    const assetId = await withTouch(lib, '두발 모형', 'biped', true, figure())
+    const model = new StageStore<PixelDocument>(await openAsset(lib, assetId), MANNEQUIN_STAGE)
     const app = await electron.launch({ args: ['.', '--user-data-dir=' + join(temp, 'electron')], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
     try {
       const page = await app.firstWindow()
       await page.setViewportSize({ width: 1440, height: 900 })
       const button = (name: string) => page.getByRole('button', { name, exact: true })
       await button('두발 모형').click()
-      await page.locator('.strip-box[title="모형"]').click()
+      await toStageScreen(page, '모형')
       const opacity = page.getByRole('slider', { name: '모형', exact: true })
       const guide = page.locator('.pic-model-guide')
       await expect(opacity).toHaveValue('50', { timeout: 3000 })
@@ -447,6 +448,7 @@ test('W70m 모형 단계의 겹쳐 보기, 검사 값과 체형 편집', async (
       await expect(direction).toHaveAttribute('aria-pressed', 'true')
       await button('판 확정').click()
       await expect(page.locator('.ed-state')).toHaveText('이미 확정한 판입니다.')
+      const confirmed = await model.readVersion(1)
       await button('단계 화면으로').click()
       await expect(page.getByRole('group', { name: '비교 방식' })).toBeHidden()
       await expect(opacity).toBeVisible()
@@ -474,9 +476,10 @@ test('W70m 모형 단계의 겹쳐 보기, 검사 값과 체형 편집', async (
       await button('자세 옮기기').click()
       await expect(page.locator('.sc-view-label')).toContainText('자세 옮기기')
 
-      await page.setViewportSize({ width: 900, height: 720 })
+      await page.setViewportSize({ width: 900, height: 900 })
       for (const name of ['손질 그림 방향', '앞', '왼옆', '위']) {
         const preset = button(name)
+        await preset.scrollIntoViewIfNeeded()
         await expect(preset).toBeInViewport({ ratio: 1 })
         await preset.click()
       }
@@ -488,6 +491,8 @@ test('W70m 모형 단계의 겹쳐 보기, 검사 값과 체형 편집', async (
       const draft = page.locator('.ver-static')
       await expect(draft).toContainText('마지막 편집 · 다리 길이 기본 → 더 길게')
       await expect(draft).not.toContainText('고친 칸')
+      expect((await savedFit(lib, assetId)).body).not.toEqual(mannequinLayer(confirmed.document)?.layer.mannequin.body)
+      expect(await model.readVersion(1)).toEqual(confirmed)
       await button('밀어 보기').click()
       await expect(button('밀어 보기')).toHaveAttribute('aria-pressed', 'true')
       await button('겹쳐 보기').click()
