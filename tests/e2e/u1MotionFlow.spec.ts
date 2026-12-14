@@ -164,7 +164,9 @@ test('U1: 몸 틀이 없는 직접 구성 리그는 「내 동작에서」가 �
       await page.getByRole('button', { name: /부위/ }).first().click()
       await page.getByRole('button', { name: '동작', exact: true }).click()
       const offer = page.getByRole('form', { name: '내 동작에서' })
-      await expect(offer.getByRole('button', { name: '이 캐릭터에 만들기' })).toHaveAccessibleDescription(
+      const makeForCharacter = offer.getByRole('button', { name: '이 캐릭터에 만들기' })
+      await expect(makeForCharacter).toBeDisabled()
+      await expect(makeForCharacter).toHaveAccessibleDescription(
         '모형에 쓸 몸 틀 없음 · 「부위로 몸 틀 초안 만들기」 → 「확정하고 캐릭터에 쓰기」 → 모형 확정')
       await expect(offer.getByRole('button', { name: '모형 단계 더하기로 가기' })).toHaveCount(0)
       await shot(page, '4-no-body')

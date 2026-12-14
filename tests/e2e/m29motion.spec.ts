@@ -10,7 +10,9 @@ import { PIXEL_SCHEMA_VERSION, type PixelDocument } from '../../src/core/methods
 import { readRigFolder } from '../../src/core/methods/pixel/rigFolderIo'
 import { blankImage, encodePng, setPixel } from '../../src/core/png'
 import { StageStore } from '../../src/core/stage'
-import { readMotion } from '../../src/core/stages/motions'
+import { findMotions, readMotion, saveMotionPlan } from '../../src/core/stages/motions'
+import { MOTIONS_IPC } from '../../src/shared/motions'
+import { pauseIpc } from './taskFixture'
 
 test('네 컷의 높이와 각도를 다시 읽고, 반복 이음새에서 막힌 까닭을 확인한다', async () => {
   const pythonPath = process.env.AIXEL_TEST_PYTHON
@@ -92,8 +94,9 @@ test('네 컷의 높이와 각도를 다시 읽고, 반복 이음새에서 막�
       await page.getByLabel('컷 4 부위 각도').fill('60')
       await page.getByRole('button', { name: '계획 저장' }).click()
       await expect(page.getByText('컷 계획을 저장했습니다.')).toBeVisible()
-      const stages = await (await import('../../src/core/stages/motions')).findMotions(await openAsset(lib, assetId))
-      const plan = (await readMotion(stages[0].stage)).plan.rig!
+      const [{ stage }] = await findMotions(await openAsset(lib, assetId))
+      const { plan: savedPlan } = await readMotion(stage)
+      const plan = savedPlan.rig!
       expect(plan.poses.map((pose) => pose.move.root?.y ?? 0)).toEqual([0, -1, -2, 0])
       expect(plan.cuts.map((cut) => cut.air ?? false)).toEqual([false, true, true, false])
       expect(plan.poses[1].rot.arm_near_up).toBe(30)
@@ -101,12 +104,22 @@ test('네 컷의 높이와 각도를 다시 읽고, 반복 이음새에서 막�
       expect(plan.poses[3].rot.arm_near_up).toBe(60)
       expect(plan.poses[0].attach).toEqual({ torso: null })
       expect(plan.poses[1].attach).toEqual({ torso: 'torso-folded' })
+      plan.poses[0].attach = { neck: null }
+      plan.poses[1].attach = { neck: 'torso-folded' }
+      await saveMotionPlan({ root: lib.root, assetId, stageId: stage.stageId }, savedPlan)
       await page.reload()
       await page.getByRole('button', { name: '생쥐', exact: true }).click()
       await page.getByRole('button', { name: '동작', exact: true }).first().click()
+      const bones = await pauseIpc(app, MOTIONS_IPC.rigPlanBones, { error: '뼈와 부위 읽기 실패 시험' })
       await page.getByRole('navigation', { name: '동작 목록' }).getByRole('button', { name: '제자리 점프' }).click()
+      await bones.wait()
+      await bones.resume()
+      await expect(page.getByText('뼈와 부위를 읽지 못했습니다')).toBeVisible()
+      await page.getByRole('button', { name: '다시 읽기', exact: true }).click()
       await expect(page.getByLabel('컷 2 몸 높이')).toHaveValue('1')
       await firstBone.selectOption('neck')
+      await expect(firstAttach).toHaveValue('hide')
+      await firstBone.selectOption('root')
       await expect(firstAttach).toHaveValue('hide')
       await firstAttach.selectOption('default')
       const part = page.getByLabel('컷 2 움직일 부위')
@@ -118,6 +131,8 @@ test('네 컷의 높이와 각도를 다시 읽고, 반복 이음새에서 막�
       await expect(page.getByLabel('컷 2 부위 각도')).toHaveValue('30')
       await expect.soft(page.getByLabel('컷 4 움직일 부위')).toHaveValue('arm_near_up', { timeout: 1200 })
       await expect.soft(page.getByLabel('컷 4 부위 각도')).toHaveValue('60', { timeout: 1200 })
+      await page.getByRole('button', { name: '계획 저장' }).click()
+      await expect.poll(async () => (await readMotion(stage)).plan.rig!.poses.slice(0, 2).map(({ attach }) => attach)).toEqual([{}, {}])
 
       const approve = page.getByRole('button', { name: '동작 만들기' })
       const todos = page.getByRole('region', { name: '할 일' })
