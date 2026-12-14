@@ -2,8 +2,8 @@ import { useEffect, useState } from 'react'
 import type { MotionView } from '../../shared/motions'
 
 const text = {
-  '05-joints': '다리 관절 겹침 · 모형으로 다시 채우기',
-  '06-parts': '새 관절 확정 · 부위 다시 만들기',
+  '05-joints': '다리 관절 겹침 · 모형으로 다시 채우기 → 관절 확정 → 부위 만들기 → 부위 확정',
+  '06-parts': '새 관절 확정 · 부위 다시 만들기 → 부위 확정',
   source: '이전 부위 판 사용 중 · 새 기준 고르기'
 }
 

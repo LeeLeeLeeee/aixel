@@ -983,8 +983,18 @@
 .paint-fit-image { overflow: hidden; border: 0; padding: 0; background: transparent; cursor: grab; touch-action: none; }
 .paint-fit-image img { display: block; max-width: none; }
 .paint-fit-collision { border: 1px dashed #8dd9ff; pointer-events: none; }
-.paint-fit-point { width: 10px; height: 10px; padding: 0; border: 0; border-radius: 50%; background: #ffe38a; box-shadow: 0 0 0 1px #17181e; transform: translate(-50%, -50%); cursor: grab; touch-action: none; }
-.paint-fit-point[data-kind="light"] { background: white; }
+.stage-picked { visibility: hidden; margin-inline-start: .35em; }
+[aria-pressed="true"] > .stage-picked { visibility: visible; }
+.paint-fit-preview .sc-handle, .paint-fit-point { width: 36px; height: 36px; }
+.paint-fit-point {
+  display: grid; place-items: center; padding: 0; border: 0; background: transparent;
+  transform: translate(-50%, -50%); cursor: grab; touch-action: none;
+}
+.paint-fit-point::before {
+  content: ''; width: 10px; height: 10px; border-radius: 50%;
+  background: #ffe38a; box-shadow: 0 0 0 1px #17181e;
+}
+.paint-fit-point[data-kind="light"]::before { background: white; }
 .paint-fields .sc-drag-field { grid-template-columns: minmax(0, 1fr); gap: 3px; margin-bottom: 6px; }
 .paint-fields .sc-drag-field output { text-align: left; }
 
@@ -1057,8 +1067,8 @@
 .finish-toggle button { height: 22px; }
 
 .paint-fit-edge { color: #a8e3ff; }
-.paint-fit-edge[data-kind="left"], .paint-fit-edge[data-kind="right"] { width: 12px; cursor: ew-resize; }
-.paint-fit-edge[data-kind="top"], .paint-fit-edge[data-kind="bottom"] { height: 12px; cursor: ns-resize; }
+.paint-fit-edge[data-kind="left"], .paint-fit-edge[data-kind="right"] { cursor: ew-resize; }
+.paint-fit-edge[data-kind="top"], .paint-fit-edge[data-kind="bottom"] { cursor: ns-resize; }
 .paint-fit-point { z-index: 2; }
 .paint-fit-point:not(:disabled) { z-index: 3; }
 .paint-fit-image:disabled { cursor: default; opacity: 1; pointer-events: none; }

@@ -502,7 +502,7 @@ function NewMotion({ detailsRef, sourceVersion, design, folded, title, ai, onCre
   const draftStatus = !draftRun ? null : going ? `실행 ${draftRun.number} · AI가 자세 초안을 쓰는 중입니다…`
     : draftRun.state === 'failed' ? `실행 ${draftRun.number} 실패${loginFailed ? '' : ` · ${draftRun.failure?.reason ?? '까닭을 남기지 않았습니다.'}`}`
       : draftRun.state === 'canceled' ? `실행 ${draftRun.number} 취소`
-        : record ? `「${record.name}」 초안을 위 동작 목록에 넣었습니다. 미리 보고 「이 캐릭터에 짓기」를 눌러 주세요.` : null
+        : record ? `「${record.name}」 초안을 위 동작 목록에 넣었습니다. 미리 보고 「이 캐릭터에 만들기」를 눌러 주세요.` : null
   const form = (
     // W55b: with the AI 초안 the Enter key makes nothing; the empty plan is its own small button.
     <form className="motion-request-form" aria-label={DESIGN_OWN} onSubmit={(event) => { event.preventDefault(); if (!ai) void create() }}>
@@ -595,7 +595,7 @@ function ModelMotion({ models, motions, onAddModel, onAddBody, onCreate }: { mod
           {models.options.map((option) => <option key={option.id} value={option.id}>{option.name} · {option.version}판 · {option.cuts}컷{option.problem ? ' · 적용할 수 없음' : option.match ? ` · ${option.match}` : ''}</option>)}
         </select></label>
         <label>가져온 동작 이름<input className="input" maxLength={80} value={name} onChange={(e) => setNameOverride(e.target.value)} /></label>
-        <button className="btn btn-primary motion-main-btn" type="submit" disabled={why !== null} aria-describedby="model-motion-why">이 캐릭터에 짓기</button>
+        <button className="btn btn-primary motion-main-btn" type="submit" disabled={why !== null} aria-describedby="model-motion-why">이 캐릭터에 만들기</button>
       </fieldset>
       {models.addBody ? (
         <div className="motion-actions">
@@ -939,7 +939,7 @@ function MotionDetail({
   const failedReview = loginRun && (loginRun.task.kind === 'check' || (needsFrames && view.plan.kind === 'rig'))
   const planFailure = run && rigPlanFailureWords(run)
   const rejection = needsFrames && !pending && !loginRun && !planFailure ? poseRejected : null
-  // W55a: a refusal passed with 「그래도 짓기」 is kept under 「자세 검토를 넘긴 기록」, not as this run's failure.
+  // W55a: a refusal passed with 「그래도 만들기」 is kept under 「자세 검토를 넘긴 기록」, not as this run's failure.
   const passed = !!run && !!view.poseOverrides?.some(({ runId }) => runId === run.runId)
   const loginLog = loginRun?.failure && [loginRun.failure.reason, loginRun.failure.detail].filter(Boolean).join('\n')
   const failure = run?.failure && !passed && !loginRun ? failureWords(run.failure.reason, run.failure.detail, '동작 실행이 멈췄습니다.') : null
@@ -979,36 +979,36 @@ function MotionDetail({
           {!view.rigRefresh || progress || statusText || rejection || loginRun ? (
             <div className="motion-run-status">
               <div className={`motion-status motion-status-copy${planFailure && !status ? ' motion-plan-failure' : ''}`} role="status" data-todo="status" tabIndex={progress || statusText || rejection ? 0 : -1}>
-                {progress ? <><WorkProgress {...progress} />{statusText ? <><br />{statusText}</> : null}</> : rejection ? <><strong>{RUN_TOOL_LABELS[rejection.tool]} 자세 검토가 짓기를 거절했습니다.</strong> {rejection.note}{status ? <><br /><ErrorWords text={status} /></> : null}</> : statusText}
+                {progress ? <><WorkProgress {...progress} />{statusText ? <><br />{statusText}</> : null}</> : rejection ? <><strong>{RUN_TOOL_LABELS[rejection.tool]} 자세 검토 거절</strong> {rejection.note}{status ? <><br /><ErrorWords text={status} /></> : null}</> : statusText}
               </div>
               {loginRun ? <>
                 <RunLoginHelp key={loginRun.runId} run={loginRun} />
                 {loginLog ? <details className="motion-error-detail"><summary>실행 기록</summary>{loginLog}</details> : null}
               </> : rejection ? (
                 <div className="motion-rejection" role="group" aria-label="자세 검토 거절">
-                  {/* 2판 2-5: the two ways on from a refusal, one line each; the orange button stays the plan's own. */}
-                  <ul className="motion-ways-on">
-                    <li><strong>계획을 고쳐 다시 검토받기</strong> · 아래 컷 계획을 고친 뒤 「{RE_REVIEW}」를 누릅니다.</li>
-                    <li><strong>검토를 넘기고 지금 계획으로 짓기</strong> · 「그래도 짓기」를 누릅니다.</li>
-                  </ul>
+                  <button type="button" className="btn btn-sm" onClick={() => {
+                    const planForm = detail.current?.querySelector<HTMLElement>('[data-todo="plan"]')
+                    planForm?.focus({ preventScroll: true })
+                    planForm?.scrollIntoView({ block: 'nearest' })
+                  }}>컷 계획 고치기</button>
                   <button type="button" className="btn btn-sm" disabled={overrideWhy !== null} aria-describedby={view.rigRefresh ? 'motion-rig-refresh' : undefined} onClick={() => void act(async () => {
-                    const work = { stageId, startedAt: new Date().toISOString(), phase: drawn ? '자세 그림 짓는 중' : '컷 짓는 중' }
+                    const work = { stageId, startedAt: new Date().toISOString(), phase: drawn ? '자세 그림 만드는 중' : '컷 만드는 중' }
                     onOverrideWork(work)
                     const updateWork = (change: Pick<OverrideWork, 'phase'> | Pick<OverrideWork, 'endedAt'>): void => {
                       onOverrideWork((current) => current?.stageId === stageId && current.startedAt === work.startedAt
                         ? { ...current, ...change } : current)
                     }
                     try {
-                      setView(await window.aixelMotions.buildPastReview(target, rejection.runId, view.draftHash, skipCutCleanup, (phase) => updateWork({ phase })))
+                      setView(await window.aixelMotions.buildPastReview(target, rejection.runId, view.draftHash, skipCutCleanup, (phase) => updateWork({ phase: phase.replace('짓는 중', '만드는 중') })))
                       setStatus(continuePick
-                        ? '자세 검토를 넘겼습니다. 빈 컷과 남은 방향을 이어서 짓습니다. 「동작 더 짓기」에서 진행과 멈춘 까닭을 볼 수 있습니다.'
-                        : drawn ? '자세 그림을 지었습니다. 빈 컷을 그린 뒤 그림 검토를 받아 주세요.'
-                          : '자세 검토를 넘기고 컷을 지었습니다. 그림 검토를 받은 뒤 확정해 주세요.')
+                        ? `자세 검토 건너뜀 · 빈 컷과 남은 방향 만드는 중 · 「${PICK_TAB}」에서 진행 확인`
+                        : drawn ? '자세 그림 완료 · 빈 컷 그리기 → 그림 검토'
+                          : '컷 완료 · 그림 검토 → 확정')
                       onSummaryChange()
                     } finally {
                       updateWork({ endedAt: Date.now() })
                     }
-                  })}>그래도 짓기</button>
+                  })}>그래도 만들기</button>
                   <p className="hint" tabIndex={0}>{overrideWhy ?? '검토를 넘긴 기록이 이 동작에 남습니다.'}</p>
                 </div>
               ) : null}

@@ -187,6 +187,7 @@ test('AI 결과를 밑바탕으로 받고 U 또는 단추로 따라 칠하기를
     expect((await layerGrid(draft.document, { blobs: touch.asset.blobs }, body, 'f1')).cells[8 * 24 + 5]).toBe(DARK)
     expect(draft.document.layers.filter((layer) => layer.kind === 'reference').map((layer) => layer.name)).toEqual([expect.stringContaining('칠한 곳만 다시')])
 
+    await expect(next.getByRole('button', { name: '직접 고치기', exact: true })).toHaveCount(0)
     await next.getByRole('button', { name: '편집기에서 따라 칠하기' }).click()
     const highlight = page.getByText('밑바탕과 다른 칸 1개', { exact: true })
     await expect(highlight).toBeVisible()

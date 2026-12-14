@@ -13,7 +13,7 @@ import {
   basisOf, clampValue, defaultValues, followsValues, matchedParts, templateMotion, templatesFor, templateValues, type MotionTemplate, type TemplateValue
 } from '../../shared/motionTemplates'
 import { groupIssues } from './motionChecks'
-import { libraryCardLine, PICK_AI_LINE, PICK_BUILD_LINE, pickedName, pickGroups, pickStepWords, startedLine, tryingLine } from './pickCards'
+import { libraryCardLine, PICK_AI_LINE, PICK_BUILD_LINE, pickedName, pickGroups, pickPhaseWords, pickStepWords, startedLine, tryingLine } from './pickCards'
 import { HELD_ARMS, HELD_ARM_WORDS, heldArmLine, holdModelPose, holdsArmIn, type HeldArm } from '../../shared/heldArm'
 import type { MotionSummary, PickInfo, PickRequest, PickStep, PickTry } from '../../shared/motions'
 import { wordJosa } from '../../shared/korean'
@@ -194,7 +194,7 @@ export function MotionPicker({ root, assetId, pick, motions, runs, onStage, onOp
   const [busy, setBusy] = useState<string | null>(null)
   const [pressingAt, setPressingAt] = useState<number | null>(null)
   const [status, setStatus] = useState<string | null>(null)
-  // W70d 26: the press 「이 캐릭터에 짓기」 (or 「이어서 짓기」) started, said from its job until it is built or stops.
+  // W70d 26: the press 「이 캐릭터에 만들기」 (or 「이어서 만들기」) started, said from its job until it is built or stops.
   const [started, setStarted] = useState<{ name: string; text: string; at: number } | null>(null)
   // W70d 34: when the cut being tried started, and how long the last try took.
   const [tryStart, setTryStart] = useState<number | null>(null)
@@ -234,7 +234,7 @@ export function MotionPicker({ root, assetId, pick, motions, runs, onStage, onOp
   const job = pick.jobs.find((j) => j.name.toLowerCase() === name.trim().toLowerCase()) ?? null
   const activePress = pick.jobs.find((j) => j.running)
   const going = !!activePress
-  // 리뷰 1: a press of this card's motion that did not finish is gone on with by its own 「이어서 짓기」, not by this name.
+  // 리뷰 1: a press of this card's motion that did not finish is gone on with by its own 「이어서 만들기」, not by this name.
   const unfinished = card ? pick.jobs.find((j) => !j.running && j.name.toLowerCase() === card.doc.name.toLowerCase() && (j.stop || j.later.length || j.steps?.some((st) => st.state !== 'built'))) ?? null : null
   const direction = pick.directions[Math.min(dirIndex, pick.directions.length - 1)] ?? null
   const parts = pick.ready.find(({ stageId }) => stageId === '06-parts')
@@ -384,11 +384,11 @@ export function MotionPicker({ root, assetId, pick, motions, runs, onStage, onOp
   const none = '고른 동작이 없습니다.'
   const buildWhy = pick.why ?? card?.problem ?? (busy ? `${busy} 중입니다…` : !card ? none
     : !name.trim() ? '만들 동작 이름을 적어 주세요.'
-      : job?.running ? '이 동작을 짓는 중입니다.'
-        : going ? '다른 동작을 짓는 중입니다. 끝난 뒤 눌러 주세요.' : runChoice.why)
+      : job?.running ? '이 동작을 만드는 중입니다.'
+        : going ? '다른 동작을 만드는 중입니다. 끝난 뒤 눌러 주세요.' : runChoice.why)
   const tryWhy = card?.problem ?? (tryStart !== null ? tryingLine(Math.max(0, now - tryStart), lastTry) : busy ? `${busy} 중입니다…` : !card ? none
     : !dirReady(direction?.dir ?? null) ? `${direction?.label ?? '이 방향'}의 부위를 확정하면 지어 볼 수 있습니다.` : null)
-  // The same test as the 「이어서 짓기」 button beside each press.
+  // The same test as the 「이어서 만들기」 button beside each press.
   const canResume = (j: PickInfo['jobs'][number]): boolean => !j.running && (!!j.steps?.some((s) => s.state === 'waiting' || (s.state === 'stopped' && s.retry)) || j.later.some(dirReady))
   const startedNow = startedLine(started, pick.jobs, canResume)
   const travelCells = doc && fit ? Math.round(doc.travel * fit.scale * 10) / 10 : 0
@@ -580,7 +580,7 @@ export function MotionPicker({ root, assetId, pick, motions, runs, onStage, onOp
           <RunChoiceFields pick={runChoice} />
           <label className="check-line"><input type="checkbox" checked={skipCutCleanup} disabled={busy !== null || !!job} onChange={(e) => setSkipCutCleanup(e.currentTarget.checked)} /> 자동 정리 안 함</label>
           <div className="motion-actions">
-            <button type="button" className="btn btn-primary motion-main-btn" disabled={buildWhy !== null} aria-describedby={pick.rigRefresh ? `pick-build-why ${RIG_REFRESH_ID}` : 'pick-build-why'} onClick={() => void startBuild('짓기를 시작하는', async (at) => {
+            <button type="button" className="btn btn-primary motion-main-btn" disabled={buildWhy !== null} aria-describedby={pick.rigRefresh ? `pick-build-why ${RIG_REFRESH_ID}` : 'pick-build-why'} onClick={() => void startBuild('만들기를 시작하는', async (at) => {
               saveTool(runChoice.choice.tool)
               // 리뷰 4: a library motion is built from the 판 its card shows, not whatever is newest by then.
               const { id, kind } = card!.choice
@@ -590,10 +590,10 @@ export function MotionPicker({ root, assetId, pick, motions, runs, onStage, onOp
               const started = await window.aixelMotions.pick({ root, assetId }, { name, motion, skipCutCleanup }, { type: 'cli', choice: runChoice.choice })
               onActiveBuild(started.job.name)
               const pressed = started.job.name
-              setStarted({ name: pressed, at, text: started.resumed ? `「${pressed}」${wordJosa(pressed, '을', '를')} 이어서 짓습니다. 지은 컷은 그대로 두고 빈 컷만 그립니다.`
-                : `「${pressed}」${wordJosa(pressed, '을', '를')} 짓기 시작했습니다. ${PICK_BUILD_LINE}` })
+              setStarted({ name: pressed, at, text: started.resumed ? `「${pressed}」${wordJosa(pressed, '을', '를')} 이어서 만듭니다. 빈 컷만 그립니다.`
+                : `「${pressed}」${wordJosa(pressed, '을', '를')} 만들기 시작했습니다. ${PICK_BUILD_LINE}` })
               onChanged()
-            })}>이 캐릭터에 짓기</button>
+            })}>이 캐릭터에 만들기</button>
             <button type="button" className="btn" disabled={busy !== null || !card} onClick={() => void act('키 편집기를 여는', async () => {
               const { id: choiceId, kind } = card!.choice
               const id = kind === 'library' ? choiceId
@@ -601,46 +601,48 @@ export function MotionPicker({ root, assetId, pick, motions, runs, onStage, onOp
               onOpenDoc(id)
             })}>키 편집으로 열기</button>
           </div>
-          <p id="pick-build-why" className={`hint${status === null && (startTime || (startedNow ? !startedNow.warn : buildWhy === null)) ? '' : ' hint-warn'} why-slot pick-slot`} role="status">{status ?? (startTime ? <WorkProgress phase={progress?.phase ?? '동작 짓기 준비 중'} startedAt={startTime} /> : null) ?? startedNow?.text ?? buildWhy ?? (job ? '이미 시작한 동작입니다. 지은 방향은 그대로 두고 남은 방향만 짓습니다.'
-            : unfinished ? `「${unfinished.name}」${wordJosa(unfinished.name, '이', '가')} 다 지어지지 않았습니다. 이 단추는 새 동작 「${name}」${wordJosa(name, '을', '를')} 만듭니다. 이어 지으려면 아래 「이어서 짓기」를 눌러 주세요.` : PICK_BUILD_LINE)}</p>
+          <p id="pick-build-why" className={`hint${status === null && (startTime || (startedNow ? !startedNow.warn : buildWhy === null)) ? '' : ' hint-warn'} why-slot pick-slot`} role="status">{status ?? (startTime ? <WorkProgress phase={progress?.phase ? pickPhaseWords(progress.phase) : '동작 만들기 준비 중'} startedAt={startTime} /> : null) ?? startedNow?.text ?? buildWhy ?? (job ? '시작한 동작 · 남은 방향만 만들기'
+            : unfinished ? `「${unfinished.name}」에 남은 방향은 아래 「이어서 만들기」에서 만듭니다. 이 단추는 새 동작 「${name}」${wordJosa(name, '을', '를')} 만듭니다.` : card ? '만들기 전' : null)}</p>
           <ReadyList ready={pick.ready} onStage={onStage} />
         </div>
       </div>
       {pick.jobs.length ? (
-        <div className="pick-jobs" aria-label="지은 동작">
+        <div className="pick-jobs" aria-label="만든 동작">
           {pick.jobs.map((j) => (
             <div key={j.name} className="pick-job">
               <strong>{j.name}</strong>
-              <span className="hint">{j.motion.template ? '기본 동작 값' : j.motion.bodyDefault ? '기본 동작' : '내 동작'} {j.motion.version}판에서 · {j.running ? j.steps?.some(({ state }) => state === 'queued') ? '대기 중' : '짓는 중' : j.stop ? '멈춤' : j.later.length ? '남은 방향 있음' : j.steps?.every((s) => s.state === 'built') ? '모든 방향 지음' : '멈춤'}</span>
+              <span className="hint">{j.motion.template ? '기본 동작 값' : j.motion.bodyDefault ? '기본 동작' : '내 동작'} {j.motion.version}판에서 · {j.running ? j.steps?.some(({ state }) => state === 'queued') ? '대기 중' : '만드는 중' : j.stop ? '멈춤' : j.later.length ? '남은 방향 있음' : j.steps?.every((s) => s.state === 'built') ? '모든 방향 완료' : '멈춤'}</span>
               {j.stop ? <StopHelp stop={j.stop} run={runs.find(({ runId }) => runId === j.stop?.runId)}
                 step={j.steps?.find(({ stageId }) => stageId === j.stop?.stageId)}
                 canRetry={!j.stop.person && !j.running} /> : null}
               {j.running ? (
-                <button type="button" className="btn btn-sm" disabled={busy !== null} onClick={() => void act('짓기를 멈추는', async () => {
+                <button type="button" className="btn btn-sm" disabled={busy !== null} onClick={() => void act('만들기를 멈추는', async () => {
                   await window.aixelMotions.stopPick({ root, assetId }, j.name)
                   onChanged()
-                })}>짓기 멈추기</button>
+                })}>만들기 멈추기</button>
               ) : null}
               {canResume(j) ? (
-                <button type="button" className="btn btn-sm" disabled={busy !== null || going || !!runChoice.why} onClick={() => void startBuild('이어서 짓기를 시작하는', async (at) => {
+                <button type="button" className="btn btn-sm" disabled={busy !== null || going || !!runChoice.why} onClick={() => void startBuild('이어서 만들기를 시작하는', async (at) => {
                   saveTool(runChoice.choice.tool)
                   await window.aixelMotions.resumePick({ root, assetId }, j.name, { type: 'cli', choice: runChoice.choice })
                   onActiveBuild(j.name)
-                  setStarted({ name: j.name, at, text: `「${j.name}」${wordJosa(j.name, '을', '를')} 이어서 짓습니다. 지은 컷은 그대로 두고 빈 컷만 그립니다.` })
+                  setStarted({ name: j.name, at, text: `「${j.name}」${wordJosa(j.name, '을', '를')} 이어서 만듭니다. 빈 컷만 그립니다.` })
                   onChanged()
-                })}>이어서 짓기</button>
+                })}>이어서 만들기</button>
               ) : null}
               <ul>
                 {j.steps?.map((s) => {
                   const words = pickStepWords(s)
+                  const phase = pickPhaseWords(s.text)
                   const detail = s.drawn && s.state === 'stopped' ? `${s.drawn.done}/${s.drawn.total}컷 그림`
-                    : s.state !== 'stopped' && s.text !== words ? s.text : null
+                    : s.state !== 'stopped' && s.text !== '지음' && phase !== words ? phase : null
                   return <li key={s.stageId}>
                     <button type="button" className="btn btn-sm" onClick={() => onOpen(s.stageId)}>{s.label} · {words}</button>
                     {detail ? <span className="hint"> {detail}</span> : null}
+                    {s.refused ? <span className="hint"> 이 방향 열기 → 컷 계획 고치기 또는 그래도 만들기</span> : null}
                   </li>
                 })}
-                {j.later.map((dir) => <li key={dir} className="hint">{DIRECTION_WORDS[dir]} · {dirReady(dir) ? '부위를 확정했습니다. 「이어서 짓기」로 이 방향을 더합니다' : '부위를 확정하면 이 방향 동작을 만들 수 있습니다'}</li>)}
+                {j.later.map((dir) => <li key={dir} className="hint">{DIRECTION_WORDS[dir]} · {dirReady(dir) ? '부위를 확정했습니다. 「이어서 만들기」로 이 방향을 더합니다' : '부위를 확정하면 이 방향 동작을 만들 수 있습니다'}</li>)}
               </ul>
             </div>
           ))}
@@ -650,7 +652,7 @@ export function MotionPicker({ root, assetId, pick, motions, runs, onStage, onOp
   )
 }
 
-/** 리뷰 8: what 「이 캐릭터에 짓기」 stands on, said in words, each with the way to its stage. */
+/** 리뷰 8: what 「이 캐릭터에 만들기」 stands on, said in words, each with the way to its stage. */
 function ReadyList({ ready, onStage }: { ready: PickInfo['ready']; onStage: (stageId: string) => void }): React.JSX.Element {
   return (
     <ul className="pick-ready" aria-label="준비 상태">
@@ -666,14 +668,14 @@ function ReadyList({ ready, onStage }: { ready: PickInfo['ready']; onStage: (sta
 
 /**
  * 리뷰 5: why the run of a stopped press failed, beside the stop: which tool and account ran it and, for a login
- * error, where to log in (the words of the 할 일 list). 「이어서 짓기」 then goes on with the same press.
+ * error, where to log in (the words of the 할 일 list). 「이어서 만들기」 then goes on with the same press.
  */
 function StopHelp({ stop, step, run, canRetry }: {
   stop: NonNullable<PickInfo['jobs'][number]['stop']>; step?: PickStep; run?: RunView; canRetry: boolean
 }): React.JSX.Element {
   const { setSettingsOpen } = useStageSettings()
   const login = run ? runLoginText(run) : ''
-  const stopped = [step?.label, step?.drawn ? '컷 그리기 멈춤' : '동작 짓기 멈춤'].filter(Boolean).join(' · ')
+  const stopped = [step?.label, step?.drawn ? '컷 그리기 멈춤' : '동작 만들기 멈춤'].filter(Boolean).join(' · ')
   const { reason, detail } = login ? { reason: stopped, detail: stop.text } : failureWords(stop.text, null, stopped)
   const canHelp = canRetry && step?.retry && run?.state === 'failed' && run.worker.type === 'cli'
   return (
@@ -686,7 +688,7 @@ function StopHelp({ stop, step, run, canRetry }: {
       {detail ? <details className="motion-error-detail"><summary>{login ? '실행 기록' : '자세히'}</summary>{detail}</details> : null}
       {canHelp ? <span className="pick-stop-help">
         {login ? <button type="button" className="btn btn-sm" onClick={() => setSettingsOpen(true)}>설정 열기</button>
-          : <span className="hint" tabIndex={0} aria-label="실행 계정 안내">{runAccountText(run)} 원인을 확인한 뒤 「이어서 짓기」를 눌러 주세요.</span>}
+          : <span className="hint" tabIndex={0} aria-label="실행 계정 안내">{runAccountText(run)} 원인을 확인한 뒤 「이어서 만들기」를 눌러 주세요.</span>}
       </span> : null}
     </>
   )

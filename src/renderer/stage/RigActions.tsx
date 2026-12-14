@@ -243,7 +243,7 @@ export function useRigActions({
                     setHiddenParts((list) => list.includes(id) ? list.filter((item) => item !== id) : [...list, id])
                   }}>
                   {color ? <span aria-hidden="true" className="part-guide-dot" style={{ backgroundColor: color }} /> : null}
-                  {partLabel(id, names)}
+                  {partLabel(id, names)}<span aria-hidden="true" className="stage-picked">선택됨</span>
                 </button>
               )
             })}

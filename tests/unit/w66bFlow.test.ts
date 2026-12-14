@@ -21,7 +21,7 @@ import type { RunResult, RunStartRequest, RunView } from '../../src/shared/runs'
 import { PIXEL_CHARACTER_BASE, type StageDef, type StageGraph, type StageTarget, type StageView } from '../../src/shared/stages'
 import { CleanRulesCard } from '../../src/renderer/stage/Cards'
 import {
-  changedCellCount, cleanRules, cleanedWords, designPickWords, directionsRowShown, messageLine, motionButtonFor, pictureSetWords, motionButton, nothingToCompare, showsJointComparison, stageSituation, stageTraits
+  changedCellCount, cleanRules, cleanedWords, designPickWords, directionsRowShown, messageLine, motionButtonFor, nextStep, pictureSetWords, motionButton, nothingToCompare, showsJointComparison, stageSituation, stageTraits
 } from '../../src/renderer/stage/stageModel'
 import { useStageChecks } from '../../src/renderer/stage/useStageChecks'
 import { DARK, RED, tempDir, tempLibrary } from './helpers'
@@ -308,6 +308,45 @@ describe('W66b At2-3 스크립트 실행 취소는 AI 작업본을 말하지 않
     } as unknown as RunView
     const s = stageSituation(stage, characterGraph, [stage], [canceled], new Map())
     expect(messageLine(s, null, [canceled])).toBe('실행 26을 취소했습니다. 작업본은 그대로입니다.')
+  })
+})
+
+describe('W66b U17·U19 픽셀부터 부위까지 할 일', () => {
+  const idle = { result: null, resultError: null, jointsRun: null, renderEmpty: false, underlaid: null }
+  const draft = { documentHash: 'd1', startedFrom: null, changedCells: 0, preview: null }
+
+  it('픽셀부터 부위까지 작업본을 확정하고 다음 단계로 간다. 그림 편집은 손질부터 연다', () => {
+    const stages = [
+      stageView(def(PIXEL, '픽셀'), { draft }),
+      stageView(def(CLEAN, '정리'), { draft }),
+      stageView(def(TOUCH, '손질', { runner: 'human', editable: true }), { draft }),
+      stageView(def('mannequin', '모형', { editable: true }), { draft }),
+      stageView(def('05-joints', '관절', { editable: true }), { draft }),
+      stageView(def('06-parts', '부위', { editable: true }), { draft })
+    ]
+    for (const [i, stage] of stages.entries()) {
+      const input = { ...idle, canEdit: stage.def.editable }
+      const situation = stageSituation(stage, characterGraph, stages, [], new Map())
+      expect(nextStep(situation, input)).toEqual({ kind: 'confirm', justTaken: null, primary: true, edit: stage.def.editable })
+      expect(situation.following).toBe(stages[i + 1] ?? null)
+    }
+    const [pixel] = stages
+    expect(nextStep(stageSituation(pixel, { ...characterGraph, kind: 'item' }, stages, [], new Map()), { ...idle, canEdit: false })).toBeNull()
+  })
+
+  it('밑바탕을 받으면 손질의 다음 동작이 받은 그림을 따라 칠하기로 바뀐다', () => {
+    const touch = stageView(def(TOUCH, '손질', { runner: 'human', editable: true }), { draft })
+    const underlaid: RunView = {
+      runId: 'underlay', number: 1, target: { root: '/lib', assetId: 'a1', stageId: TOUCH },
+      task: { kind: 'redo', redo: { kind: 'reason', reason: '그림 수정' } },
+      worker: { type: 'cli', choice: { tool: 'codex', account: null, model: null, effort: null } },
+      state: 'done', decision: 'accepted', stopping: false, ahead: null, queuedAt: '', startedAt: null, endedAt: null,
+      progress: { done: null, total: null, lastLine: '', lastLineAt: null }, message: null, failure: null,
+      cancelReason: null, baseHash: 'd1', refused: [], lateResultRefused: false
+    }
+    const situation = stageSituation(touch, characterGraph, [touch], [], new Map())
+    expect(nextStep(situation, { ...idle, canEdit: true })).toMatchObject({ kind: 'confirm', edit: true })
+    expect(nextStep(situation, { ...idle, canEdit: true, underlaid })).toEqual({ kind: 'underlay', run: underlaid, primary: true, edit: true })
   })
 })
 

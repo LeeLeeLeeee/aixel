@@ -5,7 +5,7 @@ import { numberTried, numberTriedIssues, tryCut } from '../../src/core/stages/mo
 import { basisOf, defaultValues, templateById, templateMotion } from '../../src/shared/motionTemplates'
 import { libraryBaseline } from '../fixtures/libraryBaseline'
 import { quarterBiped } from '../fixtures/quarterBiped'
-import { startedLine, tryingLine } from '../../src/renderer/stage/pickCards'
+import { pickStepWords, startedLine, tryingLine } from '../../src/renderer/stage/pickCards'
 import type { PickInfo } from '../../src/shared/motions'
 
 type Job = PickInfo['jobs'][number]
@@ -81,7 +81,7 @@ describe('W70d 26: 「이 캐릭터에 짓기」 뒤 알림 글', () => {
   it('자세 검토가 거절하면 방향과 까닭을 보여 준다', () => {
     const refused = job({ steps: [{ stageId: 's', dir: null, label: '기준 방향', state: 'stopped', text: '거절', refused: true }] })
     expect(startedLine(started, [refused], () => false)).toEqual({
-      text: '「걷기」 · 만들기 멈춤 · 기준 방향 · 자세 검토 거절', warn: true
+      text: '「걷기」 · 만들기 멈춤 · 기준 방향 · 자세 검토 거절 · 아래 방향 열기 → 컷 계획 고치기 또는 그래도 만들기', warn: true
     })
   })
 
@@ -104,6 +104,14 @@ describe('W70d 26: 「이 캐릭터에 짓기」 뒤 알림 글', () => {
   it('시작한 짓기가 없으면 아무것도 보이지 않는다', () => {
     expect(startedLine(null, [job({})], () => false)).toBeNull()
   })
+})
+
+it('방향별 상태에서 저장된 상태 글을 만들기 표현으로 표시한다', () => {
+  const step = job({}).steps![0]
+  expect(pickStepWords(step)).toBe('만들기 완료')
+  expect(pickStepWords({ ...step, state: 'waiting', text: '짓기 전' })).toBe('만들기 전')
+  expect(pickStepWords({ ...step, state: 'running', text: '자세 그림 짓는 중' })).toBe('자세 그림 만드는 중')
+  expect(pickStepWords({ ...step, state: 'stopped', text: '자세 그림만 지음', drawn: { done: 0, total: 6 } })).toBe('자세 그림만 만듦')
 })
 
 describe('W70d 34: 컷 하나 짓는 동안 지난 시간', () => {
