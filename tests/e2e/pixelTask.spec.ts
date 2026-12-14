@@ -14,6 +14,7 @@ import { pixelDocument } from '../../src/core/stages/pictures'
 import { savePixelHandoff } from '../../src/core/stages/pixelHandoff'
 import { versionRef } from '../../src/core/stages/state'
 import { openTaskSend } from './stageScreen'
+import { compareOn } from './w74Tasks'
 
 // W74 1차 B: 픽셀 손질 on the task screen. The candidates are worked out once, picked one by one or kept, 직접 칠하기
 // opens the 손질 editor and comes back here, a pick over a painted cell asks first (겹친 칸), and 확정 saves the three
@@ -98,6 +99,8 @@ test('W74: 픽셀 손질 · 후보 고르기, 직접 칠하기 왕복, 겹친 �
       const line = page.locator('.task-compare-line')
       const action = page.getByRole('region', { name: '지금 할 일' })
       await expect(status).toContainText('0개 후보 고침 · 실제로 바뀐 0칸')
+      // W74 fix9: 픽셀 손질 opens on one picture; the comparison is turned on by hand.
+      await compareOn(page)
       await expect(line).toContainText('원본 · 게임 크기로 바꾼 그대로 ↔ 최종 작업본')
 
       // One candidate fixed: the final picture differs from the original by one cell.
@@ -132,6 +135,7 @@ test('W74: 픽셀 손질 · 후보 고르기, 직접 칠하기 왕복, 겹친 �
       await expect.poll(async () => cellOf(asset, (await touch.readDraft()).document, 6, 6)).toBe(BLUE)
       await button('픽셀 손질로 돌아가기').click()
       await expect(page.locator('.task-head h1')).toHaveText('픽셀 손질')
+      await compareOn(page)
       await expect(line).toContainText('다른 칸 1개', { timeout: 30_000 })
 
       // Fixing the dot the person painted asks first: 겹친 칸, and 확정 waits. (The group stays open across the editor.)
@@ -196,6 +200,7 @@ test('W74: 픽셀 손질 · 새 디자인이 오면 앞 판 선택', async () =>
       await expect(button('픽셀 손질로 돌아가기')).toBeVisible()
       const touch = await paintBlue(asset)
       await button('픽셀 손질로 돌아가기').click()
+      await compareOn(page)
       await expect(line).toContainText('다른 칸 1개', { timeout: 30_000 })
 
       // A new design version carries a new pixel picture without the two dots (as 디자인 확정 would hand it over).
@@ -208,6 +213,7 @@ test('W74: 픽셀 손질 · 새 디자인이 오면 앞 판 선택', async () =>
       await button('정령').click()
 
       await expect(action).toContainText('앞의 일이 바뀌었습니다', { timeout: 30_000 })
+      await compareOn(page)
       await expect(line).toContainText('지금 손질 작업본 · 앞 디자인에서 ↔ 새 디자인 · 게임 크기로 바꾼 그대로')
       await expect(button('고친 것 유지하며 다시 만들기')).toBeEnabled()
       await expect(button('이전 판 그대로')).toBeEnabled()

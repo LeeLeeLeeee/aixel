@@ -19,7 +19,7 @@ import { savePixelHandoff } from '../../src/core/stages/pixelHandoff'
 import { versionRef } from '../../src/core/stages/state'
 import { toStageScreen, toTaskScreen } from './stageScreen'
 import { prepareFakeAi, prepareTaskFixture } from './taskFixture'
-import { action, BLUE, button, cellOf, DESIGN_PICTURES, launchTaskApp, openPage, pixelReady, pythonPath, RED, shot, spirit, taskCard, workDir } from './w74Tasks'
+import { action, BLUE, button, cellOf, compareOn, DESIGN_PICTURES, launchTaskApp, openPage, pixelReady, pythonPath, RED, shot, spirit, taskCard, workDir } from './w74Tasks'
 
 const [DESIGN, PIXEL, CLEAN, TOUCH] = PIXEL_CHARACTER_BASE
 const [JOINTS, PARTS] = RIG_STAGES
@@ -471,6 +471,7 @@ async function clashCase(name: string, choice: ClashChoice) {
       await pixelReady(page)
 
       await paintInEditor(page, asset, PAINTED)
+      await compareOn(page)
       await expect(page.locator('.task-compare-line')).toContainText('다른 칸 3개', { timeout: 30_000 })
 
       // The advice removes both dots: they clash with the painted cells, (9, 9) does not.
@@ -547,6 +548,7 @@ async function behindDesign(name: string, run: (page: Page, asset: AssetHandle) 
       await pixelReady(page)
       await paintInEditor(page, asset, [[6, 6]])
       // 확정 is open before the screen has the painted draft; pressed then, it says the picture changed (보고서 흠 2).
+      await compareOn(page)
       await expect(page.locator('.task-compare-line')).toContainText('다른 칸 1개', { timeout: 30_000 })
       await button(page, '픽셀 손질 확정').click()
       await expect(taskCard(page, '픽셀 손질')).toContainText('확정함 · 1판', { timeout: 60_000 })
@@ -561,6 +563,7 @@ async function behindDesign(name: string, run: (page: Page, asset: AssetHandle) 
       await button(page, '정령').click()
       await toTaskScreen(page, '픽셀 손질')
       await expect(action(page)).toContainText('앞의 일이 바뀌었습니다', { timeout: 30_000 })
+      await compareOn(page)
       await expect(page.locator('.task-compare-line')).toContainText('지금 손질 작업본 · 앞 디자인에서 ↔ 새 디자인 · 게임 크기로 바꾼 그대로')
       await expect(button(page, '픽셀 손질 확정')).toHaveCount(0)
       await expect(button(page, '직접 칠하기 · 편집기 열기')).toHaveCount(0)
@@ -620,6 +623,7 @@ test('P05 확정 뒤 새 디자인: 고친 칸 버리고 처음부터 다시 →
     const touch = new StageStore<PixelDocument>(asset, TOUCH)
     const draft = await touch.readDraft().catch(() => null)
     if (draft) expect(await cellOf(asset, draft.document, 6, 6)).toBeNull()
+    await compareOn(page)
     await expect(page.locator('.task-compare-line')).toContainText('다른 칸 0개')
     expect((await touch.latestVersion())?.version).toBe(1)
   })
@@ -883,22 +887,25 @@ async function touchRun(name: string, finish: 'cancel' | 'done') {
 
       // From the 손질 단계 화면: Codex, the account and a model, with a reason.
       await toStageScreen(page, '손질')
-      // The request can be pressed before the stage has read its draft; it is then refused (보고서 흠 4).
-      await expect(page.getByText('작업본이 확정 판과 같습니다')).toBeVisible()
+      // t-dp 보고서 흠 4: the request waits, off, until the stage has read its draft.
+      const ask = page.getByRole('button', { name: /^Codex에 다시 요청$/ })
       await page.getByRole('combobox', { name: '실행할 AI', exact: true }).selectOption('codex')
       await expect(page.getByRole('combobox', { name: '계정', exact: true })).toHaveValue(account)
       await page.getByLabel('모델', { exact: true }).fill('fake-touch')
       await page.getByPlaceholder('무엇이 아쉬운지 적어 주세요').fill('몸 가운데 한 칸을 파랗게')
-      await page.getByRole('button', { name: /^Codex에 다시 요청$/ }).click()
+      await expect(ask).toBeEnabled()
+      await ask.click()
       await expect(button(page, '실행 취소')).toBeVisible({ timeout: 30_000 })
+      await expect(page.getByText('다시 요청할 작업본을 먼저 열어 주세요')).toHaveCount(0)
       const [run] = await assetRuns(page, fixture.library.root, asset.meta.assetId)
       expect(run.worker).toMatchObject({ type: 'cli', choice: { tool: 'codex', account, model: 'fake-touch' } })
 
-      // While it runs the person paints (9, 9) — in the stage's editor, as the task screen's 직접 칠하기 waits for the
-      // run (보고서 흠 3) — and goes back to the task screen, which says the run.
-      await paintInEditor(page, asset, [[9, 9]], 'stage')
+      // Back on the task screen, which says the run, the person paints (9, 9) while it runs (t-dp 보고서 흠 3: the
+      // task screen's 직접 칠하기 opens the editor as the stage's 「직접 고치기」 does).
       await button(page, '일 화면으로 돌아가기').click()
       await expect(page.locator('.task-head h1')).toHaveText('픽셀 손질')
+      await expect(action(page)).toContainText('Codex · 실행 1')
+      await paintInEditor(page, asset, [[9, 9]], 'task')
       await expect(action(page)).toContainText('Codex · 실행 1')
       await shot(page, `p08-${finish}-running`)
 
@@ -908,8 +915,12 @@ async function touchRun(name: string, finish: 'cancel' | 'done') {
         await expect.poll(async () => (await assetRuns(page, fixture.library.root, asset.meta.assetId))
           .find(({ number }) => number === run.number)?.state, { timeout: 30_000 }).toBe('canceled')
         await expect(action(page).getByRole('button', { name: '실행 취소' })).toHaveCount(0)
-        // 확정 opens again. (The screen then says 「막힘 · 실행이 끝나지 못했습니다」 for the cancel: 보고서 흠 5.)
+        // 확정 opens again, and the cancel is no failure (t-dp 보고서 흠 5): 「취소함」 and the next thing to do.
         await expect(button(page, '픽셀 손질 확정')).toBeEnabled({ timeout: 30_000 })
+        await expect(action(page)).toContainText('취소함')
+        await expect(action(page)).toContainText('실행을 취소했습니다 (Codex · 실행 1). 작업본은 그대로입니다.')
+        await expect(action(page)).toContainText('픽셀 손질을 확정할 차례입니다')
+        await expect(action(page)).not.toContainText('실행이 끝나지 못했습니다')
       } else {
         // The result comes to the task screen to be looked at; the AI's cell and the painted one do not meet.
         await expect(action(page)).toContainText('결과가 왔습니다', { timeout: 60_000 })

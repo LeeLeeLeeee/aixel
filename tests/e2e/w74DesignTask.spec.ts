@@ -13,7 +13,7 @@ import { readCandidates, versionRef } from '../../src/core/stages/state'
 import type { AixelRunsApi } from '../../src/shared/runs'
 import { toTaskScreen } from './stageScreen'
 import { prepareFakeAi, prepareTaskFixture } from './taskFixture'
-import { action, button, DESIGN_PICTURES, launchTaskApp, ONBOARDING, openPage, pixelReady, pythonPath, RED, shot, spiritImage, taskCard, taskHead, workDir } from './w74Tasks'
+import { action, button, compareOn, DESIGN_PICTURES, launchTaskApp, ONBOARDING, openPage, pixelReady, pythonPath, RED, shot, spiritImage, taskCard, taskHead, workDir } from './w74Tasks'
 
 // W74 화면 시험 다시 짜기 · 디자인 고르기 (test-plan.md D01–D04). Each check starts from its own library copy.
 
@@ -54,6 +54,7 @@ test('D01 디자인만 확정한 캐릭터: 같은 디자인 판으로 픽셀 �
       await make.click()
       await pixelReady(page)
       await expect(make).toHaveCount(0)
+      await compareOn(page)
       await expect(page.locator('.task-compare-line')).toContainText('원본 · 게임 크기로 바꾼 그대로')
       await shot(page, 'd01-made')
 
@@ -134,6 +135,10 @@ test('D02a 시안 요청: 로그인 실패 뒤 다시, 그리는 중 취소, 정
       await expect(cancel).toBeVisible({ timeout: 30_000 })
       await cancel.click()
       await expect(cancel).toHaveCount(0, { timeout: 30_000 })
+      // A cancel is no failure (t-dp 보고서 흠 5): 「취소함」, not 「실행이 끝나지 못했습니다」.
+      await expect(action(page)).toContainText('취소함')
+      await expect(action(page)).toContainText('실행을 취소했습니다 (Codex · 실행 3)')
+      await expect(action(page)).not.toContainText('실행이 끝나지 못했습니다')
       await expect(cards).toHaveCount(1)
       expect(await cards.nth(0).locator('.design-card-big img').getAttribute('src')).toBe(firstPicture)
       await shot(page, 'd02a-canceled')
