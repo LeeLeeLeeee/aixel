@@ -293,7 +293,9 @@ FAKE_PLAN='${reply}' exec node "${fake}" "$@"
       await expect(picker.locator('#pick-build-why')).toContainText('날개 사슬')
       await expect(button('이 캐릭터에 짓기')).toBeDisabled()
       await expect(button('이 컷만 지어 보기')).toBeDisabled()
-      await picker.getByRole('option', { name: /^굴러가기\s/ }).click()
+      const roll = picker.getByRole('option', { name: /^굴러가기\s/ })
+      await expect(roll).toHaveCount(1)
+      await roll.click()
       await expect(picker.locator('#pick-build-why')).not.toContainText('사슬')
       await shot(page, 'vehicle-motion-picker')
       await page.locator('.crumb-link', { hasText: '라이브러리' }).first().click()
@@ -314,7 +316,7 @@ FAKE_PLAN='${reply}' exec node "${fake}" "$@"
               if (!dir) {
                 const pickTab = page.getByRole('navigation', { name: '동작 목록' }).getByRole('button', { name: '동작 더 짓기', exact: true })
                 if ((await pickTab.getAttribute('aria-expanded')) === 'false') await pickTab.click()
-                const cardName = new RegExp(`^${clip}\\s+내 동작`)
+                const cardName = new RegExp(`^${clip}\\s+(기본 동작 이 몸의 동작|내 동작)`)
                 const card = picker.getByRole('option', { name: cardName }).first()
                 if (!(await card.isVisible())) {
                   const more = picker.locator('.pick-others > summary')
