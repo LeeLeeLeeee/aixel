@@ -1,5 +1,5 @@
 import type { EditorStart } from '../../editor/editorEntry'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { CharacterTaskTarget, CharacterTaskView, CharacterTasksView, PosePrepareRequest, PoseHiddenPart, PoseRecutAsk, PoseTaskView } from '../../../shared/characterTasks'
 import { MANNEQUIN_STAGE } from '../../../shared/mannequin'
 import { RUN_TOOL_LABELS, type RunRigSnapshot, type RunView } from '../../../shared/runs'
@@ -8,7 +8,7 @@ import { fitScale, useImageSize } from '../../common/images'
 import { useRunChoice } from '../../common/RunChoice'
 import { JointOverlay } from '../JointOverlay'
 import { MarkBox, type Backdrop, type Mark } from '../Picture'
-import { HiddenCells, hiddenLine, JointNames, partAt, PartHighlight, PoseParts } from './PoseParts'
+import { HiddenCells, hiddenLine, JointNames, partAt, PartHighlight, partNameShift, pointerPick, PoseParts, posePointerGuides } from './PoseParts'
 import { AiFitCard, calculateWithInitialModel, PoseFirst, PoseSteps, PoseViews, poseSteps, prepareModelDraft, sendAiFit, type PoseRecutKind, type PoseStepsAt, type PoseUpstreamChoice, type PoseView } from './PoseFirst'
 export type { PoseRecutKind, PoseUpstreamChoice } from './PoseFirst'
 import { compareLine, TaskCompareBar, TaskPicture, useTaskDiff, type useTaskCompare } from './TaskCompare'
@@ -230,7 +230,8 @@ export function PoseRecutCard({ ask }: { ask: PoseRecutAsk }): React.JSX.Element
 /**
  * W76hover: the mouse over the picture. The part whose seen cell is under it (partAt) is lit as its chip lights it,
  * and its name sits beside the mouse over the picture, so nothing moves when it comes and goes. A click picks it, as its
- * chip does; the picture has no other click. Over a joint dot the dot's own name shows instead.
+ * chip does; the picture has no other click. Over a joint dot the dot's own name shows instead, and a click there picks
+ * nothing. A new picture (parts cut again) drops what was found on the old one.
  */
 export interface PosePartPointer {
   guides: readonly PartGuide[]
@@ -266,39 +267,54 @@ export function PoseLayers({ touch, guide, parts, rig, views, label, mark = null
   const size = useImageSize(touch)
   const scale = size ? fitScale(size, BOX) : 1
   const box = size ? { width: size.width * scale, height: size.height * scale } : BOX
-  const [under, setUnder] = useState<{ id: string; left: number; top: number; onLeft: boolean; onDot: boolean } | null>(null)
+  const [under, setUnder] = useState<{ id: string; guides: readonly PartGuide[]; left: number; top: number; width: number; height: number; onDot: boolean } | null>(null)
   // A comparison put in the picture's place while the mouse is on a part: the part is not left lit behind it.
   const lit = useRef<PosePartPointer['onHover'] | null>(null)
   lit.current = under ? pointer?.onHover ?? null : null
   useEffect(() => () => lit.current?.(null), [])
+  // 리뷰: a new picture (the parts cut again under a still mouse) drops the old name and light.
+  const guidesNow = pointer?.guides
+  useEffect(() => {
+    if (!under || under.guides === guidesNow) return
+    pointer?.onHover(null)
+    setUnder(null)
+  }, [guidesNow])
   // The cell under the mouse, from the stack's own box on screen, so it holds at any scale the picture is drawn.
-  const partUnder = (e: React.PointerEvent<HTMLDivElement> | React.MouseEvent<HTMLDivElement>) => {
-    if (!pointer || !size) return null
+  const at = (e: React.PointerEvent<HTMLDivElement> | React.MouseEvent<HTMLDivElement>) => {
     const r = e.currentTarget.getBoundingClientRect()
     const left = e.clientX - r.left
     const top = e.clientY - r.top
-    const id = partAt(pointer.guides, Math.floor((left * size.width) / r.width), Math.floor((top * size.height) / r.height))
+    const cell = size ? { x: Math.floor((left * size.width) / r.width), y: Math.floor((top * size.height) / r.height) } : { x: -1, y: -1 }
     const onDot = e.target instanceof Element && e.target.closest('.pose-joint-hit') !== null
-    return id ? { id, left, top, onLeft: left * 2 >= r.width, onDot } : null
+    return { cell, left, top, width: r.width, height: r.height, onDot }
   }
   const move = (e: React.PointerEvent<HTMLDivElement>): void => {
-    const now = partUnder(e)
-    if ((now?.id ?? null) !== (under?.id ?? null)) pointer?.onHover(now?.id ?? null)
-    setUnder(now)
+    if (!pointer) return
+    const { cell, ...place } = at(e)
+    const id = partAt(pointer.guides, cell.x, cell.y)
+    // 리뷰: said on every move over a part, so a light cleared elsewhere (a chip losing focus) comes back.
+    if (id) pointer.onHover(id)
+    else if (under) pointer.onHover(null)
+    setUnder(id ? { id, guides: pointer.guides, ...place } : null)
   }
   const leave = (): void => {
     if (under) pointer?.onHover(null)
     setUnder(null)
   }
-  // The part named under the mouse: a click's whole-pixel position can fall in the next cell on a cell's edge.
   const click = (e: React.MouseEvent<HTMLDivElement>): void => {
-    const id = under?.id ?? partUnder(e)?.id
-    if (id) pointer?.onPick(id)
+    if (!pointer) return
+    const { cell, onDot } = at(e)
+    const id = pointerPick(under, pointer.guides, cell, onDot)
+    if (!id) return
+    pointer.onPick(id)
+    // 리뷰: the chip that had focus clears the light as the click takes it; the part under the mouse stays lit.
+    pointer.onHover(id)
   }
+  const shown = under && under.guides === pointer?.guides ? under : null
   const hooks = pointer ? { onPointerMove: move, onPointerLeave: leave, onClick: click } : {}
   return (
     <div className={`task-picture pose-picture pose-bg-${backdrop}`}>
-      <div className={under ? 'pose-stack pose-stack-on-part' : 'pose-stack'} style={box} {...hooks}>
+      <div className={shown ? 'pose-stack pose-stack-on-part' : 'pose-stack'} style={box} {...hooks}>
         {touch ? <img className="pose-layer" src={touch} alt="손질 그림" /> : null}
         {/* W75real-13: the 모형 is greyed (pose.css) so its own part colours are not read as the 부위 colours of the dots,
             and lies under the 부위 colours, which stay clear; where it leaves the picture it still shows. */}
@@ -309,9 +325,9 @@ export function PoseLayers({ touch, guide, parts, rig, views, label, mark = null
         {rig && views.joints && size ? <JointOverlay rig={rig} moved={new Set()} side="after" scale={scale} focus={focus} /> : null}
         {rig && views.joints && size ? <JointNames rig={rig} body={body} scale={scale} /> : null}
         {size ? marks.map((m) => <MarkBox key={m.key} mark={m} size={size} scale={scale} />) : null}
-        {pointer && under && !under.onDot ? (
-          <span className={under.onLeft ? 'pose-part-name pose-part-name-left' : 'pose-part-name'} aria-hidden="true"
-            style={{ left: under.left, top: under.top }}>{pointer.name(under.id)}</span>
+        {pointer && shown && !shown.onDot ? (
+          <span className="pose-part-name" aria-hidden="true"
+            style={{ left: shown.left, top: shown.top, transform: partNameShift(shown.left, shown.top, shown.width, shown.height) }}>{pointer.name(shown.id)}</span>
         ) : null}
       </div>
       <span className="pose-label">{label}</span>
@@ -433,6 +449,10 @@ export function PoseTask(p: {
   const missing = before.src && after.src ? null
     : conflict ? '두 그림 중 하나를 읽지 못해 견주지 못합니다.'
       : after.src ? '손질 그림이 없어 견주지 못합니다.' : '부위를 자르면 손질 그림과 견줄 수 있습니다.'
+
+  // W76hover 리뷰: the parts the picture finds under the mouse, only those with a chip (not an 이펙트 part); kept as one
+  // array while the parts stay, so a name found on it is known to be of this picture.
+  const pointerGuides = useMemo(() => posePointerGuides(s.parts), [s.parts])
 
   // A fresh 모형 (first time, or 처음부터 다시 from a newer 손질) is fitted first; a stage still asking keeps its choices.
   if (now.first) {
@@ -584,8 +604,8 @@ export function PoseTask(p: {
   const colors = Object.fromEntries((s.parts?.partGuide ?? []).map(({ id, color }) => [id, color]))
   // W76hover: the part under the mouse on the picture is hovered and picked as its chip is.
   const partNames = bodyPartNames(s.parts?.body)
-  const pointer: PosePartPointer | null = s.parts?.partGuide?.length ? {
-    guides: s.parts.partGuide, name: (id) => partLabel(id, partNames), onHover: setHovered,
+  const pointer: PosePartPointer | null = pointerGuides.length ? {
+    guides: pointerGuides, name: (id) => partLabel(id, partNames), onHover: setHovered,
     onPick: (id) => setPicked((now) => (now === id ? null : id))
   } : null
   const sub = stale ? `확정한 판은 픽셀 손질 ${stale.used ?? '?'}판 기준이라 최신이 아닙니다` : '모형, 관절, 부위를 한 그림에서 봅니다'

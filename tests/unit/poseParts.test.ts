@@ -7,7 +7,7 @@ import { StageSettingsProvider } from '../../src/renderer/common/StageSettings'
 import { JointOverlay } from '../../src/renderer/stage/JointOverlay'
 import { poseCompareLine } from '../../src/renderer/stage/tasks/PoseTask'
 import {
-  hiddenLine, HiddenCells, lookText, partAt, PartHighlight, partEditorShortcuts, PartRedrawConfirm, PosePartChips, PoseParts, posePartList, redrawPartRequest
+  hiddenLine, HiddenCells, lookText, partAt, PartHighlight, partNameShift, pointerPick, posePointerGuides, partEditorShortcuts, PartRedrawConfirm, PosePartChips, PoseParts, posePartList, redrawPartRequest
 } from '../../src/renderer/stage/tasks/PoseParts'
 
 // W74 C3 자세 확인의 부위: 칩과 그림 강조, 고른 부위의 편집기 단축 단추, 가려진 칸 다시 받기(A7 계약, W75 전 이름 「이 부위만 다시 받기」), 무기 뼈, 부위 검토.
@@ -106,6 +106,33 @@ describe('부위 칩', () => {
     expect(partAt(guide, -1, 3)).toBeNull()
     expect(partAt(guide, 3, 8)).toBeNull()
     expect(partAt(undefined, 3, 3)).toBeNull()
+  })
+
+  it('W76hover 리뷰: 누르면 지금 그림의 이름표 부위를 고르고, 그림이 바뀌었으면 지금 그림에서 다시 찾고, 관절 점 위에서는 고르지 않는다', () => {
+    const guide = parts.partGuide!
+    const cell = { x: 6, y: 5 }
+    expect(pointerPick({ id: 'torso', guides: guide }, guide, cell, false)).toBe('torso')
+    const recut = [{ id: 'torso', color: '#ff0000', spans: [{ x: 0, y: 0, width: 1 }] }, { id: 'pelvis', color: '#0000ff', spans: [{ x: 6, y: 5, width: 1 }] }]
+    expect(pointerPick({ id: 'torso', guides: guide }, recut, cell, false)).toBe('pelvis')
+    expect(pointerPick({ id: 'torso', guides: guide }, recut, { x: 3, y: 3 }, false)).toBeNull()
+    expect(pointerPick(null, guide, cell, false)).toBe('hand_r')
+    expect(pointerPick({ id: 'torso', guides: guide }, guide, cell, true)).toBeNull()
+  })
+
+  it('W76hover 리뷰: 그림에서 잡는 부위는 칩에 있는 부위뿐이다(이펙트 부위는 잡지 않음)', () => {
+    const withFx = stage('06-parts', {
+      ...parts, partGuide: [...parts.partGuide!, { id: 'fx_spark', color: '#ffff00', spans: [{ x: 0, y: 0, width: 2 }] }]
+    } as Partial<StageView>)
+    expect(posePointerGuides(withFx).map(({ id }) => id)).toEqual(['torso', 'hand_r', 'pelvis'])
+    expect(partAt(posePointerGuides(withFx), 0, 0)).toBeNull()
+    expect(posePointerGuides(undefined)).toEqual([])
+  })
+
+  it('W76hover 리뷰: 이름표는 그림 오른쪽 절반에서 마우스 왼쪽, 아래쪽 절반에서 마우스 위에 붙어 그림 밖으로 잘리지 않는다', () => {
+    expect(partNameShift(10, 10, 480, 480)).toBe('translate(14px, 8px)')
+    expect(partNameShift(300, 10, 480, 480)).toBe('translate(calc(-100% - 10px), 8px)')
+    expect(partNameShift(10, 470, 480, 480)).toBe('translate(14px, calc(-100% - 8px))')
+    expect(partNameShift(470, 470, 480, 480)).toBe('translate(calc(-100% - 10px), calc(-100% - 8px))')
   })
 
   it('W76hover: 그림에서 마우스 아래 부위의 칩도 마우스를 올린 모양이 된다', () => {

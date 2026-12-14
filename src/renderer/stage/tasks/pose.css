@@ -187,7 +187,6 @@
 }
 .pose-part-name {
   position: absolute;
-  transform: translate(14px, 8px);
   padding: 2px 6px;
   border-radius: 4px;
   background: rgba(20, 18, 26, 0.92);
@@ -196,9 +195,6 @@
   white-space: nowrap;
   pointer-events: none;
   z-index: 2;
-}
-.pose-part-name.pose-part-name-left {
-  transform: translate(calc(-100% - 10px), 8px);
 }
 .pose-part-list .pill .pose-part-state {
   font-weight: 400;

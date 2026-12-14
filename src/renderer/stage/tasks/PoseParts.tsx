@@ -112,6 +112,32 @@ export function partAt(guides: readonly PartGuide[] | undefined, x: number, y: n
   return found?.id ?? null
 }
 
+/** W76hover 리뷰: the parts the picture finds under the mouse, those with a chip (an 이펙트 part has none). */
+export function posePointerGuides(parts: StageView | undefined): PartGuide[] {
+  const ids = new Set(parts?.partIds ?? [])
+  return (parts?.partGuide ?? []).filter(({ id }) => ids.has(id))
+}
+
+/**
+ * W76hover 리뷰: the part a click on the picture picks. The part named under the mouse, while it was found on this
+ * picture (a click's whole-pixel position can fall in the next cell on a cell's edge); else the clicked cell's part on
+ * the picture now. A click on a joint dot is the dot's own and picks nothing.
+ */
+export function pointerPick(
+  under: { id: string; guides: readonly PartGuide[] } | null, guides: readonly PartGuide[], cell: CellPoint, onDot: boolean
+): string | null {
+  if (onDot) return null
+  if (under && under.guides === guides) return under.id
+  return partAt(guides, cell.x, cell.y)
+}
+
+/** W76hover 리뷰: where the name sits by the mouse: left of it on the picture's right half, above it on its lower half. */
+export function partNameShift(left: number, top: number, width: number, height: number): string {
+  const x = left * 2 >= width ? 'calc(-100% - 10px)' : '14px'
+  const y = top * 2 >= height ? 'calc(-100% - 8px)' : '8px'
+  return `translate(${x}, ${y})`
+}
+
 /** The hovered or picked part's cells over the picture, `scale` px a cell. */
 export function PartHighlight({ guide, width, height, scale }: { guide: PartGuide; width: number; height: number; scale: number }): React.JSX.Element {
   return (

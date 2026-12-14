@@ -280,9 +280,23 @@ test('R02 · 두발과 네발에서 부위 고르기, 표시 전환과 비교', 
         await expect(underChip).not.toHaveClass(/pose-part-hover/)
         await page.mouse.click(on.x, on.y)
         await expect(underChip).toHaveAttribute('aria-pressed', 'true')
+        // 리뷰: picked with its chip (the chip keeps focus), a click on its part drops the pick and the part under the
+        // mouse stays lit, its chip looking hovered.
+        await underChip.click()
+        await underChip.click()
+        await expect(underChip).toHaveAttribute('aria-pressed', 'true')
+        await page.mouse.click(on.x, on.y)
+        await expect(underChip).toHaveAttribute('aria-pressed', 'false')
+        await expect(partName).toHaveText((await underChip.textContent())!)
+        await expect(stack.locator('.pose-part-mark rect').first()).toBeAttached()
+        await expect(underChip).toHaveClass(/pose-part-hover/)
         await page.mouse.move(0, 0)
         await expect(partName).toHaveCount(0)
+        // 리뷰: a joint dot takes the click itself; no part is picked under it.
         await button(page, '관절 점 · 끔').click()
+        await stack.getByRole('group', { name: '관절 점 이름' }).getByRole('img').first().click({ force: true })
+        await expect(pick.locator('[aria-pressed="true"]')).toHaveCount(0)
+        await page.mouse.move(0, 0)
         await chip.click()
         await expect(chip).toHaveAttribute('aria-pressed', 'true')
         await button(page, '밀어 보기 · 끔').click()
