@@ -467,10 +467,11 @@ export function ResultCard({ run, scope, result, error, onReload, keep, onKeep, 
   const blocked = rigBlocked ?? finishBlocked
   const acceptWhy = error ? '결과 읽기 실패'
     : !result ? '결과 읽는 중'
-    : blocked && changed === 0 ? '받을 픽셀 없음'
+    : blocked && changed === 0 ? '받을 픽셀 없음 · 버리기 → 다시 실행'
     : picksMissing > 0 ? `겹친 픽셀 ${picksMissing}개 선택 필요`
     : busy ? '처리 중' : null
-  const acceptText = rigBlocked ? '픽셀만 받기 · AI 관절·부위와 팔레트 밖 색 제외'
+  const acceptText = blocked && changed === 0 ? null
+    : rigBlocked ? '픽셀만 받기 · AI 관절·부위와 팔레트 밖 색 제외'
     : finishBlocked ? '픽셀만 받기 · AI 마무리 값 제외'
     : model ? '모형 값 받기 · 편집기에서 한 번에 되돌리기 가능' : null
   return (
@@ -501,7 +502,7 @@ export function ResultCard({ run, scope, result, error, onReload, keep, onKeep, 
             <li key={edit.id}>
               <span className="num">{LETTERS[i] ?? '·'}</span>
               <span className="edit-reason">{edit.reason}</span>
-              {model ? null : <span className="check-amount">{edit.cells}칸</span>}
+              {model ? null : <span className="check-amount">{edit.cells}픽셀</span>}
             </li>
           ))}
         </ul>

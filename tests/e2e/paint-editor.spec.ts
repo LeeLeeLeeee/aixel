@@ -230,8 +230,28 @@ test('paint editor saves and undoes each gesture, compares versions and previews
 
       await page.setViewportSize({ width: 1280, height: 800 })
       await button('단계 화면으로').click()
+      await page.locator('button.strip-box[title="배경 지우기"]').click()
+      const erase = button('지울 곳')
+      const keep = button('남길 곳')
+      await expect(erase.locator('.stage-picked')).toBeVisible()
+      const keepBounds = await keep.boundingBox()
+      await keep.click()
+      await expect(keep.locator('.stage-picked')).toBeVisible()
+      await expect(erase.locator('.stage-picked')).toBeHidden()
+      expect(await keep.boundingBox()).toEqual(keepBounds)
+      await page.getByRole('img', { name: '지울 곳과 남길 곳을 표시할 입력 그림' }).click()
+      await expect(page.locator('.paint-mask [data-mark="keep"]')).toHaveCount(1)
+      await expect(page.locator('.paint-mask [data-mark="erase"]')).toHaveCount(0)
+
       await page.getByRole('button', { name: /크기 맞춤/ }).click()
       await expect(page.getByRole('group', { name: '출력 캔버스에서 그림과 기준점 미리보기' })).toBeVisible()
+      const fitGroup = page.getByRole('group', { name: '배치에서 고칠 항목' })
+      const fitBoxes = () => fitGroup.getByRole('button').evaluateAll((buttons) => buttons.map((entry) => {
+        const { offsetLeft, offsetTop, offsetWidth, offsetHeight } = entry as HTMLButtonElement
+        return { offsetLeft, offsetTop, offsetWidth, offsetHeight }
+      }))
+      await expect(button('그림').locator('.stage-picked')).toBeVisible()
+      expect(await button('배치 그림 크기').boundingBox()).toMatchObject({ width: 36, height: 36 })
       const readout = page.locator('.paint-fit-readout')
       const imageBefore = await readout.innerText()
       const imageX = Number(imageBefore.match(/그림 · (-?\d+),/)?.[1])
@@ -244,7 +264,11 @@ test('paint editor saves and undoes each gesture, compares versions and previews
       await button('배치 되돌리기').click()
       await expect(readout).toHaveText(imageBefore)
 
+      const fitBefore = await fitBoxes()
       await button('기준점').click()
+      await expect(button('기준점').locator('.stage-picked')).toBeVisible()
+      await expect(button('그림').locator('.stage-picked')).toBeHidden()
+      expect(await fitBoxes()).toEqual(fitBefore)
       const marker = button('기준점 끌기')
       const position = await marker.getAttribute('style')
       const [, x, y] = (await readout.innerText()).match(/기준점 · (\d+), (\d+)px/) ?? []
@@ -253,6 +277,7 @@ test('paint editor saves and undoes each gesture, compares versions and previews
       const bounds = await marker.boundingBox()
       const previewBounds = await page.locator('.paint-fit-preview').boundingBox()
       if (!bounds || !previewBounds) throw new Error('기준점 미리보기가 없습니다.')
+      expect(bounds).toMatchObject({ width: 36, height: 36 })
       await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2)
       await page.mouse.down()
       await page.mouse.move(bounds.x + bounds.width / 2 - previewBounds.width / 16, bounds.y + bounds.height / 2, { steps: 3 })
@@ -262,7 +287,9 @@ test('paint editor saves and undoes each gesture, compares versions and previews
 
       await button('빛 자리').click()
       await expect(button('빛 자리 끌기')).toBeEnabled()
+      expect(await button('빛 자리 끌기').boundingBox()).toMatchObject({ width: 36, height: 36 })
       await button('부딪히는 영역').click()
+      expect(await button('부딪히는 영역 오른쪽 가장자리').boundingBox()).toMatchObject({ width: 36, height: 36 })
       const collision = await readout.innerText()
       await button('부딪히는 영역 오른쪽 가장자리').press('ArrowLeft')
       await expect(readout).not.toHaveText(collision)

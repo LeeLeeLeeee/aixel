@@ -89,7 +89,7 @@ export function useRigChain({ root, assetId, busy, setBusy, onStage }: {
       if (!r.ok) return setError(r.error)
       pendingAsks.delete(key)
       setPending(null)
-      onStage(asked.stageId, '무기 관절 추가됨 · 무기 점 맞추고 확정')
+      onStage(asked.stageId, '무기 관절 추가됨 · 점 맞추기 → 관절 확정 → 뒤 단계 이어서 만들기')
     } finally {
       setBusy(false)
     }

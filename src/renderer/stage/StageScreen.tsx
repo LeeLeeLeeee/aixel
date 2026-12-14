@@ -327,6 +327,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
   const hasMotion = motionState.has
   // W60m: 「게임에 보내기」 with motions on an older 기준 그림 asks first (그대로 보내기 / 동작 먼저 고치기).
   const [askOld, setAskOld] = useState(false)
+  const [importingSet, setImportingSet] = useState(false)
   const rigChain = useRigChainBehind(root, assetId, characterExtras && RIG_CHAIN_SCREENS.has(stage.def.id),
     `${stage.def.id}:${stage.state}:${stage.versions.length}:${stage.draft?.documentHash ?? ''}`)
   const target = useMemo(() => ({ root, assetId, stageId: stage.def.id }), [root, assetId, stage.def.id])
@@ -642,7 +643,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
         if (!left.length) return p.setMessage('다리 맞음')
       }
       if (worker.type === 'cli') saveTool(worker.choice.tool)
-      const started = await window.aixelRuns.startRun({ target, task: { kind: 'redo', redo: { kind: 'reason', reason: `모형이 그림에 맞지 않음 · ${left.join(' ')}` } }, worker, seenDraftHash: hash })
+      const started = await window.aixelRuns.startRun({ target, task: { kind: 'redo', redo: { kind: 'reason', reason: `모형 맞추기 검사에 걸렸습니다. ${left.join(' ')}` } }, worker, seenDraftHash: hash })
       p.setMessage(started.ok ? started.message : started.error)
     })
   }
@@ -1146,7 +1147,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     if (waiting && result && scene) return `AI가 바꾼 장면 값 ${sceneDetail(result)?.values.length ?? 0}개`
     if (partRun) return manyParts
       ? `바뀐 픽셀 ${partCells.toLocaleString()} · ${partName} ${partRun.cells.length.toLocaleString()}`
-      : `AI가 바꾼 칸 ${partRun.cells.length.toLocaleString()}개 · ${partName}만 따로 그림`
+      : `AI가 바꾼 픽셀 ${partRun.cells.length.toLocaleString()}개 · ${partName}만 따로 그림`
     if (waiting && result && jointsText) return result.rig?.blocked ? `${jointsText} · 픽셀만 받을 수 있음` : jointsText
     if (cleanupResult?.cleaned && cleanup.length === 0) {
       return cleanedWords(cleanupResult.cleaned, cleanupResult.cleanupReview?.plan.source.from === 'draft') ?? ''
@@ -1192,12 +1193,14 @@ export function StageBody(p: BodyProps): React.JSX.Element {
   const importSet = async (folder: boolean): Promise<void> => {
     const path = await window.aixelStageSetup.choosePictureSet(folder)
     if (!path) return
+    setImportingSet(true)
     p.setBusy(true)
     try {
       const result = await window.aixelStageSetup.importPictureSet({ root, path, name: p.assetName, kind: KIND_CARDS.find(({ id }) => id === graph.kind)?.id ?? 'character', assetId })
       if (!result.ok) return p.setMessage(result.error)
       p.onGraphChanged()
     } finally {
+      setImportingSet(false)
       p.setBusy(false)
     }
   }
@@ -1333,7 +1336,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
             <NextAction title={`${weapon}${wordJosa(weapon, '을', '를')} 찾지 못했습니다`}
               text="무기 없이 확정하면 동작에 무기 끝이 없습니다.">
               <div className="todo-next-buttons">
-                <button type="button" className="btn-primary" disabled={p.busy || going} onClick={addWeapon}>무기 더하기</button>
+                <button type="button" className="btn-primary" disabled={p.busy || going} onClick={addWeapon}>무기 관절 만들기</button>
                 <button type="button" className="btn" disabled={p.busy || going} onClick={() => void confirm()}>무기 없이 확정</button>
               </div>
             </NextAction>
@@ -1448,9 +1451,9 @@ export function StageBody(p: BodyProps): React.JSX.Element {
             ) : null}
             {weapon && seen ? (
               <>
-                <p className="hint">요청 글의 {weapon}{wordJosa(weapon, '을', '를')} 그림의 손에서 찾지 못해 이 판에는 무기 뼈가 없습니다.</p>
+                <p className="hint">요청 글의 {weapon}{wordJosa(weapon, '을', '를')} 그림의 손에서 찾지 못해 이 판에는 무기 관절이 없습니다.</p>
                 <div className="todo-next-buttons">
-                  <button type="button" className="btn" disabled={p.busy || going} onClick={() => void once(async () => p.applyStage(await window.aixelStages.setRigWeapon(target, { documentHash: seen, add: true }), stage.def.id))}>무기 더하기</button>
+                  <button type="button" className="btn" disabled={p.busy || going} onClick={() => void once(async () => p.applyStage(await window.aixelStages.setRigWeapon(target, { documentHash: seen, add: true }), stage.def.id))}>무기 관절 만들기</button>
                 </div>
               </>
             ) : null}
@@ -1478,7 +1481,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
           <button type="button" className="btn btn-sm" disabled={p.busy} onClick={() => void importSet(false)}>PNG 고르기</button>
           <button type="button" className="btn btn-sm" disabled={p.busy} onClick={() => void importSet(true)}>폴더 고르기</button>
         </div>
-        <p className="hint why-slot">{p.busy ? '그림 읽는 중' : '그림 없음'}</p>
+        <p className="hint why-slot" role="status">{importingSet ? '그림 읽는 중' : ownDraft ? pictureSetWords(stage) : '그림 없음'}</p>
       </section>
     )
     // A character's 할 일 shows the run's time and 실행 취소 (U2-2); other assets keep the run card.

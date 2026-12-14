@@ -57,19 +57,23 @@ export const PICK_AI_LINE = '자세 그림 앱 · 컷 AI'
 export const PICK_BUILD_LINE = '만드는 중 · 다른 화면을 열어도 됨'
 
 const STEP_WORDS: Record<PickStep['state'], string> = {
-  built: '지음', waiting: '짓기 전', queued: '대기 중', running: '짓는 중', stopped: '멈춤'
+  built: '만들기 완료', waiting: '만들기 전', queued: '대기 중', running: '만드는 중', stopped: '멈춤'
+}
+
+export function pickPhaseWords(text: string): string {
+  return text.replace('짓는 중', '만드는 중').replace('짓기', '만들기').replace('짓습니다', '만듭니다')
 }
 
 export function pickStepWords(step: PickStep): string {
-  if ((step.state === 'queued' || step.state === 'running') && step.text.endsWith('중')) return step.text
+  if ((step.state === 'queued' || step.state === 'running') && step.text.endsWith('중')) return pickPhaseWords(step.text)
   if (step.state === 'stopped' && step.drawn && step.drawn.done < step.drawn.total) {
-    return step.text.includes('자세 그림만 지음') || !step.drawn.done ? '자세 그림만 지음' : '일부 컷 비어 있음'
+    return step.text.includes('자세 그림만 지음') || !step.drawn.done ? '자세 그림만 만듦' : '일부 컷 비어 있음'
   }
   return STEP_WORDS[step.state]
 }
 
 /**
- * W70d 26: the line under 「이 캐릭터에 짓기」 after a press, read from that press's job: what it started with while it
+ * W70d 26: the line under 「이 캐릭터에 만들기」 after a press, read from that press's job: what it started with while it
  * goes on, completion when every direction is built, and a warning for stopped or missing cuts.
  */
 export function startedLine(started: { name: string; text: string; at: number } | null, jobs: PickInfo['jobs'], canResume: (job: PickInfo['jobs'][number]) => boolean): { text: string; warn: boolean } | null {
@@ -77,13 +81,13 @@ export function startedLine(started: { name: string; text: string; at: number } 
   const job = jobs.find(({ name }) => name === started.name)
   const quoted = `「${started.name}」`
   if (!job || job.running) return { text: started.text, warn: false }
-  // A stop from before this press (「이어서 짓기」 keeps it until the press goes on) is not this press's; a step stopped by
+  // A stop from before this press (「이어서 만들기」 keeps it until the press goes on) is not this press's; a step stopped by
   // its own files (a refused review, a blocked plan) is.
   const fresh = !!job.stop && Date.parse(job.stop.at) >= started.at
   const step = job.steps?.find(({ state, retry }) => state === 'stopped' && (!retry || fresh))
   if (fresh || step) {
     const where = step ? ` · ${step.label}` : ''
-    const reason = step?.refused ? ' · 자세 검토 거절' : ''
+    const reason = step?.refused ? ' · 자세 검토 거절 · 아래 방향 열기 → 컷 계획 고치기 또는 그래도 만들기' : ''
     return { text: `${quoted} · 만들기 멈춤${where}${reason}`, warn: true }
   }
   if (job.steps?.some(({ drawn }) => drawn && drawn.done < drawn.total) && canResume(job)) {
