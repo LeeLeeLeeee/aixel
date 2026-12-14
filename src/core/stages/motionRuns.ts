@@ -1,3 +1,5 @@
+import { assetBodyTemplate, motionBodyNames } from '../../shared/bodyWords'
+import type { PartNames } from '../../shared/partNames'
 import { execFile } from 'node:child_process'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -502,7 +504,7 @@ export async function prepareMotionCli(prepared: PreparedMotionRun, folder: stri
     const columns = columnsFor(doc.frames.length)
     const { request } = prepared.settings
     // W65: both reviews name a part from the character's own list, so the same spot is grouped across the two answers.
-    const partWords = reviewPartWords(doc)
+    const partWords = reviewPartWords(doc, motionBodyNames(assetBodyTemplate(prepared.asset.meta)))
     return {
       imagesOnly: true,
       repeatOnce: true,
@@ -646,9 +648,9 @@ function parseReview(message: string | null | undefined, count: number): Review 
 }
 
 /** W65: the part names a picture review picks from: the character's rig parts and 전체, or the old free words without a rig. */
-export function reviewPartWords(doc: PixelDocument): string {
+export function reviewPartWords(doc: PixelDocument, labels?: PartNames): string {
   const layer = doc.layers.find((item) => item.kind === 'rig-part')
-  const names = layer?.kind === 'rig-part' ? [...new Set(layer.parts.filter(({ role }) => role !== 'fx').map(({ name }) => name))] : []
+  const names = layer?.kind === 'rig-part' ? [...new Set(layer.parts.filter(({ role }) => role !== 'fx').map(({ id, name }) => labels?.[id] ?? name))] : []
   return names.length ? `다음 중 하나를 글자 그대로: ${[...names, '전체'].join(', ')}` : '몸통, 앞팔, 전체 등'
 }
 

@@ -37,6 +37,7 @@ import { ScenePlayer } from '../scene/ScenePlayer'
 import { useSceneRender } from '../scene/SceneRenderCard'
 import { renderWithDefaults } from '../scene/renderWithDefaults'
 import { SceneAiRequestCard, SceneResultCard, sceneDetail } from '../scene/SceneAiCards'
+import { AiNote } from './AiNote'
 import { MANNEQUIN_STAGE } from '../../shared/mannequin'
 import {
   acceptedCleanRun, changedCellCount, cleanRules, cleanedWords, confirmText, messageLine, missingRequestedWeapon, modelLegProblems, motionButtonFor, nextStep, nothingToCompare, refText, sendCardTitle,
@@ -386,7 +387,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
   const [compareWith, setCompareWith] = useState<CompareWith | null>(null)
   const checksPanel = useRef<HTMLDivElement>(null)
   const cleanupRedoCard = useRef<HTMLElement>(null)
-  const statusLine = useRef<HTMLParagraphElement>(null)
+  const statusLine = useRef<HTMLDivElement>(null)
   // W66 리뷰 6: 「다시 검사」 pressed on another stage's 할 일 row runs here once the check can run.
   const recheckWanted = useRef(false)
   useEffect(() => {
@@ -1700,7 +1701,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
             {chip ? <StateChip chip={chip} /> : null}
             <span className="hint">{shownTitle}</span>
           </div>
-          <p ref={statusLine} className="stage-message" tabIndex={stage.heldWhy || shownMessage ? 0 : -1}>{stage.heldWhy ?? shownMessage}</p>
+          <div ref={statusLine} className="stage-message" tabIndex={stage.heldWhy || shownMessage ? 0 : -1}><AiNote text={stage.heldWhy ?? shownMessage} /></div>
           <div className="pic-area">{picture}</div>
           <div className="pic-bar">
             {painting ? (

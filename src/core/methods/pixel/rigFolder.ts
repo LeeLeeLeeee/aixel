@@ -6,6 +6,7 @@
  * `parts/parts.json`, `parts/<부위>.<모양>.json`, `motions/<동작>.json`) so the moved Python changes little.
  * Explained in docs/contracts/m5-rig.md. Types only; the converters live in `rigFolderIo.ts` (M5-rig).
  */
+import type { PartNames } from '../../../shared/partNames'
 import type { RigCellMove, RigLookAccepted, RigLookProblem } from '../../../shared/rig'
 
 export type Xy = [number, number]
@@ -50,7 +51,7 @@ export interface RigPyRequest {
   mode: RigPyMode
   /** Hash of the stage version or draft these files were written from; echoed back in `RigPyResult`. */
   sourceHash: string
-  args: Record<string, string | number | boolean | string[] | null>
+  args: Record<string, string | number | boolean | string[] | { names: PartNames; slides: boolean } | null>
 }
 
 /** `out/result.json`, always written (also on failure) as the last thing Python does. */

@@ -8,6 +8,7 @@ import type { RigRunJob, RunView } from '../../shared/runs'
 import type { StageGraph, StageResult, StageTarget, StageView } from '../../shared/stages'
 import { RunLoginHelp } from '../common/RunLoginHelp'
 import { RunChoiceFields, saveTool, type useRunChoice } from '../common/RunChoice'
+import { AiNote, cleanAiNote } from './AiNote'
 import { RigQualityCard } from './Cards'
 import type { useCheckSettings } from './CheckSettings'
 import type { StageTraits } from './stageModel'
@@ -191,7 +192,7 @@ export function useRigActions({
           {reviewRun?.state === 'done' && reviewRun.message ? (
             <section className="card pose-review">
               <h3>자세 검토 답 · 실행 {reviewRun.number}</h3>
-              <p className="pose-review-text">{reviewRun.message}</p>
+              <div className="pose-review-text"><AiNote text={cleanAiNote(reviewRun.message)} /></div>
             </section>
           ) : null}
         </div>

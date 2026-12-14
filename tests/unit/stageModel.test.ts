@@ -1,7 +1,10 @@
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import type { RunResult, RunView } from '../../src/shared/runs'
 import { SCENE_METHOD } from '../../src/shared/scene'
 import type { StageDef, StageGraph, StageView } from '../../src/shared/stages'
+import { AiNote } from '../../src/renderer/stage/AiNote'
 import { confirmText, messageLine, nextStep, stageSituation, stageTraits, titleLine, type NextStepInput } from '../../src/renderer/stage/stageModel'
 
 // M22 R1: the stage screen's judgement, moved out of StageBody unchanged. Each expected value is what the screen
@@ -189,4 +192,17 @@ describe('끝 확인 1: 다시 요청한 결과가 지난 판과 같을 때', ()
     const s = situation(view(JOINTS, { state: 'review', versions: [version(3)], draft: draft('h3', { matchesLatest: true }) }))
     expect(nextStep(s, none)).toMatchObject({ kind: 'confirmed' })
   })
+})
+
+it('AI가 남긴 말에서 단계 번호와 파일 경로를 걷어 내고 표를 접어 보여 준다', () => {
+  const note = '04 그림과 겹칩니다. `out/candidate-1.png` 저장 완료.\n\n| 부위 | 이유 |\n|---|---|\n| 머리 | 02·04 그림에 맞춤 |'
+  const waiting = run({ state: 'done', decision: 'waiting', message: note })
+  const stage = view(TOUCH, { state: 'review', draft: draft('d1'), activeRunId: 'r1' })
+  const text = messageLine(situation(stage, [waiting]), null, [waiting])
+  const html = renderToStaticMarkup(createElement(AiNote, { text }))
+  expect(html).toContain('손질 그림과 겹칩니다. 시안 1 저장 완료.')
+  expect(html).toContain('<details class="ai-note-table"><summary>표 보기</summary><table>')
+  expect(html).toContain('<td>머리</td><td>픽셀과 손질 그림에 맞춤</td>')
+  expect(html).not.toMatch(/04|candidate-1|\|---|details open/)
+  expect(waiting.message).toBe(note)
 })

@@ -1,7 +1,7 @@
 import { createElement as h } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { beforeAll, describe, expect, it } from 'vitest'
-import { legChecks, mannequinCheckLabel } from '../../src/core/methods/pixel/mannequin'
+import { legChecks, mannequinCheckLabel, mannequinChecks } from '../../src/core/methods/pixel/mannequin'
 import { modelJointGaps } from '../../src/core/methods/pixel/mannequinRig'
 import { assetCheckSettings, createCharacter } from '../../src/core/stages'
 import { brokenPartsCheck, readRigCheckReport } from '../../src/core/stages/rigStages'
@@ -10,7 +10,7 @@ import { flexSheetHint } from '../../src/renderer/stage/Cards'
 import { firstBlockLine } from '../../src/renderer/stage/tasks/PoseFirst'
 import { JointNames, jointSpots, lookText, poseJointPoints, posePartList } from '../../src/renderer/stage/tasks/PoseParts'
 import { BODY_EXAMPLES, latestBodyPlan, readBodyPlan, registerBodyPlans } from '../../src/shared/bodyPlan'
-import { bodyPartNames, limbWords, stageBody } from '../../src/shared/bodyWords'
+import { bodyPartNames, limbWords, motionBodyNames, motionPartText, stageBody } from '../../src/shared/bodyWords'
 import { drawPose } from '../../src/shared/drawPose'
 import { defaultView, type MannequinFit } from '../../src/shared/mannequin'
 import { partMask, posedModel } from '../../src/shared/mannequinModel'
@@ -34,6 +34,12 @@ function check(id: string, label: string, text: string): StageCheck {
 }
 
 describe('몸 틀의 부위 이름 (W75plans-2)', () => {
+  it('저장된 물개 검사에 섞인 부위와 사슬 이름을 읽고 조사를 맞춘다', () => {
+    const names = motionBodyNames(latestBodyPlan('ex-seal'))
+    expect(motionPartText('body_1가 디딤 · 왼 flip(4%) · hflip r · 꼬리 fin', names)).toBe(
+      '몸 앞이 디딤 · 왼 앞 지느러미(4%) · 오른 뒤 지느러미 · 꼬리 지느러미'
+    )
+  })
   it('부위로 짠 틀은 제 부위 이름을, 사람형은 공통 이름을 쓴다', () => {
     expect(fish()).toMatchObject({ limbs: false, plants: 0 })
     expect(fish().labels).toMatchObject({ fin_l: '왼 가슴지느러미', fin_r: '오른 가슴지느러미', tail_fin: '꼬리 지느러미', body_1: '몸 앞' })
@@ -196,4 +202,29 @@ describe('리뷰: 관절 점 이름 표시', () => {
   it('검토 지적 상세도 부위 ID 대신 몸 틀 이름을 쓴다', () => {
     expect(lookText('fin_l · 끝이 뭉개짐', bodyPartNames(fish()))).toBe('왼 가슴지느러미 · 끝이 뭉개짐')
   })
+})
+
+it('네발의 머리 줄은 머리 밖에 있는 태엽 열쇠의 높이를 쓰지 않는다', () => {
+  const plan = latestBodyPlan('quadruped')!
+  const view = defaultView('side', undefined)
+  const fit: MannequinFit = { template: plan.id, templateVersion: plan.version, body: {}, joints: {}, extras: [],
+    rest: drawPose(plan, view), view, scale: 30, ground: { x: 40, y: 44 } }
+  const mask = partMask(fit, posedModel(fit), 80, 48)
+  const data = new Uint8Array(80 * 48 * 4)
+  mask.cells.forEach((cell, i) => { if (cell) data[i * 4 + 3] = 255 })
+  const head = mask.parts.indexOf('head') + 1
+  expect(head).toBeGreaterThan(0)
+  const headColumns = new Set<number>()
+  for (const [i, cell] of mask.cells.entries()) if (cell === head) headColumns.add(i % 80)
+  expect(headColumns.size).toBeGreaterThan(0)
+  const keyColumn = headColumns.has(1) ? 78 : 1
+  expect(headColumns.has(keyColumn)).toBe(false)
+  data[keyColumn * 4 + 3] = 255
+  const top = () => mannequinChecks(fit, { width: 80, height: 48, data }).find(({ id }) => id === 'top')
+  expect(top()).toMatchObject({ ok: true })
+  const firstHead = mask.cells.indexOf(head)
+  expect(firstHead).toBeGreaterThanOrEqual(160)
+  data[(firstHead - 80) * 4 + 3] = 255
+  data[(firstHead - 160) * 4 + 3] = 255
+  expect(top()).toMatchObject({ ok: false, text: '머리 꼭대기가 손질 그림보다 2칸 아래' })
 })

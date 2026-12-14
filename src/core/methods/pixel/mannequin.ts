@@ -269,6 +269,10 @@ export function mannequinChecks(fit: MannequinFit, picture: Rgba): MannequinChec
   }
   const mask = partMask({ ...fit, ground: { x: fit.ground.x - left, y: fit.ground.y - top } }, model, width, height)
   let outside = 0, inside = 0, onPicture = 0
+  const geometry = model.template.geometry
+  const head = geometry === 'humanoid-v1' ? 0 : mask.parts.indexOf('head') + 1
+  let headTop = Infinity, drawnHeadTop = Infinity
+  const headColumns = new Set<number>()
   let mTop = Infinity, mBottom = -1
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) {
@@ -281,7 +285,16 @@ export function mannequinChecks(fit: MannequinFit, picture: Rgba): MannequinChec
       inside++
       mTop = Math.min(mTop, py)
       mBottom = Math.max(mBottom, py)
-      if (picture.data[(py * picture.width + px) * 4 + 3] > 0) onPicture++
+      const onPaint = picture.data[(py * picture.width + px) * 4 + 3] > 0
+      if (onPaint) onPicture++
+      if (!head || mask.cells[y * width + x] !== head) continue
+      headTop = Math.min(headTop, py)
+      if (!onPaint || headColumns.has(px)) continue
+      headColumns.add(px)
+      // Follow the paint attached to the head in this column, ignoring isolated paint above it.
+      let edge = py
+      while (edge > 0 && picture.data[((edge - 1) * picture.width + px) * 4 + 3] > 0) edge--
+      drawnHeadTop = Math.min(drawnHeadTop, edge)
     }
   }
   const checks: MannequinCheck[] = [canvasText(outside, inside)]
@@ -293,10 +306,13 @@ export function mannequinChecks(fit: MannequinFit, picture: Rgba): MannequinChec
       : `모형 칸의 ${share}%만 손질 그림 위에 있습니다. 보는 방향, 크기, 관절 위치를 확인해 주세요` })
   const box = opaqueBox(picture)
   if (box && mBottom >= 0) {
-    const topDiff = mTop - box.top
+    const topDiff = geometry === 'humanoid-v1' ? mTop - box.top : headTop - drawnHeadTop
+    if (Number.isFinite(topDiff)) {
+      checks.push({ id: 'top', level: 'warn', ok: Math.abs(topDiff) <= 1, text: topDiff === 0 ? '머리 꼭대기가 손질 그림과 같은 줄' : `머리 꼭대기가 손질 그림보다 ${Math.abs(topDiff)}칸 ${topDiff < 0 ? '위' : '아래'}` })
+    }
     const bottomDiff = mBottom - box.bottom
-    checks.push({ id: 'top', level: 'warn', ok: Math.abs(topDiff) <= 1, text: topDiff === 0 ? '머리 꼭대기가 손질 그림과 같은 줄' : `머리 꼭대기가 손질 그림보다 ${Math.abs(topDiff)}칸 ${topDiff < 0 ? '위' : '아래'}` })
-    checks.push({ id: 'bottom', level: 'warn', ok: Math.abs(bottomDiff) <= 1, text: bottomDiff === 0 ? '발 줄이 손질 그림과 같은 줄' : `발 줄이 손질 그림보다 ${Math.abs(bottomDiff)}칸 ${bottomDiff < 0 ? '위' : '아래'}` })
+    const bottom = geometry === 'parts' ? '바닥 줄' : '발 줄'
+    checks.push({ id: 'bottom', level: 'warn', ok: Math.abs(bottomDiff) <= 1, text: bottomDiff === 0 ? `${bottom}이 손질 그림과 같은 줄` : `${bottom}이 손질 그림보다 ${Math.abs(bottomDiff)}칸 ${bottomDiff < 0 ? '위' : '아래'}` })
   }
   checks.push(...legChecks(fit, picture))
   return checks
@@ -304,7 +320,7 @@ export function mannequinChecks(fit: MannequinFit, picture: Rgba): MannequinChec
 
 /** W75: a plan made of parts stands on 디딤 parts, so its 다리 checks are named for them (물개의 앞 지느러미). */
 const PLANT_CHECK_LABELS: Partial<Record<MannequinCheck['id'], string>> = {
-  'legs-hidden': '숨은 디딤 부위', 'legs-off': '그림 밖 디딤 부위', 'legs-fit': '디딤 부위 맞춤'
+  bottom: '바닥 줄', 'legs-hidden': '숨은 디딤 부위', 'legs-off': '그림 밖 디딤 부위', 'legs-fit': '디딤 부위 맞춤'
 }
 
 /** The name of a 모형 check for this 모형's plan. */

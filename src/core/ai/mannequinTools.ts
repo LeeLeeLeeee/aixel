@@ -90,7 +90,7 @@ const readTool = defineTool({
   title: '모형 읽기',
   description:
     '모형 단계의 3D 모형을 읽습니다: 틀, 체형 값과 범위, 부위 나무와 한국어 이름, 각도와 위치 값의 이름과 범위, 기준 자세의 값, ' +
-    '보는 방향과 배율, 맞추기 검사. 04 그림 위에 모형 가이드(부위마다 한 색, 검은 점이 관절)를 겹친 1배와 큰 그림을 줍니다. ' +
+    '보는 방향과 배율, 맞추기 검사. 손질 그림 위에 모형 가이드(부위마다 한 색, 검은 점이 관절)를 겹친 1배와 큰 그림을 줍니다. ' +
     '고치기 전에 여기서 문서 해시(baseHash)와 값의 지금 숫자(before)를 읽습니다.',
   readOnly: true,
   input: { asset: assetArg },
@@ -143,7 +143,7 @@ const poseTool = defineTool({
   name: 'mannequin_pose',
   title: '모형 자세 고치기',
   description:
-    '모형의 기준 자세(04 그림의 자세)를 값 이름으로 고칩니다. 예: {"arm_l_up.raise": {"before": 0, "after": 30}}. ' +
+    '모형의 기준 자세(손질 그림의 자세)를 값 이름으로 고칩니다. 예: {"arm_l_up.raise": {"before": 0, "after": 30}}. ' +
     'before는 mannequin_read가 준 지금 값입니다(적지 않은 값은 0, 처음 넣는 값은 null도 됩니다). 이름과 범위는 mannequin_read에 있습니다. ' +
     '범위 밖 값이 하나라도 있으면 그 이름과 범위를 적어 아무것도 바꾸지 않습니다.',
   readOnly: false,
@@ -210,7 +210,7 @@ const previewTool = defineTool({
   name: 'mannequin_preview',
   title: '모형 가이드 보기',
   description:
-    '기준 자세에 values를 얹은 자세를 고른 방향에서 본 가이드를 1배와 큰 그림으로 줍니다(04 그림 위). 문서는 바뀌지 않습니다. ' +
+    '기준 자세에 values를 얹은 자세를 고른 방향에서 본 가이드를 1배와 큰 그림으로 줍니다(손질 그림 위). 문서는 바뀌지 않습니다. ' +
     '고치기 전에 값이 어떻게 보일지 볼 때 씁니다.',
   readOnly: true,
   input: {
