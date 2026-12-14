@@ -166,6 +166,10 @@ export async function prepareMotionRun(request: RunStartRequest, options: Prepar
       aiDraft: null, prompt: guide, resourceRoot, pythonPath: options.pythonPath ?? 'python3'
     }
     if (task.kind === 'check') {
+      if (worker.type === 'app') {
+        if (!draft || generationKind !== 'rig') throw new Error('검사할 리그 동작 작업본이 없습니다.')
+        return snapshot
+      }
       if (!draft || !tool) throw new Error('동작 작업본과 검토 모델이 필요합니다.')
       if (await motionProducer(stage, draft) === tool) throw new Error('그림을 만든 쪽과 다른 모델을 골라 주세요.')
       const missing = isDrawn(settings) ? missingCuts(draft.document, await readDrawn(stage)) : []
@@ -369,6 +373,19 @@ async function readMotionFrames(prepared: PreparedMotionRun, folder: string): Pr
 }
 
 export async function runHoldMotion(prepared: PreparedMotionRun, folder: string, options: PixelStageOptions): Promise<PixelStageResult> {
+  if (prepared.task.kind === 'check') {
+    const { document } = prepared.draft!
+    options.progress?.('동작 컷을 검사하는 중', 0, document.frames.length)
+    const { failures, skipped } = await checkRigDraft(prepared, document, join(folder, 'rig'))
+    await graphLock(prepared.asset, async () => {
+      options.signal?.throwIfAborted()
+      await assertMotionStart(prepared)
+      options.signal?.throwIfAborted()
+      await recordRigMotionChecks(prepared.stage, document, prepared.inputs[0], failures, skipped)
+    })
+    options.progress?.('동작 컷을 검사했습니다', document.frames.length, document.frames.length)
+    return { document, checks: [], proposals: [] }
+  }
   if (prepared.generationKind === 'rig') return buildTemplateMotion(prepared, folder, options)
   await preparePngs(prepared, folder)
   options.progress?.('기준 그림을 계획대로 옮기는 중', 0, prepared.settings.request.frameCount)

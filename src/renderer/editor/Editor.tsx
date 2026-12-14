@@ -1,4 +1,4 @@
-import type { RigMotionIssueCell } from '../../shared/motions'
+import type { EditorStart } from './editorEntry'
 import { isLayerPaintStage, MASK_PALETTE_WHY, parseLayerPaintStage, TILE_MOTION_PAINT } from '../../shared/layered/paint'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps } from 'react'
 import {
@@ -124,10 +124,9 @@ export function Editor({
   target,
   onBack,
   onStage,
+  returnLabel = '단계 화면으로',
   onRedoCuts,
-  issueCell,
-  frameId,
-  hiddenPartId,
+  start,
   onLayerPainted
 }: {
   target: EditorTarget
@@ -137,10 +136,10 @@ export function Editor({
   onLayerPainted?: (message: string) => void
   /** 「고른 컷만 다시 요청」: the motion stage screen takes the checked cut IDs. Left out: the button is off with its reason. */
   onRedoCuts?: (frameIds: string[]) => void
-  issueCell?: RigMotionIssueCell
-  frameId?: string
-  hiddenPartId?: string | null
+  returnLabel?: string
+  start?: EditorStart
 }): React.JSX.Element {
+  const { issueCell, frameId, partId: initialPartId, tool: initialTool, showHidden: initialShowHidden } = start ?? {}
   const [view, setView] = useState<EditorView | null>(null)
   const [openError, setOpenError] = useState<string | null>(null)
   const [note, setNote] = useState<Note | null>(null)
@@ -191,7 +190,7 @@ export function Editor({
   const [compareOpacity, setCompareOpacity] = useState(50)
   const [underlayOpacity, setUnderlayOpacity] = useState(50)
   const [onionOpacity, setOnionOpacity] = useState(50)
-  const [showHidden, setShowHidden] = useState(hiddenPartId !== undefined)
+  const [showHidden, setShowHidden] = useState(initialShowHidden === true)
   const [viewMore, setViewMore] = useState(false)
   const viewMoreRef = useRef<HTMLDivElement>(null)
   usePopClose(viewMore, viewMoreRef, () => setViewMore(false), true)
@@ -306,7 +305,9 @@ export function Editor({
       accept(result)
       const opened = result.view
       if (!opened) return
-      setTool(opened.rig?.stage === 'joints' ? 'joint' : opened.rig?.stage === 'parts' ? 'part' : 'pencil')
+      const stage = opened.rig?.stage
+      const requested = initialTool === 'pencil' || (stage && RIG_TOOLS.some(({ id, stages }) => id === initialTool && stages.includes(stage)))
+      setTool(requested && initialTool ? initialTool : stage === 'joints' ? 'joint' : stage === 'parts' ? 'part' : 'pencil')
       // 2판 2-8: a picture of several cuts opens with its timeline out, so the cuts are in sight from the start.
       if (opened.timeline && opened.frames.length > 1) setDrawer((open) => open ?? 'timeline')
       if (!localStorage.getItem(POP_INTRO_KEY)) {
@@ -329,7 +330,7 @@ export function Editor({
       off()
       void window.aixelEditor.editorClose()
     }
-  }, [target, accept])
+  }, [target, accept, initialTool])
 
   const width = view?.width
   const height = view?.height
@@ -365,7 +366,7 @@ export function Editor({
     if (color === null) setColor(view.palette[0] ?? null)
   }, [view, activeId, color])
   const { rig, part, setPartId, boneId, setBoneId, joined, splitPivot, joinPivot, rangeMode, setRange, rangeStrength, setRangeStrength, pointView, setPointView,
-    orderScope, setOrderScope, jointDrag, onRigCell } = useRigTools({ view, zoom, flip, act, setNote, initialPartId: hiddenPartId })
+    orderScope, setOrderScope, jointDrag, focusedJointId, onRigCell } = useRigTools({ view, zoom, flip, act, setNote, initialPartId, initialJointId: initialTool === 'joint' ? initialPartId : undefined })
   const rigLayers = rig?.stage === 'parts' || rig?.stage === 'motion'
   const multipleCuts = !!view && view.frames.length > 1
   const partToolWhy = rig?.parts.length === 0 ? '부위는 부위 단계에서 생깁니다' : null
@@ -997,7 +998,8 @@ export function Editor({
       return rig.joints.map((j) => {
         const drag = jointDrag && jointDrag.kind === j.kind && jointDrag.name === j.name ? jointDrag : null
         const at = drag ?? j
-        return { x: at.x, y: at.y, strong: drag !== null, label: drag ? `${jointLabel(j.kind, j.name)} (${at.x}, ${at.y})` : null }
+        const strong = jointDrag ? drag !== null : j.kind === 'pivot' && j.name === focusedJointId
+        return { x: at.x, y: at.y, strong, label: strong ? `${jointLabel(j.kind, j.name)} (${at.x}, ${at.y})` : null }
       })
     }
     if (rig.stage !== 'parts') return []
@@ -1125,7 +1127,7 @@ export function Editor({
             )}
             <span className="ed-state ed-state-short">{view.stateText}</span>
             <button type="button" className={fxPanel ? 'ed-commit ed-commit-quiet' : 'ed-commit'} onClick={onStage}>
-              단계 화면으로
+              {returnLabel}
             </button>
           </>
         ) : (
@@ -1307,7 +1309,7 @@ export function Editor({
                 preview={(preview?.mode === 'lit' ? preview.overlay : null) ?? swapPreview}
                 inset={drawer ? drawerH : 0}
                 overlay={played ? null : <>
-                  {rig?.stage === 'joints' && points.length ? <JointBones joints={rig.joints} drag={jointDrag} width={view.width} height={view.height} zoom={zoom} flip={flip} /> : null}
+                  {rig?.stage === 'joints' && points.length ? <JointBones joints={rig.joints} drag={jointDrag} focusedJointId={focusedJointId} width={view.width} height={view.height} zoom={zoom} flip={flip} /> : null}
                   {/* W70b 37번: the handles show with the part tools only, so a stroke of the pencil is never under them. */}
                   {rig && (rig.stage === 'parts' || rig.stage === 'motion') && rigActive && part && rigTools.some((t) => t.id === tool) ? <RigHandles rig={rig} part={part} joined={joined(part)} bone={boneId} frameId={view.frameId} width={view.width} height={view.height} zoom={zoom} flip={flip} act={act} onNote={(text) => setNote({ text, refused: false })} /> : null}
                   {selection && !draggingArea && !selecting && !finishOpen && !dither ? <RegionBar sel={selection} zoom={zoom} flip={flip} width={view.width} height={view.height} cells={composite} actions={regionActions} /> : null}

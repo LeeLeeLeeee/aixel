@@ -103,7 +103,7 @@ test('M20 V2: 리그 없는 캐릭터의 동작 화면, 빈 자세 칸, 접힌 �
       await expect(status.getByText(RAW)).toBeVisible()
 
       // 7: on 「새 동작」 the 걷기 row folds into one line; no orange button and no 「꼭 고칠 것」 in sight.
-      await page.getByRole('navigation', { name: '동작 목록' }).getByRole('button', { name: '동작 고르기', exact: true }).click()
+      await page.getByRole('navigation', { name: '동작 목록' }).getByRole('button', { name: '동작 더 짓기', exact: true }).click()
       const todos = page.getByRole('region', { name: '할 일' })
       await expect(todos).toContainText('다른 동작과 단계에 밀린 일 1묶음 · 보기')
       await expect(todos.getByText(/확정 전에 꼭 고칠 것/)).toBeHidden()

@@ -86,10 +86,11 @@ export function useCharacterTodos({ root, assetId, current, runs, revision, enab
   return { groups: enabled ? groupRows(todoRows(view, runs, current), current) : [], error, loading }
 }
 
-export function CharacterTodos({ todos, runs, onOpen, onLook, about, next, nextPrimary = false, hereTitle, doneWords = '이 단계에서 할 일은 끝났습니다.' }: {
+export function CharacterTodos({ todos, runs, onOpen, onLook, canOpen, about, next, nextPrimary = false, hereTitle, doneWords = '이 단계에서 할 일은 끝났습니다.' }: {
   todos: ReturnType<typeof useCharacterTodos>
   runs: RunView[]
   onOpen: (todo: CharacterTodo) => void
+  canOpen?: (todo: CharacterTodo) => boolean
   /** The stage screen: 「칸 (x, y) 보기」 points at a check's cell on the picture there, without opening the editor. */
   onLook?: (todo: CharacterTodo) => void
   /** W66 U17: what the open stage is for and what to look at before going on, said first. */
@@ -132,12 +133,14 @@ export function CharacterTodos({ todos, runs, onOpen, onLook, about, next, nextP
         {picks.length ? (
           <div className="todo-picks">
             {picks.map(({ row, text, look: point }) => (
-              <button key={row.id} type="button" className="btn btn-sm" onClick={() => (point && onLook ? onLook(row) : onOpen(row))}>{text}</button>
+              <button key={row.id} type="button" className="btn btn-sm" disabled={!point && canOpen?.(row) === false}
+                onClick={() => (point && onLook ? onLook(row) : onOpen(row))}>{text}</button>
             ))}
           </div>
         ) : null}
         <div>
-          <button type="button" className={lead && open && index === 0 && !nextPrimary ? 'btn btn-sm todo-go' : 'btn btn-sm'} onClick={() => onOpen(first)}>{groupAction(item)}</button>
+          <button type="button" className={lead && open && index === 0 && !nextPrimary ? 'btn btn-sm todo-go' : 'btn btn-sm'}
+            disabled={canOpen?.(first) === false} onClick={() => onOpen(first)}>{groupAction(item)}</button>
         </div>
         {run ? <RunLoginHelp run={run} actionsOnly /> : null}
       </>

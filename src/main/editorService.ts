@@ -622,7 +622,8 @@ export class EditorSession {
           if ('why' in done) throw new Error(done.why)
           const record: DrawnRecord = await readDrawn(this.stage)
           await ensureDrawnFile(this.stage)
-          const after: DrawnRecord = { ...record, cuts: { ...record.cuts, [action.frameId]: done.entry } }
+          const entry = { ...done.entry, restoredAt: new Date().toISOString() }
+          const after: DrawnRecord = { ...record, cuts: { ...record.cuts, [action.frameId]: entry } }
           return { changes: done.changes, reason: done.reason, linked: [{ name: DRAWN_FILE, after: after as unknown as JsonValue }] }
         }
         if (!latest) {

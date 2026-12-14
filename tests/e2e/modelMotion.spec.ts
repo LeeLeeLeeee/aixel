@@ -212,7 +212,7 @@ FAKE_PLAN='${look}' exec node "${fake}" "$@"
       const button = (name: string | RegExp) => page.getByRole('button', { name, exact: typeof name === 'string' })
       const tab = () => page.getByRole('navigation', { name: '동작 목록' }).getByRole('button', { name: new RegExp(`^${NAME}`) })
       const reopen = async (): Promise<void> => {
-        await page.getByRole('navigation', { name: '동작 목록' }).getByRole('button', { name: '동작 고르기', exact: true }).click()
+        await page.getByRole('navigation', { name: '동작 목록' }).getByRole('button', { name: '동작 더 짓기', exact: true }).click()
         await expect(page.getByLabel('만들 동작 이름', { exact: true })).toHaveValue('걷기 2')
         await tab().click()
       }
@@ -287,7 +287,11 @@ FAKE_PLAN='${look}' exec node "${fake}" "$@"
       const heading = page.locator('.motion-pictures').first()
       const pictureY = async (width: number): Promise<number | undefined> => {
         await page.setViewportSize({ width, height: width === 900 ? 700 : 900 })
-        return (await heading.boundingBox())?.y
+        // Clicking the review button can scroll the page. Measure the diagram within the scroll area.
+        return heading.evaluate((element) => {
+          const scroll = element.closest('.motion-page')!
+          return element.getBoundingClientRect().top - scroll.getBoundingClientRect().top + scroll.scrollTop
+        })
       }
       const beforeNarrow = await pictureY(900)
       const beforeWide = await pictureY(1440)
