@@ -36,7 +36,7 @@ describe('캐릭터 보내기 화면', () => {
     expect(html).toContain('최신 아님')
     expect(html).toContain('손질 1판')
     expect(html).toContain('최신 손질 2판')
-    expect(html).toContain('바뀐 칸 12개')
+    expect(html).toContain('바뀐 픽셀 12개')
     expect(html).toContain('옮긴 점 0개')
     expect(html).toContain('확정한 동작 판이 없습니다.')
     expect(html).toContain('aria-pressed="true"')
