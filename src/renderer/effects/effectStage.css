@@ -53,5 +53,8 @@
 .fxs-settings { position: absolute; left: 0; right: 0; top: 36px; z-index: 5; max-height: calc(100vh - 120px); overflow: auto;
   display: grid; gap: 8px; align-content: start; box-shadow: 0 10px 28px rgba(0, 0, 0, 0.6); }
 .fxs-settings p { margin: 0; }
+/* W74 e2eA: with 36px pills the three 바닥 choices wrapped to a second row, the overlay ran 4px past the window and the page
+   grew a scrollbar that moved the stage. Narrower side padding keeps each choice group on one row. */
+.fxs-settings .pill { padding-inline: 6px; }
 .fxs-settings .fxs-scene { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px 10px; align-items: start; }
 .fxs-settings .fxs-scene > p { grid-column: 1 / -1; }

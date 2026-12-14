@@ -10,9 +10,12 @@ import { NUDGE_BIG, kindChip, scrollEdgeDiff, scrollLoopText, setLayerBody, setL
 
 const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2] as const
 const ARROWS: Readonly<Record<ScrollDirection, string>> = { down: '↓', up: '↑', left: '←', right: '→' }
-type SideGroup = 'play' | 'place' | 'motion'
+type SideGroup = 'play' | 'game' | 'place' | 'motion'
 /** M49: the right column's three groups, always in this order, so picking another layer keeps every tab in its place. */
 const SIDE_GROUPS: readonly (readonly [SideGroup, string])[] = [['play', '재생'], ['place', '위치와 크기'], ['motion', '움직임']]
+/** W74 e2eA: an effect's layers add 「게임에서」 (how long it plays, delay, following, in front or behind), which no longer fits
+    under 「재생」 at 1440×900 with 36px buttons. Every effect layer shows all four, so the tabs stay in place. */
+const EFFECT_GROUPS: readonly (readonly [SideGroup, string])[] = [['play', '재생'], ['game', '게임에서'], ['place', '위치와 크기'], ['motion', '움직임']]
 type ValuePart = 'spawn' | ValueFieldsPart
 /** M49: a value layer's 움직임 in five short parts, so each fits the column without scrolling. */
 const VALUE_PARTS: readonly (readonly [ValuePart, string])[] = [['spawn', '뿜기'], ['numbers', '값'], ['color', '색'], ['curves', '곡선'], ['place', '자리']]
@@ -146,7 +149,9 @@ export function LayerSide({ doc, layer, sources, t, busy, palette, onEdit, onReq
 }): React.JSX.Element {
   const { body } = layer
   const [valueId, setValueId] = useState<string | null>(null)
-  const [group, setGroup] = useState<SideGroup>('place')
+  const [picked, setGroup] = useState<SideGroup>('place')
+  const groups = effect ? EFFECT_GROUPS : SIDE_GROUPS
+  const group: SideGroup = picked === 'game' && !effect ? 'place' : picked
   const [valuePart, setValuePart] = useState<ValuePart>('numbers')
   const fields = (patch: Parameters<typeof setLayerFields>[2], reason: string) => onEdit(setLayerFields(doc, layer.id, patch, reason))
   const pattern = body.kind === 'scroll' && body.pattern ? sources.picture(body.pattern) : null
@@ -161,42 +166,42 @@ export function LayerSide({ doc, layer, sources, t, busy, palette, onEdit, onReq
         <span className="chip chip-wait">{kindChip(layer)}</span>
       </div>
       <LayerAlone doc={doc} layer={layer} sources={sources} t={t} />
-      <div className="side-tabs" role="tablist" aria-label="값 묶음">
-        {SIDE_GROUPS.map(([key, label]) => (
+      <div className={effect ? 'side-tabs side-tabs-4' : 'side-tabs'} role="tablist" aria-label="값 묶음">
+        {groups.map(([key, label]) => (
           <button key={key} type="button" role="tab" aria-selected={group === key} className={group === key ? 'btn btn-sm btn-on' : 'btn btn-sm'}
             onClick={() => setGroup(key)}>{label}</button>
         ))}
       </div>
-      <div className="side-scroll" role="tabpanel" aria-label={SIDE_GROUPS.find(([key]) => key === group)?.[1]}>
+      <div className="side-scroll" role="tabpanel" aria-label={groups.find(([key]) => key === group)?.[1]}>
+        {group === 'game' && effect ? <div className="side-game" role="group" aria-label="게임에서">
+          <div className="side-row"><span>얼마나 트나</span>
+            {([['once', '한 번'], ['cast', '시전 동안'], ['ms', '정한 시간']] as const).map(([key, label]) => {
+              const on = key === 'ms' ? typeof play.lasts === 'object' : play.lasts === key
+              return <button key={key} type="button" className={on ? 'btn btn-sm btn-on' : 'btn btn-sm'} aria-pressed={on} disabled={busy}
+                onClick={() => { if (!on) playEdit({ lasts: key === 'ms' ? { ms: 3000 } : key }, `얼마나 트나 → ${label}`) }}>{label}</button>
+            })}
+          </div>
+          <div className="side-grid">
+            {typeof play.lasts === 'object' ? <NumberBox label="정한 시간" unit="ms" value={play.lasts.ms} min={LAYERED_LIMITS.lastsMs.min} max={LAYERED_LIMITS.lastsMs.max}
+              disabled={busy} onValue={(ms) => playEdit({ lasts: { ms } }, `정한 시간 ${ms}ms`)} /> : <span />}
+            <NumberBox label="시작 지연" unit="ms" value={play.delayMs} min={LAYERED_LIMITS.delayMs.min} max={LAYERED_LIMITS.delayMs.max} disabled={busy}
+              onValue={(delayMs) => playEdit({ delayMs }, `시작 지연 ${delayMs}ms`)} />
+          </div>
+          <p className="side-note" data-testid="effect-actual">{actualLine(layer, effect.castMs)}</p>
+          <div className="side-row"><span>따라가기</span>
+            {([['world', '시작한 자리에 남음'], ['anchor', '붙는 곳을 따라감']] as const).map(([follow, label]) => (
+              <button key={follow} type="button" className={play.follow === follow ? 'btn btn-sm btn-on' : 'btn btn-sm'} aria-pressed={play.follow === follow} disabled={busy}
+                onClick={() => playEdit({ follow }, `따라가기 → ${label}`)}>{label}</button>
+            ))}
+          </div>
+          <div className="side-row"><span>앞뒤</span>
+            {([[false, '캐릭터 앞'], [true, '캐릭터 뒤']] as const).map(([behind, label]) => (
+              <button key={label} type="button" className={play.behind === behind ? 'btn btn-sm btn-on' : 'btn btn-sm'} aria-pressed={play.behind === behind} disabled={busy}
+                onClick={() => { if (play.behind !== behind) onEdit(setBehind(doc, layer.id, behind)) }}>{label}</button>
+            ))}
+          </div>
+        </div> : null}
         {group === 'play' ? <>
-          {effect ? <div className="side-game" role="group" aria-label="게임에서">
-            <div className="side-row"><span>얼마나 트나</span>
-              {([['once', '한 번'], ['cast', '시전 동안'], ['ms', '정한 시간']] as const).map(([key, label]) => {
-                const on = key === 'ms' ? typeof play.lasts === 'object' : play.lasts === key
-                return <button key={key} type="button" className={on ? 'btn btn-sm btn-on' : 'btn btn-sm'} aria-pressed={on} disabled={busy}
-                  onClick={() => { if (!on) playEdit({ lasts: key === 'ms' ? { ms: 3000 } : key }, `얼마나 트나 → ${label}`) }}>{label}</button>
-              })}
-            </div>
-            <div className="side-grid">
-              {typeof play.lasts === 'object' ? <NumberBox label="정한 시간" unit="ms" value={play.lasts.ms} min={LAYERED_LIMITS.lastsMs.min} max={LAYERED_LIMITS.lastsMs.max}
-                disabled={busy} onValue={(ms) => playEdit({ lasts: { ms } }, `정한 시간 ${ms}ms`)} /> : <span />}
-              <NumberBox label="시작 지연" unit="ms" value={play.delayMs} min={LAYERED_LIMITS.delayMs.min} max={LAYERED_LIMITS.delayMs.max} disabled={busy}
-                onValue={(delayMs) => playEdit({ delayMs }, `시작 지연 ${delayMs}ms`)} />
-            </div>
-            <p className="side-note" data-testid="effect-actual">{actualLine(layer, effect.castMs)}</p>
-            <div className="side-row"><span>따라가기</span>
-              {([['world', '시작한 자리에 남음'], ['anchor', '붙는 곳을 따라감']] as const).map(([follow, label]) => (
-                <button key={follow} type="button" className={play.follow === follow ? 'btn btn-sm btn-on' : 'btn btn-sm'} aria-pressed={play.follow === follow} disabled={busy}
-                  onClick={() => playEdit({ follow }, `따라가기 → ${label}`)}>{label}</button>
-              ))}
-            </div>
-            <div className="side-row"><span>앞뒤</span>
-              {([[false, '캐릭터 앞'], [true, '캐릭터 뒤']] as const).map(([behind, label]) => (
-                <button key={label} type="button" className={play.behind === behind ? 'btn btn-sm btn-on' : 'btn btn-sm'} aria-pressed={play.behind === behind} disabled={busy}
-                  onClick={() => { if (play.behind !== behind) onEdit(setBehind(doc, layer.id, behind)) }}>{label}</button>
-              ))}
-            </div>
-          </div> : null}
           {asValues ? <p className="hint">한 번 트는 값 레이어는 값 그대로 보내서 1배, 시작 어긋남 0으로 틉니다.</p> : null}
           {body.kind !== 'still' && !asValues ? <div className="side-grid">
             <label className="side-field"><span>속도</span>
@@ -240,10 +245,12 @@ export function LayerSide({ doc, layer, sources, t, busy, palette, onEdit, onReq
           </div> : null}
 
           {body.kind === 'scroll' ? <div className="side-scrollbody">
-            <div className="side-flow">
+            {/* W74 e2eA: with 36px buttons the 3×3 direction cross was 112px tall and the 「움직임」 tab scrolled at 1440×900;
+                the four arrows sit in one row beside 속도, and the pattern size takes one row of two. */}
+            <div className="side-flow side-flow-dir">
               <div className="side-cross" role="group" aria-label="흐르는 방향">
-                {(['up', 'left', 'right', 'down'] as const).map((direction) => (
-                  <button key={direction} type="button" className={`${body.direction === direction ? 'btn btn-sm btn-on' : 'btn btn-sm'} side-cross-${direction}`}
+                {(['left', 'up', 'down', 'right'] as const).map((direction) => (
+                  <button key={direction} type="button" className={body.direction === direction ? 'btn btn-sm btn-on' : 'btn btn-sm'}
                     aria-pressed={body.direction === direction} aria-label={`방향 ${ARROWS[direction]}`} disabled={busy}
                     onClick={() => onEdit(setLayerBody(doc, layer.id, { ...body, direction }, `방향 ${ARROWS[direction]}`))}>{ARROWS[direction]}</button>
                 ))}
@@ -251,11 +258,13 @@ export function LayerSide({ doc, layer, sources, t, busy, palette, onEdit, onReq
               <div className="side-flow-fields">
                 <NumberBox label="속도" unit="칸/초" value={Math.round(body.pxPerSec)} min={1} max={256} disabled={busy}
                   onValue={(pxPerSec) => onEdit(setLayerBody(doc, layer.id, { ...body, pxPerSec }, `흐르는 속도 ${pxPerSec}칸/초`))} />
-                <NumberBox label="무늬 가로" value={body.patternWidth} min={2} max={256} disabled={busy}
-                  onValue={(patternWidth) => onEdit(setLayerBody(doc, layer.id, { ...body, patternWidth }, `무늬 가로 ${patternWidth}`))} />
-                <NumberBox label="무늬 세로" value={body.patternHeight} min={2} max={256} disabled={busy}
-                  onValue={(patternHeight) => onEdit(setLayerBody(doc, layer.id, { ...body, patternHeight }, `무늬 세로 ${patternHeight}`))} />
               </div>
+            </div>
+            <div className="side-grid side-flow-size">
+              <NumberBox label="무늬 가로" value={body.patternWidth} min={2} max={256} disabled={busy}
+                onValue={(patternWidth) => onEdit(setLayerBody(doc, layer.id, { ...body, patternWidth }, `무늬 가로 ${patternWidth}`))} />
+              <NumberBox label="무늬 세로" value={body.patternHeight} min={2} max={256} disabled={busy}
+                onValue={(patternHeight) => onEdit(setLayerBody(doc, layer.id, { ...body, patternHeight }, `무늬 세로 ${patternHeight}`))} />
             </div>
             <p className="side-note">{scrollLoopText(layer)} · 끝과 처음이 저절로 이어짐</p>
             <div className="side-flow">

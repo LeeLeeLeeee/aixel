@@ -76,7 +76,8 @@ test('M38 E2: 마법진 템플릿으로 레이어 이펙트를 만들고 캐릭�
 
     // 빛 가루: 정한 시간 3000 → 2000. 실제 시간 글과 반복 막대 줄 길이가 바뀝니다.
     await page.getByTestId('layer-row-rise').getByRole('button').first().click()
-    await page.getByRole('tab', { name: '재생' }).click()
+    // W74 e2eA: 얼마나 트나, 정한 시간, 따라가기, 앞뒤는 이펙트 레이어의 「게임에서」 탭에 있습니다.
+    await page.getByRole('tab', { name: '게임에서' }).click()
     const actual = page.getByTestId('effect-actual')
     await expect(actual).toContainText('실제')
     const firstText = await actual.textContent()

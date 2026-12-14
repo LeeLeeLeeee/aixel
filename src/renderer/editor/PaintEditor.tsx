@@ -564,7 +564,6 @@ function DraftEditor({ target, onBack, onStage }: DraftEditorProps): React.JSX.E
           <section className="ed-side-sec pe-props">
             <h2>도구 · {TOOLS[tool]}</h2>
             {paintFields && <div className="pe-fields">
-              {tool === 'brush' && <label>색 <input aria-label="붓 색" type="color" value={color} onChange={(e) => setColor(e.target.value)} /></label>}
               <StepChips stacked label="붓 크기" value={size} steps={[
                 { value: 2, text: '아주 가늘게' }, { value: 8, text: '가늘게' }, { value: 16, text: '보통' },
                 { value: 32, text: '굵게' }, { value: 64, text: '아주 굵게' }
@@ -572,10 +571,14 @@ function DraftEditor({ target, onBack, onStage }: DraftEditorProps): React.JSX.E
               {(tool === 'brush' || tool === 'eraser') && <StepChips stacked label="붓 불투명도" value={opacity}
                 steps={[{ value: 25, text: '연하게' }, { value: 65, text: '중간' }, { value: 100, text: '진하게' }]}
                 format={(n) => `${n}%`} onPick={setOpacity} />}
-              <div className="pe-brush-sample" aria-hidden="true"><span style={{
-                width: size / 2, height: size / 2, background: tool === 'brush' ? color : '#ffb665',
-                opacity: tool === 'brush' || tool === 'eraser' ? opacity / 100 : 1
-              }} /></div>
+              {/* W74 e2eA: the brush colour sits beside the sample, so the brush's settings fit the fixed height with 36px chips. */}
+              <div className="pe-brush-row">
+                {tool === 'brush' && <label>색 <input aria-label="붓 색" type="color" value={color} onChange={(e) => setColor(e.target.value)} /></label>}
+                <div className="pe-brush-sample" aria-hidden="true"><span style={{
+                  width: size / 2, height: size / 2, background: tool === 'brush' ? color : '#ffb665',
+                  opacity: tool === 'brush' || tool === 'eraser' ? opacity / 100 : 1
+                }} /></div>
+              </div>
             </div>}
             {(tool === 'rectangle' || tool === 'lasso') && <div className="pe-fields">
               <button className="ed-btn-sm" type="button" disabled={busy || !selectionPreview} onClick={() => void saveSelection()}>선택 적용</button>
