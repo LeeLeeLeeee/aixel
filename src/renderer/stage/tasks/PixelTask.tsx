@@ -39,6 +39,18 @@ export function pixelPrepareKey(task: Pick<CharacterTaskView, 'lockedWhy'>, pixe
   return hash ?? null
 }
 
+export const FROM_DESIGN_WAITING = '받을지 정하지 않은 픽셀 실행 결과가 있습니다. 결과를 받거나 버린 뒤에 만들 수 있습니다.'
+
+/**
+ * fix5 (W2-01): 「디자인 N판으로 픽셀 원본 만들기」 for a confirmed design with no pixel draft yet, or null. A waiting
+ * result of an earlier pixel run comes first (리뷰 1): the button stays and says why it is off.
+ */
+export function fromDesignButton(task: Pick<CharacterTaskView, 'fromDesign'>, pixel: PixelTaskView | null, upstream: PixelUpstreamPick | null,
+  waiting: boolean): { version: number; lockedWhy: string | null } | null {
+  if (!task.fromDesign || pixel || upstream) return null
+  return { version: task.fromDesign, lockedWhy: waiting ? FROM_DESIGN_WAITING : null }
+}
+
 /** An AI run of 칠한 곳만 다시 요청 on 손질: its result as the same 겹친 칸 view the task's own changes use. */
 export function runClash(result: ReturnType<typeof useRunReview>['result'], finalPreview: string | null): PixelClashView | null {
   if (!result) return null
@@ -198,12 +210,19 @@ export function PixelTask(p: {
     if (await act({ kind: 'edit', finalHash: pixel.finalHash })) p.onEditor(TOUCH, p.method)
   }
 
-  const waitingRun = run && run.state === 'done' && run.decision === 'waiting' && !touchRun ? run : null
   // fix5 (W2-01): a confirmed design with no pixel draft yet; the design task cannot hand it over again (같은 시안).
-  const fromDesign = task.fromDesign && !pixel && !upstream ? task.fromDesign : null
-  const make = fromDesign
-    ? <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void act({ kind: 'fromDesign' })}>디자인 {fromDesign}판으로 픽셀 원본 만들기</button>
+  const waitingRun = run && run.state === 'done' && run.decision === 'waiting' && !touchRun ? run : null
+  const fromDesign = fromDesignButton(task, pixel, upstream, waitingRun !== null)
+  const seeResult = waitingRun && p.onClassic
+    ? <button type="button" className={fromDesign ? 'btn btn-primary' : 'btn'} onClick={() => p.onClassic?.(waitingRun.target.stageId)}>결과 보기 · 단계 화면</button>
     : null
+  const make = fromDesign ? (
+    <>
+      {fromDesign.lockedWhy ? seeResult : null}
+      <button type="button" className={fromDesign.lockedWhy ? 'btn' : 'btn btn-primary'} disabled={busy || fromDesign.lockedWhy !== null}
+        title={fromDesign.lockedWhy ?? undefined} onClick={() => void act({ kind: 'fromDesign' })}>디자인 {fromDesign.version}판으로 픽셀 원본 만들기</button>
+    </>
+  ) : null
   const toTouch = touchOnly && p.onClassic
     ? <button type="button" className={make ? 'btn' : 'btn btn-primary'} onClick={() => p.onClassic?.(TOUCH)}>손질 단계 화면에서 이어 하기</button>
     : null
@@ -214,10 +233,10 @@ export function PixelTask(p: {
         <button type="button" className="btn btn-primary" disabled={busy || !task.confirmHash || !pixel} title={task.confirmWhy ?? undefined} onClick={() => void confirm()}>픽셀 손질 확정</button>
         <button type="button" className="btn" disabled={busy || !!task.lockedWhy || !pixel} title={task.lockedWhy ?? (pixel ? undefined : '바꿀 만한 칸을 찾은 뒤에 열 수 있습니다.')}
           onClick={() => void edit()}>직접 칠하기 · 편집기 열기</button>
-        {waitingRun && p.onClassic ? <button type="button" className="btn" onClick={() => p.onClassic?.(waitingRun.target.stageId)}>결과 보기 · 단계 화면</button> : null}
+        {seeResult}
       </>
     ))
-  const text = upstream ? pick.text : make ? `디자인 고르기에서 확정한 ${fromDesign}판을 게임 크기로 바꿔 픽셀 원본을 만듭니다. 만든 뒤 바꿀 만한 칸을 찾습니다.` : clash
+  const text = upstream ? pick.text : fromDesign ? `디자인 고르기에서 확정한 ${fromDesign.version}판을 게임 크기로 바꿔 픽셀 원본을 만듭니다. 만든 뒤 바꿀 만한 칸을 찾습니다.` : clash
     ? '밑바탕으로 받기: 결과를 받고, 내가 칠한 칸은 그 위에 남깁니다. 받아들이기: 겹친 칸도 받은 그림으로 바꿉니다. 버리기: 결과를 지우고 내 작업본 그대로 둡니다. 정하기 전에는 확정이 꺼져 있습니다.'
     : pixel ? '후보는 처음에 모두 「그대로 둠」입니다. 묶음을 펼쳐 고칠 후보만 고르고, 최종 작업본을 확인한 뒤 확정합니다.' : null
   const preparing = prepareKey !== null && prepare?.key === prepareKey && prepare.error === null
@@ -230,7 +249,9 @@ export function PixelTask(p: {
     </section>
   ) : !pixel && !upstream ? (
     <section className="card" aria-label="후보 준비">
-      <p className="hint" role="status">{task.lockedWhy ?? (prepare?.error ? `바꿀 만한 칸을 찾지 못했습니다. ${prepare.error}` : preparing ? '바꿀 만한 칸을 찾는 중입니다…' : '디자인 고르기를 확정하면 게임 크기로 바꾼 그림이 생깁니다.')}</p>
+      <p className="hint" role="status">{fromDesign?.lockedWhy
+        ? `${fromDesign.lockedWhy} 결과를 받으면 그 그림이 픽셀 원본이 되고, 버리면 디자인 ${fromDesign.version}판으로 새로 만들 수 있습니다.`
+        : task.lockedWhy ?? (prepare?.error ? `바꿀 만한 칸을 찾지 못했습니다. ${prepare.error}` : preparing ? '바꿀 만한 칸을 찾는 중입니다…' : '디자인 고르기를 확정하면 게임 크기로 바꾼 그림이 생깁니다.')}</p>
       {prepare?.error && prepareKey ? <button type="button" className="btn" onClick={() => runPrepare(prepareKey)}>다시 찾기</button> : null}
     </section>
   ) : null

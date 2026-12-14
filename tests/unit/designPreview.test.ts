@@ -165,6 +165,25 @@ describe('고른 시안 픽셀 변환', () => {
     expect((await readCharacterTasks(target)).pixel).not.toBeNull()
   }, 30_000)
 
+  // fix5 리뷰 3: 디자인 확정의 인계가 실패해 남은 기록은, 새 단추로 같은 인계를 마치면 지운다.
+  it('새 단추로 인계를 마치면 디자인 확정의 남은 인계 기록을 지운다', async () => {
+    const { target, design, candidate, task } = await fixture()
+    await pickCandidate(design, candidate.id)
+    const { previewKey } = await previewDesign(design, { candidateId: candidate.id }, options)
+    const confirmHash = (await readCharacterTasks(target)).tasks[0].confirmHash!
+    let attempts = 0
+    await expect(confirmDesignTask(task, { previewKey, confirmHash }, options, () => {
+      if (++attempts > 1) throw new Error('기록 중단')
+    })).resolves.toContain('인계')
+    const stopped = await readCharacterTasks(target)
+    expect(stopped.tasks[0].confirmHash).toBe(confirmHash)
+    expect(stopped.tasks[1].fromDesign).toBe(1)
+    await actPixelTask({ ...target, taskId: 'pixel' }, { kind: 'fromDesign' }, options)
+    const made = await readCharacterTasks(target)
+    expect(made.stages[1].draft).not.toBeNull()
+    expect(made.tasks[0].confirmHash).toBeNull()
+  }, 30_000)
+
   it('확정한 디자인 판이 없으면 픽셀 원본을 만들지 않는다', async () => {
     const { target } = await fixture()
     expect((await readCharacterTasks(target)).tasks[1].fromDesign).toBeNull()

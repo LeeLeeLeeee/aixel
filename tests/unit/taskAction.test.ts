@@ -132,6 +132,8 @@ describe('「지금 할 일」 shows one card, in the plan order', () => {
     expect(taskActionKind({ ...waiting, task: { ...waiting.task, fromDesign: null } })).toBe('locked')
     const pixel = { ...PIXEL, lockedWhy: '확정한 디자인 1판으로 픽셀 원본을 만들어 주세요.', fromDesign: 1 }
     expect(taskChip(pixel, [stage('02-pixel')], [])).toEqual({ text: '할 일', tone: 'mine' })
+    // 리뷰 1: a waiting result of the pixel run comes first on the card too.
+    expect(taskChip(pixel, [stage('02-pixel')], [run({ target: { root: '/lib', assetId: 'a1', stageId: '02-pixel' }, state: 'done', decision: 'waiting' })])).toEqual({ text: '확인 필요', tone: 'mine' })
   })
   it('treats the newest version as the draft, not as 옛 판', () => {
     expect(taskActionKind({ ...base, task: { ...base.task, versions: [version(1), version(2)] }, viewing: 2 })).toBe('done')

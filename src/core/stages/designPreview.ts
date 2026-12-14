@@ -186,5 +186,7 @@ export async function pixelFromDesign(target: CharacterTaskTarget, options: Prep
     if (pixel) throw new Error('픽셀 원본이 이미 있습니다.')
     guard()
     await handPixel(ctx, versionRef(ctx.asset, saved), converted, null, guard)
+    // 리뷰 3: a design confirm whose 인계 failed left its record; this made the same 인계, so the design task stops asking.
+    if (handoff?.request.candidateId === confirmed.candidateId) await rm(handoffPath(ctx.asset.dir), { force: true })
   })
 }
