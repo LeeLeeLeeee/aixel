@@ -618,15 +618,16 @@ function ModelMotion({ models, motions, onAddModel, onAddBody, onCreate }: { mod
 }
 
 /** The model's newer 판 (「앞이 바뀜」) and, when hand-placed cuts change, the person's choice per cut. */
-function ModelUpdate({ target, view, disabled, showConflicts, onTake, reload }: {
+function ModelUpdate({ target, view, disabled, showConflicts, onTake }: {
   target: StageTarget; view: MotionView; disabled: boolean; showConflicts: boolean
-  onTake: (choices: { cutId: string; keep: boolean }[]) => Promise<ModelMotionConflict[]>; reload: () => void
+  onTake: (choices: { cutId: string; keep: boolean }[]) => Promise<ModelMotionConflict[]>
 }) {
   const { root, assetId, stageId } = target
   const version = view.model?.version
   const latest = view.model?.latest
   const latestVersion = latest?.version
   const [removed, setRemoved] = useState<number | 'error' | null>(null)
+  const [readAttempt, setReadAttempt] = useState(0)
   const warningId = useId()
   useEffect(() => {
     if (version === undefined || latestVersion === undefined) return
@@ -634,7 +635,7 @@ function ModelUpdate({ target, view, disabled, showConflicts, onTake, reload }: 
     void window.aixelMotions.removedModelCuts({ root, assetId, stageId }, version, latestVersion)
       .then((count) => { if (active) setRemoved(count) }, () => { if (active) setRemoved('error') })
     return () => { active = false }
-  }, [root, assetId, stageId, version, latestVersion])
+  }, [root, assetId, stageId, version, latestVersion, readAttempt])
   const [conflicts, setConflicts] = useState<ModelMotionConflict[] | null>(null)
   const choices = conflicts ?? (showConflicts ? view.model?.conflicts ?? [] : [])
   const [keep, setKeep] = useState<Record<string, boolean>>({})
@@ -653,7 +654,10 @@ function ModelUpdate({ target, view, disabled, showConflicts, onTake, reload }: 
       </span> : null}
       {removed === 'error' ? <div className="motion-actions">
         <span className="hint hint-warn">새 판에서 빠지는 컷을 읽지 못했습니다</span>
-        <button type="button" className="btn" onClick={reload}>다시 읽기</button>
+        <button type="button" className="btn" onClick={() => {
+          setRemoved(null)
+          setReadAttempt((attempt) => attempt + 1)
+        }}>다시 읽기</button>
       </div> : null}
       {choices.length ? (
         <fieldset className="motion-choices" disabled={disabled}>
@@ -1081,7 +1085,7 @@ function MotionDetail({
           onSummaryChange()
         })} />
       ) : null}
-      <ModelUpdate key={`${target.assetId}/${target.stageId}/${view.model?.version}:${view.model?.latest?.version}`} target={target} view={view} reload={reload} showConflicts={todoFocus?.kind === 'conflict'} disabled={!canRun} onTake={async (choices) => {
+      <ModelUpdate key={`${target.assetId}/${target.stageId}/${view.model?.version}:${view.model?.latest?.version}`} target={target} view={view} showConflicts={todoFocus?.kind === 'conflict'} disabled={!canRun} onTake={async (choices) => {
         let left: ModelMotionConflict[] = []
         await act(async () => {
           const answer = await window.aixelMotions.takeModel(target, choices, skipCutCleanup)
@@ -1233,7 +1237,7 @@ function MotionDetail({
                 {view.model ? <ModelPlanTable plan={currentPlan} notes={view.model.cutNotes} /> : <PlanTable plan={currentPlan} reference={view.planReference} onChange={setPlan} />}
                 {!view.model && currentPlan.kind === 'rig' && currentPlan.rig ? <>
                     <RigPlanEditor key={`${target.assetId}/${target.stageId}/${view.selectedSourceVersion}`}
-                      target={target} sourceVersion={view.selectedSourceVersion} rig={currentPlan.rig} onChange={editRig} reload={reload} />
+                      target={target} sourceVersion={view.selectedSourceVersion} rig={currentPlan.rig} onChange={editRig} />
                     <details><summary>고급 · 자세 JSON</summary>
                       <label>자세 JSON<textarea className="input" rows={8} spellCheck={false} value={rigText ?? JSON.stringify(currentPlan.rig, null, 2)} onChange={(e) => setRigText(e.target.value)} /></label>
                       <details><summary>형식 예시</summary><p className="hint">{RIG_POSE_HINT}</p></details>
@@ -1458,26 +1462,31 @@ function RigNumber({ label, value, disabled, onChange }: { label: string; value:
     }} onBlur={() => { if (!text.trim() || !Number.isFinite(Number(text))) setText(String(value)) }} />
 }
 
-function RigPlanEditor({ target, sourceVersion, rig, onChange, reload }: {
+function RigPlanEditor({ target, sourceVersion, rig, onChange }: {
   target: StageTarget; sourceVersion: number; rig: RigMotionPlan
-  onChange: (edit: (rig: RigMotionPlan) => RigMotionPlan) => void; reload: () => void
+  onChange: (edit: (rig: RigMotionPlan) => RigMotionPlan) => void
 }) {
   const { root: libraryRoot, assetId, stageId } = target
   const [bones, setBones] = useState<RigPlanBone[] | 'error' | null>(null)
+  const [readAttempt, setReadAttempt] = useState(0)
   const [selected, setSelected] = useState<Record<number, string>>({})
   useEffect(() => {
     let active = true
     void window.aixelMotions.rigPlanBones({ root: libraryRoot, assetId, stageId }, sourceVersion)
       .then((rows) => { if (active) setBones(rows) }, () => { if (active) setBones('error') })
     return () => { active = false }
-  }, [libraryRoot, assetId, stageId, sourceVersion])
+  }, [libraryRoot, assetId, stageId, sourceVersion, readAttempt])
   if (bones === null) return <p className="hint" role="status">뼈와 부위 읽는 중</p>
   if (bones === 'error') return <div className="motion-actions">
     <p className="hint hint-warn">뼈와 부위를 읽지 못했습니다</p>
-    <button type="button" className="btn" onClick={reload}>다시 읽기</button>
+    <button type="button" className="btn" onClick={() => {
+      setBones(null)
+      setReadAttempt((attempt) => attempt + 1)
+    }}>다시 읽기</button>
   </div>
   const root = bones.find((bone) => bone.parent === null)
   if (!root) return <p className="hint hint-warn">기준 부위의 뼈대 없음</p>
+  const partIds = new Set(bones.flatMap(({ part }) => part ? [part.id] : []))
   const updatePose = (index: number, edit: (pose: RigPose) => RigPose): void => onChange((plan) => ({
     ...plan, poses: plan.poses.map((pose, i) => i === index ? edit(pose) : pose)
   }))
@@ -1489,7 +1498,10 @@ function RigPlanEditor({ target, sourceVersion, rig, onChange, reload }: {
       const { id: bone, part } = bones.find(({ id }) => id === selected[i])
         ?? changed[0] ?? bones.find((item) => item.id !== root.id) ?? root
       const move = pose.move[bone] ?? { x: 0, y: 0 }
-      const attachment = part ? pose.attach[part.id] : undefined
+      // Older plans stored attachments by bone ID. A part ID takes precedence over those keys.
+      const legacyKeys = part ? bones.filter((item) => item.part?.id === part.id && !partIds.has(item.id)).map(({ id }) => id) : []
+      const attachmentKey = part ? [part.id, ...legacyKeys].find((id) => Object.hasOwn(pose.attach, id)) : undefined
+      const attachment = attachmentKey === undefined ? undefined : pose.attach[attachmentKey]
       return <div className="motion-rig-cut" key={i}>
         <strong>컷 {i + 1}</strong>
         <p className="hint" style={{ minBlockSize: '1lh' }}>{changed.map(({ id, label }) => `${label} ${angleOf(id)}°`).join(' · ')}</p>
@@ -1514,6 +1526,7 @@ function RigPlanEditor({ target, sourceVersion, rig, onChange, reload }: {
             const choice = event.target.value
             updatePose(i, (item) => {
               const attach = { ...item.attach }
+              for (const key of legacyKeys) delete attach[key]
               if (choice === 'default') delete attach[part.id]
               else attach[part.id] = choice === 'hide' ? null : choice.slice('shape-'.length)
               return { ...item, attach }
