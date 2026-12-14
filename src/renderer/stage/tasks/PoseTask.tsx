@@ -185,10 +185,17 @@ export function poseCompareLine(mode: ReturnType<typeof useTaskCompare>['mode'],
  * cancel; `conflict` — some edits could not be moved, so the previous parts and the new cut are compared.
  */
 export function recutWords(ask: PoseRecutAsk): { title: string; text: string; buttons: { kind: PoseRecutKind; label: string }[] } {
+  if (ask.kind === 'choice' && ask.hidden === null) {
+    return {
+      title: '새로 자르면 손수정을 잃을 수 있습니다',
+      text: '처음 자른 부위를 찾지 못해 고친 부위 경계, 붙는 점과 도는 점, 가려진 칸에 칠한 색을 옮기지 못할 수 있습니다.',
+      buttons: [{ kind: 'cancel', label: '취소' }, { kind: 'fresh', label: '새로 자르기' }]
+    }
+  }
   if (ask.kind === 'choice') {
     return {
-      title: ask.hidden === null ? '칠해 둔 가려진 칸을 견주지 못했습니다' : `칠해 둔 가려진 칸 ${ask.hidden}칸이 걸립니다`,
-      text: `${ask.hidden === null ? '처음 자른 부위를 찾지 못해 어느 칸을 칠했는지 모릅니다. ' : ''}유지: 같은 부위의 같은 칸이 계속 가려져 있으면 칠한 색을 옮깁니다. 옮기지 못한 칸이 있으면 멈추고 두 그림을 견주게 합니다. 새로 자르기: 칠한 칸을 버리고 새로 자릅니다. 취소: 자르지 않고 지금 부위를 그대로 둡니다.`,
+      title: `칠해 둔 가려진 칸 ${ask.hidden}칸이 걸립니다`,
+      text: '유지: 같은 부위의 같은 칸이 계속 가려져 있으면 칠한 색을 옮깁니다. 옮기지 못한 칸이 있으면 멈추고 두 그림을 견주게 합니다. 새로 자르기: 칠한 칸을 버리고 새로 자릅니다. 취소: 자르지 않고 지금 부위를 그대로 둡니다.',
       buttons: [{ kind: 'keep', label: '유지하며 자르기' }, { kind: 'fresh', label: '새로 자르기' }, { kind: 'cancel', label: '취소' }]
     }
   }
