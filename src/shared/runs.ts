@@ -236,17 +236,32 @@ export interface RunCell {
   base: string | null
   /** Colour in the AI draft. */
   ai: string | null
+  /**
+   * W74 fix11: the colour the place shows once this cell is in (every layer, in the stage draft's order), when the
+   * person changed cells meanwhile. The preview paints it on the draft picture.
+   */
+  shown?: string | null
 }
 
-/** A cell both the AI and the person changed since the copy, to different colours (겹친 칸). */
+/** One layer of a 겹친 칸 whose cell differs between the two sides. */
+export interface OverlapLayer {
+  layerId: string
+  base: string | null
+  ai: string | null
+  mine: string | null
+}
+
+/**
+ * A place both the AI and the person changed since the copy, to different results (겹친 칸).
+ * W74 fix11: a run's 겹친 칸 is the whole place (frame, x, y): `layers` lists every layer that differs, and a pick
+ * puts all of them on the picked side. `layerId` is the uppermost of them; `base`, `ai` and `mine` are the colours
+ * the place shows on each side.
+ */
 export interface OverlapCell extends RunCell {
   /** Colour the person put in the stage draft meanwhile. */
   mine: string | null
-  /**
-   * W74 fix9 리뷰 1: the person painted this place on another layer (this id), so the AI's layer still holds `base`
-   * here and one of the two would hide the other.
-   */
-  mineLayerId?: string
+  /** W74 fix11: every layer at the place that differs between the sides. Absent: `layerId` alone. */
+  layers?: OverlapLayer[]
 }
 
 export interface RunRigSnapshot {

@@ -670,7 +670,8 @@ export function StageBody(p: BodyProps): React.JSX.Element {
   // On an effect's sheet of cuts (흠 12) each cell goes to its cut's place on the draft's sheet.
   const onDraft = (c: RunCell): PaintCell[] => {
     const at = sheetCell(stage.frameSheet, c.frameId, c)
-    return at ? [{ x: at.x, y: at.y, color: c.ai }] : []
+    // W74 fix11: what the place shows once taken (every layer); an overlap's `ai` is that already.
+    return at ? [{ x: at.x, y: at.y, color: c.shown !== undefined ? c.shown : c.ai }] : []
   }
   const mergePaints: PaintCell[] = mergedOnDraft && result
     ? [...result.aiCells.flatMap(onDraft), ...result.overlaps.filter((c) => keep.get(cellKey(c)) === 'ai').flatMap(onDraft)]

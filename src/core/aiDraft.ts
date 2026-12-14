@@ -14,7 +14,7 @@ import { parsePixelDocument, type Cel, type FxLayer, type PixelDocument, type Pi
 import { layerGrid } from './methods/pixel/grid'
 import { cutNumbers } from './methods/pixel/rigChanges'
 import { rigScope } from './methods/pixel/rigScope'
-import { PREVIEW_KINDS, renderFrame } from './methods/pixel/render'
+import { celDrawOrder, compareDrawOrder, PREVIEW_KINDS, renderFrame } from './methods/pixel/render'
 import { modelPreview } from './methods/pixel/mannequin'
 import { wordJosa } from '../shared/korean'
 import { compareFinish, finishTake, readFinish } from './kinds/finishChanges'
@@ -69,7 +69,7 @@ export interface RunComparison {
   aiCells: RunCell[]
   /** Cells only the person changed meanwhile. */
   mineCount: number
-  /** Cells both changed to different colours. */
+  /** Places (frame, x, y) both changed, on any layers, to different results: one 겹친 칸 each (W74 fix11). */
   overlaps: OverlapCell[]
   /** Why the AI draft cannot be taken into the stage draft as cells (a layer the person removed, a resized canvas). */
   problems: string[]
@@ -121,8 +121,60 @@ function sameCel(a: Cel | undefined, b: Cel | undefined): boolean {
   return a.image.hash === b.image.hash && a.x === b.x && a.y === b.y && a.z === b.z
 }
 
+/** One cel layer in one frame, changed on either side: its cells at the start, on the AI side and the person's. */
+interface LayerCells {
+  layerId: string
+  base: readonly (string | null)[]
+  ai: readonly (string | null)[]
+  mine: readonly (string | null)[]
+}
+
+type Side = 'base' | 'ai' | 'mine'
+
+interface PlaceColours {
+  /** The colour the place shows with every changed layer on one side, the rest as the draft has them. */
+  (frameId: string, index: number, side: Side): string | null
+  /** The uppermost shown layer among these, or null when none is shown. */
+  topLayer(frameId: string, layerIds: string[]): string | null
+}
+
 /**
- * Splits what changed since the copy, cell by cell, per layer and frame (only pixel and fx layers hold cells).
+ * W74 fix11: what a place shows, drawn in the person's draft's layer order and visibility (as the stage draft is
+ * saved and drawn): the uppermost shown layer with a cell there. Layers no side changed keep the draft's cells.
+ */
+async function placeColours(mine: PixelDocument, ctx: MethodContext, changed: Map<string, LayerCells[]>): Promise<PlaceColours> {
+  const stacks = new Map<string, { layerId: string; cells: readonly (string | null)[] | null }[]>()
+  for (const [frameId, layers] of changed) {
+    if (layers.length === 0) continue
+    const shown = mine.layers
+      .map((layer, index) => {
+        const cel = layer.kind === 'pixel' || layer.kind === 'fx' ? layer.cels[frameId] : undefined
+        return { layer, order: celDrawOrder(index + (layer.orderOffset ?? 0), cel?.z ?? 0) }
+      })
+      .filter(({ layer }) => layer.visible && PREVIEW_KINDS.includes(layer.kind))
+      .sort((a, b) => compareDrawOrder(a.order, b.order))
+      .reverse()
+    stacks.set(frameId, await Promise.all(shown.map(async ({ layer }) => ({
+      layerId: layer.id,
+      cells: layers.some(({ layerId }) => layerId === layer.id) ? null : (await layerGrid(mine, ctx, layer, frameId)).cells
+    }))))
+  }
+  const colour = (frameId: string, index: number, side: Side): string | null => {
+    const layers = changed.get(frameId) ?? []
+    for (const { layerId, cells } of stacks.get(frameId) ?? []) {
+      const c = cells ? cells[index] : layers.find((layer) => layer.layerId === layerId)?.[side][index] ?? null
+      if (c !== null) return c
+    }
+    return null
+  }
+  return Object.assign(colour, {
+    topLayer: (frameId: string, layerIds: string[]) => stacks.get(frameId)?.find(({ layerId }) => layerIds.includes(layerId))?.layerId ?? null
+  })
+}
+
+/**
+ * Splits what changed since the copy, cell by cell, per layer and frame (only pixel and fx layers hold cells). A place
+ * changed on both sides is one 겹친 칸 whatever the layers (W74 fix11), so a pick never mixes the two sides there.
  * `base` is the copy's start, `ai` the AI draft now, `mine` the stage draft now.
  */
 export async function compareRun(base: PixelDocument, ai: PixelDocument, mine: PixelDocument, ctx: MethodContext): Promise<RunComparison> {
@@ -137,12 +189,8 @@ export async function compareRun(base: PixelDocument, ai: PixelDocument, mine: P
   const baseLayers = new Map(celLayers(base).map((l) => [l.id, l]))
   const mineLayers = new Map(celLayers(mine).map((l) => [l.id, l]))
   const frames = base.frames.map((f) => f.id)
-  // Where the person painted on their own (frame, place → layer and colour), to find the AI on another layer there.
-  const painted = new Map<string, { layerId: string; colour: string | null }[]>()
-  const paint = (layerId: string, frameId: string, x: number, y: number, colour: string | null): void => {
-    const key = `${frameId}|${x}|${y}`
-    painted.set(key, [...painted.get(key) ?? [], { layerId, colour }])
-  }
+  // Every cel layer changed on either side, by frame, with its cells at the start, on the AI side and the person's.
+  const changed = new Map<string, LayerCells[]>(frames.map((id) => [id, []]))
   for (const aiLayer of celLayers(ai)) {
     const baseLayer = baseLayers.get(aiLayer.id)
     if (!baseLayer) {
@@ -159,24 +207,10 @@ export async function compareRun(base: PixelDocument, ai: PixelDocument, mine: P
         continue
       }
       const [b, a, m] = await Promise.all([layerGrid(base, ctx, baseLayer, frameId), layerGrid(ai, ctx, aiLayer, frameId), layerGrid(mine, ctx, mineLayer, frameId)])
-      for (let i = 0; i < b.cells.length; i++) {
-        const was = b.cells[i]
-        const aiNow = a.cells[i]
-        const mineNow = m.cells[i]
-        const aiChanged = aiNow !== was
-        const mineChanged = mineNow !== was
-        if (!aiChanged && !mineChanged) continue
-        const cell = { layerId: aiLayer.id, frameId, x: i % b.width, y: Math.floor(i / b.width), base: was, ai: aiNow }
-        if (aiChanged && !mineChanged) out.aiCells.push(cell)
-        else if (mineChanged && !aiChanged) {
-          out.mineCount++
-          paint(aiLayer.id, frameId, cell.x, cell.y, mineNow)
-        }
-        else if (aiNow !== mineNow) out.overlaps.push({ ...cell, mine: mineNow })
-      }
+      changed.get(frameId)?.push({ layerId: aiLayer.id, base: b.cells, ai: a.cells, mine: m.cells })
     }
   }
-  // Layers the person changed that the AI draft does not have count as the person's cells too.
+  // Layers the person changed that the AI draft does not have: the AI side is the start there.
   const aiIds = new Set(celLayers(ai).map((l) => l.id))
   for (const mineLayer of mineLayers.values()) {
     const baseLayer = baseLayers.get(mineLayer.id)
@@ -184,22 +218,46 @@ export async function compareRun(base: PixelDocument, ai: PixelDocument, mine: P
     for (const frameId of frames) {
       if (baseLayer && sameCel(mineLayer.cels[frameId], baseLayer.cels[frameId])) continue
       const m = await layerGrid(mine, ctx, mineLayer, frameId)
-      const b = baseLayer ? await layerGrid(base, ctx, baseLayer, frameId) : null
-      m.cells.forEach((c, i) => {
-        if (c === (b ? b.cells[i] : null)) return
-        out.mineCount++
-        paint(mineLayer.id, frameId, i % m.width, Math.floor(i / m.width), c)
+      const start = baseLayer ? (await layerGrid(base, ctx, baseLayer, frameId)).cells : m.cells.map(() => null)
+      changed.get(frameId)?.push({ layerId: mineLayer.id, base: start, ai: start, mine: m.cells })
+    }
+  }
+  // W74 fix11: a place (frame, x, y) where both sides changed any layer is one 겹친 칸, picked as a whole.
+  const places = new Map([...changed].map(([frameId, layers]) => [frameId, {
+    ai: new Set(layers.flatMap(({ base: b, ai: a }) => a.flatMap((c, i) => (c === b[i] ? [] : [i])))),
+    mine: new Set(layers.flatMap(({ base: b, mine: m }) => m.flatMap((c, i) => (c === b[i] ? [] : [i]))))
+  }]))
+  const mineAny = [...places.values()].some(({ mine: m }) => m.size > 0)
+  // What places show is needed only when the person changed something (a 겹친 칸, or AI cells painted on the draft).
+  const shownAt = await placeColours(mine, ctx, mineAny ? changed : new Map())
+  for (const aiLayer of celLayers(ai)) {
+    for (const frameId of frames) {
+      const layer = changed.get(frameId)?.find(({ layerId }) => layerId === aiLayer.id)
+      const at = places.get(frameId)
+      if (!layer || !at) continue
+      layer.ai.forEach((c, i) => {
+        if (c === layer.base[i] || at.mine.has(i)) return
+        const cell: RunCell = { layerId: layer.layerId, frameId, x: i % base.width, y: Math.floor(i / base.width), base: layer.base[i], ai: c }
+        // The preview paints these on the draft picture then, so it needs what the place shows, not this layer's colour.
+        out.aiCells.push(mineAny ? { ...cell, shown: shownAt(frameId, i, 'ai') } : cell)
       })
     }
   }
-  // W74 fix9 리뷰 1: the AI on one layer and the person on another at one place, in different colours: one hides the
-  // other once both are in, so the place is a 겹친 칸 to pick (내 것: the AI cell is left out).
-  out.aiCells = out.aiCells.filter((cell) => {
-    const other = painted.get(`${cell.frameId}|${cell.x}|${cell.y}`)?.find(({ layerId, colour }) => layerId !== cell.layerId && colour !== cell.ai)
-    if (!other) return true
-    out.overlaps.push({ ...cell, mine: other.colour, mineLayerId: other.layerId })
-    return false
-  })
+  for (const [frameId, layers] of changed) {
+    const at = places.get(frameId)
+    if (!at) continue
+    for (const layer of layers) out.mineCount += layer.mine.filter((c, i) => c !== layer.base[i] && !at.ai.has(i)).length
+    for (const i of [...at.mine].filter((place) => at.ai.has(place)).sort((p, q) => p - q)) {
+      const differ = layers.filter((layer) => layer.ai[i] !== layer.mine[i])
+        .map(({ layerId, base: b, ai: a, mine: m }) => ({ layerId, base: b[i], ai: a[i], mine: m[i] }))
+      if (differ.length === 0) continue
+      const top = shownAt.topLayer(frameId, differ.map(({ layerId }) => layerId)) ?? differ[0].layerId
+      out.overlaps.push({
+        layerId: top, frameId, x: i % base.width, y: Math.floor(i / base.width),
+        base: shownAt(frameId, i, 'base'), ai: shownAt(frameId, i, 'ai'), mine: shownAt(frameId, i, 'mine'), layers: differ
+      })
+    }
+  }
   return out
 }
 
@@ -255,16 +313,19 @@ export async function takeRun(input: TakeRunInput): Promise<{ bundle: EditBundle
     const shown = missing.slice(0, 5).map((o) => `(${o.x},${o.y})`).join(', ')
     throw new Error(`겹친 칸 ${missing.length}개를 아직 고르지 않았습니다: ${shown}${missing.length > 5 ? ' …' : ''}. 칸마다 내 것이나 AI 것을 골라 주세요`)
   }
-  // `before` is the stage draft's colour now: the base colour where the person did not touch the cell.
+  // `before` is the stage draft's colour now: the base colour where the person did not touch the cell. A picked 겹친 칸
+  // goes in whole (every layer that differs) or not at all (fix11: the two sides are never mixed in one place).
   const wanted = [
-    ...cmp.aiCells.map((c) => ({ ...c, before: c.base })),
-    ...cmp.overlaps.filter((o) => picks.get(cellKey(o)) === 'ai').map((o) => ({ ...o, before: o.mineLayerId ? o.base : o.mine }))
+    ...cmp.aiCells.map((c) => [{ layerId: c.layerId, frameId: c.frameId, x: c.x, y: c.y, before: c.base, after: c.ai }]),
+    ...cmp.overlaps.filter((o) => picks.get(cellKey(o)) === 'ai')
+      .map((o) => (o.layers ?? [o]).map((l) => ({ layerId: l.layerId, frameId: o.frameId, x: o.x, y: o.y, before: l.mine, after: l.ai })))
   ]
   const withRig = cmp.rig.changed && !input.cellsOnly
   if (withRig && cmp.rig.blocked) throw new Error(cmp.rig.blocked)
   // Without the AI's palette edit, a cell in a colour only that edit added cannot go in.
-  const take = withRig ? wanted : wanted.filter((c) => c.ai === null || mine.palette.includes(c.ai))
-  const skipped = wanted.length - take.length
+  const fits = (cells: { after: string | null }[]) => withRig || cells.every((c) => c.after === null || mine.palette.includes(c.after))
+  const take = wanted.filter(fits).flat()
+  const skipped = wanted.filter((cells) => !fits(cells)).flat().length
   const rigChanges = withRig ? rigTakeChanges(mine, input.ai) : []
   if (cmp.finish && !cmp.finish.takeable && !input.cellsOnly) throw new Error(cmp.finish.why ?? 'AI가 정한 마무리 값을 넣을 수 없습니다')
   const finishChange = input.cellsOnly ? null : finishTake(readFinish(input.base), readFinish(input.ai), mine)
@@ -274,7 +335,7 @@ export async function takeRun(input: TakeRunInput): Promise<{ bundle: EditBundle
   for (const c of take) {
     const key = `${c.layerId}|${c.frameId}`
     const change = groups.get(key) ?? { type: 'cells', layerId: c.layerId, frameId: c.frameId, cells: [] as CellEdit[] }
-    change.cells.push({ x: c.x, y: c.y, before: c.before, after: c.ai })
+    change.cells.push({ x: c.x, y: c.y, before: c.before, after: c.after })
     groups.set(key, change)
   }
   const saved = await input.stage.saveEdit({
