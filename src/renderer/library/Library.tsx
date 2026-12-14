@@ -263,9 +263,10 @@ export function Library({ result, onResult, onOpen, onOpenDoc, bodies, onOpenBod
         <NewAssetScreen key={library.root} hidden={!making} libraryName={library.name} onCancel={() => dispatch({ type: 'cancel' })} onBusy={setScreenBusy}
           root={library.root} bodies={bodies} initialDesign={initialDesign} initialBody={initialBody} characters={library.assets.filter((a) => a.kind === 'character' && !a.problem)}
           names={library.assets.filter((a) => !a.problem).map((a) => a.name)} ask={ask} paletteRev={paletteRev} onMade={(t) => {
+            onBodiesChanged()
             onOpen(t)
             void window.aixel.currentLibrary().then(onResult)
-          }} onMadeMany={madeMany} onBodiesTab={() => { setTab('bodies'); dispatch({ type: 'cancel' }) }} />
+          }} onMadeMany={(notice, again) => { onBodiesChanged(); madeMany(notice, again) }} onBodiesTab={() => { setTab('bodies'); dispatch({ type: 'cancel' }) }} />
       ) : null}
     </div>
   )

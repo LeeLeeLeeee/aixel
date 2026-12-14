@@ -302,7 +302,7 @@ export const UNMAPPED_BONES_GUIDE = '이 알림은 짓기를 막지 않습니다
  * The rig plan of `motion` on this character: one pose per cut (rot, root move, part moves, IK for planted feet and
  * the hit, depth order, turn), the motion's air, loop, travel and hit. `ground` is not fitted here (see the stage).
  */
-export function modelPlan(fit: MannequinFit, source: MotionDoc, rig: ModelRig): ModelPlan {
+export function modelPlan(fit: MannequinFit, source: MotionDoc, rig: ModelRig, cutOffset = 0): ModelPlan {
   const match = motionMatch(source, fit)
   const motion = motionForBody(source, fit, match)
   const ground = motionGround(source)
@@ -442,7 +442,7 @@ export function modelPlan(fit: MannequinFit, source: MotionDoc, rig: ModelRig): 
       const ratio = flat ? Math.abs(flat.now) : b.ratio
       const restRatio = flat ? Math.abs(flat.rest) : a.ratio
       const increment = wheel?.phases ? 360 / wheel.spokes / wheel.phases : 0
-      const spin = wheel && increment && sideView && !shortened ? wheelSpin(wheel, radii, motion.travel * index) : 0
+      const spin = wheel && increment && sideView && !shortened ? wheelSpin(wheel, radii, motion.travel * (index + cutOffset)) : 0
       const phase = wheel?.phases && increment ? ((Math.round(spin / increment) % wheel.phases) + wheel.phases) % wheel.phases : 0
       if (!shortened && !phase) continue
       if (phase) wheelPatterns[drawn] = phase

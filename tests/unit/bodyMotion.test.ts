@@ -27,9 +27,9 @@ function modelFit(template: string, azimuth: number) {
     ground: { x: 48, y: 72 }, scale: 42 }
 }
 
-function project(fit: ReturnType<typeof modelFit>, motion: MotionDoc) {
+function project(fit: ReturnType<typeof modelFit>, motion: MotionDoc, cutOffset?: number) {
   const skeleton = skeletonFromModel(fit, 'custom', guideImage(fit, fit.rest, 96, 96, { joints: false }))
-  return modelPlan(fit, motion, { skeleton, parts: skeleton.bones.map(({ id, parent }) => ({ id, parent })) })
+  return modelPlan(fit, motion, { skeleton, parts: skeleton.bones.map(({ id, parent }) => ({ id, parent })) }, cutOffset)
 }
 
 describe('M50 기본 동작이 모형 자세를 지킵니다', () => {
@@ -187,6 +187,10 @@ describe('몸에 맞는 기본 동작', () => {
     expect(project(bigger, roll).cuts.at(-1)?.pose.move.chassis?.y).toBe(-1)
     expect(motionPose(fit, roll, 1)[`${wheel}.spin`]).toBeGreaterThan(0)
     expect(motionPose(fit, roll, 1, undefined, false)[`${wheel}.spin`]).toBe(0)
+    const selected = roll.cuts[1]
+    const one: MotionDoc = { ...roll, cuts: [selected], loop: false, rootYCells: undefined,
+      keys: { [selected.id]: { pose: motionPose(fit, roll, 1, undefined, false), ease: 'step' } } }
+    expect(project(fit, one, 1).cuts[0].cut.wheelPatterns).toEqual(plan.cuts[1].cut.wheelPatterns)
     if (phases) {
       roll.keys.c2 = { ease: 'step', pose: { [`${wheel}.steer`]: 45 } }
       const shapes = project(fit, roll).shapes.filter((group) => group.bone === wheel && group.cutIds.includes('c2'))

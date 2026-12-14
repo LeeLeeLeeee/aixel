@@ -39,7 +39,7 @@ export function registerMotionsIpc(): void {
     stopPickMotion(target, name))
   ipcMain.handle(MOTIONS_IPC.tryCut, async (_event, target: Omit<StageTarget, 'stageId'>, doc: MotionDoc, cut: number, dir: Direction | null, skipCutCleanup?: boolean) =>
     tryCut(target, { doc, cut, dir, skipCutCleanup }, await python()))
-  ipcMain.handle(MOTIONS_IPC.keyEdit, (_event, target: Omit<StageTarget, 'stageId'>, doc: MotionDoc) => keyEditDraft(target, doc))
+  ipcMain.handle(MOTIONS_IPC.keyEdit, (_event, target: Omit<StageTarget, 'stageId'>, doc: MotionDoc, defaultId?: string) => keyEditDraft(target, doc, defaultId))
   ipcMain.handle(MOTIONS_IPC.heldArm, (_event, target: Omit<StageTarget, 'stageId'>, arm: HeldArm) => setHeldArm(target, arm))
   ipcMain.handle(MOTIONS_IPC.open, (_event, target: StageTarget) => openMotion(target))
   ipcMain.handle(MOTIONS_IPC.create, (_event, target: Omit<StageTarget, 'stageId'>, request: MotionRequest) => createMotion(target, request))

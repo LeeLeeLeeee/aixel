@@ -37,7 +37,7 @@ export interface PickGroups<T> {
   otherCount: number
 }
 
-export function pickGroups<T extends { choice: { kind: 'template' | 'library' }; otherBody: boolean; problem?: string }>(cards: readonly T[]): PickGroups<T> {
+export function pickGroups<T extends { choice: { kind: 'template' | 'default' | 'library' }; otherBody: boolean; problem?: string }>(cards: readonly T[]): PickGroups<T> {
   const templates: T[] = []
   const fits: T[] = []
   const others = new Map<string | null, T[]>()
@@ -48,7 +48,7 @@ export function pickGroups<T extends { choice: { kind: 'template' | 'library' };
       others.set(reason, [...others.get(reason) ?? [], card])
       otherCount++
     } else {
-      (card.choice.kind === 'template' ? templates : fits).push(card)
+      (card.choice.kind === 'library' ? fits : templates).push(card)
     }
   }
   return { templates, fits, others: [...others].map(([reason, list]) => ({ reason, cards: list })), otherCount }

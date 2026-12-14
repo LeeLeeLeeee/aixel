@@ -10,7 +10,7 @@
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import {
-  BODY_EXAMPLES, SIZE_RANGE, bodyPlan, bodyPlanIds, builtInBodyPlanSource, isBuiltInBodyPlan, latestBodyPlan, readBodyPlan
+  ASSET_BODY_EXAMPLES, BODY_EXAMPLES, SIZE_RANGE, bodyPlan, bodyPlanIds, builtInBodyPlanSource, isBuiltInBodyPlan, latestBodyPlan, readBodyPlan
 } from '../shared/bodyPlan'
 import { bodiesDir, draftPath, isPlanId, loadLibraryBodyPlans, PLAN_ID_MAX, planDir, planIds, readVersion, versionPath, versions } from './bodyPlanStore'
 import type { BodyPlanAction, BodyPlanDraft, BodyPlanEdit, BodyPlanItem, BodyPlanList, BodyPlanSketchSource, BodyPlanSource, BodyPlanView } from '../shared/mannequinLibrary'
@@ -201,7 +201,7 @@ export async function startBodyPlan(lib: Library, source: BodyPlanSource, label:
     const example = BODY_EXAMPLES.find((e) => e.id === source.example)
     if (!example) throw new Error(`예시 몸이 없습니다: ${source.example}`)
     raw = example.plan
-    from = (example.plan.from as { id: string; version: number } | null | undefined) ?? { id: String(example.plan.id), version: Number(example.plan.version) }
+    from = exampleOrigin(raw)
     base = example.id
   } else {
     const { id, version } = source.plan
@@ -210,13 +210,30 @@ export async function startBodyPlan(lib: Library, source: BodyPlanSource, label:
     from = { id, version }
     base = id
   }
-  const id = freeId(base, new Set([...await planIds(lib), ...bodyPlanIds()]))
   const name = label.trim() || String(raw.label)
-  const document: Raw = { ...structuredClone(raw), id, version: 1, label: name, from }
-  readBodyPlan(document, name)
-  await mkdir(join(planDir(lib, id), 'versions'), { recursive: true })
-  await writeJsonAtomic(draftPath(lib, id), { schemaVersion: 1, document } satisfies DraftFile)
-  return id
+  const used = new Set([...await planIds(lib), ...bodyPlanIds()])
+  await mkdir(bodiesDir(lib), { recursive: true })
+  while (true) {
+    const id = freeId(base, used)
+    const dir = planDir(lib, id)
+    const document: Raw = { ...structuredClone(raw), id, version: 1, label: name, from }
+    readBodyPlan(document, name)
+    try {
+      await mkdir(dir)
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
+      used.add(id)
+      continue
+    }
+    try {
+      await mkdir(join(dir, 'versions'))
+      await writeJsonAtomic(draftPath(lib, id), { schemaVersion: 1, document } satisfies DraftFile)
+      return id
+    } catch (error) {
+      await rm(dir, { recursive: true, force: true })
+      throw error
+    }
+  }
 }
 
 /**
@@ -284,6 +301,33 @@ export async function readBodyPlanSketchSource(lib: Library, id: string): Promis
 }
 
 const writing = new Map<string, Promise<unknown>>()
+
+function exampleOrigin(plan: Raw): { id: string; version: number } {
+  return (plan.from as { id: string; version: number } | null | undefined) ?? { id: String(plan.id), version: Number(plan.version) }
+}
+
+/** Use an already confirmed copy of the example, or confirm a fresh copy without touching any existing draft. */
+export async function useBodyExample(lib: Library, id: string): Promise<{ id: string; version: number }> {
+  const example = ASSET_BODY_EXAMPLES.find((entry) => entry.id === id)
+  if (!example) throw new Error('이 예시 몸 틀을 찾을 수 없습니다')
+  const key = bodiesDir(lib)
+  const next = (writing.get(key) ?? Promise.resolve()).catch(() => undefined).then(async () => {
+    const expected = hashJson({ ...example.plan, id, version: 1, from: exampleOrigin(example.plan) })
+    const existing = (await loadLibraryBodyPlans(lib)).find(({ document }) =>
+      document && hashJson({ ...document, id, version: 1 }) === expected)
+    if (existing) return { id: existing.id, version: existing.version }
+    const planId = await startBodyPlan(lib, { example: id }, '')
+    const { hash } = await openBodyPlan(lib, planId)
+    const saved = await actBodyPlan(lib, planId, { type: 'confirm', hash })
+    return { id: planId, version: saved.version! }
+  })
+  writing.set(key, next)
+  try {
+    return await next
+  } finally {
+    if (writing.get(key) === next) writing.delete(key)
+  }
+}
 
 /** One edit or 확정 against the draft the person saw (`hash`), one at a time per plan. */
 export function actBodyPlan(lib: Library, id: string, action: BodyPlanAction): Promise<BodyPlanView> {

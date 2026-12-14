@@ -314,24 +314,31 @@ export async function libraryMotionNames(lib: Library): Promise<Set<string>> {
   return new Set((await Promise.all(all.map((other) => readDraft(lib, 'motion', other).then((d) => d.document.name.toLowerCase(), () => null)))).filter((name): name is string => !!name))
 }
 
-export async function addLibraryMotion(lib: Library, base: string, document: MotionDoc, confirm: boolean, madeFor?: string): Promise<{ id: string; version: number | null }> {
-  if (!/^[a-z0-9-]+$/.test(base)) throw new Error(`동작 id로 쓸 수 없습니다: ${base}`)
-  const all = await ids(lib, 'motion')
-  const used = new Set(all)
-  let n = 1
-  while (used.has(`${base}-${n}`)) n++
-  const id = `${base}-${n}`
-  // 2판 2-6: a confirmed motion gets a name no other library motion has (「걷기」, then 「걷기 2」), so cards differ.
-  const names = confirm ? await libraryMotionNames(lib) : new Set<string>()
-  let name = document.name
-  for (let k = 2; names.has(name.toLowerCase()); k++) name = `${document.name} ${k}`
-  const doc = parseLibraryDoc({ ...document, name }, '새 동작')
-  return locked(lib, 'motion', id, async () => {
-    await newDoc(lib, 'motion', id, doc)
-    if (!confirm) return { id, version: null }
-    await act(lib, 'motion', id, { type: 'confirm', hash: hashJson(doc) }, undefined, undefined, madeFor)
-    return { id, version: 1 }
+export function addLibraryMotion(lib: Library, base: string, document: MotionDoc, confirm: boolean, madeFor?: string): Promise<{ id: string; version: number | null }> {
+  return locked(lib, 'motion', '.new-motion', async () => {
+    if (!/^[a-z0-9-]+$/.test(base)) throw new Error(`동작 id로 쓸 수 없습니다: ${base}`)
+    const used = new Set(await ids(lib, 'motion'))
+    let n = 1
+    while (used.has(`${base}-${n}`)) n++
+    const id = `${base}-${n}`
+    // 2판 2-6: a confirmed motion gets a name no other library motion has (「걷기」, then 「걷기 2」), so cards differ.
+    const names = confirm ? await libraryMotionNames(lib) : new Set<string>()
+    let name = document.name
+    for (let k = 2; names.has(name.toLowerCase()); k++) name = `${document.name} ${k}`
+    const doc = parseLibraryDoc({ ...document, name }, '새 동작')
+    return locked(lib, 'motion', id, async () => {
+      await newDoc(lib, 'motion', id, doc)
+      if (!confirm) return { id, version: null }
+      await act(lib, 'motion', id, { type: 'confirm', hash: hashJson(doc) }, undefined, undefined, madeFor)
+      return { id, version: 1 }
+    })
   })
+}
+
+/** Do not reuse a generated default while the press that created it can still roll it back. */
+export function withDefaultMotionBuild<T>(lib: Library, id: string, work: () => Promise<T>): Promise<T> {
+  if (!/^[a-z0-9-]+$/.test(id)) return Promise.reject(new Error('이 몸에 맞는 기본 동작을 찾을 수 없습니다'))
+  return locked(lib, 'motion', `.build-${id}`, work)
 }
 
 /**

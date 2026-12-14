@@ -122,6 +122,7 @@ export function MotionScreen(props: Props): React.JSX.Element {
   const stillOpen = useStillOpen(`${assetId}/${stageId ?? ''}`)
   const runs = useAssetRuns(root, assetId)
   const [list, setList] = useState<MotionList | null>(null)
+  const designForm = useRef<HTMLDetailsElement>(null)
   const [activeBuildName, setActiveBuildName] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   // The motion list can tell whether a legacy character has tasks before their full view arrives.
@@ -219,13 +220,17 @@ export function MotionScreen(props: Props): React.JSX.Element {
           ) : list ? (
             <section aria-label={PICK_TAB}>
               {list.pick ? <MotionPicker root={root} assetId={assetId} pick={list.pick} motions={list.motions} runs={runs}
-                onStage={onStage} onOpen={onOpen} onOpenDoc={onOpenDoc} onChanged={refresh} onActiveBuild={setActiveBuildName} />
+                onStage={onStage} onOpen={onOpen} onOpenDoc={onOpenDoc} onChanged={refresh} onActiveBuild={setActiveBuildName} onDesign={() => {
+                  if (!designForm.current) return
+                  designForm.current.open = true
+                  designForm.current.querySelector('summary')?.focus()
+                }} />
                 : list.models ? <ModelMotion models={list.models} motions={list.motions} onAddModel={toTouch} onAddBody={() => onStage(RIG_STAGES[1])} onCreate={async (request) => {
                   const here = stillOpen()
                   const created = await window.aixelMotions.fromModel({ root, assetId }, request)
                   if (here()) onOpen(created.stageId)
                 }} /> : list.addRig ? <NoRig addRig={list.addRig} onTouch={toTouch} /> : null}
-              <NewMotion sourceVersion={list.sourceVersion} design={list.designInput} folded={!!list.pick} title={list.addRig && !list.pick ? DESIGN_OR : DESIGN_OWN}
+              <NewMotion detailsRef={designForm} sourceVersion={list.sourceVersion} design={list.designInput} folded={!!list.pick} title={list.addRig && !list.pick ? DESIGN_OR : DESIGN_OWN}
                 ai={list.pick ? { root, assetId, fitReady: !!list.pick.fit, runs, drafts: list.pick.drafts ?? [] } : undefined} onCreate={async (request) => {
                 const here = stillOpen()
                 const created = await window.aixelMotions.create({ root, assetId }, request)
@@ -418,7 +423,7 @@ interface DraftAi {
 const latestDraftRun = (runs: RunView[]): RunView | null =>
   runs.filter((run) => run.task.kind === 'motionDraft').sort((a, b) => b.number - a.number)[0] ?? null
 
-function NewMotion({ sourceVersion, design, folded, title, ai, onCreate }: { sourceVersion: number | null; design?: PictureSetPick; folded: boolean; title: string; ai?: DraftAi; onCreate: (request: MotionRequest) => Promise<void> }) {
+function NewMotion({ detailsRef, sourceVersion, design, folded, title, ai, onCreate }: { detailsRef: React.Ref<HTMLDetailsElement>; sourceVersion: number | null; design?: PictureSetPick; folded: boolean; title: string; ai?: DraftAi; onCreate: (request: MotionRequest) => Promise<void> }) {
   const draftRun = ai ? latestDraftRun(ai.runs) : null
   const asked = draftRun?.task.kind === 'motionDraft' ? draftRun.task : null
   // Back on this tab, the form shows what the last AI 초안 asked.
@@ -526,7 +531,7 @@ function NewMotion({ sourceVersion, design, folded, title, ai, onCreate }: { sou
   if (!folded) return <section className="motion-card motion-request">{form}</section>
   return (
     // A failed draft keeps the form open: its reason and 로그인 안내 are inside.
-    <details className="motion-card motion-request motion-fold" open={going || draftRun?.state === 'failed' || undefined}>
+    <details ref={detailsRef} className="motion-card motion-request motion-fold" open={going || draftRun?.state === 'failed' || undefined}>
       <summary><strong>{DESIGN_OWN}</strong> <span className="hint">{ai ? DESIGN_AI_LINE : DESIGN_OWN_LINE}</span></summary>
       {form}
     </details>

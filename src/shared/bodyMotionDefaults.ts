@@ -14,11 +14,12 @@ const beats = (durations: number[]) => durations.map((ms, index) => ({ id: `c${i
 export function bodyMotionDefaults(items: readonly BodyPlanItem[]): DefaultMotion[] {
   return [
     ...DEFAULT_POSE_PLANS.flatMap(defaultMotions),
-    ...items.flatMap((item) => item.version === null ? [] : defaultsFor({ template: item.id, templateVersion: item.version }))
+    ...items.flatMap((item) => item.version === null ? [] : bodyDefaultsFor({ template: item.id, templateVersion: item.version }))
   ]
 }
 
-function defaultsFor(ref: BodyPlanRef): DefaultMotion[] {
+export function bodyDefaultsFor({ template, templateVersion }: BodyPlanRef): DefaultMotion[] {
+  const ref = { template, templateVersion }
   const body = bodyPlanFor(ref)
   const chains = body.chainKinds ?? []
   const add = (code: string, name: string, durations: number[], poses: MannequinPose[], settings: Partial<MotionDoc>): DefaultMotion => ({

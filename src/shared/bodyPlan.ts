@@ -621,3 +621,15 @@ export const BODY_EXAMPLES: readonly BodyExample[] = [
   { id: 'seal', label: '물개', note: '물고기 나무에 두 마디 앞 지느러미와 뒤 지느러미', plan: sealExample as Raw },
   { id: 'car', label: '자동차', note: '내장 탈것 틀 그대로', plan: vehicleV1 as Raw }
 ]
+
+const ASSET_EXAMPLE_FEATURES: Record<string, string> = {
+  dragon: '네 다리와 두 날개, 긴 목과 꼬리가 있습니다.',
+  gorilla: '넓은 어깨와 주먹을 바닥에 짚을 수 있는 긴 팔이 있습니다.',
+  whale: '긴 몸과 좌우로 펼쳐진 꼬리지느러미가 있습니다.',
+  seal: '두 마디로 굽히는 앞지느러미와 뒤지느러미가 있습니다.'
+}
+
+export const ASSET_BODY_EXAMPLES = BODY_EXAMPLES.flatMap((example) => {
+  const features = ASSET_EXAMPLE_FEATURES[example.id]
+  return features ? [{ ...example, features }] : []
+})

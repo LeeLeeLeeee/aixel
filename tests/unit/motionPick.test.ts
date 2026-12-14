@@ -5,16 +5,20 @@ import type { Library } from '../../src/core/library'
 import { actLibraryDoc, addLibraryMotion, libraryVersions, listMannequinLibrary, openLibraryDoc } from '../../src/core/mannequinLibrary'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { StageStore } from '../../src/core/stage'
-import { PARTS } from '../../src/core/stages/character'
-import { resumePick, startPick } from '../../src/core/stages/motionPick'
+import { createCharacter, PARTS } from '../../src/core/stages/character'
+import { templateMade } from '../../src/core/stages/modelMotion'
+import { keyEditDraft, pickInfo, resumePick, startPick, tryCut } from '../../src/core/stages/motionPick'
 import { createMotion, findMotions } from '../../src/core/stages/motions'
 import * as rigMotion from '../../src/core/stages/rigMotion'
 import { versionRef } from '../../src/core/stages/state'
+import { drawPoseFit, guideImage } from '../../src/core/methods/pixel/mannequin'
+import { blankImage, setPixel } from '../../src/core/png'
 import type { MotionDoc } from '../../src/shared/mannequinMotion'
 import { basisOf, defaultValues, templateById, templateMotion } from '../../src/shared/motionTemplates'
 import { DIRECTIONS_STAGE, directionPartsStage } from '../../src/shared/rig'
 import { libraryBaseline } from '../fixtures/libraryBaseline'
 import { quarterBiped, quarterBipedStages } from '../fixtures/quarterBiped'
+import { confirmTestFit, confirmTestStage, runTestRigStage, seedTouch } from '../fixtures/rigCharacter'
 
 // M11d-2 리뷰 2, 3, 4: 「이 캐릭터에 짓기」 checks the names before it saves a library motion, adds a direction whose
 // 08 was confirmed after the press started (from the same motion 판), and builds a library motion from the 판 asked.
@@ -107,5 +111,51 @@ describe.skipIf(!pythonPath)('M11d-2 짓기 기록: 이름 먼저, 나중 08, �
     const motions = (await findMotions(await openAsset(lib, assetId))).filter(({ settings }) => settings.request.name.startsWith('천천히'))
     expect(motions.map(({ settings }) => settings.model!.version)).toEqual([1, 1])
     await expect(startPick(target(), { name: '없는 판', motion: { kind: 'library', id, version: 3 } }, options)).rejects.toThrow('3판이 없습니다')
+  }, 600_000)
+})
+
+describe.skipIf(!pythonPath)('W75 몸에 맞는 기본 동작', () => {
+  const copyVehicle = libraryBaseline(async (lib) => {
+    const { asset } = await createCharacter(lib.root, {
+      name: '시험 자동차', request: '옆에서 보는 작은 자동차', gameId: null,
+      bodyPlan: { id: 'vehicle', version: 1 }, mannequin: true
+    })
+    const box = blankImage(64, 64)
+    for (let y = 12; y < 52; y++) for (let x = 8; x < 56; x++) setPixel(box, x, y, '#c0602e')
+    const fit = drawPoseFit({ template: 'vehicle', templateVersion: 1 }, { azimuth: 270, elevation: 0 }, box)
+    await seedTouch(asset, guideImage(fit, fit.rest, 64, 64, { joints: false }))
+    await confirmTestFit(asset, fit)
+    const target = { root: lib.root, assetId: asset.meta.assetId }
+    for (const stageId of ['05-joints', PARTS]) {
+      await runTestRigStage({ ...target, stageId }, pythonPath, stageId)
+      await confirmTestStage({ ...target, stageId })
+    }
+    return asset.meta.assetId
+  })
+
+  it('라이브러리가 비어 있어도 굴러가기를 미리 보고, 키를 열고, 같은 판을 두 짓기에 쓴다', async () => {
+    const { lib, ids: assetId } = await copyVehicle()
+    const asset = await openAsset(lib, assetId)
+    const target = { root: lib.root, assetId }
+    const info = (await pickInfo(asset))!
+    expect(info.options).toEqual([])
+    expect(info.defaults?.map(({ doc }) => doc.name)).toEqual(['굴러가기'])
+    const roll = info.defaults![0]
+    const tried = await tryCut(target, { doc: roll.doc, cut: 2, dir: null }, options)
+    expect(tried.image).toMatch(/^data:image\/png/)
+    expect(tried.text).toContain('회전 무늬')
+    expect((await listMannequinLibrary(lib)).filter(({ kind }) => kind === 'motion')).toEqual([])
+    const draftId = await keyEditDraft(target, roll.doc, roll.id)
+    expect(await libraryVersions(lib, 'motion', draftId)).toEqual([])
+    const motion = { kind: 'default', id: roll.id } as const
+    const [first, next] = await Promise.all([
+      startPick(target, { name: '굴러가기', motion }, options),
+      startPick(target, { name: '굴러가기 빠르게', motion }, options)
+    ])
+    expect(first.job.motion).toMatchObject({ version: 1, template: null, bodyDefault: true })
+    expect(next.job.motion).toEqual(first.job.motion)
+    expect(await templateMade(asset, { motionId: first.job.motion.id, version: first.job.motion.version })).toBe(true)
+    expect((await findMotions(await openAsset(lib, assetId))).map(({ settings }) => settings.model?.motionId))
+      .toEqual([first.job.motion.id, first.job.motion.id])
   }, 600_000)
 })

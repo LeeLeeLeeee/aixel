@@ -18,9 +18,10 @@ import { DIRECTION_WORDS, directionPartsLabel, type Direction, type RigMotionPla
 import type { EditChange } from '../edits'
 import { applyValueChange, isValueChange } from '../edits'
 import { writeJsonAtomic } from '../fsx'
+import { bodyDefaultsFor } from '../../shared/bodyMotionDefaults'
 import { hashJson } from '../hash'
 import type { JsonValue } from '../json'
-import { libraryVersions, readLibraryVersion } from '../mannequinLibrary'
+import { libraryVersions, parseLibraryDoc, readLibraryVersion } from '../mannequinLibrary'
 import { motionFrames } from '../methods/pixel'
 import type { PixelDocument, ReferenceLayer, RigPartLayer, RigShape } from '../methods/pixel/document'
 import { mannequinLayer } from '../methods/pixel/mannequin'
@@ -70,7 +71,11 @@ async function libraryMotion(asset: AssetHandle, motionId: string, version?: num
 export async function templateMade(asset: AssetHandle, model: Pick<ModelSource, 'motionId' | 'version'> | undefined): Promise<boolean> {
   if (!model) return false
   const { doc } = await libraryMotion(asset, model.motionId, model.version).catch(() => ({ doc: null }))
-  return !!doc?.from && followsValues(doc)
+  if (!doc) return false
+  if (doc.from) return followsValues(doc)
+  if (!model.motionId.startsWith(`${doc.template}-v${doc.templateVersion}-`)) return false
+  return bodyDefaultsFor(doc).some(({ id, doc: original }) =>
+    model.motionId.startsWith(`${id}-`) && hashJson(parseLibraryDoc({ ...original, name: doc.name }, doc.name)) === hashJson(doc))
 }
 
 /**
@@ -103,10 +108,10 @@ const label = (text: string, i: number): string => text.trim().slice(0, 400) || 
  * The rig plan of a model motion on this 06: projected poses, then each ground cut moved so its lowest painted row is
  * the floor row (Python plan checks read the rows, up to three times).
  */
-export async function planFromModel(asset: AssetHandle, setup: PixelDocument, fit: MannequinFit, motion: MotionDoc, options: PythonOptions) {
+export async function planFromModel(asset: AssetHandle, setup: PixelDocument, fit: MannequinFit, motion: MotionDoc, options: PythonOptions, cutOffset = 0) {
   const layer = rigOf(setup)
   const skeleton = layer.skeleton!
-  const projected = modelPlan(fit, motion, { skeleton, parts: layer.parts, canvas: setup })
+  const projected = modelPlan(fit, motion, { skeleton, parts: layer.parts, canvas: setup }, cutOffset)
   const rows = motion.cuts.map((cut, i) => ({ pose: label(cut.label, i), durationMs: cut.ms, x: 0, y: 0 }))
   const rig: RigMotionPlan = {
     poses: projected.cuts.map((c) => c.pose), cuts: projected.cuts.map((c) => c.cut),
