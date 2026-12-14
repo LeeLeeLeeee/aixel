@@ -10,9 +10,10 @@ import { blankImage, decodePng, encodePng, pixelAt, setPixel } from '../../src/c
 import { appendDesignCandidates, confirmStage, createCharacter, pickCandidate } from '../../src/core/stages'
 import { pixelDocument, preview } from '../../src/core/stages/pictures'
 import { readCandidates, versionRef } from '../../src/core/stages/state'
-import type { AixelRunsApi } from '../../src/shared/runs'
+import { CHARACTER_TASK_IPC } from '../../src/shared/characterTasks'
+import { RUN_IPC, type AixelRunsApi } from '../../src/shared/runs'
 import { toTaskScreen } from './stageScreen'
-import { prepareFakeAi, prepareTaskFixture } from './taskFixture'
+import { pauseIpc, prepareFakeAi, prepareTaskFixture } from './taskFixture'
 import { action, button, DESIGN_PICTURES, launchTaskApp, ONBOARDING, openPage, pixelReady, pythonPath, RED, shot, spiritImage, taskCard, taskHead, workDir } from './w74Tasks'
 
 // W74 화면 시험 다시 짜기 · 디자인 고르기 (test-plan.md D01–D04). Each check starts from its own library copy.
@@ -112,7 +113,17 @@ test('D02a 시안 요청: 로그인 실패 뒤 다시, 그리는 중 취소, 정
       await page.getByLabel('시안 수').selectOption('1')
 
       // Not logged in: the run fails with the login help, and no 시안 comes in.
-      await button(page, '시안 요청').click()
+      const firstSend = button(page, '시안 요청')
+      const firstStatus = page.locator('.card', { has: firstSend }).locator('.why-slot')
+      const sending = await pauseIpc(app, RUN_IPC.start, { before: true })
+      await firstSend.click()
+      try {
+        await sending.wait()
+        await expect(firstSend).toBeDisabled()
+        await expect(firstStatus).toHaveText('보내는 중입니다…')
+      } finally {
+        await sending.resume()
+      }
       await expect(action(page)).toContainText('Codex · 실행 1 ·', { timeout: 60_000 })
       await expect(action(page)).toContainText('실행이 끝나지 못했습니다')
       const todos = page.getByRole('region', { name: '할 일', exact: true })
@@ -127,9 +138,29 @@ test('D02a 시안 요청: 로그인 실패 뒤 다시, 그리는 중 취소, 정
       await expect(todos).not.toContainText('다시 로그인해야 합니다')
       const firstPicture = await cards.nth(0).locator('.design-card-big img').getAttribute('src')
 
+      // Picking a candidate refreshes the drafts without sending any AI request.
+      const resend = button(page, 'Codex에 다시 요청')
+      const resendStatus = page.locator('.card', { has: resend }).locator('.why-slot')
+      const pick = cards.first().getByRole('button', { name: '이 시안 고르기' })
+      await page.getByPlaceholder('무엇이 아쉬운지 적어 주세요').fill('방패를 더 크게')
+      await expect(resend).toBeEnabled()
+      await pick.scrollIntoViewIfNeeded()
+      const statusAt = await resendStatus.boundingBox()
+      const reading = await pauseIpc(app, CHARACTER_TASK_IPC.read, { all: true })
+      try {
+        await pick.click()
+        await reading.wait()
+        await expect(resend).toBeDisabled()
+        await expect(pick).toBeDisabled()
+        await expect(resendStatus).toHaveText('작업본을 읽는 중입니다…')
+        expect(await resendStatus.boundingBox()).toEqual(statusAt)
+      } finally {
+        await reading.resume()
+      }
+      await expect(resend).toBeEnabled()
+
       // A request stopped while drawing adds nothing and leaves the first 시안 as it was.
       await ai.setPlan({ designFile: join(DESIGN_PICTURES, 'cand2.png'), waitBeforeOutputMs: 30_000 })
-      await page.getByPlaceholder('무엇이 아쉬운지 적어 주세요').fill('방패를 더 크게')
       await button(page, /^Codex에 다시 요청$/).click()
       const cancel = button(page, '실행 취소')
       await expect(cancel).toBeVisible({ timeout: 30_000 })

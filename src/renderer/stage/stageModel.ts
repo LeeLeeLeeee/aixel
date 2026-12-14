@@ -721,6 +721,8 @@ export interface TaskRecordRow {
   version: number | null
   /** What it was made from: the version it started at or used, as 「정리 2판」; null for the first stage of the line. */
   from: InputVersionRef | null
+  /** All saved inputs for a confirmed row, including references outside the stage's dependencies. */
+  inputs: StageView['versions'][number]['inputs'] | null
   committedAt: string | null
   runId: string | null
   preview: string | null
@@ -746,12 +748,13 @@ export function taskRecordRows(task: Pick<CharacterTaskView, 'stageIds' | 'repre
       const row = stage.versions.find((v) => v.version === version) ?? (shown && stageId === task.representativeStageId ? shown.representative : null)
       rows.push({
         stageId, version, from: row?.inputs.find((ref) => stage.def.inputs.includes(ref.stageId)) ?? null,
+        inputs: row?.inputs ?? null,
         committedAt: row?.committedAt ?? null, runId: row?.runId ?? null, preview: row?.preview ?? null, changedCells: null
       })
     }
     if (!drafts || !stage.draft || (stage.versions.length && stage.draft.matchesLatest)) continue
     rows.push({
-      stageId, version: null, from: stage.draft.startedFrom, committedAt: null, runId: null, preview: stage.draft.preview,
+      stageId, version: null, from: stage.draft.startedFrom, inputs: null, committedAt: null, runId: null, preview: stage.draft.preview,
       changedCells: stage.draft.changedCells
     })
   }

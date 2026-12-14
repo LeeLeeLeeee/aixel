@@ -25,6 +25,61 @@ import { colorsOf } from '../fixtures/rigCharacter'
 // 쓰기 (앱이 관절과 부위를 계산) → 자세 확인 확정. AIXEL_E2E_SHOTS: save screenshots.
 const pythonPath = process.env.AIXEL_TEST_PYTHON
 
+test('녹 병정 · 디자인을 다시 골라 손질한 뒤 자세 확인 검사', async () => {
+  test.skip(!pythonPath, 'AIXEL_TEST_PYTHON needs Pillow and NumPy')
+  test.setTimeout(180_000)
+  const f = await lnFixture('녹 병정 자세 검사', onboarding)
+  try {
+    await f.settings({ pythonPath })
+    await f.run(async (page) => {
+      await button(page, '녹 병정').click()
+      await toTaskScreen(page, '디자인 고르기')
+      await button(page, '이 시안 고르기').first().click()
+      const design = button(page, /^시안 \d+(로|으로) 확정$/)
+      await expect(design).toBeEnabled({ timeout: 60_000 })
+      await design.click()
+      await expect(page.locator('.task-card[aria-current="page"]')).toContainText('확정함 · 2판', { timeout: 60_000 })
+      await toTaskScreen(page, '픽셀 손질')
+      const pixel = button(page, '픽셀 손질 확정')
+      await expect(pixel).toBeEnabled({ timeout: 60_000 })
+      await pixel.click()
+      await expect(page.locator('.task-card[aria-current="page"]')).toContainText('확정함 · 1판')
+      await toTaskScreen(page, '자세 확인')
+      await button(page, '처음 모형 그대로 쓰기').click()
+      const confirm = button(page, '자세 확인 확정')
+      await expect(confirm).toBeVisible({ timeout: 90_000 })
+      const reason = page.getByPlaceholder('까닭', { exact: true })
+      if (await reason.count()) await reason.fill('시험 그림의 자세를 확인했습니다.')
+      await expect(confirm).toBeEnabled()
+      const todos = page.getByRole('region', { name: '할 일', exact: true })
+      const readTodos = () => page.evaluate(({ root, assetId }) => window.aixelStages.characterTodos({ root, assetId }),
+        { root: f.library.root, assetId: 'b5a4151c-9944-4dde-be3b-ee7cdc84c614' })
+      expect((await readTodos()).rows.filter((row) => row.stageId === PARTS && row.group?.key === 'check:recompose')).toEqual([])
+      await expect(todos).not.toContainText('관절 판에서 사용한 손질 기준 그림이 없습니다.')
+
+      await button(page, '모형 다시 맞추기').click()
+      await button(page, '바닥 기준점').press('ArrowRight')
+      await expect(page.locator('.mq-history')).toContainText('바닥 기준점')
+      await button(page, '자세 확인으로 돌아가기').click()
+      const prepareAgain = button(page, '관절과 부위 준비')
+      await expect(prepareAgain).toBeEnabled()
+      await expect(confirm).toHaveCount(0)
+      expect((await readTodos()).rows.map(({ problem }) => problem)).not.toEqual(
+        expect.arrayContaining([expect.stringContaining('손질 기준 그림이 없습니다.')])
+      )
+      await expect(todos).not.toContainText('관절 판에서 사용한 손질 기준 그림이 없습니다.')
+      await prepareAgain.click()
+      await expect(confirm).toBeVisible({ timeout: 90_000 })
+      if (await reason.count()) await reason.fill('시험 그림의 자세를 확인했습니다.')
+      await expect(confirm).toBeEnabled()
+      await confirm.click()
+      await expect(page.locator('.task-card[aria-current="page"]')).toContainText('확정함 · 1판')
+    })
+  } finally {
+    await f.dispose()
+  }
+})
+
 async function shot(page: Page, name: string): Promise<void> {
   const dir = process.env.AIXEL_E2E_SHOTS
   if (dir) await page.screenshot({ path: join(dir, `pose-${name}.png`), fullPage: true })

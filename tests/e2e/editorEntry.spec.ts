@@ -1,4 +1,4 @@
-import { _electron as electron, expect, test, type ElectronApplication } from '@playwright/test'
+import { _electron as electron, expect, test } from '@playwright/test'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -15,9 +15,11 @@ import { pixelDocument } from '../../src/core/stages/pictures'
 import { versionRef } from '../../src/core/stages/state'
 import { EditorSession } from '../../src/main/editorService'
 import { EDITOR_IPC } from '../../src/shared/api'
+import { CHARACTER_TASK_IPC } from '../../src/shared/characterTasks'
 import { MOTIONS_IPC, type MotionView, type RigMotionIssueCell } from '../../src/shared/motions'
 import { RIG_STAGES } from '../../src/shared/rig'
 import { openTaskMotion, toTaskScreen } from './stageScreen'
+import { pauseIpc } from './taskFixture'
 import { colorsOf } from '../fixtures/rigCharacter'
 import { holdMotion } from './editorMotionFixture'
 
@@ -88,6 +90,10 @@ test('R03 · 자세 확인의 부위 단축 단추와 편집기 왕복', async (
       const checks = page.locator('.task-checks .check-row')
       await expect(checks.first()).toBeVisible()
       const beforeChecks = await checks.allTextContents()
+      const submit = button('자세 확인 확정')
+      const reason = page.getByPlaceholder('까닭', { exact: true })
+      if (await reason.count()) await reason.fill('시험에서 원래 관절 위치를 확인했습니다.')
+      await expect(submit).toBeEnabled()
       await button('편집기로 · 점 옮기기').click()
       const mark = page.locator('.ed-point-strong')
       await expect(mark).toHaveCount(1)
@@ -103,7 +109,14 @@ test('R03 · 자세 확인의 부위 단축 단추와 편집기 왕복', async (
       await page.mouse.move(x + width / 2 + step, y + height / 2)
       await page.mouse.up()
       await expect.poll(readJoints).toEqual(before.map((joint) => joint === wrist ? { ...joint, x: wrist.x + 1 } : joint))
+      const reading = await pauseIpc(app, CHARACTER_TASK_IPC.read, { all: true })
       await button('자세 확인으로 돌아가기').click()
+      try {
+        await reading.wait()
+        await expect(submit).toBeDisabled()
+      } finally {
+        await reading.resume()
+      }
       await expect(hand).toHaveAttribute('aria-pressed', 'true')
       await expect(button('밀어 보기 · 켬')).toBeEnabled()
       await button('편집기로 · 점 옮기기').click()
@@ -126,30 +139,9 @@ test('R03 · 자세 확인의 부위 단축 단추와 편집기 왕복', async (
       await expect(hand).toHaveAttribute('aria-pressed', 'true')
       await expect(button('밀어 보기 · 켬')).toBeEnabled()
       await expect.poll(() => checks.allTextContents()).toEqual(beforeChecks)
-      await button('편집기로 · 점 옮기기').click()
-      await expect(page.locator('.ed-mark-label')).toHaveText(`왼 손목 (${wrist.x}, ${wrist.y})`)
-      await button('자세 확인으로 돌아가기').click()
-      await expect(hand).toHaveAttribute('aria-pressed', 'true')
-      const now = page.getByRole('region', { name: '지금 할 일' })
-      const confirm = async () => {
-        const submit = button('자세 확인 확정')
-        await expect(submit).toBeVisible()
-        const reason = page.getByPlaceholder('까닭', { exact: true })
-        if (await reason.count()) await reason.fill('시험에서 원래 관절 위치를 확인했습니다.')
-        await submit.click()
-      }
-      await confirm()
-      const confirmed = page.locator('.task-card[aria-current="page"]').filter({ hasText: '1판' })
-      const failed = now.getByText('확정하지 못했습니다', { exact: true })
-      await expect(confirmed.or(failed).first()).toBeVisible()
-      if (await failed.isVisible()) {
-        await expect(now).toContainText('자세 확인의 그림이나 편집 기록이 바뀌었습니다.')
-        test.info().annotations.push({ type: '앱 흠', description: '관절 두 번 되돌리기 뒤 편집기에서 돌아오면 떠 있는 자세 화면에서 확정이 막힙니다.' })
-        await toTaskScreen(page, '픽셀 손질')
-        await toTaskScreen(page, '자세 확인')
-        await confirm()
-        await expect(confirmed).toBeVisible()
-      }
+      await submit.click()
+      await expect(page.getByRole('region', { name: '지금 할 일' })).toContainText('자세 확인 1판을 확정했습니다')
+      await expect(page.locator('.task-card[aria-current="page"]')).toContainText('1판')
       const asset = await openAsset(lib, assetId)
       const joints = await new StageStore<PixelDocument>(asset, JOINTS).readVersion(1)
       const parts = await new StageStore<PixelDocument>(asset, PARTS).readVersion(1)
@@ -163,30 +155,6 @@ test('R03 · 자세 확인의 부위 단축 단추와 편집기 왕복', async (
     await rm(temp, { recursive: true, force: true })
   }
 })
-
-async function pauseIpc(app: ElectronApplication, channel: string, { before = false, fail = false } = {}) {
-  const release = `editor-entry:resume:${channel}`
-  await app.evaluate(({ ipcMain }, { channel, release, before, fail }) => {
-    const handlers = (ipcMain as unknown as { _invokeHandlers: Map<string, (...args: unknown[]) => unknown> })._invokeHandlers
-    const original = handlers.get(channel)
-    if (!original) throw new Error(`Missing IPC handler: ${channel}`)
-    const hold = () => new Promise<void>((resolve) => ipcMain.once(release, () => resolve()))
-    ipcMain.removeHandler(channel)
-    ipcMain.handle(channel, async (...args) => {
-      ipcMain.removeHandler(channel)
-      ipcMain.handle(channel, original)
-      if (before) await hold()
-      const reply = await original(...args)
-      if (!before) await hold()
-      if (fail) throw new Error('동작 읽기 시험 오류')
-      return reply
-    })
-  }, { channel, release, before, fail })
-  return {
-    wait: () => expect.poll(() => app.evaluate(({ ipcMain }, event) => ipcMain.listenerCount(event), release)).toBe(1),
-    resume: () => app.evaluate(({ ipcMain }, event) => { ipcMain.emit(event) }, release)
-  }
-}
 
 test('동작 컷을 저장하고 복귀하면 컷·비교선을 유지하고 최신 그림을 보여 준다', async () => {
   test.skip(!pythonPath, 'AIXEL_TEST_PYTHON: the two cuts are built by the hold script')
@@ -226,7 +194,7 @@ test('동작 컷을 저장하고 복귀하면 컷·비교선을 유지하고 최
       const saved = (await openMotion(target)).frames
       expect(saved.map(({ id }) => id)).toEqual([second.id, first.id])
 
-      const failed = await pauseIpc(app, MOTIONS_IPC.open, { fail: true })
+      const failed = await pauseIpc(app, MOTIONS_IPC.open, { error: '동작 읽기 시험 오류' })
       await back.click()
       await failed.wait()
       await expect(preview).toBeHidden()

@@ -134,10 +134,11 @@ test('W74: 픽셀 손질 · 후보 고르기, 직접 칠하기 왕복, 겹친 �
       await expect(page.locator('.task-head h1')).toHaveText('픽셀 손질')
       await expect(line).toContainText('다른 칸 1개', { timeout: 30_000 })
 
-      // Fixing the dot the person painted asks first: 겹친 칸, and 확정 waits. (The group stays open across the editor.)
-      if (!(await page.getByRole('group', { name: '떨어진 점 후보' }).isVisible())) await button(/^떨어진 점 2개/).click()
-      const painted = await page.getByRole('group', { name: '떨어진 점 후보' }).getByRole('button').count()
-      for (let n = 1; n <= painted; n++) {
+      // Fixing the dot the person painted asks first: 겹친 칸, and 확정 waits.
+      const dots = button(/^떨어진 점 2개/)
+      if (await dots.getAttribute('aria-expanded') === 'false') await dots.click()
+      await expect(page.getByRole('group', { name: '떨어진 점 후보' }).getByRole('button')).toHaveCount(2)
+      for (let n = 1; n <= 2; n++) {
         await fix(n)
         if (await page.getByRole('region', { name: '겹친 칸' }).count()) break
       }

@@ -24,12 +24,16 @@ export async function readPoseDraft(asset: AssetHandle, stageId: string): Promis
   return await stage.hasDraft() ? stage.readDraft() : null
 }
 
-/** Resolves the drafts recorded by a pose calculation. Other consumers still follow confirmed version inputs. */
-export async function resolveStageSource(asset: AssetHandle, stageId: string, pose: PoseDraftInputs) {
+export async function readPoseTouch(asset: AssetHandle, pose: PoseDraftInputs) {
   if (pose.touch.stageId !== TOUCH) throw new Error('자세 확인의 손질 판을 찾을 수 없습니다.')
-  const touch = await readPinned(asset, pose.touch).catch((error: unknown) => {
+  return readPinned(asset, pose.touch).catch((error: unknown) => {
     throw new Error('자세 확인에서 쓴 손질 판을 읽을 수 없습니다.', { cause: error })
   })
+}
+
+/** Resolves the drafts recorded by a pose calculation. Other consumers still follow confirmed version inputs. */
+export async function resolveStageSource(asset: AssetHandle, stageId: string, pose: PoseDraftInputs) {
+  const touch = await readPoseTouch(asset, pose)
   const ref = versionRef(asset, touch)
   const checkDraft = async (id: string, label: string) => {
     const expected = pose.drafts.find(({ stageId }) => stageId === id)
