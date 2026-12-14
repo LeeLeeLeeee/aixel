@@ -73,9 +73,12 @@ export async function templateMade(asset: AssetHandle, model: Pick<ModelSource, 
   const { doc } = await libraryMotion(asset, model.motionId, model.version).catch(() => ({ doc: null }))
   if (!doc) return false
   if (doc.from) return followsValues(doc)
-  if (!model.motionId.startsWith(`${doc.template}-v${doc.templateVersion}-`)) return false
-  return bodyDefaultsFor(doc).some(({ id, doc: original }) =>
-    model.motionId.startsWith(`${id}-`) && hashJson(parseLibraryDoc({ ...original, name: doc.name }, doc.name)) === hashJson(doc))
+  const prefix = `${doc.template}-v${doc.templateVersion}-`
+  if (!model.motionId.startsWith(prefix)) return false
+  const matches = ({ id, doc: original }: ReturnType<typeof bodyDefaultsFor>[number]): boolean =>
+    model.motionId.startsWith(`${id}-`) && hashJson(parseLibraryDoc({ ...original, name: doc.name }, doc.name)) === hashJson(doc)
+  return bodyDefaultsFor(doc).some(matches) ||
+    (model.motionId.startsWith(`${prefix}crawl-`) && bodyDefaultsFor(doc, { legacyCrawl: true }).some(matches))
 }
 
 /**

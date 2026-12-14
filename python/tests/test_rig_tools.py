@@ -516,6 +516,38 @@ class RigToolsTest(unittest.TestCase):
         run_rig(self, self.root, "plan", checkBody={"names": {"hand": "배"}, "slides": True})
         self.assertEqual(set(self.read("out/check.json")["failRules"]) & {"contact", "weight"}, {"weight"})
 
+    def test_ends_ignore_parts_already_hidden_in_the_base_of_another_body_plan(self):
+        parts = {"upper": {"at": [4, 4], "rows": ["aaa"] * 2},
+                 "far": {"at": [3, 4], "rows": ["c" * 10] * 4},
+                 "near": {"at": [12, 4], "rows": ["b" * 9] * 4},
+                 "torso": {"at": [2, 2], "rows": ["a" * 15] * 10}}
+        self.rig.update(canvas=[24, 16], bones=[
+            {"name": "torso", "parent": None, "pivot": [5, 5], "part": "torso"},
+            {"name": "upper", "parent": "torso", "pivot": [4, 5], "part": "upper"},
+            {"name": "far", "parent": "upper", "pivot": [6, 5], "part": "far"},
+            {"name": "near", "parent": "upper", "pivot": [13, 5], "part": "near"},
+        ], slots=[{"name": n, "part": n, "bone": n} for n in parts])
+        self.write("rig.json", self.rig)
+        base = Image.new("RGBA", (24, 16))
+        for name, part in parts.items():
+            self.write(f"parts/{name}.json", part)
+            left, top = part["at"]
+            for y, row in enumerate(part["rows"], top):
+                for x, cell in enumerate(row, left):
+                    base.putpixel((x, y), COLORS[cell])
+        base.save(self.root / "base.png")
+        self.write("poses.json", {"tag": "motion", "ground": "none", "poses": [
+            {"frame": 1, "ms": 75, "move": {"near": [-5, 0]}},
+            {"frame": 2, "ms": 75, "move": {"near": [-5, 0]}},
+        ]})
+        run_rig(self, self.root, "plan", checkBody={"names": {"far": "먼 끝", "near": "가까운 끝"}, "slides": False})
+        ends = " ".join(note["text"] for note in self.read("out/check.json")["warningDetails"] if note["rule"] == "end")
+        self.assertIn("가까운 끝", ends)
+        self.assertNotIn("먼 끝", ends)
+        run_rig(self, self.root, "plan")
+        legacy_ends = " ".join(note["text"] for note in self.read("out/check.json")["warningDetails"] if note["rule"] == "end")
+        self.assertIn("먼 2번 0%·0%", legacy_ends)
+
     def test_sliding_body_uses_part_labels_and_keeps_its_planted_contact_check(self):
         self.write("poses.json", {"tag": "motion", "support": ["hand"], "slide": ["torso"], "poses": [
             {"frame": 1, "ms": 75, "move": {"hand": [1, 2]}},

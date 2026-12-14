@@ -28,7 +28,8 @@ export async function startPoseNote(target: AssetTarget, stageId: string, worker
 }
 
 /** Presses going on now, by asset and name. */
-type Press = { stopped: boolean; startedAt: string; phase: string; stageId?: string; runId?: string; drawn?: boolean }
+export type BuildPress = { stopped: boolean; runId?: string; phase?: string; stageId?: string; drawn?: boolean }
+type Press = BuildPress & { startedAt: string; phase: string }
 const going = new Map<string, Press>()
 const keyOf = (target: AssetTarget, name: string): string => `${target.root}\n${target.assetId}\n${name.toLowerCase()}`
 
@@ -63,10 +64,13 @@ export function withRuns<J extends PickJob & { steps?: PickStep[] }>(target: Ass
   return { ...job, ...(steps && { steps }), running: pickGoing(target, job.name), ...(press && { progress: { startedAt: press.startedAt, phase } }) }
 }
 
-const PERSON_STOP = '사람이 멈춤'
+export const PERSON_STOP = '사람이 멈춤'
 
 export async function stopPickMotion(target: AssetTarget, name: string): Promise<void> {
-  const press = going.get(keyOf(target, name))
+  return stopBuild(going.get(keyOf(target, name)))
+}
+
+export async function stopBuild(press: BuildPress | undefined): Promise<void> {
   if (!press || press.stopped) return
   press.stopped = true
   if (press.runId) await runService().cancel(press.runId, PERSON_STOP)
@@ -74,8 +78,8 @@ export async function stopPickMotion(target: AssetTarget, name: string): Promise
 
 type Stopped = { text: string; runId?: string }
 
-async function takeBuild(
-  target: StageTarget, view: MotionView, task: RunTask, worker: RunWorker, press?: Press, existing?: RunView
+export async function takeBuild(
+  target: StageTarget, view: MotionView, task: RunTask, worker: RunWorker, press?: BuildPress, existing?: RunView
 ): Promise<Stopped | null> {
   if (press?.stopped) return { text: PERSON_STOP }
   const runs = runService()
@@ -123,7 +127,7 @@ async function takeBuild(
     if (taken?.ok) return null
     const text = taken?.error ?? readError ?? '실행 결과를 읽지 못했습니다.'
     if (ownDrawing) {
-      const again = press ? '「이어서 짓기」로 빈 컷만 다시 보냅니다.' : '빈 컷을 다시 그려 주세요.'
+      const again = press?.stageId ? '「이어서 짓기」로 빈 컷만 다시 보냅니다.' : '빈 컷을 다시 그려 주세요.'
       const discarded = await runs.discard(ended.runId)
       if (discarded.ok) return { text: `${text} 결과를 버렸습니다. ${again}` }
       return { text: `${text} 이 방향을 열어 실행 결과에서 「버리기」를 눌러 주세요. ${again}`, runId: ended.runId }
@@ -136,7 +140,7 @@ async function takeBuild(
 
 /** Builds pose pictures if needed, then takes the first drawings for the cuts that are still empty. */
 export async function buildDrawnMotion(
-  target: StageTarget, view: MotionView, worker: RunWorker, skipCutCleanup: boolean, press?: Press
+  target: StageTarget, view: MotionView, worker: RunWorker, skipCutCleanup: boolean, press?: BuildPress
 ): Promise<Stopped | null> {
   if (runService().active(target)) return { text: '먼저 이 동작의 실행을 마치고 결과를 받아들이거나 버려 주세요.' }
   if (!view.draftHash || view.sourceVersion !== view.selectedSourceVersion) {
@@ -151,7 +155,7 @@ export async function buildDrawnMotion(
   if (why) return { ...why, text: `컷 그리기 멈춤: ${why.text}` }
   if (press?.stopped) return null
   const left = (await openMotion(target)).frames.filter(({ drawn }) => drawn?.state === 'missing').length
-  const again = press ? '「이어서 짓기」로 빈 컷만 다시 보냅니다.' : '빈 컷을 다시 그려 주세요.'
+  const again = press?.stageId ? '「이어서 짓기」로 빈 컷만 다시 보냅니다.' : '빈 컷을 다시 그려 주세요.'
   return left ? { text: `빈 컷 ${left}개가 남았습니다. ${again}` } : null
 }
 

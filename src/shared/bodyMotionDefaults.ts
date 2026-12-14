@@ -18,7 +18,7 @@ export function bodyMotionDefaults(items: readonly BodyPlanItem[]): DefaultMotio
   ]
 }
 
-export function bodyDefaultsFor({ template, templateVersion }: BodyPlanRef): DefaultMotion[] {
+export function bodyDefaultsFor({ template, templateVersion }: BodyPlanRef, { legacyCrawl = false } = {}): DefaultMotion[] {
   const ref = { template, templateVersion }
   const body = bodyPlanFor(ref)
   const chains = body.chainKinds ?? []
@@ -78,10 +78,19 @@ export function bodyDefaultsFor({ template, templateVersion }: BodyPlanRef): Def
       ground: 'none', waves: [{ chain: swimming.name, axis, amplitude: 15, cycles: 1, grow: 0.45 }]
     })]
     if (body.chains.flip_l && body.chains.flip_r) {
-      options.push(add('crawl', '기어가기', [145, 125, 145, 125], mirror([
+      const bellySlides = ['body_1', 'body_2', 'body_3'].some((id) => body.contactWays?.[id] === 'slide')
+      // Recognize the previous default in saved motions, too.
+      const poses: MannequinPose[] = legacyCrawl || !bellySlides ? [
         { 'body_2.bend': -8, 'flip_l_up.raise': 24, 'flip_l_lo.bend': 20 },
         { 'body_2.bend': 12, 'body_3.bend': -8, 'flip_r_up.raise': -16, 'flip_r_lo.bend': 30 }
-      ]), { ground: 'floor', travel: 0.06, requires: ['flip_l', 'flip_r'] }))
+      ] : [
+        // The belly stays down as each front flipper pulls and lifts in turn.
+        { 'body_2.bend': 7, 'body_3.bend': 5, 'flip_l_up.raise': 65, 'flip_l_up.spread': 20, 'flip_l_lo.bend': -65, 'flip_r_up.raise': 80, 'flip_r_lo.bend': -30 },
+        { 'body_2.bend': 12, 'body_3.bend': 5, 'flip_l_up.raise': 80, 'flip_l_lo.bend': -25, 'flip_r_up.raise': 75, 'flip_r_lo.bend': -38 }
+      ]
+      options.push(add('crawl', '기어가기', [145, 125, 145, 125], mirror(poses), {
+        ground: 'floor', travel: 0.06, requires: ['flip_l', 'flip_r']
+      }))
     }
     return options
   }

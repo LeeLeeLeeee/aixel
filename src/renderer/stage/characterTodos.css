@@ -34,6 +34,8 @@
 .todo-next p { margin: 0; }
 .todo-next-head { display: flex; align-items: center; gap: 8px; font-weight: 700; }
 .todo-next-head .todo-time { margin-inline-start: auto; font-variant-numeric: tabular-nums; }
+.todo-rebuild-progress { display: flex; justify-content: space-between; gap: 8px; }
+.todo-rebuild-progress [role="timer"] { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .todo-next-buttons { display: flex; gap: 8px; }
 .todo-next-buttons > .btn-primary { flex: 1; }
 .todo-next-buttons > .btn { flex: none; }

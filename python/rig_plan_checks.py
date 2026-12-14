@@ -429,6 +429,7 @@ def check_plan(plan, loop, hit, *, skips=None, notices=(), profile='repaint'):
 
     pairs = [(a, a + 1) for a in range(n - 1)] + ([(n - 1, 0)] if loop else [])
     bone_of = {sl['name']: sl['bone'] for sl in plan.rig['slots']}
+    base_visible = {plan.setup['names'][i] for i in np.unique(plan.setup['owner']) if i >= 0} if plan.body else None
     unread = {}   # limb end -> [(frame, share shown, share of its contour on the background)]
     twitch = {}   # part -> [(frame, frame before, degrees turned, share of its texture changed)]
     limb_word = "부위" if plan.body else "팔다리"
@@ -538,7 +539,7 @@ def check_plan(plan, loop, hit, *, skips=None, notices=(), profile='repaint'):
         if np.array_equal(f['img'], g['img']):
             pass
         for x, (share, bgr) in ends_read(plan, g).items():
-            if share < 0.5 or bgr < 0.6:
+            if (base_visible is None or x in base_visible) and (share < 0.5 or bgr < 0.6):
                 unread.setdefault(x, []).append((b + 1, share, bgr))
         if np.array_equal(f['img'], g['img']):
             warn(b + 1, 'still', f"{a + 1}→{b + 1}번: 두 프레임이 완전히 같음(모든 부위 정지). 유지라면 한 프레임의 시간을 늘리는 편이 낫다")

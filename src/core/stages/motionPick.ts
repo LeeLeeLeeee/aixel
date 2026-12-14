@@ -165,8 +165,8 @@ export async function pickInfo(asset: AssetHandle): Promise<PickInfo | undefined
   const weapon = !!layer?.skeleton && weaponBoneOf(layer.skeleton, layer.parts) !== null
   const drafts = await readMotionDrafts(asset)
   const drafted = new Set(drafts.map((d) => d.libraryId))
-  const defaultDocuments = new Set(defaults.map(({ doc }) => hashJson(parseLibraryDoc(doc, doc.name))))
-  const libraryOptions = options.filter(({ id, doc }) => drafted.has(id) || !defaultDocuments.has(hashJson(doc)))
+  const defaultDocuments = new Set(defaults.map(({ doc }) => hashJson({ ...parseLibraryDoc(doc, doc.name), name: '' })))
+  const libraryOptions = options.filter(({ id, doc }) => drafted.has(id) || !defaultDocuments.has(hashJson({ ...doc, name: '' })))
   return { ...model, directions, ready, ...(defaults.length ? { defaults } : {}), options: libraryOptions.map((o) => drafted.has(o.id) ? { ...o, aiDraft: true as const } : o),
     why: ready[2].version === null ? '부위를 확정하면 이 캐릭터에 지을 수 있습니다' : null, jobs,
     ...(held ? { held } : {}), ...(weapon ? { weapon } : {}), ...(drafts.length ? { drafts } : {}) }
