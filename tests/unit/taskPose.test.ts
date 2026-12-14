@@ -261,9 +261,23 @@ describe.skipIf(!pythonPath)('자세 계산', { timeout: 60_000 }, () => {
     const raw = await calculatePoseParts({ ...source, touch: newTouch }, options)
     if (raw.kind !== 'ready') throw new Error('다시 자른 결과가 없습니다')
     expect(conflict).toMatchObject({
-      kind: 'conflict', previous: document, cut: raw.result.document,
+      kind: 'conflict', previous: document,
       unkept: [{ partId: edits[0].place.partId, after: '#ff00ff' }]
     })
+    if (conflict.kind !== 'conflict') return
+    // 리뷰 1: 「새로 자르기」 after the conflict keeps the hidden cell that could move (the erased one) and drops only the
+    // colour the new palette lacks. The conflict's cut already shows that result.
+    expect(conflict.cut).not.toEqual(raw.result.document)
+    const partly = await calculatePoseParts(changed, options, { kind: 'fresh', sourceHash: conflict.sourceHash })
+    if (partly.kind !== 'ready') throw new Error('옮길 수 있는 칸을 남긴 결과가 없습니다')
+    expect(partly.result.document).toEqual(conflict.cut)
+    const spot = edits[1]
+    const keptLayer = rigLayer(partly.result.document)!
+    const at = keptLayer.frames[partly.result.document.frames[0].id].find(({ partId }) => partId === spot.place.partId)!
+    const image = decodePng(await inputs.asset.blobs.get(keptLayer.shapes.find(({ id }) => id === at.shapeId)!.image))
+    expect(pixelAt(image, spot.x + spot.place.x - at.x, spot.y + spot.place.y - at.y)).toBeNull()
+    // The first question's 「새로 자르기」 still drops every painted hidden cell.
+    expect(await calculatePoseParts(changed, options, { kind: 'fresh', sourceHash: again.sourceHash })).toMatchObject({ kind: 'ready', result: { document: raw.result.document } })
   })
 
   it('실제로 관절을 옮기면 여전히 가려진 칸의 색과 디더를 유지하고 드러난 칸을 충돌로 돌려준다', async () => {

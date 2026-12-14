@@ -5,7 +5,7 @@ import type { PixelDocument, RigCellMove, RigPart } from '../methods/pixel/docum
 import { decodePng, pixelAt } from '../png'
 import { documentHash } from '../stage'
 import { JOINTS, PARTS } from './character'
-import { comparePartEdits, keepBoundaryMoves, keepHiddenPartEdits, keepPartPoints, type HiddenPartEdit, type PartPointEdit } from './partEdits'
+import { comparePartEdits, keepBoundaryMoves, keepPartPoints, keepSomeHiddenPartEdits, type HiddenPartEdit, type PartPointEdit } from './partEdits'
 import { calculateRigStage, modelFit, rigLayer, withRigWorkFolder, type RigCalculationOptions } from './rigStages'
 import type { PixelStageResult } from './runs'
 
@@ -99,7 +99,11 @@ export async function calculatePoseParts(
     asset.meta.assetId, asset.meta.partRig ?? null,
     ...[touch, model, joints, prior?.baseline, prior?.document].map((doc) => doc ? documentHash(doc) : null)
   ])
-  if (decision && decision.sourceHash !== sourceHash) throw new Error('다시 자를 그림이 바뀌었습니다. 이전 편집을 다시 확인해 주세요')
+  // 리뷰 1: the conflict is its own question, so its answer comes back with its own hash: 「새로 자르기」 there keeps the
+  // hidden cells that could move, where the first question's drops them all.
+  const conflictHash = hashJson([sourceHash, 'conflict'])
+  if (decision && decision.sourceHash !== sourceHash && decision.sourceHash !== conflictHash) throw new Error('다시 자를 그림이 바뀌었습니다. 이전 편집을 다시 확인해 주세요')
+  const afterConflict = decision?.sourceHash === conflictHash
   if (decision?.kind === 'cancel') return { kind: 'cancelled', sourceHash }
 
   const context = { blobs: asset.blobs }
@@ -117,13 +121,18 @@ export async function calculatePoseParts(
     if (kept.length) result = await calculate({ ...input, previousParts: priorParts.previousParts?.(kept) }, options)
     const { document, unkeptPoints } = keepPartPoints(result.document, prior.baseline, prior.document)
     let painted: { document: PixelDocument | null; unkept: HiddenPartEdit[] | null } = { document, unkept: [] }
-    if (decision?.kind === 'keep') {
-      painted = hidden && sameSize(prior.document, baseline) ? await keepHiddenPartEdits(document, hidden, context) : { document: null, unkept: hidden }
+    // What 「새로 자르기」 after the conflict keeps: every hidden edit that could move.
+    let partly = document
+    if (decision?.kind === 'keep' || (afterConflict && decision?.kind === 'fresh')) {
+      const some = hidden && sameSize(prior.document, baseline) ? await keepSomeHiddenPartEdits(document, hidden, context) : { document: null, unkept: hidden }
+      partly = some.document ?? document
+      painted = decision.kind === 'fresh' ? { document: partly, unkept: [] }
+        : some.document && !some.unkept?.length ? { document: some.document, unkept: [] } : { document: null, unkept: some.unkept }
     }
     options.signal?.throwIfAborted()
     const { unkeptFx } = priorParts
     if (!painted.document || (decision?.kind !== 'fresh' && (unkeptMoves.length || unkeptPoints.length || unkeptFx.length))) {
-      return { kind: 'conflict', sourceHash, previous: prior.document, cut: painted.document ?? document,
+      return { kind: 'conflict', sourceHash: conflictHash, previous: prior.document, cut: painted.document ?? partly,
         unkept: painted.unkept, unkeptMoves, unkeptPoints, unkeptFx }
     }
     if (painted.document !== result.document) result = await calculate({ ...input, check: true, baseDocument: painted.document }, options)

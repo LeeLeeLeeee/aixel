@@ -255,6 +255,17 @@ export async function keepBoundaryMoves(cut: PixelDocument, baseline: PixelDocum
 export async function keepHiddenPartEdits(cut: PixelDocument, edits: HiddenPartEdit[], ctx: MethodContext): Promise<
   { document: PixelDocument; unkept: [] } | { document: null; unkept: HiddenPartEdit[] }
 > {
+  const { document, unkept } = await keepSomeHiddenPartEdits(cut, edits, ctx)
+  return document && !unkept.length ? { document, unkept: [] } : { document: null, unkept }
+}
+
+/**
+ * W74 C2 리뷰 1: the cut with every hidden edit that could move, and the ones that could not. `document` is null only
+ * when the cut has no rig layer to paint.
+ */
+export async function keepSomeHiddenPartEdits(cut: PixelDocument, edits: HiddenPartEdit[], ctx: MethodContext): Promise<
+  { document: PixelDocument | null; unkept: HiddenPartEdit[] }
+> {
   const frame = cut.frames[0]?.id
   const rig = findRigLayer(cut)
   if (!rig || !frame) return { document: null, unkept: edits }
@@ -288,5 +299,5 @@ export async function keepHiddenPartEdits(cut: PixelDocument, edits: HiddenPartE
       document = changes.filter(isValueChange).reduce((current, edit) => applyValueChange(current, edit, 'forward'), document)
     }
   }
-  return remaining.size ? { document: null, unkept: [...remaining] } : { document, unkept: [] }
+  return { document, unkept: [...remaining] }
 }
