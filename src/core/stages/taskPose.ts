@@ -1,3 +1,4 @@
+import type { PoseRecutDecision } from '../../shared/characterTasks'
 import type { AssetHandle } from '../asset'
 import { hashJson } from '../hash'
 import type { PixelDocument, RigCellMove, RigPart } from '../methods/pixel/document'
@@ -23,11 +24,6 @@ interface PosePartsSource extends Omit<PoseSource, 'model'> {
     baseline: PixelDocument | null
     document: PixelDocument
   }
-}
-
-export interface PoseRecutDecision {
-  kind: 'keep' | 'fresh' | 'cancel'
-  sourceHash: string
 }
 
 interface FxPaletteConflict {

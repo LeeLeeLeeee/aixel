@@ -35,6 +35,7 @@ export interface CharacterTasksView {
   /** Empty for assets that use the original stage screens. */
   tasks: CharacterTaskView[]
   pixel: PixelTaskView | null
+  pose: PoseTaskView | null
 }
 
 export interface PixelTaskView {
@@ -54,6 +55,25 @@ export interface PixelTaskView {
     blockedWhy: string | null
   } | null
 }
+
+export type PoseRecutDecision = { kind: 'keep' | 'fresh' | 'cancel'; sourceHash: string }
+
+export type PoseRecutAsk =
+  | { kind: 'choice'; sourceHash: string; hidden: number | null }
+  | { kind: 'conflict'; sourceHash: string; unkept: number | null; unkeptPoints: number; unkeptMoves: number;
+      unkeptFx: number; previousPreview: string | null; cutPreview: string | null }
+
+export interface PoseTaskView {
+  status: 'fit' | 'calculate' | 'review' | 'confirmed'
+  recut: PoseRecutAsk | null
+  upstream: { sourceHash: string; used: InputVersionRef; latest: InputVersionRef; asking: boolean } | null
+  confirmReason: { checks: string[]; text: string } | null
+}
+
+export type PosePrepareRequest =
+  | { kind: 'model' }
+  | { kind: 'calculate'; decision?: PoseRecutDecision }
+  | { kind: 'upstream'; choice: 'keep' | 'fresh' | 'previous'; sourceHash: string }
 
 export type PixelTaskAction =
   | { kind: 'prepare' }
@@ -124,5 +144,6 @@ export interface AixelCharacterTaskCommands {
   previewDesign(target: StageTarget, request: DesignPreviewRequest): Promise<TaskResponse<DesignPreview>>
   pixelTaskAction(target: CharacterTaskTarget, action: PixelTaskAction): Promise<CharacterTasksResult>
   requestCleanupAdvice(target: CharacterTaskTarget, request: CleanupAdviceRequest): Promise<CharacterTasksResult>
+  preparePose(target: CharacterTaskTarget, request: PosePrepareRequest): Promise<CharacterTasksResult>
   confirmTask(target: CharacterTaskTarget, request: ConfirmTaskRequest): Promise<CharacterTasksResult>
 }

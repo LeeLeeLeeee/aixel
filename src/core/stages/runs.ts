@@ -1,3 +1,4 @@
+import { resolveStageSource, samePoseInput } from './taskInputs'
 import { pixelTaskRunHash } from './taskCleanup'
 import { execFile } from 'node:child_process'
 import { openBodyPlan, startBodyPlan } from '../bodyPlanLibrary'
@@ -30,7 +31,7 @@ import { asArray, asRecord, asString } from '../json'
 import { parsePixelDocument, type PixelDocument } from '../methods/pixel/document'
 import { BODY_KINDS, currentCutCleanup, cutCleanupSource, renderFrame } from '../methods/pixel/render'
 import { blankImage, decodePng, encodePng, isHexColor, pixelAt, setPixel, type Rgba } from '../png'
-import { documentHash, StageStore, StaleStageDraftError, type DraftOrigin, type InputRef } from '../stage'
+import { documentHash, StageStore, StaleStageDraftError, type DraftOrigin, type InputRef, type PoseDraftInputs } from '../stage'
 import { CLEAN, DESIGN, directionsModelWhy, isDirectionParts, JOINTS, PARTS, PIXEL, TOUCH, readCharacterSpec, stageContext, writeCharacterSpec, type CharacterSpec, type StageContext } from './character'
 import { directionInputChange, runDirectionParts } from './directionParts'
 import { runTileFinishing } from './tileFinish'
@@ -65,6 +66,7 @@ export interface PreparedStageRun {
   inputs: InputRef[]
   latestAtStart: InputRef[]
   pixelSelectionHash?: string
+  pose?: { source: PoseDraftInputs; latestTouch: InputRef }
   spec: CharacterSpec
   prompt: string
   resourceRoot: string
@@ -166,8 +168,8 @@ export async function prepareStageRun(request: RunStartRequest, options: Prepare
     const draft = await readDraft(ctx)
     const redo = task.kind === 'redo' ? task.redo : null
     const pixelSelectionHash = redo?.kind === 'painted' && draft ? await pixelTaskRunHash(ctx, draft) : null
-    const { inputs, latestAtStart } = pixelSelectionHash
-      ? { inputs: draft?.origin?.inputs ?? [], latestAtStart: await newestInputs(ctx) }
+    const { inputs, latestAtStart, pose } = pixelSelectionHash
+      ? { inputs: draft?.origin?.inputs ?? [], latestAtStart: await newestInputs(ctx), pose: undefined }
       : await pickInputs(ctx, request, options, draft, run)
     const reason = redo?.reason?.trim() ?? ''
     if (redo && redo.kind !== 'restart' && !reason) throw new Error('다시 요청할 이유를 적어 주세요')
@@ -180,7 +182,7 @@ export async function prepareStageRun(request: RunStartRequest, options: Prepare
     const prompt = stagePrompt(ctx, { guide, spec, tile, design: start.design, task, reason, rigScope })
     return {
       asset: ctx.asset, ctx, target: request.target, task, worker: run.worker, draft, baseDocument: start.baseDocument, aiDraft: start.aiDraft,
-      inputs: start.inputs, latestAtStart, ...(pixelSelectionHash && { pixelSelectionHash }), spec, prompt, resourceRoot, design: start.design, pythonPath: options.pythonPath, scope, editableCuts,
+      inputs: start.inputs, latestAtStart, ...(pose && { pose }), ...(pixelSelectionHash && { pixelSelectionHash }), spec, prompt, resourceRoot, design: start.design, pythonPath: options.pythonPath, scope, editableCuts,
       workerOverride: run.workerOverride
     }
   })
@@ -277,6 +279,15 @@ async function pickInputs(ctx: StageContext, request: RunStartRequest, options: 
   const old = draft?.origin
   const latestAtStart = await newestInputs(ctx)
   const redo = task.kind === 'redo' ? task.redo : null
+  if (old?.pose && [MANNEQUIN_STAGE, JOINTS, PARTS].includes(ctx.id)) {
+    if (redo?.kind === 'restart' || request.inputVersion !== undefined || options.inputVersion !== undefined) {
+      throw new Error('자세 확인 일에서 쓸 손질 판을 골라 다시 계산해 주세요.')
+    }
+    await resolveStageSource(ctx.asset, ctx.id, old.pose)
+    const latestTouch = await new StageStore<PixelDocument>(ctx.asset, TOUCH).latestVersion()
+    if (!latestTouch) throw new Error('픽셀 손질을 먼저 확정해 주세요.')
+    return { inputs: old.inputs, latestAtStart, pose: { source: old.pose, latestTouch: versionRef(ctx.asset, latestTouch) } }
+  }
   const upstreamStage = ctx.def.inputs[0]
   const inputVersion = request.inputVersion ?? options.inputVersion
   const tileMotionRun = ctx.def.kindPanel === 'tile-motion' && (task.kind === 'stage' || redo?.kind === 'restart')
@@ -507,6 +518,13 @@ async function assertPinned(asset: PreparedStageRun['asset'], inputs: InputRef[]
 
 export async function assertStageInputs(prepared: PreparedStageRun): Promise<void> {
   await assertPinned(prepared.asset, prepared.inputs)
+  if (prepared.pose) {
+    await resolveStageSource(prepared.asset, prepared.ctx.id, prepared.pose.source)
+    const current = await new StageStore<PixelDocument>(prepared.asset, TOUCH).latestVersion()
+    if (!current || !samePoseInput(versionRef(prepared.asset, current), prepared.pose.latestTouch)) {
+      throw new Error('실행하는 사이 손질 판이 바뀌었습니다. 자세 확인에서 다시 계산해 주세요.')
+    }
+  }
   if (prepared.pixelSelectionHash) {
     const draft = await readDraft(prepared.ctx)
     if (!draft || await pixelTaskRunHash(prepared.ctx, draft) !== prepared.pixelSelectionHash) {
@@ -526,6 +544,7 @@ function acceptedOrigin(prepared: PreparedStageRun, runId: string): DraftOrigin 
     inputs: prepared.inputs,
     startedFrom: prepared.aiDraft?.from === 'draft' ? prepared.draft?.origin?.startedFrom ?? null : prepared.inputs[0] ?? null,
     runId,
+    ...(prepared.pose && { pose: prepared.pose.source }),
     ...(kept.length ? { kept } : {})
   }
 }

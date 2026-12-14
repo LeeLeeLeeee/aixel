@@ -20,7 +20,7 @@ export interface TaskStageDraft {
 
 interface CommitFile { path: string; hash: string }
 interface Journal { schemaVersion: 1; files: CommitFile[]; end: string }
-interface CommitHooks {
+export interface CommitHooks {
   checkpoint?: (point: 'prepared' | 'verified' | 'journal' | 'published', file?: string) => Promise<void>
   align?: (refs: readonly InputRef[]) => Promise<void>
 }

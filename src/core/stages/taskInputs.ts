@@ -1,0 +1,60 @@
+import { MANNEQUIN_STAGE } from '../../shared/mannequin'
+import type { AssetHandle } from '../asset'
+import { parsePixelDocument, type PixelDocument } from '../methods/pixel/document'
+import { mannequinLayer } from '../methods/pixel/mannequin'
+import { documentHash, StageStore, type DraftFile, type InputRef, type PoseDraftInputs } from '../stage'
+import { JOINTS, PARTS, TOUCH } from './character'
+import { readPinned, versionRef } from './state'
+
+export function samePoseInput(a: InputRef | undefined, b: InputRef): boolean {
+  return a?.assetId === b.assetId && a.stageId === b.stageId && a.version === b.version && a.hash === b.hash
+}
+
+export async function readPoseDraft(asset: AssetHandle, stageId: string): Promise<DraftFile<PixelDocument> | null> {
+  const stage = new StageStore<PixelDocument>(asset, stageId)
+  return await stage.hasDraft() ? stage.readDraft() : null
+}
+
+/** Resolves the drafts recorded by a pose calculation. Other consumers still follow confirmed version inputs. */
+export async function resolveStageSource(asset: AssetHandle, stageId: string, pose: PoseDraftInputs) {
+  if (pose.touch.stageId !== TOUCH) throw new Error('자세 확인의 손질 판을 찾을 수 없습니다.')
+  const touch = await readPinned(asset, pose.touch).catch((error: unknown) => {
+    throw new Error('자세 확인에서 쓴 손질 판을 읽을 수 없습니다.', { cause: error })
+  })
+  const ref = versionRef(asset, touch)
+  const checkDraft = async (id: string, label: string) => {
+    const expected = pose.drafts.find(({ stageId }) => stageId === id)
+    const draft = await readPoseDraft(asset, id)
+    if (!expected || !draft || draft.origin?.pending || documentHash(draft.document) !== expected.hash) {
+      throw new Error(`${label} 작업본이 바뀌었습니다. 자세 확인에서 다시 계산해 주세요.`)
+    }
+    return draft
+  }
+  const model = stageId === JOINTS || stageId === PARTS ? await checkDraft(MANNEQUIN_STAGE, '모형') : null
+  if (model && !samePoseInput(model.origin?.inputs.find(({ stageId }) => stageId === TOUCH), ref)) {
+    throw new Error('모형을 자세 확인에서 쓸 손질 판에 먼저 맞춰 주세요.')
+  }
+  const joints = stageId === PARTS ? await checkDraft(JOINTS, '관절') : null
+  if (joints) {
+    const jointPose = joints.origin?.pose
+    const modelRef = jointPose?.drafts.find(({ stageId }) => stageId === MANNEQUIN_STAGE)
+    if (!model || !samePoseInput(jointPose?.touch, ref) || modelRef?.hash !== documentHash(model.document)) {
+      throw new Error('관절이 현재 모형과 손질 그림을 사용하지 않습니다. 관절부터 다시 계산해 주세요.')
+    }
+  }
+  return { touch, model, joints }
+}
+
+export type PoseStageSource = Awaited<ReturnType<typeof resolveStageSource>>
+
+export async function resolvePoseRigInputs(asset: AssetHandle, stageId: string, pose: PoseDraftInputs) {
+  const { touch, model, joints } = await resolveStageSource(asset, stageId, pose)
+  const fit = model && mannequinLayer(model.document)?.layer.mannequin
+  if (model && !fit) throw new Error('모형 작업본에 모형이 없습니다.')
+  return { setup: touch.document, model: fit ?? null, joints: joints?.document ?? null }
+}
+
+export async function readPoseBaseline(asset: AssetHandle, pose: PoseDraftInputs | undefined): Promise<PixelDocument | null> {
+  if (!pose?.baseline) return null
+  return parsePixelDocument(JSON.parse((await asset.blobs.get({ hash: pose.baseline, ext: 'json' })).toString('utf8')))
+}
