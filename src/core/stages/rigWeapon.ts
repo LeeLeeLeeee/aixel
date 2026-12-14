@@ -1,4 +1,4 @@
-import { resolvePoseRigInputs } from './taskInputs'
+import { activePoseInputs, resolvePoseRigInputs } from './taskInputs'
 /**
  * W56b 05 관절: the weapon bone the app makes from the 모형 and the picture, the 「무기」 check row, and 「무기 더하기」
  * and 「무기 빼기」. The bone is made by itself only when the design request names a held item or the character's
@@ -134,11 +134,11 @@ export async function setRigWeapon(target: StageTarget, request: RigWeaponReques
   }
   let changes
   if (request.add) {
-    const { fit, picture } = await weaponInputs(ctx, draft.origin?.inputs ?? [], draft.origin?.pose)
+    const { fit, picture } = await weaponInputs(ctx, draft.origin?.inputs ?? [], activePoseInputs(ctx.id, draft.origin))
     const add = weaponToAdd(await weaponFacts(ctx.asset, fit, picture, layer.skeleton), layer.skeleton, draft.document.height)
     if (!add) throw new Error('두 팔이 있는 몸에만 무기 뼈를 더할 수 있습니다')
     changes = setWeaponBone(draft.document, layer.id, { add })
-  } else changes = setWeaponBone(draft.document, layer.id, { remove: true, handEnd: await modelHandEnd(ctx, draft.origin?.inputs ?? [], layer.skeleton, draft.origin?.pose) })
+  } else changes = setWeaponBone(draft.document, layer.id, { remove: true, handEnd: await modelHandEnd(ctx, draft.origin?.inputs ?? [], layer.skeleton, activePoseInputs(ctx.id, draft.origin)) })
   await store(ctx).applyEdit({ author: 'human', reason: request.add ? '무기 더하기' : '무기 빼기', baseHash: request.documentHash, changes })
   return viewStage(ctx)
 }

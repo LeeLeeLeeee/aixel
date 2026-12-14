@@ -142,6 +142,10 @@ async function handPainted(stage: StageStore<PixelDocument>, draft: PixelDraft, 
   }
   const baseline = await readPoseBaseline(stage.asset, draft.origin?.pose)
   if (baseline) await collect(baseline, current, true)
+  else if (draft.origin?.startedFrom?.stageId === stage.stageId) {
+    // The history starts at a confirmed version. Its older paint and erasures are untracked.
+    for (const cell of remaining) hand.add(cell)
+  }
   return hand
 }
 

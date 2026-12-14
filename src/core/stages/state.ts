@@ -1,4 +1,4 @@
-import { readPoseBaseline, resolveStageSource } from './taskInputs'
+import { activePoseInputs, readPoseBaseline, resolveStageSource } from './taskInputs'
 import type { PoseDraftInputs } from '../stage'
 import { randomUUID } from 'node:crypto'
 import { partsBodyStatus } from '../bodyPlanLibrary'
@@ -711,8 +711,8 @@ async function startPreview(ctx: StageContext, draft: DraftFile<PixelDocument>):
   return url
 }
 
-export async function viewStage(ctx: StageContext, reading = false): Promise<StageView> {
-  const view = await viewUnheld(ctx, reading)
+export async function viewStage(ctx: StageContext, reading = false, poseKeptTouch?: InputRef): Promise<StageView> {
+  const view = await viewUnheld(ctx, reading, poseKeptTouch)
   if (ctx.id === DESIGN && ctx.asset.meta.kind === 'tileset') view.tilesetUpdates = await tilesetMaterialUpdates(ctx.asset)
   if (ctx.id === TOUCH && ctx.asset.meta.kind === 'prop') {
     view.propCanvas = propCanvasView(await readKindRequest(ctx.asset), await store(ctx).latestVersion(), view.draft?.documentHash ?? null)
@@ -722,7 +722,7 @@ export async function viewStage(ctx: StageContext, reading = false): Promise<Sta
   return heldWhy ? { ...view, heldWhy, confirmWhy: heldWhy, redoWhy: heldWhy } : view
 }
 
-async function viewUnheld(ctx: StageContext, reading: boolean): Promise<StageView> {
+async function viewUnheld(ctx: StageContext, reading: boolean, poseKeptTouch?: InputRef): Promise<StageView> {
   let lostInput: string | undefined
   const readInput = <T>(work: Promise<T>, fallback: T): Promise<T> => reading ? work.catch(() => {
     lostInput = '이 그림에 연결된 앞 판을 읽을 수 없습니다.'
@@ -745,19 +745,19 @@ async function viewUnheld(ctx: StageContext, reading: boolean): Promise<StageVie
     ? newestCandidate.createdAt > latest.committedAt : newestCandidate.number > latest.candidateCount) &&
     !(origin?.candidatesSeen !== undefined && newestCandidate.number <= origin.candidatesSeen)
   const newest = await newestInputs(ctx)
-  const restart = await selectedRestartInput(ctx, origin, newest)
+  const pose = activePoseInputs(ctx.id, ready?.origin)
+  const restart = pose ? null : await selectedRestartInput(ctx, origin, newest)
   const inputOrigin = origin ?? { inputs: latest?.inputs ?? (ctx.id === DESIGN ? await initialDesignInputs(ctx) : []) }
   const decisions = ctx.id === DESIGN ? (await designChoices(ctx)).map(({ latest }) => latest) : []
   const upstream = await readInput(upstreamChanges(ctx, {
-    ...inputOrigin, kept: [...(origin?.kept ?? []), ...decisions, ...(restart ? [restart] : [])]
-  }), []).then((changes) => origin?.pose ? changes.filter(({ stageId }) => stageId === TOUCH) : changes)
+    ...inputOrigin, kept: [...(origin?.kept ?? []), ...decisions, ...(restart ? [restart] : []), ...(poseKeptTouch ? [poseKeptTouch] : [])]
+  }), []).then((changes) => pose ? changes.filter(({ stageId }) => stageId === TOUCH) : changes)
   const pinned = ctx.id === DESIGN ? inputOrigin.inputs : await readInput(pinnedAssetInputs(ctx.asset, inputOrigin), [])
   const assetInputs = await assetInputViews(ctx.asset, pinned)
   const inputProblem = assetInputs.find(({ problem, used }) => problem && (ctx.id === DESIGN || used))?.problem
   const subject = ready?.document ?? latest?.document
   const emptyArtifacts: StageArtifacts = { checks: [], proposals: [] }
   const activeTaskBase = ready && ctx.id === TOUCH ? await readInput(pixelTaskBase(ctx, ready), null) : null
-  const pose = ready?.origin?.pose
   const poseSource = pose ? await resolveStageSource(ctx.asset, ctx.id, pose).catch(() => null) : null
   const poseWhy = pose && !poseSource ? '자세 확인의 앞 작업본이 바뀌었습니다. 다시 계산해 주세요.' : null
   const artifacts = subject ? await readInput(stageArtifacts(ctx, subject, origin?.inputs ?? latest?.inputs ?? [], activeTaskBase ?? undefined, poseSource ? pose : undefined), emptyArtifacts) : emptyArtifacts
@@ -820,7 +820,7 @@ async function viewUnheld(ctx: StageContext, reading: boolean): Promise<StageVie
   } : undefined
   if (partEdits && subject) {
     if (ready) {
-      const base = await readInput(readPoseBaseline(ctx.asset, pose), null) ??
+      const base = await readInput(readPoseBaseline(ctx.asset, origin?.pose), null) ??
         (startedFrom?.stageId === PARTS ? await pinnedDocument(startedFrom) : await draftStart(stage, ready))
       if (base) partEdits.draft = await countPartEdits(base, ready.document, method)
     }
@@ -1053,7 +1053,7 @@ export async function confirmPixelStageInLock(ctx: StageContext, seenHash: strin
   if (!draft || draft.origin?.pending || documentHash(draft.document) !== seenHash) {
     throw new Error('확정하려던 사이 작업본이 바뀌었습니다. 바뀐 작업본을 보고 다시 확정해 주세요.')
   }
-  if (draft.origin?.pose) throw new Error('자세 확인 일에서 모형, 관절, 부위를 함께 확정해 주세요.')
+  if (activePoseInputs(ctx.id, draft.origin)) throw new Error('자세 확인 일에서 모형, 관절, 부위를 함께 확정해 주세요.')
   const view = await viewStage(ctx)
   if (view.confirmWhy) throw new Error(view.confirmWhy)
   const checked = confirmNote(view, note)

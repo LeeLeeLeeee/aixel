@@ -1,3 +1,4 @@
+import { resolvePoseRigInputs } from './taskInputs'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -268,7 +269,7 @@ export async function runRigStage(prepared: PreparedStageRun, dir: string, optio
   const { asset, ctx, baseDocument } = prepared
   if (!baseDocument) throw new Error('실행할 그림이 없습니다')
   const check = prepared.task.kind === 'check'
-  const sources = await setupInputs(prepared)
+  const sources = await (prepared.pose ? resolvePoseRigInputs(asset, ctx.id, prepared.pose.source) : setupInputs(prepared))
   const previousParts = prepared.draft?.origin?.inputs[0]?.hash === prepared.inputs[0]?.hash ? prepared.draft?.document : undefined
   const result = await calculateRigStage({ ctx, baseDocument, check, previousParts, ...sources }, dir, {
     resourceRoot: prepared.resourceRoot, pythonPath: options.pythonPath ?? prepared.pythonPath, signal: options.signal, progress: options.progress

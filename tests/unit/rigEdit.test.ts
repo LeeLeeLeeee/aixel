@@ -143,6 +143,25 @@ it('한 부위의 가려진 칸만 받고 실행 전후의 손칠은 고르게 �
   expect([pixelAt(nextPicture, 1, 2), pixelAt(nextPicture, 1, 3)]).toEqual([RED, LIGHT])
 })
 
+it('칠 기록을 알 수 없는 복원 판에는 다시 그린 가려진 칸을 받기 전에 확인을 받는다', async () => {
+  const { stage } = await rigAsset('06-parts', 'biped')
+  const { document } = await stage.readDraft()
+  const layer = document.layers[0]
+  if (layer.kind !== 'rig-part') throw new Error('부위 레이어가 없습니다')
+  const torso = layer.shapes.find(({ partId }) => partId === 'torso')!
+  const version = await stage.commitVersion('human')
+  await stage.replaceDraft(document, 'human', {
+    inputs: version.inputs,
+    startedFrom: { assetId: stage.asset.meta.assetId, stageId: stage.stageId, version: version.version, hash: version.documentHash }
+  }, await stage.readDraft())
+  const picture = decodePng(await stage.asset.blobs.get(torso.image))
+  setPixel(picture, 1, 2, LIGHT)
+  const ai = await redrawRigPicture(stage.asset, document, 'torso', picture)
+  const comparison = await compareRigRedraw(stage, 'torso', document, ai, await stage.readDraft())
+  expect(comparison.problems).toEqual([])
+  expect(comparison.overlaps.map(({ x, y }) => [x, y])).toEqual([[2, 2]])
+})
+
 it.skipIf(!process.env.AIXEL_TEST_PYTHON)('그린 컷 검사에서 숨긴 자세를 비교하고 검사 통과와 관계없이 알림을 돌려준다', async () => {
   const { stage } = await rigAsset('06-parts', 'biped')
   const { asset } = stage
