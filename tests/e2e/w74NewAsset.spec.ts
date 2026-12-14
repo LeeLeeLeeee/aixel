@@ -360,7 +360,7 @@ test('N04 GLB의 렌더 판에서 고른 방향을 새 픽셀 캐릭터로 보�
       await button(page, '단계 화면으로').click()
       await shortcut.click()
       await expect(page.locator('.stage-title h1')).toHaveText('모델')
-      await expect(page.locator('.stage-message')).toContainText('고친 모델이 있습니다')
+      await expect(page.locator('.stage-message')).toHaveText('기본값 진행 멈춤 · 고친 모델 있음 · 확인 후 확정')
       expect(await modelStage.listVersions()).toEqual([])
       await button(page, '3D 모델 편집').click()
       await button(page, '되돌리기').click()
@@ -377,7 +377,7 @@ test('N04 GLB의 렌더 판에서 고른 방향을 새 픽셀 캐릭터로 보�
       await expect(input).toHaveCSS('color-scheme', 'dark')
       const earlier = page.locator('.scene-player').first()
       await earlier.getByRole('button', { name: '서', exact: true }).click()
-      await expect(earlier.locator('.pic-tag')).toContainText('서 w · 컷 1/1')
+      await expect(earlier.locator('.pic-tag')).toContainText('서 · 컷 1/1')
       const src = await earlier.locator('.pic img').getAttribute('src')
       for (const id of [SCENE_STAGES.model, SCENE_STAGES.materials, SCENE_STAGES.camera]) {
         expect(await new StageStore(model, id).listVersions()).toEqual([1])
