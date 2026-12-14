@@ -255,3 +255,20 @@ it('머리 자리와 그림이 겹치지 않아도 머리 줄 어긋남을 알�
     level: 'warn', ok: false, text: '머리 꼭대기가 손질 그림보다 37칸 아래'
   })
 })
+
+it('사람형의 머리 줄은 머리 위로 떨어진 칸도 센다', () => {
+  const plan = latestBodyPlan('humanoid')!
+  const view = defaultView('side', undefined)
+  const fit: MannequinFit = { template: plan.id, templateVersion: plan.version, body: {}, joints: {}, extras: [],
+    rest: drawPose(plan, view), view, scale: 30, ground: { x: 40, y: 44 } }
+  const picture = blankImage(80, 48)
+  const mask = partMask(fit, posedModel(fit), picture.width, picture.height)
+  const firstCell = mask.cells.findIndex((part) => part !== 0)
+  expect(firstCell).toBeGreaterThanOrEqual(3 * picture.width)
+  mask.cells.forEach((part, i) => { if (part) picture.data[i * 4 + 3] = 255 })
+  const top = () => mannequinChecks(fit, picture).find(({ id }) => id === 'top')
+  expect(top()).toMatchObject({ ok: true, text: '머리 꼭대기가 손질 그림과 같은 줄' })
+
+  picture.data[(firstCell - 3 * picture.width) * 4 + 3] = 255
+  expect(top()).toMatchObject({ ok: false, text: '머리 꼭대기가 손질 그림보다 3칸 아래' })
+})
