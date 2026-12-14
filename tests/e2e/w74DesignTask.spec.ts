@@ -107,6 +107,7 @@ test('D02a 시안 요청: 로그인 실패 뒤 다시, 그리는 중 취소, 정
       await button(page, '기사').click()
       await expect(taskHead(page)).toHaveText('디자인 고르기')
       await expect(page.getByRole('heading', { name: '시안 받기' })).toBeVisible()
+      await expect(page.getByLabel('실행할 AI')).toHaveCSS('color-scheme', 'dark')
       await page.getByLabel('실행할 AI').selectOption('codex')
       await page.getByLabel('시안 수').selectOption('1')
 

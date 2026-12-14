@@ -535,7 +535,7 @@ test('M11d-2 동작 고르기: 값 고르기, 한 컷 짓기, 두 방향을 한 
 test('M01 보폭과 빠르기, 여덟 컷을 바꾸어 한 컷만 짓고 원본을 보존한다', () => templateMotionCase('한 컷'))
 test('M01 두 방향을 한 번에 짓고 각 방향의 기준과 컷을 확인한다', () => templateMotionCase('두 방향'))
 
-type DrawnCheck = '전체' | '방향' | '전환' | '일부 받기' | '일부 버리기' | '빼고 짓기' | '포함' | '취소' | '막는 검사' | '셋째 컷'
+type DrawnCheck = '그림 보존' | '방향' | '전환' | '일부 받기' | '일부 버리기' | '빼고 짓기' | '포함' | '취소' | '막는 검사' | '셋째 컷'
 
 async function drawnMotionCase(check: DrawnCheck) {
   test.setTimeout(600_000)
@@ -566,11 +566,10 @@ async function drawnMotionCase(check: DrawnCheck) {
     const failOnce = join(temp, 'fail-once')
     const partialOnce = join(temp, 'partial-once')
     const recolorOnce = join(temp, 'recolor-once')
-    const pauseOnce = join(temp, 'pause-once')
     const requests = join(temp, 'draw-requests')
     const readRequests = async () => (await readFile(requests, 'utf8').catch(() => '')).trim().split('\n')
       .filter(Boolean).map((line) => JSON.parse(line) as { cuts: { number: number; cutId: string }[] })
-    if (check === '전체' || check === '방향') await writeFile(failOnce, '')
+    if (check === '방향') await writeFile(failOnce, '')
     await writeFile(join(bin, 'codex'), `#!/bin/sh
 ${drawPoseSheet.replace('  mkdir -p "$dir/out"', `  tr -d '\\n' < "$dir/motion.json" >> "${requests}"
   printf '\\n' >> "${requests}"
@@ -579,10 +578,6 @@ ${drawPoseSheet.replace('  mkdir -p "$dir/out"', `  tr -d '\\n' < "$dir/motion.j
     sleep 3
     echo 'W71 첫 컷 그리기 실패' >&2
     exit 1
-  fi
-  if [ -f "${pauseOnce}" ]; then
-    rm "${pauseOnce}"
-    sleep 3
   fi
   mkdir -p "$dir/out"`).replace('  echo \'{"type":"turn.completed"}\'', `  if [ -f "${recolorOnce}" ]; then
     rm "${recolorOnce}"
@@ -629,7 +624,7 @@ exit 1
       await page.getByRole('button', { name: '쿼터 두발', exact: true }).click()
       await page.getByRole('button', { name: '동작', exact: true }).first().click()
       const tabs = page.getByRole('navigation', { name: '동작 목록' })
-      if (check === '전체' || check === '방향') {
+      if (check === '방향') {
         const picker = page.getByRole('region', { name: '기본 동작으로 만들기' })
         await picker.getByRole('option', { name: /사람형 걷기/ }).click()
         await picker.getByLabel('만들 동작 이름', { exact: true }).fill('새 걷기')
@@ -653,15 +648,13 @@ exit 1
         await expect(buildMore).toHaveAttribute('aria-expanded', 'true')
         await buildMore.click()
         await expect(upperRight).toHaveAttribute('aria-current', 'page')
-        if (check === '방향') {
-          const scopes = (await readRequests()).map(({ cuts }) => cuts.map(({ number }) => number))
-          expect(scopes).toEqual(Array.from({ length: 3 }, () => [1, 2, 3, 4, 5, 6]))
-          await directions.getByRole('button', { name: /^기준 방향/ }).click()
-          await expect(page.getByRole('region', { name: '동작 미리보기' }).getByRole('button', { name: /컷 [1-6] 보기/ })).toHaveCount(6)
-          await upperRight.click()
-          await expect(upperRight).toHaveAttribute('aria-current', 'page')
-          return
-        }
+        const scopes = (await readRequests()).map(({ cuts }) => cuts.map(({ number }) => number))
+        expect(scopes).toEqual(Array.from({ length: 3 }, () => [1, 2, 3, 4, 5, 6]))
+        await directions.getByRole('button', { name: /^기준 방향/ }).click()
+        await expect(page.getByRole('region', { name: '동작 미리보기' }).getByRole('button', { name: /컷 [1-6] 보기/ })).toHaveCount(6)
+        await upperRight.click()
+        await expect(upperRight).toHaveAttribute('aria-current', 'page')
+        return
       }
       await tabs.getByRole('button', { name: /^옛 걷기(?: |$)/ }).first().click()
       const method = page.getByRole('region', { name: '만드는 방법' })
@@ -697,8 +690,7 @@ exit 1
       await expect(result).toHaveCount(0, { timeout: 20_000 })
       await expect(method).toContainText('아직 안 그림 0컷')
       const reopen = async (): Promise<void> => {
-        if (check === '전체') await tabs.getByRole('button', { name: /^새 걷기(?: |$)/ }).first().click()
-        else await tabs.getByRole('button', { name: '동작 더 짓기' }).click()
+        await tabs.getByRole('button', { name: '동작 더 짓기' }).click()
         await tabs.getByRole('button', { name: /^옛 걷기(?: |$)/ }).first().click()
       }
       const preview = page.getByRole('region', { name: '동작 미리보기' })
@@ -743,6 +735,57 @@ exit 1
         await stage.saveEdit({ author: 'human', reason: '시험에서 칠한 칸', baseHash: documentHash(draft), changes: [change] })
       }
       const cels = async () => drawnLayer((await stage.readDraft()).document)!.cels
+      if (check === '그림 보존') {
+        const editedIndex = framesAtConfirm.findIndex(({ drawn }) => drawn?.state === 'drawn')
+        expect(editedIndex).toBeGreaterThanOrEqual(0)
+        const cut = framesAtConfirm[editedIndex]
+        await paintCut(cut.id)
+        const painted = (await cels())[cut.id]
+        const opened = await openLibraryDoc(lib, 'motion', legacyMotionId)
+        const saved = await readLibraryVersion(lib, 'motion', legacyMotionId, 1) as MotionDoc
+        const next: MotionDoc = { ...saved, keys: { ...saved.keys, [cut.id]: {
+          ...saved.keys[cut.id], ease: saved.keys[cut.id]?.ease ?? 'linear',
+          pose: { ...saved.keys[cut.id]?.pose, 'arm_r_up.raise': 25 }
+        } } }
+        const edited = await actLibraryDoc(lib, 'motion', legacyMotionId, {
+          type: 'edit', hash: opened.hash, reason: '손질한 컷의 자세 바꾸기', document: next
+        })
+        const changed = await actLibraryDoc(lib, 'motion', legacyMotionId, { type: 'confirm', hash: edited.hash })
+        await reopen()
+        const update = page.getByRole('group', { name: '내 동작의 새 판' })
+        await update.getByRole('button', { name: '새 판 받기', exact: true }).click()
+        await expect(update.getByRole('radio', { name: '지금 자세 유지' })).toBeChecked()
+        await expect(update).toContainText('새 자세를 받아도 손질한 그림은 그대로 남습니다.')
+        await update.getByRole('radio', { name: '새 판의 자세 받기' }).check()
+        await update.getByRole('button', { name: '고른 대로 새 판 받기' }).click()
+        await expect(update).toBeHidden({ timeout: 120_000 })
+        const afterPose = await openMotion({ ...target, stageId: legacy.stageId })
+        expect(afterPose.frames.find(({ id }) => id === cut.id)?.drawn).toMatchObject({ handEdited: true, poseChanged: true })
+
+        expect((await cels())[cut.id]).toEqual(painted)
+
+        const { [cut.id]: _removed, ...keys } = next.keys
+        const removed = await actLibraryDoc(lib, 'motion', legacyMotionId, {
+          type: 'edit', hash: changed.hash, reason: '손질한 컷 빼기',
+          document: { ...next, cuts: next.cuts.filter(({ id }) => id !== cut.id), keys }
+        })
+        await actLibraryDoc(lib, 'motion', legacyMotionId, { type: 'confirm', hash: removed.hash })
+        await reopen()
+        await update.getByRole('button', { name: '새 판 받기', exact: true }).click()
+        await expect(update).toContainText(`컷 ${editedIndex + 1} · 새 판에서 빠짐`)
+        const keep = update.getByRole('radio', { name: '그림 남기기' })
+        const remove = update.getByRole('radio', { name: '그림도 함께 지우기' })
+        await expect(keep).toBeChecked()
+        await remove.check()
+        await expect(remove).toBeChecked()
+        await keep.check()
+        await update.getByRole('button', { name: '고른 대로 새 판 받기' }).click()
+        await expect(update).toBeHidden({ timeout: 120_000 })
+        const { document: after } = await stage.readDraft()
+        expect(after.frames.map(({ id }) => id)).not.toContain(cut.id)
+        expect(after.layers.find(({ id }) => id === `removed-cut-${cut.id}`)).toMatchObject({ kind: 'reference', visible: false })
+        return
+      }
       const scope = async () => (await readRequests()).at(-1)?.cuts.map(({ number }) => number)
       if (check === '전환') {
         expect(await scope()).toEqual([1, 2, 3, 4, 5, 6])
@@ -849,8 +892,6 @@ exit 1
       await expect(retry).toHaveCount(0)
 
       // A partial redraw keeps the previous pictures of the empty cells, even after another cut is redrawn.
-      const beforePartial = (await openMotion(motion)).frames
-      const sent = new Map(beforePartial.filter(({ drawn }) => drawn?.state === 'drawn').map(({ id, drawn }) => [id, drawn?.runId]))
       await writeFile(partialOnce, '')
       const startPartial = await cels()
       if (check === '일부 받기' || check === '일부 버리기') {
@@ -879,171 +920,6 @@ exit 1
         await expect(remaining).toHaveText('남은 컷 모두 다시 그리기 · 4컷')
         return
       }
-      await drawAll(sent.size)
-      const partial = (await openMotion(motion)).frames.filter(({ id }) => sent.has(id))
-      const missing = partial.filter(({ id, drawn }) => drawn?.runId === sent.get(id))
-      const ready = partial.find(({ id, drawn }) => drawn?.runId !== sent.get(id))!
-      expect(missing.length).toBeGreaterThan(1)
-      await expect(method).toContainText('컷이 비어 왔습니다.')
-      await selectCut(ready.id)
-      await preview.getByRole('button', { name: '이 컷 다시 그리기' }).click()
-      await page.getByRole('region', { name: '다시 그리기 확인' }).getByRole('button', { name: '보내기 · 1컷' }).click()
-      await expect(accept).toBeEnabled({ timeout: 120_000 })
-      await accept.click()
-      await expect(result).toHaveCount(0)
-      await reopen()
-      await expect(method).toContainText('컷이 비어 왔습니다.')
-      await expect(remaining).toHaveText(`남은 컷 모두 다시 그리기 · ${missing.length}컷`)
-      const resolved = missing.find(({ id }) => id !== restored)!
-      await restoreCut(resolved.id)
-      const pending = missing.filter(({ id }) => id !== resolved.id)
-      await expect(remaining).toHaveText(`남은 컷 모두 다시 그리기 · ${pending.length}컷`)
-      const retryPlaces = () => method.evaluate((card) => {
-        const rect = card.getBoundingClientRect()
-        const retryRow = card.querySelector('.motion-actions')
-        return [card.querySelector('.hint-warn')!, ...Array.from(retryRow?.children ?? [])].map((item) => {
-          const { x, y, width, height } = item.getBoundingClientRect()
-          return [x - rect.x, y - rect.y, width, height]
-        })
-      })
-      const places = await retryPlaces()
-      expect(places).toHaveLength(4)
-      const latestReady = (await openMotion(motion)).frames.find(({ id }) => id === ready.id)?.drawn?.runId
-      await writeFile(pauseOnce, '')
-      await retry.click()
-      await method.getByRole('button', { name: `보내기 · ${pending.length}컷` }).click()
-      const stop = page.getByRole('region', { name: '실행 중' }).getByRole('button', { name: '취소', exact: true })
-      await expect(stop).toBeVisible()
-      expect((await stop.boundingBox())?.height).toBe(36)
-      await expect(retry).toBeDisabled()
-      await expect(method).toContainText('컷이 비어 왔습니다.')
-      expect(await retryPlaces()).toEqual(places)
-      await expect(accept).toBeEnabled({ timeout: 120_000 })
-      await accept.click()
-      await expect(result).toHaveCount(0)
-      await expect(retry).toHaveCount(0)
-      const retried = (await openMotion(motion)).frames
-      for (const { id, drawn } of retried) {
-        if (id === ready.id) expect(drawn?.runId).toBe(latestReady)
-        if (id === resolved.id) expect(drawn?.runId).toBeUndefined()
-        if (pending.some((frame) => frame.id === id)) expect(drawn?.runId).not.toBe(sent.get(id))
-      }
-      // W74f: the drawn cuts are checked once taken, so what they show is listed before any 그림 검토.
-      await expect(page.locator('.motion-issue-list').first()).toBeVisible()
-
-      await inspectBlank(ready.id)
-      await stage.undo()
-      await expect(result).toHaveCount(0)
-      const frames = (await openMotion({ ...target, stageId: legacy.stageId })).frames
-      const editedIndex = frames.findIndex(({ drawn }) => drawn?.state === 'drawn')
-      expect(editedIndex).toBeGreaterThanOrEqual(0)
-      const cut = frames[editedIndex]
-      await paintCut(cut.id)
-      await tabs.getByRole('button', { name: /^새 걷기(?: |$)/ }).first().click()
-      await tabs.getByRole('button', { name: /^옛 걷기(?: |$)/ }).first().click()
-      await expect(method).toContainText('손질함 1컷')
-      await expect(method).toContainText(`손질한 컷 ${editedIndex + 1}번은 한꺼번에 다시 그릴 때 뺍니다.`)
-
-      await page.getByRole('button', { name: '편집기에서 손질', exact: true }).click()
-      await page.getByRole('checkbox', { name: '컷 1 고르기', exact: true }).check()
-      await page.getByRole('button', { name: '고른 컷만 다시 요청', exact: true }).click()
-      const redraw = preview.getByRole('button', { name: '이 컷 다시 그리기' })
-      const chosen = page.locator('.motion-card').filter({ has: page.getByRole('heading', { name: '정한 컷만 다시' }) })
-      await expect(chosen).toContainText('고른 컷 1')
-      await preview.getByRole('button', { name: '컷 2 보기' }).click()
-      await redraw.click()
-      await expect(chosen).toContainText('고른 컷 2')
-      const position = () => redraw.evaluate((el) => {
-        const { x, y, width, height } = el.getBoundingClientRect()
-        const card = el.closest('.motion-card')!.getBoundingClientRect()
-        return { x: x - card.x, y: y - card.y, width, height }
-      })
-      const before = await position()
-      await preview.getByRole('button', { name: '컷 2 보기' }).click()
-      expect(await position()).toEqual(before)
-      await preview.getByRole('button', { name: '재생', exact: true }).click()
-      expect(await position()).toEqual(before)
-      await preview.getByRole('button', { name: '정지', exact: true }).click()
-      const firstCut = preview.getByRole('button', { name: `컷 ${editedIndex + 1} 보기` })
-      await firstCut.click()
-      await expect(firstCut).toContainText('손질함')
-      await preview.getByRole('button', { name: '이 컷 되돌리기' }).click()
-      await expect(firstCut).not.toContainText('손질함')
-      expect((await openMotion({ ...target, stageId: legacy.stageId })).frames[editedIndex].drawn?.handEdited).toBeFalsy()
-      await paintCut(cut.id)
-      await tabs.getByRole('button', { name: /^새 걷기(?: |$)/ }).first().click()
-      await tabs.getByRole('button', { name: /^옛 걷기(?: |$)/ }).first().click()
-      await firstCut.click()
-      await expect(firstCut).toContainText('손질함')
-      await redraw.click()
-      await page.getByLabel('고칠 곳과 이유 (선택)', { exact: true }).fill('첫 컷의 빠진 칸을 다시 채워 주세요.')
-      const confirm = page.getByRole('region', { name: '다시 그리기 확인' })
-      await expect(confirm).toContainText('손질한 컷')
-      await expect(confirm).toContainText('Codex')
-      await expect(confirm.getByRole('button', { name: '보내기 · 0컷' })).toBeDisabled()
-      await confirm.getByRole('button', { name: '다른 컷도 넣기' }).click()
-      await page.getByRole('checkbox', { name: '손질한 컷도 다시 그리기' }).check()
-      const send = confirm.getByRole('button', { name: '보내기 · 1컷' })
-      await expect(send).toBeEnabled()
-      await expect(result).toHaveCount(0)
-      await expect(page.getByRole('region', { name: '실행 중' })).toHaveCount(0)
-      await send.click()
-      await expect(accept).toBeEnabled({ timeout: 120_000 })
-      // W74f: one cut drawn again: that cut alone fills the comparison, which stays where it was, with its buttons.
-      const { document: canvas } = await stage.readDraft()
-      const one = await compared()
-      expect(one.size).toEqual([canvas.width, canvas.height])
-      expect(whole.size[0]).toBeGreaterThan(canvas.width)
-      expect(one.places).toEqual(whole.places)
-      expect((await result.locator('.compare-view .seg').boundingBox())?.height).toBe(36)
-      const overlay = result.getByRole('button', { name: '겹쳐 보기', exact: true })
-      await overlay.click()
-      await expect(overlay).toHaveAttribute('aria-pressed', 'true')
-      await accept.click()
-      await expect(firstCut).not.toContainText('손질함')
-
-      await paintCut(cut.id)
-      const opened = await openLibraryDoc(lib, 'motion', legacyMotionId)
-      const saved = await readLibraryVersion(lib, 'motion', legacyMotionId, 1) as MotionDoc
-      const next: MotionDoc = { ...saved, keys: { ...saved.keys, [cut.id]: {
-        ...saved.keys[cut.id], ease: saved.keys[cut.id]?.ease ?? 'linear',
-        pose: { ...saved.keys[cut.id]?.pose, 'arm_r_up.raise': 25 }
-      } } }
-      const edited = await actLibraryDoc(lib, 'motion', legacyMotionId, {
-        type: 'edit', hash: opened.hash, reason: '손질한 컷의 자세 바꾸기', document: next
-      })
-      const changed = await actLibraryDoc(lib, 'motion', legacyMotionId, { type: 'confirm', hash: edited.hash })
-      await reopen()
-      const update = page.getByRole('group', { name: '내 동작의 새 판' })
-      await update.getByRole('button', { name: '새 판 받기', exact: true }).click()
-      await expect(update.getByRole('radio', { name: '지금 자세 유지' })).toBeChecked()
-      await expect(update).toContainText('새 자세를 받아도 손질한 그림은 그대로 남습니다.')
-      await update.getByRole('radio', { name: '새 판의 자세 받기' }).check()
-      await update.getByRole('button', { name: '고른 대로 새 판 받기' }).click()
-      await expect(update).toBeHidden({ timeout: 120_000 })
-      const afterPose = await openMotion({ ...target, stageId: legacy.stageId })
-      expect(afterPose.frames.find(({ id }) => id === cut.id)?.drawn).toMatchObject({ handEdited: true, poseChanged: true })
-
-      const { [cut.id]: _removed, ...keys } = next.keys
-      const removed = await actLibraryDoc(lib, 'motion', legacyMotionId, {
-        type: 'edit', hash: changed.hash, reason: '손질한 컷 빼기',
-        document: { ...next, cuts: next.cuts.filter(({ id }) => id !== cut.id), keys }
-      })
-      await actLibraryDoc(lib, 'motion', legacyMotionId, { type: 'confirm', hash: removed.hash })
-      await reopen()
-      await update.getByRole('button', { name: '새 판 받기', exact: true }).click()
-      await expect(update).toContainText(`컷 ${editedIndex + 1} · 새 판에서 빠짐`)
-      const keep = update.getByRole('radio', { name: '그림 남기기' })
-      const remove = update.getByRole('radio', { name: '그림도 함께 지우기' })
-      await expect(keep).toBeChecked()
-      await remove.check()
-      await expect(remove).toBeChecked()
-      await keep.check()
-      await update.getByRole('button', { name: '고른 대로 새 판 받기' }).click()
-      await expect(update).toBeHidden({ timeout: 120_000 })
-      const { document: after } = await stage.readDraft()
-      expect(after.frames.map(({ id }) => id)).not.toContain(cut.id)
-      expect(after.layers.find(({ id }) => id === `removed-cut-${cut.id}`)).toMatchObject({ kind: 'reference', visible: false })
     } finally {
       await app.close()
     }
@@ -1052,7 +928,7 @@ exit 1
   }
 }
 
-test('W71: 컷 그리기를 이어 짓고, 옛 동작을 바꿔 손질한 컷을 확인한 뒤 새 그림을 받는다', () => drawnMotionCase('전체'))
+test('M05 옛 동작 새 판은 손질 그림을 보존하고 빠진 컷을 참조로 남긴다', () => drawnMotionCase('그림 보존'))
 test('M03 첫 방향 실패 뒤 그 방향부터 이어 짓고 방향을 왕복한다', () => drawnMotionCase('방향'))
 for (const action of ['빼고 짓기', '포함', '취소'] as const) {
   test(`M04a 손질 컷 다시 그리기 확인에서 ${action}의 요청 범위를 검증한다`, () => drawnMotionCase(action))

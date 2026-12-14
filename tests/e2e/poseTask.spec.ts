@@ -1,7 +1,12 @@
 import { expect, test, type Page } from '@playwright/test'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { openAsset } from '../../src/core/asset'
-import type { PixelDocument } from '../../src/core/methods/pixel/document'
+import { openAsset, type AssetHandle } from '../../src/core/asset'
+import { importPicture } from '../../src/core/importPicture'
+import type { Library } from '../../src/core/library'
+import { PIXEL_SCHEMA_VERSION, type PixelDocument, type RigPartLayer } from '../../src/core/methods/pixel/document'
+import type { RigFolderJson } from '../../src/core/methods/pixel/rigFolder'
+import { readRigFolder } from '../../src/core/methods/pixel/rigFolderIo'
 import { guideImage, initialFit, mannequinLayer } from '../../src/core/methods/pixel/mannequin'
 import { hiddenCells, paintShape, setPartPoint } from '../../src/core/methods/pixel/rigChanges'
 import { blankImage, decodePng, encodePng, pixelAt, setPixel } from '../../src/core/png'
@@ -185,6 +190,160 @@ test('R02 · 두발과 네발에서 부위 고르기, 표시 전환과 비교', 
         await expect(button(page, '전후 비교 선')).toBeVisible()
         await backToLibrary(page)
       }
+    })
+  } finally {
+    await f.dispose()
+  }
+})
+
+const DARK = '#14121a'
+const RED = '#c0602e'
+const LIGHT = '#f0c09a'
+const W = 32
+const H = 24
+
+/** A small 네발 rig with the 3D model's part ids (`fl_l_up`), so every name on screen comes from an id. */
+function quadrupedRigJson(): RigFolderJson {
+  const bone = (name: string, parent: string | null, pivot: [number, number], part: string) => ({ name, parent, pivot, radius: 1, part })
+  return {
+    version: 1,
+    char: 'test',
+    body: 'quadruped',
+    canvas: [W, H],
+    ground_y: 22,
+    height: 20,
+    bones: [
+      bone('spine', null, [8, 10], 'spine'),
+      bone('chest', 'spine', [20, 10], 'spine'),
+      bone('neck', 'chest', [22, 8], 'head'),
+      bone('head', 'neck', [24, 6], 'head'),
+      bone('tail_1', 'spine', [6, 9], 'tail_1'),
+      bone('fl_l_up', 'chest', [19, 13], 'fl_l_up'),
+      bone('fl_l_lo', 'fl_l_up', [19, 17], 'fl_l_lo'),
+      bone('hl_l_thigh', 'spine', [8, 13], 'hl_l_thigh'),
+      bone('hl_l_shin', 'hl_l_thigh', [8, 17], 'hl_l_shin')
+    ],
+    ik: { fl_l: { bones: ['fl_l_up', 'fl_l_lo'], end: [19, 21], bend: -1 }, hl_l: { bones: ['hl_l_thigh', 'hl_l_shin'], end: [8, 21], bend: 1 } },
+    slots: ['tail_1', 'hl_l_thigh', 'hl_l_shin', 'spine', 'fl_l_up', 'fl_l_lo', 'head'].map((name) => ({
+      name, bone: name === 'head' ? 'neck' : name, part: name, bones: name === 'spine' ? ['spine', 'chest'] : name === 'head' ? ['neck', 'head'] : [name]
+    })),
+    tips: { head: [27, 4], tail_1: [2, 8] },
+    rest: null,
+    thickness: {},
+    edits: [],
+    symbols: { '.': null, '1': DARK, '2': RED, '3': LIGHT },
+    base: 'base.png'
+  } as unknown as RigFolderJson
+}
+
+const rows = (w: number, h: number, c: string): string[] => Array.from({ length: h }, () => c.repeat(w))
+const QUADRUPED_PARTS: Record<string, { at: [number, number]; rows: string[] }> = {
+  spine: { at: [6, 8], rows: rows(16, 5, '1') },
+  head: { at: [22, 3], rows: rows(6, 6, '2') },
+  tail_1: { at: [2, 8], rows: rows(4, 2, '1') },
+  fl_l_up: { at: [18, 13], rows: rows(2, 4, '3') },
+  fl_l_lo: { at: [18, 17], rows: rows(2, 5, '3') },
+  hl_l_thigh: { at: [7, 13], rows: rows(2, 4, '3') },
+  hl_l_shin: { at: [7, 17], rows: rows(2, 5, '3') }
+}
+
+async function legacyQuadruped(lib: Library, temp: string): Promise<AssetHandle> {
+  const png = join(temp, 'base.png')
+  const picture = blankImage(W, H)
+  const colors: Record<string, string> = { '1': DARK, '2': RED, '3': LIGHT }
+  for (const { at, rows: lines } of Object.values(QUADRUPED_PARTS)) {
+    lines.forEach((line, y) => [...line].forEach((c, x) => { if (colors[c]) setPixel(picture, at[0] + x, at[1] + y, colors[c]) }))
+  }
+  await writeFile(png, encodePng(picture))
+  const { assetId } = await importPicture(lib, png, { name: '네발 시험', palette: [DARK, RED, LIGHT] })
+  const meta = join(lib.root, 'assets', assetId, 'meta.json')
+  await writeFile(meta, JSON.stringify({ ...JSON.parse(await readFile(meta, 'utf8')), partRig: 'quadruped' }))
+  const asset = await openAsset(lib, assetId)
+  const { layer } = await readRigFolder({ rig: quadrupedRigJson(), parts: QUADRUPED_PARTS }, { blobs: asset.blobs }, { layerId: 'rig', frameId: 'f1' })
+  const base = { schemaVersion: PIXEL_SCHEMA_VERSION, width: W, height: H, palette: [DARK, RED, LIGHT], frames: [{ id: 'f1', durationMs: 100 }], tags: [] }
+  const picLayer = { id: 'body', name: '기준 그림', visible: true, kind: 'pixel', cels: { f1: { image: await asset.blobs.put(encodePng(picture), 'png'), x: 0, y: 0, z: 0 } } }
+  const jointsLayer: RigPartLayer = { id: 'rig', name: '관절', kind: 'rig-part', visible: true, parts: [], shapes: [], frames: {}, skeleton: layer.skeleton }
+  const joints = new StageStore<PixelDocument>(asset, '05-joints')
+  await joints.createDraft({ ...base, layers: [picLayer, jointsLayer] } as PixelDocument, 'tool:test')
+  const parts = new StageStore<PixelDocument>(asset, '06-parts')
+  await parts.createDraft({ ...base, layers: [layer] } as PixelDocument, 'tool:test')
+  // The parts check as Python writes it: part ids in the words (사용성 20).
+  const check = (id: string, label: string, text: string) => ({ id, label, level: 'notice', ok: false, text, amount: '', cells: [], cellCount: 0, frameId: null, candidateId: null, proposalId: null })
+  const judged = documentHash((await parts.readDraft()).document)
+  await mkdir(join(parts.dir, 'checks'), { recursive: true })
+  await writeFile(join(parts.dir, 'checks', `${judged}.json`), JSON.stringify({ documentHash: judged, proposals: [], checks: [
+    check('offPicture', '그림 밖 관절', '그림 밖 관절: fl_l_lo (19, 17)'),
+    check('misassigned', '부위 배정', '잘못 배정 의심: fl_l_up 3칸, hl_l_shin 2칸')
+  ] }))
+
+  return asset
+}
+
+test('R02 · 옛 네발 리그의 뼈 선, 관절 이름과 부위 검사 이름', async () => {
+  const f = await lnFixture('네발 리그 이름')
+  try {
+    const asset = await legacyQuadruped(f.library, join(f.userData, '..'))
+    const joints = new StageStore<PixelDocument>(asset, JOINTS)
+    await f.run(async (page) => {
+      const named = (name: string) => button(page, name)
+      await named('네발 시험').click()
+
+      // 1. 관절 단계 편집기: 뼈 선, 마우스를 올린 점의 이름, 관절 도구로 끌기는 그대로.
+      await page.getByRole('button', { name: /관절/ }).first().click()
+      // U2: with blocking findings the to-do's 「편집기에서 손질」 opens the editor; the confirm card has no 직접 고치기.
+      await page.getByRole('button', { name: /^(직접 고치기|편집기에서 손질)$/ }).first().click()
+      await expect(page.locator('h1:visible')).toContainText('편집기')
+      const hit = page.locator('.ed-hit')
+      const tools = page.getByRole('navigation', { name: '도구' })
+      const jointTool = tools.getByRole('button', { name: '관절', exact: true })
+      await expect(hit).toBeVisible()
+      await expect(jointTool).toHaveAttribute('aria-pressed', 'true')
+      const box = await hit.boundingBox()
+      if (!box) throw new Error('no canvas')
+      const zoom = Number.parseInt(await page.locator('.ed-zoom span').innerText(), 10)
+      const at = (x: number, y: number): [number, number] => [box.x + (x + 0.5) * zoom, box.y + (y + 0.5) * zoom]
+      const savedPivot = async (id: string) => {
+        const rig = (await joints.readDraft()).document.layers.find((l) => l.kind === 'rig-part')
+        return rig?.skeleton?.bones.find((bone) => bone.id === id)?.pivot
+      }
+      await expect(page.locator('.ed-joint-bones line')).toHaveCount(12)
+      await page.mouse.move(...at(19, 17))
+      await expect(page.locator('.ed-joint-name')).toHaveText('왼 앞 무릎')
+      await page.mouse.move(...at(8, 13))
+      await expect(page.locator('.ed-joint-name')).toHaveText('왼 뒷다리 고관절')
+      const before = documentHash((await joints.readDraft()).document)
+      await page.mouse.move(...at(19, 17))
+      await page.mouse.down()
+      await page.mouse.move(...at(20, 17), { steps: 4 })
+      await page.mouse.up()
+      await expect.poll(() => savedPivot('fl_l_lo')).toEqual({ x: 20, y: 17 })
+      const undo = page.locator('.ed-history-btns').getByRole('button', { name: '되돌리기' })
+      await undo.click()
+      await expect.poll(async () => documentHash((await joints.readDraft()).document)).toBe(before)
+
+      // 목과 목 밑의 가운데에서는 이름표가 가리킨 관절이 움직인다.
+      await page.mouse.move(...at(23, 7))
+      await expect(page.locator('.ed-joint-name')).toHaveText('목')
+      await page.mouse.down()
+      await page.mouse.move(...at(23, 8), { steps: 4 })
+      await expect(page.locator('.ed-point-strong + .ed-mark-label')).toHaveText('목 (23, 8)')
+      await page.mouse.up()
+      await expect.poll(() => savedPivot('head')).toEqual({ x: 23, y: 8 })
+      expect(await savedPivot('neck')).toEqual({ x: 22, y: 8 })
+      await expect(page.locator('.ed-joint-name')).toHaveText('목')
+      await undo.click()
+      await expect.poll(async () => documentHash((await joints.readDraft()).document)).toBe(before)
+      await named('단계 화면으로').click()
+
+      // 2. 부위 검사 결과는 부위 이름으로.
+      await page.getByRole('button', { name: /^(?!동작 · ).*부위/ }).first().click()
+      // U2 folds the 「보면 좋은 것」 groups of 할 일; open the two whose lines name parts.
+      for (const title of ['그림 밖 관절', '부위 배정']) await page.locator('.character-todos summary').filter({ hasText: title }).first().click()
+      const offPicture = page.getByText('그림 밖 관절 · 그림 밖 관절:').first()
+      await offPicture.scrollIntoViewIfNeeded()
+      await expect(page.getByText('그림 밖 관절: 왼 앞다리 아래 (19, 17)')).toBeVisible()
+      await expect(page.getByText('잘못 배정 의심: 왼 앞다리 위 3칸, 왼 뒷다리 정강이 2칸')).toBeVisible()
+      expect(await page.locator('main, .app').first().innerText()).not.toMatch(/\b(?:fl|hl)_l_/)
     })
   } finally {
     await f.dispose()
