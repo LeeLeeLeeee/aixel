@@ -18,12 +18,14 @@ import { setAssetFinish, versionRef } from '../../src/core/stages/state'
 import { FINISH_OFF, FINISH_STEP_ON } from '../../src/shared/finish'
 import { DIRECTIONS_STAGE, withFlips } from '../../src/shared/rig'
 import { seedTouch } from '../fixtures/rigCharacter'
+import { openTaskSend } from './stageScreen'
+import { prepareTaskFixture } from './taskFixture'
 
 test('W74: 일 줄에서 보낼 묶음을 비교하고 aixel 보관함에 내보낸다', async () => {
   registerBuiltinMethods()
-  const temp = await mkdtemp(join(tmpdir(), 'aixel-send-task-'))
+  const fixture = await prepareTaskFixture('보내기 시험')
   try {
-    const lib = await createLibrary(join(temp, 'lib'), '보내기 시험')
+    const lib = fixture.library
     const { asset } = await createCharacter(lib.root, { name: '기사', request: '작은 기사', gameId: null })
     const image = blankImage(64, 64)
     for (let y = 16; y < 48; y++) {
@@ -33,15 +35,14 @@ test('W74: 일 줄에서 보낼 묶음을 비교하고 aixel 보관함에 내보
     await seedPixel(asset)
     await sendToGame(lib, asset.meta.assetId, 1)
 
-    const app = await electron.launch({ args: ['.', `--user-data-dir=${join(temp, 'user')}`], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
+    const app = await electron.launch(fixture.launch)
     try {
       const page = await app.firstWindow()
       await page.setViewportSize({ width: 1440, height: 900 })
       const button = (name: string) => page.getByRole('button', { name, exact: true })
       await button('기사').click()
       await expect(page.locator('.asset-line .asset-finish')).toHaveCount(0)
-      await page.locator('.task-strip').getByRole('button', { name: /^게임에 보내기/ }).click()
-      await expect(page.getByRole('heading', { name: '게임에 보내기', exact: true })).toBeVisible()
+      await openTaskSend(page)
       const plan = page.getByRole('table', { name: '보낼 판' })
       await expect(plan.getByRole('rowheader', { name: '기준 그림' })).toBeVisible()
       await button('기준 그림 비교 보기').click()
@@ -74,7 +75,7 @@ test('W74: 일 줄에서 보낼 묶음을 비교하고 aixel 보관함에 내보
       await send.click()
       await expect(page.getByRole('region', { name: 'aixel 보관함에 내보내기' })).toContainText('2번째 묶음')
       await expect(page.getByRole('region', { name: '게임에서 가져오기' })).toContainText('「aixel에서 가져오기」')
-      const bundle = join(libraryPaths.export(lib.root, asset.meta.assetId), 'export.json')
+      const bundle = join(fixture.bundleDir(asset.meta.assetId), 'export.json')
       expect(JSON.parse(await readFile(bundle, 'utf8'))).toMatchObject({ name: '기사', exportVersion: 2 })
       await button('기사').click()
       await expect(page.locator('.task-strip')).toBeVisible()
@@ -82,7 +83,7 @@ test('W74: 일 줄에서 보낼 묶음을 비교하고 aixel 보관함에 내보
       await app.close()
     }
   } finally {
-    await rm(temp, { recursive: true, force: true })
+    await fixture.dispose()
   }
 })
 

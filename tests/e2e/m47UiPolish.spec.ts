@@ -23,6 +23,7 @@ import { blankImage, encodePng, setPixel } from '../../src/core/png'
 import { documentHash, StageStore } from '../../src/core/stage'
 import { quarterBiped } from '../fixtures/quarterBiped'
 import { openNewAsset } from './newAsset'
+import { toStageScreen } from './stageScreen'
 
 const DARK = '#14121a'
 const RED = '#c0602e'
@@ -198,6 +199,7 @@ test('M47 2: 게임에 보낸 뒤 「보냄」과 「폴더 열기」가 한 줄
 test('M47 6: 편집기 「뒤 컷 겹쳐 보기」, 마지막 컷에서는 없음', async () => {
   await withApp('onion', async (lib, temp) => { await confirmedPicture(lib, temp, '세 컷', { cuts: 3 }) }, async (page) => {
     await button(page, '세 컷').click()
+    await toStageScreen(page, '손질')
     await button(page, '직접 고치기').click()
     await expect(page.locator('.ed-hit')).toBeVisible()
     await expect(page.locator('.ed-cut-chip')).toContainText('컷 1')
@@ -237,7 +239,7 @@ test('M47 1: 단추 글자는 한 줄이고 1440과 900 폭에서 창 밖으로 
     await page.getByRole('tab', { name: /^에셋/ }).click()
     await sweep('라이브러리 에셋')
     await button(page, '쿼터 두발').click()
-    await page.locator('.strip-box[title="부위"]').click()
+    await toStageScreen(page, '부위')
     await expect(page.locator('.pic-area')).toBeVisible()
     await sweep('부위 단계')
     await page.getByRole('button', { name: '동작', exact: true }).first().click()
@@ -245,6 +247,7 @@ test('M47 1: 단추 글자는 한 줄이고 1440과 900 폭에서 창 밖으로 
     await sweep('동작 화면')
     await button(page, '라이브러리').click()
     await button(page, '같은 판').click()
+    await toStageScreen(page, '손질')
     await expect(page.locator('.pic-area')).toBeVisible()
     await sweep('손질 단계')
     await button(page, '직접 고치기').click()

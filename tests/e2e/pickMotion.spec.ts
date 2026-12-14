@@ -21,6 +21,7 @@ import { TEMPLATE_BUILD } from '../../src/shared/motions'
 import type { MotionDoc } from '../../src/shared/mannequinMotion'
 import { basisOf, clampValue, defaultValues, TEMPLATE_VERSION, templateById, templateMotion } from '../../src/shared/motionTemplates'
 import { quarterBiped } from '../fixtures/quarterBiped'
+import { toStageScreen } from './stageScreen'
 
 // M11d-2 「동작 고르기」 on a quarter-view biped drawn in two directions (se, ne): pick a 동작 틀, slide 보폭, try one
 // cut, then 「이 캐릭터에 짓기」 builds both directions in one press. The preview and the main buttons stay where they
@@ -84,7 +85,7 @@ FAKE_PLAN='${pose}' exec node "${resolve('tests/fixtures/fake-cli.mjs')}" "$@"
       await page.evaluate(() => localStorage.setItem('aixel.runTool', 'codex'))
       await page.getByRole('button', { name: '쿼터 두발', exact: true }).click()
       // M42: with 06 부위 confirmed, 동작 is at hand on every stage, 04 손질 too.
-      await page.locator('.strip-box[title="손질"]').click()
+      await toStageScreen(page, '손질')
       await expect(page.locator('.strip-box[title="손질"]')).toHaveAttribute('aria-current', 'step')
       await page.getByRole('button', { name: '동작', exact: true }).first().click()
       const picker = page.getByRole('region', { name: '기본 동작으로 만들기' })
@@ -369,7 +370,8 @@ FAKE_PLAN='${pose}' exec node "${fake}" "$@"
       await shot(page, '03-built')
       await picker.getByRole('listbox', { name: '고를 동작' }).getByRole('option', { name: /사람형 뛰기/ }).click()
       await expect.soft(walkTodos).toBeVisible({ timeout: 2000 })
-      await page.getByRole('button', { name: '단계 화면으로', exact: true }).click()
+      await page.getByRole('navigation', { name: '동작 목록' }).getByRole('button', { name: /^(단계|일) 화면으로$/ }).click()
+      await toStageScreen(page, '부위')
       await page.getByRole('button', { name: '동작', exact: true }).first().click()
       await expect.soft(walkTodos).toBeVisible({ timeout: 2000 })
       expect(await templateMotions()).toBe(1)
