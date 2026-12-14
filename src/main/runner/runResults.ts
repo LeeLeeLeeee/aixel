@@ -182,7 +182,7 @@ export function createRunResults<P extends PreparedRun, S extends ScriptResult, 
       beforePreview: null,
       afterPreview: null
     }
-    return { empty, ctx, preview, mineDraft, sheet, frameId }
+    return { empty, ctx, preview, mineDraft, sheet, frameId, stage }
   }
 
   async function prepareAcceptance(l: L, view: RunView, request: RunAcceptRequest): Promise<StageAcceptance<P>> {
@@ -267,7 +267,7 @@ export function createRunResults<P extends PreparedRun, S extends ScriptResult, 
 
   async function readAi(l: L, input: ResultRead): Promise<RunResult> {
     const { runId, view, asset } = input
-    const { empty, ctx, preview, mineDraft, sheet, frameId } = await readPixelComparison(l, input)
+    const { empty, ctx, preview, mineDraft, sheet, frameId, stage } = await readPixelComparison(l, input)
     if (view.decision !== 'waiting' || !l.record.aiDraft) return empty
     const aiStore = openAiDraft(asset, view.target.stageId, runId)
     const aiDraft = await aiStore.readDraft()
@@ -287,8 +287,11 @@ export function createRunResults<P extends PreparedRun, S extends ScriptResult, 
       })
     )
     const painted = view.task.kind === 'redo' && view.task.redo.kind === 'painted' ? view.task.redo.cells : null
+    const drawn = view.task.kind === 'stage' && view.task.drawCuts || view.task.kind === 'redo' && view.task.redo.kind === 'cuts'
+    const fitWarnings = drawn && isMotionStage(view.target.stageId) ? await bridge.motionFitWarnings?.(stage, runId) : undefined
     return {
       ...empty,
+      ...(fitWarnings?.length && { drawnFitWarnings: fitWarnings }),
       aiHash: documentHash(aiDraft.document),
       aiCells: cmp.aiCells,
       mineCount: cmp.mineCount,

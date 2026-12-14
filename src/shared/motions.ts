@@ -466,7 +466,7 @@ export interface MotionView extends MotionSummary {
    */
   reviewNo?: string | null
   /** A rig pose review that said no to building this plan from this draft state: 「그래도 짓기」 can pass it. */
-  poseRejected?: PoseReview | null
+  poseRejected?: (PoseReview & { sheet?: string }) | null
   /** Each time a person built past a rejected pose review (newest last). */
   poseOverrides?: PoseOverride[]
   /** W55b: the pose review that let the draft's cuts be built, with what it still noted (그림 흠). */

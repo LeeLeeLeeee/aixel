@@ -1021,6 +1021,7 @@ function MotionDetail({
       <div className="motion-layout">
         <div className="motion-column">
           <MotionPreview view={view} index={cutIndex} onIndex={selectCut} playing={playing} setPlaying={setPlaying} todoFocus={todoFocus} skipCutCleanup={skipCutCleanup} onSkipCutCleanup={setSkipCutCleanup}
+            rejectedSheet={rejection?.sheet}
             onRedraw={drawn ? (id) => { setLocalCuts([id]); setMoreCuts(false); setHandAllowedFor(null); setReason('') } : undefined}
             onRestore={view.draftHash ? (id) => editCuts(id) : undefined} editWhy={chooseWhy} cutStatus={cutStatus}
             onRebuild={view.draftHash && view.plan.kind === 'rig' ? () => editCuts() : undefined} />
@@ -1061,6 +1062,11 @@ function MotionDetail({
           {waiting && (!painted || result?.afterPreview) ? (
             <section className="motion-card motion-result">
               <h2>{painted ? '고른 컷 비교' : '실행 결과'}</h2>
+              {result?.drawnFitWarnings?.length ? (
+                <ul className="motion-model-notes hint-warn" aria-label="받기 전에 확인할 곳">
+                  {result.drawnFitWarnings.map((note) => <li key={note}>{note}</li>)}
+                </ul>
+              ) : null}
               {result?.afterPreview && resultPicture ? (
                 <div className="motion-pictures">
                   {result.beforePreview && view.draftHash
@@ -1685,9 +1691,10 @@ function PictureMethod({ view, pick, why, retry, switchWhy, onSwitch, onDraw }: 
   )
 }
 
-function MotionPreview({ view, index, onIndex: setIndex, playing, setPlaying, todoFocus, skipCutCleanup, onSkipCutCleanup, onRedraw, onRestore, onRebuild, editWhy, cutStatus }: {
+function MotionPreview({ view, index, onIndex: setIndex, playing, setPlaying, todoFocus, skipCutCleanup, onSkipCutCleanup, rejectedSheet, onRedraw, onRestore, onRebuild, editWhy, cutStatus }: {
   playing: boolean; setPlaying: (playing: boolean) => void
   view: MotionView; index: number; onIndex: (index: number) => void; todoFocus?: TodoFocus; skipCutCleanup: boolean; onSkipCutCleanup: (skip: boolean) => void
+  rejectedSheet?: string
   onRedraw?: (cutId: string) => void
   onRestore?: (cutId: string) => void
   onRebuild?: () => void
@@ -1731,6 +1738,10 @@ function MotionPreview({ view, index, onIndex: setIndex, playing, setPlaying, to
       </label> : null}
       {/* 2판 2-10: what the 「자동 정리 N칸」 under each cut means. */}
       {view.model ? <p className="hint motion-cleanup-help">{CLEANUP_HELP}</p> : null}
+      {rejectedSheet ? <>
+        <h2>검토에 보낸 자세 그림</h2>
+        <img className="motion-rejected-sheet" src={rejectedSheet} alt="검토에 보낸 자세 그림" />
+      </> : null}
       <div className="motion-pictures">
         {(mode === 'overlay' || mode === 'wipe') && reference && framePreview
           ? <Slider before={reference} after={framePreview} beforeLabel={referenceLabel} afterLabel={frameLabel}

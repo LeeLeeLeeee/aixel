@@ -8,7 +8,7 @@ from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from motion import draw_fit, draw_sheet
+from motion import box_of, draw_fit, draw_sheet
 
 INK = (40, 40, 40, 255)
 SKIN = (220, 180, 140, 255)
@@ -189,3 +189,40 @@ def test_wide_canvas_leaves_room_below_the_feet(tmp_path):
         assert report["cuts"][i - 1]["touches"] is False
         frame = np.asarray(Image.open(tmp_path / f"frame-{i}.png").convert("RGBA"))
         assert (frame[..., 3] > 0).tolist() == (body[..., 3] > 0).tolist(), i
+
+def test_wide_draw_matches_base_width_despite_taller_poses(tmp_path):
+    width, height = 40, 18
+    body = np.zeros((height, width, 4), np.uint8)
+    body[8:16, 3:37] = SKIN
+    pose = body.copy()
+    pose[2:8, 5:11] = SKIN
+    save(tmp_path, "base.png", body)
+    (tmp_path / "out").mkdir()
+    (tmp_path / "motion.json").write_text(json.dumps({"size": 2, "cuts": [{}] * 3}))
+    sheet = Image.new("RGBA", (width * 8, width * 8))
+    for i in range(3):
+        save(tmp_path, f"pose-{i + 1}.png", pose)
+        cell = Image.fromarray(body).resize((width * 4, height * 4), Image.Resampling.NEAREST)
+        sheet.paste(cell, (i % 2 * width * 4, i // 2 * width * 4 + 44))
+    sheet.save(tmp_path / "out" / "candidate-1.png")
+    draw_fit(tmp_path)
+    assert json.loads((tmp_path / "import.json").read_text())["step"] == 4
+    assert box_of(np.array(opened_frame(tmp_path))[..., 3] > 0) == (3, 8, 37, 16)
+
+
+def opened_frame(folder):
+    with Image.open(folder / "frame-1.png") as frame:
+        return frame.copy()
+
+
+def test_cuts_outside_canvas_keep_pixels_for_later_hand_placement(tmp_path):
+    pose = figure(H - 12, 5)
+    setup(tmp_path, [pose])
+    wider = np.zeros((S, S, 4), np.uint8)
+    wider[H - 12:, 1:19] = SKIN
+    Image.fromarray(wider).resize((S * 4, S * 4), Image.Resampling.NEAREST).save(tmp_path / "out" / "candidate-1.png")
+    draw_fit(tmp_path)
+    cut = json.loads((tmp_path / "import.json").read_text())["cuts"][0]
+    assert cut["clipped"] == 24
+    assert np.count_nonzero(np.array(opened_frame(tmp_path))[..., 3]) == np.count_nonzero(wider[..., 3])
+    assert cut["celAt"][0] < 0
