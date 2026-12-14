@@ -1,16 +1,28 @@
 import { useState } from 'react'
 import type { LibraryView } from '../../shared/api'
 import { CLEANUP_CATEGORY_WORDS, sizeWords, type CleanupView } from '../../shared/cleanup'
-import type { CleanupCategory, CleanupResult } from '../../shared/migration'
+import type { CleanupCategory, CleanupResult, CleanupTarget } from '../../shared/migration'
 
 const DAYS = [1, 7, 30] as const
 const UNREFERENCED_PICTURE = '어느 에셋도 쓰지 않는 그림 파일'
 const CATEGORIES: CleanupCategory[] = ['unused-design', 'review-cache', 'unreferenced-blob']
 
-/** `assets/<id>/…` → the asset's name and the rest of the path. */
-function whose(path: string, names: Record<string, string>): { name: string; rest: string } {
-  const [, id = '', ...rest] = path.split('/')
-  return { name: names[id] ?? id, rest: rest.join('/') }
+function assetName(path: string, names: CleanupView['assetNames']): string {
+  const [, id = ''] = path.split('/', 2)
+  const name = names[id]
+  return name && name !== id ? name : '이름을 알 수 없는 에셋'
+}
+
+function fileWords({ path, category, bytes }: CleanupTarget, names: CleanupView['assetNames']): string {
+  const kind = category === 'unreferenced-blob' ? UNREFERENCED_PICTURE : CLEANUP_CATEGORY_WORDS[category]
+  return `${assetName(path, names)} · ${kind} · ${sizeWords(bytes)}`
+}
+
+/** Core messages about unreadable records include paths for the CLI. */
+function skipReason(message: string): string {
+  if (message.startsWith('참조를 다 읽지 못해')) return '그림 참조를 다 읽지 못했습니다.'
+  if (message.endsWith('이 에셋에서는 지우지 않습니다.')) return '에셋 기록을 읽지 못했습니다.'
+  return message
 }
 
 /** 라이브러리 정리 (M7a): a preview first; removing takes the preview the person looked at. */
@@ -18,10 +30,11 @@ export function CleanupCard({ library }: { library: LibraryView }): React.JSX.El
   const [days, setDays] = useState<number>(7)
   const [view, setView] = useState<CleanupView | null>(null)
   const [viewDays, setViewDays] = useState<number | null>(null)
-  const [result, setResult] = useState<CleanupResult | null>(null)
+  const [result, setResult] = useState<(CleanupResult & Pick<CleanupView, 'assetNames'>) | null>(null)
   const [busy, setBusy] = useState<'preview' | 'apply' | null>(null)
   const [error, setError] = useState<string | null>(null)
   const preview = view?.preview ?? null
+  const assetNames = view?.assetNames ?? result?.assetNames ?? {}
 
   const look = async (): Promise<void> => {
     setBusy('preview')
@@ -51,7 +64,7 @@ export function CleanupCard({ library }: { library: LibraryView }): React.JSX.El
         setError(r.error)
         return
       }
-      setResult(r.result)
+      setResult({ ...r.result, assetNames })
       setView(null)
     } finally {
       setBusy(null)
@@ -104,27 +117,21 @@ export function CleanupCard({ library }: { library: LibraryView }): React.JSX.El
       </p>
       {preview && preview.blocked.length ? (
         <ul className="cleanup-blocked hint hint-warn">
-          {preview.blocked.map((b, i) => (
-            <li key={i}>살피지 못함 · {CLEANUP_CATEGORY_WORDS[b.category]} · {b.scope.startsWith('assets/') ? whose(`${b.scope}/`, view?.assetNames ?? {}).name : b.scope}: {b.message}</li>
-          ))}
+          {preview.blocked.map((b, i) => {
+            const oneAsset = b.scope.startsWith('assets/')
+            return (
+              <li key={i}>
+                {CLEANUP_CATEGORY_WORDS[b.category]} · {oneAsset ? assetName(b.scope, assetNames) : '모든 에셋'} · {oneAsset ? '에셋 기록을 읽지 못했습니다.' : '그림 참조를 다 읽지 못했습니다.'}
+              </li>
+            )
+          })}
         </ul>
       ) : null}
       {preview && preview.targets.length ? (
         <details className="export-folder">
           <summary>지울 파일 펼쳐 보기</summary>
           <ul className="export-list cleanup-list">
-            {preview.targets.map((t) => {
-              if (t.category === 'unreferenced-blob') {
-                return <li key={t.path} title={t.path}>{UNREFERENCED_PICTURE} · {sizeWords(t.bytes)}</li>
-              }
-              const { name, rest } = whose(t.path, view?.assetNames ?? {})
-              return (
-                <li key={t.path}>
-                  {name} · {CLEANUP_CATEGORY_WORDS[t.category]} · {sizeWords(t.bytes)}
-                  <span className="hint mono">{rest}</span>
-                </li>
-              )
-            })}
+            {preview.targets.map((target) => <li key={target.path}>{fileWords(target, assetNames)}</li>)}
           </ul>
         </details>
       ) : null}
@@ -133,10 +140,7 @@ export function CleanupCard({ library }: { library: LibraryView }): React.JSX.El
           <summary>건너뛴 파일 펼쳐 보기</summary>
           <ul className="export-list cleanup-list">
             {result.skipped.map(({ target, message }) => (
-              <li key={target.path} title={target.category === 'unreferenced-blob' ? target.path : undefined}>
-                {target.category === 'unreferenced-blob' ? UNREFERENCED_PICTURE : CLEANUP_CATEGORY_WORDS[target.category]} · {message}
-                {target.category !== 'unreferenced-blob' ? <span className="hint mono">{target.path}</span> : null}
-              </li>
+              <li key={target.path}>{fileWords(target, assetNames)} · {skipReason(message)}</li>
             ))}
           </ul>
         </details>

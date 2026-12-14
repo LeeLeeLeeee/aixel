@@ -49,7 +49,7 @@ export function BatchRows({ rows, onChange, busy, outcomes, nameOf, duplicateWar
         <button type="button" className="btn btn-sm" disabled={busy} onClick={() => onChange([...rows, EMPTY_BATCH_ROW])}>줄 더하기</button>
         <span className="hint">요청 글이 빈 줄은 만들지 않습니다. 요청 글은 두 줄까지 늘어납니다.</span>
       </div>
-      {duplicateWarnings.length ? <p className="hint hint-warn" role="status">{duplicateWarnings.join(' ')}</p> : null}
+      <p className="hint hint-warn batch-duplicate-warning" role="status">{duplicateWarnings.join(' ')}</p>
       {rows.some((row) => row.assetId) ? <p className="hint">흐린 줄은 에셋을 이미 만든 줄입니다. 다시 누르면 시안 요청만 보냅니다.</p> : null}
       {outcomes.length ? <ul className="batch-results" aria-label="한꺼번에 만든 결과">
         {outcomes.map((o, i) => <li key={i}><span className={OUTCOME_CHIPS[o.state].className}>{OUTCOME_CHIPS[o.state].words}</span> {o.name} · {o.text}</li>)}
