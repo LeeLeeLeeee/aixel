@@ -87,7 +87,7 @@ export function poseSteps(at: PoseStepsAt, ai: string): PoseStep[] {
   return [
     { name: '모형을 그림에 맞추기', who: '사람이 고릅니다: AI에 맡기거나 직접 맞춥니다. 크기, 바닥, 체형, 방향을 맞춥니다.', chip: state(0) },
     { name: '관절 점 놓기', who: '모형이 맞으면 앱이 모형에서 채웁니다. AI를 쓰지 않습니다.', chip: state(1) },
-    { name: '부위 나누기', who: `앱이 관절에서 부위를 자릅니다. ${ai}에는 「이 부위만 다시 받기」나 「가려진 곳 그리기」에서 부위와 AI를 확인하고 보낼 때만 요청합니다.`, chip: state(2) },
+    { name: '부위 나누기', who: `앱이 관절에서 부위를 자릅니다. ${ai}에는 「가려진 칸 다시 받기」나 「가려진 곳 그리기」에서 부위와 AI를 확인하고 보낼 때만 요청합니다.`, chip: state(2) },
     { name: '한 그림에서 보고 확정', who: '모형, 관절, 부위를 겹쳐 보고 고칠 부위만 고친 뒤 한 번 확정합니다.', chip: state(3) }
   ]
 }

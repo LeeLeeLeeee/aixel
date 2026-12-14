@@ -54,7 +54,7 @@ export function partEditorShortcuts(part: PosePart): { key: PartEditorKey; label
 }
 
 /**
- * A7 「이 부위만 다시 받기」 (리드 전달 계약): a stage run on 부위 with `redraw-part` and the one part. The result comes
+ * A7 「가려진 칸 다시 받기」 (리드 전달 계약; W75real-09: was 「이 부위만 다시 받기」): a stage run on 부위 with `redraw-part` and the one part. The result comes
  * back as the run's partPictures and overlaps and is taken on the result screen; only that part's hidden cells change.
  */
 export function redrawPartRequest(target: StageTarget, partId: string, choice: RunChoice, seenDraftHash: string): RunStartRequest {
@@ -64,7 +64,24 @@ export function redrawPartRequest(target: StageTarget, partId: string, choice: R
 /** A 부위 검토 지적 reads 「<part id> · what」: the part is named for the screen (W75: by the plan's own name). */
 export const lookText = lookCheckText
 
-/** 「이 부위만 다시 받기…」 opened: what goes and to which AI, then 보내기 (공통 규칙: AI 실행은 고른 뒤 보내기). */
+/**
+ * W75real-09: the line under 「가려진 칸 다시 받기…」. The run changes only the part's covered cells, so a part cut wrong
+ * (no cell of it seen, or a boundary off) is fixed with 「편집기로 · 부위 경계 고치기」, offered first when nothing shows.
+ */
+export function redrawHint(part: PosePart): { text: string; warn: boolean } {
+  if (!part.seen) {
+    return {
+      warn: true,
+      text: '이 부위는 그림에 보이는 칸이 없습니다. 가려진 칸을 다시 받아도 보이는 칸과 경계는 그대로라, 먼저 「편집기로 · 부위 경계 고치기」로 경계를 고쳐 주세요.'
+    }
+  }
+  return {
+    warn: false,
+    text: '고른 부위의 가려진 칸만 AI에게 다시 받습니다. 부위가 잘못 잘렸으면 「편집기로 · 부위 경계 고치기」로 고칩니다. 누르면 바로 보내지 않고, 부위와 AI를 확인한 뒤 「보내기」로 요청합니다.'
+  }
+}
+
+/** 「가려진 칸 다시 받기…」 opened: what goes and to which AI, then 보내기 (공통 규칙: AI 실행은 고른 뒤 보내기). */
 export function PartRedrawConfirm({ part, pick, why, busy, onSend, onClose }: {
   part: PosePart
   pick: ReturnType<typeof useRunChoice>
@@ -74,8 +91,8 @@ export function PartRedrawConfirm({ part, pick, why, busy, onSend, onClose }: {
   onClose: () => void
 }): React.JSX.Element {
   return (
-    <fieldset className="pose-send" aria-label="이 부위만 다시 받기 확인">
-      <legend>이 부위만 다시 받기 · 보내기 전 확인</legend>
+    <fieldset className="pose-send" aria-label="가려진 칸 다시 받기 확인">
+      <legend>가려진 칸 다시 받기 · 보내기 전 확인</legend>
       <p className="hint">보내는 것: 「{part.label}」 부위와 그 둘레 그림. 고른 부위의 가려진 칸만 바뀌고, 손질 그림과 같은 합친 그림은 그대로 둡니다. 직접 칠한 칸과 겹치면 받기 전에 칸마다 고릅니다.</p>
       <RunChoiceFields pick={pick} toolLabel="그릴 AI" />
       <div className="task-action-buttons">
@@ -223,7 +240,7 @@ export function poseRigLinks(p: {
 
 /**
  * The rest of 자세 확인 after the parts are cut (시안 Pose 오른쪽): 부위 칩, 고른 부위 with its editor shortcuts and
- * 「이 부위만 다시 받기…」, then 관절·부위 편집기, 무기 뼈 and 부위 검토. The review, 지적 고치기, 넘기기, 가려진 곳 그리기
+ * 「가려진 칸 다시 받기…」, then 관절·부위 편집기, 무기 뼈 and 부위 검토. The review, 지적 고치기, 넘기기, 가려진 곳 그리기
  * and 부위로 몸 틀 come from the parts stage's own `useRigActions`, as on its stage screen.
  */
 export function PoseParts(p: {
@@ -289,7 +306,7 @@ export function PoseParts(p: {
   const editable = parts.def.editable
   const editWhy = !editable ? '이 부위는 편집기에서 열 수 없습니다.' : busyWhy
 
-  // 이 부위만 다시 받기: picked part and AI first, then 보내기 (공통 규칙: AI 실행 단추는 바로 보내지 않음).
+  // 가려진 칸 다시 받기: picked part and AI first, then 보내기 (공통 규칙: AI 실행 단추는 바로 보내지 않음).
   const redrawPart = redrawOpen && redrawOpen === part?.id ? part : null
   const redrawWhy = busyWhy ?? (!parts.draft ? '부위 작업본이 있을 때 보낼 수 있습니다.' : pick.why)
   const sendRedraw = (): Promise<void> => once(async () => {
@@ -298,7 +315,7 @@ export function PoseParts(p: {
     const started = await window.aixelRuns.startRun(redrawPartRequest(target, redrawPart.id, pick.choice, parts.draft.documentHash))
     if (!started.ok) return setError(started.error)
     setRedrawOpen(null)
-    setMessage(started.message ?? `「${redrawPart.label}」 부위만 다시 받도록 보냈습니다.`)
+    setMessage(started.message ?? `「${redrawPart.label}」 부위의 가려진 칸을 다시 받도록 보냈습니다.`)
     p.reload()
   })
 
@@ -327,7 +344,7 @@ export function PoseParts(p: {
             <p className="hint">관절 점 · {part.point ? `(${part.point.x}, ${part.point.y})` : '없음'}{part.seen ? '' : ' · 그림에 보이지 않는 부위'}</p>
             <div className="task-action-buttons">
               {partEditorShortcuts(part).map(({ key, label, stageId, start, why }) => (
-                <button key={key} type="button" className="btn" disabled={editWhy !== null || why !== null} title={editWhy ?? why ?? undefined}
+                <button key={key} type="button" className={key === 'move' && redrawHint(part).warn ? 'btn btn-primary' : 'btn'} disabled={editWhy !== null || why !== null} title={editWhy ?? why ?? undefined}
                   onClick={() => p.onEditor(stageId, p.method, undefined, start)}>{label}</button>
               ))}
             </div>
@@ -336,8 +353,8 @@ export function PoseParts(p: {
               <PartRedrawConfirm part={redrawPart} pick={pick} why={redrawWhy} busy={busy} onSend={() => void sendRedraw()} onClose={() => setRedrawOpen(null)} />
             ) : (
               <>
-                <button type="button" className="btn" disabled={busyWhy !== null} onClick={() => setRedrawOpen(part.id)}>이 부위만 다시 받기…</button>
-                <p className="hint">누르면 바로 보내지 않습니다. 부위와 쓸 AI를 확인한 뒤 「보내기」를 눌러야 요청합니다.</p>
+                <button type="button" className="btn" disabled={busyWhy !== null} onClick={() => setRedrawOpen(part.id)}>가려진 칸 다시 받기…</button>
+                <p className={redrawHint(part).warn ? 'hint hint-warn' : 'hint'}>{redrawHint(part).text}</p>
               </>
             )}
           </>

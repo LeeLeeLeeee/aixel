@@ -104,9 +104,9 @@ export function compareRig(base: PixelDocument, ai: PixelDocument, mine: PixelDo
   const cuts = [...scope.cuts]
   const words = [parts.length > 0 ? `부위 ${parts.length}개` : '', cuts.length > 0 ? `컷 ${cutNumbers(base, cuts)}` : '', scope.whole ? '문서 전체(램프, 팔레트, 관절)' : '',
     scope.mannequin.length > 0 ? `모형(${scope.mannequin.join(', ')})` : ''].filter(Boolean)
-  const blocked = rigState(base) === rigState(mine) ? null : '실행을 시작한 뒤 이 리그를 고쳐서 AI의 리그 편집은 넣을 수 없습니다. 칸만 받거나 실행을 다시 하세요'
+  const blocked = rigState(base) === rigState(mine) ? null : '실행을 시작한 뒤 관절이나 부위를 고쳐서 AI의 관절과 부위 편집은 넣을 수 없습니다. 칸만 받거나 실행을 다시 하세요'
   // The particle follows the last word outside brackets: 「부위 2개가」, 「모형(…)이」.
-  const text = words.join(', ') || '리그'
+  const text = words.join(', ') || '관절과 부위'
   return { changed: true, summary: `${text}${wordJosa(text.replace(/\([^)]*\)$/, ''), '이', '가')} 바뀜`, parts, cuts, blocked }
 }
 
