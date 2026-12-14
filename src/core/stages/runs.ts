@@ -1,3 +1,4 @@
+import { pixelTaskRunHash } from './taskCleanup'
 import { execFile } from 'node:child_process'
 import { openBodyPlan, startBodyPlan } from '../bodyPlanLibrary'
 import { characterView, partsSourceProblem, partsText, readPartsSource } from '../partsToBody'
@@ -63,6 +64,7 @@ export interface PreparedStageRun {
   aiDraft: AiDraftSource
   inputs: InputRef[]
   latestAtStart: InputRef[]
+  pixelSelectionHash?: string
   spec: CharacterSpec
   prompt: string
   resourceRoot: string
@@ -162,8 +164,11 @@ export async function prepareStageRun(request: RunStartRequest, options: Prepare
   // Reading the draft and the inputs, and checking them, happen under the lock: another run cannot move them in between.
   return graphLock(ctx.asset, async () => {
     const draft = await readDraft(ctx)
-    const { inputs, latestAtStart } = await pickInputs(ctx, request, options, draft, run)
     const redo = task.kind === 'redo' ? task.redo : null
+    const pixelSelectionHash = redo?.kind === 'painted' && draft ? await pixelTaskRunHash(ctx, draft) : null
+    const { inputs, latestAtStart } = pixelSelectionHash
+      ? { inputs: draft?.origin?.inputs ?? [], latestAtStart: await newestInputs(ctx) }
+      : await pickInputs(ctx, request, options, draft, run)
     const reason = redo?.reason?.trim() ?? ''
     if (redo && redo.kind !== 'restart' && !reason) throw new Error('다시 요청할 이유를 적어 주세요')
     if (request.seenDraftHash !== null && (!draft || documentHash(draft.document) !== request.seenDraftHash)) {
@@ -175,7 +180,7 @@ export async function prepareStageRun(request: RunStartRequest, options: Prepare
     const prompt = stagePrompt(ctx, { guide, spec, tile, design: start.design, task, reason, rigScope })
     return {
       asset: ctx.asset, ctx, target: request.target, task, worker: run.worker, draft, baseDocument: start.baseDocument, aiDraft: start.aiDraft,
-      inputs: start.inputs, latestAtStart, spec, prompt, resourceRoot, design: start.design, pythonPath: options.pythonPath, scope, editableCuts,
+      inputs: start.inputs, latestAtStart, ...(pixelSelectionHash && { pixelSelectionHash }), spec, prompt, resourceRoot, design: start.design, pythonPath: options.pythonPath, scope, editableCuts,
       workerOverride: run.workerOverride
     }
   })
@@ -502,6 +507,12 @@ async function assertPinned(asset: PreparedStageRun['asset'], inputs: InputRef[]
 
 export async function assertStageInputs(prepared: PreparedStageRun): Promise<void> {
   await assertPinned(prepared.asset, prepared.inputs)
+  if (prepared.pixelSelectionHash) {
+    const draft = await readDraft(prepared.ctx)
+    if (!draft || await pixelTaskRunHash(prepared.ctx, draft) !== prepared.pixelSelectionHash) {
+      throw new Error('실행하는 사이 픽셀 원본이나 정리 선택이 바뀌었습니다. 다시 실행해 주세요.')
+    }
+  }
   const newest = await newestInputs(prepared.ctx)
   if (hashJson(newest) !== hashJson(prepared.latestAtStart) ||
       (prepared.design && hashJson(await designRunInputs(prepared.ctx, prepared.inputs, newest)) !== hashJson(prepared.inputs))) {
@@ -602,7 +613,7 @@ function isCharacterPixelStage(ctx: StageContext): boolean {
   return ctx.id === PIXEL && ctx.asset.meta.kind === 'character' && ctx.asset.meta.method === 'pixel'
 }
 
-async function designPng(ctx: StageContext, input: InputRef): Promise<Buffer> {
+export async function designPng(ctx: StageContext, input: InputRef): Promise<Buffer> {
   const design = (await readPinned(ctx.asset, input)).document.layers.find((layer) => layer.kind === 'reference')
   if (!design) throw pixelFailure('확정한 디자인 판에 시안 PNG가 없습니다', undefined, {
     cause: 'design', result: '픽셀 변환을 시작하지 못했습니다.', reason: '확정한 판에 시안 PNG가 없습니다.',
@@ -907,6 +918,45 @@ export async function runPixelStage(prepared: PreparedStageRun, dir: string, opt
   return { document, checks: report.checks, proposals: report.proposals, skipped, ...readCleanFields(report.cleaned, cleanedCells) }
 }
 
+export async function taskCleanupSettings(ctx: StageContext): Promise<CleanupPlan['source']['settings']> {
+  return { outline: outlineRule(ctx.asset.meta), skip: skipPatterns(CLEAN, await readCheckSettings(ctx.asset), checkTrial()) }
+}
+
+/** Runs only the candidate calculation on the current pixel document. */
+export async function planTaskCleanup(
+  ctx: StageContext, document: PixelDocument, reference: InputRef, options: PrepareStageOptions
+): Promise<CleanupPlan> {
+  const { characterHeight, maxColors } = (await readCharacterSpec(ctx.asset)).defaults
+  const settings = await taskCleanupSettings(ctx)
+  const marks = new Set<number>()
+  const png = encodePng(await body(ctx.asset, document, marks))
+  const dither = [...marks].map((i) => ({ x: i % document.width, y: Math.floor(i / document.width) }))
+  const spec = {
+    stageId: CLEAN, width: document.width, height: document.height, characterHeight, maxColors,
+    palette: document.palette, ...settings, fromDesign: false, widen: false, check: false,
+    cleanupReview: true, cells: null, inputs: [reference],
+    ...(dither.length ? { dither: dither.map(({ x, y }) => [x, y]) } : {})
+  }
+  const python = options.pythonPath ?? 'python3'
+  const probe = await checkPython(python)
+  if (!probe.ok) throw pixelFailure(probe.error)
+  const dir = await mkdtemp(join(tmpdir(), 'aixel-cleanup-'))
+  try {
+    await Promise.all([writeFile(join(dir, 'input.png'), png), writeJsonAtomic(join(dir, 'input.json'), spec)])
+    await runPixelScript({ resourceRoot: options.resourceRoot ?? process.cwd() }, python, dir, {})
+    const geometry = parseCleanupGeometry(await readJson(join(dir, 'cleanup-plan.json')))
+    if (geometry.width !== document.width || geometry.height !== document.height || hashJson(geometry.palette) !== hashJson(document.palette)) {
+      throw pixelFailure('정리 후보의 캔버스 또는 팔레트가 픽셀 작업본과 다릅니다.')
+    }
+    return { ...geometry, source: {
+      inputPngHash: sha256(png), inputSpecHash: hashJson(spec), documentHash: documentHash(document),
+      from: 'draft', inputs: [reference], reference, marked: null, dither, settings
+    } }
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+}
+
 async function runPixelScript(prepared: Pick<PreparedStageRun, 'resourceRoot'>, python: string, dir: string, options: PixelStageOptions): Promise<void> {
   const failure = join(dir, 'failure.json')
   await rm(failure, { force: true })
@@ -1028,7 +1078,7 @@ async function applyCleanupPreview(
   }
 }
 
-async function applyCleanupToLayers(
+export async function applyCleanupToLayers(
   asset: AssetHandle, base: PixelDocument, changes: Map<number, string | null>
 ): Promise<{ document: PixelDocument; erasedPixels: Set<number> }> {
   const frameId = base.frames[0].id

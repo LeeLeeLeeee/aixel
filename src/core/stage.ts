@@ -236,6 +236,13 @@ export class StageStore<D = unknown> {
     })
   }
 
+  /** The caller holds this stage's lock while publishing a group of versions. */
+  async alignOriginInLock(expected: DraftFile<D>, origin: DraftOrigin): Promise<void> {
+    const current = await this.readDraft()
+    if (hashJson(current) !== hashJson(expected)) throw new Error(STALE_DRAFT)
+    if (hashJson(current.origin ?? null) !== hashJson(origin)) await this.writeDraft({ ...current, origin })
+  }
+
   /**
    * Applies one edit bundle. `baseHash` must be the document hash the editor or tool last saw; if the draft
    * changed since, nothing is applied. All changes apply or none do. Order on disk: new blobs (during apply),
