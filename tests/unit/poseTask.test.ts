@@ -7,7 +7,7 @@ import type { StageView } from '../../src/shared/stages'
 import { StageSettingsProvider } from '../../src/renderer/common/StageSettings'
 import { RigRefreshNotice } from '../../src/renderer/stage/RigRefreshNotice'
 import { RigChainCard } from '../../src/renderer/stage/RigChainCard'
-import { aiFitReason, AiFitCard, prepareModelDraft, sendAiFit } from '../../src/renderer/stage/tasks/PoseFirst'
+import { aiFitReason, AiFitCard, calculateWithInitialModel, prepareModelDraft, sendAiFit } from '../../src/renderer/stage/tasks/PoseFirst'
 import {
   freshLoses, poseNow, PoseRecutCard, PoseTask, recutWords, unseenEdits, upstreamRequest
 } from '../../src/renderer/stage/tasks/PoseTask'
@@ -94,6 +94,18 @@ describe('첫 진입', () => {
     expect(stages.preparePose).not.toHaveBeenCalled()
   })
 
+  it('처음 모형이 이미 맞으면 「처음 모형 그대로 쓰기」로 그 모형에서 계산한다(리뷰 6)', async () => {
+    const html = screen([touch, unfittedModel], task({ confirmHash: null, hasDraft: false }), state({ status: 'fit' }))
+    expect(html).toContain('>처음 모형 그대로 쓰기</button>')
+    expect(html).toContain('처음 모형 그대로 쓰기: 앱이 처음 놓은 모형으로 관절과 부위를 바로 준비합니다.')
+    expect(stages.preparePose).not.toHaveBeenCalled()
+    stages.preparePose.mockResolvedValue({ ok: true, view: {}, message: '준비함' })
+    expect(await calculateWithInitialModel({ root: 'r', assetId: 'a' })).toEqual({ ok: true, view: {}, message: '준비함' })
+    expect(stages.preparePose).toHaveBeenCalledWith({ root: 'r', assetId: 'a', taskId: 'pose' }, { kind: 'calculate', useInitialModel: true })
+    const locked = screen([stage('04-touch')], task({ lockedWhy: '픽셀 손질을 먼저 확정해 주세요.', confirmHash: null }), state({ status: 'fit' }))
+    expect(locked).toContain('disabled="">처음 모형 그대로 쓰기</button>')
+  })
+
   it('픽셀 손질 확정 전에는 까닭을 쓰고 두 단추를 끈다', () => {
     const html = screen([stage('04-touch')], task({ lockedWhy: '픽셀 손질을 먼저 확정해 주세요.', confirmHash: null }), state({ status: 'fit' }))
     expect(html).toContain('픽셀 손질을 먼저 확정해 주세요.')
@@ -158,11 +170,11 @@ describe('AI로 맞추기와 직접 맞추기', () => {
 })
 
 describe('맞춘 뒤', () => {
-  it('모형을 맞추면 네 보기가 켜지고, 가려진 칸은 까닭과 함께 꺼 둔다', () => {
+  it('모형을 맞추면 네 보기가 켜지고, 가려진 칸이 없으면 까닭과 함께 꺼 둔다', () => {
     const html = screen([touch, fittedModel, joints, parts], task(), state({}))
     expect(html).toContain('aria-pressed="true">모형 · 켬</button>')
     expect(html).toContain('aria-pressed="true">부위 색 · 켬</button>')
-    expect(html).toContain('가려진 칸 5칸은 편집기의 「가려진 곳 보기」에서 봅니다.')
+    expect(html).toContain('disabled="" title="가려진 칸이 없습니다.">가려진 칸 · 끔</button>')
     expect(html).toContain('그림에 안 보이는 변경: 가려진 칸 5칸 칠함, 관절 점 2개 옮김')
     expect(html).toMatch(/<button type="button" class="btn btn-primary"[^>]*>자세 확인 확정<\/button>/)
     expect(html).toContain('>모형 다시 맞추기</button>')
@@ -175,11 +187,20 @@ describe('맞춘 뒤', () => {
     expect(stages.preparePose).not.toHaveBeenCalled()
   })
 
-  it('부위 단계의 미리보기는 부위 색 그림이라 손질 그림과 견주지 않는다(리뷰 10)', () => {
+  it('부위 단계의 미리보기는 부위 색 그림이라, 손질 그림은 view.pose의 부위를 합친 그림과 견준다(리뷰 10)', () => {
     const confirmedParts = stage('06-parts', { versions: [version(1)], partEdits: { draft: null, versions: {} } } as Partial<StageView>)
-    const html = screen([touch, fittedModel, joints, confirmedParts], task(), state({ status: 'confirmed' }))
-    expect(html).toContain('부위를 합친 그림을 아직 받지 못해 손질 그림과 견주지 못합니다.')
-    expect(html).not.toContain('비교: 손질 그림 ↔ 부위를 합친 그림')
+    const none = screen([touch, fittedModel, joints, confirmedParts], task(), state({ status: 'confirmed', partsPreview: null }))
+    expect(none).toContain('부위를 자르면 손질 그림과 견줄 수 있습니다.')
+    expect(none).not.toContain('비교: 손질 그림 ↔ 부위를 합친 그림')
+    const merged = screen([touch, fittedModel, joints, confirmedParts], task(), state({ status: 'confirmed', partsPreview: 'data:merged' }))
+    expect(merged).toContain('비교: 손질 그림 ↔ 부위를 합친 그림')
+    expect(merged).not.toContain('부위를 자르면 손질 그림과 견줄 수 있습니다.')
+  })
+
+  it('가려진 칸이 있으면 「가려진 칸」 보기를 켤 수 있다(리뷰 11)', () => {
+    const hiddenParts = [{ id: 'arm', spans: [{ x: 1, y: 2, width: 3, painted: true }] }]
+    const html = screen([touch, fittedModel, joints, parts], task(), state({ hiddenParts }))
+    expect(html).toContain('<button type="button" aria-pressed="false">가려진 칸 · 끔</button>')
   })
 
   it('그림 차이가 0칸이어도 안 보이는 변경을 따로 센다', () => {

@@ -35,6 +35,14 @@ export async function prepareModelDraft(target: Omit<StageTarget, 'stageId'>): P
 }
 
 /**
+ * 「처음 모형 그대로 쓰기」 (리뷰 6): the model the app first put down already fits, so the joints and parts are worked out
+ * from it as it is. A6b makes the missing 모형 draft itself; after a stopped calculation the plain calculate retries.
+ */
+export function calculateWithInitialModel(target: Omit<StageTarget, 'stageId'>): ReturnType<typeof window.aixelStages.preparePose> {
+  return window.aixelStages.preparePose({ ...target, taskId: 'pose' }, { kind: 'calculate', useInitialModel: true })
+}
+
+/**
  * 「보내기」 of 「AI로 모형 맞추기」 (계획 3.4 1): the same run the 모형 단계 sends (StageBody.aiFitModel) — a model with a
  * hidden leg goes back to its 그리기 자세 first, and when its legs then lie on the picture nothing is sent. A model
  * whose checks pass gets the first fit's request. The result waits to be compared and taken; nothing is put in here.
@@ -157,14 +165,16 @@ export function PoseFirst(p: {
   action: (buttons: React.ReactNode, text: string | null) => React.ReactNode
   onAi: () => void
   onDirect: () => void
+  onAsIs: () => void
 }): React.JSX.Element {
   const buttons = (
     <>
       <button type="button" className="btn btn-primary" disabled={p.busy || p.why !== null || p.aiOpen} onClick={p.onAi}>AI로 모형 맞추기</button>
       <button type="button" className="btn" disabled={p.busy || p.why !== null} onClick={p.onDirect}>모형 직접 맞추기</button>
+      <button type="button" className="btn" disabled={p.busy || p.why !== null} onClick={p.onAsIs}>처음 모형 그대로 쓰기</button>
     </>
   )
-  const text = p.why ?? `AI로 맞추기: ${p.ai}${wordJosa(p.ai, '이', '가')} 그림을 보고 모형의 크기, 바닥, 체형, 방향을 맞춘 초안을 줍니다. 직접 맞추기: 모형 맞추기 화면에서 손으로 맞추고, 저장하면 이 화면으로 돌아옵니다. 어느 쪽이든 뒤에 고칠 수 있습니다.`
+  const text = p.why ?? `AI로 맞추기: ${p.ai}${wordJosa(p.ai, '이', '가')} 그림을 보고 모형의 크기, 바닥, 체형, 방향을 맞춘 초안을 줍니다. 직접 맞추기: 모형 맞추기 화면에서 손으로 맞추고, 저장하면 이 화면으로 돌아옵니다. 처음 모형 그대로 쓰기: 앱이 처음 놓은 모형으로 관절과 부위를 바로 준비합니다. 어느 쪽이든 뒤에 고칠 수 있습니다.`
   return (
     <div className="task-body pose-body">
       <main className="task-main">

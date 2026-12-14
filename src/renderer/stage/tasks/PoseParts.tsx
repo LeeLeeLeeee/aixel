@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { partLabel } from '../../../core/methods/pixel/rigNames'
+import type { PoseHiddenPart } from '../../../shared/characterTasks'
 import { MANNEQUIN_STAGE } from '../../../shared/mannequin'
 import { RUN_TOOL_LABELS, type RunChoice, type RunRigSnapshot, type RunStartRequest } from '../../../shared/runs'
 import type { CellPoint, PartGuide, StageGraph, StageResult, StageTarget, StageView } from '../../../shared/stages'
@@ -95,6 +96,33 @@ export function PartHighlight({ guide, width, height, scale }: { guide: PartGuid
       {guide.spans.map(({ x, y, width: w }, i) => <rect key={i} x={x * scale} y={y * scale} width={w * scale} height={scale} />)}
     </svg>
   )
+}
+
+/** 리뷰 11: cells a part in front covers (view.pose.hiddenParts); painted ones in the part's colour, empty ones grey. */
+export function HiddenCells({ parts, colors, width, height, scale }: {
+  parts: PoseHiddenPart[]
+  colors: Record<string, string>
+  width: number
+  height: number
+  scale: number
+}): React.JSX.Element {
+  return (
+    <svg className="pose-hidden-cells" width={width * scale} height={height * scale} aria-hidden="true">
+      {parts.flatMap(({ id, spans }) => spans.map(({ x, y, width: w, painted }, i) => (
+        <rect key={`${id}-${i}`} x={x * scale} y={y * scale} width={w * scale} height={scale}
+          fill={painted ? colors[id] : undefined} className={painted ? undefined : 'pose-hidden-empty'} />
+      )))}
+    </svg>
+  )
+}
+
+/** How many cells are hidden and how many of them are painted, said under the picture while the view is on. */
+export function hiddenLine(parts: PoseHiddenPart[]): string {
+  const spans = parts.flatMap(({ spans }) => spans)
+  const all = spans.reduce((n, { width }) => n + width, 0)
+  if (!all) return '가려진 칸 없음'
+  const painted = spans.reduce((n, { width, painted }) => n + (painted ? width : 0), 0)
+  return `가려진 칸 ${all}칸 · 칠한 칸 ${painted}칸, 빈 칸 ${all - painted}칸`
 }
 
 /** 부위 칩 (시안 Pose): colour dot, name, picked; hover and keyboard focus light the part up on the picture. */

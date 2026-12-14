@@ -97,6 +97,22 @@
   fill: #f2c94c;
   fill-opacity: 0.45;
 }
+.pose-hidden-cells {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.pose-hidden-cells rect {
+  fill-opacity: 0.85;
+}
+/* A painted cell takes its part's colour from the fill attribute, which a CSS fill would override. */
+.pose-hidden-cells rect:not([fill]) {
+  fill: #f2c94c;
+}
+.pose-hidden-cells rect.pose-hidden-empty {
+  fill: #9a96a6;
+  fill-opacity: 0.6;
+}
 .joint-overlay .joint-focus {
   fill: #fb794d;
   stroke: #14121a;

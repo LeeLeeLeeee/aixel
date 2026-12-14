@@ -7,7 +7,7 @@ import { StageSettingsProvider } from '../../src/renderer/common/StageSettings'
 import { JointOverlay } from '../../src/renderer/stage/JointOverlay'
 import { poseCompareLine } from '../../src/renderer/stage/tasks/PoseTask'
 import {
-  lookText, PartHighlight, partEditorShortcuts, PartRedrawConfirm, PoseParts, posePartList, redrawPartRequest
+  hiddenLine, HiddenCells, lookText, PartHighlight, partEditorShortcuts, PartRedrawConfirm, PoseParts, posePartList, redrawPartRequest
 } from '../../src/renderer/stage/tasks/PoseParts'
 
 // W74 C3 자세 확인의 부위: 칩과 그림 강조, 고른 부위의 편집기 단축 단추, 이 부위만 다시 받기(A7 계약), 무기 뼈, 부위 검토.
@@ -193,5 +193,25 @@ describe('그림 차이와 그림에 안 보이는 변경', () => {
   it('검토 지적은 부위 ID 대신 부위 이름으로 쓴다', () => {
     expect(lookText('hand_r · 손가락이 뭉개짐')).toBe('오른 손 · 손가락이 뭉개짐')
     expect(lookText('지적 없음')).toBe('지적 없음')
+  })
+})
+
+describe('가려진 칸 보기(리뷰 11)', () => {
+  const hidden = [
+    { id: 'arm', spans: [{ x: 1, y: 2, width: 3, painted: true }, { x: 4, y: 2, width: 1, painted: false }] },
+    { id: 'leg', spans: [{ x: 0, y: 5, width: 2, painted: false }] }
+  ]
+
+  it('칠한 칸은 그 부위 색, 빈 칸은 따로 그린다', () => {
+    const svg = shown(h(HiddenCells, { parts: hidden, colors: { arm: '#ff0000' }, width: 8, height: 8, scale: 10 }))
+    expect(svg).toContain('class="pose-hidden-cells"')
+    expect(svg).toContain('<rect x="10" y="20" width="30" height="10" fill="#ff0000"></rect>')
+    expect(svg).toContain('<rect x="40" y="20" width="10" height="10" class="pose-hidden-empty"></rect>')
+    expect(svg).toContain('<rect x="0" y="50" width="20" height="10" class="pose-hidden-empty"></rect>')
+  })
+
+  it('몇 칸이 가려졌고 그중 몇 칸을 칠했는지 글로 쓴다', () => {
+    expect(hiddenLine(hidden)).toBe('가려진 칸 6칸 · 칠한 칸 3칸, 빈 칸 3칸')
+    expect(hiddenLine([])).toBe('가려진 칸 없음')
   })
 })

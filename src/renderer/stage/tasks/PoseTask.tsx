@@ -1,13 +1,13 @@
 import { useState } from 'react'
-import type { CharacterTaskTarget, CharacterTaskView, CharacterTasksView, PosePrepareRequest, PoseRecutAsk, PoseTaskView } from '../../../shared/characterTasks'
+import type { CharacterTaskTarget, CharacterTaskView, CharacterTasksView, PosePrepareRequest, PoseHiddenPart, PoseRecutAsk, PoseTaskView } from '../../../shared/characterTasks'
 import { MANNEQUIN_STAGE } from '../../../shared/mannequin'
 import { RUN_TOOL_LABELS, type RunRigSnapshot, type RunView } from '../../../shared/runs'
 import type { PartEditCounts, PartGuide, StageView } from '../../../shared/stages'
 import { fitScale, useImageSize } from '../../common/images'
 import { useRunChoice } from '../../common/RunChoice'
 import { JointOverlay } from '../JointOverlay'
-import { PartHighlight, PoseParts } from './PoseParts'
-import { AiFitCard, PoseFirst, PoseSteps, PoseViews, poseSteps, prepareModelDraft, sendAiFit, type PoseRecutKind, type PoseStepsAt, type PoseUpstreamChoice, type PoseView } from './PoseFirst'
+import { HiddenCells, hiddenLine, PartHighlight, PoseParts } from './PoseParts'
+import { AiFitCard, calculateWithInitialModel, PoseFirst, PoseSteps, PoseViews, poseSteps, prepareModelDraft, sendAiFit, type PoseRecutKind, type PoseStepsAt, type PoseUpstreamChoice, type PoseView } from './PoseFirst'
 export type { PoseRecutKind, PoseUpstreamChoice } from './PoseFirst'
 import { compareLine, TaskCompareBar, TaskPicture, useTaskDiff, type useTaskCompare } from './TaskCompare'
 import './pose.css'
@@ -152,7 +152,7 @@ export function PoseRecutCard({ ask, busy, onDecide }: { ask: PoseRecutAsk; busy
 }
 
 /** The picture with its four views on top; the layers keep one place and one size. */
-export function PoseLayers({ touch, guide, parts, rig, views, label, mark = null, focus = null }: {
+export function PoseLayers({ touch, guide, parts, rig, views, label, mark = null, focus = null, hidden = null, colors = {} }: {
   touch: string | null
   guide: string | null
   parts: string | null
@@ -163,6 +163,9 @@ export function PoseLayers({ touch, guide, parts, rig, views, label, mark = null
   mark?: PartGuide | null
   /** Its joint, drawn big. */
   focus?: string | null
+  /** 리뷰 11: the hidden cells to draw (the 「가려진 칸」 view on), with the part colours. */
+  hidden?: PoseHiddenPart[] | null
+  colors?: Record<string, string>
 }): React.JSX.Element {
   const size = useImageSize(touch)
   const scale = size ? fitScale(size, BOX) : 1
@@ -173,6 +176,7 @@ export function PoseLayers({ touch, guide, parts, rig, views, label, mark = null
         {touch ? <img className="pose-layer" src={touch} alt="손질 그림" /> : null}
         {parts ? <img className="pose-layer pose-parts" src={parts} alt="부위마다 다른 색으로 칠한 그림" hidden={!views.parts} /> : null}
         {guide ? <img className="pose-layer" src={guide} alt="그림 위에 겹친 모형" hidden={!views.model} /> : null}
+        {hidden && size ? <HiddenCells parts={hidden} colors={colors} width={size.width} height={size.height} scale={scale} /> : null}
         {mark && size ? <PartHighlight guide={mark} width={size.width} height={size.height} scale={scale} /> : null}
         {rig && views.joints && size ? <JointOverlay rig={rig} moved={new Set()} side="after" scale={scale} focus={focus} /> : null}
       </div>
@@ -251,6 +255,12 @@ export function PoseTask(p: {
     if (!r.ok) return setError(r.error)
     p.onEditor(MANNEQUIN_STAGE, p.method)
   })
+  const asIs = (): Promise<void> => once(async () => {
+    const r = await calculateWithInitialModel({ root, assetId })
+    if (!r.ok) return setError(r.error)
+    setMessage(r.message ?? '처음 모형으로 관절과 부위를 준비했습니다.')
+    p.reload()
+  })
   const aiCard = <AiFitCard pick={pick} open={aiOpen} why={why} busy={busy} onSend={() => void send()} onClose={() => setAiOpen(false)} />
   const resultButton = waiting && p.onClassic
     ? <button type="button" className="btn" onClick={() => p.onClassic?.(waiting.target.stageId)}>결과 보기 · 단계 화면</button> : null
@@ -268,10 +278,13 @@ export function PoseTask(p: {
   const conflict = recut?.kind === 'conflict' ? recut : null
   const before = conflict ? { name: '지금 부위', src: conflict.previousPreview } : { name: '손질 그림', src: touchPreview }
   // 리뷰 10: the 부위 stage's previews (draft and versions) are the part-colour picture, not the parts put together, so
-  // they are not compared with the 손질 그림; the merged picture comes with view.pose (asked of A). A recut conflict
-  // compares two merged pictures.
-  const after = conflict ? { name: '새로 자른 부위', src: conflict.cutPreview } : { name: '부위를 합친 그림', src: null }
+  // the 손질 그림 is compared with view.pose.partsPreview (the draft's merged picture, else the confirmed version's). A
+  // recut conflict compares two merged pictures.
+  const after = conflict ? { name: '새로 자른 부위', src: conflict.cutPreview } : { name: '부위를 합친 그림', src: view.pose?.partsPreview ?? null }
   const diff = useTaskDiff(before.src, after.src)
+  const missing = before.src && after.src ? null
+    : conflict ? '두 그림 중 하나를 읽지 못해 견주지 못합니다.'
+      : after.src ? '손질 그림이 없어 견주지 못합니다.' : '부위를 자르면 손질 그림과 견줄 수 있습니다.'
 
   // A fresh 모형 (first time, or 처음부터 다시 from a newer 손질) is fitted first; a stage still asking keeps its choices.
   if (now.first) {
@@ -280,19 +293,21 @@ export function PoseTask(p: {
         head={p.head} checks={p.checks} records={p.records}
         side={<>{errorLine}{p.side}</>} aiCard={aiCard}
         action={(buttons, text) => p.action(<>{buttons}{resultButton}</>, text)}
-        onAi={() => setAiOpen(true)} onDirect={() => void direct()} />
+        onAi={() => setAiOpen(true)} onDirect={() => void direct()} onAsIs={() => void asIs()} />
     )
   }
 
   // ── 맞춘 뒤 ──
   const counts = partCounts(s.parts)
+  // 리뷰 11: cells a part in front covers, from view.pose.hiddenParts.
+  const hiddenParts = view.pose?.hiddenParts ?? []
   const partsPicture = s.parts?.draft?.preview ?? s.parts?.versions.at(-1)?.preview ?? null
   const rig = s.joints?.draft?.rig ?? null
   const viewWhy: Partial<Record<PoseView, string>> = {
     ...(!s.model?.model?.guide && { model: '모형 그림을 읽지 못했습니다.' }),
     ...(!rig && { joints: made(s.joints) ? '확정한 관절 점은 관절 작업본을 열면 보입니다.' : '관절 점을 놓으면 켤 수 있습니다.' }),
     ...(!partsPicture && { parts: '부위를 자르면 켤 수 있습니다.' }),
-    hidden: counts?.hidden ? `가려진 칸 ${counts.hidden}칸은 편집기의 「가려진 곳 보기」에서 봅니다.` : '칠한 가려진 칸이 없습니다.'
+    ...(!hiddenParts.length && { hidden: '가려진 칸이 없습니다.' })
   }
 
   const confirm = (): Promise<void> => once(async () => {
@@ -378,6 +393,9 @@ export function PoseTask(p: {
   // The hovered part, else the picked one, is lit on the picture with its joint.
   const lit = hovered ?? picked
   const mark = lit ? s.parts?.partGuide?.find(({ id }) => id === lit) ?? null : null
+  // With a part lit, only its hidden cells; painted ones take the part's colour.
+  const hidden = views.hidden && hiddenParts.length ? hiddenParts.filter(({ id }) => !lit || id === lit) : null
+  const colors = Object.fromEntries((s.parts?.partGuide ?? []).map(({ id, color }) => [id, color]))
   const sub = stale ? `확정한 판은 픽셀 손질 ${stale.used ?? '?'}판 기준이라 최신이 아닙니다` : '모형, 관절, 부위를 한 그림에서 봅니다'
 
   return (
@@ -387,9 +405,9 @@ export function PoseTask(p: {
         {comparing || conflict
           ? <div className="task-picture"><TaskPicture compare={p.compare} before={before.src} after={after.src} beforeName={before.name} afterName={after.name} diff={diff} /></div>
           : <PoseLayers touch={touchPreview} guide={s.model?.model?.guide ?? null} parts={partsPicture} rig={rig} views={views}
-            label={`자세 미리보기 · ${touchName} · ${sub}`} mark={mark} focus={lit} />}
+            label={`자세 미리보기 · ${touchName} · ${hidden ? hiddenLine(hidden) : sub}`} mark={mark} focus={lit} hidden={hidden} colors={colors} />}
         <PoseViews views={views} why={viewWhy} offWhy="" onToggle={(v) => setViews((now) => ({ ...now, [v]: !now[v] }))} />
-        <TaskCompareBar compare={p.compare} missing={before.src && after.src ? null : '부위를 합친 그림을 아직 받지 못해 손질 그림과 견주지 못합니다.'} />
+        <TaskCompareBar compare={p.compare} missing={missing} />
         <p className="hint task-compare-line">{poseCompareLine(p.compare.mode, before.src && after.src ? before.name : null, after.name, diff?.length ?? null, counts)}</p>
         {p.checks}
         {p.records}
