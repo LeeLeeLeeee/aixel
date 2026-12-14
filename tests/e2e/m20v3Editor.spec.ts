@@ -86,7 +86,8 @@ test('손질 그림과 발끝이 창과 서랍에 맞고 지적 세 줄과 다�
       await shot('touch-1280')
 
       await expect(zoom).not.toHaveText(large)
-      expect((await page.locator('.ed-viewbar').boundingBox())?.height).toBe(40)
+      // W74 wfix-d (5db4f1b): the view bar's toggles are 36px, so one row is 36 + 10 padding + 1 border.
+      expect((await page.locator('.ed-viewbar').boundingBox())?.height).toBe(47)
       const area = page.locator('.ed-canvas-area')
       const beforeMore = await area.boundingBox()
       const more = page.getByRole('button', { name: '더 보기', exact: true })

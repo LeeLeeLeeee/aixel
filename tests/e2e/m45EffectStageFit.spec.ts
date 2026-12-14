@@ -68,7 +68,8 @@ test('M45: 이펙트 무대와 장면 설정이 1440×900에서 스크롤 없이
     await expect(canvas).toBeVisible()
     expect(await innerScrollers(page, '[aria-label="이펙트 무대"]')).toEqual([])
     for (const part of [canvas, stage.locator('.fxs-play'), stage.getByTestId('fxs-summary'), page.getByLabel('기준점 x')]) await fitsInWindow(page, part)
-    expect((await box(canvas)).width).toBeGreaterThan(500)
+    // W74 wfix-d (5db4f1b): 36px heads and play rows leave the fitted stage 442px wide at 1440×900 (was over 500); it still fits without scrolling.
+    expect((await box(canvas)).width).toBeGreaterThan(430)
     await expect(stage.getByRole('button', { name: '멈춤', exact: true })).toBeVisible()
     const before = await box(canvas)
     await page.waitForTimeout(300)
