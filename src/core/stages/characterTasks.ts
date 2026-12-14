@@ -20,11 +20,25 @@ const taskStages = {
 
 async function characterTaskIds(asset: AssetHandle, graph: StageGraph): Promise<CharacterTaskId[]> {
   if (graph.kind !== 'character' || graph.method !== 'pixel') return []
+  if (await startedAtTouch(asset)) return []
   const { mannequin, partRig, partRigAdded } = asset.meta
   if (!mannequin && !partRig) return ['design', 'pixel']
   if (!mannequin || !partRig || !assetBodyPlan(asset.meta)) return []
   if (partRigAdded && !(await new StageStore(asset, PARTS).listVersions()).length) return []
   return ['design', 'pixel', 'pose']
+}
+
+/**
+ * W74 fix1: a character made from one picture (`aixel import`) has a 손질 picture but no pixel source to work the
+ * 픽셀 손질 task from (no confirmed design, no 픽셀 원본). It keeps the stage screens (과도기) until a confirmed design
+ * gives it one.
+ */
+async function startedAtTouch(asset: AssetHandle): Promise<boolean> {
+  if ((await new StageStore(asset, DESIGN).listVersions()).length) return false
+  const pixel = new StageStore(asset, PIXEL)
+  if (await pixel.hasDraft() || (await pixel.listVersions()).length) return false
+  const touch = new StageStore(asset, TOUCH)
+  return await touch.hasDraft() || (await touch.listVersions()).length > 0
 }
 
 async function traceInputs(asset: AssetHandle, graph: StageGraph, refs: InputRef[]) {
