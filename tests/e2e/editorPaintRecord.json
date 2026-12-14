@@ -9,58 +9,58 @@
     "msg": "",
     "hash": "65bb87d83a913274bd3651d978661b11f0e3947c2b08dbb6de3fa9611bf7ff5a",
     "edits": 3,
-    "reason": "외곽선 그리기 · 7칸"
+    "reason": "외곽선 그리기 · 7픽셀"
   },
   "plain-area-fill": {
-    "msg": "4픽셀을 채웠습니다",
+    "msg": "4픽셀 채움",
     "hash": "f0e60eed739f44399f22bfc8e3a7d7b01afd1f5ea49f674bfa458bca2ca2bf38",
     "edits": 4,
     "reason": "손으로 고침"
   },
   "plain-area-drag": {
-    "msg": "영역을 (+1, +1)칸 옮겼습니다",
+    "msg": "영역 (+1, +1)픽셀 옮김",
     "hash": "f92b5c7457de0ca62b94e1497f450c807b0daae989c27603afc159acef9effcf",
     "edits": 5,
     "reason": "손으로 고침"
   },
   "plain-area-arrow": {
-    "msg": "영역을 (+1, +1)칸 옮겼습니다",
+    "msg": "영역 (+1, +1)픽셀 옮김",
     "hash": "97107b66d00ef63758b09fffc7d5452191e645c605219ec74345f7e31afabab5",
     "edits": 6,
     "reason": "손으로 고침"
   },
   "plain-paste": {
-    "msg": "4칸을 붙였습니다",
+    "msg": "4픽셀 붙임",
     "hash": "1cbf6323afb83cac4536b1d631829f86dc89689afc55b1e98a81f97c2076d9c1",
     "edits": 7,
     "reason": "손으로 고침"
   },
   "plain-cut": {
-    "msg": "4칸을 잘라냈습니다",
+    "msg": "4픽셀 잘라냄",
     "hash": "97107b66d00ef63758b09fffc7d5452191e645c605219ec74345f7e31afabab5",
     "edits": 8,
     "reason": "손으로 고침"
   },
   "plain-whole-arrow": {
-    "msg": "4칸을 잘라냈습니다",
+    "msg": "4픽셀 잘라냄",
     "hash": "5f9ccc53278c899c566249a376819026c0d01df7bfd22e7ceb09b0c060e5eb35",
     "edits": 9,
     "reason": "손으로 고침"
   },
   "plain-fill-tool": {
-    "msg": "4칸을 잘라냈습니다",
+    "msg": "4픽셀 잘라냄",
     "hash": "9c849625d0d409ba51b4fb97b5bb0c4bf523cee92fdbe198eed65a14f73e5672",
     "edits": 10,
     "reason": "손으로 고침"
   },
   "plain-swap-tool": {
-    "msg": "#f0c09a · 54칸 (레이어 전체)",
+    "msg": "#f0c09a · 54픽셀 (레이어 전체)",
     "hash": "54c1a59f4bc6b63a8e5ece4088bec2c131dc492e9313cbc031ea0dff9a6f9560",
     "edits": 11,
     "reason": "손으로 고침"
   },
   "plain-dither": {
-    "msg": "8칸을 섞었습니다",
+    "msg": "8픽셀 섞음",
     "hash": "f5efd6a4eb3b68d5052d922006ab9494216f344dc8fde9e1b26f702e4db1492b",
     "edits": 12,
     "reason": "섞기"
@@ -120,13 +120,13 @@
     "reason": null
   },
   "rig-torso-area-fill": {
-    "msg": "영역에 바뀔 픽셀이 없습니다",
+    "msg": "영역에 바뀔 픽셀 없음",
     "hash": "eba76889d943714e7b3be35853f0df271ad0c8b554d704ba1c410f0e3ace3745",
     "edits": 0,
     "reason": null
   },
   "rig-torso-finish": {
-    "msg": "영역에 바뀔 픽셀이 없습니다",
+    "msg": "영역에 바뀔 픽셀 없음",
     "hash": "c03462fdd95ece22fcd6c59f38593f798785713b3846aa118b74eceac53083b2",
     "edits": 1,
     "reason": "외곽선 그리기 · 몸통 모양 2칸"
@@ -144,73 +144,73 @@
     "reason": "가까운 위팔 모양 1칸 지움"
   },
   "rig-arm-area-fill": {
-    "msg": "2픽셀을 채웠습니다",
+    "msg": "2픽셀 채움",
     "hash": "8f4d8cb0e9465f53eb457291c5dda157453ebc6335ac383b42ddd17702c96a62",
     "edits": 4,
     "reason": "가까운 위팔 모양 2칸 칠함"
   },
   "rig-arm-area-off-shape": {
-    "msg": "거절함 · 가까운 위팔 모양 그림(1×2px) 밖으로 2칸이 나가 아무것도 바꾸지 않았습니다. 모양 그림 안에서 옮기거나 붙여 주세요",
+    "msg": "거절함 · 가까운 위팔 모양 그림(1×2px) 밖으로 2픽셀 나감 · 아무것도 안 바뀜 · 모양 그림 안에서 옮기거나 붙이기",
     "hash": "8f4d8cb0e9465f53eb457291c5dda157453ebc6335ac383b42ddd17702c96a62",
     "edits": 4,
     "reason": "가까운 위팔 모양 2칸 칠함"
   },
   "rig-arm-cut": {
-    "msg": "2칸을 잘라냈습니다",
+    "msg": "2픽셀 잘라냄",
     "hash": "9a851e97c82813f07e41e1f5d53c01437380f76f97ee37090ef72529f17e969d",
     "edits": 5,
     "reason": "가까운 위팔 모양 2칸 지움"
   },
   "rig-arm-paste-in-place": {
-    "msg": "2칸을 붙였습니다",
+    "msg": "2픽셀 붙임",
     "hash": "8f4d8cb0e9465f53eb457291c5dda157453ebc6335ac383b42ddd17702c96a62",
     "edits": 6,
     "reason": "가까운 위팔 모양 2칸 칠함"
   },
   "rig-arm-whole-arrow": {
-    "msg": "거절함 · 부위 모양은 연필, 지우개, 외곽선 그리기로 고칩니다",
+    "msg": "거절함 · 부위 모양은 연필, 지우개, 외곽선 그리기로",
     "hash": "8f4d8cb0e9465f53eb457291c5dda157453ebc6335ac383b42ddd17702c96a62",
     "edits": 6,
     "reason": "가까운 위팔 모양 2칸 칠함"
   },
   "rig-arm-finish": {
-    "msg": "거절함 · 부위 모양은 연필, 지우개, 외곽선 그리기로 고칩니다",
+    "msg": "거절함 · 부위 모양은 연필, 지우개, 외곽선 그리기로",
     "hash": "f38b3a9b1954c052b4ef4e94e65db462d97f6ef2e5f255c6e0c11b55c5569151",
     "edits": 7,
     "reason": "외곽선 그리기 · 가까운 위팔 모양 2칸"
   },
   "rig-torso-area-drag": {
-    "msg": "영역을 (+1, 0)칸 옮겼습니다",
+    "msg": "영역 (+1, 0)픽셀 옮김",
     "hash": "b19ee77d53bddc9623e9016650df605a237fb017497d4a4934be0c4a77d34dab",
     "edits": 8,
     "reason": "몸통 모양 1칸 지움"
   },
   "rig-torso-area-arrow": {
-    "msg": "영역을 (+1, 0)칸 옮겼습니다",
+    "msg": "영역 (+1, 0)픽셀 옮김",
     "hash": "9b7bf73b39cc2bd67cd481d59267eb85a59c885d001c7e59cf40c4392c9a0ea7",
     "edits": 9,
     "reason": "몸통 모양 2칸 칠함"
   },
   "rig-torso-whole-arrow": {
-    "msg": "거절함 · 부위 모양은 연필, 지우개, 외곽선 그리기로 고칩니다",
+    "msg": "거절함 · 부위 모양은 연필, 지우개, 외곽선 그리기로",
     "hash": "9b7bf73b39cc2bd67cd481d59267eb85a59c885d001c7e59cf40c4392c9a0ea7",
     "edits": 9,
     "reason": "몸통 모양 2칸 칠함"
   },
   "rig-arm-unplaced-pencil": {
-    "msg": "거절함 · 이 컷에 가까운 위팔이 없습니다",
+    "msg": "거절함 · 이 컷에 가까운 위팔 없음",
     "hash": "9b7bf73b39cc2bd67cd481d59267eb85a59c885d001c7e59cf40c4392c9a0ea7",
     "edits": 9,
     "reason": "몸통 모양 2칸 칠함"
   },
   "rig-arm-unplaced-area": {
-    "msg": "거절함 · 이 컷에 가까운 위팔이 없습니다",
+    "msg": "거절함 · 이 컷에 가까운 위팔 없음",
     "hash": "9b7bf73b39cc2bd67cd481d59267eb85a59c885d001c7e59cf40c4392c9a0ea7",
     "edits": 9,
     "reason": "몸통 모양 2칸 칠함"
   },
   "rig-arm-unplaced-finish": {
-    "msg": "거절함 · 이 컷에서 그릴 부위를 골라 주세요",
+    "msg": "거절함 · 부위 고르기 먼저",
     "hash": "9b7bf73b39cc2bd67cd481d59267eb85a59c885d001c7e59cf40c4392c9a0ea7",
     "edits": 9,
     "reason": "몸통 모양 2칸 칠함"

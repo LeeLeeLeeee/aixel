@@ -114,7 +114,7 @@ test('U4 배치: 접힌 아래 줄, 펼친 칸, 오른쪽 효과 칸과 그림 �
       await expect.soft(tools.getByRole('button', { name: '연필', exact: true }).locator('.ed-tool-key')).toHaveText('B')
       await expect.soft(page.locator('.ed-history-btns').getByRole('button', { name: '되돌리기' })).toBeVisible()
       await shot(page, 'U4-1-after')
-      await page.getByRole('button', { name: '알겠어요' }).click()
+      await page.locator('.ed-pop-intro').getByRole('button', { name: '닫기', exact: true }).click()
 
       // The timeline drawer keeps the cut boxes, 이 컷 되돌리기, 고른 컷만 다시 요청, 컷 구간 이름 붙이기 and the 1× preview, and the
       // picture moves up out of its way.
@@ -136,7 +136,6 @@ test('U4 배치: 접힌 아래 줄, 펼친 칸, 오른쪽 효과 칸과 그림 �
       const lastWhy = await drawer.locator('.ed-tl-why').last().boundingBox()
       if (!lastWhy) throw new Error('no reason line')
       expect.soft(lastWhy.y + lastWhy.height).toBeLessThanOrEqual(drawerBox.y + drawerBox.height)
-      await expect.soft(page.locator('.ed-drawer-note')).toBeVisible()
       await shot(page, 'U4-1-after-b')
 
       // 23번: the checks drawer shows the two that found cells and folds the rest into one line.
@@ -182,22 +181,22 @@ test('U4 배치: 접힌 아래 줄, 펼친 칸, 오른쪽 효과 칸과 그림 �
       await expect.soft(page.locator('.ed-fx-tag')).toHaveText(/미리 보기/)
       await shot(page, 'U4-2-after')
       await outline.getByRole('checkbox', { name: '외곽선' }).uncheck()
-      await expect.soft(count).toHaveText('바뀔 칸 0개')
+      await expect.soft(count).toHaveText('바뀔 픽셀 0개')
       await expect.soft(outline.getByRole('button', { name: '그리기', exact: true })).toBeDisabled()
       const off = await picture()
       await outline.getByRole('checkbox', { name: '안티에일리어싱' }).check()
-      await outline.getByRole('group', { name: '최소 길이' }).getByRole('button', { name: '4칸 이상' }).click()
+      await outline.getByRole('group', { name: '최소 길이' }).getByRole('button', { name: '4픽셀 이상' }).click()
       const aaText = await count.innerText()
-      if (aaText === '바뀔 칸 0개') {
-        await expect.soft(outline.locator('.ed-fx-text')).toContainText('꺾임이 없습니다')
+      if (aaText === '바뀔 픽셀 0개') {
+        await expect.soft(outline.locator('.ed-fx-text')).toContainText('꺾임 없음')
         await shot(page, 'U4-2-after-b')
-        await outline.getByRole('group', { name: '최소 길이' }).getByRole('button', { name: '2칸 이상' }).click()
+        await outline.getByRole('group', { name: '최소 길이' }).getByRole('button', { name: '2픽셀 이상' }).click()
       }
-      await expect.soft(count).not.toHaveText('바뀔 칸 0개')
+      await expect.soft(count).not.toHaveText('바뀔 픽셀 0개')
       expect.soft((await picture()).equals(off), '안티에일리어싱을 켜면 그림 위 미리 보기가 바뀌어야 합니다').toBe(false)
-      if (aaText !== '바뀔 칸 0개') {
+      if (aaText !== '바뀔 픽셀 0개') {
         await outline.getByRole('checkbox', { name: '안티에일리어싱' }).uncheck()
-        await expect.soft(outline.locator('.ed-fx-text')).toContainText('하나를 켜')
+        await expect.soft(outline.locator('.ed-fx-text')).toContainText('하나 켜기')
         await shot(page, 'U4-2-after-b')
       }
       await outline.getByRole('button', { name: '취소' }).click()
@@ -212,7 +211,7 @@ test('U4 배치: 접힌 아래 줄, 펼친 칸, 오른쪽 효과 칸과 그림 �
       await expect(tools.locator('[aria-pressed="true"]')).toHaveCount(0)
       await expect.soft(dither.getByRole('radiogroup', { name: '색 조합' }).locator('.ed-fx-pair').first()).toContainText('곳')
       await dither.getByRole('group', { name: '무늬' }).getByRole('button', { name: '점점 옅게' }).click()
-      await expect.soft(dither.locator('.ed-fx-count')).not.toHaveText('바뀔 칸 0개')
+      await expect.soft(dither.locator('.ed-fx-count')).not.toHaveText('바뀔 픽셀 0개')
       await shot(page, 'U4-3-after')
       await page.keyboard.press('Escape')
       await expect(dither).toBeHidden()
@@ -223,22 +222,22 @@ test('U4 배치: 접힌 아래 줄, 펼친 칸, 오른쪽 효과 칸과 그림 �
       await page.getByRole('button', { name: /^#[0-9a-f]{6}$/ }).last().click()
       await tools.getByRole('button', { name: '색 바꾸기', exact: true }).click()
       const chip = page.locator('.ed-swap-chip')
-      await expect.soft(chip).toContainText('칸에 마우스를 올리면')
+      await expect.soft(chip).toContainText('바뀔 픽셀 없음')
       let shown = ''
       for (const [fx, fy] of [[0.5, 0.5], [0.45, 0.55], [0.55, 0.45], [0.3, 0.6], [0.6, 0.3]]) {
         await page.mouse.move(...at(Math.floor(w * fx), Math.floor(h * fy)))
         shown = await chip.innerText()
-        if (/\d칸/.test(shown)) break
+        if (/\d픽셀/.test(shown)) break
       }
-      expect.soft(shown).toMatch(/[\d,]+칸/)
+      expect.soft(shown).toMatch(/[\d,]+픽셀/)
       const chipBox = await chip.boundingBox()
       const artBox = await page.locator('.ed-hit').boundingBox()
       if (chipBox && artBox) expect.soft(chipBox.y + chipBox.height).toBeLessThanOrEqual(artBox.y)
       await shot(page, 'U4-4-after')
-      const n = shown.match(/([\d,]+)칸/)?.[1]?.replace(/,/g, '')
+      const n = shown.match(/([\d,]+)픽셀/)?.[1]?.replace(/,/g, '')
       await page.mouse.down()
       await page.mouse.up()
-      if (n && n !== '0') await expect.soft(page.locator('.ed-msg')).toContainText(`${n}칸`)
+      if (n && n !== '0') await expect.soft(page.locator('.ed-msg')).toContainText(`${n}픽셀`)
     } finally {
       await app.close()
     }

@@ -139,7 +139,7 @@ test('M18b: 아래 줄 재생, 검사 줄 그 칸 보기', async () => {
       await expect(chip).toHaveText(/재생 중 · 컷 [2-9]/)
       await page.keyboard.press('Delete')
       await expect(play).toHaveAttribute('aria-pressed', 'false')
-      await expect(page.locator('.ed-msg')).toContainText('재생을 멈췄습니다')
+      await expect(page.locator('.ed-msg')).toContainText('재생 멈춤')
       await shot(page, 'play-delete')
       await page.waitForTimeout(800)
       expect(documentHash((await stage.readDraft()).document), '재생 중 Delete는 칸을 지우지 않아야 합니다').toBe(unplayed)
@@ -161,8 +161,8 @@ test('M18b: 아래 줄 재생, 검사 줄 그 칸 보기', async () => {
       await expect(drawer).toBeVisible()
       const zoomOf = async (): Promise<number> => Number.parseInt(await page.locator('.ed-zoom span').innerText(), 10)
       const before = await zoomOf()
-      await drawer.getByRole('button', { name: '둘레와 색이 다른 칸 그 칸 보기' }).click()
-      await expect(page.locator('.ed-drawer-note')).toContainText('그 칸을 크게')
+      await drawer.getByRole('button', { name: '둘레와 색이 다른 칸 그 픽셀 보기' }).click()
+      await expect(page.locator('.ed-drawer-note')).toContainText('검사 픽셀 확대')
       await expect.poll(zoomOf).toBeGreaterThan(before)
       const mark = page.locator('.ed-mark').first()
       await expect(mark).toBeVisible()
@@ -183,20 +183,20 @@ test('M18b: 아래 줄 재생, 검사 줄 그 칸 보기', async () => {
       await shot(page, 'checks')
 
       // A check found on another cut moves there first.
-      await drawer.getByRole('button', { name: '떨어진 점 그 칸 보기' }).click()
+      await drawer.getByRole('button', { name: '떨어진 점 그 픽셀 보기' }).click()
       await expect(chip).toHaveText(/^컷 3 ·/)
       await expect(drawer.locator('.ed-check-row[aria-pressed="true"]')).toContainText('떨어진 점')
       await seen()
       await shot(page, 'checks-other-cut')
 
       // 리뷰 중간 3: zoomed in to 48 times, the check at the picture's corner on another cut still comes into view.
-      await drawer.getByRole('button', { name: '둘레와 색이 다른 칸 그 칸 보기' }).click()
+      await drawer.getByRole('button', { name: '둘레와 색이 다른 칸 그 픽셀 보기' }).click()
       await expect(chip).toHaveText(/^컷 1 ·/)
       await page.locator('.ed-scroll').evaluate((element) => {
         for (let i = 0; i < 60; i++) element.dispatchEvent(new WheelEvent('wheel', { deltaY: -100, ctrlKey: true, bubbles: true }))
       })
       await expect(page.locator('.ed-zoom span')).toHaveText('48배')
-      await drawer.getByRole('button', { name: '모서리 칸 그 칸 보기' }).click()
+      await drawer.getByRole('button', { name: '모서리 칸 그 픽셀 보기' }).click()
       await expect(chip).toHaveText(/^컷 3 ·/)
       await expect(drawer.locator('.ed-check-row[aria-pressed="true"]')).toContainText('모서리 칸')
       await expect.poll(zoomOf).toBeLessThan(48)

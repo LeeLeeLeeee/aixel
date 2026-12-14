@@ -135,7 +135,7 @@ test('W70b 부위 범위 보기: 부위를 바꾸면 지금 부위 줄과 부위
 
       // 고른 부위: 제 색, 다른 부위는 막대만큼 옅게, 가려진 칸은 앞 부위 위로 꺼내 그린다.
       await row('왼 뒷다리 허벅지').click()
-      await expect(line).toHaveText('지금 부위: 왼 뒷다리 허벅지 · 보이는 칸 8 · 가려진 칸 4')
+      await expect(line).toHaveText('지금 부위: 왼 뒷다리 허벅지 · 보이는 픽셀 8 · 가려진 픽셀 4')
       await expect.poll(() => seen(page, 7, 14)).toEqual([...rgb(LIGHT), 255])
       await expect.poll(async () => (await seen(page, 7, 11))[0]).toBeGreaterThan(200)
       expect((await seen(page, 12, 10))[3]).toBeLessThan(120)
@@ -143,7 +143,7 @@ test('W70b 부위 범위 보기: 부위를 바꾸면 지금 부위 줄과 부위
 
       // 부위를 바꾸면 줄과 범위가 함께 바뀐다.
       await row('머리').click()
-      await expect(line).toHaveText('지금 부위: 머리 · 보이는 칸 36 · 가려진 칸 0')
+      await expect(line).toHaveText('지금 부위: 머리 · 보이는 픽셀 36 · 가려진 픽셀 0')
       await expect.poll(() => seen(page, 24, 5)).toEqual([...rgb(RED), 255])
       // Faint cells keep their colour (within rounding of a see-through pixel).
       await expect.poll(async () => near((await seen(page, 7, 11)).slice(0, 3), rgb(DARK))).toBe(true)
@@ -173,16 +173,16 @@ test('W70b 부위 범위 보기: 부위를 바꾸면 지금 부위 줄과 부위
       // 부위 고르기로 겹친 칸을 다시 누르면 아래 부위.
       await expect(tools.getByRole('button', { name: '부위 고르기', exact: true })).toHaveAttribute('aria-pressed', 'true')
       await page.mouse.click(...cell(7, 11))
-      await expect(line).toHaveText('지금 부위: 등 · 보이는 칸 80 · 가려진 칸 0')
+      await expect(line).toHaveText('지금 부위: 등 · 보이는 픽셀 80 · 가려진 픽셀 0')
       await page.mouse.click(...cell(7, 11))
-      await expect(line).toHaveText('지금 부위: 왼 뒷다리 허벅지 · 보이는 칸 8 · 가려진 칸 4')
+      await expect(line).toHaveText('지금 부위: 왼 뒷다리 허벅지 · 보이는 픽셀 8 · 가려진 픽셀 4')
       await page.mouse.move(...cell(0, 0))
       await expect(pointerTag).toHaveCount(0)
       await expect(page.locator('.ed-hint')).toHaveText(hint ?? '')
 
       // 목록 이름에 올리면 그 부위가 그림과 줄에.
       await row('꼬리 1').hover()
-      await expect(line).toHaveText('올려 봄: 꼬리 1 · 보이는 칸 8 · 가려진 칸 0')
+      await expect(line).toHaveText('올려 봄: 꼬리 1 · 보이는 픽셀 8 · 가려진 픽셀 0')
 
       // 부위 색 모두 보기: 모든 부위가 각자 색으로.
       await button('부위 색 모두 보기').click()
@@ -192,7 +192,7 @@ test('W70b 부위 범위 보기: 부위를 바꾸면 지금 부위 줄과 부위
       // 끔: 그림은 그대로, 지금 부위 줄은 남는다.
       await button('끔').click()
       await expect.poll(() => seen(page, 12, 10)).toEqual([...rgb(DARK), 255])
-      await expect(line).toHaveText('지금 부위: 왼 뒷다리 허벅지 · 보이는 칸 8 · 가려진 칸 4')
+      await expect(line).toHaveText('지금 부위: 왼 뒷다리 허벅지 · 보이는 픽셀 8 · 가려진 픽셀 4')
 
       const background = page.locator('.ed-background')
       const art = page.locator('.ed-art')
@@ -284,7 +284,7 @@ test('G3 리뷰 · 영역 채우기는 울타리 안에서 가려진 모양 바�
       const at = (x: number, y: number): [number, number] => [box.x + (x + 0.5) * zoom, box.y + (y + 0.5) * zoom]
       await page.mouse.click(...at(6, 11))
       await page.getByRole('button', { name: /^색 채우기/ }).click()
-      await expect(page.locator('.ed-msg')).toContainText('1픽셀을 채웠습니다')
+      await expect(page.locator('.ed-msg')).toContainText('1픽셀 채움')
       await expect.poll(async () => (await placement()).x).toBe(6)
       const saved = findRigLayer((await parts.readDraft()).document)!
       const shape = saved.shapes.find(({ id }) => id === saved.frames.f1.find(({ partId }) => partId === 'hl_l_thigh')?.shapeId)!

@@ -38,20 +38,20 @@ const rig = (frameId: string, rebuildCuts: string[]): Parameters<typeof RigPanel
 const button = (markup: string, name: string): string => markup.match(new RegExp(`<button[^>]*>${name}</button>`))?.[0] ?? ''
 
 describe('W70b 31·35번: 이 컷의 자세 says when to rebuild, and rebuilds every marked cut at once', () => {
-  it('turns off 이 자세로 다시 짓기 on a cut with nothing to rebuild, while 남은 컷 모두 다시 짓기 takes the rest', () => {
+  it('turns off 이 자세로 다시 만들기 on a cut with nothing to rebuild, while 남은 컷 모두 다시 만들기 takes the rest', () => {
     const markup = renderToStaticMarkup(RigPanel(rig('f2', ['f1', 'f3'])))
-    expect(button(markup, '이 자세로 다시 짓기')).toContain('disabled')
-    expect(button(markup, '이 자세로 다시 짓기')).toContain('title="이 컷은 다시 지을 것이 없습니다"')
-    expect(button(markup, '남은 컷 모두 다시 짓기 · 2컷')).not.toContain('disabled')
-    expect(markup).toContain('붙는 점이나 도는 점을 옮긴 뒤에 씁니다')
-    expect(markup).toContain('다시 지을 컷: 컷 1, 3')
+    expect(button(markup, '이 자세로 다시 만들기')).toContain('disabled')
+    expect(button(markup, '이 자세로 다시 만들기')).toContain('title="이 컷은 다시 만들 것 없음"')
+    expect(button(markup, '남은 컷 모두 다시 만들기 · 2컷')).not.toContain('disabled')
+    expect(markup).toContain('점 옮긴 뒤 · 손수정 모양은 그대로')
+    expect(markup).toContain('다시 만들 컷: 컷 1, 3')
   })
 
   it('turns both off when no cut is marked', () => {
     const markup = renderToStaticMarkup(RigPanel(rig('f1', [])))
-    expect(button(markup, '이 자세로 다시 짓기')).toContain('disabled')
-    expect(button(markup, '남은 컷 모두 다시 짓기')).toContain('disabled')
-    expect(markup).toContain('지금은 다시 지을 컷이 없습니다')
+    expect(button(markup, '이 자세로 다시 만들기')).toContain('disabled')
+    expect(button(markup, '남은 컷 모두 다시 만들기')).toContain('disabled')
+    expect(markup).toContain('다시 만들 컷 없음')
   })
 })
 
@@ -77,7 +77,7 @@ describe('W70b 28·29번: the cut strip', () => {
     expect(whys).toEqual([
       '캐릭터 동작의 컷 수와 순서는 동작 화면의 컷 계획을 따릅니다',
       '이 컷의 칸과 시간이 지은 그대로입니다',
-      '컷 오른쪽 위 네모로 고르세요'
+      '컷 오른쪽 위 네모로 고르기 먼저'
     ])
     expect(button(markup, '이 컷 되돌리기')).toContain('disabled')
   })

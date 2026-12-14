@@ -93,7 +93,7 @@ test('8, 4-9: 섬 없는 타일셋은 다시 검사가 켜지고, 확정 카드�
     // Now it runs once by itself; it shows the island, or, when the check cannot run, 다시 검사 stays on to try again.
     const recheck = page.getByRole('button', { name: '다시 검사', exact: true })
     await expect.poll(async () => await card.locator('.tile-island').count() > 0 || await recheck.isEnabled(), { timeout: 30_000 }).toBe(true)
-    await expect(page.getByText('검사 값이 모두 지금 작업본의 것입니다.')).toHaveCount(0)
+    await expect(page.getByText('검사 값 모두 지금 작업본 것')).toHaveCount(0)
 
     // 4-9: the cards scroll in their own box; the 확정 card is after it, not over it.
     const cards = page.locator('.stage-side > .stage-side-cards')

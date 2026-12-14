@@ -35,14 +35,14 @@ export function DitherPanel({ grid, rect, palette, target, editable, onWhole, on
   useEffect(() => () => onPreview(null), [onPreview])
   const shown = more ? pairs : pairs.slice(0, SHOWN)
   const text = !pairs.length
-    ? `${onWhole ? '고른 곳' : '그림'} 안에 변을 맞댄 팔레트 색이 없습니다.${onWhole ? ' 위 「전체 그림으로」를 눌러 넓혀 보세요.' : ''}`
-    : changed === 0 ? '지금 설정으로 바뀔 칸이 없습니다. 폭을 넓히거나 다른 조합을 골라 보세요.'
-      : mode === 'lit' ? `두 색이 맞닿은 경계 양쪽 ${width}칸이 번갈아 칠해집니다. 그림에서 하늘색 칸이 바뀔 칸이고, 실제 색은 「결과 그대로」에서 봅니다.`
-        : '그림이 섞은 뒤 모습입니다. 「섞기」를 눌러야 칠해집니다.'
+    ? `${onWhole ? '고른 곳' : '그림'}에 변을 맞댄 팔레트 색 없음${onWhole ? ' · 위 「전체 그림으로」' : ''}`
+    : changed === 0 ? '바뀔 픽셀 없음 · 폭 넓히기나 다른 조합'
+      : mode === 'lit' ? `경계 양쪽 ${width}픽셀 번갈아 · 하늘색: 바뀔 픽셀 · 실제 색은 「결과 그대로」`
+        : ''
   return (
     <section className="ed-fx" role="dialog" aria-labelledby="ed-dither-title">
       <EffectHead id="ed-dither-title" title="두 색 섞기" target={target} rect={onWhole !== null} onWhole={() => onWhole?.()} />
-      {editable ? <p className="dim-text">이 부위에서 가려진 칸을 섞습니다. 보이는 칸은 기준 그림에서 섞으세요.</p> : null}
+      {editable ? <p className="dim-text">가려진 픽셀만 · 보이는 픽셀은 기준 그림에서</p> : null}
       {pairs.length ? (
         <>
           <p className="ed-fx-sub"><strong>색 조합</strong> <span className="dim-text">고른 곳에서 맞닿은 두 색 · 많이 닿은 순</span></p>
@@ -60,7 +60,7 @@ export function DitherPanel({ grid, rect, palette, target, editable, onWhole, on
           {pairs.length > SHOWN ? (
             <button type="button" className="ed-btn-sm ed-fx-more" onClick={() => setMore(!more)}>{more ? '조합 접기' : `조합 ${pairs.length - SHOWN}개 더 보기`}</button>
           ) : null}
-          <Seg label="경계 양쪽 폭" value={width} onPick={setWidth} options={[1, 2, 3, 4].map((n) => ({ value: n, text: `${n}칸` }))} />
+          <Seg label="경계 양쪽 폭" value={width} onPick={setWidth} options={[1, 2, 3, 4].map((n) => ({ value: n, text: `${n}픽셀` }))} />
           <Seg label="무늬" value={pattern} onPick={setPattern} options={[{ value: 'check', text: '반반' }, { value: 'steps', text: '점점 옅게' }]} />
         </>
       ) : null}

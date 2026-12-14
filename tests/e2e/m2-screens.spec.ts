@@ -191,11 +191,11 @@ test('K02 옛 손질 편집기에서 정리 제안을 받고 건너뛴 뒤, 정�
     await expect(page.locator('h1')).toContainText('손질 · 편집기')
     await page.getByRole('button', { name: /^검사/ }).click()
     await page.locator('.ed-check-row').first().click()
-    await page.locator('.ed-proposal').getByRole('button', { name: /둘레와 색이 다른 칸 \d+칸/ }).click()
-    const remaining = async () => Number((await page.locator('.ed-proposal-text').textContent())?.match(/남은 (\d+)칸/)?.[1])
+    await page.locator('.ed-proposal').getByRole('button', { name: /둘레와 색이 다른 칸 \d+픽셀/ }).click()
+    const remaining = async () => Number((await page.locator('.ed-proposal-text').textContent())?.match(/남은 (\d+)픽셀/)?.[1])
     const left = await remaining()
     expect(left).toBeGreaterThan(2)
-    for (const [i, action] of ['이 칸 받기', '건너뛰기', '이 칸 받기'].entries()) {
+    for (const [i, action] of ['이 픽셀 받기', '건너뛰기', '이 픽셀 받기'].entries()) {
       await button(action).click()
       await expect.poll(remaining).toBe(left - i - 1)
     }

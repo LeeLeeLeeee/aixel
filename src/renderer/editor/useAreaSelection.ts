@@ -71,7 +71,7 @@ export function useAreaSelection({
       apply: (edits, dither) => {
         const off = canGrow ? 0 : edits.filter((c) => c.x < x0 || c.x > x1 || c.y < y0 || c.y > y1).length
         if (off > 0) {
-          setNote({ text: `${to.part.name} 모양 그림(${placed.width}×${placed.height}px) 밖으로 ${off}칸이 나가 아무것도 바꾸지 않았습니다. 모양 그림 안에서 옮기거나 붙여 주세요`, refused: true })
+          setNote({ text: `${to.part.name} 모양 그림(${placed.width}×${placed.height}px) 밖으로 ${off}픽셀 나감 · 아무것도 안 바뀜 · 모양 그림 안에서 옮기거나 붙이기`, refused: true })
           return false
         }
         paintCells(to, edits, { dither })
@@ -82,7 +82,7 @@ export function useAreaSelection({
 
   /** Runs one area action on the selection as one edit (one history row, one undo). */
   const onArea = (make: (grid: Grid, rect: Rect) => CellEdit[], empty: string, done: (n: number) => string, action?: 'fill'): void => {
-    if (!selection) return setNote({ text: '먼저 사각형 선택(M)으로 영역을 고르세요', refused: false })
+    if (!selection) return setNote({ text: '사각형 선택(M)으로 영역 고르기 먼저', refused: false })
     const r = region(action)
     if (!r) return
     const edits = make(r.grid, selection)
@@ -90,15 +90,15 @@ export function useAreaSelection({
     if (r.apply(edits)) setNote({ text: done(edits.length), refused: false })
   }
 
-  const clearArea = (): void => onArea(clearRect, '영역에 지울 칸이 없습니다', (n) => `영역의 ${n}칸을 지웠습니다`)
-  const clearOutsideArea = (): void => onArea(clearOutside, '영역 밖에 지울 칸이 없습니다', (n) => `영역 밖 ${n}칸을 지웠습니다`)
+  const clearArea = (): void => onArea(clearRect, '영역에 지울 픽셀 없음', (n) => `영역의 ${n}픽셀 지움`)
+  const clearOutsideArea = (): void => onArea(clearOutside, '영역 밖에 지울 픽셀 없음', (n) => `영역 밖 ${n}픽셀 지움`)
   const flipArea = (axis: 'x' | 'y'): void => {
     const way = axis === 'x' ? '좌우' : '위아래'
-    onArea((g, rect) => flipRect(g, rect, axis), `${way}가 같아 바뀔 칸이 없습니다`, (n) => `영역을 ${way}로 뒤집었습니다 · ${n}칸 바뀜`)
+    onArea((g, rect) => flipRect(g, rect, axis), `${way}가 같아 바뀔 픽셀 없음`, (n) => `영역 ${way}로 뒤집음 · ${n}픽셀 바뀜`)
   }
   const fillArea = (): void => {
     if (!requirePaint()) return
-    onArea((g, rect) => fillRect(g, rect, colorSource), '영역에 바뀔 픽셀이 없습니다', (n) => `${n}픽셀을 채웠습니다`, 'fill')
+    onArea((g, rect) => fillRect(g, rect, colorSource), '영역에 바뀔 픽셀 없음', (n) => `${n}픽셀 채움`, 'fill')
   }
 
   const onSelectCell = (kind: 'down' | 'move' | 'up', cell: Point): void => {
@@ -137,7 +137,7 @@ export function useAreaSelection({
     if (dx === 0 && dy === 0) return
     // 리뷰 중간 2: , or . (or a click) showing another cut, layer or part while dragging must not move that one.
     if (view.frameId !== areaDrag.frameId || (active?.id ?? null) !== areaDrag.layerId || (active?.kind === 'rig-part' && (part?.id ?? null) !== areaDrag.partId)) {
-      return setNote({ text: '끄는 사이 컷이나 레이어가 바뀌어 영역을 옮기지 않았습니다', refused: true })
+      return setNote({ text: '끄는 사이 컷이나 레이어 바뀜 · 영역 안 옮김', refused: true })
     }
     const r = region()
     if (!r) return
@@ -146,7 +146,7 @@ export function useAreaSelection({
     if (result.edits.length === 0) return setSelection(moved)
     if (!r.apply(result.edits)) return
     setSelection(moved)
-    setNote({ text: `영역을 (${dx > 0 ? '+' : ''}${dx}, ${dy > 0 ? '+' : ''}${dy})칸 옮겼습니다`, refused: false })
+    setNote({ text: `영역 (${dx > 0 ? '+' : ''}${dx}, ${dy > 0 ? '+' : ''}${dy})픽셀 옮김`, refused: false })
   }
 
   const moveBy = (dx: number, dy: number): void => {
@@ -173,18 +173,18 @@ export function useAreaSelection({
     // On the rig layer the chosen part's cells are copied, the same cells the area actions change.
     const rigPart = active.kind === 'rig-part' ? part : null
     setClip(copyRect(rigPart ? { width: view.width, height: view.height, cells: rigPart.cells } : gridOf(view, active), rect))
-    setNote({ text: `「${rigPart?.name ?? active.name}」의 ${rect.width}×${rect.height}px을 복사했습니다`, refused: false })
+    setNote({ text: `「${rigPart?.name ?? active.name}」 ${rect.width}×${rect.height}px 복사함`, refused: false })
     return true
   }
 
   /** ⌘X: copies the area, then clears it as one edit. */
   const cut = (): void => {
-    if (!selection) return setNote({ text: '먼저 사각형 선택(M)으로 영역을 고르세요', refused: false })
+    if (!selection) return setNote({ text: '사각형 선택(M)으로 영역 고르기 먼저', refused: false })
     const r = region()
     if (!r || !copy()) return
     const edits = clearRect(r.grid, selection)
-    if (edits.length === 0) return setNote({ text: `${selection.width}×${selection.height}px을 복사했습니다 · 지울 칸이 없습니다`, refused: false })
-    if (r.apply(edits)) setNote({ text: `${edits.length}칸을 잘라냈습니다`, refused: false })
+    if (edits.length === 0) return setNote({ text: `${selection.width}×${selection.height}px 복사함 · 지울 픽셀 없음`, refused: false })
+    if (r.apply(edits)) setNote({ text: `${edits.length}픽셀 잘라냄`, refused: false })
   }
 
   /**
@@ -193,9 +193,9 @@ export function useAreaSelection({
    */
   const paste = (inPlace: boolean): void => {
     if (!view) return
-    if (!clip) return setNote({ text: '붙일 것이 없습니다. 먼저 ⌘C나 ⌘X로 복사해 주세요', refused: false })
+    if (!clip) return setNote({ text: '붙일 것 없음 · ⌘C나 ⌘X로 복사 먼저', refused: false })
     const outside = colorsOutside(clip, view.palette)
-    if (outside.length > 0) return setNote({ text: `팔레트 밖 색이 있어 붙이지 않았습니다: ${outside.slice(0, 4).join(', ')}`, refused: true })
+    if (outside.length > 0) return setNote({ text: `팔레트 밖 색이 있어 안 붙임 · ${outside.slice(0, 4).join(', ')}`, refused: true })
     const r = region()
     if (!r) return
     const at = inPlace ? clip.origin : (hover.current ?? (selection ? { x: selection.x, y: selection.y } : clip.origin))
@@ -203,7 +203,7 @@ export function useAreaSelection({
     if (edits.length > 0 && !r.apply(edits)) return
     setSelection({ x: at.x, y: at.y, width: clip.width, height: clip.height })
     setTool('select')
-    setNote({ text: edits.length ? `${edits.length}칸을 붙였습니다` : '붙여넣을 칸에 바뀔 내용이 없습니다', refused: false })
+    setNote({ text: edits.length ? `${edits.length}픽셀 붙임` : '붙일 곳에 바뀔 것 없음', refused: false })
   }
 
   const shownSel = areaDrag ? { ...areaDrag.from, x: areaDrag.from.x + areaDrag.dx, y: areaDrag.from.y + areaDrag.dy } : selection

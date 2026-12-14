@@ -17,8 +17,8 @@ interface ShortcutHelp {
 }
 
 const availabilityNotes = {
-  multipleCuts: '컷이 둘 이상인 단계에서 씁니다.',
-  rigLayers: '부위·동작 단계에서 씁니다.'
+  multipleCuts: '컷 여럿일 때',
+  rigLayers: '부위·동작 단계'
 } satisfies Record<keyof ShortcutAvailability, string>
 
 export const PAN_KEY = 'Space'
@@ -113,7 +113,7 @@ const bindings: KeyBinding[] = [
     help: { group: '편집·선택', label: '두 색 섞기 열기' } },
   ...arrows.map(({ key, dx, dy, direction }): KeyBinding => ({
     key, changesCells: 'arrow', preventDefault: true, run: ({ mod }) => mod ? null : { type: 'moveArea', dx, dy },
-    help: { group: '편집·선택', label: `고른 영역이나 레이어를 ${direction} 한 칸 옮기기` }
+    help: { group: '편집·선택', label: `고른 영역이나 레이어를 ${direction} 1픽셀 옮기기` }
   })),
   { key: 'escape', mod: false, run: (_, state) => ({ type: state.draggingArea ? 'cancelDrag' : 'deselect' }),
     help: { group: '편집·선택', label: '영역 끌기 취소 또는 선택 풀기' } },
