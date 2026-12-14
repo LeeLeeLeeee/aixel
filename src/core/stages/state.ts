@@ -43,7 +43,7 @@ import { body, changedCells, directionPictures, FRAME_SHEET_STAGES, frameSheet, 
 import { jointSnapshot, rigPartPicture } from '../methods/pixel/rigOverlay'
 import { directionCheckWords, DIRECTIONS_STAGE, partsStageDirection, type Direction } from '../../shared/rig'
 import { countPartEdits } from './partEdits'
-import { BROKEN_PARTS_CHECK, rigCheck } from './rigStages'
+import { BROKEN_PARTS_CHECK, PART_REACH_CHECK, rigCheck } from './rigStages'
 import { stageCheckRule } from './stageCheckTable'
 import { partNamesIn } from '../methods/pixel/rigNames'
 import { renderPixelLayers } from '../methods/pixel/render'
@@ -80,6 +80,14 @@ interface StageArtifacts {
   skipped?: SkippedCheck[]
   /** M19: the keys whose rows were actually left out or not worked out here (the view's and the version's `checksOff`). */
   offRows?: CheckOffRow[]
+}
+
+/** 06's 확정 reason line, for what stops it: an empty body or limb, a part spread past its model (W75), or both. */
+export function partsReasonText(failed: readonly string[]): string {
+  const empty = failed.includes(BROKEN_PARTS_CHECK) ? '몸통이나 팔다리 칸이 비었습니다. 편집기에서 칸을 그 부위로 옮기거나' : ''
+  const wide = failed.includes(PART_REACH_CHECK) ? '모형보다 넓게 퍼진 부위가 있습니다. 「AI로 모형 맞추기」나 「모형 맞추기」로 모형을 다시 맞춘 뒤 관절과 부위를 다시 준비하거나' : ''
+  if (empty && wide) return `몸통이나 팔다리 칸이 비었고 모형보다 넓게 퍼진 부위가 있습니다. 칸을 고치거나 모형을 다시 맞추고, 그대로 확정하려면 까닭을 적어 주세요.`
+  return `${empty || wide}, 그대로 확정하려면 까닭을 적어 주세요.`
 }
 
 export function store(ctx: StageContext): StageStore<PixelDocument> {
@@ -796,7 +804,7 @@ async function viewUnheld(ctx: StageContext, reading: boolean, poseKeptTouch?: I
   const failedChecks = artifacts.checks.filter((check) => check.level === 'block' && !check.ok)
   const blocked = failedChecks.length
   const reasonChecks: readonly string[] = isTileKindStage(ctx.id) ? REASON_CONFIRMABLE_CHECKS[ctx.id] : ctx.id === MANNEQUIN_STAGE ? MANNEQUIN_REASON_CHECKS
-    : ctx.id === PARTS ? [BROKEN_PARTS_CHECK] : []
+    : ctx.id === PARTS ? [BROKEN_PARTS_CHECK, PART_REACH_CHECK] : []
   // M50 리뷰 2: the confirmed version itself, confirmed past these very checks with a written reason, asks no reason again.
   const noted = matchesLatest && latest?.confirmNote ? new Set(latest.confirmNote.checks) : null
   const passedByNote = !!noted && failedChecks.every(({ id }) => noted.has(id))
@@ -805,7 +813,7 @@ async function viewUnheld(ctx: StageContext, reading: boolean, poseKeptTouch?: I
     ? { checks: [...new Set(failedChecks.map(({ id }) => id))], text: ctx.id === '05-tileset' ? '이웃 타일의 경계가 맞지 않는 곳이 있습니다. 그대로 확정하려면 까닭을 적어 주세요.'
       : ctx.id === TILESET_MOTION_STAGE ? '움직임 경계나 멈춘 경계가 맞지 않는 곳이 있습니다. 그대로 확정하려면 까닭을 적어 주세요.'
         : ctx.id === MANNEQUIN_STAGE ? '모형 다리가 그림과 맞지 않습니다. 「AI로 모형 맞추기」나 「모형 맞추기」로 고치거나, 정말 맞출 수 없는 그림이면 까닭을 적고 확정해 주세요.'
-          : ctx.id === PARTS ? '몸통이나 팔다리 하나가 통째로 비었습니다. 편집기에서 칸을 그 부위로 옮기거나, 그대로 확정하려면 까닭을 적어 주세요.' : '이음새 실패가 있습니다. 그대로 확정하려면 까닭을 적어 주세요.' } : undefined
+          : ctx.id === PARTS ? partsReasonText(failedChecks.map(({ id }) => id)) : '이음새 실패가 있습니다. 그대로 확정하려면 까닭을 적어 주세요.' } : undefined
   const startedFrom = sameOrigin && latest ? versionRef(ctx.asset, latest) : origin?.startedFrom ??
     (latest ? versionRef(ctx.asset, latest) : null)
   let changed = 0

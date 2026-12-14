@@ -3,7 +3,7 @@ import { resolvePoseRigInputs } from './taskInputs'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { BROKEN_PARTS_CHECK, directionCheckWords } from '../../shared/rig'
+import { BROKEN_PARTS_CHECK, PART_REACH_CHECK, directionCheckWords } from '../../shared/rig'
 import { skipPatterns } from '../../shared/checkSettings'
 import type { StageCheck } from '../../shared/stages'
 import { checkTrial, readCheckSettings } from '../checkSettings'
@@ -38,7 +38,7 @@ const labels: Record<string, string> = {
   boneLength: '뼈 길이', sides: '앞뒤 밝기', recompose: '합친 그림', crumbs: '부스러기', joints: '관절 연결',
   misassigned: '부위 배정', hidden: '가려진 곳', fit: '관절 맞춤', emptyParts: '빈 부위', tinyParts: '작은 부위',
   boneOnPart: '부위 위의 뼈', stand: '기본 자세', whole: '부위 전체', stub: '관절 쪽 끝', flex: '팔다리 굽힘',
-  look: '다른 모델의 검토', weapon: '무기', brokenParts: '빈 몸통과 팔다리', directions: '방향 그림', flipHand: '뒤집는 방향의 손', jointsChecked: '관절 검사', modelJoints: '모형과 다른 관절', modelOverlap: '모형과 손질 그림 겹침'
+  look: '다른 모델의 검토', weapon: '무기', brokenParts: '빈 몸통과 팔다리', partReach: '모형보다 넓은 부위', directions: '방향 그림', flipHand: '뒤집는 방향의 손', jointsChecked: '관절 검사', modelJoints: '모형과 다른 관절', modelOverlap: '모형과 손질 그림 겹침'
 }
 
 export function rigCheck(id: string, ok: boolean, text: string, level: StageCheck['level'] = 'notice'): StageCheck {
@@ -57,6 +57,9 @@ export function plainRigText(text: string): string {
     .replace(/(조각 \d+개)·(작은 구멍)/g, '$1, $2')
 }
 
+/** Python checks that stop 확정. W75 「모형보다 넓은 부위」 (partReach) may be passed with a reason, as 빈 몸통과 팔다리. */
+const RIG_BLOCKS = new Set(['recompose', 'crumbs', PART_REACH_CHECK])
+
 export function readRigChecks(raw: unknown): StageCheck[] {
   return asArray(raw, '리그 검사').map((item) => {
     const check = asRecord(item, '리그 검사 항목')
@@ -64,7 +67,7 @@ export function readRigChecks(raw: unknown): StageCheck[] {
     // U5: Python writes part ids (`fl_l_lo (19, 17)`); the screen shows part names (checks.json keeps the ids). A `look-`
     // line keeps its id: 「이 부위만 다시」 reads the part from it.
     const out = rigCheck(id, asBool(check.ok, '리그 검사 성공 여부') && check.severity !== 'warning',
-      id.startsWith('look-') ? asString(check.detail, '리그 검사 내용') : plainRigText(partNamesIn(asString(check.detail, '리그 검사 내용'))), id === 'recompose' || id === 'crumbs' ? 'block' : 'notice')
+      id.startsWith('look-') ? asString(check.detail, '리그 검사 내용') : plainRigText(partNamesIn(asString(check.detail, '리그 검사 내용'))), RIG_BLOCKS.has(id) ? 'block' : 'notice')
     const words = directionCheckWords(id, out.text)
     return words ? { ...out, ...words } : out
   })
@@ -76,13 +79,14 @@ export function readRigCheckReport(raw: unknown): { checks: StageCheck[]; skippe
   return { checks: readRigChecks(report.checks), skipped: asArray(report.skipped, '건너뛴 리그 검사') as SkippedCheck[] }
 }
 
-export { BROKEN_PARTS_CHECK }
+export { BROKEN_PARTS_CHECK, PART_REACH_CHECK }
 
 /**
  * 2판 2-2 「빈 몸통과 팔다리」 (06, 막음, 까닭을 적으면 넘김): in the setup cut, the root part (몸통) shows no cell, or a
  * part hanging on it (머리, 한쪽 팔이나 다리) has no cell at all with everything under it. Such a rig poses as a body
  * with a hole or a missing limb. A single small part (발, 손) left empty stays the 빈 부위 notice; a far limb hidden
- * behind the body still has cells, so it is not counted. An empty tail or fin is not counted either (M51).
+ * behind the body still has cells, so it is not counted. An empty tail or fin is not counted either (M51). W75: nor
+ * may a part on the near side keep cells that all hide (가까운 쪽 마디, 팔다리·지느러미·날개 alike).
  */
 export function brokenPartsCheck(layer: RigPartLayer, frameId: string, sizes: ReadonlyMap<string, Rgba>, width: number, height: number): StageCheck | null {
   const body = layer.parts.filter(({ role }) => role !== 'equip' && role !== 'fx')
@@ -105,7 +109,13 @@ export function brokenPartsCheck(layer: RigPartLayer, frameId: string, sizes: Re
   // M51: a tail or fin with no cell is a body drawn without one (네발 몸 틀 always has 꼬리), not a missing limb.
   const optional = ({ id, name }: { id: string; name: string }): boolean => /^(tail|fin)(_|$)/.test(id) || /꼬리|지느러미/.test(name)
   const lost = body.filter(({ parent }) => parent === root.id).filter((p) => !optional(p)).filter(({ id }) => under(id).every((part) => !own.get(part)))
-  const words = [...(rootShown === 0 ? [`${root.name} 보이는 칸 0칸`] : []), ...lost.map(({ name }) => `${name}부터 끝까지 0칸`)]
+  // W75: a part on the near side (the camera's side) with cells that all hide under other parts lost its picture to
+  // a neighbour (the 태엽 쥐's lower foreleg to its foot): nothing should hide it. Far parts may hide behind the body;
+  // a near part with no cell at all is a body drawn without it (a folded wing), the 빈 부위 notice.
+  const near = new Set((layer.skeleton?.bones ?? []).filter(({ side }) => side === 'near').map(({ partId }) => partId))
+  const hidden = body.filter(({ id }) => near.has(id) && (own.get(id) ?? 0) > 0 && !top.some((at) => at === index.get(id)))
+  const words = [...(rootShown === 0 ? [`${root.name} 보이는 칸 0칸`] : []), ...lost.map(({ name }) => `${name}부터 끝까지 0칸`),
+    ...hidden.map(({ name }) => `가까운 쪽 ${name} 보이는 칸 0칸`)]
   return {
     ...rigCheck(BROKEN_PARTS_CHECK, words.length === 0, words.length === 0 ? '몸통과 팔다리에 모두 칸이 있습니다.'
       : `${words.join(', ')}: 그림의 칸이 모두 다른 부위에 들어갔습니다. 움직이면 몸에 구멍이 나거나 팔다리가 사라집니다. 편집기에서 칸을 이 부위로 옮기거나, 그대로 확정하려면 까닭을 적어 주세요.`, 'block'),
@@ -374,7 +384,8 @@ export async function calculateRigStage(input: RigCalculation, dir: string, opti
     await writeRigInputs(dir, files)
     await writeFile(join(dir, 'base.png'), base)
     if (!check) await writeJsonAtomic(join(dir, 'moves.json'), moves)
-    if (!check && model) await writeJsonAtomic(join(dir, 'model.json'), rigCutModel(model, setupImage, pinnedRig.skeleton))
+    // W75: a check run gets the model too, so 「모형보다 넓은 부위」 is judged again and does not vanish on 다시 검사.
+    if (model) await writeJsonAtomic(join(dir, 'model.json'), rigCutModel(model, setupImage, pinnedRig.skeleton))
     const output = await execute(check ? 'look-input' : 'recut')
     const report = readRigCheckReport(await output.json('checks.json'))
     checks = report.checks

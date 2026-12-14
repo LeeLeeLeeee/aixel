@@ -2,7 +2,7 @@ import { useEffect, useId, useState } from 'react'
 import { RUN_TOOL_LABELS, type CleanCellSpan, type CleanupOption, type CleanupOverrides, type CleanupReview, type OverlapCell, type RunLog, type RunResult, type RunView, type RunWorker } from '../../shared/runs'
 import { MANNEQUIN_STAGE } from '../../shared/mannequin'
 import { checkStateWord, type CheckReport, type StageCheck, type StageView, type UpstreamChange } from '../../shared/stages'
-import { BROKEN_PARTS_CHECK } from '../../shared/rig'
+import { BROKEN_PARTS_CHECK, PART_REACH_CHECK } from '../../shared/rig'
 import { wordJosa } from '../../shared/korean'
 import { RunLoginHelp } from '../common/RunLoginHelp'
 import { Crop } from './Picture'
@@ -593,7 +593,7 @@ export function UpstreamCard({ stage, change, inputLabel, busy, onChoose, modelB
 export function RigQualityCard({ stage, model, onModel }: { stage: StageView; model: boolean; onModel: () => void }): React.JSX.Element | null {
   const joints = stage.def.id === '05-joints'
   // W65: 빈 몸통과 팔다리 blocks 확정, so the card lists it too and does not say 「빈 부위 없음」 over a block.
-  const ids = joints ? ['modelOverlap', 'modelJoints'] : [BROKEN_PARTS_CHECK, 'emptyParts', 'joints', 'crumbs', 'tinyParts', 'flex']
+  const ids = joints ? ['modelOverlap', 'modelJoints'] : [BROKEN_PARTS_CHECK, PART_REACH_CHECK, 'emptyParts', 'joints', 'crumbs', 'tinyParts', 'flex']
   const rows = ids.flatMap((id) => stage.checks?.checks.filter((check) => check.id === id) ?? [])
   if (rows.length === 0) return null
   const flex = rows.find(({ id }) => id === 'flex')
@@ -607,7 +607,7 @@ export function RigQualityCard({ stage, model, onModel }: { stage: StageView; mo
             <br />
             <span className="hint">{check.pictureUrl ? check.text.replace(/\s*—\s*\S+\.png를 봅니다$/, '') : check.text}</span>
             {/* The reason is typed once, in the 확정 card; this only takes the person there. */}
-            {!check.ok && check.id === BROKEN_PARTS_CHECK && stage.confirmReason ? (
+            {!check.ok && (check.id === BROKEN_PARTS_CHECK || check.id === PART_REACH_CHECK) && stage.confirmReason ? (
               <>
                 <br />
                 <button type="button" className="btn btn-sm" onClick={toConfirmReason}>확정 까닭 적기</button>

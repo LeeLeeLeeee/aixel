@@ -5,14 +5,14 @@ from PIL import Image, ImageDraw
 
 import part_checks
 import rig2d
-from image_ops import label_components as label, N4
+from image_ops import dilate, label_components as label, N4
 from rig_io import write_json
 from stage import Skips
 
-from .geometry import differ, joint_points, on_canvas, CRUMB, HIDDEN_PX, LIGHT, segments, sides, stack
+from .geometry import differ, half_thickness, joint_points, on_canvas, CRUMB, HIDDEN_PX, LIGHT, segments, sides, stack
 from .hidden_fill import stub, whole
 from .joints import BONE_ON, joints_image, limb_names
-from .segment import part_bones, grow, line_mask, small_pieces
+from .segment import MODEL_REACH, held, model_owner, model_silhouettes, part_bones, grow, line_mask, small_pieces
 
 
 CRUMB_PX = 4          # a piece this small is a crumb
@@ -211,7 +211,57 @@ def bone_line_warnings(rig, slots, images, top):
     return warnings
 
 
-def review_parts(out, sent, rig, parts, base, line, mats, *, skips=None, look=False):
+REACH_LEAST = 30   # 「모형보다 넓은 부위」: hidden cells past a part's model outline beyond this many and its outline's size
+
+
+def part_reach(rig, model, slots, images, base):
+    """{part: (hidden cells past what its 3D model allows, the model outline's cells)} for the parts whose hidden fill
+    spreads past it by more than REACH_LEAST cells and the outline itself (W75): the seal's far front flipper hid
+    1,604 cells over its head and collar past an outline of 39, and posing the flipper dragged them along. The model
+    allows its outline grown by MODEL_REACH and, at each joint of the part, the joint ball the hidden fill puts there
+    (whole()) with the model's half thickness of the thicker part at that joint: a dragon's near upper foreleg in its
+    back view holds the chest's ball at the shoulder. The cut's own thickness is not used: a few far cells blew it up
+    to 32 cells, and the ball with it."""
+    rig = {**rig, "model": model}
+    h, w = images[0].shape[:2]
+    yy, xx = np.mgrid[0:h, 0:w]
+    alone = model_silhouettes(rig, slots, (h, w))
+    mask = model_owner(base, rig, slots)
+    outlines = [a | (mask == i) for i, a in enumerate(alone)]
+    seg = segments(rig)
+    radius = {b["name"]: b.get("radius", 1) for b in rig["bones"]}
+    bones = part_bones(slots)
+    of = {n: i for i, names in enumerate(bones) for n in names}
+
+    root = next(b["name"] for b in rig["bones"] if b["parent"] is None)
+
+    def thick(i):   # as limbs(): the root part (torso) gives no ball, only the limbs at its joints do
+        lines = [seg[n] for n in bones[i] if not seg[n][2] and np.hypot(*(seg[n][1] - seg[n][0])) >= 1]
+        if root in bones[i] or not lines or not outlines[i].any():
+            return 0.0
+        return half_thickness(outlines[i], lines, max(radius[n] for n in bones[i]))
+    model_half = [thick(i) for i in range(len(slots))]
+    top = np.full((h, w), -1)
+    for i, img in enumerate(images):
+        top[img[..., 3] > 0] = i
+    out = {}
+    skip = set(held(rig, slots))
+    for i, (slot, img) in enumerate(zip(slots, images)):
+        if i in skip or not outlines[i].any():
+            continue
+        allowed = dilate(outlines[i], MODEL_REACH)
+        for b in rig["bones"]:
+            pair = (of.get(b["name"]), of.get(b["parent"]))
+            if i in pair and None not in pair and pair[0] != pair[1]:
+                r = max(model_half[k] for k in pair) + MODEL_REACH
+                allowed |= np.hypot(xx - b["pivot"][0], yy - b["pivot"][1]) <= r
+        far = int(((img[..., 3] > 0) & (top != i) & ~allowed).sum())
+        if far > max(REACH_LEAST, int(outlines[i].sum())):
+            out[slot["part"]] = (far, int(outlines[i].sum()))
+    return out
+
+
+def review_parts(out, sent, rig, parts, base, line, mats, *, skips=None, look=False, model=None):
     skips = skips or Skips()
     inspect_joints = skips.wants("joints", "관절 연결")
     inspect_assignment = skips.wants("misassigned", "부위 배정")
@@ -276,6 +326,14 @@ def review_parts(out, sent, rig, parts, base, line, mats, *, skips=None, look=Fa
                        (f", 가장 많이 옮긴 것 {far} {moved[far]:.0f}칸" if far else "")})
     checks.append({"id": "crumbs", "ok": not lost_by, "clusters": clusters, "detail": "부스러기 없음" if not lost_by else
                    "부스러기: " + ", ".join(f"{n} 숨기면 {k}칸" for n, k in lost_by.items())})
+    if model is not None and "mask" in model:
+        # W75 (막음, 까닭을 적으면 넘김): not offable, like 부스러기; the app reads it as a block.
+        wide = part_reach(rig, model, slots, images, base)
+        checks.append({"id": "partReach", "ok": not wide, "parts": {n: far for n, (far, _) in wide.items()},
+                       "detail": "모든 부위가 모형 윤곽 가까이 있음" if not wide else
+                       ", ".join(f"{n} 가려진 칸 {far}칸이 모형 윤곽 밖(윤곽 {size}칸)" for n, (far, size) in wide.items()) +
+                       ": 이 부위가 다른 부위를 덮고 있어 움직이면 그 칸을 끌고 갑니다. 모형을 다시 맞추고 관절과 부위를 다시 준비하거나, "
+                       "그대로 확정하려면 까닭을 적어 주세요."})
     if skips.wants("emptyParts", "빈 부위"):
         # A part with no cell at all lost them to its neighbour: the slot is there but cannot be posed.
         # W65: counted with the cells hidden behind other parts, unlike 빈 몸통과 팔다리 (shown cells), so the words say so.
@@ -285,13 +343,16 @@ def review_parts(out, sent, rig, parts, base, line, mats, *, skips=None, look=Fa
                 and images[names.index(b["part"])][..., 3].any()]
         took = " 관절 단계에서 찾은 무기가 손 칸을 가져갔을 수 있습니다." if held and any(n.startswith("hand") for n in empty) else ""
         checks.append({"id": "emptyParts", **inform(not empty), "parts": empty,
-                       "detail": "칸이 하나도 없는 부위 없음(가려진 칸 포함)" if not empty else
+                       "detail": "가려진 칸까지 세면 모든 부위에 칸이 있음" if not empty else
                        f"칸이 하나도 없는 부위(가려진 칸 포함): {', '.join(empty)} (이웃 조각에 칸이 모두 들어감, 조각을 합친 뒤 생길 수 있음).{took}"})
     if inspect_tiny:
         seen = [(int((top == i).sum()), int((top == i).any(1).sum())) for i in range(len(names))]
-        tiny = [f"{n} {px}칸 {rows}줄" for n, (px, rows) in zip(names, seen) if px < TINY_PX or rows < TINY_ROWS]
+        # W75: counts the cells shown, where 빈 부위 counts the hidden ones too; the words say which (a far leg hidden
+        # whole behind the chest passed 빈 부위 and was 「0칸」 here, read as a contradiction).
+        tiny = [f"{n} 보이는 칸 {px}칸(가려진 칸만 있음)" if px == 0 else f"{n} 보이는 칸 {px}칸 {rows}줄"
+                for n, (px, rows) in zip(names, seen) if px < TINY_PX or rows < TINY_ROWS]
         checks.append({"id": "tinyParts", **inform(not tiny),
-                       "detail": f"부위 {len(names)}개, 작은 조각 없음" if not tiny else f"작은 조각: {', '.join(tiny)}"})
+                       "detail": f"부위 {len(names)}개, 보이는 칸이 적은 부위 없음" if not tiny else f"보이는 칸이 적은 부위: {', '.join(tiny)}"})
     if inspect_bones:
         astray = bone_line_warnings(rig, slots, images, top)
         checks.append({"id": "boneOnPart", **inform(not astray), "detail": "뼈 선이 모두 제 부위 위" if not astray else

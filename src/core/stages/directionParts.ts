@@ -174,10 +174,9 @@ export async function runDirectionParts(prepared: PreparedStageRun, dir: string,
   if (!check) shownSlots(files.rig, skeleton)
   await writeRigInputs(dir, files)
   await writeFile(join(dir, 'base.png'), encodePng(picture))
-  if (!check) {
-    await writeJsonAtomic(join(dir, 'moves.json'), moves)
-    await writeJsonAtomic(join(dir, 'model.json'), rigCutModel(fit, picture, skeleton))
-  }
+  if (!check) await writeJsonAtomic(join(dir, 'moves.json'), moves)
+  // W75: a check run gets the model too, so 「모형보다 넓은 부위」 is judged again and does not vanish on 다시 검사.
+  await writeJsonAtomic(join(dir, 'model.json'), rigCutModel(fit, picture, skeleton))
   const output = await runRigPython(dir, check ? 'look-input' : 'recut', source, py, { skip, reviewOnly: check })
   const report = readRigCheckReport(await output.json('checks.json'))
   let checks = report.checks

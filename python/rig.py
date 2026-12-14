@@ -70,7 +70,8 @@ def recut(root, out, scratch, args):
     review = work(scratch, "review")
     rig, parts = rig2d.load(out)
     base, _, line, mats = split.inputs(BASE, root, rig)
-    split.review_parts(review, read_json(root / "rig.json"), rig, parts, base, line, mats, skips=Skips(args))
+    model = read_json(root / "model.json") if (root / "model.json").is_file() else None
+    split.review_parts(review, read_json(root / "rig.json"), rig, parts, base, line, mats, skips=Skips(args), model=model)
     for name in ("review", "checks.json", "recompose.png"):
         (review / name).replace(out / name)
     (out / "base.png").unlink()
@@ -79,6 +80,8 @@ def recut(root, out, scratch, args):
 def fill_hidden(root, out, scratch, _args):
     filled = work(scratch, "filled")
     split.parts_fill(BASE, root, filled)
+    if (root / "model.json").is_file():   # W75: 「모형보다 넓은 부위」 is judged on the filled parts too
+        shutil.copyfile(root / "model.json", filled / "model.json")
     review = work(scratch, "review")
     split.parts_review(BASE, filled, review)
     (filled / "parts").replace(out / "parts")

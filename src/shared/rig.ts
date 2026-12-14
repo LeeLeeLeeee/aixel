@@ -320,3 +320,5 @@ export interface RigToolArgs {
 
 /** 2판 2-2: the id of the 부위 check that stops confirming a rig with no torso or a whole limb missing (counts shown cells). */
 export const BROKEN_PARTS_CHECK = 'brokenParts'
+/** W75 「모형보다 넓은 부위」: a part whose hidden fill spreads far past its 3D model outline (막음, 까닭을 적으면 넘김). */
+export const PART_REACH_CHECK = 'partReach'

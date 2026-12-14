@@ -39,9 +39,12 @@ class HeldPieceTest(unittest.TestCase):
 
     def test_only_cells_touching_a_hand_move(self):
         # The pelvis's cells lie off its bone line too but touch no hand: every part but the sword's keeps its cells.
-        with mock.patch.object(segment, "held_pieces", lambda *args: None, create=True):
-            before = self.owner()
-        after = self.owner()
+        # W75: the cells past the model's outline (astray()) now give the blade to the hand before this step, so the
+        # step is measured on the nearest bone's cut, as a rig without a 3D model is cut.
+        with mock.patch.object(segment, "astray", lambda owner, *_: owner):
+            with mock.patch.object(segment, "held_pieces", lambda *args: None, create=True):
+                before = self.owner()
+            after = self.owner()
         moved = before != after
         self.assertTrue(moved.any())
         self.assertEqual(set(np.unique(after[moved]).tolist()), {self.names.index("hand_r")})

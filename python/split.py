@@ -167,7 +167,8 @@ def parts_review(request, root, out, *, skips=None, look=False):
     rig, parts = rig2d.load(root / request["rig"])
     base, _, line, mats = inputs(request, root, rig)
     sent = read_json(root / request["skeleton"]) if "skeleton" in request else rig
-    checks = review_parts(out, sent, rig, parts, base, line, mats, skips=skips, look=look)
+    model = read_json(root / "model.json") if (root / "model.json").is_file() else None
+    checks = review_parts(out, sent, rig, parts, base, line, mats, skips=skips, look=look, model=model)
     return {"checks": checks, "wholeReview": model_review_inputs(out, *layout(rig, parts))}
 
 

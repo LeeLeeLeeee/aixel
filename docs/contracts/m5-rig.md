@@ -203,7 +203,7 @@ game-workbench `PART_RIG.md`의 순서를 따릅니다.
 | `direction-check` | — (모형이 있으면 작업 폴더의 `targets.json`을 읽음) | `checks.json`, `review/directions.png` | `directions.py --check` |
 | `turn` | `bone`, `degrees`(각도 글자 배열, 예: `["-15", "0", "15"]`), `pose`(이 컷 자세 전체의 JSON 글자: `rot`, `world`, `move`, `ik`, `attach`(null만), `order`. 06은 `"{}"`. 고른 뼈는 이 자세를 푼 각도에서 돌고, 그 뼈가 든 IK 사슬은 푼 각도로 고정) | `turn/<i>.png`(각도 차례, 캔버스 크기 1배) | `rig2d.compose`(편집기의 「±15° 돌려 보기」) |
 
-- 검사 결과 `checks.json`은 지금 단계들처럼 `StageCheck[]`로 바꿔 넣습니다. 06에서 막는 검사는 game-workbench와 같이 `recompose`(0칸)와 `crumbs`(0)입니다. `aseprite` 검사는 Aseprite를 쓰지 않으므로 뺍니다. 나머지(`joints`, `misassigned`, `emptyParts`, `whole`, `stub`, `flex`, `look`)는 알림입니다.
+- 검사 결과 `checks.json`은 지금 단계들처럼 `StageCheck[]`로 바꿔 넣습니다. 06에서 막는 검사는 game-workbench와 같이 `recompose`(0칸)와 `crumbs`(0)이고, W75부터 `partReach`(모형보다 넓은 부위: 가려진 칸이 그 부위 모형 윤곽에서 6칸 넘게 벗어난 수가 30칸과 윤곽 칸 수보다 많음, 까닭을 적으면 넘김)도 막습니다. `partReach`는 `model.json`이 있을 때만 냅니다. `aseprite` 검사는 Aseprite를 쓰지 않으므로 뺍니다. 나머지(`joints`, `misassigned`, `emptyParts`, `whole`, `stub`, `flex`, `look`)는 알림입니다.
 - 「칸 하나를 누가 그렸나」(`rigwhere`)는 Python을 부르지 않고 코어가 문서의 자리에서 바로 셉니다.
 - 쓰지 않는 것: Aseprite 실행과 Lua, game-workbench 경로, `status.py`의 상태 기록. 상태는 aixel 단계가 압니다.
 

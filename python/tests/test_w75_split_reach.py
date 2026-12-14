@@ -1,0 +1,133 @@
+"""W75 split: a painted cell the 3D model does not cover went to the bone whose line it lay beside, however far: the
+seal's head top row went to the far front flipper 34 cells away, the rat's nose tip to the near front foot. Those few
+cells made the part's half thickness 32 and 35 cells, and the hidden fill of that thickness took the seal's whole
+head and collar into the flipper and the rat's near lower foreleg into the foot. Fixtures: the cut inputs of the W75
+써 보기 물개 and 태엽 쥐 (`rig.json`, `base.png`, `model.json` as the app wrote them)."""
+from pathlib import Path
+import sys
+import shutil
+import tempfile
+import unittest
+from unittest import mock
+
+import numpy as np
+
+TOOLS = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(TOOLS))
+
+import rig2d  # noqa: E402
+import split  # noqa: E402
+from split_pkg import segment  # noqa: E402
+
+FIXTURES = Path(__file__).resolve().parent / "fixtures"
+
+
+def cut(name):
+    with tempfile.TemporaryDirectory() as temp:
+        out = Path(temp)
+        split.parts_split({"base": "base.png", "skeleton": "rig.json"}, FIXTURES / name, out)
+        rig, parts = rig2d.load(out)
+        slots, images = split.layout(rig, parts)
+    top = np.full(images[0].shape[:2], -1)
+    for i, img in enumerate(images):
+        top[img[..., 3] > 0] = i
+    names = [s["part"] for s in slots]
+    return rig, names, images, top
+
+
+class SealFlipperTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.rig, cls.names, cls.images, cls.top = cut("w75_seal")
+
+    def cells(self, part):
+        return self.images[self.names.index(part)][..., 3] > 0
+
+    def test_the_neck_top_row_goes_to_the_body_not_the_far_flipper(self):
+        row = self.top[22, 102:112]
+        self.assertTrue((row >= 0).all())
+        self.assertLessEqual({self.names[i] for i in row}, {"head", "body_1"})
+
+    def test_the_front_flippers_stay_under_the_shoulder(self):
+        # The flippers hang from the shoulder (104, 46); the head runs from row 18 and column 112 to the nose at 150.
+        # They held boxes of 70x44 cells from row 19 to column 149 over the head and collar.
+        for part in ("flip_l_lo", "flip_l_up"):
+            ys, xs = np.nonzero(self.cells(part))
+            self.assertGreaterEqual(int(ys.min()), 36, part)
+            self.assertLessEqual(int(xs.max()), 130, part)
+
+    def test_the_far_flipper_is_no_longer_half_the_seal(self):
+        # 1,943 cells before, with a half thickness of 32 cells.
+        self.assertLess(int(self.cells("flip_l_lo").sum()), 400)
+        self.assertLess(self.rig["thickness"]["flip_l_lo"], 8)
+
+
+class RatForelegTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.rig, cls.names, cls.images, cls.top = cut("w75_rat")
+
+    def test_the_nose_tip_stays_in_the_head(self):
+        nose = self.top[28:36, 90:96]
+        owners = {self.names[i] for i in nose[nose >= 0]}
+        self.assertEqual(owners, {"head"})
+
+    def test_the_near_front_foot_stays_at_the_foot(self):
+        ys, _ = np.nonzero(self.images[self.names.index("fl_r_foot")][..., 3])
+        self.assertGreaterEqual(int(ys.min()), 55)
+        self.assertLess(self.rig["thickness"]["fl_r_foot"], 6)
+
+    def test_the_near_lower_foreleg_shows(self):
+        self.assertGreater(int((self.top == self.names.index("fl_r_lo")).sum()), 10)
+
+
+def reach_check(name, old_cut=False):
+    """The 「모형보다 넓은 부위」 check on the fixture cut; old_cut: as it was cut before W75 (the nearest bone for every
+    cell the model does not cover)."""
+    with tempfile.TemporaryDirectory() as temp:
+        out = Path(temp) / "cut"
+        out.mkdir()
+        with mock.patch.object(segment, "astray", (lambda owner, *_: owner) if old_cut else segment.astray):
+            split.parts_split({"base": "base.png", "skeleton": "rig.json"}, FIXTURES / name, out)
+        shutil.copy(FIXTURES / name / "model.json", out / "model.json")
+        (out / "review").mkdir()
+        checks = split.parts_review({"base": "base.png", "rig": "."}, out, out / "review")["checks"]
+    return next(c for c in checks if c["id"] == "partReach")
+
+
+class PartReachCheckTest(unittest.TestCase):
+    def test_the_old_seal_cut_is_stopped_by_its_flippers(self):
+        check = reach_check("w75_seal", old_cut=True)
+        self.assertFalse(check["ok"])
+        self.assertEqual(set(check["parts"]), {"flip_l_lo", "flip_l_up"})
+        self.assertTrue(check["detail"].startswith("flip_l_lo 가려진 칸 "), check["detail"])
+
+    def test_the_new_seal_and_rat_cuts_pass(self):
+        for name in ("w75_seal", "w75_rat"):
+            self.assertTrue(reach_check(name)["ok"], name)
+
+    def test_no_model_no_check(self):
+        with tempfile.TemporaryDirectory() as temp:
+            out = Path(temp)
+            split.parts_split({"base": "base.png", "skeleton": "rig.json"}, FIXTURES / "w75_rat", out)
+            (out / "review").mkdir()
+            checks = split.parts_review({"base": "base.png", "rig": "."}, out, out / "review")["checks"]
+        self.assertNotIn("partReach", [c["id"] for c in checks])
+
+
+class EmptyAndTinyWordsTest(unittest.TestCase):
+    def test_the_two_checks_say_which_cells_they_count(self):
+        # The far upper foreleg hides whole behind the chest: it has hidden cells but shows none. 「빈 부위 통과 · 칸이
+        # 하나도 없는 부위 없음」 beside 「작은 부위 · 왼 앞다리 위 0칸」 read as a contradiction.
+        with tempfile.TemporaryDirectory() as temp:
+            out = Path(temp)
+            split.parts_split({"base": "base.png", "skeleton": "rig.json"}, FIXTURES / "w75_rat", out)
+            (out / "review").mkdir()
+            checks = {c["id"]: c for c in split.parts_review({"base": "base.png", "rig": "."}, out, out / "review")["checks"]}
+        self.assertEqual(checks["emptyParts"]["detail"], "가려진 칸까지 세면 모든 부위에 칸이 있음")
+        self.assertIn("fl_l_up 보이는 칸 0칸(가려진 칸만 있음)", checks["tinyParts"]["detail"])
+        self.assertTrue(checks["tinyParts"]["detail"].startswith("보이는 칸이 적은 부위: "))
+
+
+if __name__ == "__main__":
+    unittest.main()
