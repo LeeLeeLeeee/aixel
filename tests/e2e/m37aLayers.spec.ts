@@ -113,7 +113,10 @@ test('레이어 편집: 끄고 켜기, 혼자 보기, 재생해도 자리가 그
       await page.getByRole('button', { name: '템플릿으로 저장' }).click()
       await page.getByRole('textbox', { name: '템플릿 이름' }).fill('내 폭포')
       await page.getByRole('button', { name: '저장', exact: true }).click()
-      await expect(page.getByRole('status').filter({ hasText: '「내 폭포」 템플릿으로 저장했습니다' })).toBeVisible()
+      await expect.poll(() => page.evaluate(async (root) => {
+        const result = await window.aixelPropTemplates.list(root)
+        return result.ok ? result.value.map(({ name }) => name) : []
+      }, lib.root)).toContain('내 폭포')
       expect(await box(stage)).toEqual(before)
 
       // 이음새: 값 레이어는 계산으로 통과, 프레임은 사람이 봄.

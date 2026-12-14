@@ -90,8 +90,8 @@ test('레이어 편집: [직접 그리기]로 물보라 한 컷을 칠해 넣고
       await shot(page, 'm37f-paint-back')
 
       // [되돌리기]: 「물보라 그림 직접 그리기」 전으로, 빈 레이어가 됩니다.
-      const undo = editor.getByRole('button', { name: '되돌리기', exact: true })
-      await expect(undo).toHaveAttribute('title', '「물보라 그림 직접 그리기」 전으로 돌아갑니다.')
+      const undo = editor.getByRole('button', { name: /^되돌리기 · / })
+      await expect(undo).toHaveAccessibleName('되돌리기 · 물보라 그림 직접 그리기')
       await undo.click()
       await expect(page.getByTestId('layer-row-spray')).not.toContainText('1컷')
       await expect.poll(() => sprayCells(page)).toBe(0)
@@ -167,7 +167,7 @@ test('W74 O03 · 물보라 한 컷 취소, 삽입, 합성, 되돌리기', async 
     await layer.getByRole('button', { name: '물보라 숨기기' }).click()
     await expect(layer.getByRole('button', { name: '물보라 보이기' })).toBeVisible()
     await expect.poll(savedSpray).toMatchObject({ hidden: true })
-    await editor.getByRole('button', { name: '되돌리기', exact: true }).click()
+    await editor.getByRole('button', { name: /^되돌리기 · / }).click()
     await expect.poll(async () => (await savedSpray())?.hidden).toBeUndefined()
     await expect(layer.getByRole('button', { name: '물보라 숨기기' })).toBeVisible()
     await expect.poll(() => sprayCells(page)).toBeGreaterThan(0)
@@ -175,7 +175,7 @@ test('W74 O03 · 물보라 한 컷 취소, 삽입, 합성, 되돌리기', async 
     await expect(stop).toBeVisible()
     await expect.poll(rowPosition).toEqual(position)
     await stop.click()
-    await editor.getByRole('button', { name: '되돌리기', exact: true }).click()
+    await editor.getByRole('button', { name: /^되돌리기 · / }).click()
     await selectSpray()
     await expect(empty).toBeVisible()
     await expect.poll(savedSpray).toMatchObject({ body: { cuts: [] } })

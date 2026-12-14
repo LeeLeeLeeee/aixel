@@ -35,7 +35,8 @@ export function PropCanvasCard({ target, view, draftHash, why, onOpen }: {
   }
   const plan = propCanvasPlan(settings, size, side)
   const same = typeof plan !== 'string' && plan.to.width === view.width && plan.to.height === view.height
-  const stop = why ?? view.why ?? (typeof plan === 'string' ? plan : same ? '칸 수를 바꾸면 그림판 크기를 바꿀 수 있습니다.' : null)
+  const unavailable = why ?? view.why ?? (!draftHash ? '작업본 없음' : null)
+  const stop = unavailable ?? (typeof plan === 'string' ? plan : same ? '변경 없음' : null)
   const set = (next: Partial<typeof form>) => {
     setForm({ ...form, ...next })
     setCut(null)
@@ -59,10 +60,9 @@ export function PropCanvasCard({ target, view, draftHash, why, onOpen }: {
       if (!answer.ok) return setError(answer.error)
       if (answer.result.kind === 'ask') return setCut(answer.result.cut)
       const { touchVersion, to, finish } = answer.result
-      const next = finish === 'moved' ? '마무리는 기준점, 부딪히는 영역, 빛 자리를 같은 만큼 옮겨 다시 시작했습니다. 검사를 보고 확정해 주세요.'
-        : finish === 'again' ? '마무리를 새 그림판에서 다시 실행해 주세요.' : '이어서 마무리를 실행해 주세요.'
+      const next = finish === 'moved' ? '마무리 준비됨 · 기준점·부딪히는 영역·빛 자리 옮김 · 검사 후 확정' : '다음은 마무리 실행'
       close()
-      onOpen(PROP_FINISH_STAGE, `그림판을 ${to.width}×${to.height}px로 바꿔 손질 ${touchVersion}판을 확정했습니다. ${next}`)
+      onOpen(PROP_FINISH_STAGE, `그림판 ${to.width}×${to.height}px · 손질 ${touchVersion}판 확정함 · ${next}`)
     } catch (cause) {
       if (live.current) setError(cause instanceof Error ? cause.message : String(cause))
     } finally {
@@ -80,8 +80,10 @@ export function PropCanvasCard({ target, view, draftHash, why, onOpen }: {
         그림 {view.width}×{view.height}px · 차지하는 칸 {view.size.cols}×{view.size.rows} · 위쪽 여유 {view.size.heightAllowance}
       </p>
       {!open ? (
-        <button type="button" className="btn" disabled={!!(why ?? view.why)} title={why ?? view.why ?? undefined}
-          onClick={() => setOpen(true)}>그림판 크기 바꾸기</button>
+        <>
+          <button type="button" className="btn" disabled={!!unavailable} onClick={() => setOpen(true)}>그림판 크기 바꾸기</button>
+          <p className="hint why-slot">{unavailable ?? ''}</p>
+        </>
       ) : <>
         <div className="kind-field-row">
           <label className="kind-field"><span className="hint">가로 칸</span>
@@ -94,7 +96,7 @@ export function PropCanvasCard({ target, view, draftHash, why, onOpen }: {
             <input className="input input-sm" type="number" min={0} max={8} value={form.heightAllowance} disabled={busy}
               onChange={(e) => set({ heightAllowance: e.target.value })} /></label>
         </div>
-        {view.exitFrame ? <p className="hint">문틀 소품은 바닥 1×1칸 그대로 두고 위쪽 여유만 바꿉니다.</p> : null}
+        {view.exitFrame ? <p className="hint">문틀 바닥 1×1칸 고정</p> : null}
         {wider !== 0 ? (
           <label className="kind-field"><span className="hint">{wider > 0 ? '옆 칸을 늘릴 곳' : '옆 칸을 줄일 곳'}</span>
             <select className="input input-sm" value={side} disabled={busy} onChange={(e) => {
@@ -107,20 +109,25 @@ export function PropCanvasCard({ target, view, draftHash, why, onOpen }: {
         ) : null}
         {change && !same ? (
           <p className="hint">
-            바꾼 뒤 그림 {change.to.width}×{change.to.height}px. 그림은 발 자리 그대로 있고,
-            {rows > 0 ? ` 위에 빈 줄 ${rows}px이 생깁니다.` : rows < 0 ? ` 위에서 ${-rows}px을 잘라 냅니다.` : ''}
-            {wider > 0 ? ` 옆에 빈 자리 ${wider}px이 생깁니다.` : wider < 0 ? ` 옆에서 ${-wider}px을 잘라 냅니다.` : ''}
-            {' '}바꾸면 지금 손질 작업본을 새 판으로 확정하고 마무리를 다시 시작합니다. 부딪히는 영역이 잘리거나 기준점·영역·빛 자리를 마무리에서 다시 정해야 할 수 있습니다.
+            새 그림판 · 발 자리 기준 · {change.to.width}×{change.to.height}px
+            {rows !== 0 ? ` · 위 ${rows > 0 ? '+' : '−'}${Math.abs(rows)}px` : ''}
+            {wider !== 0 ? ` · 옆 ${wider > 0 ? '+' : '−'}${Math.abs(wider)}px` : ''}
           </p>
         ) : null}
-        {cut !== null ? <p role="status">칠한 칸 {cut.toLocaleString()}개가 잘려 나갑니다.</p> : null}
+        {change && !same ? (
+          <p className="hint">
+            손질 작업본을 확정한 뒤 마무리를 다시 시작합니다. 기준점·부딪히는 영역·빛 자리를 다시 정해야 할 수 있습니다.
+          </p>
+        ) : null}
+        {cut !== null ? <p role="status">칠한 칸 {cut.toLocaleString()}개 잘림</p> : null}
         <div className="run-actions">
           <button type="button" className="btn" disabled={busy} onClick={close}>그만두기</button>
-          <button type="button" className="btn" disabled={busy || !!stop || !draftHash} title={stop ?? undefined}
+          <button type="button" className="btn" disabled={busy || !!stop}
             onClick={() => void resize(cut !== null)}>
             {busy ? '바꾸는 중…' : cut !== null ? '잘라 내고 손질 확정' : '바꾸고 손질 확정'}
           </button>
         </div>
+        <p className="hint why-slot">{busy ? '바꾸는 중' : stop ?? ''}</p>
       </>}
       {error && <p role="alert">{error}</p>}
     </section>
