@@ -13,6 +13,7 @@ import { rigDrawOrder } from '../methods/pixel/render'
 import type { RigLookJson } from '../methods/pixel/rigFolder'
 import type { PixelDocument, RigPartLayer } from '../methods/pixel/document'
 import { encodePng } from '../png'
+import { rigCutModel } from '../methods/pixel/mannequinRig'
 import { documentHash } from '../stage'
 import { body } from './pictures'
 import { PARTS, stageContext } from './character'
@@ -30,7 +31,8 @@ export async function prepareRigLook(prepared: PreparedStageRun, dir: string) {
   const skip = skipPatterns(PARTS, off, trial)
   const layer = baseDocument && rigLayer(baseDocument)
   if (!baseDocument || !layer?.parts.length) throw new Error('검토할 부위 작업본을 먼저 만들어 주세요')
-  const { setup } = await (prepared.pose ? resolvePoseRigInputs(asset, prepared.ctx.id, prepared.pose.source) : setupInputs(prepared))
+  const { setup, model } = await (prepared.pose ? resolvePoseRigInputs(asset, prepared.ctx.id, prepared.pose.source) : setupInputs(prepared))
+  const picture = await body(asset, setup)
   const files = await writeRigFolder(baseDocument, layer, { blobs: asset.blobs }, {
     char: asset.meta.name, frameId: baseDocument.frames[0].id, moves: layer.moves ?? []
   })
@@ -44,7 +46,9 @@ export async function prepareRigLook(prepared: PreparedStageRun, dir: string) {
   for (const [i, group] of groups.entries()) {
     const folder = join(dir, `review-${i + 1}`)
     await writeRigInputs(folder, files)
-    await writeFile(join(folder, 'base.png'), encodePng(await body(asset, setup)))
+    await writeFile(join(folder, 'base.png'), encodePng(picture))
+    // W75 리뷰: these checks replace the stage's, so 「모형보다 넓은 부위」 needs the model here too.
+    if (model) await writeJsonAtomic(join(folder, 'model.json'), rigCutModel(model, picture, layer.skeleton))
     const result = await runRigPython(folder, 'look-input', sourceHash, { resourceRoot, pythonPath }, { parts: group, skip })
     const prompt = (await readFile(await result.path('look/prompt.txt'), 'utf8')) +
       '\n답은 설명 없이 {"problems":[{"part":"부위","kind":"종류","pose":"rest","severity":"visible","note":"보인 문제"}]} 형식의 JSON으로 반환하세요.'

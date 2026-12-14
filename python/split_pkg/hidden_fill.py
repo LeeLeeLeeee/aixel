@@ -8,7 +8,7 @@ from rig_io import replace_bytes, write_json
 from image_ops import label_components as label, N4, N8
 
 from .geometry import along, half_thickness, HIDDEN_PX, joints_of, part_text, read, segments
-from .segment import cleared_hidden, grow, held, line_mask, model_slots, part_bones, small_pieces, surface
+from .segment import cleared_hidden, grow, held, line_mask, model_silhouettes, part_bones, small_pieces, surface
 
 
 def hull(mask):
@@ -118,18 +118,6 @@ def attached(own, add):
     """The cells of add in a piece (8 neighbours) with a cell of own."""
     lab, _ = label(own | add, N8)
     return add & np.isin(lab, np.unique(lab[own]))
-
-
-def model_silhouettes(rig, slots, shape):
-    """Per slot, the cells the 3D model's parts in it cover when drawn alone (M10c, rig["model"]["silhouettes"]):
-    the whole part's outline where the picture hides it. Empty without a model."""
-    out = [np.zeros(shape, bool) for _ in slots]
-    model = rig.get("model") or {}
-    for part, i in model_slots(rig, slots).items():
-        for x, y in model.get("silhouettes", {}).get(part, []):
-            if 0 <= y < shape[0] and 0 <= x < shape[1]:
-                out[i][y, x] = True
-    return out
 
 
 def whole(rig, slots, images):

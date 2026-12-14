@@ -2,6 +2,7 @@ import { mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { CharacterTaskTarget, ConfirmTaskRequest, PosePrepareRequest, PoseRecutAsk, PoseTaskView, RestoreTaskRequest } from '../../shared/characterTasks'
 import { MANNEQUIN_STAGE } from '../../shared/mannequin'
+import { PART_CUT_RULE } from '../../shared/rig'
 import type { StageView } from '../../shared/stages'
 import type { AssetHandle } from '../asset'
 import { readCheckSettings } from '../checkSettings'
@@ -10,7 +11,7 @@ import { hashJson } from '../hash'
 import { refuseHeld } from '../migrationHold'
 import { parsePixelDocument, type PixelDocument } from '../methods/pixel/document'
 import { mannequinLayer } from '../methods/pixel/mannequin'
-import { documentHash, StageStore, type DraftOrigin, type InputRef, type PoseDraftInputs, type VersionFile } from '../stage'
+import { documentHash, StageStore, type DraftFile, type DraftOrigin, type InputRef, type PoseDraftInputs, type VersionFile } from '../stage'
 import { withStageLocks } from '../stageLock'
 import { JOINTS, PARTS, TOUCH, stageAsset, stageContextOf } from './character'
 import { hasPoseTask } from './characterTaskKinds'
@@ -74,13 +75,25 @@ function poseDraftHash({ model, joints, parts }: Snapshot): string | null {
 
 function dependencies(touch: InputRef, model: PixelDocument, joints?: PixelDocument): PoseDraftInputs {
   return { touch, drafts: [{ stageId: MANNEQUIN_STAGE, hash: documentHash(model) },
-    ...(joints ? [{ stageId: JOINTS, hash: documentHash(joints) }] : [])] }
+    ...(joints ? [{ stageId: JOINTS, hash: documentHash(joints) }] : [])], ...(joints && { cut: PART_CUT_RULE }) }
 }
 function poseOrigin(pose: PoseDraftInputs): DraftOrigin {
   return { inputs: [pose.touch], startedFrom: pose.touch, pose }
 }
 function usesSource(origin: DraftOrigin | undefined, pose: PoseDraftInputs): boolean {
   return samePoseInput(origin?.pose?.touch, pose.touch) && hashJson(origin?.pose?.drafts) === hashJson(pose.drafts)
+}
+
+/** Whether a parts draft differs from the raw cut it was made from (moved boundaries, points, painted cells). */
+async function handEdited(asset: AssetHandle, parts: DraftFile<PixelDocument>): Promise<boolean> {
+  const baseline = await readPoseBaseline(asset, parts.origin?.pose) ??
+    (parts.history.done.length ? await draftStart(store(asset, PARTS), parts) : null)
+  return baseline ? documentHash(baseline) !== documentHash(parts.document) : parts.history.done.length > 0
+}
+
+/** W75 리뷰: parts cut by an older rule (PART_CUT_RULE) stay as they are until the person asks for the new cut. */
+function oldCut(origin: DraftOrigin | undefined): boolean {
+  return origin?.pose?.cut !== PART_CUT_RULE
 }
 
 async function poseContext(asset: AssetHandle, id: PoseStage) {
@@ -129,7 +142,10 @@ export async function inspectPose(asset: AssetHandle, stages: StageView[], curre
     : !reviewed ? '모형에 맞춰 관절과 부위를 계산해 주세요.' : blockers ?? null)
   const fitted = model ? documentHash(model.document) !== s.initialModel : !!modelVersion
   const status: PoseTaskView['status'] = confirmed ? 'confirmed' : reviewed ? 'review' : fitted ? 'calculate' : 'fit'
-  const view: PoseTaskView = { status, recut, upstream, confirmReason: confirmWhy ? null : confirmReason }
+  // W75 리뷰: a draft under review cut by an older rule is offered 「새 규칙으로 다시 자르기」, and says whether it holds
+  // hand edits (the new cut carries them or stops to ask; what cannot move is lost if the person cuts fresh).
+  const cutRule = status === 'review' && parts && oldCut(parts.origin) && !recut ? { edited: await handEdited(asset, parts) } : null
+  const view: PoseTaskView = { status, recut, upstream, confirmReason: confirmWhy ? null : confirmReason, ...(cutRule && { cutRule }) }
   const confirmHash = confirmWhy ? null : hashJson([
     sourceHash, selectedTouch, rows.map(({ checks, checksOff, confirmReason }) => [checks?.checks, checksOff, confirmReason])
   ])
@@ -280,7 +296,9 @@ export async function preparePose(target: CharacterTaskTarget, request: PosePrep
     })
   }
   const partsSource = dependencies(pose.touch, model, joints.document)
-  if (s.parts && usesSource(s.parts.origin, partsSource)) return '현재 관절과 부위 작업본을 그대로 씁니다.'
+  // W75 리뷰: 「새 규칙으로 다시 자르기」 (and the answers it may ask for) cuts parts made by an older rule again.
+  const newCut = (request.newCut || !!request.decision) && !!s.parts && oldCut(s.parts.origin)
+  if (s.parts && usesSource(s.parts.origin, partsSource) && !newCut) return '현재 관절과 부위 작업본을 그대로 씁니다.'
   const oldParts = s.parts?.document ?? s.partVersion?.document
   const baseline = oldParts && !fresh
     ? await readPoseBaseline(asset, s.parts?.origin?.pose) ?? (s.parts?.history.done.length && !s.parts.origin?.runId

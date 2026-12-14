@@ -314,16 +314,80 @@ def model_owner(base, skeleton, slots):
     return owner
 
 
+def spread(model, opaque):
+    """The parts in `model` spread from the cells that have one over the other painted cells, one ring of neighbours at
+    a time through the drawing (each cell the part most of its 8 neighbours already have, 4 neighbours counting twice,
+    a tie to the part drawn in front); -1 where no painted path reaches a cell with a part."""
+    out = np.where(opaque, model, -1)
+    n = int(out.max()) + 1
+    if n <= 0:
+        return out
+    h, w = out.shape
+    while True:
+        todo = opaque & (out < 0)
+        if not todo.any():
+            return out
+        votes = np.zeros((n, h, w))
+        p = np.pad(out, 1, constant_values=-1)
+        for dy, dx in N8:
+            near = p[1 + dy:1 + dy + h, 1 + dx:1 + dx + w]
+            weight = 2.0 if (dy, dx) in N4 else 1.0
+            for k in range(n):
+                votes[k] += weight * (near == k)
+        reached = todo & (votes.max(0) > 0)
+        if not reached.any():
+            return out
+        best = n - 1 - np.argmax(votes[::-1], 0)
+        out[reached] = best[reached]
+
+
+MODEL_REACH = 6       # cells past the model's outline of a part that its nearest bone may still give it
+
+
+def model_silhouettes(skeleton, slots, shape):
+    """Per slot, the cells the 3D model's parts in it cover when drawn alone (M10c, skeleton["model"]["silhouettes"]):
+    the whole part's outline where the picture hides it. Empty without a model."""
+    out = [np.zeros(shape, bool) for _ in slots]
+    model = skeleton.get("model") or {}
+    for part, i in model_slots(skeleton, slots).items():
+        for x, y in model.get("silhouettes", {}).get(part, []):
+            if 0 <= y < shape[0] and 0 <= x < shape[1]:
+                out[i][y, x] = True
+    return out
+
+
+def astray(owner, model, opaque, skeleton, slots):
+    """Step 1c (W75), the painted cells the model does not cover (an outline, hair, a nose past the model's head): each
+    keeps the part its nearest bone gives it when that part's model outline is within MODEL_REACH of it, and a held
+    item (no flesh, so not in the model) keeps its cells; the rest take the model's part nearest through the drawing
+    (spread()). The nearest bone gave such a cell to any bone it lay beside however far: the seal's neck top row went
+    to the far front flipper 34 cells away and the rat's nose tip to the near front foot, and the hidden fill then grew
+    those parts to that thickness, over the seal's whole head and collar and the rat's near lower foreleg."""
+    shape = owner.shape
+    alone = model_silhouettes(skeleton, slots, shape)
+    near = np.zeros(shape, bool)
+    for i, cells in enumerate(alone):
+        reach = dilate(cells | (model == i), MODEL_REACH) if (cells.any() or (model == i).any()) else cells
+        near |= reach & (owner == i)
+    grip = np.isin(owner, held(skeleton, slots))
+    # Only the model's parts and a held item spread: a cell the nearest bone keeps keeps it but passes it on to no
+    # other. A long blade held in the hand (no weapon bone) lay within reach of the shin beside it, and the shin
+    # spread from those cells over the whole blade (W75 리뷰).
+    found = spread(np.where(model >= 0, model, np.where(grip, owner, -1)), opaque)
+    return np.where(near | grip | (found < 0), owner, found)
+
+
 def assign(base, skeleton, slots, line, mats, edits, step="06-parts"):
     """Steps 1-5: part index per pixel (-1 = transparent). bench_parts.py measures this against the confirmed parts.
-    With the 3D model's mask (M10c) the cells it covers take its part, and the votes keep them."""
+    With the 3D model's mask (M10c) the cells it covers take its part, and the votes keep them; the painted cells it
+    does not cover keep the nearest bone only near that part's model outline (astray())."""
     is_line = line_mask(base, line)
     owner = nearest_bone(base, skeleton, slots)
     front_wins(base, owner, skeleton, slots)
     keep = core(skeleton, slots, owner.shape)
     model = model_owner(base, skeleton, slots)
     if model is not None:
-        owner = np.where(model >= 0, model, owner)
+        owner = np.where(model >= 0, model, astray(owner, model, base[..., 3] > 0, skeleton, slots))
         for i in range(len(slots)):
             keep[i] |= model == i
     vote(owner, materials(base, mats), is_line, joined(skeleton, slots), keep)

@@ -50,6 +50,8 @@ export interface PoseDraftInputs {
   fresh?: true
   /** An older touch selected together with this restored pose. */
   restoredAgainst?: InputRef
+  /** W75: the part cut rule (PART_CUT_RULE) the parts draft was cut with; none before the rule was written. */
+  cut?: number
 }
 
 export interface DraftOrigin {

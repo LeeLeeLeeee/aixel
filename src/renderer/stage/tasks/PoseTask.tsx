@@ -14,6 +14,7 @@ export type { PoseRecutKind, PoseUpstreamChoice } from './PoseFirst'
 import { compareLine, TaskCompareBar, TaskPicture, useTaskDiff, type useTaskCompare } from './TaskCompare'
 import { runLockWhy } from '../words'
 import './pose.css'
+import { BROKEN_PARTS_CHECK, PART_REACH_CHECK } from '../../../shared/rig'
 
 const TOUCH = '04-touch'
 const JOINTS = '05-joints'
@@ -70,6 +71,15 @@ export function poseNow(s: PoseStages, pose: PoseTaskView, fitting: boolean): {
     : pose.status === 'calculate' ? made(s.joints) ? 'parts' : 'joints'
       : pose.status === 'review' ? 'look' : 'done'
   return { first: pose.status === 'fit' && !up?.asking, at, stale, recut: pose.recut, confirmReason: pose.confirmReason }
+}
+
+/** W75 리뷰: the 지금 할 일 line for parts cut by an older rule, ahead of any blocking check it may explain. */
+export function cutRuleText(edited: boolean, partsBlock: boolean): string {
+  const lost = edited
+    ? ' 손으로 고친 부위 경계, 관절 점, 칠한 칸은 새로 자른 부위로 옮기고, 옮기지 못하면 멈추고 묻습니다. 그때 「새로 자르기」를 고르면 옮기지 못한 손수정은 사라집니다.'
+    : ''
+  const why = partsBlock ? ' 확정을 막는 부위 검사는 옛 규칙으로 자른 탓일 수 있으니, 까닭을 적기 전에 먼저 다시 잘라 보세요.' : ''
+  return `자르기 규칙이 바뀌었습니다 · 새 규칙으로 다시 자르기를 권합니다.${why}${lost} 누르지 않으면 지금 작업본을 그대로 씁니다.`
 }
 
 /** No pose view only on an asset without 자세 확인; the screen then shows its first step. */
@@ -401,6 +411,12 @@ export function PoseTask(p: {
     setMessage(r.message ?? '모형에서 관절과 부위를 준비했습니다.')
     p.reload()
   })
+  const newCut = (): Promise<void> => once(async () => {
+    const r = await preparePose({ kind: 'calculate', newCut: true })
+    if (!r.ok) return setError(r.error)
+    setMessage(r.message ?? '새 규칙으로 부위를 다시 잘랐습니다.')
+    p.reload()
+  })
   const decide = (kind: PoseRecutKind): Promise<void> => once(async () => {
     if (!recut) return
     const r = await preparePose({ kind: 'calculate', decision: { kind, sourceHash: recut.sourceHash } })
@@ -477,7 +493,19 @@ export function PoseTask(p: {
         </>
       )
     }
-    text = blockWords ? blockWords.text
+    // W75 리뷰: parts cut by an older rule are offered the new cut after 확정 (확정 keeps its place); not pressing keeps them.
+    const cutRule = view.pose?.cutRule
+    if (cutRule) {
+      buttons = (
+        <>
+          {buttons}
+          <button type="button" className="btn" disabled={busy} onClick={() => void newCut()}>새 규칙으로 다시 자르기</button>
+        </>
+      )
+    }
+    const partsBlock = !!now.confirmReason?.checks.some((id) => id === PART_REACH_CHECK || id === BROKEN_PARTS_CHECK)
+    text = cutRule ? `${blockWords ? `${blockWords.text} ` : ''}${cutRuleText(cutRule.edited, partsBlock)}`
+      : blockWords ? blockWords.text
       : stale ? `이전 판 그대로 쓰는 중입니다. 픽셀 손질 ${stale.used ?? '?'}판 기준이라 최신 아님으로 남습니다.`
         : '모형, 관절, 부위를 한 그림에서 보고 확정합니다. 확정을 누르면 세 작업본이 함께 저장됩니다. 하나라도 저장하지 못하면 확정으로 치지 않습니다.'
   }
