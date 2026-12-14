@@ -241,45 +241,144 @@ test('G6 · 녹 병정 울타리 자르기를 취소하고 편집기에서 돌�
         await mock.show({ guidesChanged: true, guideStatus: '울타리 바뀜', guideAction: '울타리로 다시 자르기', ...patch })
         await returnNormally.click()
       }
-      await test.step('멈춤은 문제 픽셀 또는 울타리를 표시하고 해당 묶음을 연다', async () => {
+      await test.step('멈춤 안내는 울타리 고치기 옆에 있고 다시 자르기 제목을 가린다', async () => {
         await returnWith({ guideStatus: '멈춤', guideAction: '울타리 고치기',
           guideProblems: [{ kind: 'no-owner', group: '', cells: [[cells[0].x, cells[0].y]] }] })
         const fix = action('울타리 고치기')
-        await expect(task.getByText('멈춤 · 받을 부위 없는 픽셀 1', { exact: true })).toBeVisible()
+        const stopNotice = task.getByText('멈춤 · 받을 부위 없는 픽셀 1', { exact: true })
+        await expect(stopNotice).toBeVisible()
+        const fixBox = (await fix.boundingBox())!
+        const noticeBox = (await stopNotice.boundingBox())!
+        expect.soft(noticeBox.y - (fixBox.y + fixBox.height)).toBeLessThanOrEqual(16)
+        await expect.soft(task.getByText('울타리로 다시 자르기', { exact: true })).toHaveCount(0)
         await expect(page.locator('.pose-guide-cells')).toBeVisible()
         expect(await slot(fix)).toEqual(applySlot)
         expect(await slot(confirm)).toEqual(confirmSlot)
         await expect(confirm).toBeDisabled()
-        await fix.click()
-        await expect(panel.getByRole('button', { name: '머리 · 도형 1' })).toHaveAttribute('aria-pressed', 'true')
+      })
 
-        await mock.show({ guidesChanged: true, guideStatus: '멈춤', guideAction: '울타리 고치기',
-          guideProblems: [{ kind: 'empty-group', group: group!.id, cells: [] }] })
-        await returnNormally.click()
-        await expect(task.getByText('멈춤 · 머리 울타리 · 비어 있음', { exact: true })).toBeVisible()
-        await expect(page.locator('.pose-guide-problem rect').first()).toBeVisible()
+      await test.step('울타리를 고치는 동안 멈춤의 문제 픽셀과 수를 보존한다', async () => {
+        const fix = action('울타리 고치기')
+        const poseMark = page.locator('.pose-guide-cells')
+        const posePath = await poseMark.getAttribute('d')
+        const poseFill = await poseMark.evaluate((el) => getComputedStyle(el).fill)
+        const editorMark = page.locator('.ed-art .pose-guide-cells')
+        const editorNotice = page.getByText('받을 부위 없는 픽셀 1', { exact: true })
         await fix.click()
         await expect(panel.getByRole('button', { name: '머리 · 도형 1' })).toHaveAttribute('aria-pressed', 'true')
+        await expect.soft(editorNotice).toBeVisible({ timeout: 1_000 })
+        await expect.soft(editorMark).toHaveAttribute('d', posePath!, { timeout: 1_000 })
+        await expect.soft(editorMark).toHaveCSS('fill', poseFill, { timeout: 1_000 })
+        await panel.getByRole('button', { name: '1 · 사각형' }).click()
+        await panel.getByRole('button', { name: '너비 줄이기' }).click()
+        await expect(button(page, '돌아가서 다시 자르기')).toBeVisible()
+        await expect.soft(editorNotice).toBeVisible({ timeout: 1_000 })
+        await expect.soft(editorMark).toHaveAttribute('d', posePath!, { timeout: 1_000 })
+
+        await panel.getByRole('button', { name: '도형 지우기' }).click()
+        await mock.show({})
+        await button(page, '돌아가서 다시 자르기').click()
+        await expect(task.getByText('멈춤 · 머리 울타리 · 비어 있음', { exact: true })).toBeVisible({ timeout: 60_000 })
+        await expect(page.locator('.pose-guide-cells')).toHaveCount(0)
+        await fix.click()
+        await expect(panel.getByRole('button', { name: '머리 · 도형 0' })).toHaveAttribute('aria-pressed', 'true')
+        await expect(editorMark).toHaveCount(0)
+        await expect(editorNotice).toHaveCount(0)
         await returnNormally.click()
       })
       await test.step('경계 손실은 비교에서 보여 주고 취소하면 작업본을 보존한다', async () => {
         const beforeConflict = documentHash((await parts.readDraft()).document)
-        await returnWith({ recut: { kind: 'conflict', sourceHash: 'guide-test', unkept: 0, unkeptMoves: 2, unkeptPoints: 0, unkeptFx: 0,
+        const guideHash = (await readPose())?.guideHash
+        await returnWith({ guideProblems: [], recut: { kind: 'conflict', sourceHash: 'guide-test', unkept: 0, unkeptMoves: 2, unkeptPoints: 0, unkeptFx: 0,
           previousPreview: recolor!, cutPreview: recolor! } })
         await expect(task.getByText('옮긴 경계 2픽셀을 가져올 수 없습니다', { exact: true })).toBeVisible()
+        await expect.soft(task.getByText('옮길 수 있는 손수정은 유지합니다.', { exact: true })).toBeVisible({ timeout: 1_000 })
         await expect(button(page, '겹쳐 보기 · 켬')).toBeVisible()
         await button(page, '밀어 보기 · 끔').click()
         await expect(button(page, '밀어 보기 · 켬')).toBeVisible()
         await expect(confirm).toBeDisabled()
-        expect(await slot(action('취소'))).toEqual(applySlot)
+        const cancelCut = task.getByRole('button', { name: /^취소/ })
+        const freshCut = task.getByRole('button', { name: /^새로 자르기/ })
+        expect(await slot(cancelCut)).toEqual(applySlot)
         expect(await slot(confirm)).toEqual(confirmSlot)
-        await expect(action('새로 자르기')).toBeEnabled()
-        await action('취소').click()
+        await expect.soft(cancelCut).toHaveText('취소 · 직전 결과 유지', { timeout: 1_000 })
+        await expect.soft(freshCut).toHaveText('새로 자르기 · 경계 2픽셀 버림', { timeout: 1_000 })
+        const cardBox = (await task.boundingBox())!
+        const freshBox = (await freshCut.boundingBox())!
+        expect.soft(freshBox.height).toBe(36)
+        expect.soft(freshBox.y).toBeGreaterThanOrEqual((await cancelCut.boundingBox())!.y + 36)
+        expect.soft(freshBox.y + freshBox.height).toBeLessThan(cardBox.y + cardBox.height)
+        await cancelCut.click()
         await expect(apply).toBeEnabled()
-        expect(await mock.decision()).toEqual({ kind: 'calculate', guideHash: applied?.guideHash,
+        expect(await mock.decision()).toEqual({ kind: 'calculate', guideHash,
           decision: { kind: 'cancel', sourceHash: 'guide-test' } })
         expect(documentHash((await parts.readDraft()).document)).toBe(beforeConflict)
       })
+      await test.step('마지막 울타리를 지우고 다시 자르면 울타리 상태가 없다', async () => {
+        await button(page, '울타리 그리기').click()
+        await mock.show({})
+        const deleteFence = panel.getByRole('button', { name: '머리 울타리 지우기' })
+        await deleteFence.click()
+        await expect(deleteFence).toHaveCount(0)
+        await button(page, '돌아가서 다시 자르기').click()
+        await expect.poll(async () => {
+          const pose = await readPose()
+          return pose?.recut?.kind ?? pose?.guideStatus ?? (pose?.guidesChanged === false ? 'ready' : undefined)
+        }, { timeout: 60_000 }).toMatch(/^(ready|choice|conflict)$/)
+        if ((await readPose())?.recut) await task.getByRole('button', { name: /^새로 자르기/ }).click()
+        await expect.poll(async () => {
+          const pose = await readPose()
+          return { guidesChanged: pose?.guidesChanged, guideStatus: pose?.guideStatus, recut: pose?.recut }
+        }, { timeout: 60_000 }).toEqual({ guidesChanged: false, guideStatus: null, recut: null })
+        expect((await readPose())?.guides).toBeUndefined()
+        await expect(page.locator('.task-compare-line')).toContainText('자르기 전 부위 색')
+        await expect.soft(task.locator('.pose-guide-status')).toHaveCount(0, { timeout: 1_000 })
+      })
+    })
+  } finally {
+    await f.dispose()
+  }
+})
+
+test('walkfix · 옛 규칙 안내와 보내기·동작 단추가 1440×900에서 한 카드에 들어간다', async () => {
+  test.skip(!pythonPath, 'AIXEL_TEST_PYTHON needs Pillow and NumPy')
+  const f = await lnFixture('녹 병정 옛 자르기 안내', onboarding)
+  try {
+    await f.settings({ pythonPath })
+    await f.run(async (page, app) => {
+      await prepareSoldier(page)
+      const { task, action } = poseControls(page)
+      const reason = page.getByPlaceholder('까닭', { exact: true })
+      if (await reason.count()) await reason.fill('시험 그림의 자세를 확인했습니다.')
+      await action('자세 확인 확정').click()
+      await expect(page.locator('.task-card[aria-current="page"]')).toContainText('확정함 · 1판')
+      const mock = await guideReplies(app)
+      await mock.show({ cutRule: { edited: true } })
+      await button(page, '라이브러리').click()
+      await button(page, '녹 병정').click()
+      await toTaskScreen(page, '자세 확인')
+
+      await expect(action('새 규칙으로 다시 자르기')).toBeVisible()
+      const text = task.getByText(/확정한 판/)
+      await expect(text).toBeVisible()
+      await expect.soft(text).toHaveText('확정한 판 유지 · 「새로 자르기」는 못 옮긴 손수정만 버림')
+      const lineCount = await text.evaluate((el) => {
+        const range = document.createRange()
+        range.selectNodeContents(el)
+        return new Set(Array.from(range.getClientRects(), (rect) => rect.top)).size
+      })
+      expect.soft(lineCount).toBe(1)
+      const cardBox = (await task.boundingBox())!
+      const model = page.getByRole('region', { name: '모형', exact: true })
+      const modelBox = (await model.boundingBox())!
+      for (const name of ['게임에 보내기', '동작 만들기']) {
+        const control = action(name)
+        await expect(control).toBeVisible()
+        const box = (await control.boundingBox())!
+        expect.soft(box.height).toBe(36)
+        expect.soft(box.y + box.height).toBeLessThan(cardBox.y + cardBox.height)
+        expect.soft(box.y + box.height).toBeLessThan(modelBox.y)
+      }
     })
   } finally {
     await f.dispose()

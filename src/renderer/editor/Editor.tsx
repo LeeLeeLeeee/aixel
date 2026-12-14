@@ -21,6 +21,7 @@ import type { EditorAction, EditorLayer, EditorResult, EditorRig, EditorTarget, 
 import { DitherPanel } from './DitherDialog'
 import { FinishPanel, type EffectPreview } from './FinishDialog'
 import { GuidePanel, RigPanel } from './RigPanel'
+import { GuideProblemPixels } from '../common/GuideProblemPixels'
 import { GuideOverlay, JointBones, RigHandles } from './RigHandles'
 import { RigLayers } from './RigLayers'
 import { useTurnPreview } from './TurnPreview'
@@ -142,7 +143,7 @@ export function Editor({
   returnLabel?: string
   start?: EditorStart
 }): React.JSX.Element {
-  const { issueCell, frameId, partId: initialPartId, guideGroupId, tool: initialTool, showHidden: initialShowHidden } = start ?? {}
+  const { issueCell, frameId, partId: initialPartId, guideGroupId, guideProblemCells, tool: initialTool, showHidden: initialShowHidden } = start ?? {}
   const [view, setView] = useState<EditorView | null>(null)
   const [openError, setOpenError] = useState<string | null>(null)
   const [note, setNote] = useState<Note | null>(null)
@@ -1156,6 +1157,7 @@ export function Editor({
           <>
             <span className="ed-state ed-state-short">{view.stateText}</span>
             <span className="ed-state ed-guide-state" role="status">{guidesChanged ? '울타리 바뀜' : rig.appliedGuideHash ? '울타리 적용됨' : ''}</span>
+            {guideProblemCells?.length ? <span className="ed-state ed-state-short" role="status">받을 부위 없는 픽셀 {guideProblemCells.length}</span> : null}
             {guidesChanged ? <button type="button" className="ed-commit" onClick={() => returnFromGuides(true)}>돌아가서 다시 자르기</button> : null}
             <button type="button" className="ed-commit ed-commit-quiet" onClick={() => returnFromGuides()}>{returnLabel}</button>
           </>
@@ -1371,6 +1373,12 @@ export function Editor({
                 inset={drawer ? drawerH : 0}
                 overlay={played ? null : <>
                   {guideEnabled ? <GuideOverlay guides={guides} width={view.width} height={view.height} zoom={zoom} flip={flip} /> : null}
+                  {guideProblemCells?.length ? (
+                    <svg className="ed-guide-overlay" aria-hidden="true" width={view.width * zoom} height={view.height * zoom}
+                      viewBox={`-.5 -.5 ${view.width} ${view.height}`}>
+                      <GuideProblemPixels cells={guideProblemCells} transform={flip ? `translate(${view.width - 1} 0) scale(-1 1)` : undefined} />
+                    </svg>
+                  ) : null}
                   {rig?.stage === 'joints' && points.length ? <JointBones joints={rig.joints} drag={jointDrag} focusedJointId={focusedJointId} width={view.width} height={view.height} zoom={zoom} flip={flip} /> : null}
                   {/* W70b 37번: the handles show with the part tools only, so a stroke of the pencil is never under them. */}
                   {rig && (rig.stage === 'parts' || rig.stage === 'motion') && rigActive && part && !guideTool && rigTools.some((t) => t.id === tool) ? <RigHandles

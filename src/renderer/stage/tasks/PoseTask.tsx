@@ -6,6 +6,7 @@ import { RUN_TOOL_LABELS, type RunRigSnapshot, type RunView } from '../../../sha
 import type { PartEditCounts, PartGuide, StageBody, StageView } from '../../../shared/stages'
 import { fitScale, useImageSize } from '../../common/images'
 import { useRunChoice } from '../../common/RunChoice'
+import { GuideProblemPixels } from '../../common/GuideProblemPixels'
 import { JointOverlay } from '../JointOverlay'
 import { MarkBox, type Backdrop, type Mark } from '../Picture'
 import { HiddenCells, hiddenLine, JointNames, partAt, PartHighlight, partNameShift, pointerPick, PoseParts, posePointerGuides } from './PoseParts'
@@ -88,16 +89,17 @@ export function poseNow(s: PoseStages, pose: PoseTaskView, fitting: boolean): {
 }
 
 /**
- * W75 리뷰: the 지금 할 일 line for parts cut by an older rule, ahead of any blocking check it may explain.
- * W75real2-01: a confirmed pose is offered it too; the new cut opens a new draft and the confirmed version stays.
+ * A new cut opens a draft and preserves any confirmed pose.
  */
 export function cutRuleText(edited: boolean, partsBlock: boolean, confirmed = false): string {
+  if (confirmed) {
+    return edited
+      ? '확정한 판 유지 · 「새로 자르기」는 못 옮긴 손수정만 버림'
+      : '확정한 판은 그대로 두고 새 작업본에서 자릅니다.'
+  }
   const lost = edited
     ? ' 손으로 고친 부위 경계, 관절 점, 칠한 픽셀은 새로 자른 부위로 옮기고, 옮기지 못하면 멈추고 묻습니다. 그때 「새로 자르기」를 고르면 옮기지 못한 손수정은 사라집니다.'
     : ''
-  if (confirmed) {
-    return `확정한 부위는 옛 자르기 규칙으로 잘랐습니다 · 새 규칙으로 다시 자르기를 권합니다. 누르면 확정한 판은 그대로 두고 새 작업본에서 다시 자릅니다. 새로 자른 부위가 다르면 보고 다시 확정합니다.${lost} 누르지 않으면 확정한 판을 그대로 씁니다.`
-  }
   const why = partsBlock ? ' 확정을 막는 부위 검사는 옛 규칙으로 자른 탓일 수 있으니, 까닭을 적기 전에 먼저 다시 잘라 보세요.' : ''
   return `자르기 규칙이 바뀌었습니다 · 새 규칙으로 다시 자르기를 권합니다.${why}${lost} 누르지 않으면 지금 작업본을 그대로 씁니다.`
 }
@@ -197,6 +199,15 @@ export function poseCompareLine(mode: ReturnType<typeof useTaskCompare>['mode'],
  * C1 다시 자르기 전 물음 (view.pose.recut): `choice` — painted hidden cells would change, so keep, cut afresh or
  * cancel; `conflict` — some edits could not be moved, so the previous parts and the new cut are compared.
  */
+function conflictLosses(ask: Extract<PoseRecutAsk, { kind: 'conflict' }>) {
+  return {
+    hidden: ask.unkept === null ? '칠한 가려진 픽셀을 견주지 못함' : ask.unkept ? `가려진 픽셀 ${ask.unkept}개` : null,
+    points: ask.unkeptPoints ? `관절 점 ${ask.unkeptPoints}개` : null,
+    boundary: ask.unkeptMoves ? `경계 ${ask.unkeptMoves}픽셀` : null,
+    fx: ask.unkeptFx ? `이펙트 부위 ${ask.unkeptFx}개` : null
+  }
+}
+
 export function recutWords(ask: PoseRecutAsk): { title: string; text: string; buttons: { kind: PoseRecutKind; label: string }[] } {
   if (ask.kind === 'choice' && ask.hidden === null) {
     return {
@@ -212,16 +223,14 @@ export function recutWords(ask: PoseRecutAsk): { title: string; text: string; bu
       buttons: [{ kind: 'keep', label: '유지하며 자르기' }, { kind: 'fresh', label: '새로 자르기' }, { kind: 'cancel', label: '취소' }]
     }
   }
-  const rows = [
-    ask.unkept === null ? '칠한 가려진 픽셀을 견주지 못함' : ask.unkept ? `가려진 픽셀 ${ask.unkept}픽셀` : null,
-    ask.unkeptPoints ? `관절 점 ${ask.unkeptPoints}개` : null,
-    ask.unkeptMoves ? `부위 경계 ${ask.unkeptMoves}픽셀` : null,
-    ask.unkeptFx ? `이펙트 부위 ${ask.unkeptFx}개(새 팔레트에 없는 색)` : null
-  ].filter(Boolean)
+  const { hidden, points, boundary, fx } = conflictLosses(ask)
+  const rows = [hidden, points, boundary && `부위 ${boundary}`, fx && `${fx}(새 팔레트에 없는 색)`].filter(Boolean)
+  const onlyLoss = [hidden, points, boundary, fx].filter(Boolean)
+  const discarded = ask.unkept !== null && onlyLoss.length === 1 ? onlyLoss[0] : '옮기지 못한 편집'
   return {
     title: '새 부위로 옮기지 못한 편집이 있습니다',
     text: `옮기지 못한 것: ${rows.join(', ')}. 그림에서 지금 부위와 새로 자른 부위를 부위 색으로 견줍니다. 다른 픽셀은 「새로 자르기」를 고르면 부위가 바뀌는 픽셀입니다. 새로 자르기: 옮기지 못한 편집은 버리고, 옮길 수 있는 것은 옮깁니다. 취소: 지금 부위를 그대로 둡니다.`,
-    buttons: [{ kind: 'fresh', label: '새로 자르기' }, { kind: 'cancel', label: '취소' }]
+    buttons: [{ kind: 'cancel', label: '취소 · 직전 결과 유지' }, { kind: 'fresh', label: `새로 자르기 · ${discarded} 버림` }]
   }
 }
 
@@ -294,8 +303,7 @@ function PoseGuideOverlay({ guides, on, problems, part, width, height }: {
           <g className="pose-guide-line">{shapes.map(guideShape)}</g>
         </g>
       ))}
-      {cells.length > 0 ? <path className="pose-guide-cells"
-        d={cells.map(([x, y]) => `M ${x - 0.5} ${y - 0.5} h 1 v 1 h -1 Z`).join(' ')} /> : null}
+      <GuideProblemPixels cells={cells} />
     </svg>
   )
 }
@@ -489,7 +497,8 @@ export function PoseTask(p: {
   records: React.ReactNode
   side: React.ReactNode
   /** `doneText`: said instead of the finished task's words (W75real2-01: a confirmed pose offered the new cut). */
-  action: (buttons: React.ReactNode, text: string | null, doneText?: string | null) => React.ReactNode
+  action: (buttons: React.ReactNode, text: string | null, doneText?: string | null,
+    top?: { row: React.ReactNode; stopped: boolean }) => React.ReactNode
 }): React.JSX.Element {
   const { root, assetId, run, busy, setBusy, setMessage } = p
   const [settled, setSettled] = useState<{ from: CharacterTasksView; result: CharacterTasksView } | null>(null)
@@ -644,7 +653,7 @@ export function PoseTask(p: {
   const partPicture = guideCutPicture(s.parts)
   const applied = !pose?.guidesChanged && guideComparison?.hash === partPicture?.documentHash ? guideComparison : null
   const cutError = (guideFailure?.hash === partPicture?.documentHash ? guideFailure?.text : null) ?? pose?.guideError
-  const guideStatus = cutPhase ? '자르는 중' : cutError ? '자르지 못함' : pose?.guideStatus ?? (applied ? '울타리 적용됨' : null)
+  const guideStatus = cutPhase ? '자르는 중' : cutError ? '자르지 못함' : pose?.guideStatus
   const guideLocked = !!(cutPhase || pose?.guidesChanged || guideStatus === '멈춤' || guideStatus === '자르지 못함')
   const guideQuestion = recut && guideLocked ? recut : null
   const conflict = recut?.kind === 'conflict' ? recut : null
@@ -736,7 +745,10 @@ export function PoseTask(p: {
 
   const problemGroup = fences?.groups.find(({ id }) => problems.some(({ group }) => group === id))
     ?? fences?.groups.find(({ parts }) => picked !== null && parts.includes(picked)) ?? fences?.groups[0]
-  const fixGuide = (): void => p.onEditor(PARTS, p.method, undefined, { tool: 'guide', guideGroupId: problemGroup?.id })
+  const fixGuide = (): void => {
+    const guideProblemCells = problems.filter(({ kind }) => kind === 'no-owner').flatMap(({ cells }) => cells)
+    p.onEditor(PARTS, p.method, undefined, { tool: 'guide', guideGroupId: problemGroup?.id, guideProblemCells })
+  }
   const reasonWhy = now.confirmReason && !reason.trim() ? '넘어가는 까닭을 적어 주세요.' : null
   const upstreamWhy = awaitingUpstream ? '새 손질 판을 어떻게 쓸지 골라 주세요.' : null
   const confirmButton = (
@@ -744,14 +756,13 @@ export function PoseTask(p: {
       title={runWhy ?? upstreamWhy ?? (guideLocked ? '울타리를 적용한 뒤 확정할 수 있습니다.' : task.confirmWhy ?? reasonWhy ?? undefined)}
       onClick={() => void confirm()}>자세 확인 확정</button>
   )
-  const actionRow = (primary: React.ReactNode = null) => <div className="pose-action-row"><div>{primary}</div><div>{confirmButton}</div></div>
   const stopped = guideStatus === '멈춤'
   const guideAction = (
     <button type="button" className="btn btn-primary" disabled={busy || awaitingUpstream || why !== null || (stopped && !s.parts?.def.editable)}
       title={upstreamWhy ?? undefined} onClick={stopped ? fixGuide : () => void cutGuides()}>{stopped ? '울타리 고치기' : '울타리로 다시 자르기'}</button>
   )
   const guideQuestionWords = guideQuestion ? recutWords(guideQuestion) : null
-  const statusLines = guideStatus === '멈춤' && problems.length ? problems.map((problem) => {
+  const statusLines = stopped && problems.length ? problems.map((problem) => {
     if (problem.kind === 'no-owner') return `멈춤 · 받을 부위 없는 픽셀 ${problem.cells.length}`
     const group = fences?.groups.find(({ id }) => id === problem.group)
     return `멈춤 · ${group ? guideName(group, body) : '부위'} 울타리 · 비어 있음`
@@ -761,13 +772,10 @@ export function PoseTask(p: {
     if (guideConflict?.unkeptMoves) statusLines.push(`옮긴 경계 ${guideConflict.unkeptMoves}픽셀을 가져올 수 없습니다`)
     else statusLines.push(guideQuestionWords.title)
     if (guideConflict) {
-      const losses = [
-        guideConflict.unkept === null ? '칠한 가려진 픽셀을 견주지 못함'
-          : guideConflict.unkept ? `가려진 픽셀 ${guideConflict.unkept}` : null,
-        guideConflict.unkeptPoints ? `관절 점 ${guideConflict.unkeptPoints}개` : null,
-        guideConflict.unkeptFx ? `이펙트 부위 ${guideConflict.unkeptFx}개` : null
-      ].filter(Boolean)
-      if (losses.length) statusLines.push(`옮기지 못한 편집 · ${losses.join(', ')}`)
+      const { hidden, points, fx } = conflictLosses(guideConflict)
+      const losses = [hidden, points, fx && `${fx}(새 팔레트에 없는 색)`].filter(Boolean)
+      statusLines.push(...losses.map((loss) => `옮기지 못한 편집 · ${loss}`))
+      statusLines.push('옮길 수 있는 손수정은 유지합니다.')
     }
   }
   const status = statusLines.length > 0 ? (
@@ -775,11 +783,16 @@ export function PoseTask(p: {
       {statusLines.map((line, i) => <div key={i} title={line}>{line}</div>)}
     </div>
   ) : null
+  const actionRow = (primary: React.ReactNode = null) => <>
+    <div className="pose-action-row"><div>{primary}</div><div>{confirmButton}</div></div>
+    {stopped ? status : null}
+  </>
   const guideDecision = (kind: PoseRecutKind): void => {
     if (guideQuestion) void cutGuides(false, { kind, sourceHash: guideQuestion.sourceHash })
   }
 
-  let buttons: React.ReactNode
+  let buttons: React.ReactNode = null
+  let top: React.ReactNode = null
   let text: string | null = null
   let doneText: string | null = null
   if (stale?.asking) {
@@ -796,25 +809,23 @@ export function PoseTask(p: {
         <button type="button" className="btn" disabled={busy} onClick={() => void keepOld()}>이전 판 그대로</button>
       </>
     )
-    buttons = <>{actionRow(guideLocked ? guideAction : null)}<div className="task-action-buttons pose-upstream-buttons">{choices}</div></>
+    top = actionRow(guideLocked ? guideAction : null)
+    buttons = <div className="task-action-buttons pose-upstream-buttons">{choices}</div>
     text = freshAsked
       ? `처음부터 다시 하면 잃는 것: ${lost.length ? lost.join(', ') : '손으로 고친 것 없음'}. 지금 작업본은 기록에 남습니다.`
       : `자세 확인은 픽셀 손질 ${stale.used ?? '?'}판 기준인데 지금 픽셀 손질은 ${stale.now ?? '?'}판입니다. 유지하며 다시 만들기: 맞춘 모형과 옮긴 점, 칠한 픽셀을 새 그림에 옮깁니다. 옮기지 못한 것은 멈추고 묻습니다. 처음부터 다시: 모형부터 새로 맞춥니다. 이전 판 그대로: 지금 판을 그대로 쓰고 이 알림만 남깁니다.`
   } else if (cutPhase) {
-    buttons = actionRow(<button type="button" className="btn" disabled={cutPhase !== 'cutting'} onClick={() => void stopGuideCut()}>그만두기</button>)
+    top = actionRow(<button type="button" className="btn" disabled={cutPhase !== 'cutting'} onClick={() => void stopGuideCut()}>그만두기</button>)
     text = ''
   } else if (guideQuestion && guideQuestionWords) {
-    const choices = guideQuestionWords.buttons
-    const main = guideQuestion.kind === 'conflict' ? choices.find(({ kind }) => kind === 'cancel')! : choices[0]
-    buttons = <>
-      {choices.filter(({ kind }) => kind !== main.kind).map(({ kind, label }) => (
-        <button key={kind} type="button" className="btn" disabled={busy || why !== null} onClick={() => guideDecision(kind)}>{label}</button>
-      ))}
-      {actionRow(<button type="button" className="btn btn-primary" disabled={busy || why !== null} onClick={() => guideDecision(main.kind)}>{main.label}</button>)}
-    </>
+    const [main, ...secondary] = guideQuestionWords.buttons
+    top = actionRow(<button type="button" className="btn btn-primary" disabled={busy || why !== null} onClick={() => guideDecision(main.kind)}>{main.label}</button>)
+    buttons = secondary.map(({ kind, label }) => (
+      <button key={kind} type="button" className="btn" disabled={busy || why !== null} onClick={() => guideDecision(kind)}>{label}</button>
+    ))
     text = ''
   } else if (guideLocked) {
-    buttons = actionRow(guideAction)
+    top = actionRow(guideAction)
     text = ''
   } else if (recut) {
     buttons = <RecutButtons ask={recut} busy={busy} onDecide={(kind) => void decide(kind)} />
@@ -844,7 +855,7 @@ export function PoseTask(p: {
       if (primary) buttons = <>{buttons}{button}</>
       else primary = button
     }
-    buttons = <>{buttons}{actionRow(primary)}</>
+    top = actionRow(primary)
     const partsBlock = !!now.confirmReason?.checks.some((id) => id === PART_REACH_CHECK || id === BROKEN_PARTS_CHECK)
     if (cutRule && at === 'done') doneText = cutRuleText(cutRule.edited, false, true)
     text = cutRule ? `${blockWords ? `${blockWords.text} ` : ''}${cutRuleText(cutRule.edited, partsBlock)}`
@@ -892,7 +903,7 @@ export function PoseTask(p: {
         {p.records}
       </main>
       <aside className="task-side">
-        {p.action(<>{status}{resultButton}{buttons}</>, text, guideLocked ? text : doneText)}
+        {p.action(<>{!stopped && status}{resultButton}{buttons}</>, text, guideLocked ? text : doneText, top ? { row: top, stopped } : undefined)}
         {errorLine}
         {recut && !guideQuestion ? <PoseRecutCard ask={recut} /> : null}
         <section className="card" aria-label="모형">

@@ -5,11 +5,13 @@ import { RIG_STAGES } from '../../shared/rig'
 import { PIXEL_CHARACTER_BASE } from '../../shared/stages'
 import { taskReturnLabel } from '../stage/words'
 import type { RigMotionIssueCell } from '../../shared/motions'
+import type { GuideProblem } from '../../shared/partGuides'
 import type { RigTool } from './useRigTools'
 
 export interface EditorStart {
   partId?: string
   guideGroupId?: string
+  guideProblemCells?: GuideProblem['cells']
   tool?: RigTool | 'pencil'
   showHidden?: boolean
   frameId?: string
