@@ -692,6 +692,12 @@
 - 공유 node_modules 사고: worktree에서 설치 명령이 원본 링크를 worktree로 바꿔 두어 지운 뒤 끊김 → 원본에서 npm ci, 「링크 worktree에서 설치 금지」 규칙.
 - 뒤로: `~/agent-lab/_lead/w77/followups.md`(「맞는 프레임」 이름, Godot 「단」, 한글 검사 장면 이름, 게임 프로필 folderName, 편집기 타임라인 36px 미만 요소 등). 쓸모없어진 시험 후보 9개는 `test-audit.md`(지우기는 사용자 확인 뒤).
 
+## W78 남은 이름과 게임 폴더 이름 (2026-12-15)
+
+- 이름(n1, gw·aixel main에 합침): gw 「맞는 프레임」 → 「맞는 컷」(저장 키 hitFrame 그대로, 연출 시험 저장 화면까지), Godot 미리보기 「N단」 → 「N층」과 애드온 판 올림, 검사 장면 한글 이름(옛 장면은 파일 이름 그대로, 요청 할 일·버그 메모에도), aixel 편집기 타임라인·레이어 누르는 영역 36px(체크 영역이 컷 그림을 덮지 않게).
+- 게임 폴더 이름(n2): gw가 게임 프로필에 선택 folderName을 씀(판 올리지 않음, 옛 프로필은 다음에 쓸 때 채움), aixel 게임 이름 표시는 이름 → 폴더 이름 → 「이름 없는 게임 · ID 앞 6자」.
+- 시험(웨이브 끝 한 번, gw 292c12c9·aixel badb84cc): gw typecheck, 단위 2,332, build, 화면 295. aixel typecheck, 단위 1,814, 파이썬 156, build, 화면 281. 실패 0.
+
 ## 원본 게임 이전 기록
 
 - 2026-12-08 원본 게임 8개를 「aixel로 옮기기」로 실제 라이브러리 `~/agent-lab/aixel-library`에 옮김. 에셋 54개 중 47개 옮김, 7개 보류(crow_soldier 기준 그림 PNG 없음, 04 손질 전 시험작 3개, 등록 안 한 타일셋 3개). 이어서 사용자 허락으로 crow_soldier의 `04-touch/base.aseprite`에서 `기준그림.png`(96×84)를 되살려 옮김 → 48개, 보류 6. Godot 재생 116건 일치, 게임 그림·asset.json·스크립트 해시는 백업과 같음. 백업 `~/agent-lab/games-backup-20261208`(파일 10,233개 SHA-256 확인).
