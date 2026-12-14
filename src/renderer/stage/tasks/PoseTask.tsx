@@ -72,6 +72,19 @@ export function poseNow(s: PoseStages, pose: PoseTaskView, fitting: boolean): {
 /** No pose view only on an asset without 자세 확인; the screen then shows its first step. */
 const NO_POSE: PoseTaskView = { status: 'fit', recut: null, upstream: null, confirmReason: null }
 
+/** A stage's blocking checks that fail on its draft (the task screen lists only the 부위 checks). */
+function blockingChecks(stage: StageView | undefined): string[] {
+  if (!stage?.draft || stage.state === 'confirmed') return []
+  return (stage.checks?.checks ?? []).filter(({ ok, level }) => !ok && level === 'block').map(({ text }) => text.replace(/\.$/, ''))
+}
+
+/** What keeps 자세 확인 from being confirmed, by stage (모형, 관절, 부위), or null: said in 「지금 할 일」. */
+export function poseBlocks(s: PoseStages): string | null {
+  const named = ([['모형', s.model], ['관절', s.joints], ['부위', s.parts]] as const)
+    .flatMap(([name, stage]) => blockingChecks(stage).map((text) => `${name} 검사 · ${text}`))
+  return named.length ? named.join(' / ') : null
+}
+
 /** What 「처음부터 다시」 loses, said before it starts again (계획 2.4). */
 export function freshLoses(s: PoseStages): string[] {
   const lost: string[] = []
@@ -387,7 +400,9 @@ export function PoseTask(p: {
           title={task.confirmWhy ?? reasonWhy ?? undefined} onClick={() => void confirm()}>자세 확인 확정</button>
       </>
     )
+    const blocks = task.confirmHash ? null : poseBlocks(s)
     text = recut ? '부위를 다시 자르기 전에 물어볼 것이 있습니다. 답하기 전에는 확정이 꺼져 있습니다.'
+      : blocks ? `확정을 막는 것: ${blocks}. ${blockingChecks(s.model).length ? '모형은 「모형 다시 맞추기」나 「AI로 다시」로 고칩니다.' : '관절과 부위는 「편집기에서 관절·부위 고치기」로 고칩니다.'}`
       : stale ? `이전 판 그대로 쓰는 중입니다. 픽셀 손질 ${stale.used ?? '?'}판 기준이라 최신 아님으로 남습니다.`
         : '모형, 관절, 부위를 한 그림에서 보고 확정합니다. 확정을 누르면 세 작업본이 함께 저장됩니다. 하나라도 저장하지 못하면 확정으로 치지 않습니다.'
   }

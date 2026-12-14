@@ -9,7 +9,7 @@ import { RigRefreshNotice } from '../../src/renderer/stage/RigRefreshNotice'
 import { RigChainCard } from '../../src/renderer/stage/RigChainCard'
 import { aiFitReason, AiFitCard, calculateWithInitialModel, prepareModelDraft, sendAiFit } from '../../src/renderer/stage/tasks/PoseFirst'
 import {
-  freshLoses, poseNow, PoseRecutCard, PoseTask, recutWords, unseenEdits, upstreamRequest
+  freshLoses, poseBlocks, poseNow, PoseRecutCard, PoseTask, recutWords, unseenEdits, upstreamRequest
 } from '../../src/renderer/stage/tasks/PoseTask'
 import type { TaskCompare } from '../../src/renderer/stage/tasks/TaskCompare'
 
@@ -190,6 +190,15 @@ describe('맞춘 뒤', () => {
     expect(first).toContain('손질 그림 · 픽셀 손질 1판 · 모형은 아직 없음')
     const latest = screen([touch, fittedModel, joints, parts], task(), state({}))
     expect(latest).toContain('자세 미리보기 · 픽셀 손질 2판')
+  })
+
+  it('확정을 막는 검사는 어느 단계의 무슨 검사인지 지금 할 일에 쓴다', () => {
+    const legs = { id: 'mannequin-legs-off', ok: false, level: 'block', text: '그림 밖 다리 · 오른앞다리의 41%만 그림 위에 있습니다.' }
+    const model = stage('mannequin', { ...fittedModel, blocked: 1, checks: { checks: [legs, { id: 'x', ok: false, level: 'warn', text: '알림' }] } } as Partial<StageView>)
+    expect(poseBlocks({ touch, model, joints, parts })).toBe('모형 검사 · 그림 밖 다리 · 오른앞다리의 41%만 그림 위에 있습니다')
+    expect(poseBlocks({ touch, model: fittedModel, joints, parts })).toBeNull()
+    const html = screen([touch, model, joints, parts], task({ confirmHash: null, confirmWhy: '확정을 막는 검사 문제를 고쳐 주세요.' }), state({}))
+    expect(html).toContain('확정을 막는 것: 모형 검사 · 그림 밖 다리 · 오른앞다리의 41%만 그림 위에 있습니다. 모형은 「모형 다시 맞추기」나 「AI로 다시」로 고칩니다.')
   })
 
   it('모형만 맞췄으면 앱이 관절과 부위를 준비하는 단추를 둔다', () => {
