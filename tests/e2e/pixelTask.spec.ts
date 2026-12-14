@@ -149,11 +149,11 @@ test('W74: 픽셀 손질 · 후보 고르기, 직접 칠하기 왕복, 겹친 �
       const clash = page.getByRole('region', { name: '겹친 칸' })
       await expect(clash).toContainText('겹친 칸 1개')
       await expect(clash).toContainText('위치 (6, 6)')
-      await expect(action).toContainText('밑바탕으로 받기')
+      await expect(action).toContainText('고른 대로 받기')
       await expect(button('픽셀 손질 확정')).toHaveCount(0)
       await shot(page, '3-clash')
-      // 밑바탕으로 받기 with every cell left on 내 칠 유지: the blue cell stays.
-      await button('밑바탕으로 받기').click()
+      // 고른 대로 받기 with every cell left on 내 칠 유지: the blue cell stays.
+      await button('고른 대로 받기').click()
       await expect(clash).toHaveCount(0)
       expect(await cellOf(asset, (await touch.readDraft()).document, 6, 6)).toBe(BLUE)
 

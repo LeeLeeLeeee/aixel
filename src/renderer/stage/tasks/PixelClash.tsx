@@ -99,6 +99,8 @@ export function PixelClashActions({ clash, choices, busy, onAction }: {
   onAction: (action: PixelClashAction) => void
 }): React.JSX.Element {
   const disabled = busy || !!clash.blockedWhy
+  // fix11b 리뷰 2: with cells to pick, the names say what each takes (the picture follows the picks).
+  const picking = clash.overlaps.length > 0
   const act = (choice: Choices | 'ai' | 'discard'): void => {
     if (busy) return
     const action = pixelClashAction(clash, choice)
@@ -106,8 +108,8 @@ export function PixelClashActions({ clash, choices, busy, onAction }: {
   }
   return (
     <>
-      <button type="button" className="btn btn-primary" disabled={disabled} onClick={() => act(choices)}>밑바탕으로 받기</button>
-      <button type="button" className="btn" disabled={disabled} onClick={() => act('ai')}>받아들이기</button>
+      <button type="button" className="btn btn-primary" disabled={disabled} onClick={() => act(choices)}>{picking ? '고른 대로 받기' : '밑바탕으로 받기'}</button>
+      <button type="button" className="btn" disabled={disabled} onClick={() => act('ai')}>{picking ? '겹친 칸 모두 받은 결과로' : '받아들이기'}</button>
       <button type="button" className="btn" disabled={busy} onClick={() => act('discard')}>버리기</button>
     </>
   )

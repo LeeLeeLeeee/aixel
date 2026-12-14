@@ -256,7 +256,9 @@ export function PixelTask(p: {
         {seeResult}
       </>
     ))
-  const text = upstream ? pick.text : fromDesign ? `디자인 고르기에서 확정한 ${fromDesign.version}판을 게임 크기로 바꿔 픽셀 원본을 만듭니다. 만든 뒤 바꿀 만한 칸을 찾습니다.` : clash
+  const text = upstream ? pick.text : fromDesign ? `디자인 고르기에서 확정한 ${fromDesign.version}판을 게임 크기로 바꿔 픽셀 원본을 만듭니다. 만든 뒤 바꿀 만한 칸을 찾습니다.` : clash?.overlaps.length
+    ? '고른 대로 받기: 결과를 받고, 겹친 칸은 칸마다 고른 대로 둡니다(처음에는 모두 내 칠 유지). 겹친 칸 모두 받은 결과로: 겹친 칸도 받은 그림으로 바꿉니다. 버리기: 결과를 지우고 내 작업본 그대로 둡니다. 정하기 전에는 확정이 꺼져 있습니다.'
+    : clash
     ? '밑바탕으로 받기: 결과를 받고, 내가 칠한 칸은 그 위에 남깁니다. 받아들이기: 겹친 칸도 받은 그림으로 바꿉니다. 버리기: 결과를 지우고 내 작업본 그대로 둡니다. 정하기 전에는 확정이 꺼져 있습니다.'
     : pixel ? '후보는 처음에 모두 「그대로 둠」입니다. 묶음을 펼쳐 고칠 후보만 고르고, 최종 작업본을 확인한 뒤 확정합니다.' : null
   const preparing = prepareKey !== null && prepare?.key === prepareKey && prepare.error === null

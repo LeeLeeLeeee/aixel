@@ -442,7 +442,7 @@ async function paintInEditor(page: Page, asset: AssetHandle, cells: [number, num
   return back
 }
 
-type ClashChoice = '버리기' | '칸별' | '받아들이기' | '밑바탕으로 받기'
+type ClashChoice = '버리기' | '칸별' | '겹친 칸 모두 받은 결과로' | '고른 대로 받기'
 
 /**
  * 정령's 손질 작업본 with (3, 3), (6, 6) and (9, 9) painted blue in the editor (직접 칠하기, then back), and
@@ -493,7 +493,7 @@ async function clashCase(name: string, choice: ClashChoice) {
         await expect(first).toContainText('선택 · 받은 결과로')
         await expect(clash.locator('.overlap-list > li').nth(1)).toContainText('선택 · 내 칠 유지')
       }
-      await button(page, choice === '칸별' ? '밑바탕으로 받기' : choice).click()
+      await button(page, choice === '칸별' ? '고른 대로 받기' : choice).click()
       await expect(clash).toHaveCount(0)
       await expect(button(page, '픽셀 손질 확정')).toBeEnabled()
       return {
@@ -522,12 +522,12 @@ test('P04 겹친 칸 칸별로: (3, 3)은 받은 결과, (6, 6)은 내 칠', asy
 })
 
 test('P04 겹친 칸 전부 받아들이기: 두 점은 지워지고 (9, 9)는 내 칠', async () => {
-  const result = await clashCase('P04-accept', '받아들이기')
+  const result = await clashCase('P04-accept', '겹친 칸 모두 받은 결과로')
   expect(result).toEqual({ painted: [null, null, BLUE], status: '2개 후보 고침 · 실제로 바뀐 2칸', pixelVersion: null })
 })
 
 test('P04 겹친 칸 밑바탕으로 받기: 칠한 칸은 남고 추천은 밑바탕에만', async () => {
-  const result = await clashCase('P04-underlay', '밑바탕으로 받기')
+  const result = await clashCase('P04-underlay', '고른 대로 받기')
   expect(result).toEqual({ painted: [BLUE, BLUE, BLUE], status: '2개 후보 고침 · 실제로 바뀐 2칸', pixelVersion: null })
 })
 
@@ -1111,8 +1111,16 @@ test('fix11 손질 실행 결과 그림이 겹친 칸 선택을 따른다', asyn
     await expect(clash.locator('h3')).toHaveText('겹친 칸 1개')
     const label = `다시 요청한 결과 · 실행 ${run.number}`
     await expect.poll(() => pictureCell(page, label, 20, 25)).toBe(BLUE)
-    await clash.getByRole('button', { name: '받은 결과로' }).click()
+    await clash.getByRole('button', { name: '받은 결과로', exact: true }).click()
     await expect.poll(() => pictureCell(page, label, 20, 25)).toBe(null)
     await shot(page, 'fix11-picture')
+    // fix11b 리뷰 2: the buttons say what they take. 「고른 대로 받기」 saves the picture as shown.
+    await clash.getByRole('button', { name: '내 칠 유지', exact: true }).click()
+    await expect.poll(() => pictureCell(page, label, 20, 25)).toBe(BLUE)
+    await expect(action(page).getByRole('button', { name: '겹친 칸 모두 받은 결과로', exact: true })).toBeVisible()
+    await action(page).getByRole('button', { name: '고른 대로 받기', exact: true }).click()
+    await expect(clash).toHaveCount(0)
+    const touch = new StageStore<PixelDocument>(asset, TOUCH)
+    expect(await cellOf(asset, (await touch.readDraft()).document, 20, 25)).toBe(BLUE)
   }, { edits: [[{ x: 20, y: 25, before: RED, after: null }]], waitAfterFirstMs: 15_000 })
 })
