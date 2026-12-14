@@ -341,9 +341,9 @@ export async function takeRun(input: TakeRunInput): Promise<{ bundle: EditBundle
   ]
   const withRig = cmp.rig.changed && !input.cellsOnly
   if (withRig && cmp.rig.blocked) throw new Error(cmp.rig.blocked)
-  // Without the AI's palette edit, a place with a colour only that edit added cannot go in.
-  const take = wanted.filter(({ outside }) => withRig || !outside).flatMap(({ cells }) => cells)
-  const skipped = wanted.filter(({ outside }) => !withRig && outside).reduce((n, { cells }) => n + cells.length, 0)
+  // A place with a colour the draft's palette lacks stays as the draft has it, even with the AI's palette edit (fix11b 리뷰 1).
+  const take = wanted.filter(({ outside }) => !outside).flatMap(({ cells }) => cells)
+  const skipped = wanted.filter(({ outside }) => outside).reduce((n, { cells }) => n + cells.length, 0)
   const rigChanges = withRig ? rigTakeChanges(mine, input.ai) : []
   if (cmp.finish && !cmp.finish.takeable && !input.cellsOnly) throw new Error(cmp.finish.why ?? 'AI가 정한 마무리 값을 넣을 수 없습니다')
   const finishChange = input.cellsOnly ? null : finishTake(readFinish(input.base), readFinish(input.ai), mine)
