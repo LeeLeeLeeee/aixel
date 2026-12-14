@@ -448,17 +448,32 @@ describe.skipIf(!pythonPath)('자세 확인 일', { timeout: 60_000 }, () => {
     await confirm()
   })
 
-  it('W75 리뷰: 자르기 규칙이 바뀌기 전의 부위 작업본은 「관절과 부위 준비」로 다시 자른다', async () => {
-    const { target, parts, current } = await preparedPose()
+  it('W75 리뷰: 자르기 규칙이 바뀌기 전의 부위 작업본은 그대로 쓰고, 「새 규칙으로 다시 자르기」를 권한다', async () => {
+    const { target, parts, current, confirm } = await preparedPose()
     const draft = await parts.readDraft()
     const { cut: _cut, ...older } = draft.origin!.pose!
     // A draft cut before the rule changed: the same inputs, no cut rule written.
     await parts.replaceDraft(draft.document, 'tool:stage', { ...draft.origin!, pose: older }, draft)
-    expect((await readCharacterTasks(target)).pose?.status).toBe('calculate')
-    expect((await current()).confirmWhy).toBe('부위 자르기 규칙이 바뀌었습니다. 「관절과 부위 준비」로 다시 잘라 주세요.')
-    expect(await preparePose(target, { kind: 'calculate' }, options)).toBe('관절과 부위 작업본을 준비했습니다.')
+    const pose = async () => (await readCharacterTasks(target)).pose
+    expect((await pose())?.status).toBe('review')
+    expect((await pose())?.cutRule).toEqual({ edited: false })
+    expect((await current()).confirmWhy).toBeNull()
+    // 「관절과 부위 준비」 alone keeps it; only the offered button cuts again.
+    expect(await preparePose(target, { kind: 'calculate' }, options)).toBe('현재 관절과 부위 작업본을 그대로 씁니다.')
+    expect(await preparePose(target, { kind: 'calculate', newCut: true }, options)).toBe('관절과 부위 작업본을 준비했습니다.')
     expect((await parts.readDraft()).origin?.pose?.cut).toBeGreaterThan(0)
-    expect((await readCharacterTasks(target)).pose?.status).toBe('review')
+    expect((await pose())?.cutRule).toBeUndefined()
+    expect((await pose())?.status).toBe('review')
+    await confirm()
+  })
+
+  it('W75 리뷰: 손으로 고친 옛 규칙 작업본은 고친 것이 있다고 알린다', async () => {
+    const { target, parts } = await preparedPose()
+    const draft = await parts.readDraft()
+    const { cut: _cut, ...older } = draft.origin!.pose!
+    const layer = rigLayer(draft.document)!
+    await parts.replaceDraft(withRig(draft.document, { ...layer, moves: [{ part: layer.parts[0].id, cells: [[0, 0]] }] }), 'human', { ...draft.origin!, pose: older }, draft)
+    expect((await readCharacterTasks(target)).pose?.cutRule).toEqual({ edited: true })
   })
 
   it('자세 일을 확정하기 전에 편집한 부위를 다시 검사한다', async () => {

@@ -85,15 +85,15 @@ export interface PoseTaskView {
   recut: PoseRecutAsk | null
   upstream: { sourceHash: string; used: InputVersionRef; latest: InputVersionRef; asking: boolean } | null
   confirmReason: { checks: string[]; text: string } | null
-  /** W75: the parts were cut by an older cut rule; 「관절과 부위 준비」 cuts them again. */
-  cutChanged?: boolean
+  /** W75 리뷰: the parts draft was cut by an older cut rule; 「새 규칙으로 다시 자르기」 is offered. `edited`: it holds hand edits. */
+  cutRule?: { edited: boolean }
   partsPreview?: string | null
   hiddenParts?: PoseHiddenPart[]
 }
 
 export type PosePrepareRequest =
   | { kind: 'model' }
-  | { kind: 'calculate'; decision?: PoseRecutDecision; useInitialModel?: true }
+  | { kind: 'calculate'; decision?: PoseRecutDecision; useInitialModel?: true; newCut?: true }
   | { kind: 'upstream'; choice: 'keep' | 'fresh' | 'previous'; sourceHash: string }
 
 export type PixelTaskAction =

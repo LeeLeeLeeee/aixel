@@ -201,6 +201,16 @@ describe('맞춘 뒤', () => {
     expect(html).toContain('확정을 막는 것: 모형 검사 · 그림 밖 다리 · 오른앞다리의 41%만 그림 위에 있습니다. 모형은 「모형 다시 맞추기」나 「AI로 다시」로 고칩니다.')
   })
 
+  it('W75 리뷰: 옛 규칙으로 자른 부위는 확정 뒤에 「새 규칙으로 다시 자르기」를 권하고, 손수정이 사라질 수 있다고 미리 말한다', () => {
+    const plain = screen([touch, fittedModel, joints, parts], task(), state({ cutRule: { edited: false } }))
+    expect(plain).toMatch(/>자세 확인 확정<\/button>.*>새 규칙으로 다시 자르기<\/button>/s)
+    expect(plain).toContain('자르기 규칙이 바뀌었습니다 · 새 규칙으로 다시 자르기를 권합니다. 누르지 않으면 지금 작업본을 그대로 씁니다.')
+    const edited = screen([touch, fittedModel, joints, parts], task(), state({ cutRule: { edited: true }, confirmReason: { checks: ['partReach'], text: '모형보다 넓게 퍼진 부위가 있습니다.' } }))
+    expect(edited).toContain('까닭을 적기 전에 먼저 다시 잘라 보세요.')
+    expect(edited).toContain('「새로 자르기」를 고르면 옮기지 못한 손수정은 사라집니다.')
+    expect(screen([touch, fittedModel, joints, parts], task(), state({}))).not.toContain('새 규칙으로 다시 자르기')
+  })
+
   it('모형만 맞췄으면 앱이 관절과 부위를 준비하는 단추를 둔다', () => {
     const html = screen([touch, fittedModel], task({ confirmHash: null }), state({ status: 'calculate' }))
     expect(html).toContain('>관절과 부위 준비</button>')
