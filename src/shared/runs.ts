@@ -242,6 +242,11 @@ export interface RunCell {
 export interface OverlapCell extends RunCell {
   /** Colour the person put in the stage draft meanwhile. */
   mine: string | null
+  /**
+   * W74 fix9 리뷰 1: the person painted this place on another layer (this id), so the AI's layer still holds `base`
+   * here and one of the two would hide the other.
+   */
+  mineLayerId?: string
 }
 
 export interface RunRigSnapshot {

@@ -137,6 +137,12 @@ export async function compareRun(base: PixelDocument, ai: PixelDocument, mine: P
   const baseLayers = new Map(celLayers(base).map((l) => [l.id, l]))
   const mineLayers = new Map(celLayers(mine).map((l) => [l.id, l]))
   const frames = base.frames.map((f) => f.id)
+  // Where the person painted on their own (frame, place → layer and colour), to find the AI on another layer there.
+  const painted = new Map<string, { layerId: string; colour: string | null }[]>()
+  const paint = (layerId: string, frameId: string, x: number, y: number, colour: string | null): void => {
+    const key = `${frameId}|${x}|${y}`
+    painted.set(key, [...painted.get(key) ?? [], { layerId, colour }])
+  }
   for (const aiLayer of celLayers(ai)) {
     const baseLayer = baseLayers.get(aiLayer.id)
     if (!baseLayer) {
@@ -162,7 +168,10 @@ export async function compareRun(base: PixelDocument, ai: PixelDocument, mine: P
         if (!aiChanged && !mineChanged) continue
         const cell = { layerId: aiLayer.id, frameId, x: i % b.width, y: Math.floor(i / b.width), base: was, ai: aiNow }
         if (aiChanged && !mineChanged) out.aiCells.push(cell)
-        else if (mineChanged && !aiChanged) out.mineCount++
+        else if (mineChanged && !aiChanged) {
+          out.mineCount++
+          paint(aiLayer.id, frameId, cell.x, cell.y, mineNow)
+        }
         else if (aiNow !== mineNow) out.overlaps.push({ ...cell, mine: mineNow })
       }
     }
@@ -176,9 +185,21 @@ export async function compareRun(base: PixelDocument, ai: PixelDocument, mine: P
       if (baseLayer && sameCel(mineLayer.cels[frameId], baseLayer.cels[frameId])) continue
       const m = await layerGrid(mine, ctx, mineLayer, frameId)
       const b = baseLayer ? await layerGrid(base, ctx, baseLayer, frameId) : null
-      out.mineCount += m.cells.filter((c, i) => c !== (b ? b.cells[i] : null)).length
+      m.cells.forEach((c, i) => {
+        if (c === (b ? b.cells[i] : null)) return
+        out.mineCount++
+        paint(mineLayer.id, frameId, i % m.width, Math.floor(i / m.width), c)
+      })
     }
   }
+  // W74 fix9 리뷰 1: the AI on one layer and the person on another at one place, in different colours: one hides the
+  // other once both are in, so the place is a 겹친 칸 to pick (내 것: the AI cell is left out).
+  out.aiCells = out.aiCells.filter((cell) => {
+    const other = painted.get(`${cell.frameId}|${cell.x}|${cell.y}`)?.find(({ layerId, colour }) => layerId !== cell.layerId && colour !== cell.ai)
+    if (!other) return true
+    out.overlaps.push({ ...cell, mine: other.colour, mineLayerId: other.layerId })
+    return false
+  })
   return out
 }
 
@@ -237,7 +258,7 @@ export async function takeRun(input: TakeRunInput): Promise<{ bundle: EditBundle
   // `before` is the stage draft's colour now: the base colour where the person did not touch the cell.
   const wanted = [
     ...cmp.aiCells.map((c) => ({ ...c, before: c.base })),
-    ...cmp.overlaps.filter((o) => picks.get(cellKey(o)) === 'ai').map((o) => ({ ...o, before: o.mine }))
+    ...cmp.overlaps.filter((o) => picks.get(cellKey(o)) === 'ai').map((o) => ({ ...o, before: o.mineLayerId ? o.base : o.mine }))
   ]
   const withRig = cmp.rig.changed && !input.cellsOnly
   if (withRig && cmp.rig.blocked) throw new Error(cmp.rig.blocked)
