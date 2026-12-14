@@ -22,6 +22,7 @@ import type { PaintDocument, PaintStageId } from '../../src/shared/paint'
 import type { AixelRunsApi, RunTask } from '../../src/shared/runs'
 import { SCENE_STAGES, type SceneDocument } from '../../src/shared/scene'
 import type { AixelStagesApi } from '../../src/shared/stages'
+import { toStageScreen } from './stageScreen'
 
 // M22 R1 pin: the stage screen's words and buttons in the states its judgement covers, recorded before the
 // refactor (stageSnapshot.json). Run with AIXEL_SNAPSHOT_WRITE=1 to write the record again.
@@ -227,6 +228,7 @@ test('M22 R1: 단계 화면의 글과 버튼이 기록과 같다', async () => {
     const open = async (asset: string, stage?: string): Promise<void> => {
       if (await page.locator('.stage-title').count()) await page.getByRole('button', { name: '라이브러리', exact: true }).first().click()
       await page.locator('tr.asset-row', { hasText: asset }).getByRole('button', { name: asset, exact: true }).click()
+      await toStageScreen(page)
       if (stage) await page.locator(`.strip-box[title="${stage}"]`).click()
       if (stage) await expect(page.locator('.stage-title h1')).toHaveText(stage)
     }
@@ -402,6 +404,7 @@ test('M22 R5: 격자 고르기와 마무리 값 고치기의 글과 버튼이 �
     const open = async (asset: string, stage: string): Promise<void> => {
       if (await page.locator('.stage-title').count()) await page.getByRole('button', { name: '라이브러리', exact: true }).first().click()
       await page.locator('tr.asset-row', { hasText: asset }).getByRole('button', { name: asset, exact: true }).click()
+      await toStageScreen(page)
       await page.locator(`.strip-box[title="${stage}"]`).click()
       await expect(page.locator('.stage-title h1')).toHaveText(stage)
     }

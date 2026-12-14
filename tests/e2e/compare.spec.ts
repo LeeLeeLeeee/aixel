@@ -10,6 +10,7 @@ import { pixelAt } from '../../src/core/png'
 import { documentHash, StageStore } from '../../src/core/stage'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import type { CellsChange } from '../../src/core/methods/pixel/cells'
+import { toStageScreen } from './stageScreen'
 
 const pythonPath = process.env.AIXEL_TEST_PYTHON
 
@@ -37,6 +38,7 @@ test('02 compares the 01 design on the pixel result’s floor, with a fixed tool
     await page.setViewportSize({ width: 1280, height: 850 })
     const button = (name: string) => page.getByRole('button', { name, exact: true })
     await button('기사').click()
+    await toStageScreen(page)
     await page.locator('.strip-box[title="픽셀"]').click()
     await button('실행').click()
     await expect(button('받아들이기')).toBeEnabled({ timeout: 60_000 })
@@ -121,6 +123,7 @@ test('02 keeps 01 at the script’s place after the body moves, and compares a r
     const left = page.locator('.pic-tag-left')
     const crop = page.locator('.pic-area .pic-crop')
     await button('기사').click()
+    await toStageScreen(page)
     await page.locator('.strip-box[title="픽셀"]').click()
     await button('실행').click()
     await expect(button('받아들이기')).toBeEnabled({ timeout: 60_000 })

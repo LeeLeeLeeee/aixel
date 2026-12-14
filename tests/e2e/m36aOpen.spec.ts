@@ -102,7 +102,8 @@ test('W70s: 동작 열기 요청은 단계 화면과 같은 기준으로 확정 
 
     expect(await handOff(userData, request)).toBe(0)
     await expect(openNote).toContainText('손질을 먼저 확정해 주세요.')
-    const button = page.getByRole('button', { name: '동작 · 손질 확정 뒤', exact: true })
+    // W74: a character opens on its task screen; 동작 waits on the 「동작 만들기 · 선택」 card there.
+    const button = page.locator('.task-card', { hasText: '동작 만들기 · 선택' })
     await expect(button).toBeDisabled()
     const why = await button.getAttribute('title')
     expect(why).toBeTruthy()

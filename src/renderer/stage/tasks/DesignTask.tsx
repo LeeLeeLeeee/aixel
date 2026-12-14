@@ -1,0 +1,283 @@
+import { useEffect, useRef, useState } from 'react'
+import type { CharacterTaskView, DesignPreview } from '../../../shared/characterTasks'
+import type { PixelLogicalSize, RunView } from '../../../shared/runs'
+import type { StageTarget, StageView } from '../../../shared/stages'
+import { RunChoiceFields, saveTool, useRunChoice } from '../../common/RunChoice'
+import { DesignBatchCard, RedoCard, StartCard } from '../Cards'
+import { usePixelGridPick } from '../PixelGridPick'
+import { StateChip } from '../StateChip'
+import { wordRo } from '../../../shared/korean'
+import { designBatch, firstTask, isEnded, redoBlock, redoTask, scopeText, stageRun, workerFor, workerLabel, type RedoForm } from '../words'
+
+/**
+ * One 시안's 게임 크기 미리보기: asked, answered, or failed. `token` drops an answer to an older ask; `size` is the 그림 칸
+ * 크기 it was asked with ('' for the automatic one).
+ */
+export type PreviewEntry = { token: number; size: string } & (
+  | { state: 'busy'; since: number }
+  | { state: 'done'; view: DesignPreview }
+  | { state: 'failed'; error: string })
+
+export const sizeKeyOf = (size: PixelLogicalSize | undefined): string => size ? `${size.width}×${size.height}` : ''
+
+/** The order 시안 are previewed in: the picked one first, then the rest as listed. */
+export function previewOrder(ids: readonly string[], picked: string | null): string[] {
+  return picked && ids.includes(picked) ? [picked, ...ids.filter((id) => id !== picked)] : [...ids]
+}
+
+/** Whether the picked 시안 can be confirmed now, or why not: its preview must be for the 그림 칸 크기 picked now (리뷰 6). */
+export function designConfirmWhy(picked: string | null, entry: PreviewEntry | undefined, confirmHash: string | null, sizeKey = ''): string | null {
+  if (!picked) return '시안을 하나 고르면 확정할 수 있습니다.'
+  if (!confirmHash) return null
+  if (!entry || entry.state === 'busy' || entry.size !== sizeKey) return '고른 시안의 게임 크기 미리보기를 계산하는 중입니다.'
+  if (entry.state === 'failed') return '고른 시안의 게임 크기 미리보기를 만들지 못했습니다. 「다시 계산」하거나 격자와 크기를 다시 잡아 주세요.'
+  return null
+}
+
+const EMPTY_FORM: RedoForm = { kind: 'reason', reason: '', painted: [], count: 3, inputVersion: null, cuts: [] }
+
+function errorText(e: unknown): string {
+  return e instanceof Error ? e.message : String(e)
+}
+
+/**
+ * 디자인 고르기 (시안 Design): the 시안 with what each becomes at game size, worked out one at a time by the same
+ * conversion 픽셀 손질 starts from; picking one, 다시 요청, and the summary of the picked one. 확정 goes through
+ * confirmTask with the preview the person saw, so 픽셀 손질 continues from that very result.
+ */
+export function useDesignTask({ root, assetId, stage, task, runs, setMessage, setFailed, reload, busy, setBusy }: {
+  root: string
+  assetId: string
+  stage: StageView
+  task: CharacterTaskView
+  runs: RunView[]
+  setMessage: (text: string | null) => void
+  setFailed: (text: string | null) => void
+  reload: () => void
+  busy: boolean
+  setBusy: (busy: boolean) => void
+}) {
+  const target: StageTarget = { root, assetId, stageId: stage.def.id }
+  const candidates = stage.design?.candidates ?? []
+  const picked = stage.design?.pickedId ?? null
+  const pickedCandidate = candidates.find(({ id }) => id === picked) ?? null
+  const [entries, setEntries] = useState<Record<string, PreviewEntry>>({})
+  const tokens = useRef(0)
+  const [now, setNow] = useState(Date.now())
+  const grid = usePixelGridPick({ root, assetId, stageId: '02-pixel' }, pickedCandidate !== null,
+    pickedCandidate ? { candidateId: pickedCandidate.id, name: `시안 ${pickedCandidate.number}` } : undefined)
+  const sizeKey = sizeKeyOf(grid.logicalSize)
+
+  const ask = (candidateId: string, logicalSize?: PixelLogicalSize): void => {
+    const token = ++tokens.current
+    const size = sizeKeyOf(logicalSize)
+    setEntries((all) => ({ ...all, [candidateId]: { state: 'busy', token, size, since: Date.now() } }))
+    void window.aixelStages.previewDesign(target, { candidateId, ...(logicalSize ? { logicalSize } : {}) }).then(
+      (r) => setEntries((all) => all[candidateId]?.token !== token ? all
+        : { ...all, [candidateId]: r.ok ? { state: 'done', token, size, view: r.view } : { state: 'failed', token, size, error: r.error } }),
+      (e: unknown) => setEntries((all) => all[candidateId]?.token !== token ? all : { ...all, [candidateId]: { state: 'failed', token, size, error: errorText(e) } }))
+  }
+  // One at a time, the picked 시안 first: the next one is asked when nothing is being worked out.
+  const ids = candidates.map(({ id }) => id).join(',')
+  const working = Object.values(entries).some(({ state }) => state === 'busy')
+  useEffect(() => {
+    if (working) return
+    const next = previewOrder(ids ? ids.split(',') : [], picked).find((id) => !entries[id])
+    if (next) ask(next, next === picked ? grid.logicalSize : undefined)
+  }, [ids, picked, working, entries])
+  // The picked 시안 is shown and confirmed at the 그림 칸 크기 picked now: one worked out at another size is asked again.
+  const pickedSize = picked ? entries[picked]?.size : undefined
+  useEffect(() => {
+    if (!picked || pickedSize === undefined || pickedSize === sizeKey) return
+    ask(picked, grid.logicalSize)
+  }, [sizeKey, picked, pickedSize])
+  useEffect(() => {
+    if (!working) return
+    const timer = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(timer)
+  }, [working])
+
+  const choose = async (candidateId: string): Promise<void> => {
+    setBusy(true)
+    try {
+      const r = candidateId === picked ? await window.aixelStages.unpickCandidate(target, candidateId) : await window.aixelStages.pickCandidate(target, candidateId)
+      if (!r.ok) setMessage(r.error)
+      reload()
+    } catch (e) {
+      setMessage(errorText(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const pickedEntry = picked ? entries[picked] : undefined
+  const resume = task.confirmHash !== null && stage.state === 'confirmed'
+  const confirmWhy = resume ? null : designConfirmWhy(picked, pickedEntry, task.confirmHash, sizeKey)
+  const confirm = async (): Promise<void> => {
+    if (!task.confirmHash || confirmWhy) return
+    setBusy(true)
+    try {
+      const previewKey = pickedEntry?.state === 'done' && pickedEntry.size === sizeKey ? pickedEntry.view.previewKey : undefined
+      const r = await window.aixelStages.confirmTask({ root, assetId, taskId: 'design' }, { confirmHash: task.confirmHash, ...(resume ? {} : { previewKey }) })
+      if (!r.ok) return setFailed(r.error)
+      setFailed(null)
+      setMessage(r.message ?? '디자인 고르기를 확정했습니다. 픽셀 손질이 이 결과에서 시작합니다.')
+      reload()
+    } catch (e) {
+      setFailed(errorText(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  // ── 시안 받기와 다시 요청 ──
+  const [form, setForm] = useState<RedoForm>(EMPTY_FORM)
+  const lastChoice = [...runs].filter((r) => r.worker.type === 'cli' && r.task.kind !== 'check' && !r.companionOf)
+    .sort((a, b) => Number(b.target.stageId === stage.def.id) - Number(a.target.stageId === stage.def.id) || b.number - a.number)
+    .map((r) => r.worker.type === 'cli' ? r.worker.choice : null)[0] ?? null
+  const pickedWorker = useRunChoice('pair', lastChoice)
+  const run = stageRun(stage, runs)
+  const going = run !== null && !isEnded(run)
+  const firstRun = candidates.length === 0 && stage.versions.length === 0
+  const runTask = firstRun ? firstTask(stage, form.count) : redoTask(stage, form)
+  const worker = workerFor(stage.def, pickedWorker.choice)
+  const scope = scopeText(stage, runTask, null, workerLabel(worker))
+  const sendWhy = busy ? '보내는 중입니다…' : going ? '이 일의 실행이 끝난 뒤 요청할 수 있습니다.'
+    : (firstRun ? stage.redoWhy : redoBlock(stage, form, run)) ?? (worker.type === 'cli' ? pickedWorker.why : null)
+  const redoCard = useRef<HTMLElement>(null)
+  const send = async (): Promise<void> => {
+    if (sendWhy) return
+    setBusy(true)
+    try {
+      if (worker.type === 'cli') saveTool(worker.choice.tool, pickedWorker.offerBoth ? pickedWorker.both : undefined)
+      const started = await window.aixelRuns.startRun({
+        target, task: runTask, worker, seenDraftHash: stage.draft?.documentHash ?? null, ...(pickedWorker.both ? { withAgy: true } : {})
+      })
+      setMessage(started.ok ? started.message : started.error)
+      if (started.ok) setForm({ ...EMPTY_FORM, kind: form.kind, count: form.count })
+    } catch (e) {
+      setMessage(errorText(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+  const pick = <RunChoiceFields pick={pickedWorker} />
+  const batch = designBatch(stage, runs)
+  const request = firstRun
+    ? <StartCard stage={stage} form={form} setForm={setForm} input={null} pickInput={false} scope={scope} pick={pick} why={sendWhy} onSend={() => void send()} />
+    : <RedoCard stage={stage} worker={worker} withAgy={!!(pickedWorker.offerBoth && pickedWorker.both)} form={form} setForm={setForm} input={null}
+      scope={scope} pick={pick} why={sendWhy} onSend={() => void send()} cardRef={redoCard} />
+
+  const pickedView = pickedEntry?.state === 'done' && pickedEntry.size === sizeKey ? pickedEntry.view : null
+  const grid_ = (
+    <div className="task-grid">
+      {candidates.length === 0 ? <p className="hint">아직 시안이 없습니다. 오른쪽에서 시안을 요청하면 여기에 붙습니다.</p> : null}
+      {candidates.map((c) => {
+        const entry = entries[c.id]
+        const on = c.id === picked
+        return (
+          <section key={c.id} className="card design-card">
+            <div className="design-card-head">
+              <span className="strong">시안 {c.number}</span>
+              <span style={{ visibility: on ? 'visible' : 'hidden' }}><StateChip chip={{ text: '선택됨', tone: 'mine' }} /></span>
+            </div>
+            <div className="design-card-big">{c.preview ? <img src={c.preview} alt={`AI가 그린 시안 ${c.number}`} /> : null}</div>
+            <div className="design-card-head">
+              <span className="strong design-card-sub">게임 크기 미리보기</span>
+              <StateChip chip={!entry || entry.state === 'busy' ? { text: '계산 중', tone: 'work' } : entry.state === 'failed' ? { text: '실패', tone: 'blocked' } : { text: '계산 끝', tone: 'wait' }} />
+            </div>
+            <div className="design-card-game">
+              {entry?.state === 'done' ? (
+                <>
+                  <img className="design-card-fit" src={entry.view.preview} alt={`시안 ${c.number}을 게임 크기와 팔레트로 바꾼 모습`} />
+                  <span className="design-card-real">
+                    <img src={entry.view.preview} alt="" width={entry.view.gameSize.width} height={entry.view.gameSize.height} />
+                    <span className="hint">실제 크기</span>
+                  </span>
+                </>
+              ) : (
+                <p className="hint design-card-wait">{entry?.state === 'failed' ? entry.error : `계산 중… ${entry?.state === 'busy' ? `${Math.max(0, Math.round((now - entry.since) / 1000))}초째` : '차례 기다림'}`}</p>
+              )}
+            </div>
+            <div className="design-card-line">
+              <span className="hint">{entry?.state === 'done'
+                ? `${entry.view.gameSize.width}×${entry.view.gameSize.height}칸 · 키 ${entry.view.characterHeight}칸 · 팔레트 색 ${entry.view.usedColors}개 사용`
+                : '픽셀 변환과 같은 설정으로 계산합니다.'}</span>
+              <button type="button" className="btn" disabled={!entry || entry.state === 'busy'} onClick={() => ask(c.id, on ? grid.logicalSize : undefined)}>다시 계산</button>
+            </div>
+            <button type="button" className={on ? 'btn btn-on-pick' : 'btn'} aria-pressed={on} disabled={busy || going} onClick={() => void choose(c.id)}>
+              {on ? '선택됨 · 다시 누르면 취소' : '이 시안 고르기'}
+            </button>
+          </section>
+        )
+      })}
+    </div>
+  )
+
+  const summary = (
+    <section className="card">
+      <h3>고른 시안이 바뀌는 점 <span className="hint">{pickedCandidate ? `시안 ${pickedCandidate.number}` : '고른 시안 없음'}</span></h3>
+      {pickedView ? (
+        <>
+          <div className="task-line"><span className="hint">크기</span><span>{pickedView.sourceSize.width}px 그림 → {pickedView.gameSize.width}×{pickedView.gameSize.height}칸</span></div>
+          <div className="task-line"><span className="hint">캐릭터 키</span><span>{pickedView.characterHeight}칸{pickedView.bodyPlan ? ` · 몸 틀 ${pickedView.bodyPlan.label}에 맞춤` : ''}</span></div>
+          <div className="task-line"><span className="hint">색</span><span>{pickedView.paletteName ? `${pickedView.paletteName} ` : ''}팔레트 {pickedView.paletteSize}색 가운데 {pickedView.usedColors}색</span></div>
+        </>
+      ) : <p className="hint">{pickedCandidate ? '게임 크기 미리보기를 계산하면 여기에 적습니다.' : '시안을 고르면 게임 크기, 키, 색을 여기에 적습니다.'}</p>}
+      <p className="hint">게임 크기와 팔레트는 게임 프로필에서 읽습니다. 여기서는 바꾸지 않습니다.</p>
+      {grid.node ? (
+        <details>
+          <summary>더 보기 <span className="hint">· 격자와 크기 다시 잡기</span></summary>
+          {grid.node}
+          {grid.why ? <p className="hint hint-warn">{grid.why}</p> : null}
+        </details>
+      ) : null}
+    </section>
+  )
+
+  const buttons = (
+    <>
+      <button type="button" className="btn btn-primary" disabled={busy || confirmWhy !== null || !task.confirmHash} title={confirmWhy ?? undefined} onClick={() => void confirm()}>
+        {resume ? '픽셀 작업본 인계 다시 시도' : !pickedCandidate ? '시안을 고른 뒤 확정'
+          : stage.state === 'confirmed' ? `시안 ${pickedCandidate.number} 확정함`
+            : `시안 ${pickedCandidate.number}${wordRo(String(pickedCandidate.number))} 확정`}
+      </button>
+      <button type="button" className="btn" disabled={firstRun} onClick={() => {
+        // 시안을 바탕으로 삼지 않는 요청: the card switches to 처음부터 다시; it is sent with the card's own button.
+        setForm({ ...form, kind: 'restart' })
+        redoCard.current?.scrollIntoView({ block: 'center' })
+        redoCard.current?.focus()
+      }}>고르지 않고 다시 요청</button>
+    </>
+  )
+  const text = confirmWhy ?? (pickedCandidate
+    ? `카드 아래 작은 그림이 게임에서 보일 모습입니다. 확정하면 픽셀 손질이 이 결과를 그대로 이어 씁니다. 지금 고른 시안: 시안 ${pickedCandidate.number}.`
+    : null)
+  return { grid: grid_, summary, request, batch: batch.length ? <DesignBatchCard runs={batch} /> : null, buttons, text }
+}
+
+/** The design task's columns; the frame gives 「지금 할 일」 (with these buttons), the records and the todo list. */
+export function DesignTask(p: Parameters<typeof useDesignTask>[0] & {
+  head: React.ReactNode
+  action: (buttons: React.ReactNode, text: string | null) => React.ReactNode
+  records: React.ReactNode
+  side: React.ReactNode
+}): React.JSX.Element {
+  const d = useDesignTask(p)
+  return (
+    <div className="task-body">
+      <main className="task-main">
+        {p.head}
+        {d.grid}
+        {p.records}
+      </main>
+      <aside className="task-side">
+        {p.action(d.buttons, d.text)}
+        {d.summary}
+        {d.batch}
+        {d.request}
+        {p.side}
+      </aside>
+    </div>
+  )
+}

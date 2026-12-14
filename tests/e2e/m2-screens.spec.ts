@@ -14,6 +14,7 @@ import { appendDesignCandidates } from '../../src/core/stages'
 import type { AixelRunsApi } from '../../src/shared/runs'
 import { STAGE_IPC } from '../../src/shared/stages'
 import { openNewAsset } from './newAsset'
+import { toStageScreen } from './stageScreen'
 
 // The M2 screens on a real app, from an empty library to 04 손질: new character, 01 candidates, 02 and 03 by the
 // Python scripts, an AI run whose cell the person also changed (overlap), a canceled run, 02 again (앞이 바뀜),
@@ -92,7 +93,7 @@ test('M2: a new character through 01–04, runs, overlap, cancel, upstream chang
     await page.locator('#new-tool').selectOption('codex')
     await shot(page, '1-library-request')
     await page.getByRole('button', { name: '에셋 만들기' }).click()
-    await expect(page.locator('.stage-title h1')).toHaveText('디자인')
+    await toStageScreen(page, '디자인')
 
     // The stand-in codex leaves no pictures, so the first design run fails and says why.
     await expect(page.locator('.card', { hasText: '실행 1 실패' })).toBeVisible({ timeout: 60_000 })

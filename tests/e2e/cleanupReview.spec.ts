@@ -11,6 +11,7 @@ import { acceptPixelStage, appendDesignCandidates, confirmStage, createCharacter
 import { pixelDocument, preview } from '../../src/core/stages/pictures'
 import { saveStageArtifacts } from '../../src/core/stages/state'
 import { PIXEL_CHARACTER_BASE, type StageView } from '../../src/shared/stages'
+import { toStageScreen } from './stageScreen'
 
 const [DESIGN, PIXEL, CLEAN] = PIXEL_CHARACTER_BASE
 const pythonPath = process.env.AIXEL_TEST_PYTHON
@@ -75,6 +76,7 @@ test('정리 후보를 보고 바꾼 뒤 받아들이고, 이른 픽셀 판을 �
     const clean = new StageStore<PixelDocument>(asset, CLEAN)
 
     await button('정리 시험 소년').click()
+    await toStageScreen(page)
     await box('픽셀').click()
     await button('2판으로 확정').click()
     await expect(box('픽셀')).toContainText('2판 확정')

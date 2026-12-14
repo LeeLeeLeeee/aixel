@@ -268,6 +268,8 @@ export interface RunResult {
   mineCount: number
   /** Cells both changed to different colours. Each needs a choice before accepting. */
   overlaps: OverlapCell[]
+  /** Why the AI and current draft cannot be compared and merged cell by cell. */
+  pixelClashBlockedWhy?: string
   /** `painted` redo: changed cells outside the painted area (표시 밖에서 바뀐 칸). */
   outsidePainted: CellPoint[]
   /** 01: candidates the run added. */

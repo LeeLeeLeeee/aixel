@@ -1,0 +1,312 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import type { CharacterTaskId, CharacterTasksView, CharacterTaskView } from '../../../shared/characterTasks'
+import { TopBar, useAssetRuns } from '../../common/TopBar'
+import type { RunView } from '../../../shared/runs'
+import type { StageView } from '../../../shared/stages'
+import { CharacterTodos, useCharacterTodos } from '../CharacterTodos'
+import { compareLine, TaskCompareBar, TaskPicture, useTaskChecks, useTaskCompare, useTaskDiff } from './TaskCompare'
+import { motionButtonFor, taskActionKind, taskEntryStage, type TaskActionKind } from '../stageModel'
+import type { StageScreenProps } from '../StageScreen'
+import { designBatch, isEnded, lastStoppedRun, stageRun, TASK_NAMES, taskActionWords, taskSub, workerLabel } from '../words'
+import { TaskAction } from './TaskAction'
+import { wordRo } from '../../../shared/korean'
+import { DesignTask } from './DesignTask'
+import { PixelTask } from './PixelTask'
+import { TaskRecords } from './TaskRecords'
+import { opensAfter, TaskStrip, type LaterCard } from './TaskStrip'
+import '../stage.css'
+import './tasks.css'
+
+export type CharacterTasksRead =
+  | { state: 'reading' }
+  | { state: 'read'; view: CharacterTasksView }
+  | { state: 'failed'; error: string }
+
+/**
+ * The asset's tasks, read without making drafts (readCharacterTasks), and read again when one of its stages changes.
+ * Only the newest read is kept. An asset with no tasks (another kind, a 과도기 graph) is not watched: the stage screen
+ * watches its own stages.
+ */
+export function useCharacterTasks(root: string, assetId: string, wanted: boolean): { read: CharacterTasksRead; reload: () => void } {
+  const key = `${root}|${assetId}`
+  const [held, setHeld] = useState<{ key: string; read: CharacterTasksRead }>({ key, read: { state: 'reading' } })
+  const [tries, setTries] = useState(0)
+  const seq = useRef(0)
+  useEffect(() => {
+    if (!wanted) return
+    let live = true
+    let watching = true
+    const read = (): void => {
+      const mine = ++seq.current
+      void window.aixelStages.readCharacterTasks({ root, assetId }).then(
+        (r) => {
+          if (!live || mine !== seq.current) return
+          if (!r.ok) return setHeld({ key, read: { state: 'failed', error: r.error } })
+          watching = r.view.tasks.length > 0
+          setHeld({ key, read: { state: 'read', view: r.view } })
+        },
+        (e: unknown) => {
+          if (live && mine === seq.current) setHeld({ key, read: { state: 'failed', error: e instanceof Error ? e.message : String(e) } })
+        })
+    }
+    read()
+    const off = window.aixelStages.onStageChanged((stage) => {
+      if (watching && stage.assetId === assetId) read()
+    })
+    return () => {
+      live = false
+      off()
+    }
+  }, [root, assetId, key, wanted, tries])
+  return { read: held.key === key ? held.read : { state: 'reading' }, reload: () => setTries((n) => n + 1) }
+}
+
+interface TaskScreenProps extends StageScreenProps {
+  taskId: CharacterTaskId
+  view: CharacterTasksView
+  reload: () => void
+}
+
+/** The run that belongs on a task now: going, or done with a result that waits, in any of its stages. */
+function taskRun(task: CharacterTaskView, stages: readonly StageView[], runs: RunView[]): RunView | null {
+  return stages.filter(({ def }) => task.stageIds.includes(def.id)).map((stage) => stageRun(stage, runs)).find((r) => r !== null) ?? null
+}
+
+/** The newest run of the task's stages, when it ended without a result. */
+function taskStopped(task: CharacterTaskView, stages: readonly StageView[], runs: RunView[]): RunView | null {
+  const mine = runs.filter((run) => task.stageIds.includes(run.target.stageId) && run.task.kind !== 'check' && run.task.kind !== 'motionDraft')
+    .sort((a, b) => b.number - a.number)[0]
+  const stage = mine && stages.find(({ def }) => def.id === mine.target.stageId)
+  return stage ? lastStoppedRun(stage, runs) : null
+}
+
+/**
+ * 캐릭터의 세 가지 일. One screen per asset (kept while the stage inside a task changes, so a comparison or a pick
+ * stays put); the address keeps the real stage and the todo focus. This screen owns the watching, the message and
+ * the reload; the task bodies below only draw and act.
+ */
+export function CharacterTaskScreen(p: TaskScreenProps): React.JSX.Element {
+  const { root, assetId, view, taskId } = p
+  const runs = useAssetRuns(root, assetId)
+  const labels = useMemo(() => new Map(view.stages.map((s) => [s.def.id, s.def.label])), [view.stages])
+  const task = view.tasks.find(({ id }) => id === taskId) ?? null
+  const last = view.tasks.at(-1) ?? null
+  const exportStage = view.graph.exportStage ?? '04-touch'
+  const exported = view.stages.find(({ def }) => def.id === exportStage)
+  const motion = motionButtonFor(view.stages, labels)
+  // A task the task screen does not show yet (자세 확인 in 1차) lands on the stage screen: StageScreen routes it.
+  const openTask = (next: CharacterTaskView): void => p.onStage(taskEntryStage(next, view.stages))
+  const later: LaterCard[] = [
+    {
+      name: '게임에 보내기',
+      // The task screen does not read the export record: it says what can be sent, not what was.
+      sub: exported?.versions.length ? `${exported.def.label} ${exported.versions.at(-1)?.version}판을 보낼 수 있음` : '아직 보낼 판 없음',
+      lockedWhy: exported?.versions.length ? null : last ? opensAfter(last.id) : '확정한 판이 없음',
+      // 1차: sending stays on the stage screen of the stage the game gets.
+      onOpen: () => p.onClassic?.(exportStage)
+    },
+    { name: '동작 만들기 · 선택', sub: '지은 동작과 새 동작', lockedWhy: motion.why, onOpen: p.onMotions }
+  ]
+  const frame = (
+    <>
+      <TopBar crumbs={[{ label: '라이브러리', onClick: p.onLibrary }, { label: p.assetName }]} root={root} />
+      <div className="asset-line">
+        <span className="asset-name">{p.assetName}</span>
+        <span className="hint">캐릭터 · 픽셀</span>
+      </div>
+      <TaskStrip tasks={view.tasks} stages={view.stages} runs={runs} current={taskId} onTask={openTask} later={later} />
+    </>
+  )
+  if (!task) return <div className="app task-screen">{frame}<p className="note page">이 일을 읽지 못했습니다.</p></div>
+  // Keyed by task: 옛 판 열람, a failed 확정 and the message belong to the task they happened on.
+  return <TaskView key={taskId} {...p} task={task} frame={frame} runs={runs} labels={labels} />
+}
+
+function TaskView(p: TaskScreenProps & { task: CharacterTaskView; frame: React.ReactNode; runs: RunView[]; labels: Map<string, string> }): React.JSX.Element {
+  const { root, assetId, view, taskId, task, frame, runs, labels } = p
+  const [message, setMessage] = useState<string | null>(p.note)
+  useEffect(() => setMessage(p.note), [p.note])
+  const [viewed, setViewed] = useState<number | null>(null)
+  // A 확정 that failed: the draft stays, and 「지금 할 일」 says so until the next try.
+  const [failed, setFailed] = useState<string | null>(null)
+  const [restoreAsked, setRestoreAsked] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [recordPicture, setRecordPicture] = useState<{ label: string; src: string | null } | null>(null)
+  const todos = useCharacterTodos({ root, assetId, current: task.stageIds, runs })
+  const compare = useTaskCompare()
+
+  const latest = task.versions.at(-1) ?? null
+  const shown = (viewed !== null ? task.versions.find(({ representative }) => representative.version === viewed) : null) ?? latest
+  const run = taskRun(task, view.stages, runs)
+  const stopped = run ? null : taskStopped(task, view.stages, runs)
+  const inTask = view.stages.filter(({ def }) => task.stageIds.includes(def.id))
+  const kind: TaskActionKind = taskActionKind({
+    task, viewing: viewed, run, stopped: stopped !== null, saveError: failed,
+    clash: taskId === 'pixel' && !!view.pixel?.clash && !view.pixelUpstream,
+    upstream: (taskId === 'pixel' && !!view.pixelUpstream) || inTask.some(({ state }) => state === 'upstream-changed'),
+    checksBlock: inTask.some(({ draft, blocked, state }) => draft !== null && blocked > 0 && state !== 'confirmed')
+  })
+  const words = taskActionWords(kind, {
+    task: taskId, latest: latest?.representative.version ?? null, viewing: viewed, confirmWhy: task.confirmWhy, lockedWhy: task.lockedWhy,
+    saveError: failed, runWhat: (run ?? stopped) ? `${workerLabel((run ?? stopped)!.worker)} · 실행 ${(run ?? stopped)!.number}${stopped?.failure ? ` · ${stopped.failure.reason}` : ''}` : null
+  })
+  const restore = async (version: number): Promise<void> => {
+    setBusy(true)
+    try {
+      const r = await window.aixelStages.restoreVersionAsDraft({ root, assetId, taskId }, { version, draftHash: task.draftHash })
+      if (!r.ok) return setMessage(r.error)
+      setViewed(null)
+      setMessage(`${TASK_NAMES[taskId]} ${version}판에서 다시 시작합니다. 전 작업본은 기록에 보관했습니다.`)
+      p.reload()
+    } catch (e) {
+      setMessage(e instanceof Error ? e.message : String(e))
+    } finally {
+      setBusy(false)
+      setRestoreAsked(false)
+    }
+  }
+  const buttons = kind === 'old-version' && viewed !== null ? (restoreAsked ? (
+    <>
+      <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void restore(viewed)}>보관하고 {viewed}판에서 다시 시작</button>
+      <button type="button" className="btn" disabled={busy} onClick={() => setRestoreAsked(false)}>그만두기</button>
+    </>
+  ) : (
+    <>
+      <button type="button" className="btn" onClick={() => { setRecordPicture(null); setViewed(null) }}>작업본으로 돌아가기</button>
+      <button type="button" className="btn" onClick={() => setRestoreAsked(true)}>이 판에서 다시 시작…</button>
+    </>
+  )) : null
+  const representative = view.stages.find(({ def }) => def.id === task.representativeStageId) ?? null
+  // Before the task bodies (B5, B6) draw their own pictures: the draft against the newest version, or a picked record.
+  const viewingOld = viewed !== null && shown !== latest
+  const after = recordPicture ? { name: recordPicture.label, src: recordPicture.src }
+    : viewingOld || !representative?.draft ? { name: shown ? `${TASK_NAMES[taskId]} ${shown.representative.version}판` : '작업본', src: shown?.representative.preview ?? null }
+      : { name: '작업본', src: representative.draft.preview }
+  const before = !recordPicture && !viewingOld && representative?.draft && latest ? { name: `${TASK_NAMES[taskId]} ${latest.representative.version}판`, src: latest.representative.preview } : null
+  const diff = useTaskDiff(before?.src ?? null, after.src)
+  const checkStage = representative ?? view.stages[0]
+  const checks = useTaskChecks({
+    root, stage: checkStage, graph: view.graph, runs, setMessage, onSettingsSaved: p.reload,
+    todoFocus: p.todoFocus && p.stageId === checkStage.def.id ? p.todoFocus : undefined
+  })
+  const head = (
+    <>
+      <div className="task-head">
+        <h1>{TASK_NAMES[taskId]}</h1>
+        <span className="hint">{taskSub(task)}</span>
+      </div>
+      <p className="task-message" role="status">{message}</p>
+    </>
+  )
+  const records = (
+    <TaskRecords task={task} stages={view.stages} runs={runs} labels={labels} shown={shown} viewing={viewed}
+      onView={(stageId, version, src) => setRecordPicture({ src, label: `${labels.get(stageId) ?? stageId} ${version === null ? '작업본' : `${version}판`}` })}
+      onViewVersion={(version) => {
+        setRecordPicture(null)
+        setRestoreAsked(false)
+        setViewed(version)
+      }} />
+  )
+  const nextTask = view.tasks[view.tasks.findIndex(({ id }) => id === taskId) + 1] ?? null
+  // 리뷰 5: 실행 취소 here too; a 「둘 다」 request stops both AIs.
+  const runStage = run ? view.stages.find(({ def }) => def.id === run.target.stageId) ?? null : null
+  const cancel = async (): Promise<void> => {
+    if (!run) return
+    const batch = runStage?.def.candidates ? designBatch(runStage, runs).filter((b) => !isEnded(b)) : []
+    for (const item of batch.length ? batch : [run]) {
+      const r = await window.aixelRuns.cancelRun(item.runId)
+      if (!r.ok) setMessage(r.error)
+    }
+  }
+  const cancelButton = run && (kind === 'running' || kind === 'queued')
+    ? <button type="button" className="btn" disabled={run.stopping} onClick={() => void cancel()}>{run.stopping ? '멈추는 중입니다…' : '실행 취소'}</button>
+    : null
+  const action = (bodyButtons: React.ReactNode, bodyText: string | null = null): React.JSX.Element => (
+    <TaskAction chip={words.chip} title={words.title} text={kind === 'confirm' || kind === 'todo' || kind === 'upstream' ? bodyText ?? words.text : words.text}>
+      {/* 리뷰 2: a record's picture replaces the task body until this button (or another version) ends it. */}
+      {recordPicture ? <button type="button" className="btn" onClick={() => setRecordPicture(null)}>그림 보기 끝내기</button> : null}
+      {kind === 'old-version' ? buttons : (
+        <>
+          {cancelButton}
+          {kind === 'done' && nextTask ? <button type="button" className="btn btn-primary" onClick={() => p.onStage(taskEntryStage(nextTask, view.stages))}>{TASK_NAMES[nextTask.id]}{wordRo(TASK_NAMES[nextTask.id])}</button> : null}
+          {bodyButtons}
+        </>
+      )}
+    </TaskAction>
+  )
+  const side = (
+    <>
+      <CharacterTodos todos={todos} runs={runs} hereTitle="이 일에서 할 일" doneWords="이 일에서 할 일은 끝났습니다." onOpen={(todo) => {
+        // 「다시 검사」: the task screen runs its own stage's check; another stage's check runs on its stage screen.
+        if (todo.focus.kind !== 'check' || !todo.focus.recheck || todo.focus.editor) return p.onTodo(todo)
+        const here = todo.stageId === checkStage.def.id
+        if (here && checks.recheckReady) return checks.runCheck()
+        p.onTodo(todo, !here)
+      }} />
+      <InnerStages task={task} labels={labels} onClassic={p.onClassic} />
+    </>
+  )
+  if (taskId === 'design' && representative && !viewingOld && !recordPicture) {
+    return (
+      <div className="app task-screen" data-method={view.graph.method} data-stage={p.stageId}>
+        {frame}
+        <DesignTask root={root} assetId={assetId} stage={representative} task={task} runs={runs} setMessage={setMessage}
+          setFailed={setFailed} reload={p.reload} busy={busy} setBusy={setBusy} head={head} action={action} records={records} side={side} />
+      </div>
+    )
+  }
+  if (taskId === 'pixel' && !viewingOld && !recordPicture) {
+    return (
+      <div className="app task-screen" data-method={view.graph.method} data-stage={p.stageId}>
+        {frame}
+        <PixelTask root={root} assetId={assetId} method={view.graph.method} task={task} view={view} run={run} compare={compare}
+          checkMarks={checks.marks} busy={busy} setBusy={setBusy} setMessage={setMessage} setFailed={setFailed} reload={p.reload}
+          onEditor={(stageId, method) => p.onEditor(stageId, method)} onClassic={p.onClassic}
+          head={head} checks={checks.node} records={records} side={side} action={action} />
+      </div>
+    )
+  }
+  return (
+    <div className="app task-screen" data-method={view.graph.method} data-stage={p.stageId}>
+      {frame}
+      <div className="task-body">
+        <main className="task-main">
+          {head}
+          <div className="task-picture">
+            <TaskPicture compare={compare} before={before?.src ?? null} after={after.src} beforeName={before?.name ?? ''} afterName={after.name} diff={diff} marks={checks.marks} />
+          </div>
+          <TaskCompareBar compare={compare} missing={before ? null : '비교할 그림이 없습니다. 확정한 판과 다른 작업본이 생기면 켜집니다.'} />
+          <p className="hint task-compare-line">{before ? compareLine(compare.mode, before.name, after.name, diff?.length ?? null) : ''}</p>
+          {checks.node}
+          {records}
+        </main>
+        <aside className="task-side">
+          {action(null)}
+          {side}
+        </aside>
+      </div>
+    </div>
+  )
+}
+
+/**
+ * 1차 keeps the stage screens: 「더 보기」 opens each stage inside the task where it always was (B7 decides later
+ * which of them go).
+ */
+function InnerStages({ task, labels, onClassic }: {
+  task: CharacterTaskView
+  labels: Map<string, string>
+  onClassic: StageScreenProps['onClassic']
+}): React.JSX.Element | null {
+  if (!onClassic) return null
+  return (
+    <details className="card">
+      <summary>더 보기 <span className="hint">· 단계 화면으로 열기</span></summary>
+      <div className="task-stages">
+        {task.stageIds.map((id) => (
+          <button key={id} type="button" className="btn" data-stage={id} onClick={() => onClassic(id)}>{labels.get(id) ?? id} 단계 화면</button>
+        ))}
+      </div>
+    </details>
+  )
+}

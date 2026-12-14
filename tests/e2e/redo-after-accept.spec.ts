@@ -10,6 +10,7 @@ import type { CellsChange } from '../../src/core/methods/pixel/cells'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { blankImage, encodePng, setPixel } from '../../src/core/png'
 import { documentHash, StageStore } from '../../src/core/stage'
+import { toStageScreen } from './stageScreen'
 
 const COLORS = ['#14121a', '#c0602e', '#3a7a3a']
 
@@ -39,7 +40,7 @@ test('a redo sent right after accepting an overlap result starts', async () => {
     const page = await app.firstWindow()
     await page.setViewportSize({ width: 1440, height: 900 })
     await page.getByRole('button', { name: '첫째', exact: true }).click()
-    await expect(page.locator('.stage-title h1')).toHaveText('손질')
+    await toStageScreen(page, '손질')
     const touch = new StageStore<PixelDocument>(await openAsset(lib, assetId), '04-touch')
     const cell = { x: 5, y: 8 }
 

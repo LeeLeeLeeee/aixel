@@ -1,3 +1,4 @@
+import type { AixelCharacterTaskCommands } from './characterTasks'
 import type { RigChainRequest, RigChainRunResult, RigChainStage } from './rigChain'
 import type { FinishSettings } from './finish'
 import type { PaletteRef } from './palettes'
@@ -506,7 +507,7 @@ export interface StageTarget {
 
 export type StageResult = { ok: true; stage: StageView; message: string | null } | { ok: false; error: string; stage: StageView | null }
 
-export interface AixelStagesApi {
+export interface AixelStagesApi extends AixelCharacterTaskCommands {
   /** Every stage of an asset, graph order. */
   characterTodos(target: Omit<StageTarget, 'stageId'>): Promise<CharacterTodosView>
   rebuildTileset(target: Omit<StageTarget, 'stageId'>, allowed?: string[]): Promise<
@@ -519,6 +520,7 @@ export interface AixelStagesApi {
   /** M14b: the asset's 「마무리」 (every step off removes it). */
   setAssetFinish(target: { root: string; assetId: string }, settings: FinishSettings): Promise<{ ok: true } | { ok: false; error: string }>
   listStages(target: { root: string; assetId: string }): Promise<{ ok: true; graph: StageGraph; stages: StageView[] } | { ok: false; error: string }>
+  readStage(target: StageTarget): Promise<StageResult>
   openStage(target: StageTarget): Promise<StageResult>
   /** 01: look at a candidate before confirming. */
   pickCandidate(target: StageTarget, candidateId: string): Promise<StageResult>
@@ -535,7 +537,7 @@ export interface AixelStagesApi {
   addTileVariant(target: StageTarget, side: 'upper' | 'lower', draftHash: string): Promise<StageResult>
   removeTileVariant(target: StageTarget, side: 'upper' | 'lower', cut: string, draftHash: string): Promise<StageResult>
   /** With `onlyFromScene`, a design that is not a 3D render answers `skipped` without checking. */
-  probePixelGrid(target: StageTarget, inputVersion: number, onlyFromScene?: boolean): Promise<PixelGridResult>
+  probePixelGrid(target: StageTarget, inputVersion: number | { candidateId: string }, onlyFromScene?: boolean): Promise<PixelGridResult>
   previewTileTransform(target: StageTarget, transform: TileTransform, draftHash: string): Promise<TilePreviewResult>
   transformTile(target: StageTarget, transform: TileTransform, draftHash: string): Promise<StageResult>
   requestLayerPictures(target: StageTarget, seenHash: string, request: LayerPictureRequest): Promise<LayerPictureResult>
@@ -608,6 +610,7 @@ export const STAGE_IPC = {
   outline: 'stages:outline',
   finish: 'stages:asset-finish',
   open: 'stages:open',
+  read: 'stages:read',
   pickCandidate: 'stages:pick-candidate',
   confirm: 'stages:confirm',
   skipClean: 'stages:skip-clean',

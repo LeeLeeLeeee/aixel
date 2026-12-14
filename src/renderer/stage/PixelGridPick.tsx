@@ -2,6 +2,10 @@ import { useEffect, useState } from 'react'
 import { PIXEL_LOGICAL_SIZE_MAX, type PixelLogicalSize } from '../../shared/runs'
 import type { PixelGridResult, StageTarget } from '../../shared/stages'
 import { StepChips } from '../common/StepChips'
+import { wordJosa } from '../../shared/korean'
+
+/** W74 B5: a 시안 checked before it is confirmed, named in the words (「시안 2」). */
+export interface GridCandidate { candidateId: string; name: string }
 
 /**
  * 02 픽셀 of a character, on a first run or 처음부터 다시: the design's pixel grid (checked at once for a 3D render, on
@@ -9,7 +13,7 @@ import { StepChips } from '../common/StepChips'
  * `on`: the request shows the grid; `gridVersion`: the 01 version it is checked on. W58 `swatch`: a material's 02, whose
  * swatch size is known (two tiles): no grid check, that size offered as a chip and as the typed default.
  */
-export function usePixelGridPick(target: StageTarget, on: boolean, gridVersion: number | undefined, swatch?: number,
+export function usePixelGridPick(target: StageTarget, on: boolean, gridVersion: number | GridCandidate | undefined, swatch?: number,
   /** W65: the size of the version on screen, offered first so a redo can keep it; 자동 stays the default. */
   current?: { width: number; height: number } | null): {
   /** The typed or picked size, or undefined for 자동. */
@@ -21,8 +25,12 @@ export function usePixelGridPick(target: StageTarget, on: boolean, gridVersion: 
   const [logicalWidth, setLogicalWidth] = useState('')
   const [logicalHeight, setLogicalHeight] = useState('')
   const [typingSize, setTypingSize] = useState(false)
-  const [grid, setGrid] = useState<{ version: number; result: PixelGridResult | null } | null>(null)
-  const gridResult = grid?.version === gridVersion ? grid?.result : undefined
+  // W74 B5: a 시안 not confirmed yet is checked by its id; the words name it instead of a 판.
+  const gridKey = gridVersion === undefined ? undefined : typeof gridVersion === 'number' ? String(gridVersion) : `candidate:${gridVersion.candidateId}`
+  const gridLabel = gridVersion === undefined ? '' : typeof gridVersion === 'number' ? `${gridVersion}판` : gridVersion.name
+  const gridIs = `${gridLabel}${wordJosa(gridLabel, '은', '는')}`
+  const [grid, setGrid] = useState<{ version: string; result: PixelGridResult | null } | null>(null)
+  const gridResult = grid?.version === gridKey ? grid?.result : undefined
   const gridBusy = grid?.result === null
   const gridFound = gridResult?.ok && !('skipped' in gridResult) ? gridResult : undefined
   const logicalSize = on && (logicalWidth || logicalHeight) ? { width: Number(logicalWidth), height: Number(logicalHeight) } : undefined
@@ -31,13 +39,13 @@ export function usePixelGridPick(target: StageTarget, on: boolean, gridVersion: 
     : logicalSize && gridFound && (logicalSize.width > gridFound.source.width || logicalSize.height > gridFound.source.height)
       ? '논리 크기를 원본 PNG 이하로 적어 주세요.' : null
   const probeGrid = async (onlyFromScene = false): Promise<void> => {
-    if (!gridVersion || gridBusy) return
-    setGrid({ version: gridVersion, result: null })
+    if (!gridVersion || !gridKey || gridBusy) return
+    setGrid({ version: gridKey, result: null })
     try {
-      const result = await window.aixelStages.probePixelGrid(target, gridVersion, onlyFromScene)
-      setGrid({ version: gridVersion, result })
+      const result = await window.aixelStages.probePixelGrid(target, typeof gridVersion === 'number' ? gridVersion : { candidateId: gridVersion.candidateId }, onlyFromScene)
+      setGrid({ version: gridKey, result })
     } catch (error) {
-      setGrid({ version: gridVersion, result: { ok: false, error: error instanceof Error ? error.message : String(error) } })
+      setGrid({ version: gridKey, result: { ok: false, error: error instanceof Error ? error.message : String(error) } })
     }
   }
   const fitText = gridFound ? `기준 키 ${gridFound.characterHeight}px에 맞는 크기는 ${gridFound.suggested.width}×${gridFound.suggested.height}px입니다.` : ''
@@ -47,20 +55,20 @@ export function usePixelGridPick(target: StageTarget, on: boolean, gridVersion: 
       ? `${gridFound.coarse ? `찾은 ${gridFound.logical.width}×${gridFound.logical.height} 격자는 확신이 낮고 너무 거칠어 쓰지 않습니다. `
           : gridFound.found ? `${gridFound.logical.width}×${gridFound.logical.height} 격자를 찾았습니다. 쓰려면 그림 칸 크기에서 고르세요. ` : ''}${
         gridFound.suggested.width === gridFound.source.width && gridFound.suggested.height === gridFound.source.height
-          ? `${gridVersion}판은 3D 렌더라 격자 대신 기준 키로 맞춥니다. 본체가 기준 키 ${gridFound.characterHeight}px보다 작아, 「자동」이면 원본 ${gridFound.source.width}×${gridFound.source.height}px를 그대로 씁니다.`
-          : `${gridVersion}판은 3D 렌더라 격자 대신 기준 키로 맞춥니다. 「자동」이면 ${gridFound.suggested.width}×${gridFound.suggested.height}px로 줄여 기준 키 ${gridFound.characterHeight}px에 맞춥니다.`}`
+          ? `${gridIs} 3D 렌더라 격자 대신 기준 키로 맞춥니다. 본체가 기준 키 ${gridFound.characterHeight}px보다 작아, 「자동」이면 원본 ${gridFound.source.width}×${gridFound.source.height}px를 그대로 씁니다.`
+          : `${gridIs} 3D 렌더라 격자 대신 기준 키로 맞춥니다. 「자동」이면 ${gridFound.suggested.width}×${gridFound.suggested.height}px로 줄여 기준 키 ${gridFound.characterHeight}px에 맞춥니다.`}`
       : gridFound.coarse
-        ? `${gridVersion}판에서 찾은 ${gridFound.logical.width}×${gridFound.logical.height} 격자는 확신이 낮고 거칩니다. 그대로 보내면 큰 블록이 될 수 있습니다. ${fitText}`
+        ? `${gridLabel}에서 찾은 ${gridFound.logical.width}×${gridFound.logical.height} 격자는 확신이 낮고 거칩니다. 그대로 보내면 큰 블록이 될 수 있습니다. ${fitText}`
         : gridFound.found
-          ? `${gridVersion}판에서 ${gridFound.logical.width}×${gridFound.logical.height} 격자를 찾았습니다. ${fitText}`
-          : `${gridVersion}판에서 격자를 찾지 못했습니다. 원본 ${gridFound.source.width}×${gridFound.source.height}px를 줄일 크기를 고를 수 있습니다. ${fitText}`
+          ? `${gridLabel}에서 ${gridFound.logical.width}×${gridFound.logical.height} 격자를 찾았습니다. ${fitText}`
+          : `${gridLabel}에서 격자를 찾지 못했습니다. 원본 ${gridFound.source.width}×${gridFound.source.height}px를 줄일 크기를 고를 수 있습니다. ${fitText}`
     : gridResult && !gridResult.ok ? gridResult.error : '칸을 복원하기 어렵다면 그림 칸 크기를 골라 줄일 수 있습니다.'
   const currentText = current ? `지금 판은 ${current.width}×${current.height}px입니다. ` : ''
   const swatchText = `「자동」은 시안에서 픽셀 격자를 찾습니다. 칸이 또렷하지 않아 실패하면 「재질 견본 ${swatch}×${swatch}」를 골라 시안을 그 크기로 줄이세요.`
   // A design taken from a 3D render is checked as soon as 02 offers it. Other designs wait for the button.
   useEffect(() => {
-    if (on && !swatch && gridVersion && grid?.version !== gridVersion) void probeGrid(true)
-  }, [on, gridVersion])
+    if (on && !swatch && gridVersion && grid?.version !== gridKey) void probeGrid(true)
+  }, [on, gridKey])
   // M15c: common sizes as chips, each kept to the design's shape once its size is known; typing comes after them.
   const sizeSteps = (() => {
     const steps: { value: string; text: string }[] = []

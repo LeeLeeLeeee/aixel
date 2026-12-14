@@ -1,7 +1,7 @@
 import type { UpstreamChange } from '../shared/stages'
 import type { ConfirmNote } from '../shared/assetInputs'
 import { randomUUID } from 'node:crypto'
-import { mkdir, readdir } from 'node:fs/promises'
+import { mkdir, readdir, unlink } from 'node:fs/promises'
 import { join } from 'node:path'
 import { assetPaths, type AssetHandle } from './asset'
 import { applyValueChange, buildsCuts, isAuthor, isValueChange, parseEditBundle, reasonFor, type Author, type EditBundle, type EditChange } from './edits'
@@ -49,6 +49,8 @@ export interface DraftOrigin {
   inputCopyWarnings?: string[]
   /** W66: the newest 시안 number when the confirmed 시안 was picked again; newer 시안 than this are new again. */
   candidatesSeen?: number
+  /** Design used when the pixel task explicitly started a new handoff. */
+  pixelDesign?: InputRef
 }
 
 /** `stages/<stageId>/versions/v<N>.json`: a confirmed, locked stage result. Never rewritten. */
@@ -207,13 +209,24 @@ export class StageStore<D = unknown> {
         history: { done: [], undone: [] },
         origin
       }
-      if (current && !current.origin?.pending) {
-        await writeJsonAtomic(join(this.dir, 'attempts', `${hashJson(current)}.json`), current)
-      }
+      if (current && !current.origin?.pending) await this.saveAttempt(current)
       guard?.()
       await this.writeDraft(replacement)
       return replacement
     })
+  }
+
+  async archiveDraft(expected: DraftFile<D>): Promise<void> {
+    await this.withLock(async () => {
+      const current = await this.readDraft()
+      if (current.origin?.pending || hashJson(current) !== hashJson(expected)) throw new StaleStageDraftError(STALE_DRAFT)
+      await this.saveAttempt(current)
+      await unlink(this.draftPath)
+    })
+  }
+
+  private saveAttempt(draft: DraftFile<D>): Promise<void> {
+    return writeJsonAtomic(join(this.dir, 'attempts', `${hashJson(draft)}.json`), draft)
   }
 
   async updateOrigin(expected: DraftOrigin | undefined, origin: DraftOrigin, guard?: () => void): Promise<void> {
@@ -223,6 +236,13 @@ export class StageStore<D = unknown> {
       if (hashJson(draft.origin ?? null) !== hashJson(expected ?? null)) throw new Error(STALE_DRAFT)
       await this.writeDraft({ ...draft, origin })
     })
+  }
+
+  /** The caller holds this stage's lock while publishing a group of versions. */
+  async alignOriginInLock(expected: DraftFile<D>, origin: DraftOrigin): Promise<void> {
+    const current = await this.readDraft()
+    if (hashJson(current) !== hashJson(expected)) throw new Error(STALE_DRAFT)
+    if (hashJson(current.origin ?? null) !== hashJson(origin)) await this.writeDraft({ ...current, origin })
   }
 
   /**
@@ -459,51 +479,67 @@ export class StageStore<D = unknown> {
     return this.withLock(async () => {
       if (by !== 'human') throw new Error('AI와 스크립트는 판을 확정하지 않습니다. 사람이 확정합니다')
       const draft = await this.readDraft()
-      if (draft.origin?.pending) throw new Error('실행 결과를 받아들인 뒤 확정해 주세요')
-      if (seenHash !== undefined && documentHash(draft.document) !== seenHash) {
-        throw new Error('확정하려던 사이 작업본이 바뀌어 확정하지 않았습니다. 바뀐 작업본을 보고 다시 확정해 주세요')
-      }
-      validate?.(draft)
-      const blockers = (await this.method.commitBlockers?.(draft.document, this.ctx)) ?? []
-      if (blockers.length > 0) {
-        const more = blockers.length > 5 ? ` 외 ${blockers.length - 5}개` : ''
-        throw new Error(`${COMMIT_BLOCKED} 확정하지 않았습니다(${blockers.length}개): ${blockers.slice(0, 5).join(', ')}${more}. 고친 뒤 다시 확정해 주세요`)
-      }
-      const document = this.method.versionDocument?.(draft.document) ?? draft.document
-      const hash = documentHash(document)
-      const pinnedInputs = inputs ?? draft.origin?.inputs ?? []
-      const last = (await this.listVersions()).at(-1)
-      const previous = last !== undefined && (this.method.versionDocument || this.method.outputChange) ? await this.readVersion(last) : null
-      if (this.method.versionDocument && previous) {
-        if (this.matchesDocumentHash(document, previous.documentHash) && hashJson(pinnedInputs) === hashJson(previous.inputs) &&
-            draft.origin?.candidateId === previous.candidateId) {
-          throw new Error('이미 확정한 판입니다.')
-        }
-      }
-      const outputChange = previous && this.stageId === this.method.exportStage && this.method.outputChange?.(previous.document, document)
-      const n = (last ?? 0) + 1
+      const version = await this.prepareVersion(draft, { inputs, seenHash, validate, candidateCount, confirmNote, pictureIssueOverride, checksOff })
+      const n = version.version
       if (await exists(this.versionPath(n))) throw new Error(`v${n}이 이미 있습니다`)
-      const version: VersionFile<D> = {
-        schemaVersion: 1,
-        method: this.method.id,
-        stageId: this.stageId,
-        version: n,
-        committedAt: new Date().toISOString(),
-        committedBy: 'human',
-        documentHash: hash,
-        inputs: pinnedInputs,
-        document,
-        ...(draft.origin?.candidateId ? { candidateId: draft.origin.candidateId } : {}),
-        ...(candidateCount === undefined ? {} : { candidateCount }),
-        ...(confirmNote && { confirmNote }),
-        ...(pictureIssueOverride && { pictureIssueOverride }),
-        ...(outputChange && { outputChange }),
-        ...(draft.origin?.runId ? { runId: draft.origin.runId } : {}),
-        ...(checksOff?.length ? { checksOff: [...checksOff] } : {})
-      }
       await writeJsonAtomic(this.versionPath(n), version)
       return version
     })
+  }
+
+  /** Builds the next version without publishing it. The caller holds the stage lock. */
+  async prepareVersion(draft: DraftFile<D>, {
+    inputs, seenHash, validate, candidateCount, confirmNote, pictureIssueOverride, checksOff
+  }: {
+    inputs?: InputRef[]
+    seenHash?: string
+    validate?: (draft: DraftFile<D>) => void
+    candidateCount?: number
+    confirmNote?: ConfirmNote
+    pictureIssueOverride?: VersionFile<D>['pictureIssueOverride']
+    checksOff?: readonly string[]
+  } = {}): Promise<VersionFile<D>> {
+    if (draft.origin?.pending) throw new Error('실행 결과를 받아들인 뒤 확정해 주세요')
+    if (seenHash !== undefined && documentHash(draft.document) !== seenHash) {
+      throw new Error('확정하려던 사이 작업본이 바뀌어 확정하지 않았습니다. 바뀐 작업본을 보고 다시 확정해 주세요')
+    }
+    validate?.(draft)
+    const blockers = (await this.method.commitBlockers?.(draft.document, this.ctx)) ?? []
+    if (blockers.length > 0) {
+      const more = blockers.length > 5 ? ` 외 ${blockers.length - 5}개` : ''
+      throw new Error(`${COMMIT_BLOCKED} 확정하지 않았습니다(${blockers.length}개): ${blockers.slice(0, 5).join(', ')}${more}. 고친 뒤 다시 확정해 주세요`)
+    }
+    const document = this.method.versionDocument?.(draft.document) ?? draft.document
+    const hash = documentHash(document)
+    const pinnedInputs = inputs ?? draft.origin?.inputs ?? []
+    const last = (await this.listVersions()).at(-1)
+    const previous = last !== undefined && (this.method.versionDocument || this.method.outputChange) ? await this.readVersion(last) : null
+    if (this.method.versionDocument && previous) {
+      if (this.matchesDocumentHash(document, previous.documentHash) && hashJson(pinnedInputs) === hashJson(previous.inputs) &&
+          draft.origin?.candidateId === previous.candidateId) {
+        throw new Error('이미 확정한 판입니다.')
+      }
+    }
+    const outputChange = previous && this.stageId === this.method.exportStage && this.method.outputChange?.(previous.document, document)
+    const n = (last ?? 0) + 1
+    return {
+      schemaVersion: 1,
+      method: this.method.id,
+      stageId: this.stageId,
+      version: n,
+      committedAt: new Date().toISOString(),
+      committedBy: 'human',
+      documentHash: hash,
+      inputs: pinnedInputs,
+      document,
+      ...(draft.origin?.candidateId ? { candidateId: draft.origin.candidateId } : {}),
+      ...(candidateCount === undefined ? {} : { candidateCount }),
+      ...(confirmNote && { confirmNote }),
+      ...(pictureIssueOverride && { pictureIssueOverride }),
+      ...(outputChange && { outputChange }),
+      ...(draft.origin?.runId ? { runId: draft.origin.runId } : {}),
+      ...(checksOff?.length ? { checksOff: [...checksOff] } : {})
+    }
   }
 
   async withCurrentDraft<T>(seenHash: string, read: (draft: DraftFile<D>) => Promise<T>): Promise<T> {

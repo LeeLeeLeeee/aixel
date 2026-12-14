@@ -203,6 +203,74 @@ function signalGroup(child: ChildProcess, signal: NodeJS.Signals): void {
   }
 }
 
+/** One picture-only Codex session per batch of candidates, shared with the cleanup runner. */
+export function codexCleanupJudge(choice: Omit<RunChoice, 'tool'>, cwd: string, options: {
+  path?: string | null
+  signal?: AbortSignal
+  started?: (child: ChildProcess, account: string | undefined) => void
+  ended?: () => void
+  output?: (line: string) => void
+  grace?: number
+} = {}): CleanupJudge {
+  const { signal = new AbortController().signal } = options
+  let disabledMcpServers: string[] | undefined
+  return async ({ prompt, images }) => {
+    signal.throwIfAborted()
+    const invalid = modelProblem(choice.model) ?? modelProblem(choice.effort)
+    if (invalid) throw new Error(invalid)
+    const located = await findTool('codex', options.path ?? null)
+    if ('problem' in located) throw new Error(located.problem)
+    const env = withAccount('codex', choice.account, await toolEnv(located.path))
+    const spec: LaunchSpec = {
+      prompt, images, cwd, choice: { ...choice, tool: 'codex' },
+      standalone: true, imagesOnly: true, design: false, mcpUrl: '', token: '', write: [], commands: []
+    }
+    TOOL_SPECS.codex.prepare(spec, env, { looking: null })
+    disabledMcpServers ??= await codexReviewServers(located.path, cwd, env, signal)
+    spec.disabledMcpServers = disabledMcpServers
+    signal.throwIfAborted()
+    return new Promise<string>((resolve, reject) => {
+      const child = spawn(located.path, TOOL_SPECS.codex.args(spec), { cwd, env, detached: true, stdio: ['ignore', 'pipe', 'pipe'] })
+      options.started?.(child, env.CODEX_HOME)
+      let killTimer: NodeJS.Timeout | undefined
+      const stop = () => {
+        signalGroup(child, 'SIGTERM')
+        killTimer ??= setTimeout(() => signalGroup(child, 'SIGKILL'), options.grace ?? 1500)
+      }
+      signal.addEventListener('abort', stop, { once: true })
+      let timedOut = false
+      const timeout = setTimeout(() => {
+        timedOut = true
+        stop()
+      }, 60_000)
+      const readLine = createLineReader('codex')
+      let end: LineEvent['end']
+      let problem: string | undefined
+      splitLines(child.stdout, (line) => {
+        options.output?.(line)
+        for (const event of readLine(line)) {
+          if (event.end) end = event.end
+          if (event.error) problem = event.error
+        }
+      })
+      splitLines(child.stderr, (line) => options.output?.(`[stderr] ${line}`))
+      child.on('error', (error) => { problem = error.message })
+      child.on('exit', stop)
+      child.on('close', (code) => {
+        clearTimeout(timeout)
+        clearTimeout(killTimer)
+        signal.removeEventListener('abort', stop)
+        options.ended?.()
+        if (signal.aborted) reject(signal.reason)
+        else if (timedOut) reject(new Error('Codex 판단 시간이 초과됐습니다.'))
+        else if (problem || code !== 0 || !end?.ok || !end.message) {
+          reject(new Error(problem ?? end?.message ?? `Codex 응답을 받지 못했습니다 (종료 ${code}).`))
+        } else resolve(end.message)
+      })
+    })
+  }
+}
+
 function splitLines(stream: NodeJS.ReadableStream, onLine: (line: string) => void): void {
   let rest = ''
   stream.setEncoding('utf8')
@@ -1055,60 +1123,20 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     l.process.killTimer ??= setTimeout(() => signalGroup(child, 'SIGKILL'), grace)
   }
 
-  const cleanupJudge = (l: Live<P, S>, choice: Omit<RunChoice, 'tool'>, signal: AbortSignal): CleanupJudge => {
-    let disabledMcpServers: string[] | undefined
-    return async ({ prompt, images }) => {
-      signal.throwIfAborted()
-      const located = await findTool('codex', opts.toolPaths?.codex ?? null)
-      if ('problem' in located) throw new Error(located.problem)
-      const env = withAccount('codex', choice.account, await toolEnv(located.path))
-      if (env.CODEX_HOME) l.record.view = { ...l.record.view, accountOverride: env.CODEX_HOME }
-      const spec: LaunchSpec = {
-        prompt, images, cwd: l.workDir, choice: { tool: 'codex', ...choice },
-        standalone: true, imagesOnly: true, design: false, mcpUrl: '', token: '', write: [], commands: []
-      }
-      TOOL_SPECS.codex.prepare(spec, env, l.tool)
-      disabledMcpServers ??= await codexReviewServers(located.path, spec.cwd, env, signal)
-      spec.disabledMcpServers = disabledMcpServers
-      signal.throwIfAborted()
-      return new Promise<string>((resolve, reject) => {
-        const child = spawn(located.path, TOOL_SPECS.codex.args(spec), { cwd: l.workDir, env, detached: true, stdio: ['ignore', 'pipe', 'pipe'] })
+  const cleanupJudge = (l: Live<P, S>, choice: Omit<RunChoice, 'tool'>, signal: AbortSignal) =>
+    codexCleanupJudge(choice, l.workDir, {
+      path: opts.toolPaths?.codex, signal, grace,
+      started(child, account) {
         l.process.child = child
-        const stop = (): void => terminate(l)
-        signal.addEventListener('abort', stop, { once: true })
-        let timedOut = false
-        const timeout = setTimeout(() => {
-          timedOut = true
-          stop()
-        }, 60_000)
-        const readLine = createLineReader('codex')
-        let end: LineEvent['end']
-        let problem: string | undefined
-        splitLines(child.stdout, (line) => {
-          writeOutput(l, line)
-          for (const event of readLine(line)) {
-            if (event.end) end = event.end
-            if (event.error) problem = event.error
-          }
-        })
-        splitLines(child.stderr, (line) => writeOutput(l, `[stderr] ${line}`))
-        child.on('error', (error) => { problem = error.message })
-        child.on('exit', stop)
-        child.on('close', (code) => {
-          clearTimeout(timeout)
-          clearTimeout(l.process.killTimer ?? undefined)
-          l.process.killTimer = null
-          l.process.child = null
-          signal.removeEventListener('abort', stop)
-          if (signal.aborted) reject(signal.reason)
-          else if (timedOut) reject(new Error('Codex 판단 시간이 초과됐습니다.'))
-          else if (problem || code !== 0 || !end?.ok || !end.message) {
-            reject(new Error(problem ?? end?.message ?? `Codex 응답을 받지 못했습니다 (종료 ${code}).`))
-          } else resolve(end.message)
-        })
-      })
-    }
-  }
+        if (account) l.record.view = { ...l.record.view, accountOverride: account }
+      },
+      ended() {
+        clearTimeout(l.process.killTimer ?? undefined)
+        l.process.killTimer = null
+        l.process.child = null
+      },
+      output: (line) => writeOutput(l, line)
+    })
 
   const runScript = async (l: Live<P, S>, prepared: P): Promise<void> => {
     const run = opts.bridge.runPixelStage
