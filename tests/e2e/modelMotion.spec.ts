@@ -20,6 +20,7 @@ import { pixelDocument } from '../../src/core/stages/pictures'
 import { MANNEQUIN_STAGE, type MannequinFit } from '../../src/shared/mannequin'
 import type { MotionDoc } from '../../src/shared/mannequinMotion'
 import { seedPartsPick } from '../fixtures/partsPick'
+import { openTaskMotion } from './stageScreen'
 
 // M10d: a rig motion made from a library 모형 동작: plan → the pose review (a stand-in Codex) says no, the person reads
 // why and presses 「그래도 짓기」 → accept → picture review (a stand-in Claude), then six new 판 of the motion taken one at a time (pose, ms, add,
@@ -91,7 +92,7 @@ test('W73b 짧은 모양과 할 일은 두 동작 방식에서 같은 자리에 
     try {
       const page = await app.firstWindow()
       await page.getByRole('button', { name: '모형 두발', exact: true }).click()
-      await page.getByRole('button', { name: '동작', exact: true }).first().click()
+      await openTaskMotion(page)
       const tabs = page.getByRole('navigation', { name: '동작 목록' })
       const short = page.getByRole('region', { name: '꺾여서 다시 그릴 부위' })
       const more = short.getByRole('button', { name: '더 보기' })
