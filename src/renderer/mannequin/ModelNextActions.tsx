@@ -11,14 +11,20 @@ export function PoseTaskLink({ confirmWhy, onPoseTask }: { confirmWhy: string | 
   return <button type="button" className="ed-commit" onClick={onPoseTask}>자세 확인으로 가기</button>
 }
 
-export function ModelNextActions({ rigged, parts, onStage, onMotions }: {
+export function ModelNextActions({ rigged, parts, onStage, onMotions, onAddParts }: {
   /** M12c: whether the character has 05 and 06 (one drawn without a part rig has the 모형 alone until 「부위 리그 더하기」). */
   rigged: boolean
   parts: StageView | undefined
   onStage: (stageId: string) => void
   onMotions: () => void
+  onAddParts?: () => void
 }): React.JSX.Element {
-  if (!rigged) return <p className="dim-text">부위 리그 없음 · 단계 화면의 「부위 리그 더하기」로 더합니다</p>
+  if (!rigged) return (
+    <div className="sc-actions" role="group" aria-label="모형 확정 다음 단계">
+      <span className="dim-text">부위 없음</span>
+      {onAddParts && <button type="button" className="btn btn-sm" onClick={onAddParts}>부위 만들기 열기</button>}
+    </div>
+  )
   return (
     <div className="sc-actions" role="group" aria-label="모형 확정 다음 단계">
       {parts && parts.versions.length > 0 && parts.state !== 'upstream-changed' ? (

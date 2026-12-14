@@ -127,18 +127,18 @@ test('M10a 모형: 만들기, 부위 고르기, 손잡이와 읽는 값, 범위,
       await button('모형 맞추기').click()
       await expect(page.locator('h1')).toHaveText('모형 맞추기')
       await expect(page.locator('.mq-check').first()).toBeVisible()
-      // U6: fitting, size, ground, turning and 판 확정 are on screen; the PNG save, the toggles and the body plan buttons wait in 「더 보기」.
+      // U6: fitting, size, ground, turning and 판 확정 are on screen; the PNG save and the toggles wait in 「더 보기」.
       for (const name of ['손질 그림에 맞추기', '크기', '바닥 기준점', '돌리기', '판 확정']) await expect(button(name)).toBeInViewport()
-      for (const name of ['자세 PNG 저장 · 1배', '새 판 받기']) await expect(button(name)).toHaveCount(0)
+      await expect(button('자세 PNG 저장 · 1배')).toHaveCount(0)
+      await expect(page.getByRole('group', { name: '몸 틀', exact: true }).getByRole('button', { name: '새 판 받기' })).toBeDisabled()
       await expect(page.getByRole('button', { name: /^관절 점/ })).toHaveCount(0)
       await page.getByRole('button', { name: /^더 보기/ }).click()
       await expect(button('자세 PNG 저장 · 1배')).toBeVisible()
       await expect(page.getByRole('button', { name: /^관절 점/ })).toBeVisible()
-      await expect(button('새 판 받기')).toBeVisible()
       await shot(page, '02b-more-menu')
       await page.keyboard.press('Escape')
       await expect(button('자세 PNG 저장 · 1배')).toHaveCount(0)
-      await expect(page.locator('#mq-fit-help')).toHaveText('손질 그림에 맞추기는 크기와 바닥 줄을 손질 그림의 칠한 칸에, 가로를 발 가운데에 맞춥니다.')
+      await expect(button('손질 그림에 맞추기')).toBeEnabled()
       await shot(page, '02-editor-opened')
       await orbitForHandles(page)
 
@@ -205,7 +205,7 @@ test('M10a 모형: 만들기, 부위 고르기, 손잡이와 읽는 값, 범위,
       let turned = await pull(1)
       if (turned !== 0 && turned !== 150) turned = await pull(-1)
       expect([0, 150]).toContain(turned)
-      await expect(page.locator('.mq-problem')).toContainText('0–150°입니다 · 끝에서 멈췄습니다')
+      await expect(page.locator('.mq-problem')).toContainText('0–150°입니다 · 끝에서 멈춤')
       await shot(page, '05-handle-dragged')
 
       // 관절 범위: the joint shift handle stops at ±0.15.
@@ -352,7 +352,7 @@ test('M10a 모형: 만들기, 부위 고르기, 손잡이와 읽는 값, 범위,
       await page.locator('.mq-part', { hasText: '몸 전체' }).click()
       // The model was fitted when the stage began: 04에 맞추기 says so instead of saving nothing.
       await button('손질 그림에 맞추기').click()
-      await expect(page.locator('.mq-problem')).toHaveText('크기와 바닥 기준점이 이미 손질 그림에 맞춰져 있습니다.')
+      await expect(page.locator('.mq-problem')).toHaveText('손질 그림과 이미 맞음')
       // A pose on the mouse: the tail raised by number, then the PNG pose guide is the same input twice.
       await page.locator('.mq-part', { hasText: '꼬리 1' }).click()
       await setRest(lib, quad, 'tail_1.raise', 30)
@@ -396,8 +396,8 @@ test('M10a 모형: 만들기, 부위 고르기, 손잡이와 읽는 값, 범위,
       await button('옆모습 64').click()
       await toStageScreen(page, '모형')
       const restart = page.locator('.choice', { hasText: '다시 시작' })
-      await expect(restart).toContainText('맞춘 값(체형, 자세, 관절 위치 보정, 보는 방향, 배율, 바닥 기준점)은 그대로 가져옵니다')
-      await expect(restart).toContainText('「손질 그림에 맞추기」로 다시 맞춥니다')
+      await expect(restart).toContainText('모형에서 맞춘 값 유지')
+      await expect(restart).toContainText('「손질 그림에 맞추기」')
       await shot(page, '13-restart-offered')
       await restart.click()
       await button('모형 맞추기').click()
@@ -467,12 +467,12 @@ test('R10 · W70m 모형 단계의 겹쳐 보기, 검사 값과 체형 편집', 
       await expect(direction).toHaveAttribute('aria-pressed', 'false')
       expect(await page.locator('.sc-live').boundingBox()).toEqual(live)
 
-      const move = await button('옮기기').boundingBox()
+      const move = await button('몸 전체 옮기기').boundingBox()
       await page.locator('.mq-part', { hasText: '왼 정강이' }).click()
       const moveJoint = button('관절 자리 옮기기')
       expect(await moveJoint.boundingBox()).toEqual(move)
       await moveJoint.click()
-      await expect(page.locator('.sc-view-label')).toContainText('관절 옮기기')
+      await expect(page.locator('.sc-view-label')).toContainText('관절 자리 옮기기')
       await button('자세 옮기기').click()
       await expect(page.locator('.sc-view-label')).toContainText('자세 옮기기')
 
