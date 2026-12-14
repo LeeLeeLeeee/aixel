@@ -270,8 +270,8 @@ test('paint editor saves and undoes each gesture, compares versions and previews
       await expect(readout).toHaveText(collision)
       if (shots) await page.screenshot({ path: join(shots, 'paint-layout-1280.png') })
       await page.locator('.card').filter({ has: page.getByRole('heading', { name: '스크립트 실행' }) }).getByRole('button', { name: '실행', exact: true }).click()
-      await expect(button('받아들이기')).toBeEnabled({ timeout: 60_000 })
-      await button('받아들이기').click()
+      await expect(button('받기')).toBeEnabled({ timeout: 60_000 })
+      await button('받기').click()
       await expect(page.locator('.strip-box', { hasText: '크기 맞춤' })).toContainText('작업본')
       expect((await store('04-fit').readDraft()).document.layout).toMatchObject({ kind: 'prop', anchor: [beforeAnchor - 1, anchorY] })
       if (shots) {

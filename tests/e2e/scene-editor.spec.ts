@@ -69,7 +69,8 @@ test('3D editor edits 01–03 in the pixel editor frame without moving its butto
       // The stage picture of 01 is the off-screen preview: drawn once when missing, then shown without words.
       await expect(page.locator('.pic-area .pic-tag').first()).toHaveText('작업본', { timeout: 20_000 })
       await expect(page.locator('.pic-area .pic-empty')).toHaveCount(0)
-      await button('직접 고치기').click()
+      await expect(page.getByRole('region', { name: '할 일' }).getByRole('button', { name: '3D 모델 편집', exact: true })).toBeVisible()
+      await button('3D 모델 편집').click()
 
       await expect(page.locator('h1')).toHaveText('모델 · 편집기')
       await expect(page.locator('.sc-props h2')).toHaveText('모델 · 모델')
@@ -395,8 +396,8 @@ test('W74 X02 · 실제 3D 렌더의 검사·재생 컷과 이전 판에서 새 
       await page.getByLabel('범위').selectOption('all')
       await page.getByLabel('까닭').fill('렌더 컷 시험')
       await button('렌더 실행').click()
-      await expect(button('받아들이기')).toBeEnabled({ timeout: 60_000 })
-      await button('받아들이기').click()
+      await expect(button('받기')).toBeEnabled({ timeout: 60_000 })
+      await button('받기').click()
       await expect(tag).toContainText('작업본 ·')
     }
     const showCut = async (stage: typeof SCENE_STAGES.render | typeof SCENE_STAGES.motion, direction: string, frame: number) => {
@@ -474,8 +475,8 @@ test('W74 X02 · 실제 3D 렌더의 검사·재생 컷과 이전 판에서 새 
       await page.locator('.scene-render-cut select').first().selectOption('s')
       await page.getByLabel('까닭').fill('남쪽 컷만 다시')
       await button('고른 컷 다시 렌더').click()
-      await expect(button('받아들이기')).toBeEnabled({ timeout: 60_000 })
-      await button('받아들이기').click()
+      await expect(button('받기')).toBeEnabled({ timeout: 60_000 })
+      await button('받기').click()
       const confirm = page.getByRole('region', { name: '할 일' }).locator('.todo-next .btn-primary')
       await confirm.click()
       await expect(page.getByText('1판 확정 · 작업본이 확정 판과 같습니다')).toBeVisible()

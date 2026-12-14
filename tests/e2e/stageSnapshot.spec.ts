@@ -417,7 +417,7 @@ test('W74 X01 · 에셋마다 할 일, 단계 이동, 전송 카드가 가리키
     await test.step('아이템은 마무리 자체 카드에서 전송', async () => {
       await named(page, '라이브러리').first().click()
       await named(page, '상자').click()
-      for (const [stage, hint] of [['디자인', '고른 시안이 1판으로 확정됐습니다'], ['픽셀', '1판 확정']]) {
+      for (const [stage, hint] of [['디자인', '1판 확정'], ['픽셀', '1판 확정']]) {
         await toStageScreen(page, stage)
         await expect(page.locator('.stage-title .hint')).toContainText(hint)
         await expect(todo).toHaveCount(0)
@@ -446,7 +446,7 @@ test('W74 X01 · 에셋마다 할 일, 단계 이동, 전송 카드가 가리키
       await named(page, '라이브러리').click()
       await named(page, '여우 모델').click()
       await toStageScreen(page, '모델')
-      await expect(page.locator('.stage-title .hint')).toContainText('확정하면 1판이 됩니다')
+      await expect(page.locator('.stage-title .hint')).toContainText('다음 1판')
       await expect(todo.locator('.todo-next .btn-primary')).toHaveText('1판으로 확정')
       await named(page, '라이브러리').click()
       await named(page, '여우 렌더').click()
@@ -516,7 +516,7 @@ test('W74 X03 · 옛 손질에서 확인 판, 검사 중 확정과 AI 밑바탕'
     await startRun(assetId, '04-touch', reason, { edits: [[{ x: 21, y: 20, before: RED, after: DARK }]] })
     await expect(next).toContainText('AI 결과가 나왔습니다', { timeout: 40_000 })
     await next.getByRole('button', { name: '밑바탕으로 받기', exact: true }).click()
-    await expect(next).toContainText('밑바탕으로 받았습니다')
+    await expect(next).toContainText('밑바탕으로 받음')
     await expect(next.getByRole('button', { name: '편집기에서 따라 칠하기', exact: true })).toBeEnabled()
     const { document } = await touch.readDraft()
     const references = document.layers.filter((layer) => layer.kind === 'reference')
@@ -569,7 +569,7 @@ test('W74 X03 · 일과 옛 단계 복귀, 편집·확정·실행·전송, 마�
     await test.step('과도기 캐릭터의 손질 작업본 확정', async () => {
       await open('옛 기사', '손질')
       const draft = await touch.readDraft()
-      await expect(title).toContainText('확정하면 1판')
+      await expect(title).toContainText('다음 1판')
       await page.getByRole('region', { name: '할 일' }).getByRole('button', { name: '1판으로 확정', exact: true }).click()
       await expect(title).toContainText('1판 확정')
       expect((await touch.readVersion(1)).document).toEqual(draft.document)
@@ -600,7 +600,7 @@ test('W74 X03 · 일과 옛 단계 복귀, 편집·확정·실행·전송, 마�
     })
     await test.step('아이템은 손질 새 판을 받고도 기존 마무리 판을 전송', async () => {
       await open('상자', '마무리')
-      await expect(page.locator('.stage-message')).toContainText('손질에 새 2판이 생겼습니다')
+      await expect(page.locator('.stage-message')).toContainText('손질 1판 → 2판')
       await page.locator('.confirm-card').getByRole('button', { name: '게임에 보내기', exact: true }).click()
       await expect(page.locator('.stage-message')).toContainText('보냈습니다.')
       const bundle = JSON.parse(await readFile(join(fixture.bundleDir(item.meta.assetId), 'export.json'), 'utf8'))
@@ -610,8 +610,8 @@ test('W74 X03 · 일과 옛 단계 복귀, 편집·확정·실행·전송, 마�
       await open('여우 렌더', '렌더')
       await page.getByLabel('까닭').fill('렌더 시험')
       await button('렌더 실행').click()
-      await expect(button('받아들이기')).toBeEnabled({ timeout: 60_000 })
-      await button('받아들이기').click()
+      await expect(button('받기')).toBeEnabled({ timeout: 60_000 })
+      await button('받기').click()
       await expect(page.locator('.scene-player .pic-tag').first()).toContainText('작업본 · 확정 전 · 동 e · 컷 1/1')
       const store = new StageStore<SceneDocument>(fox, SCENE_STAGES.render)
       expect((await store.readDraft()).document.render?.cuts).toHaveLength(4)

@@ -172,14 +172,14 @@ test('AI 결과를 밑바탕으로 받고 U 또는 단추로 따라 칠하기를
     await expect(accept).toBeVisible({ timeout: 40_000 })
     // M20 5: the three ways sit side by side at the top of 「할 일」, each with what it does; the card below has none.
     const next = page.locator('.todo-next')
-    await expect(next.locator('.todo-next-choices li')).toHaveText(['받아들이기그림에 넣음', '밑바탕으로 받기따라 칠할 밑바탕으로 둠', '버리기기록만 남김'])
+    await expect(next.locator('.todo-next-choices li')).toHaveText(['받기그림에 넣음', '밑바탕으로 받기따라 칠할 밑바탕으로 둠', '버리기기록만 남김'])
     await expect(accept).toHaveCount(1)
     expect((await accept.boundingBox())?.y ?? 900).toBeLessThan(500)
     const shots = process.env.AIXEL_E2E_SHOTS
     if (shots) await page.screenshot({ path: join(shots, 'm20-5-underlay-choices.png') })
     await accept.click()
     await expect(accept).toHaveCount(0)
-    await expect(next).toContainText('밑바탕으로 받았습니다')
+    await expect(next).toContainText('밑바탕으로 받음')
     if (shots) await page.screenshot({ path: join(shots, 'm20-5-underlay-taken.png') })
     let draft = await touch.readDraft()
     const body = draft.document.layers.find((layer) => layer.id === 'body')
@@ -347,7 +347,7 @@ test('AI 결과를 밑바탕으로 받고 U 또는 단추로 따라 칠하기를
     await expect(dialog).toHaveCount(0)
     await page.getByRole('button', { name: '단계 화면으로' }).click()
     await expect(accept).toBeVisible({ timeout: 40_000 })
-    await expect(page.getByText(/바뀐 칸 1개 · (고른|칠한) 곳 밖에서 바뀐 칸 0개/)).toBeVisible()
+    await expect(page.getByText(/바뀐 픽셀 1개 · (고른|칠한) 곳 밖 0개/)).toBeVisible()
     const selected = await page.evaluate(async ({ root, assetId }) => {
       const { aixelRuns } = globalThis as unknown as { aixelRuns: AixelRunsApi }
       const run = (await aixelRuns.assetRuns(root, assetId)).find(({ decision }) => decision === 'waiting')
@@ -386,7 +386,7 @@ test('AI 결과를 밑바탕으로 받고 U 또는 단추로 따라 칠하기를
     const reopened = await app.firstWindow()
     await reopened.getByRole('button', { name: '밑바탕 시험', exact: true }).click()
     await toStageScreen(reopened, '손질')
-    await expect(reopened.getByRole('button', { name: '받아들이기', exact: true })).toBeEnabled()
+    await expect(reopened.getByRole('button', { name: '받기', exact: true })).toBeEnabled()
     await expect(reopened.getByRole('button', { name: '밑바탕으로 받기' })).toHaveCount(0)
   } finally {
     await app?.close()
@@ -450,9 +450,9 @@ test('밑바탕 받기가 거절된 뒤 같은 결과를 일반 수락하면 밑
     await take.click()
     await expect(page.getByText('결과를 본 뒤 작업본이 바뀌었습니다', { exact: false }).first()).toBeVisible()
     await expect(take).toBeVisible()
-    await next.getByRole('button', { name: '받아들이기' }).click()
+    await next.getByRole('button', { name: '받기', exact: true }).click()
     await expect(take).toHaveCount(0)
-    await expect(next).not.toContainText('밑바탕으로 받았습니다')
+    await expect(next).not.toContainText('밑바탕으로 받음')
     await expect(next.getByRole('button', { name: '편집기에서 따라 칠하기' })).toHaveCount(0)
     const draft = await touch.readDraft()
     const body = draft.document.layers.find((layer) => layer.id === 'body')

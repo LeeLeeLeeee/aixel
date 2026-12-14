@@ -213,7 +213,7 @@ test('W74: 픽셀 손질 · 새 디자인이 오면 앞 판 선택', async () =>
       await button('라이브러리').click()
       await button('정령').click()
 
-      await expect(action).toContainText('앞의 일이 바뀌었습니다', { timeout: 30_000 })
+      await expect(action).toContainText('앞 판 바뀜', { timeout: 30_000 })
       await compareOn(page)
       await expect(line).toContainText('지금 손질 작업본 · 앞 디자인에서 ↔ 새 디자인 · 게임 크기로 바꾼 그대로')
       await expect(button('고친 것 유지하며 다시 만들기')).toBeEnabled()
@@ -234,7 +234,7 @@ test('W74: 픽셀 손질 · 새 디자인이 오면 앞 판 선택', async () =>
       // 고친 것 유지: the blue cell is painted again on the new picture, and the candidates come back.
       await button('고친 것 유지하며 다시 만들기').click()
       await expect(page.getByRole('region', { name: '정리 선택과 AI 추천' })).toBeVisible({ timeout: 60_000 })
-      await expect(action).not.toContainText('앞의 일이 바뀌었습니다')
+      await expect(action).not.toContainText('앞 판 바뀜')
       await expect(button('직접 칠하기 · 편집기 열기')).toBeEnabled()
       const kept = (await touch.readDraft()).document
       const cells = (await layerGrid(kept, { blobs: asset.blobs }, kept.layers[0], kept.frames[0].id)).cells

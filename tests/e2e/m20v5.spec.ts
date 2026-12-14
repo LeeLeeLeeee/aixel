@@ -61,7 +61,7 @@ test('a render finish leaves the request being written in the library alone', as
       await button('그만두기').click()
       await button(asset.meta.name).click()
       await page.locator('.strip-box[title="렌더"]').click()
-      await expect(button('받아들이기')).toBeEnabled()
+      await expect(button('받기')).toBeEnabled()
     } finally {
       await app.close()
     }

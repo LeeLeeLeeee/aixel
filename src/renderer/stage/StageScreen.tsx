@@ -41,7 +41,7 @@ import { AiNote } from './AiNote'
 import { MANNEQUIN_STAGE } from '../../shared/mannequin'
 import {
   acceptedCleanRun, changedCellCount, cleanRules, cleanedWords, confirmText, messageLine, missingRequestedWeapon, modelLegProblems, motionButtonFor, nextStep, nothingToCompare, refText, sendCardTitle,
-  CLEANUP_SETTINGS, cleanupGaps, cleanupGroups, directionsRowShown, pictureSetWords, type CleanupFocus, showsJointComparison, stagePurpose, stageSituation, taskScreenFor, titleLine
+  CLEANUP_SETTINGS, cleanupGaps, cleanupGroups, directionsRowShown, pictureSetWords, type CleanupFocus, showsJointComparison, stageSituation, taskScreenFor, titleLine
 } from './stageModel'
 import type { BodyPlanItem } from '../../shared/mannequinLibrary'
 import { DIRECTION_WORDS } from '../scene/sceneValues'
@@ -837,7 +837,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
   // layer editor this screen shows (직접 그리기 per layer), so it offers no pixel editor.
   const layeredEffect = stage.kindPanel?.layered?.kind === 'effect'
   const onEditor = stage.def.editable && !layeredEffect ? () => p.onEditor(stage.def.id, graph.method) : null
-  const editLabel = traits.mannequin ? '모형 맞추기' : '직접 고치기'
+  const editLabel = traits.mannequin ? '모형 맞추기' : scene && traits.sceneModel ? '3D 모델 편집' : '직접 고치기'
   // 흠 14: a refused send is said as an error on the send card, not in the line under the title.
   const [sendError, setSendError] = useState<{ version: number; text: string } | null>(null)
   const sendToGame = async (): Promise<void> => {
@@ -1251,7 +1251,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
               // M20 5: the three ways a result can go, side by side with what each does.
               <ul className="todo-next-choices">
                 <li>
-                  <button type="button" className="btn-primary" disabled={p.busy || picksMissing > 0} onClick={() => void accept(false)}>받아들이기</button>
+                  <button type="button" className="btn-primary" disabled={p.busy || picksMissing > 0} onClick={() => void accept(false)}>받기</button>
                   <span className="hint">그림에 넣음</span>
                 </li>
                 <li>
@@ -1267,15 +1267,14 @@ export function StageBody(p: BodyProps): React.JSX.Element {
               <div className="todo-next-buttons">
                 <button type="button" className="btn" disabled={p.busy} onClick={() => void discard()}>버리기</button>
                 {skipCleanButton}
-                <button type="button" className="btn-primary" disabled={p.busy || picksMissing > 0 || painting} onClick={() => void accept(false)}>받아들이기</button>
+                <button type="button" className="btn-primary" disabled={p.busy || picksMissing > 0 || painting} onClick={() => void accept(false)}>받기</button>
               </div>
             ) : null}
           </NextAction>
         )
       }
-      case 'upstream': return <NextAction chip={{ text: '앞 단계가 바뀜', tone: 'changed' }} title="어느 판을 쓸지 정할 차례"
-        text="앞 단계에 새 판이 생겼습니다. 아래에서 지금 판을 그대로 쓸지, 새 판에서 다시 시작할지 고르세요." />
-      case 'pick-candidate': return <NextAction title="시안을 고르세요" text="왼쪽 시안 가운데 하나를 누르면 고릅니다. 고른 시안을 확정하면 다음 단계가 그 시안으로 시작합니다." />
+      case 'upstream': return <NextAction title="앞 판 바뀜" />
+      case 'pick-candidate': return <NextAction title="시안 선택 필요" />
       case 'place-joints': return (
         <NextAction>
           <div className="todo-next-buttons">
@@ -1525,12 +1524,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
         {sceneRender.card(step?.kind === 'render')}
       </>
     )
-    if (scene && traits.sceneModel) return (
-      <section className="card">
-        <h3>3D 모델 편집</h3>
-        {onEditor ? <button type="button" className="btn btn-sm" disabled={editWhy !== null} onClick={onEditor}>{editLabel}</button> : null}
-      </section>
-    )
+    if (scene && traits.sceneModel) return null
     if (scene && stage.state !== 'upstream-changed') return (
       <>
         {stopped?.state === 'failed' && <StoppedCard run={stopped} scope={runScope(stopped)} />}
@@ -1778,7 +1772,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
                 ai: cleanupAi, model: cleanupModel, setAi: setCleanupAi, setModel: setCleanupModel
               }} />
           ) : null}
-          {traits.character ? <CharacterTodos todos={todos} runs={runs} about={stagePurpose(traits, stage.def.id, step?.kind === 'underlay')} onOpen={(todo) => {
+          {traits.character ? <CharacterTodos todos={todos} runs={runs} onOpen={(todo) => {
               // W66 L1: 「다시 검사」 on this stage's row runs the check here, as the button under the checks does.
               if (todo.focus.kind === 'check' && todo.focus.recheck && todo.stageId === stage.def.id && checks.recheck?.why === null) return void checks.runCheck()
               p.onTodo(todo)
@@ -1851,7 +1845,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
           ) : null}
           {reserveCleanCards || cleanup.length ? (
             <CleanRulesCard rules={cleanup} selected={chosenCleanup} onSelect={(key) => { setFocusedCleanup(null); checks.select(key) }}
-              waiting={waiting} firstRun={firstRun} skippable={skippable} candidateReview={!!cleanupReview} />
+              waiting={waiting} firstRun={firstRun} skippable={skippable} candidateReview={!!cleanupReview} onSettings={() => setChecksOpen(true)} />
           ) : null}
           {reserveCleanCards || checks.zoomable ? <ZoomCard src={waiting && merged && !chosen ? merged : checks.preview ?? shownPreview} title={checks.zoom.title} text={checks.zoom.text} cell={checks.zoom.cell} placeholder={!checks.zoomable} /> : null}
           {batch.length ? <DesignBatchCard runs={batch} /> : null}
@@ -1893,7 +1887,6 @@ export function StageBody(p: BodyProps): React.JSX.Element {
           </div>
           {sendable ? (step?.kind === 'send' ? (editOnly ? <section className="card confirm-note">{editOnly}</section> : null) :
             <ConfirmCard
-              stage={stage}
               text={`${sendable.version}판을 게임에 보냅니다. 에셋 전체를 내보내기 폴더에 씁니다.${game?.exported ? ` 이 에셋을 ${game.exported.exportVersion + 1}번째로 보냅니다.` : ''}`}
               label={sendable.exportVersion ? '보냄' : '게임에 보내기'}
               // W60n (리뷰 4): while a material has a new 판, 「타일셋까지 다시 만들기」 is the one orange button.
@@ -1911,6 +1904,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
               busy={p.busy}
               onConfirm={() => void sendToGame()}
               onEdit={onEditor}
+              editLabel={editLabel}
               editWhy={editWhy}
               error={sendError?.version === sendable.version ? sendError.text : folderError}
             />
@@ -1923,7 +1917,6 @@ export function StageBody(p: BodyProps): React.JSX.Element {
             </section>
           ) : (
             <ConfirmCard
-              stage={stage}
               text={confirmWords}
               label={confirmLabel(stage, next)}
               why={stage.confirmWhy ?? (stage.confirmReason && !confirmReason.trim() ? '확정 까닭 필요' : null)}
@@ -1931,6 +1924,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
               primary={!step?.primary}
               onConfirm={() => void confirm()}
               onEdit={editInTodo && traits.character ? null : onEditor}
+              editLabel={editLabel}
               editWhy={editWhy}
             />
           )}

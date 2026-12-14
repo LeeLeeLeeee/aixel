@@ -63,10 +63,10 @@ test('레이어 편집: 바탕 새 판 뒤 앞 판을 골라 확정, [되돌리�
 
       // ① 앞 판 고르기 카드가 오른쪽에 보이고, 고르면 확정할 수 있습니다. 「다시 요청」 카드는 없습니다.
       const side = page.locator('.stage-side')
-      await expect(side.getByRole('heading', { name: '앞 단계가 바뀜 · 어떻게 할지 고르세요' })).toBeVisible()
+      await expect(side.getByRole('heading', { name: '앞 판 바뀜' })).toBeVisible()
       await expect(side.getByRole('heading', { name: '다시 요청' })).toHaveCount(0)
       await side.getByRole('button', { name: /그대로 쓰기/ }).click()
-      await expect(side.getByRole('heading', { name: '앞 단계가 바뀜 · 어떻게 할지 고르세요' })).toHaveCount(0)
+      await expect(side.getByRole('heading', { name: '앞 판 바뀜' })).toHaveCount(0)
       const confirm = side.getByRole('button', { name: /로 확정$/ })
       await expect(confirm).toBeEnabled()
       await confirm.click()

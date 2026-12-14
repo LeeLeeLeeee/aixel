@@ -4,7 +4,6 @@ import { MANNEQUIN_STAGE } from '../../shared/mannequin'
 import { checkStateWord, type CheckReport, type StageBody, type StageCheck, type StageView, type UpstreamChange } from '../../shared/stages'
 import { limbWords } from '../../shared/bodyWords'
 import { BROKEN_PARTS_CHECK, PART_REACH_CHECK } from '../../shared/rig'
-import { wordJosa } from '../../shared/korean'
 import { RunLoginHelp } from '../common/RunLoginHelp'
 import { Crop } from './Picture'
 import { StateChip } from './StateChip'
@@ -42,10 +41,10 @@ function passingText(passing: StageCheck[]): string {
 function subjectText(stage: StageView): string {
   const subject = stage.checks?.subject
   if (!subject) return ''
-  if (subject.kind === 'ai-draft') return 'AI 작업본을 검사한 결과'
-  if (subject.kind === 'version') return `${subject.version}판을 검사한 결과`
+  if (subject.kind === 'ai-draft') return 'AI 작업본'
+  if (subject.kind === 'version') return `${subject.version}판`
   const picked = stage.design?.candidates.find((c) => c.id === stage.design?.pickedId)
-  return picked ? `고른 시안 ${picked.number}${josa(picked.number, '을', '를')} 검사한 결과` : '작업본을 검사한 결과'
+  return picked ? `시안 ${picked.number}` : '작업본'
 }
 
 /** 다시 검사 on an editable stage: why the button is off (or null), and how the last check run went. */
@@ -79,7 +78,7 @@ export function ChecksCard({ stage, selected, onSelect, recheck, folded = false,
       <li key={checkKey(check)} className="check-item">
         <button type="button" className={modelNotice ? 'check-row check-row-detail' : 'check-row'} aria-pressed={selected === checkKey(check)} onClick={() => onSelect(checkKey(check))}>
           <span className={check.level === 'block' ? 'num num-block' : 'num'}>{n}</span>
-          <span className="check-label">{check.level === 'block' ? `${check.label} · 확정 전 고쳐 주세요` : check.label}{modelNotice ? <span className="check-detail"><strong>{checkStateWord(check)}</strong> · {check.text}</span> : null}</span>
+          <span className="check-label">{check.level === 'block' ? `${check.label} · 확정 전 수정` : check.label}{modelNotice ? <span className="check-detail"><strong>{checkStateWord(check)}</strong> · {check.text}</span> : null}</span>
           {modelNotice ? null : <span className="check-amount">{check.amount}</span>}
         </button>
       </li>
@@ -116,7 +115,7 @@ export function ChecksCard({ stage, selected, onSelect, recheck, folded = false,
       <button type="button" className="btn btn-sm" disabled={recheck.why !== null} onClick={recheck.onRun}>
         다시 검사
       </button>
-      <span className={recheck.note ? 'hint hint-warn' : 'hint'}>{recheck.note ?? recheck.why ?? '지금 작업본으로 검사만 다시 합니다. 판은 만들지 않습니다.'}</span>
+      <span className={recheck.note ? 'hint hint-warn' : 'hint'}>{recheck.note ?? recheck.why ?? '작업본 검사'}</span>
     </div>
   ) : null
   if (folded && !open && stage.checks) {
@@ -127,15 +126,15 @@ export function ChecksCard({ stage, selected, onSelect, recheck, folded = false,
           <>
             <div className="checks-fold-line">
               <h3>{title}</h3>
-              <span>{total > 0 ? `확정을 막는 검사 ${total}개 · 모두 통과` : `${stage.def.label}에는 확정을 막는 검사가 없습니다`}</span>
+              <span>{total > 0 ? `필수 검사 ${total}개 통과` : `필수 검사 없음`}</span>
               {total > 0 || notices.length > 0 ? unfold : null}
             </div>
-            {notices.length > 0 ? <p className="hint">알리기만 하는 검사 {notices.length}개 · 지적 없음</p> : null}
+            {notices.length > 0 ? <p className="hint">알림 {notices.length}개 · 지적 없음</p> : null}
           </>
         ) : (
           <div className="checks-fold-line">
             <h3>{title}</h3>
-            <span>{inTodo ? `검사 ${total + notices.length}개 · 지적은 위 할 일에 묶어 두었습니다` : foldedFindings}</span>
+            <span>{inTodo ? `검사 ${total + notices.length}개 · 할 일에 지적 표시` : foldedFindings}</span>
             {unfold}
           </div>
         )}
@@ -150,18 +149,18 @@ export function ChecksCard({ stage, selected, onSelect, recheck, folded = false,
         {title} <span className="hint">{subjectText(stage)}</span>
         {folded ? <button type="button" className="btn btn-sm" aria-expanded onClick={() => setOpen(false)}>접기</button> : null}
       </h3>
-      {!stage.checks ? <p className="hint">아직 검사한 것이 없습니다. 작업본이나 시안이 생기면 검사합니다.</p> : null}
+      {!stage.checks ? <p className="hint">검사 결과 없음</p> : null}
       {stage.checks && failing.length > 0 ? <ul className="check-list">{failing.map(row)}</ul> : null}
       {stage.checks && failing.length === 0 ? (
         <>
-          <p className="strong">{total > 0 ? `확정을 막는 검사 ${total}개 · 모두 통과` : `${stage.def.label}에는 확정을 막는 검사가 없습니다`}</p>
+          <p className="strong">{total > 0 ? `필수 검사 ${total}개 통과` : `필수 검사 없음`}</p>
           {passing.length > 0 ? <p className="hint">{passingText(passing)}</p> : null}
         </>
       ) : null}
       {stage.checks && failing.length > 0 && passing.length > 0 ? <p className="hint">나머지 막는 검사 {passing.length}개 통과 · {groupCuts(passing.map((check, i) => ({ n: i, check }))).map((r) => r.kind === 'one' ? r.item.check.label : r.label).join(' · ')}</p> : null}
       {notices.length > 0 ? (
         <>
-          <p className="hint">알리기만 하는 검사 {notices.length}개{model ? '' : ' · 칸이 있는 검사는 누르면 그 칸을 봅니다'}</p>
+          <p className="hint">알림 {notices.length}개</p>
           <ul className="check-list">{noticeRows}</ul>
         </>
       ) : null}
@@ -171,7 +170,7 @@ export function ChecksCard({ stage, selected, onSelect, recheck, folded = false,
   )
 }
 
-export function CleanRulesCard({ rules, selected, onSelect, waiting, firstRun, skippable, candidateReview = false }: {
+export function CleanRulesCard({ rules, selected, onSelect, waiting, firstRun, skippable, candidateReview = false, onSettings }: {
   rules: CleanRule[]
   selected: CleanRule | null
   onSelect: (key: string | null) => void
@@ -179,13 +178,13 @@ export function CleanRulesCard({ rules, selected, onSelect, waiting, firstRun, s
   firstRun: boolean
   skippable: boolean
   candidateReview?: boolean
+  onSettings?: () => void
 }): React.JSX.Element {
-  const skip = skippable ? '「정리 없이 넘기기」를 누르면 픽셀 판을 그대로 씁니다.' : ''
-  const recalculate = firstRun ? '「실행」을 눌러 다시 계산합니다.' : '「정리 다시 계산 · 바로 실행」을 누릅니다.'
-  const advice = candidateReview ? '미리보기에서 실제로 바뀐 칸입니다. 고침을 바꾸려면 정리 후보에서 다시 고릅니다.' : selected?.setting
-    ? `이 고침 때문에 그림이 나빠졌으면 검사 설정에서 「${selected.setting}」${wordJosa(selected.setting, '을', '를')} 끕니다. ${waiting ? '「버리기」를 누른 뒤 ' : ''}${recalculate} ${skip}`
-    : selected ? `정리 중 바뀐 드문 색을 원래 색으로 되돌렸습니다. ${skip}`
-    : '규칙을 고르면 바뀐 칸과 이 고침을 피하는 방법을 볼 수 있습니다.'
+  const recalculate = firstRun ? '실행' : '정리 다시 계산 · 바로 실행'
+  const preserve = skippable ? ' · 정리 없이 넘기면 픽셀 판 사용' : ''
+  const advice = candidateReview ? null : selected?.setting
+    ? `${selected.setting} 끄기 → ${waiting ? '버리기 → ' : ''}${recalculate}${preserve}`
+    : selected ? `드문 색 복원${preserve}` : null
   return (
     <section className={rules.length ? 'card clean-rules' : 'card clean-rules is-placeholder'} aria-label="정리가 고친 칸">
       <h3>정리가 고친 칸</h3>
@@ -196,9 +195,15 @@ export function CleanRulesCard({ rules, selected, onSelect, waiting, firstRun, s
         ))}
       </div>
       <p className="hint clean-rule-selection" role="status">
-        {selected ? `${selected.cells.length ? '그림에 표시 중' : '고른 규칙'}: ${selected.label} ${selected.count.toLocaleString()}칸` : '고른 규칙 없음'}
+        {selected ? `${selected.cells.length ? '그림에 표시 중' : '고른 규칙'} · ${selected.label} ${selected.count.toLocaleString()}칸` : '고른 규칙 없음'}
       </p>
-      <p className="hint clean-rule-hint">{selected && !selected.cells.length ? '이 실행에는 칸 위치가 저장되지 않았습니다. ' : ''}{advice}</p>
+      {selected && !selected.cells.length ? <p className="hint">픽셀 위치 기록 없음</p> : null}
+      {advice ? (
+        <div className="act-row">
+          <span className="hint clean-rule-hint">{advice}</span>
+          {selected?.setting && onSettings ? <button type="button" className="btn btn-sm" onClick={onSettings}>검사 설정</button> : null}
+        </div>
+      ) : null}
     </section>
   )
 }
@@ -288,14 +293,13 @@ export function CleanupReviewCard({ review, groups, gaps, focus, onFocus, busy, 
             ))}
           </div>
           {Object.keys(selection.options).length === 0 ? (
-            <p className="hint">{task ? '지금은 모든 후보가 그대로입니다.' : '지금은 모든 후보가 그대로입니다. 고르지 않고 받아들여도 됩니다.'}</p>
+            <p className="hint">적용한 후보 없음</p>
           ) : null}
-          {onOpenRedo ? <>
-            <p className="hint">AI 판단을 받으려면 「다시 요청」에서 「AI 판단 받기」를 고르고 「정리 다시 계산」을 누릅니다.</p>
+          {onOpenRedo ? (
             <div className="run-actions">
-              <button type="button" className="btn btn-sm" onClick={onOpenRedo}>다시 요청으로 이동</button>
+              <button type="button" className="btn btn-sm" onClick={onOpenRedo}>AI 판단 설정</button>
             </div>
-          </> : null}
+          ) : null}
         </>
       ) : null}
       {shown ? (
@@ -409,7 +413,7 @@ export function RunCard({ run, scope, reason, log, now, onCancel }: {
       {reason ? <p className="quote">「{reason}」</p> : null}
       <ol className="run-log">
         {queued ? <li className="run-log-now">{queueWaitText(run.ahead)}</li> : null}
-        {!queued && lines.length === 0 ? <li className="run-log-now">{run.progress.lastLine || '시작했습니다'}</li> : null}
+        {!queued && lines.length === 0 ? <li className="run-log-now">{run.progress.lastLine || '시작'}</li> : null}
         {lines.map((line, i) => (
           <li key={`${line.at}-${i}`} className={i === lines.length - 1 ? 'run-log-now' : ''}>
             <span className="run-log-when">{i === lines.length - 1 ? '지금' : '끝남'}</span>
@@ -422,7 +426,7 @@ export function RunCard({ run, scope, reason, log, now, onCancel }: {
         <button type="button" className="btn" disabled={run.stopping} onClick={onCancel}>
           실행 취소
         </button>
-        <span className="hint">{run.stopping ? '멈추는 중입니다. 끝나면 기록만 남습니다.' : '취소하면 사본은 버리고 기록만 남습니다.'}</span>
+        <span className="hint">{run.stopping ? '멈추는 중 · 기록만 남김' : '취소하면 기록만 남김'}</span>
       </div>
     </section>
   )
@@ -453,7 +457,7 @@ export function ResultCard({ run, scope, result, error, onReload, keep, onKeep, 
   directionCount?: number | null
   /** 모형: the run changes model values, not cells; the slider shows the guide before and after. */
   model?: boolean
-  /** U2: 「할 일」 holds 버리기 and 받아들이기, so the card keeps only what it alone has. */
+  /** U2: 「할 일」 holds 버리기 and 받기, so the card keeps only what it alone has. */
   buttonsAbove?: boolean
 }): React.JSX.Element {
   const script = run.worker.type === 'app'
@@ -461,12 +465,14 @@ export function ResultCard({ run, scope, result, error, onReload, keep, onKeep, 
   const rigBlocked = result?.rig?.blocked ?? null
   const finishBlocked = result?.finish && !result.finish.takeable ? result.finish.why : null
   const blocked = rigBlocked ?? finishBlocked
-  const acceptWhy = error ? '결과를 읽지 못해 받아들일 수 없습니다. 다시 읽거나 버려 주세요.' : !result ? '결과를 읽는 중입니다…' : blocked && changed === 0 ? `${blocked} · 받을 칸도 없습니다` : picksMissing > 0 ? `겹친 칸 ${picksMissing}개를 먼저 고르세요` : busy ? '처리하는 중입니다…' : null
-  const acceptText = script ? '받아들이면 스크립트가 만든 그림이 작업본에 들어갑니다.'
-    : model ? '받아들이면 AI가 고친 모형 값이 편집 한 번으로 작업본에 들어갑니다. 되돌리기로 한 번에 뺄 수 있고, 버려도 기록은 남습니다.'
-    : directionCount !== null ? '받아들이면 이 방향 그림들이 작업본에 들어갑니다. 버려도 기록은 남습니다.'
-    : rigBlocked ? '칸만 받으면 AI의 관절과 부위 편집은 넣지 않습니다. 팔레트에 없는 색의 칸도 넣지 않습니다.'
-      : finishBlocked ? '칸만 받으면 AI가 정한 마무리 값은 넣지 않습니다.' : '받아들이면 바뀐 칸이 작업본에 들어갑니다. 버려도 기록은 남습니다.'
+  const acceptWhy = error ? '결과 읽기 실패'
+    : !result ? '결과 읽는 중'
+    : blocked && changed === 0 ? '받을 픽셀 없음'
+    : picksMissing > 0 ? `겹친 픽셀 ${picksMissing}개 선택 필요`
+    : busy ? '처리 중' : null
+  const acceptText = rigBlocked ? '픽셀만 받기 · AI 관절·부위와 팔레트 밖 색 제외'
+    : finishBlocked ? '픽셀만 받기 · AI 마무리 값 제외'
+    : model ? '모형 값 받기 · 편집기에서 한 번에 되돌리기 가능' : null
   return (
     <section className="card">
       <div className="card-head">
@@ -476,14 +482,14 @@ export function ResultCard({ run, scope, result, error, onReload, keep, onKeep, 
         {!script && result && directionCount !== null ? <span className="hint">방향 그림 {directionCount}장</span> : null}
         {!script && result && directionCount === null && !model ? (
           <span className="hint">
-            바뀐 칸 {changed}개{painted ? ` · 고른 곳 밖에서 바뀐 칸 ${result.outsidePainted.length}개` : ''}
+            바뀐 픽셀 {changed}개{painted ? ` · 고른 곳 밖 ${result.outsidePainted.length}개` : ''}
           </span>
         ) : null}
       </div>
       <p className="strong">범위: {scope}</p>
       {error ? (
         <div className="act-row">
-          <span className="hint hint-warn">결과를 읽지 못했습니다 · {error}</span>
+          <span className="hint hint-warn">결과 읽기 실패 · {error}</span>
           <button type="button" className="btn btn-sm" disabled={busy} onClick={onReload}>
             다시 읽기
           </button>
@@ -503,7 +509,7 @@ export function ResultCard({ run, scope, result, error, onReload, keep, onKeep, 
       {result && result.overlaps.length > 0 ? (
         <>
           <p className="strong">
-            {picksMissing > 0 ? `겹친 칸 ${result.overlaps.length}개를 먼저 고르세요 · 실행 중에 내가 고친 칸입니다` : `겹친 칸 ${result.overlaps.length}개 · 모두 골랐습니다`}
+            겹친 픽셀 {result.overlaps.length}개 · {picksMissing > 0 ? `${picksMissing}개 선택 필요` : '선택 완료'}
           </p>
           <div className="act-row">
             <button type="button" className="btn btn-sm" disabled={busy} onClick={() => onKeepAll('mine')}>모두 내 것</button>
@@ -532,10 +538,10 @@ export function ResultCard({ run, scope, result, error, onReload, keep, onKeep, 
           </ul>
         </>
       ) : null}
-      {result?.rig ? <p className={rigBlocked ? 'hint hint-warn' : 'hint'}>{model ? '바뀐 값' : '관절과 부위'}: {result.rig.summary}{rigBlocked ? ` · ${rigBlocked.split('.')[0]}` : ' · 받아들이면 통째로 들어갑니다'}</p> : null}
-      {result?.finish ? <p className={finishBlocked ? 'hint hint-warn' : 'hint'}>마무리 값: {result.finish.text}{finishBlocked ? ` · ${finishBlocked.split('.')[0]}` : ' · 받아들이면 함께 들어갑니다'}</p> : null}
+      {result?.rig ? <p className={rigBlocked ? 'hint hint-warn' : 'hint'}>{model ? '바뀐 값' : '관절과 부위'} · {result.rig.summary}{rigBlocked ? ` · ${rigBlocked.split('.')[0]}` : ''}</p> : null}
+      {result?.finish ? <p className={finishBlocked ? 'hint hint-warn' : 'hint'}>마무리 값 · {result.finish.text}{finishBlocked ? ` · ${finishBlocked.split('.')[0]}` : ''}</p> : null}
       {!script && result && result.overlaps.length === 0 && directionCount === null && !model ? (
-        <p className="hint">겹친 칸 없음{result.mineCount > 0 ? ` · 실행 중에 내가 고친 칸 ${result.mineCount}개는 그대로 남습니다` : ''}</p>
+        <p className="hint">겹친 픽셀 없음{result.mineCount > 0 ? ` · 내가 고친 픽셀 ${result.mineCount}개 유지` : ''}</p>
       ) : null}
       {buttonsAbove ? null : (
         <div className="two-btn">
@@ -543,14 +549,15 @@ export function ResultCard({ run, scope, result, error, onReload, keep, onKeep, 
             버리기
           </button>
           <button type="button" className="btn-primary" disabled={acceptWhy !== null} onClick={() => onAccept(blocked !== null)}>
-            {blocked ? '칸만 받기' : '받아들이기'}
+            {blocked ? '픽셀만 받기' : '받기'}
           </button>
         </div>
       )}
       {result?.canTakeUnderlay && !buttonsAbove ? (
         <button type="button" className="btn" disabled={busy || !!error} onClick={onUnderlay}>밑바탕으로 받기</button>
       ) : null}
-      <p className="hint">{acceptWhy ?? acceptText}</p>
+      {acceptWhy && !error && picksMissing === 0 ? <p className="hint">{acceptWhy}</p> : null}
+      {acceptText ? <p className="hint">{acceptText}</p> : null}
     </section>
   )
 }
@@ -570,14 +577,16 @@ export function UpstreamCard({ stage, change, inputLabel, busy, onChoose, modelB
   const times = frameTimeChange(change, true)
   // M10c: a new 모형 version changes values (body, pose, view), not cells; 다시 시작 fills the joints from it again.
   const model = change.stageId === MANNEQUIN_STAGE
+  const skipped = model ? '새 체형·자세·방향 제외'
+    : change.resized ? '새 그림 제외' : `바뀐 픽셀 ${change.changedCells.length}개 제외`
   return (
     <section className="card">
-      <h3>앞 단계가 바뀜 · 어떻게 할지 고르세요</h3>
-      {modelBehind ? <p className="hint">모형도 새 손질 판에 맞춰야 합니다. 모형부터 맞추려면 위 「할 일」에서 「뒤 단계 이어서 다시 만들기」를 누르세요. 여기서 다시 시작하면 관절 단계만 다시 시작합니다.</p> : null}
+      <h3>앞 판 바뀜</h3>
+      {modelBehind ? <p className="hint">모형부터 맞추기 → 「뒤 단계 이어서 다시 만들기」 · 여기서는 관절만 다시 시작</p> : null}
       <button type="button" className="choice" disabled={busy || !!stage.heldWhy} onClick={() => onChoose('keep')}>
         <span className="strong">{mine} 그대로 쓰기</span>
         <span className="hint">
-          {inputLabel} {change.used.version}판 기준을 그대로 둡니다. {model ? `${inputLabel} ${change.latest.version}판에서 바뀐 체형, 자세, 보는 방향은 들어오지 않습니다.` : change.resized ? `${inputLabel} ${change.latest.version}판의 새 그림은 들어오지 않습니다.` : `${inputLabel} ${change.latest.version}판에서 바뀐 ${change.changedCells.length}칸은 들어오지 않습니다.`}{times ? ` ${times}도 들어오지 않습니다.` : ''}
+          {inputLabel} {change.used.version}판 유지 · {skipped}{times ? ` · ${times} 제외` : ''}
         </span>
       </button>
       <button type="button" className="choice" disabled={busy || !!stage.heldWhy} onClick={() => onChoose('restart')}>
@@ -586,12 +595,12 @@ export function UpstreamCard({ stage, change, inputLabel, busy, onChoose, modelB
         </span>
         <span className="hint">
           {stage.def.id === MANNEQUIN_STAGE
-            ? `${inputLabel} ${change.latest.version}판 그림 위에 모형 작업본을 새로 만들고, 맞춘 값(체형, 자세, 관절 위치 보정, 보는 방향, 배율, 바닥 기준점)은 그대로 가져옵니다. 그림의 크기나 자리가 바뀌었으면 모형 편집기의 「손질 그림에 맞추기」로 다시 맞춥니다.`
-            : model ? `${inputLabel} ${change.latest.version}판으로 관절을 새로 채웁니다. 손으로 옮긴 관절은 새 작업본에 들어오지 않습니다.`
-            : '새 작업본을 깨끗이 시작하고 지금 작업본은 밑그림으로 깝니다.'} {latest ? `${mine}${wordJosa(mine, '과', '와')} ` : ''}지금 작업본은 남습니다.
+            ? '모형에서 맞춘 값 유지 · 그림의 크기나 자리가 바뀌면 「손질 그림에 맞추기」'
+            : model ? '관절 다시 채움 · 손으로 옮긴 관절은 이전 작업본에 보관'
+            : '새 작업본 · 지금 작업본을 밑그림으로 사용'} · 기존 판과 작업본 보관
         </span>
       </button>
-      <p className="hint">{stage.heldWhy ?? '둘 중 하나를 누르면 바로 적용됩니다. 어느 쪽이든 지우는 판은 없습니다.'}</p>
+      {stage.heldWhy ? <p className="hint">{stage.heldWhy}</p> : null}
     </section>
   )
 }
@@ -675,22 +684,22 @@ const REDO_TABS: { kind: RedoKind; label: string }[] = [
 function tabText(stage: StageView, form: RedoForm, input: InputChoice | null): string {
   if (stage.def.candidates) {
     return form.kind === 'restart'
-      ? `요청 글만으로 새 시안 ${form.count}장을 받습니다. 지금 시안은 남습니다.`
+      ? `요청 글로 새 시안 ${form.count}장 · 기존 시안 보관`
       : designReasonText(stage, form.count)
   }
-  if (form.kind === 'painted') return '그림 위에 칠한 곳만 다시 그립니다. 칠하기 도구는 그림 아래 줄에 있습니다.'
+  if (form.kind === 'painted') return '칠한 곳만 다시 그리기'
   if (form.kind === 'cuts') {
     return stage.kindPanel?.panel === 'poses'
-      ? '고른 자세의 컷만 다시 그리고, 그 자세의 잡는 점과 끝점은 비웁니다. 다른 자세와 그사이 고친 곳은 그대로입니다.'
-      : `편집기 타임라인에서 고른 컷${form.cuts.length ? ` ${form.cuts.length}장` : ''}만 다시 그립니다. 첫 컷(픽셀 단계 그림)은 그대로입니다.`
+      ? '고른 자세만 다시 그리기 · 해당 잡는 점과 끝점 비움 · 다른 자세와 편집 유지'
+      : `타임라인에서 고른 컷${form.cuts.length ? ` ${form.cuts.length}장` : ''}만 다시 그리기 · 첫 컷 유지`
   }
   if (form.kind === 'restart' && fromModel(stage)) return `${input?.label ?? '손질'} 확정 판과 그 판에 맞춘 모형${input?.model ? `(${input.model}판)` : ''}으로 관절을 새로 채웁니다. 지금 작업본은 기록에 남습니다.`
-  if (form.kind === 'restart' && input?.draftVersion !== undefined) return `지금 작업본은 ${input.label} ${input.draftVersion}판에서 시작했습니다. 다른 판을 고르면 그 판에서 다시 시작합니다.`
-  if (form.kind === 'restart') return `${input?.label ?? '앞 단계'}의 확정 판에서 새 작업본을 깨끗이 만듭니다. 지금 작업본은 기록에 남습니다.`
+  if (form.kind === 'restart' && input?.draftVersion !== undefined) return `현재 기준 ${input.label} ${input.draftVersion}판 · 고른 판으로 다시 시작`
+  if (form.kind === 'restart') return `${input?.label ?? '앞 단계'} 확정 판에서 시작 · 지금 작업본은 기록에 보관`
   if (stage.def.runner === 'script') return '정해진 변환이라 이유만으로는 그림이 바뀌지 않을 수 있습니다.'
-  if (marksPoints(stage, form)) return 'AI가 네 자세의 빈 잡는 점과 끝점을 찍습니다. 그림은 그대로이고, 이유는 적지 않아도 됩니다.'
-  if (stage.kindPanel?.panel === 'poses' && stage.kindPanel.finish?.kind === 'poses') return 'AI가 적은 이유대로 네 자세의 잡는 점과 끝점을 다시 찍습니다. 그림은 그대로입니다.'
-  return '이 단계를 다시 돌립니다. 결과를 받기 전까지 지금 작업본은 그대로이고, 이전 시도는 남습니다.'
+  if (marksPoints(stage, form)) return '네 자세의 빈 잡는 점과 끝점 채우기 · 그림 유지'
+  if (stage.kindPanel?.panel === 'poses' && stage.kindPanel.finish?.kind === 'poses') return '네 자세의 잡는 점과 끝점 다시 찍기 · 그림 유지'
+  return '결과를 받으면 작업본 변경 · 이전 시도 보관'
 }
 
 /** W66 T2-d: 「이유만 적고 다시」 on the design stage starts from the picked 시안 (`words.ts` designRedo); it says which. */
@@ -756,22 +765,17 @@ export function StartCard({ stage, form, setForm, input, pickInput, scope, pick,
   return (
     <section className="card">
       <h3>{stage.def.candidates ? '시안 받기' : `${stage.def.label} 실행`}</h3>
-      <p className="hint">
-        {stage.def.candidates
-          ? '요청 글로 시안을 받습니다. 받은 시안 중 하나를 골라 확정합니다.'
-          : pickInput && fromModel(stage)
-            ? `${input?.label ?? '손질'} 확정 판에 그 판에 맞춘 모형${input?.model ? `(${input.model}판)` : ''}을 겹쳐 관절을 채웁니다. 손질 판을 고르지 않으면 최신 판을 씁니다.`
-          : pickInput && input?.draftVersion !== undefined
-            ? `지금 작업본은 ${input.label} ${input.draftVersion}판에서 시작했습니다. 다른 판을 고르면 그 판에서 다시 시작합니다.`
-          : pickInput
-            ? `${input?.label ?? '앞 단계'}의 확정 판으로 ${stage.def.label}${wordJosa(stage.def.label, '을', '를')} 만듭니다. 판을 고르지 않으면 최신 판을 씁니다.`
-            : `${input?.label ?? '앞 단계'}의 확정 판에서 시작한 지금 작업본으로 ${stage.def.label}${wordJosa(stage.def.label, '을', '를')} 실행합니다.`}
-      </p>
+      {!stage.def.candidates && pickInput && fromModel(stage) ? (
+        <p className="hint">{input?.label ?? '손질'} 확정 판과 맞는 모형{input?.model ? ` ${input.model}판` : ''}으로 관절 채우기</p>
+      ) : null}
+      {pickInput && !stage.def.candidates && !fromModel(stage) && input?.draftVersion !== undefined ? (
+        <p className="hint">현재 기준 {input.label} {input.draftVersion}판 · 고른 판으로 다시 시작</p>
+      ) : null}
       {stage.def.candidates ? <CountPick value={form.count} onChange={(count) => setForm({ ...form, count })} /> : null}
       {pickInput && input && input.versions.length > 0 && !stage.def.candidates ? <InputPick input={input} value={form.inputVersion} onChange={(inputVersion) => setForm({ ...form, inputVersion })} /> : null}
       <p className="strong scope-line">범위: {scope}</p>
       {before}
-      {sendAbove ? <p className="hint">고른 뒤 위 할 일의 「{stage.def.candidates ? '시안 받기' : '실행'}」을 누릅니다.</p> : (
+      {sendAbove ? null : (
         <>
           {pick}
           <div className="run-actions">
@@ -851,8 +855,8 @@ export function RedoCard({ stage, form, setForm, input, scope, pick, why, onSend
         ))}
       </div>
       <p className="hint tab-text">{cleanup
-        ? form.kind === 'painted' ? '지금 작업본에서 칠한 곳만 확인합니다. 칠하기 도구는 그림 아래에 있습니다.'
-          : '고른 픽셀 판에서 그림 전체의 정리 후보를 찾습니다.'
+        ? form.kind === 'painted' ? '작업본의 칠한 곳만 확인'
+          : '고른 픽셀 판에서 정리 후보 찾기'
         : tabText(stage, form, input)}</p>
       <textarea
         className="input textarea textarea-sm"
@@ -903,10 +907,10 @@ export function RedoCard({ stage, form, setForm, input, scope, pick, why, onSend
       </div>
       {cleanup ? (
         <>
-          <p className="hint cleanup-redo-note">{cleanup.waiting ? '지금 대기 중인 결과와 선택을 버리고 다시 계산합니다.' : '결과를 받아들여야 작업본이 바뀝니다.'}</p>
+          <p className="hint cleanup-redo-note">{cleanup.waiting ? '다시 계산하면 대기 중인 결과와 선택을 버립니다.' : '결과를 받으면 작업본 변경'}</p>
           {cleanup.off.length ? <p className="hint">꺼진 규칙 · {cleanup.off.join(', ')} · 검사 설정에서 바꿀 수 있습니다.</p> : null}
         </>
-      ) : worker.type === 'app' ? <p className="hint">AI를 쓰지 않고 앱이 같은 규칙으로 다시 만듭니다. 결과를 받아들여야 작업본이 바뀝니다.</p> : null}
+      ) : worker.type === 'app' ? <p className="hint">같은 규칙으로 다시 계산 · 결과를 받으면 작업본 변경</p> : null}
       <p className="hint hint-warn why-slot">{why ?? ''}</p>
     </section>
   )
@@ -952,7 +956,7 @@ export type RetryPlace = { card: string; button: string }
  */
 export function stoppedRetryLine(run: RunView, place: RetryPlace | null): string | null {
   if (run.worker.type !== 'cli' || !place) return null
-  return `같은 요청을 다시 보내려면 아래 「${place.card}」에서 「${place.button}」${wordJosa(place.button, '을', '를')} 누릅니다.`
+  return `다시 실행 · 「${place.card}」 → 「${place.button}」`
 }
 
 export function StoppedCard({ run, scope, retry = null }: { run: RunView; scope: string; retry?: RetryPlace | null }): React.JSX.Element {
@@ -973,7 +977,7 @@ export function StoppedCard({ run, scope, retry = null }: { run: RunView; scope:
         {run.failure?.detail ? ` (${run.failure.detail})` : ''}
       </p>
       <RunLoginHelp key={run.runId} run={run} />
-      <p className="hint">작업본은 그대로입니다. 실패한 실행의 AI 작업본은 버리고 기록만 남겼습니다.</p>
+      <p className="hint">내 작업본 유지 · 실패 기록만 보관</p>
       {retryLine ? <p className="hint">{retryLine}</p> : null}
     </section>
   )
@@ -981,8 +985,7 @@ export function StoppedCard({ run, scope, retry = null }: { run: RunView; scope:
 
 // ── 확정 ───────────────────────────────────────────────────
 
-export function ConfirmCard({ stage, text, label, why, busy, onConfirm, onEdit, editWhy = null, error = null, primary = true, after = null, extra = null }: {
-  stage: StageView
+export function ConfirmCard({ text, label, why, busy, onConfirm, onEdit, editLabel, editWhy = null, error = null, primary = true, after = null, extra = null }: {
   /** M47: a button on the same row after the press (게임에 보낸 뒤 「폴더 열기」 beside 「보냄」). */
   extra?: React.ReactNode
   /** 사용성 16: what follows a press that is done (게임에 보내기: the next step in game-workbench). */
@@ -995,6 +998,7 @@ export function ConfirmCard({ stage, text, label, why, busy, onConfirm, onEdit, 
   busy: boolean
   onConfirm: () => void
   onEdit: (() => void) | null
+  editLabel: string
   /** Why 직접 고치기 is off (the stage has no draft of its own yet). */
   editWhy?: string | null
   /** 흠 14: why the last press was refused (보내기 거절), said as an error under the buttons. */
@@ -1006,7 +1010,7 @@ export function ConfirmCard({ stage, text, label, why, busy, onConfirm, onEdit, 
       <div className={`${onEdit ? 'two-btn' : 'one-btn'}${extra ? ' with-extra' : ''}`}>
         {onEdit ? (
           <button type="button" className="btn" disabled={editWhy !== null} aria-describedby="confirm-edit-why" onClick={onEdit}>
-            {stage.def.id === MANNEQUIN_STAGE ? '모형 맞추기' : '직접 고치기'}
+            {editLabel}
           </button>
         ) : null}
         <button type="button" className={primary ? 'btn-primary' : 'btn'} disabled={why !== null || busy} onClick={onConfirm}>

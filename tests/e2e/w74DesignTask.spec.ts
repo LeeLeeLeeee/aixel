@@ -134,7 +134,7 @@ test('D02a 시안 요청: 로그인 실패 뒤 다시, 그리는 중 취소, 정
         await sending.resume()
       }
       await expect(action(page)).toContainText('Codex · 실행 1 ·', { timeout: 60_000 })
-      await expect(action(page)).toContainText('실행이 끝나지 못했습니다')
+      await expect(action(page)).toContainText('실행 멈춤')
       const todos = page.getByRole('region', { name: '할 일', exact: true })
       await expect(todos).toContainText('Codex 기본 계정에 다시 로그인해야 합니다.')
       await expect(cards).toHaveCount(0)
@@ -175,10 +175,10 @@ test('D02a 시안 요청: 로그인 실패 뒤 다시, 그리는 중 취소, 정
       await expect(cancel).toBeVisible({ timeout: 30_000 })
       await cancel.click()
       await expect(cancel).toHaveCount(0, { timeout: 30_000 })
-      // A cancel is no failure (t-dp 보고서 흠 5): 「취소함」, not 「실행이 끝나지 못했습니다」.
+      // A cancel is no failure (t-dp 보고서 흠 5): 「취소함」, not 「실행 멈춤」.
       await expect(action(page)).toContainText('취소함')
       await expect(action(page)).toContainText('실행을 취소했습니다 (Codex · 실행 3)')
-      await expect(action(page)).not.toContainText('실행이 끝나지 못했습니다')
+      await expect(action(page)).not.toContainText('실행 멈춤')
       await expect(cards).toHaveCount(1)
       expect(await cards.nth(0).locator('.design-card-big img').getAttribute('src')).toBe(firstPicture)
       await shot(page, 'd02a-canceled')

@@ -82,9 +82,9 @@ test('R01b · M50 옛 자동 맞춤 모형: 할 일, AI로 모형 맞추기, 그
 
       await page.getByLabel('맞출 곳').fill('그리기 자세에서 왼다리를 조금 올려 주세요')
       await button('AI에게 보내기').click()
-      await expect(button('받아들이기')).toBeVisible({ timeout: 60_000 })
+      await expect(button('받기')).toBeVisible({ timeout: 60_000 })
       expect(mannequinLayer((await model.readDraft()).document)?.layer.mannequin.rest['leg_l_up.raise']).toBe(10)
-      await button('받아들이기').click()
+      await button('받기').click()
       await expect.poll(async () => mannequinLayer((await model.readDraft()).document)?.layer.mannequin.rest['leg_l_up.raise']).toBe(11)
       expect((await model.readDraft()).origin?.inputs).toContainEqual(versionRef(asset, touchV1))
       expect(await sha()).toBe(before)

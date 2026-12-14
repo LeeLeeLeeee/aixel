@@ -21,7 +21,7 @@ import type { RunResult, RunStartRequest, RunView } from '../../src/shared/runs'
 import { PIXEL_CHARACTER_BASE, type StageDef, type StageGraph, type StageTarget, type StageView } from '../../src/shared/stages'
 import { CleanRulesCard } from '../../src/renderer/stage/Cards'
 import {
-  changedCellCount, cleanRules, cleanedWords, designPickWords, directionsRowShown, messageLine, motionButtonFor, pictureSetWords, motionButton, nothingToCompare, showsJointComparison, stagePurpose, stageSituation, stageTraits
+  changedCellCount, cleanRules, cleanedWords, designPickWords, directionsRowShown, messageLine, motionButtonFor, pictureSetWords, motionButton, nothingToCompare, showsJointComparison, stageSituation, stageTraits
 } from '../../src/renderer/stage/stageModel'
 import { useStageChecks } from '../../src/renderer/stage/useStageChecks'
 import { DARK, RED, tempDir, tempLibrary } from './helpers'
@@ -224,14 +224,16 @@ describe('W66f 정리가 고친 칸', () => {
         expect(checks.zoom.cell).toEqual(closed[0])
         expect(checks.zoomable).toBe(true)
       }
-      return createElement(CleanRulesCard, { rules, selected: checks.chosenCleanup, onSelect: checks.select, waiting: true, firstRun: true, skippable: true })
+      return createElement(CleanRulesCard, {
+        rules, selected: checks.chosenCleanup, onSelect: checks.select, waiting: true, firstRun: true,
+        skippable: true, onSettings: () => {}
+      })
     }
     const markup = renderToStaticMarkup(createElement(PickGap))
     expect(markup).toContain('aria-pressed="true">외곽선 틈 메움 2칸')
-    expect(markup).toContain('role="status">그림에 표시 중: 외곽선 틈 메움 2칸')
-    expect(markup).toContain('「외곽선 정리」를 끕니다')
-    expect(markup).toContain('「버리기」를 누른 뒤 「실행」을 눌러 다시 계산')
-    expect(markup).toContain('「정리 없이 넘기기」')
+    expect(markup).toContain('role="status">그림에 표시 중 · 외곽선 틈 메움 2칸')
+    expect(markup).toContain('외곽선 정리 끄기 → 버리기 → 실행 · 정리 없이 넘기면 픽셀 판 사용')
+    expect(markup).toContain('>검사 설정</button>')
   })
 
   it('지난 실행의 수는 그대로 보이고 칸 위치가 없다고 안내한다', () => {
@@ -240,9 +242,9 @@ describe('W66f 정리가 고친 칸', () => {
       rules, selected: rules[0], onSelect: () => {}, waiting: false, firstRun: false, skippable: true
     }))
     expect(markup).toContain('aria-pressed="true">두 겹 외곽선 3칸')
-    expect(markup).toContain('role="status">고른 규칙: 두 겹 외곽선 3칸')
-    expect(markup).toContain('이 실행에는 칸 위치가 저장되지 않았습니다')
-    expect(markup).toContain('「정리 다시 계산 · 바로 실행」을 누릅니다')
+    expect(markup).toContain('role="status">고른 규칙 · 두 겹 외곽선 3칸')
+    expect(markup).toContain('픽셀 위치 기록 없음')
+    expect(markup).toContain('외곽선 정리 끄기 → 정리 다시 계산 · 바로 실행')
   })
 })
 
@@ -309,24 +311,6 @@ describe('W66b At2-3 스크립트 실행 취소는 AI 작업본을 말하지 않
   })
 })
 
-describe('W66b U17·U19 단계마다 할 일 맨 위에 목적과 넘어가는 조건이 있다', () => {
-  it('픽셀부터 부위까지 한 문장씩, 픽셀과 정리는 직접 고치는 곳이 손질이라고 말한다', () => {
-    const purpose = (id: string) => stagePurpose(stageTraits(characterGraph, def(id, id)), id)
-    for (const id of ['02-pixel', '03-clean', '04-touch', 'mannequin', '05-joints', '06-parts']) expect(purpose(id)).toBeTruthy()
-    expect(purpose('02-pixel')).toContain('칸을 직접 고치는 곳은 손질 단계입니다')
-    expect(purpose('03-clean')).toContain('「정리 없이 넘기기」')
-    expect(purpose('mannequin')).toContain('확정합니다')
-    expect(stagePurpose(stageTraits({ ...characterGraph, kind: 'item' }, def('02-pixel', '픽셀')), '02-pixel')).toBeNull()
-  })
-
-  it('W67a 리뷰 4: 밑바탕으로 받은 손질은 그때 있는 「편집기에서 따라 칠하기」를 가리킨다', () => {
-    const traits = stageTraits(characterGraph, def('04-touch', '손질'))
-    expect(stagePurpose(traits, '04-touch')).toContain('「직접 고치기」')
-    expect(stagePurpose(traits, '04-touch', true)).toContain('「편집기에서 따라 칠하기」')
-    expect(stagePurpose(traits, '04-touch', true)).not.toContain('「직접 고치기」')
-  })
-})
-
 describe('W66b T2-a 옆모습 게임에서는 방향 그림 더하기 줄을 그리지 않는다', () => {
   it('더할 세트가 없고 막힌 이유가 모두 게임 시점이면 숨기고, 모형으로 풀 수 있는 이유는 남긴다', () => {
     expect(directionsRowShown([], [{ why: '옆모습 게임은 방향 세트를 쓰지 않습니다' }, { why: '옆모습 게임은 방향 세트를 쓰지 않습니다' }])).toBe(false)
@@ -369,7 +353,7 @@ describe('W66b T3-a 확정한 시안을 다시 고르면 확정으로 돌아간�
   })
 
   it('확정과 다른 시안만 골라 둔 작업본은 무엇을 할지 글로 말한다', () => {
-    expect(designPickWords(2, 1)).toBe('시안 2를 골라 두었습니다 · 확정하거나, 그대로 두려면 확정한 시안 1을 다시 고르세요')
+    expect(designPickWords(2, 1)).toBe('취소하려면 확정한 시안 1 다시 선택')
     expect(designPickWords(1, 1)).toBeNull()
     expect(designPickWords(2, null)).toBeNull()
   })
