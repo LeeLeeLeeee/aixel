@@ -128,11 +128,11 @@ function sizeGuide(shape: GuideShape, key: GuideDimension, value: number): Guide
   return key in shape ? { ...shape, [key]: length(value) } : shape
 }
 
-function rectPixels(center: number, size: number, limit: number): number {
+function rectPixelRange(center: number, size: number, limit: number): { first: number; last: number } {
   // The cut includes pixel centers on both edges and clips them to the canvas.
   const first = Math.max(0, Math.ceil(center - size / 2))
   const last = Math.min(limit - 1, Math.floor(center + size / 2))
-  return Math.max(0, last - first + 1)
+  return { first, last }
 }
 
 function guideDimensions(shape: GuideShape | undefined, view: Pick<EditorView, 'width' | 'height'> | null):
@@ -142,7 +142,8 @@ function guideDimensions(shape: GuideShape | undefined, view: Pick<EditorView, '
   if (shape.kind === 'circle') return [{ key: 'radius', value: shape.radius, min: .5 }]
   return (['width', 'height'] as const).map((key) => {
     const axis = key === 'width' ? 'x' : 'y'
-    return { key, value: rectPixels(shape.center[axis], shape[key], view[key]), min: 1, max: view[key] }
+    const { first, last } = rectPixelRange(shape.center[axis], shape[key], view[key])
+    return { key, value: Math.max(0, last - first + 1), min: 1, max: view[key] }
   })
 }
 
@@ -298,10 +299,15 @@ export function useGuideTools({ view, zoom, flip, enabled, act, partId, groupId 
         const count = dimension.value + delta
         if (count < dimension.min || count > view[key]) return
         const axis = key === 'width' ? 'x' : 'y'
-        // Keep the new interval near the old center, with room for every pixel.
+        const limit = view[key]
+        const { first, last } = rectPixelRange(shape.center[axis], shape[key], limit)
+        const farEdge = last === limit - 1 && (first > 0 || shape.center[axis] > (limit - 1) / 2)
         const start = shape.center[axis] - (count - 1) / 2
-        const first = Math.max(0, Math.min(view[key] - count, delta > 0 ? Math.floor(start) : Math.ceil(start)))
-        const center = { ...shape.center, [axis]: first + (count - 1) / 2 }
+        const centered = Math.max(0, Math.min(limit - count, delta > 0 ? Math.floor(start) : Math.ceil(start)))
+        const nextFirst = farEdge ? limit - count : first === 0 ? 0 : centered
+        // Both edges are covered at full size. Keep the far-edge anchor within the same pixel range.
+        const offset = farEdge && count === limit ? .5 : 0
+        const center = { ...shape.center, [axis]: nextFirst + (count - 1) / 2 + offset }
         return apply({ kind: 'resizeShape', id: selected.id, index: at, shape: { ...shape, center, [key]: count } })
       }
       const value = dimension.value + delta / 2

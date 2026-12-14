@@ -315,12 +315,12 @@ test('G5 · 울타리 도형을 미리 보고 저장하며 한 번에 되돌린�
       await expect.soft(panel.getByText('그릴 도형 · 원통', { exact: true })).toBeVisible({ timeout: 1000 })
       await expect.soft(panel.getByRole('button', { name: '도형 지우기' })).toBeDisabled({ timeout: 1000 })
       const canvas = page.locator('.ed-hit')
-      const dragFrom = async (x: number, y: number) => {
+      const dragFrom = async (x: number, y: number, dx = 5, dy = 3) => {
         const box = (await canvas.boundingBox())!
         const zoom = box.width / 64
         await page.mouse.move(box.x + (x + .5) * zoom, box.y + (y + .5) * zoom)
         await page.mouse.down()
-        await page.mouse.move(box.x + (x + 5.5) * zoom, box.y + (y + 3.5) * zoom, { steps: 4 })
+        await page.mouse.move(box.x + (x + dx + .5) * zoom, box.y + (y + dy + .5) * zoom, { steps: 4 })
         await expect(page.locator('.ed-guide-preview')).toBeVisible()
       }
       await dragFrom(20, 18)
@@ -407,6 +407,31 @@ test('G5 · 울타리 도형을 미리 보고 저장하며 한 번에 되돌린�
       await tools.getByRole('button', { name: '울타리', exact: true }).click()
       await expect(panel.getByRole('button', { name: '1 · 원통' })).toBeVisible()
       await expect(panel.getByRole('button', { name: '2 · 원' })).toBeVisible()
+
+      await panel.getByRole('button', { name: '사각형', exact: true }).click()
+      for (const [x, y, dx, dy] of [[0, 0, 2, 2], [63, 63, -2, -2], [63, 63, -62, -62]]) {
+        await dragFrom(x, y, dx, dy)
+        await page.mouse.up()
+        await expect(panel.getByRole('button', { name: '3 · 사각형' })).toBeVisible()
+        const spans = async () => {
+          const shape = (await headShapes())?.[2]
+          return shape ? guideSpans([shape], 64, 64) : []
+        }
+        const count = Math.abs(dx) + 1
+        const original = Array.from({ length: count }, (_, row) => [
+          Math.min(y, y + dy) + row, Math.min(x, x + dx), Math.max(x, x + dx)
+        ])
+        expect(await spans()).toEqual(original)
+        for (const axis of ['너비', '높이']) {
+          await panel.getByRole('button', { name: `${axis} 늘리기` }).click()
+          await expect(panel.getByText(`${axis} ${count + 1}픽셀`, { exact: true })).toBeVisible()
+          await panel.getByRole('button', { name: `${axis} 줄이기` }).click()
+          await expect(panel.getByText(`${axis} ${count}픽셀`, { exact: true })).toBeVisible()
+          await expect.poll(spans).toEqual(original)
+        }
+        await panel.getByRole('button', { name: '도형 지우기' }).click()
+        await expect(panel.getByRole('button', { name: '3 · 사각형' })).toHaveCount(0)
+      }
 
       await panel.getByRole('button', { name: '울타리 추가' }).click()
       const singles = panel.getByRole('group', { name: '부위 하나' })
