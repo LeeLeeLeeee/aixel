@@ -209,6 +209,12 @@ describe.skipIf(!pythonPath)('W71 새로 그리기 동작', () => {
     expect(missing.length).toBeGreaterThan(0)
     expect(missing).toContain(cuts[0])
     expect(after.canConfirm).toBe(false)
+    // W74f 리뷰: the cuts taken are checked at once, but nothing is said of a cut not drawn yet, nor between it and another.
+    expect(after.rigFailures).toBeDefined()
+    const numbers = missing.map((id) => after.frames.findIndex((frame) => frame.id === id) + 1)
+    const drawnIssues = after.rigFailures!.filter(({ check }) => check === 'drawn')
+    expect(drawnIssues.filter(({ frameId }) => frameId && missing.includes(frameId))).toEqual([])
+    expect(drawnIssues.filter(({ text }) => numbers.some((n) => new RegExp(`(^|[^0-9])${n}(번|→)`).test(text)))).toEqual([])
     expect(drawnCutsToSend(after.frames, 'left').cuts).toEqual(missing)
     await expect(prepareMotionRun({ target: { ...target(), stageId }, task: { kind: 'check', question: '팔이 맞는지' }, worker: { ...codex, choice: { ...codex.choice, tool: 'claude' } }, seenDraftHash: after.draftHash }, options))
       .rejects.toThrow('아직 안 그린 컷')

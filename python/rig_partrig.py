@@ -326,6 +326,12 @@ def inspect(root, out, scratch, args):
         if not isinstance(guides, list) or any(not isinstance(file, str) for file in guides):
             raise ValueError("검사할 자세 그림 목록을 확인해 주세요.")
         request["poseFrames"] = [str(root / file) for file in guides]
+    if generated and "undrawn" in args:
+        # W74f: the cuts of a drawn motion not drawn yet (their numbers), left out of the check.
+        undrawn = args["undrawn"]
+        if not isinstance(undrawn, list) or any(not str(n).isdigit() for n in undrawn):
+            raise ValueError("아직 안 그린 컷 목록을 확인해 주세요.")
+        request["undrawn"] = undrawn
     rig_ops.rigbuild(request, source, built, known=known)
     inspect_outline = not generated and "drawn.outline" not in request["skip"]
     registered = None

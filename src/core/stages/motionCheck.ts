@@ -7,7 +7,7 @@ import type { MotionPicture, RigMotionIssue } from '../../shared/motions'
 import type { PixelDocument } from '../methods/pixel/document'
 import { findRigLayer } from '../methods/pixel/rigChanges'
 import type { SkippedCheck } from './state'
-import type { DrawnRecord } from './drawnCuts'
+import { missingCuts, type DrawnRecord } from './drawnCuts'
 import { inspectDrawnCuts, inspectRigMotion, type RigMotionBuild } from './rigMotion'
 
 type Options = Parameters<typeof inspectRigMotion>[2]
@@ -25,7 +25,9 @@ export interface MotionCheckInput extends RigMotionBuild {
  */
 async function inspectDrawn(input: MotionCheckInput, folder: string, options: Options): Promise<Result> {
   if (!findRigLayer(input.document)) throw new Error('자세 그림을 지은 리그 레이어가 없습니다.')
-  const { failures, skipped } = await inspectDrawnCuts(input, folder, options, input.document)
+  // W74f 리뷰: the check right after a drawing run may meet cuts not drawn yet (the 그림 검토 waits for all of them).
+  const undrawn = input.record ? missingCuts(input.document, input.record) : []
+  const { failures, skipped } = await inspectDrawnCuts(input, folder, options, input.document, undrawn)
   return {
     failures: failures.map((issue): RigMotionIssue => 'check' in issue && issue.check === 'plan' ? { ...issue, notice: true } : issue),
     skipped

@@ -749,8 +749,11 @@ def built_reference(plan, pristine, actual=None, placed_cuts=()):
     return reference
 
 
-def check_drawn(plan, frames, keep, palette, original, line, profile='repaint', outline_counts=True, *, landmarks=None, dither=None, skips=None):
+def check_drawn(plan, frames, keep, palette, original, line, profile='repaint', outline_counts=True, *, landmarks=None, dither=None, skips=None,
+                undrawn=()):
+    """`undrawn`: numbers of the cuts not drawn yet (W74f): nothing is said of them, nor between them and another cut."""
     P = PROFILES[profile]
+    undrawn = set(undrawn)
     skips = skips or Skips()
     notice_rules = {'placement', 'jitter', 'mass', 'same'} if profile == 'generated' else set()
     if P['clean'] == 'warn':
@@ -822,6 +825,9 @@ def check_drawn(plan, frames, keep, palette, original, line, profile='repaint', 
                'innerLine': inner_line(a, line) if clean else None, 'refInnerLine': inner_line(f['img'], line) if clean else None,
                'offPalette': sorted(hexes(a) - palette) if check_palette else []}
         record.append(rec)
+        if k in undrawn:
+            prev = None
+            continue
 
         def issue(rule, text):
             add_issue(k, rule, f'{k}번: {text}')
@@ -895,22 +901,24 @@ def check_drawn(plan, frames, keep, palette, original, line, profile='repaint', 
         prev = (rows, shift)
     area = [int((x[..., 3] > 0).sum()) for x in frames]
     plan_area = [int((f['img'][..., 3] > 0).sum()) for f in plan.frames]
-    for k in range(1, n_fr) if area[0] and plan_area[0] else ():
+    for k in range(1, n_fr) if area[0] and plan_area[0] and 1 not in undrawn else ():
+        if k + 1 in undrawn:
+            continue
         drawn_r, plan_r = area[k] / area[0], plan_area[k] / plan_area[0]
         record[k]['massRatio'] = [round(drawn_r, 3), round(plan_r, 3)]
         if abs(drawn_r - plan_r) > MAX['mass']:
             add_issue(k + 1, 'mass', f"{k + 1}번: 몸집(칠한 칸)이 1번의 {drawn_r:.2f}배 (계획 {plan_r:.2f}배). 몸은 커지거나 줄지 않는다")
     for i in range(n_fr):
         for j in range(i + 1, n_fr):
-            if same_planned_drawing(plan.frames[i], plan.frames[j]):
+            if i + 1 not in undrawn and j + 1 not in undrawn and same_planned_drawing(plan.frames[i], plan.frames[j]):
                 diff = int((frames[i] != frames[j]).any(-1).sum())
                 if diff:
                     add_issue(j + 1, 'same', f"{i + 1}번과 {j + 1}번은 같은 자세인데 그림이 {diff}칸 다름. 같은 그림으로(이어지는 동작으로 넘어갈 때 튐)")
     shimmer = []
     for a_ in range(n_fr - 1):
-        c = drawn_shimmer(plan, frames, allrows, a_, a_ + 1)
+        c = None if {a_ + 1, a_ + 2} & undrawn else drawn_shimmer(plan, frames, allrows, a_, a_ + 1)
         shimmer.append(c)
-        if c > 30:
+        if c is not None and c > 30:
             warns.append({'frame': a_ + 2, 'rule': 'shimmer', 'text': f"{a_ + 1}→{a_ + 2}번: 계획상 그대로인 칸 중 그림만 바뀐 칸 {c}개. 가장자리 손질을 프레임마다 따로 하면 일렁임"})
     for r_ in record:
         r_['shimmerFromPrev'] = shimmer[r_['frame'] - 2] if r_['frame'] > 1 else None
