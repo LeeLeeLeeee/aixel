@@ -307,6 +307,7 @@ export interface RunResult {
   /** data: URLs for the before/after slider: the base draft and the AI draft composite. */
   beforePreview: string | null
   afterPreview: string | null
+  drawnFitWarnings?: string[]
   /** 05 관절 / 부위: joints in the two documents that produced the comparison pictures. */
   jointComparison?: { before: RunRigSnapshot | null; after: RunRigSnapshot }
   /**

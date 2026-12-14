@@ -16,8 +16,8 @@ export function BatchRows({ rows, onChange, busy, outcomes, nameOf, duplicateWar
   busy: boolean
   outcomes: readonly BatchOutcome[]
   duplicateWarnings: readonly string[]
-  /** The name an empty name cell gets from its request, shown in the cell. */
-  nameOf: (request: string) => string
+  /** The generated name shown in an empty name cell. */
+  nameOf: (request: string, index: number) => string
 }): React.JSX.Element {
   const set = (i: number, row: BatchRow): void => onChange(rows.map((old, j) => (j === i ? row : old)))
   return (
@@ -28,7 +28,7 @@ export function BatchRows({ rows, onChange, busy, outcomes, nameOf, duplicateWar
         </thead>
         <tbody>
           {rows.map((row, i) => {
-            const auto = row.request.trim() ? nameOf(row.request.trim()) : ''
+            const auto = row.request.trim() ? nameOf(row.request.trim(), i) : ''
             return (
               <tr key={i}>
                 <td className="batch-no hint">{i + 1}</td>

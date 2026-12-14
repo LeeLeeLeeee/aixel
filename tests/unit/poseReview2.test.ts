@@ -131,7 +131,7 @@ describe('리뷰 8: 부위 나누기 안내', () => {
   it('없는 단추 대신 자세 화면에 있는 AI 단추를 말한다', () => {
     const parts = poseSteps('parts', 'Codex').find(({ name }) => name === '부위 나누기')!
     expect(parts.who).not.toContain('부위 초안 받기')
-    expect(parts.who).toContain('「이 부위만 다시 받기」')
+    expect(parts.who).toContain('「가려진 칸 다시 받기」')
     expect(parts.who).toContain('「가려진 곳 그리기」')
   })
 })

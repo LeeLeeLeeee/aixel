@@ -18,7 +18,7 @@ import {
 import { completeRigStageCli, prepareRigStageCli } from '../../core/stages/rigStageCli'
 import { DESIGN } from '../../core/stages/character'
 import { saveMotionDraft } from '../../core/stages/motionDraft'
-import { drawnAfterDocument } from '../../core/stages/drawnCuts'
+import { drawnAfterDocument, drawnFitWarnings } from '../../core/stages/drawnCuts'
 import { aiKeys, onAiToolError, startAiServer } from '../aiServer'
 import { createRunner, type Runner } from './runner'
 import { defaultBridge, type PreparedRun, type ScriptResult, type StageBridge } from './stageBridge'
@@ -103,6 +103,7 @@ export function stagesBridge(
     },
     motionPreview,
     motionAfterDocument: drawnAfterDocument,
+    motionFitWarnings: drawnFitWarnings,
     async prepareDesignRun(prepared, runDir) {
       if ('motion' in prepared) throw new Error('동작 단계에는 디자인 시안이 없습니다')
       if ('methodScript' in prepared) throw new Error('그림 스크립트에는 디자인 시안이 없습니다.')

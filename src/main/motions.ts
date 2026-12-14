@@ -58,6 +58,8 @@ export function registerMotionsIpc(): void {
     return openMotion(target)
   })
   // 「그래도 짓기」 is a person's choice on the app screen: only this handler calls it (no AI tool, no CLI command).
-  ipcMain.handle(MOTIONS_IPC.buildPastReview, async (_event, target: StageTarget, runId: string, seenDraftHash: string | null, skipCutCleanup?: boolean) =>
-    buildPastMotionReview(target, { runId, seenDraftHash, skipCutCleanup }, await python()))
+  ipcMain.handle(MOTIONS_IPC.buildPastReview, async (event, target: StageTarget, runId: string, seenDraftHash: string | null, skipCutCleanup?: boolean) =>
+    buildPastMotionReview(target, { runId, seenDraftHash, skipCutCleanup }, await python(), (phase) => {
+      if (!event.sender.isDestroyed()) event.sender.send(MOTIONS_IPC.buildPastReviewProgress, target, runId, phase)
+    }))
 }

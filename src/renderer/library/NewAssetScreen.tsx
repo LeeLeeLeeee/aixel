@@ -85,6 +85,7 @@ const EFFECT_MODES: readonly (readonly [EffectMode, string, string])[] = [
 interface BodyChoice {
   value: string
   label: string
+  name?: string
   hint: string
   partRig?: RigBody
   example?: BodyExample
@@ -107,21 +108,22 @@ function bodyChoices(bodies: BodyPlanList | null, initialBody?: SketchCharacterF
   const pinnedValue = initialBody ? `plan:${initialBody.bodyPlan.id}@${initialBody.bodyPlan.version}` : null
   const pinned: BodyChoice[] = initialBody && pinnedValue && !plans.some(({ id, version }) => `plan:${id}@${version}` === pinnedValue)
     ? [{
-      value: pinnedValue, label: `${initialBody.name} ${initialBody.bodyPlan.version}판 (라이브러리)`,
+      value: pinnedValue, name: bodyPlan(initialBody.bodyPlan.id, initialBody.bodyPlan.version)?.label ?? plans.find(({ id }) => id === initialBody.bodyPlan.id)?.label,
+      label: `${initialBody.name} ${initialBody.bodyPlan.version}판 (라이브러리)`,
       hint: confirmedBodyHint(initialBody.bodyPlan.id, initialBody.bodyPlan.version),
       partRig: 'custom', bodyPlan: initialBody.bodyPlan
     }] : []
   return [
     { value: '', label: '몸 틀 없음 (나중에 더할 수 있음)', hint: '기준 그림을 손질한 뒤 동작을 컷마다 그립니다. 몸 틀은 나중에 단계 화면에서 더할 수 있습니다.' },
-    { value: 'biped', label: '사람형 (두발)', hint: '두 다리로 서는 몸입니다. 관절을 잡고 부위를 나눠 동작을 만듭니다.', partRig: 'biped' },
-    { value: 'quadruped', label: '네발짐승 (네발)', hint: '네 다리로 서는 몸입니다. 앞다리와 뒷다리 관절을 잡고 부위를 나눕니다.', partRig: 'quadruped' },
+    { value: 'biped', name: '사람형', label: '사람형 (두발)', hint: '두 다리로 서는 몸입니다. 관절을 잡고 부위를 나눠 동작을 만듭니다.', partRig: 'biped' },
+    { value: 'quadruped', name: '네발짐승', label: '네발짐승 (네발)', hint: '네 다리로 서는 몸입니다. 앞다리와 뒷다리 관절을 잡고 부위를 나눕니다.', partRig: 'quadruped' },
     ...plans.map((item): BodyChoice => ({
-      value: `plan:${item.id}@${item.version}`, label: item.builtIn ? item.label : `${item.label} ${item.version}판 (라이브러리)`,
+      value: `plan:${item.id}@${item.version}`, name: item.label, label: item.builtIn ? item.label : `${item.label} ${item.version}판 (라이브러리)`,
       hint: confirmedBodyHint(item.id, item.version),
       partRig: 'custom', bodyPlan: { id: item.id, version: item.version }
     })),
     ...ASSET_BODY_EXAMPLES.map((example): BodyChoice => ({
-      value: `example:${example.id}`, label: `${example.label} (예시)`, hint: example.features,
+      value: `example:${example.id}`, name: example.label, label: `${example.label} (예시)`, hint: example.features,
       partRig: 'custom', example
     })),
     ...pinned,
@@ -145,6 +147,14 @@ export function typedTimes(text: string, measure: BodyGameSize['measure']): numb
   const times = Number(text)
   const why = gameSizeProblem({ measure, times })
   return why ? { why: `${why}.` } : times
+}
+
+function numberedCharacterName(bodyName: string, used: ReadonlySet<string>): string {
+  for (let i = 1; ; i++) {
+    const suffix = ` ${i}`
+    const name = [...bodyName].slice(0, 40 - suffix.length).join('').trimEnd() + suffix
+    if (!used.has(name)) return name
+  }
 }
 
 /** M47: the plan a choice draws as its small picture (none for 몸 틀 없음 and 직접 구성). */
@@ -494,9 +504,12 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
   const renderCut = renderDesign?.choice.pick?.design
   const renderPng = renderCut && renderDesign?.set.directions.find(({ id }) => id === renderCut.direction)?.frames[renderCut.frame]?.png
   const chosenShape = effectStart === 'template' ? shapes.find((shape) => shape.id === shapeId) : null
+  const autoCharacterName = kind === 'character' && method === '픽셀'
+  const bodyName = body.name ?? '캐릭터'
+  const sourceName = characterStart && !body.name && !request.trim() ? `${characterStart.name ?? '그림'} 픽셀` : null
   const defaultName = layersEffect ? (effectChoice.start === 'template' ? effectTemplate?.name : null) ?? '새 레이어 이펙트'
     : valueEffect ? nameFromRequest(request).slice(0, 40) || chosenShape?.name || '새 값 이펙트'
-    : nameFromRequest(request) || (characterStart ? `${characterStart.name ?? '그림'} 픽셀` : '')
+    : autoCharacterName ? sourceName ?? numberedCharacterName(bodyName, new Set(names)) : nameFromRequest(request)
   const typed = sizeFrom(size, ownHeight)
   // W66 (U5): a typed size the request would refuse says the one value to change before 「만들기」.
   const sizeWhy = typed && typed !== 'missing' ? characterSizeProblem(typed) : null
@@ -601,7 +614,15 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
   // W66 (U6a): the table makes assets the way the one-asset form does with no starting picture: a design run each.
   const batchable = !specialEffect && !importing && !modeling && !design && !joined
   const batchMode = batch && batchable
-  const batchPlan = batchEntries(batchRows, nameFromRequest)
+  const reserved = new Set([...names, ...batchRows.map(({ name }) => name.trim())])
+  const batchNames = batchMode && autoCharacterName ? batchRows.map((row) => {
+    if (row.name.trim() || !row.request.trim()) return ''
+    const name = numberedCharacterName(bodyName, reserved)
+    reserved.add(name)
+    return name
+  }) : []
+  const batchNameOf = (request: string, index: number): string => batchNames[index] || nameFromRequest(request)
+  const batchPlan = batchEntries(batchRows, batchNameOf)
   const why = effectSet ? (busy ? '만드는 중입니다…' : null) : layersEffect ? (busy ? '만드는 중입니다…' : paletteWhy ?? (
     [...madeName].length > 40 ? '이름을 40자까지 적어 주세요.'
       : [...request.trim()].length > 300 ? '요청을 300자까지 적어 주세요.'
@@ -1013,10 +1034,10 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
                 onClick={() => pickBatch(true)}>여러 개 한꺼번에</button>
               <span id="new-batch-why" className="hint new-batch-why">{batchWhy ?? ''}</span>
             </div>
-            {batchMode ? <BatchRows rows={batchRows} onChange={setBatchRows} busy={busy} outcomes={outcomes} nameOf={nameFromRequest} duplicateWarnings={batchPlan.duplicateWarnings} /> : <div className="new-one">
+            {batchMode ? <BatchRows rows={batchRows} onChange={setBatchRows} busy={busy} outcomes={outcomes} nameOf={batchNameOf} duplicateWarnings={batchPlan.duplicateWarnings} /> : <div className="new-one">
               <div>
                 <label className="field-label" htmlFor="new-name">
-                  이름 (비우면 {characterStart ? '자동으로 지음' : '요청 글에서 지음'})
+                  이름 (비우면 {autoCharacterName ? '자동으로 지음' : '요청 글에서 지음'})
                 </label>
                 <input
                   id="new-name"

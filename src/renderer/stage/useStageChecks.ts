@@ -21,6 +21,14 @@ export function checksStale(stage: StageView): boolean {
   return noIsland || (stage.checks?.checks ?? []).some((c) => c.amount === '다시 검사 필요')
 }
 
+/**
+ * W75real-10: a run result taken on a 관절 or 부위 stage makes a new draft whose script checks (부스러기) are not judged
+ * yet, which blocks 확정 until 다시 검사. The draft to check right after accepting, or null.
+ */
+export function recheckAfterAccept(stage: StageView, rig: boolean): string | null {
+  return rig && stage.draft && checksStale(stage) ? stage.draft.documentHash : null
+}
+
 /** 다시 검사 beside the check list: why it is off (or null), the last failed check run, and the press. */
 export interface Recheck { why: string | null; note: string | null; onRun: () => void }
 

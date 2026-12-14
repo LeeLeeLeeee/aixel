@@ -308,10 +308,12 @@ async function act(lib: Library, kind: MannequinDocKind, id: string, action: Man
  * `<template>-<n>`. With `confirm` it is confirmed as v1 at once (「이 캐릭터에 짓기」: the person never visits the
  * library); without, it is a draft to open in the key editor (「키 편집으로 열기」).
  */
-/** The names of the library's motions, drafts included, in lower case (M51: 동작 고르기 picks a name none has). */
-export async function libraryMotionNames(lib: Library): Promise<Set<string>> {
+/** Names are shared across revisions of the same body plan, including its motion drafts. */
+async function libraryMotionNames(lib: Library, bodyId: string): Promise<Set<string>> {
   const all = await ids(lib, 'motion')
-  return new Set((await Promise.all(all.map((other) => readDraft(lib, 'motion', other).then((d) => d.document.name.toLowerCase(), () => null)))).filter((name): name is string => !!name))
+  const names = await Promise.all(all.map((id) => readDraft(lib, 'motion', id).then(({ document }) =>
+    document.template === bodyId ? document.name.toLowerCase() : null, () => null)))
+  return new Set(names.filter((name): name is string => name !== null))
 }
 
 export function addLibraryMotion(lib: Library, base: string, document: MotionDoc, confirm: boolean, madeFor?: string): Promise<{ id: string; version: number | null }> {
@@ -321,8 +323,7 @@ export function addLibraryMotion(lib: Library, base: string, document: MotionDoc
     let n = 1
     while (used.has(`${base}-${n}`)) n++
     const id = `${base}-${n}`
-    // 2판 2-6: a confirmed motion gets a name no other library motion has (「걷기」, then 「걷기 2」), so cards differ.
-    const names = confirm ? await libraryMotionNames(lib) : new Set<string>()
+    const names = confirm ? await libraryMotionNames(lib, document.template) : new Set<string>()
     let name = document.name
     for (let k = 2; names.has(name.toLowerCase()); k++) name = `${document.name} ${k}`
     const doc = parseLibraryDoc({ ...document, name }, '새 동작')

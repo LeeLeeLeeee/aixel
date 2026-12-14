@@ -8,6 +8,14 @@ import { useDesignPlacement, type Box } from './designPlacement'
 
 export type Backdrop = 'dark' | 'light'
 
+/**
+ * W75real-26: the cells a 부위 run changed, as bare squares (none past `max`, the slider shows them). A name tag would
+ * cover the few cells of a small part; the line under the picture says what the squares are.
+ */
+export function partRunMarks(cells: readonly CellPoint[], max: number): Mark[] {
+  return cells.length > max ? [] : cells.map((cell, i) => ({ key: `r${i}`, cell, label: null, strong: true }))
+}
+
 export interface Mark {
   key: string
   cell: CellPoint

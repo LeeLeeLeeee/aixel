@@ -15,7 +15,7 @@ import { versionRef } from '../../src/core/stages/state'
 import { drawPoseFit, guideImage } from '../../src/core/methods/pixel/mannequin'
 import { blankImage, decodePng, pixelAt, setPixel } from '../../src/core/png'
 import { wheelRadius } from '../../src/shared/bodyMotion'
-import type { MotionDoc } from '../../src/shared/mannequinMotion'
+import { defaultMotions, type MotionDoc } from '../../src/shared/mannequinMotion'
 import { posedModel, projectJoints } from '../../src/shared/mannequinModel'
 import { basisOf, defaultValues, templateById, templateMotion } from '../../src/shared/motionTemplates'
 import { DIRECTIONS_STAGE, directionPartsStage } from '../../src/shared/rig'
@@ -27,6 +27,21 @@ import { confirmTestFit, confirmTestStage, runTestRigStage, seedTouch } from '..
 // 08 was confirmed after the press started (from the same motion 판), and builds a library motion from the 판 asked.
 const pythonPath = process.env.AIXEL_TEST_PYTHON
 const options = { resourceRoot: resolve(__dirname, '../..'), pythonPath }
+
+const copyMotionNames = libraryBaseline(async () => null)
+
+it('몸 틀마다 같은 이름의 확정 동작을 따로 센다', async () => {
+  const { lib } = await copyMotionNames()
+  const human = defaultMotions('humanoid').find(({ id }) => id === 'humanoid-walk')!.doc
+  const animal = defaultMotions('quadruped').find(({ id }) => id === 'quadruped-walk')!.doc
+  const saved = await addLibraryMotion(lib, 'humanoid-walk', { ...human, name: '걷기' }, true)
+  const other = await addLibraryMotion(lib, 'quadruped-walk', { ...animal, name: '걷기' }, true)
+  const repeat = await addLibraryMotion(lib, 'quadruped-walk', { ...animal, name: '걷기' }, true)
+
+  expect((await openLibraryDoc(lib, 'motion', saved.id)).document.name).toBe('걷기')
+  expect((await openLibraryDoc(lib, 'motion', other.id)).document.name).toBe('걷기')
+  expect((await openLibraryDoc(lib, 'motion', repeat.id)).document.name).toBe('걷기 2')
+})
 
 describe.skipIf(!pythonPath)('M11d-2 짓기 기록: 이름 먼저, 나중 08, 판 고정', () => {
   let lib: Library

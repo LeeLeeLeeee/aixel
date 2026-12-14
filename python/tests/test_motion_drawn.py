@@ -4,11 +4,12 @@ from pathlib import Path
 import sys
 
 import numpy as np
+import pytest
 from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from motion import draw_fit, draw_sheet
+from motion import box_of, draw_fit, draw_sheet
 
 INK = (40, 40, 40, 255)
 SKIN = (220, 180, 140, 255)
@@ -189,3 +190,59 @@ def test_wide_canvas_leaves_room_below_the_feet(tmp_path):
         assert report["cuts"][i - 1]["touches"] is False
         frame = np.asarray(Image.open(tmp_path / f"frame-{i}.png").convert("RGBA"))
         assert (frame[..., 3] > 0).tolist() == (body[..., 3] > 0).tolist(), i
+
+@pytest.mark.parametrize("count", [1, 2, 3])
+def test_wide_draw_matches_base_width_despite_taller_poses(tmp_path, count):
+    width, height = 40, 18
+    body = np.zeros((height, width, 4), np.uint8)
+    body[8:16, 3:37] = SKIN
+    save(tmp_path, "base.png", body)
+    (tmp_path / "out").mkdir()
+    size = 1 if count == 1 else 2
+    side = width * 5
+    (tmp_path / "motion.json").write_text(json.dumps({"size": size, "cuts": [{}] * count}))
+    sheet = Image.new("RGBA", (side * size, side * size))
+    for i in range(count):
+        pose = body.copy()
+        pose[2:8, 5 + i:11 + i] = SKIN
+        save(tmp_path, f"pose-{i + 1}.png", pose)
+        cell = Image.fromarray(body).resize((width * 4, height * 4), Image.Resampling.NEAREST)
+        sheet.paste(cell, (i % size * side, i // size * side + 44))
+    sheet.save(tmp_path / "out" / "candidate-1.png")
+    draw_fit(tmp_path)
+    assert json.loads((tmp_path / "import.json").read_text())["step"] == 4
+    assert box_of(np.array(opened_frame(tmp_path))[..., 3] > 0) == (3, 8, 37, 16)
+
+
+def opened_frame(folder):
+    with Image.open(folder / "frame-1.png") as frame:
+        return frame.copy()
+
+
+def test_overflow_is_counted_and_the_crop_stays_canvas_sized(tmp_path):
+    pose = figure(H - 12, 5)
+    setup(tmp_path, [pose])
+    wider = np.zeros((S, S, 4), np.uint8)
+    wider[H - 12:, 1:19] = SKIN
+    Image.fromarray(wider).resize((S * 4, S * 4), Image.Resampling.NEAREST).save(tmp_path / "out" / "candidate-1.png")
+    draw_fit(tmp_path)
+    cut = json.loads((tmp_path / "import.json").read_text())["cuts"][0]
+    assert cut["clipped"] == 24
+    frame = opened_frame(tmp_path)
+    assert frame.size == (W, H)
+    assert np.count_nonzero(np.array(frame)[..., 3]) == np.count_nonzero(wider[..., 3]) - cut["clipped"]
+    assert "celAt" not in cut
+
+
+def test_tall_draw_keeps_the_original_alignment_when_its_start_fits(tmp_path):
+    drawn = figure(H - 12, 5, width=5)
+    drawn[H - 12, 0] = INK
+    pose = np.zeros_like(drawn)
+    pose[:, :-2] = drawn[:, 2:]
+    size = setup(tmp_path, [pose])
+    ai_sheet(tmp_path, [drawn], size, 4, [(0, 0)])
+    draw_fit(tmp_path)
+    cut = json.loads((tmp_path / "import.json").read_text())["cuts"][0]
+    assert cut["overlap"] == 1
+    assert cut["clipped"] == 1
+    assert (tmp_path / "frame-1.png").read_bytes() == (tmp_path / "pose-1.png").read_bytes()

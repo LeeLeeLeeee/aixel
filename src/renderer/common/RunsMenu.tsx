@@ -31,7 +31,7 @@ function useStageLabels(root: string | null, assetIds: string[], on: boolean): M
 }
 
 /** 「실행 N개 도는 중」: with runs going it opens the list of them, each with a button to its screen. */
-export function RunsMenu({ root, queue }: { root: string | null; queue: RunQueueView | null }): React.JSX.Element {
+export function RunsMenu({ root, queue, localWork }: { root: string | null; queue: RunQueueView | null; localWork?: string }): React.JSX.Element {
   const nav = useContext(RunNavContext)
   const [open, setOpen] = useState(false)
   const [now, setNow] = useState(Date.now())
@@ -46,7 +46,7 @@ export function RunsMenu({ root, queue }: { root: string | null; queue: RunQueue
   useEffect(() => {
     if (!runs.length) setOpen(false)
   }, [runs.length])
-  const text = queue ? queueText(queue.running.length, queue.waiting.length) : ''
+  const text = !runs.length && localWork ? localWork : queue ? queueText(queue.running.length, queue.waiting.length) : ''
   if (!nav || !runs.length) return <span className="top-runs">{text}</span>
   return (
     <span className="top-runs">

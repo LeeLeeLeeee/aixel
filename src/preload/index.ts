@@ -181,6 +181,7 @@ contextBridge.exposeInMainWorld('aixelExport', exportApi)
 
 // 동작 단계 (M4).
 import { MOTIONS_IPC, type AixelMotionsApi } from '../shared/motions'
+import type { StageTarget } from '../shared/stages'
 
 const motionsApi: AixelMotionsApi = {
   list: (target) => ipcRenderer.invoke(MOTIONS_IPC.list, target),
@@ -193,7 +194,18 @@ const motionsApi: AixelMotionsApi = {
   fromModel: (target, request) => ipcRenderer.invoke(MOTIONS_IPC.fromModel, target, request),
   takeModel: (target, choices, skipCutCleanup) => ipcRenderer.invoke(MOTIONS_IPC.takeModel, target, choices, skipCutCleanup),
   attachShort: (target, skipCutCleanup) => ipcRenderer.invoke(MOTIONS_IPC.attachShort, target, skipCutCleanup),
-  buildPastReview: (target, runId, seenDraftHash, skipCutCleanup) => ipcRenderer.invoke(MOTIONS_IPC.buildPastReview, target, runId, seenDraftHash, skipCutCleanup),
+  buildPastReview: async (target, runId, seenDraftHash, skipCutCleanup, onProgress) => {
+    const channel = MOTIONS_IPC.buildPastReviewProgress
+    const handler = (_event: Electron.IpcRendererEvent, stage: StageTarget, reviewedRunId: string, phase: string): void => {
+      if (reviewedRunId === runId && stage.root === target.root && stage.assetId === target.assetId && stage.stageId === target.stageId) onProgress?.(phase)
+    }
+    ipcRenderer.on(channel, handler)
+    try {
+      return await ipcRenderer.invoke(MOTIONS_IPC.buildPastReview, target, runId, seenDraftHash, skipCutCleanup)
+    } finally {
+      ipcRenderer.removeListener(channel, handler)
+    }
+  },
   pick: (target, request, worker) => ipcRenderer.invoke(MOTIONS_IPC.pick, target, request, worker),
   resumePick: (target, name, worker) => ipcRenderer.invoke(MOTIONS_IPC.resumePick, target, name, worker),
   stopPick: (target, name) => ipcRenderer.invoke(MOTIONS_IPC.stopPick, target, name),
