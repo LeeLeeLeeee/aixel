@@ -1134,7 +1134,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
               <p className="hint body-hint" id="new-part-rig-hint">{body.hint}</p>
               {gameSize ? (
                 <div className="body-size" role="group" aria-label="게임 크기">
-                  <p className="hint">{bodySizeLine(gameSize.label, { ...gameSize.size, times: sizeTimes ?? gameSize.size.times }, currentHeight)}</p>
+                  <p className="hint">{bodySizeLine(gameSize.label, { ...gameSize.size, times: sizeTimes ?? gameSize.size.times }, sizeBase.characterHeight)}</p>
                   <label className="size-field">
                     <span className="hint">사람 키의 배수</span>
                     <input className="input input-sm" inputMode="decimal" aria-label="사람 키의 배수" placeholder={String(gameSize.size.times)} disabled={busy}

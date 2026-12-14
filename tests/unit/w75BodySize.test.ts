@@ -13,7 +13,12 @@ import { bodySizeLine } from '../../src/shared/bodySize'
 import { NO_PROFILE_DEFAULTS, type StageDefaults } from '../../src/shared/stages'
 import { designSizeWords } from '../../src/renderer/stage/tasks/DesignTask'
 import { choiceGameSize, typedTimes } from '../../src/renderer/library/NewAssetScreen'
-import { DARK, tempDir, tempLibrary } from './helpers'
+import { bodyPlanConfirmWhy, gameSizeTypedWhy } from '../../src/renderer/library/BodyPlanEditor'
+import { DARK, RED, tempDir, tempLibrary, writeSamplePng } from './helpers'
+import { openAsset } from '../../src/core/asset'
+import { writeExportBundle } from '../../src/core/exportBundle'
+import { importPicture } from '../../src/core/importPicture'
+import { StageStore } from '../../src/core/stage'
 
 // W75 size (W75real-07): 누운 몸(물개)은 사람 키 48칸이 아니라 몸길이를 사람 키의 배수로 맞춘다. 사람형, 네발, 몸 틀
 // 없는 캐릭터와 이미 만든 캐릭터는 그대로다.
@@ -64,20 +69,20 @@ describe('캐릭터를 만들 때 크기를 담는다', () => {
     const fish = withBodySize(base, bodyPlan('fish', 1))
     expect(fish.characterHeight).toBe(base.characterHeight)
     expect(fish.canvas).toEqual(base.canvas)
-    expect(fish.bodySize).toEqual({ measure: 'length', times: 0.5, cells: 24 })
-    expect(withBodySize(base, bodyPlan('fish', 1), 2).bodySize).toEqual({ measure: 'length', times: 2, cells: 96 })
+    expect(fish.bodySize).toEqual({ measure: 'length', times: 0.5, cells: 24, personHeight: 48 })
+    expect(withBodySize(base, bodyPlan('fish', 1), 2).bodySize).toEqual({ measure: 'length', times: 2, cells: 96, personHeight: 48 })
   })
 
   it('물개 예시로 만들면 몸길이 48칸, 사람형과 네발은 전과 같다', async () => {
     const lib = await tempLibrary()
     const make = (over: Record<string, unknown>) => createCharacter(lib.root, { name: 'x', request: 'x', gameId: null, partRig: 'custom', mannequin: true, ...over } as Parameters<typeof createCharacter>[1])
     const seal = await make({ bodyExample: 'seal' })
-    expect(seal.defaults.bodySize).toEqual({ measure: 'length', times: 1, cells: 48 })
+    expect(seal.defaults.bodySize).toEqual({ measure: 'length', times: 1, cells: 48, personHeight: 48 })
     expect(seal.defaults.characterHeight).toBe(48)
     const whale = await make({ bodyExample: 'whale', sizeTimes: 3 })
-    expect(whale.defaults.bodySize).toEqual({ measure: 'length', times: 3, cells: 144 })
+    expect(whale.defaults.bodySize).toEqual({ measure: 'length', times: 3, cells: 144, personHeight: 48 })
     const saved = JSON.parse(await readFile(join(whale.asset.dir, 'character-request.json'), 'utf8'))
-    expect(saved.defaults.bodySize).toEqual({ measure: 'length', times: 3, cells: 144 })
+    expect(saved.defaults.bodySize).toEqual({ measure: 'length', times: 3, cells: 144, personHeight: 48 })
     for (const over of [{ partRig: 'biped' }, { partRig: 'quadruped' }, { partRig: 'biped', mannequin: false }]) {
       const made = await make(over)
       expect(made.defaults.bodySize).toBeUndefined()
@@ -95,7 +100,7 @@ describe('디자인 요청 글과 고르기 줄', () => {
     const plain = promptSize(base, true, null, true)
     expect(plain.size).toBe('키 48px')
     expect(plain.design).toContain('원본의 가로세로 비율만 1:1에 가깝게 맞춥니다.')
-    const seal = promptSize({ ...base, bodySize: { measure: 'length', times: 1, cells: 48 } }, true, 2.8, true)
+    const seal = promptSize({ ...base, bodySize: { measure: 'length', times: 1, cells: 48, personHeight: 48 } }, true, 2.8, true)
     expect(seal.size).toBe('몸길이 48px(사람 키 48px의 1배)')
     expect(seal.design).toContain('가로:세로 약 2.8:1')
     expect(seal.design).not.toContain('1:1')
@@ -105,7 +110,7 @@ describe('디자인 요청 글과 고르기 줄', () => {
     const plan = { template: 'seal', templateVersion: 1, label: '물개' }
     expect(designSizeWords({ characterHeight: 48, bodySize: null, bodyPlan: plan }))
       .toEqual({ name: '캐릭터 키', short: '키 48칸', line: '48칸 · 몸 틀 물개에 맞춤' })
-    expect(designSizeWords({ characterHeight: 48, bodySize: { measure: 'length', times: 1, cells: 48 }, bodyPlan: plan }))
+    expect(designSizeWords({ characterHeight: 48, bodySize: { measure: 'length', times: 1, cells: 48, personHeight: 48 }, bodyPlan: plan }))
       .toEqual({ name: '몸길이', short: '몸길이 48칸', line: '48칸 · 사람 키 48칸의 1배 · 몸 틀 물개 기준' })
   })
 })
@@ -125,10 +130,10 @@ describe('몸 틀 편집기의 게임 크기', () => {
 })
 
 describe.skipIf(!pythonPath)('픽셀 원본을 몸길이에 맞춘다', () => {
-  async function pixel(spec: Record<string, unknown>): Promise<{ box: { width: number; height: number }; checks: { id: string; label: string; ok: boolean }[] }> {
+  async function pixel(spec: Record<string, unknown>, body = { width: 300, height: 100 }): Promise<{ size: { width: number; height: number }; box: { width: number; height: number }; checks: { id: string; label: string; ok: boolean }[] }> {
     const dir = await tempDir()
-    const image = blankImage(320, 120)
-    for (let y = 10; y < 110; y++) for (let x = 10; x < 310; x++) setPixel(image, x, y, DARK)
+    const image = blankImage(body.width + 20, body.height + 20)
+    for (let y = 10; y < body.height + 10; y++) for (let x = 10; x < body.width + 10; x++) setPixel(image, x, y, DARK)
     await writeFile(join(dir, 'input.png'), encodePng(image))
     await writeFile(join(dir, 'input.json'), JSON.stringify({
       width: 48, height: 48, characterHeight: 48, palette: [DARK], maxColors: 12, stageId: '02-pixel', fromDesign: true, widen: true, check: false, cells: null, ...spec
@@ -141,7 +146,7 @@ describe.skipIf(!pythonPath)('픽셀 원본을 몸길이에 맞춘다', () => {
       left = Math.min(left, x); right = Math.max(right, x); top = Math.min(top, y); bottom = Math.max(bottom, y)
     }
     const checks = JSON.parse(await readFile(join(dir, 'checks.json'), 'utf8')).checks
-    return { box: { width: right - left + 1, height: bottom - top + 1 }, checks }
+    return { size: { width: out.width, height: out.height }, box: { width: right - left + 1, height: bottom - top + 1 }, checks }
   }
 
   it('몸길이 48칸이면 3:1 몸은 48×16 안팎, 검사 이름은 몸길이', async () => {
@@ -155,5 +160,58 @@ describe.skipIf(!pythonPath)('픽셀 원본을 몸길이에 맞춘다', () => {
     const { box, checks } = await pixel({})
     expect(Math.abs(box.height - 48)).toBeLessThanOrEqual(2)
     expect(checks.find(({ id }) => id === 'height')).toMatchObject({ label: '캐릭터 키' })
+  })
+
+  it('리뷰 2: 세로로 긴 몸(탑다운에서 아래를 보는 물고기)은 긴 쪽을 몸길이로 잰다', async () => {
+    const { box, checks } = await pixel({ bodyLength: 24 }, { width: 100, height: 300 })
+    expect(Math.abs(box.height - 24)).toBeLessThanOrEqual(2)
+    expect(Math.abs(box.width - 8)).toBeLessThanOrEqual(2)
+    expect(checks.find(({ id }) => id === 'height')).toMatchObject({ label: '몸길이', ok: true })
+  })
+
+  it('리뷰 3: 긴 몸의 높이가 그림판에 안 들어가면 그림판 높이도 8칸 단위로 늘린다', async () => {
+    const { size, box, checks } = await pixel({ width: 64, height: 64, bodyLength: 192 }, { width: 400, height: 200 })
+    expect(Math.abs(box.width - 192)).toBeLessThanOrEqual(3)
+    expect(Math.abs(box.height - 96)).toBeLessThanOrEqual(3)
+    expect(size.height % 8).toBe(0)
+    expect(size.height).toBeGreaterThanOrEqual(box.height + 2)
+    expect(checks.find(({ id }) => id === 'canvasWidened')).toBeTruthy()
+  })
+})
+
+describe('리뷰 고침', () => {
+  it('리뷰 4: 이 캐릭터만 정한 키가 아니라 게임의 사람 키를 배수의 기준으로 쓴다', async () => {
+    const lib = await tempLibrary()
+    const { defaults } = await createCharacter(lib.root, {
+      name: 'x', request: 'x', gameId: null, partRig: 'custom', bodyPlan: { id: 'fish', version: 1 }, mannequin: true, size: { characterHeight: 24 }, sizeTimes: 0.5
+    })
+    expect(defaults.characterHeight).toBe(24)
+    expect(defaults.bodySize).toEqual({ measure: 'length', times: 0.5, cells: 24, personHeight: 48 })
+    expect(promptSize(defaults, false, null, true).size).toBe('몸길이 24px(사람 키 48px의 0.5배)')
+    expect(designSizeWords({ characterHeight: 24, bodySize: defaults.bodySize, bodyPlan: null }).line).toBe('24칸 · 사람 키 48칸의 0.5배 기준')
+  })
+
+  it('리뷰 7: 범위 밖 배수를 적어 두면 「판 확정」을 잠그고 까닭을 말한다', () => {
+    const size = { measure: 'length' as const, times: 1 }
+    expect(gameSizeTypedWhy('9', size)).toBe('사람 키의 배수는 0.1–8입니다.')
+    expect(gameSizeTypedWhy('', size)).toBe('사람 키의 배수는 0.1–8입니다.')
+    expect(gameSizeTypedWhy('1.5', size)).toBeNull()
+    expect(gameSizeTypedWhy('9', null)).toBeNull()
+    expect(bodyPlanConfirmWhy(null, '사람 키의 배수는 0.1–8입니다.')).toBe('게임 크기의 배수를 고친 뒤 확정합니다. 사람 키의 배수는 0.1–8입니다.')
+    expect(bodyPlanConfirmWhy('바뀐 것이 없습니다', null)).toBe('바뀐 것이 없습니다')
+    expect(bodyPlanConfirmWhy(null, null)).toBeNull()
+  })
+
+  it('리뷰 1: 게임으로 보내는 묶음에 잰 곳과 배수를 담는다(없는 캐릭터는 그대로)', async () => {
+    const lib = await tempLibrary()
+    const send = async (bodySize: unknown) => {
+      const { assetId } = await importPicture(lib, await writeSamplePng(await tempDir()), { name: '물개', palette: [DARK, RED] })
+      const asset = await openAsset(lib, assetId)
+      if (bodySize) await writeFile(join(asset.dir, 'character-request.json'), JSON.stringify({ request: '물개', profile: null, references: [], defaults: { ...base, bodySize } }))
+      await new StageStore(asset, '04-touch').commitVersion('human')
+      return (await writeExportBundle(lib, assetId)).exportJson
+    }
+    expect((await send({ measure: 'length', times: 1, cells: 48, personHeight: 48 })).bodySize).toEqual({ measure: 'length', times: 1, cells: 48, personHeight: 48 })
+    expect(await send(null)).not.toHaveProperty('bodySize')
   })
 })

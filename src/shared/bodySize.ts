@@ -15,6 +15,8 @@ export interface BodyGameSize {
 /** The character's measure in cells, worked out when it was made from its plan's `gameSize` and the person height. */
 export interface BodySize extends BodyGameSize {
   cells: number
+  /** The game's person height the multiple was taken of (리뷰 4: not a height typed for this one character). */
+  personHeight: number
 }
 
 export const MEASURE_WORDS: Record<BodyMeasure, string> = { height: '키', length: '몸길이' }

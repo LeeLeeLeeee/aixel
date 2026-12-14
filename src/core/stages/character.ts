@@ -286,7 +286,7 @@ export function defaultsFor(profile: GameProfile | null): StageDefaults {
  * W75 size: a plan's game size (or the multiple typed for this character) taken into the defaults. 몸길이: fitted to
  * `cells` long, the person height kept for the words; 키: the character height becomes `cells`. No game size: as before.
  */
-export function withBodySize(defaults: StageDefaults, plan: MannequinTemplate | null, times?: number): StageDefaults {
+export function withBodySize(defaults: StageDefaults, plan: MannequinTemplate | null, times?: number, personHeight = defaults.characterHeight): StageDefaults {
   const gameSize = plan?.gameSize
   if (!gameSize) {
     if (times !== undefined) throw new Error('이 몸 틀은 사람 키의 배수를 고르지 않습니다. 키는 「이 캐릭터만 키 따로 정하기」로 정합니다')
@@ -295,7 +295,7 @@ export function withBodySize(defaults: StageDefaults, plan: MannequinTemplate | 
   const size = { measure: gameSize.measure, times: times ?? gameSize.times }
   const why = gameSizeProblem(size)
   if (why) throw new Error(why)
-  const bodySize = { ...size, cells: bodySizeCells(defaults.characterHeight, size.times) }
+  const bodySize = { ...size, cells: bodySizeCells(personHeight, size.times), personHeight }
   if (size.measure === 'length') return { ...defaults, bodySize }
   return { ...defaults, bodySize, characterHeight: bodySize.cells, canvas: defaults.personSize ? defaults.canvas : boardForHeight(defaults, bodySize.cells) }
 }
@@ -342,7 +342,8 @@ export async function createCharacter(root: string, input: CharacterRequest): Pr
   const plan = input.bodyExample === undefined ? input.bodyPlan : await useBodyExample(lib, input.bodyExample)
   const body = { partRig, ...(plan ? { bodyPlan: { id: plan.id, version: plan.version } } : {}) }
   if (plan) await loadLibraryBodyPlans(lib)
-  const sized = withBodySize(defaults, plan ? bodyPlan(plan.id, plan.version) : null, input.sizeTimes)
+  // 리뷰 4: the multiple is of the game's person height, not of a height typed for this character alone.
+  const sized = withBodySize(defaults, plan ? bodyPlan(plan.id, plan.version) : null, input.sizeTimes, base.characterHeight)
   const asset = await createAsset(lib, { name, kind: 'character', method: 'pixel', ...body, directionSet, mannequin, profile: profile && { gameId: profile.gameId, version: profile.version } }, async (staged) => {
     const references: CharacterSpec['references'] = []
     for (const entry of profile?.characters ?? []) references.push({ name: entry.name, blob: await staged.blobs.put(await profilePicture(lib, entry), 'png') })

@@ -21,7 +21,8 @@ import { findRigLayer } from './methods/pixel/rigChanges'
 import { partLabel } from './methods/pixel/rigNames'
 import { decodePng, type Rgba } from './png'
 import { StageStore, type InputRef } from './stage'
-import { directionDefaults, JOINTS, PARTS, TOUCH } from './stages/character'
+import { directionDefaults, JOINTS, PARTS, readCharacterSpec, TOUCH } from './stages/character'
+import type { BodyGameSize } from '../shared/bodySize'
 import { body } from './stages/pictures'
 import { readPinned, versionRef } from './stages/state'
 
@@ -33,6 +34,8 @@ export interface PartsSource {
   /** The 06 version read. */
   parts: InputRef
   start: BodyStart
+  /** W75 size 리뷰 6: the character's game size, so a plan made from its parts fits the next one the same way. */
+  gameSize: BodyGameSize | null
 }
 
 /** A part name without its side: 「먼 아래팔」 → 「아래팔」 (the plan adds 왼, 오른 to a 좌우 짝). */
@@ -111,7 +114,9 @@ export async function readPartsSource(asset: AssetHandle): Promise<PartsSource> 
   const input = await partsInputFrom(layer, rig.document.frames[0].id, asset.blobs, { width: rig.document.width, height: rig.document.height }, await characterView(asset))
   const partRig = asset.meta.partRig
   const start: BodyStart = partRig === 'biped' ? { template: 'humanoid' } : partRig === 'quadruped' ? { template: 'quadruped' } : null
-  return { input, picture, skeleton: layer.skeleton!, parts: versionRef(asset, rig), start }
+  const size = (await readCharacterSpec(asset)).defaults.bodySize
+  const gameSize = size ? { measure: size.measure, times: size.times } : null
+  return { input, picture, skeleton: layer.skeleton!, parts: versionRef(asset, rig), start, gameSize }
 }
 
 export interface PartsDraftCheck {

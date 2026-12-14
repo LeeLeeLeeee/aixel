@@ -498,7 +498,7 @@ export function planSideAspect(meta: StageContext['asset']['meta']): number | nu
 export function promptSize(defaults: StageDefaults, design: boolean, sideAspect: number | null, side: boolean): { size: string; design: string } {
   const { width, height } = defaults.canvas
   const length = defaults.bodySize?.measure === 'length' ? defaults.bodySize : null
-  const size = length ? `${MEASURE_WORDS.length} ${length.cells}px(사람 키 ${defaults.characterHeight}px의 ${timesText(length.times)})` : `키 ${defaults.characterHeight}px`
+  const size = length ? `${MEASURE_WORDS.length} ${length.cells}px(사람 키 ${length.personHeight}px의 ${timesText(length.times)})` : `키 ${defaults.characterHeight}px`
   // 흠 19: a design draws a large original; the cell size is where 02 shrinks it, so it must not filter the original.
   const shrink = '이 크기는 02 픽셀이 시안을 줄여 맞출 최종 칸 수이고 참고만 합니다. 시안 원본은 크게 그리고 원본 크기로 거르지 않습니다.'
   const shape = !length ? `원본의 가로세로 비율만 ${aspect(width, height)}에 가깝게 맞춥니다.`

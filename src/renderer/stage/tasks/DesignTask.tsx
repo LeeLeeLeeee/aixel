@@ -99,7 +99,7 @@ export function designSizeWords(view: Pick<DesignPreview, 'characterHeight' | 'b
   if (length) {
     return {
       name: '몸길이', short: `몸길이 ${length.cells}칸`,
-      line: `${length.cells}칸 · 사람 키 ${view.characterHeight}칸의 ${timesText(length.times)}${plan} 기준`
+      line: `${length.cells}칸 · 사람 키 ${length.personHeight}칸의 ${timesText(length.times)}${plan} 기준`
     }
   }
   return { name: '캐릭터 키', short: `키 ${view.characterHeight}칸`, line: `${view.characterHeight}칸${plan ? `${plan}에 맞춤` : ''}` }

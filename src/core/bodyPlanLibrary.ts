@@ -20,7 +20,7 @@ import { hashJson } from './hash'
 import { asRecord } from './json'
 import { listAssetIds, type Library } from './library'
 import { editStructure } from '../shared/bodyPlanEdit'
-import { gameSizeProblem, MEASURE_WORDS, timesText } from '../shared/bodySize'
+import { gameSizeProblem, MEASURE_WORDS, timesText, type BodyGameSize } from '../shared/bodySize'
 import { buildBodyPlan } from '../shared/partsToBody'
 import { draftPlan, FROM_MODEL_WHY, partsDraftReport, partsFit, partsSourceProblem, readPartsSource } from './partsToBody'
 import type { AssetHandle } from './asset'
@@ -119,17 +119,23 @@ export async function planForAsset(lib: Library, assetId: string): Promise<strin
  * M12d 「부위로 몸 틀 초안 만들기」 (design-m12d 1-1, 3-2): the rule draft of a character's confirmed 06, every AI value
  * at its default. Pressed again for the same character, the draft goes onto that plan as one more undo step.
  */
+/** W75 size 리뷰 6: a plan built again from parts keeps the game size it had or the character's. */
+export function withGameSize(size: BodyGameSize | null | undefined): { gameSize?: BodyGameSize } {
+  return size ? { gameSize: { measure: size.measure, times: size.times } } : {}
+}
+
 async function startFromParts(lib: Library, assetId: string, label: string): Promise<string> {
   const asset = await openAsset(lib, assetId)
   const source = await readPartsSource(asset)
   const name = label.trim() || `${asset.meta.name} 몸`
   const existing = await planForAsset(lib, assetId)
   const id = existing ?? freeId(source.start?.template ?? 'body', new Set([...await planIds(lib), ...bodyPlanIds()]))
-  const document: Raw = { ...buildBodyPlan(source.input, { label: name }, source.start, id), id, version: 1, label: name }
+  const document: Raw = { ...buildBodyPlan(source.input, { label: name }, source.start, id), id, version: 1, label: name, ...withGameSize(source.gameSize) }
   readBodyPlan(document, name)
   if (existing) {
     const view = await openBodyPlan(lib, existing)
-    await actBodyPlan(lib, existing, { type: 'replace', hash: view.hash, document: { ...document, label: String(view.document.label) }, reason: '규칙 초안(부위에서 다시)' })
+    const kept = { ...document, label: String(view.document.label), ...withGameSize((view.document.gameSize as BodyGameSize | undefined) ?? source.gameSize) }
+    await actBodyPlan(lib, existing, { type: 'replace', hash: view.hash, document: kept, reason: '규칙 초안(부위에서 다시)' })
     return existing
   }
   await mkdir(join(planDir(lib, id), 'versions'), { recursive: true })

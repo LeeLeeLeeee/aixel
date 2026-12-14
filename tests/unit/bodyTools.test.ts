@@ -28,6 +28,7 @@ import { StageStore } from '../../src/core/stage'
 import { JOINTS, PARTS, TOUCH } from '../../src/core/stages/character'
 import { versionRef } from '../../src/core/stages/state'
 import { tempLibrary } from './helpers'
+import { NO_PROFILE_DEFAULTS } from '../../src/shared/stages'
 
 const MOUSE = join(__dirname, '..', '..', 'python', 'tests', 'fixtures', 'mouse_2')
 
@@ -341,5 +342,32 @@ describe('M12d 이어서: 틀 부위 놓기, 실행 한 단계', () => {
     await callTool({ key: key2, isLive: () => true }, 'body_edit', { baseHash: again.hash, edit: { type: 'size', part: 'head', length: 1.2, thick: 1 } })
     const second = await actBodyPlan(lib, id, { type: 'undo', hash: await hash() })
     expect(second.hash).toBe(view.hash)
+  })
+})
+
+describe('W75 size 리뷰 6: 부위에서 만든 몸 틀과 AI 초안에 게임 크기를 잇는다', () => {
+  it('몸길이로 재는 캐릭터의 부위에서 만든 몸 틀은 그 게임 크기를 가지고, AI 초안도 지우지 않고, AI가 고칠 수 있다', async () => {
+    const lib = await tempLibrary()
+    const assetId = await mouse(lib)
+    const request = join(lib.root, 'assets', assetId, 'character-request.json')
+    const bodySize = { measure: 'length', times: 0.5, cells: 24, personHeight: 48 }
+    await writeFile(request, JSON.stringify({ request: '생쥐', profile: null, references: [], defaults: { ...NO_PROFILE_DEFAULTS, bodySize } }))
+    const id = await startBodyPlan(lib, { parts: assetId }, '')
+    expect((await openBodyPlan(lib, id)).document.gameSize).toEqual({ measure: 'length', times: 0.5 })
+
+    const ring = new KeyRing()
+    const key = ring.issue({ runId: 'r1', libraryRoot: lib.root, assets: [assetId], stageId: PARTS, permission: 'edit', bodyPlan: { id, assetId } })
+    const ctx = { key, isLive: () => ring.isLive(key.token) }
+    const choices = { label: '생쥐 몸' }
+    await callTool(ctx, 'body_propose', { baseHash: (await openBodyPlan(lib, id)).hash, choices, reason: '초안' })
+    expect((await openBodyPlan(lib, id)).document.gameSize).toEqual({ measure: 'length', times: 0.5 })
+    await callTool(ctx, 'body_edit', { baseHash: (await openBodyPlan(lib, id)).hash, edit: { type: 'gameSize', size: { measure: 'length', times: 0.8 } } })
+    expect((await openBodyPlan(lib, id)).document.gameSize).toEqual({ measure: 'length', times: 0.8 })
+  })
+
+  it('게임 크기가 없는 캐릭터의 부위에서 만든 몸 틀에는 게임 크기가 없다', async () => {
+    const lib = await tempLibrary()
+    const id = await startBodyPlan(lib, { parts: await mouse(lib) }, '')
+    expect((await openBodyPlan(lib, id)).document.gameSize).toBeUndefined()
   })
 })

@@ -102,17 +102,31 @@ def body_length(spec):
     return int(length) if length else None
 
 
-def wanted_height(image, spec):
-    """The height the body is fitted to: `characterHeight`, or for a body measured by its length the height that
-    makes the opaque body `bodyLength` cells long at the picture's own proportions."""
-    length = body_length(spec)
-    if length is None:
-        return spec["characterHeight"]
-    opaque = image[..., 3] >= pixel.ALPHA
+def body_extent(image, alpha=1):
+    """The opaque body's (width, height), or None for an empty picture."""
+    opaque = image[..., 3] >= alpha
     rows, cols = np.flatnonzero(opaque.any(1)), np.flatnonzero(opaque.any(0))
     if not rows.size:
+        return None
+    return int(cols[-1] - cols[0] + 1), int(rows[-1] - rows[0] + 1)
+
+
+def body_long_side(image):
+    """W75 size 리뷰 2: a body's length is its long side — across in a side view, down for a fish facing the
+    camera from above."""
+    extent = body_extent(image)
+    return max(extent) if extent else 0
+
+
+def wanted_height(image, spec):
+    """The height the body is fitted to: `characterHeight`, or for a body measured by its length the height that
+    makes the opaque body's long side `bodyLength` cells at the picture's own proportions."""
+    length = body_length(spec)
+    extent = body_extent(image, pixel.ALPHA) if length is not None else None
+    if extent is None:
         return spec["characterHeight"]
-    return max(1, round(length * (rows[-1] - rows[0] + 1) / (cols[-1] - cols[0] + 1)))
+    w, h = extent
+    return max(1, round(length * h / max(w, h)))
 
 
 def height_fit_size(image, want):
@@ -206,6 +220,11 @@ def pixelize(image, spec, run_dir):
         return pixel.to_palette(design, colors), colors, None, None, fit, width, design
     check_design_alpha(image)
     want = wanted_height(image, spec) if fit == "stand" else spec["characterHeight"]
+    if fit == "stand" and spec.get("widen") and body_length(spec) is not None and want > height - 2:
+        # W75 size 리뷰 3: a long body (a whale four people long) may be taller than the default canvas, so the
+        # canvas grows in height too (multiple of 8, ring of 1); main() records the size it grew from.
+        height = -(-(want + 2) // 8) * 8
+        spec["height"] = height
     if fit in ("object", "floor"):
         from kinds_picture import area_sample, place_design, trim
 
@@ -371,7 +390,7 @@ def inspect(image, spec, colors, recovered=None, grid=None, skips=None, *, prefi
     length = body_length(spec)
     if fit == "stand" and length is not None and wants("height", "몸길이"):
         # W75 size: a body measured by its length (물개, 고래) is judged by its length, with the height's tolerances.
-        drawn = body_width(image)
+        drawn = body_long_side(image)
         checks.append(check("height", "몸길이", length * (1 - pixel.SHORT_MAX) <= drawn <= length + pixel.HEIGHT_TOL, f"기준 몸길이는 {length}칸입니다.", f"{drawn}칸"))
     elif fit == "stand" and wants("height", "캐릭터 키"):
         drawn = pixel.figure_height(image)
@@ -382,7 +401,7 @@ def inspect(image, spec, colors, recovered=None, grid=None, skips=None, *, prefi
                             "닿음" if opaque[-1].any() else "떨어짐", level="block"))
     if widened and wants("canvasWidened", "캔버스 넓힘"):
         checks.append(check("canvasWidened", "캔버스 넓힘", True,
-                            f"가로로 긴 몸이라 캔버스를 {width}×{height}로 넓혔습니다. {f'몸길이 {length}칸' if length is not None else f'키 {want}칸'}은 그대로입니다.",
+                            f"긴 몸이라 캔버스를 {width}×{height}로 늘렸습니다. 몸길이 {length}칸은 그대로입니다." if length is not None else f"가로로 긴 몸이라 캔버스를 {width}×{height}로 넓혔습니다. 키 {want}칸은 그대로입니다.",
                             f"{widened['width']}×{widened['height']} → {width}×{height}"))
     dither = quality.pattern_mask(image.shape[:2], spec.get("dither"))
     if wants("clusters", "색 덩어리"):
@@ -668,12 +687,13 @@ def main(run_dir):
         image, colors, grid, notes = tile_pixelize(source, spec, run_dir, skips)
         print("시안을 기준 틀의 칸 그림으로 맞췄습니다", flush=True)
     elif spec["stageId"] == "02-pixel" and spec["fromDesign"]:
+        before = {"width": spec["width"], "height": spec["height"]}
         image, colors, grid, recovered, method, width, design = pixelize(source, spec, run_dir)
         if recovered is not None:
             rows = np.flatnonzero((source[..., 3] >= pixel.ALPHA).any(1))
             design_height = int(rows[-1] - rows[0] + 1)
-        if width != spec["width"]:
-            spec["widenedFrom"] = {"width": spec["width"], "height": spec["height"]}
+        if width != before["width"] or spec["height"] != before["height"]:
+            spec["widenedFrom"] = before
             spec["width"] = width
         print(f"격자를 기준 크기로 변환했습니다 ({method})", flush=True)
     else:
