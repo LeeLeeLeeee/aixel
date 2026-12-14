@@ -26,6 +26,7 @@ export interface PaletteProfileUse {
   gameId: string
   /** The game's name from its profile (M42). */
   name?: string
+  folderName?: string
   /** The palette version the game linked. */
   version: number
 }

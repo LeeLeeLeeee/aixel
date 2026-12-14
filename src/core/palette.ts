@@ -217,8 +217,11 @@ function usageFor(uses: Map<string, PaletteUsage>, id: string): PaletteUsage {
 async function readPaletteUses(lib: Library): Promise<Map<string, PaletteUsage>> {
   const uses = new Map<string, PaletteUsage>()
   const [profiles, assetIds] = await Promise.all([listProfiles(lib), listAssetIds(lib)])
-  for (const { gameId, name, paletteRef } of profiles) {
-    if (paletteRef) usageFor(uses, paletteRef.paletteId).profiles.push({ gameId, ...(name ? { name } : {}), version: paletteRef.version })
+  for (const { gameId, name, folderName, paletteRef } of profiles) {
+    if (!paletteRef) continue
+    usageFor(uses, paletteRef.paletteId).profiles.push({
+      gameId, ...(name ? { name } : {}), ...(folderName ? { folderName } : {}), version: paletteRef.version
+    })
   }
   for (const assetId of assetIds) {
     const palette = await readRequestPalette(libraryPaths.asset(lib.root, assetId))

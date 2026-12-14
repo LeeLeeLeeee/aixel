@@ -26,7 +26,7 @@ import { PANEL_FINISH } from '../kinds/finishChanges'
 import { RIG_STAGES } from '../../shared/rig'
 import { TILESET_FINISH_STAGE, TILESET_MOTION_STAGE } from '../../shared/tileKinds'
 import { EFFECT_FRAMES_STAGE, KIND_JUDGED_STAGES, PROP_LAYERS_STAGE, WEAPON_POSES, propCanvas, type EdgeBox, type KindAssetRequest, type KindFinish, type KindPanelView, type KindSettings } from '../../shared/kinds'
-import type { StageCheck, StageDef, StageDefaults, StageGraph, StageId } from '../../shared/stages'
+import { gameLabel, type StageCheck, type StageDef, type StageDefaults, type StageGraph, type StageId } from '../../shared/stages'
 import { EFFECT_VALUES_METHOD } from '../../shared/effects/editor'
 import { EFFECT_LAYERED_TEMPLATES, LAYERED_TEMPLATES, type EffectLayeredRequest, type LayeredRequest } from '../../shared/layered/types'
 import { effectLayeredFromOwn, emptiedLayers } from '../../shared/layered/templates'
@@ -118,7 +118,8 @@ export async function createKindAsset(input: KindAssetRequest): Promise<{ asset:
   const lib = await openLibrary(input.root)
   const profile = input.gameId === null ? null : await readProfile(lib, input.gameId)
   if (profile && input.profileVersion !== undefined && profile.version !== input.profileVersion) {
-    throw new Error(`게임 프로필 ${profile.name ?? profile.gameId}${wordJosa(profile.name ?? profile.gameId, '이', '가')} 화면에 보인 ${input.profileVersion}판에서 ${profile.version}판으로 바뀌어 만들지 않았습니다. 바뀐 프로필을 보고 다시 만들어 주세요.`)
+    const name = gameLabel(profile)
+    throw new Error(`게임 프로필 ${name}${wordJosa(name, '이', '가')} 화면에 보인 ${input.profileVersion}판에서 ${profile.version}판으로 바뀌어 만들지 않았습니다. 바뀐 프로필을 보고 다시 만들어 주세요.`)
   }
   if (effectValues) {
     if (input.startShape !== undefined && !START_SHAPES.includes(input.startShape)) throw new Error('시작 모양을 다시 골라 주세요.')

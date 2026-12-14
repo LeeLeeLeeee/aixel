@@ -5,6 +5,7 @@ import { basename, dirname, join, resolve } from 'node:path'
 import type { AssetHandle } from './asset'
 import { wordJosa } from '../shared/korean'
 import type { AssetPaletteState } from '../shared/palettes'
+import { gameLabel } from '../shared/stages'
 import { exists, readJson, writeJsonAtomic } from './fsx'
 import { asRecord, asString } from './json'
 import { parseGameProfile, type GameProfile } from './profile'
@@ -124,8 +125,8 @@ export async function listProfiles(lib: Library): Promise<GameProfile[]> {
 /** How the game profile an asset was made with stands against the library's current one (plan 5-5). */
 export type ProfileState =
   | { state: 'none' }
-  | { state: 'same'; gameId: string; version: number; name?: string }
-  | { state: 'changed'; gameId: string; from: number; to: number; name?: string }
+  | { state: 'same'; gameId: string; version: number; name?: string; folderName?: string }
+  | { state: 'changed'; gameId: string; from: number; to: number; name?: string; folderName?: string }
   | { state: 'missing'; gameId: string; version: number }
   | { state: 'unreadable'; gameId: string; version: number; problem: string }
 
@@ -165,9 +166,10 @@ export async function profileState(lib: Library, used: { gameId: string; version
   if (!(await exists(path))) return { state: 'missing', ...used }
   try {
     const current = await readProfile(lib, used.gameId)
-    const name = current.name ? { name: current.name } : {}
-    if (snapshot ? profileRules(current, !ownPalette) === profileRules(snapshot, !ownPalette) : current.version === used.version) return { state: 'same', ...used, ...name }
-    return { state: 'changed', gameId: used.gameId, from: used.version, to: current.version, ...name }
+    const { name, folderName } = current
+    const names = { ...(name ? { name } : {}), ...(folderName ? { folderName } : {}) }
+    if (snapshot ? profileRules(current, !ownPalette) === profileRules(snapshot, !ownPalette) : current.version === used.version) return { state: 'same', ...used, ...names }
+    return { state: 'changed', gameId: used.gameId, from: used.version, to: current.version, ...names }
   } catch (error) {
     return { state: 'unreadable', ...used, problem: error instanceof Error ? error.message : String(error) }
   }
@@ -175,12 +177,13 @@ export async function profileState(lib: Library, used: { gameId: string; version
 
 /** The line an asset screen shows about its profile, or null when it was made without one. */
 export function profileText(state: ProfileState): string | null {
+  if (state.state === 'none') return null
+  const name = gameLabel(state)
   switch (state.state) {
-    case 'none': return null
-    case 'same': return `게임 프로필 ${state.name ?? state.gameId} ${state.version}판`
-    case 'changed': return `게임 프로필 ${state.name ?? state.gameId}${wordJosa(state.name ?? state.gameId, '이', '가')} ${state.from}판에서 ${state.to}판으로 바뀜 · 이 에셋은 ${state.from}판 기준`
-    case 'missing': return `게임 프로필 ${state.gameId}${wordJosa(state.gameId, '이', '가')} 라이브러리에 없음 · 에셋에 복사한 ${state.version}판 기준`
-    case 'unreadable': return `게임 프로필 ${state.gameId}${wordJosa(state.gameId, '을', '를')} 읽지 못함 · 에셋에 복사한 ${state.version}판 기준 (${state.problem})`
+    case 'same': return `게임 프로필 ${name} ${state.version}판`
+    case 'changed': return `게임 프로필 ${name}${wordJosa(name, '이', '가')} ${state.from}판에서 ${state.to}판으로 바뀜 · 이 에셋은 ${state.from}판 기준`
+    case 'missing': return `게임 프로필 ${name}${wordJosa(name, '이', '가')} 라이브러리에 없음 · 에셋에 복사한 ${state.version}판 기준`
+    case 'unreadable': return `게임 프로필 ${name}${wordJosa(name, '을', '를')} 읽지 못함 · 에셋에 복사한 ${state.version}판 기준 (${state.problem})`
   }
 }
 

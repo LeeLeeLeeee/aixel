@@ -108,7 +108,7 @@ export function LayeredSendDialog({ root, assetId, version, title, defaultGameId
             setError(null)
           }}>
             <option value="">에셋 팔레트 사용</option>
-            {games?.map((id) => <option key={id} value={id}>{gameNames[id] ?? id}</option>)}
+            {games?.map((id) => <option key={id} value={id}>{gameNames[id] ?? gameLabel({ gameId: id })}</option>)}
           </select>
         </label>
       </div>

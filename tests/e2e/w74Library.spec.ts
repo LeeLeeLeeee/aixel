@@ -461,8 +461,8 @@ test('팔레트를 쓰는 게임을 구분하고 편집기를 연 채 다시 읽
     const { paletteId, version } = await createPalette(fixture.library, '게임 색')
     const profiles = [
       { gameId: 'a1b2c3d4-1111-4111-8111-111111111111' },
-      { gameId: 'd4e5f6ab-2222-4222-8222-222222222222' },
-      { gameId: 'abcdef12-3333-4333-8333-333333333333', name: '달빛 게임' }
+      { gameId: 'd4e5f6ab-2222-4222-8222-222222222222', folderName: '별빛 폴더' },
+      { gameId: 'abcdef12-3333-4333-8333-333333333333', name: '달빛 게임', folderName: '달빛 폴더' }
     ].map((game) => ({
       ...game, schemaVersion: 1, version: 1, view: 'side', tileSize: null,
       palette: null, style: null, referenceHeight: null, characters: [], items: []
@@ -473,7 +473,7 @@ test('팔레트를 쓰는 게임을 구분하고 편집기를 연 채 다시 읽
     await fixture.run(async (page) => {
       await tab(page, '팔레트').click()
       await paletteCard(page).getByRole('button', { name: '지우기', exact: true }).click()
-      const names = ['「이름 없는 게임 · a1b2c3」', '「이름 없는 게임 · d4e5f6」', '「달빛 게임」']
+      const names = ['「이름 없는 게임 · a1b2c3」', '「별빛 폴더」', '「달빛 게임」']
       for (const name of names) await expect(paletteCard(page).getByRole('status')).toContainText(name)
       await button(page, '게임 색').click()
       const title = page.getByRole('heading', { name: '게임 색', exact: true })

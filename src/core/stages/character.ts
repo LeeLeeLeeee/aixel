@@ -23,7 +23,7 @@ import { bodySizeCells, gameSizeProblem } from '../../shared/bodySize'
 import type { MannequinTemplate } from '../../shared/mannequin'
 import type { AssetPaletteSnapshot, PaletteRef } from '../../shared/palettes'
 import { chosenPalette, withPalette } from './paletteChoice'
-import { NO_PROFILE_DEFAULTS, PIXEL_CHARACTER_BASE, type PixelCharacterBaseStage, type StageDefaults, type StageDef, type StageGraph, type StageTarget } from '../../shared/stages'
+import { gameLabel, NO_PROFILE_DEFAULTS, PIXEL_CHARACTER_BASE, type PixelCharacterBaseStage, type StageDefaults, type StageDef, type StageGraph, type StageTarget } from '../../shared/stages'
 
 export const [DESIGN, PIXEL, CLEAN, TOUCH] = PIXEL_CHARACTER_BASE
 export const [JOINTS, PARTS] = RIG_STAGES
@@ -322,7 +322,8 @@ export async function createCharacter(root: string, input: CharacterRequest): Pr
   const lib = await openLibrary(root)
   const profile = input.gameId === null ? null : await readProfile(lib, input.gameId)
   if (profile && input.profileVersion !== undefined && profile.version !== input.profileVersion) {
-    throw new Error(`게임 프로필 ${profile.name ?? profile.gameId}${wordJosa(profile.name ?? profile.gameId, '이', '가')} 화면에 보인 ${input.profileVersion}판에서 ${profile.version}판으로 바뀌어 만들지 않았습니다. 바뀐 프로필을 보고 다시 만들어 주세요.`)
+    const name = gameLabel(profile)
+    throw new Error(`게임 프로필 ${name}${wordJosa(name, '이', '가')} 화면에 보인 ${input.profileVersion}판에서 ${profile.version}판으로 바뀌어 만들지 않았습니다. 바뀐 프로필을 보고 다시 만들어 주세요.`)
   }
   const base = defaultsFor(profile)
   const palette = await chosenPalette(lib, input.palette, base)

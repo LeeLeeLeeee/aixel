@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { AssetRow } from '../../shared/api'
-import type { LibraryPalette, PaletteColorUsage, PaletteProfileUse, PaletteSavePreview, PaletteUsage } from '../../shared/palettes'
+import type { LibraryPalette, PaletteColorUsage, PaletteSavePreview, PaletteUsage } from '../../shared/palettes'
+import { gameLabel } from '../../shared/stages'
 import { TopBar } from '../common/TopBar'
 import { fitScale } from '../common/images'
 import { useProfileRefresh } from '../useFocus'
@@ -27,13 +28,9 @@ function freshColor(colors: string[]): string {
   return '#000000'
 }
 
-export function paletteGameName({ name, gameId }: PaletteProfileUse): string {
-  return name ?? `이름 없는 게임 · ${gameId.slice(0, 6)}`
-}
-
 export function deleteRefusal(result: PaletteUsage): string {
   const assets = result.assets.map((a) => `${a.name} ${a.version}판`).join(', ')
-  const games = result.profiles.map((p) => `「${paletteGameName(p)}」 ${p.version}판`).join(', ')
+  const games = result.profiles.map((p) => `「${gameLabel(p)}」 ${p.version}판`).join(', ')
   return `팔레트 사용 중 · 지울 수 없음 · ${[assets && `쓰는 에셋 · ${assets}`, games && `쓰는 게임 · ${games} · game-workbench › 게임 설정 › 게임 팔레트`].filter(Boolean).join(' · ')}`
 }
 
