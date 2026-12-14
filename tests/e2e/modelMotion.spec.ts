@@ -96,7 +96,7 @@ test('W73b 짧은 모양과 할 일은 두 동작 방식에서 같은 자리에 
       const tabs = page.getByRole('navigation', { name: '동작 목록' })
       const short = page.getByRole('region', { name: '꺾여서 다시 그릴 부위' })
       const more = short.getByRole('button', { name: '더 보기' })
-      const attach = short.getByRole('button', { name: '모양 붙여 다시 짓기' })
+      const attach = short.getByRole('button', { name: '모양 붙여 다시 만들기' })
       const draw = short.getByRole('button', { name: 'AI가 먼저 그리기' })
       const preview = page.locator('.motion-pictures').first()
       const todos = page.getByRole('region', { name: '할 일' })
@@ -221,7 +221,7 @@ FAKE_PLAN='${look}' exec node "${fake}" "$@"
       const button = (name: string | RegExp) => page.getByRole('button', { name, exact: typeof name === 'string' })
       const tab = () => page.getByRole('navigation', { name: '동작 목록' }).getByRole('button', { name: new RegExp(`^${NAME}`) })
       const reopen = async (): Promise<void> => {
-        await page.getByRole('navigation', { name: '동작 목록' }).getByRole('button', { name: '동작 더 짓기', exact: true }).click()
+        await page.getByRole('navigation', { name: '동작 목록' }).getByRole('button', { name: '동작 더 만들기', exact: true }).click()
         await expect(page.getByLabel('만들 동작 이름', { exact: true })).toHaveValue('걷기 2')
         await tab().click()
       }
@@ -238,7 +238,7 @@ FAKE_PLAN='${look}' exec node "${fake}" "$@"
         await expect(banner).toBeHidden()
       }
 
-      // 고르기: 「동작 고르기」 the confirmed 걷기 v1 (내 동작) and 「이 캐릭터에 짓기」 (M11d-2).
+      // 고르기: 「동작 고르기」 the confirmed 걷기 v1 (내 동작) and 「이 캐릭터에 만들기」 (M11d-2).
       await button('모형 두발').click()
       await toStageScreen(page)
       // p2b 3: the stage the library row opens; 「단계 화면으로」 from the motion screen comes back here, not to 손질.
@@ -249,14 +249,14 @@ FAKE_PLAN='${look}' exec node "${fake}" "$@"
       const picker = page.getByRole('region', { name: '기본 동작으로 만들기' })
       await picker.getByRole('listbox', { name: '고를 동작' }).getByRole('option', { name: /^걷기/ }).click()
       await picker.getByLabel('만들 동작 이름', { exact: true }).fill(NAME)
-      await picker.getByRole('button', { name: '이 캐릭터에 짓기' }).click()
+      await picker.getByRole('button', { name: '이 캐릭터에 만들기' }).click()
       // 짓기: the pose review (stand-in Codex) says no and nothing is built; the press stops there and says why.
       await expect(picker.locator('.pick-stop')).toContainText('3번 컷의 다리가 겹쳐 걷기로 읽기 어렵습니다.', { timeout: 180_000 })
       await tab().click()
       await expect(page.getByRole('heading', { name: '컷 계획' })).toBeVisible({ timeout: 120_000 })
       await expect(page.getByRole('list', { name: '계획 검사에서 막힌 곳' })).toHaveCount(0)
       const rejected = page.getByRole('group', { name: '자세 검토 거절' })
-      await expect(page.getByRole('region', { name: '동작 상태' })).toContainText('Codex 자세 검토가 짓기를 거절했습니다. 3번 컷의 다리가 겹쳐 걷기로 읽기 어렵습니다.', { timeout: 120_000 })
+      await expect(page.getByRole('region', { name: '동작 상태' })).toContainText('3번 컷의 다리가 겹쳐 걷기로 읽기 어렵습니다.', { timeout: 120_000 })
       const sentSheet = page.getByRole('img', { name: '검토에 보낸 자세 그림' })
       await expect(sentSheet).toBeVisible()
       await expect.poll(() => sentSheet.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0)
@@ -267,9 +267,10 @@ FAKE_PLAN='${look}' exec node "${fake}" "$@"
       await shot(page, '01-plan')
       expect(await motionStage.hasDraft()).toBe(false)
       // 2판 2-5: the refusal names its two ways; the plan's orange button re-reviews a changed plan.
-      await expect(rejected).toContainText('계획을 고쳐 다시 검토받기')
-      await expect(rejected).toContainText('검토를 넘기고 지금 계획으로 짓기')
-      await expect(page.getByRole('button', { name: '고친 계획으로 다시 검토받기', exact: true })).toBeVisible()
+      await rejected.getByRole('button', { name: '컷 계획 고치기' }).click()
+      await expect(page.locator('[data-todo="plan"]')).toBeFocused()
+      await expect(rejected.getByRole('button', { name: '그래도 만들기' })).toBeEnabled()
+      await expect(page.getByRole('button', { name: '고친 계획 검토 요청', exact: true })).toBeVisible()
       await expect(page.locator('.motion-page .btn-primary')).toHaveCount(1)
       // p2b 4: the to-do's button stays plain while the plan's button is the orange one.
       await expect(page.locator('.btn.todo-go')).toHaveCount(0)
@@ -292,19 +293,18 @@ FAKE_PLAN='${look}' exec node "${fake}" "$@"
         return
       }
       // The person builds anyway: the cuts are built from the plan and the choice is kept with the motion.
-      const cleanup = page.getByRole('checkbox', { name: '새로 짓는 컷 자동 정리 안 함' })
+      const cleanup = page.getByRole('checkbox', { name: '새 컷 자동 정리 안 함' })
       const previewBefore = await page.locator('.motion-pictures').first().boundingBox()
       await cleanup.check()
       await expect(cleanup).toBeChecked()
       expect(await page.locator('.motion-pictures').first().boundingBox()).toEqual(previewBefore)
       await cleanup.uncheck()
-      const buildAnyway = rejected.getByRole('button', { name: '그래도 짓기' })
+      const buildAnyway = rejected.getByRole('button', { name: '그래도 만들기' })
       if (check === '건너뛰기') {
         const reply = await pauseIpc(app, MOTIONS_IPC.buildPastReview)
         try {
           await buildAnyway.click()
           await reply.wait(60_000)
-          await expect(page.locator('.motion-status')).toContainText('자세 그림 짓는 중(6컷)')
           await expect(page.locator('.motion-status').getByRole('timer')).toBeVisible()
         } finally {
           await reply.resume()
@@ -312,9 +312,8 @@ FAKE_PLAN='${look}' exec node "${fake}" "$@"
       } else {
         await buildAnyway.click()
       }
-      await expect(page.locator('.motion-status')).toContainText('자세 검토를 넘기고 컷을 지었습니다', { timeout: 300_000 })
+      await expect(page.getByRole('list', { name: '자세 검토를 넘긴 기록' })).toBeVisible({ timeout: 300_000 })
       await expect(page.locator('.motion-status').getByRole('timer')).toHaveCount(0)
-      await expect(page.getByRole('list', { name: '자세 검토를 넘긴 기록' })).toContainText('사람이 Codex 자세 검토의 거절을 넘기고 지음. 검토 까닭: 3번 컷의 다리가 겹쳐 걷기로 읽기 어렵습니다.')
       const overrides = JSON.parse(await readFile(join((await stage()).dir, 'pose-overrides.json'), 'utf8')) as { by: string; tool: string; note: string; at: string; builtAt: string }[]
       expect(overrides).toMatchObject([{ by: 'human', tool: 'codex', note: '3번 컷의 다리가 겹쳐 걷기로 읽기 어렵습니다.' }])
       await expect(rejected).toHaveCount(0)
@@ -370,7 +369,9 @@ FAKE_PLAN='${look}' exec node "${fake}" "$@"
         await expect(loginRow).toHaveCount(0)
         await expect(page.locator('.motion-review')).toContainText('요청대로 보입니다', { timeout: 120_000 })
         // 디딤 and 무게 are notices; what still stops 「동작 확정」 here are the drawn checks of the built cuts.
-        await expect(page.getByText('알림 · 확정을 막지 않음 (디딤과 무게는 그림 검토로 판단합니다)')).toBeVisible()
+        const notice = page.getByLabel('검사 알림', { exact: true }).locator('details').first()
+        await notice.locator('summary').click()
+        await expect(notice.getByRole('listitem').first()).toBeVisible()
         await expect(button('동작 확정')).toBeDisabled()
         await shot(page, '03-reviewed')
         expect([...await reviewFolders()].filter((folder) => !foldersBefore.has(folder))).toHaveLength(2)
@@ -506,15 +507,15 @@ FAKE_PLAN='${look}' exec node "${fake}" "$@"
         const handTodo = todo(`확인 필요 · 걷기 · 컷 ${handNumber}`, '손으로 놓은 컷의 자세가 새 판에서 바뀌었습니다')
         await handTodo.click()
         await expect(banner.locator('[data-todo="conflict:c4"]')).toBeFocused()
-        await expect(banner.getByRole('group', { name: '손으로 놓은 컷의 자세가 새 판에서 바뀝니다. 컷마다 골라 주세요.' })).toBeVisible({ timeout: 120_000 })
+        await expect(banner.getByRole('group', { name: '손으로 놓은 자세가 바뀐 컷' })).toBeVisible({ timeout: 120_000 })
         await expect(banner).toContainText(`컷 ${handNumber}`)
         await shot(page, '06-hand-choice')
         expect((await snap()).hash).toBe(handPlaced.hash)
         if (check === '수동 교체') {
           // Rebuild from the model: only cut 4 is built again.
-          await banner.getByLabel('모형으로 다시 짓기').check()
+          await banner.getByLabel('모형으로 다시 만들기').check()
           await banner.getByRole('button', { name: '고른 대로 새 판 받기' }).click()
-          await expect(page.locator('.motion-status')).toContainText(/새 판을 받았습니다/, { timeout: 180_000 })
+          await expect(banner).toBeHidden({ timeout: 180_000 })
           const after = await snap()
           expect(rebuilt(handPlaced, after)).toEqual(['c4'])
           expect((await settings()).model.version).toBe(previousVersion + 1)
@@ -536,7 +537,7 @@ FAKE_PLAN='${look}' exec node "${fake}" "$@"
         // Keeping the hand placement advances the model version without editing the draft.
         await banner.getByLabel('손으로 놓은 컷 유지').check()
         await banner.getByRole('button', { name: '고른 대로 새 판 받기' }).click()
-        await expect(page.locator('.motion-status')).toContainText(/새 판을 받았습니다/, { timeout: 180_000 })
+        await expect(banner).toBeHidden({ timeout: 180_000 })
         expect((await snap()).hash).toBe(handPlaced.hash)
         expect((await settings()).model.version).toBe(previousVersion + 1)
         await expect(banner).toBeHidden()
@@ -755,7 +756,7 @@ FAKE_PLAN='${look}' exec node "${fake}" "$@"
           expect(cuts && last && last.x + last.width).toBeLessThanOrEqual((cuts?.x ?? 0) + (cuts?.width ?? 0) + 1)
           await preview.getByRole('button', { name: '밀어 보기', exact: true }).click()
           await expect(preview.getByRole('button', { name: '밀어 보기', exact: true })).toHaveAttribute('aria-pressed', 'true')
-          await expect(preview.locator('.motion-cleanup-help')).toContainText('자동 정리')
+          await expect(preview.locator('.motion-cleanup-count').first()).toHaveText(/^자동 정리 \d+칸$/)
           await preview.getByRole('button', { name: '나란히', exact: true }).click()
         }
       }

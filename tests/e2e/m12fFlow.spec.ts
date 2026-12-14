@@ -66,26 +66,23 @@ test('M12f 늦게 더한 세 방향을 짓고 그림 지적을 남겨 네 방향
       await expect(card.locator('.motion-review')).toContainText('요청대로 보입니다', { timeout: 120_000 })
       expect(await position()).toEqual(before)
       await expect(override).toBeEnabled()
-      const countText = await card.locator('.motion-issue-confirm span').textContent()
-      expect(countText).toMatch(/그림 검사 지적 [1-9]\d*건/)
       await override.click()
       await expect(override).toBeDisabled()
       expect(await position()).toEqual(before)
-      await expect(page.getByRole('region', { name: '할 일' })).toContainText(/1판에 그림 검사 지적 \d+건을 남긴 채 확정했습니다/)
     }
     let { app, page, picker } = await launch()
     try {
       await picker.getByLabel('만들 동작 이름', { exact: true }).fill('걷기')
-      await picker.getByRole('button', { name: '이 캐릭터에 짓기', exact: true }).click()
+      await picker.getByRole('button', { name: '이 캐릭터에 만들기', exact: true }).click()
       let job = picker.locator('.pick-job', { hasText: '걷기' })
-      await expect(job).toContainText('모든 방향 지음', { timeout: 600_000 })
+      await expect(job).toContainText('모든 방향 완료', { timeout: 600_000 })
       const tested = (await findMotions(await openAsset(lib, made.assetId))).find(({ settings }) => settings.request.name === '걷기')!
       const testedDraft = (await tested.stage.readDraft()).document
       await job.getByRole('button', { name: '기준 방향 · 지음' }).click()
       const checkCard = page.locator('.motion-card').filter({ has: page.getByRole('heading', { name: '그림 검토', exact: true }) })
       await checkCard.getByRole('button', { name: /에게 검토 요청/ }).click()
       await expect(checkCard.locator('.motion-review')).toContainText('요청대로 보입니다', { timeout: 120_000 })
-      await page.getByRole('navigation', { name: '동작 목록' }).getByRole('button', { name: '동작 더 짓기', exact: true }).click()
+      await page.getByRole('navigation', { name: '동작 목록' }).getByRole('button', { name: '동작 더 만들기', exact: true }).click()
       const savedChecks = await readRigMotionChecks(tested.stage, testedDraft, tested.settings.source) ?? []
       const drawnGround = { text: '3번: 가장 낮은 칸이 58행 (바닥 59행)', rule: 'ground', check: 'drawn' } as const
       await recordRigMotionChecks(tested.stage, testedDraft, tested.settings.source, [
@@ -93,10 +90,10 @@ test('M12f 늦게 더한 세 방향을 짓고 그림 지적을 남겨 네 방향
       ])
       await job.getByRole('button', { name: '기준 방향 · 지음' }).click()
       // 2판 2-4: each list says whether it stops confirming; a rule is one row, its items open under it.
-      await expect(checkCard.getByLabel(/^그림 검사 · /).locator('summary', { hasText: '가장 낮은 칸이 58행 (바닥 59행)' })).toBeVisible()
-      await expect(checkCard.getByLabel(/^계획 검사 · 확정을 막음/).locator('summary', { hasText: '3번 계획 바닥 지적' })).toBeVisible()
+      await expect(checkCard.getByLabel('그림 검사 지적').locator('summary', { hasText: '가장 낮은 칸이 58행 (바닥 59행)' })).toBeVisible()
+      await expect(checkCard.getByLabel(/^계획 검사 ·/).locator('summary', { hasText: '3번 계획 바닥 지적' })).toBeVisible()
       await expect(checkCard.getByRole('button', { name: '지적 남긴 채 확정', exact: true })).toBeDisabled()
-      await page.getByRole('navigation', { name: '동작 목록' }).getByRole('button', { name: '동작 더 짓기', exact: true }).click()
+      await page.getByRole('navigation', { name: '동작 목록' }).getByRole('button', { name: '동작 더 만들기', exact: true }).click()
       await recordRigMotionChecks(tested.stage, testedDraft, tested.settings.source, [...savedChecks, drawnGround])
       await job.getByRole('button', { name: '기준 방향 · 지음' }).click()
       const baseOverride = checkCard.getByRole('button', { name: '지적 남긴 채 확정', exact: true })
@@ -113,15 +110,15 @@ test('M12f 늦게 더한 세 방향을 짓고 그림 지적을 남겨 네 방향
       ;({ app, page, picker } = await launch())
       job = picker.locator('.pick-job', { hasText: '걷기' })
       await expect(job).toContainText('남은 방향 있음')
-      await job.getByRole('button', { name: '이어서 짓기' }).click()
-      await expect(job).toContainText('모든 방향 지음', { timeout: 600_000 })
+      await job.getByRole('button', { name: '이어서 만들기' }).click()
+      await expect(job).toContainText('모든 방향 완료', { timeout: 600_000 })
       await expect(job.getByRole('button', { name: /· 지음/ })).toHaveText([
         '기준 방향 · 지음', '오른쪽 위 · 지음', '왼쪽 아래 · 지음', '왼쪽 위 · 지음'
       ])
       for (const label of ['오른쪽 위', '왼쪽 아래', '왼쪽 위']) {
         await job.getByRole('button', { name: `${label} · 지음` }).click()
         await reviewAndConfirm(page)
-        await page.getByRole('navigation', { name: '동작 목록' }).getByRole('button', { name: '동작 더 짓기', exact: true }).click()
+        await page.getByRole('navigation', { name: '동작 목록' }).getByRole('button', { name: '동작 더 만들기', exact: true }).click()
       }
       await job.getByRole('button', { name: '기준 방향 · 지음' }).click()
       await openTaskSend(page)

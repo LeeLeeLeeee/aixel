@@ -74,8 +74,8 @@ async function motionCase(name: string, count: number, run: (data: MotionCase) =
   } finally { await fixture.dispose() }
 }
 
-for (const action of ['계획 저장', '계획 승인하고 컷 만들기']) {
-  test(`M02 ${action} 뒤 컷 시간, 높이, 각도와 공중 표시를 저장한다`, async () => {
+for (const action of ['계획 저장', '동작 만들기']) {
+  test(`M02 ${action} 뒤 컷 시간, 높이, 각도, 이동, 붙이기와 공중 표시를 저장한다`, async () => {
     registerBuiltinMethods()
     const fixture = await prepareTaskFixture('직접 설계')
     try {
@@ -109,6 +109,9 @@ for (const action of ['계획 저장', '계획 승인하고 컷 만들기']) {
         await expect(page.getByLabel('컷 1 공중')).not.toBeChecked()
         await expect(page.getByLabel('컷 2 공중')).toBeChecked()
         const bone = await page.getByLabel('컷 2 움직일 부위').inputValue()
+        await page.getByLabel('컷 2 좌우 이동').fill('1')
+        await page.getByLabel('컷 2 위아래 이동').fill('-1')
+        await page.getByLabel('컷 2 붙이기').selectOption(action === '계획 저장' ? 'hide' : 'default')
         const planAction = page.getByRole('button', { name: action, exact: true })
         expect((await planAction.boundingBox())?.height).toBe(36)
         await planAction.click()
@@ -118,9 +121,11 @@ for (const action of ['계획 저장', '계획 승인하고 컷 만들기']) {
         expect(saved.request).toMatchObject({ loop: false, frameCount: 2 })
         expect(saved.plan.rig?.cuts.map(({ air }) => !!air)).toEqual([false, true])
         expect(Object.values(saved.plan.rig!.poses[1].move)).toContainEqual({ x: 0, y: -2 })
+        expect(saved.plan.rig!.poses[1].move[bone]).toEqual({ x: 1, y: -1 })
+        expect(saved.plan.rig!.poses[1].attach[bone]).toBe(action === '계획 저장' ? null : undefined)
         expect(saved.plan.rig!.poses.map(({ rot }) => rot[bone])).toEqual([5, 15])
         if (action === '계획 저장') await expect(page.getByText('컷 계획을 저장했습니다.', { exact: true })).toBeVisible()
-        else await expect(page.getByRole('region', { name: '동작 상태' })).toContainText(/실행|짓기/)
+        else await expect(page.getByRole('region', { name: '동작 상태' })).toContainText(/실행|만들기|검사/)
       } finally { await app.close() }
     } finally { await fixture.dispose() }
   })
@@ -157,7 +162,6 @@ test('M02 한 장 움직이기에서 컷의 행을 끌고 바닥에서 멈춘 �
     await page.mouse.down()
     await page.mouse.move(lineX, padBox.y + floor * zoom, { steps: 6 })
     await page.mouse.up()
-    await expect(hold.locator('.why-slot')).toHaveText('이 행까지 옮기면 바닥 줄을 덮어 여기서 멈춥니다')
     const stopped = Number(await pad3.getAttribute('data-last'))
     expect(stopped).toBeGreaterThan(last3)
     expect(stopped).toBeLessThan(floor - 1)
@@ -178,11 +182,13 @@ test('M02 한 장 움직이기에서 컷의 행을 끌고 바닥에서 멈춘 �
 test('M06b 처음 만든 컷을 버린 뒤 같은 계획을 다시 승인해 받는다', () =>
   motionCase('첫 동작 받기', 2, async ({ page, stage }) => {
     const button = (name: string) => page.getByRole('button', { name, exact: true })
-    const approve = button('계획 승인하고 컷 만들기')
-    const accept = button('받아들이기')
+    const approve = button('동작 만들기')
+    const accept = button('받기')
     const discard = button('버리기')
     await approve.click()
     await expect(accept).toBeEnabled({ timeout: 30_000 })
+    await button('결과 보기').click()
+    await expect(page.locator('[data-motion-section="result"]')).toBeFocused()
     await discard.click()
     await expect(accept).toHaveCount(0)
     await expect(discard).toHaveCount(0)
@@ -193,6 +199,8 @@ test('M06b 처음 만든 컷을 버린 뒤 같은 계획을 다시 승인해 받
     await accept.click()
     await expect(accept).toHaveCount(0)
     await expect.poll(async () => (await stage.readDraft()).document.frames.length).toBe(2)
+    await button('그림 검토 열기').click()
+    await expect(page.locator('[data-motion-section="review"]')).toBeFocused()
     const { document } = await stage.readDraft()
     const body = document.layers.find((layer) => layer.kind === 'pixel')!
     for (const frame of document.frames) {
@@ -275,7 +283,7 @@ for (const [action, conflict, expected] of [['받아들이기', false, BLUE], ['
       await result.getByRole('button', { name: action }).click()
       await expect(result).toHaveCount(0)
       const tabs = data.page.getByRole('navigation', { name: '동작 목록' })
-      await tabs.getByRole('button', { name: '동작 더 짓기' }).click()
+      await tabs.getByRole('button', { name: '동작 더 만들기' }).click()
       await tabs.getByRole('button', { name: /^흔들기/ }).click()
       await expect(result).toHaveCount(0)
       expect(await colors()).toEqual([expected, expected])

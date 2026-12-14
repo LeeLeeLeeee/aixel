@@ -390,10 +390,10 @@ test('L13 몸 틀 직접 편집: 네발에서 용, 05 → 06, 새 판 받기, �
             if (await tabs.getByRole('button', { name: '동작 고르기', exact: true }).count()) await tabs.getByRole('button', { name: '동작 고르기', exact: true }).click()
             await picker.getByRole('option', { name: new RegExp(`^${clip}\\s+내 동작`) }).first().click()
             await picker.getByLabel('만들 동작 이름').fill(clip)
-            await button('이 캐릭터에 짓기').click()
+            await button('이 캐릭터에 만들기').click()
             await button('동작 고르기').click()
             const job = picker.locator('.pick-job', { has: page.getByText(clip, { exact: true }) })
-            await expect(job.locator(':scope > .hint').first()).toHaveText(/ · (모든 방향 지음|멈춤)$/, { timeout: 90_000 })
+            await expect(job.locator(':scope > .hint').first()).toHaveText(/ · (모든 방향 완료|멈춤)$/, { timeout: 90_000 })
             await job.getByRole('button', { name: /^기준 방향 · / }).click()
             const plan = page.getByRole('heading', { name: '컷 계획' })
             const edit = button('편집기에서 손질')
@@ -405,7 +405,7 @@ test('L13 몸 틀 직접 편집: 네발에서 용, 05 → 06, 새 판 받기, �
               continue
             }
             if (!(await edit.isVisible())) {
-              await button('계획 승인하고 컷 만들기').click()
+              await button('동작 만들기').click()
               await expect(button('받아들이기')).toBeEnabled({ timeout: 20000 })
               await button('받아들이기').click()
             }
@@ -414,7 +414,7 @@ test('L13 몸 틀 직접 편집: 네발에서 용, 05 → 06, 새 판 받기, �
             if (await short.count()) {
               const more = short.getByRole('button', { name: '더 보기' })
               await more.click()
-              const attach = short.getByRole('button', { name: '모양 붙여 다시 짓기', exact: true })
+              const attach = short.getByRole('button', { name: '모양 붙여 다시 만들기', exact: true })
               if (await attach.isEnabled()) {
                 await attach.click()
                 await expect(page.locator('.motion-status')).toContainText('새 모양을 붙여 그 컷들을 다시 지었습니다.', { timeout: 20000 })

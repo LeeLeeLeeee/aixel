@@ -7,17 +7,17 @@ import { isPictureRigIssue, type MotionView, type RigMotionIssue } from '../../s
 export function motionConfirmWhy(view: MotionView, runWhy: string | null): string | null {
   if (view.drawnBlocks?.length) return view.drawnBlocks.join(' ')
   if (view.canConfirm) return runWhy
-  if (view.confirmedSame && view.version !== null) return `${view.version}판으로 확정했습니다. 컷을 고치면 다시 확정할 수 있습니다.`
+  if (view.confirmedSame && view.version !== null) return `${view.version}판 확정`
   if (runWhy) return runWhy
-  if (view.needsSourceChoice) return '위에서 기준 그림을 먼저 골라 주세요.'
-  if (view.handConflicts?.length) return '위에서 손질과 새 기준이 겹치는 칸을 먼저 골라 주세요.'
-  if (!view.review) return '그림 검토를 받으면 확정할 수 있습니다.'
-  if (view.review.measurements.some(({ top }) => top === null)) return '빈 컷을 채운 뒤 검토를 다시 받아 주세요.'
-  if (view.model?.blocks.length) return '계획 검사에서 막힌 곳이 있어 확정할 수 없습니다.'
+  if (view.needsSourceChoice) return '기준 그림 선택 필요'
+  if (view.handConflicts?.length) return '겹친 픽셀 선택 필요'
+  if (!view.review) return '그림 검토 필요'
+  if (view.review.measurements.some(({ top }) => top === null)) return '빈 컷 · 검토 다시 필요'
+  if (view.model?.blocks.length) return '계획 검사에서 막힌 곳 있음'
   const issues = view.rigFailures?.filter(({ notice }) => !notice) ?? []
-  if (issues.some((issue) => issue.recheck || !isPictureRigIssue(issue))) return '계획 검사에서 막힌 곳을 고쳐야 확정할 수 있습니다.'
-  if (view.pictureIssueCount > 0) return `그림 검사 지적 ${view.pictureIssueCount}건이 있어 「지적 남긴 채 확정」으로 확정합니다.`
-  return '검토한 그림이 지금 작업본과 다릅니다. 검토를 다시 받아 주세요.'
+  if (issues.some((issue) => issue.recheck || !isPictureRigIssue(issue))) return '계획 검사에서 막힌 곳 있음'
+  if (view.pictureIssueCount > 0) return `그림 검사 지적 ${view.pictureIssueCount}건`
+  return '작업본 변경 · 검토 다시 필요'
 }
 
 /** The words before an item's cell list (` — 칸(x,y): …`), and the list (shown only when the row is opened). */
@@ -58,7 +58,7 @@ export function groupIssues(issues: RigMotionIssue[], frames: { id: string }[]):
 }
 
 /** 2판 2-10: one line for the 「자동 정리 N칸」 each cut card shows. */
-export const CLEANUP_HELP = '컷마다 적힌 「자동 정리」는 컷을 지을 때 부위가 이어진 자리의 테두리와 튀어나온 칸을 다듬은 칸 수입니다. 부위 그림은 그대로 둡니다.'
+export const CLEANUP_HELP = '자동 정리 · 부위가 이어진 테두리와 튀어나온 픽셀 수'
 
 /** 2판 2-11: the empty line while 동작 고르기 is open, where no stage or motion is "this step". */
-export const PICK_TODO_WORDS = '동작을 고르면 그 동작의 할 일이 여기에 나옵니다.'
+export const PICK_TODO_WORDS = '고른 동작 없음'

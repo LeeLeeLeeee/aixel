@@ -1,5 +1,5 @@
 // M20 V2 동작 화면: 부위 리그가 없는 캐릭터는 기본 걷기가 없는 까닭과 「손질 단계로 가기」를 본다(6). 직접 설계 계획의 빈
-// 자세 칸은 앱 글로 알리고, 주황 「계획 승인하고 컷 만들기」가 첫 화면에 보인다(8). AI 실행이 멈추면 파이썬 오류 원문은
+// 자세 칸은 앱 글로 알리고, 주황 「동작 만들기」가 첫 화면에 보인다(8). AI 실행이 멈추면 파이썬 오류 원문은
 // 「자세히」 아래로 접힌다(17). 「새 동작」을 열면 다른 동작의 밀린 일은 한 줄로 접힌다(7).
 // AIXEL_E2E_SHOTS: 완료 기준 장면을 1440×900으로 찍는다.
 import { _electron as electron, expect, test, type Page } from '@playwright/test'
@@ -60,15 +60,15 @@ async function riglessMotionCase(check: '단계' | '실패') {
 
       // 6: why there is no 기본 걷기, and the way to the 손질 stage; 직접 설계 below as the other choice.
       const base = page.getByRole('region', { name: '기본 동작' })
-      await expect(base).toContainText('기본 동작은 부위 리그와 모형이 있어야 씁니다.')
-      await expect(base).toContainText('「모형 단계 더하기」로 몸 틀을 고르면, 그 자리에 「부위 리그 더하기」가 생깁니다.')
+      const setup = base.getByRole('button', { name: /^(모형 단계|부위 리그) 더하기로 가기$/ })
+      await expect(setup).toBeEnabled()
       await expect(page.getByRole('heading', { name: '또는 직접 설계하기' })).toBeVisible()
       const baseBox = await base.boundingBox()
       const ownBox = await page.getByRole('form', { name: '동작 직접 설계하기' }).boundingBox()
       expect(baseBox && ownBox && baseBox.y < ownBox.y).toBe(true)
       await shot(page, '6-no-rig')
       if (check === '단계') {
-        await base.getByRole('button', { name: '손질 단계로 가기' }).click()
+        await setup.click()
         await expect(page.locator('.stage-title h1')).toHaveText('손질')
         await expect(page.getByRole('button', { name: '모형 단계 더하기' })).toBeVisible()
         await expect(page.getByRole('button', { name: /부위 리그 더하기/ })).toBeVisible()
@@ -81,16 +81,20 @@ async function riglessMotionCase(check: '단계' | '실패') {
       await page.getByLabel('새 동작 이름').fill('걷기')
       await page.getByLabel('어떻게 움직이나요?').fill('앞으로 천천히 걷는다')
       await page.getByRole('button', { name: '계획 작성' }).click()
-      await expect(page.getByLabel('만드는 방법')).toHaveValue('draw')
-      await expect(page.locator('.motion-ways')).toContainText('컷마다 새로 그리기: AI가 컷마다 적은 자세대로 캐릭터를 새로 그립니다.')
+      const method = page.getByLabel('만드는 방법')
+      await expect(method).toHaveValue('draw')
+      await method.selectOption('hold')
+      await expect(method).toHaveValue('hold')
+      await method.selectOption('draw')
       await expect(page.getByLabel('컷 1 자세')).toHaveAttribute('placeholder', /^예: /)
       await page.getByLabel('컷 1 자세').fill('왼발을 내민다')
       await page.getByLabel('컷 2 자세').fill('발을 모은다')
       await page.getByLabel('컷 4 자세').fill('발을 모은다')
-      const approve = page.getByRole('button', { name: '계획 승인하고 컷 만들기' })
+      const approve = page.getByRole('button', { name: '동작 만들기', exact: true })
       await expect(approve).toBeDisabled()
       await expect(approve).toHaveClass(/btn-primary/)
-      await expect(page.locator('#motion-plan-why')).toHaveText('컷 3 자세를 적어 주세요.')
+      await expect(page.getByLabel('컷 3 자세')).toHaveValue('')
+      await expect(approve).toHaveAccessibleDescription('컷 3 · 자세 필요')
       await shot(page, '8-empty-pose')
       await approve.scrollIntoViewIfNeeded()
       const approveBox = await approve.boundingBox()
@@ -109,7 +113,7 @@ async function riglessMotionCase(check: '단계' | '실패') {
       await expect(status.getByText(RAW)).toBeVisible()
 
       // On the picker the existing motion keeps its own row, and the raw error starts folded there too.
-      await page.getByRole('navigation', { name: '동작 목록' }).getByRole('button', { name: '동작 더 짓기', exact: true }).click()
+      await page.getByRole('navigation', { name: '동작 목록' }).getByRole('button', { name: '동작 더 만들기', exact: true }).click()
       const todos = page.getByRole('region', { name: '할 일' })
       await expect(todos.getByRole('heading', { name: '지어 둔 동작에서 고칠 것' })).toBeVisible()
       const queued = todos.getByRole('listitem').filter({ hasText: '걷기 · AI 실행 중 멈췄습니다.' })
@@ -144,7 +148,7 @@ test('M14 빈 자세 안내와 접힌 오류를 보고 밀린 일의 같은 요�
 
 // fix1 리뷰 3: a character started from a design opens on its task screen. From its 동작 화면, 「손질 단계로 가기」 must open
 // the 손질 stage screen (where 「모형 단계 더하기」 is), not the 픽셀 손질 task screen again.
-test('K01a · 디자인부터 만든 캐릭터: 동작 화면의 「손질 단계로 가기」는 손질 단계 화면을 연다', async () => {
+test('K01a · 디자인부터 만든 캐릭터: 동작 화면의 모형·부위 추가 단추는 손질 단계 화면을 연다', async () => {
   registerBuiltinMethods()
   const temp = await mkdtemp(join(tmpdir(), 'aixel-m20v2-design-'))
   try {
@@ -175,7 +179,7 @@ test('K01a · 디자인부터 만든 캐릭터: 동작 화면의 「손질 단�
       await page.getByRole('button', { name: '정령', exact: true }).click()
       await expect(page.locator('.task-screen')).toBeVisible()
       await page.getByRole('button', { name: /^동작 만들기 · 선택/ }).click()
-      await page.getByRole('region', { name: '기본 동작' }).getByRole('button', { name: '손질 단계로 가기' }).click()
+      await page.getByRole('region', { name: '기본 동작' }).getByRole('button', { name: /^(모형 단계|부위 리그) 더하기로 가기$/ }).click()
       await expect(page.locator('.stage-title h1')).toHaveText('손질')
       await expect(page.locator('.task-screen')).toHaveCount(0)
       await expect(page.getByRole('button', { name: '모형 단계 더하기' })).toBeVisible()

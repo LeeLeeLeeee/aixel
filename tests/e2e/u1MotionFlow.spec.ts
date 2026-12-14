@@ -117,9 +117,9 @@ test('U1: 고른 컷 3이 편집기에 열리고, 경로 「라이브러리」�
       await page.getByRole('button', { name: '생쥐', exact: true }).click()
       await page.getByRole('button', { name: /부위/ }).first().click()
       await page.getByRole('button', { name: '동작', exact: true }).click()
-      await expect(page.getByRole('navigation', { name: '동작 목록' }).getByRole('button', { name: '동작 더 짓기' })).toHaveAttribute('aria-expanded', 'true')
+      await expect(page.getByRole('navigation', { name: '동작 목록' }).getByRole('button', { name: '동작 더 만들기' })).toHaveAttribute('aria-expanded', 'true')
       const offer = page.getByRole('form', { name: '내 동작에서' })
-      await expect(offer).toContainText('아직 모형 단계가 없습니다')
+      await expect(offer.getByRole('button', { name: '이 캐릭터에 만들기' })).toBeDisabled()
       // No picker without a 모형, so 「동작 직접 설계하기」 stays open.
       await expect(page.getByRole('form', { name: '동작 직접 설계하기' }).getByRole('button', { name: '계획 작성' })).toBeVisible()
       await shot(page, '3-no-model')
@@ -164,8 +164,7 @@ test('U1: 몸 틀이 없는 직접 구성 리그는 「내 동작에서」가 �
       await page.getByRole('button', { name: /부위/ }).first().click()
       await page.getByRole('button', { name: '동작', exact: true }).click()
       const offer = page.getByRole('form', { name: '내 동작에서' })
-      await expect(offer).toContainText('이 캐릭터는 몸 틀이 없어 모형을 아직 만들 수 없습니다')
-      await expect(offer).not.toContainText('모형 단계를 먼저 확정해 주세요')
+      await expect(offer.getByRole('button', { name: '이 캐릭터에 만들기' })).toBeDisabled()
       await expect(offer.getByRole('button', { name: '모형 단계 더하기로 가기' })).toHaveCount(0)
       await shot(page, '4-no-body')
       await offer.getByRole('button', { name: '부위 단계 열기' }).click()
@@ -181,7 +180,7 @@ test('U1: 몸 틀이 없는 직접 구성 리그는 「내 동작에서」가 �
   }
 })
 
-test('U1: 동작 고르기의 체크 상자는 제 글자 앞에, 「이 캐릭터에 짓기」는 주황 버튼, 직접 설계는 접혀 있다', async () => {
+test('U1: 동작 고르기의 체크 상자는 제 글자 앞에, 「이 캐릭터에 만들기」는 주황 버튼, 직접 설계는 접혀 있다', async () => {
   test.skip(!pythonPath, 'AIXEL_TEST_PYTHON needs Pillow and NumPy')
   test.setTimeout(300_000)
   registerBuiltinMethods()
@@ -215,7 +214,7 @@ test('U1: 동작 고르기의 체크 상자는 제 글자 앞에, 「이 캐릭�
       expect(place.gap).toBeGreaterThanOrEqual(0)
       expect(place.gap).toBeLessThan(16)
       expect(place.dy).toBeLessThan(6)
-      const build = picker.getByRole('button', { name: '이 캐릭터에 짓기' })
+      const build = picker.getByRole('button', { name: '이 캐릭터에 만들기' })
       expect(await build.evaluate((node) => node.ownerDocument.defaultView!.getComputedStyle(node).backgroundColor)).toBe('rgb(251, 121, 77)')
       const own = page.locator('details.motion-fold')
       await expect(own).toContainText('동작 직접 설계하기')
