@@ -317,6 +317,23 @@ class RigToolsTest(unittest.TestCase):
                          [(2, "plan"), (1, "drawn"), (2, "drawn")])
         self.assertIn("공중에 떠 있는 컷인지 확인해 주세요.", ground[0]["text"])
 
+    def test_generated_inspect_says_nothing_of_a_cut_not_drawn_yet(self):
+        """W74f 리뷰: a cut left empty by a drawing run has no finding, and no cut is compared with it."""
+        self.prepare_inspect({}, {}, {})
+        guides = [f"native/frames/{i:04}.png" for i in range(1, 4)]
+        with Image.open(self.root / guides[0]) as guide:
+            Image.new("RGBA", guide.size).save(self.root / "empty.png")
+        frames = ["empty.png", guides[1], guides[2]]
+
+        def drawn_issues(**options):
+            run_rig(self, self.root, "inspect", profile="generated", frames=frames, poseFrames=guides, **options)
+            report = self.read("out/check.json")
+            return [issue for issue in report["failures"] + report["warningDetails"] if issue.get("check") == "drawn"]
+
+        self.assertTrue(any(issue["frame"] == 1 for issue in drawn_issues()))
+        self.assertTrue(any(issue["rule"] in ("same", "shimmer") and issue["frame"] > 1 for issue in drawn_issues()))
+        self.assertEqual(drawn_issues(undrawn=["1"]), [])
+
     def test_generated_inspect_skips_part_outline_check(self):
         sys.path.insert(0, str(TOOLS))
         self.addCleanup(sys.path.pop, 0)

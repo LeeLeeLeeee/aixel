@@ -1,10 +1,11 @@
 import { _electron as electron, expect, test, type Page } from '@playwright/test'
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { createLibrary } from '../../src/core/library'
 import { registerBuiltinMethods } from '../../src/core/methods'
 import { blankImage, encodePng, setPixel } from '../../src/core/png'
+import { StageStore } from '../../src/core/stage'
 import { appendDesignCandidates, createCharacter } from '../../src/core/stages'
 import { createKindAsset } from '../../src/core/stages/kinds'
 
@@ -121,6 +122,28 @@ test('W74: 디자인 고르기 · 게임 크기 미리보기, 고르기와 취�
       await shot(page, '3-design-old-version')
       await button('작업본으로 돌아가기').click()
       await expect(cards).toHaveCount(3)
+
+      // 리뷰 11: a record's picture, and back from it (리뷰 2).
+      const records = async () => {
+        if (await page.locator('.task-records[open]').count() === 0) await page.locator('summary', { hasText: '안에 남은 기록' }).click()
+      }
+      await records()
+      await page.locator('.task-records').getByRole('button', { name: '이 그림 보기' }).first().click()
+      await expect(cards).toHaveCount(0)
+      await button('그림 보기 끝내기').click()
+      await expect(cards).toHaveCount(3)
+
+      // 리뷰 11: 1판에서 다시 시작 keeps the draft it replaces among the attempts, and picks 1판's 시안 again.
+      const attempts = async () => (await readdir(join(new StageStore(asset, '01-design').dir, 'attempts')).catch(() => [])).length
+      const before = await attempts()
+      await records()
+      await page.locator('.task-records').getByRole('button', { name: /^1판/ }).click()
+      await button('이 판에서 다시 시작…').click()
+      await button('보관하고 1판에서 다시 시작').click()
+      await expect(page.locator('.task-message')).toContainText('디자인 고르기 1판에서 다시 시작합니다. 전 작업본은 기록에 보관했습니다.')
+      await expect(cards).toHaveCount(3)
+      await expect(first.getByRole('button', { name: '선택됨 · 다시 누르면 취소' })).toBeVisible()
+      expect(await attempts()).toBe(before + 1)
 
       // 900px: the side goes first, under 1000px; the buttons keep 36px.
       await page.setViewportSize({ width: 900, height: 900 })

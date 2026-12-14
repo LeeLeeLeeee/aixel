@@ -306,25 +306,26 @@ export function PicturePair({ mode, opacity, caption = null, changes, ...pair }:
     backdrop={pair.backdrop} caption={caption} oneToOne={oneToOne} />
 }
 
-export function CompareView({ pair, mode, setMode, opacity, setOpacity, separate = '밀어 보기', wipe = false }: {
+export function CompareView({ pair, mode, setMode, opacity, setOpacity, separate = '밀어 보기', wipe = false, opacityLabel }: {
   pair: boolean
-  mode: CompareMode
+  mode: CompareMode | null
   setMode: (mode: CompareMode) => void
   opacity: number
   setOpacity: (opacity: number) => void
   separate?: string
   /** 2판 2-10: a third button 「밀어 보기」 beside 「나란히」 and 「겹쳐 보기」. */
   wipe?: boolean
+  opacityLabel?: string
 }): React.JSX.Element {
   const third = wipe && separate !== '밀어 보기'
   return (
     <div className="compare-view" style={pair ? undefined : { visibility: 'hidden' }}>
       <div className="seg">
-        <button type="button" aria-pressed={third ? mode === 'split' || mode === '1x' : mode !== 'overlay'} onClick={() => setMode(separate === '밀어 보기' ? 'wipe' : 'split')}>{separate}</button>
+        <button type="button" aria-pressed={third ? mode === 'split' || mode === '1x' : mode !== null && mode !== 'overlay'} onClick={() => setMode(separate === '밀어 보기' ? 'wipe' : 'split')}>{separate}</button>
         {third ? <button type="button" aria-pressed={mode === 'wipe'} onClick={() => setMode('wipe')}>밀어 보기</button> : null}
         <button type="button" aria-pressed={mode === 'overlay'} onClick={() => setMode('overlay')}>겹쳐 보기</button>
       </div>
-      <OpacityControl visible={pair && mode === 'overlay'} value={opacity} onChange={setOpacity} />
+      <OpacityControl visible={pair && mode === 'overlay'} value={opacity} onChange={setOpacity} label={opacityLabel} />
     </div>
   )
 }

@@ -136,12 +136,14 @@ def zoomed(image, zoom):
 
 
 def squared(image):
-    """`image` on a square canvas (its longer side), centred across and standing on the bottom row (리뷰 5)."""
+    """`image` on a square canvas (its longer side), in the middle both ways (리뷰 5: square cells; W74f: a wide canvas
+    no longer stands on the cell's bottom edge, where the feet the AI drew touched it). Every cell keeps the same
+    offset, so the floor row is the same row in each, and `draw_fit` places cuts by the 1x pose pictures."""
     side = max(image.width, image.height)
     if image.width == image.height:
         return image
     out = Image.new("RGBA", (side, side))
-    out.paste(image, ((side - image.width) // 2, side - image.height))
+    out.paste(image, ((side - image.width) // 2, (side - image.height) // 2))
     return out
 
 

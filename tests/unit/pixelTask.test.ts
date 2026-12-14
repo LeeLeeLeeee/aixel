@@ -3,6 +3,7 @@ import type { PixelTaskView } from '../../src/shared/characterTasks'
 import type { RunResult } from '../../src/shared/runs'
 import type { StageView } from '../../src/shared/stages'
 import { pixelPrepareKey, runClash } from '../../src/renderer/stage/tasks/PixelTask'
+import { upstreamText, type PixelUpstreamPick } from '../../src/renderer/stage/tasks/PixelUpstream'
 
 const stage = (draftHash: string | null, versionHash: string | null): StageView => ({
   draft: draftHash ? { documentHash: draftHash } : null,
@@ -17,6 +18,20 @@ describe('픽셀 손질: 후보 준비와 AI 결과의 겹친 칸', () => {
     expect(pixelPrepareKey({ lockedWhy: '디자인 고르기를 먼저 확정해 주세요.' }, null, stage('d', null))).toBeNull()
     expect(pixelPrepareKey({ lockedWhy: null }, {} as PixelTaskView, stage('d', null))).toBeNull()
     expect(pixelPrepareKey({ lockedWhy: null }, null, undefined)).toBeNull()
+  })
+
+  it('앞 판 선택이 열려 있으면 후보를 준비하지 않는다', () => {
+    const upstream: PixelUpstreamPick = { sourceHash: 's', beforePreview: null, afterPreview: null, keepBlockedWhy: null, modifiedCells: 3 }
+    expect(pixelPrepareKey({ lockedWhy: null }, null, stage('d', 'v'), upstream)).toBeNull()
+  })
+
+  it('앞 판 선택 글: 유지가 막힌 까닭, 버릴 칸 수, 세지 못한 경우', () => {
+    const upstream: PixelUpstreamPick = { sourceHash: 's', beforePreview: null, afterPreview: null, keepBlockedWhy: null, modifiedCells: 3 }
+    expect(upstreamText(upstream, false)).toContain('새 디자인 그림 위에 고친 칸을 다시 얹습니다')
+    expect(upstreamText(upstream, false)).toContain('직접 칠한 칸 3개를 버리고')
+    expect(upstreamText({ ...upstream, keepBlockedWhy: '크기가 바뀌었습니다.' }, false)).toContain('고친 것 유지는 할 수 없습니다. 크기가 바뀌었습니다.')
+    expect(upstreamText({ ...upstream, modifiedCells: null }, true)).toContain('직접 칠한 칸이 새 작업본에 남지 않습니다. 몇 칸인지는 세지 못했습니다.')
+    expect(upstreamText(upstream, true)).toContain('직접 칠한 칸 3개가 새 작업본에 남지 않습니다')
   })
 
   it('AI 결과는 받은 해시와 지금 최종 그림, 막힌 까닭을 그대로 넘긴다', () => {

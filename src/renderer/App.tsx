@@ -365,7 +365,7 @@ function ScreenOf({ result, setResult, screen, setScreen, pathDirty }: {
         note={screen.note}
         cuts={screen.cuts}
         todoFocus={screen.todoFocus}
-        onTodo={(todo) => openTodo(assetId, todo, screen.classic)}
+        onTodo={(todo, classic) => openTodo(assetId, todo, classic ?? screen.classic)}
         onLibrary={screen.fromSet ? () => setScreen({ kind: 'effectSet', setId: screen.fromSet! }) : toLibrary}
         onStage={(stageId, note, todoFocus) => setScreen({ kind: 'stage', assetId, stageId, note: note ?? null, todoFocus, fromSet: screen.fromSet, classic: screen.classic })}
         classic={screen.classic}

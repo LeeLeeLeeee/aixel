@@ -9,22 +9,27 @@ import { StateChip } from '../StateChip'
 import { wordRo } from '../../../shared/korean'
 import { designBatch, firstTask, isEnded, redoBlock, redoTask, scopeText, stageRun, workerFor, workerLabel, type RedoForm } from '../words'
 
-/** One 시안's 게임 크기 미리보기: asked, answered, or failed. `token` drops an answer to an older ask. */
-export type PreviewEntry =
-  | { state: 'busy'; token: number; since: number }
-  | { state: 'done'; token: number; view: DesignPreview }
-  | { state: 'failed'; token: number; error: string }
+/**
+ * One 시안's 게임 크기 미리보기: asked, answered, or failed. `token` drops an answer to an older ask; `size` is the 그림 칸
+ * 크기 it was asked with ('' for the automatic one).
+ */
+export type PreviewEntry = { token: number; size: string } & (
+  | { state: 'busy'; since: number }
+  | { state: 'done'; view: DesignPreview }
+  | { state: 'failed'; error: string })
+
+export const sizeKeyOf = (size: PixelLogicalSize | undefined): string => size ? `${size.width}×${size.height}` : ''
 
 /** The order 시안 are previewed in: the picked one first, then the rest as listed. */
 export function previewOrder(ids: readonly string[], picked: string | null): string[] {
   return picked && ids.includes(picked) ? [picked, ...ids.filter((id) => id !== picked)] : [...ids]
 }
 
-/** Whether the picked 시안 can be confirmed now, or why not. */
-export function designConfirmWhy(picked: string | null, entry: PreviewEntry | undefined, confirmHash: string | null): string | null {
+/** Whether the picked 시안 can be confirmed now, or why not: its preview must be for the 그림 칸 크기 picked now (리뷰 6). */
+export function designConfirmWhy(picked: string | null, entry: PreviewEntry | undefined, confirmHash: string | null, sizeKey = ''): string | null {
   if (!picked) return '시안을 하나 고르면 확정할 수 있습니다.'
   if (!confirmHash) return null
-  if (!entry || entry.state === 'busy') return '고른 시안의 게임 크기 미리보기를 계산하는 중입니다.'
+  if (!entry || entry.state === 'busy' || entry.size !== sizeKey) return '고른 시안의 게임 크기 미리보기를 계산하는 중입니다.'
   if (entry.state === 'failed') return '고른 시안의 게임 크기 미리보기를 만들지 못했습니다. 「다시 계산」하거나 격자와 크기를 다시 잡아 주세요.'
   return null
 }
@@ -61,15 +66,16 @@ export function useDesignTask({ root, assetId, stage, task, runs, setMessage, se
   const [now, setNow] = useState(Date.now())
   const grid = usePixelGridPick({ root, assetId, stageId: '02-pixel' }, pickedCandidate !== null,
     pickedCandidate ? { candidateId: pickedCandidate.id, name: `시안 ${pickedCandidate.number}` } : undefined)
-  const sizeKey = grid.logicalSize ? `${grid.logicalSize.width}×${grid.logicalSize.height}` : ''
+  const sizeKey = sizeKeyOf(grid.logicalSize)
 
   const ask = (candidateId: string, logicalSize?: PixelLogicalSize): void => {
     const token = ++tokens.current
-    setEntries((all) => ({ ...all, [candidateId]: { state: 'busy', token, since: Date.now() } }))
+    const size = sizeKeyOf(logicalSize)
+    setEntries((all) => ({ ...all, [candidateId]: { state: 'busy', token, size, since: Date.now() } }))
     void window.aixelStages.previewDesign(target, { candidateId, ...(logicalSize ? { logicalSize } : {}) }).then(
       (r) => setEntries((all) => all[candidateId]?.token !== token ? all
-        : { ...all, [candidateId]: r.ok ? { state: 'done', token, view: r.view } : { state: 'failed', token, error: r.error } }),
-      (e: unknown) => setEntries((all) => all[candidateId]?.token !== token ? all : { ...all, [candidateId]: { state: 'failed', token, error: errorText(e) } }))
+        : { ...all, [candidateId]: r.ok ? { state: 'done', token, size, view: r.view } : { state: 'failed', token, size, error: r.error } }),
+      (e: unknown) => setEntries((all) => all[candidateId]?.token !== token ? all : { ...all, [candidateId]: { state: 'failed', token, size, error: errorText(e) } }))
   }
   // One at a time, the picked 시안 first: the next one is asked when nothing is being worked out.
   const ids = candidates.map(({ id }) => id).join(',')
@@ -79,13 +85,12 @@ export function useDesignTask({ root, assetId, stage, task, runs, setMessage, se
     const next = previewOrder(ids ? ids.split(',') : [], picked).find((id) => !entries[id])
     if (next) ask(next, next === picked ? grid.logicalSize : undefined)
   }, [ids, picked, working, entries])
-  // A size picked for the picked 시안 asks again with it.
-  const askedSize = useRef('')
+  // The picked 시안 is shown and confirmed at the 그림 칸 크기 picked now: one worked out at another size is asked again.
+  const pickedSize = picked ? entries[picked]?.size : undefined
   useEffect(() => {
-    if (!picked || askedSize.current === sizeKey) return
-    askedSize.current = sizeKey
-    if (entries[picked]) ask(picked, grid.logicalSize)
-  }, [sizeKey, picked])
+    if (!picked || pickedSize === undefined || pickedSize === sizeKey) return
+    ask(picked, grid.logicalSize)
+  }, [sizeKey, picked, pickedSize])
   useEffect(() => {
     if (!working) return
     const timer = setInterval(() => setNow(Date.now()), 1000)
@@ -107,12 +112,12 @@ export function useDesignTask({ root, assetId, stage, task, runs, setMessage, se
 
   const pickedEntry = picked ? entries[picked] : undefined
   const resume = task.confirmHash !== null && stage.state === 'confirmed'
-  const confirmWhy = resume ? null : designConfirmWhy(picked, pickedEntry, task.confirmHash)
+  const confirmWhy = resume ? null : designConfirmWhy(picked, pickedEntry, task.confirmHash, sizeKey)
   const confirm = async (): Promise<void> => {
     if (!task.confirmHash || confirmWhy) return
     setBusy(true)
     try {
-      const previewKey = pickedEntry?.state === 'done' ? pickedEntry.view.previewKey : undefined
+      const previewKey = pickedEntry?.state === 'done' && pickedEntry.size === sizeKey ? pickedEntry.view.previewKey : undefined
       const r = await window.aixelStages.confirmTask({ root, assetId, taskId: 'design' }, { confirmHash: task.confirmHash, ...(resume ? {} : { previewKey }) })
       if (!r.ok) return setFailed(r.error)
       setFailed(null)
@@ -163,7 +168,7 @@ export function useDesignTask({ root, assetId, stage, task, runs, setMessage, se
     : <RedoCard stage={stage} worker={worker} withAgy={!!(pickedWorker.offerBoth && pickedWorker.both)} form={form} setForm={setForm} input={null}
       scope={scope} pick={pick} why={sendWhy} onSend={() => void send()} cardRef={redoCard} />
 
-  const pickedView = pickedEntry?.state === 'done' ? pickedEntry.view : null
+  const pickedView = pickedEntry?.state === 'done' && pickedEntry.size === sizeKey ? pickedEntry.view : null
   const grid_ = (
     <div className="task-grid">
       {candidates.length === 0 ? <p className="hint">아직 시안이 없습니다. 오른쪽에서 시안을 요청하면 여기에 붙습니다.</p> : null}

@@ -380,13 +380,16 @@ interface FitReport {
   cuts: { number: number; drawn: boolean; sizeOff?: boolean; overlap?: number; clipped?: number; touches?: boolean }[]
 }
 
-/** The words of what fitting one cut noticed (3-2 알림: 크기 다름, 칸 넘침, 잘린 칸, 자세와 어긋남). */
-function fitNotes(cut: FitReport['cuts'][number]): string[] {
+/**
+ * The words of what fitting one cut noticed (3-2 알림: 크기 다름, 칸 넘침, 잘린 칸, 자세와 어긋남). W74f: overlap below 70%
+ * (cuts that followed their pose overlapped it 74% or more in the checks).
+ */
+export function fitNotes(cut: FitReport['cuts'][number]): string[] {
   return [
     ...(cut.sizeOff ? ['크기가 자세 그림과 다릅니다'] : []),
     ...(cut.touches ? ['받은 시트에서 그림이 칸 가장자리에 닿았습니다'] : []),
     ...(cut.clipped ? [`캔버스 밖으로 나간 ${cut.clipped}칸을 잘랐습니다`] : []),
-    ...(cut.overlap !== undefined && cut.overlap < 0.6 ? [`자세 그림과 겹친 비율이 ${Math.round(cut.overlap * 100)}%입니다`] : [])
+    ...(cut.overlap !== undefined && cut.overlap < 0.7 ? [`자세 그림과 겹친 비율이 ${Math.round(cut.overlap * 100)}%입니다`] : [])
   ]
 }
 

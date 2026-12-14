@@ -652,29 +652,38 @@ export interface TaskRecordRow {
 
 /**
  * The rows under a task. `shown` is a confirmed representative version: its own stage and the inner stages it used,
- * at the versions it really used (계획 2.1, not each stage's newest). Without one, each inner stage's draft.
+ * at the versions it really used (계획 2.1, not each stage's newest). Without one, each inner stage's newest version
+ * (an older asset may have confirmed 픽셀 or 정리 without 손질). `drafts`: also each stage's 작업본 that differs from its
+ * newest version, after that stage's version row (리뷰 7); off while an old version is viewed.
  */
-export function taskRecordRows(task: Pick<CharacterTaskView, 'stageIds' | 'representativeStageId'>, stages: readonly StageView[], shown: CharacterTaskVersion | null): TaskRecordRow[] {
+export function taskRecordRows(task: Pick<CharacterTaskView, 'stageIds' | 'representativeStageId'>, stages: readonly StageView[], shown: CharacterTaskVersion | null, drafts = true): TaskRecordRow[] {
   const rows: TaskRecordRow[] = []
   for (const stageId of task.stageIds) {
     const stage = stages.find(({ def }) => def.id === stageId)
     if (!stage) continue
-    if (shown) {
-      const version = stageId === task.representativeStageId ? shown.representative.version
-        : shown.inputs.find((ref) => ref.stageId === stageId)?.version
-      if (version === undefined) continue
-      const row = stage.versions.find((v) => v.version === version) ?? (stageId === task.representativeStageId ? shown.representative : null)
+    const version = shown
+      ? stageId === task.representativeStageId ? shown.representative.version : shown.inputs.find((ref) => ref.stageId === stageId)?.version
+      : stage.versions.at(-1)?.version
+    if (version !== undefined) {
+      const row = stage.versions.find((v) => v.version === version) ?? (shown && stageId === task.representativeStageId ? shown.representative : null)
       rows.push({
         stageId, version, from: row?.inputs.find((ref) => stage.def.inputs.includes(ref.stageId)) ?? null,
         committedAt: row?.committedAt ?? null, runId: row?.runId ?? null, preview: row?.preview ?? null, changedCells: null
       })
-      continue
     }
-    if (!stage.draft) continue
+    if (!drafts || !stage.draft || (stage.versions.length && stage.draft.matchesLatest)) continue
     rows.push({
       stageId, version: null, from: stage.draft.startedFrom, committedAt: null, runId: null, preview: stage.draft.preview,
       changedCells: stage.draft.changedCells
     })
   }
   return rows
+}
+
+/** 「누가 · 언제」 of a confirmed row: a person confirms every version; a run says whether an AI or the app made it (리뷰 8). */
+export function recordWho(row: Pick<TaskRecordRow, 'runId' | 'committedAt'>, runs: readonly RunView[], day: (iso: string) => string): string {
+  const run = row.runId ? runs.find(({ runId }) => runId === row.runId) : undefined
+  const made = !row.runId ? '' : !run ? '실행 결과를 받아 '
+    : run.worker.type === 'app' ? '앱이 만든 것을 ' : `AI(${workerLabel(run.worker)}) 결과를 받아 `
+  return `${made}사람이 확정 · ${row.committedAt ? day(row.committedAt) : '시각 없음'}`
 }

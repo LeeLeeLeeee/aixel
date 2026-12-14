@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { CharacterTaskVersion, CharacterTaskView } from '../../src/shared/characterTasks'
 import type { RunView } from '../../src/shared/runs'
 import type { StageDef, StageView } from '../../src/shared/stages'
-import { taskActionKind, taskEntryStage, taskRecordRows, taskScreenFor, type TaskActionInput } from '../../src/renderer/stage/stageModel'
+import { recordWho, taskActionKind, taskEntryStage, taskRecordRows, taskScreenFor, type TaskActionInput } from '../../src/renderer/stage/stageModel'
 import { compareLine, compareSides, nextCompareMode } from '../../src/renderer/stage/tasks/TaskCompare'
 import { innerStageName, taskActionWords, taskBasis, taskChip, taskSub } from '../../src/renderer/stage/words'
 
@@ -143,6 +143,35 @@ describe('안에 남은 기록', () => {
     const draft = (n: number) => ({ documentHash: `d${n}`, startedFrom: null, changedCells: n, preview: null })
     const rows = taskRecordRows(PIXEL, [withDef('02-pixel', [], [], { draft: draft(0) }), withDef('03-clean', [], []), withDef('04-touch', [], [], { draft: draft(4) })], null)
     expect(rows.map(({ stageId, version, changedCells }) => [stageId, version, changedCells])).toEqual([['02-pixel', null, 0], ['04-touch', null, 4]])
+  })
+  it('shows inner versions an older asset confirmed without 손질, and a draft that differs from them', () => {
+    const draft = (n: number, matchesLatest: boolean) => ({ documentHash: `d${n}`, startedFrom: null, changedCells: n, preview: null, matchesLatest })
+    const stages = [
+      withDef('02-pixel', ['01-design'], [at(2, [ref('01-design', 1)])], { draft: draft(0, true) }),
+      withDef('03-clean', ['02-pixel'], [at(1, [ref('02-pixel', 2)])], { draft: draft(3, false) }),
+      withDef('04-touch', ['03-clean'], [], { draft: draft(5, false) })
+    ]
+    const rows = taskRecordRows(PIXEL, stages, null)
+    expect(rows.map(({ stageId, version }) => [stageId, version])).toEqual([['02-pixel', 2], ['03-clean', 1], ['03-clean', null], ['04-touch', null]])
+  })
+  it('keeps the shown version\'s inputs and adds a new 작업본 after them, but not while an old version is viewed', () => {
+    const stages = [
+      withDef('02-pixel', ['01-design'], [at(3, [ref('01-design', 2)])]),
+      withDef('03-clean', ['02-pixel'], [at(2, [ref('02-pixel', 3)])]),
+      withDef('04-touch', ['03-clean'], [at(4, [ref('03-clean', 2)])], { draft: { documentHash: 'd', startedFrom: null, changedCells: 2, preview: null, matchesLatest: false } })
+    ]
+    const shown = version(4, [ref('03-clean', 2), ref('02-pixel', 3), ref('01-design', 2)])
+    expect(taskRecordRows(PIXEL, stages, shown).map(({ stageId, version }) => [stageId, version])).toEqual([['02-pixel', 3], ['03-clean', 2], ['04-touch', 4], ['04-touch', null]])
+    expect(taskRecordRows(PIXEL, stages, shown, false).map(({ version }) => version)).toEqual([3, 2, 4])
+  })
+  it('says who made a confirmed version: a person, the app, or an AI', () => {
+    const day = () => '12월 14일'
+    const run = (runId: string, worker: RunView['worker']) => ({ runId, worker }) as RunView
+    const runs = [run('r1', { type: 'app', job: 'script', name: '픽셀 변환' }), run('r2', { type: 'cli', choice: { tool: 'codex', account: null, model: null, effort: null } } as RunView['worker'])]
+    expect(recordWho({ runId: null, committedAt: 'x' }, runs, day)).toBe('사람이 확정 · 12월 14일')
+    expect(recordWho({ runId: 'r1', committedAt: 'x' }, runs, day)).toBe('앱이 만든 것을 사람이 확정 · 12월 14일')
+    expect(recordWho({ runId: 'r2', committedAt: null }, runs, day)).toMatch(/^AI\(.+\) 결과를 받아 사람이 확정 · 시각 없음$/)
+    expect(recordWho({ runId: 'gone', committedAt: 'x' }, runs, day)).toBe('실행 결과를 받아 사람이 확정 · 12월 14일')
   })
   it('says what each stage does before its name', () => {
     expect(innerStageName('03-clean', '정리')).toBe('바꿀 칸 고르기 (정리)')

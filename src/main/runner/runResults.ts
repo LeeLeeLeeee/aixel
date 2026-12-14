@@ -128,6 +128,22 @@ function canTakeUnderlay(record: RunResultRecord): boolean {
   return view.task.kind === 'redo' && (view.task.redo.kind === 'reason' || view.task.redo.kind === 'painted')
 }
 
+/** The one cut a motion run drew again, or null when it drew more (W74f). */
+function soleCut(task: RunView['task']): string | null {
+  const cuts = task.kind === 'redo' && task.redo.kind === 'cuts' ? task.redo.frameIds : task.kind === 'stage' ? task.drawCuts?.cuts ?? [] : []
+  return cuts.length === 1 ? cuts[0] : null
+}
+
+/**
+ * W74f: the result of drawing one cut again compares that cut alone, as large as the comparison box allows, not as one
+ * small cell of the whole sheet. A document without the cut (it was taken out meanwhile) shows the whole sheet.
+ */
+function cutPreview(cutId: string, whole: (doc: PixelDocument, ctx: MethodContext) => Promise<string>) {
+  return async (doc: PixelDocument, ctx: MethodContext): Promise<string> => doc.frames.some(({ id }) => id === cutId)
+    ? `data:image/png;base64,${encodePng(await renderFrame(doc, ctx, cutId, PREVIEW_KINDS)).toString('base64')}`
+    : whole(doc, ctx)
+}
+
 /** The 06 (or 04) version a 07 run drew its directions from, or null for records from before pinned inputs. */
 async function runSetup(asset: AssetHandle, view: RunView): Promise<PixelDocument | null> {
   const pinned = view.inputs?.[0]
@@ -143,8 +159,10 @@ export function createRunResults<P extends PreparedRun, S extends ScriptResult, 
     const ctx = { blobs: asset.blobs }
     const sheet = FRAME_SHEET_STAGES.includes(view.target.stageId)
     const frameId = l.record.request.editorSelection?.frameId
+    const oneCut = isMotionStage(view.target.stageId) ? soleCut(view.task) : null
     const preview: typeof previewDataUrl = frameId
       ? (doc, ctx) => previewDataUrl(doc, ctx, frameId)
+      : oneCut && bridge.motionPreview ? cutPreview(oneCut, bridge.motionPreview)
       : (isMotionStage(view.target.stageId) && bridge.motionPreview) || (sheet ? sheetPreview : previewDataUrl)
     const stage = new StageStore<PixelDocument>(asset, view.target.stageId)
     const mineDraft = (await stage.hasDraft()) ? await stage.readDraft() : null
