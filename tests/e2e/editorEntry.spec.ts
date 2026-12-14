@@ -3,22 +3,20 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createLibrary } from '../../src/core/library'
-import { openAsset } from '../../src/core/asset'
 import { registerBuiltinMethods } from '../../src/core/methods'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { guideImage, initialFit } from '../../src/core/methods/pixel/mannequin'
 import { blankImage, encodePng, setPixel } from '../../src/core/png'
 import { StageStore } from '../../src/core/stage'
 import { createCharacter, TOUCH } from '../../src/core/stages/character'
-import { importPicture } from '../../src/core/importPicture'
-import { acceptMotion, prepareMotionRun, runHoldMotion } from '../../src/core/stages/motionRuns'
-import { createMotion, openMotion, saveMotionPlan } from '../../src/core/stages/motions'
+import { openMotion } from '../../src/core/stages/motions'
 import { pixelDocument } from '../../src/core/stages/pictures'
 import { EditorSession } from '../../src/main/editorService'
 import { EDITOR_IPC } from '../../src/shared/api'
 import { MOTIONS_IPC, type MotionView, type RigMotionIssueCell } from '../../src/shared/motions'
 import { RIG_STAGES } from '../../src/shared/rig'
 import { colorsOf } from '../fixtures/rigCharacter'
+import { holdMotion } from './editorMotionFixture'
 
 const pythonPath = process.env.AIXEL_TEST_PYTHON
 
@@ -142,23 +140,8 @@ test('동작 컷을 저장하고 복귀하면 컷·비교선을 유지하고 최
   const temp = await mkdtemp(join(tmpdir(), 'aixel-e2e-motion-entry-'))
   try {
     const lib = await createLibrary(join(temp, 'lib'), '시험')
-    const picture = blankImage(16, 16)
-    for (let y = 4; y < 12; y++) for (let x = 5; x < 11; x++) setPixel(picture, x, y, '#303030')
-    const path = join(temp, 'base.png')
-    await writeFile(path, encodePng(picture))
-    const { assetId } = await importPicture(lib, path, { name: '인형', palette: ['#303030', '#c0602e'] })
-    await new StageStore(await openAsset(lib, assetId), TOUCH).commitVersion('human')
-    const source = { root: lib.root, assetId }
-    const { stageId } = await createMotion(source, { name: '흔들기', description: '몸을 흔듭니다.', frameCount: 2, loop: true })
-    const target = { ...source, stageId }
-    await saveMotionPlan(target, { kind: 'hold', rows: [
-      { pose: '서기', durationMs: 120, x: 0, y: 0 },
-      { pose: '기울기', durationMs: 80, x: 1, y: -1 }
-    ] })
-    const prepared = await prepareMotionRun({
-      target, task: { kind: 'stage' }, worker: { type: 'app', job: 'script', name: '한 장 움직이기' }, seenDraftHash: null
-    }, { pythonPath })
-    await acceptMotion(prepared, (await runHoldMotion(prepared, join(temp, 'hold'), {})).document, 'hold')
+    const target = await holdMotion(temp, lib, pythonPath!)
+    const { assetId, stageId } = target
     const [first, second] = (await openMotion(target)).frames
     const app = await launch(temp, lib.root)
     try {
@@ -168,7 +151,7 @@ test('동작 컷을 저장하고 복귀하면 컷·비교선을 유지하고 최
       page.setDefaultTimeout(6000)
       const preview = page.getByRole('region', { name: '동작 미리보기' })
       const edit = button('편집기에서 손질')
-      const back = button('단계 화면으로')
+      const back = button('동작으로 돌아가기')
       const currentCut = page.locator('.ed-tl-cut-title')
       await button('인형').click()
       await page.getByRole('button', { name: /^(동작$|동작 만들기 · 선택|동작 화면 열기$)/ }).first().click()
