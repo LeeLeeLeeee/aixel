@@ -23,7 +23,7 @@ import { RunChoiceFields, saveTool, useRunChoice } from '../common/RunChoice'
 import { runAccountText, runLoginText } from '../common/runLogin'
 import { useStageSettings } from '../common/StageSettings'
 import { StepChips, uniqueSteps, type Step } from '../common/StepChips'
-import { RigRefreshNotice } from './RigRefreshNotice'
+import { RigRefreshNotice, usePoseTask } from './RigRefreshNotice'
 import './motionPick.css'
 
 type Choice = { kind: 'template'; id: string } | { kind: 'library'; id: string }
@@ -176,6 +176,8 @@ export function MotionPicker({ root, assetId, pick, motions, runs, onStage, onOp
   const { fit, canvas } = pick
   const weapon = !!pick.weapon
   const templates = useMemo(() => (fit ? templatesFor(fit) : []), [fit])
+  // A character with 자세 확인 fixes its 관절 and 부위 there (W74 B6p).
+  const posing = usePoseTask(root, assetId)
   const [choice, setChoice] = useState<Choice | null>(null)
   const [values, setValues] = useState<Record<string, Record<string, number>>>({})
   const [nameOverride, setNameOverride] = useState<string | null>(null)
@@ -414,7 +416,7 @@ export function MotionPicker({ root, assetId, pick, motions, runs, onStage, onOp
     <section className="motion-card motion-pick" aria-label={PICK_TITLE}>
       <h1>{PICK_TITLE}</h1>
       <div className="pick-intro">
-        {pick.rigRefresh ? <RigRefreshNotice id={RIG_REFRESH_ID} step={pick.rigRefresh} onStage={onStage} /> : <p className="hint">{PICK_LINE}</p>}
+        {pick.rigRefresh ? <RigRefreshNotice id={RIG_REFRESH_ID} step={pick.rigRefresh} onStage={onStage} onPose={posing ? () => onStage(pick.rigRefresh!) : undefined} /> : <p className="hint">{PICK_LINE}</p>}
       </div>
       <div className="pick-layout">
         <div className="pick-cards" role="listbox" aria-label="고를 동작">

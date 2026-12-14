@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react'
 import type { MotionView } from '../../shared/motions'
 
 const text = {
@@ -11,6 +12,25 @@ const poseText = {
   '05-joints': '다리 관절이 겹쳐 있습니다. 자세 확인에서 모형을 다시 맞춰 관절과 부위를 다시 준비하고 확정한 뒤 걷기를 지으세요.',
   '06-parts': '자세 확인의 관절이 바뀌었습니다. 자세 확인에서 부위를 다시 준비하고 확정한 뒤 걷기를 지으세요.',
   source: text.source
+}
+
+/**
+ * W74 B6p: whether the character has 자세 확인 (its 관절 and 부위 are fixed there). Read once per character: the motion
+ * screens only need it for the words and the button of this notice.
+ */
+export function usePoseTask(root: string, assetId: string): boolean {
+  const [held, setHeld] = useState<{ key: string; pose: boolean } | null>(null)
+  const key = `${root}|${assetId}`
+  useEffect(() => {
+    let live = true
+    void window.aixelStages.readCharacterTasks({ root, assetId }).then(
+      (r) => { if (live) setHeld({ key, pose: r.ok && r.view.tasks.some(({ id }) => id === 'pose') }) },
+      () => { if (live) setHeld({ key, pose: false }) })
+    return () => {
+      live = false
+    }
+  }, [root, assetId, key])
+  return held?.key === key && held.pose
 }
 
 export function RigRefreshNotice({ id, step, onStage, onPose }: {

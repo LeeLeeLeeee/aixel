@@ -576,14 +576,14 @@ export function motionButtonFor(stages: readonly Pick<StageView, 'def' | 'versio
 
 // ── W74 캐릭터의 세 가지 일: 어느 화면으로 여는가 ─────────────────
 
-/** 1차: the tasks the new task screen shows; 자세 확인 still opens the stage screen (2차). */
-export const TASK_SCREEN_TASKS: readonly CharacterTaskId[] = ['design', 'pixel']
+/** The tasks the task screen shows (자세 확인 from 2차 B6p). */
+export const TASK_SCREEN_TASKS: readonly CharacterTaskId[] = ['design', 'pixel', 'pose']
 
 export function taskOfStage(tasks: readonly CharacterTaskView[], stageId: string): CharacterTaskView | null {
   return tasks.find(({ stageIds }) => stageIds.includes(stageId)) ?? null
 }
 
-/** The task screen to open for a stage, or null for the stage screen (other kinds, 과도기 graphs, 자세 in 1차). */
+/** The task screen to open for a stage, or null for the stage screen (other kinds, 과도기 graphs, directions and motions). */
 export function taskScreenFor(view: Pick<CharacterTasksView, 'tasks'> | null, stageId: string): CharacterTaskId | null {
   const task = view ? taskOfStage(view.tasks, stageId) : null
   return task && TASK_SCREEN_TASKS.includes(task.id) ? task.id : null

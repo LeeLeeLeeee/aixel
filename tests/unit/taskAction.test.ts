@@ -38,8 +38,12 @@ describe('which screen a stage opens', () => {
     expect(taskScreenFor(view, '03-clean')).toBe('pixel')
     expect(taskScreenFor(view, '04-touch')).toBe('pixel')
   })
-  it('keeps 자세 확인, directions, motions and assets without tasks on the stage screen in 1차', () => {
-    expect(taskScreenFor(view, '05-joints')).toBeNull()
+  it('opens 자세 확인 on the task screen from 모형, 관절 and 부위 (2차 B6p)', () => {
+    expect(taskScreenFor(view, 'mannequin')).toBe('pose')
+    expect(taskScreenFor(view, '05-joints')).toBe('pose')
+    expect(taskScreenFor(view, '06-parts')).toBe('pose')
+  })
+  it('keeps directions, motions and assets without tasks (과도기 graphs) on the stage screen', () => {
     expect(taskScreenFor(view, '07-directions')).toBeNull()
     expect(taskScreenFor({ tasks: [] }, '04-touch')).toBeNull()
     expect(taskScreenFor(null, '01-design')).toBeNull()

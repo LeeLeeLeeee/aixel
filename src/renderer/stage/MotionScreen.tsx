@@ -18,7 +18,7 @@ import { RunChoiceFields, saveTool, useRunChoice } from '../common/RunChoice'
 import { TopBar, useAssetRuns } from '../common/TopBar'
 import { useFocusCount, useProfileRefresh } from '../useFocus'
 import { MotionPicker } from './MotionPicker'
-import { RigRefreshNotice } from './RigRefreshNotice'
+import { RigRefreshNotice, usePoseTask } from './RigRefreshNotice'
 import { StepChips } from '../common/StepChips'
 import { bandOf, excess, figureFloor, misfitText, walkRows } from './holdPlan'
 import '../scene/sceneEditor.css'
@@ -488,6 +488,8 @@ function MotionDetail({
   root, assetId, stageId, frameIds, todoFocus, onOpen, onEditor, onStage, runs, fromPick, oldMotions, onSummaryChange, onPlanShown
 }: Props & { stageId: string; runs: RunView[]; fromPick: boolean; oldMotions: readonly string[]; onSummaryChange: () => void; onPlanShown: (shown: boolean) => void }) {
   const target: StageTarget = { root, assetId, stageId }
+  // A character with 자세 확인 fixes its 관절 and 부위 there (W74 B6p).
+  const posing = usePoseTask(root, assetId)
   const [view, setView] = useState<MotionView | null>(null)
   const [plan, setPlan] = useState<MotionPlan | null>(null)
   const [rigText, setRigText] = useState<string | null>(null)
@@ -710,7 +712,7 @@ function MotionDetail({
         </div>
         {/* M20 (8): the status sits beside the title, so the plan's button fits on the first screen. */}
         <section className="motion-status-slot" aria-label="동작 상태">
-          {view.rigRefresh ? <RigRefreshNotice id="motion-rig-refresh" step={view.rigRefresh} onStage={onStage} /> : null}
+          {view.rigRefresh ? <RigRefreshNotice id="motion-rig-refresh" step={view.rigRefresh} onStage={onStage} onPose={posing ? () => onStage(view.rigRefresh!) : undefined} /> : null}
           {!view.rigRefresh || statusText || rejection || loginRun ? (
             <div className="motion-run-status">
               <div className={`motion-status motion-status-copy${planFailure && !status ? ' motion-plan-failure' : ''}`} role="status" data-todo="status" tabIndex={statusText || rejection ? 0 : -1}>

@@ -12,6 +12,7 @@ import { TaskAction } from './TaskAction'
 import { wordRo } from '../../../shared/korean'
 import { DesignTask } from './DesignTask'
 import { PixelTask } from './PixelTask'
+import { PoseTask } from './PoseTask'
 import { TaskRecords } from './TaskRecords'
 import { opensAfter, TaskStrip, type LaterCard } from './TaskStrip'
 import '../stage.css'
@@ -94,7 +95,7 @@ export function CharacterTaskScreen(p: TaskScreenProps): React.JSX.Element {
   const exportStage = view.graph.exportStage ?? '04-touch'
   const exported = view.stages.find(({ def }) => def.id === exportStage)
   const motion = motionButtonFor(view.stages, labels)
-  // A task the task screen does not show yet (자세 확인 in 1차) lands on the stage screen: StageScreen routes it.
+  // StageScreen routes the stage to its task screen.
   const openTask = (next: CharacterTaskView): void => p.onStage(taskEntryStage(next, view.stages))
   const later: LaterCard[] = [
     {
@@ -133,7 +134,8 @@ function TaskView(p: TaskScreenProps & { task: CharacterTaskView; frame: React.R
   const [busy, setBusy] = useState(false)
   const [recordPicture, setRecordPicture] = useState<{ label: string; src: string | null } | null>(null)
   const todos = useCharacterTodos({ root, assetId, current: task.stageIds, runs })
-  const compare = useTaskCompare()
+  // 자세 확인 shows its one picture with the views first; its comparison with the 손질 그림 is turned on by hand.
+  const compare = useTaskCompare(taskId === 'pose' ? null : 'wipe')
 
   const latest = task.versions.at(-1) ?? null
   const shown = (viewed !== null ? task.versions.find(({ representative }) => representative.version === viewed) : null) ?? latest
@@ -262,6 +264,17 @@ function TaskView(p: TaskScreenProps & { task: CharacterTaskView; frame: React.R
         <PixelTask root={root} assetId={assetId} method={view.graph.method} task={task} view={view} run={run} compare={compare}
           checkMarks={checks.marks} busy={busy} setBusy={setBusy} setMessage={setMessage} setFailed={setFailed} reload={p.reload}
           onEditor={(stageId, method) => p.onEditor(stageId, method)} onClassic={p.onClassic}
+          head={head} checks={checks.node} records={records} side={side} action={action} />
+      </div>
+    )
+  }
+  if (taskId === 'pose' && !viewingOld && !recordPicture) {
+    return (
+      <div className="app task-screen" data-method={view.graph.method} data-stage={p.stageId}>
+        {frame}
+        <PoseTask root={root} assetId={assetId} method={view.graph.method} task={task} view={view} run={run} compare={compare}
+          busy={busy} setBusy={setBusy} setMessage={setMessage} setFailed={setFailed} reload={p.reload}
+          onEditor={(stageId, method, note, hiddenPartId) => p.onEditor(stageId, method, note, hiddenPartId, true)} onClassic={p.onClassic}
           head={head} checks={checks.node} records={records} side={side} action={action} />
       </div>
     )
