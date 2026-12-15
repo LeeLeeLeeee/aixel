@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { CharacterTaskView, DesignPreview } from '../../../shared/characterTasks'
-import type { PixelLogicalSize, RunTool, RunView } from '../../../shared/runs'
+import { RUN_TOOLS, type PixelLogicalSize, type RunTool, type RunView } from '../../../shared/runs'
 import type { StageTarget, StageView } from '../../../shared/stages'
 import { useStageSettings } from '../../common/StageSettings'
 import { RunChoiceFields, saveTool, useRunChoice } from '../../common/RunChoice'
@@ -19,7 +19,7 @@ import {
   ImproveCard, improveStateWord, PixelizeCard, pixelizeStateWord, StepCompare, StepFlow, type FlowView, type ImproveState, type PixelizeState
 } from './DesignPixelize'
 import type { DesignFeature } from '../../../shared/stages'
-import type { PixelizationSize } from '../../../shared/styles'
+import { DEFAULT_PIXELIZATION_TOOL, type PixelizationSize } from '../../../shared/styles'
 
 /** W79 「새 판으로 다시」 · 「다른 화풍 고르기」: the 시안 request to send once 디자인 고르기 opens (per asset). */
 export const RESTART_DESIGN_KEY = (assetId: string): string => `aixel.restartDesign.${assetId}`
@@ -431,8 +431,15 @@ export function useDesignTask({ root, assetId, stage, task, runs, setMessage, se
   const [skipped, setSkipped] = useState(false)
   const [sourcePick, setSourcePick] = useState<'improved' | 'design' | null>(null)
   const { settings, error: settingsError } = useStageSettings()
-  const [pxToolPick, setPxToolPick] = useState<RunTool | null>(null)
-  const pxTool = pxToolPick ?? settings?.defaultTool ?? 'codex'
+  const pxToolKey = `aixel.pixelizationTool:${root}:${assetId}`
+  const [pxTool, setPxTool] = useState(() => {
+    const saved = localStorage.getItem(pxToolKey)
+    return RUN_TOOLS.find((tool) => tool === saved) ?? DEFAULT_PIXELIZATION_TOOL
+  })
+  const pickPxTool = (tool: RunTool): void => {
+    localStorage.setItem(pxToolKey, tool)
+    setPxTool(tool)
+  }
   const [targetPick, setTargetPick] = useState<PixelizationSize | null>(null)
   const [pxError, setPxError] = useState<string | null>(null)
   useEffect(() => {
@@ -455,7 +462,7 @@ export function useDesignTask({ root, assetId, stage, task, runs, setMessage, se
   const pxReceived = px?.received ?? null
   const pxAskedHere = pxAsked?.candidateId === picked && picked !== null
   const pxState: PixelizeState = pxRunning ? (pxRunning.phase === 'draft' ? { kind: 'draft', seconds: seconds(pxRunning.startedAt) }
-    : { kind: 'ai', tool: pxRunning.tool ?? 'codex', seconds: seconds(pxRunning.startedAt) })
+    : { kind: 'ai', tool: pxRunning.tool ?? DEFAULT_PIXELIZATION_TOOL, seconds: seconds(pxRunning.startedAt) })
     : pxAskedHere ? { kind: 'draft', seconds: Math.max(0, Math.round((now - pxAsked.startedAt) / 1000)) }
       : pxError ? { kind: 'failed', error: pxError }
         : pxLast?.state === 'ready' ? { kind: 'ready' }
@@ -568,7 +575,7 @@ export function useDesignTask({ root, assetId, stage, task, runs, setMessage, se
       }} />
   ) : null
   const pixelizeCard = pickedCandidate ? (
-    <PixelizeCard key={pickedCandidate.id} state={pxState} received={pxReceived !== null} target={pxTarget} setTarget={setTargetPick} tool={pxRunning?.tool ?? pxTool} setTool={setPxToolPick} source={source}
+    <PixelizeCard key={pickedCandidate.id} state={pxState} received={pxReceived !== null} target={pxTarget} setTarget={setTargetPick} tool={pxRunning?.tool ?? pxTool} setTool={pickPxTool} source={source}
       setSource={(s) => { setSourcePick(s); if (s === 'improved') setSkipped(false) }} improved={improved !== null}
       why={pxWhy} takeWhy={takeWhy} heightWhy={heightWhy} busy={!!busy} onStart={() => void startPixelize()} onStop={() => void stopPixelize()}
       onDecide={(take) => {

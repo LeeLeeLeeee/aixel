@@ -97,7 +97,7 @@ exec "$AIXEL_TEST_PYTHON" "$@"
     await writeFile(smooth, encodePng(smoothImage))
     await ai.setPlan({ style: { infer: { json: inferred }, test: { png: raw } } })
     const app = await launchTaskApp(userData, root, { ...ai.env, W79_PAUSE_FIT: pauseFit, W79_FIT_STARTED: fitStarted }, {
-      pythonPath: python, runDefaults: { claude: { account: claudeAccount, model: 'sonnet' } }
+      pythonPath: python, defaultTool: 'agy', runDefaults: { claude: { account: claudeAccount, model: 'sonnet' } }
     })
     try {
       const page = await openPage(app)
