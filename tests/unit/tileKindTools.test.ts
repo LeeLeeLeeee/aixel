@@ -4,6 +4,7 @@ import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import wallRules from '../../resources/rules/wallRules.json'
 import { exportTileFiles, wallJson } from '../../src/core/kinds/tileExport'
+import { tileEditableMask, tileMortarCells } from '../../src/core/kinds/tileProtection'
 import { tilesetReferencePng, wallReferencePngs } from '../../src/core/kinds/tileReferences'
 import { materialFinishOf, prepareTileRun, runTileMode, tileStageSpec } from '../../src/core/kinds/tileRun'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
@@ -62,6 +63,24 @@ describe('벽 세트 wall.json', () => {
     expect(value).toMatchObject({ version: 1, view: 'quarter', tileWidth: 16, tileHeight: 8, columns: 10, high: { file: 'walls.png', height: 32 }, low: { file: 'walls-low.png', height: 8 }, fallback: wallRules.fallback })
     expect(value.pieces.map(({ role, mask, atlas }) => [role, mask, atlas])).toEqual(wallRules.pieces.slice(0, 10).map(([role, mask], i) => [role, mask, [i, 0]]))
   })
+})
+
+it.each([6, 10] as const)('벽 %s종에서 계단형 줄눈을 보존하고 고립된 무늬를 열어 둡니다', (layout) => {
+  const wall = { view: 'quarter', tileSize: 16, height: 2, layout, actor: null } as const
+  const settings = { kind: 'wall', wall } as const
+  const { width, height, boxes: [[px, py]] } = wallSlots(wall)
+  const image = blankImage(width, height)
+  for (let y = 9; y <= 26; y++) for (let x = 0; x < 16; x++) setPixel(image, px + x, py + y, '#7d7d7d')
+  const ridge = Array.from({ length: 6 }, (_, i) => ({ x: px + 1 + i, y: py + 12 + Math.floor(i / 2) }))
+  for (const { x, y } of ridge) setPixel(image, x, y, '#777777')
+  setPixel(image, px + 4, py + 22, '#5a5a5a')
+  const mortar = tileMortarCells(settings, image)
+  const indices = ridge.map(({ x, y }) => y * width + x)
+  expect(mortar).toEqual(indices)
+  for (const { x, y } of ridge) setPixel(image, x, y, '#7d7d7d')
+  const editable = tileEditableMask(settings, image, undefined, mortar)
+  expect(indices.every((index) => editable[index] === 0)).toBe(true)
+  expect(editable[(py + 22) * width + px + 4]).toBe(1)
 })
 
 describe('02 kindSpec', () => {

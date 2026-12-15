@@ -676,7 +676,7 @@ def tile_inspect(image, spec, colors, skips):
               f"{off.sum()}칸" if off.any() else f"{len(colors)}색", level="block", mask=off),
     ]
     label = {"material": "빈 칸", "tileset": "투명 칸", "wall": "조각 윤곽"}[kind]
-    if kind == "tileset" and fits:
+    if kind == "tileset" and fits and spec.get("tileContactsPrepared", True):
         checks.extend(tileset_contacts(image, settings))
     if fits:
         notices = []

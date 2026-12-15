@@ -242,7 +242,7 @@ export function createRunResults<P extends PreparedRun, S extends ScriptResult, 
       const bytes = await input.asset.blobs.get({ hash: row.picture, ext: 'png' }).catch(() => null)
       return bytes ? { ...row, pictureUrl: pngUrl(bytes) } : row
     }))
-    const blocks = tileChecks ? tileChecks.filter(({ level, ok }) => level === 'block' && !ok) : []
+    const blocks = tileChecks ? tileChecks.filter(({ id, level, ok }) => level === 'block' && !ok && id !== 'motion-pattern') : []
     return {
       ...empty,
       aiHash: documentHash(out),

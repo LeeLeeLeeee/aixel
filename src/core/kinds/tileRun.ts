@@ -211,7 +211,7 @@ export async function prepareTileRun(asset: AssetHandle, input: TileRunInput): P
         if (material) pictures[`materials/${side}.png`] = material
       }
       if (input.mode === 'tileset-start') {
-        args.keepContacts = true
+        if (document.tileContactsPrepared) args.keepContacts = true
         pictures['picture.png'] = await cut(document.frames[0].id)
         break
       }
@@ -273,7 +273,8 @@ export function materialFinishOf(result: TilePyResult, cuts: string[]): Finish<'
 }
 
 /** tileset-start's sheet as finish values, with the cut ids the core gave each file of `result.sheet`. */
-export function tilesetFinishOf(result: TilePyResult, ids: { tiles: string[]; lower: string | null; variants: Record<TileSide, string[]> }): Finish<'tileset'> {
+export function tilesetFinishOf(result: TilePyResult, ids: { tiles: string[]; lower: string | null; variants: Record<TileSide, string[]> },
+  contactsPrepared?: true): Finish<'tileset'> {
   const sheet = result.sheet
   if (!sheet || sheet.tiles.length !== ids.tiles.length || (sheet.lower === null) !== (ids.lower === null) ||
     sheet.variants.upper.length !== ids.variants.upper.length || sheet.variants.lower.length !== ids.variants.lower.length) {
@@ -281,7 +282,8 @@ export function tilesetFinishOf(result: TilePyResult, ids: { tiles: string[]; lo
   }
   const counts = { upper: ids.variants.upper.length, lower: ids.variants.lower.length }
   return {
-    kind: 'tileset', tiles: ids.tiles, lower: ids.lower, variants: ids.variants, harmonized: sheet.harmonized, contactsPrepared: true,
+    kind: 'tileset', tiles: ids.tiles, lower: ids.lower, variants: ids.variants, harmonized: sheet.harmonized,
+    ...(contactsPrepared && { contactsPrepared }),
     weights: counts.upper + counts.lower ? { upper: defaultVariantWeights(counts.upper), lower: defaultVariantWeights(counts.lower) } : null
   }
 }

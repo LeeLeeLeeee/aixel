@@ -27,27 +27,68 @@ function wallFaces(wall: WallSettings): Uint8Array {
   return faces
 }
 
-/** A narrow dark ridge between lighter pixels. Detect both straight lines and 2:1 wall-face strokes. */
-function mortar(image: Rgba, x: number, y: number, at: (x: number, y: number) => number): boolean {
+function ridge(image: Rgba, x: number, y: number, dx: number, dy: number, at: (x: number, y: number) => number): boolean {
   const face = at(x, y)
+  if (!face || at(x - dx, y - dy) !== face || at(x + dx, y + dy) !== face) return false
   const light = (xx: number, yy: number): number => {
     const i = (yy * image.width + xx) * 4
     return (54 * image.data[i] + 183 * image.data[i + 1] + 19 * image.data[i + 2]) / 256
   }
   const center = light(x, y)
-  return [[1, 0], [0, 1], [1, 1], [1, -1]].some(([dx, dy]) => {
-    if (at(x - dx, y - dy) !== face || at(x + dx, y + dy) !== face) return false
-    const lightAcross = (direction: number): boolean => {
-      const sx = dx * direction
-      const sy = dy * direction
-      return light(x + sx, y + sy) >= center + 8 || (at(x + 2 * sx, y + 2 * sy) === face
-        && light(x + 2 * sx, y + 2 * sy) >= center + 8)
-    }
-    return lightAcross(-1) && lightAcross(1)
-  })
+  const lightAcross = (direction: number): boolean => {
+    const sx = dx * direction
+    const sy = dy * direction
+    return light(x + sx, y + sy) >= center + 5 || (at(x + 2 * sx, y + 2 * sy) === face
+      && light(x + 2 * sx, y + 2 * sy) >= center + 5)
+  }
+  return lightAcross(-1) && lightAcross(1)
 }
 
-export function tileEditableMask(settings: TileKindSettings, picture: Rgba, cutIndex?: number): Uint8Array {
+type MortarSettings = Extract<TileKindSettings, { kind: 'material' | 'wall' }>
+
+function tileFaces(settings: MortarSettings, { width, height, data }: Rgba): (x: number, y: number) => number {
+  const faces = settings.kind === 'wall' ? wallFaces(settings.wall) : undefined
+  return (x, y) => {
+    if (x < 0 || x >= width || y < 0 || y >= height) return 0
+    const i = y * width + x
+    return data[i * 4 + 3] === 255 ? faces?.[i] ?? 1 : 0
+  }
+}
+
+/** Pin dark ridges at least three cells long, including stepped strokes within a wall face. */
+export function tileMortarCells(settings: MortarSettings, picture: Rgba): number[] {
+  const { width, height } = picture
+  const at = tileFaces(settings, picture)
+  const cells = new Set<number>()
+  const axes = [
+    { across: [0, 1], along: [[1, 0], [1, 1], [1, -1]] },
+    { across: [1, 0], along: [[0, 1], [1, 1], [-1, 1]] },
+    { across: [1, 1], along: [[1, -1]] },
+    { across: [1, -1], along: [[1, 1]] }
+  ] as const
+  for (const { across: [dx, dy], along } of axes) {
+    const dark = Uint8Array.from({ length: width * height }, (_, i) =>
+      Number(ridge(picture, i % width, Math.floor(i / width), dx, dy, at)))
+    for (let i = 0; i < dark.length; i++) {
+      if (!dark[i]) continue
+      const x = i % width
+      const y = Math.floor(i / width)
+      const face = at(x, y)
+      for (const [ax, ay] of along) for (const [bx, by] of along) {
+        if ((ax !== bx && ay !== by) || ax * bx < 0 || ay * by < 0) continue
+        const left = (y - ay) * width + x - ax
+        const right = (y + by) * width + x + bx
+        if (at(x - ax, y - ay) !== face || at(x + bx, y + by) !== face || !dark[left] || !dark[right]) continue
+        cells.add(left)
+        cells.add(i)
+        cells.add(right)
+      }
+    }
+  }
+  return [...cells].sort((a, b) => a - b)
+}
+
+export function tileEditableMask(settings: TileKindSettings, picture: Rgba, cutIndex?: number, mortar?: number[]): Uint8Array {
   const { width, height, data } = picture
   const size = settings.kind === 'material' ? materialCanvas(settings.material) : settings.kind === 'wall' ? wallSlots(settings.wall)
     : cutIndex === undefined ? tilesetCanvas(settings.tileset) : tilesetTileSize(settings.tileset)
@@ -56,18 +97,14 @@ export function tileEditableMask(settings: TileKindSettings, picture: Rgba, cutI
     const band = tilesetBoundaryBand(settings.tileset, cutIndex)
     return band.map((editable, i) => data[i * 4 + 3] === 255 ? editable : 0)
   }
-  const faces = settings.kind === 'wall' ? wallFaces(settings.wall) : undefined
-  const at = (x: number, y: number): number => {
-    if (x < 0 || x >= width || y < 0 || y >= height) return 0
-    const i = y * width + x
-    return data[i * 4 + 3] === 255 ? faces?.[i] ?? 1 : 0
-  }
+  const at = tileFaces(settings, picture)
+  const protectedCells = new Set(mortar ?? tileMortarCells(settings, picture))
   return Uint8Array.from({ length: width * height }, (_, i) => {
     const x = i % width
     const y = Math.floor(i / width)
     const face = at(x, y)
     if (!face || adjacent.some(([dx, dy]) => at(x + dx, y + dy) !== face)) return 0
-    return Number(!mortar(picture, x, y, at))
+    return Number(!protectedCells.has(i))
   })
 }
 
@@ -91,7 +128,7 @@ export async function rejectedTileCells(asset: AssetHandle, base: PixelDocument,
   const finish = base.finish
   const cutIndex = finish?.kind === 'tileset' ? finish.tiles.indexOf(frameId) : undefined
   const picture = await renderFrame(base, { blobs: asset.blobs }, frameId, PREVIEW_KINDS)
-  const editable = tileEditableMask(tile.settings, picture, cutIndex)
+  const editable = tileEditableMask(tile.settings, picture, cutIndex, base.tileMortar?.[frameId])
   return cells.filter((cell) => {
     const { x, y, before, after } = cell
     return !painted.has(pointKey(cell)) || x < 0 || x >= base.width || y < 0 || y >= base.height

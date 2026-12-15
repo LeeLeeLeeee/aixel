@@ -110,12 +110,12 @@ def split(atlas, settings):
 
 def seam_directions(settings):
     sides = ("right", "bottom")
-    return (*sides, "cornerRight", "cornerLeft") if settings["view"] == "quarter" else sides
+    return (*sides, "cornerRight", "cornerLeft") if settings["view"] == "quarter" and not settings.get("legacyContacts") else sides
 
 
 @lru_cache(maxsize=128)
-def diamond_contacts(w, layout, direction):
-    settings = {"view": "quarter", "tileSize": w, "layout": layout}
+def diamond_contacts(w, layout, direction, legacy):
+    settings = {"view": "quarter", "tileSize": w, "layout": layout, "legacyContacts": legacy}
     return shared_pixels(settings, direction)
 
 
@@ -128,14 +128,24 @@ def shared_pixels(settings, direction):
     if nx and ny:
         steps += ((1, 1), (-1, 1), (1, -1), (-1, -1))
     pairs = set()
+    active = [(int(py), int(px)) for py, px in np.argwhere(mask)]
     for x, y in ((0, 0), (1, 0), (0, 1), (1, 1)):
         ax, ay = position(settings, x, y)
         bx, by = position(settings, x + nx, y + ny)
-        for py, px in np.argwhere(mask):
+        phase, nearest_a, nearest_b = [], {}, {}
+        for py, px in active:
             for dx, dy in steps:
                 qx, qy = px + ax - bx + dx, py + ay - by + dy
                 if 0 <= qx < w and 0 <= qy < h and mask[qy, qx]:
-                    pairs.add((int(py), int(px), int(qy), int(qx)))
+                    a, b = (py, px), (qy, qx)
+                    distance = dx * dx + dy * dy
+                    phase.append((a, b, distance))
+                    nearest_a[a] = min(nearest_a.get(a, 3), distance)
+                    nearest_b[b] = min(nearest_b.get(b, 3), distance)
+        # An overlap already joins the two pixels at this rounding phase.
+        legacy = settings.get("legacyContacts")
+        pairs.update((*a, *b) for a, b, distance in phase
+                     if legacy or distance == nearest_a[a] == nearest_b[b])
     return np.array(sorted(pairs), dtype=int).reshape(-1, 4).T
 
 
@@ -173,7 +183,7 @@ def check_neighbours(tiles, lower, settings, *, moving=None, directions=("right"
 def edge_pairs(settings, direction):
     w, h = tile_size(settings)
     if settings["view"] == "quarter":
-        return diamond_contacts(w, settings["layout"], direction)
+        return diamond_contacts(w, settings["layout"], direction, bool(settings.get("legacyContacts")))
     if direction == "right":
         return np.arange(h), np.full(h, w - 1), np.arange(h), np.zeros(h, int)
     return np.full(w, h - 1), np.arange(w), np.zeros(w, int), np.arange(w)
@@ -609,7 +619,8 @@ def save(image, path):
 
 def start(folder, spec, args, review, *, skips=None):
     """tileset-start: cut every mask from the confirmed island, even out shared edges, find plain-inside variants."""
-    settings, colors = spec["tileset"], spec["criteria"]["palette"]["colors"]
+    settings = {**spec["tileset"], "legacyContacts": not args.get("keepContacts")}
+    colors = spec["criteria"]["palette"]["colors"]
     sample = load_rgba(folder / "picture.png")
     confirmed = [as_check(row) for row in sample_checks(sample, settings, colors, skips)]
     if not all(row["ok"] for row in confirmed):
@@ -698,7 +709,8 @@ def read_tiles(folder, settings):
 
 def check_tiles(folder, spec, args, review, *, skips=None):
     """tileset-check: size, alpha, palette, masks, neighbours, variants and weights of the 05 draft as it is now."""
-    settings, colors = spec["tileset"], spec["criteria"]["palette"]["colors"]
+    settings = {**spec["tileset"], "legacyContacts": not args.get("keepContacts")}
+    colors = spec["criteria"]["palette"]["colors"]
     tiles, lower, variants = read_tiles(folder, settings)
     atlas = sheet(tiles)
     extra = [tile for side in ("upper", "lower") for tile in variants[side]]
@@ -792,7 +804,7 @@ def bake_motion(folder, spec, args, review, *, skips=None):
     """tileset-motion: bake 05 tiles through one lattice-aligned pattern and check both kinds of edge."""
     from stage import check
 
-    settings = spec["tileset"]
+    settings = {**spec["tileset"], "legacyContacts": not args.get("keepContacts")}
     motion = args["motion"]
     side, direction, cuts, loop_ms = (motion[key] for key in ("side", "direction", "cuts", "loopMs"))
     w, h = tile_size(settings)

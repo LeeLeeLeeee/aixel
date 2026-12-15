@@ -8,6 +8,7 @@ import { CONFIRM_REASON_LIMIT, REASON_CONFIRMABLE_CHECKS, TILESET_MOTION_STAGE, 
 import { pickPictureSet, type ConfirmNote, type PictureSetPick } from '../../shared/assetInputs'
 import { candidateAlphaRule, inputKey, isAssetInputRef, type AssetInputRef } from '../kinds/tileRegistry'
 import { composedIsland } from '../kinds/tileCompose'
+import { tilesetRepeatDiff } from '../kinds/tileReferences'
 import { wordJosa } from '../../shared/korean'
 import { assetInputOutputChange, assetInputViews, tilesetMaterialUpdates, choiceRef, latestAssetInput, pinnedAssetInputs, readAssetInputs, readAssetOutput } from './assetInputs'
 import type { PixelLogicalSize } from '../../shared/runs'
@@ -622,6 +623,7 @@ async function allStageChecks(ctx: StageContext, doc: PixelDocument, inputs: Inp
   const strayOff = checkIsOff(ctx.id, { id: 'stray', level: 'notice' }, await readCheckSettings(ctx.asset), checkTrial())
   const checks = [
     ...await rule.before?.(ctx, doc, inputs, saved, own, pose) ?? [],
+    ...await tilesetRepeatChecks(ctx, doc, inputs),
     ...cutChecks(doc, await checkPixelDocument(doc, { blobs: ctx.asset.blobs }, undefined, { stray: !strayOff }), saved.checks),
     ...await rule.after?.(ctx, doc, saved) ?? [],
     ...finishRunCheck(ctx.def, own, !own && await judgedOnce(ctx), doc.frames[0].id),
@@ -631,6 +633,24 @@ async function allStageChecks(ctx: StageContext, doc: PixelDocument, inputs: Inp
   ]
   const skipped = [...saved.skipped ?? [], ...strayOff ? [{ id: 'stray', label: '떨어진 점', level: 'notice' as const }] : []]
   return { checks: [...saved.checks, ...checks], proposals: saved.proposals, kind: saved.kind, ...skipped.length ? { skipped } : {} }
+}
+
+async function tilesetRepeatChecks(ctx: StageContext, doc: PixelDocument, inputs: InputRef[]): Promise<StageCheck[]> {
+  if (ctx.id !== TOUCH || ctx.asset.meta.kind !== 'tileset') return []
+  const input = inputs.find(({ stageId }) => stageId === CLEAN)
+  if (!input || documentHash(doc) === input.hash) return []
+  const tile = await readTileRequest(ctx.asset)
+  if (tile?.settings.kind !== 'tileset') return []
+  const pinned = (await readPinned(ctx.asset, input)).document
+  const [before, after] = await Promise.all([body(ctx.asset, pinned), body(ctx.asset, doc)])
+  const cells = tilesetRepeatDiff(tile.settings.tileset, before, after)
+  if (!cells.length) return []
+  return [{
+    id: 'tileRepeatDiff', label: '같은 모양 조각의 손질 차이', level: pinned.tileContactsPrepared ? 'block' : 'notice', ok: false,
+    text: '마무리는 같은 모양의 첫 조각을 반복해서 씁니다. 표시한 칸의 색을 맞춰 주세요.',
+    amount: `${cells.length}칸`, cells: cells.slice(0, 4096), cellCount: cells.length,
+    frameId: doc.frames[0].id, candidateId: null, proposalId: null
+  }]
 }
 
 /**

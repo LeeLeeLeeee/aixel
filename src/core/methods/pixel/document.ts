@@ -299,6 +299,10 @@ export interface PixelDocument {
    * and undo treat it like cells. Read by `parseFinish`; kept as the saved value.
    */
   finish?: KindFinish | null
+  /** The 02 tileset run aligned the island's contacts before touch-up. */
+  tileContactsPrepared?: true
+  /** Pinned mortar cells in canvas coordinates (row-major indices), by frame id. */
+  tileMortar?: Record<string, number[]>
   /**
    * M37: the layer document of a layered prop's 04-layers and 05-prop (docs/contracts/m37-layers.md 1-1). Changed only
    * by value edits on `['layered']`, as `finish` is. Missing or null elsewhere.
@@ -365,6 +369,16 @@ function readPixelDocument(value: unknown): PixelDocument {
   if (raw.ramps !== undefined && raw.ramps !== null) doc.ramps = parseRamps(raw.ramps, new Set(palette))
   if (raw.directions !== undefined && raw.directions !== null) doc.directions = parseDirections(raw.directions, frameIds)
   if (raw.finish !== undefined && raw.finish !== null) doc.finish = parseFinish(raw.finish, frameIds)
+  if (raw.tileContactsPrepared === true) doc.tileContactsPrepared = true
+  if (raw.tileMortar !== undefined) {
+    doc.tileMortar = Object.fromEntries(Object.entries(asRecord(raw.tileMortar, 'tileMortar'))
+      .filter(([id]) => frameIds.has(id))
+      .map(([id, cells]) => [id, asArray(cells, `tileMortar.${id}`).map((cell) => {
+        const index = asInt(cell, `tileMortar.${id}`, 0)
+        if (index >= doc.width * doc.height) throw new Error('줄눈 칸이 캔버스 밖에 있습니다.')
+        return index
+      })]))
+  }
   if (raw.layered !== undefined && raw.layered !== null) doc.layered = parseLayered(raw.layered)
   return doc
 }

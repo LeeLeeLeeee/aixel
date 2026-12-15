@@ -13,6 +13,7 @@ import { tmpdir } from 'node:os'
 import { basename, join, resolve } from 'node:path'
 import { promisify } from 'node:util'
 import { REPEAT_LABELS, tilesetJoinsMaterials } from '../../shared/tileKinds'
+import { tileMortarCells } from '../kinds/tileProtection'
 import { DIRECTIONS_STAGE, partsStageDirection } from '../../shared/rig'
 import { MANNEQUIN_STAGE } from '../../shared/mannequin'
 import { motionDraftRunPrompt } from './motionDraft'
@@ -1037,7 +1038,8 @@ export async function runPixelStage(prepared: PreparedStageRun, dir: string, opt
     inputs: prepared.inputs, fit: tile?.fit ?? (await readKindRequest(ctx.asset))?.fit,
     skip,
     cleanupReview: cleanupReview || undefined,
-    ...(tile && { kindSpec: tileStageSpec(tile.settings), requiredColors })
+    ...(tile && { kindSpec: tileStageSpec(tile.settings), requiredColors }),
+    ...(tile?.settings.kind === 'tileset' && { tileContactsPrepared: fromDesign || baseDocument.tileContactsPrepared === true })
   }
   await writeJsonAtomic(join(runDir, 'input.json'), inputSpec)
   const swatchPath = join(runDir, 'swatch.png')
@@ -1085,6 +1087,11 @@ export async function runPixelStage(prepared: PreparedStageRun, dir: string, opt
   }
   await assertStageInputs(prepared)
   const document = pixelDocument(image.width, image.height, report.palette, await ctx.asset.blobs.put(bytes, 'png'))
+  if (inputSpec.tileContactsPrepared) document.tileContactsPrepared = true
+  if (tile?.settings.kind === 'material' || tile?.settings.kind === 'wall') {
+    const pinned = baseDocument.tileMortar?.[baseDocument.frames[0].id]
+    if (fromDesign || pinned) document.tileMortar = { f1: pinned ?? tileMortarCells(tile.settings, image) }
+  }
   const layer = document.layers[0]
   if (ditherCells.length && layer.kind === 'pixel') {
     const original = decodePng(source)
@@ -1379,7 +1386,9 @@ export async function acceptPixelStage(prepared: PreparedStageRun, result: Pixel
   await graphLock(prepared.asset, async () => {
     guard?.()
     await assertStageInputs(prepared)
-    const failure = isTileKind(prepared.asset.meta.kind) && result.checks.find(({ level, ok }) => level === 'block' && !ok)
+    // A motion pattern can be added after the first draft is accepted.
+    const failure = isTileKind(prepared.asset.meta.kind) &&
+      result.checks.find(({ id, level, ok }) => level === 'block' && !ok && id !== 'motion-pattern')
     if (failure) throw new Error(failure.text)
     await checkedKindPixelizationInput(prepared)
     const { ctx } = prepared

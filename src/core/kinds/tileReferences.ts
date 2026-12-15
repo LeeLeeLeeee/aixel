@@ -108,6 +108,9 @@ function contactsAt(tileset: TilesetSettings, dx: number, dy: number): [number, 
   for (let gy = 1; gy <= 2; gy++) for (let gx = 1; gx <= 2; gx++) {
     const [ax, ay] = tilePosition(tileset, gx, gy)
     const [bx, by] = tilePosition(tileset, gx + dx, gy + dy)
+    const phase: [number, number, number][] = []
+    const nearestA = new Uint8Array(w * h).fill(3)
+    const nearestB = new Uint8Array(w * h).fill(3)
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
       if (!diamondPixel(x, y, w, h)) continue
       for (const [sx, sy] of touches) {
@@ -116,8 +119,15 @@ function contactsAt(tileset: TilesetSettings, dx: number, dy: number): [number, 
         if (qx < 0 || qx >= w || qy < 0 || qy >= h || !diamondPixel(qx, qy, w, h)) continue
         const a = y * w + x
         const b = qy * w + qx
-        pairs.set(a * w * h + b, [a, b])
+        const distance = sx * sx + sy * sy
+        phase.push([a, b, distance])
+        nearestA[a] = Math.min(nearestA[a], distance)
+        nearestB[b] = Math.min(nearestB[b], distance)
       }
+    }
+    // A pixel shared by both diamonds is already joined at this phase.
+    for (const [a, b, distance] of phase) {
+      if (distance === nearestA[a] && distance === nearestB[b]) pairs.set(a * w * h + b, [a, b])
     }
   }
   return [...pairs.values()]
@@ -288,6 +298,35 @@ function tileClasses(tileset: TilesetSettings, mask: number | null): Uint8Array 
     const y = Math.floor(i / w)
     return tileset.view === 'quarter' && !diamondPixel(x, y, w, h) ? 0 : upperAt(tileset, mask, x, y) ? 1 : 2
   })
+}
+
+/** Cells changed during touch-up that disagree with the occurrence used to cut the final sheet. */
+export function tilesetRepeatDiff(tileset: TilesetSettings, before: Rgba, after: Rgba): { x: number; y: number }[] {
+  const { width, height } = tilesetCanvas(tileset)
+  if (before.width !== width || before.height !== height || after.width !== width || after.height !== height) return []
+  const { width: w, height: h } = tilesetTileSize(tileset)
+  const first = new Map<number, TilePlacement>()
+  const cells = new Set<number>()
+  const full = rules.layouts[tileset.layout === 16 ? '16' : '47'].at(-1)
+  const same = (a: Rgba, ai: number, b: Rgba, bi: number): boolean =>
+    a.data.subarray(ai * 4, ai * 4 + 4).every((value, channel) => value === b.data[bi * 4 + channel])
+  for (const tile of islandPlacements(tileset)) {
+    if (tile.mask === null || tile.mask === 0 || tile.mask === full) continue
+    const canonical = first.get(tile.mask)
+    if (!canonical) {
+      first.set(tile.mask, tile)
+      continue
+    }
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      if (tileset.view === 'quarter' && !diamondPixel(x, y, w, h)) continue
+      const a = (canonical.y + y) * width + canonical.x + x
+      const b = (tile.y + y) * width + tile.x + x
+      if (same(after, a, after, b) || (same(before, a, after, a) && same(before, b, after, b))) continue
+      cells.add(a)
+      cells.add(b)
+    }
+  }
+  return [...cells].map((i) => ({ x: i % width, y: Math.floor(i / width) }))
 }
 
 /** Geometry alone determines the editable transition, even where materials share colours. */
