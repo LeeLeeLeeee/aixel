@@ -60,7 +60,7 @@ import { TILESET_FINISH_STAGE, TILESET_MOTION_STAGE } from '../../shared/tileKin
 import { TileCard } from './TileCard'
 import { PaintScriptCard } from './PaintScriptCard'
 import { AssetInputsCard } from './AssetInputsCard'
-import { KIND_CARDS, KIND_JUDGED_STAGES } from '../../shared/kinds'
+import { EFFECT_FINISH_STAGE, EFFECT_FRAMES_STAGE, KIND_CARDS, KIND_JUDGED_STAGES } from '../../shared/kinds'
 import { propFinishChanges } from '../../shared/propFinish'
 import { StateChip } from './StateChip'
 import { NextAction, WorkerLine } from './NextAction'
@@ -86,6 +86,8 @@ import { useFinishEditing } from './useFinishEditing'
 import { useRigActions } from './RigActions'
 import { CheckSettingsMenu, confirmOffWords, useCheckSettings } from './CheckSettings'
 import { settingByKey } from '../../shared/checkSettings'
+import { useStageSettings } from '../common/StageSettings'
+import { EffectsWorkspace } from '../workspace/effects/EffectsWorkspace'
 
 export interface StageScreenProps {
   root: string
@@ -208,6 +210,9 @@ function StagesScreen(props: StagesScreenProps): React.JSX.Element {
   const [busy, setBusy] = useState(false)
   const [relist, setRelist] = useState(0)
   const runs = useAssetRuns(root, assetId)
+  const { settings, error: settingsError } = useStageSettings()
+  const deferOpeningFrames = stageId === EFFECT_FRAMES_STAGE && !props.classic &&
+    !settingsError && (settings === null || settings.workspace)
 
   useEffect(() => {
     let live = true
@@ -227,8 +232,9 @@ function StagesScreen(props: StagesScreenProps): React.JSX.Element {
     }
   }, [root, assetId, relist])
 
-  // Opening a stage makes its draft ready (04 starts from 03) and keeps it watched.
+  // The effect workspace prepares its own frame draft when it opens.
   useEffect(() => {
+    if (deferOpeningFrames) return
     void window.aixelStages.openStage({ root, assetId, stageId }).then((r) => {
       if (r.stage) {
         const opened = r.stage
@@ -236,7 +242,7 @@ function StagesScreen(props: StagesScreenProps): React.JSX.Element {
       }
       if (!r.ok) setSaid({ stageId, text: r.error })
     })
-  }, [root, assetId, stageId])
+  }, [root, assetId, stageId, deferOpeningFrames])
 
   useEffect(() => setSaid({ stageId, text: props.note }), [props.note, stageId])
 
@@ -266,6 +272,13 @@ function StagesScreen(props: StagesScreenProps): React.JSX.Element {
         <p className="note page">단계를 읽는 중입니다…</p>
       </div>
     )
+  }
+  const effectFrames = stages.find(({ def }) => def.id === EFFECT_FRAMES_STAGE)
+  const effectFinish = stages.find(({ def }) => def.id === EFFECT_FINISH_STAGE)
+  if (!props.classic && settings?.workspace && graph.kind === 'effect' && graph.method === 'pixel' && effectFrames && effectFinish &&
+      (stageId === EFFECT_FRAMES_STAGE || stageId === EFFECT_FINISH_STAGE)) {
+    return <EffectsWorkspace key={assetId} {...props} framesStage={effectFrames} finishStage={effectFinish} runs={runs}
+      applyStage={applyStage} />
   }
   return (
     <StageBody

@@ -46,6 +46,8 @@ interface Props {
   pointerTag?: string | null
   /** M5 rig: dots on cells (anchors, joints); a strong one is orange and labelled. */
   points?: { x: number; y: number; label: string | null; strong: boolean }[]
+  /** View-only images behind the drawing. */
+  behind?: React.ReactNode
   /** Interaction layers live above the drawing hit area and stay within the picture. */
   overlay?: React.ReactNode
   /** Space held or middle button: drag moves the view instead of drawing. */
@@ -408,6 +410,7 @@ export function Canvas(props: Props): React.JSX.Element {
       >
         <div className="ed-art" data-background={background}
           style={{ width, height, cursor: space ? 'grab' : 'crosshair', '--ed-picture-filter': filter } as React.CSSProperties}>
+          {props.behind}
           {beforeCells ? <div className="ed-before" style={{ width: overlaid ? width : lineLeft, height }}>
             <canvas ref={beforeRef} width={width} height={height} className="ed-layer" style={{ transform }} />
           </div> : null}

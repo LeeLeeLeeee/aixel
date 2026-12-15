@@ -66,9 +66,12 @@ export interface StageTileset {
   quarter?: boolean
 }
 
+export interface EffectCutMarks { key: boolean; locked: boolean }
+export interface EffectBetween { leftId: string; rightId: string }
+
 /** 프레임 이펙트 단계(04 프레임) 화면의 컷들: 시간 막대, 이음새 보기, 무대가 씁니다. */
 export interface EffectFramesView {
-  frames: { id: string; durationMs: number; preview: string }[]
+  frames: { id: string; durationMs: number; preview: string; blank: boolean; key: boolean; locked: boolean }[]
   width: number
   height: number
   loop: boolean

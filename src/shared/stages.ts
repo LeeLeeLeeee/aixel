@@ -1,4 +1,5 @@
 import type { TileWorkspaceEdit, TileWorkspaceView } from './tileWorkspace'
+import type { EffectBetween, EffectCutMarks } from './effectStage'
 import type { BodySize } from './bodySize'
 import type { AixelCharacterTaskCommands, PixelBox, TaskResponse } from './characterTasks'
 import type { KindPixelizationSize, PixelizationTargetSize, StyleFeature, StyleRedrawResult, StyleRef } from './styles'
@@ -215,7 +216,7 @@ export type RegionReferenceKind = 'improved' | 'design'
 export type RedoRequest =
   | { kind: 'reason'; reason: string }
   | { kind: 'painted'; reason: string; cells: CellPoint[]; omitReference?: boolean }
-  | { kind: 'cuts'; reason: string; frameIds: string[]; overwriteHand?: boolean }
+  | { kind: 'cuts'; reason: string; frameIds: string[]; overwriteHand?: boolean; between?: EffectBetween }
   | { kind: 'restart'; reason: string | null }
 
 export const REDO_LABELS: Record<RedoRequest['kind'], string> = {
@@ -598,6 +599,8 @@ export interface AixelStagesApi extends AixelCharacterTaskCommands {
   /** M37 (m37-layers.md 3-5): 레이어 편집 saves the whole layer document as one undoable edit with its reason. */
   setLayered(target: StageTarget, seenHash: string, next: LayeredDoc, reason: string): Promise<StageResult>
   /** M33b. 이펙트 04 프레임의 컷 시간을 한 편집으로 바꿉니다(시간 막대의 「시간 저장」). */
+  prepareEffectWorkspace(target: StageTarget): Promise<StageResult>
+  setEffectCutMark(target: StageTarget, frameId: string, mark: keyof EffectCutMarks, on: boolean, draftHash: string): Promise<StageResult>
   setCutDurations(target: StageTarget, durations: Record<string, number>, draftHash: string): Promise<StageResult>
   /** Called when a stage changed elsewhere (a run, the editor, the CLI). Returns an unsubscribe function. */
   onStageChanged(listener: (stage: StageView) => void): () => void
@@ -673,6 +676,8 @@ export const STAGE_IPC = {
   resizeLayerPicture: 'stages:resize-layer-picture',
   undoFinish: 'stages:undo-finish',
   setLayered: 'stages:set-layered',
+  prepareEffectWorkspace: 'stages:prepare-effect-workspace',
+  setEffectCutMark: 'stages:set-effect-cut-mark',
   setCutDurations: 'stages:set-cut-durations',
   checkSettings: 'stages:check-settings',
   setCheckSettings: 'stages:set-check-settings',

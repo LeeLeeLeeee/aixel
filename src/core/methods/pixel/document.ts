@@ -1,3 +1,4 @@
+import type { EffectCutMarks } from '../../../shared/effectStage'
 import { isBlobRef, type BlobRef } from '../../blobs'
 import { asArray, asBool, asInt, asRecord, asString } from '../../json'
 import { isHexColor } from '../../png'
@@ -284,6 +285,7 @@ export interface FrameTag {
 }
 
 export interface PixelDocument {
+  effectCuts?: Record<string, EffectCutMarks>
   schemaVersion: typeof PIXEL_SCHEMA_VERSION | typeof PIXEL_MANNEQUIN_SCHEMA_VERSION | typeof PIXEL_BODY_PLAN_SCHEMA_VERSION | typeof PIXEL_LAYER_ORDER_SCHEMA_VERSION | typeof PIXEL_REFERENCE_FRAME_SCHEMA_VERSION | typeof PIXEL_GUIDES_SCHEMA_VERSION
   width: number
   height: number
@@ -370,6 +372,13 @@ function readPixelDocument(value: unknown): PixelDocument {
   if (raw.ramps !== undefined && raw.ramps !== null) doc.ramps = parseRamps(raw.ramps, new Set(palette))
   if (raw.directions !== undefined && raw.directions !== null) doc.directions = parseDirections(raw.directions, frameIds)
   if (raw.finish !== undefined && raw.finish !== null) doc.finish = parseFinish(raw.finish, frameIds)
+  if (raw.effectCuts != null) {
+    doc.effectCuts = Object.fromEntries(Object.entries(asRecord(raw.effectCuts, 'effectCuts')).map(([id, value]) => {
+      const mark = asRecord(value, 'effectCuts')
+      if (typeof mark.key !== 'boolean' || typeof mark.locked !== 'boolean') throw new Error('컷의 키컷·잠금 표시를 읽을 수 없습니다.')
+      return [id, { key: mark.key, locked: mark.locked }]
+    }))
+  }
   if (raw.tileContactsPrepared === true) doc.tileContactsPrepared = true
   if (raw.materialCrop != null) {
     const crop = asRecord(raw.materialCrop, 'materialCrop')

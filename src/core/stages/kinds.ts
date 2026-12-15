@@ -7,6 +7,9 @@
 import { join } from 'node:path'
 import { createAsset, openAsset, type AssetHandle } from '../asset'
 import { framePng } from '../kinds/run'
+import { effectCutMark, hasPixels } from '../kinds/effectBetween'
+import { PREVIEW_KINDS, renderFrame } from '../methods/pixel/render'
+import { encodePng } from '../png'
 import type { EffectFramesView } from '../../shared/effectStage'
 import type { PixelDocument } from '../methods/pixel/document'
 import type { BlobRef } from '../blobs'
@@ -295,7 +298,10 @@ export async function kindPanelView(
 async function effectFramesView(asset: AssetHandle, document: PixelDocument, loop: boolean): Promise<EffectFramesView> {
   const anchor = document.finish?.kind === 'effect' ? document.finish.anchor : { x: Math.floor(document.width / 2), y: document.height }
   const cuts = (doc: PixelDocument) =>
-    Promise.all(doc.frames.map(async ({ id, durationMs }) => ({ id, durationMs, preview: pngUrl(await framePng(asset, doc, id, true)) })))
+    Promise.all(doc.frames.map(async ({ id, durationMs }) => {
+      const image = await renderFrame(doc, asset, id, PREVIEW_KINDS, true)
+      return { id, durationMs, preview: pngUrl(encodePng(image)), blank: !hasPixels(image), ...effectCutMark(doc, id) }
+    }))
   // 무대의 판 비교: 가장 최근 확정 판(지금 보이는 문서와 같으면 뺌).
   const latest = await new StageStore<PixelDocument>(asset, EFFECT_FRAMES_STAGE).latestVersion()
   const compare = latest && latest.document !== document && hashJson(latest.document) !== hashJson(document)

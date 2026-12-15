@@ -1071,9 +1071,12 @@ export async function setAssetFinish(target: Pick<StageTarget, 'root' | 'assetId
   })
 }
 
-export async function listStagesReadOnly(target: Pick<StageTarget, 'root' | 'assetId'>) {
+export async function listStagesReadOnly(target: Pick<StageTarget, 'root' | 'assetId'>, effectWorkspace = false) {
   const asset = await stageAsset(target)
   const graph = await stageGraph(asset)
+  if (effectWorkspace && graph.kind === 'effect' && graph.method === 'pixel') {
+    return listStagesFromAsset(target, asset, graph, false, true)
+  }
   if (graph.kind !== 'character' || graph.method !== 'pixel') return listStages(target)
   return graphLock(asset, async () => {
     const current = await stageAsset(target)
@@ -1087,11 +1090,13 @@ export async function listStages(target: Pick<StageTarget, 'root' | 'assetId'>) 
 }
 
 /** Read-only callers hold the graph lock. */
-export async function listStagesFromAsset(target: Pick<StageTarget, 'root' | 'assetId'>, asset: AssetHandle, graph: StageGraph, readOnly: boolean) {
+export async function listStagesFromAsset(target: Pick<StageTarget, 'root' | 'assetId'>, asset: AssetHandle, graph: StageGraph, readOnly: boolean, deferEffectFrames = false) {
   const stages = await Promise.all(graph.stages.map((def) => {
     const context = readOnly && stageContextOf(asset, def)
     if (context) return viewStage(context, true)
-    return readOnly ? viewMethodStage(asset, def) : openStage({ ...target, stageId: def.id })
+    if (readOnly) return viewMethodStage(asset, def)
+    const stageTarget = { ...target, stageId: def.id }
+    return deferEffectFrames && def.id === EFFECT_FRAMES_STAGE ? openStageReadOnly(stageTarget) : openStage(stageTarget)
   }))
   if (!graph.stages.length || asset.meta.method !== 'pixel') return { graph, stages }
   const { sets, blocked } = directionChoices(asset.meta, await directionDefaults(asset))

@@ -52,7 +52,8 @@ import type { LayeredDoc } from '../shared/layered/types'
 import { putTileMotionPattern, setTileMotion, setTilesetMotion, takeMaterialPattern, tileMotionPictureJob } from '../core/stages/tileMotion'
 import type { TileMotion } from '../shared/tileKinds'
 import { ADD_DIRECTIONS_IPC, ADD_MANNEQUIN_IPC, ADD_PART_RIG_IPC, PASS_RIG_LOOK_IPC, RIG_WEAPON_IPC, STAGE_IPC, DESIGN_REDRAW_IPC, type DesignRedrawAction, type KindDesignPreviewRequest, type KindDesignTake, type PassRigLookRequest, type StageResult, type StageTarget, type StageView, type UpstreamChoice } from '../shared/stages'
-import { setCutDurations } from '../core/effectFrames'
+import { prepareEffectWorkspace, setCutDurations, setEffectCutMark } from '../core/effectFrames'
+import type { EffectCutMarks } from '../shared/effectStage'
 import { rigChainBehind, runRigChain } from '../core/stages/rigChain'
 import { RESTART_RUN_STAGES, RIG_CHAIN_IPC, type RigChainRequest, type RigChainRunResult, type RigChainStage } from '../shared/rigChain'
 import { MANNEQUIN_STAGE } from '../shared/mannequin'
@@ -140,6 +141,11 @@ function withRun(root: string, stage: StageView): StageView {
 const watchers = new Map<string, { watcher: FSWatcher; senders: Set<WebContents>; schedule: () => void; root: string; todos: () => void; tileset?: boolean }>()
 const assetKey = ({ root, assetId }: AssetTarget): string => libraryPaths.asset(resolve(root), assetId)
 
+async function listScreenStages(target: AssetTarget) {
+  const workspace = await getSettings().then((settings) => settings.workspace, () => false)
+  return listStagesReadOnly(target, workspace)
+}
+
 function observeAsset(sender: WebContents, target: AssetTarget, tileset = false): void {
   const key = assetKey(target)
   let entry = watchers.get(key)
@@ -151,7 +157,7 @@ function observeAsset(sender: WebContents, target: AssetTarget, tileset = false)
       const current = ++revision
       clearTimeout(timer)
       timer = setTimeout(() => {
-        void listStagesReadOnly(target).then(({ stages }) => {
+        void listScreenStages(target).then(({ stages }) => {
           if (current !== revision) return
           for (const receiver of senders) {
             if (receiver.isDestroyed()) continue
@@ -587,7 +593,7 @@ export function registerStageIpc(): void {
   })
   ipcMain.handle(STAGE_IPC.list, async (event, target: AssetTarget) => {
     try {
-      const { graph, stages } = await listStagesReadOnly(target)
+      const { graph, stages } = await listScreenStages(target)
       if (stages.length) observeAsset(event.sender, target, stages.some(({ tilesetUpdates }) => tilesetUpdates !== undefined))
       return { ok: true, graph, stages: stages.map((stage) => withRun(target.root, stage)) }
     } catch (error) {
@@ -673,6 +679,12 @@ export function registerStageIpc(): void {
   )
   ipcMain.handle(STAGE_IPC.undoFinish, (_event, target: StageTarget, hash: string) =>
     act(target, () => undoFinish(target, hash))
+  )
+  ipcMain.handle(STAGE_IPC.prepareEffectWorkspace, (_event, target: StageTarget) =>
+    act(target, () => prepareEffectWorkspace(target), undefined, openStageReadOnly)
+  )
+  ipcMain.handle(STAGE_IPC.setEffectCutMark, (_event, target: StageTarget, frameId: string, mark: keyof EffectCutMarks, on: boolean, hash: string) =>
+    act(target, () => setEffectCutMark(target, frameId, mark, on, hash))
   )
   ipcMain.handle(STAGE_IPC.setCutDurations, (_event, target: StageTarget, durations: Record<string, number>, hash: string) =>
     act(target, () => setCutDurations(target, durations, hash))
