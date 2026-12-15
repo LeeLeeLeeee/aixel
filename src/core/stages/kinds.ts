@@ -34,10 +34,12 @@ import { layeredProblems } from '../../shared/layered/validate'
 import { START_SHAPES } from '../../shared/effects/params'
 import { createEffectValues } from '../methods/effectValues'
 import { effectLayersDocument, layeredStageView } from '../kinds/layeredStages'
-import { characterGraph, defaultsFor, profilePicture } from './character'
+import { addStartingPicture, characterGraph, defaultsFor, profilePicture } from './character'
 import { pngUrl } from './pictures'
 import { tileMotionView, type TileMotionRun } from './tileMotion'
 import { chosenPalette, withPalette } from './paletteChoice'
+import { pinAssetStyle, withStyleLock } from '../styles'
+import type { AssetStyleSelection } from '../../shared/styles'
 
 /** What the finishing script left beside its checks (`saveStageArtifacts`, under the judged document's hash). */
 export interface KindArtifacts {
@@ -54,13 +56,13 @@ export interface KindArtifacts {
 const requestPath = (asset: AssetHandle): string => join(asset.dir, 'kind-request.json')
 
 /** The request file of an item, prop or effect, or null for characters and for pictures brought in without one. */
-export async function readKindRequest(asset: AssetHandle): Promise<KindRequestFile | null> {
+export async function readKindRequest(asset: AssetHandle): Promise<(KindRequestFile & Partial<AssetStyleSelection>) | null> {
   if (!isM6aKind(asset.meta.kind) || asset.meta.method !== 'pixel') return null
   const path = requestPath(asset)
   return await exists(path) ? await readJson(path) as KindRequestFile : null
 }
 
-export async function readTileRequest(asset: AssetHandle): Promise<TileKindRequestFile | null> {
+export async function readTileRequest(asset: AssetHandle): Promise<(TileKindRequestFile & Partial<AssetStyleSelection>) | null> {
   if (!isTileKind(asset.meta.kind) || asset.meta.method !== 'pixel') return null
   const path = requestPath(asset)
   return await exists(path) ? await readJson(path) as TileKindRequestFile : null
@@ -104,7 +106,7 @@ export async function createKindAsset(input: KindAssetRequest): Promise<{ asset:
   const kind = input.settings.kind
   const method = getMethod(input.method ?? 'pixel')
   const effectValues = method.id === EFFECT_VALUES_METHOD
-  if (!name || (!request && !effectValues)) throw new Error('에셋 이름과 요청 글을 적어 주세요')
+  if (!name || (!request && !effectValues && !input.startingPng)) throw new Error('에셋 이름과 요청 글을 적어 주세요')
   if (method.kindSettingsProblem) {
     const problem = method.kindSettingsProblem(kind, input.settings)
     if (problem) throw new Error(problem)
@@ -148,18 +150,22 @@ export async function createKindAsset(input: KindAssetRequest): Promise<{ asset:
     const holder = /^[\w-]+$/.test(madeFor) ? await openAsset(lib, madeFor).catch(() => null) : null
     if (holder?.meta.kind !== 'character') throw new Error('들 캐릭터는 이 라이브러리의 캐릭터 에셋으로 골라 주세요')
   }
-  const asset = await createAsset(lib, { name, kind, method: method.id, profile: profile && { gameId: profile.gameId, version: profile.version } }, async (staged) => {
+  const styleRef = method.id === 'pixel' && !(kind === 'effect' && layered) ? input.styleRef : null
+  const create = () => createAsset(lib, { name, kind, method: method.id, profile: profile && { gameId: profile.gameId, version: profile.version } }, async (staged) => {
+    const style = styleRef ? await pinAssetStyle(staged, styleRef) : {}
     const references: KindRequestFile['references'] = []
     const pictures = kind === 'item' ? profile?.items ?? [] : []
     for (const entry of pictures) references.push({ name: entry.name, blob: await staged.blobs.put(await profilePicture(lib, entry), 'png') })
-    const file = { schemaVersion: 1, request, settings, defaults, fit, profile, references, ...(palette ? { palette } : {}), ...(layered ? { layered } : {}) }
+    const file = { schemaVersion: 1, request, settings, defaults, fit, profile, references, ...(palette ? { palette } : {}), ...(layered ? { layered } : {}), ...style }
     await writeJsonAtomic(requestPath(staged), file)
     // M38 3-2: the one 레이어 편집 stage has no input, so its first draft is made here.
     if (layered && settings.kind === 'effect') {
       await new StageStore<PixelDocument>(staged, PROP_LAYERS_STAGE).createDraft(effectLayersDocument(file as KindRequestFile, defaults.palette ?? []), 'human')
     }
     await writeAssetInputs(staged, input.assetInputs ?? [])
+    await addStartingPicture(staged, input.startingPng)
   })
+  const asset = await (styleRef ? withStyleLock(lib, create) : create())
   return { asset, defaults }
 }
 

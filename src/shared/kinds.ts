@@ -7,6 +7,7 @@ import type { StartShape } from './effects/params'
 
 import type { AssetInputChoice } from './assetInputs'
 import type { PaletteRef } from './palettes'
+import type { StyleRef } from './styles'
 import { MATERIAL_FINISH_STAGE, TILESET_FINISH_STAGE, TILESET_MOTION_STAGE, WALL_FINISH_STAGE, tileKindSettingsProblem, type TileKindFinish, type TileKindPanel, type TileKindSettings, type TileMotionView } from './tileKinds'
 import type { CellPoint, InputVersionRef } from './stages'
 import type { EffectFramesView } from './effectStage'
@@ -305,6 +306,8 @@ export interface KindAssetRequest {
   profileVersion?: number
   /** M26: as `CharacterRequest.palette` (character.ts). */
   palette?: PaletteRef | null
+  styleRef?: StyleRef | null
+  startingPng?: Uint8Array
   propPalette?: InputVersionRef
   settings: KindSettings
   /** M37: a layered prop (m37-layers.md 3-1), refused with `exitFrame`. M38: a layered effect (m38-effect-layers.md 3-1). */

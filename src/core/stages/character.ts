@@ -23,6 +23,9 @@ import { bodySizeCells, gameSizeProblem } from '../../shared/bodySize'
 import type { MannequinTemplate } from '../../shared/mannequin'
 import type { AssetPaletteSnapshot, PaletteRef } from '../../shared/palettes'
 import { chosenPalette, withPalette } from './paletteChoice'
+import { pinAssetStyle, withStyleLock } from '../styles'
+import { appendCandidates } from './state'
+import type { AssetStyleSelection, StyleRef } from '../../shared/styles'
 import { gameLabel, NO_PROFILE_DEFAULTS, PIXEL_CHARACTER_BASE, type PixelCharacterBaseStage, type StageDefaults, type StageDef, type StageGraph, type StageTarget } from '../../shared/stages'
 
 export const [DESIGN, PIXEL, CLEAN, TOUCH] = PIXEL_CHARACTER_BASE
@@ -220,6 +223,7 @@ export function stageContextOf(asset: AssetHandle, def: StageDef): StageContext 
 
 export interface CharacterRequest {
   assetInputs?: AssetInputChoice[]
+  startingPng?: Uint8Array
   name: string
   request: string
   gameId: string | null
@@ -229,6 +233,8 @@ export interface CharacterRequest {
   directionSet?: DirectionSetName
   /** M10a: put the 모형 stage in (a part character with a body plan). */
   mannequin?: boolean
+  mannequinReference?: boolean
+  styleRef?: StyleRef | null
   /** M11b 몸 구조: a body plan other than 사람형 and 네발, with its version; the part rig is then `custom`. */
   bodyPlan?: { id: string; version: number }
   bodyExample?: string
@@ -240,11 +246,12 @@ export interface CharacterRequest {
   sizeTimes?: number
 }
 
-export interface CharacterSpec {
+export interface CharacterSpec extends Partial<AssetStyleSelection> {
   request: string
   profile: GameProfile | null
   defaults: StageDefaults
   references: { name: string; blob: BlobRef }[]
+  mannequinReference?: boolean
   /** Colours identified in the reference request as part of the character's identity. */
   keepColors?: string[]
   /** Reference items for armed motions, copied from the profile (absent in requests written before M3). */
@@ -315,7 +322,7 @@ export async function createCharacter(root: string, input: CharacterRequest): Pr
   const name = input.name.trim()
   const request = input.request.trim()
   const startsFromPicture = input.assetInputs?.some(({ slot, pick }) => slot === 'design' && !!pick?.design)
-  if (!name || (!request && !startsFromPicture)) throw new Error('에셋 이름과 요청 글을 적어 주세요')
+  if (!name || (!request && !startsFromPicture && !input.startingPng)) throw new Error('에셋 이름과 요청 글을 적어 주세요')
   if (input.gameId !== null && (!input.gameId || input.gameId.startsWith('.') || /[/\\]/.test(input.gameId))) {
     throw new Error('게임 프로필 ID가 올바르지 않습니다')
   }
@@ -345,15 +352,30 @@ export async function createCharacter(root: string, input: CharacterRequest): Pr
   if (plan) await loadLibraryBodyPlans(lib)
   // 리뷰 4: the multiple is of the game's person height, not of a height typed for this character alone.
   const sized = withBodySize(defaults, plan ? bodyPlan(plan.id, plan.version) : null, input.sizeTimes, base.characterHeight)
-  const asset = await createAsset(lib, { name, kind: 'character', method: 'pixel', ...body, directionSet, mannequin, profile: profile && { gameId: profile.gameId, version: profile.version } }, async (staged) => {
+  const styleRef = input.styleRef
+  const create = () => createAsset(lib, { name, kind: 'character', method: 'pixel', ...body, directionSet, mannequin, profile: profile && { gameId: profile.gameId, version: profile.version } }, async (staged) => {
+    const style = styleRef ? await pinAssetStyle(staged, styleRef) : {}
     const references: CharacterSpec['references'] = []
     for (const entry of profile?.characters ?? []) references.push({ name: entry.name, blob: await staged.blobs.put(await profilePicture(lib, entry), 'png') })
     const items: NonNullable<CharacterSpec['items']> = []
     for (const entry of profile?.items ?? []) items.push({ name: entry.name, blob: await staged.blobs.put(await profilePicture(lib, entry), 'png'), grip: entry.grip })
-    await writeJsonAtomic(join(staged.dir, 'character-request.json'), { request, defaults: sized, profile, references, items, ...(palette ? { palette } : {}) } satisfies CharacterSpec)
+    await writeJsonAtomic(join(staged.dir, 'character-request.json'), {
+      request, defaults: sized, profile, references, items, ...(palette ? { palette } : {}), ...style,
+      ...(input.mannequinReference === true ? { mannequinReference: true } : {})
+    } satisfies CharacterSpec)
     await writeAssetInputs(staged, input.assetInputs ?? [])
+    await addStartingPicture(staged, input.startingPng)
   })
+  const asset = await (styleRef ? withStyleLock(lib, create) : create())
   return { asset, defaults: sized }
+}
+
+export async function addStartingPicture(asset: AssetHandle, bytes?: Uint8Array): Promise<void> {
+  if (!bytes) return
+  const def = (await stageGraph(asset)).stages.find(({ id }) => id === DESIGN)
+  const ctx = def && stageContextOf(asset, def)
+  if (!ctx) throw new Error('시작할 그림을 넣을 디자인 단계가 없습니다')
+  await appendCandidates(ctx, [{ bytes, tool: 'asset', note: '붙여넣은 그림' }])
 }
 
 /** Reads a profile's reference PNG; refuses files outside the profiles folder, links included. */

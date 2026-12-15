@@ -54,7 +54,7 @@ type LibraryScreen = {
 
 type Screen =
   | LibraryScreen
-  | StageOrigin
+  | (StageOrigin & { fromBatch?: boolean })
   | MotionOrigin
   | EditorScreen
   | { kind: 'mannequinDoc'; docKind: MannequinDocKind; id: string; from?: { assetId: string } }
@@ -359,6 +359,17 @@ function ScreenOf({ result, setResult, screen, setScreen, pathDirty }: {
       />
     )
   }
+  const libraryScreen = screen.kind === 'library' ? screen : undefined
+  const libraryPane = <Library result={result} onResult={setResult} onOpen={open}
+    onOpenDesign={({ assetId, stageId }) => {
+      if (stageId) setScreen({ kind: 'stage', assetId, stageId, note: null, fromBatch: true })
+    }}
+    onOpenDoc={(docKind, id) => setScreen({ kind: 'mannequinDoc', docKind, id })}
+    initialDesign={libraryScreen?.fromRender?.root === library?.root ? libraryScreen?.fromRender?.design : undefined}
+    initialBody={libraryScreen?.fromBody?.root === library?.root ? libraryScreen?.fromBody?.fields : undefined}
+    sketchId={libraryScreen?.sketchId} initialTab={libraryScreen?.tab} onSketch={(sketchId) => setScreen({ ...libraryScreen, kind: 'library', sketchId })}
+    bodies={bodies.list} onOpenBody={(id) => setScreen({ kind: 'bodyPlan', id })} onBodiesChanged={bodies.reload}
+    onOpenPalette={(id) => setScreen({ kind: 'palette', id })} />
   const editor = library && screen.kind === 'editor' ? renderEditor(screen, library) : null
   // Keep the originating screen's cut, part and comparison state while the editor is open.
   const origin = screen.kind === 'editor' ? screen.back : screen
@@ -394,7 +405,9 @@ function ScreenOf({ result, setResult, screen, setScreen, pathDirty }: {
     const screen = origin
     const { assetId } = screen
     const returnStage = screen.classic ? screen.fromTask : undefined
-    return <PoseGuideReturnContext.Provider value={poseGuideReturn}><Activity mode={editor ? 'hidden' : 'visible'}>
+    const fromBatch = 'fromBatch' in screen && screen.fromBatch === true
+    return <>{fromBatch ? <div key="library" className="batch-library-return" hidden>{libraryPane}</div> : null}
+    <PoseGuideReturnContext.Provider value={poseGuideReturn}><Activity mode={editor ? 'hidden' : 'visible'}>
       <StageScreen
         root={library.root}
         assetId={assetId}
@@ -405,16 +418,16 @@ function ScreenOf({ result, setResult, screen, setScreen, pathDirty }: {
         todoFocus={screen.todoFocus}
         onTodo={(todo, classic) => openTodo(assetId, todo, classic ?? screen.classic, undefined, screen.classic ? screen.fromTask : screen.stageId)}
         onLibrary={screen.fromSet ? () => setScreen({ kind: 'effectSet', setId: screen.fromSet! }) : toLibrary}
-        onStage={(stageId, note, todoFocus) => setScreen({ kind: 'stage', assetId, stageId, note: note ?? null, todoFocus, fromSet: screen.fromSet, classic: screen.classic, fromTask: screen.fromTask })}
+        onStage={(stageId, note, todoFocus) => setScreen({ kind: 'stage', assetId, stageId, note: note ?? null, todoFocus, fromSet: screen.fromSet, classic: screen.classic, fromTask: screen.fromTask, fromBatch })}
         classic={screen.classic}
         // B7: a stage screen opened from a task screen keeps where to go back to (only task screens open it as 「단계 화면」).
-        onClassic={(stageId) => setScreen({ kind: 'stage', assetId, stageId, note: null, fromSet: screen.fromSet, classic: true, fromTask: screen.classic ? screen.fromTask : screen.stageId })}
+        onClassic={(stageId) => setScreen({ kind: 'stage', assetId, stageId, note: null, fromSet: screen.fromSet, classic: true, fromTask: screen.classic ? screen.fromTask : screen.stageId, fromBatch })}
         taskBack={returnStage ? {
           stageId: returnStage,
-          onClick: () => setScreen({ kind: 'stage', assetId, stageId: returnStage, note: null })
+          onClick: () => setScreen({ kind: 'stage', assetId, stageId: returnStage, note: null, fromBatch })
         } : undefined}
         sending={screen.send}
-        onSend={() => setScreen({ kind: 'stage', assetId, stageId: screen.stageId, note: null, send: true })}
+        onSend={() => setScreen({ kind: 'stage', assetId, stageId: screen.stageId, note: null, send: true, fromBatch })}
         onCreateFromRender={({ version, set, cut }) => setScreen({
           kind: 'library',
           fromRender: {
@@ -423,21 +436,15 @@ function ScreenOf({ result, setResult, screen, setScreen, pathDirty }: {
           }
         })}
         // W74: the editor goes back to the screen it was opened from (a stage screen opened from 「더 보기」 stays one).
-        onEditor={(stageId, method, note, start, fromTask) => setScreen(fromTask
+        onEditor={(stageId, method, note, start, fromTask) => setScreen(fromTask || fromBatch
           ? editorFrom(screen, stageId, { method, note, start })
           : { kind: 'editor', assetId, stageId, method, note, start, classic: screen.classic, fromTask: screen.fromTask })}
         onMotions={() => setScreen({ kind: 'motion', assetId, stageId: null })}
         // B7 review 4: back from the 몸 틀 editor to the same stage screen, with its way back to the task.
         onOpenBody={(id, stageId) => setScreen({ kind: 'bodyPlan', id, from: { assetId, stageId, classic: screen.classic, fromTask: screen.fromTask } })}
       />
-    </Activity>{editor}</PoseGuideReturnContext.Provider>
+    </Activity>{editor}</PoseGuideReturnContext.Provider></>
   }
   if (editor) return editor
-  const libraryScreen = screen.kind === 'library' ? screen : undefined
-  return <Library result={result} onResult={setResult} onOpen={open} onOpenDoc={(docKind, id) => setScreen({ kind: 'mannequinDoc', docKind, id })}
-    initialDesign={libraryScreen?.fromRender?.root === library?.root ? libraryScreen?.fromRender?.design : undefined}
-    initialBody={libraryScreen?.fromBody?.root === library?.root ? libraryScreen?.fromBody?.fields : undefined}
-    sketchId={libraryScreen?.sketchId} initialTab={libraryScreen?.tab} onSketch={(sketchId) => setScreen({ ...libraryScreen, kind: 'library', sketchId })}
-    bodies={bodies.list} onOpenBody={(id) => setScreen({ kind: 'bodyPlan', id })} onBodiesChanged={bodies.reload}
-    onOpenPalette={(id) => setScreen({ kind: 'palette', id })} />
+  return <><div key="library" className="batch-library-return">{libraryPane}</div></>
 }
