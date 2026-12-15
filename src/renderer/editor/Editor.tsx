@@ -447,7 +447,7 @@ export function Editor({
     if (color === null) setColor(view.palette[0] ?? null)
   }, [view, activeId, color])
   const { rig, part, setPartId, boneId, setBoneId, joined, splitPivot, joinPivot, rangeMode, setRange, rangeStrength, setRangeStrength, pointView, setPointView,
-    orderScope, setOrderScope, jointDrag, focusedJointId, setFocusedJointId, pickedJoint, setPickedJoint, onRigCell } = useRigTools({ view, zoom, flip, act, setNote, initialPartId, initialJointId: initialTool === 'joint' ? initialPartId : undefined })
+    orderScope, setOrderScope, jointDrag, focusedJointId, setFocusedJointId, pickedJoint, setPickedJoint, onRigCell } = useRigTools({ view, zoom, flip, act, setNote, initialPartId, initialJointId: initialTool === 'joint' ? initialPartId : undefined, hiddenParts: wsHiddenParts })
   const guidesChanged = rig?.guidesChanged === true
   const guideTool = tool === 'guide' && rig?.guidesEditable === true
   const guideEnabled = guideTool && !compare && !playing

@@ -8,7 +8,7 @@ import { nextPartAt, partsAt, RANGE_STRENGTH, type RangeMode } from './partRange
 
 export type RigTool = 'part' | 'anchor' | 'pivot' | 'move' | 'joint' | 'guide'
 
-export function useRigTools({ view, zoom, flip, act, setNote, initialPartId, initialJointId }: {
+export function useRigTools({ view, zoom, flip, act, setNote, initialPartId, initialJointId, hiddenParts }: {
   view: EditorView | null
   zoom: number
   flip: boolean
@@ -16,6 +16,8 @@ export function useRigTools({ view, zoom, flip, act, setNote, initialPartId, ini
   setNote: (note: { text: string; refused: boolean }) => void
   initialPartId?: string
   initialJointId?: string
+  /** W81 F2b: parts hidden from view in the work screen. */
+  hiddenParts?: ReadonlySet<string>
 }) {
   const [partId, setPartId] = useState<string | null>(initialPartId ?? null)
   const [boneId, setBoneId] = useState<string | null>(null)
@@ -58,7 +60,8 @@ export function useRigTools({ view, zoom, flip, act, setNote, initialPartId, ini
     if (tool === 'part') {
       if (kind !== 'down') return
       // W70b 부위 범위 보기: on a cell where parts lie over each other, pressing again picks the next one down.
-      const stack = partsAt(rig, cell.y * view.width + cell.x)
+      // W81 F2b 리뷰 5: a part hidden from view is not picked.
+      const stack = partsAt(rig, cell.y * view.width + cell.x).filter((p) => !hiddenParts?.has(p.id))
       const picked = nextPartAt(stack, partId)
       if (!picked) return setNote({ text: '부위 없는 픽셀', refused: false })
       setPartId(picked.id)

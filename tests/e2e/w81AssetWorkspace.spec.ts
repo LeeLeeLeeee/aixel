@@ -432,8 +432,16 @@ test('W81 F2b: 검사 목록 · 자동 정리 · 고른 컷만 다시 요청 · 
       await expect(page.locator('.ws-info')).toContainText('지금 부위: 오른 아래팔')
       await expect(page.locator('.ed-focus-tag')).toHaveCount(0)
       const parts = await hashOf(stageOf('06-parts'))
+      // The head cell picks 머리 while it shows; hidden, it no longer can (리뷰 5).
+      await page.getByRole('button', { name: /^부위\s*고르기/ }).click()
+      const posed = await box(page, '.ws-canvas-area canvas')
+      const headAt = { x: posed.x + 27.5 * posed.width / 64, y: posed.y + 19.5 * posed.height / 64 }
+      await page.mouse.click(headAt.x, headAt.y)
+      await expect(page.locator('.ws-row[aria-selected="true"] .wt-row-name')).toHaveText('머리')
       await page.getByRole('button', { name: '머리 · 보임' }).click()
       await expect(page.getByRole('button', { name: '머리 · 숨김' })).toBeVisible()
+      await page.mouse.click(headAt.x, headAt.y)
+      await expect(page.locator('.ws-row[aria-selected="true"] .wt-row-name')).not.toHaveText('머리')
       await shot(page, '14-part-hidden')
       expect(await hashOf(stageOf('06-parts'))).toBe(parts)
 
