@@ -210,6 +210,8 @@ export function useAreaSelection({
   return {
     selection,
     deselect: () => setSelection(null),
+    /** W81: the work screen puts back the selection it was left with. */
+    select: setSelection,
     shownSel,
     selecting,
     draggingArea: areaDrag !== null,

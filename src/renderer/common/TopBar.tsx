@@ -123,7 +123,7 @@ function SettingsPanel({ onClose }: { onClose: () => void }): React.JSX.Element 
   }, [pythonChecks])
   const why = draft && (modelProblem(draft.runDefaults.claude.model?.trim() || null) ?? modelProblem(draft.runDefaults.codex.model?.trim() || null) ?? modelProblem(draft.runDefaults.agy?.model?.trim() || null))
   const changed = !!edited && !!settings && (
-    edited.pythonPath !== settings.pythonPath || edited.agyDraw !== settings.agyDraw ||
+    edited.pythonPath !== settings.pythonPath || edited.agyDraw !== settings.agyDraw || edited.workspace !== settings.workspace ||
     edited.defaultTool !== settings.defaultTool || edited.runDefaults.agy?.model !== settings.runDefaults.agy?.model ||
     ACCOUNT_TOOLS.some((tool) => edited.runDefaults[tool].account !== settings.runDefaults[tool].account ||
       edited.runDefaults[tool].model !== settings.runDefaults[tool].model)
@@ -171,6 +171,11 @@ function SettingsPanel({ onClose }: { onClose: () => void }): React.JSX.Element 
             <input type="checkbox" checked={draft.agyDraw} onChange={(e) => setEdited({ ...draft, agyDraw: e.target.checked })} disabled={saving} />
             그림 요청에 agy 쓰기
             <span className="hint">끄면 실행 목록에서 숨김</span>
+          </label>
+          <label className="check-line">
+            <input type="checkbox" checked={draft.workspace === true} onChange={(e) => setEdited({ ...draft, workspace: e.target.checked })} disabled={saving} />
+            새 작업 화면
+            <span className="hint">켜면 편집기가 새 작업 화면으로 열림</span>
           </label>
           <label className="run-pick">
             <span className="hint">기본 AI</span>

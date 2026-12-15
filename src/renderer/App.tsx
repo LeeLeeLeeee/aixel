@@ -6,7 +6,7 @@ import type { CharacterTodo } from '../shared/characterTodos'
 import type { LibraryResult, LibraryView } from '../shared/api'
 import { isMotionStage } from '../shared/motions'
 import { EFFECT_FRAMES_STAGE, ITEM_POSES_STAGE, PROP_LAYERS_STAGE } from '../shared/kinds'
-import { StageSettingsProvider } from './common/StageSettings'
+import { StageSettingsProvider, useStageSettings } from './common/StageSettings'
 import { Editor } from './editor/Editor'
 import { editorFrom, editorReturnLabel, todoEditorStart, type EditorScreen, type EditorStageReturn, type MotionOrigin, type StageOrigin } from './editor/editorEntry'
 import { PaintEditor } from './editor/PaintEditor'
@@ -181,6 +181,8 @@ function ScreenOf({ result, setResult, screen, setScreen, pathDirty }: {
   pathDirty: { current: boolean }
 }): React.JSX.Element {
   const [poseGuideReturn, setPoseGuideReturn] = useState<PoseGuideReturn | null>(null)
+  // W81: 「새 작업 화면」 in 설정 draws the editor in the common work screen.
+  const workspace = useStageSettings().settings?.workspace === true
   const library = result?.ok ? result.library : null
   const root = library?.root ?? null
   const refresh = useProfileRefresh(root)
@@ -360,6 +362,10 @@ function ScreenOf({ result, setResult, screen, setScreen, pathDirty }: {
         onLayerPainted={(message) => setScreen({ kind: 'stage', assetId, stageId: paintBack, note: message })}
         onRedoCuts={motionStageId ? motion : stageId && CUT_REDO_STAGES.includes(stageId) ? (cuts) => setScreen({ kind: 'stage', assetId, stageId, note: null, cuts, classic: screen.classic, fromTask: screen.fromTask }) : undefined}
         start={screen.start}
+        workspace={workspace}
+        // Another stage from 「하는 일」 keeps where the editor came from: a skill set, or the library's batch results kept behind.
+        onOpenStage={(next) => setScreen({ kind: 'stage', assetId, stageId: next, note: null,
+          ...(back?.kind === 'stage' ? { fromSet: back.fromSet, fromBatch: 'fromBatch' in back && back.fromBatch === true } : {}) })}
       />
     )
   }

@@ -1,0 +1,397 @@
+/* W81 공통 작업 화면 틀. Sizes: contract.ts WORKSPACE_SIZE. */
+.ws {
+  --ws-orange: #fb794d;
+  display: grid;
+  grid-template-rows: 40px 48px minmax(0, 1fr) 180px 40px;
+  grid-template-columns: 64px minmax(0, 1fr) 112px;
+  grid-template-areas:
+    'top top top'
+    'bar bar bar'
+    'tools canvas palette'
+    'timeline timeline timeline'
+    'status status status';
+  height: 100%;
+  min-width: 1280px;
+  min-height: 720px;
+  background: #0a0a0a;
+  line-height: 1.4;
+  word-break: keep-all;
+}
+.ws-no-palette { grid-template-columns: 64px minmax(0, 1fr) 0; }
+.ws-top { grid-area: top; min-width: 0; }
+.ws-top > .top { height: 40px; padding: 0 16px; }
+.ws-top .runs-menu { top: 40px; }
+.ws-bar {
+  grid-area: bar;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px;
+  border-bottom: 1px solid #262626;
+  min-width: 0;
+}
+.ws-bar-tools {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  overflow: hidden;
+}
+.ws-state {
+  flex: none;
+  width: 180px;
+  text-align: right;
+  font-size: 12px;
+  color: #a3a3a3;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ws-next, .ws-next-space { flex: none; width: 150px; height: 36px; }
+.ws-next {
+  border: 0;
+  border-radius: 8px;
+  background: var(--ws-orange);
+  color: #14121a;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ws-next:disabled { background: #3a3a3a; color: #a3a3a3; cursor: default; }
+.ws-menu-wrap { position: relative; flex: none; }
+.ws-task {
+  width: 168px;
+  height: 36px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 10px;
+  border: 1px solid #404040;
+  border-radius: 6px;
+  background: transparent;
+  color: #fff;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.ws-caret { color: #a3a3a3; }
+.ws-menu-btn {
+  height: 36px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #fff;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.ws-menu-btn[aria-expanded='true'] { background: #262626; }
+.ws-menu {
+  position: absolute;
+  z-index: 40;
+  top: calc(100% + 4px);
+  min-width: 240px;
+  max-height: 400px;
+  overflow: auto;
+  padding: 6px;
+  border: 1px solid #404040;
+  border-radius: 8px;
+  background: #171717;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 50%);
+}
+.ws-top .ws-menu { right: 0; }
+.ws-task-menu { left: 0; width: 300px; }
+.ws-menu-group + .ws-menu-group { border-top: 1px solid #262626; margin-top: 4px; padding-top: 4px; }
+.ws-menu-title { padding: 8px 10px 4px; font-size: 12px; color: #a3a3a3; }
+.ws-menu-item {
+  width: 100%;
+  min-height: 36px;
+  display: grid;
+  grid-template-columns: 18px 1fr auto;
+  align-items: center;
+  gap: 6px;
+  padding: 0 10px 0 6px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #fff;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.ws-menu-item:hover:not(:disabled), .ws-menu-item[aria-current] { background: #262626; }
+.ws-menu-item:disabled { color: #8f8f8f; cursor: default; }
+.ws-menu-check { color: var(--ws-orange); font-weight: 700; }
+.ws-key { color: #a3a3a3; font-size: 12px; }
+.ws-tools {
+  grid-area: tools;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  border-right: 1px solid #262626;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 6px 0;
+}
+.ws-canvas {
+  grid-area: canvas;
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+.ws-palette {
+  grid-area: palette;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  border-left: 1px solid #262626;
+}
+.ws-no-palette .ws-palette { display: none; }
+.ws-timeline {
+  grid-area: timeline;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  border-top: 1px solid #262626;
+}
+.ws-status {
+  grid-area: status;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 8px;
+  border-top: 1px solid #262626;
+  min-width: 0;
+}
+.ws-btn {
+  flex: none;
+  height: 36px;
+  padding: 0 12px;
+  border: 1px solid #404040;
+  border-radius: 6px;
+  background: transparent;
+  color: #fff;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.ws-btn-quiet { border-color: transparent; }
+.ws-btn:disabled { color: #8f8f8f; cursor: default; }
+.ws-btn[aria-expanded='true'] { background: #262626; }
+.ws-check-block { color: #ff8a8a; }
+.ws-check-warn { color: #f2c94c; }
+.ws-note {
+  flex: 1;
+  min-width: 0;
+  padding: 0 8px;
+  color: #a3a3a3;
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ws-info { flex: none; color: #a3a3a3; font-size: 12px; white-space: nowrap; }
+.ws-pop {
+  position: absolute;
+  z-index: 30;
+  left: 8px;
+  bottom: 8px;
+  width: 360px;
+  max-height: calc(100% - 16px);
+  display: flex;
+  flex-direction: column;
+  border: 1px solid #404040;
+  border-radius: 8px;
+  background: #171717;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 50%);
+}
+.ws-pop-history { width: 420px; }
+.ws-pop-body { min-height: 0; overflow: auto; padding: 6px; }
+.ws-pop-foot { flex: none; display: flex; gap: 6px; padding: 6px; border-top: 1px solid #262626; }
+.ws-check-list { list-style: none; margin: 0; padding: 6px; min-height: 0; overflow: auto; }
+.ws-check {
+  width: 100%;
+  min-height: 36px;
+  display: grid;
+  grid-template-columns: 40px 1fr auto;
+  align-items: center;
+  gap: 8px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #fff;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.ws-check:hover:not(:disabled) { background: #262626; }
+.ws-check:disabled { cursor: default; }
+.ws-check-where { color: #a3a3a3; font-size: 12px; }
+.ws-check-none { padding: 8px; color: #a3a3a3; }
+
+/* 긴 행 목록: one scroll box; the head sticks to the top and the name column to the left. */
+.ws-rows { height: 100%; overflow: auto; position: relative; }
+.ws-rows-head, .ws-row { display: flex; min-width: 100%; width: max-content; }
+.ws-rows-head { position: sticky; top: 0; z-index: 2; height: 40px; background: #0a0a0a; border-bottom: 1px solid #262626; }
+.ws-row { height: 40px; border-bottom: 1px solid #1f1f1f; }
+.ws-row[aria-selected='true'] { background: #1c1c1c; }
+.ws-rows-name {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  flex: none;
+  width: 240px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 6px;
+  background: inherit;
+  background-color: #0a0a0a;
+  border-right: 1px solid #262626;
+  box-sizing: border-box;
+}
+.ws-row[aria-selected='true'] .ws-rows-name { background-color: #1c1c1c; }
+.ws-rows-cells { flex: 1; display: flex; align-items: stretch; min-width: 0; }
+
+/* 픽셀 편집기를 틀 안에서 (Editor.tsx wsLayout). */
+.ws .ws-canvas-area { position: absolute; inset: 0; }
+.ws .ed-canvas-area > .ed-stage { top: 0; }
+.ws-side-pop {
+  position: absolute;
+  z-index: 20;
+  top: 8px;
+  right: 8px;
+  width: 300px;
+  max-height: calc(100% - 16px);
+  overflow: auto;
+  border: 1px solid #404040;
+  border-radius: 8px;
+  background: #171717;
+}
+.ws-tool {
+  flex: none;
+  width: 56px;
+  min-height: 44px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #d4d4d4;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.ws-tool[aria-pressed='true'] { background: #262626; color: #fff; }
+.ws-tool-key { font-size: 10px; color: #8f8f8f; white-space: nowrap; }
+.ws-tool-on { color: var(--ws-orange); font-weight: 700; }
+.ws-bar .ed-toggle { height: 36px; }
+.ws-bar-note { flex: none; font-size: 12px; color: #a3a3a3; white-space: nowrap; }
+.ws-input {
+  flex: 1;
+  min-width: 160px;
+  height: 36px;
+  padding: 0 10px;
+  border: 1px solid #404040;
+  border-radius: 6px;
+  background: #0a0a0a;
+  color: #fff;
+  font: inherit;
+}
+.ws-palette .ed-side-sec, .ws-palette > section { padding: 8px 6px; }
+.ws-play { display: flex; gap: 4px; align-items: center; }
+.ws-play .ws-btn { padding: 0 10px; }
+.ws-play-btn { width: 76px; }
+.ws-cut-head {
+  flex: 1 1 0;
+  min-width: 96px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 8px;
+  border: 0;
+  border-right: 1px solid #262626;
+  background: transparent;
+  color: #fff;
+  font: inherit;
+  cursor: pointer;
+}
+.ws-cut-head[aria-pressed='true'] { background: #1f1f1f; }
+.ws-picked { color: var(--ws-orange); font-weight: 700; font-size: 12px; }
+.ws-ms { margin-left: auto; color: #a3a3a3; font-size: 12px; }
+.ws-cut-one { padding: 0 10px; align-self: center; color: #a3a3a3; font-size: 12px; }
+.ws-cut-cell { flex: 1 1 0; min-width: 96px; border-right: 1px solid #1f1f1f; }
+.ws-cut-cell-on { background: #1f1f1f; }
+.ws-eye { width: 52px; padding: 0; font-size: 12px; }
+.ws-row-name {
+  flex: 1;
+  min-width: 0;
+  height: 36px;
+  border: 0;
+  background: transparent;
+  color: #fff;
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.ws-row-tag { flex: none; width: 32px; font-size: 12px; color: var(--ws-orange); text-align: right; }
+
+/* 팔레트 112: 이름, 칠할 색 #값, 색 칸 36×36 두 줄. */
+.ws-palette .ed-side-sec { padding: 8px 6px; border: 0; }
+.ws-palette .ed-side-head { display: block; }
+.ws-palette .ed-side-head h2 { margin: 0; font-size: 13px; }
+.ws-palette .ed-side-head .dim-text { display: block; font-size: 11px; }
+.ws-palette .ed-swatches { display: grid; grid-template-columns: 36px 36px; gap: 4px; }
+.ws-palette .ed-swatch { width: 36px; height: 36px; }
+.ws-palette .ed-current { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 8px 0; }
+.ws-palette .ed-current .mono { font-size: 12px; font-weight: 700; }
+.ws-palette .ed-current-actions { display: flex; flex-wrap: wrap; gap: 4px; }
+.ws-palette .ed-current-actions .ed-btn-sm { min-height: 36px; padding: 0 8px; }
+.ws-palette .ed-form-row { flex-wrap: wrap; }
+.ws-palette .ed-input { width: 100%; }
+.ws-palette .ed-current { height: auto; }
+.ws-palette .ed-swatch[aria-pressed='true'] { position: relative; }
+.ws-palette .ed-swatch[aria-pressed='true']::after {
+  content: '✓';
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: #fff;
+  font-weight: 700;
+  text-shadow: 0 0 2px #000, 0 0 2px #000;
+}
+/* 레이어 이름·보기 불투명도: 둘째 줄 아래 그림 칸 위쪽에 잠깐. */
+.ws-dialog {
+  position: absolute;
+  z-index: 45;
+  top: 96px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 8px;
+  border: 1px solid #404040;
+  border-radius: 8px;
+  background: #171717;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 50%);
+}
+.ws-dialog form, .ws-dialog-row { display: flex; align-items: center; gap: 8px; }
+.ws-dialog .ws-input { width: 240px; flex: none; }
+.ws { position: relative; }
