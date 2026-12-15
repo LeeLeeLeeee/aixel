@@ -1,3 +1,4 @@
+import type { ValueLayerSampling, ValueTouch } from './touches'
 import type { StrokeBody } from './paths'
 
 export type ProceduralStyle = 'ring' | 'dust' | 'sparks' | 'trail' | 'slash' | 'lines' | 'orb' | 'streak'
@@ -56,4 +57,6 @@ export interface EffectFile {
   description: string
   layers: EffectLayer[]
   seed?: number
+  touches?: ValueTouch[]
+  sampling?: ValueLayerSampling[]
 }

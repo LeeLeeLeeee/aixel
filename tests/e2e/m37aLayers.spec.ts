@@ -6,7 +6,9 @@ import { createLibrary } from '../../src/core/library'
 import { registerBuiltinMethods } from '../../src/core/methods'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { blankImage, encodePng, setPixel } from '../../src/core/png'
-import { StageStore } from '../../src/core/stage'
+import { newLayerPictureRunId, saveLayerPictureRun } from '../../src/core/ai/layerPictureRuns'
+import { hashJson } from '../../src/core/hash'
+import { documentHash, StageStore } from '../../src/core/stage'
 import { confirmStage, openStage, setFinish, setLayered } from '../../src/core/stages'
 import { createKindAsset } from '../../src/core/stages/kinds'
 import { pixelDocument } from '../../src/core/stages/pictures'
@@ -225,16 +227,21 @@ test('레이어 편집: 끄고 켜기, 혼자 보기, 재생해도 자리가 그
       const spray = page.getByTestId('layer-row-spray')
       await spray.locator('.layer-pick').click()
       await page.getByRole('button', { name: '그림 요청', exact: true }).click()
-      await app.evaluate(({ ipcMain }, { channel, cuts }) => {
+      const store = new StageStore<PixelDocument>(asset, target.stageId)
+      const draft = await store.readDraft()
+      const run = await saveLayerPictureRun(asset, {
+        assetId: target.assetId, stageId: target.stageId, documentHash: documentHash(draft.document), revision: hashJson(draft)
+      }, { layerId: 'spray', part: 'picture', prompt: '물보라 두 컷', count: 2 },
+      newLayerPictureRunId(), new Date().toISOString(), { candidates: [{ number: 1, cuts: pngs.slice(0, 2) }], problems: [] })
+      await app.evaluate(({ ipcMain }, { channel, run }) => {
         ipcMain.removeHandler(channel)
-        ipcMain.handle(channel, () => ({ ok: true, candidates: [{ number: 1, cuts }], problems: [] }))
-      }, { channel: STAGE_IPC.requestLayerPictures, cuts: pngs.slice(0, 2) })
+        ipcMain.handle(channel, () => ({ ok: true, runId: run.id, candidates: run.candidates, problems: run.problems }))
+      }, { channel: STAGE_IPC.requestLayerPictures, run })
       await request.getByLabel('Codex에 요청').fill('물보라 두 컷')
       await request.getByLabel('컷 수').fill('2')
       await request.getByRole('button', { name: '후보 3장 요청', exact: true }).click()
       await expect(request.getByText('적용하면 2컷 · 끝 2컷 삭제 · 300ms')).toBeVisible()
       await expect(request.getByText('기존 그림 2장 교체')).toBeVisible()
-      const store = new StageStore<PixelDocument>(asset, target.stageId)
       const savedCuts = async () => {
         const body = (await store.readDraft()).document.layered?.layers.find(({ id }) => id === 'spray')?.body
         return body?.kind === 'frames' ? body.cuts : []
@@ -244,6 +251,30 @@ test('레이어 편집: 끄고 켜기, 혼자 보기, 재생해도 자리가 그
       await expect(request).toHaveCount(0)
       await expect(spray).toContainText('2컷')
       expect((await savedCuts()).map(({ durationMs }) => durationMs)).toEqual([100, 120])
+
+      const selected = await store.readDraft()
+      const seenHash = documentHash(selected.document)
+      const savedRun = await saveLayerPictureRun(asset, {
+        assetId: target.assetId, stageId: target.stageId, documentHash: seenHash, revision: hashJson(selected)
+      }, { layerId: 'spray', part: 'picture', cutId: 'cut-1', prompt: '첫 컷', count: 1 },
+      newLayerPictureRunId(), new Date().toISOString(), { candidates: [{ number: 1, cuts: pngs.slice(2, 3) }], problems: [] })
+      const next = selected.document.layered!
+      const beforeCuts = await savedCuts()
+      const selection = { part: 'picture' as const, cutId: 'cut-1', prompt: '첫 컷', x: 0, y: 0, cuts: savedRun.candidates[0].cuts }
+      expect(await page.evaluate(({ target, seenHash, selection }) => window.aixelStages.putLayerImage(target, seenHash, 'spray', {
+        ...selection, cutId: 'cut-2'
+      }), { target, seenHash, selection })).toMatchObject({ ok: false, error: expect.stringContaining('실행 기록') })
+      await setLayered(target, seenHash, {
+        ...next, layers: next.layers.map(layer => layer.id === 'spray' ? { ...layer, x: layer.x + 1 } : layer)
+      }, '물보라 옮기기')
+      expect(await store.undo()).not.toBeNull()
+      expect(documentHash((await store.readDraft()).document)).toBe(seenHash)
+      expect(await page.evaluate((target) => window.aixelStages.layerPictureHistory(target), target)).toMatchObject({
+        ok: true, runs: expect.arrayContaining([expect.objectContaining({ id: savedRun.id, current: false })])
+      })
+      expect(await page.evaluate(({ target, seenHash, selection }) => window.aixelStages.putLayerImage(target, seenHash, 'spray', selection),
+        { target, seenHash, selection })).toMatchObject({ ok: false, error: expect.stringContaining('작업본이 바뀌었습니다') })
+      expect(await savedCuts()).toEqual(beforeCuts)
     } finally {
       await app.close()
     }

@@ -3,6 +3,8 @@ export type LayerPicturePart = 'picture' | 'pattern' | 'mask'
 export interface LayerPictureRequest {
   layerId: string
   part: LayerPicturePart
+  /** A current frames-layer cut, e.g. cut-1. Omit to replace the whole layer. */
+  cutId?: string
   prompt: string
   /** Used by a frames layer. */
   count: number
@@ -18,12 +20,33 @@ export interface LayerPictureCandidate {
 }
 
 export type LayerPictureResult =
-  | { ok: true; candidates: LayerPictureCandidate[]; problems: string[] }
+  | { ok: true; candidates: LayerPictureCandidate[]; problems: string[]; runId?: string }
+  | { ok: false; error: string; runId?: string }
+
+export interface LayerPictureRun {
+  id: string
+  assetId: string
+  stageId: string
+  documentHash: string
+  revision: string
+  layerId: string
+  part: LayerPicturePart
+  cutId?: string
+  prompt: string
+  startedAt: string
+  finishedAt: string
+  candidates: LayerPictureCandidate[]
+  problems: string[]
+}
+
+export type LayerPictureHistory =
+  | { ok: true; runs: (LayerPictureRun & { current: boolean })[] }
   | { ok: false; error: string }
 
 /** A candidate can update all of a layer's cuts and its placement in one undoable edit. */
 export interface LayerPictureSelection {
   part: LayerPicturePart
+  cutId?: string
   cuts: string[]
   x: number
   y: number

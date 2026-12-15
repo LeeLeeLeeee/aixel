@@ -121,6 +121,7 @@ const stagesApi: AixelStagesApi = {
   probePixelGrid: (target, version, onlyFromScene) => ipcRenderer.invoke(STAGE_IPC.probePixelGrid, target, version, onlyFromScene),
   previewTileTransform: (target, transform, hash) => ipcRenderer.invoke(STAGE_IPC.previewTileTransform, target, transform, hash),
   transformTile: (target, transform, hash) => ipcRenderer.invoke(STAGE_IPC.transformTile, target, transform, hash),
+  layerPictureHistory: (target) => ipcRenderer.invoke(STAGE_IPC.layerPictureHistory, target),
   requestLayerPictures: (target, hash, request) => ipcRenderer.invoke(STAGE_IPC.requestLayerPictures, target, hash, request),
   resizeLayerPicture: (target, hash, layerId, resize) => ipcRenderer.invoke(STAGE_IPC.resizeLayerPicture, target, hash, layerId, resize),
   putLayerImage: (target, hash, layerId, png) => ipcRenderer.invoke(STAGE_IPC.putLayerImage, target, hash, layerId, png),
@@ -251,7 +252,9 @@ import { EFFECT_EDITOR_IPC, type AixelEffectEditorApi } from '../shared/effects/
 const effectEditorApi: AixelEffectEditorApi = {
   open: (target) => ipcRenderer.invoke(EFFECT_EDITOR_IPC.open, target),
   act: (target, action) => ipcRenderer.invoke(EFFECT_EDITOR_IPC.act, target, action),
-  version: (target, n) => ipcRenderer.invoke(EFFECT_EDITOR_IPC.version, target, n)
+  version: (target, n) => ipcRenderer.invoke(EFFECT_EDITOR_IPC.version, target, n),
+  sample: (target, input) => ipcRenderer.invoke(EFFECT_EDITOR_IPC.sample, target, input),
+  touchReference: (target, input) => ipcRenderer.invoke(EFFECT_EDITOR_IPC.touchReference, target, input)
 }
 contextBridge.exposeInMainWorld('aixelEffectEditor', effectEditorApi)
 

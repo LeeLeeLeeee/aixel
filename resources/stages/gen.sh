@@ -21,8 +21,12 @@ else
     [[ -f "$ref" ]] && images+=(-i "$ref")
   done
 fi
+effort_args=()
+if [[ -n "${3:-}" ]]; then
+  effort_args=(-c "model_reasoning_effort=\"$3\"")
+fi
 prompt=$(cat "$run_dir/prompt.txt")
-exec "${AIXEL_CODEX_EXECUTABLE:-codex}" exec --skip-git-repo-check -s workspace-write -C "$run_dir" "${images[@]}" -- \
+exec "${AIXEL_CODEX_EXECUTABLE:-codex}" exec "${effort_args[@]}" --skip-git-repo-check -s workspace-write -C "$run_dir" "${images[@]}" -- \
   "$prompt
 
 위 지시를 따라 내장 image_gen으로 시안 ${count}장을 그리세요. 각 결과 PNG를 out/candidate-1.png부터 out/candidate-${count}.png까지 저장하세요. 직접 생성한 PNG를 각각 확인한 뒤 짧게 보고하세요." < /dev/null
