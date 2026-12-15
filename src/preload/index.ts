@@ -46,6 +46,7 @@ const runsApi: AixelRunsApi = {
   discardRun: (runId) => ipcRenderer.invoke(RUN_IPC.discard, runId) as Promise<RunActResult>,
   runQueue: (root) => ipcRenderer.invoke(RUN_IPC.queue, root) as Promise<RunQueueView>,
   assetRuns: (root, assetId) => ipcRenderer.invoke(RUN_IPC.assetRuns, root, assetId) as Promise<RunView[]>,
+  batchRuns: (root, runIds) => ipcRenderer.invoke(RUN_IPC.batchRuns, root, runIds),
   runLog: (runId) => ipcRenderer.invoke(RUN_IPC.log, runId) as Promise<RunLog | null>,
   onRunChanged: (listener) => {
     const handler = (_event: Electron.IpcRendererEvent, run: AnyRunView): void => listener(run)
@@ -145,6 +146,7 @@ const stagesApi: AixelStagesApi = {
 
 const stageSetupApi: AixelStageSetupApi = {
   createCharacter: (input) => ipcRenderer.invoke(STAGE_SETUP_IPC.createCharacter, input),
+  mannequinReference: (target, enabled) => ipcRenderer.invoke(STAGE_SETUP_IPC.mannequinReference, target, enabled),
   createAsset: (input) => ipcRenderer.invoke(STAGE_SETUP_IPC.createAsset, input),
   designPreview: (root, ref, cut) => ipcRenderer.invoke(STAGE_SETUP_IPC.designPreview, root, ref, cut),
   listAssetOutputs: (root) => ipcRenderer.invoke(STAGE_SETUP_IPC.listAssetOutputs, root),

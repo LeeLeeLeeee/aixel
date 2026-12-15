@@ -37,6 +37,7 @@ export function registerRunIpc(): void {
   ipcMain.handle(RUN_IPC.discard, (_e, runId: string) => runs.discard(runId))
   ipcMain.handle(RUN_IPC.queue, (_e, root: string) => runs.queue(root))
   ipcMain.handle(RUN_IPC.assetRuns, (_e, root: string, assetId: string) => runs.assetRuns(root, assetId))
+  ipcMain.handle(RUN_IPC.batchRuns, (_e, root: string, runIds: string[]) => runs.batchRuns(root, runIds))
   ipcMain.handle(RUN_IPC.log, (_e, runId: string) => runs.log(runId))
   const sketches = bodySketchService(runs, startBodyPlanFromSketch)
   ipcMain.handle(BODY_SKETCH_IPC.start, (_e, request: BodySketchStartRequest) => sketches.start(request))

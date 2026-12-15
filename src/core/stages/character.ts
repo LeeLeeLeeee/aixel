@@ -5,6 +5,8 @@ import type { BlobRef } from '../blobs'
 import { exists, readJson, writeJsonAtomic } from '../fsx'
 import { useBodyExample } from '../bodyPlanLibrary'
 import { loadLibraryBodyPlans } from '../bodyPlanStore'
+import { drawPoseGuidePng } from '../methods/pixel/mannequin'
+import { characterView } from '../partsToBody'
 import { StageStore } from '../stage'
 import { libraryPaths, openLibrary, readProfile, type Library } from '../library'
 import { decodePng, isHexColor } from '../png'
@@ -18,13 +20,13 @@ import { TILE_KIND_STAGE_IDS, type TileKindStageId } from '../../shared/tileKind
 import { writeAssetInputs } from './assetInputs'
 import { KIND_STAGE_IDS, type KindStageId } from '../../shared/kinds'
 import { MANNEQUIN_STAGE, MANNEQUIN_STAGE_LABEL } from '../../shared/mannequin'
-import { assetBodyPlan, bodyPlan, characterPlanProblem, modelPlanProblem, rigForPlan } from '../../shared/bodyPlan'
+import { assetBodyPlan, bodyPlan, bodyPlanFor, characterPlanProblem, modelPlanProblem, rigForPlan } from '../../shared/bodyPlan'
 import { bodySizeCells, gameSizeProblem } from '../../shared/bodySize'
 import type { MannequinTemplate } from '../../shared/mannequin'
 import type { AssetPaletteSnapshot, PaletteRef } from '../../shared/palettes'
 import { chosenPalette, withPalette } from './paletteChoice'
 import { pinAssetStyle, withStyleLock } from '../styles'
-import { appendCandidates } from './state'
+import { appendCandidates, graphLock } from './state'
 import type { AssetStyleSelection, StyleRef } from '../../shared/styles'
 import { gameLabel, NO_PROFILE_DEFAULTS, PIXEL_CHARACTER_BASE, type PixelCharacterBaseStage, type StageDefaults, type StageDef, type StageGraph, type StageTarget } from '../../shared/stages'
 
@@ -363,6 +365,7 @@ export async function createCharacter(root: string, input: CharacterRequest): Pr
       request, defaults: sized, profile, references, items, ...(palette ? { palette } : {}), ...style,
       ...(input.mannequinReference === true ? { mannequinReference: true } : {})
     } satisfies CharacterSpec)
+    if (input.mannequinReference === true) await checkMannequinReference(staged)
     await writeAssetInputs(staged, input.assetInputs ?? [])
     await addStartingPicture(staged, input.startingPng)
   })
@@ -388,6 +391,28 @@ export async function profilePicture(lib: Library, entry: { name: string; file: 
   const bytes = await readFile(realPath)
   decodePng(bytes)
   return bytes
+}
+
+async function checkMannequinReference(asset: AssetHandle): Promise<void> {
+  const plan = assetBodyPlan(asset.meta)
+  if (!plan) throw new Error('자세를 그릴 몸 틀이 없습니다. 몸 틀을 고르거나 마네킹 자세 참고를 꺼 주세요.')
+  try {
+    drawPoseGuidePng(bodyPlanFor(plan), await characterView(asset))
+  } catch (error) {
+    throw new Error('마네킹 자세 그림을 만들 수 없습니다. 몸 틀을 확인하거나 마네킹 자세 참고를 꺼 주세요.', { cause: error })
+  }
+}
+
+export async function characterMannequinReference(asset: AssetHandle, enabled?: boolean): Promise<boolean> {
+  if (asset.meta.kind !== 'character' || asset.meta.method !== 'pixel') throw new Error('픽셀 캐릭터의 자세 참고만 바꿀 수 있습니다.')
+  if (enabled === undefined) return (await readCharacterSpec(asset)).mannequinReference === true
+  if (enabled) await checkMannequinReference(asset)
+  // Canvas changes use the graph lock, and restyling uses the style lock.
+  return graphLock(asset, () => withStyleLock(asset.lib, async () => {
+    const spec = await readCharacterSpec(asset)
+    await writeCharacterSpec(asset, { ...spec, mannequinReference: enabled })
+    return enabled
+  }))
 }
 
 export async function writeCharacterSpec(asset: AssetHandle, spec: CharacterSpec): Promise<void> {

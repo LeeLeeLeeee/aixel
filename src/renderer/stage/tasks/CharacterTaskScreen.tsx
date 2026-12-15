@@ -1,3 +1,4 @@
+import { DesignMannequinReference } from './DesignMannequinReference'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { WorkProgress } from '../WorkProgress'
 import type { CharacterTaskId, CharacterTasksView, CharacterTaskView } from '../../../shared/characterTasks'
@@ -275,6 +276,7 @@ function TaskView(p: TaskScreenProps & { task: CharacterTaskView; frame: React.R
         if (here && checks.recheckReady) return checks.runCheck()
         p.onTodo(todo, !here)
       }} />
+      {taskId === 'design' && view.graph.method === 'pixel' ? <DesignMannequinReference key={root} root={root} assetId={assetId} disabled={taskBusy} setBusy={setBusy} /> : null}
       <InnerStages task={task} labels={labels} onClassic={p.onClassic} />
     </>
   )

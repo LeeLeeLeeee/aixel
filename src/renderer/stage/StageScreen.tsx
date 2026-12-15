@@ -2,6 +2,7 @@ import { LayeredSendDialog } from '../layers/LayeredSendDialog'
 import { LayersStage } from './LayersStage'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { FinishSetting } from './FinishSetting'
+import { DesignMannequinReference } from './tasks/DesignMannequinReference'
 import { SendTask } from './tasks/SendTask'
 import type { CharacterTodo, TodoFocus } from '../../shared/characterTodos'
 import type { EditorStart } from '../editor/editorEntry'
@@ -1649,6 +1650,8 @@ export function StageBody(p: BodyProps): React.JSX.Element {
         </span>
       </div>
       <div className="asset-actions">
+        {graph.kind === 'character' && graph.method === 'pixel' && stage.def.id === '01-design'
+          ? <DesignMannequinReference key={root} root={root} assetId={assetId} disabled={p.busy} setBusy={p.setBusy} /> : null}
         {p.taskBack ? <button type="button" className="btn btn-sm task-back" onClick={p.taskBack.onClick}>{p.taskBack.label}</button> : null}
         {/* 07 comes after the picture motions start from, so a finished character lands there: 동작 stays at hand. M42: once
             06 부위 has a confirmed 판 motions can be made, so 동작 shows on every stage. */}

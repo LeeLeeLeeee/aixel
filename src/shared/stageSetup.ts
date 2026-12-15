@@ -72,6 +72,7 @@ export interface AixelStageSetupApi {
   createCharacter(input: { root: string; name: string; request: string; gameId: string | null; size?: CharacterSize | null; profileVersion?: number; palette?: PaletteRef | null; styleRef?: StyleRef | null; partRig?: RigBody; bodyPlan?: { id: string; version: number }; bodyExample?: string; directionSet?: DirectionSetName; mannequin?: boolean; mannequinReference?: boolean; assetInputs?: AssetInputChoice[]; startingPng?: Uint8Array; sizeTimes?: number }): Promise<
     { ok: true; assetId: string; defaults: StageDefaults } | { ok: false; error: string }
   >
+  mannequinReference(target: { root: string; assetId: string }, enabled?: boolean): Promise<{ ok: true; enabled: boolean } | { ok: false; error: string }>
   /** M6a. An item, prop or effect; the settings of its kind come with it (docs/contracts/m6a-kinds.md 1절). */
   createAsset(input: KindAssetRequest): Promise<{ ok: true; assetId: string; defaults: StageDefaults } | { ok: false; error: string }>
   designPreview(root: string, ref: InputVersionRef, cut: PictureSetPick['design']): Promise<string | null>
@@ -88,6 +89,7 @@ export interface AixelStageSetupApi {
 
 export const STAGE_SETUP_IPC = {
   createCharacter: 'stage-setup:create-character',
+  mannequinReference: 'stage-setup:mannequin-reference',
   createAsset: 'stage-setup:create-asset',
   listProfiles: 'stage-setup:list-profiles',
   watchProfiles: 'stage-setup:watch-profiles',

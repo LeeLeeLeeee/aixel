@@ -226,15 +226,19 @@ function ScreenOf({ result, setResult, screen, setScreen, pathDirty }: {
       else setScreen({ kind: 'editor', assetId: t.assetId, stageId: null })
     })
   }
-  const openTodo = (assetId: string, { stageId, focus }: CharacterTodo, classic?: boolean, back?: MotionOrigin, fromTask?: string): void => {
+  const openTodo = (assetId: string, { stageId, focus }: CharacterTodo, classic?: boolean, back?: MotionOrigin, fromTask?: string, fromBatch?: boolean): void => {
     const start = todoEditorStart(focus)
+    const stage: StageOrigin & { fromBatch?: boolean } = {
+      kind: 'stage', assetId, stageId, note: null, todoFocus: focus, classic, fromTask: classic ? fromTask : undefined, fromBatch
+    }
     if (start) {
-      setScreen(back ? editorFrom(back, stageId, { start }) : { kind: 'editor', assetId, stageId, start, classic, fromTask: classic ? fromTask : undefined })
+      const returnTo = back ?? (fromBatch ? stage : undefined)
+      setScreen(returnTo ? editorFrom(returnTo, stageId, { start }) : { kind: 'editor', assetId, stageId, start, classic, fromTask: stage.fromTask })
     } else if (isMotionStage(stageId)) {
       // A repeat click is a new request to open and focus the motion's controls.
       setScreen({ kind: 'motion', assetId, stageId, todoFocus: { ...focus } })
     } else {
-      setScreen({ kind: 'stage', assetId, stageId, note: null, todoFocus: focus, classic, fromTask: classic ? fromTask : undefined })
+      setScreen(stage)
     }
   }
   // The asset name, from the library list; an asset made a moment ago is listed after the next read.
@@ -416,7 +420,7 @@ function ScreenOf({ result, setResult, screen, setScreen, pathDirty }: {
         note={screen.note}
         cuts={screen.cuts}
         todoFocus={screen.todoFocus}
-        onTodo={(todo, classic) => openTodo(assetId, todo, classic ?? screen.classic, undefined, screen.classic ? screen.fromTask : screen.stageId)}
+        onTodo={(todo, classic) => openTodo(assetId, todo, classic ?? screen.classic, undefined, screen.classic ? screen.fromTask : screen.stageId, fromBatch)}
         onLibrary={screen.fromSet ? () => setScreen({ kind: 'effectSet', setId: screen.fromSet! }) : toLibrary}
         onStage={(stageId, note, todoFocus) => setScreen({ kind: 'stage', assetId, stageId, note: note ?? null, todoFocus, fromSet: screen.fromSet, classic: screen.classic, fromTask: screen.fromTask, fromBatch })}
         classic={screen.classic}

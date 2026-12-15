@@ -40,7 +40,7 @@ import { SCENE_DIRECTIONS, type SceneDirectionId, type SceneView } from '../../s
 import { DIRECTION_WORDS } from '../scene/sceneValues'
 import type { PaletteListReply } from '../../shared/palettes'
 import { lastPaletteKey, paletteOptions, pickedPalette, propPaletteKey, type PaletteOption } from './paletteField'
-import type { LibraryStyle, StyleListItem, StyleRef } from '../../shared/styles'
+import type { LibraryStyle, StyleImageRef, StyleListItem, StyleRef } from '../../shared/styles'
 import './w79NewAsset.css'
 
 export interface SketchCharacterFields {
@@ -508,6 +508,31 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
   const explicitStyle = styleChoice?.gameId === gameId ? styleChoice : null
   const commonStyle = explicitStyle ? explicitStyle.style : gameDefault?.style ?? null
   const commonStyleRef = explicitStyle ? explicitStyle.style : gameDefault?.ref ?? null
+  const gameStyleVersion = gameDefault?.style
+  const explicitStyleVersion = explicitStyle?.style
+  const [pastStyleTests, setPastStyleTests] = useState<{ list: typeof styleList; images: Map<string, StyleImageRef> }>()
+  useEffect(() => {
+    if (hidden || !styleEnabled || !styleList) return
+    const otherVersions = [gameStyleVersion, explicitStyleVersion]
+    const styles = styleList.styles.filter((style) => style.latestTest && (
+      style.latestTest.version !== style.version || otherVersions.some((other) =>
+        other?.styleId === style.styleId && other.version !== style.latestTest?.version)
+    ))
+    if (!styles.length) return
+    let active = true
+    void Promise.all(styles.map(async ({ styleId }) => {
+      const reply = await window.aixelStyles.tests(root, { styleId }).catch(() => null)
+      return reply?.ok ? reply.value.flatMap(({ version, image }) =>
+        version === null ? [] : [[styleKey({ styleId, version }), image] as const]) : []
+    })).then((tests) => {
+      if (active) setPastStyleTests({ list: styleList, images: new Map(tests.flat()) })
+    })
+    return () => { active = false }
+  }, [root, hidden, styleEnabled, styleList, gameStyleVersion, explicitStyleVersion])
+  const testImages = new Map(pastStyleTests?.list === styleList ? pastStyleTests?.images : undefined)
+  for (const { styleId, latestTest } of styleList?.styles ?? []) {
+    if (latestTest && latestTest.version !== null) testImages.set(styleKey({ styleId, version: latestTest.version }), latestTest.image)
+  }
   const availableStyles: LibraryStyle[] = [...(styleList?.styles ?? [])]
   for (const style of [gameDefault?.style, explicitStyle?.style]) {
     if (style && !availableStyles.some((option) => styleKey(option) === styleKey(style))) availableStyles.unshift(style)
@@ -688,6 +713,9 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
   }) : []
   const batchNameOf = (request: string, index: number): string => batchNames[index] || nameFromRequest(request)
   const batchPlan = batchEntries(batchRows, batchNameOf)
+  const needsCommonStyle = !batchMode || batchPlan.entries.some((row) => !row.assetId && row.style === undefined)
+  const mannequinReferenceProblem = kind === 'character' && styleEnabled && mannequinReference && !modelable
+    ? '마네킹 자세 참고 · 몸 틀 필요' : null
   const why = effectSet ? (busy ? '만드는 중입니다…' : null) : layersEffect ? (busy ? '만드는 중입니다…' : paletteWhy ?? (
     [...madeName].length > 40 ? '이름 · 40자까지'
       : [...request.trim()].length > 300 ? '요청 글 · 300자까지'
@@ -698,7 +726,8 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
       : effectStart === 'template' ? shapeError ?? (chosenShape ? null : '시작 모양 선택 필요') : null
   )) : modeling ? (busy ? '3D 모델 검사 중' : glb ? null : 'GLB 파일 선택 필요')
     : importing ? (busy ? '그림을 읽는 중입니다…' : file ? null : 'PNG 또는 그림 세트 선택 필요')
-    : (painting ? null : paletteWhy) ?? (styleEnabled && !batchMode ? styleProblem : null)
+    : (painting ? null : paletteWhy) ?? (styleEnabled && needsCommonStyle ? styleProblem : null)
+    ?? (mannequinReferenceProblem && (!batchMode || batchPlan.entries.some((row) => !row.assetId)) ? mannequinReferenceProblem : null)
     ?? (batchMode ? batchPlan.why : !madeRequest && !characterStart && !pasted ? '요청 글 필요' : null) ?? (
       typed === 'missing' && !other ? '캐릭터 키 필요'
         : sizeWhy && !other ? sizeWhy
@@ -792,7 +821,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
   }
 
   const createOne = async (entry: BatchRow): Promise<{ ok: true; assetId: string } | { ok: false; error: string }> => {
-    if (styleEnabled && entry.style === undefined && styleProblem && !commonStyleRef) return { ok: false, error: styleProblem }
+    if (styleEnabled && entry.style === undefined && styleProblem) return { ok: false, error: styleProblem }
     const pickedStyle = styleEnabled ? entry.style === undefined ? commonStyleRef : entry.style : null
     const assetInputs = [...(tile?.inputs ?? []), ...(design ? [design.choice] : [])]
     const asked = { root, assetInputs, name: entry.name, request: entry.request, gameId: chosen?.gameId ?? null, profileVersion: chosen?.profileVersion,
@@ -915,7 +944,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
   const styleField = <NewStyleField root={root} styles={availableStyles} selected={styleEnabled ? selectedStyle : null}
     gameDefault={gameDefault?.ref ?? null} label={batchMode && styleEnabled ? '묶음 화풍' : '화풍'}
     status={styleStatus} disabled={busy} enabled={styleEnabled} palette={palette.ref}
-    testImages={new Map(styleList?.styles.flatMap(({ styleId, latestTest }) => latestTest ? [[styleId, latestTest.image]] : []))}
+    testImages={testImages}
     paletteName={(ref) => `${palettes.find(({ paletteId }) => paletteId === ref.paletteId)?.name ?? '팔레트'} ${ref.version}판`}
     retry={styleEnabled && (gameDefault?.error || styleList?.warning) ? () => setStyleRetry((n) => n + 1) : undefined}
     onSelect={(style) => setStyleChoice({ gameId, style })} onNew={onNewStyle} />
@@ -1240,9 +1269,12 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
                 <span className="hint body-check-hint" style={{ minBlockSize: '1lh' }}>{modelable ? '' : '몸 틀 필요'}</span>
               </label>
               {styleEnabled ? <label className="check-line body-check">
-                <input type="checkbox" checked={mannequinReference} onChange={(e) => setMannequinReference(e.target.checked)} />
+                <input type="checkbox" checked={mannequinReference} disabled={busy}
+                  aria-describedby={mannequinReferenceProblem ? 'new-mannequin-reference-problem' : undefined}
+                  onChange={(e) => setMannequinReference(e.target.checked)} />
                 마네킹 자세 참고
               </label> : null}
+              {mannequinReferenceProblem ? <p className="hint hint-warn" id="new-mannequin-reference-problem">{mannequinReferenceProblem}</p> : null}
               <div className="pill-row">
                 <button type="button" className="btn" disabled={busy} onClick={onNewBodySketch}>그림으로 새 몸 틀</button>
               </div>
