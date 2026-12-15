@@ -49,6 +49,7 @@ import { runTileMotion } from './tileMotion'
 import { readKindPixelization } from './kindPixelization'
 import { validatePixelization } from './pixelization'
 import { readKindRequest, readTileRequest, type KindArtifacts } from './kinds'
+import { assertEffectBetween, betweenRedo } from '../kinds/effectBetween'
 import { posesForFrames, runKindFinishing } from '../kinds/run'
 import { prepareKindDraft } from '../kinds/draw'
 import { body, changedCells, pixelDocument, reference } from './pictures'
@@ -193,6 +194,11 @@ export async function prepareStageRun(request: RunStartRequest, options: Prepare
     }
     const rigScope = await rigJobScope(ctx, request, draft)
     const start = await startDocument(ctx, request, draft, inputs, latestAtStart, run)
+    const between = betweenRedo(redo)
+    if (between) {
+      if (!start.baseDocument || request.seenDraftHash === null) throw new Error('프레임 작업본을 다시 읽어 주세요.')
+      await assertEffectBetween(ctx.asset, start.baseDocument, between)
+    }
     const { scope, editableCuts } = runScopeFor(ctx, task, start, run)
     const design = start.design && { ...start.design, ...await designStyle(ctx.asset, task) }
     const { worker } = run
@@ -286,6 +292,10 @@ async function refuseRequest(ctx: StageContext, request: RunStartRequest, option
   const kindRequest = await readKindRequest(ctx.asset)
   if (task.kind === 'redo' && task.redo.kind === 'cuts' && !drawsCuts(family)) {
     throw new Error('정한 컷만 다시 요청하기는 동작 단계, 자세 단계, 프레임 단계에서 할 수 있습니다')
+  }
+  if (task.kind === 'redo' && betweenRedo(task.redo) &&
+      (family !== 'frames' || kindRequest?.settings.kind !== 'effect' || request.worker.type !== 'cli')) {
+    throw new Error('사이 컷은 그림 이펙트의 프레임 단계에서 AI에 요청합니다.')
   }
   const judged = KIND_JUDGED_STAGES.includes(ctx.id)
   const singleEffect = family === 'frames' && kindRequest?.settings.kind === 'effect' && kindRequest.settings.effect.frameCount === 1

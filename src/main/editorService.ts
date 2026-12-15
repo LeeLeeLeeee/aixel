@@ -1,3 +1,4 @@
+import { effectCutMark } from '../core/kinds/effectBetween'
 import { watch, type FSWatcher } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { basename, extname, join } from 'node:path'
@@ -729,6 +730,10 @@ export class EditorSession {
         const rig = this.stage.stageId === '06-parts' ? findRigLayer(doc) : null
         if (rig) assertAppliedRigGuides(rig, setupGuideState(this.stage.stageId, origin?.pose))
         const frameId = action.frameId ?? this.shownFrame(doc)
+        if (action.effectWorkspaceHash !== undefined) {
+          if (documentHash(doc) !== action.effectWorkspaceHash) throw new Error(STALE)
+          if (this.stage.stageId !== '04-frames' || effectCutMark(doc, frameId).locked) throw new Error('잠긴 컷은 먼저 잠금을 풀어 주세요.')
+        }
         if (action.dither) {
           const layer = doc.layers.find(({ id }) => id === action.layerId)
           if (!layer || !layer.visible) throw new Error('보이는 레이어를 먼저 고르세요')

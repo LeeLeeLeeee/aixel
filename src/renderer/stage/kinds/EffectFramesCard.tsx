@@ -7,7 +7,7 @@ import { seamOrder, timeBar } from '../../effects/previewScene'
 import './effectFrames.css'
 
 /** 프레임 이펙트를 무대가 트는 이펙트로. */
-export function framesStageEffect(view: EffectFramesView): StageEffect {
+export function framesStageEffect(view: Omit<EffectFramesView, 'frames'> & { frames: Pick<EffectFramesView['frames'][number], 'preview' | 'durationMs'>[] }): StageEffect {
   return {
     kind: 'frames', width: view.width, height: view.height, anchor: view.anchor, loop: view.loop,
     frames: view.frames.map(({ preview, durationMs }) => ({ image: preview, durationMs }))

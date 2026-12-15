@@ -237,7 +237,7 @@ export type EditorGuideAction = { type: 'rigGuide' } & (
 )
 
 export type EditorAction =
-  | { type: 'cells'; layerId: string; cells: EditorCell[]; reason?: string; frameId?: string; dither?: true }
+  | { type: 'cells'; layerId: string; cells: EditorCell[]; reason?: string; frameId?: string; dither?: true; effectWorkspaceHash?: string }
   | { type: 'selectFrame'; frameId: string }
   | { type: 'addFrame'; after: string }
   | { type: 'duplicateFrame'; frameId: string }
