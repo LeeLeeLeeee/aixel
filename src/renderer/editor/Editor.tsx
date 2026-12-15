@@ -185,12 +185,12 @@ export function Editor({
   const drawerRef = useRef<HTMLDivElement>(null)
   /** M18b: the place in the play range of the cut the bottom bar's 「재생」 shows on the canvas, or null when stopped. */
   const [playAt, setPlayAt] = useState<number | null>(null)
+  /** M18b 「그 칸 보기」: the check whose cells the canvas was last brought to, and the area it scrolled to. */
+  const [spot, setSpot] = useState<{ checkId: string; area: Rect; key: number } | null>(null)
   /** W81: the work screen's check list is open (its marks show like the checks drawer's). */
   const [wsChecksOpen, setWsChecksOpen] = useState(false)
   /** W81: a layer dialog of the edit menu (rename, view opacity). */
   const [wsLayerDialog, setWsLayerDialog] = useState<{ kind: 'rename' | 'opacity'; layerId: string; name: string } | null>(null)
-  /** M18b 「그 칸 보기」: the check whose cells the canvas was last brought to, and the area it scrolled to. */
-  const [spot, setSpot] = useState<{ checkId: string; area: Rect; key: number } | null>(null)
   /** U4-4: the cell under the mouse while 색 바꾸기 is the tool. */
   const [swapAt, setSwapAt] = useState<Point | null>(null)
   /** Show the shortcut tip over the picture the first time the editor opens. */
