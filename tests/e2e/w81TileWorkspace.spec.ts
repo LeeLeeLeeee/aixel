@@ -1,6 +1,8 @@
 import { _electron as electron, expect, test, type Page } from '@playwright/test'
 import { mkdir, readdir, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
+import rules from '../../resources/rules/tilesetRules.json'
+import { tilesetComposed, tilesetReferencePng } from '../../src/core/kinds/tileReferences'
 import { framePng } from '../../src/core/kinds/run'
 import { registerBuiltinMethods } from '../../src/core/methods'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
@@ -10,19 +12,19 @@ import { appendDesignCandidates, confirmStage, pickCandidate } from '../../src/c
 import { createKindAsset } from '../../src/core/stages/kinds'
 import { pixelDocument, reference } from '../../src/core/stages/pictures'
 import type { StageTarget } from '../../src/shared/stages'
-import { wallSlots, type WallSettings } from '../../src/shared/tileKinds'
+import { wallSlots, type TilesetSettings, type WallSettings } from '../../src/shared/tileKinds'
 import { openNewAsset } from './newAsset'
-import { prepareTaskFixture } from './taskFixture'
+import { prepareFakeAi, prepareTaskFixture } from './taskFixture'
 
 const colors = ['#a0a0a0', '#808080', '#606060']
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
 
-async function workspace(fixture: Awaited<ReturnType<typeof prepareTaskFixture>>) {
+async function workspace(fixture: Awaited<ReturnType<typeof prepareTaskFixture>>, env?: Record<string, string>) {
   await mkdir(fixture.userData)
   await writeFile(join(fixture.userData, 'stage-settings.json'), JSON.stringify({
     workspace: true, agyDraw: false, pythonPath: process.env.AIXEL_TEST_PYTHON
   }))
-  return electron.launch(fixture.launch)
+  return electron.launch({ ...fixture.launch, env: { ...fixture.launch.env, ...env } })
 }
 
 async function openTask(page: Page, name: RegExp) {
@@ -130,6 +132,21 @@ test('E02 · 벽의 막힌 후보는 별도로 손질하고 검사한 뒤 받아
     await button(page, '실행').click()
     await button(page, '문제 칸 손질').click({ timeout: 30_000 })
     await expect(page.locator('.ws-state')).toHaveText('후보 손질 중')
+    const room = page.getByAltText('인물을 세운 견본 방')
+    await button(page, '견본 방').click()
+    const marks = () => room.evaluate(async (element) => {
+      const image = element as HTMLImageElement
+      await image.decode()
+      const canvas = document.createElement('canvas')
+      canvas.width = image.naturalWidth
+      canvas.height = image.naturalHeight
+      const ctx = canvas.getContext('2d')!
+      ctx.drawImage(image, 0, 0)
+      const { data } = ctx.getImageData(0, 0, canvas.width, canvas.height)
+      return data.some((r, i) => i % 4 === 0 && r === 255 && data[i + 1] === 76 && data[i + 2] === 148)
+    })
+    await expect.poll(marks).toBe(true)
+    await button(page, '조각 시트').click()
     const draftHash = async () => await finish.hasDraft() ? documentHash((await finish.readDraft()).document) : null
     expect(await draftHash()).toBe(before)
     const [runId] = (await readdir(runFolder)).filter((value) => /^\d{14}-/.test(value))
@@ -157,6 +174,8 @@ test('E02 · 벽의 막힌 후보는 별도로 손질하고 검사한 뒤 받아
     expect(documentHash((await touch.readDraft()).document)).toBe(published.documentHash)
     await button(page, '구멍 메우기').click()
     await expect(page.getByAltText('손질 전')).toBeVisible()
+    await button(page, '견본 방').click()
+    await expect.poll(marks).toBe(false)
     await button(page, '다시 검사').click()
     await expect(button(page, '받기')).toBeEnabled()
     await button(page, '받기').click()
@@ -165,6 +184,16 @@ test('E02 · 벽의 막힌 후보는 별도로 손질하고 검사한 뒤 받아
     const finished = decodePng(await framePng(asset, final, final.frames[0].id))
     expect(pixelAt(finished, otherHole.x, otherHole.y)).toBe(colors[1])
     expect(pixelAt(finished, 0, 0)).toBeNull()
+    await button(page, '견본 방').click()
+    await expect(room).toBeVisible()
+    const savedRoom = await room.getAttribute('src')
+    await button(page, '조각 시트').click()
+    await button(page, colors[2]).click()
+    await sheet.click({ position: { x: hole.x * 5 + 2, y: hole.y * 5 + 2 } })
+    await expect.poll(async () => documentHash((await finish.readDraft()).document)).not.toBe(documentHash(final))
+    await button(page, '견본 방').click()
+    await expect(room).not.toHaveAttribute('src', savedRoom!)
+
     expect(documentHash((await touch.readDraft()).document)).toBe(published.documentHash)
   } finally {
     await app?.close()
@@ -191,15 +220,24 @@ test('E03 · 타일셋의 두 시작 방식, 47번째 조각과 쿼터뷰 움직
       await stage.createDraft(doc, 'human')
       await stage.commitVersion('human')
     }
-    await createKindAsset({ root, name: '글로 만드는 섬', request: '풀밭에 둘러싸인 샘물', gameId: null,
-      settings: { kind: 'tileset', tileset: { tileSize: 16, view: 'top-down', layout: 16,
-        upper: { source: 'words', description: '풀' }, lower: { source: 'words', description: '물' } } } })
-    app = await workspace(fixture)
+    const words: TilesetSettings = { tileSize: 16, view: 'top-down', layout: 16,
+      upper: { source: 'words', description: '풀' }, lower: { source: 'words', description: '물' } }
+    const { asset: wordsAsset } = await createKindAsset({ root, name: '글로 만드는 섬', request: '풀밭에 둘러싸인 샘물', gameId: null,
+      settings: { kind: 'tileset', tileset: words } })
+    const fake = await prepareFakeAi(dirname(fixture.userData))
+    const designFile = join(dirname(fixture.userData), 'island.png')
+    await writeFile(designFile, tilesetReferencePng(words, 1))
+    await fake.setPlan({ designFile })
+    app = await workspace(fixture, fake.env)
     const page = await app.firstWindow()
     await page.setViewportSize({ width: 1440, height: 960 })
     await button(page, '글로 만드는 섬').click()
-    await expect(button(page, '시안 받기')).toBeVisible()
     await expect(page.getByLabel('합성 견본 방')).toHaveCount(0)
+    await button(page, '시안 받기').click()
+    await page.locator('.wt-cut').filter({ hasText: /^시안 1$/ }).click()
+    await button(page, '시안 1로 확정').click()
+    await expect(page.locator('.ws-state')).toHaveText('확정함')
+    expect(await new StageStore<PixelDocument>(wordsAsset, '01-design').latestVersion()).toMatchObject({ version: 1 })
     await page.getByRole('button', { name: '라이브러리', exact: true }).click()
     await openNewAsset(page)
     await button(page, '타일셋').click()
@@ -224,6 +262,16 @@ test('E03 · 타일셋의 두 시작 방식, 47번째 조각과 쿼터뷰 움직
       if (step === '마무리') {
         await expect(page.getByLabel('쿼터뷰 견본 방')).toBeVisible()
         await expect(page.getByText('견본 방 쓰임', { exact: true })).toBeVisible()
+        const room = page.getByLabel('쿼터뷰 견본 방')
+        const isolated = { x: (8 - 5 + rules.island.length - 1) * 8 + 8, y: (8 + 5) * 4 + 4 }
+        await expect.poll(() => room.evaluate((element, { x, y }) => {
+          const canvas = element as HTMLCanvasElement
+          return Array.from(canvas.getContext('2d')!.getImageData(x, y, 1, 1).data)
+        }, isolated)).toEqual([160, 160, 160, 255])
+        const scale = await room.evaluate((element) => (element as HTMLCanvasElement).clientWidth / (element as HTMLCanvasElement).width)
+        await button(page, '조각 2').click()
+        await room.click({ position: { x: (isolated.x + 0.5) * scale, y: (isolated.y + 0.5) * scale } })
+        await expect(button(page, '조각 1 고름')).toHaveAttribute('aria-pressed', 'true')
         await button(page, '타일 보기').click()
         const tile = page.locator('.wt-cut').filter({ hasText: /^조각 47/ })
         await tile.click()
@@ -241,6 +289,9 @@ test('E03 · 타일셋의 두 시작 방식, 47번째 조각과 쿼터뷰 움직
     await button(page, '다음 단계로').click()
     await expect(page.locator('.ws-task')).toContainText('움직임')
     await button(page, '실행').click()
+    await expect(page.locator('.ws-state')).toHaveText('결과 확인')
+    const moving = page.getByRole('img', { name: '움직이는 쿼터뷰 타일' })
+    await expect(moving).toBeVisible()
     await button(page, '받기').click({ timeout: 30_000 })
     await page.locator('.ws-top').getByRole('button', { name: '편집', exact: true }).click()
     await page.getByRole('menuitem', { name: '작업 값·실행' }).click()
@@ -250,13 +301,68 @@ test('E03 · 타일셋의 두 시작 방식, 47번째 조각과 쿼터뷰 움직
     await loop.press('Enter')
     await settings.getByRole('button', { name: '닫기' }).click()
     await expect(page.locator('.wt-ms')).toHaveText(['150ms', '150ms', '150ms', '150ms'])
-    const moving = page.getByRole('img', { name: '움직이는 쿼터뷰 타일' })
     await expect(moving).toBeVisible()
     await page.locator('.wt-cut').filter({ hasText: /^3컷/ }).click()
     await expect.poll(() => moving.evaluate((element) => getComputedStyle(element).backgroundPositionY)).toBe('66.6667%')
     await button(page, '타일 보기').click()
     await expect.poll(() => moving.evaluate((element) => getComputedStyle(element).backgroundPositionY)).toBe('66.6667%')
     await expect(page.locator('.wt-ms')).toHaveText(['150ms', '150ms', '150ms', '150ms'])
+  } finally {
+    await app?.close()
+    await fixture.dispose()
+  }
+})
+
+test('E04 · 견본 방에 아직 쓰이지 않은 위·아래 재질 변형 배치', async () => {
+  registerBuiltinMethods()
+  const fixture = await prepareTaskFixture('타일셋 변형 배치')
+  let app: Awaited<ReturnType<typeof workspace>> | undefined
+  try {
+    const tileset: TilesetSettings = { tileSize: 16, view: 'top-down', layout: 47,
+      upper: { source: 'words', description: '풀' }, lower: { source: 'words', description: '물' } }
+    const { asset } = await createKindAsset({ root: fixture.library.root, name: '변형 샘터', request: '풀과 물', gameId: null,
+      settings: { kind: 'tileset', tileset } })
+    const piece = (color: string, variant = false) => {
+      const image = blankImage(16, 16)
+      for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
+        setPixel(image, x, y, variant && x > 4 && x < 12 && y > 4 && y < 12 ? colors[2] : color)
+      }
+      return image
+    }
+    const { image: island } = tilesetComposed(tileset, piece(colors[0]), piece(colors[1]))
+    const touch = new StageStore<PixelDocument>(asset, '04-touch')
+    await touch.createDraft(pixelDocument(island.width, island.height, colors, await asset.blobs.put(encodePng(island), 'png')), 'human')
+    await touch.commitVersion('human')
+
+    const sheet = pixelDocument(16, 16, colors)
+    const layer = sheet.layers[0]
+    if (layer.kind !== 'pixel') throw new Error('몸 레이어가 없습니다.')
+    for (let i = 1; i <= 50; i++) {
+      const image = piece(colors[i % 2], i >= 49)
+      const id = `f${i}`
+      sheet.frames[i - 1] = { id, durationMs: 100 }
+      layer.cels[id] = { image: await asset.blobs.put(encodePng(image), 'png'), x: 0, y: 0, z: 0 }
+    }
+    sheet.finish = { kind: 'tileset', tiles: sheet.frames.slice(0, 47).map(({ id }) => id), lower: 'f48',
+      variants: { upper: ['f49'], lower: ['f50'] }, weights: { upper: [1, 1], lower: [1, 1] }, harmonized: null }
+    await new StageStore<PixelDocument>(asset, '05-tileset').createDraft(sheet, 'human')
+
+    app = await workspace(fixture)
+    const page = await app.firstWindow()
+    await page.setViewportSize({ width: 1440, height: 960 })
+    await button(page, '변형 샘터').click()
+    if (!(await page.locator('.ws-task').innerText()).includes('마무리')) await openTask(page, /^마무리/)
+    const room = page.getByLabel('타일셋 견본 방')
+    await expect(room).toBeVisible()
+    const scale = await room.evaluate((element) => (element as HTMLCanvasElement).clientWidth / (element as HTMLCanvasElement).width)
+    await button(page, '칸 배치').click()
+    for (const [index, n] of [49, 50].entries()) {
+      const use = button(page, `견본 방 쓰임 · 조각 ${n}`)
+      await expect(use).toHaveText('쓰임 0곳')
+      await button(page, `조각 ${n}`).click()
+      await room.click({ position: { x: (8 + index * 16) * scale, y: 8 * scale } })
+      await expect(use).toHaveText('쓰임 1곳')
+    }
   } finally {
     await app?.close()
     await fixture.dispose()

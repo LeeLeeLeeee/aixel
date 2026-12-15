@@ -26,6 +26,7 @@ export interface TileWorkspaceView {
   palette: string[]
   layerId: string | null
   crop: TileWorkspaceCrop | null
+  room: string | null
   placements: TileWorkspacePlacement[]
   undo: boolean
   redo: boolean

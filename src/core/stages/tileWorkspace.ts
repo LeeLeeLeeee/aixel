@@ -5,7 +5,7 @@ import type { EditChange, ValueChange } from '../edits'
 import { framePng } from '../kinds/run'
 import { fillWallHoles, tileEditableMask, tileMortarCells } from '../kinds/tileProtection'
 import { tileWorkspacePlacements } from '../kinds/tileReferences'
-import { swatchLayerBlob } from '../kinds/tileRun'
+import { swatchLayerBlob, type TileRunOptions } from '../kinds/tileRun'
 import type { CellsChange, CellEdit } from '../methods/pixel/cells'
 import type { PixelDocument } from '../methods/pixel/document'
 import { blankImage, decodePng, paste, pixelAt, type Rgba } from '../png'
@@ -13,6 +13,7 @@ import { documentHash } from '../stage'
 import { PIXEL, stageContext } from './character'
 import { readTileRequest } from './kinds'
 import { pngUrl } from './pictures'
+import { wallRoomPreview } from './wallRoom'
 import { graphLock, readDraft, store, viewStage } from './state'
 
 type Context = Awaited<ReturnType<typeof stageContext>>
@@ -38,16 +39,18 @@ function findCrop(image: Rgba, swatch: Rgba) {
   return { x: best.x, y: best.y }
 }
 
-export async function tileWorkspaceView(ctx: Context, doc: PixelDocument, repair = false): Promise<TileWorkspaceView> {
+export async function tileWorkspaceView(ctx: Context, doc: PixelDocument, protectedBase?: PixelDocument, options?: TileRunOptions): Promise<TileWorkspaceView> {
   const settings = (await readTileRequest(ctx.asset))?.settings
   if (!settings) throw new Error('타일 요청을 찾을 수 없습니다.')
   const pictures = await Promise.all(doc.frames.map(({ id }) => framePng(ctx.asset, doc, id)))
   const images = pictures.map(decodePng)
-  const cuts = doc.frames.map(({ id }, index) => {
+  const cuts = await Promise.all(doc.frames.map(async ({ id }, index) => {
     const image = images[index]
-    const editable = Buffer.from(editableOf(settings, doc, id, image, repair)).toString('base64')
+    const base = protectedBase?.frames.some((frame) => frame.id === id) ? protectedBase : doc
+    const source = base === doc ? image : decodePng(await framePng(ctx.asset, base, id))
+    const editable = Buffer.from(editableOf(settings, base, id, source, !!protectedBase)).toString('base64')
     return { id, width: image.width, height: image.height, preview: pngUrl(pictures[index]), editable }
-  })
+  }))
   const swatchRef = settings.kind === 'material' && ctx.id === PIXEL ? swatchLayerBlob(doc) : null
   let crop: TileWorkspaceCrop | null = null
   if (swatchRef) {
@@ -59,14 +62,16 @@ export async function tileWorkspaceView(ctx: Context, doc: PixelDocument, repair
   const finish = doc.finish
   const placements = settings.kind === 'tileset' && finish?.kind === 'tileset'
     ? tileWorkspacePlacements(settings.tileset, finish.tiles, finish.lower ?? undefined) : []
-  return { hash: documentHash(doc), settings, cuts, palette: doc.palette, layerId: doc.layers.find(({ kind }) => kind === 'pixel')?.id ?? null, crop, placements, undo: false, redo: false }
+  const room = options && settings.kind === 'wall'
+    ? await wallRoomPreview(ctx.asset, settings, doc, options).catch(() => null) : null
+  return { hash: documentHash(doc), settings, cuts, room, palette: doc.palette, layerId: doc.layers.find(({ kind }) => kind === 'pixel')?.id ?? null, crop, placements, undo: false, redo: false }
 }
 
-export async function readTileWorkspace(target: StageTarget) {
+export async function readTileWorkspace(target: StageTarget, options?: TileRunOptions) {
   const ctx = await stageContext(target)
   const draft = await readDraft(ctx)
   if (!draft) return null
-  const view = await tileWorkspaceView(ctx, draft.document)
+  const view = await tileWorkspaceView(ctx, draft.document, undefined, options)
   return { ...view, undo: !!draft.history.done.length, redo: !!draft.history.undone.length }
 }
 
@@ -76,21 +81,23 @@ function bodyChange(doc: PixelDocument, cut: string, cells: CellEdit[]): CellsCh
   return { type: 'cells', layerId: layers[0].id, frameId: cut, cells }
 }
 
-export async function tileWorkspacePaint(ctx: Context, doc: PixelDocument, edit: Candidate, allowSeam: boolean, protectedBase?: PixelDocument): Promise<CellsChange> {
+export async function tileWorkspacePaint(ctx: Context, doc: PixelDocument, edit: Candidate, allowSeam: boolean, protectedBase?: PixelDocument) {
   const settings = (await readTileRequest(ctx.asset))?.settings
   if (!settings || !doc.frames.some(({ id }) => id === edit.cut)) throw new Error('작업할 조각을 골라 주세요.')
   if (!Array.isArray(edit.cells) || !edit.cells.length || edit.cells.length > doc.width * doc.height) throw new Error('칠할 칸을 골라 주세요.')
   const image = decodePng(await framePng(ctx.asset, doc, edit.cut))
   const { width, height } = image
   const base = protectedBase ? decodePng(await framePng(ctx.asset, protectedBase, edit.cut)) : image
-  const editable = editableOf(settings, protectedBase ?? doc, edit.cut, base, !!protectedBase)
+  const maskDoc = protectedBase ?? doc
+  const savedMortar = maskDoc.tileMortar?.[edit.cut]
+  const mortar = savedMortar ?? (settings.kind === 'tileset' ? undefined : tileMortarCells(settings, base))
+  const editable = tileEditableMask(settings, base, maskDoc.finish?.kind === 'tileset' ? maskDoc.finish.tiles.indexOf(edit.cut) : undefined, mortar, !!protectedBase)
   const palette = new Set(doc.palette)
   const points = new Map(edit.cells.map(({ x, y, color }) => [y * width + x, color]))
   if (edit.seam && (!allowSeam || settings.kind !== 'material' || !['horizontal', 'vertical'].includes(edit.seam))) {
     throw new Error('재질 작업본의 이음새만 쌍으로 고칠 수 있습니다.')
   }
-  const mortar = edit.seam && settings.kind === 'material'
-    ? new Set(doc.tileMortar?.[edit.cut] ?? tileMortarCells(settings, image)) : null
+  const seamMortar = edit.seam ? new Set(mortar) : null
   const cells: CellEdit[] = []
   const seen = new Set<number>()
   for (const { x, y, color } of edit.cells) {
@@ -105,11 +112,11 @@ export async function tileWorkspacePaint(ctx: Context, doc: PixelDocument, edit:
       ? y * width + width - 1 - x
       : edit.seam === 'vertical' && x > 0 && x < width - 1 && (y === 0 || y === height - 1)
         ? (height - 1 - y) * width + x : -1
-    const allowed = mortar ? mate >= 0 && !mortar.has(i) && !mortar.has(mate) && points.get(mate) === color : editable[i]
+    const allowed = seamMortar ? mate >= 0 && !seamMortar.has(i) && !seamMortar.has(mate) && points.get(mate) === color : editable[i]
     if (!allowed || (before === null && !(protectedBase && settings.kind === 'wall'))) throw new Error('보호 칸이나 투명 칸에는 칠할 수 없습니다.')
     if (before !== color) cells.push({ x, y, before, after: color })
   }
-  return bodyChange(doc, edit.cut, cells)
+  return { change: bodyChange(doc, edit.cut, cells), newMortar: savedMortar === undefined ? mortar : undefined }
 }
 
 export async function tileWorkspaceFillHoles(ctx: Context, doc: PixelDocument, cut: string, base: PixelDocument): Promise<CellsChange> {
@@ -169,8 +176,14 @@ export async function editTileWorkspace(target: StageTarget, hash: string, edit:
       await store(ctx).saveEdit({ author: 'human', baseHash: hash, reason: '재질 사각형 옮김', changes })
     }
     if (edit.kind === 'paint') {
-      const change = await tileWorkspacePaint(ctx, draft.document, edit, true)
-      if (change.cells.length) await store(ctx).saveEdit({ author: 'human', baseHash: hash, reason: edit.seam ? '재질 이음새 쌍 손질' : '타일 픽셀 칠하기', changes: [change] })
+      const { change, newMortar } = await tileWorkspacePaint(ctx, draft.document, edit, true)
+      if (!change.cells.length) return
+      const changes: EditChange[] = [change]
+      if (newMortar) {
+        const before = draft.document.tileMortar ?? null
+        changes.push({ type: 'value', path: ['tileMortar'], before, after: { ...before, [edit.cut]: newMortar } })
+      }
+      await store(ctx).saveEdit({ author: 'human', baseHash: hash, reason: edit.seam ? '재질 이음새 쌍 손질' : '타일 픽셀 칠하기', changes })
     }
   })
   return viewStage(ctx)

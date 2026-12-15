@@ -15,6 +15,7 @@ import type { EditChange } from '../../core/edits'
 import { parsePixelDocument, type PixelDocument } from '../../core/methods/pixel/document'
 import { applyCellsChange, type CellEdit } from '../../core/methods/pixel/cells'
 import { stageContext } from '../../core/stages/character'
+import { tileMotionPictures } from '../../core/stages/tileMotion'
 import { tileWorkspaceFillHoles, tileWorkspacePaint, tileWorkspaceView } from '../../core/stages/tileWorkspace'
 import { findRigLayer } from '../../core/methods/pixel/rigChanges'
 import { rigOnlyProblem } from '../../core/methods/pixel/rigScope'
@@ -224,10 +225,17 @@ export function createRunResults<P extends PreparedRun, S extends ScriptResult, 
       ? { result: bridge.parseScriptResult(raw.result) } : {}) }
   }
 
-  async function repairView(view: RunView, repair: Repair | null) {
+  function repairBase(base: PixelDocument, repair: Repair) {
+    const result = repair.result
+    return base.finish?.kind !== 'tileset' && result && !result.methodScript && result.document.finish?.kind === 'tileset'
+      ? result.document : base
+  }
+
+  async function repairView(view: RunView, repair: Repair | null, base: PixelDocument) {
     if (!repair) return {}
     const ctx = await stageContext(view.target)
-    return { tileRepair: { work: await tileWorkspaceView(ctx, repair.document, true), checked: repair.checked } }
+    const options = ctx.asset.meta.kind === 'wall' ? await bridge.tileWorkspaceOptions?.() : undefined
+    return { tileRepair: { work: await tileWorkspaceView(ctx, repair.document, repairBase(base, repair), options), checked: repair.checked } }
   }
 
   async function recoverTileAi(l: L, asset: AssetHandle, base: PixelDocument, source: PixelDocument) {
@@ -273,9 +281,10 @@ export function createRunResults<P extends PreparedRun, S extends ScriptResult, 
       if (!current) throw new Error('문제 칸 손질을 먼저 열어 주세요.')
       if (action.kind === 'paint' || action.kind === 'fill-holes') {
         if (action.kind === 'fill-holes' && !fromScript) throw new Error('앱이 검사한 벽 후보의 구멍을 골라 주세요.')
+        const protectedBase = repairBase(base, current)
         const change = action.kind === 'fill-holes'
-          ? await tileWorkspaceFillHoles(ctx, current.document, action.cut, base)
-          : await tileWorkspacePaint(ctx, current.document, action, false, base)
+          ? await tileWorkspaceFillHoles(ctx, current.document, action.cut, protectedBase)
+          : (await tileWorkspacePaint(ctx, current.document, action, false, protectedBase)).change
         if (!fromScript && (await rejectedTileCells(asset, base, change.frameId, change.layerId, change.cells, tileRunSelection(l.record))).length) {
           throw new Error('실행에서 칠한 범위 안의 보호되지 않은 칸을 골라 주세요.')
         }
@@ -343,9 +352,11 @@ export function createRunResults<P extends PreparedRun, S extends ScriptResult, 
       return bytes ? { ...row, pictureUrl: pngUrl(bytes) } : row
     }))
     const blocks = tileChecks ? tileChecks.filter(isBlock) : []
+    const tileMotion = script.kind?.tileMotion && await tileMotionPictures(input.asset, out, script.kind)
     return {
       ...empty,
-      ...await repairView(input.view, repair),
+      ...(!original.methodScript ? await repairView(input.view, repair, original.document) : {}),
+      ...(tileMotion && { tileMotion }),
       aiHash: documentHash(out),
       aiCells: cmp && cmp.problems.length === 0 ? cmp.aiCells : [],
       ...(cmp?.finish ? { finish: cmp.finish } : {}),
@@ -432,7 +443,7 @@ export function createRunResults<P extends PreparedRun, S extends ScriptResult, 
     const before = motion && !frameId ? mineDraft?.document ?? base : base
     return {
       ...empty,
-      ...await repairView(view, repair),
+      ...await repairView(view, repair, base),
       ...(fitWarnings?.length && { drawnFitWarnings: fitWarnings }),
       aiHash: documentHash(aiDraft.document),
       aiCells: cmp.aiCells,

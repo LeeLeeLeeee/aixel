@@ -363,11 +363,30 @@ def render_room(high, lows, walls, size, actor=None):
     return room
 
 
+def room_actor(folder):
+    actor_file = folder / "actor.png"
+    actor = None
+    if actor_file.is_file():
+        with Image.open(actor_file) as picture:
+            actor = picture.convert("RGBA")
+        bbox = actor.getbbox()
+        actor = actor.crop(bbox) if bbox else None
+    return actor
+
+
 def run(folder, spec, args, review, *, skips=None):
     """wall: picture checks, the high and low strips, the seam list and the sample room (game-workbench wall.py)."""
     settings, colors = spec["wall"], spec["criteria"]["palette"]["colors"]
     size = settings["tileSize"]
     source = load_rgba(folder / "picture.png")
+    if args.get("roomOnly"):
+        marks = alpha_marks(source, settings)
+        if marks is None:
+            return [], {}
+        source[marks & (source[..., 3] != 255)] = (255, 76, 148, 255)
+        high, lows = room_pieces(source, settings)
+        review("room.png", "인물을 세운 견본 방", render_room(high, lows, room_layout(settings["layout"]), size, room_actor(folder)))
+        return [], {}
     bad = off_palette(source, colors)
     rows = [*picture_checks(source, settings, skips), {"id": "palette", "ok": bad == 0, "detail": f"팔레트 밖 색 {bad}개"}]
     marks = alpha_marks(source, settings)
@@ -388,14 +407,7 @@ def run(folder, spec, args, review, *, skips=None):
         checks.append(as_check({"id": "seams", "ok": not issues,
                                 "detail": f"이음 {pairs}곳 중 {bad_pairs}곳에 색 또는 줄눈 차이 · 모서리 윗면 어두운 네모 {rectangles}곳"},
                                f"{bad_pairs}곳 · 네모 {rectangles}곳"))
-    actor_file = folder / "actor.png"
-    actor = None
-    if actor_file.is_file():
-        with Image.open(actor_file) as picture:
-            actor = picture.convert("RGBA")
-        bbox = actor.getbbox()
-        actor = actor.crop(bbox) if bbox else None
-    review("room.png", "인물을 세운 견본 방", render_room(high, lows, walls, size, actor))
+    review("room.png", "인물을 세운 견본 방", render_room(high, lows, walls, size, room_actor(folder)))
     out = folder / "out"
     Image.fromarray(np.concatenate(high, axis=1)).save(out / "walls.png")
     Image.fromarray(np.concatenate(lows, axis=1)).save(out / "walls-low.png")

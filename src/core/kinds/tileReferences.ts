@@ -294,7 +294,7 @@ function islandPlacements(tileset: TilesetSettings): TilePlacement[] {
 export function tileWorkspacePlacements(settings: TilesetSettings, tiles: string[], lower?: string) {
   const masks = rules.layouts[settings.layout === 16 ? '16' : '47']
   return islandPlacements(settings).flatMap(({ x, y, mask }) => {
-    const cut = mask === null || mask === 0 ? lower ?? tiles[masks.indexOf(0)] : tiles[masks.indexOf(mask)]
+    const cut = mask === null ? lower ?? tiles[masks.indexOf(0)] : tiles[masks.indexOf(mask)]
     return cut ? [{ x, y, cut }] : []
   })
 }

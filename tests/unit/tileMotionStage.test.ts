@@ -6,16 +6,21 @@ import { readdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { libraryPaths, openLibrary, type Library } from '../../src/core/library'
-import { blankImage, decodePng, encodePng } from '../../src/core/png'
+import { blankImage, decodePng, encodePng, pixelAt, setPixel } from '../../src/core/png'
 import { sendToGame } from '../../src/core/sendToGame'
 import {
   acceptPixelStage, appendDesignCandidates, chooseUpstream, confirmStage, listStages, openStage, pickCandidate, prepareStageRun, runPixelStage, setFinish, undoFinish
 } from '../../src/core/stages'
 import { createKindAsset, stageGraph } from '../../src/core/stages/kinds'
-import { pngUrl } from '../../src/core/stages/pictures'
+import { documentHash, StageStore } from '../../src/core/stage'
+import { framePng } from '../../src/core/kinds/run'
+import { tileEditableMask } from '../../src/core/kinds/tileProtection'
+import { applyCellsChange } from '../../src/core/methods/pixel/cells'
+import type { PixelDocument } from '../../src/core/methods/pixel/document'
+import { pixelDocument, pngUrl } from '../../src/core/stages/pictures'
 import { putTileMotionPattern, setTileMotion, setTilesetMotion } from '../../src/core/stages/tileMotion'
 import { openAsset, type AssetHandle } from '../../src/core/asset'
-import { tilesetReferencePng } from '../../src/core/kinds/tileReferences'
+import { tilesetBoundaryBand, tilesetComposed, tilesetReferencePng } from '../../src/core/kinds/tileReferences'
 import type { RunStartRequest } from '../../src/shared/runs'
 import type { StageTarget, StageView } from '../../src/shared/stages'
 import { TILESET_MOTION_STAGE, tileMotionPatternSize, type TilesetSettings } from '../../src/shared/tileKinds'
@@ -106,6 +111,81 @@ describe.skipIf(!pythonPath)('움직임 단계', () => {
       inputs: [expect.objectContaining({ stageId: '05-tileset', version: 1 })]
     })
     await expect(t.prepare(TILESET_MOTION_STAGE, { kind: 'stage' }, 2)).rejects.toThrow('고른 앞 단계의 확정 판을 찾을 수 없습니다')
+  }, 180_000)
+
+  it('움직임 재검사는 손질한 후보 픽셀을 검사하고 저장된 작업본을 보존함', async () => {
+    const t = await copyConfirmedTileset()
+    await setTilesetMotion(t.assetTarget, true)
+    const saved = await t.run(TILESET_MOTION_STAGE, 1)
+    const prepared = await t.prepare(TILESET_MOTION_STAGE, { kind: 'stage' }, 1)
+    const initial = await runPixelStage(prepared, await tempDir())
+    if (initial.methodScript) throw new Error('타일 결과가 필요합니다')
+    const { document } = initial
+    const frameIndex = document.frames.findIndex((_, index) => tilesetBoundaryBand(settings, index).includes(1))
+    const frameId = document.frames[frameIndex].id
+    const image = decodePng(await framePng(t.asset, document, frameId))
+    const mask = tileEditableMask({ kind: 'tileset', tileset: settings }, image, frameIndex)
+    const i = mask.findIndex(Boolean)
+    expect(i).toBeGreaterThanOrEqual(0)
+    const x = i % image.width
+    const y = Math.floor(i / image.width)
+    const before = pixelAt(image, x, y)
+    const after = document.palette.find((color) => color !== before)!
+    const layerId = document.layers.find(({ kind }) => kind === 'pixel')!.id
+    const { doc } = await applyCellsChange(document, { type: 'cells', frameId, layerId,
+      cells: [{ x, y, before, after }] }, { blobs: t.asset.blobs }, 'forward')
+
+    const checked = await runPixelStage(prepared, await tempDir(), { tileRepair: doc })
+    if (checked.methodScript) throw new Error('타일 검사 결과가 필요합니다')
+    expect(pixelAt(decodePng(await framePng(t.asset, checked.document, frameId)), x, y)).toBe(after)
+    expect(checked.document.layers).toEqual(doc.layers)
+    expect(checked.kind?.tileMotion?.cuts[0].hash).toBeDefined()
+    expect(checked.kind?.tileMotion?.cuts[0].hash).not.toBe(initial.kind?.tileMotion?.cuts[0].hash)
+    expect(hash(await openStage(t.target(TILESET_MOTION_STAGE)))).toBe(hash(saved))
+  }, 180_000)
+
+  it('시트 생성 전 손질 후보에서 접합 검사를 다시 실행하고 조건이 맞으면 시트를 생성함', async () => {
+    const t = await copyConfirmedTileset()
+    const colors = ['#3c8c3c', '#3d8d3d']
+    const plain = (color: string) => {
+      const image = blankImage(16, 16)
+      for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) setPixel(image, x, y, color)
+      return image
+    }
+    const { image } = tilesetComposed(settings, plain(colors[0]), plain(colors[1]))
+    const asDocument = async () => ({
+      ...pixelDocument(image.width, image.height, colors, await t.asset.blobs.put(encodePng(image), 'png')),
+      tileContactsPrepared: true as const
+    })
+    const fixed = await asDocument()
+    // The right edge of the first complete upper tile (grid 2, 1).
+    const x = 2 * 16 + 15
+    const y = 16
+    const old = pixelAt(image, x, y)
+    setPixel(image, x, y, colors.find((color) => color !== old)!)
+    const damaged = await asDocument()
+    const touch = new StageStore<PixelDocument>(t.asset, '04-touch')
+    const current = await touch.readDraft()
+    await touch.replaceDraft(damaged, 'human', current.origin!, current)
+    const version = await touch.commitVersion('human')
+    const savedFinish = hash(await openStage(t.target('05-tileset')))
+    const prepared = await t.prepare('05-tileset', { kind: 'redo', redo: { kind: 'restart', reason: null } }, version.version)
+    const blocked = await runPixelStage(prepared, await tempDir())
+    if (blocked.methodScript) throw new Error('타일 검사 결과가 필요합니다')
+    expect(blocked.document.finish).toBeUndefined()
+    expect(blocked.checks.some(({ id, ok }) => id === 'tileJoinDrift' && !ok)).toBe(true)
+    setPixel(image, 40, 24, colors.find((color) => color !== pixelAt(image, 40, 24))!)
+    const edited = await asDocument()
+    const checked = await runPixelStage(prepared, await tempDir(), { tileRepair: edited })
+    if (checked.methodScript) throw new Error('타일 검사 결과가 필요합니다')
+    expect(documentHash(checked.document)).toBe(documentHash(edited))
+    expect(checked.checks.some(({ id, ok }) => id === 'tileJoinDrift' && !ok)).toBe(true)
+
+    const rerun = await runPixelStage(prepared, await tempDir(), { tileRepair: fixed })
+    if (rerun.methodScript) throw new Error('타일 검사 결과가 필요합니다')
+    expect(rerun.document.finish?.kind).toBe('tileset')
+    expect(rerun.checks.some(({ id, ok }) => id === 'tileJoinDrift' && !ok)).toBe(false)
+    expect(hash(await openStage(t.target('05-tileset')))).toBe(savedFinish)
   }, 180_000)
 
   it('마무리 2판이 생겨도 움직임 작업본은 1판으로 이어 실행하고, 2판을 고르면 그 판에서 시작함', async () => {

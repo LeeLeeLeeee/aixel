@@ -126,6 +126,8 @@ export interface TilePyRequest {
     transforms?: { tile: number; rotate: 0 | 90 | 180 | 270; flipX: boolean; flipY: boolean }[]
     /** tileset-check: weights per side (index 0 = the plain tile), or null for the defaults. */
     weights?: { upper: number[]; lower: number[] } | null
+    /** wall: assemble a preview with the present holes marked, without generating export atlases. */
+    roomOnly?: boolean
     /** tileset-motion: blob refs identify the supplied PNGs and become part of the bake key. */
     motion?: TileMotion
   }

@@ -1,3 +1,4 @@
+import type { TileMotionView } from './tileKinds'
 import type { TileWorkspaceEdit, TileWorkspaceView } from './tileWorkspace'
 /**
  * M2 약속: AI 실행 (plan 4-6). One run works on one copy of a stage draft (the AI draft); the person then takes it
@@ -293,6 +294,7 @@ export type RunTileRepairResult = { ok: true; result: RunResult } | { ok: false;
 export interface RunResult {
   tileRepair?: { work: TileWorkspaceView; checked: boolean }
   tileResultSize?: { width: number; height: number }
+  tileMotion?: Pick<TileMotionView, 'view' | 'durations' | 'island' | 'river'>
   runId: string
   /** Target cut of an editor selection, including results without changed cells. */
   frameId?: string

@@ -631,7 +631,8 @@ export function registerStageIpc(): void {
       return { ok: false, error: messageOf(error) }
     }
   })
-  ipcMain.handle(STAGE_IPC.readTileWorkspace, (_event, target: StageTarget) => readTileWorkspace(target))
+  ipcMain.handle(STAGE_IPC.readTileWorkspace, async (_event, target: StageTarget) =>
+    readTileWorkspace(target, { resourceRoot: app.getAppPath(), pythonPath: (await getSettings()).pythonPath }))
   ipcMain.handle(STAGE_IPC.editTileWorkspace, (_event, target: StageTarget, hash: string, edit: TileWorkspaceEdit) =>
     act(target, () => editTileWorkspace(target, hash, edit))
   )

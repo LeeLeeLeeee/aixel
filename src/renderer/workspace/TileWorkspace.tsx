@@ -50,7 +50,13 @@ export function TileWorkspace(p: Props): React.JSX.Element {
   const [zoom, setZoom] = useState(place.current?.view?.zoom ?? 5)
   const [repeat, setRepeat] = useState(2)
   const [mode, setMode] = useState<TileCanvasMode>('paint')
-  const [layout, setLayout] = useState<'room' | 'sheet' | 'cut'>('room')
+  const [draftLayout, setDraftLayout] = useState<'room' | 'sheet' | 'cut'>('room')
+  const [repairLayout, setRepairLayout] = useState<'room' | 'sheet' | 'cut'>('cut')
+  const layout = p.candidate ? repairLayout : draftLayout
+  const setLayout = p.candidate ? setRepairLayout : setDraftLayout
+  useEffect(() => {
+    if (!p.candidate) setRepairLayout('cut')
+  }, [!!p.candidate])
   const [showSettings, setShowSettings] = useState(false)
   const [compare, setCompare] = useState(false)
   const [corrections, setCorrections] = useState(false)
@@ -58,6 +64,7 @@ export function TileWorkspace(p: Props): React.JSX.Element {
   const [region, setRegion] = useState<CellPoint[]>([])
   const [reason, setReason] = useState('')
   const [pickedCheck, setPickedCheck] = useState<number | null>(null)
+  useEffect(() => { setPickedCheck(null) }, [result?.runId])
   const [pairNo, setPairNo] = useState(0)
   const [focus, setFocus] = useState<(CellPoint & { serial: number }) | null>(null)
   const [note, setNote] = useState('')
@@ -85,13 +92,13 @@ export function TileWorkspace(p: Props): React.JSX.Element {
   const finding = pickedCheck === null ? undefined : blocked[pickedCheck]
   const pair = finding?.tilePairs?.[pairNo]
   const check = pair && finding ? { ...finding, areas: undefined, cells: pair } : finding
-  const motion = stage.kindPanel?.tileMotion
+  const savedMotion = stage.kindPanel?.tileMotion
+  const motion = p.candidate || p.going || check ? null : p.waiting ? result?.tileMotion : savedMotion
   const draftPicture = stage.draft?.preview ?? stage.versions.at(-1)?.preview
   const design = stage.design?.candidates ?? []
   const designPicture = design.find(({ id }) => id === stage.design?.pickedId) ?? design[0]
   const settings = work?.settings ?? p.stages.find(({ kindPanel }) => kindPanel?.tileSettings)?.kindPanel?.tileSettings
-  const room = stage.kindPanel?.review.find(({ label }) => label.includes('견본 방'))
-  const tileIds = new Set(work?.placements.map(({ cut }) => cut))
+  const room = work?.room ?? (!p.candidate ? stage.kindPanel?.review.find(({ label }) => label.includes('견본 방'))?.image : null)
   const placements = work?.placements ?? []
   const locked = p.busy || p.going || editing || (!!stage.heldWhy && !p.candidate)
   const canEdit = !!work && !locked && (!p.waiting || !!p.candidate)
@@ -179,7 +186,7 @@ export function TileWorkspace(p: Props): React.JSX.Element {
     playing, setPlaying, repeat: loop, setRepeat: setLoop })
   const motionFrame = Math.max(0, timelineFrameIndex(spans, playback.sceneMs))
   const showMotion = motion && (motion.island || motion.river)
-  const showRoom = p.kind === 'wall' && layout === 'room' && room && mode !== 'region' && !p.candidate && !result
+  const showRoom = p.kind === 'wall' && layout === 'room' && room && !resultPicture
   const tools = [
     ...(work?.crop && !p.candidate ? [{ id: 'crop', label: '사각형 옮기기' }] : []),
     ...(placements.length && !p.candidate ? [{ id: 'arrange', label: '칸 배치' }] : []),
@@ -215,8 +222,8 @@ export function TileWorkspace(p: Props): React.JSX.Element {
     bar={<div className="tw-bar">
       {p.kind === 'material' && cut && !crop && !resultPicture ? [2, 3].map((n) => <button key={n} className="ws-btn" aria-pressed={n === repeat} onClick={() => setRepeat(n)}>{n}×{n} 반복</button>) : null}
       {p.kind !== 'material' && !stage.def.candidates ? <>
-        <button className="ws-btn" aria-pressed={layout === 'room'} onClick={() => setLayout('room')}>견본 방</button>
-        <button className="ws-btn" aria-pressed={layout !== 'room'} onClick={() => setLayout(p.kind === 'wall' ? 'sheet' : 'cut')}>{p.kind === 'wall' ? '조각 시트' : '타일 보기'}</button>
+        <button className="ws-btn" aria-pressed={layout === 'room'} onClick={() => { setPickedCheck(null); setLayout('room') }}>견본 방</button>
+        <button className="ws-btn" aria-pressed={layout !== 'room'} onClick={() => { setPickedCheck(null); setLayout(p.kind === 'wall' ? 'sheet' : 'cut') }}>{p.kind === 'wall' ? '조각 시트' : '타일 보기'}</button>
       </> : null}
       {compose ? <button className="ws-btn" aria-pressed={corrections} onClick={() => setCorrections(!corrections)}>경계 보정 {designPicture.tileJoinCorrections?.length ?? 0}칸</button> : null}
       {finding?.tilePairs && finding.tilePairs.length > 1 ? <select className="ws-btn" aria-label="연결 쌍" value={pairNo}
@@ -237,10 +244,10 @@ export function TileWorkspace(p: Props): React.JSX.Element {
       {tools.map(({ id, label }) => <button key={id} className="ws-btn" disabled={!canEdit} aria-pressed={mode === id} onClick={() => {
         setMode(id)
         setNote('')
-        if (id === 'region' && p.kind === 'wall') setLayout('sheet')
+        if ((id === 'region' || id === 'paint') && p.kind === 'wall') setLayout('sheet')
         if (id === 'arrange' && placements.length) setLayout('room')
       }}>{label}</button>)}
-      {motion ? <button className="ws-btn" onClick={() => setShowSettings(true)}>움직임 편집</button> : null}
+      {savedMotion && !p.waiting && !p.going ? <button className="ws-btn" onClick={() => setShowSettings(true)}>움직임 편집</button> : null}
     </div>}
     palette={canEdit && (canvasMode === 'paint' || canvasMode === 'horizontal' || canvasMode === 'vertical') ? <div className="tw-palette" aria-label="팔레트">
       {palette.map((value) => <button key={value} title={value} aria-label={value} aria-pressed={ink === value}
@@ -249,7 +256,7 @@ export function TileWorkspace(p: Props): React.JSX.Element {
     canvas={<div className="tw-layout">
       {showMotion ? <div className="tw-preview"><Band url={layout === 'room' ? motion.island : motion.river} cuts={columns.length} k={motionFrame}
         label={motion.view === 'quarter' ? '움직이는 쿼터뷰 타일' : '움직이는 견본 방'} /></div>
-      : showRoom ? <div className="tw-preview"><img src={room.image} alt={room.label} /></div>
+      : showRoom ? <div className="tw-preview"><img src={room} alt="인물을 세운 견본 방" /></div>
       : resultPicture && !check ? <div className="tw-preview">{result.afterPreview ? <img src={result.afterPreview} alt="후보 그림" /> : null}</div>
       : !parts.length && !background && (result?.afterPreview ?? draftPicture) && !check ? <div className="tw-preview"><img src={(result?.afterPreview ?? draftPicture)!} alt="작업 그림" /></div>
       : parts.length || background || check ? <TileCanvas label={canvasLabel} width={width} height={height}
@@ -261,7 +268,7 @@ export function TileWorkspace(p: Props): React.JSX.Element {
         onArrange={(index) => {
           const at = placements[index]
           if (!at) return
-          if (selected && tileIds.has(selected)) setPlaced((all) => ({ ...all, [index]: selected }))
+          if (cuts.some(({ id }) => id === selected)) setPlaced((all) => ({ ...all, [index]: selected }))
           else pick(placed[index] ?? at.cut)
         }}
         onPaint={(id, cells, seam) => void edit({ kind: 'paint', cut: id, cells, seam })}
@@ -271,7 +278,7 @@ export function TileWorkspace(p: Props): React.JSX.Element {
       {compare && result?.beforePreview ? <div className="tw-preview tw-compare"><span>손질 전</span><img src={result.beforePreview} alt="손질 전" /></div> : null}
     </div>}
     timeline={<WorkspaceTimeline axis={{ kind: 'columns', columns: stage.def.candidates ? design.map(({ id, number }) => ({ id, label: `시안 ${number}` })) : columns, columnWidth: 106 }}
-      selection={{ rowId: 'pieces', cutId: stage.def.candidates ? stage.design?.pickedId ?? null : motion ? selected || '0' : cut?.id ?? null }}
+      selection={{ rowId: 'pieces', cutId: stage.def.candidates ? stage.design?.pickedId ?? null : motion ? columns.find(({ id }) => id === selected)?.id ?? '0' : cut?.id ?? null }}
       playback={motion ? playback : undefined} rows={[
         { id: 'pieces', name: stage.def.candidates ? '시안' : motion ? '움직이는 타일' : '원본 조각',
           cells: Object.fromEntries((stage.def.candidates ? design : cuts).map(({ id, preview }) => [id, <img className="tw-thumb" src={preview ?? undefined} alt="" />])) },
