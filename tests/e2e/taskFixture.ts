@@ -1,6 +1,6 @@
 import { expect, type ElectronApplication } from '@playwright/test'
 import { constants } from 'node:fs'
-import { cp, lstat, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { cp, lstat, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { createLibrary, libraryPaths, openLibrary } from '../../src/core/library'
@@ -72,23 +72,31 @@ export async function prepareTaskFixture(name: string, source?: string) {
   }
 }
 
+export interface FakeAiCall { kind: string; prompt: string; images: string[] }
+
 /** Each invocation reads the latest plan so a test can change the response between requests. */
 export async function prepareFakeAi(dir: string) {
   const bin = join(dir, 'bin')
   const planFile = join(dir, 'plan.json')
+  const styleCallsFile = join(dir, 'style-calls.jsonl')
   const setPlan = (plan: object) => writeFile(planFile, JSON.stringify(plan))
   const codex = join(dir, 'codex-account')
   const claude = join(dir, 'claude-account')
-  await Promise.all([mkdir(bin), mkdir(codex), mkdir(claude), setPlan({ edits: [] })])
+  await Promise.all([mkdir(bin), mkdir(codex), mkdir(claude), setPlan({ edits: [] }), writeFile(styleCallsFile, '')])
   await Promise.all(['codex', 'claude'].map((tool) => writeFile(join(bin, tool),
     '#!/bin/sh\nFAKE_PLAN="$(cat "$AIXEL_FAKE_PLAN_FILE")" exec node "$AIXEL_FAKE_CLI" "$@"\n', { mode: 0o755 })))
   return {
     setPlan,
+    async styleCalls(): Promise<FakeAiCall[]> {
+      const log = await readFile(styleCallsFile, 'utf8')
+      return log.trim().split('\n').filter(Boolean).map((line) => JSON.parse(line))
+    },
     env: {
       PATH: `${bin}:${process.env.PATH ?? ''}`,
       CODEX_HOME: codex,
       CLAUDE_CONFIG_DIR: claude,
       AIXEL_FAKE_PLAN_FILE: planFile,
+      AIXEL_FAKE_STYLE_CALLS: styleCallsFile,
       AIXEL_FAKE_CLI: resolve('tests/fixtures/fake-cli.mjs')
     }
   }

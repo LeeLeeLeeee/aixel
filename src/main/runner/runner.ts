@@ -204,14 +204,25 @@ function signalGroup(child: ChildProcess, signal: NodeJS.Signals): void {
 }
 
 /** One picture-only Codex session per batch of candidates, shared with the cleanup runner. */
-export function codexCleanupJudge(choice: Omit<RunChoice, 'tool'>, cwd: string, options: {
+interface CodexPictureOptions {
   path?: string | null
   signal?: AbortSignal
   started?: (child: ChildProcess, account: string | undefined) => void
   ended?: () => void
   output?: (line: string) => void
   grace?: number
-} = {}): CleanupJudge {
+}
+
+export function codexCleanupJudge(choice: Omit<RunChoice, 'tool'>, cwd: string, options: CodexPictureOptions = {}): CleanupJudge {
+  return codexPictureRun(choice, cwd, options, false)
+}
+
+/** Standalone picture requests use the configured account and leave the generated PNG in the working directory. */
+export function codexStyleDraw(choice: Omit<RunChoice, 'tool'>, cwd: string, signal: AbortSignal): CleanupJudge {
+  return codexPictureRun(choice, cwd, { signal }, true)
+}
+
+function codexPictureRun(choice: Omit<RunChoice, 'tool'>, cwd: string, options: CodexPictureOptions, draw: boolean): CleanupJudge {
   const { signal = new AbortController().signal } = options
   let disabledMcpServers: string[] | undefined
   return async ({ prompt, images }) => {
@@ -223,11 +234,13 @@ export function codexCleanupJudge(choice: Omit<RunChoice, 'tool'>, cwd: string, 
     const env = withAccount('codex', choice.account, await toolEnv(located.path))
     const spec: LaunchSpec = {
       prompt, images, cwd, choice: { ...choice, tool: 'codex' },
-      standalone: true, imagesOnly: true, design: false, mcpUrl: '', token: '', write: [], commands: []
+      standalone: true, imagesOnly: !draw, design: draw, mcpUrl: '', token: '', write: draw ? [cwd] : [], commands: []
     }
     TOOL_SPECS.codex.prepare(spec, env, { looking: null })
-    disabledMcpServers ??= await codexReviewServers(located.path, cwd, env, signal)
-    spec.disabledMcpServers = disabledMcpServers
+    if (!draw) {
+      disabledMcpServers ??= await codexReviewServers(located.path, cwd, env, signal)
+      spec.disabledMcpServers = disabledMcpServers
+    }
     signal.throwIfAborted()
     return new Promise<string>((resolve, reject) => {
       const child = spawn(located.path, TOOL_SPECS.codex.args(spec), { cwd, env, detached: true, stdio: ['ignore', 'pipe', 'pipe'] })
@@ -242,7 +255,7 @@ export function codexCleanupJudge(choice: Omit<RunChoice, 'tool'>, cwd: string, 
       const timeout = setTimeout(() => {
         timedOut = true
         stop()
-      }, 60_000)
+      }, draw ? 300_000 : 60_000)
       const readLine = createLineReader('codex')
       let end: LineEvent['end']
       let problem: string | undefined
@@ -262,10 +275,10 @@ export function codexCleanupJudge(choice: Omit<RunChoice, 'tool'>, cwd: string, 
         signal.removeEventListener('abort', stop)
         options.ended?.()
         if (signal.aborted) reject(signal.reason)
-        else if (timedOut) reject(new Error('Codex 판단 시간이 초과됐습니다.'))
-        else if (problem || code !== 0 || !end?.ok || !end.message) {
+        else if (timedOut) reject(new Error(draw ? '그림을 기다리는 시간이 초과됐습니다.' : 'Codex 판단 시간이 초과됐습니다.'))
+        else if (problem || code !== 0 || !end?.ok || (!draw && !end.message)) {
           reject(new Error(problem ?? end?.message ?? `Codex 응답을 받지 못했습니다 (종료 ${code}).`))
-        } else resolve(end.message)
+        } else resolve(end.message ?? '')
       })
     })
   }
@@ -947,7 +960,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
       standalone,
       imagesOnly: stageCli?.imagesOnly,
       textOnly: stageCli?.textOnly,
-      images: method?.generation?.images ?? stageCli?.images,
+      images: method?.generation?.images ?? stageCli?.images ?? (designRun && 'images' in designRun ? designRun.images : undefined),
       methodRun: !!method,
       choice
     }
