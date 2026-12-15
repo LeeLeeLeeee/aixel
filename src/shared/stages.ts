@@ -506,6 +506,8 @@ export interface StageView {
   restartPending?: boolean
   /** 07 방향: the draft's (or else the latest version's) directions one by one, the base first. */
   directionPictures?: DirectionPicture[] | null
+  /** Original request saved at asset creation, on 01 디자인. */
+  designRequest?: string
   /** 01 디자인 only. */
   design: DesignCandidates | null
   checks: CheckReport | null
@@ -560,6 +562,7 @@ export interface AixelStagesApi extends AixelCharacterTaskCommands {
   readStage(target: StageTarget): Promise<StageResult>
   openStage(target: StageTarget): Promise<StageResult>
   /** 01: look at a candidate before confirming. */
+  addDesignRender(target: StageTarget, version: InputVersionRef, pick: PictureSetPick): Promise<StageResult>
   pickCandidate(target: StageTarget, candidateId: string): Promise<StageResult>
   /** Locks the draft (or the picked candidate) as the next version. `documentHash` is what the person saw. */
   confirmStage(target: StageTarget, documentHash: string, note?: ConfirmNote | null, pixelization?: KindDesignTake): Promise<StageResult>
@@ -655,6 +658,7 @@ export const STAGE_IPC = {
   open: 'stages:open',
   read: 'stages:read',
   pickCandidate: 'stages:pick-candidate',
+  addDesignRender: 'stages:add-design-render',
   confirm: 'stages:confirm',
   skipClean: 'stages:skip-clean',
   chooseUpstream: 'stages:choose-upstream',
@@ -761,6 +765,7 @@ export interface DesignPixelizationView {
     | { state: 'canceled' }
   )) | null
   received: (PixelizationResult & PixelizationPictures) | null
+  previous?: (PixelizationResult & PixelizationPictures) | null
 }
 
 export interface DesignCandidateRedraw {

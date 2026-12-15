@@ -6,7 +6,7 @@ import { actPixelTask, confirmPixelTask, requestTaskCleanupAdvice } from '../cor
 import { codexCleanupJudge } from './runner/runner'
 import { confirmPoseTask, poseStages, preparePose } from '../core/stages/poseTaskWork'
 import { readCharacterTasks, restoreVersionAsDraft } from '../core/stages/characterTasks'
-import { listStagesReadOnly, openStageReadOnly, unpickCandidate } from '../core/stages/state'
+import { addDesignRender, listStagesReadOnly, openStageReadOnly, unpickCandidate } from '../core/stages/state'
 import { CHARACTER_TASK_IPC, POSE_CUT_CANCELLED, type CharacterTaskTarget, type CharacterTasksResult, type CharacterTasksView, type RestoreTaskRequest, type ConfirmTaskRequest, type ConfirmTaskResult, type DesignPreviewRequest, type CleanupAdviceRequest, type PixelTaskAction, type PosePrepareRequest } from '../shared/characterTasks'
 import { rebuildTileset, TILESET_REBUILD_STAGES } from '../core/stages/rebuildTileset'
 import { resizePropCanvas } from '../core/stages/propResize'
@@ -608,6 +608,11 @@ export function registerStageIpc(): void {
     observeAsset(event.sender, target)
     return stage
   }))
+  ipcMain.handle(STAGE_IPC.addDesignRender, (_event, target: StageTarget, version: Parameters<typeof addDesignRender>[1], pick: PictureSetPick) =>
+    act(target, () => addDesignRender(target, version, pick, () => {
+      if (runs?.active(target)) throw new Error('시안 요청 결과를 처리한 뒤 렌더를 추가해 주세요.')
+    }), () => '3D 렌더를 시안에 추가했습니다.', openStageReadOnly)
+  )
   ipcMain.handle(STAGE_IPC.pickCandidate, (_event, target: StageTarget, candidateId: string) =>
     act(target, () => pickCandidate(target, candidateId))
   )

@@ -14,6 +14,7 @@ import { designBatch, firstTask, isEnded, josa, redoBlock, redoTask, scopeText, 
 import { fitShares, styleWord, UNREADABLE_STYLE } from './DesignRedraw'
 import { targetWords } from './DesignPixelize'
 import { useDesignImprove } from './DesignImprove'
+import { DesignWorkspace, type DesignWorkspaceProps } from './DesignWorkspace'
 
 /** W79 「새 판으로 다시」 · 「다른 화풍 고르기」: the 시안 request to send once 디자인 고르기 opens (per asset). */
 export const RESTART_DESIGN_KEY = (assetId: string): string => `aixel.restartDesign.${assetId}`
@@ -426,6 +427,7 @@ export function useDesignTask({ root, assetId, stage, task, runs, setMessage, se
   const pair = designComparePair(stage.design, entries, picked, baseline, keptRedraw)
   const compare = pair ? <DesignCompare pair={pair} /> : null
   return {
+    improve, form, setForm, firstRun, pick, send, sendWhy, choose, confirm, confirmHash, confirmWhy, locked,
     grid: grid_, compare, summary, request, batch: batch.length ? <DesignBatchCard runs={batch} /> : null, buttons, text,
     work: improve.work, features: improve.features, improveCard: improve.improveCard, pixelizeCard: improve.pixelizeCard, status: improve.status
   }
@@ -437,8 +439,17 @@ export function DesignTask(p: Parameters<typeof useDesignTask>[0] & {
   action: (buttons: React.ReactNode, text: string | null) => React.ReactNode
   records: React.ReactNode
   side: React.ReactNode
+  workspace?: Pick<DesignWorkspaceProps, 'assetName' | 'onLibrary' | 'onClassic' | 'settings' | 'taskLinks' | 'dialogs' | 'note'>
 }): React.JSX.Element {
   const d = useDesignTask(p)
+  if (p.workspace) return <DesignWorkspace {...p.workspace} root={p.root} assetId={p.assetId} stage={p.stage} runs={p.runs}
+    flow={d.improve} busy={d.locked} onPick={(id) => void d.choose(id)} handoff={p.onPixel}
+    request={{ first: d.firstRun, count: d.form.count, setCount: (count) => d.setForm({ ...d.form, count }), reason: d.form.reason,
+      setReason: (reason) => d.setForm({ ...d.form, reason }), restart: d.form.kind === 'restart',
+      setRestart: (restart) => d.setForm({ ...d.form, kind: restart ? 'restart' : 'reason' }),
+      worker: d.pick, send: () => void d.send(), why: d.sendWhy }}
+    confirm={{ id: 'confirm', label: '현재 그림으로 디자인 확정', disabledWhy: d.confirmWhy ?? (d.locked || !d.confirmHash ? '확정할 수 없음' : null),
+      run: () => void d.confirm() }} settings={<>{p.workspace.settings}{d.summary}{p.side}</>} />
   return (
     <div className="task-body">
       <main className="task-main">
