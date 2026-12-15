@@ -11,7 +11,7 @@ import { readPalette } from '../palette'
 import { documentHash, StageStore, type InputRef } from '../stage'
 import { DESIGN, PIXEL, TOUCH, stageContext, type StageContext } from './character'
 import { pixelDocument, pngUrl } from './pictures'
-import { receivedRedraw, redrawRunning, usedColors } from './designRedraw'
+import { confirmedRedraw, receivedRedraw, redrawRunning, rememberConfirmedRedraw, usedColors, type RedrawPicture } from './designRedraw'
 import { savePixelHandoff } from './pixelHandoff'
 import { candidateConversion, checkPython, convertCharacterDesign, recordCanvas, type PrepareStageOptions } from './runs'
 import { confirmPixelStageInLock, designSizesPath, graphLock, readDesignSizes, readDraft, saveStageArtifacts, store, versionRef, type PixelDraft } from './state'
@@ -45,7 +45,7 @@ export async function previewDesign(target: StageTarget, request: DesignPreviewR
     const dir = await mkdtemp(join(tmpdir(), 'aixel-design-preview-'))
     try {
       const converted = await convertCharacterDesign(png, settings, dir, resourceRoot, python, {})
-      const { bytes, image, palette, checks, colors } = converted
+      const { bytes, image, palette, checks, colors, fit } = converted
       const document = pixelDocument(image.width, image.height, palette, { hash: sha256(bytes), ext: 'png' })
       const paletteRef = spec.palette
       const paletteName = paletteRef?.paletteId
@@ -63,7 +63,8 @@ export async function previewDesign(target: StageTarget, request: DesignPreviewR
         paletteName,
         usedColors: colors,
         paletteSize: palette.length,
-        checks: { subject: { kind: 'draft' }, documentHash: documentHash(document), checkedAt: new Date().toISOString(), checks }
+        checks: { subject: { kind: 'draft' }, documentHash: documentHash(document), checkedAt: new Date().toISOString(), checks },
+        fit
       }
       return { request, view, converted }
     } finally {
@@ -98,17 +99,17 @@ interface DesignHandoff {
  * W79: the 다시 그린 안 taken with 받기, as the conversion 픽셀 손질 starts from. Its PNG goes over as it is: the palette
  * is the asset's fixed one (a color outside it refuses), or the colors it uses when 02 picks one.
  */
-async function redrawConversion(target: Omit<StageTarget, 'stageId'>, candidateId: string, runId: string): Promise<{ request: DesignPreviewRequest; converted: Converted }> {
+async function redrawConversion(target: Omit<StageTarget, 'stageId'>, candidateId: string, picture: RedrawPicture): Promise<{ request: DesignPreviewRequest; converted: Converted }> {
   const ctx = await stageContext({ ...target, stageId: PIXEL })
   const { settings } = await candidateConversion(ctx, candidateId)
-  const { bytes, image } = await receivedRedraw(ctx.asset, candidateId, runId)
+  const { bytes, image } = picture
   const used = [...usedColors(image)].sort()
   const fixed = settings.palette?.map((c) => c.toLowerCase()) ?? null
   if (fixed && used.some((c) => !fixed.includes(c))) throw new Error('다시 그린 안에 팔레트 밖 색이 있어 확정할 수 없습니다.')
   if (used.some((c) => c.length !== 7)) throw new Error('다시 그린 안에 반투명 픽셀이 있어 확정할 수 없습니다.')
   return {
     request: { candidateId },
-    converted: { bytes, image, colors: used.length, palette: settings.palette ?? used, checks: [], proposals: [], skipped: [] }
+    converted: { bytes, image, colors: used.length, palette: settings.palette ?? used, checks: [], proposals: [], skipped: [], fit: null }
   }
 }
 
@@ -127,8 +128,10 @@ export async function confirmDesignTask(
   const redrawRunId = request.redrawRunId ?? (request.previewKey ? undefined : resumed?.redrawRunId)
   const previewKey = redrawRunId ? null : request.previewKey ?? (resumed
     ? (await previewDesign({ ...target, stageId: DESIGN }, resumed.request, options)).previewKey : null)
-  const cachedResult = redrawRunId
-    ? await redrawConversion(target, (await readDraft(design))?.origin?.candidateId ?? '', redrawRunId)
+  const draftCandidate = (await readDraft(design))?.origin?.candidateId ?? ''
+  const redraw = redrawRunId ? await receivedRedraw(design.asset, draftCandidate, redrawRunId) : null
+  const cachedResult = redraw
+    ? await redrawConversion(target, draftCandidate, redraw)
     : await (async () => {
       const cached = previewKey && previews.get(previewKey)
       if (!cached) throw new Error('고른 시안을 다시 미리 본 뒤 확정해 주세요.')
@@ -151,15 +154,19 @@ export async function confirmDesignTask(
     guard()
     const path = handoffPath(ctx.asset.dir)
     await writeJsonAtomic(path, { draftHash: request.confirmHash, request: cachedResult.request, ...(redrawRunId ? { redrawRunId } : {}) } satisfies DesignHandoff)
-    if (!saved || saved.documentHash !== documentHash(draft.document) || saved.candidateId !== input.candidate.id ||
-        hashJson(saved.inputs) !== hashJson(draft.origin.inputs)) {
+    const sameSource = !!saved && saved.documentHash === documentHash(draft.document) && saved.candidateId === input.candidate.id &&
+      hashJson(saved.inputs) === hashJson(draft.origin.inputs)
+    // 리뷰 1: the same 시안 with another 쓸 그림 (a 다시 그린 안 taken after 확정, or back to the 게임 크기 미리보기) is a new 판.
+    const sameUse = !!saved && ((await confirmedRedraw(ctx.asset, saved.version).catch(() => null))?.runId ?? null) === (redraw?.runId ?? null)
+    if (!sameSource || !sameUse) {
       try {
-        await confirmPixelStageInLock(designCtx, documentHash(draft.document), request.note)
+        await confirmPixelStageInLock(designCtx, documentHash(draft.document), request.note, sameSource)
       } catch (error) {
         await rm(path, { force: true })
         throw error
       }
       saved = await store(designCtx).latestVersion()
+      if (saved) await rememberConfirmedRedraw(ctx.asset, saved.version, input.candidate.id, redraw)
     }
     if (!saved) throw new Error('확정된 디자인 판을 읽지 못했습니다.')
     await rememberSize(ctx.asset.dir, saved.version, cachedResult.request)
@@ -215,10 +222,14 @@ export async function pixelFromDesign(target: CharacterTaskTarget, options: Prep
   if (!confirmed?.candidateId) throw new Error('디자인 고르기를 먼저 확정해 주세요.')
   const handoff = await designHandoff(design.asset.dir)
   const request = handoff?.request.candidateId === confirmed.candidateId ? handoff.request : { candidateId: confirmed.candidateId }
-  const { previewKey } = await previewDesign({ ...target, stageId: DESIGN }, request, options)
-  const cached = previews.get(previewKey)
-  if (!cached) throw new Error('디자인 판을 게임 크기로 바꾸지 못했습니다. 다시 시도해 주세요.')
-  const { converted } = await cached
+  // 리뷰 2: a version confirmed with a 다시 그린 안 hands that very picture over, not the 시안's 게임 크기 미리보기.
+  const redraw = await confirmedRedraw(design.asset, confirmed.version)
+  const { converted } = redraw ? await redrawConversion(target, confirmed.candidateId, redraw) : await (async () => {
+    const { previewKey } = await previewDesign({ ...target, stageId: DESIGN }, request, options)
+    const cached = previews.get(previewKey)
+    if (!cached) throw new Error('디자인 판을 게임 크기로 바꾸지 못했습니다. 다시 시도해 주세요.')
+    return cached
+  })()
   await graphLock(design.asset, async () => {
     const ctx = await stageContext({ ...target, stageId: PIXEL })
     await refuseHeld(ctx.asset.dir, 'edit')

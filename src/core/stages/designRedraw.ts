@@ -37,9 +37,13 @@ interface CandidateRecord {
   use: 'preview' | 'redraw'
 }
 
+/** 리뷰 1·2·4: the 다시 그린 안 a design version handed to 픽셀 손질 (a version not listed handed its 게임 크기 미리보기). */
+interface ConfirmedRedraw { candidateId: string; runId: string; fitted: StyleImageRef }
+
 interface RedrawFile {
   schemaVersion: 1
   candidates: Record<string, CandidateRecord>
+  versions?: Record<string, ConfirmedRedraw>
 }
 
 const emptyRecord = (): CandidateRecord => ({ features: null, removed: [], running: null, last: null, received: null, use: 'preview' })
@@ -80,10 +84,14 @@ export function cleanFeatures(features: unknown): DesignFeature[] {
   })
 }
 
-/** The 시안 request record (E): 자세 and the 화풍 사본 it was asked with; an unreadable record reads as free and none. */
-async function candidateRequest(asset: AssetHandle, runId: string | null): Promise<{ pose: 'free' | 'mannequin'; snapshotId: string | null }> {
-  const design = await readCandidateDesignStyle(asset, { runId }).catch(() => ({ mannequinReference: false }))
-  return { pose: design.mannequinReference ? 'mannequin' : 'free', snapshotId: 'styleSnapshotId' in design && design.styleSnapshotId ? design.styleSnapshotId : null }
+/**
+ * The 시안 request record (E): 자세 and the 화풍 사본 it was asked with. No record is an old or hand-made 시안 (free, no
+ * 화풍); a record that cannot be read is `unreadable` (리뷰 12), not the same as no 화풍.
+ */
+async function candidateRequest(asset: AssetHandle, runId: string | null): Promise<{ pose: 'free' | 'mannequin'; snapshotId: string | null; unreadable: boolean }> {
+  const design = await readCandidateDesignStyle(asset, { runId }).catch(() => null)
+  if (!design) return { pose: 'free', snapshotId: null, unreadable: true }
+  return { pose: design.mannequinReference ? 'mannequin' : 'free', snapshotId: design.styleSnapshotId ?? null, unreadable: false }
 }
 
 async function seen(asset: AssetHandle, snapshot: AssetStyleSnapshot): Promise<DesignStyleSeen> {
@@ -166,15 +174,17 @@ export async function readDesignRedraw(target: StageTarget): Promise<DesignRedra
   const { asset } = await stageContext({ ...target, stageId: '01-design' })
   const file = await readFile(asset)
   const palette = await assetPalette(asset)
-  const own = await readAssetStyleSnapshot(asset).catch(() => null)
-  let style: DesignRedrawView['style'] = null
-  if (own) {
-    const base = await seen(asset, own)
-    const current = await readStyle(asset.lib, own.styleId).catch(() => null)
-    const newer = current && current.version > own.version ? {
-      version: current.version, changes: styleChanges(own, current),
+  const own = await readAssetStyleSnapshot(asset).then((snapshot) => ({ snapshot }), () => null)
+  // 리뷰 12: a 화풍 the request names whose copy cannot be read is 찾을 수 없음 (다시 찾기, 다른 화풍 고르기), not 화풍 없음.
+  let style: DesignRedrawView['style'] = own ? null : await unreadableOwnStyle(asset)
+  const mine = own?.snapshot
+  if (mine) {
+    const base = await seen(asset, mine)
+    const current = await readStyle(asset.lib, mine.styleId).catch(() => null)
+    const newer = current && current.version > mine.version ? {
+      version: current.version, changes: styleChanges(mine, current),
       image: current.representativeImages[0]
-        ? pngUrl(await readStyleImage(asset.lib, { styleId: own.styleId }, current.representativeImages[0]).catch(() => null)) : null
+        ? pngUrl(await readStyleImage(asset.lib, { styleId: mine.styleId }, current.representativeImages[0]).catch(() => null)) : null
     } : null
     style = { ...base, newer }
   }
@@ -190,11 +200,12 @@ export async function readDesignRedraw(target: StageTarget): Promise<DesignRedra
       }
       styleSeen = snapshots.get(request.snapshotId) ?? null
     }
+    const styleUnreadable = request.unreadable || (request.snapshotId !== null && styleSeen === null)
     const record = { ...emptyRecord(), ...file.candidates[candidate.id] }
     const running = record.running && live.has(record.running.runId) ? record.running : null
     const last = record.running && !running ? { runId: record.running.runId, at: record.running.startedAt, state: 'canceled' as const } : record.last
     candidates[candidate.id] = {
-      pose: request.pose, style: styleSeen, features: record.features, removed: record.removed, running,
+      pose: request.pose, style: styleSeen, styleUnreadable, features: record.features, removed: record.removed, running,
       last: last ? { runId: last.runId, at: last.at, ...await outcomeView(asset, last, palette?.colors ?? null).catch((e: unknown) => ({ state: 'draw-failed' as const, error: messageOf(e) })) } : null,
       received: record.received ? await (async () => {
         const r = record.received!
@@ -204,7 +215,27 @@ export async function readDesignRedraw(target: StageTarget): Promise<DesignRedra
       use: record.use === 'redraw' && record.received ? 'redraw' : 'preview'
     }
   }
-  return { style, palette, candidates }
+  const confirmed: DesignRedrawView['confirmed'] = {}
+  for (const [version, used] of Object.entries(file.versions ?? {})) {
+    const f = await fittedFacts(asset, used.fitted, null).catch(() => null)
+    if (f) confirmed[version] = { candidateId: used.candidateId, runId: used.runId, src: f.src, width: f.width, height: f.height }
+  }
+  return { style, palette, candidates, confirmed }
+}
+
+/** The asset's 화풍 when its request names one whose copy cannot be read: 찾을 수 없음, named from the library if it can. */
+async function unreadableOwnStyle(asset: AssetHandle): Promise<NonNullable<DesignRedrawView['style']>> {
+  const ref = await (async () => {
+    for (const file of REQUEST_FILES) {
+      const path = join(asset.dir, file)
+      if (!(await exists(path))) continue
+      const request = await readJson(path) as Record<string, unknown>
+      return parseStyleRef(request.styleRef)
+    }
+    return null
+  })().catch(() => null)
+  const named = ref ? await readStyle(asset.lib, ref.styleId, ref.version).catch(() => readStyle(asset.lib, ref.styleId)).catch(() => null) : null
+  return { snapshotId: '', styleId: ref?.styleId ?? '', version: ref?.version ?? 0, name: named?.name ?? '화풍', missing: true, images: [], newer: null }
 }
 
 function messageOf(error: unknown): string {
@@ -318,13 +349,35 @@ export async function redrawRunning(asset: AssetHandle): Promise<boolean> {
   return !!file && Object.values(file.candidates).some((r) => r.running && live.has(r.running.runId))
 }
 
+export interface RedrawPicture { runId: string; fitted: StyleImageRef; bytes: Buffer<ArrayBuffer>; image: Rgba }
+
+async function redrawPicture(asset: AssetHandle, runId: string, fitted: StyleImageRef): Promise<RedrawPicture> {
+  const bytes = Buffer.from(await asset.blobs.get({ hash: fitted.hash, ext: 'png' }))
+  return { runId, fitted, bytes, image: decodePng(bytes) }
+}
+
 /** The 다시 그린 안 taken for a 시안 in this run, as the bytes 확정 hands to 픽셀 손질. */
-export async function receivedRedraw(asset: AssetHandle, candidateId: string, runId: string): Promise<{ bytes: Buffer<ArrayBuffer>; image: Rgba }> {
+export async function receivedRedraw(asset: AssetHandle, candidateId: string, runId: string): Promise<RedrawPicture> {
   const record = (await readFile(asset)).candidates[candidateId]
   const received = record?.received
   if (!received || received.runId !== runId) throw new Error('받은 다시 그린 안이 바뀌었습니다. 다시 확인해 주세요.')
-  const bytes = Buffer.from(await asset.blobs.get({ hash: received.fitted.hash, ext: 'png' }))
-  return { bytes, image: decodePng(bytes) }
+  return redrawPicture(asset, runId, received.fitted)
+}
+
+/** 리뷰 1·2: the 다시 그린 안 a design version handed over, or null when it handed its 게임 크기 미리보기. */
+export async function confirmedRedraw(asset: AssetHandle, version: number): Promise<RedrawPicture | null> {
+  const used = (await readFile(asset)).versions?.[String(version)]
+  return used ? redrawPicture(asset, used.runId, used.fitted) : null
+}
+
+/** Records what a new design version handed over. The caller holds the asset's graph lock. */
+export async function rememberConfirmedRedraw(asset: AssetHandle, version: number, candidateId: string, picture: RedrawPicture | null): Promise<void> {
+  const file = await readFile(asset)
+  const versions = { ...file.versions }
+  if (picture) versions[String(version)] = { candidateId, runId: picture.runId, fitted: picture.fitted }
+  else if (String(version) in versions) delete versions[String(version)]
+  else return
+  await writeJsonAtomic(filePath(asset), { ...file, versions } satisfies RedrawFile)
 }
 
 export { usedColors }

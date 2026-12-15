@@ -56,6 +56,21 @@ export function fromDesignButton(task: Pick<CharacterTaskView, 'fromDesign'>, pi
   return { version: task.fromDesign, lockedWhy: waiting ? FROM_DESIGN_WAITING : null }
 }
 
+/**
+ * 리뷰 5: the 시안 the pixel work comes from: the design version its pixel draft started from, or else the one its latest
+ * pixel version was made from (a pixel work kept after a newer design 확정 stays with its own 시안). Falls back to the
+ * latest design version.
+ */
+export function pixelWorkCandidate(stages: readonly Pick<StageView, 'def' | 'draft' | 'versions' | 'design'>[]): string | null {
+  const design = stages.find(({ def }) => def.id === '01-design')?.design
+  const pixel = stages.find(({ def }) => def.id === PIXEL)
+  const started = pixel?.draft?.startedFrom
+  const version = started?.stageId === '01-design' ? started.version
+    : pixel?.versions.at(-1)?.inputs.find(({ stageId }) => stageId === '01-design')?.version
+  const confirmed = design?.confirmed ?? []
+  return (version === undefined ? null : confirmed.find((v) => v.version === version)?.candidateId) ?? confirmed.at(-1)?.candidateId ?? null
+}
+
 /** An AI run of 칠한 곳만 다시 요청 on 손질: its result as the same 겹친 칸 view the task's own changes use. */
 export function runClash(result: ReturnType<typeof useRunReview>['result'], finalPreview: string | null): PixelClashView | null {
   if (!result) return null
@@ -280,11 +295,12 @@ export function PixelTask(p: {
     </section>
   ) : null
 
-  // W79 (SideBySide): the 대표 그림 of the 화풍 판 the confirmed 시안 was asked with, beside the work picture. The picture
-  // keeps its place whether the column is shown or not.
+  // W79 (SideBySide): the 대표 그림 of the 화풍 판 the 시안 of this pixel work was asked with, beside the work picture. The
+  // picture keeps its place whether the column is shown or not.
   const styles = useDesignRedrawView(root, assetId)
-  const confirmedCandidate = view.stages.find(({ def }) => def.id === '01-design')?.design?.confirmed.at(-1)?.candidateId ?? null
-  const workStyle = confirmedCandidate ? styles.view?.candidates[confirmedCandidate]?.style ?? null : null
+  const workCandidate = pixelWorkCandidate(view.stages)
+  const workRecord = workCandidate ? styles.view?.candidates[workCandidate] ?? null : null
+  const workStyle = workRecord?.style ?? null
   const [sideBySide, setSideBySide] = useState(false)
   const showStyle = sideBySide && !!workStyle && !workStyle.missing
   return (
@@ -292,7 +308,7 @@ export function PixelTask(p: {
       <main className="task-main">
         <div className="redraw-head-row">
           <div className="redraw-head-main">{p.head}</div>
-          <SideBySideToggle style={workStyle} on={sideBySide} setOn={setSideBySide} />
+          <SideBySideToggle style={workStyle} on={sideBySide} setOn={setSideBySide} unreadable={workRecord?.styleUnreadable ?? false} />
         </div>
         <div className="redraw-pixel-row">
           <div className="task-picture">

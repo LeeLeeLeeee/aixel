@@ -654,6 +654,14 @@
   top: 0;
   object-fit: contain;
 }
+/* 리뷰 11: at 실제 크기 the pictures keep the box's size, so both layers and the 밀기 line meet. */
+.redraw-compare-img.redraw-pixel {
+  min-width: 0;
+}
+.redraw-compare-side {
+  display: flex;
+  gap: 16px;
+}
 .redraw-wipe-line {
   position: absolute;
   top: 0;

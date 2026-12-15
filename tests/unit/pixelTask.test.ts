@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { PixelTaskView } from '../../src/shared/characterTasks'
 import type { RunResult } from '../../src/shared/runs'
 import type { StageView } from '../../src/shared/stages'
-import { FROM_DESIGN_WAITING, fromDesignButton, pixelPrepareKey, runClash } from '../../src/renderer/stage/tasks/PixelTask'
+import { FROM_DESIGN_WAITING, fromDesignButton, pixelPrepareKey, pixelWorkCandidate, runClash } from '../../src/renderer/stage/tasks/PixelTask'
 import { touchOnlyPicture } from '../../src/renderer/stage/stageModel'
 import { upstreamText, type PixelUpstreamPick } from '../../src/renderer/stage/tasks/PixelUpstream'
 
@@ -66,5 +66,23 @@ describe('픽셀 손질: 후보 준비와 AI 결과의 겹친 칸', () => {
       proposalHash: 'ai', draftHash: 'draft', beforePreview: 'final', afterPreview: 'after', overlaps: [{ x: 1, y: 2 }], blockedWhy: '크기가 다릅니다'
     })
     expect(runClash({ ...result, pixelClashBlockedWhy: undefined }, null)?.blockedWhy).toBeNull()
+  })
+})
+
+// W79F 리뷰 5: 대표 그림과 나란히 follows the 시안 of the design version the pixel work came from.
+describe('pixelWorkCandidate', () => {
+  const ref = (stageId: string, version: number) => ({ assetId: 'a', stageId, version, hash: 'h' })
+  const design = { def: { id: '01-design' }, draft: null, versions: [], design: { confirmed: [{ version: 1, candidateId: 'c1' }, { version: 2, candidateId: 'c2' }] } }
+  const pixel = (draft: unknown, versions: unknown[] = []) => ({ def: { id: '02-pixel' }, draft, versions, design: null })
+  const stages = (...list: unknown[]) => list as Parameters<typeof pixelWorkCandidate>[0]
+
+  it('작업본이 시작한 디자인 판의 시안', () => {
+    expect(pixelWorkCandidate(stages(design, pixel({ startedFrom: ref('01-design', 1) })))).toBe('c1')
+  })
+  it('작업본이 없으면 마지막 픽셀 판이 만든 디자인 판의 시안', () => {
+    expect(pixelWorkCandidate(stages(design, pixel(null, [{ inputs: [ref('01-design', 1)] }])))).toBe('c1')
+  })
+  it('알 수 없으면 마지막 디자인 판', () => {
+    expect(pixelWorkCandidate(stages(design, pixel(null)))).toBe('c2')
   })
 })

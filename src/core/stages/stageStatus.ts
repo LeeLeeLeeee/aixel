@@ -42,12 +42,14 @@ export interface ConfirmFacts extends DraftFacts {
 }
 
 /** Why 「확정」 is off, or null when the draft can be confirmed. */
+export const ALREADY_CONFIRMED = '이미 확정한 판입니다.'
+
 export function confirmWhy(f: ConfirmFacts): string | null {
   if (f.upstreamChanged) return '바뀐 앞 판을 어떻게 쓸지 골라 주세요.'
   if (f.restart) return '새 앞 판에서 실행하고 결과를 받아들인 뒤 확정해 주세요.'
   if (!f.ready) return f.design ? '시안을 골라야 확정할 수 있습니다.' : '확정할 작업본이 없습니다.'
   if (f.duplicateScript) return '같은 결과라 새 판을 만들지 않았습니다.'
-  if (f.sameDocument) return '이미 확정한 판입니다.'
+  if (f.sameDocument) return ALREADY_CONFIRMED
   return f.rigBodyWhy ?? (f.blocked && !f.confirmReason ? '확정을 막는 검사 문제를 고쳐 주세요.' : null)
 }
 

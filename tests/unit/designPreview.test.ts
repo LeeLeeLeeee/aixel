@@ -6,6 +6,7 @@ import { appendDesignCandidates, createCharacter, pickCandidate } from '../../sr
 import { readCharacterSpec, writeCharacterSpec } from '../../src/core/stages/character'
 import { readCharacterTasks, restoreVersionAsDraft } from '../../src/core/stages/characterTasks'
 import { confirmDesignTask, previewDesign } from '../../src/core/stages/designPreview'
+import { actDesignRedraw, readDesignRedraw } from '../../src/core/stages/designRedraw'
 import { prepareStageRun, probePixelGrid, runPixelStage } from '../../src/core/stages/runs'
 import { StageStore, documentHash } from '../../src/core/stage'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
@@ -193,6 +194,74 @@ describe('고른 시안 픽셀 변환', () => {
     const made = await readCharacterTasks(target)
     expect(made.stages[1].draft).not.toBeNull()
     expect(made.tasks[0].confirmHash).toBeNull()
+  }, 30_000)
+
+  // W79 리뷰 1·2·9: 다시 그린 안과 디자인 판.
+  async function takeRedraw(asset: Awaited<ReturnType<typeof fixture>>['asset'], design: Awaited<ReturnType<typeof fixture>>['design'], candidateId: string, runId: string) {
+    const fitted = blankImage(24, 40)
+    for (let y = 4; y < 36; y++) for (let x = 6; x < 18; x++) setPixel(fitted, x, y, y < 10 ? '#a6614c' : '#321645')
+    const ref = { hash: (await asset.blobs.put(encodePng(fitted), 'png')).hash, ext: 'png' as const, name: '다시 그린 안', width: 24, height: 40 }
+    await actDesignRedraw(design, { kind: 'start', candidateId, runId })
+    await actDesignRedraw(design, { kind: 'finish', candidateId, runId, result: { state: 'ready', original: ref, fitted: ref } })
+    await actDesignRedraw(design, { kind: 'decide', candidateId, runId, take: true })
+    return ref.hash
+  }
+  const pixelHash = async (asset: Awaited<ReturnType<typeof fixture>>['asset']) => {
+    const layer = (await new StageStore<PixelDocument>(asset, PIXEL).readDraft()).document.layers[0]
+    return layer.kind === 'pixel' ? layer.cels.f1?.image.hash : null
+  }
+
+  it('리뷰 1: 확정한 시안에서 받은 다시 그린 안으로 다시 확정하면 새 디자인 판이 되고 그 그림이 픽셀 작업본이 된다', async () => {
+    const { asset, target, design, candidate, task } = await fixture()
+    await pickCandidate(design, candidate.id)
+    const { previewKey } = await previewDesign(design, { candidateId: candidate.id }, options)
+    await confirmDesignTask(task, { previewKey, confirmHash: (await readCharacterTasks(target)).tasks[0].confirmHash! }, options, () => {})
+    const hash = await takeRedraw(asset, design, candidate.id, 'run-a')
+    const confirmed = await readCharacterTasks(target)
+    expect(confirmed.tasks[0].confirmHash).toBeNull()
+    const draftHash = confirmed.tasks[0].draftHash!
+    await confirmDesignTask(task, { confirmHash: draftHash, redrawRunId: 'run-a' }, options, () => {})
+    const after = await readCharacterTasks(target)
+    expect(after.stages[0].versions.map(({ version }) => version)).toEqual([1, 2])
+    expect(await pixelHash(asset)).toBe(hash)
+    expect((await readDesignRedraw(design)).confirmed).toMatchObject({ 2: { candidateId: candidate.id, runId: 'run-a' } })
+    // The same 쓸 그림 again makes no 판; back to the 게임 크기 미리보기 makes one.
+    await confirmDesignTask(task, { confirmHash: draftHash, redrawRunId: 'run-a' }, options, () => {})
+    expect((await readCharacterTasks(target)).stages[0].versions).toHaveLength(2)
+    await confirmDesignTask(task, { confirmHash: draftHash, previewKey }, options, () => {})
+    expect((await readCharacterTasks(target)).stages[0].versions).toHaveLength(3)
+    expect(Object.keys((await readDesignRedraw(design)).confirmed)).toEqual(['2'])
+  }, 30_000)
+
+  it('리뷰 2: 다시 그린 안으로 확정한 판의 인계가 실패하면 픽셀 원본 만들기가 그 그림을 넘긴다', async () => {
+    const { asset, target, design, candidate, task } = await fixture()
+    await pickCandidate(design, candidate.id)
+    const hash = await takeRedraw(asset, design, candidate.id, 'run-b')
+    let attempts = 0
+    await expect(confirmDesignTask(task, { confirmHash: (await readCharacterTasks(target)).tasks[0].confirmHash!, redrawRunId: 'run-b' }, options, () => {
+      if (++attempts > 1) throw new Error('기록 중단')
+    })).resolves.toContain('인계')
+    // A newer 다시 그린 안 taken since does not change what version 1 hands over.
+    await takeRedraw(asset, design, candidate.id, 'run-c')
+    expect((await readCharacterTasks(target)).tasks[1].fromDesign).toBe(1)
+    await actPixelTask({ ...target, taskId: 'pixel' }, { kind: 'fromDesign' }, options)
+    expect(await pixelHash(asset)).toBe(hash)
+    expect((await readCharacterTasks(target)).tasks[0].confirmHash).toBeNull()
+  }, 30_000)
+
+  it('리뷰 9: 미리보기는 변환이 지운 잡점을 뺀 본체 상자와 놓은 자리를 알려 준다', async () => {
+    const lib = await tempLibrary()
+    const { asset } = await createCharacter(lib.root, { name: '잡점', request: '작은 잡점', gameId: null })
+    const art = blankImage(64, 80)
+    for (let y = 12; y < 72; y++) for (let x = 18; x < 46; x++) setPixel(art, x, y, '#321645')
+    setPixel(art, 2, 40, '#321645')
+    const speckled = { root: lib.root, assetId: asset.meta.assetId, stageId: DESIGN }
+    const [c] = await appendDesignCandidates(speckled, [{ bytes: encodePng(art) }])
+    const { fit, gameSize } = await previewDesign(speckled, { candidateId: c.id }, options)
+    // The body is x 18–45: the speck at x 2 is not in it (within a pixel of the grid's rounding).
+    expect(fit!.source.x).toBeGreaterThanOrEqual(17)
+    expect(fit!.source.x + fit!.source.width).toBeLessThanOrEqual(47)
+    expect(fit!.result.x + fit!.result.width).toBeLessThanOrEqual(gameSize.width)
   }, 30_000)
 
   it('확정한 디자인 판이 없으면 픽셀 원본을 만들지 않는다', async () => {
