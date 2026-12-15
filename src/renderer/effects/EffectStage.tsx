@@ -163,8 +163,14 @@ const timesWord = (v: number): string => `${v}×`
  * M33b 미리 보기 무대. 캐릭터 동작 위에서 시작 컷에 이펙트를 터뜨리고, 배율·바닥·느리게·컷 넘기기·뒤집기·판 비교를 둡니다.
  * 무대 그림, 재생 줄, 크기 줄은 자리를 잡아 두어 재생하거나 설정을 바꿔도 화면이 밀리지 않습니다.
  */
-export function EffectStage(props: EffectStageProps): React.JSX.Element {
-  const { effect, preview, onPreview, characters, loadMotion, tilesets, tileSize, compare, caption } = props
+interface WorkspaceStage {
+  time: number
+  effectTime?: number
+  overlay?: (place: { x: number; y: number; scale: number; facing: 'left' | 'right' }) => React.ReactNode
+}
+
+export function EffectStage(props: EffectStageProps & { workspace?: WorkspaceStage }): React.JSX.Element {
+  const { effect, preview, onPreview, characters, loadMotion, tilesets, tileSize, compare, caption, workspace } = props
   const distance = props.targetDistance ?? DISTANCE
   const set = useCallback((change: Partial<EffectPreview>) => onPreview({ ...preview, ...change }), [preview, onPreview])
 
@@ -196,7 +202,7 @@ export function EffectStage(props: EffectStageProps): React.JSX.Element {
   }, [preview.target, characters])
 
   const [settingsOpen, setSettingsOpen] = useState(false)
-  const [mode, setMode] = useState<StageCompareMode>('off')
+  const [mode, setMode] = useState<StageCompareMode>(workspace ? 'slide' : 'off')
   const [pos, setPos] = useState(50)
   const [alpha, setAlpha] = useState(50)
   const other = compare?.effect ?? null
@@ -217,7 +223,7 @@ export function EffectStage(props: EffectStageProps): React.JSX.Element {
   const [sceneMs, setSceneMs] = useState(0)
   const clock = useRef({ startReal: 0, startScene: 0, on: false })
   useEffect(() => {
-    if (!playing) return
+    if (!playing || props.workspace) return
     clock.current = { startReal: performance.now(), startScene: sceneMs, on: true }
     let frame = 0
     const tick = (now: number): void => {
@@ -232,8 +238,8 @@ export function EffectStage(props: EffectStageProps): React.JSX.Element {
       cancelAnimationFrame(frame)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [playing, preview.speed, length, repeat])
-  const shownMs = Math.min(sceneMs, length - 1)
+  }, [playing, preview.speed, length, repeat, !!props.workspace])
+  const shownMs = Math.min(props.workspace?.time ?? sceneMs, length - 1)
   // 멈춘 뒤 한 컷씩. 재생 중 타이머가 같은 틈에 시각을 덮지 않게 먼저 끕니다.
   const step = (dir: 1 | -1): void => {
     clock.current.on = false
@@ -255,7 +261,7 @@ export function EffectStage(props: EffectStageProps): React.JSX.Element {
   const attackerHeight = onCharacters && motion ? motion.heightCells : MANNEQUIN.height
   const placed = placeScene(preview, attackerHeight, onCharacters && preview.target ? targetMotion?.heightCells ?? MANNEQUIN.height : null, distance)
   const motionCut = motionDurations.length ? cutAt(motionDurations, shownMs, 'hold') : null
-  const effectT = effectTimeAt(timing, shownMs)
+  const effectT = props.workspace?.effectTime ?? effectTimeAt(timing, shownMs)
   const effectCut = effect?.kind === 'frames' && effectT !== null ? cutAt(effect.frames.map((f) => f.durationMs), effectT, effect.loop ? 'loop' : 'once') : null
 
   const canvas = useRef<HTMLCanvasElement>(null)
@@ -287,7 +293,7 @@ export function EffectStage(props: EffectStageProps): React.JSX.Element {
     // 값 층의 「캐릭터 뒤」(순서 0 미만)는 캐릭터 아래, 나머지는 위에 그립니다.
     const effects = (pass: StagePass): void => {
       if (comparing && other) {
-        const otherT = effectTimeAt(timing, shownMs, 'compare')
+        const otherT = props.workspace?.effectTime ?? effectTimeAt(timing, shownMs, 'compare')
         if (mode === 'slide') {
           effectAt(other, otherT, [0, line], 1, pass)
           if (effect) effectAt(effect, effectT, [line, STAGE_W], 1, pass)
@@ -385,6 +391,10 @@ export function EffectStage(props: EffectStageProps): React.JSX.Element {
       <div className="fxs-canvas-fit">
         <canvas ref={canvas} width={STAGE_W} height={STAGE_H} className="fxs-canvas" data-testid="effect-stage-canvas"
           aria-label={effect ? '이펙트 미리 보기' : '이펙트 없음'} />
+        {props.workspace?.overlay?.({
+          x: preview.facing === 'left' ? STAGE_W - placed.anchor.x : placed.anchor.x,
+          y: placed.anchor.y, scale: preview.scale, facing: preview.facing
+        })}
         {comparing && mode === 'slide' ? <div className="fxs-divider" style={{ left: `${pos}%` }} aria-hidden="true" /> : null}
         <span className="chip chip-wait fxs-tag fxs-tag-left" style={{ visibility: comparing ? 'visible' : 'hidden' }}>{compareLabel ?? '판'}</span>
         <span className="chip chip-wait fxs-tag fxs-tag-right" style={{ visibility: comparing ? 'visible' : 'hidden' }}>지금</span>
@@ -423,7 +433,13 @@ export function EffectStage(props: EffectStageProps): React.JSX.Element {
         onPick={(v) => { setRepeat(v === 'on'); if (v === 'on') setPlaying(true) }} />
     </div>
   )
+  const compared = compare?.choices.findIndex(({ key }) => key === compare.picked) ?? -1
   const comparePick = compare ? <>
+    {workspace && compare.choices.length > 1 ? <>
+      <button type="button" className="ws-btn" disabled={compared <= 0} onClick={() => compare.onPick(compare.choices[compared - 1].key)}>이전 비교</button>
+      <button type="button" className="ws-btn" disabled={compared >= compare.choices.length - 1}
+        onClick={() => compare.onPick(compare.choices[compared + 1].key)}>다음 비교</button>
+    </> : null}
     <label className="fxs-field"><span className="hint">견줄 것</span>
       <select className="input input-sm" aria-label="견줄 판" value={compare.picked ?? ''} onChange={(e) => compare.onPick(e.target.value || null)}>
         <option value="">고르지 않음</option>
@@ -448,6 +464,18 @@ export function EffectStage(props: EffectStageProps): React.JSX.Element {
       </p>
     </div>
   )
+
+  if (props.workspace) return <section className="effect-stage d4-stage" aria-label="미리 보기 무대">
+    {canvasBox}
+    <div className="d4-stage-options">
+      <button type="button" className="ws-btn" aria-expanded={settingsOpen} onClick={() => setSettingsOpen(!settingsOpen)}>장면 설정</button>
+      {compare ? <div className="fxs-compare-row" aria-label="판 비교">{comparePick}</div> : null}
+      {settingsOpen ? <div className="card d4-stage-settings">
+        <Pills label="배율" values={STAGE_SCALES} value={preview.scale} words={timesWord} onPick={(v) => set({ scale: v })} />
+        <div className="fxs-scene">{sceneFields}</div>
+      </div> : null}
+    </div>
+  </section>
 
   if (props.compact) {
     // M45 좁은 칸(값 편집기, 레이어 이펙트): 무대와 재생만 펼치고, 장면·속도·배율·크기는 무대 위에 여는 칸으로. 지금 값은 한 줄 글로.
@@ -518,7 +546,7 @@ export function EffectStage(props: EffectStageProps): React.JSX.Element {
 }
 
 /** 에셋 하나에 붙은 무대: `preview.json`, 캐릭터, 타일셋을 읽어 `EffectStage`를 그립니다. */
-export function EffectStageHost(props: EffectStageHostProps): React.JSX.Element {
+export function EffectStageHost(props: EffectStageHostProps & { workspace?: WorkspaceStage }): React.JSX.Element {
   const { root, assetId } = props
   const api = window.aixelEffectStage
   const [own, setOwn] = useState<EffectPreview | null>(null)
@@ -552,7 +580,7 @@ export function EffectStageHost(props: EffectStageHostProps): React.JSX.Element 
     <>
       <EffectStage effect={props.effect} preview={preview} onPreview={onPreview} characters={scene.characters} loadMotion={loadMotion}
         tilesets={scene.tilesets} tileSize={scene.tileSize} compare={props.compare} caption={props.caption} targetDistance={props.targetDistance}
-        narrow={props.narrow} compact={props.compact} />
+        narrow={props.narrow} compact={props.compact} workspace={props.workspace} />
       {problem ? <p className="hint">{problem}</p> : null}
     </>
   )

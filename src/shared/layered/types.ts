@@ -208,6 +208,8 @@ export interface PropLayeredStageView {
  */
 export interface EffectLayeredStageView {
   kind: 'effect'
+  undoId: string | null
+  redoId: string | null
   /** Has `anchor`, and `play` on every layer. */
   doc: LayeredDoc
   images: Record<string, string>

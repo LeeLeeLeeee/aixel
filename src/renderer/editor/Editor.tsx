@@ -386,10 +386,9 @@ export function Editor({
       setHighlightedUnderlay({ layerId: underlay.id, frameId: opened.frameId })
       highlightTimer = window.setTimeout(() => setHighlightedUnderlay(null), 5000)
     })
-    // W81 F2 리뷰 4: a late notice from the stage this window showed before (another direction) is not this editor's.
-    const off = window.aixelEditor.onEditorChanged((result) => {
-      if (result.ok && result.stageId && result.stageId !== (target.stageId ?? '04-touch')) return
-      if (result.view && result.view.assetId !== target.assetId) return
+    const off = window.aixelEditor.onEditorChanged(({ target: changed, result }) => {
+      if (closed || changed.root !== target.root || changed.assetId !== target.assetId ||
+        changed.stageId !== (target.stageId ?? '04-touch')) return
       accept(result)
     })
     return () => {

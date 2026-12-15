@@ -7,6 +7,7 @@ import type { CellsChange } from '../../src/core/methods/pixel/cells'
 import { PIXEL_SCHEMA_VERSION, type PixelDocument } from '../../src/core/methods/pixel/document'
 import { documentHash, StageStore } from '../../src/core/stage'
 import { registerEditorIpc } from '../../src/main/editor'
+import { EditorSession } from '../../src/main/editorService'
 import { EDITOR_IPC } from '../../src/shared/api'
 import type { EditorAction, EditorResult, EditorTarget } from '../../src/shared/editor'
 import { DARK, RED, tempDir, tempLibrary, writeSamplePng } from './helpers'
@@ -21,7 +22,7 @@ vi.mock('../../src/main/rigBuilder', async (importOriginal) => ({
   rigBuilderFor: () => buildRig
 }))
 
-const sender = { id: 1, once: vi.fn(), isDestroyed: () => true }
+const sender = { id: 1, once: vi.fn(), isDestroyed: () => false, send: vi.fn() }
 const ipc = (channel: string, target: EditorTarget, action?: EditorAction) => handlers.get(channel)!({ sender }, target, action)
 
 async function setup() {
@@ -37,6 +38,43 @@ afterEach(() => {
   handlers.get(EDITOR_IPC.close)?.({ sender })
   handlers.clear()
   buildRig.mockReset()
+  sender.send.mockClear()
+  vi.restoreAllMocks()
+})
+
+it('discards an outside edit after switching assets and identifies changes from the current stage', async () => {
+  const { target: first } = await setup()
+  const { target: second } = await setup()
+  const watchers: Array<() => void> = []
+  vi.spyOn(EditorSession.prototype, 'watch').mockImplementation((callback) => { watchers.push(callback) })
+  expect(await ipc(EDITOR_IPC.open, first)).toMatchObject({ ok: true })
+
+  const view = EditorSession.prototype.view
+  let markStarted!: () => void
+  let release!: () => void
+  const started = new Promise<void>((resolve) => { markStarted = resolve })
+  const released = new Promise<void>((resolve) => { release = resolve })
+  vi.spyOn(EditorSession.prototype, 'view').mockImplementation(async function (this: EditorSession, workspace) {
+    if (this.asset.meta.assetId === first.assetId) {
+      markStarted()
+      await released
+    }
+    return view.call(this, workspace)
+  })
+  const stale = watchers[0]()
+  await started
+  try {
+    expect(await ipc(EDITOR_IPC.open, second)).toMatchObject({ ok: true })
+  } finally {
+    release()
+  }
+  await stale
+  expect(sender.send).not.toHaveBeenCalled()
+  await watchers[1]()
+  expect(sender.send).toHaveBeenCalledExactlyOnceWith(EDITOR_IPC.changed, {
+    target: { ...second, stageId: '04-touch' },
+    result: expect.objectContaining({ ok: true })
+  })
 })
 
 describe('editor IPC errors', () => {

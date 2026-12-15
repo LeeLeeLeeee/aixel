@@ -140,5 +140,7 @@ async function effectStageView(asset: AssetHandle, stageId: string, document: Pi
     const { document: old } = await store.readVersion(version)
     if (old.layered) versions.push({ version, doc: old.layered, images: await images(asset, old.layered) })
   }
-  return { kind: 'effect', doc: document.layered, images: await images(asset, document.layered), palette: [...document.palette], versions }
+  const draft = await store.readDraft().catch(() => null)
+  return { kind: 'effect', doc: document.layered, images: await images(asset, document.layered), palette: [...document.palette], versions,
+    undoId: draft?.history.done.at(-1) ?? null, redoId: draft?.history.undone.at(-1) ?? null }
 }

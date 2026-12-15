@@ -3,6 +3,7 @@ export const EFFECT_VALUES_STAGE = 'values'
 
 import type { EditorTarget } from '../editor'
 import type { StageReply } from '../effectStage'
+import type { EffectSheetLayerJson } from '../layered/types'
 import type { EffectFile, EffectPalettes } from './types'
 import type { ValueLayerSampling, ValueTimeline, ValueTouchKey, ValueTouchPixel, ValueTouchSample, ValueTouchStatus } from './touches'
 
@@ -18,6 +19,12 @@ export interface EffectEditorView {
   profile: { gameId: string; version: number } | null
   timelines: ValueTimeline[]
   touchStatuses: ValueTouchStatus[]
+}
+
+export interface ValueTouchPreview {
+  layerId: string
+  layer: EffectSheetLayerJson
+  picture: string
 }
 
 export type ValueTouchAction =
@@ -39,7 +46,8 @@ export const EFFECT_EDITOR_IPC = {
   act: 'effect-editor:act',
   version: 'effect-editor:version',
   sample: 'effect-editor:sample',
-  touchReference: 'effect-editor:touch-reference'
+  touchReference: 'effect-editor:touch-reference',
+  touchPreview: 'effect-editor:touch-preview'
 } as const
 
 export interface AixelEffectEditorApi {
@@ -47,5 +55,6 @@ export interface AixelEffectEditorApi {
   act(target: EditorTarget, action: EffectEditorAction): Promise<StageReply<EffectEditorView>>
   version(target: EditorTarget, version: number): Promise<StageReply<EffectFile>>
   sample(target: EditorTarget, input: ValueTouchKey & { hash: string; gameId?: string | null }): Promise<StageReply<ValueTouchSample>>
+  touchPreview(target: EditorTarget, hash: string): Promise<StageReply<ValueTouchPreview[]>>
   touchReference(target: EditorTarget, input: ValueTouchKey & { hash: string }): Promise<StageReply<string>>
 }

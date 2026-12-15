@@ -3,7 +3,7 @@ import type { EffectFile, EffectLayer, EffectPalettes } from '../../../shared/ef
 import type { ValueSampleCut, ValueTimeline, ValueTouch, ValueTouchBasis, ValueTouchCanvas, ValueTouchKey, ValueTouchPixel } from '../../../shared/effects/touches'
 import { nearestPaletteColor } from '../../../shared/layered/color'
 import { hashJson, sha256 } from '../../hash'
-import { blankImage, parseHex, pixelAt, type Rgba } from '../../png'
+import { blankImage, encodePng, parseHex, pixelAt, type Rgba } from '../../png'
 
 type SampleCut = ValueTimeline['cuts'][number]
 const SAMPLE_MS = 80
@@ -53,7 +53,7 @@ export function paintValueCells(image: Rgba, x: number, y: number, w: number, h:
 }
 
 export function valueLayerSampler(doc: EffectFile, palettes: EffectPalettes, layer: EffectLayer) {
-  const { cuts, problem } = valueTimeline(doc, layer)
+  const { cuts, problem } = valueTimeline(doc, { ...layer, hidden: undefined })
   if (problem) throw new Error(problem)
   const durationMs = cycleMs(layer)
   const loop = layer.style === 'orb' || layer.style === 'streak'
@@ -86,25 +86,29 @@ export function valueLayerSampler(doc: EffectFile, palettes: EffectPalettes, lay
     ![origin.x, origin.y].every((n) => Number.isSafeInteger(n) && n >= -2048 && n <= 1024)) {
     throw new Error('표본 시트는 한 컷 1024×1024px, 한 줄 너비 16384px, 기준점 -1024…2048px 범위에 맞춰 주세요.')
   }
-  const fingerprint = hashJson({ layer, cuts, canvas, seed })
   return {
     cuts, canvas, anchor, durationMs, loop,
     sample(cut: SampleCut) {
       const image = blankImage(width, height)
       paint(cut, (x, y, w, h, color, alpha) => paintValueCells(image, x + anchor.x, y + anchor.y, w, h, color, alpha))
-      const basis: ValueTouchBasis = { ...canvas, fingerprint: hashJson([fingerprint, cut.id, sha256(image.data)]) }
+      const basis: ValueTouchBasis = { ...canvas, fingerprint: hashJson([canvas, cut.id, cut.timeMs, sha256(image.data)]) }
       return { cut, image, basis }
     }
   }
 }
 
-export function attachedTouch(touch: ValueTouch, sample: { basis: ValueTouchBasis; cut: ValueSampleCut }): boolean {
-  return touch.timeMs === sample.cut.timeMs && hashJson(touch.basis) === hashJson(sample.basis)
+export function attachedTouch(touch: ValueTouch, sample: { basis: ValueTouchBasis; cut: ValueSampleCut; image: Rgba }): boolean {
+  const { width, height, origin, fingerprint } = sample.basis
+  if (touch.timeMs !== sample.cut.timeMs || touch.basis.width !== width || touch.basis.height !== height ||
+    touch.basis.origin.x !== origin.x || touch.basis.origin.y !== origin.y) return false
+  // Older drafts fingerprinted the entire layer. Their stored baseline still identifies the original pixels.
+  return touch.basis.fingerprint === fingerprint || touch.reference.hash === sha256(encodePng(sample.image))
 }
 
 export function sampleForTouch(doc: EffectFile, palettes: EffectPalettes, key: ValueTouchKey) {
   const layer = doc.layers.find(({ id }) => id === key.layerId)
   if (!layer) throw new Error('이 값 층이 없어졌습니다. 손질을 다른 컷에 붙이거나 버려 주세요.')
+  if (layer.hidden) throw new Error('보이는 층에서만 픽셀을 손질할 수 있습니다.')
   const sampler = valueLayerSampler(doc, palettes, layer)
   const cut = sampler.cuts.find(({ id }) => id === key.cutId)
   if (!cut) throw new Error('이 표본 컷이 없어졌습니다. 손질을 다른 컷에 붙이거나 버려 주세요.')
