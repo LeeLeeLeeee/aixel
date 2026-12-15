@@ -98,6 +98,32 @@ if (codex && plan.cleanup) {
   process.exit(0)
 }
 
+// W79 picture requests. Each mode can return JSON, a PNG, a successful turn without output, or a CLI failure.
+if (codex && plan.style) {
+  const prompt = args.at(-1)
+  const kind = prompt.includes('장 전체에서 반복되는 화풍') ? 'infer'
+    : prompt.includes('남길 특징을 최대 5개') ? 'features'
+      : prompt.includes('첫 첨부는 생김새 참고 시안') ? 'redraw'
+        : prompt.includes('시험 그림\n그릴 대상') ? 'test' : 'design'
+  const reply = plan.style[kind]
+  if (reply) {
+    const images = args.flatMap((arg, i) => arg === '-i' ? [args[i + 1]] : [])
+    for (const image of images) await realpath(image)
+    await appendFile(process.env.AIXEL_FAKE_STYLE_CALLS, `${JSON.stringify({ kind, prompt, images })}\n`)
+    strictEqual(args.includes('image_generation') && args[args.indexOf('image_generation') - 1] === '--enable', ['test', 'redraw', 'design'].includes(kind))
+    if (reply.waitMs) await sleep(reply.waitMs)
+    if (reply.error) {
+      out({ type: 'turn.failed', error: { message: reply.error } })
+      process.exit(1)
+    }
+    if (reply.png) await copyFile(reply.png, join(process.cwd(), 'out', 'candidate-1.png'))
+    const answer = reply.json === undefined ? reply.message : JSON.stringify(reply.json)
+    if (answer) out({ type: 'item.completed', item: { type: 'agent_message', text: answer } })
+    out({ type: 'turn.completed' })
+    process.exit(0)
+  }
+}
+
 if (codex && plan.designFile) {
   await copyFile(plan.designFile, join(process.cwd(), 'out', 'candidate-1.png'))
   out({ type: 'turn.completed' })

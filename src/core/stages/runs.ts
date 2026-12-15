@@ -3,7 +3,9 @@ import { pixelTaskRunHash } from './taskCleanup'
 import { execFile } from 'node:child_process'
 import { openBodyPlan, startBodyPlan } from '../bodyPlanLibrary'
 import { characterView, partsSourceProblem, partsText, readPartsSource } from '../partsToBody'
-import { drawPoseGuidePng, mannequinDesignRule } from '../methods/pixel/mannequin'
+import { drawPoseGuidePng, mannequinDesignRule, standardDesignPoseRule } from '../methods/pixel/mannequin'
+import { readAssetStyleImage, readAssetStyleSnapshot } from '../styles'
+import { STYLE_REFERENCE_RULE, styleDrawingRules, styleReferenceSheet, type CandidateDesignStyle } from './stylePrompts'
 import { assetBodyPlan, bodyPlanFor } from '../../shared/bodyPlan'
 import { lstat, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -73,7 +75,7 @@ export interface PreparedStageRun {
   spec: CharacterSpec
   prompt: string
   resourceRoot: string
-  design: { count: number; fromCandidate: string | null; band?: boolean } | null
+  design: ({ count: number; fromCandidate: string | null; band?: boolean } & Partial<CandidateDesignStyle>) | null
   worker: RunStartRequest['worker']
   pythonPath?: string
   scope?: RunScope
@@ -113,6 +115,7 @@ export interface PrepareStageOptions {
   resourceRoot?: string
   pythonPath?: string
   agyDraw?: boolean
+  runDefaults?: import('../../shared/stageSetup').StageSettings['runDefaults']
 }
 
 /** 32×32 → 「1:1」, 144×96 → 「3:2」. */
@@ -182,13 +185,39 @@ export async function prepareStageRun(request: RunStartRequest, options: Prepare
     const rigScope = await rigJobScope(ctx, request, draft)
     const start = await startDocument(ctx, request, draft, inputs, latestAtStart, run)
     const { scope, editableCuts } = runScopeFor(ctx, task, start, run)
-    const prompt = stagePrompt(ctx, { guide, spec, tile, design: start.design, task, reason, rigScope })
+    const design = start.design && { ...start.design, ...await designStyle(ctx.asset, start.inputs, task) }
+    const prompt = stagePrompt(ctx, { guide, spec, tile, design, task, reason, rigScope })
     return {
       asset: ctx.asset, ctx, target: request.target, task, worker: run.worker, draft, baseDocument: start.baseDocument, aiDraft: start.aiDraft,
-      inputs: start.inputs, latestAtStart, ...(pose && { pose }), ...(pixelSelectionHash && { pixelSelectionHash }), spec, prompt, resourceRoot, design: start.design, pythonPath: options.pythonPath, scope, editableCuts,
+      inputs: start.inputs, latestAtStart, ...(pose && { pose }), ...(pixelSelectionHash && { pixelSelectionHash }), spec, prompt, resourceRoot, design, pythonPath: options.pythonPath, scope, editableCuts,
       workerOverride: run.workerOverride
     }
   })
+}
+
+async function designStyle(asset: AssetHandle, inputs: InputRef[], task: RunTask): Promise<CandidateDesignStyle> {
+  const style = asset.meta.method === 'pixel' ? await readAssetStyleSnapshot(asset) : null
+  let mannequinReference = false
+  if (asset.meta.kind === 'character' && asset.meta.method === 'pixel') {
+    const file = join(asset.dir, 'character-request.json')
+    const request = await exists(file) ? asRecord(await readJson(file), '캐릭터 요청') : {}
+    if (request.mannequinReference === true) {
+      const plan = assetBodyPlan(asset.meta)
+      if (!plan) throw new Error('자세를 그릴 몸 틀이 없습니다. 몸 틀을 고르거나 마네킹 자세 참고를 꺼 주세요.')
+      const painted = task.kind === 'redo' && task.redo.kind === 'painted'
+      const designInput = inputs.some((pin) => isAssetInputRef(pin) && pin.slot === 'design')
+      if (!painted && !designInput) {
+        // Resolve and draw before queuing so an unavailable pose has an actionable preflight error.
+        try {
+          drawPoseGuidePng(bodyPlanFor(plan), await characterView(asset))
+        } catch (error) {
+          throw new Error('마네킹 자세 그림을 만들 수 없습니다. 몸 틀을 확인하거나 마네킹 자세 참고를 꺼 주세요.', { cause: error })
+        }
+        mannequinReference = true
+      }
+    }
+  }
+  return { mannequinReference, ...(style && { styleSnapshotId: style.snapshotId }) }
 }
 
 /** The 그림 칸 크기 is picked when 02 starts from the design: a pixel character's, or (W58) a material's. */
@@ -790,8 +819,48 @@ export async function candidateConversion(ctx: StageContext, candidateId: string
   return { candidate, png, spec, settings }
 }
 
+type StyleConversionSettings = Awaited<ReturnType<typeof designConversionSettings>> & { requireGrid?: boolean }
+
+export async function redrawConversionSettings(ctx: StageContext): Promise<StyleConversionSettings> {
+  const { defaults } = await readCharacterSpec(ctx.asset)
+  const { width, height } = defaults.canvas
+  const { characterHeight, palette, maxColors } = defaults
+  return {
+    stageId: PIXEL, width, height, characterHeight, ...bodyLength(defaults), maxColors, palette,
+    widen: false, outline: outlineRule(ctx.asset.meta), check: false, logicalSize: undefined,
+    fromDesign: true, fromScene: false, skip: [], requireGrid: true
+  }
+}
+
+export async function styleDesignPalette(
+  png: Buffer, settings: StyleConversionSettings, dir: string, options: PrepareStageOptions & { signal: AbortSignal }
+): Promise<string[]> {
+  if (settings.palette?.length) return settings.palette
+  await Promise.all([
+    writeFile(join(dir, 'input.png'), png),
+    writeJsonAtomic(join(dir, 'input.json'), settings)
+  ])
+  try {
+    const script = join(options.resourceRoot ?? process.cwd(), 'python', 'stage.py')
+    const { stdout } = await runProcess(options.pythonPath ?? 'python3', ['-B', script, '--design-palette', dir], { cwd: dir, signal: options.signal })
+    const colors = asArray(JSON.parse(stdout), '시안 팔레트')
+    if (!colors.length || colors.length > settings.maxColors || !colors.every(isHexColor)) throw new Error('시안 팔레트를 읽을 수 없습니다.')
+    return colors
+  } catch (error) {
+    options.signal.throwIfAborted()
+    throw new Error('시안에서 팔레트 색을 고를 수 없습니다. 에셋에 팔레트를 지정한 뒤 다시 그려 주세요.', { cause: error })
+  }
+}
+
+export function styleTestConversionSettings(): StyleConversionSettings {
+  return {
+    stageId: PIXEL, width: 64, height: 64, characterHeight: 48, maxColors: 32, palette: null,
+    widen: false, outline: 'darkest', check: false, logicalSize: undefined, fromDesign: true, fromScene: false, skip: []
+  }
+}
+
 export async function convertCharacterDesign(
-  png: Buffer, settings: Awaited<ReturnType<typeof designConversionSettings>>, dir: string, resourceRoot: string,
+  png: Buffer, settings: StyleConversionSettings, dir: string, resourceRoot: string,
   python: string, options: PixelStageOptions, inputs: InputRef[] = []
 ) {
   await mkdir(dir, { recursive: true })
@@ -806,6 +875,10 @@ export async function convertCharacterDesign(
   })
   const image = decodePng(bytes)
   const colors = validatePixelOutput(image, report.palette, settings.palette, settings, settings.maxColors, settings.widen, settings.widen && settings.bodyLength !== undefined)
+  if (settings.requireGrid) {
+    const failed = report.checks.find(({ level, ok }) => level === 'block' && !ok)
+    if (failed) throw pixelFailure(failed.text)
+  }
   return { bytes, image, colors, palette: report.palette, checks: report.checks, proposals: report.proposals, skipped: report.skipped ?? [] }
 }
 
@@ -1327,13 +1400,14 @@ function materialSwatch(bytes: Uint8Array): Buffer {
   return encodePng(magnify(swatch, Math.max(1, Math.round(384 / swatch.width))))
 }
 
-export async function prepareDesignRun(prepared: PreparedStageRun, dir: string): Promise<{ prompt: string; count: number }> {
+export async function prepareDesignRun(prepared: PreparedStageRun, dir: string): Promise<{ prompt: string; count: number; images: string[] }> {
   const { asset, design, spec } = prepared
   if (!design) throw new Error('이 실행에는 새 시안 요청이 없습니다')
   const dirPath = resolve(dir)
   const out = join(dirPath, 'out')
   await mkdir(out, { recursive: true })
   const refs: { name: string; file: string }[] = []
+  let styleRefs: typeof refs = []
   const addReference = async (name: string, filename: string, bytes: Uint8Array): Promise<void> => {
     const order = String(refs.length + 1).padStart(3, '0')
     const file = join(dirPath, `reference-auto-${order}-${filename}`)
@@ -1388,14 +1462,30 @@ export async function prepareDesignRun(prepared: PreparedStageRun, dir: string):
     if (!picture) throw new Error('고른 디자인 입력에 시작 그림이 없습니다.')
     await addReference('디자인 입력 시작 그림', 'design-input.png', await source.blobs.get(picture.blob))
   }
-  // M50: a character with a 모형 is drawn in its 그리기 자세 (m50-design 2판 4번). Not with a design input picture (two
-  // pose references) nor on 칠한 곳만 다시 (keep everything outside the marks); such a picture meets the 모형 checks later.
-  const painted = prepared.task.kind === 'redo' && prepared.task.redo?.kind === 'painted'
+  if (design.styleSnapshotId) {
+    const style = await readAssetStyleSnapshot(asset, design.styleSnapshotId)
+    if (!style) throw new Error('시안 요청의 화풍 사본을 읽을 수 없습니다.')
+    rules.push(styleDrawingRules(style))
+    if (style.representativeImages.length) rules.push(STYLE_REFERENCE_RULE)
+    const start = refs.length
+    for (const [index, { hash, name }] of style.representativeImages.entries()) {
+      await addReference(`화풍 대표 그림 ${index + 1} · ${name}`, `style-${index + 1}.png`,
+        await readAssetStyleImage(asset, style.snapshotId, hash))
+    }
+    styleRefs = refs.slice(start)
+  }
+  const painted = prepared.task.kind === 'redo' && prepared.task.redo.kind === 'painted'
   const designInput = prepared.inputs.some((pin) => isAssetInputRef(pin) && pin.slot === 'design')
-  const plan = asset.meta.kind === 'character' && asset.meta.mannequin ? assetBodyPlan(asset.meta) : null
-  if (plan && !painted && !designInput) {
-    await addReference('마네킹 자세', 'mannequin.png', drawPoseGuidePng(bodyPlanFor(plan), await characterView(asset)))
-    rules.push(mannequinDesignRule(basename(refs[refs.length - 1].file)))
+  if (asset.meta.kind === 'character' && !painted && !designInput) {
+    if (design.mannequinReference) {
+      const plan = assetBodyPlan(asset.meta)
+      if (!plan) throw new Error('마네킹 자세를 그릴 몸 틀이 없습니다.')
+      await addReference('마네킹 자세', 'mannequin.png', drawPoseGuidePng(bodyPlanFor(plan), await characterView(asset)))
+      rules.push(mannequinDesignRule(basename(refs[refs.length - 1].file)))
+    } else {
+      const camera = spec.defaults.camera ?? spec.profile?.camera ?? (spec.defaults.view === 'side' ? 'side' : 'top-down')
+      rules.push(standardDesignPoseRule(camera))
+    }
   }
   const island = design.band && settings?.kind === 'tileset' ? await composedIsland(asset.lib.root, settings.tileset, prepared.inputs) : null
   if (design.band && !island) throw new Error('고른 두 재질 판을 읽지 못해 경계를 다듬을 수 없습니다')
@@ -1425,24 +1515,27 @@ export async function prepareDesignRun(prepared: PreparedStageRun, dir: string):
     }
   }
   const promptFile = join(dirPath, 'prompt.txt')
-  const references = refs.length
-    ? refs.map(({ name, file }) => `${name} — ${file}`).join('\n')
+  const sheet = await styleReferenceSheet(dirPath, styleRefs.map(({ file }) => file), refs.length - styleRefs.length)
+  const generationRefs = sheet ? [...refs.filter((ref) => !styleRefs.includes(ref)), sheet] : refs
+  const references = generationRefs.length
+    ? generationRefs.map(({ name, file }) => `${name} — ${file}`).join('\n')
     : '참조 없음: 요청 글만으로 그립니다.'
+  const images = refs.map(({ file }) => file)
   const drawingPrompt = [prepared.prompt, rules.join('\n'), references].filter(Boolean).join('\n\n')
   await writeFile(promptFile, `${drawingPrompt}\n`)
-  await writeJsonAtomic(join(dirPath, 'design.json'), { count: design.count, fromCandidate: design.fromCandidate, ...(design.band && { band: true }), references: refs })
+  await writeJsonAtomic(join(dirPath, 'design.json'), { ...design, references: refs, ...(sheet && { generationReferences: generationRefs }) })
   const worker = prepared.worker
   const claude = worker.type === 'cli' && worker.choice.tool === 'claude'
   const tileBackground = tile !== null && candidateAlphaRule(tile.fit, 'codex') === 'some-opaque'
   if (worker.type === 'cli' && worker.choice.tool === 'agy') {
-    return { prompt: `${drawingPrompt}\n\n서로 다른 안 ${design.count}장을 만듭니다. 확정은 사람이 합니다.\n\n${agyDrawSteps(design.count, refs.map(({ file }) => file), tileBackground)}`, count: design.count }
+    return { prompt: `${drawingPrompt}\n\n서로 다른 안 ${design.count}장을 만듭니다. 확정은 사람이 합니다.\n\n${agyDrawSteps(design.count, generationRefs.map(({ file }) => file), tileBackground)}`, count: design.count, images }
   }
   if (claude) {
     const command = `셸에서 "${join(prepared.resourceRoot, 'resources', 'stages', 'gen.sh')}" "${dirPath}" ${design.count} 명령을 한 번 실행하세요.`
-    return { prompt: `${drawingPrompt}\n\n서로 다른 안 ${design.count}장을 만듭니다. ${command}\n확정은 사람이 합니다.`, count: design.count }
+    return { prompt: `${drawingPrompt}\n\n서로 다른 안 ${design.count}장을 만듭니다. ${command}\n확정은 사람이 합니다.`, count: design.count, images }
   }
   const steps = [
-    `1. 내장 이미지 생성 도구 image_gen을 호출합니다. "${promptFile}"의 전체 글을 프롬프트로 쓰고, ${refs.length ? '아래에 적힌 참조 PNG를 전달하세요. ' : ''}서로 다른 시안 ${design.count}장을 그립니다.`,
+    `1. 내장 이미지 생성 도구 image_gen을 호출합니다. "${promptFile}"의 전체 글을 프롬프트로 쓰고, ${generationRefs.length ? '아래에 파일 경로가 적힌 참조 PNG만 도구에 전달하세요. ' : ''}서로 다른 시안 ${design.count}장을 그립니다.`,
     '2. 도구가 돌려준 PNG 경로를 확인합니다. 생성 원본은 보통 CODEX_HOME 아래 generated_images에 저장됩니다.',
     tileBackground
       // M44: a tile kind's picture is opaque by its own guide, and its grid is judged and fixed by the app (02, 05).
@@ -1450,7 +1543,7 @@ export async function prepareDesignRun(prepared: PreparedStageRun, dir: string):
       : `3. 파일 보기 도구로 생성한 PNG를 열어 투명 배경, 요청한 그림인지, 아래 「기준」의 시점과 가로세로 비율을 확인합니다. 「기준」의 칸 크기는 픽셀 단계가 줄일 최종 크기라 원본 PNG 크기로 거르지 않습니다. 통과한 PNG는 원본 크기 그대로 셸에서 복사해 "${out}/candidate-1.png"부터 candidate-${design.count}.png까지 각각 저장하고, 그 파일들이 있는지 확인합니다.`,
     '4. 저장을 마치면 남긴 파일을 알려 주세요. 도구 호출이나 저장에 실패하면 어느 단계에서 왜 막혔는지 마지막 답에 남깁니다.'
   ]
-  return { prompt: [...steps, '', drawingPrompt].join('\n'), count: design.count }
+  return { prompt: [...steps, '', drawingPrompt].join('\n'), count: design.count, images }
 }
 
 export async function readDesignOutputs(prepared: PreparedStageRun, dir: string): Promise<{ file: string; note?: string; fromCandidate?: string; band?: true; inputs: InputRef[] }[]> {

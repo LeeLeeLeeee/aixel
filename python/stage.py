@@ -144,6 +144,17 @@ def size_hint(image, want):
     return f"기준 키 {want}칸에 맞는 논리 크기는 {w}×{h}칸입니다."
 
 
+def grid_is_coarse(grid, restored, want):
+    return grid["gridContrast"] < GRID_SURE and restored < want * GRID_COARSE
+
+
+def design_palette(image, spec):
+    """Use the same color sampling as 02 before placing the body on the canvas."""
+    check_design_alpha(image)
+    figure, grid = pixel.detect_grid(image, wanted_height(image, spec))
+    return suggested_palette(figure if grid["gridContrast"] >= 0.06 else image, spec["maxColors"])
+
+
 def probe_grid(file, want, from_scene=None):
     image = np.asarray(Image.open(file).convert("RGBA"))
     check_design_alpha(image)
@@ -162,7 +173,7 @@ def probe_grid(file, want, from_scene=None):
     rows = np.flatnonzero((image[..., 3] >= pixel.ALPHA).any(1))
     restored = round((rows[-1] - rows[0] + 1) / grid["blockSize"][1]) if rows.size and found else 0
     return {"found": found, "source": {"width": w, "height": h}, "logical": {"width": lw, "height": lh},
-            "suggested": suggested, "coarse": found and grid["gridContrast"] < GRID_SURE and restored < want * GRID_COARSE}
+            "suggested": suggested, "coarse": found and grid_is_coarse(grid, restored, want)}
 
 
 def fit_canvas(image, width, height, colors, part="picture"):
@@ -277,6 +288,13 @@ def pixelize(image, spec, run_dir):
         design = pixel.place(design, (width, height), height - 2, width / 2, center_bounds=True)
         return placed, colors, None, recovered, method_name, width, design
     figure, grid = pixel.detect_grid(image, want)
+    if spec.get("requireGrid") and (
+        grid["gridContrast"] < 0.06 or grid_is_coarse(grid, pixel.figure_height(figure), want)
+    ):
+        raise StageFailure(
+            "grid", "다시 그린 원본을 픽셀로 맞추지 못했습니다.", "다시 그린 원본에서 맞출 픽셀 격자를 찾지 못했습니다.",
+            "원본의 픽셀 칸을 읽을 수 없습니다.", "픽셀 칸이 또렷한 그림을 다시 요청해 주세요.",
+        )
     # A weak grid often comes from smooth artwork or from a sprite already at its pixel size.
     if grid["gridContrast"] < 0.06:
         figure = image
@@ -754,6 +772,15 @@ if __name__ == "__main__":
         try:
             print(json.dumps(probe_grid(Path(sys.argv[2]), sys.argv[3], sys.argv[4] if len(sys.argv) > 4 else None)))
         except (StageFailure, OSError, ValueError) as error:
+            sys.exit(str(error))
+        sys.exit(0)
+    if sys.argv[1] == "--design-palette":
+        try:
+            run_dir = Path(sys.argv[2])
+            spec = json.loads((run_dir / "input.json").read_text(encoding="utf-8"))
+            with Image.open(run_dir / "input.png") as source:
+                print(json.dumps(design_palette(np.asarray(source.convert("RGBA")), spec)))
+        except (StageFailure, OSError, ValueError, KeyError, TypeError) as error:
             sys.exit(str(error))
         sys.exit(0)
     if sys.argv[1] == "--layer-candidates":
