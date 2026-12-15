@@ -176,8 +176,8 @@ test('확정한 3D 렌더의 방향을 기존 시안에 넣고 기존 확정 판
       await button(page, '기본값으로 렌더까지').click()
       await expect(button(page, '받기')).toBeEnabled({ timeout: 30_000 })
       await button(page, '받기').click()
-      await page.getByRole('region', { name: '할 일' }).locator('.todo-next .btn-primary').click()
-      await expect(page.locator('.stage-title .hint')).toHaveText('1판 확정')
+      await button(page, '1판으로 확정').click()
+      await expect(page.locator('.ws-state')).toHaveText('1판 확정')
       const render = await new StageStore<SceneDocument>(model, SCENE_STAGES.render).readVersion(1)
       const cut = render.document.render!.pictureSet.directions.find(({ id }) => id === 'w')!.frames[0]
       await button(page, '라이브러리').click()
