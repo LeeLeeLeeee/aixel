@@ -1,0 +1,459 @@
+import { useEffect, useRef, useState } from 'react'
+import type { LibraryPalette } from '../../shared/palettes'
+import {
+  STYLE_INFERENCE_MIN_IMAGES, STYLE_TEST_LIMIT, type LibraryStyle, type StyleDraft, type StyleEdit, type StyleFields,
+  type StyleImageRef, type StyleListItem, type StyleTarget, type StyleTestResult, type StyleUsage
+} from '../../shared/styles'
+import { StyleImageInput } from '../common/StyleImageInput'
+import { TopBar } from '../common/TopBar'
+import { useProfileRefresh } from '../useFocus'
+import { StyleFieldsForm } from './StyleFieldsForm'
+import { StyleError, StyleUseList } from './StyleLibraryParts'
+import { StyleTestPanel } from './StyleTestPanel'
+import { errorText, MANUAL_FIELDS, sameEdit, styleUses, value } from './styleLibraryModel'
+import './styleLibrary.css'
+
+interface Props {
+  root: string
+  target?: StyleTarget
+  onBack: () => void
+  onLibrary: () => void
+  onSaved?: (style: LibraryStyle) => void
+  showUsage?: boolean
+}
+
+export function StyleEditor(props: Props) {
+  return <StyleEditorScreen key={JSON.stringify([props.root, props.target])} {...props} />
+}
+
+async function openStyle(root: string, target?: StyleTarget): Promise<StyleDraft | LibraryStyle> {
+  const api = window.aixelStyles
+  if (!target) return value(await api.createDraft(root))
+  if ('styleId' in target) return value(await api.read(root, target.styleId))
+  const draft = value(await api.listDrafts(root)).find((item) => item.draftId === target.draftId)
+  if (!draft) throw new Error('화풍 초안을 찾을 수 없습니다.')
+  return draft
+}
+
+function StyleEditorScreen({ root, target: entry, onBack, onLibrary, onSaved, showUsage }: Props) {
+  const api = window.aixelStyles
+  const open = useRef<Promise<StyleDraft | LibraryStyle> | null>(null)
+  const [draft, setDraft] = useState<StyleDraft | null>(null)
+  const [saved, setSaved] = useState<LibraryStyle | null>(null)
+  const [fields, setFields] = useState<StyleFields | null>(null)
+  const [images, setImages] = useState<StyleImageRef[]>([])
+  const [ai, setAi] = useState<StyleEdit | null>(null)
+  const [started, setStarted] = useState(false)
+  const [inference, setInference] = useState<'idle' | 'running' | 'failed' | 'stopped'>('idle')
+  const [inferError, setInferError] = useState('')
+  const inferenceId = useRef(0)
+  const [records, setRecords] = useState<StyleTestResult[]>([])
+  const [sessionTests, setSessionTests] = useState<string[]>([])
+  const [historyError, setHistoryError] = useState('')
+  const [historyReady, setHistoryReady] = useState(false)
+  const [paletteList, setPaletteList] = useState<LibraryPalette[]>([])
+  const [sources, setSources] = useState<StyleListItem[]>([])
+  const [source, setSource] = useState('')
+  const [sourceError, setSourceError] = useState('')
+  const [usage, setUsage] = useState<StyleUsage | null>(null)
+  const [usageError, setUsageError] = useState('')
+  const usageRef = useRef<HTMLElement>(null)
+  const profileRefresh = useProfileRefresh(root)
+  const [activity, setActivity] = useState<'save' | 'test' | 'remove' | 'leave' | null>(null)
+  const [error, setError] = useState('')
+  const [draftError, setDraftError] = useState('')
+  const [message, setMessage] = useState('')
+  const [conflict, setConflict] = useState<LibraryStyle | null>(null)
+  const [confirmRemoval, setConfirmRemoval] = useState(false)
+  const [added, setAdded] = useState('')
+  const writes = useRef(Promise.resolve(''))
+  const draftUpdate = useRef<StyleDraft | null>(null)
+  const persistedFields = useRef<StyleFields | null>(null)
+  const [reload, setReload] = useState(0)
+  const [historyReload, setHistoryReload] = useState(0)
+
+  const styleId = saved?.styleId
+  const draftId = draft?.draftId
+  const target = styleId ? { styleId } : draftId ? { draftId } : null
+  const edit: StyleEdit | null = fields && { ...fields, name: fields.name.trim(), representativeImages: images }
+  const dirty = !!edit && !!saved && !sameEdit(edit, saved)
+  const busy = activity !== null || inference === 'running'
+  const enoughImages = images.length >= STYLE_INFERENCE_MIN_IMAGES
+  const loading = !target && !error
+
+  useEffect(() => {
+    let live = true
+    open.current ??= openStyle(root, entry)
+    void open.current.then((document) => {
+      if (!live) return
+      if ('styleId' in document) {
+        setSaved(document)
+        setFields(document)
+      } else {
+        setDraft(document)
+        setFields(document.fields)
+        persistedFields.current = document.fields
+        setStarted(document.fields !== null)
+      }
+      setImages(document.representativeImages)
+    }, (error) => { if (live) setError(errorText(error)) })
+    return () => { live = false }
+  }, [root, entry, reload])
+
+  useEffect(() => {
+    if (!styleId && !draftId) return
+    let live = true
+    const current = styleId ? { styleId } : { draftId: draftId! }
+    setHistoryError('')
+    void api.tests(root, current).then(value).then((items) => {
+      if (!live) return
+      setRecords(items)
+      setHistoryReady(true)
+    }, (error) => {
+      if (!live) return
+      setHistoryError(errorText(error))
+      setHistoryReady(true)
+    })
+    return () => { live = false }
+  }, [api, root, styleId, draftId, historyReload])
+
+  useEffect(() => {
+    let live = true
+    void window.aixelPalettes.list(root).then((response) => {
+      if (live && response.ok) setPaletteList(response.value)
+    }, () => {})
+    if (!entry) void api.list(root).then(value).then((result) => {
+      if (live) setSources(result.styles)
+    }, (error) => { if (live) setSourceError(errorText(error)) })
+    return () => { live = false }
+  }, [api, root, entry, profileRefresh])
+
+  useEffect(() => {
+    if (!styleId) return
+    let live = true
+    void api.usage(root, styleId).then(value).then((result) => {
+      if (!live) return
+      setUsageError('')
+      setUsage(result)
+    }, (error) => { if (live) setUsageError(errorText(error)) })
+    return () => { live = false }
+  }, [api, root, styleId, profileRefresh])
+
+  useEffect(() => {
+    if (showUsage && usageRef.current) usageRef.current.focus()
+  }, [showUsage, styleId])
+
+  async function writeDraft(update: StyleDraft): Promise<string> {
+    try {
+      value(await api.saveDraft(root, update))
+      setDraftError('')
+      return ''
+    } catch (error) {
+      const failure = errorText(error)
+      setDraftError(failure)
+      return failure
+    }
+  }
+
+  // The draft format accepts complete fields. Keep its last valid fields while the name is being edited.
+  function keepDraft(next: StyleFields | null, representativeImages: StyleImageRef[]) {
+    if (!draft) return
+    if (next?.name.trim()) {
+      const { name, description, drawing, pixelization, paletteRef } = next
+      persistedFields.current = { name, description, drawing, pixelization, paletteRef }
+    }
+    const update = { ...draft, fields: persistedFields.current, representativeImages }
+    draftUpdate.current = update
+    writes.current = writes.current.then(() => writeDraft(update))
+  }
+
+  function update(next: StyleFields | null, representativeImages: StyleImageRef[]) {
+    setFields(next)
+    setImages(representativeImages)
+    setAdded('')
+    setMessage('')
+    keepDraft(next, representativeImages)
+  }
+
+  async function infer() {
+    if (!draft || !enoughImages || busy) return
+    const id = ++inferenceId.current
+    setStarted(true)
+    setInference('running')
+    setInferError('')
+    try {
+      const result = value(await api.infer({ root, target: { draftId: draft.draftId }, images }))
+      if (inferenceId.current !== id) return
+      const inferred = { ...result, paletteRef: null }
+      setAi({ ...inferred, representativeImages: images })
+      update(inferred, images)
+      setInference('idle')
+    } catch (error) {
+      if (inferenceId.current !== id) return
+      setInferError(errorText(error))
+      setInference('failed')
+    }
+  }
+
+  async function leave(back: () => void, discard = false) {
+    if (activity) return
+    if (inference === 'running') {
+      ++inferenceId.current
+      setInference('stopped')
+    }
+    setActivity('leave')
+    setError('')
+    try {
+      const failure = await writes.current
+      if (draft && (discard || (!images.length && !fields))) {
+        value(await api.discardDraft(root, draft.draftId))
+      } else if (failure && draftUpdate.current) {
+        writes.current = writeDraft(draftUpdate.current)
+        if (await writes.current) return
+      }
+      back()
+    } catch (error) {
+      setError(errorText(error))
+    } finally {
+      setActivity(null)
+    }
+  }
+
+  function finishFirst(style: LibraryStyle) {
+    setSaved(style)
+    setDraft(null)
+    setFields(style)
+    setImages(style.representativeImages)
+    setDraftError('')
+    setMessage('1판 저장됨')
+    onSaved?.(style)
+  }
+
+  async function duplicate() {
+    const existing = sources.find((style) => style.styleId === source)
+    if (!existing || busy) return
+    setActivity('save')
+    setError('')
+    try {
+      await writes.current
+      const style = value(await api.duplicate(root, { styleId: existing.styleId, version: existing.version }, `${existing.name} 복제`))
+      setRecords([])
+      finishFirst(style)
+      if (draft && !images.length) value(await api.discardDraft(root, draft.draftId))
+    } catch (error) {
+      setError(errorText(error))
+    } finally {
+      setActivity(null)
+    }
+  }
+
+  async function save() {
+    if (!edit?.name || busy) return
+    setActivity('save')
+    setError('')
+    setMessage('')
+    try {
+      await writes.current
+      if (!saved && draft) {
+        finishFirst(value(await api.publishDraft(root, draft.draftId, edit)))
+        return
+      }
+      if (!saved) return
+      const response = await api.save(root, saved.styleId, saved.version, edit)
+      if (!response.ok) {
+        const latest = await api.read(root, saved.styleId)
+        if (latest.ok && latest.value.version !== saved.version) {
+          setConflict(latest.value)
+          return
+        }
+      }
+      const next = value(response)
+      setSaved(next)
+      setFields(next)
+      setImages(next.representativeImages)
+      setSessionTests([])
+      setMessage(`${next.version}판 저장됨`)
+    } catch (error) {
+      setError(errorText(error))
+    } finally {
+      setActivity(null)
+    }
+  }
+
+  async function requestTest(subject: string): Promise<string> {
+    if (!target || !edit?.name || busy) return ''
+    setActivity('test')
+    try {
+      const version = saved && !dirty ? saved.version : null
+      const result = value(await api.test({ root, target, subject, version, edit }))
+      setRecords((items) => [...items, result].slice(-STYLE_TEST_LIMIT))
+      if (saved && version === null) setSessionTests((ids) => [...ids, result.testId].slice(-STYLE_TEST_LIMIT))
+      return ''
+    } catch (error) {
+      return errorText(error)
+    } finally {
+      setActivity(null)
+    }
+  }
+
+  async function removeTest(testId: string): Promise<string> {
+    if (!target || busy) return ''
+    setActivity('remove')
+    try {
+      value(await api.removeTest(root, target, testId))
+      setRecords((items) => items.filter((item) => item.testId !== testId))
+      return ''
+    } catch (error) {
+      return errorText(error)
+    } finally {
+      setActivity(null)
+    }
+  }
+
+  async function removeStyle() {
+    if (!saved || busy) return
+    if (!confirmRemoval) {
+      setConfirmRemoval(true)
+      return
+    }
+    setActivity('remove')
+    setError('')
+    setConfirmRemoval(false)
+    try {
+      const result = value(await api.remove(root, saved.styleId))
+      if (result.deleted) onBack()
+      else setUsage(result)
+    } catch (error) {
+      setError(errorText(error))
+    } finally {
+      setActivity(null)
+    }
+  }
+
+  const title = saved?.name ?? '새 화풍'
+  const first = !!draft && !started
+  const canTest = !!edit?.name
+  const blocked = !!usage && (usage.assets.length > 0 || usage.profiles.length > 0)
+  const stage = inference === 'running' ? '초안 채우는 중'
+    : inference === 'failed' ? '초안 채우지 못함'
+    : inference === 'stopped' ? '초안 채우기 그만둠' : ''
+  const saveStatus = activity === 'save' ? '저장하는 중'
+    : conflict ? `최신 판 ${conflict.version}판 · 지금 고친 값은 다시 읽으면 지워집니다.`
+    : first && !enoughImages ? '그림 3장부터'
+    : message || (target && !first && !canTest && fields ? '화풍 이름 필요'
+      : saved ? dirty ? '바뀜 · 저장 전' : '바뀐 값 없음' : '')
+
+  const pictureInput = target && <section className={`card style-representative ${first ? 'style-representative-start' : ''}`}
+    aria-label={first ? '그림 넣기' : undefined}>
+    <div className="style-card-title"><h2>{first ? '그림 넣기' : '대표 그림'}</h2><small>{images.length}장</small></div>
+    <StyleImageInput root={root} target={target} images={images} disabled={busy} minImages={first ? STYLE_INFERENCE_MIN_IMAGES : undefined}
+      minimumStatus="그림 3장부터" onChange={(next) => update(fields, next)} />
+    {added && <span className="style-note" role="status">{added}</span>}
+  </section>
+
+  return <div className="app style-editor">
+    <TopBar root={root} localWork={inference === 'running' ? stage : activity === 'test' ? '시험 그림 그리는 중' : undefined}
+      crumbs={[
+        { label: '라이브러리', onClick: () => void leave(onLibrary), disabledWhy: activity ? '처리 중' : null },
+        { label: '화풍', onClick: () => void leave(onBack), disabledWhy: activity ? '처리 중' : null },
+        { label: title }
+      ]} />
+    <header className="style-editor-heading">
+      <h1>{title}</h1>
+      <span className="style-note" role="status">{saved
+        ? `${saved.version}판${usage ? ` · ${styleUses(usage)}` : ''}` : ai ? '초안 채움' : fields ? '저장 전' : ''}</span>
+    </header>
+    <main className="page style-editor-page">
+      {loading && <span role="status">화풍 읽는 중</span>}
+      {!target && error && <div className="style-actions">
+        <span role="status">화풍 읽기 실패</span><StyleError error={error} />
+        <button className="btn" type="button" onClick={() => { setError(''); open.current = null; setReload((n) => n + 1) }}>다시 읽기</button>
+      </div>}
+      {target && (first ? <div className="style-editor-grid style-start">
+        {pictureInput}
+        <div className="style-editor-column">
+          <section className="card style-next" aria-label="다음 순서">
+            <h2>다음 순서</h2>
+            <ul><li>그림 3장 이상 넣기</li><li>AI 초안 채우기</li><li>시험 그림으로 값 다듬기</li><li>저장 · 1판</li></ul>
+          </section>
+          <section className="card style-duplicate" aria-label="복제">
+            <h2>복제</h2>
+            <div className="style-actions">
+              <select aria-label="복제할 화풍" value={source} disabled={busy} onChange={(event) => setSource(event.target.value)}>
+                <option value="">고르지 않음</option>
+                {sources.map((style) => <option key={style.styleId} value={style.styleId}>{style.name} · {style.version}판</option>)}
+              </select>
+              <button type="button" className="btn" disabled={!source || busy} onClick={() => void duplicate()}>복제</button>
+              <span className="style-note">{sourceError ? '복제할 화풍을 읽을 수 없음' : !source ? '고를 화풍 필요' : ''}</span>
+              <StyleError error={sourceError} />
+            </div>
+          </section>
+        </div>
+      </div> : <div className="style-editor-grid">
+        <div className="style-editor-column">
+          <StyleFieldsForm root={root} fields={fields} baseline={saved ?? ai} palettes={paletteList} ai={!!ai && !saved} disabled={busy}
+            state={stage} showStatus={!!draft} statusError={inferError} onChange={(next) => update(next, images)}
+            actions={stage && inference !== 'running' ? <>
+              <button type="button" className="btn" onClick={() => {
+                setInference('idle')
+                setInferError('')
+                update(MANUAL_FIELDS, images)
+              }} disabled={busy}>직접 채우기</button>
+              {!enoughImages && <span className="style-note">그림 3장부터</span>}
+              <button type="button" className="btn btn-primary" disabled={!enoughImages || busy} onClick={() => void infer()}>다시 시도</button>
+            </> : undefined} />
+          {saved && <section className="card style-usage" aria-label="이 화풍을 쓰는 에셋" ref={usageRef} tabIndex={-1}>
+            <div className="style-card-title"><h2>이 화풍을 쓰는 에셋</h2><small>{usage?.assets.length}</small></div>
+            {usage && <StyleUseList usage={usage} />}
+            <div className="style-actions">
+              <button type="button" className="btn" disabled={busy || !usage || blocked || !!usageError}
+                onClick={() => void removeStyle()}>{confirmRemoval ? '화풍 지우기 확인' : '화풍 지우기'}</button>
+              {confirmRemoval && <button type="button" className="btn" onClick={() => setConfirmRemoval(false)}>취소</button>}
+              <span className="style-warning" role="status">{usageError ? '사용처 읽기 실패 · 지울 수 없음'
+                : blocked ? `지울 수 없음 · ${styleUses(usage)}` : confirmRemoval ? '화풍과 시험 기록을 지웁니다.' : ''}</span>
+              <StyleError error={usageError} />
+            </div>
+          </section>}
+        </div>
+        <div className="style-editor-column">
+          {pictureInput}
+          {historyReady && <StyleTestPanel root={root} target={target} records={records} ready={canTest} baseline={ai}
+            saved={saved} sessionTests={sessionTests} hasFields={!!fields} images={images} testing={activity === 'test'} disabled={busy}
+            onTest={requestTest} onRemove={removeTest} onAdd={(test) => {
+              update(fields, [...images, { ...test.image, name: `시험 ${test.number}` }])
+              setAdded(`시험 ${test.number} 더함`)
+            }} />}
+          {historyError && <div className="style-actions"><span role="status">시험 기록 읽기 실패</span><StyleError error={historyError} />
+            <button type="button" className="btn" disabled={busy} onClick={() => setHistoryReload((n) => n + 1)}>기록 다시 읽기</button></div>}
+        </div>
+      </div>)}
+    </main>
+    <footer className="style-editor-footer">
+      <div className="style-actions">
+        <button type="button" className="btn" disabled={activity !== null} onClick={() => {
+          if (inference !== 'running') {
+            void leave(onBack)
+            return
+          }
+          ++inferenceId.current
+          setInference('stopped')
+        }}>{saved ? '취소' : '그만두기'}</button>
+        {draft && <button type="button" className="btn" disabled={busy} onClick={() => void leave(onBack, true)}>초안 버리기</button>}
+      </div>
+      <div className="style-actions style-footer-right">
+        {dirty && usage && usage.assets.length > 0 && <span className="style-note">쓰는 에셋 {usage.assets.length} · 기존 판 유지</span>}
+        <span className="style-note" role="status">{error && target ? '화풍 작업 실패' : draftError ? '초안 저장 실패' : saveStatus}</span>
+        {target && <StyleError error={error || draftError} />}
+        {conflict && <button type="button" className="btn" onClick={() => {
+          setSaved(conflict)
+          setFields(conflict)
+          setImages(conflict.representativeImages)
+          setConflict(null)
+        }}>최신 판 다시 읽기</button>}
+        {first ? <button type="button" className="btn btn-primary" disabled={!enoughImages || busy} onClick={() => void infer()}>초안 채우기</button>
+          : target && <button type="button" className="btn btn-primary" disabled={!canTest || busy || !!conflict || (!!saved && !dirty)}
+            onClick={() => void save()}>{saved ? dirty ? `새 판 저장 · ${saved.version + 1}판` : '저장' : '저장 · 1판'}</button>}
+      </div>
+    </footer>
+  </div>
+}

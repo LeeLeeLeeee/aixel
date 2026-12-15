@@ -27,7 +27,7 @@ export function handleStyleImagePaste(
     ?? Array.from(event.clipboardData.items)
       .find(({ kind, type }) => kind === 'file' && type.startsWith('image/'))?.getAsFile()
   if (file) receive(file)
-  else report('그림이 아님')
+  else report('클립보드에 그림 없음')
 }
 
 function StyleThumbnail({ root, target, image }: Pick<Props, 'root' | 'target'> & { image: StyleImageRef }) {
@@ -105,7 +105,9 @@ function StyleImageField(props: Props) {
   async function paste(file?: Blob): Promise<void> {
     await run(async () => {
       const bytes = file ? new Uint8Array(await file.arrayBuffer()) : undefined
-      add([value(await window.aixelStyles.pasteImage(root, target, bytes))])
+      const result = await window.aixelStyles.pasteImage(root, target, bytes)
+      if (!result.ok && result.error === '그림이 아님') throw new Error('클립보드에 그림 없음')
+      add([value(result)])
     })
   }
 
