@@ -34,6 +34,8 @@ export interface LaunchSpec {
   pixelization?: boolean
   disabledMcpServers?: string[]
   images?: string[]
+  /** A mixed text and image user turn, with MCP available. */
+  attachImages?: boolean
   /** W55b: the run reads only its prompt and answers in words (a JSON object): no pictures, files, tools or shell. */
   textOnly?: boolean
   choice: RunChoice
@@ -112,6 +114,14 @@ export function claudeRuleProblem(spec: LaunchSpec): string | null {
 /** One exact command as Bash rules: written plainly and with every word in double quotes (as a prompt shows it). */
 const commandRules = (argv: string[]): string[] => [`Bash(${argv.join(' ')})`, `Bash(${argv.map((w) => (/^\d+$/.test(w) ? w : `"${w}"`)).join(' ')})`]
 
+export function claudeImageTurn(prompt: string, images: Buffer[]): string {
+  const content = [
+    { type: 'text', text: prompt },
+    ...images.map((image) => ({ type: 'image', source: { type: 'base64', media_type: 'image/png', data: image.toString('base64') } }))
+  ]
+  return JSON.stringify({ type: 'user', message: { role: 'user', content }, parent_tool_use_id: null }) + '\n'
+}
+
 /**
  * Headless Claude Code: `dontAsk` refuses every call no rule allows. The rules allow reading, the aixel tools,
  * and writing inside `write`. `--strict-mcp-config` keeps the user's other MCP servers out.
@@ -121,7 +131,7 @@ export function claudeArgs(spec: LaunchSpec): string[] {
   const mcp = { mcpServers: spec.standalone ? {} : { [MCP_NAME]: { type: 'http', url: spec.mcpUrl, headers: { Authorization: `Bearer ${spec.token}` } } } }
   return [
     '-p',
-    spec.imagesOnly ? claudeImagePrompt(spec.prompt, spec.images ?? []) : spec.prompt,
+    ...(spec.attachImages ? ['--input-format', 'stream-json'] : [spec.imagesOnly ? claudeImagePrompt(spec.prompt, spec.images ?? []) : spec.prompt]),
     '--output-format',
     'stream-json',
     '--verbose',

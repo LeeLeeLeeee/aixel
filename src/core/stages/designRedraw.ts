@@ -3,6 +3,7 @@ import type {
   DesignCandidateRedraw, DesignFeature, DesignRedrawAction, DesignRedrawOutcome, DesignRedrawView, DesignStyleSeen, DesignPixelizationView, StageTarget
 } from '../../shared/stages'
 import type { AssetStyleSnapshot, PixelizationRequest, PixelizationSize, StyleFields, StyleImageRef, StylePixelization, StyleRedrawResult, StyleRef } from '../../shared/styles'
+import type { PixelBox } from '../../shared/characterTasks'
 import type { AssetHandle } from '../asset'
 import { exists, readJson, writeJsonAtomic } from '../fsx'
 import { readPalette } from '../palette'
@@ -35,7 +36,11 @@ interface PixelizationPictures {
   draft: StyleImageRef
   result: StyleImageRef
   palette: string[]
+  fit?: DesignFit
 }
+
+export interface DesignFit { source: PixelBox; result: PixelBox }
+export interface ReferenceFit extends DesignFit { sourceHash: string; width: number; height: number }
 
 type PixelizationOutcome = ({ state: 'ready' } & PixelizationPictures) | { state: 'failed'; error: string } | { state: 'canceled' }
 type PixelizationRecord = { runId: string; at: string; targetSize: PixelizationSize }
@@ -64,6 +69,7 @@ interface RedrawFile {
   schemaVersion: 1
   candidates: Record<string, CandidateRecord>
   versions?: Record<string, ConfirmedRedraw>
+  referenceFits?: Record<string, ReferenceFit>
 }
 
 const emptyRecord = (): CandidateRecord => ({ features: null, removed: [], running: null, last: null, received: null, use: 'preview' })
@@ -403,7 +409,7 @@ export async function actDesignRedraw(target: StageTarget, action: DesignRedrawA
           const { runId, targetSize, source, draft, result, palette } = last
           const picture = await redrawPicture(asset, runId, result, palette)
           validatePixelization(picture.image, targetSize, palette)
-          pixelization.received = { runId, at: new Date().toISOString(), targetSize, source, draft, result, palette }
+          pixelization.received = { runId, at: new Date().toISOString(), targetSize, source, draft, result, palette, fit: last.fit }
           record.use = 'redraw'
         }
         pixelization.last = null
@@ -481,7 +487,25 @@ export async function redrawRunning(asset: AssetHandle): Promise<boolean> {
   return !!file && designWorkRunning(asset, file)
 }
 
-export interface RedrawPicture { runId: string; fitted: StyleImageRef; bytes: Buffer<ArrayBuffer>; image: Rgba; palette?: string[] }
+export interface RedrawPicture {
+  runId: string; fitted: StyleImageRef; bytes: Buffer<ArrayBuffer>; image: Rgba; palette?: string[]; referenceFit?: ReferenceFit
+}
+
+export async function designReferenceRecord(asset: AssetHandle, version: number, candidateId?: string) {
+  const file = await readFile(asset)
+  const record = candidateId ? file.candidates[candidateId] : null
+  return { improved: (record?.improved ?? record?.received)?.original, fit: file.referenceFits?.[version] }
+}
+
+/** The caller holds the graph lock. Old confirmed designs may have no retained fit. */
+export async function rememberReferenceFit(asset: AssetHandle, version: number, fit?: ReferenceFit): Promise<void> {
+  const file = await readFile(asset)
+  if (!fit && !file.referenceFits?.[version]) return
+  const referenceFits = { ...file.referenceFits }
+  if (fit) referenceFits[version] = fit
+  else delete referenceFits[version]
+  await writeJsonAtomic(filePath(asset), { ...file, referenceFits })
+}
 
 async function redrawPicture(asset: AssetHandle, runId: string, fitted: StyleImageRef, palette?: string[]): Promise<RedrawPicture> {
   const bytes = Buffer.from(await asset.blobs.get({ hash: fitted.hash, ext: 'png' }))
@@ -493,7 +517,11 @@ export async function receivedRedraw(asset: AssetHandle, candidateId: string, ru
   const record = (await readFile(asset)).candidates[candidateId]
   const pixelized = record?.pixelization?.received
   if (pixelized?.runId === runId) {
-    return redrawPicture(asset, runId, pixelized.result, pixelized.palette)
+    const picture = await redrawPicture(asset, runId, pixelized.result, pixelized.palette)
+    if (pixelized.fit) picture.referenceFit = {
+      ...pixelized.fit, sourceHash: pixelized.source.hash, width: picture.image.width, height: picture.image.height
+    }
+    return picture
   }
   const received = pixelized ? null : record?.received
   if (!received || received.runId !== runId) throw new Error('받은 픽셀화 결과가 바뀌었습니다. 다시 확인해 주세요.')
@@ -502,8 +530,9 @@ export async function receivedRedraw(asset: AssetHandle, candidateId: string, ru
 
 /** 리뷰 1·2: the 다시 그린 안 a design version handed over, or null when it handed its 게임 크기 미리보기. */
 export async function confirmedRedraw(asset: AssetHandle, version: number): Promise<RedrawPicture | null> {
-  const used = (await readFile(asset)).versions?.[String(version)]
-  return used ? redrawPicture(asset, used.runId, used.fitted, used.palette) : null
+  const file = await readFile(asset)
+  const used = file.versions?.[String(version)]
+  return used ? { ...await redrawPicture(asset, used.runId, used.fitted, used.palette), referenceFit: file.referenceFits?.[version] } : null
 }
 
 /** Records what a new design version handed over. The caller holds the asset's graph lock. */

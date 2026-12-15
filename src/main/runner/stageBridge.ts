@@ -69,6 +69,7 @@ export interface StageBridge<P extends PreparedRun = PreparedRun, S extends Scri
    * one shell command (argv) the prompt tells a Claude run to call, the picture script; it is allowed exactly.
    */
   prepareDesignRun?(prepared: P, runDir: string): Promise<{ prompt: string; count: number; command?: string[]; images?: string[]; notice?: string }>
+  regionReferenceImages?(prepared: P, runDir: string): Promise<string[]>
   prepareStageCli?(prepared: P, runDir: string): Promise<{
     prompt: string; write?: boolean; imagesOnly?: boolean; textOnly?: boolean; images?: string[]; command?: string[]; repeatOnce?: boolean; reviewGroups?: { prompt: string; images: string[] }[]; withMcp?: boolean
     /** A drawing run: how many PNGs it leaves as `out/candidate-1.png` … (an agy run's pictures are copied there). */

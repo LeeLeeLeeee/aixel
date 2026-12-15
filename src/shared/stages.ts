@@ -202,6 +202,7 @@ export type UpstreamChoice = 'keep' | 'restart'
 
 /** Where a redo starts from: the current draft, or the stage's input version (clean). */
 export type RedoBase = 'draft' | 'input'
+export type RegionReferenceKind = 'improved' | 'design'
 
 /**
  * 다시 요청 네 가지 (plan 4-5). Earlier tries stay: a redo never removes candidates, drafts or versions.
@@ -212,7 +213,7 @@ export type RedoBase = 'draft' | 'input'
  */
 export type RedoRequest =
   | { kind: 'reason'; reason: string }
-  | { kind: 'painted'; reason: string; cells: CellPoint[] }
+  | { kind: 'painted'; reason: string; cells: CellPoint[]; omitReference?: boolean }
   | { kind: 'cuts'; reason: string; frameIds: string[]; overwriteHand?: boolean }
   | { kind: 'restart'; reason: string | null }
 
@@ -475,6 +476,7 @@ export interface StageView {
   /** The draft, if any: where it started and whether it differs from the latest version. */
   draft: {
     documentHash: string
+    regionReference?: RegionReferenceKind
     /** W66 리뷰 10: 05 관절 only: the joints the screen draws over `preview`. */
     rig?: RunRigSnapshot | null
     /** The joints generated before editing the first 05 draft. */

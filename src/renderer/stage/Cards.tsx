@@ -1,4 +1,5 @@
 import { useEffect, useId, useState } from 'react'
+import { RegionReferenceToggle } from '../common/RegionReferenceToggle'
 import { RUN_TOOL_LABELS, type CleanCellSpan, type CleanupOption, type CleanupOverrides, type CleanupReview, type OverlapCell, type RunLog, type RunResult, type RunView, type RunWorker } from '../../shared/runs'
 import { MANNEQUIN_STAGE } from '../../shared/mannequin'
 import { checkStateWord, type CheckReport, type StageBody, type StageCheck, type StageView, type UpstreamChange } from '../../shared/stages'
@@ -889,6 +890,9 @@ export function RedoCard({ stage, form, setForm, input, scope, pick, why, onSend
       <p className="strong scope-line">범위: {scope}</p>
       {before}
       {pick}
+      {form.kind === 'painted' && worker.type === 'cli' && worker.choice.tool !== 'agy' && stage.draft?.regionReference
+        ? <RegionReferenceToggle kind={stage.draft.regionReference} omitted={form.omitReference ?? false} setOmitted={(omitReference) => setForm({ ...form, omitReference })} />
+        : null}
       {cleanup ? (
         <div className="cleanup-ai-fields">
           <label className="cleanup-toggle">

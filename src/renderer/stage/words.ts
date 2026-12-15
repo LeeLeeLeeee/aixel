@@ -255,6 +255,7 @@ export interface RedoForm {
   kind: RedoKind
   reason: string
   painted: CellPoint[]
+  omitReference?: boolean
   /** 01: how many new candidates. */
   count: number
   /** Restart / first run of 02·03·04: the input stage's confirmed version, or null for the newest. */
@@ -316,7 +317,7 @@ export function redoTask(stage: StageView, form: RedoForm): RunTask {
   if (marksPoints(stage, form) && !reason) return { kind: 'stage' }
   const redo: RedoRequest =
     form.kind === 'reason' ? { kind: 'reason', reason }
-      : form.kind === 'painted' ? { kind: 'painted', reason, cells: form.painted }
+      : form.kind === 'painted' ? { kind: 'painted', reason, cells: form.painted, ...(form.omitReference ? { omitReference: true } : {}) }
         : form.kind === 'cuts' ? { kind: 'cuts', reason, frameIds: form.cuts }
           : { kind: 'restart', reason: reason || null }
   if (!stage.def.candidates) return { kind: 'redo', redo }
