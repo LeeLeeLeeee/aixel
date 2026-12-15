@@ -59,9 +59,8 @@ export async function tallCopy(name: string) {
   }
   await settings(true)
   const launch = { ...fixture.launch, env: { ...fixture.launch.env, PATH: `${bin}:${process.env.PATH ?? ''}`, CODEX_HOME: join(dir, 'codex-account'), CLAUDE_CONFIG_DIR: join(dir, 'claude-account'), QUIET_WINDOW: '1' } }
-  /** `video`: a folder to record the window into (the walkthrough recordings). */
-  const open = async (work: (page: Page, app: ElectronApplication) => Promise<void>, video?: string) => {
-    const app = await electron.launch(video ? { ...launch, recordVideo: { dir: video, size: { width: 1280, height: 720 } } } : launch)
+  const open = async (work: (page: Page, app: ElectronApplication) => Promise<void>) => {
+    const app = await electron.launch(launch)
     try {
       const page = await app.firstWindow()
       page.setDefaultTimeout(10_000)
