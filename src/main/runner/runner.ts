@@ -47,9 +47,10 @@ import { libraryPaths, openLibrary } from '../../core/library'
 import { documentHash, StageStore } from '../../core/stage'
 import { scriptCleanupReview, type CleanupJudge } from '../../core/stages/cleanupReview'
 import { withStageLock } from '../../core/stageLock'
+import { prepareAgyPixelization } from './agy'
 import { createLineReader, oneLine, type LineEvent } from './activity'
 import { ACCOUNT_ENV, findTool, toolEnv, withAccount } from './executable'
-import { claudeImageTurn, codexReviewServers, TOOL_SPECS, unseenReason, type LaunchSpec, type Looking, type ToolState } from './launch'
+import { claudeImageTurn, codexReviewServers, MCP_NAME, TOOL_SPECS, unseenReason, type LaunchSpec, type Looking, type ToolState } from './launch'
 import { methodContext, prepareMethod, registeredRuns, verifyMethodInputs, type MethodRecord } from './methodRun'
 import { newOwner, ownerAlive, parseOwner, type RunOwner } from './owner'
 import { createRunResults, type RunResultRecord, type RunResultSource } from './runResults'
@@ -205,7 +206,7 @@ function signalGroup(child: ChildProcess, signal: NodeJS.Signals): void {
 }
 
 /** One picture-only Codex session per batch of candidates, shared with the cleanup runner. */
-interface CodexPictureOptions {
+interface PictureRunOptions {
   path?: string | null
   signal?: AbortSignal
   pixelization?: { url: string; token: string }
@@ -215,44 +216,52 @@ interface CodexPictureOptions {
   grace?: number
 }
 
-export function codexCleanupJudge(choice: Omit<RunChoice, 'tool'>, cwd: string, options: CodexPictureOptions = {}): CleanupJudge {
-  return codexPictureRun(choice, cwd, options, false)
+export function codexCleanupJudge(choice: Omit<RunChoice, 'tool'>, cwd: string, options: PictureRunOptions = {}): CleanupJudge {
+  return pictureRun({ ...choice, tool: 'codex' }, cwd, options, false)
 }
 
 /** Standalone picture requests use the configured account and leave the generated PNG in the working directory. */
 export function codexStyleDraw(choice: Omit<RunChoice, 'tool'>, cwd: string, signal: AbortSignal): CleanupJudge {
-  return codexPictureRun(choice, cwd, { signal }, true)
+  return pictureRun({ ...choice, tool: 'codex' }, cwd, { signal }, true)
 }
 
-export function codexPixelization(
-  choice: Omit<RunChoice, 'tool'>, cwd: string, signal: AbortSignal, pixelization: { url: string; token: string }
+export function runPixelization(
+  choice: RunChoice, cwd: string, signal: AbortSignal, pixelization: { url: string; token: string }
 ): CleanupJudge {
-  return codexPictureRun(choice, cwd, { signal, pixelization }, false)
+  return pictureRun(choice, cwd, { signal, pixelization }, false)
 }
 
-function codexPictureRun(choice: Omit<RunChoice, 'tool'>, cwd: string, options: CodexPictureOptions, draw: boolean): CleanupJudge {
+function pictureRun(choice: RunChoice, cwd: string, options: PictureRunOptions, draw: boolean): CleanupJudge {
   const { signal = new AbortController().signal, pixelization } = options
   let disabledMcpServers: string[] | undefined
   return async ({ prompt, images }) => {
     signal.throwIfAborted()
     const invalid = modelProblem(choice.model) ?? modelProblem(choice.effort)
     if (invalid) throw new Error(invalid)
-    const located = await findTool('codex', options.path ?? null)
+    const { tool } = choice
+    const cli = TOOL_SPECS[tool]
+    const label = RUN_TOOL_LABELS[tool]
+    const located = await findTool(tool, options.path ?? null)
     if ('problem' in located) throw new Error(located.problem)
-    const env = withAccount('codex', choice.account, await toolEnv(located.path))
+    const env = withAccount(tool, choice.account, await toolEnv(located.path))
     const spec: LaunchSpec = {
-      prompt, images, cwd, choice: { ...choice, tool: 'codex' },
+      prompt, images, cwd, choice,
       standalone: !pixelization, imagesOnly: !draw && !pixelization, design: draw, pixelization: !!pixelization,
       mcpUrl: pixelization?.url ?? '', token: pixelization?.token ?? '', write: draw ? [cwd] : [], commands: []
     }
-    if (!draw) {
+    if (tool === 'codex' && !draw) {
       disabledMcpServers ??= await codexReviewServers(located.path, cwd, env, signal)
       spec.disabledMcpServers = disabledMcpServers
     }
-    TOOL_SPECS.codex.prepare(spec, env, { looking: null })
+    if (tool === 'agy') await prepareAgyPixelization(spec, MCP_NAME)
+    else {
+      const why = cli.prepare(spec, env, { looking: null })
+      if (why) throw new Error(why)
+    }
+    const opened = new Set<string>()
     signal.throwIfAborted()
-    return new Promise<string>((resolve, reject) => {
-      const child = spawn(located.path, TOOL_SPECS.codex.args(spec), { cwd, env, detached: true, stdio: ['ignore', 'pipe', 'pipe'] })
+    return new Promise<string>((complete, reject) => {
+      const child = spawn(located.path, cli.args(spec), { cwd, env, detached: true, stdio: ['ignore', 'pipe', 'pipe'] })
       options.started?.(child, env.CODEX_HOME)
       let killTimer: NodeJS.Timeout | undefined
       const stop = () => {
@@ -265,7 +274,7 @@ function codexPictureRun(choice: Omit<RunChoice, 'tool'>, cwd: string, options: 
         timedOut = true
         stop()
       }, draw || pixelization ? 300_000 : 60_000)
-      const readLine = createLineReader('codex')
+      const readLine = createLineReader(tool)
       let end: LineEvent['end']
       let problem: string | undefined
       splitLines(child.stdout, (line) => {
@@ -273,9 +282,16 @@ function codexPictureRun(choice: Omit<RunChoice, 'tool'>, cwd: string, options: 
         for (const event of readLine(line)) {
           if (event.end) end = event.end
           if (event.error) problem = event.error
+          if (event.opened) opened.add(resolve(cwd, event.opened))
         }
       })
-      splitLines(child.stderr, (line) => options.output?.(`[stderr] ${line}`))
+      splitLines(child.stderr, (line) => {
+        options.output?.(`[stderr] ${line}`)
+        if (cli.stopOnStderr?.pattern.test(line)) {
+          problem = cli.stopOnStderr.detail
+          stop()
+        }
+      })
       child.on('error', (error) => { problem = error.message })
       child.on('exit', stop)
       child.on('close', (code) => {
@@ -283,11 +299,14 @@ function codexPictureRun(choice: Omit<RunChoice, 'tool'>, cwd: string, options: 
         clearTimeout(killTimer)
         signal.removeEventListener('abort', stop)
         options.ended?.()
+        const unseen = pixelization
+          ? unseenReason(end?.message ?? null) ?? cli.unopened?.({ images, opened, failed: new Map() }) : null
         if (signal.aborted) reject(signal.reason)
-        else if (timedOut) reject(new Error(draw ? '그림을 기다리는 시간이 초과됐습니다.' : pixelization ? 'Codex가 픽셀화 초안을 손질할 시간이 초과됐습니다.' : 'Codex 판단 시간이 초과됐습니다.'))
+        else if (timedOut) reject(new Error(draw ? '그림을 기다리는 시간이 초과됐습니다.' : pixelization ? `${label} 손질 시간이 초과됐습니다.` : 'Codex 판단 시간이 초과됐습니다.'))
         else if (problem || code !== 0 || !end?.ok || (!draw && !pixelization && !end.message)) {
-          reject(new Error(problem ?? end?.message ?? `Codex 응답을 받지 못했습니다 (종료 ${code}).`))
-        } else resolve(end.message ?? '')
+          reject(new Error(problem ?? end?.message ?? `${label} 응답을 받지 못했습니다 (종료 ${code}).`))
+        } else if (unseen) reject(new Error(unseen))
+        else complete(end.message ?? '')
       })
     })
   }

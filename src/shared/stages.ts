@@ -17,7 +17,7 @@ import type { KindFinish, KindPanel, KindPanelView } from './kinds'
 import type { LayeredDoc } from './layered/types'
 import type { PropCanvasResult, PropCanvasSide, PropCanvasSize, PropCanvasView } from './propCanvas'
 import type { DirectionPicture, DirectionSetName } from './rig'
-import type { PixelLogicalSize, RunRigSnapshot } from './runs'
+import type { PixelLogicalSize, RunRigSnapshot, RunTool } from './runs'
 import type { CheckOffRow, CheckSettingsView } from './checkSettings'
 import type { LayerPictureRequest, LayerPictureResize, LayerPictureResult, LayerPictureSelection } from './layered/pictureRequests'
 
@@ -731,7 +731,8 @@ export interface DesignPixelizationView {
     runId: string
     startedAt: string
     phaseAt: string
-    phase: 'draft' | 'codex'
+    phase: 'draft' | 'ai' | 'codex'
+    tool?: RunTool
     targetSize: PixelizationSize
   } | null
   last: (PixelizationResult & (

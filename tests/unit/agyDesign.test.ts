@@ -3,7 +3,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { createLineReader } from '../../src/main/runner/activity'
-import { agyArgs, collectAgyPictures } from '../../src/main/runner/agy'
+import { collectAgyPictures } from '../../src/main/runner/agy'
+import { TOOL_SPECS } from '../../src/main/runner/launch'
 import { agyDrawSteps } from '../../src/core/stages/agyDraw'
 
 const ID = '1365f7b3-da14-412c-943e-742c1e53ac34'
@@ -29,7 +30,7 @@ describe('M12e agy 실행 읽기', () => {
   })
 
   it('agy 인자: 셸 없이 편집만, stream-json, 모델 기본값', () => {
-    const args = agyArgs({ prompt: '그려', cwd: '/run', mcpUrl: '', token: '', design: true, write: ['/run'], commands: [], choice: { tool: 'agy', account: null, model: null, effort: null } })
+    const args = TOOL_SPECS.agy.args({ prompt: '그려', cwd: '/run', mcpUrl: '', token: '', design: true, write: ['/run'], commands: [], choice: { tool: 'agy', account: null, model: null, effort: null } })
     expect(args).toEqual(expect.arrayContaining(['--output-format', 'stream-json', '--mode', 'accept-edits', '--model', 'gemini-4-neon-high']))
     expect(args[args.indexOf('-p') + 1]).toContain('그려')
     expect(agyDrawSteps(2, ['/run/reference-1.png'])).toContain('PNG 2장')

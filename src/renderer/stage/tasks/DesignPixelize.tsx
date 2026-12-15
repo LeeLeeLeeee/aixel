@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { RUN_TOOLS, RUN_TOOL_LABELS, type RunTool } from '../../../shared/runs'
 import { ErrorDetail } from './DesignRedraw'
 
 /**
@@ -186,14 +187,14 @@ export const targetWords = (t: PixelizeTarget | null): string => t ? `${t.width}
 export type PixelizeState =
   | { kind: 'none' }
   | { kind: 'draft'; seconds: number }
-  | { kind: 'codex'; seconds: number }
+  | { kind: 'ai'; tool: RunTool; seconds: number }
   | { kind: 'ready' }
   | { kind: 'failed'; error: string }
   | { kind: 'canceled' }
 
 /** 픽셀화's word, the same on its card and on the flow line. */
 export function pixelizeStateWord(state: PixelizeState, received: boolean): string {
-  return state.kind === 'draft' ? '초안 만드는 중' : state.kind === 'codex' ? `Codex 손질 중 · ${state.seconds}초`
+  return state.kind === 'draft' ? '초안 만드는 중' : state.kind === 'ai' ? `${RUN_TOOL_LABELS[state.tool]} 손질 중 · ${state.seconds}초`
     : state.kind === 'ready' ? '받기 전' : state.kind === 'failed' ? '픽셀화하지 못함' : received ? '받음'
       : state.kind === 'canceled' ? '그만둠' : '없음'
 }
@@ -202,11 +203,13 @@ export function pixelizeStateWord(state: PixelizeState, received: boolean): stri
  * 픽셀화 card: 목표 크기(바꾸기), 원본, 진행, 그만두기, 실패 까닭. 받기 is the main button (it goes on to 픽셀 손질, where
  * the details are fixed by hand); 다시 픽셀화 and 버리기 stay small. No automatic second pass.
  */
-export function PixelizeCard({ state, received, target, setTarget, source, setSource, improved, why, busy, onStart, onStop, onDecide }: {
+export function PixelizeCard({ state, received, target, setTarget, tool, setTool, source, setSource, improved, why, busy, onStart, onStop, onDecide }: {
   state: PixelizeState
   received: boolean
   target: PixelizeTarget | null
   setTarget: (target: PixelizeTarget) => void
+  tool: RunTool
+  setTool: (tool: RunTool) => void
   source: 'improved' | 'design'
   setSource: (source: 'improved' | 'design') => void
   /** A 개선한 시안 has been taken (원본 can be it). */
@@ -218,7 +221,7 @@ export function PixelizeCard({ state, received, target, setTarget, source, setSo
   onDecide: (take: boolean) => void
 }): React.JSX.Element {
   const [editing, setEditing] = useState<{ width: string; height: string; characterHeight: string } | null>(null)
-  const running = state.kind === 'draft' || state.kind === 'codex'
+  const running = state.kind === 'draft' || state.kind === 'ai'
   const word = pixelizeStateWord(state, received)
   const parsed = editing ? { width: Number(editing.width), height: Number(editing.height), characterHeight: Number(editing.characterHeight) } : null
   const valid = parsed !== null && [parsed.width, parsed.height, parsed.characterHeight].every((n) => Number.isInteger(n) && n >= 8 && n <= 512)
@@ -251,6 +254,13 @@ export function PixelizeCard({ state, received, target, setTarget, source, setSo
             })}>바꾸기</button>
           </span>
         )}
+        <label className="run-pick">
+          <span className="hint">픽셀화 AI</span>
+          <select className="input input-sm" value={tool} disabled={running || busy}
+            onChange={(e) => setTool(e.currentTarget.value as RunTool)}>
+            {RUN_TOOLS.map((option) => <option key={option} value={option}>{RUN_TOOL_LABELS[option]}</option>)}
+          </select>
+        </label>
       </div>
       <div className="task-line">
         <span className="hint">원본</span>

@@ -5,6 +5,7 @@ import { basename, join } from 'node:path'
 import { promisify } from 'node:util'
 import { z } from 'zod'
 import type { RunChoice, RunFailure, RunTool } from '../../shared/runs'
+import { PIXELIZATION_TOOLS } from '../../core/ai/keys'
 import { oneLine } from './activity'
 import { agyArgs, agyBrain, collectAgyPictures } from './agy'
 
@@ -128,10 +129,11 @@ export function claudeImageTurn(prompt: string, images: Buffer[]): string {
  */
 export function claudeArgs(spec: LaunchSpec): string[] {
   const { model, effort } = spec.choice
+  const readsPictures = spec.imagesOnly || spec.pixelization
   const mcp = { mcpServers: spec.standalone ? {} : { [MCP_NAME]: { type: 'http', url: spec.mcpUrl, headers: { Authorization: `Bearer ${spec.token}` } } } }
   return [
     '-p',
-    ...(spec.attachImages ? ['--input-format', 'stream-json'] : [spec.imagesOnly ? claudeImagePrompt(spec.prompt, spec.images ?? []) : spec.prompt]),
+    ...(spec.attachImages ? ['--input-format', 'stream-json'] : [readsPictures ? claudeImagePrompt(spec.prompt, spec.images ?? []) : spec.prompt]),
     '--output-format',
     'stream-json',
     '--verbose',
@@ -143,12 +145,14 @@ export function claudeArgs(spec: LaunchSpec): string[] {
     '--permission-mode',
     'dontAsk',
     '--append-system-prompt',
-    spec.textOnly ? TEXT_PROMPT : spec.imagesOnly ? CLAUDE_IMAGE_PROMPT : spec.commands.length > 0 ? COMMAND_PROMPT : HEADLESS_PROMPT,
+    spec.textOnly ? TEXT_PROMPT
+      : spec.pixelization ? `${HEADLESS_HEAD}지시 끝에 적은 시안 파일을 Read로 연 뒤 aixel MCP로 초안을 고칩니다. ${UNSEEN_RULE}`
+        : spec.imagesOnly ? CLAUDE_IMAGE_PROMPT : spec.commands.length > 0 ? COMMAND_PROMPT : HEADLESS_PROMPT,
     // Before --allowedTools, which takes every following word as another rule.
     ...spec.write.flatMap((dir) => ['--add-dir', dir]),
-    ...(spec.textOnly ? ['--setting-sources', '', '--tools', ''] : spec.imagesOnly ? ['--setting-sources', '', '--tools', 'Read'] : []),
+    ...(spec.textOnly ? ['--setting-sources', '', '--tools', ''] : readsPictures ? ['--setting-sources', '', '--tools', 'Read'] : []),
     ...(spec.textOnly ? [] : ['--allowedTools']),
-    ...(spec.textOnly ? [] : spec.imagesOnly ? (spec.images ?? []).map((file) => `Read(/${escapeRule(file)})`) : ['Read', 'Glob']),
+    ...(spec.textOnly ? [] : readsPictures ? (spec.images ?? []).map((file) => `Read(/${escapeRule(file)})`) : ['Read', 'Glob']),
     ...(spec.standalone ? [] : [`mcp__${MCP_NAME}`]),
     ...spec.write.flatMap((dir) => [`Write(/${escapeRule(dir)}/**)`, `Edit(/${escapeRule(dir)}/**)`]),
     ...spec.commands.flatMap(commandRules)
@@ -201,7 +205,7 @@ export function codexArgs(spec: LaunchSpec): string[] {
     ]),
     ...(spec.pixelization ? [
       '-c', `mcp_servers.${MCP_NAME}.enabled=true`,
-      '-c', `mcp_servers.${MCP_NAME}.enabled_tools=["pixel_read","pixel_set_cells","pixel_replace_color","pixel_fill","pixel_copy_region","pixel_undo","pixel_checks","pixel_preview"]`
+      '-c', `mcp_servers.${MCP_NAME}.enabled_tools=${JSON.stringify(PIXELIZATION_TOOLS)}`
     ] : []),
     ...(spec.imagesOnly || spec.textOnly || spec.pixelization ? ['--disable', 'shell_tool', '--disable', 'image_generation', '-c', 'web_search="disabled"'] : []),
     ...(spec.imagesOnly || spec.pixelization ? ['--disable', 'unified_exec'] : []),
@@ -241,7 +245,7 @@ export const TOOL_SPECS: Record<RunTool, ToolSpec> = {
     emptyDesignReason: 'Codex가 그림을 만들지 않고 끝났습니다.'
   },
   agy: {
-    args: agyArgs,
+    args: (spec) => agyArgs(spec, UNSEEN_RULE),
     prepare({ draws, design }, env, state) {
       if (!draws) return 'agy는 그림을 새로 그리는 요청에만 쓸 수 있습니다. 이 요청은 도구로 칸을 고치거나 그림을 검토하니 Codex나 Claude를 골라 주세요.'
       state.agy = { sessions: new Set(), since: Date.now(), count: draws, exact: !design, brain: agyBrain(env) }

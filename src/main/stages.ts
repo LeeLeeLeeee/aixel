@@ -31,7 +31,7 @@ import {
   addDirections, addMannequin, addPartRig, assetCheckSettings, setAssetCheckSettings, checkPython, chooseUpstream, confirmStage, createCharacter, defaultsFor,
   openStage, pickCandidate, setAssetFinish, setFinish, setLayered, setOutline, skipClean, undoFinish, type PrepareStageOptions
 } from '../core/stages'
-import { modelProblem, type RunActResult, type RunStartRequest, type RunView } from '../shared/runs'
+import { modelProblem, RUN_TOOLS, type RunActResult, type RunStartRequest, type RunView } from '../shared/runs'
 import type { DirectionSetName } from '../shared/rig'
 import { STAGE_SETUP_IPC, type AixelStageSetupApi, type StagePythonStatus, type StageSettings, type StageSettingsView } from '../shared/stageSetup'
 import { findTool, listAccounts, toolEnv, withAccount } from './runner/executable'
@@ -68,11 +68,14 @@ export function configureStageRuns(service: StageRuns): void {
 }
 
 const settingsPath = (): string => join(app.getPath('userData'), 'stage-settings.json')
-const defaultSettings: StageSettings = { pythonPath: 'python3', agyDraw: true, runDefaults: { claude: { account: null, model: null }, codex: { account: null, model: null } } }
+const defaultSettings: StageSettings = {
+  pythonPath: 'python3', agyDraw: true, defaultTool: 'codex',
+  runDefaults: { claude: { account: null, model: null }, codex: { account: null, model: null }, agy: { model: null } }
+}
 let pythonProbe: { path: string; result: Promise<StagePythonStatus> } | undefined
 
 function readRunDefaults(value: Partial<StageSettings>['runDefaults']): StageSettings['runDefaults'] {
-  const read = (tool: keyof StageSettings['runDefaults']) => {
+  const read = (tool: 'claude' | 'codex') => {
     const account = value?.[tool]?.account
     const model = value?.[tool]?.model
     return {
@@ -80,7 +83,8 @@ function readRunDefaults(value: Partial<StageSettings>['runDefaults']): StageSet
       model: typeof model === 'string' ? model.trim() || null : null
     }
   }
-  return { claude: read('claude'), codex: read('codex') }
+  const agyModel = value?.agy?.model
+  return { claude: read('claude'), codex: read('codex'), agy: { model: typeof agyModel === 'string' ? agyModel.trim() || null : null } }
 }
 
 function settingsView(settings: StageSettings): StageSettingsView {
@@ -101,6 +105,7 @@ export async function getSettings(): Promise<StageSettings> {
     pythonPath: typeof saved.pythonPath === 'string' ? saved.pythonPath : defaultSettings.pythonPath,
     // M12e: on unless turned off. The earlier `agyDesign` (01 only, off unless turned on) is not read.
     agyDraw: saved.agyDraw !== false,
+    defaultTool: saved.defaultTool && RUN_TOOLS.includes(saved.defaultTool) ? saved.defaultTool : defaultSettings.defaultTool,
     runDefaults: readRunDefaults(saved.runDefaults)
   }
 }
@@ -753,9 +758,10 @@ export function registerStageIpc(): void {
     const saved = {
       pythonPath: settings.pythonPath.trim() || defaultSettings.pythonPath,
       agyDraw: settings.agyDraw === true,
+      defaultTool: settings.defaultTool && RUN_TOOLS.includes(settings.defaultTool) ? settings.defaultTool : defaultSettings.defaultTool,
       runDefaults: readRunDefaults(settings.runDefaults)
     }
-    const why = modelProblem(saved.runDefaults.claude.model) ?? modelProblem(saved.runDefaults.codex.model)
+    const why = modelProblem(saved.runDefaults.claude.model) ?? modelProblem(saved.runDefaults.codex.model) ?? modelProblem(saved.runDefaults.agy?.model ?? null)
     if (why) throw new Error(why)
     await writeJsonAtomic(settingsPath(), saved)
     void probePython(saved.pythonPath)

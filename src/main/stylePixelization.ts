@@ -1,7 +1,9 @@
 import { randomUUID } from 'node:crypto'
-import { readFile, writeFile } from 'node:fs/promises'
+import { readFile, realpath, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import type { PixelizationRequest, PixelizationSize, StyleFeature, StyleImageRef, StylePixelization } from '../shared/styles'
+import { RUN_TOOLS, type RunChoice } from '../shared/runs'
+import { PIXELIZATION_TOOLS } from '../core/ai/keys'
+import { PIXELIZATION_MODELS, type PixelizationRequest, type PixelizationSize, type StyleFeature, type StyleImageRef, type StylePixelization } from '../shared/styles'
 import { aiDraftStageId, createAiDraft, openAiDraft, removeAiDraft } from '../core/aiDraft'
 import { PREVIEW_KINDS, renderFrame } from '../core/methods/pixel/render'
 import { encodePng } from '../core/png'
@@ -13,7 +15,7 @@ import { parsePixelizationSize, validatePixelization } from '../core/stages/pixe
 import { convertCharacterDesign, pixelizationSettings, type candidatePng, type PrepareStageOptions } from '../core/stages/runs'
 import { parseStyleFeatures, readCandidateDesignStyle } from '../core/stages/stylePrompts'
 import { aiKeys, issueRunKey, startAiServer } from './aiServer'
-import { codexPixelization } from './runner/runner'
+import { runPixelization } from './runner/runner'
 
 function pixelStyleRules(style: StylePixelization | undefined): string {
   const outline = style?.outline ?? { mode: 'keep' as const }
@@ -47,18 +49,26 @@ export async function pixelizeStyle(
   dir: string, signal: AbortSignal, getOptions: () => Promise<PrepareStageOptions>
 ): Promise<void> {
   if (input.source !== 'design' && input.source !== 'improved') throw new Error('픽셀화할 시안을 골라 주세요.')
+  const options = await getOptions()
+  const tool = input.tool ?? options.defaultTool ?? 'codex'
+  if (!RUN_TOOLS.includes(tool)) throw new Error('픽셀화 AI를 골라 주세요.')
+  const configured = options.runDefaults?.[tool]
+  const choice: RunChoice = {
+    tool, model: configured?.model ?? PIXELIZATION_MODELS[tool],
+    account: tool === 'agy' ? null : options.runDefaults?.[tool].account ?? null, effort: null
+  }
   const { asset } = ctx
   const { defaults } = await readCharacterSpec(asset)
   const target = parsePixelizationSize(input.targetSize ?? { ...defaults.canvas, characterHeight: defaults.characterHeight })
   const features = parseStyleFeatures(input.features, candidate)
   const design = { hash: candidate.blob, ext: 'png' as const, width: candidate.width, height: candidate.height, name: '시안' }
-  await runDesignPixelization(asset, input, design, target, signal, async (source, startCodex) => {
+  await runDesignPixelization(asset, { ...input, tool }, design, target, signal, async (source, startAi) => {
     const { styleSnapshotId } = await readCandidateDesignStyle(asset, candidate)
     const style = styleSnapshotId ? await readAssetStyleSnapshot(asset, styleSnapshotId) : null
-    const options = await getOptions()
     const resourceRoot = options.resourceRoot ?? process.cwd()
     const rules = await pixelizationRules(resourceRoot, target)
-    const sourcePath = join(dir, 'design.png')
+    const cwd = await realpath(dir)
+    const sourcePath = join(cwd, 'design.png')
     const sourceBytes = await asset.blobs.get({ hash: source.hash, ext: 'png' })
     await writeFile(sourcePath, sourceBytes)
     const settings = pixelizationSettings(ctx, defaults, target)
@@ -75,13 +85,13 @@ export async function pixelizeStyle(
       await createAiDraft(asset, TOUCH, privateRun, doc)
       const key = issueRunKey({
         runId: privateRun, libraryRoot: asset.lib.root, assets: [asset.meta.assetId], stageId: TOUCH,
-        aiDraft: aiDraftStageId(TOUCH, privateRun), permission: 'edit', cuts: ['f1'], scope: { layerId: 'body', cells: true, finish: null, durations: false }
+        aiDraft: aiDraftStageId(TOUCH, privateRun), permission: 'edit', cuts: ['f1'], allowedTools: PIXELIZATION_TOOLS, scope: { layerId: 'body', cells: true, finish: null, durations: false }
       })
       const revoke = () => aiKeys().revoke(key.token)
       const onAbort = () => { void revoke() }
       signal.addEventListener('abort', onAbort, { once: true })
       try {
-        await startCodex()
+        await startAi()
         const prompt = [
           '픽셀화 초안을 손질합니다. 첨부는 이 작업의 생김새 기준 시안입니다.',
           'pixel_read로 body 레이어의 f1 컷과 현재 그림을 읽습니다. 첨부 시안의 자세와 실루엣을 살리고 남길 특징이 작은 크기에서도 보이도록 필요한 칸을 고칩니다.',
@@ -91,7 +101,7 @@ export async function pixelizeStyle(
           `시작 전에 읽고 지킬 규칙\n\n${rules}`,
           '칸을 바꿀 때는 읽은 색과 문서 해시를 씁니다. pixel_preview로 결과를 보고 마치면 짧게 답합니다.'
         ].filter(Boolean).join('\n\n')
-        await codexPixelization({ account: null, model: null, ...options.runDefaults?.codex, effort: null }, dir, signal,
+        await runPixelization(choice, cwd, signal,
           { url: server.url, token: key.token })({ prompt, images: [sourcePath] })
       } finally {
         signal.removeEventListener('abort', onAbort)
@@ -102,7 +112,7 @@ export async function pixelizeStyle(
       const final = await renderFrame(changed, { blobs: asset.blobs }, 'f1', PREVIEW_KINDS)
       validatePixelization(final, target, palette)
       const result: StyleImageRef = { ...await asset.blobs.put(encodePng(final), 'png'), ext: 'png', width: final.width, height: final.height, name: '픽셀화 결과' }
-      return { draft, result, palette }
+      return { draft, result, palette, fit: converted.fit ?? undefined }
     } finally {
       await removeAiDraft(asset, TOUCH, privateRun)
     }

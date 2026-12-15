@@ -1,7 +1,7 @@
 import type { KindId } from './kinds'
 import type { AssetInputChoice, AssetOutputChoice, PictureSetPick } from './assetInputs'
 import type { DirectionSetName } from './rig'
-import type { RunChoice } from './runs'
+import type { RunChoice, RunTool } from './runs'
 import type { InputVersionRef, StageDefaults } from './stages'
 import type { KindAssetRequest } from './kinds'
 import type { PaletteRef } from './palettes'
@@ -51,7 +51,8 @@ export type RigBody = 'biped' | 'quadruped' | 'custom'
 export interface StageSettings {
   pythonPath: string
   agyDraw: boolean
-  runDefaults: Record<AccountTool, RunDefaults>
+  defaultTool?: RunTool
+  runDefaults: Record<AccountTool, RunDefaults> & { agy?: Pick<RunDefaults, 'model'> }
 }
 
 export interface StageSettingsView extends StageSettings {

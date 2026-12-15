@@ -118,6 +118,7 @@ export interface PrepareStageOptions {
   resourceRoot?: string
   pythonPath?: string
   agyDraw?: boolean
+  defaultTool?: import('../../shared/runs').RunTool
   runDefaults?: import('../../shared/stageSetup').StageSettings['runDefaults']
 }
 

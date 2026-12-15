@@ -460,6 +460,7 @@ export function toolsFor(key: RunKey): AiTool[] {
     return (getMethod(key.methodId).runs?.tools(key.methodScope) ?? []).filter((tool) => tool.readOnly || key.permission === 'edit')
   }
   return AI_TOOLS.filter((t) => {
+    if (key.allowedTools && !key.allowedTools.includes(t.name)) return false
     if (key.stageId === MANNEQUIN_STAGE ? !MANNEQUIN_STAGE_TOOLS.has(t.name) : t.name.startsWith('mannequin_')) return false
     if (key.scope?.layerId && !t.readOnly && !SELECTED_CELL_TOOLS.has(t.name)) return false
     if (t.name === 'pixel_set_durations' && key.scope?.durations === false) return false
