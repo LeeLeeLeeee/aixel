@@ -67,6 +67,10 @@ type Reply = { state: string; [key: string]: unknown }
  * Fakes for 제안 받기 and 이미지 개선. Each 이미지 개선 waits for `release(reply)`; `cancels` counts 그만두기 calls.
  */
 async function fakeStyleRuns(app: ElectronApplication) {
+  // The app registers its own style handlers once ready; replacing them before that would stop its registration midway
+  // (픽셀화 then has no handler).
+  await expect.poll(() => app.evaluate(({ ipcMain }, channel) =>
+    (ipcMain as unknown as { _invokeHandlers?: Map<string, unknown> })._invokeHandlers?.has(channel) ?? true, STYLE_RUN_IPC.cancelPixelize)).toBe(true)
   await app.evaluate(({ ipcMain }, channels) => {
     const g = globalThis as unknown as { redrawCalls: unknown[]; cancelCalls: number; suggestCalls: number }
     g.redrawCalls = []

@@ -637,6 +637,7 @@ export function useDesignTask({ root, assetId, stage, task, runs, setMessage, se
         : pxState.kind === 'ready' ? '픽셀화 · 받기 전'
           : improvedReady ? '이미지 개선 · 받기 전'
             : pxState.kind === 'failed' ? '픽셀화하지 못함'
+              : skipped && pxState.kind === 'none' ? '이미지 개선 건너뜀'
               : improveState.kind === 'failed' ? '이미지 개선하지 못함'
                 : improveState.kind === 'canceled' ? (improved ? '이미지 개선 그만둠 · 받은 시안 그대로' : '이미지 개선 그만둠')
                   : pxState.kind === 'canceled' ? (pxReceived ? '픽셀화 그만둠 · 받은 결과 그대로' : '픽셀화 그만둠')

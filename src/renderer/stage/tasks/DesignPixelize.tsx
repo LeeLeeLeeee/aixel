@@ -134,7 +134,7 @@ export type ImproveState =
 /** 이미지 개선's word, the same on its card and on the flow line. */
 export function improveStateWord(state: ImproveState, received: boolean, skipped: boolean): string {
   return state.kind === 'running' ? `개선 중 · ${state.seconds}초` : state.kind === 'ready' ? '받기 전'
-    : state.kind === 'failed' ? '개선하지 못함' : skipped ? '건너뜀' : received ? '받음'
+    : skipped ? '건너뜀' : state.kind === 'failed' ? '개선하지 못함' : received ? '받음'
       : state.kind === 'canceled' ? '그만둠' : '없음'
 }
 
