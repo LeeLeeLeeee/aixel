@@ -18,18 +18,20 @@
 .wt-controls button:disabled { cursor: default; opacity: .45; }
 .wt-speed { text-align: center; }
 .wt-visible { flex: none; width: 45px; padding: 0; }
-.wt-row-text { flex: 1; min-width: 0; }
+.wt-row-text { position: relative; flex: 1; min-width: 0; }
 .wt-row-label { display: flex; align-items: center; gap: 5px; min-width: 0; }
 .wt-row-time {
-  display: block;
+  position: absolute;
+  inset: auto 0 0;
   padding: 0 2px;
+  pointer-events: none;
   color: #b5b5b5;
   font-size: 10px;
   line-height: 12px;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
-.wt-row-text:has(.wt-row-time) .wt-row-name { height: 24px; }
+.wt-row-text:has(.wt-row-time) :is(.wt-row-name, .wt-row-note) { padding-bottom: 12px; }
 .wt-row-name, .wt-row-note, .wt-row-time {
   overflow: hidden;
   white-space: nowrap;
@@ -118,3 +120,9 @@
 .wt-interval-start { left: 0; border-right: 1px solid #657888; }
 .wt-interval-end { right: 0; border-left: 1px solid #657888; }
 .wt-interval-move { inset-inline: 20%; bottom: 0; height: 8px; border-top: 1px solid #657888; cursor: grab; }
+
+.ws > .ed-tl-tagedit {
+  position: fixed;
+  left: 240px;
+  bottom: 226px;
+}

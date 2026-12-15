@@ -46,13 +46,14 @@ import { turnCheck } from '../stage/CheckSettings'
 import { usePopClose } from '../stage/usePopClose'
 import { rowOffKey, settingByKey } from '../../shared/checkSettings'
 import { CONFIRM_REASON_LIMIT } from '../../shared/tileKinds'
-import { index as cutIndexOf, playRange, Timeline } from './Timeline'
+import { index as cutIndexOf, playRange, TagEditor, tagsAt, Timeline, type TagDraft } from './Timeline'
 import { useAssetRuns, type Crumb } from '../common/TopBar'
 import { isEnded, stageRun, workerLabel } from '../stage/words'
 import { useGuideTools, useRigTools, type RigTool } from './useRigTools'
 import { useAreaSelection } from './useAreaSelection'
 import { layerTarget, partTarget, toShape, type LayerTarget, type PaintTarget } from './paintTarget'
-import { WorkspaceFrame, WorkspaceRows } from '../workspace/WorkspaceFrame'
+import { WorkspaceFrame } from '../workspace/WorkspaceFrame'
+import { PixelTimeline } from '../workspace/timeline/PixelTimeline'
 import type { WorkspaceCheck, WorkspaceCommand, WorkspaceTask } from '../workspace/contract'
 import { placeOf, rememberPlace } from '../workspace/place'
 import type { StageView } from '../../shared/stages'
@@ -185,6 +186,16 @@ export function Editor({
   const drawerRef = useRef<HTMLDivElement>(null)
   /** M18b: the place in the play range of the cut the bottom bar's 「재생」 shows on the canvas, or null when stopped. */
   const [playAt, setPlayAt] = useState<number | null>(null)
+  const [wsPlaying, setWsPlaying] = useState(false)
+  const [wsPlayFrame, setWsPlayFrame] = useState<string | null>(null)
+  const [wsPlayTag, setWsPlayTag] = useState<string | null>(null)
+  const [wsTagEdit, setWsTagEdit] = useState<{ name: string | null; draft: TagDraft } | null>(null)
+  const playing = playAt !== null || wsPlaying
+  const stopPlayback = useCallback(() => {
+    setWsPlaying(false)
+    setWsPlayFrame(null)
+    setPlayAt(null)
+  }, [])
   /** M18b 「그 칸 보기」: the check whose cells the canvas was last brought to, and the area it scrolled to. */
   const [spot, setSpot] = useState<{ checkId: string; area: Rect; key: number } | null>(null)
   /** U4-4: the cell under the mouse while 색 바꾸기 is the tool. */
@@ -393,7 +404,7 @@ export function Editor({
     orderScope, setOrderScope, jointDrag, focusedJointId, onRigCell } = useRigTools({ view, zoom, flip, act, setNote, initialPartId, initialJointId: initialTool === 'joint' ? initialPartId : undefined })
   const guidesChanged = rig?.guidesChanged === true
   const guideTool = tool === 'guide' && rig?.guidesEditable === true
-  const guideEnabled = guideTool && !compare && playAt === null
+  const guideEnabled = guideTool && !compare && !playing
   const guides = useGuideTools({ view, zoom, flip, enabled: guideEnabled, act, partId: initialPartId, groupId: guideGroupId })
   useEffect(() => {
     if (guidesChanged && GUIDE_LOCKED_TOOLS.has(tool)) setTool('guide')
@@ -439,7 +450,8 @@ export function Editor({
   const chosen = checks.find((c) => c.check.id === checkId) ?? null
   // M18b: the bottom bar plays the same cuts the timeline's 1× preview would, on the canvas itself.
   const range = useMemo(() => (view ? playRange(view) : null), [view])
-  const played = playAt !== null && range ? (range.frames[playAt % range.frames.length] ?? null) : null
+  const played = wsPlaying ? view?.frames.find((frame) => frame.id === (wsPlayFrame ?? view.frameId)) ?? null
+    : playAt !== null && range ? (range.frames[playAt % range.frames.length] ?? null) : null
   useEffect(() => {
     if (playAt === null || !range || range.frames.length === 0) return
     const last = playAt % range.frames.length === range.frames.length - 1
@@ -448,7 +460,7 @@ export function Editor({
   }, [playAt, range])
   // Moving to another cut (‹ ›, the timeline) stops the play.
   const editingCut = view?.frameId
-  useEffect(() => setPlayAt(null), [editingCut])
+  useEffect(stopPlayback, [editingCut, stopPlayback])
   const report = touch?.checks
   const staleProposal = !!report && (report.documentHash !== view?.docHash || report.checks.some((c) => c.amount === '다시 검사 필요'))
   const proposal = touch?.proposals.find((p) => p.id === proposalId) ?? null
@@ -871,7 +883,7 @@ export function Editor({
       }
       const decision = resolveEditorKey({ key: e.key, code: e.code, mod: e.metaKey || e.ctrlKey, shift: e.shiftKey, altKey: e.altKey }, {
         popup: pop?.kind ?? null,
-        playing: playAt !== null,
+        playing,
         comparing: compare,
         hasSelection: !!selection && !!view,
         draggingArea,
@@ -898,7 +910,7 @@ export function Editor({
           return
         case 'stopPlayback':
           stopKey.current = shortcutKey(e)
-          setPlayAt(null)
+          stopPlayback()
           return setNote({ text: '재생 멈춤 · 다시 눌러 고치기', refused: false })
         case 'compareWarning':
           return setNote({ text: '비교 중 · 고치기 잠김 · 「전후 비교」 끄기', refused: true })
@@ -1074,8 +1086,8 @@ export function Editor({
 
   const onCell: CellHandler = (kind, cell, pointer) => {
     if (kind === 'down') {
-      ignorePress.current = playAt !== null || addingLayer
-      if (playAt !== null) setPlayAt(null)
+      ignorePress.current = playing || addingLayer
+      if (playing) stopPlayback()
     }
     if (ignorePress.current) {
       if (kind === 'up') ignorePress.current = false
@@ -1289,6 +1301,7 @@ export function Editor({
                 selection={played ? null : shownSel}
                 marks={compare || played ? [] : marks}
                 playCells={played?.cells ?? null}
+                playFrameId={ws && wsPlaying ? played?.id : null}
                 spot={spot}
                 ground={ground}
                 paintSource={useUnderlay ? underlaySource : null}
@@ -1395,14 +1408,49 @@ export function Editor({
       { id: 'reference', label: '참고 그림 넣기', run: () => send(() => window.aixelEditor.editorAddReference(target)) },
       { id: 'shortcuts', label: '단축키', key: '?', run: openShortcuts }
     ]
-    const layerRows = [...view.layers].reverse()
-    const cutHeads = view.timeline ? view.frames.map((f, i) => (
-      <button key={f.id} type="button" className="ws-cut-head" aria-pressed={f.id === view.frameId}
-        onClick={() => { setLive(null); act({ type: 'selectFrame', frameId: f.id }) }}>
-        <strong>{i + 1}</strong>{f.id === view.frameId ? <span className="ws-picked">고름</span> : null}<span className="ws-ms">{f.durationMs}ms</span>
-      </button>
-    )) : <span className="ws-cut-one">한 장</span>
-    const cutCells = view.timeline ? view.frames.map((f) => <span key={f.id} className={f.id === view.frameId ? 'ws-cut-cell ws-cut-cell-on' : 'ws-cut-cell'} />) : <span className="ws-cut-cell ws-cut-cell-on" />
+    const selectCut = (frameId: string): void => {
+      stopPlayback()
+      if (frameId === view.frameId) return
+      setLive(null)
+      act({ type: 'selectFrame', frameId })
+    }
+    const blockedCuts = new Set(checks.flatMap(({ check }) => !check.ok && check.level === 'block' && check.frameId ? [check.frameId] : []))
+    if (view.timeline) {
+      const frameId = view.frameId
+      const structureWhy = view.cutsWhy ?? null
+      const checkedFrames = view.frames.filter(({ id }) => checked.includes(id))
+      editMenu.push(
+        { id: 'cut-add', label: '빈 컷 추가', disabledWhy: structureWhy, run: () => act({ type: 'addFrame', after: frameId }) },
+        { id: 'cut-copy', label: '컷 복제', disabledWhy: structureWhy, run: () => act({ type: 'duplicateFrame', frameId }) },
+        { id: 'cut-prev', label: '컷을 앞으로 옮기기', disabledWhy: structureWhy ?? (cutAt === 0 ? '첫 컷' : null),
+          run: () => act({ type: 'moveFrame', frameId, toIndex: cutAt - 1 }) },
+        { id: 'cut-next', label: '컷을 뒤로 옮기기', disabledWhy: structureWhy ?? (cutAt === view.frames.length - 1 ? '끝 컷' : null),
+          run: () => act({ type: 'moveFrame', frameId, toIndex: cutAt + 1 }) },
+        { id: 'cut-delete', label: '컷 삭제', disabledWhy: structureWhy ?? (view.frames.length === 1 ? '마지막 한 컷은 못 지움' : null),
+          run: () => act({ type: 'deleteFrame', frameId }) },
+        { id: 'cut-restore', label: '이 컷 되돌리기', disabledWhy: view.restoreWhy, run: () => act({ type: 'restoreFrame', frameId }) },
+        { id: 'tag-add', label: '컷 구간 이름 붙이기', disabledWhy: view.tagsWhy, run: () => setWsTagEdit({
+          name: null, draft: { name: '', from: checkedFrames[0]?.id ?? frameId, to: checkedFrames.at(-1)?.id ?? frameId, loop: true }
+        }) }
+      )
+      if (onRedoCuts) editMenu.push({
+        id: 'cut-request', label: '고른 컷만 다시 요청',
+        disabledWhy: checked.length === 0 ? '컷 머리에서 고르기 먼저'
+          : checked.includes(view.frames[0].id) ? view.firstCutWhy : null,
+        run: () => onRedoCuts(checked)
+      })
+      const held = tagsAt(view)
+      for (const tag of held) {
+        editMenu.push({
+          id: `tag-edit-${tag.name}`, label: `구간 「${tag.name}」 편집`, disabledWhy: view.tagsWhy,
+          run: () => setWsTagEdit({ name: tag.name, draft: { name: tag.name, from: tag.from, to: tag.to, loop: tag.repeat === 0 } })
+        })
+        if (held.length > 1) viewMenu.push({
+          id: `tag-play-${tag.name}`, label: `재생 구간 「${tag.name}」`, on: tag.name === (held.find(({ name }) => name === wsPlayTag) ?? held[0]).name,
+          run: () => { stopPlayback(); setWsPlayTag(tag.name) }
+        })
+      }
+    }
     return (
       <WorkspaceFrame
         root={target.root}
@@ -1421,7 +1469,7 @@ export function Editor({
               disabledWhy={nextCells === null ? '마지막 컷 · 뒤 컷 없음' : undefined} offWord="없음" />
           </> : null}
           {compare ? <CompareView pair={!!view.compare} mode={compareMode} setMode={setCompareMode} opacity={compareOpacity} setOpacity={setCompareOpacity} />
-            : !played && (showUnderlay || onionShown.length) ? <OpacityControl value={showUnderlay ? underlayOpacity : onionOpacity}
+            : (showUnderlay || onionShown.length) ? <OpacityControl value={showUnderlay ? underlayOpacity : onionOpacity}
               onChange={showUnderlay ? setUnderlayOpacity : setOnionOpacity} /> : null}
           {tool === 'swap' && swapView ? <span className="ws-bar-note">{swapView.edits.length.toLocaleString()}픽셀 바뀜</span> : null}
           {onStage ? (target.stageId?.startsWith('motion-') ? null : <EditorRun target={target} stage={touch} run={touchRun} docHash={view.docHash} canvas={view} layer={active} selection={selection}
@@ -1447,25 +1495,10 @@ export function Editor({
           {fxPanel ? <div className="ws-side-pop">{fxPanel}</div> : null}
         </div>}
         palette={fxPanel ? null : palettePanel}
-        timeline={<WorkspaceRows label="레이어"
-          head={<div className="ws-play">
-            <button type="button" className="ws-btn" aria-label="이전 컷 보기" disabled={!view.timeline} onClick={() => act({ type: 'selectFrame', frameId: view.frames[(cutAt - 1 + view.frames.length) % view.frames.length].id })}>‹</button>
-            <button type="button" className="ws-btn ws-play-btn" aria-pressed={playAt !== null} disabled={!(view.frames.length > 1 && range)}
-              onClick={() => range && setPlayAt(playAt !== null ? null : Math.max(0, range.frames.findIndex((f) => f.id === view.frameId)))}>{playAt !== null ? '■ 멈춤' : '▶ 재생'}</button>
-            <button type="button" className="ws-btn" aria-label="다음 컷 보기" disabled={!view.timeline} onClick={() => act({ type: 'selectFrame', frameId: view.frames[(cutAt + 1) % view.frames.length].id })}>›</button>
-          </div>}
-          columns={cutHeads}
-          selectedId={activeId}
-          rows={layerRows.map((layer) => ({
-            id: layer.id,
-            name: <>
-              <button type="button" className="ws-btn ws-eye" aria-label={`${layer.name} ${layer.visible ? '보임' : '숨김'}`}
-                onClick={() => act({ type: 'setLayerVisible', layerId: layer.id, visible: !layer.visible })}>{layer.visible ? '보임' : '숨김'}</button>
-              <button type="button" className="ws-row-name" aria-pressed={layer.id === activeId} onClick={() => setActiveId(layer.id)}>{layer.name}</button>
-              <span className="ws-row-tag">{layer.id === activeId ? '편집' : layer.kind === 'reference' ? '참고' : ''}</span>
-            </>,
-            cells: cutCells
-          }))} />}
+        timeline={<PixelTimeline view={view} activeId={activeId} checked={checked} blockedCuts={blockedCuts} aiCuts={aiCuts}
+          act={act} onSelectCut={selectCut} onSelectLayer={setActiveId} onChecked={setChecked}
+          canCheck={view.timeline && (!!onRedoCuts || !view.tagsWhy)}
+          playing={wsPlaying} onPlaying={setWsPlaying} onPlayFrame={setWsPlayFrame} tag={wsPlayTag} />}
         checks={wsChecks}
         checkDetail={touch ? checkPanelNode : undefined}
         onCheck={(c) => showCell(c.id)}
@@ -1477,6 +1510,17 @@ export function Editor({
         info={[`${view.width} × ${view.height}`, `${zoom}배`, wsCell ? `픽셀 ${wsCell.x}, ${wsCell.y}` : null,
           view.timeline && frame ? `컷 ${cutAt + 1} · ${frame.durationMs}ms` : null].filter(Boolean).join(' · ')}
       >
+        {wsTagEdit ? <TagEditor view={view} editing={wsTagEdit.name} initial={wsTagEdit.draft}
+          onClose={() => setWsTagEdit(null)}
+          onSave={(draft) => {
+            const next = { name: draft.name, from: draft.from, to: draft.to, repeat: draft.loop ? 0 : 1 }
+            act(wsTagEdit.name === null ? { type: 'addTag', ...next } : { type: 'editTag', name: wsTagEdit.name, next })
+            setWsTagEdit(null)
+          }}
+          onDelete={() => {
+            if (wsTagEdit.name !== null) act({ type: 'deleteTag', name: wsTagEdit.name })
+            setWsTagEdit(null)
+          }} /> : null}
         {shortcutsOpen ? <ShortcutDialog multipleCuts={multipleCuts} rigLayers={rigLayers} mac={navigator.platform.startsWith('Mac')} onClose={() => setShortcutsOpen(false)} /> : null}
         {pop ? (
           <CursorPop at={pop} label={pop.kind === 'palette' ? '마우스 옆 팔레트' : '마우스 옆 도구'} onClose={() => setPop(null)}>

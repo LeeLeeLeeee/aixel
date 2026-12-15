@@ -4,6 +4,7 @@ import type { ColorSource } from '../../core/methods/pixel/tools'
 import type { EditorLayer, EditorView } from '../../shared/editor'
 import { gridColors, hoverBadgePlacement, type CanvasBackground } from './canvasDisplay'
 import { PAN_KEY } from './editorKeys'
+import { defaultLayerOpacity } from './layerOpacity'
 import { cellsCanvas, colorShownAt, compositeCells, drawComposite } from './paint'
 
 export type Look = 'plain' | 'shape' | 'grey'
@@ -60,6 +61,8 @@ interface Props {
   inset?: number
   /** M18b: a cut being played from the bottom bar, drawn in place of the picture being edited. */
   playCells?: (string | null)[] | null
+  /** The new timeline keeps visible reference layers behind the playing cut. */
+  playFrameId?: string | null
   /** M18b 「그 칸 보기」: the canvas scrolls this area to the middle of what shows; a new `key` scrolls again. */
   spot?: { area: Rect; key: number } | null
   compareControls?: React.ReactNode
@@ -190,6 +193,16 @@ export function Canvas(props: Props): React.JSX.Element {
     ctx.imageSmoothingEnabled = false
     ctx.clearRect(0, 0, width, height)
     if (props.playCells) {
+      if (props.playFrameId && !props.compare && props.look === 'plain') {
+        for (const id of view.drawOrder) {
+          const layer = layers.get(id)
+          if (layer?.kind !== 'reference' || !layer.visible) continue
+          if (layer.referenceFrameId && layer.referenceFrameId !== props.playFrameId) continue
+          ctx.globalAlpha = (props.layerOpacity?.(layer) ?? defaultLayerOpacity(layer.kind)) / 100
+          ctx.drawImage(cellsCanvas(view.width, view.height, layer.cells), 0, 0, width, height)
+        }
+        ctx.globalAlpha = 1
+      }
       ctx.drawImage(cellsCanvas(view.width, view.height, props.playCells), 0, 0, width, height)
       return
     }
@@ -246,7 +259,7 @@ export function Canvas(props: Props): React.JSX.Element {
       ctx.strokeRect(x + 1.5, y + 1.5, zoom - 3, zoom - 3)
     }
   }, [view, layers, zoom, width, height, props.fadeAbove, props.onion?.[0]?.cells, props.onion?.[0]?.tint, props.onion?.[1]?.cells, props.onion?.[1]?.tint, props.onionOpacity, props.focus,
-    props.compare, props.look, props.underlayView, props.underlayOpacity, props.underlayDiff, props.preview, props.playCells,
+    props.compare, props.look, props.underlayView, props.underlayOpacity, props.underlayDiff, props.preview, props.playCells, props.playFrameId,
     props.layerOpacity, props.strokeOnTop, props.wash, props.pulled, props.outlines, props.focusOpacity])
 
   // 「그 칸 보기」: after the zoom has taken effect (set in the same render), the area's middle goes to the middle of the

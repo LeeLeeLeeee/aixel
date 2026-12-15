@@ -16,7 +16,7 @@ const CUT_W = 104
 /** M15c: dragging a cut's right end by one pixel changes its time by this much, before the 10ms step. */
 const DRAG_MS_PER_PX = 5
 
-function drawFit(canvas: HTMLCanvasElement | null, view: EditorView, cells: (string | null)[], boxW: number, boxH: number): void {
+export function drawFit(canvas: HTMLCanvasElement | null, view: EditorView, cells: (string | null)[], boxW: number, boxH: number): void {
   const ctx = canvas?.getContext('2d')
   if (!canvas || !ctx) return
   const scale = Math.min(boxW / view.width, boxH / view.height)
@@ -406,14 +406,14 @@ function Cut(props: {
   )
 }
 
-interface TagDraft {
+export interface TagDraft {
   name: string
   from: string
   to: string
   loop: boolean
 }
 
-function TagEditor(props: { view: EditorView; editing: string | null; initial: TagDraft; onClose: () => void; onSave: (draft: TagDraft) => void; onDelete: () => void }): React.JSX.Element {
+export function TagEditor(props: { view: EditorView; editing: string | null; initial: TagDraft; onClose: () => void; onSave: (draft: TagDraft) => void; onDelete: () => void }): React.JSX.Element {
   const { view } = props
   const [draft, setDraft] = useState(props.initial)
   const fromAt = view.frames.findIndex((f) => f.id === draft.from)
