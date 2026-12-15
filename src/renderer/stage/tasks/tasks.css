@@ -821,3 +821,13 @@ button.px-flow-step {
   width: 64px;
   height: 32px;
 }
+
+/* W80 아이템 · 소품 · 그림 이펙트의 디자인: 시안 목록 아래에 고른 시안 흐름이 붙으므로 단계 본문이 스스로 내려갑니다. */
+.stage-main-design {
+  overflow-y: auto;
+  gap: 10px;
+}
+.stage-main-design > .pic-area {
+  flex: 0 0 auto;
+  height: 320px;
+}

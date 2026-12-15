@@ -70,6 +70,7 @@ import {
   sheetCell, stageRun, stageSub, stageWasSkipped, takesInputVersion, taskReturnLabel, workerFor, workerLabel, workerScope, oldMotionsText, type RedoForm
 } from './words'
 import './stage.css'
+import { isKindDesign, useKindDesign } from './tasks/KindDesign'
 import { FinishToggle, useFinishedPictures } from '../common/finish'
 import { useFocusCount, useProfileRefresh } from '../useFocus'
 import { runMergePaints } from './runMerge'
@@ -585,7 +586,11 @@ export function StageBody(p: BodyProps): React.JSX.Element {
   const modelWhy = fittedModel === null ? `손질 ${touchVersion}판에 맞춘 모형 없음` : null
   const runInput = input && motionInput !== undefined ? { ...input, draftVersion: motionInput }
     : input && fittedModel ? { ...input, model: fittedModel.version } : input
-  const sendWhy = stageWhy ?? directionWhy ?? tileWhy ?? modelWhy ?? logicalWhy ?? (worker.type === 'cli' ? pickedWorker.why : null)
+  // W80: an item's, a prop's and a drawn effect's 디자인 goes through 남길 특징 → 이미지 개선 → 픽셀화 → 받기 as a character's does.
+  const kindDesignOn = isKindDesign(graph.kind, graph.method, stage.def.id)
+  const kindDesign = useKindDesign({ enabled: kindDesignOn, root, assetId, stage, runs, busy: p.busy, going, setBusy: p.setBusy,
+    apply: (r) => p.applyStage(r, stage.def.id), onStage: p.onStage, nextLabel: labels.get('02-pixel') ?? '픽셀' })
+  const sendWhy = kindDesign.why ?? stageWhy ?? directionWhy ?? tileWhy ?? modelWhy ?? logicalWhy ?? (worker.type === 'cli' ? pickedWorker.why : null)
   // M54 경계 다듬기: a tileset joined from two materials redraws the band where they meet, from the joined 시안.
   const designList = stage.design?.candidates ?? []
   const pickedDesign = designList.find((c) => c.id === stage.design?.pickedId)
@@ -809,7 +814,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     p.setBusy(true)
     try {
       const note = stage.confirmReason ? { reason: confirmReason, checks: stage.confirmReason.checks } : undefined
-      const result = await window.aixelStages.confirmStage(target, stage.draft.documentHash, note)
+      const result = await window.aixelStages.confirmStage(target, stage.draft.documentHash, note, kindDesign.confirmTake)
       p.applyStage(result, stage.def.id)
       if (result.ok) setConfirmReason('')
       // Confirming 07 lists one 08 stage per drawn direction; 06 opens 「부위로 몸 틀 초안 만들기」 and the 모형 may name
@@ -989,7 +994,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
   )
   const picture = (() => {
     if (stage.def.candidates) {
-      return <Candidates stage={stage} redos={designRedos} backdrop={backdrop} onPick={(id) => void pickCandidate(id)} disabled={p.busy} />
+      return <Candidates stage={stage} redos={designRedos} backdrop={backdrop} onPick={(id) => void pickCandidate(id)} disabled={p.busy || kindDesign.why !== null} />
     }
     if (paintRefine && waiting && result?.afterPreview) {
       return pair({ before: result.beforePreview, after: result.afterPreview, beforeLabel: 'AI가 받은 그림',
@@ -1681,7 +1686,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
       </div>
       <StageStrip stages={stages} runs={runs} current={stage.def.id} onStage={p.onStage} />
       <div className="stage-body">
-        <main className="stage-main">
+        <main className={kindDesignOn ? 'stage-main stage-main-design' : 'stage-main'}>
           {stage.kindPanel?.layered ? <>
           <div className="stage-title">
             <h1>{stage.def.label}</h1>
@@ -1755,6 +1760,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
             )}
             <span className="pic-summary">{summary}</span>
           </div>
+          {kindDesignOn ? <>{kindDesign.improve.status}{kindDesign.improve.work}</> : null}
           <VersionStrip
             confirmedAs={isLatest ? latest?.version ?? null : null}
             stage={stage}
@@ -1858,6 +1864,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
               waiting={waiting} firstRun={firstRun} skippable={skippable} candidateReview={!!cleanupReview} onSettings={() => setChecksOpen(true)} />
           ) : null}
           {reserveCleanCards || checks.zoomable ? <ZoomCard src={waiting && merged && !chosen ? merged : checks.preview ?? shownPreview} title={checks.zoom.title} text={scene ? sceneCheckWords(checks.zoom.text) : checks.zoom.text} cell={checks.zoom.cell} placeholder={!checks.zoomable} /> : null}
+          {kindDesignOn ? <>{kindDesign.improve.features}{kindDesign.improve.improveCard}{kindDesign.improve.pixelizeCard}{kindDesign.useCard}</> : null}
           {batch.length ? <DesignBatchCard runs={batch} /> : null}
           {modelWhy && modelStage ? (
             <div className="run-actions">
@@ -1929,8 +1936,8 @@ export function StageBody(p: BodyProps): React.JSX.Element {
           ) : (
             <ConfirmCard
               text={confirmWords}
-              label={confirmLabel(stage, next)}
-              why={stage.confirmWhy ?? (stage.confirmReason && !confirmReason.trim() ? '확정 까닭 필요' : null)}
+              label={`${confirmLabel(stage, next)}${kindDesign.confirmTake ? ' · 픽셀화 결과' : ''}`}
+              why={kindDesign.why ?? stage.confirmWhy ?? (stage.confirmReason && !confirmReason.trim() ? '확정 까닭 필요' : null)}
               busy={p.busy}
               primary={!step?.primary}
               onConfirm={() => void confirm()}

@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { RUN_TOOLS, RUN_TOOL_LABELS, type RunTool } from '../../../shared/runs'
+import type { PixelizationTargetSize } from '../../../shared/styles'
 import { ErrorDetail } from './DesignRedraw'
 
 /**
@@ -180,9 +181,11 @@ export function ImproveCard({ state, received, skipped, attach, why, busy, onSta
   )
 }
 
-export type PixelizeTarget = { width: number; height: number; characterHeight: number }
+/** A character's target has its 키; an item's, a prop's and an effect's have their kind (W80 규약). */
+export type PixelizeTarget = PixelizationTargetSize
 
-export const targetWords = (t: PixelizeTarget | null): string => t ? `${t.width}×${t.height} · 키 ${t.characterHeight}칸` : '크기 읽을 수 없음'
+/** The character's target words: 「64×64 · 키 48칸」. */
+export const targetWords = (t: PixelizeTarget | null): string => t ? `${t.width}×${t.height} · 키 ${t.characterHeight ?? 0}칸` : '크기 읽을 수 없음'
 
 export type PixelizeState =
   | { kind: 'none' }
@@ -203,11 +206,14 @@ export function pixelizeStateWord(state: PixelizeState, received: boolean): stri
  * 픽셀화 card: 목표 크기(바꾸기), 원본, 진행, 그만두기, 실패 까닭. 받기 is the main button (it goes on to 픽셀 손질, where
  * the details are fixed by hand); 다시 픽셀화 and 버리기 stay small. No automatic second pass.
  */
-export function PixelizeCard({ state, received, target, setTarget, tool, setTool, source, setSource, improved, why, takeWhy, heightWhy, busy, onStart, onStop, onDecide }: {
+export function PixelizeCard({ state, received, target, words, setTarget, tool, setTool, source, setSource, improved, why, takeWhy, heightWhy, busy, takeLabel, onStart, onStop, onDecide }: {
   state: PixelizeState
   received: boolean
   target: PixelizeTarget | null
-  setTarget: (target: PixelizeTarget) => void
+  /** The target's words on the card. */
+  words: string
+  /** Null: the target is the kind's own (set in its settings), shown without 바꾸기. */
+  setTarget: ((target: PixelizeTarget) => void) | null
   tool: RunTool
   setTool: (tool: RunTool) => void
   source: 'improved' | 'design'
@@ -218,6 +224,8 @@ export function PixelizeCard({ state, received, target, setTarget, tool, setTool
   takeWhy: string | null
   heightWhy: string | null
   busy: boolean
+  /** The main button on a result: 「받기 · 픽셀 손질로」. */
+  takeLabel: string
   onStart: () => void
   onStop: () => void
   onDecide: (take: boolean) => void
@@ -244,7 +252,7 @@ export function PixelizeCard({ state, received, target, setTarget, tool, setTool
           <span className="px-target-edit">
             {field('width', '캔버스 너비')}×{field('height', '캔버스 높이')}<span className="hint">· 키</span>{field('characterHeight', '키 칸 수')}
             <button type="button" className="btn" disabled={!valid} onClick={() => {
-              if (!parsed || !valid) return
+              if (!parsed || !valid || !setTarget) return
               setTarget(parsed)
               setEditing(null)
             }}>끝</button>
@@ -252,10 +260,10 @@ export function PixelizeCard({ state, received, target, setTarget, tool, setTool
           </span>
         ) : (
           <span className="px-target-edit">
-            <span>{targetWords(target)}</span>
-            <button type="button" className="btn" disabled={off || !target} onClick={() => target && setEditing({
-              width: String(target.width), height: String(target.height), characterHeight: String(target.characterHeight)
-            })}>바꾸기</button>
+            <span>{words}</span>
+            {setTarget ? <button type="button" className="btn" disabled={off || !target} onClick={() => target && setEditing({
+              width: String(target.width), height: String(target.height), characterHeight: String(target.characterHeight ?? 0)
+            })}>바꾸기</button> : null}
           </span>
         )}
         <label className="run-pick">
@@ -291,7 +299,7 @@ export function PixelizeCard({ state, received, target, setTarget, tool, setTool
           <>
             <button type="button" className="btn" disabled={busy} onClick={() => onDecide(false)}>버리기</button>
             <button type="button" className="btn" disabled={off || why !== null} title={why ?? undefined} onClick={onStart}>다시 픽셀화</button>
-            <button type="button" className="btn btn-primary redraw-main" disabled={off || takeWhy !== null} title={takeWhy ?? undefined} onClick={() => onDecide(true)}>받기 · 픽셀 손질로</button>
+            <button type="button" className="btn btn-primary redraw-main" disabled={off || takeWhy !== null} title={takeWhy ?? undefined} onClick={() => onDecide(true)}>{takeLabel}</button>
           </>
         ) : (
           <button type="button" className="btn redraw-main" disabled={why !== null || editing !== null} title={why ?? undefined} onClick={onStart}>
