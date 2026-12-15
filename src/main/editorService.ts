@@ -659,7 +659,12 @@ export class EditorSession {
       this.selected = action.frameId
       return
     }
-    return this.applyHuman((doc, origin) => this.changesFor(doc, action, origin))
+    return this.applyHuman((doc, origin) => {
+      if (action.type === 'setDuration' && action.expectedHash !== undefined && documentHash(doc) !== action.expectedHash) {
+        throw new Error(STALE)
+      }
+      return this.changesFor(doc, action, origin)
+    })
   }
 
   async addReference(pngPath: string): Promise<void> {

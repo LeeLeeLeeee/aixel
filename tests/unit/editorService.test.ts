@@ -82,6 +82,24 @@ describe('editor session', () => {
     expect(view.history[0]).toMatchObject({ reason: '손으로 고침', amount: '1칸' })
   })
 
+  it('sets a timeline duration in one edit and refuses the hash from before an outside edit', async () => {
+    const { session, ai } = await setup()
+    const before = await session.view()
+    const frame = before.frames[0]
+    const action = { type: 'setDuration', frameId: frame.id, ms: frame.durationMs + 30, expectedHash: before.docHash } as const
+    await aiPaint(ai, 0, 0, null, RED)
+    await expect(session.act(action)).rejects.toThrow('그사이 작업본이 바뀌었습니다')
+    const outside = await session.view()
+    expect(outside.frames[0].durationMs).toBe(frame.durationMs)
+    expect(outside.history.map((row) => row.who)).toEqual(['실행 r1'])
+    await session.act({ ...action, expectedHash: outside.docHash })
+    const saved = await session.view()
+    expect(saved.frames[0].durationMs).toBe(action.ms)
+    expect(saved.history.map((row) => row.who)).toEqual(['사람', '실행 r1'])
+    await session.undo()
+    expect((await session.view()).docHash).toBe(outside.docHash)
+  })
+
   it('undoes person and AI edits newest first from one history', async () => {
     const { session, ai } = await setup()
     await session.act({ type: 'cells', layerId: 'body', cells: [{ x: 5, y: 0, before: null, after: GREEN }] })
