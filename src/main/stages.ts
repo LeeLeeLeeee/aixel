@@ -36,13 +36,16 @@ import type { DirectionSetName } from '../shared/rig'
 import { STAGE_SETUP_IPC, type AixelStageSetupApi, type StagePythonStatus, type StageSettings, type StageSettingsView } from '../shared/stageSetup'
 import { findTool, listAccounts, toolEnv, withAccount } from './runner/executable'
 import { resizeLayerPicture } from '../core/layerPictureSize'
-import { applyLayerPicture, drawLayerPictures } from '../core/ai/layerPictures'
+import { applyLayerPicture, drawLayerPictures, layerPictureReference, pictureLayer } from '../core/ai/layerPictures'
+import { currentLayerPictureRun, newLayerPictureRunId, readLayerPictureRuns, saveLayerPictureRun, verifyLayerPictureSelection } from '../core/ai/layerPictureRuns'
+import { effectMethodFor } from '../core/effectAssets'
+import { hashJson } from '../core/hash'
 import { characterMannequinReference, CLEAN, DESIGN, PIXEL, TOUCH, stageAsset } from '../core/stages/character'
 import { framePng } from '../core/kinds/run'
 import type { PixelDocument } from '../core/methods/pixel/document'
-import type { LayerPictureRequest, LayerPictureResize, LayerPictureResult, LayerPictureSelection } from '../shared/layered/pictureRequests'
+import type { LayerPictureHistory, LayerPictureRequest, LayerPictureResize, LayerPictureResult, LayerPictureSelection } from '../shared/layered/pictureRequests'
 import { createKindAsset, exportStageOf } from '../core/stages/kinds'
-import { PROP_FINISH_STAGE, type KindAssetRequest, type KindFinish } from '../shared/kinds'
+import { PROP_FINISH_STAGE, PROP_LAYERS_STAGE, type KindAssetRequest, type KindFinish } from '../shared/kinds'
 import type { LayeredDoc } from '../shared/layered/types'
 import { putTileMotionPattern, setTileMotion, setTilesetMotion, takeMaterialPattern, tileMotionPictureJob } from '../core/stages/tileMotion'
 import type { TileMotion } from '../shared/tileKinds'
@@ -213,17 +216,27 @@ async function act(target: StageTarget, operation: () => Promise<StageView>, mes
   }
 }
 
-async function layerPictureDraft(target: StageTarget, seenHash: string) {
+async function layerPictureDraft(target: StageTarget, seenHash?: string) {
   const asset = await stageAsset(target)
-  if (target.stageId !== '04-layers' || asset.meta.kind !== 'prop' || asset.meta.method !== 'pixel') {
-    throw new Error('레이어 소품의 레이어 편집 단계에서 그림을 넣어 주세요.')
+  if (target.stageId !== PROP_LAYERS_STAGE || asset.meta.method !== 'pixel' ||
+    (asset.meta.kind !== 'prop' && await effectMethodFor(asset) !== 'layers')) {
+    throw new Error('소품이나 이펙트의 레이어 편집 단계에서 그림을 넣어 주세요.')
   }
   const store = new StageStore<PixelDocument & { layered?: LayeredDoc | null }>(asset, target.stageId)
-  if (!await store.hasDraft()) await openStage(target)
-  const { document } = await store.readDraft()
-  if (documentHash(document) !== seenHash) throw new Error('작업본이 바뀌었습니다. 최신 작업본에서 다시 열어 주세요.')
+  const draft = await store.readDraft()
+  const { document } = draft
+  const basis = { assetId: asset.meta.assetId, stageId: target.stageId, documentHash: documentHash(document), revision: hashJson(draft) }
+  if (seenHash !== undefined && basis.documentHash !== seenHash) throw new Error('작업본이 바뀌었습니다. 최신 작업본에서 다시 열어 주세요.')
   if (!document.layered) throw new Error('레이어 문서를 먼저 열어 주세요.')
-  return { asset, document, layered: document.layered }
+  return { asset, document, layered: document.layered, basis }
+}
+
+function layerPictureGuard(target: StageTarget, revision: string) {
+  return async () => {
+    if ((await layerPictureDraft(target)).basis.revision !== revision) {
+      throw new Error('작업본 편집 이력이 바뀌었습니다. 최신 작업본에서 다시 열어 주세요.')
+    }
+  }
 }
 
 async function confirm(target: StageTarget, hash: string, note?: ConfirmNote | null, pixelization?: KindDesignTake): Promise<StageResult> {
@@ -411,34 +424,60 @@ export function registerStageIpc(): void {
   })
   ipcMain.handle(STAGE_IPC.requestLayerPictures, async (_event, target: StageTarget, hash: string, request: LayerPictureRequest): Promise<LayerPictureResult> => {
     try {
-      const { asset, document, layered } = await layerPictureDraft(target, hash)
-      const options = await getSettings()
-      const located = await findTool('codex')
-      if ('problem' in located) throw new Error(located.problem)
-      const env = withAccount('codex', options.runDefaults.codex.account, await toolEnv(located.path))
-      const result = await drawLayerPictures(app.getPath('temp'), layered, await framePng(asset, document), document.palette, request, {
-        resourceRoot: app.getAppPath(), pythonPath: options.pythonPath,
-        env: { ...env, AIXEL_CODEX_EXECUTABLE: located.path }
-      })
-      return { ok: true, ...result }
+      const { asset, document, layered, basis } = await layerPictureDraft(target, hash)
+      const { layer } = pictureLayer(layered, request.layerId, request.part)
+      const reference = layerPictureReference(layer, request.part, request.cutId)
+      if (typeof request.prompt !== 'string' || !request.prompt.trim() || request.prompt.length > 2000) throw new Error('그림 요청을 1자부터 2000자까지 적어 주세요.')
+      const id = newLayerPictureRunId()
+      const startedAt = new Date().toISOString()
+      const result = await (async () => {
+        const options = await getSettings()
+        const located = await findTool('codex')
+        if ('problem' in located) throw new Error(located.problem)
+        const env = withAccount('codex', options.runDefaults.codex.account, await toolEnv(located.path))
+        return drawLayerPictures(app.getPath('temp'), layered, await framePng(asset, document), document.palette, request, {
+          resourceRoot: app.getAppPath(), pythonPath: options.pythonPath, effort: 'medium',
+          layerReference: reference ? await asset.blobs.get(reference) : undefined,
+          env: { ...env, AIXEL_CODEX_EXECUTABLE: located.path }
+        })
+      })().catch((error) => ({ candidates: [], problems: [messageOf(error)] }))
+      const run = await saveLayerPictureRun(asset, basis, request, id, startedAt, result)
+      if (!run.candidates.length) return { ok: false, runId: id, error: run.problems.join(' · ') }
+      const current = await layerPictureDraft(target).then(({ basis }) => currentLayerPictureRun(run, basis), () => false)
+      if (!current) return { ok: false, runId: id, error: '그림을 요청한 뒤 작업본이 바뀌었습니다. 후보는 실행 기록에 남았습니다.' }
+      return { ok: true, runId: id, candidates: run.candidates, problems: run.problems }
+    } catch (error) {
+      return { ok: false, error: messageOf(error) }
+    }
+  })
+  ipcMain.handle(STAGE_IPC.layerPictureHistory, async (_event, target: StageTarget): Promise<LayerPictureHistory> => {
+    try {
+      const { asset, basis } = await layerPictureDraft(target)
+      return { ok: true, runs: await readLayerPictureRuns(asset, basis) }
     } catch (error) {
       return { ok: false, error: messageOf(error) }
     }
   })
   ipcMain.handle(STAGE_IPC.putLayerImage, (_event, target: StageTarget, hash: string, layerId: string, png: string | LayerPictureSelection) =>
     act(target, async () => {
-      const { asset, document, layered } = await layerPictureDraft(target, hash)
+      const { asset, document, layered, basis } = await layerPictureDraft(target, hash)
+      if (typeof png === 'string') {
+        if (png.includes('#')) throw new Error('실행 기록의 그림은 후보 선택으로 넣어 주세요.')
+      } else {
+        await verifyLayerPictureSelection(asset, basis, layerId, png)
+      }
       const next = await applyLayerPicture(layered, document.palette, asset.blobs, layerId, png)
-      return setLayered(target, hash, next, typeof png === 'string' ? '레이어 PNG 넣기' : '레이어 그림 후보 선택')
+      return setLayered(target, hash, next, typeof png === 'string' ? '레이어 PNG 넣기' : '레이어 그림 후보 선택',
+        undefined, layerPictureGuard(target, basis.revision))
     })
   )
   ipcMain.handle(STAGE_IPC.resizeLayerPicture, (_event, target: StageTarget, hash: string, layerId: string, resize: LayerPictureResize) =>
     act(target, async () => {
-      const { asset, layered } = await layerPictureDraft(target, hash)
+      const { asset, layered, basis } = await layerPictureDraft(target, hash)
       const next = await resizeLayerPicture(layered, asset.blobs, layerId, resize)
       if (next === layered) return openStage(target)
       const action = resize.mode === 'canvas' ? '판 크기 바꾸기' : '늘이기·줄이기'
-      return setLayered(target, hash, next, `${action} ${resize.width}×${resize.height}`)
+      return setLayered(target, hash, next, `${action} ${resize.width}×${resize.height}`, undefined, layerPictureGuard(target, basis.revision))
     })
   )
   ipcMain.handle(PASS_RIG_LOOK_IPC, (_event, target: StageTarget, request: PassRigLookRequest) =>

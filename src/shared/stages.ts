@@ -19,7 +19,7 @@ import type { PropCanvasResult, PropCanvasSide, PropCanvasSize, PropCanvasView }
 import type { DirectionPicture, DirectionSetName } from './rig'
 import type { PixelLogicalSize, RunRigSnapshot, RunTool } from './runs'
 import type { CheckOffRow, CheckSettingsView } from './checkSettings'
-import type { LayerPictureRequest, LayerPictureResize, LayerPictureResult, LayerPictureSelection } from './layered/pictureRequests'
+import type { LayerPictureHistory, LayerPictureRequest, LayerPictureResize, LayerPictureResult, LayerPictureSelection } from './layered/pictureRequests'
 
 /** A cell on the canvas, from the top-left. Painted areas and check marks are composite cells (not per layer). */
 export interface CellPoint {
@@ -572,6 +572,7 @@ export interface AixelStagesApi extends AixelCharacterTaskCommands {
   probePixelGrid(target: StageTarget, inputVersion: number | { candidateId: string }, onlyFromScene?: boolean): Promise<PixelGridResult>
   previewTileTransform(target: StageTarget, transform: TileTransform, draftHash: string): Promise<TilePreviewResult>
   transformTile(target: StageTarget, transform: TileTransform, draftHash: string): Promise<StageResult>
+  layerPictureHistory(target: StageTarget): Promise<LayerPictureHistory>
   requestLayerPictures(target: StageTarget, seenHash: string, request: LayerPictureRequest): Promise<LayerPictureResult>
   putLayerImage(target: StageTarget, seenHash: string, layerId: string, png: string | LayerPictureSelection): Promise<StageResult>
   resizeLayerPicture(target: StageTarget, seenHash: string, layerId: string, resize: LayerPictureResize): Promise<StageResult>
@@ -659,6 +660,7 @@ export const STAGE_IPC = {
   previewTileTransform: 'stages:preview-tile-transform',
   transformTile: 'stages:transform-tile',
   requestLayerPictures: 'stages:request-layer-pictures',
+  layerPictureHistory: 'stages:layer-picture-history',
   putLayerImage: 'stages:put-layer-image',
   resizeLayerPicture: 'stages:resize-layer-picture',
   undoFinish: 'stages:undo-finish',

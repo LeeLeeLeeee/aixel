@@ -1,7 +1,7 @@
 import { mkdir, readFile, symlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { applyLayerPicture, drawLayerPictures, layerPng, layerPicturePrompt } from '../../src/core/ai/layerPictures'
+import { applyLayerPicture, drawLayerPictures, layerPng, layerPicturePrompt, layerPictureReference } from '../../src/core/ai/layerPictures'
 import { BlobStore } from '../../src/core/blobs'
 import { blankImage, decodePng, encodePng, pixelAt, setPixel } from '../../src/core/png'
 import type { LayerPictureRequest } from '../../src/shared/layered/pictureRequests'
@@ -30,6 +30,28 @@ it('요청에 바탕 캔버스와 그릴 상자, 컷 수와 격자를 적습니�
   expect(prompt).toContain('3열 × 2행')
   expect(layerPicturePrompt(doc, { ...frames, layerId: 'stream', part: 'mask', count: 1 }, [RED])).toContain('흰색(#ffffff)')
   expect(layerPicturePrompt(doc, { ...frames, layerId: 'stream', part: 'pattern', count: 1 }, [RED])).toContain('2×3')
+})
+
+it('고른 컷을 참고 그림으로 쓰고 그 컷의 그림만 바꿉니다', async () => {
+  const root = await tempDir()
+  const blobs = new BlobStore(join(root, 'blobs'))
+  const image = blankImage(4, 3)
+  const { hash } = await blobs.put(encodePng(image), 'png')
+  const cut = { image: { hash, ext: 'png' as const }, durationMs: 90 }
+  const layer = { ...doc.layers[0], body: { kind: 'frames' as const, width: 4, height: 3, cuts: [cut, { ...cut, durationMs: 120 }] } }
+  const current = { ...doc, layers: [layer] }
+  const request = { ...frames, cutId: 'cut-2', count: 1 }
+  expect(layerPictureReference(layer, request.part, request.cutId)).toEqual(cut.image)
+  expect(layerPicturePrompt(current, request, [RED], true)).toContain('reference-03-layer.png')
+  expect(layerPicturePrompt(current, request, [RED], true)).toContain('선택한 컷은 cut-2')
+  setPixel(image, 0, 0, RED)
+  const next = await applyLayerPicture(current, [RED], blobs, 'spray', {
+    part: 'picture', cutId: 'cut-2', cuts: [`data:image/png;base64,${encodePng(image).toString('base64')}`], x: 0, y: 0, prompt: request.prompt
+  })
+  expect(next.layers[0]).toMatchObject({ x: layer.x, y: layer.y, body: { cuts: [cut, { durationMs: 120 }] } })
+  const body = next.layers[0].body
+  if (body.kind !== 'frames') throw new Error('프레임 레이어가 필요합니다.')
+  expect(body.cuts[1].image).not.toEqual(cut.image)
 })
 
 describe.skipIf(!python)('M37d 후보 픽셀화', () => {

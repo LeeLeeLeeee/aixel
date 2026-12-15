@@ -121,6 +121,7 @@ const stagesApi: AixelStagesApi = {
   probePixelGrid: (target, version, onlyFromScene) => ipcRenderer.invoke(STAGE_IPC.probePixelGrid, target, version, onlyFromScene),
   previewTileTransform: (target, transform, hash) => ipcRenderer.invoke(STAGE_IPC.previewTileTransform, target, transform, hash),
   transformTile: (target, transform, hash) => ipcRenderer.invoke(STAGE_IPC.transformTile, target, transform, hash),
+  layerPictureHistory: (target) => ipcRenderer.invoke(STAGE_IPC.layerPictureHistory, target),
   requestLayerPictures: (target, hash, request) => ipcRenderer.invoke(STAGE_IPC.requestLayerPictures, target, hash, request),
   resizeLayerPicture: (target, hash, layerId, resize) => ipcRenderer.invoke(STAGE_IPC.resizeLayerPicture, target, hash, layerId, resize),
   putLayerImage: (target, hash, layerId, png) => ipcRenderer.invoke(STAGE_IPC.putLayerImage, target, hash, layerId, png),

@@ -8,7 +8,7 @@ import { blankImage, decodePng, encodePng, paste, parseHex, type Rgba } from '..
 import { pythonToolsError } from '../pythonTools'
 import { pngUrl } from '../stages/pictures'
 import type { LayerPictureCandidate, LayerPicturePart, LayerPictureRequest, LayerPictureSelection } from '../../shared/layered/pictureRequests'
-import type { LayerBlob, LayeredDoc } from '../../shared/layered/types'
+import type { LayerBlob, LayeredDoc, LoopLayer } from '../../shared/layered/types'
 import type { BlobStore } from '../blobs'
 
 const exec = promisify(execFile)
@@ -24,10 +24,27 @@ export function pictureLayer(doc: LayeredDoc, layerId: string, part: LayerPictur
   return { layer, width: body.width, height: body.height }
 }
 
+export function pictureCutIndex(layer: LoopLayer, cutId: string): number {
+  const match = /^cut-([1-9][0-9]*)$/.exec(cutId)
+  const index = match ? Number(match[1]) - 1 : -1
+  if (layer.body.kind !== 'frames' || index < 0 || index >= layer.body.cuts.length) {
+    throw new Error('레이어에서 그림을 넣을 컷을 다시 골라 주세요.')
+  }
+  return index
+}
+
+export function layerPictureReference(layer: LoopLayer, part: LayerPicturePart, cutId?: string): LayerBlob | null {
+  const { body } = layer
+  const index = cutId === undefined ? 0 : pictureCutIndex(layer, cutId)
+  if (body.kind === 'still') return body.image
+  if (body.kind === 'scroll') return part === 'mask' ? body.mask : body.pattern
+  return body.kind === 'frames' ? body.cuts[index]?.image ?? null : null
+}
+
 export function layerPng(url: string, width: number, height: number): { bytes: Buffer; image: Rgba } {
   const prefix = 'data:image/png;base64,'
   if (typeof url !== 'string' || !url.startsWith(prefix) || url.length > MAX_PNG_URL) throw new Error('PNG 그림을 골라 주세요.')
-  const bytes = Buffer.from(url.slice(prefix.length), 'base64')
+  const bytes = Buffer.from(url.slice(prefix.length).split('#', 1)[0], 'base64')
   if (bytes.length < 24 || bytes.readUInt32BE(16) !== width || bytes.readUInt32BE(20) !== height) {
     throw new Error(`이 그림은 ${width}×${height} 픽셀이어야 합니다.`)
   }
@@ -43,6 +60,9 @@ export async function applyLayerPicture(doc: LayeredDoc, palette: string[], blob
     : input
   const { layer, width, height } = pictureLayer(doc, layerId, part)
   const { body } = layer
+  const cutId = typeof input === 'string' ? undefined : input.cutId
+  const cutIndex = cutId === undefined ? null : pictureCutIndex(layer, cutId)
+  if (cutIndex !== null && cuts?.length !== 1) throw new Error('고른 컷에는 그림 한 장을 넣어 주세요.')
   if (!Array.isArray(cuts) || cuts.length < 1 || cuts.length > (body.kind === 'frames' ? 64 : 1)) {
     throw new Error('레이어에 넣을 컷 수를 확인해 주세요.')
   }
@@ -68,11 +88,13 @@ export async function applyLayerPicture(doc: LayeredDoc, palette: string[], blob
     const { hash } = await blobs.put(bytes, 'png')
     images.push({ hash, ext: 'png' })
   }
-  const next = { ...layer, x, y, prompt }
+  const next = cutIndex === null ? { ...layer, x, y, prompt } : { ...layer, prompt }
   if (body.kind === 'still') next.body = { ...body, image: images[0] }
   if (body.kind === 'scroll') next.body = { ...body, [part === 'mask' ? 'mask' : 'pattern']: images[0] }
   if (body.kind === 'frames') {
-    const cuts = images.map((image, index) => ({ image, durationMs: body.cuts[index]?.durationMs ?? 100 }))
+    const cuts = cutIndex === null
+      ? images.map((image, index) => ({ image, durationMs: body.cuts[index]?.durationMs ?? 100 }))
+      : body.cuts.map((cut, index) => index === cutIndex ? { ...cut, image: images[0] } : cut)
     const length = cuts.reduce((ms, cut) => ms + cut.durationMs, 0)
     next.phaseMs %= length
     next.body = { ...body, cuts }
@@ -100,7 +122,7 @@ function boundsGuide(reference: Rgba, placement: { x: number; y: number }, width
   return encodePng(guide)
 }
 
-export function layerPicturePrompt(doc: LayeredDoc, request: LayerPictureRequest, palette: string[]): string {
+export function layerPicturePrompt(doc: LayeredDoc, request: LayerPictureRequest, palette: string[], hasLayerReference = false): string {
   const { layer, width, height } = pictureLayer(doc, request.layerId, request.part)
   const { part, count, prompt, source, guide } = request
   const { x, y } = request.placement ?? layer
@@ -116,6 +138,8 @@ export function layerPicturePrompt(doc: LayeredDoc, request: LayerPictureRequest
   return [
     prompt.trim(),
     reference,
+    `그릴 레이어는 ${layer.name} (${layer.id})${request.cutId ? `, 선택한 컷은 ${request.cutId}` : ''}입니다.`,
+    hasLayerReference ? 'reference-03-layer.png는 현재 레이어 그림입니다. 기존 그림의 크기와 원점을 확인하는 데 쓰고 요청에서 바꿀 곳을 반영합니다.' : '',
     part === 'pattern' ? tile : region,
     part === 'mask' ? '흰색(#ffffff)은 보일 물줄기나 그림 영역, 검은색(#000000)은 가릴 곳입니다. 흰색과 검은색만 사용합니다.' : color,
     part === 'picture' ? '해당 레이어에 그릴 내용만 투명 배경에 그립니다.' : '',
@@ -129,15 +153,19 @@ export interface LayerPictureOptions {
   resourceRoot: string
   pythonPath: string
   env: NodeJS.ProcessEnv
+  effort?: 'medium'
+  layerReference?: Buffer
 }
 
 export async function drawLayerPictures(workRoot: string, doc: LayeredDoc, base: Buffer, palette: string[],
   request: LayerPictureRequest, options: LayerPictureOptions): Promise<{ candidates: LayerPictureCandidate[]; problems: string[] }> {
   const { layer, width, height } = pictureLayer(doc, request.layerId, request.part)
   const { part, prompt, guide, source } = request
+  if (part !== 'mask' && !palette.length) throw new Error('그림을 요청하기 전에 이 에셋의 팔레트를 골라 주세요.')
   const { x, y } = request.placement ?? layer
   const placement = { x, y }
-  const count = layer.body.kind === 'frames' ? request.count : 1
+  if (request.cutId !== undefined) pictureCutIndex(layer, request.cutId)
+  const count = layer.body.kind === 'frames' && request.cutId === undefined ? request.count : 1
   if (!Number.isInteger(count) || count < 1 || count > 64) throw new Error('컷 수는 1장부터 64장까지입니다.')
   if (typeof prompt !== 'string' || !prompt.trim() || prompt.length > 2000) throw new Error('그림 요청을 1자부터 2000자까지 적어 주세요.')
   if (![placement.x, placement.y].every(Number.isSafeInteger)) throw new Error('그림 요청 위치를 확인해 주세요.')
@@ -152,7 +180,8 @@ export async function drawLayerPictures(workRoot: string, doc: LayeredDoc, base:
     const rows = Array.from({ length: count }, (_, i) => ({ pose: `이어지는 ${i + 1}번째 컷`, durationMs: 100 }))
     await writeDrawSheet(folder, base, palette, { rows, maxCuts: 64, firstCut: 'draw' })
     await Promise.all([
-      writeFile(join(folder, 'prompt.txt'), layerPicturePrompt(doc, { ...request, count }, palette)),
+      writeFile(join(folder, 'prompt.txt'), layerPicturePrompt(doc, { ...request, count }, palette, Boolean(options.layerReference))),
+      ...(options.layerReference ? [writeFile(join(folder, 'reference-03-layer.png'), options.layerReference)] : []),
       writeJsonAtomic(join(folder, 'layer.json'), {
         fit: 'canvas', width, height, palette, part, count, columns: sheetColumns(count), canvas: doc.canvas, placement
       }),
@@ -162,7 +191,7 @@ export async function drawLayerPictures(workRoot: string, doc: LayeredDoc, base:
     ])
     let generationError: unknown
     try {
-      await exec(join(options.resourceRoot, 'resources/stages/gen.sh'), [folder, String(CANDIDATES)], {
+      await exec(join(options.resourceRoot, 'resources/stages/gen.sh'), [folder, String(CANDIDATES), ...(options.effort ? [options.effort] : [])], {
         env: options.env, cwd: folder, timeout: 20 * 60_000, maxBuffer: 8 * 1024 * 1024
       })
     } catch (error) {
