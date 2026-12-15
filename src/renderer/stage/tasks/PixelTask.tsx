@@ -13,6 +13,7 @@ import { PixelChoices, usePixelCleanupMarks, type PixelCleanupFocus } from './Pi
 import { PixelClash, PixelClashActions, usePixelClash, type PixelClashAction, type PixelClashView } from './PixelClash'
 import { taskCompareLine, TaskCompareBar, TaskPicture, useTaskDiff, type useTaskCompare } from './TaskCompare'
 import { UPSTREAM_AFTER, UPSTREAM_BEFORE, usePixelUpstream, type PixelUpstreamPick } from './PixelUpstream'
+import { SideBySideToggle, StyleImagesColumn, useDesignRedrawView } from './DesignRedraw'
 
 const TOUCH = '04-touch'
 const PIXEL = '02-pixel'
@@ -279,12 +280,26 @@ export function PixelTask(p: {
     </section>
   ) : null
 
+  // W79 (SideBySide): the 대표 그림 of the 화풍 판 the confirmed 시안 was asked with, beside the work picture. The picture
+  // keeps its place whether the column is shown or not.
+  const styles = useDesignRedrawView(root, assetId)
+  const confirmedCandidate = view.stages.find(({ def }) => def.id === '01-design')?.design?.confirmed.at(-1)?.candidateId ?? null
+  const workStyle = confirmedCandidate ? styles.view?.candidates[confirmedCandidate]?.style ?? null : null
+  const [sideBySide, setSideBySide] = useState(false)
+  const showStyle = sideBySide && !!workStyle && !workStyle.missing
   return (
     <div className="task-body">
       <main className="task-main">
-        {p.head}
-        <div className="task-picture">
-          <TaskPicture compare={compare} before={before.src} after={after.src} beforeName={before.name} afterName={after.name} diff={diff} marks={marks} />
+        <div className="redraw-head-row">
+          <div className="redraw-head-main">{p.head}</div>
+          <SideBySideToggle style={workStyle} on={sideBySide} setOn={setSideBySide} />
+        </div>
+        <div className="redraw-pixel-row">
+          <div className="task-picture">
+            <TaskPicture compare={compare} before={before.src} after={after.src} beforeName={before.name} afterName={after.name} diff={diff} marks={marks} />
+          </div>
+          {/* Its place is kept even before the 판 is read or with no 화풍, so the picture never moves. */}
+          <StyleImagesColumn style={workStyle} on={showStyle} />
         </div>
         <TaskCompareBar compare={compare} missing={before.src && after.src ? null : '비교할 그림 없음'}
           line={before.src && after.src ? taskCompareLine(compare.mode, before.name, after.name, diff?.length ?? null) : '비교할 그림 없음'} />

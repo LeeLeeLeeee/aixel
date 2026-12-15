@@ -92,7 +92,7 @@ test('W74: 디자인 고르기 · 게임 크기 미리보기, 고르기와 취�
       // Pick the failing one, then press it again: unpicked.
       await second.getByRole('button', { name: '이 시안 고르기' }).click()
       await expect(second.getByRole('button', { name: '선택됨 · 다시 누르면 취소' })).toBeVisible()
-      await expect(button('시안 2로 확정')).toBeDisabled()
+      await expect(button('시안 2로 확정 · 게임 크기 미리보기 없음')).toBeDisabled()
       await second.getByRole('button', { name: '선택됨 · 다시 누르면 취소' }).click()
       await expect(second.getByRole('button', { name: '이 시안 고르기' })).toBeVisible()
 
@@ -101,7 +101,7 @@ test('W74: 디자인 고르기 · 게임 크기 미리보기, 고르기와 취�
       const summary = page.locator('.card', { has: page.getByRole('heading', { name: /^게임에서 보이는 값/ }) })
       await expect(summary).toContainText('캐릭터 키')
       await expect(summary).toContainText(/팔레트 \d+색 가운데 \d+색/)
-      const confirm = button(/^시안 \d+(로|으로) 확정$/)
+      const confirm = button(/^시안 \d+(로|으로) 확정 · 게임 크기 미리보기$/)
       await expect(confirm).toBeEnabled({ timeout: 60_000 })
       await shot(page, '2-design-picked')
       await confirm.click()
@@ -111,11 +111,11 @@ test('W74: 디자인 고르기 · 게임 크기 미리보기, 고르기와 취�
 
       // Another 시안 makes 2판; 1판 from the records is an old version, and back to the draft.
       await cards.nth(2).getByRole('button', { name: '이 시안 고르기' }).click()
-      await expect(button('시안 3으로 확정')).toBeEnabled({ timeout: 60_000 })
+      await expect(button('시안 3으로 확정 · 게임 크기 미리보기')).toBeEnabled({ timeout: 60_000 })
       const compare = page.getByRole('region', { name: '확정 판과 견주기' })
       await expect(compare.getByRole('button', { name: '밝은', exact: true })).toHaveCSS('height', '36px')
       await expect(compare.getByRole('button', { name: /^밀어 보기/ })).toHaveCSS('height', '36px')
-      await button('시안 3으로 확정').click()
+      await button('시안 3으로 확정 · 게임 크기 미리보기').click()
       await expect(taskCard('디자인 고르기')).toContainText('확정함 · 2판')
       await expect(button('시안 3 확정함')).toBeDisabled()
       await page.locator('summary', { hasText: '안에 남은 기록' }).click()

@@ -359,3 +359,357 @@
   background: #404040;
   border-color: #404040;
 }
+
+/* W79 디자인 고르기: 남길 특징, 다시 그리기, 비교, 쓸 그림, 대표 그림과 나란히. Fixed places: states are words. */
+.design-card-tags {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 24px;
+  margin-top: 6px;
+}
+.redraw-status {
+  min-height: 20px;
+  margin: 0;
+}
+.redraw-work {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.redraw-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr)) 120px;
+  gap: 16px;
+  align-items: start;
+}
+.redraw-col {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.redraw-col-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 24px;
+}
+.redraw-picture {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 260px;
+  border-radius: 10px;
+  background: #111;
+  overflow: hidden;
+}
+.redraw-frame {
+  position: relative;
+  display: inline-block;
+  max-width: 100%;
+  max-height: 100%;
+  line-height: 0;
+}
+.redraw-frame img {
+  display: block;
+  max-width: 100%;
+  max-height: 260px;
+  user-select: none;
+}
+.redraw-drawing {
+  cursor: crosshair;
+}
+.redraw-pixel {
+  image-rendering: pixelated;
+  min-width: 128px;
+}
+.redraw-box {
+  position: absolute;
+  box-sizing: border-box;
+  border: 2px solid;
+  border-radius: 2px;
+  pointer-events: none;
+}
+.redraw-box-new {
+  border-color: #fff;
+  border-style: dashed;
+}
+.redraw-box-name {
+  position: absolute;
+  left: 0;
+  top: -20px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  color: #111;
+  font-size: 11px;
+  line-height: 18px;
+  white-space: nowrap;
+}
+.redraw-dim {
+  position: absolute;
+  max-width: 100%;
+  max-height: 100%;
+  opacity: 0.35;
+  image-rendering: pixelated;
+}
+.redraw-steps {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 70%;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.75);
+  line-height: 1.4;
+}
+.redraw-toggles {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  min-height: 36px;
+}
+.redraw-head-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+.redraw-head-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.redraw-toggle-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.redraw-style-column {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 150px;
+  flex: none;
+}
+.redraw-row .redraw-style-column {
+  width: auto;
+}
+.redraw-style-column img {
+  width: 100%;
+  max-height: 150px;
+  object-fit: contain;
+  border-radius: 8px;
+  background: #111;
+}
+.redraw-pixel-row {
+  display: flex;
+  gap: 16px;
+  align-items: flex-start;
+}
+.redraw-pixel-row > .task-picture {
+  flex: 1;
+  min-width: 0;
+}
+.redraw-features h3,
+.redraw-result h3 {
+  margin-top: 0;
+}
+.redraw-feature-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  height: 190px;
+  overflow-y: auto;
+}
+.redraw-check-list {
+  height: auto;
+  max-height: 190px;
+}
+.redraw-feature-row {
+  display: grid;
+  grid-template-columns: 12px 96px minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+}
+.redraw-feature-row > .hint:only-child,
+.redraw-feature-row > .redraw-feature-note:first-child {
+  grid-column: 1 / 4;
+}
+.redraw-dot {
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+}
+.redraw-dot-off {
+  background: #404040;
+}
+.redraw-dot-new {
+  background: #fff;
+}
+.redraw-feature-name,
+.redraw-feature-note {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.redraw-feature-input {
+  grid-column: 2 / 3;
+  min-width: 0;
+  height: 32px;
+}
+.btn.redraw-fixed {
+  width: 72px;
+  justify-content: center;
+}
+.redraw-attach {
+  height: 20px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.redraw-feature-buttons,
+.redraw-decide {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+}
+.btn.redraw-main {
+  flex: 1;
+  max-width: 180px;
+  justify-content: center;
+}
+.redraw-error > summary {
+  list-style: none;
+  display: inline-flex;
+  align-items: center;
+  height: 36px;
+}
+.redraw-error > summary::before {
+  content: '▸ ';
+}
+.redraw-error[open] > summary::before {
+  content: '▾ ';
+}
+.redraw-use {
+  width: 100%;
+  display: flex;
+}
+.redraw-use > button {
+  flex: 1;
+}
+.redraw-mark {
+  display: inline-block;
+  width: 1.2em;
+}
+.redraw-compare {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.redraw-compare-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  min-height: 36px;
+}
+.redraw-select {
+  height: 36px;
+  margin-left: 6px;
+}
+.redraw-compare-stage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  min-height: 560px;
+  padding: 14px;
+  border-radius: 10px;
+  background: #111;
+  overflow: auto;
+}
+.redraw-compare-stage.redraw-light {
+  background: #e8e8e8;
+  color: #111;
+}
+.redraw-compare-labels {
+  display: flex;
+  justify-content: space-between;
+  align-self: stretch;
+}
+.redraw-compare-box {
+  position: relative;
+  flex: none;
+}
+.redraw-compare-img {
+  position: absolute;
+  left: 0;
+  top: 0;
+  object-fit: contain;
+}
+.redraw-wipe-line {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: #ff7043;
+}
+.redraw-result-pair {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.redraw-result-pair figure {
+  margin: 0;
+}
+.redraw-result-pair img {
+  width: 96px;
+  height: 96px;
+  object-fit: contain;
+  border-radius: 8px;
+  background: #111;
+}
+.redraw-asset-style {
+  font-size: 13px;
+}
+.redraw-choose {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.redraw-dialog-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.6);
+}
+.redraw-dialog {
+  width: 400px;
+  background: #111;
+}
+.redraw-dialog-pair {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.redraw-dialog-pair img,
+.redraw-dialog-empty {
+  width: 64px;
+  height: 64px;
+  object-fit: contain;
+  border-radius: 8px;
+  background: #1a1a1a;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}

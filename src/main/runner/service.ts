@@ -20,6 +20,7 @@ import { DESIGN } from '../../core/stages/character'
 import { saveMotionDraft } from '../../core/stages/motionDraft'
 import { drawnAfterDocument, drawnFitWarnings } from '../../core/stages/drawnCuts'
 import { aiKeys, onAiToolError, startAiServer } from '../aiServer'
+import { stopStyleRuns } from '../styleRunJobs'
 import { createRunner, type Runner } from './runner'
 import { defaultBridge, type PreparedRun, type ScriptResult, type StageBridge } from './stageBridge'
 
@@ -169,6 +170,9 @@ export function runService(): RunService {
   onAiToolError((key, tool, message) => runner.noteRefused(key.runId, tool, message))
   service = {
     ...runner,
+    async stopAll(reason) {
+      await Promise.all([runner.stopAll(reason), stopStyleRuns()])
+    },
     onChanged(listener) {
       listeners.add(listener)
       return () => listeners.delete(listener)

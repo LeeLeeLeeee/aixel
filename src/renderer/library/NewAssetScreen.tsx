@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { BACK_FORM_KEY, batchEntries, FRESH_BATCH, keepBatch, keepForm, keepPick, keptForm, pickKey, resentChange, routeTableChange, runBatch, type BatchDrafts, type BatchOutcome, type BatchRow, type EffectMode, type MadeNotice, type PickDrafts, type TableChange } from './libraryModel'
+import { BACK_FORM_KEY, batchEntries, FRESH_BATCH, keepBatch, keepForm, keepPick, keptForm, pickKey, resentChange, routeTableChange, runBatch, styleKey, styleRef, type BatchDrafts, type BatchOutcome, type BatchRow, type DesignStart, type EffectMode, type MadeNotice, type PickDrafts, type TableChange } from './libraryModel'
 import { BatchRows } from './BatchRows'
 import type { OpenTarget } from './Library'
 import { ASSET_BODY_EXAMPLES, bodyPlan, type BodyExample } from '../../shared/bodyPlan'
@@ -31,7 +31,7 @@ import { useEffectSetNav } from '../effects/effectSetNav'
 import { setNameFor } from '../effects/EffectSetTemplateFields'
 import type { SetTemplateId } from '../../shared/effectSets'
 import { startRequestedValueCandidates } from '../effects/startRequestedValueCandidates'
-import { DesignInput, type DesignSelection } from './InputFields'
+import { DesignInput, NewStyleField, type DesignSelection, type StartingPicture } from './InputFields'
 import { BodyPlanThumb } from './BodyPlanThumb'
 import { buildTile, EMPTY_TILE, TileFields, tileKind } from './TileFields'
 import { nameFromRequest } from '../stage/words'
@@ -40,6 +40,8 @@ import { SCENE_DIRECTIONS, type SceneDirectionId, type SceneView } from '../../s
 import { DIRECTION_WORDS } from '../scene/sceneValues'
 import type { PaletteListReply } from '../../shared/palettes'
 import { lastPaletteKey, paletteOptions, pickedPalette, propPaletteKey, type PaletteOption } from './paletteField'
+import type { LibraryStyle, StyleListItem, StyleRef } from '../../shared/styles'
+import './w79NewAsset.css'
 
 export interface SketchCharacterFields {
   bodyPlan: { id: string; version: number }
@@ -237,7 +239,7 @@ export const hasBackForm = (): boolean => sessionStorage.getItem(BACK_FORM_KEY) 
  * (종류 → 그림 방식 → 공통 설정 → 만들 것 → 종류별 설정) with 「그만두기」 and the make button in a bar that stays put.
  * The library keeps it mounted while the list shows (`hidden`), so what was picked stays as the side form's did.
  */
-export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bodies, characters, names, onMade, onMadeMany, initialDesign, initialBody, onNewBodySketch, ask, paletteRev }: {
+export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bodies, characters, names, onMade, onMadeMany, initialDesign, initialBody, onNewBodySketch, ask, paletteRev, styleRev, savedStyle, onNewStyle }: {
   hidden: boolean
   /** The library's name, for 「… 라이브러리에 만듭니다」. */
   libraryName: string
@@ -250,7 +252,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
    * W66 (U6a, U6b): 「여러 개 한꺼번에」 ran: every line's outcome, and a way to ask again for the design of a line whose asset
    * was made but whose design request did not go (the list's 「시안 다시 보내기」).
    */
-  onMadeMany: (notice: MadeNotice, resend: (assetId: string) => Promise<{ ok: true } | { ok: false; error: string }>) => void
+  onMadeMany: (notice: MadeNotice, resend: (assetId: string) => Promise<DesignStart>) => void
   /** W65: the library's asset names, to say when the new name is already taken. */
   names: string[]
   initialDesign?: DesignSelection; initialBody?: SketchCharacterFields; onNewBodySketch: () => void
@@ -258,6 +260,9 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
   ask: AskPick | null
   /** W66 리뷰 1: changes when a palette was imported or removed in the 팔레트 tab. */
   paletteRev: number
+  styleRev?: number
+  savedStyle?: LibraryStyle | null
+  onNewStyle?: () => void
 }): React.JSX.Element {
   const [back] = useState(() => initialBody || initialDesign ? null : takeBackForm())
   const [kind, setKind] = useState<KindId>(back?.kind ?? 'character')
@@ -284,6 +289,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
   const [tileForm, setTileForm] = useState(EMPTY_TILE)
   const [outputs, setOutputs] = useState<AssetOutputChoice[]>([])
   const [selectedDesign, setDesign] = useState<DesignSelection | null>(initialDesign ?? null)
+  const [pastedPicture, setPastedPicture] = useState<StartingPicture | null>(null)
   const [kindForm, setKindForm] = useState<KindForm>(EMPTY_KIND_FORM)
   // M37b: 소품의 「한 장 그림 / 레이어로 만들기」와 고른 템플릿.
   const [propChoice, setPropChoice] = useState<PropLayeredChoice>(ONE_PICTURE)
@@ -301,9 +307,13 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
   const [bodyValue, setBodyValue] = useState(initialBody ? `plan:${initialBody.bodyPlan.id}@${initialBody.bodyPlan.version}` : '')
   const [directionSet, setDirectionSet] = useState<DirectionSetName | ''>('')
   const [mannequin, setMannequin] = useState(!!initialBody)
+  const [mannequinReference, setMannequinReference] = useState(false)
+  const styleEnabled = !specialEffect && method === '픽셀'
+  const pasted = styleEnabled ? pastedPicture : null
   const painting = !specialEffect && method === '2D 그림'
   const acceptsPropPicture = kind === 'prop' && method === '픽셀'
   const design = selectedDesign?.propPicture && !acceptsPropPicture ? null : selectedDesign
+  const hasStartingPicture = !!(design || pasted)
   const designOutputs = acceptsPropPicture ? outputs : outputs.filter((row) => row.kind !== 'prop' || row.version?.stageId !== PROP_FINISH_STAGE)
   const pick = useRunChoice(painting ? 'none' : 'pair')
   const [busy, setBusy] = useState(false)
@@ -320,6 +330,10 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
   const [paletteRead, setPaletteRead] = useState<{ focus: number; reply: PaletteListReply } | null>(null)
   // The palette picked for this profile; another profile starts again from its own default.
   const [paletteChoice, setPaletteChoice] = useState<{ gameId: string; value: string; prop?: PaletteOption } | null>(back?.palette ?? null)
+  const [styleChoice, setStyleChoice] = useState<{ gameId: string; style: LibraryStyle | null } | null>(null)
+  const [styleList, setStyleList] = useState<{ styles: StyleListItem[]; warning: string } | null>(null)
+  const [gameStyle, setGameStyle] = useState<{ gameId: string; ref: StyleRef | null; style: LibraryStyle | null; error: string | null } | null>(null)
+  const [styleRetry, setStyleRetry] = useState(0)
   // W66 (At1-6): what was typed for the other kinds, given back on returning to one.
   const [drafts, setDrafts] = useState<PickDrafts>(kept.drafts)
   // W66 (U6a): 「여러 개 한꺼번에」 lines and what each did, kept per kind like the text (리뷰 6).
@@ -456,6 +470,56 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
   }, [loadProfiles, focus, profileRefresh, paletteRev, root, setupRetry])
 
   const chosen = profiles.find((p) => p.gameId === gameId) ?? null
+  const profileVersion = chosen?.profileVersion
+  useEffect(() => {
+    if (hidden || !styleEnabled) return
+    let active = true
+    void window.aixelStyles.list(root).then((reply) => {
+      if (!active) return
+      setStyleList(reply.ok
+        ? { styles: reply.value.styles, warning: reply.value.unreadable.length ? '일부 화풍 읽기 실패' : '' }
+        : { styles: [], warning: '화풍 목록 읽기 실패' })
+    }, () => { if (active) setStyleList({ styles: [], warning: '화풍 목록 읽기 실패' }) })
+    return () => { active = false }
+  }, [root, hidden, styleEnabled, focus, styleRev, styleRetry])
+  useEffect(() => {
+    if (hidden || !styleEnabled || !gameId) return
+    let active = true
+    setGameStyle(null)
+    void (async () => {
+      let ref: StyleRef | null = null
+      try {
+        const answer = await window.aixelStyles.gameStyle(root, gameId)
+        if (!answer.ok) throw new Error(answer.error)
+        ref = answer.value
+        const exact = ref ? await window.aixelStyles.read(root, ref.styleId, ref.version) : null
+        if (active) setGameStyle({ gameId, ref, style: exact?.ok ? exact.value : null,
+          error: exact && !exact.ok ? `게임 기본 ${ref?.version}판 · 찾을 수 없음` : null })
+      } catch {
+        if (active) setGameStyle({ gameId, ref, style: null, error: '게임 기본 화풍 읽기 실패' })
+      }
+    })()
+    return () => { active = false }
+  }, [root, hidden, styleEnabled, gameId, profileVersion, focus, profileRefresh, styleRev, styleRetry])
+  useEffect(() => {
+    if (savedStyle) setStyleChoice({ gameId, style: savedStyle })
+  }, [savedStyle])
+  const gameDefault = gameStyle?.gameId === gameId ? gameStyle : null
+  const explicitStyle = styleChoice?.gameId === gameId ? styleChoice : null
+  const commonStyle = explicitStyle ? explicitStyle.style : gameDefault?.style ?? null
+  const commonStyleRef = explicitStyle ? explicitStyle.style : gameDefault?.ref ?? null
+  const availableStyles: LibraryStyle[] = [...(styleList?.styles ?? [])]
+  for (const style of [gameDefault?.style, explicitStyle?.style]) {
+    if (style && !availableStyles.some((option) => styleKey(option) === styleKey(style))) availableStyles.unshift(style)
+  }
+  const selectedStyle = commonStyle && availableStyles.find((style) => styleKey(style) === styleKey(commonStyle)) || null
+  const styleProblem = !explicitStyle && gameId ? gameDefault ? gameDefault.error : '게임 기본 화풍 읽는 중' : null
+  const styleLabelFor = (row: BatchRow): string => {
+    const ref = row.style === undefined ? commonStyleRef : row.style
+    if (!ref) return (row.style === undefined && styleProblem) || '고르지 않음'
+    const style = availableStyles.find((option) => styleKey(option) === styleKey(ref))
+    return style ? `${style.name} ${style.version}판` : row.styleLabel ?? `${ref.version}판 · 찾을 수 없음`
+  }
   const chosenCamera: SceneView = chosen?.camera ?? (chosen?.view === 'top' ? 'top-down' : 'side')
   const paletteList = paletteRead?.focus === focus ? paletteRead.reply : null
   const palettes = paletteList?.ok ? paletteList.value : []
@@ -510,7 +574,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
   const sourceName = characterStart && !body.name && !request.trim() ? `${characterStart.name ?? '그림'} 픽셀` : null
   const defaultName = layersEffect ? (effectChoice.start === 'template' ? effectTemplate?.name : null) ?? '새 레이어 이펙트'
     : valueEffect ? nameFromRequest(request).slice(0, 40) || chosenShape?.name || '새 값 이펙트'
-    : autoCharacterName ? sourceName ?? numberedCharacterName(bodyName, new Set(names)) : nameFromRequest(request)
+    : autoCharacterName ? sourceName ?? numberedCharacterName(bodyName, new Set(names)) : nameFromRequest(request) || (pasted ? '붙여넣은 그림' : '')
   const typed = sizeFrom(size, ownHeight)
   // W66 (U5): a typed size the request would refuse says the one value to change before 「만들기」.
   const sizeWhy = typed && typed !== 'missing' ? characterSizeProblem(typed)?.replaceAll('그림판', '캔버스') ?? null : null
@@ -601,7 +665,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
     // W65 리뷰 7: the name the asset gets (typed, from the request, or the joined tileset's), first so the one line shows it.
     madeName ? `이름 ${madeName}` : '이름은 요청 글에서',
     // W66g 리뷰 9: the AI and its account sit folded here, so the line says them.
-    ...(!specialEffect && !importing && !modeling && !design && !joined ? [pick.both ? 'Codex와 agy' : RUN_TOOL_LABELS[pick.choice.tool], pick.choice.account ?? '기본 계정'] : []),
+    ...(!specialEffect && !importing && !modeling && !hasStartingPicture && !joined ? [pick.both ? 'Codex와 agy' : RUN_TOOL_LABELS[pick.choice.tool], pick.choice.account ?? '기본 계정'] : []),
     ...(kind === 'character' ? [
       // W75real2-10: a plan with a game size says its measure, as the 몸 틀 line does.
       typedHeight === null && gameSize ? bodySizeSummary({ ...gameSize.size, times: sizeTimes ?? gameSize.size.times }, sizeBase.characterHeight)
@@ -613,7 +677,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
     ...(defaultsOff.length ? [`검사 ${offSummary(defaultsOff)}`] : [])
   ].join(' · ')
   // W66 (U6a): the table makes assets the way the one-asset form does with no starting picture: a design run each.
-  const batchable = !specialEffect && !importing && !modeling && !design && !joined
+  const batchable = !specialEffect && !importing && !modeling && !hasStartingPicture && !joined
   const batchMode = batch && batchable
   const reserved = new Set([...names, ...batchRows.map(({ name }) => name.trim())])
   const batchNames = batchMode && autoCharacterName ? batchRows.map((row) => {
@@ -634,17 +698,18 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
       : effectStart === 'template' ? shapeError ?? (chosenShape ? null : '시작 모양 선택 필요') : null
   )) : modeling ? (busy ? '3D 모델 검사 중' : glb ? null : 'GLB 파일 선택 필요')
     : importing ? (busy ? '그림을 읽는 중입니다…' : file ? null : 'PNG 또는 그림 세트 선택 필요')
-    : (painting ? null : paletteWhy) ?? (batchMode ? batchPlan.why : !madeRequest && !characterStart ? '요청 글 필요' : null) ?? (
+    : (painting ? null : paletteWhy) ?? (styleEnabled && !batchMode ? styleProblem : null)
+    ?? (batchMode ? batchPlan.why : !madeRequest && !characterStart && !pasted ? '요청 글 필요' : null) ?? (
       typed === 'missing' && !other ? '캐릭터 키 필요'
         : sizeWhy && !other ? sizeWhy
         : timesWhy && !other ? timesWhy
-        : (painting ? paintWhy : null) ?? layeredPick.why ?? other?.why ?? (busy ? '만드는 중입니다…' : design || joined ? null : pick.why)
+        : (painting ? paintWhy : null) ?? layeredPick.why ?? other?.why ?? (busy ? '만드는 중입니다…' : hasStartingPicture || joined ? null : pick.why)
     )
 
   // W65 (종합 2): the button says when it calls an AI, and which.
   const makeLabel = layersEffect ? '레이어 이펙트 만들기 · 편집기 열기' : valueEffect ? (request.trim() ? '만들고 Codex 후보 3개 요청' : '값 이펙트 만들기')
     : modeling ? 'GLB 가져오기' : importing ? '그림 세트 가져오기'
-    : design || joined ? '에셋 만들기' : `${batchMode ? `${batchPlan.entries.length}개 만들기` : '에셋 만들기'} · ${pick.both ? 'Codex와 agy' : RUN_TOOL_LABELS[pick.choice.tool]}`
+    : hasStartingPicture || joined ? '에셋 만들기' : `${batchMode ? `${batchPlan.entries.length}개 만들기` : '에셋 만들기'} · ${pick.both ? 'Codex와 agy' : RUN_TOOL_LABELS[pick.choice.tool]}`
 
   const make = async (): Promise<void> => {
     if (why) return
@@ -707,6 +772,8 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
       setName('')
       setBodyValue('')
       setMannequin(false)
+      setMannequinReference(false)
+      setPastedPicture(null)
       setDirectionSet('')
       setSize({ width: '', height: '', characterHeight: '' })
       setOwnHeight(false)
@@ -725,22 +792,27 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
   }
 
   const createOne = async (entry: BatchRow): Promise<{ ok: true; assetId: string } | { ok: false; error: string }> => {
+    if (styleEnabled && entry.style === undefined && styleProblem && !commonStyleRef) return { ok: false, error: styleProblem }
+    const pickedStyle = styleEnabled ? entry.style === undefined ? commonStyleRef : entry.style : null
     const assetInputs = [...(tile?.inputs ?? []), ...(design ? [design.choice] : [])]
     const asked = { root, assetInputs, name: entry.name, request: entry.request, gameId: chosen?.gameId ?? null, profileVersion: chosen?.profileVersion,
+      ...(styleEnabled ? { styleRef: pickedStyle ? styleRef(pickedStyle) : null } : {}),
+      ...(pasted ? { startingPng: pasted.png } : {}),
       ...(painting || palette.ref === undefined ? {} : { palette: palette.ref }) }
     const made = other
       ? await window.aixelStageSetup.createAsset({ ...asked, settings: other.settings, ...(painting ? { method: 'paint' } : {}),
         ...(acceptsPropPicture && palette.propRef ? { propPalette: palette.propRef } : {}),
         ...(layeredPick.layered ? { layered: layeredPick.layered } : {}) })
-      : await window.aixelStageSetup.createCharacter({ ...asked, size: typed === 'missing' ? null : typed, partRig: partRig || undefined, bodyPlan: body.bodyPlan, bodyExample: body.example?.id, directionSet: directions, mannequin: withModel, ...(sizeTimes === undefined ? {} : { sizeTimes }) })
+      : await window.aixelStageSetup.createCharacter({ ...asked, size: typed === 'missing' ? null : typed, partRig: partRig || undefined, bodyPlan: body.bodyPlan, bodyExample: body.example?.id, directionSet: directions, mannequin: withModel,
+        mannequinReference, ...(sizeTimes === undefined ? {} : { sizeTimes }) })
     if (!made.ok) return made
-    if (!design && !joined) saveTool(pick.choice.tool, pick.offerBoth ? pick.both : undefined)
+    if (!hasStartingPicture && !joined) saveTool(pick.choice.tool, pick.offerBoth ? pick.both : undefined)
     return { ok: true, assetId: made.assetId }
   }
 
   /** The made asset's design run (none for a start picture); 리뷰 3: a batch line asks again with this alone. */
-  const startDesign = async (assetId: string): Promise<{ ok: true } | { ok: false; error: string }> => {
-    if (design || joined) return { ok: true }
+  const startDesign = async (assetId: string): Promise<DesignStart> => {
+    if (hasStartingPicture || joined) return { ok: true }
     const started = await window.aixelRuns.startRun({
       target: { root, assetId, stageId: '01-design' },
       task: painting ? { kind: 'method', payload: { kind: 'paint-design', count: 3 } } : { kind: 'stage', design: { count: 3 } },
@@ -748,14 +820,14 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
       seenDraftHash: null,
       ...(pick.both && !painting ? { withAgy: true } : {})
     })
-    return started.ok ? { ok: true } : { ok: false, error: started.error }
+    return started.ok ? { ok: true, run: started.run } : { ok: false, error: started.error }
   }
 
   /** W66 (U6b): the list's 「시안 다시 보내기」: the design request alone; a line it went for leaves the table. */
   /** 리뷰 3: the line leaves the table of the kind it was made as (`tableKey`), not the one shown when it is sent again. */
-  const resendFor = (tableKey: string) => async (assetId: string): Promise<{ ok: true } | { ok: false; error: string }> => {
+  const resendFor = (tableKey: string) => async (assetId: string): Promise<DesignStart> => {
     const started = await startDesign(assetId)
-    if (started.ok && live.current) writeTable(tableKey, resentChange(assetId))
+    if (started.ok && live.current) writeTable(tableKey, resentChange(assetId, started.run?.runId))
     return started
   }
 
@@ -771,7 +843,8 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
     setBusy(true)
     setError(null)
     try {
-      const { left, outcomes: done } = await runBatch(batchPlan.entries, { create: createOne, startDesign },
+      const entries = batchPlan.entries.map((row) => styleEnabled ? { ...row, styleLabel: row.assetId ? row.styleLabel : styleLabelFor(row) } : row)
+      const { left, outcomes: done } = await runBatch(entries, { create: createOne, startDesign },
         (list) => live.current && writeTable(tableKey, { outcomes: () => list }))
       if (!live.current) return
       writeTable(tableKey, { rows: () => (left.length ? left : FRESH_BATCH) })
@@ -802,10 +875,10 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
   const kindLabel = KIND_CARDS.find((card) => card.id === kind)?.label ?? '에셋'
   // The side form's last branch: a request made with the AI (or from a start picture), not a special effect or an import.
   const normal = !specialEffect && !importing && !modeling
-  const usesAi = normal && !design && !joined
+  const usesAi = normal && !hasStartingPicture && !joined
   const showsPalette = (normal && !painting) || valueEffect || layersEffect
   // W66 (U6b): 「여러 개 한꺼번에」 keeps its place and says why it is off.
-  const batchWhy = batchable ? null : design ? '시작할 그림 · 하나씩' : joined ? '두 재질 합치기 · 하나씩' : null
+  const batchWhy = batchable ? null : hasStartingPicture ? '시작할 그림 · 하나씩' : joined ? '두 재질 합치기 · 하나씩' : null
   const pickBatch = (on: boolean): void => {
     if (on === batch) return
     setBatch(on)
@@ -813,15 +886,39 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
   }
   const valueDirect = valueEffect && effectStart === 'direct'
   const barLabel = effectSet ? (busy ? '만드는 중…' : '만들고 묶음 열기') : valueDirect ? (request.trim() ? '빈 편집기 · Codex 후보 3개 요청' : '빈 편집기') : makeLabel
+  const batchStyleCounts = new Map<string, number>()
+  if (batchMode && styleEnabled) {
+    for (const row of batchPlan.entries) {
+      const label = row.assetId && row.styleLabel ? row.styleLabel : styleLabelFor(row)
+      batchStyleCounts.set(label, (batchStyleCounts.get(label) ?? 0) + 1)
+    }
+  }
+  const batchWords = [`${batchPlan.entries.length}개`, '줄마다 시안 3장',
+    ...Array.from(batchStyleCounts, ([label, count]) => `${label} ${count}줄`)].join(' · ')
   const barWords = busy ? (modeling || importing ? why : '만드는 중…') : why ?? (
     effectSet || specialEffect || modeling || importing ? ''
-      : design ? '고른 그림으로 시작' : joined ? '두 재질 합치기'
-      : batchMode ? `${batchPlan.entries.length}개 · 줄마다 시안 3장` : '시안 3장')
+      : hasStartingPicture ? '고른 그림으로 시작' : joined ? '두 재질 합치기'
+      : batchMode ? batchWords
+      : styleEnabled && selectedStyle
+        ? `시안 3장 · ${selectedStyle.name} ${selectedStyle.version}판 그림 값${selectedStyle.representativeImages.length ? `과 대표 그림 ${selectedStyle.representativeImages.length}장` : ''} 붙임`
+        : '시안 3장')
   const paletteStatus = paletteWhy ?? [
     palette.colors ? `${palette.colors.length}색` : valueEffect || layersEffect ? '레이어 색' : usesAi ? '시안에서 제안' : '팔레트 없음',
     palette.note,
     pickedGone ? '팔레트 삭제됨 · 선택 해제' : null
   ].filter(Boolean).join(' · ')
+
+  const styleStatus = !styleEnabled ? '픽셀에서만' : styleProblem ?? [
+    selectedStyle && gameDefault?.ref && styleKey(selectedStyle) === styleKey(gameDefault.ref) ? '게임 기본' : '',
+    styleList?.warning
+  ].filter(Boolean).join(' · ')
+  const styleField = <NewStyleField root={root} styles={availableStyles} selected={styleEnabled ? selectedStyle : null}
+    gameDefault={gameDefault?.ref ?? null} label={batchMode && styleEnabled ? '묶음 화풍' : '화풍'}
+    status={styleStatus} disabled={busy} enabled={styleEnabled} palette={palette.ref}
+    testImages={new Map(styleList?.styles.flatMap(({ styleId, latestTest }) => latestTest ? [[styleId, latestTest.image]] : []))}
+    paletteName={(ref) => `${palettes.find(({ paletteId }) => paletteId === ref.paletteId)?.name ?? '팔레트'} ${ref.version}판`}
+    retry={styleEnabled && (gameDefault?.error || styleList?.warning) ? () => setStyleRetry((n) => n + 1) : undefined}
+    onSelect={(style) => setStyleChoice({ gameId, style })} onNew={onNewStyle} />
 
   const paletteField = showsPalette ? <>
     <label className="field-label" htmlFor="new-palette">팔레트</label>
@@ -930,9 +1027,10 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
             </div> : null}
           </Section> : null}
 
+          {importing ? <Section title="공통 설정">{styleField}</Section> : null}
           {/* W65: every way of making but a picture import takes the game. */}
           {!importing ? <Section title="공통 설정" note={batchMode ? '모든 줄에 적용' : null}>
-            <div className="new-common">
+            <div className="new-common w79-new-common">
               <div className="new-common-cell">
                 <label className="field-label" htmlFor="new-profile">게임 프로필</label>
                 <select id="new-profile" className="input" value={gameId} onChange={(e) => chooseGame(e.target.value)}>
@@ -954,11 +1052,12 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
                   kind === 'character' && chosen && normal ? VIEW_WORDS[chosenCamera] : null
                 ].filter(Boolean).join(' · ')}</p>}
               </div>
-              <div className="new-common-cell">{paletteField}</div>
               <div className="new-common-cell">
                 {normal ? <RunToolField pick={pick} toolLabel="시안을 그릴 AI" toolId="new-tool" disabled={!usesAi} /> : null}
                 {normal && !usesAi ? <p className="hint">AI 시안 없음</p> : null}
               </div>
+              <div className="new-common-cell">{styleField}</div>
+              <div className="new-common-cell">{paletteField}</div>
             </div>
             {!specialEffect && !modeling && roomWarning ? <p className="hint hint-warn">{roomWarning}</p> : null}
             {normal ? <details className="new-more">
@@ -1020,14 +1119,16 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
           </Section> : null}
 
           {normal ? <Section title="만들 것">
-            <DesignInput root={root} outputs={designOutputs} selected={design} onChange={setDesign} />
+            <DesignInput root={root} outputs={designOutputs} selected={design} onChange={setDesign}
+              paste={styleEnabled ? { picture: pasted, onPicture: setPastedPicture } : undefined} />
             <div className="pill-row new-batch-pick" role="group" aria-label="만들 개수">
               <button type="button" className="pill" aria-pressed={!batchMode} disabled={busy} onClick={() => pickBatch(false)}>하나만</button>
               <button type="button" className="pill" aria-pressed={batchMode} disabled={busy || !batchable} aria-describedby="new-batch-why"
                 onClick={() => pickBatch(true)}>여러 개 한꺼번에</button>
               <span id="new-batch-why" className="hint new-batch-why">{batchWhy ?? ''}</span>
             </div>
-            {batchMode ? <BatchRows rows={batchRows} onChange={setBatchRows} busy={busy} outcomes={outcomes} nameOf={batchNameOf} duplicateWarnings={batchPlan.duplicateWarnings} /> : <div className="new-one">
+            {batchMode ? <BatchRows rows={batchRows} onChange={setBatchRows} busy={busy} outcomes={outcomes} nameOf={batchNameOf} duplicateWarnings={batchPlan.duplicateWarnings}
+              styleSettings={styleEnabled ? { styles: availableStyles, labelFor: styleLabelFor } : undefined} /> : <div className="new-one">
               <div>
                 <label className="field-label" htmlFor="new-name">
                   이름 (비우면 {autoCharacterName ? '자동으로 지음' : '요청 글에서 지음'})
@@ -1138,6 +1239,10 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
                 모형 단계 넣기
                 <span className="hint body-check-hint" style={{ minBlockSize: '1lh' }}>{modelable ? '' : '몸 틀 필요'}</span>
               </label>
+              {styleEnabled ? <label className="check-line body-check">
+                <input type="checkbox" checked={mannequinReference} onChange={(e) => setMannequinReference(e.target.checked)} />
+                마네킹 자세 참고
+              </label> : null}
               <div className="pill-row">
                 <button type="button" className="btn" disabled={busy} onClick={onNewBodySketch}>그림으로 새 몸 틀</button>
               </div>

@@ -4,7 +4,7 @@ import { MannequinCard } from './MannequinCard'
 import { PaletteCard } from './PaletteCard'
 import { PathCard } from '../effects/PathCard'
 import { EffectSetCard } from '../effects/EffectSetCard'
-import { fixLeftPick, justMadeFirst, libraryPage, madeIds, madeSummary, unsentVersions, type BatchOutcome, type LibraryPage, type MadeNotice } from './libraryModel'
+import { fixLeftPick, justMadeFirst, libraryPage, madeIds, madeSummary, unsentVersions, type BatchOutcome, type DesignStart, type LibraryPage, type MadeNotice } from './libraryModel'
 import { OUTCOME_CHIPS } from './BatchRows'
 import { hasBackForm, NewAssetScreen, type AskPick, type SketchCharacterFields } from './NewAssetScreen'
 import { setSentText, type EffectSetSummary } from '../../shared/effectSets'
@@ -19,6 +19,9 @@ import { TopBar, useRunQueue } from '../common/TopBar'
 import { assetStatus, CHIP_WORDS, filterCounts, todoOrder, type AssetStatus, type ChipTone, type FilterKey } from '../stage/words'
 import { StateChip } from '../stage/StateChip'
 import { useFocusCount, useProfileRefresh } from '../useFocus'
+import { StyleLibrary } from './StyleLibrary'
+import { StyleEditor } from './StyleEditor'
+import type { LibraryStyle, StyleTarget } from '../../shared/styles'
 
 export type { SketchCharacterFields } from './NewAssetScreen'
 
@@ -73,13 +76,14 @@ function useStageViews(library: LibraryView | null): { views: Map<string, StageV
 }
 
 /** 4-5: the library's tabs above the list. W66 (U6b): the new-asset form is a screen of its own (`NewAssetScreen`). */
-export type LibTab = 'assets' | 'export' | 'palettes' | 'paths' | 'sets' | 'bodies' | 'cleanup'
+export type LibTab = 'assets' | 'export' | 'palettes' | 'styles' | 'paths' | 'sets' | 'bodies' | 'cleanup'
 const LIB_TABS: readonly (readonly [LibTab, string])[] = [
-  ['assets', '에셋'], ['export', '내보내기'], ['palettes', '팔레트'], ['paths', '경로'], ['sets', '스킬 그림 묶음'], ['bodies', '몸 틀'], ['cleanup', '정리']
+  ['assets', '에셋'], ['export', '내보내기'], ['palettes', '팔레트'], ['styles', '화풍'], ['paths', '경로'], ['sets', '스킬 그림 묶음'], ['bodies', '몸 틀'], ['cleanup', '정리']
 ]
 
-export function Library({ result, onResult, onOpen, onOpenDoc, bodies, onOpenBody, onBodiesChanged, onOpenPalette, initialDesign, initialBody, sketchId, initialTab, onSketch }: {
+export function Library({ result, onResult, onOpen, onOpenDesign, onOpenDoc, bodies, onOpenBody, onBodiesChanged, onOpenPalette, initialDesign, initialBody, sketchId, initialTab, onSketch }: {
   result: LibraryResult | null; onResult: (r: LibraryResult) => void; onOpen: (t: OpenTarget) => void; onOpenDoc: (kind: MannequinDocKind, id: string) => void
+  onOpenDesign?: (t: OpenTarget) => void
   /** M11b 몸 틀: the library's plans (new characters pick one), opening a user plan, and reading them again. */
   bodies: BodyPlanList | null; onOpenBody: (id: string) => void; onBodiesChanged: () => void
   /** M26: opens 「라이브러리 › 팔레트 › 이름」. */
@@ -106,7 +110,7 @@ export function Library({ result, onResult, onOpen, onOpenDoc, bodies, onOpenBod
   /** The assets 「N개 만들기」 made while this library was open: first in the list, marked 「방금 만듦」. */
   const [justMade, setJustMade] = useState<string[]>([])
   /** The new-asset screen's 「시안 다시 보내기」 for a line whose design request did not go. */
-  const [resend, setResend] = useState<((assetId: string) => Promise<{ ok: true } | { ok: false; error: string }>) | null>(null)
+  const [resend, setResend] = useState<((assetId: string) => Promise<DesignStart>) | null>(null)
   const [resending, setResending] = useState<string | null>(null)
   const [search, setSearch] = useState('')
   /**
@@ -119,6 +123,13 @@ export function Library({ result, onResult, onOpen, onOpenDoc, bodies, onOpenBod
   const [screenBusy, setScreenBusy] = useState(false)
   // W66 리뷰 1: counts up when the 팔레트 tab imports or removes a palette, so the new-asset form reads its list again.
   const [paletteRev, setPaletteRev] = useState(0)
+  const [styleRev, setStyleRev] = useState(0)
+  const [savedStyle, setSavedStyle] = useState<LibraryStyle | null>(null)
+  const [styleEditor, setStyleEditor] = useState<{ target?: StyleTarget; fromForm?: boolean; showUsage?: boolean } | null>(null)
+  const closeStyle = (): void => {
+    setStyleRev((rev) => rev + 1)
+    setStyleEditor(null)
+  }
   const library = result?.ok ? result.library : null
   const { views, exportStages, read } = useStageViews(library)
   const queue = useRunQueue(library?.root ?? null)
@@ -167,9 +178,11 @@ export function Library({ result, onResult, onOpen, onOpenDoc, bodies, onOpenBod
     setResend(null)
     setResending(null)
     setJustMade([])
+    setSavedStyle(null)
+    setStyleEditor(null)
   }, [root])
 
-  const madeMany = (notice: MadeNotice, again: (assetId: string) => Promise<{ ok: true } | { ok: false; error: string }>): void => {
+  const madeMany = (notice: MadeNotice, again: (assetId: string) => Promise<DesignStart>): void => {
     const ids = madeIds(notice)
     if (ids.length) {
       setJustMade((old) => [...ids, ...old.filter((id) => !ids.includes(id))])
@@ -185,10 +198,12 @@ export function Library({ result, onResult, onOpen, onOpenDoc, bodies, onOpenBod
     if (!resend || !outcome.assetId) return
     setResending(outcome.assetId)
     try {
-      const started = await resend(outcome.assetId)
+      const started = await resend(outcome.assetId).catch((error: unknown): DesignStart => ({
+        ok: false, error: error instanceof Error ? error.message : '시안 요청 실패'
+      }))
       dispatch({ type: 'resent', assetId: outcome.assetId, outcome: started.ok
-        ? { ...outcome, state: 'made', text: '시안 요청 다시 보냄' }
-        : { ...outcome, text: `시안 재요청 실패 · ${started.error}` } })
+        ? { ...outcome, state: 'made', text: '시안 요청 다시 보냄', runId: started.run?.runId }
+        : { ...outcome, state: 'noDesign', text: `시안 재요청 실패 · ${started.error}`, runId: undefined } })
     } finally {
       setResending(null)
     }
@@ -206,8 +221,8 @@ export function Library({ result, onResult, onOpen, onOpenDoc, bodies, onOpenBod
   const making = page.making && !!library
   const notice = page.notice
   const newAsset = (): void => dispatch({ type: 'new' })
-  return (
-    <div className="app">
+  return (<>
+    <div className="app w79-library" hidden={!!styleEditor}>
       <TopBar crumbs={making ? [{ label: '라이브러리', onClick: () => dispatch({ type: 'cancel' }), disabledWhy: screenBusy ? '에셋 만드는 중' : null },
         { label: '새 에셋 만들기' }] : [{ label: '라이브러리' }]}
         root={library?.root ?? null} />
@@ -236,6 +251,9 @@ export function Library({ result, onResult, onOpen, onOpenDoc, bodies, onOpenBod
         {library && tab !== 'assets' ? <div id="lib-tab-panel" role="tabpanel" aria-labelledby={`lib-tab-${tab}`} className="lib-tab-panel">
           {tab === 'export' ? <ExportCard library={library} views={views} exportStages={exportStages} onSets={() => setTab('sets')} onSent={() => void window.aixel.currentLibrary().then(onResult)} /> : null}
           {tab === 'palettes' ? <PaletteCard root={library.root} assets={library.assets.filter((a) => !a.problem)} onOpen={onOpenPalette} onChanged={() => setPaletteRev((n) => n + 1)} /> : null}
+          {tab === 'styles' ? <StyleLibrary key={`${library.root}:${styleRev}`} root={library.root}
+            onOpenStyle={(styleId, showUsage) => setStyleEditor({ target: { styleId }, showUsage })}
+            onNewStyle={() => setStyleEditor({})} onOpenDraft={(draftId) => setStyleEditor({ target: { draftId } })} /> : null}
           {tab === 'paths' ? <PathCard root={library.root} /> : null}
           {tab === 'sets' ? <EffectSetCard root={library.root} onNew={() => { askFor({ kind: 'effect', effectMode: 'set' }); dispatch({ type: 'new' }) }} /> : null}
           {tab === 'bodies' ? <MannequinCard root={library.root} onOpen={onOpenDoc} bodies={bodies} onOpenBody={onOpenBody} onBodiesChanged={onBodiesChanged} sketchId={sketchId} newSketch={newSketch} onSketch={onSketch} /> : null}
@@ -255,7 +273,7 @@ export function Library({ result, onResult, onOpen, onOpenDoc, bodies, onOpenBod
               <span className="hint">{justMade.length ? '방금 만든 것부터 · 할 일 순' : '할 일 순'}</span>
               <input className="input lib-search" placeholder="이름으로 찾기" value={search} onChange={(e) => setSearch(e.target.value)} />
             </div> : null}
-            {notice ? <MadeNoticeBar notice={notice} resending={resending} canResend={resend !== null}
+            {notice ? <MadeNoticeBar notice={notice} root={library.root} limit={queue?.limit} onOpenDesign={onOpenDesign ?? onOpen} resending={resending} canResend={resend !== null}
               onResend={(o) => void resendDesign(o)} onFixLeft={() => { askFor(fixLeftPick(notice)); dispatch({ type: 'fixLeft' }) }} onClose={() => dispatch({ type: 'closeNotice' })} /> : null}
             {library.assets.length === 0 ? <EmptyLibraryNote root={library.root} onNew={newAsset} /> : null}
             {library.assets.length > 0 && shown.length === 0 ? <div className="note lib-empty"><p>맞는 에셋 없음</p><button type="button" className="btn" onClick={() => { setSearch(''); setFilter('all') }}>모든 에셋 보기</button></div> : null}
@@ -264,46 +282,113 @@ export function Library({ result, onResult, onOpen, onOpenDoc, bodies, onOpenBod
         ) : null}
       </main>
       {library ? (
-        <NewAssetScreen key={library.root} hidden={!making} libraryName={library.name} onCancel={() => dispatch({ type: 'cancel' })} onBusy={setScreenBusy}
+        <NewAssetScreen key={library.root} hidden={!making || !!styleEditor} libraryName={library.name} onCancel={() => dispatch({ type: 'cancel' })} onBusy={setScreenBusy}
           root={library.root} bodies={bodies} initialDesign={initialDesign} initialBody={initialBody} characters={library.assets.filter((a) => a.kind === 'character' && !a.problem)}
-          names={library.assets.filter((a) => !a.problem).map((a) => a.name)} ask={ask} paletteRev={paletteRev} onMade={(t) => {
+          names={library.assets.filter((a) => !a.problem).map((a) => a.name)} ask={ask} paletteRev={paletteRev} styleRev={styleRev} savedStyle={savedStyle}
+          onNewStyle={() => setStyleEditor({ fromForm: true })} onMade={(t) => {
             onBodiesChanged()
             onOpen(t)
             void window.aixel.currentLibrary().then(onResult)
           }} onMadeMany={(notice, again) => { onBodiesChanged(); madeMany(notice, again) }} onNewBodySketch={() => { onSketch(); setNewSketch(true); setTab('bodies'); dispatch({ type: 'cancel' }) }} />
       ) : null}
     </div>
-  )
+    {library && styleEditor ? <StyleEditor root={library.root} target={styleEditor.target} showUsage={styleEditor.showUsage}
+      onBack={closeStyle} onLibrary={closeStyle}
+      onSaved={styleEditor.fromForm ? (style) => { setSavedStyle(style); closeStyle() } : undefined} /> : null}
+  </>)
 }
 
-/**
- * W66 (U6b): what 「N개 만들기」 did, above the list it came back to: a line per table line with its outcome chip, 「시안 다시
- * 보내기」 for a line whose asset was made without its design request, and 「남은 줄 고치기」 back to the table for a line not made.
- */
-export function MadeNoticeBar({ notice, resending, canResend, onResend, onFixLeft, onClose }: {
+/** Load each asset's full history so a long batch can keep showing runs that have left the queue's recent list. */
+function useBatchRuns(root: string | undefined, outcomes: readonly BatchOutcome[]): ReadonlyMap<string, RunView> {
+  const [runs, setRuns] = useState<ReadonlyMap<string, RunView>>(new Map())
+  useEffect(() => {
+    if (!root) return
+    let live = true
+    const ids = new Set(outcomes.flatMap(({ assetId, runId }) => assetId && runId ? [assetId] : []))
+    if (!ids.size) return
+    const off = window.aixelRuns.onRunChanged((run) => {
+      if (isAssetRun(run) && ids.has(run.target.assetId)) {
+        setRuns((current) => new Map(current).set(run.runId, run))
+      }
+    })
+    void Promise.all([...ids].map((assetId) => window.aixelRuns.assetRuns(root, assetId).catch(() => []))).then((lists) => {
+      if (live) setRuns((current) => new Map([...lists.flat().map((run) => [run.runId, run] as const), ...current]))
+    })
+    return () => {
+      live = false
+      off()
+    }
+  }, [root, outcomes])
+  return runs
+}
+
+const DESIGN_PROGRESS = {
+  waiting: { className: 'chip chip-wait', words: '시안 대기' },
+  running: { className: 'chip chip-work', words: '만드는 중' },
+  done: { className: 'chip chip-wait', words: '시안 나옴' },
+  failed: { className: 'chip chip-changed', words: '만듦 · 시안 실패' }
+}
+
+function designProgress(outcome: BatchOutcome, runs: ReadonlyMap<string, RunView>) {
+  if (outcome.state !== 'made' || !outcome.runId) return null
+  const attempts = [...runs.values()].filter((run) => run.runId === outcome.runId || run.companionOf === outcome.runId)
+  if (attempts.some((run) => run.state === 'done')) return { state: 'done' as const }
+  if (attempts.some((run) => run.state === 'running')) return { state: 'running' as const }
+  if (!attempts.length || attempts.some((run) => run.state === 'queued')) return { state: 'waiting' as const }
+  return { state: 'failed' as const, error: attempts.find((run) => run.failure)?.failure?.reason }
+}
+
+export function MadeNoticeBar({ notice, resending, canResend, onResend, onFixLeft, onClose, root, limit = 5, onOpenDesign }: {
+  root?: string; limit?: number; onOpenDesign?: (target: OpenTarget) => void
   notice: MadeNotice; resending: string | null; canResend: boolean
   onResend: (outcome: BatchOutcome) => void; onFixLeft: () => void; onClose: () => void
 }): React.JSX.Element {
+  const runs = useBatchRuns(root, notice.outcomes)
+  const lines = notice.outcomes.map((outcome) => ({ outcome, progress: root ? designProgress(outcome, runs) : null }))
+  const counts = { waiting: 0, running: 0, done: 0, failed: 0 }
+  for (const { progress } of lines) {
+    if (progress) counts[progress.state]++
+  }
+  const summary = [counts.waiting && `대기 ${counts.waiting}줄`, counts.running && `만드는 중 ${counts.running}줄`,
+    counts.done && `시안 나옴 ${counts.done}줄`, counts.failed && `시안 실패 ${counts.failed}줄`].filter(Boolean).join(' · ')
   return (
     <section className="lib-notice" aria-label="한꺼번에 만든 결과">
       <div className="lib-notice-head">
-        <p><strong>{madeSummary(notice.outcomes)}</strong>{` ${notice.kindLabel} ${notice.outcomes.length}줄 · 줄마다 시안 3장 · 동시 실행 5개`}</p>
+        <p><strong>{madeSummary(notice.outcomes)}</strong>{` ${notice.kindLabel} ${notice.outcomes.length}줄 · 줄마다 시안 3장 · 동시 실행 ${limit}개`}
+          {summary ? <span className="hint">{` · ${summary}`}</span> : null}</p>
         <button type="button" className="btn btn-sm" onClick={onClose}>닫기</button>
       </div>
       <ul className="lib-notice-lines">
-        {notice.outcomes.map((o, i) => (
-          <li key={o.assetId ?? `line-${i}`}>
-            <span className={OUTCOME_CHIPS[o.state].className}>{OUTCOME_CHIPS[o.state].words}</span>
-            <strong>{o.name}</strong>
-            <span className="hint">{o.state === 'failed' ? `${o.text} · 만들기 표에 남김` : o.text}</span>
-            {o.state === 'noDesign' && canResend ? <button type="button" className="btn btn-sm" disabled={resending !== null}
-              onClick={() => onResend(o)}>{resending === o.assetId ? '보내는 중…' : '시안 요청만 다시'}</button> : null}
-            {o.state === 'failed' ? <button type="button" className="btn btn-sm" onClick={onFixLeft}>남은 줄 고치기</button> : null}
+        {lines.map(({ outcome, progress }, i) => {
+          const chip = progress ? DESIGN_PROGRESS[progress.state] : OUTCOME_CHIPS[outcome.state]
+          const detail = progress ? 'error' in progress ? progress.error : null : outcome.text
+          const retry = canResend && (outcome.state === 'noDesign' || progress?.state === 'failed') ? onResend : undefined
+          const open = progress?.state === 'done' || progress?.state === 'failed' ? onOpenDesign : undefined
+          return <li key={outcome.assetId ?? `line-${i}`}>
+            <span className={chip.className}>{chip.words}</span>
+            <strong>{outcome.name}</strong>
+            {outcome.styleLabel ? <span className="hint">{outcome.styleLabel}</span> : null}
+            {detail ? <span className="hint">{outcome.state === 'failed' ? `${detail} · 만들기 표에 남김` : detail}</span> : null}
+            {retry || open ? <DesignOutcomeActions outcome={outcome} resending={resending} retry={retry} open={open} /> : null}
+            {outcome.state === 'failed' ? <button type="button" className="btn" onClick={onFixLeft}>남은 줄 고치기</button> : null}
           </li>
-        ))}
+        })}
       </ul>
     </section>
   )
+}
+
+function DesignOutcomeActions({ outcome, resending, retry, open }: {
+  outcome: BatchOutcome; resending: string | null
+  retry?: (outcome: BatchOutcome) => void; open?: (target: OpenTarget) => void
+}) {
+  const id = outcome.assetId
+  return <div className="batch-result-actions">
+    {id && open ? <button type="button" className="btn" onClick={() => open({ assetId: id, stageId: '01-design' })}>디자인 고르기 열기</button> : null}
+    {retry ? <button type="button" className="btn" disabled={resending !== null} onClick={() => retry(outcome)}>
+      {resending === id ? '보내는 중…' : '시안 요청만 다시'}
+    </button> : null}
+  </div>
 }
 
 /** W65: an empty library says how to start, and which games new assets can be made for (game-workbench connects them). */
