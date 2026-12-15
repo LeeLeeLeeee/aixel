@@ -54,6 +54,8 @@ export type StyleTarget = { styleId: string } | { draftId: string }
 export interface StyleDraft {
   schemaVersion: 1
   draftId: string
+  /** Grows by one on every draft save. A save must carry the revision it started from. */
+  revision: number
   updatedAt: string
   fields: StyleFields | null
   representativeImages: StyleImageRef[]

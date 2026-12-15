@@ -92,7 +92,8 @@ export async function readDraft(lib: Library, draftId: string): Promise<StyleDra
   const draft = asRecord(raw, '화풍 초안')
   if (draft.schemaVersion !== 1 || draft.draftId !== draftId) throw new Error('화풍 초안을 읽을 수 없습니다.')
   return {
-    schemaVersion: 1, draftId, updatedAt: asString(draft.updatedAt, '초안 저장 시각'),
+    schemaVersion: 1, draftId, revision: draft.revision === undefined ? 0 : asInt(draft.revision, '초안 저장 번호', 0),
+    updatedAt: asString(draft.updatedAt, '초안 저장 시각'),
     fields: draft.fields === null ? null : parseStyleFields(draft.fields),
     representativeImages: parseStyleImages(draft.representativeImages)
   }
@@ -161,7 +162,7 @@ async function copyImages(lib: Library, from: StyleTarget, to: StyleTarget, imag
 export async function createStyleDraft(lib: Library): Promise<StyleDraft> {
   return withStyleLock(lib, async () => {
     const draft: StyleDraft = {
-      schemaVersion: 1, draftId: randomUUID(), updatedAt: new Date().toISOString(), fields: null, representativeImages: []
+      schemaVersion: 1, draftId: randomUUID(), revision: 0, updatedAt: new Date().toISOString(), fields: null, representativeImages: []
     }
     await writeJsonAtomic(draftPath(lib, draft.draftId), draft)
     return draft
@@ -177,8 +178,10 @@ export async function listStyleDrafts(lib: Library): Promise<StyleDraft[]> {
 export async function saveStyleDraft(lib: Library, input: StyleDraft): Promise<StyleDraft> {
   return withStyleLock(lib, async () => {
     const current = await readDraft(lib, input.draftId)
+    // A save that started from an older draft would drop the changes saved since then.
+    if (input.revision !== current.revision) throw new Error('화풍 초안이 바뀌었습니다. 초안을 다시 읽어 주세요.')
     const draft: StyleDraft = {
-      ...current, updatedAt: new Date().toISOString(),
+      ...current, revision: current.revision + 1, updatedAt: new Date().toISOString(),
       fields: input.fields === null ? null : parseStyleFields(input.fields),
       representativeImages: parseStyleImages(input.representativeImages)
     }
