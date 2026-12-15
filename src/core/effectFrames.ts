@@ -1,10 +1,51 @@
 /** M33b: 이펙트 04 프레임 화면의 시간 막대에서 컷 시간을 고칩니다. 편집기 타임라인의 시간 칸과 같은 편집(되돌리기 가능). */
+import type { EffectCutMarks } from '../shared/effectStage'
+import { prepareKindDraft } from './kinds/draw'
+import { effectCutMark, effectCutMarks } from './kinds/effectBetween'
+import { readKindRequest } from './stages/kinds'
 import { EFFECT_FRAMES_STAGE } from '../shared/kinds'
 import { setFrameDurations } from './methods/pixel/frameChanges'
 import { documentHash } from './stage'
 import { stageContext } from './stages/character'
-import { readDraft, store, viewStage } from './stages/state'
+import { graphLock, inputDraft, newestInputs, readDraft, store, viewStage } from './stages/state'
 import type { StageTarget, StageView } from '../shared/stages'
+
+export async function prepareEffectWorkspace(target: StageTarget): Promise<StageView> {
+  const ctx = await stageContext(target)
+  const settings = (await readKindRequest(ctx.asset))?.settings
+  if (ctx.id !== EFFECT_FRAMES_STAGE || settings?.kind !== 'effect') throw new Error('그림 이펙트의 프레임 단계에서 작업본을 엽니다.')
+  return graphLock(ctx.asset, async () => {
+    const stage = store(ctx)
+    if (await readDraft(ctx) || await stage.latestVersion()) return viewStage(ctx)
+    const inputs = await newestInputs(ctx)
+    if (!inputs.length) throw new Error('첫 컷을 먼저 받아 주세요.')
+    const base = await inputDraft(ctx, inputs)
+    const document = prepareKindDraft(ctx.id, settings, base, null, { kind: 'stage' })
+    if (!document) throw new Error('프레임 작업본을 만들 수 없습니다.')
+    document.effectCuts = effectCutMarks(document)
+    await stage.createDraft(document, 'human', { inputs, startedFrom: inputs[0] })
+    return viewStage(ctx)
+  })
+}
+
+export async function setEffectCutMark(target: StageTarget, frameId: string, mark: keyof EffectCutMarks, on: boolean, draftHash: string): Promise<StageView> {
+  const ctx = await stageContext(target)
+  if (ctx.id !== EFFECT_FRAMES_STAGE || (mark !== 'key' && mark !== 'locked') || typeof on !== 'boolean') {
+    throw new Error('그림 이펙트의 컷에서 키컷과 잠금을 표시합니다.')
+  }
+  await store(ctx).saveEdit({
+    author: 'human', reason: mark === 'key' ? (on ? '키컷 표시' : '키컷 해제') : (on ? '컷 잠금' : '컷 잠금 해제'),
+    baseHash: draftHash,
+    async prepare({ document }) {
+      if (!document.frames.some(({ id }) => id === frameId)) throw new Error('고른 컷이 없습니다.')
+      const before = document.effectCuts ?? null
+      const marks = before ?? effectCutMarks(document)
+      const after = { ...marks, [frameId]: { ...effectCutMark(document, frameId), [mark]: on } }
+      return [{ type: 'value', path: ['effectCuts'], before, after }]
+    }
+  })
+  return viewStage(ctx)
+}
 
 export async function setCutDurations(target: StageTarget, durations: Record<string, number>, draftHash: string): Promise<StageView> {
   const ctx = await stageContext(target)

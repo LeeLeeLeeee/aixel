@@ -2,6 +2,11 @@ import { describe, expect, it } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import { writeFile } from 'node:fs/promises'
 import { openAsset } from '../../src/core/asset'
+import { prepareEffectWorkspace } from '../../src/core/effectFrames'
+import { effectCutMark } from '../../src/core/kinds/effectBetween'
+import { createKindAsset } from '../../src/core/stages/kinds'
+import { pixelDocument } from '../../src/core/stages/pictures'
+import { EFFECT_FRAMES_STAGE } from '../../src/shared/kinds'
 import { takeUnderlay } from '../../src/core/underlay'
 import { importPicture } from '../../src/core/importPicture'
 import { checkPixelDocument } from '../../src/core/methods/pixel/checks'
@@ -35,6 +40,49 @@ async function aiPaint(ai: StageStore<PixelDocument>, x: number, y: number, befo
 }
 
 describe('editor session', () => {
+  it('preserves a legacy one-cut effect draft, including its undo and redo history', async () => {
+    const lib = await tempLibrary()
+    const { asset } = await createKindAsset({
+      root: lib.root, name: '불씨', request: '불씨 이펙트', gameId: null,
+      settings: { kind: 'effect', effect: { frameWidth: 16, frameHeight: 16, frameCount: 3, durationMs: 100, loop: true } }
+    })
+    const target = { root: lib.root, assetId: asset.meta.assetId, stageId: EFFECT_FRAMES_STAGE }
+    const stage = new StageStore<PixelDocument>(asset, target.stageId)
+    await stage.createDraft(pixelDocument(16, 16, [RED]), 'human')
+    const editor = await EditorSession.open(target.root, target.assetId, target.stageId)
+    await editor.act({ type: 'setDuration', frameId: 'f1', ms: 140 })
+    await editor.act({ type: 'setDuration', frameId: 'f1', ms: 180 })
+    await editor.undo()
+
+    const before = await stage.readDraft()
+    await prepareEffectWorkspace(target)
+    expect(await stage.readDraft()).toEqual(before)
+    await editor.undo()
+    expect((await editor.document()).frames[0].durationMs).toBe(100)
+    await editor.redo()
+    await editor.redo()
+    expect((await editor.document()).frames[0].durationMs).toBe(180)
+  })
+
+  it('pins the legacy effect cut marks by ID in the same edit as a move', async () => {
+    const { session, ai } = await setup()
+    const stage = new StageStore<PixelDocument>(ai.asset, EFFECT_FRAMES_STAGE)
+    const before = await session.document()
+    before.frames = ['f1', 'f2', 'f3'].map((id) => ({ id, durationMs: 100 }))
+    await stage.createDraft(before, 'human')
+    const editor = await EditorSession.open(session.root, ai.asset.meta.assetId, stage.stageId)
+    await editor.act({ type: 'moveFrame', frameId: 'f2', toIndex: 0 })
+    const moved = await editor.document()
+    expect(moved.frames.map(({ id }) => id)).toEqual(['f2', 'f1', 'f3'])
+    expect(effectCutMark(moved, 'f1')).toEqual({ key: true, locked: true })
+    expect(effectCutMark(moved, 'f2')).toEqual({ key: false, locked: false })
+    expect(effectCutMark(moved, 'f3')).toEqual({ key: true, locked: false })
+    await editor.undo()
+    expect(await editor.document()).toEqual(before)
+    await editor.redo()
+    expect(await editor.document()).toEqual(moved)
+  })
+
   it('stores dither with a cut, undoes it in one step and clears it with a same-colour stroke', async () => {
     const { session, ai } = await setup()
     const point = { x: 5, y: 0 }

@@ -17,6 +17,7 @@ import { readKindRequest } from '../stages/kinds'
 import type { DrawFramesInput } from './registry'
 import { framePng, holderPicture, prepareKindPython, runKindFinishing, runKindPython } from './run'
 import { pythonToolsError } from '../pythonTools'
+import { betweenRedo, hasPixels } from './effectBetween'
 import { FRAME_GUIDE_DETAIL, frameGuideSheet } from '../pathAttach'
 
 const exec = promisify(execFile)
@@ -210,7 +211,10 @@ export async function prepareKindStageCli(prepared: PreparedStageRun, folder: st
   if (!document) return null
   const kindRequest = await readKindRequest(prepared.asset)
   const source = (await readPinned(prepared.asset, prepared.inputs[0])).document
-  const reference = await framePng(prepared.asset, source)
+  const between = betweenRedo(task.kind === 'redo' ? task.redo : null)
+  const reference = between
+    ? await framePng(prepared.asset, document, between.between.leftId, true)
+    : await framePng(prepared.asset, source)
   let rows: DrawFramesInput['rows']
   let detail: string
   const referenceNames = ['reference-01.png', 'reference-02-guide.png']
@@ -228,9 +232,30 @@ export async function prepareKindStageCli(prepared: PreparedStageRun, folder: st
     const input = effectInput(prepared, document, kindRequest.settings)
     const rowIndexes = input.rows.flatMap((_, i) => i > 0 && (!cuts || cuts.includes(document.frames[i].id)) ? [i] : [])
     rows = rowIndexes.map((i) => input.rows[i])
-    await writeDrawSheet(folder, reference, source.palette, input, rows)
-    await motionScript(prepared, folder, 'guide', false)
     detail = '첫 참조는 02의 첫 컷입니다. 시트에는 첫 컷 다음에 이어질 그림만 넣습니다. 기준점과 색을 유지하고, 중심에서 퍼지거나 사라지는 변화를 그려 주세요.'
+    if (between) {
+      const { leftId, rightId } = between.between
+      const left = document.frames.findIndex(({ id }) => id === leftId)
+      const right = document.frames.findIndex(({ id }) => id === rightId)
+      const timeAt = (i: number) => document.frames.slice(left, i).reduce((ms, frame) => ms + frame.durationMs, 0)
+      rows = rowIndexes.map((i) => ({ ...input.rows[i], pose: `컷 ${i + 1} · 앞 키컷부터 ${timeAt(i)}ms / ${timeAt(right)}ms` }))
+      await writeFile(join(folder, 'reference-04-end.png'), await framePng(prepared.asset, document, rightId, true))
+      const columns = sheetColumns(rows.length)
+      const current = blankImage(document.width * columns, document.height * Math.ceil(rows.length / columns))
+      for (const [i, index] of rowIndexes.entries()) {
+        const image = decodePng(await framePng(prepared.asset, document, document.frames[index].id, true))
+        paste(current, image, (i % columns) * document.width, Math.floor(i / columns) * document.height)
+      }
+      referenceNames.push('reference-04-end.png')
+      detail = 'reference-01.png는 앞 키컷, reference-04-end.png는 뒤 키컷입니다. 색과 기준 위치를 유지하며 두 그림을 시간 순서대로 이어 주세요. 키컷은 출력에 넣지 않습니다.'
+      if (hasPixels(current)) {
+        await writeFile(join(folder, 'reference-05-current.png'), encodePng(current))
+        referenceNames.push('reference-05-current.png')
+        detail += ' reference-05-current.png는 요청한 컷의 현재 그림입니다. 빈칸은 그리고, 이미 그려진 칸은 요청대로 손질합니다.'
+      }
+    }
+    await writeDrawSheet(folder, reference, between ? document.palette : source.palette, input, rows)
+    await motionScript(prepared, folder, 'guide', false)
     // M33e 밑그림: 시간 있는 경로면 컷마다 그 컷 시각까지 지난 길을 세 번째 참조로.
     const guide = await frameGuideSheet(prepared.asset, document.frames.map(({ durationMs }) => durationMs), rowIndexes,
       sheetColumns(rows.length), document.width, document.height)
@@ -316,7 +341,7 @@ export async function completeKindStageCli(
     }
     if (!image.data.some((value, j) => j % 4 === 3 && value)) {
       const text = `${number}번 컷이 비었습니다.`
-      if (prepared.ctx.id === '06-poses') throw new Error(text)
+      if (prepared.ctx.id === '06-poses' || betweenRedo(prepared.task.kind === 'redo' ? prepared.task.redo : null)) throw new Error(text)
       note?.(text)
     }
     for (const entry of document.layers) if (entry.visible && (entry.kind === 'pixel' || entry.kind === 'fx')) delete entry.cels[frame.id]

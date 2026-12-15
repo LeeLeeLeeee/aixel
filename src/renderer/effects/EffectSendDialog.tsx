@@ -8,6 +8,7 @@ interface EffectSendDialogProps {
   root: string
   setId?: string
   title: string
+  summary?: string
   entries: EffectSendEntry[]
   defaultGameId?: string | null
   /** W65: a set's last sent bundle (`setId` only): the dialog says it, and a set send fills every row with 「보냄」. */
@@ -83,7 +84,7 @@ export function EffectSendNext({ showInstall = true, again = false }: { showInst
   </ol>
 }
 
-export function EffectSendDialog({ root, setId, title, entries, defaultGameId, setSent, onClose, onEdit, onSent }: EffectSendDialogProps): React.JSX.Element {
+export function EffectSendDialog({ root, setId, title, summary, entries, defaultGameId, setSent, onClose, onEdit, onSent }: EffectSendDialogProps): React.JSX.Element {
   const dialog = useRef<HTMLDialogElement>(null)
   const heading = useId()
   const [profiles, setProfiles] = useState<string[] | null>(null)
@@ -190,6 +191,7 @@ export function EffectSendDialog({ root, setId, title, entries, defaultGameId, s
     if (!busy) onClose()
   }}>
     <h2 id={heading}>게임에 보내기 · {title}</h2>
+    {summary ? <p className="hint">{summary}</p> : null}
     <label className="effect-send-game">검사 기준 게임
       <select value={gameId ?? ''} disabled={!profiles || busy || done} onChange={(event) => {
         const selected = event.target.value || null
