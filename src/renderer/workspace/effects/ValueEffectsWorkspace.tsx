@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import type { EditorTarget } from '../../../shared/editor'
 import { effectDuration, type StageCompare } from '../../../shared/effectStage'
-import type { EffectEditorView, ValueTouchAction } from '../../../shared/effects/editor'
+import type { EffectEditorView, ValueEffectCheck, ValueTouchAction } from '../../../shared/effects/editor'
 import { START_SHAPES, STYLE_LABEL, type StartShape } from '../../../shared/effects/params'
 import type { ValueTouchKey } from '../../../shared/effects/touches'
 import type { EffectFile, EffectLayer } from '../../../shared/effects/types'
@@ -11,6 +11,7 @@ import { ValueFields, type ValueFieldsPart } from '../../effects/ValueFields'
 import { valueStageEffect, type ValueTouchPicture } from '../../effects/valueStageEffect'
 import { useCastMs, usePreview } from '../../layers/EffectLayerStage'
 import { WorkspaceFrame } from '../WorkspaceFrame'
+import type { WorkspaceCheck } from '../contract'
 import { useTimelinePlayback } from '../timeline/playback'
 import type { TimelineCommand, TimelineRow } from '../timeline/types'
 import { WorkspaceTimeline } from '../timeline/WorkspaceTimeline'
@@ -47,6 +48,7 @@ export function ValueEffectsWorkspace(p: {
   const [mode, setMode] = useState<'handles' | 'brush' | 'erase'>('handles')
   const [from, setFrom] = useState<ValueTouchKey | null>(null)
   const [ink, setInk] = useState<string | null>(null)
+  const [colorCheck, setColorCheck] = useState<{ key: ValueTouchKey; count: number } | null>(null)
   const detached = touchStatuses.filter(({ state }) => state === 'detached')
   const comparingTouch = document.touches?.find((touch) => sameCut(touch, from) && detached.some((key) => sameCut(key, touch)))
   const timeline = view.timelines.find(({ layerId }) => layerId === selected?.id)
@@ -58,6 +60,17 @@ export function ValueEffectsWorkspace(p: {
   const touchView = mode !== 'handles' || !!comparingTouch
   const selection = (selected?.delayMs ?? 0) + (cut?.timeMs ?? 0)
   const { root, assetId, stageId } = p.target
+  const { gameId } = p
+  const checkKey = JSON.stringify([root, assetId, stageId, hash, gameId])
+  const [checked, setChecked] = useState<{ key: string; issues: ValueEffectCheck[]; error?: string } | null>(null)
+  const sendChecks = checked?.key === checkKey ? checked : null
+  useEffect(() => {
+    let live = true
+    void window.aixelEffectEditor.checks({ root, assetId, stageId }, { hash, gameId }).then((result) => {
+      if (live) setChecked(result.ok ? { key: checkKey, issues: result.value } : { key: checkKey, issues: [], error: result.error })
+    })
+    return () => { live = false }
+  }, [root, assetId, stageId, hash, gameId, checkKey])
   const [gamePreview, savePreview] = usePreview(root, assetId)
   const castMs = useCastMs(root, gamePreview)
   const hasTouches = touchStatuses.some(({ state }) => state === 'attached')
@@ -97,6 +110,7 @@ export function ValueEffectsWorkspace(p: {
     p.onPick(layerId)
     setCutId(next)
     setPlaying(false)
+    setColorCheck(null)
     if (isTouch && !comparingTouch) setMode('brush')
     if (!isTouch && layerId !== selected?.id && !comparingTouch) setMode('handles')
     const status = detached.find((status) => status.layerId === layerId && status.cutId === next)
@@ -150,12 +164,19 @@ export function ValueEffectsWorkspace(p: {
     disabledWhy: view[direction === 'undo' ? 'undoId' : 'redoId'] && !busy ? null : '적용할 변경이 없습니다.',
     run: direction === 'undo' ? p.onUndo : p.onRedo
   })
-  const checks = [
-    ...view.blockers.map((label, i) => ({ id: `block/${i}`, label, where: '', level: 'block' as const })),
+  const issues = sendChecks?.issues ?? []
+  const checks: WorkspaceCheck[] = [
+    ...view.blockers.filter((label) => !issues.some(({ text }) => label === text))
+      .map((label, i) => ({ id: `save/${i}`, label, where: '', level: 'block' as const })),
     ...detached.map((status) => ({ id: JSON.stringify([status.layerId, status.cutId]), label: '끊긴 손질',
       where: layers.find(({ id }) => id === status.layerId)?.style ? STYLE_LABEL[layers.find(({ id }) => id === status.layerId)!.style] : '지운 레이어',
-      level: 'block' as const, spot: { layerId: status.layerId, frameId: status.cutId } }))
+      level: 'block' as const, spot: { layerId: status.layerId, frameId: status.cutId } })),
+    ...issues.filter(({ touch }) => touch?.kind !== 'detached').map(({ level, text, touch }, index) => ({
+      id: `send/${index}`, level, label: text, where: '',
+      spot: touch && { layerId: touch.layerId, frameId: touch.cutId }
+    }))
   ]
+  if (sendChecks?.error) checks.push({ id: 'send-error', level: 'warn', label: sendChecks.error, where: '' })
   return <WorkspaceFrame root={p.target.root} crumbs={[{ label: '라이브러리', onClick: p.onBack }, { label: document.name }]}
     task="값 편집" tasks={[{ tasks: [
       { id: 'values', label: '값 편집', status: '지금', current: true },
@@ -184,7 +205,7 @@ export function ValueEffectsWorkspace(p: {
       {selected && !touchView ? <ValueHandleNumbers key={selected.id} layer={previewLayer ?? selected} disabled={busy} onChange={p.onLayer} /> : null}
     </>}
     tools={<>
-      <button type="button" className="ws-btn" aria-pressed={!touchView} onClick={() => { setFrom(null); setMode('handles') }}>값 손잡이</button>
+      <button type="button" className="ws-btn" aria-pressed={!touchView} onClick={() => { setFrom(null); setMode('handles'); setColorCheck(null) }}>값 손잡이</button>
       <button type="button" className="ws-btn" aria-pressed={mode === 'brush'} disabled={!cut} onClick={() => {
         setPanel(null); setPlaying(false); setMode('brush')
         if (touchStatus?.state === 'detached') setFrom(touchStatus)
@@ -197,6 +218,7 @@ export function ValueEffectsWorkspace(p: {
     canvas={<>
       {touchView && !playing ? <ValueTouchCanvas target={p.target} hash={hash} gameId={p.gameId} cut={key} attached={touchStatus?.state === 'attached' ? touch : undefined}
         detached={comparingTouch} occupied={comparingTouch ? !!touch && !sameCut(comparingTouch, key) : touchStatus?.state === 'detached'}
+        colorCheck={colorCheck && sameCut(colorCheck.key, key) ? colorCheck.count : 0}
         color={mode === 'erase' ? null : color} busy={busy} act={p.onTouch} onCancel={() => setFrom(null)} />
       : <EffectStageHost root={p.target.root} assetId={p.target.assetId} effect={workingEffect} compare={p.compare}
         preview={gamePreview ?? undefined} onPreview={savePreview}
@@ -245,7 +267,17 @@ export function ValueEffectsWorkspace(p: {
       rowId: selected ? touchView ? touchName(selected.id) : selected.id : null, cutId: cut?.id ?? null
     }} headAction={<button type="button" className="ws-btn" aria-expanded={panel === 'add'} onClick={() => openPanel('add')}>+ 레이어</button>}
       playback={{ ...playback, sceneMs: Math.max(0, playback.sceneMs - (selected?.delayMs ?? 0)) }} onCommand={command} />}
-    checks={checks} onCheck={(check) => { const status = detached.find((entry) => JSON.stringify([entry.layerId, entry.cutId]) === check.id); if (status) openDetached(status) }}
+    checks={checks} onCheck={({ spot }) => {
+      if (!spot?.layerId || !spot.frameId) return
+      const key = { layerId: spot.layerId, cutId: spot.frameId }
+      if (detached.some((status) => sameCut(status, key))) return openDetached(key)
+      setPanel(null)
+      setFrom(null)
+      const count = (colorCheck?.count ?? 0) + 1
+      pickRow(touchName(key.layerId), key.cutId)
+      setMode('brush')
+      setColorCheck({ key, count })
+    }}
     undo={commands('undo')} redo={commands('redo')} history={view.versions.length ? <ul>{view.versions.map((version) => <li key={version}>{version}판</li>)}</ul> : undefined}
     note={p.note ?? (touchView ? timeline?.problem : null)}
     info={selected ? `장면 ${Math.floor(playback.sceneMs)}ms · 레이어 경과 ${Math.max(0, Math.floor(playback.sceneMs - selected.delayMs))}ms` : ''}>

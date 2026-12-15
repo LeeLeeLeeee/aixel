@@ -3,7 +3,7 @@ import type { EffectFile, EffectLayer, EffectPalettes } from '../../../shared/ef
 import type { ValueSampleCut, ValueTimeline, ValueTouch, ValueTouchBasis, ValueTouchCanvas, ValueTouchKey, ValueTouchPixel } from '../../../shared/effects/touches'
 import { nearestPaletteColor } from '../../../shared/layered/color'
 import { hashJson, sha256 } from '../../hash'
-import { blankImage, encodePng, parseHex, pixelAt, type Rgba } from '../../png'
+import { blankImage, encodePng, parseHex, type Rgba } from '../../png'
 
 type SampleCut = ValueTimeline['cuts'][number]
 const SAMPLE_MS = 80
@@ -52,7 +52,7 @@ export function paintValueCells(image: Rgba, x: number, y: number, w: number, h:
   }
 }
 
-export function valueLayerSampler(doc: EffectFile, palettes: EffectPalettes, layer: EffectLayer) {
+export function valueLayerSampler(doc: EffectFile, palettes: EffectPalettes, layer: EffectLayer, fixedCanvas?: ValueTouchCanvas) {
   const { cuts, problem } = valueTimeline(doc, { ...layer, hidden: undefined })
   if (problem) throw new Error(problem)
   const durationMs = cycleMs(layer)
@@ -79,7 +79,7 @@ export function valueLayerSampler(doc: EffectFile, palettes: EffectPalettes, lay
     })
     return { width: right - left, height: bottom - top, origin: { x: x0 + left, y: y0 + top } }
   }
-  const canvas = doc.sampling?.find(({ layerId }) => layerId === layer.id)?.canvas ?? autoCanvas()
+  const canvas = fixedCanvas ?? doc.sampling?.find(({ layerId }) => layerId === layer.id)?.canvas ?? autoCanvas()
   const { width, height, origin } = canvas
   const anchor = { x: x0 - origin.x, y: y0 - origin.y }
   if (width > 1024 || height > 1024 || width * cuts.length > 16384 ||
@@ -146,22 +146,24 @@ export function compositeValueTouch(image: Rgba, pixels: readonly ValueTouchPixe
   return composite
 }
 
-export function valueSampleColors(image: Rgba): Map<string, number> {
+export function paintedRgb(color: ValueTouchPixel['color']): string | null {
+  return color && color.slice(7) !== '00' ? color.slice(0, 7).toLowerCase() : null
+}
+
+export function valueTouchColors(pixels: readonly ValueTouchPixel[]): Map<string, number> {
   const colors = new Map<string, number>()
-  for (let y = 0; y < image.height; y++) {
-    for (let x = 0; x < image.width; x++) {
-      const color = pixelAt(image, x, y)?.slice(0, 7)
-      if (color) colors.set(color, (colors.get(color) ?? 0) + 1)
-    }
+  for (const pixel of pixels) {
+    const color = paintedRgb(pixel.color)
+    if (color) colors.set(color, (colors.get(color) ?? 0) + 1)
   }
   return colors
 }
 
-export function outsideValueSample(image: Rgba, palette: readonly string[]) {
+export function outsideValueTouch(pixels: readonly ValueTouchPixel[], palette: readonly string[]) {
   if (!palette.length) return []
   const normalized = palette.map((color) => color.toLowerCase())
   const allowed = new Set(normalized)
-  return [...valueSampleColors(image)].filter(([color]) => !allowed.has(color)).map(([color, count]) => ({
+  return [...valueTouchColors(pixels)].filter(([color]) => !allowed.has(color)).map(([color, count]) => ({
     color, count, suggested: nearestPaletteColor(color, normalized)
   }))
 }

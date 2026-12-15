@@ -29,9 +29,9 @@ function TouchReference({ src, touch }: { src: string; touch: ValueTouch }): Rea
   return <canvas ref={canvas} width={touch.basis.width} height={touch.basis.height} aria-label="보관한 손질" />
 }
 
-export function ValueTouchCanvas({ target, hash, gameId, cut, attached, detached, occupied, color, busy, act, onCancel }: {
+export function ValueTouchCanvas({ target, hash, gameId, cut, attached, detached, occupied, colorCheck, color, busy, act, onCancel }: {
   target: EditorTarget; hash: string; gameId: string | null; cut: ValueTouchKey | null; attached?: ValueTouch; detached?: ValueTouch
-  occupied: boolean; color: string | null; busy: boolean; act: (action: ValueTouchAction, hash: string) => Promise<boolean>; onCancel: () => void
+  occupied: boolean; colorCheck: number; color: string | null; busy: boolean; act: (action: ValueTouchAction, hash: string) => Promise<boolean>; onCancel: () => void
 }): React.JSX.Element {
   const [failedPaint, setFailedPaint] = useState(0)
   const [sampleRead, setSample] = useState<{ key: string; sample?: ValueTouchSample; error?: string } | null>(null)
@@ -94,7 +94,8 @@ export function ValueTouchCanvas({ target, hash, gameId, cut, attached, detached
   </div>
 
   const { basis } = sample
-  const ignored = dismissed?.key === sampleKey ? dismissed.colors : []
+  const colorCheckKey = JSON.stringify([sampleKey, colorCheck])
+  const ignored = dismissed?.key === colorCheckKey ? dismissed.colors : []
   const outside = sample.outside.filter((entry) => !ignored.includes(entry.color))
   return <>
     <div className="d4-paint-plane">
@@ -106,7 +107,7 @@ export function ValueTouchCanvas({ target, hash, gameId, cut, attached, detached
             .then((ok) => { if (!ok) setFailedPaint((count) => count + 1) })
         }} />
     </div>
-    {outside.length ? <details className="d4-color-check">
+    {outside.length ? <details key={colorCheckKey} className="d4-color-check" open={colorCheck > 0}>
       <summary>팔레트 밖 색 {outside.length}개</summary>
       {outside.map(({ color, count, suggested }) => <div className="d4-actions" key={color}>
         <span className="d4-color-chip" style={{ backgroundColor: color }} title={color} /> <span>{color} · {count}픽셀</span>
@@ -114,7 +115,7 @@ export function ValueTouchCanvas({ target, hash, gameId, cut, attached, detached
         <button type="button" className="ws-btn" disabled={busy || occupied} onClick={() => void act({
           type: 'map-touch-color', gameId, key: cut, fingerprint: basis.fingerprint, from: color, to: suggested
         }, hash)}>제안 색 받기</button>
-        <button type="button" className="ws-btn" onClick={() => setDismissed({ key: sampleKey, colors: [...ignored, color] })}>그대로</button>
+        <button type="button" className="ws-btn" onClick={() => setDismissed({ key: colorCheckKey, colors: [...ignored, color] })}>그대로</button>
       </div>)}
     </details> : null}
   </>
