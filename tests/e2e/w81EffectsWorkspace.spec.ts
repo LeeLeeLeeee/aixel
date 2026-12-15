@@ -341,7 +341,12 @@ test('레이어 이펙트에서 시간 막대를 저장하고 고른 컷만 칠�
   try {
     const lib = await createLibrary(join(temp, 'library'), '레이어 시험')
     const name = '시간표 마법진'
-    const assetId = await layeredEffect(lib, name, magicCircle)
+    const assetId = await layeredEffect(lib, name, (put) => {
+      const doc = magicCircle(put)
+      return { ...doc, layers: doc.layers.map((layer) => layer.id === 'rune' && layer.play
+        ? { ...layer, play: { ...layer.play, lasts: 'cast' } }
+        : layer) }
+    })
     await writeJsonAtomic(join(libraryPaths.profiles(lib.root), 'w81-d4.json'), {
       schemaVersion: 1, gameId: 'w81-d4', version: 1, view: 'side', tileSize: { width: 16, height: 16 },
       palette: colors, style: null, referenceHeight: 44, characters: [], items: []
@@ -370,20 +375,37 @@ test('레이어 이펙트에서 시간 막대를 저장하고 고른 컷만 칠�
       await button(name).click()
       const row = page.locator('.ws-row').filter({ has: page.locator('.wt-row-name', { hasText: '원 문양' }) })
       await row.locator('.wt-row-name').click()
-      const drag = await row.locator('.wt-interval-move').boundingBox()
+      const move = row.locator('.wt-interval-move')
+      const drag = await move.boundingBox()
       if (!drag) throw new Error('시간 막대가 없습니다.')
       const before = (await layer()).play!.delayMs
       const rev = (await store.readDraft()).history.done.length
+      await expect(move).toHaveAttribute('aria-valuetext', '0ms부터 1440ms')
       await page.mouse.move(drag.x + 20, drag.y + drag.height / 2)
       await page.mouse.down()
       await page.mouse.move(drag.x + 70, drag.y + drag.height / 2, { steps: 6 })
+      await expect(move).toHaveAttribute('aria-valuetext', '200ms부터 960ms')
       await page.mouse.up()
       await expect.poll(async () => (await layer()).play!.delayMs).toBe(before + 200)
+      await expect(move).toHaveAttribute('aria-valuetext', '200ms부터 960ms')
       expect((await store.readDraft()).history.done.length).toBe(rev + 1)
       await button('되돌리기').click()
       await expect.poll(async () => (await layer()).play!.delayMs).toBe(before)
       await button('다시 하기').click()
       await expect.poll(async () => (await layer()).play!.delayMs).toBe(before + 200)
+
+      const end = row.locator('.wt-interval-end')
+      const edge = await end.boundingBox()
+      if (!edge) throw new Error('시간 막대의 끝 손잡이가 없습니다.')
+      await page.mouse.move(edge.x + edge.width / 2, edge.y + edge.height / 2)
+      await page.mouse.down()
+      await page.mouse.move(edge.x + edge.width / 2 - 125, edge.y + edge.height / 2, { steps: 6 })
+      await expect(end).toHaveAttribute('aria-valuetext', '200ms부터 480ms')
+      await page.mouse.up()
+      await expect.poll(async () => (await layer()).play!.lasts).toEqual({ ms: 460 })
+      await expect(end).toHaveAttribute('aria-valuetext', '200ms부터 480ms')
+      await button('되돌리기').click()
+      await expect.poll(async () => (await layer()).play!.lasts).toBe('cast')
 
       await page.getByLabel('레이어 컷').selectOption('1')
       const beforePaint = (await layer()).body
@@ -440,6 +462,10 @@ test('값 이펙트에서 표본 컷을 손질하고 색을 맞춘 뒤 끊긴 �
       schemaVersion: 1, gameId: 'w81-d4', version: 1, view: 'side', tileSize: { width: 16, height: 16 },
       palette: ['#2f261d', '#ff7733', '#ffffff'], style: null, referenceHeight: 44, characters: [], items: []
     })
+    await writeJsonAtomic(join(libraryPaths.profiles(lib.root), 'w81-d4-alt.json'), {
+      schemaVersion: 1, gameId: 'w81-d4-alt', version: 1, view: 'side', tileSize: { width: 16, height: 16 },
+      palette: ['#2f261d', '#ee6633', '#ffffff'], style: null, referenceHeight: 44, characters: [], items: []
+    })
     const user = join(temp, 'user')
     await mkdir(user)
     await writeFile(join(user, 'stage-settings.json'), JSON.stringify({ workspace: true }))
@@ -453,6 +479,7 @@ test('값 이펙트에서 표본 컷을 손질하고 색을 맞춘 뒤 끊긴 �
       await openNewAsset(page)
       await button('이펙트').click()
       await button('값으로 만들기').click()
+      await page.getByLabel('게임 프로필').selectOption('w81-d4')
       await page.getByRole('textbox', { name: '이름', exact: true }).fill(name)
       await button('빈 편집기').click()
       await expect(button('+ 빛 번짐')).toBeVisible()
@@ -464,6 +491,14 @@ test('값 이펙트에서 표본 컷을 손질하고 색을 맞춘 뒤 끊긴 �
       await page.locator('.wt-row-name').getByText('충격파 고리').click()
       const radius = page.getByRole('spinbutton', { name: '끝 크기 px' })
       await expect(radius).toHaveValue('14')
+      const startRadius = page.getByRole('spinbutton', { name: '시작 크기 px' })
+      const start = await startRadius.inputValue()
+      await startRadius.fill('20')
+      await startRadius.press('Enter')
+      await expect(startRadius).toHaveValue('13')
+      await startRadius.fill(start)
+      await startRadius.press('Enter')
+      await expect(startRadius).toHaveValue(start)
       const radiusHandle = page.getByRole('button', { name: '끝 크기 손잡이' })
       await expect(radiusHandle).toBeVisible()
       const handle = await radiusHandle.boundingBox()
@@ -478,7 +513,8 @@ test('값 이펙트에서 표본 컷을 손질하고 색을 맞춘 뒤 끊긴 �
       const paint = page.locator('canvas[aria-label="값 표본 컷 손질"]')
       await expect(paint).toHaveAttribute('aria-disabled', 'false')
       await page.locator('input[aria-label="손질 색"]').fill('#fd7934')
-      await paint.click()
+      const paintBox = (await paint.boundingBox())!
+      await paint.click({ position: { x: paintBox.width * 0.65, y: paintBox.height * 0.65 } })
       await page.getByText('팔레트 밖 색 1개', { exact: true }).click()
       await capture('value-03-suggest-color')
       await button('제안 색 받기').click()
@@ -486,6 +522,20 @@ test('값 이펙트에서 표본 컷을 손질하고 색을 맞춘 뒤 끊긴 �
       await expect(page.getByRole('button', { name: '손질 · 컷 2', exact: true })).toHaveText('칠함')
 
       await button('값 손잡이').click()
+      const stage = page.getByTestId('effect-stage-canvas')
+      const hasOrange = () => stage.evaluate((node) => {
+        const canvas = node as HTMLCanvasElement
+        const pixels = canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height).data
+        for (let i = 0; i < pixels.length; i += 4) {
+          if (pixels[i] === 255 && pixels[i + 1] === 119 && pixels[i + 2] === 51 && pixels[i + 3] === 255) return true
+        }
+        return false
+      })
+      await expect.poll(hasOrange).toBe(true)
+      await page.getByLabel('재생 속도').selectOption('0.5')
+      await button('▷ 재생').click()
+      await expect.poll(hasOrange, { intervals: [20] }).toBe(true)
+      await button('■ 멈춤').click()
       await radius.fill('25')
       await radius.press('Enter')
       const broken = page.getByRole('combobox', { name: '끊긴 손질' })
@@ -503,10 +553,23 @@ test('값 이펙트에서 표본 컷을 손질하고 색을 맞춘 뒤 끊긴 �
 
       await button('판으로 저장').click()
       await expect(button('게임에 보내기')).toBeEnabled()
-      await cp(lib.root, join(temp, 'classic'), { recursive: true })
       await button('게임에 보내기').click()
       const dialog = page.getByRole('dialog', { name: `게임에 보내기 · ${name}` })
-      await dialog.getByLabel('검사 기준 게임').selectOption('w81-d4')
+      const game = dialog.getByLabel('검사 기준 게임')
+      await game.selectOption('w81-d4-alt')
+      await expect(dialog.getByText('보낼 수 없음', { exact: true })).toBeVisible()
+      await dialog.getByRole('button', { name: /^(닫기|취소)$/ }).click()
+      await page.getByText('팔레트 밖 색 1개', { exact: true }).click()
+      await expect(page.getByTitle('#ee6633')).toBeVisible()
+      await button('제안 색 받기').click()
+      await expect(page.getByText('팔레트 밖 색 1개', { exact: true })).toBeHidden()
+      await button('되돌리기').click()
+      await expect(page.getByText('팔레트 밖 색 1개', { exact: true })).toBeVisible()
+      await expect(button('게임에 보내기')).toBeEnabled()
+      await cp(lib.root, join(temp, 'classic'), { recursive: true })
+      await button('게임에 보내기').click()
+      await expect(game).toHaveValue('w81-d4-alt')
+      await game.selectOption('w81-d4')
       await expect(dialog.getByText('컷 그림으로 구워 보내기 · 충격파 고리')).toBeVisible()
       await capture('value-06-send')
       await dialog.getByRole('button', { name: '게임에 보내기', exact: true }).click()

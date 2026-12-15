@@ -1,9 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import type { KeyboardEvent, PointerEvent } from 'react'
-import type { TimelineCommand, TimelineColumn, TimelineInterval } from './types'
+import type { TimelineCommand, TimelineColumn, TimelineInterval, TimelineIntervalHandle, TimelineIntervalTime } from './types'
 
 type Edit = Extract<TimelineCommand, { type: 'setCutDuration' | 'setInterval' }>
-type Handle = 'move' | 'start' | 'end'
 
 export function cutDuration(column: TimelineColumn, deltaMs: number): number {
   const from = column.durationMs ?? 0
@@ -12,7 +11,8 @@ export function cutDuration(column: TimelineColumn, deltaMs: number): number {
   return Math.max(Math.min(limits.minMs, from), Math.min(Math.max(limits.maxMs, from), from + deltaMs))
 }
 
-export function intervalTime(interval: TimelineInterval, handle: Handle, deltaMs: number): Pick<TimelineInterval, 'startMs' | 'durationMs'> {
+export function intervalTime(interval: TimelineInterval, handle: TimelineIntervalHandle, deltaMs: number): TimelineIntervalTime {
+  if (interval.edit?.project) return interval.edit.project(handle, deltaMs)
   const { startMs, durationMs } = interval
   const end = startMs + durationMs
   const min = Math.min(interval.edit?.minDurationMs ?? 10, durationMs)
@@ -65,7 +65,7 @@ export function useTimelineGesture(emit: (edit: Edit) => void) {
     emit(next)
   }
 
-  const bind = (change: Gesture['change'], msPerPx: number) => ({
+  const bind = (change: Gesture['change'], msPerPx: number, keyStepMs = 10) => ({
     onPointerDown: (event: PointerEvent<HTMLElement>): void => {
       if (event.button !== 0 || active.current) return
       const target = event.currentTarget
@@ -97,7 +97,7 @@ export function useTimelineGesture(emit: (edit: Edit) => void) {
       if (active.current || (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight')) return
       event.preventDefault()
       event.stopPropagation()
-      commit(change(0), change(event.key === 'ArrowRight' ? 10 : -10))
+      commit(change(0), change(event.key === 'ArrowRight' ? keyStepMs : -keyStepMs))
     }
   })
   return { preview, bind }

@@ -3,6 +3,13 @@ import type { EffectBody, EffectLayer, EffectStyle, ProceduralStyle } from './ty
 
 export interface NumSpec { key: string; label: string; unit: string; min: number; max: number; step: number }
 
+export function parameterBounds(layer: EffectLayer, { key, min, max }: NumSpec): { min: number; max: number } {
+  if (layer.style !== 'ring') return { min, max }
+  if (key === 'startRadius') return { min, max: Math.min(max, layer.params.endRadius - 1) }
+  if (key === 'endRadius') return { min: Math.max(min, layer.params.startRadius + 1), max }
+  return { min, max }
+}
+
 export const STYLE_LABEL: Record<EffectStyle, string> = { ring: '충격파 고리', dust: '바닥 먼지', sparks: '반짝임·접촉 파편', trail: '이동 잔상',
   slash: '휘두르기 궤적', lines: '충격선', orb: '투사체 몸통', streak: '투사체 꼬리', stroke: '경로 선' }
 /** 종류 고르기의 한 줄 설명. */

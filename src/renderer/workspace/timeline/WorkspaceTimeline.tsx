@@ -196,7 +196,7 @@ function Interval({ row, interval, shown, pxPerMs, hash, bind, select }: {
       aria-valuetext={`${shown.startMs}ms부터 ${shown.durationMs}ms`}
       {...bind((deltaMs) => ({
         type: 'setInterval', rowId: row.id, intervalId: interval.id, ...intervalTime(interval, handle, deltaMs), expectedHash: hash
-      }), 1 / pxPerMs)} />
+      }), 1 / pxPerMs, handle === 'end' ? interval.edit.endKeyStepMs : undefined)} />
   }
   const time = shown.startMs === interval.startMs && shown.durationMs === interval.durationMs
     ? `${shown.durationMs}ms` : `${interval.durationMs} → ${shown.durationMs}ms · ${shown.startMs}ms부터`

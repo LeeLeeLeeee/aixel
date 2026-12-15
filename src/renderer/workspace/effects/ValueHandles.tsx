@@ -1,5 +1,5 @@
 import { useRef, type PointerEvent } from 'react'
-import { PARAM_SPECS, type NumSpec } from '../../../shared/effects/params'
+import { PARAM_SPECS, parameterBounds, type NumSpec } from '../../../shared/effects/params'
 import type { EffectLayer } from '../../../shared/effects/types'
 import { STAGE_H, STAGE_W } from '../../effects/EffectStage'
 import { ValueNumber } from '../../effects/ValueFields'
@@ -24,8 +24,9 @@ export function ValueHandleNumbers({ layer, disabled, onChange }: {
   layer: EffectLayer; disabled: boolean; onChange: (next: EffectLayer, reason: string) => void
 }): React.JSX.Element {
   return <fieldset className="d4-handle-numbers" disabled={disabled} aria-label="손잡이 수치">
-    {geometry(layer).map(({ key, ...spec }) => <ValueNumber key={key} {...spec} value={parameter(layer, key)} slider={false}
-      onValue={(value) => onChange(withParam(layer, key, value), `${spec.label} 바꾸기`)} />)}
+    {geometry(layer).map((spec) => <ValueNumber key={spec.key} label={spec.label} unit={spec.unit} step={spec.step} {...parameterBounds(layer, spec)}
+      value={parameter(layer, spec.key)} slider={false}
+      onValue={(value) => onChange(withParam(layer, spec.key, value), `${spec.label} 바꾸기`)} />)}
     {position.map(({ key, ...spec }) => <ValueNumber key={key} {...spec} value={layer[key]} slider={false}
       onValue={(value) => onChange({ ...layer, [key]: value }, `${spec.label} 바꾸기`)} />)}
   </fieldset>
@@ -77,7 +78,8 @@ export function ValueHandles({ place, layer, disabled, onPreview, onChange }: {
       const basis = drag.current!.basis
       return { ...basis, offsetX: bounded(basis.offsetX + dx / place.scale, -128, 128), offsetY: bounded(basis.offsetY + dy / place.scale, -128, 128) }
     })}
-    {geometry(layer).map(({ key, label, min, max, unit }) => {
+    {geometry(layer).map((spec) => {
+      const { key, label, unit } = spec
       const angle = unit === '°'
       const thickness = key === 'thickness' || key === 'width'
       const size = parameter(layer, key)
@@ -94,6 +96,7 @@ export function ValueHandles({ place, layer, disabled, onPreview, onChange }: {
         const degrees = Math.atan2(Math.sin(initialAngle) * reach + moveY, Math.cos(initialAngle) * reach + moveX) * 180 / Math.PI
         const change = angle ? (key === 'spreadDeg' ? Math.abs(degrees) * 2 : degrees)
           : initial + (thickness ? -moveY : moveX * (start ? -1 : 1)) / scale
+        const { min, max } = parameterBounds(basis, spec)
         return withParam(basis, key, bounded(change, min, max))
       })
     })}

@@ -29,8 +29,8 @@ function TouchReference({ src, touch }: { src: string; touch: ValueTouch }): Rea
   return <canvas ref={canvas} width={touch.basis.width} height={touch.basis.height} aria-label="보관한 손질" />
 }
 
-export function ValueTouchCanvas({ target, hash, cut, attached, detached, occupied, color, busy, act, onCancel }: {
-  target: EditorTarget; hash: string; cut: ValueTouchKey | null; attached?: ValueTouch; detached?: ValueTouch
+export function ValueTouchCanvas({ target, hash, gameId, cut, attached, detached, occupied, color, busy, act, onCancel }: {
+  target: EditorTarget; hash: string; gameId: string | null; cut: ValueTouchKey | null; attached?: ValueTouch; detached?: ValueTouch
   occupied: boolean; color: string | null; busy: boolean; act: (action: ValueTouchAction, hash: string) => Promise<boolean>; onCancel: () => void
 }): React.JSX.Element {
   const [failedPaint, setFailedPaint] = useState(0)
@@ -39,7 +39,7 @@ export function ValueTouchCanvas({ target, hash, cut, attached, detached, occupi
   const [dismissed, setDismissed] = useState<{ key: string; colors: string[] } | null>(null)
   const layerId = cut?.layerId
   const cutId = cut?.cutId
-  const sampleKey = JSON.stringify([hash, layerId, cutId])
+  const sampleKey = JSON.stringify([hash, gameId, layerId, cutId])
   const sample = sampleRead?.key === sampleKey ? sampleRead.sample : undefined
   const detachedLayer = detached?.layerId
   const detachedCut = detached?.cutId
@@ -49,11 +49,11 @@ export function ValueTouchCanvas({ target, hash, cut, attached, detached, occupi
   useEffect(() => {
     if (!layerId || !cutId) return
     let active = true
-    void window.aixelEffectEditor.sample(target, { layerId, cutId, hash }).then((result) => {
+    void window.aixelEffectEditor.sample(target, { layerId, cutId, hash, gameId }).then((result) => {
       if (active) setSample(result.ok ? { key: sampleKey, sample: result.value } : { key: sampleKey, error: result.error })
     })
     return () => { active = false }
-  }, [target, layerId, cutId, hash, sampleKey])
+  }, [target, layerId, cutId, hash, gameId, sampleKey])
   useEffect(() => {
     if (!detachedLayer || !detachedCut) return
     let active = true
@@ -112,7 +112,7 @@ export function ValueTouchCanvas({ target, hash, cut, attached, detached, occupi
         <span className="d4-color-chip" style={{ backgroundColor: color }} title={color} /> <span>{color} · {count}픽셀</span>
         <span className="d4-color-chip" style={{ backgroundColor: suggested }} title={suggested} />
         <button type="button" className="ws-btn" disabled={busy || occupied} onClick={() => void act({
-          type: 'map-touch-color', key: cut, fingerprint: basis.fingerprint, from: color, to: suggested
+          type: 'map-touch-color', gameId, key: cut, fingerprint: basis.fingerprint, from: color, to: suggested
         }, hash)}>제안 색 받기</button>
         <button type="button" className="ws-btn" onClick={() => setDismissed({ key: sampleKey, colors: [...ignored, color] })}>그대로</button>
       </div>)}

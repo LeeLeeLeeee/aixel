@@ -1,15 +1,15 @@
-import { useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import type { EditorTarget } from '../../../shared/editor'
-import type { StageCompare } from '../../../shared/effectStage'
+import { effectDuration, type StageCompare } from '../../../shared/effectStage'
 import type { EffectEditorView, ValueTouchAction } from '../../../shared/effects/editor'
-import { effectLife } from '../../../shared/effects/draw'
 import { START_SHAPES, STYLE_LABEL, type StartShape } from '../../../shared/effects/params'
 import type { ValueTouchKey } from '../../../shared/effects/touches'
 import type { EffectFile, EffectLayer } from '../../../shared/effects/types'
 import { EffectStageHost } from '../../effects/EffectStage'
 import { ValueCandidates } from '../../effects/ValueCandidates'
 import { ValueFields, type ValueFieldsPart } from '../../effects/ValueFields'
-import { valueStageEffect } from '../../effects/valueStageEffect'
+import { valueStageEffect, type ValueTouchPicture } from '../../effects/valueStageEffect'
+import { useCastMs, usePreview } from '../../layers/EffectLayerStage'
 import { WorkspaceFrame } from '../WorkspaceFrame'
 import { useTimelinePlayback } from '../timeline/playback'
 import type { TimelineCommand, TimelineRow } from '../timeline/types'
@@ -26,7 +26,7 @@ const PARTS: { id: ValueFieldsPart; label: string }[] = [
 const touchName = (id: string): string => `touch/${id}`
 
 export function ValueEffectsWorkspace(p: {
-  target: EditorTarget; view: EffectEditorView; layers: EffectLayer[]; selected?: EffectLayer; busy: boolean; note: string | null
+  target: EditorTarget; view: EffectEditorView; gameId: string | null; layers: EffectLayer[]; selected?: EffectLayer; busy: boolean; note: string | null
   compare: StageCompare | null; onCompare: (compare: StageCompare | null) => void
   onBack: () => void; onClassic: () => void; onPick: (id: string) => void; onAdd: (kind: StartShape | 'stroke') => void
   onLayer: (layer: EffectLayer, reason: string) => void; onLayers: (layers: EffectLayer[], reason: string) => void
@@ -57,12 +57,35 @@ export function ValueEffectsWorkspace(p: {
   const touch = document.touches?.find((entry) => sameCut(entry, key))
   const touchView = mode !== 'handles' || !!comparingTouch
   const selection = (selected?.delayMs ?? 0) + (cut?.timeMs ?? 0)
-  const playback = useTimelinePlayback({ startMs: 0, endMs: Math.ceil(effectLife(document)), selectedMs: selection, playing, setPlaying, repeat, setRepeat })
+  const { root, assetId, stageId } = p.target
+  const [gamePreview, savePreview] = usePreview(root, assetId)
+  const castMs = useCastMs(root, gamePreview)
+  const hasTouches = touchStatuses.some(({ state }) => state === 'attached')
+  const pictureKey = JSON.stringify([root, assetId, stageId, hash])
+  const [baked, setBaked] = useState<{ key: string; pictures: ValueTouchPicture[] } | null>(null)
+  useEffect(() => {
+    if (!hasTouches) return
+    let live = true
+    void window.aixelEffectEditor.touchPreview({ root, assetId, stageId }, hash).then(async (result) => {
+      if (!live || !result.ok) return
+      const pictures = await Promise.all(result.value.map(async ({ picture, ...row }) => {
+        const image = new Image()
+        image.src = picture
+        await image.decode()
+        return { ...row, image }
+      }))
+      if (live) setBaked({ key: pictureKey, pictures })
+    }).catch(() => { if (live) setBaked(null) })
+    return () => { live = false }
+  }, [root, assetId, stageId, hash, pictureKey, hasTouches])
   const workingEffect = useMemo(() => {
     if (!document.layers.some(({ hidden }) => !hidden)) return null
     const draft = previewLayer ? { ...document, layers: document.layers.map((layer) => layer.id === previewLayer.id ? previewLayer : layer) } : document
-    return valueStageEffect(draft, palettes)
-  }, [document, palettes, previewLayer])
+    const pictures = baked?.key === pictureKey ? baked.pictures.filter(({ layerId }) => layerId !== previewLayer?.id) : []
+    return valueStageEffect(draft, palettes, false, pictures, castMs)
+  }, [document, palettes, previewLayer, baked, pictureKey, castMs])
+  const playback = useTimelinePlayback({ startMs: 0, endMs: workingEffect ? Math.ceil(effectDuration(workingEffect)) : 0,
+    selectedMs: selection, playing, setPlaying, repeat, setRepeat })
   const latest = view.versions.at(-1)
   const color = ink ?? palettes.game?.[0] ?? '#ffffff'
   const layerIndex = layers.findIndex(({ id }) => id === selected?.id)
@@ -172,10 +195,11 @@ export function ValueEffectsWorkspace(p: {
       }}>지우개</button>
     </>}
     canvas={<>
-      {touchView && !playing ? <ValueTouchCanvas target={p.target} hash={hash} cut={key} attached={touchStatus?.state === 'attached' ? touch : undefined}
+      {touchView && !playing ? <ValueTouchCanvas target={p.target} hash={hash} gameId={p.gameId} cut={key} attached={touchStatus?.state === 'attached' ? touch : undefined}
         detached={comparingTouch} occupied={comparingTouch ? !!touch && !sameCut(comparingTouch, key) : touchStatus?.state === 'detached'}
         color={mode === 'erase' ? null : color} busy={busy} act={p.onTouch} onCancel={() => setFrom(null)} />
       : <EffectStageHost root={p.target.root} assetId={p.target.assetId} effect={workingEffect} compare={p.compare}
+        preview={gamePreview ?? undefined} onPreview={savePreview}
         workspace={{ time: playback.sceneMs, effectTime: playback.sceneMs,
           overlay: selected && !selected.hidden && !playing && !p.compare?.picked ? (place) =>
             <ValueHandles key={`${hash}/${selected.id}`} place={place} layer={previewLayer ?? selected} disabled={busy}

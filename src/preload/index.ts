@@ -10,7 +10,7 @@ contextBridge.exposeInMainWorld('aixel', api)
 
 // Pixel editor (M1).
 import { EDITOR_IPC, type AixelEditorApi } from '../shared/api'
-import type { EditorResult, EditorTurnResult } from '../shared/editor'
+import type { EditorChanged, EditorResult, EditorTurnResult } from '../shared/editor'
 
 const editorApi: AixelEditorApi = {
   openEditor: (target) => ipcRenderer.invoke(EDITOR_IPC.open, target) as Promise<EditorResult>,
@@ -24,7 +24,7 @@ const editorApi: AixelEditorApi = {
   openLayerPaint: (target, seenHash, layerId, part) => ipcRenderer.invoke(EDITOR_IPC.openLayerPaint, target, seenHash, layerId, part),
   applyLayerPaint: (target) => ipcRenderer.invoke(EDITOR_IPC.applyLayerPaint, target),
   onEditorChanged: (listener) => {
-    const handler = (_event: Electron.IpcRendererEvent, result: EditorResult): void => listener(result)
+    const handler = (_event: Electron.IpcRendererEvent, change: EditorChanged): void => listener(change)
     ipcRenderer.on(EDITOR_IPC.changed, handler)
     return () => ipcRenderer.removeListener(EDITOR_IPC.changed, handler)
   }
@@ -260,6 +260,7 @@ const effectEditorApi: AixelEffectEditorApi = {
   act: (target, action) => ipcRenderer.invoke(EFFECT_EDITOR_IPC.act, target, action),
   version: (target, n) => ipcRenderer.invoke(EFFECT_EDITOR_IPC.version, target, n),
   sample: (target, input) => ipcRenderer.invoke(EFFECT_EDITOR_IPC.sample, target, input),
+  touchPreview: (target, hash) => ipcRenderer.invoke(EFFECT_EDITOR_IPC.touchPreview, target, hash),
   touchReference: (target, input) => ipcRenderer.invoke(EFFECT_EDITOR_IPC.touchReference, target, input)
 }
 contextBridge.exposeInMainWorld('aixelEffectEditor', effectEditorApi)

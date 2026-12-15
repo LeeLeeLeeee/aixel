@@ -49,7 +49,8 @@ export function ValueEditor({ target, onBack, onOpen, note }: MethodEditorProps 
   const [path, setPath] = useState<PathRef | null>(null)
   const [revisions, setRevisions] = useState<number[]>([])
   const [busy, setBusy] = useState(false)
-  const [sending, setSending] = useState(false)
+  const [sending, setSending] = useState<{ id: string | null } | null>(null)
+  const [sendGame, setSendGame] = useState<{ id: string | null } | null>(null)
   const [sentVersion, setSentVersion] = useState<number | null>(null)
   const [form, setForm] = useState<'shape' | 'variant' | null>(null)
   const [formName, setFormName] = useState('')
@@ -252,17 +253,18 @@ export function ValueEditor({ target, onBack, onOpen, note }: MethodEditorProps 
   }
   const workspace = !!settings?.workspace && !classic
   const baked = workspace ? layers.filter((layer) => !layer.hidden && view.touchStatuses.some((touch) => touch.layerId === layer.id && touch.state === 'attached')) : []
+  const gameId = sendGame ? sendGame.id : view.profile?.gameId ?? null
   const sendDialog = sending && latest !== undefined ? <EffectSendDialog root={root} title={document.name} entries={[{ assetId, version: latest }]}
       summary={baked.length ? `컷 그림으로 구워 보내기 · ${baked.map(({ style }) => STYLE_LABEL[style]).join(', ')}` : undefined}
-      defaultGameId={view.profile?.gameId ?? null} onClose={() => setSending(false)}
-      onEdit={(editedId) => { setSending(false); if (editedId !== assetId) onOpen(editedId) }} onSent={() => { setSentVersion(latest); void reload() }} /> : null
+      defaultGameId={sending.id} onGameChange={(id) => setSendGame({ id })} onClose={() => setSending(null)}
+      onEdit={(editedId) => { setSending(null); if (editedId !== assetId) onOpen(editedId) }} onSent={() => { setSentVersion(latest); void reload() }} /> : null
 
-  if (workspace) return <ValueEffectsWorkspace target={target} view={view} layers={layers} selected={selected} busy={busy}
+  if (workspace) return <ValueEffectsWorkspace target={target} view={view} gameId={gameId} layers={layers} selected={selected} busy={busy}
     note={error ?? message} compare={compare} onCompare={setCandidateCompare} onBack={onBack} onClassic={() => setClassic(true)}
     onPick={setSelectedId} onAdd={addLayer} onLayer={updateLayer} onLayers={updateLayers} onMove={moveLayer} onCopy={copyLayer}
     onDrawPath={() => { if (selected?.style === 'stroke') drawPath(selected) }}
     onUse={useCandidate} onSeed={changeSeed} onExtra={openExtra} onSave={() => void act({ type: 'save' })}
-    onUndo={undo} onRedo={redo} onSend={() => setSending(true)} onTouch={act}
+    onUndo={undo} onRedo={redo} onSend={() => setSending({ id: gameId })} onTouch={act}
     extras={paths ? pathOptions : form ? extraForm : null} dialog={sendDialog} />
 
   return <main className="page value-editor">
@@ -280,7 +282,7 @@ export function ValueEditor({ target, onBack, onOpen, note }: MethodEditorProps 
           onClick={redo}>다시 하기</button>
         <button type="button" className="btn-primary" disabled={busy || !view.dirty || view.blockers.length > 0}
           onClick={() => void act({ type: 'save' })}>판으로 저장</button>
-        <button type="button" className="btn" disabled={busy || latest === undefined} onClick={() => setSending(true)}>게임에 보내기</button>
+        <button type="button" className="btn" disabled={busy || latest === undefined} onClick={() => setSending({ id: gameId })}>게임에 보내기</button>
       </div>
     </header>
     <p className="value-notice hint" role={error ? 'alert' : 'status'}>{error ?? message}</p>
@@ -339,7 +341,7 @@ export function ValueEditor({ target, onBack, onOpen, note }: MethodEditorProps 
         {latest !== undefined ? <section className="card">
           <h2>할 일</h2>
           {sentVersion === latest ? <EffectSendNext /> : <EffectSendTodo root={root} assetId={assetId}
-            version={latest} defaultGameId={view.profile?.gameId ?? null} />}
+            version={latest} defaultGameId={gameId} />}
         </section> : null}
         <ValueCandidates root={root} assetId={assetId} working={document} palettes={view.palettes}
           onUse={useCandidate} onCompare={setCandidateCompare} />

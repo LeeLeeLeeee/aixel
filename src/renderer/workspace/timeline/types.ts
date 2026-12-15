@@ -10,10 +10,17 @@ export interface TimelineColumn {
   durationEdit?: { minMs: number; maxMs: number }
 }
 
-export interface TimelineInterval {
-  id: string
+export type TimelineIntervalHandle = 'move' | 'start' | 'end'
+
+export interface TimelineIntervalTime {
   startMs: number
   durationMs: number
+  /** The value to save when a resize is displayed in whole loops. */
+  requestedDurationMs?: number
+}
+
+export interface TimelineInterval extends TimelineIntervalTime {
+  id: string
   label?: string
   edit?: {
     move?: boolean
@@ -22,6 +29,8 @@ export interface TimelineInterval {
     minDurationMs?: number
     /** Supply this when the interval must fit inside a fixed amount of time. */
     endLimitMs?: number
+    project?: (handle: TimelineIntervalHandle, deltaMs: number) => TimelineIntervalTime
+    endKeyStepMs?: number
   }
 }
 
@@ -51,7 +60,7 @@ export type TimelineCommand =
   | { type: 'checkCut'; cutId: string; checked: boolean }
   | { type: 'setRowVisible'; rowId: string; visible: boolean }
   | { type: 'setCutDuration'; cutId: string; durationMs: number; expectedHash: string }
-  | { type: 'setInterval'; rowId: string; intervalId: string; startMs: number; durationMs: number; expectedHash: string }
+  | ({ type: 'setInterval'; rowId: string; intervalId: string; expectedHash: string } & TimelineIntervalTime)
 
 export type TimelineSpeed = 0.5 | 1 | 2
 

@@ -98,8 +98,9 @@ export function EffectsWorkspace({ root, assetId, assetName, stageId, note, onLi
         if (live) setLoading(false)
       }
     })()
-    const off = window.aixelEditor.onEditorChanged((result) => {
-      if (live && result.view) setView(result.view)
+    const off = window.aixelEditor.onEditorChanged(({ target: changed, result }) => {
+      if (live && changed.root === target.root && changed.assetId === target.assetId &&
+        changed.stageId === (target.stageId ?? '04-touch')) setView(result.view)
     })
     return () => { live = false; off() }
   }, [target, applyStage])

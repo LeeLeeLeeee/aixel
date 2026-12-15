@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { effectLayerLife, effectLength, frameIndexAt, isEmptyLayer, localTime } from '../../../shared/layered/sample'
+import { effectLayerLife, effectLength, effectLoopMs, frameIndexAt, isEmptyLayer, localTime } from '../../../shared/layered/sample'
 import type { LayerPicturePart, LayerPictureRun } from '../../../shared/layered/pictureRequests'
 import type { EffectLayeredStageView, LoopLayer, LoopLayerKind } from '../../../shared/layered/types'
 import { LAYERED_LIMITS as LIMITS } from '../../../shared/layered/validate'
@@ -13,7 +13,7 @@ import { KIND_LABELS, removeLayer, renameLayer, setLayerBody, setLayerFields, to
 import { useLayerPictures } from '../../layers/useLayerPictures'
 import { WorkspaceFrame } from '../WorkspaceFrame'
 import { useTimelinePlayback } from '../timeline/playback'
-import type { TimelineCommand, TimelineRow } from '../timeline/types'
+import type { TimelineCommand, TimelineInterval, TimelineRow } from '../timeline/types'
 import { WorkspaceTimeline } from '../timeline/WorkspaceTimeline'
 import { EffectPixelCanvas } from './EffectPixelCanvas'
 import { EffectSwatches } from './EffectSwatches'
@@ -151,22 +151,35 @@ export function LayeredEffectsWorkspace({ root, assetId, assetName, stage, view,
   }
 
   const rows: TimelineRow[] = doc.layers.map((item) => {
-    const startMs = item.play?.delayMs ?? 0
-    const durationMs = Math.max(100, Math.ceil(effectLayerLife(item, castMs)))
-    return { id: item.id, name: item.name, visible: !item.hidden, note: item.play?.behind ? '캐릭터 뒤' : '캐릭터 앞',
-      intervals: [{ id: item.id, startMs, durationMs, label: `${startMs}–${startMs + durationMs}ms`,
-        edit: { move: true, end: true, minDurationMs: 100 } }] }
+    const play = item.play
+    const startMs = play?.delayMs ?? 0
+    const shownLife = (layer: LoopLayer) => Math.ceil(effectLayerLife(layer, castMs)) || LIMITS.lastsMs.min
+    const durationMs = shownLife(item)
+    const loopMs = effectLoopMs(item)
+    const interval: TimelineInterval = { id: item.id, startMs, durationMs, edit: play ? {
+      move: true, end: loopMs > 0, endKeyStepMs: loopMs || undefined,
+      project: (handle, deltaMs) => {
+        if (!deltaMs) return { startMs, durationMs }
+        if (handle === 'move') {
+          const delayMs = Math.max(LIMITS.delayMs.min, Math.min(LIMITS.delayMs.max, startMs + deltaMs))
+          return { startMs: delayMs, durationMs: shownLife({ ...item, play: { ...play, delayMs } }) }
+        }
+        const requestedDurationMs = Math.max(LIMITS.lastsMs.min, Math.min(LIMITS.lastsMs.max, durationMs + deltaMs))
+        return { startMs, durationMs: shownLife({ ...item, play: { ...play, lasts: { ms: requestedDurationMs } } }),
+          requestedDurationMs }
+      }
+    } : undefined }
+    return { id: item.id, name: item.name, visible: !item.hidden, note: play?.behind ? '캐릭터 뒤' : '캐릭터 앞',
+      intervals: [interval] }
   })
 
   function timelineCommand(command: TimelineCommand): void {
     if (command.type === 'selectRow') return pick(command.rowId)
     if (command.type === 'setRowVisible') return edit(toggleHidden(doc, command.rowId))
     if (command.type !== 'setInterval') return
-    const shown = rows.find(({ id }) => id === command.rowId)?.intervals?.[0]
-    if (!shown) return
-    const delayMs = Math.min(LIMITS.delayMs.max, command.startMs)
-    const patch = command.durationMs === shown.durationMs ? {} : { lasts: { ms: Math.min(LIMITS.lastsMs.max, command.durationMs) } }
-    edit(setPlay(doc, command.rowId, { delayMs, ...patch }, '레이어 시간 바꾸기'), command.expectedHash)
+    const { startMs, requestedDurationMs } = command
+    const patch = requestedDurationMs === undefined ? {} : { lasts: { ms: requestedDurationMs } }
+    edit(setPlay(doc, command.rowId, { delayMs: startMs, ...patch }, '레이어 시간 바꾸기'), command.expectedHash)
   }
 
   async function ask(): Promise<void> {
