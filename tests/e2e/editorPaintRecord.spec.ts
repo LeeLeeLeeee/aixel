@@ -1,4 +1,5 @@
 import { _electron as electron, expect, test, type Page } from '@playwright/test'
+import { writeClassicSettings } from './taskFixture'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -85,6 +86,7 @@ async function addReference(stage: StageStore<PixelDocument>): Promise<void> {
 async function launch(lib: Library, temp: string, open: (page: Page) => Promise<void>, steps: (page: Page, at: (x: number, y: number) => [number, number], step: (name: string) => Promise<void>) => Promise<void>, stage: StageStore<PixelDocument>, record: Record, saved: Record | null): Promise<void> {
   const userData = join(temp, `user-${Object.keys(record).length}`)
   await mkdir(userData)
+  await writeClassicSettings(userData)
   const app = await electron.launch({ args: ['.', `--user-data-dir=${userData}`], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
   try {
     const page = await app.firstWindow()
@@ -312,6 +314,7 @@ test('칸 편집이 가는 곳: 보통 레이어, 잠긴 레이어, 리그 부�
       await drag(page, at(1, 1), at(1, 1))
       await drag(page, at(1, 1), at(2, 1))
       await step('rig-torso-area-drag')
+      await expect(page.locator('.ed-history-row')).toHaveCount(record['rig-torso-area-drag'].edits)
       // Review: with an area chosen, an arrow moves only that area of the part; with none, the rig layer refuses it.
       await page.keyboard.press('ArrowLeft')
       await step('rig-torso-area-arrow')

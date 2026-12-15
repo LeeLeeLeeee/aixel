@@ -22,7 +22,7 @@ const button = (page: Page, name: string) => page.getByRole('button', { name, ex
 async function workspace(fixture: Awaited<ReturnType<typeof prepareTaskFixture>>, env?: Record<string, string>) {
   await mkdir(fixture.userData)
   await writeFile(join(fixture.userData, 'stage-settings.json'), JSON.stringify({
-    workspace: true, agyDraw: false, pythonPath: process.env.AIXEL_TEST_PYTHON
+    agyDraw: false, pythonPath: process.env.AIXEL_TEST_PYTHON
   }))
   return electron.launch({ ...fixture.launch, env: { ...fixture.launch.env, ...env } })
 }

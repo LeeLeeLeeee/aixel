@@ -41,7 +41,7 @@ async function riglessMotionCase(check: '단계' | '실패') {
     await new StageStore(await openAsset(lib, assetId), '04-touch').commitVersion('human')
     const userData = join(temp, 'user')
     await mkdir(userData)
-    await writeFile(join(userData, 'stage-settings.json'), JSON.stringify({ pythonPath, agyDraw: false }))
+    await writeFile(join(userData, 'stage-settings.json'), JSON.stringify({ workspaceOptOut: true, pythonPath, agyDraw: false }))
     // The AI stops with a Python error of its own, a file path in it.
     await writeFile(join(temp, 'claude'), `#!/bin/sh\necho run >> '${join(temp, 'calls')}'\nprintf '%s\\n' "${RAW.replace(/"/g, '\\"')}" >&2\nexit 1\n`, { mode: 0o755 })
     const app = await electron.launch({
@@ -170,7 +170,7 @@ test('K01a · 디자인부터 만든 캐릭터: 동작 화면의 모형·부위 
     }
     const userData = join(temp, 'user')
     await mkdir(userData)
-    await writeFile(join(userData, 'stage-settings.json'), JSON.stringify({ pythonPath, agyDraw: false }))
+    await writeFile(join(userData, 'stage-settings.json'), JSON.stringify({ workspaceOptOut: true, pythonPath, agyDraw: false }))
     const app = await electron.launch({ args: ['.', `--user-data-dir=${userData}`], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
     try {
       const page = await app.firstWindow()

@@ -1,4 +1,5 @@
 import { _electron as electron, expect, test } from '@playwright/test'
+import { writeClassicSettings } from './taskFixture'
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -68,6 +69,7 @@ test('M19b: 검사 설정을 읽는 동안 꺼 둔 AI 검토 버튼도 꺼 둠',
     const { root } = await makeLibrary(temp)
     const userData = join(temp,'user')
     await mkdir(userData)
+    await writeClassicSettings(userData)
     const app = await electron.launch({args:['.',`--user-data-dir=${userData}`],env:{...process.env,AIXEL_LIBRARY:root}})
     try {
       const page = await app.firstWindow()
@@ -136,7 +138,7 @@ test('M19c: 방향 AI 검토를 끄면 「방향 다시 검사」가 앱 검사�
     }
     const userData = join(temp,'user')
     await mkdir(userData)
-    await writeFile(join(userData, 'stage-settings.json'), JSON.stringify({ pythonPath, agyDraw: false }))
+    await writeFile(join(userData, 'stage-settings.json'), JSON.stringify({ workspaceOptOut: true, pythonPath, agyDraw: false }))
     const app = await electron.launch({args:['.',`--user-data-dir=${userData}`],env:{...process.env,AIXEL_LIBRARY:root}})
     try {
       const page = await app.firstWindow()

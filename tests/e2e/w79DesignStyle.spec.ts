@@ -14,7 +14,7 @@ import { RUN_IPC } from '../../src/shared/runs'
 import type { DesignRedrawView } from '../../src/shared/stages'
 import { STYLE_RUN_IPC, type StyleEdit } from '../../src/shared/styles'
 import { prepareFakeAi, prepareTaskFixture } from './taskFixture'
-import { button, DESIGN_PICTURES, launchTaskApp, openPage, pythonPath, shot, taskCard, taskHead, workDir } from './w74Tasks'
+import { button, DESIGN_PICTURES, launchClassicTaskApp, openPage, pythonPath, shot, taskCard, taskHead, workDir } from './w74Tasks'
 
 // W79 묶음 F · pxui · 디자인 고르기의 한 시안 흐름(시안 고르기 → 남길 특징 → 이미지 개선 → 픽셀화 → 받기)과 픽셀 손질의 화풍:
 // 남길 특징, 이미지 개선(잠금, 그만두기, 실패, 받기·버리기, 건너뛰기), 단계마다 앞 그림과 비교, 픽셀화(목표 크기, 진행, 그만두기,
@@ -163,7 +163,7 @@ test('F01 남길 특징, 이미지 개선 받기, 픽셀화 받기와 확정, �
     await saveStyle(lib, style.styleId, 1, { ...edit, representativeImages: style.representativeImages, pixelization: { ...edit.pixelization, edgeMidtones: true } })
     const ai = await prepareFakeAi(workDir(fixture))
     await ai.setPlan({ style: { pixelize: { waitMs: 8000 } } })
-    const app = await launchTaskApp(fixture.userData, lib.root, ai.env)
+    const app = await launchClassicTaskApp(fixture.userData, lib.root, ai.env)
     try {
       const fake = await fakeStyleRuns(app)
       const page = await openPage(app)
@@ -359,7 +359,7 @@ test('F02 이미지 개선 그만두기·늦은 응답·실패·버리기, 건�
     const late = await improvedPicture(asset, 4)
     const thrown = await improvedPicture(asset, 8)
     const ai = await prepareFakeAi(workDir(fixture))
-    const app = await launchTaskApp(fixture.userData, lib.root, ai.env)
+    const app = await launchClassicTaskApp(fixture.userData, lib.root, ai.env)
     try {
       const fake = await fakeStyleRuns(app)
       const page = await openPage(app)
@@ -466,7 +466,7 @@ test('F03 찾을 수 없는 화풍과 화풍 없는 옛 에셋', async () => {
     await rm(join(lib.root, 'styles', `${style.styleId}.json`))
     await rm(join(lib.root, 'styles', style.styleId), { recursive: true, force: true })
     await expect(readStyle(lib, style.styleId, 1)).rejects.toThrow()
-    const app = await launchTaskApp(fixture.userData, lib.root)
+    const app = await launchClassicTaskApp(fixture.userData, lib.root)
     try {
       await fakeStyleRuns(app)
       const page = await openPage(app)
@@ -538,7 +538,7 @@ test('F04 확정한 시안을 픽셀화 결과로 새 판, 떠났다 와도 끝�
     const a = await improvedPicture(asset)
     const ai = await prepareFakeAi(workDir(fixture))
     await ai.setPlan({ expectedModel: 'opus', style: { pixelize: { waitMs: 1500 } } })
-    const app = await launchTaskApp(fixture.userData, lib.root, ai.env)
+    const app = await launchClassicTaskApp(fixture.userData, lib.root, ai.env)
     try {
       const fake = await fakeStyleRuns(app)
       const page = await openPage(app)

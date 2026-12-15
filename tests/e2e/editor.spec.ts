@@ -12,7 +12,7 @@ import { documentHash, StageStore } from '../../src/core/stage'
 import { addReferenceLayer } from '../../src/core/methods/pixel/docChanges'
 import { layerGrid } from '../../src/core/methods/pixel/grid'
 import { EDITOR_IPC, type AixelEditorApi } from '../../src/shared/api'
-import { prepareTaskFixture } from './taskFixture'
+import { prepareTaskFixture, writeClassicSettings } from './taskFixture'
 
 const DARK = '#14121a'
 const RED = '#c0602e'
@@ -56,6 +56,7 @@ test('editor draws, undoes, refuses a clashing edit and shows outside edits', as
     await ai.applyEdit({ author: 'tool:test', reason: '밑그림', baseHash: documentHash(withRef.document), changes: addReferenceLayer(withRef.document, refBlob, '디자인 v2').changes })
     await ai.commitVersion('human')
 
+    await writeClassicSettings(join(temp, 'user-data'))
     app = await electron.launch({ args: ['.', `--user-data-dir=${join(temp, 'user-data')}`], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
     const page = await app.firstWindow()
     await page.setViewportSize({ width: 1440, height: 900 })
@@ -430,6 +431,7 @@ test('W74 E03 · 선택 편집의 범위와 외부 저장 뒤 다시 연 작업�
     const expected = [...await readGrid()]
     const cell = (x: number, y: number) => y * width + x
 
+    await writeClassicSettings(fixture.userData)
     app = await electron.launch(fixture.launch)
     const page = await app.firstWindow()
     await page.setViewportSize({ width: 1440, height: 900 })

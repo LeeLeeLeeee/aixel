@@ -1,4 +1,5 @@
 import { _electron as electron, expect, test, type Locator } from '@playwright/test'
+import { writeClassicSettings } from './taskFixture'
 import { readFile, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -62,6 +63,7 @@ test('프레임 단계: 시간 막대와 이음새, 캐릭터 위 무대에서 �
     }
     await new StageStore<PixelDocument>(heroAsset, stageId).createDraft(motionDoc, 'human')
 
+    await writeClassicSettings(join(temp, 'user-data'))
     const app = await electron.launch({ args: ['.', `--user-data-dir=${join(temp, 'user-data')}`], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
     try {
       const page = await app.firstWindow()

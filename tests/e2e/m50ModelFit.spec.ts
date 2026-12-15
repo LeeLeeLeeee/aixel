@@ -1,7 +1,7 @@
 import { _electron as electron, expect, test } from '@playwright/test'
 import { createHash } from 'node:crypto'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
-import { prepareFakeAi } from './taskFixture'
+import { prepareFakeAi, writeClassicSettings } from './taskFixture'
 import { toStageScreen } from './stageScreen'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -51,6 +51,7 @@ test('R01b · M50 옛 자동 맞춤 모형: 할 일, AI로 모형 맞추기, 그
 
     const ai = await prepareFakeAi(temp)
     await ai.setPlan({ modelPose: { values: { 'leg_l_up.raise': { before: 10, after: 11 } }, reason: '그리기 자세에서 왼다리 보정' } })
+    await writeClassicSettings(join(temp, 'electron'))
     const app = await electron.launch({ args: ['.', `--user-data-dir=${join(temp, 'electron')}`], env: { ...process.env, AIXEL_LIBRARY: lib.root, ...ai.env } })
     try {
       const page = await app.firstWindow()

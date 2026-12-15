@@ -1,4 +1,5 @@
 import { _electron as electron, expect, test, type Page } from '@playwright/test'
+import { writeClassicSettings } from './taskFixture'
 import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -35,6 +36,7 @@ test('M37b: 폭포 템플릿으로 레이어 소품을 만들고 바탕 뒤 레�
   let app: Awaited<ReturnType<typeof electron.launch>> | undefined
   try {
     const lib = await createLibrary(join(temp, 'lib'), '시험')
+    await writeClassicSettings(join(temp, 'settings'))
     app = await electron.launch({
       args: ['.', `--user-data-dir=${join(temp, 'settings')}`],
       env: {

@@ -58,7 +58,7 @@ async function motionCase(name: string, count: number, run: (data: MotionCase) =
     const ai = await prepareFakeAi(dirname(fixture.library.root))
     const userData = join(dirname(fixture.library.root), 'user')
     await mkdir(userData)
-    await writeFile(join(userData, 'stage-settings.json'), JSON.stringify({ pythonPath, agyDraw: false }))
+    await writeFile(join(userData, 'stage-settings.json'), JSON.stringify({ workspaceOptOut: true, pythonPath, agyDraw: false }))
     const app = await electron.launch({ ...fixture.launch, env: { ...fixture.launch.env, ...ai.env } })
     try {
       const page = await app.firstWindow()
@@ -83,7 +83,7 @@ for (const action of ['계획 저장', '동작 만들기']) {
       const ai = await prepareFakeAi(dirname(fixture.library.root))
       const userData = join(dirname(fixture.library.root), 'user')
       await mkdir(userData)
-      await writeFile(join(userData, 'stage-settings.json'), JSON.stringify({ pythonPath, agyDraw: false }))
+      await writeFile(join(userData, 'stage-settings.json'), JSON.stringify({ workspaceOptOut: true, pythonPath, agyDraw: false }))
       const app = await electron.launch({ ...fixture.launch, env: { ...fixture.launch.env, ...ai.env } })
       try {
         const page = await app.firstWindow()

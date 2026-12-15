@@ -37,7 +37,7 @@ test('작업 화면에서 시안 비교, 개선 중단과 늦은 응답, 픽셀�
     const [candidate] = await appendDesignCandidates(target, originals.map((bytes) => ({ bytes })))
     const late = await asset.blobs.put(originals[1], 'png')
     const ai = await prepareFakeAi(workDir(fixture))
-    const app = await launchTaskApp(fixture.userData, root, ai.env, { workspace: true })
+    const app = await launchTaskApp(fixture.userData, root, ai.env)
     try {
       const page = await openPage(app)
       await button(page, '돌쥐').click()
@@ -169,7 +169,7 @@ test('확정한 3D 렌더의 방향을 기존 시안에 넣고 기존 확정 판
     const oldHash = (await store.readVersion(1)).documentHash
     const ai = await prepareFakeAi(workDir(fixture))
     await ai.setPlan({ style: { redraw: { png: art }, pixelize: {} } })
-    const app = await launchTaskApp(fixture.userData, lib.root, ai.env, { workspace: true })
+    const app = await launchTaskApp(fixture.userData, lib.root, ai.env)
     try {
       const page = await openPage(app)
       await button(page, '렌더 원본').click()
@@ -259,7 +259,7 @@ test('아이템·소품·그림 이펙트에서 종류별 크기로 픽셀화해
     }))
     const ai = await prepareFakeAi(workDir(fixture))
     await ai.setPlan({ style: { pixelize: {} } })
-    const app = await launchTaskApp(fixture.userData, root, ai.env, { workspace: true })
+    const app = await launchTaskApp(fixture.userData, root, ai.env)
     try {
       const page = await openPage(app)
       for (const { name, size, asset, target } of targets) {
@@ -310,7 +310,7 @@ async function checkTouchResult(choice: 'picks' | 'all') {
       expectedModel: 'fake-touch', expectedAccount: account
     })
     const app = await launchTaskApp(fixture.userData, root, ai.env, {
-      workspace: true, runDefaults: { codex: { account, model: null }, claude: { account: null, model: null } }
+      runDefaults: { codex: { account, model: null }, claude: { account: null, model: null } }
     })
     try {
       const page = await openPage(app)

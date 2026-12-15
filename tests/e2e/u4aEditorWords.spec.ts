@@ -2,6 +2,7 @@
 // P와 T를 한 번 알림, 「외곽선 효과」는 「외곽선 그리기」, 부위 도구는 「붙는 점」과 「도는 점」, 섞기 무늬는 「점점 옅게」.
 // 라이브러리는 임시 폴더.
 import { _electron as electron, expect, test, type Page } from '@playwright/test'
+import { writeClassicSettings } from './taskFixture'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -94,6 +95,7 @@ test('U4 앞부분: 가장 작은 창, 도구 단축키, 도구 이름, 섞기 �
 
     const userData = join(temp, 'user')
     await mkdir(userData)
+    await writeClassicSettings(userData)
     const app = await electron.launch({ args: ['.', `--user-data-dir=${userData}`], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
     try {
       const page = await app.firstWindow()

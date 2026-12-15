@@ -7,7 +7,7 @@ import { createLibrary } from '../../src/core/library'
 import { registerBuiltinMethods } from '../../src/core/methods'
 import { blankImage, encodePng, setPixel } from '../../src/core/png'
 import { toStageScreen } from './stageScreen'
-import { prepareFakeAi } from './taskFixture'
+import { prepareFakeAi, writeClassicSettings } from './taskFixture'
 
 const DARK = '#14121a'
 const RED = '#c0602e'
@@ -35,8 +35,10 @@ test('the app quits after many runs on two assets', async () => {
     const setPlan = (before: string, after: string, waitAfterFirstMs = 0) =>
       fakeAi.setPlan({ edits: [[{ x: 5, y: 8, before, after }], [{ x: 6, y: 8, before: DARK, after: DARK }]], waitAfterFirstMs })
 
+    const userData = join(temp, 'userdata')
+    await writeClassicSettings(userData)
     const app = await electron.launch({
-      args: ['.', `--user-data-dir=${join(temp, 'userdata')}`],
+      args: ['.', `--user-data-dir=${userData}`],
       env: { ...process.env, AIXEL_LIBRARY: lib.root, ...fakeAi.env }
     })
     const page = await app.firstWindow()

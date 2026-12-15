@@ -39,6 +39,11 @@ export async function pauseIpc(app: ElectronApplication, channel: string, { befo
   }
 }
 
+export async function writeClassicSettings(userData: string): Promise<void> {
+  await mkdir(userData, { recursive: true })
+  await writeFile(join(userData, 'stage-settings.json'), JSON.stringify({ workspaceOptOut: true }))
+}
+
 /** Pass the onboarding library as `source` to exercise a private copy. */
 export async function prepareTaskFixture(name: string, source?: string) {
   const dir = await mkdtemp(join(tmpdir(), 'aixel-e2e-task-'))

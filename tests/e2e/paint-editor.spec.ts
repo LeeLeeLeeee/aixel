@@ -77,7 +77,7 @@ test('paint editor saves and undoes each gesture, compares versions and previews
 
     const userData = join(temp, 'electron')
     await mkdir(userData, { recursive: true })
-    await writeFile(join(userData, 'stage-settings.json'), JSON.stringify({ pythonPath: process.env.AIXEL_TEST_PYTHON ?? 'python3', agyDraw: false }))
+    await writeFile(join(userData, 'stage-settings.json'), JSON.stringify({ workspaceOptOut: true, pythonPath: process.env.AIXEL_TEST_PYTHON ?? 'python3', agyDraw: false }))
     const app = await electron.launch({
       args: ['.', '--user-data-dir=' + userData], env: { ...process.env, AIXEL_LIBRARY: lib.root }
     })

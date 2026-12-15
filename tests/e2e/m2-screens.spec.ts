@@ -32,6 +32,7 @@ async function withCleanStage(
     const ai = await prepareFakeAi(resolve(fixture.userData, '..'))
     await mkdir(fixture.userData)
     await writeFile(join(fixture.userData, 'stage-settings.json'), JSON.stringify({
+      workspaceOptOut: true,
       pythonPath: process.env.AIXEL_TEST_PYTHON, agyDraw: false,
       runDefaults: { codex: { account: ai.env.CODEX_HOME, model: 'test-default-model' } }
     }))

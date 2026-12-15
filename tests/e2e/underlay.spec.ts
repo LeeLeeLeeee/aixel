@@ -1,4 +1,5 @@
 import { _electron as electron, expect, test } from '@playwright/test'
+import { writeClassicSettings } from './taskFixture'
 import { chmod, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -44,6 +45,7 @@ test('컷 2에서 받은 밑바탕은 컷 2에서만 보이고 따라 칠할 수
     await writeFile(plan, JSON.stringify({ edits: [[{ x: 5, y: 8, before: RED, after: DARK }]] }))
     await writeFile(join(bin, 'codex'), `#!/bin/sh\nFAKE_PLAN="$(cat '${plan}')" exec node '${resolve('tests/fixtures/fake-cli.mjs')}' "$@"\n`)
     await chmod(join(bin, 'codex'), 0o755)
+    await writeClassicSettings(join(temp, 'userdata'))
     app = await electron.launch({ args: ['.', `--user-data-dir=${join(temp, 'userdata')}`], env: { ...process.env, AIXEL_LIBRARY: lib.root, PATH: `${bin}:${process.env.PATH ?? ''}` } })
     const page = await app.firstWindow()
     await page.setViewportSize({ width: 1440, height: 900 })
@@ -155,6 +157,7 @@ test('AI 결과를 밑바탕으로 받고 U 또는 단추로 따라 칠하기를
     await writeFile(plan, JSON.stringify({ edits: [[{ x: 5, y: 8, before: DARK, after: RED }]] }))
     await writeFile(join(bin, 'codex'), `#!/bin/sh\nFAKE_PLAN="$(cat '${plan}')" exec node '${resolve('tests/fixtures/fake-cli.mjs')}' "$@"\n`)
     await chmod(join(bin, 'codex'), 0o755)
+    await writeClassicSettings(join(temp, 'userdata'))
     const launch = () => electron.launch({ args: ['.', `--user-data-dir=${join(temp, 'userdata')}`], env: { ...process.env, AIXEL_LIBRARY: lib.root, PATH: `${bin}:${process.env.PATH ?? ''}` } })
     app = await launch()
     const page = await app.firstWindow()
@@ -415,6 +418,7 @@ test('밑바탕 받기가 거절된 뒤 같은 결과를 일반 수락하면 밑
     await writeFile(plan, JSON.stringify({ edits: [[{ x: 5, y: 8, before: DARK, after: RED }]] }))
     await writeFile(join(bin, 'codex'), `#!/bin/sh\nFAKE_PLAN="$(cat '${plan}')" exec node '${resolve('tests/fixtures/fake-cli.mjs')}' "$@"\n`)
     await chmod(join(bin, 'codex'), 0o755)
+    await writeClassicSettings(join(temp, 'userdata'))
     app = await electron.launch({ args: ['.', `--user-data-dir=${join(temp, 'userdata')}`], env: { ...process.env, AIXEL_LIBRARY: lib.root, PATH: `${bin}:${process.env.PATH ?? ''}` } })
     const page = await app.firstWindow()
     await page.setViewportSize({ width: 1440, height: 900 })

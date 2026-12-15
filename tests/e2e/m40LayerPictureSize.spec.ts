@@ -1,4 +1,5 @@
 import { _electron as electron, expect, test, type Page } from '@playwright/test'
+import { writeClassicSettings } from './taskFixture'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -74,6 +75,7 @@ test('물줄기 마스크의 판을 자르고 18×70에서 24×84로 늘인 뒤 
       } : item)
     }, '물줄기 시험 그림')
 
+    await writeClassicSettings(join(temp, 'user-data'))
     const app = await electron.launch({ args: ['.', `--user-data-dir=${join(temp, 'user-data')}`], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
     try {
       const page = await app.firstWindow()
@@ -130,10 +132,12 @@ test('물줄기 마스크의 판을 자르고 18×70에서 24×84로 늘인 뒤 
 
       await undo.click()
       await preview(31, 24, 84)
+      await expect(undo).toHaveAccessibleName('되돌리기 · 늘이기·줄이기 24×84')
       await undo.click()
       await expect(width).toHaveValue('18')
       await expect(height).toHaveValue('70')
       await preview(31, 18, 70)
+      await expect(undo).toHaveAccessibleName('되돌리기 · 판 크기 바꾸기 18×70')
       await undo.click()
       await expect(width).toHaveValue('19')
       await expect(height).toHaveValue('71')

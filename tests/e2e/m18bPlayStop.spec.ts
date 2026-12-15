@@ -1,6 +1,7 @@
 // M18b 리뷰 중간 1: 부위 문서를 재생하는 동안 그림을 누르면 어떤 도구든 재생만 멈춘다. 「칸 옮기기」로 다른 부위의 칸을
 // 눌러도 그 칸은 옮겨지지 않는다(누르기부터 떼기까지가 멈추기 한 번).
 import { _electron as electron, expect, test } from '@playwright/test'
+import { writeClassicSettings } from './taskFixture'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -72,6 +73,7 @@ test('M18b 리뷰 1: 재생 중 그림 누르기는 칸 옮기기 도구여도 �
     await stage.createDraft(doc, 'tool:test')
     const userData = join(temp, 'user')
     await mkdir(userData)
+    await writeClassicSettings(userData)
     const app = await electron.launch({ args: ['.', `--user-data-dir=${userData}`], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
     try {
       const page = await app.firstWindow()

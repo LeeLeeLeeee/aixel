@@ -287,6 +287,7 @@ async function expectDesignFrom(page: Page, lib: Parameters<typeof listAssetIds>
 test('N03b 확정 PNG와 세트의 선택 컷으로 빈 요청과 글 있는 요청 시작', async () => {
   const fixture = await lnFixture('선택 컷')
   try {
+    await fixture.settings({ workspaceOptOut: true })
     const { single, folder } = await pictureFiles(fixture.dir)
     const alternateDir = join(fixture.dir, '다른 기준 방향')
     await mkdir(alternateDir)
@@ -335,6 +336,7 @@ test('N03b 확정 PNG와 세트의 선택 컷으로 빈 요청과 글 있는 요
 test('N04 GLB의 렌더 판에서 고른 방향을 새 픽셀 캐릭터로 보낸다', async () => {
   const fixture = await lnFixture('GLB 렌더 인계')
   try {
+    await fixture.settings({ workspaceOptOut: true })
     await fixture.run(async (page, app) => {
       const glb = resolve('tests/fixtures/m9-3d/Kenney-character-a.glb')
       await chooseFile(app, glb)
@@ -474,6 +476,7 @@ test('N05 여러 줄 요청의 오류, 빈 줄 제외, 실행 두 건의 연결'
 test('N06 실패 두 건 중 선택한 요청만 다시 보내 세 시안을 받는다', async () => {
   const fixture = await lnFixture('한 줄 재시도')
   try {
+    await fixture.settings({ workspaceOptOut: true })
     await fixture.ai.setPlan({ exitCode: 7 })
     await fixture.run(async (page) => {
       await startBatch(page)
