@@ -722,6 +722,7 @@ export function Editor({
   const restored = useRef(false)
   const placeScroll = useRef<{ left: number; top: number } | null>(null)
   const scrolled = useRef({ left: 0, top: 0 })
+  const placeNow = useRef<() => void>(() => undefined)
   useEffect(() => {
     if (!wsLayout || !view || restored.current) return
     restored.current = true
@@ -746,14 +747,20 @@ export function Editor({
   useEffect(() => {
     const area = stageRef.current
     if (!wsLayout || !area) return
+    let timer = 0
     const keep = (e: Event): void => {
       const box = e.target as HTMLElement
-      if (box.classList?.contains('ed-scroll')) scrolled.current = { left: box.scrollLeft, top: box.scrollTop }
+      if (!box.classList?.contains('ed-scroll')) return
+      scrolled.current = { left: box.scrollLeft, top: box.scrollTop }
+      window.clearTimeout(timer)
+      timer = window.setTimeout(() => placeNow.current(), 300)
     }
     area.addEventListener('scroll', keep, true)
-    return () => area.removeEventListener('scroll', keep, true)
+    return () => {
+      window.clearTimeout(timer)
+      area.removeEventListener('scroll', keep, true)
+    }
   }, [wsLayout, zoom])
-  const placeNow = useRef<() => void>(() => undefined)
   placeNow.current = () => {
     if (!wsLayout || !view || !restored.current || zoom <= 0) return
     rememberPlace(target.root, {
