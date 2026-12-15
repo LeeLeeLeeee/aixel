@@ -265,3 +265,178 @@ test('W81 F2: 자세 확인 · 부위 행, 붙는 점 · 도는 점, 몸 틀 겹
     await fixture.dispose()
   }
 })
+
+// W81 F2b: 동작 검사 목록과 「지적 남긴 채 확정」, 「자동 정리」(보정), 「고른 컷만 다시 요청」(둘째 줄 요청 글, 후보를 그 컷에 겹쳐
+// 보고 받기), 시간표의 구간 · 컷 그림 · 몸 틀 행, 관절 단계, 부위 숨김, 「지금 부위」 줄은 상태줄에.
+test('W81 F2b: 검사 목록 · 자동 정리 · 고른 컷만 다시 요청 · 관절 · 부위 숨김', async () => {
+  test.setTimeout(600_000)
+  const { fixture, assetId, open } = await tallCopy('W81 F2b')
+  try {
+    const stageOf = async (stageId: string) => new StageStore<PixelDocument>(await openAsset(fixture.library, assetId), stageId)
+    const motionStage = async () => stageOf(`motion-${(await openAsset(fixture.library, assetId)).meta.motions['걷기']}`)
+    const hashOf = async (store: Promise<StageStore<PixelDocument>>) => documentHash((await (await store).readDraft()).document)
+    const cutCels = async () => {
+      const doc = (await (await motionStage()).readDraft()).document
+      return Object.fromEntries(doc.frames.map(({ id }) => [id, JSON.stringify(drawnLayer(doc)?.cels[id] ?? null)]))
+    }
+
+    await open(async (page, app) => {
+      const next = page.locator('.ws-next')
+      const menu = async (name: RegExp) => {
+        await page.locator('.ws-task').click()
+        await page.getByRole('menu', { name: '하는 일' }).getByRole('menuitem', { name }).click()
+      }
+      // The motion's own checks come from the motion as read, with test issues while `__f2bIssues` is set.
+      await app.evaluate(({ ipcMain }) => {
+        const handlers = (ipcMain as unknown as { _invokeHandlers: Map<string, (...args: unknown[]) => Promise<unknown>> })._invokeHandlers
+        const original = handlers.get('motions:open')!
+        ipcMain.removeHandler('motions:open')
+        ipcMain.handle('motions:open', async (...args) => {
+          const view = await original(...args) as { frames: { id: string }[]; review: unknown; canConfirm: boolean; pictureIssueCount: number; canConfirmWithIssues: boolean; rigFailures?: unknown[] }
+          if (!(globalThis as { __f2bIssues?: boolean }).__f2bIssues || !view.review) return view
+          const [, c2, , c4] = view.frames.map(({ id }) => id)
+          return { ...view, canConfirm: false, pictureIssueCount: 1, canConfirmWithIssues: true, rigFailures: [
+            { text: '2번: 외곽선이 끊김 — 칸(x,y): (30,20)', frameId: c2, cell: { frameId: c2, x: 30, y: 20, partId: null }, check: 'drawn', rule: 'outline' },
+            { text: '4번: 발이 바닥에서 1칸 뜸', frameId: c4, check: 'plan', rule: 'ground', notice: true }
+          ] }
+        })
+        // The test notes are not in the draft: the confirm is told what the screen asked (leave them), then confirms
+        // the draft as it is.
+        const confirm = handlers.get('motions:confirm')!
+        ipcMain.removeHandler('motions:confirm')
+        ipcMain.handle('motions:confirm', async (event, target, hash, leave, reason) => {
+          if (!(globalThis as { __f2bIssues?: boolean }).__f2bIssues) return confirm(event, target, hash, leave, reason)
+          ;(globalThis as { __f2bLeave?: unknown }).__f2bLeave = leave
+          return confirm(event, target, hash, false, reason)
+        })
+      })
+      await page.getByRole('button', { name: '톨', exact: true }).first().click()
+      await expect(next).toHaveText('걷기 만들기')
+
+      // 보정: 「자동 정리」 off for this walk; the press keeps it.
+      await page.getByRole('button', { name: '✓자동 정리' }).click()
+      await expect(page.getByRole('button', { name: '자동 정리', exact: true })).toHaveAttribute('aria-pressed', 'false')
+      await next.click()
+      await expect(page.locator('.wt-cut')).toHaveCount(6, { timeout: 300_000 })
+      const pick = JSON.parse(await readFile(join((await motionStage()).dir, 'pick.json'), 'utf8')) as { job?: { skipCutCleanup?: boolean }; skipCutCleanup?: boolean }
+      expect(pick.job?.skipCutCleanup ?? pick.skipCutCleanup).toBe(true)
+
+      // The timeline: 구간 above, each cut's picture, 몸 틀 below (hidden until shown).
+      const rows = page.locator('.ws-timeline .ws-row')
+      await expect(rows.first()).toContainText('구간')
+      await expect(rows.last()).toContainText('몸 틀')
+      await expect(page.locator('.ws-timeline .wa-span').first()).toContainText('걷기')
+      await expect(rows.nth(1).locator('img')).toHaveCount(6)
+      await page.getByRole('button', { name: '몸 틀 · 숨김' }).click()
+      await expect(page.locator('.wa-body-lines')).toBeVisible()
+      await shot(page, '9-walk-rows')
+      await page.getByRole('button', { name: '몸 틀 · 보임' }).click()
+      await expect(page.locator('.wa-body-lines')).toHaveCount(0)
+
+      // The picture review, then the test issues: one 그림 검사 지적 (막힘) on cut 2, one 알림 on cut 4.
+      await expect(next).toHaveText('Claude에게 검토 요청')
+      await next.click()
+      await expect(next).toHaveText('걷기 확정', { timeout: 120_000 })
+      await app.evaluate(() => { (globalThis as { __f2bIssues?: boolean }).__f2bIssues = true })
+      // A paint and its undo make the draft read again.
+      await page.locator('.wt-cut').nth(5).click()
+      await page.getByRole('button', { name: '연필', exact: true }).click()
+      const canvas = await box(page, '.ws-canvas-area canvas')
+      const before = await hashOf(motionStage())
+      await page.mouse.click(canvas.x + canvas.width / 2, canvas.y + canvas.height * 0.15)
+      await expect.poll(() => hashOf(motionStage())).not.toBe(before)
+      await page.getByRole('button', { name: /^되돌리기/ }).last().click()
+      await expect.poll(() => hashOf(motionStage())).toBe(before)
+      await expect(page.locator('.ws-checks-btn')).toContainText('막힘 1', { timeout: 15_000 })
+      await expect(page.locator('.ws-checks-btn')).toContainText('알림 1')
+      await expect(next).toHaveText('지적 남긴 채 확정')
+      await page.locator('.ws-checks-btn').click()
+      const list = page.locator('.ws-check')
+      await expect(list.first()).toContainText('그림 검사 · 2번: 외곽선이 끊김')
+      await expect(list.first()).toContainText('컷 2 · 픽셀 30, 20')
+      await list.first().click()
+      await expect(page.locator('.wt-cut').nth(1)).toHaveAttribute('aria-pressed', 'true')
+      await expect(page.locator('.ws-info')).toContainText('컷 2')
+      await shot(page, '10-motion-checks')
+      await list.nth(1).click()
+      await expect(page.locator('.wt-cut').nth(3)).toHaveAttribute('aria-pressed', 'true')
+      await page.keyboard.press('Escape')
+      // 「지적 남긴 채 확정」: 걷기 1판.
+      await next.click()
+      await expect.poll(async () => (await (await motionStage()).latestVersion())?.version ?? 0, { timeout: 30_000 }).toBe(1)
+      expect(await app.evaluate(() => (globalThis as { __f2bLeave?: unknown }).__f2bLeave)).toBe(true)
+      await expect(page.locator('.ws-state')).toContainText('걷기 1판 확정 · 그림 검사 지적 1건 남김')
+      await app.evaluate(() => { (globalThis as { __f2bIssues?: boolean }).__f2bIssues = false })
+
+      // 「고른 컷만 다시 요청」 on cut 3: the request on the second line, its candidate over cut 3, then 받기.
+      await page.locator('.wt-cut').nth(2).click()
+      await expect(page.locator('.wt-cut').nth(2)).toHaveAttribute('aria-pressed', 'true')
+      await page.getByRole('button', { name: '연필', exact: true }).click()
+      const clean = await cutCels()
+      await page.mouse.click(canvas.x + canvas.width / 2, canvas.y + canvas.height * 0.15)
+      await expect.poll(async () => (await cutCels()).c3).not.toBe(clean.c3)
+      const painted = await cutCels()
+      await page.getByRole('button', { name: '편집', exact: true }).click()
+      await page.getByRole('menuitem', { name: '고른 컷만 다시 요청' }).click()
+      const reason = page.getByRole('textbox', { name: '고칠 곳과 이유' })
+      await expect(reason).toBeVisible()
+      await expect(page.locator('.ws-state')).toContainText('고른 컷 3')
+      // Cut 3 was painted by hand: it goes only with 「손질한 컷도」.
+      await expect(next).toBeDisabled()
+      await page.getByRole('button', { name: '손질한 컷도' }).click()
+      await reason.fill('머리 위 튀어나온 픽셀 정리')
+      await expect(next).toHaveText('다시 요청 · 1컷')
+      await shot(page, '11-cut-ask')
+      await next.click()
+      await expect(next).toHaveText('받기', { timeout: 120_000 })
+      await expect(next).toBeEnabled({ timeout: 30_000 })
+      await expect(page.locator('.ws-state')).toContainText('후보')
+      await shot(page, '12-cut-candidate')
+      const runs = await page.evaluate(({ root, assetId }) => window.aixelRuns.assetRuns(root, assetId), { root: fixture.library.root, assetId })
+      const redo = runs.find(({ task }) => task.kind === 'redo')
+      expect(redo?.task.kind === 'redo' && redo.task.redo.kind === 'cuts' ? redo.task.redo.frameIds : null).toEqual(['c3'])
+      expect(redo?.task.kind === 'redo' ? redo.task.skipCutCleanup : null).toBe(true)
+      await next.click()
+      await expect(page.locator('.ws-state')).toContainText('후보를 받음')
+      const taken = await cutCels()
+      expect(Object.keys(taken).filter((id) => taken[id] !== painted[id]).every((id) => id === 'c3')).toBe(true)
+
+      // 관절: the joints on the 모형, picked in the rows and dragged on the canvas.
+      await menu(/^관절/)
+      await expect(page.locator('.ws-task')).toContainText('관절')
+      const jointRows = page.locator('.ws-timeline .ws-row')
+      expect(await jointRows.count()).toBeGreaterThan(5)
+      await jointRows.nth(1).click()
+      await expect(jointRows.nth(1)).toHaveAttribute('aria-selected', 'true')
+      const joints = await hashOf(stageOf('05-joints'))
+      const point = await box(page, '.ed-point-strong')
+      const cell = Number(/(\d+)배/.exec((await page.locator('.ws-info').textContent()) ?? '')?.[1] ?? 1)
+      await page.mouse.move(point.x + point.width / 2, point.y + point.height / 2)
+      await page.mouse.down()
+      await page.mouse.move(point.x + point.width / 2 + cell * 2, point.y + point.height / 2, { steps: 4 })
+      await page.mouse.up()
+      await expect.poll(() => hashOf(stageOf('05-joints'))).not.toBe(joints)
+      await shot(page, '13-joints')
+      await page.getByRole('button', { name: /^되돌리기/ }).last().click()
+      await expect.poll(() => hashOf(stageOf('05-joints'))).toBe(joints)
+
+      // 자세 확인: a part hidden from view only; the part line on the status bar, not over the picture.
+      await menu(/^자세 확인/)
+      await expect(page.locator('.ws-task')).toContainText('자세 확인')
+      await page.locator('.wt-row-name', { hasText: '오른 아래팔' }).click()
+      await expect(page.locator('.ws-info')).toContainText('지금 부위: 오른 아래팔')
+      await expect(page.locator('.ed-focus-tag')).toHaveCount(0)
+      const parts = await hashOf(stageOf('06-parts'))
+      await page.getByRole('button', { name: '머리 · 보임' }).click()
+      await expect(page.getByRole('button', { name: '머리 · 숨김' })).toBeVisible()
+      await shot(page, '14-part-hidden')
+      expect(await hashOf(stageOf('06-parts'))).toBe(parts)
+
+      // 받는 곳: the game the character was made for.
+      await menu(/게임에 보내기/)
+      await expect(page.getByRole('dialog', { name: '확인 칸' })).toContainText('aixel 보관함 →')
+    })
+  } finally {
+    await fixture.dispose()
+  }
+})

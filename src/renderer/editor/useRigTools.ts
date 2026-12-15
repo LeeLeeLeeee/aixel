@@ -101,7 +101,7 @@ export function useRigTools({ view, zoom, flip, act, setNote, initialPartId, ini
 
   return {
     rig, part, setPartId, boneId, setBoneId, joined, splitPivot, joinPivot, rangeMode, setRange, rangeStrength, setRangeStrength, pointView, setPointView,
-    orderScope, setOrderScope, jointDrag, focusedJointId, onRigCell
+    orderScope, setOrderScope, jointDrag, focusedJointId, setFocusedJointId, onRigCell
   }
 }
 

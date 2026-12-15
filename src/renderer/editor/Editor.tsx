@@ -57,7 +57,7 @@ import { PixelTimeline } from '../workspace/timeline/PixelTimeline'
 import type { WorkspaceCheck, WorkspaceCommand, WorkspaceTask } from '../workspace/contract'
 import { placeOf, rememberPlace } from '../workspace/place'
 import type { CharacterSlots } from '../workspace/assets/types'
-import { BodyLines, PartRows } from '../workspace/assets/PartRows'
+import { BodyLines, JointRows, PartRows, partsPicture } from '../workspace/assets/PartRows'
 import '../workspace/assets/assets.css'
 import type { StageView } from '../../shared/stages'
 import './editor.css'
@@ -209,6 +209,12 @@ export function Editor({
   /** W81 F 자세 확인: 「몸 틀 겹치기」 and 「부위 펼치기」 on the work screen. */
   const [wsBody, setWsBody] = useState(true)
   const [wsSpread, setWsSpread] = useState(false)
+  /** W81 F2b: a motion check's cells, marked while the check list is open (the character gives its own checks). */
+  const [wsSpotMark, setWsSpotMark] = useState<{ id: string; frameId: string; cells: { x: number; y: number }[]; label: string } | null>(null)
+  /** W81 F2b 자세 확인: parts hidden from view (보기만; the picture and its parts stay as they are). */
+  const [wsHiddenParts, setWsHiddenParts] = useState<ReadonlySet<string>>(new Set())
+  /** W81 F2b 관절: the joint row picked (a pivot's point is also brought forward). */
+  const [wsJoint, setWsJoint] = useState<string | null>(null)
   /** W81: a layer dialog of the edit menu (rename, view opacity). */
   const [wsLayerDialog, setWsLayerDialog] = useState<{ kind: 'rename' | 'opacity'; layerId: string; name: string } | null>(null)
   /** U4-4: the cell under the mouse while 색 바꾸기 is the tool. */
@@ -404,7 +410,8 @@ export function Editor({
   const height = view?.height
   // W81 F: 부위 (자세 확인) and motion cuts (turned or drawn) too; 관절 and layer pictures stay on the old editor.
   const wsLayout = workspace && !!view && !isLayerPaintStage(target.stageId) &&
-    (!view.rig || view.rig.stage === 'parts' || view.rig.stage === 'motion') && (!view.drawn || view.rig?.stage === 'motion')
+    (!view.rig || view.rig.stage === 'parts' || view.rig.stage === 'motion' || (view.rig.stage === 'joints' && !!character)) &&
+    (!view.drawn || view.rig?.stage === 'motion')
   const draftHash = view?.docHash
   const onDraft = character?.onDraft
   useEffect(() => {
@@ -442,7 +449,7 @@ export function Editor({
     if (color === null) setColor(view.palette[0] ?? null)
   }, [view, activeId, color])
   const { rig, part, setPartId, boneId, setBoneId, joined, splitPivot, joinPivot, rangeMode, setRange, rangeStrength, setRangeStrength, pointView, setPointView,
-    orderScope, setOrderScope, jointDrag, focusedJointId, onRigCell } = useRigTools({ view, zoom, flip, act, setNote, initialPartId, initialJointId: initialTool === 'joint' ? initialPartId : undefined })
+    orderScope, setOrderScope, jointDrag, focusedJointId, setFocusedJointId, onRigCell } = useRigTools({ view, zoom, flip, act, setNote, initialPartId, initialJointId: initialTool === 'joint' ? initialPartId : undefined })
   const guidesChanged = rig?.guidesChanged === true
   const guideTool = tool === 'guide' && rig?.guidesEditable === true
   const guideEnabled = guideTool && !compare && !playing
@@ -527,6 +534,8 @@ export function Editor({
     if (issueCell && issueCell.frameId === view?.frameId) {
       return [{ cell: issueCell, label: `검사 픽셀 (${issueCell.x}, ${issueCell.y})` }]
     }
+    if (wsSpotMark && checksOpen) return wsSpotMark.frameId === view?.frameId
+      ? wsSpotMark.cells.map((cell, i) => ({ cell, label: i === 0 ? wsSpotMark.label : null })) : []
     if (!chosen || !checksOpen) return []
     return chosen.check.cells.map((cell, i) => ({ cell, label: i === 0 ? `${chosen.n} ${chosen.check.label}` : null }))
   })()
@@ -580,7 +589,7 @@ export function Editor({
   const showEffectResult = preview?.mode === 'result'
   const resultEdits = showEffectResult && preview.edits.length ? preview.edits : null
   const hasEffectChanges = preview?.mode === 'lit' || !!resultEdits
-  const shown = useMemo(() => {
+  const shownEdits = useMemo(() => {
     if (!view) return layers
     if (resultEdits && fxLayer) {
       const cells = effectLayerCells(view, fxLayer, fxPart, resultEdits)
@@ -590,6 +599,12 @@ export function Editor({
     if (!live || !layer) return layers
     return new Map(layers).set(layer.id, { ...layer, cells: withEdits(gridOf(view, layer), live.cells).cells })
   }, [view, layers, live, fxLayer, fxPart, resultEdits])
+  // W81 F2b: hidden parts leave the rig picture (the parts behind them show through).
+  const shown = useMemo(() => {
+    const layer = rig && wsHiddenParts.size ? shownEdits.get(rig.layerId) : undefined
+    if (!rig || !layer) return shownEdits
+    return new Map(shownEdits).set(layer.id, { ...layer, cells: partsPicture(rig, wsHiddenParts) })
+  }, [shownEdits, rig, wsHiddenParts])
   // The version comparison uses the work itself, so it leaves out both display-only layers.
   const activePoseCompare = compare ? null : poseCompare
   const poseShown = activePoseCompare === 'overlay'
@@ -894,6 +909,12 @@ export function Editor({
     setCheckId(id)
     setProposalId(found.proposalId ?? null)
     setSkipped(new Set())
+    showArea(id, found.frameId ?? undefined, found.cells)
+  }
+  /** The cut of `cells` shown, zoomed so they and what is near them are in view. */
+  const showArea = (id: string, frameId: string | undefined, cells: { x: number; y: number }[]): void => {
+    if (!view || cells.length === 0) return
+    const found = { frameId, cells }
     if (found.frameId && found.frameId !== view.frameId && view.frames.some((f) => f.id === found.frameId)) {
       setLive(null)
       act({ type: 'selectFrame', frameId: found.frameId })
@@ -1349,6 +1370,7 @@ export function Editor({
                 outlines={showUnderlay || played || compare ? null : rangeOutlines}
                 pointerTag={played ? null : pointedParts?.[0]?.name}
                 partLine={showUnderlay || played ? null : partRange?.line}
+                noTag={ws}
                 points={guideTool ? [] : points}
                 compare={compare}
                 compareOpacity={compareMode === 'overlay' ? compareOpacity : undefined}
@@ -1384,6 +1406,8 @@ export function Editor({
                     </svg>
                   ) : null}
                   {ws && wsBody && rig?.stage === 'parts' ? <BodyLines rig={rig} width={view.width} height={view.height} zoom={zoom} flip={flip} /> : null}
+                  {ws && character?.body && rig?.stage === 'motion' ? <BodyLines rig={rig} width={view.width} height={view.height} zoom={zoom} flip={flip} posed /> : null}
+                  {ws ? character?.overlay?.({ frameId: view.frameId, width: view.width, height: view.height, zoom, flip }) : null}
                   {rig?.stage === 'joints' && points.length ? <JointBones joints={rig.joints} drag={jointDrag} focusedJointId={focusedJointId} width={view.width} height={view.height} zoom={zoom} flip={flip} /> : null}
                   {/* W70b 37번: the handles show with the part tools only, so a stroke of the pencil is never under them. */}
                   {rig && (rig.stage === 'parts' || rig.stage === 'motion') && rigActive && part && !guideTool && rigTools.some((t) => t.id === tool) ? <RigHandles
@@ -1458,11 +1482,21 @@ export function Editor({
         : stage.state === 'empty' ? '남음' : current ? '지금' : '작업본'
       return { id: stage.def.id, label: plainStage(stage.def.label), status, current, open: current || !onOpenStage ? undefined : () => onOpenStage(stage.def.id) }
     })
-    const wsChecks: WorkspaceCheck[] | null = touch ? checks.filter(({ check }) => !check.ok).map(({ check }) => ({
+    const ownChecks: WorkspaceCheck[] | null = touch ? checks.filter(({ check }) => !check.ok).map(({ check }) => ({
       id: check.id, level: check.level === 'block' ? 'block' : 'warn', label: check.label,
       where: [check.frameId ? `컷 ${view.frames.findIndex((f) => f.id === check.frameId) + 1}` : null, check.amount].filter(Boolean).join(' · '),
       spot: check.cells.length ? { frameId: check.frameId ?? undefined, cells: check.cells } : undefined
     })) : null
+    // W81 F2b: a character's motion gives its own checks; one goes to its cut and marks its cells.
+    const wsChecks = character?.checks !== undefined ? character.checks : ownChecks
+    const onWsCheck = (c: WorkspaceCheck): void => {
+      if (character?.checks === undefined) return showCell(c.id)
+      const frameId = c.spot?.frameId ?? view.frameId
+      const cells = c.spot?.cells ?? []
+      setWsSpotMark(cells.length ? { id: c.id, frameId, cells, label: c.label } : null)
+      if (cells.length) showArea(c.id, frameId, cells)
+      else if (frameId !== view.frameId) selectCut(frameId)
+    }
     const zoomTo = (z: number): void => setManualZoom(Math.max(1, Math.min(48, z)))
     const viewMenu: WorkspaceCommand[] = [
       ...([['plain', '그대로'], ['shape', '실루엣'], ['grey', '흑백']] as const).map(([id, label]) => ({ id: `look-${id}`, label, on: look === id, run: () => setLook(id) })),
@@ -1535,7 +1569,14 @@ export function Editor({
           name: null, draft: { name: '', from: checkedFrames[0]?.id ?? frameId, to: checkedFrames.at(-1)?.id ?? frameId, loop: true }
         }) }
       )
-      if (onRedoCuts) editMenu.push({
+      // W81 F2b: on a character's motion the request is asked on the second line; no picked cut means the shown one.
+      const askCuts = character?.onRedoCuts
+      if (askCuts) editMenu.push({
+        id: 'cut-request', label: '고른 컷만 다시 요청',
+        disabledWhy: (checked.length ? checked : [frameId]).includes(view.frames[0].id) ? view.firstCutWhy : null,
+        run: () => askCuts(checked.length ? view.frames.flatMap(({ id }) => checked.includes(id) ? [id] : []) : [frameId])
+      })
+      else if (onRedoCuts) editMenu.push({
         id: 'cut-request', label: '고른 컷만 다시 요청',
         disabledWhy: checked.length === 0 ? '컷 머리에서 고르기 먼저'
           : checked.includes(view.frames[0].id) ? view.firstCutWhy : null,
@@ -1627,21 +1668,35 @@ export function Editor({
           {fxPanel ? <div className="ws-side-pop">{fxPanel}</div> : null}
         </div>}
         palette={fxPanel || partStage ? null : palettePanel}
-        timeline={character?.timeline ?? (partStage && rig ? <PartRows rig={rig} frameId={view.frameId} picked={part}
-          onPick={(id) => { setPartId(id); setActiveId(rig.layerId) }} onOrder={partOrder} /> : <PixelTimeline view={view} activeId={activeId} checked={checked} blockedCuts={blockedCuts} aiCuts={aiCuts}
+        timeline={character?.timeline ?? (partStage && rig ? <PartRows rig={rig} frameId={view.frameId} picked={part} hidden={wsHiddenParts}
+          onPick={(id) => { setPartId(id); setActiveId(rig.layerId) }} onOrder={partOrder}
+          onVisible={(id, visible) => setWsHiddenParts((now) => {
+            const next = new Set(now)
+            if (visible) next.delete(id)
+            else next.add(id)
+            return next
+          })} />
+          : rig?.stage === 'joints' ? <JointRows rig={rig} frameId={view.frameId} picked={wsJoint} onPick={(j) => {
+            setWsJoint(`${j.kind}:${j.name}`)
+            setFocusedJointId(j.kind === 'pivot' ? j.name : undefined)
+          }} />
+          : <PixelTimeline view={view} activeId={activeId} checked={checked} blockedCuts={blockedCuts} aiCuts={aiCuts}
           act={act} onSelectCut={selectCut} onSelectLayer={setActiveId} onChecked={setChecked}
-          canCheck={view.timeline && (!!onRedoCuts || !view.tagsWhy)}
+          canCheck={view.timeline && (!!onRedoCuts || !!character?.onRedoCuts || !view.tagsWhy)}
+          rowsFor={character?.timelineRows} onOtherRowVisible={character?.onRowVisible}
           playing={wsPlaying} onPlaying={setWsPlaying} onPlayFrame={setWsPlayFrame} tag={wsPlayTag} />)}
         checks={wsChecks}
         onChecksOpen={setWsChecksOpen}
-        checkDetail={touch ? checkPanelNode : undefined}
-        onCheck={(c) => showCell(c.id)}
-        checkActions={recheck ? [{ id: 'recheck', label: '다시 검사', run: recheck.onRun, disabledWhy: recheck.why ?? null }] : []}
+        openChecks={character?.openChecks}
+        checkDetail={touch && character?.checks === undefined ? checkPanelNode : undefined}
+        onCheck={onWsCheck}
+        checkActions={character?.checkActions ?? (recheck ? [{ id: 'recheck', label: '다시 검사', run: recheck.onRun, disabledWhy: recheck.why ?? null }] : [])}
         undo={{ id: 'undo', label: '되돌리기', key: '⌘Z', run: undo, disabledWhy: view.canUndo ? null : '되돌릴 것 없음' }}
         redo={{ id: 'redo', label: '다시 하기', run: redo, disabledWhy: view.canRedo ? null : '다시 할 것 없음' }}
         history={<HistoryPanel rows={view.history} />}
         note={note ? <span className={note.refused ? 'ed-msg-refused' : undefined} title={note.text}>{note.refused ? `거절함 · ${note.text}` : note.text}</span> : hint}
-        info={[`${view.width} × ${view.height}`, `${zoom}배`, wsCell ? `픽셀 ${wsCell.x}, ${wsCell.y}` : null,
+        // W81 F2b: the part line (지금 부위 …) is said here, not over the picture.
+        info={[partRange?.line && !played ? partRange.line : null, `${view.width} × ${view.height}`, `${zoom}배`, wsCell ? `픽셀 ${wsCell.x}, ${wsCell.y}` : null,
           view.timeline && frame ? `컷 ${cutAt + 1} · ${frame.durationMs}ms` : null].filter(Boolean).join(' · ')}
       >
         {wsTagEdit ? <TagEditor view={view} editing={wsTagEdit.name} initial={wsTagEdit.draft}

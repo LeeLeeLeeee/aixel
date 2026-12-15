@@ -20,3 +20,8 @@
 .wa-side-foot { display: flex; justify-content: flex-end; gap: 8px; }
 .wa-side-why { color: #fbbf24; margin: 0 0 10px; }
 .wa-next-orange { background: var(--ws-orange); color: #111; }
+/* W81 F2b: a run's candidate over its cut, the 구간 band, the request line. */
+.wa-candidate { position: absolute; left: 0; top: 0; pointer-events: none; }
+.wa-span { display: flex; align-items: center; height: 24px; margin: 0 -1px; padding: 0 8px; background: #3b2a1a; color: #e5d3b3; font-weight: 600; white-space: nowrap; overflow: visible; }
+.wa-ask { width: 260px; }
+.ws-timeline .wa-span { width: calc(100% + 2px); }

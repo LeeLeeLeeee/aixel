@@ -76,6 +76,8 @@ interface Props {
   wash?: { index: number; color: string; alpha: number }[] | null
   /** W70b: 「지금 부위: 왼 위팔 · 보이는 칸 34 · 가려진 칸 12」 over the picture, in the part and motion editors. */
   partLine?: string | null
+  /** W81 F2b: the work screen says the part line on its status bar, not over the picture. */
+  noTag?: boolean
   /** W70b: the stroke being drawn on a see-through or washed picture, drawn whole on top while the pointer is down. */
   strokeOnTop?: { x: number; y: number; after: string | null }[] | null
 }
@@ -539,7 +541,7 @@ export function Canvas(props: Props): React.JSX.Element {
         </div>
       </div>
       <div className="ed-compare-controls">{props.compareControls}</div>
-      {(props.partLine ?? props.focus?.label) && !props.compare ? <span className="ed-focus-tag" role="status">{props.partLine ?? props.focus?.label}</span> : null}
+      {(props.partLine ?? props.focus?.label) && !props.compare && !props.noTag ? <span className="ed-focus-tag" role="status">{props.partLine ?? props.focus?.label}</span> : null}
       {props.underlayDiff?.length ? <span className="ed-underlay-tag" role="status">밑바탕과 다른 픽셀 {props.underlayDiff.length}개</span> : null}
       <span className="ed-cursor mono">
         {inside ? `픽셀 (${inside.x}, ${inside.y}) · ${seen ?? '투명'}` : '캔버스 밖'}
