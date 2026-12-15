@@ -47,7 +47,7 @@ describe('M6b 고침: 01 시안 PNG 조건', () => {
 })
 
 describe.skipIf(!pythonPath)('M6b 고침: 재질 05 다시 요청은 모든 변형을 고친다', () => {
-  it('이유만 적은 다시 요청이 컷을 묶지 않고, 변형 하나를 고른 요청은 거절한다', async () => {
+  it('칠한 칸을 모든 변형에 적용하고, 이유만 적거나 변형 하나를 고르면 거절한다', async () => {
     const lib = await tempLibrary()
     const { asset } = await createKindAsset({
       root: lib.root, name: '돌바닥', request: '돌바닥', gameId: null,
@@ -63,17 +63,16 @@ describe.skipIf(!pythonPath)('M6b 고침: 재질 05 다시 요청은 모든 변�
     expect(draft.document.frames).toHaveLength(3)
     const seenDraftHash = documentHash(draft.document)
 
-    const reason = { kind: 'redo' as const, redo: { kind: 'reason' as const, reason: '세 변형의 왼쪽 가장자리를 고쳐 주세요' } }
-    const redo = await prepareStageRun({ target: where, worker: codex, task: reason, seenDraftHash }, { pythonPath })
+    const reason = { kind: 'redo' as const, redo: { kind: 'reason' as const, reason: '세 변형의 안쪽 무늬를 고쳐 주세요' } }
+    await expect(prepareStageRun({ target: where, worker: codex, task: reason, seenDraftHash }, { pythonPath }))
+      .rejects.toThrow('AI에게 맡길 칸을 먼저 칠해 주세요.')
+
+    const painted = { kind: 'redo' as const, redo: { kind: 'painted' as const, reason: '안쪽 무늬', cells: [{ x: 5, y: 5 }, { x: 6, y: 5 }] } }
+    const redo = await prepareStageRun({ target: where, worker: codex, task: painted, seenDraftHash }, { pythonPath })
     expect(redo.editableCuts).toBeUndefined()
-    expect(redo.scope).toMatchObject({ cells: true, durations: false })
+    expect(redo.scope).toEqual({ cells: true, finish: null, durations: false, painted: painted.redo.cells })
 
-    const painted = { kind: 'redo' as const, redo: { kind: 'painted' as const, reason: '왼쪽 띠', cells: [{ x: 0, y: 0 }, { x: 0, y: 1 }] } }
-    const band = await prepareStageRun({ target: where, worker: codex, task: painted, seenDraftHash }, { pythonPath })
-    expect(band.editableCuts).toBeUndefined()
-    expect(band.scope?.painted).toEqual([{ x: 0, y: 0 }, { x: 0, y: 1 }])
-
-    await expect(prepareStageRun({ target: where, worker: codex, task: { ...reason, tileCut: draft.document.frames[1].id }, seenDraftHash }, { pythonPath }))
+    await expect(prepareStageRun({ target: where, worker: codex, task: { ...painted, tileCut: draft.document.frames[1].id }, seenDraftHash }, { pythonPath }))
       .rejects.toThrow('모든 변형을 함께 고칩니다')
   })
 })

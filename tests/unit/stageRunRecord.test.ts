@@ -30,7 +30,7 @@ const render: Worker = { type: 'app', job: 'render', name: '그리기' }
 const stage: Task = { kind: 'stage' }
 const check: Task = { kind: 'check', question: '이상한 곳이 있나요' }
 const reason = (why = '눈을 키워 주세요'): Task => ({ kind: 'redo', redo: { kind: 'reason', reason: why } })
-const painted = (cells = [{ x: 1, y: 1 }]): Task => ({ kind: 'redo', redo: { kind: 'painted', reason: '여기', cells } })
+const painted = (cells = [{ x: 1, y: 1 }]): Extract<Task, { kind: 'redo' }> => ({ kind: 'redo', redo: { kind: 'painted', reason: '여기', cells } })
 const cuts = (frameIds: string[]): Task => ({ kind: 'redo', redo: { kind: 'cuts', reason: '컷', frameIds } })
 const restart: Task = { kind: 'redo', redo: { kind: 'restart', reason: null } }
 
@@ -265,12 +265,12 @@ it('단계 실행 준비: 단계와 요청별 거절 글과 준비 결과', asyn
   await add('재질: AI 이유만 마무리 전', req(stone, '05-material', reason()))
   const material = new StageStore<PixelDocument>(stone, '05-material')
   await put(material, base, { inputs: [stoneTouch], startedFrom: stoneTouch })
-  await add('재질: AI 이유만 마무리 없는 작업본', req(stone, '05-material', reason(), codex, { seenDraftHash: documentHash((await material.readDraft()).document) }))
+  await add('재질: AI 칠한 곳 마무리 없는 작업본', req(stone, '05-material', painted(), codex, { seenDraftHash: documentHash((await material.readDraft()).document) }))
   await put(material, { ...base, finish: { kind: 'material', route: 'drafts', swatch: null } }, { inputs: [stoneTouch], startedFrom: stoneTouch })
   const materialHash = documentHash((await material.readDraft()).document)
   await add('재질: AI 이유만 마무리 뒤', req(stone, '05-material', reason(), codex, { seenDraftHash: materialHash }))
   await add('재질: AI 칠한 곳 마무리 뒤', req(stone, '05-material', painted(), codex, { seenDraftHash: materialHash }))
-  await add('재질: AI 한 변형만 마무리 뒤', req(stone, '05-material', { kind: 'redo', redo: { kind: 'reason', reason: '다시' }, tileCut: 'f1' }, codex, { seenDraftHash: materialHash }))
+  await add('재질: AI 한 변형만 마무리 뒤', req(stone, '05-material', { ...painted(), tileCut: 'f1' }, codex, { seenDraftHash: materialHash }))
   await add('재질: 앱 이유만 마무리 뒤', req(stone, '05-material', reason(), script, { seenDraftHash: materialHash }))
   await add('재질: 앱 처음부터', req(stone, '05-material', restart, script))
   await confirm(wall, '04-touch', base)
