@@ -270,24 +270,20 @@ test('F01 남길 특징, 이미지 개선 받기, 픽셀화 받기와 확정, �
       await page.locator('.px-draft summary').click()
       await expect(page.locator('.px-draft img[alt="앱 초안"]')).toBeVisible()
       await shot(page, 'f01-pixelize-compare')
-      await pixelCard(page).getByRole('button', { name: '받기' }).click()
-      await expect(status(page)).toHaveText('픽셀화 결과 받음')
-      await expect(flow(page).locator('.px-flow-step').last()).toHaveText(/받기\s*받음/)
-      await expect(page.getByRole('group', { name: '쓸 그림' }).getByRole('button', { name: /픽셀화 결과/ })).toHaveAttribute('aria-pressed', 'true')
-      await expect(confirm).toHaveText('시안 1로 확정 · 픽셀화 결과')
-
-      // 쓸 그림 back and forth, then 확정 with 픽셀화 결과: 픽셀 손질 gets that PNG.
-      await page.getByRole('group', { name: '쓸 그림' }).getByRole('button', { name: /게임 크기 미리보기/ }).click()
-      await expect(confirm).toHaveText('시안 1로 확정 · 게임 크기 미리보기')
-      await page.getByRole('group', { name: '쓸 그림' }).getByRole('button', { name: /픽셀화 결과/ }).click()
-      await expect(confirm).toHaveText('시안 1로 확정 · 픽셀화 결과')
-      await expect(confirm).toBeEnabled()
+      // 받기 is the main button: it takes the 픽셀화 결과, confirms the 시안 with it, and opens 픽셀 손질 with that PNG.
+      await expect(pixelCard(page).getByRole('button', { name: '받기 · 픽셀 손질로' })).toHaveClass(/btn-primary/)
+      await expect(pixelCard(page).getByRole('button', { name: '다시 픽셀화' })).not.toHaveClass(/btn-primary/)
+      await pixelCard(page).getByRole('button', { name: '받기 · 픽셀 손질로' }).click()
+      await expect(taskHead(page)).toHaveText('픽셀 손질', { timeout: 60_000 })
+      await expect(taskCard(page, '디자인 고르기')).toContainText('확정함 · 1판')
       const taken = Object.values((await redrawView(page, lib.root, asset.meta.assetId)).candidates)[0].pixelization.received
       expect(taken).not.toBeNull()
-      await confirm.click()
-      await expect(taskCard(page, '디자인 고르기')).toContainText('확정함 · 1판', { timeout: 60_000 })
       expect(await handedHash(asset)).toBe(taken!.resultHash)
+      await taskCard(page, '디자인 고르기').click()
+      await expect(status(page)).toHaveText('픽셀화 결과 받음')
       await expect(flow(page).locator('.px-flow-step').last()).toHaveText(/받기\s*확정함/)
+      await expect(page.getByRole('group', { name: '쓸 그림' }).getByRole('button', { name: /픽셀화 결과/ })).toHaveAttribute('aria-pressed', 'true')
+      await expect(button(page, '시안 1 확정함')).toBeDisabled()
 
       // 픽셀 손질: 대표 그림과 나란히 shows 먹선 1판 beside the picture, which stays where it was.
       await taskCard(page, '픽셀 손질').click()
@@ -603,18 +599,20 @@ test('F04 확정한 시안을 픽셀화 결과로 새 판, 떠났다 와도 끝�
       await expect(pxCompare.getByLabel('투명도')).toBeDisabled()
       await pxCompare.getByLabel('크기', { exact: true }).selectOption('8')
       await shot(page, 'f04-side')
-      await pixelCard(page).getByRole('button', { name: '받기' }).click()
-      await expect(status(page)).toHaveText('픽셀화 결과 받음')
-
-      // 리뷰 1: the same 시안 with the 픽셀화 결과 is confirmed as 2판 and 픽셀 손질 gets that PNG.
-      await page.getByRole('group', { name: '쓸 그림' }).getByRole('button', { name: /게임 크기 미리보기/ }).click()
-      await expect(button(page, '시안 1 확정함')).toBeDisabled()
-      await page.getByRole('group', { name: '쓸 그림' }).getByRole('button', { name: /픽셀화 결과/ }).click()
-      await button(page, '시안 1로 확정 · 픽셀화 결과').click()
-      await expect(taskCard(page, '디자인 고르기')).toContainText('확정함 · 2판', { timeout: 60_000 })
-      await expect(button(page, '시안 1 확정함')).toBeDisabled()
+      // 리뷰 1: 받기 confirms the same 시안 with the 픽셀화 결과 as 2판, and 픽셀 손질 gets that PNG.
+      await pixelCard(page).getByRole('button', { name: '받기 · 픽셀 손질로' }).click()
+      await expect(taskHead(page)).toHaveText('픽셀 손질', { timeout: 60_000 })
+      await expect(taskCard(page, '디자인 고르기')).toContainText('확정함 · 2판')
       const taken = Object.values((await redrawView(page, lib.root, asset.meta.assetId)).candidates)[0].pixelization.received
       expect(await handedHash(asset)).toBe(taken!.resultHash)
+      await taskCard(page, '디자인 고르기').click()
+      await expect(taskHead(page)).toHaveText('디자인 고르기')
+      await expect(button(page, '시안 1 확정함')).toBeDisabled()
+      // 쓸 그림 back to 게임 크기 미리보기 offers 확정 again; back to 픽셀화 결과 is the 판 already confirmed.
+      await page.getByRole('group', { name: '쓸 그림' }).getByRole('button', { name: /게임 크기 미리보기/ }).click()
+      await expect(button(page, '시안 1로 확정 · 게임 크기 미리보기')).toBeEnabled()
+      await page.getByRole('group', { name: '쓸 그림' }).getByRole('button', { name: /픽셀화 결과/ }).click()
+      await expect(button(page, '시안 1 확정함')).toBeDisabled()
 
       // 리뷰 4: 확정 판과 견주기 shows the 픽셀화 결과 2판 handed over.
       await page.locator('.design-card').nth(1).getByRole('button', { name: '이 시안 고르기' }).click()

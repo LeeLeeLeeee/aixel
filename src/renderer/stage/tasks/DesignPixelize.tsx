@@ -198,7 +198,10 @@ export function pixelizeStateWord(state: PixelizeState, received: boolean): stri
       : state.kind === 'canceled' ? '그만둠' : '없음'
 }
 
-/** 픽셀화 card: 목표 크기(바꾸기), 원본, 진행, 그만두기, 실패 까닭, 받기/다시 픽셀화/버리기. */
+/**
+ * 픽셀화 card: 목표 크기(바꾸기), 원본, 진행, 그만두기, 실패 까닭. 받기 is the main button (it goes on to 픽셀 손질, where
+ * the details are fixed by hand); 다시 픽셀화 and 버리기 stay small. No automatic second pass.
+ */
 export function PixelizeCard({ state, received, target, setTarget, source, setSource, improved, why, busy, onStart, onStop, onDecide }: {
   state: PixelizeState
   received: boolean
@@ -274,7 +277,7 @@ export function PixelizeCard({ state, received, target, setTarget, source, setSo
           <>
             <button type="button" className="btn" disabled={busy} onClick={() => onDecide(false)}>버리기</button>
             <button type="button" className="btn" disabled={busy || why !== null} title={why ?? undefined} onClick={onStart}>다시 픽셀화</button>
-            <button type="button" className="btn btn-primary" disabled={busy} onClick={() => onDecide(true)}>받기</button>
+            <button type="button" className="btn btn-primary redraw-main" disabled={busy} onClick={() => onDecide(true)}>받기 · 픽셀 손질로</button>
           </>
         ) : (
           <button type="button" className="btn redraw-main" disabled={why !== null || editing !== null} title={why ?? undefined} onClick={onStart}>

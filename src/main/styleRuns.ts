@@ -11,7 +11,7 @@ import {
   styleTestConversionSettings, type PrepareStageOptions
 } from '../core/stages/runs'
 import {
-  parseInferredStyle, parseStyleFeatures, readCandidateDesignStyle, STYLE_REFERENCE_RULE, styleDescription,
+  parseInferredStyle, parseStyleFeatures, readCandidateDesignStyle, STYLE_REFERENCE_RULE, styleDescription, styleFeatureLines,
   styleFeaturePrompt, styleInferencePrompt, styleReferenceSheet, suggestedStyleFeatures
 } from '../core/stages/stylePrompts'
 import { parseStyleEdit, parseStyleImages, parseStyleTarget } from '../core/styleValues'
@@ -184,8 +184,7 @@ export function registerStyleRuns(getStageRunOptions: () => Promise<PrepareStage
             '각 칸은 불투명한 한 색 또는 완전 투명입니다. 큰 원본은 같은 크기의 픽셀 칸을 정수배로 그립니다. 격자선, 글, 반투명 경계는 그리지 않습니다.',
             style ? styleDescription(style) : '',
             references.length ? STYLE_REFERENCE_RULE : '',
-            features.length ? `남길 특징\n${features.map(({ name, note, box }) =>
-              `- ${name} (${box.x}, ${box.y}, ${box.width}×${box.height}): ${note}`).join('\n')}` : ''
+            features.length ? `남길 특징\n${styleFeatureLines(features)}` : ''
           ].filter(Boolean).join('\n\n')
           let bytes: Buffer
           try {

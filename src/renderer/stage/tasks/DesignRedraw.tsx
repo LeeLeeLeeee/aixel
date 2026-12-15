@@ -295,12 +295,9 @@ export function boxToPixels(box: Box, size: { width: number; height: number }): 
   }
 }
 
-/**
- * A 남길 특징 as the AI requests take it: whole pixels of the 시안, and a note that is never empty (one the person added
- * has none; the request parser refuses an empty note, so its name stands in).
- */
+/** A 남길 특징 as the AI requests take it: whole pixels of the 시안 (one the person added has an empty note). */
 export function featureForAi({ id, name, note, box }: DesignFeature, size: { width: number; height: number }): DesignFeature {
-  return { id, name, note: note.trim() || name, box: boxToPixels(box, size) }
+  return { id, name, note, box: boxToPixels(box, size) }
 }
 
 /** Sends one 이미지 개선 and records its answer; a late answer for another run is dropped by the main process. */

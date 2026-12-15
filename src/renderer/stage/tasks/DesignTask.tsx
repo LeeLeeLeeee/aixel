@@ -129,7 +129,7 @@ function errorText(e: unknown): string {
  * conversion 픽셀 손질 starts from; picking one, 다시 요청, and the summary of the picked one. 확정 goes through
  * confirmTask with the preview the person saw, so 픽셀 손질 continues from that very result.
  */
-export function useDesignTask({ root, assetId, stage, task, runs, setMessage, setFailed, reload, busy, refreshing, setBusy }: {
+export function useDesignTask({ root, assetId, stage, task, runs, setMessage, setFailed, reload, busy, refreshing, setBusy, onPixel }: {
   root: string
   assetId: string
   stage: StageView
@@ -141,6 +141,8 @@ export function useDesignTask({ root, assetId, stage, task, runs, setMessage, se
   busy: boolean | 'sending'
   refreshing: boolean
   setBusy: (busy: boolean | 'sending') => void
+  /** Opens 픽셀 손질 (a 픽셀화 결과 taken is confirmed and handed there). */
+  onPixel?: () => void
 }) {
   const target: StageTarget = { root, assetId, stageId: stage.def.id }
   const candidates = stage.design?.candidates ?? []
@@ -487,6 +489,29 @@ export function useDesignTask({ root, assetId, stage, task, runs, setMessage, se
       redraw.refresh()
     }
   }
+  // 받기 on a 픽셀화 결과: take it, confirm the 시안 with it, and go on to 픽셀 손질 (the details are fixed there by hand).
+  const takePixelization = async (runId: string): Promise<void> => {
+    if (!picked) return
+    setBusy(true)
+    try {
+      const error = await redraw.act({ kind: 'decide-pixelization', candidateId: picked, runId, take: true })
+      setRedrawError(error)
+      if (error) return
+      // The 시안 confirmed already hands a new 판 over (리뷰 1); another one is confirmed as usual.
+      const hash = stage.state === 'confirmed' && picked === kept?.candidateId ? task.draftHash : task.confirmHash
+      if (!hash) return
+      const r = await window.aixelStages.confirmTask({ root, assetId, taskId: 'design' }, { confirmHash: hash, redrawRunId: runId })
+      if (!r.ok) return setFailed(r.error)
+      setFailed(null)
+      setMessage(r.message ?? '디자인 확정 · 픽셀 손질로 이어짐')
+      reload()
+      onPixel?.()
+    } catch (e) {
+      setFailed(errorText(e))
+    } finally {
+      setBusy(false)
+    }
+  }
   const stopPixelize = async (): Promise<void> => {
     const runId = pxRunning?.runId ?? (pxAskedHere ? pxAsked!.runId : null)
     if (!picked || !runId) return
@@ -523,7 +548,11 @@ export function useDesignTask({ root, assetId, stage, task, runs, setMessage, se
     <PixelizeCard state={pxState} received={pxReceived !== null} target={pxTarget} setTarget={setTargetPick} source={source}
       setSource={(s) => { setSourcePick(s); if (s === 'improved') setSkipped(false) }} improved={improved !== null}
       why={pxWhy} busy={!!busy} onStart={() => void startPixelize()} onStop={() => void stopPixelize()}
-      onDecide={(take) => { if (picked && pxLast?.state === 'ready') void act({ kind: 'decide-pixelization', candidateId: picked, runId: pxLast.runId, take }) }} />
+      onDecide={(take) => {
+        if (!picked || pxLast?.state !== 'ready') return
+        if (take) void takePixelization(pxLast.runId)
+        else void act({ kind: 'decide-pixelization', candidateId: picked, runId: pxLast.runId, take })
+      }} />
   ) : null
 
   // A new 개선한 시안 or 픽셀화 결과 opens its own view.
