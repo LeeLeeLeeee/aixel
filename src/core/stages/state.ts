@@ -61,6 +61,7 @@ import { holdWhy, readHold, refuseHeld } from '../migrationHold'
 import { readCharacterElevation, saveCharacterElevation } from '../library'
 import { checkSettingsView, checkTrial, offRowsFor, offRowsOf, readCheckSettings, readLibraryCheckDefaults, writeCheckSettings } from '../checkSettings'
 import { checkIsOff, checkKeyOf, type CheckOffRow, type CheckSettingsView } from '../../shared/checkSettings'
+import { readAssetStyleSnapshot } from '../styles'
 import { ALREADY_CONFIRMED, confirmWhy, stageState, stageVersionMatch, type DraftFacts } from './stageStatus'
 
 export const isTileKindStage = (id: string): id is (typeof TILE_KIND_STAGE_IDS)[number] =>
@@ -68,7 +69,11 @@ export const isTileKindStage = (id: string): id is (typeof TILE_KIND_STAGE_IDS)[
 
 export type PixelDraft = DraftFile<PixelDocument>
 type PixelVersion = VersionFile<PixelDocument>
-type CandidateRecord = Omit<DesignCandidate, 'preview' | 'assetInputs' | 'tileJoinBefore'> & { inputs?: InputRef[]; tileJoinBeforeBlob?: string }
+type CandidateRecord = Omit<DesignCandidate, 'preview' | 'assetInputs' | 'tileJoinBefore'> & {
+  inputs?: InputRef[]
+  tileJoinBeforeBlob?: string
+  styleSnapshotId?: string
+}
 
 /** M19: a check a script skipped because the asset had turned it off (`input.json` `skip`). */
 export interface SkippedCheck {
@@ -258,7 +263,7 @@ export async function readCandidates(asset: AssetHandle): Promise<CandidateRecor
 }
 
 async function candidateView(asset: AssetHandle, candidate: CandidateRecord): Promise<DesignCandidate> {
-  const { inputs, tileJoinBeforeBlob, ...visible } = candidate
+  const { inputs, tileJoinBeforeBlob, styleSnapshotId: _styleSnapshotId, ...visible } = candidate
   const assetInputs = inputs?.length ? (await assetInputViews(asset, inputs)).flatMap(({ slot, label, source, used }) =>
     used && (!source || used.assetId === source.assetId) ? [{ slot, label,
       source: source ?? { assetId: used.assetId, name: used.assetId }, version: used.version }] : []) : []
@@ -282,6 +287,7 @@ export interface CandidateInput {
   tileJoinBefore?: Uint8Array
   note?: string | null
   inputs?: InputRef[]
+  styleSnapshotId?: string
 }
 
 export async function appendCandidates(ctx: StageContext, inputs: CandidateInput[], guard?: () => void, verify?: () => Promise<void>): Promise<DesignCandidate[]> {
@@ -306,6 +312,7 @@ export async function appendCandidates(ctx: StageContext, inputs: CandidateInput
       tool: input.tool ?? 'human', fromCandidate: input.fromCandidate ?? null, ...(input.band && { band: true as const }), note: input.note ?? null,
       ...(input.tileJoinCorrections && { tileJoinCorrections: input.tileJoinCorrections }),
       ...(input.tileJoinBefore && { tileJoinBeforeBlob: (await ctx.asset.blobs.put(input.tileJoinBefore, 'png')).hash }),
+      ...(input.styleSnapshotId && { styleSnapshotId: input.styleSnapshotId }),
       blob: blob.hash, width, height, createdAt: new Date().toISOString(), inputs: input.inputs ?? defaultInputs
     })
   }
@@ -321,14 +328,14 @@ export async function appendDesignCandidates(target: StageTarget, inputs: Candid
   return graphLock(ctx.asset, () => appendCandidates(ctx, inputs, guard, verify))
 }
 
-async function seedDesign(ctx: StageContext, pin: AssetInputRef, inputs: InputRef[], guard?: () => void): Promise<void> {
+async function seedDesign(ctx: StageContext, pin: AssetInputRef, inputs: InputRef[], guard?: () => void, styleSnapshotId?: string): Promise<void> {
   const { source, output } = await readAssetOutput(ctx.asset.lib.root, pin)
   if (output.shape !== 'picture-set' || !pin.pick) throw new Error('디자인 입력의 방향과 컷을 골라 주세요')
   const { direction, frame } = pickPictureSet(output.set, pin.pick).design
   const picture = output.set.directions.find(({ id }) => id === direction)!.frames[frame]
   await appendCandidates(ctx, [{ bytes: await source.blobs.get(picture.blob), tool: 'asset',
     note: source.meta.kind === 'prop' && source.meta.method === 'pixel' ? `소품 「${source.meta.name}」 ${pin.version}판`
-      : `${source.meta.method === SCENE_METHOD ? '3D 렌더' : '그림 세트'} 「${source.meta.name}」 ${pin.version}판 · ${direction} · ${frame + 1}번째 컷`, inputs }], guard)
+      : `${source.meta.method === SCENE_METHOD ? '3D 렌더' : '그림 세트'} 「${source.meta.name}」 ${pin.version}판 · ${direction} · ${frame + 1}번째 컷`, inputs, styleSnapshotId }], guard)
 }
 
 /**
@@ -432,7 +439,8 @@ export async function addDesignRender(target: StageTarget, version: InputVersion
     if (source.meta.method !== SCENE_METHOD) throw new Error('확정한 3D 렌더를 골라 주세요.')
     const pin = choiceRef({ slot: 'design', assetId: version.assetId, version, pick })
     const otherInputs = (await initialDesignInputs(ctx)).filter(({ slot }) => slot !== pin.slot)
-    await seedDesign(ctx, pin, [...otherInputs, pin], guard)
+    const style = await readAssetStyleSnapshot(ctx.asset)
+    await seedDesign(ctx, pin, [...otherInputs, pin], guard, style?.snapshotId)
   })
   return viewStage(ctx)
 }

@@ -15,8 +15,9 @@ export interface CandidateDesignStyle {
   styleSnapshotId?: string
 }
 
-export async function readCandidateDesignStyle(asset: AssetHandle, candidate: Pick<DesignCandidate, 'runId'>): Promise<CandidateDesignStyle> {
-  const { runId } = candidate
+export async function readCandidateDesignStyle(asset: AssetHandle, candidate: Pick<DesignCandidate, 'runId'> & { styleSnapshotId?: string }): Promise<CandidateDesignStyle> {
+  const { runId, styleSnapshotId: pinnedStyle } = candidate
+  if (pinnedStyle !== undefined) return { mannequinReference: false, styleSnapshotId: parseStyleUuid(pinnedStyle) }
   if (!runId) return { mannequinReference: false }
   if (!/^[\w-]+$/.test(runId)) throw new Error('시안 실행 기록을 읽을 수 없습니다.')
   const raw = await readJson(join(asset.dir, 'runs', runId, 'prepared.json')).catch((error: NodeJS.ErrnoException) => {

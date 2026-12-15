@@ -121,8 +121,17 @@ export function useDesignImprove({ root, assetId, stageId, candidates, picked, b
   // What this 시안 is at: the view shown under the flow line, 건너뛰기, 픽셀화 원본과 목표 (per 시안, reset on another pick).
   const [shownView, setShownView] = useState<FlowView | null>(null)
   const [skipped, setSkipped] = useState(false)
-  const [sourcePick, setSourcePick] = useState<'improved' | 'design' | null>(null)
+  const [sourceChoice, setSourceChoice] = useState<{ key: string | null; value: 'improved' | 'design' | null } | null>(null)
   const { settings, error: settingsError } = useStageSettings()
+  const sourceKey = settings?.workspace && picked ? `aixel.designWorkspace.source:${root}:${assetId}:${picked}` : null
+  const sourcePick = sourceChoice?.key === sourceKey ? sourceChoice.value : sourceKey ? sessionStorage.getItem(sourceKey) : null
+  const setSourcePick = (value: 'improved' | 'design' | null): void => {
+    if (sourceKey) {
+      if (value) sessionStorage.setItem(sourceKey, value)
+      else sessionStorage.removeItem(sourceKey)
+    }
+    setSourceChoice({ key: sourceKey, value })
+  }
   const pxToolKey = `aixel.pixelizationTool:${root}:${assetId}`
   const [pxTool, setPxTool] = useState(() => {
     const saved = localStorage.getItem(pxToolKey)
@@ -143,7 +152,7 @@ export function useDesignImprove({ root, assetId, stageId, candidates, picked, b
   useEffect(() => {
     setShownView(null)
     setSkipped(false)
-    setSourcePick(null)
+    setSourceChoice(null)
     setTemporaryTarget(null)
     setPxError(null)
   }, [picked])

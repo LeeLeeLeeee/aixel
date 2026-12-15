@@ -123,7 +123,10 @@ export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
   )
   const secondary = candidates.find((c) => c.id === otherId && c.id !== picked?.id) ?? candidates.find((c) => c.id !== picked?.id)
   const version = typeof prior === 'number' ? stage.versions.find((v) => v.version === prior) : null
-  const previous = pixel.staleWhy ? pixel.shown : pixel.previous
+  const shownCandidateId = version ? stage.design?.confirmed.find((item) => item.version === version.version)?.candidateId : picked?.id
+  const shownCandidate = candidates.find(({ id }) => id === shownCandidateId)
+  const stale = pixel.staleWhy ? pixel.shown : null
+  const previous = stale && (!pixel.previous || stale.at > pixel.previous.at) ? stale : pixel.previous
   const oldPixel = prior === 'pixel' ? previous : version ? flow.redraw.view?.confirmed[String(version.version)] : null
   const action = (label: string, run: () => void, disabledWhy?: string | null): WorkspaceCommand => ({ id: label, label, run, disabledWhy })
   const showRequest = (): void => {
@@ -265,6 +268,7 @@ export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
     else detail = pixel.staleWhy ?? pixel.heightWhy ?? detail
   }
   const assets = flow.redraw.view
+  const shownStyle = shownCandidateId ? assets?.candidates[shownCandidateId]?.style : version ? null : assets?.style
   const finish = p.confirm.disabledWhy || !picked ? [] : [p.confirm]
   const versions = stage.versions.map((item) => ({
     id: `version-${item.version}`, label: `디자인 ${item.version}판`, status: item.version === stage.versions.at(-1)?.version ? '최근 확정' : '확정',
@@ -313,7 +317,7 @@ export function DesignWorkspace(p: DesignWorkspaceProps): React.JSX.Element {
             </div> }
           ]} />}
         checks={null} undo={undo} redo={redo} note={detail ?? p.note ?? renderNote}
-        info={[picked ? provenance(picked) : '', assets?.style ? `화풍 ${styleWord(assets.style)}` : '', assets?.palette ? `${assets.palette.name ?? '팔레트'} · ${assets.palette.colors.length}색` : ''].filter(Boolean).join(' · ')}>
+        info={[provenance(shownCandidate), shownStyle ? `화풍 ${styleWord(shownStyle)}` : '', assets?.palette ? `${assets.palette.name ?? '팔레트'} · ${assets.palette.colors.length}색` : ''].filter(Boolean).join(' · ')}>
         {p.dialogs}
       </WorkspaceFrame>
     </div>

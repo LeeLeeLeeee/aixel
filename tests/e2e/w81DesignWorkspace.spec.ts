@@ -9,7 +9,9 @@ import { StageStore } from '../../src/core/stage'
 import { appendDesignCandidates, confirmStage, createCharacter, pickCandidate } from '../../src/core/stages'
 import { createKindAsset } from '../../src/core/stages/kinds'
 import { pixelDocument } from '../../src/core/stages/pictures'
+import { actDesignRedraw } from '../../src/core/stages/designRedraw'
 import { readCandidates } from '../../src/core/stages/state'
+import { createStyleDraft, publishStyleDraft, putStyleImages, saveStyle } from '../../src/core/styles'
 import type { KindSettings } from '../../src/shared/kinds'
 import { SCENE_STAGES, type SceneDocument } from '../../src/shared/scene'
 import { PIXEL_CHARACTER_BASE } from '../../src/shared/stages'
@@ -32,7 +34,7 @@ test('작업 화면에서 시안 비교, 개선 중단과 늦은 응답, 픽셀�
     const { asset } = await createCharacter(root, { name: '돌쥐', request: '등불 든 돌쥐', gameId: null, partRig: 'biped', mannequin: false })
     const target = { root, assetId: asset.meta.assetId, stageId: '01-design' }
     const originals = await Promise.all(['cand1.png', 'cand2.png'].map((name) => readFile(join(DESIGN_PICTURES, name))))
-    await appendDesignCandidates(target, originals.map((bytes) => ({ bytes })))
+    const [candidate] = await appendDesignCandidates(target, originals.map((bytes) => ({ bytes })))
     const late = await asset.blobs.put(originals[1], 'png')
     const ai = await prepareFakeAi(workDir(fixture))
     const app = await launchTaskApp(fixture.userData, root, ai.env, { workspace: true })
@@ -70,8 +72,13 @@ test('작업 화면에서 시안 비교, 개선 중단과 늦은 응답, 픽셀�
       await next(page).click()
       await release({ state: 'draw-failed', error: '개선 도구 응답 없음' })
       await expect(state(page)).toContainText('이미지 개선하지 못함')
-      await button(page, '건너뛰기').click()
-      await expect(page.getByLabel('픽셀화 원본')).toHaveValue('design')
+      await next(page).click()
+      await release({ state: 'improved', original: { ...late, name: '개선한 시안', width: 256, height: 256 } })
+      await expect(next(page)).toHaveText('개선한 시안 받기')
+      await next(page).click()
+      const source = page.getByLabel('픽셀화 원본')
+      await expect(source).toHaveValue('improved')
+      await source.selectOption('design')
 
       await ai.setPlan({ style: { pixelize: { error: '칸 손질 도구 응답 없음' } } })
       await next(page).click()
@@ -82,34 +89,54 @@ test('작업 화면에서 시안 비교, 개선 중단과 늦은 응답, 픽셀�
       await expect(next(page)).toHaveText('픽셀화 중')
       await button(page, '라이브러리').click()
       await button(page, '돌쥐').click()
+      await expect(source).toHaveValue('design')
       await expect(next(page)).toHaveText('받기 · 픽셀 손질로', { timeout: 60_000 })
       const ready = async () => {
         const r = await page.evaluate((value) => window.aixelDesignRedraw.read(value), target)
         if (!r.ok) throw new Error(r.error)
-        return Object.values(r.view.candidates).find(({ pixelization }) => pixelization.last?.state === 'ready')?.pixelization.last
+        const last = r.view.candidates[candidate.id]?.pixelization.last
+        if (last?.state !== 'ready') throw new Error('받을 픽셀화 결과를 읽지 못했습니다.')
+        return last
       }
       const first = await ready()
-      expect(first?.state).toBe('ready')
-      if (first?.state !== 'ready') throw new Error('첫 픽셀화 결과를 읽지 못했습니다.')
-      await button(page, /캔버스|×/).first().click()
-      await page.getByLabel('캔버스 너비').fill(String(first.targetSize.width + 8))
-      await button(page, '크기 적용').click()
-      await expect(next(page)).toHaveText('픽셀화 요청')
-      await button(page, '이전 결과 열기').click()
-      await expect(page.locator('.dw-canvas img')).toHaveAttribute('src', first.result)
-      await next(page).click()
+      await actDesignRedraw(target, { kind: 'decide-pixelization', candidateId: candidate.id, runId: first.runId, take: true })
+      await button(page, '라이브러리').click()
+      await button(page, '돌쥐').click()
+      const resize = async (width: number) => {
+        await button(page, /\d+×\d+/).click()
+        await page.getByLabel('캔버스 너비').fill(String(width))
+        await button(page, '크기 적용').click()
+        await expect(next(page)).toHaveText('픽셀화 요청')
+      }
+      const openPrevious = async (result: string) => {
+        await button(page, '이전 결과 열기').click()
+        await expect(page.locator('.dw-canvas img')).toHaveAttribute('src', result)
+        await next(page).click()
+      }
+      await resize(first.targetSize.width + 8)
+      await openPrevious(first.result)
       await ai.setPlan({ style: { pixelize: {} } })
       await next(page).click()
       await expect(next(page)).toHaveText('받기 · 픽셀 손질로', { timeout: 60_000 })
       const second = await ready()
-      expect(second?.targetSize.width).toBe(first.targetSize.width + 8)
-      await button(page, '이전 결과 열기').click()
-      await expect(page.locator('.dw-canvas img')).toHaveAttribute('src', first.result)
+      expect(second.targetSize.width).toBe(first.targetSize.width + 8)
+      await openPrevious(first.result)
+      await resize(first.targetSize.width + 16)
+      await openPrevious(second.result)
+      await ai.setPlan({ style: { pixelize: { error: '크기를 바꾼 요청 실패' } } })
       await next(page).click()
+      await expect(state(page)).toHaveText('픽셀화하지 못함', { timeout: 60_000 })
+      await openPrevious(second.result)
+      await ai.setPlan({ style: { pixelize: {} } })
+      await next(page).click()
+      await expect(next(page)).toHaveText('받기 · 픽셀 손질로', { timeout: 60_000 })
+      const third = await ready()
+      expect(third.targetSize.width).toBe(first.targetSize.width + 16)
+      await openPrevious(second.result)
       await next(page).click()
       await expect(page.locator('[data-workspace-touch]')).toBeVisible({ timeout: 60_000 })
       const draft = await new StageStore<PixelDocument>(asset, '02-pixel').readDraft()
-      expect(draft.document.layers[0]).toMatchObject({ cels: { f1: { image: { hash: second?.state === 'ready' ? second.resultHash : '결과 없음' } } } })
+      expect(draft.document.layers[0]).toMatchObject({ cels: { f1: { image: { hash: third.resultHash } } } })
     } finally {
       await app.close()
     }
@@ -119,19 +146,30 @@ test('작업 화면에서 시안 비교, 개선 중단과 늦은 응답, 픽셀�
 })
 
 test('확정한 3D 렌더의 방향을 기존 시안에 넣고 기존 확정 판은 보존한다', async () => {
+  test.skip(!pythonPath, '픽셀화 스크립트에 Python 필요')
   registerBuiltinMethods()
   test.setTimeout(120_000)
   const fixture = await prepareTaskFixture('W81C-render')
   try {
     const lib = fixture.library
     const model = await importScene(lib, { name: '렌더 원본', file: resolve('tests/fixtures/m9-3d/Kenney-character-a.glb'), baseDirection: 'e' })
-    const { asset } = await createCharacter(lib.root, { name: '대상 캐릭터', request: '등불 든 돌쥐', gameId: null })
+    const styleDraft = await createStyleDraft(lib)
+    const art = join(DESIGN_PICTURES, 'cand3.png')
+    const representativeImages = await putStyleImages(lib, styleDraft, [{ bytes: await readFile(art), name: '대표 시안' }])
+    const edit = {
+      name: '먹선', description: '검은 선과 적은 명암.', representativeImages, paletteRef: null,
+      pixelization: { outline: { mode: 'one-color' as const, color: '#14121a' }, dithering: 'off' as const, edgeMidtones: false }
+    }
+    const style = await publishStyleDraft(lib, styleDraft.draftId, edit)
+    const { asset } = await createCharacter(lib.root, { name: '대상 캐릭터', request: '등불 든 돌쥐', gameId: null, styleRef: { styleId: style.styleId, version: 1 } })
     const target = { root: lib.root, assetId: asset.meta.assetId, stageId: '01-design' }
     const [original] = await appendDesignCandidates(target, [{ bytes: await readFile(join(DESIGN_PICTURES, 'cand1.png')) }])
     await confirmStage(target, (await pickCandidate(target, original.id)).draft!.documentHash)
     const store = new StageStore<PixelDocument>(asset, target.stageId)
     const oldHash = (await store.readVersion(1)).documentHash
-    const app = await launchTaskApp(fixture.userData, lib.root, {}, { workspace: true })
+    const ai = await prepareFakeAi(workDir(fixture))
+    await ai.setPlan({ style: { redraw: { png: art }, pixelize: {} } })
+    const app = await launchTaskApp(fixture.userData, lib.root, ai.env, { workspace: true })
     try {
       const page = await openPage(app)
       await button(page, '렌더 원본').click()
@@ -158,10 +196,38 @@ test('확정한 3D 렌더의 방향을 기존 시안에 넣고 기존 확정 판
       expect(added.inputs).toMatchObject([{ slot: 'design', assetId: model.meta.assetId, stageId: SCENE_STAGES.render, version: 1, hash: render.documentHash, pick: { design: { direction: 'w', frame: 0 } } }])
       expect(await store.listVersions()).toEqual([1])
       expect((await store.readVersion(1)).documentHash).toBe(oldHash)
+      await button(page, '라이브러리').click()
+      const updated = await saveStyle(lib, style.styleId, 1, {
+        ...edit, description: '두꺼운 선과 단색.',
+        pixelization: { ...edit.pixelization, outline: { mode: 'one-color', color: '#333333' } }
+      })
+      await actDesignRedraw(target, { kind: 'restyle', styleRef: { styleId: style.styleId, version: updated.version } })
+      await button(page, '대상 캐릭터').click()
       await choose(page, 2)
+      const info = page.locator('.ws-info')
+      await expect(info).toContainText('3D 렌더 「렌더 원본」 1판 · w · 1번째 컷')
+      await expect(info).toContainText('먹선 1판')
+      await button(page, '디자인 1판').click()
+      await expect(info).toContainText('시안 1')
+      await expect(info).not.toContainText('렌더 원본')
       await next(page).click()
-      await button(page, '건너뛰기').click()
-      await expect(page.getByLabel('픽셀화 원본').locator('option:checked')).toContainText('렌더 원본')
+      await next(page).click()
+      await next(page).click()
+      await expect(next(page)).toHaveText('개선한 시안 받기', { timeout: 30_000 })
+      const redraw = (await ai.styleCalls()).find(({ kind }) => kind === 'redraw')
+      expect(redraw?.prompt).toContain(edit.description)
+      expect(redraw?.prompt).not.toContain('두꺼운 선과 단색.')
+      expect(redraw?.images).toHaveLength(2)
+      await next(page).click()
+      const source = page.getByLabel('픽셀화 원본')
+      await expect(source).toHaveValue('improved')
+      await source.selectOption('design')
+      await expect(source.locator('option:checked')).toContainText('렌더 원본')
+      await next(page).click()
+      await expect(next(page)).toHaveText('받기 · 픽셀 손질로', { timeout: 60_000 })
+      const pixelize = (await ai.styleCalls()).find(({ kind }) => kind === 'pixelize')
+      expect(pixelize?.prompt).toContain('#14121a')
+      expect(pixelize?.prompt).not.toContain('#333333')
     } finally {
       await app.close()
     }
@@ -224,7 +290,10 @@ test('아이템·소품·그림 이펙트에서 종류별 크기로 픽셀화해
   }
 })
 
-test('손질 결과는 요청 당시 그림과 지금 그림을 비교하고 화면에 보인 칸을 받는다', async () => {
+test('손질에서 고른 대로 받으면 화면에 보인 파란 칸이 저장된다', () => checkTouchResult('picks'))
+test('손질에서 모두 받으면 화면에 보인 투명 칸이 저장된다', () => checkTouchResult('all'))
+
+async function checkTouchResult(choice: 'picks' | 'all') {
   test.skip(!pythonPath, '픽셀 손질 스크립트에 Python 필요')
   test.setTimeout(120_000)
   registerBuiltinMethods()
@@ -279,20 +348,18 @@ test('손질 결과는 요청 당시 그림과 지금 그림을 비교하고 화
       await expect.poll(() => pictureCell('지금 작업본')).toBe(BLUE)
       await page.getByLabel('비교 기준').selectOption('request')
       await expect.poll(() => pictureCell('요청 당시')).toBe(RED)
-      await expect.poll(() => pictureCell('고른 대로 받은 뒤')).toBe(BLUE)
-      const resultingPicture = page.getByLabel('받은 뒤 그림')
-      await resultingPicture.selectOption('all')
-      await expect(next(page)).toHaveText('모두 받기')
-      await expect.poll(() => pictureCell('모두 덮어쓴 뒤')).toBe(null)
-      await resultingPicture.selectOption('picks')
-      await expect(next(page)).toHaveText('고른 대로 받기')
+      const label = choice === 'picks' ? '고른 대로 받은 뒤' : '모두 덮어쓴 뒤'
+      await page.getByLabel('받은 뒤 그림').selectOption(choice)
+      await expect(next(page)).toHaveText(choice === 'picks' ? '고른 대로 받기' : '모두 받기')
+      await expect.poll(() => pictureCell(label)).toBe(choice === 'picks' ? BLUE : null)
+      const shown = await pictureCell(label)
       await next(page).click()
       await expect(clash).toHaveCount(0)
-      expect(await cellOf(asset, (await touch.readDraft()).document, cell.x, cell.y)).toBe(BLUE)
+      expect(await cellOf(asset, (await touch.readDraft()).document, cell.x, cell.y)).toBe(shown)
     } finally {
       await app.close()
     }
   } finally {
     await fixture.dispose()
   }
-})
+}

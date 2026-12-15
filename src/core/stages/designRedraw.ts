@@ -127,8 +127,8 @@ export function cleanFeatures(features: unknown): DesignFeature[] {
  * The 시안 request record (E): 자세 and the 화풍 사본 it was asked with. No record is an old or hand-made 시안 (free, no
  * 화풍); a record that cannot be read is `unreadable` (리뷰 12), not the same as no 화풍.
  */
-async function candidateRequest(asset: AssetHandle, runId: string | null): Promise<{ pose: 'free' | 'mannequin'; snapshotId: string | null; unreadable: boolean }> {
-  const design = await readCandidateDesignStyle(asset, { runId }).catch(() => null)
+async function candidateRequest(asset: AssetHandle, candidate: Parameters<typeof readCandidateDesignStyle>[1]): Promise<{ pose: 'free' | 'mannequin'; snapshotId: string | null; unreadable: boolean }> {
+  const design = await readCandidateDesignStyle(asset, candidate).catch(() => null)
   if (!design) return { pose: 'free', snapshotId: null, unreadable: true }
   return { pose: design.mannequinReference ? 'mannequin' : 'free', snapshotId: design.styleSnapshotId ?? null, unreadable: false }
 }
@@ -257,7 +257,7 @@ export async function readDesignRedraw(target: StageTarget): Promise<DesignRedra
   const snapshots = new Map<string, DesignStyleSeen | null>()
   const candidates: Record<string, DesignCandidateRedraw> = {}
   for (const candidate of await readCandidates(asset)) {
-    const request = await candidateRequest(asset, candidate.runId)
+    const request = await candidateRequest(asset, candidate)
     let styleSeen: DesignStyleSeen | null = null
     if (request.snapshotId) {
       if (!snapshots.has(request.snapshotId)) {
@@ -463,7 +463,9 @@ export async function runDesignPixelization(
         source = improved.original
       }
       const at = new Date().toISOString()
-      const replaced = record.pixelization?.last?.state === 'ready' ? record.pixelization.last : record.pixelization?.received
+      const { last, received, previous } = record.pixelization ?? emptyPixelization()
+      const replaced = last?.state === 'ready' ? last
+        : received && (!previous || received.at > previous.at) ? received : previous
       const oldSize = replaced?.targetSize
       const resized = oldSize && (oldSize.width !== targetSize.width || oldSize.height !== targetSize.height || oldSize.characterHeight !== targetSize.characterHeight)
       record.pixelization = {
