@@ -72,12 +72,12 @@ const sePick = (frame = 0): PictureSetPick => ({
   directions: [{ id: 'se', frames: times.map((durationMs, frame) => ({ frame, durationMs })) }], loop: true
 })
 
-async function makeSetConsumer(pick = sePick()) {
+async function makeSetConsumer(pick = sePick(), partRig?: 'biped') {
   const lib = await tempLibrary()
   const source = await importPictureSet(lib, await setFolder(), { kind: 'character', name: '기사 렌더' })
   await confirm(source, '01-import')
   const input = await pin(source, '01-import', 'design', pick)
-  const { asset } = await createCharacter(lib.root, { name: '기사', request: '망토 기사', gameId: null, assetInputs: [input] })
+  const { asset } = await createCharacter(lib.root, { name: '기사', request: '망토 기사', gameId: null, assetInputs: [input], partRig })
   return { lib, source, asset }
 }
 
@@ -298,6 +298,24 @@ describe('M6b 에셋 입력 연결 (약속 3-5절)', () => {
     expect((await new StageStore(asset, '01-design').listVersions())).toEqual([])
     expect((await openStage(request)).design!.candidates.map(({ tool }) => tool)).toEqual(['asset'])
     expect((await openStage(request)).design!.candidates).toHaveLength(1)
+  })
+
+  it.each([true, false])('디자인 입력의 시작 그림과 마네킹 선택(%s)에 맞는 자세를 함께 보냅니다', async (mannequinReference) => {
+    const { asset } = await makeSetConsumer(sePick(), 'biped')
+    const prepared = await prepareStageRun({
+      target: target(asset), worker: codex, seenDraftHash: null,
+      task: { kind: 'stage', design: { count: 1, mannequinReference } }
+    })
+    const { prompt, images } = await prepareDesignRun(prepared, await tempDir())
+    expect(prompt).toContain('디자인 입력 시작 그림')
+    expect(images[0]).toMatch(/-design-input\.png$/)
+    if (mannequinReference) {
+      expect(images[1]).toMatch(/-mannequin\.png$/)
+      expect(prompt).toContain('마네킹을 자세 기준으로 삼습니다')
+    } else {
+      expect(images).toHaveLength(1)
+      expect(prompt).toContain('다리를 앞뒤로 조금 벌려')
+    }
   })
 })
 

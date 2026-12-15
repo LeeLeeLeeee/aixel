@@ -205,15 +205,15 @@ export function registerStyleRuns(getStageRunOptions: () => Promise<PrepareStage
             signal.throwIfAborted()
             return { hash, ext: 'png', width, height, name }
           }
-          const original = await save('다시 그린 원본', bytes)
+          let fitted: Awaited<ReturnType<typeof convertCharacterDesign>>
           try {
-            const fitted = await convertCharacterDesign(bytes, { ...settings, palette }, join(dir, 'fit'),
+            fitted = await convertCharacterDesign(bytes, { ...settings, palette }, join(dir, 'fit'),
               options.resourceRoot ?? process.cwd(), options.pythonPath ?? 'python3', { signal })
-            return { state: 'ready', original, fitted: await save('다시 그린 안', fitted.bytes) }
           } catch (error) {
-            if (signal.aborted) return { state: 'canceled' }
-            return { state: 'fit-failed', original, error: errorText(error) }
+            return { state: 'fit-failed', original: await save('다시 그린 원본', bytes), error: errorText(error) }
           }
+          const original = await save('다시 그린 원본', bytes)
+          return { state: 'ready', original, fitted: await save('다시 그린 안', fitted.bytes) }
         }, redrawJobKey(input)))
       } catch (error) {
         if (error instanceof Error && error.name === 'AbortError') return ok({ state: 'canceled' })

@@ -2,7 +2,7 @@ import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { decodePng, encodePng, blankImage, setPixel } from '../../src/core/png'
-import { appendDesignCandidates, createCharacter, prepareDesignRun, prepareStageRun } from '../../src/core/stages'
+import { appendDesignCandidates, createCharacter, prepareDesignRun, prepareStageRun, serializePreparedRun } from '../../src/core/stages'
 import type { RunStartRequest } from '../../src/shared/runs'
 import { tempDir, tempLibrary } from './helpers'
 
@@ -42,11 +42,11 @@ describe('M50 디자인에 그리기 자세 마네킹 붙이기', () => {
     expect(mannequin.file).toMatch(/reference-auto-\d{3}-mannequin\.png$/)
     expect(json.references.map((r: { file: string }) => r.file.split('/').pop())).toContain('reference-1.png')
     const name = mannequin.file.split('/').pop()
-    expect(prompt).toContain(`${name}의 마네킹과 같은 자세로 그립니다`)
+    expect(prompt).toContain(`${name}의 마네킹을 자세 기준으로 삼습니다`)
     expect(prompt).toContain('다른 참고 그림은 생김새만 따르고 자세는 따르지 않습니다')
     expect(prompt).not.toContain('reference-1.png의 마네킹')
-    expect(prompt).toContain('장비를 쓸 수 있게 팔을 둡니다')
-    expect(prompt).not.toContain('팔 각도를 바꾸지')
+    expect(prompt).toContain('두 다리의 각도와 벌림, 무릎이 굽은 방향')
+    expect(prompt).toContain('팔의 각도와 팔꿈치가 굽는 방향을 바꿀 수 있습니다')
     const png = decodePng(await readFile(mannequin.file))
     expect([png.width, png.height]).toEqual([768, 768])
   })
@@ -63,17 +63,42 @@ describe('M50 디자인에 그리기 자세 마네킹 붙이기', () => {
   it('자세 참고를 켰는데 몸 틀이 없으면 실행 전에 원인을 표시합니다', async () => {
     const plain = await character(false, false, true, null)
     await expect(design(plain)).rejects.toThrow('자세를 그릴 몸 틀이 없습니다')
+    const off = await design(plain, { kind: 'stage', design: { count: 1, mannequinReference: false } })
+    expect(serializePreparedRun(off.prepared).design?.mannequinReference).toBe(false)
+    expect((await off.run()).prompt).toContain('표준 자세')
   })
 
-  it('「칠한 곳만 다시」에는 마네킹을 붙이지 않습니다', async () => {
+  it('첫 요청과 재요청에 저장한 값보다 이번 선택을 우선하고 실제 사용 여부를 기록합니다', async () => {
+    const asset = await character(false, false, false)
+    const on = await design(asset, { kind: 'stage', design: { count: 1, mannequinReference: true } })
+    expect(serializePreparedRun(on.prepared).design?.mannequinReference).toBe(true)
+    expect((await on.run()).images).toEqual([expect.stringMatching(/-mannequin\.png$/)])
+
+    const redo = { kind: 'restart', reason: null } as const
+    const onAgain = await design(asset, { kind: 'redo', redo, design: { count: 1, fromCandidate: null, mannequinReference: true } })
+    expect(serializePreparedRun(onAgain.prepared).design?.mannequinReference).toBe(true)
+    expect((await onAgain.run()).images).toEqual([expect.stringMatching(/-mannequin\.png$/)])
+
+    const enabled = await character(false, false, true)
+    const off = await design(enabled, { kind: 'redo', redo, design: { count: 1, fromCandidate: null, mannequinReference: false } })
+    expect(serializePreparedRun(off.prepared).design?.mannequinReference).toBe(false)
+    expect((await off.run()).images).toEqual([])
+    expect((JSON.parse(await readFile(join(off.dir, 'design.json'), 'utf8'))).mannequinReference).toBe(false)
+  })
+
+  it('「칠한 곳만 다시」에는 마네킹 그림과 표준 자세 지시를 보내지 않습니다', async () => {
     const asset = await character(true, false, true)
     const pic = blankImage(32, 32)
     setPixel(pic, 16, 16, '#334455')
     const [candidate] = await appendDesignCandidates({ root: asset.lib.root, assetId: asset.meta.assetId, stageId: '01-design' }, [{ bytes: encodePng(pic), inputs: [], tool: 'codex' }])
-    const { prepared, dir } = await design(asset)
-    const painted = { ...prepared, task: { kind: 'redo' as const, redo: { kind: 'painted' as const, reason: '횃불', cells: [{ x: 16, y: 16 }] } }, design: { ...prepared.design!, fromCandidate: candidate.id } }
-    const { prompt } = await prepareDesignRun(painted, dir)
+    const { prepared, run } = await design(asset, {
+      kind: 'redo', redo: { kind: 'painted', reason: '횃불', cells: [{ x: 16, y: 16 }] },
+      design: { count: 1, fromCandidate: candidate.id, mannequinReference: true }
+    })
+    expect(serializePreparedRun(prepared).design?.mannequinReference).toBe(false)
+    const { prompt } = await run()
     expect(prompt).toContain('흰 칸은 수정 영역')
     expect(prompt).not.toContain('mannequin.png')
+    expect(prompt).not.toContain('- 두 다리로 서는 캐릭터는')
   })
 })

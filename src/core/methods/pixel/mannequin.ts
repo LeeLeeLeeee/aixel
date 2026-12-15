@@ -206,10 +206,10 @@ export function drawPoseGuidePng(plan: MannequinTemplate, view: MannequinFit['vi
 /** The design request's lines that point at the attached 마네킹 picture by its file name (not reference-1: a profile's). */
 export function mannequinDesignRule(file: string): string {
   return [
-    `이 캐릭터는 마네킹을 바탕으로 부위로 움직입니다. ${file}의 마네킹과 같은 자세로 그립니다. 다른 참고 그림은 생김새만 따르고 자세는 따르지 않습니다.`,
-    '- 보는 방향, 머리·몸통·팔·다리의 길이 비율, 팔과 다리의 각도, 두 다리의 벌림, 무릎과 팔꿈치가 굽은 방향, 발이 닿는 바닥 줄을 마네킹에 맞춥니다.',
+    `이 캐릭터는 마네킹을 바탕으로 부위로 움직입니다. ${file}의 마네킹을 자세 기준으로 삼습니다. 다른 참고 그림은 생김새만 따르고 자세는 따르지 않습니다.`,
+    '- 시점과 보는 방향, 머리·몸통·팔다리의 길이 비율, 두 다리의 각도와 벌림, 무릎이 굽은 방향, 발이 닿는 바닥 줄을 마네킹에 맞춥니다.',
     '- 마네킹의 부위 색, 네모난 모양, 배경은 그림에 옮기지 않습니다. 옷, 머리카락, 장비는 마네킹 위에 입히고 팔다리가 어디 있는지 알아볼 수 있게 둡니다.',
-    '- 손에 든 장비의 손잡이를 자연스럽게 쥐고 장비를 쓸 수 있게 팔을 둡니다.'
+    '- 손잡이를 자연스럽게 쥐고 장비를 쓸 수 있도록 팔의 각도와 팔꿈치가 굽는 방향을 바꿀 수 있습니다.'
   ].join('\n')
 }
 

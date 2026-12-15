@@ -60,9 +60,10 @@ export function stylePixelRules({ dithering, edgeMidtones }: StylePixelization):
 
 export const STYLE_REFERENCE_RULE = '화풍 대표 그림은 선, 색면, 빛과 명암의 표현을 보여 줍니다. 각 그림의 대상, 장비, 자세, 구도는 가져오지 않습니다. 큰 시안과 작은 픽셀 그림을 모두 살펴봅니다.'
 
-// Codex accepts six individual attachments, but image_gen accepts five reference paths.
+export const IMAGE_GEN_REFERENCE_LIMIT = 5
+
 export async function styleReferenceSheet(dir: string, pictures: string[], otherCount: number) {
-  if (pictures.length < 2 || pictures.length + otherCount <= 5) return null
+  if (pictures.length < 2 || pictures.length + otherCount <= IMAGE_GEN_REFERENCE_LIMIT) return null
   const columns = Math.min(3, pictures.length)
   const cell = 512
   const sheet = blankImage(columns * cell, Math.ceil(pictures.length / columns) * cell)
