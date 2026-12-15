@@ -132,13 +132,19 @@ export function useDesignImprove({ root, assetId, stageId, candidates, picked, b
     localStorage.setItem(pxToolKey, tool)
     setPxTool(tool)
   }
-  const [targetPick, setTargetPick] = useState<PixelizationSize | null>(null)
+  const sizeKey = settings?.workspace && picked ? `aixel.designWorkspace.size:${root}:${assetId}:${picked}` : null
+  const [temporaryTarget, setTemporaryTarget] = useState<PixelizationSize | null>(null)
+  const [rememberedTarget, setRememberedTarget] = useState<{ key: string; value: PixelizationSize } | null>(null)
+  const storedSize = sizeKey ? sessionStorage.getItem(sizeKey)?.split('×').map(Number) : undefined
+  const targetPick = sizeKey ? rememberedTarget?.key === sizeKey ? rememberedTarget.value
+    : storedSize?.length === 3 && storedSize.every((n) => Number.isInteger(n) && n >= 8 && n <= 512) && storedSize[2] <= storedSize[1] - 2
+      ? { width: storedSize[0], height: storedSize[1], characterHeight: storedSize[2] } : null : temporaryTarget
   const [pxError, setPxError] = useState<string | null>(null)
   useEffect(() => {
     setShownView(null)
     setSkipped(false)
     setSourcePick(null)
-    setTargetPick(null)
+    setTemporaryTarget(null)
     setPxError(null)
   }, [picked])
   const last = record?.last ?? null
@@ -184,9 +190,10 @@ export function useDesignImprove({ root, assetId, stageId, candidates, picked, b
   const pxWhy = !pickedCandidate ? '고른 시안 없음' : styleOff ?? busyWhy ?? heightWhy
     ?? (improvedReady ? '개선한 시안 받기 전' : !pxTarget ? '크기 읽을 수 없음' : !settings ? settingsError ?? '실행 설정 읽는 중' : null)
   const sourceHash = source === 'improved' ? improved?.hash : pickedCandidate?.blob
-  const staleWhy = pxLast?.state !== 'ready' ? null
-    : !pxTarget || !sameTarget(pxLast.targetSize, pxTarget) ? '목표 크기가 바뀌었습니다. 다시 픽셀화해 주세요.'
-      : pxLast.sourceHash !== sourceHash ? '원본이 바뀌었습니다. 다시 픽셀화해 주세요.' : null
+  const resultStaleWhy = (result: { targetSize: PixelizeTarget; sourceHash: string } | null): string | null => !result ? null
+    : !pxTarget || !sameTarget(result.targetSize, pxTarget) ? '목표 크기가 바뀌었습니다. 다시 픽셀화해 주세요.'
+      : result.sourceHash !== sourceHash ? '원본이 바뀌었습니다. 다시 픽셀화해 주세요.' : null
+  const staleWhy = resultStaleWhy(pxLast?.state === 'ready' ? pxLast : null)
   const takeWhy = busyWhy ?? staleWhy ?? heightWhy ?? takeBlock
   const startPixelize = async (): Promise<void> => {
     if (!picked || pxWhy) return
@@ -223,35 +230,48 @@ export function useDesignImprove({ root, assetId, stageId, candidates, picked, b
       onSave={(f: DesignFeature[], removed: DesignFeature[]) => { if (picked) void act({ kind: 'features', candidateId: picked, features: f, removed }) }}
       attach={attach} />
   )
+  const decideImprove = (receive: boolean): void => {
+    if (!picked || !improvedReady) return
+    if (receive) setSourcePick(null)
+    void act({ kind: 'decide', candidateId: picked, runId: improvedReady.runId, take: receive })
+  }
+  const skipImprove = (): void => {
+    setSkipped(true)
+    setSourcePick('design')
+    setShownView('픽셀화')
+  }
+  const selectSource = (value: 'design' | 'improved'): void => {
+    setSourcePick(value)
+    if (value === 'improved') setSkipped(false)
+  }
+  const selectTarget = editTarget ? (t: PixelizeTarget): void => {
+    const value = { width: t.width, height: t.height, characterHeight: t.characterHeight ?? 0 }
+    if (!sizeKey) return setTemporaryTarget(value)
+    sessionStorage.setItem(sizeKey, `${value.width}×${value.height}×${value.characterHeight}`)
+    setRememberedTarget({ key: sizeKey, value })
+  } : null
+  const decidePixelize = (receive: boolean): void => {
+    if (!picked || pxLast?.state !== 'ready') return
+    if (!receive) {
+      void act({ kind: 'decide-pixelization', candidateId: picked, runId: pxLast.runId, take: false })
+      return
+    }
+    if (!pxTarget || takeWhy) return
+    setRedrawError(null)
+    void take(pxLast.runId, { targetSize: pxLast.targetSize, source }).finally(() => redraw.refresh())
+  }
   const improveCard = pickedCandidate ? (
     <ImproveCard state={improveState} received={improved !== null} skipped={skipped} why={improveWhy} busy={!!busy}
       attach={`붙임 · 특징 ${featureCount} · ${candidateStyle ? `${styleWord(candidateStyle)} 대표 그림` : '화풍 없음'}`}
       onStart={() => void startImprove()} onStop={() => void stopImprove()}
-      onDecide={(take) => {
-        if (!picked || !improvedReady) return
-        // A 개선한 시안 just taken is the next 픽셀화 원본.
-        if (take) setSourcePick(null)
-        void act({ kind: 'decide', candidateId: picked, runId: improvedReady.runId, take })
-      }}
-      onSkip={() => {
-        setSkipped(true)
-        setSourcePick('design')
-        setShownView('픽셀화')
-      }} />
+      onDecide={decideImprove} onSkip={skipImprove} />
   ) : null
   const pixelizeCard = pickedCandidate ? (
     <PixelizeCard key={pickedCandidate.id} state={pxState} received={pxReceived !== null} target={pxTarget} words={targetText(pxTarget, source)}
-      setTarget={editTarget ? (t) => setTargetPick({ width: t.width, height: t.height, characterHeight: t.characterHeight ?? 0 }) : null}
-      tool={pxRunning?.tool ?? pxTool} setTool={pickPxTool} source={source}
-      setSource={(s) => { setSourcePick(s); if (s === 'improved') setSkipped(false) }} improved={improved !== null}
+      setTarget={selectTarget} tool={pxRunning?.tool ?? pxTool} setTool={pickPxTool} source={source}
+      setSource={selectSource} improved={improved !== null}
       why={pxWhy} takeWhy={takeWhy} heightWhy={heightWhy} busy={!!busy} takeLabel={takeLabel} onStart={() => void startPixelize()} onStop={() => void stopPixelize()}
-      onDecide={(take_) => {
-        if (!picked || pxLast?.state !== 'ready') return
-        if (!take_) return void act({ kind: 'decide-pixelization', candidateId: picked, runId: pxLast.runId, take: false })
-        if (!pxTarget || takeWhy) return
-        setRedrawError(null)
-        void take(pxLast.runId, { targetSize: pxLast.targetSize, source }).finally(() => redraw.refresh())
-      }} />
+      onDecide={decidePixelize} />
   ) : null
 
   // A new 개선한 시안 or 픽셀화 결과 opens its own view.
@@ -274,10 +294,7 @@ export function useDesignImprove({ root, assetId, stageId, candidates, picked, b
   const pxWord = pixelizeStateWord(pxState, pxReceived !== null)
   const pxShown = pxLast?.state === 'ready' ? pxLast : pxReceived
   const isHanded = pxReceived !== null && handedVersion !== null && redraw.view?.confirmed[String(handedVersion)]?.runId === pxReceived.runId
-  const panel = (() => {
-    if (!pickedCandidate) return null
-    if (view === '남길 특징') {
-      return (
+  const featurePicture = pickedCandidate ? (
         <div className="redraw-row px-row">
           <div className="redraw-col">
             <div className="redraw-col-head"><span className="strong">시안 {pickedCandidate.number}</span><span className="chip chip-wait">{styleWord(candidateStyle)}</span></div>
@@ -300,8 +317,10 @@ export function useDesignImprove({ root, assetId, stageId, candidates, picked, b
           </div>
           <StyleImagesColumn style={candidateStyle} on={sideBySide && !!candidateStyle && !candidateStyle.missing} />
         </div>
-      )
-    }
+  ) : null
+  const panel = (() => {
+    if (!pickedCandidate) return null
+    if (view === '남길 특징') return featurePicture
     if (view === '이미지 개선') {
       return (
         <StepCompare key={`${picked}|improve|${improvedReady?.runId ?? improved?.runId ?? ''}`} label="이미지 개선 비교"
@@ -382,6 +401,16 @@ export function useDesignImprove({ root, assetId, stageId, candidates, picked, b
 
   return {
     redraw, record, redrawing, pixelizing, edit, useRedraw, usedRunId, setRedrawError,
-    work, features, improveCard, pixelizeCard, useSeg, status
+    work, features, improveCard, pixelizeCard, useSeg, status,
+    workspace: {
+      view, setView: setShownView, featurePicture, status: statusWords, referenceNotice, error: redrawError ?? redraw.error,
+      candidateStyle, styleUnreadable, featureCount, showFeatures, setShowFeatures, sideBySide, setSideBySide,
+      improve: { state: improveState, before: pickedCandidate?.preview ?? null, after: improvedReady?.original ?? improved?.src ?? null,
+        received: improved !== null, why: improveWhy, start: startImprove, stop: stopImprove, decide: decideImprove, skip: skipImprove },
+      pixel: { state: pxState, shown: pxShown, previous: px?.previous, received: pxReceived, handed: isHanded, source, selectSource,
+        sourcePicture: source === 'improved' ? improved?.src ?? null : pickedCandidate?.preview ?? null,
+        target: pxTarget, words: targetText(pxTarget, source), selectTarget, tool: pxTool, selectTool: pickPxTool,
+        why: pxWhy, takeWhy, staleWhy: resultStaleWhy(pxShown), heightWhy, takeLabel, start: startPixelize, stop: stopPixelize, decide: decidePixelize }
+    }
   }
 }

@@ -1,5 +1,6 @@
 import { activePoseInputs, POSE_GUIDE_RECUT, POSE_TASK_CONFIRM_WHY, poseGuidesChanged, readPoseBaseline, resolveStageSource } from './taskInputs'
 import type { PoseDraftInputs } from '../stage'
+import { SCENE_METHOD, SCENE_STAGES } from '../../shared/scene'
 import { randomUUID } from 'node:crypto'
 import { partsBodyStatus } from '../bodyPlanLibrary'
 import { readdir, readFile, rm } from 'node:fs/promises'
@@ -12,8 +13,8 @@ import { tilesetRepeatDiff } from '../kinds/tileReferences'
 import { wordJosa } from '../../shared/korean'
 import { assetInputOutputChange, assetInputViews, tilesetMaterialUpdates, choiceRef, latestAssetInput, pinnedAssetInputs, readAssetInputs, readAssetOutput } from './assetInputs'
 import type { PixelLogicalSize } from '../../shared/runs'
-import type { DesignCandidate, KindDesignTake, StageBody, StageCheck, StageGraph, StageTarget, StageView, UpstreamChange, UpstreamChoice } from '../../shared/stages'
-import { outlineRule, saveAssetMeta, supportsOutline, type AssetHandle } from '../asset'
+import type { DesignCandidate, InputVersionRef, KindDesignTake, StageBody, StageCheck, StageGraph, StageTarget, StageView, UpstreamChange, UpstreamChoice } from '../../shared/stages'
+import { openAsset, outlineRule, saveAssetMeta, supportsOutline, type AssetHandle } from '../asset'
 import { assetFinishView, finishPreviewFor } from './finishStep'
 import { parseFinishSettings } from '../../shared/finish'
 import { isValueChange, type EditChange } from '../edits'
@@ -259,7 +260,14 @@ export async function readCandidates(asset: AssetHandle): Promise<CandidateRecor
 async function candidateView(asset: AssetHandle, candidate: CandidateRecord): Promise<DesignCandidate> {
   const { inputs, tileJoinBeforeBlob, ...visible } = candidate
   const assetInputs = inputs?.length ? (await assetInputViews(asset, inputs)).flatMap(({ slot, label, source, used }) =>
-    used ? [{ slot, label, source: source ?? { assetId: used.assetId, name: used.assetId }, version: used.version }] : []) : []
+    used && (!source || used.assetId === source.assetId) ? [{ slot, label,
+      source: source ?? { assetId: used.assetId, name: used.assetId }, version: used.version }] : []) : []
+  const render = inputs?.filter(isAssetInputRef).find((input) => input.slot === 'design' && input.stageId === SCENE_STAGES.render)
+  if (render && !assetInputs.some(({ slot }) => slot === 'design')) {
+    const source = await openAsset(asset.lib, render.assetId).catch(() => null)
+    assetInputs.push({ slot: 'design', label: '3D 렌더',
+      source: { assetId: render.assetId, name: source?.meta.name ?? render.assetId }, version: render.version })
+  }
   return { ...visible, assetInputs, ...(tileJoinBeforeBlob && { tileJoinBefore: pngUrl(await asset.blobs.get({ hash: tileJoinBeforeBlob, ext: 'png' })) }), preview: pngUrl(await asset.blobs.get({ hash: candidate.blob, ext: 'png' })) }
 }
 
@@ -313,14 +321,14 @@ export async function appendDesignCandidates(target: StageTarget, inputs: Candid
   return graphLock(ctx.asset, () => appendCandidates(ctx, inputs, guard, verify))
 }
 
-async function seedDesign(ctx: StageContext, pin: AssetInputRef, inputs: InputRef[]): Promise<void> {
+async function seedDesign(ctx: StageContext, pin: AssetInputRef, inputs: InputRef[], guard?: () => void): Promise<void> {
   const { source, output } = await readAssetOutput(ctx.asset.lib.root, pin)
   if (output.shape !== 'picture-set' || !pin.pick) throw new Error('디자인 입력의 방향과 컷을 골라 주세요')
   const { direction, frame } = pickPictureSet(output.set, pin.pick).design
   const picture = output.set.directions.find(({ id }) => id === direction)!.frames[frame]
   await appendCandidates(ctx, [{ bytes: await source.blobs.get(picture.blob), tool: 'asset',
     note: source.meta.kind === 'prop' && source.meta.method === 'pixel' ? `소품 「${source.meta.name}」 ${pin.version}판`
-      : `그림 세트 「${source.meta.name}」 ${pin.version}판 · ${direction} · ${frame + 1}번째 컷`, inputs }])
+      : `${source.meta.method === SCENE_METHOD ? '3D 렌더' : '그림 세트'} 「${source.meta.name}」 ${pin.version}판 · ${direction} · ${frame + 1}번째 컷`, inputs }], guard)
 }
 
 /**
@@ -408,6 +416,23 @@ export async function pickCandidate(target: StageTarget, candidateId: string): P
     const candidate = (await readCandidates(ctx.asset)).find(({ id }) => id === candidateId)
     if (!candidate) throw new Error('선택한 시안을 찾을 수 없습니다')
     await pickInLock(ctx, candidate)
+  })
+  return viewStage(ctx)
+}
+
+export async function addDesignRender(target: StageTarget, version: InputVersionRef, pick: PictureSetPick, guard?: () => void): Promise<StageView> {
+  const ctx = await stageContext(target)
+  if (ctx.id !== DESIGN || ctx.asset.meta.method !== 'pixel' || !['character', 'item', 'prop', 'effect'].includes(ctx.asset.meta.kind)) {
+    throw new Error('픽셀 에셋의 디자인 단계에서 3D 렌더를 추가해 주세요.')
+  }
+  if (version.stageId !== SCENE_STAGES.render || version.assetId === target.assetId) throw new Error('확정한 3D 렌더를 골라 주세요.')
+  await graphLock(ctx.asset, async () => {
+    if (await redrawRunning(ctx.asset)) throw new Error('이미지 개선과 픽셀화가 끝난 뒤 렌더를 추가해 주세요.')
+    const source = await openAsset(ctx.asset.lib, version.assetId)
+    if (source.meta.method !== SCENE_METHOD) throw new Error('확정한 3D 렌더를 골라 주세요.')
+    const pin = choiceRef({ slot: 'design', assetId: version.assetId, version, pick })
+    const otherInputs = (await initialDesignInputs(ctx)).filter(({ slot }) => slot !== pin.slot)
+    await seedDesign(ctx, pin, [...otherInputs, pin], guard)
   })
   return viewStage(ctx)
 }
@@ -799,6 +824,11 @@ export async function viewStage(ctx: StageContext, reading = false, poseKeptTouc
   return heldWhy ? { ...view, heldWhy, confirmWhy: heldWhy, redoWhy: heldWhy } : view
 }
 
+async function designRequestText(asset: AssetHandle): Promise<string> {
+  const spec = asset.meta.kind === 'character' ? await readCharacterSpec(asset) : await readKindRequest(asset)
+  return spec?.request ?? ''
+}
+
 async function viewUnheld(ctx: StageContext, reading: boolean, poseKeptTouch?: InputRef): Promise<StageView> {
   let lostInput: string | undefined
   const readInput = <T>(work: Promise<T>, fallback: T): Promise<T> => reading ? work.catch(() => {
@@ -932,6 +962,7 @@ async function viewUnheld(ctx: StageContext, reading: boolean, poseKeptTouch?: I
   const bodyWords = ctx.asset.meta.kind === 'character' ? stageBody(ctx.asset.meta) : null
   return {
     assetId: ctx.asset.meta.assetId, def: ctx.def, state, blocked,
+    ...(candidates ? { designRequest: await designRequestText(ctx.asset).catch(() => '') } : {}),
     ...(model ? { model } : {}),
     versions: await Promise.all(versions.map(async (version) => {
       const exportVersion = await bundleExportedAs(stage, version.version, version.version === latest?.version)

@@ -54,6 +54,7 @@ interface StoredPixelization {
   running: DesignPixelizationView['running']
   last: (PixelizationRecord & PixelizationOutcome) | null
   received: (PixelizationRecord & PixelizationPictures) | null
+  previous?: PixelizationRecord & PixelizationPictures
 }
 
 interface CandidateRecord {
@@ -223,11 +224,12 @@ async function pixelizationView(asset: AssetHandle, saved = emptyPixelization())
     const { runId, targetSize, phaseAt } = saved.running
     saved = { ...saved, last: { runId, targetSize, at: phaseAt, state: 'canceled' } }
   }
-  const [last, received] = await Promise.all([
+  const [last, received, previous] = await Promise.all([
     saved.last?.state === 'ready' ? pixelizationLast(asset, saved.last) : saved.last,
-    saved.received ? pixelizationPictures(asset, saved.received).catch(() => null) : null
+    saved.received ? pixelizationPictures(asset, saved.received).catch(() => null) : null,
+    saved.previous ? pixelizationPictures(asset, saved.previous).catch(() => null) : null
   ])
-  return { running, last, received }
+  return { running, last, received, previous }
 }
 
 export async function readDesignRedraw(target: StageTarget): Promise<DesignRedrawView> {
@@ -461,8 +463,12 @@ export async function runDesignPixelization(
         source = improved.original
       }
       const at = new Date().toISOString()
+      const replaced = record.pixelization?.last?.state === 'ready' ? record.pixelization.last : record.pixelization?.received
+      const oldSize = replaced?.targetSize
+      const resized = oldSize && (oldSize.width !== targetSize.width || oldSize.height !== targetSize.height || oldSize.characterHeight !== targetSize.characterHeight)
       record.pixelization = {
         ...emptyPixelization(), ...record.pixelization, last: null,
+        ...(replaced && resized ? { previous: replaced } : {}),
         running: { runId, startedAt: at, phaseAt: at, phase: 'draft', tool, targetSize }
       }
       pixelLive.set(asset.dir, runId)
