@@ -37,7 +37,8 @@ async function session(sender: WebContents, target: EditorTarget): Promise<Edito
   next.watch(() => {
     if (sender.isDestroyed()) return
     void currentView(next).then((view) => {
-      const result: EditorResult = { ok: true, view, message: '다른 창(AI나 명령)이 작업본을 고쳐서 새로 읽었습니다' }
+      // W81 F2 리뷰 4: which stage it was, so an editor already on another stage (a motion's other direction) drops it.
+      const result: EditorResult = { ok: true, view, message: '다른 창(AI나 명령)이 작업본을 고쳐서 새로 읽었습니다', stageId: next.stage.stageId }
       sender.send(EDITOR_IPC.changed, result)
     })
   })

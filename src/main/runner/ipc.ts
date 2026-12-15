@@ -1,6 +1,6 @@
 import { BrowserWindow, ipcMain } from 'electron'
 import { openStage } from '../../core/stages'
-import { RUN_IPC, type RunAcceptRequest, type RunAcceptResult, type RunStartRequest, type RunCleanupPreviewRequest } from '../../shared/runs'
+import { RUN_IPC, type RunAcceptRequest, type RunAcceptResult, type RunStartRequest, type RunCleanupPreviewRequest, type RunTileRepairRequest } from '../../shared/runs'
 import { configureStageRuns, getStageRunOptions, notifyStageChanged } from '../stages'
 import { configureRunBridge, runService, stagesBridge } from './service'
 import { BODY_SKETCH_IPC, type BodySketchRerunRequest, type BodySketchStartRequest } from '../../shared/bodySketchRuns'
@@ -27,6 +27,7 @@ export function registerRunIpc(): void {
       return { ok: false, error: errorText(error) }
     }
   })
+  ipcMain.handle(RUN_IPC.tileRepair, (_e, request: RunTileRepairRequest) => runs.repairTile(request))
   ipcMain.handle(RUN_IPC.cleanupPreview, (_e, request: RunCleanupPreviewRequest) => runs.previewCleanup(request))
   ipcMain.handle(RUN_IPC.accept, async (_e, request: RunAcceptRequest): Promise<RunAcceptResult> => {
     const accepted = await runs.accept(request)

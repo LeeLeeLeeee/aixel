@@ -56,6 +56,10 @@ export function stagesBridge(
   // after a failed take lets the same result be taken.
   const nowPython = async (prepared: PreparedMotionRun): Promise<PreparedMotionRun> => ({ ...prepared, pythonPath: (await options()).pythonPath ?? prepared.pythonPath })
   return {
+    async tileWorkspaceOptions() {
+      const { resourceRoot = process.cwd(), pythonPath } = await options()
+      return { resourceRoot, pythonPath }
+    },
     methodResourceRoot: async () => (await options()).resourceRoot ?? process.cwd(),
     async prepare(request) {
       const settings = await options()

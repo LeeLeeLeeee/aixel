@@ -8,9 +8,12 @@ import { tileEditableMask, tileMortarCells } from '../../src/core/kinds/tileProt
 import { tilesetReferencePng, wallReferencePngs } from '../../src/core/kinds/tileReferences'
 import { materialFinishOf, prepareTileRun, runTileMode, tileStageSpec } from '../../src/core/kinds/tileRun'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
-import { blankImage, decodePng, encodePng, setPixel } from '../../src/core/png'
-import type { VersionFile } from '../../src/core/stage'
+import { blankImage, decodePng, encodePng, pixelAt, setPixel } from '../../src/core/png'
+import { documentHash, StageStore, type VersionFile } from '../../src/core/stage'
 import { createCharacter } from '../../src/core/stages'
+import { createKindAsset } from '../../src/core/stages/kinds'
+import { editTileWorkspace } from '../../src/core/stages/tileWorkspace'
+import { framePng } from '../../src/core/kinds/run'
 import { pixelDocument } from '../../src/core/stages/pictures'
 import { tilesetCanvas, wallSlots, type TileKindSettings, type TilesetSettings } from '../../src/shared/tileKinds'
 import { tempDir, tempLibrary } from './helpers'
@@ -140,4 +143,36 @@ describe.skipIf(!pythonPath)('재질 05 실행과 내보내기', () => {
     expect(output.result.tiles).toEqual([])
     expect(output.checks.find(({ id }) => id === 'swatchVariants')).toMatchObject({ ok: false, level: 'block', amount: '1장 / 3장' })
   })
+})
+
+it('기존 재질의 줄눈을 첫 획에 고정하고 되돌리기와 다시 하기에 포함합니다', async () => {
+  const lib = await tempLibrary()
+  const { asset } = await createKindAsset({ root: lib.root, name: '줄눈 재질', request: '줄눈 재질', gameId: null, settings: material })
+  const [light, dark] = ['#a0a0a0', '#606060']
+  const image = blankImage(16, 16)
+  for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) setPixel(image, x, y, y === 8 && x >= 5 && x <= 7 ? dark : light)
+  const doc = pixelDocument(16, 16, [light, dark], await asset.blobs.put(encodePng(image), 'png'))
+  const cut = doc.frames[0].id
+  const target = { root: lib.root, assetId: asset.meta.assetId, stageId: '04-touch' }
+  const store = new StageStore<PixelDocument>(asset, target.stageId)
+  await store.createDraft(doc, 'human')
+  const edit = async (change: Parameters<typeof editTileWorkspace>[2]) =>
+    editTileWorkspace(target, documentHash((await store.readDraft()).document), change)
+  const paint = (x: number, y: number, color = dark) => edit({ kind: 'paint', cut, cells: [{ x, y, color }] })
+  const pinned = { [cut]: [8 * 16 + 5, 8 * 16 + 6, 8 * 16 + 7] }
+  await paint(2, 4)
+  expect((await store.readDraft()).document.tileMortar).toEqual(pinned)
+  await edit({ kind: 'undo' })
+  expect((await store.readDraft()).document.tileMortar).toBeUndefined()
+  await edit({ kind: 'redo' })
+  expect((await store.readDraft()).document.tileMortar).toEqual(pinned)
+  for (let y = 4; y <= 7; y++) for (let x = 2; x <= (y === 7 ? 5 : 10); x++) {
+    if (x !== 2 || y !== 4) await paint(x, y)
+  }
+  const before = (await store.readDraft()).document
+  await expect(paint(6, 8, light)).rejects.toThrow('보호 칸')
+  const after = (await store.readDraft()).document
+  expect(documentHash(after)).toBe(documentHash(before))
+  expect(after.tileMortar).toEqual(pinned)
+  expect(pixelAt(decodePng(await framePng(asset, after, cut)), 6, 8)).toBe(dark)
 })

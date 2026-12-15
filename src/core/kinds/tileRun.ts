@@ -166,7 +166,7 @@ export type TileRunInput =
       materials: Partial<Record<TileSide, Uint8Array>>
       transforms?: NonNullable<TilePyRequest['args']['transforms']>
     }
-  | { mode: 'wall'; settings: Settings<'wall'>; document: PixelDocument; actor: Uint8Array | null }
+  | { mode: 'wall'; settings: Settings<'wall'>; document: PixelDocument; actor: Uint8Array | null; roomOnly?: boolean }
 
 /**
  * The reference layer `swatch` (`CARRIED_REFERENCE_LAYERS`), matched by layer id or name; null when there is none.
@@ -239,6 +239,7 @@ export async function prepareTileRun(asset: AssetHandle, input: TileRunInput): P
     case 'wall': {
       pictures['picture.png'] = await cut(document.frames[0].id)
       if (input.actor) pictures['actor.png'] = input.actor
+      if (input.roomOnly) args.roomOnly = true
       break
     }
   }

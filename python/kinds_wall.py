@@ -9,6 +9,7 @@ from PIL import Image, ImageDraw
 from pixel import ALPHA, block_mode, load_rgba, off_palette, to_palette
 from tile_fit import as_check, sample_foreground, wants_check
 from pixel_components import components
+from stage import tile_location_check
 from wall_geometry import RULES, block, faces, low_piece, slots
 
 
@@ -18,21 +19,26 @@ PIECE_NAMES = (
 )
 
 
-def picture_checks(image, settings, skips=None):
+def alpha_marks(image, settings):
     size = settings["tileSize"]
     rise = settings["height"] * size
+    (w, h), boxes = slots(settings)
+    if image.shape != (h, w, 4):
+        return None
+    _, solid = faces(size, rise)
+    expected = np.zeros((h, w), bool)
+    for x, y in boxes:
+        expected[y:y + len(solid), x:x + size] = solid
+    return image[..., 3] != expected * 255
+
+
+def picture_checks(image, settings, skips=None):
     (w, h), boxes = slots(settings)
     fits = image.shape == (h, w, 4)
     rows = [{"id": "fits", "ok": fits, "detail": f"조각 {len(boxes)}장 · 틀 {w}×{h}px"}]
     if not wants_check(skips, "alpha"):
         return rows
-    wrong = 0
-    if fits:
-        _, solid = faces(size, rise)
-        expected = np.zeros((h, w), bool)
-        for x, y in boxes:
-            expected[y:y + len(solid), x:x + size] = solid
-        wrong = int(np.count_nonzero(image[..., 3] != expected * 255))
+    wrong = int(alpha_marks(image, settings).sum()) if fits else 0
     return [*rows, {"id": "alpha", "ok": fits and not wrong,
                     "detail": f"윤곽 안팎의 잘못된 투명 칸 {wrong}개" if fits else "틀 크기를 먼저 맞추세요."}]
 
@@ -357,14 +363,35 @@ def render_room(high, lows, walls, size, actor=None):
     return room
 
 
+def room_actor(folder):
+    actor_file = folder / "actor.png"
+    actor = None
+    if actor_file.is_file():
+        with Image.open(actor_file) as picture:
+            actor = picture.convert("RGBA")
+        bbox = actor.getbbox()
+        actor = actor.crop(bbox) if bbox else None
+    return actor
+
+
 def run(folder, spec, args, review, *, skips=None):
     """wall: picture checks, the high and low strips, the seam list and the sample room (game-workbench wall.py)."""
     settings, colors = spec["wall"], spec["criteria"]["palette"]["colors"]
     size = settings["tileSize"]
     source = load_rgba(folder / "picture.png")
+    if args.get("roomOnly"):
+        marks = alpha_marks(source, settings)
+        if marks is None:
+            return [], {}
+        source[marks & (source[..., 3] != 255)] = (255, 76, 148, 255)
+        high, lows = room_pieces(source, settings)
+        review("room.png", "인물을 세운 견본 방", render_room(high, lows, room_layout(settings["layout"]), size, room_actor(folder)))
+        return [], {}
     bad = off_palette(source, colors)
     rows = [*picture_checks(source, settings, skips), {"id": "palette", "ok": bad == 0, "detail": f"팔레트 밖 색 {bad}개"}]
-    checks = [as_check(row) for row in rows]
+    marks = alpha_marks(source, settings)
+    checks = [tile_location_check("alpha", "조각 윤곽", row["detail"], marks, level="block")
+              if row["id"] == "alpha" and marks is not None else as_check(row) for row in rows]
     if not all(row["ok"] for row in checks):
         for row in checks:
             if not row["ok"]:
@@ -380,14 +407,7 @@ def run(folder, spec, args, review, *, skips=None):
         checks.append(as_check({"id": "seams", "ok": not issues,
                                 "detail": f"이음 {pairs}곳 중 {bad_pairs}곳에 색 또는 줄눈 차이 · 모서리 윗면 어두운 네모 {rectangles}곳"},
                                f"{bad_pairs}곳 · 네모 {rectangles}곳"))
-    actor_file = folder / "actor.png"
-    actor = None
-    if actor_file.is_file():
-        with Image.open(actor_file) as picture:
-            actor = picture.convert("RGBA")
-        bbox = actor.getbbox()
-        actor = actor.crop(bbox) if bbox else None
-    review("room.png", "인물을 세운 견본 방", render_room(high, lows, walls, size, actor))
+    review("room.png", "인물을 세운 견본 방", render_room(high, lows, walls, size, room_actor(folder)))
     out = folder / "out"
     Image.fromarray(np.concatenate(high, axis=1)).save(out / "walls.png")
     Image.fromarray(np.concatenate(lows, axis=1)).save(out / "walls-low.png")

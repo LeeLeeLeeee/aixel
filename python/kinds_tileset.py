@@ -323,12 +323,19 @@ def contact_problems(sample, settings, *, tiles=None, lower=None, groups=None):
     for group in groups:
         mismatch, total = check_neighbours(tiles, lower, settings, directions=group, locations=True)
         marks = np.zeros(sample.shape[:2], bool)
+        links = []
         for row in mismatch:
+            pair = []
             for side in ("a", "b"):
                 ox, oy = anchors[row[side]]
-                for x, y in row["locations"][side]:
+                locations = row["locations"][side]
+                x, y = locations[len(locations) // 2]
+                pair.append({"x": ox + x, "y": oy + y})
+                for x, y in locations:
                     marks[oy + y, ox + x] = True
-        results.append((len(mismatch), total, marks))
+            if len(links) < 200:
+                links.append(pair)
+        results.append((len(mismatch), total, marks, links))
     return results
 
 
@@ -722,9 +729,10 @@ def check_tiles(folder, spec, args, review, *, skips=None):
         mismatches, pairs = check_neighbours(tiles, lower, settings)
         actual = assemble(tiles, lower, settings)
         for check_id, label, group in (("tileContacts", "맞닿는 칸", directions[:2]), ("tileDiagonal", "사선 꼭짓점", directions[2:])):
-            rows, total, marks = contact_problems(actual, settings, tiles=tiles, lower=lower, groups=(group,))[0]
+            rows, total, marks, links = contact_problems(actual, settings, tiles=tiles, lower=lower, groups=(group,))[0]
             if total:
-                checks.append(tile_location_check(check_id, label, f"{total}쌍 중 색이 다른 {rows}쌍", marks, level="block", amount=f"{rows}쌍"))
+                row = tile_location_check(check_id, label, f"{total}쌍 중 색이 다른 {rows}쌍", marks, level="block", amount=f"{rows}쌍")
+                checks.append({**row, "tilePairs": links})
         island = folder / "island.png"
         if island.is_file():
             before, bottom = extract(load_rgba(island), settings)

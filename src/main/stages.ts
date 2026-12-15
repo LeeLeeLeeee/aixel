@@ -1,3 +1,5 @@
+import { editTileWorkspace, readTileWorkspace } from '../core/stages/tileWorkspace'
+import type { TileWorkspaceEdit } from '../shared/tileWorkspace'
 import { confirmDesignTask, previewDesign, previewKindDesign } from '../core/stages/designPreview'
 import { actDesignRedraw, readDesignRedraw } from '../core/stages/designRedraw'
 import { actPixelTask, confirmPixelTask, requestTaskCleanupAdvice } from '../core/stages/taskCleanup'
@@ -632,6 +634,11 @@ export function registerStageIpc(): void {
       return { ok: false, error: messageOf(error) }
     }
   })
+  ipcMain.handle(STAGE_IPC.readTileWorkspace, async (_event, target: StageTarget) =>
+    readTileWorkspace(target, { resourceRoot: app.getAppPath(), pythonPath: (await getSettings()).pythonPath }))
+  ipcMain.handle(STAGE_IPC.editTileWorkspace, (_event, target: StageTarget, hash: string, edit: TileWorkspaceEdit) =>
+    act(target, () => editTileWorkspace(target, hash, edit))
+  )
   ipcMain.handle(STAGE_IPC.transformTile, (_event, target: StageTarget, transform: TileTransform, hash: string) =>
     act(target, () => transformTile(target, transform, hash))
   )

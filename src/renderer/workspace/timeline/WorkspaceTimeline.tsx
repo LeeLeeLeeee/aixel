@@ -12,12 +12,14 @@ interface Props {
   /** Leave out for a read-only draft or a list of pieces without editable times. */
   draftHash?: string
   playback?: TimelinePlayback
+  /** The head's left cell when there is no playback. */
+  head?: React.ReactNode
   headAction?: React.ReactNode
   onSeek?: (ms: number) => void
   onCommand(command: TimelineCommand): void
 }
 
-export function WorkspaceTimeline({ axis, rows, selection, draftHash, playback, headAction, onSeek, onCommand }: Props): React.JSX.Element {
+export function WorkspaceTimeline({ axis, rows, selection, draftHash, playback, head, headAction, onSeek, onCommand }: Props): React.JSX.Element {
   const selected = useRef<HTMLDivElement>(null)
   const gesture = useTimelineGesture(onCommand)
   const { preview } = gesture
@@ -82,7 +84,7 @@ export function WorkspaceTimeline({ axis, rows, selection, draftHash, playback, 
 
   return (
     <WorkspaceRows label="시간표" selectedId={selection.rowId}
-      head={playback ? <PlaybackControls playback={playback} action={headAction} /> : headAction}
+      head={playback ? <PlaybackControls playback={playback} action={headAction} /> : head ?? headAction}
       columns={<div className="wt-track wt-ruler" style={{ width: trackWidth }}>{ruler}{line}
         {!columns && onSeek ? <input className="wt-seek" type="range" aria-label="장면 시각" style={{ width: timeEnd * pxPerMs }} min={0} max={Math.max(0, timeEnd - 1)}
           value={Math.floor(Math.min(sceneMs, Math.max(0, timeEnd - 1)))} onChange={(event) => onSeek(event.currentTarget.valueAsNumber)} /> : null}

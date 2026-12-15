@@ -25,7 +25,7 @@ function useImageSize(url: string | null): { width: number; height: number } | n
 }
 
 /** Band `k` of a picture stacked `cuts` high, fitted into the fixed preview box. */
-function Band({ url, cuts, k, label, style }: { url: string | null; cuts: number; k: number; label: string; style?: React.CSSProperties }) {
+export function Band({ url, cuts, k, label, style }: { url: string | null; cuts: number; k: number; label: string; style?: React.CSSProperties }) {
   const size = useImageSize(url)
   if (!url || !size) return <span className="motion-empty">{label} · 그림 없음</span>
   const band = size.height / cuts

@@ -395,3 +395,24 @@
 .ws-dialog form, .ws-dialog-row { display: flex; align-items: center; gap: 8px; }
 .ws-dialog .ws-input { width: 240px; flex: none; }
 .ws { position: relative; }
+
+/* F: choices in the path (「걷기 ▾」 「오른쪽 ▾」) and the confirm box at the canvas's right. */
+.ws-top .crumb-wrap.ws-menu-wrap { position: relative; display: inline-flex; align-items: center; }
+.ws-crumb-menu {
+  display: inline-flex; align-items: center; gap: 6px;
+  height: 32px; padding: 0 10px;
+  border: 1px solid #404040; border-radius: 6px;
+  background: transparent; color: #fff; font: inherit; font-weight: 600; cursor: pointer;
+}
+.ws-crumb-menu[aria-expanded='true'] { background: #262626; }
+.ws-crumb-menu:disabled { color: #8f8f8f; cursor: default; }
+.ws-top .crumb-wrap.ws-menu-wrap .ws-menu { left: 0; right: auto; }
+/* The side box takes 280 of the canvas's 1104: the picture is drawn in the middle of the 824 left. */
+.ws-side-open .ws-canvas-area { right: 280px; }
+.ws-side {
+  position: absolute; z-index: 30;
+  top: 84px; right: 12px; width: 380px; max-height: 336px; overflow: auto;
+  padding: 14px; border: 1px solid #404040; border-radius: 10px;
+  background: #171717; box-shadow: 0 8px 24px rgb(0 0 0 / 50%);
+}
+.ws-no-palette.ws-side-open .ws-canvas-area { right: 392px; }

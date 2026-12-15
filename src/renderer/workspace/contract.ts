@@ -107,3 +107,13 @@ export interface WorkspaceRow {
   name: React.ReactNode
   cells?: React.ReactNode
 }
+
+/** F: a choice in the path (「걷기 ▾」): its current label and the menu it opens. */
+export interface WorkspaceCrumbMenu {
+  id: string
+  label: string
+  /** The menu's accessible name (「동작」, 「방향」). */
+  menuLabel: string
+  items: WorkspaceCommand[]
+  disabledWhy?: string | null
+}

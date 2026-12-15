@@ -88,7 +88,7 @@ export function tileMortarCells(settings: MortarSettings, picture: Rgba): number
   return [...cells].sort((a, b) => a - b)
 }
 
-export function tileEditableMask(settings: TileKindSettings, picture: Rgba, cutIndex?: number, mortar?: number[]): Uint8Array {
+export function tileEditableMask(settings: TileKindSettings, picture: Rgba, cutIndex?: number, mortar?: number[], repair = false): Uint8Array {
   const { width, height, data } = picture
   const size = settings.kind === 'material' ? materialCanvas(settings.material) : settings.kind === 'wall' ? wallSlots(settings.wall)
     : cutIndex === undefined ? tilesetCanvas(settings.tileset) : tilesetTileSize(settings.tileset)
@@ -98,14 +98,49 @@ export function tileEditableMask(settings: TileKindSettings, picture: Rgba, cutI
     return band.map((editable, i) => data[i * 4 + 3] === 255 ? editable : 0)
   }
   const at = tileFaces(settings, picture)
+  const nominal = repair && settings.kind === 'wall' ? wallFaces(settings.wall) : null
+  const allowedFace = (x: number, y: number) => nominal
+    ? x < 0 || y < 0 || x >= width || y >= height ? 0 : nominal[y * width + x]
+    : at(x, y)
   const protectedCells = new Set(mortar ?? tileMortarCells(settings, picture))
   return Uint8Array.from({ length: width * height }, (_, i) => {
     const x = i % width
     const y = Math.floor(i / width)
-    const face = at(x, y)
-    if (!face || adjacent.some(([dx, dy]) => at(x + dx, y + dy) !== face)) return 0
+    const face = allowedFace(x, y)
+    if (!face || adjacent.some(([dx, dy]) => allowedFace(x + dx, y + dy) !== face)) return 0
     return Number(!protectedCells.has(i))
   })
+}
+
+/** Use the nearest colour on the same face. The original mask keeps edges, ridges and other faces intact. */
+export function fillWallHoles(wall: WallSettings, image: Rgba, allowed: Uint8Array, palette: string[]): CellEdit[] {
+  const { width, height } = image
+  const sheet = wallSlots(wall)
+  if (width !== sheet.width || height !== sheet.height) return []
+  const faces = wallFaces(wall)
+  const colors = new Set(palette)
+  const visited = new Uint8Array(width * height)
+  const queue: { i: number; color: string }[] = []
+  for (let i = 0; i < faces.length; i++) {
+    if (!faces[i]) continue
+    const color = pixelAt(image, i % width, Math.floor(i / width))
+    if (color && colors.has(color)) queue.push({ i, color })
+  }
+  const cells: CellEdit[] = []
+  for (let cursor = 0; cursor < queue.length; cursor++) {
+    const { i, color } = queue[cursor]
+    for (const [dx, dy] of adjacent) {
+      const x = i % width + dx
+      const y = Math.floor(i / width) + dy
+      if (x < 0 || y < 0 || x >= width || y >= height) continue
+      const ni = y * width + x
+      if (!allowed[ni] || visited[ni] || faces[ni] !== faces[i] || image.data[ni * 4 + 3]) continue
+      visited[ni] = 1
+      queue.push({ i: ni, color })
+      cells.push({ x, y, before: null, after: color })
+    }
+  }
+  return cells
 }
 
 interface TileSelection {
