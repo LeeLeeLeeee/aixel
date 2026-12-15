@@ -42,9 +42,9 @@ export async function runTileFinishing(prepared: PreparedStageRun, dir: string, 
   const input = prepared.inputs.find(({ stageId }) => stageId === TOUCH)
   if (!settings || !input || !prepared.baseDocument) throw new Error('먼저 손질을 확정해 주세요.')
   const version = await readPinned(asset, input)
-  const source = version.document
-  const check = prepared.task.kind === 'check'
-  let document = check ? prepared.baseDocument : source
+  const source = settings.kind === 'wall' && options.tileRepair ? options.tileRepair : version.document
+  const check = !!options.tileRepair || prepared.task.kind === 'check'
+  let document = options.tileRepair ?? (check ? prepared.baseDocument : source)
   const skip = skipPatterns(ctx.id, await readCheckSettings(asset), checkTrial())
   const toolOptions = { ...options, resourceRoot: prepared.resourceRoot, pythonPath: options.pythonPath ?? prepared.pythonPath, skip }
   let output: TileRunOutput
@@ -101,7 +101,7 @@ export async function runTileFinishing(prepared: PreparedStageRun, dir: string, 
     const actorVersion = actor && await new StageStore(actor, await exportStageOf(actor)).latestVersion()
     const actorPng = actor && actorVersion ? await framePng(actor, parsePixelDocument(actorVersion.document)) : null
     output = await runTileMode(asset, { mode: 'wall', settings, document: source, actor: actorPng }, dir, toolOptions)
-    if (!check) document = { ...source, finish: await wallFinishOf(asset, output) }
+    if (!check || options.tileRepair) document = { ...source, finish: await wallFinishOf(asset, output) }
   }
   options.signal?.throwIfAborted()
   const { found } = output.result as typeof output.result & { found?: number }
@@ -111,13 +111,13 @@ export async function runTileFinishing(prepared: PreparedStageRun, dir: string, 
       label, blob: await asset.blobs.put(output.pictures.get(file)!, 'png')
     }))),
     ...(typeof found === 'number' && { found }),
-    ...(settings.kind === 'wall' && { tileSourceHash: documentHash(source) })
+    ...(settings.kind === 'wall' && { tileSourceHash: documentHash(version.document) })
   }
   const drift = kind.review[output.result.review.findIndex(({ file }) => file === 'join-drift.png')]
   const checks = output.checks.map((row) => ({ ...row, frameId: row.frameId === 'f1' ? document.frames[0].id : row.frameId,
     ...(row.id === 'tileJoinDrift' && drift ? { picture: drift.blob.hash } : {}) }))
   const keptDraft = !check && settings.kind === 'material' && typeof found === 'number' && !document.finish
-  if (check || keptDraft) await graphLock(asset, async () => {
+  if (!options.tileRepair && (check || keptDraft)) await graphLock(asset, async () => {
     options.signal?.throwIfAborted()
     await assertStageInputs(prepared)
     const current = await readDraft(ctx)

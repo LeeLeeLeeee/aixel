@@ -1,3 +1,4 @@
+import type { RunTileRepairRequest, RunTileRepairResult } from '../../shared/runs'
 // The run queue (plan 4-6). One run = one AI draft: at start the stage draft the person was looking at is copied
 // (`src/core/aiDraft.ts`), the CLI gets a one-time key bound to that copy, and when it ends the person takes the
 // result in or throws it away. CLI runs and in-app jobs (Python stage scripts) share the queue and the cancel
@@ -91,6 +92,7 @@ export interface Runner {
   retry(runId: string): Promise<RunActResult<AnyRunView>>
   cancel(runId: string, reason?: string): Promise<RunActResult<AnyRunView>>
   result(runId: string): Promise<RunResult | null>
+  repairTile(request: RunTileRepairRequest): Promise<RunTileRepairResult>
   previewCleanup(request: RunCleanupPreviewRequest): Promise<RunCleanupPreviewResult>
   accept(request: RunAcceptRequest): Promise<RunActResult>
   discard(runId: string): Promise<RunActResult>
@@ -1502,6 +1504,22 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     return results.read(l, runId)
   }
 
+  const repairTile = async (request: RunTileRepairRequest): Promise<RunTileRepairResult> => {
+    const l = runs.get(request.runId)
+    if (!l || !isAssetLive(l) || l.record.view.state !== 'done' || l.record.view.decision !== 'waiting') {
+      return { ok: false, error: '손질할 후보가 없습니다.' }
+    }
+    if (l.busy) return { ok: false, error: '이 실행의 결과를 처리하는 중입니다.' }
+    l.busy = true
+    try {
+      return { ok: true, result: await results.repairTile(l, request) }
+    } catch (error) {
+      return { ok: false, error: errorText(error) }
+    } finally {
+      l.busy = false
+    }
+  }
+
   const previewCleanup = async (request: RunCleanupPreviewRequest): Promise<RunCleanupPreviewResult> => {
     const l = runs.get(request.runId)
     if (!l || !isAssetLive(l) || l.record.view.state !== 'done' || l.record.view.decision !== 'waiting') {
@@ -1648,6 +1666,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     cancel,
     result,
     previewCleanup,
+    repairTile,
     accept,
     discard,
     queue,

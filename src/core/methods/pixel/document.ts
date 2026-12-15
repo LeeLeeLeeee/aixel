@@ -303,6 +303,7 @@ export interface PixelDocument {
   tileContactsPrepared?: true
   /** Pinned mortar cells in canvas coordinates (row-major indices), by frame id. */
   tileMortar?: Record<string, number[]>
+  materialCrop?: { x: number; y: number }
   /**
    * M37: the layer document of a layered prop's 04-layers and 05-prop (docs/contracts/m37-layers.md 1-1). Changed only
    * by value edits on `['layered']`, as `finish` is. Missing or null elsewhere.
@@ -370,7 +371,11 @@ function readPixelDocument(value: unknown): PixelDocument {
   if (raw.directions !== undefined && raw.directions !== null) doc.directions = parseDirections(raw.directions, frameIds)
   if (raw.finish !== undefined && raw.finish !== null) doc.finish = parseFinish(raw.finish, frameIds)
   if (raw.tileContactsPrepared === true) doc.tileContactsPrepared = true
-  if (raw.tileMortar !== undefined) {
+  if (raw.materialCrop != null) {
+    const crop = asRecord(raw.materialCrop, 'materialCrop')
+    doc.materialCrop = { x: asInt(crop.x, 'materialCrop.x', 0), y: asInt(crop.y, 'materialCrop.y', 0) }
+  }
+  if (raw.tileMortar != null) {
     doc.tileMortar = Object.fromEntries(Object.entries(asRecord(raw.tileMortar, 'tileMortar'))
       .filter(([id]) => frameIds.has(id))
       .map(([id, cells]) => [id, asArray(cells, `tileMortar.${id}`).map((cell) => {

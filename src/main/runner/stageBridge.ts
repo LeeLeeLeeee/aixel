@@ -50,6 +50,7 @@ export interface DesignOutput {
 export type ScriptResult = { methodScript?: false; keptDraft?: boolean; document: PixelDocument; checks?: StageCheck[] } | (MethodScriptResult & { keptDraft?: false })
 
 export interface ScriptOptions {
+  tileRepair?: PixelDocument
   signal: AbortSignal
   progress(line: string, done: number | null, total: number | null): void
 }

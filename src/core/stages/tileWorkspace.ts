@@ -1,0 +1,177 @@
+import type { StageTarget } from '../../shared/stages'
+import type { TileKindSettings } from '../../shared/tileKinds'
+import type { TileWorkspaceCrop, TileWorkspaceEdit, TileWorkspaceView } from '../../shared/tileWorkspace'
+import type { EditChange, ValueChange } from '../edits'
+import { framePng } from '../kinds/run'
+import { fillWallHoles, tileEditableMask, tileMortarCells } from '../kinds/tileProtection'
+import { tileWorkspacePlacements } from '../kinds/tileReferences'
+import { swatchLayerBlob } from '../kinds/tileRun'
+import type { CellsChange, CellEdit } from '../methods/pixel/cells'
+import type { PixelDocument } from '../methods/pixel/document'
+import { blankImage, decodePng, paste, pixelAt, type Rgba } from '../png'
+import { documentHash } from '../stage'
+import { PIXEL, stageContext } from './character'
+import { readTileRequest } from './kinds'
+import { pngUrl } from './pictures'
+import { graphLock, readDraft, store, viewStage } from './state'
+
+type Context = Awaited<ReturnType<typeof stageContext>>
+type Candidate = Extract<TileWorkspaceEdit, { kind: 'paint' }>
+
+function editableOf(settings: TileKindSettings, doc: PixelDocument, cut: string, image: Rgba, repair = false) {
+  return tileEditableMask(settings, image, doc.finish?.kind === 'tileset' ? doc.finish.tiles.indexOf(cut) : undefined, doc.tileMortar?.[cut], repair)
+}
+
+/** Find the automatic window on old documents that predate saving a moved rectangle. */
+function findCrop(image: Rgba, swatch: Rgba) {
+  const best = { x: 0, y: 0, difference: image.width * image.height + 1 }
+  for (let y = 0; y <= swatch.height - image.height; y++) for (let x = 0; x <= swatch.width - image.width; x++) {
+    let difference = 0
+    for (let dy = 0; dy < image.height && difference < best.difference; dy++) for (let dx = 0; dx < image.width; dx++) {
+      const a = (dy * image.width + dx) * 4
+      const b = ((y + dy) * swatch.width + x + dx) * 4
+      if (image.data.subarray(a, a + 4).some((value, channel) => value !== swatch.data[b + channel])) difference++
+    }
+    if (difference < best.difference) Object.assign(best, { x, y, difference })
+    if (!difference) return { x, y }
+  }
+  return { x: best.x, y: best.y }
+}
+
+export async function tileWorkspaceView(ctx: Context, doc: PixelDocument, repair = false): Promise<TileWorkspaceView> {
+  const settings = (await readTileRequest(ctx.asset))?.settings
+  if (!settings) throw new Error('타일 요청을 찾을 수 없습니다.')
+  const pictures = await Promise.all(doc.frames.map(({ id }) => framePng(ctx.asset, doc, id)))
+  const images = pictures.map(decodePng)
+  const cuts = doc.frames.map(({ id }, index) => {
+    const image = images[index]
+    const editable = Buffer.from(editableOf(settings, doc, id, image, repair)).toString('base64')
+    return { id, width: image.width, height: image.height, preview: pngUrl(pictures[index]), editable }
+  })
+  const swatchRef = settings.kind === 'material' && ctx.id === PIXEL ? swatchLayerBlob(doc) : null
+  let crop: TileWorkspaceCrop | null = null
+  if (swatchRef) {
+    const bytes = await ctx.asset.blobs.get(swatchRef)
+    const swatch = decodePng(bytes)
+    const position = doc.materialCrop ?? findCrop(images[0], swatch)
+    crop = { ...position, width: swatch.width, height: swatch.height, preview: pngUrl(bytes) }
+  }
+  const finish = doc.finish
+  const placements = settings.kind === 'tileset' && finish?.kind === 'tileset'
+    ? tileWorkspacePlacements(settings.tileset, finish.tiles, finish.lower ?? undefined) : []
+  return { hash: documentHash(doc), settings, cuts, palette: doc.palette, layerId: doc.layers.find(({ kind }) => kind === 'pixel')?.id ?? null, crop, placements, undo: false, redo: false }
+}
+
+export async function readTileWorkspace(target: StageTarget) {
+  const ctx = await stageContext(target)
+  const draft = await readDraft(ctx)
+  if (!draft) return null
+  const view = await tileWorkspaceView(ctx, draft.document)
+  return { ...view, undo: !!draft.history.done.length, redo: !!draft.history.undone.length }
+}
+
+function bodyChange(doc: PixelDocument, cut: string, cells: CellEdit[]): CellsChange {
+  const layers = doc.layers.filter(({ kind }) => kind === 'pixel')
+  if (layers.length !== 1 || !doc.frames.some(({ id }) => id === cut)) throw new Error('작업할 몸 레이어와 조각을 골라 주세요.')
+  return { type: 'cells', layerId: layers[0].id, frameId: cut, cells }
+}
+
+export async function tileWorkspacePaint(ctx: Context, doc: PixelDocument, edit: Candidate, allowSeam: boolean, protectedBase?: PixelDocument): Promise<CellsChange> {
+  const settings = (await readTileRequest(ctx.asset))?.settings
+  if (!settings || !doc.frames.some(({ id }) => id === edit.cut)) throw new Error('작업할 조각을 골라 주세요.')
+  if (!Array.isArray(edit.cells) || !edit.cells.length || edit.cells.length > doc.width * doc.height) throw new Error('칠할 칸을 골라 주세요.')
+  const image = decodePng(await framePng(ctx.asset, doc, edit.cut))
+  const { width, height } = image
+  const base = protectedBase ? decodePng(await framePng(ctx.asset, protectedBase, edit.cut)) : image
+  const editable = editableOf(settings, protectedBase ?? doc, edit.cut, base, !!protectedBase)
+  const palette = new Set(doc.palette)
+  const points = new Map(edit.cells.map(({ x, y, color }) => [y * width + x, color]))
+  if (edit.seam && (!allowSeam || settings.kind !== 'material' || !['horizontal', 'vertical'].includes(edit.seam))) {
+    throw new Error('재질 작업본의 이음새만 쌍으로 고칠 수 있습니다.')
+  }
+  const mortar = edit.seam && settings.kind === 'material'
+    ? new Set(doc.tileMortar?.[edit.cut] ?? tileMortarCells(settings, image)) : null
+  const cells: CellEdit[] = []
+  const seen = new Set<number>()
+  for (const { x, y, color } of edit.cells) {
+    if (!Number.isInteger(x) || !Number.isInteger(y) || x < 0 || x >= width || y < 0 || y >= height || !palette.has(color)) {
+      throw new Error('캔버스 안에서 팔레트 색을 골라 주세요.')
+    }
+    const i = y * width + x
+    if (seen.has(i)) throw new Error('한 칸에 두 색을 칠할 수 없습니다.')
+    seen.add(i)
+    const before = pixelAt(image, x, y)
+    const mate = edit.seam === 'horizontal' && y > 0 && y < height - 1 && (x === 0 || x === width - 1)
+      ? y * width + width - 1 - x
+      : edit.seam === 'vertical' && x > 0 && x < width - 1 && (y === 0 || y === height - 1)
+        ? (height - 1 - y) * width + x : -1
+    const allowed = mortar ? mate >= 0 && !mortar.has(i) && !mortar.has(mate) && points.get(mate) === color : editable[i]
+    if (!allowed || (before === null && !(protectedBase && settings.kind === 'wall'))) throw new Error('보호 칸이나 투명 칸에는 칠할 수 없습니다.')
+    if (before !== color) cells.push({ x, y, before, after: color })
+  }
+  return bodyChange(doc, edit.cut, cells)
+}
+
+export async function tileWorkspaceFillHoles(ctx: Context, doc: PixelDocument, cut: string, base: PixelDocument): Promise<CellsChange> {
+  const settings = (await readTileRequest(ctx.asset))?.settings
+  if (settings?.kind !== 'wall' || !doc.frames.some(({ id }) => id === cut)) throw new Error('구멍을 메울 벽 조각 시트를 골라 주세요.')
+  const image = decodePng(await framePng(ctx.asset, doc, cut))
+  const source = decodePng(await framePng(ctx.asset, base, cut))
+  const mask = editableOf(settings, base, cut, source, true)
+  return bodyChange(doc, cut, fillWallHoles(settings.wall, image, mask, doc.palette))
+}
+
+async function cropMaterial(ctx: Context, doc: PixelDocument, edit: Extract<TileWorkspaceEdit, { kind: 'crop' }>): Promise<EditChange[]> {
+  const settings = (await readTileRequest(ctx.asset))?.settings
+  const swatch = swatchLayerBlob(doc)
+  const { cut, x, y } = edit
+  if (settings?.kind !== 'material' || ctx.id !== PIXEL || !swatch || doc.frames[0].id !== cut) throw new Error('픽셀 작업본의 재질 견본을 골라 주세요.')
+  const sample = decodePng(await ctx.asset.blobs.get(swatch))
+  const { width, height } = doc
+  if (!Number.isInteger(x) || !Number.isInteger(y) || x < 0 || y < 0 || x + width > sample.width || y + height > sample.height) {
+    throw new Error('사각형을 견본 안으로 옮겨 주세요.')
+  }
+  const before = decodePng(await framePng(ctx.asset, doc, cut))
+  const after = blankImage(width, height)
+  paste(after, sample, -x, -y)
+  const changes: CellEdit[] = []
+  const palette = new Set(doc.palette)
+  for (let yy = 0; yy < height; yy++) for (let xx = 0; xx < width; xx++) {
+    const color = pixelAt(after, xx, yy)
+    if (!color || !palette.has(color)) throw new Error('사각형을 팔레트 색으로 채운 곳으로 옮겨 주세요.')
+    const old = pixelAt(before, xx, yy)
+    if (old !== color) changes.push({ x: xx, y: yy, before: old, after: color })
+  }
+  const values: ValueChange[] = [
+    { type: 'value', path: ['materialCrop'], before: doc.materialCrop ?? null, after: { x, y } },
+    { type: 'value', path: ['tileMortar'], before: doc.tileMortar ?? null, after: { ...doc.tileMortar, [cut]: tileMortarCells(settings, after) } }
+  ]
+  return changes.length ? [bodyChange(doc, cut, changes), ...values] : values
+}
+
+export async function editTileWorkspace(target: StageTarget, hash: string, edit: TileWorkspaceEdit) {
+  const ctx = await stageContext(target)
+  await graphLock(ctx.asset, async () => {
+    const draft = await readDraft(ctx)
+    if (!draft || documentHash(draft.document) !== hash) throw new Error('작업본이 바뀌었습니다. 다시 열어 주세요.')
+    if (!(await readTileRequest(ctx.asset))) throw new Error('타일 작업본을 골라 주세요.')
+    if (edit.kind === 'undo' || edit.kind === 'redo') {
+      const stage = store(ctx)
+      const id = (edit.kind === 'undo' ? draft.history.done : draft.history.undone).at(-1)
+      if (!id) return
+      const bundle = await stage.readEdit(id)
+      if (edit.kind === 'undo') await stage.undoEdit({ id, baseHash: hash, author: bundle.author })
+      else await stage.redo({ id, baseHash: hash })
+      return
+    }
+    if (edit.kind === 'crop') {
+      const changes = await cropMaterial(ctx, draft.document, edit)
+      await store(ctx).saveEdit({ author: 'human', baseHash: hash, reason: '재질 사각형 옮김', changes })
+    }
+    if (edit.kind === 'paint') {
+      const change = await tileWorkspacePaint(ctx, draft.document, edit, true)
+      if (change.cells.length) await store(ctx).saveEdit({ author: 'human', baseHash: hash, reason: edit.seam ? '재질 이음새 쌍 손질' : '타일 픽셀 칠하기', changes: [change] })
+    }
+  })
+  return viewStage(ctx)
+}

@@ -1,0 +1,264 @@
+import { _electron as electron, expect, test, type Page } from '@playwright/test'
+import { mkdir, readdir, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { framePng } from '../../src/core/kinds/run'
+import { registerBuiltinMethods } from '../../src/core/methods'
+import type { PixelDocument } from '../../src/core/methods/pixel/document'
+import { blankImage, decodePng, encodePng, pixelAt, setPixel } from '../../src/core/png'
+import { documentHash, StageStore } from '../../src/core/stage'
+import { appendDesignCandidates, confirmStage, pickCandidate } from '../../src/core/stages'
+import { createKindAsset } from '../../src/core/stages/kinds'
+import { pixelDocument, reference } from '../../src/core/stages/pictures'
+import type { StageTarget } from '../../src/shared/stages'
+import { wallSlots, type WallSettings } from '../../src/shared/tileKinds'
+import { openNewAsset } from './newAsset'
+import { prepareTaskFixture } from './taskFixture'
+
+const colors = ['#a0a0a0', '#808080', '#606060']
+const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
+
+async function workspace(fixture: Awaited<ReturnType<typeof prepareTaskFixture>>) {
+  await mkdir(fixture.userData)
+  await writeFile(join(fixture.userData, 'stage-settings.json'), JSON.stringify({
+    workspace: true, agyDraw: false, pythonPath: process.env.AIXEL_TEST_PYTHON
+  }))
+  return electron.launch(fixture.launch)
+}
+
+async function openTask(page: Page, name: RegExp) {
+  await page.locator('.ws-task').click()
+  await page.getByRole('menuitem', { name }).click()
+}
+
+test('E01 · 재질 사각형 이동, 3×3 동시 칠하기, 한 쌍 이음새와 되돌리기', async () => {
+  registerBuiltinMethods()
+  const fixture = await prepareTaskFixture('재질 작업 화면')
+  let app: Awaited<ReturnType<typeof workspace>> | undefined
+  try {
+    const { root } = fixture.library
+    const { asset } = await createKindAsset({ root, name: '여울빛 바닥', request: '청회색 벽돌', gameId: null,
+      settings: { kind: 'material', material: { tileSize: 16, view: 'top-down', repeat: 'both', variants: 1 } } })
+    const target = (stageId: string): StageTarget => ({ root, assetId: asset.meta.assetId, stageId })
+    const swatch = blankImage(22, 22)
+    const piece = blankImage(16, 16)
+    for (let y = 0; y < 22; y++) for (let x = 0; x < 22; x++) setPixel(swatch, x, y, x < 16 ? colors[0] : colors[1])
+    for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) setPixel(piece, x, y, colors[0])
+    const [design] = await appendDesignCandidates(target('01-design'), [{ bytes: encodePng(swatch), runId: 'design', tool: 'codex' }])
+    const picked = await pickCandidate(target('01-design'), design.id)
+    if (!picked.draft) throw new Error('재질 시안을 골라야 합니다.')
+    await confirmStage(target('01-design'), picked.draft.documentHash)
+    const designVersion = (await new StageStore<PixelDocument>(asset, '01-design').latestVersion())!
+    const doc = pixelDocument(16, 16, colors, await asset.blobs.put(encodePng(piece), 'png'))
+    doc.layers.push(reference('swatch', '견본', await asset.blobs.put(encodePng(swatch), 'png'), false))
+    const store = new StageStore<PixelDocument>(asset, '02-pixel')
+    const input = { assetId: asset.meta.assetId, stageId: '01-design', version: designVersion.version, hash: designVersion.documentHash }
+    await store.replaceDraft(doc, 'human', { inputs: [input], startedFrom: input }, null)
+    app = await workspace(fixture)
+    const page = await app.firstWindow()
+    await page.setViewportSize({ width: 1400, height: 920 })
+    await button(page, '여울빛 바닥').click()
+    if (!(await page.locator('.ws-task').innerText()).includes('픽셀')) await openTask(page, /^픽셀/)
+    await button(page, '사각형 옮기기').click()
+    const crop = page.getByLabel('재질 자동 사각형')
+    await crop.click({ position: { x: 47, y: 52 } })
+    await expect.poll(async () => (await store.readDraft()).document.materialCrop).toEqual({ x: 0, y: 0 })
+    // Grabbing the center moves the existing rectangle by two cells.
+    const box = await crop.boundingBox()
+    if (!box) throw new Error('재질 견본을 볼 수 없습니다.')
+    await page.mouse.move(box.x + 42, box.y + 42)
+    await page.mouse.down()
+    await page.mouse.move(box.x + 52, box.y + 47)
+    await page.mouse.up()
+    await expect.poll(async () => (await store.readDraft()).document.materialCrop).toEqual({ x: 2, y: 1 })
+    await button(page, '픽셀 칠하기').click()
+    await button(page, '3×3 반복').click()
+    await button(page, colors[2]).click()
+    const repeat = page.getByLabel('재질 3×3 반복')
+    const rgb = (x: number, y: number) => repeat.evaluate((element, point) => {
+      const canvas = element as HTMLCanvasElement
+      return Array.from(canvas.getContext('2d')!.getImageData(point.x, point.y, 1, 1).data)
+    }, { x, y })
+    await repeat.click({ position: { x: 5 * 20 + 2, y: 5 * 20 + 2 } })
+    for (const [x, y] of [[4, 4], [20, 20], [36, 36]]) await expect.poll(() => rgb(x, y)).toEqual([96, 96, 96, 255])
+    await repeat.click({ position: { x: 2, y: 5 * 6 + 2 } })
+    await expect(page.locator('.ws-note')).toContainText('보호 칸')
+    await button(page, '가로 쌍 고치기').click()
+    await repeat.click({ position: { x: 2, y: 5 * 6 + 2 } })
+    for (const x of [0, 15, 16, 31, 32, 47]) await expect.poll(() => rgb(x, 6)).toEqual([96, 96, 96, 255])
+    await button(page, '되돌리기').click()
+    await expect.poll(() => rgb(0, 6)).toEqual([160, 160, 160, 255])
+    await expect.poll(() => rgb(4, 4)).toEqual([96, 96, 96, 255])
+  } finally {
+    await app?.close()
+    await fixture.dispose()
+  }
+})
+
+test('E02 · 벽의 막힌 후보는 별도로 손질하고 검사한 뒤 받아야 저장됨', async () => {
+  test.skip(!process.env.AIXEL_TEST_PYTHON, '벽 검사에 Python이 필요합니다')
+  test.setTimeout(60_000)
+  registerBuiltinMethods()
+  const fixture = await prepareTaskFixture('벽 세트 작업 화면')
+  let app: Awaited<ReturnType<typeof workspace>> | undefined
+  try {
+    const { root } = fixture.library
+    const wall: WallSettings = { view: 'quarter', tileSize: 16, height: 1, layout: 6, actor: null }
+    const { asset } = await createKindAsset({ root, name: '종탑 벽', request: '회색 벽', gameId: null, settings: { kind: 'wall', wall } })
+    const { width, height, boxes } = wallSlots(wall)
+    const image = blankImage(width, height)
+    for (const [px, py] of boxes) for (let x = 0; x < 16; x++) {
+      const first = Math.max(0, 3 - Math.floor(Math.min(x, 15 - x) / 2))
+      const last = 7 - first
+      for (let y = first; y <= last + 16; y++) setPixel(image, px + x, py + y, colors[y <= last ? 0 : x < 8 ? 1 : 2])
+    }
+    const hole = { x: boxes[0][0] + 3, y: boxes[0][1] + 12 }
+    const otherHole = { x: boxes[0][0] + 4, y: boxes[0][1] + 12 }
+    setPixel(image, hole.x, hole.y, null)
+    setPixel(image, otherHole.x, otherHole.y, null)
+    const doc = pixelDocument(width, height, colors, await asset.blobs.put(encodePng(image), 'png'))
+    const touch = new StageStore<PixelDocument>(asset, '04-touch')
+    await touch.createDraft(doc, 'human')
+    const published = await touch.commitVersion('human')
+    const finish = new StageStore<PixelDocument>(asset, '05-wall')
+    const runFolder = join(asset.dir, 'runs')
+    app = await workspace(fixture)
+    const page = await app.firstWindow()
+    await page.setViewportSize({ width: 1400, height: 920 })
+    await button(page, '종탑 벽').click()
+    if (!(await page.locator('.ws-task').innerText()).includes('마무리')) await openTask(page, /^마무리/)
+    const before = await finish.hasDraft() ? documentHash((await finish.readDraft()).document) : null
+    await button(page, '실행').click()
+    await button(page, '문제 칸 손질').click({ timeout: 30_000 })
+    await expect(page.locator('.ws-state')).toHaveText('후보 손질 중')
+    const draftHash = async () => await finish.hasDraft() ? documentHash((await finish.readDraft()).document) : null
+    expect(await draftHash()).toBe(before)
+    const [runId] = (await readdir(runFolder)).filter((value) => /^\d{14}-/.test(value))
+    const reply = await page.evaluate((id) => window.aixelRuns.runResult(id), runId)
+    if (!reply.ok || !reply.result?.tileRepair) throw new Error('후보 손질본을 읽지 못했습니다.')
+    const { aiHash, tileRepair } = reply.result
+    const cut = tileRepair.work.cuts[0].id
+    const protectedCell = { x: 0, y: 0, color: colors[1] }
+    const refused = await page.evaluate((request) => window.aixelRuns.repairTile(request), {
+      runId, hash: aiHash, action: { kind: 'paint' as const, cut, cells: [protectedCell] }
+    })
+    expect(refused).toEqual(expect.objectContaining({ ok: false, error: expect.stringContaining('보호 칸') }))
+    await page.locator('.ws-checks-btn').click()
+    const checks = page.getByRole('dialog', { name: '검사 목록' })
+    await expect(checks).toContainText(/투명|구멍|조각/)
+    await button(page, '닫기').click()
+    await button(page, colors[1]).click()
+    const sheet = page.getByLabel('픽셀 작업 캔버스')
+    await sheet.click({ position: { x: hole.x * 5 + 2, y: hole.y * 5 + 2 } })
+    await expect.poll(async () => {
+      const read = await page.evaluate((id) => window.aixelRuns.runResult(id), runId)
+      return read.ok ? read.result?.aiHash : null
+    }).not.toBe(aiHash)
+    expect(await draftHash()).toBe(before)
+    expect(documentHash((await touch.readDraft()).document)).toBe(published.documentHash)
+    await button(page, '구멍 메우기').click()
+    await expect(page.getByAltText('손질 전')).toBeVisible()
+    await button(page, '다시 검사').click()
+    await expect(button(page, '받기')).toBeEnabled()
+    await button(page, '받기').click()
+    await expect.poll(async () => (await finish.readDraft()).document.finish?.kind).toBe('wall')
+    const final = (await finish.readDraft()).document
+    const finished = decodePng(await framePng(asset, final, final.frames[0].id))
+    expect(pixelAt(finished, otherHole.x, otherHole.y)).toBe(colors[1])
+    expect(pixelAt(finished, 0, 0)).toBeNull()
+    expect(documentHash((await touch.readDraft()).document)).toBe(published.documentHash)
+  } finally {
+    await app?.close()
+    await fixture.dispose()
+  }
+})
+
+test('E03 · 타일셋의 두 시작 방식, 47번째 조각과 쿼터뷰 움직임', async () => {
+  test.skip(!process.env.AIXEL_TEST_PYTHON, '타일과 움직임 굽기에 Python이 필요합니다')
+  test.setTimeout(90_000)
+  registerBuiltinMethods()
+  const fixture = await prepareTaskFixture('타일셋 작업 화면')
+  let app: Awaited<ReturnType<typeof workspace>> | undefined
+  try {
+    const { root } = fixture.library
+    for (const [n, name] of ['풀밭', '샘물'].entries()) {
+      const { asset } = await createKindAsset({ root, name, request: name, gameId: null,
+        settings: { kind: 'material', material: { tileSize: 16, view: 'top-down', repeat: 'both', variants: 1 } } })
+      const image = blankImage(16, 16)
+      for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) setPixel(image, x, y, n ? colors[1 + Number(x >= 4 && x < 12 && y >= 4 && y < 12)] : colors[0])
+      const doc = pixelDocument(16, 16, colors, await asset.blobs.put(encodePng(image), 'png'))
+      doc.finish = { kind: 'material', route: 'drafts', swatch: null }
+      const stage = new StageStore<PixelDocument>(asset, '05-material')
+      await stage.createDraft(doc, 'human')
+      await stage.commitVersion('human')
+    }
+    await createKindAsset({ root, name: '글로 만드는 섬', request: '풀밭에 둘러싸인 샘물', gameId: null,
+      settings: { kind: 'tileset', tileset: { tileSize: 16, view: 'top-down', layout: 16,
+        upper: { source: 'words', description: '풀' }, lower: { source: 'words', description: '물' } } } })
+    app = await workspace(fixture)
+    const page = await app.firstWindow()
+    await page.setViewportSize({ width: 1440, height: 960 })
+    await button(page, '글로 만드는 섬').click()
+    await expect(button(page, '시안 받기')).toBeVisible()
+    await expect(page.getByLabel('합성 견본 방')).toHaveCount(0)
+    await page.getByRole('button', { name: '라이브러리', exact: true }).click()
+    await openNewAsset(page)
+    await button(page, '타일셋').click()
+    await page.getByRole('group', { name: '한 칸 크기' }).getByRole('button', { name: '16px', exact: true }).click()
+    await page.getByLabel('시점', { exact: true }).selectOption('quarter')
+    await page.getByLabel('타일 구성').selectOption('47')
+    await page.getByLabel('위 재질', { exact: true }).selectOption({ label: '풀밭 · 1판' })
+    await page.getByLabel('아래 재질', { exact: true }).selectOption({ label: '샘물 · 1판' })
+    await page.locator('.new-more > summary').click()
+    await page.locator('#new-name').fill('합성 샘터')
+    await page.getByRole('button', { name: /^에셋 만들기/ }).click()
+    await expect(page.getByLabel('합성 견본 방')).toBeVisible()
+    await page.getByRole('button', { name: /^경계 보정/ }).click()
+    await expect(page.getByRole('img', { name: '경계 보정 전' })).toBeVisible()
+    await page.getByRole('button', { name: /^시안 1로 확정/ }).click()
+    for (const step of ['픽셀', '정리', '손질', '마무리']) {
+      await expect(page.locator('.ws-state')).toHaveText('확정함')
+      await page.locator('button.ws-next').filter({ hasText: '다음 단계로' }).click()
+      await expect(page.locator('.ws-task')).toContainText(step)
+      if (step === '픽셀' || step === '마무리') await button(page, '실행').click()
+      if (step !== '손질') await button(page, '받기').click({ timeout: 30_000 })
+      if (step === '마무리') {
+        await expect(page.getByLabel('쿼터뷰 견본 방')).toBeVisible()
+        await expect(page.getByText('견본 방 쓰임', { exact: true })).toBeVisible()
+        await button(page, '타일 보기').click()
+        const tile = page.locator('.wt-cut').filter({ hasText: /^조각 47/ })
+        await tile.click()
+        await expect(tile).toHaveAttribute('aria-pressed', 'true')
+        await expect(tile).toBeInViewport()
+        await expect(page.getByLabel('픽셀 작업 캔버스')).toHaveAttribute('height', '8')
+      }
+      await page.getByRole('button', { name: /^1판으로 확정/ }).click()
+    }
+    await page.locator('.ws-top').getByRole('button', { name: '편집', exact: true }).click()
+    await page.getByRole('menuitem', { name: '작업 값·실행' }).click()
+    const settings = page.getByRole('dialog', { name: '작업 값·실행' })
+    await settings.getByRole('button', { name: '흐르는 물', exact: true }).click()
+    await settings.getByRole('button', { name: '닫기' }).click()
+    await button(page, '다음 단계로').click()
+    await expect(page.locator('.ws-task')).toContainText('움직임')
+    await button(page, '실행').click()
+    await button(page, '받기').click({ timeout: 30_000 })
+    await page.locator('.ws-top').getByRole('button', { name: '편집', exact: true }).click()
+    await page.getByRole('menuitem', { name: '작업 값·실행' }).click()
+    await settings.getByRole('group', { name: '컷 수' }).getByRole('button', { name: '4컷' }).click()
+    const loop = settings.getByRole('textbox', { name: '한 바퀴 시간' })
+    await loop.fill('600')
+    await loop.press('Enter')
+    await settings.getByRole('button', { name: '닫기' }).click()
+    await expect(page.locator('.wt-ms')).toHaveText(['150ms', '150ms', '150ms', '150ms'])
+    const moving = page.getByRole('img', { name: '움직이는 쿼터뷰 타일' })
+    await expect(moving).toBeVisible()
+    await page.locator('.wt-cut').filter({ hasText: /^3컷/ }).click()
+    await expect.poll(() => moving.evaluate((element) => getComputedStyle(element).backgroundPositionY)).toBe('66.6667%')
+    await button(page, '타일 보기').click()
+    await expect.poll(() => moving.evaluate((element) => getComputedStyle(element).backgroundPositionY)).toBe('66.6667%')
+    await expect(page.locator('.wt-ms')).toHaveText(['150ms', '150ms', '150ms', '150ms'])
+  } finally {
+    await app?.close()
+    await fixture.dispose()
+  }
+})

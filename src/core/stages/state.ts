@@ -67,7 +67,7 @@ export const isTileKindStage = (id: string): id is (typeof TILE_KIND_STAGE_IDS)[
 
 export type PixelDraft = DraftFile<PixelDocument>
 type PixelVersion = VersionFile<PixelDocument>
-type CandidateRecord = Omit<DesignCandidate, 'preview' | 'assetInputs'> & { inputs?: InputRef[] }
+type CandidateRecord = Omit<DesignCandidate, 'preview' | 'assetInputs' | 'tileJoinBefore'> & { inputs?: InputRef[]; tileJoinBeforeBlob?: string }
 
 /** M19: a check a script skipped because the asset had turned it off (`input.json` `skip`). */
 export interface SkippedCheck {
@@ -257,10 +257,10 @@ export async function readCandidates(asset: AssetHandle): Promise<CandidateRecor
 }
 
 async function candidateView(asset: AssetHandle, candidate: CandidateRecord): Promise<DesignCandidate> {
-  const { inputs, ...visible } = candidate
+  const { inputs, tileJoinBeforeBlob, ...visible } = candidate
   const assetInputs = inputs?.length ? (await assetInputViews(asset, inputs)).flatMap(({ slot, label, source, used }) =>
     used ? [{ slot, label, source: source ?? { assetId: used.assetId, name: used.assetId }, version: used.version }] : []) : []
-  return { ...visible, assetInputs, preview: pngUrl(await asset.blobs.get({ hash: candidate.blob, ext: 'png' })) }
+  return { ...visible, assetInputs, ...(tileJoinBeforeBlob && { tileJoinBefore: pngUrl(await asset.blobs.get({ hash: tileJoinBeforeBlob, ext: 'png' })) }), preview: pngUrl(await asset.blobs.get({ hash: candidate.blob, ext: 'png' })) }
 }
 
 export interface CandidateInput {
@@ -271,6 +271,7 @@ export interface CandidateInput {
   fromCandidate?: string | null
   band?: true
   tileJoinCorrections?: number[]
+  tileJoinBefore?: Uint8Array
   note?: string | null
   inputs?: InputRef[]
 }
@@ -296,6 +297,7 @@ export async function appendCandidates(ctx: StageContext, inputs: CandidateInput
       id: randomUUID(), number: Math.max(0, ...candidates.map(({ number }) => number)) + added.length + 1, runId: input.runId ?? null,
       tool: input.tool ?? 'human', fromCandidate: input.fromCandidate ?? null, ...(input.band && { band: true as const }), note: input.note ?? null,
       ...(input.tileJoinCorrections && { tileJoinCorrections: input.tileJoinCorrections }),
+      ...(input.tileJoinBefore && { tileJoinBeforeBlob: (await ctx.asset.blobs.put(input.tileJoinBefore, 'png')).hash }),
       blob: blob.hash, width, height, createdAt: new Date().toISOString(), inputs: input.inputs ?? defaultInputs
     })
   }
@@ -331,7 +333,7 @@ async function seedComposed(ctx: StageContext, inputs: InputRef[], previous?: Pa
   const island = await composedIsland(ctx.asset.lib.root, tile.settings.tileset, inputs, previous)
   if (!island) return false
   const [added] = await appendCandidates(ctx, [{ bytes: encodePng(island.image), tool: 'compose',
-    tileJoinCorrections: island.corrections,
+    tileJoinCorrections: island.corrections, tileJoinBefore: encodePng(island.original),
     note: `${island.names.upper}${wordJosa(island.names.upper, '과', '와')} ${island.names.lower}${wordJosa(island.names.lower, '을', '를')} 섬 모양대로 합쳤습니다`, inputs }])
   const candidate = (await readCandidates(ctx.asset)).find(({ id }) => id === added.id)!
   await pickInLock(ctx, candidate)

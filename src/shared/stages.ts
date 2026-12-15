@@ -1,3 +1,4 @@
+import type { TileWorkspaceEdit, TileWorkspaceView } from './tileWorkspace'
 import type { BodySize } from './bodySize'
 import type { AixelCharacterTaskCommands, PixelBox, TaskResponse } from './characterTasks'
 import type { KindPixelizationSize, PixelizationTargetSize, StyleFeature, StyleRedrawResult, StyleRef } from './styles'
@@ -256,6 +257,7 @@ export interface DesignCandidate {
   band?: true
   /** Cells corrected during composition, expressed as row-major indexes in this candidate's PNG. */
   tileJoinCorrections?: number[]
+  tileJoinBefore?: string
   /** The run's note about it (실행 3 · Codex가 남긴 말: …), or null. */
   note: string | null
   /** Blob hash of the PNG in the asset's `blobs/`. */
@@ -297,6 +299,8 @@ export interface StageCheck {
   /** Where it found the problem (pressing the row moves to the first cell). Capped; see `cellCount`. */
   cells: CellPoint[]
   areas?: { x: number; y: number; width: number; height: number }[]
+  /** One representative pixel on each side of a mismatched tile contact. */
+  tilePairs?: [CellPoint, CellPoint][]
   /** All places found, before the cap. */
   cellCount: number
   /** The frame the cells are on; null for single-frame stages. */
@@ -572,6 +576,8 @@ export interface AixelStagesApi extends AixelCharacterTaskCommands {
   probePixelGrid(target: StageTarget, inputVersion: number | { candidateId: string }, onlyFromScene?: boolean): Promise<PixelGridResult>
   previewTileTransform(target: StageTarget, transform: TileTransform, draftHash: string): Promise<TilePreviewResult>
   transformTile(target: StageTarget, transform: TileTransform, draftHash: string): Promise<StageResult>
+  readTileWorkspace(target: StageTarget): Promise<TileWorkspaceView | null>
+  editTileWorkspace(target: StageTarget, hash: string, edit: TileWorkspaceEdit): Promise<StageResult>
   layerPictureHistory(target: StageTarget): Promise<LayerPictureHistory>
   requestLayerPictures(target: StageTarget, seenHash: string, request: LayerPictureRequest): Promise<LayerPictureResult>
   putLayerImage(target: StageTarget, seenHash: string, layerId: string, png: string | LayerPictureSelection): Promise<StageResult>
@@ -659,6 +665,8 @@ export const STAGE_IPC = {
   probePixelGrid: 'stages:probe-pixel-grid',
   previewTileTransform: 'stages:preview-tile-transform',
   transformTile: 'stages:transform-tile',
+  readTileWorkspace: 'stages:tile-workspace',
+  editTileWorkspace: 'stages:edit-tile-workspace',
   requestLayerPictures: 'stages:request-layer-pictures',
   layerPictureHistory: 'stages:layer-picture-history',
   putLayerImage: 'stages:put-layer-image',
