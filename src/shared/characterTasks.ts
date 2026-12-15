@@ -160,6 +160,11 @@ export interface DesignPreview {
 
 export interface PixelBox { x: number; y: number; width: number; height: number }
 
+export interface DesignPixelizationTake {
+  targetSize: import('./styles').PixelizationSize
+  source: 'design' | 'improved'
+}
+
 export interface ConfirmTaskRequest {
   confirmHash: string
   note?: ConfirmNote | null
@@ -167,6 +172,7 @@ export interface ConfirmTaskRequest {
   previewKey?: string
   /** W79: confirm the design with the 다시 그린 안 taken by 받기 in this run instead of the 게임 크기 미리보기. */
   redrawRunId?: string
+  pixelization?: DesignPixelizationTake
 }
 
 export interface RestoreTaskRequest {
@@ -177,6 +183,7 @@ export interface RestoreTaskRequest {
 
 export type TaskResponse<T> = { ok: true; view: T; message?: string } | { ok: false; error: string }
 export type CharacterTasksResult = TaskResponse<CharacterTasksView>
+export type ConfirmTaskResult = CharacterTasksResult & { handedOff?: boolean }
 
 export const CHARACTER_TASK_IPC = {
   read: 'character-tasks:read',
@@ -199,5 +206,5 @@ export interface AixelCharacterTaskCommands {
   requestCleanupAdvice(target: CharacterTaskTarget, request: CleanupAdviceRequest): Promise<CharacterTasksResult>
   preparePose(target: CharacterTaskTarget, request: PosePrepareRequest): Promise<CharacterTasksResult>
   cancelPoseCut(target: CharacterTaskTarget): Promise<boolean>
-  confirmTask(target: CharacterTaskTarget, request: ConfirmTaskRequest): Promise<CharacterTasksResult>
+  confirmTask(target: CharacterTaskTarget, request: ConfirmTaskRequest): Promise<ConfirmTaskResult>
 }

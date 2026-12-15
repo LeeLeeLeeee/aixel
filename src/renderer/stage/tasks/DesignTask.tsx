@@ -154,7 +154,7 @@ export function useDesignTask({ root, assetId, stage, task, runs, setMessage, se
   const record = picked ? redraw.view?.candidates[picked] ?? null : null
   const redrawing = Object.values(redraw.view?.candidates ?? {}).some(({ running }) => running !== null)
   // A 픽셀화 asked here and not yet seen running in the asset still holds the screen.
-  const [pxAsked, setPxAsked] = useState<{ candidateId: string; runId: string } | null>(null)
+  const [pxAsked, setPxAsked] = useState<{ candidateId: string; runId: string; startedAt: number } | null>(null)
   const pixelizing = pxAsked !== null || Object.values(redraw.view?.candidates ?? {}).some(({ pixelization }) => pixelization?.running)
   const [edit, setEdit] = useState<FeatureEdit | null>(null)
   const [redrawError, setRedrawError] = useState<string | null>(null)
@@ -244,6 +244,10 @@ export function useDesignTask({ root, assetId, stage, task, runs, setMessage, se
       const how = resume ? {} : useRedraw && usedRunId ? { redrawRunId: usedRunId } : { previewKey }
       const r = await window.aixelStages.confirmTask({ root, assetId, taskId: 'design' }, { confirmHash, ...how })
       if (!r.ok) return setFailed(r.error)
+      if (r.handedOff === false) {
+        reload()
+        return setFailed(r.message ?? '픽셀 작업본 인계를 다시 시도해 주세요.')
+      }
       setFailed(null)
       setMessage(r.message ?? '디자인 확정 · 픽셀 손질로 이어짐')
       reload()
@@ -435,6 +439,7 @@ export function useDesignTask({ root, assetId, stage, task, runs, setMessage, se
     setShownView(null)
     setSkipped(false)
     setSourcePick(null)
+    setTargetPick(null)
     setPxError(null)
   }, [picked])
   const last = record?.last ?? null
@@ -450,8 +455,8 @@ export function useDesignTask({ root, assetId, stage, task, runs, setMessage, se
   const pxReceived = px?.received ?? null
   const pxAskedHere = pxAsked?.candidateId === picked && picked !== null
   const pxState: PixelizeState = pxRunning ? (pxRunning.phase === 'draft' ? { kind: 'draft', seconds: seconds(pxRunning.startedAt) }
-    : { kind: 'ai', tool: pxRunning.tool ?? 'codex', seconds: seconds(pxRunning.phaseAt) })
-    : pxAskedHere ? { kind: 'draft', seconds: 0 }
+    : { kind: 'ai', tool: pxRunning.tool ?? 'codex', seconds: seconds(pxRunning.startedAt) })
+    : pxAskedHere ? { kind: 'draft', seconds: Math.max(0, Math.round((now - pxAsked.startedAt) / 1000)) }
       : pxError ? { kind: 'failed', error: pxError }
         : pxLast?.state === 'ready' ? { kind: 'ready' }
           : pxLast?.state === 'failed' ? { kind: 'failed', error: pxLast.error }
@@ -476,13 +481,24 @@ export function useDesignTask({ root, assetId, stage, task, runs, setMessage, se
     await window.aixelStyles.cancelRedraw({ root, assetId, stageId: stage.def.id, candidateId: picked, runId: running.runId }).catch(() => undefined)
     await act({ kind: 'stop', candidateId: picked, runId: running.runId })
   }
-  const pxWhy = !pickedCandidate ? '고른 시안 없음' : styleOff ?? busyWhy ?? (improvedReady ? '개선한 시안 받기 전' : !pxTarget ? '크기 읽을 수 없음' : !settings ? settingsError ?? '실행 설정 읽는 중' : null)
+  const heightWhy = pxTarget && pxTarget.characterHeight > pxTarget.height - 2 ? '키는 위아래에 한 칸씩을 비워야 합니다.' : null
+  const pxWhy = !pickedCandidate ? '고른 시안 없음' : styleOff ?? busyWhy ?? heightWhy
+    ?? (improvedReady ? '개선한 시안 받기 전' : !pxTarget ? '크기 읽을 수 없음' : !settings ? settingsError ?? '실행 설정 읽는 중' : null)
+  const takeHash = stage.state === 'confirmed' && picked === kept?.candidateId ? task.draftHash : task.confirmHash
+  const sourceHash = source === 'improved' ? improved?.hash : pickedCandidate?.blob
+  const staleWhy = pxLast?.state !== 'ready' ? null
+    : !pxTarget || pxLast.targetSize.width !== pxTarget.width || pxLast.targetSize.height !== pxTarget.height ||
+        pxLast.targetSize.characterHeight !== pxTarget.characterHeight ? '목표 크기가 바뀌었습니다. 다시 픽셀화해 주세요.'
+      : pxLast.sourceHash !== sourceHash ? '원본이 바뀌었습니다. 다시 픽셀화해 주세요.' : null
+  const takeWhy = busyWhy ?? staleWhy ?? heightWhy ?? task.lockedWhy ?? (!takeHash ? '시안을 확정할 수 있을 때 받을 수 있습니다.' : null)
   const startPixelize = async (): Promise<void> => {
     if (!picked || pxWhy) return
     const runId = crypto.randomUUID()
     setPxError(null)
     setShownView('픽셀화')
-    setPxAsked({ candidateId: picked, runId })
+    const startedAt = Date.now()
+    setNow(startedAt)
+    setPxAsked({ candidateId: picked, runId, startedAt })
     try {
       const r = await window.aixelStyles.pixelize({ root, assetId, stageId: stage.def.id, candidateId: picked, runId, source, tool: pxTool,
         features: featurePixels(), ...(targetPick ? { targetSize: targetPick } : {}) })
@@ -496,19 +512,21 @@ export function useDesignTask({ root, assetId, stage, task, runs, setMessage, se
   }
   // 받기 on a 픽셀화 결과: take it, confirm the 시안 with it, and go on to 픽셀 손질 (the details are fixed there by hand).
   const takePixelization = async (runId: string): Promise<void> => {
-    if (!picked) return
+    if (!picked || !takeHash || !pxTarget || takeWhy) return
     setBusy(true)
+    setRedrawError(null)
     try {
-      const error = await redraw.act({ kind: 'decide-pixelization', candidateId: picked, runId, take: true })
-      setRedrawError(error)
-      if (error) return
-      // The 시안 confirmed already hands a new 판 over (리뷰 1); another one is confirmed as usual.
-      const hash = stage.state === 'confirmed' && picked === kept?.candidateId ? task.draftHash : task.confirmHash
-      if (!hash) return
-      const r = await window.aixelStages.confirmTask({ root, assetId, taskId: 'design' }, { confirmHash: hash, redrawRunId: runId })
+      const r = await window.aixelStages.confirmTask({ root, assetId, taskId: 'design' }, {
+        confirmHash: takeHash, redrawRunId: runId, pixelization: { targetSize: pxTarget, source }
+      })
       if (!r.ok) return setFailed(r.error)
+      if (r.handedOff === false) {
+        reload()
+        return setFailed(r.message ?? '픽셀 작업본 인계를 다시 시도해 주세요.')
+      }
       setFailed(null)
       setMessage(r.message ?? '디자인 확정 · 픽셀 손질로 이어짐')
+      redraw.refresh()
       reload()
       onPixel?.()
     } catch (e) {
@@ -550,9 +568,9 @@ export function useDesignTask({ root, assetId, stage, task, runs, setMessage, se
       }} />
   ) : null
   const pixelizeCard = pickedCandidate ? (
-    <PixelizeCard state={pxState} received={pxReceived !== null} target={pxTarget} setTarget={setTargetPick} tool={pxRunning?.tool ?? pxTool} setTool={setPxToolPick} source={source}
+    <PixelizeCard key={pickedCandidate.id} state={pxState} received={pxReceived !== null} target={pxTarget} setTarget={setTargetPick} tool={pxRunning?.tool ?? pxTool} setTool={setPxToolPick} source={source}
       setSource={(s) => { setSourcePick(s); if (s === 'improved') setSkipped(false) }} improved={improved !== null}
-      why={pxWhy} busy={!!busy} onStart={() => void startPixelize()} onStop={() => void stopPixelize()}
+      why={pxWhy} takeWhy={takeWhy} heightWhy={heightWhy} busy={!!busy} onStart={() => void startPixelize()} onStop={() => void stopPixelize()}
       onDecide={(take) => {
         if (!picked || pxLast?.state !== 'ready') return
         if (take) void takePixelization(pxLast.runId)
@@ -673,9 +691,7 @@ export function useDesignTask({ root, assetId, stage, task, runs, setMessage, se
       : improveState.kind === 'canceled' ? (improved ? '이미지 개선 그만둠 · 받은 시안 그대로' : '이미지 개선 그만둠') : null
   const pxNewer = pxError !== null || (pxLast !== null && (skipped || !last || Date.parse(pxLast.at) >= Date.parse(last.at)))
   const status = editing ?? (running ? `이미지 개선 중 · ${seconds(running.startedAt)}초`
-    : pxState.kind === 'draft' ? '픽셀화 · 초안 만드는 중'
-      : pxState.kind === 'ai' ? `픽셀화 · ${pxWord}`
-        : pxState.kind === 'ready' ? '픽셀화 · 받기 전'
+    : pxState.kind === 'draft' || pxState.kind === 'ai' || pxState.kind === 'ready' ? `픽셀화 · ${pxWord}`
           : improvedReady ? '이미지 개선 · 받기 전'
             : (pxNewer ? pxEnded ?? improveEnded : improveEnded ?? pxEnded)
               ?? (useRedraw ? '픽셀화 결과 받음'

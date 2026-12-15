@@ -5,7 +5,7 @@ import { codexCleanupJudge } from './runner/runner'
 import { confirmPoseTask, poseStages, preparePose } from '../core/stages/poseTaskWork'
 import { readCharacterTasks, restoreVersionAsDraft } from '../core/stages/characterTasks'
 import { listStagesReadOnly, openStageReadOnly, unpickCandidate } from '../core/stages/state'
-import { CHARACTER_TASK_IPC, POSE_CUT_CANCELLED, type CharacterTaskTarget, type CharacterTasksResult, type CharacterTasksView, type RestoreTaskRequest, type ConfirmTaskRequest, type DesignPreviewRequest, type CleanupAdviceRequest, type PixelTaskAction, type PosePrepareRequest } from '../shared/characterTasks'
+import { CHARACTER_TASK_IPC, POSE_CUT_CANCELLED, type CharacterTaskTarget, type CharacterTasksResult, type CharacterTasksView, type RestoreTaskRequest, type ConfirmTaskRequest, type ConfirmTaskResult, type DesignPreviewRequest, type CleanupAdviceRequest, type PixelTaskAction, type PosePrepareRequest } from '../shared/characterTasks'
 import { rebuildTileset, TILESET_REBUILD_STAGES } from '../core/stages/rebuildTileset'
 import { resizePropCanvas } from '../core/stages/propResize'
 import type { PropCanvasSide, PropCanvasSize } from '../shared/propCanvas'
@@ -378,8 +378,9 @@ export function registerStageIpc(): void {
       if (controller) cutting.delete(key)
     }
   })
-  ipcMain.handle(CHARACTER_TASK_IPC.confirmTask, async (_event, target: CharacterTaskTarget, request: ConfirmTaskRequest) => {
+  ipcMain.handle(CHARACTER_TASK_IPC.confirmTask, async (_event, target: CharacterTaskTarget, request: ConfirmTaskRequest): Promise<ConfirmTaskResult> => {
     let message: string | undefined
+    let handedOff: boolean | undefined
     const result = await taskResult(target, async () => {
       if (target.taskId === 'pixel') {
         message = (await confirmPixelTask(target, request, () => pixelIdle(target))).message ?? undefined
@@ -390,14 +391,16 @@ export function registerStageIpc(): void {
         return readCharacterTasks(target)
       }
       if (target.taskId !== 'design') throw new Error('이 일은 기존 단계에서 확정해 주세요.')
-      message = await confirmDesignTask(target, request, await getStageRunOptions(), () => {
+      const confirmed = await confirmDesignTask(target, request, await getStageRunOptions(), () => {
         if ([DESIGN, PIXEL].some((stageId) => runs?.active({ ...target, stageId }))) {
           throw new Error('실행 결과를 처리한 뒤 확정해 주세요.')
         }
       })
+      message = confirmed.message
+      handedOff = confirmed.handedOff
       return readCharacterTasks(target)
     })
-    return result.ok && message ? { ...result, message } : result
+    return result.ok ? { ...result, ...(message ? { message } : {}), ...(handedOff === undefined ? {} : { handedOff }) } : result
   })
   ipcMain.handle(STAGE_IPC.requestLayerPictures, async (_event, target: StageTarget, hash: string, request: LayerPictureRequest): Promise<LayerPictureResult> => {
     try {

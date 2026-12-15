@@ -11,7 +11,7 @@ import { checkPixelDocument } from '../methods/pixel/checks'
 import type { FxLayer, PixelDocument, PixelLayer } from '../methods/pixel/document'
 import { setFrameDurations } from '../methods/pixel/frameChanges'
 import { gridFromRgba } from '../methods/pixel/grid'
-import { copyRect, floodFill, pasteEdits, replaceColor, type Grid } from '../methods/pixel/tools'
+import { cellAt, copyRect, floodFill, pasteEdits, replaceColor, type Grid } from '../methods/pixel/tools'
 import { PREVIEW_KINDS, renderFrame } from '../methods/pixel/render'
 import type { Rgba } from '../png'
 import { documentHash, StageStore } from '../stage'
@@ -203,6 +203,7 @@ const setCellsTool = defineTool({
   title: '칸 고치기',
   description:
     '칸마다 지금 색(before)과 바꿀 색(after)을 줍니다. 투명은 null. before가 하나라도 지금과 다르거나 baseHash가 지금 문서와 다르면 아무것도 바꾸지 않습니다. ' +
+    'spans에는 한 줄에서 같은 색으로 칠할 연속 칸을 묶어 줍니다. cells와 spans 중 하나만 씁니다. ' +
     '팔레트 밖 색은 거절됩니다. 결과에 바뀐 프레임의 전후 그림과 새 문서 해시가 옵니다.',
   readOnly: false,
   input: {
@@ -211,7 +212,9 @@ const setCellsTool = defineTool({
       .array(z.object({ x: int.min(0), y: int.min(0), before: colorOrClear, after: colorOrClear }).strict())
       .min(1)
       .max(4096)
-      .describe('고칠 칸 목록. 같은 칸을 두 번 적지 않습니다')
+      .describe('고칠 칸 목록. 같은 칸을 두 번 적지 않습니다').optional(),
+    spans: z.array(z.object({ x: int.min(0), y: int.min(0), length: int.min(1).max(4096), color: colorOrClear }).strict())
+      .min(1).max(4096).describe('x부터 오른쪽으로 length칸을 color로 칠합니다. 한 칸은 length 1, 지우기는 color null입니다.').optional()
   },
   async run(ctx, args) {
     requireEdit(ctx)
@@ -219,13 +222,23 @@ const setCellsTool = defineTool({
     const doc = (await t.stage.readDraft()).document
     const frameId = editFrame(ctx, doc, args.frame)
     assertBase(doc, args.baseHash)
+    if (!!args.cells === !!args.spans) throw new Error('cells와 spans 중 하나만 주세요.')
+    const cells = args.cells ?? []
+    if (args.spans) {
+      if (args.spans.reduce((count, span) => count + span.length, 0) > 4096) throw new Error('한 번에 4096칸까지 고칠 수 있습니다.')
+      const grid = await layerGrid(doc, t.ctx, args.layer, frameId)
+      for (const { x, y, length, color } of args.spans) {
+        if (x + length > grid.width || y >= grid.height) throw new Error(`캔버스 밖 줄: (${x}, ${y})부터 ${length}칸`)
+        for (let col = x; col < x + length; col++) cells.push({ x: col, y, before: cellAt(grid, col, y), after: color })
+      }
+    }
     const seen = new Set<string>()
-    for (const c of args.cells) {
+    for (const c of cells) {
       const at = `${c.x},${c.y}`
       if (seen.has(at)) throw new Error(`같은 칸을 두 번 적었습니다: (${at})`)
       seen.add(at)
     }
-    return applyCells(ctx, t, doc, { ...args, frameId }, args.cells, args.scale)
+    return applyCells(ctx, t, doc, { ...args, frameId }, cells, args.scale)
   }
 })
 

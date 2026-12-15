@@ -55,7 +55,7 @@ export async function pixelizeStyle(
   const configured = options.runDefaults?.[tool]
   const choice: RunChoice = {
     tool, model: configured?.model ?? PIXELIZATION_MODELS[tool],
-    account: tool === 'agy' ? null : options.runDefaults?.[tool].account ?? null, effort: null
+    account: tool === 'agy' ? null : options.runDefaults?.[tool].account ?? null, effort: tool === 'codex' ? 'medium' : null
   }
   const { asset } = ctx
   const { defaults } = await readCharacterSpec(asset)
@@ -94,12 +94,12 @@ export async function pixelizeStyle(
         await startAi()
         const prompt = [
           '픽셀화 초안을 손질합니다. 첨부는 이 작업의 생김새 기준 시안입니다.',
-          'pixel_read로 body 레이어의 f1 컷과 현재 그림을 읽습니다. 첨부 시안의 자세와 실루엣을 살리고 남길 특징이 작은 크기에서도 보이도록 필요한 칸을 고칩니다.',
+          'pixel_read(layer: body, frame: f1)로 초안 그림, 좌표 격자와 문서 해시를 함께 읽습니다. 시안의 자세와 실루엣을 살리고 남길 특징이 작은 크기에서도 보이도록 필요한 곳을 고칩니다.',
           `캔버스 ${target.width}×${target.height}칸, 키 ${target.characterHeight}칸, 팔레트 ${palette.join(', ')}를 지킵니다. 본체는 바닥에서 한 칸 위에 놓고 둘레 한 칸은 모두 비웁니다. 모든 칸은 불투명하거나 완전히 투명합니다.`,
           pixelStyleRules(style?.pixelization),
           featureNotes(features),
           `시작 전에 읽고 지킬 규칙\n\n${rules}`,
-          '칸을 바꿀 때는 읽은 색과 문서 해시를 씁니다. pixel_preview로 결과를 보고 마치면 짧게 답합니다.'
+          '고칠 곳을 모아 pixel_set_cells 한 번에 보냅니다. 읽은 문서 해시를 baseHash로 주고, 같은 색으로 바꿀 연속 칸은 spans의 {x, y, length, color}로 한 줄씩 묶습니다. 한 칸은 length 1, 투명은 color null입니다. 도구가 돌려준 전후 그림으로 확인하고 짧게 답합니다. 앱이 크기와 팔레트, 키와 여백을 검사합니다.'
         ].filter(Boolean).join('\n\n')
         await runPixelization(choice, cwd, signal,
           { url: server.url, token: key.token })({ prompt, images: [sourcePath] })

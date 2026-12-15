@@ -6,7 +6,7 @@ import { appendDesignCandidates, createCharacter, pickCandidate } from '../../sr
 import { readCharacterSpec, writeCharacterSpec } from '../../src/core/stages/character'
 import { readCharacterTasks, restoreVersionAsDraft } from '../../src/core/stages/characterTasks'
 import { confirmDesignTask, previewDesign } from '../../src/core/stages/designPreview'
-import { actDesignRedraw, readDesignRedraw } from '../../src/core/stages/designRedraw'
+import { actDesignRedraw, readDesignRedraw, runDesignPixelization } from '../../src/core/stages/designRedraw'
 import { prepareStageRun, probePixelGrid, runPixelStage } from '../../src/core/stages/runs'
 import { StageStore, documentHash } from '../../src/core/stage'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
@@ -94,7 +94,7 @@ describe('고른 시안 픽셀 변환', () => {
     let attempts = 0
     await expect(confirmDesignTask(task, { previewKey: result.previewKey, confirmHash: again }, options, () => {
       if (++attempts > 1) throw new Error('기록 중단')
-    })).resolves.toContain('인계')
+    })).resolves.toMatchObject({ handedOff: false, message: expect.stringContaining('인계') })
     const stopped = await readCharacterTasks(target)
     expect(stopped.tasks[0].confirmHash).toBe(again)
     await confirmDesignTask(task, { confirmHash: again }, options, () => {})
@@ -186,7 +186,7 @@ describe('고른 시안 픽셀 변환', () => {
     let attempts = 0
     await expect(confirmDesignTask(task, { previewKey, confirmHash }, options, () => {
       if (++attempts > 1) throw new Error('기록 중단')
-    })).resolves.toContain('인계')
+    })).resolves.toMatchObject({ handedOff: false, message: expect.stringContaining('인계') })
     const stopped = await readCharacterTasks(target)
     expect(stopped.tasks[0].confirmHash).toBe(confirmHash)
     expect(stopped.tasks[1].fromDesign).toBe(1)
@@ -240,7 +240,7 @@ describe('고른 시안 픽셀 변환', () => {
     let attempts = 0
     await expect(confirmDesignTask(task, { confirmHash: (await readCharacterTasks(target)).tasks[0].confirmHash!, redrawRunId: 'run-b' }, options, () => {
       if (++attempts > 1) throw new Error('기록 중단')
-    })).resolves.toContain('인계')
+    })).resolves.toMatchObject({ handedOff: false, message: expect.stringContaining('인계') })
     // A newer 다시 그린 안 taken since does not change what version 1 hands over.
     await takeRedraw(asset, design, candidate.id, 'run-c')
     expect((await readCharacterTasks(target)).tasks[1].fromDesign).toBe(1)
@@ -248,6 +248,52 @@ describe('고른 시안 픽셀 변환', () => {
     expect(await pixelHash(asset)).toBe(hash)
     expect((await readCharacterTasks(target)).tasks[0].confirmHash).toBeNull()
   }, 30_000)
+
+  it.each([62, 60])('마지막 줄이 %s인 픽셀화 결과를 확인하고 인계가 끝날 때까지 유지한다', async (lastRow) => {
+    const { asset, target, candidate, design, task } = await fixture()
+    await pickCandidate(design, candidate.id)
+    const art = blankImage(64, 64)
+    for (let y = lastRow - 47; y <= lastRow; y++) {
+      for (let x = 20; x < 40; x++) setPixel(art, x, y, '#321645')
+    }
+    const ext = 'png' as const
+    const result = { hash: (await asset.blobs.put(encodePng(art), ext)).hash, ext, width: 64, height: 64, name: '픽셀화 결과' }
+    const source = { hash: candidate.blob, ext, width: 64, height: 80, name: '시안' }
+    const targetSize = { width: 64, height: 64, characterHeight: 48 }
+    const runId = 'pixelize'
+    const input = { ...design, candidateId: candidate.id, runId, source: 'design' as const, features: [] }
+    await runDesignPixelization(asset, input, source, targetSize, new AbortController().signal, async () => ({
+      draft: result, result, palette: ['#321645']
+    }))
+    const confirmHash = (await readCharacterTasks(target)).tasks[0].confirmHash!
+    const request = { confirmHash, redrawRunId: runId, pixelization: { source: input.source, targetSize } }
+    const confirm = (input = request, guard = () => {}) => confirmDesignTask(task, input, options, guard)
+    const pixelization = async () => (await readDesignRedraw(design)).candidates[candidate.id].pixelization
+    if (lastRow === 60) {
+      await expect(confirm()).rejects.toThrow(/밑.*한 줄/)
+      expect((await readCharacterTasks(target)).stages[0].versions).toHaveLength(0)
+      expect((await pixelization()).received).toBeNull()
+      return
+    }
+    await expect(confirm({ ...request, confirmHash: 'stale' })).rejects.toThrow('시안 선택')
+    await expect(confirm({ ...request, pixelization: { ...request.pixelization, targetSize: { ...targetSize, width: 48 } } }))
+      .rejects.toThrow('목표 크기')
+    await expect(confirmDesignTask(task, { ...request, pixelization: { source: 'improved', targetSize } }, options, () => {}))
+      .rejects.toThrow('원본이 바뀌었습니다')
+    await expect(confirm(request, () => { throw new Error('시안 실행 중') })).rejects.toThrow('시안 실행 중')
+    expect((await readCharacterTasks(target)).stages[0].versions).toHaveLength(0)
+    expect((await pixelization()).last?.state).toBe('ready')
+    let attempts = 0
+    await expect(confirm(request, () => {
+      if (++attempts > 1) throw new Error('기록 중단')
+    })).resolves.toMatchObject({ handedOff: false })
+    expect((await pixelization()).last?.state).toBe('ready')
+    expect((await pixelization()).received).toBeNull()
+    await expect(confirmDesignTask(task, { confirmHash }, options, () => {})).resolves.toEqual({ handedOff: true })
+    expect((await pixelization())).toMatchObject({ last: null, received: { runId, resultHash: result.hash } })
+    expect((await readCharacterTasks(target)).stages[0].versions).toHaveLength(1)
+    expect(await pixelHash(asset)).toBe(result.hash)
+  })
 
   it('리뷰 9: 미리보기는 변환이 지운 잡점을 뺀 본체 상자와 놓은 자리를 알려 준다', async () => {
     const lib = await tempLibrary()

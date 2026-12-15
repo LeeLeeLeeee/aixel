@@ -715,6 +715,7 @@ export interface DesignStyleSeen {
 
 interface PixelizationPictures {
   source: string
+  sourceHash: string
   draft: string
   result: string
   resultHash: string
@@ -759,7 +760,7 @@ export interface DesignCandidateRedraw {
   last: ({ runId: string; at: string } & DesignRedrawOutcome) | null
   /** The 다시 그린 안 taken with 받기. */
   received: { runId: string; at: string; original: string; fitted: string; fittedHash: string; width: number; height: number; colors: number; outside: number | null } | null
-  improved: { runId: string; at: string; src: string } | null
+  improved: { runId: string; at: string; src: string; hash: string } | null
   pixelization: DesignPixelizationView
   /** 쓸 그림 for 확정. */
   use: 'preview' | 'redraw'

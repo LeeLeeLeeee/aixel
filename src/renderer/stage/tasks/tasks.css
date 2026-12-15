@@ -755,7 +755,8 @@ button.px-flow-step {
   text-overflow: ellipsis;
 }
 .px-panel {
-  min-height: 640px;
+  /* 비교 영역 560px, 도구 막대 세 줄 132px, 닫힌 초안 36px, 사이 여백 18px. */
+  min-height: 746px;
 }
 .px-row {
   grid-template-columns: repeat(2, minmax(0, 1fr)) 120px;

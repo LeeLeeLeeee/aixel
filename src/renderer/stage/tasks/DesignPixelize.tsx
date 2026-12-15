@@ -194,7 +194,7 @@ export type PixelizeState =
 
 /** 픽셀화's word, the same on its card and on the flow line. */
 export function pixelizeStateWord(state: PixelizeState, received: boolean): string {
-  return state.kind === 'draft' ? '초안 만드는 중' : state.kind === 'ai' ? `${RUN_TOOL_LABELS[state.tool]} 손질 중 · ${state.seconds}초`
+  return state.kind === 'draft' ? `초안 만드는 중 · ${state.seconds}초` : state.kind === 'ai' ? `${RUN_TOOL_LABELS[state.tool]} 손질 중 · ${state.seconds}초`
     : state.kind === 'ready' ? '받기 전' : state.kind === 'failed' ? '픽셀화하지 못함' : received ? '받음'
       : state.kind === 'canceled' ? '그만둠' : '없음'
 }
@@ -203,7 +203,7 @@ export function pixelizeStateWord(state: PixelizeState, received: boolean): stri
  * 픽셀화 card: 목표 크기(바꾸기), 원본, 진행, 그만두기, 실패 까닭. 받기 is the main button (it goes on to 픽셀 손질, where
  * the details are fixed by hand); 다시 픽셀화 and 버리기 stay small. No automatic second pass.
  */
-export function PixelizeCard({ state, received, target, setTarget, tool, setTool, source, setSource, improved, why, busy, onStart, onStop, onDecide }: {
+export function PixelizeCard({ state, received, target, setTarget, tool, setTool, source, setSource, improved, why, takeWhy, heightWhy, busy, onStart, onStop, onDecide }: {
   state: PixelizeState
   received: boolean
   target: PixelizeTarget | null
@@ -215,6 +215,8 @@ export function PixelizeCard({ state, received, target, setTarget, tool, setTool
   /** A 개선한 시안 has been taken (원본 can be it). */
   improved: boolean
   why: string | null
+  takeWhy: string | null
+  heightWhy: string | null
   busy: boolean
   onStart: () => void
   onStop: () => void
@@ -225,9 +227,11 @@ export function PixelizeCard({ state, received, target, setTarget, tool, setTool
   const word = pixelizeStateWord(state, received)
   const parsed = editing ? { width: Number(editing.width), height: Number(editing.height), characterHeight: Number(editing.characterHeight) } : null
   const valid = parsed !== null && [parsed.width, parsed.height, parsed.characterHeight].every((n) => Number.isInteger(n) && n >= 8 && n <= 512)
-    && parsed.characterHeight <= parsed.height
+    && parsed.characterHeight <= parsed.height - 2
+  const warning = parsed && parsed.characterHeight > parsed.height - 2 ? '키는 위아래에 한 칸씩을 비워야 합니다.'
+    : heightWhy ?? (state.kind === 'ready' ? takeWhy : null)
   const field = (key: 'width' | 'height' | 'characterHeight', name: string) => editing ? (
-    <input className="px-size-input" type="number" min={8} max={512} aria-label={name} value={editing[key]}
+    <input className="px-size-input" type="number" min={8} max={key === 'characterHeight' && parsed ? Math.min(512, parsed.height - 2) : 512} aria-label={name} value={editing[key]}
       onChange={(e) => setEditing({ ...editing, [key]: e.currentTarget.value })} />
   ) : null
   const off = running || busy || editing !== null
@@ -279,15 +283,15 @@ export function PixelizeCard({ state, received, target, setTarget, tool, setTool
           <span className="hint hint-warn px-card-line">{state.error.split('\n')[0]}</span>
           <ErrorDetail text={state.error} />
         </>
-      ) : null}</div>
+      ) : warning ? <span className="hint hint-warn">{warning}</span> : null}</div>
       <div className="redraw-decide">
         {running ? (
           <button type="button" className="btn redraw-main" onClick={onStop}>그만두기</button>
         ) : state.kind === 'ready' ? (
           <>
             <button type="button" className="btn" disabled={busy} onClick={() => onDecide(false)}>버리기</button>
-            <button type="button" className="btn" disabled={busy || why !== null} title={why ?? undefined} onClick={onStart}>다시 픽셀화</button>
-            <button type="button" className="btn btn-primary redraw-main" disabled={busy} onClick={() => onDecide(true)}>받기 · 픽셀 손질로</button>
+            <button type="button" className="btn" disabled={off || why !== null} title={why ?? undefined} onClick={onStart}>다시 픽셀화</button>
+            <button type="button" className="btn btn-primary redraw-main" disabled={off || takeWhy !== null} title={takeWhy ?? undefined} onClick={() => onDecide(true)}>받기 · 픽셀 손질로</button>
           </>
         ) : (
           <button type="button" className="btn redraw-main" disabled={why !== null || editing !== null} title={why ?? undefined} onClick={onStart}>
