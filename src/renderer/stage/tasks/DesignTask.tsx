@@ -11,7 +11,7 @@ import { timesText } from '../../../shared/bodySize'
 import { taskCompareLine, TaskCompareBar, TaskPicture, useTaskCompare, useTaskDiff } from './TaskCompare'
 import { designBatch, firstTask, isEnded, josa, redoBlock, redoTask, scopeText, stageRun, workerFor, workerLabel, type RedoForm } from '../words'
 import {
-  boxToPixels, boxToShare, ErrorDetail, FEATURE_COLORS, FeatureCard, FeaturePicture, fitShares, mapBox, runRedraw, SideBySideToggle,
+  boxToShare, ErrorDetail, featureForAi, FEATURE_COLORS, FeatureCard, FeaturePicture, fitShares, mapBox, runRedraw, SideBySideToggle,
   StyleImagesColumn, styleWord, UNREADABLE_STYLE, useDesignRedrawView, type FeatureEdit
 } from './DesignRedraw'
 import {
@@ -452,7 +452,7 @@ export function useDesignTask({ root, assetId, stage, task, runs, setMessage, se
   // 픽셀화 원본: the 개선한 시안 taken, unless the person picked the 시안 (or skipped 이미지 개선).
   const source: 'improved' | 'design' = sourcePick === 'design' || skipped || !improved ? 'design' : 'improved'
   const pxTarget = targetPick ?? redraw.view?.pixelizationDefaults ?? null
-  const featurePixels = (): DesignFeature[] => pickedCandidate ? (record?.features ?? []).map(({ id, name, note, box }) => ({ id, name, note, box: boxToPixels(box, pickedCandidate) })) : []
+  const featurePixels = (): DesignFeature[] => pickedCandidate ? (record?.features ?? []).map((f) => featureForAi(f, pickedCandidate)) : []
 
   const busyWhy = going ? '시안 요청 중' : !!busy || refreshing ? '작업 중' : edit ? '남길 특징 고치는 중' : redrawing ? '이미지 개선 중' : pixelizing ? '픽셀화 중' : null
   const improveWhy = !pickedCandidate ? '고른 시안 없음' : styleOff ?? busyWhy
@@ -631,20 +631,22 @@ export function useDesignTask({ root, assetId, stage, task, runs, setMessage, se
     </div>
   ) : null
   const editing = edit ? (edit.kind === 'move' ? `${record?.features?.find(({ id }) => id === edit.id)?.name ?? '특징'} 옮기는 중` : '특징 더하는 중') : null
+  // Of an ended 이미지 개선 and 픽셀화, the newer one speaks first (건너뛰기 comes after the 이미지 개선 it skips).
+  const pxEnded = pxState.kind === 'failed' ? '픽셀화하지 못함'
+    : pxState.kind === 'canceled' ? (pxReceived ? '픽셀화 그만둠 · 받은 결과 그대로' : '픽셀화 그만둠') : null
+  const improveEnded = skipped ? '이미지 개선 건너뜀'
+    : improveState.kind === 'failed' ? '이미지 개선하지 못함'
+      : improveState.kind === 'canceled' ? (improved ? '이미지 개선 그만둠 · 받은 시안 그대로' : '이미지 개선 그만둠') : null
+  const pxNewer = pxError !== null || (pxLast !== null && (skipped || !last || Date.parse(pxLast.at) >= Date.parse(last.at)))
   const status = editing ?? (running ? `이미지 개선 중 · ${seconds(running.startedAt)}초`
     : pxState.kind === 'draft' ? '픽셀화 · 초안 만드는 중'
       : pxState.kind === 'codex' ? `픽셀화 · Codex 손질 중 · ${pxState.seconds}초`
         : pxState.kind === 'ready' ? '픽셀화 · 받기 전'
           : improvedReady ? '이미지 개선 · 받기 전'
-            : pxState.kind === 'failed' ? '픽셀화하지 못함'
-              : skipped && pxState.kind === 'none' ? '이미지 개선 건너뜀'
-              : improveState.kind === 'failed' ? '이미지 개선하지 못함'
-                : improveState.kind === 'canceled' ? (improved ? '이미지 개선 그만둠 · 받은 시안 그대로' : '이미지 개선 그만둠')
-                  : pxState.kind === 'canceled' ? (pxReceived ? '픽셀화 그만둠 · 받은 결과 그대로' : '픽셀화 그만둠')
-                    : useRedraw ? '픽셀화 결과 받음'
-                      : skipped ? '이미지 개선 건너뜀'
-                        : improved ? '개선한 시안 받음'
-                          : pickedCandidate ? `시안 ${pickedCandidate.number} 고름` : null)
+            : (pxNewer ? pxEnded ?? improveEnded : improveEnded ?? pxEnded)
+              ?? (useRedraw ? '픽셀화 결과 받음'
+                : improved ? '개선한 시안 받음'
+                  : pickedCandidate ? `시안 ${pickedCandidate.number} 고름` : null))
   const referenceNotice = runs.filter((r) => r.target.stageId === stage.def.id && (r.task.kind === 'stage' || r.task.kind === 'redo'))
     .sort((a, b) => b.number - a.number)[0]?.progress.referenceNotice
   const statusLine = <p className="hint redraw-status" role="status">{[status, referenceNotice].filter(Boolean).join(' · ')}{redrawError ? <span className="hint-warn"> · {redrawError}</span> : null}{redraw.error ? <span className="hint-warn"> · {redraw.error}</span> : null}</p>
