@@ -56,7 +56,7 @@ export const sceneMethod: DrawingMethod<SceneDocument> = {
     return marks.map(({ x, y, width, height, label }) => ({ left: x * scale, top: y * scale, width: width * scale, height: height * scale, label }))
   },
   async output(doc, ctx) {
-    if (!doc.render || ctx.stage?.id !== render) throw new Error('다른 에셋에서 쓸 렌더 세트를 먼저 확정해 주세요.')
+    if (!doc.render || (ctx.stage?.id !== render && ctx.stage?.id !== motion)) throw new Error('다른 에셋에서 쓸 렌더 세트를 먼저 확정해 주세요.')
     const [blocker] = await checkSceneRenderProvenance(doc, ctx)
     if (blocker) throw new Error(blocker.text)
     return { shape: 'picture-set', set: doc.render.pictureSet }

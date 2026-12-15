@@ -1,4 +1,6 @@
 import { LayeredSendDialog } from '../layers/LayeredSendDialog'
+import { KindWorkspace } from '../workspace/assets/KindWorkspace'
+import { StageWorkspace, stageWorkspaceTasks, type StageWorkspaceProps } from '../workspace/assets/StageWorkspace'
 import { LayersStage } from './LayersStage'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { FinishSetting } from './FinishSetting'
@@ -1021,6 +1023,26 @@ export function StageBody(p: BodyProps): React.JSX.Element {
   const align01 = (sourceStageId: string | undefined, pixel: string | null): string | null => (
     pixel02 && sourceStageId === '01-design' && stage.kindPanel?.panel !== 'tileset' ? pixel : null
   )
+  const renderScene = (workspace?: StageWorkspaceProps): React.JSX.Element => {
+    const makeFrom = (version: StageVersionRow | null, why: string | null, secondary = false) => (traits.sceneRender || (workspace && sceneRenderStage)) ? {
+      why,
+      secondary,
+      onMake: (set: SceneSetView, cut: SceneCutKey) => {
+        if (version) p.onCreateFromRender({ version: { assetId, stageId: stage.def.id, version: version.version, hash: version.documentHash }, set, cut })
+      }
+    } : undefined
+    const makeWhy = latest && (sameAsLatest || !stage.draft) ? null : `${next}판 확정 필요`
+    return (
+      <ScenePlayer key={workspace ? stage.def.id : undefined} workspace={workspace} target={target} version={stage.draft && !(workspace && sameAsLatest) ? null : latest?.version ?? null}
+        readKey={stage.draft?.documentHash ?? latest?.documentHash ?? 'none'}
+        label={stage.draft && !sameAsLatest ? '작업본 · 확정 전' : latest ? `${latest.version}판 확정` : '작업본 없음'}
+        open={chosen ? { checkId: chosen.check.id, marks: checkMarks } : null} backdrop={backdrop}
+        make={makeFrom(latest, makeWhy)} comparison={!workspace && comparedScene && pairWanted ? {
+          version: comparedScene.version, readKey: comparedScene.documentHash, label: `${comparedScene.version}판 · 비교 중`,
+          make: makeFrom(comparedScene, null, true), opacity: overlayOpacity
+        } : undefined} />
+    )
+  }
   const picture = (() => {
     if (stage.def.candidates) {
       return <Candidates stage={stage} redos={designRedos} backdrop={backdrop} onPick={(id) => void pickCandidate(id)} disabled={p.busy || kindDesign.why !== null} />
@@ -1110,26 +1132,7 @@ export function StageBody(p: BodyProps): React.JSX.Element {
         />
       )
     }
-    if (sceneRenderStage) {
-      const makeFrom = (version: StageVersionRow | null, why: string | null, secondary = false) => traits.sceneRender ? {
-        why,
-        secondary,
-        onMake: (set: SceneSetView, cut: SceneCutKey) => {
-          if (version) p.onCreateFromRender({ version: { assetId, stageId: stage.def.id, version: version.version, hash: version.documentHash }, set, cut })
-        }
-      } : undefined
-      const makeWhy = latest && (sameAsLatest || !stage.draft) ? null : `${next}판 확정 필요`
-      return (
-        <ScenePlayer target={target} version={stage.draft ? null : latest?.version ?? null}
-          readKey={stage.draft?.documentHash ?? latest?.documentHash ?? 'none'}
-          label={stage.draft && !sameAsLatest ? '작업본 · 확정 전' : latest ? `${latest.version}판 확정` : '작업본 없음'}
-          open={chosen ? { checkId: chosen.check.id, marks: checkMarks } : null} backdrop={backdrop}
-          make={makeFrom(latest, makeWhy)} comparison={comparedScene && pairWanted ? {
-            version: comparedScene.version, readKey: comparedScene.documentHash, label: `${comparedScene.version}판 · 비교 중`,
-            make: makeFrom(comparedScene, null, true), opacity: overlayOpacity
-          } : undefined} />
-      )
-    }
+    if (sceneRenderStage) return renderScene()
     if (stage.directionPictures?.length) {
       // 판 비교: the compared version's row above, unless it is the picture already shown (no draft, latest compared).
       return (
@@ -1731,6 +1734,81 @@ export function StageBody(p: BodyProps): React.JSX.Element {
           onTransform={(transform) => void editTile((hash) => window.aixelStages.transformTile(target, transform, hash))}
           onPreview={(transform) => window.aixelStages.previewTileTransform(target, transform, draftHash ?? '')} /> : null}
       </>} />
+  }
+
+  const kindPanel = stage.kindPanel
+  const finishValue = kindPanel?.finish
+  const kindFinish = kindPanel?.panel === 'item' || kindPanel?.panel === 'prop'
+  const propLayers = kindPanel?.layered?.kind === 'prop' ? kindPanel.layered : null
+  const paintWork = paintRefine || (traits.paint && !!stage.methodScript)
+  if (workspaceOn && !p.classic && (kindFinish || propLayers || stage.propCanvas || paintWork || sceneRenderStage)) {
+    const openEditor = (id = stage.def.id) => p.onEditor(id, graph.method, undefined, undefined, true)
+    const busyWhy = p.busy ? '처리하는 중' : null
+    const canReview = !stage.heldWhy && !upstreamShown
+    const needsConfirm = step?.kind === 'confirm' || (canReview && !!stage.draft && !isLatest && !sendable)
+    let command: WorkspaceCommand | null = null
+    if (going) command = { id: 'cancel', label: '실행 취소', run: () => void cancel(), disabledWhy: run?.stopping ? '멈추는 중' : null }
+    else if (paintRefine && waiting) command = { id: 'compare', label: '보정 결과 비교', run: () => openEditor(), disabledWhy: busyWhy ?? (!ownDraft ? editWhy : null) }
+    else if (waiting) command = { id: 'accept', label: '받기', run: () => void accept(false),
+      disabledWhy: busyWhy ?? (!result || review.reading ? '결과 읽는 중' : picksMissing ? '겹친 칸을 골라 주세요' : null) }
+    else if (step?.kind === 'render' || (sceneRenderStage && sceneRender.empty && canReview)) command = { id: 'render', label: sceneRender.label, run: sceneRender.send, disabledWhy: sceneRender.why }
+    else if (step?.kind === 'first-run' || step?.kind === 'restart-run' || (firstRun && canReview && !paintWork && !sceneRenderStage)) command = { id: 'run', label: '실행',
+      disabledWhy: busyWhy ?? sendWhy,
+      run: () => void (step?.kind === 'restart-run' ? send({ kind: 'redo', redo: { kind: 'restart', reason: null } }) : send()) }
+    else if (kindFinish && needsConfirm && recheck?.why === null && stage.confirmWhy) command = {
+      id: 'check', label: '다시 검사', run: recheck.onRun
+    }
+    else if (needsConfirm) command = { id: 'confirm', label: confirmLabel(stage, next), run: () => void confirm(),
+      disabledWhy: busyWhy ?? stage.confirmWhyWithoutBodyRun ?? stage.confirmWhy ?? (stage.confirmReason && !confirmReason.trim() ? '확정 까닭 필요' : null) }
+    else if (sendable && !sendable.exportVersion) command = { id: 'send', label: '게임에 보내기', run: () => void sendToGame(),
+      disabledWhy: busyWhy ?? stage.sendWhy ?? gameError ?? (game ? null : '내보내기 상태를 읽는 중입니다…') }
+    else if (sendable?.exportVersion) command = { id: 'sent', label: '보냄', run: () => {}, disabledWhy: SENT_SUCCESS }
+    else if (stage.state === 'confirmed' && following && !scenePlayer) command = { id: 'next', label: '다음 단계로', run: () => p.onStage(following.def.id) }
+
+    const settings = <>
+      {stage.propCanvas && <PropCanvasCard key={assetId} target={target} view={stage.propCanvas} draftHash={draftHash ?? null}
+        why={stage.heldWhy ?? rigBusyWhy ?? busyWhy} onOpen={p.onStage} />}
+      {kindFinish && kindPanel && <KindCard view={kindPanel} edit={finishEditing} pickOnPicture={false} />}
+      <AssetInputsCard root={root} inputs={stage.assetInputs ?? []} changes={stage.upstream} why={stage.heldWhy ?? rigBusyWhy} onChoose={choose} />
+      {step?.kind === 'send' || step?.kind === 'first-run' ? nextNode : null}
+      {stage.confirmReason && <section className="card">
+        <label htmlFor="f3-confirm-reason">검사 결과를 보고 확정하는 까닭</label>
+        <p className="hint">{stage.confirmReason.text}</p>
+        <textarea id="f3-confirm-reason" className="input textarea textarea-sm" maxLength={CONFIRM_REASON_LIMIT}
+          value={confirmReason} onChange={(event) => setConfirmReason(event.target.value)} />
+      </section>}
+      {!paintRefine && action}
+    </>
+    const frame: StageWorkspaceProps = {
+      root, task: stage.def.label, state: chip?.text ?? shownTitle, next: command,
+      crumbs: [{ label: '라이브러리', onClick: p.onLibrary }, { label: p.assetName }],
+      tasks: stageWorkspaceTasks(stages, stage.def.id, p.onStage),
+      checks: (stage.checks?.checks ?? []).flatMap(({ ok, id, label, level, text }) => ok || level === 'notice' ? [] : [{ id, label, level, where: text }]),
+      onCheck: ({ id }) => checks.select(checks.selected === id ? null : id),
+      note: sendError?.version === sendable?.version && sendError ? sendError.text : stage.heldWhy ?? shownMessage,
+      settings, settingsLabel: stage.propCanvas ? '그림판 크기' : sceneRenderStage ? '렌더 설정' : kindFinish ? '마무리 설정' : '설정',
+      viewMenu: p.onClassic ? [{ id: 'classic', label: '단계 화면', run: () => p.onClassic?.(stage.def.id) }] : undefined
+    }
+    const content = kindPanel && (finishValue?.kind === 'item' || finishValue?.kind === 'prop') && size && shownPreview && !waiting && !upstreamShown
+      ? <KindWorkspace key={stage.def.id} {...frame} root={root} place={{ assetId, stageId: stage.def.id }}
+        finish={finishValue} view={kindPanel} size={size} src={shownPreview} edit={finishEditing}
+        onSize={finishValue.kind === 'prop' && stages.some(({ propCanvas }) => !!propCanvas) ? () => p.onStage('04-touch') : undefined} />
+      : scenePlayer ? renderScene(frame)
+        : <StageWorkspace key={stage.def.id} {...frame}
+          bar={<>{onEditor && !propLayers && <button type="button" className="ws-btn" disabled={p.busy || !!editWhy}
+            onClick={() => openEditor()}>{paintRefine ? '2D 편집기 열기' : editLabel}</button>}
+            {waiting && !paintRefine && <button type="button" className="ws-btn" disabled={p.busy} onClick={() => void discard()}>버리기</button>}</>}
+          canvas={<div className="f3-stage-canvas">{propLayers ? <LayersStage target={target} stage={stage} view={propLayers}
+            seenHash={draftHash ?? null} busy={p.busy} onApply={(reply) => p.applyStage(reply, stage.def.id)}
+            onEditPaint={openEditor} onEditBase={() => openEditor()} /> : picture}</div>} />
+    return <>
+      {content}
+      {layeredSend !== null && <LayeredSendDialog root={root} assetId={assetId} title={p.assetName} version={layeredSend}
+        defaultGameId={game?.gameId} onClose={() => setLayeredSend(null)} onSent={(message) => {
+          p.setMessage(message)
+          p.onGraphChanged()
+        }} />}
+    </>
   }
 
   return (

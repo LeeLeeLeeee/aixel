@@ -346,7 +346,7 @@ function ScreenOf({ result, setResult, screen, setScreen, pathDirty }: {
       onMotions={() => setScreen({ kind: 'motion', assetId, stageId: null })} note={screen.note ?? null}
       onOpenBody={(id) => setScreen({ kind: 'bodyPlan', id })} onPlansChanged={bodies.reload} />
     const MethodEditor = METHOD_EDITORS.get(screen.method ?? '')
-    if (MethodEditor && stageId) return <MethodEditor target={{ root: library.root, assetId, stageId }}
+    if (MethodEditor && stageId) return <MethodEditor target={{ root: library.root, assetId, stageId }} workScreen={workspace && !fromClassic}
       onBack={toLibrary} onStage={returnToOrigin ?? (() => setScreen({ kind: 'stage', assetId, stageId, note: null }))} />
     const motionStageId = stageId && isMotionStage(stageId) ? stageId : null
     const motion = (frameIds?: string[]): void => setScreen({

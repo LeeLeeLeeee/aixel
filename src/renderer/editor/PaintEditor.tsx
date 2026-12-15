@@ -2,6 +2,9 @@ import { shortcutKey } from '../common/shortcutKey'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent } from 'react'
 import type { PaintChange, PaintLayerSettings, PaintPoint, PaintRect, PaintTile, PaintTileChange } from '../../shared/paint'
 import { PAINT_EDITOR_STAGE, type PaintComparison, type PaintEditorTarget, type PaintEditorView } from '../../shared/paintEditor'
+import { StageWorkspace } from '../workspace/assets/StageWorkspace'
+import { WorkspaceRows } from '../workspace/WorkspaceFrame'
+import { placeOf, rememberPlace } from '../workspace/place'
 import { StepChips } from '../common/StepChips'
 import { errorMessage, useDraftEditor } from '../common/useDraftEditor'
 import { PaintRedraw, useRedrawResult } from './PaintRedraw'
@@ -95,17 +98,18 @@ export function PaintEditor(props: MethodEditorProps): React.JSX.Element {
   return <DraftEditor key={assetId} {...props} target={target} />
 }
 
-function DraftEditor({ target, onBack, onStage }: DraftEditorProps): React.JSX.Element {
+function DraftEditor({ target, onBack, onStage, workScreen }: DraftEditorProps): React.JSX.Element {
+  const [place] = useState(() => workScreen ? placeOf(target.root, target.assetId, target.stageId) : null)
   const [loaded, setLoaded] = useState<Loaded | null>(null)
   const loadedRef = useRef<Loaded | null>(null)
-  const [activeId, setActiveId] = useState('')
+  const [activeId, setActiveId] = useState(place?.layerId ?? '')
   const [tool, setTool] = useState<Tool>('brush')
   const [color, setColor] = useState('#ff9159')
   const [size, setSize] = useState(16)
   const [opacity, setOpacity] = useState(100)
-  const [zoom, setZoom] = useState(1)
+  const [zoom, setZoom] = useState(place?.view?.zoom ?? 1)
   const [zoomWhy, setZoomWhy] = useState<string | null>(null)
-  const [pan, setPan] = useState<PaintPoint>({ x: 0, y: 0 })
+  const [pan, setPan] = useState<PaintPoint>({ x: place?.view?.scrollLeft ?? 0, y: place?.view?.scrollTop ?? 0 })
   const [workspace, setWorkspace] = useState({ width: 1, height: 1 })
   const [position, setPosition] = useState<PaintPoint | null>(null)
   const [values, setValues] = useState(INITIAL)
@@ -117,7 +121,7 @@ function DraftEditor({ target, onBack, onStage }: DraftEditorProps): React.JSX.E
   const [comparison, setComparison] = useState<PaintComparison | null>(null)
   const [baseline, setBaseline] = useState(0)
   const [showMask, setShowMask] = useState(true)
-  const [showResult, setShowResult] = useState<string | null>(null)
+  const [showResult, setShowResult] = useState<string | null>()
   const [overlap, setOverlap] = useState(false)
   const [revision, redraw] = useState(0)
   const drawing = useRef<Gesture | null>(null)
@@ -145,12 +149,18 @@ function DraftEditor({ target, onBack, onStage }: DraftEditorProps): React.JSX.E
   const waitingId = run?.state === 'done' && run.decision === 'waiting' ? run.runId : null
   const resultRead = useRedrawResult(waitingId, view?.hash ?? null)
   const result = resultRead?.result ?? null
-  const comparingRun = showResult !== null && showResult === waitingId
+  const comparingRun = !!waitingId && (showResult === waitingId || (workScreen === true && showResult === undefined))
 
   useEffect(() => () => {
     for (const image of loadedRef.current?.images.values() ?? []) image.close()
     loadedRef.current = null
   }, [])
+
+  useEffect(() => {
+    if (!workScreen || !layer) return
+    rememberPlace(target.root, { assetId: target.assetId, stageId: target.stageId,
+      layerId: layer.id, view: { zoom, scrollLeft: pan.x, scrollTop: pan.y } })
+  }, [workScreen, target, layer?.id, zoom, pan])
 
   useLayoutEffect(() => {
     const box = workspaceRef.current
@@ -158,7 +168,7 @@ function DraftEditor({ target, onBack, onStage }: DraftEditorProps): React.JSX.E
     const observer = new ResizeObserver(([entry]) => setWorkspace({ width: entry.contentRect.width, height: entry.contentRect.height }))
     observer.observe(box)
     return () => observer.disconnect()
-  }, [])
+  }, [workScreen])
 
   useEffect(() => {
     if (!compare || !view) return
@@ -498,166 +508,210 @@ function DraftEditor({ target, onBack, onStage }: DraftEditorProps): React.JSX.E
   const overlayOpacity = compareMode === 'overlay' ? compareOpacity : undefined
   const hasPair = comparingRun ? !!result?.beforePreview && !!result.afterPreview && !(overlap && result.detail.overlapPreview)
     : compare && !!before && !!comparison?.after
+  const openResult = () => { setCompare(false); setOverlap(false); setShowResult(waitingId) }
+  const toggleCompare = () => { setComparison(null); setShowResult(null); setCompare(!compare) }
+  const tools = (Object.entries(TOOLS) as [Tool, string][]).map(([value, label]) => (
+    <button key={value} type="button" className="ed-tool" aria-pressed={tool === value} onClick={() => chooseTool(value)}
+      style={{ background: tool === value ? '#262626' : 'transparent', color: tool === value ? '#ffffff' : '#a3a3a3' }}>
+      <svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20"><path d={TOOL_ICONS[value]} /></svg>
+      <span>{label}</span>
+    </button>
+  ))
+  const canvas = (
+    <div className="pe-view" ref={workspaceRef}>
+      {comparingRun ? result?.beforePreview && result.afterPreview ?
+        overlap && result.detail.overlapPreview ?
+          <Single src={result.detail.overlapPreview} label="겹친 픽셀 표시" marks={[]} paint={null} backdrop="dark" /> :
+          <Slider before={result.beforePreview} beforeLabel="AI가 받은 그림" after={result.afterPreview}
+            afterLabel="AI 그림" marks={[]} backdrop="dark" opacity={overlayOpacity} /> : <p>다시 그린 그림 읽는 중…</p> :
+        compare ? before && comparison ? <Slider before={before.png} beforeLabel={before.label}
+        after={comparison.after} afterLabel="지금 작업본" marks={[]} backdrop="dark" opacity={overlayOpacity} /> : <p>{comparison ? '비교할 판 없음' : '비교할 그림 읽는 중…'}</p> :
+          doc ? <><canvas className="pe-canvas" aria-label="2D 그림 캔버스" ref={display} width={doc.canvas.width} height={doc.canvas.height}
+            style={{ width: doc.canvas.width * scale, height: doc.canvas.height * scale, translate: `calc(-50% + ${pan.x}px) calc(-50% + ${pan.y}px)`,
+              cursor: tool === 'pan' || tool === 'transform' ? 'grab' : 'crosshair' }}
+            onPointerDown={begin} onPointerMove={move} onPointerUp={(e) => end(e)} onPointerCancel={(e) => end(e, true)}
+            onLostPointerCapture={(e) => end(e, true)} onPointerLeave={() => setPosition(null)}
+            onWheel={(e) => { if (e.deltaY) zoomBy(e.deltaY > 0 ? -0.25 : 0.25) }} />
+            {transformHandles}</> : <p>작업본 읽는 중…</p>}
+      {compare || comparingRun ? <CompareView pair={hasPair} mode={compareMode} setMode={setCompareMode} opacity={compareOpacity} setOpacity={setCompareOpacity} /> : null}
+    </div>
+  )
+  const footerControls = (
+    <footer className="pe-footer">
+      <span>{doc && `${doc.canvas.width}×${doc.canvas.height}px`}{position && doc &&
+        position.x >= 0 && position.y >= 0 && position.x < doc.canvas.width && position.y < doc.canvas.height ? ` · (${position.x}, ${position.y})` : ''}</span>
+      <button className="ed-btn-sm" type="button" disabled={!!undoWhy} onClick={() => void history('undo')}>되돌리기</button>
+      <button className="ed-btn-sm" type="button" disabled={!!redoWhy} onClick={() => void history('redo')}>다시 하기</button>
+      <span className="pe-history-why">{[undoWhy, redoWhy].filter(Boolean).filter((value, i, all) => all.indexOf(value) === i).join(' · ') ||
+        `마지막 편집: ${view?.lastEdit?.reason ?? '없음'}`}</span>
+      {comparingRun ? <>
+        {result?.detail.overlapPreview && <label><input type="checkbox" checked={overlap}
+          onChange={(e) => setOverlap(e.currentTarget.checked)} /> 겹친 픽셀 표시</label>}
+        <button className="btn" type="button" onClick={() => setShowResult(null)}>편집으로 돌아가기</button>
+      </> : compare ? <label>앞 그림 <select value={baseline} onChange={(e) => setBaseline(Number(e.target.value))}>
+        {comparison?.before.length ? comparison.before.map(({ label }, i) => <option value={i} key={label}>{label}</option>) : <option value={0}>없음</option>}
+      </select></label> : <div className="pe-zoom" role="group" aria-label="보기 크기">
+        <button type="button" className="ed-btn-sm" aria-label="축소" onClick={() => zoomBy(-0.25)}>−</button>
+        <output>{Math.round(zoom * 100)}%</output>
+        <button type="button" className="ed-btn-sm" aria-label="확대" onClick={() => zoomBy(0.25)}>+</button>
+      </div>}
+      <button type="button" className="btn" onClick={() => { setPan({ x: 0, y: 0 }); setZoom(1); setZoomWhy(null) }}>화면 맞춤</button>
+    </footer>
+  )
+  const redrawPanel = (
+    <PaintRedraw target={target} run={run} hash={view?.hash ?? null} blocked={maskWhy}
+      smaller={!!sourceBounds && Math.max(sourceBounds.width, sourceBounds.height) > 1024}
+      busy={busy} result={result} resultError={resultRead?.error} perform={perform} refresh={publish}
+      showResult={openResult} />
+  )
+  const properties = <>
+    <section className="ed-side-sec pe-props">
+      <h2>도구 · {TOOLS[tool]}</h2>
+      {paintFields && <div className="pe-fields">
+        <StepChips stacked label="붓 크기" value={size} steps={[
+          { value: 2, text: '아주 가늘게' }, { value: 8, text: '가늘게' }, { value: 16, text: '보통' },
+          { value: 32, text: '굵게' }, { value: 64, text: '아주 굵게' }
+        ]} format={(n) => `${n}px`} onPick={setSize} />
+        {(tool === 'brush' || tool === 'eraser') && <StepChips stacked label="붓 불투명도" value={opacity}
+          steps={[{ value: 25, text: '연하게' }, { value: 65, text: '중간' }, { value: 100, text: '진하게' }]}
+          format={(n) => `${n}%`} onPick={setOpacity} />}
+        {/* W74 e2eA: the brush colour sits beside the sample, so the brush's settings fit the fixed height with 36px chips. */}
+        <div className="pe-brush-row">
+          {tool === 'brush' && <label>색 <input aria-label="붓 색" type="color" value={color} onChange={(e) => setColor(e.target.value)} /></label>}
+          <div className="pe-brush-sample" aria-hidden="true"><span style={{
+            width: size / 2, height: size / 2, background: tool === 'brush' ? color : '#ffb665',
+            opacity: tool === 'brush' || tool === 'eraser' ? opacity / 100 : 1
+          }} /></div>
+        </div>
+      </div>}
+      {(tool === 'rectangle' || tool === 'lasso') && <div className="pe-fields">
+        <button className="ed-btn-sm" type="button" disabled={busy || !selectionPreview} onClick={() => void saveSelection()}>선택 적용</button>
+        <p className="dim-text pe-line">{selectWhy}</p>
+        <button className="ed-btn-sm" type="button" disabled={busy || !view || doc?.selection === null} onClick={() => {
+          if (view && doc) void perform(() => edit('선택 해제', view, [{ type: 'paint-selection', before: doc.selection, after: null }]))
+        }}>선택 해제</button>
+        <p className="dim-text pe-line">{clearWhy}</p>
+      </div>}
+      {tool === 'transform' && <div className="pe-fields">
+        <p className="dim-text pe-line">↻ 회전 · ↘ 크기</p>
+        <div className="pe-actions">
+          <button className="ed-btn-sm" type="button" onClick={() => { setValues(INITIAL); setTransformLimit(null) }}>변형 취소</button>
+          <button className="ed-btn-sm" type="button" disabled={!!applyWhy} onClick={() => void saveTransform(values)}>변형 적용</button>
+        </div>
+        <p className="dim-text pe-line">{[applyWhy, transformLimit].filter(Boolean).join(' · ')}</p>
+      </div>}
+      {tool !== 'transform' && <p className="dim-text pe-line">{toolWhy ?? ''}</p>}
+    </section>
+    <section className="ed-side-sec">
+      <div className="ed-side-head">
+        <h2>레이어</h2>
+        <span className="dim-text">고른 레이어: {layer?.name ?? '없음'}</span>
+      </div>
+      <div className="pe-layers">
+        {doc && [...doc.layers].reverse().map((row) => <button className="pe-layer" key={row.id} type="button"
+          aria-pressed={row.id === layer?.id} onClick={() => { if (!drawing.current) { setActiveId(row.id); setValues(INITIAL) } }}
+          style={{ background: row.id === layer?.id ? '#262626' : 'transparent', color: row.id === layer?.id ? '#ffffff' : '#a3a3a3' }}>
+          {row.name} · {row.visible ? `${Math.round(row.opacity * 100 / 255)}%` : '숨김'}
+        </button>)}
+      </div>
+      {layer && <div className="pe-fields">
+        <label>레이어 이름 <input key={layer.id + layer.name} defaultValue={layer.name} maxLength={120} disabled={busy}
+          onBlur={(e) => { const name = e.target.value.trim(); if (name) void layerSettings({ name }); else e.target.value = layer.name }}
+          onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur() }} /></label>
+        <StepChips stacked label="레이어 불투명도" value={layer.opacity}
+          steps={[{ value: 0, text: '투명' }, { value: 64, text: '연하게' }, { value: 166, text: '중간' }, { value: 255, text: '불투명' }]}
+          disabledWhy={busy ? '작업본 저장 중' : null}
+          format={(n) => `${Math.round(n * 100 / 255)}%`} onPick={(opacity) => void layerSettings({ opacity })} />
+        <label><input type="checkbox" checked={layer.visible} disabled={busy} onChange={(e) => void layerSettings({ visible: e.target.checked })} /> 레이어 보이기</label>
+        <div className="pe-actions">
+          <button className="ed-btn-sm" type="button" disabled={busy || layerIndex === doc!.layers.length - 1} onClick={() => void layerSettings({}, 1)}>앞으로</button>
+          <button className="ed-btn-sm" type="button" disabled={busy || layerIndex === 0} onClick={() => void layerSettings({}, -1)}>뒤로</button>
+        </div>
+        <p className="dim-text pe-reason">{orderWhy}</p>
+      </div>}
+      <div className="pe-actions">
+        <button className="ed-btn-sm" type="button" disabled={!!addWhy} onClick={() => {
+          if (!doc || !view) return
+          const id = crypto.randomUUID()
+          void perform(async () => {
+            await edit('레이어 추가', view, [{ type: 'paint-layer-presence', index: doc.layers.length, before: null,
+              after: { id, name: `레이어 ${doc.layers.length + 1}`, visible: true, opacity: 255, blend: 'normal', tiles: [] } }])
+            setActiveId(id)
+          })
+        }}>레이어 추가</button>
+        <button className="ed-btn-sm" type="button" disabled={!!removeWhy} onClick={() => {
+          if (view && layer) void perform(() => edit('레이어 삭제', view, [{ type: 'paint-layer-presence', index: layerIndex, before: layer, after: null }]))
+        }}>레이어 삭제</button>
+      </div>
+      <p className="dim-text pe-reason">{[addWhy, removeWhy].filter(Boolean).filter((value, i, all) => all.indexOf(value) === i).join(' ')}</p>
+    </section>
+    <section className="ed-side-sec ed-side-grow">
+      <div className="ed-side-head">
+        <h2>다시 그릴 마스크</h2>
+        <span className="dim-text">{doc?.redrawMask ? `레이어 ${doc.layers.find(({ id }) => id === doc.redrawMask?.layerId)?.name ?? ''}` : '칠한 곳 없음'}</span>
+      </div>
+      <div className="pe-actions">
+        <label className="pe-check"><input type="checkbox" checked={showMask} onChange={(e) => setShowMask(e.target.checked)} /> 마스크 보이기</label>
+        <button className="ed-btn-sm" type="button" disabled={!!maskClearWhy} onClick={() => {
+          if (view && doc) void perform(() => edit('마스크 지움', view, [{ type: 'paint-redraw-mask', before: doc.redrawMask, after: null }]))
+        }}>마스크 지우기</button>
+      </div>
+      <p className="dim-text pe-reason">{maskClearWhy}</p>
+      {redrawPanel}
+    </section>
+  </>
+  if (workScreen) return <div className="f3-paint" onKeyDown={key}>
+    <StageWorkspace root={target.root}
+      crumbs={[{ label: '라이브러리', onClick: onBack }, { label: view?.name ?? '2D 그림', onClick: onStage ?? undefined }]}
+      task="2D 그림 다듬기" tasks={[{ tasks: [{ id: target.stageId, label: '다듬기', status: '지금', current: true,
+        open: onStage ?? (() => {}) }] }]}
+      state={runWords || versionWords} checks={(view?.checks ?? []).map(({ text }, index) => ({ id: String(index), label: text, level: 'warn', where: '' }))}
+      note={error || (busy ? '작업본 저장 중…' : zoomWhy)} info={doc ? `${doc.canvas.width}×${doc.canvas.height}px · ${Math.round(zoom * 100)}%` : ''}
+      next={waitingId ? comparingRun ? null : { id: 'compare', label: '보정 결과 비교', disabledWhy: resultRead?.error ?? (!result ? '결과 읽는 중' : null), run: openResult }
+        : { id: 'confirm', label: '판 확정', disabledWhy: confirmWhy, run: () => void confirm() }}
+      bar={<>
+        {onStage && <button className="ws-btn" type="button" onClick={onStage}>단계 화면으로</button>}
+        {!comparingRun && <button className="ws-btn" type="button" aria-pressed={compare} onClick={toggleCompare}>전후 비교</button>}
+      </>}
+      tools={tools} undo={{ id: 'undo', label: '되돌리기', disabledWhy: undoWhy, run: () => void history('undo') }}
+      redo={{ id: 'redo', label: '다시 하기', disabledWhy: redoWhy, run: () => void history('redo') }}
+      canvas={<div className="f3-paint-picture">{canvas}{footerControls}</div>}
+      side={comparingRun ? <div className="f3-side"><h2>보정 결과</h2>{redrawPanel}</div> : undefined}
+      settingsLabel="도구·레이어 설정" settings={comparingRun ? undefined : properties}
+      timeline={<WorkspaceRows head={null} label="시간표" selectedId={comparingRun ? 'result' : layer?.id ?? null} rows={[
+        ...(doc ? [...doc.layers].reverse().map((row) => ({
+          id: row.id,
+          name: <button type="button" className="wt-row-name" aria-pressed={row.id === layer?.id && !comparingRun}
+            onClick={() => { if (!drawing.current) { setActiveId(row.id); setValues(INITIAL); setShowResult(null) } }}>{row.name}</button>,
+          cells: <span className="f3-row-text">{row.visible ? '보임' : '숨김'}</span>
+        })) : []),
+        ...(waitingId ? [{ id: 'result', name: <button className="wt-row-name" type="button" aria-pressed={comparingRun}
+          onClick={openResult}>보정 결과</button> }] : [])
+      ]} />} />
+  </div>
   return (
     <div className="app ed-app pe-app" onKeyDown={key}>
       <EditorHeader name={view?.name ?? '2D 그림'} stage="다듬기" onBack={onBack}>
         <span className="ed-run-text">{runWords}</span>
         {onStage && <button type="button" className="ed-toggle pe-head-btn" onClick={onStage}>단계 화면으로</button>}
-        <ToggleButton label="전후 비교" on={compare} w={120} set={() => { setComparison(null); setShowResult(null); setCompare(!compare) }} />
+        <ToggleButton label="전후 비교" on={compare} w={120} set={toggleCompare} />
         <span className="ed-state">{confirmWhy ?? `${versionWords} · 확정 가능`}</span>
         <button type="button" className="ed-commit" disabled={confirmWhy !== null} onClick={() => void confirm()}>판 확정</button>
       </EditorHeader>
       <div className="ed-body">
         <nav className="ed-tools" aria-label="도구">
           <span className="ed-tools-label">도구</span>
-          {(Object.entries(TOOLS) as [Tool, string][]).map(([value, label]) => (
-            <button key={value} type="button" className="ed-tool" aria-pressed={tool === value} onClick={() => chooseTool(value)}
-              style={{ background: tool === value ? '#262626' : 'transparent', color: tool === value ? '#ffffff' : '#a3a3a3' }}>
-              <svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20"><path d={TOOL_ICONS[value]} /></svg>
-              <span>{label}</span>
-            </button>
-          ))}
+          {tools}
         </nav>
         <section className="pe-center">
-          <div className="pe-view" ref={workspaceRef}>
-            {comparingRun ? result?.beforePreview && result.afterPreview ?
-              overlap && result.detail.overlapPreview ?
-                <Single src={result.detail.overlapPreview} label="겹친 픽셀 표시" marks={[]} paint={null} backdrop="dark" /> :
-                <Slider before={result.beforePreview} beforeLabel="AI가 받은 그림" after={result.afterPreview}
-                  afterLabel="AI 그림" marks={[]} backdrop="dark" opacity={overlayOpacity} /> : <p>다시 그린 그림 읽는 중…</p> :
-              compare ? before && comparison ? <Slider before={before.png} beforeLabel={before.label}
-              after={comparison.after} afterLabel="지금 작업본" marks={[]} backdrop="dark" opacity={overlayOpacity} /> : <p>{comparison ? '비교할 판 없음' : '비교할 그림 읽는 중…'}</p> :
-                doc ? <><canvas className="pe-canvas" aria-label="2D 그림 캔버스" ref={display} width={doc.canvas.width} height={doc.canvas.height}
-                  style={{ width: doc.canvas.width * scale, height: doc.canvas.height * scale, translate: `calc(-50% + ${pan.x}px) calc(-50% + ${pan.y}px)`,
-                    cursor: tool === 'pan' || tool === 'transform' ? 'grab' : 'crosshair' }}
-                  onPointerDown={begin} onPointerMove={move} onPointerUp={(e) => end(e)} onPointerCancel={(e) => end(e, true)}
-                  onLostPointerCapture={(e) => end(e, true)} onPointerLeave={() => setPosition(null)}
-                  onWheel={(e) => { if (e.deltaY) zoomBy(e.deltaY > 0 ? -0.25 : 0.25) }} />
-                  {transformHandles}</> : <p>작업본 읽는 중…</p>}
-            {compare || comparingRun ? <CompareView pair={hasPair} mode={compareMode} setMode={setCompareMode} opacity={compareOpacity} setOpacity={setCompareOpacity} /> : null}
-          </div>
-          <footer className="pe-footer">
-            <span>{doc && `${doc.canvas.width}×${doc.canvas.height}px`}{position && doc &&
-              position.x >= 0 && position.y >= 0 && position.x < doc.canvas.width && position.y < doc.canvas.height ? ` · (${position.x}, ${position.y})` : ''}</span>
-            <button className="ed-btn-sm" type="button" disabled={!!undoWhy} onClick={() => void history('undo')}>되돌리기</button>
-            <button className="ed-btn-sm" type="button" disabled={!!redoWhy} onClick={() => void history('redo')}>다시 하기</button>
-            <span className="pe-history-why">{[undoWhy, redoWhy].filter(Boolean).filter((value, i, all) => all.indexOf(value) === i).join(' · ') ||
-              `마지막 편집: ${view?.lastEdit?.reason ?? '없음'}`}</span>
-            {comparingRun ? <>
-              {result?.detail.overlapPreview && <label><input type="checkbox" checked={overlap}
-                onChange={(e) => setOverlap(e.currentTarget.checked)} /> 겹친 픽셀 표시</label>}
-              <button className="btn" type="button" onClick={() => setShowResult(null)}>편집으로 돌아가기</button>
-            </> : compare ? <label>앞 그림 <select value={baseline} onChange={(e) => setBaseline(Number(e.target.value))}>
-              {comparison?.before.length ? comparison.before.map(({ label }, i) => <option value={i} key={label}>{label}</option>) : <option value={0}>없음</option>}
-            </select></label> : <div className="pe-zoom" role="group" aria-label="보기 크기">
-              <button type="button" className="ed-btn-sm" aria-label="축소" onClick={() => zoomBy(-0.25)}>−</button>
-              <output>{Math.round(zoom * 100)}%</output>
-              <button type="button" className="ed-btn-sm" aria-label="확대" onClick={() => zoomBy(0.25)}>+</button>
-            </div>}
-            <button type="button" className="btn" onClick={() => { setPan({ x: 0, y: 0 }); setZoom(1); setZoomWhy(null) }}>화면 맞춤</button>
-          </footer>
+          {canvas}
+          {footerControls}
           <div className="pe-status" aria-live="polite">
             <span>{error || (busy ? '작업본 저장 중…' : zoomWhy || view?.checks.map(({ text }) => text).join(' · ') || '작업본')}</span>
           </div>
         </section>
         <aside className="ed-side">
-          <section className="ed-side-sec pe-props">
-            <h2>도구 · {TOOLS[tool]}</h2>
-            {paintFields && <div className="pe-fields">
-              <StepChips stacked label="붓 크기" value={size} steps={[
-                { value: 2, text: '아주 가늘게' }, { value: 8, text: '가늘게' }, { value: 16, text: '보통' },
-                { value: 32, text: '굵게' }, { value: 64, text: '아주 굵게' }
-              ]} format={(n) => `${n}px`} onPick={setSize} />
-              {(tool === 'brush' || tool === 'eraser') && <StepChips stacked label="붓 불투명도" value={opacity}
-                steps={[{ value: 25, text: '연하게' }, { value: 65, text: '중간' }, { value: 100, text: '진하게' }]}
-                format={(n) => `${n}%`} onPick={setOpacity} />}
-              {/* W74 e2eA: the brush colour sits beside the sample, so the brush's settings fit the fixed height with 36px chips. */}
-              <div className="pe-brush-row">
-                {tool === 'brush' && <label>색 <input aria-label="붓 색" type="color" value={color} onChange={(e) => setColor(e.target.value)} /></label>}
-                <div className="pe-brush-sample" aria-hidden="true"><span style={{
-                  width: size / 2, height: size / 2, background: tool === 'brush' ? color : '#ffb665',
-                  opacity: tool === 'brush' || tool === 'eraser' ? opacity / 100 : 1
-                }} /></div>
-              </div>
-            </div>}
-            {(tool === 'rectangle' || tool === 'lasso') && <div className="pe-fields">
-              <button className="ed-btn-sm" type="button" disabled={busy || !selectionPreview} onClick={() => void saveSelection()}>선택 적용</button>
-              <p className="dim-text pe-line">{selectWhy}</p>
-              <button className="ed-btn-sm" type="button" disabled={busy || !view || doc?.selection === null} onClick={() => {
-                if (view && doc) void perform(() => edit('선택 해제', view, [{ type: 'paint-selection', before: doc.selection, after: null }]))
-              }}>선택 해제</button>
-              <p className="dim-text pe-line">{clearWhy}</p>
-            </div>}
-            {tool === 'transform' && <div className="pe-fields">
-              <p className="dim-text pe-line">↻ 회전 · ↘ 크기</p>
-              <div className="pe-actions">
-                <button className="ed-btn-sm" type="button" onClick={() => { setValues(INITIAL); setTransformLimit(null) }}>변형 취소</button>
-                <button className="ed-btn-sm" type="button" disabled={!!applyWhy} onClick={() => void saveTransform(values)}>변형 적용</button>
-              </div>
-              <p className="dim-text pe-line">{[applyWhy, transformLimit].filter(Boolean).join(' · ')}</p>
-            </div>}
-            {tool !== 'transform' && <p className="dim-text pe-line">{toolWhy ?? ''}</p>}
-          </section>
-          <section className="ed-side-sec">
-            <div className="ed-side-head">
-              <h2>레이어</h2>
-              <span className="dim-text">고른 레이어: {layer?.name ?? '없음'}</span>
-            </div>
-            <div className="pe-layers">
-              {doc && [...doc.layers].reverse().map((row) => <button className="pe-layer" key={row.id} type="button"
-                aria-pressed={row.id === layer?.id} onClick={() => { if (!drawing.current) { setActiveId(row.id); setValues(INITIAL) } }}
-                style={{ background: row.id === layer?.id ? '#262626' : 'transparent', color: row.id === layer?.id ? '#ffffff' : '#a3a3a3' }}>
-                {row.name} · {row.visible ? `${Math.round(row.opacity * 100 / 255)}%` : '숨김'}
-              </button>)}
-            </div>
-            {layer && <div className="pe-fields">
-              <label>레이어 이름 <input key={layer.id + layer.name} defaultValue={layer.name} maxLength={120} disabled={busy}
-                onBlur={(e) => { const name = e.target.value.trim(); if (name) void layerSettings({ name }); else e.target.value = layer.name }}
-                onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur() }} /></label>
-              <StepChips stacked label="레이어 불투명도" value={layer.opacity}
-                steps={[{ value: 0, text: '투명' }, { value: 64, text: '연하게' }, { value: 166, text: '중간' }, { value: 255, text: '불투명' }]}
-                disabledWhy={busy ? '작업본 저장 중' : null}
-                format={(n) => `${Math.round(n * 100 / 255)}%`} onPick={(opacity) => void layerSettings({ opacity })} />
-              <label><input type="checkbox" checked={layer.visible} disabled={busy} onChange={(e) => void layerSettings({ visible: e.target.checked })} /> 레이어 보이기</label>
-              <div className="pe-actions">
-                <button className="ed-btn-sm" type="button" disabled={busy || layerIndex === doc!.layers.length - 1} onClick={() => void layerSettings({}, 1)}>앞으로</button>
-                <button className="ed-btn-sm" type="button" disabled={busy || layerIndex === 0} onClick={() => void layerSettings({}, -1)}>뒤로</button>
-              </div>
-              <p className="dim-text pe-reason">{orderWhy}</p>
-            </div>}
-            <div className="pe-actions">
-              <button className="ed-btn-sm" type="button" disabled={!!addWhy} onClick={() => {
-                if (!doc || !view) return
-                const id = crypto.randomUUID()
-                void perform(async () => {
-                  await edit('레이어 추가', view, [{ type: 'paint-layer-presence', index: doc.layers.length, before: null,
-                    after: { id, name: `레이어 ${doc.layers.length + 1}`, visible: true, opacity: 255, blend: 'normal', tiles: [] } }])
-                  setActiveId(id)
-                })
-              }}>레이어 추가</button>
-              <button className="ed-btn-sm" type="button" disabled={!!removeWhy} onClick={() => {
-                if (view && layer) void perform(() => edit('레이어 삭제', view, [{ type: 'paint-layer-presence', index: layerIndex, before: layer, after: null }]))
-              }}>레이어 삭제</button>
-            </div>
-            <p className="dim-text pe-reason">{[addWhy, removeWhy].filter(Boolean).filter((value, i, all) => all.indexOf(value) === i).join(' ')}</p>
-          </section>
-          <section className="ed-side-sec ed-side-grow">
-            <div className="ed-side-head">
-              <h2>다시 그릴 마스크</h2>
-              <span className="dim-text">{doc?.redrawMask ? `레이어 ${doc.layers.find(({ id }) => id === doc.redrawMask?.layerId)?.name ?? ''}` : '칠한 곳 없음'}</span>
-            </div>
-            <div className="pe-actions">
-              <label className="pe-check"><input type="checkbox" checked={showMask} onChange={(e) => setShowMask(e.target.checked)} /> 마스크 보이기</label>
-              <button className="ed-btn-sm" type="button" disabled={!!maskClearWhy} onClick={() => {
-                if (view && doc) void perform(() => edit('마스크 지움', view, [{ type: 'paint-redraw-mask', before: doc.redrawMask, after: null }]))
-              }}>마스크 지우기</button>
-            </div>
-            <p className="dim-text pe-reason">{maskClearWhy}</p>
-            <PaintRedraw target={target} run={run} hash={view?.hash ?? null} blocked={maskWhy}
-              smaller={!!sourceBounds && Math.max(sourceBounds.width, sourceBounds.height) > 1024}
-              busy={busy} result={result} resultError={resultRead?.error} perform={perform} refresh={publish}
-              showResult={() => { setCompare(false); setOverlap(false); setShowResult(waitingId) }} />
-          </section>
+          {properties}
         </aside>
       </div>
     </div>

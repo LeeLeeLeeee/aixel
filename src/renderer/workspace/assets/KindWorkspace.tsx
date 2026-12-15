@@ -1,0 +1,146 @@
+import { useRef, useState, type CSSProperties } from 'react'
+import { PROP_LIGHT_COLORS, type EdgeBox, type KindFinish, type KindPanelView } from '../../../shared/kinds'
+import type { CellPoint } from '../../../shared/stages'
+import { clamp, DragHandle } from '../../scene/DragHandle'
+import type { FinishEditing } from '../../stage/kinds/KindCard'
+import { WorkspaceRows } from '../WorkspaceFrame'
+import { placeOf, rememberPlace } from '../place'
+import { StageWorkspace, type StageWorkspaceProps } from './StageWorkspace'
+
+type Finish = Extract<KindFinish, { kind: 'item' | 'prop' }>
+type Size = { width: number; height: number }
+type Tool = 'anchor' | 'collision' | 'light' | 'grip'
+const TOOLS = { anchor: '기준점', collision: '충돌 모양', light: '빛 위치', grip: '잡는 점' }
+
+export function KindWorkspace({ finish, view, size, src, edit, onSize, place, ...frame }: Omit<StageWorkspaceProps, 'canvas' | 'timeline' | 'tools' | 'info'> & {
+  root: string
+  finish: Finish
+  view: KindPanelView
+  size: Size
+  src: string
+  edit: FinishEditing | null
+  onSize?: () => void
+  place: { assetId: string; stageId: string }
+}) {
+  const { width, height } = size
+  const picture = useRef<HTMLDivElement>(null)
+  const [tool, setTool] = useState<Tool>(finish.kind === 'item' ? 'grip' : 'anchor')
+  const [reference, setReference] = useState(false)
+  const [drag, setDrag] = useState<{ base: Finish; value: Finish } | null>(null)
+  const [anchor, setAnchor] = useState(() => placeOf(frame.root, place.assetId, place.stageId)?.itemAnchor ?? { x: Math.floor(width / 2), y: height })
+  const [anchorDrag, setAnchorDrag] = useState<CellPoint | null>(null)
+  const shown = drag?.base === finish ? drag.value : finish
+  const disabled = !edit || !!edit.why
+  const position = (at: CellPoint, offset = 0): CSSProperties => ({
+    left: `${100 * (at.x + offset) / width}%`, top: `${100 * (at.y + offset) / height}%`
+  })
+  const sizeStyle = (box: EdgeBox): CSSProperties => ({
+    ...position(box), width: `${100 * box.width / width}%`, height: `${100 * box.height / height}%`
+  })
+  const move = (at: CellPoint, x: number, y: number, maxX = width, maxY = height): CellPoint =>
+    ({ x: clamp(Math.round(at.x + x), 0, maxX), y: clamp(Math.round(at.y + y), 0, maxY) })
+  const grip = shown.kind === 'item' ? shown.grip : null
+  const save = (value: Finish) => {
+    setDrag(null)
+    if (!disabled && JSON.stringify(value) !== JSON.stringify(finish)) edit?.onSave(value)
+  }
+  const handle = (label: string, at: CellPoint, update: (x: number, y: number, commit: boolean) => void,
+    symbol: string, offset = 0, off = disabled, cancel = () => setDrag(null)) =>
+    <DragHandle className="f3-handle" aria-label={label} title={label} style={position(at, offset)} disabled={off}
+      start={() => {
+        const bounds = picture.current?.getBoundingClientRect()
+        if (!bounds?.width || !bounds.height) return null
+        return (dx, dy, commit, keyboard) => {
+          if (commit && !dx && !dy) { cancel(); return }
+          update(keyboard ? dx : dx * width / bounds.width, keyboard ? dy : dy * height / bounds.height, commit)
+        }
+      }} cancel={cancel}>{symbol}</DragHandle>
+  const finishHandle = (label: string, at: CellPoint, update: (x: number, y: number) => Finish, symbol: string, offset = 0) =>
+    handle(label, at, (x, y, commit) => {
+      const value = update(x, y)
+      if (commit) save(value)
+      else setDrag({ base: finish, value })
+    }, symbol, offset)
+
+  const holder = view.holder
+  const held = shown.kind === 'item' && !!view.held
+  const hand = held ? holder?.hand : undefined
+  const light = shown.kind === 'prop' ? shown.light : null
+  const initialGrip = grip ?? { x: Math.floor(width / 2), y: Math.floor(height / 2) }
+  const itemAnchor = move(anchor, 0, 0)
+  const displayAnchor = shown.kind === 'prop' ? shown.anchor : anchorDrag ?? itemAnchor
+  const toolList: Tool[] = shown.kind === 'prop' ? ['anchor', 'collision', 'light'] : held ? ['anchor', 'grip'] : ['anchor']
+  const row = (id: string, label: string, on: boolean, run: () => void, text: string) => ({
+    id, name: <button type="button" className="wt-row-name" aria-pressed={on} onClick={run}>{label}</button>,
+    cells: <span className="f3-row-text">{text}</span>
+  })
+  const rows = [row('picture', shown.kind === 'item' ? '아이콘' : '소품', !reference, () => setReference(false), `${width}×${height}px`)]
+  if (held) rows.push(row('hand', '손에 쥔 참고', reference, () => setReference(true), holder?.name ?? '들 캐릭터를 지정하지 않았습니다'))
+  if (shown.kind === 'prop') {
+    rows.push(row('collision', TOOLS.collision, tool === 'collision', () => setTool('collision'), `${shown.collision.width}×${shown.collision.height}px`))
+    rows.push(row('light', TOOLS.light, tool === 'light', () => setTool('light'), shown.light ? `반지름 ${shown.light.radius}px` : '빛 없음'))
+  }
+
+  return <StageWorkspace {...frame}
+    undo={edit ? { id: 'undo', label: '되돌리기', disabledWhy: edit.undoWhy, run: edit.onUndo } : undefined}
+    info={`${width} × ${height}px · 기준점 ${displayAnchor.x}, ${displayAnchor.y}${grip ? ` · 잡는 점 ${grip.x}, ${grip.y}` : ''}`}
+    bar={<>{toolList.map((key) => <button key={key} type="button" className="ws-btn" aria-pressed={!reference && tool === key}
+      onClick={() => { setTool(key); setReference(false) }}>{TOOLS[key]}</button>)}
+      {shown.kind === 'prop' && tool === 'light' && <button className="ws-btn" type="button" disabled={disabled}
+        onClick={() => save({ ...shown, light: shown.light ? null : { at: shown.anchor, radius: 96, color: PROP_LIGHT_COLORS.warm } })}>
+        {shown.light ? '빛 끄기' : '빛 켜기'}
+      </button>}
+      {onSize && <button className="ws-btn" type="button" onClick={onSize}>그림판 크기</button>}
+    </>}
+    canvas={reference ? <div className="f3-center">
+      {holder?.preview ? <div className="f3-picture" style={{ '--f3-w': holder.width, '--f3-h': holder.height } as CSSProperties}>
+        <img src={holder.preview} alt={holder.name} draggable={false} />
+        {hand && grip && <img className="f3-held-item" src={src} alt="손에 쥔 아이템" draggable={false} style={{
+          left: `${(hand.x - grip.x) * 100 / holder.width}%`,
+          top: `${(hand.y - grip.y) * 100 / holder.height}%`,
+          width: `${width * 100 / holder.width}%`, height: `${height * 100 / holder.height}%`
+        }} />}
+        {hand && grip && <span className="f3-mark f3-item-anchor" title="기준점" style={{
+          left: `${(hand.x - grip.x + itemAnchor.x) * 100 / holder.width}%`,
+          top: `${(hand.y - grip.y + itemAnchor.y) * 100 / holder.height}%`
+        }} />}
+        {!(hand && grip) && <p className="f3-caption">{grip ? '확정한 손 위치 없음' : '아이템의 잡는 점을 먼저 정해 주세요'}</p>}
+      </div> : <p>{holder ? `${holder.name} · 확정 그림 없음` : '들 캐릭터를 지정하지 않았습니다'}</p>}
+    </div> : <div className="f3-center">
+      <div ref={picture} className="f3-picture" style={{ '--f3-w': width, '--f3-h': height } as CSSProperties}>
+        <img src={src} alt={shown.kind === 'item' ? '아이템 작업본' : '소품 작업본'} draggable={false} />
+        {shown.kind === 'item' && <>
+          {tool === 'anchor'
+            ? handle('기준점 끌기', anchorDrag ?? itemAnchor, (x, y, commit) => {
+              const value = move(itemAnchor, x, y)
+              if (commit) {
+                rememberPlace(frame.root, { ...placeOf(frame.root, place.assetId, place.stageId), ...place, itemAnchor: value })
+                setAnchor(value)
+              }
+              setAnchorDrag(commit ? null : value)
+            }, '+', 0, false, () => setAnchorDrag(null))
+            : <span className="f3-mark f3-item-anchor" title="기준점" style={position(itemAnchor)} />}
+          {held && (tool === 'grip'
+            ? finishHandle('잡는 점 끌기', initialGrip, (x, y) => ({ ...shown, grip: move(initialGrip, x, y, width - 1, height - 1) }), '+', 0.5)
+            : grip && <span className="f3-mark" title="잡는 점" style={position(grip, 0.5)} />)}
+        </>}
+        {shown.kind === 'prop' && <>
+          <div className="f3-collision" style={sizeStyle(shown.collision)} />
+          {tool === 'anchor' && finishHandle('기준점 끌기', shown.anchor, (x, y) => ({ ...shown, anchor: move(shown.anchor, x, y) }), '+')}
+          {tool !== 'anchor' && <span className="f3-mark" style={position(shown.anchor)} />}
+          {tool === 'collision' && <>
+            {finishHandle('충돌 모양 옮기기', { x: shown.collision.x + shown.collision.width / 2, y: shown.collision.y + shown.collision.height / 2 },
+              (x, y) => ({ ...shown, collision: { ...shown.collision, ...move(shown.collision, x, y, width - shown.collision.width, height - shown.collision.height) } }), '↔')}
+            {finishHandle('충돌 모양 크기', { x: shown.collision.x + shown.collision.width, y: shown.collision.y + shown.collision.height },
+              (x, y) => ({ ...shown, collision: { ...shown.collision,
+                width: clamp(Math.round(shown.collision.width + x), 1, width - shown.collision.x),
+                height: clamp(Math.round(shown.collision.height + y), 1, height - shown.collision.y) } }), '↘')}
+          </>}
+          {tool === 'light' && light && finishHandle('빛 위치 끌기', light.at, (x, y) => ({
+            ...shown, light: { ...light, at: move(light.at, x, y) }
+          }), '☀')}
+        </>}
+      </div>
+    </div>}
+    timeline={<WorkspaceRows head={null} label="시간표" rows={rows} selectedId={reference ? 'hand' : tool === 'anchor' || tool === 'grip' ? 'picture' : tool} />} />
+}

@@ -90,6 +90,8 @@ export interface WorkspacePlace {
   direction?: string
   frameId?: string
   layerId?: string
+  /** Alignment mark on the item canvas. The item's grip is part of its document. */
+  itemAnchor?: { x: number; y: number }
   view?: WorkspaceView
 }
 
