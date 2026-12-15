@@ -371,6 +371,7 @@ test('직접 채운 초안의 이름과 이어서 넣은 그림이 다시 열어
       await expect(reps.getByRole('img', { name: '더한 그림.png' })).toBeVisible()
       await expect(page.getByLabel('설명 글')).toHaveValue('두 가지 색으로 나눈다.')
       await button(page, '초안 버리기').click()
+      await expect(page.getByRole('region', { name: '화풍 목록' })).toBeVisible()
       await expect(resume).toHaveCount(0)
       expect(await listStyleDrafts(fixture.library)).toHaveLength(0)
     })

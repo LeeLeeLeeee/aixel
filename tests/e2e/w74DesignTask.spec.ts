@@ -564,7 +564,7 @@ async function gridCase(name: string, input: GridInput) {
         // Typed: a wrong width says so and keeps 확정 shut; 24×24 is worked out and handed over.
         await summary.getByRole('button', { name: '직접 적기' }).click()
         await summary.getByLabel('가로', { exact: true }).fill('0')
-        await expect(confirm).toBeDisabled()
+        await expect(button(page, '시안 1로 확정 · 게임 크기 미리보기 없음')).toBeDisabled()
         await shot(page, 'p09-typed-wrong')
         await summary.getByLabel('가로', { exact: true }).fill('24')
         await summary.getByLabel('세로', { exact: true }).fill('24')
