@@ -27,6 +27,8 @@ export function useRigTools({ view, zoom, flip, act, setNote, initialPartId, ini
   const [splitParts, setSplitParts] = useState<ReadonlySet<string>>(new Set())
   const [orderScope, setOrderScope] = useState<'frame' | 'all'>('frame')
   const [focusedJointId, setFocusedJointId] = useState(initialJointId)
+  /** W81 F2b: the joint picked in the work screen's rows (kind and name: end points can share a cell). */
+  const [pickedJoint, setPickedJoint] = useState<{ kind: EditorRigJoint['kind']; name: string } | null>(null)
   const [jointDrag, setJointDrag] = useState<EditorRigJoint | null>(null)
   const moving = useRef<Map<string, Point>>(new Map())
   const rig = view?.rig ?? null
@@ -86,7 +88,7 @@ export function useRigTools({ view, zoom, flip, act, setNote, initialPartId, ini
       return act({ type: 'rigMoveCells', to: part.id, cells })
     }
     if (kind === 'down') {
-      const index = jointIndexAt(rig.joints, pointer, { width: view.width, zoom, flip }, focusedJointId)
+      const index = jointIndexAt(rig.joints, pointer, { width: view.width, zoom, flip }, pickedJoint ?? focusedJointId)
       if (index === null) return setNote({ text: '가까운 관절 없음 · 관절 점 가까이 끌기', refused: false })
       setFocusedJointId(undefined)
       return setJointDrag({ ...rig.joints[index] })
@@ -101,7 +103,7 @@ export function useRigTools({ view, zoom, flip, act, setNote, initialPartId, ini
 
   return {
     rig, part, setPartId, boneId, setBoneId, joined, splitPivot, joinPivot, rangeMode, setRange, rangeStrength, setRangeStrength, pointView, setPointView,
-    orderScope, setOrderScope, jointDrag, focusedJointId, setFocusedJointId, onRigCell
+    orderScope, setOrderScope, jointDrag, focusedJointId, setFocusedJointId, pickedJoint, setPickedJoint, onRigCell
   }
 }
 

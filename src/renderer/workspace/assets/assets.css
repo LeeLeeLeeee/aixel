@@ -25,3 +25,5 @@
 .wa-span { display: flex; align-items: center; height: 24px; margin: 0 -1px; padding: 0 8px; background: #3b2a1a; color: #e5d3b3; font-weight: 600; white-space: nowrap; overflow: visible; }
 .wa-ask { width: 260px; }
 .ws-timeline .wa-span { width: calc(100% + 2px); }
+.wa-candidate { overflow: hidden; }
+.wa-candidate img { position: absolute; image-rendering: pixelated; max-width: none; }

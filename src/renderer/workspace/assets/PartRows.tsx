@@ -37,16 +37,20 @@ export function PartRows({ rig, frameId, picked, hidden, onPick, onOrder, onVisi
   )
 }
 
+/** The front-most shown part at each cell (null: none), the hidden parts left out. */
+function shownOwners(rig: EditorRig, hidden: ReadonlySet<string>): (EditorRigPart | null)[] {
+  const front = rig.parts.filter((p) => p.frameOrder !== null && !hidden.has(p.id)).sort((a, b) => (b.frameOrder ?? 0) - (a.frameOrder ?? 0))
+  return rig.owners.map((_, i) => front.find((part) => part.cells[i]) ?? null)
+}
+
 /** The rig picture without the hidden parts: each cell from the front-most shown part that has it. */
 export function partsPicture(rig: EditorRig, hidden: ReadonlySet<string>): (string | null)[] {
-  const front = rig.parts.filter((p) => p.frameOrder !== null && !hidden.has(p.id)).sort((a, b) => (b.frameOrder ?? 0) - (a.frameOrder ?? 0))
-  return rig.owners.map((_, i) => {
-    for (const part of front) {
-      const color = part.cells[i]
-      if (color) return color
-    }
-    return null
-  })
+  return shownOwners(rig, hidden).map((part, i) => part?.cells[i] ?? null)
+}
+
+/** 리뷰 5: the rig as the view shows it with parts hidden (its parts and owners), for the part range, outlines and picking. */
+export function withoutParts(rig: EditorRig, hidden: ReadonlySet<string>): EditorRig {
+  return { ...rig, parts: rig.parts.filter((p) => !hidden.has(p.id)), owners: shownOwners(rig, hidden).map((part) => part?.id ?? null) }
 }
 
 const JOINT_KINDS: Record<EditorRigJoint['kind'], string> = { pivot: '도는 점', end: '끝 점', tip: '끝 점' }
@@ -74,21 +78,25 @@ export function JointRows({ rig, frameId, picked, onPick }: {
 }
 
 /**
- * 「몸 틀 겹치기」: a line from each part's 붙는 점 to its parent's, drawn over the picture. On a motion cut (`posed`)
- * each part's point is its bone's turned point in that cut.
+ * 「몸 틀 겹치기」: a line from each part's 붙는 점 to its parent's, drawn over the picture. On a motion cut (`posed`,
+ * 리뷰 9) every bone of the cut's pose: a line from each bone's turned point to its parent bone's.
  */
 export function BodyLines({ rig, width, height, zoom, flip, posed = false }: { rig: EditorRig; width: number; height: number; zoom: number; flip: boolean; posed?: boolean }): React.JSX.Element {
-  const at = (p: EditorRigPart): { x: number; y: number } => posed ? p.turnBones[0]?.pivot ?? p.anchor : p.anchor
-  const byName = new Map(rig.parts.map((p) => [p.name, { ...p, anchor: at(p) }]))
   const x = (v: number): number => (flip ? width - 1 - v : v) + 0.5
+  const points: { id: string; at: { x: number; y: number }; from: { x: number; y: number } | null }[] = []
+  if (posed) {
+    const bones = rig.parts.flatMap((p) => p.turnBones)
+    const byId = new Map(bones.map((b) => [b.id, b.pivot]))
+    for (const bone of bones) points.push({ id: bone.id, at: bone.pivot, from: bone.parent ? byId.get(bone.parent) ?? null : null })
+  } else {
+    const byName = new Map(rig.parts.map((p) => [p.name, p.anchor]))
+    for (const part of rig.parts) points.push({ id: part.id, at: part.anchor, from: part.parentName ? byName.get(part.parentName) ?? null : null })
+  }
   return (
     <svg className="wa-body-lines" aria-label="몸 틀" width={width * zoom} height={height * zoom} viewBox={`0 0 ${width} ${height}`}>
-      {rig.parts.map((part) => {
-        const parent = part.parentName ? byName.get(part.parentName) : null
-        const p = at(part)
-        return parent ? <line key={part.id} x1={x(parent.anchor.x)} y1={parent.anchor.y + 0.5} x2={x(p.x)} y2={p.y + 0.5} /> : null
-      })}
-      {rig.parts.map((part) => <circle key={`${part.id}-dot`} cx={x(at(part).x)} cy={at(part).y + 0.5} r={0.6} />)}
+      {points.map(({ id, at, from }) => from ? <line key={id} x1={x(from.x)} y1={from.y + 0.5} x2={x(at.x)} y2={at.y + 0.5} /> : null)}
+      {points.map(({ id, at }) => <circle key={`${id}-dot`} cx={x(at.x)} cy={at.y + 0.5} r={0.6} />)}
     </svg>
   )
 }
+

@@ -57,7 +57,7 @@ import { PixelTimeline } from '../workspace/timeline/PixelTimeline'
 import type { WorkspaceCheck, WorkspaceCommand, WorkspaceTask } from '../workspace/contract'
 import { placeOf, rememberPlace } from '../workspace/place'
 import type { CharacterSlots } from '../workspace/assets/types'
-import { BodyLines, JointRows, PartRows, partsPicture } from '../workspace/assets/PartRows'
+import { BodyLines, JointRows, PartRows, partsPicture, withoutParts } from '../workspace/assets/PartRows'
 import '../workspace/assets/assets.css'
 import type { StageView } from '../../shared/stages'
 import './editor.css'
@@ -213,8 +213,6 @@ export function Editor({
   const [wsSpotMark, setWsSpotMark] = useState<{ id: string; frameId: string; cells: { x: number; y: number }[]; label: string } | null>(null)
   /** W81 F2b 자세 확인: parts hidden from view (보기만; the picture and its parts stay as they are). */
   const [wsHiddenParts, setWsHiddenParts] = useState<ReadonlySet<string>>(new Set())
-  /** W81 F2b 관절: the joint row picked (a pivot's point is also brought forward). */
-  const [wsJoint, setWsJoint] = useState<string | null>(null)
   /** W81: a layer dialog of the edit menu (rename, view opacity). */
   const [wsLayerDialog, setWsLayerDialog] = useState<{ kind: 'rename' | 'opacity'; layerId: string; name: string } | null>(null)
   /** U4-4: the cell under the mouse while 색 바꾸기 is the tool. */
@@ -449,7 +447,7 @@ export function Editor({
     if (color === null) setColor(view.palette[0] ?? null)
   }, [view, activeId, color])
   const { rig, part, setPartId, boneId, setBoneId, joined, splitPivot, joinPivot, rangeMode, setRange, rangeStrength, setRangeStrength, pointView, setPointView,
-    orderScope, setOrderScope, jointDrag, focusedJointId, setFocusedJointId, onRigCell } = useRigTools({ view, zoom, flip, act, setNote, initialPartId, initialJointId: initialTool === 'joint' ? initialPartId : undefined })
+    orderScope, setOrderScope, jointDrag, focusedJointId, setFocusedJointId, pickedJoint, setPickedJoint, onRigCell } = useRigTools({ view, zoom, flip, act, setNote, initialPartId, initialJointId: initialTool === 'joint' ? initialPartId : undefined })
   const guidesChanged = rig?.guidesChanged === true
   const guideTool = tool === 'guide' && rig?.guidesEditable === true
   const guideEnabled = guideTool && !compare && !playing
@@ -625,30 +623,33 @@ export function Editor({
   const hiddenWhy = rigActive ? rigHiddenWhy ?? (!rig?.parts.length ? '부위 단계용' : null) : null
   const hiddenHelp = hiddenWhy
   const hiddenView = showHidden && !hiddenWhy
+  // W81 F2b 리뷰 5: with parts hidden from view, the range, outlines and picking see the rig as it is shown.
+  const shownRig = useMemo(() => rig && wsHiddenParts.size ? withoutParts(rig, wsHiddenParts) : rig, [rig, wsHiddenParts])
+  const shownPart = part && shownRig?.parts.includes(part) ? part : null
   // W70b 부위 범위 보기: the parts on the cell under the pointer, front first.
   const pointedParts = useMemo(() => {
-    if (!view || !rig || rigHiddenWhy || (rig.stage !== 'parts' && rig.stage !== 'motion') || !pointerCell) return null
+    if (!view || !shownRig || rigHiddenWhy || (shownRig.stage !== 'parts' && shownRig.stage !== 'motion') || !pointerCell) return null
     if (pointerCell.x < 0 || pointerCell.y < 0 || pointerCell.x >= view.width || pointerCell.y >= view.height) return null
-    return partsAt(rig, pointerCell.y * view.width + pointerCell.x)
-  }, [view, rig, rigHiddenWhy, pointerCell])
+    return partsAt(shownRig, pointerCell.y * view.width + pointerCell.x)
+  }, [view, shownRig, rigHiddenWhy, pointerCell])
   // W70b 부위 범위 보기: the 지금 부위 line, the chosen part brought forward with its rims, or every part in its colour.
   const partRange = useMemo(() => {
-    if (!view || !rig || rigHiddenWhy || guideTool) return null
+    if (!view || !shownRig || rigHiddenWhy || guideTool) return null
     return partRangeView({
-      rig, chosen: rigActive ? part : null, rigActive, inspected: rig.parts.find((p) => p.id === (hoverPart ?? focusPart)) ?? null,
+      rig: shownRig, chosen: rigActive ? shownPart : null, rigActive, inspected: shownRig.parts.find((p) => p.id === (hoverPart ?? focusPart)) ?? null,
       cellsOf: (p) => (resultEdits && fxPart === p ? withEdits({ width: view.width, height: view.height, cells: p.cells }, resultEdits).cells : p.cells),
-      picture: resultEdits ? compositeCells(view, shown) : composite,
+      picture: resultEdits || shownRig !== rig ? compositeCells(view, shown) : composite,
       mode: rangeMode, strength: rangeStrength, hiddenView, paintTool: !RIG_TOOLS.some((t) => t.id === tool)
     })
-  }, [view, rig, part, rigActive, rigHiddenWhy, guideTool, hiddenView, rangeMode, rangeStrength, tool, hoverPart, focusPart, resultEdits, fxPart, shown, composite])
+  }, [view, rig, shownRig, shownPart, rigActive, rigHiddenWhy, guideTool, hiddenView, rangeMode, rangeStrength, tool, hoverPart, focusPart, resultEdits, fxPart, shown, composite])
   // W70b 리뷰2 5: the pointer moves only the white rim, and only when the part under it changes; the range above is
   // made again when the parts, the picture or the settings change.
   const pointedId = pointedParts?.[0]?.id ?? null
   const rangeOutlines = useMemo(() => {
-    if (!rig || !partRange) return null
-    const rim = pointedOutline(rig, pointedId, partRange.targetId)
+    if (!shownRig || !partRange) return null
+    const rim = pointedOutline(shownRig, pointedId, partRange.targetId)
     return rim.length ? [...partRange.outlines, ...rim] : partRange.outlines
-  }, [rig, partRange, pointedId])
+  }, [shownRig, partRange, pointedId])
   const focus = partRange?.focus ?? null
   const turn = useTurnPreview(target, part?.id ?? null, part?.name ?? null, `${view?.docHash}:${view?.frameId}`, rig ? rig.turnWhy : '부위 없음')
   /** The chosen colour counts only while it is in the palette (an undo can take a colour away). */
@@ -916,8 +917,11 @@ export function Editor({
     if (!view || cells.length === 0) return
     const found = { frameId, cells }
     if (found.frameId && found.frameId !== view.frameId && view.frames.some((f) => f.id === found.frameId)) {
+      // W81 F2b 리뷰 1: as the timeline's cut switch, no stroke lands until the new cut is shown.
+      const to = found.frameId
       setLive(null)
-      act({ type: 'selectFrame', frameId: found.frameId })
+      switchingCut.current = to
+      act({ type: 'selectFrame', frameId: to }, () => { if (switchingCut.current === to) switchingCut.current = null })
     }
     // The cells with at least 24 cells around them across, so what is near them still shows.
     const side = (lo: number, hi: number, size: number): [number, number] => {
@@ -1211,7 +1215,8 @@ export function Editor({
       return rig.joints.map((j) => {
         const drag = jointDrag && jointDrag.kind === j.kind && jointDrag.name === j.name ? jointDrag : null
         const at = drag ?? j
-        const strong = jointDrag ? drag !== null : j.kind === 'pivot' && j.name === focusedJointId
+        const strong = jointDrag ? drag !== null : pickedJoint ? j.kind === pickedJoint.kind && j.name === pickedJoint.name
+          : j.kind === 'pivot' && j.name === focusedJointId
         return { x: at.x, y: at.y, strong, label: strong ? `${j.label} (${at.x}, ${at.y})` : null }
       })
     }
@@ -1416,7 +1421,7 @@ export function Editor({
                     zoom={zoom} flip={flip} act={act} drawnTurnOpacity={drawnPosePreview ? poseChangeOpacity : undefined}
                     onNote={(text) => setNote({ text, refused: false })} /> : null}
                   {!guideTool && selection && !draggingArea && !selecting && !finishOpen && !dither ? <RegionBar sel={selection} zoom={zoom} flip={flip} width={view.width} height={view.height} cells={composite} actions={regionActions} /> : null}
-                  {!guideTool && rig && rigLayers ? <RigLayers parts={rig.parts} width={view.width} height={view.height} zoom={zoom} flip={flip} selected={part?.id ?? null}
+                  {!guideTool && rig && rigLayers ? <RigLayers parts={shownRig?.parts ?? rig.parts} width={view.width} height={view.height} zoom={zoom} flip={flip} selected={part?.id ?? null}
                     blocked={draggingArea || selecting || !!pop || finishOpen || shortcutsOpen} pinned={ws && wsSpread}
                     onSelect={(id) => { setPartId(id); setActiveId(rig.layerId) }}
                     onMove={(id, to) => act({ type: 'rigReorder', frameId: view.frameId, partId: id, to, scope: orderScope })} /> : null}
@@ -1676,8 +1681,8 @@ export function Editor({
             else next.add(id)
             return next
           })} />
-          : rig?.stage === 'joints' ? <JointRows rig={rig} frameId={view.frameId} picked={wsJoint} onPick={(j) => {
-            setWsJoint(`${j.kind}:${j.name}`)
+          : rig?.stage === 'joints' ? <JointRows rig={rig} frameId={view.frameId} picked={pickedJoint ? `${pickedJoint.kind}:${pickedJoint.name}` : null} onPick={(j) => {
+            setPickedJoint({ kind: j.kind, name: j.name })
             setFocusedJointId(j.kind === 'pivot' ? j.name : undefined)
           }} />
           : <PixelTimeline view={view} activeId={activeId} checked={checked} blockedCuts={blockedCuts} aiCuts={aiCuts}

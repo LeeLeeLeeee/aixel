@@ -11,7 +11,6 @@ import { motionConfirmWhy, splitCells } from '../../stage/motionChecks'
 import { useRunReview } from '../../stage/useRunReview'
 import { OpacityControl } from '../../common/OpacityControl'
 import { isPictureRigIssue } from '../../../shared/motions'
-import type { RunCell } from '../../../shared/runs'
 import { WorkspaceRows } from '../WorkspaceFrame'
 import type { WorkspaceCheck, WorkspaceCommand, WorkspaceTask } from '../contract'
 import type { TimelineRow } from '../timeline/types'
@@ -71,7 +70,11 @@ function stopWords(j: Job): string {
  */
 function motionChecks(motion: MotionView): WorkspaceCheck[] {
   const cutOf = (frameId: string | undefined): number => frameId ? motion.frames.findIndex(({ id }) => id === frameId) + 1 : 0
-  const blocks: WorkspaceCheck[] = (motion.drawnBlocks ?? []).map((text, i) => ({ id: `drawn-${i}`, level: 'block', label: text, where: '' }))
+  // 리뷰 7: 「아직 안 그린 컷」 one item per cut, going to it; the drawn motion's other blocks as they are.
+  const missing: WorkspaceCheck[] = motion.frames.flatMap(({ id, drawn }, i) => drawn?.state === 'missing'
+    ? [{ id: `missing-${id}`, level: 'block' as const, label: '아직 안 그린 컷', where: `컷 ${i + 1}`, spot: { frameId: id, cells: [] } }] : [])
+  const blocks: WorkspaceCheck[] = [...missing, ...(motion.drawnBlocks ?? []).filter((text) => !missing.length || !/안 그린 컷/.test(text))
+    .map((text, i) => ({ id: `drawn-${i}`, level: 'block' as const, label: text, where: '' }))]
   const issues: WorkspaceCheck[] = (motion.rigFailures ?? []).map((issue, i) => {
     const frameId = issue.cell?.frameId ?? issue.frameId
     const n = cutOf(frameId)
@@ -85,16 +88,23 @@ function motionChecks(motion: MotionView): WorkspaceCheck[] {
   return [...blocks, ...issues.filter((c) => c.level === 'block'), ...issues.filter((c) => c.level === 'warn')]
 }
 
-/** A run's candidate on its cut: the cells the AI changed, over the picture (cleared cells as the dark ground). */
-function CandidateCells({ cells, at, opacity }: { cells: RunCell[]; at: CanvasAt; opacity: number }): React.JSX.Element | null {
-  const here = cells.filter(({ frameId }) => frameId === at.frameId)
-  if (!here.length) return null
-  const x = (v: number): number => at.flip ? at.width - 1 - v : v
+/**
+ * A run's candidate over its cut (리뷰 3: a turned motion's new cut too, whose change is in the rig layer, not in
+ * changed cells): the result's picture of the AI cut. A one-cut request's picture is that cut at the canvas's size; a
+ * request of several cuts has every cut on one sheet (`motionPreview`), cut `index` at its place.
+ */
+function CandidatePicture({ src, at, index, opacity }: { src: string; at: CanvasAt; index: number; opacity: number }): React.JSX.Element {
+  const [size, setSize] = useState<{ w: number; h: number } | null>(null)
+  const columns = size ? Math.max(1, Math.round(size.w / at.width)) : 1
+  const single = !!size && size.w === at.width && size.h === at.height
+  const col = single ? 0 : index % columns
+  const row = single ? 0 : Math.floor(index / columns)
   return (
-    <svg className="wa-candidate" aria-label="후보" width={at.width * at.zoom} height={at.height * at.zoom}
-      viewBox={`0 0 ${at.width} ${at.height}`} shapeRendering="crispEdges" style={{ opacity: opacity / 100 }}>
-      {here.map((c) => <rect key={`${c.layerId}/${c.x},${c.y}`} x={x(c.x)} y={c.y} width={1} height={1} fill={c.ai ?? '#202020'} />)}
-    </svg>
+    <div className="wa-candidate" aria-label="후보" style={{ width: at.width * at.zoom, height: at.height * at.zoom, opacity: opacity / 100, transform: at.flip ? 'scaleX(-1)' : undefined }}>
+      <img src={src} alt="" draggable={false} onLoad={(e) => setSize({ w: e.currentTarget.naturalWidth, h: e.currentTarget.naturalHeight })}
+        style={{ width: (size?.w ?? at.width) * at.zoom, height: (size?.h ?? at.height) * at.zoom, left: -col * at.width * at.zoom, top: -row * at.height * at.zoom,
+          visibility: size ? 'visible' : 'hidden' }} />
+    </div>
   )
 }
 
@@ -353,6 +363,8 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut }
   const motions = baseMotions(list)
   const poseTask = tasks.tasks.find(({ id }) => id === 'pose') ?? null
   const posePrepared = tasks.stages.some(({ def, versions, draft }) => def.id === PARTS && (versions.length > 0 || !!draft))
+  // 리뷰 8: 관절 opens on its own 05 (a 05 made before 06 failed opens too).
+  const jointsPrepared = tasks.stages.some(({ def, versions, draft }) => def.id === JOINTS && (versions.length > 0 || !!draft))
   const poseConfirmed = tasks.pose?.status === 'confirmed'
   const current = place.kind === 'motion' ? list.motions.find(({ stageId }) => stageId === place.stageId) ?? null : null
   const currentBase = current?.direction ? motionIn(list, current.direction.of, null) : current
@@ -433,7 +445,7 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut }
       return stageId ? [{ id, label: id === 'design' ? '디자인 고르기' : '픽셀 손질', status: taskStatus(id), open: () => onOld(stageId) }] : []
     }),
     { id: 'joints', label: '관절', status: poseConfirmed ? taskStatus('pose') : place.kind === 'joints' ? '지금' : '', current: place.kind === 'joints',
-      open: () => { setSendOpen(false); setPlace({ kind: 'joints' }) }, disabledWhy: posePrepared ? null : '모형 맞추기 먼저' },
+      open: () => { setSendOpen(false); setPlace({ kind: 'joints' }) }, disabledWhy: jointsPrepared ? null : '모형 맞추기 먼저' },
     { id: 'pose', label: '자세 확인', status: poseConfirmed ? taskStatus('pose') : '지금', current: place.kind === 'pose',
       open: () => { setSendOpen(false); setPlace({ kind: 'pose' }) }, disabledWhy: posePrepared ? null : '모형 맞추기 먼저' }
   ]
@@ -513,8 +525,11 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut }
           ))}
         </div>
         <span className="wa-bar-text">{cuts}컷{t?.loop ? ' · 반복' : ''}</span>
-        <button type="button" className="ws-btn" aria-pressed={cleanup} title="새 컷의 이어진 테두리와 튀어나온 픽셀 정리"
-          onClick={() => setCleanup(!cleanup)}>{cleanup ? '✓' : ''}자동 정리</button>
+        {/* 리뷰 6: 「이어서 만들기」 goes on with the setting the press started with: shown, not changed here. */}
+        {left ? <button type="button" className="ws-btn" aria-pressed={!left.skipCutCleanup} disabled title="멈춘 만들기의 설정 그대로">
+          {left.skipCutCleanup ? '' : '✓'}자동 정리</button>
+          : <button type="button" className="ws-btn" aria-pressed={cleanup} title="새 컷의 이어진 테두리와 튀어나온 픽셀 정리"
+            onClick={() => setCleanup(!cleanup)}>{cleanup ? '✓' : ''}자동 정리</button>}
         <select className="ws-input" aria-label="컷을 그릴 AI" value={runChoice.choice.tool} onChange={(e) => {
           const tool = runChoice.tools.find((x) => x === e.target.value)
           if (tool) runChoice.setTool(tool)
@@ -574,6 +589,7 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut }
     const drawnMotion = fresh?.picture === 'drawn'
     const handCuts = ask && fresh && drawnMotion ? fresh.frames.filter((f) => ask.frameIds.includes(f.id) && f.drawn?.handEdited && f.drawn.state !== 'missing').map(({ id }) => id) : []
     const sentCuts = ask ? ask.frameIds.filter((id) => ask.overwrite || !handCuts.includes(id)) : []
+    const turnedMotion = (fresh ?? motion)?.plan.kind === 'rig' && (fresh ?? motion)?.picture !== 'drawn'
     const askWhy = !fresh?.draftHash ? '동작 읽는 중' : motionRun ? '실행 중' : waitingRun ? '받기 또는 버리기 먼저'
       : !sentCuts.length ? (handCuts.length ? '손질한 컷만 · 「손질한 컷도」 켜기' : '다시 그릴 컷 없음')
         : (drawnMotion || fresh.plan.kind !== 'rig') && !ask?.reason.trim() ? '고칠 곳과 이유 먼저' : busy ?? runChoice.why
@@ -606,11 +622,18 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut }
       timelineRows,
       onRowVisible: (rowId, visible) => { if (rowId === 'body') setBody(visible) },
       onRedoCuts: (frameIds) => { setSendOpen(false); setAsk({ frameIds, reason: '', overwrite: false }) },
-      overlay: result ? (at) => <CandidateCells cells={result.aiCells} at={at} opacity={candidateOpacity} /> : undefined,
+      overlay: result?.afterPreview ? (at) => {
+        const index = (fresh ?? motion)?.frames.findIndex(({ id }) => id === at.frameId) ?? -1
+        // Only over a cut the request asked for (a one-cut picture is that cut alone).
+        if (index < 0 || !redoCuts.includes(at.frameId)) return null
+        return <CandidatePicture key={result.afterPreview} src={result.afterPreview!} at={at} index={index} opacity={candidateOpacity} />
+      } : undefined,
       bar: ask ? <>
         <span className="wa-bar-text">컷 {cutWords(ask.frameIds)}</span>
-        <input className="ws-input wa-ask" aria-label="고칠 곳과 이유" placeholder="고칠 곳과 이유" maxLength={300} autoFocus value={ask.reason}
-          onChange={(e) => setAsk({ ...ask, reason: e.target.value })} />
+        {/* 리뷰 4: a turned motion's cuts are built again from its plan; the request takes no words there (as the old screen). */}
+        {turnedMotion ? <span className="wa-bar-text">계획대로 다시 지음 · 요청 글 없음</span>
+          : <input className="ws-input wa-ask" aria-label="고칠 곳과 이유" placeholder="고칠 곳과 이유" maxLength={300} autoFocus value={ask.reason}
+            onChange={(e) => setAsk({ ...ask, reason: e.target.value })} />}
         {handCuts.length ? <button type="button" className="ws-btn" aria-pressed={ask.overwrite} onClick={() => setAsk({ ...ask, overwrite: !ask.overwrite })}>
           {ask.overwrite ? '✓' : ''}손질한 컷도</button> : null}
         <select className="ws-input" aria-label="다시 그릴 AI" value={runChoice.choice.tool} onChange={(e) => {
@@ -661,7 +684,7 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut }
   if (place.kind === 'new') slots.side = sendBox
   if (note && note.at === placeKey(place) && !live) slots.state = note.text
 
-  if (!posePrepared && place.kind !== 'motion') {
+  if (place.kind === 'joints' ? !jointsPrepared : !posePrepared && place.kind !== 'motion') {
     return <main className="page"><p className="hint">자세 준비 전 · 모형 맞추기 먼저</p>
       <button type="button" className="btn" onClick={() => onOld(POSE_STAGES[0])}>자세 확인 열기</button></main>
   }

@@ -646,7 +646,7 @@ export class EditorSession {
           order: layer.parts.indexOf(part),
           frameOrder: frameOrder.includes(part.id) ? frameOrder.indexOf(part.id) : null,
           turnBones: (layer.skeleton?.bones ?? []).filter((bone) => bone.partId === part.id).map((bone) => ({
-            id: bone.id, pivot: solved.get(bone.id)?.pivot ?? bone.pivot,
+            id: bone.id, pivot: solved.get(bone.id)?.pivot ?? bone.pivot, parent: bone.parent,
             disabledWhy: bone.id in pose.world ? '화면 기준 각도가 정해져 있어 돌릴 수 없습니다'
               : Object.entries(layer.skeleton?.ik ?? {}).some(([id, chain]) => id in pose.ik && chain.bones.includes(bone.id)) ? '이 관절은 IK가 움직이고 있습니다' : null
           })),

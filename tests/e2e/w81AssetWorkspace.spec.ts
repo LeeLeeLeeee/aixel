@@ -286,30 +286,6 @@ test('W81 F2b: 검사 목록 · 자동 정리 · 고른 컷만 다시 요청 · 
         await page.locator('.ws-task').click()
         await page.getByRole('menu', { name: '하는 일' }).getByRole('menuitem', { name }).click()
       }
-      // The motion's own checks come from the motion as read, with test issues while `__f2bIssues` is set.
-      await app.evaluate(({ ipcMain }) => {
-        const handlers = (ipcMain as unknown as { _invokeHandlers: Map<string, (...args: unknown[]) => Promise<unknown>> })._invokeHandlers
-        const original = handlers.get('motions:open')!
-        ipcMain.removeHandler('motions:open')
-        ipcMain.handle('motions:open', async (...args) => {
-          const view = await original(...args) as { frames: { id: string }[]; review: unknown; canConfirm: boolean; pictureIssueCount: number; canConfirmWithIssues: boolean; rigFailures?: unknown[] }
-          if (!(globalThis as { __f2bIssues?: boolean }).__f2bIssues || !view.review) return view
-          const [, c2, , c4] = view.frames.map(({ id }) => id)
-          return { ...view, canConfirm: false, pictureIssueCount: 1, canConfirmWithIssues: true, rigFailures: [
-            { text: '2번: 외곽선이 끊김 — 칸(x,y): (30,20)', frameId: c2, cell: { frameId: c2, x: 30, y: 20, partId: null }, check: 'drawn', rule: 'outline' },
-            { text: '4번: 발이 바닥에서 1칸 뜸', frameId: c4, check: 'plan', rule: 'ground', notice: true }
-          ] }
-        })
-        // The test notes are not in the draft: the confirm is told what the screen asked (leave them), then confirms
-        // the draft as it is.
-        const confirm = handlers.get('motions:confirm')!
-        ipcMain.removeHandler('motions:confirm')
-        ipcMain.handle('motions:confirm', async (event, target, hash, leave, reason) => {
-          if (!(globalThis as { __f2bIssues?: boolean }).__f2bIssues) return confirm(event, target, hash, leave, reason)
-          ;(globalThis as { __f2bLeave?: unknown }).__f2bLeave = leave
-          return confirm(event, target, hash, false, reason)
-        })
-      })
       await page.getByRole('button', { name: '톨', exact: true }).first().click()
       await expect(next).toHaveText('걷기 만들기')
 
@@ -329,49 +305,60 @@ test('W81 F2b: 검사 목록 · 자동 정리 · 고른 컷만 다시 요청 · 
       await expect(rows.nth(1).locator('img')).toHaveCount(6)
       await page.getByRole('button', { name: '몸 틀 · 숨김' }).click()
       await expect(page.locator('.wa-body-lines')).toBeVisible()
+      // Every bone of the cut's pose, each joined to its parent (리뷰 9).
+      expect(await page.locator('.wa-body-lines line').count()).toBeGreaterThan(15)
       await shot(page, '9-walk-rows')
       await page.getByRole('button', { name: '몸 틀 · 보임' }).click()
       await expect(page.locator('.wa-body-lines')).toHaveCount(0)
 
-      // The picture review, then the test issues: one 그림 검사 지적 (막힘) on cut 2, one 알림 on cut 4.
-      await expect(next).toHaveText('Claude에게 검토 요청')
-      await next.click()
-      await expect(next).toHaveText('걷기 확정', { timeout: 120_000 })
-      await app.evaluate(() => { (globalThis as { __f2bIssues?: boolean }).__f2bIssues = true })
-      // A paint and its undo make the draft read again.
-      await page.locator('.wt-cut').nth(5).click()
+      // Real 그림 검사 지적 (리뷰 10): pixels above the head of cuts 1 and 2 make them taller than the plan; the review
+      // then finds them, and nothing else blocks.
       await page.getByRole('button', { name: '연필', exact: true }).click()
       const canvas = await box(page, '.ws-canvas-area canvas')
-      const before = await hashOf(motionStage())
-      await page.mouse.click(canvas.x + canvas.width / 2, canvas.y + canvas.height * 0.15)
-      await expect.poll(() => hashOf(motionStage())).not.toBe(before)
-      await page.getByRole('button', { name: /^되돌리기/ }).last().click()
-      await expect.poll(() => hashOf(motionStage())).toBe(before)
-      await expect(page.locator('.ws-checks-btn')).toContainText('막힘 1', { timeout: 15_000 })
-      await expect(page.locator('.ws-checks-btn')).toContainText('알림 1')
-      await expect(next).toHaveText('지적 남긴 채 확정')
+      const z = canvas.width / 64
+      const dot = (x: number, y: number) => page.mouse.click(canvas.x + (x + 0.5) * z, canvas.y + (y + 0.5) * z)
+      for (const cut of [0, 1]) {
+        await page.locator('.wt-cut').nth(cut).click()
+        await expect(page.locator('.wt-cut').nth(cut)).toHaveAttribute('aria-pressed', 'true')
+        const was = await hashOf(motionStage())
+        for (const [x, y] of [[32, 6], [33, 6], [31, 7]]) await dot(x, y)
+        await expect.poll(() => hashOf(motionStage())).not.toBe(was)
+      }
+      await expect(next).toHaveText('Claude에게 검토 요청')
+      await next.click()
+      await expect(next).toHaveText('지적 남긴 채 확정', { timeout: 120_000 })
+      await expect(page.locator('.ws-checks-btn')).toContainText('막힘 2', { timeout: 15_000 })
       await page.locator('.ws-checks-btn').click()
       const list = page.locator('.ws-check')
-      await expect(list.first()).toContainText('그림 검사 · 2번: 외곽선이 끊김')
-      await expect(list.first()).toContainText('컷 2 · 픽셀 30, 20')
-      await list.first().click()
+      await expect(list.first()).toContainText('그림 검사 · 1번: 키가 계획보다')
+      await expect(list.nth(1)).toContainText('그림 검사 · 2번: 키가 계획보다')
+      await expect(list.nth(1)).toContainText('컷 2')
+      await list.nth(1).click()
       await expect(page.locator('.wt-cut').nth(1)).toHaveAttribute('aria-pressed', 'true')
       await expect(page.locator('.ws-info')).toContainText('컷 2')
       await shot(page, '10-motion-checks')
-      await list.nth(1).click()
-      await expect(page.locator('.wt-cut').nth(3)).toHaveAttribute('aria-pressed', 'true')
+      await list.first().click()
+      await expect(page.locator('.wt-cut').nth(0)).toHaveAttribute('aria-pressed', 'true')
       await page.keyboard.press('Escape')
-      // 「지적 남긴 채 확정」: 걷기 1판.
+      // 「지적 남긴 채 확정」: 걷기 1판, with the two notes it was confirmed with.
       await next.click()
       await expect.poll(async () => (await (await motionStage()).latestVersion())?.version ?? 0, { timeout: 30_000 }).toBe(1)
-      expect(await app.evaluate(() => (globalThis as { __f2bLeave?: unknown }).__f2bLeave)).toBe(true)
-      await expect(page.locator('.ws-state')).toContainText('걷기 1판 확정 · 그림 검사 지적 1건 남김')
-      await app.evaluate(() => { (globalThis as { __f2bIssues?: boolean }).__f2bIssues = false })
+      const v1 = await (await motionStage()).latestVersion()
+      expect(v1?.pictureIssueOverride).toMatchObject({ accepted: true, count: 2 })
+      await expect(page.locator('.ws-state')).toContainText('걷기 1판 확정 · 그림 검사 지적 2건 남김')
+
+      // 리뷰 1: a check on another cut, then a stroke at once: the stroke never lands on the cut left.
+      const atCut1 = await cutCels()
+      await page.locator('.ws-checks-btn').click()
+      await list.nth(1).click()
+      await page.keyboard.press('Escape')
+      await dot(10, 40)
+      await expect(page.locator('.wt-cut').nth(1)).toHaveAttribute('aria-pressed', 'true')
+      expect((await cutCels()).c1).toBe(atCut1.c1)
 
       // 「고른 컷만 다시 요청」 on cut 3: the request on the second line, its candidate over cut 3, then 받기.
       await page.locator('.wt-cut').nth(2).click()
       await expect(page.locator('.wt-cut').nth(2)).toHaveAttribute('aria-pressed', 'true')
-      await page.getByRole('button', { name: '연필', exact: true }).click()
       const clean = await cutCels()
       await page.mouse.click(canvas.x + canvas.width / 2, canvas.y + canvas.height * 0.15)
       await expect.poll(async () => (await cutCels()).c3).not.toBe(clean.c3)
@@ -391,6 +378,8 @@ test('W81 F2b: 검사 목록 · 자동 정리 · 고른 컷만 다시 요청 · 
       await expect(next).toHaveText('받기', { timeout: 120_000 })
       await expect(next).toBeEnabled({ timeout: 30_000 })
       await expect(page.locator('.ws-state')).toContainText('후보')
+      // The candidate is the AI's cut 3 over the canvas (리뷰 3).
+      await expect(page.locator('.wa-candidate img')).toBeVisible()
       await shot(page, '12-cut-candidate')
       const runs = await page.evaluate(({ root, assetId }) => window.aixelRuns.assetRuns(root, assetId), { root: fixture.library.root, assetId })
       const redo = runs.find(({ task }) => task.kind === 'redo')
@@ -398,16 +387,27 @@ test('W81 F2b: 검사 목록 · 자동 정리 · 고른 컷만 다시 요청 · 
       expect(redo?.task.kind === 'redo' ? redo.task.skipCutCleanup : null).toBe(true)
       await next.click()
       await expect(page.locator('.ws-state')).toContainText('후보를 받음')
+      // Cut 3 is the AI's again (the hand pixel gone); every other cut as it was (리뷰 11).
       const taken = await cutCels()
-      expect(Object.keys(taken).filter((id) => taken[id] !== painted[id]).every((id) => id === 'c3')).toBe(true)
+      expect(taken.c3).not.toBe(painted.c3)
+      for (const id of Object.keys(taken).filter((id) => id !== 'c3')) expect(taken[id], id).toBe(painted[id])
 
       // 관절: the joints on the 모형, picked in the rows and dragged on the canvas.
       await menu(/^관절/)
       await expect(page.locator('.ws-task')).toContainText('관절')
       const jointRows = page.locator('.ws-timeline .ws-row')
       expect(await jointRows.count()).toBeGreaterThan(5)
-      await jointRows.nth(1).click()
-      await expect(jointRows.nth(1)).toHaveAttribute('aria-selected', 'true')
+      // An end point (리뷰 2): picking its row brings it forward, and the drag moves that end alone.
+      const endRow = jointRows.filter({ hasText: '끝 점' }).first()
+      await endRow.click()
+      await expect(endRow).toHaveAttribute('aria-selected', 'true')
+      await expect(page.locator('.ed-point-strong')).toHaveCount(1)
+      const skeletonOf = async () => {
+        const doc = (await (await stageOf('05-joints')).readDraft()).document
+        const layer = doc.layers.find((l) => l.kind === 'rig-part') as { skeleton?: { bones: { id: string; pivot: unknown }[]; ik: Record<string, { end: unknown }>; tips: Record<string, unknown> } } | undefined
+        return layer!.skeleton!
+      }
+      const before05 = await skeletonOf()
       const joints = await hashOf(stageOf('05-joints'))
       const point = await box(page, '.ed-point-strong')
       const cell = Number(/(\d+)배/.exec((await page.locator('.ws-info').textContent()) ?? '')?.[1] ?? 1)
@@ -416,6 +416,11 @@ test('W81 F2b: 검사 목록 · 자동 정리 · 고른 컷만 다시 요청 · 
       await page.mouse.move(point.x + point.width / 2 + cell * 2, point.y + point.height / 2, { steps: 4 })
       await page.mouse.up()
       await expect.poll(() => hashOf(stageOf('05-joints'))).not.toBe(joints)
+      const after05 = await skeletonOf()
+      expect(after05.bones.map((b) => b.pivot)).toEqual(before05.bones.map((b) => b.pivot))
+      const moved = [...Object.keys(after05.ik).filter((k) => JSON.stringify(after05.ik[k].end) !== JSON.stringify(before05.ik[k]?.end)),
+        ...Object.keys(after05.tips).filter((k) => JSON.stringify(after05.tips[k]) !== JSON.stringify(before05.tips[k]))]
+      expect(moved).toHaveLength(1)
       await shot(page, '13-joints')
       await page.getByRole('button', { name: /^되돌리기/ }).last().click()
       await expect.poll(() => hashOf(stageOf('05-joints'))).toBe(joints)
