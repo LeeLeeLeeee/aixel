@@ -2,12 +2,11 @@ import { useEffect, useRef, useState } from 'react'
 import type { DesignPreview } from '../../../shared/characterTasks'
 import type { DesignCandidateRedraw, DesignFeature, DesignRedrawAction, DesignRedrawView, DesignStyleSeen, StageTarget } from '../../../shared/stages'
 import type { StyleRedrawResult } from '../../../shared/styles'
-import { useTaskDiff } from './TaskCompare'
 
 /**
- * W79 디자인 고르기 (시안 Features…FailedFit, SideBySide): 남길 특징, 다시 그리기와 그만두기, 시안·게임 크기 미리보기·다시
- * 그린 안 비교와 받기/버리기, 쓸 그림, 대표 그림과 나란히. The state lives in the asset (aixelDesignRedraw); the AI
- * answers come from aixelStyles (suggestFeatures, redraw, cancelRedraw).
+ * W79 디자인 고르기 (시안 Features, SideBySide): 남길 특징, 이미지 개선 요청, 대표 그림과 나란히, 화풍 줄. The state lives in
+ * the asset (aixelDesignRedraw); the AI answers come from aixelStyles (suggestFeatures, redraw, pixelize). The flow line,
+ * the step comparisons and the 이미지 개선 · 픽셀화 cards are in DesignPixelize.
  */
 
 function errorText(e: unknown): string {
@@ -26,6 +25,8 @@ export function useDesignRedrawView(root: string, assetId: string): {
   view: DesignRedrawView | null
   error: string | null
   reload: () => void
+  /** Reads again now (픽셀화 waits by reading). */
+  refresh: () => void
   set: (view: DesignRedrawView) => void
   act: (action: DesignRedrawAction) => Promise<string | null>
 } {
@@ -34,6 +35,7 @@ export function useDesignRedrawView(root: string, assetId: string): {
   const [error, setError] = useState<string | null>(null)
   const [tries, setTries] = useState(0)
   const seq = useRef(0)
+  const readNow = useRef<() => void>(() => undefined)
   useEffect(() => {
     let live = true
     const read = (): void => {
@@ -46,6 +48,7 @@ export function useDesignRedrawView(root: string, assetId: string): {
         } else setError(r.error)
       }, (e: unknown) => live && setError(errorText(e)))
     }
+    readNow.current = read
     read()
     const off = window.aixelStages.onStageChanged((stage) => {
       if (stage.assetId === assetId) read()
@@ -67,13 +70,10 @@ export function useDesignRedrawView(root: string, assetId: string): {
       return errorText(e)
     }
   }
-  return { view, error, reload: () => setTries((n) => n + 1), set: setView, act }
+  return { view, error, reload: () => setTries((n) => n + 1), refresh: () => readNow.current(), set: setView, act }
 }
 
 type Box = { x: number; y: number; width: number; height: number }
-
-type Fit = NonNullable<DesignPreview['fit']>
-type Size = { width: number; height: number }
 
 /**
  * 리뷰 9: the 시안's body the converter kept and where it put it in the game picture, each as 0–1 of its picture, so a
@@ -92,59 +92,6 @@ export function mapBox(box: Box, from: Box, to: Box): Box {
     width: box.width / from.width * to.width,
     height: box.height / from.height * to.height
   }
-}
-
-function loadImage(src: string): Promise<HTMLImageElement | null> {
-  return new Promise((resolve) => {
-    const image = new Image()
-    image.onload = () => resolve(image)
-    image.onerror = () => resolve(null)
-    image.src = src
-  })
-}
-
-function pixels(image: HTMLImageElement, size: Size, draw: (ctx: CanvasRenderingContext2D) => void): ImageData | null {
-  const canvas = document.createElement('canvas')
-  canvas.width = size.width
-  canvas.height = size.height
-  const ctx = canvas.getContext('2d')
-  if (!ctx) return null
-  draw(ctx)
-  return ctx.getImageData(0, 0, size.width, size.height)
-}
-
-/**
- * 리뷰 8: 줄인 시안과 실루엣 겹침. The 시안 is shrunk into the game picture where the conversion put its kept body, then
- * its silhouette and the 다시 그린 안's are compared: shared ÷ either, in percent. Null while counting or without both.
- */
-export function useSilhouetteOverlap(shrink: { src: string; fit: Fit; size: Size } | null, redrawn: string | null): number | null {
-  const [value, setValue] = useState<{ key: string; value: number | null } | null>(null)
-  const key = shrink && redrawn ? `${shrink.src}|${JSON.stringify([shrink.fit, shrink.size])}|${redrawn}` : ''
-  useEffect(() => {
-    if (!shrink || !redrawn) return
-    let live = true
-    void Promise.all([loadImage(shrink.src), loadImage(redrawn)]).then(([source, drawn]) => {
-      if (!live) return
-      if (!source || !drawn || drawn.naturalWidth !== shrink.size.width || drawn.naturalHeight !== shrink.size.height) return setValue({ key, value: null })
-      const { source: s, result: r } = shrink.fit
-      const x = pixels(source, shrink.size, (ctx) => ctx.drawImage(source, s.x, s.y, s.width, s.height, r.x, r.y, r.width, r.height))
-      const y = pixels(drawn, shrink.size, (ctx) => ctx.drawImage(drawn, 0, 0))
-      if (!x || !y) return setValue({ key, value: null })
-      let both = 0
-      let either = 0
-      for (let i = 3; i < x.data.length; i += 4) {
-        const p = x.data[i] >= 128
-        const q = y.data[i] > 0
-        if (p && q) both++
-        if (p || q) either++
-      }
-      setValue({ key, value: either ? Math.round(both / either * 100) : null })
-    })
-    return () => {
-      live = false
-    }
-  }, [key])
-  return value?.key === key ? value.value : null
 }
 
 /** A picture with the feature boxes drawn over it; `draw` turns the pointer into a box maker. */
@@ -216,7 +163,7 @@ export function FeatureCard({ record, edit, setEdit, locked, suggest, onSave, at
   suggest: { busy: boolean; error: string | null; empty: boolean; run: () => void }
   onSave: (features: DesignFeature[], removed: DesignFeature[]) => void
   attach: string
-  redraw: React.ReactNode
+  redraw?: React.ReactNode
 }): React.JSX.Element {
   const features = record?.features ?? []
   const removed = record?.removed ?? []
@@ -301,129 +248,6 @@ export function ErrorDetail({ text }: { text: string }): React.JSX.Element {
   )
 }
 
-type Side = '시안' | '게임 크기 미리보기' | '다시 그린 안'
-
-/**
- * 비교 (시안 Compare): two of 시안, 게임 크기 미리보기 and 다시 그린 안, 밀어 보기 or 겹쳐 보기 with 투명도, 실제 크기·4배·8배,
- * 어둡게·밝게. Opens on 게임 크기 미리보기 ↔ 다시 그린 안.
- */
-export function RedrawCompare({ pictures, size, onClose }: {
-  pictures: Record<Side, string | null>
-  size: { width: number; height: number }
-  onClose: () => void
-}): React.JSX.Element {
-  const available = (Object.keys(pictures) as Side[]).filter((k) => pictures[k])
-  const [left, setLeft] = useState<Side>(pictures['게임 크기 미리보기'] ? '게임 크기 미리보기' : '시안')
-  const [right, setRight] = useState<Side>('다시 그린 안')
-  const [zoom, setZoom] = useState(size.width * 8 <= 640 ? 8 : 4)
-  const [dark, setDark] = useState(true)
-  const [mode, setMode] = useState<'side' | 'wipe' | 'overlay'>('wipe')
-  const [wipe, setWipe] = useState(50)
-  const [opacity, setOpacity] = useState(60)
-  const [a, b] = mode === 'overlay' ? ['아래', '위'] : ['왼쪽', '오른쪽']
-  const pick = (value: Side, set: (s: Side) => void) => (
-    <select className="redraw-select" value={value} onChange={(e) => set(e.currentTarget.value as Side)}>
-      {(['시안', '게임 크기 미리보기', '다시 그린 안'] as Side[]).map((s) => <option key={s} value={s} disabled={!available.includes(s)}>{s}</option>)}
-    </select>
-  )
-  const w = size.width * zoom
-  const h = size.height * zoom
-  const layer = (side: Side, style: React.CSSProperties) => pictures[side]
-    ? <img src={pictures[side]!} alt="" draggable={false} className={side === '시안' ? 'redraw-compare-img' : 'redraw-compare-img redraw-pixel'} style={{ width: w, height: h, ...style }} />
-    : null
-  return (
-    <section className="redraw-compare" aria-label="다시 그린 안 비교">
-      <div className="redraw-compare-bar">
-        <label className="hint" aria-label={`${a} 그림`}>{a} {pick(left, setLeft)}</label>
-        <label className="hint" aria-label={`${b} 그림`}>{b} {pick(right, setRight)}</label>
-        <label className="hint">크기
-          <select className="redraw-select" aria-label="크기" value={zoom} onChange={(e) => setZoom(Number(e.currentTarget.value))}>
-            <option value={1}>실제 크기</option>
-            <option value={4}>4배</option>
-            <option value={8}>8배</option>
-          </select>
-        </label>
-        <div className="seg" role="group" aria-label="배경">
-          <button type="button" aria-pressed={dark} onClick={() => setDark(true)}><span className="redraw-mark">{dark ? '✓' : ''}</span>어둡게</button>
-          <button type="button" aria-pressed={!dark} onClick={() => setDark(false)}><span className="redraw-mark">{dark ? '' : '✓'}</span>밝게</button>
-        </div>
-        <button type="button" className="btn" onClick={onClose}>비교 닫기</button>
-      </div>
-      <div className="redraw-compare-bar">
-        <div className="seg" role="group" aria-label="비교 방식">
-          <button type="button" aria-pressed={mode === 'side'} onClick={() => setMode('side')}>나란히 · {mode === 'side' ? '켬' : '끔'}</button>
-          <button type="button" aria-pressed={mode === 'wipe'} onClick={() => setMode('wipe')}>밀어 보기 · {mode === 'wipe' ? '켬' : '끔'}</button>
-          <button type="button" aria-pressed={mode === 'overlay'} onClick={() => setMode('overlay')}>겹쳐 보기 · {mode === 'overlay' ? '켬' : '끔'}</button>
-        </div>
-        <label className="hint">밀기 <input type="range" min={0} max={100} value={wipe} disabled={mode !== 'wipe'} aria-label="밀기" onChange={(e) => setWipe(e.currentTarget.valueAsNumber)} /></label>
-        <label className="hint">투명도 <input type="range" min={0} max={100} value={opacity} disabled={mode !== 'overlay'} aria-label="투명도" aria-valuetext={`${opacity}%`} onChange={(e) => setOpacity(e.currentTarget.valueAsNumber)} /></label>
-      </div>
-      <div className={dark ? 'redraw-compare-stage' : 'redraw-compare-stage redraw-light'}>
-        <div className="redraw-compare-labels">
-          <span className="strong">{a} · {left}</span>
-          <span className="strong">{b} · {right}</span>
-        </div>
-        {mode === 'side' ? (
-          <div className="redraw-compare-side">
-            <div className="redraw-compare-box" style={{ width: w, height: h }}>{layer(left, {})}</div>
-            <div className="redraw-compare-box" style={{ width: w, height: h }}>{layer(right, {})}</div>
-          </div>
-        ) : (
-          <div className="redraw-compare-box" style={{ width: w, height: h }}>
-            {layer(left, {})}
-            {layer(right, mode === 'wipe' ? { clipPath: `inset(0 0 0 ${wipe}%)` } : { opacity: opacity / 100 })}
-            {mode === 'wipe' ? <span className="redraw-wipe-line" style={{ left: `${wipe}%` }} /> : null}
-          </div>
-        )}
-      </div>
-    </section>
-  )
-}
-
-/** The 다시 그린 안 card beside the comparison: 새로 그린 그림 → 맞춘 그림, counts, the features to look at, 받기/버리기. */
-export function RedrawResultCard({ result, previewSrc, shrink, features, palette, busy, onDecide }: {
-  result: { original: string; fitted: string; width: number; height: number; colors: number; outside: number | null }
-  previewSrc: string | null
-  /** The 시안 and where the conversion put its body (줄인 시안), or null while the 게임 크기 미리보기 is not there. */
-  shrink: { src: string; fit: Fit; size: Size } | null
-  features: DesignFeature[]
-  palette: boolean
-  busy: boolean
-  onDecide: ((take: boolean) => void) | null
-}): React.JSX.Element {
-  const diff = useTaskDiff(previewSrc, result.fitted)
-  const overlap = useSilhouetteOverlap(shrink, result.fitted)
-  return (
-    <section className="card redraw-result" aria-label="다시 그린 안">
-      <h3>다시 그린 안</h3>
-      <div className="redraw-result-pair">
-        <figure><img src={result.original} alt="새로 그린 그림" /><figcaption className="hint">새로 그린 그림</figcaption></figure>
-        <span className="hint" aria-hidden="true">→</span>
-        <figure><img className="redraw-pixel" src={result.fitted} alt="다시 그린 안" /><figcaption className="hint">{result.width}×{result.height} · {result.colors}색</figcaption></figure>
-      </div>
-      <div className="task-line"><span className="hint">게임 크기 미리보기와 다른 픽셀</span><span>{previewSrc ? diff ? `${diff.length.toLocaleString()}개` : '세는 중' : '미리보기 없음'}</span></div>
-      <div className="task-line"><span className="hint">줄인 시안과 실루엣 겹침</span><span>{shrink ? overlap === null ? '세는 중' : `${overlap}%` : '미리보기 없음'}</span></div>
-      {palette ? <div className="task-line"><span className="hint">팔레트 밖 색</span><span>{result.outside ?? 0}개</span></div> : null}
-      <h4>남길 특징 · 비교로 확인</h4>
-      <div className="redraw-feature-list redraw-check-list">
-        {features.length ? features.map((f, i) => (
-          <div key={f.id} className="redraw-feature-row">
-            <span className="redraw-dot" style={{ background: FEATURE_COLORS[i % FEATURE_COLORS.length] }} aria-hidden="true" />
-            <span className="strong redraw-feature-name">{f.name}</span>
-            <span className="hint redraw-feature-note">확인 필요</span>
-          </div>
-        )) : <p className="hint">남길 특징 없음</p>}
-      </div>
-      {onDecide ? (
-        <div className="redraw-decide">
-          <button type="button" className="btn" disabled={busy} onClick={() => onDecide(false)}>버리기</button>
-          <button type="button" className="btn btn-primary" disabled={busy} onClick={() => onDecide(true)}>받기</button>
-        </div>
-      ) : null}
-    </section>
-  )
-}
-
 /** 대표 그림 of the fixed 판, one under another beside the work picture (SideBySide). */
 export function StyleImagesColumn({ style, on }: { style: DesignStyleSeen | null; on: boolean }): React.JSX.Element {
   return (
@@ -471,7 +295,12 @@ export function boxToPixels(box: Box, size: { width: number; height: number }): 
   }
 }
 
-/** Sends one 다시 그리기 and records its answer; a late answer for another run is dropped by the main process. */
+/** A 남길 특징 as the AI requests take it: whole pixels of the 시안 (one the person added has an empty note). */
+export function featureForAi({ id, name, note, box }: DesignFeature, size: { width: number; height: number }): DesignFeature {
+  return { id, name, note, box: boxToPixels(box, size) }
+}
+
+/** Sends one 이미지 개선 and records its answer; a late answer for another run is dropped by the main process. */
 export async function runRedraw(root: string, assetId: string, candidate: { id: string; width: number; height: number }, features: DesignFeature[],
   act: (action: DesignRedrawAction) => Promise<string | null>): Promise<string | null> {
   const candidateId = candidate.id
@@ -481,7 +310,7 @@ export async function runRedraw(root: string, assetId: string, candidate: { id: 
   let result: StyleRedrawResult
   try {
     const r = await window.aixelStyles.redraw({ root, assetId, stageId: '01-design', candidateId, runId,
-      features: features.map(({ id, name, note, box }) => ({ id, name, note, box: boxToPixels(box, candidate) })) })
+      features: features.map((f) => featureForAi(f, candidate)) })
     result = r.ok ? r.value : { state: 'draw-failed', error: r.error }
   } catch (e) {
     result = { state: 'draw-failed', error: errorText(e) }

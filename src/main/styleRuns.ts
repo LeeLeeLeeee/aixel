@@ -11,7 +11,7 @@ import {
   styleTestConversionSettings, type PrepareStageOptions
 } from '../core/stages/runs'
 import {
-  parseInferredStyle, parseStyleFeatures, readCandidateDesignStyle, STYLE_REFERENCE_RULE, styleDescription,
+  parseInferredStyle, parseStyleFeatures, readCandidateDesignStyle, STYLE_REFERENCE_RULE, styleDescription, styleFeatureLines,
   styleFeaturePrompt, styleInferencePrompt, styleReferenceSheet, suggestedStyleFeatures
 } from '../core/stages/stylePrompts'
 import { parseStyleEdit, parseStyleImages, parseStyleTarget } from '../core/styleValues'
@@ -183,8 +183,7 @@ export function registerStyleRuns(getStageRunOptions: () => Promise<PrepareStage
             '투명 바탕에 본체 전체를 가운데에 놓고 둘레에 여백을 둡니다.',
             style ? styleDescription(style) : '',
             references.length ? STYLE_REFERENCE_RULE : '',
-            features.length ? `남길 특징\n${features.map(({ name, note, box }) =>
-              `- ${name} (${box.x}, ${box.y}, ${box.width}×${box.height}): ${note}`).join('\n')}` : ''
+            features.length ? `남길 특징\n${styleFeatureLines(features)}` : ''
           ].filter(Boolean).join('\n\n')
           let bytes: Buffer
           try {

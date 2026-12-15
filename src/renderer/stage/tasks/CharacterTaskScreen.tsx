@@ -288,7 +288,11 @@ function TaskView(p: TaskScreenProps & { task: CharacterTaskView; frame: React.R
       <div className="app task-screen" data-method={view.graph.method} data-stage={p.stageId}>
         {frame}
         <DesignTask root={root} assetId={assetId} stage={representative} task={task} runs={runs} setMessage={setMessage}
-          setFailed={setFailed} reload={p.reload} busy={busy} refreshing={p.refreshing} setBusy={setBusy} head={head} action={action} records={records} side={side} />
+          setFailed={setFailed} reload={p.reload} busy={busy} refreshing={p.refreshing} setBusy={setBusy} head={head} action={action} records={records} side={side}
+          onPixel={() => {
+            const pixel = view.tasks.find(({ id }) => id === 'pixel')
+            if (pixel) p.onStage(taskEntryStage(pixel, view.stages))
+          }} />
       </div>
     )
   }

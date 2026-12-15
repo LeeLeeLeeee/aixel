@@ -104,7 +104,8 @@ export function parseStyleFeatures(raw: unknown, { width, height }: { width: num
     const feature = {
       id: asString(row.id ?? `feature-${index + 1}`, '특징 ID').trim(),
       name: asString(row.name, '특징 이름').trim(),
-      note: asString(row.note, '특징 설명').trim(),
+      // 사람이 더한 특징은 설명이 비어 있습니다: 이름과 위치만으로 요청에 들어갑니다.
+      note: row.note === '' ? '' : asString(row.note, '특징 설명').trim(),
       box: {
         x: asInt(box.x, '왼쪽 위치', 0), y: asInt(box.y, '위쪽 위치', 0),
         width: asInt(box.width, '특징 너비', 1), height: asInt(box.height, '특징 높이', 1)
@@ -117,6 +118,11 @@ export function parseStyleFeatures(raw: unknown, { width, height }: { width: num
     ids.add(feature.id)
     return feature
   })
+}
+
+/** 남길 특징 as request lines: name and box, then the note when there is one. */
+export function styleFeatureLines(features: StyleFeature[]): string {
+  return features.map(({ name, note, box }) => `- ${name} (${box.x}, ${box.y}, ${box.width}×${box.height})${note ? `: ${note}` : ''}`).join('\n')
 }
 
 export function suggestedStyleFeatures(answer: string, size: { width: number; height: number }): StyleFeature[] {
