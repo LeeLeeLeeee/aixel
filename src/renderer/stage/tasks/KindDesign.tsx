@@ -83,7 +83,7 @@ export function useKindDesign({ enabled, root, assetId, stage, runs, busy, going
   const longSide = view?.targetSize.kind === 'item' ? view.targetSize.longSide ?? null : null
 
   const takeBlock = stage.confirmWhy ?? (stage.confirmReason ? '확정 까닭 필요' : !stage.draft ? '고른 시안 없음' : null)
-  // 받기: take the 픽셀화 결과, confirm the 시안 with it, and go on to the 픽셀 단계 (its run starts from the result).
+  // 받기: take the 픽셀화 결과, confirm the 시안 with it, and run the 픽셀 단계 from that 판 (the run takes the result as it is).
   const take = async (runId: string): Promise<void> => {
     if (!picked || !stage.draft) return
     const documentHash = stage.draft.documentHash
@@ -93,7 +93,15 @@ export function useKindDesign({ enabled, root, assetId, stage, runs, busy, going
       if (!taken.ok) return apply({ ok: false, error: taken.error, stage: null })
       const result = await window.aixelStages.confirmStage(target, documentHash, null, { candidateId: picked, runId })
       apply(result)
-      if (result.ok) onStage(PIXEL, result.message ?? undefined)
+      if (!result.ok) return
+      const pixel = { root, assetId, stageId: PIXEL }
+      const next = await window.aixelStages.readStage(pixel)
+      const started = await window.aixelRuns.startRun({
+        target: pixel, task: { kind: 'stage' }, worker: { type: 'app', job: 'script', name: nextLabel },
+        seenDraftHash: next.ok ? next.stage.draft?.documentHash ?? null : null,
+        ...(result.stage.versions.at(-1) ? { inputVersion: result.stage.versions.at(-1)!.version } : {})
+      })
+      onStage(PIXEL, (started.ok ? started.message : started.error) ?? undefined)
     } catch (e) {
       apply({ ok: false, error: errorText(e), stage: null })
     } finally {
