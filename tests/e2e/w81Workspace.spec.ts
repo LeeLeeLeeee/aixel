@@ -1,0 +1,243 @@
+// W81 A: 공통 작업 화면 틀. 설정 「새 작업 화면」을 켜면 픽셀 편집기가 틀 안에서 열린다.
+// 칸 크기, 다음 행동 하나, 검사 목록에서 그 컷으로, 실행 목록, 칠하기·되돌리기 뒤 다른 화면에 갔다 와도 같은 컷·레이어·배율,
+// 끄면 옛 편집기. 라이브러리는 임시 폴더. 그림은 AIXEL_E2E_SHOTS가 있으면 남긴다.
+import { _electron as electron, expect, test, type Page } from '@playwright/test'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { openAsset } from '../../src/core/asset'
+import type { EditChange } from '../../src/core/edits'
+import { importPicture } from '../../src/core/importPicture'
+import { createLibrary } from '../../src/core/library'
+import { registerBuiltinMethods } from '../../src/core/methods'
+import type { PixelDocument } from '../../src/core/methods/pixel/document'
+import { addFrame } from '../../src/core/methods/pixel/frameChanges'
+import { addLayer } from '../../src/core/methods/pixel/docChanges'
+import { blankImage, encodePng, setPixel } from '../../src/core/png'
+import { documentHash, StageStore } from '../../src/core/stage'
+import { EDITOR_IPC } from '../../src/shared/api'
+import { pauseIpc } from './taskFixture'
+
+// The cut heads and row names: the A stand-in (.ws-*) or B's timeline (.wt-*).
+const CUT = '.ws-cut-head, .wt-cut'
+const ROW_NAME = '.ws-row-name, .wt-row-name'
+const DARK = '#14121a'
+const RED = '#c0602e'
+const LIGHT = '#f0c09a'
+
+async function flame(path: string): Promise<void> {
+  const image = blankImage(32, 32)
+  for (let y = 8; y < 30; y++) for (let x = 6; x < 26; x++) {
+    const d = (x - 16) ** 2 / 100 + (y - 22) ** 2 / 64
+    if (d <= 1) setPixel(image, x, y, d > 0.7 ? DARK : y < 18 ? RED : LIGHT)
+  }
+  await writeFile(path, encodePng(image))
+}
+
+test('W81A: 작업 화면 틀 · 칸 크기 · 검사 · 복귀', async () => {
+  test.setTimeout(180_000)
+  registerBuiltinMethods()
+  const temp = await mkdtemp(join(tmpdir(), 'aixel-w81a-'))
+  const shots = process.env.AIXEL_E2E_SHOTS
+  if (shots) await mkdir(shots, { recursive: true })
+  const shot = async (page: Page, name: string): Promise<void> => {
+    if (shots) await page.screenshot({ path: join(shots, `${name}.png`) })
+  }
+  try {
+    const lib = await createLibrary(join(temp, 'lib'), '시험')
+    const png = join(temp, '불꽃.png')
+    await flame(png)
+    const { assetId } = await importPicture(lib, png, { name: '불꽃', palette: [DARK, RED, LIGHT] })
+    const stage = new StageStore<PixelDocument>(await openAsset(lib, assetId), '04-touch')
+    const save = async (reason: string, make: (doc: PixelDocument) => EditChange[]): Promise<void> => {
+      const doc = (await stage.readDraft()).document
+      await stage.applyEdit({ author: 'tool:test', reason, baseHash: documentHash(doc), changes: make(doc) })
+    }
+    // Six cuts and seven layers, so the rows scroll under the head.
+    const first = (await stage.readDraft()).document
+    const layerId = first.layers[0].id
+    const cel = first.layers[0].kind === 'pixel' ? first.layers[0].cels[first.frames[0].id] : undefined
+    if (!cel) throw new Error('no picture')
+    for (let i = 0; i < 5; i++) await save(`${i + 2}컷`, (doc) => addFrame(doc, { durationMs: 100 + i * 10, cels: { [layerId]: { image: cel.image, x: cel.x, y: cel.y } } }).changes)
+    for (let i = 0; i < 6; i++) await save(`레이어 ${i + 2}`, (doc) => addLayer(doc, 'pixel', `불티 ${i + 1}`).changes)
+    // One notice on cut 4.
+    const draft = await stage.readDraft()
+    const judged = documentHash(draft.document)
+    await mkdir(join(stage.dir, 'checks'), { recursive: true })
+    await writeFile(join(stage.dir, 'checks', `${judged}.json`), JSON.stringify({ documentHash: judged, proposals: [], checks: [
+      { id: 'w81-stray', label: '떨어진 점', level: 'notice', ok: false, text: '떨어진 점', amount: '2칸', cells: [{ x: 4, y: 4 }, { x: 5, y: 4 }], cellCount: 2, frameId: draft.document.frames[3].id, candidateId: null, proposalId: null }
+    ] }))
+
+    const userData = join(temp, 'user')
+    await mkdir(userData)
+    const settings = join(userData, 'stage-settings.json')
+    await writeFile(settings, JSON.stringify({ workspace: true }))
+    const app = await electron.launch({ args: ['.', `--user-data-dir=${userData}`], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
+    try {
+      const page = await app.firstWindow()
+      page.setDefaultTimeout(10_000)
+      await page.setViewportSize({ width: 1280, height: 720 })
+      await page.evaluate(() => localStorage.setItem('aixel.editor.popKeysIntro', '1'))
+      const button = (name: string) => page.getByRole('button', { name, exact: true })
+      await button('불꽃').click()
+      await button('직접 고치기').click()
+      await expect(page.locator('.ws')).toBeVisible()
+      await expect(page.locator('.ed-hit')).toBeVisible()
+
+      // 칸 크기: 첫째 줄 40, 둘째 줄 48, 그림 1104×412, 시간표 180, 상태줄 40, 도구 64, 팔레트 112.
+      const box = async (selector: string) => (await page.locator(selector).first().boundingBox())!
+      expect((await box('.ws-top')).height).toBe(40)
+      expect((await box('.ws-bar')).height).toBe(48)
+      const canvas = await box('.ws-canvas')
+      expect([canvas.width, canvas.height]).toEqual([1104, 412])
+      expect((await box('.ws-timeline')).height).toBe(180)
+      expect((await box('.ws-status')).height).toBe(40)
+      expect((await box('.ws-tools')).width).toBe(64)
+      expect((await box('.ws-palette')).width).toBe(112)
+      expect((await box('.ws-rows-name')).width).toBe(240)
+      expect((await box('.ws-row')).height).toBe(40)
+      for (const control of await page.locator('.ws-bar button, .ws-status button, .ws-next').all()) {
+        if (await control.isVisible()) expect((await control.boundingBox())!.height).toBeGreaterThanOrEqual(36)
+      }
+      // 주황은 다음 행동 하나.
+      await expect(page.locator('.ws-next')).toHaveCount(1)
+      await expect(page.locator('.ws-state')).not.toBeEmpty()
+      await expect(page.locator('.ws-top').getByRole('button', { name: '설정' })).toBeVisible()
+      await expect(page.locator('.ws-top .top-runs')).toBeVisible()
+      await expect(page.getByRole('button', { name: '연필' })).toHaveAttribute('aria-pressed', 'true')
+      await expect(page.locator('.ws-tool[aria-pressed="true"] .ws-tool-key')).toHaveText('고름 B')
+      await shot(page, 'w81a-main')
+
+      // 하는 일 ▾: 이 에셋의 단계, 지금 단계에 「지금」.
+      await page.locator('.ws-task').click()
+      const tasks = page.getByRole('menu', { name: '하는 일' })
+      await expect(tasks.locator('[aria-current="step"]')).toContainText('지금')
+      await expect(tasks).not.toContainText(/\d+ 손질/)
+      await shot(page, 'w81a-task-menu')
+      await page.keyboard.press('Escape')
+      await expect(tasks).toBeHidden()
+
+      // 보기 메뉴: 격자 끄고 켜기.
+      await page.locator('.ws-top').getByRole('button', { name: '보기', exact: true }).click()
+      const grid = page.getByRole('menuitemcheckbox', { name: /격자/ })
+      await expect(grid).toHaveAttribute('aria-checked', 'true')
+      await grid.click()
+      await page.locator('.ws-top').getByRole('button', { name: '보기', exact: true }).click()
+      await expect(page.getByRole('menuitemcheckbox', { name: /격자/ })).toHaveAttribute('aria-checked', 'false')
+      await page.getByRole('menuitemcheckbox', { name: /격자/ }).click()
+
+      // 검사: 상태줄 「막힘 0 · 알림 1」 → 목록 → 그 컷(4)으로. 목록은 그림 칸 안, 시간표 위.
+      const checksBtn = page.locator('.ws-checks-btn')
+      await expect(checksBtn).toHaveText('막힘 0 · 알림 1')
+      await checksBtn.click()
+      const list = page.getByRole('dialog', { name: '검사 목록' })
+      const listBox = (await list.boundingBox())!
+      expect(listBox.y + listBox.height).toBeLessThanOrEqual(canvas.y + canvas.height)
+      await shot(page, 'w81a-checks')
+      await list.getByRole('button', { name: /떨어진 점/ }).click()
+      await expect(page.locator(CUT).nth(3)).toHaveAttribute('aria-pressed', 'true')
+      await expect(page.locator(CUT).nth(3)).toContainText('고름')
+      // The check's two pixels are marked while the list is open, and the marks go when it closes.
+      await expect(page.locator('.ed-mark')).toHaveCount(2)
+      await expect(page.locator('.ed-mark-label')).toContainText('떨어진 점')
+      await shot(page, 'w81a-check-marks')
+      await page.keyboard.press('Escape')
+      await expect(page.locator('.ed-mark')).toHaveCount(0)
+
+      // 긴 행 목록: 맨 아래 레이어를 고르면 그 행이 다 보인다; 위로 넘겨도 이름 칸과 머리 줄은 남는다.
+      const rows = page.locator('.ws-rows')
+      await rows.evaluate((el) => { el.scrollTop = el.scrollHeight })
+      const bottom = page.locator('.ws-row').last()
+      await bottom.locator(ROW_NAME).click()
+      await expect(bottom).toHaveAttribute('aria-selected', 'true')
+      const fully = async (row: ReturnType<Page['locator']>): Promise<boolean> => {
+        const r = (await row.boundingBox())!
+        const b = (await rows.boundingBox())!
+        return r.y >= b.y + 40 - 1 && r.y + r.height <= b.y + b.height + 1
+      }
+      expect(await fully(bottom)).toBe(true)
+      await expect(page.locator('.ws-rows-head')).toBeVisible()
+      const pickedLayer = await bottom.locator(ROW_NAME).textContent()
+
+      // 칠하기 → 되돌리기 → 다시 하기: the saved 작업본 changes with the stroke, goes back, and comes again.
+      await bottom.locator(ROW_NAME).click()
+      const hash = async (): Promise<string> => documentHash((await stage.readDraft()).document)
+      const unpainted = await hash()
+      const art = page.locator('.ed-hit')
+      const artBox = (await art.boundingBox())!
+      await page.mouse.click(artBox.x + artBox.width / 2, artBox.y + artBox.height / 2)
+      await expect.poll(hash).not.toBe(unpainted)
+      const painted = await hash()
+      const undo = page.locator('.ws-status').getByRole('button', { name: /^되돌리기/ })
+      await undo.click()
+      await expect.poll(hash).toBe(unpainted)
+      const redo = page.locator('.ws-status').getByRole('button', { name: '다시 하기' })
+      await expect(redo).toBeEnabled()
+      await redo.click()
+      await expect.poll(hash).toBe(painted)
+      await expect(redo).toBeDisabled()
+
+      // 레이어 명령(편집 메뉴): 고른 레이어 이름 바꾸기, 앞으로, 보기 불투명도.
+      const edit = async (name: RegExp): Promise<void> => {
+        await page.locator('.ws-top').getByRole('button', { name: '편집', exact: true }).click()
+        await page.getByRole('menuitem', { name }).click()
+      }
+      await page.locator('.ws-row').nth(1).locator(ROW_NAME).click()
+      await edit(/고른 레이어 이름 바꾸기/)
+      await page.getByRole('textbox', { name: '레이어 이름' }).fill('불티 둘')
+      await page.getByRole('dialog', { name: '레이어 이름 바꾸기' }).getByRole('button', { name: '저장' }).click()
+      await expect(page.locator('.ws-row').nth(1).locator(ROW_NAME)).toHaveText('불티 둘')
+      await edit(/고른 레이어 앞으로/)
+      await expect(page.locator('.ws-row').nth(0).locator(ROW_NAME)).toHaveText('불티 둘')
+      await edit(/고른 레이어 보기 불투명도/)
+      await expect(page.getByRole('dialog', { name: '레이어 보기 불투명도' })).toContainText('결과 그림은 그대로')
+      await page.getByRole('dialog', { name: '레이어 보기 불투명도' }).getByRole('button', { name: '닫기' }).click()
+      await edit(/이펙트 레이어 더하기/)
+      await expect(page.locator('.ws-row', { hasText: 'fx.이펙트' })).toHaveCount(1)
+      await page.locator('.ws-row').last().locator(ROW_NAME).click()
+      await page.locator('.ws-top').getByRole('button', { name: '보기', exact: true }).click()
+      await page.getByRole('menuitem', { name: /크게 보기/ }).click()
+      const zoomText = (await page.locator('.ws-info').textContent())!.match(/(\d+)배/)![1]
+      await shot(page, 'w81a-before-leave')
+
+      // 다른 화면(라이브러리)에 갔다가 다시 열면 같은 컷 4, 같은 레이어, 같은 배율.
+      await page.locator('.ws-top').getByRole('button', { name: '라이브러리' }).click()
+      await expect(page.locator('.ws')).toBeHidden()
+      await button('불꽃').click()
+      await button('직접 고치기').click()
+      await expect(page.locator('.ed-hit')).toBeVisible()
+      await expect(page.locator(CUT).nth(3)).toHaveAttribute('aria-pressed', 'true')
+      const back = page.locator('.ws-row[aria-selected="true"]')
+      await expect(back.locator(ROW_NAME)).toHaveText(pickedLayer!)
+      expect(await fully(back)).toBe(true)
+      await expect(page.locator('.ws-info')).toContainText(`${zoomText}배`)
+      await expect(page.locator('.ws-status').getByRole('button', { name: /^되돌리기/ })).toBeEnabled()
+      await shot(page, 'w81a-after-return')
+
+      // 컷 4로 돌아가는 응답이 늦는 동안 화면을 떠나도, 다음에 열면 여전히 컷 4.
+      await page.locator('.ws-top').getByRole('button', { name: '라이브러리' }).click()
+      await pauseIpc(app, EDITOR_IPC.act, { before: true })
+      await button('불꽃').click()
+      await button('직접 고치기').click()
+      await expect(page.locator('.ed-hit')).toBeVisible()
+      await expect(page.locator(CUT).nth(0)).toHaveAttribute('aria-pressed', 'true')
+      await page.locator('.ws-top').getByRole('button', { name: '라이브러리' }).click()
+      await expect(page.locator('.ws')).toBeHidden()
+      await app.evaluate(({ ipcMain }, channel) => ipcMain.emit(`test:resume:${channel}`), EDITOR_IPC.act)
+      await button('불꽃').click()
+      await button('직접 고치기').click()
+      await expect(page.locator(CUT).nth(3)).toHaveAttribute('aria-pressed', 'true')
+
+      // 설정에서 끄면 옛 편집기.
+      await page.locator('.ws-top').getByRole('button', { name: '설정' }).click()
+      await page.getByRole('checkbox', { name: /새 작업 화면/ }).uncheck()
+      await page.getByRole('dialog', { name: '설정' }).getByRole('button', { name: '저장' }).click()
+      await expect(page.locator('.ws')).toBeHidden()
+      await expect(page.locator('.ed-bar')).toBeVisible()
+    } finally {
+      await app.close()
+    }
+  } finally {
+    await rm(temp, { recursive: true, force: true })
+  }
+})

@@ -109,6 +109,7 @@ export async function getSettings(): Promise<StageSettings> {
     // M12e: on unless turned off. The earlier `agyDesign` (01 only, off unless turned on) is not read.
     agyDraw: saved.agyDraw !== false,
     defaultTool: saved.defaultTool && RUN_TOOLS.includes(saved.defaultTool) ? saved.defaultTool : defaultSettings.defaultTool,
+    workspace: saved.workspace === true,
     runDefaults: readRunDefaults(saved.runDefaults)
   }
 }
@@ -808,6 +809,7 @@ export function registerStageIpc(): void {
       pythonPath: settings.pythonPath.trim() || defaultSettings.pythonPath,
       agyDraw: settings.agyDraw === true,
       defaultTool: settings.defaultTool && RUN_TOOLS.includes(settings.defaultTool) ? settings.defaultTool : defaultSettings.defaultTool,
+      workspace: settings.workspace === true,
       runDefaults: readRunDefaults(settings.runDefaults)
     }
     const why = modelProblem(saved.runDefaults.claude.model) ?? modelProblem(saved.runDefaults.codex.model) ?? modelProblem(saved.runDefaults.agy?.model ?? null)
