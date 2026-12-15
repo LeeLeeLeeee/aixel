@@ -24,6 +24,7 @@ import {
   acceptPixelStage, chooseUpstream, confirmStage, createCharacter, openStage, pickCandidate, prepareStageRun, runPixelStage
 } from '../../src/core/stages'
 import { readAssetOutput } from '../../src/core/stages/assetInputs'
+import { exportStageOf } from '../../src/core/stages/kinds'
 import type { PictureSet } from '../../src/shared/assetInputs'
 import { SCENE_STAGES, type SceneDocument, type SceneRenderInputRef, type SceneTake } from '../../src/shared/scene'
 import { DARK, RED, tempDir, tempLibrary } from './helpers'
@@ -298,7 +299,7 @@ async function rendered(asset: AssetHandle, doc: SceneDocument, input: SceneRend
   return { ...doc, render: result }
 }
 
-it('04와 05는 03 입력 판과 서로 다른 계획 종류로 검증하고 04만 다른 에셋에 넘긴다', async () => {
+it('04와 05는 03 입력 판과 계획 종류를 검증하고 확정한 컷을 디자인 입력으로 넘긴다', async () => {
   const { lib, asset } = await makeScene()
   await confirm(asset, model)
   await confirm(asset, materials)
@@ -328,6 +329,9 @@ it('04와 05는 03 입력 판과 서로 다른 계획 종류로 검증하고 04�
   expect(await checkSceneDocument(forged, ctx(render))).toEqual(expect.arrayContaining([expect.objectContaining({ id: 'render-input' })]))
   await sceneStore(asset, render).createDraft(stillDoc, 'tool:scene-test', origin)
   await sceneStore(asset, motion).createDraft(clipDoc, 'tool:scene-test', origin)
+  await expect(readAssetOutput(lib.root, {
+    slot: 'design', assetId: asset.meta.assetId, stageId: motion, version: 1, hash: documentHash(clipDoc)
+  })).rejects.toMatchObject({ code: 'ENOENT' })
   await confirm(asset, render)
   await confirm(asset, motion)
   const outputPin = async (stageId: string) => {
@@ -344,7 +348,11 @@ it('04와 05는 03 입력 판과 서로 다른 계획 종류로 검증하고 04�
   expect(await sceneMethod.output!(stillDoc, renderCtx)).toEqual({ shape: 'picture-set', set: stillDoc.render.pictureSet })
   expect(get).not.toHaveBeenCalled()
   expect((await readAssetOutput(lib.root, await outputPin(render))).output).toEqual({ shape: 'picture-set', set: stillDoc.render.pictureSet })
-  await expect(readAssetOutput(lib.root, await outputPin(motion))).rejects.toThrow('렌더 세트')
+  const motionPin = await outputPin(motion)
+  expect((await readAssetOutput(lib.root, motionPin)).output).toEqual({ shape: 'picture-set', set: clipDoc.render.pictureSet })
+  await expect(readAssetOutput(lib.root, { ...motionPin, hash: '0'.repeat(64) })).rejects.toThrow('입력 판의 기록과 그림 해시가 다릅니다')
+  expect(await exportStageOf(asset)).toBe(render)
+  await expect(sceneMethod.exportFiles(clipDoc, ctx(motion), asset.meta)).rejects.toThrow('픽셀 또는 2D 에셋에서 마무리')
 })
 
 it.skipIf(!pythonPath).each(['top-down', 'quarter'] as const)('%s 렌더의 고정 PNG를 픽셀 02까지 넘긴다', async (view) => {

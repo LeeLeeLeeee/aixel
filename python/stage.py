@@ -580,8 +580,12 @@ def tile_pixelize(image, spec, run_dir, skips=None):
         notes.append(snap_note(snapped, spec["kindSpec"][kind]))
     if result.get("swatch") is not None:
         Image.fromarray(np.ascontiguousarray(result["swatch"])).save(run_dir / "swatch.png")
-    notes.extend(palette_match_checks(result["placed"], result["design"], colors, skips or Skips(spec)))
-    return result["placed"], colors, plain(result["grid"]), notes
+    placed, joined_notes = result["placed"], []
+    if kind == "tileset" and spec.get("stageId") == "02-pixel" and spec.get("fromDesign"):
+        placed, joined_notes = prepare_tile_contacts(placed, spec, run_dir)
+    notes.extend(palette_match_checks(placed, result["design"], colors, skips or Skips(spec)))
+    notes.extend(joined_notes)
+    return placed, colors, plain(result["grid"]), notes
 
 
 def joined_island(run_dir, settings):
@@ -895,9 +899,6 @@ def main(run_dir):
         if protected is not None:
             image[protected] = source[protected]
     if tile:
-        if TILE_FITS[spec["fit"]] == "tileset" and spec["stageId"] == "02-pixel" and spec["fromDesign"]:
-            image, joined_notes = prepare_tile_contacts(image, spec, run_dir)
-            notes.extend(joined_notes)
         checks, proposals = [*tile_inspect(image, spec, colors, skips), *skips.keep(notes)], []
     else:
         checks = inspect(image, spec, colors, recovered, grid, skips, design=design, design_height=design_height)

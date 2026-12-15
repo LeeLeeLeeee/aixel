@@ -685,7 +685,7 @@ test('W74 X02 · 실제 3D 렌더의 검사·재생 컷과 이전 판에서 새 
       await expect(create).toBeEnabled()
       await create.click()
       await toStageScreen(page, '디자인')
-      await expect(page.locator('.cand').first()).toContainText('그림 세트 「블록 캐릭터」 1판 · w · 1번째 컷')
+      await expect(page.locator('.cand').first()).toContainText('3D 렌더 「블록 캐릭터」 1판 · w · 1번째 컷')
     })
   } finally {
     await app?.close()
