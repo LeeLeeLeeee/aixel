@@ -10,8 +10,7 @@ export async function characterTaskIds(asset: AssetHandle): Promise<CharacterTas
   // A one-picture character with a model and a part rig keeps the pose task.
   if (await hasPoseTask(asset)) return ['design', 'pixel', 'pose']
   if (await startedAtTouch(asset)) return []
-  const { mannequin, partRig } = asset.meta
-  return !mannequin && !partRig ? ['design', 'pixel'] : []
+  return ['design', 'pixel']
 }
 
 export async function hasPoseTask(asset: AssetHandle): Promise<boolean> {

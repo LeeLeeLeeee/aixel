@@ -301,13 +301,14 @@ export function useDesignTask({ root, assetId, stage, task, runs, setMessage, se
       {candidates.map((c) => {
         const entry = entries[c.id]
         const on = c.id === picked
+        const fromAsset = c.tool === 'asset'
         return (
           <section key={c.id} className="card design-card">
             <div className="design-card-head">
-              <span className="strong">시안 {c.number}</span>
+              <span className="strong">시안 {c.number}{fromAsset ? ' · 시작할 그림' : ''}</span>
               <span style={{ visibility: on ? 'visible' : 'hidden' }}><StateChip chip={{ text: '선택됨', tone: 'mine' }} /></span>
             </div>
-            <div className="design-card-big">{c.preview ? <img src={c.preview} alt={`AI가 그린 시안 ${c.number}`} /> : null}</div>
+            <div className="design-card-big">{c.preview ? <img src={c.preview} alt={fromAsset ? '시작할 그림' : `AI가 그린 시안 ${c.number}`} /> : null}</div>
             <div className="design-card-tags">
               <span className="chip chip-wait">자세 · {redraw.view?.candidates[c.id]?.pose === 'mannequin' ? '마네킹' : '자유'}</span>
               <span className="hint">{redraw.view && !redraw.view.candidates[c.id]?.styleUnreadable ? styleWord(redraw.view.candidates[c.id]?.style ?? null) : ''}</span>

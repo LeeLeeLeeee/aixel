@@ -242,6 +242,8 @@ function TaskView(p: TaskScreenProps & { task: CharacterTaskView; frame: React.R
     : null
   // B7 (States 「자세 확인을 확정한 뒤」): after the last task, 게임에 보내기 first and 동작 만들기 beside it.
   const finished = kind === 'done' && !nextTask ? laterWords(view, labels) : null
+  const nextStage = finished && taskId === 'pixel' && p.onClassic
+    ? view.stages.find(({ def, state }) => def.branch !== 'base' && state !== 'confirmed') : null
   const makeMotions = !!finished && finishedMakesMotions(view, finished)
   const actionShown = (bodyText: string | null, doneText: string | null) => canceledAction(kind, {
     chip: words.chip,
@@ -257,7 +259,8 @@ function TaskView(p: TaskScreenProps & { task: CharacterTaskView; frame: React.R
         <>
           {cancelButton}
           {kind === 'done' && nextTask ? <button type="button" className="btn btn-primary" onClick={() => p.onStage(taskEntryStage(nextTask, view.stages))}>{TASK_NAMES[nextTask.id]}{wordRo(TASK_NAMES[nextTask.id])}</button> : null}
-          {finished ? <button type="button" className="btn btn-primary" disabled={finished.send.lockedWhy !== null} title={finished.send.lockedWhy ?? undefined} onClick={p.onSend}>게임에 보내기</button> : null}
+          {nextStage ? <button type="button" className="btn btn-primary" onClick={() => p.onClassic?.(nextStage.def.id)}>다음 단계로 · {nextStage.def.label}</button> : null}
+          {finished && (!nextStage || !finished.send.lockedWhy) ? <button type="button" className={nextStage ? 'btn' : 'btn btn-primary'} disabled={finished.send.lockedWhy !== null} title={finished.send.lockedWhy ?? undefined} onClick={p.onSend}>게임에 보내기</button> : null}
           {makeMotions ? <button type="button" className="btn" onClick={p.onMotions}>동작 만들기</button> : null}
           {bodyButtons}
         </>

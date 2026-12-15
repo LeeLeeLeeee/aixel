@@ -37,13 +37,14 @@ export function laterWords(view: Pick<CharacterTasksView, 'graph' | 'stages' | '
   const sentVersion = exported?.versions.at(-1)?.version
   const sent = usedBy(exportStage)
   const sentBasis = sent ? taskBasis(sent.task, view.tasks) : null
-  const last = view.tasks.at(-1) ?? null
+  const exportTask = view.tasks.find(({ representativeStageId }) => representativeStageId === exportStage)
+  const sendAfter = exportTask ? TASK_NAMES[exportTask.id] : exported?.def.label
   const motion = motionButtonFor(view.stages, labels)
   const made = usedBy(motionFromStage(view.stages))
   return {
     send: {
       sub: sentVersion ? `${labels.get(exportStage) ?? exportStage} ${sentVersion}판을 보낼 수 있음${sentBasis ? ` · ${sentBasis}` : ''}` : '아직 보낼 판 없음',
-      lockedWhy: sentVersion ? null : last ? opensAfter(last.id) : '확정한 판이 없음',
+      lockedWhy: sentVersion ? null : sendAfter ? `${sendAfter}${wordJosa(sendAfter, '을', '를')} 확정하면 열림` : '확정한 판이 없음',
       chip: sentVersion && sent?.latest.stale ? behind : null
     },
     motion: {
@@ -170,9 +171,4 @@ export function AssetTaskStrip({ view, runs, place, onTask, onSend, onMotions }:
   const current = place === 'send' || place === 'motion' ? null : place
   return <TaskStrip tasks={view.tasks} stages={view.stages} runs={runs} current={current}
     onTask={(task) => onTask(taskEntryStage(task, view.stages))} later={later} />
-}
-
-/** 「픽셀 손질을 확정하면 열림」: the lock words of a card after `task`. */
-export function opensAfter(task: CharacterTaskId): string {
-  return `${TASK_NAMES[task]}${wordJosa(TASK_NAMES[task], '을', '를')} 확정하면 열림`
 }

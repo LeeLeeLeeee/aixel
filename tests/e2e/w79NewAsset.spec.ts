@@ -35,16 +35,15 @@ async function setupStyles(lib: Library) {
     drawing: { outline: { mode: 'by-part' }, shadingSteps: 2, lightDirection: 'upper-left', proportions: 'mannequin', detail: 'simple' },
     pixelization: { dithering: 'off', edgeMidtones: false }
   }
-  const first = await publishStyleDraft(lib, draft.draftId, edit)
-  const latest = await saveStyle(lib, first.styleId, first.version, { ...edit, name: '새 먹선', drawing: { ...edit.drawing, shadingSteps: 3 } })
   const firstTest = await readFile(drawings[1])
-  const [firstPicture, testPicture] = await putStyleImages(lib, latest, [
-    { bytes: firstTest, name: '1판 경비병' }, { bytes: await readFile(drawings[2]), name: '2판 경비병' }
-  ])
-  await recordStyleTest(lib, first, {
-    subject: '경비병', edit: first, version: first.version, image: firstPicture,
+  const [firstPicture] = await putStyleImages(lib, draft, [{ bytes: firstTest, name: '첫 저장 전 경비병' }])
+  await recordStyleTest(lib, draft, {
+    subject: '경비병', edit, version: null, image: firstPicture,
     quickFit: { state: 'failed', error: '시험 변환 실패' }
   })
+  const first = await publishStyleDraft(lib, draft.draftId, edit)
+  const latest = await saveStyle(lib, first.styleId, first.version, { ...edit, name: '새 먹선', drawing: { ...edit.drawing, shadingSteps: 3 } })
+  const [testPicture] = await putStyleImages(lib, latest, [{ bytes: await readFile(drawings[2]), name: '2판 경비병' }])
   await recordStyleTest(lib, latest, {
     subject: '경비병', edit: latest, version: latest.version, image: testPicture,
     quickFit: { state: 'failed', error: '시험 변환 실패' }
@@ -129,7 +128,9 @@ test('게임 기본 화풍의 과거 판, 자세 참고, 붙여넣기, 화풍 �
       await pictureInput.getByRole('button', { name: '붙여넣기' }).click()
       await expect(page.getByAltText('붙여넣은 시작 그림')).toBeVisible()
       await make(page).click()
-      await expect(button(page, /시안 1 첫 요청 · 시작할 그림/)).toBeVisible()
+      await expect(page.locator('.task-head h1')).toHaveText('디자인 고르기')
+      await expect(page.locator('.design-card').getByText('시안 1 · 시작할 그림')).toBeVisible()
+      await expect(page.locator('.design-card').getByRole('button', { name: '이 시안 고르기' })).toBeVisible()
       const character = await assetNamed(fixture.library, '붙여넣은 경비병')
       const spec = await readCharacterSpec(character)
       expect(character.meta.mannequin).toBeFalsy()
