@@ -10,12 +10,18 @@ import { rigBuilderFor, rigTurnerFor } from './rigBuilder'
 import { applyLayerPaint, openLayerPaint } from '../core/stages/layerPaint'
 import type { LayerPaintPart } from '../shared/layered/paint'
 import type { StageTarget } from '../shared/stages'
+import { getSettings } from './stages'
 
 /** Open editors by window. One window shows one asset at a time. */
 const sessions = new Map<number, EditorSession>()
 
 function message(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
+}
+
+async function currentView(session: EditorSession) {
+  const workspace = await getSettings().then((settings) => settings.workspace, () => false)
+  return session.view(workspace)
 }
 
 async function session(sender: WebContents, target: EditorTarget): Promise<EditorSession> {
@@ -30,7 +36,7 @@ async function session(sender: WebContents, target: EditorTarget): Promise<Edito
   sessions.set(sender.id, next)
   next.watch(() => {
     if (sender.isDestroyed()) return
-    void next.view().then((view) => {
+    void currentView(next).then((view) => {
       const result: EditorResult = { ok: true, view, message: '다른 창(AI나 명령)이 작업본을 고쳐서 새로 읽었습니다' }
       sender.send(EDITOR_IPC.changed, result)
     })
@@ -52,9 +58,9 @@ async function run(sender: WebContents, target: EditorTarget, work?: (s: EditorS
   }
   try {
     const note = await work?.(s)
-    return { ok: true, view: await s.view(), message: note ?? null }
+    return { ok: true, view: await currentView(s), message: note ?? null }
   } catch (error) {
-    const view = await s.view().catch(() => null)
+    const view = await currentView(s).catch(() => null)
     return { ok: false, ...editorError(error, !work), view }
   }
 }

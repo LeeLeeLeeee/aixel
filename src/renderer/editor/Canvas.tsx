@@ -4,6 +4,7 @@ import type { ColorSource } from '../../core/methods/pixel/tools'
 import type { EditorLayer, EditorView } from '../../shared/editor'
 import { gridColors, hoverBadgePlacement, type CanvasBackground } from './canvasDisplay'
 import { PAN_KEY } from './editorKeys'
+import { defaultLayerOpacity } from './layerOpacity'
 import { cellsCanvas, colorShownAt, compositeCells, drawComposite } from './paint'
 
 export type Look = 'plain' | 'shape' | 'grey'
@@ -60,6 +61,8 @@ interface Props {
   inset?: number
   /** M18b: a cut being played from the bottom bar, drawn in place of the picture being edited. */
   playCells?: (string | null)[] | null
+  /** The new timeline keeps visible reference layers behind the playing cut. */
+  playFrameId?: string | null
   /** M18b 「그 칸 보기」: the canvas scrolls this area to the middle of what shows; a new `key` scrolls again. */
   spot?: { area: Rect; key: number } | null
   compareControls?: React.ReactNode
@@ -178,6 +181,24 @@ export function Canvas(props: Props): React.JSX.Element {
     const canvas = artRef.current
     const ctx = canvas?.getContext('2d')
     if (!canvas || !ctx) return
+    ctx.imageSmoothingEnabled = false
+    ctx.clearRect(0, 0, width, height)
+    if (props.playCells) {
+      if (props.playFrameId && !props.compare && props.look === 'plain') {
+        for (const id of view.drawOrder) {
+          const layer = layers.get(id)
+          if (layer?.kind !== 'reference' || !layer.visible) continue
+          if (layer.referenceFrameId !== undefined && layer.referenceFrameId !== props.playFrameId) continue
+          const cells = layer.referenceCells ?? layer.cells
+          ctx.globalAlpha = props.underlayView ? 1 : (props.layerOpacity?.(layer) ?? defaultLayerOpacity(layer.kind)) / 100
+          ctx.drawImage(cellsCanvas(view.width, view.height, cells), 0, 0, width, height)
+        }
+        ctx.globalAlpha = props.underlayView ? (props.underlayOpacity ?? 50) / 100 : 1
+      }
+      ctx.drawImage(cellsCanvas(view.width, view.height, props.playCells), 0, 0, width, height)
+      ctx.globalAlpha = 1
+      return
+    }
     const one = document.createElement('canvas')
     one.width = view.width
     one.height = view.height
@@ -187,12 +208,6 @@ export function Canvas(props: Props): React.JSX.Element {
       references: !props.compare && props.look === 'plain', fadeAbove: props.fadeAbove, underlayView: props.underlayView, underlayOpacity: props.underlayOpacity,
       opacity: props.layerOpacity
     })
-    ctx.imageSmoothingEnabled = false
-    ctx.clearRect(0, 0, width, height)
-    if (props.playCells) {
-      ctx.drawImage(cellsCanvas(view.width, view.height, props.playCells), 0, 0, width, height)
-      return
-    }
     for (const { cells, tint } of props.onion ?? []) ctx.drawImage(tintedCanvas(view.width, view.height, cells, tint), 0, 0, width, height)
     const opacity = props.onion?.length ? (props.onionOpacity ?? 50) / 100 : 1
     if (props.focus) {
@@ -246,7 +261,7 @@ export function Canvas(props: Props): React.JSX.Element {
       ctx.strokeRect(x + 1.5, y + 1.5, zoom - 3, zoom - 3)
     }
   }, [view, layers, zoom, width, height, props.fadeAbove, props.onion?.[0]?.cells, props.onion?.[0]?.tint, props.onion?.[1]?.cells, props.onion?.[1]?.tint, props.onionOpacity, props.focus,
-    props.compare, props.look, props.underlayView, props.underlayOpacity, props.underlayDiff, props.preview, props.playCells,
+    props.compare, props.look, props.underlayView, props.underlayOpacity, props.underlayDiff, props.preview, props.playCells, props.playFrameId,
     props.layerOpacity, props.strokeOnTop, props.wash, props.pulled, props.outlines, props.focusOpacity])
 
   // 「그 칸 보기」: after the zoom has taken effect (set in the same render), the area's middle goes to the middle of the

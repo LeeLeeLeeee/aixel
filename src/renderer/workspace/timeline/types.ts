@@ -1,0 +1,67 @@
+import type { ReactNode } from 'react'
+
+export interface TimelineColumn {
+  id: string
+  label: string
+  durationMs?: number
+  keyCut?: boolean
+  blocked?: boolean
+  note?: string
+  durationEdit?: { minMs: number; maxMs: number }
+}
+
+export interface TimelineInterval {
+  id: string
+  startMs: number
+  durationMs: number
+  label?: string
+  edit?: {
+    move?: boolean
+    start?: boolean
+    end?: boolean
+    minDurationMs?: number
+    /** Supply this when the interval must fit inside a fixed amount of time. */
+    endLimitMs?: number
+  }
+}
+
+export interface TimelineRow {
+  id: string
+  name: string
+  visible?: boolean
+  note?: string
+  cells?: Readonly<Record<string, ReactNode>>
+  intervals?: readonly TimelineInterval[]
+}
+
+export type TimelineAxis =
+  | { kind: 'columns'; columns: readonly TimelineColumn[]; columnWidth?: number; canCheck?: boolean }
+  | { kind: 'time'; durationMs: number; pxPerMs?: number; tickMs?: number }
+
+export interface TimelineSelection {
+  rowId: string | null
+  cutId: string | null
+  checkedIds?: readonly string[]
+}
+
+export type TimelineCommand =
+  | { type: 'selectRow'; rowId: string }
+  | { type: 'selectCut'; cutId: string }
+  | { type: 'selectCell'; rowId: string; cutId: string }
+  | { type: 'checkCut'; cutId: string; checked: boolean }
+  | { type: 'setRowVisible'; rowId: string; visible: boolean }
+  | { type: 'setCutDuration'; cutId: string; durationMs: number; expectedHash: string }
+  | { type: 'setInterval'; rowId: string; intervalId: string; startMs: number; durationMs: number; expectedHash: string }
+
+export type TimelineSpeed = 0.5 | 1 | 2
+
+export interface TimelinePlayback {
+  playing: boolean
+  sceneMs: number
+  speed: TimelineSpeed
+  repeat: boolean
+  canPlay: boolean
+  toggle(): void
+  setSpeed(speed: TimelineSpeed): void
+  setRepeat(repeat: boolean): void
+}

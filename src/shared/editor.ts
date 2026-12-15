@@ -25,6 +25,10 @@ export interface EditorLayer {
   referenceDeleteWhy: string | null
   /** Present for a reference that belongs to one cut. */
   referenceFrameId?: string
+  /** A cut-scoped reference's cells for its own cut, when another cut is open for editing. */
+  referenceCells?: (string | null)[]
+  /** Small PNG data URLs by cut ID for the workspace timeline. */
+  cutPreviews?: Record<string, string>
   /** Canvas-sized `#rrggbb` or null cells, row-major, for the frame shown. */
   cells: (string | null)[]
   dither?: number[]
@@ -239,7 +243,7 @@ export type EditorAction =
   | { type: 'duplicateFrame'; frameId: string }
   | { type: 'deleteFrame'; frameId: string }
   | { type: 'moveFrame'; frameId: string; toIndex: number }
-  | { type: 'setDuration'; frameId: string; ms: number }
+  | { type: 'setDuration'; frameId: string; ms: number; expectedHash?: string }
   | { type: 'restoreFrame'; frameId: string }
   | { type: 'addTag'; name: string; from: string; to: string; repeat: number }
   | { type: 'editTag'; name: string; next: { name: string; from: string; to: string; repeat: number } }
