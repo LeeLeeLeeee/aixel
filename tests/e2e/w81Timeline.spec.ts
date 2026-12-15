@@ -258,6 +258,24 @@ test('W81B: 픽셀 컷의 시간 저장과 선택을 보존하는 재생', async
       expect(await headPosition()).toBeGreaterThanOrEqual(150)
       await expect.poll(center).toEqual([254, 172, 88, 255])
       await play.click()
+
+      const edit = page.locator('.ws-top').getByRole('button', { name: '편집', exact: true })
+      const frameIds = async () => (await times()).document.frames.map(({ id }) => id)
+      await edit.click()
+      await page.getByRole('menuitem', { name: '컷 복제', exact: true }).click()
+      await expect(page.locator('.wt-cut')).toHaveCount(4)
+      const copyId = (await frameIds())[2]
+      const copied = page.locator(`[data-cut-id="${copyId}"] .wt-cut`)
+      await expect(copied).toHaveAttribute('aria-pressed', 'true')
+      await expect.poll(frameIds).toEqual([original, secondId, copyId, thirdId])
+      await edit.click()
+      await page.getByRole('menuitem', { name: '컷을 뒤로 옮기기', exact: true }).click()
+      await expect.poll(frameIds).toEqual([original, secondId, thirdId, copyId])
+      await expect(page.locator('.wt-cut').last()).toHaveAttribute('aria-pressed', 'true')
+      await edit.click()
+      await page.getByRole('menuitem', { name: '컷 삭제', exact: true }).click()
+      await expect(page.locator('.wt-cut')).toHaveCount(3)
+      await expect.poll(frameIds).toEqual([original, secondId, thirdId])
     } finally {
       await app.close()
     }
