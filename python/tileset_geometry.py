@@ -84,7 +84,7 @@ def tile_mask(s):
     if s["view"] != "quarter":
         return np.ones((h, w), dtype=bool)
     y, x = np.mgrid[:h, :w]
-    return np.abs((x + .5) * 2 / w - 1) + np.abs((y + .5) * 2 / h - 1) <= 1
+    return np.abs(2 * x + 1 - w) * h + np.abs(2 * y + 1 - h) * w <= w * h
 
 
 def sample_mask(s):
@@ -152,35 +152,36 @@ def sky_cell_alpha(alpha, mask, s):
 
 
 def alpha_check(img, s):
+    marks, detail = alpha_marks(img, s)
+    return {"id": "alpha", "ok": marks is not None and not marks.any(), "detail": detail}
+
+
+def alpha_marks(img, s):
     expected = sample_mask(s)
     detail = "면은 불투명, 마름모 밖은 투명" if s["view"] == "quarter" else "면은 불투명, 바깥은 투명"
     if img.shape[:2] != expected.shape:
-        return {"id": "alpha", "ok": False, "detail": detail}
+        return None, detail
     alpha = img[..., 3]
-    if (alpha[expected] == 255).all() and (alpha[~expected] == 0).all():
-        return {"id": "alpha", "ok": True, "detail": detail}
-    ok = False
     if sample_has_transparent_sky(alpha, s):
         w, h = tile_size(s)
         cols, rows = island_size(s)
-        def cell(x, y):
-            px, py = position(s, x, y)
-            return sky_cell_alpha(alpha[py:py + h, px:px + w], mask_at(s["layout"], x, y), s)
-        ok = ((alpha[~expected] == 0).all() and all(cell(x, y) for y in range(rows) for x in range(cols))
-              and all((alpha[y:y + h, x:x + w] == 255).all() for x, y in patch_positions(s)))
-        if ok:
-            detail = "아래 하늘은 투명, 위 재질은 불투명"
-    return {"id": "alpha", "ok": bool(ok), "detail": detail}
+        marks = (alpha != 0) & ((alpha != 255) | ~expected)
+        full = RULES["layouts"][str(s["layout"])][-1]
+        upper = [position(s, x, y) for y in range(rows) for x in range(cols) if mask_at(s["layout"], x, y) == full]
+        for x, y in [*upper, *patch_positions(s)]:
+            marks[y:y + h, x:x + w] |= alpha[y:y + h, x:x + w] != 255
+        return marks, "아래 하늘은 투명, 위 재질은 불투명"
+    return alpha != expected * 255, detail
 
 
-@lru_cache(maxsize=4)
+@lru_cache(maxsize=8)
 def neighbour_pairs(layout, direction):
     """All realizable adjacencies, by enumerating the union of the two tiles' input cells.
 
     Gated diagonals cannot be compared as raw bits: an absent diagonal bit can be either material.
     A lower-only cell in the 47 layout has index -1 and is stored separately from the 47 upper tiles.
     """
-    dx, dy = (1, 0) if direction == "right" else (0, 1)
+    dx, dy = {"right": (1, 0), "bottom": (0, 1), "cornerRight": (1, 1), "cornerLeft": (-1, 1)}[direction]
     bits = RULES["corners" if layout == 16 else "neighbors"]
     coordinates = {(bit["dx"] + ox, bit["dy"] + oy) for ox, oy in ((0, 0), (dx, dy)) for bit in bits}
     if layout == 47:

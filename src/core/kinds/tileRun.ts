@@ -211,6 +211,7 @@ export async function prepareTileRun(asset: AssetHandle, input: TileRunInput): P
         if (material) pictures[`materials/${side}.png`] = material
       }
       if (input.mode === 'tileset-start') {
+        args.keepContacts = true
         pictures['picture.png'] = await cut(document.frames[0].id)
         break
       }
@@ -226,6 +227,7 @@ export async function prepareTileRun(asset: AssetHandle, input: TileRunInput): P
       }
       if (input.island) pictures['island.png'] = input.island
       args.weights = finish.weights
+      if (finish.contactsPrepared) args.keepContacts = true
       if (input.mode === 'tileset-motion') {
         const { motion } = input
         args.motion = motion
@@ -279,7 +281,7 @@ export function tilesetFinishOf(result: TilePyResult, ids: { tiles: string[]; lo
   }
   const counts = { upper: ids.variants.upper.length, lower: ids.variants.lower.length }
   return {
-    kind: 'tileset', tiles: ids.tiles, lower: ids.lower, variants: ids.variants, harmonized: sheet.harmonized,
+    kind: 'tileset', tiles: ids.tiles, lower: ids.lower, variants: ids.variants, harmonized: sheet.harmonized, contactsPrepared: true,
     weights: counts.upper + counts.lower ? { upper: defaultVariantWeights(counts.upper), lower: defaultVariantWeights(counts.lower) } : null
   }
 }

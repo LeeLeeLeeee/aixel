@@ -97,7 +97,6 @@ export async function runTileFinishing(prepared: PreparedStageRun, dir: string, 
   }
   options.signal?.throwIfAborted()
   const { found } = output.result as typeof output.result & { found?: number }
-  const checks = output.checks.map((row) => ({ ...row, frameId: row.frameId === 'f1' ? document.frames[0].id : row.frameId }))
   const kind: KindArtifacts = {
     suggestedCollision: null,
     review: await Promise.all(output.result.review.map(async ({ file, label }) => ({
@@ -106,6 +105,9 @@ export async function runTileFinishing(prepared: PreparedStageRun, dir: string, 
     ...(typeof found === 'number' && { found }),
     ...(settings.kind === 'wall' && { tileSourceHash: documentHash(source) })
   }
+  const drift = kind.review[output.result.review.findIndex(({ file }) => file === 'join-drift.png')]
+  const checks = output.checks.map((row) => ({ ...row, frameId: row.frameId === 'f1' ? document.frames[0].id : row.frameId,
+    ...(row.id === 'tileJoinDrift' && drift ? { picture: drift.blob.hash } : {}) }))
   const keptDraft = !check && settings.kind === 'material' && typeof found === 'number' && !document.finish
   if (check || keptDraft) await graphLock(asset, async () => {
     options.signal?.throwIfAborted()

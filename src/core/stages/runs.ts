@@ -20,6 +20,7 @@ import { SCENE_METHOD } from '../../shared/scene'
 import { openAsset, outlineRule, type AssetHandle } from '../asset'
 import { candidateAlphaRule, isAssetInputRef, inputKey } from '../kinds/tileRegistry'
 import { tileStageSpec } from '../kinds/tileRun'
+import { isTileKind } from '../kinds/tileStages'
 import { bandMaskImage, magnify, tilesetReferencePng, tilesetScale, wallReferencePngs } from '../kinds/tileReferences'
 import { composedIsland } from '../kinds/tileCompose'
 import { wordJosa } from '../../shared/korean'
@@ -488,14 +489,16 @@ function runScopeFor(ctx: StageContext, task: RunTask, start: RunStart, run: Run
     if (!editableCuts.length) throw new Error('첫 컷은 픽셀 단계에서 확정한 그림입니다. 두 번째 이후 컷을 만든 뒤 다시 요청해 주세요.')
     return { scope, editableCuts }
   }
-  if (!run.tileFinish || run.worker.type !== 'cli' || task.kind !== 'redo') return {}
-  if (baseDocument?.finish?.kind !== ctx.def.kindPanel) throw new Error('마무리 단계를 먼저 실행하고 받아들여 주세요.')
-  const scope = { cells: true, finish: null, durations: false, ...(redo?.kind === 'painted' && { painted: redo.cells }) }
+  if (!run.tile || run.worker.type !== 'cli' || task.kind === 'check' || (run.family !== 'touch' && !run.tileFinish)) return {}
+  if (redo?.kind !== 'painted' || !redo.cells.length) throw new Error('AI에게 맡길 칸을 먼저 칠해 주세요.')
+  if (run.tileFinish && baseDocument?.finish?.kind !== ctx.def.kindPanel) throw new Error('마무리 단계를 먼저 실행하고 받아들여 주세요.')
+  const scope = { cells: true, finish: null, durations: false, painted: redo.cells }
+  if (run.family === 'touch') return { scope }
   if (ctx.id === '05-tileset') {
-    if (!task.tileCut || !baseDocument?.frames.some(({ id }) => id === task.tileCut)) throw new Error('고칠 타일을 골라 주세요.')
+    if (task.kind !== 'redo' || !task.tileCut || !baseDocument?.frames.some(({ id }) => id === task.tileCut)) throw new Error('고칠 타일을 골라 주세요.')
     return { scope, editableCuts: [task.tileCut] }
   }
-  if (task.tileCut) throw new Error('재질 다시 요청은 모든 변형을 함께 고칩니다. 변형을 하나만 고르지 않습니다.')
+  if (task.kind === 'redo' && task.tileCut) throw new Error('재질 다시 요청은 모든 변형을 함께 고칩니다. 변형을 하나만 고르지 않습니다.')
   return { scope }
 }
 
@@ -1001,15 +1004,18 @@ export async function runPixelStage(prepared: PreparedStageRun, dir: string, opt
   // materials back outside the band. Any other confirmed design, an older hand-drawn one included, stays as drawn.
   await rm(join(runDir, 'island-base.png'), { force: true })
   await rm(join(runDir, 'island-band.png'), { force: true })
+  await rm(join(runDir, 'island-corrections.json'), { force: true })
   await rm(join(runDir, 'materials'), { recursive: true, force: true })
   const island = tile?.settings.kind === 'tileset' && fromDesign && await joinedDesign(ctx.asset, prepared.inputs[0])
     ? await composedIsland(ctx.asset.lib.root, tile.settings.tileset, await pinnedAssetInputs(ctx.asset, prepared)) : null
+  if (Object.keys(materials).length) {
+    await mkdir(join(runDir, 'materials'))
+    for (const [side, picture] of Object.entries(materials)) await writeFile(join(runDir, 'materials', `${side}.png`), picture.bytes)
+  }
   if (island) {
     await writeFile(join(runDir, 'island-base.png'), encodePng(island.image))
+    await writeJsonAtomic(join(runDir, 'island-corrections.json'), island.corrections)
     await writeFile(join(runDir, 'island-band.png'), encodePng(bandMaskImage(island.band, island.image.width, island.image.height)))
-    // The two materials tell the sides apart where they share colours (`kinds_tileset.material_sides`).
-    await mkdir(join(runDir, 'materials'))
-    for (const side of ['upper', 'lower'] as const) await writeFile(join(runDir, 'materials', `${side}.png`), materials[side]!.bytes)
   }
   const colorsFromMaterials = Object.values(materials).flatMap(({ palette }) => palette)
   const requiredColors = [...new Set(colorsFromMaterials)]
@@ -1373,6 +1379,8 @@ export async function acceptPixelStage(prepared: PreparedStageRun, result: Pixel
   await graphLock(prepared.asset, async () => {
     guard?.()
     await assertStageInputs(prepared)
+    const failure = isTileKind(prepared.asset.meta.kind) && result.checks.find(({ level, ok }) => level === 'block' && !ok)
+    if (failure) throw new Error(failure.text)
     await checkedKindPixelizationInput(prepared)
     const { ctx } = prepared
     if (result.cleanupReview) await assertCleanupInputs(prepared, result.cleanupReview.plan)

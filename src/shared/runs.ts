@@ -6,7 +6,7 @@
  */
 
 import type { FinishChange } from './kinds'
-import type { CellPoint, DesignRedo, FrameSheet, RedoRequest, StageId, StageView } from './stages'
+import type { CellPoint, DesignRedo, FrameSheet, RedoRequest, StageCheck, StageId, StageView } from './stages'
 import type { Direction, DirectionPicture } from './rig'
 import type { MotionDraftAsk } from './motionDraft'
 
@@ -299,6 +299,10 @@ export interface RunResult {
   overlaps: OverlapCell[]
   /** Why the AI and current draft cannot be compared and merged cell by cell. */
   pixelClashBlockedWhy?: string
+  /** Tile AI result blocks with locations on the work copy. */
+  tileProtection?: StageCheck[]
+  /** Tile script checks, available on the run result before accepting. */
+  tileChecks?: StageCheck[]
   /** `painted` redo: changed cells outside the painted area (표시 밖에서 바뀐 칸). */
   outsidePainted: CellPoint[]
   /** 01: candidates the run added. */

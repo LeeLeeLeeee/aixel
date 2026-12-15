@@ -1,3 +1,6 @@
+import { readAiBase } from '../aiDraft'
+import { isTileKind } from '../kinds/tileStages'
+import { rejectedTileCells, TILE_PROTECTION_TEXT } from '../kinds/tileProtection'
 import { BODY_TOOLS } from './bodyTools'
 import { checkTrial, readCheckSettings } from '../checkSettings'
 import { checkIsOff } from '../../shared/checkSettings'
@@ -100,6 +103,17 @@ async function applyCells(
     const allowed = new Set(ctx.key.scope.painted.map(({ x, y }) => x + ',' + y))
     if (cells.some(({ x, y }) => !allowed.has(x + ',' + y))) {
       throw new Error(selectedLayer ? '이 실행은 고른 칸만 고칠 수 있습니다.' : '이 실행은 칠한 칸만 고칠 수 있습니다.')
+    }
+  }
+  if (isTileKind(t.asset.meta.kind)) {
+    if (!ctx.key.aiDraft || !ctx.key.scope?.painted?.length) throw new Error(TILE_PROTECTION_TEXT)
+    const base = await readAiBase(t.asset, t.versions.stageId, ctx.key.runId)
+    const denied = await rejectedTileCells(t.asset, base, args.frameId, args.layer, cells, {
+      painted: ctx.key.scope.painted, layerId: selectedLayer, cuts: ctx.key.cuts
+    })
+    if (denied.length) {
+      const coords = denied.slice(0, 16).map(({ x, y }) => `(${x},${y})`).join(', ')
+      throw new Error(`${TILE_PROTECTION_TEXT} ${denied.length}칸 · ${coords}`)
     }
   }
   const change: CellsChange = { type: 'cells', layerId: args.layer, frameId: args.frameId, cells }

@@ -9,6 +9,8 @@ import { describe, expect, it, vi } from 'vitest'
 import { KeyRing, type KeyPermission, type RunKey } from '../../src/core/ai/keys'
 import { buildMcpServer, startAiHttpServer } from '../../src/core/ai/mcp'
 import { AI_TOOLS, callTool, toolsFor, type ToolContext } from '../../src/core/ai/tools'
+import { createAiDraft, openAiDraft } from '../../src/core/aiDraft'
+import { tileProtectionChecks } from '../../src/core/kinds/tileProtection'
 import { boundsAround } from '../../src/core/ai/view'
 import { openAsset } from '../../src/core/asset'
 import { importAseprite } from '../../src/core/importAseprite'
@@ -62,6 +64,42 @@ const edit = (s: Setup, baseHash: string, cells: { x: number; y: number; before:
   callTool(s.ctx, 'pixel_set_cells', { layer: 'body', baseHash, reason: '시험으로 고침', cells })
 
 describe('AI tool promises (plan 6-4)', () => {
+  it('protects tile seams and mortar on writes and at acceptance, and undoes a permitted edit', async () => {
+    const lib = await tempLibrary()
+    const { asset } = await createKindAsset({ root: lib.root, name: '벽돌 재질', request: '벽돌', gameId: null,
+      settings: { kind: 'material', material: { tileSize: 16, view: 'top-down', repeat: 'both', variants: 1 } } })
+    const image = blankImage(16, 16)
+    for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) setPixel(image, x, y, y === 8 ? DARK : '#eeeeee')
+    const base = pixelDocument(16, 16, [DARK, '#eeeeee', RED], await asset.blobs.put(encodePng(image), 'png'))
+    const runId = 'tile-protection'
+    const stageId = '04-touch'
+    await createAiDraft(asset, stageId, runId, base)
+    const draft = openAiDraft(asset, stageId, runId)
+    const keys = new KeyRing()
+    const seam = { x: 0, y: 5, before: '#eeeeee', after: RED }
+    const mortar = { x: 7, y: 8, before: DARK, after: RED }
+    const allowed = { x: 5, y: 4, before: '#eeeeee', after: RED }
+    const painted = [seam, mortar, allowed].map(({ x, y }) => ({ x, y }))
+    const key = keys.issue({ runId, stageId, libraryRoot: lib.root, assets: [asset.meta.assetId], permission: 'edit',
+      aiDraft: draft.stageId, scope: { cells: true, painted, layerId: 'body', finish: null }, cuts: ['f1'] })
+    const ctx = { key, isLive: () => keys.isLive(key.token) }
+    const baseHash = await hash(draft)
+    const write = (...cells: [typeof seam, ...typeof seam[]]) =>
+      callTool(ctx, 'pixel_set_cells', { layer: 'body', baseHash, reason: '재질 손질', cells })
+    await expect(write(allowed, seam, mortar)).rejects.toThrow('(0,5), (7,8)')
+    expect(await hash(draft)).toBe(baseHash)
+    await expect(write({ ...allowed, y: 5 })).rejects.toThrow('고른 칸')
+    await write(allowed)
+    expect(await tileProtectionChecks(asset, base, (await draft.readDraft()).document, { painted, layerId: 'body', cuts: ['f1'] })).toEqual([])
+    await callTool(ctx, 'pixel_undo', { baseHash: await hash(draft) })
+    expect(await hash(draft)).toBe(baseHash)
+    const protectedEdit: CellsChange = { type: 'cells', frameId: 'f1', layerId: 'body', cells: [seam, mortar] }
+    await draft.applyEdit({ author: 'human', baseHash, changes: [protectedEdit] })
+    expect(await tileProtectionChecks(asset, base, (await draft.readDraft()).document, { painted })).toMatchObject([
+      { id: 'tileProtected', level: 'block', frameId: 'f1', cellCount: 2, cells: [painted[0], painted[1]] }
+    ])
+  })
+
   it('applies row spans in one edit and rejects overlapping or out-of-bounds spans', async () => {
     const s = await setup()
     const base = await hash(s.stage)

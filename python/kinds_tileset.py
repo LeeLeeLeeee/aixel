@@ -5,6 +5,7 @@ document's cuts and the weights in `finish.weights`. Same numbers as game-workbe
 """
 from collections import Counter, defaultdict
 from hashlib import sha256
+from functools import lru_cache
 import json
 import math
 from shutil import copyfile
@@ -16,8 +17,8 @@ from material_geometry import variant_difference, variant_minimum
 from pixel import load_rgba, off_palette
 from tile_fit import as_check, wants_check
 from tileset_geometry import (ISLAND, RULES, alpha_check, canvas, entries, fits_check, island_size, mask_at, neighbour_pairs,
-                              patch_positions, permits_transparent_sky, position, sky_cell_alpha, tile_mask, tile_size,
-                              valid_variant_weights)
+                              patch_positions, permits_transparent_sky, position, sample_has_transparent_sky, sky_cell_alpha,
+                              tile_mask, tile_size, valid_variant_weights)
 
 
 def palette_check(colors, *images):
@@ -107,28 +108,44 @@ def split(atlas, settings):
     return [atlas[i // 8 * h:(i // 8 + 1) * h, i % 8 * w:(i % 8 + 1) * w].copy() for i in range(settings["layout"])]
 
 
+def seam_directions(settings):
+    sides = ("right", "bottom")
+    return (*sides, "cornerRight", "cornerLeft") if settings["view"] == "quarter" else sides
+
+
+@lru_cache(maxsize=128)
+def diamond_contacts(w, layout, direction):
+    settings = {"view": "quarter", "tileSize": w, "layout": layout}
+    return shared_pixels(settings, direction)
+
+
 def shared_pixels(settings, direction):
     """Pixel pairs that touch across a seam, including stair steps and odd-size overlaps."""
     w, h = tile_size(settings)
     mask = tile_mask(settings)
-    nx, ny = (1, 0) if direction == "right" else (0, 1)
+    nx, ny = {"right": (1, 0), "bottom": (0, 1), "cornerRight": (1, 1), "cornerLeft": (-1, 1)}[direction]
+    steps = ((0, 0), (1, 0), (-1, 0), (0, 1), (0, -1))
+    if nx and ny:
+        steps += ((1, 1), (-1, 1), (1, -1), (-1, -1))
     pairs = set()
     for x, y in ((0, 0), (1, 0), (0, 1), (1, 1)):
         ax, ay = position(settings, x, y)
         bx, by = position(settings, x + nx, y + ny)
         for py, px in np.argwhere(mask):
-            for dx, dy in ((0, 0), (1, 0), (-1, 0), (0, 1), (0, -1)):
+            for dx, dy in steps:
                 qx, qy = px + ax - bx + dx, py + ay - by + dy
                 if 0 <= qx < w and 0 <= qy < h and mask[qy, qx]:
                     pairs.add((int(py), int(px), int(qy), int(qx)))
-    return np.array(sorted(pairs)).T
+    return np.array(sorted(pairs), dtype=int).reshape(-1, 4).T
 
 
-def check_neighbours(tiles, lower, settings, *, moving=None):
+def check_neighbours(tiles, lower, settings, *, moving=None, directions=("right", "bottom"), locations=False):
     """Compare neighbour edges, optionally only where both pixels stay still."""
     mismatches, count = [], 0
-    for direction in ("right", "bottom"):
+    for direction in directions:
         ay, ax, by, bx = edge_pairs(settings, direction)
+        if not len(ay):
+            continue
         boundary = {i: tile[ay, ax] for i, tile in enumerate(tiles)}
         other = {i: tile[by, bx] for i, tile in enumerate(tiles)}
         boundary[-1], other[-1] = lower[ay, ax], lower[by, bx]
@@ -145,14 +162,18 @@ def check_neighbours(tiles, lower, settings, *, moving=None):
             count += 1
             pixels = int(different.sum())
             if pixels:
-                mismatches.append({"a": a, "b": b, "direction": direction, "pixels": pixels})
+                row = {"a": a, "b": b, "direction": direction, "pixels": pixels}
+                if locations:
+                    row["locations"] = {"a": np.c_[ax[different], ay[different]].tolist(),
+                                        "b": np.c_[bx[different], by[different]].tolist()}
+                mismatches.append(row)
     return mismatches, count
 
 
 def edge_pairs(settings, direction):
-    if settings["view"] == "quarter":
-        return shared_pixels(settings, direction)
     w, h = tile_size(settings)
+    if settings["view"] == "quarter":
+        return diamond_contacts(w, settings["layout"], direction)
     if direction == "right":
         return np.arange(h), np.full(h, w - 1), np.arange(h), np.zeros(h, int)
     return np.full(w, h - 1), np.arange(w), np.zeros(w, int), np.arange(w)
@@ -160,7 +181,7 @@ def edge_pairs(settings, direction):
 
 def tile_interior(settings):
     interior = tile_mask(settings)
-    for direction in ("right", "bottom"):
+    for direction in seam_directions(settings):
         ay, ax, by, bx = edge_pairs(settings, direction)
         interior[ay, ax] = False
         interior[by, bx] = False
@@ -215,7 +236,7 @@ def default_variant_weights(count):
     return [max(1, 3 * count * variant_weight // 2)] + [variant_weight] * count
 
 
-def harmonize(tiles, lower, settings):
+def harmonize(tiles, lower, settings, *, preserve_alpha=False, pinned=()):
     """Union touching edge pixels; keep the most frequent existing palette colour in each class."""
     arrays = {**dict(enumerate(tiles)), -1: lower}
     parent = {}
@@ -225,10 +246,14 @@ def harmonize(tiles, lower, settings):
             parent[node] = parent[parent[node]]
             node = parent[node]
         return node
-    for direction in ("right", "bottom"):
+    for direction in seam_directions(settings):
         coords = edge_pairs(settings, direction)
+        if not len(coords[0]):
+            continue
         for a, b in neighbour_pairs(settings["layout"], direction):
             for ay, ax, by, bx in zip(*coords):
+                if preserve_alpha and arrays[a][ay, ax, 3] != arrays[b][by, bx, 3]:
+                    continue
                 first = find((a, int(ay), int(ax)))
                 second = find((b, int(by), int(bx)))
                 parent[first] = second
@@ -237,7 +262,8 @@ def harmonize(tiles, lower, settings):
         groups[find(node)].append(node)
     changed = []
     for nodes in groups.values():
-        colour = Counter(tuple(arrays[i][y, x]) for i, y, x in nodes).most_common(1)[0][0]
+        preferred = [(i, y, x) for i, y, x in nodes if i in pinned]
+        colour = Counter(tuple(arrays[i][y, x]) for i, y, x in (preferred or nodes)).most_common(1)[0][0]
         for i, y, x in nodes:
             before = arrays[i][y, x].tolist()
             if before == list(colour):
@@ -245,6 +271,83 @@ def harmonize(tiles, lower, settings):
             arrays[i][y, x] = colour
             changed.append({"tile": i, "x": x, "y": y, "before": before, "after": [int(c) for c in colour]})
     return {"version": 1, "changedPixels": len(changed), "pixels": changed}
+
+
+def align_sample(sample, settings, folder=None):
+    """Put canonical contact colours back into all island occurrences; keep each occurrence's interior."""
+    tiles, lower = extract(sample, settings)
+    if settings["layout"] == 16:
+        lower = tiles[0]
+    sky = sample_has_transparent_sky(sample[..., 3], settings)
+    pinned = [index for side, index in (("upper", len(tiles) - 1), ("lower", 0 if settings["layout"] == 16 else -1))
+              if sky or (folder is not None and (folder / "materials" / f"{side}.png").is_file())]
+    harmonize(tiles, lower, settings, preserve_alpha=not sky, pinned=pinned)
+    w, h = tile_size(settings)
+    edge = tile_mask(settings) & ~tile_interior(settings)
+    lookup = {entry["bitmask"]: tiles[entry["index"]] for entry in entries(settings)}
+    aligned = sample.copy()
+    cols, rows = island_size(settings)
+    full = RULES["layouts"][str(settings["layout"])][-1]
+    positions = [(position(settings, x, y), mask_at(settings["layout"], x, y)) for y in range(rows) for x in range(cols)]
+    positions += [(point, full) for point in patch_positions(settings)]
+    for (px, py), mask in positions:
+        target = aligned[py:py + h, px:px + w]
+        tile = lower if mask is None else lookup[mask]
+        selected = edge if sky else edge & (target[..., 3] == tile[..., 3])
+        target[selected] = tile[selected]
+    changed = (aligned != sample).any(-1)
+    return aligned, changed
+
+
+def contact_problems(sample, settings, *, tiles=None, lower=None, groups=None):
+    """Locations are in the island, using each mask's canonical occurrence."""
+    if tiles is None:
+        tiles, lower = extract(sample, settings)
+    rows = list(entries(settings))
+    if settings["layout"] == 47:
+        rows.append({"index": -1, "source": pure_cells(settings)["lower"][0]})
+    anchors = {row["index"]: position(settings, *row["source"]) for row in rows}
+    directions = seam_directions(settings)
+    groups = groups if groups is not None else (directions[:2], directions[2:])
+    results = []
+    for group in groups:
+        mismatch, total = check_neighbours(tiles, lower, settings, directions=group, locations=True)
+        marks = np.zeros(sample.shape[:2], bool)
+        for row in mismatch:
+            for side in ("a", "b"):
+                ox, oy = anchors[row[side]]
+                for x, y in row["locations"][side]:
+                    marks[oy + y, ox + x] = True
+        results.append((len(mismatch), total, marks))
+    return results
+
+
+def plain_tile_drift(sample, settings, folder):
+    """Compare the basic pieces with the pinned materials in the same face projection."""
+    w, h = tile_size(settings)
+    shape = tile_mask(settings)
+    changed = np.zeros(sample.shape[:2], bool)
+    for side, cells in pure_cells(settings).items():
+        path = folder / "materials" / f"{side}.png"
+        if not path.is_file():
+            continue
+        projected = project_material(load_rgba(path), settings)
+        for x, y in cells:
+            px, py = position(settings, x, y)
+            changed[py:py + h, px:px + w] |= shape & (sample[py:py + h, px:px + w] != projected).any(-1)
+    return changed
+
+
+def project_material(material, settings):
+    w, h = tile_size(settings)
+    y, x = np.mgrid[:h, :w]
+    mh, mw = material.shape[:2]
+    if settings["view"] != "quarter":
+        return material[y % mh, x % mw]
+    u, v = (x + .5) / w + (y + .5) / h - .5, (y + .5) / h - (x + .5) / w + .5
+    mx = np.clip(np.floor(u * (mw - 1) + .5).astype(int), 0, mw - 1)
+    my = np.clip(np.floor(v * (mh - 1) + .5).astype(int), 0, mh - 1)
+    return material[my, mx]
 
 
 MASK_COLOURS_UNKNOWN = "위·아래 재질의 색을 구별할 수 없어 판정할 수 없습니다"
@@ -310,10 +413,7 @@ def material_sides(folder, settings):
     paths = [folder / "materials" / f"{side}.png" for side in ("upper", "lower")]
     if not all(path.is_file() for path in paths):
         return None
-    w, h = tile_size(settings)
-    yy, xx = np.mgrid[:h, :w]
-    images = [load_rgba(path) for path in paths]
-    up, down = (image[yy % image.shape[0], xx % image.shape[1]] for image in images)
+    up, down = (project_material(load_rgba(path), settings) for path in paths)
 
     def sides(tile):
         th, tw = tile.shape[:2]
@@ -517,12 +617,24 @@ def start(folder, spec, args, review, *, skips=None):
             if not row["ok"]:
                 row["text"] += " 손질에서 고쳐 주세요."
         return confirmed, {}
-    extracted, lower = extract(sample, settings)
-    atlas = sheet(extracted)
+    tiles, lower = extract(sample, settings)
     if settings["layout"] == 16:
-        lower = split(atlas, settings)[0]
-    tiles = split(atlas, settings)
-    audit = harmonize(tiles, lower, settings)
+        lower = tiles[0]
+    if args.get("keepContacts"):
+        from stage import tile_location_check
+        _, changed = align_sample(sample, settings, folder)
+        problems = contact_problems(sample, settings)
+        marks = changed | problems[0][2] | problems[1][2]
+        if marks.any():
+            diff = sample.copy()
+            diff[marks] = (255, 0, 255, 255)
+            review("join-drift.png", "마무리 접합 차이", Image.fromarray(diff))
+            return [*confirmed, tile_location_check("tileJoinDrift", "마무리 접합 차이",
+                                                    "마무리에서 접합 칸이 달라집니다. 픽셀부터 다시 계산해 주세요.",
+                                                    marks, level="block")], {}
+        audit = {"changedPixels": 0, "pixels": []}
+    else:
+        audit = harmonize(tiles, lower, settings)
     if settings["layout"] == 16:
         lower = tiles[0].copy()
     variants = extra_tiles(sample, tiles, lower, settings)
@@ -538,7 +650,7 @@ def start(folder, spec, args, review, *, skips=None):
         for n, tile in enumerate(side_tiles, 1):
             save(tile, out / "variants" / f"{side}-{n}.png")
             found[side].append(f"variants/{side}-{n}.png")
-    checks = [*atlas_checks(atlas, lower, settings, colors, skips), masks_check(tiles, lower, settings, folder)]
+    checks = [*atlas_checks(sheet(tiles), lower, settings, colors, skips), masks_check(tiles, lower, settings, folder)]
     if wants_check(skips, "neighbours"):
         checks.append(neighbours_row(*check_neighbours(tiles, lower, settings)))
     review("island.png", "이어 붙인 섬", Image.fromarray(assemble(tiles, lower, settings)))
@@ -592,7 +704,29 @@ def check_tiles(folder, spec, args, review, *, skips=None):
     extra = [tile for side in ("upper", "lower") for tile in variants[side]]
     checks = [*atlas_checks(atlas, lower, settings, colors, skips, extra), masks_check(tiles, lower, settings, folder)]
     mismatches, pairs = [], 0
-    if wants_check(skips, "neighbours"):
+    if args.get("keepContacts"):
+        from stage import tile_location_check
+        directions = seam_directions(settings)
+        mismatches, pairs = check_neighbours(tiles, lower, settings)
+        actual = assemble(tiles, lower, settings)
+        for check_id, label, group in (("tileContacts", "맞닿는 칸", directions[:2]), ("tileDiagonal", "사선 꼭짓점", directions[2:])):
+            rows, total, marks = contact_problems(actual, settings, tiles=tiles, lower=lower, groups=(group,))[0]
+            if total:
+                checks.append(tile_location_check(check_id, label, f"{total}쌍 중 색이 다른 {rows}쌍", marks, level="block", amount=f"{rows}쌍"))
+        island = folder / "island.png"
+        if island.is_file():
+            before, bottom = extract(load_rgba(island), settings)
+            contact = tile_mask(settings) & ~tile_interior(settings)
+            # Compare every stored cut against its accepted contact pixels, including ones hidden by an overlap.
+            for n, (old, now) in enumerate(zip([*before, bottom], [*tiles, lower])):
+                if n == len(tiles) and settings["layout"] == 16:
+                    continue
+                marks = contact & (old != now).any(axis=-1)
+                if marks.any():
+                    row = tile_location_check("tileJoinDrift", "마무리 접합 차이", "손질에서 받은 접합 칸과 다릅니다.", marks, level="block")
+                    row["frameId"] = f"f{n + 1}"
+                    checks.append(row)
+    elif wants_check(skips, "neighbours"):
         mismatches, pairs = check_neighbours(tiles, lower, settings)
         checks.append(neighbours_row(mismatches, pairs))
     checks.extend(variant_rows(variants, tiles, lower, settings, skips))
@@ -616,7 +750,7 @@ def check_tiles(folder, spec, args, review, *, skips=None):
     fields = {"tileset": meta}
     if asked:
         fields["maskTransforms"] = {key: previews.get(key, []) for key in sorted(asked)}
-    return [as_check(row) for row in checks], fields
+    return [as_check(row) if "level" not in row else row for row in checks], fields
 
 
 SQUARE_SHIFT = {"down": (0, 1), "up": (0, -1), "left": (-1, 0), "right": (1, 0)}

@@ -1,0 +1,149 @@
+import type { AssetHandle } from '../asset'
+import { canonicalJson } from '../hash'
+import type { CellEdit } from '../methods/pixel/cells'
+import type { PixelDocument } from '../methods/pixel/document'
+import { PREVIEW_KINDS, renderFrame } from '../methods/pixel/render'
+import { decodePng, pixelAt, type Rgba } from '../png'
+import { readTileRequest } from '../stages/kinds'
+import { isTileKind } from './tileStages'
+import { tilesetBoundaryBand } from './tileReferences'
+import { materialCanvas, tilesetCanvas, tilesetTileSize, wallSlots, type TileKindSettings, type WallSettings } from '../../shared/tileKinds'
+import type { CellPoint, StageCheck } from '../../shared/stages'
+
+const adjacent = [[-1, 0], [1, 0], [0, -1], [0, 1]] as const
+
+function wallFaces(wall: WallSettings): Uint8Array {
+  const { width, height, boxes } = wallSlots(wall)
+  const size = wall.tileSize
+  const rows = size / 2
+  const faces = new Uint8Array(width * height)
+  for (const [px, py] of boxes) for (let x = 0; x < size; x++) {
+    const first = Math.max(0, Math.floor((rows - 1) / 2) - Math.floor(Math.min(x, size - 1 - x) / 2))
+    const last = rows - 1 - first
+    for (let y = first; y <= last + wall.height * size; y++) {
+      faces[(py + y) * width + px + x] = y <= last ? 1 : x < size / 2 ? 2 : 3
+    }
+  }
+  return faces
+}
+
+/** A narrow dark ridge between lighter pixels. Detect both straight lines and 2:1 wall-face strokes. */
+function mortar(image: Rgba, x: number, y: number, at: (x: number, y: number) => number): boolean {
+  const face = at(x, y)
+  const light = (xx: number, yy: number): number => {
+    const i = (yy * image.width + xx) * 4
+    return (54 * image.data[i] + 183 * image.data[i + 1] + 19 * image.data[i + 2]) / 256
+  }
+  const center = light(x, y)
+  return [[1, 0], [0, 1], [1, 1], [1, -1]].some(([dx, dy]) => {
+    if (at(x - dx, y - dy) !== face || at(x + dx, y + dy) !== face) return false
+    const lightAcross = (direction: number): boolean => {
+      const sx = dx * direction
+      const sy = dy * direction
+      return light(x + sx, y + sy) >= center + 8 || (at(x + 2 * sx, y + 2 * sy) === face
+        && light(x + 2 * sx, y + 2 * sy) >= center + 8)
+    }
+    return lightAcross(-1) && lightAcross(1)
+  })
+}
+
+export function tileEditableMask(settings: TileKindSettings, picture: Rgba, cutIndex?: number): Uint8Array {
+  const { width, height, data } = picture
+  const size = settings.kind === 'material' ? materialCanvas(settings.material) : settings.kind === 'wall' ? wallSlots(settings.wall)
+    : cutIndex === undefined ? tilesetCanvas(settings.tileset) : tilesetTileSize(settings.tileset)
+  if (size.width !== width || size.height !== height) return new Uint8Array(width * height)
+  if (settings.kind === 'tileset') {
+    const band = tilesetBoundaryBand(settings.tileset, cutIndex)
+    return band.map((editable, i) => data[i * 4 + 3] === 255 ? editable : 0)
+  }
+  const faces = settings.kind === 'wall' ? wallFaces(settings.wall) : undefined
+  const at = (x: number, y: number): number => {
+    if (x < 0 || x >= width || y < 0 || y >= height) return 0
+    const i = y * width + x
+    return data[i * 4 + 3] === 255 ? faces?.[i] ?? 1 : 0
+  }
+  return Uint8Array.from({ length: width * height }, (_, i) => {
+    const x = i % width
+    const y = Math.floor(i / width)
+    const face = at(x, y)
+    if (!face || adjacent.some(([dx, dy]) => at(x + dx, y + dy) !== face)) return 0
+    return Number(!mortar(picture, x, y, at))
+  })
+}
+
+interface TileSelection {
+  painted?: CellPoint[]
+  layerId?: string
+  cuts?: string[]
+}
+
+const pointKey = ({ x, y }: CellPoint): string => x + ',' + y
+
+export async function rejectedTileCells(asset: AssetHandle, base: PixelDocument, frameId: string, layerId: string,
+  cells: CellEdit[], selection: TileSelection): Promise<CellPoint[]> {
+  const tile = await readTileRequest(asset)
+  const invalidTarget = !tile || !selection.painted?.length || !base.frames.some(({ id }) => id === frameId)
+    || (selection.layerId !== undefined && selection.layerId !== layerId)
+    || (selection.cuts !== undefined && !selection.cuts.includes(frameId))
+  if (invalidTarget) return cells
+  const painted = new Set(selection.painted?.map(pointKey))
+  const palette = new Set(base.palette)
+  const finish = base.finish
+  const cutIndex = finish?.kind === 'tileset' ? finish.tiles.indexOf(frameId) : undefined
+  const picture = await renderFrame(base, { blobs: asset.blobs }, frameId, PREVIEW_KINDS)
+  const editable = tileEditableMask(tile.settings, picture, cutIndex)
+  return cells.filter((cell) => {
+    const { x, y, before, after } = cell
+    return !painted.has(pointKey(cell)) || x < 0 || x >= base.width || y < 0 || y >= base.height
+      || !editable[y * base.width + x] || before === null || after === null || !palette.has(after)
+  })
+}
+
+export const TILE_PROTECTION_TEXT = '타일은 칠한 범위의 보호되지 않은 칸에서만 팔레트 색을 바꿀 수 있습니다.'
+
+/** Ignore only the image refs within existing cels. A result may change colours without changing the document layout. */
+function structure(doc: PixelDocument): string {
+  return canonicalJson({
+    ...doc, layers: doc.layers.map((layer) => layer.kind === 'pixel' || layer.kind === 'fx'
+      ? { ...layer, cels: Object.fromEntries(Object.entries(layer.cels).map(([id, { image: _image, ...cel }]) => [id, cel])) }
+      : layer)
+  })
+}
+
+export async function tileProtectionChecks(asset: AssetHandle, base: PixelDocument, ai: PixelDocument,
+  selection: TileSelection): Promise<StageCheck[]> {
+  if (!isTileKind(asset.meta.kind)) return []
+  const row = (id: string, label: string, text: string, frameId: string | null, cells: CellPoint[], count: number): StageCheck => ({
+    id, label, level: 'block', text, ok: false, amount: count ? `${count}칸` : '확인 필요',
+    cells, cellCount: count, frameId, candidateId: null, proposalId: null
+  })
+  if (structure(base) !== structure(ai)) return [row('tileStructure', '타일 문서', 'AI 작업본의 크기, 팔레트, 컷 또는 레이어 구조가 바뀌었습니다.', null, [], 0)]
+  // Compare bytes with the pinned base, including alpha changes that a hex colour comparison would miss.
+  const checks: StageCheck[] = []
+  for (const { id } of base.frames) {
+    const failed = new Map<string, CellPoint>()
+    for (const [index, layer] of base.layers.entries()) {
+      const changedLayer = ai.layers[index]
+      if ((layer.kind !== 'pixel' && layer.kind !== 'fx') || (changedLayer.kind !== 'pixel' && changedLayer.kind !== 'fx')) continue
+      const original = layer.cels[id]
+      const changed = changedLayer.cels[id]
+      if (!original || !changed || original.image.hash === changed.image.hash) continue
+      const [before, after] = await Promise.all([asset.blobs.get(original.image), asset.blobs.get(changed.image)]).then((files) => files.map(decodePng))
+      if (before.width !== after.width || before.height !== after.height) {
+        return [row('tileStructure', '타일 문서', 'AI 작업본의 레이어 그림 크기가 바뀌었습니다.', id, [], 0)]
+      }
+      const cells: CellEdit[] = []
+      for (let y = 0; y < before.height; y++) for (let x = 0; x < before.width; x++) {
+        const offset = (y * before.width + x) * 4
+        if (!before.data.subarray(offset, offset + 4).some((value, channel) => value !== after.data[offset + channel])) continue
+        const point = { x: x + original.x, y: y + original.y }
+        if (before.data[offset + 3] !== after.data[offset + 3]) failed.set(pointKey(point), point)
+        else cells.push({ ...point, before: pixelAt(before, x, y), after: pixelAt(after, x, y) })
+      }
+      if (!cells.length) continue
+      for (const cell of await rejectedTileCells(asset, base, id, layer.id, cells, selection)) failed.set(pointKey(cell), cell)
+    }
+    if (failed.size) checks.push(row('tileProtected', '보호 칸', TILE_PROTECTION_TEXT, id, [...failed.values()].slice(0, 4096), failed.size))
+  }
+  return checks
+}

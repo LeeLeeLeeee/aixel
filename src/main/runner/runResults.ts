@@ -4,6 +4,8 @@ import { readCleanFields, type AnyRunView, type RunAcceptRequest, type RunActRes
 import { isMotionStage } from '../../shared/motions'
 import { DIRECTIONS_STAGE, RIG_STAGES, partsStageDirection } from '../../shared/rig'
 import { MANNEQUIN_STAGE } from '../../shared/mannequin'
+import { isTileKind } from '../../core/kinds/tileStages'
+import { tileProtectionChecks } from '../../core/kinds/tileProtection'
 import { compareRun, openAiDraft, outsidePainted, previewDataUrl, readAiBase, takeRun } from '../../core/aiDraft'
 import { withMethodRunLock } from '../../core/ai/methodAccess'
 import type { AssetHandle } from '../../core/asset'
@@ -15,7 +17,7 @@ import { PREVIEW_KINDS, renderFrame } from '../../core/methods/pixel/render'
 import type { MethodContext } from '../../core/method'
 import { encodePng, pixelAt, type Rgba } from '../../core/png'
 import { documentHash, StageStore, type DraftFile } from '../../core/stage'
-import { directionPictures, FRAME_SHEET_STAGES, frameSheet, sheetPreview } from '../../core/stages/pictures'
+import { directionPictures, FRAME_SHEET_STAGES, frameSheet, pngUrl, sheetPreview } from '../../core/stages/pictures'
 import { assertCleanupPlan, scriptCleanupReview } from '../../core/stages/cleanupReview'
 import { drawnBeforeDocument, drawnJob } from '../../core/stages/drawnCuts'
 import { readJson } from '../../core/fsx'
@@ -70,6 +72,13 @@ interface ResultDependencies<P, L> {
   preparedOf(run: L): Promise<P>
   decide(run: L, decision: 'accepted' | 'discarded', message: string): Promise<RunActResult>
   refuse(message: string, view: RunView): RunActResult
+}
+
+function tileRunSelection(record: RunResultRecord) {
+  const { view, request } = record
+  const painted = view.task.kind === 'redo' && view.task.redo.kind === 'painted' ? view.task.redo.cells : undefined
+  const cut = request.editorSelection?.frameId ?? (view.task.kind === 'redo' ? view.task.tileCut : undefined)
+  return { painted, layerId: request.editorSelection?.layerId, cuts: cut ? [cut] : undefined }
 }
 
 function comparesJoints(stageId: string): boolean {
@@ -170,7 +179,7 @@ export function createRunResults<P extends PreparedRun, S extends ScriptResult, 
     const empty: RunResult = {
       runId,
       ...(frameId && { frameId }),
-      canTakeUnderlay: view.decision === 'waiting' && canTakeUnderlay(l.record) &&
+      canTakeUnderlay: view.decision === 'waiting' && !isTileKind(asset.meta.kind) && canTakeUnderlay(l.record) &&
         (mineDraft?.document.layers?.some((layer) => layer.kind === 'pixel' || layer.kind === 'rig-part') ?? false),
       aiHash: '',
       draftHash: mineDraft ? documentHash(mineDraft.document) : '',
@@ -228,6 +237,12 @@ export function createRunResults<P extends PreparedRun, S extends ScriptResult, 
     const prepared = joints || review ? await savedPreparation(l) : null
     const before = joints || review ? prepared?.baseDocument ?? prepared?.draft?.document ?? null : mineDraft?.document ?? null
     const cmp = before ? await compareRun(before, out, before, ctx) : null
+    const tileChecks = isTileKind(input.asset.meta.kind) && script.checks && await Promise.all(script.checks.map(async (row) => {
+      if (!row.picture) return row
+      const bytes = await input.asset.blobs.get({ hash: row.picture, ext: 'png' }).catch(() => null)
+      return bytes ? { ...row, pictureUrl: pngUrl(bytes) } : row
+    }))
+    const blocks = tileChecks ? tileChecks.filter(({ level, ok }) => level === 'block' && !ok) : []
     return {
       ...empty,
       aiHash: documentHash(out),
@@ -235,6 +250,8 @@ export function createRunResults<P extends PreparedRun, S extends ScriptResult, 
       ...(cmp?.finish ? { finish: cmp.finish } : {}),
       beforePreview: before ? await preview(before, ctx) : null,
       afterPreview: await preview(out, ctx),
+      ...(tileChecks ? { tileChecks } : {}),
+      ...(blocks.length ? { pixelClashBlockedWhy: blocks.map(({ text }) => text).join('\n') } : {}),
       ...(joints ? { jointComparison: { before: before ? rigSnapshot(before) : null, after: rigSnapshot(out) } } : {}),
       ...cleanup,
       ...FRAME_SHEET_STAGES.includes(l.record.view.target.stageId) ? { frameSheet: frameSheet(out) } : {}
@@ -279,6 +296,8 @@ export function createRunResults<P extends PreparedRun, S extends ScriptResult, 
     const cmp = redraw
       ? { ...await compareRigRedraw(new StageStore<PixelDocument>(asset, view.target.stageId), redraw, base, aiDraft.document, mineDraft), rig: null, finish: null }
       : await compareRun(base, aiDraft.document, mine, ctx)
+    const protection = await tileProtectionChecks(asset, base, aiDraft.document, tileRunSelection(l.record))
+    const problems = [...cmp.problems, ...new Set(protection.map(({ text }) => text))]
     const rig = cmp.rig?.changed ? { summary: cmp.rig.summary, blocked: cmp.rig.blocked } : null
     const finish = cmp.finish
     const edits = await Promise.all(
@@ -299,7 +318,8 @@ export function createRunResults<P extends PreparedRun, S extends ScriptResult, 
       aiCells: cmp.aiCells,
       mineCount: cmp.mineCount,
       overlaps: cmp.overlaps,
-      ...(cmp.problems.length ? { pixelClashBlockedWhy: cmp.problems.join('\n') } : {}),
+      ...(problems.length ? { pixelClashBlockedWhy: problems.join('\n') } : {}),
+      ...(protection.length ? { tileProtection: protection } : {}),
       // Every cell the AI changed counts, also those the person changed too (overlaps).
       outsidePainted: painted ? outsidePainted([...cmp.aiCells, ...cmp.overlaps], painted) : [],
       edits,
@@ -398,6 +418,12 @@ export function createRunResults<P extends PreparedRun, S extends ScriptResult, 
     const aiStore = openAiDraft(acceptance.asset, view.target.stageId, view.runId)
     const aiDraft = await aiStore.readDraft()
     if (documentHash(aiDraft.document) !== request.aiHash) return refuse('AI 작업본이 결과를 본 뒤 바뀌었습니다. 다시 보고 받아들여 주세요', view)
+    if (isTileKind(acceptance.asset.meta.kind)) {
+      const base = await readAiBase(acceptance.asset, view.target.stageId, view.runId)
+      const checks = await tileProtectionChecks(acceptance.asset, base, aiDraft.document, tileRunSelection(l.record))
+      if (checks.length) return refuse(checks[0].text, view)
+      if (request.destination === 'underlay') return refuse('타일의 AI 결과는 작업본에 받습니다.', view)
+    }
     if (view.task.kind === 'stage' && view.task.rig?.job === 'redraw-part') {
       if (request.destination === 'underlay') return refuse('다시 그린 부위는 부위 작업본에 받습니다', view)
       const { asset, prepared, guard } = acceptance

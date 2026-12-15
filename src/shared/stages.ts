@@ -254,6 +254,8 @@ export interface DesignCandidate {
   fromCandidate: string | null
   /** M54: drawn by 「경계 다듬기」 over the joined island; 02 then puts the materials back outside the band. */
   band?: true
+  /** Cells corrected during composition, expressed as row-major indexes in this candidate's PNG. */
+  tileJoinCorrections?: number[]
   /** The run's note about it (실행 3 · Codex가 남긴 말: …), or null. */
   note: string | null
   /** Blob hash of the PNG in the asset's `blobs/`. */

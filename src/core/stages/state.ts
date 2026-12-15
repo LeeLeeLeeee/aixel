@@ -269,6 +269,7 @@ export interface CandidateInput {
   tool?: string
   fromCandidate?: string | null
   band?: true
+  tileJoinCorrections?: number[]
   note?: string | null
   inputs?: InputRef[]
 }
@@ -293,6 +294,7 @@ export async function appendCandidates(ctx: StageContext, inputs: CandidateInput
       // Cleanup can remove old designs, so the next number follows the highest one left, not the count.
       id: randomUUID(), number: Math.max(0, ...candidates.map(({ number }) => number)) + added.length + 1, runId: input.runId ?? null,
       tool: input.tool ?? 'human', fromCandidate: input.fromCandidate ?? null, ...(input.band && { band: true as const }), note: input.note ?? null,
+      ...(input.tileJoinCorrections && { tileJoinCorrections: input.tileJoinCorrections }),
       blob: blob.hash, width, height, createdAt: new Date().toISOString(), inputs: input.inputs ?? defaultInputs
     })
   }
@@ -328,6 +330,7 @@ async function seedComposed(ctx: StageContext, inputs: InputRef[], previous?: Pa
   const island = await composedIsland(ctx.asset.lib.root, tile.settings.tileset, inputs, previous)
   if (!island) return false
   const [added] = await appendCandidates(ctx, [{ bytes: encodePng(island.image), tool: 'compose',
+    tileJoinCorrections: island.corrections,
     note: `${island.names.upper}${wordJosa(island.names.upper, '과', '와')} ${island.names.lower}${wordJosa(island.names.lower, '을', '를')} 섬 모양대로 합쳤습니다`, inputs }])
   const candidate = (await readCandidates(ctx.asset)).find(({ id }) => id === added.id)!
   await pickInLock(ctx, candidate)

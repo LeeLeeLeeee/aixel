@@ -1,5 +1,7 @@
-import { readFile } from 'node:fs/promises'
+import { execFile } from 'node:child_process'
+import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { promisify } from 'node:util'
 import { describe, expect, it } from 'vitest'
 import type { AssetInputChoice } from '../../src/shared/assetInputs'
 import type { RunStartRequest, RunTask } from '../../src/shared/runs'
@@ -24,6 +26,7 @@ const target = (asset: AssetHandle, stageId = '01-design'): StageTarget => ({ ro
 const GRASS = ['#3c8c3c', '#5aa050']
 const STONE = ['#4a4a52', '#6a6a72']
 const LAKE = ['#2850a0', '#3c64b4']
+const exec = promisify(execFile)
 
 /** A confirmed 16px material whose first tile is a small two-colour pattern. */
 async function material(root: string, name: string, colors: string[], tileSize = 16) {
@@ -81,6 +84,8 @@ describe('M54 두 재질로 타일셋', () => {
     expect(view.design!.candidates).toHaveLength(1)
     const [joined] = view.design!.candidates
     expect(joined).toMatchObject({ tool: 'compose', runId: null, width: 208, height: 208 })
+    expect(joined.tileJoinCorrections?.length).toBeGreaterThan(0)
+    expect(joined.tileJoinCorrections?.every((i) => i >= 0 && i < joined.width * joined.height)).toBe(true)
     expect(joined.note).toBe('풀밭 1판과 돌바닥 1판을 섬 모양대로 합쳤습니다')
     expect(view.design!.pickedId).toBe(joined.id)
     expect(view.draft).not.toBeNull()
@@ -91,7 +96,9 @@ describe('M54 두 재질로 타일셋', () => {
     for (let y = 0; y < island.height; y++) for (let x = 0; x < island.width; x++) colours.add(pixelAt(island, x, y)!)
     expect([...colours].sort()).toEqual([...GRASS, ...STONE].sort())
     // Opening again does not add another.
-    expect((await openStage(target(asset))).design!.candidates).toHaveLength(1)
+    const reopened = (await openStage(target(asset))).design!.candidates
+    expect(reopened).toHaveLength(1)
+    expect(reopened[0].tileJoinCorrections).toEqual(joined.tileJoinCorrections)
   })
 
   it('한쪽이 말로 설명이면 합친 시안이 없다', async () => {
@@ -218,18 +225,84 @@ describe('M54 두 재질로 타일셋', () => {
   })
 
   it.skipIf(!pythonPath).each([[16, 'top-down'], [47, 'top-down'], [16, 'quarter'], [47, 'quarter']] as const)(
-    '합친 시안은 픽셀 단계를 알림 없이 통과한다 (%s장 %s)', async (layout, view) => {
+    '합친 시안은 픽셀 단계의 정지 검사를 통과한다 (%s장 %s)', async (layout, view) => {
     const { asset } = await tileset({ layout, view })
     await openStage(target(asset))
     await confirmDesign(asset)
     const prepared = await prepareStageRun({ target: target(asset, '02-pixel'), worker: script, task: { kind: 'stage' }, seenDraftHash: null }, { pythonPath })
     const dir = await tempDir()
     const result = await runPixelStage(prepared, dir)
-    expect(result.checks.filter(({ ok }) => !ok).map(({ id, text }) => `${id}: ${text}`)).toEqual([])
+    expect(result.checks.filter(({ ok, level }) => !ok && level === 'block').map(({ id, text }) => `${id}: ${text}`)).toEqual([])
+    for (const id of ['tileJoinAdjusted', 'tileBaseDrift']) {
+      expect(result.checks.find((row) => row.id === id)).toMatchObject({ level: 'notice', areas: expect.arrayContaining([expect.objectContaining({ width: expect.any(Number) })]) })
+    }
     expect(result.checks.map(({ id }) => id)).not.toContain('restore')
     expect(result.checks.map(({ id }) => id)).not.toContain('snap')
     // 02 reads the 1:1 island as it is: every pixel stays the joined one.
     expect(await readFile(join(dir, 'result.png')).then(decodePng)).toEqual(await readFile(join(dir, 'island-base.png')).then(decodePng))
+    if (view === 'quarter' && layout === 47) {
+      const diagonal = result.checks.find(({ id }) => id === 'tileDiagonal')!
+      await expect(acceptPixelStage(prepared, { ...result, checks: [{ ...diagonal, ok: false }] }, 'blocked-test')).rejects.toThrow(diagonal.text)
+      expect(await new StageStore(asset, '02-pixel').hasDraft()).toBe(false)
+    }
     await acceptPixelStage(prepared, result, 'pixel-test')
   })
+
+  it.skipIf(!pythonPath).each([16, 47] as const)('두 단색의 합성 직후와 마무리 접합이 같다 (%s장)', async (layout) => {
+    for (const [view, size] of [['top-down', 16], ['side', 16], ['quarter', 16], ['quarter', 17]] as const) {
+      const plain = (color: string) => {
+        const picture = blankImage(size, size)
+        for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) setPixel(picture, x, y, color)
+        return picture
+      }
+      const settings: TilesetSettings = { view, tileSize: size, layout, upper: { source: 'asset', assetId: 'a' }, lower: { source: 'asset', assetId: 'b' } }
+      const lower = plain('#3d8d3d')
+      const upper = plain(GRASS[0])
+      const { image, band } = tilesetComposed(settings, upper, lower)
+      expect(band.some(Boolean)).toBe(true)
+      const work = await tempDir()
+      await writeFile(join(work, 'picture.png'), encodePng(image))
+      await writeFile(join(work, 'settings.json'), JSON.stringify(settings))
+      await exec(pythonPath!, ['-c', `
+import json, sys
+from pathlib import Path
+import numpy as np
+from kinds_tileset import align_sample, contact_problems, edge_pairs, extract, start
+from pixel import load_rgba
+from tileset_geometry import canvas, entries, position
+folder = Path(sys.argv[1])
+settings = json.loads((folder / "settings.json").read_text())
+settings["variantPatch"] = settings["layout"] == 47
+spec = {"tileset": settings, "criteria": {"palette": {"colors": ["#3c8c3c", "#3d8d3d"]}}}
+sample = load_rgba(folder / "picture.png")
+sides, corners = contact_problems(sample, settings)
+assert sides[0] == corners[0] == 0, (settings, sides[:2], corners[:2])
+_, changed = align_sample(sample, settings)
+w, h = canvas(settings)
+assert not changed.any(), (settings, int(changed[:h, :w].sum()), int(changed[:, w:].sum()))
+assert (corners[1] > 0) == (settings["view"] == "quarter"), corners[:2]
+def review(name, label, image):
+    image.save(folder / name)
+checks, fields = start(folder, spec, {"keepContacts": True}, review)
+assert all(row["ok"] for row in checks), checks
+tiles, _ = extract(sample, settings)
+assert fields["sheet"]["harmonized"]["changedPixels"] == 0
+for tile, file in zip(tiles, fields["sheet"]["tiles"], strict=True):
+    np.testing.assert_array_equal(tile, load_rgba(folder / "out" / file))
+w, h = canvas(settings)
+np.testing.assert_array_equal(sample[:h, :w], load_rgba(folder / "island.png"))
+damaged = sample.copy()
+row = entries(settings)[-1]
+x, y = position(settings, *row["source"])
+ey, ex, _, _ = edge_pairs(settings, "right")
+px, py = x + ex[0], y + ey[0]
+damaged[py, px, :3] = (61, 141, 61) if damaged[py, px, 0] == 60 else (60, 140, 60)
+from PIL import Image
+Image.fromarray(damaged).save(folder / "picture.png")
+checks, fields = start(folder, spec, {"keepContacts": True}, review)
+assert not fields and any(row["id"] == "tileJoinDrift" and row["areas"] for row in checks), checks
+assert (folder / "join-drift.png").exists()
+      `, work], { env: { ...process.env, PYTHONPATH: join(process.cwd(), 'python') } })
+    }
+  }, 30000)
 })

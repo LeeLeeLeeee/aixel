@@ -118,6 +118,8 @@ export interface TilePyRequest {
   args: {
     /** material-start: how many variants to cut (the request's count, or fewer after 「찾은 2장으로 만들기」). */
     variants?: number
+    /** tileset-start: report any differences without changing the accepted contact pixels. */
+    keepContacts?: boolean
     /** material-check: where each variant was cut from the swatch (the `swatch` route), or null (the `drafts` route). */
     swatch?: { cut: number; x: number; y: number }[] | null
     /** tileset-check: also judge the masks of these tiles as if turned or mirrored (the 타일 보기 preview). */

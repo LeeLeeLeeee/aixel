@@ -150,6 +150,8 @@ export type TileKindFinish =
       variants: { upper: string[]; lower: string[] }
       weights: { upper: number[]; lower: number[] } | null
       harmonized: { changedPixels: number } | null
+      /** Contact pixels were locked in the island before 05 was built. */
+      contactsPrepared?: true
       /** M41: only on 06-tile-motion documents (m41-tile-motion.md 1-2). */
       motion?: TileMotion | null
     }
