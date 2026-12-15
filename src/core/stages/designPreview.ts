@@ -11,7 +11,7 @@ import { readPalette } from '../palette'
 import { documentHash, StageStore, type InputRef } from '../stage'
 import { DESIGN, PIXEL, TOUCH, stageContext, type StageContext } from './character'
 import { pixelDocument, pngUrl } from './pictures'
-import { confirmedRedraw, receivedRedraw, redrawRunning, rememberConfirmedRedraw, usedColors, type RedrawPicture } from './designRedraw'
+import { confirmedRedraw, receivedRedraw, redrawRunning, rememberConfirmedRedraw, rememberReferenceFit, usedColors, type RedrawPicture, type ReferenceFit } from './designRedraw'
 import { savePixelHandoff } from './pixelHandoff'
 import { candidateConversion, checkPython, convertCharacterDesign, recordCanvas, type PrepareStageOptions } from './runs'
 import { confirmPixelStageInLock, designSizesPath, graphLock, readDesignSizes, readDraft, saveStageArtifacts, store, versionRef, type PixelDraft } from './state'
@@ -148,7 +148,7 @@ export async function confirmDesignTask(
         hashJson(draft) !== request.confirmHash || (!redrawRunId && input.key !== previewKey)) {
       throw new Error('시안 선택이나 변환 설정이 바뀌었습니다. 다시 미리 본 뒤 확정해 주세요.')
     }
-    if (redrawRunId) await receivedRedraw(ctx.asset, input.candidate.id, redrawRunId)
+    const received = redrawRunId ? await receivedRedraw(ctx.asset, input.candidate.id, redrawRunId) : null
     await refuseHeld(ctx.asset.dir, 'edit')
     const pixel = await readDraft(ctx)
     if (pixel?.origin?.pending) throw new Error('픽셀 실행 결과를 먼저 처리해 주세요.')
@@ -174,7 +174,7 @@ export async function confirmDesignTask(
     await rememberSize(ctx.asset.dir, saved.version, cachedResult.request)
     const ref = versionRef(ctx.asset, saved)
     try {
-      await handPixel(ctx, ref, cachedResult.converted, pixel, guard)
+      await handPixel(ctx, ref, cachedResult.converted, pixel, guard, received ? received.referenceFit : previewReferenceFit(cachedResult.converted, input.candidate.blob))
       await rm(path, { force: true })
     } catch {
       return '디자인 판을 저장했습니다. 픽셀 작업본 인계를 다시 시도해 주세요.'
@@ -197,7 +197,13 @@ async function rememberSize(dir: string, version: number, request: DesignPreview
 }
 
 /** The pixel draft made from a confirmed design version; once 손질 has started it waits as a new design to choose. */
-async function handPixel(ctx: StageContext, ref: InputRef, converted: Converted, pixel: PixelDraft | null, guard: () => void): Promise<void> {
+function previewReferenceFit({ fit, image }: Converted, sourceHash: string): ReferenceFit | undefined {
+  return fit ? { ...fit, sourceHash, width: image.width, height: image.height } : undefined
+}
+
+async function handPixel(
+  ctx: StageContext, ref: InputRef, converted: Converted, pixel: PixelDraft | null, guard: () => void, fit?: ReferenceFit
+): Promise<void> {
   if (pixel?.origin?.inputs.some((existing) => hashJson(existing) === hashJson(ref))) {
     await recordCanvas(ctx, pixel.document)
     return
@@ -205,6 +211,7 @@ async function handPixel(ctx: StageContext, ref: InputRef, converted: Converted,
   const { bytes, image, palette, checks, proposals, skipped } = converted
   const doc = pixelDocument(image.width, image.height, palette, await ctx.asset.blobs.put(bytes, 'png'))
   await saveStageArtifacts(ctx, doc, { checks, proposals, skipped })
+  await rememberReferenceFit(ctx.asset, ref.version, fit)
   const touch = new StageStore(ctx.asset, TOUCH)
   if (await touch.hasDraft() || await touch.latestVersion()) {
     await savePixelHandoff(ctx.asset, { design: ref, document: doc, before: pixel ?? null })
@@ -244,7 +251,9 @@ export async function pixelFromDesign(target: CharacterTaskTarget, options: Prep
     if (pixel) throw new Error('픽셀 원본이 이미 있습니다.')
     guard()
     await rememberSize(ctx.asset.dir, saved.version, request)
-    await handPixel(ctx, versionRef(ctx.asset, saved), converted, null, guard)
+    const designLayer = saved.document.layers.find((layer) => layer.kind === 'reference')
+    const fit = redraw ? redraw.referenceFit : designLayer && previewReferenceFit(converted, designLayer.image.hash)
+    await handPixel(ctx, versionRef(ctx.asset, saved), converted, null, guard, fit)
     // 리뷰 3: a design confirm whose 인계 failed left its record; this made the same 인계, so the design task stops asking.
     if (handoff?.request.candidateId === confirmed.candidateId) await rm(handoffPath(ctx.asset.dir), { force: true })
   })

@@ -40,6 +40,7 @@ import { finishEdit, finishProblem } from '../kinds/finishChanges'
 import { propCanvasShift, propCanvasView, shiftedPropFinish } from '../kinds/propCanvas'
 import { effectFrameCount, effectFramesCheck, finishRunCheck, finishValuesCheck, kindPanelView, posesPointsCheck, readKindRequest, readTileRequest, stageGraph, type KindArtifacts } from './kinds'
 import { body, changedCells, directionPictures, FRAME_SHEET_STAGES, frameSheet, pixelDocument, pngUrl, preview, reference, sheetPreview } from './pictures'
+import { regionReference } from './regionReference'
 import { jointSnapshot, rigPartPicture } from '../methods/pixel/rigOverlay'
 import { directionCheckWords, DIRECTIONS_STAGE, partsStageDirection, type Direction } from '../../shared/rig'
 import { countPartEdits } from './partEdits'
@@ -785,6 +786,7 @@ async function viewUnheld(ctx: StageContext, reading: boolean, poseKeptTouch?: I
   const origin = draft?.origin
   const ready = draft && !origin?.pending ? draft : null
   const hash = ready ? documentHash(ready.document) : null
+  const reference = ready ? await regionReference(ctx.asset, ctx.id, ready).catch(() => null) : null
   const candidates = ctx.id === DESIGN ? await readCandidates(ctx.asset) : null
   const designSizes = candidates ? await readDesignSizes(ctx.asset.dir) : {}
   const pickedId = origin?.candidateId ?? null
@@ -921,6 +923,7 @@ async function viewUnheld(ctx: StageContext, reading: boolean, poseKeptTouch?: I
     // confirm, not the confirmed one: the screen reads this, not the document hash alone.
     draft: ready && hash ? {
       documentHash: hash, matchesLatest: matchesLatest && !!latest && hashJson(latest.inputs) === hashJson(origin?.inputs ?? latest.inputs), startedFrom, changedCells: changed, preview: await picture(ready.document), ...jointRig(ready.document),
+      ...(reference ? { regionReference: reference.kind } : {}),
       ...(firstJoints ? { startRig: jointSnapshot(firstJoints) } : {}),
       ...ctx.id === PIXEL && startedFrom?.stageId === DESIGN && ready.history.done.length ? { startPreview: await startPreview(ctx, ready) } : {}
     } : null,

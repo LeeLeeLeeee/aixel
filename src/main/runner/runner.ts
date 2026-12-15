@@ -49,7 +49,7 @@ import { scriptCleanupReview, type CleanupJudge } from '../../core/stages/cleanu
 import { withStageLock } from '../../core/stageLock'
 import { createLineReader, oneLine, type LineEvent } from './activity'
 import { ACCOUNT_ENV, findTool, toolEnv, withAccount } from './executable'
-import { codexReviewServers, TOOL_SPECS, unseenReason, type LaunchSpec, type Looking, type ToolState } from './launch'
+import { claudeImageTurn, codexReviewServers, TOOL_SPECS, unseenReason, type LaunchSpec, type Looking, type ToolState } from './launch'
 import { methodContext, prepareMethod, registeredRuns, verifyMethodInputs, type MethodRecord } from './methodRun'
 import { newOwner, ownerAlive, parseOwner, type RunOwner } from './owner'
 import { createRunResults, type RunResultRecord, type RunResultSource } from './runResults'
@@ -962,6 +962,11 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
       prompt.push(await paintedArea(task.redo.cells, l.workDir))
     }
     if (editorSelection) prompt.push(`컷 ID ${editorSelection.frameId}, 레이어 ID ${editorSelection.layerId}를 사용하세요.`)
+    const references = prepared && !standalone && !designRun && (choice.tool === 'codex' || choice.tool === 'claude')
+      ? await opts.bridge.regionReferenceImages?.(prepared, l.workDir) : undefined
+    if (references?.length) prompt.push(references.length === 2
+      ? '첫째 첨부는 생김새를 참고할 전체 시안입니다. 둘째 첨부는 고른 칸에 해당하는 원본 부분을 확대한 그림입니다.'
+      : '첨부한 전체 시안에서 고른 곳의 생김새를 참고하세요.')
     const command = stageCli?.command ?? designRun?.command
     const spec: LaunchSpec = {
       prompt: prompt.join('\n\n'),
@@ -976,6 +981,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
       imagesOnly: stageCli?.imagesOnly,
       textOnly: stageCli?.textOnly,
       images: method?.generation?.images ?? stageCli?.images ?? (designRun && 'images' in designRun ? designRun.images : undefined),
+      ...(references?.length ? { images: [...references, ...(stageCli?.images ?? [])], attachImages: true } : {}),
       methodRun: !!method,
       choice
     }
@@ -1048,6 +1054,8 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
         process.abort = null
       }
     }
+    const stdin = choice.tool === 'claude' && spec.attachImages
+      ? claudeImageTurn(spec.prompt, await Promise.all((spec.images ?? []).map((file) => readFile(file)))) : null
     const groupReviews = stageCli?.reviewGroups?.flatMap((group) => [group, group])
     const answers: (string | null)[] = []
     const { agy } = toolState
@@ -1073,7 +1081,12 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
       const args = tool.args(shown)
       // A picture agy writes is newer than this (a second's slack for the file system's clock).
       if (agy) agy.since = Date.now() - 1000
-      const child = spawn(located.path, args, { cwd: l.workDir, env, detached: true, stdio: ['ignore', 'pipe', 'pipe'] })
+      const child = spawn(located.path, args, { cwd: l.workDir, env, detached: true, stdio: [stdin ? 'pipe' : 'ignore', 'pipe', 'pipe'] })
+      if (stdin) {
+        // A CLI can exit before reading stdin, e.g. if its account has expired.
+        child.stdin?.on('error', (error) => { output.lastError = error.message })
+        child.stdin?.end(stdin)
+      }
       process.child = child
       const finish = (): void => {
         if (process.child !== child) return

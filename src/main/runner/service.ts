@@ -16,6 +16,7 @@ import {
   serializeMethodScript, type MethodScriptResult, type PreparedMethodScript
 } from '../../core/stages/methodScript'
 import { completeRigStageCli, prepareRigStageCli } from '../../core/stages/rigStageCli'
+import { writeRegionReferences } from '../../core/stages/regionReference'
 import { DESIGN } from '../../core/stages/character'
 import { saveMotionDraft } from '../../core/stages/motionDraft'
 import { drawnAfterDocument, drawnFitWarnings } from '../../core/stages/drawnCuts'
@@ -71,6 +72,12 @@ export function stagesBridge(
         if ('motion' in raw && raw.motion === true) return restoreMotionRun(raw as Parameters<typeof restoreMotionRun>[0])
       }
       return stages.restorePreparedRun(raw)
+    },
+    async regionReferenceImages(prepared, runDir) {
+      if ('methodScript' in prepared || 'motion' in prepared || !prepared.draft || prepared.aiDraft?.from !== 'draft') return []
+      const { task } = prepared
+      if (task.kind !== 'redo' || task.redo.kind !== 'painted' || task.redo.omitReference) return []
+      return writeRegionReferences(prepared.asset, prepared.ctx.id, prepared.draft, task.redo.cells, runDir)
     },
     async prepareStageCli(prepared, runDir) {
       if ('methodScript' in prepared) return null

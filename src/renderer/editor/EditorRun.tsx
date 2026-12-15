@@ -6,6 +6,7 @@ import type { DrawAsk } from './drawnCuts'
 import { DIRECTIONS_STAGE } from '../../shared/rig'
 import type { RunTask, RunView, RunWorker } from '../../shared/runs'
 import type { CellPoint, RedoRequest, StageView } from '../../shared/stages'
+import { RegionReferenceToggle } from '../common/RegionReferenceToggle'
 import { RunChoiceFields, saveTool, useRunChoice } from '../common/RunChoice'
 import { useAssetRuns } from '../common/TopBar'
 import { usePopClose } from '../stage/usePopClose'
@@ -32,6 +33,7 @@ export function EditorRun({ target, stage, run, docHash, canvas, layer, selectio
 }): React.JSX.Element {
   const [open, setOpen] = useState(false)
   const [pickedOnly, setPickedOnly] = useState(true)
+  const [omitReference, setOmitReference] = useState(false)
   const [reason, setReason] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -44,9 +46,10 @@ export function EditorRun({ target, stage, run, docHash, canvas, layer, selectio
     layer?.visible && (layer.kind === 'pixel' || layer.kind === 'fx')
   const cells = useMemo(() => open && canPick ? cellsInSelection(selection, width, height) : [], [open, canPick, selection, width, height])
   const selectedLayer = pickedOnly && cells.length ? layer : null
+  const reference = selectedLayer && worker.choice.tool !== 'agy' ? stage?.draft?.regionReference : undefined
   const task: RunTask = {
     kind: 'redo',
-    redo: selectedLayer ? { kind: 'painted', reason: reason.trim(), cells } : { kind: 'reason', reason: reason.trim() },
+    redo: selectedLayer ? { kind: 'painted', reason: reason.trim(), cells, ...(reference && omitReference ? { omitReference } : {}) } : { kind: 'reason', reason: reason.trim() },
     ...(stage?.def.id === '05-tileset' ? { tileCut: frameId } : {})
   }
   const tool = workerLabel(worker)
@@ -81,7 +84,7 @@ export function EditorRun({ target, stage, run, docHash, canvas, layer, selectio
   }
 
   return (
-    <RunForm open={open} setOpen={setOpen} onOpen={() => setPickedOnly(true)}>
+    <RunForm open={open} setOpen={setOpen} onOpen={() => { setPickedOnly(true); setOmitReference(false) }}>
       <label className="field-label" htmlFor="ed-run-reason">고칠 이유</label>
       <textarea id="ed-run-reason" className="input textarea" value={reason} onChange={(e) => setReason(e.target.value)} />
       {cells.length ? (
@@ -97,6 +100,7 @@ export function EditorRun({ target, stage, run, docHash, canvas, layer, selectio
         {selectedLayer ? `고른 곳 ${cells.length}픽셀 · 지금 컷 · ${selectedLayer.name} 레이어 · ${tool}` : `범위: ${scopeText(stage, task, null, tool)}`}
       </p> : null}
       <RunChoiceFields pick={pick} />
+      {reference ? <RegionReferenceToggle kind={reference} omitted={omitReference} setOmitted={setOmitReference} /> : null}
       <div className="run-actions">
         <button type="button" className="btn btn-sm" disabled={!!why || busy} onClick={() => void send()}>다시 요청</button>
       </div>
