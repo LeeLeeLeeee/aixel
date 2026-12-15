@@ -56,7 +56,8 @@ export async function sendAiFit(target: Omit<StageTarget, 'stageId'>, choice: Ru
     if (!again.ok) return { ok: false, error: again.error }
     hash = again.value.hash
     problems = again.value.checks.filter((c) => !c.ok && c.level === 'block' && (c.id === 'legs-hidden' || c.id === 'legs-off')).map((c) => c.text)
-    if (!problems.length) return { ok: true, message: '그리기 자세에서 다리가 그림에 맞음 · AI에 보내지 않음' }
+    // W81jointfix: words the person wrote are a request of their own: they go even when the legs now fit.
+    if (!problems.length && !words?.trim()) return { ok: true, message: '그리기 자세에서 다리가 그림에 맞음 · AI에 보내지 않음' }
   }
   saveTool(choice.tool)
   const started = await window.aixelRuns.startRun({

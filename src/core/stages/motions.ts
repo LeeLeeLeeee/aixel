@@ -200,7 +200,8 @@ export async function listMotions(target: AssetTarget): Promise<MotionList> {
       sourceVersion: source.version,
       ...(settings.dir && settings.of && { direction: { dir: settings.dir, of: settings.of } }),
       upstreamChanged: !upstream || !sameSource(source, versionRef(asset, upstream)) ||
-        (!!settings.model && !!await modelUpdate(asset, settings.model))
+        (!!settings.model && !!await modelUpdate(asset, settings.model)),
+      ...(version && upstream && { confirmedOnOld: !sameSource(version.inputs[0], versionRef(asset, upstream)) && !sameSource(settings.keptThrough, versionRef(asset, upstream)) })
     }
   }))
   const designInput = latest && (await pinnedAssetInputs(asset, latest)).find(({ slot }) => slot === 'design')?.pick

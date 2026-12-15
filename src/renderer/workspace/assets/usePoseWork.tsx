@@ -37,7 +37,7 @@ export interface PoseWork {
 /** The 모형 candidate (the result picture with the model drawn over it) laid over the canvas at its size. */
 function ModelCandidate({ src, at, opacity }: { src: string; at: CanvasAt; opacity: number }): React.JSX.Element {
   return (
-    <div className="wa-candidate" aria-label="모형 후보" style={{ width: at.width * at.zoom, height: at.height * at.zoom, opacity: opacity / 100 }}>
+    <div className="wa-candidate" aria-label="모형 후보" style={{ width: at.width * at.zoom, height: at.height * at.zoom, opacity: opacity / 100, transform: at.flip ? 'scaleX(-1)' : undefined }}>
       <img src={src} alt="" draggable={false} style={{ left: 0, top: 0, width: '100%', height: '100%' }} />
     </div>
   )
@@ -107,45 +107,55 @@ export function usePoseWork(p: {
   const modelRuns = p.runs.filter((run) => run.target.stageId === MANNEQUIN_STAGE)
   const modelRun = modelRuns.find((run) => run.state === 'queued' || run.state === 'running') ?? null
   const waiting = modelRuns.find((run) => run.state === 'done' && run.decision === 'waiting') ?? null
+  // The newest 모형 run stopped without a result: said until the person asks again or closes it.
+  const [seenFailure, setSeenFailure] = useState<string | null>(null)
+  const newest = modelRuns.reduce<RunView | null>((a, b) => !a || b.number > a.number ? b : a, null)
+  const runFailed = newest && newest.state === 'failed' && newest.runId !== seenFailure ? newest : null
   const candidate = useRunReview(waiting?.runId ?? null, draftKey)
   const result = waiting && !candidate.reading ? candidate.result : null
 
   // ── 부위 다시 계산: whenever the 모형 or the 관절 changed, once per draft state ──
-  // `kept`: the person answered 「취소」 to the 다시 자르기 question; not worked out again until something changes.
-  const [calc, setCalc] = useState<{ key: string; state: 'running' | 'kept' } | { key: string; state: 'failed'; text: string } | null>(null)
+  // A finished calculation is tied to the drafts read after it (it saves the 관절 itself), so it is not asked again for
+  // the same state: `done`, `kept` (the person answered 「취소」) and `failed` hold until the 모형 or the 관절 change or the
+  // person presses 「다시 계산」. Key null: the drafts after it are being read; it is running until then.
+  type Calc = { key: string | null; state: 'running' | 'done' | 'kept' } | { key: string | null; state: 'failed'; text: string }
+  const [calc, setCalc] = useState<Calc | null>(null)
+  useEffect(() => {
+    if (calc && calc.state !== 'running' && calc.key === null) setCalc({ ...calc, key: draftKey })
+  }, [calc, draftKey])
   const guideStuck = pose?.guidesChanged || pose?.guideStatus === '멈춤' || pose?.guideStatus === '자르지 못함'
   const needCalc = pose?.status === 'calculate' && !pose.recut && !pose.upstream?.asking && !guideStuck && !modelRun && !waiting
   const calculate = async (decision?: PoseRecutDecision): Promise<void> => {
-    const key = draftKey
-    setCalc({ key, state: 'running' })
+    setCalc({ key: null, state: 'running' })
+    // Changed under it (an edit meanwhile): worked out again on the new drafts, not a failure.
+    let after: Calc | null = { key: null, state: decision?.kind === 'cancel' ? 'kept' : 'done' }
     try {
       const r = await window.aixelStages.preparePose(target, { kind: 'calculate', ...(decision && { decision }) })
-      if (!r.ok) {
-        setCalc(CHANGED.test(r.error) ? null : { key, state: 'failed', text: r.error })
-        return
-      }
-      setCalc(decision?.kind === 'cancel' ? { key, state: 'kept' } : null)
-      if (r.message) setNote(r.message)
+      if (!r.ok) after = CHANGED.test(r.error) ? null : { key: null, state: 'failed', text: r.error }
+      else if (r.message) setNote(r.message)
     } catch (e) {
-      setCalc({ key, state: 'failed', text: messageOf(e) })
-    } finally {
-      await p.reload(true)
+      after = { key: null, state: 'failed', text: messageOf(e) }
     }
+    await p.reload(true).catch(() => undefined)
+    setCalc(after)
   }
   useEffect(() => {
-    if (!active || !p.autoCalc || !needCalc || busy || p.reading || calc?.state === 'running' || calc?.key === draftKey) return
+    if (!active || !p.autoCalc || !needCalc || busy || p.reading || calc?.state === 'running' || calc?.key === null || calc?.key === draftKey) return
     const timer = setTimeout(() => { void calculate() }, 400)
     return () => clearTimeout(timer)
   }, [active, needCalc, busy, p.reading, calc, draftKey])
 
-  const job = async (words: string, work: () => Promise<string | null>): Promise<void> => {
+  // A failed request, take or 몸 틀 판 (the state, over the 요청 and 후보 lines that hide the note), until the next try.
+  const [failed, setFailed] = useState<string | null>(null)
+  const job = async (words: string, work: () => Promise<string | null>, fail = '실패'): Promise<void> => {
     if (busy) return
     setBusy(words)
+    setFailed(null)
     try {
       const said = await work()
       if (said) setNote(said)
     } catch (e) {
-      setNote(messageOf(e))
+      setFailed(`${fail} · ${messageOf(e)}`)
     } finally {
       setBusy(null)
     }
@@ -157,7 +167,7 @@ export function usePoseWork(p: {
     if (!r.ok) throw new Error(r.error)
     await p.reload(true)
     return `몸 틀 ${r.value.plan.version}판 받음`
-  })
+  }, '새 판 받기 실패')
   const sendFit = () => job('모형 맞추기 보내는 중', async () => {
     // The app's AI runs say their effort: medium unless picked.
     const r = await sendAiFit({ root, assetId }, { ...runChoice.choice, effort: runChoice.choice.effort ?? 'medium' }, fitAsk?.words)
@@ -165,20 +175,20 @@ export function usePoseWork(p: {
     setFitAsk(null)
     await p.reload(false)
     return r.message
-  })
+  }, '모형 맞추기 요청 실패')
   const take = () => job('받는 중', async () => {
     if (!waiting || !result || candidate.picks === null) return null
     const r = await window.aixelRuns.acceptRun({ runId: waiting.runId, aiHash: result.aiHash, draftHash: result.draftHash, picks: candidate.picks, destination: 'cells' })
     if (!r.ok) throw new Error(r.error)
     await p.reload(true)
     return '모형 후보를 받음 · 관절과 부위 다시 계산'
-  })
+  }, '받기 실패')
   const discard = () => job('버리는 중', async () => {
     if (!waiting) return null
     const r = await window.aixelRuns.discardRun(waiting.runId)
     if (!r.ok) throw new Error(r.error)
     return '모형 후보를 버림'
-  })
+  }, '버리기 실패')
   const decide = (kind: PoseRecutDecision['kind']) => {
     if (!pose?.recut || busy) return
     void calculate({ kind, sourceHash: pose.recut.sourceHash })
@@ -189,16 +199,17 @@ export function usePoseWork(p: {
     if (!r.ok) throw new Error(r.error)
     await p.reload(true)
     return r.message ?? null
-  })
+  }, '새 손질 판 쓰기 실패')
 
   // ── 확정 ──
   const [reason, setReason] = useState('')
   const askReason = !!pose?.confirmReason
   const canConfirm = !!poseTask?.confirmHash && !poseTask.confirmWhy
   const confirmed = pose?.status === 'confirmed'
-  // After 확정: motions still built on the 관절 and 부위 before it (their source is older than the newest 부위 판).
-  const stale = confirmed ? (p.list?.motions ?? []).filter(({ upstreamChanged, direction }) => upstreamChanged && !direction) : []
-  const checks: WorkspaceCheck[] = stale.map((m) => ({ id: `stale-${m.stageId}`, level: 'warn', label: `옛 관절을 쓰는 동작 · ${m.name}`, where: m.version ? `${m.version}판` : '작업본' }))
+  // After 확정: motions still built on the 관절 and 부위 before it: a confirmed motion by the 판 it was confirmed on (a
+  // draft made again on the new 판 does not change it), else its draft; the 방향 motions too.
+  const stale = confirmed ? (p.list?.motions ?? []).filter(({ upstreamChanged, confirmedOnOld, version }) => version === null ? upstreamChanged : !!confirmedOnOld) : []
+  const checks: WorkspaceCheck[] = stale.map((m) => ({ id: `stale-${m.stageId}`, level: 'warn', label: `옛 관절을 쓰는 동작 · ${m.name}${m.direction ? ` · ${m.direction.dir}` : ''}`, where: m.version ? `${m.version}판` : '작업본' }))
 
   const calcFailed = calc?.state === 'failed' && calc.key === draftKey ? calc.text : null
   const recut = pose?.recut ? recutWords(pose.recut) : null
@@ -220,7 +231,7 @@ export function usePoseWork(p: {
       <button type="button" className="ws-btn" onClick={() => setFitAsk(null)}>그만두기</button>
     </>
     next = { id: 'fit', label: '모형 맞추기 요청', run: () => void sendFit(), disabledWhy: busy ?? runChoice.why }
-    state = '모형 맞추기 요청'
+    state = failed ?? '모형 맞추기 요청'
   } else if (waiting) {
     bar = <>
       <span className="wa-bar-text">모형 후보</span>
@@ -228,7 +239,7 @@ export function usePoseWork(p: {
       <button type="button" className="ws-btn" disabled={!!busy} onClick={() => void discard()}>버리기</button>
     </>
     next = { id: 'take', label: '받기', run: () => void take(), disabledWhy: !result ? (candidate.error ?? '후보 읽는 중') : busy }
-    state = '모형 후보 겹쳐 봄'
+    state = failed ?? (candidate.error ? `후보 읽기 실패 · ${candidate.error}` : '모형 후보 겹쳐 봄')
   } else {
     bar = <>
       {p.tools && planLabel ? <select className="ws-input wa-mannequin" aria-label="마네킹" value={shownPlan!.id} onChange={() => undefined}>
@@ -237,7 +248,8 @@ export function usePoseWork(p: {
           .map((item) => <option key={item.id} value={item.id} disabled={item.id !== shownPlan!.id}>마네킹 · {item.label}</option>)}
       </select> : null}
       {p.tools && newer ? <button type="button" className="ws-btn" disabled={!!busy || !!modelRun} onClick={() => void takePlan()}>새 판 받기 · {newer}판</button> : null}
-      {p.tools ? <button type="button" className="ws-btn" disabled={!!modelRun} onClick={() => setFitAsk({ words: '' })}>AI에게 모형 맞추기</button> : null}
+      {p.tools ? <button type="button" className="ws-btn" disabled={!!modelRun} onClick={() => { setFailed(null); setFitAsk({ words: '' }) }}>AI에게 모형 맞추기</button> : null}
+      {runFailed && !modelRun ? <button type="button" className="ws-btn" onClick={() => setSeenFailure(runFailed.runId)}>실패 닫기</button> : null}
       {recut ? <>
         <span className="wa-sep" aria-hidden="true" />
         <span className="wa-bar-text">{recut.title}</span>
@@ -256,6 +268,9 @@ export function usePoseWork(p: {
     if (modelRun) {
       state = modelRun.state === 'queued' ? 'AI 대기 중' : 'AI가 모형 맞추는 중'
       next = { id: 'take', label: '받기', run: () => undefined, disabledWhy: state }
+    } else if (runFailed) {
+      state = `모형 맞추기 실패 · ${runFailed.failure?.reason ?? 'AI가 결과 없이 멈춤'}`
+      next = { id: 'fit', label: '다시 요청', disabledWhy: busy, run: () => { setSeenFailure(runFailed.runId); setFitAsk({ words: '' }) } }
     } else if (calc?.state === 'running') {
       state = '관절과 부위 다시 계산 중'
       next = { id: 'confirm', label: '자세 확정', run: () => undefined, disabledWhy: state }
@@ -304,6 +319,11 @@ export function usePoseWork(p: {
       state = poseTask?.confirmWhy ?? null
       next = { id: 'confirm', label: '자세 확정', run: () => undefined, disabledWhy: poseTask?.confirmWhy ?? '확정할 것 없음' }
     }
+  }
+  // A failed request or take is said over the line's own state until the next try.
+  if (failed && !fitAsk && !waiting) {
+    state = failed
+    live = true
   }
   const overlay = waiting && result?.afterPreview ? (at: CanvasAt) => <ModelCandidate src={result.afterPreview!} at={at} opacity={opacity} /> : undefined
   return { bar, next, state, live, overlay, checks }

@@ -1093,12 +1093,13 @@ test('W81 joint: 마네킹 · AI 모형 맞추기 받기 · 관절 끌기 · 다
       await expect.poll(() => draftHash('05-joints')).not.toBe(joints1)
       // Cutting the 부위 again first asks what to do with the cut before (as the pose task did): 「새로 자르기」 goes on.
       const cutAgain = (from: string | null) => untilConfirm(page, async () => await draftHash('06-parts') !== from)
-      await cutAgain(parts1)
+      // W81jointfix: the 부위 no person edited are cut again without the 「처음 자른 부위를 찾지 못함」 question.
+      expect(await cutAgain(parts1)).toBe(0)
       const parts2 = await draftHash('06-parts')
       await shot(page, 'j2-joint-dragged')
       await page.getByRole('button', { name: /^되돌리기/ }).last().click()
       await expect.poll(() => draftHash('05-joints')).toBe(joints1)
-      await cutAgain(parts2)
+      expect(await cutAgain(parts2)).toBe(0)
 
       // 자세 확정: 모형, 관절 and 부위 each a new 판; the walk built on the old ones is said.
       await next.click()
@@ -1126,6 +1127,8 @@ test('W81 joint: 마네킹 · AI 모형 맞추기 받기 · 관절 끌기 · 다
 
 // W81 joint 대조: 같은 캐릭터(온보딩 톨 사본 둘)를 새 작업 화면과 옛 자세 확인의 호출(AI 모형 맞추기 → 받기 → 관절과 부위 계산 →
 // 자세 확정)로 각각 확정하면 모형 · 관절 · 부위 판이 같은 문서다.
+const FIT_WORDS = '왼팔을 조금 올려 주세요'
+
 test('W81 joint: 새 작업 화면과 옛 자세 확인 경로가 같은 모형 · 관절 · 부위 판을 만든다', async () => {
   test.setTimeout(600_000)
   const stages = [MANNEQUIN_STAGE, '05-joints', '06-parts']
@@ -1149,6 +1152,7 @@ test('W81 joint: 새 작업 화면과 옛 자세 확인 경로가 같은 모형 
       await page.locator('.ws-task').click()
       await page.getByRole('menu', { name: '하는 일' }).getByRole('menuitem', { name: /^관절/ }).click()
       await page.getByRole('button', { name: 'AI에게 모형 맞추기' }).click()
+      await page.getByLabel('맞출 곳').fill(FIT_WORDS)
       await next.click()
       await expect(next).toHaveText('받기', { timeout: 120_000 })
       await expect(next).toBeEnabled({ timeout: 120_000 })
@@ -1158,44 +1162,28 @@ test('W81 joint: 새 작업 화면과 옛 자세 확인 경로가 같은 모형 
       await expect.poll(async () => (await confirmed(fresh))[2].version, { timeout: 30_000 }).toBe(before[2].version + 1)
     })
 
-    // 옛 자세 확인의 호출 그대로: 모형 작업본 준비, AI로 모형 맞추기, 결과 받기, 관절과 부위 계산, 자세 확정.
+    // 옛 화면 (설정 「새 작업 화면」 끔): 모형 단계 화면에서 AI로 모형 맞추기 → 받기, 자세 확인에서 관절과 부위 준비 →
+    // 새로 자르기 → 자세 확인 확정. The same words go to the AI on both ways.
+    await old.settings(false)
     await old.open(async (page) => {
-      await page.waitForFunction(() => !!window.aixelStages)
-      const failed = await page.evaluate(async ({ root, assetId }) => {
-        const target = { root, assetId, taskId: 'pose' as const }
-        const model = await window.aixelStages.preparePose(target, { kind: 'model' })
-        if (!model.ok) return model.error
-        const hash = model.view.stages.find(({ def }) => def.id === 'mannequin')?.draft?.documentHash
-        if (!hash) return '모형 작업본 없음'
-        const started = await window.aixelRuns.startRun({ target: { root, assetId, stageId: 'mannequin' },
-          task: { kind: 'redo', redo: { kind: 'reason', reason: '손질 그림에 모형을 맞춰 주세요.' } },
-          worker: { type: 'cli', choice: { tool: 'codex', account: null, model: null, effort: null } }, seenDraftHash: hash })
-        if (!started.ok) return started.error
-        for (let i = 0; i < 240; i++) {
-          const runs = await window.aixelRuns.assetRuns(root, assetId)
-          const run = runs.find(({ target: t }) => t.stageId === 'mannequin')
-          if (run?.state === 'failed') return run.failure?.reason ?? '실행 실패'
-          if (run?.state === 'done') {
-            const read = await window.aixelRuns.runResult(run.runId)
-            if (!read.ok || !read.result) { await new Promise((r) => setTimeout(r, 500)); continue }
-            const taken = await window.aixelRuns.acceptRun({ runId: run.runId, aiHash: read.result.aiHash, draftHash: read.result.draftHash, picks: [], destination: 'cells' })
-            if (!taken.ok) return taken.error
-            break
-          }
-          await new Promise((r) => setTimeout(r, 500))
-        }
-        let calc = await window.aixelStages.preparePose(target, { kind: 'calculate' })
-        if (!calc.ok) return calc.error
-        // 「새로 자르기」 when the pose task asks before cutting again.
-        const ask = calc.view.pose?.recut
-        if (ask) calc = await window.aixelStages.preparePose(target, { kind: 'calculate', decision: { kind: 'fresh', sourceHash: ask.sourceHash } })
-        if (!calc.ok) return calc.error
-        const pose = calc.view.tasks.find(({ id }) => id === 'pose')
-        if (!pose?.confirmHash) return pose?.confirmWhy ?? '확정 못 함'
-        const done = await window.aixelStages.confirmTask(target, { confirmHash: pose.confirmHash })
-        return done.ok ? null : done.error
-      }, { root: old.fixture.library.root, assetId: old.assetId })
-      expect(failed).toBeNull()
+      const press = (name: string) => page.getByRole('button', { name, exact: true })
+      await press('톨').first().click()
+      await page.locator('.task-card', { has: page.locator('.task-card-name', { hasText: /^자세 확인/ }) }).click()
+      await expect(page.locator('.task-head h1')).toHaveText('자세 확인')
+      await toStageScreen(page, '모형')
+      const words = page.getByLabel('맞출 곳')
+      await words.fill(FIT_WORDS)
+      await press('AI에게 보내기').click()
+      await expect(press('받기')).toBeVisible({ timeout: 120_000 })
+      await press('받기').click()
+      await press('자세 확인으로 돌아가기').click()
+      await expect(page.locator('.task-head h1')).toHaveText('자세 확인')
+      await press('관절과 부위 준비').click()
+      await expect(press('새로 자르기').or(press('자세 확인 확정')).first()).toBeVisible({ timeout: 120_000 })
+      if (await press('새로 자르기').isVisible()) await press('새로 자르기').click()
+      await expect(press('자세 확인 확정')).toBeEnabled({ timeout: 120_000 })
+      await press('자세 확인 확정').click()
+      await expect.poll(async () => (await confirmed(old))[2].version, { timeout: 30_000 }).toBe(before[2].version + 1)
     })
 
     const a = await confirmed(fresh)
@@ -1205,5 +1193,43 @@ test('W81 joint: 새 작업 화면과 옛 자세 확인 경로가 같은 모형 
   } finally {
     await fresh.fixture.dispose()
     await old.fixture.dispose()
+  }
+})
+
+test('W81jointfix: 관절 없는 캐릭터는 관절과 부위를 스스로 계산해 관절 자리로 · AI 실패 이유와 다시 요청', async () => {
+  test.setTimeout(300_000)
+  const copy = await tallCopy('W81 jointfix 첫 맞춤')
+  try {
+    // The 모형 is confirmed but there are no 관절 or 부위 yet: the copy forgets them.
+    const stagesDir = join(copy.fixture.library.root, 'assets', copy.assetId, 'stages')
+    for (const id of ['05-joints', '06-parts']) await rm(join(stagesDir, id), { recursive: true, force: true })
+    const bin = join(copy.fixture.library.root, '..', 'bin')
+    for (const tool of ['codex', 'claude']) {
+      const script = await readFile(join(bin, tool), 'utf8')
+      await writeFile(join(bin, tool), script.replace(/FAKE_PLAN='[^']*'/, `FAKE_PLAN='${JSON.stringify({ exitCode: 1 })}'`))
+      await chmod(join(bin, tool), 0o755)
+    }
+    await copy.open(async (page) => {
+      const next = page.locator('.ws-next')
+      const state = page.locator('.ws-state')
+      await page.getByRole('button', { name: '톨', exact: true }).first().click()
+      // 첫 맞춤 works the 관절 and 부위 out from the 모형 by itself, and the 관절 place opens on them.
+      await expect(page.locator('.ws-task')).toContainText('관절', { timeout: 120_000 })
+      await expect(page.locator('.wt-row-name', { hasText: '골반' })).toBeVisible({ timeout: 60_000 })
+      await expect(next).toHaveText('자세 확정', { timeout: 60_000 })
+      await expect(next).toBeEnabled()
+      await shot(page, 'jf1-joints')
+
+      // The AI fit stops without a result: its reason is said, with 「다시 요청」; closing it brings 「자세 확정」 back.
+      await page.getByRole('button', { name: 'AI에게 모형 맞추기' }).click()
+      await next.click()
+      await expect(state).toContainText('모형 맞추기 실패', { timeout: 60_000 })
+      await expect(next).toHaveText('다시 요청')
+      await shot(page, 'jf2-fit-failed')
+      await page.getByRole('button', { name: '실패 닫기' }).click()
+      await expect(next).toHaveText('자세 확정')
+    })
+  } finally {
+    await copy.fixture.dispose()
   }
 })

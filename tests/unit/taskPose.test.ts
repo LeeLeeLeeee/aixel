@@ -659,6 +659,37 @@ describe.skipIf(!pythonPath)('자세 확인 일', { timeout: 60_000 }, () => {
     await confirm()
   })
 
+  // W81jointfix: a 부위 판 confirmed before its first cut was kept (no baseline) is cut again without asking when no person
+  // edited it (cutting it again from its own 관절 gives it back), and asks as before when a person did.
+  it.each([['손대지 않은', false], ['손으로 고친', true]] as const)('W81jointfix: 처음 자른 기록이 없는 %s 부위 판에서 관절을 옮겨 계산', async (_, edited) => {
+    const { target, joints, parts, confirm } = await preparedPose()
+    await confirm()
+    // As a version from before the first cut was kept: no baseline and no 부위 draft; 손으로 고친: its 부위 order moved.
+    const version = (await parts.latestVersion())!
+    const file = join(parts.dir, 'versions', `v${version.version}.json`)
+    const { baseline: _baseline, ...older } = JSON.parse(await readFile(file, 'utf8'))
+    if (edited) {
+      const rig = rigLayer(version.document)!
+      const changes = setPartOrder(version.document, rig.id, rig.parts[0].id, { before: 0, after: rig.parts.length - 1 })
+      older.document = changes.filter(isValueChange).reduce((doc, change) => applyValueChange(doc, change, 'forward'), version.document)
+      older.documentHash = documentHash(older.document)
+    }
+    await writeFile(file, JSON.stringify(older))
+    await parts.archiveDraft(await parts.readDraft())
+    const draft = await joints.readDraft()
+    await joints.replaceDraft(moveJoint(draft.document, 'arm_r_lo', 1, 0), 'human', draft.origin!, draft)
+    await preparePose(target, { kind: 'calculate' }, options)
+    const pose = (await readCharacterTasks(target)).pose!
+    if (edited) {
+      expect(pose.recut).toMatchObject({ kind: 'choice', hidden: null })
+      expect(await parts.hasDraft()).toBe(false)
+    } else {
+      expect(pose.recut).toBeNull()
+      expect((await parts.readDraft()).origin?.pose?.drafts.find(({ stageId }) => stageId === JOINTS)?.hash)
+        .toBe(documentHash((await joints.readDraft()).document))
+    }
+  })
+
   it('W75 리뷰: 손으로 고친 옛 규칙 작업본은 고친 것이 있다고 알린다', async () => {
     const { target, parts } = await preparedPose()
     const draft = await parts.readDraft()
@@ -868,18 +899,17 @@ describe.skipIf(!pythonPath)('자세 확인 일', { timeout: 60_000 }, () => {
     const upstream = (await readCharacterTasks(target)).pose!.upstream!
     await preparePose(target, { kind: 'upstream', choice: 'keep', sourceHash: upstream.sourceHash }, options)
     await preparePose(target, { kind: 'calculate' }, options)
-    const nextCut = (await readCharacterTasks(target)).pose!.recut!
-    expect(nextCut).toMatchObject({ kind: 'choice', hidden: null })
-    await preparePose(target, { kind: 'calculate', decision: { kind: 'fresh', sourceHash: nextCut.sourceHash } }, options)
+    // W81jointfix: no person edited these 부위, so they are cut again without the 「처음 자른 부위를 찾지 못함」 question.
+    expect((await readCharacterTasks(target)).pose!.recut).toBeNull()
     await confirm()
     expect((await parts.readVersion(2)).partCut).toBeGreaterThan(0)
     await restoreVersionAsDraft(target, { version: 1, draftHash: (await current()).draftHash })
     expect((await parts.readDraft()).origin?.pose?.cut).toBeUndefined()
     expect((await readCharacterTasks(target)).pose?.cutRule).toBeDefined()
-    // The restored version has no first cut on record, so the new cut asks first how to use its edits.
-    expect(await preparePose(target, { kind: 'calculate', newCut: true }, options)).toBe('이전 부위 편집을 어떻게 쓸지 골라 주세요.')
-    const ask = (await readCharacterTasks(target)).pose!.recut!
-    await preparePose(target, { kind: 'calculate', decision: { kind: 'fresh', sourceHash: ask.sourceHash } }, options)
+    // The restored version has no first cut on record; W81jointfix: cutting it again from its own 관절 gives it back (no
+    // person edited it), so the new cut goes without asking. A version a person edited still asks (W81jointfix test).
+    await preparePose(target, { kind: 'calculate', newCut: true }, options)
+    expect((await readCharacterTasks(target)).pose!.recut).toBeNull()
     expect((await parts.readDraft()).origin?.pose?.cut).toBeGreaterThan(0)
     await restoreVersionAsDraft(target, { version: 2, draftHash: (await current()).draftHash })
     expect((await parts.readDraft()).origin?.pose?.cut).toBeGreaterThan(0)

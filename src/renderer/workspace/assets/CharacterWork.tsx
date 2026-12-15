@@ -369,8 +369,19 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut }
     const hash = next.tasks.stages.find(({ def }) => def.id === editorStage)?.draft?.documentHash ?? null
     if (hash && hash !== poseDraftNow.current) setOpened((n) => n + 1)
   }
+  // 첫 맞춤 (no 관절 yet): the 관절 and 부위 are worked out from the 모형 by themselves, and the 관절 place opens on them.
+  const firstFit = !!read && !read.tasks.stages.some(({ def, versions, draft }) => def.id === JOINTS && (versions.length > 0 || !!draft))
+  const wasFirstFit = useRef(false)
+  useEffect(() => {
+    if (place?.kind !== 'pose' && place?.kind !== 'joints') return
+    if (firstFit) wasFirstFit.current = true
+    else if (wasFirstFit.current) {
+      wasFirstFit.current = false
+      if (place.kind === 'pose') setPlace({ kind: 'joints' })
+    }
+  }, [firstFit, place?.kind])
   const poseWork = usePoseWork({
-    root, assetId, active: place?.kind === 'joints' || place?.kind === 'pose', autoCalc: place?.kind === 'joints', tools: place?.kind === 'joints' || !read?.tasks.stages.some(({ def, versions, draft }) => def.id === JOINTS && (versions.length > 0 || !!draft)),
+    root, assetId, active: place?.kind === 'joints' || place?.kind === 'pose', autoCalc: place?.kind === 'joints' || firstFit, tools: place?.kind === 'joints' || firstFit,
     tasks: read?.tasks ?? null, list: read?.list ?? null, runs, runChoice, busy, setBusy,
     setNote: (text) => setNoteAt({ text, at: placeRef.current }), reload: reloadPose, reading: poseReading || editorAhead,
     confirm: (note) => confirmPose(note)
@@ -707,7 +718,7 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onRecut }
     const box = { frameId: '', width: 320, height: 320, zoom: 1, flip: false }
     return (
       <main className="page wa-pose-first" aria-label="첫 맞춤">
-        <div className="ws-bar">{poseWork.bar}<span className="wa-bar-text" role="status">{busy ?? poseWork.state ?? '모형 맞추기 전'}</span>
+        <div className="ws-bar">{poseWork.bar}<span className="wa-bar-text" role="status">{busy ?? (poseWork.live ? poseWork.state : null) ?? (note && note.at === placeKey(place) ? note.text : null) ?? poseWork.state ?? '모형 맞추기 전'}</span>
           {next ? <button type="button" className="ws-next" disabled={!!next.disabledWhy} title={next.disabledWhy ?? undefined} onClick={next.run}>{next.label}</button> : null}
         </div>
         <div className="wa-pose-first-picture">
