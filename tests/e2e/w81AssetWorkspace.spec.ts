@@ -11,23 +11,26 @@ import { expect, test, type Page } from '@playwright/test'
 import { cp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import { dirname, join, relative, resolve } from 'node:path'
+import { aiDraftStageId, createAiDraft, openAiDraft } from '../../src/core/aiDraft'
 import { openAsset } from '../../src/core/asset'
 import type { ExportJson } from '../../src/core/exportBundle'
 import { writeJsonAtomic } from '../../src/core/fsx'
 import { libraryPaths, listAssetIds } from '../../src/core/library'
-import { blankImage, decodePng, encodePng, setPixel } from '../../src/core/png'
+import { finishEdit } from '../../src/core/kinds/finishChanges'
+import { blankImage, decodePng, encodePng, pixelAt, setPixel } from '../../src/core/png'
 import { createKindAsset } from '../../src/core/stages/kinds'
 import { confirmStage, openStage, readCandidates } from '../../src/core/stages/state'
-import { prepareStageRun, runPixelStage } from '../../src/core/stages/runs'
+import { prepareStageRun, runPixelStage, serializePreparedRun } from '../../src/core/stages/runs'
 import { readAssetInputs } from '../../src/core/stages/assetInputs'
 import { importScene } from '../../src/core/methods/scene/import'
 import { paintDocumentFromPng } from '../../src/core/methods/paint/tiles'
 import { SCENE_STAGES, type SceneDocument } from '../../src/shared/scene'
 import type { PaintDocument } from '../../src/shared/paint'
-import type { RunStartRequest } from '../../src/shared/runs'
-import { pixelDocument } from '../../src/core/stages/pictures'
+import type { RunStartRequest, RunView } from '../../src/shared/runs'
+import { body, pixelDocument } from '../../src/core/stages/pictures'
 import type { KindFinish, KindSettings } from '../../src/shared/kinds'
 import { toStageScreen } from './stageScreen'
+import type { CellsChange } from '../../src/core/methods/pixel/cells'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { documentHash, StageStore } from '../../src/core/stage'
 import { drawnLayer } from '../../src/core/stages/drawnCuts'
@@ -179,11 +182,24 @@ test('W81 F3: 아이템과 소품의 캔버스 손질은 옛 경로와 같은 �
                 await button(page, '기준점').click()
                 await drag('기준점 끌기', 2, -3)
                 await expect(page.locator('.ws-info')).toContainText('기준점 18, 29 · 잡는 점 17, 19')
+                await button(page, '잡는 점').click()
+                await drag('잡는 점 끌기', -2, 1)
+                await expect(page.locator('.ws-info')).toContainText('기준점 18, 29 · 잡는 점 15, 20')
+                const undo = page.locator('.ws-status').getByRole('button', { name: '되돌리기', exact: true })
+                await undo.click()
+                await expect(page.locator('.ws-info')).toContainText('기준점 18, 29 · 잡는 점 17, 19')
                 await page.locator('.ws-task').click()
                 await page.getByRole('menuitem', { name: /^손질/ }).click()
                 await expect(page.locator('.stage-title h1')).toHaveText('손질')
                 await page.locator('.strip-box[title="마무리"]').click()
                 await expect(page.locator('.ws-info')).toContainText('기준점 18, 29 · 잡는 점 17, 19')
+                await undo.click()
+                await expect(page.locator('.ws-info')).toContainText('기준점 16, 32 · 잡는 점 17, 19')
+                await undo.click()
+                await expect(page.locator('.ws-info')).toContainText('기준점 16, 32 · 잡는 점 15, 20')
+                await drag('잡는 점 끌기', 2, -1)
+                await button(page, '기준점').click()
+                await drag('기준점 끌기', 2, -3)
               } else {
                 await drag('기준점 끌기', 1, -1)
                 await expect.poll(finish).toMatchObject({ anchor: chosenProp.anchor })
@@ -252,6 +268,80 @@ test('W81 F3: 아이템과 소품의 캔버스 손질은 옛 경로와 같은 �
       }
     }
     expect(observed[1]).toEqual(observed[0])
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+test('W81 F3: 잡는 점이 충돌하면 주 버튼으로 적용할 픽셀만 받는다', async () => {
+  const { fixture, open } = await tallCopy('W81 F3 마무리 충돌')
+  const { root } = fixture.library
+  const color = '#c0602e'
+  try {
+    // Load completed results from disk to exercise the normal comparison and acceptance IPC.
+    // The current grip-only CLI scope could not itself generate the mixed result.
+    const cases: { name: string; withPixel: boolean; asset: Awaited<ReturnType<typeof openAsset>>;
+      store: StageStore<PixelDocument>; mine: KindFinish }[] = []
+    for (const withPixel of [false, true]) {
+      const name = withPixel ? '픽셀과 점이 다른 단검' : '점만 다른 단검'
+      const { asset } = await createKindAsset({ root, name, request: name, gameId: null,
+        settings: { kind: 'item', item: { size: 32, held: true, madeFor: null } } })
+      const assetId = asset.meta.assetId
+      const target = { root, assetId, stageId: '05-item' }
+      const image = blankImage(32, 32)
+      setPixel(image, 15, 20, color)
+      const icon = pixelDocument(32, 32, [color], await asset.blobs.put(encodePng(image), 'png'))
+      const base: PixelDocument = { ...icon, finish: { kind: 'item', grip: { x: 15, y: 20 } } }
+      const mine: KindFinish = { kind: 'item', grip: { x: 16, y: 20 } }
+      const touch = new StageStore<PixelDocument>(asset, '04-touch')
+      await touch.createDraft(icon, 'human')
+      const version = await touch.commitVersion('human')
+      const pin = { assetId, stageId: '04-touch', version: version.version, hash: version.documentHash }
+      const store = new StageStore<PixelDocument>(asset, target.stageId)
+      await store.createDraft(base, 'human', { inputs: [pin], startedFrom: pin })
+      const baseHash = documentHash(base)
+      const request: RunStartRequest = { target, task: { kind: 'stage' }, seenDraftHash: baseHash,
+        worker: { type: 'cli', choice: { tool: 'codex', account: null, model: null, effort: null } } }
+      const prepared = await prepareStageRun(request, { pythonPath })
+      const runId = withPixel ? 'f3-grip-with-pixel' : 'f3-grip-only'
+      await createAiDraft(asset, target.stageId, runId, base)
+      const pixel: CellsChange = { type: 'cells', layerId: 'body', frameId: 'f1',
+        cells: [{ x: 16, y: 20, before: null, after: color }] }
+      await openAiDraft(asset, target.stageId, runId).saveEdit({ author: `run:${runId}`, baseHash, reason: '잡는 점 옮기기',
+        changes: [finishEdit(base, { kind: 'item', grip: { x: 17, y: 20 } }), ...(withPixel ? [pixel] : [])] })
+      await store.saveEdit({ author: 'human', baseHash, changes: [finishEdit(base, mine)] })
+      const now = new Date().toISOString()
+      const view: RunView = { runId, number: withPixel ? 2 : 1, target, task: request.task, worker: request.worker,
+        state: 'done', stopping: false, ahead: null, queuedAt: now, startedAt: now, endedAt: now, message: null,
+        progress: { done: null, total: null, lastLine: '', lastLineAt: null }, failure: null, cancelReason: null,
+        decision: 'waiting', baseHash, refused: [], lateResultRefused: false }
+      const folder = join(asset.dir, 'runs', runId)
+      await mkdir(folder, { recursive: true })
+      await writeJsonAtomic(join(folder, 'run.json'), {
+        version: 1, view, request, aiDraft: aiDraftStageId(target.stageId, runId), fresh: false, candidateIds: [], owner: null
+      })
+      await writeJsonAtomic(join(folder, 'prepared.json'), serializePreparedRun(prepared))
+      cases.push({ name, withPixel, asset, store, mine })
+    }
+    await open(async (page) => {
+      for (const { name, withPixel, asset, store, mine } of cases) {
+        await page.getByRole('button', { name, exact: true }).click()
+        await openF3Stage(page, '마무리')
+        const take = page.locator('.ws-bar').getByRole('button', { name: '픽셀만 받기', exact: true })
+        if (withPixel) {
+          await expect(take).toBeEnabled()
+          await take.click()
+        } else {
+          await expect(take).toBeDisabled()
+          await expect(take).toHaveAttribute('title', '받을 픽셀 없음')
+        }
+        await expect.poll(async () => {
+          const { document } = await store.readDraft()
+          return { finish: document.finish, pixel: pixelAt(await body(asset, document), 16, 20) }
+        }).toEqual({ finish: mine, pixel: withPixel ? color : null })
+        await page.getByRole('button', { name: '라이브러리', exact: true }).first().click()
+      }
+    })
   } finally {
     await fixture.dispose()
   }

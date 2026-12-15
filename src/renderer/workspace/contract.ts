@@ -92,6 +92,8 @@ export interface WorkspacePlace {
   layerId?: string
   /** Alignment mark on the item canvas. The item's grip is part of its document. */
   itemAnchor?: { x: number; y: number }
+  /** Previous alignment marks and the finishing edit that was newest when each mark moved. */
+  itemAnchorUndo?: { point: { x: number; y: number }; finishEditId: string | null }[]
   view?: WorkspaceView
 }
 

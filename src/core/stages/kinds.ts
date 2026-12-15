@@ -270,7 +270,7 @@ export function posesPointsCheck(def: StageDef, finish: KindFinish | null | unde
 /** What the kind panel beside the picture shows. `finish`: the draft's values, or the latest version's without a draft. */
 export async function kindPanelView(
   asset: AssetHandle, def: StageDef, saved: KindArtifacts | undefined, firstRun: boolean, finish: KindFinish | null,
-  more: Pick<KindPanelView, 'lastFinishEdit' | 'firstCut'>, document?: PixelDocument
+  more: Pick<KindPanelView, 'lastFinishEdit' | 'lastFinishEditId' | 'firstCut'>, document?: PixelDocument
 ): Promise<KindPanelView | undefined> {
   if (!def.kindPanel) return
   const request = await readKindRequest(asset)

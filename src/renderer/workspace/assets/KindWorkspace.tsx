@@ -1,6 +1,6 @@
 import { useRef, useState, type CSSProperties } from 'react'
 import { PROP_LIGHT_COLORS, type EdgeBox, type KindFinish, type KindPanelView } from '../../../shared/kinds'
-import type { CellPoint } from '../../../shared/stages'
+import type { CellPoint, StageTarget } from '../../../shared/stages'
 import { clamp, DragHandle } from '../../scene/DragHandle'
 import type { FinishEditing } from '../../stage/kinds/KindCard'
 import { WorkspaceRows } from '../WorkspaceFrame'
@@ -12,22 +12,43 @@ type Size = { width: number; height: number }
 type Tool = 'anchor' | 'collision' | 'light' | 'grip'
 const TOOLS = { anchor: '기준점', collision: '충돌 모양', light: '빛 위치', grip: '잡는 점' }
 
-export function KindWorkspace({ finish, view, size, src, edit, onSize, place, ...frame }: Omit<StageWorkspaceProps, 'canvas' | 'timeline' | 'tools' | 'info'> & {
-  root: string
+export function useItemAnchor(target: StageTarget, enabled: boolean, finishEditId: string | null) {
+  const { root, assetId, stageId } = target
+  const [, refresh] = useState(0)
+  const place = enabled ? placeOf(root, assetId, stageId) : null
+  const history = place?.itemAnchorUndo ?? []
+  const last = history.at(-1)
+  const save = (point: CellPoint, itemAnchorUndo: typeof history) => {
+    rememberPlace(root, { ...placeOf(root, assetId, stageId), assetId, stageId, itemAnchor: point, itemAnchorUndo })
+    refresh((revision) => revision + 1)
+  }
+  return {
+    point: place?.itemAnchor,
+    move: (before: CellPoint, after: CellPoint) => {
+      if (before.x === after.x && before.y === after.y) return
+      save(after, [...history, { point: before, finishEditId }])
+    },
+    undo: last && (!finishEditId || last.finishEditId === finishEditId)
+      ? () => save(last.point, history.slice(0, -1)) : undefined
+  }
+}
+
+export function KindWorkspace({ finish, view, size, src, edit, onSize, anchor, moveAnchor, busy, ...frame }: Omit<StageWorkspaceProps, 'canvas' | 'timeline' | 'tools' | 'info'> & {
   finish: Finish
   view: KindPanelView
   size: Size
   src: string
   edit: FinishEditing | null
   onSize?: () => void
-  place: { assetId: string; stageId: string }
+  anchor?: CellPoint
+  moveAnchor: (before: CellPoint, after: CellPoint) => void
+  busy: boolean
 }) {
   const { width, height } = size
   const picture = useRef<HTMLDivElement>(null)
   const [tool, setTool] = useState<Tool>(finish.kind === 'item' ? 'grip' : 'anchor')
   const [reference, setReference] = useState(false)
   const [drag, setDrag] = useState<{ base: Finish; value: Finish } | null>(null)
-  const [anchor, setAnchor] = useState(() => placeOf(frame.root, place.assetId, place.stageId)?.itemAnchor ?? { x: Math.floor(width / 2), y: height })
   const [anchorDrag, setAnchorDrag] = useState<CellPoint | null>(null)
   const shown = drag?.base === finish ? drag.value : finish
   const disabled = !edit || !!edit.why
@@ -67,7 +88,7 @@ export function KindWorkspace({ finish, view, size, src, edit, onSize, place, ..
   const hand = held ? holder?.hand : undefined
   const light = shown.kind === 'prop' ? shown.light : null
   const initialGrip = grip ?? { x: Math.floor(width / 2), y: Math.floor(height / 2) }
-  const itemAnchor = move(anchor, 0, 0)
+  const itemAnchor = move(anchor ?? { x: Math.floor(width / 2), y: height }, 0, 0)
   const displayAnchor = shown.kind === 'prop' ? shown.anchor : anchorDrag ?? itemAnchor
   const toolList: Tool[] = shown.kind === 'prop' ? ['anchor', 'collision', 'light'] : held ? ['anchor', 'grip'] : ['anchor']
   const row = (id: string, label: string, on: boolean, run: () => void, text: string) => ({
@@ -113,12 +134,9 @@ export function KindWorkspace({ finish, view, size, src, edit, onSize, place, ..
           {tool === 'anchor'
             ? handle('기준점 끌기', anchorDrag ?? itemAnchor, (x, y, commit) => {
               const value = move(itemAnchor, x, y)
-              if (commit) {
-                rememberPlace(frame.root, { ...placeOf(frame.root, place.assetId, place.stageId), ...place, itemAnchor: value })
-                setAnchor(value)
-              }
+              if (commit) moveAnchor(itemAnchor, value)
               setAnchorDrag(commit ? null : value)
-            }, '+', 0, false, () => setAnchorDrag(null))
+            }, '+', 0, busy, () => setAnchorDrag(null))
             : <span className="f3-mark f3-item-anchor" title="기준점" style={position(itemAnchor)} />}
           {held && (tool === 'grip'
             ? finishHandle('잡는 점 끌기', initialGrip, (x, y) => ({ ...shown, grip: move(initialGrip, x, y, width - 1, height - 1) }), '+', 0.5)

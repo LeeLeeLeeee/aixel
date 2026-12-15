@@ -1,6 +1,6 @@
 import { LayeredEffectsWorkspace } from '../workspace/effects/LayeredEffectsWorkspace'
 import { LayeredSendDialog } from '../layers/LayeredSendDialog'
-import { KindWorkspace } from '../workspace/assets/KindWorkspace'
+import { KindWorkspace, useItemAnchor } from '../workspace/assets/KindWorkspace'
 import { StageWorkspace, stageWorkspaceTasks, type StageWorkspaceProps } from '../workspace/assets/StageWorkspace'
 import { LayersStage } from './LayersStage'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -919,6 +919,8 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     checks.checkSaved(r.stage.draft.documentHash)
   } })
   const { edit: finishEditing, picking, pickedCells, pickOnPicture } = finish
+  const itemAnchor = useItemAnchor(target, workspaceOn && !p.classic && stage.kindPanel?.panel === 'item',
+    stage.kindPanel?.lastFinishEditId ?? null)
   const editTile = async (job: (hash: string) => Promise<StageResult>): Promise<void> => {
     if (!stage.draft || rigBusyWhy) return
     p.setBusy(true)
@@ -1774,9 +1776,14 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     let command: WorkspaceCommand | null = null
     if (going) command = { id: 'cancel', label: '실행 취소', run: () => void cancel(), disabledWhy: run?.stopping ? '멈추는 중' : null }
     else if (paintRefine && waiting) command = { id: 'compare', label: '보정 결과 비교', run: () => openEditor(), disabledWhy: busyWhy ?? (!ownDraft ? editWhy : null) }
-    else if (waiting) command = { id: 'accept', label: '받기', run: () => void accept(false),
-      disabledWhy: busyWhy ?? (!result || review.reading ? '결과 읽는 중' : picksMissing ? '겹친 칸을 골라 주세요' : null) }
-    else if (step?.kind === 'render' || (sceneRenderStage && sceneRender.empty && canReview)) command = { id: 'render', label: sceneRender.label, run: sceneRender.send, disabledWhy: sceneRender.why }
+    else if (waiting) {
+      const cellsOnly = result?.finish?.takeable === false
+      const hasPixels = cellsOnly && (result.aiCells.some((cell) => !cell.outside)
+        || result.overlaps.some((cell) => !cell.outside && keep.get(cellKey(cell)) === 'ai'))
+      command = { id: 'accept', label: cellsOnly ? '픽셀만 받기' : '받기', run: () => void accept(cellsOnly),
+        disabledWhy: busyWhy ?? (resultError ? '결과 읽기 실패' : !result || review.reading ? '결과 읽는 중'
+          : picksMissing ? '겹친 칸을 골라 주세요' : cellsOnly && !hasPixels ? '받을 픽셀 없음' : null) }
+    } else if (step?.kind === 'render' || (sceneRenderStage && sceneRender.empty && canReview)) command = { id: 'render', label: sceneRender.label, run: sceneRender.send, disabledWhy: sceneRender.why }
     else if (step?.kind === 'first-run' || step?.kind === 'restart-run' || (firstRun && canReview && !paintWork && !sceneRenderStage)) command = { id: 'run', label: '실행',
       disabledWhy: busyWhy ?? sendWhy,
       run: () => void (step?.kind === 'restart-run' ? send({ kind: 'redo', redo: { kind: 'restart', reason: null } }) : send()) }
@@ -1790,10 +1797,13 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     else if (sendable?.exportVersion) command = { id: 'sent', label: '보냄', run: () => {}, disabledWhy: SENT_SUCCESS }
     else if (stage.state === 'confirmed' && following && !scenePlayer) command = { id: 'next', label: '다음 단계로', run: () => p.onStage(following.def.id) }
 
+    const workspaceFinishEditing = finishEditing && itemAnchor.undo
+      ? { ...finishEditing, undoWhy: busyWhy, onUndo: itemAnchor.undo } : finishEditing
     const settings = <>
       {stage.propCanvas && <PropCanvasCard key={assetId} target={target} view={stage.propCanvas} draftHash={draftHash ?? null}
         why={stage.heldWhy ?? rigBusyWhy ?? busyWhy} onOpen={p.onStage} />}
-      {kindFinish && kindPanel && <KindCard view={kindPanel} edit={finishEditing} pickOnPicture={false} />}
+      {kindFinish && kindPanel && <KindCard view={itemAnchor.undo ? { ...kindPanel, lastFinishEdit: '기준점 옮김' } : kindPanel}
+        edit={workspaceFinishEditing} pickOnPicture={false} />}
       <AssetInputsCard root={root} inputs={stage.assetInputs ?? []} changes={stage.upstream} why={stage.heldWhy ?? rigBusyWhy} onChoose={choose} />
       {step?.kind === 'send' || step?.kind === 'first-run' ? nextNode : null}
       {stage.confirmReason && <section className="card">
@@ -1815,8 +1825,9 @@ export function StageBody(p: BodyProps): React.JSX.Element {
       viewMenu: p.onClassic ? [{ id: 'classic', label: '단계 화면', run: () => p.onClassic?.(stage.def.id) }] : undefined
     }
     const content = kindPanel && (finishValue?.kind === 'item' || finishValue?.kind === 'prop') && size && shownPreview && !waiting && !upstreamShown
-      ? <KindWorkspace key={stage.def.id} {...frame} root={root} place={{ assetId, stageId: stage.def.id }}
-        finish={finishValue} view={kindPanel} size={size} src={shownPreview} edit={finishEditing}
+      ? <KindWorkspace key={stage.def.id} {...frame}
+        finish={finishValue} view={kindPanel} size={size} src={shownPreview} edit={workspaceFinishEditing}
+        anchor={itemAnchor.point} moveAnchor={itemAnchor.move} busy={p.busy}
         onSize={finishValue.kind === 'prop' && stages.some(({ propCanvas }) => !!propCanvas) ? () => p.onStage('04-touch') : undefined} />
       : scenePlayer ? renderScene(frame)
         : <StageWorkspace key={stage.def.id} {...frame}

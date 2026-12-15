@@ -215,6 +215,8 @@ export interface KindPanelView {
   /** Why the newest draft edit is the finishing values one 「되돌리기」 takes back (its reason), or null when the newest
    * edit is something else or there is none. */
   lastFinishEdit?: string | null
+  /** 05 아이템: identifies the edit to compare with alignment-mark moves in the workspace. */
+  lastFinishEditId?: string | null
   /** 04 프레임 of an effect: the first cut, kept from the 02 picture and never drawn again. */
   firstCut?: string | null
   /** M33b: 04 프레임 of an effect: every cut with its time, for the time bar, the seam view and the preview stage. */
