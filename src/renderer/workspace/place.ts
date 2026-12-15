@@ -1,0 +1,48 @@
+import type { WorkspacePlace, WorkspaceView } from './contract'
+
+/**
+ * The place each asset's work screen was left at: the cut, layer, zoom and scroll, kept per library, asset and stage.
+ * It is the person's view, not the asset's edit history: it is stored beside the app (localStorage), never in the library.
+ * The selection is kept for the session only.
+ */
+const PREFIX = 'aixel.workspace.place:'
+const session = new Map<string, WorkspacePlace>()
+
+function keyOf(root: string, assetId: string, stageId: string | null): string {
+  return `${root}|${assetId}|${stageId ?? ''}`
+}
+
+export function rememberPlace(root: string, place: WorkspacePlace): void {
+  const key = keyOf(root, place.assetId, place.stageId)
+  session.set(key, place)
+  const { selection: _selection, ...view } = place.view ?? ({} as Partial<WorkspaceView>)
+  const kept: WorkspacePlace = { ...place, view: place.view ? (view as WorkspaceView) : undefined }
+  try {
+    localStorage.setItem(PREFIX + key, JSON.stringify(kept))
+  } catch {
+    // A full or refused store only loses the place after a restart.
+  }
+}
+
+export function placeOf(root: string, assetId: string, stageId: string | null): WorkspacePlace | null {
+  const key = keyOf(root, assetId, stageId)
+  const live = session.get(key)
+  if (live) return live
+  try {
+    const raw = localStorage.getItem(PREFIX + key)
+    if (!raw) return null
+    const read = JSON.parse(raw) as unknown
+    return isPlace(read, assetId) ? read : null
+  } catch {
+    return null
+  }
+}
+
+function isPlace(value: unknown, assetId: string): value is WorkspacePlace {
+  if (!value || typeof value !== 'object') return false
+  const place = value as Partial<WorkspacePlace>
+  if (place.assetId !== assetId) return false
+  const view = place.view
+  if (view === undefined) return true
+  return typeof view === 'object' && view !== null && typeof view.zoom === 'number' && typeof view.scrollLeft === 'number' && typeof view.scrollTop === 'number'
+}
