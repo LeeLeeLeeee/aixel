@@ -262,3 +262,120 @@
 }
 .ws-row[aria-selected='true'] .ws-rows-name { background-color: #1c1c1c; }
 .ws-rows-cells { flex: 1; display: flex; align-items: stretch; min-width: 0; }
+
+/* 픽셀 편집기를 틀 안에서 (Editor.tsx wsLayout). */
+.ws .ws-canvas-area { position: absolute; inset: 0; }
+.ws .ed-canvas-area > .ed-stage { top: 0; }
+.ws-side-pop {
+  position: absolute;
+  z-index: 20;
+  top: 8px;
+  right: 8px;
+  width: 300px;
+  max-height: calc(100% - 16px);
+  overflow: auto;
+  border: 1px solid #404040;
+  border-radius: 8px;
+  background: #171717;
+}
+.ws-tool {
+  flex: none;
+  width: 56px;
+  min-height: 44px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #d4d4d4;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.ws-tool[aria-pressed='true'] { background: #262626; color: #fff; }
+.ws-tool-key { font-size: 10px; color: #8f8f8f; white-space: nowrap; }
+.ws-tool-on { color: var(--ws-orange); font-weight: 700; }
+.ws-bar .ed-toggle { height: 36px; }
+.ws-bar-note { flex: none; font-size: 12px; color: #a3a3a3; white-space: nowrap; }
+.ws-input {
+  flex: 1;
+  min-width: 160px;
+  height: 36px;
+  padding: 0 10px;
+  border: 1px solid #404040;
+  border-radius: 6px;
+  background: #0a0a0a;
+  color: #fff;
+  font: inherit;
+}
+.ws-palette .ed-side-sec, .ws-palette > section { padding: 8px 6px; }
+.ws-play { display: flex; gap: 4px; align-items: center; }
+.ws-play .ws-btn { padding: 0 10px; }
+.ws-play-btn { width: 76px; }
+.ws-cut-head {
+  flex: 1 1 0;
+  min-width: 96px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 8px;
+  border: 0;
+  border-right: 1px solid #262626;
+  background: transparent;
+  color: #fff;
+  font: inherit;
+  cursor: pointer;
+}
+.ws-cut-head[aria-pressed='true'] { background: #1f1f1f; }
+.ws-picked { color: var(--ws-orange); font-weight: 700; font-size: 12px; }
+.ws-ms { margin-left: auto; color: #a3a3a3; font-size: 12px; }
+.ws-cut-one { padding: 0 10px; align-self: center; color: #a3a3a3; font-size: 12px; }
+.ws-cut-cell { flex: 1 1 0; min-width: 96px; border-right: 1px solid #1f1f1f; }
+.ws-cut-cell-on { background: #1f1f1f; }
+.ws-eye { width: 52px; padding: 0; font-size: 12px; }
+.ws-row-name {
+  flex: 1;
+  min-width: 0;
+  height: 36px;
+  border: 0;
+  background: transparent;
+  color: #fff;
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.ws-row-tag { flex: none; width: 32px; font-size: 12px; color: var(--ws-orange); text-align: right; }
+
+/* 팔레트 112: 이름, 칠할 색 #값, 색 칸 36×36 두 줄. */
+.ws-palette .ed-side-sec { padding: 8px 6px; border: 0; }
+.ws-palette .ed-side-head { display: block; }
+.ws-palette .ed-side-head h2 { margin: 0; font-size: 13px; }
+.ws-palette .ed-side-head .dim-text { display: block; font-size: 11px; }
+.ws-palette .ed-swatches { display: grid; grid-template-columns: 36px 36px; gap: 4px; }
+.ws-palette .ed-swatch { width: 36px; height: 36px; }
+.ws-palette .ed-current { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 8px 0; }
+.ws-palette .ed-current .mono { font-size: 12px; font-weight: 700; }
+.ws-palette .ed-current-actions { display: flex; flex-wrap: wrap; gap: 4px; }
+.ws-palette .ed-current-actions .ed-btn-sm { min-height: 36px; padding: 0 8px; }
+.ws-palette .ed-form-row { flex-wrap: wrap; }
+.ws-palette .ed-input { width: 100%; }
+.ws-palette .ed-current { height: auto; }
+.ws-palette .ed-swatch[aria-pressed='true'] { position: relative; }
+.ws-palette .ed-swatch[aria-pressed='true']::after {
+  content: '✓';
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: #fff;
+  font-weight: 700;
+  text-shadow: 0 0 2px #000, 0 0 2px #000;
+}

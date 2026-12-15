@@ -31,6 +31,8 @@ export function WorkspaceFrame(p: {
   checks: WorkspaceCheck[] | null
   onCheck?: (check: WorkspaceCheck) => void
   checkActions?: WorkspaceCommand[]
+  /** The kind's full check panel (settings, proposals), opened from 「검사 설정」 in the list. */
+  checkDetail?: React.ReactNode
   undo: WorkspaceCommand
   redo: WorkspaceCommand
   history?: React.ReactNode
@@ -41,7 +43,7 @@ export function WorkspaceFrame(p: {
   /** Dialogs of the kind (shortcuts and the like), drawn over the frame. */
   children?: React.ReactNode
 }): React.JSX.Element {
-  const [open, setOpen] = useState<'edit' | 'view' | 'task' | 'checks' | 'history' | null>(null)
+  const [open, setOpen] = useState<'edit' | 'view' | 'task' | 'checks' | 'checkDetail' | 'history' | null>(null)
   const toggle = (which: NonNullable<typeof open>): void => setOpen(open === which ? null : which)
   useEffect(() => {
     if (!open) return
@@ -107,9 +109,18 @@ export function WorkspaceFrame(p: {
               )) : <li className="ws-check-none">막힘·알림 없음</li>}
             </ul>
             <div className="ws-pop-foot">
+              {p.checkDetail ? <button type="button" className="ws-btn" onClick={() => setOpen('checkDetail')}>검사 설정</button> : null}
               {p.checkActions?.map((action) => (
                 <button key={action.id} type="button" className="ws-btn" disabled={!!action.disabledWhy} title={action.disabledWhy ?? undefined} onClick={action.run}>{action.label}</button>
               ))}
+              <button type="button" className="ws-btn ws-btn-quiet" onClick={() => setOpen(null)}>닫기</button>
+            </div>
+          </div>
+        ) : open === 'checkDetail' && p.checkDetail ? (
+          <div className="ws-pop ws-pop-history" role="dialog" aria-label="검사 설정" data-ws-menu>
+            <div className="ws-pop-body">{p.checkDetail}</div>
+            <div className="ws-pop-foot">
+              <button type="button" className="ws-btn" onClick={() => setOpen('checks')}>검사 목록</button>
               <button type="button" className="ws-btn ws-btn-quiet" onClick={() => setOpen(null)}>닫기</button>
             </div>
           </div>
@@ -124,7 +135,7 @@ export function WorkspaceFrame(p: {
       <section className="ws-timeline" aria-label="시간표">{p.timeline}</section>
       <footer className="ws-status">
         {p.checks ? (
-          <button type="button" className="ws-btn ws-checks-btn" data-ws-menu aria-expanded={open === 'checks'} onClick={() => toggle('checks')}>
+          <button type="button" className="ws-btn ws-checks-btn" data-ws-menu aria-expanded={open === 'checks' || open === 'checkDetail'} onClick={() => setOpen(open === 'checks' || open === 'checkDetail' ? null : 'checks')}>
             <span className={blocks ? 'ws-check-block' : undefined}>막힘 {blocks}</span>
             <span aria-hidden="true"> · </span>
             <span className={warns ? 'ws-check-warn' : undefined}>알림 {warns}</span>
