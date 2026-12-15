@@ -13,6 +13,8 @@ interface Props {
   flip: boolean
   selected: string | null
   blocked: boolean
+  /** W81 「부위 펼치기」: kept spread without holding Option. */
+  pinned?: boolean
   onSelect: (id: string) => void
   onMove: (id: string, to: number) => void
 }
@@ -61,6 +63,14 @@ export function RigLayers(props: Props): React.JSX.Element | null {
       if (timer.current) clearTimeout(timer.current)
     }
   }, [])
+
+  useEffect(() => {
+    if (!props.pinned) return
+    if (timer.current) clearTimeout(timer.current)
+    setGap((g) => g || 12)
+    setPhase('open')
+    return () => { setPhase('closed'); setGap(0) }
+  }, [props.pinned])
 
   if (phase === 'closed') return null
   const expanded = phase === 'opening' || phase === 'open'
@@ -132,7 +142,7 @@ export function RigLayers(props: Props): React.JSX.Element | null {
       onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={() => { drag.current = null; setMoving(null) }} onPointerLeave={() => !drag.current && setHover(null)}>
       {parts.map((part, i) => <Layer key={part.id} part={part} width={props.width} height={props.height} zoom={props.zoom}
         matrix={matrixOf(i)} highlighted={part.id === hover || part.id === props.selected} dragging={part.id === moving?.id} />)}
-      {expanded ? <span className="ed-rig-layers-label">↙ 뒤 · 앞 ↗ · {name ? `${name} · 좌우로 끌어 순서 바꾸기` : '부위를 가리키거나 좌우로 끌어 순서 바꾸기'} · Option을 떼면 정면</span> : null}
+      {expanded ? <span className="ed-rig-layers-label">↙ 뒤 · 앞 ↗ · {name ? `${name} · 좌우로 끌어 순서 바꾸기` : '부위를 가리키거나 좌우로 끌어 순서 바꾸기'}{props.pinned ? '' : ' · Option을 떼면 정면'}</span> : null}
     </div>
   )
 }
