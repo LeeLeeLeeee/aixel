@@ -4,22 +4,14 @@ import type { InputVersionRef, StageTarget } from './stages'
 export const STYLE_IMAGE_LIMIT = 6
 export const STYLE_INFERENCE_MIN_IMAGES = 3
 export const STYLE_TEST_LIMIT = 20
-export const STYLE_SHADING_STEPS = { min: 1, max: 8 } as const
 
 export interface StyleRef {
   styleId: string
   version: number
 }
 
-export interface StyleDrawing {
-  outline: { mode: 'none' | 'by-part' } | { mode: 'one-color'; color: string }
-  shadingSteps: number
-  lightDirection: 'upper-left' | 'above' | 'upper-right'
-  proportions: 'mannequin' | 'large-head'
-  detail: 'simple' | 'normal' | 'detailed'
-}
-
 export interface StylePixelization {
+  outline: { mode: 'keep' | 'none' } | { mode: 'one-color'; color: string }
   dithering: 'off' | 'shadow-edge' | 'on'
   edgeMidtones: boolean
 }
@@ -35,7 +27,6 @@ export interface StyleImageRef {
 export interface StyleFields {
   name: string
   description: string
-  drawing: StyleDrawing
   pixelization: StylePixelization
   paletteRef: PaletteRef | null
 }
@@ -166,8 +157,10 @@ export interface StyleInferenceInput {
 
 export type StyleInferenceCancelInput = Pick<StyleInferenceInput, 'root' | 'target'> & { runId: string }
 
+export type InferredStyleFields = Pick<StyleFields, 'description' | 'pixelization'>
+
 export type StyleInferenceReply =
-  | { ok: true; value: Omit<StyleFields, 'paletteRef'> }
+  | { ok: true; value: InferredStyleFields }
   | { ok: false; error: string; canceled?: true }
 
 export interface StyleTestRequest extends StyleTestInput {

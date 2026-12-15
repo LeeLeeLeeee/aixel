@@ -935,7 +935,7 @@ export function NewAssetScreen({ hidden, libraryName, onCancel, onBusy, root, bo
       : hasStartingPicture ? '고른 그림으로 시작' : joined ? '두 재질 합치기'
       : batchMode ? batchWords
       : styleEnabled && selectedStyle
-        ? `시안 3장 · ${selectedStyle.name} ${selectedStyle.version}판 그림 값${selectedStyle.representativeImages.length ? `과 대표 그림 ${selectedStyle.representativeImages.length}장` : ''} 붙임`
+        ? `시안 3장 · ${selectedStyle.name} ${selectedStyle.version}판 · 대표 그림 ${selectedStyle.representativeImages.length}장`
         : '시안 3장')
   const paletteStatus = paletteWhy ?? [
     palette.colors ? `${palette.colors.length}색` : valueEffect || layersEffect ? '레이어 색' : usesAi ? '시안에서 제안' : '팔레트 없음',

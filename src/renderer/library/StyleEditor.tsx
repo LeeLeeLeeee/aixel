@@ -222,7 +222,7 @@ function StyleEditorScreen({ root, target: entry, onBack, onLibrary, onSaved, sh
         setInference('stopped')
         return
       }
-      const inferred = { ...value(result), paletteRef: null }
+      const inferred = { ...(fields ?? MANUAL_FIELDS), ...value(result) }
       const baseline = { ...inferred, representativeImages: images }
       setAi(baseline)
       setFields(inferred)

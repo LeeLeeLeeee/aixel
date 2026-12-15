@@ -2,7 +2,7 @@ import { join } from 'node:path'
 import type {
   DesignCandidateRedraw, DesignFeature, DesignRedrawAction, DesignRedrawOutcome, DesignRedrawView, DesignStyleSeen, StageTarget
 } from '../../shared/stages'
-import type { AssetStyleSnapshot, StyleDrawing, StyleImageRef, StylePixelization, StyleRedrawResult, StyleRef } from '../../shared/styles'
+import type { AssetStyleSnapshot, StyleFields, StyleImageRef, StylePixelization, StyleRedrawResult, StyleRef } from '../../shared/styles'
 import type { AssetHandle } from '../asset'
 import { exists, readJson, writeJsonAtomic } from '../fsx'
 import { readPalette } from '../palette'
@@ -103,22 +103,17 @@ async function seen(asset: AssetHandle, snapshot: AssetStyleSnapshot): Promise<D
   return { snapshotId: snapshot.snapshotId, styleId: snapshot.styleId, version: snapshot.version, name: snapshot.name, missing, images: images.filter(({ src }) => src) }
 }
 
-const OUTLINE = { none: '없음', 'one-color': '한 색', 'by-part': '부위별' } as const
-const LIGHT = { 'upper-left': '왼쪽 위', above: '위', 'upper-right': '오른쪽 위' } as const
-const PROPORTIONS = { mannequin: '마네킹 비율', 'large-head': '큰 머리' } as const
-const DETAIL = { simple: '단순', normal: '보통', detailed: '자세히' } as const
+const OUTLINE = { keep: '그대로', none: '없음', 'one-color': '한 색' } as const
 const DITHERING = { off: '안 씀', 'shadow-edge': '그림자 경계만', on: '씀' } as const
 
-/** 「명암 단계 2 → 3」: the 고를 값 that differ between two 판. */
-export function styleChanges(a: { drawing: StyleDrawing; pixelization: StylePixelization }, b: { drawing: StyleDrawing; pixelization: StylePixelization }): string[] {
+/** The values that differ between two saved versions. */
+export function styleChanges(a: Pick<StyleFields, 'description' | 'pixelization'>, b: Pick<StyleFields, 'description' | 'pixelization'>): string[] {
   const out: string[] = []
   const line = (name: string, x: string, y: string): void => { if (x !== y) out.push(`${name} ${x} → ${y}`) }
-  const outline = (d: StyleDrawing): string => d.outline.mode === 'one-color' ? `${OUTLINE['one-color']} ${d.outline.color}` : OUTLINE[d.outline.mode]
-  line('외곽선', outline(a.drawing), outline(b.drawing))
-  line('명암 단계', String(a.drawing.shadingSteps), String(b.drawing.shadingSteps))
-  line('빛 방향', LIGHT[a.drawing.lightDirection], LIGHT[b.drawing.lightDirection])
-  line('비율', PROPORTIONS[a.drawing.proportions], PROPORTIONS[b.drawing.proportions])
-  line('묘사 정도', DETAIL[a.drawing.detail], DETAIL[b.drawing.detail])
+  const outline = (value: StylePixelization['outline']): string =>
+    value.mode === 'one-color' ? `${OUTLINE['one-color']} ${value.color}` : OUTLINE[value.mode]
+  if (a.description !== b.description) out.push('설명 글 고침')
+  line('외곽선', outline(a.pixelization.outline), outline(b.pixelization.outline))
   line('디더링', DITHERING[a.pixelization.dithering], DITHERING[b.pixelization.dithering])
   line('경계 중간색', a.pixelization.edgeMidtones ? '씀' : '안 씀', b.pixelization.edgeMidtones ? '씀' : '안 씀')
   return out

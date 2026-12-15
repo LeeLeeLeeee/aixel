@@ -9,7 +9,7 @@ import { blankImage, encodePng } from '../../src/core/png'
 import { parseGameProfile } from '../../src/core/profile'
 import {
   createStyleDraft, discardStyleDraft, discardUnpublishedAssetStyle, duplicateStyle, listStyleDrafts,
-  listStyleTests, listStyles, pinAssetStyle, publishStyleDraft, putStyleImages, readAssetStyleImage,
+  listStyleTests, listStyles, parseStyleFields, pinAssetStyle, publishStyleDraft, putStyleImages, readAssetStyleImage,
   readAssetStyleSnapshot, readDraft, readStyle, readStyleImage, recordStyleTest, removeStyle, removeStyleTest,
   saveStyle, saveStyleDraft, styleImagePath, withStyleLock
 } from '../../src/core/styles'
@@ -18,8 +18,7 @@ import type { PendingGameStyle, StyleEdit, StyleRef } from '../../src/shared/sty
 
 const edit: StyleEdit = {
   name: '먹선', description: '  검은 선과 적은 명암.\n',
-  drawing: { outline: { mode: 'one-color', color: '#14121a' }, shadingSteps: 2, lightDirection: 'upper-left', proportions: 'mannequin', detail: 'normal' },
-  pixelization: { dithering: 'shadow-edge', edgeMidtones: false }, paletteRef: { paletteId: '밤-숲', version: 2 },
+  pixelization: { outline: { mode: 'one-color', color: '#14121a' }, dithering: 'shadow-edge', edgeMidtones: false }, paletteRef: { paletteId: '밤-숲', version: 2 },
   representativeImages: []
 }
 const basicProfile = {
@@ -73,6 +72,38 @@ describe('화풍 저장', () => {
     await expect(publishStyleDraft(lib, discarded.draftId, edit)).rejects.toThrow('초안을 찾을 수 없습니다')
   })
 
+  it('reads a legacy one-color outline as pixelization and preserves the archived drawing', async () => {
+    const saved = await first()
+    const root = libraryPaths.styles(lib.root)
+    const current = join(root, `${saved.styleId}.json`)
+    const archive = join(root, saved.styleId, 'v1.json')
+    expect(JSON.parse(await readFile(current, 'utf8'))).not.toHaveProperty('drawing')
+    const { outline: _, ...legacyPixelization } = saved.pixelization
+    const legacy = {
+      ...saved, pixelization: legacyPixelization,
+      drawing: { outline: { mode: 'one-color', color: '#A0B1C2' }, shadingSteps: 3, detail: 'simple' }
+    }
+    await writeJsonAtomic(current, legacy)
+    await writeJsonAtomic(archive, legacy)
+    const oldBytes = await readFile(archive)
+    const loaded = await readStyle(lib, saved.styleId)
+    expect(loaded.pixelization.outline).toEqual({ mode: 'one-color', color: '#a0b1c2' })
+    expect(loaded).not.toHaveProperty('drawing')
+    expect(await readStyle(lib, saved.styleId, 1)).toEqual(loaded)
+    expect(await readFile(current)).toEqual(oldBytes)
+
+    for (const mode of ['none', 'by-part']) {
+      expect(parseStyleFields({ ...legacy, drawing: { outline: { mode } } }).pixelization.outline).toEqual({ mode: 'keep' })
+    }
+    expect(parseStyleFields({ ...legacy, pixelization: { ...legacyPixelization, outline: { mode: 'none' } } }).pixelization.outline)
+      .toEqual({ mode: 'none' })
+    await saveStyle(lib, saved.styleId, 1, { ...loaded, description: '새 설명' })
+    const updated = JSON.parse(await readFile(current, 'utf8'))
+    expect(updated).toMatchObject({ schemaVersion: 1, version: 2, pixelization: loaded.pixelization })
+    expect(updated).not.toHaveProperty('drawing')
+    expect(await readFile(archive)).toEqual(oldBytes)
+  })
+
   it('keeps a rename and a picture added right after it, and refuses a save from an older draft', async () => {
     const draft = await createStyleDraft(lib)
     const [picture] = await putStyleImages(lib, draft, [{ bytes: small, name: '대표' }])
@@ -99,7 +130,7 @@ describe('화풍 저장', () => {
     const [picture] = await putStyleImages(lib, draft, [{ bytes: small, name: '처음 넣은 그림' }])
     const inferred = { ...edit, representativeImages: [picture] }
     const { representativeImages: _, ...original } = edit
-    const fields = { ...original, name: '', drawing: { ...edit.drawing, shadingSteps: 3 } }
+    const fields = { ...original, name: '', pixelization: { ...edit.pixelization, edgeMidtones: true } }
     const changed = await saveStyleDraft(lib, { ...draft, fields, inferred })
     expect(await readDraft(lib, draft.draftId)).toEqual(changed)
     expect(changed).toMatchObject({ fields, inferred })
@@ -144,10 +175,19 @@ describe('화풍 저장', () => {
         quickFit: i === 22 ? { state: 'failed', error: '격자 없음' } : { state: 'ready', image: fitted }
       })
     }
+    const historyPath = join(libraryPaths.styles(lib.root), '.drafts', draft.draftId, 'tests.json')
+    const oldHistory = JSON.parse(await readFile(historyPath, 'utf8'))
+    const { outline, ...oldPixelization } = edit.pixelization
+    const drawing = { outline, shadingSteps: 4, lightDirection: 'upper-left' }
+    oldHistory.records[0].edit = { ...edit, pixelization: oldPixelization, drawing }
+    await writeJsonAtomic(historyPath, oldHistory)
     const before = await listStyleTests(lib, draft)
     expect(before.map(({ number }) => number)).toEqual(Array.from({ length: 20 }, (_, i) => i + 3))
     const a = await publishStyleDraft(lib, draft.draftId, edit)
     expect(await listStyleTests(lib, a)).toEqual(before)
+    expect(before[0].edit).toEqual(edit)
+    const savedHistoryPath = join(libraryPaths.styles(lib.root), a.styleId, 'tests.json')
+    expect(JSON.parse(await readFile(savedHistoryPath, 'utf8')).records[0].edit.drawing).toEqual(drawing)
     expect((await listStyles(lib)).styles[0].latestTest).toMatchObject({
       number: 22, version: null, quickFit: { state: 'failed', error: '격자 없음' }
     })

@@ -78,8 +78,7 @@ test('style IPC picks, pastes and copies confirmed pictures, and preserves exact
       expect(copied).toMatchObject({ name: '확정할 에셋', width: 2, height: 1 })
       const edit: StyleEdit = {
         name: '먹선', description: '짙은 선', representativeImages: [picked, copied], paletteRef: null,
-        drawing: { outline: { mode: 'by-part' }, shadingSteps: 2, lightDirection: 'above', proportions: 'mannequin', detail: 'simple' },
-        pixelization: { dithering: 'off', edgeMidtones: true }
+        pixelization: { outline: { mode: 'keep' }, dithering: 'off', edgeMidtones: true }
       }
       for (let i = 0; i < 21; i++) await recordStyleTest(lib, target, {
         subject: `대상 ${i}`, version: null, image: copied, edit, quickFit: { state: 'failed', error: '격자 없음' }

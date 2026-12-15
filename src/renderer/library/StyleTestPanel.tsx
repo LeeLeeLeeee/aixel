@@ -92,7 +92,7 @@ export function StyleTestPanel({ root, target, saved, baseline, sessionTests, ha
         {error ? '다시 요청' : '시험 그림 요청'}
       </button>
       <span className="style-test-attachment style-note">{!hasFields ? '초안 뒤에 켜짐'
-        : !ready ? '화풍 이름 필요' : `붙임 · 그림 값 · 대표 그림 ${images.length}장`}</span>
+        : !ready ? '화풍 이름 필요' : `화풍 참고 · 대표 그림 ${images.length}장`}</span>
     </form>
     <div className="style-test-comparison">
       <div className="style-test-original">

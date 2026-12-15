@@ -20,8 +20,7 @@ import { button, DESIGN_PICTURES, launchTaskApp, openPage, pythonPath, shot, tas
 
 const edit: StyleEdit = {
   name: '먹선', description: '검은 선과 적은 명암.',
-  drawing: { outline: { mode: 'one-color', color: '#14121a' }, shadingSteps: 2, lightDirection: 'upper-left', proportions: 'mannequin', detail: 'normal' },
-  pixelization: { dithering: 'off', edgeMidtones: false }, paletteRef: null, representativeImages: []
+  pixelization: { outline: { mode: 'one-color', color: '#14121a' }, dithering: 'off', edgeMidtones: false }, paletteRef: null, representativeImages: []
 }
 
 /** 먹선 1판 with one 대표 그림. */
@@ -146,7 +145,7 @@ test('F01 남길 특징, 다시 그리기 받기, 다시 그린 안 확정, 대�
     const style = await inkStyle(lib)
     const asset = await character(lib, '톨', style, 'biped')
     const pictures = await redrawPictures(asset)
-    await saveStyle(lib, style.styleId, 1, { ...edit, representativeImages: style.representativeImages, drawing: { ...edit.drawing, shadingSteps: 3 } })
+    await saveStyle(lib, style.styleId, 1, { ...edit, representativeImages: style.representativeImages, pixelization: { ...edit.pixelization, edgeMidtones: true } })
     const app = await launchTaskApp(fixture.userData, lib.root)
     try {
       const fake = await fakeStyleRuns(app)
@@ -181,7 +180,7 @@ test('F01 남길 특징, 다시 그리기 받기, 다시 그린 안 확정, 대�
       await features(page).getByRole('button', { name: '새 특징 끝' }).click()
       await expect(features(page).locator('.redraw-feature-name')).toHaveText(['눈', '열쇠', '장화'])
       await expect(features(page)).toContainText('더함')
-      await expect(features(page).locator('.redraw-attach')).toHaveText(/^다시 그리기에 붙임 · 특징 3 · 먹선 1판 그림과 픽셀화 값 · 팔레트/)
+      await expect(features(page).locator('.redraw-attach')).toHaveText(/^다시 그리기 참고 · 특징 3 · 먹선 1판 · 변환 시 팔레트/)
       // 옮기기: a new box, kept on the 시안.
       await features(page).getByRole('button', { name: '눈 옮기기' }).click()
       await expect(status(page)).toHaveText('눈 옮기는 중')
@@ -283,7 +282,7 @@ test('F01 남길 특징, 다시 그리기 받기, 다시 그린 안 확정, 대�
       }, RUN_IPC.start)
       await button(page, '새 판으로 다시').click()
       const dialog = page.getByRole('dialog', { name: '먹선 2판으로 다시' })
-      await expect(dialog).toContainText('1판 → 2판 · 명암 단계 2 → 3')
+      await expect(dialog).toContainText('1판 → 2판 · 경계 중간색 안 씀 → 씀')
       await expect(dialog).toContainText('지금 그림은 먹선 1판 작업으로 남음')
       await dialog.getByRole('button', { name: '취소' }).click()
       await expect(dialog).toHaveCount(0)
@@ -450,7 +449,7 @@ test('F03 찾을 수 없는 화풍과 화풍 없는 옛 에셋', async () => {
       await pickFirst(page)
       await expect(page.locator('.design-card').nth(0).locator('.design-card-tags')).toHaveText(/자세 · 자유\s*화풍 없음/)
       await expect(button(page, '다시 그리기')).toBeEnabled()
-      await expect(features(page).locator('.redraw-attach')).toHaveText(/^다시 그리기에 붙임 · 특징 0 · 팔레트( · \d+×\d+)? · 화풍 없음$/)
+      await expect(features(page).locator('.redraw-attach')).toHaveText(/^다시 그리기 참고 · 특징 0 · 화풍 없음 · 변환 시 팔레트( · \d+×\d+)?$/)
       await expect(button(page, '대표 그림과 나란히 · 끔')).toBeDisabled()
       await expect(page.locator('.redraw-toggle-wrap')).toContainText('화풍 없음')
 
