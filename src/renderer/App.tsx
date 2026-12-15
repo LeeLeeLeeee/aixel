@@ -37,6 +37,10 @@ import { EffectSetNavContext, type EffectSetNav } from './effects/effectSetNav'
 import { EffectSetScreen } from './effects/EffectSetScreen'
 import { StartShapesScreen } from './effects/StartShapesScreen'
 import type { OpenDelivery } from '../shared/openRequest'
+import { CharacterWork, type CharacterWant } from './workspace/assets/CharacterWork'
+
+/** W81 F: the stages of 자세 확인 (the character's work screen opens them). */
+const CHARACTER_POSE_STAGES: readonly string[] = [MANNEQUIN_STAGE, '05-joints', '06-parts']
 
 /** M6a stages whose editor timeline sends 「고른 컷만 다시」 back to the stage's redo (06 자세, 이펙트 04 프레임). */
 const CUT_REDO_STAGES: readonly string[] = [ITEM_POSES_STAGE, EFFECT_FRAMES_STAGE]
@@ -54,8 +58,9 @@ type LibraryScreen = {
 
 type Screen =
   | LibraryScreen
-  | (StageOrigin & { fromBatch?: boolean })
-  | MotionOrigin
+  /** `old`: W81 F, the old screen even when 「새 작업 화면」 draws the character's work screen. */
+  | (StageOrigin & { fromBatch?: boolean; old?: boolean })
+  | (MotionOrigin & { old?: boolean })
   | EditorScreen
   | { kind: 'mannequinDoc'; docKind: MannequinDocKind; id: string; from?: { assetId: string } }
   /** `from`: opened from a character's 06 (M12d), so 「뒤로」 goes back there. */
@@ -380,6 +385,30 @@ function ScreenOf({ result, setResult, screen, setScreen, pathDirty }: {
     sketchId={libraryScreen?.sketchId} initialTab={libraryScreen?.tab} onSketch={(sketchId) => setScreen({ ...libraryScreen, kind: 'library', sketchId })}
     bodies={bodies.list} onOpenBody={(id) => setScreen({ kind: 'bodyPlan', id })} onBodiesChanged={bodies.reload}
     onOpenPalette={(id) => setScreen({ kind: 'palette', id })} />
+  // W81 F: with 「새 작업 화면」, a character's 자세 확인, its motions and 게임에 보내기 open on the character's work screen.
+  const want = workspace && library ? characterWant(screen, library.assets) : null
+  if (library && want && (screen.kind === 'stage' || screen.kind === 'motion')) {
+    const { assetId } = screen
+    return <CharacterWork key={`${assetId}/${want.kind}/${want.kind === 'motion' ? want.stageId : ''}`} root={library.root} assetId={assetId} want={want}
+      onLibrary={toLibrary}
+      onOld={(stageId) => setScreen({ kind: 'stage', assetId, stageId, note: null, old: true })}
+      onRedoCuts={(stageId, frameIds) => setScreen({ kind: 'motion', assetId, stageId, frameIds, redo: 1 })}
+      onOldMotion={(stageId) => setScreen({ kind: 'motion', assetId, stageId, old: true })}
+      onRecut={() => {
+        let pending = true
+        const cut: PoseGuideReturn = {
+          root: library.root, assetId,
+          consume: () => {
+            if (!pending) return false
+            pending = false
+            setPoseGuideReturn((current) => current === cut ? null : current)
+            return true
+          }
+        }
+        setPoseGuideReturn(cut)
+        setScreen({ kind: 'stage', assetId, stageId: '06-parts', note: null, old: true })
+      }} />
+  }
   const editor = library && screen.kind === 'editor' ? renderEditor(screen, library) : null
   // Keep the originating screen's cut, part and comparison state while the editor is open.
   const origin = screen.kind === 'editor' ? screen.back : screen
@@ -457,4 +486,14 @@ function ScreenOf({ result, setResult, screen, setScreen, pathDirty }: {
   }
   if (editor) return editor
   return <><div key="library" className="batch-library-return">{libraryPane}</div></>
+}
+
+/** W81 F: what the character's work screen opens for this screen, or null for the screen as it is. */
+function characterWant(screen: Screen, assets: readonly { assetId: string; kind?: string }[]): CharacterWant | null {
+  if (screen.kind !== 'stage' && screen.kind !== 'motion') return null
+  if (screen.old || assets.find(({ assetId }) => assetId === screen.assetId)?.kind !== 'character') return null
+  if (screen.kind === 'motion') return screen.frameIds ? null : { kind: 'motion', stageId: screen.stageId }
+  if (screen.classic || screen.fromBatch || screen.fromSet) return null
+  if (screen.send) return { kind: 'send' }
+  return CHARACTER_POSE_STAGES.includes(screen.stageId) ? { kind: 'pose' } : null
 }

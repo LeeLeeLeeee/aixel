@@ -1,0 +1,22 @@
+/* W81 F: character work screen. */
+.wa-body-lines { position: absolute; left: 0; top: 0; pointer-events: none; overflow: visible; }
+.wa-body-lines line { stroke: #7dd3fc; stroke-width: 0.25; stroke-linecap: round; opacity: 0.85; }
+.wa-body-lines circle { fill: #7dd3fc; opacity: 0.9; }
+.wa-part-head { display: flex; align-items: center; gap: 6px; padding: 0 6px; height: 100%; color: #a3a3a3; white-space: nowrap; }
+.wa-seg { display: inline-flex; height: 36px; border: 1px solid #404040; border-radius: 6px; overflow: hidden; }
+.wa-seg button { height: 34px; padding: 0 12px; border: 0; background: transparent; color: #a3a3a3; font: inherit; font-weight: 600; cursor: pointer; }
+.wa-seg button[aria-pressed='true'] { background: #404040; color: #fff; }
+.wa-seg button:disabled { color: #5c5c5c; cursor: default; }
+.wa-bar-text { color: #a3a3a3; white-space: nowrap; }
+.wa-sep { width: 1px; height: 24px; background: #333; }
+.wa-motion-row { display: flex; align-items: center; gap: 8px; height: 100%; padding: 0 12px; }
+.wa-side-head { display: flex; justify-content: space-between; align-items: baseline; margin: 0 0 10px; }
+.wa-side-head h2 { margin: 0; font-size: 15px; }
+.wa-side dl { display: grid; grid-template-columns: 64px 1fr; gap: 8px 10px; margin: 0 0 12px; align-items: start; }
+.wa-side dt { color: #a3a3a3; padding-top: 6px; }
+.wa-side dd { margin: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.wa-chip { display: inline-flex; align-items: center; min-height: 30px; padding: 0 10px; border-radius: 6px; background: #303030; color: #fff; }
+.wa-chip-off { background: transparent; border: 1px solid #333; color: #8f8f8f; }
+.wa-side-foot { display: flex; justify-content: flex-end; gap: 8px; }
+.wa-side-why { color: #fbbf24; margin: 0 0 10px; }
+.wa-next-orange { background: var(--ws-orange); color: #111; }

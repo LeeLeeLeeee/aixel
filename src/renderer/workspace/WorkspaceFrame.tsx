@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { TopBar, type Crumb } from '../common/TopBar'
-import type { WorkspaceCheck, WorkspaceCommand, WorkspaceRow, WorkspaceTaskGroup } from './contract'
+import type { WorkspaceCheck, WorkspaceCommand, WorkspaceCrumbMenu, WorkspaceRow, WorkspaceTaskGroup } from './contract'
 import './workspace.css'
 
 /**
@@ -10,6 +10,10 @@ import './workspace.css'
 export function WorkspaceFrame(p: {
   root: string | null
   crumbs: Crumb[]
+  /** F: menus right after the path, one per choice (「걷기 ▾」, 「오른쪽 ▾」). */
+  crumbMenus?: WorkspaceCrumbMenu[]
+  /** A confirm box at the canvas's right (게임에 보내기): the picture moves to the middle of the width left (824). */
+  side?: React.ReactNode
   /** 「편집」 and 「보기」 menus of the first line. Empty: the menu is left out. */
   editMenu?: WorkspaceCommand[]
   viewMenu?: WorkspaceCommand[]
@@ -45,7 +49,7 @@ export function WorkspaceFrame(p: {
   /** Dialogs of the kind (shortcuts and the like), drawn over the frame. */
   children?: React.ReactNode
 }): React.JSX.Element {
-  const [open, setOpen] = useState<'edit' | 'view' | 'task' | 'checks' | 'checkDetail' | 'history' | null>(null)
+  const [open, setOpen] = useState<'edit' | 'view' | 'task' | 'checks' | 'checkDetail' | 'history' | `crumb:${string}` | null>(null)
   const checksOpen = open === 'checks' || open === 'checkDetail'
   const onChecksOpen = p.onChecksOpen
   useEffect(() => onChecksOpen?.(checksOpen), [checksOpen, onChecksOpen])
@@ -75,9 +79,18 @@ export function WorkspaceFrame(p: {
     </div>
   ) : null
   return (
-    <div className={p.palette === null ? 'ws ws-no-palette' : 'ws'}>
+    <div className={[p.palette === null ? 'ws ws-no-palette' : 'ws', p.side ? 'ws-side-open' : ''].filter(Boolean).join(' ')}>
       <div className="ws-top">
-        <TopBar crumbs={p.crumbs} root={p.root}>
+        <TopBar crumbs={p.crumbs} root={p.root} after={p.crumbMenus?.map((m) => (
+          <span key={m.id} className="crumb-wrap ws-menu-wrap" data-ws-menu>
+            <span className="crumb-sep">/</span>
+            <button type="button" className="ws-crumb-menu" aria-haspopup="menu" aria-expanded={open === `crumb:${m.id}`}
+              disabled={!!m.disabledWhy} title={m.disabledWhy ?? undefined} onClick={() => toggle(`crumb:${m.id}`)}>
+              {m.label}<span aria-hidden="true" className="ws-caret">▾</span>
+            </button>
+            {open === `crumb:${m.id}` ? <CommandMenu label={m.menuLabel} items={m.items} done={() => setOpen(null)} /> : null}
+          </span>
+        ))}>
           {menu('edit', '편집', p.editMenu)}
           {menu('view', '보기', p.viewMenu)}
         </TopBar>
@@ -137,6 +150,7 @@ export function WorkspaceFrame(p: {
         ) : null}
       </section>
       {p.palette !== null ? <aside className="ws-palette" aria-label="팔레트">{p.palette}</aside> : null}
+      {p.side ? <div className="ws-side" role="dialog" aria-label="확인 칸">{p.side}</div> : null}
       <section className="ws-timeline" aria-label="시간표">{p.timeline}</section>
       <footer className="ws-status">
         {p.checks ? (
