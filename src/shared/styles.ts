@@ -160,7 +160,14 @@ export interface StyleInferenceInput {
   root: string
   target: StyleTarget
   images: StyleImageRef[]
+  runId?: string
 }
+
+export type StyleInferenceCancelInput = Pick<StyleInferenceInput, 'root' | 'target'> & { runId: string }
+
+export type StyleInferenceReply =
+  | { ok: true; value: Omit<StyleFields, 'paletteRef'> }
+  | { ok: false; error: string; canceled?: true }
 
 export interface StyleTestRequest extends StyleTestInput {
   root: string
@@ -190,7 +197,8 @@ export type StyleRedrawResult =
   | { state: 'canceled' }
 
 export interface AixelStyleRunApi {
-  infer(input: StyleInferenceInput): Promise<StyleReply<Omit<StyleFields, 'paletteRef'>>>
+  infer(input: StyleInferenceInput): Promise<StyleInferenceReply>
+  cancelInfer(input: StyleInferenceCancelInput): Promise<StyleReply<void>>
   test(input: StyleTestRequest): Promise<StyleReply<StyleTestResult>>
   suggestFeatures(target: StyleCandidateTarget): Promise<StyleReply<StyleFeature[]>>
   redraw(input: StyleRedrawRequest): Promise<StyleReply<StyleRedrawResult>>
@@ -201,6 +209,7 @@ export type AixelStylesApi = AixelStyleStorageApi & AixelStyleRunApi
 
 export const STYLE_RUN_IPC = {
   infer: 'styles:infer',
+  cancelInfer: 'styles:cancel-infer',
   test: 'styles:test',
   suggestFeatures: 'styles:suggest-features',
   redraw: 'styles:redraw',

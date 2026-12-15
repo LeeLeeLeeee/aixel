@@ -353,6 +353,7 @@ const stylesApi: AixelStylesApi = {
   assetSnapshot: (...args) => ipcRenderer.invoke(STYLE_IPC.assetSnapshot, ...args),
   assetImage: (...args) => ipcRenderer.invoke(STYLE_IPC.assetImage, ...args),
   infer: (...args) => ipcRenderer.invoke(STYLE_IPC.infer, ...args),
+  cancelInfer: (...args) => ipcRenderer.invoke(STYLE_IPC.cancelInfer, ...args),
   test: (...args) => ipcRenderer.invoke(STYLE_IPC.test, ...args),
   suggestFeatures: (...args) => ipcRenderer.invoke(STYLE_IPC.suggestFeatures, ...args),
   redraw: (...args) => ipcRenderer.invoke(STYLE_IPC.redraw, ...args),

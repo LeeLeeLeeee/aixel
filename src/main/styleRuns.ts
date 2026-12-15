@@ -25,7 +25,7 @@ import {
   type StyleQuickFit, type StyleRedrawResult, type StyleReply
 } from '../shared/styles'
 import { codexCleanupJudge, codexStyleDraw } from './runner/runner'
-import { cancelStyleRedraw, styleRun } from './styleRunJobs'
+import { cancelStyleInference, cancelStyleRedraw, inferJobKey, redrawJobKey, styleRun } from './styleRunJobs'
 import { registerStyleRunHandlers } from './styles'
 
 const errorText = (error: unknown): string => error instanceof Error ? error.message : String(error)
@@ -75,20 +75,33 @@ async function characterCandidate(target: StyleCandidateTarget) {
 export function registerStyleRuns(getStageRunOptions: () => Promise<PrepareStageOptions>): void {
   const handlers: AixelStyleRunApi = {
     async infer(input) {
-      return ok(await styleRun(async (dir, signal) => {
-        const lib = await openLibrary(input.root)
-        const target = parseStyleTarget(input.target)
-        const references = parseStyleImages(input.images)
-        if (new Set(references.map(({ hash }) => hash)).size < STYLE_INFERENCE_MIN_IMAGES) {
-          throw new Error(`서로 다른 대표 그림을 ${STYLE_INFERENCE_MIN_IMAGES}장 이상 넣어 주세요.`)
+      const { root, runId } = input
+      const target = parseStyleTarget(input.target)
+      const key = runId === undefined ? undefined : inferJobKey({ root, target, runId })
+      try {
+        return ok(await styleRun(async (dir, signal) => {
+          const lib = await openLibrary(root)
+          const references = parseStyleImages(input.images)
+          if (new Set(references.map(({ hash }) => hash)).size < STYLE_INFERENCE_MIN_IMAGES) {
+            throw new Error(`서로 다른 대표 그림을 ${STYLE_INFERENCE_MIN_IMAGES}장 이상 넣어 주세요.`)
+          }
+          const images = await Promise.all(references.map((image) => styleImagePath(lib, target, image)))
+          const options = await getStageRunOptions()
+          const answer = await codexCleanupJudge(codexChoice(options), dir, { signal })({
+            prompt: styleInferencePrompt(images.length), images
+          })
+          return parseInferredStyle(answer)
+        }, key))
+      } catch (error) {
+        if (error instanceof Error && error.name === 'AbortError') {
+          return { ok: false, canceled: true, error: '초안 채우기를 그만뒀습니다.' }
         }
-        const images = await Promise.all(references.map((image) => styleImagePath(lib, target, image)))
-        const options = await getStageRunOptions()
-        const answer = await codexCleanupJudge(codexChoice(options), dir, { signal })({
-          prompt: styleInferencePrompt(images.length), images
-        })
-        return parseInferredStyle(answer)
-      }))
+        throw error
+      }
+    },
+    async cancelInfer(input) {
+      await cancelStyleInference(input)
+      return ok(undefined)
     },
     async test(input) {
       return ok(await styleRun(async (dir, signal) => {
@@ -201,7 +214,7 @@ export function registerStyleRuns(getStageRunOptions: () => Promise<PrepareStage
             if (signal.aborted) return { state: 'canceled' }
             return { state: 'fit-failed', original, error: errorText(error) }
           }
-        }, input))
+        }, redrawJobKey(input)))
       } catch (error) {
         if (error instanceof Error && error.name === 'AbortError') return ok({ state: 'canceled' })
         throw error

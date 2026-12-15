@@ -181,6 +181,7 @@ export function registerStyleIpc(): void {
     reply(root, async (lib) => pngUrl(await readAssetStyleImage(await localAsset(lib, assetId), snapshotId, hash))))
 
   registerRun('infer', (api, input) => api.infer?.(input))
+  registerRun('cancelInfer', (api, input) => api.cancelInfer?.(input))
   registerRun('test', (api, input) => api.test?.(input))
   registerRun('suggestFeatures', (api, input) => api.suggestFeatures?.(input))
   registerRun('redraw', (api, input) => api.redraw?.(input))
