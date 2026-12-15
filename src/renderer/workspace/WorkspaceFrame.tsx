@@ -31,6 +31,8 @@ export function WorkspaceFrame(p: {
   checks: WorkspaceCheck[] | null
   onCheck?: (check: WorkspaceCheck) => void
   checkActions?: WorkspaceCommand[]
+  /** Told when the check list (or its 「검사 설정」) opens and closes: the kind marks the picked check's cells meanwhile. */
+  onChecksOpen?: (open: boolean) => void
   /** The kind's full check panel (settings, proposals), opened from 「검사 설정」 in the list. */
   checkDetail?: React.ReactNode
   undo: WorkspaceCommand
@@ -44,6 +46,9 @@ export function WorkspaceFrame(p: {
   children?: React.ReactNode
 }): React.JSX.Element {
   const [open, setOpen] = useState<'edit' | 'view' | 'task' | 'checks' | 'checkDetail' | 'history' | null>(null)
+  const checksOpen = open === 'checks' || open === 'checkDetail'
+  const onChecksOpen = p.onChecksOpen
+  useEffect(() => onChecksOpen?.(checksOpen), [checksOpen, onChecksOpen])
   const toggle = (which: NonNullable<typeof open>): void => setOpen(open === which ? null : which)
   useEffect(() => {
     if (!open) return

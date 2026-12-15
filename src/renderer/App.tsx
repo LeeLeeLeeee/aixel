@@ -363,7 +363,9 @@ function ScreenOf({ result, setResult, screen, setScreen, pathDirty }: {
         onRedoCuts={motionStageId ? motion : stageId && CUT_REDO_STAGES.includes(stageId) ? (cuts) => setScreen({ kind: 'stage', assetId, stageId, note: null, cuts, classic: screen.classic, fromTask: screen.fromTask }) : undefined}
         start={screen.start}
         workspace={workspace}
-        onOpenStage={(next) => setScreen({ kind: 'stage', assetId, stageId: next, note: null })}
+        // Another stage from 「하는 일」 keeps where the editor came from: a skill set, or the library's batch results kept behind.
+        onOpenStage={(next) => setScreen({ kind: 'stage', assetId, stageId: next, note: null,
+          ...(back?.kind === 'stage' ? { fromSet: back.fromSet, fromBatch: 'fromBatch' in back && back.fromBatch === true } : {}) })}
       />
     )
   }
