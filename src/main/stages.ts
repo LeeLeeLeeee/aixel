@@ -163,7 +163,8 @@ function observeAsset(sender: WebContents, target: AssetTarget, tileset = false)
       if (!path) return
       const stageChanged = /^stages\/[^/]+\/(draft\.json|next-input\.json|candidates\.json|\.pixel-cleanup\.json|versions\/v\d+\.json|exported\/v\d+\.json)$/.test(path)
       // meta.json too: a push read before a setting was saved (보낼 때 외곽선 after a send) must not be the last one.
-      if (stageChanged || path === 'meta.json' || path === '.design-handoff.json' || path === '.design-sizes.json') schedule()
+      // W79 리뷰 3: design-redraw.json too, so a 다시 그리기 that ends while its screen was left reaches the screen opened again.
+      if (stageChanged || path === 'meta.json' || path === '.design-handoff.json' || path === '.design-sizes.json' || path === 'design-redraw.json') schedule()
       if (stageChanged || path === 'meta.json' || /^stages\/[^/]+\/((?:motion|look|look-accepted)\.json|(checks|rig-checks|reviews|pose-reviews)\/[^/]+\.json)$/.test(path)) todos()
     })
     watcher.on('error', (error) => {

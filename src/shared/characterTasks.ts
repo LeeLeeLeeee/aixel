@@ -151,7 +151,14 @@ export interface DesignPreview {
   usedColors: number
   paletteSize: number
   checks: CheckReport | null
+  /**
+   * 리뷰 9: the 시안's body box the converter kept (specks dropped) and where it put it in the game picture, in pixels
+   * of each; null when the converter did not say. Feature boxes go from one to the other through these.
+   */
+  fit: { source: PixelBox; result: PixelBox } | null
 }
+
+export interface PixelBox { x: number; y: number; width: number; height: number }
 
 export interface ConfirmTaskRequest {
   confirmHash: string

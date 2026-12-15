@@ -11,8 +11,8 @@ import { timesText } from '../../../shared/bodySize'
 import { taskCompareLine, TaskCompareBar, TaskPicture, useTaskCompare, useTaskDiff } from './TaskCompare'
 import { designBatch, firstTask, isEnded, josa, redoBlock, redoTask, scopeText, stageRun, workerFor, workerLabel, type RedoForm } from '../words'
 import {
-  boxToShare, ErrorDetail, FEATURE_COLORS, FeatureCard, FeaturePicture, mapBox, RedrawCompare, RedrawResultCard, runRedraw, SideBySideToggle,
-  StyleImagesColumn, styleWord, useDesignRedrawView, useForegroundBox, type FeatureEdit
+  boxToShare, ErrorDetail, FEATURE_COLORS, FeatureCard, FeaturePicture, fitShares, mapBox, RedrawCompare, RedrawResultCard, runRedraw, SideBySideToggle,
+  StyleImagesColumn, styleWord, UNREADABLE_STYLE, useDesignRedrawView, type FeatureEdit
 } from './DesignRedraw'
 import type { DesignFeature } from '../../../shared/stages'
 
@@ -52,14 +52,17 @@ type ComparePicture = { name: string; src: string | null }
  * The confirmed one is below, the picked one on top. Null with nothing confirmed; `after` null and `missing` saying
  * why while there is no pair yet; `sizeNote` when the two game sizes differ (no cell count then).
  */
-export function designComparePair(design: StageView['design'], entries: Record<string, PreviewEntry>, picked: string | null, baseline: PreviewEntry | undefined):
+export function designComparePair(design: StageView['design'], entries: Record<string, PreviewEntry>, picked: string | null, baseline: PreviewEntry | undefined,
+  keptRedraw: { src: string; width: number; height: number } | null = null):
   { before: ComparePicture; after: ComparePicture | null; missing: string | null; sizeNote: string | null } | null {
   const confirmed = design?.confirmed.at(-1)
   if (!design || !confirmed) return null
   const number = (id: string): number => design.candidates.find((c) => c.id === id)?.number ?? 0
   const kept = number(confirmed.candidateId)
-  const keptView = baseline?.state === 'done' ? baseline.view : null
-  const before = { name: `확정 ${confirmed.version}판 · 시안 ${kept}`, src: keptView?.preview ?? null }
+  // 리뷰 4: a version confirmed with a 다시 그린 안 is compared as that picture.
+  const keptView = keptRedraw ? { preview: keptRedraw.src, gameSize: { width: keptRedraw.width, height: keptRedraw.height } }
+    : baseline?.state === 'done' ? baseline.view : null
+  const before = { name: `확정 ${confirmed.version}판 · 시안 ${kept}${keptRedraw ? ' · 다시 그린 안' : ''}`, src: keptView?.preview ?? null }
   if (!picked || picked === confirmed.candidateId) {
     return { before, after: null, missing: '비교할 다른 시안 없음', sizeNote: null }
   }
@@ -214,15 +217,20 @@ export function useDesignTask({ root, assetId, stage, task, runs, setMessage, se
   const pickedEntry = picked ? entries[picked] : undefined
   const resume = task.confirmHash !== null && stage.state === 'confirmed'
   const useRedraw = record?.use === 'redraw' && record.received !== null
+  // 리뷰 1: the confirmed 시안 with another 쓸 그림 than its 판 handed over is confirmed again as a new 판.
+  const keptRedraw = kept ? redraw.view?.confirmed[String(kept.version)] ?? null : null
+  const again = !resume && stage.state === 'confirmed' && picked !== null && picked === kept?.candidateId && redraw.view !== null &&
+    (useRedraw ? record!.received!.runId : null) !== (keptRedraw?.runId ?? null)
+  const confirmHash = again ? task.draftHash : task.confirmHash
   const confirmWhy = resume ? null : redrawing ? '다시 그리는 중' : edit ? '남길 특징 고치는 중'
-    : useRedraw ? (picked ? null : '고른 시안 없음') : designConfirmWhy(picked, pickedEntry, task.confirmHash, sizeKey)
+    : useRedraw ? (picked ? null : '고른 시안 없음') : designConfirmWhy(picked, pickedEntry, confirmHash, sizeKey)
   const confirm = async (): Promise<void> => {
-    if (!task.confirmHash || confirmWhy) return
+    if (!confirmHash || confirmWhy) return
     setBusy(true)
     try {
       const previewKey = pickedEntry?.state === 'done' && pickedEntry.size === sizeKey ? pickedEntry.view.previewKey : undefined
       const how = resume ? {} : useRedraw ? { redrawRunId: record!.received!.runId } : { previewKey }
-      const r = await window.aixelStages.confirmTask({ root, assetId, taskId: 'design' }, { confirmHash: task.confirmHash, ...how })
+      const r = await window.aixelStages.confirmTask({ root, assetId, taskId: 'design' }, { confirmHash, ...how })
       if (!r.ok) return setFailed(r.error)
       setFailed(null)
       setMessage(r.message ?? '디자인 확정 · 픽셀 손질로 이어짐')
@@ -247,7 +255,7 @@ export function useDesignTask({ root, assetId, stage, task, runs, setMessage, se
   const worker = workerFor(stage.def, pickedWorker.choice)
   const scope = scopeText(stage, runTask, null, workerLabel(worker))
   const sendWhy = busy === 'sending' ? '보내는 중입니다…' : refreshing ? '작업본을 읽는 중입니다…'
-    : busy ? '작업 중입니다…' : going ? '시안 요청 중'
+    : busy ? '작업 중입니다…' : going ? '시안 요청 중' : redrawing ? '다시 그리는 중'
     : (firstRun ? stage.redoWhy : redoBlock(stage, form, run)) ?? (worker.type === 'cli' ? pickedWorker.why : null)
   const redoCard = useRef<HTMLElement>(null)
   const send = async (): Promise<void> => {
@@ -302,8 +310,9 @@ export function useDesignTask({ root, assetId, stage, task, runs, setMessage, se
             <div className="design-card-big">{c.preview ? <img src={c.preview} alt={`AI가 그린 시안 ${c.number}`} /> : null}</div>
             <div className="design-card-tags">
               <span className="chip chip-wait">자세 · {redraw.view?.candidates[c.id]?.pose === 'mannequin' ? '마네킹' : '자유'}</span>
-              <span className="hint">{redraw.view ? styleWord(redraw.view.candidates[c.id]?.style ?? null) : ''}</span>
+              <span className="hint">{redraw.view && !redraw.view.candidates[c.id]?.styleUnreadable ? styleWord(redraw.view.candidates[c.id]?.style ?? null) : ''}</span>
               {redraw.view?.candidates[c.id]?.style?.missing ? <span className="hint hint-warn">찾을 수 없음</span> : null}
+              {redraw.view?.candidates[c.id]?.styleUnreadable ? <span className="hint hint-warn">{UNREADABLE_STYLE}</span> : null}
             </div>
             <div className="design-card-head">
               <span className="strong design-card-sub">게임 크기 미리보기</span>
@@ -384,7 +393,8 @@ export function useDesignTask({ root, assetId, stage, task, runs, setMessage, se
   const [showFeatures, setShowFeatures] = useState(true)
   const [sideBySide, setSideBySide] = useState(false)
   const candidateStyle = record?.style ?? null
-  const styleOff = candidateStyle?.missing ? '화풍 찾을 수 없음' : null
+  const styleUnreadable = record?.styleUnreadable ?? false
+  const styleOff = styleUnreadable ? UNREADABLE_STYLE : candidateStyle?.missing ? '화풍 찾을 수 없음' : null
   const running = record?.running ?? null
   useEffect(() => {
     if (!running) return
@@ -411,20 +421,20 @@ export function useDesignTask({ root, assetId, stage, task, runs, setMessage, se
   const attach = ['다시 그리기에 붙임', `특징 ${record?.features?.length ?? 0}`,
     candidateStyle ? `${styleWord(candidateStyle)} 그림과 픽셀화 값` : null, '팔레트', sizeWords, candidateStyle ? null : '화풍 없음'].filter(Boolean).join(' · ')
   const features = (
-    <FeatureCard record={record} edit={edit} setEdit={setEdit} locked={!!busy || refreshing || running !== null || redrawing}
+    <FeatureCard record={record} edit={edit} setEdit={setEdit} locked={!!busy || refreshing || running !== null || redrawing || !!suggestHere?.busy}
       suggest={{ busy: !!suggestHere?.busy, error: suggestHere?.error ?? null, empty: !!suggestHere?.empty, run: () => void askSuggest() }}
       onSave={(f: DesignFeature[], removed: DesignFeature[]) => { if (picked) void act({ kind: 'features', candidateId: picked, features: f, removed }) }}
       attach={attach} redraw={redrawButton} />
   )
 
-  // Feature boxes on the 시안 and, through the drawn parts of both pictures, on the 게임 크기 미리보기.
-  const sourceBox = useForegroundBox(pickedCandidate?.preview ?? null)
-  const previewSrc = pickedEntry?.state === 'done' ? pickedEntry.view.preview : null
-  const previewBox = useForegroundBox(previewSrc)
+  // Feature boxes on the 시안 and, the way the conversion moved the 시안's body, on the 게임 크기 미리보기.
+  const previewDone = pickedEntry?.state === 'done' ? pickedEntry.view : null
+  const previewSrc = previewDone?.preview ?? null
+  const fit = fitShares(previewDone)
   const shownFeatures = (record?.features ?? []).map((feature, i) => ({ feature, color: FEATURE_COLORS[i % FEATURE_COLORS.length], box: feature.box }))
   const movingBox = edit?.kind === 'move' ? edit.box : null
   const onSource = shownFeatures.map((f) => edit?.kind === 'move' && edit.id === f.feature.id && movingBox ? { ...f, box: movingBox } : f)
-  const onPreview = sourceBox && previewBox ? onSource.map((f) => ({ ...f, box: mapBox(f.box, sourceBox, previewBox) })) : []
+  const onPreview = fit ? onSource.map((f) => ({ ...f, box: mapBox(f.box, fit.from, fit.to) })) : []
   const last = record?.last ?? null
   const received = record?.received ?? null
   const [compareFor, setCompareFor] = useState<string | null>(null)
@@ -493,7 +503,7 @@ export function useDesignTask({ root, assetId, stage, task, runs, setMessage, se
       </div>
       <div className="redraw-toggles">
         <button type="button" className="btn" aria-pressed={showFeatures} onClick={() => setShowFeatures(!showFeatures)}>특징 표시 · {showFeatures ? '켬' : '끔'}</button>
-        <SideBySideToggle style={candidateStyle} on={sideBySide} setOn={setSideBySide} />
+        <SideBySideToggle style={candidateStyle} on={sideBySide} setOn={setSideBySide} unreadable={styleUnreadable} />
         {compareResult ? <button type="button" className="btn" disabled={running !== null} onClick={() => setCompareFor(`${picked}|${lastReady?.runId ?? 'received'}`)}>비교 열기</button> : null}
       </div>
     </section>
@@ -504,12 +514,13 @@ export function useDesignTask({ root, assetId, stage, task, runs, setMessage, se
       onClose={() => setCompareFor(null)} />
   ) : null
   const resultCard = compareOpen && compareResult ? (
-    <RedrawResultCard result={compareResult} previewSrc={previewSrc} features={record?.features ?? []} palette={redraw.view?.palette !== null} busy={!!busy}
+    <RedrawResultCard result={compareResult} previewSrc={previewSrc}
+      shrink={pickedCandidate?.preview && previewDone?.fit ? { src: pickedCandidate.preview, fit: previewDone.fit, size: previewDone.gameSize } : null} features={record?.features ?? []} palette={redraw.view?.palette !== null} busy={!!busy}
       onDecide={lastReady && picked ? (take) => {
         void act({ kind: 'decide', candidateId: picked, runId: lastReady.runId, take }).then((ok) => { if (ok) setCompareFor(null) })
       } : null} />
   ) : null
-  const useSeg = pickedCandidate && stage.state !== 'confirmed' ? (
+  const useSeg = pickedCandidate ? (
     <div className="seg redraw-use" role="group" aria-label="쓸 그림">
       <button type="button" aria-pressed={!useRedraw} disabled={running !== null || !!busy} onClick={() => { if (picked) void act({ kind: 'use', candidateId: picked, use: 'preview' }) }}>
         <span className="redraw-mark">{useRedraw ? '' : '✓'}</span>게임 크기 미리보기
@@ -533,9 +544,9 @@ export function useDesignTask({ root, assetId, stage, task, runs, setMessage, se
   const buttons = (
     <>
       {useSeg}
-      <button type="button" className="btn btn-primary" disabled={locked || confirmWhy !== null || !task.confirmHash} title={confirmWhy ?? undefined} onClick={() => void confirm()}>
+      <button type="button" className="btn btn-primary" disabled={locked || confirmWhy !== null || !confirmHash} title={confirmWhy ?? undefined} onClick={() => void confirm()}>
         {resume ? '픽셀 작업본 인계 다시 시도' : !pickedCandidate ? '시안을 고른 뒤 확정'
-          : stage.state === 'confirmed' ? `시안 ${pickedCandidate.number} 확정함`
+          : stage.state === 'confirmed' && !again ? `시안 ${pickedCandidate.number} 확정함`
             : `시안 ${pickedCandidate.number}${wordRo(String(pickedCandidate.number))} 확정 · ${useRedraw ? '다시 그린 안'
               : pickedEntry?.state === 'failed' ? '게임 크기 미리보기 없음' : '게임 크기 미리보기'}`}
       </button>
@@ -548,7 +559,7 @@ export function useDesignTask({ root, assetId, stage, task, runs, setMessage, se
     </>
   )
   const text = confirmWhy
-  const pair = designComparePair(stage.design, entries, picked, baseline)
+  const pair = designComparePair(stage.design, entries, picked, baseline, keptRedraw)
   const compare = pair ? <DesignCompare pair={pair} /> : null
   return {
     grid: grid_, compare, summary, request, batch: batch.length ? <DesignBatchCard runs={batch} /> : null, buttons, text,

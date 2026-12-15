@@ -52,12 +52,15 @@ async function character(lib: Library, name: string, style: { styleId: string; v
   return asset
 }
 
-/** 새로 그린 그림 and the fitted 64×64 two-color picture, in the asset's blobs as the redraw handler leaves them. */
-async function redrawPictures(asset: AssetHandle) {
+/**
+ * 새로 그린 그림 and the fitted 64×64 two-color picture, in the asset's blobs as the redraw handler leaves them. `shift`
+ * moves the body sideways, so each 다시 그리기 can answer a picture of its own (리뷰 13).
+ */
+async function redrawPictures(asset: AssetHandle, shift = 0) {
   const original = blankImage(256, 256)
-  for (let y = 40; y < 230; y++) for (let x = 90; x < 170; x++) setPixel(original, x, y, '#3a3355')
+  for (let y = 40; y < 230; y++) for (let x = 90 + shift; x < 170 + shift; x++) setPixel(original, x, y, '#3a3355')
   const fitted = blankImage(64, 64)
-  for (let y = 12; y < 60; y++) for (let x = 24; x < 40; x++) setPixel(fitted, x, y, y < 24 ? '#c0602e' : '#3a3355')
+  for (let y = 12; y < 60; y++) for (let x = 24 + shift; x < 40 + shift; x++) setPixel(fitted, x, y, y < 24 ? '#c0602e' : '#3a3355')
   const o = await asset.blobs.put(encodePng(original), 'png')
   const f = await asset.blobs.put(encodePng(fitted), 'png')
   return {
@@ -305,6 +308,10 @@ test('F02 다시 그리기 그만두기와 늦은 응답, 실패 두 갈래, 버
     const style = await inkStyle(lib)
     const asset = await character(lib, '녹 병정', style)
     const pictures = await redrawPictures(asset)
+    const late = await redrawPictures(asset, 4)
+    const thrown = await redrawPictures(asset, 8)
+    const taken = async () => Object.values((JSON.parse(await readFile(join(asset.dir, 'design-redraw.json'), 'utf8')) as
+      { candidates: Record<string, { received: { runId: string; fitted: { hash: string } } | null }> }).candidates)[0].received
     const app = await launchTaskApp(fixture.userData, lib.root)
     try {
       const fake = await fakeStyleRuns(app)
@@ -320,6 +327,8 @@ test('F02 다시 그리기 그만두기와 늦은 응답, 실패 두 갈래, 버
       await fake.release({ state: 'ready', ...pictures })
       await page.getByRole('region', { name: '다시 그린 안', exact: true }).getByRole('button', { name: '받기' }).click()
       await expect(status(page)).toHaveText('다시 그린 안 받음')
+      const first = await taken()
+      expect(first?.fitted.hash).toBe(pictures.fitted.hash)
 
       // 그만두기: the taken one and 쓸 그림 stay; the answer that arrives after is dropped.
       await button(page, '다시 그리기').click()
@@ -327,9 +336,10 @@ test('F02 다시 그리기 그만두기와 늦은 응답, 실패 두 갈래, 버
       await button(page, '그만두기').click()
       await expect(status(page)).toHaveText('다시 그리기 그만둠 · 받은 안 그대로')
       expect((await fake.calls()).cancel).toBe(1)
-      await fake.release({ state: 'ready', ...pictures })
+      await fake.release({ state: 'ready', ...late })
       await expect(page.getByRole('region', { name: '다시 그린 안', exact: true })).toHaveCount(0)
       await expect(column).toContainText('받음')
+      expect(await taken()).toEqual(first)
       await expect(page.getByRole('button', { name: /^시안 1로 확정 · / })).toHaveText('시안 1로 확정 · 다시 그린 안')
 
       // 새로 그리지 못함.
@@ -350,15 +360,24 @@ test('F02 다시 그리기 그만두기와 늦은 응답, 실패 두 갈래, 버
 
       // 버리기 keeps the one taken before.
       await button(page, '다시 그리기').click()
-      await fake.release({ state: 'ready', ...pictures })
+      await fake.release({ state: 'ready', ...thrown })
       await page.getByRole('region', { name: '다시 그린 안', exact: true }).getByRole('button', { name: '버리기' }).click()
       await expect(column).toContainText('받음')
+      expect(await taken()).toEqual(first)
       // A picture the handler did not leave in the asset is not taken.
       await button(page, '다시 그리기').click()
       await fake.release({ state: 'ready', original: pictures.original, fitted: { ...pictures.fitted, hash: 'f'.repeat(64) } })
       await expect(column).toContainText('새로 그리지 못함')
       await column.getByText('오류 상세').click()
       await expect(column).toContainText('다시 그린 그림을 에셋에서 찾을 수 없습니다.')
+      expect(await taken()).toEqual(first)
+
+      // 확정 hands the one taken first to 픽셀 손질, not the late or thrown ones.
+      await page.getByRole('button', { name: '시안 1로 확정 · 다시 그린 안' }).click()
+      await expect(taskCard(page, '디자인 고르기')).toContainText('확정함 · 1판', { timeout: 60_000 })
+      const handed = await new StageStore<PixelDocument>(asset, '02-pixel').readDraft()
+      const cel = handed.document.layers[0].kind === 'pixel' ? handed.document.layers[0].cels.f1 : null
+      expect(cel?.image.hash).toBe(pictures.fitted.hash)
     } finally {
       await app.close()
     }
@@ -383,6 +402,9 @@ test('F03 찾을 수 없는 화풍과 화풍 없는 옛 에셋', async () => {
     })()
     await character(lib, '종지기', style)
     await character(lib, '쥐', null)
+    // 리뷰 12: a 화풍 사본 lost from the asset is not 화풍 없음.
+    const lost = await character(lib, '등대지기', style)
+    await rm(join(lost.dir, 'style-snapshots'), { recursive: true, force: true })
     // 먹선 goes away from the library (its copies stay in the asset).
     await rm(join(lib.root, 'styles', `${style.styleId}.json`))
     await rm(join(lib.root, 'styles', style.styleId), { recursive: true, force: true })
@@ -422,6 +444,111 @@ test('F03 찾을 수 없는 화풍과 화풍 없는 옛 에셋', async () => {
       await expect(features(page).locator('.redraw-attach')).toHaveText(/^다시 그리기에 붙임 · 특징 0 · 팔레트( · \d+×\d+)? · 화풍 없음$/)
       await expect(button(page, '대표 그림과 나란히 · 끔')).toBeDisabled()
       await expect(page.locator('.redraw-toggle-wrap')).toContainText('화풍 없음')
+
+      await button(page, '라이브러리').click()
+      await button(page, '등대지기').click()
+      await expect(taskHead(page)).toHaveText('디자인 고르기')
+      await expect(page.locator('.asset-line')).toContainText('찾을 수 없음')
+      await expect(page.locator('.asset-line').getByRole('button', { name: '다른 화풍 고르기' })).toBeVisible()
+      await pickFirst(page)
+      await expect(page.locator('.design-card').nth(0).locator('.design-card-tags')).toContainText('화풍 사본 읽을 수 없음')
+      await expect(button(page, '다시 그리기')).toBeDisabled()
+      await expect(page.locator('.redraw-toggle-wrap')).toContainText('화풍 사본 읽을 수 없음')
+    } finally {
+      await app.close()
+    }
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+// F04 (W79F 리뷰 1·3·4·7·10·11): a 다시 그린 안 taken after the 시안 was confirmed makes a new 디자인 판 handing that PNG
+// over, and 확정 판과 견주기 shows it; a 다시 그리기 that ends (ready or failed) while its screen was left reaches the screen
+// opened again; 시안 요청 waits while redrawing; the comparison has 나란히, and 실제 크기 keeps both pictures together.
+test('F04 확정한 시안을 다시 그린 안으로 새 판, 떠났다 와도 끝난 다시 그리기, 시안 요청 잠금, 나란히와 실제 크기', async () => {
+  test.skip(!pythonPath, 'AIXEL_TEST_PYTHON: the 게임 크기 미리보기 is the app\'s pixel script')
+  test.setTimeout(300_000)
+  registerBuiltinMethods()
+  const fixture = await prepareTaskFixture('F04')
+  try {
+    const lib = fixture.library
+    const style = await inkStyle(lib)
+    const asset = await character(lib, '초롱', style)
+    const a = await redrawPictures(asset)
+    const b = await redrawPictures(asset, 4)
+    const app = await launchTaskApp(fixture.userData, lib.root)
+    try {
+      const fake = await fakeStyleRuns(app)
+      const page = await openPage(app)
+      const reopen = async () => {
+        await button(page, '라이브러리').click()
+        await button(page, '초롱').click()
+        // A confirmed design opens on 픽셀 손질.
+        await expect(taskHead(page)).toHaveText('픽셀 손질')
+        await taskCard(page, '디자인 고르기').click()
+        await expect(taskHead(page)).toHaveText('디자인 고르기')
+      }
+      await button(page, '초롱').click()
+      await expect(taskHead(page)).toHaveText('디자인 고르기')
+      await pickFirst(page)
+      await button(page, '시안 1로 확정 · 게임 크기 미리보기').click()
+      await expect(taskCard(page, '디자인 고르기')).toContainText('확정함 · 1판', { timeout: 60_000 })
+      await expect(button(page, '시안 1 확정함')).toBeDisabled()
+
+      // 리뷰 3·7: the 시안 request waits; the screen left and opened again gets the answer.
+      await button(page, '다시 그리기').click()
+      await expect(status(page)).toHaveText(/^다시 그리는 중/)
+      await expect(page.locator('.why-slot', { hasText: '다시 그리는 중' })).toBeVisible()
+      await reopen()
+      await expect(status(page)).toHaveText(/^다시 그리는 중/)
+      await fake.release({ state: 'ready', ...a })
+      await expect(status(page)).toHaveText('다시 그림 · 받기 전')
+      await page.getByRole('region', { name: '다시 그린 안', exact: true }).getByRole('button', { name: '받기' }).click()
+      await expect(status(page)).toHaveText('다시 그린 안 받음')
+
+      // 리뷰 1: the same 시안 with the 다시 그린 안 is confirmed as 2판 and 픽셀 손질 gets that PNG.
+      await page.getByRole('group', { name: '쓸 그림' }).getByRole('button', { name: /게임 크기 미리보기/ }).click()
+      await expect(button(page, '시안 1 확정함')).toBeDisabled()
+      await page.getByRole('group', { name: '쓸 그림' }).getByRole('button', { name: /다시 그린 안/ }).click()
+      await button(page, '시안 1로 확정 · 다시 그린 안').click()
+      await expect(taskCard(page, '디자인 고르기')).toContainText('확정함 · 2판', { timeout: 60_000 })
+      await expect(button(page, '시안 1 확정함')).toBeDisabled()
+      const handed = await new StageStore<PixelDocument>(asset, '02-pixel').readDraft()
+      const cel = handed.document.layers[0].kind === 'pixel' ? handed.document.layers[0].cels.f1 : null
+      expect(cel?.image.hash).toBe(a.fitted.hash)
+
+      // 리뷰 4: 확정 판과 견주기 shows the 다시 그린 안 2판 handed over.
+      await page.locator('.design-card').nth(1).getByRole('button', { name: '이 시안 고르기' }).click()
+      const compare = page.getByRole('region', { name: '확정 판과 견주기' })
+      await expect(compare).toContainText('확정 2판 · 시안 1 · 다시 그린 안')
+      await page.locator('.design-card').nth(0).getByRole('button', { name: '이 시안 고르기' }).click()
+
+      // 리뷰 3: a failure while the screen was left.
+      await button(page, '다시 그리기').click()
+      await reopen()
+      await fake.release({ state: 'draw-failed', error: 'AI 응답 없음' })
+      await expect(status(page)).toHaveText('다시 그리지 못함')
+
+      // 리뷰 10·11: 나란히, and 실제 크기 with both pictures on the same 64×64 box.
+      await button(page, '다시 그리기').click()
+      await fake.release({ state: 'ready', ...b })
+      await expect(page.getByRole('region', { name: '다시 그린 안', exact: true })).toBeVisible()
+      const box = page.locator('.redraw-compare .redraw-compare-box')
+      await page.getByLabel('크기', { exact: true }).selectOption('1')
+      const layers = await box.locator('img').evaluateAll((imgs) => imgs.map((img) => {
+        const r = img.getBoundingClientRect()
+        return [r.x, r.y, r.width, r.height]
+      }))
+      expect(layers).toHaveLength(2)
+      expect(layers[0]).toEqual(layers[1])
+      expect(layers[0].slice(2)).toEqual([64, 64])
+      await page.getByRole('group', { name: '비교 방식' }).getByRole('button', { name: '나란히 · 끔' }).click()
+      await expect(box).toHaveCount(2)
+      const redrawCompare = page.getByRole('region', { name: '다시 그린 안 비교' })
+      await expect(redrawCompare.getByLabel('밀기')).toBeDisabled()
+      await expect(redrawCompare.getByLabel('투명도')).toBeDisabled()
+      await page.getByLabel('크기', { exact: true }).selectOption('8')
+      await shot(page, 'f04-side')
     } finally {
       await app.close()
     }

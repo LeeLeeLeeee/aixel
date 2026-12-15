@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import type { DesignPreview } from '../../../shared/characterTasks'
 import type { DesignCandidateRedraw, DesignFeature, DesignRedrawAction, DesignRedrawView, DesignStyleSeen, StageTarget } from '../../../shared/stages'
 import type { StyleRedrawResult } from '../../../shared/styles'
 import { useTaskDiff } from './TaskCompare'
@@ -13,9 +14,12 @@ function errorText(e: unknown): string {
   return e instanceof Error ? e.message : String(e)
 }
 
+export const UNREADABLE_STYLE = '화풍 사본 읽을 수 없음'
+
 export const FEATURE_COLORS = ['#7cc7ff', '#ffc23d', '#f5a3ff', '#8ef0a8', '#ff8f70', '#c0b3ff', '#ffe58a', '#9ad7d0']
 
-export const styleWord = (style: Pick<DesignStyleSeen, 'name' | 'version'> | null): string => style ? `${style.name} ${style.version}판` : '화풍 없음'
+export const styleWord = (style: Pick<DesignStyleSeen, 'name' | 'version'> | null): string =>
+  !style ? '화풍 없음' : style.version ? `${style.name} ${style.version}판` : style.name
 
 /** The asset's 다시 그리기 view, read again whenever one of its stages changes. */
 export function useDesignRedrawView(root: string, assetId: string): {
@@ -68,47 +72,19 @@ export function useDesignRedrawView(root: string, assetId: string): {
 
 type Box = { x: number; y: number; width: number; height: number }
 
-/** The drawn part of a picture (alpha, or what differs from the corner color), normalized; null while reading. */
-export function useForegroundBox(src: string | null): Box | null {
-  const [box, setBox] = useState<{ src: string; box: Box } | null>(null)
-  useEffect(() => {
-    if (!src) return
-    let live = true
-    const image = new Image()
-    image.onload = () => {
-      const canvas = document.createElement('canvas')
-      canvas.width = image.naturalWidth
-      canvas.height = image.naturalHeight
-      const ctx = canvas.getContext('2d')
-      if (!ctx || !canvas.width || !canvas.height) return
-      ctx.drawImage(image, 0, 0)
-      const { data, width, height } = ctx.getImageData(0, 0, canvas.width, canvas.height)
-      const corner = [data[0], data[1], data[2], data[3]]
-      const transparent = corner[3] < 16
-      let [x0, y0, x1, y1] = [width, height, -1, -1]
-      for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
-        const i = (y * width + x) * 4
-        const on = transparent ? data[i + 3] > 16
-          : Math.abs(data[i] - corner[0]) + Math.abs(data[i + 1] - corner[1]) + Math.abs(data[i + 2] - corner[2]) > 48
-        if (!on) continue
-        if (x < x0) x0 = x
-        if (y < y0) y0 = y
-        if (x > x1) x1 = x
-        if (y > y1) y1 = y
-      }
-      const found = x1 < 0 ? { x: 0, y: 0, width: 1, height: 1 }
-        : { x: x0 / width, y: y0 / height, width: (x1 - x0 + 1) / width, height: (y1 - y0 + 1) / height }
-      if (live) setBox({ src, box: found })
-    }
-    image.src = src
-    return () => {
-      live = false
-    }
-  }, [src])
-  return src && box?.src === src ? box.box : null
+type Fit = NonNullable<DesignPreview['fit']>
+type Size = { width: number; height: number }
+
+/**
+ * 리뷰 9: the 시안's body the converter kept and where it put it in the game picture, each as 0–1 of its picture, so a
+ * feature box on the 시안 goes to the 게임 크기 미리보기 the way the conversion moved it. Null when the converter did not say.
+ */
+export function fitShares(view: Pick<DesignPreview, 'fit' | 'sourceSize' | 'gameSize'> | null): { from: Box; to: Box } | null {
+  if (!view?.fit) return null
+  return { from: boxToShare(view.fit.source, view.sourceSize), to: boxToShare(view.fit.result, view.gameSize) }
 }
 
-/** A feature box on the 시안 placed on the 게임 크기 미리보기 by the two drawn parts (the conversion's crop and fit). */
+/** A feature box on the 시안 placed on the 게임 크기 미리보기 through the conversion's kept body and its place. */
 export function mapBox(box: Box, from: Box, to: Box): Box {
   return {
     x: to.x + (box.x - from.x) / from.width * to.width,
@@ -118,34 +94,46 @@ export function mapBox(box: Box, from: Box, to: Box): Box {
   }
 }
 
-/** How much the two pictures' drawn pixels overlap (same size only): shared ÷ either. */
-export function useSilhouetteOverlap(a: string | null, b: string | null): number | null {
+function loadImage(src: string): Promise<HTMLImageElement | null> {
+  return new Promise((resolve) => {
+    const image = new Image()
+    image.onload = () => resolve(image)
+    image.onerror = () => resolve(null)
+    image.src = src
+  })
+}
+
+function pixels(image: HTMLImageElement, size: Size, draw: (ctx: CanvasRenderingContext2D) => void): ImageData | null {
+  const canvas = document.createElement('canvas')
+  canvas.width = size.width
+  canvas.height = size.height
+  const ctx = canvas.getContext('2d')
+  if (!ctx) return null
+  draw(ctx)
+  return ctx.getImageData(0, 0, size.width, size.height)
+}
+
+/**
+ * 리뷰 8: 줄인 시안과 실루엣 겹침. The 시안 is shrunk into the game picture where the conversion put its kept body, then
+ * its silhouette and the 다시 그린 안's are compared: shared ÷ either, in percent. Null while counting or without both.
+ */
+export function useSilhouetteOverlap(shrink: { src: string; fit: Fit; size: Size } | null, redrawn: string | null): number | null {
   const [value, setValue] = useState<{ key: string; value: number | null } | null>(null)
-  const key = `${a}|${b}`
+  const key = shrink && redrawn ? `${shrink.src}|${JSON.stringify([shrink.fit, shrink.size])}|${redrawn}` : ''
   useEffect(() => {
-    if (!a || !b) return
+    if (!shrink || !redrawn) return
     let live = true
-    const load = (src: string) => new Promise<ImageData | null>((resolve) => {
-      const image = new Image()
-      image.onload = () => {
-        const canvas = document.createElement('canvas')
-        canvas.width = image.naturalWidth
-        canvas.height = image.naturalHeight
-        const ctx = canvas.getContext('2d')
-        if (!ctx) return resolve(null)
-        ctx.drawImage(image, 0, 0)
-        resolve(ctx.getImageData(0, 0, canvas.width, canvas.height))
-      }
-      image.onerror = () => resolve(null)
-      image.src = src
-    })
-    void Promise.all([load(a), load(b)]).then(([x, y]) => {
+    void Promise.all([loadImage(shrink.src), loadImage(redrawn)]).then(([source, drawn]) => {
       if (!live) return
-      if (!x || !y || x.width !== y.width || x.height !== y.height) return setValue({ key, value: null })
+      if (!source || !drawn || drawn.naturalWidth !== shrink.size.width || drawn.naturalHeight !== shrink.size.height) return setValue({ key, value: null })
+      const { source: s, result: r } = shrink.fit
+      const x = pixels(source, shrink.size, (ctx) => ctx.drawImage(source, s.x, s.y, s.width, s.height, r.x, r.y, r.width, r.height))
+      const y = pixels(drawn, shrink.size, (ctx) => ctx.drawImage(drawn, 0, 0))
+      if (!x || !y) return setValue({ key, value: null })
       let both = 0
       let either = 0
       for (let i = 3; i < x.data.length; i += 4) {
-        const p = x.data[i] > 0
+        const p = x.data[i] >= 128
         const q = y.data[i] > 0
         if (p && q) both++
         if (p || q) either++
@@ -329,7 +317,7 @@ export function RedrawCompare({ pictures, size, onClose }: {
   const [right, setRight] = useState<Side>('다시 그린 안')
   const [zoom, setZoom] = useState(size.width * 8 <= 640 ? 8 : 4)
   const [dark, setDark] = useState(true)
-  const [mode, setMode] = useState<'wipe' | 'overlay'>('wipe')
+  const [mode, setMode] = useState<'side' | 'wipe' | 'overlay'>('wipe')
   const [wipe, setWipe] = useState(50)
   const [opacity, setOpacity] = useState(60)
   const [a, b] = mode === 'overlay' ? ['아래', '위'] : ['왼쪽', '오른쪽']
@@ -363,6 +351,7 @@ export function RedrawCompare({ pictures, size, onClose }: {
       </div>
       <div className="redraw-compare-bar">
         <div className="seg" role="group" aria-label="비교 방식">
+          <button type="button" aria-pressed={mode === 'side'} onClick={() => setMode('side')}>나란히 · {mode === 'side' ? '켬' : '끔'}</button>
           <button type="button" aria-pressed={mode === 'wipe'} onClick={() => setMode('wipe')}>밀어 보기 · {mode === 'wipe' ? '켬' : '끔'}</button>
           <button type="button" aria-pressed={mode === 'overlay'} onClick={() => setMode('overlay')}>겹쳐 보기 · {mode === 'overlay' ? '켬' : '끔'}</button>
         </div>
@@ -374,27 +363,36 @@ export function RedrawCompare({ pictures, size, onClose }: {
           <span className="strong">{a} · {left}</span>
           <span className="strong">{b} · {right}</span>
         </div>
-        <div className="redraw-compare-box" style={{ width: w, height: h }}>
-          {layer(left, {})}
-          {layer(right, mode === 'wipe' ? { clipPath: `inset(0 0 0 ${wipe}%)` } : { opacity: opacity / 100 })}
-          {mode === 'wipe' ? <span className="redraw-wipe-line" style={{ left: `${wipe}%` }} /> : null}
-        </div>
+        {mode === 'side' ? (
+          <div className="redraw-compare-side">
+            <div className="redraw-compare-box" style={{ width: w, height: h }}>{layer(left, {})}</div>
+            <div className="redraw-compare-box" style={{ width: w, height: h }}>{layer(right, {})}</div>
+          </div>
+        ) : (
+          <div className="redraw-compare-box" style={{ width: w, height: h }}>
+            {layer(left, {})}
+            {layer(right, mode === 'wipe' ? { clipPath: `inset(0 0 0 ${wipe}%)` } : { opacity: opacity / 100 })}
+            {mode === 'wipe' ? <span className="redraw-wipe-line" style={{ left: `${wipe}%` }} /> : null}
+          </div>
+        )}
       </div>
     </section>
   )
 }
 
 /** The 다시 그린 안 card beside the comparison: 새로 그린 그림 → 맞춘 그림, counts, the features to look at, 받기/버리기. */
-export function RedrawResultCard({ result, previewSrc, features, palette, busy, onDecide }: {
+export function RedrawResultCard({ result, previewSrc, shrink, features, palette, busy, onDecide }: {
   result: { original: string; fitted: string; width: number; height: number; colors: number; outside: number | null }
   previewSrc: string | null
+  /** The 시안 and where the conversion put its body (줄인 시안), or null while the 게임 크기 미리보기 is not there. */
+  shrink: { src: string; fit: Fit; size: Size } | null
   features: DesignFeature[]
   palette: boolean
   busy: boolean
   onDecide: ((take: boolean) => void) | null
 }): React.JSX.Element {
   const diff = useTaskDiff(previewSrc, result.fitted)
-  const overlap = useSilhouetteOverlap(previewSrc, result.fitted)
+  const overlap = useSilhouetteOverlap(shrink, result.fitted)
   return (
     <section className="card redraw-result" aria-label="다시 그린 안">
       <h3>다시 그린 안</h3>
@@ -404,7 +402,7 @@ export function RedrawResultCard({ result, previewSrc, features, palette, busy, 
         <figure><img className="redraw-pixel" src={result.fitted} alt="다시 그린 안" /><figcaption className="hint">{result.width}×{result.height} · {result.colors}색</figcaption></figure>
       </div>
       <div className="task-line"><span className="hint">게임 크기 미리보기와 다른 픽셀</span><span>{previewSrc ? diff ? `${diff.length.toLocaleString()}개` : '세는 중' : '미리보기 없음'}</span></div>
-      <div className="task-line"><span className="hint">줄인 시안과 실루엣 겹침</span><span>{previewSrc ? overlap === null ? '세는 중' : `${overlap}%` : '미리보기 없음'}</span></div>
+      <div className="task-line"><span className="hint">줄인 시안과 실루엣 겹침</span><span>{shrink ? overlap === null ? '세는 중' : `${overlap}%` : '미리보기 없음'}</span></div>
       {palette ? <div className="task-line"><span className="hint">팔레트 밖 색</span><span>{result.outside ?? 0}개</span></div> : null}
       <h4>남길 특징 · 비교로 확인</h4>
       <div className="redraw-feature-list redraw-check-list">
@@ -437,8 +435,14 @@ export function StyleImagesColumn({ style, on }: { style: DesignStyleSeen | null
 }
 
 /** 「대표 그림과 나란히 · 켬/끔」, off with the reason when the 판 is not there to show. */
-export function SideBySideToggle({ style, on, setOn }: { style: DesignStyleSeen | null; on: boolean; setOn: (on: boolean) => void }): React.JSX.Element {
-  const why = !style ? '화풍 없음' : style.missing ? '찾을 수 없음' : null
+export function SideBySideToggle({ style, on, setOn, unreadable = false }: {
+  style: DesignStyleSeen | null
+  on: boolean
+  setOn: (on: boolean) => void
+  /** 리뷰 12: the 화풍 사본 the picture was asked with cannot be read. */
+  unreadable?: boolean
+}): React.JSX.Element {
+  const why = unreadable ? UNREADABLE_STYLE : !style ? '화풍 없음' : style.missing ? '찾을 수 없음' : null
   return (
     <span className="redraw-toggle-wrap">
       <button type="button" className="btn" aria-pressed={on && !why} disabled={why !== null} onClick={() => setOn(!on)}>

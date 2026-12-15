@@ -222,10 +222,31 @@ def fit_layer_candidates(run_dir):
             (out / f"{candidate.stem}-error.txt").write_text(f"{candidate.stem}: {error}", encoding="utf-8")
 
 
+def source_body(working, cols=None, rows=None):
+    """W79 리뷰 9: [x, y, w, h] in source pixels of the body the converter keeps (specks dropped) in its working picture.
+    cols and rows give the working column and row of each source column and row (a grid or a resize); None when the
+    working picture is the source itself."""
+    body = pixel.drop_specks(np.where((working[..., 3] >= pixel.ALPHA)[..., None], working, 0))
+    ys, xs = np.nonzero(body[..., 3])
+    if not len(xs):
+        return None
+    x0, x1, y0, y1 = int(xs.min()), int(xs.max()), int(ys.min()), int(ys.max())
+    if cols is not None:
+        sx, sy = np.flatnonzero((cols >= x0) & (cols <= x1)), np.flatnonzero((rows >= y0) & (rows <= y1))
+        x0, x1, y0, y1 = int(sx.min()), int(sx.max()), int(sy.min()), int(sy.max())
+    return [x0, y0, x1 - x0 + 1, y1 - y0 + 1]
+
+
+def resize_index(n, m):
+    """The column of an m-wide resize each of n source columns falls in."""
+    return np.minimum(m - 1, (np.arange(n) * m) // n)
+
+
 def pixelize(image, spec, run_dir):
     width, height = spec["width"], spec["height"]
     fit = spec.get("fit", "stand")
     if fit == "canvas":
+        spec["sourceBody"] = [0, 0, int(image.shape[1]), int(image.shape[0])]
         colors = spec["palette"] or suggested_palette(image, spec["maxColors"])
         design = np.asarray(Image.fromarray(image).resize((width, height), Image.Resampling.BOX))
         return pixel.to_palette(design, colors), colors, None, None, fit, width, design
@@ -240,6 +261,7 @@ def pixelize(image, spec, run_dir):
         from kinds_picture import area_sample, place_design, trim
 
         figure = trim(image)
+        spec["sourceBody"] = source_body(image)
         if figure is None:
             raise empty_design("흩어진 작은 점을 지우고 나니 본체가 없습니다.")
         grid = {"gridContrast": 0}
@@ -272,6 +294,7 @@ def pixelize(image, spec, run_dir):
             raise StageFailure("size", "논리 크기로 줄일 수 없습니다.", "입력한 크기가 원본 PNG보다 큽니다.",
                                "논리 크기는 원본을 줄일 때 씁니다.", f"가로·세로를 원본 이하로 적어 주세요. {size_hint(image, want)}")
         figure = np.asarray(Image.fromarray(image).resize((w, h), Image.Resampling.BOX))
+        spec["sourceBody"] = source_body(figure, resize_index(image.shape[1], w), resize_index(image.shape[0], h))
         colors = spec["palette"] or suggested_palette(figure, spec["maxColors"])
         design = np.where((figure[..., 3] >= pixel.ALPHA)[..., None], figure, 0)
         figure = pixel.to_palette(figure, colors)
@@ -298,6 +321,12 @@ def pixelize(image, spec, run_dir):
     # A weak grid often comes from smooth artwork or from a sprite already at its pixel size.
     if grid["gridContrast"] < 0.06:
         figure = image
+        spec["sourceBody"] = source_body(image)
+    elif "blockSize" in grid and "offset" in grid:
+        (sx, sy), (ox, oy) = grid["blockSize"], grid["offset"]
+        spec["sourceBody"] = source_body(figure, pixel.block_index(image.shape[1], sx, ox), pixel.block_index(image.shape[0], sy, oy))
+    else:
+        spec["sourceBody"] = source_body(figure, resize_index(image.shape[1], figure.shape[1]), resize_index(image.shape[0], figure.shape[0]))
 
     colors = spec["palette"] or suggested_palette(figure, spec["maxColors"])
     design = np.where((figure[..., 3] >= pixel.ALPHA)[..., None], figure, 0)
@@ -764,7 +793,16 @@ def main(run_dir):
     (run_dir / "checks.json").write_text(json.dumps({
         "palette": colors, "checks": checks, "proposals": proposals, "skipped": skips.skipped, "grid": grid, **cleanup,
         "canvas": {"width": int(image.shape[1]), "height": int(image.shape[0])}, "widenedFrom": spec.get("widenedFrom"),
+        **fit_report(spec.get("sourceBody"), image),
     }, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+
+def fit_report(source, image):
+    """W79 리뷰 9: the 시안's kept body and where the conversion put it, so the app moves feature boxes the same way."""
+    ys, xs = np.nonzero(image[..., 3])
+    if source is None or not len(xs):
+        return {}
+    return {"fit": {"source": source, "result": [int(xs.min()), int(ys.min()), int(xs.max() - xs.min() + 1), int(ys.max() - ys.min() + 1)]}}
 
 
 if __name__ == "__main__":

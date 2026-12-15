@@ -715,6 +715,8 @@ export interface DesignCandidateRedraw {
   pose: 'free' | 'mannequin'
   /** The 화풍 판 the 시안 was asked with, or null (화풍 없음). */
   style: DesignStyleSeen | null
+  /** 리뷰 12: the 시안 request record or its 화풍 사본 cannot be read (다시 그리기 off; not the same as 화풍 없음). */
+  styleUnreadable: boolean
   /** null until 제안 받기 answered or the person added one. */
   features: DesignFeature[] | null
   /** 빠짐: taken out, kept to 되살리기. */
@@ -734,6 +736,8 @@ export interface DesignRedrawView {
   /** The palette the asset converts to (fixed colors), or null when 02 picks one. */
   palette: { name: string | null; colors: string[] } | null
   candidates: Record<string, DesignCandidateRedraw>
+  /** 리뷰 1·4: by design version, the 다시 그린 안 it handed to 픽셀 손질 (versions not listed handed the 게임 크기 미리보기). */
+  confirmed: Record<string, { candidateId: string; runId: string; src: string; width: number; height: number }>
 }
 
 export type DesignRedrawAction =

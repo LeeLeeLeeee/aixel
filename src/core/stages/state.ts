@@ -56,7 +56,7 @@ import { holdWhy, readHold, refuseHeld } from '../migrationHold'
 import { readCharacterElevation, saveCharacterElevation } from '../library'
 import { checkSettingsView, checkTrial, offRowsFor, offRowsOf, readCheckSettings, readLibraryCheckDefaults, writeCheckSettings } from '../checkSettings'
 import { checkIsOff, checkKeyOf, type CheckOffRow, type CheckSettingsView } from '../../shared/checkSettings'
-import { confirmWhy, stageState, stageVersionMatch, type DraftFacts } from './stageStatus'
+import { ALREADY_CONFIRMED, confirmWhy, stageState, stageVersionMatch, type DraftFacts } from './stageStatus'
 
 export const isTileKindStage = (id: string): id is (typeof TILE_KIND_STAGE_IDS)[number] =>
   TILE_KIND_STAGE_IDS.some((stageId) => stageId === id)
@@ -1108,14 +1108,15 @@ export async function confirmStage(target: StageTarget, seenHash: string, note?:
 }
 
 /** The caller holds the asset graph lock. */
-export async function confirmPixelStageInLock(ctx: StageContext, seenHash: string, note?: ConfirmNote | null) {
+/** `again`: W79 디자인 고르기 confirms the same 시안 again when it hands another picture over (다시 그린 안). */
+export async function confirmPixelStageInLock(ctx: StageContext, seenHash: string, note?: ConfirmNote | null, again = false) {
   const draft = await readDraft(ctx)
   if (!draft || draft.origin?.pending || documentHash(draft.document) !== seenHash) {
     throw new Error('확정하려던 사이 작업본이 바뀌었습니다. 바뀐 작업본을 보고 다시 확정해 주세요.')
   }
   if (activePoseInputs(ctx.id, draft.origin)) throw new Error(POSE_TASK_CONFIRM_WHY)
   const view = await viewStage(ctx)
-  if (view.confirmWhy) throw new Error(view.confirmWhy)
+  if (view.confirmWhy && !(again && view.confirmWhy === ALREADY_CONFIRMED)) throw new Error(view.confirmWhy)
   const checked = confirmNote(view, note)
   // M19: the keys the view above actually left out (judged under the graph lock).
   const off = (view.checksOff ?? []).map(({ key }) => key)

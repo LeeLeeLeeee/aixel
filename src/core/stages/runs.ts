@@ -1,5 +1,6 @@
 import { activePoseInputs, resolveStageSource, samePoseInput } from './taskInputs'
 import { pixelTaskRunHash } from './taskCleanup'
+import { redrawRunning } from './designRedraw'
 import { execFile } from 'node:child_process'
 import { openBodyPlan, startBodyPlan } from '../bodyPlanLibrary'
 import { characterView, partsSourceProblem, partsText, readPartsSource } from '../partsToBody'
@@ -27,6 +28,7 @@ import { readAssetOutput, pinnedAssetInputs } from './assetInputs'
 import { KIND_JUDGED_STAGES, type RunScope } from '../../shared/kinds'
 import { cleanCellSpans, PIXEL_LOGICAL_SIZE_MAX, readCleanFields, type CleanupPlan, type CleanupReview, type RunCleanupPreviewRequest, type RunResult, type PixelLogicalSize, type RunStartRequest, type RunTask } from '../../shared/runs'
 import type { CellPoint, Proposal, StageCheck, StageDefaults, StageTarget } from '../../shared/stages'
+import type { PixelBox } from '../../shared/characterTasks'
 import { MEASURE_WORDS, timesText } from '../../shared/bodySize'
 import { drawPose } from '../../shared/drawPose'
 import { posedModel, screenBounds } from '../../shared/mannequinModel'
@@ -171,6 +173,8 @@ export async function prepareStageRun(request: RunStartRequest, options: Prepare
   const guide = await readFile(join(resourceRoot, 'resources', 'stages', `${guideName}.md`), 'utf8')
   // Reading the draft and the inputs, and checking them, happen under the lock: another run cannot move them in between.
   return graphLock(ctx.asset, async () => {
+    // W79 리뷰 7: the 시안 list stays as it is while a 다시 그리기 of one of them goes on.
+    if (ctx.id === DESIGN && task.kind !== 'check' && await redrawRunning(ctx.asset)) throw new Error('다시 그리기가 끝난 뒤 시안을 요청해 주세요.')
     const draft = await readDraft(ctx)
     const redo = task.kind === 'redo' ? task.redo : null
     const pixelSelectionHash = redo?.kind === 'painted' && draft ? await pixelTaskRunHash(ctx, draft) : null
@@ -879,7 +883,17 @@ export async function convertCharacterDesign(
     const failed = report.checks.find(({ level, ok }) => level === 'block' && !ok)
     if (failed) throw pixelFailure(failed.text)
   }
-  return { bytes, image, colors, palette: report.palette, checks: report.checks, proposals: report.proposals, skipped: report.skipped ?? [] }
+  return { bytes, image, colors, palette: report.palette, checks: report.checks, proposals: report.proposals, skipped: report.skipped ?? [], fit: designFit(report.fit) }
+}
+
+/** W79 리뷰 9: the 시안 body the converter kept and where it put it (`stage.py` fit_report), or null. */
+function designFit(value: unknown): { source: PixelBox; result: PixelBox } | null {
+  const box = (v: unknown): PixelBox | null => Array.isArray(v) && v.length === 4 && v.every((n) => Number.isInteger(n) && n >= 0) && v[2] > 0 && v[3] > 0
+    ? { x: v[0], y: v[1], width: v[2], height: v[3] } : null
+  if (!value || typeof value !== 'object') return null
+  const { source, result } = value as Record<string, unknown>
+  const [s, r] = [box(source), box(result)]
+  return s && r ? { source: s, result: r } : null
 }
 
 /**
@@ -1126,11 +1140,11 @@ async function runPixelScript(prepared: Pick<PreparedStageRun, 'resourceRoot'>, 
 }
 
 async function readPixelReport(dir: string): Promise<{
-  palette: string[]; checks: StageCheck[]; proposals: Proposal[]; skipped?: SkippedCheck[]; cleaned?: unknown; cleanedCells?: unknown
+  palette: string[]; checks: StageCheck[]; proposals: Proposal[]; skipped?: SkippedCheck[]; cleaned?: unknown; cleanedCells?: unknown; fit?: unknown
 }> {
   const report = await readJson(join(dir, 'checks.json')).catch((error: unknown) => {
     throw pixelFailure('픽셀 스크립트의 검사 결과를 읽을 수 없습니다.', error)
-  }) as { palette: string[]; checks: StageCheck[]; proposals: Proposal[]; skipped?: SkippedCheck[]; cleaned?: unknown; cleanedCells?: unknown }
+  }) as { palette: string[]; checks: StageCheck[]; proposals: Proposal[]; skipped?: SkippedCheck[]; cleaned?: unknown; cleanedCells?: unknown; fit?: unknown }
   if (!Array.isArray(report?.palette) || !report.palette.length || !report.palette.every(isHexColor) ||
     !Array.isArray(report.checks) || !Array.isArray(report.proposals)) {
     throw pixelFailure('픽셀 스크립트의 검사 결과를 읽을 수 없습니다.')
