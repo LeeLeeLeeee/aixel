@@ -266,7 +266,7 @@ test('F01 남길 특징, 이미지 개선 받기, 픽셀화 받기와 확정, �
       }))
       expect(layers).toHaveLength(2)
       expect(layers[0]).toEqual(layers[1])
-      await expect(page.locator('.px-draft img')).toHaveCount(0)
+      await expect(page.locator('.px-draft img')).toBeHidden()
       await page.locator('.px-draft summary').click()
       await expect(page.locator('.px-draft img[alt="앱 초안"]')).toBeVisible()
       await shot(page, 'f01-pixelize-compare')
