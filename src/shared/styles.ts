@@ -185,10 +185,25 @@ export interface StyleRedrawRequest extends StyleCandidateTarget {
 }
 
 export type StyleRedrawResult =
+  | { state: 'improved'; original: StyleImageRef }
   | { state: 'ready'; original: StyleImageRef; fitted: StyleImageRef }
   | { state: 'draw-failed'; error: string }
   | { state: 'fit-failed'; original: StyleImageRef; error: string }
   | { state: 'canceled' }
+
+export interface PixelizationSize {
+  width: number
+  height: number
+  characterHeight: number
+}
+
+export type PixelizationTarget = StyleCandidateTarget & { runId: string }
+
+export interface PixelizationRequest extends PixelizationTarget {
+  source: 'improved' | 'design'
+  features: StyleFeature[]
+  targetSize?: PixelizationSize
+}
 
 export interface AixelStyleRunApi {
   infer(input: StyleInferenceInput): Promise<StyleInferenceReply>
@@ -197,6 +212,8 @@ export interface AixelStyleRunApi {
   suggestFeatures(target: StyleCandidateTarget): Promise<StyleReply<StyleFeature[]>>
   redraw(input: StyleRedrawRequest): Promise<StyleReply<StyleRedrawResult>>
   cancelRedraw(input: Pick<StyleRedrawRequest, 'root' | 'assetId' | 'stageId' | 'candidateId' | 'runId'>): Promise<StyleReply<void>>
+  pixelize(input: PixelizationRequest): Promise<StyleReply<void>>
+  cancelPixelize(input: PixelizationTarget): Promise<StyleReply<void>>
 }
 
 export type AixelStylesApi = AixelStyleStorageApi & AixelStyleRunApi
@@ -207,7 +224,9 @@ export const STYLE_RUN_IPC = {
   test: 'styles:test',
   suggestFeatures: 'styles:suggest-features',
   redraw: 'styles:redraw',
-  cancelRedraw: 'styles:cancel-redraw'
+  cancelRedraw: 'styles:cancel-redraw',
+  pixelize: 'styles:pixelize',
+  cancelPixelize: 'styles:cancel-pixelize'
 } as const satisfies Record<keyof AixelStyleRunApi, string>
 
 export const STYLE_IPC = {

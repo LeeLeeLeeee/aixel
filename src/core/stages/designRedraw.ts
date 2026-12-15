@@ -24,6 +24,7 @@ const filePath = (asset: AssetHandle): string => join(asset.dir, 'design-redraw.
 interface StoredPicture { original: StyleImageRef; fitted: StyleImageRef }
 type StoredOutcome =
   | ({ state: 'ready' } & StoredPicture)
+  | { state: 'improved'; original: StyleImageRef }
   | { state: 'draw-failed'; error: string }
   | { state: 'fit-failed'; original: StyleImageRef; error: string }
   | { state: 'canceled' }
@@ -34,6 +35,7 @@ interface CandidateRecord {
   running: { runId: string; startedAt: string } | null
   last: ({ runId: string; at: string } & StoredOutcome) | null
   received: ({ runId: string; at: string } & StoredPicture) | null
+  improved?: { runId: string; at: string; original: StyleImageRef }
   use: 'preview' | 'redraw'
 }
 
@@ -162,6 +164,7 @@ async function outcomeView(asset: AssetHandle, outcome: StoredOutcome, palette: 
     return { state: 'ready', original: await blobUrl(asset, outcome.original), fitted: f.src, fittedHash: f.hash, width: f.width, height: f.height, colors: f.colors, outside: f.outside }
   }
   if (outcome.state === 'fit-failed') return { state: 'fit-failed', original: await blobUrl(asset, outcome.original), error: outcome.error }
+  if (outcome.state === 'improved') return { state: 'improved', original: await blobUrl(asset, outcome.original) }
   return outcome
 }
 
@@ -169,6 +172,8 @@ export async function readDesignRedraw(target: StageTarget): Promise<DesignRedra
   const { asset } = await stageContext({ ...target, stageId: '01-design' })
   const file = await readFile(asset)
   const palette = await assetPalette(asset)
+  const defaults = (await readCharacterSpec(asset).catch(() => null))?.defaults
+  const pixelizationDefaults = defaults ? { ...defaults.canvas, characterHeight: defaults.characterHeight } : null
   const own = await readAssetStyleSnapshot(asset).then((snapshot) => ({ snapshot }), () => null)
   // 리뷰 12: a 화풍 the request names whose copy cannot be read is 찾을 수 없음 (다시 찾기, 다른 화풍 고르기), not 화풍 없음.
   let style: DesignRedrawView['style'] = own ? null : await unreadableOwnStyle(asset)
@@ -199,6 +204,7 @@ export async function readDesignRedraw(target: StageTarget): Promise<DesignRedra
     const record = { ...emptyRecord(), ...file.candidates[candidate.id] }
     const running = record.running && live.has(record.running.runId) ? record.running : null
     const last = record.running && !running ? { runId: record.running.runId, at: record.running.startedAt, state: 'canceled' as const } : record.last
+    const improved = record.improved ?? record.received
     candidates[candidate.id] = {
       pose: request.pose, style: styleSeen, styleUnreadable, features: record.features, removed: record.removed, running,
       last: last ? { runId: last.runId, at: last.at, ...await outcomeView(asset, last, palette?.colors ?? null).catch((e: unknown) => ({ state: 'draw-failed' as const, error: messageOf(e) })) } : null,
@@ -207,6 +213,9 @@ export async function readDesignRedraw(target: StageTarget): Promise<DesignRedra
         const f = await fittedFacts(asset, r.fitted, palette?.colors ?? null)
         return { runId: r.runId, at: r.at, original: await blobUrl(asset, r.original), fitted: f.src, fittedHash: f.hash, width: f.width, height: f.height, colors: f.colors, outside: f.outside }
       })().catch(() => null) : null,
+      improved: improved ? await blobUrl(asset, improved.original)
+        .then((src) => ({ runId: improved.runId, at: improved.at, src }), () => null) : null,
+      pixelization: { running: null, last: null, received: null },
       use: record.use === 'redraw' && record.received ? 'redraw' : 'preview'
     }
   }
@@ -215,7 +224,7 @@ export async function readDesignRedraw(target: StageTarget): Promise<DesignRedra
     const f = await fittedFacts(asset, used.fitted, null).catch(() => null)
     if (f) confirmed[version] = { candidateId: used.candidateId, runId: used.runId, src: f.src, width: f.width, height: f.height }
   }
-  return { style, palette, candidates, confirmed }
+  return { style, palette, pixelizationDefaults, candidates, confirmed }
 }
 
 /** The asset's 화풍 when its request names one whose copy cannot be read: 찾을 수 없음, named from the library if it can. */
@@ -240,12 +249,14 @@ function messageOf(error: unknown): string {
 function storedOutcome(result: StyleRedrawResult): StoredOutcome {
   if (result.state === 'ready') return { state: 'ready', original: result.original, fitted: result.fitted }
   if (result.state === 'fit-failed') return { state: 'fit-failed', original: result.original, error: String(result.error) }
+  if (result.state === 'improved') return { state: 'improved', original: result.original }
   if (result.state === 'draw-failed') return { state: 'draw-failed', error: String(result.error) }
   return { state: 'canceled' }
 }
 
 async function checkPictures(asset: AssetHandle, result: StyleRedrawResult): Promise<void> {
-  const refs = result.state === 'ready' ? [result.original, result.fitted] : result.state === 'fit-failed' ? [result.original] : []
+  const refs = result.state === 'ready' ? [result.original, result.fitted]
+    : result.state === 'fit-failed' || result.state === 'improved' ? [result.original] : []
   for (const ref of refs) {
     if (!ref || typeof ref.hash !== 'string' || !(await asset.blobs.has({ hash: ref.hash, ext: 'png' }))) {
       throw new Error('다시 그린 그림을 에셋에서 찾을 수 없습니다.')
@@ -320,14 +331,20 @@ export async function actDesignRedraw(target: StageTarget, action: DesignRedrawA
         record.running = null
         record.last = { runId: action.runId, at: new Date().toISOString(), state: 'canceled' }
         break
-      case 'decide':
-        if (record.last?.runId !== action.runId || record.last.state !== 'ready') throw new Error('받을 다시 그린 안이 없습니다.')
-        if (action.take) {
-          record.received = { runId: record.last.runId, at: new Date().toISOString(), original: record.last.original, fitted: record.last.fitted }
+      case 'decide': {
+        const last = record.last
+        if (last?.runId !== action.runId || (last.state !== 'ready' && last.state !== 'improved')) throw new Error('받을 개선한 시안이 없습니다.')
+        const at = new Date().toISOString()
+        if (action.take && last.state === 'ready') {
+          record.received = { runId: last.runId, at, original: last.original, fitted: last.fitted }
           record.use = 'redraw'
         }
+        if (action.take && last.state === 'improved') record.improved = { runId: last.runId, at, original: last.original }
         record.last = null
         break
+      }
+      case 'decide-pixelization':
+        throw new Error('받을 픽셀화 결과가 없습니다.')
       case 'use':
         if (action.use === 'redraw' && !record.received) throw new Error('받은 다시 그린 안이 없습니다.')
         record.use = action.use

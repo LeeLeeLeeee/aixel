@@ -73,7 +73,7 @@ async function characterCandidate(target: StyleCandidateTarget) {
 }
 
 export function registerStyleRuns(getStageRunOptions: () => Promise<PrepareStageOptions>): void {
-  const handlers: AixelStyleRunApi = {
+  const handlers: Omit<AixelStyleRunApi, 'pixelize' | 'cancelPixelize'> = {
     async infer(input) {
       const { root, runId } = input
       const target = parseStyleTarget(input.target)

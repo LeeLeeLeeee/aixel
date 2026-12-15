@@ -186,4 +186,6 @@ export function registerStyleIpc(): void {
   registerRun('suggestFeatures', (api, input) => api.suggestFeatures?.(input))
   registerRun('redraw', (api, input) => api.redraw?.(input))
   registerRun('cancelRedraw', (api, input) => api.cancelRedraw?.(input))
+  registerRun('pixelize', (api, input) => api.pixelize?.(input))
+  registerRun('cancelPixelize', (api, input) => api.cancelPixelize?.(input))
 }
