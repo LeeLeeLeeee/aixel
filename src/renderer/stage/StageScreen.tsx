@@ -1,3 +1,4 @@
+import { LayeredEffectsWorkspace } from '../workspace/effects/LayeredEffectsWorkspace'
 import { LayeredSendDialog } from '../layers/LayeredSendDialog'
 import { LayersStage } from './LayersStage'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -268,6 +269,9 @@ function StagesScreen(props: StagesScreenProps): React.JSX.Element {
         <p className="note page">단계를 읽는 중입니다…</p>
       </div>
     )
+  }
+  if (!props.classic && settings?.workspace && stage.kindPanel?.layered?.kind === 'effect') {
+    return <LayeredEffectsWorkspace key={assetId} {...props} stage={stage} view={stage.kindPanel.layered} applyStage={applyStage} />
   }
   const effectFrames = stages.find(({ def }) => def.id === EFFECT_FRAMES_STAGE)
   const effectFinish = stages.find(({ def }) => def.id === EFFECT_FINISH_STAGE)

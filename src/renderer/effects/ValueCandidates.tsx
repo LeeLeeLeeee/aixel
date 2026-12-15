@@ -19,7 +19,7 @@ function runLine(run: ValueRequestRunView): string {
  * 값 편집기의 「값 후보」 칸(설계 3-2절): 말로 요청 → Codex 값 후보 3개를 함께 재생하고, 하나를 골라 무대에서 작업본과 견준 뒤 씁니다.
  * 그림은 만들지 않고 값만 받습니다. 칸 크기는 정해 두어 후보가 와도 편집기가 밀리지 않습니다.
  */
-export function ValueCandidates({ root, assetId, working, palettes, onUse, onCompare }: ValueCandidatesProps): React.JSX.Element {
+export function ValueCandidates({ root, assetId, working, palettes, onUse, onCompare, workspace = false }: ValueCandidatesProps & { workspace?: boolean }): React.JSX.Element {
   const [view, setView] = useState<ValueRequestView | null>(null)
   const [request, setRequest] = useState('')
   const [again, setAgain] = useState('')
@@ -30,7 +30,7 @@ export function ValueCandidates({ root, assetId, working, palettes, onUse, onCom
   const [busy, setBusy] = useState(false)
   // W65: before any request the panel is one folded line; once opened, or with a request on record, the three slots
   // keep their size so candidates arriving do not move the editor.
-  const [opened, setOpened] = useState(false)
+  const [opened, setOpened] = useState(workspace)
 
   const read = (): void => void window.aixelValueCandidates.latest(root, assetId).then(setView)
   useEffect(() => {

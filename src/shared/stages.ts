@@ -20,7 +20,7 @@ import type { PropCanvasResult, PropCanvasSide, PropCanvasSize, PropCanvasView }
 import type { DirectionPicture, DirectionSetName } from './rig'
 import type { PixelLogicalSize, RunRigSnapshot, RunTool } from './runs'
 import type { CheckOffRow, CheckSettingsView } from './checkSettings'
-import type { LayerPictureHistory, LayerPictureRequest, LayerPictureResize, LayerPictureResult, LayerPictureSelection } from './layered/pictureRequests'
+import type { LayerPictureHistory, LayerPicturePaint, LayerPictureRequest, LayerPictureResize, LayerPictureResult, LayerPictureSelection } from './layered/pictureRequests'
 
 /** A cell on the canvas, from the top-left. Painted areas and check marks are composite cells (not per layer). */
 export interface CellPoint {
@@ -575,7 +575,7 @@ export interface AixelStagesApi extends AixelCharacterTaskCommands {
   transformTile(target: StageTarget, transform: TileTransform, draftHash: string): Promise<StageResult>
   layerPictureHistory(target: StageTarget): Promise<LayerPictureHistory>
   requestLayerPictures(target: StageTarget, seenHash: string, request: LayerPictureRequest): Promise<LayerPictureResult>
-  putLayerImage(target: StageTarget, seenHash: string, layerId: string, png: string | LayerPictureSelection): Promise<StageResult>
+  putLayerImage(target: StageTarget, seenHash: string, layerId: string, png: string | LayerPictureSelection | LayerPicturePaint): Promise<StageResult>
   resizeLayerPicture(target: StageTarget, seenHash: string, layerId: string, resize: LayerPictureResize): Promise<StageResult>
   setFinish(target: StageTarget, finish: KindFinish, draftHash: string): Promise<StageResult>
   /** M41 06 움직임: one undoable edit of `finish.motion` with its reason (m41-tile-motion.md 1-2). */
@@ -590,6 +590,7 @@ export interface AixelStagesApi extends AixelCharacterTaskCommands {
   setTilesetMotion(target: { root: string; assetId: string }, on: boolean): Promise<{ ok: true } | { ok: false; error: string }>
   /** M6a. Undoes the draft's newest edit when it changed only the finishing values (05 has no editor to undo in). */
   undoFinish(target: StageTarget, draftHash: string): Promise<StageResult>
+  editLayerHistory(target: StageTarget, action: { type: 'undo' | 'redo'; id: string; hash: string }): Promise<StageResult>
   /** M37 (m37-layers.md 3-5): 레이어 편집 saves the whole layer document as one undoable edit with its reason. */
   setLayered(target: StageTarget, seenHash: string, next: LayeredDoc, reason: string): Promise<StageResult>
   /** M33b. 이펙트 04 프레임의 컷 시간을 한 편집으로 바꿉니다(시간 막대의 「시간 저장」). */
@@ -668,6 +669,7 @@ export const STAGE_IPC = {
   resizeLayerPicture: 'stages:resize-layer-picture',
   undoFinish: 'stages:undo-finish',
   setLayered: 'stages:set-layered',
+  editLayerHistory: 'stages:edit-layer-history',
   prepareEffectWorkspace: 'stages:prepare-effect-workspace',
   setEffectCutMark: 'stages:set-effect-cut-mark',
   setCutDurations: 'stages:set-cut-durations',

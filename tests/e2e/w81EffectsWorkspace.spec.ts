@@ -1,9 +1,12 @@
-import { _electron as electron, expect, test } from '@playwright/test'
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { _electron as electron, expect, test, type Page } from '@playwright/test'
+import { cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { prepareEffectWorkspace } from '../../src/core/effectFrames'
 import { writeJsonAtomic } from '../../src/core/fsx'
+import { openAsset } from '../../src/core/asset'
+import { colors, layeredEffect, magicCircle } from '../fixtures/layeredEffects'
+import { openNewAsset } from './newAsset'
 import { createLibrary, libraryPaths } from '../../src/core/library'
 import { registerBuiltinMethods } from '../../src/core/methods'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
@@ -17,6 +20,30 @@ import { EFFECT_FINISH_STAGE, EFFECT_FRAMES_STAGE } from '../../src/shared/kinds
 import { RUN_IPC } from '../../src/shared/runs'
 import { STAGE_IPC, type StageTarget } from '../../src/shared/stages'
 import { pauseIpc } from './taskFixture'
+
+async function sendEffect(page: Page, name: string): Promise<void> {
+  await page.getByRole('button', { name: '게임에 보내기', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: `게임에 보내기 · ${name}` })
+  await dialog.getByLabel('검사 기준 게임').selectOption('w81-d4')
+  await dialog.getByRole('button', { name: '게임에 보내기', exact: true }).click()
+  await expect(dialog.getByRole('button', { name: '보냄', exact: true })).toBeVisible()
+}
+
+async function expectClassicBundle(temp: string, root: string, name: string, assetId: string): Promise<void> {
+  const classic = join(temp, 'classic')
+  const app = await electron.launch({
+    args: ['.', `--user-data-dir=${join(temp, 'classic-user')}`], env: { ...process.env, AIXEL_LIBRARY: classic }
+  })
+  try {
+    const page = await app.firstWindow()
+    await page.getByRole('button', { name, exact: true }).click()
+    await sendEffect(page, name)
+    const manifest = async (library: string) => JSON.parse(await readFile(join(libraryPaths.export(library, assetId), 'export.json'), 'utf8'))
+    expect((await manifest(classic)).files).toEqual((await manifest(root)).files)
+  } finally {
+    await app.close()
+  }
+}
 
 test('그림 이펙트 작업 화면에서 컷을 잠그고, 빈 컷을 받고, 다시 그린 후보를 비교하고, 한 번만 마무리한다', async () => {
   test.setTimeout(90_000)
@@ -42,7 +69,9 @@ test('그림 이펙트 작업 화면에서 컷을 잠그고, 빈 컷을 받고, 
     const user = join(temp, 'user')
     const bin = join(temp, 'bin')
     await Promise.all([mkdir(user), mkdir(bin)])
-    await writeFile(join(user, 'stage-settings.json'), JSON.stringify({ workspace: true, defaultTool: 'codex', agyDraw: false }))
+    await writeFile(join(user, 'stage-settings.json'), JSON.stringify({
+      workspace: true, defaultTool: 'codex', agyDraw: false, pythonPath: process.env.AIXEL_TEST_PYTHON
+    }))
     await writeFile(join(bin, 'codex'), [
       '#!/bin/sh', 'mkdir -p out',
       'cp reference-01.png out/candidate-1.png',
@@ -300,6 +329,198 @@ test('이전 프레임 판의 마무리 결과를 버리고 fx 레이어를 고�
     } finally {
       await app.close()
     }
+  } finally {
+    await rm(temp, { recursive: true, force: true })
+  }
+})
+
+test('레이어 이펙트에서 시간 막대를 저장하고 고른 컷만 칠하며 늦은 그림은 받지 않는다', async () => {
+  test.setTimeout(60_000)
+  registerBuiltinMethods()
+  const temp = await mkdtemp(join(tmpdir(), 'aixel-w81-layer-time-'))
+  try {
+    const lib = await createLibrary(join(temp, 'library'), '레이어 시험')
+    const name = '시간표 마법진'
+    const assetId = await layeredEffect(lib, name, magicCircle)
+    await writeJsonAtomic(join(libraryPaths.profiles(lib.root), 'w81-d4.json'), {
+      schemaVersion: 1, gameId: 'w81-d4', version: 1, view: 'side', tileSize: { width: 16, height: 16 },
+      palette: colors, style: null, referenceHeight: 44, characters: [], items: []
+    })
+    const asset = await openAsset(lib, assetId)
+    const target = { root: lib.root, assetId, stageId: '04-layers' }
+    const store = new StageStore<PixelDocument>(asset, target.stageId)
+    const layer = async () => (await store.readDraft()).document.layered!.layers.find(({ id }) => id === 'rune')!
+    const user = join(temp, 'user')
+    const bin = join(temp, 'bin')
+    await Promise.all([mkdir(user), mkdir(bin)])
+    await writeFile(join(user, 'stage-settings.json'), JSON.stringify({
+      workspace: true, defaultTool: 'codex', agyDraw: false, pythonPath: process.env.AIXEL_TEST_PYTHON
+    }))
+    await writeFile(join(bin, 'codex'), [
+      '#!/bin/sh', 'mkdir -p out', 'cp reference-03-layer.png out/candidate-1.png',
+      'printf \'%s\\n\' \'{"type":"turn.completed"}\''
+    ].join('\n') + '\n', { mode: 0o755 })
+    const app = await electron.launch({
+      args: ['.', `--user-data-dir=${user}`], env: { ...process.env, AIXEL_LIBRARY: lib.root, PATH: `${bin}:${process.env.PATH ?? ''}` }
+    })
+    try {
+      const page = await app.firstWindow()
+      await page.setViewportSize({ width: 1440, height: 900 })
+      const button = (name: string) => page.getByRole('button', { name, exact: true })
+      await button(name).click()
+      const row = page.locator('.ws-row').filter({ has: page.locator('.wt-row-name', { hasText: '원 문양' }) })
+      await row.locator('.wt-row-name').click()
+      const drag = await row.locator('.wt-interval-move').boundingBox()
+      if (!drag) throw new Error('시간 막대가 없습니다.')
+      const before = (await layer()).play!.delayMs
+      const rev = (await store.readDraft()).history.done.length
+      await page.mouse.move(drag.x + 20, drag.y + drag.height / 2)
+      await page.mouse.down()
+      await page.mouse.move(drag.x + 70, drag.y + drag.height / 2, { steps: 6 })
+      await page.mouse.up()
+      await expect.poll(async () => (await layer()).play!.delayMs).toBe(before + 200)
+      expect((await store.readDraft()).history.done.length).toBe(rev + 1)
+      await button('되돌리기').click()
+      await expect.poll(async () => (await layer()).play!.delayMs).toBe(before)
+      await button('다시 하기').click()
+      await expect.poll(async () => (await layer()).play!.delayMs).toBe(before + 200)
+
+      await page.getByLabel('레이어 컷').selectOption('1')
+      const beforePaint = (await layer()).body
+      expect(beforePaint.kind).toBe('frames')
+      await button('연필').click()
+      await button(colors[1]).click()
+      const paint = page.locator('canvas[aria-label="원 문양 · 컷 2 칠하기"]')
+      await expect(paint).toHaveAttribute('aria-disabled', 'false')
+      await paint.click()
+      await expect.poll(async () => (await layer()).body).not.toEqual(beforePaint)
+      const afterPaint = (await layer()).body
+      if (beforePaint.kind !== 'frames' || afterPaint.kind !== 'frames') throw new Error('프레임 레이어가 없습니다.')
+      expect(afterPaint.cuts.map(({ image }) => image.hash)).toEqual([
+        beforePaint.cuts[0].image.hash, expect.not.stringMatching(beforePaint.cuts[1].image.hash),
+        ...beforePaint.cuts.slice(2).map(({ image }) => image.hash)
+      ])
+
+      const held = await pauseIpc(app, STAGE_IPC.requestLayerPictures)
+      await page.getByLabel('레이어 그림 요청 글').fill('같은 룬으로 다시')
+      await button('그림 요청').click()
+      await held.wait(20_000)
+      const beforeSide = (await layer()).play!.behind
+      await button(beforeSide ? '캐릭터 뒤' : '캐릭터 앞').click()
+      await expect.poll(async () => (await layer()).play!.behind).toBe(!beforeSide)
+      await held.resume()
+      await expect(button('후보 받기')).toBeDisabled()
+      const history = await page.evaluate((target) => window.aixelStages.layerPictureHistory(target), target)
+      expect(history.ok && history.runs[0]).toMatchObject({ current: false, candidates: expect.any(Array) })
+      expect(history.ok && history.runs[0].candidates.length).toBeGreaterThan(0)
+      const saved = await layer()
+      expect(saved.body).toEqual(afterPaint)
+      await page.getByLabel('그림 요청 기록').selectOption('')
+      await button('판으로 확정').click()
+      await expect(button('게임에 보내기')).toBeEnabled()
+      await cp(lib.root, join(temp, 'classic'), { recursive: true })
+      await sendEffect(page, name)
+    } finally {
+      await app.close()
+    }
+    await expectClassicBundle(temp, lib.root, name, assetId)
+  } finally {
+    await rm(temp, { recursive: true, force: true })
+  }
+})
+
+test('값 이펙트에서 표본 컷을 손질하고 색을 맞춘 뒤 끊긴 손질을 붙여 보낸다', async () => {
+  test.setTimeout(90_000)
+  const temp = await mkdtemp(join(tmpdir(), 'aixel-w81-value-touch-'))
+  const name = '고리와 불티'
+  const shots = process.env.W81_D4_SHOTS
+  try {
+    const lib = await createLibrary(join(temp, 'library'), '값 손질 시험')
+    await writeJsonAtomic(join(libraryPaths.profiles(lib.root), 'w81-d4.json'), {
+      schemaVersion: 1, gameId: 'w81-d4', version: 1, view: 'side', tileSize: { width: 16, height: 16 },
+      palette: ['#2f261d', '#ff7733', '#ffffff'], style: null, referenceHeight: 44, characters: [], items: []
+    })
+    const user = join(temp, 'user')
+    await mkdir(user)
+    await writeFile(join(user, 'stage-settings.json'), JSON.stringify({ workspace: true }))
+    const app = await electron.launch({ args: ['.', `--user-data-dir=${user}`], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
+    let sentAssetId = ''
+    try {
+      const page = await app.firstWindow()
+      await page.setViewportSize({ width: 1440, height: 900 })
+      const button = (name: string) => page.getByRole('button', { name, exact: true })
+      const capture = async (name: string) => { if (shots) await page.screenshot({ path: join(shots, name + '.png') }) }
+      await openNewAsset(page)
+      await button('이펙트').click()
+      await button('값으로 만들기').click()
+      await page.getByRole('textbox', { name: '이름', exact: true }).fill(name)
+      await button('빈 편집기').click()
+      await expect(button('+ 빛 번짐')).toBeVisible()
+      await capture('value-01-empty')
+      await button('+ 고리').click()
+      await expect(page.locator('.wt-row-name').getByText('충격파 고리')).toBeVisible()
+      await button('+ 레이어').click()
+      await button('+ 불티').click()
+      await page.locator('.wt-row-name').getByText('충격파 고리').click()
+      const radius = page.getByRole('spinbutton', { name: '끝 크기 px' })
+      await expect(radius).toHaveValue('14')
+      const radiusHandle = page.getByRole('button', { name: '끝 크기 손잡이' })
+      await expect(radiusHandle).toBeVisible()
+      const handle = await radiusHandle.boundingBox()
+      if (!handle) throw new Error('끝 크기 손잡이가 없습니다.')
+      await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2)
+      await page.mouse.down()
+      await page.mouse.move(handle.x + 18, handle.y + handle.height / 2, { steps: 5 })
+      await page.mouse.up()
+      await expect(radius).not.toHaveValue('14')
+      await capture('value-02-handles')
+      await page.getByRole('button', { name: '손질 · 컷 2', exact: true }).click()
+      const paint = page.locator('canvas[aria-label="값 표본 컷 손질"]')
+      await expect(paint).toHaveAttribute('aria-disabled', 'false')
+      await page.locator('input[aria-label="손질 색"]').fill('#fd7934')
+      await paint.click()
+      await page.getByText('팔레트 밖 색 1개', { exact: true }).click()
+      await capture('value-03-suggest-color')
+      await button('제안 색 받기').click()
+      await expect(page.getByText('팔레트 밖 색 1개', { exact: true })).toBeHidden()
+      await expect(page.getByRole('button', { name: '손질 · 컷 2', exact: true })).toHaveText('칠함')
+
+      await button('값 손잡이').click()
+      await radius.fill('25')
+      await radius.press('Enter')
+      const broken = page.getByRole('combobox', { name: '끊긴 손질' })
+      await expect(broken).toBeVisible()
+      await button('판으로 저장').click()
+      await expect(button('게임에 보내기')).toBeDisabled()
+      await page.getByRole('button', { name: '손질 · 컷 2', exact: true }).click()
+      await expect(page.getByLabel('보관한 손질')).toBeVisible()
+      await expect(page.getByAltText('고른 컷의 값 그림')).toBeVisible()
+      await capture('value-04-detached')
+      await button('여기에 다시 붙이기').click()
+      await expect(broken).toBeHidden()
+      await expect(page.getByRole('button', { name: '손질 · 컷 2', exact: true })).toHaveText('칠함')
+      await capture('value-05-reattached')
+
+      await button('판으로 저장').click()
+      await expect(button('게임에 보내기')).toBeEnabled()
+      await cp(lib.root, join(temp, 'classic'), { recursive: true })
+      await button('게임에 보내기').click()
+      const dialog = page.getByRole('dialog', { name: `게임에 보내기 · ${name}` })
+      await dialog.getByLabel('검사 기준 게임').selectOption('w81-d4')
+      await expect(dialog.getByText('컷 그림으로 구워 보내기 · 충격파 고리')).toBeVisible()
+      await capture('value-06-send')
+      await dialog.getByRole('button', { name: '게임에 보내기', exact: true }).click()
+      await expect(dialog.getByRole('button', { name: '보냄', exact: true })).toBeVisible()
+      const [assetId] = await readdir(join(lib.root, 'exports'))
+      sentAssetId = assetId
+      const bundle = libraryPaths.export(lib.root, assetId)
+      const output = JSON.parse(await readFile(join(bundle, 'effect.json'), 'utf8'))
+      expect(output.layers.map(({ style }: { style: string }) => style)).toEqual(['sheet', 'sparks'])
+      if (process.env.W81_D4_BUNDLE) await cp(bundle, process.env.W81_D4_BUNDLE, { recursive: true })
+    } finally {
+      await app.close()
+    }
+    await expectClassicBundle(temp, lib.root, name, sentAssetId)
   } finally {
     await rm(temp, { recursive: true, force: true })
   }
