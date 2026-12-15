@@ -85,3 +85,12 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+
+.style-image-detail {
+  flex-basis: 100%;
+}
+
+.style-image-detail p {
+  margin: 4px 0 0;
+  overflow-wrap: anywhere;
+}

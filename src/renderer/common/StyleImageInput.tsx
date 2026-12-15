@@ -50,6 +50,13 @@ function StyleThumbnail({ root, target, image }: Pick<Props, 'root' | 'target'> 
   </div>
 }
 
+/** App messages are short Korean text. System errors (file codes, paths) go into 「오류 상세」. */
+export function shownError(error: unknown, fallback: string): { text: string; detail?: string } {
+  const message = error instanceof Error ? error.message : ''
+  if (message && !/[A-Za-z/\\]/.test(message)) return { text: message }
+  return { text: fallback, detail: message || String(error) }
+}
+
 function value<T>(response: StyleReply<T>): T {
   if (!response.ok) throw new Error(response.error)
   return response.value
@@ -66,6 +73,7 @@ function StyleImageField(props: Props) {
   const limit = Math.min(props.maxImages ?? STYLE_IMAGE_LIMIT, STYLE_IMAGE_LIMIT)
   const remaining = limit - images.length
   const [status, setStatus] = useState('')
+  const [detail, setDetail] = useState('')
   const [busy, setBusy] = useState(false)
   const [choices, setChoices] = useState<StyleAssetImage[] | null>(null)
   const live = useRef({ images, onChange, disabled, limit })
@@ -77,15 +85,22 @@ function StyleImageField(props: Props) {
     return () => { active.current = false }
   }, [])
 
-  async function run(work: () => Promise<void>): Promise<void> {
+  function report(text: string, more = ''): void {
+    setStatus(text)
+    setDetail(more)
+  }
+
+  async function run(work: () => Promise<void>, failure = '그림을 읽을 수 없음'): Promise<void> {
     if (pending.current || live.current.disabled) return
     pending.current = true
     setBusy(true)
-    setStatus('')
+    report('')
     try {
       await work()
     } catch (error) {
-      if (active.current) setStatus(error instanceof Error ? error.message : '그림을 읽을 수 없음')
+      const shown = shownError(error, failure)
+      if (shown.detail) console.error(error)
+      if (active.current) report(shown.text, shown.detail)
     } finally {
       pending.current = false
       if (active.current) setBusy(false)
@@ -134,7 +149,7 @@ function StyleImageField(props: Props) {
   return (
     <section aria-label={label} className="style-image-input" tabIndex={0}
       onPaste={(event) => {
-        if (!locked && !full) handleStyleImagePaste(event, (file) => { void paste(file) }, setStatus)
+        if (!locked && !full) handleStyleImagePaste(event, (file) => { void paste(file) }, (text) => report(text))
       }}
       onKeyDown={(event) => { if (event.key === 'Escape' && choices !== null) { event.stopPropagation(); setChoices(null) } }}>
       <ul className="style-image-slots">
@@ -142,7 +157,7 @@ function StyleImageField(props: Props) {
           <StyleThumbnail root={root} target={target} image={image} />
           <span className="style-image-name" title={image.name}>{image.name}</span>
           <button className="btn" type="button" aria-label={`${image.name} 빼기`} disabled={locked} onClick={() => {
-            setStatus('')
+            report('')
             onChange(images.filter((_image, i) => i !== index))
           }}>빼기</button>
         </li>)}
@@ -152,7 +167,7 @@ function StyleImageField(props: Props) {
       <div className="style-image-actions">
         <button className="btn" type="button" disabled={locked || full} onClick={() => void run(async () => {
           add(value(await window.aixelStyles.pickImages(root, target, remaining)))
-        })}>파일 고르기</button>
+        }, '파일을 읽지 못함')}>파일 고르기</button>
         <button className="btn" type="button" disabled={locked || full} onClick={() => void paste()}>붙여넣기 ⌘V</button>
         <div className="style-image-asset-picker">
           <button className="btn" type="button" aria-expanded={choices !== null && !full} disabled={locked || full}
@@ -165,6 +180,7 @@ function StyleImageField(props: Props) {
           </div>}
         </div>
         <span className="style-image-status" role="status">{full ? `${limit}장 가득` : status || (images.length < minImages ? minimumStatus : '')}</span>
+        {detail && !full ? <details className="style-image-detail"><summary>오류 상세</summary><p>{detail}</p></details> : null}
       </div>
     </section>
   )

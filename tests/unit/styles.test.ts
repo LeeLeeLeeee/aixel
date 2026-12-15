@@ -10,9 +10,10 @@ import { parseGameProfile } from '../../src/core/profile'
 import {
   createStyleDraft, discardStyleDraft, discardUnpublishedAssetStyle, duplicateStyle, listStyleDrafts,
   listStyleTests, listStyles, pinAssetStyle, publishStyleDraft, putStyleImages, readAssetStyleImage,
-  readAssetStyleSnapshot, readStyle, readStyleImage, recordStyleTest, removeStyle, removeStyleTest,
+  readAssetStyleSnapshot, readDraft, readStyle, readStyleImage, recordStyleTest, removeStyle, removeStyleTest,
   saveStyle, saveStyleDraft, styleImagePath, withStyleLock
 } from '../../src/core/styles'
+import { styleDraftSaver } from '../../src/renderer/common/styleDraftSaver'
 import type { PendingGameStyle, StyleEdit, StyleRef } from '../../src/shared/styles'
 
 const edit: StyleEdit = {
@@ -70,6 +71,27 @@ describe('화풍 저장', () => {
     await discardStyleDraft(lib, discarded.draftId)
     expect(await exists(discardedPath)).toBe(false)
     await expect(publishStyleDraft(lib, discarded.draftId, edit)).rejects.toThrow('초안을 찾을 수 없습니다')
+  })
+
+  it('keeps a rename and a picture added right after it, and refuses a save from an older draft', async () => {
+    const draft = await createStyleDraft(lib)
+    const [picture] = await putStyleImages(lib, draft, [{ bytes: small, name: '대표' }])
+    const saver = styleDraftSaver((next) => saveStyleDraft(lib, next), draft)
+    const rename = saver.update((current) => ({ ...current, fields: { ...edit, name: '새 이름' } }))
+    const add = saver.update((current) => ({ ...current, representativeImages: [...current.representativeImages, picture] }))
+    await Promise.all([rename, add])
+    const [saved] = await listStyleDrafts(lib)
+    expect(saved).toMatchObject({ revision: 2, fields: { name: '새 이름' }, representativeImages: [picture] })
+    expect(saver.latest()).toEqual(saved)
+
+    await expect(saveStyleDraft(lib, { ...draft, fields: edit })).rejects.toThrow('초안을 다시 읽어 주세요')
+    expect(await listStyleDrafts(lib)).toEqual([saved])
+
+    const old: Record<string, unknown> = { ...saved }
+    delete old.revision
+    await writeJsonAtomic(join(libraryPaths.styles(lib.root), '.drafts', draft.draftId, 'draft.json'), old)
+    expect(await readDraft(lib, draft.draftId)).toEqual({ ...saved, revision: 0 })
+    expect(await saveStyleDraft(lib, { ...saved, revision: 0 })).toMatchObject({ revision: 1, fields: { name: '새 이름' } })
   })
 
   it('keeps archived values and rejects concurrent and interrupted publication', async () => {
