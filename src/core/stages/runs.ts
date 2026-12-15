@@ -44,6 +44,8 @@ import { CLEAN, DESIGN, directionsModelWhy, isDirectionParts, JOINTS, PARTS, PIX
 import { directionInputChange, runDirectionParts } from './directionParts'
 import { runTileFinishing } from './tileFinish'
 import { runTileMotion } from './tileMotion'
+import { readKindPixelization } from './kindPixelization'
+import { validatePixelization } from './pixelization'
 import { readKindRequest, readTileRequest, type KindArtifacts } from './kinds'
 import { posesForFrames, runKindFinishing } from '../kinds/run'
 import { prepareKindDraft } from '../kinds/draw'
@@ -56,7 +58,7 @@ import { checkTrial, readCheckSettings } from '../checkSettings'
 import { checkIsOff, skipPatterns } from '../../shared/checkSettings'
 import { refuseHeld } from '../migrationHold'
 import { drawsCuts, PAINTED_REFUSED, stageRunFamily, type StageRunFamily } from './stageRunRules'
-import type { KindRequestFile } from '../kinds/registry'
+import type { KindRequestFile, PictureFit } from '../kinds/registry'
 import type { TileKindRequestFile } from '../kinds/tileRegistry'
 import { PYTHON_TOOLS_NEEDED, PYTHON_TOOLS_NEXT } from '../../shared/stageSetup'
 import { assertCleanupPlan, cleanupReviewStart, judgeCleanup, parseCleanupGeometry, parseCleanupReview, withCleanupSelection, type CleanupJudge } from './cleanupReview'
@@ -191,11 +193,15 @@ export async function prepareStageRun(request: RunStartRequest, options: Prepare
     const start = await startDocument(ctx, request, draft, inputs, latestAtStart, run)
     const { scope, editableCuts } = runScopeFor(ctx, task, start, run)
     const design = start.design && { ...start.design, ...await designStyle(ctx.asset, task) }
+    const { worker } = run
+    const styledWorker = design?.styleSnapshotId && worker.type === 'cli' && worker.choice.tool !== 'agy' && worker.choice.effort === null
+      ? { ...worker, choice: { ...worker.choice, effort: 'medium' } }
+      : undefined
     const prompt = stagePrompt(ctx, { guide, spec, tile, design, task, reason, rigScope })
     return {
-      asset: ctx.asset, ctx, target: request.target, task, worker: run.worker, draft, baseDocument: start.baseDocument, aiDraft: start.aiDraft,
+      asset: ctx.asset, ctx, target: request.target, task, worker: styledWorker ?? worker, draft, baseDocument: start.baseDocument, aiDraft: start.aiDraft,
       inputs: start.inputs, latestAtStart, ...(pose && { pose }), ...(pixelSelectionHash && { pixelSelectionHash }), spec, prompt, resourceRoot, design, pythonPath: options.pythonPath, scope, editableCuts,
-      workerOverride: run.workerOverride
+      workerOverride: styledWorker ?? run.workerOverride
     }
   })
 }
@@ -827,13 +833,21 @@ export async function candidateConversion(ctx: StageContext, candidateId: string
   return { candidate, png, spec, settings }
 }
 
-type StyleConversionSettings = Awaited<ReturnType<typeof designConversionSettings>> & { directHeight?: boolean }
+type StyleConversionSettings = Awaited<ReturnType<typeof designConversionSettings>> & { directHeight?: boolean; fit?: PictureFit; keepSpecks?: boolean }
 
 export function pixelizationSettings(ctx: StageContext, defaults: CharacterSpec['defaults'], size: PixelizationSize): StyleConversionSettings {
   const { palette, maxColors } = defaults
   return {
     stageId: PIXEL, ...size, maxColors, palette, widen: false, outline: outlineRule(ctx.asset.meta),
     check: false, logicalSize: undefined, fromDesign: true, fromScene: false, skip: [], directHeight: true
+  }
+}
+
+export function kindPixelizationSettings(ctx: StageContext, kind: NonNullable<Awaited<ReturnType<typeof readKindPixelization>>>): StyleConversionSettings {
+  const { defaults, fit, targetSize } = kind
+  return {
+    ...pixelizationSettings(ctx, defaults, { ...defaults.canvas, characterHeight: defaults.characterHeight }),
+    fit, directHeight: undefined, keepSpecks: targetSize.kind === 'effect' || undefined
   }
 }
 
@@ -947,6 +961,28 @@ export async function runPixelStage(prepared: PreparedStageRun, dir: string, opt
     await assertStageInputs(prepared)
     const { bytes, image, palette, checks, proposals, skipped } = converted
     return { document: pixelDocument(image.width, image.height, palette, await ctx.asset.blobs.put(bytes, 'png')), checks, proposals, skipped }
+  }
+  if (fromDesign) {
+    const design = await readPinned(ctx.asset, prepared.inputs[0])
+    const taken = design.kindPixelization
+    if (taken) {
+      const kind = await readKindPixelization(ctx.asset)
+      if (!kind || kind.settingsHash !== taken.settingsHash) {
+        throw new Error('픽셀화 설정이 바뀌었습니다. 디자인에서 다시 픽셀화해 주세요.')
+      }
+      const bytes = await ctx.asset.blobs.get(taken.result)
+      const image = decodePng(bytes)
+      validatePixelization(image, taken.targetSize, kind.defaults.palette ?? taken.palette)
+      const checked = await convertCharacterDesign(bytes, {
+        ...kindPixelizationSettings(ctx, kind), fromDesign: false, palette: taken.palette,
+        skip: skipPatterns(PIXEL, await readCheckSettings(ctx.asset), checkTrial())
+      }, runDir, prepared.resourceRoot, python, options, prepared.inputs)
+      await assertStageInputs(prepared)
+      return {
+        document: pixelDocument(image.width, image.height, taken.palette, { hash: taken.result.hash, ext: taken.result.ext }),
+        checks: checked.checks, proposals: checked.proposals, skipped: checked.skipped
+      }
+    }
   }
   const dither = new Set<number>()
   const source = fromDesign ? await designPng(ctx, prepared.inputs[0]) : encodePng(await body(ctx.asset, baseDocument, dither))

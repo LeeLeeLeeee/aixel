@@ -72,7 +72,7 @@ export async function prepareTaskFixture(name: string, source?: string) {
   }
 }
 
-export interface FakeAiCall { kind: string; prompt: string; images: string[]; pid: number; cwd: string; tool?: string; model?: string }
+export interface FakeAiCall { kind: string; prompt: string; images: string[]; pid: number; cwd: string; tool?: string; model?: string; effort?: string }
 
 /** Each invocation reads the latest plan so a test can change the response between requests. */
 export async function prepareFakeAi(dir: string) {

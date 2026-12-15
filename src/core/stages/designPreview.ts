@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { assetBodyPlan, bodyPlanFor } from '../../shared/bodyPlan'
 import type { CharacterTaskTarget, ConfirmTaskRequest, DesignPixelizationTake, DesignPreview, DesignPreviewRequest } from '../../shared/characterTasks'
-import type { StageTarget } from '../../shared/stages'
+import type { KindDesignPreview, KindDesignPreviewRequest, StageTarget } from '../../shared/stages'
 import { exists, readJson, writeJsonAtomic } from '../fsx'
 import { hashJson, sha256 } from '../hash'
 import { refuseHeld } from '../migrationHold'
@@ -11,10 +11,33 @@ import { readPalette } from '../palette'
 import { documentHash, StageStore, type InputRef } from '../stage'
 import { DESIGN, PIXEL, TOUCH, stageContext, type StageContext } from './character'
 import { pixelDocument, pngUrl } from './pictures'
-import { confirmedRedraw, finishPixelizationTake, pendingPixelization, receivedRedraw, redrawRunning, rememberConfirmedRedraw, rememberReferenceFit, usedColors, type RedrawPicture, type ReferenceFit } from './designRedraw'
+import { designPixelizationSource, confirmedRedraw, finishPixelizationTake, pendingPixelization, receivedRedraw, redrawRunning, rememberConfirmedRedraw, rememberReferenceFit, usedColors, type RedrawPicture, type ReferenceFit } from './designRedraw'
+import { readKindPixelization } from './kindPixelization'
+import { measureKindDraft } from './pixelization'
 import { savePixelHandoff } from './pixelHandoff'
-import { candidateConversion, checkPython, convertCharacterDesign, recordCanvas, type PrepareStageOptions } from './runs'
+import { candidatePng, kindPixelizationSettings, candidateConversion, checkPython, convertCharacterDesign, recordCanvas, type PrepareStageOptions } from './runs'
 import { confirmPixelStageInLock, designSizesPath, graphLock, readDesignSizes, readDraft, saveStageArtifacts, store, versionRef, type PixelDraft } from './state'
+
+export async function previewKindDesign(target: StageTarget, request: KindDesignPreviewRequest, options: PrepareStageOptions): Promise<KindDesignPreview> {
+  const ctx = await stageContext({ ...target, stageId: DESIGN })
+  const kind = await readKindPixelization(ctx.asset)
+  if (!kind) throw new Error('이 종류의 디자인은 픽셀화할 수 없습니다.')
+  const { candidate, png } = await candidatePng(ctx, request.candidateId)
+  const source = await designPixelizationSource(ctx.asset, candidate.id, request.source,
+    { hash: candidate.blob, ext: 'png', width: candidate.width, height: candidate.height, name: '시안' })
+  const bytes = request.source === 'design' ? png : await ctx.asset.blobs.get(source)
+  const dir = await mkdtemp(join(tmpdir(), 'aixel-kind-preview-'))
+  try {
+    const converted = await convertCharacterDesign(bytes, kindPixelizationSettings(ctx, kind), dir,
+      options.resourceRoot ?? process.cwd(), options.pythonPath ?? 'python3', {})
+    return {
+      preview: pngUrl(converted.bytes), sourceHash: source.hash, fit: converted.fit,
+      targetSize: measureKindDraft(converted.image, kind.targetSize, converted.palette)
+    }
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+}
 
 async function conversion(target: StageTarget, request: DesignPreviewRequest, options: PrepareStageOptions) {
   const ctx = await stageContext({ ...target, stageId: PIXEL })

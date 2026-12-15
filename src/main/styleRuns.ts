@@ -5,6 +5,7 @@ import { asInt, asString } from '../core/json'
 import { openLibrary } from '../core/library'
 import { decodePng } from '../core/png'
 import { refuseHeld } from '../core/migrationHold'
+import { readKindPixelization } from '../core/stages/kindPixelization'
 import { DESIGN, PIXEL, stageContext } from '../core/stages/character'
 import {
   candidatePng, convertCharacterDesign,
@@ -34,7 +35,7 @@ const errorText = (error: unknown): string => error instanceof Error ? error.mes
 const ok = <T>(value: T): StyleReply<T> => ({ ok: true, value })
 
 function codexChoice(options: PrepareStageOptions): Omit<RunChoice, 'tool'> {
-  return { account: null, model: null, ...options.runDefaults?.codex, effort: null }
+  return { account: null, model: null, ...options.runDefaults?.codex, effort: 'medium' }
 }
 
 async function draw(
@@ -65,12 +66,15 @@ async function draw(
   }
 }
 
-async function characterCandidate(target: StyleCandidateTarget) {
+async function styleCandidate(target: StyleCandidateTarget) {
   if (target.stageId !== DESIGN && target.stageId !== PIXEL) throw new Error('디자인이나 픽셀에서 시안을 골라 주세요.')
   const ctx = await stageContext(target)
-  if (ctx.asset.meta.kind !== 'character') throw new Error('픽셀 캐릭터 시안을 골라 주세요.')
+  const kind = ctx.asset.meta.kind === 'character' ? null : await readKindPixelization(ctx.asset)
+  if (ctx.asset.meta.kind !== 'character' && (ctx.asset.meta.method !== 'pixel' || ctx.id !== DESIGN || !kind)) {
+    throw new Error('이미지 개선과 픽셀화를 지원하는 시안을 골라 주세요.')
+  }
   await refuseHeld(ctx.asset.dir, 'edit')
-  return { ctx, ...await candidatePng(ctx, target.candidateId) }
+  return { ctx, kind: kind?.targetSize.kind, ...await candidatePng(ctx, target.candidateId) }
 }
 
 export function registerStyleRuns(getStageRunOptions: () => Promise<PrepareStageOptions>): void {
@@ -151,12 +155,12 @@ export function registerStyleRuns(getStageRunOptions: () => Promise<PrepareStage
     },
     async suggestFeatures(target) {
       return ok(await styleRun(async (dir, signal) => {
-        const { candidate, png } = await characterCandidate(target)
+        const { candidate, png, kind } = await styleCandidate(target)
         const source = join(dir, 'design.png')
         await writeFile(source, png)
         const options = await getStageRunOptions()
         const answer = await codexCleanupJudge(codexChoice(options), dir, { signal })({
-          prompt: styleFeaturePrompt(candidate), images: [source]
+          prompt: styleFeaturePrompt(candidate, kind), images: [source]
         })
         return suggestedStyleFeatures(answer, candidate)
       }))
@@ -164,7 +168,7 @@ export function registerStyleRuns(getStageRunOptions: () => Promise<PrepareStage
     async redraw(input) {
       try {
         return ok(await styleRun<StyleRedrawResult>(async (dir, signal) => {
-          const { ctx, candidate, png } = await characterCandidate(input)
+          const { ctx, candidate, png, kind } = await styleCandidate(input)
           const { asset } = ctx
           const features = parseStyleFeatures(input.features, candidate)
           const { styleSnapshotId } = await readCandidateDesignStyle(asset, candidate)
@@ -179,7 +183,12 @@ export function registerStyleRuns(getStageRunOptions: () => Promise<PrepareStage
           const options = await getStageRunOptions()
           const prompt = [
             '이미지 개선',
-            '첫 첨부는 생김새 참고 시안입니다. 시안의 실루엣, 자세, 방향, 장비와 색 배치를 유지하며 픽셀풍으로 새로 그립니다.',
+            '첫 첨부는 생김새 참고 시안입니다.',
+            kind ? {
+              item: '아이템의 실루엣, 손잡이와 재질의 색 배치를 유지하며 픽셀풍으로 그립니다.',
+              prop: '소품의 실루엣, 방향과 바닥 접점을 유지하며 픽셀풍으로 그립니다.',
+              effect: '이펙트 첫 컷의 발광 중심, 띠, 의도한 불꽃과 점을 유지하며 픽셀풍으로 그립니다.'
+            }[kind] : '시안의 실루엣, 자세, 방향, 장비와 색 배치를 유지하며 픽셀풍으로 새로 그립니다.',
             '투명 바탕에 본체 전체를 가운데에 놓고 둘레에 여백을 둡니다.',
             style ? styleDescription(style) : '',
             references.length ? STYLE_REFERENCE_RULE : '',
@@ -213,8 +222,8 @@ export function registerStyleRuns(getStageRunOptions: () => Promise<PrepareStage
     async pixelize(input) {
       try {
         await styleRun(async (dir, signal) => {
-          const { ctx, candidate } = await characterCandidate(input)
-          if (ctx.asset.meta.method !== 'pixel') throw new Error('픽셀 캐릭터 시안을 골라 주세요.')
+          const { ctx, candidate } = await styleCandidate(input)
+          if (ctx.asset.meta.method !== 'pixel') throw new Error('픽셀 에셋의 시안을 골라 주세요.')
           await pixelizeStyle(ctx, candidate, input, dir, signal, getStageRunOptions)
         }, redrawJobKey(input, 'pixelize'))
       } catch (error) {

@@ -266,9 +266,10 @@ def choose_lines(cost, n, slack=THIN_SLACK):
     return list(min(v for (r, _), v in best.items() if r == n)[1])
 
 
-def shrink(fig, want, line, keep_width=False):
+def shrink(fig, want, line, keep_width=False, keep_specks=False):
     """The figure cropped and thinned to want rows tall, columns in the same ratio."""
-    fig = drop_specks(fig)
+    if not keep_specks:
+        fig = drop_specks(fig)
     ys, xs = np.nonzero(fig[..., 3])
     crop = fig[ys.min():ys.max() + 1, xs.min():xs.max() + 1]
     fh, fw = crop.shape[:2]

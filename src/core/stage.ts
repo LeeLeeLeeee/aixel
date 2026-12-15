@@ -1,3 +1,4 @@
+import type { KindPixelizationPin } from './stages/kindPixelization'
 import type { UpstreamChange } from '../shared/stages'
 import type { ConfirmNote } from '../shared/assetInputs'
 import { randomUUID } from 'node:crypto'
@@ -82,6 +83,7 @@ export interface VersionFile<D> {
   documentHash: string
   inputs: InputRef[]
   document: D
+  kindPixelization?: KindPixelizationPin
   candidateId?: string
   candidateCount?: number
   confirmNote?: ConfirmNote
@@ -481,6 +483,9 @@ export class StageStore<D = unknown> {
         checks: asArray(confirmNote.checks, 'confirmNote.checks').map((id) => asString(id, 'confirmNote.checks'))
       } }),
       ...(pictureIssueOverride && { pictureIssueOverride: { accepted: true as const, count: asInt(pictureIssueOverride.count, 'pictureIssueOverride.count', 1) } }),
+      ...(raw.kindPixelization !== undefined && {
+        kindPixelization: asRecord(raw.kindPixelization, 'kindPixelization') as unknown as KindPixelizationPin
+      }),
       ...(typeof raw.candidateId === 'string' ? { candidateId: raw.candidateId } : {}),
       ...(typeof raw.candidateCount === 'number' ? { candidateCount: raw.candidateCount } : {}),
       ...(raw.outputChange === 'same-settings-rerender' && { outputChange: raw.outputChange }),
@@ -505,11 +510,11 @@ export class StageStore<D = unknown> {
    */
   async commitVersion(by: Author, inputs?: InputRef[], seenHash?: string, validate?: (draft: DraftFile<D>) => void,
     candidateCount?: number, confirmNote?: ConfirmNote, pictureIssueOverride?: VersionFile<D>['pictureIssueOverride'],
-    checksOff?: readonly string[]): Promise<VersionFile<D>> {
+    checksOff?: readonly string[], kindPixelization?: KindPixelizationPin): Promise<VersionFile<D>> {
     return this.withLock(async () => {
       if (by !== 'human') throw new Error('AI와 스크립트는 판을 확정하지 않습니다. 사람이 확정합니다')
       const draft = await this.readDraft()
-      const version = await this.prepareVersion(draft, { inputs, seenHash, validate, candidateCount, confirmNote, pictureIssueOverride, checksOff })
+      const version = await this.prepareVersion(draft, { inputs, seenHash, validate, candidateCount, confirmNote, pictureIssueOverride, checksOff, kindPixelization })
       const n = version.version
       if (await exists(this.versionPath(n))) throw new Error(`v${n}이 이미 있습니다`)
       await writeJsonAtomic(this.versionPath(n), version)
@@ -519,7 +524,7 @@ export class StageStore<D = unknown> {
 
   /** Builds the next version without publishing it. The caller holds the stage lock. */
   async prepareVersion(draft: DraftFile<D>, {
-    inputs, seenHash, validate, candidateCount, confirmNote, pictureIssueOverride, checksOff, partCut
+    inputs, seenHash, validate, candidateCount, confirmNote, pictureIssueOverride, checksOff, partCut, kindPixelization
   }: {
     inputs?: InputRef[]
     seenHash?: string
@@ -529,6 +534,7 @@ export class StageStore<D = unknown> {
     pictureIssueOverride?: VersionFile<D>['pictureIssueOverride']
     checksOff?: readonly string[]
     partCut?: number
+    kindPixelization?: KindPixelizationPin
   } = {}): Promise<VersionFile<D>> {
     if (draft.origin?.pending) throw new Error('실행 결과를 받아들인 뒤 확정해 주세요')
     if (seenHash !== undefined && documentHash(draft.document) !== seenHash) {
@@ -564,6 +570,7 @@ export class StageStore<D = unknown> {
       documentHash: hash,
       inputs: pinnedInputs,
       document,
+      ...(kindPixelization && { kindPixelization }),
       ...(draft.origin?.candidateId ? { candidateId: draft.origin.candidateId } : {}),
       ...(candidateCount === undefined ? {} : { candidateCount }),
       ...(confirmNote && { confirmNote }),

@@ -16,6 +16,9 @@ const agySettings = args.includes('--settings') ? args[args.indexOf('--settings'
 const agy = agySettings?.endsWith('/pixelization-settings.json')
 const prompt = codex ? args.at(-1) : args[1]
 const model = args[args.indexOf(codex ? '-m' : '--model') + 1]
+const effort = codex
+  ? args.find((arg, i) => args[i - 1] === '-c' && arg.startsWith('model_reasoning_effort='))?.split('"')[1]
+  : args.includes('--effort') ? args[args.indexOf('--effort') + 1] : undefined
 const plan = JSON.parse(process.env.FAKE_PLAN ?? '{"edits":[]}')
 const reviewServers = plan.cleanup ? ['local_tools', 'remote-tools'] : plan.style?.pixelize ? ['aixel', 'other-server'] : []
 if (args[0] === 'mcp' && args[1] === 'list') {
@@ -115,7 +118,7 @@ if (!stylePixelization && codex && plan.style) {
   if (reply) {
     const images = args.flatMap((arg, i) => arg === '-i' ? [args[i + 1]] : [])
     for (const image of images) await realpath(image)
-    const call = { kind, prompt, images, pid: process.pid, cwd: process.cwd() }
+    const call = { kind, prompt, images, effort, pid: process.pid, cwd: process.cwd() }
     await appendFile(process.env.AIXEL_FAKE_STYLE_CALLS, `${JSON.stringify(call)}\n`)
     strictEqual(args.includes('image_generation') && args[args.indexOf('image_generation') - 1] === '--enable', ['test', 'redraw', 'design'].includes(kind))
     if (reply.waitMs) await sleep(reply.waitMs)
@@ -238,7 +241,7 @@ if (stylePixelization) {
   await realpath(design)
   const exposed = await withMcp((client) => client.listTools())
   deepStrictEqual(exposed.tools.map(({ name }) => name).sort(), [...tools].sort())
-  const callLog = { kind: 'pixelize', tool, model, prompt, images: [design], pid: process.pid, cwd: process.cwd() }
+  const callLog = { kind: 'pixelize', tool, model, effort, prompt, images: [design], pid: process.pid, cwd: process.cwd() }
   await appendFile(process.env.AIXEL_FAKE_STYLE_CALLS, JSON.stringify(callLog) + '\n')
 
   const { cells = [], waitMs, error } = stylePixelization
