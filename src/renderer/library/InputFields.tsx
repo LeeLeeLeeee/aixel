@@ -173,7 +173,7 @@ export function NewStyleField({ root, styles, selected, gameDefault, label, stat
 }) {
   const [open, setOpen] = useState(false)
   const isOpen = enabled && open
-  const selectedTest = selected && testImages.get(selected.styleId)
+  const selectedTest = selected && testImages.get(styleKey(selected))
   const paletteNote = (style: LibraryStyle | null): string => {
     const recommended = style?.paletteRef
     return recommended && (recommended.paletteId !== palette?.paletteId || recommended.version !== palette.version)
@@ -208,7 +208,7 @@ export function NewStyleField({ root, styles, selected, gameDefault, label, stat
       <div className="new-style-scroll">
         {styles.map((style) => {
           const representative = style.representativeImages[0]
-          const testImage = testImages.get(style.styleId)
+          const testImage = testImages.get(styleKey(style))
           return <button className="btn new-style-option" type="button" key={styleKey(style)}
             aria-pressed={!!selected && styleKey(style) === styleKey(selected)} onClick={() => choose(style)} disabled={disabled}>
             <StyleThumb root={root} styleId={style.styleId} image={representative ?? testImage}

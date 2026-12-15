@@ -16,7 +16,7 @@ import type { DesignSelection } from './InputFields'
 import { SentNext } from '../common/SentNext'
 import { fitScale } from '../common/images'
 import { TopBar, useRunQueue } from '../common/TopBar'
-import { assetStatus, CHIP_WORDS, filterCounts, todoOrder, type AssetStatus, type ChipTone, type FilterKey } from '../stage/words'
+import { assetStatus, CHIP_WORDS, elapsedText, filterCounts, todoOrder, type AssetStatus, type ChipTone, type FilterKey } from '../stage/words'
 import { StateChip } from '../stage/StateChip'
 import { useFocusCount, useProfileRefresh } from '../useFocus'
 import { StyleLibrary } from './StyleLibrary'
@@ -273,7 +273,7 @@ export function Library({ result, onResult, onOpen, onOpenDesign, onOpenDoc, bod
               <span className="hint">{justMade.length ? '방금 만든 것부터 · 할 일 순' : '할 일 순'}</span>
               <input className="input lib-search" placeholder="이름으로 찾기" value={search} onChange={(e) => setSearch(e.target.value)} />
             </div> : null}
-            {notice ? <MadeNoticeBar notice={notice} root={library.root} limit={queue?.limit} onOpenDesign={onOpenDesign ?? onOpen} resending={resending} canResend={resend !== null}
+            {notice ? <MadeNoticeBar notice={notice} root={library.root} now={now} limit={queue?.limit} onOpenDesign={onOpenDesign ?? onOpen} resending={resending} canResend={resend !== null}
               onResend={(o) => void resendDesign(o)} onFixLeft={() => { askFor(fixLeftPick(notice)); dispatch({ type: 'fixLeft' }) }} onClose={() => dispatch({ type: 'closeNotice' })} /> : null}
             {library.assets.length === 0 ? <EmptyLibraryNote root={library.root} onNew={newAsset} /> : null}
             {library.assets.length > 0 && shown.length === 0 ? <div className="note lib-empty"><p>맞는 에셋 없음</p><button type="button" className="btn" onClick={() => { setSearch(''); setFilter('all') }}>모든 에셋 보기</button></div> : null}
@@ -298,54 +298,92 @@ export function Library({ result, onResult, onOpen, onOpenDesign, onOpenDoc, bod
   </>)
 }
 
-/** Load each asset's full history so a long batch can keep showing runs that have left the queue's recent list. */
-function useBatchRuns(root: string | undefined, outcomes: readonly BatchOutcome[]): ReadonlyMap<string, RunView> {
-  const [runs, setRuns] = useState<ReadonlyMap<string, RunView>>(new Map())
+type BatchRuns = {
+  root: string
+  outcomes: readonly BatchOutcome[]
+  state: 'reading' | 'read' | 'failed'
+  runs: ReadonlyMap<string, RunView>
+}
+
+function useBatchRuns(root: string | undefined, outcomes: readonly BatchOutcome[]) {
+  const [result, setResult] = useState<BatchRuns>()
+  const [retry, setRetry] = useState(0)
   useEffect(() => {
-    if (!root) return
-    let live = true
-    const ids = new Set(outcomes.flatMap(({ assetId, runId }) => assetId && runId ? [assetId] : []))
-    if (!ids.size) return
+    const ids = new Set(outcomes.flatMap(({ runId }) => runId ? [runId] : []))
+    if (!root || !ids.size) return
+    let active = true
+    let state: BatchRuns['state'] = 'reading'
+    const runs = new Map<string, RunView>()
+    const publish = () => setResult({ root, outcomes, state, runs: new Map(runs) })
+    publish()
     const off = window.aixelRuns.onRunChanged((run) => {
-      if (isAssetRun(run) && ids.has(run.target.assetId)) {
-        setRuns((current) => new Map(current).set(run.runId, run))
+      if (isAssetRun(run) && run.target.root === root && ids.has(run.companionOf ?? run.runId)) {
+        runs.set(run.runId, run)
+        publish()
       }
     })
-    void Promise.all([...ids].map((assetId) => window.aixelRuns.assetRuns(root, assetId).catch(() => []))).then((lists) => {
-      if (live) setRuns((current) => new Map([...lists.flat().map((run) => [run.runId, run] as const), ...current]))
+    void window.aixelRuns.batchRuns(root, [...ids]).then((snapshot) => {
+      if (!active) return
+      for (const run of snapshot) {
+        if (!runs.has(run.runId)) runs.set(run.runId, run)
+      }
+      state = 'read'
+      publish()
+    }, () => {
+      if (!active) return
+      state = 'failed'
+      publish()
     })
     return () => {
-      live = false
+      active = false
       off()
     }
-  }, [root, outcomes])
-  return runs
+  }, [root, outcomes, retry])
+
+  return { result: result && result.root === root && result.outcomes === outcomes ? result : null,
+    readAgain: () => setRetry((n) => n + 1) }
 }
 
 const DESIGN_PROGRESS = {
-  waiting: { className: 'chip chip-wait', words: '시안 대기' },
-  running: { className: 'chip chip-work', words: '만드는 중' },
-  done: { className: 'chip chip-wait', words: '시안 나옴' },
+  reading: { className: 'chip chip-wait', words: '만듦 · 시안 상태 읽는 중' },
+  unread: { className: 'chip chip-changed', words: '만듦 · 시안 상태 읽기 실패' },
+  waiting: { className: 'chip chip-wait', words: '만듦 · 시안 대기' },
+  running: { className: 'chip chip-work', words: '만듦 · 시안 만드는 중' },
+  done: { className: 'chip chip-wait', words: '만듦 · 시안 나옴' },
   failed: { className: 'chip chip-changed', words: '만듦 · 시안 실패' }
 }
 
-function designProgress(outcome: BatchOutcome, runs: ReadonlyMap<string, RunView>) {
-  if (outcome.state !== 'made' || !outcome.runId) return null
-  const attempts = [...runs.values()].filter((run) => run.runId === outcome.runId || run.companionOf === outcome.runId)
-  if (attempts.some((run) => run.state === 'done')) return { state: 'done' as const }
-  if (attempts.some((run) => run.state === 'running')) return { state: 'running' as const }
-  if (!attempts.length || attempts.some((run) => run.state === 'queued')) return { state: 'waiting' as const }
-  return { state: 'failed' as const, error: attempts.find((run) => run.failure)?.failure?.reason }
+function designProgress(attempts: readonly RunView[], state: BatchRuns['state'], now: number): { state: keyof typeof DESIGN_PROGRESS; detail?: string } {
+  const done = attempts.filter((run) => run.state === 'done')
+  if (done.length) {
+    const count = done.reduce((sum, run) => sum + (run.progress.done ?? 0), 0)
+    return { state: 'done', detail: count ? `시안 ${count}장 · 고를 차례` : '고를 차례' }
+  }
+  const running = attempts.find((run) => run.state === 'running')
+  if (running) return { state: 'running', detail: `실행 중 · ${elapsedText(running.startedAt ?? running.queuedAt, now)}` }
+  const queued = attempts.find((run) => run.state === 'queued')
+  if (queued) return { state: 'waiting', detail: queued.ahead === null ? undefined : `대기열 ${queued.ahead + 1}` }
+  if (state === 'reading') return { state }
+  if (state === 'failed' || !attempts.length) return { state: 'unread' }
+  return { state: 'failed', detail: attempts.find((run) => run.failure)?.failure?.reason }
 }
 
-export function MadeNoticeBar({ notice, resending, canResend, onResend, onFixLeft, onClose, root, limit = 5, onOpenDesign }: {
-  root?: string; limit?: number; onOpenDesign?: (target: OpenTarget) => void
+export function MadeNoticeBar({ notice, resending, canResend, onResend, onFixLeft, onClose, root, now = Date.now(), limit = 5, onOpenDesign }: {
+  root?: string; now?: number; limit?: number; onOpenDesign?: (target: OpenTarget) => void
   notice: MadeNotice; resending: string | null; canResend: boolean
   onResend: (outcome: BatchOutcome) => void; onFixLeft: () => void; onClose: () => void
 }): React.JSX.Element {
-  const runs = useBatchRuns(root, notice.outcomes)
-  const lines = notice.outcomes.map((outcome) => ({ outcome, progress: root ? designProgress(outcome, runs) : null }))
-  const counts = { waiting: 0, running: 0, done: 0, failed: 0 }
+  const { result, readAgain } = useBatchRuns(root, notice.outcomes)
+  const byRequest = new Map<string, RunView[]>()
+  for (const run of result?.runs.values() ?? []) {
+    const id = run.companionOf ?? run.runId
+    const attempts = byRequest.get(id)
+    if (attempts) attempts.push(run)
+    else byRequest.set(id, [run])
+  }
+  const lines = notice.outcomes.map((outcome) => ({ outcome, progress: root && outcome.state === 'made' && outcome.runId
+    ? designProgress(byRequest.get(outcome.runId) ?? [], result?.state ?? 'reading', now) : null }))
+  const counts = { reading: 0, unread: 0, waiting: 0, running: 0, done: 0, failed: 0 }
   for (const { progress } of lines) {
     if (progress) counts[progress.state]++
   }
@@ -356,12 +394,13 @@ export function MadeNoticeBar({ notice, resending, canResend, onResend, onFixLef
       <div className="lib-notice-head">
         <p><strong>{madeSummary(notice.outcomes)}</strong>{` ${notice.kindLabel} ${notice.outcomes.length}줄 · 줄마다 시안 3장 · 동시 실행 ${limit}개`}
           {summary ? <span className="hint">{` · ${summary}`}</span> : null}</p>
+        {counts.unread ? <button type="button" className="btn btn-sm" onClick={readAgain}>시안 상태 다시 읽기</button> : null}
         <button type="button" className="btn btn-sm" onClick={onClose}>닫기</button>
       </div>
       <ul className="lib-notice-lines">
         {lines.map(({ outcome, progress }, i) => {
           const chip = progress ? DESIGN_PROGRESS[progress.state] : OUTCOME_CHIPS[outcome.state]
-          const detail = progress ? 'error' in progress ? progress.error : null : outcome.text
+          const detail = progress ? progress.detail : outcome.text
           const retry = canResend && (outcome.state === 'noDesign' || progress?.state === 'failed') ? onResend : undefined
           const open = progress?.state === 'done' || progress?.state === 'failed' ? onOpenDesign : undefined
           return <li key={outcome.assetId ?? `line-${i}`}>

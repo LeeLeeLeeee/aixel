@@ -527,6 +527,7 @@ export interface AixelRunsApi {
   runQueue(root: string): Promise<RunQueueView>
   /** Runs of one asset, newest first. */
   assetRuns(root: string, assetId: string): Promise<RunView[]>
+  batchRuns(root: string, runIds: string[]): Promise<RunView[]>
   runLog(runId: string): Promise<RunLog | null>
   onRunChanged(listener: (run: AnyRunView) => void): () => void
 }
@@ -541,6 +542,7 @@ export const RUN_IPC = {
   discard: 'runs:discard',
   queue: 'runs:queue',
   assetRuns: 'runs:asset',
+  batchRuns: 'runs:batch',
   log: 'runs:log',
   changed: 'runs:changed'
 } as const

@@ -37,7 +37,7 @@ import { STAGE_SETUP_IPC, type AixelStageSetupApi, type StagePythonStatus, type 
 import { findTool, listAccounts, toolEnv, withAccount } from './runner/executable'
 import { resizeLayerPicture } from '../core/layerPictureSize'
 import { applyLayerPicture, drawLayerPictures } from '../core/ai/layerPictures'
-import { CLEAN, DESIGN, PIXEL, TOUCH, stageAsset } from '../core/stages/character'
+import { characterMannequinReference, CLEAN, DESIGN, PIXEL, TOUCH, stageAsset } from '../core/stages/character'
 import { framePng } from '../core/kinds/run'
 import type { PixelDocument } from '../core/methods/pixel/document'
 import type { LayerPictureRequest, LayerPictureResize, LayerPictureResult, LayerPictureSelection } from '../shared/layered/pictureRequests'
@@ -647,6 +647,13 @@ export function registerStageIpc(): void {
     try {
       const { asset, defaults } = await createCharacter(input.root, input)
       return { ok: true, assetId: asset.meta.assetId, defaults }
+    } catch (error) {
+      return { ok: false, error: messageOf(error) }
+    }
+  })
+  ipcMain.handle(STAGE_SETUP_IPC.mannequinReference, async (_event, ...[target, enabled]: Parameters<AixelStageSetupApi['mannequinReference']>) => {
+    try {
+      return { ok: true, enabled: await characterMannequinReference(await stageAsset(target), enabled) }
     } catch (error) {
       return { ok: false, error: messageOf(error) }
     }

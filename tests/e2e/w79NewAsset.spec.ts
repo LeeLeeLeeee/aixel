@@ -4,14 +4,15 @@ import { join, resolve } from 'node:path'
 import { openAsset } from '../../src/core/asset'
 import { libraryPaths, listAssetIds, type Library } from '../../src/core/library'
 import { createPalette } from '../../src/core/palette'
-import { readCharacterSpec } from '../../src/core/stages/character'
+import { createCharacter, readCharacterSpec, writeCharacterSpec } from '../../src/core/stages/character'
+import { pngUrl } from '../../src/core/stages/pictures'
 import { readKindRequest } from '../../src/core/stages/kinds'
 import { readCandidates } from '../../src/core/stages/state'
 import { readCandidateDesignStyle } from '../../src/core/stages/stylePrompts'
 import { createStyleDraft, publishStyleDraft, putStyleImages, readAssetStyleSnapshot, recordStyleTest, saveStyle } from '../../src/core/styles'
 import { RUN_IPC } from '../../src/shared/runs'
 import { STAGE_SETUP_IPC } from '../../src/shared/stageSetup'
-import type { StyleEdit } from '../../src/shared/styles'
+import { STYLE_IPC, type StyleEdit } from '../../src/shared/styles'
 import { openNewAsset } from './newAsset'
 import { waitForTaskScreen } from './stageScreen'
 import { backToLibrary, button, lnFixture, tab } from './w74LnFixture'
@@ -21,7 +22,7 @@ const styleButton = (page: Page) => page.locator('#new-style')
 const nameField = (page: Page) => page.locator('#new-name')
 const requestField = (page: Page) => page.locator('#new-request')
 const make = (page: Page) => button(page, /^에셋 만들기/)
-const outcome = (page: Page, name: string) => page.getByLabel('한꺼번에 만든 결과').getByRole('listitem').filter({ hasText: name })
+const outcome = (page: Page, name: string) => page.getByRole('region', { name: '한꺼번에 만든 결과' }).getByRole('listitem').filter({ hasText: name })
 
 async function setupStyles(lib: Library) {
   const palette = await createPalette(lib, '먹선 전용 팔레트')
@@ -36,7 +37,14 @@ async function setupStyles(lib: Library) {
   }
   const first = await publishStyleDraft(lib, draft.draftId, edit)
   const latest = await saveStyle(lib, first.styleId, first.version, { ...edit, name: '새 먹선', drawing: { ...edit.drawing, shadingSteps: 3 } })
-  const [testPicture] = await putStyleImages(lib, latest, [{ bytes: await readFile(drawings[1]), name: '시험 경비병' }])
+  const firstTest = await readFile(drawings[1])
+  const [firstPicture, testPicture] = await putStyleImages(lib, latest, [
+    { bytes: firstTest, name: '1판 경비병' }, { bytes: await readFile(drawings[2]), name: '2판 경비병' }
+  ])
+  await recordStyleTest(lib, first, {
+    subject: '경비병', edit: first, version: first.version, image: firstPicture,
+    quickFit: { state: 'failed', error: '시험 변환 실패' }
+  })
   await recordStyleTest(lib, latest, {
     subject: '경비병', edit: latest, version: latest.version, image: testPicture,
     quickFit: { state: 'failed', error: '시험 변환 실패' }
@@ -46,7 +54,11 @@ async function setupStyles(lib: Library) {
     schemaVersion: 1, gameId: 'quarter', version: 1, view: 'top', camera: 'quarter', referenceHeight: 48,
     tileSize: null, palette: null, styleRef: ref, characters: [], items: []
   }))
-  return { first, latest, ref, bytes }
+  await recordStyleTest(lib, latest, {
+    subject: '경비병', edit: { ...latest, description: '저장 전 바꾼 값' }, version: null, image: representativeImages[0],
+    quickFit: { state: 'failed', error: '시험 변환 실패' }
+  })
+  return { first, latest, ref, bytes, firstTest }
 }
 
 async function assetNamed(lib: Library, name: string) {
@@ -64,7 +76,7 @@ async function selectStyle(page: Page, name: string | RegExp) {
 test('게임 기본 화풍의 과거 판, 자세 참고, 붙여넣기, 화풍 편집 왕복', async () => {
   const fixture = await lnFixture('새 에셋 화풍')
   try {
-    const { first, ref, bytes } = await setupStyles(fixture.library)
+    const { first, ref, bytes, firstTest } = await setupStyles(fixture.library)
     await fixture.ai.setPlan({ designFiles: drawings })
     await fixture.run(async (page) => {
       await tab(page, '화풍').click()
@@ -78,11 +90,13 @@ test('게임 기본 화풍의 과거 판, 자세 참고, 붙여넣기, 화풍 �
       await page.locator('#new-profile').selectOption('quarter')
       await expect(styleButton(page)).toContainText('먹선 1판')
       await expect(page.locator('#new-style-status')).toContainText('게임 기본')
-      await expect(page.getByAltText('최근 시험 그림', { exact: true })).toBeVisible()
+      await expect(page.getByAltText('최근 시험 그림', { exact: true })).toHaveAttribute('src', pngUrl(firstTest))
       await styleButton(page).click()
       const defaultStyle = page.getByRole('group', { name: '고를 화풍' }).getByRole('button', { name: /먹선 1판 게임 기본/ })
       await expect(defaultStyle.getByAltText('대표 그림')).toBeVisible()
-      await expect(defaultStyle.getByAltText('최근 시험 그림')).toBeVisible()
+      await expect(defaultStyle.getByAltText('최근 시험 그림')).toHaveAttribute('src', pngUrl(firstTest))
+      const latestStyle = page.getByRole('group', { name: '고를 화풍' }).getByRole('button', { name: /새 먹선 2판/ })
+      await expect(latestStyle.getByAltText('최근 시험 그림')).toHaveAttribute('src', pngUrl(await readFile(drawings[2])))
       await defaultStyle.click()
       const posture = page.getByLabel('마네킹 자세 참고')
       const model = page.getByLabel(/모형 단계 넣기/)
@@ -203,6 +217,14 @@ test('묶음 화풍과 줄별 예외, 대기열, 생성·전송·실행 실패�
           })._invokeHandlers
           const create = handlers.get(channels.create)!
           const start = handlers.get(channels.start)!
+          const batchRuns = handlers.get(channels.batchRuns)!
+          const reads: number[] = []
+          ipcMain.on('w79:d:batch-reads', (_event, reply: (counts: number[]) => void) => reply(reads))
+          handlers.set(channels.batchRuns, (event, root, ids) => {
+            reads.push((ids as string[]).length)
+            if (reads.length === 1) throw new Error('시안 상태 시험 오류')
+            return batchRuns(event, root, ids)
+          })
           let refused = false
           handlers.set(channels.create, (event, input) => {
             if ((input as { name: string }).name === '등록 실패 줄') return { ok: false, error: '등록 시험 오류' }
@@ -212,7 +234,7 @@ test('묶음 화풍과 줄별 예외, 대기열, 생성·전송·실행 실패�
             if (!refused) { refused = true; return { ok: false, error: '시안 전송 시험 오류' } }
             return start(event, input)
           })
-        }, { create: STAGE_SETUP_IPC.createCharacter, start: RUN_IPC.start })
+        }, { create: STAGE_SETUP_IPC.createCharacter, start: RUN_IPC.start, batchRuns: RUN_IPC.batchRuns })
 
         await openNewAsset(page)
         await page.locator('#new-profile').selectOption('quarter')
@@ -245,8 +267,17 @@ test('묶음 화풍과 줄별 예외, 대기열, 생성·전송·실행 실패�
         await button(page, /^8개 만들기/).click()
         await expect(outcome(page, names[0])).toContainText('에셋 만듦 · 시안 요청 실패')
         await expect(outcome(page, names[0])).toContainText('시안 전송 시험 오류')
-        await expect(outcome(page, names[1])).toContainText('만드는 중')
-        await expect(outcome(page, names[6])).toContainText('시안 대기')
+        await expect(outcome(page, names[6])).toContainText('만듦 · 시안 상태 읽기 실패')
+        await button(page, '시안 상태 다시 읽기').click()
+        await expect(outcome(page, names[1])).toContainText('만듦 · 시안 만드는 중')
+        await expect(outcome(page, names[1])).toContainText(/실행 중 · \d+초/)
+        await expect(outcome(page, names[6])).toContainText('만듦 · 시안 대기')
+        await expect(outcome(page, names[6])).toContainText('대기열 1')
+        expect(await app.evaluate(({ ipcMain }) => {
+          let counts: number[] = []
+          ipcMain.emit('w79:d:batch-reads', null, (value: number[]) => { counts = value })
+          return counts
+        })).toEqual([6, 6])
         await expect(page.getByLabel('한꺼번에 만든 결과').locator('.lib-notice-head')).toContainText('대기 1줄 · 만드는 중 5줄')
         await expect(outcome(page, names[7])).toContainText('등록 시험 오류')
         const before = (await listAssetIds(fixture.library)).sort()
@@ -259,9 +290,17 @@ test('묶음 화풍과 줄별 예외, 대기열, 생성·전송·실행 실패�
         await expect(outcome(page, names[1])).toContainText('만듦 · 시안 실패')
         await expect(outcome(page, names[6])).toContainText('만듦 · 시안 실패')
 
+        await outcome(page, names[1]).getByRole('button', { name: '디자인 고르기 열기' }).click()
+        await waitForTaskScreen(page, '디자인 고르기')
+        await button(page, /원인을 확인한 뒤 다시 하기/).first().click()
+        await expect(button(page, '라이브러리')).toBeVisible()
+        await backToLibrary(page)
+        await expect(outcome(page, names[1])).toContainText('만듦 · 시안 실패')
+
         await fixture.ai.setPlan({ designFiles: drawings })
         await outcome(page, names[1]).getByRole('button', { name: '시안 요청만 다시' }).click()
-        await expect(outcome(page, names[1])).toContainText('시안 나옴', { timeout: 20_000 })
+        await expect(outcome(page, names[1])).toContainText('만듦 · 시안 나옴', { timeout: 20_000 })
+        await expect(outcome(page, names[1])).toContainText('시안 3장 · 고를 차례')
         const retried = await assetNamed(fixture.library, names[1])
         const [candidate] = await readCandidates(retried)
         expect(await readCandidateDesignStyle(retried, candidate)).toEqual({
@@ -279,6 +318,89 @@ test('묶음 화풍과 줄별 예외, 대기열, 생성·전송·실행 실패�
       } finally {
         await writeFile(hold, '')
       }
+    })
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+test('몸 틀이 없는 자세 참고는 등록을 막고 기존 에셋에서는 끌 수 있음', async () => {
+  const fixture = await lnFixture('몸 틀 없는 자세 참고')
+  try {
+    const input = { name: '몸 틀 없는 캐릭터', request: '갑옷을 입은 경비병', gameId: null }
+    await expect(createCharacter(fixture.library.root, { ...input, mannequinReference: true }))
+      .rejects.toThrow('자세를 그릴 몸 틀이 없습니다')
+    expect(await listAssetIds(fixture.library)).toEqual([])
+    const { asset } = await createCharacter(fixture.library.root, input)
+    const spec = await readCharacterSpec(asset)
+    await writeCharacterSpec(asset, { ...spec, mannequinReference: true })
+
+    await fixture.run(async (page) => {
+      await openNewAsset(page)
+      await requestField(page).fill(input.request)
+      await page.getByLabel('마네킹 자세 참고').check()
+      await expect(make(page)).toBeDisabled()
+      await expect(page.locator('#new-asset-why')).toHaveText('마네킹 자세 참고 · 몸 틀 필요')
+      await button(page, '여러 개 한꺼번에').click()
+      await page.getByLabel('1번째 요청 글').fill(input.request)
+      await expect(button(page, /^1개 만들기/)).toBeDisabled()
+      await button(page, '그만두기').click()
+
+      await button(page, input.name).click()
+      await waitForTaskScreen(page, '디자인 고르기')
+      const posture = page.getByLabel('마네킹 자세 참고')
+      await expect(posture).toBeChecked()
+      await posture.click()
+      await expect(posture).not.toBeChecked()
+      await expect.poll(() => readCharacterSpec(asset)).toEqual({ ...spec, mannequinReference: false })
+      await posture.click()
+      await expect(page.getByText(/자세를 그릴 몸 틀이 없습니다/)).toBeVisible()
+      await expect(posture).not.toBeChecked()
+      await backToLibrary(page)
+      await button(page, input.name).click()
+      await expect(posture).toBeEnabled()
+      await expect(posture).not.toBeChecked()
+    })
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+test('게임 기본 화풍을 기다리는 줄이 있으면 묶음을 만들기 전에 멈춤', async () => {
+  const fixture = await lnFixture('묶음 기본 화풍 읽기')
+  try {
+    const { latest } = await setupStyles(fixture.library)
+    await fixture.ai.setPlan({ designFiles: drawings })
+    await fixture.run(async (page, app) => {
+      await app.evaluate(({ ipcMain }, channel) => {
+        ipcMain.removeHandler(channel)
+        ipcMain.handle(channel, () => new Promise((accept) => {
+          ipcMain.once('w79:d:fail-game-style', () => accept({ ok: false, error: '게임 기본 화풍 시험 오류' }))
+        }))
+      }, STYLE_IPC.gameStyle)
+      await openNewAsset(page)
+      await button(page, '여러 개 한꺼번에').click()
+      for (const [index, name] of ['묶음 화풍 줄', '개별 화풍 줄'].entries()) {
+        await page.getByLabel(`${index + 1}번째 이름`).fill(name)
+        await page.getByLabel(`${index + 1}번째 요청 글`).fill('녹슨 투구의 경비병')
+      }
+      await page.getByLabel('2번째 화풍').selectOption({ label: '새 먹선 2판' })
+      await page.locator('#new-profile').selectOption('quarter')
+      const batchMake = button(page, /^2개 만들기/)
+      await expect(page.locator('#new-asset-why')).toHaveText('게임 기본 화풍 읽는 중')
+      await expect(batchMake).toBeDisabled()
+      await expect.poll(() => app.evaluate(({ ipcMain }) => ipcMain.emit('w79:d:fail-game-style'))).toBe(true)
+      await expect(page.locator('#new-asset-why')).toHaveText('게임 기본 화풍 읽기 실패')
+      await expect(batchMake).toBeDisabled()
+      expect(await listAssetIds(fixture.library)).toEqual([])
+      await page.getByLabel('1번째 화풍').selectOption({ label: '고르지 않음' })
+      await expect(batchMake).toBeEnabled()
+      await batchMake.click()
+      await expect(outcome(page, '묶음 화풍 줄')).toBeVisible()
+      await expect(outcome(page, '개별 화풍 줄')).toBeVisible()
+      expect(await readAssetStyleSnapshot(await assetNamed(fixture.library, '묶음 화풍 줄'))).toBeNull()
+      expect(await readAssetStyleSnapshot(await assetNamed(fixture.library, '개별 화풍 줄')))
+        .toMatchObject({ styleId: latest.styleId, version: 2 })
     })
   } finally {
     await fixture.dispose()

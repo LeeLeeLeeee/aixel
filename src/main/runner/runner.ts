@@ -95,6 +95,7 @@ export interface Runner {
   discard(runId: string): Promise<RunActResult>
   queue(root: string): Promise<RunQueueView>
   assetRuns(root: string, assetId: string): Promise<RunView[]>
+  batchRuns(root: string, runIds: string[]): Promise<RunView[]>
   log(runId: string): Promise<RunLog | null>
   get(runId: string): AnyRunView | null
   /** The stage's queued or running run, else its newest result waiting for the person (not `check` runs). */
@@ -1552,6 +1553,14 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
       .sort((a, b) => b.number - a.number)
   }
 
+  const batchRuns = async (root: string, runIds: string[]): Promise<RunView[]> => {
+    await load(root)
+    const ids = new Set(runIds)
+    return libraryRuns(root)
+      .map(({ record }) => record.view)
+      .filter((view): view is RunView => isAssetRun(view) && ids.has(view.companionOf ?? view.runId))
+  }
+
   const sketchRuns = async (root: string, sketchId: string): Promise<RunView<BodySketchRunTarget>[]> => {
     await load(root)
     return libraryRuns(root)
@@ -1597,6 +1606,7 @@ export function createRunner<P extends PreparedRun, S extends ScriptResult>(opts
     discard,
     queue,
     assetRuns,
+    batchRuns,
     sketchRuns,
     startBodySketch,
     startValueRequest,
