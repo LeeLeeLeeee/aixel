@@ -20,7 +20,7 @@ export function styleName(value: unknown): string {
   return name
 }
 
-export function parseStyleFields(value: unknown): StyleFields {
+export function parseStyleFields(value: unknown, { allowEmptyName = false } = {}): StyleFields {
   const raw = asRecord(value, '화풍 값')
   const drawing = asRecord(raw.drawing, '그림 값')
   const outline = asRecord(drawing.outline, '외곽선')
@@ -34,7 +34,7 @@ export function parseStyleFields(value: unknown): StyleFields {
   const pixel = asRecord(raw.pixelization, '픽셀화 값')
   if (typeof raw.description !== 'string') throw new Error('설명 글을 읽을 수 없습니다.')
   return {
-    name: styleName(raw.name),
+    name: allowEmptyName && typeof raw.name === 'string' ? raw.name.trim() : styleName(raw.name),
     description: raw.description,
     drawing: {
       outline: mode === 'one-color' ? { mode, color: color! } : { mode },

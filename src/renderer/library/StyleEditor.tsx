@@ -2,9 +2,10 @@ import { useEffect, useRef, useState } from 'react'
 import type { LibraryPalette } from '../../shared/palettes'
 import {
   STYLE_INFERENCE_MIN_IMAGES, STYLE_TEST_LIMIT, type LibraryStyle, type StyleDraft, type StyleEdit, type StyleFields,
-  type StyleImageRef, type StyleListItem, type StyleTarget, type StyleTestResult, type StyleUsage
+  type StyleImageRef, type StyleInferenceCancelInput, type StyleListItem, type StyleTarget, type StyleTestResult, type StyleUsage
 } from '../../shared/styles'
 import { StyleImageInput } from '../common/StyleImageInput'
+import { styleDraftSaver } from '../common/styleDraftSaver'
 import { TopBar } from '../common/TopBar'
 import { useProfileRefresh } from '../useFocus'
 import { StyleFieldsForm } from './StyleFieldsForm'
@@ -21,6 +22,9 @@ interface Props {
   onSaved?: (style: LibraryStyle) => void
   showUsage?: boolean
 }
+
+type DraftContents = Pick<StyleDraft, 'fields' | 'representativeImages' | 'inferred'>
+const inferenceMinimum = `서로 다른 그림 ${STYLE_INFERENCE_MIN_IMAGES}장부터`
 
 export function StyleEditor(props: Props) {
   return <StyleEditorScreen key={JSON.stringify([props.root, props.target])} {...props} />
@@ -46,12 +50,14 @@ function StyleEditorScreen({ root, target: entry, onBack, onLibrary, onSaved, sh
   const [started, setStarted] = useState(false)
   const [inference, setInference] = useState<'idle' | 'running' | 'failed' | 'stopped'>('idle')
   const [inferError, setInferError] = useState('')
-  const inferenceId = useRef(0)
+  const [elapsed, setElapsed] = useState(0)
+  const inferenceRequest = useRef<StyleInferenceCancelInput | null>(null)
   const [records, setRecords] = useState<StyleTestResult[]>([])
   const [sessionTests, setSessionTests] = useState<string[]>([])
-  const [historyError, setHistoryError] = useState('')
-  const [historyReady, setHistoryReady] = useState(false)
+  const [historyRead, setHistoryRead] = useState<{ key: string; error: string }>()
   const [paletteList, setPaletteList] = useState<LibraryPalette[]>([])
+  const [paletteError, setPaletteError] = useState('')
+  const [paletteReload, setPaletteReload] = useState(0)
   const [sources, setSources] = useState<StyleListItem[]>([])
   const [source, setSource] = useState('')
   const [sourceError, setSourceError] = useState('')
@@ -59,16 +65,18 @@ function StyleEditorScreen({ root, target: entry, onBack, onLibrary, onSaved, sh
   const [usageError, setUsageError] = useState('')
   const usageRef = useRef<HTMLElement>(null)
   const profileRefresh = useProfileRefresh(root)
-  const [activity, setActivity] = useState<'save' | 'test' | 'remove' | 'leave' | null>(null)
+  const [activity, setActivity] = useState<'save' | 'test' | 'remove' | 'leave' | 'stop' | null>(null)
+  const [importing, setImporting] = useState(false)
+  const [leaveConfirmation, setLeaveConfirmation] = useState<() => void>()
   const [error, setError] = useState('')
   const [draftError, setDraftError] = useState('')
   const [message, setMessage] = useState('')
   const [conflict, setConflict] = useState<LibraryStyle | null>(null)
   const [confirmRemoval, setConfirmRemoval] = useState(false)
   const [added, setAdded] = useState('')
-  const writes = useRef(Promise.resolve(''))
-  const draftUpdate = useRef<StyleDraft | null>(null)
-  const persistedFields = useRef<StyleFields | null>(null)
+  const draftSaver = useRef<ReturnType<typeof styleDraftSaver> | null>(null)
+  const draftContents = useRef<DraftContents | null>(null)
+  const writes = useRef(Promise.resolve(true))
   const [reload, setReload] = useState(0)
   const [historyReload, setHistoryReload] = useState(0)
 
@@ -77,9 +85,14 @@ function StyleEditorScreen({ root, target: entry, onBack, onLibrary, onSaved, sh
   const target = styleId ? { styleId } : draftId ? { draftId } : null
   const edit: StyleEdit | null = fields && { ...fields, name: fields.name.trim(), representativeImages: images }
   const dirty = !!edit && !!saved && !sameEdit(edit, saved)
-  const busy = activity !== null || inference === 'running'
-  const enoughImages = images.length >= STYLE_INFERENCE_MIN_IMAGES
+  const working = activity !== null || inference === 'running'
+  const busy = working || importing
+  const enoughImages = new Set(images.map(({ hash }) => hash)).size >= STYLE_INFERENCE_MIN_IMAGES
   const loading = !target && !error
+  const first = !!draft && !started
+  const historyKey = JSON.stringify([styleId, draftId, historyReload])
+  const historyError = historyRead?.key === historyKey ? historyRead.error : ''
+  const historyReady = historyRead?.key === historyKey && !historyError
 
   useEffect(() => {
     let live = true
@@ -90,43 +103,60 @@ function StyleEditorScreen({ root, target: entry, onBack, onLibrary, onSaved, sh
         setSaved(document)
         setFields(document)
       } else {
+        draftSaver.current = styleDraftSaver(async (next) => value(await api.saveDraft(root, next)), document)
+        draftContents.current = { fields: document.fields, representativeImages: document.representativeImages, inferred: document.inferred }
         setDraft(document)
         setFields(document.fields)
-        persistedFields.current = document.fields
+        setAi(document.inferred ?? null)
         setStarted(document.fields !== null)
       }
       setImages(document.representativeImages)
     }, (error) => { if (live) setError(errorText(error)) })
     return () => { live = false }
-  }, [root, entry, reload])
+  }, [api, root, entry, reload])
 
   useEffect(() => {
     if (!styleId && !draftId) return
     let live = true
     const current = styleId ? { styleId } : { draftId: draftId! }
-    setHistoryError('')
     void api.tests(root, current).then(value).then((items) => {
       if (!live) return
       setRecords(items)
-      setHistoryReady(true)
+      setHistoryRead({ key: historyKey, error: '' })
     }, (error) => {
       if (!live) return
-      setHistoryError(errorText(error))
-      setHistoryReady(true)
+      setHistoryRead({ key: historyKey, error: errorText(error) })
     })
     return () => { live = false }
-  }, [api, root, styleId, draftId, historyReload])
+  }, [api, root, styleId, draftId, historyKey])
 
   useEffect(() => {
     let live = true
-    void window.aixelPalettes.list(root).then((response) => {
-      if (live && response.ok) setPaletteList(response.value)
-    }, () => {})
-    if (!entry) void api.list(root).then(value).then((result) => {
-      if (live) setSources(result.styles)
+    void window.aixelPalettes.list(root).then(value).then((palettes) => {
+      if (!live) return
+      setPaletteList(palettes)
+      setPaletteError('')
+    }, (error) => { if (live) setPaletteError(errorText(error)) })
+    return () => { live = false }
+  }, [root, paletteReload, profileRefresh])
+
+  useEffect(() => {
+    if (!first) return
+    let live = true
+    void api.list(root).then(value).then((result) => {
+      if (!live) return
+      setSources(result.styles)
+      setSourceError('')
     }, (error) => { if (live) setSourceError(errorText(error)) })
     return () => { live = false }
-  }, [api, root, entry, profileRefresh])
+  }, [api, root, first, profileRefresh])
+
+  useEffect(() => {
+    if (inference !== 'running') return
+    const startedAt = Date.now()
+    const timer = window.setInterval(() => setElapsed(Math.floor((Date.now() - startedAt) / 1000)), 1000)
+    return () => window.clearInterval(timer)
+  }, [inference])
 
   useEffect(() => {
     if (!styleId) return
@@ -143,73 +173,104 @@ function StyleEditorScreen({ root, target: entry, onBack, onLibrary, onSaved, sh
     if (showUsage && usageRef.current) usageRef.current.focus()
   }, [showUsage, styleId])
 
-  async function writeDraft(update: StyleDraft): Promise<string> {
-    try {
-      value(await api.saveDraft(root, update))
+  function queueDraftSave(change: Partial<DraftContents>) {
+    const saver = draftSaver.current
+    if (!saver || !draftContents.current) return
+    const contents = { ...draftContents.current, ...change }
+    draftContents.current = contents
+    writes.current = saver.update((latest) => ({ ...latest, ...contents })).then(() => {
       setDraftError('')
-      return ''
-    } catch (error) {
-      const failure = errorText(error)
-      setDraftError(failure)
-      return failure
-    }
+      return true
+    }, (error) => {
+      setDraftError(errorText(error))
+      return false
+    })
   }
 
-  // The draft format accepts complete fields. Keep its last valid fields while the name is being edited.
-  function keepDraft(next: StyleFields | null, representativeImages: StyleImageRef[]) {
-    if (!draft) return
-    if (next?.name.trim()) {
-      const { name, description, drawing, pixelization, paletteRef } = next
-      persistedFields.current = { name, description, drawing, pixelization, paletteRef }
-    }
-    const update = { ...draft, fields: persistedFields.current, representativeImages }
-    draftUpdate.current = update
-    writes.current = writes.current.then(() => writeDraft(update))
+  async function flushDraft(): Promise<boolean> {
+    if (await writes.current) return true
+    queueDraftSave({})
+    return writes.current
   }
 
-  function update(next: StyleFields | null, representativeImages: StyleImageRef[]) {
+  function changeFields(next: StyleFields) {
     setFields(next)
+    setAdded('')
+    setMessage('')
+    queueDraftSave({ fields: next })
+  }
+
+  function changeImages(representativeImages: StyleImageRef[]) {
     setImages(representativeImages)
     setAdded('')
     setMessage('')
-    keepDraft(next, representativeImages)
+    queueDraftSave({ representativeImages })
   }
 
   async function infer() {
     if (!draft || !enoughImages || busy) return
-    const id = ++inferenceId.current
+    const request = { root, target: { draftId: draft.draftId }, runId: crypto.randomUUID() }
+    inferenceRequest.current = request
     setStarted(true)
+    setElapsed(0)
     setInference('running')
     setInferError('')
     try {
-      const result = value(await api.infer({ root, target: { draftId: draft.draftId }, images }))
-      if (inferenceId.current !== id) return
-      const inferred = { ...result, paletteRef: null }
-      setAi({ ...inferred, representativeImages: images })
-      update(inferred, images)
+      const result = await api.infer({ ...request, images })
+      if (inferenceRequest.current !== request) return
+      if (!result.ok && result.canceled) {
+        setInference('stopped')
+        return
+      }
+      const inferred = { ...value(result), paletteRef: null }
+      const baseline = { ...inferred, representativeImages: images }
+      setAi(baseline)
+      setFields(inferred)
+      setInferError('')
+      queueDraftSave({ fields: inferred, inferred: baseline })
       setInference('idle')
     } catch (error) {
-      if (inferenceId.current !== id) return
+      if (inferenceRequest.current !== request) return
       setInferError(errorText(error))
       setInference('failed')
+    } finally {
+      if (inferenceRequest.current === request) inferenceRequest.current = null
+    }
+  }
+
+  async function stopInference() {
+    const request = inferenceRequest.current
+    if (!request || activity) return
+    setActivity('stop')
+    setInferError('')
+    try {
+      value(await api.cancelInfer(request))
+      if (inferenceRequest.current === request) {
+        inferenceRequest.current = null
+        setInference('stopped')
+      }
+    } catch (error) {
+      setInferError(errorText(error))
+    } finally {
+      setActivity(null)
     }
   }
 
   async function leave(back: () => void, discard = false) {
-    if (activity) return
-    if (inference === 'running') {
-      ++inferenceId.current
-      setInference('stopped')
+    if (busy) return
+    if (dirty && !discard) {
+      setLeaveConfirmation(() => back)
+      return
     }
+    setLeaveConfirmation(undefined)
     setActivity('leave')
     setError('')
     try {
-      const failure = await writes.current
       if (draft && (discard || (!images.length && !fields))) {
+        await writes.current
         value(await api.discardDraft(root, draft.draftId))
-      } else if (failure && draftUpdate.current) {
-        writes.current = writeDraft(draftUpdate.current)
-        if (await writes.current) return
+      } else if (!(await flushDraft())) {
+        return
       }
       back()
     } catch (error) {
@@ -220,6 +281,8 @@ function StyleEditorScreen({ root, target: entry, onBack, onLibrary, onSaved, sh
   }
 
   function finishFirst(style: LibraryStyle) {
+    draftSaver.current = null
+    draftContents.current = null
     setSaved(style)
     setDraft(null)
     setFields(style)
@@ -235,7 +298,7 @@ function StyleEditorScreen({ root, target: entry, onBack, onLibrary, onSaved, sh
     setActivity('save')
     setError('')
     try {
-      await writes.current
+      if (!(await flushDraft())) return
       const style = value(await api.duplicate(root, { styleId: existing.styleId, version: existing.version }, `${existing.name} 복제`))
       setRecords([])
       finishFirst(style)
@@ -253,8 +316,8 @@ function StyleEditorScreen({ root, target: entry, onBack, onLibrary, onSaved, sh
     setError('')
     setMessage('')
     try {
-      await writes.current
       if (!saved && draft) {
+        if (!(await flushDraft())) return
         finishFirst(value(await api.publishDraft(root, draft.draftId, edit)))
         return
       }
@@ -272,6 +335,7 @@ function StyleEditorScreen({ root, target: entry, onBack, onLibrary, onSaved, sh
       setFields(next)
       setImages(next.representativeImages)
       setSessionTests([])
+      setLeaveConfirmation(undefined)
       setMessage(`${next.version}판 저장됨`)
     } catch (error) {
       setError(errorText(error))
@@ -281,7 +345,7 @@ function StyleEditorScreen({ root, target: entry, onBack, onLibrary, onSaved, sh
   }
 
   async function requestTest(subject: string): Promise<string> {
-    if (!target || !edit?.name || busy) return ''
+    if (!target || !edit?.name || busy || !historyReady) return ''
     setActivity('test')
     try {
       const version = saved && !dirty ? saved.version : null
@@ -297,7 +361,7 @@ function StyleEditorScreen({ root, target: entry, onBack, onLibrary, onSaved, sh
   }
 
   async function removeTest(testId: string): Promise<string> {
-    if (!target || busy) return ''
+    if (!target || busy || !historyReady) return ''
     setActivity('remove')
     try {
       value(await api.removeTest(root, target, testId))
@@ -331,31 +395,31 @@ function StyleEditorScreen({ root, target: entry, onBack, onLibrary, onSaved, sh
   }
 
   const title = saved?.name ?? '새 화풍'
-  const first = !!draft && !started
   const canTest = !!edit?.name
   const blocked = !!usage && (usage.assets.length > 0 || usage.profiles.length > 0)
-  const stage = inference === 'running' ? '초안 채우는 중'
+  const stage = activity === 'stop' ? '초안 채우기 그만두는 중'
+    : inference === 'running' ? `초안 채우는 중 · ${elapsed}초`
     : inference === 'failed' ? '초안 채우지 못함'
     : inference === 'stopped' ? '초안 채우기 그만둠' : ''
   const saveStatus = activity === 'save' ? '저장하는 중'
     : conflict ? `최신 판 ${conflict.version}판 · 지금 고친 값은 다시 읽으면 지워집니다.`
-    : first && !enoughImages ? '그림 3장부터'
+    : first && !enoughImages ? inferenceMinimum
     : message || (target && !first && !canTest && fields ? '화풍 이름 필요'
       : saved ? dirty ? '바뀜 · 저장 전' : '바뀐 값 없음' : '')
 
   const pictureInput = target && <section className={`card style-representative ${first ? 'style-representative-start' : ''}`}
     aria-label={first ? '그림 넣기' : undefined}>
     <div className="style-card-title"><h2>{first ? '그림 넣기' : '대표 그림'}</h2><small>{images.length}장</small></div>
-    <StyleImageInput root={root} target={target} images={images} disabled={busy} minImages={first ? STYLE_INFERENCE_MIN_IMAGES : undefined}
-      minimumStatus="그림 3장부터" onChange={(next) => update(fields, next)} />
+    <StyleImageInput root={root} target={target} images={images} disabled={working} minImages={first ? STYLE_INFERENCE_MIN_IMAGES : undefined}
+      minimumStatus={inferenceMinimum} onChange={changeImages} onBusyChange={setImporting} />
     {added && <span className="style-note" role="status">{added}</span>}
   </section>
 
   return <div className="app style-editor">
-    <TopBar root={root} localWork={inference === 'running' ? stage : activity === 'test' ? '시험 그림 그리는 중' : undefined}
+    <TopBar root={root} localWork={inference === 'running' ? '초안 채우는 중' : activity === 'test' ? '시험 그림 그리는 중' : undefined}
       crumbs={[
-        { label: '라이브러리', onClick: () => void leave(onLibrary), disabledWhy: activity ? '처리 중' : null },
-        { label: '화풍', onClick: () => void leave(onBack), disabledWhy: activity ? '처리 중' : null },
+        { label: '라이브러리', onClick: () => void leave(onLibrary), disabledWhy: busy ? '처리 중' : null },
+        { label: '화풍', onClick: () => void leave(onBack), disabledWhy: busy ? '처리 중' : null },
         { label: title }
       ]} />
     <header className="style-editor-heading">
@@ -374,7 +438,7 @@ function StyleEditorScreen({ root, target: entry, onBack, onLibrary, onSaved, sh
         <div className="style-editor-column">
           <section className="card style-next" aria-label="다음 순서">
             <h2>다음 순서</h2>
-            <ul><li>그림 3장 이상 넣기</li><li>AI 초안 채우기</li><li>시험 그림으로 값 다듬기</li><li>저장 · 1판</li></ul>
+            <ul><li>서로 다른 그림 {STYLE_INFERENCE_MIN_IMAGES}장 이상 넣기</li><li>AI 초안 채우기</li><li>시험 그림으로 값 다듬기</li><li>저장 · 1판</li></ul>
           </section>
           <section className="card style-duplicate" aria-label="복제">
             <h2>복제</h2>
@@ -392,14 +456,15 @@ function StyleEditorScreen({ root, target: entry, onBack, onLibrary, onSaved, sh
       </div> : <div className="style-editor-grid">
         <div className="style-editor-column">
           <StyleFieldsForm root={root} fields={fields} baseline={saved ?? ai} palettes={paletteList} ai={!!ai && !saved} disabled={busy}
-            state={stage} showStatus={!!draft} statusError={inferError} onChange={(next) => update(next, images)}
+            paletteError={paletteError} onRetryPalettes={() => setPaletteReload((n) => n + 1)}
+            state={stage} showStatus={!!draft} statusError={inferError} onChange={changeFields}
             actions={stage && inference !== 'running' ? <>
               <button type="button" className="btn" onClick={() => {
                 setInference('idle')
                 setInferError('')
-                update(MANUAL_FIELDS, images)
+                changeFields(MANUAL_FIELDS)
               }} disabled={busy}>직접 채우기</button>
-              {!enoughImages && <span className="style-note">그림 3장부터</span>}
+              {!enoughImages && <span className="style-note">{inferenceMinimum}</span>}
               <button type="button" className="btn btn-primary" disabled={!enoughImages || busy} onClick={() => void infer()}>다시 시도</button>
             </> : undefined} />
           {saved && <section className="card style-usage" aria-label="이 화풍을 쓰는 에셋" ref={usageRef} tabIndex={-1}>
@@ -417,12 +482,13 @@ function StyleEditorScreen({ root, target: entry, onBack, onLibrary, onSaved, sh
         </div>
         <div className="style-editor-column">
           {pictureInput}
-          {historyReady && <StyleTestPanel root={root} target={target} records={records} ready={canTest} baseline={ai}
-            saved={saved} sessionTests={sessionTests} hasFields={!!fields} images={images} testing={activity === 'test'} disabled={busy}
+          <StyleTestPanel root={root} target={target} records={historyReady ? records : []} ready={canTest} baseline={ai}
+            saved={saved} sessionTests={sessionTests} hasFields={!!fields} images={images} palettes={paletteList}
+            testing={activity === 'test'} disabled={busy || !historyReady} historyStatus={historyReady || historyError ? '' : '시험 기록 읽는 중'}
             onTest={requestTest} onRemove={removeTest} onAdd={(test) => {
-              update(fields, [...images, { ...test.image, name: `시험 ${test.number}` }])
+              changeImages([...images, { ...test.image, name: `시험 ${test.number}` }])
               setAdded(`시험 ${test.number} 더함`)
-            }} />}
+            }} />
           {historyError && <div className="style-actions"><span role="status">시험 기록 읽기 실패</span><StyleError error={historyError} />
             <button type="button" className="btn" disabled={busy} onClick={() => setHistoryReload((n) => n + 1)}>기록 다시 읽기</button></div>}
         </div>
@@ -430,24 +496,26 @@ function StyleEditorScreen({ root, target: entry, onBack, onLibrary, onSaved, sh
     </main>
     <footer className="style-editor-footer">
       <div className="style-actions">
-        <button type="button" className="btn" disabled={activity !== null} onClick={() => {
-          if (inference !== 'running') {
-            void leave(onBack)
-            return
-          }
-          ++inferenceId.current
-          setInference('stopped')
+        <button type="button" className="btn" disabled={activity !== null || importing} onClick={() => {
+          if (inference === 'running') void stopInference()
+          else void leave(onBack)
         }}>{saved ? '취소' : '그만두기'}</button>
         {draft && <button type="button" className="btn" disabled={busy} onClick={() => void leave(onBack, true)}>초안 버리기</button>}
+        {dirty && leaveConfirmation && <>
+          <span className="style-warning" role="status">저장하지 않은 수정이 있습니다.</span>
+          <button type="button" className="btn" disabled={busy} onClick={() => void leave(leaveConfirmation, true)}>수정 버리고 나가기</button>
+          <button type="button" className="btn" onClick={() => setLeaveConfirmation(undefined)}>계속 고치기</button>
+        </>}
       </div>
       <div className="style-actions style-footer-right">
         {dirty && usage && usage.assets.length > 0 && <span className="style-note">쓰는 에셋 {usage.assets.length} · 기존 판 유지</span>}
         <span className="style-note" role="status">{error && target ? '화풍 작업 실패' : draftError ? '초안 저장 실패' : saveStatus}</span>
         {target && <StyleError error={error || draftError} />}
-        {conflict && <button type="button" className="btn" onClick={() => {
+        {conflict && <button type="button" className="btn" disabled={busy} onClick={() => {
           setSaved(conflict)
           setFields(conflict)
           setImages(conflict.representativeImages)
+          setLeaveConfirmation(undefined)
           setConflict(null)
         }}>최신 판 다시 읽기</button>}
         {first ? <button type="button" className="btn btn-primary" disabled={!enoughImages || busy} onClick={() => void infer()}>초안 채우기</button>

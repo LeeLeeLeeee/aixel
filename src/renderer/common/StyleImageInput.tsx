@@ -7,6 +7,7 @@ interface Props {
   target: StyleTarget
   images: StyleImageRef[]
   onChange: (images: StyleImageRef[]) => void
+  onBusyChange?: (busy: boolean) => void
   label?: string
   maxImages?: number
   minImages?: number
@@ -94,6 +95,7 @@ function StyleImageField(props: Props) {
     if (pending.current || live.current.disabled) return
     pending.current = true
     setBusy(true)
+    props.onBusyChange?.(true)
     report('')
     try {
       await work()
@@ -103,7 +105,10 @@ function StyleImageField(props: Props) {
       if (active.current) report(shown.text, shown.detail)
     } finally {
       pending.current = false
-      if (active.current) setBusy(false)
+      if (active.current) {
+        setBusy(false)
+        props.onBusyChange?.(false)
+      }
     }
   }
 

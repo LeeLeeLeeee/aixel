@@ -54,7 +54,8 @@ function StyleLibraryScreen({ root, onOpenStyle, onNewStyle, onOpenDraft }: Prop
   const [drafts, setDrafts] = useState<StyleDraft[]>([])
   const [palettes, setPalettes] = useState<LibraryPalette[]>([])
   const [unreadable, setUnreadable] = useState(0)
-  const [error, setError] = useState('')
+  const [listError, setListError] = useState('')
+  const [deleteError, setDeleteError] = useState('')
   const [draftError, setDraftError] = useState('')
   const [refresh, setRefresh] = useState(0)
   const profileRefresh = useProfileRefresh(root)
@@ -64,15 +65,18 @@ function StyleLibraryScreen({ root, onOpenStyle, onNewStyle, onOpenDraft }: Prop
 
   useEffect(() => {
     let live = true
-    const fail = (error: unknown) => { if (live) setError(errorText(error)) }
+    const fail = (error: unknown) => { if (live) setListError(errorText(error)) }
     const failDraft = (error: unknown) => { if (live) setDraftError(errorText(error)) }
     void window.aixelStyles.list(root).then(value).then((result) => {
       if (!live) return
       setStyles(result.styles)
       setUnreadable(result.unreadable.length)
+      setListError('')
     }, fail)
     void window.aixelStyles.listDrafts(root).then(value).then((result) => {
-      if (live) setDrafts(result.filter((draft) => draft.fields || draft.representativeImages.length))
+      if (!live) return
+      setDrafts(result.filter((draft) => draft.fields || draft.representativeImages.length))
+      setDraftError('')
     }, failDraft)
     void window.aixelPalettes.list(root).then((result) => { if (live && result.ok) setPalettes(result.value) }, () => {})
     return () => { live = false }
@@ -80,7 +84,7 @@ function StyleLibraryScreen({ root, onOpenStyle, onNewStyle, onOpenDraft }: Prop
 
   async function remove(style: StyleListItem) {
     setBusy(true)
-    setError('')
+    setDeleteError('')
     setBlocked(undefined)
     setConfirm(undefined)
     try {
@@ -95,7 +99,7 @@ function StyleLibraryScreen({ root, onOpenStyle, onNewStyle, onOpenDraft }: Prop
       if (usage.assets.length || usage.profiles.length) setBlocked({ style, usage })
       else setConfirm(style.styleId)
     } catch (error) {
-      setError(errorText(error))
+      setDeleteError(errorText(error))
     } finally {
       setBusy(false)
     }
@@ -108,7 +112,7 @@ function StyleLibraryScreen({ root, onOpenStyle, onNewStyle, onOpenDraft }: Prop
         onOpen={() => onOpenStyle(style.styleId)} onDelete={() => void remove(style)} confirm={confirm === style.styleId} busy={busy} />)}
     </ul>}
     <div className="style-actions style-library-actions">
-      <span role="status">{styles?.length === 0 ? '화풍 없음' : !styles ? error ? '화풍 목록 읽기 실패' : '화풍 읽는 중' : ''}</span>
+      <span role="status">{listError ? '화풍 목록 읽기 실패' : styles?.length === 0 ? '화풍 없음' : !styles ? '화풍 읽는 중' : ''}</span>
       <button type="button" className={`btn ${styles?.length === 0 ? 'btn-primary' : ''}`} onClick={onNewStyle}>새 화풍</button>
     </div>
     {drafts.length > 0 && <section className="style-drafts" aria-label="저장 전 초안">
@@ -124,10 +128,11 @@ function StyleLibraryScreen({ root, onOpenStyle, onNewStyle, onOpenDraft }: Prop
         : confirm ? '한 번 더 누르면 화풍과 시험 기록을 지웁니다.' : unreadable ? `화풍 ${unreadable}개 읽기 실패` : ''}</span>
       {blocked && <button type="button" className="btn" onClick={() => onOpenStyle(blocked.style.styleId, true)}>쓰는 에셋 보기</button>}
       {confirm && <button type="button" className="btn" onClick={() => setConfirm(undefined)}>취소</button>}
-      {(error || draftError) && <>
-        <span role="status">{draftError ? '초안 읽기 실패' : styles ? '화풍 지우기 실패' : ''}</span>
-        <StyleError error={error || draftError} />
-        <button type="button" className="btn" onClick={() => { setError(''); setDraftError(''); setRefresh((n) => n + 1) }}>다시 읽기</button>
+      {deleteError && <><span role="status">화풍 지우기 실패</span><StyleError error={deleteError} /></>}
+      {draftError && <><span role="status">초안 읽기 실패</span><StyleError error={draftError} /></>}
+      {listError && <StyleError error={listError} />}
+      {(listError || draftError) && <>
+        <button type="button" className="btn" onClick={() => setRefresh((n) => n + 1)}>다시 읽기</button>
       </>}
     </div>
   </section>
