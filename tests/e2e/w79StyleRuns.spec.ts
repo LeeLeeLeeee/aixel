@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { readFile, writeFile } from 'node:fs/promises'
+import { readFile, stat, writeFile } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import { readJson, writeJsonAtomic } from '../../src/core/fsx'
 import { registerBuiltinMethods } from '../../src/core/methods'
@@ -81,6 +81,8 @@ test('mixed references and the saved edition feed the design, trial and redraw r
       const inference = { root, target: { draftId: draft.draftId }, images: references }
       expect(await page.evaluate((args) => window.aixelStyles.infer({ ...args, images: args.images.slice(0, 2) }), inference))
         .toEqual({ ok: false, error: expect.stringContaining('3장 이상') })
+      expect(await page.evaluate((args) => window.aixelStyles.infer({ ...args, images: [args.images[0], args.images[1], args.images[0]] }), inference))
+        .toEqual({ ok: false, error: expect.stringContaining('서로 다른 대표 그림') })
       expect(unwrap(await page.evaluate((args) => window.aixelStyles.infer(args), inference))).toEqual(inferred)
       const trial = { root, target: inference.target, subject: '종을 든 대장장이', version: null, edit: input }
       const result = unwrap(await page.evaluate((args) => window.aixelStyles.test(args), trial))
@@ -184,6 +186,48 @@ test('mixed references and the saved edition feed the design, trial and redraw r
       expect(legacyCall.images.map((path) => basename(path))).toEqual(['design.png'])
       expect(legacyCall.prompt).toMatch(/허용 팔레트 #[\da-f]{6}/)
       expect(legacyCall.prompt).not.toContain('화풍 그림 규칙')
+    } finally {
+      await app.close()
+    }
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+test('canceling one inference waits for its Codex process and workspace', async () => {
+  const fixture = await prepareTaskFixture('W79 화풍 추론 중단')
+  try {
+    const { library, userData } = fixture
+    const { root } = library
+    const ai = await prepareFakeAi(workDir(fixture))
+    const draft = await createStyleDraft(library)
+    const images = await putStyleImages(library, draft, [16, 32, 64].map((size) => ({
+      bytes: encodePng(blankImage(size, size)), name: `본보기 ${size}`
+    })))
+    const input = { root, target: { draftId: draft.draftId }, images }
+    await ai.setPlan({ style: { infer: { json: inferred, waitMs: 30_000 } } })
+    const app = await launchTaskApp(userData, root, ai.env)
+    try {
+      const page = await openPage(app)
+      const infer = (runId: string) => page.evaluate((args) => window.aixelStyles.infer(args), { ...input, runId })
+      const cancel = (runId: string) => page.evaluate((args) => window.aixelStyles.cancelInfer(args), { root, target: input.target, runId })
+      const first = infer('first')
+      await expect.poll(async () => (await ai.styleCalls()).length).toBe(1)
+      const second = infer('second')
+      await expect.poll(async () => (await ai.styleCalls()).length).toBe(2)
+      const [firstCall, secondCall] = await ai.styleCalls()
+
+      expect(await cancel('first')).toEqual({ ok: true, value: undefined })
+      expect(() => process.kill(firstCall.pid, 0)).toThrow(/ESRCH/)
+      await expect(stat(firstCall.cwd)).rejects.toMatchObject({ code: 'ENOENT' })
+      expect(await first).toMatchObject({ ok: false, canceled: true })
+      expect(await cancel('first')).toEqual({ ok: true, value: undefined })
+      expect(process.kill(secondCall.pid, 0)).toBe(true)
+
+      expect(await cancel('second')).toEqual({ ok: true, value: undefined })
+      expect(await second).toMatchObject({ ok: false, canceled: true })
+      await ai.setPlan({ style: { infer: { json: inferred } } })
+      expect(unwrap(await infer('retry'))).toEqual(inferred)
     } finally {
       await app.close()
     }

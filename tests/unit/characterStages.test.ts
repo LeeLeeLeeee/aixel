@@ -265,13 +265,14 @@ describe('픽셀 캐릭터 단계', () => {
     // W75real2-12: the AI echoed 「02에…」; the request names stages by what they do, not by number.
     for (const text of [run.prompt, await readFile(join(dir, 'prompt.txt'), 'utf8')]) expect(text).not.toMatch(/(?<![\w/-])0[1-9](?=[ ·가-힣])/)
     expect(run.prompt).toContain('픽셀 단계가 줄일 최종 크기라')
-    expect(run.prompt).toContain('참조 PNG를 전달하세요.')
+    expect(run.prompt).toContain('아래에 파일 경로가 적힌 참조 PNG만 도구에 전달하세요.')
     expect(run.prompt).toContain(`"${join(dir, 'prompt.txt')}"의 전체 글`)
     expect(run.prompt).toContain('generated_images')
     expect(run.prompt).toContain(join(dir, 'out', 'candidate-1.png'))
     expect(await readDesignOutputs(prepared, dir)).toEqual([])
     expect(run.prompt).not.toContain('참조 없음')
     expect(run.prompt).toContain('비교 그림 — ')
+    expect(run.images).toEqual([join(dir, 'reference-1.png')])
     expect(await readFile(join(dir, 'reference-1.png'))).toEqual(figure())
   })
 

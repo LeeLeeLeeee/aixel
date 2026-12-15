@@ -195,10 +195,11 @@ export async function prepareStageRun(request: RunStartRequest, options: Prepare
   })
 }
 
-async function designStyle(asset: AssetHandle, inputs: InputRef[], task: RunTask): Promise<CandidateDesignStyle> {
+async function designStyle(asset: AssetHandle, inputs: InputRef[], task: RunTask): Promise<Partial<CandidateDesignStyle>> {
   const style = asset.meta.method === 'pixel' ? await readAssetStyleSnapshot(asset) : null
+  const pixelCharacter = asset.meta.kind === 'character' && asset.meta.method === 'pixel'
   let mannequinReference = false
-  if (asset.meta.kind === 'character' && asset.meta.method === 'pixel') {
+  if (pixelCharacter) {
     const file = join(asset.dir, 'character-request.json')
     const request = await exists(file) ? asRecord(await readJson(file), '캐릭터 요청') : {}
     if (request.mannequinReference === true) {
@@ -217,7 +218,7 @@ async function designStyle(asset: AssetHandle, inputs: InputRef[], task: RunTask
       }
     }
   }
-  return { mannequinReference, ...(style && { styleSnapshotId: style.snapshotId }) }
+  return { ...(pixelCharacter && { mannequinReference }), ...(style && { styleSnapshotId: style.snapshotId }) }
 }
 
 /** The 그림 칸 크기 is picked when 02 starts from the design: a pixel character's, or (W58) a material's. */
