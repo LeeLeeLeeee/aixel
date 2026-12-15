@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { CharacterTasksView } from '../../../shared/characterTasks'
-import type { MotionList, MotionSummary, MotionView, PickRequest } from '../../../shared/motions'
+import type { MotionList, MotionSummary, MotionView, PickInfo, PickRequest } from '../../../shared/motions'
 import { basisOf, defaultValues, templateMotion, templatesFor, type MotionTemplate } from '../../../shared/motionTemplates'
 import type { Direction } from '../../../shared/rig'
 import { Editor } from '../../editor/Editor'
@@ -22,7 +22,7 @@ const FIRST = ['걷기', '대기', '뛰기', '공격']
 export type CharacterPlace = { kind: 'pose' } | { kind: 'motion'; stageId: string } | { kind: 'new'; name: string }
 
 /** What the screen was asked to open (App): the pose task, a motion (null: the first one), or the send box. */
-export type CharacterWant = { kind: 'pose' } | { kind: 'motion'; stageId: string | null } | { kind: 'send' }
+export type CharacterWant = { kind: 'pose'; resume: boolean } | { kind: 'motion'; stageId: string | null } | { kind: 'send' }
 
 interface Read {
   tasks: CharacterTasksView
@@ -37,6 +37,26 @@ const messageOf = (error: unknown): string => error instanceof Error ? error.mes
 /** Base motions (a direction's motion follows its base by name) in the order made. */
 function baseMotions(list: MotionList): MotionSummary[] {
   return list.motions.filter(({ direction }) => !direction)
+}
+
+type Job = PickInfo['jobs'][number]
+/** A press that stopped or left directions (as the motion picker's 「이어서 만들기」): what can go on. */
+function canResume(list: MotionList, j: Job): boolean {
+  const ready = (dir: Direction | null): boolean => dir === null
+    ? !!list.pick?.ready.find(({ stageId }) => stageId === PARTS)?.version
+    : !!list.pick?.ready.find(({ stageId }) => stageId === `08-parts-${dir}`)?.version
+  return !j.running && (!!j.steps?.some((s) => s.state === 'waiting' || (s.state === 'stopped' && s.retry)) || j.later.some(ready))
+}
+/** The press of `name` when it did not finish (stopped, or directions left), else null. */
+function unfinishedJob(list: MotionList, name: string): Job | null {
+  const j = list.pick?.jobs.find((x) => x.name === name) ?? null
+  if (!j || j.running) return null
+  return j.stop || j.later.length || j.steps?.some((st) => st.state !== 'built') ? j : null
+}
+/** Its stop and the directions not built, in a line. */
+function stopWords(j: Job): string {
+  const left = (j.steps ?? []).filter((st) => st.state !== 'built').map((st) => st.label)
+  return [`「${j.name}」 멈춤`, j.stop?.text, left.length ? `남은 방향 ${left.join(', ')}` : null].filter(Boolean).join(' · ')
 }
 
 /** The motion stage of `name` in `dir` (null: the base direction). */
@@ -96,6 +116,27 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onOldMoti
     return () => { live = false; clearTimeout(timer) }
   }, [root, assetId, motionStage, draft, !!motionRun])
   const onDraft = useCallback((hash: string) => setDraft(hash), [])
+  // 리뷰 1: the pose read again whenever its draft changes; confirming and making wait until it is read.
+  const [poseDraft, setPoseDraft] = useState<string | null>(null)
+  const [poseReading, setPoseReading] = useState(false)
+  const poseSeen = useRef<string | null>(null)
+  const onPoseDraft = useCallback((hash: string) => setPoseDraft(hash), [])
+  useEffect(() => {
+    if (!poseDraft) return
+    if (poseSeen.current === null || poseSeen.current === poseDraft) {
+      poseSeen.current = poseDraft
+      return
+    }
+    poseSeen.current = poseDraft
+    setPoseReading(true)
+    let live = true
+    const timer = setTimeout(() => { void load().finally(() => { if (live) setPoseReading(false) }) }, 300)
+    return () => { live = false; clearTimeout(timer) }
+  }, [poseDraft])
+  // 리뷰 3: an edit refused after its editor closed is said on the place shown now.
+  const placeRef = useRef('')
+  placeRef.current = place ? placeKey(place) : ''
+  const onLost = useCallback((text: string) => setNoteAt({ text: `떠난 화면의 편집 저장 안 됨 · ${text}`, at: placeRef.current }), [])
   // As on the motion screen: the picture review goes to the other model than the one that drew the cuts.
   const builder = motion?.producer ?? null
   const checkTool: RunTool = builder === 'claude' ? 'codex' : builder === 'codex' ? 'claude' : runChoice.choice.tool === 'agy' ? 'codex' : runChoice.choice.tool
@@ -139,15 +180,21 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onOldMoti
     const motions = baseMotions(read.list)
     // Back on the same character: the motion it was left on (the editor brings back its cut, layer and zoom).
     const left = localStorage.getItem(lastKey(root, assetId))
-    if (want.kind !== 'send' && !(want.kind === 'motion' && want.stageId) && left && read.list.motions.some(({ stageId }) => stageId === left)) {
-      return setPlace({ kind: 'motion', stageId: left })
+    // A motion whose making stopped before it was built: the place that says so and goes on making it.
+    const motionPlace = (stageId: string): CharacterPlace => {
+      const m = read.list.motions.find((x) => x.stageId === stageId)
+      const base = m?.direction ? motionIn(read.list, m.direction.of, null) : m
+      return base && base.version === null && unfinishedJob(read.list, base.name) ? { kind: 'new', name: base.name } : { kind: 'motion', stageId }
     }
+    // 리뷰 8: only a plain opening (the library's row) goes back to where the character was left.
+    const resume = want.kind === 'pose' && want.resume
+    if (resume && left && read.list.motions.some(({ stageId }) => stageId === left)) return setPlace(motionPlace(left))
     if (want.kind === 'motion') {
       const stageId = want.stageId ?? motions[0]?.stageId
-      return setPlace(stageId ? { kind: 'motion', stageId } : { kind: 'new', name: '걷기' })
+      return setPlace(stageId ? motionPlace(stageId) : { kind: 'new', name: '걷기' })
     }
     const poseDone = read.tasks.pose?.status === 'confirmed'
-    setPlace(poseDone && motions.length === 0 ? { kind: 'new', name: '걷기' } : { kind: 'pose' })
+    setPlace(resume && poseDone && motions.length === 0 ? { kind: 'new', name: '걷기' } : { kind: 'pose' })
   }, [read, place, want, root, assetId])
   useEffect(() => {
     if (!place) return
@@ -164,10 +211,13 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onOldMoti
         const done = next?.list.pick?.jobs.find((j) => j.name === building)
         if (!done || done.running) return
         setBuilding(null)
+        // 리뷰 6: a press that stopped opens nothing; the new-motion place says why and offers 「이어서 만들기」.
+        const left = next ? unfinishedJob(next.list, building) : null
         const made = next ? motionIn(next.list, building, dir) ?? motionIn(next.list, building, null) : null
-        if (made) {
-          setPlace({ kind: 'motion', stageId: made.stageId })
-        } else if (done.stop) setNoteAt({ text: `「${building}」 멈춤 · ${done.stop.text}`, at: `new:${building}` })
+        if (left || !made) {
+          setPlace({ kind: 'new', name: building })
+          if (left) setNoteAt({ text: stopWords(left), at: `new:${building}` })
+        } else setPlace({ kind: 'motion', stageId: made.stageId })
       })
     }, 1000)
     return () => clearInterval(timer)
@@ -193,7 +243,12 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onOldMoti
   const dirLabel = directions.find((d) => d.dir === shownDir)?.label ?? '기준 방향'
   const going = list.pick?.jobs.find((j) => j.running) ?? null
 
-  const openMotion = (stageId: string): void => { setSendOpen(false); setPlace({ kind: 'motion', stageId }) }
+  const openMotion = (stageId: string): void => {
+    setSendOpen(false)
+    const m = list.motions.find((x) => x.stageId === stageId)
+    const base = m?.direction ? motionIn(list, m.direction.of, null) : m
+    setPlace(base && base.version === null && unfinishedJob(list, base.name) ? { kind: 'new', name: base.name } : { kind: 'motion', stageId })
+  }
   const template = (name: string): MotionTemplate | null => templates.find((t) => t.name === name) ?? null
   const newNames = FIRST.filter((name) => template(name) && !motions.some((m) => m.name === name))
 
@@ -209,6 +264,21 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onOldMoti
         setNote('자세 확정', 'new:걷기')
       }
       setOpened((n) => n + 1)
+    } finally {
+      setBusy(null)
+    }
+  }
+  const resumeMaking = async (name: string): Promise<void> => {
+    if (busy) return
+    setBusy(`${name} 이어서 만드는 중`)
+    try {
+      saveTool(runChoice.choice.tool)
+      const started = await window.aixelMotions.resumePick({ root, assetId }, name, { type: 'cli', choice: runChoice.choice })
+      setBuilding(started.job.name)
+      setNote(`「${started.job.name}」 이어서 만드는 중`)
+      await load()
+    } catch (e) {
+      setNote(messageOf(e))
     } finally {
       setBusy(null)
     }
@@ -278,6 +348,11 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onOldMoti
 
   // ── 자리마다 다른 것 ──
   const sendBox = sendOpen ? <SendBox root={root} assetId={assetId} onClose={() => setSendOpen(false)}
+    onFixMotions={(names: string[]) => {
+      const m = motions.find((x) => names.includes(x.name))
+      if (m) openMotion(m.stageId)
+      else setSendOpen(false)
+    }}
     onSent={(n) => { setNote(`${n}번째 묶음을 보냄`); void load() }} /> : undefined
   const sendNext: WorkspaceCommand = { id: 'send', label: '게임에 보내기', run: () => setSendOpen(true), disabledWhy: sendOpen ? '확인 칸에서 보내기' : null }
   const tasksMenu = [{ tasks: taskRows }, { title: '동작', tasks: motionRows }, { tasks: sendRows }]
@@ -286,12 +361,20 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onOldMoti
   if (place.kind === 'new') {
     const t = template(place.name)
     const cuts = t ? templateMotion(t, defaultValues(t, !!list.pick?.weapon), basisOf(fit!)).cuts.length : 0
-    const makeWhy = !poseConfirmed ? '자세 확정 먼저' : !t ? '이 몸에 맞는 기본 동작 없음' : going ? `「${going.name}」 만드는 중` : busy ?? runChoice.why
+    const makeWhy = poseReading ? '자세 읽는 중' : !poseConfirmed ? '자세 확정 먼저' : !t ? '이 몸에 맞는 기본 동작 없음' : going ? `「${going.name}」 만드는 중` : busy ?? runChoice.why
+    // 리뷰 6: a press of this name that stopped goes on from where it stopped, not as a new motion.
+    const left = unfinishedJob(list, place.name)
+    const made = motions.some((m) => m.name === place.name)
+    const next: WorkspaceCommand = left
+      ? { id: 'resume', label: `${place.name} 이어서 만들기`, run: () => void resumeMaking(place.name),
+        disabledWhy: poseReading ? '자세 읽는 중' : going ? `「${going.name}」 만드는 중` : !canResume(list, left) ? '이어서 만들 방향 없음 · 동작 화면에서 확인' : busy ?? runChoice.why }
+      : { id: 'make', label: `${place.name} 만들기`, run: () => void make(place.name), disabledWhy: made ? '이미 만든 동작' : makeWhy ?? null }
     slots = {
       crumbMenus, tasks: tasksMenu,
       task: motions.length ? '새 동작 만들기' : '첫 동작 만들기',
-      state: job?.running ? `${place.name} 만드는 중` : `자세 확정 · 동작 ${motions.length}`,
-      next: sendOpen ? sendNext : { id: 'make', label: `${place.name} 만들기`, run: () => void make(place.name), disabledWhy: makeWhy ?? null },
+      state: job?.running ? `${place.name} 만드는 중` : left ? stopWords(left) : !poseConfirmed ? '자세 확정 전' : `자세 확정 · 동작 ${motions.length}`,
+      next: sendOpen ? sendNext : next,
+      onDraft: onPoseDraft,
       tools: ['part', 'pencil'],
       bar: <>
         <div className="wa-seg" role="group" aria-label="만들 동작">
@@ -329,8 +412,12 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onOldMoti
     slots = {
       crumbMenus, tasks: tasksMenu, task: '자세 확인',
       state: busy ?? (canConfirm ? `${poseTask?.versions.length ?? 0}판 확정 · 작업본 바뀜` : poseConfirmed ? `자세 확정 · 동작 ${motions.length}` : poseTask?.confirmWhy ?? '자세 확인 중'),
-      next: sendOpen ? sendNext : canConfirm ? { id: 'confirm', label: '자세 확정', run: () => void confirmPose(), disabledWhy: busy }
-        : !poseConfirmed ? { id: 'confirm', label: '자세 확정', run: () => undefined, disabledWhy: poseTask?.confirmWhy ?? '확정할 것 없음' }
+      onDraft: onPoseDraft,
+      next: sendOpen ? sendNext : poseReading ? { id: 'confirm', label: '자세 확정', run: () => undefined, disabledWhy: '자세 읽는 중' }
+        : canConfirm ? { id: 'confirm', label: '자세 확정', run: () => void confirmPose(), disabledWhy: busy }
+        // The pose needs its 관절 and 부위 worked out again (or another choice) first: the pose task screen does that.
+        : !poseConfirmed && poseTask?.confirmWhy && !poseTask.lockedWhy ? { id: 'pose-task', label: '자세 확인 화면에서 확정', run: () => onOld(PARTS) }
+          : !poseConfirmed ? { id: 'confirm', label: '자세 확정', run: () => undefined, disabledWhy: poseTask?.confirmWhy ?? '확정할 것 없음' }
           : motions.length === 0 ? { id: 'first', label: '첫 동작 만들기', run: () => setPlace({ kind: 'new', name: '걷기' }) }
             : { id: 'motion', label: `${motions[0].name} 열기`, run: () => openMotion(motions[0].stageId) },
       side: sendBox
@@ -374,7 +461,7 @@ export function CharacterWork({ root, assetId, want, onLibrary, onOld, onOldMoti
       onBack={onLibrary}
       onStage={null}
       workspace
-      character={{ ...slots, onRecutGuides: onRecut }}
+      character={{ ...slots, onRecutGuides: onRecut, onLost }}
       onRedoCuts={place.kind === 'motion' ? (frameIds) => onRedoCuts(place.stageId, frameIds) : undefined}
       onOpenStage={onOld}
     />

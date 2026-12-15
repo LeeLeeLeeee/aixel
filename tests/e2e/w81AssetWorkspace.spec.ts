@@ -15,6 +15,9 @@ import { openAsset } from '../../src/core/asset'
 import type { ExportJson } from '../../src/core/exportBundle'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { documentHash, StageStore } from '../../src/core/stage'
+import { drawnLayer } from '../../src/core/stages/drawnCuts'
+import { EDITOR_IPC } from '../../src/shared/api'
+import { pauseIpc } from './taskFixture'
 import { onboarding } from './w74LnFixture'
 import { tallCopy } from './w81AssetFixture'
 
@@ -43,10 +46,16 @@ test('W81 F2: 동작 0개 → 자세만 보내기 → 첫 걷기 6컷 → 칠하
       return new StageStore<PixelDocument>(asset, `motion-${id}`)
     }
     const draftHash = async () => documentHash((await (await motionStage()).readDraft()).document)
+    /** Each cut's drawn pixels, by cut id. */
+    const cutCels = async () => {
+      const doc = (await (await motionStage()).readDraft()).document
+      return Object.fromEntries(doc.frames.map(({ id }) => [id, JSON.stringify(drawnLayer(doc)?.cels[id] ?? null)]))
+    }
     const bundle = async () => JSON.parse(await readFile(join(fixture.bundleDir(assetId), 'export.json'), 'utf8')) as ExportJson
     let walkPlace = { zoom: '', cut: '' }
+    let edited = { before: '', painted: '' }
 
-    await open(async (page) => {
+    await open(async (page, app) => {
       const next = page.locator('.ws-next')
       await page.getByRole('button', { name: '톨', exact: true }).first().click()
       // 1. No motion: the first motion is the one next action.
@@ -92,23 +101,36 @@ test('W81 F2: 동작 0개 → 자세만 보내기 → 첫 걷기 6컷 → 칠하
       expect(draft.frames).toHaveLength(6)
       await shot(page, '3-walk')
 
-      // Cut 6 at once, no 「편집기에서 손질」: paint, undo, redo by the draft's hash.
+      // Cut 6 at once, no 「편집기에서 손질」: the stroke lands on cut 6 alone; undo and redo by the draft's hash.
       await page.locator('.wt-cut').nth(5).click()
       await expect(page.locator('.wt-cut').nth(5)).toHaveAttribute('aria-pressed', 'true')
       await expect(page.locator('.ws-info')).toContainText('컷 6')
       await page.getByRole('button', { name: '연필', exact: true }).click()
       const before = await draftHash()
+      const celsBefore = await cutCels()
       const canvas = await box(page, '.ws-canvas-area canvas')
-      await page.mouse.click(canvas.x + canvas.width / 2, canvas.y + canvas.height * 0.15)
+      const spot = { x: canvas.x + canvas.width / 2, y: canvas.y + canvas.height * 0.15 }
+      // While cut 1 is being shown (its answer held), a stroke is refused, not saved on cut 6.
+      const switching = await pauseIpc(app, EDITOR_IPC.act, { before: true })
+      await page.locator('.wt-cut').nth(0).click()
+      await switching.wait()
+      await page.mouse.click(spot.x, spot.y)
+      await expect(page.locator('.ws-state, .ws-note').filter({ hasText: '컷 바꾸는 중' }).first()).toBeVisible()
+      await switching.resume()
+      await expect(page.locator('.wt-cut').nth(0)).toHaveAttribute('aria-pressed', 'true')
+      expect(await draftHash()).toBe(before)
+      await page.locator('.wt-cut').nth(5).click()
+      await expect(page.locator('.wt-cut').nth(5)).toHaveAttribute('aria-pressed', 'true')
+      await page.mouse.click(spot.x, spot.y)
       await expect.poll(draftHash).not.toBe(before)
       const painted = await draftHash()
+      const celsPainted = await cutCels()
+      expect(Object.keys(celsPainted).filter((id) => celsPainted[id] !== celsBefore[id])).toEqual(['c6'])
       await page.getByRole('button', { name: /^되돌리기/ }).last().click()
       await expect.poll(draftHash).toBe(before)
       await page.getByRole('button', { name: '다시 하기' }).last().click()
       await expect.poll(draftHash).toBe(painted)
-      // Back to the walk as built (the test pixel would get a picture-check note before 걷기 확정).
-      await page.getByRole('button', { name: /^되돌리기/ }).last().click()
-      await expect.poll(draftHash).toBe(before)
+      edited = { before, painted }
       walkPlace = { zoom: (await page.locator('.ws-info').textContent()) ?? '', cut: '컷 6' }
       await shot(page, '4-painted')
 
@@ -118,6 +140,8 @@ test('W81 F2: 동작 0개 → 자세만 보내기 → 첫 걷기 6컷 → 칠하
       await expect(page.locator('.ws-crumb-menu').first()).toContainText('걷기')
       await expect(page.locator('.wt-cut').nth(5)).toHaveAttribute('aria-pressed', 'true')
       await expect(page.locator('.ws-info')).toHaveText(walkPlace.zoom)
+      // The painted cut is kept.
+      expect(await draftHash()).toBe(edited.painted)
     })
 
     // The app opened again: the same motion and cut.
@@ -128,7 +152,12 @@ test('W81 F2: 동작 0개 → 자세만 보내기 → 첫 걷기 6컷 → 칠하
       await expect(page.locator('.ws-crumb-menu').first()).toContainText('걷기')
       await expect(page.locator('.wt-cut').nth(5)).toHaveAttribute('aria-pressed', 'true')
       await expect(page.locator('.ws-info')).toContainText(walkPlace.cut)
+      expect(await draftHash()).toBe(edited.painted)
       await shot(page, '5-reopened')
+      // Undo still reaches the stroke after reopening; back to the walk as built (the test pixel would get a
+      // picture-check note before 걷기 확정).
+      await page.getByRole('button', { name: /^되돌리기/ }).last().click()
+      await expect.poll(draftHash).toBe(edited.before)
 
       // 4. The painted draft asks for a picture review first, then 걷기 확정; 게임에 보내기 is next.
       const next = page.locator('.ws-next')
@@ -149,7 +178,49 @@ test('W81 F2: 동작 0개 → 자세만 보내기 → 첫 걷기 6컷 → 칠하
       // As on the old send: the 기준 그림 and the walk.
       expect(Object.keys(sent.motions).sort()).toEqual(['걷기', '기준그림'])
       const version = (await (await motionStage()).latestVersion())!
-      expect(sent.motions['걷기'].cutIds ?? version.document.frames.map(({ id }) => id)).toEqual(version.document.frames.map(({ id }) => id))
+      expect(version.document.frames.map(({ id }) => id)).toEqual(['c1', 'c2', 'c3', 'c4', 'c5', 'c6'])
+      expect(sent.motions['걷기'].cutIds).toEqual(['c1', 'c2', 'c3', 'c4', 'c5', 'c6'])
+      await side.getByRole('button', { name: '닫기' }).click()
+
+      // 리뷰 1: a pose edit is read again: confirming waits for the pose task's own steps and 새 동작 is held; undoing it
+      // brings the confirmed pose back.
+      await page.locator('.ws-task').click()
+      await page.getByRole('menu', { name: '하는 일' }).getByRole('menuitem', { name: /자세 확인/ }).click()
+      await expect(page.locator('.ws-task')).toContainText('자세 확인')
+      await expect(next).toHaveText('걷기 열기')
+      await page.locator('.wt-row-name', { hasText: '오른 아래팔' }).click()
+      await page.getByRole('button', { name: '앞으로', exact: true }).click()
+      await expect(next).toHaveText('자세 확인 화면에서 확정', { timeout: 15_000 })
+      await page.locator('.ws-task').click()
+      await expect(page.getByRole('menu', { name: '하는 일' }).getByRole('menuitem', { name: /새 동작 만들기/ })).toBeDisabled()
+      await page.keyboard.press('Escape')
+      await page.getByRole('button', { name: /^되돌리기/ }).last().click()
+      await expect(next).toHaveText('걷기 열기', { timeout: 15_000 })
+
+      // 리뷰 5: a walk on an older 기준 그림 is asked about before sending, as the old send does (the plan is marked here
+      // as the app marks it after a newer 자세 판).
+      await app.evaluate(({ ipcMain }, channel) => {
+        const handlers = (ipcMain as unknown as { _invokeHandlers: Map<string, (...args: unknown[]) => Promise<unknown>> })._invokeHandlers
+        const original = handlers.get(channel)!
+        ipcMain.removeHandler(channel)
+        ipcMain.handle(channel, async (...args) => {
+          const reply = await original(...args) as { ok: boolean; preview?: { olderSourceMotions: string[]; blockers: string[]; rows: { kind: string; name: string; olderSource?: boolean }[] } }
+          if (!reply.ok || !reply.preview) return reply
+          // A newer 자세 판 is a new bundle (not 「이미 보냄」).
+          reply.preview.blockers = []
+          reply.preview.olderSourceMotions = ['걷기']
+          for (const row of reply.preview.rows) if (row.kind === 'motion' && row.name === '걷기') row.olderSource = true
+          return reply
+        })
+      }, 'export:inspect-character-send')
+      await page.locator('.ws-task').click()
+      await page.getByRole('menu', { name: '하는 일' }).getByRole('menuitem', { name: /게임에 보내기/ }).click()
+      await expect(side).toContainText('옛 기준')
+      await side.getByRole('button', { name: '보내기', exact: true }).click()
+      await expect(side.getByRole('group', { name: '옛 기준 동작과 함께 보내기' })).toBeVisible()
+      await shot(page, '8-old-pose')
+      await side.getByRole('button', { name: '동작 먼저 고치기' }).click()
+      await expect(page.locator('.ws-task')).toContainText('동작 · 걷기')
     })
 
     // 5. The setting off: the old task screen.

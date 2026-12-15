@@ -291,7 +291,21 @@ export function Editor({
   }, [])
 
   const guidesChangedRef = useRef(false)
+  /** W81 F2 리뷰 2: the cut a click asked for, until the answer shows it; drawing waits so a stroke lands on the cut shown. */
+  const switchingCut = useRef<string | null>(null)
+  /** W81 F2 리뷰 3: an answer that comes after this editor closed (the character screen moved on) is told to that screen. */
+  const mounted = useRef(true)
+  useEffect(() => {
+    mounted.current = true
+    return () => { mounted.current = false }
+  }, [])
+  const characterRef = useRef(character)
+  characterRef.current = character
   const accept = useCallback((result: EditorResult) => {
+    if (!mounted.current) {
+      if (!result.ok) characterRef.current?.onLost?.(result.error)
+      return
+    }
     if (result.view) {
       if (currentFrameId.current !== result.view.frameId) closeEffects()
       currentFrameId.current = result.view.frameId
@@ -312,7 +326,9 @@ export function Editor({
         try {
           accept(await call())
         } catch (error) {
-          setNote({ text: error instanceof Error ? error.message : String(error), refused: true })
+          const text = error instanceof Error ? error.message : String(error)
+          if (mounted.current) setNote({ text, refused: true })
+          else characterRef.current?.onLost?.(text)
         } finally {
           settled?.()
         }
@@ -370,7 +386,12 @@ export function Editor({
       setHighlightedUnderlay({ layerId: underlay.id, frameId: opened.frameId })
       highlightTimer = window.setTimeout(() => setHighlightedUnderlay(null), 5000)
     })
-    const off = window.aixelEditor.onEditorChanged(accept)
+    // W81 F2 리뷰 4: a late notice from the stage this window showed before (another direction) is not this editor's.
+    const off = window.aixelEditor.onEditorChanged((result) => {
+      if (result.ok && result.stageId && result.stageId !== (target.stageId ?? '04-touch')) return
+      if (result.view && result.view.assetId !== target.assetId) return
+      accept(result)
+    })
     return () => {
       closed = true
       window.clearTimeout(highlightTimer)
@@ -696,6 +717,7 @@ export function Editor({
    */
   const paintCells = (to: PaintTarget, cells: CellEdit[], how: { frameId?: string; reason?: string; dither?: true; finish?: true } = {}): void => {
     if (!view || addingLayer || guidesChanged || cells.length === 0) return
+    if (switchingCut.current) return setNote({ text: '컷 바꾸는 중 · 다시 칠하기', refused: true })
     if (to.kind === 'part') return act({ type: 'rigPaint', shapeId: to.placed.shapeId, finish: how.finish, dither: how.dither, cells: toShape(to.placed, cells) })
     const { layer } = to
     const cut = how.frameId ?? view.frameId
@@ -1036,6 +1058,7 @@ export function Editor({
 
   const brushCell = (brush: 'pencil' | 'eraser'): CellHandler => (kind, cell) => {
     if (kind === 'down') {
+      if (switchingCut.current) return setNote({ text: '컷 바꾸는 중 · 다시 칠하기', refused: true })
       if (brush === 'pencil' && !requirePaint()) return
       const colors = new Map<string, string | null | undefined>()
       if (brush === 'pencil') colors.set(cellKey(cell), colorSource(cell.x, cell.y))
@@ -1490,7 +1513,8 @@ export function Editor({
       stopPlayback()
       if (frameId === view.frameId) return
       setLive(null)
-      act({ type: 'selectFrame', frameId })
+      switchingCut.current = frameId
+      act({ type: 'selectFrame', frameId }, () => { if (switchingCut.current === frameId) switchingCut.current = null })
     }
     const blockedCuts = new Set(checks.flatMap(({ check }) => !check.ok && check.level === 'block' && check.frameId ? [check.frameId] : []))
     if (view.timeline) {

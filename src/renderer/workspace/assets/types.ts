@@ -26,6 +26,8 @@ export interface CharacterSlots {
   tools?: readonly string[]
   /** The 울타리 changed: the next action cuts the parts again (on the pose task). */
   onRecutGuides?: () => void
+  /** An edit refused after its editor closed (the screen moved to another motion or direction): said on this screen. */
+  onLost?: (error: string) => void
   /** The draft's hash each time it changes (a motion's review and confirm are read for it). */
   onDraft?: (docHash: string) => void
 }
