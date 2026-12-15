@@ -1,6 +1,7 @@
 // M13a 리뷰 중간 1, 2 (codex-b 재현을 고친 기대값으로): 부위 영역 이동은 모양 그림 밖으로 나가면 통째로 거절하고,
 // 잘라낸 부위는 제자리 붙이기로 돌아온다. 영역을 끄는 사이 컷을 바꾸거나 Esc를 누르면 끌기가 취소된다.
 import { _electron as electron, expect, test } from '@playwright/test'
+import { writeClassicSettings } from './taskFixture'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -89,6 +90,7 @@ test('부위 영역 이동이 모양 그림 밖으로 나가면 통째로 거절
     }
     const userData = join(temp, 'user')
     await mkdir(userData)
+    await writeClassicSettings(userData)
     const app = await electron.launch({ args: ['.', `--user-data-dir=${userData}`], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
     try {
       const page = await app.firstWindow()
@@ -217,6 +219,7 @@ test('영역을 끄는 사이 컷을 바꾸거나 Esc를 누르면 아무 컷도
     }
     const userData = join(temp, 'user')
     await mkdir(userData)
+    await writeClassicSettings(userData)
     const app = await electron.launch({ args: ['.', `--user-data-dir=${userData}`], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
     try {
       const page = await app.firstWindow()

@@ -1,4 +1,5 @@
 import { _electron as electron, expect, test } from '@playwright/test'
+import { writeClassicSettings } from './taskFixture'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -44,6 +45,7 @@ test('레이어 편집: 바탕 새 판 뒤 앞 판을 골라 확정, [되돌리�
     await touch.replaceDraft(pixelDocument(80, 104, [ROCK, DARK], await asset.blobs.put(encodePng(rock), 'png')), 'human', draft.origin!, draft)
     await touch.commitVersion('human')
 
+    await writeClassicSettings(join(temp, 'user-data'))
     const app = await electron.launch({ args: ['.', `--user-data-dir=${join(temp, 'user-data')}`], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
     try {
       const page = await app.firstWindow()

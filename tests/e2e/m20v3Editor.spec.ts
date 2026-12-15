@@ -1,4 +1,5 @@
 import { _electron as electron, expect, test } from '@playwright/test'
+import { writeClassicSettings } from './taskFixture'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -49,6 +50,7 @@ test('손질 그림과 발끝이 창과 서랍에 맞고 지적 세 줄과 다�
     await writeFile(join(stage.dir, 'checks', `${hash}.json`), JSON.stringify({ documentHash: hash, proposals: [], checks }))
     await writeCheckSettings(asset, ['clusters'])
 
+    await writeClassicSettings(join(temp, 'user'))
     const app = await electron.launch({ args: ['.', `--user-data-dir=${join(temp, 'user')}`], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
     try {
       const page = await app.firstWindow()

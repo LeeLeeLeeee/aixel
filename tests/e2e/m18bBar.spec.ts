@@ -2,6 +2,7 @@
 // 검사 줄의 「그 칸 보기」는 그 컷으로 가서 그 칸을 크게, 펼친 검사 칸에 가리지 않는 자리에 보인다.
 // 라이브러리는 임시 폴더, 그림은 AIXEL_E2E_PICTURE(사본)나 작은 그림.
 import { _electron as electron, expect, test, type Page } from '@playwright/test'
+import { writeClassicSettings } from './taskFixture'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -81,6 +82,7 @@ test('M18b: 아래 줄 재생, 검사 줄 그 칸 보기', async () => {
 
     const userData = join(temp, 'user')
     await mkdir(userData)
+    await writeClassicSettings(userData)
     const app = await electron.launch({ args: ['.', `--user-data-dir=${userData}`], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
     try {
       const page = await app.firstWindow()

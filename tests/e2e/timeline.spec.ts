@@ -1,4 +1,5 @@
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
+import { writeClassicSettings } from './taskFixture'
 import { copyFile, mkdtemp, readFile, rm } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -78,6 +79,7 @@ test('timeline and layer controls have 36px targets without moving the cuts', as
     await stage.applyEdit({ author: 'tool:test', reason: '다른 재생 구간', baseHash: documentHash(doc),
       changes: addTag(doc, { name: '짧게 걷기', from: doc.frames[0].id, to: doc.frames[2].id }) })
     await stage.commitVersion('human')
+    await writeClassicSettings(join(temp, 'user-data'))
     const app = await electron.launch({ args: ['.', `--user-data-dir=${join(temp, 'user-data')}`], env: { ...process.env, AIXEL_LIBRARY: root } })
     try {
       const page = await app.firstWindow()
@@ -143,6 +145,7 @@ test('timeline picks, draws, puts back, times, duplicates, moves, deletes, plays
   try {
     const { root, stage } = await build(temp)
     const start = await ids(stage)
+    await writeClassicSettings(join(temp, 'user-data'))
     app = await electron.launch({ args: ['.', `--user-data-dir=${join(temp, 'user-data')}`], env: { ...process.env, AIXEL_LIBRARY: root } })
     const page = await app.firstWindow()
     await page.setViewportSize({ width: 1440, height: 900 })

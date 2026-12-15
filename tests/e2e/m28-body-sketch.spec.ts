@@ -61,7 +61,7 @@ test('L12 몸 그림 후보를 읽고 폭을 고친 몸 틀로 캐릭터의 모�
       'FAKE_PLAN="$(cat "$AIXEL_SKETCH_TEST_PLAN")" exec node "$AIXEL_SKETCH_TEST_CLI" "$@"',
       ''
     ].join('\n'), { mode: 0o755 })
-    await writeJsonAtomic(join(userData, 'stage-settings.json'), { pythonPath: process.env.AIXEL_TEST_PYTHON ?? null, agyDraw: false })
+    await writeJsonAtomic(join(userData, 'stage-settings.json'), { workspaceOptOut: true, pythonPath: process.env.AIXEL_TEST_PYTHON ?? null, agyDraw: false })
     const inherited = Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined)
     const app = await electron.launch({
       args: ['.', '--user-data-dir=' + userData],

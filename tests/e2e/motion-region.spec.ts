@@ -1,4 +1,5 @@
 import { _electron as electron, expect, test } from '@playwright/test'
+import { writeClassicSettings } from './taskFixture'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { delimiter, join, resolve } from 'node:path'
@@ -76,6 +77,7 @@ test('동작에서 고른 컷과 레이어의 칸만 다시 요청하고 해당 
       edits: [[{ x: 8, y: 8, before: DARK, after: RED }]]
     }))
     await writeFile(join(temp, 'codex'), `#!/bin/sh\nFAKE_PLAN="$(cat '${plan}')" exec node '${resolve('tests/fixtures/fake-cli.mjs')}' "$@"\n`, { mode: 0o755 })
+    await writeClassicSettings(join(temp, 'userdata'))
     app = await electron.launch({
       args: ['.', `--user-data-dir=${join(temp, 'userdata')}`],
       env: { ...process.env, AIXEL_LIBRARY: lib.root, CODEX_HOME: join(temp, 'codex-config'), PATH: `${temp}${delimiter}${process.env.PATH ?? ''}` }

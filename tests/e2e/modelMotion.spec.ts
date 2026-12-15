@@ -87,7 +87,7 @@ test('W73b 짧은 모양과 할 일은 두 동작 방식에서 같은 자리에 
     }
     const userData = join(temp, 'user')
     await mkdir(userData)
-    await writeFile(join(userData, 'stage-settings.json'), JSON.stringify({ pythonPath, agyDraw: false }))
+    await writeFile(join(userData, 'stage-settings.json'), JSON.stringify({ workspaceOptOut: true, pythonPath, agyDraw: false }))
     const app = await electron.launch({ args: ['.', `--user-data-dir=${userData}`], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
     try {
       const page = await app.firstWindow()
@@ -207,7 +207,7 @@ FAKE_PLAN='${look}' exec node "${fake}" "$@"
 
     const userData = join(temp, 'user')
     await mkdir(userData)
-    await writeFile(join(userData, 'stage-settings.json'), JSON.stringify({ pythonPath, agyDraw: false }))
+    await writeFile(join(userData, 'stage-settings.json'), JSON.stringify({ workspaceOptOut: true, pythonPath, agyDraw: false }))
     const env = { ...process.env }
     delete env.CLAUDE_CONFIG_DIR
     const app = await electron.launch({
@@ -716,7 +716,7 @@ FAKE_PLAN='${look}' exec node "${fake}" "$@"
 
       const beforeOutline = documentHash((await directionalStage.readDraft()).document)
       const history = page.locator('.ed-history-row')
-      const count = await history.count()
+      await expect(history).toHaveCount(originalHistory)
       const outline = page.getByRole('dialog', { name: '외곽선 그리기' })
       const drawOutline = outline.getByRole('button', { name: '그리기', exact: true })
       // Some placed parts are already outlined or entirely covered on this cut.
@@ -730,11 +730,11 @@ FAKE_PLAN='${look}' exec node "${fake}" "$@"
       }
       await expect(drawOutline).toBeEnabled()
       await drawOutline.click()
-      await expect(history).toHaveCount(count + 1)
+      await expect(history).toHaveCount(originalHistory + 1)
       await expect(history.first()).toContainText('외곽선 그리기')
       expect(documentHash((await directionalStage.readDraft()).document)).not.toBe(beforeOutline)
       await button('되돌리기').click()
-      await expect(history).toHaveCount(count)
+      await expect(history).toHaveCount(originalHistory)
       expect(documentHash((await directionalStage.readDraft()).document)).toBe(beforeOutline)
       await button('동작으로 돌아가기').click()
       await expect(page.getByRole('heading', { name: NAME, exact: true })).toBeVisible()

@@ -14,7 +14,7 @@ import { CHARACTER_TASK_IPC } from '../../src/shared/characterTasks'
 import { RUN_IPC, type AixelRunsApi } from '../../src/shared/runs'
 import { toTaskScreen } from './stageScreen'
 import { pauseIpc, prepareFakeAi, prepareTaskFixture } from './taskFixture'
-import { action, button, compareOn, DESIGN_PICTURES, launchTaskApp, ONBOARDING, openPage, pixelReady, pythonPath, RED, shot, spiritImage, taskCard, taskHead, workDir } from './w74Tasks'
+import { action, button, compareOn, DESIGN_PICTURES, launchClassicTaskApp, ONBOARDING, openPage, pixelReady, pythonPath, RED, shot, spiritImage, taskCard, taskHead, workDir } from './w74Tasks'
 
 // W74 화면 시험 다시 짜기 · 디자인 고르기 (test-plan.md D01–D04). Each check starts from its own library copy.
 
@@ -42,7 +42,7 @@ test('D01 디자인만 확정한 캐릭터: 같은 디자인 판으로 픽셀 �
     const designDraft = documentHash((await design.readDraft()).document)
     expect(await pixel.latestVersion()).toBeNull()
 
-    const app = await launchTaskApp(fixture.userData, fixture.library.root)
+    const app = await launchClassicTaskApp(fixture.userData, fixture.library.root)
     try {
       const page = await openPage(app)
       await button(page, '녹 병정').click()
@@ -108,7 +108,7 @@ test('D02a 시안 요청: 로그인 실패 뒤 다시, 그리는 중 취소, 정
     const { asset } = await createCharacter(fixture.library.root, { name: '기사', request: '작은 기사', gameId: null })
     const ai = await prepareFakeAi(workDir(fixture))
     await ai.setPlan({ loginRequired: true })
-    const app = await launchTaskApp(fixture.userData, fixture.library.root, ai.env)
+    const app = await launchClassicTaskApp(fixture.userData, fixture.library.root, ai.env)
     try {
       const page = await openPage(app)
       const cards = page.locator('.design-card')
@@ -214,7 +214,7 @@ test('D02b 시안 요청: Codex와 agy 둘에게 받아 도구별로 남기고 �
     await mkdir(brain)
     await writeFile(agyPlan, JSON.stringify({ pictures: [join(DESIGN_PICTURES, 'cand2.png')] }))
     await writeFile(join(ai.env.PATH.split(':')[0], 'agy'), '#!/bin/sh\nexec node "$AIXEL_FAKE_AGY" "$@"\n', { mode: 0o755 })
-    const app = await launchTaskApp(fixture.userData, fixture.library.root, {
+    const app = await launchClassicTaskApp(fixture.userData, fixture.library.root, {
       ...ai.env, AIXEL_FAKE_AGY_PLAN: agyPlan, AIXEL_FAKE_AGY: resolve('tests/fixtures/fake-agy.mjs'), AIXEL_AGY_BRAIN: brain
     }, { runDefaults: { codex: { account, model: 'fake-design' }, claude: { account: null, model: null } } })
     try {
@@ -292,7 +292,7 @@ test('D03 시안 고르기와 취소, 격자 크기 바꾸기, 확정한 크기�
   const fixture = await prepareTaskFixture('D03')
   try {
     const asset = await knight(fixture.library.root)
-    const app = await launchTaskApp(fixture.userData, fixture.library.root)
+    const app = await launchClassicTaskApp(fixture.userData, fixture.library.root)
     try {
       const page = await openPage(app)
       const cards = page.locator('.design-card')
@@ -418,7 +418,7 @@ test('D03 게임 크기 미리보기 실패와 다시 계산', async () => {
   const fixture = await prepareTaskFixture('D03b')
   try {
     await knight(fixture.library.root)
-    const app = await launchTaskApp(fixture.userData, fixture.library.root)
+    const app = await launchClassicTaskApp(fixture.userData, fixture.library.root)
     try {
       const page = await openPage(app)
       const second = page.locator('.design-card').nth(1)
@@ -466,7 +466,7 @@ test('D04 디자인 옛 판 보기, 다시 시작 그만두기, 라이브러리 
       pixel: documentHash((await pixel.readDraft()).document),
       origin: (await pixel.readDraft()).origin
     }
-    const app = await launchTaskApp(fixture.userData, root)
+    const app = await launchClassicTaskApp(fixture.userData, root)
     try {
       const page = await openPage(app)
       const records = page.locator('.task-records')
@@ -534,7 +534,7 @@ async function gridCase(name: string, input: GridInput) {
   const fixture = await prepareTaskFixture(name)
   try {
     const asset = await gridKnight(fixture.library.root)
-    const app = await launchTaskApp(fixture.userData, fixture.library.root)
+    const app = await launchClassicTaskApp(fixture.userData, fixture.library.root)
     try {
       const page = await openPage(app)
       const card = page.locator('.design-card').first()

@@ -63,7 +63,7 @@ async function paintBlue(asset: Awaited<ReturnType<typeof spirit>>['asset']): Pr
 async function launch(temp: string, root: string) {
   const userData = join(temp, 'user')
   await mkdir(userData)
-  await writeFile(join(userData, 'stage-settings.json'), JSON.stringify({ pythonPath }))
+  await writeFile(join(userData, 'stage-settings.json'), JSON.stringify({ workspaceOptOut: true, pythonPath }))
   return electron.launch({ args: ['.', `--user-data-dir=${userData}`], env: { ...process.env, AIXEL_LIBRARY: root } })
 }
 

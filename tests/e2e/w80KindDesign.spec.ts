@@ -13,7 +13,7 @@ import type { KindSettings } from '../../src/shared/kinds'
 import type { DesignRedrawView } from '../../src/shared/stages'
 import { STYLE_RUN_IPC } from '../../src/shared/styles'
 import { prepareFakeAi, prepareTaskFixture } from './taskFixture'
-import { button, DESIGN_PICTURES, launchTaskApp, openPage, pythonPath, shot, workDir } from './w74Tasks'
+import { button, DESIGN_PICTURES, launchClassicTaskApp, openPage, pythonPath, shot, workDir } from './w74Tasks'
 
 // W80 묶음 2 · 아이템 · 소품 · 그림 이펙트의 디자인 단계에 캐릭터의 한 시안 흐름(시안 고르기 → 남길 특징 → 이미지 개선 → 픽셀화 →
 // 받기)이 붙는다: 목표는 종류의 설정에서 온 글자(바꾸기 없음), 받기는 픽셀화 결과로 시안을 확정하고 픽셀 단계로, 결과 없이
@@ -114,7 +114,7 @@ test('K01 아이템 · 이미지 개선 받기, 픽셀화 받기와 확정, 픽�
     const improved = await improvedPicture(asset)
     const ai = await prepareFakeAi(workDir(fixture))
     await ai.setPlan({ style: { pixelize: { waitMs: 3000 } } })
-    const app = await launchTaskApp(fixture.userData, lib.root, ai.env)
+    const app = await launchClassicTaskApp(fixture.userData, lib.root, ai.env)
     try {
       const release = await fakeRedraw(app)
       const page = await openPage(app)
@@ -205,7 +205,7 @@ test('K02 소품 · 이펙트 목표 글, 버리고 그대로 확정, 재질에�
     await kindAsset(lib, '돌바닥', MATERIAL)
     const ai = await prepareFakeAi(workDir(fixture))
     await ai.setPlan({ style: { pixelize: { waitMs: 1000 } } })
-    const app = await launchTaskApp(fixture.userData, lib.root, ai.env)
+    const app = await launchClassicTaskApp(fixture.userData, lib.root, ai.env)
     try {
       const page = await openPage(app)
 
@@ -264,7 +264,7 @@ test('K03 확정한 시안을 받은 픽셀화 결과로, 다시 게임 크기 �
     const asset = await kindAsset(lib, '방패', ITEM)
     const ai = await prepareFakeAi(workDir(fixture))
     await ai.setPlan({ style: { pixelize: { waitMs: 500 } } })
-    const app = await launchTaskApp(fixture.userData, lib.root, ai.env)
+    const app = await launchClassicTaskApp(fixture.userData, lib.root, ai.env)
     try {
       const page = await openPage(app)
       await open(page, '방패')

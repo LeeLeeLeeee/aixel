@@ -1,4 +1,5 @@
 import { _electron as electron, expect, test, type Locator, type Page } from '@playwright/test'
+import { writeClassicSettings } from './taskFixture'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -31,6 +32,7 @@ test('M45: 이펙트 무대와 장면 설정이 1440×900에서 스크롤 없이
   let app: Awaited<ReturnType<typeof electron.launch>> | undefined
   try {
     const lib = await createLibrary(join(temp, 'lib'), '시험')
+    await writeClassicSettings(join(temp, 'user'))
     app = await electron.launch({ args: ['.', `--user-data-dir=${join(temp, 'user')}`], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
     const page = await app.firstWindow()
     await page.setViewportSize({ width: 1440, height: 900 })

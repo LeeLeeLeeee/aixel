@@ -1,4 +1,5 @@
 import { _electron as electron, expect, test } from '@playwright/test'
+import { writeClassicSettings } from './taskFixture'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -38,6 +39,7 @@ test('검사 기준 게임을 바꾸고 반복 몸통을 보낸다', async () =>
     await writeJsonAtomic(join(libraryPaths.profiles(lib.root), 'different.json'), { ...profile, gameId: 'different', palette: ['#000000', '#ffffff'] })
     const userData = join(temp, 'user')
     await mkdir(userData)
+    await writeClassicSettings(userData)
     const app = await electron.launch({ args: ['.', `--user-data-dir=${userData}`], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
     try {
       const page = await app.firstWindow()

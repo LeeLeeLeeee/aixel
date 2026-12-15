@@ -1,6 +1,7 @@
 // M19b 검사 켜고 끄기 화면: 에셋 줄 「검사」 펼침, 편집기의 검사 설정과 되돌리기, 꺼 둔 검사 끝 줄, 확정 안내와 판 기록,
 // 새 에셋 기본. 라이브러리는 임시 폴더. AIXEL_E2E_BEFORE=1이면 이 기능이 없는 빌드에서 같은 장면만 찍고 끝냅니다(전후 캡처).
 import { _electron as electron, expect, test, type Page } from '@playwright/test'
+import { writeClassicSettings } from './taskFixture'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -64,6 +65,7 @@ test('M19b: 검사 켜고 끄기 화면', async () => {
 
     const userData = join(temp, 'user')
     await mkdir(userData)
+    await writeClassicSettings(userData)
     const app = await electron.launch({ args: ['.', `--user-data-dir=${userData}`], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
     try {
       const page = await app.firstWindow()

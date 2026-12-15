@@ -1708,7 +1708,8 @@ export function StageBody(p: BodyProps): React.JSX.Element {
     else if (stage.state === 'confirmed' && following) command = { id: 'next', label: '다음 단계로', run: () => p.onStage(following.def.id) }
     const tileSendError = sendError?.version === sendable?.version ? sendError?.text : null
     return <TileWorkspace key={stage.def.id} target={target} name={p.assetName} kind={kind} stage={stage} stages={stages}
-      busy={p.busy} going={going} waiting={waiting} result={result} next={command} message={tileSendError ?? p.message} onLibrary={p.onLibrary} onStage={p.onStage}
+      busy={p.busy || (!!result?.tileRepair && review.reading)} going={going} waiting={waiting} result={result} next={command}
+      message={tileSendError ?? p.message} onLibrary={p.onLibrary} onStage={p.onStage}
       onPick={(id) => void pickCandidate(id)} onEdit={(changed) => p.applyStage({ ok: true, stage: changed, message: null }, stage.def.id)}
       candidate={result?.tileRepair ? { view: result.tileRepair.work, onPaint: repairTile,
         ...(kind === 'wall' && run?.worker.type === 'app' && result.tileChecks?.some(({ id, ok }) => id === 'alpha' && !ok) && {

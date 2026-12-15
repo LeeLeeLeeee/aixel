@@ -1,8 +1,8 @@
-// W81 A: 공통 작업 화면 틀. 설정 「새 작업 화면」을 켜면 픽셀 편집기가 틀 안에서 열린다.
+// W81 A: 공통 작업 화면 틀. 픽셀 편집기가 기본으로 공통 틀 안에서 열린다.
 // 칸 크기, 다음 행동 하나, 검사 목록에서 그 컷으로, 실행 목록, 칠하기·되돌리기 뒤 다른 화면에 갔다 와도 같은 컷·레이어·배율,
 // 끄면 옛 편집기. 라이브러리는 임시 폴더. 그림은 AIXEL_E2E_SHOTS가 있으면 남긴다.
 import { _electron as electron, expect, test, type Page } from '@playwright/test'
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { openAsset } from '../../src/core/asset'
@@ -70,9 +70,8 @@ test('W81A: 작업 화면 틀 · 칸 크기 · 검사 · 복귀', async () => {
 
     const userData = join(temp, 'user')
     await mkdir(userData)
-    const settings = join(userData, 'stage-settings.json')
-    await writeFile(settings, JSON.stringify({ workspace: true }))
-    const app = await electron.launch({ args: ['.', `--user-data-dir=${userData}`], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
+    const launch = { args: ['.', `--user-data-dir=${userData}`], env: { ...process.env, AIXEL_LIBRARY: lib.root } }
+    const app = await electron.launch(launch)
     try {
       const page = await app.firstWindow()
       page.setDefaultTimeout(10_000)
@@ -234,6 +233,48 @@ test('W81A: 작업 화면 틀 · 칸 크기 · 검사 · 복귀', async () => {
       await page.getByRole('dialog', { name: '설정' }).getByRole('button', { name: '저장' }).click()
       await expect(page.locator('.ws')).toBeHidden()
       await expect(page.locator('.ed-bar')).toBeVisible()
+    } finally {
+      await app.close()
+    }
+    const reopened = await electron.launch(launch)
+    try {
+      const page = await reopened.firstWindow()
+      await page.getByRole('button', { name: '불꽃', exact: true }).click()
+      await page.getByRole('button', { name: '직접 고치기', exact: true }).click()
+      await expect(page.locator('.ed-bar')).toBeVisible()
+      await expect(page.locator('.ws')).toBeHidden()
+    } finally {
+      await reopened.close()
+    }
+  } finally {
+    await rm(temp, { recursive: true, force: true })
+  }
+})
+
+test('W81S: 옛 설정에 저장된 기본 꺼짐은 새 기본값으로 읽는다', async () => {
+  const temp = await mkdtemp(join(tmpdir(), 'aixel-w81s-'))
+  try {
+    const lib = await createLibrary(join(temp, 'lib'), '시험')
+    const userData = join(temp, 'user')
+    await mkdir(userData)
+    const file = join(userData, 'stage-settings.json')
+    const old = JSON.stringify({ workspace: false, agyDraw: false })
+    await writeFile(file, old)
+    const app = await electron.launch({ args: ['.', `--user-data-dir=${userData}`], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
+    try {
+      const page = await app.firstWindow()
+      await page.getByRole('button', { name: '설정', exact: true }).click()
+      const settings = page.getByRole('dialog', { name: '설정' })
+      const workspace = settings.getByRole('checkbox', { name: /새 작업 화면/ })
+      await expect(workspace).toBeChecked()
+      expect(await readFile(file, 'utf8')).toBe(old)
+
+      const agy = settings.getByRole('checkbox', { name: /그림 요청에 agy 쓰기/ })
+      await expect(agy).not.toBeChecked()
+      await agy.check()
+      await settings.getByRole('button', { name: '저장' }).click()
+      await expect.poll(async () => JSON.parse(await readFile(file, 'utf8')).agyDraw).toBe(true)
+      await expect(workspace).toBeChecked()
     } finally {
       await app.close()
     }

@@ -36,7 +36,7 @@ test('M12f 늦게 더한 세 방향을 짓고 그림 지적을 남겨 네 방향
       { resourceRoot: process.cwd(), pythonPath })
     const userData = join(temp, 'user')
     await mkdir(userData)
-    await writeFile(join(userData, 'stage-settings.json'), JSON.stringify({ pythonPath, agyDraw: false }))
+    await writeFile(join(userData, 'stage-settings.json'), JSON.stringify({ workspaceOptOut: true, pythonPath, agyDraw: false }))
     const launch = async () => {
       const env = { ...process.env }
       delete env.CLAUDE_CONFIG_DIR

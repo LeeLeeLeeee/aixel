@@ -21,7 +21,7 @@ import { savePixelHandoff } from '../../src/core/stages/pixelHandoff'
 import { saveStageArtifacts, versionRef } from '../../src/core/stages/state'
 import { toStageScreen, toTaskScreen } from './stageScreen'
 import { pauseIpc, prepareFakeAi, prepareTaskFixture } from './taskFixture'
-import { action, BLUE, button, cellOf, compareOn, DESIGN_PICTURES, launchTaskApp, openPage, pixelReady, pythonPath, RED, shot, spirit, spiritImage, taskCard, workDir } from './w74Tasks'
+import { action, BLUE, button, cellOf, compareOn, DESIGN_PICTURES, launchClassicTaskApp, openPage, pixelReady, pythonPath, RED, shot, spirit, spiritImage, taskCard, workDir } from './w74Tasks'
 
 const [DESIGN, PIXEL, CLEAN, TOUCH] = PIXEL_CHARACTER_BASE
 const [JOINTS, PARTS] = RIG_STAGES
@@ -46,7 +46,7 @@ test('fix13 팔레트 맞춤은 두 할 일 목록에서 색 쌍을 묶고, 각 
       cells: pair.cells, cellCount: pair.cells.length, frameId: null, candidateId: null, proposalId: null
     }))
     await saveStageArtifacts(await stageContext(target(PIXEL)), document, { checks, proposals: [] })
-    const app = await launchTaskApp(fixture.userData, fixture.library.root)
+    const app = await launchClassicTaskApp(fixture.userData, fixture.library.root)
     try {
       const page = await openPage(app)
       const todos = page.getByRole('region', { name: '할 일', exact: true })
@@ -101,7 +101,7 @@ test('P02a 픽셀 손질 비교: 처음엔 그림 하나, 밀어 보기, 겹쳐 
   const fixture = await prepareTaskFixture('P02a')
   try {
     await spirit(fixture.library.root)
-    const app = await launchTaskApp(fixture.userData, fixture.library.root)
+    const app = await launchClassicTaskApp(fixture.userData, fixture.library.root)
     try {
       const page = await openPage(app)
       await button(page, '정령').click()
@@ -229,7 +229,7 @@ test('P02b 몸을 옮긴 작업본: 디자인은 스크립트 자리에, 다시 
       { bytes: await readFile(join(DESIGN_PICTURES, 'cand1.png')), runId: 'design', tool: 'codex' }
     ])
     await confirmStage(target, (await pickCandidate(target, candidate.id)).draft!.documentHash)
-    const app = await launchTaskApp(fixture.userData, root)
+    const app = await launchClassicTaskApp(fixture.userData, root)
     try {
       const page = await openPage(app, 1280, 850)
       const left = page.locator('.pic-tag-left')
@@ -327,7 +327,7 @@ test('P03a 정리 후보와 외곽선 색 고르기, 모두 그대로 두기, �
   const fixture = await prepareTaskFixture('P03a')
   try {
     const { asset } = await rimmedSpirit(fixture.library.root, true)
-    const app = await launchTaskApp(fixture.userData, fixture.library.root)
+    const app = await launchClassicTaskApp(fixture.userData, fixture.library.root)
     try {
       const page = await openPage(app)
       const review = page.getByRole('region', { name: '정리 후보' })
@@ -443,7 +443,7 @@ test('P03b AI 추천: 빠진 답, 다시 보내기, 적용 전엔 그대로, 적
     await writeFile(callsFile, '')
     const answer = (mode: 'missing' | 'ok') => ai.setPlan({ expectedModel: 'fake-review', cleanup: { mode, callsFile } })
     await answer('missing')
-    const app = await launchTaskApp(fixture.userData, fixture.library.root, ai.env)
+    const app = await launchClassicTaskApp(fixture.userData, fixture.library.root, ai.env)
     try {
       const page = await openPage(app)
       const choices = page.getByRole('region', { name: '정리 선택과 AI 추천' })
@@ -538,7 +538,7 @@ async function clashCase(name: string, choice: ClashChoice) {
     const callsFile = join(workDir(fixture), 'calls.jsonl')
     await writeFile(callsFile, '')
     await ai.setPlan({ cleanup: { mode: 'ok', callsFile } })
-    const app = await launchTaskApp(fixture.userData, fixture.library.root, ai.env)
+    const app = await launchClassicTaskApp(fixture.userData, fixture.library.root, ai.env)
     try {
       const page = await openPage(app)
       const touch = new StageStore<PixelDocument>(asset, TOUCH)
@@ -621,7 +621,7 @@ async function behindDesign(name: string, run: (page: Page, asset: AssetHandle) 
   const fixture = await prepareTaskFixture(name)
   try {
     const { asset, image } = await spirit(fixture.library.root)
-    const app = await launchTaskApp(fixture.userData, fixture.library.root)
+    const app = await launchClassicTaskApp(fixture.userData, fixture.library.root)
     try {
       const page = await openPage(app)
       await button(page, '정령').click()
@@ -795,7 +795,7 @@ test('P06 디자인 고르기 확정 실패 뒤 다시: 고른 시안 그대로,
       { bytes: await readFile(join(DESIGN_PICTURES, 'cand2.png')), runId: 'design-run', tool: 'codex' }
     ])
     await pickCandidate(target, first.id)
-    const app = await launchTaskApp(fixture.userData, root)
+    const app = await launchClassicTaskApp(fixture.userData, root)
     try {
       const page = await openPage(app)
       await button(page, '기사').click()
@@ -820,7 +820,7 @@ test('P06 픽셀 손질 확정 실패 뒤 다시: 고친 후보 그대로, 세 �
   const fixture = await prepareTaskFixture('P06-pixel')
   try {
     const { asset } = await spirit(fixture.library.root)
-    const app = await launchTaskApp(fixture.userData, fixture.library.root)
+    const app = await launchClassicTaskApp(fixture.userData, fixture.library.root)
     try {
       const page = await openPage(app)
       const status = page.getByRole('region', { name: '정리 선택과 AI 추천' }).getByRole('status').first()
@@ -854,7 +854,7 @@ test('P06 자세 확인 확정 실패 뒤 다시: 모형·관절·부위 판 하
     const touch = new StageStore<PixelDocument>(asset, TOUCH)
     await touch.createDraft(pixelDocument(64, 64, colorsOf(picture), await asset.blobs.put(encodePng(picture), 'png')), 'human')
     await touch.commitVersion('human')
-    const app = await launchTaskApp(fixture.userData, fixture.library.root)
+    const app = await launchClassicTaskApp(fixture.userData, fixture.library.root)
     try {
       const page = await openPage(app)
       await button(page, '병정').click()
@@ -888,7 +888,7 @@ test('P07 픽셀 손질 옛 판 보기·돌아가기·다시 시작 그만두기
   const fixture = await prepareTaskFixture('P07')
   try {
     const { asset } = await spirit(fixture.library.root)
-    const app = await launchTaskApp(fixture.userData, fixture.library.root)
+    const app = await launchClassicTaskApp(fixture.userData, fixture.library.root)
     try {
       const page = await openPage(app)
       const status = page.getByRole('region', { name: '정리 선택과 AI 추천' }).getByRole('status').first()
@@ -996,7 +996,7 @@ async function touchRun(name: string, finish: 'cancel' | 'done') {
       edits: [[{ ...aiCell, before: RED, after: BLUE }]], waitAfterFirstMs: finish === 'cancel' ? 30_000 : 15_000,
       expectedModel: 'fake-touch', expectedAccount: account
     })
-    const app = await launchTaskApp(fixture.userData, fixture.library.root, ai.env, {
+    const app = await launchClassicTaskApp(fixture.userData, fixture.library.root, ai.env, {
       runDefaults: { codex: { account, model: null }, claude: { account: null, model: null } }
     })
     try {
@@ -1083,7 +1083,7 @@ async function confirmedSpirit(name: string, run: (page: Page, asset: AssetHandl
     const ai = await prepareFakeAi(workDir(fixture))
     const account = ai.env.CODEX_HOME
     await ai.setPlan({ ...plan, expectedModel: 'fake-touch', expectedAccount: account })
-    const app = await launchTaskApp(fixture.userData, fixture.library.root, ai.env, {
+    const app = await launchClassicTaskApp(fixture.userData, fixture.library.root, ai.env, {
       runDefaults: { codex: { account, model: null }, claude: { account: null, model: null } }
     })
     try {
@@ -1149,7 +1149,7 @@ test('fix9 손질 작업본 없이 픽셀 실행 결과가 기다리면 직접 �
   const fixture = await prepareTaskFixture('fix9-waiting')
   try {
     const { asset } = await spirit(fixture.library.root)
-    const app = await launchTaskApp(fixture.userData, fixture.library.root)
+    const app = await launchClassicTaskApp(fixture.userData, fixture.library.root)
     try {
       const page = await openPage(app)
       await button(page, '정령').click()

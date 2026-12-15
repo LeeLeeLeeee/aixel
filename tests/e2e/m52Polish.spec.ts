@@ -5,6 +5,7 @@
 // 4-9 확정 카드는 스크롤되는 카드 칸 밖, 아래에 따로 있어 카드의 단추를 가리지 않음.
 // 라이브러리와 앱 사용자 폴더는 임시 폴더.
 import { _electron as electron, expect, test, type Page } from '@playwright/test'
+import { writeClassicSettings } from './taskFixture'
 import { mkdir, mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -27,6 +28,7 @@ async function withApp(name: string, setup: (lib: Library) => Promise<void>, run
     await setup(lib)
     const userData = join(temp, 'user')
     await mkdir(userData)
+    if (name === 'island') await writeClassicSettings(userData)
     app = await electron.launch({ args: ['.', `--user-data-dir=${userData}`], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
     const page = await app.firstWindow()
     page.setDefaultTimeout(10_000)

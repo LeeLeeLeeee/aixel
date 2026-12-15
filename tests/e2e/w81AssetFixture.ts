@@ -1,4 +1,4 @@
-// W81 F2: a copy of the onboarding 톨 with its walk forgotten, stand-in AIs and the 「새 작업 화면」 setting.
+// W81 F2: a copy of the onboarding 톨 with its walk forgotten, and stand-in AIs.
 import { _electron as electron, type ElectronApplication, type Page } from '@playwright/test'
 import { chmod, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
@@ -55,7 +55,7 @@ export async function tallCopy(name: string) {
   }
   const settings = async (workspace: boolean) => {
     await mkdir(fixture.userData, { recursive: true })
-    await writeFile(join(fixture.userData, 'stage-settings.json'), JSON.stringify({ workspace, pythonPath, agyDraw: false }))
+    await writeFile(join(fixture.userData, 'stage-settings.json'), JSON.stringify({ pythonPath, agyDraw: false, ...(!workspace ? { workspaceOptOut: true } : {}) }))
   }
   await settings(true)
   const launch = { ...fixture.launch, env: { ...fixture.launch.env, PATH: `${bin}:${process.env.PATH ?? ''}`, CODEX_HOME: join(dir, 'codex-account'), CLAUDE_CONFIG_DIR: join(dir, 'claude-account'), QUIET_WINDOW: '1' } }

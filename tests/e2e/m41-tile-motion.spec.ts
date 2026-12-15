@@ -82,7 +82,7 @@ test('움직임: 켜기 → 실행 → Codex 무늬 → 재생 → 확정 → �
 
     const userData = join(folder, 'user-data')
     await mkdir(userData)
-    await writeFile(join(userData, 'stage-settings.json'), JSON.stringify({ pythonPath, agyDraw: false }))
+    await writeFile(join(userData, 'stage-settings.json'), JSON.stringify({ workspaceOptOut: true, pythonPath, agyDraw: false }))
     const bin = await fakeCodex(folder)
     app = await electron.launch({ args: ['.', `--user-data-dir=${userData}`], env: { ...process.env, AIXEL_LIBRARY: lib.root, PATH: `${bin}:${process.env.PATH}` } })
     const page = await app.firstWindow()
@@ -189,7 +189,7 @@ async function motionFixture() {
     const folder = resolve(fixture.userData, '..')
     const { asset } = await riverside(fixture.library, folder)
     await mkdir(fixture.userData)
-    await writeFile(join(fixture.userData, 'stage-settings.json'), JSON.stringify({ pythonPath, agyDraw: false }))
+    await writeFile(join(fixture.userData, 'stage-settings.json'), JSON.stringify({ workspaceOptOut: true, pythonPath, agyDraw: false }))
     const bin = await fakeCodex(folder)
     const launch = { ...fixture.launch, env: { ...fixture.launch.env, PATH: `${bin}:${process.env.PATH}` } }
     return { ...fixture, launch, store: new StageStore<PixelDocument>(asset, '06-tile-motion') }

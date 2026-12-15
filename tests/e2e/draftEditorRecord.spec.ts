@@ -1,4 +1,5 @@
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
+import { writeClassicSettings } from './taskFixture'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -55,6 +56,7 @@ async function openEditor(kind: 'scene' | 'paint') {
       await design.commitVersion('human')
       await openStage(target)
     }
+    await writeClassicSettings(join(temp, 'electron'))
     app = await electron.launch({
       args: ['.', '--user-data-dir=' + join(temp, 'electron')], env: { ...process.env, AIXEL_LIBRARY: lib.root }
     })
@@ -147,6 +149,7 @@ for (const kind of ['scene', 'paint'] as const) {
         await name.press('Enter')
       }
       await expect(button(page, '되돌리기')).toBeEnabled()
+      await expect(state(page)).toHaveText(draftControls[1].confirmation)
       rows.push(await record(page, '고친 뒤'))
 
       await button(page, '되돌리기').click()

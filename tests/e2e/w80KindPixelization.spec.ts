@@ -17,7 +17,7 @@ import type { KindSettings } from '../../src/shared/kinds'
 import type { DesignRedrawAction, StageTarget } from '../../src/shared/stages'
 import type { StyleRef } from '../../src/shared/styles'
 import { prepareFakeAi, prepareTaskFixture } from './taskFixture'
-import { launchTaskApp, openPage, pythonPath, workDir } from './w74Tasks'
+import { launchClassicTaskApp, openPage, pythonPath, workDir } from './w74Tasks'
 
 const dark = '#14121a'
 const mid = '#c0602e'
@@ -115,7 +115,7 @@ for (const setup of settings) {
       const ai = await prepareFakeAi(dir)
       const feature = { name: '붉은 면', note: '가운데의 사각형 붉은 면', box: { x: 4, y: 5, width: 10, height: 8 } }
       await ai.setPlan({ style: { features: { json: [feature] }, redraw: { png: improvedPath } } })
-      const app = await launchTaskApp(fixture.userData, target.root, ai.env, { defaultTool: 'agy' })
+      const app = await launchClassicTaskApp(fixture.userData, target.root, ai.env, { defaultTool: 'agy' })
       try {
         const page = await openPage(app)
         const { act, read, preview } = designActions(page, target, candidateId)

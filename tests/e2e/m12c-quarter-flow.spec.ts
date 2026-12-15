@@ -16,7 +16,7 @@ import { pixelDocument } from '../../src/core/stages/pictures'
 import { versionRef } from '../../src/core/stages/state'
 import { MANNEQUIN_STAGE, numberText, type MannequinFit } from '../../src/shared/mannequin'
 import { toStageScreen, toTaskScreen, waitForTaskScreen } from './stageScreen'
-import { prepareTaskFixture } from './taskFixture'
+import { prepareTaskFixture, writeClassicSettings } from './taskFixture'
 
 /** A figure standing on x 26..37 holding a book out to its right: the feet are under x 32, the painted box's middle is 39. */
 async function bookHolder(lib: Library, name = '책 든 사람'): Promise<string> {
@@ -60,6 +60,7 @@ test('M12c 부위 리그 없는 쿼터뷰 캐릭터: 몸 구조 고르기, 04에
     }
     const name = (await openAsset(lib, assetId)).meta.name
 
+    await writeClassicSettings(join(temp, 'electron'))
     const app = await electron.launch({ args: ['.', '--user-data-dir=' + join(temp, 'electron')], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
     try {
       const page = await app.firstWindow()
@@ -291,6 +292,7 @@ test('W74 E04a · 옛 모형을 편집기와 단계 화면에서 각각 단독 �
     const editorId = await bookHolder(lib, editorName)
     const stageId = await bookHolder(lib, stageName)
 
+    await writeClassicSettings(fixture.userData)
     app = await electron.launch(fixture.launch)
     const page = await app.firstWindow()
     await page.setViewportSize({ width: 1440, height: 900 })
@@ -381,6 +383,7 @@ test('W74 E04b · 자세 확인 모형의 공동 확정 사유와 기존 판을 
     const draftHash = documentHash((await stages[0].readDraft()).document)
     expect(draftHash).not.toBe(before[0].at(-1)?.[1])
 
+    await writeClassicSettings(fixture.userData)
     app = await electron.launch(fixture.launch)
     const page = await app.firstWindow()
     await page.setViewportSize({ width: 1440, height: 900 })

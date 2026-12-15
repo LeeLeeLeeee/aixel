@@ -28,7 +28,7 @@ test('동작 실행 전 상태와 자세 검토가 멈춘 방향의 복구', asy
     await mkdir(userData)
     const reply = JSON.stringify({ message: JSON.stringify({ ok: false, note: reason }) })
     await writeFile(join(bin, 'codex'), `#!/bin/sh\nFAKE_PLAN='${reply}' exec node "${resolve('tests/fixtures/fake-cli.mjs')}" "$@"\n`, { mode: 0o755 })
-    await writeFile(join(userData, 'stage-settings.json'), JSON.stringify({ pythonPath, agyDraw: false }))
+    await writeFile(join(userData, 'stage-settings.json'), JSON.stringify({ workspaceOptOut: true, pythonPath, agyDraw: false }))
     const app = await electron.launch({
       args: ['.', `--user-data-dir=${userData}`],
       env: { ...process.env, AIXEL_LIBRARY: lib.root, PATH: `${bin}:${process.env.PATH ?? ''}` }

@@ -43,7 +43,7 @@ test('W74 B7: 일 줄로 동작, 게임에 보내기, 일 화면을 오가고 �
     await walk.commitVersion('human')
 
     const userData = join(temp, 'user')
-    await writeJsonAtomic(join(userData, 'stage-settings.json'), { pythonPath: join(temp, 'missing-python') })
+    await writeJsonAtomic(join(userData, 'stage-settings.json'), { workspaceOptOut: true, pythonPath: join(temp, 'missing-python') })
     const app = await electron.launch({ args: ['.', `--user-data-dir=${userData}`], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
     try {
       const page = await app.firstWindow()

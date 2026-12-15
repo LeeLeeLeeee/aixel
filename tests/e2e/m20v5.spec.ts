@@ -1,4 +1,5 @@
 import { _electron as electron, expect, test } from '@playwright/test'
+import { writeClassicSettings } from './taskFixture'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -18,6 +19,7 @@ test('a render finish leaves the request being written in the library alone', as
     const asset = await importScene(lib, {
       name: '렌더 시험', file: join(__dirname, '..', 'fixtures', 'm9-3d', 'Kenney-character-a.glb')
     })
+    await writeClassicSettings(join(temp, 'electron'))
     const app = await electron.launch({
       args: ['.', '--user-data-dir=' + join(temp, 'electron')], env: { ...process.env, AIXEL_LIBRARY: lib.root }
     })

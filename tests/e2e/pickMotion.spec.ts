@@ -22,7 +22,7 @@ import type { MotionDoc } from '../../src/shared/mannequinMotion'
 import { basisOf, clampValue, defaultValues, TEMPLATE_VERSION, templateById, templateMotion } from '../../src/shared/motionTemplates'
 import { quarterBiped } from '../fixtures/quarterBiped'
 import { toStageScreen } from './stageScreen'
-import { pauseIpc } from './taskFixture'
+import { pauseIpc, writeClassicSettings } from './taskFixture'
 
 // M11d-2 「동작 고르기」 on a quarter-view biped drawn in two directions (se, ne): pick a 동작 틀, slide 보폭, try one
 // cut, then 「이 캐릭터에 만들기」 builds both directions in one press. The preview and the main buttons stay where they
@@ -79,7 +79,7 @@ FAKE_PLAN='${pose}' exec node "${resolve('tests/fixtures/fake-cli.mjs')}" "$@"
     await chmod(codex, 0o755)
     const userData = join(temp, 'user')
     await mkdir(userData)
-    await writeFile(join(userData, 'stage-settings.json'), JSON.stringify({ pythonPath, agyDraw: false }))
+    await writeFile(join(userData, 'stage-settings.json'), JSON.stringify({ workspaceOptOut: true, pythonPath, agyDraw: false }))
     const app = await electron.launch({ args: ['.', `--user-data-dir=${userData}`], env: { ...process.env, AIXEL_LIBRARY: lib.root, PATH: `${bin}:${process.env.PATH ?? ''}` } })
     try {
       const page = await app.firstWindow()
@@ -155,7 +155,7 @@ test('W70d 32, 33: 「동작 편집기에서 열기」의 위 길은 캐릭터 �
     await addLibraryMotion(lib, 'keyed-walk', { ...walk, name: '팔 든 걷기', keys: { ...walk.keys, [firstKey]: { ...key, pose: { ...key.pose, 'arm_r_up.raise': 60 } } } }, true)
     const userData = join(temp, 'user')
     await mkdir(userData)
-    await writeFile(join(userData, 'stage-settings.json'), JSON.stringify({ pythonPath, agyDraw: false }))
+    await writeFile(join(userData, 'stage-settings.json'), JSON.stringify({ workspaceOptOut: true, pythonPath, agyDraw: false }))
     const app = await electron.launch({ args: ['.', `--user-data-dir=${userData}`], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
     try {
       const page = await app.firstWindow()
@@ -252,7 +252,7 @@ FAKE_PLAN='${pose}' exec node "${fake}" "$@"
 
     const userData = join(temp, 'user')
     await mkdir(userData)
-    await writeFile(join(userData, 'stage-settings.json'), JSON.stringify({ pythonPath, agyDraw: false }))
+    await writeFile(join(userData, 'stage-settings.json'), JSON.stringify({ workspaceOptOut: true, pythonPath, agyDraw: false }))
     const launch = async () => {
       const app = await electron.launch({ args: ['.', `--user-data-dir=${userData}`], env: { ...process.env, AIXEL_LIBRARY: lib.root, PATH: `${bin}:${process.env.PATH ?? ''}` } })
       const page = await app.firstWindow()
@@ -608,6 +608,7 @@ test('W75 옛 기준 동작을 다시 지을 때 하는 일과 전체 시간이 
     const lib = await createLibrary(join(temp, 'lib'), '동작 진행 시험')
     const { assetId } = await quarterBiped(lib, pythonPath!)
     const userData = join(temp, 'user')
+    await writeClassicSettings(userData)
     const app = await electron.launch({
       args: ['.', `--user-data-dir=${userData}`], env: { ...process.env, AIXEL_LIBRARY: lib.root }
     })
@@ -772,7 +773,7 @@ echo '기본 동작에는 자세 검토 요청이 없습니다' >&2
 exit 1
 `)
     await chmod(join(bin, 'codex'), 0o755)
-    await writeFile(join(userData, 'stage-settings.json'), JSON.stringify({ pythonPath, agyDraw: false }))
+    await writeFile(join(userData, 'stage-settings.json'), JSON.stringify({ workspaceOptOut: true, pythonPath, agyDraw: false }))
     const app = await electron.launch({
       args: ['.', `--user-data-dir=${userData}`],
       env: { ...process.env, AIXEL_LIBRARY: lib.root, PATH: `${bin}:${process.env.PATH}` }

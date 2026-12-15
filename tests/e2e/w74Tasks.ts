@@ -32,6 +32,10 @@ export async function launchTaskApp(userData: string, root: string, env: Record<
   return electron.launch({ args: ['.', `--user-data-dir=${userData}`], env: { ...base, AIXEL_LIBRARY: root, ...env } })
 }
 
+export function launchClassicTaskApp(userData: string, root: string, env: Record<string, string> = {}, settings: object = {}): Promise<ElectronApplication> {
+  return launchTaskApp(userData, root, env, { ...settings, workspaceOptOut: true })
+}
+
 export async function openPage(app: ElectronApplication, width = 1440, height = 900): Promise<Page> {
   const page = await app.firstWindow()
   await page.setViewportSize({ width, height })

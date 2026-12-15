@@ -2,6 +2,7 @@
 // 한 줄로 접혀 있다. 펼친 칸은 그림을 가리지 않는다. 외곽선 그리기와 두 색 섞기는 오른쪽 칸에 뜨고 바뀔 칸을 그림 위에 미리
 // 보인다. 색 바꾸기는 누르기 전에 바뀔 칸과 칸 수를 보인다. 라이브러리는 임시 폴더, 그림은 AIXEL_E2E_PICTURE(사본)나 작은 그림.
 import { _electron as electron, expect, test, type Page } from '@playwright/test'
+import { writeClassicSettings } from './taskFixture'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -79,6 +80,7 @@ test('U4 배치: 접힌 아래 줄, 펼친 칸, 오른쪽 효과 칸과 그림 �
 
     const userData = join(temp, 'user')
     await mkdir(userData)
+    await writeClassicSettings(userData)
     const app = await electron.launch({ args: ['.', `--user-data-dir=${userData}`], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
     try {
       const page = await app.firstWindow()

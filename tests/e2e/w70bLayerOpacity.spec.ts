@@ -1,4 +1,5 @@
 import { _electron as electron, expect, test, type Page } from '@playwright/test'
+import { writeClassicSettings } from './taskFixture'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -39,6 +40,7 @@ test('W70b 레이어 투명도: 편집기에서만 옅게 보이고, 칠하는 �
       if (!body) throw new Error('그림 레이어가 없습니다')
       return (await layerGrid(doc, { blobs: touch.asset.blobs }, body, doc.frames[0]!.id)).cells
     }
+    await writeClassicSettings(join(temp, 'userdata'))
     const launch = () => electron.launch({ args: ['.', `--user-data-dir=${join(temp, 'userdata')}`], env: { ...process.env, AIXEL_LIBRARY: lib.root } })
     const open = async (page: Page): Promise<void> => {
       await page.setViewportSize({ width: 1440, height: 900 })

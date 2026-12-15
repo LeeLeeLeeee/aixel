@@ -1,4 +1,5 @@
 import { _electron as electron, expect, test } from '@playwright/test'
+import { writeClassicSettings } from './taskFixture'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -11,6 +12,7 @@ test('빈 값 이펙트에 층을 추가하고 값을 저장한 뒤 되돌린다
   const name = '첫 충격파'
   try {
     const lib = await createLibrary(join(temp, 'lib'), '값 이펙트 시험')
+    await writeClassicSettings(join(temp, 'user'))
     const app = await electron.launch({
       args: ['.', `--user-data-dir=${join(temp, 'user')}`],
       env: { ...process.env, AIXEL_LIBRARY: lib.root }
@@ -138,6 +140,7 @@ test('선을 그려 새 값 이펙트의 첫 경로 선 층을 만든다', async
   const name = '별 테두리'
   try {
     const lib = await createLibrary(join(temp, 'lib'), '이펙트 모양 시험')
+    await writeClassicSettings(join(temp, 'user'))
     const app = await electron.launch({
       args: ['.', `--user-data-dir=${join(temp, 'user')}`],
       env: { ...process.env, AIXEL_LIBRARY: lib.root }
