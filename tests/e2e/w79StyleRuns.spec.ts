@@ -113,11 +113,11 @@ exec "$AIXEL_TEST_PYTHON" "$@"
       expect(unwrap(await page.evaluate(({ root, target }) => window.aixelStyles.tests(root, target), trial)))
         .toContainEqual(result)
       const [inferCall, testCall] = await ai.styleCalls()
-      expect(inferCall).toMatchObject({ kind: 'infer', prompt: expect.stringContaining('대표 그림 6장') })
+      expect(inferCall).toMatchObject({ kind: 'infer', effort: 'medium', prompt: expect.stringContaining('대표 그림 6장') })
       expect(inferCall.prompt).toContain('pixelization:')
       expect(inferCall.prompt).not.toMatch(/name:|drawing:|shadingSteps|paletteRef/)
       expect(inferCall.images.map((path) => basename(path, '.png'))).toEqual(references.map(({ hash }) => hash))
-      expect(testCall).toMatchObject({ kind: 'test', prompt: expect.stringContaining(trial.subject), images: inferCall.images })
+      expect(testCall).toMatchObject({ kind: 'test', effort: 'medium', prompt: expect.stringContaining(trial.subject), images: inferCall.images })
       expect(testCall.prompt).toContain('reference-style-sheet.png')
       expect(testCall.prompt).not.toContain(inferCall.images[5])
       expect(testCall.prompt).toContain(input.description.trim())
@@ -144,7 +144,7 @@ exec "$AIXEL_TEST_PYTHON" "$@"
       const [candidate] = await readCandidates(asset)
       expect(await readCandidateDesignStyle(asset, candidate)).toEqual({ mannequinReference: false, styleSnapshotId: first.styleSnapshotId })
       const [, , designCall] = await ai.styleCalls()
-      expect(designCall).toMatchObject({ kind: 'design', prompt: expect.stringContaining('표준 자세') })
+      expect(designCall).toMatchObject({ kind: 'design', effort: 'medium', prompt: expect.stringContaining('표준 자세') })
       expect(designCall.prompt).toContain(input.description.trim())
       expect(designCall.prompt).not.toMatch(pixelizationRule)
       expect(designCall.prompt).not.toMatch(/디더링은|mannequin\.png|other-palette/)
@@ -170,7 +170,9 @@ exec "$AIXEL_TEST_PYTHON" "$@"
       const redraw = { ...selected, features, runId: 'test-ready' }
       const improved = unwrap(await page.evaluate((args) => window.aixelStyles.redraw(args), redraw))
       expect(improved).toMatchObject({ state: 'improved', original: { width: 512, height: 512 } })
-      const last = (await ai.styleCalls()).at(-1)!
+      const [featureCall, last] = (await ai.styleCalls()).slice(-2)
+      expect(featureCall).toMatchObject({ kind: 'features', effort: 'low' })
+      expect(last).toMatchObject({ kind: 'redraw', effort: 'medium' })
       expect(last.images.map((path) => basename(path, '.png'))).toEqual(['design', ...references.map(({ hash }) => hash)])
       expect(last.prompt).toContain('reference-style-sheet.png')
       expect(last.prompt).toContain(last.images[0])
@@ -238,7 +240,7 @@ exec "$AIXEL_TEST_PYTHON" "$@"
       expect(pixelAt(checkPixels(pixelized.draft, 64, 64, 48), 13, 31)).toBeNull()
       expect(pixelAt(checkPixels(pixelized.result, 64, 64, 48), 13, 31)).toBe('#c0602e')
       const pxCall = (await ai.styleCalls()).at(-1)!
-      expect(pxCall).toMatchObject({ kind: 'pixelize', tool: 'codex', model: 'gpt-6.2-sol' })
+      expect(pxCall).toMatchObject({ kind: 'pixelize', tool: 'codex', model: 'gpt-6.2-sol', effort: 'medium' })
       expect(pxCall.prompt).toContain('외곽선: 한 색 (#14121a)')
       expect(pxCall.prompt).toContain('디더링은 그림자 경계에만')
       expect(pxCall.prompt).toContain('경계 중간색은 안 씁니다.')
@@ -265,7 +267,7 @@ exec "$AIXEL_TEST_PYTHON" "$@"
       expect(checkPixels(original.draft, 72, 70, 46)).toEqual(checkPixels(original.result, 72, 70, 46))
       expect(Buffer.from(original.source.split(',')[1], 'base64')).toEqual(await readFile(raw))
       const claudeCall = (await ai.styleCalls()).at(-1)!
-      expect(claudeCall).toMatchObject({ kind: 'pixelize', tool: 'claude', model: 'sonnet' })
+      expect(claudeCall).toMatchObject({ kind: 'pixelize', tool: 'claude', model: 'sonnet', effort: 'medium' })
       const adjusted = claudeCall.prompt
       expect(adjusted).toContain('외곽선: 한 색 (#14121a)')
       expect(adjusted).toContain('시작 전에 읽고 지킬 규칙')
@@ -348,6 +350,7 @@ exec "$AIXEL_TEST_PYTHON" "$@"
       const legacyRun = await page.evaluate((args) => window.aixelRuns.startRun(args), { ...ask, target: legacyTarget })
       if (!legacyRun.ok) throw new Error(legacyRun.error)
       await expect.poll(async () => (await readCandidates(legacy.asset)).length).toBe(1)
+      expect((await ai.styleCalls()).at(-1)?.effort).toBeUndefined()
       const [legacyCandidate] = await readCandidates(legacy.asset)
       const legacyRedraw = { ...legacyTarget, candidateId: legacyCandidate.id, features: [], runId: 'test-legacy' }
       expect(unwrap(await page.evaluate((args) => window.aixelStyles.redraw(args), legacyRedraw)))
@@ -371,11 +374,13 @@ exec "$AIXEL_TEST_PYTHON" "$@"
         })
       })
       const trimmed = await page.evaluate((args) => window.aixelRuns.startRun(args), {
-        ...ask, target: legacyTarget, task: { kind: 'stage', design: { count: 1, mannequinReference: true } }
+        ...ask, target: legacyTarget, task: { kind: 'stage', design: { count: 1, mannequinReference: true } },
+        worker: { type: 'cli', choice: { tool: 'codex', account: null, model: null, effort: 'high' } }
       } satisfies RunStartRequest)
       if (!trimmed.ok) throw new Error(trimmed.error)
       await expect.poll(async () => (await readCandidates(legacy.asset)).length, { timeout: 15_000 }).toBe(2)
       const call = (await ai.styleCalls()).at(-1)!
+      expect(call.effort).toBe('high')
       expect(call.images.map((path) => basename(path))).toEqual([
         'reference-1.png', 'reference-2.png', 'reference-3.png',
         expect.stringMatching(/-style-1\.png$/), expect.stringMatching(/-mannequin\.png$/)

@@ -67,7 +67,7 @@ export async function pixelizeStyle(
   const configured = options.runDefaults?.[tool]
   const choice: RunChoice = {
     tool, model: configured?.model ?? PIXELIZATION_MODELS[tool],
-    account: tool === 'agy' ? null : options.runDefaults?.[tool].account ?? null, effort: tool === 'codex' ? 'medium' : null
+    account: tool === 'agy' ? null : options.runDefaults?.[tool].account ?? null, effort: tool === 'agy' ? null : 'medium'
   }
   const { asset } = ctx
   const kind = await readKindPixelization(asset)

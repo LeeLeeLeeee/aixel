@@ -34,8 +34,8 @@ const errorText = (error: unknown): string => error instanceof Error ? error.mes
 
 const ok = <T>(value: T): StyleReply<T> => ({ ok: true, value })
 
-function codexChoice(options: PrepareStageOptions): Omit<RunChoice, 'tool'> {
-  return { account: null, model: null, ...options.runDefaults?.codex, effort: null }
+function codexChoice(options: PrepareStageOptions, effort: 'low' | 'medium'): Omit<RunChoice, 'tool'> {
+  return { account: null, model: null, ...options.runDefaults?.codex, effort }
 }
 
 async function draw(
@@ -46,7 +46,7 @@ async function draw(
   const sheet = await styleReferenceSheet(dir, references, source ? 1 : 0)
   const design = source ? [source] : []
   const generationImages = [...design, ...(sheet ? [sheet.file] : references)]
-  const result = await codexStyleDraw(codexChoice(options), dir, signal)({
+  const result = await codexStyleDraw(codexChoice(options, 'medium'), dir, signal)({
     images: [...design, ...references],
     prompt: [
       '내장 이미지 생성 도구 image_gen으로 그림 한 장을 그립니다. 대표 그림과 시안의 역할은 아래 각 지시를 따릅니다.',
@@ -92,7 +92,7 @@ export function registerStyleRuns(getStageRunOptions: () => Promise<PrepareStage
           }
           const images = await Promise.all(references.map((image) => styleImagePath(lib, target, image)))
           const options = await getStageRunOptions()
-          const answer = await codexCleanupJudge(codexChoice(options), dir, { signal })({
+          const answer = await codexCleanupJudge(codexChoice(options, 'medium'), dir, { signal })({
             prompt: styleInferencePrompt(images.length), images
           })
           return parseInferredStyle(answer)
@@ -159,7 +159,7 @@ export function registerStyleRuns(getStageRunOptions: () => Promise<PrepareStage
         const source = join(dir, 'design.png')
         await writeFile(source, png)
         const options = await getStageRunOptions()
-        const answer = await codexCleanupJudge(codexChoice(options), dir, { signal })({
+        const answer = await codexCleanupJudge(codexChoice(options, 'low'), dir, { signal })({
           prompt: styleFeaturePrompt(candidate, kind), images: [source]
         })
         return suggestedStyleFeatures(answer, candidate)
