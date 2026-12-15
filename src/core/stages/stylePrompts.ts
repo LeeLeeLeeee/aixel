@@ -1,3 +1,4 @@
+import type { KindPixelizationSize } from '../../shared/styles'
 import { join } from 'node:path'
 import { readFile, writeFile } from 'node:fs/promises'
 import type { DesignCandidate } from '../../shared/stages'
@@ -88,9 +89,14 @@ export function parseInferredStyle(answer: string): InferredStyleFields {
   return { description, pixelization }
 }
 
-export function styleFeaturePrompt({ width, height }: { width: number; height: number }): string {
+export function styleFeaturePrompt({ width, height }: { width: number; height: number }, kind?: KindPixelizationSize['kind']): string {
+  const focus = kind ? {
+    item: '손잡이, 모서리와 재질 표시처럼',
+    prop: '실루엣, 바닥 접점과 큰 면 구분처럼',
+    effect: '발광 중심, 띠와 의도적으로 떨어진 점처럼'
+  }[kind] : '얼굴의 표시나 장비처럼'
   return [
-    `첨부한 ${width}×${height} 시안에서 게임 크기로 다시 그릴 때 남길 특징을 최대 5개 골라 주세요. 얼굴의 표시나 장비처럼 작아져도 알아볼 수 있어야 하는 모습에 집중합니다.`,
+    `첨부한 ${width}×${height} 시안에서 게임 크기로 다시 그릴 때 남길 특징을 최대 5개 골라 주세요. ${focus} 작아져도 알아볼 수 있어야 하는 모습에 집중합니다.`,
     'JSON 배열만 반환합니다. 각 항목은 { "name": "짧은 이름", "note": "남길 모양과 색", "box": { "x": 0, "y": 0, "width": 1, "height": 1 } }입니다.',
     'box는 첨부한 원본의 왼쪽 위가 0,0인 정수 픽셀 좌표입니다. 범위는 특징을 꼭 둘러싸는 원본 안의 사각형입니다. 고를 특징이 없으면 []를 반환합니다.'
   ].join('\n')

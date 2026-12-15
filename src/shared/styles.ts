@@ -192,7 +192,15 @@ export type StyleRedrawResult =
   | { state: 'fit-failed'; original: StyleImageRef; error: string }
   | { state: 'canceled' }
 
+export type KindPixelizationSize = { width: number; height: number; characterHeight?: undefined } & (
+  | { kind: 'item'; longSide?: number }
+  | { kind: 'prop' | 'effect'; longSide?: undefined }
+)
+
+export type PixelizationTargetSize = PixelizationSize | KindPixelizationSize
+
 export interface PixelizationSize {
+  kind?: undefined
   width: number
   height: number
   characterHeight: number

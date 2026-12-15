@@ -1,16 +1,18 @@
 import { join } from 'node:path'
 import type {
-  DesignCandidateRedraw, DesignFeature, DesignRedrawAction, DesignRedrawOutcome, DesignRedrawView, DesignStyleSeen, DesignPixelizationView, StageTarget
+  DesignCandidateRedraw, DesignFeature, DesignRedrawAction, DesignRedrawOutcome, DesignRedrawView, DesignStyleSeen, DesignPixelizationView, KindDesignTake, StageTarget
 } from '../../shared/stages'
-import type { AssetStyleSnapshot, PixelizationRequest, PixelizationSize, StyleFields, StyleImageRef, StylePixelization, StyleRedrawResult, StyleRef } from '../../shared/styles'
+import type { AssetStyleSnapshot, PixelizationRequest, PixelizationTargetSize, StyleFields, StyleImageRef, StylePixelization, StyleRedrawResult, StyleRef } from '../../shared/styles'
+import type { AssetPaletteSnapshot } from '../../shared/palettes'
 import type { DesignPixelizationTake, PixelBox } from '../../shared/characterTasks'
 import type { AssetHandle } from '../asset'
 import { exists, readJson, writeJsonAtomic } from '../fsx'
 import { readPalette } from '../palette'
-import { decodePng, pixelAt, type Rgba } from '../png'
 import {
   discardUnpublishedAssetStyle, parseStyleRef, pinAssetStyle, readAssetStyleImage, readAssetStyleSnapshot, readStyle, readStyleImage, withStyleLock
 } from '../styles'
+import { decodePng, pixelAt, type Rgba } from '../png'
+import { readKindPixelization, type KindPixelizationPin } from './kindPixelization'
 import { readCharacterSpec, stageContext } from './character'
 import { pngUrl } from './pictures'
 import { validatePixelization } from './pixelization'
@@ -37,13 +39,15 @@ interface PixelizationPictures {
   result: StyleImageRef
   palette: string[]
   fit?: DesignFit
+  sourceKind?: PixelizationRequest['source']
+  settingsHash?: string
 }
 
 export interface DesignFit { source: PixelBox; result: PixelBox }
 export interface ReferenceFit extends DesignFit { sourceHash: string; width: number; height: number }
 
 type PixelizationOutcome = ({ state: 'ready' } & PixelizationPictures) | { state: 'failed'; error: string } | { state: 'canceled' }
-type PixelizationRecord = { runId: string; at: string; targetSize: PixelizationSize }
+type PixelizationRecord = { runId: string; at: string; targetSize: PixelizationTargetSize }
 
 interface StoredPixelization {
   running: DesignPixelizationView['running']
@@ -152,12 +156,11 @@ export function styleChanges(a: Pick<StyleFields, 'description' | 'pixelization'
   return out
 }
 
-async function assetPalette(asset: AssetHandle): Promise<DesignRedrawView['palette']> {
-  const spec = await readCharacterSpec(asset).catch(() => null)
+async function assetPalette(asset: AssetHandle, spec: { defaults: { palette: string[] | null }; palette?: AssetPaletteSnapshot } | null): Promise<DesignRedrawView['palette']> {
   const colors = spec?.defaults.palette ?? null
   if (!colors?.length) return null
   const ref = spec?.palette
-  const name = ref && 'paletteId' in ref && ref.paletteId
+  const name = ref?.paletteId
     ? (await readPalette(asset.lib, ref.paletteId, ref.version).catch(() => null))?.name ?? ref.paletteId : '게임 팔레트'
   return { name, colors: colors.map((c) => c.toLowerCase()) }
 }
@@ -229,9 +232,11 @@ async function pixelizationView(asset: AssetHandle, saved = emptyPixelization())
 export async function readDesignRedraw(target: StageTarget): Promise<DesignRedrawView> {
   const { asset } = await stageContext({ ...target, stageId: '01-design' })
   const file = await readFile(asset)
-  const palette = await assetPalette(asset)
-  const defaults = (await readCharacterSpec(asset).catch(() => null))?.defaults
-  const pixelizationDefaults = defaults ? { ...defaults.canvas, characterHeight: defaults.characterHeight } : null
+  const kind = await readKindPixelization(asset)
+  const character = asset.meta.kind === 'character' ? await readCharacterSpec(asset).catch(() => null) : null
+  const palette = await assetPalette(asset, kind ?? character)
+  const defaults = character?.defaults
+  const pixelizationDefaults = kind?.targetSize ?? (defaults ? { ...defaults.canvas, characterHeight: defaults.characterHeight } : null)
   const own = await readAssetStyleSnapshot(asset).then((snapshot) => ({ snapshot }), () => null)
   // 리뷰 12: a 화풍 the request names whose copy cannot be read is 찾을 수 없음 (다시 찾기, 다른 화풍 고르기), not 화풍 없음.
   let style: DesignRedrawView['style'] = own ? null : await unreadableOwnStyle(asset)
@@ -406,8 +411,8 @@ export async function actDesignRedraw(target: StageTarget, action: DesignRedrawA
         const last = pixelization?.last
         if (!pixelization || last?.runId !== action.runId || last.state !== 'ready') throw new Error('받을 픽셀화 결과가 없습니다.')
         if (action.take) {
-          const picture = await pixelizationPicture(asset, last)
-          validatePixelization(picture.image, last.targetSize, last.palette)
+          if (last.targetSize.kind) await checkedKindPixelization(asset, action.candidateId, last)
+          else validatePixelization((await pixelizationPicture(asset, last)).image, last.targetSize, last.palette)
           receivePixelization(record, pixelization, last)
         } else pixelization.last = null
         break
@@ -424,8 +429,8 @@ export async function actDesignRedraw(target: StageTarget, action: DesignRedrawA
 
 /** Record progress and the decision, while the app works on a separate AI draft. */
 export async function runDesignPixelization(
-  asset: AssetHandle, input: PixelizationRequest, design: StyleImageRef, targetSize: PixelizationSize, signal: AbortSignal,
-  work: (source: StyleImageRef, startCodex: () => Promise<void>) => Promise<Omit<PixelizationPictures, 'source'>>
+  asset: AssetHandle, input: PixelizationRequest, design: StyleImageRef, targetSize: PixelizationTargetSize, signal: AbortSignal,
+  work: (source: StyleImageRef, startAi: (size?: PixelizationTargetSize) => Promise<void>) => Promise<Omit<PixelizationPictures, 'source'>>
 ): Promise<void> {
   const { candidateId, runId, tool = 'codex' } = input
   const update = (change: (record: CandidateRecord, file: RedrawFile) => void) => graphLock(asset, async () => {
@@ -455,15 +460,16 @@ export async function runDesignPixelization(
     let outcome: PixelizationOutcome
     try {
       signal.throwIfAborted()
-      const pictures = await work(source, () => update((record) => {
+      const pictures = await work(source, (size) => update((record) => {
         signal.throwIfAborted()
         const running = record.pixelization?.running
         if (running) {
+          if (size) running.targetSize = targetSize = size
           running.phase = 'ai'
           running.phaseAt = new Date().toISOString()
         }
       }))
-      outcome = { state: 'ready', source, ...pictures }
+      outcome = { state: 'ready', source, sourceKind: input.source, ...pictures }
     } catch (error) {
       outcome = { state: 'failed', error: messageOf(error) }
     }
@@ -550,10 +556,51 @@ export async function pendingPixelization(
 }
 
 function receivePixelization(record: CandidateRecord, pixelization: StoredPixelization, saved: PixelizationRecord & PixelizationPictures): void {
-  const { runId, targetSize, source, draft, result, palette, fit } = saved
-  pixelization.received = { runId, targetSize, source, draft, result, palette, fit, at: new Date().toISOString() }
+  const { runId, targetSize, source, sourceKind, settingsHash, draft, result, palette, fit } = saved
+  pixelization.received = { runId, targetSize, source, sourceKind, settingsHash, draft, result, palette, fit, at: new Date().toISOString() }
   pixelization.last = null
   record.use = 'redraw'
+}
+
+export async function designPixelizationSource(asset: AssetHandle, candidateId: string, source: PixelizationRequest['source'], design: StyleImageRef) {
+  if (source === 'design') return design
+  if (source !== 'improved') throw new Error('픽셀화할 시안을 골라 주세요.')
+  const record = (await readFile(asset)).candidates[candidateId]
+  const improved = record?.improved ?? record?.received
+  if (!improved) throw new Error('받은 개선한 시안이 없습니다.')
+  return improved.original
+}
+
+async function checkedKindPixelization(asset: AssetHandle, candidateId: string, saved: PixelizationRecord & PixelizationPictures) {
+  const kind = await readKindPixelization(asset)
+  if (!kind || saved.targetSize.kind !== kind.targetSize.kind || kind.settingsHash !== saved.settingsHash ||
+      saved.targetSize.width !== kind.targetSize.width || saved.targetSize.height !== kind.targetSize.height) {
+    throw new Error('픽셀화 설정이 바뀌었습니다. 다시 픽셀화해 주세요.')
+  }
+  const candidate = (await readCandidates(asset)).find(({ id }) => id === candidateId)
+  if (!candidate) throw new Error('시안을 찾을 수 없습니다.')
+  const design: StyleImageRef = { hash: candidate.blob, ext: 'png', width: candidate.width, height: candidate.height, name: '시안' }
+  const { sourceKind } = saved
+  if (!sourceKind || (await designPixelizationSource(asset, candidateId, sourceKind, design)).hash !== saved.source.hash) {
+    throw new Error('원본이 바뀌었습니다. 다시 픽셀화해 주세요.')
+  }
+  const picture = await pixelizationPicture(asset, saved)
+  validatePixelization(picture.image, saved.targetSize, kind.defaults.palette ?? saved.palette)
+  return { sourceKind, referenceFit: picture.referenceFit }
+}
+
+/** Called under the graph lock before a design version is committed. */
+export async function kindPixelizationTake(asset: AssetHandle, take: KindDesignTake): Promise<KindPixelizationPin> {
+  const record = (await readFile(asset)).candidates[take.candidateId]
+  const saved = record?.pixelization?.received
+  if (!saved || saved.runId !== take.runId || !saved.targetSize.kind || !saved.settingsHash) {
+    throw new Error('받은 픽셀화 결과가 바뀌었습니다. 다시 확인해 주세요.')
+  }
+  const { sourceKind, referenceFit } = await checkedKindPixelization(asset, take.candidateId, saved)
+  return {
+    runId: saved.runId, targetSize: saved.targetSize, settingsHash: saved.settingsHash,
+    sourceKind, source: saved.source, result: saved.result, palette: saved.palette, referenceFit
+  }
 }
 
 export async function finishPixelizationTake(asset: AssetHandle, candidateId: string, runId: string): Promise<void> {

@@ -33,6 +33,12 @@ export async function regionReference(asset: AssetHandle, stageId: string, draft
   const pinned = !!design
   design ??= await new StageStore<PixelDocument>(asset, DESIGN).latestVersion()
   if (!design) return null
+  const taken = design.kindPixelization
+  if (taken && await asset.blobs.has(taken.source)) {
+    const sameLayout = stageId === PIXEL || stageId === CLEAN || stageId === TOUCH
+    const fit = pinned && sameLayout && taken.referenceFit?.sourceHash === taken.source.hash ? taken.referenceFit : undefined
+    return { kind: taken.sourceKind, image: taken.source, fit }
+  }
   const record = await designReferenceRecord(asset, design.version, design.candidateId).catch(() => null)
   const improved = record?.improved
   const original = design.document.layers.find((layer) => layer.kind === 'reference')?.image

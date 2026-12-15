@@ -222,11 +222,13 @@ def fit_layer_candidates(run_dir):
             (out / f"{candidate.stem}-error.txt").write_text(f"{candidate.stem}: {error}", encoding="utf-8")
 
 
-def source_body(working, cols=None, rows=None):
+def source_body(working, cols=None, rows=None, keep_specks=False):
     """W79 리뷰 9: [x, y, w, h] in source pixels of the body the converter keeps (specks dropped) in its working picture.
     cols and rows give the working column and row of each source column and row (a grid or a resize); None when the
     working picture is the source itself."""
-    body = pixel.drop_specks(np.where((working[..., 3] >= pixel.ALPHA)[..., None], working, 0))
+    body = np.where((working[..., 3] >= pixel.ALPHA)[..., None], working, 0)
+    if not keep_specks:
+        body = pixel.drop_specks(body)
     ys, xs = np.nonzero(body[..., 3])
     if not len(xs):
         return None
@@ -300,8 +302,9 @@ def pixelize(image, spec, run_dir):
     if fit in ("object", "floor"):
         from kinds_picture import area_sample, place_design, trim
 
-        figure = trim(image)
-        spec["sourceBody"] = source_body(image)
+        keep_specks = spec.get("keepSpecks", False)
+        figure = trim(image, keep_specks)
+        spec["sourceBody"] = source_body(image, keep_specks=keep_specks)
         if figure is None:
             raise empty_design("흩어진 작은 점을 지우고 나니 본체가 없습니다.")
         grid = {"gridContrast": 0}
@@ -310,12 +313,12 @@ def pixelize(image, spec, run_dir):
             if figure.shape[1] > limit_w or figure.shape[0] > limit_h:
                 # Keep the silhouette's edge against transparency in the grid search.
                 restored, grid = pixel.detect_grid(np.pad(figure, ((1, 1), (1, 1), (0, 0))))
-                restored = trim(restored) if grid["gridContrast"] >= 0.06 else None
+                restored = trim(restored, keep_specks) if grid["gridContrast"] >= 0.06 else None
                 figure = restored if restored is not None else area_sample(figure, limit_w, limit_h)
             colors = spec["palette"] or suggested_palette(figure, spec["maxColors"])
             mapped = pixel.to_palette(figure, colors)
             line = pixel.darkest(colors)
-            placed, design = place_design(mapped, figure, width, height, fit, line)
+            placed, design = place_design(mapped, figure, width, height, fit, line, keep_specks)
             return placed, colors, grid, None, fit, width, design
         except ValueError as error:
             raise StageFailure("size", "픽셀 단계에서 그림을 넣지 못했습니다.", str(error),

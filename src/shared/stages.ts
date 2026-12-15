@@ -1,6 +1,6 @@
 import type { BodySize } from './bodySize'
-import type { AixelCharacterTaskCommands, TaskResponse } from './characterTasks'
-import type { PixelizationSize, StyleFeature, StyleRedrawResult, StyleRef } from './styles'
+import type { AixelCharacterTaskCommands, PixelBox, TaskResponse } from './characterTasks'
+import type { KindPixelizationSize, PixelizationTargetSize, StyleFeature, StyleRedrawResult, StyleRef } from './styles'
 import type { RigChainRequest, RigChainRunResult, RigChainStage } from './rigChain'
 import type { FinishSettings } from './finish'
 import type { PaletteRef } from './palettes'
@@ -555,7 +555,7 @@ export interface AixelStagesApi extends AixelCharacterTaskCommands {
   /** 01: look at a candidate before confirming. */
   pickCandidate(target: StageTarget, candidateId: string): Promise<StageResult>
   /** Locks the draft (or the picked candidate) as the next version. `documentHash` is what the person saw. */
-  confirmStage(target: StageTarget, documentHash: string, note?: ConfirmNote | null): Promise<StageResult>
+  confirmStage(target: StageTarget, documentHash: string, note?: ConfirmNote | null, pixelization?: KindDesignTake): Promise<StageResult>
   /** W66 U14 「정리 없이 넘기기」: the confirmed 픽셀 판 becomes the 정리 판 as it is. */
   skipClean(target: StageTarget): Promise<StageResult>
   /** The answer to 앞이 바뀜 for one input stage. */
@@ -724,7 +724,7 @@ interface PixelizationPictures {
 interface PixelizationResult {
   runId: string
   at: string
-  targetSize: PixelizationSize
+  targetSize: PixelizationTargetSize
 }
 
 export interface DesignPixelizationView {
@@ -734,7 +734,7 @@ export interface DesignPixelizationView {
     phaseAt: string
     phase: 'draft' | 'ai' | 'codex'
     tool?: RunTool
-    targetSize: PixelizationSize
+    targetSize: PixelizationTargetSize
   } | null
   last: (PixelizationResult & (
     | ({ state: 'ready' } & PixelizationPictures)
@@ -771,7 +771,7 @@ export interface DesignRedrawView {
   style: (DesignStyleSeen & { newer: { version: number; changes: string[]; image: string | null } | null }) | null
   /** The palette the asset converts to (fixed colors), or null when 02 picks one. */
   palette: { name: string | null; colors: string[] } | null
-  pixelizationDefaults: PixelizationSize | null
+  pixelizationDefaults: PixelizationTargetSize | null
   candidates: Record<string, DesignCandidateRedraw>
   /** 리뷰 1·4: by design version, the 다시 그린 안 it handed to 픽셀 손질 (versions not listed handed the 게임 크기 미리보기). */
   confirmed: Record<string, { candidateId: string; runId: string; src: string; width: number; height: number }>
@@ -788,12 +788,25 @@ export type DesignRedrawAction =
   /** 새 판으로 다시 / 다른 화풍 고르기: the request now asks with this exact 판 (the 시안 request is sent after). */
   | { kind: 'restyle'; styleRef: StyleRef }
 
+export interface KindDesignTake { candidateId: string; runId: string }
+
+export interface KindDesignPreviewRequest { candidateId: string; source: 'design' | 'improved' }
+
+export interface KindDesignPreview {
+  preview: string
+  sourceHash: string
+  targetSize: KindPixelizationSize
+  fit: { source: PixelBox; result: PixelBox } | null
+}
+
 export interface AixelDesignRedrawApi {
+  preview(target: StageTarget, request: KindDesignPreviewRequest): Promise<TaskResponse<KindDesignPreview>>
   read(target: StageTarget): Promise<TaskResponse<DesignRedrawView>>
   act(target: StageTarget, action: DesignRedrawAction): Promise<TaskResponse<DesignRedrawView>>
 }
 
 export const DESIGN_REDRAW_IPC = {
+  preview: 'stages:design-redraw-preview',
   read: 'stages:design-redraw-read',
   act: 'stages:design-redraw-act'
 } as const

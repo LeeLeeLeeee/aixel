@@ -11,7 +11,7 @@ import { composedIsland } from '../kinds/tileCompose'
 import { wordJosa } from '../../shared/korean'
 import { assetInputOutputChange, assetInputViews, tilesetMaterialUpdates, choiceRef, latestAssetInput, pinnedAssetInputs, readAssetInputs, readAssetOutput } from './assetInputs'
 import type { PixelLogicalSize } from '../../shared/runs'
-import type { DesignCandidate, StageBody, StageCheck, StageGraph, StageTarget, StageView, UpstreamChange, UpstreamChoice } from '../../shared/stages'
+import type { DesignCandidate, KindDesignTake, StageBody, StageCheck, StageGraph, StageTarget, StageView, UpstreamChange, UpstreamChoice } from '../../shared/stages'
 import { outlineRule, saveAssetMeta, supportsOutline, type AssetHandle } from '../asset'
 import { assetFinishView, finishPreviewFor } from './finishStep'
 import { parseFinishSettings } from '../../shared/finish'
@@ -40,6 +40,8 @@ import { finishEdit, finishProblem } from '../kinds/finishChanges'
 import { propCanvasShift, propCanvasView, shiftedPropFinish } from '../kinds/propCanvas'
 import { effectFrameCount, effectFramesCheck, finishRunCheck, finishValuesCheck, kindPanelView, posesPointsCheck, readKindRequest, readTileRequest, stageGraph, type KindArtifacts } from './kinds'
 import { body, changedCells, directionPictures, FRAME_SHEET_STAGES, frameSheet, pixelDocument, pngUrl, preview, reference, sheetPreview } from './pictures'
+import { kindPixelizationTake, redrawRunning } from './designRedraw'
+import type { KindPixelizationPin } from './kindPixelization'
 import { regionReference } from './regionReference'
 import { jointSnapshot, rigPartPicture } from '../methods/pixel/rigOverlay'
 import { directionCheckWords, DIRECTIONS_STAGE, partsStageDirection, type Direction } from '../../shared/rig'
@@ -1088,9 +1090,10 @@ export function confirmNote(view: Pick<StageView, 'confirmReason'>, note?: Confi
   return view.confirmReason && { reason, checks: view.confirmReason.checks }
 }
 
-export async function confirmStage(target: StageTarget, seenHash: string, note?: ConfirmNote | null): Promise<StageView> {
+export async function confirmStage(target: StageTarget, seenHash: string, note?: ConfirmNote | null, take?: KindDesignTake): Promise<StageView> {
   const methodStage = await ownMethodStage(target)
   if (methodStage) {
+    if (take) throw new Error('이 단계에는 받을 픽셀화 결과가 없습니다.')
     const { asset, def } = methodStage
     return graphLock(asset, async () => {
       const store = new StageStore(asset, def.id)
@@ -1106,13 +1109,26 @@ export async function confirmStage(target: StageTarget, seenHash: string, note?:
     })
   }
   const ctx = await stageContext(target)
-  await graphLock(ctx.asset, () => confirmPixelStageInLock(ctx, seenHash, note))
+  await graphLock(ctx.asset, async () => {
+    if (!take) return confirmPixelStageInLock(ctx, seenHash, note)
+    if (ctx.id !== DESIGN || ctx.asset.meta.kind === 'character' || ctx.asset.meta.method !== 'pixel') {
+      throw new Error('이 단계에는 받을 픽셀화 결과가 없습니다.')
+    }
+    if (await redrawRunning(ctx.asset)) throw new Error('이미지 개선이나 픽셀화가 진행 중입니다.')
+    const draft = await readDraft(ctx)
+    if (!draft?.origin?.candidateId || draft.origin.candidateId !== take.candidateId) {
+      throw new Error('확정할 시안의 픽셀화 결과를 골라 주세요.')
+    }
+    const result = await kindPixelizationTake(ctx.asset, take)
+    const latest = await store(ctx).latestVersion()
+    await confirmPixelStageInLock(ctx, seenHash, note, latest?.kindPixelization?.runId !== result.runId, result)
+  })
   return viewStage(ctx)
 }
 
 /** The caller holds the asset graph lock. */
 /** `again`: W79 디자인 고르기 confirms the same 시안 again when it hands another picture over (다시 그린 안). */
-export async function confirmPixelStageInLock(ctx: StageContext, seenHash: string, note?: ConfirmNote | null, again = false) {
+export async function confirmPixelStageInLock(ctx: StageContext, seenHash: string, note?: ConfirmNote | null, again = false, kindPixelization?: KindPixelizationPin) {
   const draft = await readDraft(ctx)
   if (!draft || draft.origin?.pending || documentHash(draft.document) !== seenHash) {
     throw new Error('확정하려던 사이 작업본이 바뀌었습니다. 바뀐 작업본을 보고 다시 확정해 주세요.')
@@ -1125,7 +1141,7 @@ export async function confirmPixelStageInLock(ctx: StageContext, seenHash: strin
   const off = (view.checksOff ?? []).map(({ key }) => key)
   await store(ctx).commitVersion('human', undefined, seenHash, (current) => {
     if (hashJson(current) !== hashJson(draft)) throw new Error('작업본의 시작 판이나 편집 기록이 바뀌었습니다.')
-  }, view.design?.candidates.at(-1)?.number, checked, undefined, off)
+  }, view.design?.candidates.at(-1)?.number, checked, undefined, off, kindPixelization)
   // M10f: each drawn direction of a character with a 모형 gets its 08 부위 stage (kept once made: its versions stay).
   if (ctx.id === DIRECTIONS_STAGE && ctx.asset.meta.mannequin && ctx.asset.meta.partRig && draft.document.directions) {
     const drawn = Object.keys(draft.document.directions.drawn) as Direction[]

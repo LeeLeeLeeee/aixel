@@ -113,7 +113,7 @@ const stagesApi: AixelStagesApi = {
   readStage: (target) => ipcRenderer.invoke(STAGE_IPC.read, target),
   openStage: (target) => ipcRenderer.invoke(STAGE_IPC.open, target),
   pickCandidate: (target, id) => ipcRenderer.invoke(STAGE_IPC.pickCandidate, target, id),
-  confirmStage: (target, hash, note) => ipcRenderer.invoke(STAGE_IPC.confirm, target, hash, note),
+  confirmStage: (target, hash, note, pixelization) => ipcRenderer.invoke(STAGE_IPC.confirm, target, hash, note, pixelization),
   skipClean: (target) => ipcRenderer.invoke(STAGE_IPC.skipClean, target),
   chooseUpstream: (target, id, choice, pick) => ipcRenderer.invoke(STAGE_IPC.chooseUpstream, target, id, choice, pick),
   addTileVariant: (target, side, hash) => ipcRenderer.invoke(STAGE_IPC.addTileVariant, target, side, hash),
@@ -168,6 +168,7 @@ contextBridge.exposeInMainWorld('aixelStages', stagesApi)
 
 // W79 디자인 고르기: 남길 특징과 다시 그리기 (묶음 F).
 const designRedrawApi: AixelDesignRedrawApi = {
+  preview: (target, request) => ipcRenderer.invoke(DESIGN_REDRAW_IPC.preview, target, request),
   read: (target) => ipcRenderer.invoke(DESIGN_REDRAW_IPC.read, target),
   act: (target, action) => ipcRenderer.invoke(DESIGN_REDRAW_IPC.act, target, action)
 }

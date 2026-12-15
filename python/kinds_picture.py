@@ -42,9 +42,11 @@ def place_crop(crop, width, height, fit):
     return result
 
 
-def trim(image):
-    """Drop isolated specks and crop to the remaining opaque cells."""
-    image = pixel.drop_specks(np.where((image[..., 3] >= pixel.ALPHA)[..., None], image, 0))
+def trim(image, keep_specks=False):
+    """Crop to opaque cells, keeping isolated sparks when requested."""
+    image = np.where((image[..., 3] >= pixel.ALPHA)[..., None], image, 0)
+    if not keep_specks:
+        image = pixel.drop_specks(image)
     ys, xs = np.nonzero(image[..., 3])
     return image[ys.min():ys.max() + 1, xs.min():xs.max() + 1] if len(xs) else None
 
@@ -59,14 +61,14 @@ def area_sample(figure, width, height):
     return pixel.block_mode(figure, w / cols, 0, h / rows, 0)[0]
 
 
-def place_design(figure, design, width, height, fit, line):
+def place_design(figure, design, width, height, fit, line, keep_specks=False):
     """Thin excess rows and columns, then centre or ground without enlarging."""
     limit_w = width - 2
     limit_h = height - (1 if fit == "floor" else 2)
     if min(limit_w, limit_h) <= 0:
         raise ValueError("캔버스에 투명 여백을 두고 그림을 넣을 수 없습니다.")
     # The first RGBA decides which cells to keep. The same cuts carry the source RGBA along.
-    crop = trim(np.concatenate((figure, design), axis=-1))
+    crop = trim(np.concatenate((figure, design), axis=-1), keep_specks)
     while crop is not None:
         h, w = crop.shape[:2]
         if w <= limit_w and h <= limit_h:
@@ -77,6 +79,6 @@ def place_design(figure, design, width, height, fit, line):
         target = max(limit_w if sideways else limit_h, upright.shape[0] // 2 + 1)
         if target >= upright.shape[0]:
             break
-        thinned = pixel.shrink(upright, target, line, keep_width=True)
-        crop = trim(thinned.transpose(1, 0, 2) if sideways else thinned)
+        thinned = pixel.shrink(upright, target, line, keep_width=True, keep_specks=keep_specks)
+        crop = trim(thinned.transpose(1, 0, 2) if sideways else thinned, keep_specks)
     raise ValueError("캔버스에 맞춰 줄인 그림이 비었습니다.")

@@ -1,4 +1,4 @@
-import { confirmDesignTask, previewDesign } from '../core/stages/designPreview'
+import { confirmDesignTask, previewDesign, previewKindDesign } from '../core/stages/designPreview'
 import { actDesignRedraw, readDesignRedraw } from '../core/stages/designRedraw'
 import { actPixelTask, confirmPixelTask, requestTaskCleanupAdvice } from '../core/stages/taskCleanup'
 import { codexCleanupJudge } from './runner/runner'
@@ -46,7 +46,7 @@ import { PROP_FINISH_STAGE, type KindAssetRequest, type KindFinish } from '../sh
 import type { LayeredDoc } from '../shared/layered/types'
 import { putTileMotionPattern, setTileMotion, setTilesetMotion, takeMaterialPattern, tileMotionPictureJob } from '../core/stages/tileMotion'
 import type { TileMotion } from '../shared/tileKinds'
-import { ADD_DIRECTIONS_IPC, ADD_MANNEQUIN_IPC, ADD_PART_RIG_IPC, PASS_RIG_LOOK_IPC, RIG_WEAPON_IPC, STAGE_IPC, DESIGN_REDRAW_IPC, type DesignRedrawAction, type PassRigLookRequest, type StageResult, type StageTarget, type StageView, type UpstreamChoice } from '../shared/stages'
+import { ADD_DIRECTIONS_IPC, ADD_MANNEQUIN_IPC, ADD_PART_RIG_IPC, PASS_RIG_LOOK_IPC, RIG_WEAPON_IPC, STAGE_IPC, DESIGN_REDRAW_IPC, type DesignRedrawAction, type KindDesignPreviewRequest, type KindDesignTake, type PassRigLookRequest, type StageResult, type StageTarget, type StageView, type UpstreamChoice } from '../shared/stages'
 import { setCutDurations } from '../core/effectFrames'
 import { rigChainBehind, runRigChain } from '../core/stages/rigChain'
 import { RESTART_RUN_STAGES, RIG_CHAIN_IPC, type RigChainRequest, type RigChainRunResult, type RigChainStage } from '../shared/rigChain'
@@ -226,12 +226,12 @@ async function layerPictureDraft(target: StageTarget, seenHash: string) {
   return { asset, document, layered: document.layered }
 }
 
-async function confirm(target: StageTarget, hash: string, note?: ConfirmNote | null): Promise<StageResult> {
+async function confirm(target: StageTarget, hash: string, note?: ConfirmNote | null, pixelization?: KindDesignTake): Promise<StageResult> {
   let message: string | null = null
   return act(target, async () => {
     const active = runs?.active(target)
     if (active) throw new Error('이 단계의 실행 결과를 처리한 뒤 확정해 주세요.')
-    const stage = await confirmStage(target, hash, note)
+    const stage = await confirmStage(target, hash, note, pixelization)
     if (stage.def.kindPanel === 'material') {
       for (const entry of watchers.values()) if (entry.tileset && entry.root === resolve(target.root)) entry.schedule()
     }
@@ -297,6 +297,13 @@ export function registerStageIpc(): void {
     taskResult(target, () => restoreVersionAsDraft(target, request))
   )
   // W79: 남길 특징, 다시 그리기 상태와 화풍 판 바꾸기 (디자인 고르기).
+  ipcMain.handle(DESIGN_REDRAW_IPC.preview, async (_event, target: StageTarget, request: KindDesignPreviewRequest) => {
+    try {
+      return { ok: true, view: await previewKindDesign(target, request, await getStageRunOptions()) }
+    } catch (error) {
+      return { ok: false, error: messageOf(error) }
+    }
+  })
   ipcMain.handle(DESIGN_REDRAW_IPC.read, async (_event, target: StageTarget) => {
     try {
       return { ok: true, view: await readDesignRedraw(target) }
@@ -553,7 +560,7 @@ export function registerStageIpc(): void {
   ipcMain.handle(STAGE_IPC.pickCandidate, (_event, target: StageTarget, candidateId: string) =>
     act(target, () => pickCandidate(target, candidateId))
   )
-  ipcMain.handle(STAGE_IPC.confirm, (_event, target: StageTarget, hash: string, note?: ConfirmNote | null) => confirm(target, hash, note))
+  ipcMain.handle(STAGE_IPC.confirm, (_event, target: StageTarget, hash: string, note?: ConfirmNote | null, pixelization?: KindDesignTake) => confirm(target, hash, note, pixelization))
   ipcMain.handle(STAGE_IPC.skipClean, (_event, target: StageTarget) => skipCleanStage(target))
   ipcMain.handle(STAGE_IPC.addTileVariant, (_event, target: StageTarget, side: 'upper' | 'lower', hash: string) =>
     act(target, () => changeTileVariant(target, side, hash))
