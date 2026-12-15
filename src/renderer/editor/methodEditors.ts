@@ -5,6 +5,7 @@ export interface MethodEditorProps {
   target: EditorTarget
   onBack: () => void
   onStage: (() => void) | null
+  workScreen?: boolean
 }
 
 /** The key is the drawing method ID stored on the asset. */

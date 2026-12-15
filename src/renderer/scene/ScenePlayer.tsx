@@ -1,8 +1,11 @@
 import { useEffect, useState } from 'react'
-import type { SceneCutKey, SceneDirectionId } from '../../shared/scene'
+import type { SceneCutKey } from '../../shared/scene'
 import type { SceneSetView } from '../../shared/sceneEditor'
 import type { StageTarget } from '../../shared/stages'
 import { Single, Slider, type Backdrop, type Mark } from '../stage/Picture'
+import { StageWorkspace, type StageWorkspaceProps } from '../workspace/assets/StageWorkspace'
+import { placeOf, rememberPlace } from '../workspace/place'
+import { WorkspaceTimeline } from '../workspace/timeline/WorkspaceTimeline'
 import { DIRECTION_WORDS } from './sceneValues'
 import './sceneEditor.css'
 
@@ -13,6 +16,7 @@ type PlayerProps = {
   open: { checkId: string; marks: Mark[] } | null
   backdrop: Backdrop
   make?: Make
+  workspace?: StageWorkspaceProps
 }
 
 function useSceneSet(target: StageTarget, source: { version: number | null; readKey: string } | undefined) {
@@ -62,11 +66,13 @@ export function ScenePlayer(p: PlayerProps & {
 
 type SetSource = ReturnType<typeof useSceneSet>
 
-function Player(p: PlayerProps & SetSource & { overlay?: SetSource & { label: string; opacity: number } }): React.JSX.Element {
-  const [direction, setDirection] = useState<SceneDirectionId | null>(null)
-  const [frame, setFrame] = useState(0)
+function Player(p: PlayerProps & SetSource & { target?: StageTarget; overlay?: SetSource & { label: string; opacity: number } }): React.JSX.Element {
+  const placeTarget = p.workspace ? p.target : undefined
+  const [place] = useState(() => placeTarget ? placeOf(placeTarget.root, placeTarget.assetId, placeTarget.stageId) : null)
+  const [direction, setDirection] = useState(place?.direction ?? null)
+  const [frame, setFrame] = useState(() => Math.max(0, Number.parseInt(place?.frameId ?? '', 10) || 0))
   const [playing, setPlaying] = useState(false)
-  const [oneToOne, setOneToOne] = useState(false)
+  const [oneToOne, setOneToOne] = useState(place?.view?.zoom === 1)
 
   const set = p.loaded?.set ?? null
   const row = set?.directions.find(({ id }) => id === direction) ?? set?.directions.find(({ id }) => id === set.baseDirection) ?? null
@@ -100,6 +106,13 @@ function Player(p: PlayerProps & SetSource & { overlay?: SetSource & { label: st
     return () => clearTimeout(timer)
   }, [playing, at, count, cut, set?.loop])
 
+  const currentDirection = row?.id
+  useEffect(() => {
+    if (!placeTarget || !cut || !currentDirection || playing) return
+    rememberPlace(placeTarget.root, { assetId: placeTarget.assetId, stageId: placeTarget.stageId, direction: currentDirection,
+      frameId: String(at), ...(oneToOne && { view: { zoom: 1, scrollLeft: 0, scrollTop: 0 } }) })
+  }, [placeTarget, cut, currentDirection, at, oneToOne, playing])
+
   const step = (by: number): void => {
     setPlaying(false)
     setFrame((at + by + count) % count)
@@ -113,12 +126,45 @@ function Player(p: PlayerProps & SetSource & { overlay?: SetSource & { label: st
   const sameCut = !!openCut && !!row && openCut.direction === row.id && openCut.frame === at
   const label = `${p.label}${where}${oneToOne ? ' · 1배' : ''}${cut?.problem ? ` · ${cut.problem}` : ''}`
   const marks = sameCut ? p.open!.marks : []
-  return (
-    <div className="scene-player">
-      {p.overlay && before?.png && cut?.png ? <Slider before={before.png} after={cut.png} beforeLabel={p.overlay.label} afterLabel={label}
+  const picture = p.overlay && before?.png && cut?.png ? <Slider before={before.png} after={cut.png} beforeLabel={p.overlay.label} afterLabel={label}
         marks={marks} backdrop={p.backdrop} opacity={p.overlay.opacity} oneToOne={oneToOne} />
         : <Single src={cut?.png ?? null} label={label} marks={marks}
-          backdrop={p.backdrop} paint={null} oneToOne={oneToOne} />}
+          backdrop={p.backdrop} paint={null} oneToOne={oneToOne} />
+  if (p.workspace) {
+    const make = p.make
+    const next = p.workspace.next ?? (make && set && row && cut ? {
+      id: 'design-source', label: '이 그림으로 픽셀 캐릭터 만들기',
+      disabledWhy: make.why ?? (cut.png ? null : '렌더 그림을 읽지 못했습니다'),
+      run: () => make.onMake(set, { direction: row.id, frame: at })
+    } : null)
+    return <StageWorkspace {...p.workspace} next={next} info={`${status}${where}`}
+      canvas={<div className="f3-stage-canvas">{picture}</div>}
+      bar={<>
+        <button type="button" className="ws-btn" aria-pressed={playing} disabled={!!cutWhy}
+          onClick={() => setPlaying(!playing)}>{playing ? '멈춤' : '재생'}</button>
+        <button type="button" className="ws-btn" aria-pressed={oneToOne} disabled={!!waitWhy}
+          onClick={() => setOneToOne(!oneToOne)}>1배 보기</button>
+        {(p.loaded?.error || cut?.problem) && <button type="button" className="ws-btn" onClick={p.reload}>렌더 다시 읽기</button>}
+      </>}
+      timeline={set && row ? <WorkspaceTimeline
+        axis={{ kind: 'columns', columns: row.frames.map(({ durationMs }, index) => ({ id: String(index), label: `컷 ${index + 1}`, durationMs })) }}
+        rows={set.directions.map(({ id, frames }) => ({ id, name: DIRECTION_WORDS[id],
+          note: id === set.baseDirection ? '기준 방향' : undefined,
+          cells: Object.fromEntries(frames.map(({ png, problem }, index) => [String(index),
+            png ? <img className="f3-cut-thumb" src={png} alt="" /> : problem ? '읽기 실패' : null])) }))}
+        selection={{ rowId: row.id, cutId: String(at) }} onCommand={(command) => {
+          if (command.type === 'selectRow' || command.type === 'selectCell') {
+            const picked = set.directions.find(({ id }) => id === command.rowId)
+            if (!picked || (command.type === 'selectCell' && !picked.frames[Number(command.cutId)])) return
+            setDirection(picked.id)
+          }
+          if (command.type === 'selectCut' || command.type === 'selectCell') setFrame(Number(command.cutId))
+          setPlaying(false)
+        }} /> : null} />
+  }
+  return (
+    <div className="scene-player">
+      {picture}
       <div className="scene-player-bar">
         <div className="scene-player-directions">
           <span className="scene-player-label">방향</span>

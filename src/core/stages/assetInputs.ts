@@ -2,6 +2,7 @@ import { TILESET_FINISH_STAGE } from '../../shared/tileKinds'
 import { join } from 'node:path'
 import { pickPictureSet, type AssetInputChoice, type AssetInputSlot, type AssetInputView, type AssetInputsFile, type AssetOutput } from '../../shared/assetInputs'
 import { PROP_FINISH_STAGE } from '../../shared/kinds'
+import { SCENE_METHOD, SCENE_STAGES } from '../../shared/scene'
 import { wordJosa } from '../../shared/korean'
 import { openAsset, type AssetHandle } from '../asset'
 import { exists, readJson, writeJsonAtomic } from '../fsx'
@@ -78,12 +79,16 @@ export async function readPropPalette(lib: Library, ref: InputVersionRef): Promi
   return [...doc.palette]
 }
 
+function isMotionDesignSource(source: AssetHandle, ref: Pick<AssetInputRef, 'slot' | 'stageId'>): boolean {
+  return source.meta.method === SCENE_METHOD && ref.slot === 'design' && ref.stageId === SCENE_STAGES.motion
+}
+
 export async function assetInputOutputChange(asset: AssetHandle, used: InputRef, latest: InputRef) {
   if (used.assetId !== latest.assetId || used.stageId !== latest.stageId) return
   try {
     const source = await openAsset(asset.lib, used.assetId)
     const describe = getMethod(source.meta.method).outputChange
-    if (!describe || used.stageId !== await exportStageOf(source)) return
+    if (!describe || (used.stageId !== await exportStageOf(source) && !(isAssetInputRef(used) && isMotionDesignSource(source, used)))) return
     const stage = new StageStore(source, used.stageId)
     const [before, after] = await Promise.all([stage.readVersion(used.version), stage.readVersion(latest.version)])
     if (before.documentHash === used.hash && after.documentHash === latest.hash) return describe(before.document, after.document)
@@ -114,7 +119,7 @@ export async function writeAssetInputs(asset: AssetHandle, choices: AssetInputCh
     seen.add(slot.id)
     await visit(choice.assetId, new Set([asset.meta.assetId]))
     const { source, output } = await readAssetOutput(asset.lib.root, choiceRef(choice))
-    if (choice.version.stageId !== await exportStageOf(source) || output.shape !== slot.shape ||
+    if ((choice.version.stageId !== await exportStageOf(source) && !isMotionDesignSource(source, choiceRef(choice))) || output.shape !== slot.shape ||
         (slot.kinds.length > 0 && !slot.kinds.includes(source.meta.kind))) throw new Error(`${slot.label}에 맞는 확정 판을 골라 주세요`)
     if (source.meta.kind === 'prop' && source.meta.method === 'pixel' && asset.meta.kind !== 'prop') {
       throw new Error('확정한 소품 그림은 새 소품의 시작 그림으로 고를 수 있습니다')
@@ -139,7 +144,7 @@ export async function writeAssetInputs(asset: AssetHandle, choices: AssetInputCh
 
 export async function latestAssetInput(asset: AssetHandle, ref: AssetInputRef): Promise<{ ref: AssetInputRef; source: AssetHandle } | null> {
   const source = await openAsset(asset.lib, ref.assetId)
-  const stageId = await exportStageOf(source)
+  const stageId = isMotionDesignSource(source, ref) ? ref.stageId : await exportStageOf(source)
   const version = await new StageStore(source, stageId).latestVersion()
   return version ? { source, ref: { assetId: ref.assetId, stageId, version: version.version, hash: version.documentHash, slot: ref.slot } } : null
 }

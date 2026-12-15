@@ -6,7 +6,7 @@
 
 import { join } from 'node:path'
 import { createAsset, openAsset, type AssetHandle } from '../asset'
-import { framePng } from '../kinds/run'
+import { framePng, holderPicture } from '../kinds/run'
 import { effectCutMark, hasPixels } from '../kinds/effectBetween'
 import { PREVIEW_KINDS, renderFrame } from '../methods/pixel/render'
 import { encodePng } from '../png'
@@ -270,13 +270,18 @@ export function posesPointsCheck(def: StageDef, finish: KindFinish | null | unde
 /** What the kind panel beside the picture shows. `finish`: the draft's values, or the latest version's without a draft. */
 export async function kindPanelView(
   asset: AssetHandle, def: StageDef, saved: KindArtifacts | undefined, firstRun: boolean, finish: KindFinish | null,
-  more: Pick<KindPanelView, 'lastFinishEdit' | 'firstCut'>, document?: PixelDocument
+  more: Pick<KindPanelView, 'lastFinishEdit' | 'lastFinishEditId' | 'firstCut'>, document?: PixelDocument
 ): Promise<KindPanelView | undefined> {
   if (!def.kindPanel) return
   const request = await readKindRequest(asset)
   const tile = await readTileRequest(asset)
+  const item = request?.settings.kind === 'item' ? request.settings.item : null
+  const holder = def.kindPanel === 'item' && item?.held && item.madeFor
+    ? await holderPicture(asset, item.madeFor, true).catch(() => null) : null
   return {
     panel: def.kindPanel, firstRun, finish, ...more,
+    ...(holder && { holder: { name: holder.name, preview: holder.png ? pngUrl(holder.png) : null,
+      width: holder.size?.width ?? 0, height: holder.size?.height ?? 0, hand: holder.hand ?? null } }),
     ...(request?.settings.kind === 'item' ? { held: request.settings.item.held } : {}),
     ...(tile && { tileSettings: tile.settings, found: saved?.found }),
     ...(tile && document?.finish && tile.settings.kind !== 'wall' && {

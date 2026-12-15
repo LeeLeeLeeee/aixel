@@ -968,6 +968,7 @@ async function viewUnheld(ctx: StageContext, reading: boolean, poseKeptTouch?: I
     lastEdit: modelEditId ? modelEditReason(fit, await stage.readEdit(modelEditId)) : null
   } : undefined
   const bodyWords = ctx.asset.meta.kind === 'character' ? stageBody(ctx.asset.meta) : null
+  const finishToUndo = ready ? await lastFinishEdit(ctx, ready) : null
   return {
     assetId: ctx.asset.meta.assetId, def: ctx.def, state, blocked,
     ...(candidates ? { designRequest: await designRequestText(ctx.asset).catch(() => '') } : {}),
@@ -1024,7 +1025,8 @@ async function viewUnheld(ctx: StageContext, reading: boolean, poseKeptTouch?: I
       missingInput && !ready ? '앞 단계를 먼저 확정해 주세요.' : null),
     kindPanel: await kindPanelView(ctx.asset, ctx.def, 'kind' in artifacts ? artifacts.kind : undefined, await needsFirstRun(ctx, versions.length, ready?.document ?? null),
       (draft ?? latest)?.document.finish ?? null, {
-        lastFinishEdit: ready ? (await lastFinishEdit(ctx, ready))?.reason ?? null : null,
+        lastFinishEdit: finishToUndo?.reason ?? null,
+        ...(ctx.def.kindPanel === 'item' && { lastFinishEditId: finishToUndo?.id ?? null }),
         firstCut: ctx.id === EFFECT_FRAMES_STAGE ? (ready ?? latest)?.document.frames[0]?.id ?? null : null
       }, (draft ?? latest)?.document)
   }

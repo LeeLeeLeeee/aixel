@@ -7,6 +7,8 @@ import { WEAPON_POSES, type KindFinish, type WeaponPose } from '../../shared/kin
 import type { CellPoint, Proposal, StageCheck } from '../../shared/stages'
 import { openAsset, outlineRule, type AssetHandle } from '../asset'
 import { checkTrial, readCheckSettings } from '../checkSettings'
+import { exportRigFields } from '../exportRig'
+import { heldArmOf } from '../stages/heldArm'
 import { readJson, writeJsonAtomic } from '../fsx'
 import type { PixelDocument } from '../methods/pixel/document'
 import { BODY_KINDS, PREVIEW_KINDS, renderFrame } from '../methods/pixel/render'
@@ -76,16 +78,23 @@ export async function framePng(asset: AssetHandle, doc: PixelDocument, frameId =
 }
 
 /** The item's holder (들 캐릭터): its name and, when its export stage has a version, that picture and its drawn height. */
-export async function holderPicture(asset: AssetHandle, madeFor: string): Promise<{ name: string; png: Buffer | null; height: number | null }> {
+export async function holderPicture(asset: AssetHandle, madeFor: string, includeHand = false): Promise<{
+  name: string; png: Buffer | null; height: number | null; size?: { width: number; height: number }; hand?: CellPoint
+}> {
   const holder = await openAsset(asset.lib, madeFor)
   const stage = new StageStore<PixelDocument>(holder, await exportStageOf(holder))
   const latest = (await stage.listVersions()).at(-1)
   if (latest === undefined) return { name: holder.meta.name, png: null, height: null }
-  const png = await framePng(holder, (await stage.readVersion(latest)).document)
-  const { data, width } = decodePng(png)
+  const { document } = await stage.readVersion(latest)
+  const png = await framePng(holder, document)
+  const { data, width, height } = decodePng(png)
+  const rig = includeHand ? document.layers.find((layer) => layer.kind === 'rig-part') : undefined
+  const held = rig ? (await heldArmOf(holder, rig))?.arm : undefined
+  const grip = rig ? (await exportRigFields(document, document.frames.slice(0, 1).map(({ id }) => id), holder.blobs, held)).hand?.frames[0] : null
   const rows = new Set<number>()
   for (let i = 3; i < data.length; i += 4) if (data[i]) rows.add(Math.floor(i / 4 / width))
-  return { name: holder.meta.name, png, height: rows.size ? Math.max(...rows) - Math.min(...rows) + 1 : null }
+  return { name: holder.meta.name, png, height: rows.size ? Math.max(...rows) - Math.min(...rows) + 1 : null,
+    size: { width, height }, hand: grip ? point(grip.at) : undefined }
 }
 
 export async function prepareKindPython(prepared: PreparedStageRun, document: PixelDocument, mode: KindPyMode): Promise<{

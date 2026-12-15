@@ -147,7 +147,7 @@ export interface FinishEditing {
 }
 
 /** Typed finishing values, saved as one undoable edit (`setFinish`). The stage screen resets them when the values change. */
-function FinishForm({ finish, view, edit }: { finish: KindFinish; view: KindPanelView; edit: FinishEditing }): React.JSX.Element | null {
+function FinishForm({ finish, view, edit, pickOnPicture }: { finish: KindFinish; view: KindPanelView; edit: FinishEditing; pickOnPicture: boolean }): React.JSX.Element | null {
   const { values, setValues } = edit
   const fields = fieldsOf(finish, view, values)
   const changed = fields.some((field) => values[field.key] !== undefined && values[field.key] !== field.value)
@@ -182,7 +182,7 @@ function FinishForm({ finish, view, edit }: { finish: KindFinish; view: KindPane
             <span className="kind-field-row">
               <input className="input input-sm mono" value={values[field.key] ?? field.value} inputMode={field.kind === 'light-radius' ? 'decimal' : undefined} placeholder={field.kind === 'light-radius' ? '96' : field.kind === 'box' ? 'x, y, 너비, 높이' : field.empty ? '아직 없음 · x, y' : 'x, y'}
                 onChange={(e) => setValues({ ...values, [field.key]: e.target.value })} />
-              {field.pick ? (
+              {pickOnPicture && field.pick ? (
                 <button type="button" className="btn btn-sm" aria-pressed={picking?.key === field.key} disabled={edit.why !== null}
                   onClick={() => edit.onPick(picking?.key === field.key ? null : field)}>
                   {picking?.key === field.key ? '다 찍음' : '그림에서 찍기'}
@@ -241,7 +241,7 @@ export function pickText(field: Field): string {
  * The kind panel of 05 마무리, 06 자세 and 04 프레임 (`StageView.kindPanel`): the finishing values in words, a form to
  * change them (`setFinish`), and the review pictures the finishing script drew.
  */
-export function KindCard({ view, edit }: { view: KindPanelView; edit: FinishEditing | null }): React.JSX.Element {
+export function KindCard({ view, edit, pickOnPicture = true }: { view: KindPanelView; edit: FinishEditing | null; pickOnPicture?: boolean }): React.JSX.Element {
   const suggested = view.suggestedCollision
   return (
     <section className="card kind-card">
@@ -266,7 +266,7 @@ export function KindCard({ view, edit }: { view: KindPanelView; edit: FinishEdit
           </div>
         ) : null}
       </dl>
-      {view.finish && edit ? <FinishForm finish={view.finish} view={view} edit={edit} /> : null}
+      {view.finish && edit ? <FinishForm finish={view.finish} view={view} edit={edit} pickOnPicture={pickOnPicture} /> : null}
       {view.review.length ? (
         <div className="kind-review">
           {view.review.map(({ label, image }) => (

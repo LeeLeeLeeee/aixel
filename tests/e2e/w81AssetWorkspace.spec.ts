@@ -8,11 +8,29 @@
 // 5. 자세 확인: 시간표 부위 행, 붙는 점 · 도는 점, 몸 틀 겹치기, 부위 펼치기. 설정을 끄면 옛 일 화면.
 // AIXEL_E2E_SHOTS: 장면을 1280×720으로 찍는다.
 import { expect, test, type Page } from '@playwright/test'
-import { readFile } from 'node:fs/promises'
+import { cp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
-import { join } from 'node:path'
+import { dirname, join, relative, resolve } from 'node:path'
+import { aiDraftStageId, createAiDraft, openAiDraft } from '../../src/core/aiDraft'
 import { openAsset } from '../../src/core/asset'
 import type { ExportJson } from '../../src/core/exportBundle'
+import { writeJsonAtomic } from '../../src/core/fsx'
+import { libraryPaths, listAssetIds } from '../../src/core/library'
+import { finishEdit } from '../../src/core/kinds/finishChanges'
+import { blankImage, decodePng, encodePng, pixelAt, setPixel } from '../../src/core/png'
+import { createKindAsset } from '../../src/core/stages/kinds'
+import { confirmStage, openStage, readCandidates } from '../../src/core/stages/state'
+import { prepareStageRun, runPixelStage, serializePreparedRun } from '../../src/core/stages/runs'
+import { readAssetInputs } from '../../src/core/stages/assetInputs'
+import { importScene } from '../../src/core/methods/scene/import'
+import { paintDocumentFromPng } from '../../src/core/methods/paint/tiles'
+import { SCENE_STAGES, type SceneDocument } from '../../src/shared/scene'
+import type { PaintDocument } from '../../src/shared/paint'
+import type { RunStartRequest, RunView } from '../../src/shared/runs'
+import { body, pixelDocument } from '../../src/core/stages/pictures'
+import type { KindFinish, KindSettings } from '../../src/shared/kinds'
+import { toStageScreen } from './stageScreen'
+import type { CellsChange } from '../../src/core/methods/pixel/cells'
 import type { PixelDocument } from '../../src/core/methods/pixel/document'
 import { documentHash, StageStore } from '../../src/core/stage'
 import { drawnLayer } from '../../src/core/stages/drawnCuts'
@@ -35,6 +53,513 @@ const box = async (page: Page, selector: string) => {
   if (!b) throw new Error(`${selector} 없음`)
   return { x: Math.round(b.x), y: Math.round(b.y), width: Math.round(b.width), height: Math.round(b.height) }
 }
+
+async function openF3Stage(page: Page, label: string): Promise<void> {
+  const task = page.locator('.ws-task')
+  const title = page.locator('.stage-title h1')
+  await expect(task.or(title).first()).toBeVisible()
+  if (await task.isVisible()) {
+    if (!(await task.textContent())?.startsWith(label)) {
+      await task.click()
+      await page.getByRole('menuitem', { name: new RegExp(label) }).click()
+    }
+  } else if ((await title.textContent())?.trim() !== label) {
+    await page.locator('.strip-box[title="' + label + '"]').click()
+  }
+  await expect(task).toContainText(label)
+}
+
+test('W81 F3: 아이템과 소품의 캔버스 손질은 옛 경로와 같은 마무리 판과 묶음을 만든다', async () => {
+  test.setTimeout(180_000)
+  const { fixture, assetId: holder, settings, open } = await tallCopy('W81 F3 마무리')
+  const { root } = fixture.library
+  const temp = dirname(fixture.userData)
+  try {
+    await writeJsonAtomic(join(libraryPaths.profiles(root), 'f3.json'), {
+      schemaVersion: 1, gameId: 'f3', name: '시험 게임', version: 1, view: 'side', camera: 'side',
+      referenceHeight: 32, tileSize: { width: 32, height: 32 }, palette: null, style: null, characters: [], items: []
+    })
+    const colors = ['#14121a', '#c0602e']
+    const image = blankImage(32, 32)
+    for (let y = 7; y < 28; y++) for (let x = 9; x < 23; x++) setPixel(image, x, y, x === 9 || x === 22 || y === 7 || y === 27 ? colors[0] : colors[1])
+    const initialItem: KindFinish = { kind: 'item', grip: { x: 15, y: 20 } }
+    const initialProp: KindFinish = { kind: 'prop', anchor: { x: 16, y: 30 }, collision: { x: 10, y: 20, width: 12, height: 10 },
+      light: { at: { x: 16, y: 16 }, radius: 96, color: '#ffd78a' } }
+    const item = async (name: string, madeFor: string | null) => seed(name, { kind: 'item', item: { size: 32, held: true, madeFor } }, '05-item', initialItem)
+    async function seed(name: string, settings: KindSettings, stageId: string, finish: KindFinish) {
+      const { asset } = await createKindAsset({ root, name, request: name, gameId: 'f3', settings })
+      const assetId = asset.meta.assetId
+      const drawing = settings.kind === 'prop' ? blankImage(32, 32) : image
+      if (settings.kind === 'prop') {
+        for (let y = 0; y < 28; y++) {
+          const row = image.data.subarray(y * 32 * 4, (y + 1) * 32 * 4)
+          drawing.data.set(row, (y + 4) * 32 * 4)
+        }
+      }
+      const document = pixelDocument(32, 32, colors, await asset.blobs.put(encodePng(drawing), 'png'))
+      const touch = new StageStore<PixelDocument>(asset, '04-touch')
+      await touch.createDraft(document, 'human')
+      const version = await touch.commitVersion('human')
+      const pin = { assetId, stageId: '04-touch', version: version.version, hash: version.documentHash }
+      const store = new StageStore<PixelDocument>(asset, stageId)
+      await store.createDraft({ ...document, finish }, 'human', { inputs: [pin], startedFrom: pin })
+      const target = { root, assetId, stageId }
+      const prepared = await prepareStageRun({
+        target, task: { kind: 'check', question: '마무리 검사' },
+        worker: { type: 'app', job: 'script', name: '스크립트' },
+        seenDraftHash: documentHash((await store.readDraft()).document)
+      }, { pythonPath })
+      const out = join(temp, assetId)
+      await mkdir(out, { recursive: true })
+      await runPixelStage(prepared, out)
+      await store.commitVersion('human')
+      return { asset, store, id: assetId, name }
+    }
+    const knife = await item('갈색 단검', null)
+    const spare = await item('톨의 도구', holder)
+    const prop = await seed('벽 등불', { kind: 'prop', prop: {
+      footprint: { cols: 1, rows: 1 }, tileSize: 32, heightAllowance: 0, view: 'side', shadow: false,
+      light: { color: 'warm', range: 'medium' }, exitFrame: false
+    } }, '05-prop', initialProp)
+    const samples = [knife, prop]
+    for (const { asset, id } of samples) await cp(asset.dir, join(temp, 'baseline', id), { recursive: true })
+    const bundle = async (id: string) => {
+      const dir = fixture.bundleDir(id)
+      const files = (await readdir(dir, { recursive: true, withFileTypes: true })).filter((entry) => entry.isFile())
+      return Object.fromEntries(await Promise.all(files.map(async (entry) => {
+        const path = join(entry.parentPath, entry.name)
+        const bytes = await readFile(path)
+        if (entry.name !== 'export.json') return [relative(dir, path), bytes]
+        const metadata = JSON.parse(bytes.toString()) as Omit<ExportJson, 'exportedAt'> & { exportedAt?: string }
+        delete metadata.exportedAt
+        return [relative(dir, path), metadata]
+      })))
+    }
+    const shot = async (page: Page, name: string) => {
+      const dir = process.env.AIXEL_F3_RECORD
+      if (dir) await page.screenshot({ path: join(dir, name + '.png') })
+    }
+    const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
+    const navigate = async (page: Page, name: string, work: boolean) => {
+      await button(page, name).click()
+      if (!work) { await toStageScreen(page, '마무리'); return }
+      await openF3Stage(page, '마무리')
+      await expect(page.locator('.f3-picture')).toBeVisible()
+    }
+    const chosenItem = { ...initialItem, grip: { x: 17, y: 19 } }
+    const chosenProp = { ...initialProp, anchor: { x: 17, y: 29 }, collision: { x: 11, y: 19, width: 11, height: 9 },
+      light: { ...initialProp.light!, at: { x: 18, y: 15 } } }
+    const observed = []
+    for (const work of [false, true]) {
+      await settings(work)
+      const result: unknown[] = []
+      await open(async (page, app) => {
+        await app.evaluate(({ dialog }) => { dialog.showMessageBox = (async () => ({ response: 0, checkboxChecked: false })) as typeof dialog.showMessageBox })
+        await expect(button(page, knife.name)).toBeVisible({ timeout: 30_000 })
+        const record = work && process.env.AIXEL_F3_RECORD
+        if (record) await page.screencast.start({ path: join(record, '01-item-prop.webm'), size: { width: 1280, height: 720 } })
+        try {
+          const drag = async (name: string, dx: number, dy: number) => {
+            const handle = button(page, name)
+            await expect(handle).toBeEnabled()
+            const point = (await handle.boundingBox())!
+            const picture = (await page.locator('.f3-picture').boundingBox())!
+            const x = point.x + point.width / 2, y = point.y + point.height / 2
+            await page.mouse.move(x, y)
+            await page.mouse.down()
+            await page.mouse.move(x + dx * picture.width / 32, y + dy * picture.height / 32, { steps: 8 })
+            await page.mouse.up()
+          }
+          for (const sample of samples) {
+            const isItem = sample === knife
+            const expected = isItem ? chosenItem : chosenProp
+            const finish = async () => (await sample.store.readDraft()).document.finish
+            await navigate(page, sample.name, work)
+            if (work) {
+              if (isItem) {
+                await drag('잡는 점 끌기', 2, -1)
+                await expect.poll(finish).toEqual(expected)
+                await button(page, '기준점').click()
+                await drag('기준점 끌기', 2, -3)
+                await expect(page.locator('.ws-info')).toContainText('기준점 18, 29 · 잡는 점 17, 19')
+                await button(page, '잡는 점').click()
+                await drag('잡는 점 끌기', -2, 1)
+                await expect(page.locator('.ws-info')).toContainText('기준점 18, 29 · 잡는 점 15, 20')
+                const undo = page.locator('.ws-status').getByRole('button', { name: '되돌리기', exact: true })
+                await undo.click()
+                await expect(page.locator('.ws-info')).toContainText('기준점 18, 29 · 잡는 점 17, 19')
+                await page.locator('.ws-task').click()
+                await page.getByRole('menuitem', { name: /^손질/ }).click()
+                await expect(page.locator('.stage-title h1')).toHaveText('손질')
+                await page.locator('.strip-box[title="마무리"]').click()
+                await expect(page.locator('.ws-info')).toContainText('기준점 18, 29 · 잡는 점 17, 19')
+                await undo.click()
+                await expect(page.locator('.ws-info')).toContainText('기준점 16, 32 · 잡는 점 17, 19')
+                await undo.click()
+                await expect(page.locator('.ws-info')).toContainText('기준점 16, 32 · 잡는 점 15, 20')
+                await drag('잡는 점 끌기', 2, -1)
+                await button(page, '기준점').click()
+                await drag('기준점 끌기', 2, -3)
+              } else {
+                await drag('기준점 끌기', 1, -1)
+                await expect.poll(finish).toMatchObject({ anchor: chosenProp.anchor })
+                await button(page, '충돌 모양').first().click()
+                await drag('충돌 모양 옮기기', 1, -1)
+                await expect.poll(finish).toMatchObject({ collision: { x: 11, y: 19 } })
+                await drag('충돌 모양 크기', -1, -1)
+                await expect.poll(finish).toMatchObject({ collision: chosenProp.collision })
+                await button(page, '빛 위치').first().click()
+                await drag('빛 위치 끌기', 2, -1)
+              }
+            } else {
+              const values = isItem ? { '잡는 점': '17, 19' } : { '기준점': '17, 29', '부딪히는 영역': '11, 19, 11, 9', '빛 자리': '18, 15' }
+              for (const [label, value] of Object.entries(values)) await page.locator('.kind-field').filter({ hasText: label }).locator('input').fill(value)
+              await button(page, '마무리 값 저장').click()
+            }
+            await expect.poll(finish).toEqual(expected)
+            if (work) await shot(page, isItem ? '01-item' : '02-prop')
+            const target = { root, assetId: sample.id, stageId: isItem ? '05-item' : '05-prop' }
+            await expect.poll(async () => (await openStage(target)).checks?.checks.find(({ id }) => id === 'finish-run')?.ok ?? true).toBe(true)
+            const stage = await openStage(target)
+            if (stage.confirmReason) {
+              if (work) await button(page, '마무리 설정').click()
+              await page.getByLabel('검사 결과를 보고 확정하는 까닭').fill('마무리 좌표 검사')
+              if (work) await button(page, '마무리 설정').click()
+            }
+            await expect(button(page, '2판으로 확정'), JSON.stringify({ name: sample.name, state: stage.state, why: stage.confirmWhy, held: stage.heldWhy, checks: stage.checks?.checks.filter(({ ok }) => !ok) })).toBeEnabled()
+            await button(page, '2판으로 확정').click()
+            await expect.poll(async () => (await sample.store.latestVersion())?.version).toBe(2)
+            const version = (await sample.store.readVersion(2))
+            await button(page, '게임에 보내기').click()
+            await expect.poll(async () => existsSync(join(fixture.bundleDir(sample.id), 'export.json')), { timeout: 20_000 }).toBe(true)
+            result.push({ version: version.version, hash: version.documentHash, finish: version.document.finish, bundle: await bundle(sample.id) })
+            await button(page, '라이브러리').first().click()
+          }
+          if (work) {
+            await navigate(page, spare.name, true)
+            await button(page, '손에 쥔 참고').click()
+            await expect(page.getByRole('img', { name: '톨', exact: true })).toBeVisible()
+            await expect(page.getByRole('img', { name: '손에 쥔 아이템', exact: true })).toBeVisible()
+            await shot(page, '03-holder')
+            await button(page, '라이브러리').first().click()
+            await navigate(page, prop.name, true)
+            await button(page, '그림판 크기').click()
+            await button(page, '그림판 크기').click()
+            await button(page, '그림판 크기 바꾸기').click()
+            await expect(page.getByLabel('가로 칸')).toBeVisible()
+            await shot(page, '04-resize')
+            await page.getByLabel('가로 칸').fill('2')
+            await button(page, '바꾸고 손질 확정').click()
+            const touch = new StageStore<PixelDocument>(prop.asset, '04-touch')
+            await expect.poll(async () => {
+              const version = await touch.latestVersion()
+              return { version: version?.version, width: version?.document.width }
+            }).toEqual({ version: 2, width: 64 })
+          }
+        } finally {
+          if (record) await page.screencast.stop()
+        }
+      })
+      observed.push(result)
+      if (!work) for (const { asset, id } of samples) {
+        await rm(asset.dir, { recursive: true, force: true })
+        await cp(join(temp, 'baseline', id), asset.dir, { recursive: true })
+        await rm(fixture.bundleDir(id), { recursive: true, force: true })
+      }
+    }
+    expect(observed[1]).toEqual(observed[0])
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+test('W81 F3: 잡는 점이 충돌하면 주 버튼으로 적용할 픽셀만 받는다', async () => {
+  const { fixture, open } = await tallCopy('W81 F3 마무리 충돌')
+  const { root } = fixture.library
+  const color = '#c0602e'
+  try {
+    // Load completed results from disk to exercise the normal comparison and acceptance IPC.
+    // The current grip-only CLI scope could not itself generate the mixed result.
+    const cases: { name: string; withPixel: boolean; asset: Awaited<ReturnType<typeof openAsset>>;
+      store: StageStore<PixelDocument>; mine: KindFinish }[] = []
+    for (const withPixel of [false, true]) {
+      const name = withPixel ? '픽셀과 점이 다른 단검' : '점만 다른 단검'
+      const { asset } = await createKindAsset({ root, name, request: name, gameId: null,
+        settings: { kind: 'item', item: { size: 32, held: true, madeFor: null } } })
+      const assetId = asset.meta.assetId
+      const target = { root, assetId, stageId: '05-item' }
+      const image = blankImage(32, 32)
+      setPixel(image, 15, 20, color)
+      const icon = pixelDocument(32, 32, [color], await asset.blobs.put(encodePng(image), 'png'))
+      const base: PixelDocument = { ...icon, finish: { kind: 'item', grip: { x: 15, y: 20 } } }
+      const mine: KindFinish = { kind: 'item', grip: { x: 16, y: 20 } }
+      const touch = new StageStore<PixelDocument>(asset, '04-touch')
+      await touch.createDraft(icon, 'human')
+      const version = await touch.commitVersion('human')
+      const pin = { assetId, stageId: '04-touch', version: version.version, hash: version.documentHash }
+      const store = new StageStore<PixelDocument>(asset, target.stageId)
+      await store.createDraft(base, 'human', { inputs: [pin], startedFrom: pin })
+      const baseHash = documentHash(base)
+      const request: RunStartRequest = { target, task: { kind: 'stage' }, seenDraftHash: baseHash,
+        worker: { type: 'cli', choice: { tool: 'codex', account: null, model: null, effort: null } } }
+      const prepared = await prepareStageRun(request, { pythonPath })
+      const runId = withPixel ? 'f3-grip-with-pixel' : 'f3-grip-only'
+      await createAiDraft(asset, target.stageId, runId, base)
+      const pixel: CellsChange = { type: 'cells', layerId: 'body', frameId: 'f1',
+        cells: [{ x: 16, y: 20, before: null, after: color }] }
+      await openAiDraft(asset, target.stageId, runId).saveEdit({ author: `run:${runId}`, baseHash, reason: '잡는 점 옮기기',
+        changes: [finishEdit(base, { kind: 'item', grip: { x: 17, y: 20 } }), ...(withPixel ? [pixel] : [])] })
+      await store.saveEdit({ author: 'human', baseHash, changes: [finishEdit(base, mine)] })
+      const now = new Date().toISOString()
+      const view: RunView = { runId, number: withPixel ? 2 : 1, target, task: request.task, worker: request.worker,
+        state: 'done', stopping: false, ahead: null, queuedAt: now, startedAt: now, endedAt: now, message: null,
+        progress: { done: null, total: null, lastLine: '', lastLineAt: null }, failure: null, cancelReason: null,
+        decision: 'waiting', baseHash, refused: [], lateResultRefused: false }
+      const folder = join(asset.dir, 'runs', runId)
+      await mkdir(folder, { recursive: true })
+      await writeJsonAtomic(join(folder, 'run.json'), {
+        version: 1, view, request, aiDraft: aiDraftStageId(target.stageId, runId), fresh: false, candidateIds: [], owner: null
+      })
+      await writeJsonAtomic(join(folder, 'prepared.json'), serializePreparedRun(prepared))
+      cases.push({ name, withPixel, asset, store, mine })
+    }
+    await open(async (page) => {
+      for (const { name, withPixel, asset, store, mine } of cases) {
+        await page.getByRole('button', { name, exact: true }).click()
+        await openF3Stage(page, '마무리')
+        const take = page.locator('.ws-bar').getByRole('button', { name: '픽셀만 받기', exact: true })
+        if (withPixel) {
+          await expect(take).toBeEnabled()
+          await take.click()
+        } else {
+          await expect(take).toBeDisabled()
+          await expect(take).toHaveAttribute('title', '받을 픽셀 없음')
+        }
+        await expect.poll(async () => {
+          const { document } = await store.readDraft()
+          return { finish: document.finish, pixel: pixelAt(await body(asset, document), 16, 20) }
+        }).toEqual({ finish: mine, pixel: withPixel ? color : null })
+        await page.getByRole('button', { name: '라이브러리', exact: true }).first().click()
+      }
+    })
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+test('W81 F3: 레이어 소품의 마스크 크기를 바꾸고 그린 마스크를 레이어에 넣는다', async () => {
+  const { fixture, open } = await tallCopy('W81 F3 레이어 소품')
+  const { root } = fixture.library
+  try {
+    const { asset } = await createKindAsset({
+      root, name: '물줄기 소품', request: '폭포', gameId: null, layered: { template: 'waterfall' },
+      settings: { kind: 'prop', prop: { footprint: { cols: 2, rows: 3 }, tileSize: 32, heightAllowance: 2,
+        shadow: false, view: 'quarter', light: null, exitFrame: false } }
+    })
+    const touch = new StageStore<PixelDocument>(asset, '04-touch')
+    const rock = blankImage(80, 104)
+    setPixel(rock, 40, 80, '#6b625a')
+    await touch.createDraft(pixelDocument(rock.width, rock.height, ['#6b625a'], await asset.blobs.put(encodePng(rock), 'png')), 'human')
+    await touch.commitVersion('human')
+    const target = { root, assetId: asset.meta.assetId, stageId: '04-layers' }
+    await openStage(target)
+    const layer = new StageStore<PixelDocument>(asset, target.stageId)
+    const stream = async () => (await layer.readDraft()).document.layered?.layers.find(({ id }) => id === 'stream')?.body
+    await open(async (page) => {
+      const button = (name: string) => page.getByRole('button', { name, exact: true })
+      await button('물줄기 소품').click()
+      await openF3Stage(page, '레이어 편집')
+      await page.getByTestId('layer-row-stream').locator('.layer-pick').click()
+      await page.getByLabel('마스크 가로').fill('24')
+      await page.getByLabel('마스크 세로').fill('42')
+      await button('판 크기 바꾸기').click()
+      await expect.poll(stream).toMatchObject({ kind: 'scroll', width: 24, height: 42, mask: null })
+      await button('마스크 직접 그리기').click()
+      await expect(button('레이어에 넣기')).toBeVisible()
+      await button('지우개').click()
+      await page.locator('.ed-canvas-area .ed-hit').click()
+      const record = process.env.AIXEL_F3_RECORD
+      if (record) await page.screenshot({ path: join(record, '07-prop-mask.png') })
+      await button('레이어에 넣기').click()
+      await expect(page.locator('.ws-task')).toContainText('레이어 편집')
+      await expect.poll(stream).toMatchObject({ kind: 'scroll', width: 24, height: 42,
+        mask: { hash: expect.any(String), ext: 'png' } })
+      const body = await stream()
+      if (body?.kind !== 'scroll' || !body.mask) throw new Error('저장한 마스크가 없습니다.')
+      const mask = decodePng(await asset.blobs.get(body.mask))
+      const visible = mask.data.filter((value, index) => index % 4 === 3 && value > 0).length
+      expect(visible).toBe(24 * 42 - 1)
+    })
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+test('W81 F3: 2D 보정 결과를 비교하고 받은 뒤 다듬기로 돌아간다', async () => {
+  const { fixture, open } = await tallCopy('W81 F3 2D 보정')
+  const root = fixture.library.root
+  try {
+    const { asset } = await createKindAsset({
+      root, name: '붉은 등불', request: '유리 등불', gameId: null, method: 'paint', settings: {
+        kind: 'prop', prop: { footprint: { cols: 1, rows: 1 }, tileSize: 32, heightAllowance: 0, view: 'side',
+          shadow: false, light: null, exitFrame: false }
+      }
+    })
+    const image = blankImage(64, 64)
+    for (let y = 10; y < 54; y++) for (let x = 12; x < 52; x++) setPixel(image, x, y, '#c0602e')
+    const doc = await paintDocumentFromPng(encodePng(image), asset.blobs, '유리')
+    const design = new StageStore<PaintDocument>(asset, '01-design')
+    await design.createDraft(doc, 'human')
+    await design.commitVersion('human')
+    const target = { root, assetId: asset.meta.assetId, stageId: '02-refine' }
+    const refine = new StageStore<PaintDocument>(asset, target.stageId)
+    const initial = await openStage(target)
+    await confirmStage(target, initial.draft!.documentHash)
+
+    const temp = dirname(fixture.userData)
+    const script = join(temp, 'recolor.py')
+    await writeFile(script, [
+      'from PIL import Image',
+      'import sys',
+      'source = Image.open(sys.argv[1]).convert("RGBA")',
+      'recolor = Image.new("RGBA", source.size, (50, 144, 193, 0))',
+      'recolor.putalpha(source.getchannel("A"))',
+      'recolor.save(sys.argv[2])'
+    ].join('\n'))
+    const codex = join(temp, 'bin', 'codex')
+    const standIn = await readFile(codex, 'utf8')
+    await writeFile(codex, standIn.replace('\nFAKE_PLAN=', `
+if [ -f "$dir/source-candidate.png" ]; then
+  mkdir -p "$dir/out"
+  "$AIXEL_TEST_PYTHON" "${script}" "$dir/source-candidate.png" "$dir/out/candidate-1.png" || exit 1
+  echo '{"type":"turn.completed"}'
+  exit 0
+fi
+FAKE_PLAN=`))
+
+    await open(async (page) => {
+      const record = process.env.AIXEL_F3_RECORD
+      if (record) await page.screencast.start({ path: join(record, '02-paint.webm'), size: { width: 1280, height: 720 } })
+      try {
+        const button = (name: string) => page.getByRole('button', { name, exact: true })
+        await button('붉은 등불').click()
+        await openF3Stage(page, '다듬기')
+        await button('2D 편집기 열기').click()
+        await expect(page.locator('.f3-paint')).toBeVisible()
+        const canvas = page.locator('.pe-canvas')
+        await expect(canvas).toBeVisible()
+        await button('마스크 붓').click()
+        const picture = (await canvas.boundingBox())!
+        await page.mouse.move(picture.x + picture.width * 0.45, picture.y + picture.height * 0.48)
+        await page.mouse.down()
+        await page.mouse.move(picture.x + picture.width * 0.55, picture.y + picture.height * 0.52, { steps: 5 })
+        await page.mouse.up()
+        const current = async () => (await refine.readDraft()).document
+        await expect.poll(async () => (await current()).redrawMask).toBeTruthy()
+        const oldTiles = (await current()).layers[0].tiles
+        await button('도구·레이어 설정').click()
+        await button('AI에게 다시 요청').click()
+        await page.getByLabel('수정 이유').fill('유리 가운데를 파랗게')
+        await button('다시 그리기').click()
+        const separator = button('전후 비교 선')
+        await expect(separator).toBeVisible({ timeout: 45_000 })
+        await separator.press('ArrowRight')
+        await expect(page.locator('.pic-line')).toHaveAttribute('style', 'left: 52%;')
+        if (record) await page.screenshot({ path: join(record, '05-paint-compare.png') })
+        await button('받아들이기').click()
+        await expect.poll(async () => (await current()).layers[0].tiles).not.toEqual(oldTiles)
+        const accepted = documentHash(await current())
+        await button('확대').click()
+        await expect(page.getByText('64×64px · 125%', { exact: true })).toBeVisible()
+        await button('단계 화면으로').click()
+        await expect(page.locator('.ws-task')).toContainText('다듬기')
+        await button('2D 편집기 열기').click()
+        await expect(canvas).toBeVisible()
+        await expect(page.getByText('64×64px · 125%', { exact: true })).toBeVisible()
+        expect(documentHash(await current())).toBe(accepted)
+      } finally {
+        if (record) await page.screencast.stop()
+      }
+    })
+  } finally {
+    await fixture.dispose()
+  }
+})
+
+test('W81 F3: 3D 장면에서 고른 방향과 컷을 픽셀 디자인 원본으로 넘긴다', async () => {
+  const { fixture, open } = await tallCopy('W81 F3 3D 장면')
+  const { library } = fixture
+  try {
+    const asset = await importScene(library, { file: resolve('tests/fixtures/m9-3d/Fox.glb'), name: '여우 모형' })
+    const assetId = asset.meta.assetId
+    const target = { root: library.root, assetId, stageId: SCENE_STAGES.motion }
+    const model = (await new StageStore<SceneDocument>(asset, SCENE_STAGES.model).readDraft()).document
+    const camera = new StageStore<SceneDocument>(asset, SCENE_STAGES.camera)
+    await camera.createDraft({
+      ...model, model: { ...model.model, scale: 0.01 },
+      camera: { ...model.camera, projection: { kind: 'orthographic', span: 5 } },
+      takes: [...model.takes, { id: 'walk', kind: 'motion', loop: true,
+        clip: { modelHash: model.model.blob.hash, clipIndex: 1 },
+        frames: [0, 300].map((takenAtMs) => ({ takenAtMs, durationMs: 110 }))
+      }]
+    }, 'human')
+    const v1 = await camera.commitVersion('human')
+    const input = { assetId, stageId: SCENE_STAGES.camera, version: v1.version, hash: v1.documentHash }
+    const motion = new StageStore<SceneDocument>(asset, target.stageId)
+    const ids = await listAssetIds(library)
+    await open(async (page) => {
+      const request: RunStartRequest = { target, worker: { type: 'app', job: 'render', name: '3D 렌더' },
+        task: { kind: 'method', payload: { scope: 'all', takeId: 'walk', input } }, inputVersion: 1, seenDraftHash: null }
+      const started = await page.evaluate((request) => window.aixelRuns.startRun(request), request)
+      if (!started.ok) throw new Error(started.error)
+      const runId = started.run.runId
+      await expect.poll(() => page.evaluate(({ target, runId }) => window.aixelRuns.assetRuns(target.root, target.assetId)
+        .then((runs) => runs.find((run) => run.runId === runId)?.state), { target, runId }), { timeout: 45_000 }).toBe('done')
+      const reply = await page.evaluate((id) => window.aixelRuns.runResult(id), runId)
+      if (!reply.ok || !reply.result) throw new Error(reply.ok ? '렌더 결과 없음' : reply.error)
+      const { aiHash, draftHash } = reply.result
+      const taken = await page.evaluate((request) => window.aixelRuns.acceptRun(request), { runId, aiHash, draftHash, picks: [] })
+      if (!taken.ok) throw new Error(taken.error)
+      await confirmStage(target, documentHash((await motion.readDraft()).document))
+    })
+    const version = await motion.readVersion(1)
+    const source = { assetId, stageId: target.stageId, version: version.version, hash: version.documentHash }
+    await open(async (page) => {
+      const record = process.env.AIXEL_F3_RECORD
+      if (record) await page.screencast.start({ path: join(record, '03-scene.webm'), size: { width: 1280, height: 720 } })
+      try {
+        await page.getByRole('button', { name: '여우 모형', exact: true }).click()
+        await openF3Stage(page, '동작')
+        await page.getByRole('button', { name: '서 · 컷 2', exact: true }).click()
+        await expect(page.locator('.ws-info')).toContainText('서 · 컷 2/2')
+        await page.getByRole('button', { name: '라이브러리', exact: true }).first().click()
+        await page.getByRole('button', { name: '여우 모형', exact: true }).click()
+        await openF3Stage(page, '동작')
+        await expect(page.locator('.ws-info')).toContainText('서 · 컷 2/2')
+        if (record) await page.screenshot({ path: join(record, '06-scene-cut.png') })
+        await page.getByRole('button', { name: '이 그림으로 픽셀 캐릭터 만들기', exact: true }).click()
+        await expect(page.getByRole('heading', { name: '새 에셋 만들기' })).toBeVisible()
+        await expect(page.locator('.new-design-preview img')).toBeVisible()
+        await page.locator('#new-name').fill('서쪽을 보는 여우')
+        await page.getByRole('button', { name: '에셋 만들기', exact: true }).click()
+        await expect.poll(async () => (await listAssetIds(library)).filter((id) => !ids.includes(id)).length).toBe(1)
+        const [created] = (await listAssetIds(library)).filter((id) => !ids.includes(id))
+        const pixel = await openAsset(library, created)
+        await expect.poll(() => readAssetInputs(pixel)).toMatchObject([{
+          slot: 'design', version: source, pick: { design: { direction: 'w', frame: 1 } }
+        }])
+        const chosen = version.document.render?.pictureSet.directions.find(({ id }) => id === 'w')?.frames[1].blob
+        expect(chosen).toBeDefined()
+        await openStage({ root: library.root, assetId: created, stageId: '01-design' })
+        expect((await readCandidates(pixel)).map(({ blob }) => blob)).toContain(chosen?.hash)
+      } finally {
+        if (record) await page.screencast.stop()
+      }
+    })
+  } finally {
+    await fixture.dispose()
+  }
+})
 
 test('W81 F2: 동작 0개 → 자세만 보내기 → 첫 걷기 6컷 → 칠하기 · 복귀 → 걷기 보내기', async () => {
   test.setTimeout(600_000)
